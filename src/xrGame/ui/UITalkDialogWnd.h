@@ -118,7 +118,7 @@ class CUIQuestionItem final :public CUIWindow, public CUIWndCallback
 	float			m_min_height;
 	bool			m_is_finalizer = false;
 public:
-	CUIStatic*		m_num_text;
+	CUIStatic* m_num_text = nullptr;
 	CUI3tButton*	m_text;
 	shared_str		m_s_value;
 	float			m_fOffset;

@@ -30,24 +30,24 @@ protected:
 	CUIDoubleProgressBar	m_progressDamage;
 	CUIDoubleProgressBar	m_progressRPM;
 
-	CUIStatic*				m_icon_acc;
-	CUIStatic*				m_icon_dam;
-	CUIStatic*				m_icon_han;
-	CUIStatic*				m_icon_rpm;
+	CUIStatic* m_icon_acc = nullptr;
+	CUIStatic* m_icon_dam = nullptr;
+	CUIStatic* m_icon_han = nullptr;
+	CUIStatic* m_icon_rpm = nullptr;
 
-	CUIStatic*				m_stAmmo;
+	CUIStatic* m_stAmmo = nullptr;
 	CUIStatic				m_textAccuracy;
 	CUIStatic				m_textHandling;
 	CUIStatic				m_textDamage;
 	CUIStatic				m_textRPM;
-	CUIStatic*				m_textAmmoTypes;
-	CUIStatic*				m_textAmmoUsedType;
-	CUIStatic*				m_textAmmoCount;
-	CUIStatic*				m_textAmmoCount2;
-	CUI3dStatic*			m_stAmmoType1;
-	CUI3dStatic*			m_stAmmoType2;
-	CUI3dStatic*			m_stAmmoType3;
-	CUIStatic*				m_Prop_line;
+	CUIStatic* m_textAmmoTypes = nullptr;
+	CUIStatic* m_textAmmoUsedType = nullptr;
+	CUIStatic* m_textAmmoCount = nullptr;
+	CUIStatic* m_textAmmoCount2 = nullptr;
+	CUI3dStatic* m_stAmmoType1 = nullptr;
+	CUI3dStatic* m_stAmmoType2 = nullptr;
+	CUI3dStatic* m_stAmmoType3 = nullptr;
+	CUIStatic* m_Prop_line = nullptr;
 };
 
 // -------------------------------------------------------------------------------------------------
