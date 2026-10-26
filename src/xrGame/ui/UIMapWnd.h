@@ -49,12 +49,12 @@ private:
 	float						m_currentZoom;
 	CUIGlobalMap*				m_GlobalMap;
 	GameMaps					m_GameMaps;
-	
-	CUIFrameWindow*				m_UIMainFrame;
+
+	CUIFrameWindow* m_UIMainFrame = nullptr;
 	bool						m_scroll_mode;
-	CUIScrollBar*				m_UIMainScrollV;
-	CUIScrollBar*				m_UIMainScrollH;
-	CUIWindow*					m_UILevelFrame;
+	CUIScrollBar* m_UIMainScrollV = nullptr;
+	CUIScrollBar* m_UIMainScrollH = nullptr;
+	CUIWindow* m_UILevelFrame = nullptr;
 	CUIFrameLineWnd*			UIMainMapHeader;
 
 	CUIMapLocationHint*			m_map_location_hint;
@@ -116,7 +116,7 @@ private:
 	void						UpdateControllerCursorStatic();
 
 	CMapLocation* m_cur_location;
-	CUIPropertiesBox* m_UIPropertiesBox;
+	CUIPropertiesBox* m_UIPropertiesBox = nullptr;
 
 public:
 
