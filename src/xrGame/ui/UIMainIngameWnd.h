@@ -47,29 +47,29 @@ protected:
 	CUIStatic* m_icon_microphone = nullptr;
 	CUIStatic*			m_voice_distance = nullptr;
 public:
-	CUIStatic* m_ind_boost_psy;
-	CUIStatic* m_ind_boost_radia;
-	CUIStatic* m_ind_boost_chem;
-	CUIStatic* m_ind_boost_wound;
-	CUIStatic* m_ind_boost_weight;
-	CUIStatic* m_ind_boost_health;
-	CUIStatic* m_ind_boost_power;
-	CUIStatic* m_ind_boost_rad;
+	CUIStatic* m_ind_boost_psy = nullptr;
+	CUIStatic* m_ind_boost_radia = nullptr;
+	CUIStatic* m_ind_boost_chem = nullptr;
+	CUIStatic* m_ind_boost_wound = nullptr;
+	CUIStatic* m_ind_boost_weight = nullptr;
+	CUIStatic* m_ind_boost_health = nullptr;
+	CUIStatic* m_ind_boost_power = nullptr;
+	CUIStatic* m_ind_boost_rad = nullptr;
 
-	CUIStatic* m_ind_weapon_broken;
-	CUIStatic* m_ind_helmet_broken;
-	CUIStatic* m_ind_outfit_broken;
-	CUIStatic* m_ind_overweight;
-	CUIStatic* m_ind_overvolume;
+	CUIStatic* m_ind_weapon_broken = nullptr;
+	CUIStatic* m_ind_helmet_broken = nullptr;
+	CUIStatic* m_ind_outfit_broken = nullptr;
+	CUIStatic* m_ind_overweight = nullptr;
+	CUIStatic* m_ind_overvolume = nullptr;
 
-	CUIStatic* m_ind_bleeding;
-	CUIStatic* m_ind_radiation;
+	CUIStatic* m_ind_bleeding = nullptr;
+	CUIStatic* m_ind_radiation = nullptr;
 	CUIStatic* m_ind_starvation = nullptr;
 	CUIStatic* m_ind_psy = nullptr;
 
 	CUIStatic* UIStaticDiskIO;
-	CUIStatic*			UIStaticQuickHelp;
-	CUIMotionIcon* UIMotionIcon;
+	CUIStatic* UIStaticQuickHelp = nullptr;
+	CUIMotionIcon* UIMotionIcon = nullptr;
 	CUIZoneMap* UIZoneMap;
 	CUICompassBar* UICompassBar;
 
@@ -79,7 +79,7 @@ public:
 	//иконка, показывающая количество активных PDA
 	CUIStatic*			UIPdaOnline;
 
-	CUIHudStatesWnd* m_ui_hud_states;
+	CUIHudStatesWnd* m_ui_hud_states = nullptr;
 
 public:
 	void			ShowZoneMap(bool status);
@@ -108,10 +108,10 @@ public:
 
 	xr_vector<CUI3dStatic* > m_quick_slots_icons;
 	xr_vector<u32> m_quick_slots_counter_base_color;
-	CUIStatic* m_QuickSlotText1;
-	CUIStatic* m_QuickSlotText2;
-	CUIStatic* m_QuickSlotText3;
-	CUIStatic* m_QuickSlotText4;
+	CUIStatic* m_QuickSlotText1 = nullptr;
+	CUIStatic* m_QuickSlotText2 = nullptr;
+	CUIStatic* m_QuickSlotText3 = nullptr;
+	CUIStatic* m_QuickSlotText4 = nullptr;
 
 protected:
 // Panel fade state
@@ -148,7 +148,7 @@ protected:
 	CUIStatic* 			UISleepinessIcon = nullptr;
 	CUIStatic* 			UIIntoxicationIcon = nullptr;
 
-	CUIScrollView* m_UIIcons;
+	CUIScrollView* m_UIIcons = nullptr;
 	CUIWindow* m_pMPChatWnd;
 	CUIWindow* m_pMPLogWnd;
 	bool				useLegacyIndicators;
@@ -187,7 +187,7 @@ protected:
 	bool m_ind_boost_power_svg_inited;
 	bool m_ind_boost_rad_svg_inited;
 public:
-	CUIArtefactPanel* m_artefactPanel;
+	CUIArtefactPanel* m_artefactPanel = nullptr;
 
 	// Енумы соответсвующие предупреждающим иконкам 
 	enum EWarningIcons
@@ -267,7 +267,7 @@ public:
 
 protected:
 	CInventoryItem* m_pPickUpItem;
-    CUI3dStatic* UIPickUpItemIcon;
+	CUI3dStatic* UIPickUpItemIcon = nullptr;
 
 	float				m_iPickUpItemIconX;
 	float				m_iPickUpItemIconY;
