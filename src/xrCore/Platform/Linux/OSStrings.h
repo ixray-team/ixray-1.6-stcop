@@ -122,24 +122,6 @@ inline int strcpy_s(char *dest, size_t num, const char *source)
     return ERANGE;
 }
 
-inline errno_t strncpy_s(char * dest, const char * src, size_t count)
-{
-    if (!dest || !src)
-        return EINVAL;
-
-    if (count == 0)
-        return ERANGE;
-
-    size_t len = strlen(src);
-    if (len >= count)
-        len = count - 1;
-
-    memcpy(dest, src, len);
-    dest[len] = '\0';
-
-    return 0;
-}
-
 inline int strncpy_s(char * dest, size_t dst_size, const char * source, size_t num)
 {
     if (!dest || (0 == dst_size))
@@ -166,7 +148,8 @@ inline int strncpy_s(char * dest, size_t dst_size, const char * source, size_t n
     for(i = 0; i < end && source[i]; i++)
         dest[i] = source[i];
 
-    if(!source[i] || end == num)
+    // end == num first: source[num] is past the end when exactly num characters were copied
+    if (end == num || !source[i])
     {
         dest[i] = '\0';
         return 0;
@@ -175,6 +158,14 @@ inline int strncpy_s(char * dest, size_t dst_size, const char * source, size_t n
     dest[0] = '\0';
 
     return EINVAL;
+}
+
+// Windows secure-template overload: count is the number of characters to copy (not the buffer size),
+// the buffer size comes from the array type
+template <size_t Size>
+inline int strncpy_s(char (&dest)[Size], const char* source, size_t num)
+{
+    return strncpy_s(dest, Size, source, num);
 }
 
 inline int strcat_s(char * dest, size_t num, const char * source)
