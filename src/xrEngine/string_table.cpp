@@ -62,7 +62,8 @@ inline static shared_str FillLanguages()
 			continue;
 		}
 
-		if (!folderName.empty() && folderName.back() == '\\')
+		// folder names end with a separator: '\\' on Windows, '/' on Linux
+		if (!folderName.empty() && (folderName.back() == '\\' || folderName.back() == '/'))
 		{
 			folderName.pop_back();
 		}
