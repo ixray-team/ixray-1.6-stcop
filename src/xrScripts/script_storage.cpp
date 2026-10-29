@@ -127,6 +127,10 @@ int CScriptStorage::vscript_log(ScriptStorage::ELuaMessageType tLuaMessageType, 
 	default: NODEFAULT;
 	}
 
+	// the format is printed twice: a va_list can be read only once (on Linux x86-64 it is consumed)
+	va_list marker_copy;
+	va_copy(marker_copy, marker);
+
 	xr_strcpy(S2, S);
 	S1 = S2 + xr_strlen(S);
 	int		l_iResult = vsprintf(S1, caFormat, marker);
@@ -134,7 +138,8 @@ int CScriptStorage::vscript_log(ScriptStorage::ELuaMessageType tLuaMessageType, 
 
 	xr_strcpy(S2, SS);
 	S1 = S2 + xr_strlen(SS);
-	vsprintf(S1, caFormat, marker);
+	vsprintf(S1, caFormat, marker_copy);
+	va_end(marker_copy);
 	xr_strcat(S2, "\r\n");
 
 #ifdef DEBUG
