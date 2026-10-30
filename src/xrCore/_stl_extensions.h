@@ -1,5 +1,7 @@
 #pragma once
 #include <vector>
+#include <new>
+#include <cstddef>
 
 #include "_stl_extensions_nonalloc.h"
 
@@ -30,10 +32,31 @@ public:
 	xalloc			(const xalloc<T>&) = default;
 	template<class _Other>							xalloc			(const xalloc<_Other>&)					{	}
 	template<class _Other>	xalloc<T>&				operator=		(const xalloc<_Other>&)					{	return (*this);	}
-							pointer					allocate		(size_type n, const void* p=nullptr) const	{	return xr_alloc<T>((u32)n);	}
+	pointer allocate(size_type n, const void* p = nullptr) const
+	{
+		// over-aligned types (alignas(32) AVX data): malloc/xr_alloc guarantee only 16 bytes
+		if constexpr (alignof(T) > alignof(std::max_align_t))
+		{
+			return static_cast<pointer>(::operator new(n * sizeof(T), std::align_val_t(alignof(T))));
+		}
+		else
+		{
+			return xr_alloc<T>((u32)n);
+		}
+	}
 							char*					_charalloc		(size_type n)							{	return (char*)allocate(n); }
-							void					deallocate		(pointer p, size_type n) const			{	xr_free	(p);				}
-							void					deallocate		(void* p, size_type n) const			{	xr_free	(p);				}
+							void deallocate(pointer p, size_type n) const
+							{
+								if constexpr (alignof(T) > alignof(std::max_align_t))
+								{
+									::operator delete(p, std::align_val_t(alignof(T)));
+								}
+								else
+								{
+									xr_free(p);
+								}
+							}
+							void deallocate(void* p, size_type n) const { deallocate(static_cast<pointer>(p), n); }
 							//void					construct		(pointer p, const T& _Val)				{	::new(p) T(_Val);	}
 							
 							template <typename... Args>
