@@ -156,8 +156,12 @@ void CRenderDevice::on_idle		()
 	Platform::SetThreadName("X-Ray Primary Thread");
 
 	Device.BeginRender();
-	const bool Minimized = SDL_GetWindowFlags(g_AppInfo.Window) & SDL_WINDOW_MINIMIZED;
-	const bool Focus = psDeviceFlags.test(rsFullscreen) || (!Minimized && !main_menu_active && !CImGuiManager::Instance().IsCapturingInputs());
+	const SDL_WindowFlags WindowFlags = SDL_GetWindowFlags(g_AppInfo.Window);
+	const bool Minimized = WindowFlags & SDL_WINDOW_MINIMIZED;
+	// Without input focus the grab is released, so it is set again when the focus returns: X11 drops
+	// the grab when the window goes to another desktop, while SDL still reports it as grabbed.
+	const bool HasInputFocus = WindowFlags & SDL_WINDOW_INPUT_FOCUS;
+	const bool Focus = HasInputFocus && (psDeviceFlags.test(rsFullscreen) || (!Minimized && !main_menu_active && !CImGuiManager::Instance().IsCapturingInputs()));
 
 	SDL_SetWindowMouseGrab(g_AppInfo.Window, !g_dedicated_server && !Autotest::Active() && Focus);
 	SDL_SetWindowRelativeMouseMode(g_AppInfo.Window, !g_dedicated_server && !Autotest::Active() && Focus);
