@@ -273,7 +273,8 @@ void CDetailManager::hw_Render_dump(ref_constant x_array, u32 var_id, u32 lod_id
 		RCache.set_Element(Object.shader->E[lod_id]);
 		RImplementation.apply_lmaterial();
 		u32 c_base = x_array->vs.index;
-		T* c_storage = (T*)RCache.get_ConstantCache_Vertex().get_array_f().access(c_base);
+		// constant registers are 16-byte aligned only: copy bytewise, a T (__m256) store would be aligned
+		u8* c_storage = (u8*)RCache.get_ConstantCache_Vertex().get_array_f().access(c_base);
 
 		u32 dwBatch	= 0;
 
@@ -285,8 +286,8 @@ void CDetailManager::hw_Render_dump(ref_constant x_array, u32 var_id, u32 lod_id
 				if (l_spatial_pos.distance_to_sqr(Instance.pos) >= l_range_sqr)
 					continue;
 			}
-#endif 
-			c_storage[dwBatch++] = reinterpret_cast<T&>(Instance);
+#endif
+			std::memcpy(c_storage + sizeof(T) * dwBatch++, &Instance, sizeof(T));
 
 			if (dwBatch == hw_BatchSize)
 			{
