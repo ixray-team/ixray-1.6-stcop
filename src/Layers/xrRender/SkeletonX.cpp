@@ -334,9 +334,9 @@ ICF void transfer_matrices(CBoneInstance* BI, u16 bonecount, bool phase_normal)
 		Fmatrix& M = BI[bid].mRenderTransform;
 		u32 id = u32(bid * 3);
 
-		RCache.set_ca(&*array, id, M.i.x, M.j.x, M.k.x, M.c.x);
-		RCache.set_ca(&*array, id + 1, M.i.y, M.j.y, M.k.y, M.c.y);
-		RCache.set_ca(&*array, id + 2, M.i.z, M.j.z, M.k.z, M.c.z);
+		RCache.set_ca(array._get(), id, M.i.x, M.j.x, M.k.x, M.c.x);
+		RCache.set_ca(array._get(), id + 1, M.i.y, M.j.y, M.k.y, M.c.y);
+		RCache.set_ca(array._get(), id + 2, M.i.z, M.j.z, M.k.z, M.c.z);
 	}
 #endif // USE_DX11
 }
