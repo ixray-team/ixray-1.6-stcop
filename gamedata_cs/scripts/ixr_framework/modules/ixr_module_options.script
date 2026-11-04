@@ -871,7 +871,7 @@ function ixr_options.on_all_scripts_loaded(_ref)
 		for file_name, file_options in pairs(ixr_options.options) do
 			for index, option_data in pairs(file_options) do
 				if option_data.controll_data ~= nil and option_data._callback then
-					local actual_value = ixr_options.get_stored_variable(option_data.script_name, option_data.variable_name, option_data.controll_data.default_value)
+					local actual_value = ixr_options.get_option_value(option_data)
 					local group_name = option_data.group_name or nil
 					local variable_name = option_data.variable_name or nil
 					
@@ -908,6 +908,15 @@ function ixr_options.get_stored_variable(script_name, var_name, default_value)
 	return ixr_options.options_storage[ixr_options.build_variable_key(script_name, var_name)].value
 end
 
+function ixr_options.get_option_value(option_data)
+	local control = option_data.controll_data
+	if control.disabled then
+		return control.default_value
+	end
+
+	return ixr_options.get_stored_variable(option_data.script_name, option_data.variable_name, control.default_value)
+end
+
 function ixr_options.get_variable_value(script_name, var_name, default_value)
 	if (not ixr_options.options_storage_loaded) or (not ixr_options.options[script_name]) then
 		return default_value
@@ -915,7 +924,7 @@ function ixr_options.get_variable_value(script_name, var_name, default_value)
 	
 	for index, option_data in pairs(ixr_options.options[script_name]) do
 		if option_data.variable_name == var_name and option_data.controll_data ~= nil then
-			local actual_value = ixr_options.get_stored_variable(option_data.script_name, option_data.variable_name, option_data.controll_data.default_value)
+			local actual_value = ixr_options.get_option_value(option_data)
 
 			if option_data.controll_data.controll == "combo_box" then
 				actual_value = option_data.controll_data.list_values[actual_value].option_return_value
@@ -969,7 +978,7 @@ function ixr_options.register_option(group_name, variable_name, display_text, co
 		end
 	end
 	
-	if tostring(type(controll_data)) == "table" then
+	if type(controll_data) == "table" and not controll_data.disabled then
 		local default_value = controll_data["default_value"]
 		local stored_value = ixr_options.get_stored_variable(script_name, variable_name, default_value)
 		if controll_data["controll"] == "track_bar" then
@@ -1005,9 +1014,10 @@ function ixr_options.get_draw_variable_names_state()
 end
 
 
-function ixr_options.check_box(def_value)
+function ixr_options.check_box(def_value, enabled)
 	return {
 		["controll"] = "check_box",
+		["disabled"] = enabled == false,
 		["default_value"] = def_value,
 	}
 end
@@ -1304,18 +1314,20 @@ function register_image(name_controll, img_path, x, y, width, height, alpha)
 	return get_controll(name_controll)
 end
 
-function register_checkbox(name_controll, x, y, alpha, def_value, _ref, _callback, script_name, variable_name)
+function register_checkbox(name_controll, x, y, alpha, def_value, _ref, _callback, script_name, variable_name, disabled)
 	if _ref == nil then
 		_ref = get_menu_ref()
 	end
 	
 	name_controll = name_controll .. "_checkbox_"
 	
-	set_controll(name_controll, IXRCheckBox(name_controll, x, y, alpha, def_value, _callback, _ref, script_name, variable_name))
-	get_controll(name_controll):Show(true)
+	local checkbox = IXRCheckBox(name_controll, x, y, alpha, def_value, _callback, _ref, script_name, variable_name)
+	checkbox.disabled = disabled
+	set_controll(name_controll, checkbox)
+	checkbox:Show(true)
 	register_controll(name_controll)
 	
-	return get_controll(name_controll)
+	return checkbox
 end
 
 function register_textbox(name_controll, x, y, alpha, def_value, _ref, _callback, script_name, variable_name)
@@ -1681,8 +1693,9 @@ function pick_controll(option_data, option_bg, option_key_name)
 			option_data["controll_data"]["default_value"],
 			option_bg,
 			__callback_handler,
-			script_name, 
-			variable_name
+			script_name,
+			variable_name,
+			option_data.controll_data.disabled
 		)
 	end
 		
@@ -1798,7 +1811,8 @@ function add_single_ungroupped_option(option_index, padding, alpha, option_data)
 		end
 		
 		
-		CTRLText:TextControl():SetTextColor(GetARGB(255, 200, 200, 200))
+		local label_color = option_data.controll_data.disabled and GetARGB(255, 100, 100, 100) or GetARGB(255, 200, 200, 200)
+		CTRLText:TextControl():SetTextColor(label_color)
 		CTRLText:Show(true)
 		get_menu_ref():Register(CTRLText, "ixr_controll_label_"  .. tostring(option_index))
 		
@@ -1814,7 +1828,7 @@ function add_single_ungroupped_option(option_index, padding, alpha, option_data)
 		_metadata.background_controll_ref = option_bg
 		_metadata.background_controll_color = GetARGB(alpha, 225, 225, 225)
 		_metadata.label_controll_ref = CTRLText
-		_metadata.label_controll_color = GetARGB(255, 200, 200, 200)
+		_metadata.label_controll_color = label_color
 		ixr_options.set_metadata(option_data["script_name"], option_data["variable_name"], _metadata)
 		
 		register_controll_metadata_for_gamepad(option_data["script_name"], option_data["variable_name"], _metadata)
@@ -1882,7 +1896,8 @@ function add_option_group(option_index, padding, alpha, count, group_display_tex
 			option_name_controll:TextControl():SetText( tostring(game.translate_string(tostring(display_text)) or display_text) )
 		end
 		
-		option_name_controll:TextControl():SetTextColor(GetARGB(255, 200, 200, 200))
+		local label_color = option_data.controll_data.disabled and GetARGB(255, 100, 100, 100) or GetARGB(255, 200, 200, 200)
+		option_name_controll:TextControl():SetTextColor(label_color)
 		option_name_controll:Show(true)
 		get_menu_ref():Register(option_name_controll, "ixr_option_name_label_"  .. tostring(option_index) .. "_" .. tostring(i))
 		
@@ -1897,7 +1912,7 @@ function add_option_group(option_index, padding, alpha, count, group_display_tex
 		_metadata.background_controll_ref = option_bg
 		_metadata.background_controll_color = GetARGB(alpha, 225, 225, 225)
 		_metadata.label_controll_ref = option_name_controll
-		_metadata.label_controll_color = GetARGB(255, 200, 200, 200)
+		_metadata.label_controll_color = label_color
 		ixr_options.set_metadata(option_data["script_name"], option_data["variable_name"], _metadata)
 
 		register_controll_metadata_for_gamepad(option_data["script_name"], option_data["variable_name"], _metadata)
@@ -2787,13 +2802,15 @@ end
 function IXRCheckBox:OnChangeState()
 	self.check_box_on:Show(false)
 	self.check_box_off:Show(false)
-	
-	if self:IsChecked() then
-		self.check_box_on:Show(true)
-	else
-		self.check_box_off:Show(true)
+
+	local button = self:IsChecked() and self.check_box_on or self.check_box_off
+	button:Show(true)
+	if self.disabled then
+		button:Enable(false)
+		button:SetTextureColor(GetARGB(64, 160, 160, 160))
+		return
 	end
-	
+
 	if self.on_change_callback then
 		self.on_change_callback(self:IsChecked(), self.check_box_ctrl_name, self.is_pushed_from_code)
 	end
@@ -2801,6 +2818,10 @@ function IXRCheckBox:OnChangeState()
 end
 
 function IXRCheckBox:SetState(state)
+	if self.disabled then
+		return
+	end
+
 	self.is_checked = state
 	self:OnChangeState()
 end

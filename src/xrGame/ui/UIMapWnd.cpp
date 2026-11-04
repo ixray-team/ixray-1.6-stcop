@@ -8,6 +8,15 @@
 #include "UIInventoryUtilities.h"
 #include "../map_spot.h"
 #include "../map_location.h"
+#include "../ai_space.h"
+#ifndef MASTER_GOLD
+#include "UIGameCustom.h"
+#include "../alife_simulator.h"
+#include "../alife_object_registry.h"
+#include "../game_graph.h"
+#include "xrServer_Objects_ALife.h"
+#endif
+#include "../../xrScripts/script_engine.h"
 
 #include "../xrEngine/string_table.h"
 #include "../xrEngine/xr_input.h"
@@ -27,6 +36,178 @@
 #include "../../xrUI/Widgets/UIListBoxItem.h"
 #include "../HudPdaAnimator.h"
 #include "../../xrUI/Widgets/UIScrollBar.h"
+
+#ifndef MASTER_GOLD
+namespace DebugMapTeleport
+{
+constexpr u32 MenuTag = u32(-1);
+
+class PendingTeleport
+{
+public:
+	shared_str LevelName;
+	Fvector Position;
+	u32 RequestedAt = 0;
+	bool Active = false;
+};
+
+static PendingTeleport g_PendingTeleport;
+
+static bool Enabled()
+{
+	luabind::functor<luabind::object> GetRegistryValue;
+	if (!ai().script_engine().functor("GetRegistryValue", GetRegistryValue))
+	{
+		return false;
+	}
+
+	const luabind::object Value = GetRegistryValue("ixray_global_options", "debug_map_teleport", false);
+	return Value.type() == LUA_TBOOLEAN && luabind::object_cast<bool>(Value);
+}
+
+static bool PlaceActor(const Fvector& Position)
+{
+	if (!Actor() || !ai().get_level_graph())
+	{
+		return false;
+	}
+
+	const ILevelGraph& Graph = ai().level_graph();
+	if (!Graph.valid_vertex_position(Position))
+	{
+		return false;
+	}
+
+	const u32 VertexId = Graph.vertex_id(Position);
+	if (!Graph.valid_vertex_id(VertexId))
+	{
+		return false;
+	}
+
+	Actor()->SetActorPosition(Graph.vertex_position(VertexId));
+	return true;
+}
+
+void Update()
+{
+	if (!g_PendingTeleport.Active)
+	{
+		return;
+	}
+	if (Device.dwTimeContinual - g_PendingTeleport.RequestedAt > 300000)
+	{
+		g_PendingTeleport.Active = false;
+		return;
+	}
+	if (Level().name() != g_PendingTeleport.LevelName || !Actor() || !ai().get_level_graph())
+	{
+		return;
+	}
+
+	g_PendingTeleport.Active = false;
+	if (!PlaceActor(g_PendingTeleport.Position))
+	{
+		Msg("! [debug map teleport] No navigation vertex at the selected spot; using the nearest game vertex");
+	}
+}
+
+static bool Teleport(CMapLocation& Location)
+{
+	if (!IsGameTypeSingle() || !Actor() || !ai().get_alife() || !ai().get_game_graph())
+	{
+		return false;
+	}
+
+	const IGameGraph& Graph = ai().game_graph();
+	const shared_str LevelName = Location.GetLevelName();
+	const GameGraph::SLevel* TargetLevel = nullptr;
+	for (const auto& Entry : Graph.header().levels())
+	{
+		if (Entry.second.name() == LevelName)
+		{
+			TargetLevel = &Entry.second;
+			break;
+		}
+	}
+	if (!TargetLevel)
+	{
+		Msg("! [debug map teleport] Level for the selected spot is not in the game graph");
+		return false;
+	}
+
+	Location.CalcPosition();
+	Fvector Position = Location.GetLastPosition();
+	CSE_ALifeDynamicObject* Object = Location.IsUserDefined() ? nullptr : ai().alife().objects().object(Location.ObjectID(), true);
+	GameGraph::_GRAPH_ID GameVertexId = GameGraph::_GRAPH_ID(-1);
+	if (Object && Graph.valid_vertex_id(Object->m_tGraphID) && Graph.vertex(Object->m_tGraphID)->level_id() == TargetLevel->id())
+	{
+		GameVertexId = Object->m_tGraphID;
+	}
+	else
+	{
+		float BestDistance = flt_max;
+		for (u32 Index = 0; Index < Graph.header().vertex_count(); ++Index)
+		{
+			const auto* Vertex = Graph.vertex(GameGraph::_GRAPH_ID(Index));
+			if (Vertex->level_id() != TargetLevel->id())
+			{
+				continue;
+			}
+			const float Distance = Vertex->level_point().distance_to_xz_sqr(Position);
+			if (Distance < BestDistance)
+			{
+				BestDistance = Distance;
+				GameVertexId = GameGraph::_GRAPH_ID(Index);
+			}
+		}
+	}
+	if (!Graph.valid_vertex_id(GameVertexId))
+	{
+		Msg("! [debug map teleport] No game vertex for the selected spot");
+		return false;
+	}
+
+	g_PendingTeleport.Active = false;
+	const auto* Vertex = Graph.vertex(GameVertexId);
+	if (Location.IsUserDefined())
+	{
+		Position.y = Vertex->level_point().y;
+	}
+	if (Level().name() == LevelName)
+	{
+		if (Object)
+		{
+			Actor()->SetActorPosition(Position);
+		}
+		else if (!PlaceActor(Position))
+		{
+			Actor()->SetActorPosition(Vertex->level_point());
+		}
+		return true;
+	}
+
+	const bool HasObjectVertex = Object && Object->m_tGraphID == GameVertexId && Object->m_tNodeID != u32(-1);
+	const u32 LevelVertexId = HasObjectVertex ? Object->m_tNodeID : Vertex->level_vertex_id();
+	const Fvector Destination = HasObjectVertex ? Position : Vertex->level_point();
+	if (!HasObjectVertex)
+	{
+		g_PendingTeleport.LevelName = LevelName;
+		g_PendingTeleport.Position = Position;
+		g_PendingTeleport.RequestedAt = Device.dwTimeContinual;
+		g_PendingTeleport.Active = true;
+	}
+
+	NET_Packet Packet;
+	Packet.w_begin(M_CHANGE_LEVEL);
+	Packet.w(&GameVertexId, sizeof(GameVertexId));
+	Packet.w(&LevelVertexId, sizeof(LevelVertexId));
+	Packet.w_vec3(Destination);
+	Packet.w_vec3(Fvector().set(0.f, 0.f, 0.f));
+	Level().Send(Packet, net_flags(true));
+	return true;
+}
+}
+#endif
 
 namespace
 {
@@ -519,6 +700,12 @@ void CUIMapWnd::Draw()
 
 void CUIMapWnd::MapLocationRelcase(CMapLocation* ml)
 {
+	if (m_cur_location == ml)
+	{
+		m_cur_location = nullptr;
+		m_UIPropertiesBox->Hide();
+	}
+
 	CUIWindow*	owner = m_map_location_hint->GetOwner();
 	if (owner)
 	{
@@ -791,6 +978,20 @@ void CUIMapWnd::SendMessage(CUIWindow* pWnd, s16 msg, void* pData)
 
 	if (pWnd == m_UIPropertiesBox && msg == PROPERTY_CLICKED && m_UIPropertiesBox->GetClickedItem())
 	{
+#ifndef MASTER_GOLD
+		if (m_UIPropertiesBox->GetClickedItem()->GetTAG() == DebugMapTeleport::MenuTag)
+		{
+			if (m_cur_location && DebugMapTeleport::Enabled() && DebugMapTeleport::Teleport(*m_cur_location))
+			{
+				if (auto* GameUI = CurrentGameUI())
+				{
+					GameUI->HidePdaMenu();
+				}
+			}
+			return;
+		}
+#endif
+
 		if (m_isPropertyBoxClicked)
 		{
 			luabind::functor<void> funct;
@@ -865,6 +1066,12 @@ void CUIMapWnd::ActivatePropertiesBox(CUIWindow* w)
 		else
 			m_UIPropertiesBox->AddItem("st_pda_set_navigation_spot", NULL, MAP_SET_NAV_SPOT_ACT);
 	}
+#ifndef MASTER_GOLD
+	if (IsGameTypeSingle() && DebugMapTeleport::Enabled())
+	{
+		m_UIPropertiesBox->AddItem("st_ixr_debug_map_teleport", nullptr, DebugMapTeleport::MenuTag);
+	}
+#endif
 
 	if (m_UIPropertiesBox->GetItemsCount() > 0)
 	{

@@ -25,6 +25,13 @@ class CUIPropertiesBox;
 class CUIGamepadLegend;
 class UIMapZoomScale;
 
+#ifndef MASTER_GOLD
+namespace DebugMapTeleport
+{
+void Update();
+}
+#endif
+
 using GameMaps = xr_map<shared_str, CUICustomMap*>;
 using GameMapsPairIt = GameMaps::iterator;
 

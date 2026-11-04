@@ -10,7 +10,16 @@ function on_game_start()
 			_ref.set_draw_variable_names_state(value)
 		end)
 
-		if IsDevelopmentBuild and IsDevelopmentBuild() then
+		local development = IsDevelopmentBuild and IsDevelopmentBuild() or false
+		_ref.register_option("st_ixray_global_options_params", "_g_draw_debug", "st_ixray_global_options__draw_debug", _ref.check_box(false, development), function (group, name, value)
+			_G.dev_debug = development and value
+		end)
+
+		_ref.register_option("st_ixray_global_options_params", "debug_map_teleport", "st_ixr_debug_map_teleport_option", _ref.check_box(false, development), function (group, name, value)
+			SetRegistryValue("ixray_global_options", name, development and value)
+		end)
+
+		if development then
 			_ref.register_option("st_ixray_global_options_gameplay", "disable_emissions", "st_ixray_global_options_disable_emissions", _ref.check_box(false), function (group, name, value)
 				SetRegistryValue("ixray_global_options", name, value)
 			end)

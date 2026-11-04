@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<string_table>
+	<string id="st_ixr_debug_map_teleport">
+		<text>Teleport</text>
+	</string>
+	<string id="st_ixr_debug_map_teleport_option">
+		<text>Teleport to map markers</text>
+	</string>
+</string_table>

@@ -1,3 +1,5 @@
+dev_debug = false
+
 if (jit == nil) then
 	profiler.setup_hook	()
 end

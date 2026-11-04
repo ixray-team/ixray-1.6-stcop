@@ -48,6 +48,9 @@
 #include "Actor.h"
 #include "player_hud.h"
 #include "ui/UIGameTutorial.h"
+#ifndef MASTER_GOLD
+#include "ui/UIMapWnd.h"
+#endif
 #include "file_transfer.h"
 #include "Message_Filter.h"
 #include "DemoPlay_Control.h"
@@ -676,6 +679,9 @@ void CLevel::OnFrame()
 	}
 
 	ProcessGameEvents();
+#ifndef MASTER_GOLD
+	DebugMapTeleport::Update();
+#endif
 
 
 	if (m_bNeed_CrPr)
