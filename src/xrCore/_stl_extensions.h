@@ -5,7 +5,7 @@
 
 using std::swap;
 
-#ifdef _M_AMD64
+#ifdef IXR_X64
 #	define M_DONTDEFERCLEAR_EXT
 #endif
 

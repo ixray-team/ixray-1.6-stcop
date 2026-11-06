@@ -16,7 +16,7 @@
 #define fdRLE10	0x03ede5bdb     // 1/ln10
 
 // integer math on floats
-#ifdef	_M_AMD64
+#ifdef	IXR_X64
 	ICF bool negative(const float f)		{ return f<0;	}
 	ICF bool positive(const float f)		{ return f>=0;	}
 	ICF void set_negative(float &f)		{ f = -fabsf(f); }
