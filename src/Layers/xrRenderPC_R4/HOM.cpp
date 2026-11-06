@@ -46,7 +46,7 @@ CHOM::CHOM()
 CHOM::~CHOM()
 {
 #ifdef DEBUG_DRAW
-	if (RenderRegistered)
+	if (RenderRegistered && DevicePtr != nullptr)
 		Device.seqRender.Remove(this);
 #endif
 }
