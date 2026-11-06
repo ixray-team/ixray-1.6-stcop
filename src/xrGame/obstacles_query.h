@@ -26,7 +26,7 @@ private:
 	AREA					m_area;
 	OBSTACLES				m_obstacles;
 	u32						m_crc;
-	bool					m_actual;
+	bool m_actual = false;
 
 private:
 	IC		void			init				();

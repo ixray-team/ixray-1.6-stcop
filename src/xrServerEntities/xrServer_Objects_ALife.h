@@ -464,8 +464,8 @@ public:
 	/////////// network ///////////////
 	u8								m_u8NumItems;
 	Flags8							m_State;
-	bool							prev_freezed;
-	bool							freezed;
+	bool prev_freezed = false;
+	bool freezed = false;
 	SPHNetState						State;
 
 virtual bool					Net_Relevant			() override;

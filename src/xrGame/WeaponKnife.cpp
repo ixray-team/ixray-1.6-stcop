@@ -58,7 +58,7 @@ void CWeaponKnife::Load(const char* section)
 	fWallmarkSize = pSettings->r_float(section, "wm_size");
 
     int successCount = 0;
-    string1024 missingFields;
+	string1024 missingFields = {};
 
     // array of <name, fallbackName, type, variable>
     constexpr u32 elementsCount = 10;

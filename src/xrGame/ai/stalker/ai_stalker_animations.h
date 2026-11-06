@@ -102,8 +102,8 @@ struct StalkerMotionData
 
 
 	// Script AnimCtrl
-	bool ScriptAnimCtrl;
-	bool GlobalAnimCtrl;
+	bool ScriptAnimCtrl = false;
+	bool GlobalAnimCtrl = false;
 	Fmatrix ScriptMatrix;
  
 	// stalker->num_torso_sv, stalker->num_legs_sv, stalker->num_head_sv
