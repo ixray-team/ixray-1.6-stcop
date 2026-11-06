@@ -592,9 +592,9 @@ protected:
 	u8 m_flagsAddOnState = 0;
 
 	//возможность подключения различных аддонов
-	ALife::EWeaponAddonStatus	m_eScopeStatus;
-	ALife::EWeaponAddonStatus	m_eSilencerStatus;
-	ALife::EWeaponAddonStatus	m_eGrenadeLauncherStatus;
+	ALife::EWeaponAddonStatus m_eScopeStatus = ALife::eAddonDisabled;
+	ALife::EWeaponAddonStatus m_eSilencerStatus = ALife::eAddonDisabled;
+	ALife::EWeaponAddonStatus m_eGrenadeLauncherStatus = ALife::eAddonDisabled;
 
 	//названия секций подключаемых аддонов
 	shared_str		m_sScopeName;

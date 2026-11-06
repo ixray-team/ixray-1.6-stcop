@@ -66,7 +66,7 @@ virtual ~CSE_ALifeInventoryItem	() override;
 				m_fCondition = cond;
 			}
 private:
-	bool							prev_freezed;
+	bool prev_freezed = false;
 	bool							freezed;
 					u32				m_freeze_time;
 	static const	u32				m_freeze_delta_time;
