@@ -62,7 +62,7 @@ private:
 	CMissile						*m_missile;
 
 	bool							m_call_script_callback;
-	bool							m_call_global_callback;
+	bool m_call_global_callback = false;
 	bool							m_start_new_script_animation;
 	bool							m_no_move_actual;
 

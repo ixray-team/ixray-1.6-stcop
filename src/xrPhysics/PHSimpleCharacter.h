@@ -103,8 +103,8 @@ protected:
 
 	bool b_valide_ground_contact;
 	bool b_valide_wall_contact;
-	bool b_on_object;
-	bool b_was_on_object;
+	bool b_on_object = false;
+	bool b_was_on_object = false;
 	bool b_on_ground;
 	bool b_lose_ground;
 	bool b_collision_restrictor_touch;
@@ -113,8 +113,8 @@ protected:
 	bool	is_control;
 	bool	b_meet_control;
 	bool	b_lose_control;
-	bool	was_control;
-	bool	b_stop_control;
+	bool was_control = false;
+	bool b_stop_control = false;
 	bool	b_depart_control;
 	bool	b_jump;
 	bool	b_jumping;
