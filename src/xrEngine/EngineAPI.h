@@ -87,6 +87,7 @@ enum class EditorUI : u8
 	ECSViewer,
 	Tools_AIGridEditor,
 	Game_CameraRig,
+	Game_CinemaEditor,
 	Game_DofSetup,
 	Profiler,
 	Game_WeaponCustomize,

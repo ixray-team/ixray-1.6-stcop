@@ -3,6 +3,7 @@
 #include "GamePersistent.h"
 #include "LevelStartInfo.h"
 #include "ImUtils/ImUtils.h"
+#include "Cinema/CinemaApi.h"
 #ifdef DEBUG_DRAW
 #include "ImUtils/DofSetup.h"
 #endif
@@ -309,7 +310,12 @@ void CGamePersistent::UpdateGameType()
 
 void CGamePersistent::OnGameEnd	()
 {
-	CinemaFilmMaker_Shutdown();
+	if (!g_pGameLevel || !g_pGameLevel->IsParallel())
+	{
+		CinemaFilmMaker_Shutdown();
+		CinemaEditor_Shutdown();
+		Cinema::ShutdownPlayer();
+	}
 	Dof.Reset();
 	if ((g_pGameLevel == nullptr || !g_pGameLevel->IsParallel()) && FrameworkScriptEngine != nullptr)
 	{
@@ -568,6 +574,11 @@ void CGamePersistent::UpdateParticles(const IGame_Level* owner)
 void CGamePersistent::destroy_particles(bool all_particles)
 {
 	PROF_EVENT(__FUNCTION__);
+	if (!g_pGameLevel || !g_pGameLevel->IsParallel())
+	{
+		Device.PreRenderThread.Wait();
+		Cinema::EndPlayerLevel();
+	}
 	ps_needtoplay.clear();
 
 	// delete active particles
@@ -1195,3 +1206,4 @@ void CGamePersistent::ChangeCursorPosition(Fvector2 value)
 	}
 	UI().GetUICursor().UpdateCursorPosition(value.x, value.y);
 }
+

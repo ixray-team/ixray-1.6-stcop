@@ -753,6 +753,9 @@ void RenderActorAnimationManager();
 void RenderCinemaFilmMakerEditor();
 void CinemaFilmMaker_Render();
 void CinemaFilmMaker_Shutdown();
+void RenderCinemaEditor();
+void CinemaEditor_Shutdown();
+void CinemaEditor_DrawHidden();
 void RenderCameraRigEditor();
 void RenderWeaponCustomizeWindow();
 void OpenWeaponCustomize(u32 id);
@@ -835,3 +838,4 @@ IC void AllEditors_SendRequests_Sequential(const xr_array<T, N>& reqs)
 }
 
 void AllEditors_Shutdown();
+

@@ -179,7 +179,9 @@ void RegisterImGuiInGame()
 		GImGUIManager->Windows().Subscribe("3D Icons Adjust", ImGuiPriority::Medium, Render3DIconAdjust);
 		GImGUIManager->Windows().Subscribe("Actor Animations", ImGuiPriority::Medium, RenderActorAnimationManager);
 		GImGUIManager->Windows().Subscribe("Cinema Film Maker Editor", ImGuiPriority::Medium, RenderCinemaFilmMakerEditor);
+		GImGUIManager->Windows().Subscribe("Cinema Editor", ImGuiPriority::Medium, RenderCinemaEditor);
 #ifdef DEBUG_DRAW
+		CImGuiManager::Engine().HiddenCallback = CinemaEditor_DrawHidden;
 		GImGUIManager->Windows().Subscribe("DOF setup", ImGuiPriority::Medium, RenderDofSetup);
 #endif
 		GImGUIManager->Windows().Subscribe("Demo Record", ImGuiPriority::Medium, RenderDemoRecordEditorWindow);
