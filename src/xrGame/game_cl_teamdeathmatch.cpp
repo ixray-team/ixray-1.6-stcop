@@ -147,8 +147,9 @@ void game_cl_TeamDeathmatch::TranslateGameMessage	(u32 msg, NET_Packet& P)
 			game_PlayerState* pPlayer = GetPlayerByGameID(PlayerID);
 			if (!pPlayer) break;
 
-			xr_sprintf(Text, "%s%s %s%s %s%s", 
-							CTeamInfo::GetTeam_color_tag(int(OldTeam)), 
+			const char* OldTeamColor = OldTeam == 0 ? Color_Main : CTeamInfo::GetTeam_color_tag(int(OldTeam));
+			xr_sprintf(Text, "%s%s %s%s %s%s",
+							OldTeamColor,
 							pPlayer->getName(), 
 							Color_Main, 
 							*g_pStringTable->translate("mp_switched_to"),
