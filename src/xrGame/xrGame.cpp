@@ -14,6 +14,10 @@
 #include "../xrEngine/xr_level_controller.h"
 
 #include "ImUtils/ImUtils.h"
+#include "../xrEngine/ImGuiManager.h"
+#include "Cinema/CinemaApi.h"
+#include "SelfTest/LevelSelfTests.h"
+#include "Sandbox/SandboxLevelBuilder.h"
 
 void CCC_RegisterCommands	();
 void RegisterExpressionDelegates();
@@ -131,6 +135,9 @@ extern "C"
 	DLL_API void __cdecl xrGameRenderPreDestroy()
 	{
 		CinemaFilmMaker_Shutdown();
+		CinemaEditor_Shutdown();
+		CImGuiManager::Engine().HiddenCallback = nullptr;
+		Cinema::ShutdownPlayer();
 		CDynamicWallmarkRegistry::Instance().ClearWallmarks();
 	}
 
@@ -222,3 +229,4 @@ extern "C"
 		return true;
 	}
 }
+
