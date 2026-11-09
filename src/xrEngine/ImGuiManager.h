@@ -1,6 +1,8 @@
 #pragma once
 
 struct ImFont;
+struct ImGuiViewport;
+struct ImVec2;
 
 namespace ImGui
 {
@@ -75,6 +77,18 @@ public:
 	void DestroyPlatform();
 	void NewPlatformFrame();
 
+	struct GameViewRect;
+	ImGuiViewport* GetGameViewport() const;
+	GameViewRect GetGameViewRect() const;
+	bool IsGameViewHovered() const;
+	bool ReadGameViewColor(float (&Color)[3]) const;
+	void SetMouseLook(bool IsEnabled);
+	bool IsMouseLook() const { return MouseLook && CaptureInputs; }
+	void AddMouseLook(float X, float Y);
+	ImVec2 TakeMouseLook();
+	bool IsButtonHeld(bool IsMiddle) const;
+	void (*HiddenCallback)() = nullptr;
+
 	void InitDevice() override;
 	void ResetDevice() override;
 	void DestroyDevice() override;
@@ -92,7 +106,10 @@ private:
 	bool DrawUIRender = true;
 	bool CaptureInputs = false;
 	bool CaptureKeyProcessed = false;
+	bool MouseLook = false;
+	Fvector2 MouseLookDelta = {};
 };
 
 // Never null: points to CImGuiManager::Engine() unless an editor installed its own manager
 extern ENGINE_API IImGuiManager* GImGUIManager;
+

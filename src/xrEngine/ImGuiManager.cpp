@@ -1,5 +1,7 @@
 #include "stdafx.h"
-#include "ImGuiManager.h"
+#include "ImGuiGameView.h"
+#include "CinemaCapture.h"
+#include "../xrRHI/RHI.h"
 #include "IGame_Persistent.h"
 #include "XR_IOConsole.h"
 #include "imgui_impl_sdl3.h"
@@ -228,6 +230,10 @@ void CImGuiManager::RenderFrame()
 #endif
 		Windows().DrawMainViewport();
 #ifdef DEBUG_DRAW
+		if (HiddenCallback)
+		{
+			HiddenCallback();
+		}
 	}
 #endif
 
@@ -244,6 +250,66 @@ void CImGuiManager::RenderFrame()
 		ImGui::RenderPlatformWindowsDefault();
 	}
 #endif
+}
+
+ImGuiViewport* CImGuiManager::GetGameViewport() const
+{
+	return ImGui::GetMainViewport();
+}
+
+CImGuiManager::GameViewRect CImGuiManager::GetGameViewRect() const
+{
+	const ImGuiViewport* View = GetGameViewport();
+	return {View->Pos, View->Size};
+}
+
+bool CImGuiManager::IsGameViewHovered() const
+{
+	const GameViewRect View = GetGameViewRect();
+	return ImGui::GetCurrentContext()->HoveredWindow == nullptr &&
+		ImGui::IsMouseHoveringRect(View.Pos, ImVec2(View.Pos.x + View.Size.x, View.Pos.y + View.Size.y), false);
+}
+
+bool CImGuiManager::ReadGameViewColor(float (&Color)[3]) const
+{
+	const GameViewRect View = GetGameViewRect();
+	if (View.Size.x <= 0.0f || View.Size.y <= 0.0f || !GRHI || !GRHI->DevicePtr)
+	{
+		return false;
+	}
+	const ImVec2 Mouse = ImGui::GetIO().MousePos;
+	return CinemaCapture::ReadColor(GRHI->DevicePtr->RenderRTV, (Mouse.x - View.Pos.x) / View.Size.x, (Mouse.y - View.Pos.y) / View.Size.y, Color);
+}
+
+void CImGuiManager::SetMouseLook(bool IsEnabled)
+{
+	IsEnabled = IsEnabled && CaptureInputs;
+	if (MouseLook != IsEnabled)
+	{
+		MouseLook = IsEnabled;
+		MouseLookDelta.set(0.0f, 0.0f);
+	}
+}
+
+void CImGuiManager::AddMouseLook(float X, float Y)
+{
+	if (IsMouseLook())
+	{
+		MouseLookDelta.x += X;
+		MouseLookDelta.y += Y;
+	}
+}
+
+ImVec2 CImGuiManager::TakeMouseLook()
+{
+	const ImVec2 Delta(MouseLookDelta.x, MouseLookDelta.y);
+	MouseLookDelta.set(0.0f, 0.0f);
+	return Delta;
+}
+
+bool CImGuiManager::IsButtonHeld(bool IsMiddle) const
+{
+	return (SDL_GetMouseState(nullptr, nullptr) & (IsMiddle ? SDL_BUTTON_MMASK : SDL_BUTTON_RMASK)) != 0;
 }
 
 void CImGuiManager::UpdateCapture()
@@ -272,6 +338,10 @@ void CImGuiManager::UpdateCapture()
 		CaptureKeyProcessed = false;
 	}
 
+	if (!CaptureInputs)
+	{
+		SetMouseLook(false);
+	}
 	ImGuiIO& IO = ImGui::GetIO();
 	if (CaptureInputs || g_dedicated_server)
 	{
@@ -293,9 +363,14 @@ bool CImGuiManager::IsCapturingInputs() const
 void CImGuiManager::SetCaptureInputs(bool enabled)
 {
 	CaptureInputs = enabled;
+	if (!enabled)
+	{
+		SetMouseLook(false);
+	}
 }
 
 bool CImGuiManager::IsGUIRendering() const
 {
 	return DrawUIRender;
 }
+

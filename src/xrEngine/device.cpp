@@ -179,8 +179,10 @@ void CRenderDevice::on_idle		()
 	const bool HasInputFocus = WindowFlags & SDL_WINDOW_INPUT_FOCUS;
 	const bool Focus = HasInputFocus && !s_StartupActive && (psDeviceFlags.test(rsFullscreen) || (!Minimized && !IsMainMenuActive && !GImGUIManager->IsCapturingInputs()));
 
-	SDL_SetWindowMouseGrab(g_AppInfo.Window, !g_dedicated_server && !Autotest::Active() && Focus);
-	SDL_SetWindowRelativeMouseMode(g_AppInfo.Window, !g_dedicated_server && !Autotest::Active() && Focus);
+	const bool IsEditorMouseLook = HasInputFocus && !Minimized && CImGuiManager::Engine().IsMouseLook();
+	const bool IsCapturingMouse = !g_dedicated_server && !Autotest::Active() && (Focus || IsEditorMouseLook);
+	SDL_SetWindowMouseGrab(g_AppInfo.Window, IsCapturingMouse);
+	SDL_SetWindowRelativeMouseMode(g_AppInfo.Window, IsCapturingMouse);
 
 	g_bEnableStatGather = psDeviceFlags.test(rsStatistic);
 
