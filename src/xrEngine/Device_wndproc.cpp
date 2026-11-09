@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "xr_input.h"
+#include "ImGuiManager.h"
 #include "GamepadService.h"
 #include "imgui_impl_sdl3.h"
 #include "XR_IOConsole.h"
@@ -16,6 +17,12 @@ bool CRenderDevice::on_event	(SDL_Event& Event)
 
 #ifdef IXR_WINDOWS
 	ImGui_ImplSDL3_ProcessEvent(&Event);
+#ifdef DEBUG_DRAW
+	if (Event.type == SDL_EVENT_MOUSE_MOTION && Event.motion.windowID == SDL_GetWindowID(g_AppInfo.Window))
+	{
+		CImGuiManager::Engine().AddMouseLook(Event.motion.xrel, Event.motion.yrel);
+	}
+#endif
 #endif
 
 	// this is needed because default event handler that goes after if (SDL_GetWindowID(g_AppInfo.Window) != Event.window.windowID) is not reachable
@@ -308,3 +315,4 @@ bool CRenderDevice::on_event	(SDL_Event& Event)
 
 	return true;
 }
+
