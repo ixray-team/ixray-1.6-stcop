@@ -1,6 +1,7 @@
 #include "StdAfx.h"
 
 #include "ImUtils.h"
+#include "DofSetup.h"
 #include "Viewer/ViewerSession.h"
 #include "../xrEngine/xr_input.h"
 #include "../Weapon.h"
@@ -178,6 +179,9 @@ void RegisterImGuiInGame()
 		GImGUIManager->Windows().Subscribe("3D Icons Adjust", ImGuiPriority::Medium, Render3DIconAdjust);
 		GImGUIManager->Windows().Subscribe("Actor Animations", ImGuiPriority::Medium, RenderActorAnimationManager);
 		GImGUIManager->Windows().Subscribe("Cinema Film Maker Editor", ImGuiPriority::Medium, RenderCinemaFilmMakerEditor);
+#ifdef DEBUG_DRAW
+		GImGUIManager->Windows().Subscribe("DOF setup", ImGuiPriority::Medium, RenderDofSetup);
+#endif
 		GImGUIManager->Windows().Subscribe("Demo Record", ImGuiPriority::Medium, RenderDemoRecordEditorWindow);
 		GImGUIManager->Windows().Subscribe("Camera Rig", ImGuiPriority::Medium, RenderCameraRigEditor);
 		GImGUIManager->Windows().Subscribe("Weapon Customize", ImGuiPriority::Medium, RenderWeaponCustomizeWindow);
@@ -818,6 +822,9 @@ void CImGuiTextureEditor::SImGuiWindowState::Apply(const char* windowName)
 
 void AllEditors_Shutdown()
 {
+#ifdef DEBUG_DRAW
+	ShutdownDofSetup();
+#endif
 	// texture editor
 	{
 		AllEditors_SendRequests_Sequential(xr_array<SRequestData, 2>{
@@ -874,3 +881,4 @@ void AllEditors_Shutdown()
 		});
 	}
 }
+

@@ -88,6 +88,12 @@
 #define		r2_RT_dof_coc_prev		"$user$dof_coc_prev"	// --- 16 bit, dim, previous frame circle of confusion
 #define 	r2_RT_dof_blur1			"$user$dof_blur1"		// --- 32 bit, dim, blur pass1
 #define 	r2_RT_dof_blur2			"$user$dof_blur2"		// --- 32 bit, dim, blur pass2
+#define R4_RT_DOF_DOWNSAMPLE "$user$dof_downsample"
+#define R4_RT_DOF_DOWNSAMPLE_DEPTH "$user$dof_downsample_depth"
+#define R4_RT_DOF_REAL1 "$user$dof_real1"
+#define R4_RT_DOF_IMAGINARY1 "$user$dof_imaginary1"
+#define R4_RT_DOF_TILE_MAX "$user$dof_tile_max"
+#define R4_RT_DOF_TILE_DILATED "$user$dof_tile_dilated"
 #define 	r2_RT_dof_blur3			"$user$dof_blur3"		// --- 32 bit, dim, blur pass3
 
 #define		r2_RT_smap_surf		"$user$smap_surf"		// --- directional

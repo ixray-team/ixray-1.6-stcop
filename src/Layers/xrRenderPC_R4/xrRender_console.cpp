@@ -300,6 +300,28 @@ Fvector3	ps_r2_dof					= Fvector3().set(-1.25f, 1.4f, 600.f);
 float		ps_r2_dof_sky				= 30;				//	distance to sky
 float		ps_r2_dof_kernel_size		= 5.0f;						//	7.0f
 float g_DofLensKernelScale = 2.0f;
+bool g_UseManualDofFocalLength = false;
+float g_NewDofFocalLength = 10.0f;
+float g_NewDofFNumber = 4.0f;
+float g_NewDofFocusTime = 0.1f;
+float g_DofFocusDistance = 1.4f;
+float g_DofTransitionTime = 0.1f;
+u32 g_DofQuality = 1;
+static xr_token NewDofModeTokens[] =
+{
+	{"autofocus", 0},
+	{"static", 1},
+	{"manual", 2},
+	{"auto", 0}, // Saved configs from the original physical mode.
+	{nullptr, 0}
+};
+static xr_token DofQualityTokens[] =
+{
+	{"low", 0},
+	{"medium", 1},
+	{"high", 2},
+	{nullptr, 0}
+};
 
 float		ps_r2_def_aref_quality = 115.0f;
 
@@ -1131,6 +1153,14 @@ RENDER_API void		xrRender_initconsole	()
 	CMD4( CCC_DofFocus,	"r2_dof_focus", &ps_r2_dof.y, tw_min.y, tw_max.y);
 	CMD4( CCC_DofFar,	"r2_dof_far",	&ps_r2_dof.z, tw_min.z, tw_max.z);
 	CMD4(CCC_Float,		"r2_dof_kernel",&ps_r2_dof_kernel_size,				.0f,	10.f);
+	CMD2(CCC_Boolean, "r4_ndof_manual_focal_length", &g_UseManualDofFocalLength);
+	CMD4(CCC_Float, "r4_ndof_focal_length", &g_NewDofFocalLength, 1.0f, 1000.0f);
+	CMD4(CCC_Float, "r4_ndof_f_number", &g_NewDofFNumber, 0.7f, 64.0f);
+	CMD4(CCC_Float, "r4_ndof_focus_time", &g_NewDofFocusTime, 0.01f, 10.0f);
+	CMD4(CCC_Float, "r4_ndof_focus_distance", &g_DofFocusDistance, 0.01f, 10000.0f);
+	CMD4(CCC_Float, "r4_ndof_transition_time", &g_DofTransitionTime, 0.01f, 10.0f);
+	CMD3(CCC_Token, "r4_ndof_mode", &g_NewDofMode, NewDofModeTokens);
+	CMD3(CCC_Token, "r4_ndof_quality", &g_DofQuality, DofQualityTokens);
 	CMD4(CCC_Float, "r2_dof_lens_kernel_scale", &g_DofLensKernelScale, 1.0f, 4.0f);
 	CMD4(CCC_Float,		"r2_dof_sky",	&ps_r2_dof_sky,						-10000.f,	10000.f);
 	CMD3(CCC_Mask32,		"r2_dof_enable",&ps_r2_ls_flags,	R2FLAG_DOF);
@@ -1403,3 +1433,4 @@ void xrRender_apply_tf()
 	Console->Execute("r__tf_aniso");
 	Console->Execute("r__tf_mipbias");
 }
+

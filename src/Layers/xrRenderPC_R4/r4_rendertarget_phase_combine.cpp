@@ -274,7 +274,16 @@ void CRenderTarget::phase_combine()
 	phase_bloom_downsample();
 	phase_bloom_upsample();
 	phase_new_luminance();
-	phase_new_dof();
+	const bool IsDofActive = LightingModeIsDynamicRender() && (ps_r2_ls_flags.test(R2FLAG_DOF) ||
+		(!RImplementation.IsSecondaryScene && g_pGamePersistent && (g_pGamePersistent->IsDofForced() || g_pGamePersistent->IsDofCameraForced())));
+	if (IsDofActive)
+	{
+		phase_new_dof();
+	}
+	else
+	{
+		DofCameraInitialized = false;
+	}
 
 	u_setrt(rt_Back_Buffer, 0, 0, 0);
 	RImplementation.rmNormal();
@@ -285,19 +294,14 @@ void CRenderTarget::phase_combine()
 	{
 		GPU_EVENT(combine_2);
 
-		//	Set up variable
-		Fvector2 vDofKernel;
-		const float DofKernelSize = ps_r2_dof_kernel_size * (1.0f + (g_DofLensKernelScale - 1.0f) * LensDofFactor);
-		vDofKernel.set(0.5f / Device.TargetWidth, 0.5f / Device.TargetHeight);
-		vDofKernel.mul(DofKernelSize);
-
-		Fvector3 dof;
-		g_pGamePersistent->GetCurrentDof(dof);
-
 		DrawPassSQ(s_combine, 2, [&]
 		{
-			RCache.set_c("dof_params", dof.x, dof.y, dof.z, ps_r2_dof_sky);
-			RCache.set_c("dof_kernel", vDofKernel.x, vDofKernel.y, DofKernelSize, 0);
+			const float Width = float(Device.TargetWidth);
+			const float Height = float(Device.TargetHeight);
+			const float PixelScale = std::max(Width / float(rt_dof_blur1->dwWidth), Height / float(rt_dof_blur1->dwHeight));
+			RCache.set_c("dof_combine_params", Width, Height, PixelScale, IsDofActive ? DofKernel.z : 0.0f);
+			RCache.set_c("dof_focus_point", DofFocusPoint);
+			RCache.set_c("dof_kernel", DofKernel);
 			RCache.set_c("autoexposure_params", ps_r2_autoexposure_key, ps_r2_autoexposure_min, ps_r2_autoexposure_max, ps_r2_autoexposure_bias);
 			RCache.set_c("bloom_params", Device.Grade(1, ps_r2_bloom_amount), ps_r2_bloom_desaturation, ps_r2_bloom_tint_amount, Device.Grade(0, 0.0f));
 			RCache.set_c("tonemap_params", ps_r2_tonemap_compression, ps_r2_tonemap_desaturation, ps_r2_tonemap_crossfeed, ps_r2_tonemap_vibrance);
@@ -419,3 +423,4 @@ void CRenderTarget::phase_combine_volumetric()
 
 	DrawPassSQ(s_combine_volumetric, 0);
 }
+

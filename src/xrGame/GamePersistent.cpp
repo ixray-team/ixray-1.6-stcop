@@ -3,6 +3,9 @@
 #include "GamePersistent.h"
 #include "LevelStartInfo.h"
 #include "ImUtils/ImUtils.h"
+#ifdef DEBUG_DRAW
+#include "ImUtils/DofSetup.h"
+#endif
 #include "../xrEngine/Fmesh.h"
 #include "../xrEngine/XR_IOConsole.h"
 #include "../xrEngine/GameMtlLib.h"
@@ -749,6 +752,12 @@ void CGamePersistent::OnFrameMT()
 
 void CGamePersistent::OnFrame()
 {
+#ifdef DEBUG_DRAW
+	if (!g_pGameLevel || !g_pGameLevel->IsParallel())
+	{
+		ProcessDofSetupFrame(Dof);
+	}
+#endif
 	PROF_EVENT("CGamePersistent OnFrame");
 	if (g_pGameLevel != nullptr)
 	{

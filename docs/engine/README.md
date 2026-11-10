@@ -24,6 +24,7 @@ Current branch uses separate `xrRender_R1`, `xrRender_R2`, and `xrRender_R4` cli
 | [omf-editor.md](omf-editor.md) | In-game OMF Editor: motion flags and marks, saving loaded .omf files, deleting motions |
 | [level-inspector.md](level-inspector.md) | In-game Level Inspector: modder guide and checks |
 | [level-viewer.md](level-viewer.md) | In-game scene viewers, resources, controls, memory and lifecycle checks |
+| [dof-setup.md](dof-setup.md) | Configure classic and physical depth of field and preview lens profiles |
 | [cinema-film-maker-editor.md](cinema-film-maker-editor.md) | In-game Cinema Film Maker Editor: fake NPCs and particles, held items, animation playlists, scene save/load |
 | [build.md](build.md) | Targets and CMake options |
 | [style.md](style.md) | RAII, types, platform split |

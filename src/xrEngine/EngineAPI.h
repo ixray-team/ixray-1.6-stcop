@@ -87,6 +87,7 @@ enum class EditorUI : u8
 	ECSViewer,
 	Tools_AIGridEditor,
 	Game_CameraRig,
+	Game_DofSetup,
 	Profiler,
 	Game_WeaponCustomize,
 	Audio_BusGraph,
@@ -130,3 +131,4 @@ public:
 
 #define NEW_INSTANCE(a)		Engine.External.pCreate(a)
 #define DEL_INSTANCE(a)		{ Engine.External.pDestroy(a); a=NULL; }
+

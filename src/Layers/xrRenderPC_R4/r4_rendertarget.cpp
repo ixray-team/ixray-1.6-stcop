@@ -864,17 +864,17 @@ CRenderTarget::CRenderTarget()
 		rt_dof_focus.create(r2_RT_dof_focus, FW, FH, fmt);
 		rt_dof_focus_prev.create(r2_RT_dof_focus_prev, FW, FH, fmt);
 
-		GRHI->ClearTarget(rt_dof_focus->pRT, ERTColor::Gray);
-		GRHI->ClearTarget(rt_dof_focus_prev->pRT, ERTColor::Gray);
+		GRHI->ClearTarget(rt_dof_focus->pRT, ERTColor::Transparent);
+		GRHI->ClearTarget(rt_dof_focus_prev->pRT, ERTColor::Transparent);
 		//fmt = ERHI_FORMAT::R16G16B16A16_FLOAT;
 		u32 CoCW = Device.TargetWidth, CoCH = Device.TargetHeight;
 		rt_dof_coc.create(r2_RT_dof_coc, CoCW, CoCH, fmt);
 		rt_dof_coc_prev.create(r2_RT_dof_coc_prev, CoCW, CoCH, fmt);
 
-		fmt = ERHI_FORMAT::R16G16B16A16_FLOAT;
-		rt_dof_blur1.create(r2_RT_dof_blur1, CoCW, CoCH, fmt);
-
+		CreateDofBlurTargets();
 		CreateEffectSQ<CBlender_new_dof>(s_dof_coc);
+		CBlender_new_dof BlurBlender(true);
+		s_dof_blur1.create(&BlurBlender);
 	}
 
 	// HBAO
@@ -1260,3 +1260,4 @@ void CRenderTarget::copy_position()
 	GRHI->SetDepthStencilView(nullptr);
 	GRHI->CopySurface(rt_Position->pSurface, RDepth->GetSurface());
 }
+
