@@ -1414,7 +1414,7 @@ HRESULT	CRender::shader_compile(
 		sh_name[len] = '0';	++len;
 	}
 
-	if(LightingModeIsDynamicRender() && ps_r2_ls_flags.test(R2FLAG_DOF)) {
+	if (LightingModeIsDynamicRender()) {
 		defines[def_it].Name = "USE_DOF";
 		defines[def_it].Definition = "1";
 
@@ -1715,3 +1715,4 @@ HRESULT	CRender::shader_compile(
 
 	return _result;
 }
+

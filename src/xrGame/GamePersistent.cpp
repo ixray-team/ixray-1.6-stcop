@@ -3,6 +3,9 @@
 #include "GamePersistent.h"
 #include "LevelStartInfo.h"
 #include "ImUtils/ImUtils.h"
+#ifdef DEBUG_DRAW
+#include "ImUtils/DofSetup.h"
+#endif
 #include "../xrEngine/Fmesh.h"
 #include "../xrEngine/XR_IOConsole.h"
 #include "../xrEngine/GameMtlLib.h"
@@ -706,6 +709,12 @@ extern CUISequencer * g_tutorial2;
 
 void CGamePersistent::OnFrame()
 {
+#ifdef DEBUG_DRAW
+	if (!g_pGameLevel || !g_pGameLevel->IsParallel())
+	{
+		ProcessDofSetupFrame(Dof);
+	}
+#endif
 	PROF_EVENT("CGamePersistent OnFrame");
 	if(Device.dwPrecacheFrame==5 && m_intro_event.empty())
 	{
