@@ -173,8 +173,9 @@ void CRenderTarget::phase_pp(const SPPInfo* ScopeInfo)
 	if (ScopeInfo)
 	{
 		// The scope shader converts HDR to display colors the same way as combine_2
-		RCache.set_c("bloom_params", ps_r2_bloom_amount, ps_r2_bloom_desaturation, ps_r2_bloom_tint_amount, 0.0f);
+		RCache.set_c("bloom_params", Device.Grade(1, ps_r2_bloom_amount), ps_r2_bloom_desaturation, ps_r2_bloom_tint_amount, 0.0f);
 	}
 	RCache.set_Geometry	(g_postprocess);
 	RCache.Render		(ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST,Offset,0,4,0,2);
 }
+

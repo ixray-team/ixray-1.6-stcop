@@ -3,6 +3,12 @@
 
 void CRenderTarget::phase_taa()
 {
+	if (Device.IsCameraCut())
+	{
+		ResolveSurface(rt_Generic_0_prev, rt_Generic_0);
+		return;
+	}
+
 	DrawSQ(s_taa, rt_Generic_2, 0, []
 	{
 		GRHI->StateManager->SetCullMode(ERHI_CULLMODE::NONE);
@@ -14,7 +20,8 @@ void CRenderTarget::phase_taa()
 
 void CRenderTarget::phase_mblur()
 {
-	if (ps_r4_mblur_power < EPS || !ps_r4_mblur_quality)
+	const float Power = Device.Grade(4, ps_r4_mblur_power);
+	if (Power < EPS || !ps_r4_mblur_quality || Device.IsCameraCut())
 		return;
 
 	GPU_EVENT(PhaseMBlur);
@@ -24,7 +31,7 @@ void CRenderTarget::phase_mblur()
 		DrawSQ(s_taa, rt_Generic_2, 1, [&]
 		{
 			GRHI->StateManager->SetCullMode(ERHI_CULLMODE::NONE);
-			RCache.set_c("mblur_params", ps_r4_mblur_power / i, i, 1.0f / dwWidth, 1.0f / dwHeight);
+			RCache.set_c("mblur_params", Power / i, i, 1.0f / dwWidth, 1.0f / dwHeight);
 		});
 		ResolveSurface(rt_Generic_0, rt_Generic_2);
 	}
@@ -42,3 +49,4 @@ void CRenderTarget::phase_depth_upscale()
 
 	ResolveSurface(rt_upscaled_depth_old, rt_upscaled_depth);
 }
+

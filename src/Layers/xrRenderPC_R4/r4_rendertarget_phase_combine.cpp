@@ -299,7 +299,7 @@ void CRenderTarget::phase_combine()
 			RCache.set_c("dof_params", dof.x, dof.y, dof.z, ps_r2_dof_sky);
 			RCache.set_c("dof_kernel", vDofKernel.x, vDofKernel.y, DofKernelSize, 0);
 			RCache.set_c("autoexposure_params", ps_r2_autoexposure_key, ps_r2_autoexposure_min, ps_r2_autoexposure_max, ps_r2_autoexposure_bias);
-			RCache.set_c("bloom_params", ps_r2_bloom_amount, ps_r2_bloom_desaturation, ps_r2_bloom_tint_amount, 0.f);
+			RCache.set_c("bloom_params", Device.Grade(1, ps_r2_bloom_amount), ps_r2_bloom_desaturation, ps_r2_bloom_tint_amount, Device.Grade(0, 0.0f));
 			RCache.set_c("tonemap_params", ps_r2_tonemap_compression, ps_r2_tonemap_desaturation, ps_r2_tonemap_crossfeed, ps_r2_tonemap_vibrance);
 			RCache.set_c("bloom_tint", ps_r2_bloom_tint_color.x, ps_r2_bloom_tint_color.y, ps_r2_bloom_tint_color.z, 1.f);
 			RCache.set_c("spp_params",

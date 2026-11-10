@@ -20,6 +20,9 @@ protected:
 	float			m_switch_factor;
 	float			m_online_distance;
 	float			m_offline_distance;
+	mutable xrSRWLock SwitchCentreLock;
+	mutable Fvector SwitchCentre;
+	mutable u32 SwitchCentreFrame = u32(-8);
 
 private:
 	OBJECT_VECTOR	m_saved_chidren;
@@ -70,6 +73,8 @@ public:
 	IC		float	switch_distance			() const;
 	IC		void	set_switch_distance		(float switch_distance);
 	IC		void	set_switch_factor		(float switch_factor);
+			void	set_switch_centre		(const Fvector& centre) const;
+			Fvector switch_centre	() const;
 };
 
 #include "alife_switch_manager_inline.h"

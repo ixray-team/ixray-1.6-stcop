@@ -264,3 +264,16 @@ void CALifeSwitchManager::switch_object	(CSE_ALifeDynamicObject	*I)
 	if (I->redundant())
 		release				(I);
 }
+
+void CALifeSwitchManager::set_switch_centre(const Fvector& centre) const
+{
+	xrSRWLockGuard Guard(SwitchCentreLock);
+	SwitchCentre = centre;
+	SwitchCentreFrame = Device.dwFrame;
+}
+
+Fvector CALifeSwitchManager::switch_centre() const
+{
+	xrSRWLockGuard Guard(SwitchCentreLock, true);
+	return Device.dwFrame - SwitchCentreFrame <= 2 ? SwitchCentre : graph().actor()->o_Position;
+}

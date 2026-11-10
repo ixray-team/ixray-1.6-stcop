@@ -33,16 +33,17 @@ void CRenderTarget::phase_new_luminance()
 		GRHI->StateManager->SetCullMode(ERHI_CULLMODE::NONE);
 		RCache.set_Stencil(false);
 
-		RCache.set_c("adapt_params", ps_r2_autoexposure_min_weight, ps_r2_autoexposure_gaussian, 1.0f - exp(-Device.fTimeDeltaSmoothing / ps_r2_autoexposure_speed), 0.f);
+		RCache.set_c("adapt_params", ps_r2_autoexposure_min_weight, ps_r2_autoexposure_gaussian, Device.IsCameraCut() ? 1.0f : 1.0f - exp(-Device.fTimeDeltaSmoothing / ps_r2_autoexposure_speed), 0.f);
 		RCache.set_c("adapt_params2", ps_r2_autoexposure_soft_log_k, ps_r2_autoexposure_soft_limiter, ps_r2_autoexposure_sensitivity, 0.f);
 
 		f_luminance_adapt = 0.9f * f_luminance_adapt + 0.1f * Device.fTimeDelta * ps_r2_tonemap_adaptation;
 
 		Fvector3 Current, Result;
 		Result.set(1, 0, 1);
-		Current.set(ps_r2_tonemap_middlegray, 1.f, ps_r2_tonemap_low_lum);
-		Result.lerp(Result, Current, ps_r2_tonemap_amount);
+		Current.set(Device.Grade(3, ps_r2_tonemap_middlegray), 1.f, ps_r2_tonemap_low_lum);
+		Result.lerp(Result, Current, Device.Grade(2, ps_r2_tonemap_amount));
 
 		RCache.set_c("MiddleGray", Result.x, Result.y, Result.z, f_luminance_adapt);
 	});
 }
+
