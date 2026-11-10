@@ -1,5 +1,5 @@
-#include "ScreenshotManager.h"
 #include "stdafx.h"
+#include "ScreenshotManager.h"
 
 #ifdef IXR_WINDOWS
 #	include <wincodec.h>
@@ -412,3 +412,75 @@ bool ScreenshotManager::SaveScreenshot(IRender_interface::ScreenshotMode Mode, c
 
 	return true;
 }
+bool ScreenshotManager::EncodeCinemaFrame(const u8* Pixels, u32 Width, u32 Height, u32 Pitch, xr_vector<u8>& Encoded, float Quality)
+{
+	Encoded.clear();
+	const bool IsPng = Quality <= 0.0f;
+#ifdef IXR_WINDOWS
+	ScratchImage Frame;
+	if (FAILED(Frame.Initialize2D(DXGI_FORMAT_B8G8R8A8_UNORM, Width, Height, 1, 1)))
+	{
+		return false;
+	}
+	const Image* FrameImage = Frame.GetImage(0, 0, 0);
+	for (u32 Y = 0; Y < Height; ++Y)
+	{
+		u8* Row = FrameImage->pixels + size_t(Y) * FrameImage->rowPitch;
+		memcpy(Row, Pixels + size_t(Y) * Pitch, size_t(Width) * 4);
+		for (u32 X = 0; X < Width; ++X)
+		{
+			Row[X * 4 + 3] = 0xff;
+		}
+	}
+	Blob File;
+	const HRESULT Result = SaveToWICMemory(*FrameImage, WIC_FLAGS_NONE, IsPng ? GUID_ContainerFormatPng : GUID_ContainerFormatJpeg,
+		File, IsPng ? &GUID_WICPixelFormat24bppBGR : nullptr, [IsPng, Quality](IPropertyBag2* Properties)
+		{
+			if (IsPng)
+			{
+				return;
+			}
+			PROPBAG2 Options[2] = {};
+			VARIANT Values[2] = {};
+			Options[0].pstrName = const_cast<wchar_t*>(L"ImageQuality");
+			Values[0].vt = VT_R4;
+			Values[0].fltVal = Quality;
+			Options[1].pstrName = const_cast<wchar_t*>(L"JpegYCrCbSubsampling");
+			Values[1].vt = VT_UI1;
+			Values[1].bVal = Quality >= 0.95f ? WICJpegYCrCbSubsampling422 : WICJpegYCrCbSubsampling420;
+			Properties->Write(2, Options, Values);
+		});
+	if (FAILED(Result))
+	{
+		return false;
+	}
+	const u8* Begin = static_cast<const u8*>(File.GetBufferPointer());
+	Encoded.assign(Begin, Begin + File.GetBufferSize());
+	return true;
+#else
+	xr_vector<u8> Rgb(size_t(Width) * Height * 3);
+	for (u32 Y = 0; Y < Height; ++Y)
+	{
+		const u8* Input = Pixels + size_t(Y) * Pitch;
+		u8* Output = Rgb.data() + size_t(Y) * Width * 3;
+		for (u32 X = 0; X < Width; ++X)
+		{
+			Output[X * 3] = Input[X * 4 + 2];
+			Output[X * 3 + 1] = Input[X * 4 + 1];
+			Output[X * 3 + 2] = Input[X * 4];
+		}
+	}
+	const auto Append = [](void* Context, void* Data, int Size)
+	{
+		const u8* Begin = static_cast<const u8*>(Data);
+		auto& Buffer = *static_cast<xr_vector<u8>*>(Context);
+		Buffer.insert(Buffer.end(), Begin, Begin + Size);
+	};
+	if (IsPng)
+	{
+		return stbi_write_png_to_func(Append, &Encoded, Width, Height, 3, Rgb.data(), Width * 3);
+	}
+	return stbi_write_jpg_to_func(Append, &Encoded, Width, Height, 3, Rgb.data(), static_cast<int>(std::lround(Quality * 100.0f)));
+#endif
+}
+
