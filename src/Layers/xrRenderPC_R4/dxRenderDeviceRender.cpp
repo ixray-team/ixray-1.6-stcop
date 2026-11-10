@@ -1,4 +1,6 @@
 #include "stdafx.h"
+#include "../../xrEngine/CinemaCapture.h"
+#include "ScreenshotManager.h"
 #include "dxRenderDeviceRender.h"
 
 #ifdef IXR_WINDOWS
@@ -324,6 +326,9 @@ void dxRenderDeviceRender::End()
 	}
 
 	RCache.OnFrameEnd();
+#ifdef DEBUG_DRAW
+	CinemaCapture::CaptureFrame(RTarget, ScreenshotManager::EncodeCinemaFrame);
+#endif
 	{
 		PROF_EVENT("Async Screenshot");
 		DoAsyncScreenshot();
@@ -487,3 +492,4 @@ Frect dxRenderDeviceRender::GetSVGUV(const std::string_view& subpath, float requ
 
 	return Frect();
 }
+
