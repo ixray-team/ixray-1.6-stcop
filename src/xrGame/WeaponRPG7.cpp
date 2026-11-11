@@ -112,6 +112,8 @@ void CWeaponRPG7::FireTrace(const Fvector& P, const Fvector& D)
 			NET_Packet P;
 			u_EventGen(P, GE_LAUNCH_ROCKET, ID());
 			P.w_u16(u16(getCurrentRocket()->ID()));
+			P.w_matrix(launch_matrix);
+			P.w_vec3(d);
 			u_EventSend(P);
 		}
 	}
@@ -349,6 +351,16 @@ void CWeaponRPG7::OnEvent(NET_Packet& P, u16 type)
 			{
 			bool bLaunch = (type==GE_LAUNCH_ROCKET);
 			P.r_u16(id);
+			CObject* Object = Level().Objects.net_Find(id);
+			CCustomRocket* Rocket = Object ? Object->cast_custom_rocket() : nullptr;
+			if (!Rocket)
+			{
+				break;
+			}
+			if (bLaunch)
+			{
+				ApplyNetworkLaunchParams(P, *Rocket, H_Parent() ? H_Parent()->ID() : ID());
+			}
 			CRocketLauncher::DetachRocket(id, bLaunch);
 			if(bLaunch)
 				UpdateMissileVisibility();
