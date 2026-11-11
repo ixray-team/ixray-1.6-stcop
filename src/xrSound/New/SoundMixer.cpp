@@ -71,7 +71,8 @@ enum class ESoundMixerCommands : u16
 	bus_shader,
 	slot_route,
 	bus_route,
-	bus_release
+	bus_release,
+	seek
 };
 
 enum class ESoundShaderOp : u8
@@ -1365,6 +1366,16 @@ void Mixer::Update(void* event_handler, float time_factor, float mute_volume, fl
 				}
 			}
 			break;
+			case ESoundMixerCommands::seek:
+			{
+				auto& Slot = GMixer.slots[Command.slot - 1];
+				const SoundSourceState* Source = Snd_FindSource(&Slot.sound_name);
+				if (Source)
+				{
+					Slot.position = std::min(static_cast<u32>(Command.param1), Source->Desc.frames_total);
+				}
+			}
+			break;
 			case ESoundMixerCommands::set_volume:
 			{
 				GMixer.slots[Command.slot - 1].parameters[(u32)ParameterId::VolumePerChannel].y = *(double*)&Command.param1;
@@ -1604,6 +1615,17 @@ void Mixer::Pause(u32 slot)
 	xrCriticalSectionGuard Guard(GMixer.play_lock);
 	GMixer.slots[slot - 1].fake_state = State::Paused;
 	GMixer.cmd.emplace_back(SoundCommand{.slot = slot, .id = ESoundMixerCommands::pause});
+}
+
+void Mixer::Seek(u32 Slot, double Seconds)
+{
+	if (Slot == 0 || !std::isfinite(Seconds))
+	{
+		return;
+	}
+	const double Frames = std::clamp(Seconds * SND_SAMPLERATE, 0.0, double(std::numeric_limits<u32>::max()));
+	xrCriticalSectionGuard Guard(GMixer.play_lock);
+	GMixer.cmd.emplace_back(SoundCommand{.slot = Slot, .id = ESoundMixerCommands::seek, .param1 = static_cast<u32>(Frames)});
 }
 
 void Mixer::Stop(u32 SlotID, bool IsDeferred)
@@ -2199,3 +2221,4 @@ ref_sound::~ref_sound()
 		GMixer.sounds.erase(this);
 	}
 }
+
