@@ -1501,7 +1501,7 @@ void CWeapon::net_Import(NET_Packet& P)
 	u8 flags = 0;
 	P.r_u8(flags);
 
-	P.r_u16(AmmoElapsed.MagazineElapsed);
+	const u16 ReceivedMagazine = P.r_u16();
 	P.r_u16(AmmoElapsed.GrenadeElapsed);
 
 	u8 NewAddonState;
@@ -1561,7 +1561,7 @@ void CWeapon::net_Import(NET_Packet& P)
 		break;
 		default:
 		{
-			SetAmmoElapsed(AmmoElapsed.MagazineElapsed);
+			SetAmmoElapsed(ReceivedMagazine);
 			if (m_bAmmoInChamber)
 			{
 				SetChamberAmmoElapsed(chamber_ammo_elapsed);

@@ -79,6 +79,8 @@ public:
 
 	bool							Get					(CCartridge &cartridge);
 
+	void SetBoxCurr(u16 Count);
+
 	SCartridgeParam cartridge_param;
 
 	u16			m_boxSize;
