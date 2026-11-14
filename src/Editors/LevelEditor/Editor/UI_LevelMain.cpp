@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include <nlohmann/json.hpp>
 #include "Utils/Cursor3D.h"
 #include "Editor/Entry/Terrain/Terrain.h"
 #include "../xrengine\GameFont.h"
@@ -227,51 +228,65 @@ CCommandVar CommandLoad(CCommandVar p1, CCommandVar p2)
 			if (!Scene->IfModified())
 				return false;
 
-			EContext.UI->SetStatus("Level loading...");
-			ExecCommand(COMMAND_CLEAR);
+			const bool Immediate = p2.IsInteger() && u32(p2) == static_cast<u32>(LevelLoadMode::Immediate);
 			FS.TryLoad(temp_fn.c_str());
 			IReader* R = FS.r_open(temp_fn.c_str());
-			if (!R)return false;
+			if (!R)
+			{
+				const auto Error = make_string<xr_string>("Can't open level file '%s'.", temp_fn.c_str());
+				if (Immediate)
+				{
+					ELog.Msg(mtError, "%s", Error.c_str());
+					return Error;
+				}
+				ELog.DlgMsg(mtError, "%s", Error.c_str());
+				return false;
+			}
 			char ch;
 			R->r(&ch, sizeof(ch));
 			bool is_ltx = (ch == '[');
 			FS.r_close(R);
+
+			EContext.UI->SetStatus("Level loading...");
+			ExecCommand(COMMAND_CLEAR);
 			LTools->m_LastFileName = temp_fn.c_str();
 
-			LUI->LoaderEvent.Run
-			(
-				[temp_fn, is_ltx]
+			auto LoadLevelLambda = [temp_fn, is_ltx]
+			{
+				bool Result = (is_ltx) ? Scene->LoadLTX(temp_fn.c_str(), false) : Scene->Load(temp_fn.c_str(), false);
+
+				if (Result)
 				{
-					bool Result = (is_ltx) ? Scene->LoadLTX(temp_fn.c_str(), false) : Scene->Load(temp_fn.c_str(), false);
+					EContext.UI->ResetStatus();
+					Scene->UndoClear();
 
-					if (Result)
-					{
-						EContext.UI->ResetStatus();
-						Scene->UndoClear();
+					bool bk1 = Scene->m_RTFlags.test(EScene::flRT_Unsaved);
+					bool bk2 = Scene->m_RTFlags.test(EScene::flRT_Modified);
 
-						bool bk1 = Scene->m_RTFlags.test(EScene::flRT_Unsaved);
-						bool bk2 = Scene->m_RTFlags.test(EScene::flRT_Modified);
+					Scene->UndoSave();
 
-						Scene->UndoSave();
+					Scene->m_RTFlags.set(EScene::flRT_Unsaved, bk1);
+					Scene->m_RTFlags.set(EScene::flRT_Modified, bk2);
 
-						Scene->m_RTFlags.set(EScene::flRT_Unsaved, bk1);
-						Scene->m_RTFlags.set(EScene::flRT_Modified, bk2);
-
-						ExecCommand(COMMAND_CLEAN_LIBRARY);
-						ExecCommand(COMMAND_CHANGE_ACTION, etaSelect);
-						EPrefs->AppendRecentFile(temp_fn.c_str());
-					}
-					else
-					{
-						ELog.DlgMsg(mtError, "Can't load map '%s'", temp_fn.c_str());
-						LTools->m_LastFileName = "";
-					}
-					// update props
-					ExecCommand(COMMAND_UPDATE_PROPERTIES);
-					EContext.UI->RedrawScene();
-				},
-				"Loading level..."
-			);
+					ExecCommand(COMMAND_CLEAN_LIBRARY);
+					ExecCommand(COMMAND_CHANGE_ACTION, etaSelect);
+					EPrefs->AppendRecentFile(temp_fn.c_str());
+				}
+				else
+				{
+					ELog.DlgMsg(mtError, "Can't load map '%s'", temp_fn.c_str());
+					LTools->m_LastFileName = "";
+				}
+				// update props
+				ExecCommand(COMMAND_UPDATE_PROPERTIES);
+				EContext.UI->RedrawScene();
+				return Result;
+			};
+			if (Immediate)
+			{
+				return u32(LoadLevelLambda());
+			}
+			LUI->LoaderEvent.Run(std::move(LoadLevelLambda), "Loading level...");
 		}
 
 		return true;
@@ -1353,6 +1368,7 @@ void CLevelMain::RegisterCommands()
 	REGISTER_CMD_S	    (COMMAND_LANIM_EDITOR,            	CommandLAnimEditor);
 	REGISTER_CMD_S		(COMMAND_LOAD_LEVEL_PART,			CommandLoadLevelPart);
 	REGISTER_CMD_S		(COMMAND_UNLOAD_LEVEL_PART,			CommandUnloadLevelPart);
+	RegisterMacroCommands();
 	REGISTER_CMD_SE	    (COMMAND_LOAD,              		"File\\Load Level", 			CommandLoad, 			true);
 	REGISTER_SUB_CMD_SE (COMMAND_SAVE, 						"File",							CommandSave,			true);
 		APPEND_SUB_CMD	("Save",							0,								0);
