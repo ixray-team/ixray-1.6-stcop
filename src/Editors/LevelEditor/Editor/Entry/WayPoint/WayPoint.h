@@ -81,8 +81,9 @@ public:
 
     virtual Fmatrix GetTransform    () const;
 
-    CWayPoint*		AppendWayPoint	();
-    CWayPoint*		GetFirstSelected();
+	xr_vector<Fvector> GetPointPositions() const;
+	CWayPoint* AppendWayPoint();
+	CWayPoint*		GetFirstSelected();
     int 			GetSelectedPoints(WPVec& lst);
     void			RemoveSelectedPoints();
     void			RemoveLink		();
