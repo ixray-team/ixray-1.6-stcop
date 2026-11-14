@@ -120,7 +120,7 @@ void CAI_Stalker::attach_available_ammo(CWeapon* weapon)
 	}
 
 	u32 count = 0;
-	for (CTradeItem trade_item : m_temp_items)
+	for (CTradeItem& trade_item : m_temp_items)
 	{
 		if (m_total_money < trade_item.m_item->Cost())
 		{
@@ -148,7 +148,7 @@ void CAI_Stalker::choose_weapon(ALife::EWeaponPriorityType weapon_priority_type)
 	float best_value = -1.f;
 	ai().ef_storage().non_alife().member() = this;
 
-	for (CTradeItem trade_item : m_temp_items)
+	for (CTradeItem& trade_item : m_temp_items)
 	{
 		if (m_total_money < trade_item.m_item->Cost())
 		{
