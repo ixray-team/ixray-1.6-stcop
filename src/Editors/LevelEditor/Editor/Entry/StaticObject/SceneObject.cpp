@@ -357,6 +357,11 @@ void CSceneObject::OnFrame()
 
 void CSceneObject::ReferenceChange(PropValue* sender)
 {
+	ReplaceReference(m_ReferenceName);
+}
+
+void CSceneObject::ReplaceReference(shared_str Reference)
+{
 	CSector* OldSector = nullptr;
 	if (m_pReference != nullptr)
 	{
@@ -370,9 +375,9 @@ void CSceneObject::ReferenceChange(PropValue* sender)
 	}
 
 	Scene->BeforeObjectChange(this);
-	UpdateReference	();
+	m_ReferenceName = Reference;
 
-	if (OldSector != nullptr && m_pReference != nullptr)
+	if (UpdateReference() != nullptr && OldSector != nullptr)
 	{
 		for (auto MeshObJ : m_pReference->m_Meshes)
 		{
