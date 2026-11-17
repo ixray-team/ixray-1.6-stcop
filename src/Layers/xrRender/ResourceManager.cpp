@@ -446,6 +446,41 @@ void CResourceManager::DeferredUpload()
 #endif
 }
 
+void CResourceManager::ReloadTextures()
+{
+	PROF_EVENT("CResourceManager::ReloadTextures");
+	xrCriticalSectionGuard Guard(creationGuard);
+	xr_vector<CTexture*> Reloadable;
+	Reloadable.reserve(m_textures.size());
+	for (auto& [Name, Texture] : m_textures)
+	{
+		if (Texture->CanReloadFromFile())
+		{
+			Reloadable.push_back(Texture);
+		}
+	}
+
+	for (CTexture* Texture : Reloadable)
+	{
+		Texture->Unload();
+	}
+
+#if !defined(_EDITOR) && defined(IXR_WINDOWS)
+	if (ps_r__common_flags.test(RFLAG_MT_TEX_LOAD))
+	{
+		xr_parallel_foreach(Reloadable.begin(), Reloadable.end(), [](CTexture* Texture) { Texture->Load(); });
+	}
+	else
+#endif
+	{
+		for (CTexture* Texture : Reloadable)
+		{
+			Texture->Load();
+		}
+	}
+	Msg("* Reloaded %u of %u textures", (u32)Reloadable.size(), (u32)m_textures.size());
+}
+
 void CResourceManager::DeferredUnload() 
 {
 	if (!RDEVICE.b_is_Ready)

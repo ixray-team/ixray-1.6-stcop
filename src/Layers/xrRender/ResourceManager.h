@@ -243,6 +243,7 @@ public:
 	SGeometry*		CreateGeom				(u32 FVF				, IRHIBuffer* vb, IRHIBuffer* ib);
 	void			DeleteGeom				(const SGeometry* VS		);
 	void			DeferredLoad			(bool E)					{ bDeferredLoad=E;	}
+	void ReloadTextures();
 	void			DeferredUpload			();
 	void			DeferredUnload			();
 	void			Evict					();

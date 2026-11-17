@@ -567,6 +567,13 @@ void  dxRenderDeviceRender::OnAssetsChanged()
 #endif
 }
 
+void dxRenderDeviceRender::ReloadTextures()
+{
+	OnAssetsChanged();
+	Resources->ReloadTextures();
+	RCache.Invalidate();
+}
+
 void dxRenderDeviceRender::PostCreate()
 {
 	R_ASSERT2(Resources, "must be valid or early calling");

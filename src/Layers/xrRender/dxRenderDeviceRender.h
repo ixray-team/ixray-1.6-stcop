@@ -57,6 +57,7 @@ public:
 	void SetCacheXform(Fmatrix &mView, Fmatrix &mProject) override;
 	virtual void SetCacheXformOld(Fmatrix &mView, Fmatrix &mProject);
 	void OnAssetsChanged() override;
+	void ReloadTextures() override;
 
 	void PostCreate() override;
 

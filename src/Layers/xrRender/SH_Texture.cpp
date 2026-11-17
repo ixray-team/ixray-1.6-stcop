@@ -52,6 +52,7 @@ void CTexture::surface_set(IRHISurface* surf)
 
 	pSurface = surf;
 	m_pSRView = nullptr;
+	IsExternalSurface = surf != nullptr;
 
 	if (pSurface)
 	{
@@ -226,6 +227,7 @@ void CTexture::ProcessStaging()
 	pSurface = nullptr;
 
 	surface_set(pTargetSurface);
+	IsExternalSurface = false;
 
 	_RELEASE(pTargetSurface);
 }
@@ -348,6 +350,11 @@ void CTexture::Preload	()
 {
 	m_bumpmap = DEV->m_textures_description.GetBumpName(cName);
 	m_material = DEV->m_textures_description.GetMaterial(cName);
+}
+
+bool CTexture::CanReloadFromFile()
+{
+	return flags.bLoaded && can_unload && cName.size() != 0 && !strchr(*cName, '$') && !IsExternalSurface && !flags.bUser && !pAVI && !pTheora && seqDATA.empty();
 }
 
 void CTexture::Load()
