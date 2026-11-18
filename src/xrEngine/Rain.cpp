@@ -224,7 +224,10 @@ ICF void Born(CEffect_Rain::Item& dest)
 
 	float height = env.max_distance + env.add_const_dist_coefficient;
 
-	RenewItem(dest, height, RayPick(dest.P, dest.D, height, collide::rqtBoth), Device.dwTimeGlobal, Device.dwTimeDelta);
+	// RayPick shortens height to the hit range: call it before height is passed on (the order of the
+	// arguments is unspecified, clang reads height first and the drop flew the full height through roofs)
+	const bool bHit = RayPick(dest.P, dest.D, height, collide::rqtBoth);
+	RenewItem(dest, height, bHit, Device.dwTimeGlobal, Device.dwTimeDelta);
 }
 
 void CEffect_Rain::Enable(bool status)
