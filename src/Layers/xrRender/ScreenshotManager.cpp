@@ -167,7 +167,23 @@ bool ScreenshotManager::SaveScreenshot(IRender_interface::ScreenshotMode Mode, c
 			return false;
 		}
 
-#ifdef IXR_WINDOWS
+		// The save thumbnail must be a DDS on every platform: the load menu reads <save>.dds as DDS
+		// (Linux wrote a PNG under the .dds name: "Unsupported texture", no picture in the load menu)
+#ifdef IXR_LINUX
+		// the pixels were swapped to RGBA above for stb_image_write, the image format still says BGRA:
+		// swap back, otherwise red and blue change places in the thumbnail (a blue campfire)
+		{
+			const Image* SmallImg = Small.GetImage(0, 0, 0);
+			for (size_t Y = 0; Y < SmallImg->height; ++Y)
+			{
+				u8* Row = SmallImg->pixels + Y * SmallImg->rowPitch;
+				for (size_t X = 0; X < SmallImg->width; ++X)
+				{
+					std::swap(Row[X * 4 + 0], Row[X * 4 + 2]);
+				}
+			}
+		}
+#endif
 		Hr = SaveToDDSMemory(*Small.GetImage(0,0,0), DirectX::DDS_FLAGS_NONE, Saved);
 		if (FAILED(Hr))
 		{
@@ -178,38 +194,6 @@ bool ScreenshotManager::SaveScreenshot(IRender_interface::ScreenshotMode Mode, c
 		R_ASSERT(Fs);
 		Fs->w(Saved.GetBufferPointer(), (u32)Saved.GetBufferSize());
 		FS.w_close(Fs);
-#else
-		// Linux: save directly to file as PNG
-		const Image* SrcImg = Small.GetImage(0,0,0);
-		
-		auto Fs = FS.w_open(Name);
-		if (Fs)
-		{
-			struct CallbackData
-			{
-				IWriter* fs;
-			} cbData = {Fs};
-			
-			stbi_write_png_to_func(
-				[](void* context, void* data, int size) {
-					CallbackData* cb = (CallbackData*)context;
-					cb->fs->w(data, size);
-				},
-				&cbData, SrcImg->width, SrcImg->height, 4, SrcImg->pixels, SrcImg->width * 4
-			);
-			FS.w_close(Fs);
-			Hr = S_OK;
-		}
-		else
-		{
-			Hr = E_FAIL;
-		}
-		
-		if (FAILED(Hr))
-		{
-			return false;
-		}
-#endif
 	}
 	break;
 
