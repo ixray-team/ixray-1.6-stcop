@@ -114,7 +114,9 @@ bool	ReadRegistry_StrValue	(const char* rKeyName, char* value )
 #ifdef IXR_WINDOWS
 	return ReadRegistryValue(rKeyName, REG_SZ, value);
 #else
-	return true;
+	// no registry: an empty string, and "not found" so that callers do not read the buffer as a value
+	value[0] = 0;
+	return false;
 #endif
 }
 
