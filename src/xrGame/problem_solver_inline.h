@@ -83,8 +83,14 @@ IC bool CProblemSolverAbstract::actual() const
 			i = std::lower_bound(i, e, (*I).condition(), evaluators().value_comp());
 		VERIFY(i != e);
 		VERIFY((*i).first == (*I).condition());
-		if ((*i).second->evaluate() != (*I).value())
+		const size_t index = size_t(i - evaluators().begin());
+		const bool value = (*i).second->evaluate();
+		i = evaluators().begin() + index;
+		e = evaluators().end();
+		if (value != (*I).value())
+		{
 			return (false);
+		}
 	}
 	return (true);
 }
