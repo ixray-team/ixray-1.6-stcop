@@ -83,8 +83,16 @@ IC bool CProblemSolverAbstract::actual() const
 			i = std::lower_bound(i, e, (*I).condition(), evaluators().value_comp());
 		VERIFY(i != e);
 		VERIFY((*i).first == (*I).condition());
-		if ((*i).second->evaluate() != (*I).value())
+		// a script evaluator may add an evaluator to this solver (a logic section switch enables the generic schemes):
+		// the vector may move, so take the iterators again by index (as evaluate_condition does for the state)
+		const size_t index = size_t(i - evaluators().begin());
+		const bool value = (*i).second->evaluate();
+		i = evaluators().begin() + index;
+		e = evaluators().end();
+		if (value != (*I).value())
+		{
 			return (false);
+		}
 	}
 	return (true);
 }
