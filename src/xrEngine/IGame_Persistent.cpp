@@ -2,6 +2,7 @@
 
 
 #include "IGame_Persistent.h"
+#include "ScreenEffectParams.h"
 
 #include "Environment.h"
 #include "x_ray.h"
@@ -12,6 +13,7 @@
 #include "CustomHUD.h"
 
 ENGINE_API IGame_Persistent* g_pGamePersistent = nullptr;
+ENGINE_API ScreenEffectParams g_ScreenEffects;
 
 bool IsMainMenuActive() { return  g_pGamePersistent && g_pGamePersistent->m_pMainMenu && g_pGamePersistent->m_pMainMenu->IsActive(); }
 
@@ -106,6 +108,7 @@ void IGame_Persistent::Disconnect()
 	VisorRain.Reset();
 	ShaderParams = {};
 	ShaderParams.HelmetCondition = -1.f;
+	g_ScreenEffects = {};
 
 	// clear "need to play" particles
 	destroy_particles(true);

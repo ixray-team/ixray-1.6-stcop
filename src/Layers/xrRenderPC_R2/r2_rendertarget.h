@@ -2,6 +2,7 @@
 
 #include "../xrRender/ColorMapManager.h"
 #include "../xrRender/ScreenPostProcessTypes.h"
+#include "../xrRender/actor_state_fx_shaders.h"
 
 class light;
 
@@ -135,6 +136,8 @@ private:
 
 	ref_shader					s_spp;
 
+	CActorStateFxShaders ActorStateFxShaders;
+
 	// Bloom
 	ref_geom					g_bloom_build;
 	ref_geom					g_bloom_filter;
@@ -219,6 +222,7 @@ public:
 	void PhaseVignette();
 	void PhaseSaturation();
 	void PhaseRaindrops();
+	void PhaseActorStateFx();
 
 	void						phase_ssao				();
 	void phase_fxaa(u32 pass);

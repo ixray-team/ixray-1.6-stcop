@@ -50,6 +50,7 @@
 #include "game_cl_base_weapon_usage_statistic.h"
 #include "../xrEngine/xr_collide_form.h"
 #include "actor_mp_client.h"
+#include "ActorStateEffects/ActorStateEffects.h"
 #ifdef DEBUG
 #	include "debug_renderer.h"
 #	include "../xrPhysics/phvalide.h"
@@ -741,6 +742,11 @@ void CActor::net_Destroy	()
 {
 	ResetCameraFocus();
 	CActorAuraPostEffectsBalancer::clear_all	();
+
+	if (StateEffects)
+	{
+		StateEffects->Reset();
+	}
 
 	if (g_pGameLevel)
 	{

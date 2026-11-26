@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "../../xrEngine/IGame_Persistent.h"
+#include "../../xrEngine/ScreenEffectParams.h"
 #include "../../xrEngine/IGame_Menu.h"
 #include "../../xrEngine/Environment.h"
 
@@ -347,7 +348,13 @@ void CRenderTarget::phase_combine()
 	{
 		NightVisionInterferenceInitialized = false;
 	}
-	
+
+	if (!MenuActive && g_ScreenEffects.PassCount > 0)
+	{
+		GPU_EVENT(PhaseActorStateFx);
+		PhaseActorStateFx();
+	}
+
 	{
 		GPU_EVENT(phase_pp);
 		phase_pp();

@@ -8,6 +8,7 @@
 #include "PostprocessAnimator.h"
 #include "ActorEffector.h"
 #include "pp_effector_custom.h"
+#include "ActorStateEffects/ActorStateEffects.h"
 
 namespace
 {
@@ -146,6 +147,14 @@ void CActorAuraPostEffectsBalancer::RegisterEffect(EAuraPostEffectType type, flo
 		return;
 
 	const SAuraEffectKey key{type, object_id, pp_section};
+
+	CActor* CurrentActor = Actor();
+	const ActorStateEffects* StateEffects = CurrentActor ? CurrentActor->GetStateEffects() : nullptr;
+	if (StateEffects && StateEffects->IsAuraReplaced(type))
+	{
+		m_records.erase(key);
+		return;
+	}
 
 	const auto it = m_records.find(key);
 	if (it == m_records.end())

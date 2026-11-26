@@ -1,5 +1,7 @@
 #include "stdafx.h"
 #include "../../xrEngine/IGame_Persistent.h"
+#include "../../xrEngine/ScreenEffectParams.h"
+#include "../../xrEngine/IGame_Menu.h"
 #include "../../xrEngine/Environment.h"
 
 #include "../xrRender/dxEnvironmentRender.h"
@@ -293,6 +295,13 @@ void	CRenderTarget::phase_combine	()
 	if (ps_r2_ls_flags_ext.test(R2FLAG_SPP_ABERRATION))
 	{
 		PhaseAberration();
+		RCache.set_Stencil(false);
+	}
+
+	const bool MenuActive = g_pGamePersistent && g_pGamePersistent->m_pMainMenu && g_pGamePersistent->m_pMainMenu->IsActive();
+	if (!MenuActive && g_ScreenEffects.PassCount > 0)
+	{
+		PhaseActorStateFx();
 		RCache.set_Stencil(false);
 	}
 

@@ -2,6 +2,7 @@
 
 #include "../xrRender/ColorMapManager.h"
 #include "../xrRender/ScreenPostProcessTypes.h"
+#include "../xrRender/actor_state_fx_shaders.h"
 
 class light;
 struct SPPInfo;
@@ -184,6 +185,8 @@ private:
 	ref_shader					s_spp;
 	ref_shader					s_gasmask;
 	ref_shader FlatGasMaskShader;
+
+	CActorStateFxShaders ActorStateFxShaders;
 	ref_shader					s_fxaa;
 	ref_shader					s_smaa;
 	ref_shader					s_scale;
@@ -371,6 +374,7 @@ public:
 	void						PhaseRaindrops();
 	void						PhaseGasmask			();
 	void						PhaseWinter				();
+	void						PhaseActorStateFx		();
 
 	void						phase_scene_forward		();
 	void						phase_scene_prepare		();

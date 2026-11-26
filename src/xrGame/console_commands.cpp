@@ -28,6 +28,7 @@
 #include "ai/monsters/basemonster/base_monster.h"
 #include "../xrEngine/date_time.h"
 #include "ui/UIOptConCom.h"
+#include "ActorStateEffects/ActorStateEffects.h"
 #include "UIGameSP.h"
 #include "ui/UIActorMenu.h"
 #include "../../xrUI/Widgets/UIStatic.h"
@@ -2342,6 +2343,27 @@ public:
 	}
 };
 
+class CCC_ActorFxDump : public IConsole_Command
+{
+public:
+	CCC_ActorFxDump(const char* N) : IConsole_Command(N)
+	{
+		bEmptyArgsHandled = true;
+	}
+
+	virtual void Execute(const char* args)
+	{
+		CActor* CurrentActor = Actor();
+		if (!CurrentActor || !CurrentActor->GetStateEffects())
+		{
+			Msg("! [ActorStateEffects] No active actor");
+			return;
+		}
+
+		CurrentActor->GetStateEffects()->Dump();
+	}
+};
+
 class CCC_NoClip : public CCC_Mask32
 {
 public:
@@ -2527,6 +2549,7 @@ void CCC_RegisterCommands()
 	CMD3(CCC_Mask32, "g_backrun", &psActorFlags, AF_RUN_BACKWARD);
 
 	CMD4(CCC_Integer, "g_cam_fp_zoom", &m_look_cam_fp_zoom, 0, 1);
+	CMD4(CCC_Integer, "g_actor_fx", &g_ActorFx, 0, 1);
 
 	// alife
 #ifdef DEBUG
@@ -2545,6 +2568,7 @@ void CCC_RegisterCommands()
 	CMD1(CCC_UI_Reload, "ui_reload");
 
 #ifndef MASTER_GOLD
+	CMD1(CCC_ActorFxDump, "actor_fx_dump");
 	CMD1(CCC_ALifeTimeFactor, "al_time_factor") // set time factor
 	CMD1(CCC_ALifeSwitchDistance, "al_switch_distance") // set switch distance
 	CMD1(CCC_ALifeProcessTime, "al_process_time") // set process time
