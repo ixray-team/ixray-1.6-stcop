@@ -129,10 +129,11 @@ public:
 			void			SetWndRect_script	(Frect rect);
 			void			SetWndPos_script	(Fvector2 pos);
 			void			SetWndSize_script	(Fvector2 size);
+			bool			IsAlive_script		() const;
 
 	// HACK: Diagnostic for scripts that keep pointers to destroyed windows.
 	static	bool			IsAliveWindow		(const CUIWindow* Window);
-	static	void			VerifyScriptAccess	(const CUIWindow* Window, const char* Method);
+	static	bool			VerifyScriptAccess	(const CUIWindow* Window, const char* Method);
 
 	//прорисовка окна
 	virtual void			Draw				();

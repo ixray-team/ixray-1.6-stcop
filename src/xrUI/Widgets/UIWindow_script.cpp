@@ -15,11 +15,11 @@
 #include "UIGamepadLegend.h"
 #include "../../xrScripts/script_engine.h"
 
-void CUIWindow::VerifyScriptAccess(const CUIWindow* Window, const char* Method)
+bool CUIWindow::VerifyScriptAccess(const CUIWindow* Window, const char* Method)
 {
 	if (IsAliveWindow(Window))
 	{
-		return;
+		return true;
 	}
 
 	Msg("! [UI] Script called %s on destroyed window %p", Method, Window);
@@ -35,27 +35,36 @@ void CUIWindow::VerifyScriptAccess(const CUIWindow* Window, const char* Method)
 		}
 	}
 
-	string256 Reason;
-	xr_sprintf(Reason, "Script called %s on destroyed UI window %p", Method, Window);
-	R_ASSERT2(false, Reason);
+	return false;
 }
 
 void CUIWindow::SetWndRect_script(Frect rect)
 {
-	VerifyScriptAccess(this, "SetWndRect");
-	CUISimpleWindow::SetWndRect(rect);
+	if (VerifyScriptAccess(this, "SetWndRect"))
+	{
+		CUISimpleWindow::SetWndRect(rect);
+	}
 }
 
 void CUIWindow::SetWndPos_script(Fvector2 pos)
 {
-	VerifyScriptAccess(this, "SetWndPos");
-	CUISimpleWindow::SetWndPos(pos);
+	if (VerifyScriptAccess(this, "SetWndPos"))
+	{
+		CUISimpleWindow::SetWndPos(pos);
+	}
 }
 
 void CUIWindow::SetWndSize_script(Fvector2 size)
 {
-	VerifyScriptAccess(this, "SetWndSize");
-	CUISimpleWindow::SetWndSize(size);
+	if (VerifyScriptAccess(this, "SetWndSize"))
+	{
+		CUISimpleWindow::SetWndSize(size);
+	}
+}
+
+bool CUIWindow::IsAlive_script() const
+{
+	return IsAliveWindow(this);
 }
 
 CFontManager& mngr()
@@ -186,6 +195,7 @@ void CUIWindow::script_register(lua_State *L)
 		.def("DetachChild",				&CUIWindow::DetachChild)
 		.def("SetAutoDelete",			&CUIWindow::SetAutoDelete)
 		.def("IsAutoDelete",			&CUIWindow::IsAutoDelete)
+		.def("IsAlive",					&CUIWindow::IsAlive_script)
 			
 		.def("IsCursorOverWindow",		&CUIWindow::CursorOverWindow)
 		.def("FocusReceiveTime",		&CUIWindow::FocusReceiveTime)

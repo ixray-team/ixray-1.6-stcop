@@ -743,6 +743,20 @@ function ixr_options.init()
 	return true
 end
 
+local function prune_dead_addons_for_gamepad()
+	local addons = ixr_options.gamepad_supported_controlls and ixr_options.gamepad_supported_controlls.addons
+	if not addons then
+		return
+	end
+
+	for i = #addons, 1, -1 do
+		local ref = addons[i].addon_controll_ref
+		if not ref or not ref:IsAlive() then
+			table.remove(addons, i)
+		end
+	end
+end
+
 function _on_main_menu_update(_ref)
 	update_aspect_layout(_ref)
 	if ixr_options.__timer <= device().dwtime_continual then 
@@ -1153,6 +1167,7 @@ local function layout_option_arrows(control, aspect_scale)
 end
 
 update_aspect_layout = function(menu)
+	prune_dead_addons_for_gamepad()
 	local aspect_scale = ui.get_current_kx()
 	if menu.ixr_options_aspect_scale == aspect_scale then
 		return
