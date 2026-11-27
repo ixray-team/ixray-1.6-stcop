@@ -39,6 +39,21 @@ void CUIStaticItem::SetHeadingPivot(const Fvector2& p, const Fvector2& offset, b
 		uFlags.set(flFixedLTWhileHeading,false);
 }
 
+u32 CUIStaticItem::ColorAt(float X, float Y, const Fvector2& LT, const Fvector2& RB) const
+{
+	if (!HasGradient)
+	{
+		return dwColor;
+	}
+	const float Span = GradientVertical ? RB.y - LT.y : RB.x - LT.x;
+	const float T = fis_zero(Span) ? 0.f : clampr((GradientVertical ? Y - LT.y : X - LT.x) / Span, 0.f, 1.f);
+	const auto Channel = [T](u32 Value, float Factor)
+	{
+		return u32(clampr(float(Value) * (1.f + (Factor - 1.f) * T), 0.f, 255.f));
+	};
+	return color_rgba(Channel(color_get_R(dwColor), GradientFactor.x), Channel(color_get_G(dwColor), GradientFactor.y), Channel(color_get_B(dwColor), GradientFactor.z), color_get_A(dwColor));
+}
+
 void CUIStaticItem::RenderInternal(const Fvector2& in_pos)
 {
 	Fvector2					pos;
@@ -97,11 +112,15 @@ void CUIStaticItem::RenderInternal(const Fvector2& in_pos)
 
 	if (R && R->size())
 	{
+		const auto PushVertex = [&](const auto& Vertex)
+		{
+			UIRender->PushPoint(Vertex.pt.x, Vertex.pt.y, 0, ColorAt(Vertex.pt.x, Vertex.pt.y, LTp, RBp), Vertex.uv.x, Vertex.uv.y);
+		};
 		for (u32 k=0; k<R->size()-2; ++k)
 		{
-			UIRender->PushPoint((*R)[0+0].pt.x, (*R)[0+0].pt.y,	0, dwColor, (*R)[0+0].uv.x, (*R)[0+0].uv.y);
-			UIRender->PushPoint((*R)[k+1].pt.x, (*R)[k+1].pt.y,	0, dwColor, (*R)[k+1].uv.x, (*R)[k+1].uv.y);
-			UIRender->PushPoint((*R)[k+2].pt.x, (*R)[k+2].pt.y,	0, dwColor, (*R)[k+2].uv.x, (*R)[k+2].uv.y);
+			PushVertex((*R)[0]);
+			PushVertex((*R)[k+1]);
+			PushVertex((*R)[k+2]);
 		}
 	}
 }

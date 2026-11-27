@@ -179,6 +179,23 @@ bool CUIXmlInit::InitStatic(CUIXml& xml_doc, const char* path, int index, CUISta
 	InitTexture			(xml_doc, path, index, pWnd, fatal);
 	InitTextureOffset	(xml_doc,path,index,pWnd);
 
+	xr_strconcat(buf, path, ":texture");
+	if (xml_doc.NavigateToNode(buf, index))
+	{
+		const char* GradientMode = xml_doc.ReadAttrib(buf, index, "gradient", nullptr);
+		if (GradientMode && GradientMode[0])
+		{
+			const auto ReadFactor = [&](const char* StartKey, const char* EndKey)
+			{
+				const int Start = std::max(1, xml_doc.ReadAttribInt(buf, index, StartKey, 255));
+				return float(xml_doc.ReadAttribInt(buf, index, EndKey, Start)) / float(Start);
+			};
+			Fvector Factor;
+			Factor.set(ReadFactor("r", "gradient_r"), ReadFactor("g", "gradient_g"), ReadFactor("b", "gradient_b"));
+			pWnd->GetStaticItem()->SetGradient(true, Factor, GradientMode[0] == 'v' || GradientMode[0] == 'V');
+		}
+	}
+
 	{
 		SUIOutlineParams rootShadow;
 		ReadShadowsNode(xml_doc, path, index, rootShadow);

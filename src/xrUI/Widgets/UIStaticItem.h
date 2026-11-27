@@ -22,6 +22,9 @@ public:
 	Fvector2		vPos;
 	Fvector2		vSize;
 	u32				dwColor;
+	Fvector			GradientFactor = {1.f, 1.f, 1.f};
+	bool			HasGradient = false;
+	bool			GradientVertical = false;
 #ifdef DEBUG
 	shared_str		dbg_tex_name;
 #endif
@@ -39,6 +42,7 @@ public:
 
 	IC void			SetTextureColor			(u32 clr)					{dwColor= clr;}
 	IC u32			GetTextureColor			() const					{return dwColor;}
+	void			SetGradient				(bool Enabled, const Fvector& Factor, bool Vertical) {HasGradient = Enabled; GradientFactor = Factor; GradientVertical = Vertical;}
 	ui_shader&		GetShader				()							{return hShader;}
 
 public:
@@ -55,6 +59,7 @@ public:
 	   Fvector2		GetHeadingPivot			()										{return vHeadingPivot;}
 
 private:
+	   u32			ColorAt					(float X, float Y, const Fvector2& LT, const Fvector2& RB) const;
 	   void			RenderInternal			(const Fvector2& pos);
 	   void			RenderInternal			(float angle);
 };
