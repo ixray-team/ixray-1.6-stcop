@@ -36,7 +36,7 @@ public:
 
 	static void SetConstants(const ScreenEffectPass& Pass, u32 PassIndex)
 	{
-		RCache.set_c("actor_fx", Pass.Intensity, float(PassIndex), Pass.Pulse, 0.f);
+		RCache.set_c("actor_fx", Pass.Intensity, float(PassIndex), Pass.Pulse, Pass.Flash);
 
 		const u32 ParamCount = std::min(Pass.ParamCount, ScreenEffectPass::MaxParams);
 		for (u32 ParamIndex = 0; ParamIndex < ParamCount; ++ParamIndex)

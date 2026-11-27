@@ -55,6 +55,7 @@ public:
 	u32 GetReplacedAuras() const;
 	u32 GetReplacedLegacy() const;
 	float GetPulsePhase() const;
+	bool UsesGeigerFlash() const;
 
 	void Update(CActor& Actor, const float* SourceValues, float DeltaTime, bool Active);
 	void Stop();
@@ -82,6 +83,7 @@ private:
 	float Intensity = 0.f;
 	Fvector2 PulseRate{};
 	float PulsePhase = 0.f;
+	bool GeigerFlash = false;
 	xr_vector<ShaderPass> Passes;
 	xr_vector<xr_unique_ptr<ActorStateEffectSound>> Sounds;
 	u32 ReplacedAuras = 0;

@@ -9,6 +9,7 @@ struct ScreenEffectPass
 	shared_str Textures;
 	float Intensity = 0.f;
 	float Pulse = 0.f;
+	float Flash = 0.f;
 	u32 ParamCount = 0;
 	Fvector4 Params[MaxParams]{};
 };

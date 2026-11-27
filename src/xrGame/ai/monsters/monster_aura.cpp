@@ -3,6 +3,7 @@
 #include "basemonster/base_monster.h"
 #include "../../Actor.h"
 #include "../../ActorEffector.h"
+#include "../../ActorStateEffects/ActorStateEffects.h"
 //#include "../../HudSound.h"
 
 namespace detail
@@ -182,6 +183,10 @@ void   monster_aura::play_detector_sound()
 		if(m_detect_snd_time > cur_period)
 		{
 			m_detect_sound.play_at_pos		(Actor(), Fvector().set(0.f, 1.f, 0.f), sm_2D);
+			if (ActorStateEffects* StateEffects = Actor()->GetStateEffects())
+			{
+				StateEffects->OnGeigerClick(1.0f - distance / m_max_distance);
+			}
 			m_detect_snd_time = 0.0f;
 		} 
 		else

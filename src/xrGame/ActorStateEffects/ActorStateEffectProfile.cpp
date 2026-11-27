@@ -32,6 +32,7 @@ ActorStateEffectProfile::ActorStateEffectProfile(const shared_str& ProfileSectio
 	PulseRate = READ_IF_EXISTS(pSettings, r_fvector2, Section, "pulse_rate", Fvector2().set(0.f, 0.f));
 	PulseRate.x = std::max(PulseRate.x, 0.f);
 	PulseRate.y = std::max(PulseRate.y, 0.f);
+	GeigerFlash = xr_strcmp(READ_IF_EXISTS(pSettings, r_string, Section, "flash", ""), "geiger") == 0;
 
 	LoadPasses();
 	LoadSounds();
@@ -77,6 +78,11 @@ u32 ActorStateEffectProfile::GetReplacedLegacy() const
 float ActorStateEffectProfile::GetPulsePhase() const
 {
 	return PulsePhase;
+}
+
+bool ActorStateEffectProfile::UsesGeigerFlash() const
+{
+	return GeigerFlash;
 }
 
 void ActorStateEffectProfile::Update(CActor& Actor, const float* SourceValues, float DeltaTime, bool Active)

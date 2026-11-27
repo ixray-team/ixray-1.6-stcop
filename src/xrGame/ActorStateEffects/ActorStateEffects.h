@@ -21,6 +21,7 @@ public:
 	void Dump() const;
 	bool IsAuraReplaced(EAuraPostEffectType AuraType) const;
 	bool IsLegacyReplaced(EActorLegacyEffect Effect) const;
+	void OnGeigerClick(float Strength);
 
 private:
 	struct PassRef
@@ -31,6 +32,7 @@ private:
 
 	static constexpr u32 MaxProfiles = 32;
 	static constexpr float RadiationExposureSmoothing = 0.35f;
+	static constexpr float GeigerFlashDecay = 0.09f;
 
 	void Load();
 	void SortPasses();
@@ -42,6 +44,7 @@ private:
 	float SourceValues[ActorStateEffectSourceCount]{};
 	float PreviousRadiation = -1.f;
 	float RadiationExposure = 0.f;
+	float GeigerFlash = 0.f;
 	u32 ReplacedAuras = 0;
 	u32 ReplacedLegacy = 0;
 	bool Enabled = false;

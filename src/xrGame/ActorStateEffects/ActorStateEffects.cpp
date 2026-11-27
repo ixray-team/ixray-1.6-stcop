@@ -103,6 +103,11 @@ void ActorStateEffects::Update(CActor& Actor, float DeltaTime)
 
 	UpdateSources(Actor, DeltaTime);
 
+	if (DeltaTime > EPS_S)
+	{
+		GeigerFlash *= std::exp(-DeltaTime / GeigerFlashDecay);
+	}
+
 	const bool Alive = Actor.g_Alive();
 	for (const auto& Profile : Profiles)
 	{
@@ -141,6 +146,11 @@ bool ActorStateEffects::IsAuraReplaced(EAuraPostEffectType AuraType) const
 	return Enabled && g_ActorFx && (ReplacedAuras & (1u << u32(AuraType))) != 0;
 }
 
+void ActorStateEffects::OnGeigerClick(float Strength)
+{
+	GeigerFlash = std::max(GeigerFlash, clampr(Strength, 0.f, 1.f));
+}
+
 bool ActorStateEffects::IsLegacyReplaced(EActorLegacyEffect Effect) const
 {
 	return Enabled && g_ActorFx && (ReplacedLegacy & (1u << u32(Effect))) != 0;
@@ -177,6 +187,7 @@ void ActorStateEffects::WritePasses()
 		Target.Textures = Source.Textures;
 		Target.Intensity = Intensity;
 		Target.Pulse = Ref.Profile->GetPulsePhase();
+		Target.Flash = Ref.Profile->UsesGeigerFlash() ? GeigerFlash : 0.f;
 		Target.ParamCount = Source.ParamCount;
 		std::copy_n(Source.Params, Source.ParamCount, Target.Params);
 	}
@@ -189,6 +200,7 @@ void ActorStateEffects::Reset()
 	g_ScreenEffects.PassCount = 0;
 	PreviousRadiation = -1.f;
 	RadiationExposure = 0.f;
+	GeigerFlash = 0.f;
 
 	if (!Running)
 	{

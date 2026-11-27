@@ -3,6 +3,7 @@
 #include "UIHudGroupCatalog.h"
 
 #include "../Actor.h"
+#include "../ActorStateEffects/ActorStateEffects.h"
 #include "../ActorCondition.h"
 #include "../EntityCondition.h"
 #include "../CustomOutfit.h"
@@ -1723,6 +1724,11 @@ void CUIHudStatesWnd::UpdateZones()
             if (UseTochSound)
             {
                 HUD_SOUND_ITEM::PlaySound(zone_type->detect_snds, Fvector().set(0, 0, 0), nullptr, true, false);
+
+                if (hit_type == ALife::eHitTypeRadiation && actor->GetStateEffects())
+                {
+                    actor->GetStateEffects()->OnGeigerClick(1.0f - fRelPow);
+                }
             }
         }
         else
