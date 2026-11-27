@@ -290,6 +290,7 @@ bool CUIXmlInit::InitCheck(CUIXml& xml_doc, const char* path, int index, CUIChec
 	xr_strconcat(buf, path, ":texture");
 	const char* texture = xml_doc.Read(buf, index, "ui_checker");
 
+	pWnd->m_frameline_mode = (CUI3tButton::EFrameMode)xml_doc.ReadAttribInt(path, index, "frame_mode", 0);
 	pWnd->InitCheckButton(pWnd->GetWndPos(),pWnd->GetWndSize(),texture);
 
 	u32 color;

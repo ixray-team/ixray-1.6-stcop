@@ -64,6 +64,13 @@ void CUICheckButton::UndoOptValue()
 void CUICheckButton::InitCheckButton(Fvector2 pos, Fvector2 size, const char* texture_name)
 {
 	InitButton				(pos, size);
+	if (m_frameline_mode != Framemode_None)
+	{
+		CUI3tButton::InitTexture(texture_name);
+		TextItemControl()->m_wndPos.set(pos);
+		TextItemControl()->m_wndSize.set(size);
+		return;
+	}
 	InitTexture2			(texture_name);
 	TextItemControl()->m_wndPos.set	(pos);
 	TextItemControl()->m_wndSize.set	(Fvector2().set(size.x,m_background->Get(S_Enabled)->GetStaticItem()->GetSize().y));
@@ -72,6 +79,10 @@ void CUICheckButton::InitCheckButton(Fvector2 pos, Fvector2 size, const char* te
 void CUICheckButton::InitTexture2(const char* texture_name)
 {
 	CUI3tButton::InitTexture(texture_name); // "ui_checker"
+	if (!m_background)
+	{
+		return;
+	}
 	Frect r = m_background->Get(S_Enabled)->GetStaticItem()->GetTextureRect();
 	TextItemControl()->m_TextOffset.x	= TextItemControl()->m_TextOffset.x + r.width();
 }
