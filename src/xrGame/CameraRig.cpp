@@ -172,7 +172,32 @@ static const SCameraRigParam g_rig_params[] =
 	{ "Roll", "aim_roll_scale", nullptr, &g_rig.aim_roll_scale, nullptr, 1, false, 0.01f },
 	{ "Roll", "roll_stiffness", nullptr, &g_rig.roll_stiffness, nullptr, 1, false, 1.f },
 	{ "Roll", "roll_damping", nullptr, &g_rig.roll_damping, nullptr, 1, false, 0.1f },
+
+	{ "Bobbing", "bobbing", nullptr, nullptr, &g_rig.bobbing, 0, false, 0.f },
+	{ "Bobbing", "bob_step_rate", nullptr, &g_rig.bob_step_rate, nullptr, 1, false, 0.01f },
+	{ "Bobbing", "bob_ref_speed", nullptr, &g_rig.bob_ref_speed, nullptr, 1, false, 0.05f },
+	{ "Bobbing", "bob_max_weight", nullptr, &g_rig.bob_max_weight, nullptr, 1, false, 0.01f },
+	{ "Bobbing", "bob_sprint_rate", nullptr, &g_rig.bob_sprint_rate, nullptr, 1, false, 0.01f },
+	{ "Bobbing", "bob_sprint_blend", nullptr, &g_rig.bob_sprint_blend, nullptr, 1, false, 0.005f },
+	{ "Bobbing", "bob_sprint_cam_pos", nullptr, &g_rig.bob_sprint_cam_pos.x, nullptr, 3, false, 0.0005f },
+	{ "Bobbing", "bob_sprint_cam_rot", nullptr, &g_rig.bob_sprint_cam_rot.x, nullptr, 3, true, 0.01f },
+	{ "Bobbing", "bob_sprint_hud_pos", nullptr, &g_rig.bob_sprint_hud_pos.x, nullptr, 3, false, 0.0005f },
+	{ "Bobbing", "bob_sprint_hud_rot", nullptr, &g_rig.bob_sprint_hud_rot.x, nullptr, 3, true, 0.01f },
+	{ "Bobbing", "bob_crouch_scale", nullptr, &g_rig.bob_crouch_scale, nullptr, 1, false, 0.01f },
+	{ "Bobbing", "bob_aim_scale", nullptr, &g_rig.bob_aim_scale, nullptr, 1, false, 0.01f },
+	{ "Bobbing", "bob_weight_inertia", nullptr, &g_rig.bob_weight_inertia, nullptr, 1, false, 0.005f },
+	{ "Bobbing", "bob_rest_time", nullptr, &g_rig.bob_rest_time, nullptr, 1, false, 0.005f },
+	{ "Bobbing", "bob_cam_pos", nullptr, &g_rig.bob_cam_pos.x, nullptr, 3, false, 0.0005f },
+	{ "Bobbing", "bob_cam_rot", nullptr, &g_rig.bob_cam_rot.x, nullptr, 3, true, 0.01f },
+	{ "Bobbing", "bob_cam_hud_scale", nullptr, &g_rig.bob_cam_hud_scale, nullptr, 1, false, 0.01f },
+	{ "Bobbing", "bob_hud_pos", nullptr, &g_rig.bob_hud_pos.x, nullptr, 3, false, 0.0005f },
+	{ "Bobbing", "bob_hud_rot", nullptr, &g_rig.bob_hud_rot.x, nullptr, 3, true, 0.01f },
+	{ "Bobbing", "bob_hud_figure8", nullptr, &g_rig.bob_hud_figure8, nullptr, 1, false, 0.01f },
+	{ "Bobbing", "bob_hud_inertia", nullptr, &g_rig.bob_hud_inertia, nullptr, 1, false, 0.005f },
+	{ "Bobbing", "bob_hud_damping", nullptr, &g_rig.bob_hud_damping, nullptr, 1, false, 0.01f },
 };
+
+extern float g_bobbing_factor;
 
 static void rig_load_param(const SCameraRigParam& it)
 {
@@ -245,6 +270,11 @@ bool CCameraRig::Enabled()
 	}
 
 	return g_camera_rig < 0 ? !!g_rig_enabled : !!g_camera_rig;
+}
+
+bool CCameraRig::BobbingEnabled()
+{
+	return Enabled() && g_rig.bobbing;
 }
 
 const SCameraRigParams& CCameraRig::Params()
@@ -557,6 +587,7 @@ void CCameraRig::Update(CActor* actor, float fov)
 
 	Fvector pos = {}, hpb = {}, hud_pos = {}, hud_hpb = {};
 	UpdateLayers(dt, pos, hpb, hud_pos, hud_hpb);
+	UpdateBobbing(actor, item != nullptr ? item->HudItemData() : nullptr, aim, dt);
 
 	const Fvector zero = {};
 	Fov.value.spring_inertion(Fvector().set(fov, 0.f, 0.f), Fov.velocity, dt, g_rig.fov_stiffness, g_rig.fov_damping);
@@ -585,12 +616,12 @@ void CCameraRig::Update(CActor* actor, float fov)
 	const Fvector land_hpb = { 0.f, Land.value.x, Land.value.z };
 	const Fvector land_pos = { 0.f, Land.value.y, 0.f };
 
-	WorldHpb.add(hpb, Punch.value).add(Roll.value).add(shake_hpb).add(land_hpb);
-	WorldPos.add(pos, shake_pos).add(land_pos);
-	HudCamHpb.mad(hud_hpb, Punch.value, g_rig.punch_hud_scale).add(Roll.value).mad(shake_hpb, g_rig.shake_hud_scale).add(land_hpb);
-	HudCamPos.mad(hud_pos, shake_pos, g_rig.shake_hud_scale).add(land_pos);
-	HudHpb.mad(Kick.value, land_hpb, g_rig.land_hud_scale - 1.f);
-	HudPos.mad(KickPos.value, land_pos, g_rig.land_hud_scale - 1.f);
+	WorldHpb.add(hpb, Punch.value).add(Roll.value).add(shake_hpb).add(land_hpb).add(BobCamHpb);
+	WorldPos.add(pos, shake_pos).add(land_pos).add(BobCamPos);
+	HudCamHpb.mad(hud_hpb, Punch.value, g_rig.punch_hud_scale).add(Roll.value).mad(shake_hpb, g_rig.shake_hud_scale).add(land_hpb).mad(BobCamHpb, g_rig.bob_cam_hud_scale);
+	HudCamPos.mad(hud_pos, shake_pos, g_rig.shake_hud_scale).add(land_pos).mad(BobCamPos, g_rig.bob_cam_hud_scale);
+	HudHpb.mad(Kick.value, land_hpb, g_rig.land_hud_scale - 1.f).add(BobHudHpb.value);
+	HudPos.mad(KickPos.value, land_pos, g_rig.land_hud_scale - 1.f).add(BobHudPos.value);
 	UpdateFrame = Device.dwFrame;
 }
 
@@ -646,6 +677,89 @@ void CCameraRig::UpdateLookSway(const attachable_hud_item* item)
 	const float Scale = lerp(1.f, item != nullptr ? item->AimSwayScale : g_rig.aim_sway_scale, LookAim);
 	const Fvector Target = Fvector().set(LookRate.x * LookPos.x, -LookRate.y * LookPos.y, -LookRate.z * LookPos.z).mul(Scale);
 	SpringSway(LookSway.value, LookSway.velocity, Target, LookHalfLife(item), LookDamping(item));
+}
+
+void CCameraRig::UpdateBobbing(CActor* actor, const attachable_hud_item* item, float aim, float dt)
+{
+	BobCamPos.set(0.f, 0.f, 0.f);
+	BobCamHpb.set(0.f, 0.f, 0.f);
+
+	if (!g_rig.bobbing)
+	{
+		BobPhase = 0.f;
+		BobWeight = 0.f;
+		BobWeightVelocity = 0.f;
+		BobSpeed = 0.f;
+		BobSpeedVelocity = 0.f;
+		BobSprint = 0.f;
+		BobSprintVelocity = 0.f;
+		BobAirTime = 0.f;
+		BobHudPos = {};
+		BobHudHpb = {};
+		return;
+	}
+
+	CPHMovementControl* movement = actor->character_physics_support()->movement();
+	const Fvector velocity = movement->GetVelocity();
+	const u32 state = actor->GetMovementState(ACTOR_DEFS::EMovementStates::eReal);
+	const bool airborne = (state & (mcJump | mcFall)) != 0 || movement->Environment() == CPHMovementControl::peInAir;
+	BobAirTime = airborne ? BobAirTime + dt : 0.f;
+	const bool grounded = BobAirTime < 0.15f;
+
+	const float raw_speed = (state & mcAnyMove) != 0 ? _sqrt(velocity.x * velocity.x + velocity.z * velocity.z) : 0.f;
+	HudSpring::Step(BobSpeed, BobSpeedVelocity, raw_speed, 0.1f, 1.f, dt);
+	const float speed = std::max(BobSpeed, 0.f);
+
+	const bool moving = grounded && speed > 0.3f && g_rig.bob_ref_speed > 0.f;
+	const float relative = moving ? std::min(speed / g_rig.bob_ref_speed, g_rig.bob_max_weight) : 0.f;
+
+	HudSpring::Step(BobSprint, BobSprintVelocity, moving && (state & mcSprint) != 0 ? 1.f : 0.f, g_rig.bob_sprint_blend, 1.f, dt);
+	const float sprint = std::clamp(BobSprint, 0.f, 1.f);
+
+	float target = relative;
+	if ((state & mcCrouch) != 0)
+	{
+		target *= g_rig.bob_crouch_scale;
+	}
+
+	target = moving ? lerp(target, 1.f, sprint) : 0.f;
+
+	HudSpring::Step(BobWeight, BobWeightVelocity, target, g_rig.bob_weight_inertia, 1.f, dt);
+	BobWeight = std::max(BobWeight, 0.f);
+
+	if (moving)
+	{
+		BobPhase += lerp(g_rig.bob_step_rate * _sqrt(relative), g_rig.bob_sprint_rate, sprint) * PI * dt;
+	}
+	else
+	{
+		const float rest = std::ceil(BobPhase / PI - EPS_L) * PI;
+		BobPhase += (rest - BobPhase) * HudBlend::Smooth(g_rig.bob_rest_time, dt);
+	}
+
+	if (BobPhase >= PI_MUL_2)
+	{
+		BobPhase -= PI_MUL_2;
+	}
+
+	const float weight = BobWeight * lerp(1.f, g_rig.bob_aim_scale, aim) * g_bobbing_factor;
+	const float side = std::sin(BobPhase);
+	const float dip = side * side;
+	const float vertical = lerp(-dip, std::sin(2.f * BobPhase) * 0.5f, std::clamp(g_rig.bob_hud_figure8, 0.f, 1.f));
+
+	const Fvector cam_pos = Fvector().lerp(g_rig.bob_cam_pos, g_rig.bob_sprint_cam_pos, sprint);
+	const Fvector cam_rot = Fvector().lerp(g_rig.bob_cam_rot, g_rig.bob_sprint_cam_rot, sprint);
+	const Fvector hud_pos_amp = Fvector().lerp(g_rig.bob_hud_pos, g_rig.bob_sprint_hud_pos, sprint);
+	const Fvector hud_rot_amp = Fvector().lerp(g_rig.bob_hud_rot, g_rig.bob_sprint_hud_rot, sprint);
+
+	BobCamPos.set(side * cam_pos.x, -dip * cam_pos.y, dip * cam_pos.z).mul(weight);
+	BobCamHpb.set(side * cam_rot.y, -dip * cam_rot.x, side * cam_rot.z).mul(weight);
+
+	const Fvector hud_pos = Fvector().set(side * hud_pos_amp.x, vertical * hud_pos_amp.y, dip * hud_pos_amp.z).mul(weight);
+	const Fvector hud_hpb = Fvector().set(side * hud_rot_amp.y, vertical * hud_rot_amp.x, side * hud_rot_amp.z).mul(weight);
+	const float half_life = g_rig.bob_hud_inertia * rig_mass_factor(item);
+	HudSpring::Follow(BobHudPos.value, BobHudPos.velocity, hud_pos, half_life, g_rig.bob_hud_damping, dt);
+	HudSpring::Follow(BobHudHpb.value, BobHudHpb.velocity, hud_hpb, half_life, g_rig.bob_hud_damping, dt);
 }
 
 float CCameraRig::LookHalfLife(const attachable_hud_item* item)
