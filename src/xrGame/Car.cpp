@@ -61,6 +61,16 @@ collide::rq_result GetPickResult(Fvector pos, Fvector dir, float range, CObject*
 
 namespace
 {
+	// SoC and CoP/CS have different actor skeletons; their car animation OMFs
+	// are not interchangeable. SoC reads a dedicated config key.
+	bool IsSocGame()
+	{
+		return pSettings != nullptr
+			&& pSettings->section_exist("script")
+			&& pSettings->line_exist("script", "current_server_entity_version")
+			&& pSettings->r_u16("script", "current_server_entity_version") == 7;
+	}
+
 	constexpr const char* DefaultExhaustParticles = "vehiclefx\\exhaust_1";
 	constexpr u32 StarterWatchdogMargin = 250;
 	constexpr u32 WaterParticleInterval = 100;
@@ -3772,7 +3782,12 @@ void CCar::LoadHandlingAndCameraDefinitions(CInifile* ini)
 	m_hide_driver_first_person = pSettings->read_if_exists<bool>(cNameSect_str(), "hide_driver_first_person", m_hide_driver_first_person);
 	m_hide_driver_head_arms_first_person = pSettings->read_if_exists<bool>(cNameSect_str(), "hide_driver_head_arms_first_person", m_hide_driver_head_arms_first_person);
 	m_driver_first_person_animations = pSettings->read_if_exists<bool>(cNameSect_str(), "driver_first_person_animations", m_driver_first_person_animations);
-	m_driver_car_animation = pSettings->read_if_exists<str_c>(cNameSect_str(), "driver_car_animation", "");
+	// SoC and CoP/CS use different actor skeletons, so their car animation
+	// OMFs are not interchangeable. SoC reads the dedicated key.
+	m_driver_car_animation = pSettings->read_if_exists<str_c>(
+		cNameSect_str(),
+		IsSocGame() ? "driver_car_animation_soc" : "driver_car_animation",
+		"");
 	m_allow_inventory_control = pSettings->read_if_exists<bool>(cNameSect_str(), "allow_inventory_control", m_allow_inventory_control);
 	m_allow_mutant_bite_in_car = pSettings->read_if_exists<bool>(cNameSect_str(), "allow_mutant_bite_in_car", m_allow_mutant_bite_in_car);
 	m_poltergeist_can_lift = pSettings->read_if_exists<bool>(cNameSect_str(), "poltergeist_can_lift", m_poltergeist_can_lift);
