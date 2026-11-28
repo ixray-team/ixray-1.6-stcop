@@ -1225,6 +1225,31 @@ u32 attachable_hud_item::anim_play(const shared_str& anm_name_b, EHudMixType bMi
 		}
 	} Bypass;
 
+	struct SFreshAttach
+	{
+		bool& Flag;
+
+		~SFreshAttach()
+		{
+			Flag = false;
+		}
+	} Fresh{ FreshAttach };
+
+	if (FreshAttach && rig && !m_model_combined && g_player_hud->GetModel() != nullptr && g_player_hud->attached_item(0) == this && g_player_hud->attached_item(1) == nullptr)
+	{
+		IKinematicsAnimated* Hands = g_player_hud->GetModel();
+		for (u16 pid = 0, count = Hands->partitions().count(); pid < count; ++pid)
+		{
+			Hands->LL_CloseCycle(pid, (1 << 0) | (1 << ADDITIVE_CHANNEL));
+		}
+
+		Hands->LL_ResetInertialization();
+	}
+	else
+	{
+		FreshAttach = false;
+	}
+
 	if (Crossfade)
 	{
 		Bypass.Models[0] = kaModel != nullptr ? kaModel : g_player_hud->GetModel();
@@ -1259,11 +1284,17 @@ u32 attachable_hud_item::anim_play(const shared_str& anm_name_b, EHudMixType bMi
 	const bool keep_additive = rig && KeepAdditive && AdditivePlaying;
 	SHudCycleMode& mode = g_player_hud->CycleMode;
 	mode.Type = additive ? EHudCycleMode::Additive : AdditivePlaying && (idle || keep_additive) ? EHudCycleMode::KeepBase : EHudCycleMode::Replace;
-	mode.BlendIn = Crossfade ? DrawHideBlend : AdditiveBlendIn;
+	mode.BlendIn = FreshAttach ? 0.f : Crossfade ? DrawHideBlend : AdditiveBlendIn;
 	mode.BlendOut = Crossfade ? DrawHideBlend : AdditiveBlendOut;
 	if (Crossfade)
 	{
 		g_player_hud->CycleFade = DrawHideBlend;
+	}
+
+	if (FreshAttach)
+	{
+		g_player_hud->CycleFade = 0.f;
+		need_mix_hands = false;
 	}
 	mode.Loop = additive && idle && strstr(anm_name_b.c_str(), "_start") == nullptr && strstr(anm_name_b.c_str(), "_end") == nullptr;
 	mode.FadeAdditive = !additive && AdditivePlaying && !keep_additive;
@@ -2844,6 +2875,7 @@ void player_hud::attach_item(CHudItem* item)
 			ShotRelease = 1.f;
 			AimReload.Reset();
 			m_model->LL_ResetInertialization();
+			pi->FreshAttach = true;
 		}
 
 		if (IKinematicsAnimated* animated = pi->m_model->dcast_PKinematicsAnimated())

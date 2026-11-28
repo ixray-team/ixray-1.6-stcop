@@ -1141,7 +1141,7 @@ void attachable_hud_item::PlayRetargetBase(const shared_str& alias)
 	}
 
 	const motion_descr& M = base->m_animations[0];
-	g_player_hud->CycleFade = CrossfadeNext && DrawHideBlend > 0.f ? DrawHideBlend : IdleFade;
+	g_player_hud->CycleFade = FreshAttach ? 0.f : CrossfadeNext && DrawHideBlend > 0.f ? DrawHideBlend : IdleFade;
 	g_player_hud->CycleMode = {};
 	g_player_hud->CycleMode.Type = EHudCycleMode::KeepBase;
 
