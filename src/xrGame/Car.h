@@ -598,10 +598,6 @@ public:
 			bool							breaking			;
 			bool							breaking_abs		;
 			bool							traction			;
-			// Low-pass filtered wheel surface speed. The contact solver can
-			// alternate between grip and full wheelspin in adjacent steps at
-			// low physics rates; the slip state must not follow that jitter.
-			float							wheel_speed_filtered;
 			u32								last_contact_time	;
 			float							friction_slip_factor;
 			float							friction2_slip_factor;
@@ -1088,7 +1084,7 @@ private:
 	float					m_current_rpm_brp_decrease;
 	float					m_current_slip_sliding;
 	float					m_slip_sliding_threshold;
-	float					m_vel_sliding_threshold;
+	float					m_vel_sliding_threshold; // km/h
 	float					m_axle_friction;
 	u32						m_last_contact_time = 0;
 	u32						m_hit_engine_time;
