@@ -1,385 +1,298 @@
 #pragma once
-#include "../../xrCore/vector.h"
-#include "../../xrCore/_stl_extensions.h"
+
 #include "../../xrUI/Widgets/UIWindow.h"
 #include "../../xrUI/UIXmlInit.h"
 #include "../../xrUI/uiabstract.h"
 #include "../../xrUI/ui_defs.h"
-#include "../map_location_defs.h"
-#include "UICompassLabelTypes.h"
+#include <optional>
 
 class CUIStatic;
-class CUIXml;
 class CMapLocation;
 
-struct SSpotRenderItem
-{
-    CMapLocation* sourceLoc;
-    float relX;
-    float sortDist;
-    float offsetY;
-    EVTextAlignment valign;
-    const shared_str* textureName;
-    Fvector2 iconSize;
-    u32 color;
-    u8 sortKind;
-
-    bool operator<(const SSpotRenderItem& other) const
-    {
-        if (sortDist != other.sortDist)
-        {
-            return sortDist > other.sortDist;
-        }
-        return sortKind < other.sortKind;
-    }
-};
-
-struct SCompassLayoutScalar
-{
-    float value = 0.0f;
-    bool absolutePx = false;
-};
-
-inline SCompassLayoutScalar MakeCompassLayoutScalar(float value, bool forceAbsolute)
-{
-    SCompassLayoutScalar result;
-    result.value = value;
-    result.absolutePx = forceAbsolute || (value > 1.0f) || (value < -1.0f);
-    return result;
-}
-
-inline float ResolveCompassLayoutValue(const SCompassLayoutScalar& value, float parentLen)
-{
-    if (value.absolutePx || parentLen <= 0.0f)
-    {
-        return value.value;
-    }
-    return value.value * parentLen;
-}
-
-struct SCompassStripGeometry
-{
-    float left = 0.0f;
-    float top = 0.0f;
-    float width = 0.0f;
-    float height = 0.0f;
-
-    float CenterX() const
-    {
-        return width * 0.5f;
-    }
-
-    float CenterY() const
-    {
-        return height * 0.5f;
-    }
-};
-
-struct SCompassFrameContext
-{
-    Fvector actorPos;
-    float heading = 0.0f;
-    shared_str levelName;
-    bool isValid = false;
-};
-
-struct SCompassBarRuntimeConfig
-{
-    float fovRad = 0.0f;
-    float fadeInSpeed = 6.0f;
-    float fadeOutSpeed = 5.0f;
-    float minVisibleAlpha = 0.01f;
-    float fovFadeInner = 0.30f;
-    float fovFadeOuter = 0.70f;
-    float fovFadeEdgeLo = 0.05f;
-    float fovFadeEdgeHi = 0.95f;
-    SCompassLayoutScalar activePadding = {8.0f, true};
-    float smoothingSpeed = 10.0f;
-    SCompassLayoutScalar activeOffsetY;
-    float altitudeDeadzone = 1.8f;
-    float cardinalFakeDistance = 1000.0f;
-    shared_str distanceFormat;
-};
-
-struct SCompassSpotLayerConfig
-{
-    bool show = true;
-    SCompassLayoutScalar offsetX;
-    SCompassLayoutScalar offsetY;
-    EUIItemAlign align = alCenter;
-    SCompassLayoutScalar spotWidth;
-    SCompassLayoutScalar spotHeight;
-    float collectInterval = 0.1f;
-    u32 defaultSpotColor = 0;
-    SUITextureShadowParams defaultShadow;
-};
-
-struct SCompassWidgetLayout
-{
-    SCompassLayoutScalar x;
-    SCompassLayoutScalar y;
-    SCompassLayoutScalar width;
-    SCompassLayoutScalar height;
-    bool hasNode = false;
-};
-
-struct SCompassActiveTargetLayout
-{
-    SCompassWidgetLayout container;
-    SCompassWidgetLayout marker;
-    SCompassWidgetLayout distanceText;
-    SCompassWidgetLayout altitudeArrow;
-};
-
-struct SSpotCandidate
-{
-    CMapLocation* sourceLoc = nullptr;
-    Fvector pos;
-    shared_str textureName;
-    u32 color = 0;
-    float offsetY = 0.0f;
-    float offsetX = 0.0f;
-    Fvector2 iconSize;
-    EVTextAlignment valign = valCenter;
-    float distance = 0.0f;
-};
-
-struct SCompassDirtyState
-{
-    float lastHeading = 0.0f;
-    float lastStripU = -1.0e9f;
-    float lastDistanceMeters = -1.0f;
-    u32 lastCandidateHash = 0;
-    u32 lastLogicFrame = u32(-1);
-    bool spotsDirty = true;
-    bool membershipChanged = true;
-    bool layoutRefresh = true;
-};
-
-struct SCompassLayoutUnits
-{
-    Fvector2 barRelPos = Fvector2().set(0.0f, 0.0f);
-    Fvector2 barRelSize = Fvector2().set(1.0f, 1.0f);
-    Fvector2 bgRelPos = Fvector2().set(0.0f, 0.0f);
-    Fvector2 bgRelSize = Fvector2().set(1.0f, 1.0f);
-    bool bgCentered = false;
-};
-
-struct SCompassCardinalMarkerConfig
-{
-    shared_str texture;
-    SCompassLayoutScalar width;
-    SCompassLayoutScalar height;
-    SCompassLayoutScalar offsetY = {1.0f, true};
-    bool stretch = true;
-};
-
-struct SCompassCardinalEntry
-{
-    CUIWindow* host = nullptr;
-    CUIStatic* text = nullptr;
-    CUIStatic* marker = nullptr;
-    Fvector3 layout = Fvector3().set(0.0f, 0.0f, 0.0f);
-    Fvector2 dirXZ = Fvector2().set(0.0f, 0.0f);
-    float angleRad = 0.0f;
-    bool hasAngle = false;
-    ECompassLabelKind kind = ECompassLabelKind::Cardinal;
-    float alpha = 1.0f;
-    float lastRelX = 0.0f;
-    u32 baseTextColor = 0;
-    u32 baseMarkerColor = 0;
-    SCompassCardinalMarkerConfig markerCfg;
-};
-
 class CUICompassClipWindow final :
-    public CUIWindow
+	public CUIWindow
 {
-    using inherited = CUIWindow;
+	using inherited = CUIWindow;
 
 public:
-    void Draw() override;
+	void Draw() override;
 };
 
 class CUICompassBar final :
-    public CUIWindow
+	public CUIWindow
 {
-    using inherited = CUIWindow;
+	using inherited = CUIWindow;
 
 public:
-    CUICompassBar();
-    ~CUICompassBar() override;
+	struct LayoutValue
+	{
+		float Value = 0.0f;
+		bool Absolute = false;
 
-    void Init();
-    void Draw() override;
-    void Update() override;
-    void Show(bool status) override;
+		[[nodiscard]] static constexpr LayoutValue Pixels(float value)
+		{
+			return {value, true};
+		}
 
-    bool IsInitialized() const { return _isInitialized; }
+		[[nodiscard]] static constexpr LayoutValue Auto(float value)
+		{
+			return {value, value > 1.0f || value < -1.0f};
+		}
 
-    CUIStatic& Background();
-    CUIWindow* GetFrame();
+		[[nodiscard]] constexpr float Resolve(float parentLength) const
+		{
+			return Absolute || parentLength <= 0.0f ? Value : Value * parentLength;
+		}
+	};
 
-    void SetActiveTarget(CMapLocation* loc);
-    void Reset();
+	void Init();
+	void Draw() override;
+	void Update() override;
+	void Show(bool status) override;
 
-    bool GetHudVisible() const { return visible; }
-    void SetHudVisible(bool status);
+	[[nodiscard]] bool IsInitialized() const { return StripContainer != nullptr; }
 
-    bool visible = true;
+	CUIStatic& Background();
+	CUIWindow* GetFrame() { return this; }
+
+	void SetActiveTarget(CMapLocation* location);
+	void Reset();
+
+	[[nodiscard]] bool GetHudVisible() const { return HudVisible; }
+	void SetHudVisible(bool status);
 
 private:
-    static constexpr float _kDefaultFovDeg = 45.0f;
-    static constexpr float _kDefaultStripTexWidth = 1024.0f;
-    static constexpr float _kMinDistanceSq = 0.01f;
-    static constexpr float _kDefaultFakeTargetDistance = 1000.0f;
-    static constexpr float _kHalfCircleRad = 180.0f;
-    static constexpr float _kTwoPiRad = 360.0f;
-    static constexpr float _kDefaultCollectInterval = 0.1f;
-    static constexpr float _kDefaultActivePadding = 8.0f;
-    static constexpr float _kDefaultSmoothingSpeed = 10.0f;
-    static constexpr float _kDefaultAltitudeDeadzone = 1.8f;
-    static constexpr float _kDefaultFovFadeInner = 0.30f;
-    static constexpr float _kDefaultFovFadeOuter = 0.70f;
-    static constexpr float _kDefaultFovFadeEdgeLo = 0.05f;
-    static constexpr float _kDefaultFovFadeEdgeHi = 0.95f;
-    static constexpr float _kHeadingPixelEpsilon = 0.5f;
-    static constexpr float _kAlphaSaturatedEpsilon = 0.001f;
-    static constexpr float _kDefaultDegreeLayerOffsetY = 0.15f;
-    static constexpr u32 _kMaxLabelPoints = 64;
-    static constexpr u32 _kDefaultColorWhite = 0xFFFFFFFF;
-    static constexpr u32 _kMaxSpotPoolSlots = 64;
+	static constexpr size_t MaxMarks = 64;
+	static constexpr size_t MaxSpots = 64;
 
-    SCompassBarRuntimeConfig _runtimeCfg;
-    SCompassSpotLayerConfig _spotCfg;
-    SCompassDirtyState _dirty;
-    SCompassLayoutUnits _layoutUnits;
-    SCompassActiveTargetLayout _activeTargetLayout;
-    SCompassLabelSettings _labelSettings;
-    SUITextureShadowParams _styleDefaultShadow;
-    bool _hasStyleDefaultShadow;
-    bool _useLabelGenerator;
+	struct Settings
+	{
+		float Fov = deg2rad(45.0f);
+		float FadeInSpeed = 6.0f;
+		float FadeOutSpeed = 5.0f;
+		float MinVisibleAlpha = 0.01f;
+		float FadeEdgeLow = 0.05f;
+		float FadeInner = 0.30f;
+		float FadeOuter = 0.70f;
+		float FadeEdgeHigh = 0.95f;
 
-    CUIStatic* _background;
-    CUIWindow* _layerBg;
-    CUIStatic* _strip;
-    CUIStatic* _stripLoop;
-    CUICompassClipWindow* _stripContainer;
-    xr_vector<SCompassCardinalEntry> _cardinalEntries;
-    CUIWindow* _layerFg;
-    CUIWindow* _activeTargetContainer;
-    CUIStatic* _activeAltitudeArrow;
-    CUIStatic* _activeMarker;
-    CUIStatic* _activeDistText;
+		bool ShowSpots = true;
+		EUIItemAlign SpotAlign = alCenter;
+		LayoutValue SpotOffsetX;
+		LayoutValue SpotOffsetY;
+		LayoutValue SpotWidth;
+		LayoutValue SpotHeight;
+		float SpotCollectInterval = 0.1f;
+		u32 SpotColor = 0;
+		SUITextureShadowParams SpotShadow;
 
-    shared_str _altitudeArrowTextureUp;
-    shared_str _altitudeArrowTextureDown;
-    shared_str _altitudeArrowLastTexture;
+		LayoutValue TargetPadding = LayoutValue::Pixels(8.0f);
+		LayoutValue TargetOffsetY;
+		float TargetSmoothing = 10.0f;
+		float AltitudeDeadzone = 1.8f;
+	};
 
-    CMapLocation* _activeTargetLoc;
-    CMapLocation* _lastActiveLoc;
-    float _activeTargetCurX;
+	struct Placement
+	{
+		Fvector2 Position = Fvector2().set(0.0f, 0.0f);
+		Fvector2 Size = Fvector2().set(1.0f, 1.0f);
+	};
 
-    xr_vector<SSpotCandidate> _spotCandidates;
-    xr_vector<CMapLocation*> _spotCollectScratch;
-    xr_vector<SSpotRenderItem> _renderQueue;
-    float _collectSpotsTimer;
-    xr_vector<CUIStatic*> _poolSpots;
-    xr_vector<CMapLocation*> _poolSpotOwners;
-    xr_vector<shared_str> _poolSpotTextureNames;
-    xr_vector<float> _poolSpotAlpha;
-    xr_vector<u32> _poolSpotBaseColor;
-    xr_vector<u8> _poolSlotUsed;
-    xr_hash_map<CMapLocation*, u32> _spotSlotByLoc;
+	struct LoopStrip
+	{
+		CUIStatic* Head = nullptr;
+		CUIStatic* Tail = nullptr;
+		Frect SourceRect = {};
+		Fvector2 NativeSize = Fvector2().set(0.0f, 0.0f);
+		Fvector2 Scale = Fvector2().set(1.0f, 1.0f);
+		Fvector2 DrawPosition = Fvector2().set(0.0f, 0.0f);
+		Fvector2 DrawSize = Fvector2().set(0.0f, 0.0f);
+		LayoutValue OffsetX;
+		LayoutValue OffsetY;
+		float Circumference = 1024.0f;
+		float HeadingBias = 0.0f;
+		bool Stretch = true;
+		bool Loop = true;
+		bool MatchesFov = false;
+	};
 
-    shared_str _activeMarkerFallbackTexture;
-    shared_str _activeMarkerLastTexture;
-    bool _activeDistTextFollowMarkerColor;
+	struct MarkerStyle
+	{
+		shared_str Texture;
+		LayoutValue Width;
+		LayoutValue Height;
+		LayoutValue OffsetY = LayoutValue::Pixels(1.0f);
+		bool Stretch = true;
+	};
 
-    float _stripWidth;
-    float _stripTexWidth;
-    bool _stripTexLoop;
-    float _stripHeadingBiasRad;
-    float _stripTextureScaleX;
-    float _stripTextureScaleY;
-    SCompassLayoutScalar _stripTextureOffsetX;
-    SCompassLayoutScalar _stripTextureOffsetY;
-    bool _stripTextureStretch;
-    Frect _stripBaseTexRect;
-    Fvector2 _stripNativeTexSize;
-    Fvector2 _stripRelPos;
-    Fvector2 _stripRelSize;
+	struct Mark
+	{
+		CUIWindow* Host = nullptr;
+		CUIStatic* Text = nullptr;
+		CUIStatic* Marker = nullptr;
+		MarkerStyle Style;
+		float Top = 0.0f;
+		float Width = 0.0f;
+		float Height = 0.0f;
+		float Angle = 0.0f;
+		float Alpha = 1.0f;
+		u32 TextColor = 0;
+		u32 MarkerColor = 0;
+	};
 
-    bool _isInitialized;
-    bool _isGameTypeSingleCompatible;
-    size_t _fadeStorageSpotCount;
-    mutable SCompassStripGeometry _cachedStripGeometry;
-    mutable bool _stripGeometryCached;
+	struct MarkSource
+	{
+		float Angle = 0.0f;
+		float Top = 0.0f;
+		float Width = 0.0f;
+		float Height = 0.0f;
+		xr_string TextStyle;
+		xr_string GroupTextStyle;
+		xr_string Caption;
+		xr_string MarkerColorPath;
+		XML_NODE* Node = nullptr;
+		MarkerStyle Marker;
+		bool ApplyAttributes = true;
+		bool CenterByDefault = false;
+		bool AllowMarker = true;
+		bool AllowNodeMarker = true;
+	};
 
-    bool ProjectToStrip(const Fvector& targetPos, const Fvector& actorPos, float camHeading, float& outX,
-        bool clampToEdges) const;
+	struct MarkDefaults
+	{
+		xr_string Path;
+		xr_string MarkerColorPath;
+		MarkerStyle Marker;
+		float Top = 0.0f;
+		float Width = 16.0f;
+		float Height = 14.0f;
+	};
 
-    void UpdateStrip(float heading);
-    void UpdateCardinals(const SCompassFrameContext& ctx);
-    void CollectSpotCandidates(const Fvector& actorPos, const shared_str& levelName);
-    void BuildRenderQueueFromCandidates(float camHeading, const Fvector& actorPos);
-    void CommitLayout(bool positionsOnly);
-    void UpdateActiveTarget(const Fvector& actorPos, float camHeading, const shared_str& levelName);
-    void UpdateSpotsLayout(float heading, const SCompassFrameContext& ctx);
+	struct LabelSettings
+	{
+		bool Cardinal = true;
+		bool Intermediate = false;
+		bool Degrees = false;
+		u32 DegreeStep = 30;
+	};
 
-    CUIStatic* GetSpotFromPool(xr_vector<CUIStatic*>& pool, CUIWindow* parent, u32 index);
-    u32 AllocateSpotPoolSlot(CMapLocation* sourceLoc);
-    bool ShouldShowSpot(CMapLocation* loc, const Fvector& actorPos, const shared_str& levelName,
-        CMapLocation* activeTaskLoc) const;
-    SSpotCandidate CreateSpotCandidate(CMapLocation* loc) const;
+	struct Spot
+	{
+		const CMapLocation* Owner = nullptr;
+		Fvector Position = {};
+		Fvector2 Offset = {};
+		Fvector2 Size = {};
+		shared_str Texture;
+		SUITextureShadowParams Shadow;
+		EVTextAlignment Align = valCenter;
+		float Distance = 0.0f;
+		u32 Color = 0;
+		u8 Kind = 0;
+	};
 
-    void CalculateActiveTargetPosition(const Fvector& actorPos, float camHeading, const Fvector& tgtPos,
-        float& outX) const;
-    void UpdateActiveTargetMarker(CMapLocation* activeLoc);
-    void UpdateActiveTargetText(const Fvector& actorPos, const Fvector& tgtPos, CMapLocation* activeLoc);
-    void UpdateActiveAltitudeArrow(const Fvector& actorPos, const Fvector& tgtPos);
+	struct SpotSlot
+	{
+		CUIStatic* Window = nullptr;
+		const CMapLocation* Owner = nullptr;
+		shared_str Texture;
+		float Alpha = 0.0f;
+		u32 Color = 0;
+		bool Used = false;
+	};
 
-    bool BuildFrameContext(SCompassFrameContext& out) const;
-    SCompassStripGeometry GetStripGeometry() const;
-    void InvalidateStripGeometry();
-    u32 ComputeCandidateHash() const;
-    void MarkSpotsDirty();
-    bool IsHeadingPixelDirty(float heading) const;
-    bool HasFadingSpots() const;
+	struct WidgetLayout
+	{
+		LayoutValue X;
+		LayoutValue Y;
+		LayoutValue Width;
+		LayoutValue Height;
+		bool Present = false;
+	};
 
-    void InitWindowAndBackground(CUIXml& uiXml, CUIXmlInit& xmlInit);
-    void InitLayoutFromXml(CUIXml& uiXml);
-    void ParseSpots(CUIXml& uiXml, const char* path);
-    void InitCompassDial(CUIXml& uiXml, CUIXmlInit& xmlInit, CUIWindow* stripParent);
-    void InitGeneratedLabels(CUIXml& uiXml, CUIXmlInit& xmlInit, LPCSTR cardinalsPath,
-        float defaultY, float defaultW, float defaultH, const SCompassCardinalMarkerConfig& defaultMarkerCfg);
-    void ParseCardinalMarkerConfig(CUIXml& uiXml, LPCSTR path, SCompassCardinalMarkerConfig& cfg, int index = 0) const;
-    bool InitCardinalEntry(CUIXml& uiXml, CUIXmlInit& xmlInit, LPCSTR cardinalsPath, LPCSTR groupPath,
-        LPCSTR directionNode, float defaultY, float defaultW, float defaultH,
-        const SCompassCardinalMarkerConfig& defaultMarkerCfg);
-    bool InitCardinalPointEntry(CUIXml& uiXml, CUIXmlInit& xmlInit, LPCSTR cardinalsPath, int pointIndex,
-        float defaultY, float defaultW, float defaultH, const SCompassCardinalMarkerConfig& defaultMarkerCfg);
-    bool InitLabelFromDesc(CUIXml& uiXml, CUIXmlInit& xmlInit, LPCSTR cardinalsPath, const SCompassLabelDesc& desc,
-        float defaultY, float defaultW, float defaultH, float degreeY,
-        const SCompassCardinalMarkerConfig& defaultMarkerCfg);
-    CUIStatic* CreateCardinalMarker(CUIXml& uiXml, const SCompassCardinalMarkerConfig& cfg, LPCSTR colorPath) const;
-    float GetCardinalTextHeight(CUIStatic* textStatic);
-    float GetCardinalTextBottom(SCompassCardinalEntry& entry);
-    float GetCardinalTextCenterX(const SCompassCardinalEntry& entry) const;
-    void ApplyCardinalMarkerLayout(SCompassCardinalEntry& entry);
-    void InitActiveTargetWidgets(CUIXml& uiXml, CUIXmlInit& xmlInit);
-    void CreateDefaultActiveTargetWidgets(CUIXml& uiXml);
+	struct TargetWidgets
+	{
+		CUIWindow* Container = nullptr;
+		CUIStatic* Marker = nullptr;
+		CUIStatic* Distance = nullptr;
+		CUIStatic* Arrow = nullptr;
+		WidgetLayout ContainerLayout;
+		WidgetLayout MarkerLayout;
+		WidgetLayout DistanceLayout;
+		WidgetLayout ArrowLayout;
+		shared_str FallbackTexture;
+		shared_str MarkerTexture;
+		shared_str ArrowUpTexture;
+		shared_str ArrowDownTexture;
+		shared_str ArrowTexture;
+		shared_str DistanceFormat = "%.0f m";
+		bool DistanceFollowsMarkerColor = true;
+	};
 
-    void ApplyRelativeLayout();
-    void ApplyMainWindowLayout();
-    void ApplyLayerLayouts();
-    void ApplyBackgroundLayout();
-    void ApplyStripLayout();
-    void ApplyCardinalsLayout();
-    void ApplyActiveTargetLayout();
-    void GetDialDrawGeom(float& outX, float& outY, float& outW, float& outH) const;
+	Settings Config;
+	Placement BarPlacement;
+	Placement BackgroundPlacement;
+	Placement StripPlacement;
+	bool BackgroundCentered = false;
 
-    float UpdateFadeAlpha(float alpha, bool isVisible, float fadeInSpeed, float fadeOutSpeed) const;
-    float CalculateFovEdgeFade(float relX, float stripWidth) const;
-    void EnsureFadeStorage();
-    void CacheGameTypeCompatibility();
+	CUIStatic* BackgroundStatic = nullptr;
+	CUICompassClipWindow* StripContainer = nullptr;
+	CUIWindow* Foreground = nullptr;
+	LoopStrip Dial;
+	LoopStrip Scale;
+	TargetWidgets Target;
+
+	xr_vector<Mark> Marks;
+	xr_vector<Spot> Spots;
+	xr_vector<SpotSlot> Slots;
+	xr_vector<CMapLocation*> LocationScratch;
+
+	CMapLocation* ActiveLocation = nullptr;
+	const CMapLocation* PreviousLocation = nullptr;
+	std::optional<float> ShownDistance;
+	float TargetX = 0.0f;
+	float CollectTimer = 0.0f;
+	u32 UpdatedFrame = u32(-1);
+	bool SingleCompatible = false;
+	bool HudVisible = true;
+
+	void ResetWidgets();
+	void LoadBarSettings(CUIXml& xml);
+	void LoadSpotSettings(CUIXml& xml, const SUITextureShadowParams& styleShadow);
+	void LoadBackground(CUIXml& xml);
+	void LoadStrips(CUIXml& xml);
+	bool LoadStrip(CUIXml& xml, const char* path, const char* fallbackTexture, bool matchesFov, LoopStrip& strip) const;
+	void AttachStrip(const LoopStrip& strip);
+	void LoadMarks(CUIXml& xml, const char* stripPath);
+	static std::optional<LabelSettings> ReadLabelSettings(CUIXml& xml, const char* marksPath);
+	void LoadGeneratedMarks(CUIXml& xml, const MarkDefaults& defaults, const LabelSettings& labels);
+	bool LoadPointMarks(CUIXml& xml, const MarkDefaults& defaults);
+	void LoadNamedMarks(CUIXml& xml, const MarkDefaults& defaults);
+	static void ReadMarkerStyle(CUIXml& xml, const char* path, MarkerStyle& style);
+	void CreateMark(CUIXml& xml, const MarkSource& source);
+	void LoadActiveTarget(CUIXml& xml);
+	void LoadAltitudeArrow(CUIXml& xml);
+	void LoadDistanceText(CUIXml& xml);
+	void LoadTargetMarker(CUIXml& xml);
+
+	void ApplyLayout();
+	void ApplyStripLayout(LoopStrip& strip) const;
+	static void ApplyMarkerLayout(const Mark& mark);
+	void ApplyTargetLayout();
+
+	[[nodiscard]] std::optional<float> ProjectAngle(float angle, float heading, bool clampToEdges) const;
+	[[nodiscard]] std::optional<float> ProjectPosition(const Fvector& target, const Fvector& origin, float heading, bool clampToEdges) const;
+	[[nodiscard]] float EdgeFade(float x) const;
+	[[nodiscard]] float StepFade(float alpha, bool isVisible) const;
+
+	void ScrollStrip(const LoopStrip& strip, float heading) const;
+	void UpdateMarks(float heading);
+	void CollectSpots(const Fvector& origin, const shared_str& levelName);
+	void UpdateSpots(float heading, const Fvector& origin);
+	SpotSlot* AcquireSlot(const CMapLocation* owner);
+	void PlaceSpot(SpotSlot& slot, const Spot& spot, float projectedX);
+	void FadeUnusedSlots();
+	void UpdateActiveTarget(float heading, const Fvector& origin, const shared_str& levelName);
+	void UpdateTargetMarker(const CMapLocation& location);
+	void UpdateTargetDistance(const CMapLocation& location, float distance);
+	void UpdateAltitudeArrow(float heightDelta);
 };
