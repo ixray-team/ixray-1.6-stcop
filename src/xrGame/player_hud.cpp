@@ -1205,6 +1205,42 @@ u32 attachable_hud_item::anim_play(const shared_str& anm_name_b, EHudMixType bMi
 	}
 
 	const bool overlay = rig && ForceAdditive;
+	IKinematicsAnimated* kaModel = m_model_combined ? m_model->dcast_PKinematicsAnimated() : nullptr;
+	IKinematicsAnimated* ItemModel = m_model->dcast_PKinematicsAnimated();
+	const bool Crossfade = rig && CrossfadeNext && DrawHideBlend > 0.f;
+
+	struct SInertializationBypass
+	{
+		IKinematicsAnimated* Models[2] = {};
+
+		~SInertializationBypass()
+		{
+			for (IKinematicsAnimated* Model : Models)
+			{
+				if (Model != nullptr)
+				{
+					Model->LL_SetInertializationBypass(false);
+				}
+			}
+		}
+	} Bypass;
+
+	if (Crossfade)
+	{
+		Bypass.Models[0] = kaModel != nullptr ? kaModel : g_player_hud->GetModel();
+		Bypass.Models[1] = ItemModel != Bypass.Models[0] ? ItemModel : nullptr;
+		for (IKinematicsAnimated* Model : Bypass.Models)
+		{
+			if (Model != nullptr)
+			{
+				Model->LL_SetInertializationBypass(true);
+			}
+		}
+
+		need_mix_hands = true;
+		bMixIn = EHudMixType::eMixAll;
+	}
+
 	if (retarget && rig && KeepAdditive && AdditivePlaying)
 	{
 		PlayRetargetBase(Layer ? anm_name_b : shared_str("anm_idle"));
@@ -1223,8 +1259,12 @@ u32 attachable_hud_item::anim_play(const shared_str& anm_name_b, EHudMixType bMi
 	const bool keep_additive = rig && KeepAdditive && AdditivePlaying;
 	SHudCycleMode& mode = g_player_hud->CycleMode;
 	mode.Type = additive ? EHudCycleMode::Additive : AdditivePlaying && (idle || keep_additive) ? EHudCycleMode::KeepBase : EHudCycleMode::Replace;
-	mode.BlendIn = AdditiveBlendIn;
-	mode.BlendOut = AdditiveBlendOut;
+	mode.BlendIn = Crossfade ? DrawHideBlend : AdditiveBlendIn;
+	mode.BlendOut = Crossfade ? DrawHideBlend : AdditiveBlendOut;
+	if (Crossfade)
+	{
+		g_player_hud->CycleFade = DrawHideBlend;
+	}
 	mode.Loop = additive && idle && strstr(anm_name_b.c_str(), "_start") == nullptr && strstr(anm_name_b.c_str(), "_end") == nullptr;
 	mode.FadeAdditive = !additive && AdditivePlaying && !keep_additive;
 	mode.Shot = additive && listed && !retarget && !overlay && !mode.Loop;
@@ -1258,9 +1298,8 @@ u32 attachable_hud_item::anim_play(const shared_str& anm_name_b, EHudMixType bMi
 		LeftHandFree = rig && hud_motion_listed(LeftHandFreeMotions, anm_name_b);
 	}
 
-	IKinematicsAnimated* kaModel = m_model_combined ? m_model->dcast_PKinematicsAnimated() : nullptr;
 	u32 ret = g_player_hud->anim_play(m_attach_place_idx, HandsMotion, need_mix_hands, md, speed, kaModel);
-	if(m_model->dcast_PKinematicsAnimated() != nullptr)
+	if(ItemModel != nullptr)
 	{
 		shared_str item_anm_name;
 		if(anm->m_base_name!=anm->m_additional_name)

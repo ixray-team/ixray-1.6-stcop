@@ -878,8 +878,21 @@ u32 CHudItem::PlayHUDMotion(const shared_str& M, EHudMixType bMixIn, u8 state, b
 		PlaySound("sndByMotion", m_object->Position());
 	}
 
+	attachable_hud_item* Hud = HudItemData();
+	const bool Crossfade = Hud != nullptr && state == eHiding && m_bStopAtEndAnimIsRunning && m_startedMotionState == eShowing && CCameraRig::Enabled();
+
 	UnpendedState = u8(-1);
+	if (Crossfade)
+	{
+		Hud->CrossfadeNext = true;
+	}
+
 	u32 anim_time = PlayHUDMotion_noCB(M.c_str(), bMixIn, disableRandom);
+	if (Hud != nullptr)
+	{
+		Hud->CrossfadeNext = false;
+	}
+
 	if (anim_time>0)
 	{
 		m_bStopAtEndAnimIsRunning	= true;
