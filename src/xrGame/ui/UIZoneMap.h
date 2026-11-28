@@ -3,6 +3,26 @@
 
 class CActor;
 class CUIMiniMap;
+class CUIXml;
+
+class CUIMiniMapCompass final : public CUIStatic
+{
+	using inherited = CUIStatic;
+
+public:
+	void InitStrip(CUIXml& Xml, const char* Path);
+	void SetCompassHeading(float Angle);
+	void Draw() override;
+
+private:
+	void DrawStrip();
+
+	Frect StripRect = {};
+	float StripFov = PI_DIV_2;
+	float StripBias = PI;
+	float StripHeading = 0.f;
+	bool Strip = false;
+};
 
 
 class CUIZoneMap final
@@ -17,7 +37,7 @@ private:
 	CUIStatic					m_background;
 	CUIStatic*					m_clock_wnd;
 	CUIStatic					m_center;
-	CUIStatic					m_compass;
+	CUIMiniMapCompass			m_compass;
 	CUIStatic*					m_pointerDistanceText;
 	CUIWindow					m_clipFrame;
 	CUIStatic*					m_Counter;

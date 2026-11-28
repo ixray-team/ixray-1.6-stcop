@@ -62,6 +62,83 @@ CUIZoneMap::~CUIZoneMap()
 {
 }
 
+void CUIMiniMapCompass::InitStrip(CUIXml& Xml, const char* Path)
+{
+	const char* Mode = Xml.ReadAttrib(Path, 0, "mode", nullptr);
+	Strip = Mode && !_stricmp(Mode, "strip");
+	if (!Strip)
+	{
+		return;
+	}
+	StripFov = deg2rad(clampr(Xml.ReadAttribFlt(Path, 0, "fov", 90.f), 1.f, 360.f));
+	StripBias = deg2rad(Xml.ReadAttribFlt(Path, 0, "heading_bias_deg", 180.f));
+	StripRect = GetUIStaticItem().GetTextureRect();
+	EnableHeading(false);
+}
+
+void CUIMiniMapCompass::SetCompassHeading(float Angle)
+{
+	if (Strip)
+	{
+		StripHeading = Angle;
+		return;
+	}
+	SetHeading(Angle);
+}
+
+void CUIMiniMapCompass::Draw()
+{
+	if (!Strip)
+	{
+		inherited::Draw();
+		return;
+	}
+	DrawStrip();
+}
+
+void CUIMiniMapCompass::DrawStrip()
+{
+	const float Circumference = StripRect.width();
+	if (Circumference <= 0.f)
+	{
+		return;
+	}
+
+	Frect Area;
+	GetAbsoluteRect(Area);
+	const float Span = Circumference * StripFov / PI_MUL_2;
+	float Center = (StripBias + StripHeading + PI) / PI_MUL_2;
+	Center -= std::floor(Center);
+	float Start = Center * Circumference - Span * 0.5f;
+	Start -= std::floor(Start / Circumference) * Circumference;
+
+	CUIStaticItem& Item = GetUIStaticItem();
+	const auto DrawPiece = [&](float U0, float U1, float X0, float X1)
+	{
+		if (X1 - X0 <= 0.f || U1 - U0 <= 0.f)
+		{
+			return;
+		}
+		Item.SetPos(X0, Area.y1);
+		Item.SetSize(Fvector2().set(X1 - X0, Area.height()));
+		Item.SetTextureRect(Frect().set(StripRect.x1 + U0, StripRect.y1, StripRect.x1 + U1, StripRect.y2));
+		Item.Render();
+	};
+
+	if (Start + Span <= Circumference)
+	{
+		DrawPiece(Start, Start + Span, Area.x1, Area.x2);
+	}
+	else
+	{
+		const float First = Circumference - Start;
+		const float Split = Area.x1 + Area.width() * (First / Span);
+		DrawPiece(Start, Circumference, Area.x1, Split);
+		DrawPiece(0.f, Span - First, Split, Area.x2);
+	}
+	Item.SetTextureRect(StripRect);
+}
+
 void CUIZoneMap::Init()
 {
 	CUIXml uiXml;
@@ -96,11 +173,14 @@ void CUIZoneMap::Init()
 
 	m_activeMap->EnableHeading		(true);  
 
-	m_activeMap->SetRounded(m_background.WndSizeIsProbablyRelative());
+	const char* MapShape = uiXml.ReadAttrib("minimap:level_frame", 0, "shape", nullptr);
+	const bool RectShape = MapShape && !_stricmp(MapShape, "rect");
+	m_activeMap->SetRounded(!RectShape && m_background.WndSizeIsProbablyRelative());
 
 	legacyMapMode = !uiXml.NavigateToNode("minimap:static_counter"); // St4lker0k765: может есть варианты и получше, 
 																				   // но пока это единственное что приходит на ум, увы
 	xml_init.InitStatic				(uiXml, "minimap:compass", 0, &m_compass);
+	m_compass.InitStrip				(uiXml, "minimap:compass");
 
 	if (!legacyMapMode)
 		m_background.AttachChild		(&m_compass);
@@ -115,8 +195,9 @@ void CUIZoneMap::Init()
 	if (m_clipFrame.WndRectIsProbablyRelative())
 	{
 		temp = m_clipFrame.GetWndSize();
+		const float RelativeWidth = temp.x;
 		temp.y *= UI_BASE_HEIGHT * k;
-		temp.x = temp.y / k;
+		temp.x = RectShape ? RelativeWidth * UI_BASE_HEIGHT : temp.y / k;
 		m_clipFrame.SetWndSize(temp);
 
 		temp = m_clipFrame.GetWndPos();
@@ -126,8 +207,9 @@ void CUIZoneMap::Init()
 
 	if (m_background.WndSizeIsProbablyRelative())
 	{
+		const float RelativeBackgroundWidth = m_background.GetWidth();
 		m_background.SetHeight(m_background.GetHeight() * UI_BASE_HEIGHT);
-		m_background.SetWidth(m_background.GetHeight() * k);
+		m_background.SetWidth(RectShape ? RelativeBackgroundWidth * UI_BASE_HEIGHT * k : m_background.GetHeight() * k);
 
 		m_clipFrame.GetWndRect().getcenter(temp);
 		m_background.SetWndPos(temp);
@@ -237,7 +319,7 @@ void CUIZoneMap::Update()
 void CUIZoneMap::SetHeading		(float angle)
 {
 	m_activeMap->SetHeading(angle);
-	m_compass.SetHeading(angle);
+	m_compass.SetCompassHeading(angle);
 };
 
 void CUIZoneMap::UpdateRadar		(Fvector pos)
