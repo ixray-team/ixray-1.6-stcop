@@ -148,14 +148,14 @@ void CActor::g_fireParams(const CHudItem* pHudItem, Fvector& fire_pos, Fvector& 
 			fire_pos = pWeap->get_LastFP();
 			fire_dir = Cameras().Direction();
 
-			//fire_pos.lerp(fire_pos, Cameras().Position(), pWeap->GetAimFactor());
+			fire_pos.lerp(fire_pos, Cameras().Position(), pWeap->GetAimFactor());
 
 			if (IsFocused())
 			{
 				Device.transform_hud2world(fire_pos, fire_dir);
 			}
 
-			//if (!pWeap->IsZoomed())
+			if (!pWeap->IsZoomed())
 			{
 				collide::rq_result RQ;
 				Fvector ray_trace_dir = Fvector().set(fire_pos).sub(Cameras().Position());
