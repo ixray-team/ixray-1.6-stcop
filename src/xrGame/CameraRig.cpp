@@ -1625,21 +1625,33 @@ static SHudFingerHold hud_finger_hold(IKinematicsAnimated* ka, const shared_str&
 		const float speed = def->Speed();
 		const motion_marks::interval* interval = span.Active != nullptr ? span.Active : span.First;
 		result.StartTime = speed <= EPS || fsimilar(speed, 1.f) ? interval->first : interval->first * speed;
-		if (span.Active == nullptr)
+		result.StartHold = 0.f;
+		if (span.Active != nullptr && time <= span.Active->second)
 		{
-			result.StartHold = 1.f;
 			result.Idle = 0.f;
+			continue;
 		}
-		else if (time <= interval->second)
+
+		float next = flt_max;
+		for (const motion_marks& marks : def->marks)
 		{
-			result.StartHold = std::max(1.f - hud_mark_ramp(time - interval->first, blend), hud_mark_ramp(time - (interval->second - blend), blend));
-			result.Idle = 0.f;
+			if (xr_strcmp(marks.name, mark.c_str()) != 0)
+			{
+				continue;
+			}
+
+			for (const motion_marks::interval& it : marks.intervals)
+			{
+				if (it.first > time && it.first < next)
+				{
+					next = it.first;
+				}
+			}
 		}
-		else
-		{
-			result.StartHold = 1.f;
-			result.Idle = hud_mark_ramp(time - interval->second, blend);
-		}
+
+		const float grab = span.Active != nullptr ? hud_mark_ramp(time - span.Active->second, blend) : 1.f;
+		const float release = next < flt_max ? 1.f - hud_mark_ramp(time - (next - blend), blend) : 1.f;
+		result.Idle = std::min(grab, release);
 	}
 
 	result.Hold = total > 0.f ? best / total : 0.f;
