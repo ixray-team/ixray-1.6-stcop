@@ -1,5 +1,4 @@
 #pragma once
-#include "embree4/rtcore.h"
 
 //#pragma once
 // The following ifdef block is the standard way of creating macros which make exporting
@@ -33,7 +32,6 @@ namespace CDB
 
 // Triangle
 
-	RTCDevice GetEmbreeDevice();
 	// Stable on-disk triangle layout used by existing cform files.
 	struct XRCORE_API TRI_Vanilla final
 	{
@@ -83,8 +81,7 @@ namespace CDB
 		xr_vector<Fvector> verts;
 		xr_vector<MODEL*> models;
 		xr_vector<InstanceData> instances;
-		RTCScene InstaceScene = nullptr;
-		RTCBVH tree = nullptr;
+		BVHModel* tree = nullptr;
 		BVHNode* root = nullptr;
 		u16 Sector = u16(-1);
 		xr_atomic_bool IsBuilt = false;

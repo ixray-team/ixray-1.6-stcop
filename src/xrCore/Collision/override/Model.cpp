@@ -1,141 +1,156 @@
 #include "stdafx.h"
 #include "Model.h"
 
+#include <algorithm>
+
 namespace CDB::Internal
 {
-	constexpr size_t PrimitiveFinalInvalidID = (size_t(-1) >> 2);
+	constexpr size_t MaxLeafSize = 4;
 
-	/* Callback to create a node */
-	void* EmbreeCreateNodeFunction(RTCThreadLocalAllocator allocator, unsigned int childCount, void* userPtr)
+	struct BuildPrimitive
 	{
-		auto Node = (BVHNode*)rtcThreadLocalAlloc(allocator, sizeof(BVHNode) + sizeof(BVHNode::Child)*childCount, 16);
-		Node->SetSize(childCount);
-		Node->SetChildrenPtr((BVHNode::Child*)(((u8*)Node)+sizeof(BVHNode)));
-		Node->SetParent(nullptr);
-		for (size_t i = 0; i < childCount; i++)
-		{
-			Node->GetAABB(i).invalidate();
-			Node->GetElement(i).p = nullptr;
-		}
-		return Node;
-	}
+		Fbox Bounds;
+		Fvector Center;
+		ElementID ID{};
+	};
 
-	/* Callback to set the pointer to all children */
-	void EmbreeSetNodeChildrenFunction(void* nodePtr, void** children, unsigned int childCount, void* userPtr)
+	float GetAxis(const Fvector& Value, size_t Axis)
 	{
-		auto Node = (BVHNode*)nodePtr;
-		for (size_t i = 0; i < childCount; i++)
+		switch (Axis)
 		{
-			auto ChildNode = (BVHNode*)children[i];
-			Node->GetElement(i).p = ChildNode;
-			ChildNode->SetParent(Node);
+		case 0:
+			return Value.x;
+		case 1:
+			return Value.y;
+		default:
+			return Value.z;
 		}
 	}
 
-	/* Callback to set the bounds of all children */
-	void EmbreeSetNodeBoundsFunction(void* nodePtr, const struct RTCBounds** bounds, unsigned int childCount, void* userPtr)
+	// The median split depends only on the range size, so reserve exactly once.
+	// Node addresses and parent links must stay stable throughout construction.
+	size_t CountNodes(size_t Count)
 	{
-		auto Node = (BVHNode*)nodePtr;
-		for (size_t i = 0; i < childCount; i++)
+		if (Count <= MaxLeafSize)
 		{
-			Fbox& AABB = Node->GetAABB(i);
-			AABB.min.x = bounds[i]->lower_x;
-			AABB.min.y = bounds[i]->lower_y;
-			AABB.min.z = bounds[i]->lower_z;
-			AABB.max.x = bounds[i]->upper_x;
-			AABB.max.y = bounds[i]->upper_y;
-			AABB.max.z = bounds[i]->upper_z;
+			return Count != 0 ? 1 : 0;
 		}
+		const size_t LeftCount = Count / 2;
+		return 1 + CountNodes(LeftCount) + CountNodes(Count - LeftCount);
 	}
 
-	/* Callback to create a leaf node */
-	void* EmbreeCreateLeafFunction(RTCThreadLocalAllocator allocator, const struct RTCBuildPrimitive* primitives, size_t primitiveCount, void* userPtr)
+	class ModelBuilder final
 	{
-		auto Node = (BVHNode*)EmbreeCreateNodeFunction(allocator, primitiveCount, userPtr);
-		for (size_t i = 0; i < primitiveCount; i++)
+		xr_vector<BuildPrimitive> Primitives;
+		BVHModel& Model;
+
+		BVHNode* BuildRange(size_t Begin, size_t End, BVHNode* Parent, Fbox& Bounds)
 		{
-			Node->GetAABB(i).min.set(primitives[i].lower_x, primitives[i].lower_y, primitives[i].lower_z);
-			Node->GetAABB(i).max.set(primitives[i].upper_x, primitives[i].upper_y, primitives[i].upper_z);
-			Node->GetElement(i).IsNotPointer = true;
-			Node->GetElement(i).IsInstance = primitives[i].geomID != u32(-1);
-			Node->GetElement(i).Index = primitives[i].primID;
-			if (Node->GetElement(i).IsInstance)
+			auto& Nodes = Model.GetNodes();
+			BVHNode* Node = &Nodes.emplace_back();
+			Node->SetParent(Parent);
+			Bounds.invalidate();
+			Fbox CenterBounds;
+			CenterBounds.invalidate();
+			for (size_t Index = Begin; Index < End; ++Index)
 			{
-				Node->GetElement(i).Index -= ((BuilderConfig::Data*)userPtr)->FacesCount;
+				const auto& Primitive = Primitives[Index];
+				Bounds.modify(Primitive.Bounds.min);
+				Bounds.modify(Primitive.Bounds.max);
+				CenterBounds.modify(Primitive.Center);
+			}
+
+			const size_t Count = End - Begin;
+			if (Count <= MaxLeafSize)
+			{
+				Node->SetSize(Count);
+				for (size_t Index = 0; Index < Count; ++Index)
+				{
+					const auto& Primitive = Primitives[Begin + Index];
+					Node->GetAABB(Index) = Primitive.Bounds;
+					Node->GetElement(Index) = Primitive.ID;
+				}
+				return Node;
+			}
+
+			const Fvector Extent = CenterBounds.max - CenterBounds.min;
+			size_t Axis = Extent.y > Extent.x ? 1 : 0;
+			if (Extent.z > GetAxis(Extent, Axis))
+			{
+				Axis = 2;
+			}
+			const size_t Middle = Begin + Count / 2;
+			std::nth_element(Primitives.begin() + Begin, Primitives.begin() + Middle, Primitives.begin() + End,
+				[Axis](const BuildPrimitive& Left, const BuildPrimitive& Right)
+				{
+					const float LeftCenter = GetAxis(Left.Center, Axis);
+					const float RightCenter = GetAxis(Right.Center, Axis);
+					if (LeftCenter != RightCenter)
+					{
+						return LeftCenter < RightCenter;
+					}
+					// Coincident centers still produce a deterministic, balanced tree.
+					if (Left.ID.IsInstance != Right.ID.IsInstance)
+					{
+						return Left.ID.IsInstance < Right.ID.IsInstance;
+					}
+					return Left.ID.Index < Right.ID.Index;
+				});
+
+			Node->SetSize(2);
+			Node->GetElement(0).p = BuildRange(Begin, Middle, Node, Node->GetAABB(0));
+			Node->GetElement(1).p = BuildRange(Middle, End, Node, Node->GetAABB(1));
+			return Node;
+		}
+
+	public:
+		ModelBuilder(BVHModel& Destination, const BuilderConfig& Config) : Model(Destination)
+		{
+			const size_t FacesCount = Config.Faces != nullptr ? Config.Faces->size() : 0;
+			const size_t InstancesCount = Config.Instances != nullptr ? Config.Instances->size() : 0;
+			Primitives.reserve(FacesCount + InstancesCount);
+			for (size_t Index = 0; Index < FacesCount; ++Index)
+			{
+				const auto& Face = Config.Faces->at(Index);
+				auto& Primitive = Primitives.emplace_back();
+				Primitive.Bounds.invalidate();
+				for (u32 Vertex : Face.verts)
+				{
+					Primitive.Bounds.modify(Config.Vertices->at(Vertex));
+				}
+				Primitive.Bounds.getcenter(Primitive.Center);
+				Primitive.ID.Index = Index;
+				Primitive.ID.IsInstance = false;
+				Primitive.ID.IsNotPointer = true;
+			}
+			for (size_t Index = 0; Index < InstancesCount; ++Index)
+			{
+				auto& Primitive = Primitives.emplace_back();
+				Primitive.Bounds = Config.Instances->at(Index).GlobalAABB;
+				Primitive.Bounds.getcenter(Primitive.Center);
+				Primitive.ID.Index = Index;
+				Primitive.ID.IsInstance = true;
+				Primitive.ID.IsNotPointer = true;
 			}
 		}
-		return Node;
-	}
 
+		BVHNode* Build()
+		{
+			Model.GetAABB().invalidate();
+			if (Primitives.empty())
+			{
+				return nullptr;
+			}
+			Model.GetNodes().reserve(CountNodes(Primitives.size()));
+			return BuildRange(0, Primitives.size(), nullptr, Model.GetAABB());
+		}
+	};
 }
 
-RTCBVH CDB::BuildModel(const BuilderConfig& config)
+CDB::BVHModel* CDB::BuildModel(const BuilderConfig& Config)
 {
-	using namespace CDB::Internal;
-	auto model = rtcNewBVH(GetEmbreeDevice());
-	
-	size_t TotalPrimitives = 0;
-	if (config.Faces)
-	{
-		TotalPrimitives += config.Faces->size();
-	}
-	if (config.Instances)
-	{
-		TotalPrimitives += config.Instances->size();
-	}
-	if (!TotalPrimitives)
-	{
-		return model;
-	}
-	xr_vector<RTCBuildPrimitive> Primitives;
-	
-	u32 i = 0;
-	if (config.Faces)
-	{
-		for (auto& Face : *config.Faces)
-		{
-			Fbox AABB;
-			AABB.invalidate();
-			AABB.modify(config.Vertices->at(Face.verts[0]));
-			AABB.modify(config.Vertices->at(Face.verts[1]));
-			AABB.modify(config.Vertices->at(Face.verts[2]));
-			Primitives.emplace_back(
-				AABB.min.x, AABB.min.y, AABB.min.z,
-				u32(-1),
-				AABB.max.x, AABB.max.y, AABB.max.z,
-				i++
-			);
-		}
-	}
-	if (config.Instances)
-	{
-		for (int j = 0; j < config.Instances->size(); j++)
-		{
-			auto& Inst = config.Instances->at(j);
-			Primitives.emplace_back(
-				Inst.GlobalAABB.min.x, Inst.GlobalAABB.min.y, Inst.GlobalAABB.min.z,
-				j,
-				Inst.GlobalAABB.max.x, Inst.GlobalAABB.max.y, Inst.GlobalAABB.max.z,
-				i++
-			);
-		}
-	}
-	
-	auto args = rtcDefaultBuildArguments();
-	args.byteSize = sizeof(args);
-	args.buildQuality = RTC_BUILD_QUALITY_HIGH;
-	args.maxBranchingFactor = 4;
-	args.maxLeafSize = 4;
-	args.maxDepth = 64;
-	args.bvh = model;
-	args.primitives = Primitives.data();
-	args.primitiveCount = Primitives.size();
-	args.primitiveArrayCapacity = Primitives.capacity();
-	args.createNode = &EmbreeCreateNodeFunction;
-	args.setNodeChildren = &EmbreeSetNodeChildrenFunction;
-	args.setNodeBounds = &EmbreeSetNodeBoundsFunction;
-	args.createLeaf = &EmbreeCreateLeafFunction;
-	args.userPtr = config.UserData;
-	*((BuilderConfig::Data*)config.UserData)->Ptr = static_cast<BVHNode*>(rtcBuildBVH(&args));
-	return model;
+	auto Model = xr_make_unique<BVHModel>();
+	Internal::ModelBuilder Builder(*Model, Config);
+	*Config.UserData->Ptr = Builder.Build();
+	return Model.release();
 }

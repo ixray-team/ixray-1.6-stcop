@@ -1,81 +1,22 @@
 #include "stdafx.h"
 #include "xrCDB.h"
 
-#include "embree4/rtcore_ray.h"
-#include "embree4/rtcore_scene.h"
-#include "embree4/rtcore_common.h"
-
 #include "Frustum.h"
 #include "override/Model.h"
 #include "xrServerEntities/object_destroyer.h"
 
 using namespace CDB;
 
-static const char* GetDeviceConfig()
-{
-	bool avx_test = CPU::ID().hasFeature(CPUFeature::AVX2);
-	bool sse = CPU::ID().hasFeature(CPUFeature::SSE);
-
-	const char* config = "";
-	if (avx_test)
-	{
-		config = "isa=avx2";
-	}
-	else if (sse)
-	{
-		config = "isa=sse4.2";
-	}
-	else
-	{
-		config = "isa=sse2";
-	}
-
-	return config;
-}
-
-struct EmbreeDeviceWrapper
-{
-	EmbreeDeviceWrapper()
-	{
-		auto fError = [](void* userPtr, enum RTCError code, const char* str)
-		{
-			I_ASSERT_M(false, "Code: [%s], Reason: [%s]", magic_enum::enum_name(code).data(), str);
-		};
-
-		EmbreeDevice = rtcNewDevice(GetDeviceConfig());
-		rtcSetDeviceErrorFunction(EmbreeDevice, fError, nullptr);
-	}
-	~EmbreeDeviceWrapper()
-	{
-		rtcReleaseDevice(EmbreeDevice);
-	}
-	
-	RTCDevice EmbreeDevice;
-};
-
-RTCDevice CDB::GetEmbreeDevice()
-{
-	static EmbreeDeviceWrapper Wrapper;
-	return Wrapper.EmbreeDevice;
-}
-
 CDB::MODEL::~MODEL()
 {
 	load_task.wait();
-	if (InstaceScene)
-	{
-		rtcReleaseScene(InstaceScene);
-	}
 	for (auto*& Model : models)
 	{
 		xr_delete(Model);
 	}
 	delete_data(verts);
 	delete_data(tris);
-	if (tree)
-	{
-		rtcReleaseBVH(tree);
-	}
+	xr_delete(tree);
 }
 
 void MODEL::build_simple()
@@ -84,66 +25,6 @@ void MODEL::build_simple()
 	{
 		PROF_EVENT("build collision");
 		VERIFY(!IsBuilt);
-		auto EmbreeDevice = GetEmbreeDevice();
-		InstaceScene = rtcNewScene(EmbreeDevice);
-		rtcSetSceneBuildQuality(InstaceScene, RTC_BUILD_QUALITY_HIGH);
-
-		for(auto& elem : instances)
-		{
-			auto InstModel = models[elem.ModelIndex];
-			while (!InstModel->IsBuilt){}
-			VERIFY(InstModel->models.empty());
-			auto InstanceOnLevel = rtcNewGeometry(EmbreeDevice, RTC_GEOMETRY_TYPE_INSTANCE);
-			rtcSetGeometryInstancedScene(InstanceOnLevel, InstModel->InstaceScene);
-
-			float matrix[16];
-		
-			matrix[0] = elem.Transform._11;
-			matrix[1] = elem.Transform._12;
-			matrix[2] = elem.Transform._13;
-			matrix[3] = elem.Transform._14;
-
-			matrix[4] = elem.Transform._21;
-			matrix[5] = elem.Transform._22;
-			matrix[6] = elem.Transform._23;
-			matrix[7] = elem.Transform._24;
-
-			matrix[8] = elem.Transform._31;
-			matrix[9] = elem.Transform._32;
-			matrix[10] = elem.Transform._33;
-			matrix[11] = elem.Transform._34;
-
-			matrix[12] = elem.Transform._41;
-			matrix[13] = elem.Transform._42;
-			matrix[14] = elem.Transform._43;
-			matrix[15] = elem.Transform._44;
-		
-			rtcSetGeometryTransform(InstanceOnLevel, 0, RTC_FORMAT_FLOAT4X4_COLUMN_MAJOR, &matrix);
-			rtcSetGeometryUserData(InstanceOnLevel, &elem);
-			
-			rtcCommitGeometry(InstanceOnLevel);
-		
-			rtcAttachGeometry(InstaceScene, InstanceOnLevel);
-			rtcReleaseGeometry(InstanceOnLevel);
-		}
-	
-		// Embree reads 16 bytes for every element of a shared buffer (checkPadding16),
-		// so the last 12-byte element needs readable memory behind it
-		verts.reserve(verts.size() + 2);
-		tris.reserve(tris.size() + 2);
-
-		auto BatchedGeometry = rtcNewGeometry(EmbreeDevice, RTC_GEOMETRY_TYPE_TRIANGLE);
-	
-		rtcSetSharedGeometryBuffer(BatchedGeometry, RTC_BUFFER_TYPE_VERTEX, 0, RTC_FORMAT_FLOAT3, verts.data(), 0, sizeof(Fvector), verts.size());
-		rtcSetSharedGeometryBuffer(BatchedGeometry, RTC_BUFFER_TYPE_INDEX, 0, RTC_FORMAT_UINT3, tris.data(), 0, sizeof(CDB::TRI), tris.size());
-		rtcSetGeometryUserData(BatchedGeometry, this);
-	
-		rtcCommitGeometry(BatchedGeometry);
-	
-		rtcAttachGeometry(InstaceScene, BatchedGeometry);
-		rtcReleaseGeometry(BatchedGeometry);
-	
-		rtcCommitScene(InstaceScene);
 	
 		CDB::BuilderConfig::Data UserData = {&root, tris.size()};
 	
@@ -161,215 +42,6 @@ void MODEL::build_simple()
 // Collision queries
 
 
-
-void COLLIDER::ray_query(const MODEL& m_def, const Fvector& r_start, const Fvector& r_dir, float r_range)
-{
-	PROF_EVENT("COLLIDER::ray_query");
-	r_clear();
-	if (!m_def.IsBuilt)
-	{
-		m_def.load_task.wait();
-	}
-	if (!m_def.InstaceScene)
-	{
-		return;
-	}
-	
-	r_vec().reserve(16);
-	
-	struct ColliderContext : public RTCRayQueryContext
-	{
-		COLLIDER* collider = nullptr;
-		const MODEL* model = nullptr;
-	};
-	ColliderContext context;
-	rtcInitRayQueryContext(&context);
-	context.collider = this;
-	context.model = &m_def;
-	
-	if(!!(ray_mode & OPT_ONLYFIRST))
-	{
-		PROF_EVENT("COLLIDER::ray_query::Occluded");
-		RTCRay ray;
-		ray.org_x = r_start.x;
-		ray.org_y = r_start.y;
-		ray.org_z = r_start.z;
-		ray.dir_x = r_dir.x;
-		ray.dir_y = r_dir.y;
-		ray.dir_z = r_dir.z;
-		ray.tnear = 0.0f;
-		ray.tfar = r_range;
-		ray.mask = -1;
-		ray.flags = 0;
-		ray.time = 0.0f;
-		
-		RTCOccludedArguments args;
-		rtcInitOccludedArguments(&args);
-		struct Filter
-		{
-			static void Execute(const RTCFilterFunctionNArguments* args)
-			{
-				PROF_EVENT("COLLIDER::ray_query::OccludedExecute");
-				VERIFY(args->N == 1);
-				if (*args->valid != -1)
-				{
-					return;
-				}
-				auto model = (MODEL*)args->geometryUserPtr;
-				VERIFY(model);
-				
-				auto context = (ColliderContext*)args->context;
-				auto self = context->collider;
-				if(!!(self->ray_mode & OPT_CULL))
-				{
-					auto Nx = RTCHitN_Ng_x(args->hit, 1, 0);
-					auto Ny = RTCHitN_Ng_y(args->hit, 1, 0);
-					auto Nz = RTCHitN_Ng_z(args->hit, 1, 0);
-					auto Dx = RTCRayN_dir_x(args->ray, 1, 0);
-					auto Dy = RTCRayN_dir_y(args->ray, 1, 0);
-					auto Dz = RTCRayN_dir_z(args->ray, 1, 0);
-					float dot = Nx*Dx+Ny*Dy+Nz*Dz;
-					if(dot > 0)
-					{
-						args->valid[0] = 0;
-						return;
-					}
-				}
-				
-				auto PrimID = RTCHitN_primID(args->hit, 1, 0);
-				VERIFY(PrimID < model->tris.size());
-				
-				RESULT& R = self->r_add();
-				R.model = model;
-				R.tris_id = PrimID;
-				R.range = RTCRayN_tfar(args->ray, 1, 0);
-				R.u = RTCHitN_u(args->hit, 1, 0);
-				R.v = RTCHitN_v(args->hit, 1, 0);
-
-				auto InstID = RTCHitN_instID(args->hit, 1, 0, 0);
-				if (InstID != u32(-1))
-				{
-					auto Geom = rtcGetGeometry(context->model->InstaceScene, InstID);
-					auto Data = (CDB::InstanceData*)rtcGetGeometryUserData(Geom);
-					R.ModelWorldTransform = Data->Transform;
-					R.Sector = Data->Sector;
-				}
-			}
-		};
-		args.filter = Filter::Execute;
-		args.context = &context;
-		args.flags = RTC_RAY_QUERY_FLAG_INVOKE_ARGUMENT_FILTER;
-		rtcOccluded1(m_def.InstaceScene, &ray, &args);
-	} else
-	{
-		PROF_EVENT("COLLIDER::ray_query::Intersect");
-		RTCRayHit ray;
-		ray.ray.org_x = r_start.x;
-		ray.ray.org_y = r_start.y;
-		ray.ray.org_z = r_start.z;
-		ray.ray.dir_x = r_dir.x;
-		ray.ray.dir_y = r_dir.y;
-		ray.ray.dir_z = r_dir.z;
-		ray.ray.tnear = 0.0f;
-		ray.ray.tfar = r_range;
-		ray.ray.mask = -1;
-		ray.ray.flags = 0;
-		ray.ray.time = 0.0f;
-		ray.hit.geomID = RTC_INVALID_GEOMETRY_ID;
-		
-		RTCIntersectArguments args;
-		rtcInitIntersectArguments(&args);
-		struct Filter
-		{
-			static void Execute(const RTCFilterFunctionNArguments* args)
-			{
-				PROF_EVENT("COLLIDER::ray_query::IntersectExecute");
-				VERIFY(args->N == 1);
-				if (*args->valid != -1)
-				{
-					return;
-				}
-				auto model = (MODEL*)args->geometryUserPtr;
-				VERIFY(model);
-
-				auto context = (ColliderContext*)args->context;
-				auto self = context->collider;
-				if(!!(self->ray_mode & OPT_CULL))
-				{
-					auto Nx = RTCHitN_Ng_x(args->hit, 1, 0);
-					auto Ny = RTCHitN_Ng_y(args->hit, 1, 0);
-					auto Nz = RTCHitN_Ng_z(args->hit, 1, 0);
-					auto Dx = RTCRayN_dir_x(args->ray, 1, 0);
-					auto Dy = RTCRayN_dir_y(args->ray, 1, 0);
-					auto Dz = RTCRayN_dir_z(args->ray, 1, 0);
-					float dot = Nx*Dx+Ny*Dy+Nz*Dz;
-					if(dot > 0)
-					{
-						args->valid[0] = 0;
-						return;
-					}
-				}
-
-				auto PrimID = RTCHitN_primID(args->hit, 1, 0);
-				VERIFY(PrimID < model->tris.size());
-				
-				float Range = RTCRayN_tfar(args->ray, 1, 0);
-				RESULT* R;
-				if (!!(self->ray_mode & OPT_ONLYNEAREST) && !self->rd.empty())
-				{
-					if (Range >= self->rd.front().range)
-					{
-						args->valid[0] = 0;
-						return;
-					}
-					R = self->rd.data();
-				} else
-				{
-					R = &self->r_add();
-				}
-				
-				R->model = model;
-				R->tris_id = PrimID;
-				R->range = Range;
-				R->u = RTCHitN_u(args->hit, 1, 0);
-				R->v = RTCHitN_v(args->hit, 1, 0);
-
-				auto InstID = RTCHitN_instID(args->hit, 1, 0, 0);
-				if (InstID != u32(-1))
-				{
-					auto Geom = rtcGetGeometry(context->model->InstaceScene, InstID);
-					auto Data = (CDB::InstanceData*)rtcGetGeometryUserData(Geom);
-					R->ModelWorldTransform = Data->Transform;
-					R->Sector = Data->Sector;
-				} else
-				{
-					R->ModelWorldTransform.identity();
-					R->Sector = model->tris[PrimID].sector;
-				}
-				if (!(self->ray_mode & OPT_ONLYNEAREST))
-				{
-					// Continue traversal without shortening the ray to this hit.
-					args->valid[0] = 0;
-				}
-				
-				/*if(!!(self->ray_mode & OPT_ONLYNEAREST) && self->rd.size() > 1)
-				{
-					auto& First = self->rd[0];
-					auto& Last = self->rd[self->rd.size() - 1];
-					if (First.range > Last.range)
-					{
-						First = Last;
-					}
-					self->rd.pop_back();
-				}*/
-			}
-		};
-		args.filter = Filter::Execute;
-		args.context = &context;
-		args.flags = RTC_RAY_QUERY_FLAG_INVOKE_ARGUMENT_FILTER;
-		rtcIntersect1(m_def.InstaceScene, &ray, &args);
-	}
-}
 
 constexpr size_t MAX_INSTANCE_DEPTH = 4;
 
@@ -1222,23 +894,6 @@ void MODEL::build(Fvector* V, size_t Vcnt, TRI* T, size_t Tcnt, build_callback* 
 		load_task.wait();
 }
 
-namespace CDBDetail
-{
-	void RebindSwappedScene(CDB::MODEL& Destination, const CDB::MODEL& Source)
-	{
-		if (!Destination.InstaceScene)
-			return;
-		for (size_t Index = 0; Index <= Source.instances.size(); ++Index)
-		{
-			RTCGeometry Geometry = rtcGetGeometry(Destination.InstaceScene, u32(Index));
-			if (Geometry == nullptr)
-				continue;
-			void* UserData = Index < Source.instances.size() ? static_cast<void*>(&Destination.instances[Index]) : static_cast<void*>(&Destination);
-			rtcSetGeometryUserData(Geometry, UserData);
-		}
-	}
-}
-
 void CDB::MODEL::swap(MODEL& other)
 {
 	if (this == &other)
@@ -1249,15 +904,12 @@ void CDB::MODEL::swap(MODEL& other)
 	verts.swap(other.verts);
 	models.swap(other.models);
 	instances.swap(other.instances);
-	std::swap(InstaceScene, other.InstaceScene);
 	std::swap(tree, other.tree);
 	std::swap(root, other.root);
 	std::swap(Sector, other.Sector);
 	const bool built = IsBuilt.load();
 	IsBuilt.store(other.IsBuilt.load());
 	other.IsBuilt.store(built);
-	CDBDetail::RebindSwappedScene(*this, other);
-	CDBDetail::RebindSwappedScene(other, *this);
 }
 
 u32 MODEL::memory() const

@@ -148,15 +148,3 @@ if(NOT WIN32 AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
 		BUILD_RPATH "$ORIGIN"
 	)
 endif()
-
-# Windows: prebuilt imported target (cmake/modules/Embree.cmake), its DLL is copied by copy_all_dlls
-target_link_libraries(xrCore PUBLIC embree)
-
-if(NOT WIN32)
-	target_include_directories(xrCore PUBLIC "${CMAKE_SOURCE_DIR}/src/3rd-party/embree/include/")
-	add_custom_command(TARGET xrCore POST_BUILD
-		COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:embree>" "$<TARGET_FILE_DIR:xrCore>"
-		COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_SONAME_FILE:embree>" "$<TARGET_FILE_DIR:xrCore>"
-		VERBATIM
-	)
-endif()
