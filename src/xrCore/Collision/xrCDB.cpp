@@ -72,10 +72,7 @@ CDB::MODEL::~MODEL()
 	}
 	delete_data(verts);
 	delete_data(tris);
-	if (tree)
-	{
-		rtcReleaseBVH(tree);
-	}
+	xr_delete(tree);
 }
 
 void MODEL::build_simple()

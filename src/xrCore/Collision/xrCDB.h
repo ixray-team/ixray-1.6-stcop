@@ -84,7 +84,7 @@ namespace CDB
 		xr_vector<MODEL*> models;
 		xr_vector<InstanceData> instances;
 		RTCScene InstaceScene = nullptr;
-		RTCBVH tree = nullptr;
+		BVHModel* tree = nullptr;
 		BVHNode* root = nullptr;
 		u16 Sector = u16(-1);
 		xr_atomic_bool IsBuilt = false;
