@@ -41,6 +41,7 @@ static const SCameraRigParam g_rig_params[] =
 
 	{ "Animation transitions", "hud_inertialization", nullptr, &g_rig.hud_inertialization, nullptr, 1, false, 0.005f },
 	{ "Animation transitions", "idle_fade", "idle_fade", &g_rig.idle_fade, nullptr, 1, false, 0.005f },
+	{ "Animation transitions", "draw_hide_blend", "draw_hide_blend", &g_rig.draw_hide_blend, nullptr, 1, false, 0.005f },
 	{ "Animation transitions", "additive_blend_in", "additive_blend_in", &g_rig.additive_blend_in, nullptr, 1, false, 0.005f },
 	{ "Animation transitions", "additive_blend_out", "additive_blend_out", &g_rig.additive_blend_out, nullptr, 1, false, 0.005f },
 	{ "Animation transitions", "aim_blend_inertia", "aim_blend_inertia", &g_rig.aim_blend_inertia, nullptr, 1, false, 0.005f },
@@ -1046,6 +1047,7 @@ static const SHudRigField g_hud_rig_fields[] =
 	{ "shot_anim_twist", &attachable_hud_item::ShotTwist, nullptr },
 	{ "aim_shot_motion", &attachable_hud_item::AimShotMotion, nullptr },
 	{ "idle_fade", &attachable_hud_item::IdleFade, nullptr },
+	{ "draw_hide_blend", &attachable_hud_item::DrawHideBlend, nullptr, 0.f },
 	{ "inertia_damping", &attachable_hud_item::InertiaDamping, nullptr },
 	{ "additive_blend_in", &attachable_hud_item::AdditiveBlendIn, nullptr, 0.f },
 	{ "additive_blend_out", &attachable_hud_item::AdditiveBlendOut, nullptr, 0.01f },
@@ -1139,7 +1141,7 @@ void attachable_hud_item::PlayRetargetBase(const shared_str& alias)
 	}
 
 	const motion_descr& M = base->m_animations[0];
-	g_player_hud->CycleFade = IdleFade;
+	g_player_hud->CycleFade = CrossfadeNext && DrawHideBlend > 0.f ? DrawHideBlend : IdleFade;
 	g_player_hud->CycleMode = {};
 	g_player_hud->CycleMode.Type = EHudCycleMode::KeepBase;
 

@@ -348,7 +348,7 @@ CBlend*	CKinematicsAnimated::LL_PlayCycle(u16 part, MotionID motion_ID, bool  bM
 //	shared_motions* s_mots	= &m_Motions[motion.slot];
 //	CMotionDef* m_def		= s_mots->motion_def(motion.idx);
     
-	if (channel == 0 && m_InertialTime > 0.f)
+	if (channel == 0 && m_InertialTime > 0.f && !InertialBypass)
 	{
 		if (!InertialAddRestart(part, motion_ID))
 		{

@@ -375,6 +375,8 @@ struct attachable_hud_item final
 	bool							RetargetLayerPlaying = false;
 	MotionID						RetargetMotion;
 	MotionID						RetargetReferenceMotion;
+	float							DrawHideBlend = 0.25f;
+	bool							CrossfadeNext = false;
 	xr_vector<shared_str>			LeftHandFreeMotions;
 	bool							LeftHandFree = false;
 	float							InertiaDamping = 0.55f;
