@@ -736,6 +736,19 @@ void CSaveChunk::Parse(IReader* stream)
 	}
 }
 
+void CSaveChunk::ResetRead()
+{
+	_currentReadIndex = 0;
+	for(auto elem : _subchunks|std::views::values)
+	{
+		elem->ResetRead();
+	}
+	for(auto elem : _variables)
+	{
+		elem->ResetRead();
+	}
+}
+
 void CSaveChunk::ParseRec(IReader* stream, ESaveVariableType type_key)
 {
 	auto& inst = CSaveManager::GetInstance();

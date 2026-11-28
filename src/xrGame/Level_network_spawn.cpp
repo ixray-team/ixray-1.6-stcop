@@ -90,9 +90,7 @@ bool CLevel::IsSpawnReady(const NET_Event& Event)
 
 		if (Event.ID == M_SPAWN_LOCAL)
 		{
-			xr_unique_ptr<CSaveObjectLoad> ObjLoad;
-			ObjLoad.reset(SaveObjectNetPacketHelper::GetLoadObjectFromPacket(P));
-			E->Spawn_Serialize(*ObjLoad);
+			SaveObjectNetPacketHelper::ReadObject(P, *E, false);
 		}
 		else
 		{
@@ -187,18 +185,7 @@ void CLevel::local_Process_Spawn(NET_Packet& P)
 	CSE_Abstract*	E	= F_entity_Create	(*s_name);
 	R_ASSERT2(E, *s_name);
 
-	xr_unique_ptr<CSaveObjectLoad> ObjLoad;
-	ObjLoad.reset(SaveObjectNetPacketHelper::GetLoadObjectFromPacket(P));
-	
-	E->Spawn_Serialize(*ObjLoad);
-	if (E->s_flags.is(M_SPAWN_UPDATE))
-	{
-		E->UPDATE_Serialize(*ObjLoad);
-	}
-
-	//E->Spawn_Read		(P);
-	//if (E->s_flags.is(M_SPAWN_UPDATE))
-	//	E->UPDATE_Read	(P);
+	SaveObjectNetPacketHelper::ReadObjectFull(P, *E, true);
 
 	if (!E->match_configuration())
 	{
