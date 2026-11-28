@@ -153,6 +153,25 @@ bool CUITextureMaster::InitTexture(const shared_str& svg_texture_name, CUIStatic
 	return CUIVectorBinding::ApplyVectorFileToStaticItem(svg_texture_name, svgTint, *tc, fWidgetWidth, fWidgetHeight);
 }
 
+bool CUITextureMaster::IsVectorName(const char* Name)
+{
+	const size_t Length = Name ? xr_strlen(Name) : 0;
+	return Length > 4 && !_stricmp(Name + Length - 4, ".svg");
+}
+
+bool CUITextureMaster::InitSizedTexture(const shared_str& Name, CUIStaticItem* Item, float Width, float Height)
+{
+	if (!Name.size())
+	{
+		return false;
+	}
+	if (IsVectorName(Name.c_str()))
+	{
+		return InitTexture(Name, Item, Width, Height);
+	}
+	return InitTexture(Name, Item);
+}
+
 Frect CUITextureMaster::GetTextureRect(const shared_str&  texture_name){
 	TEX_INFO info = FindItem(texture_name);
 	return info.rect;

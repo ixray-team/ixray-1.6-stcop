@@ -43,6 +43,8 @@ public:
 	static bool		InitTexture			(const shared_str& texture_name, CUIStaticItem* tc, const shared_str& shader_name ="hud\\default", bool warn_about_missing_tex = true);
 	static bool InitTexture(const shared_str& svg_texture_name, CUIStaticItem* tc, float fWidgetWidth, float fWidgetHeight, SVGTintRGBA svgTint = {});
 	static bool		InitTexture			(const shared_str& texture_name, const shared_str& shader_name, ui_shader& out_shader, Frect& out_rect, bool warn_about_missing_tex = true);
+	static bool		IsVectorName		(const char* Name);
+	static bool		InitSizedTexture	(const shared_str& Name, CUIStaticItem* Item, float Width, float Height);
 	static float	GetTextureHeight	(const shared_str&  texture_name);
 	static float	GetTextureWidth		(const shared_str&  texture_name);
 	static Frect	GetTextureRect		(const shared_str&  texture_name);

@@ -1341,7 +1341,7 @@ void CUICompassBar::InitActiveTargetWidgets(CUIXml& uiXml, CUIXmlInit& xmlInit)
             _activeMarker->SetAutoDelete(false);
             if (_activeMarkerFallbackTexture.size())
             {
-                CUITextureMaster::InitTexture(_activeMarkerFallbackTexture, &_activeMarker->GetUIStaticItem());
+                CUITextureMaster::InitSizedTexture(_activeMarkerFallbackTexture, &_activeMarker->GetUIStaticItem(), _activeMarker->GetWidth(), _activeMarker->GetHeight());
             }
 
             string_path markerDrawBuf;
@@ -2337,13 +2337,13 @@ void CUICompassBar::CommitLayout(bool positionsOnly)
 
         if (!positionsOnly || _poolSpotTextureNames[poolIdx] != *item.textureName)
         {
-            if (_poolSpotTextureNames[poolIdx] != *item.textureName)
-            {
-                CUITextureMaster::InitTexture(*item.textureName, &wnd->GetUIStaticItem());
-                _poolSpotTextureNames[poolIdx] = *item.textureName;
-            }
             Fvector2 spotSize(item.iconSize.x * kx, item.iconSize.y);
             wnd->SetWndSize(spotSize);
+            if (_poolSpotTextureNames[poolIdx] != *item.textureName)
+            {
+                CUITextureMaster::InitSizedTexture(*item.textureName, &wnd->GetUIStaticItem(), wnd->GetWidth(), wnd->GetHeight());
+                _poolSpotTextureNames[poolIdx] = *item.textureName;
+            }
         }
 
         {
@@ -2507,7 +2507,7 @@ void CUICompassBar::UpdateActiveTargetMarker(CMapLocation* activeLoc)
 
     if (_activeMarkerLastTexture != texName)
     {
-        CUITextureMaster::InitTexture(texName, &_activeMarker->GetUIStaticItem());
+        CUITextureMaster::InitSizedTexture(texName, &_activeMarker->GetUIStaticItem(), _activeMarker->GetWidth(), _activeMarker->GetHeight());
         _activeMarkerLastTexture = texName;
     }
 

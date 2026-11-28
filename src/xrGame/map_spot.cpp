@@ -161,6 +161,33 @@ const char* CMapSpotPointer::GetHint()
 }
 
 //////////////////////////////////////////////////
+static Frect LoadSpotLayerTexture(CUIXml& Xml, const char* Path, const Frect& BaseRect, CUIStaticItem& Item)
+{
+	const char* Texture = Xml.Read(Path, 0, nullptr);
+	const char* VectorTexture = Xml.ReadAttrib(Path, 0, "svg", nullptr);
+	if (!VectorTexture && CUITextureMaster::IsVectorName(Texture))
+	{
+		VectorTexture = Texture;
+	}
+	if (VectorTexture && VectorTexture[0])
+	{
+		CUITextureMaster::InitTexture(VectorTexture, &Item, BaseRect.width(), BaseRect.height());
+		return Item.GetTextureRect();
+	}
+
+	CUITextureMaster::InitTexture(Texture, &Item);
+	if (!strchr(Texture, '\\'))
+	{
+		return Item.GetTextureRect();
+	}
+
+	const float X = Xml.ReadAttribFlt(Path, 0, "x", BaseRect.x1);
+	const float Y = Xml.ReadAttribFlt(Path, 0, "y", BaseRect.y1);
+	const float Width = Xml.ReadAttribFlt(Path, 0, "width", BaseRect.width());
+	const float Height = Xml.ReadAttribFlt(Path, 0, "height", BaseRect.height());
+	return Frect().set(X, Y, X + Width, Y + Height);
+}
+
 CMiniMapSpot::CMiniMapSpot(CMapLocation* ml)
 :inherited(ml)
 {
@@ -188,36 +215,14 @@ void CMiniMapSpot::Load(CUIXml* xml, const char* path, float kx)
 	xr_strconcat(buf, path, ":texture_above");
 	n = xml->NavigateToNode(buf,0);
 	if(n){
-		const char* texture  = xml->Read(buf, 0, nullptr);
-		CUITextureMaster::InitTexture	(texture, &m_UIStaticItem);
-		if(strchr(texture,'\\'))
-		{
-			float x					= xml->ReadAttribFlt(buf, 0, "x", base_rect.x1);
-			float y					= xml->ReadAttribFlt(buf, 0, "y", base_rect.y1);
-			float width				= xml->ReadAttribFlt(buf, 0, "width", base_rect.width());
-			float height			= xml->ReadAttribFlt(buf, 0, "height", base_rect.height());
-			m_tex_rect_above.set	(x,y,x+width,y+height);
-		}else
-			m_tex_rect_above		= m_UIStaticItem.GetTextureRect();
-
+		m_tex_rect_above			= LoadSpotLayerTexture(*xml, buf, base_rect, m_UIStaticItem);
 		m_icon_above				= m_UIStaticItem.GetShader		();
 	}
 
 	xr_strconcat(buf, path, ":texture_below");
 	n = xml->NavigateToNode(buf,0);
 	if(n){
-		const char* texture  = xml->Read(buf, 0, nullptr);
-		CUITextureMaster::InitTexture	(texture, &m_UIStaticItem);
-		if(strchr(texture,'\\'))
-		{
-			float x					= xml->ReadAttribFlt(buf, 0, "x", base_rect.x1);
-			float y					= xml->ReadAttribFlt(buf, 0, "y", base_rect.y1);
-			float width				= xml->ReadAttribFlt(buf, 0, "width", base_rect.width());
-			float height			= xml->ReadAttribFlt(buf, 0, "height", base_rect.height());
-			m_tex_rect_below.set	(x,y,x+width,y+height);
-		}else
-			m_tex_rect_below		= m_UIStaticItem.GetTextureRect();
-
+		m_tex_rect_below			= LoadSpotLayerTexture(*xml, buf, base_rect, m_UIStaticItem);
 		m_icon_below				= m_UIStaticItem.GetShader		();
 	}
 

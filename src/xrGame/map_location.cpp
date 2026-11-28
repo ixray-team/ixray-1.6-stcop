@@ -9,6 +9,7 @@
 #include "xrServer.h"
 #include "xrServer_Objects_ALife_Monsters.h"
 #include "../../xrUI/UIXmlInit.h"
+#include "../../xrUI/UIVectorBinding.h"
 #include "../../xrUI/ui_base.h"
 #include "ui/UIMap.h"
 #include "alife_simulator.h"
@@ -299,6 +300,27 @@ void CMapLocation::LoadSpot(const char* type, bool bReload)
 			m_compass_spot_size.set(0.0f, 0.0f);
 		}
 		
+		if (xr_strlen(str))
+		{
+			if (const char* SpotSvg = CUIVectorBinding::QueryFileNameFromXml(*g_uiSpotXml, str, 0))
+			{
+				m_compass_spot_texture = SpotSvg;
+				if (m_compass_spot_color == 0)
+				{
+					string512 SvgPath;
+					xr_strconcat(SvgPath, str, ":svg");
+					const auto HasAttribute = [&SvgPath](const char* Name)
+					{
+						return g_uiSpotXml->ReadAttrib(SvgPath, 0, Name, nullptr) != nullptr;
+					};
+					if (g_uiSpotXml->NavigateToNode(SvgPath, 0) && (HasAttribute("color") || HasAttribute("r") || HasAttribute("g") || HasAttribute("b")))
+					{
+						m_compass_spot_color = CUIXmlInit::GetColor(*g_uiSpotXml, SvgPath, 0, 0xFFFFFFFF);
+					}
+				}
+			}
+		}
+
 		string512 compassPath;
 		bool hasCompassNode = false;
 		if (xr_strlen(str))
@@ -309,6 +331,10 @@ void CMapLocation::LoadSpot(const char* type, bool bReload)
 			{
 				m_hasCompassOverride = true;
 				m_compassOverrideTexture = g_uiSpotXml->Read(compassPath, 0, "");
+				if (const char* OverrideSvg = g_uiSpotXml->ReadAttrib(compassPath, 0, "svg", nullptr); OverrideSvg && OverrideSvg[0])
+				{
+					m_compassOverrideTexture = OverrideSvg;
+				}
 				m_compassOverrideOffsetX = g_uiSpotXml->ReadAttribFlt(compassPath, 0, "x", 0.0f);
 				m_compassOverrideOffsetY = g_uiSpotXml->ReadAttribFlt(compassPath, 0, "y", 0.0f);
 				m_compassOverrideSize.x = g_uiSpotXml->ReadAttribFlt(compassPath, 0, "width", 0.0f);
