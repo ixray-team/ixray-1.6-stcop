@@ -3624,9 +3624,7 @@ CSE_Abstract* xrServer::Process_spawn(NET_Packet& P, ClientID sender, bool bSpaw
 		R_ASSERT3(E, "Can't create entity.", s_name);
 		if (EngineExternal()[EEngineExternalSystem::AdvancedSerialization])
 		{
-			xr_unique_ptr<CSaveObjectLoad> Obj;
-			Obj.reset(SaveObjectNetPacketHelper::GetLoadObjectFromPacket(P));
-			E->Spawn_Serialize(*Obj);
+			SaveObjectNetPacketHelper::ReadObject(P, *E, true);
 		}
 		else
 		{

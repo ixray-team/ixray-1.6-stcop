@@ -84,6 +84,7 @@ public:
 	xr_string* r_string_long(); // the pointer is valid for short time and will be free after load end;
 
 	void Parse(IReader* stream);
+	virtual void ResetRead() override;
 	
 #ifdef DEBUG
 	virtual u64 MemSize() override
