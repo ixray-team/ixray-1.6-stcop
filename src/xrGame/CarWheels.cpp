@@ -37,7 +37,6 @@ CCar::SWheel::SWheelCollisionParams::SWheelCollisionParams()
 		friction_rain_factor						=1.0f	;
 		break_start									=0.f	;
 		last_contact_time							=0		;
-		wheel_speed_filtered						=0.f	;
 		slide = false;
 		was_slide = false;
 		buxe = false;

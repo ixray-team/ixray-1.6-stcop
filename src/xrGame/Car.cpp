@@ -80,10 +80,9 @@ namespace
 	constexpr float WaterParticleMaxDistance = 70.f;
 	// Do not wake a return bone for sub-milliradian joint noise.
 	constexpr float ReturnBoneAngleEpsilon = 0.001f;
-	// Time constant for the wheel slip speed filter. At low physics rates the
-	// contact solver can alternate between grip and full wheelspin in adjacent
-	// steps; filtering keeps the slip state from following that alternation.
-	constexpr float WheelSlipFilterTime = 0.1f;
+	// Minimum wheel-over-car speed difference for the low-speed slip state.
+	// Solver noise alone must not set buxe while the wheel rolls with the car.
+	constexpr float MinWheelSpinSpeed = 0.5f;
 	// The physics interface does not expose an element's inertia, so the
 	// default damping is derived from a nominal vehicle cabin inertia. This
 	// keeps the return critically damped instead of oscillating, which an
@@ -227,7 +226,7 @@ CCar::CCar()
 	m_camera_angle_factor = 1.f;
 	break_start_dt = 0.0f;
 	m_current_slip_sliding = 0.0f;
-	m_vel_sliding_threshold = 5.0f;
+	m_vel_sliding_threshold = 5.0f; // km/h
 	m_slip_sliding_threshold = 0.6f;
 	m_camera_inert_x = 0.f;
 	m_camera_inert_z = 0.f;
@@ -3753,6 +3752,8 @@ void CCar::LoadHandlingAndCameraDefinitions(CInifile* ini)
 	m_current_rpm_brp_n_max = pSettings->read_if_exists<float>(cNameSect_str(), "handbrake_rpm_threshold", m_current_rpm_brp_n_max);
 	m_current_rpm_brp_decrease = pSettings->read_if_exists<float>(cNameSect_str(), "handbrake_rpm_decrease", m_current_rpm_brp_decrease);
 	m_slip_sliding_threshold = pSettings->read_if_exists<float>(cNameSect_str(), "slip_sliding_threshold", m_slip_sliding_threshold);
+	// vel_sliding_threshold is configured in km/h and converted to m/s where
+	// wheel and car speeds are compared.
 	m_vel_sliding_threshold = pSettings->read_if_exists<float>(cNameSect_str(), "vel_sliding_threshold", m_vel_sliding_threshold);
 	m_friction_slip_factor = pSettings->read_if_exists<float>(cNameSect_str(), "friction_slip_factor", m_friction_slip_factor);
 	m_friction2_slip_factor = pSettings->read_if_exists<float>(cNameSect_str(), "friction2_slip_factor", m_friction2_slip_factor);
@@ -4633,6 +4634,26 @@ void CCar::UpdatePower()
 
 	if (b_engine_on && Device.dwTimeGlobal - m_dwStartTime > m_car_sound->engine_start_delay)
 	{
+		// Shared automatic shift step. The caller decides which directions are
+		// allowed: with the handbrake held only downshifts are.
+		const auto UpdateAutomaticTransmission = [this](bool AllowUpshift, bool AllowDownshift)
+		{
+			if (!rs_car_auto_transmission || b_auto_transmission_stop || !mb_traction || m_gear_ratious.empty() || IsTransmissionSwitching())
+				return;
+
+			// A car rolling backwards in a forward gear must not upshift as if
+			// it were moving forward. Downshifts remain allowed.
+			const float SignedSpeed = GetVelocity().dotproduct(XFORM().k);
+			if (AllowUpshift && SignedSpeed < -0.1f)
+				return;
+
+			if (AllowDownshift && m_current_rpm < m_gear_ratious[CurrentTransmission()][1])
+				TransmissionDown();
+			if (AllowUpshift && m_current_rpm > m_gear_ratious[CurrentTransmission()][2] &&
+				GetSpeedKmH() > m_gear_ratious[CurrentTransmission()][3])
+				TransmissionUp();
+		};
+
 		if (brp)
 		{
 			if ((fwp || bkp) && e_state_drive != neutral)
@@ -4647,6 +4668,10 @@ void CCar::UpdatePower()
 			}
 			clamp(m_current_rpm, m_min_rpm, m_max_rpm);
 			clamp(m_current_rpm_brp_n, 1.f, m_current_rpm_brp_n_max);
+			// Handbrake: downshift only, and only when the car is almost stopped.
+			constexpr float HandbrakeDownshiftSpeedKmH = 2.f;
+			if (!b_cvt_transmission && GetSpeedKmH() < HandbrakeDownshiftSpeedKmH)
+				UpdateAutomaticTransmission(false, true);
 		}
 		else
 		{
@@ -4657,18 +4682,7 @@ void CCar::UpdatePower()
 			clamp(m_current_rpm_brp_n, 1.f, m_current_rpm_brp_n_max);
 			m_current_rpm = EngineDriveSpeed();
 			if (!b_cvt_transmission)
-			{
-				// A car rolling backwards in a forward gear must not drive the
-				// automatic transmission as if it were moving forward.
-				const float SignedSpeed = GetVelocity().dotproduct(XFORM().k);
-				const bool RollingBackward = SignedSpeed < -0.1f;
-
-				if (rs_car_auto_transmission && !b_auto_transmission_stop && mb_traction && !m_gear_ratious.empty() && !IsTransmissionSwitching() && !RollingBackward)
-				{
-					if (m_current_rpm < m_gear_ratious[CurrentTransmission()][1]) TransmissionDown();
-					if (m_current_rpm > m_gear_ratious[CurrentTransmission()][2] && GetSpeedKmH() > m_gear_ratious[CurrentTransmission()][3]) TransmissionUp();
-				}
-			}
+				UpdateAutomaticTransmission(true, true);
 			else if (!m_gear_ratious.empty())
 			{
 				float rpm = m_power_rpm;
@@ -6610,6 +6624,8 @@ void CCar::UpdateWheelDownforce(SWheel& Wheel)
 bool CCar::UpdateWheelTraction(SWheel& Wheel)
 {
 	bool WheelSlip = false;
+	// vel_sliding_threshold is configured in km/h; wheel speeds are m/s.
+	const float SlidingThresholdMps = m_vel_sliding_threshold * (1.f / 3.6f);
 	if (Wheel.joint && Wheel.joint->bActive && !!(Device.dwTimeGlobal - m_last_contact_time < 500))// && GetAVelocityM() > 5.0f)
 	{
 		float wheel_speed = fabsf(Wheel.GetDriveAngleRate()) * Wheel.radius;
@@ -6636,15 +6652,12 @@ bool CCar::UpdateWheelTraction(SWheel& Wheel)
 			if (e_state_drive == drive && Wheel.WheelFlags.test(SWheel::eWheelType::wheel_drive) && Wheel.WheelFlags.test(SWheel::eWheelType::wheel_steering))
 				wheels_spin_factor *= 0.95f;
 
-			const float filter_alpha = 1.f - expf(-fixed_step / WheelSlipFilterTime);
-			Wheel.collision_params.wheel_speed_filtered += (wheel_speed - Wheel.collision_params.wheel_speed_filtered) * filter_alpha;
-			const float filtered_wheel_speed = Wheel.collision_params.wheel_speed_filtered;
-
 			const bool DriveWheel = Wheel.WheelFlags.test(SWheel::eWheelType::wheel_drive);
-			const bool SpeedOverThreshold = filtered_wheel_speed > threshold;
-			const bool LinearUnderSpin = wheel_lin_speed < filtered_wheel_speed * wheels_spin_factor;
+			const bool SpeedOverThreshold = wheel_speed > threshold;
+			const bool LinearUnderSpin = wheel_lin_speed < wheel_speed * wheels_spin_factor;
+			const bool EnoughSpin = (wheel_speed - wheel_lin_speed) > MinWheelSpinSpeed;
 			const bool DriveStateOk = e_state_drive == drive && DriveWheel;
-			const bool SlipCondition = SpeedOverThreshold && LinearUnderSpin && DriveStateOk;
+			const bool SlipCondition = SpeedOverThreshold && LinearUnderSpin && EnoughSpin && DriveStateOk;
 
 			if (SlipCondition) //_abs(Wheel.GetDriveAngleRate()) * Wheel.radius < GetVelocityM() * 0.6f
 			{
@@ -6655,29 +6668,34 @@ bool CCar::UpdateWheelTraction(SWheel& Wheel)
 			else
 			{
 				Wheel.collision_params.buxe = false;
-				if ((wheel_lin_speed > m_vel_sliding_threshold && wheel_speed < wheel_lin_speed * wheels_spin_factor))
+				if ((wheel_lin_speed > SlidingThresholdMps && wheel_speed < wheel_lin_speed * wheels_spin_factor))
 					Wheel.collision_params.breaking = true;
 				else
 				{
 					Wheel.collision_params.breaking = false;
-					if ((wheel_lin_speed >= m_vel_sliding_threshold) && (m_current_slip_sliding >= m_slip_sliding_threshold) && ((Wheel.wheel_state != wheel_left && Wheel.wheel_state != wheel_right && Wheel.wheel_state != wheel_limit)))
+					if ((wheel_lin_speed >= SlidingThresholdMps) && (m_current_slip_sliding >= m_slip_sliding_threshold) && ((Wheel.wheel_state != wheel_left && Wheel.wheel_state != wheel_right && Wheel.wheel_state != wheel_limit)))
 						Wheel.collision_params.slide = true;
 					else
 						Wheel.collision_params.slide = false;
 				}
 			}
 
-			if (Wheel.WheelFlags.test(SWheel::eWheelType::wheel_breaking && wheel_lin_speed > m_vel_sliding_threshold && wheel_speed < wheel_lin_speed * m_break_abs_threshold)) //breaking abs
-				Wheel.collision_params.breaking_abs = true;
-			else
-				Wheel.collision_params.breaking_abs = false;
+			// ABS: a braking wheel spins slower than the car moves over ground.
+			// The wheel type must be tested separately. Passing a bool into
+			// test() would convert it to mask 1 and check the wheel bit, which
+			// every wheel has, so the type check would silently disappear.
+			const bool BrakeWheel = Wheel.WheelFlags.test(SWheel::eWheelType::wheel_breaking);
+			const bool AbsSlip =
+				wheel_lin_speed > SlidingThresholdMps &&
+				wheel_speed < wheel_lin_speed * m_break_abs_threshold;
+			Wheel.collision_params.breaking_abs = BrakeWheel && AbsSlip;
 		}
 		else
 		{
-			Wheel.collision_params.wheel_speed_filtered = 0.f;
 			Wheel.collision_params.buxe = false;
 			Wheel.collision_params.slide = false;
 			Wheel.collision_params.breaking = false;
+			Wheel.collision_params.breaking_abs = false;
 		}
 
 		if ((Wheel.collision_params.buxe || (Wheel.collision_params.slide && e_state_drive == drive && Wheel.WheelFlags.test(SWheel::eWheelType::wheel_drive))) && (!m_nitro_engage || (m_nitro_engage && !m_nitro_wheelie_boost)))
@@ -6738,7 +6756,6 @@ void CCar::UpdateWheelTractionTimeout(SWheel& Wheel)
 	if (Device.dwTimeGlobal - Wheel.collision_params.last_contact_time > 50)
 	{
 		Wheel.collision_params.traction = false;
-		Wheel.collision_params.wheel_speed_filtered = 0.f;
 		// Do not keep stale slip state after the wheel leaves the ground: it
 		// would retrigger skid sounds on landing.
 		Wheel.collision_params.buxe = false;
