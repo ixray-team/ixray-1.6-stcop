@@ -29,12 +29,12 @@ bool CShell::net_Spawn(CSE_Abstract* e)
 	}
 
 	bounce = .5f;
-	bounce_vel = 1.5f;
+	bounce_vel = 0.4f;
 
 	CPhysicsShell* ph_shell = PPhysicsShell();
 	ph_shell->DisableCharacterCollision();
 	ph_shell->SetAirResistance(0.f, 0.f);
-	ph_shell->set_DynamicLimits(default_l_limit, 30.f);
+	ph_shell->set_DynamicLimits(default_l_limit, max_spin);
 	ph_shell->SetSmall();
 	ph_shell->set_ObjectContactCallback(ContactCallback);
 	need_eject = true;
@@ -110,29 +110,15 @@ void CShell::Eject()
 			}
 		}
 
-		Fvector impulse_dir;
-		impulse_dir.random_dir(params.dir, deg2rad(params.dispersion));
+		Fvector velocity;
+		velocity.random_dir(params.dir, deg2rad(params.dispersion));
+		velocity.mul(params.speed * Random.randF(.8f, 1.2f)).add(params.lin_vel);
 
-		Fvector impulse_point;
-		impulse_point.set(
-			sin(Random.randF(PI_DIV_8, PI_DIV_3)),
-			0.f,
-			cos(Random.randF(PI_DIV_8, PI_DIV_3))
-		);
-
-		Fvector impulse;
-		impulse.set(impulse_dir).mul(params.speed);
-		impulse.add(params.lin_vel);
-		impulse.mul(physic_shell->getMass());
-
-		physic_shell->applyImpulseTrace(impulse_point, impulse, 1.f);
-
-		Fvector rotation_axis;
-		rotation_axis.normalize_safe(physic_shell->XFORM().j);
-
-		Fvector ang_vel;
-		ang_vel.set(rotation_axis).mul(Random.randF(10.f, 40.f));
-		physic_shell->set_AngularVel(ang_vel);
+		Fvector spin;
+		spin.random_dir().mul(Random.randF(10.f, max_spin));
+		physic_shell->Enable();
+		physic_shell->set_LinearVel(velocity);
+		physic_shell->set_AngularVel(spin);
 
 		Level().ShellManager().Push(this);
 	}
