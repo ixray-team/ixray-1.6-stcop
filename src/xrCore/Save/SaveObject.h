@@ -766,7 +766,9 @@ public:
 		}
 		return *this;
 	}
-
+	
+	void TransferSaveData(CSaveObject& ObjectSave);
+	void ResetRead();
 };
 
 template<IsSaveObjectSerializable T>
@@ -879,6 +881,4 @@ public:
 	virtual xr_string* SerializeEnourmousString(LPCSTR long_str) override;
 
 	void Parse(IReader* stream);
-
-	void TransferSaveData(CSaveObject& ObjectSave);
 };

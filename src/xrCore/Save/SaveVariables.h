@@ -63,6 +63,7 @@ public:
 	
 	virtual ISaveable* MakeCopy() = 0;
 	virtual void Clear() = 0;
+	virtual void ResetRead() = 0;
 	
 #ifdef DEBUG
 	virtual u64 MemSize() = 0;
@@ -82,6 +83,7 @@ public:
 	virtual void AddVariable(ISaveable* data) override {};
 	virtual u64 GetSize() override { return 0; };
 	virtual void Clear() override {};
+	virtual void ResetRead() override {};
 };
 
 class XRCORE_API CSaveVariableArray :
@@ -106,6 +108,14 @@ public:
 	virtual void Next() override { ++_currentReadPos; }
 
 	virtual void AddVariable(ISaveable* data) override { _array.emplace_back(data); }
+	virtual void ResetRead() override
+	{
+		_currentReadPos = 0;
+		for(auto elem : _array)
+		{
+			elem->ResetRead();
+		}
+	}
 
 	array_type::iterator begin() { return _array.begin(); }
 	array_type::iterator end() { return _array.end(); }

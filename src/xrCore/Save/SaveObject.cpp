@@ -351,7 +351,7 @@ void CSaveObjectLoad::Parse(IReader* stream)
 	GetCurrentChunk()->Parse(stream);
 }
 
-void CSaveObjectLoad::TransferSaveData(CSaveObject& ObjectSave)
+void CSaveObject::TransferSaveData(CSaveObject& ObjectSave)
 {
 	std::swap(_rootChunk, ObjectSave._rootChunk);
 	std::swap(_chunkStack, ObjectSave._chunkStack);
@@ -359,6 +359,11 @@ void CSaveObjectLoad::TransferSaveData(CSaveObject& ObjectSave)
 #ifndef MASTER_GOLD
 	std::swap(_debugTopChunkNamesQueue, ObjectSave._debugTopChunkNamesQueue);
 #endif
+}
+
+void CSaveObject::ResetRead()
+{
+	_rootChunk->ResetRead();
 }
 
 ISaveObject& operator<<(ISaveObject& Object, char& Value) {
