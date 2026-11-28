@@ -33,6 +33,8 @@ enum ETelekineticTimings : u16
 struct STelekineticWeaponParams
 {
 	ITelekineticEnemy* telekinetic_enemy;
+	u32 cooldown_min;
+	u32 cooldown_max;
 
 	// Угловая скорость наведения оружия на врага. Указывается в градусах/с.
 	// Нужно чтобы оружие не наводилось турель-like. Хотя, вы можете это сделлать, проставив в конфигах 360 для всех сложностей.
@@ -153,8 +155,8 @@ struct STelekineticWeaponObject : STelekineticObject
 	CWeaponMagazined* weapon;
 	float initial_weapon_condition;
 
-	u32 weapon_phase_start_time;
-	u32 weapon_next_phase_time;
+	u32 weapon_phase_start_time = 0;
+	u32 weapon_next_phase_time = 0;
 
 	s8 backup_weapon_fire_mode = s8(-1);
 
@@ -166,7 +168,7 @@ struct STelekineticWeaponObject : STelekineticObject
 #ifdef DEBUG_DRAW
 	void debug_draw();
 #endif
-	void update_auto_aim();
+	void update_auto_aim(float ph_step);
 	bool can_shoot();
 	void try_shoot();
 	void weapon_start_shooting(u32 shoot_time);

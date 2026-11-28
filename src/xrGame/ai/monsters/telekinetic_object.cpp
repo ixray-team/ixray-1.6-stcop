@@ -7,6 +7,7 @@
 #include "../../../xrPhysics/MathUtils.h"
 #include "WeaponMagazined.h"
 #include "Grenade.h"
+#include "Shell.h"
 #include "HUDManager.h"
 #include "WeaponMagazinedWGrenade.h"
 #include "../../Level.h"
@@ -14,6 +15,19 @@
 #include "../../xrEngine/xr_ioc_cmd.h"
 #include "../../Inventory.h"
 #include "../../ActorCondition.h"
+
+namespace
+{
+	struct STelekineticImpact
+	{
+		static const char* ECS_Name() { return "STelekineticImpact"; }
+
+		float novice_hit_factor;
+		float stalker_hit_factor;
+		float veteran_hit_factor;
+		float master_hit_factor;
+	};
+}
 
 void SCollisionHitCallback::call(IPhysicsShellHolder* ph_shell, float min_collision_speed, float max_collision_speed, float& collision_speed, float& health_loss, ICollisionDamageInfo* di)
 {
@@ -109,13 +123,6 @@ void STelekineticObject::collision_callback(bool& do_colide, bool bo1, dContact&
 		return;
 	}
 
-	auto tele = static_cast<STelekineticObject*>(self->callback_data);
-
-	if (tele == nullptr)
-	{
-		return;
-	}
-
 	CPhysicsShellHolder* ph_self_object = smart_cast<CPhysicsShellHolder*>(self->ph_ref_object);
 	if (ph_self_object == nullptr || ph_self_object->m_pPhysicsShell == nullptr)
 	{
@@ -123,6 +130,13 @@ void STelekineticObject::collision_callback(bool& do_colide, bool bo1, dContact&
 	}
 
 	ph_self_object->m_pPhysicsShell->remove_ObjectContactCallback(collision_callback);
+	const auto* impact = ph_self_object->GetComponent<STelekineticImpact>();
+	if (impact == nullptr)
+	{
+		return;
+	}
+	const auto hit = *impact;
+	ph_self_object->DestroyComponent<STelekineticImpact>();
 
 	CPhysicsShellHolder* ph_damage_receiver = damage_receiver ? smart_cast<CPhysicsShellHolder*>(damage_receiver->ph_ref_object) : nullptr;
 	if (ph_damage_receiver == nullptr)
@@ -151,25 +165,25 @@ void STelekineticObject::collision_callback(bool& do_colide, bool bo1, dContact&
 			switch (g_SingleGameDifficulty)
 			{
 				case egdNovice:
-					health_loss = tele->params.novice_difficulty_object_hit_factor;
+					health_loss = hit.novice_hit_factor;
 					break;
 
 				case egdStalker:
-					health_loss = tele->params.stalker_difficulty_object_hit_factor;
+					health_loss = hit.stalker_hit_factor;
 					break;
 
 				case egdVeteran:
-					health_loss = tele->params.veteran_difficulty_object_hit_factor;
+					health_loss = hit.veteran_hit_factor;
 					break;
 
 				case egdMaster:
-					health_loss = tele->params.master_difficulty_object_hit_factor;
+					health_loss = hit.master_hit_factor;
 					break;
 			}
 		}
 		else if (ai_stalker)
 		{
-			health_loss = tele->params.stalker_difficulty_object_hit_factor;
+			health_loss = hit.stalker_hit_factor;
 		}
 
 		health_loss *= entity_alive->conditions().GetMaxHealth();
@@ -311,7 +325,7 @@ void STelekineticObject::raise(float ph_step)
 	dir.mul(params.strength * params.strength);
 	dir.mul(ph_step);
 
-	if (OnServer())
+	if (OnServer() || smart_cast<CShell*>(params.object))
 	{
 		params.object->m_pPhysicsShell->get_ElementByStoreOrder(0)->applyGravityAccel(dir);
 	}
@@ -357,7 +371,7 @@ void STelekineticObject::perform_keep_object(float ph_step)
 
 	dir.mul(5.f);
 
-	if (OnServer())
+	if (OnServer() || smart_cast<CShell*>(params.object))
 	{
 		params.object->m_pPhysicsShell->get_ElementByStoreOrder(0)->applyGravityAccel(dir);
 	}
@@ -379,7 +393,7 @@ void STelekineticObject::release()
 
 	params.object->m_pPhysicsShell->set_ApplyByGravity(true);
 
-	if (OnServer())
+	if (OnServer() || smart_cast<CShell*>(params.object))
 	{
 		params.object->m_pPhysicsShell->applyImpulseTrace(params.object->Position(), random_dir, params.object->m_pPhysicsShell->getMass() * 2.f);
 	}
@@ -406,9 +420,21 @@ void STelekineticObject::throw_object_time(const Fvector& target, float time)
 
 	// Aphile: хак, задаём new SCollisionHitCallback, чтобы физика не считала урон от столкновения, 
 	// а все рассчёт проходили в кастомном collide_callback.
-	params.object->set_collision_hit_callback(new SCollisionHitCallback(params.object));
-	params.object->m_pPhysicsShell->set_CallbackData(this);
-	params.object->m_pPhysicsShell->add_ObjectContactCallback(collision_callback);
+	if (!smart_cast<CShell*>(params.object))
+	{
+		if (params.object->cast_physics_object())
+		{
+			params.object->set_collision_hit_callback(new SCollisionHitCallback(params.object));
+		}
+		*params.object->GetOrCreateComponent<STelekineticImpact>() = {
+			params.novice_difficulty_object_hit_factor,
+			params.stalker_difficulty_object_hit_factor,
+			params.veteran_difficulty_object_hit_factor,
+			params.master_difficulty_object_hit_factor,
+		};
+		params.object->m_pPhysicsShell->remove_ObjectContactCallback(collision_callback);
+		params.object->m_pPhysicsShell->add_ObjectContactCallback(collision_callback);
+	}
 
 	params.object->m_pPhysicsShell->applyImpulseTrace(params.object->Position(), transference, params.object->m_pPhysicsShell->getMass());
 
@@ -479,7 +505,7 @@ void STelekineticObject::rotate() const
 	dir.random_dir();
 	dir.normalize();
 
-	if (OnServer())
+	if (OnServer() || smart_cast<CShell*>(params.object))
 	{
 		params.object->m_pPhysicsShell->applyImpulse(dir, 2.5f * params.object->m_pPhysicsShell->getMass());
 	}
@@ -633,7 +659,7 @@ void STelekineticWeaponObject::debug_draw()
 }
 #endif
 
-void STelekineticWeaponObject::update_auto_aim()
+void STelekineticWeaponObject::update_auto_aim(float ph_step)
 {
 	if (weapon->GetAmmoElapsed() <= 0)
 	{
@@ -657,6 +683,12 @@ void STelekineticWeaponObject::update_auto_aim()
 	float max_tele_work_distance = _sqr(weapon_params.telekinetic_enemy->get_tele_distance());
 
 	if (current_distance > max_tele_work_distance)
+	{
+		return;
+	}
+
+	auto* const physics_shell = weapon->m_pPhysicsShell;
+	if (!physics_shell || !physics_shell->isActive())
 	{
 		return;
 	}
@@ -685,40 +717,39 @@ void STelekineticWeaponObject::update_auto_aim()
 			angular_speed = 0.f;
 			break;
 	}
-	Fvector target_dir;
-	target_dir.normalize_safe(enemy->Center() - weapon->get_LastFP(true));
 
-	Fvector current_dir;
-	current_dir.normalize_safe(weapon->XFORM().k);
-	
+	Fmatrix physics_transform;
+	physics_shell->GetGlobalTransformDynamic(&physics_transform);
+	Fvector fire_point;
+	physics_transform.transform_tiny(fire_point, weapon->vLoadedFirePoint);
+
+	Fvector target_dir = enemy->Center() - fire_point;
+	target_dir.normalize_safe();
+	Fvector current_dir = physics_transform.k;
+	current_dir.normalize_safe();
+
 	Fvector rotation_axis;
 	rotation_axis.crossproduct(current_dir, target_dir);
-	
-	float sin = rotation_axis.magnitude();
-	float cos = current_dir.dotproduct(target_dir);
-
-	float angle;
-
-	if (sin < EPS_L)
+	const float sin = rotation_axis.magnitude();
+	const float cos = current_dir.dotproduct(target_dir);
+	if (sin > EPS_S)
 	{
-		if (cos > 0.f)
-		{
-			return;
-		}
-
-		Fvector temp = fabsf(current_dir.x) < .9f ? Fvector().set(1.f, 0.f, 0.f) : Fvector().set(0.f, 1.f, 0.f);
+		rotation_axis.mul(1.f / sin);
+	}
+	else if (cos < 0.f)
+	{
+		const Fvector temp = fabsf(current_dir.x) < .9f ? Fvector().set(1.f, 0.f, 0.f) : Fvector().set(0.f, 1.f, 0.f);
 		rotation_axis.crossproduct(current_dir, temp).normalize_safe();
-		angle = PI;
 	}
 	else
 	{
-		rotation_axis.mul(1.f / sin);
-		angle = atan2f(sin, cos);
+		physics_shell->set_AngularVel(rotation_axis.set(0.f, 0.f, 0.f));
+		return;
 	}
 
-	Fvector angular_vel;
-	angular_vel.mul(rotation_axis, angle * deg2rad(angular_speed));
-	weapon->m_pPhysicsShell->set_AngularVel(angular_vel);
+	const float angle = atan2f(sin, cos);
+	const float speed = std::min(deg2rad(angular_speed), angle / ph_step);
+	physics_shell->set_AngularVel(rotation_axis.mul(speed));
 }
 
 bool STelekineticWeaponObject::can_shoot()
@@ -796,9 +827,9 @@ void STelekineticWeaponObject::try_shoot()
 
 		if (weapon->IsWorking())
 		{
-			u32 shots_skip = Random.randI(1, mag_size_third);
-			u32 pause_time = time() + shot_interval * shots_skip;
-			weapon_end_shooting(pause_time);
+			const auto [min, max] = std::minmax(weapon_params.cooldown_min, weapon_params.cooldown_max);
+			const u32 cooldown = min + static_cast<u32>(std::round(static_cast<double>(max - min) * Random.randF()));
+			weapon_end_shooting(now + cooldown);
 		}
 		else
 		{
@@ -838,7 +869,7 @@ bool STelekineticWeaponObject::is_enemy_tracing(float threshold)
 		return false;
 	}
 
-	const Fvector& fire_pos = weapon->get_LastFP();
+	const Fvector& fire_pos = weapon->get_LastFP(true);
 
 	Fvector dir_to_enemy;
 	dir_to_enemy.sub(enemy->Center(), fire_pos);
@@ -868,11 +899,11 @@ void STelekineticWeaponObject::perform_keep_object(float ph_step)
 		return;
 	}
 
-	update_auto_aim();
+	update_auto_aim(ph_step);
 
 	if (!can_shoot())
 	{
-		weapon_end_shooting();
+		weapon->FireEnd();
 		return;
 	}
 	try_shoot();

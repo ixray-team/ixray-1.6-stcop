@@ -1,5 +1,6 @@
 #include "StdAfx.h"
 #include "telekinesis.h"
+#include "Shell.h"
 #include "../../entity_alive.h"
 #include "../../../xrPhysics/PhysicsShell.h"
 
@@ -282,6 +283,15 @@ u32 CTelekinesis::get_controlled_objects_count() const
 		}
 	}
 	return count;
+}
+
+bool CTelekinesis::has_held_shell() const
+{
+	return std::ranges::any_of(telekinetic_objects, [](const STelekineticObject* object)
+	{
+		const auto state = object->get_state();
+		return (state == ETelekineticState::TS_RAISE || state == ETelekineticState::TS_KEEP) && smart_cast<CShell*>(object->get_object());
+	});
 }
 
 

@@ -2,6 +2,7 @@
 #include "HUDManager.h"
 #include "poltergeist.h"
 #include "WeaponMagazined.h"
+#include "Shell.h"
 #include "../../../PhysicsShellHolder.h"
 #include "../../../Level.h"
 #include "../../../Actor.h"
@@ -74,6 +75,8 @@ void CTelekineticPoltergeist::load(LPCSTR section)
 	object_count = READ_IF_EXISTS(pSettings, r_u32, section, "Tele_Object_Count", 10);
 	time_to_hold = READ_IF_EXISTS(pSettings, r_u32, section, "Tele_Hold_Time", 3000);
 	time_to_wait = READ_IF_EXISTS(pSettings, r_u32, section, "Tele_Wait_Time", 3000);
+	tele_cooldown_min = READ_IF_EXISTS(pSettings, r_u32, section, "Tele_Cooldown_Min", 750);
+	tele_cooldown_max = READ_IF_EXISTS(pSettings, r_u32, section, "Tele_Cooldown_Max", 1250);
 	time_to_wait_in_objects = READ_IF_EXISTS(pSettings, r_u32, section, "Tele_Delay_Between_Objects_Time", 500);
 	distance = READ_IF_EXISTS(pSettings, r_float, section, "Tele_Distance", 50.f);
 	object_height = READ_IF_EXISTS(pSettings, r_float, section, "Tele_Object_Height", 10.f);
@@ -88,9 +91,9 @@ void CTelekineticPoltergeist::load(LPCSTR section)
 	particle_tele_object = READ_IF_EXISTS(pSettings, r_string, section, "Particle_Tele_Object", "static\\fire_distort");
 
 	novice_difficulty_angular_speed = READ_IF_EXISTS(pSettings, r_float, section, "Novice_Difficulty_Angular_Speed", 180.f);
-	stalker_difficulty_angular_speed = READ_IF_EXISTS(pSettings, r_float, section, "Novice_Difficulty_Angular_Speed", 200.f);
-	veteran_difficulty_angular_speed = READ_IF_EXISTS(pSettings, r_float, section, "Novice_Difficulty_Angular_Speed", 240.f);
-	master_difficulty_angular_speed = READ_IF_EXISTS(pSettings, r_float, section, "Novice_Difficulty_Angular_Speed", 280.f);
+	stalker_difficulty_angular_speed = READ_IF_EXISTS(pSettings, r_float, section, "Stalker_Difficulty_Angular_Speed", 200.f);
+	veteran_difficulty_angular_speed = READ_IF_EXISTS(pSettings, r_float, section, "Veteran_Difficulty_Angular_Speed", 240.f);
+	master_difficulty_angular_speed = READ_IF_EXISTS(pSettings, r_float, section, "Master_Difficulty_Angular_Speed", 280.f);
 
 	clamp(novice_difficulty_angular_speed, EPS_S, 360.f);
 	clamp(stalker_difficulty_angular_speed, EPS_L, 360.f);
@@ -228,6 +231,7 @@ void CTelekineticPoltergeist::UpdateCL()
 void CTelekineticPoltergeist::tele_find_objects(xr_vector<CObject*>& objects, const Fvector& pos)
 {
 	objects.clear();
+	const bool has_held_shell = poltergeist->has_held_shell();
 	g_SpatialSpace->q_sphere(nearest_objects, 0, ESPATIAL_TYPE::COLLIDEABLE, pos, radius);
 
 	for (ISpatialShared& SS : nearest_objects)
@@ -246,13 +250,15 @@ void CTelekineticPoltergeist::tele_find_objects(xr_vector<CObject*>& objects, co
 
 		CPhysicsShellHolder* obj = pObject->cast_physics_shell_holder();
 		CMonsterEnemyManager& enemy = this->poltergeist->EnemyMan;
+		const bool is_shell = smart_cast<CShell*>(pObject) != nullptr;
 
 		if (!obj ||
+			(is_shell && has_held_shell) ||
 			!obj->PPhysicsShell() ||
 			!obj->PPhysicsShell()->isActive() ||
 			obj->cast_creature() ||
 			(obj->spawn_ini() && obj->spawn_ini()->section_exist("ph_heavy")) ||
-			obj->m_pPhysicsShell->getMass() < object_min_mass ||
+			(!is_shell && obj->m_pPhysicsShell->getMass() < object_min_mass) ||
 			obj->m_pPhysicsShell->getMass() > object_max_mass ||
 			obj == poltergeist ||
 			poltergeist->is_active_object(obj) ||
@@ -338,6 +344,8 @@ bool CTelekineticPoltergeist::tele_raise_objects()
 		STelekineticWeaponParams weapon_params
 		{
 			.telekinetic_enemy = poltergeist,
+			.cooldown_min = tele_cooldown_min,
+			.cooldown_max = tele_cooldown_max,
 
 			.novice_difficulty_angular_speed = novice_difficulty_angular_speed,
 			.stalker_difficulty_angular_speed = stalker_difficulty_angular_speed,

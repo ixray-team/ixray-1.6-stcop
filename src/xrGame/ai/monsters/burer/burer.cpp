@@ -155,6 +155,8 @@ void CBurer::Load(const char* section)
 	tele_object_max_mass = pSettings->r_float(section, "Tele_Object_Max_Mass");
 	tele_max_handled_objects = pSettings->r_u32(section, "Tele_Max_Handled_Objects");
 	tele_max_time = READ_IF_EXISTS(pSettings, r_u32, section, "Tele_Max_Time", 10000);
+	tele_cooldown_min = READ_IF_EXISTS(pSettings, r_u32, section, "Tele_Cooldown_Min", 2000);
+	tele_cooldown_max = READ_IF_EXISTS(pSettings, r_u32, section, "Tele_Cooldown_Max", 4000);
 	tele_time_to_hold = READ_IF_EXISTS(pSettings, r_u32, section, "Tele_Time_To_Hold", 10'000);
 	tele_min_distance = READ_IF_EXISTS(pSettings, r_float, section, "tele_min_distance", 8);
 	tele_max_distance = READ_IF_EXISTS(pSettings, r_float, section, "tele_max_distance", 30);
@@ -169,9 +171,9 @@ void CBurer::Load(const char* section)
 	max_pickuped_weapons = READ_IF_EXISTS(pSettings, r_u32, section, "Tele_Max_Pickuped_Weapons", 2);
 
 	novice_difficulty_angular_speed = READ_IF_EXISTS(pSettings, r_float, section, "Novice_Difficulty_Angular_Speed", 180.f);
-	stalker_difficulty_angular_speed = READ_IF_EXISTS(pSettings, r_float, section, "Novice_Difficulty_Angular_Speed", 200.f);
-	veteran_difficulty_angular_speed = READ_IF_EXISTS(pSettings, r_float, section, "Novice_Difficulty_Angular_Speed", 240.f);
-	master_difficulty_angular_speed = READ_IF_EXISTS(pSettings, r_float, section, "Novice_Difficulty_Angular_Speed", 280.f);
+	stalker_difficulty_angular_speed = READ_IF_EXISTS(pSettings, r_float, section, "Stalker_Difficulty_Angular_Speed", 200.f);
+	veteran_difficulty_angular_speed = READ_IF_EXISTS(pSettings, r_float, section, "Veteran_Difficulty_Angular_Speed", 240.f);
+	master_difficulty_angular_speed = READ_IF_EXISTS(pSettings, r_float, section, "Master_Difficulty_Angular_Speed", 280.f);
 
 	clamp(novice_difficulty_angular_speed, EPS_S, 360.f);
 	clamp(stalker_difficulty_angular_speed, EPS_L, 360.f);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Grenade.h"
+#include "Shell.h"
 #include "../../../Level.h"
 
 template <typename Object>
@@ -170,6 +171,7 @@ bool CStateBurerAttackTele<Object>::check_completion()
 template <typename Object>
 void CStateBurerAttackTele<Object>::FindFreeObjects(xr_vector<ISpatialShared>& tpObjects, const Fvector& pos)
 {
+	const bool has_held_shell = this->object->has_held_shell();
 	g_SpatialSpace->q_sphere(tpObjects, 0, ESPATIAL_TYPE::COLLIDEABLE, pos, this->object->tele_find_radius);
 	for (ISpatialShared& SS : tpObjects)
 	{
@@ -187,15 +189,17 @@ void CStateBurerAttackTele<Object>::FindFreeObjects(xr_vector<ISpatialShared>& t
 		CPhysicsShellHolder* obj = object->cast_physics_shell_holder();
 		CCreature* custom_monster = object->cast_creature();
 		CGrenade* grenade = object->cast_grenade();
+		const bool is_shell = smart_cast<CShell*>(object) != nullptr;
 
 		if ((grenade && (grenade->IsExploding() || grenade->destroy_time() != UINT32_MAX)) ||
+			(is_shell && has_held_shell) ||
 			!obj ||
 			!obj->PPhysicsShell() ||
 			!obj->PPhysicsShell()->isActive() ||
 			custom_monster ||
 			(obj->spawn_ini() && obj->spawn_ini()->section_exist("ph_heavy")) ||
 			obj->cast_car() ||
-			(obj->m_pPhysicsShell->getMass() < this->object->tele_object_min_mass) ||
+			(!is_shell && obj->m_pPhysicsShell->getMass() < this->object->tele_object_min_mass) ||
 			(obj->m_pPhysicsShell->getMass() > this->object->tele_object_max_mass) ||
 			(obj == this->object) ||
 			this->object->CTelekinesis::is_active_object(obj) ||
@@ -320,7 +324,7 @@ void CStateBurerAttackTele<Object>::ExecuteTeleFire()
 {
 	CEntityAlive* enemy = const_cast<CEntityAlive*>(this->object->EnemyMan.get_enemy());
 
-	if (enemy == nullptr)
+	if (!enemy || !selected_object || !this->object->CTelekinesis::is_active_object(selected_object))
 	{
 		return;
 	}
@@ -434,9 +438,17 @@ void CStateBurerAttackTele<Object>::SelectObjects()
 		tele_objects.begin(), tele_objects.end(), best_object_predicate2(this->object->Position(), this->object->EnemyMan.get_enemy()->Position())
 	);
 
-	for (u32 i = 0; i < max; ++i)
+	size_t selected_count = 0;
+	for (CPhysicsShellHolder* object : tele_objects)
 	{
-		CPhysicsShellHolder* object = tele_objects[i];
+		if (selected_count >= max)
+		{
+			break;
+		}
+		if (smart_cast<CShell*>(object) && this->object->has_held_shell())
+		{
+			continue;
+		}
 
 		bool rotate = this->object->m_monster_type != CBaseMonster::eMonsterTypeIndoor;
 		float height = this->object->tele_object_height;
@@ -475,6 +487,8 @@ void CStateBurerAttackTele<Object>::SelectObjects()
 			STelekineticWeaponParams weapon_params
 			{
 				.telekinetic_enemy = this->object,
+				.cooldown_min = this->object->tele_cooldown_min,
+				.cooldown_max = this->object->tele_cooldown_max,
 
 				.novice_difficulty_angular_speed = this->object->novice_difficulty_angular_speed,
 				.stalker_difficulty_angular_speed = this->object->stalker_difficulty_angular_speed,
@@ -505,6 +519,7 @@ void CStateBurerAttackTele<Object>::SelectObjects()
 		}
 
 		this->object->CTelekinesis::append_tobject(tele_obj);
+		++selected_count;
 		tele_obj->set_sound(this->object->sound_tele_hold, this->object->sound_tele_throw);
 		tele_obj->set_particle(this->object->particle_tele_object);
 		tele_obj->start_object_particles();

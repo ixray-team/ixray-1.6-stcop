@@ -60,6 +60,7 @@ public:
 	bool is_active_object(CPhysicsShellHolder* obj);
 	// вернуть количество контролируемых объектов (в состоянии TS_Raise & TS_Keep)
 	u32 get_controlled_objects_count() const;
+	bool has_held_shell() const;
 	ICF TELEKINETIC_OBJECTS& get_tele_objects() { return telekinetic_objects; }
 	ICF STelekineticObject* get_object_by_index(u32 index)
 	{

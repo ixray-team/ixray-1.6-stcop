@@ -85,6 +85,8 @@ public:
 	u32 tele_max_handled_objects;
 	u32 tele_time_to_hold;
 	u32 tele_max_time;
+	u32 tele_cooldown_min;
+	u32 tele_cooldown_max;
 
 	float tele_object_min_mass;
 	float tele_object_max_mass;
