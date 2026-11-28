@@ -55,7 +55,7 @@ constexpr float SwayReach = 1.0f;
 struct ClusterCache
 {
 	// Changes with the layout below and with how a mesh is split
-	static constexpr u32 Version = 0x434C530A;
+	static constexpr u32 Version = 0x434C530E;
 
 	struct Mesh
 	{
@@ -189,12 +189,15 @@ u32 BuildClusters(const xr_vector<Caster>& Casters, xr_vector<Hlsl::SceneInstanc
 	xr_vector<u32> Remap;
 	xr_vector<u64> Edges;
 	xr_vector<u8> Locks;
+	xr_vector<u32> Parts;
+	xr_vector<u32> PartTriangles;
+	xr_vector<float> Uvs;
 	u32 Split = 0;
 
 	// The clusters of a mesh, from the cache or made now: the mesh as clusters, and coarser clusters made of groups of
 	// them, level over level. Only indices are made, every level draws the mesh's own vertices. IsWhole: what is cut
-	// out by its texture keeps the mesh it was built with, a simplified leaf card is a missing leaf
-	const auto Make = [&](ClusterCache::Mesh& Mesh, u32 Count, const float* Positions, u32 VertexCount, u32 Stride, bool IsWhole)
+	// out by its texture keeps the mesh it was built with, a simplified leaf card is a missing leaf. Vertices: their UVs
+	const auto Make = [&](ClusterCache::Mesh& Mesh, u32 Count, const float* Positions, u32 VertexCount, u32 Stride, bool IsWhole, const PackedVertex* Vertices)
 	{
 		Mesh.First = u32(Used.Clusters.size());
 		Mesh.Count = 0;
@@ -218,10 +221,12 @@ u32 BuildClusters(const xr_vector<Caster>& Casters, xr_vector<Hlsl::SceneInstanc
 		clodConfig Config = clodDefaultConfig(SCENE_CLUSTER_TRIANGLES);
 		Config.max_vertices = ClusterVertices;
 		// The permissive mode collapses across seams and borders, and is meant to be held back by vertex attributes:
-		// with positions alone it left a flight of steps as a few loose triangles, drawn from three metres
+		// with positions alone it left a flight of steps as a few loose triangles, drawn from three metres. It is taken
+		// only where a group will not simplify otherwise, the UV seams and the shared borders held: without it a mesh
+		// stopped at its first levels, and the minimal preset's error of 16 pixels drew most of the level as built. The
+		// sloppy fallback stays off: its hull takes its UVs from any island, and crates near the eye came out smeared
 		Config.simplify_permissive = false;
-		// The sloppy fallback, where a group will not simplify, clusters the vertices of every corner apart: a level
-		// made of it is a hull whose triangles take their UVs from any island. Such a group stays as it is
+		Config.simplify_fallback_permissive = true;
 		Config.simplify_fallback_sloppy = false;
 		// What is cut out by its texture is cards that share no edge: gathered by their edges they make clusters as
 		// wide as a crown, which nothing can hide. Such a mesh is gathered by place
@@ -232,6 +237,26 @@ u32 BuildClusters(const xr_vector<Caster>& Casters, xr_vector<Hlsl::SceneInstanc
 		Source.vertex_count = VertexCount;
 		Source.vertex_positions = Positions;
 		Source.vertex_positions_stride = Stride;
+
+		// Simplified by positions alone, a flat wall collapsed for free wherever its UVs are no one mapping across it, and
+		// far away its bricks came out in patches of other sizes: the UVs weigh as a metre a repeat, unclamped, so such a
+		// level is kept until that much is under a pixel
+		static constexpr float UvWeights[2] = { 1.0f, 1.0f };
+		Uvs.resize(size_t(VertexCount) * 2);
+
+		for (u32 Vertex = 0; Vertex < VertexCount; ++Vertex)
+		{
+			const PackedVertex& From = Vertices[Vertex];
+			Uvs[Vertex * 2] = float(s32(((From.UV & 0xFFFFu) << 16) | ((From.TF >> 16 & 0xFFu) << 8)) >> 8) / 262144.0f;
+			Uvs[Vertex * 2 + 1] = float(s32((From.UV & 0xFFFF0000u) | ((From.TF >> 24) << 8)) >> 8) / 262144.0f;
+		}
+
+		Source.vertex_attributes = Uvs.data();
+		Source.vertex_attributes_stride = sizeof(float) * 2;
+		Source.attribute_weights = UvWeights;
+		Source.attribute_count = 2;
+		Source.attribute_protect_mask = 3u;
+		Config.simplify_error_clamped = false;
 
 		// An open edge is shared with another mesh, simplified apart: its vertices stay, or the two leave a crack
 		Remap.resize(VertexCount);
@@ -253,6 +278,47 @@ u32 BuildClusters(const xr_vector<Caster>& Casters, xr_vector<Hlsl::SceneInstanc
 			if ((Edge == 0 || Edges[Edge - 1] != Edges[Edge]) && (Edge + 1 == Edges.size() || Edges[Edge + 1] != Edges[Edge]))
 			{
 				Locks[u32(Edges[Edge] >> 32)] = Locks[u32(Edges[Edge])] = meshopt_SimplifyVertex_Lock;
+			}
+		}
+
+		// A detached part no larger than a cluster is a cap, a bolt or a handle on a larger surface: simplified, it sank
+		// into what it sits on and the two fought as the cut moved (portholes on a hull at the minimal preset's error)
+		if (!IsWhole)
+		{
+			Parts.resize(VertexCount);
+			PartTriangles.assign(VertexCount, 0);
+
+			for (u32 Vertex = 0; Vertex < VertexCount; ++Vertex)
+			{
+				Parts[Vertex] = Vertex;
+			}
+
+			const auto Root = [&](u32 Vertex)
+			{
+				while (Parts[Vertex] != Vertex)
+				{
+					Vertex = Parts[Vertex] = Parts[Parts[Vertex]];
+				}
+
+				return Vertex;
+			};
+
+			for (const u64 Edge : Edges)
+			{
+				Parts[Root(u32(Edge >> 32))] = Root(u32(Edge));
+			}
+
+			for (u32 Corner = 0; Corner < Count; Corner += 3)
+			{
+				++PartTriangles[Root(Remap[Wide[Corner]])];
+			}
+
+			for (u32 Vertex = 0; Vertex < VertexCount; ++Vertex)
+			{
+				if (Remap[Vertex] == Vertex && PartTriangles[Root(Vertex)] <= SCENE_CLUSTER_TRIANGLES)
+				{
+					Locks[Vertex] = meshopt_SimplifyVertex_Lock;
+				}
 			}
 		}
 
@@ -526,7 +592,7 @@ u32 BuildClusters(const xr_vector<Caster>& Casters, xr_vector<Hlsl::SceneInstanc
 			const u32 Instance = u32(Instances.size());
 			Instances.push_back(Whole);
 
-			Make(Mesh, u32(Wide.size()), Merged.data(), VertexCount, sizeof(float) * 3, false);
+			Make(Mesh, u32(Wide.size()), Merged.data(), VertexCount, sizeof(float) * 3, false, Packed.data());
 			Piece Lead;
 			Find(Casters[Members[First]], Lead);
 			Pack(Mesh, *Lead.Chunk, false);
@@ -558,9 +624,9 @@ u32 BuildClusters(const xr_vector<Caster>& Casters, xr_vector<Hlsl::SceneInstanc
 			{
 				ClusterCache::Mesh Mesh = { Part.Id ^ u64(IsWhole), 0, 0 };
 				Wide.assign(Part.Narrow, Part.Narrow + Part.Count);
-				Make(Mesh, Part.Count, Part.Positions, Part.VertexCount, Part.Stride, IsWhole);
 				Packed.resize(Part.VertexCount);
 				Fill(Part, 0);
+				Make(Mesh, Part.Count, Part.Positions, Part.VertexCount, Part.Stride, IsWhole, Packed.data());
 				Pack(Mesh, *Part.Chunk, IsWhole);
 				Used.Meshes.push_back(Mesh);
 			}

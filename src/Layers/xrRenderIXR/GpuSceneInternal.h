@@ -223,6 +223,8 @@ void ReleaseHiZ();
 // The depth pyramid of the frame before as scene_occlusion.hlsli reads it: its view, the scale of its projection with the
 // near plane, depth = x + y / view z, its size with its last level. false when that frame built none, or the camera cut
 bool HizOfFrameBefore(Fmatrix& View, Fvector4& Scale, Fvector4& Depth, Fvector4& Size);
+// The same of the pyramid last built, whichever frame built it
+void HizBuilt(Fmatrix& View, Fvector4& Scale, Fvector4& Depth, Fvector4& Size);
 extern nri::Buffer* CullStatsCopy;
 extern u32 CullStatsStep;
 constexpr u64 GrassArgBytes = SCENE_GRASS_WORDS * sizeof(u32);
@@ -482,6 +484,7 @@ extern nri::DescriptorPool* GrassPool;
 extern nri::Descriptor* GrassBlock;
 extern ref_cs GrassCullShader;
 void ReleaseResolve();
+void MakeResolveShaders();
 // The heads of the streamed textures as the frame's forward draws read them
 nri::Descriptor* ForwardHeadsView();
 nri::Descriptor* ForwardLightsView(); // the local lights of the frame (CRender::UploadSurfaceLights)
@@ -562,7 +565,7 @@ extern ref_vs DepthShaders[4];
 extern ref_ps AlphaPixels;
 extern ref_vs WaveShader, WaveAlphaShader;
 extern u32 ViewOffset;
-extern u32 ForwardViewOffset;
+extern Hlsl::SceneView ForwardView;
 extern u32 TileCount;
 extern SState* DepthState;
 void Require(nri::Result Result, const char* Failure);

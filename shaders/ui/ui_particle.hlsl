@@ -12,9 +12,9 @@ float4 ps_main(v2p I) : SV_Target
 {
     // UI needs the material's visible color, not distortion-buffer coordinates.
     float4 Color = I.c * s_base.Sample(smp_base, I.tc);
-    Color.xyz = SceneFromGamma(Color.xyz) * ui_emissive_tint.xyz;
+    Color.xyz = IconFromGamma(Color.xyz) * ui_emissive_tint.xyz;
 #ifndef USE_PBR
-    Color.w = SceneFromGamma(Color.w);
+    Color.w = IconFromGamma(Color.w);
 #endif
     Color.w = saturate(Color.w);
     clip(Color.w - EPS);

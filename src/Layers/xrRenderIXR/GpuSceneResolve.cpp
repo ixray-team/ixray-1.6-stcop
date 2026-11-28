@@ -113,6 +113,9 @@ ref_texture SunMask;
 ref_texture Sky[2];
 // The cube around the eye as the map the mirrors read and its distances, for a frame that traces no reflections
 ref_texture MirrorCube[2];
+// What a recompile for new settings replaced, kept with the level: the compute pipelines are found by the shader, and
+// one freed could come back at its address with other code
+xr_vector<ref_cs> Replaced;
 
 // A texture by its own view, or by its surface where it has none: one the frame fills
 void ReadTexture(NriBinding* Reads, u32& Count, u32 Slot, CTexture* Texture)
@@ -137,6 +140,36 @@ void CreateResolve()
 	TileViews[1] = MakeView(Tiles, nri::BufferView::STORAGE_STRUCTURED_BUFFER, nri::Format::UNKNOWN, sizeof(u32));
 	TileViews[2] = MakeView(Tiles, nri::BufferView::STRUCTURED_BUFFER, nri::Format::UNKNOWN, sizeof(u32));
 	IsTilesNew = true;
+	MakeResolveShaders();
+	Tint = CreateBuffer(6 * sizeof(Fvector4), sizeof(Fvector4), Usage, "Scene sky tint");
+	TintViews[0] = MakeView(Tint, nri::BufferView::STORAGE_STRUCTURED_BUFFER, nri::Format::UNKNOWN, sizeof(Fvector4));
+	TintViews[1] = MakeView(Tint, nri::BufferView::STRUCTURED_BUFFER, nri::Format::UNKNOWN, sizeof(Fvector4));
+	IsTintNew = true;
+	Occlusion = DEV->_CreateTexture(r2_RT_ssao_temp);
+	SunMask = DEV->_CreateTexture(r2_sunmask);
+	Sky[0] = DEV->_CreateTexture(r2_T_sky0);
+	Sky[1] = DEV->_CreateTexture(r2_T_sky1);
+	MirrorCube[0] = DEV->_CreateTexture(r2_RT_env_fwd);
+	MirrorCube[1] = DEV->_CreateTexture(r2_RT_env_temp);
+}
+} // namespace
+
+// The frame's switches are defines of these shaders: a recompile for new settings makes them again
+void MakeResolveShaders()
+{
+	if (!Tiles)
+	{
+		return;
+	}
+
+	for (ref_cs* Shader : { &TileShaders[0], &TileShaders[1], &ClassShaders[0], &ClassShaders[1], &ClassShaders[2], &ClassShaders[3], &GrassShader, &LightShader, &TintShader })
+	{
+		if (*Shader && std::find(Replaced.begin(), Replaced.end(), *Shader) == Replaced.end())
+		{
+			Replaced.push_back(*Shader);
+		}
+	}
+
 	ShaderExternalMap Defines;
 	Defines["TILES_RESET"] = "1";
 	TileShaders[0] = DEV->_CreateCS("common\\scene_tiles", Defines);
@@ -152,21 +185,9 @@ void CreateResolve()
 	}
 
 	GrassShader = DEV->_CreateCS("common\\scene_resolve_grass");
-
 	LightShader = DEV->_CreateCS("common\\scene_light");
 	TintShader = DEV->_CreateCS("common\\scene_sky_tint");
-	Tint = CreateBuffer(6 * sizeof(Fvector4), sizeof(Fvector4), Usage, "Scene sky tint");
-	TintViews[0] = MakeView(Tint, nri::BufferView::STORAGE_STRUCTURED_BUFFER, nri::Format::UNKNOWN, sizeof(Fvector4));
-	TintViews[1] = MakeView(Tint, nri::BufferView::STRUCTURED_BUFFER, nri::Format::UNKNOWN, sizeof(Fvector4));
-	IsTintNew = true;
-	Occlusion = DEV->_CreateTexture(r2_RT_ssao_temp);
-	SunMask = DEV->_CreateTexture(r2_sunmask);
-	Sky[0] = DEV->_CreateTexture(r2_T_sky0);
-	Sky[1] = DEV->_CreateTexture(r2_T_sky1);
-	MirrorCube[0] = DEV->_CreateTexture(r2_RT_env_fwd);
-	MirrorCube[1] = DEV->_CreateTexture(r2_RT_env_temp);
 }
-} // namespace
 
 void ReleaseResolve()
 {
@@ -196,6 +217,7 @@ void ReleaseResolve()
 		*Shader = nullptr;
 	}
 
+	Replaced.clear();
 	Occlusion = nullptr;
 	SunMask = nullptr;
 	Sky[0] = nullptr;

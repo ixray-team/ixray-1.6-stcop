@@ -16,6 +16,7 @@
 #include "../../xrUI/Widgets/UI3dStatic.h"
 #include "../../Include/xrRender/RenderVisual.h"
 #include "../Weapons/WeaponBoneVisibility.h"
+#include "../Include/xrRender/RenderVisual.h"
 
 struct SpawnManagerIconImage
 {

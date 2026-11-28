@@ -78,13 +78,20 @@ void CBlender_sslr::Compile(CBlender_Compile& C)
         C.r_End();
         break;
     case 5:
-        // r_offscreen_reflection_quality low: the map's levels boxed down in one pass
+        // r_offscreen_reflection_quality below ultra: the map's levels boxed down in one pass
         C.AddDefine("MIRROR_IBL_BOX", "1");
         C.r_ComputePass("mirror_ibl");
         C.r_dx10Texture("sky_s0", r2_T_sky0);
         C.r_dx10Texture("sky_s1", r2_T_sky1);
         C.r_dx10Texture("s_env_dist", r2_RT_env_temp);
         C.r_dx10Texture("s_env", r2_RT_env);
+        C.r_End();
+        break;
+    case 6:
+        // r_offscreen_reflection_quality high: the boxed levels convolved by GGX with few samples, each read at the level
+        // its share of the lobe covers
+        C.AddDefine("MIRROR_IBL_FILTERED", "1");
+        C.r_ComputePass("mirror_ibl");
         C.r_End();
         break;
     }

@@ -105,12 +105,20 @@ void CDetailManager::cache_ReInitialize()
 void CDetailManager::StoreSlot(Slot& S, float Kept)
 {
 	StoreScratch.clear();
+	StoreKeys.clear();
+	Fbox Box;
+	Box.invalidate();
 
 	for (const SlotPart& Part : S.G)
 	{
-		for (const auto& List : Part.items)
+		// The sphere around the root a blade is culled by on the GPU, as GrassBin::Radius
+		const bool IsDrawn = Part.id < objects.size();
+		const Fsphere Model = IsDrawn ? objects[Part.id]->bv_sphere : Fsphere{};
+		const float Radius = Model.R + _sqrt(Model.P.x * Model.P.x + Model.P.z * Model.P.z) + std::abs(Model.P.y);
+
+		for (u32 ListIdx = 0; ListIdx < 3; ++ListIdx)
 		{
-			for (const CDetail::SlotItem* Item : List)
+			for (const CDetail::SlotItem* Item : Part.items[ListIdx])
 			{
 				if (GrassLot(Item->pos) >= Kept)
 				{
@@ -118,6 +126,9 @@ void CDetailManager::StoreSlot(Slot& S, float Kept)
 				}
 
 				StoreScratch.push_back(*Item);
+				StoreKeys.push_back(IsDrawn ? Part.id * 3 + ListIdx : GrassSlotStore::Absent);
+				Box.modify(Fvector(Item->pos).sub(Radius * Item->scale));
+				Box.modify(Fvector(Item->pos).add(Radius * Item->scale));
 			}
 		}
 	}
@@ -136,7 +147,13 @@ void CDetailManager::StoreSlot(Slot& S, float Kept)
 
 	if (S.StoreCount)
 	{
-		Store.Queue(S.StoreFirst, StoreScratch.data(), Count);
+		Store.Queue(S.StoreFirst, StoreScratch.data(), StoreKeys.data(), Count, Box);
+
+		if (S.StoreListed == GrassSlotStore::Absent)
+		{
+			S.StoreListed = u32(StoredSlots.size());
+			StoredSlots.push_back(&S);
+		}
 	}
 }
 
@@ -145,6 +162,14 @@ void CDetailManager::StoreRelease(Slot& S)
 	if (S.StoreCount)
 	{
 		Store.Free(S.StoreFirst, S.StoreCount);
+	}
+
+	if (S.StoreListed != GrassSlotStore::Absent)
+	{
+		StoredSlots.back()->StoreListed = S.StoreListed;
+		StoredSlots[S.StoreListed] = StoredSlots.back();
+		StoredSlots.pop_back();
+		S.StoreListed = GrassSlotStore::Absent;
 	}
 
 	S.StoreFirst = GrassSlotStore::Absent;

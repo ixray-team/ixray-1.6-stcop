@@ -59,6 +59,7 @@ xrGameSpyServer::EConnect xrGameSpyServer::Connect(shared_str &session_name, Gam
 	EConnect res = inherited::Connect(session_name, game_descr);
 	if (res!=ErrNoError) return res;
 
+	/*
 	if ( 0 == *(game->get_option_s		(*session_name,"hname",nullptr)))
 	{
 		std::string CompName = Platform::GetCompName();
@@ -109,6 +110,7 @@ xrGameSpyServer::EConnect xrGameSpyServer::Connect(shared_str &session_name, Gam
 			CDKey_Init();
 #endif // DEBUG
 	};
+	*/
 
 	return res;
 }

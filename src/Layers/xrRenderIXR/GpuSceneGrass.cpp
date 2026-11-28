@@ -34,6 +34,7 @@
 **************************************************************************************/
 #include "stdafx.h"
 #include "GpuSceneInternal.h"
+#include "GrassSlotStore.h"
 
 namespace GpuSceneInternal
 {
@@ -45,8 +46,9 @@ constexpr u64 GrassTileBytes = SCENE_GRASS_TILES * sizeof(u32);
 constexpr u32 GrassTileSize = 32;
 // Entries of the visible list per instance the buffers hold: a near instance takes one per cluster of its mesh
 constexpr u32 GrassEntries = 2;
-// A frame sends its runs once: its shadow views cull the same ones
-const u32* GrassRunWords = nullptr;
+// A frame drains the store once, and sends its tables once: its shadow views cull the same ones
+u32 GrassDrainFrame = u32(-1);
+xr_vector<u32> GrassRunScratch;
 } // namespace
 
 nri::Descriptor* MakeSliceView(nri::Texture* Texture, u32 Slice)
@@ -215,6 +217,73 @@ u32 AddCasterPlanes(Hlsl::float4* Planes, u32 Count, const Fvector& Look)
 }
 } // namespace GpuSceneInternal
 
+// The cull's pipeline and the pools its sets and the draws' sets come from, made once
+void MakeGrassPipeline()
+{
+	if (GrassLayout)
+	{
+		return;
+	}
+
+	const nri::StageBits Compute = nri::StageBits::COMPUTE_SHADER;
+	const nri::DescriptorRangeDesc Ranges[4] = { { 0, 1, nri::DescriptorType::STRUCTURED_BUFFER, Compute }, { 0, 2, nri::DescriptorType::STORAGE_BUFFER, Compute }, { 1, 1, nri::DescriptorType::TEXTURE, Compute, nri::DescriptorRangeBits::PARTIALLY_BOUND }, { 2, 1, nri::DescriptorType::BUFFER, Compute, nri::DescriptorRangeBits::ALLOW_UPDATE_AFTER_SET } };
+
+	GrassLayout = CreateLayout(Compute, Ranges, 4);
+	GrassCullShader = DEV->_CreateCS("common\\scene_grass_cull");
+	nri::ComputePipelineDesc Desc = {};
+	Desc.pipelineLayout = GrassLayout;
+	Desc.shader = ShaderCode(GrassCullShader->sh, Compute);
+	Api.CreateComputePipeline(*GRHI->Nri->Device, Desc, GrassCullPipeline);
+
+	nri::BufferViewDesc View = {};
+	View.buffer = StreamApi.GetStreamerConstantBuffer(*Streamer);
+	View.type = nri::BufferView::CONSTANT_BUFFER;
+	View.size = (sizeof(Hlsl::SceneGrassView) + 255) & ~255u;
+	Api.CreateBufferView(View, GrassBlock);
+
+	nri::DescriptorPoolDesc PoolDesc = {};
+	PoolDesc.descriptorSetMaxNum = 32;
+	PoolDesc.structuredBufferMaxNum = 32;
+	PoolDesc.storageBufferMaxNum = 64;
+	PoolDesc.textureMaxNum = 32;
+	PoolDesc.bufferMaxNum = 32;
+	Api.CreateDescriptorPool(*GRHI->Nri->Device, PoolDesc, GrassPool);
+
+	// The sets of the draw: the scene's own tables with the frame's instances and their visible list
+	PoolDesc = {};
+	PoolDesc.descriptorSetMaxNum = 32;
+	PoolDesc.structuredBufferMaxNum = 32 * (6 + PageSlots);
+	PoolDesc.bufferMaxNum = 32 * (2 + PageSlots);
+	PoolDesc.textureMaxNum = 32;
+	Api.CreateDescriptorPool(*GRHI->Nri->Device, PoolDesc, GrassDrawPool);
+}
+
+void GpuScene::DrainGrass(GrassSlotStore& Store, u32 Frame, u32 KeyCount)
+{
+	if (GrassDrainFrame == Frame)
+	{
+		return;
+	}
+
+	GrassDrainFrame = Frame;
+	MakeGrassPipeline();
+	GrassSet& Set = Grass;
+
+	if (GrassSlotStore::Capacity > Set.Capacity)
+	{
+		// The old backend owns the queue: its flush covers the passes that read the old buffers
+		PROF_EVENT("GrassReserve");
+		GRHI->DevicePtr->Flush();
+		ReserveGrass(Set, GrassSlotStore::Capacity);
+	}
+
+	PROF_EVENT("GrassBladesUpload");
+	Store.Drain(KeyCount, [&](u32 First, const CDetail::SlotItem* Blades, u32 Count)
+	{
+		Set.Source->UpdateSubresource(Blades, Count * GrassItemSize, First * GrassItemSize);
+	});
+}
+
 bool GpuScene::DrawGrass(GfxCmdList& Cmd, u32 Frame, const GrassBin* Bins, u32 BinCount, const CFrustum& Frustum, const DepthDraw& Draw, float Reach, const GrassRuns* Runs)
 {
 	IRHISurface* Surface = Draw.IsForward ? nullptr : Draw.Target->GetSurface();
@@ -256,6 +325,9 @@ bool GpuScene::DrawGrass(GfxCmdList& Cmd, u32 Frame, const GrassBin* Bins, u32 B
 
 		Total += Item.Count;
 	}
+
+	// The stored blades are named by their places in the store
+	Total = Runs ? Runs->Store->PlaceEnd() : Total;
 
 	if (Total > SCENE_GRASS_ITEMS)
 	{
@@ -348,47 +420,14 @@ bool GpuScene::DrawGrass(GfxCmdList& Cmd, u32 Frame, const GrassBin* Bins, u32 B
 		}
 	}
 
-	if (Runs ? !Runs->Count : Reached.none())
+	if (Runs ? !Runs->Store->PlaceEnd() : Reached.none())
 	{
 		return true;
 	}
 
 	GPU_EVENT(SceneGrass);
 
-	if (!GrassLayout)
-	{
-		const nri::StageBits Compute = nri::StageBits::COMPUTE_SHADER;
-		const nri::DescriptorRangeDesc Ranges[4] = { { 0, 1, nri::DescriptorType::STRUCTURED_BUFFER, Compute }, { 0, 2, nri::DescriptorType::STORAGE_BUFFER, Compute }, { 1, 1, nri::DescriptorType::TEXTURE, Compute, nri::DescriptorRangeBits::PARTIALLY_BOUND }, { 2, 1, nri::DescriptorType::BUFFER, Compute, nri::DescriptorRangeBits::ALLOW_UPDATE_AFTER_SET } };
-
-		GrassLayout = CreateLayout(Compute, Ranges, 4);
-		GrassCullShader = DEV->_CreateCS("common\\scene_grass_cull");
-		nri::ComputePipelineDesc Desc = {};
-		Desc.pipelineLayout = GrassLayout;
-		Desc.shader = ShaderCode(GrassCullShader->sh, Compute);
-		Api.CreateComputePipeline(*GRHI->Nri->Device, Desc, GrassCullPipeline);
-
-		nri::BufferViewDesc View = {};
-		View.buffer = StreamApi.GetStreamerConstantBuffer(*Streamer);
-		View.type = nri::BufferView::CONSTANT_BUFFER;
-		View.size = (sizeof(Hlsl::SceneGrassView) + 255) & ~255u;
-		Api.CreateBufferView(View, GrassBlock);
-
-		nri::DescriptorPoolDesc PoolDesc = {};
-		PoolDesc.descriptorSetMaxNum = 32;
-		PoolDesc.structuredBufferMaxNum = 32;
-		PoolDesc.storageBufferMaxNum = 64;
-		PoolDesc.textureMaxNum = 32;
-		PoolDesc.bufferMaxNum = 32;
-		Api.CreateDescriptorPool(*GRHI->Nri->Device, PoolDesc, GrassPool);
-
-		// The sets of the draw: the scene's own tables with the frame's instances and their visible list
-		PoolDesc = {};
-		PoolDesc.descriptorSetMaxNum = 32;
-		PoolDesc.structuredBufferMaxNum = 32 * (6 + PageSlots);
-		PoolDesc.bufferMaxNum = 32 * (2 + PageSlots);
-		PoolDesc.textureMaxNum = 32;
-		Api.CreateDescriptorPool(*GRHI->Nri->Device, PoolDesc, GrassDrawPool);
-	}
+	MakeGrassPipeline();
 
 	if (std::max(Total, Runs ? GrassSlotStore::Capacity : 0u) > Set.Capacity)
 	{
@@ -400,16 +439,11 @@ bool GpuScene::DrawGrass(GfxCmdList& Cmd, u32 Frame, const GrassBin* Bins, u32 B
 
 	if (Runs)
 	{
-		// The slots' blades that came or changed since the last frame; the buffer keeps the rest
-		{
-			PROF_EVENT("GrassBladesUpload");
-			Runs->Store->Drain([&](u32 First, const CDetail::SlotItem* Blades, u32 Count)
-			{
-				Set.Source->UpdateSubresource(Blades, Count * GrassItemSize, First * GrassItemSize);
-			});
-		}
-
-		const u32 RunWords = Runs->Count + Runs->GroupCount * 5;
+		// The words of the cull: the draw of every key, a record a block of SCENE_GRASS_GROUP places (the sphere around
+		// their culling spheres, a negative radius for a block with none) and a key a place
+		const GrassSlotStore& Store = *Runs->Store;
+		const u32 RunBlocks = (Store.PlaceEnd() + SCENE_GRASS_GROUP - 1) / SCENE_GRASS_GROUP;
+		const u32 RunWords = Runs->KeyCount + RunBlocks * 5 + Store.PlaceEnd();
 
 		if (RunWords > GrassRunCapacity)
 		{
@@ -437,14 +471,29 @@ bool GpuScene::DrawGrass(GfxCmdList& Cmd, u32 Frame, const GrassBin* Bins, u32 B
 			}
 		}
 
-		if (GrassRunFrame != Frame || GrassRunWords != Runs->Words)
+		if (GrassRunFrame != Frame)
 		{
 			GrassRunFrame = Frame;
-			GrassRunWords = Runs->Words;
-			const u64 Bytes = u64(Runs->Count) * sizeof(u32);
-			u8* Mapped = static_cast<u8*>(Api.MapBuffer(*GrassRunBuffers[Frame % FrameCount], 0, u64(RunWords) * sizeof(u32)));
-			std::memcpy(Mapped, Runs->Words, Bytes);
-			std::memcpy(Mapped + Bytes, Runs->Groups, u64(Runs->GroupCount) * 5 * sizeof(u32));
+			GrassRunScratch.resize(size_t(RunBlocks) * 5);
+
+			for (u32 BlockIdx = 0; BlockIdx < RunBlocks; ++BlockIdx)
+			{
+				Fbox Box = Store.BlockBox()[BlockIdx];
+				Fsphere Sphere = { {}, -1.0f };
+
+				if (Box.is_valid())
+				{
+					Box.getsphere(Sphere.P, Sphere.R);
+				}
+
+				std::memcpy(&GrassRunScratch[size_t(BlockIdx) * 5], &Sphere, sizeof(Sphere));
+				GrassRunScratch[size_t(BlockIdx) * 5 + 4] = 0;
+			}
+
+			u32* Mapped = static_cast<u32*>(Api.MapBuffer(*GrassRunBuffers[Frame % FrameCount], 0, u64(RunWords) * sizeof(u32)));
+			std::memcpy(Mapped, Runs->KeyBins, Runs->KeyCount * sizeof(u32));
+			std::memcpy(Mapped + Runs->KeyCount, GrassRunScratch.data(), GrassRunScratch.size() * sizeof(u32));
+			std::memcpy(Mapped + Runs->KeyCount + GrassRunScratch.size(), Store.PlaceKey(), Store.PlaceEnd() * sizeof(u32));
 			Api.UnmapBuffer(*GrassRunBuffers[Frame % FrameCount]);
 		}
 
@@ -477,7 +526,7 @@ bool GpuScene::DrawGrass(GfxCmdList& Cmd, u32 Frame, const GrassBin* Bins, u32 B
 	Block.thin.set(RFrame.vCameraPosition.x, RFrame.vCameraPosition.y, RFrame.vCameraPosition.z, GrassThinStart());
 	// A shadow map reads a blade at a coarse mip, where a high reference leaves texels at the threshold that flip as it sways
 	Block.lod.set(GrassFarStart(), (Draw.IsForward ? ps_r2_def_aref_quality : std::min(ps_r2_def_aref_quality, 115.0f)) / 255.0f, 0.0f, 0.0f);
-	Block.reach.set(Reach, 1.0f / std::max(Reach * 0.15f, 1.0f), 0.0f, 0.0f);
+	Block.reach.set(Reach, 1.0f / std::max(Reach * 0.15f, 1.0f), ps_r_grass_quality == 0 ? 1.0f : 0.0f, 0.0f);
 	std::memcpy(&Block.wind, &Cmd.Constants.Read<CBDetail>(), sizeof(Block.wind));
 
 	const nri::Format Typed = nri::nriConvertDXGIFormatToNRI(Format);
@@ -496,9 +545,11 @@ bool GpuScene::DrawGrass(GfxCmdList& Cmd, u32 Frame, const GrassBin* Bins, u32 B
 	GRHI->DevicePtr->ReadExternalBuffer(Set.Source);
 
 	// A thread group a group of stored blades, or 64 instances; in rows, past the limit of a dispatch's width
-	const u32 GroupCount = Runs ? Runs->GroupCount : (Total + 63) / 64;
+	const u32 Blocks = Runs ? (Total + SCENE_GRASS_GROUP - 1) / SCENE_GRASS_GROUP : 0;
+	const u32 GroupCount = Runs ? Blocks : (Total + 63) / 64;
 	const u32 Across = std::clamp(GroupCount, 1u, 4096u);
-	Block.groups = { Runs ? Runs->Count : 0u, Runs ? Runs->GroupCount : 0u, Across, 0u };
+	// Stored blades: the blocks' records after the keys' draws, a key a place after the records
+	Block.groups = { Runs ? Runs->KeyCount : 0u, Blocks, Across, Runs ? Runs->KeyCount + Blocks * 5 : 0u };
 	const nri::DispatchDesc Groups = { Across, (GroupCount + Across - 1) / Across, 1 };
 
 	// One pass: the instances are culled into entries of a visible list, one per cluster, and one draw takes them
@@ -535,7 +586,13 @@ bool GpuScene::DrawGrass(GfxCmdList& Cmd, u32 Frame, const GrassBin* Bins, u32 B
 		nri::SetRootDescriptorDesc Main = {};
 		Main.rootDescriptorIndex = 1;
 		Main.descriptor = ViewBlock;
-		Main.offset = ForwardViewOffset;
+		// The pyramid is this frame's: tested with the view the frame before built it with, blades fell where that camera
+		// saw them and patches went out while the camera turned or moved
+		Hlsl::SceneView Seen = ForwardView;
+		Fmatrix Built;
+		HizBuilt(Built, Seen.hiz, Seen.hiz_depth, Seen.hiz_size);
+		Seen.view = Built;
+		Main.offset = StreamApi.StreamConstantData(*Streamer, &Seen, sizeof(Seen));
 		Api.CmdSetRootDescriptor(Commands, Main);
 	}
 

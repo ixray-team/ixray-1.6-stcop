@@ -564,9 +564,12 @@ void dxRenderDeviceRender::EndScene(bool IsBuilt)
 		GPU_EVENT(GAMMA_APPLY);
 		RImplementation.Target->PhaseGammaApply(Cmd);
 	}
-	RImplementation.NriPasses.EndFrame();
-	RImplementation.Dynamic.EndFrame();
-	RImplementation.Scene.EndFrame();
+	{
+		GPU_EVENT(FrameEnd);
+		RImplementation.NriPasses.EndFrame();
+		RImplementation.Dynamic.EndFrame();
+		RImplementation.Scene.EndFrame();
+	}
 
 	Cmd.OnFrameEnd();
 	{
@@ -577,6 +580,7 @@ void dxRenderDeviceRender::EndScene(bool IsBuilt)
 #if defined(DEBUG_DRAW) && defined(IXR_WINDOWS)
 	{
 		PROF_EVENT("ImGui EndRender");
+		GPU_EVENT(ImGui);
 		CImGuiManager& MyImGui = CImGuiManager::Instance();
 
 		if (!IsBuilt)

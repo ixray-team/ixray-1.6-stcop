@@ -42,6 +42,12 @@ void	CBlender_combine::Compile(CBlender_Compile& C)
 		C.r_End();
 		break;
 	}
+	case 4:
+		// Low shading quality's whole frame after the scene (CRenderTarget::phase_post)
+		C.r_Pass("stub_fullscreen_triangle", "combine_plain", false, false, false);
+		C.r_dx10Texture("s_image", r2_RT_generic0);
+		C.r_End();
+		break;
 	case 3:
 		C.r_Pass("pfx_volumetric_light", "pfx_volumetric_light", false, false, false, true, D3DBLEND_ONE, D3DBLEND_ONE);
 		

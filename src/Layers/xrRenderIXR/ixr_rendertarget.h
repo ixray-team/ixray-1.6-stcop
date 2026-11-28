@@ -247,6 +247,7 @@ public:
 	ref_rtc						rt_Reflection_temp;
 	ref_rt						rt_Reflection_forward;
 	ref_rt						rt_Reflection_history;
+	ref_rt						rt_Reflection_box;
 	ref_rt						rt_Depth;
 	
 	ref_rt						rt_water_probe_prev;

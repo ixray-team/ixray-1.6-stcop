@@ -61,10 +61,12 @@ void CBlender_Compile::CreatePassShaders()
     const bool IsSwaying = !strncmp(pass_vs, "tree_w", 6);
     const bool IsStill = !strncmp(pass_vs, "tree_s", 6);
     const bool IsUnlit = !xr_strcmp(pass_ps, "r1_selflight");
+    // A painted level mark keeps its own shaders, which lift it off its wall, but is lit by its vertices as these are
+    const bool IsMark = !xr_strcmp(pass_vs, "r1_wmark");
 
     if (!pass_compute)
     {
-        dest.Features |= (IsVertexLit ? MaterialFeature::VertexLit : 0u) | (IsSwaying || IsStill ? MaterialFeature::Placed : 0u) | (IsStill ? MaterialFeature::Still : 0u) | (IsUnlit ? MaterialFeature::Unlit : 0u);
+        dest.Features |= (IsVertexLit || IsMark ? MaterialFeature::VertexLit : 0u) | (IsSwaying || IsStill ? MaterialFeature::Placed : 0u) | (IsStill ? MaterialFeature::Still : 0u) | (IsUnlit ? MaterialFeature::Unlit : 0u);
     }
 
     // A cluster of that frame reads all of it, and what its material's maps are, from the material's record

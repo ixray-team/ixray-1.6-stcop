@@ -980,6 +980,11 @@ public:
 		if(0 == R) {
 			// possibly in shared directory or somewhere else - open directly
 			R = FS.r_open(_game_shaders_, pFileName);
+		}
+		// An addon's shader names the engine's headers as they were before they moved into common\ (common.hlsli)
+		if (0 == R) {
+			xr_strconcat(pname, "common\\", pFileName);
+			R = FS.r_open(_game_shaders_, pname);
 			if(0 == R) {
 				return E_FAIL;
 			}

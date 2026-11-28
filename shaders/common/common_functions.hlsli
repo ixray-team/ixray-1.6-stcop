@@ -24,14 +24,22 @@ float Contrast(float Input, float ContrastPower)
 	#define LinearToGamma(x) abs(x)
 #endif
 
-// What a pass writes to the scene of a gamma colour, and back: the scene holds linear light in the frame that lights
-// by itself and in the forward level frame above low shading quality, whose light model leaves the two above undone
-#if !defined(USE_LEGACY_LIGHT) || defined(USE_LINEAR_SCENE)
+// What a pass writes to the scene of a gamma colour, and back: the scene holds linear light above low shading quality
+// whatever the light model; at low it holds gamma, and the sky of a PBR pack decoded there came out dark and deep blue
+#ifdef USE_LINEAR_SCENE
 	#define SceneFromGamma(x) pow(abs(x), SRGB_GAMMA)
 	#define SceneToGamma(x) pow(abs(x), rcp(SRGB_GAMMA))
 #else
 	#define SceneFromGamma(x) abs(x)
 	#define SceneToGamma(x) abs(x)
+#endif
+
+// What a 3D icon writes of a gamma colour: its interface target holds linear light but under the old light model at
+// low shading quality (ui\ui_base.hlsl)
+#if !defined(USE_LEGACY_LIGHT) || defined(USE_LINEAR_SCENE)
+	#define IconFromGamma(x) pow(abs(x), SRGB_GAMMA)
+#else
+	#define IconFromGamma(x) abs(x)
 #endif
 
 // What the tone curve's output still needs for the display, and back: the encoding tonemap() leaves undone in the

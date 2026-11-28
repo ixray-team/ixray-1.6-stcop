@@ -183,7 +183,8 @@ float4 resolve_map(uint tail, uint head, uint info, float2 uv, float2 uv_dx, flo
 {
     // One over two to the power of each repeat shift, made as the bits of the float
     float2 scale = asfloat((127u - uint2(info & 15u, (info >> 4) & 15u)) << 23u);
-    return resolve_slice(head != SCENE_TEXTURE_ABSENT ? head : tail, uv * scale, uv_dx * scale, uv_dy * scale);
+    float reach = scene_texture_reach(info, uv_dx * scale, uv_dy * scale);
+    return resolve_slice(head != SCENE_TEXTURE_ABSENT ? head : tail, uv * scale, uv_dx * scale * reach, uv_dy * scale * reach);
 }
 
 #define RESOLVE_MAP(material_idx, name, uv, uv_dx, uv_dy) resolve_map(g_materials[material_idx].name, g_materials[material_idx].name##_head, g_materials[material_idx].name##_info, uv, uv_dx, uv_dy)
@@ -238,6 +239,7 @@ float2 resolve_shift_uv(uint3 height_map, uint channel, bool is_pbr, float2 uv, 
         float2 repeat = asfloat((127u - uint2(height_map.z & 15u, (height_map.z >> 4) & 15u)) << 23u);
         float2 axes = float2(dot(uv_dx * repeat, uv_dx * repeat), dot(uv_dy * repeat, uv_dy * repeat));
         float grain = sqrt(max(min(axes.x, axes.y), max(axes.x, axes.y) * (1.0f / 256.0f)));
+        grain *= scene_texture_reach(height_map.z, float2(grain, 0.0f), float2(0.0f, grain));
         uint slice = height_map.y != SCENE_TEXTURE_ABSENT && grain * SCENE_TEXTURE_TAIL < 1.0f ? height_map.y : height_map.x;
 
         [loop] while (layer < surface) {
@@ -609,5 +611,7 @@ void main(uint3 group_id : SV_GroupID, uint3 inside : SV_GroupThreadID)
     float pattern = frac(52.9829189f * frac(dot(float2(pixel) + 0.5f, float2(0.06711056f, 0.00583715f))));
     surface.hemi = hemi;
     g_surface[pixel] = scene_surface_pack(surface, pattern - 0.5f);
-    g_thin[pixel] = thin_pack(normalize(mul((float3x3)m_V, thin_normal)), sky_reach + (pattern - 0.5f) / 15.0f, thin_roughness, 0u, has_bump, false, pattern);
+    // A cut-out leaf of the old maps mirrors nothing: its cards are flat, so its roughness is never widened by the
+    // needles' turn across a pixel, and at a graze every fir mirrored the sky white
+    g_thin[pixel] = thin_pack(normalize(mul((float3x3)m_V, thin_normal)), sky_reach + (pattern - 0.5f) / 15.0f, thin_roughness, (kind & SCENE_MATERIAL_WINDOW) != 0u ? THIN_ID_WINDOW : 0u, has_bump && (is_pbr || surface.material_class != SceneClass_Foliage), false, pattern);
 }

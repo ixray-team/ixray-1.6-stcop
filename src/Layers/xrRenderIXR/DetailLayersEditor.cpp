@@ -1500,7 +1500,7 @@ static void dv_tab_generic(CDetailManager* D, bool& dirty)
 			SetDetailRadius(ps_r__detail_radius);
 			if (RImplementation.GraphMain.b_loaded && (dm_current_size != dm_size))
 			{
-				Device.DetailsTask.wait();
+				D->WaitTask();
 				D->cache_ReInitialize();
 			}
 			else

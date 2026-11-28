@@ -444,10 +444,16 @@ CRenderTarget::CRenderTarget()
 			// The cube as the octahedral map the mirrors out of the depth read, a level prefiltered for each roughness
 			rt_Reflection_forward.create(r2_RT_env_fwd, RefSize, RefSize, ERHI_FORMAT::R16G16B16A16_FLOAT, 1, CRT::CRTCreationFlags(CRT::USE_UAV_FLAG | CRT::MIPPED_RT_FLAG));
 
-			// From medium the faces are jittered and the map's sharpest level settles over frames in this
-			if (ps_r_offscreen_reflection_quality >= 2)
+			// At ultra the levels are prefiltered by GGX, the faces jittered and the map's sharpest level settles over
+			// frames in this; below it the levels are boxed down
+			if (ps_r_offscreen_reflection_quality >= 4)
 			{
 				rt_Reflection_history.create(r2_RT_env_history, RefSize, RefSize, ERHI_FORMAT::R16G16B16A16_FLOAT, 1, CRT::USE_UAV_FLAG);
+			}
+			// At high the levels are boxed down in this and convolved by GGX into the map with few samples
+			else if (ps_r_offscreen_reflection_quality == 3)
+			{
+				rt_Reflection_box.create(r2_RT_env_box, RefSize, RefSize, ERHI_FORMAT::R16G16B16A16_FLOAT, 1, CRT::CRTCreationFlags(CRT::USE_UAV_FLAG | CRT::MIPPED_RT_FLAG));
 			}
 
 			rt_water_probe_prev.create(r2_RT_water_probe_prev, s_dwWidth, s_dwHeight, ERHI_FORMAT::R16G16B16A16_FLOAT);
@@ -784,7 +790,7 @@ CRenderTarget::CRenderTarget()
 
 	CRT::MarkViewSized = false;
 
-	for (const ref_rt* Fixed : { &rt_LUM_A, &rt_LUM_B, &rt_LUM_C, &rt_LUM_D, &rt_dof_focus, &rt_dof_focus_prev, &rt_Depth, &rt_Reflection_forward, &rt_Reflection_history })
+	for (const ref_rt* Fixed : { &rt_LUM_A, &rt_LUM_B, &rt_LUM_C, &rt_LUM_D, &rt_dof_focus, &rt_dof_focus_prev, &rt_Depth, &rt_Reflection_forward, &rt_Reflection_history, &rt_Reflection_box })
 	{
 		if (*Fixed)
 		{

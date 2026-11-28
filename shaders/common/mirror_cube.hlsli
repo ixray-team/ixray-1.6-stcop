@@ -62,12 +62,13 @@ float mirror_noise(float2 pixel)
     return frac(52.9829189f * frac(dot(pixel, float2(0.06711056f, 0.00583715f))));
 }
 
-// returns how far the cube holds a surface in the direction of this point of its space, squared, between its texels:
-// read a texel at a time, whether a ray met a surface or passed it changed a texel at a time, and every edge the mirror
-// showed, a roof against the sky most of all, came out in the steps of the cube's faces enlarged
+// returns how far the cube holds a surface in the direction of this point of its space, squared: the nearest of the
+// four texels around it. Blended between them, a thin edge (a pillar beside a window) was met or passed by where the
+// cube's middle stood within a texel, and as the eye moved and the middle with it the mirrored edge changed its width
 float mirror_cube_reach(float3 point_probe)
 {
-    float reach = s_mirror_cube_dist.SampleLevel(smp_rtlinear, point_probe, 0.0f).x;
+    float4 around = s_mirror_cube_dist.GatherRed(smp_rtlinear, point_probe);
+    float reach = min(min(around.x, around.y), min(around.z, around.w));
     return reach * reach;
 }
 
@@ -82,8 +83,9 @@ float mirror_cube_reach(float3 point_probe)
 float4 mirror_cube_at_eye(float3 along, float roughness, out float open);
 
 // start: how far along the ray the march begins (where a screen trace left it); hit: how far along the ray it met a
-// surface, -1 where it met none
-float4 mirror_cube_from(float3 origin, float3 along, float start, float noise, float lod, out float open, out float hit)
+// surface, -1 where it met none. spread: how wide the ray's cone grows a metre along it: the colour is read at the level
+// that cone covers where the ray ends, as the cube's middle sees it, 0 for none (a pass that filters its own)
+float4 mirror_cube_from(float3 origin, float3 along, float start, float noise, float lod, float spread, out float open, out float hit)
 {
     hit = -1.0f;
 #ifndef USE_OFFSCREEN_MARCH
@@ -106,6 +108,9 @@ float4 mirror_cube_from(float3 origin, float3 along, float start, float noise, f
     float found_sq = 0.0f;
     float farthest = 0.0f;
     float was = 0.0f;
+    // How far the ray has run behind what the cube holds, from its first step there, and where that run began
+    float hidden = 0.0f;
+    float3 behind = origin;
     bool is_valid = false;
     bool is_hit = false;
     [loop]
@@ -149,6 +154,22 @@ float4 mirror_cube_from(float3 origin, float3 along, float start, float noise, f
                 break;
             }
         }
+        // Behind what the cube holds for more than a wall's thickness the ray is inside something the cube cannot see (a
+        // room, with the cube's middle outside), and where it came out over the roof the march took the sky for open: a
+        // room's walls mirrored the whole sky in bright specks. What it reaches there is unknown, and it takes what it went
+        // behind as a hit, at the hits' own level: filled with the sky or a blur, the rays a window's opening swallowed drew
+        // its frames on a van's side in a mask of hits and misses. Window glass and rooms mirror no cube (scene_light,
+        // sslr_render). A pole it passes is one step behind
+        behind = past > 0.0f && was <= 0.0f ? found : behind;
+        hidden = past > 0.0f && was > 0.0f ? hidden + at - before : 0.0f;
+        [branch]
+        if (hidden > 1.0f + 0.05f * at) {
+            found = behind;
+            found_sq = mirror_cube_reach(behind);
+            hit = length(behind - origin);
+            is_hit = true;
+            break;
+        }
         was = past;
     }
     [branch]
@@ -156,16 +177,25 @@ float4 mirror_cube_from(float3 origin, float3 along, float start, float noise, f
         return 0.0f;
     }
     float share = is_hit ? 1.0f : 1.0f - saturate(2.5f * sqrt(farthest) * fog_params.w + fog_params.x);
-    open = 1.0f - share;
     float fog = saturate(sqrt(found_sq) * fog_params.w + fog_params.x);
-    float4 held = s_mirror_cube.SampleLevel(smp_linear, mirror_oct(found), lod);
+    float2 size;
+    s_mirror_cube.GetDimensions(size.x, size.y);
+    // A texel of the map's first level is about 3.5 / its size across, as its middle sees it
+    float cone = spread * length(found - origin) * rsqrt(max(dot(found, found), 1e-4f)) * size.x * (1.0f / 3.5f);
+    float4 held = s_mirror_cube.SampleLevel(smp_linear, mirror_oct(found), max(lod, log2(max(cone, 1.0f))));
+    // A ray with a cone takes what of the cube's surfaces its cone covers where it ends, met or escaped: one ray a pixel
+    // either met a wall or went to the sky, and a rough door mirrored the edge between them as a hard line
+    share = spread > 0.0f ? 1.0f : share;
+    open = 1.0f - share * held.a;
     return float4(min(held.rgb / max(held.a, 1e-4f), 20.0f), share * (1.0f - fog * fog) * held.a);
 }
 
-float4 mirror_cube(float3 origin, float3 along, float noise, float lod, out float open)
+// The march from a point, blurred by the cone of a ray of this roughness: one sharp ray a pixel, a rough sheet of metal
+// mirrored the sky and the walls in white specks the screen's filtered reflections do not have
+float4 mirror_cube(float3 origin, float3 along, float noise, float roughness, out float open)
 {
     float hit;
-    return mirror_cube_from(origin, along, 0.0f, noise, lod, open, hit);
+    return mirror_cube_from(origin, along, 0.0f, noise, roughness * MIRROR_IBL_LAST, 0.02f + roughness, open, hit);
 }
 
 // returns what the cube shows along a ray from the eye, which is what it holds there, at the level of the map filtered

@@ -220,7 +220,8 @@ function load_dialog:OnListItemClicked()
 
 	local r = self.picture:GetTextureRect()
 	if file_exist(item_text .. ".dds") then
-		self.picture:InitTexture(item_text)
+		-- by its path: a save named as a texture of the interface (artefact) showed that texture
+		self.picture:InitTexture(getFS():update_path("$game_saves$", item_text))
 	else
 		self.picture:InitTexture("ui\\ui_noise")
 	end

@@ -45,7 +45,7 @@ grass_vertex grass_pull(SceneGrassBin bin, uint entry, uint vertex_idx, SceneGra
 
     float3x3 turn = QuaternionToMatrix(float4(item.quat, sqrt(max(0.0f, 1.0f - dot(item.quat, item.quat)))));
     // A copy of a far blade's clump stands beside the blade, turned its own way, on the ground the blade is turned to
-    uint copy = (entry >> 20u) & 15u;
+    uint copy = (entry >> SCENE_GRASS_STORE_BITS) & 7u;
     float3 beside = 0.0f;
 
     [branch] if (copy != 0u) {

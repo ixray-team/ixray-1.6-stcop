@@ -89,11 +89,16 @@ bool HizOfFrameBefore(Fmatrix& View, Fvector4& Scale, Fvector4& Depth, Fvector4&
 		return false;
 	}
 
+	HizBuilt(View, Scale, Depth, Size);
+	return true;
+}
+
+void HizBuilt(Fmatrix& View, Fvector4& Scale, Fvector4& Depth, Fvector4& Size)
+{
 	View = HizView;
 	Scale.set(HizProject._11, HizProject._22, -HizProject._43 / HizProject._33, 0.0f);
 	Depth.set(HizProject._33, HizProject._43, 0.0f, 0.0f);
 	Size.set(float(HizWidth), float(HizHeight), float(HizLevels.empty() ? 0 : HizLevels.size() - 1), 0.0f);
-	return true;
 }
 
 namespace
@@ -545,7 +550,7 @@ void GpuScene::Dispatch(const Hlsl::SceneView& Block)
 	}
 
 	const CullBlocks Blocks = StreamCull(Block);
-	ForwardViewOffset = (Block.counts.y & SCENE_VIEW_SEEN) ? Blocks.Range : ForwardViewOffset;
+	ForwardView = (Block.counts.y & SCENE_VIEW_SEEN) ? Block : ForwardView;
 	ViewOffset = Blocks.Bands[Blocks.BandCount - 1];
 
 	nri::CommandBuffer& Commands = *BeginNriCommands(nullptr, 0, nullptr, 0, nullptr);

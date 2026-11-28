@@ -697,7 +697,8 @@ void CRender::CollectForwardLevel()
 
 	TakeWeatherEffects();
 
-	if (g_RenderFeatures.SpriteGlows && L_Glows)
+	// The lamps' glow sprites are drawn at the minimal preset only
+	if (g_RenderFeatures.SpriteGlows && L_Glows && ps_r_shading_quality == 0)
 	{
 		L_Glows->Collect();
 	}
@@ -1142,7 +1143,7 @@ void CRender::RenderForwardLevel(GfxCmdList& Cmd)
 		Scene.DrawSorted(Cmd, GraphMain, &Target->rt_Generic_0->pRT, 1, RDepth, false, true);
 	}
 
-	if (g_RenderFeatures.SpriteGlows && L_Glows)
+	if (g_RenderFeatures.SpriteGlows && L_Glows && ps_r_shading_quality == 0)
 	{
 		GPU_EVENT(SpriteGlows);
 		L_Glows->Render(Cmd);

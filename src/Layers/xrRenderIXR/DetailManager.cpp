@@ -87,14 +87,8 @@ void CDetailManager::cache_Free()
 	unpacked_slots.shrink_to_fit();
 	items_pool.clear();
 	Store.Reset();
-
-	for (u32 Key = 0; Key < 2; ++Key)
-	{
-		StoredChunks[Key].clear();
-		StoredGroups[Key].clear();
-		StoredTotals[Key].clear();
-		IsStoredResult[Key] = false;
-	}
+	StoredSlots.clear();
+	IsStoreFullTold = false;
 
 	for (CDetail* D : objects)
 	{
@@ -213,7 +207,7 @@ void CDetailManager::Load()
 
 void CDetailManager::Unload		()
 {
-	Device.DetailsTask.wait();
+	Worker.Wait();
 	hw_Unload();
 
 	for (CDetail* dt : objects)
@@ -227,6 +221,26 @@ void CDetailManager::Unload		()
 }
 
 #include "../../xrEngine/xr_ioc_cmd.h"
+#if defined(_MSC_VER) && !defined(__clang__)
+#include <xmmintrin.h>
+#endif
+
+namespace
+{
+// Asks for a slot's first lines a few slots ahead of the one the task works on
+void SlotPrefetch(const void* At)
+{
+	for (u32 Line = 0; Line < 3; ++Line)
+	{
+#if defined(_MSC_VER) && !defined(__clang__)
+		_mm_prefetch(static_cast<const char*>(At) + Line * 64, _MM_HINT_T0);
+#else
+		__builtin_prefetch(static_cast<const char*>(At) + Line * 64);
+#endif
+	}
+}
+} // namespace
+
 // What a frame's views of the grass share, made by the first of them: the lists the worker has finished, the wind
 bool CDetailManager::Prepare()
 {
@@ -250,17 +264,22 @@ bool CDetailManager::Prepare()
 	// of m_items[render_key]. wait() keeps the worker idle while we rebuild.
 	if (ConsumeCacheRebuildRequest())
 	{
-		Device.DetailsTask.wait();
+		Worker.Wait();
 		cache_ReInitialize();
 	}
 
 	in_outdoor = RImplementation.SectorsCount() <= 1 || (RImplementation.pOutdoorSector && RImplementation.GraphMain.PortalTraverser.IsVisited(RImplementation.pOutdoorSector->index));
 	}
 
-	if(in_outdoor && task_finished.load())
+	// The lists the task has handed over, then a task for the next ones once the thread is free and they are taken
+	if (in_outdoor && ListsReady.load())
 	{
-		task_finished.store(false);
+		ListsReady.store(false);
 		std::swap(render_key, calc_key);
+	}
+
+	if (in_outdoor && !ListsReady.load() && (EditorMode || Worker.Finish() || Worker.IsIdle()))
+	{
 		Fvector cam_pos = RFrame.vCameraPosition;
 
 		// The grass ends where the fog or the far plane hides it when that comes before r_grass_distance: a bound of
@@ -268,15 +287,18 @@ bool CDetailManager::Prepare()
 		const CEnvDescriptorMixer& Env = RFrame.Env();
 		Reach = std::min({ dm_fade, Env.fog_distance, EditorMode ? dm_fade : Env.far_plane });
 
-		// The lists are drawn a frame or more after the eye they were made for: wider than the view, so that a turn
-		// does not show the slots they left out
-		Fmatrix mProject, mFullTransform;
-		mProject.build_projection(deg2rad(std::min(RFrame.fFOV * 1.3f, 150.0f)), RFrame.fASPECT, RFrame.fViewportNear, Reach);
-		mFullTransform.mul(mProject, RFrame.mView);
+		// What a task stores is culled by frames a few after the eye it was made for: twice the view and by twice the turn
+		// since the last task, from twice as far back as the eye has moved since, so that a fast turn or strafe finds the
+		// slots stored at the edge it goes toward
+		const float Turned = rad2deg(acosf(std::clamp(RFrame.vCameraDirection.dotproduct(ListLook), -1.0f, 1.0f)));
+		const float Moved = std::min(cam_pos.distance_to(ListEye), 8.0f);
+		ListEye = cam_pos;
+		ListLook = RFrame.vCameraDirection;
+		Fmatrix mProject, mFullTransform, mBack = RFrame.mView;
+		mBack._43 += 2.0f * Moved;
+		mProject.build_projection(deg2rad(std::min(RFrame.fFOV * 2.0f + 4.0f * Turned, 150.0f)), RFrame.fASPECT, RFrame.fViewportNear, Reach + 2.0f * Moved);
+		mFullTransform.mul(mProject, mBack);
 		CFrustum View; View.CreateFromMatrix(mFullTransform, FRUSTUM_P_LRTB + FRUSTUM_P_FAR);
-		// The occlusion buffer's own view: a box past its edge is tested on its border texels, and what stands there hid
-		// the slots a turn brings in
-		CFrustum Seen; Seen.CreateFromMatrix(RFrame.mFullTransform, FRUSTUM_P_LRTB);
 
 		auto UpdateTask = [=, this]()
 			{
@@ -285,7 +307,7 @@ bool CDetailManager::Prepare()
 					if (!dtFS) return;
 					if (!psDeviceFlags.is(rsDetails)) return;
 				}
-				Store.BeginTask();
+				PROF_EVENT("Details task");
 				++StoreTask;
 				cache_Update(cam_pos);
 
@@ -303,15 +325,8 @@ bool CDetailManager::Prepare()
 				}
 
 				const bool IsThinned = !EditorMode;
-				// The frame takes runs of the slots' stored blades: nothing is copied for it
+				// The frame culls the slots' stored blades on the GPU with its own camera: the task only settles what is stored
 				const bool IsStored = IsThinned && RImplementation.Scene.HasForwardGrass();
-				xr_vector<u32>& Chunks = StoredChunks[calc_key];
-				xr_vector<u32>& Totals = StoredTotals[calc_key];
-				xr_vector<u32>& Groups = StoredGroups[calc_key];
-				Chunks.clear();
-				Groups.clear();
-				Totals.assign(objects.size() * 3, 0);
-				IsStoredResult[calc_key] = IsStored;
 
 				{
 					PROF_EVENT("UpdateVisible");
@@ -335,131 +350,155 @@ bool CDetailManager::Prepare()
 					xr_vector<ShownSlot>& Shown = StoreShownSlots;
 					Shown.clear();
 
-					// Nearest first: when the store is full, the farthest slots wait
-					for (const u32 index : SlideOrder)
 					{
-						u32 _mz = index / dm_slide_window_line;
-						u32 _mx = index % dm_slide_window_line;
-						SlideSlot& MS = slide_window[_mz][_mx];
-						if (MS.empty)
-							continue;
-
-						// The grass around the eye is in the lists whatever the view and the occlusion of the last frame
-						// say: the GPU culls its blades by this frame's
-						constexpr float AllAround = 16.0f;
-						const bool IsAround = cam_pos.distance_to_sqr(MS.vis.sphere.P) < _sqr(MS.vis.sphere.R + AllAround);
-						const auto IsHidden = [&](vis_data& Vis)
+						PROF_EVENT("Slots");
+						// Nearest first: when the store is full, the farthest slots wait
+						for (size_t OrderIdx = 0; OrderIdx < SlideOrder.size(); ++OrderIdx)
 						{
-							u32 SeenMask = 0xff;
-							return !EditorMode && !IsAround && Seen.testSAABB(Vis.sphere.P, Vis.sphere.R, Vis.box.data(), SeenMask) == fcvFully && !HOM.visible(Vis);
-						};
-						u32 mask = 0xff;
-						u32 res = IsAround ? u32(fcvFully) : View.testSAABB(MS.vis.sphere.P, MS.vis.sphere.R, MS.vis.box.data(), mask);
-						if (fcvNone == res)
-							continue;
-						if (IsHidden(MS.vis))
-							continue;
-						for (u32 _i = 0; _i < dm_cache_count; _i++)
-						{
-							Slot** slots = MS.slots[_i];
-							Slot* S = *slots;
-
-							if (S->empty || S->type == stPending)
-								continue;
-
-							if (fcvPartial == res)
+							// The window's cell eight ahead, and the slots of the one four ahead
+							if (OrderIdx + 8 < SlideOrder.size())
 							{
-								u32 _mask = mask;
-								u32 _res = View.testSAABB(S->vis.sphere.P, S->vis.sphere.R, S->vis.box.data(), _mask);
-								if (fcvNone == _res)
-									continue;
-							}
-							if (IsHidden(S->vis))
-								continue;
-							float dist_sq = cam_pos.distance_to_sqr(S->vis.sphere.P);
-							float alpha = (dist_sq < fade_start) ? 0.f : (dist_sq - fade_start) / fade_range;
-							float dist_sq_rcp = 1.f / dist_sq;
-							const float Near = std::max(_sqrt(dist_sq) - S->vis.sphere.R, 0.0f);
-							const float KeptMost = IsThinned ? GrassKept(Near * Near) : 2.0f;
-
-							float R = S->vis.sphere.R;
-							float Rq_drcp = R * R * dist_sq_rcp;
-
-							float scale = (R*0.8f)*(1.f - alpha);
-							float ssa = scale * scale * Rq_drcp;
-
-							// A game slot keeps its blades' wind at any distance: one that stopped swaying at once jumped
-							u32 ssa_vis_id = 1;
-							if (!IsThinned && (ssa <= r_ssaCHEAP || ssa < ssa_D))
-							{
-								ssa_vis_id = 0;
+								const u32 Ahead = SlideOrder[OrderIdx + 8];
+								SlotPrefetch(&slide_window[Ahead / dm_slide_window_line][Ahead % dm_slide_window_line]);
 							}
 
-							if (IsStored)
+							if (OrderIdx + 4 < SlideOrder.size())
 							{
-								// Stored with room to come nearer; again when it has come nearer than that, or gone far enough to
-								// give most of its place back. Past a slot the store had no place for, nothing is stored
-								S->StoreShown = StoreTask;
+								const u32 Ahead = SlideOrder[OrderIdx + 4];
+								const SlideSlot& Near = slide_window[Ahead / dm_slide_window_line][Ahead % dm_slide_window_line];
 
-								if (!IsStoreFull && (KeptMost > S->StoreKept || KeptMost < S->StoreKept * 0.25f))
+								for (u32 Each = 0; Each < dm_cache_count && !Near.empty; ++Each)
 								{
-									StoreSlot(*S, std::min(KeptMost * 1.5f, 1.0f));
+									SlotPrefetch(*Near.slots[Each]);
+								}
+							}
 
-									if (S->StoreKept == 0.0f)
-									{
-										IsStoreFull = true;
-										Wanted = S->StoreWanted;
-										Missed = Shown.size();
-									}
+							const u32 index = SlideOrder[OrderIdx];
+							u32 _mz = index / dm_slide_window_line;
+							u32 _mx = index % dm_slide_window_line;
+							SlideSlot& MS = slide_window[_mz][_mx];
+							if (MS.empty)
+								continue;
+
+							// The grass around the eye is stored whatever the view says, and so is what a turn can bring in soon.
+							// Nothing is left out as hidden: the GPU culls the blades by this frame's camera and depth
+							constexpr float AllAround = 40.0f;
+							const bool IsAround = cam_pos.distance_to_sqr(MS.vis.sphere.P) < _sqr(MS.vis.sphere.R + AllAround);
+							u32 mask = 0xff;
+							u32 res = IsAround ? u32(fcvFully) : View.testSAABB(MS.vis.sphere.P, MS.vis.sphere.R, MS.vis.box.data(), mask);
+							if (fcvNone == res)
+								continue;
+							for (u32 _i = 0; _i < dm_cache_count; _i++)
+							{
+								Slot** slots = MS.slots[_i];
+								Slot* S = *slots;
+
+								if (S->empty || S->type == stPending)
+									continue;
+
+								if (fcvPartial == res)
+								{
+									u32 _mask = mask;
+									u32 _res = View.testSAABB(S->vis.sphere.P, S->vis.sphere.R, S->vis.box.data(), _mask);
+									if (fcvNone == _res)
+										continue;
+								}
+								float dist_sq = cam_pos.distance_to_sqr(S->vis.sphere.P);
+								float alpha = (dist_sq < fade_start) ? 0.f : (dist_sq - fade_start) / fade_range;
+								float dist_sq_rcp = 1.f / dist_sq;
+								const float Near = std::max(_sqrt(dist_sq) - S->vis.sphere.R, 0.0f);
+								const float KeptMost = IsThinned ? GrassKept(Near * Near) : 2.0f;
+
+								float R = S->vis.sphere.R;
+								float Rq_drcp = R * R * dist_sq_rcp;
+
+								float scale = (R*0.8f)*(1.f - alpha);
+								float ssa = scale * scale * Rq_drcp;
+
+								// A game slot keeps its blades' wind at any distance: one that stopped swaying at once jumped
+								u32 ssa_vis_id = 1;
+								if (!IsThinned && (ssa <= r_ssaCHEAP || ssa < ssa_D))
+								{
+									ssa_vis_id = 0;
 								}
 
-								Shown.push_back({ S, KeptMost, ssa_vis_id, (_mz / 4) * ((dm_slide_window_line + 3) / 4) + _mx / 4 });
-								continue;
-							}
-
-							for (int sp_id = 0; sp_id < dm_obj_in_slot; sp_id++)
-							{
-								SlotPart& sp = S->G[sp_id];
-
-								if (sp.id >= objects.size())
+								if (IsStored)
 								{
-									continue;
-								}
-								CDetail& D = *objects[sp.id];
-								auto& ditems = D.m_items[calc_key];
-								auto& items = sp.items;
-								for (u32 i = 0; i < 3; ++i)
-								{
-									auto& List = ditems[ssa_vis_id ? i : 0];
+									// Stored with room to come nearer; again when it has come nearer than that, or gone far enough to
+									// give most of its place back. Past a slot the store had no place for, nothing is stored
+									S->StoreShown = StoreTask;
 
-									for (CDetail::SlotItem* Item : items[i])
+									if (!IsStoreFull && (KeptMost > S->StoreKept || KeptMost < S->StoreKept * 0.25f))
 									{
-										const float Lot = GrassLot(Item->pos);
-										if (Lot >= KeptMost)
+										StoreSlot(*S, std::min(KeptMost * 1.5f, 1.0f));
+
+										if (S->StoreKept == 0.0f)
 										{
-											break;
+											IsStoreFull = true;
+											Wanted = S->StoreWanted;
+											Missed = Shown.size();
 										}
+									}
 
-										if (!IsThinned || Lot < GrassKept(Item->pos.distance_to_sqr(cam_pos)))
+									Shown.push_back({ S, KeptMost });
+									continue;
+								}
+
+								for (int sp_id = 0; sp_id < dm_obj_in_slot; sp_id++)
+								{
+									SlotPart& sp = S->G[sp_id];
+
+									if (sp.id >= objects.size())
+									{
+										continue;
+									}
+									CDetail& D = *objects[sp.id];
+									auto& ditems = D.m_items[calc_key];
+									auto& items = sp.items;
+									for (u32 i = 0; i < 3; ++i)
+									{
+										auto& List = ditems[ssa_vis_id ? i : 0];
+
+										for (CDetail::SlotItem* Item : items[i])
 										{
-											List.push_back(*Item);
+											const float Lot = GrassLot(Item->pos);
+											if (Lot >= KeptMost)
+											{
+												break;
+											}
+
+											if (!IsThinned || Lot < GrassKept(Item->pos.distance_to_sqr(cam_pos)))
+											{
+												List.push_back(*Item);
+											}
 										}
 									}
 								}
 							}
 						}
-					}
 
+					}
 					// The slots this task did not show give their place back, and the farthest it shows as many blades as
-					// the nearest one that found none wants: the store keeps the grass nearest to the eye. Settled before the
-					// slots are listed, so that a frame never names a place given back
+					// the nearest one that found none wants: the store keeps the grass nearest to the eye
 					if (IsStoreFull)
 					{
-						for (Slot& Each : cache_pool)
+						PROF_EVENT("StoreFull");
+
+						if (!IsStoreFullTold)
 						{
-							if (Each.StoreCount && Each.StoreShown != StoreTask)
+							IsStoreFullTold = true;
+							Msg("! [grass] the store of %u blades is full: the farthest slots in view draw no grass (lower r_grass_distance or r_grass_quality)", GrassSlotStore::Capacity);
+						}
+
+						for (size_t Each = 0; Each < StoredSlots.size();)
+						{
+							if (StoredSlots[Each]->StoreShown != StoreTask)
 							{
-								StoreRelease(Each);
+								StoreRelease(*StoredSlots[Each]);
+							}
+							else
+							{
+								++Each;
 							}
 						}
 
@@ -470,156 +509,6 @@ bool CDetailManager::Prepare()
 						}
 					}
 
-					Fbox Bounds;
-					Bounds.invalidate();
-					size_t GroupFirst = 0;
-					const auto CloseGroup = [&]()
-					{
-						if (Chunks.size() > GroupFirst)
-						{
-							u32 Record[5];
-							Fsphere Sphere;
-							Bounds.getsphere(Sphere.P, Sphere.R);
-							std::memcpy(Record, &Sphere, sizeof(Sphere));
-							Record[4] = u32(GroupFirst) | (u32(Chunks.size() - GroupFirst - 1) << 24);
-							Groups.insert(Groups.end(), Record, Record + 5);
-						}
-
-						GroupFirst = Chunks.size();
-						Bounds.invalidate();
-					};
-
-					// Listed a block of 4 x 4 slots at a time, where its nearest slot comes: a group of the cull fills with the
-					// blades of neighbouring slots, as far slots have a few each
-					xr_vector<u32>& BlockSeen = StoreBlockSeen;
-					xr_vector<u64>& Order = StoreListOrder;
-					BlockSeen.assign(_sqr((dm_slide_window_line + 3) / 4), u32(-1));
-					Order.clear();
-
-					for (u32 Index = 0; Index < Shown.size(); ++Index)
-					{
-						u32& Seen = BlockSeen[Shown[Index].Block];
-						Seen = std::min(Seen, Index);
-						Order.push_back((u64(Seen) << 32) | Index);
-					}
-
-					std::sort(Order.begin(), Order.end());
-
-					for (size_t Place = 0; Place < Order.size(); ++Place)
-					{
-						const ShownSlot& Each = Shown[u32(Order[Place])];
-
-						if (Place && Order[Place] >> 32 != Order[Place - 1] >> 32)
-						{
-							CloseGroup();
-						}
-
-						Slot* S = Each.S;
-						const float KeptMost = Each.KeptMost;
-						const u32 ssa_vis_id = Each.Wind;
-						u32 First = S->StoreFirst;
-
-						for (int sp_id = 0; sp_id < dm_obj_in_slot && S->StoreCount; sp_id++)
-						{
-							const SlotPart& sp = S->G[sp_id];
-
-							for (u32 i = 0; i < 3; ++i)
-							{
-								const auto& List = sp.items[i];
-								u32 Kept = 0;
-								u32 Stored = 0;
-
-								// In the order of their lot: the blades a slot this far keeps are the first of those it has stored
-								for (; Stored < List.size(); ++Stored)
-								{
-									const float Lot = GrassLot(List[Stored]->pos);
-									if (Lot >= S->StoreKept)
-									{
-										break;
-									}
-
-									Kept += sp.id < objects.size() && Lot < KeptMost;
-								}
-
-								const u32 Key = sp.id * 3 + (ssa_vis_id ? i : 0);
-
-								// The sphere around the root a blade is culled by on the GPU, as GrassBin::Radius
-								const Fsphere& Model = Kept ? objects[sp.id]->bv_sphere : Fsphere{};
-								const float Radius = Model.R + _sqrt(Model.P.x * Model.P.x + Model.P.z * Model.P.z) + std::abs(Model.P.y);
-
-								for (u32 Blade = 0; Blade < Kept; ++Blade)
-								{
-									const CDetail::SlotItem& Item = *List[Blade];
-									Bounds.modify(Fvector(Item.pos).sub(Radius * Item.scale));
-									Bounds.modify(Fvector(Item.pos).add(Radius * Item.scale));
-									Chunks.push_back((First + Blade) | (Key << GrassSlotStore::Bits));
-
-									if (Chunks.size() - GroupFirst == SCENE_GRASS_GROUP)
-									{
-										CloseGroup();
-									}
-								}
-
-								if (Kept)
-								{
-									Totals[Key] += Kept;
-								}
-
-								First += Stored;
-							}
-						}
-					}
-
-					CloseGroup();
-				}
-				if (IsStored)
-				{
-					// A run's bin, as hw_Render_batch counts them: the swaying variants first, a model and variant with blades each
-					xr_vector<u32>& Bins = StoreBins;
-					Bins.assign(Totals.size(), GrassSlotStore::Absent);
-					u32 BinCount = 0;
-
-					for (u32 Order = 0; Order < 3; ++Order)
-					{
-						for (size_t Index = 0; Index < objects.size(); ++Index)
-						{
-							const size_t Key = Index * 3 + (Order + 1) % 3;
-
-							if (Totals[Key] && BinCount < SCENE_GRASS_BINS)
-							{
-								Bins[Key] = BinCount++;
-							}
-						}
-					}
-
-					size_t Written = 0;
-					size_t Read = 0;
-					size_t GroupsKept = 0;
-
-					for (size_t Group = 0; Group < Groups.size(); Group += 5)
-					{
-						const size_t Start = Written;
-
-						for (const size_t End = Read + (Groups[Group + 4] >> 24) + 1; Read < End; ++Read)
-						{
-							const u32 Word = Chunks[Read];
-
-							if (const u32 Bin = Bins[Word >> GrassSlotStore::Bits]; Bin != GrassSlotStore::Absent)
-							{
-								Chunks[Written++] = (Word & (GrassSlotStore::Capacity - 1)) | (Bin << GrassSlotStore::Bits);
-							}
-						}
-
-						if (Written > Start)
-						{
-							std::copy_n(Groups.begin() + Group, 4, Groups.begin() + GroupsKept);
-							Groups[GroupsKept + 4] = u32(Start) | (u32(Written - Start - 1) << 24);
-							GroupsKept += 5;
-						}
-					}
-
-					Chunks.resize(Written);
-					Groups.resize(GroupsKept);
 				}
 
 				for (CDetail* D : objects)
@@ -632,13 +521,13 @@ bool CDetailManager::Prepare()
 					}
 				}
 
-				// After the lists, so that the depth map they are tested on is still this frame's
+				ListsReady.store(true);
+
 				if (!EditorMode)
 				{
+					PROF_EVENT("UnpackPending");
 					UnpackPending(cam_pos, Reach, View);
 				}
-
-				task_finished.store(true);
 			};
 
 		// Editor slot unpacking picks scene geometry through the shared XRC collider, which the
@@ -649,7 +538,8 @@ bool CDetailManager::Prepare()
 		}
 		else
 		{
-			Device.DetailsTask.run(UpdateTask);
+			Worker.Start();
+			Worker.Begin(UpdateTask);
 		}
 	}
 

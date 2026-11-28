@@ -111,6 +111,8 @@
 #define SCENE_MATERIAL_VERTEX_LIT 4096u
 #define SCENE_MATERIAL_PLACED 8192u
 #define SCENE_MATERIAL_STILL 16384u
+// Window glass (a base texture of wind\ or glass\): it mirrors the screen and the sky, never the cube around the eye
+#define SCENE_MATERIAL_WINDOW 32768u
 // The maps of a material, in the order of SceneMaterial
 #define SCENE_MATERIAL_MAPS 26u
 #define SCENE_MATERIAL_PLAIN_MAPS 9u
@@ -169,7 +171,7 @@ struct SceneMaterial
 	// head slice with the mips above; both are bucket << 16 | slice, SCENE_TEXTURE_ABSENT for none
 	uint base;
 	uint base_head;
-	uint base_info; // repeat shift along x, << 4 along y, << 8 the mip count of the head, << 12 log2 of the tail's size, << 16 its mip count
+	uint base_info; // repeat shift along x, << 4 along y, << 8 the mip count of the head, << 12 log2 of the tail's size, << 16 how many of its levels the file has
 	uint alpha; // slice of the alpha array (scene_depth) holding the base texture's alpha
 	uint bump;
 	uint bump_head;
@@ -257,13 +259,13 @@ struct SceneModel
 // cluster, from bit 24 which of the model's clusters it is and from bit 28 the wind variant.
 #define SCENE_GRASS_BINS 128u
 // A blade of a frame that draws the slots' stored blades: where it is stored, and its bin above these bits
-#define SCENE_GRASS_STORE_BITS 20u
+#define SCENE_GRASS_STORE_BITS 21u
 // The most blades of a group of stored ones, of neighbouring slots: a thread group of the cull, which tests the sphere
 // around them before any of its blades
 #define SCENE_GRASS_GROUP 64u
 // A model's clusters: its far mesh first, then the whole mesh
 #define SCENE_GRASS_RUNS 16u
-#define SCENE_GRASS_ITEMS 0x100000u
+#define SCENE_GRASS_ITEMS 0x200000u
 // The id of a grass pixel (scene_id.hlsli has the level's): the top bit, the blade's place in the frame's forward
 // grass list from SCENE_ID_GRASS_SLOT_SHIFT, the triangle of its model's mesh below. Level clusters stay below
 // SCENE_ID_GRASS, so that no id of theirs reaches the top bit
@@ -335,7 +337,7 @@ struct SceneGrassView
 	uint4 counts; // x: instances, y: bins, z: planes, w: entries the visible list holds
 	float4 thin; // xyz: the main view's eye, w: the distance from it where grass starts to thin
 	float4 lod; // x: the distance from that eye around which the far mesh takes over, y: alpha below which a pixel is dropped, zw: the main view's jitter
-	float4 reach; // x: the distance from that eye where the grass ends, y: one over the width of the band it dissolves across before that
+	float4 reach; // x: the distance from that eye where the grass ends, y: one over the width of the band it dissolves across before that, z: not 0 where a thinned blade is kept whole or dropped (low grass quality)
 	uint4 limits; // x: the vertices an entry is drawn with: the most a cluster of the frame's models has, y: 1 when the list comes thinned and sized already, 2 when the blades are stored ones a list names (g_Runs), z: for a draw a model 1 culls and counts its blades, 2 gives the draws their places, 3 writes the kept ones, see scene_grass_cull, w: 1 when a blade is tested on the main view's depth pyramid
 	float4 budget; // x: the layers of grass a tile of the screen keeps, 0: all of them, y: the half of the tiles this frame counts into, the other holding the frame before's, zw: the tiles across and down
 	uint4 groups; // with stored blades: x the word of g_Runs where the records of their groups start (GpuScene::GrassRuns), y how many; z: thread groups across the dispatch
@@ -345,6 +347,19 @@ struct SceneGrassView
 };
 
 #ifndef __cplusplus
+// returns what a footprint's slopes (in the slice's repeats) are scaled by so that no level past the last one the file
+// has is read: the slice's levels under it hold a corner of that one, and a pack's bricks of four levels grew two,
+// four, eight times larger with the distance. The old frame's sampler stopped at the file's last level. info: the
+// map's info word, whose tail level count is what the file gives the tail; none for a texture bound as it is
+float scene_texture_reach(uint info, float2 dx, float2 dy)
+{
+    float2 axes = float2(dot(dx, dx), dot(dy, dy));
+    float grain = sqrt(max(min(axes.x, axes.y), max(axes.x, axes.y) * (1.0f / 256.0f)));
+    uint levels = (info >> 16) & 15u;
+    float last = levels != 0u ? exp2(float(levels) - 1.0f - float((info >> 12) & 15u)) : 1e20f;
+    return min(last / max(grain, 1e-20f), 1.0f);
+}
+
 // CDetail::SlotItem
 struct SceneGrassItem
 {

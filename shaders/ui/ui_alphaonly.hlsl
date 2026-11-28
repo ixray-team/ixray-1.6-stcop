@@ -11,7 +11,7 @@ struct v2p
 float4 ps_main(v2p I) : SV_Target
 {
     // Match the visible world pass without displaying distortion RGB channels.
-    float Coverage = saturate(SceneFromGamma(I.c.w * s_base.Sample(smp_base, I.tc).w));
+    float Coverage = saturate(IconFromGamma(I.c.w * s_base.Sample(smp_base, I.tc).w));
     clip(Coverage - EPS);
     return float4(Coverage * ui_emissive_tint.xyz, Coverage);
 }

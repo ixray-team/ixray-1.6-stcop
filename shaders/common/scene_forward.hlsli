@@ -85,8 +85,12 @@ StructuredBuffer<SceneMaterial> g_surface_materials : register(t22);
 // The heads of the streamed textures, and where a pixel says which of them it needs
 cbuffer SceneHeadsBlock : register(b9)
 {
-    uint4 resolve_frame; // x: the frame, what is written as feedback
+    uint4 resolve_frame; // x: the frame, what is written as feedback; y: the most taps smp_base takes
 }
+
+// The level the sampler reads is past the file's last where the footprint is narrowed for more taps than it takes:
+// at the minimal preset's one, an oblique wall's bricks came out twice as large in rows and patches
+#define SCENE_FORWARD_TAPS max(float(resolve_frame.y), 1.0f)
 
 // Per streamed texture its head slice, absent while not loaded. Records, not a block: one word of 8 KB read by index
 // from a constant block cost the terrain's depth pass five times its time
@@ -262,7 +266,7 @@ static uint surface_material_idx;
 
 float4 surface_map(uint tail, uint head, uint info, float2 uv)
 {
-    return sample_map(tail, head, info, uv, ddx(uv), ddy(uv), 16.0f);
+    return sample_map(tail, head, info, uv, ddx(uv), ddy(uv), SCENE_FORWARD_TAPS);
 }
 
 #define SURFACE_MAP(name, sampler, uv) surface_map_##name(uv)
@@ -288,7 +292,7 @@ float surface_alpha(float2 uv, float2 uv_dx, float2 uv_dy)
         return alpha;
     }
 
-    return sample_map(surface_material.base, surface_material.base_head, surface_material.base_info, uv, uv_dx, uv_dy, 16.0f).a;
+    return sample_map(surface_material.base, surface_material.base_head, surface_material.base_info, uv, uv_dx, uv_dy, SCENE_FORWARD_TAPS).a;
 }
 
 float4 surface_map_s_base(float2 uv)
@@ -313,37 +317,37 @@ float4 surface_map_s_detail(float2 uv)
 
 float4 surface_at_s_base(float2 uv, float2 uv_dx, float2 uv_dy)
 {
-    return sample_map(surface_material.base, surface_material.base_head, surface_material.base_info, uv, uv_dx, uv_dy, 16.0f);
+    return sample_map(surface_material.base, surface_material.base_head, surface_material.base_info, uv, uv_dx, uv_dy, SCENE_FORWARD_TAPS);
 }
 
 float4 surface_at_s_detail(float2 uv, float2 uv_dx, float2 uv_dy)
 {
-    return sample_map(surface_material.detail, surface_material.detail_head, surface_material.detail_info, uv, uv_dx, uv_dy, 16.0f);
+    return sample_map(surface_material.detail, surface_material.detail_head, surface_material.detail_info, uv, uv_dx, uv_dy, SCENE_FORWARD_TAPS);
 }
 
 float4 surface_at_s_detailBump(float2 uv, float2 uv_dx, float2 uv_dy)
 {
-    return sample_map(surface_material.detail_bump, surface_material.detail_bump_head, surface_material.detail_bump_info, uv, uv_dx, uv_dy, 16.0f);
+    return sample_map(surface_material.detail_bump, surface_material.detail_bump_head, surface_material.detail_bump_info, uv, uv_dx, uv_dy, SCENE_FORWARD_TAPS);
 }
 
 float4 surface_at_s_detailBumpX(float2 uv, float2 uv_dx, float2 uv_dy)
 {
-    return sample_map(surface_material.detail_bump_x, surface_material.detail_bump_x_head, surface_material.detail_bump_x_info, uv, uv_dx, uv_dy, 16.0f);
+    return sample_map(surface_material.detail_bump_x, surface_material.detail_bump_x_head, surface_material.detail_bump_x_info, uv, uv_dx, uv_dy, SCENE_FORWARD_TAPS);
 }
 
 float4 surface_at_s_hemi(float2 uv, float2 uv_dx, float2 uv_dy)
 {
-    return sample_map(surface_material.hemi, surface_material.hemi_head, surface_material.hemi_info, uv, uv_dx, uv_dy, 16.0f);
+    return sample_map(surface_material.hemi, surface_material.hemi_head, surface_material.hemi_info, uv, uv_dx, uv_dy, SCENE_FORWARD_TAPS);
 }
 
 float4 surface_at_s_bump(float2 uv, float2 uv_dx, float2 uv_dy)
 {
-    return sample_map(surface_material.bump, surface_material.bump_head, surface_material.bump_info, uv, uv_dx, uv_dy, 16.0f);
+    return sample_map(surface_material.bump, surface_material.bump_head, surface_material.bump_info, uv, uv_dx, uv_dy, SCENE_FORWARD_TAPS);
 }
 
 float4 surface_at_s_lmap(float2 uv, float2 uv_dx, float2 uv_dy)
 {
-    return sample_map(surface_material.lightmap, surface_material.lightmap_head, surface_material.lightmap_info, uv, uv_dx, uv_dy, 16.0f);
+    return sample_map(surface_material.lightmap, surface_material.lightmap_head, surface_material.lightmap_info, uv, uv_dx, uv_dy, SCENE_FORWARD_TAPS);
 }
 
 float4 surface_map_s_hemi(float2 uv)
@@ -383,6 +387,6 @@ TextureCubeArray g_forward_env : register(t30);
 float4 surface_layer_map(uint slot, float2 uv, float2 uv_dx, float2 uv_dy)
 {
     uint4 map = surface_material.terrain[slot];
-    return sample_map(map.x, map.y, map.z, uv, uv_dx, uv_dy, 16.0f);
+    return sample_map(map.x, map.y, map.z, uv, uv_dx, uv_dy, SCENE_FORWARD_TAPS);
 }
 #endif

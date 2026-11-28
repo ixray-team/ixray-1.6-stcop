@@ -373,7 +373,7 @@ float2 surface_shift_uv(uint4 height_map, uint channel, bool is_pbr, float2 uv, 
 #else
     float scale = is_pbr ? 0.02f : 0.01f;
 #endif
-    float height = sample_map(height_map.x, height_map.y, height_map.z, uv, uv_dx, uv_dy, 16.0f)[channel];
+    float height = sample_map(height_map.x, height_map.y, height_map.z, uv, uv_dx, uv_dy, SCENE_FORWARD_TAPS)[channel];
     float2 reach = ray.xy * scale;
 #ifdef USE_PARALLAX_PLANE_CORRECTION
     reach *= rcp(max(PLANE_CORRECTION_VAL, abs(ray.z)));
@@ -391,6 +391,7 @@ float2 surface_shift_uv(uint4 height_map, uint channel, bool is_pbr, float2 uv, 
         float2 repeat = rcp(float2(1u << (height_map.z & 15u), 1u << ((height_map.z >> 4) & 15u)));
         float2 axes = float2(dot(uv_dx * repeat, uv_dx * repeat), dot(uv_dy * repeat, uv_dy * repeat));
         float grain = sqrt(max(min(axes.x, axes.y), max(axes.x, axes.y) * (1.0f / 256.0f)));
+        grain *= scene_texture_reach(height_map.z, float2(grain, 0.0f), float2(0.0f, grain));
         uint stream = height_map.z >> SCENE_TEXTURE_STREAM_SHIFT;
         uint head = stream != 0u ? resolve_heads[stream - 1u] : height_map.y;
         uint slice = head != SCENE_TEXTURE_ABSENT && grain * SCENE_TEXTURE_TAIL < 1.0f ? head : height_map.x;
@@ -403,7 +404,7 @@ float2 surface_shift_uv(uint4 height_map, uint channel, bool is_pbr, float2 uv, 
 
         float2 before = march_uv + stride;
         float after = surface - layer;
-        surface = 1.0f - sample_map(height_map.x, height_map.y, height_map.z, before, uv_dx, uv_dy, 16.0f)[channel];
+        surface = 1.0f - sample_map(height_map.x, height_map.y, height_map.z, before, uv_dx, uv_dy, SCENE_FORWARD_TAPS)[channel];
         float ahead = surface - layer + layer_depth;
         march_uv = lerp(march_uv, before, after * rcp(after - ahead));
         shifted = lerp(shifted, march_uv, smoothstep(stop_fade, start_fade, depth));
@@ -913,11 +914,12 @@ surface_data default_lit(surface_vertex input, surface_matter matter)
 
 #if SURFACE_LIGHT(FEATURE_SET) == SurfaceLight_Terrain
     float4 baked = SURFACE_MAP(s_lmap, smp_base, input.uv.zw);
+    float sun_cap = surface_cascade_cap(baked.a, sky_known);
 #ifdef USE_SURFACE_DYNAMIC
     // High lighting quality takes nothing a lightmap holds: no baked lamp, and the sun wherever no cascade hides it
     baked = float4(0.0f, 0.0f, 0.0f, 1.0f);
 #endif
-    float sun_reach = lerp(baked.a, cascade.x, cascade.y);
+    float sun_reach = min(lerp(baked.a, cascade.x, cascade.y), sun_cap);
     float3 around = L_ambient.xyz + baked.rgb + input.light.rgb * matter.hemi;
     surface.specular = highlight * sun_reach;
 // What is unlit stays unlit when its draw reads its material from the record
@@ -928,27 +930,29 @@ surface_data default_lit(surface_vertex input, surface_matter matter)
     [branch] if (surface_material.flags & (SCENE_MATERIAL_VERTEX_LIT | SCENE_MATERIAL_PLACED)) {
         // What the vertex was baked to get of the sun gives way to the cascade inside it, as a lightmap's alpha does
 #ifdef USE_SURFACE_DYNAMIC
-        sun_reach = lerp(1.0f, cascade.x, cascade.y);
+        sun_reach = min(lerp(1.0f, cascade.x, cascade.y), surface_cascade_cap(input.tint.r, sky_known));
 #else
         sun_reach = lerp(input.tint.r, cascade.x, cascade.y);
 #endif
         around = input.light.rgb;
     } else {
         float4 baked = SURFACE_MAP_AT(s_lmap, smp_rtlinear, input.uv.zw, ddx(input.uv.zw), ddy(input.uv.zw));
+        float sun_cap = surface_cascade_cap(baked.a, sky_known);
 #ifdef USE_SURFACE_DYNAMIC
         baked = float4(0.0f, 0.0f, 0.0f, 1.0f);
 #endif
-        sun_reach = lerp(baked.a, cascade.x, cascade.y);
+        sun_reach = min(lerp(baked.a, cascade.x, cascade.y), sun_cap);
         around = L_ambient.xyz + baked.rgb + input.light.rgb * matter.hemi;
     }
 
     surface.specular = highlight * sun_reach;
 #elif SURFACE_LIGHT(FEATURE_SET) == SurfaceLight_Lightmap
     float4 baked = SURFACE_MAP(s_lmap, smp_rtlinear, input.uv.zw);
+    float sun_cap = surface_cascade_cap(baked.a, sky_known);
 #ifdef USE_SURFACE_DYNAMIC
     baked = float4(0.0f, 0.0f, 0.0f, 1.0f);
 #endif
-    float sun_reach = lerp(baked.a, cascade.x, cascade.y);
+    float sun_reach = min(lerp(baked.a, cascade.x, cascade.y), sun_cap);
     float3 around = L_ambient.xyz + baked.rgb + input.light.rgb * matter.hemi;
     surface.specular = highlight * sun_reach;
 #elif SURFACE_LIGHT(FEATURE_SET) == SurfaceLight_None
@@ -1064,20 +1068,26 @@ surface_data default_lit(surface_vertex input, surface_matter matter)
     float3 mirrored = reflect(-to_eye, surface.normal);
     float sky_lod = (sky_levels - 1.0f) * mirror_roughness * (1.7f - 0.7f * mirror_roughness);
     float3 sky = lerp(sky_s0.SampleLevel(smp_rtlinear, mirrored, sky_lod).rgb, sky_s1.SampleLevel(smp_rtlinear, mirrored, sky_lod).rgb, L_hemi_color.w) * L_sky_color.rgb;
-#ifdef SURFACE_MIRRORS_CUBE
+#if defined(SURFACE_MIRRORS_CUBE) && defined(USE_SURFACE_REFLECTIONS)
     // Glass out of the depth, or any surface where the frame traces no reflections: the reflection passes never trace it.
-    // Glass of the world marches the cube around the eye itself. The HUD, in its own range of depth, stands at the eye: its
-    // clusters keep the world's eye_position, and marched from there its mirror stepped with the texels of the cube's
-    // distances. Any other surface reads the map along its ray, as from the eye: marched a pixel at a time with nothing
+    // The HUD, in its own range of depth, stands at the eye: its clusters keep the world's eye_position, and marched from
+    // there its mirror stepped with the texels of the cube's distances. Any other surface reads the map along its ray, as
+    // from the eye: marched a pixel at a time with nothing
     // to settle it over frames, the camera's sway flipped the march's hits along every edge and the mirrors flickered
 #ifdef SURFACE_GLASS
+    // Glass of the world mirrors the open sky, never the cube, as the level's window glass does (THIN_ID_WINDOW), and
+    // in a room as little of it as the light pass lets through
     [branch] if (input.position_proj.z >= 0.02f) {
-        around_eye = mirror_cube(mirror_cube_origin(input.position_world), mirrored, mirror_noise(input.position_proj.xy), mirror_roughness * MIRROR_IBL_LAST, around_eye_open);
+        around_eye_open = smoothstep(0.045f, 0.095f, sky_reach);
     } else
 #endif
     {
         around_eye = mirror_cube_at_eye(mirrored, mirror_roughness, around_eye_open);
     }
+#elif defined(SURFACE_MIRRORS_CUBE) && (SURFACE_VERTEX(FEATURE_SET) == SurfaceVertex_Model || defined(SURFACE_CLUSTER_MODEL))
+    // r_reflection_quality medium: the cube as from the eye for a model and the HUD, which stand near it; the level
+    // mirrors the sky alone, as the light pass has it
+    around_eye = mirror_cube_at_eye(mirrored, mirror_roughness, around_eye_open);
 #endif
     sky_reach = saturate(pow(facing_eye + sky_reach, narrowing) - 1.0f + sky_reach) * mirror_occlusion;
 #if defined(USE_SURFACE_OCCLUSION) && defined(USE_DEPTH_PREPASSED)
@@ -1199,12 +1209,19 @@ float4 default_shade(surface_vertex input, surface_data surface)
 {
 #ifdef USE_SURFACE_CLASSIC
     float3 color = (surface.light * surface.base.rgb * 2.0f) * surface.detail * 2.0f + surface.specular + surface.reflect * surface.light;
-    color = lerp(fog_color.xyz, color, input.light.w);
+#ifdef USE_LEGACY_LIGHT
+    float fog = 1.0f - input.light.w;
+    color = lerp(color, fog_color.xyz, fog);
+#else
+    // A PBR pack is fogged as above low shading quality: the amount and the colours decoded, laid in linear light.
+    // Laid over gamma by the plain amount, the trees a third of the fog away stood in it to their tops
+    // Interpolated, the vertices' clearness passes one by a hair: unsaturated, the pow made NaN specks on a wall
+    float fog = pow(saturate(1.0f - input.light.w), 2.2f);
+    color = pow(lerp(pow(max(color, 0.0f), 2.2f), pow(max(fog_color.xyz, 0.0f), 2.2f), fog), 1.0f / 2.2f);
+#endif
     // What is far goes into the sky behind it, as below: fogged to one colour alone a far tree stood as a pale shape
     // against the clouds
 #ifndef SURFACE_REFLECTION_FACE
-    float fog = 1.0f - input.light.w;
-
     [branch] if (fog > 0.0f) {
         color = lerp(color, s_sky_behind.Load(int3(input.position_proj.xy, 0)).rgb, fog * fog);
     }

@@ -54,8 +54,8 @@ void CBlender_Model_EbB::Compile(CBlender_Compile& C)
 {
 	IBlender::Compile(C);
 
-	// The interface's icon is lit by its own light; low shading quality keeps the classic look
-	if (C.iElement == ShaderVariant::UI && ps_r_shading_quality >= 1)
+	// The interface's icon is lit by its own light at every shading quality (CBlender_Model)
+	if (C.iElement == ShaderVariant::UI)
 	{
 		uber_ui(C, false, false, !!oBlend.value, "shaders\\studio_light#small", "shaders\\studio_light");
 		return;
@@ -65,14 +65,6 @@ void CBlender_Model_EbB::Compile(CBlender_Compile& C)
 	const char*	psname			= nullptr;
 	switch (C.iElement)
 	{
-	case ShaderVariant::UI:
-		vsname = psname =	"model_env_hq"; 
-		if (oBlend.value)	C.r_Pass	(vsname,"model_env_sl",true,true,false,true,D3DBLEND_SRCALPHA,	D3DBLEND_INVSRCALPHA,	true,0);
-		else				C.r_Pass	(vsname,"model_env_sl",true);
-		r1_tex(C, "s_base", C.L_textures[0]);
-		r1_tex(C, "s_env", oT2_Name, true);
-		C.r_End				();
-		break;
 	case ShaderVariant::HUD:
 		// The HUD keeps a blended surface sorted where the world weighs it order-independently
 		if (!oBlend.value || !ForwardWboit())

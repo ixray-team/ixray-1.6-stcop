@@ -23,8 +23,16 @@ void CRenderTarget::phase_post(GfxCmdList& Cmd)
 {
 	GPU_EVENT(phase_post);
 	const bool _menu_pp = g_pGamePersistent ? g_pGamePersistent->OnRenderPPUI_query() : false;
+	// Low shading quality has one pass from the scene to the target (combine_plain) in place of the scale, the bloom,
+	// the exposure and combine_2, where nothing after the scene reads its depth: no SMAA, TAA, depth of field, motion
+	// vectors, upscaler or debug view
+	const bool IsPlain = ps_r_shading_quality == 0 && ps_r_debug_view == 0 && ps_r2_aa_type < 2 && !RImplementation.o.DofCompiled &&
+		!RImplementation.NeedMotionVectors() && (!g_RenderFeatures.Upscaling || ps_r_scale_mode < 2);
 
-	copy_position();
+	if (!IsPlain)
+	{
+		copy_position();
+	}
 
 	if (!g_RenderFeatures.Upscaling || ps_r_scale_mode < 2)
 	{
@@ -68,26 +76,29 @@ void CRenderTarget::phase_post(GfxCmdList& Cmd)
 	u_setrt(Cmd, get_width(), get_height(), 0, 0, 0, 0);
 	RImplementation.rmNormal();
 
-	switch(g_RenderFeatures.Upscaling ? ps_r_scale_mode : 0)
+	if (!IsPlain)
 	{
-		case 2:
-		case 3:
-		case 4:
+		switch(g_RenderFeatures.Upscaling ? ps_r_scale_mode : 0)
 		{
-			// D3D12: DLSS, FSR and XeSS through NRI. D3D11 has FSR 3 alone, whichever of them is asked for
-			if (!(UpscaleNri::IsWanted() ? PhaseUpscaleNri(Cmd) : phase_fsr()))
+			case 2:
+			case 3:
+			case 4:
 			{
-				Msg("! The upscaler failed: the frame is scaled plainly until the video restarts");
-				ps_r_scale_mode = 1;
+				// D3D12: DLSS, FSR and XeSS through NRI. D3D11 has FSR 3 alone, whichever of them is asked for
+				if (!(UpscaleNri::IsWanted() ? PhaseUpscaleNri(Cmd) : phase_fsr()))
+				{
+					Msg("! The upscaler failed: the frame is scaled plainly until the video restarts");
+					ps_r_scale_mode = 1;
+					phase_scale(Cmd);
+				}
+				break;
+			}
+			default:
+			{
 				phase_scale(Cmd);
 			}
 			break;
 		}
-		default:
-		{
-			phase_scale(Cmd);
-		}
-		break;
 	}
 
 	dwWidth = get_target_width();
@@ -107,17 +118,17 @@ void CRenderTarget::phase_post(GfxCmdList& Cmd)
 		IsExposureFresh = true;
 	}
 	// Without bloom the first level alone is drawn, which the exposure is measured from
-	else if (g_Bloom)
+	else if (g_Bloom && !IsPlain)
 	{
 		phase_bloom_downsample(Cmd);
 		phase_bloom_upsample(Cmd);
 	}
-	else
+	else if (!IsPlain)
 	{
 		phase_bloom_downsample(Cmd, 1);
 	}
 
-	if (!IsDebugView)
+	if (!IsDebugView && !IsPlain)
 	{
 		phase_new_luminance(Cmd);
 	}
@@ -133,6 +144,15 @@ void CRenderTarget::phase_post(GfxCmdList& Cmd)
 	Cmd.SetCullMode(ERHI_CULLMODE::NONE);
 	Cmd.SetStencil(FALSE);
 
+	if (IsPlain)
+	{
+		GPU_EVENT(combine_plain);
+		DrawPassSQ(Cmd, s_combine, 4, [&]
+		{
+			Cmd.Constants.Write<CBPost>().spp_params.set(ps_r2_saturation, ps_r2_ls_flags_ext.test(R2FLAG_SPP_VIGNETTE) ? 1.0f : 0.0f, 0.0f, 0.0f);
+		});
+	}
+	else
 	{
 		GPU_EVENT(combine_2);
 

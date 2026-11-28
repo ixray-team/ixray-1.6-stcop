@@ -386,8 +386,8 @@ void CRender::render_reflections(GfxCmdList& Cmd)
 
 	Target->u_setrt(Cmd, DwSize, DwSize, nullptr, nullptr, nullptr, nullptr);
 
-	// Every level of the map in one dispatch: boxed down a tile of 64 texels to a group at low, prefiltered by GGX a
-	// level to a z of the dispatch from medium, its sharpest level settling over the jittered faces while the eye stays
+	// Every level of the map in one dispatch: boxed down a tile of 64 texels to a group below ultra, prefiltered by GGX a
+	// level to a z of the dispatch at ultra, its sharpest level settling over the jittered faces while the eye stays
 	{
 		GPU_EVENT(mirror_ibl);
 
@@ -411,7 +411,23 @@ void CRender::render_reflections(GfxCmdList& Cmd)
 
 		if (IsBoxed)
 		{
-			NriPasses.Dispatch(Cmd, P.cs._get(), nullptr, 0, Levels, LevelCount, Size / 64u, Size / 64u, 1);
+			// At high the box chain goes to its own target first and is convolved into the map by GGX after
+			const ref_rt& Boxed = Target->rt_Reflection_box ? Target->rt_Reflection_box : Target->rt_Reflection_forward;
+			NriBinding BoxLevels[8];
+
+			for (u32 MipLevel = 0; MipLevel < LevelCount; ++MipLevel)
+			{
+				BoxLevels[MipLevel] = { MipLevel, Boxed->pSurface, MipLevel };
+			}
+
+			NriPasses.Dispatch(Cmd, P.cs._get(), nullptr, 0, BoxLevels, LevelCount, Size / 64u, Size / 64u, 1);
+
+			if (Target->rt_Reflection_box)
+			{
+				SPass& Filter = *(Target->s_sslr->E[6]->passes[0]);
+				const NriBinding Box = { ShaderBindings::Texture("s_mirror_box"), Target->rt_Reflection_box->pSurface };
+				NriPasses.Dispatch(Cmd, Filter.cs._get(), &Box, 1, Levels, LevelCount, (Size + 7u) / 8u, (Size + 7u) / 8u, LevelCount);
+			}
 		}
 		else
 		{

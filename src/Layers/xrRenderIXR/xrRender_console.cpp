@@ -789,7 +789,7 @@ public:
 
 		if (RImplementation.GraphMain.b_loaded && (dm_current_size != dm_size))
 		{
-			Device.DetailsTask.wait();
+			RImplementation.Details->WaitTask();
 			RenderThread::WaitIdle();
 			RImplementation.Details->cache_ReInitialize();
 		}
@@ -814,7 +814,7 @@ public:
 
 		if (RImplementation.GraphMain.b_loaded)
 		{
-			Device.DetailsTask.wait();
+			RImplementation.Details->WaitTask();
 			RenderThread::WaitIdle();
 			RImplementation.Details->cache_ReInitialize();
 		}
@@ -873,7 +873,7 @@ public:
 			Msg("! detail_layers: no loaded level, nothing to bake");
 			return;
 		}
-		Device.DetailsTask.wait();
+		RImplementation.Details->WaitTask();
 		// Rebuild first so stale in-memory fields never hit the disk, then persist.
 		RenderThread::WaitIdle();
 		RImplementation.Details->cache_ReInitialize();
@@ -896,7 +896,7 @@ public:
 			Msg("! detail_layers: no loaded level, nothing to load");
 			return;
 		}
-		Device.DetailsTask.wait();
+		RImplementation.Details->WaitTask();
 		RImplementation.Details->DetailLayers_ApplySettingsFromBake();
 		// crc now matches the baked settings -> fields come back from disk.
 		RenderThread::WaitIdle();

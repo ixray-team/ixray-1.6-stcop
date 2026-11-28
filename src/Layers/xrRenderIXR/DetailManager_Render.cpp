@@ -303,8 +303,15 @@ bool CDetailManager::hw_Render_batch(GfxCmdList& Cmd, u32 lod_id, const CFrustum
 
 	GpuScene::GrassBin Bins[SCENE_GRASS_BINS];
 	u32 BinCount = 0;
-	// The task left runs of the slots' stored blades: a bin is a model and variant that has any, in the task's order
-	const bool IsStored = IsStoredResult[render_key] && StoredTotals[render_key].size() == objects.size() * 3;
+	// The slots' stored blades, sent first: a bin is a model and wind variant the store has any of
+	const bool IsStored = RImplementation.Scene.HasForwardGrass();
+	const u32 KeyCount = u32(objects.size() * 3);
+
+	if (IsStored)
+	{
+		RImplementation.Scene.DrainGrass(Store, RFrame.dwFrame, KeyCount);
+		StoreKeyBins.assign(KeyCount, GrassSlotStore::Absent);
+	}
 
 	// The swaying variants first, the plain one after them, so the instances keep one order for the frame. A shadow
 	// view takes the plain one too: a fir or a bush that stands still casts a shadow as the grass around it does
@@ -316,7 +323,7 @@ bool CDetailManager::hw_Render_batch(GfxCmdList& Cmd, u32 lod_id, const CFrustum
 		{
 			const CDetail& Object = *objects[Index];
 			const auto& Items = Object.m_items[render_key][var_id];
-			const u32 Count = IsStored ? StoredTotals[render_key][Index * 3 + var_id] : u32(Items.size());
+			const u32 Count = IsStored ? Store.KeyBlades(u32(Index) * 3 + var_id) : u32(Items.size());
 			if (!Count)
 			{
 				continue;
@@ -335,6 +342,11 @@ bool CDetailManager::hw_Render_batch(GfxCmdList& Cmd, u32 lod_id, const CFrustum
 			// The model's sphere moved onto its up axis, so that a blade's turn is all the cull needs to place it
 			const Fvector& Middle = Object.bv_sphere.P;
 			const float OwnRadius = Object.bv_sphere.R + std::sqrt(Middle.x * Middle.x + Middle.z * Middle.z) + std::max(-Middle.y, 0.0f);
+			if (IsStored)
+			{
+				StoreKeyBins[Index * 3 + var_id] = BinCount;
+			}
+
 			Bins[BinCount++] = { IsStored ? nullptr : Items.data(), Count, std::max(Middle.y, 0.0f) + OwnRadius, OwnRadius, Object.SceneCluster, Object.FarCount / 3, Object.number_indices / 3, Waves[var_id ? var_id - 1 : 1], var_id, Object.FarCover };
 		}
 	}
@@ -359,7 +371,7 @@ bool CDetailManager::hw_Render_batch(GfxCmdList& Cmd, u32 lod_id, const CFrustum
 		Cmd.Constants.Write<CBDetail>().trample_params.set(ps_trample_bend, ps_trample_squash, 0.0f, 0.0f);
 	}
 
-	const GpuScene::GrassRuns Runs = { StoredChunks[render_key].data(), u32(StoredChunks[render_key].size()), &Store, StoredGroups[render_key].data(), u32(StoredGroups[render_key].size() / 5) };
+	const GpuScene::GrassRuns Runs = { &Store, StoreKeyBins.data(), KeyCount };
 	return RImplementation.Scene.DrawGrass(Cmd, RFrame.dwFrame, Bins, BinCount, CullFrustum, Batch, Reach, IsStored ? &Runs : nullptr);
 }
 

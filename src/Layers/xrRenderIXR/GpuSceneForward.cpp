@@ -60,6 +60,7 @@ struct ForwardHeads
 	u32 Frame[4];
 };
 u32 ForwardHeadsRoot = 0;
+u32 ForwardTaps = 1; // the most taps the layout's anisotropic sampler takes
 u32 ForwardMaterialRoot = 0; // CBMaterial: a pipeline's alpha reference
 u32 ForwardGrassRoot = 0;
 u32 ForwardSamples = 1; // of the targets the main view's pipelines were made for
@@ -395,6 +396,7 @@ void CreateForward(const CShaderConstants& Constants)
 
 	nri::RootSamplerDesc Samplers[ShaderBindings::SamplerCount] = {};
 	u32 SamplerCount = 0;
+	ForwardTaps = 1;
 
 	for (u32 Register = 0; Register < ShaderBindings::SamplerCount; ++Register)
 	{
@@ -404,7 +406,8 @@ void CreateForward(const CShaderConstants& Constants)
 			State->GetDesc(&Source);
 			Samplers[SamplerCount].registerIndex = Register;
 			Samplers[SamplerCount].shaderStages = Pixel;
-			Samplers[SamplerCount++].desc = NriSampler(Source);
+			Samplers[SamplerCount].desc = NriSampler(Source);
+			ForwardTaps = std::max<u32>(ForwardTaps, Samplers[SamplerCount++].desc.anisotropy);
 		}
 	}
 
@@ -633,6 +636,7 @@ void GpuScene::RefreshForward()
 {
 	SplitLeftovers(Leftover);
 	ReleaseIdPipelines();
+	MakeResolveShaders();
 
 	if (Bins.empty() && !GrassPass.Source)
 	{
@@ -1230,6 +1234,7 @@ bool GpuScene::DrawForward(GfxCmdList& Cmd, IRHIRenderTargetView* const* Targets
 
 	ForwardHeads HeadBlock = {};
 	HeadBlock.Frame[0] = RFrame.dwFrame;
+	HeadBlock.Frame[1] = ForwardTaps;
 
 	Api.CmdSetDescriptorPool(Commands, *FramePools[(ForwardSetCount - 1) / ForwardPoolSets]);
 	Api.CmdSetPipelineLayout(Commands, nri::BindPoint::GRAPHICS, *ForwardLayout);

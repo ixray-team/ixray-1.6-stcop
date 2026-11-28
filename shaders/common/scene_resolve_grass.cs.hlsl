@@ -158,7 +158,8 @@ void main(uint3 group_id : SV_GroupID, uint3 inside : SV_GroupThreadID)
     SceneMaterial material = g_materials[bin.material];
     // The base as the forward frame reads it: its head where one is loaded, else its tail
     float2 repeat = asfloat((127u - uint2(material.base_info & 15u, (material.base_info >> 4) & 15u)) << 23u);
-    float4 base = sample_slice(material.base_head != SCENE_TEXTURE_ABSENT ? material.base_head : material.base, tex * repeat, tex_dx * repeat, tex_dy * repeat);
+    float reach = scene_texture_reach(material.base_info, tex_dx * repeat, tex_dy * repeat);
+    float4 base = sample_slice(material.base_head != SCENE_TEXTURE_ABSENT ? material.base_head : material.base, tex * repeat, tex_dx * repeat * reach, tex_dy * repeat * reach);
 
     // HACK: a BC1 blade's holes are black and the filter bleeds them into its edges: the holes' share is divided out
     [branch] if (material.flags & SCENE_MATERIAL_BASE_BC1) {

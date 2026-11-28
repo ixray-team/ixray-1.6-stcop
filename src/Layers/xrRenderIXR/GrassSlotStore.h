@@ -36,35 +36,30 @@
 #include "DetailModel.h"
 
 // Where the blades of the detail slots stand in the GPU's buffer of them: a slot's blades are sent once, when the
-// slot is unpacked or trampled, and a frame names runs of them. The details worker owns the places; the render
-// thread only takes what waits to be sent
+// slot is stored again or trampled. The details worker owns the places; the render thread takes what waits to be
+// sent and keeps, for every place, which model and wind list its blade is of, and for every block of
+// SCENE_GRASS_GROUP places the box around their culling spheres: the GPU culls the blocks with the frame's own camera
 class GrassSlotStore
 {
 public:
 	static constexpr u32 Absent = u32(-1);
-	static constexpr u32 Bits = 20; // SCENE_GRASS_STORE_BITS: the most a forward entry names (SCENE_GRASS_ITEMS)
+	static constexpr u32 Bits = 21; // SCENE_GRASS_STORE_BITS: the most a forward entry names (SCENE_GRASS_ITEMS)
 	static constexpr u32 Capacity = 1u << Bits; // blades
+	static constexpr u32 Block = 64; // SCENE_GRASS_GROUP
 
 	void Reset()
 	{
 		xrCriticalSectionGuard Guard(Lock);
 		Holes.clear();
-		Freed.clear();
-		Ranges.clear();
+		Writes.clear();
 		Items.clear();
+		Keys.clear();
 		End = 0;
-	}
-
-	// A place freed by the task before may still be named by the frame the task before that made, which is drawn
-	// while that task runs: it is free from this one on. A task's own lists never name a place it frees
-	void BeginTask()
-	{
-		for (const Range& Block : Freed)
-		{
-			Release(Block);
-		}
-
-		Freed.clear();
+		PlaceKeys.clear();
+		BlockBoxes.clear();
+		BlockLive.clear();
+		KeyCounts.clear();
+		Places = 0;
 	}
 
 	u32 Alloc(u32 Count)
@@ -98,44 +93,110 @@ public:
 		return End - Count;
 	}
 
+	// The place is free at once: the render thread clears its blades before anything sent to it later is
 	void Free(u32 First, u32 Count)
 	{
-		Freed.push_back({ First, Count });
+		Release({ First, Count });
+		xrCriticalSectionGuard Guard(Lock);
+		Writes.push_back({ First, Count, {}, false });
 	}
 
-	void Queue(u32 First, const CDetail::SlotItem* Blades, u32 Count)
+	// Keys: a key a blade, model * 3 + wind list, Absent for a blade that draws nothing. Box: around their culling spheres
+	void Queue(u32 First, const CDetail::SlotItem* Blades, const u32* BladeKeys, u32 Count, const Fbox& Box)
 	{
 		xrCriticalSectionGuard Guard(Lock);
-		Ranges.push_back({ First, Count });
+		Writes.push_back({ First, Count, Box, true });
 		Items.insert(Items.end(), Blades, Blades + Count);
+		Keys.insert(Keys.end(), BladeKeys, BladeKeys + Count);
 	}
 
-	// Upload(First, Blades, Count) for everything queued, in the order it was
+	// Render thread: Upload(First, Blades, Count) for every blade queued, in the order it was, and the keys, the blocks'
+	// boxes and the count of blades a key follow
 	template <class Fn>
-	void Drain(Fn&& Upload)
+	void Drain(u32 KeyCount, Fn&& Upload)
 	{
 		{
 			xrCriticalSectionGuard Guard(Lock);
-			Ranges.swap(SentRanges);
+			Writes.swap(SentWrites);
 			Items.swap(SentItems);
+			Keys.swap(SentKeys);
 		}
 
-		size_t At = 0;
-		for (const Range& Block : SentRanges)
+		if (PlaceKeys.empty())
 		{
-			Upload(Block.First, SentItems.data() + At, Block.Count);
-			At += Block.Count;
+			PlaceKeys.assign(Capacity, Absent);
+			BlockBoxes.resize(Capacity / Block);
+			BlockLive.assign(Capacity / Block, 0);
+
+			for (Fbox& Box : BlockBoxes)
+			{
+				Box.invalidate();
+			}
 		}
 
-		SentRanges.clear();
+		KeyCounts.resize(std::max<size_t>(KeyCounts.size(), KeyCount), 0);
+		size_t At = 0;
+
+		for (const Write& Each : SentWrites)
+		{
+			if (Each.IsSent)
+			{
+				Upload(Each.First, SentItems.data() + At, Each.Count);
+			}
+
+			for (u32 Place = Each.First; Place < Each.First + Each.Count; ++Place)
+			{
+				const u32 BlockIdx = Place / Block;
+
+				if (const u32 Old = PlaceKeys[Place]; Old != Absent)
+				{
+					--KeyCounts[Old];
+					--BlockLive[BlockIdx];
+				}
+
+				const u32 New = Each.IsSent ? SentKeys[At + Place - Each.First] : Absent;
+				PlaceKeys[Place] = New < KeyCounts.size() ? New : Absent;
+
+				if (PlaceKeys[Place] != Absent)
+				{
+					++KeyCounts[New];
+					++BlockLive[BlockIdx];
+					BlockBoxes[BlockIdx].merge(Each.Box);
+				}
+				else if (!BlockLive[BlockIdx])
+				{
+					BlockBoxes[BlockIdx].invalidate();
+				}
+			}
+
+			Places = std::max(Places, Each.First + Each.Count);
+			At += Each.IsSent ? Each.Count : 0;
+		}
+
+		SentWrites.clear();
 		SentItems.clear();
+		SentKeys.clear();
 	}
+
+	// Render thread, after Drain: the places in use end before Places
+	const u32* PlaceKey() const { return PlaceKeys.data(); }
+	const Fbox* BlockBox() const { return BlockBoxes.data(); }
+	u32 PlaceEnd() const { return Places; }
+	u32 KeyBlades(u32 Key) const { return Key < KeyCounts.size() ? KeyCounts[Key] : 0; }
 
 private:
 	struct Range
 	{
 		u32 First;
 		u32 Count;
+	};
+
+	struct Write
+	{
+		u32 First;
+		u32 Count;
+		Fbox Box;
+		bool IsSent; // false: the places were freed
 	};
 
 	void Release(Range Block)
@@ -166,11 +227,17 @@ private:
 	}
 
 	xr_vector<Range> Holes; // by place
-	xr_vector<Range> Freed;
 	u32 End = 0;
 	xrCriticalSection Lock;
-	xr_vector<Range> Ranges;
+	xr_vector<Write> Writes;
 	xr_vector<CDetail::SlotItem> Items;
-	xr_vector<Range> SentRanges;
+	xr_vector<u32> Keys;
+	xr_vector<Write> SentWrites;
 	xr_vector<CDetail::SlotItem> SentItems;
+	xr_vector<u32> SentKeys;
+	xr_vector<u32> PlaceKeys;
+	xr_vector<Fbox> BlockBoxes;
+	xr_vector<u32> BlockLive;
+	xr_vector<u32> KeyCounts;
+	u32 Places = 0;
 };

@@ -71,18 +71,9 @@ void CBlender_Model::Compile(CBlender_Compile& C)
 	switch (C.iElement)
 	{
 	case ShaderVariant::UI:
-		// The interface's icon, lit by its own light; low shading quality keeps the classic look
-		if (ps_r_shading_quality >= 1)
-		{
-			uber_ui(C, true, !!oBlend.value, oStrictSorting.value || (oBlend.value && oAREF.value < 16), "shaders\\newsky_viewport#small", "shaders\\newsky_viewport");
-			break;
-		}
-
-		vsname = psname =	"model_def_hq";
-		if (oBlend.value)	C.r_Pass	(vsname,"r1_simple",true,true,true,true,D3DBLEND_SRCALPHA,	D3DBLEND_INVSRCALPHA,	true,oAREF.value);
-		else				C.r_Pass	(vsname,"r1_simple",true);
-		r1_tex(C, "s_base", C.L_textures[0]);
-		C.r_End				();
+		// The interface's icon, lit by its own light at every shading quality: the classic unlit pass wrote gamma into a
+		// target the composite reads as linear light with a PBR pack, and the icons came out washed out
+		uber_ui(C, true, !!oBlend.value, oStrictSorting.value || (oBlend.value && oAREF.value < 16), "shaders\\newsky_viewport#small", "shaders\\newsky_viewport");
 		break;
 	case ShaderVariant::HUD:
 		// The HUD keeps a blended surface sorted where the world weighs it order-independently

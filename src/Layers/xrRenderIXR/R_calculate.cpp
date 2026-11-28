@@ -73,8 +73,12 @@ void CRender::Calculate		()
 	r_ssaLOD_MU[3]					=	g_fSCREEN_MU3; //MU LOD3
 	r_ssaLOD_MU[4]					=	g_fSCREEN_MU4; //MU LOD4
 
-	r_ssaGLOD_start					=	_sqr(ps_r__GLOD_ssa_start/3)/g_fSCREEN;
-	r_ssaGLOD_end					=	_sqr(ps_r__GLOD_ssa_end/3)	/g_fSCREEN;
+	// The pixels of error the level's clusters may show (r_lod_error) scale the screen size the progressive models lose
+	// their detail at: at the minimal preset's 16 an NPC was drawn whole where the ground under it was a few triangles.
+	// Not the trees' cards: a card is 64 pixels an angle, and brought four times nearer the trees stood as dark smudges
+	const float Coarser = std::max(ps_r_lod_error, 1.0f);
+	r_ssaGLOD_start					=	_sqr(ps_r__GLOD_ssa_start/3)/g_fSCREEN * Coarser;
+	r_ssaGLOD_end					=	_sqr(ps_r__GLOD_ssa_end/3)	/g_fSCREEN * Coarser;
 	r_ssaHZBvsTEX					=	_sqr(ps_r__ssaHZBvsTEX/3)	/g_fSCREEN;
 	r_dtex_range					=	ps_r2_df_parallax_range * g_fSCREEN / (1024.f * 768.f);
 	

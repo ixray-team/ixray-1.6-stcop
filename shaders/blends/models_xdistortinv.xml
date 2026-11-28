@@ -1,9 +1,14 @@
-<shader>
+<shader simplified="1">
 	<normal sort="3" strict="1" distort="1" cluster="1">
 		<pass vs="model_distort_inv" ps="particle_alphaonly" zwrite="0" blend="srcalpha,invsrcalpha" aref="0">
 			<texture name="s_base" src="@base"/>
 		</pass>
 	</normal>
+	<normal_ui cluster="1" sort="3" strict="1">
+		<pass vs="model_distort_inv" ps="ui_alphaonly" zwrite="0" blend="srcalpha,invsrcalpha" aref="0">
+			<texture name="s_base" src="@base"/>
+		</pass>
+	</normal_ui>
 	<l_special sort="3" distort="1" cluster="1">
 		<pass vs="model_distort_inv" ps="particle_distort_hard" zwrite="0" blend="srccolor,invsrcalpha">
 			<texture name="s_base" src="@base"/>

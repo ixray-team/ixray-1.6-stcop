@@ -9,6 +9,7 @@
 #include "DetailFormat.h"
 #include "DetailModel.h"
 #include "GrassSlotStore.h"
+#include "OneJobThread.h"
 #include "RenderAPI.h"
 
 class CCustomObject;
@@ -67,18 +68,21 @@ public:
 			u32 empty :1;
 			u32 type :1;
 		};
-		DetailSlot* DS;
-		vis_data vis;
-		SlotPart G[dm_obj_in_slot];
-		bool has_trample;
-		u32 trample_tick;
+		// What the details task reads of every slot it shows comes first, together: spread on both sides of the parts,
+		// tens of thousands of slots a task waited on memory for six lines each.
 		// Its blades in the GPU's buffer: of every list of every part, in their order, those whose lot is under StoreKept.
 		// A cache holds millions of blades and a far slot shows one in sixteen of its own
 		u32 StoreFirst = GrassSlotStore::Absent;
 		u32 StoreCount = 0;
 		float StoreKept = 0.0f;
 		u32 StoreShown = 0; // the StoreTask that last showed it
+		u32 StoreListed = GrassSlotStore::Absent; // its place in StoredSlots
+		vis_data vis;
 		u32 StoreWanted = 0; // the blades it last asked the store for
+		DetailSlot* DS;
+		bool has_trample;
+		u32 trample_tick;
+		SlotPart G[dm_obj_in_slot];
 
 		ICF Slot() : empty(1), type(stReady), DS(nullptr), has_trample(false), trample_tick(0){ vis.clear(); }
 	};
@@ -121,7 +125,11 @@ public:
 	DetailSlot* dtSlots = nullptr;		// note: pointer into VFS
 	DetailSlot DS_empty;
 
-	xr_atomic_bool task_finished = true;
+	// The task that lists the slots for the frames to come runs on a thread of its own: in the pool it waited behind the
+	// frame's other work, and the grass a fast turn showed was many frames old. It hands its lists over before it unpacks
+	OneJobThread Worker;
+	xr_atomic_bool ListsReady = false;
+	void WaitTask() { Worker.Wait(); }
 	int render_key = 1, calc_key = 0;
 	u32 alt_models_start = 0;
 	u32 alt_models_count = 0;
@@ -238,6 +246,8 @@ public:
 	u32								PreparedFrame = u32(-1);
 	bool							IsPrepared = false;
 	float							Reach = 0.0f; // where the frame's grass ends
+	Fvector							ListEye = { 0.0f, 0.0f, 0.0f }; // the eye the last lists were made for
+	Fvector							ListLook = { 0.0f, 0.0f, 1.0f };
 	void							hw_Render		(GfxCmdList& Cmd, Fmatrix* CullXform = nullptr, const struct GpuDepthDraw* Batch = nullptr);
 
 	xr_map<u32, std::pair<IRHIBuffer*, IRHIShaderResourceView*>> DetailInstanceBuffers;
@@ -257,26 +267,21 @@ public:
 	void							TrampleAnimateItems		();
 	xr_vector<u32>					TrampleActiveSlots;
 
-	// The forward frame's grass: the slots' blades stay on the GPU, and a task leaves runs of them for the frame in
-	// the place of the blades themselves (a word a blade: where it is stored, and its bin above GrassSlotStore::Bits)
+	// The forward frame's grass: the slots' blades stay on the GPU with their keys (GrassSlotStore), and the frame culls
+	// them there with its own camera
 	GrassSlotStore					Store;
 	xr_vector<CDetail::SlotItem>	StoreScratch;
-	xr_vector<u32>					StoredChunks[2];
-	xr_vector<u32>					StoredGroups[2]; // GpuScene::GrassRuns::Groups
-	xr_vector<u32>					StoredTotals[2]; // per model and wind variant, the most blades its runs hold
-	xr_vector<u32>					StoreBins;
-	// The slots a task shows, nearest first: whether each keeps its place is settled before any is listed
+	xr_vector<u32>					StoreKeys;
+	xr_vector<u32>					StoreKeyBins; // the frame's draw of every key, GpuScene::GrassRuns::KeyBins
+	// The slots a task shows, nearest first: when the store is full, the farthest give their places back
 	struct ShownSlot
 	{
 		Slot* S;
 		float KeptMost;
-		u32 Wind;
-		u32 Block; // of 4 x 4 slots of the window
 	};
 	xr_vector<ShownSlot>			StoreShownSlots;
-	xr_vector<u32>					StoreBlockSeen;
-	xr_vector<u64>					StoreListOrder;
-	bool							IsStoredResult[2] = {};
+	xr_vector<Slot*>				StoredSlots; // every slot with blades in the store: a full store walks them, not the whole cache
+	bool							IsStoreFullTold = false; // a level tells once
 	u32								StoreTask = 0;
 	void							StoreSlot		(Slot& S, float Kept);
 	void							StoreRelease	(Slot& S);

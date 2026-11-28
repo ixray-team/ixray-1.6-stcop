@@ -394,7 +394,10 @@ void GpuScene::Load(const xr_vector<dxRender_Visual*>& Visuals, const xr_vector<
 			Record.mesh_depth = Record.mesh;
 			Record.material = MaterialIds.try_emplace(Material, u32(MaterialIds.size())).first->second;
 			Record.light = u32(-1);
-			Record.sector = Sector->index;
+			// A mesh of painted marks gathers those of several rooms and storeys under one sector: in no sector, it is culled
+			// by the view and the depth alone, and a stain on the floor of the eye's own room no longer came and went as a
+			// portal into the storey below left the view (wallmarks_1)
+			Record.sector = Material && Material->E[0] && Material->E[0]->flags.bWmark ? SCENE_VIEW_SECTORS : Sector->index;
 
 			if (Visual->IsIgnoreOptimize || (Material && Material->E[0] && Material->E[0]->flags.bLandscape))
 			{

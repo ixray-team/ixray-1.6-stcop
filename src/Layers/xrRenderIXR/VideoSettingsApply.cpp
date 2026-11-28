@@ -84,6 +84,12 @@ void CRender::ApplyVideoSettings()
 	ps_r_shading_quality = Get(ShadingQuality);
 	ps_r__tf_Anisotropic = Anisotropy[ps_r_shading_quality];
 
+	// The minimal preset cuts leaves at the default alpha reference, whatever r2_aref_quality was set to
+	if (ps_r_shading_quality == 0)
+	{
+		ps_r2_def_aref_quality = 115.0f;
+	}
+
 	// The sun's cascades: none, the widest alone, all of them. Whose sun it is the shading quality says (ForwardDynamicLight)
 	static constexpr u32 Lighting[] = { 0, 1, 1, 2, 2 };
 	static constexpr float LampShadowScale[] = { 0.5f, 0.5f, 0.75f, 1.0f, 1.0f };
@@ -113,7 +119,7 @@ void CRender::ApplyVideoSettings()
 	g_Bloom = On(PostProcessingQuality);
 
 	// The editors keep the density their scene was made with
-	static constexpr float GrassDensity[] = { 0.6f, 0.4f, 0.25f, 0.15f, 0.15f };
+	static constexpr float GrassDensity[] = { 0.8f, 0.4f, 0.25f, 0.15f, 0.15f };
 	ps_r_grass_quality = Get(GrassQuality);
 
 	if (!Device.IsEditorMode() && ps_current_detail_density != GrassDensity[ps_r_grass_quality])
@@ -126,7 +132,7 @@ void CRender::ApplyVideoSettings()
 		}
 	}
 
-	static constexpr float LodError[] = { 4.0f, 2.0f, 1.0f, 0.5f };
+	static constexpr float LodError[] = { 16.0f, 2.0f, 1.0f, 0.5f };
 	ps_r_lod_error = LodError[Get(DistanceQuality)];
 	ps_r_culling_quality = Get(CullingQuality);
 	ps_r_motion_vectors_quality = Get(MotionVectorsQuality);

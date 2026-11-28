@@ -253,6 +253,9 @@ void main(uint3 group_id : SV_GroupID, uint3 inside : SV_GroupThreadID)
         around *= lerp(1.0f, sky_tint / max(dot(sky_tint, 1.0f / 3.0f), 1e-3f), 0.5f);
         float3 mirror_f0 = is_gloss ? (float3)(0.16f * surface.roughness * surface.roughness) : f0;
         float facing_eye = saturate(dot(surface.normal, to_eye));
+        // A marched hit is a hit, as the screen's are: not occluded by the screen's occlusion (SSLR's hits are not). The
+        // map read as from the eye by a model knows nothing of what stands between, and is
+        bool is_marched = false;
 #ifdef USE_SURFACE_REFLECTIONS
         float3 sky = traced;
         float sky_reach = 1.0f;
@@ -269,9 +272,50 @@ void main(uint3 group_id : SV_GroupID, uint3 inside : SV_GroupThreadID)
         float4 around_eye = 0.0f;
         float around_eye_open = 0.0f;
 #ifdef USE_OFFSCREEN_REFLECTIONS
-        // The map along the ray, as from the eye: marched a pixel at a time with nothing to settle it, the camera's sway
-        // flipped its hits along every edge (r_reflection_quality medium; high marches inside the reflection passes)
-        around_eye = mirror_cube_at_eye(away, thin.roughness, around_eye_open);
+        // The cube as from the eye for a model and the HUD, which stand near it (r_reflection_quality medium); window glass
+        // mirrors the open sky; the rest of the level marches the cube from r_offscreen_reflection_quality medium up
+        [branch] if (thin.id == THIN_ID_MOVING) {
+            around_eye = mirror_cube_at_eye(away, thin.roughness, around_eye_open);
+            // The HUD stands at the cube's middle: what the map holds along its ray is what it meets
+            is_marched = (surface.flags & SceneSurface_Hud) != 0u;
+        }
+        else if (thin.id == THIN_ID_WINDOW) {
+            around_eye_open = 1.0f;
+        }
+#ifdef USE_OFFSCREEN_MARCH
+        else {
+            // Lifted off its surface by what a texel of the cube covers there, as the reflection pass of high lifts its start:
+            // marched from the surface itself, the cube's distances put the ray behind it within half a metre, and the
+            // windows under a roof mirrored the wall they stand in, the facades and the ground in rings. Along the mapped
+            // normal: bent towards the surface the depth shows, a van's curved front mirrored the facets of its mesh
+            float3 lifted = mirror_cube_origin(position);
+            lifted += seen_normal(pixel, seen_depth, position) * (0.02f + 0.007f * length(lifted));
+            around_eye = mirror_cube(lifted, away, 0.5f, thin.roughness, around_eye_open);
+            is_marched = true;
+            // The march fades into the map read along the ray as the surface roughens: neighbouring rays of a rough van met
+            // a sunlit facade and the trees in front of it at very different depths, and each read a blur around its own
+            // hit, so the facade's silhouette stayed sharp however blurred its colour
+            float marching = smoothstep(0.6f, 0.25f, thin.roughness);
+            [branch] if (marching < 1.0f) {
+                float along_open;
+                float4 along = mirror_cube_at_eye(away, thin.roughness, along_open);
+                around_eye = lerp(along, around_eye, marching);
+                around_eye_open = lerp(along_open, around_eye_open, marching);
+            }
+        }
+#endif
+        // The sky the cube lets through is not dimmed by how much sky the point sees, as high has it, by the share of a
+        // smooth lobe alone: a rough sheet of metal mirrored the whole open sky white
+        around_eye_open *= 1.0f - thin.roughness;
+        // A point that sees little sky is in a room the cube around the eye does not see from its middle: it mirrors no
+        // cube there, only its own light. Its hits and escapes put the yard and the sky on a room's walls in patches.
+        // The HUD stands at the eye and keeps it. Window glass in a room mirrored the open sky as bright as outside
+        [branch] if ((surface.flags & SceneSurface_Hud) == 0u) {
+            // A room's walls hold 0.024 (0.04 at the 90th percentile), a van in a yard's shadow 0.1 and up
+            float seen_sky = smoothstep(0.045f, 0.095f, surface.hemi);
+            around_eye.a *= seen_sky;
+            around_eye_open *= seen_sky;
+        }
 #endif
         // Not the thin word's hemi: its four dithered bits are averaged only by the traced reflections
         float sky_reach = saturate(pow(facing_eye + surface.hemi, exp2(-16.0f * thin.roughness - 1.0f)) - 1.0f + surface.hemi);
@@ -295,7 +339,7 @@ void main(uint3 group_id : SV_GroupID, uint3 inside : SV_GroupThreadID)
         }
 #endif
         // What the cube shows is light the scene already has: the sky's reach dims the sky alone
-        mirror = lerp(sky * lerp(sky_reach, around_eye_reach, around_eye_open), pow(max(around_eye.rgb, 0.0f), 1.0f / 2.2f) * around_eye_reach, around_eye.a) * pow(mirrored, 1.0f / 2.2f);
+        mirror = lerp(sky * lerp(sky_reach, around_eye_reach, around_eye_open), pow(max(around_eye.rgb, 0.0f), 1.0f / 2.2f) * (is_marched ? 1.0f : around_eye_reach), around_eye.a) * pow(mirrored, 1.0f / 2.2f);
     }
 
 #ifdef USE_LEGACY_LIGHT

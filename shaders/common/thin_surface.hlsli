@@ -24,6 +24,8 @@ Texture2D<uint> s_thin : register(t39);
 
 // The id of a model of the forward level frame: what may move by itself
 #define THIN_ID_MOVING 1u
+// Window glass of the level (SCENE_MATERIAL_WINDOW): the reflection passes mirror no cube in it
+#define THIN_ID_WINDOW 2u
 
 struct thin_surface {
     float3 normal;

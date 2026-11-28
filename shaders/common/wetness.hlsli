@@ -54,16 +54,18 @@ float rain_exposure(float3 world_pos, float3 world_normal, float hemi, float vie
         return 0.0f;
     }
 
-    float3 from = world_pos + world_normal * 0.2f;
+    // A disc of two metres around the point, turned by the pixel. Each tap is compared against the surface's own
+    // plane, or a slope would shelter itself. A wall's disc stands out in front of it, at its height: around the point,
+    // half of it lay over the roof of what the wall belongs to, and a van's side under the open sky stayed dry
+    const float radius = 2.0f;
+    float upright = 1.0f - saturate(world_normal.y * 2.0f);
+    float3 from = world_pos + world_normal * 0.2f + float3(world_normal.x, 0.0f, world_normal.z) * radius * upright;
     float3 coord = float3(dot(rain_map[0], float4(from, 1.0f)), dot(rain_map[1], float4(from, 1.0f)), dot(rain_map[2], float4(from, 1.0f)));
 
-    // A disc of two metres around the point, turned by the pixel. Each tap is compared against the surface's own
-    // plane, or a slope would shelter itself
-    const float radius = 2.0f;
     float2 uv_x = float2(rain_map[0].x, rain_map[1].x) * radius;
     float2 uv_z = float2(rain_map[0].z, rain_map[1].z) * radius;
     float depth_up = rain_map[2].y * radius;
-    float2 slope = world_normal.xz / max(world_normal.y, 0.5f);
+    float2 slope = world_normal.xz / max(world_normal.y, 0.5f) * (1.0f - upright);
     // The turn changes every frame: the frames average what one pixel's taps leave uneven
     float2 moved = pixel + 5.588238f * float(uint(m_taa_jitter.w) % 64u);
     float turn = frac(52.9829189f * frac(dot(moved, float2(0.06711056f, 0.00583715f)))) * 6.2831853f;
@@ -77,10 +79,13 @@ float rain_exposure(float3 world_pos, float3 world_normal, float hemi, float vie
         reached += s_smap_sun.SampleCmpLevelZero(smp_smap, float3(coord.xy + uv_x * offset.x + uv_z * offset.y, RAIN_MAP_SLICE), coord.z - depth_up * dot(slope, offset) - 1e-5f);
     }
 
-    // Where the map ends the sky a point has stands in for it: over the outer third of a circle inside the map, or
-    // the map's square showed as a straight line across the ground
-    float inside = saturate((1.0f - length(coord.xy / rain_setup.z * 2.0f - 1.0f)) * 3.0f);
-    float wet = lerp(smoothstep(0.1f, 0.6f, hemi), reached / RAIN_TAPS * smoothstep(0.0f, 0.5f, hemi), inside);
+    // Where the map ends the sky a point has stands in for it, over the outer twelfth of the map's square. The map
+    // holds the view's frustum seen from above, with the eye at its edge: faded over a circle inside it, everything
+    // near the eye fell back to the sky and a van in the open stayed dry. Inside it the map tells what the rain
+    // reaches, and the sky only keeps rooms dry: scaled by it, a van's side under the open sky (0.1 of it) stayed dry
+    float2 in_map = coord.xy / rain_setup.z;
+    float inside = saturate(min(min(in_map.x, 1.0f - in_map.x), min(in_map.y, 1.0f - in_map.y)) * 12.0f);
+    float wet = lerp(smoothstep(0.1f, 0.6f, hemi), reached / RAIN_TAPS * smoothstep(0.02f, 0.06f, hemi), inside);
 
     // The border of a wet patch follows a noise, not the disc
     float2 edge_at = world_pos.xz + world_pos.y * 0.7f;

@@ -37,17 +37,19 @@
 #include <bit>
 #include "xrRender_console.h"
 
-// r_grass_quality: how far from the eye the grass keeps every blade, and how far it keeps its whole mesh; extreme
-// both past any r_grass_distance
+// r_grass_quality: how far from the eye the grass keeps every blade, and how far it keeps its whole mesh. From ultra
+// every blade is kept to 300 m: unthinned to 2 km the grass was more than the store holds, and the farthest slots in
+// view drew none. Extreme keeps the whole mesh twice as far as ultra: kept whole past any r_grass_distance, the far
+// blades were thinner than a pixel and blinked out and back as the eye turned
 inline float GrassThinStart()
 {
-	static constexpr float Starts[] = { 24.0f, 40.0f, 80.0f, 144.0f, 4096.0f };
+	static constexpr float Starts[] = { 24.0f, 40.0f, 80.0f, 300.0f, 300.0f };
 	return Starts[std::min<u32>(ps_r_grass_quality, 4)];
 }
 
 inline float GrassFarStart()
 {
-	static constexpr float Starts[] = { 20.0f, 32.0f, 56.0f, 80.0f, 4096.0f };
+	static constexpr float Starts[] = { 20.0f, 32.0f, 56.0f, 80.0f, 160.0f };
 	return Starts[std::min<u32>(ps_r_grass_quality, 4)];
 }
 

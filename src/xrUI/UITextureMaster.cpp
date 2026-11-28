@@ -18,6 +18,17 @@
 xr_map<shared_str, TEX_INFO>	CUITextureMaster::m_textures;
 xr_map<sh_pair, ui_shader>		CUITextureMaster::m_shaders;
 
+namespace
+{
+// A file the renderer finds by the name: a texture of the game, or the picture of a save, by its name or its path
+bool IsTextureFile(const shared_str& Name)
+{
+	string_path Path;
+	xr_strconcat(Path, Name.c_str(), ".dds");
+	return FS.exist(Path) || FS.exist(Path, _game_textures_, Name.c_str()) || FS.exist(Path, _game_textures_, Name.c_str(), ".dds") || FS.exist(Path, "$game_saves$", Name.c_str(), ".dds");
+}
+} // namespace
+
 void CUITextureMaster::FreeTexInfo()
 {
 	m_textures.clear	();
@@ -90,8 +101,7 @@ bool CUITextureMaster::InitTexture(const shared_str& texture_name, const shared_
 		return true;
 	}
 	// Step 2 - if texture is not in XML, try to load existing file
-	string_path tmp;
-	bool texExist = FS.exist(tmp, _game_textures_, texture_name.c_str());
+	bool texExist = IsTextureFile(texture_name);
 	if (texExist || warn_about_missing_tex)
 	{
 		out_shader = CreateTextureShader(texture_name, shader_name);
@@ -115,8 +125,7 @@ bool CUITextureMaster::InitTexture(const shared_str& texture_name, CUIStaticItem
 		return true;
 	}
 	// Step 2 - if texture is not in XML, try to load existing file
-	string_path tmp;
-	bool texExist = FS.exist(tmp, _game_textures_, texture_name.c_str());
+	bool texExist = IsTextureFile(texture_name);
 	if (texExist || warn_about_missing_tex)
 	{
 		tc->SetShader(CreateTextureShader(texture_name, shader_name));
@@ -181,8 +190,7 @@ bool CUITextureMaster::ItemExist(const shared_str& texture_name)
 	{
 		return true;
 	};
-	string_path tmp;
-	return FS.exist(tmp, _game_textures_, texture_name.c_str());
+	return IsTextureFile(texture_name);
 }
 
 void CUITextureMaster::GetTextureShader(const shared_str&  texture_name, ui_shader& sh){

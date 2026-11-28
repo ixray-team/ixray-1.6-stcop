@@ -121,5 +121,6 @@ float4 sample_map(uint tail, uint head, uint info, float2 uv, float2 dx, float2 
 #endif
 #endif
 
-    return sample_slice(head != SCENE_TEXTURE_ABSENT ? head : tail, uv, dx, dy);
+    float reach = scene_texture_reach(info, dx, dy);
+    return sample_slice(head != SCENE_TEXTURE_ABSENT ? head : tail, uv, dx * reach, dy * reach);
 }

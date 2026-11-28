@@ -74,8 +74,8 @@ void	CBlender_BmmD::Compile	(CBlender_Compile& C)
 	{
 	case ShaderVariant::NormalHQ:
 #ifndef _EDITOR
-		// Low shading quality draws the terrain with its one detail texture
-		if (ps_r1_flags.test(R1FLAG_TERRAIN_MASK) && ps_r_shading_quality >= 1)
+		// Every shading quality weighs the terrain's four layers by its mask; low takes no normal maps
+		if (ps_r1_flags.test(R1FLAG_TERRAIN_MASK))
 		{
 			string256 mask;
 			xr_strconcat(mask, C.L_textures[0].c_str(), "_mask");

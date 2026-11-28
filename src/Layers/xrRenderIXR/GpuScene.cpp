@@ -211,7 +211,7 @@ ref_vs DepthShaders[4]; // by IsAlpha | IsTiled << 1
 ref_ps AlphaPixels;
 ref_vs WaveShader, WaveAlphaShader;
 u32 ViewOffset = 0;
-u32 ForwardViewOffset = 0; // the view block of the main view's first part: the grass cull reads the pyramid by it
+Hlsl::SceneView ForwardView = {}; // the main view's first part: the grass cull takes it with the view of the pyramid it reads
 u32 TileCount = 0;
 SState* DepthState = nullptr;
 
@@ -678,6 +678,8 @@ void ReadMaterial(const SPass& Pass, Hlsl::SceneMaterial& Record, CTexture* (&Ma
 	}
 
 	Record.gloss = Maps[0] ? Maps[0]->m_material : Record.gloss;
+	const char* Base = Maps[0] ? Maps[0]->cName.c_str() : "";
+	Record.flags |= !strncmp(Base, "wind\\", 5) || !strncmp(Base, "glass\\", 6) ? SCENE_MATERIAL_WINDOW : 0u;
 }
 
 // The cube a material mirrors, null for none

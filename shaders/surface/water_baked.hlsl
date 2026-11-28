@@ -29,8 +29,9 @@ Texture2D s_water_caustic : register(t3);
 #endif
 
 // What a ray off the water does not find on the screen is looked for in the cube around the eye (s_mirror_cube,
-// s_mirror_cube_dist, common\mirror_cube.hlsli), where the frame draws one: r_offscreen_reflection_quality low or up
-#if defined(USE_SSLR_ON_WATER) && defined(USE_OFFSCREEN_REFLECTIONS) && !defined(WATER_DISTORT)
+// s_mirror_cube_dist, common\mirror_cube.hlsli), where the frame draws one and traces reflections: below high its march
+// from every point of the water, a share of a step apart from pixel to pixel, left a grain over it (water_vslr)
+#if defined(USE_SSLR_ON_WATER) && defined(USE_OFFSCREEN_REFLECTIONS) && defined(USE_SURFACE_REFLECTIONS) && !defined(WATER_DISTORT)
 #define WATER_CUBE
 #endif
 
@@ -65,6 +66,12 @@ float3 water_gamma(float3 scene)
 #define WATER_MIRROR_REFINE 4
 
 #include "common\mirror_cube.hlsli"
+
+// Where the frame traces reflections the water's rays walk the same min-Z pyramid as the reflection passes do
+#ifdef USE_SURFACE_REFLECTIONS
+#define WATER_TRACED
+#include "common\hiz_trace.hlsli"
+#endif
 
 // What the frame before showed, upscaled, before its bloom and tone curve
 Texture2D s_frame_before : register(t40);
@@ -133,6 +140,29 @@ float4 water_mirror(float3 position_world, float3 mirrored_world, float noise)
     return float4(min(s_frame_before.SampleLevel(smp_rtlinear, min(saturate(uv_old) * view_uv_prev.xy, view_uv_prev.zw), 0.0f).rgb, 20.0f), trust);
 }
 
+#ifdef WATER_TRACED
+// returns what the frame before showed where a ray off the water meets the scene, .a - how much of the mirror it is,
+// traced as the reflection passes trace the screen, over the min-Z pyramid they built. leaves: how far along the ray the
+// cube goes on, -1 where it reached the sky
+float4 water_traced(float3 position_world, float3 mirrored_world, out float leaves)
+{
+    float3 origin = mul(m_V, float4(position_world, 1.0f)).xyz;
+    float3 along = mul((float3x3)m_V, mirrored_world);
+    float4 hit = HiZTrace(origin, along, HIZ_MAX_ITERATIONS, leaves);
+    [branch]
+    if (hit.w <= 0.0f) {
+        return 0.0f;
+    }
+    float view_z = HiZViewDepth(hit.z);
+    float2 ndc = hit.xy * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f);
+    float3 hit_world = mul(m_invV, float4((ndc - float2(m_P._13, m_P._23)) * view_z / float2(m_P._11, m_P._22), view_z, 1.0f)).xyz;
+    float4 old = mul(m_VP_old, float4(hit_world, 1.0f));
+    float2 uv_old = old.xy / max(old.w, 1e-4f) * float2(0.5f, -0.5f) + 0.5f;
+    float2 edge = min(min(hit.xy, 1.0f - hit.xy), min(uv_old, 1.0f - uv_old));
+    float trust = saturate(dot(along, normalize(origin)) * 4.0f) * saturate(min(edge.x, edge.y) * 8.0f);
+    return float4(min(s_frame_before.SampleLevel(smp_rtlinear, min(saturate(uv_old) * view_uv_prev.xy, view_uv_prev.zw), 0.0f).rgb, 20.0f), trust);
+}
+#endif
 #endif
 
 // returns the vertex riding the wave, laid over the world as the other frame lays water, with the two places it reads
@@ -225,12 +255,19 @@ float4 shade_entry(surface_vertex input, surface_data surface)
     float3 mirror = surface.mirror;
 #ifdef USE_SSLR_ON_WATER
     float noise = mirror_noise(input.position_proj.xy);
+#ifdef WATER_TRACED
+    float leaves;
+    float4 seen = water_traced(input.position_world, surface.reflect, leaves);
+#else
+    float4 seen = water_mirror(input.position_world, surface.reflect, noise);
+#endif
 #ifdef WATER_CUBE
-    float open;
-    float4 around = mirror_cube(mirror_cube_origin(input.position_world), surface.reflect, noise, 0.0f, open);
+    // The cube goes on from where the trace left the ray; a ray that reached the sky keeps the sky
+    float open = 0.0f;
+    float met = -1.0f;
+    float4 around = leaves >= 0.0f ? mirror_cube_from(mirror_cube_origin(input.position_world), surface.reflect, leaves, noise, 0.0f, 0.0f, open, met) : 0.0f;
     mirror = lerp(mirror, water_gamma(around.rgb), around.a);
 #endif
-    float4 seen = water_mirror(input.position_world, surface.reflect, noise);
     mirror = lerp(mirror, water_gamma(seen.rgb), seen.a);
 #endif
     float3 colour = lerp(mirror * (0.2f + 0.2f * surface.sky_reach), surface.base.rgb * lit, surface.base.a);

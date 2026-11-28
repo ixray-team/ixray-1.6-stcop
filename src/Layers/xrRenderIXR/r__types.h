@@ -39,6 +39,7 @@
 #define		r2_RT_water_probe	"$user$water_probe"
 #define		r2_RT_water_probe_prev	"$user$water_probe_prev"
 #define		r2_RT_env_temp		"$user$env_temp"
+#define		r2_RT_env_box		"$user$env_box"		// the levels of $user$env_fwd boxed down, convolved into it by GGX at high
 #define		r2_RT_env_history	"$user$env_history"	// the sharpest level of $user$env_fwd, kept between frames
 
 #define		r2_RT_upscaled_depth "$user$upscaled_depth"

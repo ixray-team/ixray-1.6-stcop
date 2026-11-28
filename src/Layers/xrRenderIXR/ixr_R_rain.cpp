@@ -123,8 +123,8 @@ bool CRender::prepare_rain_collect()
 
 		// COP - 100 km away
 		cull_COP.mad(RFrame.vCameraPosition, RainLight.direction, -tweak_rain_COP_initial_offs);
-		cull_COP.x += fBoundingSphereRadius * RFrame.vCameraDirection.x;
-		cull_COP.z += fBoundingSphereRadius * RFrame.vCameraDirection.z;
+		cull_COP.x += 0.5f * fBoundingSphereRadius * RFrame.vCameraDirection.x;
+		cull_COP.z += 0.5f * fBoundingSphereRadius * RFrame.vCameraDirection.z;
 
 		// Create frustum for query
 		cull_frustum._clear();
@@ -161,9 +161,10 @@ bool CRender::prepare_rain_collect()
 		Fbox& bb = frustum_bb;
 		bb.grow(EPS);
 
-		//	Offset RainLight position to center rain shadowmap
+		// The map's square leans half its size along the view: shifted by all of it, the eye stood on its edge, and what
+		// stands beside the eye fell out of the map and stayed dry as the view turned
 		Fvector3 vRectOffset;
-		vRectOffset.set(fBoundingSphereRadius * RFrame.vCameraDirection.x, 0, fBoundingSphereRadius * RFrame.vCameraDirection.z);
+		vRectOffset.set(0.5f * fBoundingSphereRadius * RFrame.vCameraDirection.x, 0, 0.5f * fBoundingSphereRadius * RFrame.vCameraDirection.z);
 		bb.min.x = -fBoundingSphereRadius + vRectOffset.x;
 		bb.max.x = fBoundingSphereRadius + vRectOffset.x;
 		bb.min.y = -fBoundingSphereRadius + vRectOffset.z;

@@ -262,6 +262,18 @@ float2 surface_cascade(float3 position_world, float3 outward, float4x4 to_cascad
     return float2(surface_cascade_filter(coord, bias, slice, texel, abs(capture.w)), inside);
 }
 
+// returns the most of the sun the one wide cascade lets reach a place of the level: its texels are wider than a roof, and
+// the sun came through roofs onto ceilings and lintels inside. Where the bake gave no sun and the sky barely reaches,
+// the sun does not either. sky: the baked share of the sky, negative where it is not known
+float surface_cascade_cap(float baked_sun, float sky)
+{
+#ifdef SURFACE_SINGLE_CASCADE
+    return sky < 0.0f ? 1.0f : max(baked_sun, smoothstep(0.05f, 0.15f, sky));
+#else
+    return 1.0f;
+#endif
+}
+
 // High lighting quality has no baked sun past the cascades: the level's heightfield seen from the sun stands in for it
 // there (r4_heightfield_shadows, HeightfieldShadowMap.cpp). A texel holds the height a point must reach to see the
 // sun, negated

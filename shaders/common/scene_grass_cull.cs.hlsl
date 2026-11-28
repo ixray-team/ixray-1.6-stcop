@@ -27,7 +27,7 @@ cbuffer SceneViewBlock : register(b1)
 
 StructuredBuffer<SceneGrassItem> g_Items : register(t0);
 Texture2D<float> g_HiZ : register(t1);
-Buffer<uint> g_Runs : register(t2); // limits.y == 2: a word a blade, where it is stored and its bin above SCENE_GRASS_STORE_BITS
+Buffer<uint> g_Runs : register(t2); // limits.y == 2: the draw of every key; from groups.x a record a block of SCENE_GRASS_GROUP places of the store; from groups.w the key of every place
 
 #include "common\scene_occlusion.hlsli"
 RWBuffer<uint> g_Args : register(u0); // the arguments of an instanced indirect draw, one instance per entry; then SCENE_GRASS_ counts; then the tiles
@@ -82,8 +82,9 @@ void main(uint3 GroupId : SV_GroupID, uint Lane : SV_GroupIndex)
 
 	uint Id = Group * 64u + Lane;
 
-	// A group of stored blades goes as one: the sphere around them outside the view, past where the grass ends or
-	// hidden in the pyramid is every blade's. Every pass of a view tests it alike, so none reads a mark the cull left
+	// A block of the store's places goes as one, a lane a place: the sphere around its blades outside the view, past
+	// where the grass ends or hidden in the pyramid is every blade's. Every pass of a view tests it alike, so none reads
+	// a mark the cull left. The frame's own camera: the details task only says what is stored
 	[branch]
 	if (grass.limits.y == 2u)
 	{
@@ -95,9 +96,8 @@ void main(uint3 GroupId : SV_GroupID, uint Lane : SV_GroupIndex)
 		}
 
 		float4 Bounds = asfloat(uint4(g_Runs[Record], g_Runs[Record + 1u], g_Runs[Record + 2u], g_Runs[Record + 3u]));
-		uint Span = g_Runs[Record + 4u];
 
-		if (Lane > (Span >> 24) || distance(Bounds.xyz, grass.thin.xyz) - Bounds.w > grass.reach.x)
+		if (Bounds.w < 0.0f || distance(Bounds.xyz, grass.thin.xyz) - Bounds.w > grass.reach.x)
 		{
 			return;
 		}
@@ -118,8 +118,6 @@ void main(uint3 GroupId : SV_GroupID, uint Lane : SV_GroupIndex)
 				return;
 			}
 		}
-
-		Id = (Span & 0xFFFFFFu) + Lane;
 	}
 
 	if (Id >= grass.counts.x)
@@ -133,9 +131,14 @@ void main(uint3 GroupId : SV_GroupID, uint Lane : SV_GroupIndex)
 	[branch]
 	if (grass.limits.y == 2u)
 	{
-		uint Run = g_Runs[Id];
-		Index = Run & ((1u << SCENE_GRASS_STORE_BITS) - 1u);
-		Low = Run >> SCENE_GRASS_STORE_BITS;
+		// A place no blade is in, or a blade of a key the frame draws none of
+		uint Key = g_Runs[grass.groups.w + Id];
+		Low = Key == 0xFFFFFFFFu ? Key : g_Runs[Key];
+
+		if (Low >= grass.counts.y)
+		{
+			return;
+		}
 	}
 	else
 	{
@@ -200,7 +203,7 @@ void main(uint3 GroupId : SV_GroupID, uint Lane : SV_GroupIndex)
 
 			for (uint Copy = 0u; Copy < Copies && Blade + Copy < Kept; ++Copy)
 			{
-				g_Visible[First + Copy] = Index | (Copy << 20) | GrassFadeBits(Fade * Part * saturate(Clump - float(Copy)), IsFar);
+				g_Visible[First + Copy] = Index | (Copy << SCENE_GRASS_STORE_BITS) | GrassFadeBits(Fade * Part * saturate(Clump - float(Copy)), IsFar);
 			}
 		}
 
@@ -304,6 +307,18 @@ void main(uint3 GroupId : SV_GroupID, uint Lane : SV_GroupIndex)
 				Fade *= saturate((Kept - Pick) / (0.25f * Kept));
 			}
 		}
+	}
+
+	// Low grass quality keeps a thinned blade whole by its share and drops the rest: dissolved a pixel at a time, a
+	// blade that kept a tenth of its pixels drew all its triangles
+	if (grass.reach.z != 0.0f)
+	{
+		if (frac(Lot * 113.0f) >= Fade)
+		{
+			return;
+		}
+
+		Fade = 1.0f;
 	}
 
 	// The far mesh takes over across a band of distances, a blade at a time, each over a short stretch of its own

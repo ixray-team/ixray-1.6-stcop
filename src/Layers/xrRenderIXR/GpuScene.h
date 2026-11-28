@@ -184,15 +184,17 @@ public:
 	// where it is stored and its bin above SCENE_GRASS_STORE_BITS. The bins then hold no blades of their own
 	// The words come in groups of up to SCENE_GRASS_GROUP blades of neighbouring slots, a group to a thread group of the cull: five
 	// words a group, the sphere around its blades and where they start | (count - 1) << 24
+	// The slots' stored blades, culled a block of the store's places at a time: KeyBins, the draw (bin) a key of the
+	// store draws in, Absent for none
 	struct GrassRuns
 	{
-		const u32* Words;
-		u32 Count;
-		class GrassSlotStore* Store;
-		const u32* Groups;
-		u32 GroupCount;
+		const class GrassSlotStore* Store;
+		const u32* KeyBins;
+		u32 KeyCount;
 	};
 
+	// Sends what the details task stored since the last frame, once a frame: before the bins are counted
+	void DrainGrass(class GrassSlotStore& Store, u32 Frame, u32 KeyCount);
 	bool DrawGrass(GfxCmdList& Cmd, u32 Frame, const GrassBin* Bins, u32 BinCount, const CFrustum& Frustum, const DepthDraw& Draw, float Reach, const GrassRuns* Runs = nullptr);
 	// Draws the level's clusters the graph's view sees into a depth target; false when there is no batch. A graph that
 	// collects pass 1 (a lamp's, with r4_translucent_shadows) has the casters of a later priority drawn too

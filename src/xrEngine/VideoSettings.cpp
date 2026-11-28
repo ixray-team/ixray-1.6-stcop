@@ -135,9 +135,9 @@ namespace
 		// low the sky alone; medium the cube around the eye (r_offscreen_reflection_quality); high the screen traced with
 		// the cube behind it; ultra runs as high
 		{ "r_reflection_quality", LowToUltra, 2, 0b0111, EApply::Recompile, true },
-		// The cube around the eye: low 256 pixels a face, its map's levels boxed; medium GGX and a temporal history of
-		// jittered faces; high that at 512
-		{ "r_offscreen_reflection_quality", OffToHigh, 2, All, EApply::Restart, true },
+		// The cube around the eye: low 256 pixels a face, its map's levels boxed, read along the ray; medium marched; high
+		// that at 512; ultra its levels prefiltered by GGX with a temporal history of jittered faces
+		{ "r_offscreen_reflection_quality", OffToUltra, 2, All, EApply::Restart, true },
 		{ "r_gi_quality", LowToHigh, 0, 0b001, EApply::Live, true },
 		{ "r_culling_quality", LowHigh, 1, All, EApply::Live, true },
 		{ "r_geometry_quality", LowHigh, 1, 0b10, EApply::Live, true },
@@ -479,7 +479,7 @@ namespace
 
 		static constexpr u32 ScaleModes[] = { 1, 0, 2, 3, 4 };
 		static constexpr float Ratios[] = { 1.0f, 1.0f / 1.5f, 1.0f / 1.724f, 1.0f / 2.0f, 1.0f / 3.0f };
-		static constexpr float Distances[] = { 100.0f, 300.0f, 500.0f, 2000.0f };
+		static constexpr float Distances[] = { 300.0f, 300.0f, 500.0f, 2000.0f };
 		const u32 ScaleValue = Get(Scale);
 		ps_proxy_r_scale_mode = ScaleModes[Get(Upscaler)];
 		ps_render_scale_preset = ScaleValue < 5 ? ScaleValue : 5;

@@ -281,6 +281,13 @@ void FixCutOut(Source& Item)
 		Item.Data = Item.Fixed.data();
 	}
 }
+
+// The levels of a tail the file has: the shaders read no level past them (scene_texture_reach). First: the file's
+// level the tail starts at
+u32 FileLevels(const Source& Item, u32 First, u32 Levels)
+{
+	return Item.IsFlat ? Levels : std::min(Levels, Item.LastLevel + 1 - First);
+}
 } // namespace
 
 bool GpuTextures::ReadWhole(const char* Name, xr_vector<xr_vector<u8>>& Levels, u32& Format, u32& Width, u32& Height, u32& BlockBytes)
@@ -483,7 +490,7 @@ void GpuTextures::Build(const xr_vector<CTexture*>& Textures, const xr_vector<u8
 			continue;
 		}
 
-		Refs[Index] = { Item.Tail, Item.Head, Log2(Base / Item.Width) | (Log2(Base / Item.Height) << 4) | (HeadMips << 8) | (Log2(Whole) << 12) | (Levels << 16) };
+		Refs[Index] = { Item.Tail, Item.Head, Log2(Base / Item.Width) | (Log2(Base / Item.Height) << 4) | (HeadMips << 8) | (Log2(Whole) << 12) | (FileLevels(Item, Item.First, Levels) << 16) };
 		HeadCount += HeadMips != 0;
 
 		// A head that is not loaded now gets a place in the pool of its kind when it is needed
@@ -886,7 +893,7 @@ GpuTextures::Ref GpuTextures::Add(const CTexture& Texture, nri::CommandBuffer& C
 	Bucket& Tails = Buckets[Slot];
 	CopySlice(Tails, Tails.Spare, Data, Commands, Streamer);
 	Made.Tail = (Slot << 16) | Tails.Spare++;
-	Made.Info = Log2(Base / Item.Width) | (Log2(Base / Item.Height) << 4) | (Log2(Whole) << 12) | (Levels << 16);
+	Made.Info = Log2(Base / Item.Width) | (Log2(Base / Item.Height) << 4) | (Log2(Whole) << 12) | (FileLevels(Item, First, Levels) << 16);
 
 	// The pool of a head waits for places the rebalance gives it, as any pool whose heads wait does
 	const u32 Pool = First ? Find(Item.Format, Larger, First + Levels) : BucketCount;
