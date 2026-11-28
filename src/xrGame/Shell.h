@@ -9,6 +9,8 @@ class CShell : public CPhysicObject
 {
 	using inherited = CPhysicObject;
 
+	static constexpr float max_spin = 30.f;
+	
 	struct
 	{
 		ALife::_OBJECT_ID weapon_id;
