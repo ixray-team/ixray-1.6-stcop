@@ -21,11 +21,8 @@ namespace CDB
 	private:
 		BVHNode* parent = nullptr;
 		size_t Size = 0;
-		Child* childrenPtr = nullptr;
-		Child children[];
+		Child children[4]{};
 	public:
-		void SetChildrenPtr(Child* newChildren) { childrenPtr = newChildren; }
-		
 		const Fbox& GetAABB(size_t ID) const { return children[ID].AABB; }
 		Fbox& GetAABB(size_t ID) { return children[ID].AABB; }
 		void SetParent(BVHNode* NewParent) { parent = NewParent; }
@@ -67,5 +64,5 @@ namespace CDB
 		Data* UserData = nullptr;
 	};
 
-	RTCBVH BuildModel(const BuilderConfig& config);
+	BVHModel* BuildModel(const BuilderConfig& config);
 }
