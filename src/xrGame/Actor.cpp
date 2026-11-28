@@ -2953,7 +2953,7 @@ void CActor::shedule_Update	(u32 DT)
 		Cameras().AddCamEffector(pCamBobbing);
 	}
 
-	pCamBobbing->SetState(mstate_real, conditions().IsLimping(), IsZoomAimingMode());
+	pCamBobbing->SetState(CCameraRig::BobbingEnabled() ? 0 : mstate_real, conditions().IsLimping(), IsZoomAimingMode());
 
 	UpdateCameraIdleAnimation();
 

@@ -471,6 +471,21 @@ struct SCameraRigParams
 	float	turn_pivot_lift		= 0.f, turn_pivot_lift_pos = 0.f, turn_pivot_lift_max = 0.01f, turn_pivot_lift_inertia = 0.08f, turn_pivot_lift_fall = 1.f, turn_tilt = 0.f, turn_tilt_max = 8.f;
 	float	shot_fingers_chance	= 0.f, shot_fingers_delay = 0.2f, shot_fingers_blend = 0.08f, shot_fingers_blend_out = 0.3f, shot_fingers_burst_chance = 0.f, shot_fingers_max_chance = 1.f, shot_fingers_full_chance = 0.f;
 	float	crouch_pose_inertia	= 0.25f, crouch_pose_inertia_out = -1.f, crouch_pose_delay = 0.f, walk_pose_delay = 5.f, walk_pose_inertia = 0.6f, walk_pose_inertia_out = 0.12f, carry_pose_damping = 0.8f;
+	bool	bobbing				= false;
+	float	bob_step_rate		= 1.8f, bob_ref_speed = 4.f, bob_max_weight = 1.5f;
+	float	bob_crouch_scale	= 0.6f, bob_aim_scale = 0.15f;
+	float	bob_sprint_rate		= 2.6f, bob_sprint_blend = 0.2f;
+	Fvector	bob_sprint_cam_pos	= { 0.004f, 0.014f, 0.f };
+	Fvector	bob_sprint_cam_rot	= { 0.6f, 0.3f, 0.8f };
+	Fvector	bob_sprint_hud_pos	= { 0.018f, 0.012f, 0.005f };
+	Fvector	bob_sprint_hud_rot	= { 2.f, 3.f, 5.f };
+	float	bob_weight_inertia	= 0.15f, bob_rest_time = 0.1f;
+	Fvector	bob_cam_pos			= { 0.003f, 0.012f, 0.f };
+	Fvector	bob_cam_rot			= { 0.3f, 0.15f, 0.35f };
+	float	bob_cam_hud_scale	= 0.f;
+	Fvector	bob_hud_pos			= { 0.01f, 0.007f, 0.003f };
+	Fvector	bob_hud_rot			= { 0.8f, 1.2f, 2.f };
+	float	bob_hud_figure8		= 0.f, bob_hud_inertia = 0.06f, bob_hud_damping = 0.6f;
 };
 
 struct SCameraRigParam
@@ -506,7 +521,9 @@ class CCameraRig
 	};
 
 	SLayer					Layers[12];
-	SSpring					Punch, Kick, KickPos, Land, Roll, Fov, LookSway;
+	SSpring					Punch, Kick, KickPos, Land, Roll, Fov, LookSway, BobHudPos, BobHudHpb;
+	Fvector					BobCamPos = {}, BobCamHpb = {};
+	float					BobPhase = 0.f, BobWeight = 0.f, BobWeightVelocity = 0.f, BobSpeed = 0.f, BobSpeedVelocity = 0.f, BobSprint = 0.f, BobSprintVelocity = 0.f, BobAirTime = 0.f;
 	Fvector					WorldPos = {}, WorldHpb = {}, HudCamPos = {}, HudCamHpb = {}, HudPos = {}, HudHpb = {};
 	shared_str				WeaponSect;
 	Fvector					WeaponPunch = {}, WeaponKickPos = {}, WeaponKickRot = {};
@@ -522,11 +539,13 @@ class CCameraRig
 	void					FadeChannel		(ECameraRigChannel channel);
 	void					UpdateLayers	(float dt, Fvector& pos, Fvector& hpb, Fvector& hud_pos, Fvector& hud_hpb);
 	void					UpdateLookSway	(const attachable_hud_item* item);
+	void					UpdateBobbing	(CActor* actor, const attachable_hud_item* item, float aim, float dt);
 
 public:
 							~CCameraRig		();
 
 	static bool				Enabled			();
+	static bool				BobbingEnabled	();
 	static void				Reload			();
 	static void				ReloadGroup		(const char* group);
 	static const SCameraRigParams& Params	();
