@@ -64,7 +64,8 @@ private:
 	
 	virtual void						LL_BuldBoneMatrixDequatize	( const CBoneData* bd, u8 channel_mask,  SKeyTable& keys ) override;
 	virtual void						LL_BoneMatrixBuild			( CBoneInstance &bi, const Fmatrix *parent, const SKeyTable& keys ) override;
-	void						LL_BlendKeys				( CKey& Result, const SKeyTable& keys );
+	void						LL_BlendKeys				( CKey& Result, const SKeyTable& keys, bool Snap = false );
+	void						InertialSnapKeys			( SKeyTable& keys );
 	virtual void					BuildBoneMatrix				( const CBoneData* bd, CBoneInstance &bi, const Fmatrix *parent, u8 mask_channel = (1<<0) ) override;
 
 	struct SInertialOffset

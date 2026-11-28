@@ -1057,7 +1057,51 @@ void CKinematicsAnimated::LL_BoneMatrixBuild(CBoneInstance& bi, const Fmatrix* p
 	bi.mTransform.mul_43(*parent, RES);
 }
 
-void CKinematicsAnimated::LL_BlendKeys(CKey& Result, const SKeyTable& keys)
+void CKinematicsAnimated::InertialSnapKeys(SKeyTable& keys)
+{
+	for (u16 j = 0; MAX_CHANNELS > j; ++j)
+	{
+		const int Count = keys.chanel_blend_conts[j];
+		if (Count <= 0)
+		{
+			continue;
+		}
+
+		int Pick = -1;
+		for (int i = Count - 1; i >= 0; --i)
+		{
+			if (keys.blends[j][i]->blend_state() != CBlend::eFalloff)
+			{
+				Pick = i;
+				break;
+			}
+		}
+
+		if (Pick < 0)
+		{
+			if (j != 0)
+			{
+				keys.chanel_blend_conts[j] = 0;
+				continue;
+			}
+
+			Pick = 0;
+			for (int i = 1; i < Count; ++i)
+			{
+				if (keys.blends[j][i]->blendAmount > keys.blends[j][Pick]->blendAmount)
+				{
+					Pick = i;
+				}
+			}
+		}
+
+		keys.keys[j][0] = keys.keys[j][Pick];
+		keys.blends[j][0] = keys.blends[j][Pick];
+		keys.chanel_blend_conts[j] = 1;
+	}
+}
+
+void CKinematicsAnimated::LL_BlendKeys(CKey& Result, const SKeyTable& keys, bool Snap)
 {
 	// Blend them together
 	CKey channel_keys[MAX_CHANNELS];
@@ -1075,7 +1119,7 @@ void CKinematicsAnimated::LL_BlendKeys(CKey& Result, const SKeyTable& keys)
 		channels.get_def(j, BC[ch_count]);
 		process_single_channel(channel_keys[ch_count], BC[ch_count], keys.keys[j], keys.blends[j], keys.chanel_blend_conts[j]);
 
-		if (BC[ch_count].rule.extern_ == animation::add_local)
+		if (BC[ch_count].rule.extern_ == animation::add_local && !Snap)
 		{
 			float weight = 0.f;
 			for (int i = 0; i < keys.chanel_blend_conts[j]; ++i)
@@ -1109,10 +1153,16 @@ void CKinematicsAnimated::BuildBoneMatrix(const CBoneData* bd, CBoneInstance& bi
 		return;
 	}
 
-	CKey Result;
-	LL_BlendKeys(Result, keys);
-
 	const u16 SelfID = bd->GetSelfID();
+	const bool Snap = SelfID < m_InertialBones.size() && !m_InertialBones[SelfID].Enabled;
+	if (Snap)
+	{
+		InertialSnapKeys(keys);
+	}
+
+	CKey Result;
+	LL_BlendKeys(Result, keys, Snap);
+
 	InertialApply(SelfID, Result, &bi == &bone_instances[SelfID], channel_mask);
 
 	Fmatrix RES;
