@@ -215,6 +215,13 @@ bool CUIXmlInit::InitStatic(CUIXml& xml_doc, const char* path, int index, CUISta
 	int flag = xml_doc.ReadAttribInt(path, index, "heading", 0);
 	pWnd->EnableHeading( (flag)?true:false);
 
+	const float HeadingOrbit = xml_doc.ReadAttribFlt(path, index, "heading_orbit", 0.0f);
+	if (!fis_zero(HeadingOrbit))
+	{
+		const Fvector2 OrbitSize = pWnd->GetWndSize();
+		pWnd->SetHeadingPivot(Fvector2().set(OrbitSize.x * 0.5f, OrbitSize.y * 0.5f + HeadingOrbit), Fvector2().set(0.0f, -HeadingOrbit), false);
+	}
+
 	float heading_angle = xml_doc.ReadAttribFlt(path, index, "heading_angle", 0.0f);
 	if ( !fis_zero( heading_angle ) )
 	{
