@@ -37,6 +37,9 @@ CCar::SWheel::SWheelCollisionParams::SWheelCollisionParams()
 		friction_rain_factor						=1.0f	;
 		break_start									=0.f	;
 		last_contact_time							=0		;
+		contact_position.set(0.f, 0.f, 0.f);
+		contact_step = u64(-1);
+		contact_count = 0;
 		slide = false;
 		was_slide = false;
 		buxe = false;
@@ -178,6 +181,24 @@ IC void CCar::SWheel::applywheelCollisionParams(const dxGeomUserData *ud,bool& d
 			cp.pwheel->car->mb_traction = true;
 			cp.last_contact_time = Device.dwTimeGlobal;
 			cp.traction = true;
+
+			// Grass is stamped only from the real ground contacts. Keep the
+			// average contact point of the current physics step; wall/water
+			// contacts are ignored.
+			const Fvector ContactNormal = cast_fv(c.geom.normal);
+			if (LevelContact && !LiquidSurface && fabsf(ContactNormal.y) >= 0.25f)
+			{
+				const u64 Step = physics_world()->StepsNum();
+				if (cp.contact_step != Step)
+				{
+					cp.contact_step = Step;
+					cp.contact_position.set(0.f, 0.f, 0.f);
+					cp.contact_count = 0;
+				}
+				cp.contact_position.add(cast_fv(c.geom.pos));
+				++cp.contact_count;
+			}
+
 			cp.pwheel->Play(cast_fv(c.geom.pos), material_1->GetID(), material_2->GetID(), !!(cp.buxe || cp.breaking || cp.slide));
 		}
 

@@ -34,6 +34,7 @@
 #include "CarWeapon.h"
 #include "game_object_space.h"
 #include "../xrEngine/GameMtlLib.h"
+#include "../xrEngine/Render.h"
 #include "../xrPhysics/ODE/PHActivationShape.h"
 #include "../xrPhysics/IActivationShape.h"
 #include "../xrPhysics/PHCollideValidator.h"
@@ -100,6 +101,10 @@ namespace
 	// A small opposite roll does not need the start-assist brake; the engine
 	// can pull through it. 0.5 km/h in m/s.
 	constexpr float StartBrakeOppositeSpeed = 0.5f / 3.6f;
+
+	// At this car speed the grass under the collision footprint is pressed
+	// immediately; below it the visible press blends in linearly.
+	constexpr float TrampleInstantSpeedKmH = 100.f;
 
 	xr_token DriverAnimationSetToken[] =
 	{
@@ -312,6 +317,9 @@ CCar::CCar()
 	mb_traction = false;
 	m_dwStartTime = 0;
 	m_dwAttachTime = Device.dwTimeGlobal;
+	m_grass_trample_position.set(0.f, 0.f, 0.f);
+	m_grass_trample_forward.set(0.f, 0.f, 1.f);
+	m_grass_trample_time = 0;
 	m_friction_slip_factor = 1.f;
 	m_friction2_slip_factor = 1.f;
 	m_friction_spin_factor = 1.f;
@@ -1837,7 +1845,6 @@ void	CCar::net_Destroy()
 	m_breaking_wheels.clear();
 	engine_door.clear();
 	headlight_hideaways.clear();
-	RemoveGrassSpheres();
 	for (auto& i_d : m_doors)
 	{
 		i_d.second.snd_door_open.destroy();
@@ -2206,8 +2213,155 @@ bool CCar::AlwaysTheCrow()
 	return crow;
 }
 
-void CCar::RemoveGrassSpheres()
+void CCar::StampGrassTrample()
 {
+	if (m_pPhysicsShell == nullptr || !::Render->detail_trample_enabled())
+		return;
+
+	constexpr u32 ContactTimeout = 100;
+
+	// A car without a recent wheel contact is airborne; the shell fallback
+	// below is only for parked cars whose physics is disabled.
+	if (m_pPhysicsShell->isEnabled() && Device.dwTimeGlobal - m_last_contact_time > ContactTimeout)
+		return;
+
+	// A moving car leaves a new footprint when it advances far enough or turns;
+	// a stationary one is refreshed once per second so the grass stays pressed.
+	const Fvector Position = XFORM().c;
+	Fvector Forward = XFORM().k;
+	Forward.y = 0.f;
+	const float ForwardLength = Forward.magnitude();
+	if (ForwardLength <= EPS)
+		return;
+	Forward.mul(1.f / ForwardLength);
+
+	constexpr float TurnCosThreshold = 0.995f;
+	constexpr u32 RefreshInterval = 1000;
+
+	float InstantPress = GetSpeedKmH() / TrampleInstantSpeedKmH;
+	clamp(InstantPress, 0.f, 1.f);
+
+	// The faster the car, the shorter the gap between footprints; at the
+	// instant speed the grass is already pressed when the mark is applied.
+	const float MoveThreshold = 0.5f - 0.25f * InstantPress;
+	const bool Moved = m_grass_trample_position.distance_to_sqr(Position) >= MoveThreshold * MoveThreshold;
+	const bool Turned = m_grass_trample_forward.dotproduct(Forward) < TurnCosThreshold;
+	const bool Refresh = Device.dwTimeGlobal - m_grass_trample_time >= RefreshInterval;
+	if (!Moved && !Turned && !Refresh)
+		return;
+
+	auto CommitTrample = [&]()
+	{
+		m_grass_trample_position = Position;
+		m_grass_trample_forward = Forward;
+		m_grass_trample_time = Device.dwTimeGlobal;
+	};
+
+	Fvector Right = XFORM().i;
+	Right.y = 0.f;
+	const float RightLength = Right.magnitude();
+	if (RightLength <= EPS)
+		return;
+	Right.mul(1.f / RightLength);
+
+	// Only real ground contacts may press grass. The wheel contact points
+	// define the footprint, so a tilted car on a slope does not press grass
+	// beside it and an airborne car leaves no marks at all.
+	const u64 CurrentStep = physics_world()->StepsNum();
+	float MinAlong = flt_max;
+	float MaxAlong = -flt_max;
+	float MinAcross = flt_max;
+	float MaxAcross = -flt_max;
+	Fvector ContactSum;
+	ContactSum.set(0.f, 0.f, 0.f);
+	float WheelMargin = 0.f;
+	u32 Contacts = 0;
+
+	for (auto& WheelEntry : m_wheels_map)
+	{
+		SWheel& Wheel = WheelEntry.second;
+		if (!Wheel.inited || !Wheel.joint || !Wheel.joint->bActive)
+			continue;
+
+		const SWheel::SWheelCollisionParams& Params = Wheel.collision_params;
+		if (Device.dwTimeGlobal - Params.last_contact_time > ContactTimeout)
+			continue;
+		if (Params.contact_count == 0 || Params.contact_step + 2 < CurrentStep)
+			continue;
+
+		Fvector Contact = Params.contact_position;
+		Contact.mul(1.f / float(Params.contact_count));
+		if (!std::isfinite(Contact.x) || !std::isfinite(Contact.y) || !std::isfinite(Contact.z))
+			continue;
+		if (Contact.distance_to_sqr(Position) > 10.f * 10.f)
+			continue;
+
+		const float Along = Contact.dotproduct(Forward);
+		const float Across = Contact.dotproduct(Right);
+		MinAlong = std::min(MinAlong, Along);
+		MaxAlong = std::max(MaxAlong, Along);
+		MinAcross = std::min(MinAcross, Across);
+		MaxAcross = std::max(MaxAcross, Across);
+		ContactSum.add(Contact);
+		WheelMargin = std::max(WheelMargin, Wheel.radius);
+		++Contacts;
+	}
+
+	if (Contacts > 0)
+	{
+		Fvector Center = ContactSum;
+		Center.mul(1.f / float(Contacts));
+
+		// The wheel radius covers the tire and its contact patch; the
+		// constant keeps the mark visible for small wheels.
+		const float Margin = std::max(0.15f, WheelMargin * 0.35f);
+		const float HalfWidth = (MaxAcross - MinAcross) * 0.5f + Margin;
+		const float HalfLength = (MaxAlong - MinAlong) * 0.5f + Margin;
+		if (std::isfinite(HalfWidth) && std::isfinite(HalfLength) && HalfWidth > EPS && HalfLength > EPS)
+		{
+			::Render->detail_trample_mark_box(Center.x, Center.y, Center.z,
+				Forward.x, Forward.z, HalfWidth, HalfLength, 1.f, InstantPress);
+			CommitTrample();
+		}
+		return;
+	}
+
+	// A parked car can have its physics shell deactivated. Use the visual
+	// footprint then, but only when a downward probe finds ground close
+	// enough: an airborne car must not press grass under itself.
+	if (m_pPhysicsShell->isEnabled())
+		return;
+
+	Fbox Bounds = BoundingBox();
+	if (!Bounds.is_valid())
+	{
+		CommitTrample();
+		return;
+	}
+
+	Fvector Size;
+	Fvector LocalCenter;
+	Bounds.getsize(Size);
+	Bounds.getcenter(LocalCenter);
+
+	Fvector Center;
+	XFORM().transform_tiny(Center, LocalCenter);
+
+	const float ProbeRange = std::max(1.f, Size.y * 0.5f + 0.5f);
+	const collide::rq_result Ground = GetPickResult(Center, Fvector().set(0.f, -1.f, 0.f), ProbeRange, this);
+	if (Ground.element < 0 || !Ground.IsStatic())
+	{
+		CommitTrample();
+		return;
+	}
+
+	Center.y -= Ground.range;
+	if (Size.x > EPS && Size.z > EPS)
+	{
+		::Render->detail_trample_mark_box(Center.x, Center.y, Center.z,
+			Forward.x, Forward.z, Size.x * 0.5f, Size.z * 0.5f, 1.f, InstantPress);
+	}
+	CommitTrample();
 }
 
 void CCar::UpdateCL()
@@ -7108,8 +7262,6 @@ void CCar::CarExplode()
 	m_car_sound->Destroy();
 	m_damage_particles.Stop1(this);
 	m_damage_particles.Stop2(this);
-	
-	RemoveGrassSpheres();
 }
 
 template <class T> IC void CCar::fill_wheel_vector(LPCSTR S,xr_vector<T>& type_wheels)

@@ -937,6 +937,14 @@ void CLevel::OnFrame()
 			CObject* O = S->dcast_CObject();
 			if (!O || O == actor || O->getDestroy()) continue;
 
+			// Cars press grass with their collision footprint, not with the
+			// bounding sphere used for other dynamic objects.
+			if (CCar* Car = smart_cast<CCar*>(O))
+			{
+				Car->StampGrassTrample();
+				continue;
+			}
+
 			const Fvector& p = O->Position();
 			float r = 0.5f;
 			if (O->Visual())

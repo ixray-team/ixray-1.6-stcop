@@ -421,6 +421,18 @@ public:
 		(void)x; (void)y; (void)z; (void)radius; (void)weight; (void)isActor;
 	}
 
+	// Grass trample: stamp an oriented box footprint (XZ) into the detail trample
+	// grid. forward_x/forward_z is the normalized heading; half_x is the extent
+	// across it, half_z along it. weight is 0..1+ intensity multiplier.
+	// instant blends the visible press immediately: 0 = normal animation,
+	// 1 = the grass is already pressed in the frame the mark is applied.
+	virtual void detail_trample_mark_box(float x, float y, float z, float forward_x, float forward_z,
+		float half_x, float half_z, float weight, float instant = 0.f)
+	{
+		(void)x; (void)y; (void)z; (void)forward_x; (void)forward_z;
+		(void)half_x; (void)half_z; (void)weight; (void)instant;
+	}
+
 	virtual bool detail_trample_enabled() const { return false; }
 
 	virtual float detail_trample_draw_radius() const { return 60.f; }

@@ -340,6 +340,13 @@ public:
 			Details->TrampleMark(x, y, z, radius, weight, isActor);
 	}
 
+	virtual void					detail_trample_mark_box(float x, float y, float z, float forward_x, float forward_z,
+		float half_x, float half_z, float weight, float instant = 0.f) override
+	{
+		if (Details)
+			Details->TrampleMarkBox(x, y, z, forward_x, forward_z, half_x, half_z, weight, instant);
+	}
+
 	virtual bool					detail_trample_enabled() const override
 	{
 		extern int ps_trample_enabled;

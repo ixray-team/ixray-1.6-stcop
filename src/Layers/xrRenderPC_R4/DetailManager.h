@@ -230,12 +230,24 @@ public:
 
 	struct STramplePendingMark
 	{
-		float x, y, z, radius, weight;
+		float x = 0.f;
+		float y = 0.f;
+		float z = 0.f;
+		float radius = 0.f;
+		float weight = 1.f;
+		bool box = false;
+		float half_x = 0.f;
+		float half_z = 0.f;
+		float forward_x = 0.f;
+		float forward_z = 1.f;
+		float instant = 0.f;
 	};
 	xr_vector<STramplePendingMark>	TramplePendingMarks;
 	std::mutex						TramplePendingLock;
 
 	void							TrampleMark(float x, float y, float z, float radius, float weight, bool isActor = false);
+	void							TrampleMarkBox(float x, float y, float z, float forward_x, float forward_z,
+		float half_x, float half_z, float weight, float instant);
 	void							TrampleProcessMarks		();
 	void							TrampleAnimateItems		();
 	xr_vector<u32>					TrampleActiveSlots;
