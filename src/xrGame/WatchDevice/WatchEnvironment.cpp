@@ -4,6 +4,7 @@
 #include "WatchInternal.h"
 #include <luabind/functor.hpp>
 #include "../../xrScripts/script_engine.h"
+#include "../../xrCore/BackgroundLoad.h"
 #include "ai_space.h"
 #include "Level.h"
 #include "map_manager.h"
@@ -270,22 +271,24 @@ public:
 	{
 		SecondsToSurge = -1.0f;
 		Progress = -1.0f;
-		if (SurgeBridgeMissing)
+		if (BackgroundLoad::GetStage() != EBackgroundLoadStage::Gameplay)
 		{
 			return false;
 		}
 
-		if (!SurgeBridgeResolved)
+		luabind::functor<float> SurgeSecondsFunction;
+		luabind::functor<float> SurgeProgressFunction;
+		if (!ai().script_engine().functor(WatchDetail::SurgeSecondsFunction, SurgeSecondsFunction) || !ai().script_engine().functor(WatchDetail::SurgeProgressFunction, SurgeProgressFunction))
 		{
-			if (!ai().script_engine().functor(WatchDetail::SurgeSecondsFunction, SurgeSecondsFunction) || !ai().script_engine().functor(WatchDetail::SurgeProgressFunction, SurgeProgressFunction))
+			if (!SurgeBridgeMissing)
 			{
 				SurgeBridgeMissing = true;
 				Msg("! [watch] surge bridge [%s] not found, barometer has no data", WatchDetail::SurgeSecondsFunction);
-				return false;
 			}
-			SurgeBridgeResolved = true;
+			return false;
 		}
 
+		SurgeBridgeMissing = false;
 		SecondsToSurge = SurgeSecondsFunction();
 		Progress = SurgeProgressFunction();
 		return SecondsToSurge >= 0.0f || Progress >= 0.0f;
@@ -322,23 +325,25 @@ public:
 			return 0.0f;
 		}
 
-		SScriptSource& Source = ScriptSources[Handle];
-		if (!Source.Resolved)
-		{
-			Source.Resolved = true;
-			Source.Valid = ai().script_engine().functor(Source.Name.c_str(), Source.Functor);
-			if (!Source.Valid)
-			{
-				Msg("! [watch] script source [%s] not found", Source.Name.c_str());
-			}
-		}
-
-		if (!Source.Valid)
+		if (BackgroundLoad::GetStage() != EBackgroundLoadStage::Gameplay)
 		{
 			return 0.0f;
 		}
 
-		const float Value = Source.Functor();
+		SScriptSource& Source = ScriptSources[Handle];
+		luabind::functor<float> Functor;
+		if (!ai().script_engine().functor(Source.Name.c_str(), Functor))
+		{
+			if (!Source.Missing)
+			{
+				Source.Missing = true;
+				Msg("! [watch] script source [%s] not found", Source.Name.c_str());
+			}
+			return 0.0f;
+		}
+
+		Source.Missing = false;
+		const float Value = Functor();
 		return clampr(Value, 0.0f, 1.0f);
 	}
 
@@ -346,9 +351,7 @@ private:
 	struct SScriptSource
 	{
 		shared_str Name;
-		luabind::functor<float> Functor;
-		bool Resolved = false;
-		bool Valid = false;
+		bool Missing = false;
 	};
 
 	bool SectionLooksLikeGravity(const shared_str& ZoneSection)
@@ -457,10 +460,7 @@ private:
 
 	xr_vector<ISpatialShared> Spatial;
 	xr_hash_map<shared_str, bool> GravitySections;
-	luabind::functor<float> SurgeSecondsFunction;
-	luabind::functor<float> SurgeProgressFunction;
 	bool SurgeBridgeMissing = false;
-	bool SurgeBridgeResolved = false;
 	xr_vector<SScriptSource> ScriptSources;
 };
 
