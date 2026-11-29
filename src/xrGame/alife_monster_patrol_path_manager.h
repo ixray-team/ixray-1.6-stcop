@@ -51,7 +51,7 @@ public:
 
 public:
 	IC		object_type				&object						() const;
-	IC		void					path						(const CPatrolPath *path);
+				void					path						(const CPatrolPath *path);
 	IC		void					path						(const char* path_name);
 	IC		void					start_type					(const EPatrolStartType	&start_type);
 	IC		void					route_type					(const EPatrolRouteType	&route_type);

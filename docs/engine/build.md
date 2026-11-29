@@ -76,6 +76,13 @@ cmake --build build/x64/Editors-Windows --config RelWithDebInfo --target LevelEd
 
 Deps: `src/3rd-party`, `cmake/modules.cmake` (LuaJIT, luabind, ODE, Ogg/Vorbis, FreeType, ImGui, Theora, OpenAL). Windows packages via NuGet, except DLSS 310.9.1: CMake downloads the official NVIDIA release tag archive, verifies SHA-256, and extracts it into `build/dep/DLSS-310.9.1`. Offline builds require the extracted SDK or the cached `build/dep/DLSS-310.9.1.zip` archive. The release DLL and `DLSS-LICENSE.txt` are copied to the output directory. SDL: window and input. Audio playback uses OpenAL.
 
+Before handing off shared engine changes, verify the four standard build trees: `Engine-Windows` (`xrEngine`), `Engine-NonUnity` (`xrEngine`), `Editors-Windows` (`LevelEditor`), and `Utilities-Windows` (`xrLevelBuilder`). The utility target also builds with the CPU-only backend:
+
+```bat
+cmake -S . -B build/x64/Utilities-Windows -G "Visual Studio 17 2022" -A x64 -DIXRAY_UTILS=ON -DIXRAY_MP=ON -DIXRAY_UTILS_OPTIX=OFF
+cmake --build build/x64/Utilities-Windows --config RelWithDebInfo --target xrLevelBuilder
+```
+
 ## xrLevelBuilder CUDA/OptiX
 
 Enable the NVIDIA backend to download its build dependencies automatically:

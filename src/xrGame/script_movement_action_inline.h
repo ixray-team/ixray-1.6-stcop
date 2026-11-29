@@ -70,9 +70,9 @@ IC	void CScriptMovementAction::SetPathType			(const DetailPathManager::EDetailPa
 	m_bCompleted		= false;
 }
 
-IC	void CScriptMovementAction::SetPatrolPath		(const CPatrolPath *path, shared_str path_name)
+IC	void CScriptMovementAction::SetPatrolPath		(xr_shared_ptr<const CPatrolPath> path, shared_str path_name)
 {
-	m_path.reset			(path);
+	m_path = std::move(path);
 	m_path_name			= path_name;
 	m_tGoalType			= eGoalTypePatrolPath;
 	m_bCompleted		= false;

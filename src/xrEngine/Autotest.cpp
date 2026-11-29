@@ -344,6 +344,17 @@ namespace Autotest
 		}
 	}
 
+	void Complete(bool passed)
+	{
+		if (!Active())
+			return;
+		if (passed)
+			s_target = static_cast<u32>(s_samples.size());
+		else
+			s_target = static_cast<u32>(s_samples.size()) + 1;
+		Finish();
+	}
+
 	int Verdict()
 	{
 		if (!Active())

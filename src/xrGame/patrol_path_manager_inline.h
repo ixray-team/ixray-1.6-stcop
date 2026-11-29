@@ -63,11 +63,19 @@ IC	void CPatrolPathManager::set_path				(const CPatrolPath *path, shared_str pat
 {
 	if (m_path.get() == path)
 		return;
-	m_path.reset				(path);
-	m_path_name				= path_name;
-	m_actuality				= false;
-	m_completed				= false;
-	reset					();
+	if (path == nullptr)
+	{
+		set_path(xr_shared_ptr<const CPatrolPath>{}, path_name);
+		return;
+	}
+
+	xr_shared_ptr<const CPatrolPath> sharedPath = ai().patrol_paths().shared_path(path_name, true);
+	if (sharedPath.get() != path)
+	{
+		Msg("! CPatrolPathManager::set_path: path %p is not registered as '%s'; assignment rejected", path, path_name.c_str());
+		return;
+	}
+	set_path(std::move(sharedPath), path_name);
 }
 
 IC	void CPatrolPathManager::set_start_type			(const EPatrolStartType patrol_start_type)

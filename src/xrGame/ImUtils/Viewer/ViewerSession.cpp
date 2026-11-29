@@ -1908,6 +1908,7 @@ void CViewerSession::TickInternal()
 	}
 	UiProbeTick();
 	TickLifecycleTest();
+	TickPatrolSoakTest();
 
 	CLevelSlotGuard slotGuard(this, SessionLevel, ViewerState.Primary);
 	ViewerSessionDetail::CFrameTimeScope frameTime(!ViewerState.Primary, TickDeltaSeconds);

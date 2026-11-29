@@ -52,6 +52,8 @@ extern CALifeSimulator* alife();
 #include "../RocketLauncher.h"
 #include "../space_restriction_manager.h"
 #include "../InventoryOwner.h"
+#include "../script_movement_action.h"
+#include "../script_entity_action.h"
 
 #include <filesystem>
 #include <cmath>
@@ -2194,6 +2196,32 @@ SELFTEST(missing_rocket_cleanup, false)
 	launcher.AttachRocket(ALife::INVALID_OBJECT_ID, nullptr);
 	launcher.DetachRocket(ALife::INVALID_OBJECT_ID, false);
 	SELFTEST_CHECK(launcher.getRocketCount() == 0, "absent rockets must not create a tracked attachment");
+	return true;
+}
+
+SELFTEST(patrol_path_shared_ownership, false)
+{
+	xr_shared_ptr<CPatrolPath> path = xr_make_shared<CPatrolPath>("selftest_patrol_ownership");
+	path->add_vertex(CPatrolPoint(nullptr, nullptr, nullptr, path.get(), Fvector().set(0.f, 0.f, 0.f), 0, 0, "first"), 0);
+	path->add_vertex(CPatrolPoint(nullptr, nullptr, nullptr, path.get(), Fvector().set(1.f, 0.f, 0.f), 1, 0, "second"), 1);
+	path->add_edge(0, 1, 1.f);
+	SELFTEST_CHECK(path->vertex_count() == 2 && path->edge_count() == 1, "the lifetime test must destroy a non-empty path graph: vertices=%u edges=%u", path->vertex_count(), path->edge_count());
+	xr_weak_ptr<const CPatrolPath> observer = path;
+	{
+		CScriptMovementAction action;
+		action.SetPatrolPath(path, "selftest_patrol_ownership");
+		SELFTEST_CHECK(action.m_path.get() == path.get() && path.use_count() == 2, "the action must share the existing control block");
+
+		CScriptEntityAction entityAction;
+		entityAction.SetAction(action);
+		SELFTEST_CHECK(entityAction.m_tMovementAction.m_path == action.m_path && path.use_count() == 3, "copying a script action must retain the same path");
+
+		action.SetPatrolPath(static_cast<const CPatrolPath*>(nullptr), "");
+		SELFTEST_CHECK(action.m_path == nullptr && path.use_count() == 2, "clearing a raw path must not adopt or delete another owner");
+	}
+	SELFTEST_CHECK(!observer.expired() && path.use_count() == 1, "script action destruction must leave the final owner intact");
+	path.reset();
+	SELFTEST_CHECK(observer.expired(), "the final owner must destroy the path and its graph exactly once");
 	return true;
 }
 

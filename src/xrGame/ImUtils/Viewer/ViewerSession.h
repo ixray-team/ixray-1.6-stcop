@@ -313,6 +313,39 @@ namespace ImUtils::Viewer
 		char ExpectedLevel[64] = {};
 	};
 
+	struct SViewerPatrolSoakState
+	{
+		enum class EStage : u8
+		{
+			WaitPrimary,
+			Prepare,
+			VisitSmartTerrain,
+			FindSnork,
+			WaitOffline,
+			WaitOnline,
+			WaitDestroyed,
+		};
+
+		static constexpr u32 MaxSmartTerrains = 96;
+		EStage Stage = EStage::WaitPrimary;
+		bool Active = false;
+		bool OwnershipPassed = false;
+		bool StorageCyclePassed = false;
+		bool DestructionObserved = false;
+		bool GodModeAtStart = false;
+		bool GodModeCaptured = false;
+		u32 TotalTicks = 0;
+		u32 Wait = 0;
+		u32 DwellTicks = 900;
+		ALife::_OBJECT_ID SmartTerrains[MaxSmartTerrains] = {};
+		u32 SmartTerrainCount = 0;
+		u32 SmartTerrainIndex = 0;
+		ALife::_OBJECT_ID SnorkSmartId = ALife::INVALID_OBJECT_ID;
+		ALife::_OBJECT_ID SnorkId = ALife::INVALID_OBJECT_ID;
+		Fvector StartPosition = {};
+		Fvector SnorkPosition = {};
+	};
+
 	class CViewerSessionTicker;
 	class IViewerMode;
 
@@ -340,6 +373,7 @@ namespace ImUtils::Viewer
 		bool HasLevel() const;
 		bool IsActive() const; // fully started (Active state && HasLevel)
 		void StartLifecycleTest(const char* args);
+		void StartPatrolSoakTest(const char* args);
 		void UiProbeStart(const char* control, const char* windowName = nullptr);
 		void UiProbeObserve(const char* control, bool activated);
 		bool UiProbeActive() const { return Lifecycle.Ui.Active; }
@@ -419,6 +453,8 @@ namespace ImUtils::Viewer
 		void RunAutorunOnce();       // $app_data_root$/viewer_autorun.ltx, once
 		void PrimaryTestNow(const char* args);
 		void TickLifecycleTest();
+		void TickPatrolSoakTest();
+		void FinishPatrolSoakTest(bool passed, const char* reason);
 		void UiProbeTick();
 		void TickEditorChecks();
 		void TickPrimaryGameplayChecks();
@@ -429,6 +465,7 @@ namespace ImUtils::Viewer
 
 		Fvector AimPointOnTerrain() const;
 		SViewerLifecycleTestState Lifecycle;
+		SViewerPatrolSoakState PatrolSoak;
 		ALife::_OBJECT_ID PrimaryNpcId = ALife::INVALID_OBJECT_ID;
 		ALife::_OBJECT_ID PrimaryAnomalyId = ALife::INVALID_OBJECT_ID;
 

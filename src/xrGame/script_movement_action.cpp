@@ -13,11 +13,35 @@
 #include "patrol_path_manager_space.h"
 #include "patrol_path_params.h"
 #include "ai_monster_space.h"
+#include "ai_space.h"
+#include "patrol_path_storage.h"
+
+void CScriptMovementAction::SetPatrolPath(const CPatrolPath* path, shared_str path_name)
+{
+	if (path == nullptr)
+	{
+		SetPatrolPath(xr_shared_ptr<const CPatrolPath>{}, path_name);
+		return;
+	}
+	if (m_path.get() == path)
+	{
+		SetPatrolPath(m_path, path_name);
+		return;
+	}
+
+	xr_shared_ptr<const CPatrolPath> sharedPath = ai().patrol_paths().shared_path(path_name, true);
+	if (sharedPath.get() != path)
+	{
+		Msg("! CScriptMovementAction::SetPatrolPath: path %p is not registered as '%s'; assignment rejected", path, path_name.c_str());
+		return;
+	}
+	SetPatrolPath(std::move(sharedPath), path_name);
+}
 
 CScriptMovementAction::CScriptMovementAction		(MonsterSpace::EScriptMonsterMoveAction tAct, CPatrolPathParams *tPatrolPathParams, float dist_to_end, MonsterSpace::EScriptMonsterSpeedParam speed_param)
 {																																			
 	m_tMoveAction			= tAct;
-	SetPatrolPath(tPatrolPathParams->m_path.get(), tPatrolPathParams->m_path_name);
+	SetPatrolPath(tPatrolPathParams->m_path, tPatrolPathParams->m_path_name);
 	SetPatrolStart			(tPatrolPathParams->m_tPatrolPathStart);																				
 	SetPatrolStop			(tPatrolPathParams->m_tPatrolPathStop);																				
 	SetPatrolRandom			(tPatrolPathParams->m_bRandom);																						
@@ -31,7 +55,7 @@ CScriptMovementAction::CScriptMovementAction		(MonsterSpace::EBodyState tBodySta
 	SetBodyState		(tBodyState);
 	SetMovementType		(tMovementType);
 	SetPathType			(tPathType);
-	SetPatrolPath		(tPatrolPathParams->m_path.get(),tPatrolPathParams->m_path_name);
+	SetPatrolPath		(tPatrolPathParams->m_path,tPatrolPathParams->m_path_name);
 	SetPatrolStart		(tPatrolPathParams->m_tPatrolPathStart);
 	SetPatrolStop		(tPatrolPathParams->m_tPatrolPathStop);
 	SetPatrolRandom		(tPatrolPathParams->m_bRandom);
@@ -99,7 +123,7 @@ CScriptMovementAction::CScriptMovementAction		(MonsterSpace::EScriptMonsterMoveA
 {																																			
 	MonsterSpace::EScriptMonsterSpeedParam speed_param = MonsterSpace::eSP_Default;
 	m_tMoveAction			= tAct;
-	SetPatrolPath(tPatrolPathParams->m_path.get(), tPatrolPathParams->m_path_name);
+	SetPatrolPath(tPatrolPathParams->m_path, tPatrolPathParams->m_path_name);
 	SetPatrolStart			(tPatrolPathParams->m_tPatrolPathStart);																				
 	SetPatrolStop			(tPatrolPathParams->m_tPatrolPathStop);																				
 	SetPatrolRandom			(tPatrolPathParams->m_bRandom);																						

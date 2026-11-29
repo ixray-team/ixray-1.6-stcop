@@ -631,6 +631,20 @@ namespace ViewerWindowDetail
 		}
 	};
 
+	class CCC_ViewerPatrolSoakTest : public IConsole_Command
+	{
+	public:
+		CCC_ViewerPatrolSoakTest(const char* N) : IConsole_Command(N) { bEmptyArgsHandled = true; }
+		void Execute(const char* args) override
+		{
+			EnsureViewerSession().StartPatrolSoakTest(args);
+		}
+		void Info(TInfo& info) override
+		{
+			xr_strcpy(info, sizeof(info), "[seconds_per_smart_terrain] - verify patrol ownership and Zaton smart terrain/snork lifecycles with the sandbox open");
+		}
+	};
+
 	class CCC_ViewerInspector : public IConsole_Command
 	{
 	public:
@@ -1592,6 +1606,7 @@ void RegisterViewerConsoleCommand()
 	CMD1(CCC_ViewerPrimaryContinue, "viewer_primary_continue");
 	CMD1(CCC_ViewerPrimaryTest, "viewer_primary_test");
 	CMD1(CCC_ViewerLifecycleTest, "viewer_lifecycle_test");
+	CMD1(CCC_ViewerPatrolSoakTest, "viewer_patrol_soak_test");
 	CMD1(CCC_ViewerInspector, "viewer_inspector");
 	CMD1(CCC_ViewerWireframe, "viewer_wireframe");
 	CMD1(CCC_ViewerPause, "viewer_pause");

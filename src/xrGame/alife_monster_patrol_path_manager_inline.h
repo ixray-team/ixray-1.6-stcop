@@ -14,12 +14,6 @@ IC	CALifeMonsterPatrolPathManager::object_type &CALifeMonsterPatrolPathManager::
 	return		(*m_object);
 }
 
-IC	void CALifeMonsterPatrolPathManager::path					(const CPatrolPath *path)
-{
-	m_actual				= m_actual && (m_path.get() == path);
-	m_path.reset				(path);
-}
-
 IC	void CALifeMonsterPatrolPathManager::path					(const char* path_name)
 {
 	path					(shared_str(path_name));

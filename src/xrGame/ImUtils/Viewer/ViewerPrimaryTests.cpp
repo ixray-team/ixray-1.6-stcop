@@ -509,7 +509,7 @@ void ImUtils::Viewer::CViewerSession::StartLifecycleTest(const char* args)
 	string64 mode = {};
 	string64 saveName = {};
 	string64 editor = {};
-	if (Lifecycle.Active || args == nullptr || sscanf(args, "%63s %63s %63s", mode, saveName, editor) < 2 ||
+	if (Lifecycle.Active || PatrolSoak.Active || args == nullptr || sscanf(args, "%63s %63s %63s", mode, saveName, editor) < 2 ||
 		(0 != _stricmp(mode, "viewer_first") && 0 != _stricmp(mode, "in_game")))
 	{
 		Msg("! viewer_lifecycle_test <viewer_first|in_game> <save_name> [sandbox|ogf|material|particle|ai]");

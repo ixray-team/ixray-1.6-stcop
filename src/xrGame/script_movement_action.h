@@ -92,7 +92,8 @@ public:
 	IC		void	SetMovementType			(const MonsterSpace::EMovementType tMovementType);
 	IC		void	SetPathType				(const DetailPathManager::EDetailPathType tPathType);
 			void	SetObjectToGo			(CScriptGameObject *tpObjectToGo);
-	IC		void	SetPatrolPath			(const CPatrolPath *path, shared_str path_name);
+			void	SetPatrolPath			(const CPatrolPath *path, shared_str path_name);
+		IC		void	SetPatrolPath			(xr_shared_ptr<const CPatrolPath> path, shared_str path_name);
 	IC		void	SetPosition				(const Fvector &tPosition);
 	IC		void	SetSpeed				(float fSpeed);
 	IC		void	SetPatrolStart			(PatrolPathManager::EPatrolStartType tPatrolPathStart);

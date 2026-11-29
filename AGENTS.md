@@ -71,17 +71,26 @@ Lua processes/threads retain their owning engine; debug hooks resolve that engin
 
 Resource masks distinguish ready, not-loaded, missing and failed resources. Missing optional geometry, AI-map, graph, waypoints or HUD degrades the relevant feature without a fatal load. Spawn/client-data versions select object-ID widths; legacy looped-sound data is accepted only after validating its following marker. Sound-geometry swaps synchronize with audio/game queries using the geometry lock and per-thread colliders. NPC path/death recovery uses the entity's own graph position and actor cast, never a foreign player or an absent client owner. Keep upstream asynchronous level loading and AI preload; a viewer pumps equivalent stages under its owner instead of replacing the primary path.
 
-Use `docs/engine/level-viewer.md` for controls, memory/history and checks. Lifecycle/UI probes cover all viewers, save/load and Zaton-Jupiter-Pripyat transitions; R1/R2 and full campaign completion are not guaranteed.
+Use `docs/engine/level-viewer.md` for controls, memory/history and checks. Lifecycle/UI probes cover all viewers, save/load and Zaton-Jupiter-Pripyat transitions; R1/R2 and full campaign completion are not guaranteed. Patrol paths have one shared ownership chain from storage through script parameters/actions to client and ALife movement managers; legacy raw setters only resolve existing registry owners and never adopt raw pointers. `viewer_patrol_soak_test` verifies this ownership, all Zaton smart terrains and stock snork storage/offline/death teardown while the sandbox remains active.
 
 ## Autotest
 
-`xrEngine.exe -autotest … -autotest_cmd <cmds>`. `-autotest_cmd` must be last. Flags, exit code, and the renderer selection and motion-vector shader option: [docs/engine/lifecycle.md](docs/engine/lifecycle.md).
+`xrEngine.exe -autotest … -autotest_cmd <cmds>`. `-autotest_cmd` must be last. Flags, exit code, and the renderer selection and motion-vector shader option: [docs/engine/lifecycle.md](docs/engine/lifecycle.md). Long-running drivers with their own checks finish through `Autotest::Complete(passed)` so the process verdict follows the driver and logged errors rather than a fixed frame target.
 
 ## Build
 
 Never build the project unless the user explicitly requests a build. This includes individual targets and test executables.
 
 CMake ≥ 3.30, x64, output `build/bin/<Config>/`. Details: [docs/engine/build.md](docs/engine/build.md).
+
+Before handing off shared engine changes, build all four required configurations (and do not relink a DLL while its game is running):
+
+```bat
+cmake --build build/x64/Engine-Windows --config RelWithDebInfo --target xrEngine
+cmake --build build/x64/Engine-NonUnity --config Debug --target xrEngine
+cmake --build build/x64/Editors-Windows --config Debug --target LevelEditor
+cmake --build build/x64/Utilities-Windows --config RelWithDebInfo --target xrLevelBuilder
+```
 
 `IXRAY_USE_R1` and `IXRAY_USE_R2` default on; R4 is added when `IXR_TEST_CI` is true (see `src/CMakeLists.txt`). `IXRAY_UNITYBUILD` defaults on for `xrGame` (batch 32). `IXRAY_MP` adds the dedicated renderer; `xrServer` / `xrServerCLI` / `xrGameSpy` also require `IXR_TEST_CI`. `IXRAY_EDITORS`, `IXRAY_UTILS`, `IXRAY_PLUGINS`, `IXRAY_TESTS` default off. `IXRAY_ASAN` requires a full rebuild. `IXRAY_PROFILER` (Optick) defaults on.
 

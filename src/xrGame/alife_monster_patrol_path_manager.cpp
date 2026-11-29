@@ -40,6 +40,35 @@ void CALifeMonsterPatrolPathManager::path						(const shared_str &path_name)
 	m_path = ai().patrol_paths().shared_path(path_name, true);
 }
 
+void CALifeMonsterPatrolPathManager::path(const CPatrolPath* path)
+{
+	if (m_path.get() == path)
+		return;
+	if (path == nullptr)
+	{
+		m_actual = false;
+		m_path.reset();
+		return;
+	}
+
+	xr_shared_ptr<const CPatrolPath> sharedPath;
+	for (const auto& entry : ai().patrol_paths().patrol_paths())
+	{
+		if (entry.second.get() == path)
+		{
+			sharedPath = entry.second;
+			break;
+		}
+	}
+	if (sharedPath == nullptr)
+	{
+		Msg("! CALifeMonsterPatrolPathManager::path: unregistered path %p rejected", path);
+		return;
+	}
+	m_actual = false;
+	m_path = std::move(sharedPath);
+}
+
 const CALifeMonsterPatrolPathManager::_GRAPH_ID &CALifeMonsterPatrolPathManager::target_game_vertex_id	() const
 {
 	return								(
