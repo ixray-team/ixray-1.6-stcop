@@ -64,6 +64,13 @@ void CTacticalFlashLaser::SwitchTorch(bool status)
 	UpdateLights();
 }
 
+void CTacticalFlashLaser::SwitchOff()
+{
+	TorchStatus = false;
+	LaserStatus = false;
+	UpdateLights();
+}
+
 void CTacticalFlashLaser::save(NET_Packet& output_packet)
 {
 	inherited::save(output_packet);

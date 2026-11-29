@@ -21,7 +21,14 @@ void CHelmet::OnAttachmentInc(PIItem item)
 void CHelmet::OnAttachmentDec(PIItem item)
 {
 	inherited::OnAttachmentDec(item);
-	std::erase(m_lights, smart_cast<CTacticalFlashLaser*>(item));
+	if (CTacticalFlashLaser* light = smart_cast<CTacticalFlashLaser*>(item))
+	{
+		std::erase(m_lights, light);
+		if (!light->GetTmpPreDestroy())
+		{
+			light->SwitchOff();
+		}
+	}
 }
 
 void CHelmet::Load(const char* section)
