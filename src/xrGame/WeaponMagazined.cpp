@@ -2291,7 +2291,7 @@ void CWeaponMagazined::switch2_Device()
 	}
 	else if (m_eDevicesFlags.test(EDevicesFlags::df_laser))
 	{
-		PlaySound(m_bTacticalTorchStatus ? "sndLaserOff" : "sndLaserOn", get_LastFP());
+		PlaySound(m_bTacticalLaserStatus ? "sndLaserOff" : "sndLaserOn", get_LastFP());
 		PlayHUDMotion(SetCurrentStateAnimation("anm_laser_on"), EHudMixType::eMixAll, eDevice);
 	}
 
