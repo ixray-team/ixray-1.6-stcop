@@ -28,6 +28,7 @@
 #include "../../xrUI/Widgets/UIStatic.h"
 #include "../../xrUI/UIXmlInit.h"
 #include "Torch.h"
+#include "TacticalFlashLaser.h"
 #include "CustomDevice.h"
 #include "script_game_object.h"
 #include <WeaponBinoculars.h>
@@ -390,6 +391,7 @@ void CWeapon::Load		(const char* section)
 	m_sGLAimBlendParams[2].Load(hud_sect, "anim_aim_end_g");
 
 	m_sFakeShootBlendParams.Load(hud_sect, "anim_fakeshot");
+	m_sTacticalSwitchBlendParams.Load(hud_sect, "anim_tactical_switch");
 
 	m_sSafemodeBlendParams[0].Load(hud_sect, "anim_safemode_start");
 	m_sSafemodeBlendParams[1].Load(hud_sect, "anim_safemode_idle");
@@ -1886,6 +1888,50 @@ void CWeapon::OnAttachmentInc(PIItem item)
 		m_sights.push_back(item);
 		UpdateSight();
 	}
+
+	if (CTacticalFlashLaser* Light = smart_cast<CTacticalFlashLaser*>(item))
+	{
+		m_flash_lasers.push_back(Light);
+	}
+}
+
+bool CWeapon::SwitchFlashLasers(bool Torch)
+{
+	bool Found = false;
+	bool Active = false;
+	for (CTacticalFlashLaser* Light : m_flash_lasers)
+	{
+		if (Torch ? Light->GetComponent<THudLightTorch>() != nullptr : Light->GetComponent<THudLightLaser>() != nullptr)
+		{
+			Found = true;
+			Active |= Torch ? Light->TorchStatus : Light->LaserStatus;
+		}
+	}
+
+	if (!Found)
+	{
+		return false;
+	}
+
+	for (CTacticalFlashLaser* Light : m_flash_lasers)
+	{
+		Torch ? Light->SwitchTorch(!Active) : Light->SwitchLaser(!Active);
+	}
+
+	if (m_eSoundsFlags.test(Torch ? ESoundsFlags::sf_tacticaltorch : ESoundsFlags::sf_laser))
+	{
+		PlaySound(Torch ? (Active ? "sndTorchOff" : "sndTorchOn") : (Active ? "sndLaserOff" : "sndLaserOn"), get_LastFP());
+	}
+
+	if (HudItemData() != nullptr && m_sTacticalSwitchBlendParams.has_motion)
+	{
+		PlayBlendAnm(m_sTacticalSwitchBlendParams.camera_name,
+			m_sTacticalSwitchBlendParams.speed_power.x, m_sTacticalSwitchBlendParams.speed_power.y,
+			m_sTacticalSwitchBlendParams.blend_params, false, false, true,
+			g_player_hud->attached_item(1) ? 0 : 2, 0, script_layer::EBlendLayers::eNone);
+	}
+
+	return true;
 }
 
 void CWeapon::OnAttachmentDec(PIItem item)
@@ -1913,6 +1959,8 @@ void CWeapon::OnAttachmentDec(PIItem item)
 	{
 		m_grenade_launcher = nullptr;
 	}
+
+	std::erase(m_flash_lasers, smart_cast<CTacticalFlashLaser*>(item));
 
 	if (std::erase(m_sights, item))
 	{
@@ -2291,7 +2339,7 @@ bool CWeapon::Action(u16 cmd, u32 flags)
 		}break;
 		case kWPN_ZOOM_ALTER:
 		{
-			if (flags & CMD_START && !m_sights.empty() && !IsPending() && (GetState() == eIdle || GetState() == eFire) && !IsGrenadeMode())
+			if (flags & CMD_START && !m_sights.empty() && !IsGrenadeMode())
 			{
 				if (!IsAltZoomed() && m_sight_idx + 1 < m_sights.size())
 				{
@@ -4309,7 +4357,8 @@ extern bool hud_adj_crosshair;
 bool CWeapon::show_crosshair()
 {
 	const u8 NextState = GetNextState();
-	return hud_adj_crosshair || !m_bTacticalLaserStatus && (!IsPending() || NextState == eFire && !cast_weapon_knife() || NextState == eEmptyClick || NextState == eSprintStart || NextState == eSprintEnd || NextState == ePump || NextState == eSafemodeSwitch) && NextState != eHidden && (!IsZoomed() || !ZoomHideCrosshair());
+	const bool LaserActive = m_bTacticalLaserStatus || std::any_of(m_flash_lasers.begin(), m_flash_lasers.end(), [](CTacticalFlashLaser* Light) { return Light->LaserStatus && Light->GetComponent<THudLightLaser>() != nullptr; });
+	return hud_adj_crosshair || !LaserActive && (!IsPending() || NextState == eFire && !cast_weapon_knife() || NextState == eEmptyClick || NextState == eSprintStart || NextState == eSprintEnd || NextState == ePump || NextState == eSafemodeSwitch) && NextState != eHidden && (!IsZoomed() || !ZoomHideCrosshair());
 }
 
 bool CWeapon::use_crosshair() const
