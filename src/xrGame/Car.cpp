@@ -4313,13 +4313,25 @@ void CCar::LoadBoneMap()
 
 		if (ini->line_exist("car_definition", "trunk_bone"))
 		{
-			u16 bone_id = pKinematics->LL_BoneID(ini->r_string("car_definition", "trunk_bone"));
-			m_bone_trunk = bone_id;
-			SDoor						door(this);
-			door.bone_id = bone_id;
-			m_doors.insert(std::make_pair(bone_id, door));
-			if (bone_map.find(bone_id) == bone_map.end())
-				bone_map.insert(std::make_pair(bone_id, physicsBone()));
+			const char* TrunkBoneName = ini->r_string("car_definition", "trunk_bone");
+			u16 bone_id = pKinematics->LL_BoneID(TrunkBoneName);
+			// A config may reference a bone that is absent from the visual.
+			// Never insert BI_NONE into m_doors: GNearestDoor would try to
+			// read its visual box and crash on exit.
+			if (bone_id != BI_NONE)
+			{
+				m_bone_trunk = bone_id;
+				SDoor					door(this);
+				door.bone_id = bone_id;
+				m_doors.insert(std::make_pair(bone_id, door));
+				if (bone_map.find(bone_id) == bone_map.end())
+					bone_map.insert(std::make_pair(bone_id, physicsBone()));
+			}
+			else
+			{
+				m_bone_trunk = BI_NONE;
+				Msg("! CCar [%s]: trunk bone '%s' was not found in the visual", cNameSect_str(), TrunkBoneName);
+			}
 		}
 
 		if (ini->line_exist("car_definition", "doors_use_recursive"))
@@ -5330,14 +5342,18 @@ void CCar::ClearExhausts()
 
 CCar::SDoor* GNearestDoor(CCar* pcar, xr_map<u16,CCar::SDoor> &doors)
 {
+	if (!pcar || !g_actor)
+		return nullptr;
+
+	Fvector center;
+	Actor()->Center(center);
+
 	xr_map<float, CCar::SDoor*> m_doors;
 	for (auto I=doors.begin(); I!=doors.end(); ++I)
 	{
-		if(!pcar) continue;
-		if(!g_actor) continue;
+		if(I->second.bone_id == BI_NONE) continue;
 		if(I->second.non_enterable) continue;
 		if(I->second.non_exitable) continue;
-		Fvector center; Actor()->Center(center);
 		m_doors.insert(std::make_pair(I->second.GetClosedWorldPosition().distance_to(center), &I->second));
 	}
 	if (m_doors.empty())
@@ -7318,6 +7334,9 @@ IC void CCar::fill_exhaust_vector(LPCSTR S,xr_vector<SExhaust>& exhausts)
 IC void CCar::fill_doors_map(LPCSTR S,xr_map<u16,SDoor>& doors)
 {
 	IKinematics* pKinematics	=smart_cast<IKinematics*>(Visual());
+	if (pKinematics == nullptr)
+		return;
+
 	string64					S1;
 	int count =					_GetItemCount(S);
 	for (int i=0 ;i<count; ++i) 
@@ -7325,6 +7344,12 @@ IC void CCar::fill_doors_map(LPCSTR S,xr_map<u16,SDoor>& doors)
 		_GetItem					(S,i,S1);
 
 		u16 bone_id	=				pKinematics->LL_BoneID(S1);
+		if (bone_id == BI_NONE)
+		{
+			Msg("! CCar [%s]: door bone '%s' was not found in the visual", cNameSect_str(), S1);
+			continue;
+		}
+
 		SDoor						door(this);
 		door.bone_id=				bone_id;
 		doors.insert				(std::make_pair(bone_id,door));
