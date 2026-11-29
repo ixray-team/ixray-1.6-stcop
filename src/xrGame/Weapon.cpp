@@ -1945,6 +1945,8 @@ static bool IsMuzzle(PIItem item)
 
 void CWeapon::OnAttachmentInc(PIItem item)
 {
+	AimAlign.RestLocals.clear();
+
 	THudCartridges::Update(this, AmmoElapsed.MagazineElapsed, GetTargetAmmoType());
 
 	if (IsMuzzle(item))
@@ -2019,6 +2021,8 @@ bool CWeapon::SwitchFlashLasers(bool Torch)
 
 void CWeapon::OnAttachmentDec(PIItem item)
 {
+	AimAlign.RestLocals.clear();
+
 	bool removes_muzzle = false;
 	for (PIItem it = m_muzzle; it && !removes_muzzle; it = it->m_attach_parent)
 	{
@@ -2074,6 +2078,11 @@ bool CWeapon::RemovesGrenadeLauncher(PIItem item) const
 	return false;
 }
 
+bool CWeapon::CanSwitchSight() const
+{
+	return !IsGrenadeMode() && (GetState() == eFire || GetState() == eIdle && !IsPending());
+}
+
 void CWeapon::UpdateSight()
 {
 	if (IsScopeAttached())
@@ -2087,54 +2096,64 @@ void CWeapon::UpdateSight()
 	}
 }
 
-bool CWeapon::AimBone(attachable_hud_item* Item, Fmatrix& Local, const void*& Sight)
+bool CWeapon::SightLocal(attachable_hud_item* Item, PIItem Sight, Fmatrix& Local)
 {
-	for (u32 n = 0; n < m_sights.size(); ++n)
+	const PIItem Self = this;
+	IKinematics* Model = Sight == Self ? Item->m_model : Sight->HudModel();
+	const shared_str& BoneName = Sight->ItemDesc().m_aim_bone;
+	const u16 Bone = Model != nullptr && BoneName.size() ? Model->LL_BoneID(BoneName) : BI_NONE;
+	if (Bone == BI_NONE || !Model->LL_GetBoneVisible(Bone))
 	{
-		PIItem Candidate = m_sights[(m_sight_idx + n) % m_sights.size()];
-		IKinematics* Model = Candidate->HudModel();
-		const u16 Bone = Model != nullptr ? Model->LL_BoneID(Candidate->ItemDesc().m_aim_bone) : BI_NONE;
-		if (Bone == BI_NONE || !Model->LL_GetBoneVisible(Bone))
+		return false;
+	}
+
+	Fmatrix Chain = Model->LL_GetTransform(Bone);
+	for (PIItem Child = Sight; Child != Self; Child = Child->m_attach_parent)
+	{
+		PIItem Parent = Child->m_attach_parent;
+		IKinematics* ParentModel = Parent == Self ? Item->m_model : Parent != nullptr ? Parent->HudModel() : nullptr;
+		if (ParentModel == nullptr || Child->m_attach_hud_bone_id == BI_NONE)
+		{
+			return false;
+		}
+
+		Chain.mulA_43(Child->m_attach_hud_offset);
+		Chain.mulA_43(ParentModel->LL_GetTransform(Child->m_attach_hud_bone_id));
+	}
+
+	Local = Chain;
+	return true;
+}
+
+bool CWeapon::AimBone(attachable_hud_item* Item, Fmatrix& Local)
+{
+	const PIItem Self = this;
+	const bool Resting = GetState() == eIdle;
+	bool Found = false;
+
+	for (u32 n = 0; n <= m_sights.size(); ++n)
+	{
+		const PIItem Candidate = n < m_sights.size() ? m_sights[(m_sight_idx + n) % m_sights.size()] : Self;
+		Fmatrix Live;
+		if (!SightLocal(Item, Candidate, Live))
 		{
 			continue;
 		}
 
-		Fmatrix Chain = Model->LL_GetTransform(Bone);
-		bool Attached = true;
-		for (PIItem Child = Candidate; Child != this; Child = Child->m_attach_parent)
+		Fmatrix& Rest = AimAlign.RestLocals.try_emplace(Candidate, Live).first->second;
+		if (Resting)
 		{
-			PIItem Parent = Child->m_attach_parent;
-			IKinematics* ParentModel = Parent == this ? Item->m_model : Parent != nullptr ? Parent->HudModel() : nullptr;
-			if (ParentModel == nullptr || Child->m_attach_hud_bone_id == BI_NONE)
-			{
-				Attached = false;
-				break;
-			}
-
-			Chain.mulA_43(Child->m_attach_hud_offset);
-			Chain.mulA_43(ParentModel->LL_GetTransform(Child->m_attach_hud_bone_id));
+			Rest = Live;
 		}
 
-		if (Attached)
+		if (!Found)
 		{
-			Local = Chain;
-			Sight = Candidate;
-			return true;
+			Local = Rest;
+			Found = true;
 		}
 	}
 
-	if (ItemDesc().m_aim_bone.size())
-	{
-		const u16 Bone = Item->m_model->LL_BoneID(ItemDesc().m_aim_bone);
-		if (Bone != BI_NONE && Item->m_model->LL_GetBoneVisible(Bone))
-		{
-			Local = Item->m_model->LL_GetTransform(Bone);
-			Sight = this;
-			return true;
-		}
-	}
-
-	return false;
+	return Found;
 }
 
 void CWeapon::UpdateAimRestMotion(attachable_hud_item* Item)
@@ -2220,8 +2239,7 @@ void CWeapon::UpdateBoneAiming()
 	const SBlendParams& Start = m_sAimBlendParams[0];
 
 	Fmatrix Local;
-	const void* Sight = nullptr;
-	const bool Found = GetCurrentHudOffsetIdx() == EHudOffsetType::eAim && AimBone(Item, Local, Sight);
+	const bool Found = GetCurrentHudOffsetIdx() == EHudOffsetType::eAim && AimBone(Item, Local);
 	if (Found || IsZoomed() && !IsGrenadeMode())
 	{
 		AimAlign.UpdateRestLayer(Start.has_motion ? Start.camera_name : shared_str(), Start.speed_power.y);
@@ -2238,10 +2256,7 @@ void CWeapon::UpdateBoneAiming()
 	if (Found)
 	{
 		UpdateAimRestMotion(Item);
-	}
 
-	if (Found && (Snap || GetState() == eIdle || AimAlign.Sight != Sight))
-	{
 		const auto& Rest = Item->m_measures.m_hands_positions.hands_offsets_tune;
 		const Fvector RestRot = Fvector(Rest[EHudOffsetAxis::eAxisRot][EHudOffsetType::eDefault]).mul(PI / 180.f);
 		Fmatrix Base;
@@ -2275,7 +2290,6 @@ void CWeapon::UpdateBoneAiming()
 		AimAlign.HipPoint.lerp(Fvector(AimAlign.HipPoint), Base.c, Step);
 		AimAlign.AimPoint.lerp(Fvector(AimAlign.AimPoint), Pose.c, Step);
 		AimAlign.Valid = true;
-		AimAlign.Sight = Sight;
 	}
 
 	if (AtHip && IsZoomed())
@@ -2450,7 +2464,7 @@ bool CWeapon::Action(u16 cmd, u32 flags)
 				return true;
 			}
 
-			if (flags & CMD_START && m_AlterZoomAllowed && !IsPending() && (GetState() == eIdle || GetState() == eFire) && !IsGrenadeMode())
+			if (flags & CMD_START && m_AlterZoomAllowed && CanSwitchSight())
 			{
 				m_zoom_params.m_bIsAltZoomModeNow = !m_zoom_params.m_bIsAltZoomModeNow;
 				return true;
