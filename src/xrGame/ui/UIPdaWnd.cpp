@@ -1075,8 +1075,11 @@ void CUIPdaWnd::Reset()
 	if ( pUIDiaryWnd )	
 		pUIDiaryWnd->ResetAll();
 	
-	if ( pUIMapWnd )	
+	if (pUIMapWnd)
+	{
+		pUIMapWnd->Reset();
 		pUIMapWnd->ResetAll();
+	}
 }
 
 void CUIPdaWnd::SetCaption( const char* text )

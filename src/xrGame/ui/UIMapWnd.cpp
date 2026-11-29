@@ -330,7 +330,10 @@ void CUIMapWnd::Show(bool status)
 	{
 		SetPersonalSpotPlacement(false);
 	}
-	Activated();
+	if (!m_view_actor)
+	{
+		Activated();
+	}
 	if ( GlobalMap() )
 	{
 		m_GlobalMap->DetachAll();
@@ -1117,6 +1120,7 @@ void CUIMapWnd::Reset()
 {
 	inherited::Reset			();
 	ResetActionPlanner			();
+	m_view_actor = true;
 }
 
 #include "../GametaskManager.h"
