@@ -4229,6 +4229,15 @@ void CCar::LoadVisualDefinitions(CInifile* ini)
 		m_tire_wallmarks_grass->AppendMark(pSettings->read_if_exists<str_c>(cNameSect_str(), "tire_trail_wallmark_name_grass", "wm\\wm_tire_trail_grass_1"));
 	}
 
+	// Tire slip particles are configured per surface. A missing surface key
+	// falls back to tire_particle_name; if that is empty too, SWheel::Play()
+	// keeps the material pair particles and the generic dust fallback.
+	const char* TireParticle = pSettings->read_if_exists<str_c>(cNameSect_str(), "tire_particle_name", "");
+	m_tire_particle_ground = TireParticle;
+	m_tire_particle_dirt = pSettings->read_if_exists<str_c>(cNameSect_str(), "tire_particle_name_dirt", TireParticle);
+	m_tire_particle_grass = pSettings->read_if_exists<str_c>(cNameSect_str(), "tire_particle_name_grass", TireParticle);
+	m_tire_particle_water = pSettings->read_if_exists<str_c>(cNameSect_str(), "tire_particle_name_water", TireParticle);
+
 	// Wheel sounds are configured in vehicles.ltx. Stock gamemtl.xr uses
 	// human footsteps for objects\car_wheel, so the Cars-Ext defaults use
 	// the dedicated LA wheel loops and skid sounds instead.
@@ -4291,6 +4300,17 @@ IWallMarkArray* CCar::GetTireWallmarks(u16 m1_id, u16 m2_id)
 		case TireSurfaceDirt:	return &*m_tire_wallmarks_dirt;
 		case TireSurfaceWater:	return nullptr;
 		default:				return &*m_tire_wallmarks_ground;
+	}
+}
+
+const char* CCar::GetTireParticle(u16 m1_id, u16 m2_id)
+{
+	switch (GetTireSurface(m1_id, m2_id))
+	{
+		case TireSurfaceGrass:	return m_tire_particle_grass.c_str();
+		case TireSurfaceDirt:	return m_tire_particle_dirt.c_str();
+		case TireSurfaceWater:	return m_tire_particle_water.c_str();
+		default:				return m_tire_particle_ground.c_str();
 	}
 }
 
