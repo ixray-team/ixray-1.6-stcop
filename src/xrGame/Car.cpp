@@ -7451,6 +7451,14 @@ void CCar::GetRayExplosionSourcePos(Fvector &pos)
 }
 void CCar::net_Relcase(CObject* O)
 {
+	// The owning actor can be released before the car (for example on save
+	// reload). Drop the stale owner while its object is still alive.
+	CGameObject* Object = O != nullptr ? O->cast_game_object() : nullptr;
+	if (Object != nullptr && Object == Owner())
+	{
+		CHolderCustom::detach_Actor();
+	}
+
 	CExplosive::net_Relcase(O);
 	inherited::net_Relcase(O);
 	if(m_memory)

@@ -800,8 +800,15 @@ void CActor::net_Destroy	()
 #endif
 
 	processing_deactivate();
-	m_holder=nullptr;
-	m_holderID=ALife::INVALID_OBJECT_ID;
+	if (m_holder)
+	{
+		// The holder keeps a raw OwnerActor()/Owner() pointer. Clear it before
+		// the actor memory is released, otherwise a car updated during level
+		// teardown can dereference a destroyed actor.
+		m_holder->detach_Actor();
+		m_holder = nullptr;
+	}
+	m_holderID = ALife::INVALID_OBJECT_ID;
 
 	m_ArtefactsOnBelt.clear();
 
