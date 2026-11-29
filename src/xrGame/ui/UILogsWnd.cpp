@@ -32,6 +32,8 @@
 #include "../alife_registry_wrappers.h"
 #include "../../xrEngine/string_table.h"
 #include "UINewsItemWnd.h"
+#include "../HudAnimatorManager.h"
+#include "../../xrEngine/GameFont.h"
 #include "../../xrEngine/xr_input.h"
 #include "../../xrUI/Widgets/UI3tButton.h"
 
@@ -886,6 +888,7 @@ void CUILogsWnd::AddNewsItem(GAME_NEWS_DATA& news_data)
 {
 	CUIWindow* news_itm_w		= ItemFromCache(news_data.m_type == GAME_NEWS_DATA::eNews);
 	CUINewsItemWnd*	news_itm	= smart_cast<CUINewsItemWnd*>(news_itm_w);
+	CFontScaleScope FontScale(CHudPdaAnimator::GetPDAFontScale());
 	news_itm->Setup				(news_data);
 
 	if (m_use_split_lists)
