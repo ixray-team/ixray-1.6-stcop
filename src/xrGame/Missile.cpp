@@ -1008,8 +1008,8 @@ void CMissile::net_Relcase(CObject* O)
 
 	if (PPhysicsShell() != nullptr && PPhysicsShell()->isActive())
 	{
-		CPhysicsShellHolder* callback_data = (CPhysicsShellHolder*)PPhysicsShell()->get_CallbackData();
-		if (callback_data != nullptr && O == callback_data->dcast_CObject())
+		const CPhysicsShellHolder* ReleasedHolder = O->cast_physics_shell_holder();
+		if (ReleasedHolder != nullptr && PPhysicsShell()->get_CallbackData() == ReleasedHolder)
 		{
 			PPhysicsShell()->remove_ObjectContactCallback(ExitContactCallback);
 			PPhysicsShell()->set_CallbackData(nullptr);
