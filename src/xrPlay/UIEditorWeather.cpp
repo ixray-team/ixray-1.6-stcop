@@ -421,11 +421,11 @@ void RenderUIWeather() {
 		refreshTime = !ImGui::IsItemHovered();
 	}
 #else //v 2
-	static int tTime[3] = { 0,0,0 };
+	static int tTime[2] = { 0,0 };
 
-	if (ImGui::DragInt3("Game time", tTime, 1.0, 0, 60))
+	if (ImGui::DragInt2("Game time", tTime, 1.0f, 0, 59, "%d", ImGuiSliderFlags_AlwaysClamp))
 	{
-		if (tTime[0] > 24) tTime[0] = 24;
+		tTime[0] = std::min(tTime[0], 23);
 	}
 	ImGui::SameLine();
 	if (ImGui::Button("Apply"))
@@ -435,8 +435,6 @@ void RenderUIWeather() {
 		cmd += cmd.ToString(tTime[0]);
 		cmd += " ";
 		cmd += cmd.ToString(tTime[1]);
-		cmd += " ";
-		cmd += cmd.ToString(tTime[2]);
 
 		g_pEventManager->Event.Defer("KERNEL:console", size_t(xr_strdup(cmd.c_str())));
 	}
@@ -445,7 +443,6 @@ void RenderUIWeather() {
 	{
 		tTime[0] = int(time / (60 * 60) % 24);
 		tTime[1] = int(time / 60 % 60);
-		tTime[2] = int(time % 60);
 	}
 
 #endif
