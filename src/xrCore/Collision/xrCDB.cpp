@@ -1,70 +1,15 @@
 #include "stdafx.h"
 #include "xrCDB.h"
 
-#include "embree4/rtcore_scene.h"
-#include "embree4/rtcore_common.h"
-
 #include "Frustum.h"
 #include "override/Model.h"
 #include "xrServerEntities/object_destroyer.h"
 
 using namespace CDB;
 
-static const char* GetDeviceConfig()
-{
-	bool avx_test = CPU::ID().hasFeature(CPUFeature::AVX2);
-	bool sse = CPU::ID().hasFeature(CPUFeature::SSE);
-
-	const char* config = "";
-	if (avx_test)
-	{
-		config = "isa=avx2";
-	}
-	else if (sse)
-	{
-		config = "isa=sse4.2";
-	}
-	else
-	{
-		config = "isa=sse2";
-	}
-
-	return config;
-}
-
-struct EmbreeDeviceWrapper
-{
-	EmbreeDeviceWrapper()
-	{
-		auto fError = [](void* userPtr, enum RTCError code, const char* str)
-		{
-			I_ASSERT_M(false, "Code: [%s], Reason: [%s]", magic_enum::enum_name(code).data(), str);
-		};
-
-		EmbreeDevice = rtcNewDevice(GetDeviceConfig());
-		rtcSetDeviceErrorFunction(EmbreeDevice, fError, nullptr);
-	}
-	~EmbreeDeviceWrapper()
-	{
-		rtcReleaseDevice(EmbreeDevice);
-	}
-	
-	RTCDevice EmbreeDevice;
-};
-
-RTCDevice CDB::GetEmbreeDevice()
-{
-	static EmbreeDeviceWrapper Wrapper;
-	return Wrapper.EmbreeDevice;
-}
-
 CDB::MODEL::~MODEL()
 {
 	load_task.wait();
-	if (InstaceScene)
-	{
-		rtcReleaseScene(InstaceScene);
-	}
 	for (auto*& Model : models)
 	{
 		xr_delete(Model);
@@ -80,66 +25,6 @@ void MODEL::build_simple()
 	{
 		PROF_EVENT("build collision");
 		VERIFY(!IsBuilt);
-		auto EmbreeDevice = GetEmbreeDevice();
-		InstaceScene = rtcNewScene(EmbreeDevice);
-		rtcSetSceneBuildQuality(InstaceScene, RTC_BUILD_QUALITY_HIGH);
-
-		for(auto& elem : instances)
-		{
-			auto InstModel = models[elem.ModelIndex];
-			while (!InstModel->IsBuilt){}
-			VERIFY(InstModel->models.empty());
-			auto InstanceOnLevel = rtcNewGeometry(EmbreeDevice, RTC_GEOMETRY_TYPE_INSTANCE);
-			rtcSetGeometryInstancedScene(InstanceOnLevel, InstModel->InstaceScene);
-
-			float matrix[16];
-		
-			matrix[0] = elem.Transform._11;
-			matrix[1] = elem.Transform._12;
-			matrix[2] = elem.Transform._13;
-			matrix[3] = elem.Transform._14;
-
-			matrix[4] = elem.Transform._21;
-			matrix[5] = elem.Transform._22;
-			matrix[6] = elem.Transform._23;
-			matrix[7] = elem.Transform._24;
-
-			matrix[8] = elem.Transform._31;
-			matrix[9] = elem.Transform._32;
-			matrix[10] = elem.Transform._33;
-			matrix[11] = elem.Transform._34;
-
-			matrix[12] = elem.Transform._41;
-			matrix[13] = elem.Transform._42;
-			matrix[14] = elem.Transform._43;
-			matrix[15] = elem.Transform._44;
-		
-			rtcSetGeometryTransform(InstanceOnLevel, 0, RTC_FORMAT_FLOAT4X4_COLUMN_MAJOR, &matrix);
-			rtcSetGeometryUserData(InstanceOnLevel, &elem);
-			
-			rtcCommitGeometry(InstanceOnLevel);
-		
-			rtcAttachGeometry(InstaceScene, InstanceOnLevel);
-			rtcReleaseGeometry(InstanceOnLevel);
-		}
-	
-		// Embree reads 16 bytes for every element of a shared buffer (checkPadding16),
-		// so the last 12-byte element needs readable memory behind it
-		verts.reserve(verts.size() + 2);
-		tris.reserve(tris.size() + 2);
-
-		auto BatchedGeometry = rtcNewGeometry(EmbreeDevice, RTC_GEOMETRY_TYPE_TRIANGLE);
-	
-		rtcSetSharedGeometryBuffer(BatchedGeometry, RTC_BUFFER_TYPE_VERTEX, 0, RTC_FORMAT_FLOAT3, verts.data(), 0, sizeof(Fvector), verts.size());
-		rtcSetSharedGeometryBuffer(BatchedGeometry, RTC_BUFFER_TYPE_INDEX, 0, RTC_FORMAT_UINT3, tris.data(), 0, sizeof(CDB::TRI), tris.size());
-		rtcSetGeometryUserData(BatchedGeometry, this);
-	
-		rtcCommitGeometry(BatchedGeometry);
-	
-		rtcAttachGeometry(InstaceScene, BatchedGeometry);
-		rtcReleaseGeometry(BatchedGeometry);
-	
-		rtcCommitScene(InstaceScene);
 	
 		CDB::BuilderConfig::Data UserData = {&root, tris.size()};
 	
@@ -1008,23 +893,6 @@ void MODEL::build(Fvector* V, size_t Vcnt, TRI* T, size_t Tcnt, build_callback* 
 		load_task.wait();
 }
 
-namespace CDBDetail
-{
-	void RebindSwappedScene(CDB::MODEL& Destination, const CDB::MODEL& Source)
-	{
-		if (!Destination.InstaceScene)
-			return;
-		for (size_t Index = 0; Index <= Source.instances.size(); ++Index)
-		{
-			RTCGeometry Geometry = rtcGetGeometry(Destination.InstaceScene, u32(Index));
-			if (Geometry == nullptr)
-				continue;
-			void* UserData = Index < Source.instances.size() ? static_cast<void*>(&Destination.instances[Index]) : static_cast<void*>(&Destination);
-			rtcSetGeometryUserData(Geometry, UserData);
-		}
-	}
-}
-
 void CDB::MODEL::swap(MODEL& other)
 {
 	if (this == &other)
@@ -1035,15 +903,12 @@ void CDB::MODEL::swap(MODEL& other)
 	verts.swap(other.verts);
 	models.swap(other.models);
 	instances.swap(other.instances);
-	std::swap(InstaceScene, other.InstaceScene);
 	std::swap(tree, other.tree);
 	std::swap(root, other.root);
 	std::swap(Sector, other.Sector);
 	const bool built = IsBuilt.load();
 	IsBuilt.store(other.IsBuilt.load());
 	other.IsBuilt.store(built);
-	CDBDetail::RebindSwappedScene(*this, other);
-	CDBDetail::RebindSwappedScene(other, *this);
 }
 
 u32 MODEL::memory() const

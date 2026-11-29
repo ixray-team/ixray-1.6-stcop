@@ -488,10 +488,6 @@ void TestRayQueries()
 	FillRayPrototype(Model);
 	Model.build_simple();
 	Model.wait_loading();
-	// Prove that the query depends only on our BVH, not an Embree scene.
-	const auto Scene = Model.InstaceScene;
-	Model.InstaceScene = nullptr;
-	xr_scope_exit RestoreScene = [&]() { Model.InstaceScene = Scene; };
 	CDB::COLLIDER Collider;
 	for (u32 Options = 0; Options < 8; ++Options)
 	{
@@ -603,9 +599,6 @@ void TestInstancedRayQueries()
 		}
 		Model.build_simple();
 		Model.wait_loading();
-		const auto Scene = Model.InstaceScene;
-		Model.InstaceScene = nullptr;
-		xr_scope_exit RestoreScene = [&]() { Model.InstaceScene = Scene; };
 		Fvector Start, Direction;
 		Transform.transform_tiny(Start, Fvector{0.f, 10.f, 0.f});
 		Transform.transform_dir(Direction, Fvector{0.f, -1.f, 0.f});
