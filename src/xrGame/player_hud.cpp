@@ -979,7 +979,21 @@ static CBlend* hud_playing_cycle(IKinematicsAnimated* ka, u16 part, MotionID mot
 	return nullptr;
 }
 
-static MotionID hud_base_cycle(IKinematicsAnimated* ka, u16 part)
+static bool hud_additive_playing(IKinematicsAnimated* ka, u16 part)
+{
+	for (u32 i = 0, count = ka->LL_PartBlendsCount(part); i < count; i++)
+	{
+		const CBlend* B = ka->LL_PartBlend(part, i);
+		if (B != nullptr && B->channel == ADDITIVE_CHANNEL && B->blend_state() != CBlend::eFREE_SLOT && B->blendAmount > 0.f)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+static MotionID hud_base_cycle(IKinematicsAnimated* ka, u16 part, MotionID idle)
 {
 	MotionID Motion;
 	float Amount = 0.f;
@@ -989,7 +1003,7 @@ static MotionID hud_base_cycle(IKinematicsAnimated* ka, u16 part)
 		if (B != nullptr && B->channel == 0 && B->blend_state() != CBlend::eFREE_SLOT && B->blend_state() != CBlend::eFalloff && B->blendAmount > Amount)
 		{
 			Amount = B->blendAmount;
-			Motion = B->motionID;
+			Motion = B->stop_at_end && idle.valid() ? idle : B->motionID;
 		}
 	}
 
@@ -1079,6 +1093,20 @@ void attachable_hud_item::anim_play(const shared_str& item_anm_name, EHudMixType
 			root_binst.mTransform.identity();
 		}
 
+		MotionID IdleMotion;
+		if (m_parent->CycleMode.Shot)
+		{
+			if (const player_hud_motion* Idle = OwnIdle())
+			{
+				IdleMotion = ka->ID_Cycle_Safe(Idle->m_base_name != Idle->m_additional_name ? Idle->m_additional_name : Idle->m_animations.front().name);
+			}
+
+			if (!IdleMotion.valid())
+			{
+				IdleMotion = ka->ID_Cycle_Safe("idle");
+			}
+		}
+
 		u16 pc = ka->partitions().count();
 		for (u16 pid = 0; pid < pc; ++pid)
 		{
@@ -1104,7 +1132,20 @@ void attachable_hud_item::anim_play(const shared_str& item_anm_name, EHudMixType
 			}
 
 			SHudCycleMode item_mode = m_parent->CycleMode;
-			item_mode.Reference = item_mode.Shot ? hud_base_cycle(ka, pid) : MotionID();
+			item_mode.Reference = item_mode.Shot ? hud_base_cycle(ka, pid, IdleMotion) : MotionID();
+			if (!m_model_combined)
+			{
+				if (item_mode.Shot)
+				{
+					ka->LL_CloseCycle(pid, 1 << ADDITIVE_CHANNEL);
+					item_mode.BlendIn = 0.f;
+				}
+				else if (item_mode.Type == EHudCycleMode::Replace && hud_additive_playing(ka, pid))
+				{
+					item_mode.Type = EHudCycleMode::KeepBase;
+				}
+			}
+
 			CBlend* B = hud_play_cycle(ka, pid, M2, bMixIn > EHudMixType::eMixHands, speed, m_parent->CycleFade, item_mode);
 			R_ASSERT(B);
 		}
@@ -1298,7 +1339,7 @@ u32 attachable_hud_item::anim_play(const shared_str& anm_name_b, EHudMixType bMi
 	}
 	mode.Loop = additive && idle && strstr(anm_name_b.c_str(), "_start") == nullptr && strstr(anm_name_b.c_str(), "_end") == nullptr;
 	mode.FadeAdditive = !additive && AdditivePlaying && !keep_additive;
-	mode.Shot = additive && listed && !retarget && !overlay && !mode.Loop;
+	mode.Shot = additive && listed && !retarget && !mode.Loop;
 	mode.Reference = MotionID();
 	shared_str additive_reference = AdditiveReference;
 	if (listed && additive_reference.size() == 0)
