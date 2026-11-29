@@ -461,7 +461,10 @@ void CCar::SWheel::Play(Fvector c_pos, u16 m1_id, u16 m2_id, bool tire_fulleffec
 					particle_xform.i.mul(tire_particle_scale);//тут можно немного увеличить или уменьшить партиклы скольжения колеса
 					particle_xform.c = particle_c;
 
-					if (!mtl_pair->CollideParticles.empty())
+					const char* ParticleName = car->GetTireParticle(m1_id, m2_id);
+					if (ParticleName && *ParticleName)
+						Level().ph_commander().add_call(new CPHOnesCondition(), new CCarParticlesPlayCall(particle_xform, velocity, ParticleName));
+					else if (!mtl_pair->CollideParticles.empty())
 						Level().ph_commander().add_call(new CPHOnesCondition(), new CCarParticlesPlayCall(particle_xform, velocity, *mtl_pair->CollideParticles[::Random.randI(0, mtl_pair->CollideParticles.size())]));
 					else
 						Level().ph_commander().add_call(new CPHOnesCondition(), new CCarParticlesPlayCall(particle_xform, velocity, "phy_fx\\generic_body_dust_01"));

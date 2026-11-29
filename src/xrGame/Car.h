@@ -1053,6 +1053,14 @@ private:
 	FactoryPtr<IWallMarkArray> m_tire_wallmarks_dirt;
 	FactoryPtr<IWallMarkArray> m_tire_wallmarks_grass;
 
+	// Tire slip particles from vehicles.ltx. A missing per-surface key
+	// falls back to tire_particle_name; an empty name keeps the material
+	// pair particles and the generic dust fallback.
+	shared_str				m_tire_particle_ground;
+	shared_str				m_tire_particle_dirt;
+	shared_str				m_tire_particle_grass;
+	shared_str				m_tire_particle_water;
+
 	enum ETireSurface
 	{
 		TireSurfaceRoad,
@@ -1347,6 +1355,7 @@ IC	size_t				CurrentTransmission					(){return m_current_transmission_num;}
 	void LoadBoneMap									();
 	ETireSurface GetTireSurface							(u16 m1_id, u16 m2_id);
 	IWallMarkArray* GetTireWallmarks						(u16 m1_id, u16 m2_id);
+	const char* GetTireParticle							(u16 m1_id, u16 m2_id);
 	ref_sound* GetTireSound								(u16 m1_id, u16 m2_id);
 	ref_sound* GetTireSkidSound							(u16 m1_id, u16 m2_id);
 	void CreateSkeleton									(CSE_Abstract	*po);//creates m_pPhysicsShell
