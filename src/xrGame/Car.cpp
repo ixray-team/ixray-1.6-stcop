@@ -2574,7 +2574,11 @@ void CCar::DrawCarInfo()
 	UpdateInteriorSoundFactor(active_camera != nullptr && active_camera->tag == EctFirstCam);
 	if (rs_car_info)
 		DrawCarInfo();
-	if ((m_transmission_stage == ETransmissionStage::SwitchDown && GetSpeedKmH() > 15.f) || e_state_drive == drive && ((!IsTransmissionSwitching() || b_transmission_switch_drive) || brp))
+	// Forward/reverse shifts keep the drive engine sound: the lever travels
+	// through the reverse gate, but the engine is already pulling the wheels.
+	const bool ReverseGearShift = IsTransmissionSwitching() && m_gear_switch_reverse;
+	if ((m_transmission_stage == ETransmissionStage::SwitchDown && GetSpeedKmH() > 15.f) ||
+		(e_state_drive == drive && ((!IsTransmissionSwitching() || b_transmission_switch_drive || ReverseGearShift) || brp)))
 	{
 		if (e_state_drive == drive)
 		{
@@ -4632,6 +4636,22 @@ void CCar::UpdatePower()
 		return;
 	}
 
+	// The starter ends at engine_sound_start_dellay. A direction held through
+	// the start engages as soon as the engine is live, so the drive target is
+	// written only from this point on.
+	if (b_starting && Device.dwTimeGlobal - m_dwStartTime > m_car_sound->engine_start_delay)
+	{
+		b_starting = false;
+		if (b_engine_on)
+		{
+			m_fuel -= 1000.f * m_fuel_consumption;
+			if (b_clutch && fwp != bkp)
+			{
+				Drive();
+			}
+		}
+	}
+
 	if (b_engine_on && Device.dwTimeGlobal - m_dwStartTime > m_car_sound->engine_start_delay)
 	{
 		// Shared automatic shift step. The caller decides which directions are
@@ -5342,16 +5362,6 @@ float CCar::EnginePower()
 {
 
 	float value;value = Parabola(m_current_rpm);
-	if(b_starting && b_engine_on)
-	{
-		//if (m_current_rpm<m_min_rpm)
-		//else 
-			if (Device.dwTimeGlobal - m_dwStartTime > m_car_sound->engine_start_delay)
-			{
-				b_starting = false;
-				m_fuel -= 1000.f * m_fuel_consumption;
-			}
-	}
 	if (value > m_current_engine_power)
 		return value * m_power_increment_factor * fixed_step * FixedStepCompensation + m_current_engine_power * (1.f - m_power_increment_factor * fixed_step * FixedStepCompensation);
 	else
