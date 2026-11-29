@@ -37,6 +37,7 @@
 #include "../../../xrServer.h"
 #include "../ai_monster_squad.h"
 #include "../../../Actor.h"
+#include "../../../EncyclopediaCatalog.h"
 #include "../../../ai_object_location.h"
 #include "../../../ai_space.h"
 #include "../../../../xrScripts/script_engine.h"
@@ -438,6 +439,11 @@ void CBaseMonster::Die(CObject* who)
 	}
 
 	inherited::Die(who);
+
+	if (who && Actor() && who->ID() == Actor()->ID())
+	{
+		EncyclopediaCatalog::OnClassEncountered(cNameSect().c_str());
+	}
 
 	if (is_special_killer(who))
 		sound().play			(MonsterSound::eMonsterSoundDieInAnomaly);
