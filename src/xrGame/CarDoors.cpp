@@ -54,12 +54,19 @@ bool CCar::DoorHit(float P,s16 element,ALife::EHitType hit_type)
 }
 void CCar::SDoor::Init()
 {
+	if (pcar == nullptr || bone_id == BI_NONE)
+	{
+		joint = nullptr;
+		return;
+	}
+
 	update=false;
 	float OpenTorqueFactor = pcar->m_doors_torque_factor;
 	float HoldTorqueFactor = pcar->m_doors_hold_factor;
 	float OpenVelFactor = pcar->m_doors_vel_factor;
 	hold_at_speed = pcar->m_doors_hold_at_speed;
-	joint = pcar->bone_map.find(bone_id)->second.joint;
+	auto BoneIt = pcar->bone_map.find(bone_id);
+	joint = BoneIt != pcar->bone_map.end() ? BoneIt->second.joint : nullptr;
 	if (joint == nullptr || joint->PSecond_element() == nullptr)
 	{
 		// A door bone without a usable hinge can still be damaged and broken;
@@ -789,11 +796,18 @@ float CCar::SDoor::GetAngle()
 }
 Fvector CCar::SDoor::GetWorldPosition()
 {
+	if (pcar == nullptr)
+		return Fvector().set(0.f, 0.f, 0.f);
+
+	IKinematics* K = PKinematics(pcar->Visual());
+	if (K == nullptr || bone_id == BI_NONE || bone_id >= K->LL_BoneCount())
+		return pcar->XFORM().c;
+
 	Fmatrix BoneMatrix;
 	Fmatrix BoneMatrixRes;
-	Fobb BoneOBB = PKinematics(pcar->Visual())->LL_GetBox(bone_id);
+	Fobb BoneOBB = K->LL_GetBox(bone_id);
 	BoneOBB.xform_get(BoneMatrix);
-	BoneMatrixRes.mul(PKinematics(pcar->Visual())->LL_GetTransform(bone_id), BoneMatrix);
+	BoneMatrixRes.mul(K->LL_GetTransform(bone_id), BoneMatrix);
 	BoneMatrix.mul(pcar->XFORM(), BoneMatrixRes);
 	return BoneMatrix.c;
 }
@@ -848,7 +862,7 @@ bool CCar::SDoor::IsLineOfSight()
 
 bool CCar::SDoor::IsFront(const Fvector& pos,const Fvector& dir)
 {
-	if(pcar->bones_bind_forms.empty())
+	if (pcar == nullptr || pcar->bones_bind_forms.empty() || bone_id == BI_NONE || bone_id >= pcar->bones_bind_forms.size())
 		return false;
 
 	Fvector tdir;tdir.set(pcar->XFORM().i);if(tdir.dotproduct(dir)<0.f)tdir.invert();
@@ -865,7 +879,7 @@ bool CCar::SDoor::IsFront(const Fvector& pos,const Fvector& dir)
 }
 bool CCar::SDoor::IsInArea(const Fvector& pos,const Fvector& dir)
 {
-	if(pcar->bones_bind_forms.empty())
+	if (pcar == nullptr || pcar->bones_bind_forms.empty() || bone_id == BI_NONE || bone_id >= pcar->bones_bind_forms.size())
 		return false;
 	if(!joint)
 	{
@@ -1036,11 +1050,24 @@ bool CCar::SDoor::IsExitThroughDoor(const Fvector& pos, const Fvector& dir)
 
 void CCar::SDoor::GetExitPosition(Fvector& pos)
 {
-	if(pcar->bones_bind_forms.empty())
-		return;
-//	if(!joint)
+	if (pcar == nullptr)
 	{
-		IKinematics* K=PKinematics(pcar->Visual());
+		pos.set(0.f, 0.f, 0.f);
+		return;
+	}
+	if (pcar->bones_bind_forms.empty() || bone_id == BI_NONE || bone_id >= pcar->bones_bind_forms.size())
+	{
+		pos.set(pcar->XFORM().c);
+		return;
+	}
+
+	IKinematics* K = PKinematics(pcar->Visual());
+	if (K == nullptr || bone_id >= K->LL_BoneCount())
+	{
+		pos.set(pcar->XFORM().c);
+		return;
+	}
+	{
 		//CBoneInstance bi=K->LL_GetBoneInstance(bone_id);
 		CBoneData& bd=K->LL_GetData(bone_id);
 		Fobb bb;//=bd.obb;
