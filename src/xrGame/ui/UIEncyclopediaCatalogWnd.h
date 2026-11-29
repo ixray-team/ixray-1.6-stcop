@@ -73,6 +73,9 @@ private:
 	void UpdateVisuals(const SEncyclopediaEntry* Entry);
 	bool Apply3dIcon(const shared_str& Section);
 	CUIStatic* AddLine(const shared_str& Style, const char* Text);
+	CUIWindow* AddSpacer(float Height);
+	void AddEntryLines(const SEncyclopediaEntry& Entry);
+	void PlaceAnchoredIcon();
 	SEncyclopediaEntry* FindEntry(const shared_str& EntryKey);
 	u32 TitleColor(bool IsNew) const;
 
@@ -91,14 +94,20 @@ private:
 	CUIStatic* DetailsIcon = nullptr;
 	CUI3dStatic* DetailsIcon3d = nullptr;
 	CUIScrollView* DetailsBody = nullptr;
+	CUIWindow* IconAnchor = nullptr;
 
 	Fvector2 BodyBasePos = {};
 	float BodyBaseHeight = 0.f;
 	Frect IconBase = {};
+	Fvector2 IconTextureSize = {};
 	float IconGap = 6.f;
 	bool IconKeepAspect = true;
 	bool IconPushBody = true;
 	bool Use3dIcons = false;
+	bool IconAnchoredToStats = false;
+	bool IconCentered = false;
+	bool Icon2dActive = false;
+	bool Icon3dActive = false;
 
 	bool GroupCollapsible = false;
 	bool GroupCounters = false;

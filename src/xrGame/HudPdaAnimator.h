@@ -34,6 +34,7 @@ public:
 
 	virtual CHudPdaAnimator* cast_pda_animator() { return this; }
 	static float GetPDAScreen_kx();
+	static float GetPDAFontScale();
 
 protected:
 	//void OnMotionMark(const motion_marks& mark);

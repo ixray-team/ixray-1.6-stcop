@@ -655,6 +655,16 @@ bool CHudPdaAnimator::OnMouseAction(float x, float y, EUIMessages mouse_action)
 }
 
 
+float CHudPdaAnimator::GetPDAFontScale()
+{
+	const float UiKx = UI().get_current_kx();
+	if (UiKx <= EPS_S)
+	{
+		return 1.f;
+	}
+	return std::clamp(GetPDAScreen_kx() / UiKx, 0.5f, 2.0f);
+}
+
 float CHudPdaAnimator::GetPDAScreen_kx()
 {
 	static const bool Use3DPDA = EngineExternal()[EEngineExternalGame::Enable3DPDA];

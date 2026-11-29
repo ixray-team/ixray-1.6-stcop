@@ -11,11 +11,17 @@
 #include "../../xrEngine/xr_input.h"
 #include "UIInventoryUtilities.h"
 #include "../HudAnimatorManager.h"
+#include "../../xrEngine/GameFont.h"
 
 namespace EncyclopediaCatalogWndHelpers
 {
 constexpr const char* ItemPath = "list_item";
 constexpr const char* HeaderPath = "group_header";
+
+bool IsStatsLine(const SEncyclopediaLine& Line)
+{
+	return !xr_strcmp(Line.Style.c_str(), "caption") || !xr_strcmp(Line.Style.c_str(), "stat");
+}
 
 bool HasInventoryIcon(const char* Section)
 {
@@ -254,6 +260,7 @@ void CUIEncyclopediaCatalogWnd::Init(const char* XmlName)
 		IconGap = Xml.ReadAttribFlt("icon", 0, "gap", 6.f);
 		IconKeepAspect = Xml.ReadAttribInt("icon", 0, "keep_aspect", 1) != 0;
 		IconPushBody = Xml.ReadAttribInt("icon", 0, "push_body", 1) != 0;
+		IconAnchoredToStats = !xr_strcmp(Xml.ReadAttrib("icon", 0, "anchor", ""), "stats");
 		Use3dIcons = Xml.ReadAttribBool("icon", 0, "use_3d", EngineExternal()[EEngineExternalGame::Enable3DIcons]);
 		if (DetailsIcon)
 		{
@@ -298,6 +305,7 @@ void CUIEncyclopediaCatalogWnd::Update()
 	{
 		RebuildList();
 	}
+	PlaceAnchoredIcon();
 }
 
 bool CUIEncyclopediaCatalogWnd::OnKeyboardAction(int Dik, EUIMessages KeyboardAction)
@@ -381,6 +389,7 @@ void CUIEncyclopediaCatalogWnd::RebuildList()
 	{
 		return;
 	}
+	CFontScaleScope FontScale(CHudPdaAnimator::GetPDAFontScale());
 	const int ScrollPos = List->GetCurrentScrollPos();
 	List->Clear();
 
@@ -551,11 +560,14 @@ void CUIEncyclopediaCatalogWnd::UpdateVisuals(const SEncyclopediaEntry* Entry)
 		DetailsIcon3d->Show(false);
 	}
 	bool ShowIcon = false;
+	Icon2dActive = false;
+	Icon3dActive = false;
 	if (Entry && !HasImage)
 	{
 		if (Use3dIcons && !Entry->Icon.size() && Entry->ItemSection.size() && Apply3dIcon(Entry->ItemSection))
 		{
 			ShowIcon = true;
+			Icon3dActive = true;
 			if (DetailsIcon)
 			{
 				DetailsIcon->Show(false);
@@ -567,6 +579,8 @@ void CUIEncyclopediaCatalogWnd::UpdateVisuals(const SEncyclopediaEntry* Entry)
 			ShowIcon = EncyclopediaCatalogWndHelpers::ApplyIcon(DetailsIcon, *Entry, Size);
 			if (ShowIcon)
 			{
+				Icon2dActive = true;
+				IconTextureSize = Size;
 				EncyclopediaCatalogWndHelpers::PlaceIcon(DetailsIcon, IconBase, Size, IconKeepAspect);
 			}
 		}
@@ -585,7 +599,7 @@ void CUIEncyclopediaCatalogWnd::UpdateVisuals(const SEncyclopediaEntry* Entry)
 	{
 		Top = DetailsImage->GetWndPos().y;
 	}
-	if (ShowIcon && IconPushBody)
+	if (ShowIcon && IconPushBody && !IconAnchoredToStats)
 	{
 		Top = std::max(Top, IconBase.y1 + IconBase.y2 + IconGap);
 	}
@@ -618,12 +632,107 @@ CUIStatic* CUIEncyclopediaCatalogWnd::AddLine(const shared_str& Style, const cha
 	return Static;
 }
 
+CUIWindow* CUIEncyclopediaCatalogWnd::AddSpacer(float Height)
+{
+	CUIWindow* Spacer = new CUIWindow();
+	Spacer->SetWndSize(Fvector2().set(DetailsBody->GetWidth(), Height));
+	DetailsBody->AddWindow(Spacer, true);
+	return Spacer;
+}
+
+void CUIEncyclopediaCatalogWnd::AddEntryLines(const SEncyclopediaEntry& Entry)
+{
+	const bool Anchored = IconAnchoredToStats && (Icon2dActive || Icon3dActive);
+	const bool HasStats = std::any_of(Entry.Lines.begin(), Entry.Lines.end(), EncyclopediaCatalogWndHelpers::IsStatsLine);
+	IconCentered = !HasStats;
+
+	float BlockHeight = 0.f;
+	bool BlockOpen = false;
+	for (const SEncyclopediaLine& Line : Entry.Lines)
+	{
+		const bool IsStats = EncyclopediaCatalogWndHelpers::IsStatsLine(Line);
+		if (BlockOpen && !IsStats)
+		{
+			AddSpacer(std::max(IconGap, IconBase.y2 - BlockHeight));
+			BlockOpen = false;
+		}
+		if (Anchored && !IconAnchor && !HasStats && !xr_strcmp(Line.Style.c_str(), "text"))
+		{
+			IconAnchor = AddSpacer(IconBase.y2);
+			AddSpacer(IconGap);
+		}
+		const bool StartsBlock = Anchored && !IconAnchor && IsStats;
+		if (StartsBlock)
+		{
+			AddSpacer(IconGap);
+		}
+		CUIStatic* Static = AddLine(Line.Style, Line.Text.c_str());
+		if (!Static)
+		{
+			continue;
+		}
+		if (StartsBlock)
+		{
+			IconAnchor = Static;
+			BlockOpen = true;
+		}
+		if (BlockOpen)
+		{
+			BlockHeight += Static->GetHeight();
+		}
+	}
+
+	if (BlockOpen)
+	{
+		AddSpacer(std::max(IconGap, IconBase.y2 - BlockHeight));
+	}
+	if (Anchored && !IconAnchor)
+	{
+		IconAnchor = AddSpacer(IconBase.y2);
+	}
+}
+
+void CUIEncyclopediaCatalogWnd::PlaceAnchoredIcon()
+{
+	if (!IconAnchor || !Details || !DetailsBody)
+	{
+		return;
+	}
+	Frect AnchorRect;
+	Frect BodyRect;
+	Frect RootRect;
+	IconAnchor->GetAbsoluteRect(AnchorRect);
+	DetailsBody->GetAbsoluteRect(BodyRect);
+	Details->GetAbsoluteRect(RootRect);
+
+	Frect Layout = IconBase;
+	Layout.y1 = AnchorRect.y1 - RootRect.y1;
+	if (IconCentered)
+	{
+		Layout.x1 = DetailsBody->GetWndPos().x + (DetailsBody->GetWidth() - IconBase.x2) * 0.5f;
+	}
+	const bool Visible = AnchorRect.y1 >= BodyRect.y1 - 1.f && AnchorRect.y1 + IconBase.y2 <= BodyRect.y2 + 1.f;
+
+	if (Icon2dActive && DetailsIcon)
+	{
+		DetailsIcon->Show(Visible);
+		EncyclopediaCatalogWndHelpers::PlaceIcon(DetailsIcon, Layout, IconTextureSize, IconKeepAspect);
+	}
+	if (Icon3dActive && DetailsIcon3d)
+	{
+		DetailsIcon3d->Show(Visible);
+		DetailsIcon3d->SetWndPos(Fvector2().set(Layout.x1, Layout.y1));
+	}
+}
+
 void CUIEncyclopediaCatalogWnd::UpdateDetails()
 {
 	if (!Details)
 	{
 		return;
 	}
+	CFontScaleScope FontScale(CHudPdaAnimator::GetPDAFontScale());
+	IconAnchor = nullptr;
 	const SEncyclopediaEntry* Entry = FindEntry(SelectedKey);
 	const bool HasEntry = Entry != nullptr;
 
@@ -648,10 +757,9 @@ void CUIEncyclopediaCatalogWnd::UpdateDetails()
 	{
 		return;
 	}
-	for (const SEncyclopediaLine& Line : Entry->Lines)
-	{
-		AddLine(Line.Style, Line.Text.c_str());
-	}
+	AddEntryLines(*Entry);
 	DetailsBody->ForceUpdate();
 	DetailsBody->ScrollToBegin();
+	DetailsBody->Update();
+	PlaceAnchoredIcon();
 }
