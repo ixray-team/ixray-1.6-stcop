@@ -492,11 +492,12 @@ struct cform_frustum_collider final
 			if(node.HasNode(i))
 			{
 				// Actual frustum/aabb test		
-				if (fcvNone == F->testAABB(node.GetAABB(i).data(), mask))
+				u32 ChildMask = mask;
+				if (fcvNone == F->testAABB(node.GetAABB(i).data(), ChildMask))
 				{
 					continue;
 				}
-				Stab(node.GetNode(i), mask, ToWorldTransform);
+				Stab(node.GetNode(i), ChildMask, ToWorldTransform);
 				if (bFirst && !dest->empty())
 				{
 					return;
