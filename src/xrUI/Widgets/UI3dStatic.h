@@ -61,4 +61,5 @@ protected:
 
 public:
 	std::function<void(const Fmatrix&)> OnDrawVisual;
+	std::function<void(const Fmatrix&, Fbox&)> OnBoundsVisual;
 };

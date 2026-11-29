@@ -181,6 +181,11 @@ void CUI3dStatic::Draw()
 			mBox.xform(mRotate);
 		}
 
+		if (OnBoundsVisual)
+		{
+			OnBoundsVisual(mRotate, mBox);
+		}
+
 		Fmatrix translate_matrix = Fidentity;
 
 		mBox.getcenter(translate_matrix.c);

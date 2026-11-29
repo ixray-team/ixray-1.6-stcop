@@ -259,6 +259,7 @@ public:
 	static bool GetHandsBasis(const Fmatrix& left, const Fmatrix& right, Fmatrix& result);
 	void RenderHud(const Fmatrix& xform, IKinematics* model);
 	void RenderIcon(const Fmatrix& xform, IKinematics* model, xr_deque<Fmatrix>& xforms);
+	void IconBounds(const Fmatrix& xform, IKinematics* model, Fbox& box);
 	void AddAttachmentShapes(CPhysicsElement* element, const Fmatrix& xform);
 	void PlayHudMotion(const shared_str& name, bool mix, float speed);
 	void FindAttachMarks(shared_str& ik_mark, shared_str& fingers_mark) const;

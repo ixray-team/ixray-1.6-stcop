@@ -829,6 +829,31 @@ void CInventoryItem::RenderIcon(const Fmatrix& xform, IKinematics* model, xr_deq
 	}
 }
 
+void CInventoryItem::IconBounds(const Fmatrix& xform, IKinematics* model, Fbox& box)
+{
+	for (const auto& [id, child] : m_children)
+	{
+		const u16 bone = child->m_attach_bone.size() ? model->LL_BoneID(child->m_attach_bone) : BI_NONE;
+		if (bone == BI_NONE)
+		{
+			continue;
+		}
+
+		IKinematics* child_model = PKinematics(child->object().Visual());
+		child_model->CalculateBones(true);
+
+		Fmatrix child_xform;
+		child_xform.mul_43(xform, model->LL_GetTransform(bone));
+		child_xform.mulB_43(child->m_attach_offset);
+
+		Fbox child_box = child_model->dcast_RenderVisual()->getVisData().box;
+		child_box.xform(child_xform);
+		box.merge(child_box);
+
+		child->IconBounds(child_xform, child_model, box);
+	}
+}
+
 void CInventoryItem::AddAttachmentShapes(CPhysicsElement* element, const Fmatrix& xform)
 {
 	IKinematics* model = PKinematics(object().Visual());
