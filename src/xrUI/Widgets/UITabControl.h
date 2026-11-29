@@ -48,6 +48,7 @@ public:
 			void		SetActiveTab				(const shared_str& sNewTab);
 			void		SetActiveTab_script			(const char* sNewTab)				{SetActiveTab(sNewTab);};
 			void		SetActiveTabByIndex			(u32 index);
+			bool		SelectTabSilently			(const shared_str& id);
 	const	u32			GetTabsCount				() const						{ return (u32)m_TabsArr.size(); }
 
 			void		NextTab						(bool bAllowLoop = false);

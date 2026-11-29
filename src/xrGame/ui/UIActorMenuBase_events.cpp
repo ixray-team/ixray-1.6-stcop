@@ -386,26 +386,9 @@ void CUIActorMenuBase::AppendMissingActorBagItems()
 		}
 	}
 
-	TIItemContainer ruck_list = GetInventoryOwner()->inventory().m_ruck;
-	if (m_pInventorySorter)
+	for (PIItem item : CollectActorBagItems())
 	{
-		PrepareBagItemList(ruck_list, GetActiveBagListSlot());
-	}
-
-	for (PIItem item : ruck_list)
-	{
-		if (!item)
-		{
-			continue;
-		}
-
-		CMPPlayersBag* bag = smart_cast<CMPPlayersBag*>(&item->object());
-		if (bag)
-		{
-			continue;
-		}
-
-		if (present.find(item) != present.end())
+		if (present.contains(item))
 		{
 			continue;
 		}

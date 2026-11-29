@@ -36,6 +36,15 @@
 #include "UIMessageBoxEx.h"
 #include "../Level.h"
 #include "../inventory_upgrade_manager.h"
+#include <algorithm>
+#include <initializer_list>
+#include <utility>
+
+static bool IsInventorySortKey(EGameActions action, int dik, std::initializer_list<int> defaultKeys)
+{
+	const bool hasBinding = get_action_dik(action, 0) != 0 || get_action_dik(action, 1) != 0;
+	return is_binded(action, dik) || (!hasBinding && std::ranges::find(defaultKeys, dik) != defaultKeys.end());
+}
 
 void move_item_from_to (u16 from_id, u16 to_id, u16 what_id)
 {
@@ -680,17 +689,13 @@ bool CUIActorMenuBase::IsSlotHiddenInUi(u16 slot_idx) const
 
 bool CUIActorMenuBase::ShouldDisplayGrenadeInBag() const
 {
-	if (m_currMenuMode != mmInventory || m_pInventorySorter == nullptr)
+	if (m_currMenuMode != mmInventory || !m_pInventorySorter ||
+		m_pInventorySorter->GetSystem() != EInventorySortSystem::Categories)
 	{
 		return true;
 	}
 
-	if (m_pInventorySorter->GetSystem() != EInventorySortSystem::Categories)
-	{
-		return true;
-	}
-
-	const EInventorySortCategory category = GetPlayerSortCategory();
+	const EInventorySortCategory category = SortSlots[GetActiveBagListSlot()].Category;
 	return category == EInventorySortCategory::All || category == EInventorySortCategory::Ammo;
 }
 
@@ -711,20 +716,35 @@ CUIActorMenuBase::ESortTabsLayoutSlot CUIActorMenuBase::GetActiveBagListSlot() c
 
 void CUIActorMenuBase::PrepareBagItemList(TIItemContainer& items, ESortTabsLayoutSlot slot) const
 {
-	if (!m_pInventorySorter)
+	if (m_pInventorySorter && m_pInventorySorter->GetSystem() == EInventorySortSystem::Ordering)
 	{
-		std::sort(items.begin(), items.end(), InventoryUtilities::GreaterRoomInRuck);
+		const SSortSlot& state = SortSlots[slot];
+		m_pInventorySorter->ApplyOrder(items, state.OrderMode, state.Options);
 		return;
 	}
 
-	if (m_pInventorySorter->GetSystem() == EInventorySortSystem::Categories)
+	std::sort(items.begin(), items.end(), InventoryUtilities::GreaterRoomInRuck);
+	if (m_pInventorySorter)
 	{
-		std::sort(items.begin(), items.end(), InventoryUtilities::GreaterRoomInRuck);
-		m_pInventorySorter->SortItems(items, m_sortCategory[slot]);
-		return;
+		m_pInventorySorter->FilterByCategory(items, SortSlots[slot].Category);
+	}
+}
+
+TIItemContainer CUIActorMenuBase::CollectActorBagItems()
+{
+	CInventory& inventory = GetInventoryOwner()->inventory();
+	TIItemContainer items = inventory.m_ruck;
+	if (IsSlotHiddenInUi(GRENADE_SLOT) && ShouldDisplayGrenadeInBag())
+	{
+		if (PIItem grenade = inventory.ItemFromSlot(GRENADE_SLOT))
+		{
+			items.push_back(grenade);
+		}
 	}
 
-	m_pInventorySorter->ApplyBagListOrder(items, m_orderMode[slot], m_orderOptions[slot]);
+	std::erase_if(items, [](PIItem item) { return !item || smart_cast<CMPPlayersBag*>(&item->object()); });
+	PrepareBagItemList(items, GetActiveBagListSlot());
+	return items;
 }
 
 CUIDragDropListEx* CUIActorMenuBase::GetSidearmDragDropList() const
@@ -882,33 +902,13 @@ void CUIActorMenuBase::InitInventoryContents(CUIDragDropListEx* pBagList)
 		}
 	}
 
-	TIItemContainer				ruck_list;
-	ruck_list					= GetInventoryOwner()->inventory().m_ruck;
-
-	if ((m_currMenuMode == mmInventory || m_currMenuMode == mmUpgrade) && m_pInventorySorter)
+	for (PIItem item : CollectActorBagItems())
 	{
-		PrepareBagItemList(ruck_list, GetActiveBagListSlot());
-	}
-	else
-	{
-		std::sort(ruck_list.begin(), ruck_list.end(), InventoryUtilities::GreaterRoomInRuck);
-	}
-
-	curr_list					= pBagList;
-
-	itb = ruck_list.begin();
-	ite = ruck_list.end();
-	for ( ; itb != ite; ++itb )
-	{
-		CMPPlayersBag* bag = smart_cast<CMPPlayersBag*>( &(*itb)->object() );
-		if ( bag )
-			continue;
-
-		CUICellItem* itm = create_cell_item( *itb );
-		curr_list->SetItem(itm);
+		CUICellItem* itm = create_cell_item(item);
+		pBagList->SetItem(itm);
 		if (GetPartner() || GetInvBox())
 		{
-			ColorizeItem(itm, m_currMenuMode == mmTrade ? !CanMoveToPartner(*itb) : false);
+			ColorizeItem(itm, m_currMenuMode == mmTrade ? !CanMoveToPartner(item) : false);
 		}
 	}
 
@@ -925,7 +925,7 @@ void CUIActorMenuBase::InitCellForSlot( u16 slot_idx )
 		return;
 	}
 
-	if (slot_idx == GRENADE_SLOT && !ShouldDisplayGrenadeInBag() && IsSlotHiddenInUi(slot_idx))
+	if (slot_idx == GRENADE_SLOT && IsSlotHiddenInUi(slot_idx))
 	{
 		return;
 	}
@@ -937,36 +937,6 @@ void CUIActorMenuBase::InitCellForSlot( u16 slot_idx )
 	{
 		ColorizeItem(cell_item, m_currMenuMode == mmTrade ? !CanMoveToPartner(item) : false);
 	}
-}
-
-EInventorySortCategory CUIActorMenuBase::GetPlayerSortCategory() const
-{
-	if (m_currMenuMode == mmUpgrade)
-	{
-		return m_sortCategory[eSortTabsUpgrade];
-	}
-
-	if (m_currMenuMode == mmTrade)
-	{
-		return m_sortCategory[eSortTabsTradeActor];
-	}
-
-	return m_sortCategory[eSortTabsInventory];
-}
-
-EInventoryOrderMode CUIActorMenuBase::GetPlayerOrderMode() const
-{
-	if (m_currMenuMode == mmUpgrade)
-	{
-		return m_orderMode[eSortTabsUpgrade];
-	}
-
-	if (m_currMenuMode == mmTrade)
-	{
-		return m_orderMode[eSortTabsTradeActor];
-	}
-
-	return m_orderMode[eSortTabsInventory];
 }
 
 void CUIActorMenuBase::UpdateDeadBodyBagList()
@@ -990,14 +960,7 @@ void CUIActorMenuBase::UpdateDeadBodyBagList()
 		GetInvBox()->AddAvailableItems(items_list);
 	}
 
-	if (m_pInventorySorter)
-	{
-		PrepareBagItemList(items_list, eSortTabsDeadBody);
-	}
-	else
-	{
-		std::sort(items_list.begin(), items_list.end(), InventoryUtilities::GreaterRoomInRuck);
-	}
+	PrepareBagItemList(items_list, eSortTabsDeadBody);
 
 	for (PIItem item : items_list)
 	{
@@ -1043,14 +1006,7 @@ void CUIActorMenuBase::InitPartnerInventoryContents()
 
 	TIItemContainer					items_list;
 	GetPartner()->inventory().AddAvailableItems(items_list, true);
-	if (m_pInventorySorter)
-	{
-		PrepareBagItemList(items_list, eSortTabsTradePartner);
-	}
-	else
-	{
-		std::sort(items_list.begin(), items_list.end(), InventoryUtilities::GreaterRoomInRuck);
-	}
+	PrepareBagItemList(items_list, eSortTabsTradePartner);
 
 	TIItemContainer::iterator itb = items_list.begin();
 	TIItemContainer::iterator ite = items_list.end();
@@ -1268,103 +1224,97 @@ void CUIActorMenuBase::SetAreaSelectionTo(CUIWindow* pSelection)
 		m_ui_navigation_selector_shown = false;
 	}
 
-	UpdateSortTabsLayout();
 	ShowSortTabsForCurrentMode();
 }
 
-void CUIActorMenuBase::UpdateSortTabsLayout()
-{
-	const u8 systemIndex = GetActiveSortSystemIndex();
-	for (u8 i = 0; i < eSortTabsLayoutCount; ++i)
-	{
-		if (!m_sortTabControl[systemIndex][i] || !m_sortTabsLayoutDefined[systemIndex][i])
-		{
-			continue;
-		}
-
-		m_sortTabControl[systemIndex][i]->SetWndPos(m_sortTabsLayoutPos[systemIndex][i]);
-		m_sortTabControl[systemIndex][i]->SetWndSize(m_sortTabsLayoutSize[systemIndex][i]);
-	}
-}
-
-void CUIActorMenuBase::ApplySortTabCaptions(CUITabControl* tabControl) const
+void CUIActorMenuBase::UpdateSortTabCaptions(CUITabControl& tabs, EInventorySortSystem system, const SSortSlot& slot) const
 {
 	if (!m_pInventorySorter)
 	{
 		return;
 	}
 
-	ApplySortTabCaptions(tabControl, m_pInventorySorter->GetSystem());
-}
-
-void CUIActorMenuBase::ApplySortTabCaptions(CUITabControl* tabControl, EInventorySortSystem system) const
-{
-	if (!tabControl || !m_pInventorySorter)
+	for (CUITabButton* button : *tabs.GetButtonsVector())
 	{
-		return;
-	}
+		const SInventorySortInfo* info = nullptr;
+		std::optional<EInventoryOrderMode> mode;
 
-	const u32 tabsCount = tabControl->GetTabsCount();
-	for (u32 i = 0; i < tabsCount; ++i)
-	{
-		CUITabButton* btn = tabControl->GetButtonByIndex(i);
-		if (!btn)
+		if (system == EInventorySortSystem::Ordering)
+		{
+			mode = m_pInventorySorter->FindOrderMode(button->m_btn_id);
+			if (mode)
+			{
+				info = &m_pInventorySorter->GetOrderModeInfo(*mode);
+			}
+		}
+		else if (const auto category = m_pInventorySorter->FindCategory(button->m_btn_id))
+		{
+			info = m_pInventorySorter->GetCategoryInfo(*category);
+		}
+
+		if (!info)
 		{
 			continue;
 		}
 
-		if (system == EInventorySortSystem::Ordering)
+		if (info->Hint.size())
 		{
-			const EInventoryOrderMode mode = m_pInventorySorter->GetOrderModeById(btn->m_btn_id);
-			const SInventoryOrderModeInfo* info = m_pInventorySorter->GetOrderModeInfo(mode);
-			if (!info)
+			button->m_hint_text = g_pStringTable->translate(info->Hint);
+		}
+		if (!info->ShowText || !info->Name.size())
+		{
+			continue;
+		}
+
+		if (mode == EInventoryOrderMode::ByType && slot.Options.TypeCycle)
+		{
+			const EInventorySortCategory pivot = m_pInventorySorter->GetTypeCycleCategory(slot.Options.TypeCycle);
+			if (const SInventorySortCategoryInfo* typeInfo = m_pInventorySorter->GetCategoryInfo(pivot))
 			{
+				button->SetTextST(typeInfo->Name.c_str());
 				continue;
 			}
-
-			if (info->_hasText && info->_name.size())
-			{
-				btn->SetTextST(info->_name.c_str());
-			}
-
-			if (info->_hint.size())
-			{
-				btn->m_hint_text = g_pStringTable->translate(info->_hint);
-			}
 		}
-		else
+
+		SInventoryOrderOptions options = slot.Options;
+		if (const bool* isDescending = mode ? options.FindDirection(*mode) : nullptr)
 		{
-			const SInventorySortCategoryInfo* info = m_pInventorySorter->GetCategoryInfoById(btn->m_btn_id);
-			if (!info)
-			{
-				continue;
-			}
-
-			if (info->_hasText && info->_name.size())
-			{
-				btn->SetTextST(info->_name.c_str());
-			}
-
-			if (info->_hint.size())
-			{
-				btn->m_hint_text = g_pStringTable->translate(info->_hint);
-			}
+			string256 caption;
+			xr_sprintf(caption, "%s %s", g_pStringTable->translate(info->Name).c_str(), *isDescending ? "v" : "^");
+			button->SetText(caption);
+			continue;
 		}
+
+		button->SetTextST(info->Name.c_str());
 	}
 }
 
-void CUIActorMenuBase::ApplySortForSlot(ESortTabsLayoutSlot sortSlot)
+bool CUIActorMenuBase::IsSortSlotVisible(ESortTabsLayoutSlot slot) const
 {
-	switch (sortSlot)
+	switch (m_currMenuMode)
+	{
+	case mmInventory:
+		return slot == eSortTabsInventory;
+	case mmUpgrade:
+		return slot == eSortTabsUpgrade;
+	case mmTrade:
+		return slot == eSortTabsTradeActor || slot == eSortTabsTradePartner;
+	case mmDeadBodySearch:
+		return slot == eSortTabsInventory || slot == eSortTabsDeadBody;
+	default:
+		return false;
+	}
+}
+
+void CUIActorMenuBase::RefreshSortedList(ESortTabsLayoutSlot slot)
+{
+	switch (slot)
 	{
 	case eSortTabsInventory:
 	case eSortTabsUpgrade:
-	{
 		UpdateActorBagList();
 		break;
-	}
 	case eSortTabsTradeActor:
-	{
 		if (m_currMenuMode == mmTrade)
 		{
 			UpdateTradeActorBagList();
@@ -1374,171 +1324,100 @@ void CUIActorMenuBase::ApplySortForSlot(ESortTabsLayoutSlot sortSlot)
 			UpdateActorBagList();
 		}
 		break;
-	}
 	case eSortTabsTradePartner:
-	{
 		UpdateTradePartnerBagList();
 		break;
-	}
 	case eSortTabsDeadBody:
-	{
 		UpdateDeadBodyBagList();
 		break;
-	}
 	default:
-	{
 		break;
 	}
-	}
 }
 
-bool CUIActorMenuBase::CycleActiveOrderOption(ESortTabsLayoutSlot slot)
+bool CUIActorMenuBase::CycleSortOrder(ESortTabsLayoutSlot slot)
 {
 	if (!m_pInventorySorter || m_pInventorySorter->GetSystem() != EInventorySortSystem::Ordering)
 	{
 		return false;
 	}
 
-	if (slot >= eSortTabsLayoutCount)
+	SSortSlot& state = SortSlots[slot];
+	if (bool* isDescending = state.Options.FindDirection(state.OrderMode))
+	{
+		*isDescending = !*isDescending;
+		return true;
+	}
+
+	if (state.OrderMode != EInventoryOrderMode::ByType)
 	{
 		return false;
 	}
 
-	SInventoryOrderOptions& options = m_orderOptions[slot];
-	switch (m_orderMode[slot])
-	{
-	case EInventoryOrderMode::ByWeight:
-	{
-		options.weightDesc = !options.weightDesc;
-		return true;
-	}
-	case EInventoryOrderMode::ByCondition:
-	{
-		options.conditionDesc = !options.conditionDesc;
-		return true;
-	}
-	case EInventoryOrderMode::ByCost:
-	{
-		options.costDesc = !options.costDesc;
-		return true;
-	}
-	case EInventoryOrderMode::ByNovelty:
-	{
-		options.noveltyDesc = !options.noveltyDesc;
-		return true;
-	}
-	case EInventoryOrderMode::ByImportance:
-	{
-		return false;
-	}
-	case EInventoryOrderMode::ByType:
-	{
-		const u8 cycleCount = m_pInventorySorter->GetTypeCycleCount();
-		if (cycleCount <= 1)
-		{
-			return false;
-		}
-
-		options.typeCycle = static_cast<u8>((options.typeCycle + 1) % cycleCount);
-		return true;
-	}
-	default:
-	{
-		return false;
-	}
-	}
+	state.Options.TypeCycle = static_cast<u8>((state.Options.TypeCycle + 1) % m_pInventorySorter->GetTypeCycleCount());
+	return true;
 }
 
-void CUIActorMenuBase::UpdateOrderTabCaption(ESortTabsLayoutSlot slot) const
+void CUIActorMenuBase::SelectSortTab(ESortTabsLayoutSlot slot, const shared_str& id)
 {
-	if (!m_pInventorySorter || m_pInventorySorter->GetSystem() != EInventorySortSystem::Ordering)
+	if (!m_pInventorySorter)
 	{
 		return;
 	}
 
-	if (slot >= eSortTabsLayoutCount || !GetSortTabControl(slot))
+	SSortSlot& state = SortSlots[slot];
+	const bool isReselected = state.ActiveId.size() && state.ActiveId == id;
+	state.ActiveId = id;
+
+	if (m_pInventorySorter->GetSystem() == EInventorySortSystem::Categories)
+	{
+		state.Category = m_pInventorySorter->FindCategory(id).value_or(EInventorySortCategory::All);
+	}
+	else
+	{
+		state.OrderMode = m_pInventorySorter->FindOrderMode(id).value_or(EInventoryOrderMode::General);
+		if (isReselected)
+		{
+			CycleSortOrder(slot);
+		}
+		if (CUITabControl* tabs = GetSortTabControl(slot))
+		{
+			UpdateSortTabCaptions(*tabs, EInventorySortSystem::Ordering, state);
+		}
+	}
+
+	RefreshSortedList(slot);
+}
+
+void CUIActorMenuBase::ResetSortState()
+{
+	if (!m_pInventorySorter)
 	{
 		return;
 	}
 
-	CUITabControl* tabControl = GetSortTabControl(slot);
-	const SInventoryOrderOptions& options = m_orderOptions[slot];
-	const u32 tabsCount = tabControl->GetTabsCount();
+	const EInventorySortSystem system = m_pInventorySorter->GetSystem();
+	const shared_str defaultId = system == EInventorySortSystem::Ordering ? "general" : "all";
 
-	for (u32 i = 0; i < tabsCount; ++i)
+	for (u8 i = 0; i < eSortTabsLayoutCount; ++i)
 	{
-		CUITabButton* btn = tabControl->GetButtonByIndex(i);
-		if (!btn)
+		SSortSlot& state = SortSlots[i];
+		state.ActiveId = "";
+		state.Category = EInventorySortCategory::All;
+		state.OrderMode = EInventoryOrderMode::General;
+		state.Options = m_pInventorySorter->GetDefaultOptions();
+
+		CUITabControl* tabs = GetSortTabControl(static_cast<ESortTabsLayoutSlot>(i));
+		if (!tabs)
 		{
 			continue;
 		}
 
-		const EInventoryOrderMode mode = m_pInventorySorter->GetOrderModeById(btn->m_btn_id);
-		const SInventoryOrderModeInfo* modeInfo = m_pInventorySorter->GetOrderModeInfo(mode);
-		if (!modeInfo || !modeInfo->_hasText || !modeInfo->_name.size())
+		if (tabs->SelectTabSilently(defaultId))
 		{
-			continue;
+			state.ActiveId = defaultId;
 		}
-
-		string256 caption;
-		caption[0] = 0;
-
-		switch (mode)
-		{
-		case EInventoryOrderMode::ByType:
-		{
-			if (options.typeCycle == 0)
-			{
-				btn->SetTextST(modeInfo->_name.c_str());
-			}
-			else if (const SInventorySortCategoryInfo* typeInfo = m_pInventorySorter->GetTypeCycleInfo(options.typeCycle))
-			{
-				btn->SetTextST(typeInfo->_name.c_str());
-			}
-			else
-			{
-				btn->SetTextST(modeInfo->_name.c_str());
-			}
-			break;
-		}
-		case EInventoryOrderMode::ByWeight:
-		{
-			xr_sprintf(caption, "%s %s",
-				g_pStringTable->translate(modeInfo->_name).c_str(),
-				options.weightDesc ? "v" : "^");
-			btn->SetText(caption);
-			break;
-		}
-		case EInventoryOrderMode::ByCondition:
-		{
-			xr_sprintf(caption, "%s %s",
-				g_pStringTable->translate(modeInfo->_name).c_str(),
-				options.conditionDesc ? "v" : "^");
-			btn->SetText(caption);
-			break;
-		}
-		case EInventoryOrderMode::ByCost:
-		{
-			xr_sprintf(caption, "%s %s",
-				g_pStringTable->translate(modeInfo->_name).c_str(),
-				options.costDesc ? "v" : "^");
-			btn->SetText(caption);
-			break;
-		}
-		case EInventoryOrderMode::ByNovelty:
-		{
-			xr_sprintf(caption, "%s %s",
-				g_pStringTable->translate(modeInfo->_name).c_str(),
-				options.noveltyDesc ? "v" : "^");
-			btn->SetText(caption);
-			break;
-		}
-		default:
-		{
-			btn->SetTextST(modeInfo->_name.c_str());
-			break;
-		}
-		}
+		UpdateSortTabCaptions(*tabs, system, state);
 	}
 }
 
@@ -1546,33 +1425,15 @@ void CUIActorMenuBase::ShowSortTabsForCurrentMode()
 {
 	HideAllSortTabs();
 
-	auto showSlotLambda = [this](ESortTabsLayoutSlot slot)
+	for (u8 i = 0; i < eSortTabsLayoutCount; ++i)
 	{
-		if (CUITabControl* tabControl = GetSortTabControl(slot))
+		const auto slot = static_cast<ESortTabsLayoutSlot>(i);
+		CUITabControl* tabs = GetSortTabControl(slot);
+		if (tabs && IsSortSlotVisible(slot))
 		{
-			tabControl->Show(true);
-			tabControl->Enable(true);
+			tabs->Show(true);
+			tabs->Enable(true);
 		}
-	};
-
-	switch (m_currMenuMode)
-	{
-	case mmInventory:
-		showSlotLambda(eSortTabsInventory);
-		break;
-	case mmUpgrade:
-		showSlotLambda(eSortTabsUpgrade);
-		break;
-	case mmTrade:
-		showSlotLambda(eSortTabsTradeActor);
-		showSlotLambda(eSortTabsTradePartner);
-		break;
-	case mmDeadBodySearch:
-		showSlotLambda(eSortTabsInventory);
-		showSlotLambda(eSortTabsDeadBody);
-		break;
-	default:
-		break;
 	}
 }
 
@@ -1595,56 +1456,36 @@ bool CUIActorMenuBase::ProcessSortTabKeyboardSwitch(int dik, EUIMessages keyboar
 		return false;
 	}
 
-	CUITabControl* sortTabControl = GetActiveSortTabControl();
-	if (!sortTabControl)
+	CUITabControl* tabs = GetActiveSortTabControl();
+	if (!tabs)
 	{
 		return false;
 	}
 
-	const bool hasSortPrevBinding = get_action_dik(kINV_SORT_PREV, 0) != 0 || get_action_dik(kINV_SORT_PREV, 1) != 0;
-	const bool hasSortNextBinding = get_action_dik(kINV_SORT_NEXT, 0) != 0 || get_action_dik(kINV_SORT_NEXT, 1) != 0;
-
-	const bool isSortPrevPressed = is_binded(kINV_SORT_PREV, dik) || (!hasSortPrevBinding && dik == SDL_SCANCODE_Q);
-	if (isSortPrevPressed)
+	if (IsInventorySortKey(kINV_SORT_PREV, dik, {SDL_SCANCODE_Q}))
 	{
-		sortTabControl->PrevTab(true);
+		tabs->PrevTab(true);
 		return true;
 	}
-
-	const bool isSortNextPressed = is_binded(kINV_SORT_NEXT, dik) || (!hasSortNextBinding && dik == SDL_SCANCODE_E);
-	if (isSortNextPressed)
+	if (IsInventorySortKey(kINV_SORT_NEXT, dik, {SDL_SCANCODE_E}))
 	{
-		sortTabControl->NextTab(true);
+		tabs->NextTab(true);
 		return true;
 	}
-
-	const bool hasSortCycleBinding = get_action_dik(kINV_SORT_CYCLE, 0) != 0 || get_action_dik(kINV_SORT_CYCLE, 1) != 0;
-	const bool isSortCyclePressed = is_binded(kINV_SORT_CYCLE, dik)
-		|| (!hasSortCycleBinding && (dik == SDL_SCANCODE_LALT || dik == SDL_SCANCODE_RALT));
-	if (isSortCyclePressed)
+	if (!IsInventorySortKey(kINV_SORT_CYCLE, dik, {SDL_SCANCODE_LALT, SDL_SCANCODE_RALT}))
 	{
-		if (!m_pInventorySorter || m_pInventorySorter->GetSystem() != EInventorySortSystem::Ordering)
-		{
-			return false;
-		}
-
-		const ESortTabsLayoutSlot sortSlot = GetActiveBagListSlot();
-		if (GetSortTabControl(sortSlot) != sortTabControl)
-		{
-			return false;
-		}
-
-		if (!CycleActiveOrderOption(sortSlot))
-		{
-			return false;
-		}
-
-		UpdateOrderTabCaption(sortSlot);
-		ApplySortForSlot(sortSlot);
-		return true;
+		return false;
 	}
 
-	return false;
+	const ESortTabsLayoutSlot slot = GetActiveBagListSlot();
+	if (!CycleSortOrder(slot))
+	{
+		return false;
+	}
+
+	UpdateSortTabCaptions(*tabs, EInventorySortSystem::Ordering, SortSlots[slot]);
+	RefreshSortedList(slot);
+	return true;
 }
 
 void CUIActorMenuBase::Update()
@@ -1881,17 +1722,8 @@ bool CUIActorMenuBase::OnKeyboardAction(int dik, EUIMessages keyboard_action)
 
 bool CUIActorMenuBase::OnKeyboardHold(int dik)
 {
-	if (!GetActiveSortTabControl())
-	{
-		return false;
-	}
-
-	const bool hasSortPrevBinding = get_action_dik(kINV_SORT_PREV, 0) != 0 || get_action_dik(kINV_SORT_PREV, 1) != 0;
-	const bool hasSortNextBinding = get_action_dik(kINV_SORT_NEXT, 0) != 0 || get_action_dik(kINV_SORT_NEXT, 1) != 0;
-
-	const bool isSortPrevPressed = is_binded(kINV_SORT_PREV, dik) || (!hasSortPrevBinding && dik == SDL_SCANCODE_Q);
-	const bool isSortNextPressed = is_binded(kINV_SORT_NEXT, dik) || (!hasSortNextBinding && dik == SDL_SCANCODE_E);
-	return isSortPrevPressed || isSortNextPressed;
+	return GetActiveSortTabControl() &&
+		(IsInventorySortKey(kINV_SORT_PREV, dik, {SDL_SCANCODE_Q}) || IsInventorySortKey(kINV_SORT_NEXT, dik, {SDL_SCANCODE_E}));
 }
 
 bool CUIActorMenuBase::OnGamepadKeyAction(int id, EUIMessages gamepad_action)
@@ -2301,16 +2133,6 @@ void CUIActorMenuBase::ReloadGamepadLegend()
 	}
 }
 
-u8 CUIActorMenuBase::GetActiveSortSystemIndex() const
-{
-	if (m_pInventorySorter && m_pInventorySorter->GetSystem() == EInventorySortSystem::Ordering)
-	{
-		return 1;
-	}
-
-	return 0;
-}
-
 CUITabControl* CUIActorMenuBase::GetSortTabControl(ESortTabsLayoutSlot slot) const
 {
 	return GetSortTabControl(
@@ -2320,83 +2142,52 @@ CUITabControl* CUIActorMenuBase::GetSortTabControl(ESortTabsLayoutSlot slot) con
 
 CUITabControl* CUIActorMenuBase::GetSortTabControl(EInventorySortSystem system, ESortTabsLayoutSlot slot) const
 {
-	if (slot >= eSortTabsLayoutCount)
-	{
-		return nullptr;
-	}
+	return slot < eSortTabsLayoutCount ? SortSlots[slot].Tabs[std::to_underlying(system)] : nullptr;
+}
 
-	const u8 systemIndex = (system == EInventorySortSystem::Ordering) ? 1 : 0;
-	return m_sortTabControl[systemIndex][slot];
+CUIActorMenuBase::ESortTabsLayoutSlot CUIActorMenuBase::FindSortSlot(const CUIWindow* window) const
+{
+	const auto found = std::ranges::find_if(SortSlots, [window](const SSortSlot& slot)
+	{
+		return std::ranges::find(slot.Tabs, window) != slot.Tabs.end();
+	});
+	return static_cast<ESortTabsLayoutSlot>(std::distance(SortSlots.begin(), found));
 }
 
 void CUIActorMenuBase::HideAllSortTabs()
 {
-	for (u8 systemIndex = 0; systemIndex < 2; ++systemIndex)
+	for (const SSortSlot& slot : SortSlots)
 	{
-		for (u8 i = 0; i < eSortTabsLayoutCount; ++i)
+		for (CUITabControl* tabs : slot.Tabs)
 		{
-			if (!m_sortTabControl[systemIndex][i])
+			if (tabs)
 			{
-				continue;
+				tabs->Show(false);
+				tabs->Enable(false);
 			}
-
-			m_sortTabControl[systemIndex][i]->Show(false);
-			m_sortTabControl[systemIndex][i]->Enable(false);
 		}
 	}
 }
 
 void CUIActorMenuBase::SetInventorySortSystem(EInventorySortSystem system)
 {
-	if (!m_pInventorySorter)
-	{
-		return;
-	}
-
-	if (m_pInventorySorter->GetSystem() == system)
-	{
-		return;
-	}
-
-	const bool hasTargetTabs = GetSortTabControl(system, eSortTabsInventory) != nullptr;
-	if (!hasTargetTabs)
+	if (!m_pInventorySorter || m_pInventorySorter->GetSystem() == system ||
+		!GetSortTabControl(system, eSortTabsInventory))
 	{
 		return;
 	}
 
 	m_pInventorySorter->SetSystem(system);
-	HideAllSortTabs();
+	ResetSortState();
+	ShowSortTabsForCurrentMode();
 
 	for (u8 i = 0; i < eSortTabsLayoutCount; ++i)
 	{
-		m_sortCategory[i] = EInventorySortCategory::All;
-		m_sortCategoryId[i] = "";
-		m_orderMode[i] = EInventoryOrderMode::General;
-		m_orderModeId[i] = "";
-		m_orderOptions[i] = {};
-		m_orderOptions[i].weightDesc = m_pInventorySorter->IsWeightDescending();
-		m_orderOptions[i].conditionDesc = m_pInventorySorter->IsConditionDescending();
-		m_orderOptions[i].costDesc = m_pInventorySorter->IsCostDescending();
-		m_orderOptions[i].noveltyDesc = m_pInventorySorter->IsNoveltyDescending();
-
-		if (CUITabControl* tabControl = GetSortTabControl(static_cast<ESortTabsLayoutSlot>(i)))
+		const auto slot = static_cast<ESortTabsLayoutSlot>(i);
+		if (IsSortSlotVisible(slot))
 		{
-			tabControl->ResetTab();
-			ApplySortTabCaptions(tabControl);
-			UpdateOrderTabCaption(static_cast<ESortTabsLayoutSlot>(i));
+			RefreshSortedList(slot);
 		}
-	}
-
-	UpdateSortTabsLayout();
-	ShowSortTabsForCurrentMode();
-
-	if (m_currMenuMode != mmUndefined)
-	{
-		ApplySortForSlot(eSortTabsInventory);
-		ApplySortForSlot(eSortTabsUpgrade);
-		ApplySortForSlot(eSortTabsTradeActor);
-		ApplySortForSlot(eSortTabsTradePartner);
-		ApplySortForSlot(eSortTabsDeadBody);
 	}
 }
 
@@ -2435,20 +2226,9 @@ void CUIActorMenuBase::UpdateTradeActorBagList()
 
 	GetTradeActorBagList()->ClearAll(true);
 
-	TIItemContainer items_list = GetInventoryOwner()->inventory().m_ruck;
-	if (m_pInventorySorter)
+	for (PIItem item : CollectActorBagItems())
 	{
-		PrepareBagItemList(items_list, eSortTabsTradeActor);
-	}
-	else
-	{
-		std::sort(items_list.begin(), items_list.end(), InventoryUtilities::GreaterRoomInRuck);
-	}
-
-	for (PIItem item : items_list)
-	{
-		CMPPlayersBag* bag = smart_cast<CMPPlayersBag*>(&item->object());
-		if (bag || is_item_in_list(GetTradeActorList(), item))
+		if (is_item_in_list(GetTradeActorList(), item))
 		{
 			continue;
 		}
@@ -2480,43 +2260,13 @@ void CUIActorMenuBase::UpdateActorBagList()
 
 	GetActorList()->ClearAll(true);
 
-	TIItemContainer ruck_list = GetInventoryOwner()->inventory().m_ruck;
-	if (m_pInventorySorter)
+	for (PIItem item : CollectActorBagItems())
 	{
-		PrepareBagItemList(ruck_list, GetActiveBagListSlot());
-	}
-	else
-	{
-		std::sort(ruck_list.begin(), ruck_list.end(), InventoryUtilities::GreaterRoomInRuck);
-	}
-
-	for (PIItem item : ruck_list)
-	{
-		CMPPlayersBag* bag = smart_cast<CMPPlayersBag*>(&item->object());
-		if (bag)
-		{
-			continue;
-		}
-
 		CUICellItem* itm = create_cell_item(item);
 		GetActorList()->SetItem(itm);
 		if (m_currMenuMode == mmTrade && GetPartner())
 		{
 			ColorizeItem(itm, !CanMoveToPartner(item));
-		}
-	}
-
-	PIItem grenade_item = GetInventoryOwner()->inventory().ItemFromSlot(GRENADE_SLOT);
-	if (grenade_item)
-	{
-		if (ShouldDisplayGrenadeInBag())
-		{
-			CUICellItem* itm = create_cell_item(grenade_item);
-			GetActorList()->SetItem(itm);
-			if (m_currMenuMode == mmTrade && GetPartner())
-			{
-				ColorizeItem(itm, !CanMoveToPartner(grenade_item));
-			}
 		}
 	}
 }

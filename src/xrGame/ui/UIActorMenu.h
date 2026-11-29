@@ -154,7 +154,7 @@ protected:
 	void						UpdateActorWeightBarTooltip			();
 	void						InitCallbacks						();
 
-	ESortTabsLayoutSlot			GetSortTabsSlotByWindow				(CUIWindow* window) const;
+	void						CreateSortTabs						(CUIXml& xml);
 	void						OnSortTabChanged					(CUIWindow* w, void* pData);
 	
 	void						OnDragItemOnTrash					(CUIDragItem* item, bool b_receive);

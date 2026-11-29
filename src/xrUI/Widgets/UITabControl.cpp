@@ -226,6 +226,22 @@ void CUITabControl::SetActiveTabByIndex(u32 index)
 	SetActiveTab(newBtn->m_btn_id);
 }
 
+bool CUITabControl::SelectTabSilently(const shared_str& id)
+{
+	ResetTab();
+
+	CUITabButton* button = GetButtonById(id);
+	if (!button)
+	{
+		return false;
+	}
+
+	button->SetButtonState(CUIButton::BUTTON_PUSHED);
+	m_sPushedId = id;
+	m_sPrevPushedId = id;
+	return true;
+}
+
 void CUITabControl::NextTab(bool bAllowLoop)
 {
 	if (m_TabsArr.size() < 2)
