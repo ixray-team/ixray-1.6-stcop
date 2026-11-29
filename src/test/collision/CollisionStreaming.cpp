@@ -457,6 +457,191 @@ void TestInstancedCurvedQueries(const xr_string& Base, bool Streaming)
 	}
 }
 
+void AddRayTriangle(CDB::MODEL& Model, float Height, bool Reversed = false)
+{
+	CDB::TRI Face{};
+	const u32 Base = u32(Model.verts.size());
+	Model.verts.push_back(Fvector{-2.f, Height, -2.f});
+	Model.verts.push_back(Fvector{0.f, Height, 2.f});
+	Model.verts.push_back(Fvector{2.f, Height, -2.f});
+	Face.verts[0] = Base;
+	Face.verts[1] = Base + (Reversed ? 2 : 1);
+	Face.verts[2] = Base + (Reversed ? 1 : 2);
+	Face.sector = 37;
+	Model.tris.push_back(Face);
+}
+
+void FillRayPrototype(CDB::MODEL& Model)
+{
+	// More than four primitives exercises internal nodes as well as leaf bounds.
+	for (u32 Index = 0; Index < 6; ++Index)
+	{
+		AddRayTriangle(Model, -2.f * Index);
+	}
+	// Only-first with culling must continue after rejecting the closest face.
+	AddRayTriangle(Model, 1.f, true);
+}
+
+void TestRayQueries()
+{
+	CDB::MODEL Model;
+	FillRayPrototype(Model);
+	Model.build_simple();
+	Model.wait_loading();
+	// Prove that the query depends only on our BVH, not an Embree scene.
+	const auto Scene = Model.InstaceScene;
+	Model.InstaceScene = nullptr;
+	xr_scope_exit RestoreScene = [&]() { Model.InstaceScene = Scene; };
+	CDB::COLLIDER Collider;
+	for (u32 Options = 0; Options < 8; ++Options)
+	{
+		Collider.ray_options(Options);
+		Collider.ray_query(Model, Fvector{0.f, 10.f, 0.f}, Fvector{0.f, -1.f, -0.f}, 30.f);
+		const bool Single = (Options & (CDB::OPT_ONLYFIRST | CDB::OPT_ONLYNEAREST)) != 0;
+		Check(Collider.r_count() == (Single ? 1 : (Options & CDB::OPT_CULL) ? 6 : 7), "ray query preserves every option combination");
+		if (Collider.r_count() != 0)
+		{
+			const auto& Result = Collider.r_any();
+			Check(Result.model == &Model && Result.Sector == 37, "direct ray results retain their model and triangle sector");
+			Check(Result.u >= 0.f && Result.v >= 0.f && Result.u + Result.v <= 1.f, "ray results contain barycentric coordinates");
+			if ((Options & CDB::OPT_ONLYNEAREST) && !(Options & CDB::OPT_ONLYFIRST))
+			{
+				Check(std::abs(Result.range - ((Options & CDB::OPT_CULL) ? 10.f : 9.f)) < 0.001f, "nearest ray mode returns the closest accepted triangle");
+			}
+		}
+	}
+	Collider.ray_options(CDB::OPT_CULL);
+	Collider.ray_query(Model, Fvector{0.f, 10.f, 0.f}, Fvector{0.f, -1.f, 0.f}, 9.f);
+	Check(Collider.r_count() == 0, "range limit and culling exclude all faces");
+	Collider.ray_options(CDB::OPT_ONLYNEAREST);
+	Collider.ray_query(Model, Fvector{0.f, 10.f, 0.f}, Fvector{0.f, -1.f, 0.f}, 9.f);
+	Check(Collider.r_count() == 1, "ray range includes its far endpoint");
+	Collider.ray_query(Model, Fvector{0.f, 1.f, 0.f}, Fvector{0.f, -1.f, 0.f}, 0.f);
+	Check(Collider.r_count() == 1, "ray range includes a hit at its origin");
+	Collider.ray_query(Model, Fvector{20.f, 10.f, 0.f}, Fvector{0.f, -1.f, 0.f}, 30.f);
+	Check(Collider.r_count() == 0, "parallel ray outside a box slab misses and clears old results");
+	Collider.ray_query(Model, Fvector{0.f, 0.f, 0.f}, Fvector{0.f, 0.f, 0.f}, 30.f);
+	Check(Collider.r_count() == 0, "zero direction produces no hits");
+	Collider.ray_options(CDB::OPT_ONLYFIRST | CDB::OPT_CULL);
+	Collider.ray_query(Model, Fvector{0.f, 5.f, 0.f}, Fvector{0.f, 1.f, 0.f}, 30.f);
+	Check(Collider.r_count() == 0, "back-facing and behind-origin triangles do not stop only-first");
+	CDB::MODEL Empty;
+	Collider.ray_query(Empty, Fvector{0.f, 10.f, 0.f}, Fvector{0.f, -1.f, 0.f}, 30.f);
+	Check(Collider.r_count() == 0, "empty model ray query is safe");
+}
+
+void TestMixedRayQueries()
+{
+	CDB::MODEL Model;
+	AddRayTriangle(Model, 0.f);
+	auto* Prototype = new CDB::MODEL;
+	Model.models.push_back(Prototype);
+	AddRayTriangle(*Prototype, 0.f);
+	Prototype->build_simple();
+	for (float Height : {-5.f, 5.f})
+	{
+		Fmatrix Transform{Fmatrix::EIdentity::Identity}, Inverse;
+		Transform.c.y = Height;
+		Inverse.invert(Transform);
+		Fbox Bounds;
+		Bounds.set(Fvector{-2.f, Height, -2.f}, Fvector{2.f, Height, 2.f});
+		Model.instances.emplace_back(Transform, Inverse, Bounds, 0, u16(71));
+	}
+	Model.build_simple();
+	CDB::COLLIDER Collider;
+	Collider.ray_options(CDB::OPT_ONLYNEAREST | CDB::OPT_CULL);
+	// Query immediately: the entry point must wait for asynchronous construction.
+	Collider.ray_query(Model, Fvector{0.f, 10.f, 0.f}, Fvector{0.f, -1.f, 0.f}, 30.f);
+	Check(Collider.r_count() == 1 && Collider.r_any().model == Prototype && Collider.r_any().range == 5.f,
+		"nearest is selected across direct geometry and several placements of one prototype");
+	Collider.ray_query(Model, Fvector{0.f, 2.f, 0.f}, Fvector{0.f, -1.f, 0.f}, 30.f);
+	if (Check(Collider.r_count() == 1, "mixed geometry answers a second nearest query"))
+	{
+		const auto& Result = Collider.r_any();
+		Check(Result.model == &Model && Result.range == 2.f && Result.Sector == 37 && Result.ModelWorldTransform.c.square_magnitude() == 0.f,
+			"direct geometry replaces the previous instance result including its transform and sector");
+	}
+}
+
+void TestInstancedRayQueries()
+{
+	for (u32 Variant = 0; Variant < 4; ++Variant)
+	{
+		CDB::MODEL Model;
+		auto* Prototype = new CDB::MODEL;
+		Model.models.push_back(Prototype);
+		FillRayPrototype(*Prototype);
+		Prototype->build_simple();
+		Fmatrix Transform;
+		Transform.setHPB(0.4f, -0.3f, 0.2f);
+		Transform.c.set(3.f, -4.f, 5.f);
+		if (Variant != 0)
+		{
+			Transform.i.mul(Variant == 2 ? -2.f : 2.f);
+			Transform.j.mul(3.f);
+			Transform.k.mul(0.5f);
+		}
+		if (Variant == 3)
+		{
+			Transform.j.mad(Transform.i, 0.4f);
+		}
+		for (u32 Index = 0; Index < 2; ++Index)
+		{
+			Fmatrix InstanceTransform = Transform;
+			Transform.transform_tiny(InstanceTransform.c, Fvector{0.f, -20.f * Index, 0.f});
+			Fmatrix Inverse;
+			Inverse.invert(InstanceTransform);
+			Fbox Bounds;
+			Bounds.invalidate();
+			for (const auto& Vertex : Prototype->verts)
+			{
+				Fvector World;
+				InstanceTransform.transform_tiny(World, Vertex);
+				Bounds.modify(World);
+			}
+			Model.instances.emplace_back(InstanceTransform, Inverse, Bounds, 0, u16(100 + Index));
+		}
+		Model.build_simple();
+		Model.wait_loading();
+		const auto Scene = Model.InstaceScene;
+		Model.InstaceScene = nullptr;
+		xr_scope_exit RestoreScene = [&]() { Model.InstaceScene = Scene; };
+		Fvector Start, Direction;
+		Transform.transform_tiny(Start, Fvector{0.f, 10.f, 0.f});
+		Transform.transform_dir(Direction, Fvector{0.f, -1.f, 0.f});
+		const float Scale = Direction.magnitude();
+		Direction.div(Scale);
+		CDB::COLLIDER Collider;
+		for (u32 Options = 0; Options < 8; ++Options)
+		{
+			Collider.ray_options(Options);
+			Collider.ray_query(Model, Start, Direction, 60.f * Scale);
+			const bool Single = (Options & (CDB::OPT_ONLYFIRST | CDB::OPT_ONLYNEAREST)) != 0;
+			Check(Collider.r_count() == (Single ? 1 : (Options & CDB::OPT_CULL) ? 12 : 14), "transformed shared instances preserve all ray modes");
+			for (const auto& Result : Collider.r_vec())
+			{
+				Check(Result.model == Prototype && (Result.Sector == 100 || Result.Sector == 101), "instance ray results identify the prototype and placement sector");
+				Fvector Hit;
+				const auto& Face = Prototype->tris[Result.tris_id];
+				Hit = Prototype->verts[Face.verts[0]] * (1.f - Result.u - Result.v);
+				Hit.mad(Prototype->verts[Face.verts[1]], Result.u);
+				Hit.mad(Prototype->verts[Face.verts[2]], Result.v);
+				Result.ModelWorldTransform.transform_tiny(Hit);
+				Check(Hit.distance_to(Start + Direction * Result.range) < 0.005f, "instance transform and barycentrics reconstruct the world ray hit");
+			}
+			if ((Options & CDB::OPT_ONLYNEAREST) && !(Options & CDB::OPT_ONLYFIRST) && Collider.r_count() != 0)
+			{
+				const auto& Result = Collider.r_any();
+				Check(Result.Sector == 100 && std::abs(Result.range - ((Options & CDB::OPT_CULL) ? 10.f : 9.f) * Scale) < 0.005f,
+					"nearest distance is shared across translated, scaled, mirrored and sheared instances");
+			}
+		}
+		Collider.ray_options(CDB::OPT_ONLYNEAREST);
+		Collider.ray_query(Model, Start, Direction, 8.f * Scale);
+		Check(Collider.r_count() == 0, "world range is preserved when entering a scaled instance");
+	}
+}
+
 void TestInvalidMaster(const xr_string& Base)
 {
 	{
@@ -503,6 +688,9 @@ int main(int ArgCount, char** Arguments)
 		TestStreamed(Base + "_instanced", true);
 		TestInstancedCurvedQueries(Base + "_curved_instanced", false);
 		TestInstancedCurvedQueries(Base + "_curved_streamed", true);
+		TestRayQueries();
+		TestMixedRayQueries();
+		TestInstancedRayQueries();
 		TestInvalidMaster(Base + "_invalid");
 	}
 	xr_delete(g_SpatialSpace);
