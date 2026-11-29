@@ -193,6 +193,7 @@ CCar::CCar()
 	//////////////////////////////
 	/////////////////////////////
 	m_exhaust_particles	= DefaultExhaustParticles;
+	m_exhaust_particles_damaged = "";
 	m_nitro_particles = "";
 	m_pop_particles = "";
 	renderable.pROS_IgnoreFoliage = true;
@@ -2409,12 +2410,23 @@ void CCar::UpdateCL()
 		bool ExhaustsPlaying = true;
 		for (auto& Exhaust : m_exhausts)
 		{
-			if (Exhaust.p_pgobject && !Exhaust.p_pgobject->IsPlaying())
+			CParticlesObject* Active = Exhaust.GetActiveParticles();
+			if (Active != nullptr && !Active->IsPlaying())
 				ExhaustsPlaying = false;
 		}
 
 		if (!ExhaustsPlaying)
 			PlayExhausts();
+	}
+
+	// Keep the selected exhaust variant alive and switch it when the car
+	// crosses the damaged-health threshold, even while the actor is outside.
+	if (b_engine_on)
+	{
+		for (auto& Exhaust : m_exhausts)
+		{
+			Exhaust.Refresh();
+		}
 	}
 
 	// Exit must run outside the physics step: detach_Vehicle can recreate the
@@ -4109,6 +4121,24 @@ void CCar::LoadExhaustDefinitions(CInifile* ini)
 			m_exhaust_particles = "";
 		}
 	}
+
+	// Damaged exhaust is optional: without this key the engine keeps the normal
+	// exhaust at any health. A bad name disables the damaged variant instead of
+	// asserting inside the particle library.
+	m_exhaust_particles_damaged = "";
+	const char* DamagedExhaustParticles = ini->read_if_exists<str_c>("car_definition", "exhaust_particles_damaged", "");
+	if (DamagedExhaustParticles != nullptr && DamagedExhaustParticles[0] != '\0')
+	{
+		if (ParticleEffectExists(DamagedExhaustParticles))
+		{
+			m_exhaust_particles_damaged = DamagedExhaustParticles;
+		}
+		else
+		{
+			Msg("! CCar [%s]: exhaust_particles_damaged effect '%s' does not exist, damaged exhaust disabled",
+				cNameSect().c_str(), DamagedExhaustParticles);
+		}
+	}
 	if (ini->line_exist("car_definition", "nitro_particles"))
 		m_nitro_particles = ini->r_string("car_definition", "nitro_particles");
 	if (ini->line_exist("car_definition", "pop_particles"))
@@ -5348,6 +5378,7 @@ void CCar::UpdateExhausts()
 	if(!b_engine_on) return;
 	for (auto& i : m_exhausts)
 	{
+		i.Refresh();
 		i.Update();
 	}
 }

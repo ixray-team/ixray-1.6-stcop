@@ -16,7 +16,23 @@
 CCar::SExhaust::~SExhaust()
 {
 	Particles::Details::Destroy(p_pgobject);
+	Particles::Details::Destroy(p_pgobject_damaged);
 	Particles::Details::Destroy(p_pgobject_nitro);
+}
+
+bool CCar::IsDamagedExhaust() const
+{
+	// No damaged variant means the normal exhaust is used at any health.
+	return m_exhaust_particles_damaged.size() != 0 && GetfHealth() < 1.f / 3.f;
+}
+
+CParticlesObject* CCar::SExhaust::GetActiveParticles() const
+{
+	if (pcar->IsDamagedExhaust() && p_pgobject_damaged)
+	{
+		return p_pgobject_damaged.get();
+	}
+	return p_pgobject.get();
 }
 
 void CCar::SExhaust::Init()
@@ -33,6 +49,17 @@ void CCar::SExhaust::Init()
 		}
 	}
 
+	const char* DamagedExhaustParticles = pcar->m_exhaust_particles_damaged.c_str();
+	if (DamagedExhaustParticles != nullptr && DamagedExhaustParticles[0] != '\0'
+		&& (ExhaustParticles == nullptr || xr_strcmp(DamagedExhaustParticles, ExhaustParticles) != 0))
+	{
+		p_pgobject_damaged = Particles::Details::Create(DamagedExhaustParticles, false);
+		if (p_pgobject_damaged)
+		{
+			p_pgobject_damaged->UpdateParent(pcar->XFORM(), zero_vel);
+		}
+	}
+
 	const char* NitroParticles = pcar->m_nitro_particles.c_str();
 	if (pcar->m_nitro && pcar->b_nitro_particles_enabled && NitroParticles != nullptr && NitroParticles[0] != '\0')
 	{
@@ -46,11 +73,22 @@ void CCar::SExhaust::Init()
 
 void CCar::SExhaust::Update()
 {
-	if (!p_pgobject) return;
+	CParticlesObject* ActiveExhaust = GetActiveParticles();
+	if (ActiveExhaust == nullptr && p_pgobject_nitro == nullptr)
+	{
+		return;
+	}
+
+	IKinematics* Kinematics = PKinematics(pcar->Visual());
+	if (pcar->m_pPhysicsShell == nullptr || Kinematics == nullptr)
+	{
+		return;
+	}
+
 	Fvector velocity = zero_vel;
 	pcar->m_pPhysicsShell->get_LinearVel(velocity);
 
-	CBoneInstance& BI = PKinematics(pcar->Visual())->LL_GetBoneInstance(bone_id);
+	CBoneInstance& BI = Kinematics->LL_GetBoneInstance(bone_id);
 	Fmatrix BI_M;
 	BI_M = BI.mTransform;
     BI_M.mulA_43(pcar->XFORM());
@@ -64,7 +102,10 @@ void CCar::SExhaust::Update()
 	BI_M.i.mul(exhausts_scale);
 	BI_M.c = particle_c;
 
-	p_pgobject->UpdateParent(BI_M, velocity);
+	if (ActiveExhaust != nullptr)
+	{
+		ActiveExhaust->UpdateParent(BI_M, velocity);
+	}
 
 	if (pcar->m_nitro && p_pgobject_nitro)
 	{
@@ -83,6 +124,7 @@ void CCar::SExhaust::Update()
 void CCar::SExhaust::Clear()
 {
 	Particles::Details::Destroy(p_pgobject);
+	Particles::Details::Destroy(p_pgobject_damaged);
 	Particles::Details::Destroy(p_pgobject_nitro);
 }
 
@@ -90,26 +132,67 @@ void CCar::SExhaust::Play()
 {
 	VERIFY(!physics_world()->Processing());
 
-	if(!p_pgobject) return;
+	CParticlesObject* ActiveExhaust = GetActiveParticles();
+	if (ActiveExhaust == nullptr)
+	{
+		return;
+	}
+
+	CParticlesObject* InactiveExhaust = ActiveExhaust == p_pgobject.get()
+		? p_pgobject_damaged.get()
+		: p_pgobject.get();
+	if (InactiveExhaust != nullptr && InactiveExhaust->IsPlaying())
+	{
+		InactiveExhaust->Stop(false);
+	}
 
 	// Stop(false) is required here: the default Stop(true) keeps m_bPlaying
 	// set while the deferred stop is fading, and Play() would silently return
 	// instead of restarting the exhaust after a quick engine restart.
-	p_pgobject->Stop(false);
+	ActiveExhaust->Stop(false);
 
 	Update();
-	p_pgobject->Play(false);
+	ActiveExhaust->Play(false);
+}
+
+void CCar::SExhaust::Refresh()
+{
+	CParticlesObject* ActiveExhaust = GetActiveParticles();
+	if (ActiveExhaust == nullptr)
+	{
+		return;
+	}
+
+	CParticlesObject* InactiveExhaust = ActiveExhaust == p_pgobject.get()
+		? p_pgobject_damaged.get()
+		: p_pgobject.get();
+	if (InactiveExhaust != nullptr && InactiveExhaust->IsPlaying())
+	{
+		InactiveExhaust->Stop(false);
+	}
+
+	// The engine is running, so the selected variant (normal or damaged) must
+	// keep playing. This also restarts the exhaust once the level finishes
+	// loading and the particle subsystem resumes.
+	if (!ActiveExhaust->IsPlaying())
+	{
+		Update();
+		ActiveExhaust->Play(false);
+	}
 }
 
 void CCar::SExhaust::Stop()
 {
 	VERIFY(!physics_world()->Processing());
 
-	if(!p_pgobject) return;
-	if(!p_pgobject->IsPlaying())
-		return;
-
-	p_pgobject->Stop(true);
+	if (p_pgobject && p_pgobject->IsPlaying())
+	{
+		p_pgobject->Stop(true);
+	}
+	if (p_pgobject_damaged && p_pgobject_damaged->IsPlaying())
+	{
+		p_pgobject_damaged->Stop(true);
+	}
 }
 
 void CCar::SExhaust::PlayNitro()

@@ -729,11 +729,14 @@ virtual void ApplyDamage			(u16 level);
 	{
 		u16					bone_id;
 		xr_shared_ptr<CParticlesObject>	p_pgobject;
+		xr_shared_ptr<CParticlesObject>	p_pgobject_damaged;
 		xr_shared_ptr<CParticlesObject>	p_pgobject_nitro;
 		CCar*				pcar;
+		CParticlesObject*	GetActiveParticles	() const;
 		void Init();
 		void Play();
 		void Stop();
+		void Refresh();
 		void Update();
 		void Clear ();
 		void PlayNitro();
@@ -744,6 +747,7 @@ virtual void ApplyDamage			(u16 level);
 			bone_id=BI_NONE;
 			pcar=acar;
 			p_pgobject = nullptr;
+			p_pgobject_damaged = nullptr;
 			p_pgobject_nitro = nullptr;
 		}
 		~SExhaust();
@@ -1028,6 +1032,7 @@ private:
 
 	CCarDriverHands			DriverHands;
 	shared_str				m_exhaust_particles;
+	shared_str				m_exhaust_particles_damaged;
 	shared_str				m_nitro_particles;
 	shared_str				m_pop_particles;
 	xr_map	  <u16,SDoor>	m_doors;
@@ -1366,6 +1371,7 @@ IC	size_t				CurrentTransmission					(){return m_current_transmission_num;}
 	void PlayExhaustsNitro								();
 	void StopExhaustsNitro								();
 	void PlayExhaustsPop								();
+	bool IsDamagedExhaust								() const;
 	void UpdateExhausts									();
 	void ClearExhausts									();
 	void UpdateFuel										(float time_delta);
