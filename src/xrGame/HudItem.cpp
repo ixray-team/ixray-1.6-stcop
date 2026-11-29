@@ -108,14 +108,14 @@ void CHudItem::LoadSounds(const char* section)
 		m_sounds.LoadSound(section, "snd_switch_device", "sndSwitchDevice", false);
 	}
 
-	if (SoundExist(section, "snd_headlamp_on"))
+	if (SoundExist(section, "snd_headlamp_on") && SoundExist(section, "snd_headlamp_off"))
 	{
 		m_eSoundsFlags.set(ESoundsFlags::sf_headlamp, true);
 		m_sounds.LoadSound(section, "snd_headlamp_on", "sndHeadlampOn", false);
 		m_sounds.LoadSound(section, "snd_headlamp_off", "sndHeadlampOff", false);
 	}
 
-	if (SoundExist(section, "snd_nv_on"))
+	if (SoundExist(section, "snd_nv_on") && SoundExist(section, "snd_nv_off"))
 	{
 		m_eSoundsFlags.set(ESoundsFlags::sf_nv, true);
 		m_sounds.LoadSound(section, "snd_nv_on", "sndNVOn", false);

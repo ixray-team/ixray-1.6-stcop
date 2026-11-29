@@ -22,7 +22,7 @@ void CWeaponBM16::LoadSounds(const char* section)
 	}
 	else
 	{
-		m_sounds.LoadSound(section, "snd_reload_1", "sndReload1", true, m_eSoundShot);
+		m_sounds.LoadSound(section, "snd_reload_1", "sndReload1", true, m_eSoundReload);
 
 		if (SoundExist(section, "snd_changeammo_1"))
 		{

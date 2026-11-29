@@ -155,8 +155,8 @@ void CWeaponKnife::LoadSounds(const char* section)
 	if (SoundExist(section, "snd_kick_1") && SoundExist(section, "snd_kick_2"))
 	{
 		m_eSoundsFlags.set(ESoundsFlags::sf_kick, true);
-		m_sounds.LoadSound(section, "snd_kick_1", "sndKick1", false, SOUND_TYPE_WEAPON_MELEE);
-		m_sounds.LoadSound(section, "snd_kick_2", "sndKick2", false, SOUND_TYPE_WEAPON_MELEE);
+		m_sounds.LoadSound(section, "snd_kick_1", "sndKick1", false, SOUND_TYPE_WEAPON_MELEE, st_Shooting);
+		m_sounds.LoadSound(section, "snd_kick_2", "sndKick2", false, SOUND_TYPE_WEAPON_MELEE, st_Shooting);
 	}
 	else
 	{
