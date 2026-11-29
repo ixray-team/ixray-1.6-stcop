@@ -79,6 +79,14 @@ CUICellItem::CUICellItem()
 		}
 	};
 
+	OnBoundsVisual = [this](const Fmatrix& Xform, Fbox& Box)
+	{
+		if (PIItem item = static_cast<PIItem>(m_pData))
+		{
+			item->IconBounds(Xform, pCurrentVisual->dcast_PKinematics(), Box);
+		}
+	};
+
 	m_pParentList		= nullptr;
 	m_ownerContentGeneration = 0;
 	m_pData				= nullptr;
@@ -751,6 +759,13 @@ CUIDragItem* CUICellItem::CreateDragItem()
 				if (PIItem drag_item = smart_cast<PIItem>(Level().Objects.net_Find(id)))
 				{
 					drag_item->RenderIcon(Xform, wnd->GetVisual()->dcast_PKinematics(), xforms);
+				}
+			};
+			wnd->OnBoundsVisual = [id, wnd](const Fmatrix& Xform, Fbox& Box)
+			{
+				if (PIItem drag_item = smart_cast<PIItem>(Level().Objects.net_Find(id)))
+				{
+					drag_item->IconBounds(Xform, wnd->GetVisual()->dcast_PKinematics(), Box);
 				}
 			};
 		}
