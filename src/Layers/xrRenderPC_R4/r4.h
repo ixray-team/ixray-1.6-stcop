@@ -451,8 +451,8 @@ public:
 	virtual void					add_Geometry				(IRenderVisual*	V	) override;			// add visual(s)	(all culling performed)
 
 	// wallmarks
-	virtual void					add_StaticWallmark			(ref_shader& S, const Fvector& P, float s, const CDB::TRI& T, Fvector* V, bool UseCameraDirection = false);
-	virtual void					add_StaticWallmark			(IWallMarkArray *pArray, const Fvector& P, float s, const CDB::TRI& T, Fvector* V, bool UseCameraDirection = false) override;
+	virtual void					add_StaticWallmark			(ref_shader& S, const Fvector& P, float s, const CDB::TRI& T, Fvector* V, bool UseCameraDirection = false, float Simil = 0.02f, bool ReplaceSimilar = true);
+	virtual void					add_StaticWallmark			(IWallMarkArray *pArray, const Fvector& P, float s, const CDB::TRI& T, Fvector* V, bool UseCameraDirection = false, float Simil = 0.02f, bool ReplaceSimilar = true) override;
 	virtual void					add_StaticWallmark			(const wm_shader& S, const Fvector& P, float s, const CDB::TRI& T, Fvector* V) override;
 	virtual void					clear_static_wallmarks		() override;
 	virtual StaticWallmarkHandle::WallmarkHandlePtr add_DynamicWallmark(const wm_shader& S, const Fvector& P, float w, float h, float r, const CDB::TRI& T, Fvector* V) override;

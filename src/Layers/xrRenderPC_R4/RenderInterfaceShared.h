@@ -165,7 +165,7 @@ void CRender::add_Occluder(Fbox2& bb_screenspace)
 	HOM.occlude(bb_screenspace);
 }
 
-void CRender::add_StaticWallmark(ref_shader& S, const Fvector& P, float s, const CDB::TRI& T, Fvector* verts, bool UseCameraDirection)
+void CRender::add_StaticWallmark(ref_shader& S, const Fvector& P, float s, const CDB::TRI& T, Fvector* verts, bool UseCameraDirection, float Simil, bool ReplaceSimilar)
 {
 	if (T.suppress_wm || Wallmarks == nullptr)
 	{
@@ -175,16 +175,16 @@ void CRender::add_StaticWallmark(ref_shader& S, const Fvector& P, float s, const
 	VERIFY2(_valid(P) && _valid(s) && verts && (s > EPS_L), "Invalid static wallmark params");
 	Fvector N;
 	N.mknormal(verts[0], verts[1], verts[2]);
-	Wallmarks->AddStaticWallmark(N, P, &*S, s, Flags8(StaticWallmarkHandle::flTimeToLive), UseCameraDirection);
+	Wallmarks->AddStaticWallmark(N, P, &*S, s, Flags8(StaticWallmarkHandle::flTimeToLive), UseCameraDirection, Simil, ReplaceSimilar);
 }
 
-void CRender::add_StaticWallmark(IWallMarkArray* pArray, const Fvector& P, float s, const CDB::TRI& T, Fvector* V, bool UseCameraDirection)
+void CRender::add_StaticWallmark(IWallMarkArray* pArray, const Fvector& P, float s, const CDB::TRI& T, Fvector* V, bool UseCameraDirection, float Simil, bool ReplaceSimilar)
 {
 	dxWallMarkArray* pWMA = (dxWallMarkArray*)pArray;
 	ref_shader* pShader = pWMA->dxGenerateWallmark();
 	if (pShader)
 	{
-		add_StaticWallmark(*pShader, P, s, T, V, UseCameraDirection);
+		add_StaticWallmark(*pShader, P, s, T, V, UseCameraDirection, Simil, ReplaceSimilar);
 	}
 }
 

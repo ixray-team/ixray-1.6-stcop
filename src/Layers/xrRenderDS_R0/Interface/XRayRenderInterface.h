@@ -41,7 +41,7 @@ public:
 	virtual void add_Visual(IRenderVisual* V, bool IgnoreOptimize = false, bool Force = false) override;
 	virtual void add_Geometry(IRenderVisual* V) override;
 	virtual void add_StaticWallmark(const wm_shader& S, const Fvector& P, float s, const CDB::TRI& T, Fvector* V) override;
-	virtual void add_StaticWallmark(IWallMarkArray* pArray, const Fvector& P, float s, const CDB::TRI& T, Fvector* V, bool UseCameraDirection = false) override;
+	virtual void add_StaticWallmark(IWallMarkArray* pArray, const Fvector& P, float s, const CDB::TRI& T, Fvector* V, bool UseCameraDirection = false, float Simil = 0.02f, bool ReplaceSimilar = true) override;
 	virtual void add_SkeletonWallmark(const Fmatrix* xf, IKinematics* obj, IWallMarkArray* pArray, const Fvector& start, const Fvector& dir, float size) override;
 	virtual StaticWallmarkHandle::WallmarkHandlePtr add_DynamicWallmark(const wm_shader& S, const Fvector& P, float w, float h, float r, const CDB::TRI& T, Fvector* V) override;
 

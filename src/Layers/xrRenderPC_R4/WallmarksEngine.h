@@ -85,7 +85,7 @@ private:
 private:
 	void				BuildMatrix				(Fmatrix &dest, float invsz, const Fvector& from);
 	void				RecurseTri				(u32 T,	Fmatrix &mView, static_wallmark	&W);
-	static_wallmark*	AddWallmark_internal	(const Fvector& Normal, ref_shader hTexture, IMatrixBuilder& matrix_builder, Flags8 WMFlags);
+	static_wallmark*	AddWallmark_internal	(const Fvector& Normal, ref_shader hTexture, IMatrixBuilder& matrix_builder, Flags8 WMFlags, float Simil, bool ReplaceSimilar);
 
 	static_wallmark*	static_wm_allocate		();
 	void				static_wm_render		(static_wallmark*	W, FVF::LIT* &V);
@@ -96,7 +96,11 @@ public:
 						CWallmarksEngine		();
 						~CWallmarksEngine		();
 	// edit wallmarks
-	static_wallmark*	AddStaticWallmark		(const Fvector& Normal, const Fvector &contact_point, ref_shader hTexture, float sz, Flags8 flags, bool UseCameraDirection = false);
+	// Simil is the per-axis distance below which a new static wallmark is
+	// considered similar to an existing one. ReplaceSimilar selects whether
+	// that mark is refreshed or the new one is skipped. Tire trails skip so
+	// their reference point does not move with the contact point every frame.
+	static_wallmark*	AddStaticWallmark		(const Fvector& Normal, const Fvector &contact_point, ref_shader hTexture, float sz, Flags8 flags, bool UseCameraDirection = false, float Simil = 0.02f, bool ReplaceSimilar = true);
 	static_wallmark*	AddStaticWallmark		(const Fvector& Normal, const Fvector &contact_point, ref_shader hTexture, float w, float h, float r, Flags8 flags);
 	void				AddSkeletonWallmark		(intrusive_ptr<CSkeletonWallmark> wm);
 	void				AddSkeletonWallmark		(const Fmatrix* xf, CKinematics* obj, ref_shader& sh, const Fvector& start, const Fvector& dir, float size);
