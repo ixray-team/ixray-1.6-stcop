@@ -693,6 +693,11 @@ void CCar::SWheelDrive::Init()
 }
 void CCar::SWheelDrive::Drive()
 {
+	// The starter has not finished: do not write the drive target. UpdatePower
+	// restores it right after engine_sound_start_dellay if a direction is held.
+	if (pwheel->car->b_starting)
+		return;
+
 	// The handbrake holds a braked wheel with a zero motor target. Writing the
 	// drive target here would make the hinge motor accelerate toward it with
 	// the brake torque until the next physics step, so the wheel would twitch
