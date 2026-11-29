@@ -246,7 +246,7 @@ void CLevel::IR_OnKeyboardPress	(int key)
 		{
 			if(b_ui_exist && CurrentGameUI()->TopInputReceiver() )
 			{
-				if(Device.Paused())
+				if (Device.Paused() && !g_block_pause)
 				{
 					// Снимаем паузу, через Esc
 					Device.Pause(false, true, true, "kQUIT");
@@ -794,7 +794,7 @@ void CLevel::IR_GamepadKeyPress(int id)
 		{
 			if(b_ui_exist && CurrentGameUI()->TopInputReceiver() )
 			{
-				if(Device.Paused())
+				if (Device.Paused() && !g_block_pause)
 				{
 					// Снимаем паузу, через Esc
 					Device.Pause(false, true, true, "kQUIT");
