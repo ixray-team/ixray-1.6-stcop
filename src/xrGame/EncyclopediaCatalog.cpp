@@ -492,16 +492,15 @@ void FinishEntry(SEncyclopediaEntry& Entry, const SSectionConfig& Config, const 
 
 	if (const char* Subtitle = ReadString(Override.c_str(), "subtitle"))
 	{
-		Entry.Subtitle = Colors().Label + Translate(Subtitle);
+		Entry.Subtitle = Translate(Subtitle);
 	}
 
 	const float Cost = DataSection ? pSettings->read_if_exists<float>(DataSection, "cost", 0.f) : 0.f;
 	if (Cost > 0.f && pSettings->line_exist(DataSection, "inv_name"))
 	{
-		const SColors& Palette = Colors();
 		string64 Price;
 		xr_sprintf(Price, "%d", iFloor(Cost + 0.5f));
-		Entry.Subtitle = Palette.Label + Translate("pda_ref_price") + ":  " + Palette.Value + Price + FormatUnit("pda_ref_unit_money");
+		Entry.Subtitle = Translate("pda_ref_price") + ":  " + Price + FormatUnit("pda_ref_unit_money");
 	}
 }
 

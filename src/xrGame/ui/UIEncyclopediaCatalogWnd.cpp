@@ -2,6 +2,7 @@
 #include "UIEncyclopediaCatalogWnd.h"
 
 #include "../../xrUI/UIXmlInit.h"
+#include "../../xrUI/ui_defs.h"
 #include "../../xrUI/UIHelper.h"
 #include "../../xrUI/Widgets/UIScrollView.h"
 #include "../../xrUI/Widgets/UI3dStatic.h"
@@ -533,6 +534,7 @@ bool CUIEncyclopediaCatalogWnd::Apply3dIcon(const shared_str& Section)
 	Fvector Rotate = Params._3d_static_rotate;
 	DetailsIcon3d->SetXYZ(Rotate);
 	DetailsIcon3d->SetScaleFactor(Params._3d_static_scale);
+	DetailsIcon3d->SetViewportAspect(CHudPdaAnimator::GetPDAScreen_kx() * UI_BASE_HEIGHT / UI_BASE_WIDTH);
 	DetailsIcon3d->SetIconOffset(Params.IconOffset);
 	DetailsIcon3d->CaptureIconBones();
 	DetailsIcon3d->SetWndPos(Fvector2().set(IconBase.x1, IconBase.y1));
