@@ -49,7 +49,7 @@ void CBlender_default::Compile(CBlender_Compile& C)
 	
 	if (C.L_textures.size() < 3)
 	{
-		Debug.fatal(DEBUG_INFO, "Not enought textures for shader, base tex: %s", *C.L_textures[0]);
+		R_ASSERT(false, "Not enought textures for shader, base tex: %s", *C.L_textures[0]);
 		return;
 	}
 
