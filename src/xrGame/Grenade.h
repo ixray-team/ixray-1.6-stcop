@@ -19,7 +19,6 @@ public:
 	virtual void 			net_Destroy							() override;
 	virtual void 			net_Relcase							(CObject* O ) override;
 
-	virtual void 			OnH_B_Independent					(bool just_before_destroy) override;
 	virtual void 			OnH_A_Independent					() override;
 	virtual void 			OnH_A_Chield						() override;
 	virtual void			DiscardState						() override;
@@ -30,7 +29,6 @@ public:
 	virtual void 			OnAnimationEnd						(u8 state) override;
 	virtual void 			UpdateCL							() override;
 
-	virtual void 			Throw() override;
 	virtual void 			Destroy() override;
 
 
@@ -46,8 +44,6 @@ public:
 	virtual bool			NeedToDestroyObject					() const override;
 	virtual ALife::_TIME_ID	TimePassedAfterIndependant			() const override;
 
-			void			PutNextToSlot						();
-
 	virtual void			DeactivateItem						() override;
 	virtual bool			GetBriefInfo						(II_BriefInfo& info) override;
 
@@ -56,6 +52,9 @@ public:
 	void FastThrow();
 
 protected:
+	virtual void			PrepareThrow						() override;
+	virtual void			OnThrowFinished						(CInventoryOwner& Owner) override;
+
 	ALife::_TIME_ID			m_dwGrenadeRemoveTime;
 	ALife::_TIME_ID			m_dwGrenadeIndependencyTime;
 	bool					m_bExplosionOnHit;
@@ -73,7 +72,6 @@ protected:
 	ESoundTypes				m_eSoundCheckout;
 private:
 	float					m_grenade_detonation_threshold_hit;
-	bool					m_thrown;
 
 protected:
 public:

@@ -11,12 +11,9 @@ public:
 	CBolt() = default;
 	virtual ~CBolt() override = default;
 
-	virtual void OnH_A_Chield		() override;
-
 	void SetInitiator		(ALife::_OBJECT_ID id) override;
 	ALife::_OBJECT_ID	 Initiator			() override;
 
-	virtual void Throw				() override;
 	virtual bool Action				(u16 cmd, u32 flags) override;
 	virtual bool Useful				() const override;
 	virtual void activate_physic_shell	() override;
@@ -25,6 +22,12 @@ public:
 	virtual IDamageSource*	cast_IDamageSource			() override {return this;}
 
 	void FastThrow();
+
+protected:
+	virtual void PrepareThrow() override;
+	virtual void OnThrowFinished(CInventoryOwner& Owner) override;
+
+public:
 
 	virtual CBolt* cast_bolt() override { return this; }
 	virtual CMissile* cast_missile() override { return this; }

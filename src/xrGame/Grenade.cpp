@@ -5,6 +5,7 @@
 #include "Entity.h"
 #include "Actor.h"
 #include "Inventory.h"
+#include "InventoryOwner.h"
 #include "InventoryWeaponSlotLayout.h"
 #include "Level.h"
 #include "xrMessages.h"
@@ -110,7 +111,6 @@ bool CGrenade::net_Spawn(CSE_Abstract* DC)
 	box.set								(max_size,max_size,max_size);
 	box.mul								(3.f);
 	CExplosive::SetExplosionSize		(box);
-	m_thrown							= false;
 	return								ret;
 }
 
@@ -124,11 +124,6 @@ void CGrenade::net_Destroy()
 
 	inherited::net_Destroy				();
 	CExplosive::net_Destroy				();
-}
-
-void CGrenade::OnH_B_Independent(bool just_before_destroy) 
-{
-	inherited::OnH_B_Independent(just_before_destroy);
 }
 
 void CGrenade::OnH_A_Independent() 
@@ -166,22 +161,6 @@ void CGrenade::State(u8 state)
 			PlaySound("sndCheckout", Position());
 		}
 	}break;
-	case eThrowEnd:
-		{
-			if(m_thrown)
-			{
-				if (m_pPhysicsShell)
-					m_pPhysicsShell->Deactivate();
-				xr_delete	( m_pPhysicsShell );
-				m_dwDestroyTime			= 0xffffffff;
-				PutNextToSlot			();
-				if (Local())
-				{
-					DestroyObject();
-				}
-				
-			};
-		}break;
 	};
 	inherited::State( state );
 }
@@ -192,7 +171,7 @@ bool CGrenade::DropGrenade()
 	if (((grenade_state == eThrowStart) ||
 		(grenade_state == eReady) ||
 		(grenade_state == eThrow)) &&
-		(!m_thrown)
+		(!m_released)
 		)
 	{
 		Throw();
@@ -218,51 +197,46 @@ bool CGrenade::SendDeactivateItem(bool Force)
 	return inherited::SendDeactivateItem(Force);
 }
 
-void CGrenade::Throw() 
+void CGrenade::PrepareThrow()
 {
-	if (m_thrown)
-		return;
+	inherited::PrepareThrow();
+	SetInitiator(H_Parent()->ID());
+}
 
-	if (!m_fake_missile)
-		return;
-
-	CGrenade					*pGrenade = smart_cast<CGrenade*>( m_fake_missile );
-	VERIFY						(pGrenade);
-	
-	if (pGrenade) 
+void CGrenade::OnThrowFinished(CInventoryOwner& Owner)
+{
+	CInventory& Inventory = Owner.inventory();
+	PIItem SlotItem = Inventory.ItemFromSlot(GRENADE_SLOT);
+	if (!SlotItem || xr_strcmp(SlotItem->object().cNameSect(), cNameSect()))
 	{
-		pGrenade->set_destroy_time(m_dwDestroyTimeMax);
-//установить ID того кто кинул гранату
-		pGrenade->SetInitiator( H_Parent()->ID() );
+		PIItem Same = Inventory.Get(cNameSect().c_str(), true);
+		if (Same && Inventory.InRuck(Same))
+		{
+			if (SlotItem)
+			{
+				Inventory.Ruck(SlotItem);
+			}
+			Inventory.Slot(GRENADE_SLOT, Same, true);
+		}
 	}
-	inherited::Throw			();
-	m_fake_missile->processing_activate();//@sliph
-	m_thrown = true;
+
+	if (Inventory.EnsureSlotItemFromRuck(GRENADE_SLOT))
+	{
+		Inventory.Activate(GRENADE_SLOT);
+	}
+	else if (CActor* pActor = Owner.cast_actor())
+	{
+		pActor->OnPrevWeaponSlot();
+	}
 }
 
 void CGrenade::FastThrow()
 {
 	m_constpower = true;
 	m_throw = false;
-	m_thrown = false;
 
 	setup_throw_params(true);
 	Throw();
-
-	if (m_thrown)
-	{
-		if (m_pPhysicsShell)
-		{
-			m_pPhysicsShell->Deactivate();
-		}
-		xr_delete(m_pPhysicsShell);
-		m_dwDestroyTime = 0xffffffff;
-
-		if (Local())
-		{
-			DestroyObject();
-		}
-	};
 }
 
 void CGrenade::Destroy()
@@ -295,78 +269,20 @@ void CGrenade::OnEvent(NET_Packet& P, u16 type)
 	CExplosive::OnEvent			(P,type);
 }
 
-void CGrenade::PutNextToSlot()
-{
-	if (OnClient())
-	{
-		return;
-	}
-
-	VERIFY(!getDestroy());
-	//выкинуть гранату из инвентаря
-	NET_Packet P;
-	if (m_pInventory)
-	{
-		m_pInventory->Ruck(this);
-
-		this->u_EventGen(P, GEG_PLAYER_ITEM2RUCK, this->H_Parent()->ID());
-		P << this->ID();
-		this->u_EventSend(P);
-	}
-	else
-	{
-		Msg("! PutNextToSlot : m_pInventory = nullptr [%d][%d]", ID(), Device.dwFrame);
-	}
-
-	if (H_Parent() && H_Parent()->cast_inventory_owner() && m_pInventory)
-	{
-		PIItem finded_item = m_pInventory->Same(this, true);
-
-		CGrenade* pNext = finded_item ? finded_item->cast_grenade() : nullptr;
-		if (!pNext)
-		{
-			finded_item = m_pInventory->SameSlot(GRENADE_SLOT, this, true);
-			pNext = finded_item ? finded_item->cast_grenade() : nullptr;
-		}
-
-		VERIFY(pNext != this);
-
-		if (pNext && m_pInventory->Slot(pNext->BaseSlot(), pNext))
-		{
-			pNext->u_EventGen(P, GEG_PLAYER_ITEM2SLOT, pNext->H_Parent()->ID());
-			P << pNext->ID();
-			P.w_u16(pNext->BaseSlot());
-			pNext->u_EventSend(P);
-			m_pInventory->SetActiveSlot(pNext->BaseSlot());
-		}
-		else
-		{
-			if (CActor* pActor = m_pInventory->GetOwner() ? m_pInventory->GetOwner()->cast_actor() : nullptr)
-			{
-				pActor->OnPrevWeaponSlot();
-			}
-		}
-
-		m_thrown = false;
-	}
-}
-
 void CGrenade::OnAnimationEnd(u8 state) 
 {
 	switch(state)
 	{
-	case eThrow:
-	{
-		if (m_motion_marks_available && !SuicideThrow && !m_thrown && !m_throw && H_Parent() && m_fake_missile)
-		{
-			Throw();
-		}
-		inherited::OnAnimationEnd(state);
-		break;
-	}
 	case eThrowEnd:
 	{
-		SwitchState(eHidden);
+		if (m_released)
+		{
+			inherited::OnAnimationEnd(state);
+		}
+		else
+		{
+			SwitchState(eHidden);
+		}
 		break;
 	}
 	case eShowing:
@@ -458,25 +374,18 @@ void CGrenade::DeactivateItem()
 	StopCurrentAnimWithoutCallback();
 	if (!GetTmpPreDestroy() && Local() && (GetState() == eThrowStart || GetState() == eReady || GetState() == eThrow))
 	{
-		if (m_fake_missile)
+		if (m_pInventory->GetOwner())
 		{
-			CGrenade* pGrenade	= m_fake_missile->cast_grenade();
-			if (pGrenade)
+			if (CActor* pActor = m_pInventory->GetOwner()->cast_actor())
 			{
-				if (m_pInventory->GetOwner())
+				if (!pActor->g_Alive())
 				{
-					if (CActor* pActor = m_pInventory->GetOwner()->cast_actor())
-					{
-						if (!pActor->g_Alive())
-						{
-							m_constpower = false;
-							m_fThrowForce = 0;
-						}
-					}
-				}				
-				Throw();
-			};
-		};
+					m_constpower = false;
+					m_fThrowForce = 0;
+				}
+			}
+		}
+		Throw();
 	};
 
 	inherited::DeactivateItem();

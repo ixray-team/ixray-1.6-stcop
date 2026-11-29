@@ -182,6 +182,7 @@ public:
 	virtual void				on_b_hud_detach			();
 	virtual void				render_hud_mode			()					{};
 	virtual bool				need_renderable			()					{return true;};
+	virtual bool				IsHudHeld				() const			{return false;}
 	virtual void render_item_3d_ui();
 	virtual bool render_item_3d_ui_query();
 

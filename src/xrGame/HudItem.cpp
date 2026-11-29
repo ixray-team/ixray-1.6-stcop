@@ -708,7 +708,10 @@ void CHudItem::OnH_B_Chield		()
 
 void CHudItem::OnH_B_Independent	(bool just_before_destroy)
 {
-	m_sounds.StopAllSounds	();
+	if (!IsHudHeld())
+	{
+		m_sounds.StopAllSounds();
+	}
 	UpdateXForm				();
 
 	if (THudLightTorch* LightTorch = m_object->GetComponent<THudLightTorch>())
@@ -729,7 +732,10 @@ void CHudItem::OnH_A_Independent()
 		g_player_hud->detach_item(this);
 	}
 
-	StopCurrentAnimWithoutCallback();
+	if (!IsHudHeld())
+	{
+		StopCurrentAnimWithoutCallback();
+	}
 }
 
 void CHudItem::on_b_hud_detach()

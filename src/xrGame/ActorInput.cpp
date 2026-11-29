@@ -259,7 +259,6 @@ void CActor::IR_OnKeyboardPress(int dik)
 			{
 				if (grenade_item != inventory().ActiveItem())
 				{
-					grenade_item->cast_grenade()->spawn_fake_missile();
 					StartAnimator(m_sQuickGrenadeAnimator);
 					HudAnimator()->ItemAnimator()->SetLeftCallback({this, &CActor::MakeThrowGrenade});
 				}
@@ -282,7 +281,6 @@ void CActor::IR_OnKeyboardPress(int dik)
 				{
 					StartAnimator(m_sQuickBoltAnimator);
 					HudAnimator()->ItemAnimator()->SetLeftCallback({this, &CActor::MakeThrowBolt});
-					bolt_item->cast_bolt()->spawn_fake_missile();
 				}
 				else
 				{
