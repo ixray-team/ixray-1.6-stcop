@@ -720,15 +720,14 @@ public:
 			return;
 		}
 
-		if ((weapon->GetAmmoElapsed() + weapon->GetAmmoChamberElapsed()) > 0)
+		if (!weapon->IsMisfire() && (weapon->GetAmmoElapsed() + weapon->GetAmmoChamberElapsed()) > 0)
 		{
 			VERIFY(weapon->GetSuitableAmmoTotal() >= weapon->GetAmmoElapsed() + weapon->GetAmmoChamberElapsed());
-			if (weapon->GetSuitableAmmoTotal() >= weapon->GetAmmoElapsed() + weapon->GetAmmoChamberElapsed())
+			if (weapon->GetSuitableAmmoTotal() <= weapon->GetAmmoElapsed() + weapon->GetAmmoChamberElapsed())
 			{
 				return;
 			}
 
-			VERIFY(weapon->GetAmmoMagSize() >= weapon->GetAmmoElapsed() + weapon->GetAmmoChamberElapsed());
 			if (weapon->GetAmmoElapsed() + weapon->GetAmmoChamberElapsed() >= weapon->GetAmmoMagSize())
 			{
 				return;
