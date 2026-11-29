@@ -1960,7 +1960,14 @@ void CWeapon::OnAttachmentDec(PIItem item)
 		m_grenade_launcher = nullptr;
 	}
 
-	std::erase(m_flash_lasers, smart_cast<CTacticalFlashLaser*>(item));
+	if (CTacticalFlashLaser* Light = smart_cast<CTacticalFlashLaser*>(item))
+	{
+		std::erase(m_flash_lasers, Light);
+		if (!Light->GetTmpPreDestroy())
+		{
+			Light->SwitchOff();
+		}
+	}
 
 	if (std::erase(m_sights, item))
 	{

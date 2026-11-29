@@ -22,6 +22,7 @@ public:
 
 	void SwitchLaser(bool status);
 	void SwitchTorch(bool status);
+	void SwitchOff();
 
 	bool TorchStatus = false;
 	bool LaserStatus = false;
