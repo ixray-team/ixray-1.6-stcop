@@ -28,7 +28,7 @@
 
 #define DISTANCE_PHISICS_ENABLE_CHARACTERS 2.f
 
-bool g_car_damage_debug = false;
+bool rs_car_damage_debug = false;
 
 float CMovementManager::speed				(CPHMovementControl *movement_control) const
 {
@@ -82,7 +82,7 @@ void CMovementManager::apply_collision_hit	(CPHMovementControl *movement_control
 		float health_max = 0.f;
 		float car_speed = 0.f;
 
-		if (g_car_damage_debug)
+		if (rs_car_damage_debug)
 		{
 			entity = object().cast_entity_alive();
 			health_before = entity ? entity->GetfHealth() : 0.f;
@@ -122,7 +122,7 @@ void CMovementManager::apply_collision_hit	(CPHMovementControl *movement_control
 							false);
 		object().Hit(&HDS);
 
-		if (g_car_damage_debug && Car != nullptr)
+		if (rs_car_damage_debug && Car != nullptr)
 		{
 			const float health_after = entity ? entity->GetfHealth() : 0.f;
 			const float damage = health_before > health_after ? health_before - health_after : 0.f;
