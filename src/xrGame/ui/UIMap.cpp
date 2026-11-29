@@ -233,12 +233,16 @@ void CUICustomMap::OptimalFit(const Frect& r)
 // try to positioning clipRect center to vNewPoint
 void CUICustomMap::SetActivePoint(const Fvector &vNewPoint)
 {
-	Fvector2 pos;
-	pos.set(vNewPoint.x,vNewPoint.z);
-	Frect bound = BoundRect();
-	if( false==bound.in(pos) )return;
+	const Frect& Bound = BoundRect();
+	if (Bound.width() <= 0.0f || Bound.height() <= 0.0f || !_valid(vNewPoint.x) || !_valid(vNewPoint.z))
+	{
+		return;
+	}
 
-	Fvector2	pos_on_map		= ConvertRealToLocalNoTransform(pos, BoundRect());
+	Fvector2 Position;
+	Position.set(clampr(vNewPoint.x, Bound.x1, Bound.x2), clampr(vNewPoint.z, Bound.y1, Bound.y2));
+
+	Fvector2	pos_on_map		= ConvertRealToLocalNoTransform(Position, Bound);
 	Frect		map_abs_rect;
 	GetAbsoluteRect(map_abs_rect);
 	Fvector2	pos_abs;
