@@ -1174,6 +1174,22 @@ function setup_gulag_and_logic_on_spawn( obj, st, sobject, stype, loaded )
 			strn_id = alife_const.invalid_object_id
 		end
 
+		if strn_id == alife_const.invalid_object_id and stype == modules.stype_stalker then
+			-- The spawn packet contains a temporary copy. Register the ALife entity.
+			local npc = sim:object(obj:id())
+			strn_id = npc and npc:smart_terrain_id() or strn_id
+			if npc and strn_id == alife_const.invalid_object_id then
+				local strn = smart_terrain.register_exclusive_npc_on_spawn(npc)
+				-- Registration already installs the logic if the job has begun.
+				if strn and strn.gulag.Object_begin_job[obj:id()] then
+					return
+				end
+				if strn then
+					strn_id = strn.id
+				end
+			end
+		end
+
 		printf( "setup_gulag_and_logic_on_spawn obj=%s, strn_id=%s", obj:name(), tostring(strn_id) )
 
 		if strn_id ~= alife_const.invalid_object_id then

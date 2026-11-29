@@ -1127,6 +1127,33 @@ end
 
 -----------------------
 --' Удаляет объект из смарттеррейнов.
+function register_exclusive_npc_on_spawn(npc)
+	local conditions = npc.smart_terrain_conditions
+	if not conditions then
+		return
+	end
+
+	local best
+	local best_score
+	for name in pairs(conditions) do
+		local strn = smart_terrains_by_name[name]
+		if strn and strn:enabled(npc) then
+			local score = strn:suitable(npc)
+			if not best or score > best_score or (score == best_score and strn.id < best.id) then
+				best = strn
+				best_score = score
+			end
+		end
+	end
+
+	if best then
+		npc.m_smart_terrain_id = best.id
+		best:register_npc(npc)
+	end
+
+	return best
+end
+
 function unregister_npc(npc)
 	local sim = alife()
 
