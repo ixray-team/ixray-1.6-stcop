@@ -238,7 +238,7 @@ void CWallmarksEngine::BuildMatrix	(Fmatrix &mView, float invsz, const Fvector& 
 	mView.mulA_43		(mScale);
 }
 
-CWallmarksEngine::static_wallmark* CWallmarksEngine::AddWallmark_internal(const Fvector& Normal, ref_shader hShader, IMatrixBuilder& matrix_builder, Flags8 WMFlags)
+CWallmarksEngine::static_wallmark* CWallmarksEngine::AddWallmark_internal(const Fvector& Normal, ref_shader hShader, IMatrixBuilder& matrix_builder, Flags8 WMFlags, float Simil, bool ReplaceSimilar)
 {
 	// query for polygons in bounding box
 	// calculate adjacency
@@ -309,8 +309,15 @@ CWallmarksEngine::static_wallmark* CWallmarksEngine::AddWallmark_internal(const 
 			for (; it!=end; it++)	
 			{
 				static_wallmark* wm = *it;
-				if (wm->bounds.P.similar(W->bounds.P,0.02f))
-				{ // replace
+				if (wm->bounds.P.similar(W->bounds.P, Simil))
+				{
+					if (!ReplaceSimilar)
+					{
+						static_wm_destroy(W);
+						return wm;
+					}
+
+					// replace
 					static_wm_destroy(wm);
 					*it = W;
 					return W;
@@ -325,7 +332,7 @@ CWallmarksEngine::static_wallmark* CWallmarksEngine::AddWallmark_internal(const 
 	return W;
 }
 
-CWallmarksEngine::static_wallmark* CWallmarksEngine::AddStaticWallmark(const Fvector& Normal, const Fvector &contact_point, ref_shader hTexture, float sz, Flags8 flags, bool UseCameraDirection)
+CWallmarksEngine::static_wallmark* CWallmarksEngine::AddStaticWallmark(const Fvector& Normal, const Fvector &contact_point, ref_shader hTexture, float sz, Flags8 flags, bool UseCameraDirection, float Simil, bool ReplaceSimilar)
 {
 	// optimization cheat: don't allow wallmarks more than 100 m from viewer/actor
 	if (!flags.test(StaticWallmarkHandle::flForceSpawn) && contact_point.distance_to_sqr(Device.vCameraPosition) > _sqr(100.f))
@@ -337,7 +344,7 @@ CWallmarksEngine::static_wallmark* CWallmarksEngine::AddStaticWallmark(const Fve
 
 	// Physics may add wallmarks in parallel with rendering
 	lock.Enter				();
-	auto result = AddWallmark_internal(Normal,hTexture,builder, flags);
+	auto result = AddWallmark_internal(Normal,hTexture,builder, flags, Simil, ReplaceSimilar);
 	lock.Leave				();
 	return result;
 }
@@ -355,7 +362,7 @@ CWallmarksEngine::static_wallmark* CWallmarksEngine::AddStaticWallmark(const Fve
 
 	// Physics may add wallmarks in parallel with rendering
 	lock.Enter				();
-	auto result = AddWallmark_internal(Normal,hTexture,builder, flags);
+	auto result = AddWallmark_internal(Normal,hTexture,builder, flags, 0.02f, true);
 	lock.Leave				();
 	return result;
 }

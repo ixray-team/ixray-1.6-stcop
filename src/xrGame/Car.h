@@ -117,7 +117,10 @@ public:
 	}
 	virtual void run()
 	{
-		::Render->add_StaticWallmark(marks, pos, wsize, Tri, Verts);
+		// Keep the existing mark while the wheel stays within simil of it.
+		// Replacing it every physics frame would move the trail with the
+		// contact point and no marks would accumulate at low speed.
+		::Render->add_StaticWallmark(marks, pos, wsize, Tri, Verts, false, simil, false);
 	};
 	virtual bool obsolete()const{return false;}
 };

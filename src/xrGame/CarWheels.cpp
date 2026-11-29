@@ -368,7 +368,7 @@ void CCar::SWheel::Load(LPCSTR section)
 		car->ApplyBindDirectionAdd(K, bone_id, ini->r_fvector3("wheels_params", "bind_direction_add"));
 	clamp(suspension_inertia, 0.f, 1.f);
 	tire_trail_wallmark_size = pSettings->read_if_exists<float>(car->cNameSect_str(), "tire_trail_wallmark_size", 0.15f);
-	tire_trail_simulars_factor = pSettings->read_if_exists<float>(car->cNameSect_str(), "tire_trail_similars",  0.005f);
+	tire_trail_simulars_factor = pSettings->read_if_exists<float>(car->cNameSect_str(), "tire_trail_similars",  0.01f);
 	tire_trail_wallmark_avlbl = pSettings->read_if_exists<bool>(car->cNameSect_str(), "tire_trails", true);
 	tire_particle_scale_min = pSettings->read_if_exists<float>(car->cNameSect_str(), "tire_particle_scale_min", 1.f);
 	tire_particle_scale_max = pSettings->read_if_exists<float>(car->cNameSect_str(), "tire_particle_scale_max", 3.f);

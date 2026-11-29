@@ -125,7 +125,7 @@ void CDS0_RenderInterface::add_StaticWallmark(const wm_shader& S, const Fvector&
 {
 }
 
-void CDS0_RenderInterface::add_StaticWallmark(IWallMarkArray* pArray, const Fvector& P, float s, const CDB::TRI& T, Fvector* V, bool UseCameraDirection)
+void CDS0_RenderInterface::add_StaticWallmark(IWallMarkArray* pArray, const Fvector& P, float s, const CDB::TRI& T, Fvector* V, bool UseCameraDirection, float Simil, bool ReplaceSimilar)
 {
 }
 
