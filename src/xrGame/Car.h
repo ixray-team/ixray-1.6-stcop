@@ -336,6 +336,9 @@ public:
 
 	u32	 m_dwStartTime;
 	u32	 m_dwAttachTime;
+	Fvector m_grass_trample_position;
+	Fvector m_grass_trample_forward;
+	u32 m_grass_trample_time;
 	XPROPERTY(LuaReadWrite, Name = "fuel")
 	float m_fuel;
 	XPROPERTY(LuaReadWrite, Name = "fuel_tank")
@@ -599,6 +602,11 @@ public:
 			bool							breaking_abs		;
 			bool							traction			;
 			u32								last_contact_time	;
+			// Average world position of this wheel's ground contacts during
+			// the latest physics step; used by the grass trample footprint.
+			Fvector							contact_position	;
+			u64								contact_step		;
+			u32								contact_count		;
 			float							friction_slip_factor;
 			float							friction2_slip_factor;
 			float							friction_rain_factor;
@@ -1357,7 +1365,6 @@ IC	size_t				CurrentTransmission					(){return m_current_transmission_num;}
 	float GetFuel										() { return m_fuel;  }
 	XPROPERTY(LuaCallable)
 	void CarExplode										();
-	void RemoveGrassSpheres								();
 	////////////////////////////////////////////		////////
 
 	void					OnCameraChange				(int type);
@@ -1408,6 +1415,7 @@ public:
 	void					ApplyDriverModelVisibilityNow	(bool FirstPerson);
 	void					UpdateDriverModelVisibility	();
 	void					UpdateDriverBoneHidePositions	();
+	void					StampGrassTrample			();
 	void					HitFrom						(CObject* who, float value, float impulse, const Fvector& dir, ALife::EHitType hit_type);
 	void					HitFromCreature				(CObject* who, float value, float impulse, const Fvector& dir, ALife::EHitType hit_type);
 	void					ApplyPush					(const Fvector& dir, float speed, const Fvector& world_point);

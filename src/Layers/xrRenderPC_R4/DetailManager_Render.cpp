@@ -56,6 +56,51 @@ void CDetailManager::TrampleMark(float x, float y, float z, float radius, float 
 	TramplePendingMarks.push_back(m);
 }
 
+void CDetailManager::TrampleMarkBox(float x, float y, float z, float forward_x, float forward_z,
+	float half_x, float half_z, float weight, float instant)
+{
+	if (!ps_trample_enabled) return;
+
+	if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
+		!std::isfinite(forward_x) || !std::isfinite(forward_z) ||
+		!std::isfinite(half_x) || !std::isfinite(half_z) ||
+		!std::isfinite(weight) || !std::isfinite(instant))
+	{
+		return;
+	}
+
+	half_x = std::clamp(half_x, 0.05f, 10.0f);
+	half_z = std::clamp(half_z, 0.05f, 10.0f);
+	instant = std::clamp(instant, 0.0f, 1.0f);
+
+	const float len = std::sqrt(forward_x * forward_x + forward_z * forward_z);
+	if (len < 0.0001f)
+	{
+		forward_x = 0.0f;
+		forward_z = 1.0f;
+	}
+	else
+	{
+		forward_x /= len;
+		forward_z /= len;
+	}
+
+	STramplePendingMark m;
+	m.x = x; m.y = y; m.z = z; m.weight = weight;
+	m.box = true;
+	m.half_x = half_x;
+	m.half_z = half_z;
+	m.forward_x = forward_x;
+	m.forward_z = forward_z;
+	m.instant = instant;
+	m.radius = std::sqrt(half_x * half_x + half_z * half_z) + std::max(0.05f, ps_trample_trail_min);
+
+	std::lock_guard<std::mutex> lock(TramplePendingLock);
+	if (TramplePendingMarks.empty())
+		TramplePlayerRadius = m.radius;
+	TramplePendingMarks.push_back(m);
+}
+
 void CDetailManager::TrampleProcessMarks()
 {
 	if (!ps_trample_enabled) return;
@@ -68,12 +113,15 @@ void CDetailManager::TrampleProcessMarks()
 	if (marks.empty() || cache.empty()) return;
 
 	const float texel = 0.5f;
+	const float soft = std::max(0.05f, ps_trample_trail_min);
+	const float soft_sqr = soft * soft;
 
 	for (const auto& mk : marks)
 	{
 		const int sx = iFloor(mk.x / dm_slot_size);
 		const int sz = iFloor(mk.z / dm_slot_size);
 		const int range = std::max(1, (int)std::ceil(mk.radius / dm_slot_size));
+		const float radius_sqr = mk.radius * mk.radius;
 
 		for (int dz = -range; dz <= range; ++dz)
 		{
@@ -97,22 +145,52 @@ void CDetailManager::TrampleProcessMarks()
 						{
 							const float dx2 = item->pos.x - mk.x;
 							const float dz2 = item->pos.z - mk.z;
-							const float d2d = std::sqrt(dx2 * dx2 + dz2 * dz2);
-							if (d2d >= mk.radius) continue;
+							const float d2d_sqr = dx2 * dx2 + dz2 * dz2;
+							if (d2d_sqr >= radius_sqr) continue;
 
-							const float dy = mk.y - item->pos.y;
-							const float d3d = std::sqrt(d2d * d2d + dy * dy * 0.25f);
-							if (d3d >= mk.radius) continue;
+							// Already fully pressed: the animation keeps the
+							// visible state, no need to redo the footprint math.
+							if (item->trample_strength >= 1.0f && item->trample_visual >= 1.0f)
+								continue;
 
-							float innerR = mk.radius * ps_trample_brush_fill;
-							if (innerR > mk.radius - 2.0f * texel) innerR = std::max(0.0f, mk.radius - 2.0f * texel);
+							const float d2d = std::sqrt(d2d_sqr);
 							float t;
-							if (d3d <= innerR)
-								t = 1.0f;
+							if (mk.box)
+							{
+								// Oriented footprint: full strength inside the box,
+								// smooth falloff across the trail-min margin. Keep a
+								// vertical range so a car does not press grass on the
+								// floor below a bridge.
+								const float dy = item->pos.y - mk.y;
+								if (std::fabs(dy) > 3.0f) continue;
+
+								const float lx = dx2 * mk.forward_z - dz2 * mk.forward_x;
+								const float lz = dx2 * mk.forward_x + dz2 * mk.forward_z;
+								const float cx = std::clamp(lx, -mk.half_x, mk.half_x);
+								const float cz = std::clamp(lz, -mk.half_z, mk.half_z);
+								const float ox = lx - cx;
+								const float oz = lz - cz;
+								const float dist_sqr = ox * ox + oz * oz;
+								if (dist_sqr >= soft_sqr) continue;
+								const float dist = std::sqrt(dist_sqr);
+								const float s = 1.0f - dist / soft;
+								t = s * s * (3.0f - 2.0f * s);
+							}
 							else
 							{
-								const float s = (mk.radius - d3d) / (mk.radius - innerR);
-								t = s * s * (3.0f - 2.0f * s);
+								const float dy = mk.y - item->pos.y;
+								const float d3d = std::sqrt(d2d * d2d + dy * dy * 0.25f);
+								if (d3d >= mk.radius) continue;
+
+								float innerR = mk.radius * ps_trample_brush_fill;
+								if (innerR > mk.radius - 2.0f * texel) innerR = std::max(0.0f, mk.radius - 2.0f * texel);
+								if (d3d <= innerR)
+									t = 1.0f;
+								else
+								{
+									const float s = (mk.radius - d3d) / (mk.radius - innerR);
+									t = s * s * (3.0f - 2.0f * s);
+								}
 							}
 
 							const float add = t * mk.weight;
@@ -128,10 +206,18 @@ void CDetailManager::TrampleProcessMarks()
 								float bz = radialZ * radialW;
 								const float bl = std::sqrt(bx * bx + bz * bz);
 								if (bl > 0.001f) { bx /= bl; bz /= bl; }
+								else if (mk.box) { bx = mk.forward_x; bz = mk.forward_z; }
 								item->trample_dirX = bx;
 								item->trample_dirZ = bz;
 							}
 							item->trample_strength = std::min(item->trample_strength + add, 1.0f);
+							if (mk.box && mk.instant > 0.0f)
+							{
+								// Cars press faster with speed: at the configured
+								// instant speed the visible bend is applied at once.
+								const float Immediate = item->trample_strength * mk.instant;
+								item->trample_visual = std::max(item->trample_visual, Immediate);
+							}
 							painted = true;
 						}
 					}
