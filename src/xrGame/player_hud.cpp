@@ -1673,6 +1673,11 @@ void player_hud::load(const shared_str& player_hud_sect)
 
 	if (b_reload && m_model)
 	{
+		for (attachable_hud_item* Item : m_pool)
+		{
+			Item->InvalidateHandsMotions();
+		}
+
 		// Resolve motions for attached items before their reattach callbacks.
 		for (attachable_hud_item* Item : m_attached_items)
 		{

@@ -295,6 +295,7 @@ struct attachable_hud_item final
 	void		anim_play_bonepart	(const shared_str& anim, bool bMixIn);
 	u32			anim_play			(const shared_str& anim_name, EHudMixType bMixIn, const CMotionDef*& md, u8& rnd, bool disable_random);
 	void UpdateHandsMotions();
+	void InvalidateHandsMotions() { HandsMotionSection = nullptr; }
 
 private:
 	shared_str HandsMotionSection;
