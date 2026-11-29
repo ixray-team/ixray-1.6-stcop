@@ -230,7 +230,6 @@ void CTelekineticPoltergeist::UpdateCL()
 
 void CTelekineticPoltergeist::tele_find_objects(xr_vector<CObject*>& objects, const Fvector& pos)
 {
-	objects.clear();
 	const bool has_held_shell = poltergeist->has_held_shell();
 	g_SpatialSpace->q_sphere(nearest_objects, 0, ESPATIAL_TYPE::COLLIDEABLE, pos, radius);
 
@@ -284,6 +283,7 @@ bool CTelekineticPoltergeist::tele_raise_objects()
 {
 	// find objects near enemy
 	xr_vector<CObject*>& tele_objects = poltergeist->tele_objects;
+	tele_objects.clear();
 	const CEntityAlive* enemy = this->poltergeist->EnemyMan.get_enemy();
 
 	// получить список объектов вокруг врага
