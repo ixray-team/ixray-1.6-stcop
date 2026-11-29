@@ -473,6 +473,7 @@ void CUIDragDropListEx::ClearAll(bool bDestroy, xr_vector<u16> IgnoredItemsIds)
 
 	FlushPendingDragItemDestroy();
 	m_container->ClearAll	(bDestroy, IgnoredItemsIds); // FFx0001
+	OrderCursor.set(0, 0);
 	m_selected_item			= nullptr;
 
 	// IgnoredItemsIds survivors keep widgets; restamp owner token after generation bump
@@ -700,9 +701,16 @@ void CUIDragDropListEx::SetItem(CUICellItem* itm) //auto
 		return;
 	}
 
-	Ivector2 dest_cell_pos =	m_container->FindFreeCell(itm->GetGridSize());
+	const bool isOrdered = StrictOrder && IsAutoGrow();
+	const Ivector2 dest_cell_pos = isOrdered
+		? m_container->FindFreeCellFrom(itm->GetGridSize(), OrderCursor)
+		: m_container->FindFreeCell(itm->GetGridSize());
 
-	SetItem						(itm,dest_cell_pos);
+	SetItem(itm, dest_cell_pos);
+	if (isOrdered)
+	{
+		OrderCursor = dest_cell_pos;
+	}
 }
 
 bool CUIDragDropListEx::SetItem(CUICellItem* itm, Fvector2 abs_pos) // start at cursor pos
@@ -1087,6 +1095,33 @@ Ivector2 CUICellContainer::FindFreeCell	(const Ivector2& _size)
 		R_ASSERT2		(0,"there are no free room to place item");
 	}
 	return			tmp;
+}
+
+Ivector2 CUICellContainer::FindFreeCellFrom(const Ivector2& size, const Ivector2& start)
+{
+	const int width = m_pParentDragDropList->GetVerticalPlacement() ? size.y : size.x;
+	if (width > m_cellsCapacity.x)
+	{
+		return FindFreeCell(size);
+	}
+
+	Ivector2 cell = start;
+	while (true)
+	{
+		for (; cell.y < m_cellsCapacity.y; ++cell.y, cell.x = 0)
+		{
+			for (; cell.x < m_cellsCapacity.x; ++cell.x)
+			{
+				if (IsRoomFree(cell, size))
+				{
+					return cell;
+				}
+			}
+		}
+
+		Grow();
+		cell = start;
+	}
 }
 
 bool CUICellContainer::HasFreeSpace		(const Ivector2& _size)

@@ -122,6 +122,7 @@ public:
 			void			SetAlwaysShowScroll	(bool b);
 			bool			GetVirtualCells		();
 			void			SetVirtualCells		(bool b);
+			void			SetStrictOrder		(bool b)								{StrictOrder = b;}
 
 			bool			GetConditionProgBarVisibility() {return m_bConditionProgBarVisible;};
 			void			SetConditionProgBarVisibility(bool b) {m_bConditionProgBarVisible = b;};
@@ -173,6 +174,10 @@ public:
 				void		UpdateSelector		();
 	virtual CUIWindow* ui_cast_window() { return this; }
 	virtual CUIOutfitDragDropList* ui_cast_outfit_dragdrop_list() { return nullptr; }
+
+private:
+	bool						StrictOrder = false;
+	Ivector2					OrderCursor = {};
 };
 
 class CUICellContainer final :public CUIWindow
@@ -234,6 +239,7 @@ protected:
 				Ivector2		TopVisibleCell		();
 				Ivector2		GetItemPos			(CUICellItem* itm);
 				Ivector2		FindFreeCell		(const Ivector2& size);
+				Ivector2		FindFreeCellFrom	(const Ivector2& size, const Ivector2& start);
 				bool			HasFreeSpace		(const Ivector2& size);
 				bool			IsRoomFree			(const Ivector2& pos, const Ivector2& size);
 				

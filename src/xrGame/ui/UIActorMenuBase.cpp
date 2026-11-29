@@ -730,6 +730,12 @@ void CUIActorMenuBase::PrepareBagItemList(TIItemContainer& items, ESortTabsLayou
 	}
 }
 
+void CUIActorMenuBase::ApplyListPlacement(CUIDragDropListEx& list, ESortTabsLayoutSlot slot) const
+{
+	list.SetStrictOrder(m_pInventorySorter && m_pInventorySorter->GetSystem() == EInventorySortSystem::Ordering &&
+		SortSlots[slot].OrderMode != EInventoryOrderMode::General);
+}
+
 TIItemContainer CUIActorMenuBase::CollectActorBagItems()
 {
 	CInventory& inventory = GetInventoryOwner()->inventory();
@@ -902,6 +908,7 @@ void CUIActorMenuBase::InitInventoryContents(CUIDragDropListEx* pBagList)
 		}
 	}
 
+	ApplyListPlacement(*pBagList, GetActiveBagListSlot());
 	for (PIItem item : CollectActorBagItems())
 	{
 		CUICellItem* itm = create_cell_item(item);
@@ -947,6 +954,7 @@ void CUIActorMenuBase::UpdateDeadBodyBagList()
 	}
 
 	GetPartnerList()->ClearAll(true);
+	ApplyListPlacement(*GetPartnerList(), eSortTabsDeadBody);
 
 	TIItemContainer items_list;
 	if (GetPartner())
@@ -1003,6 +1011,7 @@ void CUIActorMenuBase::UpdateItemsPlace()
 void CUIActorMenuBase::InitPartnerInventoryContents()
 {
 	GetTradePartnerBagList()->ClearAll(true);
+	ApplyListPlacement(*GetTradePartnerBagList(), eSortTabsTradePartner);
 
 	TIItemContainer					items_list;
 	GetPartner()->inventory().AddAvailableItems(items_list, true);
@@ -2225,6 +2234,7 @@ void CUIActorMenuBase::UpdateTradeActorBagList()
 	}
 
 	GetTradeActorBagList()->ClearAll(true);
+	ApplyListPlacement(*GetTradeActorBagList(), GetActiveBagListSlot());
 
 	for (PIItem item : CollectActorBagItems())
 	{
@@ -2259,6 +2269,7 @@ void CUIActorMenuBase::UpdateActorBagList()
 	}
 
 	GetActorList()->ClearAll(true);
+	ApplyListPlacement(*GetActorList(), GetActiveBagListSlot());
 
 	for (PIItem item : CollectActorBagItems())
 	{

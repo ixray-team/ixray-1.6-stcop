@@ -242,6 +242,7 @@ protected:
 	void						SelectSortTab				(ESortTabsLayoutSlot slot, const shared_str& id);
 	void						ResetSortState				();
 	void						RefreshSortedList			(ESortTabsLayoutSlot slot);
+	void						ApplyListPlacement			(CUIDragDropListEx& list, ESortTabsLayoutSlot slot) const;
 	virtual void UpdateActorBagList();
 	virtual void				UpdateTradeActorBagList		();
 	virtual void				UpdateTradePartnerBagList	();
