@@ -25,7 +25,7 @@
 #include "../Include/xrRender/Kinematics.h"
 #include "../xrScripts/script_callback_ex.h"
 
-extern bool g_car_damage_debug;
+extern bool rs_car_damage_debug;
 
 #define GROUND_FRICTION	10.0f
 #define AIR_FRICTION	0.01f
@@ -966,7 +966,7 @@ void CPHMovementControl::UpdateCollisionDamage( )
 
 	auto log_car_damage_skip = [&](const char* reason)
 	{
-		if (!g_car_damage_debug || Car == nullptr)
+		if (!rs_car_damage_debug || Car == nullptr)
 			return;
 
 		const u32 now = Device.dwTimeGlobal;
