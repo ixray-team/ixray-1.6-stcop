@@ -2807,21 +2807,29 @@ bool CWeaponMagazined::Action(u16 cmd, u32 flags)
 	}break;
 	case kTACTICALTORCH:
 	{
-		if (flags & CMD_START && SetKeyRepeatFlag(ACTOR_DEFS::EActorKeyflags::kfTACTICALTORCH) && GetComponent<THudLightTorch>() != nullptr && !IsZoomed() && !IsPending() && GetState() != eFire)
+		if (flags & CMD_START && SetKeyRepeatFlag(ACTOR_DEFS::EActorKeyflags::kfTACTICALTORCH) && !IsPending() && GetState() != eFire)
 		{
-			m_eDevicesFlags.set(EDevicesFlags::df_tacticaltorch, true);
-			SwitchState(eDevice);
-			return true;
+			if (GetComponent<THudLightTorch>() != nullptr && !IsZoomed())
+			{
+				m_eDevicesFlags.set(EDevicesFlags::df_tacticaltorch, true);
+				SwitchState(eDevice);
+				return true;
+			}
+			return SwitchFlashLasers(true);
 		}
 		break;
 	}
 	case kLASER:
 	{
-		if (flags & CMD_START && SetKeyRepeatFlag(ACTOR_DEFS::EActorKeyflags::kfLASER) && GetComponent<THudLightLaser>() != nullptr && !IsZoomed() && !IsPending() && GetState() != eFire)
+		if (flags & CMD_START && SetKeyRepeatFlag(ACTOR_DEFS::EActorKeyflags::kfLASER) && !IsPending() && GetState() != eFire)
 		{
-			m_eDevicesFlags.set(EDevicesFlags::df_laser, true);
-			SwitchState(eDevice);
-			return true;
+			if (GetComponent<THudLightLaser>() != nullptr && !IsZoomed())
+			{
+				m_eDevicesFlags.set(EDevicesFlags::df_laser, true);
+				SwitchState(eDevice);
+				return true;
+			}
+			return SwitchFlashLasers(false);
 		}
 		break;
 	}

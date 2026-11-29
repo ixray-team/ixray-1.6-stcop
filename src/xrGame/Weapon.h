@@ -39,6 +39,7 @@ class CUIStatic;
 class CFlamethrower;
 struct TAmmoBones;
 struct THudCartridges;
+class CTacticalFlashLaser;
 
 class CWeapon : public CHudItemObject,
 				public CShootingObject
@@ -96,6 +97,8 @@ public:
 	bool					RemovesGrenadeLauncher(PIItem item) const;
 	xr_vector<PIItem>		m_sights;
 	u32						m_sight_idx = 0;
+	xr_vector<CTacticalFlashLaser*> m_flash_lasers = {};
+	bool					SwitchFlashLasers(bool Torch);
 	void					UpdateSight();
 	void					UpdateBoneAiming();
 	bool					AimBone(attachable_hud_item* Item, Fmatrix& Local, const void*& Sight);
@@ -151,7 +154,7 @@ public:
 
 	virtual void on_a_hud_attach() override;
 	
-	SBlendParams m_sAimBlendParams[3], m_sGLAimBlendParams[3], m_sSafemodeBlendParams[3], m_sFakeShootBlendParams;
+	SBlendParams m_sAimBlendParams[3], m_sGLAimBlendParams[3], m_sSafemodeBlendParams[3], m_sFakeShootBlendParams, m_sTacticalSwitchBlendParams;
 
 	virtual void OnBlendEnd(u8 state) override;
 	virtual void OnBlendStart(u8 state) override;
