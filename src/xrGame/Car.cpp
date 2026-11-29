@@ -6166,7 +6166,7 @@ bool CCar::UpdateWheelPhysics()
 
 		UpdateWheelTireSound(Wheel);
 
-		if (Wheel.joint && Wheel.joint->bActive && Device.dwTimeGlobal - m_last_contact_time < 500)
+		if (Wheel.joint && Wheel.joint->bActive)
 		{
 			Slip |= UpdateWheelTraction(Wheel);
 		}
@@ -6636,11 +6636,19 @@ bool CCar::UpdateWheelTraction(SWheel& Wheel)
 	bool WheelSlip = false;
 	// vel_sliding_threshold is configured in km/h; wheel speeds are m/s.
 	const float SlidingThresholdMps = m_vel_sliding_threshold * (1.f / 3.6f);
-	if (Wheel.joint && Wheel.joint->bActive && !!(Device.dwTimeGlobal - m_last_contact_time < 500))// && GetAVelocityM() > 5.0f)
+	if (Wheel.joint && Wheel.joint->bActive)
 	{
+		CPhysicsElement* WheelElement = Wheel.joint->PSecond_element();
+		if (WheelElement == nullptr)
+			return WheelSlip;
+
+		// A sleeping car stops reporting contacts as well, so the traction flag
+		// alone cannot tell a parked wheel from an airborne one.
+		const bool WheelBodyEnabled = WheelElement->isEnabled();
+
 		float wheel_speed = fabsf(Wheel.GetDriveAngleRate()) * Wheel.radius;
 		Fvector wheel_lin_vel;
-		Wheel.joint->PSecond_element()->get_LinearVel(wheel_lin_vel);
+		WheelElement->get_LinearVel(wheel_lin_vel);
 		float wheel_lin_speed = wheel_lin_vel.magnitude();
 
 		float spd_dif = fabsf(wheel_speed - wheel_lin_speed) * 0.015f;
@@ -6720,6 +6728,20 @@ bool CCar::UpdateWheelTraction(SWheel& Wheel)
 			Wheel.collision_params.friction_slip_factor = (1.f - m_friction_slip_speed * 5.f * fixed_step * FixedStepCompensation) * Wheel.collision_params.friction_slip_factor + m_friction_slip_speed * 5.f * fixed_step * FixedStepCompensation * (1.f - (0.5f + 0.5f * spd_dif) * (1.f - m_friction_slip_factor));
 			Wheel.collision_params.friction2_slip_factor = (1.f - m_friction_slip_speed * 5.f * fixed_step * FixedStepCompensation) * Wheel.collision_params.friction2_slip_factor + m_friction_slip_speed * 5.f * fixed_step * FixedStepCompensation * (1.f - (0.5f + 0.5f * spd_dif) * (1.f - m_friction2_slip_factor));
 			Wheel.collision_params.was_slide = true;
+		}
+		else if (!Wheel.collision_params.traction && WheelBodyEnabled)
+		{
+			// The wheel is airborne and has no contact friction. Move the
+			// slip factors toward the same target as a wheel that rolls
+			// slower than the car, so the wheel is already braced for
+			// touchdown; the regular recovery below takes over on landing.
+			// A disabled (sleeping) body is parked, not airborne, and keeps
+			// its old recovery path.
+			const float AirTarget = 1.f - (0.5f + 0.5f * spd_dif) * (1.f - m_friction_slip_factor);
+			const float AirTarget2 = 1.f - (0.5f + 0.5f * spd_dif) * (1.f - m_friction2_slip_factor);
+			const float AirAlpha = m_friction_slip_speed * 5.f * fixed_step * FixedStepCompensation;
+			Wheel.collision_params.friction_slip_factor = (1.f - AirAlpha) * Wheel.collision_params.friction_slip_factor + AirAlpha * AirTarget;
+			Wheel.collision_params.friction2_slip_factor = (1.f - AirAlpha) * Wheel.collision_params.friction2_slip_factor + AirAlpha * AirTarget2;
 		}
 		else
 		{
