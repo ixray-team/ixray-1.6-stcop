@@ -286,7 +286,7 @@ struct SHudAimAlign
 	float RestTravel = 0.f;
 	float RestTime = 0.f;
 	shared_str RestMotion;
-	const void* Sight = nullptr;
+	xr_hash_map<const void*, Fmatrix> RestLocals;
 	float Gate = 0.f;
 	float Weight = 0.f;
 	float Travel = 0.f;

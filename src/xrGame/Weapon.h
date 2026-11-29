@@ -101,7 +101,9 @@ public:
 	bool					SwitchFlashLasers(bool Torch);
 	void					UpdateSight();
 	void					UpdateBoneAiming();
-	bool					AimBone(attachable_hud_item* Item, Fmatrix& Local, const void*& Sight);
+	bool					AimBone(attachable_hud_item* Item, Fmatrix& Local);
+	bool					SightLocal(attachable_hud_item* Item, PIItem Sight, Fmatrix& Local);
+	bool					CanSwitchSight() const;
 	void					UpdateAimRestMotion(attachable_hud_item* Item);
 	float					AimLayerProgress(const shared_str& Name, const Fmatrix& Layer) const;
 	bool					AimLayer(const shared_str& Name) const;
