@@ -41,7 +41,8 @@ void CMissile::reinit		()
 	m_fThrowForce		= 0;
 	m_dwDestroyTime		= 0xffffffff;
 	SetPending			(false);
-	m_fake_missile		= nullptr;
+	m_released			= false;
+	m_hud_held			= false;
 	SetState			( eHidden );
 }
 
@@ -154,8 +155,12 @@ bool CMissile::net_Spawn(CSE_Abstract* DC)
 
 void CMissile::net_Destroy() 
 {
+	if (m_hud_held)
+	{
+		FinishThrow();
+	}
+
 	inherited::net_Destroy();
-	m_fake_missile = 0;
 	m_dwStateTime		= 0;
 }
 
@@ -209,46 +214,24 @@ void CMissile::OnHiddenItem()
 }
 
 
-void CMissile::spawn_fake_missile()
+void CMissile::OnH_A_Independent()
 {
-	if (OnClient()) return;
+	inherited::OnH_A_Independent();
 
-	if (!getDestroy())
+	if (m_released)
 	{
-		CSE_Abstract		*object = Level().spawn_item(
-			*cNameSect(),
-			Position(),
-			(g_dedicated_server)?u32(-1):ai_location().level_vertex_id(),
-			ID(),
-			true
-		);
-
-		CSE_ALifeObject* alife_object = object->cast_alife_object();
-		VERIFY						(alife_object);
-		alife_object->m_flags.set	(CSE_ALifeObject::flCanSave,false);
-
-		NET_Packet			P;
-		if (EngineExternal()[EEngineExternalSystem::AdvancedSerialization])
-		{
-			SaveObjectNetPacketHelper::PrepareLocalSpawnPacket(P, *object);
-		}
-		else
-		{
-			object->Spawn_Write	(P,true);
-		}
-		Level().Send		(P,net_flags(true));
-		F_entity_Destroy	(object);
+		processing_activate();
 	}
-}
-
-void CMissile::OnH_A_Chield() 
-{
-	inherited::OnH_A_Chield();
 }
 
 
 void CMissile::OnH_B_Independent(bool just_before_destroy) 
 {
+	if (!just_before_destroy && !m_released && GetState() == eThrow)
+	{
+		PrepareThrow();
+	}
+
 	inherited::OnH_B_Independent(just_before_destroy);
 
 	if (!just_before_destroy) 
@@ -256,11 +239,6 @@ void CMissile::OnH_B_Independent(bool just_before_destroy)
 		VERIFY								(PPhysicsShell());
 		PPhysicsShell()->SetAirResistance	(0.f, 0.f);
 		PPhysicsShell()->set_DynamicScales	(1.f, 1.f);
-
-		if(GetState() == eThrow)
-		{
-			Throw				();
-		}
 	}
 
 	if(!m_dwDestroyTime && Local()) 
@@ -484,6 +462,19 @@ void CMissile::State(u8 state)
 		break;
 		case eThrowEnd:
 		{
+			if (m_released)
+			{
+				if (m_motion_marks_available)
+				{
+					FinishThrow();
+				}
+				else
+				{
+					PlayHUDMotion("anm_throw_end", EHudMixType::eMixAll, GetState(), m_disable_random_animations);
+				}
+				break;
+			}
+
 			if (!m_motion_marks_available)
 			{
 				PlayHUDMotion("anm_throw_end", EHudMixType::eMixAll, GetState(), m_disable_random_animations);
@@ -529,11 +520,6 @@ void CMissile::OnAnimationEnd(u8 state)
 		break;
 		case eThrowStart:
 		{
-			if (H_Parent() && !m_fake_missile && !H_Parent()->cast_missile())
-			{
-				spawn_fake_missile();
-			}
-
 			if (m_throw)
 			{
 				SwitchState(eThrow);
@@ -558,7 +544,14 @@ void CMissile::OnAnimationEnd(u8 state)
 		break;
 		case eThrowEnd:
 		{
-			SwitchState(eShowing);
+			if (m_released)
+			{
+				FinishThrow();
+			}
+			else
+			{
+				SwitchState(eShowing);
+			}
 		}
 		break;
 		case eThrowCancel:
@@ -680,124 +673,103 @@ void CMissile::OnMotionMark(u8 state, const motion_marks& M)
 	}
 }
 
-void CMissile::Throw() 
+void CMissile::PrepareThrow()
 {
-	if (!H_Parent()) 
-		return;
+	setup_throw_params(IsHidden() && GetHUDmode());
 
-	CActor* pActor = H_Parent()->cast_actor();
-
-	if (pActor && pActor == Level().CurrentControlEntity() || Local())
+	if (m_bUseHudPosition && GetHUDmode() && !IsHidden())
 	{
-		VERIFY(H_Parent()->cast_entity());
-		setup_throw_params(IsHidden() && GetHUDmode());
+		attachable_hud_item* HID = HudItemData();
+		auto Animator = g_player_hud->GetAnimator();
 
-		if (m_bUseHudPosition && GetHUDmode() && !IsHidden())
+		if (HID || Animator)
 		{
-			attachable_hud_item* HID = HudItemData();
-			auto Animator = g_player_hud->GetAnimator();
+			m_throw_matrix.set(g_player_hud->ToWorld(HID ? HID->m_item_transform : Animator && Animator->m_item ? Animator->m_item_transform : Fidentity));
 
-			if (HID || Animator)
+			Fvector cam_pos = Device.vCameraPosition;
+			Fvector throw_pos = m_throw_matrix.c;
+			Fvector dir = Fvector().set(throw_pos).sub(cam_pos);
+			float dist = dir.magnitude();
+			if (dist > EPS)
 			{
-				m_throw_matrix.set(g_player_hud->ToWorld(HID ? HID->m_item_transform : Animator && Animator->m_item ? Animator->m_item_transform : Fidentity));
-
-				Fvector cam_pos = Device.vCameraPosition;
-				Fvector throw_pos = m_throw_matrix.c;
-				Fvector dir = Fvector().set(throw_pos).sub(cam_pos);
-				float dist = dir.magnitude();
-				if (dist > EPS)
+				dir.normalize();
+				collide::rq_result RQ;
+				if (g_pGameLevel->ObjectSpace.RayPick(cam_pos, dir, dist, collide::rqtBoth, RQ, H_Parent()))
 				{
-					dir.normalize();
-					collide::rq_result RQ;
-					if (g_pGameLevel->ObjectSpace.RayPick(cam_pos, dir, dist, collide::rqtBoth, RQ, H_Parent()))
-					{
-						m_throw_matrix.c.sub(dir.mul(dist - RQ.range + 0.01f));
-					}
+					m_throw_matrix.c.sub(dir.mul(dist - RQ.range + 0.01f));
 				}
 			}
 		}
-
-		m_fake_missile->m_throw_direction = m_throw_direction;
-		m_fake_missile->m_throw_matrix = m_throw_matrix;
-
-		CInventoryOwner* inventory_owner = H_Parent()->cast_inventory_owner();
-		VERIFY(inventory_owner);
-		if (inventory_owner->use_default_throw_force())
-		{
-			if (m_bUseAltThrow)
-			{
-				m_fake_missile->m_fThrowForce = m_constpower ? m_fMaxForce : m_fMinForce;
-			}
-			else
-			{
-				m_fake_missile->m_fThrowForce = m_constpower ? m_fConstForce : m_fThrowForce;
-			}
-		}
-		else
-		{
-			m_fake_missile->m_fThrowForce = inventory_owner->missile_throw_force();
-		}
-
-		m_fThrowForce = m_fMinForce;
 	}
 
-	if (Local() && H_Parent())
+	CInventoryOwner* inventory_owner = H_Parent()->cast_inventory_owner();
+	VERIFY(inventory_owner);
+	if (inventory_owner->use_default_throw_force())
 	{
-		NET_Packet P;
-		u_EventGen(P,GE_OWNERSHIP_REJECT,ID());
-		P << m_fake_missile->ID();
-		u_EventSend(P);
+		if (m_bUseAltThrow)
+		{
+			m_fThrowForce = m_constpower ? m_fMaxForce : m_fMinForce;
+		}
+		else if (m_constpower)
+		{
+			m_fThrowForce = m_fConstForce;
+		}
 	}
+	else
+	{
+		m_fThrowForce = inventory_owner->missile_throw_force();
+	}
+
+	m_released = true;
+	set_destroy_time(m_dwDestroyTimeMax);
 }
 
-void CMissile::OnEvent(NET_Packet& P, u16 type) 
+void CMissile::Throw() 
 {
-	ALife::_OBJECT_ID id;
-	switch (type)
+	if (m_released || !H_Parent())
 	{
-		case GE_OWNERSHIP_TAKE:
-		{
-			P >> id;
-			CObject* O = Level().Objects.net_Find(id); if(!O || O->getDestroy()) break;
-			CMissile *missile = O->cast_missile(); if(!missile) break;
-			m_fake_missile	= missile;
-			missile->H_SetParent(this);
-			missile->Position().set(Position());
-			break;
-		} 
-		case GE_OWNERSHIP_REJECT:
-		{
-			P >> id;
-			bool IsFakeMissile = false;
-			if (m_fake_missile && (id == m_fake_missile->ID()))
-			{
-				m_fake_missile = nullptr;
-				IsFakeMissile = true;
-			}
+		return;
+	}
 
-			CObject* O = Level().Objects.net_Find(id);
-			if (!O || O->getDestroy())
-			{
-				break;
-			}
-			CMissile* missile = O->cast_missile();
-			if (!missile)
-			{
-				break;
-			}
-			missile->H_SetParent(nullptr, !P.r_eof() && P.r_u8());
-			missile->SetCanTake(false);
-			if (IsFakeMissile && OnClient())
-			{
-				missile->set_destroy_time(m_dwDestroyTimeMax);
-			}
-			break;
-		}
-		default:
-		{
-			inherited::OnEvent(P, type);
-		}
-		break;
+	CActor* pActor = H_Parent()->cast_actor();
+	if (!(pActor && pActor == Level().CurrentControlEntity() || Local()))
+	{
+		return;
+	}
+
+	PrepareThrow();
+	m_hud_held = HudItemData() != nullptr;
+
+	if (!Local())
+	{
+		return;
+	}
+
+	if (m_pInventory && m_pInventory->ActiveItem() == this)
+	{
+		m_pInventory->SetActiveSlot(NO_ACTIVE_SLOT);
+	}
+
+	NET_Packet P;
+	u_EventGen(P, GE_OWNERSHIP_REJECT, H_Parent()->ID());
+	P << ID();
+	u_EventSend(P);
+}
+
+void CMissile::FinishThrow()
+{
+	SwitchState(eHidden);
+
+	if (m_hud_held)
+	{
+		m_hud_held = false;
+		g_player_hud->detach_item(this);
+	}
+
+	CObject* Thrower = Level().Objects.net_Find(u16(m_last_dropped_owner_id));
+	if (CInventoryOwner* Owner = Thrower && !Thrower->getDestroy() ? Thrower->cast_inventory_owner() : nullptr)
+	{
+		OnThrowFinished(*Owner);
 	}
 }
 
@@ -923,71 +895,73 @@ void  CMissile::UpdateFireDependencies_internal	()
 
 void CMissile::activate_physic_shell()
 {
-	if (H_Parent() && !H_Parent()->cast_missile())
+	if (!m_released)
 	{
 		inherited::activate_physic_shell();
-		if(m_pPhysicsShell&&m_pPhysicsShell->isActive()&&!IsGameTypeSingle())
+		if (m_pPhysicsShell && m_pPhysicsShell->isActive() && !IsGameTypeSingle())
 		{
-				m_pPhysicsShell->add_ObjectContactCallback		(ExitContactCallback);
-				m_pPhysicsShell->set_CallbackData	(H_Root() != nullptr ? H_Root()->cast_physics_shell_holder() : nullptr);
+			m_pPhysicsShell->add_ObjectContactCallback(ExitContactCallback);
+			m_pPhysicsShell->set_CallbackData(H_Root() != nullptr ? H_Root()->cast_physics_shell_holder() : nullptr);
 		}
 		return;
 	}
 
-	Fvector				l_vel;
-	l_vel.set			(m_throw_direction);
+	Fvector l_vel;
+	l_vel.set(m_throw_direction);
 	l_vel.normalize_safe();
-	l_vel.mul			(m_fThrowForce);
+	l_vel.mul(m_fThrowForce);
 
-	Fvector				a_vel;
-	CInventoryOwner		*inventory_owner = H_Root() ? H_Root()->cast_inventory_owner() : NULL;
-	if (inventory_owner && inventory_owner->use_throw_randomness()) {
-		float			fi,teta,r;
-		fi				= ::Random.randF(0.f,2.f*M_PI);
-		teta			= ::Random.randF(0.f,M_PI);
-		r				= ::Random.randF(2.f*M_PI,3.f*M_PI);
-		float			rxy = r* std::sin(teta);
-		a_vel.set		(rxy* std::cos(fi),rxy* std::sin(fi),r* std::cos(teta));
+	Fvector a_vel;
+	CInventoryOwner* inventory_owner = H_Root() ? H_Root()->cast_inventory_owner() : nullptr;
+	if (inventory_owner && inventory_owner->use_throw_randomness())
+	{
+		const float fi = ::Random.randF(0.f, 2.f * M_PI);
+		const float teta = ::Random.randF(0.f, M_PI);
+		const float r = ::Random.randF(2.f * M_PI, 3.f * M_PI);
+		const float rxy = r * std::sin(teta);
+		a_vel.set(rxy * std::cos(fi), rxy * std::sin(fi), r * std::cos(teta));
 	}
 	else
-		a_vel.set		(0.f,0.f,0.f);
+	{
+		a_vel.set(0.f, 0.f, 0.f);
+	}
 
-	XFORM().set			(m_throw_matrix);
+	XFORM().set(m_throw_matrix);
 
-	CEntityAlive *entity_alive = H_Root()->cast_entity_alive();
+	CEntityAlive* entity_alive = H_Root() ? H_Root()->cast_entity_alive() : nullptr;
 	if (entity_alive && entity_alive->character_physics_support())
 	{
-		Fvector			parent_vel_;
-		entity_alive->character_physics_support()->movement()->GetCharacterVelocity(parent_vel_);
-		l_vel.add		(parent_vel_);
+		Fvector parent_vel;
+		entity_alive->character_physics_support()->movement()->GetCharacterVelocity(parent_vel);
+		l_vel.add(parent_vel);
 	}
 
-	R_ASSERT							(!m_pPhysicsShell);
-	create_physic_shell					();
-	m_pPhysicsShell->Activate			(m_throw_matrix, l_vel, a_vel);
-//	m_pPhysicsShell->AddTracedGeom		();
-	m_pPhysicsShell->SetAllGeomTraced	();
-	m_pPhysicsShell->add_ObjectContactCallback		(ExitContactCallback);
-	m_pPhysicsShell->set_CallbackData	(H_Root()->cast_game_object());
-//	m_pPhysicsShell->remove_ObjectContactCallback	(ExitContactCallback);
-	m_pPhysicsShell->SetAirResistance	(0.f,0.f);
-	m_pPhysicsShell->set_DynamicScales	(1.f,1.f);
+	R_ASSERT(!m_pPhysicsShell);
+	create_physic_shell();
+	m_pPhysicsShell->Activate(m_throw_matrix, l_vel, a_vel);
+	m_pPhysicsShell->SetAllGeomTraced();
+	m_pPhysicsShell->add_ObjectContactCallback(ExitContactCallback);
+	m_pPhysicsShell->set_CallbackData(H_Root() ? H_Root()->cast_game_object() : nullptr);
+	m_pPhysicsShell->SetAirResistance(0.f, 0.f);
+	m_pPhysicsShell->set_DynamicScales(1.f, 1.f);
 
-	IKinematics							*kinematics = PKinematics(Visual());
-	VERIFY								(kinematics);
+	IKinematics* kinematics = PKinematics(Visual());
+	VERIFY(kinematics);
 	kinematics->CalculateBones_Invalidate();
-	if (m_fThrowForce != 0.f&&!m_sCheckoutBones.empty())
+	if (m_fThrowForce != 0.f && !m_sCheckoutBones.empty())
 	{
-		u16 bone_id;
 		for (const auto& boneName : m_sCheckoutBones)
 		{
-			bone_id = kinematics->LL_BoneID(boneName);
+			const u16 bone_id = kinematics->LL_BoneID(boneName);
 			if (bone_id != BI_NONE && kinematics->LL_GetBoneVisible(bone_id))
+			{
 				kinematics->LL_SetBoneVisible(bone_id, false, true);
+			}
 		}
 	}
-	kinematics->CalculateBones			(true);
+	kinematics->CalculateBones(true);
 }
+
 void CMissile::net_Relcase(CObject* O)
 {
 	inherited::net_Relcase(O);
@@ -1014,11 +988,11 @@ void CMissile::setup_physic_shell	()
 {
 	R_ASSERT(!m_pPhysicsShell);
 	create_physic_shell();
-	m_pPhysicsShell->Activate	(XFORM(),0,XFORM());//,true 
-	IKinematics					*kinematics = PKinematics(Visual());
-	R_ASSERT					(kinematics);
+	m_pPhysicsShell->Activate(XFORM(), 0, XFORM());
+	IKinematics* kinematics = PKinematics(Visual());
+	R_ASSERT(kinematics);
 	kinematics->CalculateBones_Invalidate();
-	kinematics->CalculateBones			(true);
+	kinematics->CalculateBones(true);
 }
 
 u32	CMissile::ef_weapon_type		() const

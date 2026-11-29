@@ -2858,7 +2858,7 @@ void player_hud::RestoreHandBlends(const char* ignored_part)
 
 void player_hud::detach_item_idx(u16 idx)
 {
-	if (attached_item(idx) == nullptr)
+	if (attached_item(idx) == nullptr || attached_item(idx)->m_parent_hud_item->IsHudHeld())
 	{
 		return;
 	}

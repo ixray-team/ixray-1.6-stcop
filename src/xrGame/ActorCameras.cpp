@@ -14,6 +14,7 @@
 #include "Car.h"
 #include "Weapon.h"
 #include "Inventory.h"
+#include "player_hud.h"
 #include "ActorEffector.h"
 #include "CharacterPhysicsSupport.h"
 #include "EffectorShot.h"
@@ -153,10 +154,9 @@ void CActor::CorrectActorCameraHeight(float& h)
 	float dh_pow = m_fActorCameraSpeedPow;
 	float speed = m_fDefaultActorCameraSpeed;
 
-	PIItem active_item = inventory().ActiveItem();
-	if (CHudItem* itm = active_item != nullptr ? active_item->cast_hud_item() : nullptr)
+	if (attachable_hud_item* HudItem = g_player_hud->attached_item(0))
 	{
-		speed *= itm->getActorCamSpeedFactor();
+		speed *= HudItem->m_parent_hud_item->getActorCamSpeedFactor();
 	}
 
 	float max_offset = 0.0f;
@@ -412,14 +412,15 @@ void CActor::cam_Update(float dt, float fFOV)
 		if (eacFirstEye == cam_active)
 		{
 			CCustomDevice* pDevice = GetDevice(true);
+			attachable_hud_item* HudItem = g_player_hud->attached_item(0);
 
-			if (pItem && pItem->HudItemData() && pDevice && pDevice->HudItemData())
+			if (HudItem && pDevice && pDevice->HudItemData())
 			{
-				psHUD_FOV = fminf(pItem->GetHudFov(), pDevice->GetHudFov());
+				psHUD_FOV = fminf(HudItem->m_parent_hud_item->GetHudFov(), pDevice->GetHudFov());
 			}
-			else if (pItem && pItem->HudItemData())
+			else if (HudItem)
 			{
-				psHUD_FOV = pItem->GetHudFov();
+				psHUD_FOV = HudItem->m_parent_hud_item->GetHudFov();
 			}
 			else if (pDevice && pDevice->HudItemData())
 			{

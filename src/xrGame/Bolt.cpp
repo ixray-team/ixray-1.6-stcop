@@ -2,30 +2,24 @@
 #include "Bolt.h"
 #include "../xrPhysics/PhysicsShell.h"
 #include "../xrEngine/xr_level_controller.h"
+#include "Level.h"
+#include "InventoryOwner.h"
+#include "ai_object_location.h"
 
-void CBolt::OnH_A_Chield() 
+void CBolt::PrepareThrow()
 {
-	inherited::OnH_A_Chield();
-	CObject* o = H_Parent()->H_Parent();
-	if (o)
-	{
-		SetInitiator(o->ID());
-	}
-	
+	inherited::PrepareThrow();
+	set_destroy_time(u32(m_dwDestroyTimeMax / phTimefactor));
+	SetInitiator(H_Parent()->ID());
 }
 
-void CBolt::Throw() 
+void CBolt::OnThrowFinished(CInventoryOwner& Owner)
 {
-	CMissile* l_pBolt = m_fake_missile->cast_missile();
-	if (!l_pBolt)
+	if (OnServer())
 	{
-		return;
+		CGameObject* Object = smart_cast<CGameObject*>(&Owner);
+		Level().spawn_item(*cNameSect(), Object->Position(), g_dedicated_server ? u32(-1) : Object->ai_location().level_vertex_id(), Object->ID());
 	}
-
-	l_pBolt->set_destroy_time(u32(m_dwDestroyTimeMax/phTimefactor));
-
-	inherited::Throw();
-	spawn_fake_missile();
 }
 
 bool CBolt::Useful() const

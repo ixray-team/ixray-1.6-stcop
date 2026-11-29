@@ -5,6 +5,7 @@
 struct SGameMtl;
 class CBolt;
 class CGrenade;
+class CInventoryOwner;
 
 class CMissile : public CHudItemObject
 {
@@ -39,10 +40,8 @@ public:
 	virtual void 			UpdateCL					() override;
 	virtual void 			shedule_Update				(u32 dt) override;
 
-	virtual void 			OnH_A_Chield				() override;
 	virtual void 			OnH_B_Independent			(bool just_before_destroy) override;
-
-	virtual void 			OnEvent						(NET_Packet& P, u16 type) override;
+	virtual void 			OnH_A_Independent			() override;
 
 	virtual void 			OnAnimationEnd				(u8 state) override;
 	virtual void			OnMotionMark				(u8 state, const motion_marks&) override;
@@ -57,13 +56,16 @@ public:
 	virtual void 			OnStateSwitch				(u8 S) override;
 	virtual bool			GetBriefInfo				(II_BriefInfo& info) override;
 	bool					NeedBlockSprint				() const;
-	void spawn_fake_missile();
+	virtual bool			IsHudHeld					() const override { return m_hud_held; }
 
 protected:
 	virtual void			UpdateFireDependencies_internal	();
 	virtual void			UpdateXForm						() override;
 	void					UpdatePosition					(const Fmatrix& trans);
 	bool ThrowAction(u16 cmd, u32 flags);
+	virtual void PrepareThrow();
+	void FinishThrow();
+	virtual void OnThrowFinished(CInventoryOwner& Owner) {}
 
 	virtual void			OnActiveItem		() override;
 	virtual void			OnHiddenItem		() override;
@@ -85,7 +87,8 @@ protected:
 	Fvector					m_throw_direction;
 	Fmatrix					m_throw_matrix;
 
-	CMissile				*m_fake_missile;
+	bool					m_released = false;
+	bool					m_hud_held = false;
 
 	xr_vector<shared_str>	m_sCheckoutBones;
 
