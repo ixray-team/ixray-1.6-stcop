@@ -2623,6 +2623,12 @@ void CCar::DrawCarInfo()
 		Font->SetColor(color_rgba(0xff, 0xff, 0xff, 0xff));
 	}
 
+	Font->SetColor(color_rgba(0xff, 0xff, 0xff, 0xff));
+	Font->OutNext("engine_drive:        %f", m_engine_drive);
+	Font->OutNext("engine_state_scale:  %f / %f", m_engine_state_scale, m_engine_state_scale_last);
+	Font->OutNext("fwp=%d bkp=%d brp=%d b_breaks=%d", int(fwp), int(bkp), int(brp), int(b_breaks));
+	Font->OutNext("gear_switch_reverse: %d", int(m_gear_switch_reverse));
+
 	// Per-wheel telemetry, ported from the LA Cars-Ext DBG panel.
 	IKinematics* WheelKinematics = PKinematics(Visual());
 	if (WheelKinematics)
@@ -5234,6 +5240,12 @@ void CCar::Transmission(size_t num, ETransmissionStage SwitchRequest)
 			const bool WasReverse = (CurrentTransmission() == 0);
 			const bool IsReverse = (num == 0);
 
+			// Every shift, including forward/reverse direction changes, must
+			// start the sound interpolation from the current RPM instead of a
+			// stale value left by the last automatic up/down shift.
+			m_transmission_switch_rpm = m_current_rpm;
+			m_transmission_switch_sound_time = Device.fTimeGlobal;
+
 			m_transmission_sound_played = false;
 			m_transmission_switch_time = Device.fTimeGlobal;
 
@@ -5283,8 +5295,6 @@ void CCar::TransmissionUp()
 	if (m_gear_ratious.empty())return;
 	if(0==CurrentTransmission())return;
 	if (b_cvt_transmission)return;
-	m_transmission_switch_rpm = m_current_rpm;
-	m_transmission_switch_sound_time = Device.fTimeGlobal;
 	size_t transmission=1+CurrentTransmission();
 	size_t max_transmition_num=m_gear_ratious.size()-1;
 	transmission>max_transmition_num ? transmission=max_transmition_num :transmission;
@@ -5296,8 +5306,6 @@ void CCar::TransmissionDown()
 	if (m_gear_ratious.empty())return;
 	if(0==CurrentTransmission())return;
 	if(b_cvt_transmission)return;
-	m_transmission_switch_rpm = m_current_rpm;
-	m_transmission_switch_sound_time = Device.fTimeGlobal;
 	size_t transmission=CurrentTransmission()-1;
 	transmission < 1 ? transmission = 1 : transmission;
 	Transmission(transmission, ETransmissionStage::SwitchDown);
