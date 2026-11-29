@@ -119,21 +119,22 @@ void CMissile::LoadSounds(const char* section)
 	{
 		m_eSoundsFlags.set(ESoundsFlags::sf_throw, true);
 		m_sounds.LoadSound(section, "snd_throw", "sndThrow", false, ESoundTypes(SOUND_TYPE_ITEM_HIDING));
+	}
 
-		if (pSettings->line_exist(section, "snd_throw_low"))
-		{
-			m_sounds.LoadSound(section, "snd_throw_low", "sndThrowLow", false, ESoundTypes(SOUND_TYPE_ITEM_HIDING));
-		}
+	if (pSettings->line_exist(section, "snd_throw_low"))
+	{
+		m_sounds.LoadSound(section, "snd_throw_low", "sndThrowLow", false, ESoundTypes(SOUND_TYPE_ITEM_HIDING));
 	}
 
 	if (pSettings->line_exist(section, "snd_throw_cancel"))
 	{
 		m_eSoundsFlags.set(ESoundsFlags::sf_throw_cancel, true);
 		m_sounds.LoadSound(section, "snd_throw_cancel", "sndThrowCancel", false, ESoundTypes(SOUND_TYPE_ITEM_HIDING));
-		if (pSettings->line_exist(section, "snd_throw_cancel_low"))
-		{
-			m_sounds.LoadSound(section, "snd_throw_cancel_low", "sndThrowCancelLow", false, ESoundTypes(SOUND_TYPE_ITEM_HIDING));
-		}
+	}
+
+	if (pSettings->line_exist(section, "snd_throw_cancel_low"))
+	{
+		m_sounds.LoadSound(section, "snd_throw_cancel_low", "sndThrowCancelLow", false, ESoundTypes(SOUND_TYPE_ITEM_HIDING));
 	}
 
 	if (pSettings->line_exist(section, "snd_suicide_begin"))
@@ -396,9 +397,13 @@ void CMissile::State(u8 state)
 			SetPending(true);
 			PlayHUDMotion((!m_bUseAltThrow || m_constpower) ? "anm_throw_cancel" : "anm_throw_cancel_low", EHudMixType::eMixAll, GetState());
 
-			if (m_eSoundsFlags.test(ESoundsFlags::sf_throw_cancel))
+			if (m_bUseAltThrow && !m_constpower && m_sounds.FindSoundItem("sndThrowCancelLow", false))
 			{
-				PlaySound((!m_bUseAltThrow || m_constpower) ? "sndThrowCancel" : "sndThrowCancelLow", Position());
+				PlaySound("sndThrowCancelLow", Position());
+			}
+			else if (m_eSoundsFlags.test(ESoundsFlags::sf_throw_cancel))
+			{
+				PlaySound("sndThrowCancel", Position());
 			}
 
 			m_constpower = false;
@@ -461,9 +466,13 @@ void CMissile::State(u8 state)
 			}
 			else
 			{
-				if (m_eSoundsFlags.test(ESoundsFlags::sf_throw))
+				if (m_bUseAltThrow && !m_constpower && m_sounds.FindSoundItem("sndThrowLow", false))
 				{
-					PlaySound((!m_bUseAltThrow || m_constpower) ? "sndThrow" : "sndThrowLow", Position());
+					PlaySound("sndThrowLow", Position());
+				}
+				else if (m_eSoundsFlags.test(ESoundsFlags::sf_throw))
+				{
+					PlaySound("sndThrow", Position());
 				}
 
 				PlayHUDMotion((!m_bUseAltThrow || m_constpower) ? "anm_throw" : "anm_throw_low", "anm_throw_act", EHudMixType::eMixAll, GetState(), m_disable_random_animations);

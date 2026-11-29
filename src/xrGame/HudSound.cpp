@@ -348,6 +348,7 @@ void HUD_SOUND_COLLECTION_LAYERED::LoadSound(const char* section, const char* li
 		"In section [%s], line [%s] does not contain sound", section, line));
 
 	_GetItem(str, 0, buf_str);
+	std::erase_if(m_sound_items, [alias](const HUD_SOUND_COLLECTION& Item) { return Item.m_alias == alias; });
 	
 	if (pSettings->section_exist(buf_str))
 	{
@@ -383,6 +384,7 @@ void HUD_SOUND_COLLECTION_LAYERED::LoadSound(CInifile const* ini, const char* se
 		"In section [%s], line [%s] does not contain sound", section, line));
 
 	_GetItem(str, 0, buf_str);
+	std::erase_if(m_sound_items, [alias](const HUD_SOUND_COLLECTION& Item) { return Item.m_alias == alias; });
 
 	if (ini->section_exist(buf_str))
 	{

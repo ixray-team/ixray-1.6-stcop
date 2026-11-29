@@ -257,14 +257,14 @@ void CHudStateAnimator::Load()
 		m_sounds.LoadSound(*m_section, "snd_switch_device", "sndSwitchDevice", false);
 	}
 
-	if (pSettings->line_exist(m_section, "snd_headlamp_on"))
+	if (pSettings->line_exist(m_section, "snd_headlamp_on") && pSettings->line_exist(m_section, "snd_headlamp_off"))
 	{
 		m_eSoundsFlags.set(ESoundsFlags::sf_headlamp, true);
 		m_sounds.LoadSound(*m_section, "snd_headlamp_on", "sndHeadlampOn", false);
 		m_sounds.LoadSound(*m_section, "snd_headlamp_off", "sndHeadlampOff", false);
 	}
 
-	if (pSettings->line_exist(m_section, "snd_nv_on"))
+	if (pSettings->line_exist(m_section, "snd_nv_on") && pSettings->line_exist(m_section, "snd_nv_off"))
 	{
 		m_eSoundsFlags.set(ESoundsFlags::sf_nv, true);
 		m_sounds.LoadSound(*m_section, "snd_nv_on", "sndNVOn", false);
