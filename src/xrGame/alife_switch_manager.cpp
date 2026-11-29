@@ -80,7 +80,14 @@ void CALifeSwitchManager::CollectChildrenTree(CSE_ALifeDynamicObject* Object)
 	{
 		if (CSE_ALifeDynamicObject* Child = ai().get_alife()->objects().object(ChildID))
 		{
-			CollectChildrenTree(Child);
+			CSE_Abstract* ServerChild = server().ID_to_entity(ChildID);
+			if (CSE_ALifeDynamicObject* DynamicChild = ServerChild ? ServerChild->cast_alife_dynamic_object() : nullptr; DynamicChild && !DynamicChild->can_save())
+			{
+				continue;
+			}
+			string512 Info;
+			xr_sprintf(Info, "child [%u][%s][%s] (on server: %s), parent [%u][%s][%s]", ChildID, ServerChild ? ServerChild->name_replace() : "-", ServerChild ? ServerChild->s_name.c_str() : "-", ServerChild ? "yes" : "no", Object->ID, Object->name_replace(), Object->s_name.c_str());
+			R_ASSERT3(false, "ALife: missing child while taking object offline", Info);
 		}
 	}
 }
