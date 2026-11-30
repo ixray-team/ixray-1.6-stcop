@@ -5,6 +5,7 @@
 #include "../Actor.h"
 #include "UIGameSP.h"
 #include "../Inventory.h"
+#include "../InventoryWeaponSlotLayout.h"
 #include "../InventoryVolumeSystem.h"
 #include "../inventory_item.h"
 #include "../InventoryBox.h"
@@ -474,6 +475,10 @@ void CUIActorMenu::InfoCurItem( CUICellItem* cell_item )
 
 	PIItem compare_item = nullptr;
 	u16    compare_slot = current_item->BaseSlot();
+	if (m_pInvList[PISTOL_SLOT_NEW] && InventoryHolsterExclusivePistolFootprint(current_item))
+	{
+		compare_slot = PISTOL_SLOT_NEW;
+	}
 	if ( compare_slot != NO_ACTIVE_SLOT )
 	{
 		compare_item = m_pActorInvOwner->inventory().ItemFromSlot(compare_slot);
