@@ -1302,6 +1302,7 @@ private:
 	void				 RestoreEngineAndLights				(bool EngineOn, bool LightsOn);
 	void				 SyncServerRuntimeState				();
 	float				 EngineStartSuccessChance			() const;
+	bool				 IsEngineStartupProtected			() const;
 	void				 Stall								()	;
 	void				 Clutch								()	;
 	void				 Unclutch							()	;
