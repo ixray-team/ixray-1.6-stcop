@@ -6,6 +6,9 @@
 	<string id="cant_walk_weight">
 		<text>Sie sind zu schwer beladen, um fortzufahren.</text>
 	</string>
+	<string id="car_push">
+		<text>Schieben (SHIFT+$$ACTION_USE$$)</text>
+	</string>
 	<string id="car_character_use">
 		<text>Tür öffnen ($$ACTION_USE$$)</text>
 	</string>

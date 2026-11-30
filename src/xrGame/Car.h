@@ -49,6 +49,11 @@ IC bool safe_normalize(Fvector& V)
 	return true;
 }
 
+// The actor can push a car only at point-blank range. Keep the hint and the
+// physical action on the same limit so the prompt never offers a push that
+// cannot happen.
+inline constexpr float CarPushDistance = 1.f;
+
 static Fmatrix set_pos_dir_rel(Fmatrix world_mat, Fmatrix loc_mat, Fvector pos, Fvector dir)
 {
 	loc_mat.c.mad(loc_mat.k, pos.z);

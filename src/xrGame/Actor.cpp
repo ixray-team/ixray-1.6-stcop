@@ -683,6 +683,7 @@ void CActor::Load	(const char* section )
 	m_sDeadCharacterDontUseAction	= "dead_character_dont_use";
 	m_sCarTrunk						= "car_trunk_use";
 	m_sCarUse						= "car_use";
+	m_sCarPush						= "car_push";
 	m_sCarCharacterUseAction		= "car_character_use";
 	m_sInventoryItemUseAction		= "inventory_item_use";
 	m_sInventoryBoxUseAction		= "inventory_box_use";
@@ -2052,7 +2053,15 @@ void CActor::UpdateCL()
 
 		if (IsGameTypeSingleCompatible())
 		{
-			if (IsPlayerPtr != nullptr)
+			// The car the actor is sitting in is not an interaction target:
+			// do not offer its door, trunk or usable-bone actions from inside.
+			const bool LookingAtOccupiedCar = IsInCar() && m_pObjectWeLookingAt == GetCarObject();
+
+			if (LookingAtOccupiedCar)
+			{
+				m_sDefaultObjAction = nullptr;
+			}
+			else if (IsPlayerPtr != nullptr)
 			{
 				if (!IsPlayerPtr->IsWaunded)
 				{
@@ -2110,7 +2119,13 @@ void CActor::UpdateCL()
 				}
 				else if (m_pVehicleWeLookingAt)
 				{
-					if (CCar* pCar = m_pVehicleWeLookingAt->cast_car())
+					if (IsInCar())
+					{
+						// Vehicle actions are not available from the driver or
+						// passenger seat, including doors and the trunk.
+						m_sDefaultObjAction = nullptr;
+					}
+					else if (CCar* pCar = m_pVehicleWeLookingAt->cast_car())
 					{
 						if (pCar->TryTrunk())
 						{
@@ -2123,6 +2138,12 @@ void CActor::UpdateCL()
 						else if (pCar->IsDoorInSight(Device.vCameraPosition, Device.vCameraDirection))
 						{
 							m_sDefaultObjAction = m_pVehicleWeLookingAt->m_sUseAction == nullptr ? m_sCarCharacterUseAction : m_pVehicleWeLookingAt->m_sUseAction;
+						}
+						else if (RQ.range <= CarPushDistance && !pCar->getDestroy() && pCar->PPhysicsShell() != nullptr && pCar->PPhysicsShell()->isActive())
+						{
+							// The body has no door action: offer the sprint+use
+							// push that ActorInput uses for cars.
+							m_sDefaultObjAction = m_sCarPush;
 						}
 						else
 						{

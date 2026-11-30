@@ -26,6 +26,9 @@
     <string id="car_trunk_use">
         <text>Otwórz baga¿nik ($$ACTION_USE$$)</text>
     </string>
+    <string id="car_push">
+        <text>Pchn¹æ (SHIFT+$$ACTION_USE$$)</text>
+    </string>
     <string id="car_use">
         <text>U¿ywaæ ($$ACTION_USE$$)</text>
     </string>

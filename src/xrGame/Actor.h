@@ -618,6 +618,7 @@ protected:
 	shared_str				m_sDefaultObjAction;
 	shared_str				m_sCarTrunk;
 	shared_str				m_sCarUse;
+	shared_str				m_sCarPush;
 	shared_str				m_sCharacterUseAction;
 	shared_str				m_sDeadCharacterUseAction;
 	shared_str				m_sDeadCharacterUseOrDragAction;
