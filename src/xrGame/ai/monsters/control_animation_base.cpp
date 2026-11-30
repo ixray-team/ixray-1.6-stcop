@@ -121,7 +121,29 @@ void CControlAnimationBase::on_stop_control	(ControlCom::EControlType type)
 void CControlAnimationBase::on_event(ControlCom::EEventType type, ControlCom::IEventData *data)
 {
 	switch (type) {
-	case ControlCom::eventAnimationEnd:		select_animation(true);	m_state_attack = false; break;
+	case ControlCom::eventAnimationEnd:
+		if (m_object->IsEnemyInCar())
+		{
+			m_state_attack = false;
+			if (m_tAction == ACT_ATTACK)
+			{
+				// A stationary car target would otherwise leave the monster
+				// on the last attack frame. Restart the attack while the
+				// action is still an attack; if the state switched to run,
+				// update() selects the run motion instead.
+				SetCurAnim(eAnimAttack);
+				select_animation(true);
+			}
+			else if (cur_anim_info().get_motion() != eAnimAttack)
+				select_animation(true);
+		}
+		else
+		{
+			// Preserve the original behaviour for non-car enemies.
+			select_animation(true);
+			m_state_attack = false;
+		}
+		break;
 	case ControlCom::eventAnimationSignal:	
 		{
 			SAnimationSignalEventData *event_data = (SAnimationSignalEventData *)data;
@@ -790,6 +812,15 @@ void CControlAnimationBase::check_hit(MotionID motion, float time_perc)
 			should_hit = params.m_can_hit_enemy;
 		}
 	}
+
+#ifndef MASTER_GOLD
+	extern bool g_ai_monster_car_debug;
+	if (enemy_in_car && g_ai_monster_car_debug)
+	{
+		Msg("~ [carhit] mon=%s hit=%d dist=%.2f params=%.2f",
+			m_object->cNameSect().c_str(), should_hit ? 1 : 0, attack_distance, params.dist);
+	}
+#endif
 
 	if (should_hit) 
 		m_object->HitEntity(enemy, params.hit_power, params.impulse, params.impulse_dir);

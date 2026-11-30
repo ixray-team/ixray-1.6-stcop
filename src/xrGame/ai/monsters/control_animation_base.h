@@ -245,6 +245,7 @@ public:
 	void					clear_override_animation ();
 	EMotionAnim				get_override_animation () const { return m_override_animation; }
 	bool					has_override_animation () const { return get_override_animation() != eAnimUndefined; }
+	bool					is_attack_state			() const { return m_state_attack; }
 
 private:
 	u32						m_override_animation_index;	// used if != -1

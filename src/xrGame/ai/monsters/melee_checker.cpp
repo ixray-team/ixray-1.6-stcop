@@ -1,6 +1,8 @@
 #include "StdAfx.h"
 #include "melee_checker.h"
 #include "basemonster/base_monster.h"
+#include "../../ai_space.h"
+#include "../../level_graph.h"
 #include "../../../Include/xrRender/KinematicsAnimated.h"
 #include "../../../xrEngine/xr_collide_form.h"
 
@@ -68,6 +70,17 @@ bool	CMeleeChecker::can_start_melee (const CEntityAlive *enemy)
 	// distance is authoritative while the enemy is inside a vehicle.
 	if (m_object->IsEnemyInCar())
 	{
+		// The car-aware graph vertex is the actual approach point. Once the
+		// monster reaches it, the path builder has nowhere closer to go, so
+		// hand over to melee even if MinAttackDist is still slightly larger.
+		const u32 ApproachVertex = m_object->EnemyMan.GetTrackingVertex();
+		if (ai().level_graph().valid_vertex_id(ApproachVertex))
+		{
+			const Fvector Approach = ai().level_graph().vertex_position(ApproachVertex);
+			if (m_object->Position().distance_to(Approach) <= 1.f)
+				return true;
+		}
+
 		// Stop a little inside the configured melee radius: the attack
 		// animation reach is shorter than MinAttackDist, so handing over to
 		// melee exactly at MinAttackDist makes the monster attack from just
