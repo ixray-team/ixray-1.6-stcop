@@ -30,6 +30,8 @@ public:
 	virtual void					Repair			() override;
 			void					Hit				(float P)							;
 			void					SetHealth		(float health)						{m_health=health;}
+			float					GetHealth		() const							{return m_health;}
+			float					GetMaxHealth	() const							{return m_max_health;}
 protected:
 	virtual float				Health			() override {return m_health;}
 

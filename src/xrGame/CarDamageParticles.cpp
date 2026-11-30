@@ -117,7 +117,7 @@ void CCarDamageParticles::PlayWheel1(CCar* car, u16 bone_id)
 	if (*m_wheels_damage_particles1)
 	{
 		TParticlesPlayer* PPlayer = car->GetOrCreateComponent<TParticlesPlayer>();
-		PPlayer->StartParticles(m_wheels_damage_particles1, bone_id, Fvector().set(0, 1, 0), car->ID());
+		PPlayer->StartParticlesOneShot(m_wheels_damage_particles1, bone_id, Fvector().set(0, 1, 0), car->ID());
 	}
 }
 
@@ -127,7 +127,7 @@ void CCarDamageParticles::PlayWheel2(CCar* car, u16 bone_id)
 	if (*m_wheels_damage_particles2)
 	{
 		TParticlesPlayer* PPlayer = car->GetOrCreateComponent<TParticlesPlayer>();
-		PPlayer->StartParticles(m_wheels_damage_particles2, bone_id, Fvector().set(0, 1, 0), car->ID());
+		PPlayer->StartParticlesOneShot(m_wheels_damage_particles2, bone_id, Fvector().set(0, 1, 0), car->ID());
 	}
 }
 

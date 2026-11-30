@@ -25,6 +25,7 @@ public:
 		Fvector				angles;
 		ALife::_OBJECT_ID	sender_id;	//id - объекта, который запустил партиклы
 		u32					life_time;	//время жизни партикла (-1) - бесконечно
+		u32					stop_time = 0; // deferred stop for looped one-shot effects
 	};
 
 	using ParticlesInfoList = xr_vector<SParticlesInfo>;
@@ -62,6 +63,7 @@ public:
 			if (it->index==bone_index) return &(*it);
 		return 0;
 	}
+	SBoneInfo*				get_bone_info_or_nearest(u16 bone_index);
 	SBoneInfo*				get_nearest_bone_info	(IKinematics* K, u16 bone_index);
 	Fvector					parent_vel;
 public:
@@ -84,6 +86,10 @@ public:
 
 	void					StartParticles			(const shared_str& ps_name, u16 bone_num,  const Fmatrix& dir, ALife::_OBJECT_ID sender_id, int life_time = -1, bool auto_stop = true);
 	void					StartParticles			(const shared_str& ps_name, const Fmatrix& dir, ALife::_OBJECT_ID sender_id, int life_time = -1, bool auto_stop = true);
+
+	// Exact wheel/part bone, one burst: looped systems are silenced after the
+	// first emission so the effect cannot loop forever.
+	void					StartParticlesOneShot	(const shared_str& ps_name, u16 bone_num, const Fvector& dir, ALife::_OBJECT_ID sender_id);
 
 
 	void					StopParticles			(ALife::_OBJECT_ID sender_ID, u16 bone_id, bool bDestroy);

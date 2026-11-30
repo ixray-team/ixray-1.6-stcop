@@ -2664,6 +2664,11 @@ void CCar::DrawCarInfo()
 			Font->OutNext("WHEEL STATE: %s", WheelStateName);
 
 			Font->SetColor(color_rgba(0, 255, 0, 255));
+			if (Wheel.GetMaxHealth() > 0.f)
+				Font->OutNext("health:                   %3.2f / %3.2f", Wheel.GetHealth(), Wheel.GetMaxHealth());
+			else
+				Font->OutNext("health:                   %3.2f / %3.2f (indestructible)", Wheel.GetHealth(), Wheel.GetMaxHealth());
+
 			auto BoneIt = bone_map.find(Wheel.bone_id);
 			if (BoneIt != bone_map.end() && BoneIt->second.element)
 			{

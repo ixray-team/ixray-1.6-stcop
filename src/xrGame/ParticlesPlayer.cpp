@@ -8,6 +8,12 @@
 #include "../Include/xrRender/Kinematics.h"
 #include "ParticlesObject.h"
 //-------------------------------------------------------------------------------------
+namespace
+{
+	// Looped effects have no natural end. Let the source emit for a short
+	// burst, then silence it while the spawned particles finish.
+	constexpr u32 LoopedOneShotBurstMs = 2000;
+}
 static void generate_orthonormal_basis(const Fvector& dir,Fmatrix &result)
 {
 	result.identity		();
@@ -46,7 +52,7 @@ void TParticlesPlayer::SBoneInfo::StopParticles(const shared_str& ps_name, bool 
 void TParticlesPlayer::SBoneInfo::StopParticles(ALife::_OBJECT_ID sender_id, bool bDestroy)
 {
 	for (ParticlesInfoListIt it=particles.begin(); it!=particles.end(); it++)
-		if (it->sender_id==sender_id){
+		if (it->sender_id==sender_id && it->ps){
 			if(!bDestroy)
 				it->ps->Stop();
 			else
@@ -156,6 +162,23 @@ TParticlesPlayer::SBoneInfo* TParticlesPlayer::get_nearest_bone_info(IKinematics
 	return get_bone_info(play_bone);
 }
 
+TParticlesPlayer::SBoneInfo* TParticlesPlayer::get_bone_info_or_nearest(u16 bone_index)
+{
+	SBoneInfo* info = get_bone_info(bone_index);
+	if (info != nullptr)
+		return info;
+
+	CGameObject* owner = GetComponentOwner();
+	if (owner == nullptr)
+		return nullptr;
+
+	IKinematics* K = PKinematics(owner->Visual());
+	if (K == nullptr)
+		return nullptr;
+
+	return get_nearest_bone_info(K, bone_index);
+}
+
 void TParticlesPlayer::StartParticles(const shared_str& particles_name, u16 bone_num, const Fvector& dir, ALife::_OBJECT_ID sender_id, int life_time, bool auto_stop)
 {
 	Fmatrix xform;
@@ -175,6 +198,8 @@ void TParticlesPlayer::StartParticles(const shared_str& particles_name, u16 bone
 	}
 
 	SParticlesInfo& particles_info = *pBoneInfo->AppendParticles(GetComponentOwner(), particles_name);
+	if (!particles_info.ps)
+		return;
 
 	particles_info.sender_id = sender_id;
 
@@ -195,6 +220,9 @@ void TParticlesPlayer::StartParticles(const shared_str& ps_name, const Fmatrix& 
 	for (BoneInfoVecIt it = m_Bones.begin(); it != m_Bones.end(); it++)
 	{
 		SParticlesInfo& particles_info = *it->AppendParticles(GetComponentOwner(), ps_name);
+		if (!particles_info.ps)
+			continue;
+
 		particles_info.sender_id = sender_id;
 
 		particles_info.life_time = auto_stop ? life_time : u32(-1);
@@ -220,6 +248,49 @@ void TParticlesPlayer::StartParticles(const shared_str& ps_name, const Fvector& 
 	StartParticles(ps_name,xform,sender_id,life_time,auto_stop);
 }
 
+void TParticlesPlayer::StartParticlesOneShot(const shared_str& ps_name, u16 bone_num, const Fvector& dir, ALife::_OBJECT_ID sender_id)
+{
+	if (!*ps_name || bone_num == BI_NONE)
+		return;
+
+	CGameObject* owner = GetComponentOwner();
+	if (owner == nullptr)
+		return;
+
+	SBoneInfo* bone_info = get_bone_info(bone_num);
+	if (bone_info == nullptr)
+	{
+		// Wheel damage must originate from the wheel itself, even when the
+		// car's [particle_bones] section does not list wheel bones.
+		AppendBone(bone_num);
+		bone_info = get_bone_info(bone_num);
+	}
+	if (bone_info == nullptr)
+		return;
+
+	SParticlesInfo* particles_info = bone_info->AppendParticles(owner, ps_name);
+	if (particles_info == nullptr || !particles_info->ps)
+		return;
+
+	particles_info->sender_id = sender_id;
+	particles_info->life_time = u32(-1);
+	particles_info->stop_time = particles_info->ps->IsLooped() ? Device.dwTimeGlobal + LoopedOneShotBurstMs : 0;
+
+	Fmatrix xform;
+	generate_orthonormal_basis(dir, xform);
+	xform.getHPB(particles_info->angles);
+
+	Fmatrix m;
+	m.setHPB(particles_info->angles.x, particles_info->angles.y, particles_info->angles.z);
+	GetBonePos(owner, bone_info->index, bone_info->offset, m.c);
+
+	particles_info->ps->UpdateParent(m, zero_vel);
+	if (!particles_info->ps->IsPlaying())
+		particles_info->ps->Play(false);
+
+	m_bActiveBones = true;
+}
+
 
 void TParticlesPlayer::StopParticles(ALife::_OBJECT_ID sender_id, u16 bone_id, bool bDestroy)
 {
@@ -227,8 +298,9 @@ void TParticlesPlayer::StopParticles(ALife::_OBJECT_ID sender_id, u16 bone_id, b
 		for(BoneInfoVecIt it=m_Bones.begin(); it!=m_Bones.end(); it++)
 			it->StopParticles	(sender_id, bDestroy);
 	}else{
-		SBoneInfo* bi			= get_bone_info(bone_id); VERIFY(bi);
-		bi->StopParticles		(sender_id, bDestroy);
+		SBoneInfo* bi = get_bone_info_or_nearest(bone_id);
+		if (bi != nullptr)
+			bi->StopParticles(sender_id, bDestroy);
 	}
 	UpdateParticles();
 }
@@ -239,8 +311,9 @@ void TParticlesPlayer::StopParticles(const shared_str& ps_name, u16 bone_id, boo
 		for(BoneInfoVecIt it=m_Bones.begin(); it!=m_Bones.end(); it++)
 			it->StopParticles	(ps_name, bDestroy);
 	}else{
-		SBoneInfo* bi			= get_bone_info(bone_id); VERIFY(bi);
-		bi->StopParticles		(ps_name, bDestroy);
+		SBoneInfo* bi = get_bone_info_or_nearest(bone_id);
+		if (bi != nullptr)
+			bi->StopParticles(ps_name, bDestroy);
 	}
 	UpdateParticles();
 }
@@ -255,9 +328,12 @@ void TParticlesPlayer::AutoStopParticles(const shared_str& ps_name, u16 bone_id,
 			if(pInfo) pInfo->life_time = life_time;
 		}
 	}else{
-		SBoneInfo* bi			= get_bone_info(bone_id); VERIFY(bi);
-		SParticlesInfo* pInfo = bi->FindParticles	(ps_name);
-		if(pInfo) pInfo->life_time = life_time;
+		SBoneInfo* bi = get_bone_info_or_nearest(bone_id);
+		if (bi != nullptr)
+		{
+			SParticlesInfo* pInfo = bi->FindParticles(ps_name);
+			if(pInfo) pInfo->life_time = life_time;
+		}
 	}
 }
 struct SRP
@@ -284,6 +360,14 @@ void TParticlesPlayer::UpdateParticles()
 			xform.setHPB(p_info.angles.x, p_info.angles.y, p_info.angles.z);
 			GetBonePos(GetComponentOwner(), b_info.index, b_info.offset, xform.c);
 			p_info.ps->UpdateParent(xform, parent_vel);
+
+			// A looped one-shot effect emits for a short burst, then the
+			// source is silenced while the spawned particles finish.
+			if (p_info.stop_time != 0 && Device.dwTimeGlobal >= p_info.stop_time)
+			{
+				p_info.ps->Stop(true);
+				p_info.stop_time = 0;
+			}
 
 			//обновить время существования
 			if (p_info.life_time != u32(-1))
