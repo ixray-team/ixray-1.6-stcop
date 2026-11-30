@@ -59,6 +59,9 @@ void CStateMonsterAttackRunAbstract::execute()
 		}
 
 		this->object->path().set_target_point(target, level_vertex);
+		// The default 1 m arrival radius would stop the monster one metre
+		// short of the already-offset car approach point.
+		this->object->path().set_distance_to_end(0.f);
 		this->object->set_action(ACT_RUN);
 	}
 	else

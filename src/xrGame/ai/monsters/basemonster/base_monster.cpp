@@ -30,9 +30,11 @@
 #include "../state_manager.h"
 #include "../controlled_entity.h"
 #include "../control_animation_base.h"
+#include "../control_animation.h"
 #include "../control_direction_base.h"
 #include "../control_movement_base.h"
 #include "../control_path_builder_base.h"
+#include "../control_path_builder.h"
 #include "../anomaly_detector.h"
 #include "../monster_cover_manager.h"
 #include "../monster_home.h"
@@ -52,6 +54,10 @@
 #include "../../../level_graph.h"
 #ifdef DEBUG
 #include "debug_text_tree.h"
+#endif
+
+#ifndef MASTER_GOLD
+bool g_ai_monster_car_debug = false;
 #endif
 
 #pragma warning (disable:4355)
@@ -1091,6 +1097,49 @@ bool   CBaseMonster::can_attack_on_move()
 
 	return override_if_debug("aom_enabled", m_attack_on_move_params.enabled);
 }
+
+#ifndef MASTER_GOLD
+void CBaseMonster::DebugCarTarget()
+{
+	if (!g_ai_monster_car_debug || Device.dwTimeGlobal < CarDebugNextLog)
+		return;
+
+	CActor* A = Actor();
+	const CEntityAlive* E = EnemyMan.get_enemy();
+	if (A == nullptr || E == nullptr)
+		return;
+	if (Position().distance_to(A->Position()) > 40.f)
+		return;
+
+	CarDebugNextLog = Device.dwTimeGlobal + 1000;
+
+	const CActor* EnemyActor = const_cast<CEntityAlive*>(E)->cast_actor();
+	CObject* Car = A->GetCarObject();
+	const Fvector Nearest = GetEnemyAttackPosition();
+	const Fvector Track = EnemyMan.GetTrackingPosition();
+	const Fvector PathTarget = path().get_target_set();
+	CControlPathBuilder& PathBuilder = control().path_builder();
+	const CBlend* Blend = control().animation().current_blend();
+	const s32 State = StateMan != nullptr ? s32(StateMan->get_state_type()) : -1;
+
+	Msg("~ [car-ai] t=%u mon=%s id=%u selfV=%u enemy=%s actor=%d actorInCar=%d car=%p biteBlocked=%d inCar=%d cfgAOM=%d canAOM=%d state=%d action=%d anim=%d atk=%d override=%d speed=%.2f pos=(%.2f,%.2f,%.2f) nearest=(%.2f,%.2f,%.2f) dNearest=%.2f dActor=%.2f trackV=%u track=(%.2f,%.2f,%.2f) path=(%.2f,%.2f,%.2f) pbBuilt=%d pbMove=%d blend=%p bplay=%d bstop=%d btime=%.2f btotal=%.2f meleeStart=%d meleeStop=%d",
+		Device.dwTimeGlobal, cNameSect().c_str(), ID(), ai_location().level_vertex_id(), E->cNameSect().c_str(), EnemyActor != nullptr ? 1 : 0,
+		A->IsInCar() ? 1 : 0, static_cast<void*>(Car), A->IsMutantBiteBlocked() ? 1 : 0,
+		IsEnemyInCar() ? 1 : 0, m_attack_on_move_params.enabled ? 1 : 0, can_attack_on_move() ? 1 : 0,
+		State, s32(anim().m_tAction), s32(anim().GetCurAnim()), anim().is_attack_state() ? 1 : 0, s32(anim().get_override_animation()),
+		control().movement().velocity_current(),
+		Position().x, Position().y, Position().z,
+		Nearest.x, Nearest.y, Nearest.z,
+		Nearest.distance_to(Position()), A->Position().distance_to(Position()),
+		EnemyMan.GetTrackingVertex(), Track.x, Track.y, Track.z,
+		PathTarget.x, PathTarget.y, PathTarget.z,
+		PathBuilder.is_path_built() ? 1 : 0, PathBuilder.is_moving_on_path() ? 1 : 0,
+		static_cast<const void*>(Blend), Blend != nullptr && Blend->playing ? 1 : 0,
+		Blend != nullptr && Blend->stop_at_end ? 1 : 0,
+		Blend != nullptr ? Blend->timeCurrent : -1.f, Blend != nullptr ? Blend->timeTotal : -1.f,
+		MeleeChecker.can_start_melee(E) ? 1 : 0, MeleeChecker.should_stop_melee(E) ? 1 : 0);
+}
+#endif
 
 float   CBaseMonster::get_attack_on_move_max_go_close_time()
 {

@@ -108,6 +108,9 @@ void CStateGroupAttackRunAbstract::execute()
 		this->object->anim().accel_activate(eAT_Aggressive);
 		this->object->anim().accel_set_braking(false);
 		this->object->path().set_target_point(target, vertex);
+		// The default 1 m arrival radius would stop the monster one metre
+		// short of the already-offset car approach point.
+		this->object->path().set_distance_to_end(0.f);
 		this->object->path().set_rebuild_time(this->object->get_attack_rebuild_time());
 		this->object->path().set_use_covers(false);
 		this->object->set_state_sound(MonsterSound::eMonsterSoundAggressive);

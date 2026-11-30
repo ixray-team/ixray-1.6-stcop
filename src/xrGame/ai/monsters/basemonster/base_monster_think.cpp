@@ -475,6 +475,11 @@ void CBaseMonster::update_fsm()
 
 	TranslateActionToPathParams		();
 
+#ifndef MASTER_GOLD
+	if (EnemyMan.get_enemy())
+		DebugCarTarget();
+#endif
+
 	// информировать squad о своих целях
 	squad_notify					();
 

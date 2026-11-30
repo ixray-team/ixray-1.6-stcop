@@ -3174,6 +3174,8 @@ void CCC_RegisterCommands()
 	CMD3(CCC_Mask64, "ai_use_smart_covers_animation_slots", &psAI_Flags, (u32)aiUseSmartCoversAnimationSlot);
 	CMD4(CCC_Float, "ai_smart_factor", &g_smart_cover_factor, 0.f, 1000000.f);
 	CMD3(CCC_Mask64, "ai_dbg_lua", &psAI_Flags, aiLua);
+	extern bool g_ai_monster_car_debug;
+	CMD2(CCC_Boolean, "ai_dbg_car", &g_ai_monster_car_debug);
 #endif // MASTER_GOLD
 
 #ifdef DEBUG

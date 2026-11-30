@@ -315,6 +315,9 @@ public:
 	u32 NoiseInvestigationVertex = u32(-1);
 	u32 NoiseInvestigationSource = u32(-1), NoiseInvestigationLookUntil = 0;
 	u32 NoiseInvestigationUntil = 0, NoiseProgressTime = 0, NoiseProgressSampleTime = 0;
+#ifndef MASTER_GOLD
+	u32 CarDebugNextLog = 0;
+#endif
 	float NoiseProgressDistance = -1.f, NoiseProgressDirectDistance = -1.f;
 	Fvector NoiseProgressPosition = {0.f, 0.f, 0.f};
 	bool NoiseProgressOnRoute = false;
@@ -709,6 +712,9 @@ public:
 	};
 
 	bool							can_attack_on_move();
+#ifndef MASTER_GOLD
+	void							DebugCarTarget();
+#endif
 	float							get_attack_on_move_max_go_close_time();
 	float							get_attack_on_move_far_radius();
 	float							get_attack_on_move_attack_radius();
