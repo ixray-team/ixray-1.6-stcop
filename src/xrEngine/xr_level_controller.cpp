@@ -1064,7 +1064,7 @@ ENGINE_API void GetActionAllBinding(const char* _action, char* dst_buff, int dst
 	if (!pbinding->m_keyboard[0] && !pbinding->m_keyboard[1] &&
 		!pbinding->m_gamepad[0] && !pbinding->m_gamepad[1])
 	{
-		xr_strcpy(dst_buff, dst_buff_sz, g_pStringTable->translate("st_key_notbinded").c_str());
+		xr_strcpy(dst_buff, dst_buff_sz, g_pStringTable ? g_pStringTable->translate("st_key_notbinded").c_str() : "st_key_notbinded");
 		return;
 	}
 
