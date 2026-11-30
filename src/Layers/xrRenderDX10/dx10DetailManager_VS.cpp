@@ -146,23 +146,25 @@ void CDetailManager::hw_Render_dump(const Fvector4& wave, const Fvector4& wind, 
 				if (l_spatial_pos.distance_to_sqr(Instance.pos) >= l_range_sqr)
 					continue;
 
-				if (instanceCount == 0)
-					R_ASSERT(currentBuffer->Map(ERHI_BUFFER_MAP::WRITE_DISCARD, 0, &pSubRes));
+				if (instanceCount == 0 && !currentBuffer->Map(ERHI_BUFFER_MAP::WRITE_DISCARD, 0, &pSubRes))
+				{
+					break;
+				}
 
+				auto* Destination = static_cast<u8*>(pSubRes.pData) + instanceCount * sizeof(Instance);
+				// D3D11 Map may return a buffer aligned to only 16 bytes.
 				if constexpr (std::is_same_v<T, __m256>)
 				{
-#ifdef IXR_CLANG_BUILD
-					float* dest = static_cast<float*>(pSubRes.pData) + instanceCount * 8;
-					_mm256_stream_ps(dest, reinterpret_cast<const __m256&>(Instance));
-					instanceCount++;
-#else
-					_mm256_stream_ps(&static_cast<T*>(pSubRes.pData)[instanceCount++].m256_f32[0], reinterpret_cast<T&>(Instance)); // experimental
-#endif
+					__m256 Data;
+					static_assert(sizeof(Data) == sizeof(Instance));
+					memcpy(&Data, &Instance, sizeof(Data));
+					_mm256_storeu_ps(reinterpret_cast<float*>(Destination), Data);
 				}
 				else
 				{
-					static_cast<T*>(pSubRes.pData)[instanceCount++] = reinterpret_cast<T&>(Instance);
+					memcpy(Destination, &Instance, sizeof(Instance));
 				}
+				++instanceCount;
 
 				if (instanceCount == currentSize)
 				{
@@ -229,7 +231,10 @@ void CDetailManager::hw_Render_dump(const Fvector4& wave, const Fvector4& wind, 
 				{
 					chunkSize = std::min(currentSize, totalInstances - offset);
 
-					R_ASSERT(currentBuffer->Map(ERHI_BUFFER_MAP::WRITE_DISCARD, 0, &pSubRes));
+					if (!currentBuffer->Map(ERHI_BUFFER_MAP::WRITE_DISCARD, 0, &pSubRes))
+					{
+						break;
+					}
 
 					memcpy(pSubRes.pData, items_data + offset, chunkSize * sizeof(T));
 
