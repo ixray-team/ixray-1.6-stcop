@@ -721,7 +721,10 @@ void CBaseMonster::TranslateActionToPathParams()
 		bEnablePath = false;
 		break;
 	case ACT_ATTACK:
-		if ( !m_attack_on_move_params.enabled )
+		// AOM is disabled against a car target, so melee must also stop the
+		// movement path. Otherwise the monster keeps running with the attack
+		// animation and slides around the vehicle.
+		if (!can_attack_on_move())
 		{
 			bEnablePath = false;
 		}
@@ -1080,6 +1083,12 @@ Fvector CBaseMonster::GetEnemyAttackPosition()
 
 bool   CBaseMonster::can_attack_on_move()
 {
+	// Attack-on-move is designed for a moving humanoid target. Against a car
+	// it makes dog/boar circle the vehicle or run into its collision instead
+	// of committing to melee, so disable AOM for any car target.
+	if (IsEnemyInCar())
+		return false;
+
 	return override_if_debug("aom_enabled", m_attack_on_move_params.enabled);
 }
 
