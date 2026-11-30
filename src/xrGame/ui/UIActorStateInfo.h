@@ -69,7 +69,7 @@ public:
 			void			UpdateActorInfo			( CInventoryOwner* owner );
 			void			UpdateHitZone			();
 
-	virtual void			Draw					();
+			void			DrawHint				();
 	virtual void			Show					( bool status );
 
 	virtual CUIWindow* ui_cast_window() { return this; }

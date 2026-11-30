@@ -1121,10 +1121,9 @@ void ui_actor_state_wnd::UpdateHitZone()
 	}
 }
 
-void ui_actor_state_wnd::Draw()
+void ui_actor_state_wnd::DrawHint()
 {
-	inherited::Draw();
-	if (m_hint_wnd)
+	if (IsShown() && m_hint_wnd)
 	{
 		m_hint_wnd->Draw();
 	}

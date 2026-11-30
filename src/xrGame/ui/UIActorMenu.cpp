@@ -282,6 +282,7 @@ void CUIActorMenu::Draw()
 		CurrentGameUI()->UIMainIngameWnd->DrawInventoryNeeds();
 	}
 	m_ItemInfo->Draw();
+	m_ActorStateInfo->DrawHint();
 	m_hint_wnd->Draw();
 }
 
