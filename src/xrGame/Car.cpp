@@ -395,6 +395,7 @@ CCar::CCar()
 	m_trampoline_impulse_factor = 1.f;
 	m_mutant_hit_impulse_factor = 1.f;
 	m_burer_gravi_impulse_factor = 1.f;
+	m_burer_gravi_damage_factor = 1.f;
 	m_push_impulse_factor = 1.f;
 	m_ram_damage_min_speed = 0.f;
 	m_ram_crash_speed_min = -1.f;
@@ -3991,6 +3992,8 @@ void CCar::LoadHandlingAndCameraDefinitions(CInifile* ini)
 	clamp(m_mutant_hit_impulse_factor, 0.f, 5.f);
 	m_burer_gravi_impulse_factor = pSettings->read_if_exists<float>(cNameSect_str(), "burer_gravi_impulse_factor", m_burer_gravi_impulse_factor);
 	clamp(m_burer_gravi_impulse_factor, 0.f, 5.f);
+	m_burer_gravi_damage_factor = pSettings->read_if_exists<float>(cNameSect_str(), "burer_gravi_damage_factor", m_burer_gravi_damage_factor);
+	clamp(m_burer_gravi_damage_factor, 0.f, 100.f);
 	m_push_impulse_factor = pSettings->read_if_exists<float>(cNameSect_str(), "push_impulse_factor", m_push_impulse_factor);
 	clamp(m_push_impulse_factor, 0.f, 10.f);
 	m_ram_damage_min_speed = pSettings->read_if_exists<float>(cNameSect_str(), "ram_damage_min_speed", m_ram_damage_min_speed);

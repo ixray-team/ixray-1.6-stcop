@@ -471,6 +471,11 @@ void CBurer::UpdateGraviObject()
 	dir.sub(gravi_object.target_pos, gravi_object.cur_pos);
 	dir.normalize();
 
+	// The trace below is aimed at the enemy centre and overwrites dir. Keep the
+	// actual wave travel direction: the impulse must follow the wave, not the
+	// line used to find the target.
+	const Fvector wave_dir = dir;
+
 	new_pos.mad(gravi_object.cur_pos, dir, dist);
 
 	// Trace to enemy
@@ -485,17 +490,17 @@ void CBurer::UpdateGraviObject()
 	// Gravi_Impulse_To_Objects is a full velocity change (60 m/s by default),
 	// so applying it to the car shell launches the whole vehicle. Cars are
 	// skipped in the impulse loop below and handled here with a controlled
-	// damage-only hit when the wave reaches the enemy car.
+	// hit and push when the wave reaches the enemy car.
 	CObject* EnemyCar = IsEnemyInCar() ? GetEnemyCarObject() : nullptr;
 
 	// The wave target is the actor position inside the car. The car shape may
 	// start or end the trace inside the wave, so check the proximity directly
-	// as well. The enemy car takes a single damage-only hit and the wave ends.
+	// as well. The enemy car takes a single hit and push and the wave ends.
 	if (EnemyCar != nullptr && new_pos.distance_to(EnemyCar->Position()) <= EnemyCar->Radius() + gravi.radius)
 	{
 		if (CCar* Car = EnemyCar->cast_car())
 		{
-			HitGraviCar(Car, new_pos);
+			HitGraviCar(Car, Car->GetNearestPoint(new_pos), wave_dir);
 		}
 
 		gravi_object.deactivate();
@@ -509,7 +514,9 @@ void CBurer::UpdateGraviObject()
 		{
 			if (CCar* Car = EnemyCar->cast_car())
 			{
-				HitGraviCar(Car, new_pos);
+				Fvector impact_point;
+				impact_point.mad(new_pos, dir, l_rq.range);
+				HitGraviCar(Car, impact_point, wave_dir);
 			}
 
 			gravi_object.deactivate();
@@ -595,7 +602,7 @@ void CBurer::UpdateGraviObject()
 		// the wave; give every car a single weak push per wave instead.
 		if (CCar* Car = obj->cast_car())
 		{
-			PushGraviCar(Car, gravi_object.cur_pos);
+			PushGraviCar(Car, Car->GetNearestPoint(gravi_object.cur_pos), wave_dir);
 			continue;
 		}
 
@@ -618,27 +625,48 @@ void CBurer::UpdateGraviObject()
 	}
 }
 
-void CBurer::HitGraviCar(CCar* Car, const Fvector& WavePos)
+void CBurer::HitGraviCar(CCar* Car, const Fvector& ContactPoint, const Fvector& HitDir)
 {
 	if (Car == nullptr)
 	{
 		return;
 	}
 
-	Fvector car_dir;
-	car_dir.sub(Car->Position(), WavePos);
-	car_dir.normalize();
+	Fvector dir = HitDir;
+	if (!safe_normalize(dir))
+	{
+		return;
+	}
 
 	// HitFrom sends a hit event with BI_NONE, so its impulse argument does not
-	// move the car body. Apply a separate weak push to keep the hit visual and
-	// physical without throwing the vehicle across the map.
-	Car->HitFrom(this, gravi.hit_power, 0.f, car_dir, ALife::eHitTypeStrike);
-	PushGraviCar(Car, WavePos);
+	// move the car body. Apply a separate weak push at the wave impact point to
+	// keep the hit visual and physical without throwing the vehicle across the
+	// map.
+	Car->HitFrom(this, gravi.hit_power * Car->BurerGraviDamageFactor(), 0.f, dir, ALife::eHitTypeStrike);
+	PushGraviCar(Car, ContactPoint, dir);
 }
 
-void CBurer::PushGraviCar(CCar* Car, const Fvector& WavePos)
+void CBurer::PushGraviCar(CCar* Car, const Fvector& ContactPoint, const Fvector& HitDir)
 {
 	if (Car == nullptr)
+	{
+		return;
+	}
+
+	Fvector push_dir = HitDir;
+	if (!safe_normalize(push_dir))
+	{
+		return;
+	}
+
+	CPhysicsShell* CarShell = Car->PPhysicsShell();
+	if (CarShell == nullptr)
+	{
+		return;
+	}
+
+	const float CarMass = CarShell->getMass();
+	if (CarMass <= 0.f)
 	{
 		return;
 	}
@@ -654,29 +682,25 @@ void CBurer::PushGraviCar(CCar* Car, const Fvector& WavePos)
 
 	gravi_object.pushed_cars.push_back(CarId);
 
-	if (CPhysicsShell* CarShell = Car->PPhysicsShell())
-	{
-		Fvector car_dir;
-		car_dir.sub(Car->Position(), WavePos);
-		car_dir.normalize();
+	// The base wave speed is 3x the old 4 m/s; the per-car factor from
+	// misc/vehicles.ltx tunes it further. A heavier car reacts less, but the
+	// mass is only half-weighted so the wave still shoves trucks noticeably
+	// instead of stopping them dead.
+	constexpr float BaseCarSpeed = 12.f;
+	constexpr float ReferenceCarMass = 1400.f;
+	const float WaveSpeed = BaseCarSpeed * Car->BurerGraviImpulseFactor();
+	const float HalfMass = 0.5f * CarMass + 0.5f * ReferenceCarMass;
+	const float Speed = WaveSpeed * ReferenceCarMass / HalfMass;
 
-		// The base wave speed is 3x the old 4 m/s; the per-car factor from
-		// misc/vehicles.ltx tunes it further. A heavier car reacts less, but the
-		// mass is only half-weighted so the wave still shoves trucks noticeably
-		// instead of stopping them dead.
-		constexpr float BaseCarSpeed = 12.f;
-		constexpr float ReferenceCarMass = 1400.f;
-		const float CarMass = CarShell->getMass();
-		if (CarMass <= 0.f)
-		{
-			return;
-		}
+	// ODE expects the impact point in body space and the direction in world
+	// space. Using the real contact point turns the wave into a realistic
+	// yaw/roll instead of a purely translational shove through the centre.
+	Fvector local_point;
+	Fmatrix inv;
+	inv.invert(Car->XFORM());
+	inv.transform_tiny(local_point, ContactPoint);
 
-		const float WaveSpeed = BaseCarSpeed * Car->BurerGraviImpulseFactor();
-		const float HalfMass = 0.5f * CarMass + 0.5f * ReferenceCarMass;
-		const float Speed = WaveSpeed * ReferenceCarMass / HalfMass;
-		CarShell->applyImpulse(car_dir, Speed * CarMass);
-	}
+	CarShell->applyImpulseTrace(local_point, push_dir, Speed * CarMass);
 }
 
 void CBurer::UpdateGraviObjectCL()
