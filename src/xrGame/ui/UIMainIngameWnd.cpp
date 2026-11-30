@@ -483,6 +483,11 @@ void CUIMainIngameWnd::Init()
 	{
 		m_ind_bleeding = UIHelper::CreateStatic(uiXml, "indicator_bleeding", indicatorParent);
 	}
+	if (uiXml.NavigateToNode("indicator_burning", 0))
+	{
+		m_ind_burning = UIHelper::CreateStatic(uiXml, "indicator_burning", indicatorParent);
+		m_ind_burning->Show(false);
+	}
 	if (uiXml.NavigateToNode("indicator_radiation", 0))
 	{
 		m_ind_radiation = UIHelper::CreateStatic(uiXml, "indicator_radiation", indicatorParent);
@@ -1478,11 +1483,47 @@ void CUIMainIngameWnd::UpdateMainIndicators()
 	flags |= LA_CYCLIC;
 	flags |= LA_ONLYALPHA;
 	flags |= LA_TEXTURECOLOR;
+	const bool isBurning = pActor->HudAnimator() && pActor->HudAnimator()->BurnAnimator() && pActor->IsActorBurning();
+// Burning icon
+	if (m_ind_burning)
+	{
+		if (!isBurning)
+		{
+			m_ind_burning->Show(false);
+			m_ind_burning->ResetColorAnimation();
+		}
+		else
+		{
+			m_ind_burning->Show(true);
+			const float burning = pActor->conditions().BurningSpeed();
+			if (burning < 0.25f)
+			{
+				m_ind_burning->InitTexture("ui_inGame2_circle_burning_green");
+				m_ind_burning->SetColorAnimation("ui_slow_blinking_alpha", flags);
+			}
+			else if (burning < 0.5f)
+			{
+				m_ind_burning->InitTexture("ui_inGame2_circle_burning_yellow");
+				m_ind_burning->SetColorAnimation("ui_medium_blinking_alpha", flags);
+			}
+			else if (burning < 0.75f)
+			{
+				m_ind_burning->InitTexture("ui_inGame2_circle_burning_orange");
+				m_ind_burning->SetColorAnimation("ui_fast_blinking_alpha", flags);
+			}
+			else
+			{
+				m_ind_burning->InitTexture("ui_inGame2_circle_burning_red");
+				m_ind_burning->SetColorAnimation("ui_fast_blinking_alpha", flags);
+			}
+		}
+	}
 // Bleeding icon
 	float bleeding = pActor->conditions().BleedingSpeed();
 	if (m_ind_bleeding)
 	{
-		if ((pActor->HudAnimator() && pActor->HudAnimator()->BurnAnimator() ? !pActor->IsActorBurning() : true) && fis_zero(bleeding, EPS))
+		const bool showBurningAsBleeding = isBurning && !m_ind_burning;
+		if (!showBurningAsBleeding && fis_zero(bleeding, EPS))
 		{
 			m_ind_bleeding->Show(false);
 			m_ind_bleeding->ResetColorAnimation();
@@ -1494,7 +1535,7 @@ void CUIMainIngameWnd::UpdateMainIndicators()
 			u32 texColor = m_ind_bleeding->GetTextureColor();
 			_color casted(texColor);
 
-			if (pActor->HudAnimator() && pActor->HudAnimator()->BurnAnimator() && pActor->IsActorBurning())
+			if (showBurningAsBleeding)
 			{
 				m_ind_bleeding->InitTexture("ui_gunsl_inGame2_circle_fire");
 				m_ind_bleeding->SetColorAnimation("ui_fast_blinking_alpha", flags);
