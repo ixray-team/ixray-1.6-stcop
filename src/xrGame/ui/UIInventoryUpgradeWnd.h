@@ -107,6 +107,7 @@ private:
 	shared_str PreviewIconName;
 	const IRenderVisual* PreviewSource = nullptr;
 	VisMask PreviewBones;
+	size_t PreviewUpgradeCount = 0;
 public:
 	CUI3tButton* m_btn_repair = nullptr;
 	CUI3tButton* m_btn_disassemble = nullptr;

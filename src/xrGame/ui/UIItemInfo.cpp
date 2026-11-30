@@ -469,7 +469,7 @@ void CUIItemInfo::InitItem(CUICellItem* pCellItem, CInventoryItem* pCompareItem,
             UIItemImage->SetScaleFactor(pInvItem->m_3d_static_scale);
             UIItemImage->SetIconOffset(pInvItem->IconOffset);
             UIItemImage->SetXYZ(pInvItem->m_3d_static_rotate);
-			UIItemImage->SetBonesVisible(pInvItem->object().Visual()->dcast_PKinematics());
+			InventoryUtilities::CopyItemIconBones(*UIItemImage, *pInvItem);
         }
         else
             UIItemImage->SetVisual(nullptr);

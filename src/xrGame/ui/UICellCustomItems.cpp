@@ -80,7 +80,7 @@ CUIInventoryCellItem::CUIInventoryCellItem(CInventoryItem* itm)
 	if (enable3DIcons)
     {
 		SetIconVisual(itm->GetIconVisualName());
-		SetBonesVisible(itm->object().Visual()->dcast_PKinematics());
+		CopyItemIconBones(*this, *itm);
     }
 }
 
@@ -507,12 +507,12 @@ void CUIWeaponCellItem::Update()
 			{
 				const shared_str VisualName = pItem->GetIconVisualName();
 				SetIconVisual(VisualName);
-				SetBonesVisible(pItem->object().Visual()->dcast_PKinematics());
+				CopyItemIconBones(*this, *pItem);
 				UpdateIconGridWidth(VisualName);
 			}
 			else
 			{
-				SetBonesVisible(pItem->object().Visual()->dcast_PKinematics());
+				CopyItemIconBones(*this, *pItem);
 			}
 		}
 	}
@@ -567,7 +567,7 @@ void CUIWeaponCellItem::OnAfterChild(CUIDragDropListEx* parent_list)
 		{
 			SetIconVisual(pItem->GetIconVisualName());
 		}
-		SetBonesVisible(pItem->object().Visual()->dcast_PKinematics());
+		CopyItemIconBones(*this, *pItem);
 	}
 }
 

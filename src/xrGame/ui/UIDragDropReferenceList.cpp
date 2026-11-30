@@ -107,7 +107,7 @@ void CUIDragDropReferenceList::SetItem(CUICellItem* itm, Ivector2 cell_pos)
 	{
 		const PIItem iitem = static_cast<PIItem>(itm->m_pData);
 		ref->SetIconVisual(iitem->GetIconVisualName());
-		ref->SetBonesVisible(iitem->object().Visual()->dcast_PKinematics());
+		CopyItemIconBones(*ref, *iitem);
 		ref->SetScaleFactor(iitem->m_3d_static_scale);
 		ref->SetIconOffset(iitem->IconOffset);
 		Fvector fRot = iitem->m_3d_static_rotate;
@@ -118,7 +118,7 @@ void CUIDragDropReferenceList::SetItem(CUICellItem* itm, Ivector2 cell_pos)
 		}
 		ref->SetXYZ(fRot);
 		itm->SetIconVisual(iitem->GetIconVisualName());
-		itm->SetBonesVisible(iitem->object().Visual()->dcast_PKinematics());
+		CopyItemIconBones(*itm, *iitem);
 		itm->SetScaleFactor(iitem->m_3d_static_scale);
 		itm->SetIconOffset(iitem->IconOffset);
 		if (GetVerticalPlacement())

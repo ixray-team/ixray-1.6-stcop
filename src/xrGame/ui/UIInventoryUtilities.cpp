@@ -12,6 +12,9 @@
 #include "../Inventory.h"
 #include "../InventoryOwner.h"
 #include "../InventoryVolumeSystem.h"
+#include "../HudTorchLight.h"
+#include "../Weapons/WeaponBoneVisibility.h"
+#include "../../xrUI/Widgets/UI3dStatic.h"
 
 #include "../InfoPortion.h"
 #include "game_base_space.h"
@@ -20,7 +23,42 @@
 #include "../ai_space.h"
 #include "../../xrScripts/script_engine.h"
 
+#include "../../Include/xrRender/RenderVisual.h"
 #include "../Include/xrRender/UIShader.h"
+
+void InventoryUtilities::CopyItemIconBones(CUI3dStatic& Icon, CInventoryItem& Item)
+{
+	auto& Object = Item.object();
+	auto* Source = Object.Visual();
+	Icon.SetBonesVisible(Source ? Source->dcast_PKinematics() : nullptr);
+	if (!Item.cast_weapon())
+	{
+		return;
+	}
+
+	const auto* Torch = Object.GetComponent<THudLightTorch>();
+	const THudLightTorch* Laser = Object.GetComponent<THudLightLaser>();
+	if (!Torch && !Laser)
+	{
+		return;
+	}
+	if (auto* Visual = Icon.GetVisual())
+	{
+		auto& Model = *Visual->dcast_PKinematics();
+		for (const auto* Light : {Torch, Laser})
+		{
+			if (!Light)
+			{
+				continue;
+			}
+			for (const auto& Bone : Light->ConeBones)
+			{
+				WeaponBoneVisibility::SetBone(Model, Bone, false);
+			}
+		}
+		Icon.CaptureIconBones();
+	}
+}
 
 Fvector2 InventoryUtilities::CalcInvCellAnchorPos(const Fvector2& CellSize, const Fvector2& ChildSize,
 	CInventoryItem::EInvCellAnchor Anchor, const Fvector2& Inset)

@@ -5,6 +5,7 @@
 #include "../../xrUI/ui_defs.h"
 
 class CUIStatic;
+class CUI3dStatic;
 
 //размеры сетки в текстуре инвентаря
 #define INV_GRID_WIDTH(SCALE_ICON) (50.0f * SCALE_ICON)
@@ -127,5 +128,6 @@ u32		GetReputationColor			(s32 rv);
 Fvector2 CalcInvCellAnchorPos(const Fvector2& CellSize, const Fvector2& ChildSize,
 	CInventoryItem::EInvCellAnchor Anchor, const Fvector2& Inset);
 InventoryIconParams	GetInventoryIconParams(const char* section);
+void CopyItemIconBones(CUI3dStatic& Icon, CInventoryItem& Item);
 ConditionDisplayParams GetConditionDisplayParams(CInventoryItem* item);
 };

@@ -225,6 +225,26 @@ void ConfigureDefault(IKinematics& Model, LPCSTR SectionName, xr_span<const shar
 	{
 		SetBone(Model, "wpn_silencer", false, true);
 	}
+	const auto HideLightEffects = [&](LPCSTR InstalledField, LPCSTR BonesField)
+	{
+		LPCSTR Source = SectionName;
+		for (const auto& Parameters : InstalledSections)
+		{
+			if (READ_IF_EXISTS(pSettings, r_bool, Parameters, InstalledField, false) && pSettings->line_exist(Parameters, BonesField))
+			{
+				Source = Parameters.c_str();
+			}
+		}
+		if (READ_IF_EXISTS(pSettings, r_bool, Source, InstalledField, false))
+		{
+			VisitBoneList(Source, BonesField, false, false, [&](const shared_str& Bone, bool IsVisible, bool IsRecursive)
+			{
+				SetBone(Model, Bone, IsVisible, IsRecursive);
+			});
+		}
+	};
+	HideLightEffects("torch_installed", "torch_cone_bones");
+	HideLightEffects("laser_installed", "laser_ray_bones");
 	Model.CalculateBones_Invalidate();
 }
 } // namespace WeaponBoneVisibility

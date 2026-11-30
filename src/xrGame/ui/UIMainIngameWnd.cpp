@@ -1335,7 +1335,7 @@ void CUIMainIngameWnd::UpdatePickUpItem	()
 		UIPickUpItemIcon->SetXYZ(icons_struct._3d_static_rotate);
 		UIPickUpItemIcon->SetScaleFactor(icons_struct._3d_static_scale);
 		UIPickUpItemIcon->SetIconOffset(icons_struct.IconOffset);
-		UIPickUpItemIcon->SetBonesVisible(m_pPickUpItem->object().Visual()->dcast_PKinematics());
+		CopyItemIconBones(*UIPickUpItemIcon, *m_pPickUpItem);
 	}
 	else
 		UIPickUpItemIcon->SetVisual(nullptr);

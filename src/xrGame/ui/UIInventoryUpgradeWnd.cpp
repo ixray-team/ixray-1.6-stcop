@@ -262,17 +262,19 @@ bool CUIInventoryUpgradeWnd::UpdatePreviewVisual(CInventoryItem& Item)
 	IRenderVisual* Source = Item.object().Visual();
 	IKinematics* Kinematics = Source ? Source->dcast_PKinematics() : nullptr;
 	const VisMask Bones = Kinematics ? Kinematics->LL_GetBonesVisible() : VisMask{};
+	const size_t UpgradeCount = Item.upgardes().size();
 	const bool ModelChanged = IconName != PreviewIconName;
 	if (ModelChanged)
 	{
 		m_item->SetIconVisual(IconName);
 		PreviewIconName = IconName;
 	}
-	if (ModelChanged || Source != PreviewSource || Bones != PreviewBones)
+	if (ModelChanged || Source != PreviewSource || Bones != PreviewBones || UpgradeCount != PreviewUpgradeCount)
 	{
-		m_item->SetBonesVisible(Kinematics);
+		CopyItemIconBones(*m_item, Item);
 		PreviewSource = Source;
 		PreviewBones = Bones;
+		PreviewUpgradeCount = UpgradeCount;
 	}
 	return ModelChanged;
 }
