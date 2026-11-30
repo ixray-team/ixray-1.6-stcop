@@ -312,7 +312,7 @@ void CCarDriverHands::Load(const SLoadParams& Params, const shared_str& HandsSec
 
 	if (RegripDebug)
 	{
-		Msg("* [%s] driver hands regrip: enabled=%d trigger=%.1f end=%.1f travel=%.1f lag=%.2f lift=%.2f over=%.2f twist=%.1f start=%.1f wheel_factor=%.2f%s",
+		Msg("* [%s] driver hands regrip: enabled=%d trigger=%.1f end=%.1f travel=%.1f lag=%.2f lift=%.2f over=%.2f twist=%.1f start=%.1f forearm=%.2f wheel_factor=%.2f%s",
 			Section,
 			RegripEnabled ? 1 : 0,
 			RegripTrigger,
@@ -323,6 +323,7 @@ void CCarDriverHands::Load(const SLoadParams& Params, const shared_str& HandsSec
 			RegripOverRadial,
 			SteerTwist,
 			SteerTwistStart,
+			ForearmTwistShare,
 			SteerFactor,
 			SteerFactored ? "" : " (unfactored)");
 		Msg("* [%s] driver hands fingers: thumb=%.1f/%.1f/%.1f index=%.1f/%.1f/%.1f middle=%.1f/%.1f/%.1f ring=%.1f/%.1f/%.1f pinky=%.1f/%.1f/%.1f speed=%.1f",
@@ -421,9 +422,11 @@ void CCarDriverHands::ReadConfig(const char* Section)
 	clamp(RegripOverRadial, 0.f, 0.15f);
 	RegripDebug = pSettings->read_if_exists<bool>(Section, "driver_hands_regrip_debug", false);
 	SteerTwist = pSettings->read_if_exists<float>(Section, "driver_hands_steer_twist", 0.f);
-	clamp(SteerTwist, -90.f, 90.f);
+	clamp(SteerTwist, -180.f, 180.f);
 	SteerTwistStart = pSettings->read_if_exists<float>(Section, "driver_hands_steer_twist_start", 90.f);
 	clamp(SteerTwistStart, 0.f, 179.f);
+	ForearmTwistShare = pSettings->read_if_exists<float>(Section, "driver_hands_steer_twist_forearm", 0.5f);
+	clamp(ForearmTwistShare, 0.f, 1.f);
 	const bool LegacyTwistAxisExists = pSettings->line_exist(Section, "driver_hands_steer_twist_axis");
 	const bool LeftTwistAxisExists = pSettings->line_exist(Section, "driver_hands_left_steer_twist_axis");
 	const bool RightTwistAxisExists = pSettings->line_exist(Section, "driver_hands_right_steer_twist_axis");
@@ -553,6 +556,8 @@ void CCarDriverHands::ResetStates()
 	GearStartLocal.identity();
 	LastGearLocal.identity();
 	HasLastGearLocal = false;
+	LeftForearmTwistAngle = 0.f;
+	RightForearmTwistAngle = 0.f;
 
 	for (auto& Hand : FingerState)
 	{
@@ -606,23 +611,40 @@ void CCarDriverHands::Hide()
 	ResetStates();
 }
 
-void CCarDriverHands::UpdateFingerStates(float Dt)
+void CCarDriverHands::UpdateFingerStates(float Dt, float WheelAngle)
 {
 	const float Alpha = (FingerSpeed > 0.f) ? (1.f - expf(-FingerSpeed * Dt)) : 1.f;
 	const u8 GearHandIndex = GearLeftHand ? u8(HandLeft - 1) : u8(HandRight - 1);
+	const float TwistScale = GetSteerTwistScale(WheelAngle);
+	const u8 UpperHand = (ActiveHand != HandNone) ? u8(3 - ActiveHand) : u8(3 - GetLowerHand(WheelAngle));
 	for (u8 Hand = 0; Hand < 2; ++Hand)
 	{
 		const bool Active = (ActiveHand == u8(Hand + 1));
 		// The selected gear hand uses its dedicated gear angle. The grip angle
 		// is used on the rim, the air angle while the regripping hand is off
-		// the wheel.
+		// the wheel. The hand that receives the steering wrist twist blends
+		// from the grip to the air angle with the same scale as the twist.
 		const bool GearHand = (Hand == GearHandIndex) && GearActive &&
 			(!GearReturning || GearBlend > 0.5f);
 		const bool InAir = Active && Progress > EPS_L && Progress < 1.f - EPS_L;
+		const bool TwistHand = (u8(Hand + 1) == UpperHand) && TwistScale > EPS_L;
 		for (u8 Group = 0; Group < FingerGroupCount; ++Group)
 		{
 			SFingerBend& State = FingerState[Hand][Group];
-			const float TargetDeg = GearHand ? FingerGearAngles[Group] : (InAir ? FingerAirAngles[Group] : FingerAngles[Group]);
+			float TargetDeg = FingerAngles[Group];
+			if (GearHand)
+			{
+				TargetDeg = FingerGearAngles[Group];
+			}
+			else if (InAir)
+			{
+				TargetDeg = FingerAirAngles[Group];
+			}
+			else if (TwistHand)
+			{
+				TargetDeg = FingerAngles[Group] + (FingerAirAngles[Group] - FingerAngles[Group]) * TwistScale;
+			}
+
 			const float Target = deg2rad(TargetDeg);
 			State.Angle += (Target - State.Angle) * Alpha;
 			if (fabsf(State.Angle) < 1e-5f)
@@ -1148,6 +1170,21 @@ u8 CCarDriverHands::GetLowerHand(float WheelAngle) const
 	return (WheelAngle > 0.f) ? HandLeft : HandRight;
 }
 
+float CCarDriverHands::GetSteerTwistScale(float WheelAngle) const
+{
+	// The wrist twist grows from the configured start angle to full lock. The
+	// finger release uses the same scale so the hand opens together with the
+	// wrist instead of snapping at the end of the turn.
+	const float AbsWheelAngle = fabsf(WheelAngle);
+	const float TwistStartRad = deg2rad(SteerTwistStart);
+	if (fabsf(SteerTwist) <= EPS_L || AbsWheelAngle <= TwistStartRad || PI <= TwistStartRad)
+	{
+		return 0.f;
+	}
+
+	return std::clamp((AbsWheelAngle - TwistStartRad) / (PI - TwistStartRad), 0.f, 1.f);
+}
+
 void CCarDriverHands::UpdateRegrip(float WheelAngle, const char* CarSection)
 {
 	const float AbsWheelAngle = fabsf(WheelAngle);
@@ -1320,7 +1357,6 @@ void CCarDriverHands::UpdateGearState(const char* CarSection, bool Switching, bo
 
 void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWorld, float WheelAngle, const Fmatrix& HandsInverse)
 {
-	const float AbsWheelAngle = fabsf(WheelAngle);
 	const float TriggerRad = deg2rad(RegripTrigger);
 	const float EndRad = deg2rad(RegripEnd);
 	const s8 WheelSign = SignOf(WheelAngle);
@@ -1389,13 +1425,7 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 	// Small passive wrist twist for the hand that stays on the rim (the one
 	// that is not regripping). It starts only after the configured wheel
 	// angle and grows to the full value at full lock.
-	const float TwistStartRad = deg2rad(SteerTwistStart);
-	float TwistScale = 0.f;
-	if (fabsf(SteerTwist) > 0.f && AbsWheelAngle > TwistStartRad && PI > TwistStartRad)
-	{
-		TwistScale = std::clamp((AbsWheelAngle - TwistStartRad) / (PI - TwistStartRad), 0.f, 1.f);
-	}
-
+	const float TwistScale = GetSteerTwistScale(WheelAngle);
 	const float TwistAngle = -WheelSign * deg2rad(SteerTwist) * TwistScale;
 	const u8 UpperHand = (ActiveHand != HandNone) ? u8(3 - ActiveHand) : u8(3 - GetLowerHand(WheelAngle));
 	const float LeftTwist = (UpperHand == HandLeft) ? TwistAngle : 0.f;
@@ -1481,7 +1511,7 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 		GearWheelTarget.mul_43(Xform, FinalGearLocal);
 	}
 
-	const auto Solve = [this, &HandsInverse](const u16* Chain, u16 Clavicle, const Fmatrix& TargetWorld, const Fvector& Elbow)
+	const auto Solve = [this, &HandsInverse](const u16* Chain, u16 Clavicle, const Fmatrix& TargetWorld, const Fvector& Elbow, float ForearmShare, float* ForearmTwistAngle)
 	{
 		Fmatrix Target;
 		Target.mul_43(HandsInverse, TargetWorld);
@@ -1523,7 +1553,7 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 			CCameraRig::TransformBone(Kinematics, ShiftBone, Shift);
 		}
 
-		CCameraRig::SolveLimb(Kinematics, Chain, Target, 1.f, Elbow);
+		CCameraRig::SolveLimb(Kinematics, Chain, Target, 1.f, Elbow, ForearmShare, ForearmTwistAngle);
 	};
 
 	Fvector LeftPole = LeftElbow;
@@ -1541,8 +1571,10 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 		}
 	}
 
-	Solve(LeftIK, LeftClavicle, LeftTarget, LeftPole);
-	Solve(RightIK, RightClavicle, RightTarget, RightPole);
+	// The forearm share applies to every hand target: steering twist, regrip
+	// and the gear lever all use the same distribution.
+	Solve(LeftIK, LeftClavicle, LeftTarget, LeftPole, ForearmTwistShare, &LeftForearmTwistAngle);
+	Solve(RightIK, RightClavicle, RightTarget, RightPole, ForearmTwistShare, &RightForearmTwistAngle);
 
 	// Store the selected hand's actual solved transform, not only the requested
 	// target: if the arm could not reach the target, the next gear blend must
@@ -1620,7 +1652,7 @@ void CCarDriverHands::Update(const SFrameParams& Params)
 	const float WheelAngle = Params.SteerAngle * (SteerFactored ? SteerFactor * rs_car_steer_factor : 1.f);
 	UpdateGearState(Params.CarSection, Params.TransmissionSwitching, Params.ReverseSwitching, Params.TransmissionSwitchEnd, Dt);
 	UpdateRegrip(WheelAngle, Params.CarSection);
-	UpdateFingerStates(Dt);
+	UpdateFingerStates(Dt, WheelAngle);
 	ApplyFingerBend();
 	SolveArms(WheelWorld, GearWorld, WheelAngle, HandsInverse);
 

@@ -86,11 +86,12 @@ private:
 
 	static s8 SignOf(float Value);
 	u8 GetLowerHand(float WheelAngle) const;
+	float GetSteerTwistScale(float WheelAngle) const;
 	void ReadConfig(const char* Section);
 	void SetupFingers();
 	void BuildFingerAxes();
 	void ResetStates();
-	void UpdateFingerStates(float Dt);
+	void UpdateFingerStates(float Dt, float WheelAngle);
 	void UpdateGearState(const char* CarSection, bool Switching, bool ReverseSwitching, float SwitchEnd, float Dt);
 	void ApplyBindPose();
 	void ApplyFingerBend();
@@ -143,6 +144,9 @@ private:
 	float RegripOverRadial = 0.04f;
 	float SteerTwist = 0.f;
 	float SteerTwistStart = 90.f;
+	// Share of the hand twist applied to the forearm; the rest stays in the
+	// hand. 0 = hand only, 1 = forearm only.
+	float ForearmTwistShare = 0.5f;
 	Fvector LeftSteerTwistAxis = {0.f, 0.f, 1.f};
 	Fvector RightSteerTwistAxis = {0.f, 0.f, 1.f};
 	bool LeftSteerTwistAxisExplicit = false;
@@ -153,8 +157,9 @@ private:
 	bool RegripDebug = false;
 	u16 LeftThumbRoot = BI_NONE;
 	u16 RightThumbRoot = BI_NONE;
-	// Finger bend angles: on the wheel, off the wheel during a regrip, and on
-	// the gear lever. The gear angle defaults to the grip angle when omitted.
+	// Finger bend angles: on the wheel, off the wheel during a regrip or at
+	// full steering twist, and on the gear lever. The gear angle defaults to
+	// the grip angle when omitted.
 	float FingerAngles[FingerGroupCount] = {};
 	float FingerAirAngles[FingerGroupCount] = {};
 	float FingerGearAngles[FingerGroupCount] = {};
@@ -186,6 +191,10 @@ private:
 	xr_vector<Fvector> FingerBoneAxis;
 	SHandState LeftState;
 	SHandState RightState;
+	// Unwrapped forearm twist angles. They keep the chosen rotation side
+	// when the hand twist passes 180 degrees.
+	float LeftForearmTwistAngle = 0.f;
+	float RightForearmTwistAngle = 0.f;
 	SFingerBend FingerState[2][FingerGroupCount];
 	float Progress = 0.f;
 	u32 CarBonesFrame = 0;
