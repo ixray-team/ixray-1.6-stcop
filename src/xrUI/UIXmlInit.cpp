@@ -718,16 +718,62 @@ bool CUIXmlInit::InitItemStateDisplay(CUIXml& xml_doc, const char* path, int ind
 	XML_NODE* pathNode = xml_doc.NavigateToNode(path, index);
 	XML_NODE* storedRoot = xml_doc.GetLocalRoot();
 	bool hasPercentDisplay = false;
+	bool HasIndicatorDisplay = false;
 	if (pathNode)
 	{
 		xml_doc.SetLocalRoot(pathNode);
 		hasPercentDisplay = (xml_doc.NavigateToNode("percent_display", 0) != nullptr);
+		HasIndicatorDisplay = (xml_doc.NavigateToNode("indicator_display", 0) != nullptr);
 		xml_doc.SetLocalRoot(storedRoot);
 	}
 
+	const auto ReadStateColors = [&]()
+	{
+		string256 ColorPath;
+		xr_strconcat(ColorPath, path, ":min_color");
+		if (!xml_doc.NavigateToNode(ColorPath, index))
+		{
+			return;
+		}
+
+		pWnd->_useTextColor = true;
+		pWnd->_minTextColor.set(GetColor(xml_doc, ColorPath, index, 0xFFFFFFFF));
+
+		xr_strconcat(ColorPath, path, ":middle_color");
+		if (xml_doc.NavigateToNode(ColorPath, index))
+		{
+			pWnd->_useMiddleTextColor = true;
+			pWnd->_middleTextColor.set(GetColor(xml_doc, ColorPath, index, 0xFFFFFFFF));
+		}
+
+		xr_strconcat(ColorPath, path, ":max_color");
+		pWnd->_maxTextColor.set(GetColor(xml_doc, ColorPath, index, 0xFFFFFFFF));
+	};
+
 	xr_strconcat(buf, path, ":percent_display");
 
-	if (hasPercentDisplay)
+	if (HasIndicatorDisplay)
+	{
+		pWnd->_mode = CUIItemStateDisplay::EDisplayMode::Indicator;
+
+		string256 DisplayPath;
+		xr_strconcat(DisplayPath, path, ":indicator_display");
+		pWnd->IndicatorShowBelow = xml_doc.ReadAttribFlt(DisplayPath, index, "show_below", 2.0f);
+
+		string256 IconPath;
+		xr_strconcat(IconPath, DisplayPath, ":icon");
+		if (xml_doc.NavigateToNode(IconPath, index))
+		{
+			pWnd->Indicator = new CUIStatic();
+			pWnd->Indicator->SetAutoDelete(true);
+			pWnd->AttachChild(pWnd->Indicator);
+			InitStatic(xml_doc, IconPath, index, pWnd->Indicator);
+		}
+
+		ReadStateColors();
+		pWnd->SetState(initialPos);
+	}
+	else if (hasPercentDisplay)
 	{
 		pWnd->_mode = CUIItemStateDisplay::EDisplayMode::Percent;
 
@@ -831,26 +877,7 @@ bool CUIXmlInit::InitItemStateDisplay(CUIXml& xml_doc, const char* path, int ind
 			}
 		}
 
-		xr_strconcat(subPath, path, ":min_color");
-		if (xml_doc.NavigateToNode(subPath, index))
-		{
-			pWnd->_useTextColor = true;
-			u32 color = GetColor(xml_doc, subPath, index, 0xFFFFFFFF);
-			pWnd->_minTextColor.set(color);
-
-			xr_strconcat(subPath, path, ":middle_color");
-			if (xml_doc.NavigateToNode(subPath, index))
-			{
-				pWnd->_useMiddleTextColor = true;
-				color = GetColor(xml_doc, subPath, index, 0xFFFFFFFF);
-				pWnd->_middleTextColor.set(color);
-			}
-
-			xr_strconcat(subPath, path, ":max_color");
-			color = GetColor(xml_doc, subPath, index, 0xFFFFFFFF);
-			pWnd->_maxTextColor.set(color);
-		}
-
+		ReadStateColors();
 		pWnd->SetState(initialPos);
 	}
 	else
