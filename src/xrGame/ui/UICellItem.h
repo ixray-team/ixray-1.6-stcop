@@ -30,6 +30,8 @@ private:
 	typedef		CUI3dStatic	inherited;
 protected:
 	xr_vector<CUICellItem*> m_childs;
+	int ExtraGridWidth = 0;
+	friend class CUIDragDropListEx;
 
 	CUIDragDropListEx*		m_pParentList;
 	u32						m_ownerContentGeneration;
@@ -76,7 +78,8 @@ public:
 				CUICellItem* Child					(u32 idx)				{return m_childs[idx];};
 				bool		HasChild				(CUICellItem* item);
 	virtual		bool		EqualTo					(CUICellItem* itm);
-	IC const	Ivector2&	GetGridSize				()						{return m_grid_size;}; //size in grid
+	Ivector2 GetGridSize() const { return {m_grid_size.x + ExtraGridWidth, m_grid_size.y}; }
+	const Ivector2& GetBaseGridSize() const { return m_grid_size; }
 	void SetGridSize(const Ivector2& Size);
 	IC			void		SetAccelerator			(int dik)				{m_accelerator=dik;};
 	IC			int			GetAccelerator			()		const			{return m_accelerator;};

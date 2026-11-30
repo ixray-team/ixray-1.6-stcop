@@ -666,6 +666,7 @@ void CUICellItem::SetGridSize(const Ivector2& Size)
 	TextureRect.y2 = TextureRect.y1 + TextureRect.height() * Size.y / m_grid_size.y;
 	SetTextureRect(TextureRect);
 	m_grid_size = Size;
+	ExtraGridWidth = 0;
 	for (CUICellItem* Child : m_childs)
 	{
 		Child->SetGridSize(Size);
@@ -811,7 +812,8 @@ void CUICellItem::UpdateConditionProgressBar()
 
 bool CUICellItem::EqualTo(CUICellItem* itm)
 {
-	return (m_grid_size.x==itm->GetGridSize().x) && (m_grid_size.y==itm->GetGridSize().y);
+	const Ivector2& Size = itm->GetBaseGridSize();
+	return m_grid_size.x == Size.x && m_grid_size.y == Size.y;
 }
 
 u32 CUICellItem::ChildsCount()

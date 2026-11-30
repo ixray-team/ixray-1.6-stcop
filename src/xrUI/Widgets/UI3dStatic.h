@@ -33,6 +33,8 @@ public:
 
 	void SetScaleFactor(float fScale) { fScaleFactor = fScale; }
 	void SetIconOffset(const Fvector2& Offset) { IconOffset = Offset; }
+	void SetIconAlignLeft(bool Enabled) { AlignIconLeft = Enabled; }
+	void SetIconUseGeometryBounds(bool Enabled) { UseGeometryBounds = Enabled; }
 	void SetViewportAspect(float Aspect)
 	{
 		fViewportAspect = Aspect;
@@ -47,8 +49,8 @@ public:
 	void SetBonesVisible(IKinematics* pVisual);
 
 protected:
-	static void GetRealBoundBox(IKinematics* m_model, Fmatrix& xform, Fbox& bbox);
-	void FromScreenToItem(int x_screen, int y_screen, float& x_item, float& y_item);
+	static Fbox GetModelBounds(IRenderVisual& Visual, const Fmatrix& Rotation, bool IncludeBonesWithoutShapes = false);
+	Fvector2 GetIconViewportSize(const Fvector2& Size) const;
 
 	IRenderVisual* pCurrentVisual = nullptr;
 	bool IsCachedIcon = false;
@@ -63,4 +65,6 @@ protected:
 	Fmatrix mView, mInvView, mProject, mRotate;
 	float fScaleFactor;
 	Fvector2 IconOffset{};
+	bool AlignIconLeft = false;
+	bool UseGeometryBounds = false;
 };

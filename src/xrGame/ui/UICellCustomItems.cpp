@@ -5,7 +5,9 @@
 #include "UIDragDropListEx.h"
 #include "../../xrUI/Widgets/UIProgressBar.h"
 #include "../../xrUI/Widgets/UI3dStatic.h"
+#include "../../xrUI/UI3dIconCache.h"
 #include "../../xrUI/UIVectorBinding.h"
+#include "../Weapons/WeaponBoneVisibility.h"
 
 using namespace InventoryUtilities;
 
@@ -238,6 +240,8 @@ void CUIAmmoCellItem::UpdateItemText()
 CUIWeaponCellItem::CUIWeaponCellItem(CWeapon* itm)
 :inherited(itm)
 {
+	SetIconUseGeometryBounds(true);
+
 	m_addons[eSilencer]		= nullptr;
 	m_addons[eScope]		= nullptr;
 	m_addons[eLauncher]		= nullptr;
@@ -348,6 +352,71 @@ void CUIWeaponCellItem::Draw()
 		m_upgrade->Draw();
 };
 
+void CUIWeaponCellItem::UpdateIconGridWidth(const shared_str& VisualName)
+{
+	if (!IsOwnerListValid())
+	{
+		return;
+	}
+
+	const Fvector Rotation = GetXYZ();
+	const bool RotationChanged = !Rotation.similar(SizedRotation);
+	if (RotationChanged || SizedVisual != VisualName || SizedBones != IconBones)
+	{
+		const bool MeasureBase = RotationChanged || !SizedVisual;
+		SizedRotation = Rotation;
+		SizedVisual = VisualName;
+		SizedBones = IconBones;
+		IconSize.set(0.0f, 0.0f);
+
+		if (auto* Visual = GetVisual())
+		{
+			if (MeasureBase)
+			{
+				const char* Section = object()->cNameSect().c_str();
+				const shared_str BaseVisualName = READ_IF_EXISTS(pSettings, r_string, Section, "3d_static_visual_name",
+					WeaponBoneVisibility::ReadString(Section, "visual"));
+				auto& Cache = UI3dIconCache::Instance();
+				auto Release = [&Cache](IRenderVisual* Model) { Cache.Release(Model); };
+				std::unique_ptr<IRenderVisual, decltype(Release)> BaseVisual(Cache.Acquire(BaseVisualName), Release);
+				BaseIconSize.set(0.0f, 0.0f);
+				if (BaseVisual)
+				{
+					const auto DefaultUpgrades = WeaponBoneVisibility::GetDefaultUpgradeSections(Section);
+					WeaponBoneVisibility::ConfigureDefault(*BaseVisual->dcast_PKinematics(), Section, DefaultUpgrades);
+					const Fbox Bounds = GetModelBounds(*BaseVisual, mRotate, true);
+					BaseIconSize.set(Bounds.max.x - Bounds.min.x, Bounds.max.y - Bounds.min.y);
+				}
+			}
+			const Fbox Bounds = GetModelBounds(*Visual, mRotate, true);
+			IconSize.set(Bounds.max.x - Bounds.min.x, Bounds.max.y - Bounds.min.y);
+		}
+	}
+
+	auto* List = OwnerList();
+	const Ivector2& GridSize = GetBaseGridSize();
+	const Ivector2& CellSize = List->CellSize();
+	const bool Vertical = List->GetVerticalPlacement();
+	const Fvector2 CellViewport = GetIconViewportSize({float(Vertical ? CellSize.y : CellSize.x), float(CellSize.y)});
+	const float Along = Vertical ? CellViewport.y : CellViewport.x;
+	const float Across = Vertical ? CellViewport.x : CellViewport.y;
+	const float BaseLength = Vertical ? BaseIconSize.y : BaseIconSize.x;
+	const float BaseHeight = Vertical ? BaseIconSize.x : BaseIconSize.y;
+	const float Length = Vertical ? IconSize.y : IconSize.x;
+	const float Height = Vertical ? IconSize.x : IconSize.y;
+
+	float WidthInCells = float(GridSize.x);
+	if (Along > 0.0f && BaseLength > EPS_S && Length > BaseLength)
+	{
+		// Keep the base model's scale, up to the scale permitted by the fixed cross-axis size.
+		const float BaseScale = Along * GridSize.x / BaseLength;
+		const float CrossSize = std::max(BaseHeight, Height);
+		const float Scale = CrossSize > EPS_S ? std::min(BaseScale, Across * GridSize.y / CrossSize) : BaseScale;
+		WidthInCells = Length * Scale / Along;
+	}
+	List->UpdateItemIconWidth(this, WidthInCells);
+}
+
 void CUIWeaponCellItem::Update()
 {
 	bool b						= Heading();
@@ -436,9 +505,15 @@ void CUIWeaponCellItem::Update()
 
 			if (enable3DIcons)
 			{
-				SetIconVisual(pItem->GetIconVisualName());
+				const shared_str VisualName = pItem->GetIconVisualName();
+				SetIconVisual(VisualName);
+				SetBonesVisible(pItem->object().Visual()->dcast_PKinematics());
+				UpdateIconGridWidth(VisualName);
 			}
-			SetBonesVisible(pItem->object().Visual()->dcast_PKinematics());
+			else
+			{
+				SetBonesVisible(pItem->object().Visual()->dcast_PKinematics());
+			}
 		}
 	}
 }
@@ -462,6 +537,8 @@ void CUIWeaponCellItem::SetTextureColor( u32 color )
 
 void CUIWeaponCellItem::OnAfterChild(CUIDragDropListEx* parent_list)
 {
+	SetIconAlignLeft(!parent_list->GetVerticalPlacement());
+
 	if(is_silencer() && GetIcon(eSilencer))
 	{
 		InitAddon(GetIcon(eSilencer), *object()->GetSilencerName(), m_addon_offset[eSilencer], parent_list->GetVerticalPlacement());
@@ -562,6 +639,12 @@ void CUIWeaponCellItem::InitAddon(CUIStatic* s, const char* section, Fvector2 ad
 CUIDragItem* CUIWeaponCellItem::CreateDragItem()
 {
 	CUIDragItem* i		= inherited::CreateDragItem();
+	if (!i)
+	{
+		return nullptr;
+	}
+	i->wnd()->SetIconAlignLeft(true);
+	i->wnd()->SetIconUseGeometryBounds(true);
 	CUIStatic* s		= nullptr;
 
 	if(GetIcon(eSilencer))

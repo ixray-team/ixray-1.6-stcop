@@ -386,7 +386,7 @@ namespace
 				{
 					continue;
 				}
-				const Ivector2 PreviousSize = Cell->GetGridSize();
+				const Ivector2 PreviousSize = Cell->GetBaseGridSize();
 				if (!List->TryResizeItem(Cell, GridSize))
 				{
 					for (auto It = Resized.rbegin(); It != Resized.rend(); ++It)

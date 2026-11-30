@@ -68,22 +68,13 @@ void CUI3dStatic::SetBonesVisible(IKinematics* pVisual)
 	}
 }
 
-void CUI3dStatic::FromScreenToItem(int x, int y, float& x_item, float& y_item)
+Fvector2 CUI3dStatic::GetIconViewportSize(const Fvector2& Size) const
 {
-	float halfwidth = UI_BASE_WIDTH * 0.5f;
-	float halfheight = UI_BASE_HEIGHT * 0.5f;
-
-	float size_y = fViewportSize;
-	float size_x = size_y / fViewportAspect;
-
-	float r_pt = float(x - halfwidth) * size_x / (float)halfwidth;
-	float u_pt = float(halfheight - y) * size_y / (float)halfheight;
-
-	x_item = r_pt * fViewportDist / fViewportNear;
-	y_item = u_pt * fViewportDist / fViewportNear;
+	const float ViewHeight = 2.0f * fViewportSize * fViewportDist / fViewportNear;
+	return {ViewHeight * Size.x / (UI_BASE_WIDTH * fViewportAspect), ViewHeight * Size.y / UI_BASE_HEIGHT};
 }
 
-void CUI3dStatic::GetRealBoundBox(IKinematics* m_model, Fmatrix& xform, Fbox& bbox)
+static void GetRealBoundBox(IKinematics* m_model, const Fmatrix& xform, Fbox& bbox, bool IncludeBonesWithoutShapes)
 {
 	Fmatrix Mbox { }, X { };
 	Fvector P { }, A { }, S { };
@@ -98,17 +89,17 @@ void CUI3dStatic::GetRealBoundBox(IKinematics* m_model, Fmatrix& xform, Fbox& bb
 		auto& BiData = m_model->LL_GetData(BoneID);
 		auto& Shape = BiData.shape;
 
-		if (SBoneShape::stNone == Shape.type)
+		if (Shape.type == SBoneShape::stNone || !Shape.Valid())
 		{
-			continue;
+			const auto& Bounds = BiData.obb;
+			if (!IncludeBonesWithoutShapes || Bounds.m_halfsize.square_magnitude() <= EPS_S)
+			{
+				continue;
+			}
+			Bounds.xform_get(Mbox);
+			S = Bounds.m_halfsize;
 		}
-
-		if (!Shape.Valid())
-		{
-			continue;
-		}
-
-		if (Shape.type == Shape.stBox)
+		else if (Shape.type == Shape.stBox)
 		{
 			Shape.box.xform_get(Mbox);
 			S = Shape.box.m_halfsize;
@@ -148,6 +139,23 @@ void CUI3dStatic::GetRealBoundBox(IKinematics* m_model, Fmatrix& xform, Fbox& bb
 	}
 }
 
+Fbox CUI3dStatic::GetModelBounds(IRenderVisual& Visual, const Fmatrix& Rotation, bool IncludeBonesWithoutShapes)
+{
+	auto* Model = Visual.dcast_PKinematics();
+	Model->CalculateBones_Invalidate();
+	Model->CalculateBones(true);
+
+	Fbox Bounds;
+	Bounds.invalidate();
+	GetRealBoundBox(Model, Rotation, Bounds, IncludeBonesWithoutShapes);
+	if (!Bounds.is_valid())
+	{
+		Bounds = Visual.getVisData().box;
+		Bounds.xform(Rotation);
+	}
+	return Bounds;
+}
+
 void CUI3dStatic::Draw()
 {
 	ApplyIconBones();
@@ -161,25 +169,8 @@ void CUI3dStatic::Draw()
 			return;
 		}
 
-		pCurrentVisual->dcast_PKinematics()->CalculateBones_Invalidate();
-		pCurrentVisual->dcast_PKinematics()->CalculateBones(true);
-
-		float x1, y1, x2, y2;
-
-		FromScreenToItem(rect.left, rect.top, x1, y1);
-		FromScreenToItem(rect.right, rect.bottom, x2, y2);
-
-		Fvector2 normal_size; normal_size.set(x2 - x1, y1 - y2);
-
-		Fbox mBox; mBox.invalidate();
-
-		GetRealBoundBox(pCurrentVisual->dcast_PKinematics(), mRotate, mBox);
-
-		if (!mBox.is_valid())
-		{
-			mBox = pCurrentVisual->getVisData().box;
-			mBox.xform(mRotate);
-		}
+		const Fvector2 ViewportSize = GetIconViewportSize(GetWndSize());
+		const Fbox mBox = GetModelBounds(*pCurrentVisual, mRotate, UseGeometryBounds);
 
 		Fmatrix translate_matrix = Fidentity;
 
@@ -192,21 +183,26 @@ void CUI3dStatic::Draw()
 		matrix.mulA_44(translate_matrix);
 
 		Fvector2 item_size; item_size.set(mBox.max.x - mBox.min.x, mBox.max.y - mBox.min.y);
-		normal_size.div(item_size);
-
-		float scale = 0.95f * std::min(std::abs(normal_size.x), std::abs(normal_size.y)) * fScaleFactor;
+		constexpr float FitRatio = 0.95f;
+		float scale = FitRatio * std::min(std::abs(ViewportSize.x / item_size.x), std::abs(ViewportSize.y / item_size.y)) * fScaleFactor;
 
 		static Fmatrix scale_matrix;
 
 		scale_matrix.scale(scale, scale, scale);
 		matrix.mulA_44(scale_matrix);
 
-		float right_item_offset, up_item_offset;
-
-		FromScreenToItem(rect.left + GetWidth() * (0.5f + IconOffset.x), rect.top + GetHeight() * (0.5f + IconOffset.y), right_item_offset, up_item_offset);
+		Fvector2 Position = GetIconViewportSize({
+			rect.left + GetWidth() * (0.5f + IconOffset.x) - UI_BASE_WIDTH * 0.5f,
+			UI_BASE_HEIGHT * 0.5f - (rect.top + GetHeight() * (0.5f + IconOffset.y))
+		});
+		if (AlignIconLeft)
+		{
+			const float FreeWidth = FitRatio * ViewportSize.x - std::abs(item_size.x * scale);
+			Position.x -= 0.5f * std::max(FreeWidth, 0.0f);
+		}
 
 		translate_matrix.identity();
-		translate_matrix.translate(right_item_offset, up_item_offset, fViewportDist);
+		translate_matrix.translate(Position.x, Position.y, fViewportDist);
 
 		matrix.mulA_44(translate_matrix);
 		matrix.mulA_44(mInvView);

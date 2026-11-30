@@ -43,6 +43,13 @@ public:
 class CUIWeaponCellItem final :public CUIInventoryCellItem
 {
 	typedef  CUIInventoryCellItem	inherited;
+	shared_str SizedVisual;
+	VisMask SizedBones;
+	Fvector SizedRotation{};
+	Fvector2 BaseIconSize{};
+	Fvector2 IconSize{};
+	void UpdateIconGridWidth(const shared_str& VisualName);
+
 public:
 	enum eAddonType{	eSilencer=0, eScope, eLauncher, eMaxAddon};
 protected:
