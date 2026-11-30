@@ -568,7 +568,10 @@ CRenderTarget::CRenderTarget()
 	rt_ui_color.create(r2_RT_ui_color, get_target_width() * 2.0f, get_target_height() * 2.0f, ERHI_FORMAT::R16G16B16A16_FLOAT);
 
 	init_fsr();
-	init_dlss();
+	if (ps_r_scale_mode == 2)
+	{
+		init_dlss();
+	}
 	init_xess();
 
 	// Scale

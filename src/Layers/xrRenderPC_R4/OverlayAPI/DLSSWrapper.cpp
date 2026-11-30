@@ -141,6 +141,11 @@ bool DLSSWrapper::GetRenderScale(float& RenderScale)
 	}
 
 	u32 PresetID = GetOptimalPresetForScale(ps_render_scale);
+	if (PresetID == 0)
+	{
+		RenderScale = 1.0f;
+		return true;
+	}
 
 	NVSDK_NGX_PerfQuality_Value PerfQualityValue = NVSDK_NGX_PerfQuality_Value_DLAA;
 
@@ -268,7 +273,7 @@ void DLSSWrapper::Resize(const ContextParameters& Parameters)
 	if (Result != NVSDK_NGX_Result_Success)
 	{
 		Msg("! NGX_D3D11_CREATE_DLSS_EXT not valid. Need use FSR");
-		Created = false;
+		Handle = nullptr;
 		return;
 	}
 
@@ -305,7 +310,7 @@ void DLSSWrapper::Destroy()
 
 bool DLSSWrapper::Draw(const DrawParameters& params)
 {
-	if(!Created)
+	if (!Created || !Handle)
 	{
 		Msg("! DLSSWrapper not created. Need use FSR");
 		return false;
