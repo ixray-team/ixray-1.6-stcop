@@ -140,6 +140,22 @@ void CCar::SDoor::Init()
 	inv_car_form.invert();
 	closed_door_form_in_object.mul(inv_car_form, door_transform);
 
+	// Closed doors are deactivated and pinned by ClosedBoneCallback. Store
+	// the closed pose relative to the door's parent element so the visual
+	// follows a movable body joint instead of the car root.
+	if (CPhysicsElement* Parent = joint->PFirst_element())
+	{
+		Fmatrix parent_transform;
+		Parent->InterpolateGlobalTransform(&parent_transform);
+		Fmatrix inv_parent_form;
+		inv_parent_form.invert(parent_transform);
+		closed_door_form_in_parent.mul(inv_parent_form, door_transform);
+	}
+	else
+	{
+		closed_door_form_in_parent.set(closed_door_form_in_object);
+	}
+
 	{
 		Fvector WorldAxis;
 		joint->GetAxisDirDynamic(0, WorldAxis);
@@ -678,8 +694,23 @@ void CCar::SDoor::ClosingToClosed(bool obuser)
 void CCar::SDoor::ClosedBoneCallback(CBoneInstance* B)
 {
 	SDoor* Door = static_cast<SDoor*>(B->callback_param());
-	if (Door == nullptr)
+	if (Door == nullptr || Door->pcar == nullptr)
 		return;
+
+	if (CPhysicsElement* Parent = Door->joint != nullptr ? Door->joint->PFirst_element() : nullptr)
+	{
+		Fmatrix parent_world;
+		Parent->InterpolateGlobalTransform(&parent_world);
+
+		Fmatrix door_world;
+		door_world.mul_43(parent_world, Door->closed_door_form_in_parent);
+
+		Fmatrix inv_car = Door->pcar->XFORM();
+		inv_car.invert();
+		B->mTransform.mul_43(inv_car, door_world);
+		return;
+	}
+
 	B->mTransform.set(Door->closed_door_form_in_object);
 }
 
