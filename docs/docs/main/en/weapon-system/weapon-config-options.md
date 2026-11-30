@@ -153,8 +153,8 @@ These keys belong in the item section. For a flashlight, set `torch_installed` a
 | `laser_installed` | `bool` | With `true`, the weapon loader creates the laser component. |
 | `laserdot_attach_bone`, `laser_spot_texture` | `string / required` | Light bone and spot texture. |
 | `laser_light_distance` | `float / 15` | Light source range. |
-| `laser_wrok_distance` | `float / 0.5 × laser_light_distance` | Distance beyond which the light source shifts along the ray. The engine looks up the exact spelling `wrok`. |
-| `laser_max_distance` | `float / laser_wrok_distance` | Ray intersection query range. |
+| `laser_work_distance` | `float / 0.5 × laser_light_distance` | Distance beyond which the light source shifts along the ray. The engine also accepts the historical spelling `laser_wrok_distance`. |
+| `laser_max_distance` | `float / laser_work_distance` | Ray intersection query range. |
 | `laser_light_color` | `RGBA / 1, 0, 0, 0` | Light source color. |
 | `laser_render_shadow` | `bool / true` | Enables shadows. |
 | `laser_spot_angle` | `vector2 / 2, 5` | Initial and final cone angles in degrees. In HUD rendering the angle varies between the working and maximum distances. |
@@ -164,7 +164,7 @@ These keys belong in the item section. For a flashlight, set `torch_installed` a
 | `laser_ray_bones` | `list` | Comma-separated list of beam-effect bones. |
 | `laser_breaking_params`, `laser_problems_level` | `vector / -1, -1, 0; float / 0` | Condition thresholds and initial interference probability, plus a separate interference level. |
 
-To tune an existing laser, change just the distances. For example, `laser_wrok_distance = 10` and `laser_max_distance = 20` set the range from the start of the light shift to the ray limit.
+To tune an existing laser, change just the distances. For example, `laser_work_distance = 10` and `laser_max_distance = 20` set the range from the start of the light shift to the ray limit.
 
 ## Rotational inertia and idle inspection
 

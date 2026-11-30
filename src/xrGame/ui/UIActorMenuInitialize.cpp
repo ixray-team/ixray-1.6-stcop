@@ -155,7 +155,7 @@ void CUIActorMenu::Construct()
 
 	int counter = 1;
 
-	if (m_ArtefactSlotsHighlight[0])
+	if (m_ArtefactSlotsCount > 0 && uiXml.NavigateToNode("artefact_slot_highlight"))
 	{
 		for (u8 i = 0; i < rows; ++i)
 		{

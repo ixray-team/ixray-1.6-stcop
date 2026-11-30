@@ -11,8 +11,11 @@ CMMSound::~CMMSound()
 }
 
 void CMMSound::Init(CUIXml& xml_doc, const char* path){
-	string256 _path;	
-	m_bRandom = xml_doc.ReadAttribInt(path, 0, "random")? true : false;
+	string256 _path;
+	music_Stop();
+	m_play_list.clear();
+	NextTrack = 0;
+	m_bRandom = xml_doc.ReadAttribInt(path, 0, "random") != 0;
 
 	int nodes_num	= xml_doc.GetNodesNum(path, 0, "menu_music");
 
@@ -64,7 +67,10 @@ void CMMSound::music_Play()
 	if (m_play_list.empty())
 		return;
 
-	int i = Random.randI(m_play_list.size());
+	music_Stop();
+	const u32 TrackCount = static_cast<u32>(m_play_list.size());
+	const u32 i = m_bRandom ? Random.randI(TrackCount) : NextTrack;
+	NextTrack = (i + 1) % TrackCount;
 
 	string_path		_path;
 	xr_strconcat(_path, m_play_list[i].c_str(), ".ogg");
@@ -107,9 +113,9 @@ void CMMSound::music_Update()
 
 void CMMSound::music_Stop()
 {
-	m_music_l.stop();
-	m_music_r.stop();
-	m_music_stereo.stop();
+	m_music_l.destroy();
+	m_music_r.destroy();
+	m_music_stereo.destroy();
 }
 
 void CMMSound::all_Stop(){

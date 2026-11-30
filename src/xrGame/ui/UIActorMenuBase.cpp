@@ -126,10 +126,13 @@ void CUIActorMenuBase::InitSlots(CUIXml& uiXml)
 
 	XML_NODE* stored_root = uiXml.GetLocalRoot();
 	XML_NODE* node = uiXml.NavigateToNode("inventory_slot_wnd", 0);
-	uiXml.SetLocalRoot(node);
+	if (!node)
+	{
+		return;
+	}
 
-	u8 slot_count = uiXml.GetNodesNum(node, "slot");
-	for (u8 i = 1; i <= slot_count; ++i)
+	const int SlotCount = std::min(uiXml.GetNodesNum(node, "slot"), static_cast<int>(LAST_SLOT));
+	for (int i = 1; i <= SlotCount; ++i)
 	{
 		uiXml.SetLocalRoot(node);
 		XML_NODE* slot_node = uiXml.NavigateToNode("slot", i - 1);

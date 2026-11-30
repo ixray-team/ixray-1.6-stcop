@@ -89,7 +89,7 @@ void CExplosive::Load(const char* section)
 
 void CExplosive::Load(CInifile const *ini,const char* section)
 {
-	m_bDisableEffector = READ_IF_EXISTS(pSettings, r_bool, section, "disable_effector", false);
+	m_bDisableEffector = READ_IF_EXISTS(ini, r_bool, section, "disable_effector", false);
 	m_fBlastHit			= ini->r_float(section,"blast");
 	m_fBlastRadius		= ini->r_float(section,"blast_r");
 	m_fBlastHitImpulse	= ini->r_float(section,"blast_impulse");
@@ -138,12 +138,12 @@ void CExplosive::Load(CInifile const *ini,const char* section)
 
 	m_bDynamicParticles	 = READ_IF_EXISTS(ini, r_bool, section, "dynamic_explosion_particles", false);
 
-	m_bIsGasExplosive = READ_IF_EXISTS(pSettings, r_bool, section, "is_gas_explosive", false);
-	m_sBlastActorCallback = READ_IF_EXISTS(pSettings, r_string, section, "actor_blast_callback", "");
-	m_sBlastBeginActorCallback = READ_IF_EXISTS(pSettings, r_string, section, "actor_blast_begin_callback", "");
-	m_sBlastEndActorCallback = READ_IF_EXISTS(pSettings, r_string, section, "actor_blast_end_callback", "");
-	m_uBlastUpdateTime = READ_IF_EXISTS(pSettings, r_u32, section, "blast_update_time", 2000);
-	m_uParticlesUpdateTime = READ_IF_EXISTS(pSettings, r_u32, section, "particles_update_time", 500);
+	m_bIsGasExplosive = READ_IF_EXISTS(ini, r_bool, section, "is_gas_explosive", false);
+	m_sBlastActorCallback = READ_IF_EXISTS(ini, r_string, section, "actor_blast_callback", "");
+	m_sBlastBeginActorCallback = READ_IF_EXISTS(ini, r_string, section, "actor_blast_begin_callback", "");
+	m_sBlastEndActorCallback = READ_IF_EXISTS(ini, r_string, section, "actor_blast_end_callback", "");
+	m_uBlastUpdateTime = READ_IF_EXISTS(ini, r_u32, section, "blast_update_time", 2000);
+	m_uParticlesUpdateTime = READ_IF_EXISTS(ini, r_u32, section, "particles_update_time", 500);
 }
 
 void CExplosive::net_Destroy	()

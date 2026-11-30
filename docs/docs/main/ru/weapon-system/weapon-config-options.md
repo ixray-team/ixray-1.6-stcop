@@ -153,8 +153,8 @@ trigger_effect_time = 0.8
 | `laser_installed` | `bool` | При `true` загрузчик оружия создаёт компонент ЛЦУ. |
 | `laserdot_attach_bone`, `laser_spot_texture` | `string / required` | Кость источника и текстура пятна. |
 | `laser_light_distance` | `float / 15` | Дальность источника света. |
-| `laser_wrok_distance` | `float / 0.5 × laser_light_distance` | Расстояние, после которого источник смещается по лучу. Движок ищет именно `wrok`. |
-| `laser_max_distance` | `float / laser_wrok_distance` | Дальность запроса пересечения луча. |
+| `laser_work_distance` | `float / 0.5 × laser_light_distance` | Расстояние, после которого источник смещается по лучу. Движок также принимает историческое написание `laser_wrok_distance`. |
+| `laser_max_distance` | `float / laser_work_distance` | Дальность запроса пересечения луча. |
 | `laser_light_color` | `RGBA / 1, 0, 0, 0` | Цвет источника. |
 | `laser_render_shadow` | `bool / true` | Включает тени. |
 | `laser_spot_angle` | `vector2 / 2, 5` | Начальный и конечный углы конуса в градусах. В HUD угол меняется между рабочей и максимальной дистанцией. |
@@ -164,7 +164,7 @@ trigger_effect_time = 0.8
 | `laser_ray_bones` | `list` | Список костей эффекта луча через запятую. |
 | `laser_breaking_params`, `laser_problems_level` | `vector / -1, -1, 0; float / 0` | Пороги состояния и начальная вероятность помех, затем отдельный уровень помех. |
 
-Для настройки уже установленного ЛЦУ можно поменять только дальности. Например, `laser_wrok_distance = 10` и `laser_max_distance = 20` задают интервал от начала смещения источника до предела лучевого запроса.
+Для настройки уже установленного ЛЦУ можно поменять только дальности. Например, `laser_work_distance = 10` и `laser_max_distance = 20` задают интервал от начала смещения источника до предела лучевого запроса.
 
 ## Поворотная инерция и отключение анимации осмотра
 

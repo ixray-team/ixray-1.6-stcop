@@ -124,10 +124,9 @@ void CCharacterPhysicsSupport::in_Load(const char* section)
 {
 	m_character_shell_control.Load(section);
 	m_flags.set(fl_specific_bonce_demager, true);
-	if (pSettings->line_exist(section, "bonce_damage_factor"))
-		m_BonceDamageFactor = pSettings->r_float(section, "bonce_damage_factor_for_objects");
-	else
-		m_BonceDamageFactor = pSettings->r_float("collision_damage", "bonce_damage_factor_for_objects");
+	m_BonceDamageFactor = READ_IF_EXISTS(pSettings, r_float, section, "bonce_damage_factor",
+		READ_IF_EXISTS(pSettings, r_float, section, "bonce_damage_factor_for_objects",
+			pSettings->r_float("collision_damage", "bonce_damage_factor_for_objects")));
 
 	CPHDestroyable::Load(section);
 }

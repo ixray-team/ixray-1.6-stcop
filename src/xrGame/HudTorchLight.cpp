@@ -343,7 +343,7 @@ void THudLightLaser::NewTorchlight(const char* section)
 
 	LaserLightDist = READ_IF_EXISTS(pSettings, r_float, section, "laser_light_distance", 15.0f);
 
-	LaserWorkDist = READ_IF_EXISTS(pSettings, r_float, section, "laser_wrok_distance", LaserLightDist * 0.5f);
+	LaserWorkDist = READ_IF_EXISTS(pSettings, r_float, section, "laser_work_distance", LaserLightDist * 0.5f);
 	LaserMaxDist = READ_IF_EXISTS(pSettings, r_float, section, "laser_max_distance", LaserWorkDist);
 
 	LightColor = READ_IF_EXISTS(pSettings, r_fcolor, section, "laser_light_color", LightColor.set(1, 0, 0, 0));
