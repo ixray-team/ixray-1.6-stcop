@@ -21,6 +21,11 @@ class UI_API UIHint :
 private:
 	typedef CUIWindow	inherited;
 
+	void UpdateLayout(bool ResizeFrame);
+
+	float LayoutFontScale = 0.f;
+	float LayoutViewportWidthScale = 0.f;
+
 public:
 					UIHint		();
 	virtual			~UIHint		() {};

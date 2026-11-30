@@ -4,10 +4,11 @@
 #include "../../xrUI/UIXmlInit.h"
 #include "../map_location.h"
 #include "../map_spot.h"
-#include "../Actor.h"
+#include "../Level.h"
 #include "../GametaskManager.h"
 #include "../GameTask.h"
 #include "UIInventoryUtilities.h"
+#include "../../xrEngine/GameFont.h"
 #include "../../xrEngine/string_table.h"
 
 CUIStatic* init_static_field(CUIXml& uiXml, const char* path, const char* path2)
@@ -91,16 +92,10 @@ void CUIMapLocationHint::Draw_()
 	inherited::Draw			();
 }
 
-void CUIMapLocationHint::SetInfoStr(const char* text)
+void CUIMapLocationHint::SetInfoStr(const char* Text)
 {
-	SetInfoMode				(1);
-	CUIStatic* S			= m_info["simple_text"];
-	S->TextItemControl()->SetTextST			(text);
-	S->AdjustHeightToText	();
-	float new_w				= S->GetWndPos().x + S->GetWndSize().x + 20.0f;
-
-	float new_h				= std::max(64.0f, S->GetWndPos().y+S->GetWndSize().y+20.0f);
-	SetWndSize				(Fvector2().set(new_w, new_h));
+	SetInfoMode(1);
+	m_info["simple_text"]->TextItemControl()->SetTextST(Text);
 }
 
 void CUIMapLocationHint::SetInfoMSpot(CMapSpot* spot)
@@ -134,93 +129,83 @@ void CUIMapLocationHint::SetInfoTask(CGameTask* task)
 		S->SetTextureRect			(texture_rect);
 	}
 
-	S								= m_info["t_caption"];
-	S->TextItemControl()->SetTextST	(g_pStringTable->ParseStringFromScript(task->m_Title).c_str());
-	S->AdjustHeightToText			();
-	//float new_w						= S->GetWndPos().x + S->GetWndSize().x + 20.0f;
+	CUIStatic* Caption = m_info["t_caption"];
+	CUIStatic* Time = m_info["t_time"];
+	CUIStatic* TimeRemaining = m_info["t_time_rem"];
+	CUIStatic* Description = m_info["t_hint_text"];
+	Caption->TextItemControl()->SetTextST(g_pStringTable->ParseStringFromScript(task->m_Title).c_str());
+	Time->TextItemControl()->SetText(InventoryUtilities::GetTimeAndDateAsString(task->m_ReceiveTime).c_str());
+	Description->TextItemControl()->SetTextST(g_pStringTable->ParseStringFromScript(task->m_Description).c_str());
 
-	S					= m_info["t_time"];
-	S->TextItemControl()->SetText		( InventoryUtilities::GetTimeAndDateAsString( task->m_ReceiveTime ).c_str() );
-	
-	Fvector2 pos		= S->GetWndPos();
-	pos.y				= m_info["t_caption"]->GetWndPos().y + m_info["t_caption"]->GetWndSize().y + 7;
-	S->SetWndPos		(pos);
-
-	S					= m_info["t_time_rem"];
-	bool b_rem			= (task->m_ReceiveTime!=task->m_TimeToComplete);
-	S->Show				(b_rem);
-	if(b_rem)
+	const bool HasTimeLimit = task->m_ReceiveTime != task->m_TimeToComplete;
+	TimeRemaining->Show(HasTimeLimit);
+	if (HasTimeLimit)
 	{
-		string512		buff2;
-		xr_strconcat(buff2, g_pStringTable->translate("ui_st_time_remains").c_str(), " ", task->TimeRemainsText().c_str());
-		S->TextItemControl()->SetText		(buff2);
+		string512 TimeRemainingText;
+		xr_strconcat(TimeRemainingText, g_pStringTable->translate("ui_st_time_remains").c_str(), " ", task->TimeRemainsText().c_str());
+		TimeRemaining->TextItemControl()->SetText(TimeRemainingText);
 	}
-	pos				= S->GetWndPos();
-	pos.y			= m_info["t_time"]->GetWndPos().y + m_info["t_time"]->GetWndSize().y + 7;
-	S->SetWndPos	(pos);
 
-	S						= m_info["t_hint_text"];
-	S->TextItemControl()->SetTextST			(g_pStringTable->ParseStringFromScript(task->m_Description).c_str());
-	S->AdjustHeightToText	();
-	if ( b_rem )
-	{
-		S = m_info["t_time_rem"];
-	}
-	else
-	{
-		S = m_info["t_time"];
-	}
-	pos.x					= m_posx_icon;
-	pos.y					= S->GetWndPos().y + S->GetWndSize().y + 10;
-	m_info["t_hint_text"]->SetWndPos(pos);
-		
-	
-	if ( task->GetTaskType() == eTaskTypeStoryline || !Level().GameTaskManager()->IsMultipleTask())
-	{
-		m_info["t_icon"]->Show( true );
-		float w = m_info["t_time"]->GetWidth();
-
-		Fvector2 pos_ = m_info["t_icon"]->GetWndPos();
-		pos_.x = m_posx_icon;
-		m_info["t_icon"]->SetWndPos( pos_ );
-		
-		pos_	  = m_info["t_caption"]->GetWndPos();
-		pos_.x = m_posx_caption;
-		m_info["t_caption"]->SetWndPos( pos_ );
-		m_info["t_caption"]->SetWidth( w );
-
-		pos_   = m_info["t_time"]->GetWndPos();
-		pos_.x = m_posx_caption;
-		m_info["t_time"]->SetWndPos( pos_ );
-		
-		pos_   = m_info["t_time_rem"]->GetWndPos();
-		pos_.x = m_posx_caption;
-		m_info["t_time_rem"]->SetWndPos( pos_ );
-
-		pos_   = m_info["t_hint_text"]->GetWndPos();
-		pos_.y = std::max( pos_.y, m_info["t_icon"]->GetWndPos().y + m_info["t_icon"]->GetWndSize().y + 7 );
-		m_info["t_hint_text"]->SetWndPos( pos_ );
-	}
-	else if ( task->GetTaskType() == eTaskTypeAdditional && Level().GameTaskManager()->IsMultipleTask() )
-	{
-		m_info["t_icon"]->Show( false );
-		float w = m_info["t_hint_text"]->GetWidth();
-
-		Fvector2 pos_ = m_info["t_caption"]->GetWndPos();
-		pos_.x        = m_posx_icon;
-		m_info["t_caption"]->SetWndPos( pos_ );
-		m_info["t_caption"]->SetWidth( w );
-
-		pos_   = m_info["t_time"]->GetWndPos();
-		pos_.x = m_posx_icon;
-		m_info["t_time"]->SetWndPos( pos_ );
-
-		pos_   = m_info["t_time_rem"]->GetWndPos();
-		pos_.x = m_posx_icon;
-		m_info["t_time_rem"]->SetWndPos( pos_ );
-	}													   
-
-	pos.x = m_info["t_hint_text"]->GetWndPos().x + m_info["t_hint_text"]->GetWndSize().x + 20.0f;
-	pos.y = m_info["t_hint_text"]->GetWndPos().y + m_info["t_hint_text"]->GetWndSize().y + 20.0f;
-	SetWndSize( pos );
+	const bool ShowIcon = task->GetTaskType() != eTaskTypeAdditional || !Level().GameTaskManager()->IsMultipleTask();
+	S->Show(ShowIcon);
+	const float TextX = ShowIcon ? m_posx_caption : m_posx_icon;
+	Caption->SetWndPos(Fvector2().set(TextX, Caption->GetWndPos().y));
+	Caption->SetWidth(ShowIcon ? Time->GetWidth() : Description->GetWidth());
+	Time->SetWndPos(Fvector2().set(TextX, Time->GetWndPos().y));
+	TimeRemaining->SetWndPos(Fvector2().set(TextX, TimeRemaining->GetWndPos().y));
 }
+
+void CUIMapLocationHint::UpdateLayout()
+{
+	CUIStatic* SimpleText = m_info["simple_text"];
+	const bool IsSimple = SimpleText->IsShown();
+	Fvector2& LastMetrics = IsSimple ? SimpleTextMetrics : TaskTextMetrics;
+	Fvector2 Metrics = {g_current_font_scale.x, 1.f};
+	UI().ClientToScreenScaledWidth(Metrics.y);
+
+	// A cached line break also depends on the font and viewport scales.
+	const bool MetricsChanged = !fsimilar(LastMetrics.x, Metrics.x) || !fsimilar(LastMetrics.y, Metrics.y);
+	LastMetrics = Metrics;
+	const auto MeasureText = [MetricsChanged](CUIStatic& Text)
+	{
+		if (MetricsChanged)
+		{
+			Text.TextItemControl()->InvalidateLayout();
+		}
+		Text.AdjustHeightToText();
+	};
+
+	if (IsSimple)
+	{
+		MeasureText(*SimpleText);
+		SetWndSize(Fvector2().set(
+			SimpleText->GetWndPos().x + SimpleText->GetWidth() + 20.f,
+			std::max(64.f, SimpleText->GetWndPos().y + SimpleText->GetHeight() + 20.f)));
+		return;
+	}
+
+	CUIStatic* Icon = m_info["t_icon"];
+	CUIStatic* Caption = m_info["t_caption"];
+	CUIStatic* Time = m_info["t_time"];
+	CUIStatic* TimeRemaining = m_info["t_time_rem"];
+	CUIStatic* Description = m_info["t_hint_text"];
+	MeasureText(*Caption);
+	MeasureText(*Description);
+
+	const float TimeY = Caption->GetWndPos().y + Caption->GetHeight() + 7.f;
+	Time->SetWndPos(Fvector2().set(Time->GetWndPos().x, TimeY));
+	const float TimeRemainingY = TimeY + Time->GetHeight() + 7.f;
+	TimeRemaining->SetWndPos(Fvector2().set(TimeRemaining->GetWndPos().x, TimeRemainingY));
+
+	const CUIStatic* LastTime = TimeRemaining->IsShown() ? TimeRemaining : Time;
+	float DescriptionY = LastTime->GetWndPos().y + LastTime->GetHeight() + 10.f;
+	if (Icon->IsShown())
+	{
+		DescriptionY = std::max(DescriptionY, Icon->GetWndPos().y + Icon->GetHeight() + 7.f);
+	}
+	Description->SetWndPos(Fvector2().set(m_posx_icon, DescriptionY));
+	SetWndSize(Fvector2().set(
+		m_posx_icon + Description->GetWidth() + 20.f,
+		DescriptionY + Description->GetHeight() + 20.f));
+}
+

@@ -156,7 +156,10 @@ public:
 
 protected:
 	void						init_xml_nav			(CUIXml& xml, const char* start_from);
-	void						ShowHint				(bool extra = false);
+	void						ShowHint				(bool UseScreenBounds = false);
+	Frect						GetHintBounds();
+	bool HintUsesScreenBounds = false;
+	bool HintNeedsPlacement = false;
 	void						Activated				();
 	Fvector2					GetMapCursorAbsPos		();
 	void						ConvertGlobalMapSpaceToAbsWndSpace(Fvector2& pos);
@@ -232,3 +235,4 @@ protected:
 	bool ZoomTargetMapShown();
 	void ZoomMoveMap();
 };
+

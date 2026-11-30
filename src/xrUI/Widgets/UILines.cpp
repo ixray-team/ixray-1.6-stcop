@@ -634,7 +634,7 @@ void CUILines::DrawInternal(float x, float y, bool worldSpace)
 
 void CUILines::OnDeviceReset()
 {
-	uFlags.set(flNeedReparse, true);
+	InvalidateLayout();
 }
 
 float CUILines::GetIndentByAlign()const

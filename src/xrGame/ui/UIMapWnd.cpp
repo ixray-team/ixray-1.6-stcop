@@ -530,22 +530,32 @@ void CUIMapWnd::MapLocationRelcase(CMapLocation* ml)
 
 void CUIMapWnd::DrawHint()
 {
-	CUIWindow*	owner = m_map_location_hint->GetOwner();
-	if ( owner )
+	CUIWindow* Owner = m_map_location_hint->GetOwner();
+	if (!Owner)
 	{
-		CMapSpot* ms = smart_cast<CMapSpot*>(owner);
-		if ( ms )
-		{
-			if ( ms->MapLocation() && ms->MapLocation()->HintEnabled() ) 
-			{
-				m_map_location_hint->Draw_();
-			}
-		}
-		else
-		{
-			m_map_location_hint->Draw_();
-		}
+		return;
 	}
+
+	CMapSpot* Spot = smart_cast<CMapSpot*>(Owner);
+	if (Spot && (!Spot->MapLocation() || !Spot->MapLocation()->HintEnabled()))
+	{
+		return;
+	}
+
+	// Measure and place the hint in the same font context used to draw it.
+	const Fvector2 PreviousSize = m_map_location_hint->GetWndSize();
+	m_map_location_hint->UpdateLayout();
+	const Fvector2 Size = m_map_location_hint->GetWndSize();
+	if (HintNeedsPlacement || !fsimilar(PreviousSize.x, Size.x) || !fsimilar(PreviousSize.y, Size.y))
+	{
+		if (!fit_in_rect(m_map_location_hint, GetHintBounds()))
+		{
+			HideCurHint();
+			return;
+		}
+		HintNeedsPlacement = false;
+	}
+	m_map_location_hint->Draw_();
 }
 
 bool CUIMapWnd::OnKeyboardHold(int dik)
@@ -1069,7 +1079,7 @@ void CUIMapWnd::ShowHintTask( CGameTask* task, CUIWindow* owner )
 
 bool CUIMapWnd::GetSpotHintRect(CMapSpot& Spot, Frect& Rect)
 {
-	if (m_map_location_hint->GetOwner() != &Spot || !Spot.MapLocation()->HintEnabled())
+	if (HintNeedsPlacement || m_map_location_hint->GetOwner() != &Spot || !Spot.MapLocation()->HintEnabled())
 	{
 		return false;
 	}
@@ -1078,23 +1088,24 @@ bool CUIMapWnd::GetSpotHintRect(CMapSpot& Spot, Frect& Rect)
 	return true;
 }
 
-void CUIMapWnd::ShowHint( bool extra )
+void CUIMapWnd::ShowHint(bool UseScreenBounds)
 {
-	Frect vis_rect;
-	if ( extra )
-	{
-		vis_rect.set( Frect().set( 0.0f, 0.0f, UI_BASE_WIDTH, UI_BASE_HEIGHT ) );
-	} 
-	else
-	{
-		vis_rect = ActiveMapRect();
-	}
-
-	bool is_visible = fit_in_rect(m_map_location_hint, vis_rect );
-	if ( !is_visible )
+	HintUsesScreenBounds = UseScreenBounds;
+	HintNeedsPlacement = true;
+	const Fvector2 CursorPos = GetUICursor().GetCursorPosition();
+	if (!GetHintBounds().in(CursorPos.x, CursorPos.y))
 	{
 		HideCurHint();
 	}
+}
+
+Frect CUIMapWnd::GetHintBounds()
+{
+	if (HintUsesScreenBounds)
+	{
+		return Frect().set(0.f, 0.f, UI_BASE_WIDTH, UI_BASE_HEIGHT);
+	}
+	return ActiveMapRect();
 }
 
 void CUIMapWnd::HideHint(CUIWindow* parent)
@@ -1344,3 +1355,4 @@ void CUIMapWnd::ZoomMoveMap()
 	m_GlobalMap->Update();
 	UpdateScroll();
 }
+

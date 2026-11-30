@@ -12,6 +12,8 @@
 #include "UIFrameWindow.h"
 #include "UIXmlInit.h"
 #include "../UIHelper.h"
+#include "../ui_base.h"
+#include "../../xrEngine/GameFont.h"
 #include "../../xrEngine/string_table.h"
 
 UIHint::UIHint()
@@ -43,16 +45,37 @@ void UIHint::set_text( const char* text )
 		m_visible = false;
 		return;
 	}
-	m_visible					= true;
-	m_text->SetText				( text );
-	m_text->AdjustHeightToText	();
+	m_visible = true;
+	if (xr_strcmp(m_text->GetText(), text) == 0 &&
+		fsimilar(GetWidth(), m_background->GetWidth()) && fsimilar(GetHeight(), m_background->GetHeight()))
+	{
+		return;
+	}
 
-	Fvector2 new_size;
-	new_size.x					 = GetWndSize().x;
-	new_size.y					 = (m_text->GetWndPos().y * 2) + m_text->GetWndSize().y;
+	m_text->SetText(text);
+	UpdateLayout(true);
+}
 
-	m_background->SetWndSize	(new_size);
-	SetWndSize					(m_background->GetWndSize());
+void UIHint::UpdateLayout(bool ResizeFrame)
+{
+	float ViewportWidthScale = 1.f;
+	UI().ClientToScreenScaledWidth(ViewportWidthScale);
+	const float FontScale = g_current_font_scale.x;
+	if (!fsimilar(LayoutFontScale, FontScale) || !fsimilar(LayoutViewportWidthScale, ViewportWidthScale))
+	{
+		LayoutFontScale = FontScale;
+		LayoutViewportWidthScale = ViewportWidthScale;
+		m_text->TextItemControl()->InvalidateLayout();
+	}
+
+	const float PreviousTextHeight = m_text->GetHeight();
+	m_text->AdjustHeightToText();
+	if (ResizeFrame || !fsimilar(PreviousTextHeight, m_text->GetHeight()))
+	{
+		const float Height = 2.f * m_text->GetWndPos().y + m_text->GetHeight();
+		m_background->SetWndSize(Fvector2().set(GetWidth(), Height));
+		SetWndSize(m_background->GetWndSize());
+	}
 }
 
 const char* UIHint::get_text() const
@@ -64,6 +87,11 @@ void UIHint::Draw()
 {
 	if ( m_visible )
 	{
+		if (m_text->GetText()[0])
+		{
+			// Measure wrapping in the same font context that draws the tooltip.
+			UpdateLayout(false);
+		}
 		fit_in_rect		(this, m_rect, m_border );
 		inherited::Draw	();
 	}

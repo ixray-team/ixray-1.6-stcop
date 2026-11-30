@@ -54,6 +54,7 @@ CGameFont::EGradientMode	GetTextGradientMode()						{return m_eTextGradientMode;
 	virtual void			OnDeviceReset								();
 
 	// own methods
+			void			InvalidateLayout							() { uFlags.set(flNeedReparse, true); }
 			void			Reset										();
 			void			ParseText									(bool force=false);
 			float			GetVisibleHeight							();
