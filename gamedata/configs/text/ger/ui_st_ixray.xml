@@ -26,6 +26,9 @@
     <string id="car_trunk_use">
         <text>Kofferraum offnen ($$ACTION_USE$$)</text>
     </string>
+    <string id="car_push">
+        <text>Schieben (SHIFT+$$ACTION_USE$$)</text>
+    </string>
     <string id="car_use">
         <text>Benutzen ($$ACTION_USE$$)</text>
     </string>

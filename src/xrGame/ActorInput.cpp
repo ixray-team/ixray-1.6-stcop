@@ -1823,6 +1823,11 @@ void CActor::ActorUse()
 			{
 				if (CCar* car = holder->cast_car())
 				{
+					if (RQ.range > CarPushDistance)
+					{
+						return;
+					}
+
 					Fvector HitPoint;
 					HitPoint.mad(Device.vCameraPosition, Device.vCameraDirection, RQ.range);
 					car->PushByActor(Device.vCameraDirection, HitPoint);

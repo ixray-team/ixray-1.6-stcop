@@ -93,6 +93,9 @@
 	<string id="car_trunk_use">
 		<text>Открыть багажник ($$ACTION_USE$$)</text>
 	</string>
+	<string id="car_push">
+		<text>Толкнуть (SHIFT+$$ACTION_USE$$)</text>
+	</string>
 	<string id="car_use">
 		<text>Использовать ($$ACTION_USE$$)</text>
 	</string>
