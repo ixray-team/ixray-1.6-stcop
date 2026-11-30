@@ -163,8 +163,8 @@ public:
 
 	void UpdateGraviObject();
 	void UpdateGraviObjectCL();
-	void HitGraviCar(CCar* Car, const Fvector& WavePos);
-	void PushGraviCar(CCar* Car, const Fvector& WavePos);
+	void HitGraviCar(CCar* Car, const Fvector& ContactPoint, const Fvector& HitDir);
+	void PushGraviCar(CCar* Car, const Fvector& ContactPoint, const Fvector& HitDir);
 
 	void StartGraviPrepare();
 	void StopGraviPrepare();
