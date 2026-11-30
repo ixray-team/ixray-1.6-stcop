@@ -3411,7 +3411,15 @@ shared_str CWeaponMagazined::SetCurrentAimAnimation()
 		}
 	}
 
-	return SetCurrentStateAnimation(anim);
+	const shared_str AimAnim = SetCurrentStateAnimation(anim);
+	const bool Empty = m_bAmmoInChamber ? iAmmoChamberElapsed == 0 : AmmoElapsed.MagazineElapsed == 0;
+	if (Empty && !IsMisfire() && !strstr(AimAnim.c_str(), "_empty") && HudAnimationExist("anm_empty"))
+	{
+		// SoC pistols define `anim_empty` with locked slide instead of `anm_idle_aim_empty`.
+		return "anm_empty";
+	}
+
+	return AimAnim;
 }
 
 void CWeaponMagazined::PlayAnimAim()
@@ -3520,8 +3528,15 @@ shared_str CWeaponMagazined::SetCurrentShootAnimation()
 		}
 		else if (last)
 		{
-			AddSuffixName(anim, "_last");
-			AddSuffixName(anim, "_l");
+			if (!AddSuffixName(anim, "_last") && !AddSuffixName(anim, "_l") && xr_strcmp(anim, "anm_shot_l") != 0 && HudAnimationExist("anm_shot_last"))
+			{
+				// SoC weapon HUDs map `anim_shot_last` to `anm_shot_last` alongside `anm_shoot`.
+				anim = "anm_shot_last";
+				if (IsZoomed())
+				{
+					AddSuffixName(anim, "_aim");
+				}
+			}
 		}
 
 		if (m_bJustAfterReload)

@@ -12,15 +12,13 @@ void CWeaponPistol::Load(const char* section)
 void CWeaponPistol::PlayAnimHide()
 {
 	VERIFY(GetState() == eHiding);
-	if (!AmmoElapsed.MagazineElapsed)
+	const bool Empty = m_bAmmoInChamber ? iAmmoChamberElapsed == 0 : AmmoElapsed.MagazineElapsed == 0;
+	if (Empty)
 	{
 		PlaySound("sndClose", get_LastFP());
-		PlayHUDMotion(SetCurrentStateAnimation("anm_hide"), SetCurrentStateAnimation("anm_holster"), EHudMixType::eMixAll, GetState());
 	}
-	else
-	{
-		inherited::PlayAnimHide();
-	}
+
+	inherited::PlayAnimHide();
 }
 
 void CWeaponPistol::UpdateSounds()
