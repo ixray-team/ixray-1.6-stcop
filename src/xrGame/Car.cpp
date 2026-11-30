@@ -390,6 +390,8 @@ CCar::CCar()
 	m_hit_stall_threshold = 1.f;
 	m_start_probability = 1.f;
 	m_hit_anomaly_scale = 1.f;
+	m_hit_actor_scale = 1.f;
+	m_trampoline_impulse_factor = 1.f;
 	m_mutant_hit_impulse_factor = 1.f;
 	m_burer_gravi_impulse_factor = 1.f;
 	m_push_impulse_factor = 1.f;
@@ -3265,6 +3267,14 @@ void	CCar::Hit							(SHit* pHDS)
 	if (OwnerActor() && rs_car_god)
 		return;
 
+	// Player melee must not be able to destroy a car with a knife or fists.
+	// Bullets use fire_wound and are intentionally not affected by this scale.
+	if (pHDS->who != nullptr && pHDS->who->cast_actor() != nullptr &&
+		(pHDS->hit_type == ALife::eHitTypeWound || pHDS->hit_type == ALife::eHitTypeWound_2))
+	{
+		pHDS->power *= m_hit_actor_scale;
+	}
+
 	//if(CDelayedActionFuse::isActive()||Initiator()==u16(-1)&&HDS.hit_type==ALife::eHitTypeStrike)
 
 	//if(HDS.who->ID()!=ID())
@@ -3971,6 +3981,10 @@ void CCar::LoadHandlingAndCameraDefinitions(CInifile* ini)
 	m_interior_volume = pSettings->read_if_exists<float>(cNameSect_str(), "interior_volume", m_interior_volume);
 	m_hit_stall_threshold = pSettings->read_if_exists<float>(cNameSect_str(), "hit_stall_threshold", m_hit_stall_threshold);
 	m_hit_anomaly_scale = pSettings->read_if_exists<float>(cNameSect_str(), "hit_anomaly_scale", m_hit_anomaly_scale);
+	m_hit_actor_scale = pSettings->read_if_exists<float>(cNameSect_str(), "hit_actor_scale", m_hit_actor_scale);
+	clamp(m_hit_actor_scale, 0.f, 1000.f);
+	m_trampoline_impulse_factor = pSettings->read_if_exists<float>(cNameSect_str(), "trampoline_impulse_factor", m_trampoline_impulse_factor);
+	clamp(m_trampoline_impulse_factor, 0.f, 1000.f);
 	m_mutant_hit_impulse_factor = pSettings->read_if_exists<float>(cNameSect_str(), "mutant_hit_impulse_factor", m_mutant_hit_impulse_factor);
 	clamp(m_mutant_hit_impulse_factor, 0.f, 5.f);
 	m_burer_gravi_impulse_factor = pSettings->read_if_exists<float>(cNameSect_str(), "burer_gravi_impulse_factor", m_burer_gravi_impulse_factor);

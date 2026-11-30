@@ -390,6 +390,8 @@ public:
 	float	m_hit_stall_threshold;
 	float	m_start_probability;
 	float	m_hit_anomaly_scale;
+	float	m_hit_actor_scale;
+	float	m_trampoline_impulse_factor;
 	float	m_mutant_hit_impulse_factor;
 	float	m_burer_gravi_impulse_factor;
 	float	m_push_impulse_factor;
@@ -1516,6 +1518,7 @@ public:
 	void					HitEngine					(CObject *obj, float scale);
 	float					HitStallThreshold			() const		{ return m_hit_stall_threshold; }
 	float					HitAnomalyScale				() const		{ return m_hit_anomaly_scale; }
+	float					TrampolineImpulseFactor		() const		{ return m_trampoline_impulse_factor; }
 	float					BurerGraviImpulseFactor		() const		{ return m_burer_gravi_impulse_factor; }
 	u16						GetTrunkBone				() const		{return m_bone_trunk;};
 	u16						DriverAnimationType 		();
