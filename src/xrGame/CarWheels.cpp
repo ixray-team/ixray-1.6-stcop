@@ -298,6 +298,8 @@ void CCar::SWheel::Init()
 	CPhysicsElement	*e=bone->second.element	;
 	CPhysicsJoint	*j=bone->second.joint	;
 	radius=e->getRadius()*radius_factor;
+	collision_element=e;
+	collision_radius=e->getRadius();
 	R_ASSERT2(j,"No wheel joint was set for a wheel");
 	joint=j;
 	joint->SetBackRef(&joint);
@@ -334,6 +336,7 @@ void CCar::SWheel::Load(LPCSTR section)
 	suspension_damping_factor = 1.0f;
 	suspension_inertia = 0.5f;
 	radius_factor = 1.f;
+	broken_radius_factor = 1.f;
 	wheel_vel_factor = 1.f;
 	wheel_trq_factor = 1.f;
 
@@ -348,6 +351,7 @@ void CCar::SWheel::Load(LPCSTR section)
 		suspension_spring_factor = ini->read_if_exists<float>("wheels_params", "suspension_spring_factor", suspension_spring_factor);
 		suspension_damping_factor = ini->read_if_exists<float>("wheels_params", "suspension_damping_factor", suspension_damping_factor);
 		radius_factor = ini->read_if_exists<float>("wheels_params", "radius_factor", radius_factor);
+		broken_radius_factor = ini->read_if_exists<float>("wheels_params", "broken_radius_factor", broken_radius_factor);
 		wheel_vel_factor = ini->read_if_exists<float>("wheels_params", "velocity_factor", wheel_vel_factor);
 		wheel_trq_factor = ini->read_if_exists<float>("wheels_params", "torque_factor", wheel_trq_factor);
 	}
@@ -357,6 +361,7 @@ void CCar::SWheel::Load(LPCSTR section)
 		collision_params.spring_factor	=ini->read_if_exists<float>(section,"spring_factor",collision_params.spring_factor);
 		collision_params.mu_factor		=ini->read_if_exists<float>(section,"friction_factor",collision_params.mu_factor);
 		radius_factor = ini->read_if_exists<float>(section, "radius_factor", radius_factor);
+		broken_radius_factor = ini->read_if_exists<float>(section, "broken_radius_factor", broken_radius_factor);
 		wheel_vel_factor = ini->read_if_exists<float>(section, "velocity_factor", wheel_vel_factor);
 		wheel_trq_factor = ini->read_if_exists<float>(section, "torque_factor", wheel_trq_factor);
 		wheel_diff_power = 1.f;
@@ -375,6 +380,7 @@ void CCar::SWheel::Load(LPCSTR section)
 	if (!ini->line_exist(section, "bind_direction_add") && ini->line_exist("wheels_params", "bind_direction_add"))
 		car->ApplyBindDirectionAdd(K, bone_id, ini->r_fvector3("wheels_params", "bind_direction_add"));
 	clamp(suspension_inertia, 0.f, 1.f);
+	clamp(broken_radius_factor, 0.1f, 1.f);
 	tire_trail_wallmark_size = pSettings->read_if_exists<float>(car->cNameSect_str(), "tire_trail_wallmark_size", 0.15f);
 	tire_trail_simulars_factor = pSettings->read_if_exists<float>(car->cNameSect_str(), "tire_trail_similars",  0.01f);
 	tire_trail_wallmark_avlbl = pSettings->read_if_exists<bool>(car->cNameSect_str(), "tire_trails", true);
@@ -624,6 +630,15 @@ void CCar::SWheel::SetSteerLimits(float hi,float lo)
 	SetSteerLoLimit(lo);
 }
 
+void CCar::SWheel::UpdateCollisionRadius()
+{
+	if (collision_element == nullptr || collision_radius <= 0.f)
+		return;
+
+	const float radius = IsBroken() ? collision_radius * broken_radius_factor : collision_radius;
+	collision_element->SetCollisionRadius(radius);
+}
+
 void CCar::SWheel::ApplyDamage(u16 level)
 {
 	inherited::ApplyDamage(level);
@@ -643,12 +658,15 @@ void CCar::SWheel::ApplyDamage(u16 level)
 	default:
 		NODEFAULT;
 	}
+
+	UpdateCollisionRadius();
 }
 
 void CCar::SWheel::Repair()
 {
 	const u16 damage_level = m_level_applied;
 	inherited::Repair();
+	UpdateCollisionRadius();
 
 	if (damage_level >= 1)
 	{
@@ -671,6 +689,7 @@ void CCar::SWheel::RestoreNetState(const CSE_ALifeCar::SWheelState& a_state)
 {
 	SetHealth(a_state.health);
 	RestoreEffect();
+	UpdateCollisionRadius();
 }
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 void CCar::SWheelDrive::Init()

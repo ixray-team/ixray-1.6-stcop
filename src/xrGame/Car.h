@@ -540,6 +540,11 @@ public:
 		bool								inited				;
 		float								radius				;
 		float								radius_factor		;
+		// Original collision geometry radius and the multiplier used at zero
+		// health. SWheel::radius stays the logical wheel radius.
+		float								collision_radius	;
+		float								broken_radius_factor;
+		CPhysicsElement*					collision_element	;
 		float								wheel_vel_factor	;
 		float								wheel_trq_factor	;
 		float								wheel_diff_power	;
@@ -661,6 +666,7 @@ public:
 					wheel_all	   = wheel | wheel_drive | wheel_breaking | wheel_steering
 				};
 				Flags32 WheelFlags;
+				void			UpdateCollisionRadius	();
 virtual void ApplyDamage			(u16 level);
 				virtual void Repair();
 		SWheel(CCar* acar)
@@ -670,6 +676,9 @@ virtual void ApplyDamage			(u16 level);
 			joint=NULL;
 			inited=false;
 			radius_factor = 1.f;
+			collision_radius = 0.f;
+			broken_radius_factor = 1.f;
+			collision_element = nullptr;
 			drive_wheel = false;
 			break_wheel = false;
 			steer_wheel = false;
