@@ -699,8 +699,11 @@ void CCar::SDoor::ClosedBoneCallback(CBoneInstance* B)
 
 	if (CPhysicsElement* Parent = Door->joint != nullptr ? Door->joint->PFirst_element() : nullptr)
 	{
-		Fmatrix parent_world;
-		Parent->InterpolateGlobalTransform(&parent_world);
+		// The shell interpolation in VisualUpdate already writes each
+		// element's global XFORM together with the car XFORM. Re-interpolating
+		// the parent here can sample it at a different physics time and makes
+		// the door jitter against a rigid parent.
+		const Fmatrix& parent_world = Parent->XFORM();
 
 		Fmatrix door_world;
 		door_world.mul_43(parent_world, Door->closed_door_form_in_parent);
