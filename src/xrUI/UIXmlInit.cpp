@@ -761,6 +761,7 @@ bool CUIXmlInit::InitItemStateDisplay(CUIXml& xml_doc, const char* path, int ind
 		xr_strconcat(subPath, buf, ":text");
 		if (xml_doc.NavigateToNode(subPath, index))
 		{
+			pWnd->UsePortionGradient = xml_doc.ReadAttribInt(subPath, index, "portion_gradient", 0) != 0;
 			const char* formatStr = xml_doc.ReadAttrib(subPath, index, "format", "percent");
 			if (_stricmp(formatStr, "number") == 0)
 			{

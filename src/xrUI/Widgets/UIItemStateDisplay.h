@@ -69,6 +69,8 @@ protected:
 	bool _useTextColor;
 	bool _useMiddleTextColor;
 	bool _useTextGradient;
+	bool UsePortionGradient = false;
+	float PortionGradientPosition = 0.0f;
 	Fcolor _minTextColor;
 	Fcolor _middleTextColor;
 	Fcolor _maxTextColor;

@@ -27,9 +27,8 @@ struct is_helper_pred
 
 
 CUIInventoryCellItem::CUIInventoryCellItem(CInventoryItem* itm)
+	: inherited(itm)
 {
-	m_pData = (void*)itm;
-
 	const char* icons_texture = READ_IF_EXISTS(pSettings, r_string, itm->m_section_id, "icons_texture", nullptr);
 
 	const bool isRaster = !(pSettings->line_exist(itm->m_section_id, kUIConfigField_InventoryVectorIcon));

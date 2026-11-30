@@ -36,12 +36,12 @@ bool IsSvgTexturePath(const shared_str& path)
 
 CUICellItem* CUICellItem::m_mouse_selected_item = nullptr;
 
-CUICellItem::CUICellItem()
+CUICellItem::CUICellItem(CInventoryItem* Item)
 {	Icon3dAdjust_RegisterCell(this);
 
 	m_pParentList		= nullptr;
 	m_ownerContentGeneration = 0;
-	m_pData				= nullptr;
+	m_pData = Item;
 	m_custom_draw		= nullptr;
 	m_text				= nullptr;
 //-	m_mark				= nullptr;
@@ -68,7 +68,7 @@ CUICellItem::CUICellItem()
 	m_condition_anchor = 0;
 	m_condition_anchor_inset.set(0.f, 0.f);
 
-	init();
+	init(Item);
 }
 
 CUICellItem::~CUICellItem()
@@ -90,7 +90,7 @@ CUIXml& CUICellItem::GetXml()
 	return Xml;
 }
 
-void CUICellItem::init()
+void CUICellItem::init(CInventoryItem* Item)
 {
 	CUIXml& uiXml = GetXml();
 	static bool isActorMenuItem = false;
@@ -157,18 +157,25 @@ void CUICellItem::init()
 	}
 
 
+	const char* StatePath = "condition_progess_bar";
+	const CEatableItem* EatableItem = Item ? Item->cast_eatable_item() : nullptr;
+	if (EatableItem && EatableItem->GetMaxUses() > 1 && uiXml.NavigateToNode("cell_item_portions", 0))
+	{
+		StatePath = "cell_item_portions";
+	}
+
 	m_pConditionState = new CUIItemStateDisplay();
 	m_pConditionState->SetAutoDelete(true);
 	AttachChild(m_pConditionState);
-	CUIXmlInit::InitItemStateDisplay(uiXml, "condition_progess_bar", 0, m_pConditionState);
+	CUIXmlInit::InitItemStateDisplay(uiXml, StatePath, 0, m_pConditionState);
 	m_pConditionState->Show(true);
 
 	m_condition_use_anchor = false;
 	m_condition_anchor = static_cast<u8>(CInventoryItem::EInvCellAnchor::BottomRight);
 	m_condition_anchor_inset.set(0.f, 0.f);
-	if (uiXml.NavigateToNode("condition_progess_bar", 0))
+	if (uiXml.NavigateToNode(StatePath, 0))
 	{
-		const char* anchorStr = uiXml.ReadAttrib("condition_progess_bar", 0, "anchor", nullptr);
+		const char* anchorStr = uiXml.ReadAttrib(StatePath, 0, "anchor", nullptr);
 		if (anchorStr && anchorStr[0])
 		{
 			m_condition_use_anchor = true;

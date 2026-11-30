@@ -54,6 +54,7 @@ void CUIItemStateDisplay::SetState(float state)
 
 void CUIItemStateDisplay::SetGradientPosition(float Position)
 {
+	PortionGradientPosition = Position;
 	if (_progressBar)
 	{
 		_progressBar->SetGradientPosition(Position);
@@ -142,15 +143,21 @@ void CUIItemStateDisplay::updatePercentText()
 	if (_useTextColor)
 	{
 		Fcolor currentColor;
-		if (_useTextGradient)
+		const bool ShowsPortions = _hasPortionData && _percentFormat == EPercentFormat::Portion && _portionMax > 1;
+		if (ShowsPortions && !UsePortionGradient)
 		{
+			currentColor.set(1.0f, 1.0f, 1.0f, 1.0f);
+		}
+		else if (_useTextGradient)
+		{
+			const float Position = ShowsPortions ? PortionGradientPosition : _value;
 			if (_useMiddleTextColor)
 			{
-				currentColor.lerp(_minTextColor, _middleTextColor, _maxTextColor, _value);
+				currentColor.lerp(_minTextColor, _middleTextColor, _maxTextColor, Position);
 			}
 			else
 			{
-				currentColor.lerp(_minTextColor, _maxTextColor, _value);
+				currentColor.lerp(_minTextColor, _maxTextColor, Position);
 			}
 		}
 		else

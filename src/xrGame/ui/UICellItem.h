@@ -5,6 +5,7 @@
 #include "../../xrUI/Widgets/UIDialogWnd.h"
 #include "../../xrUI/xrUIXmlParser.h"
 
+class CInventoryItem;
 class CUIDragItem;
 class CUIDragDropListEx;
 class CUICellItem;
@@ -60,9 +61,9 @@ protected:
 
 	virtual void			UpdateItemText			();
 			void			UpdateItemTextAnchor	();
-			void			init					();
+			void			init(CInventoryItem* Item);
 public:
-							CUICellItem				();
+							explicit CUICellItem(CInventoryItem* Item = nullptr);
 	virtual					~CUICellItem			();
 
 	virtual		bool		OnKeyboardAction				(int dik, EUIMessages keyboard_action);
