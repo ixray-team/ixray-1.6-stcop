@@ -17,6 +17,9 @@ collide::rq_result GetPickResult(Fvector pos, Fvector dir, float range, CObject*
 
 BOOL rs_car_wheel_friction_direction = false;
 
+// A wheel with zero health keeps its suspension but loses half of its grip.
+constexpr float BrokenWheelGripFactor = 0.5f;
+
 #if defined(DEBUG) || defined(DEBUG_DRAW)
 extern bool rs_car_anti_gravity;
 #endif
@@ -228,6 +231,12 @@ IC void CCar::SWheel::applywheelCollisionParams(const dxGeomUserData *ud,bool& d
 		}
 #endif
 
+		if (cp.pwheel->IsBroken())
+		{
+			sp.mu *= BrokenWheelGripFactor;
+			sp.mu2 *= BrokenWheelGripFactor;
+		}
+
 		cp.current_friction_factor = sp.mu;
 		cp.current_friction2_factor = sp.mu2;
 		MulSprDmp(sp.soft_cfm,sp.soft_cfm,cp.spring_factor,cp.damping_factor)				;
@@ -311,7 +320,6 @@ void CCar::SWheel::Init()
 	spring_last = spring_factor_default;
 	damping_last = damping_factor_default;
 	spring_damping_scale = 1.f;
-	dJointGetHinge2Axis2(joint->GetDJoint(), (float*)&default_axis2);
 }
 
 void CCar::SWheel::Load(LPCSTR section)
@@ -619,56 +627,28 @@ void CCar::SWheel::SetSteerLimits(float hi,float lo)
 void CCar::SWheel::ApplyDamage(u16 level)
 {
 	inherited::ApplyDamage(level);
-	if(!joint) return;
-	if(level == 0 )return;
-	float sf,df;
-	dJointID dj=joint->GetDJoint();
-	switch(level) {
+	if (!joint)
+		return;
+	if (level == 0)
+		return;
 
+	switch (level)
+	{
 	case 1:
-		joint->GetJointSDfactors(sf,df);
-		sf/=20.f;df*=4.f;
-		joint->SetJointSDfactors(sf,df);
-		car->m_damage_particles.PlayWheel1(car,bone_id);
+		car->m_damage_particles.PlayWheel1(car, bone_id);
 		break;
 	case 2:
-		
-		dVector3 v;
-	
-		dJointGetHinge2Axis2(dj,v);
-		v[0]+=0.1f;v[1]+=0.1f;v[2]+=0.1f;
-		accurate_normalize(v);
-		dJointSetHinge2Axis2(dj,v[0],v[1],v[2]);
-		joint->GetJointSDfactors(sf,df);
-		sf/=30.f;df*=8.f;
-		joint->SetJointSDfactors(sf,df);
-		car->m_damage_particles.PlayWheel2(car,bone_id);
+		car->m_damage_particles.PlayWheel2(car, bone_id);
 		break;
-	default: NODEFAULT;
+	default:
+		NODEFAULT;
 	}
-	
 }
 
 void CCar::SWheel::Repair()
 {
 	const u16 damage_level = m_level_applied;
 	inherited::Repair();
-
-	if (joint)
-	{
-		dJointID dj = joint->GetDJoint();
-		if (damage_level >= 1)
-		{
-			joint->SetJointSDfactors(spring_factor_default, damping_factor_default);
-			// The next suspension update will reapply the debug scale if
-			// anti-gravity is disabled.
-			spring_damping_scale = 1.f;
-		}
-		if (damage_level >= 2)
-		{
-			dJointSetHinge2Axis2(dj, default_axis2.x, default_axis2.y, default_axis2.z);
-		}
-	}
 
 	if (damage_level >= 1)
 	{

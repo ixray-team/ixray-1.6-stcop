@@ -567,7 +567,6 @@ public:
 		// restore the original OGF values when the debug anti-gravity switch
 		// is toggled.
 		float								spring_damping_scale = 1.f;
-		Fvector								default_axis2;
 
 		bool								tire_sounds;
 		ref_sound							tire_drive;
@@ -652,6 +651,7 @@ public:
 				float			GetSteerAngle();
 				void			Neutral();
 				bool			IsDamaged			() { return Health() < m_max_health; }
+				bool			IsBroken			() const { return GetMaxHealth() > 0.f && GetHealth() <= 0.f; }
 				enum eWheelType
 				{
 					wheel          = (1 << 0),
