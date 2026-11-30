@@ -74,6 +74,7 @@ namespace
 
 	constexpr const char* DefaultExhaustParticles = "vehiclefx\\exhaust_1";
 	constexpr u32 StarterWatchdogMargin = 250;
+	constexpr u32 EngineStartStallGraceMs = 2000;
 	constexpr u32 WaterParticleInterval = 100;
 	constexpr u32 WaterParticleIntervalJitter = 50;
 	constexpr float WaterParticleMinSpeed = 0.2f;
@@ -3286,6 +3287,7 @@ void	CCar::Hit							(SHit* pHDS)
 
 	// LA: strong physical hits stall a running engine; anomaly zones use HitEngine instead.
 	if (m_hit_stall_threshold && pHDS->damage() > m_hit_stall_threshold && b_engine_on &&
+		!IsEngineStartupProtected() &&
 		(pHDS->who == nullptr || !smart_cast<CAnomalyZone*>(pHDS->who)))
 	{
 		Stall();
@@ -3338,7 +3340,7 @@ void CCar::PHHit(float P,Fvector &dir, CObject *who,s16 element,Fvector p_in_obj
 			return;
 	}
 
-	if (m_hit_stall_threshold && P > m_hit_stall_threshold && b_engine_on && (!who || (who && !smart_cast<CAnomalyZone*>(who))))
+	if (m_hit_stall_threshold && P > m_hit_stall_threshold && b_engine_on && !IsEngineStartupProtected() && (!who || (who && !smart_cast<CAnomalyZone*>(who))))
 		Stall();
 
 	if(CPHUpdateObject::IsActive())
@@ -4728,6 +4730,7 @@ void CCar::StartEngine()
 void CCar::RestoreEngineAndLights(bool EngineOn, bool LightsOn)
 {
 	// A restored runtime state supersedes any live start attempt.
+	const bool EngineWasOn = b_engine_on;
 	b_starting = false;
 
 	if (EngineOn && GetfHealth() > 0.f)
@@ -4754,6 +4757,8 @@ void CCar::RestoreEngineAndLights(bool EngineOn, bool LightsOn)
 
 		b_engine_on = true;
 		b_starting = false;
+		if (!EngineWasOn)
+			m_dwStartTime = Device.dwTimeGlobal;
 
 		// Always (re)enter the drive sound state. SCarSound::Init() resets
 		// eCarSound to sndOff when the car is spawned, so the reset can happen
@@ -4825,6 +4830,11 @@ void CCar::StopEngine()
 	m_current_rpm=0.f;
 	SyncServerRuntimeState();
 	SwitchEngineDoors();
+}
+
+bool CCar::IsEngineStartupProtected() const
+{
+	return b_engine_on && Device.dwTimeGlobal - m_dwStartTime < EngineStartStallGraceMs;
 }
 
 void CCar::Stall()
@@ -7627,16 +7637,17 @@ Fvector CCar::GetNearestPoint(const Fvector& Point) const
 
 void CCar::KillEngine()
 {
-	if (!b_starting) StopEngine();
+	// The startup grace is handled by the hit entry points. This is the
+	// last-resort engine stop and must not silently ignore a request.
+	StopEngine();
 }
 
 void CCar::HitEngine(CObject* obj, float scale)
 {
-	// Do not let an anomaly hit kill the engine during the first two seconds
-	// after startup. The physics impulse still applies, only the engine damage
-	// waits.
-	static constexpr u32 EngineHitDelay = 2000;
-	const bool EngineDamageAllowed = b_engine_on && !rs_car_god && Device.dwTimeGlobal >= m_dwStartTime + EngineHitDelay;
+	// Do not let an anomaly or a physical hit kill the engine during the first
+	// two seconds after startup. The physics impulse still applies, only the
+	// engine damage waits.
+	const bool EngineDamageAllowed = b_engine_on && !rs_car_god && !IsEngineStartupProtected();
 
 	if (EngineDamageAllowed)
 	{
