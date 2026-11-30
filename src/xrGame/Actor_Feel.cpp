@@ -72,13 +72,34 @@ bool CActor::feel_touch_on_contact(CObject* O)
 		return true;
 	}
 
-	Fsphere sphere;
-	Center(sphere.P);
-	sphere.R = 0.1f;
+	// Probe vertically from feet to torso center so low ground zones (e.g., campfires) hit while standing.
+	constexpr float ProbeRadius = 0.1f;
+	constexpr float ProbeStep = 0.15f;
 
-	if (custom_zone->inside(sphere))
+	Fvector CenterPos;
+	Center(CenterPos);
+
+	Fsphere Sphere;
+	Sphere.P = CenterPos;
+	Sphere.R = ProbeRadius;
+
+	if (custom_zone->inside(Sphere))
 	{
 		return true;
+	}
+
+	const Fvector& FeetPos = Position();
+	const float SegmentLength = FeetPos.distance_to(CenterPos);
+	if (SegmentLength > EPS_L)
+	{
+		for (float Distance = 0.0f; Distance < SegmentLength; Distance += ProbeStep)
+		{
+			Sphere.P.lerp(FeetPos, CenterPos, Distance / SegmentLength);
+			if (custom_zone->inside(Sphere))
+			{
+				return true;
+			}
+		}
 	}
 
 	return false;
