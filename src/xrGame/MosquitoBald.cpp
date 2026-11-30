@@ -123,6 +123,9 @@ void CMosquitoBald::Affect(SZoneObjectInfo* O)
 			{
 				const float MassScale = pGameObject->GetMass() / 1000.f;
 				power *= MassScale * car->HitAnomalyScale();
+				// The trampoline uses a strike hit. Scale only the physical
+				// push; the damage multiplier above must not affect it.
+				impulse *= car->TrampolineImpulseFactor();
 			}
 		}
 
