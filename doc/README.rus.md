@@ -84,35 +84,57 @@ __IX-Ray__ - это форк движка __X-Ray 1.6__, который напр
 
 Последнюю версию движка можно скачать на странице [релизов](https://github.com/ixray-team/ixray-1.6-stcop/releases)
 
-### Скачать готовые сборки
+## Готовые сборки
 
 | Платформа | Сборка | Система | Файлы | Описание |
 | :--- | :--- | :--- | :--- | :--- |
-| Зов Припяти | Игровая | Windows x64 | [Engine+Assets](https://github.com/ixray-team/ixray-1.6-stcop/releases/download/r1.3.6/ixray-1.6-r1.3.6-engine-x64-game-cop.zip) | Готовая сборка движка для игроков или необходимая для выпуска модификаций. Архив содержит движок и ресурсы для запуска игры |
-| Зов Припяти | Для разработки | Windows x64 | [Engine+Assets](https://github.com/ixray-team/ixray-1.6-stcop/releases/download/r1.3.6/ixray-1.6-r1.3.6-engine-x64-develop-cop.zip) | Готовая сборка движка для разработчиков, необходимая для удобной разработки модификаций. Архив содержит движок и ресурсы для запуска игры |
+| Зов Припяти | Игровая | Windows x64 | [Engine+Assets](https://github.com/ixray-team/ixray-1.6-stcop/releases/download/r1.4/ixray-1.6-r1.4-engine-x64-game-cop.zip) | Готовая сборка движка для игроков и выпуска модификаций. Архив содержит движок и ресурсы для запуска игры |
+| Зов Припяти | Для разработки | Windows x64 | [Engine+Assets](https://github.com/ixray-team/ixray-1.6-stcop/releases/download/r1.4/ixray-1.6-r1.4-engine-x64-develop-cop.zip) | Готовая сборка движка для разработки модификаций. Архив содержит движок и ресурсы для запуска игры |
+| Чистое Небо | Игровая | Windows x64 | [Engine+Assets](https://github.com/ixray-team/ixray-1.6-stcop/releases/download/r1.4/ixray-1.6-r1.4-engine-x64-game-cs.zip) | Готовая сборка движка для игроков и выпуска модификаций. Архив содержит движок и ресурсы для запуска игры |
+| Чистое Небо | Для разработки | Windows x64 | [Engine+Assets](https://github.com/ixray-team/ixray-1.6-stcop/releases/download/r1.4/ixray-1.6-r1.4-engine-x64-develop-cs.zip) | Готовая сборка движка для разработки модификаций. Архив содержит движок и ресурсы для запуска игры |
+| Тень Чернобыля | Игровая | Windows x64 | [Engine+Assets](https://github.com/ixray-team/ixray-1.6-stcop/releases/download/r1.4/ixray-1.6-r1.4-engine-x64-game-soc.zip) | Готовая сборка движка для игроков и выпуска модификаций. Архив содержит движок и ресурсы для запуска игры |
+| Тень Чернобыля | Для разработки | Windows x64 | [Engine+Assets](https://github.com/ixray-team/ixray-1.6-stcop/releases/download/r1.4/ixray-1.6-r1.4-engine-x64-develop-soc.zip) | Готовая сборка движка для разработки модификаций. Архив содержит движок и ресурсы для запуска игры |
 
 Прочитать о различиях можно в [FAQ](https://github.com/ixray-team/ixray-1.6-stcop/blob/default/doc/faq.rus.md#%D1%87%D0%B5%D0%BC-%D0%BE%D1%82%D0%BB%D0%B8%D1%87%D0%B0%D0%B5%D1%82%D1%81%D1%8F-%D0%B1%D0%B8%D0%BB%D0%B4-%D0%B4%D0%BB%D1%8F-%D0%B8%D0%B3%D1%80%D0%BE%D0%BA%D0%B0-%D0%B8-%D1%80%D0%B0%D0%B7%D1%80%D0%B0%D0%B1%D0%BE%D1%82%D1%87%D0%B8%D0%BA%D0%B0)
 
 ## Возможности
 
+- Полная поддержка оригинальных игр серии
+    - Зов Припяти
+    - Чистое Небо
+    - Тень Чернобыля
 - Поддержка архитектур: __x64__
 - Поддерживается Visual Studio 2019-2026
 - Система сборки __CMake__
 - Поддерживаемые рендеры: __DirectX 9.0c__, __DirectX 11__
 - Улучшенная производительность и повышенный FPS
-- Загрузка уровней ускорена в 3-4 раза
-- [Расширены возможности для модмейкеров](ixray-team.github.io/ixray-1.6-stcop/)
 - Исправление оригинальных ошибок
-- [Поддержка инструментов отладки: __ASAN__, __RenderDoc__ и __LuaPanda__](https://github.com/ixray-team/ixray-1.6-stcop/wiki/%D0%98%D0%BD%D1%82%D0%B5%D0%B3%D1%80%D0%B0%D1%86%D0%B8%D0%B8)
-- [Поддержка __DLTX__ и __XMLOverride__](https://github.com/ixray-team/ixray-1.6-stcop/wiki#addons)
-- [Поддержка внутриигровых инструментов отладки](https://github.com/ixray-team/ixray-1.6-stcop/wiki/In%E2%80%90Game-debugging-tools)
-- [Поддержка системы __TTF__ шрифтов](https://github.com/ixray-team/ixray-1.6-stcop/wiki/Fonts)
-- Расширены возможности рендеринга
-- Поддержка формата сжатия __BC7__
-- Поддержка технологий NVIDIA DLSS и AMD FidelityFX Super Resolution 3 (FSR3)
+- Загрузка уровней ускорена в 3-4 раза
 - Расширены возможности геймплея
+- Расширены возможности рендеринга
+    - Поддержка технологий NVIDIA DLSS и AMD FidelityFX Super Resolution 3 (FSR3)
+    - Физически корректный рендеринг (PBR)
+    - Физически корректный эффект свечения (Physically Based Bloom)
+    - Фоновое затенение: SSAO, GTAO
+    - Хешированный альфа-тест (Hashed Alpha-Test)
+    - Локальные отражения в экранном пространстве (SSLR)
+    - Локальные отражения в пространстве наблюдателя (VSLR)
+    - Отражения на основе кубических карт
+    - Сглаживание: FXAA, SMAA, TAA, DLAA
+    - Поддержка формата сжатия __BC7__
+- Поддержка __Gunslinger Mod__
+- [Поддержка системы __TTF__ шрифтов](https://github.com/ixray-team/ixray-1.6-stcop/wiki/Fonts)
+- [Поддержка внутриигровых инструментов отладки](https://github.com/ixray-team/ixray-1.6-stcop/wiki/In%E2%80%90Game-debugging-tools)
+- [Расширены возможности для модмейкеров](ixray-team.github.io/ixray-1.6-stcop/)
+- [Поддержка инструментов отладки: __ASAN__, __RenderDoc__ и __LuaPanda__](https://ixray-team.github.io/ixray-1.6-stcop/main/integrations.html)
 - [Расширены возможности __UI__](https://github.com/ixray-team/ixray-1.6-stcop/wiki/UI-%D0%9E%D0%B1%D1%89%D0%B5%D0%B5)
-- [Расширены возможности  __Lua__](https://github.com/ixray-team/ixray-1.6-stcop/wiki#%D1%81%D0%BA%D1%80%D0%B8%D0%BF%D1%82%D1%8B-lua)
+- [Расширены возможности __Lua__](https://github.com/ixray-team/ixray-1.6-stcop/wiki#%D1%81%D0%BA%D1%80%D0%B8%D0%BF%D1%82%D1%8B-lua)
+
+- Система аддонов
+    - Модульные частицы
+    - [Lua Framework](https://ixray-team.github.io/ixray-1.6-stcop/scripting/ixr-framework/general-info.html)
+    - [Система __DLTX__](https://ixray-team.github.io/ixray-1.6-stcop/configs/dltx.html)
+    - [Система __XMLOverride__](https://ixray-team.github.io/ixray-1.6-stcop/configs/xml-override.html)
 
 ## Аддоны
 
