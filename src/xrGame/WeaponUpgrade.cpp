@@ -441,7 +441,7 @@ bool CWeapon::install_upgrade_hud_sect_gl(const char* section, bool test)
 
 	if (result && !test)
 	{
-		hud_scope = pSettings->r_string(section, "hud_gl");
+		hud_gl = pSettings->r_string(section, "hud_gl");
 		m_bUseGLHud = pSettings->r_bool(section, "hud_when_gl_is_attached");
 	}
 
