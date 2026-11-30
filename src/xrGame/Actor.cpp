@@ -788,11 +788,6 @@ struct playing_pred
 
 void	CActor::Hit(SHit* pHDS)
 {
-	if (pHDS->hit_type == ALife::EHitType::eHitTypeBurn && HudAnimator() && HudAnimator()->BurnAnimator())
-	{
-		pHDS->add_wound = true;
-	}
-
 	bool b_initiated = pHDS->aim_bullet; // physics strike by poltergeist
 
 	pHDS->aim_bullet = false;
@@ -4075,9 +4070,7 @@ void CScriptGameObject::SetCharacterMaxWeight(float value)
 
 bool CActor::IsActorBurning()
 {
-	float burn_amount = conditions().BleedingSpeed(1 << ALife::EHitType::eHitTypeBurn);
-
-	return burn_amount > 0.0f;
+	return conditions().BurningSpeed() > 0.0f;
 }
 
 float CActor::GetMaterialBurnRestoreSpeed(const char* mtl)

@@ -353,8 +353,15 @@ void CAnomalyZone::Load(const char* section)
 
 	bool use = !!READ_IF_EXISTS(pSettings, r_bool, section, "use_secondary_hit", false);
 	m_zone_flags.set(eUseSecondaryHit, use);
-	if(use)
-		m_fSecondaryHitPower	= pSettings->r_float(section,"secondary_hit_power");
+	if (use)
+	{
+		m_fSecondaryHitPower = pSettings->r_float(section, "secondary_hit_power");
+		SecondaryHitType = m_eHitTypeBlowout;
+		if (pSettings->line_exist(section, "secondary_hit_type"))
+		{
+			SecondaryHitType = ALife::g_tfString2HitType(pSettings->r_string(section, "secondary_hit_type"));
+		}
+	}
 
 	m_ef_anomaly_type			= pSettings->r_u32(section,"ef_anomaly_type");
 	m_ef_weapon_type			= pSettings->r_u32(section,"ef_weapon_type");

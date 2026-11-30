@@ -12,7 +12,7 @@
 #include "../Include/xrRender/Kinematics.h"
 #include "object_broker.h"
 #include "ActorHelmet.h"
-#include "Actor.h"
+#include "Hit.h"
 
 #define MAX_HEALTH 1.0f
 #define MIN_HEALTH -0.01f
@@ -21,6 +21,9 @@
 #define MAX_POWER 1.0f
 #define MAX_RADIATION 1.0f
 #define MAX_PSY_HEALTH 1.0f
+
+static constexpr int BurnWoundMask = 1 << ALife::eHitTypeBurn;
+static constexpr int ThermalWoundMask = BurnWoundMask | (1 << ALife::eHitTypeLightBurn);
 
 CEntityConditionSimple::CEntityConditionSimple()
 {
@@ -238,8 +241,7 @@ void CEntityCondition::ChangeBleeding(const float percent)
 {
 	if (m_object->cast_actor() != nullptr)
 	{
-		int mask = ~static_cast<int>(1 << ALife::EHitType::eHitTypeBurn);
-		ChangeBleedingCustom(percent, mask);
+		ChangeBleedingCustom(percent, ~BurnWoundMask);
 	}
 	else
 	{
@@ -501,7 +503,7 @@ float CEntityCondition::CalcModifiedWoundTotalSize(CWound* wound, int hit_type_m
 
 	for (int i = 0; i < ALife::EHitType::eHitTypeMax; ++i)
 	{
-		if (hit_type_mask > 0 && ((1 << i) & hit_type_mask) == 0)
+		if (((1 << i) & hit_type_mask) == 0)
 		{
 			continue;
 		}
@@ -521,12 +523,17 @@ bool CEntityCondition::ChangeBleedingForWound(CWound* wound, float percent, floa
 {
 	for (int i = 0; i < ALife::EHitType::eHitTypeMax; ++i)
 	{
-		if (hit_type_mask > 0 && ((1 << i) & hit_type_mask) == 0)
+		if (((1 << i) & hit_type_mask) == 0)
 		{
 			continue;
 		}
 
 		float wound_size = GetWoundComponentByHitType(wound, (ALife::EHitType)i);
+		if (wound_size <= 0.0f)
+		{
+			continue;
+		}
+
 		wound_size -= percent;
 		if (wound_size < min_wound_size)
 		{
@@ -585,8 +592,6 @@ CWound* CEntityCondition::ConditionHit(SHit* pHDS)
 	float hit_power = hit_power_org;
 	hit_power = HitOutfitEffect( hit_power_org, pHDS->hit_type, pHDS->boneID, pHDS->armor_piercing, bAddWound );
 
-	CActor* pActor = m_object->cast_actor();
-
 	switch(pHDS->hit_type)
 	{
 	case ALife::eHitTypeTelepatic:
@@ -614,7 +619,7 @@ CWound* CEntityCondition::ConditionHit(SHit* pHDS)
 		m_fHealthLost = hit_power*m_fHealthHitPart*m_fHitBoneScale;
 		m_fDeltaHealth -= CanBeHarmed() ? m_fHealthLost : 0;
 		m_fDeltaPower -= hit_power*m_fPowerHitPart;
-		bAddWound = !IsLegacyBalance && pActor && pActor->HudAnimator()->BurnAnimator();
+		bAddWound = pHDS->hit_type == ALife::eHitTypeBurn && CanCatchFire();
 		break;
 	case ALife::eHitTypeChemicalBurn:
 		if (IsShadowOfChernobylBalance)
@@ -708,6 +713,11 @@ CWound* CEntityCondition::ConditionHit(SHit* pHDS)
 
 float CEntityCondition::BleedingSpeed(int hit_type_mask)
 {
+	if (hit_type_mask == -1 && m_object->cast_actor() != nullptr)
+	{
+		hit_type_mask = ~ThermalWoundMask;
+	}
+
 	float result = 0.0f;
 
 	for (auto& wound : wounds())
@@ -718,11 +728,18 @@ float CEntityCondition::BleedingSpeed(int hit_type_mask)
 	return result;
 }
 
+float CEntityCondition::BurningSpeed()
+{
+	return BleedingSpeed(BurnWoundMask);
+}
+
 void CEntityCondition::UpdateHealth()
 {
-	float bleeding_speed = BleedingSpeed() * m_fDeltaTime * m_change_v.m_fV_Bleeding;
-	m_bIsBleeding = fis_zero(bleeding_speed) ? false : true;
-	m_fDeltaHealth -= CanBeHarmed() ? bleeding_speed : 0;
+	const float WoundDamageScale = m_fDeltaTime * m_change_v.m_fV_Bleeding;
+	const float BleedingDamage = BleedingSpeed() * WoundDamageScale;
+	const float BurningDamage = m_object->cast_actor() != nullptr ? BurningSpeed() * WoundDamageScale : 0.0f;
+	m_bIsBleeding = !fis_zero(BleedingDamage);
+	m_fDeltaHealth -= CanBeHarmed() ? BleedingDamage + BurningDamage : 0.0f;
 	m_fDeltaHealth += m_fDeltaTime * (m_change_v.m_fV_HealthRestore + m_fBoostHpRestore);
 
 	VERIFY(_valid(m_fDeltaHealth));

@@ -29,6 +29,7 @@ private:
 private:
 	CActor*											m_object;
 	CActorDeathEffector*							m_death_effector;
+	bool CanCatchFire() const override;
 	void				UpdateTutorialThresholds	();
 			void 		UpdateSatiety				();
 			void 		UpdateThirst				();

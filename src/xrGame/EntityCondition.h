@@ -156,6 +156,7 @@ public:
 	
 	//скорость потери крови из всех открытых ран 
 	float					BleedingSpeed			(int hit_type_mask = -1);
+	float BurningSpeed();
 
 	CObject*				GetWhoHitLastTime		() {return m_pWho;}
 	u16						GetWhoHitLastTimeID		() {return m_iWhoID;}
@@ -192,6 +193,7 @@ public:
 	float					HitOutfitEffect(float hit_power, ALife::EHitType hit_type, u16 element, float ap, bool& add_wound, bool ApplyCondition = true);
 
 protected:
+	virtual bool CanCatchFire() const { return false; }
 	void					UpdateHealth			();
 	void					UpdatePower				();
 	virtual void			UpdateRadiation			();

@@ -708,6 +708,12 @@ float CActorCondition::GetMedicineEfficiencyFactor(const shared_str& sect) const
 	return 1.0f + (kMin - 1.0f) * t;
 }
 
+bool CActorCondition::CanCatchFire() const
+{
+	CHudAnimatorManager* Animator = m_object->HudAnimator();
+	return Animator && Animator->BurnAnimator();
+}
+
 CWound* CActorCondition::ConditionHit(SHit* pHDS)
 {
 	if (GodMode()) return nullptr;
