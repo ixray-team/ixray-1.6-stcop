@@ -391,9 +391,6 @@ protected:
 	bool						m_bDisableBore;
 	bool						m_bBlendMovement = false;
 
-	virtual void				SetModelBoneStatus(const char* bone, bool show);
-	virtual void				SetMultipleBonesStatus(const char* section, const char* line, bool show);
-
 private:
 	CPhysicItem					*m_object;
 	CInventoryItem				*m_item;

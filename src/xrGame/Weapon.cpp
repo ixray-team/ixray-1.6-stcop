@@ -2645,12 +2645,13 @@ void CWeapon::UpdateHUDAddonsVisibility()
 		HudItemData()->set_bone_visible(bone, false, true);
 	}
 
-	for (u32 i = 0; i < m_upgrades.size(); i++)
+	for (const auto& Upgrade : m_upgrades)
 	{
-		const char* section = pSettings->r_string(m_upgrades.at(i).c_str(), "section");
-
-		if (pSettings->line_exist(section, "show_bones"))
-			SetMultipleBonesStatus(section, "show_bones", true);
+		LPCSTR Parameters = pSettings->r_string(Upgrade, "section");
+		WeaponBoneVisibility::VisitBoneList(Parameters, "show_bones", true, false, [&](const shared_str& Bone, bool IsVisible, bool)
+		{
+			HudItemData()->set_bone_visible(Bone, IsVisible, true);
+		});
 	}
 
 	for (auto& bone : m_bHideBonesOverride)

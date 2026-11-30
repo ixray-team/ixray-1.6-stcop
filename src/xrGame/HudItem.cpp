@@ -1082,45 +1082,6 @@ void CHudItem::PlaySoundIfExist(const char* alias, const Fvector& position, bool
 	}
 }
 
-void CHudItem::SetModelBoneStatus(const char* bone, bool show)
-{
-	if (HudItemData())
-	{
-		HudItemData()->set_bone_visible(bone, show, true);
-	}
-
-	if (IKinematics* pWeaponVisual = m_object ? m_object->Visual()->dcast_PKinematics() : NULL)
-	{
-		if (auto BoneID = pWeaponVisual->LL_BoneID(bone); BoneID != BI_NONE)
-		{
-			pWeaponVisual->LL_SetBoneVisible(BoneID, show, false);
-		}
-	}
-}
-
-void CHudItem::SetMultipleBonesStatus(const char* section, const char* line, bool show)
-{
-	if (!pSettings->section_exist(section))
-	{
-		return;
-	}
-
-	if (pSettings->line_exist(section, line))
-	{
-		const char*	S = pSettings->r_string(section, line);
-		if (S && S[0])
-		{
-			string128 _Item = {};
-			int count = _GetItemCount(S);
-			for (int it = 0; it < count; ++it)
-			{
-				_GetItem(S, it, _Item);
-				SetModelBoneStatus(_Item, show);
-			}
-		}
-	}
-}
-
 void CHudItem::OnMotionMark(u8 state, const motion_marks& mark)
 {
 	if (state == eDeviceSwitch)
