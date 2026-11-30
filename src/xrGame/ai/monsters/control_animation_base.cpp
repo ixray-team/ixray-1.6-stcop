@@ -700,15 +700,52 @@ void CControlAnimationBase::check_hit(MotionID motion, float time_perc)
 	m_object->sound().play	(MonsterSound::eMonsterSoundAttackHit);
 
 	bool should_hit = true;
-	// The actor inside a car is hit through the car body. Use the car surface
-	// for distance and facing checks so the monster does not have to reach the
-	// hidden actor position.
+	bool skip_hit_trace = false;
+	const bool enemy_in_car = m_object->IsEnemyInCar();
+	Fvector attack_point;
+	float attack_distance = 0.f;
+
+	if (enemy_in_car)
+	{
+		// The actor inside the car is hit through the car body. Use the
+		// nearest point of the car's oriented bounding box: a ray to the car
+		// root reports a longer, oblique distance and makes attacks fail even
+		// when the monster is already at the body.
+		CObject* Car = m_object->GetEnemyCarObject();
+		attack_point = m_object->GetEnemyAttackPosition();
+		attack_distance = attack_point.distance_to(m_object->Position());
+
+		if (params.dist <= EPS_L || attack_distance > params.dist)
+			should_hit = false;
+		else
+		{
+			// The distance to the car body and the field of hit already
+			// validate the attack. The generic trace can stop on terrain or
+			// on a vehicle helper collision before reaching the car itself,
+			// so it must not reject a valid car hit.
+			if (attack_distance <= EPS_L)
+			{
+				if (Car != nullptr)
+					attack_point = Car->Position();
+				if (attack_point.distance_to(m_object->Position()) <= EPS_L)
+					attack_point.mad(m_object->Position(), m_object->Direction(), 1.f);
+			}
+			skip_hit_trace = true;
+		}
+	}
+	else
+	{
+		attack_point = m_object->GetEnemyAttackPosition();
+		Fvector attack_dir;
+		attack_dir.sub(attack_point, m_object->Position());
+		attack_distance = attack_dir.magnitude();
+		if (attack_distance > params.dist || attack_distance < EPS_L)
+			should_hit = false;
+	}
+
 	Fvector d;
-	d.sub(m_object->GetEnemyAttackPosition(),m_object->Position());
-	const float attack_distance = d.magnitude();
-	if (attack_distance > params.dist || attack_distance < EPS_L)
-		should_hit = false;
-	
+	d.sub(attack_point, m_object->Position());
+
 	// проверка на  Field-Of-Hit
 	float my_h,my_p;
 	float h,p;
@@ -731,12 +768,13 @@ void CControlAnimationBase::check_hit(MotionID motion, float time_perc)
 	CEntityAlive* not_const_enemy = const_cast<CEntityAlive*>(enemy);
 	const CActor* pA = not_const_enemy != nullptr ? not_const_enemy->cast_actor() : nullptr;
 	CObject* Car = m_object->GetEnemyCarObject();
-	if (should_hit && (pA || Car)) {
+	if (should_hit && !skip_hit_trace && (pA || Car)) {
 		Fvector C, enemy_center;
 		m_object->Center(C);
 		enemy->Center(enemy_center);
 		Fvector dir;
-		dir.sub(enemy_center, C);
+		const Fvector& target = enemy_in_car ? attack_point : enemy_center;
+		dir.sub(target, C);
 		if (dir.magnitude() < EPS_L)
 		{
 			should_hit = false;

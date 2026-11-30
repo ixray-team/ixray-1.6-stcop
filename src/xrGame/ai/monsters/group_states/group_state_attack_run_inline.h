@@ -69,6 +69,54 @@ void CStateGroupAttackRunAbstract::initialize()
 TEMPLATE_SPECIALIZATION
 void CStateGroupAttackRunAbstract::execute()
 {
+	if (this->object->IsEnemyInCar())
+	{
+		// The group run state is built around prediction and encirclement of a
+		// moving humanoid. For a car the nearest surface point shifts as the
+		// monster moves, so that logic makes dog circle the vehicle. Approach
+		// a point just outside the car collision and let melee take over.
+		const CEntityAlive* enemy = this->object->EnemyMan.get_enemy();
+		const Fvector car_point = this->object->EnemyMan.GetTrackingPosition();
+		u32 vertex = this->object->EnemyMan.GetTrackingVertex();
+		if (!ai().level_graph().valid_vertex_id(vertex))
+			vertex = this->object->ai_location().level_vertex_id();
+
+		Fvector target = car_point;
+		if (CObject* car = this->object->GetEnemyCarObject())
+		{
+			Fvector outward;
+			outward.sub(car_point, car->Position());
+			outward.y = 0.f;
+
+			const float length = outward.magnitude();
+			if (length > EPS_L)
+			{
+				outward.div(length);
+				target.mad(outward, 1.f);
+			}
+		}
+
+		// If the car-aware vertex is already under the monster but melee is
+		// still out of reach, aim at the car surface instead of idling.
+		if (vertex == this->object->ai_location().level_vertex_id() &&
+			!this->object->MeleeChecker.can_start_melee(enemy))
+		{
+			target = car_point;
+		}
+
+		this->object->set_action(ACT_RUN);
+		this->object->anim().accel_activate(eAT_Aggressive);
+		this->object->anim().accel_set_braking(false);
+		this->object->path().set_target_point(target, vertex);
+		this->object->path().set_rebuild_time(this->object->get_attack_rebuild_time());
+		this->object->path().set_use_covers(false);
+		this->object->set_state_sound(MonsterSound::eMonsterSoundAggressive);
+		this->object->path().extrapolate_path(true);
+		this->object->path().set_try_min_time(false);
+		this->object->path().set_use_dest_orient(false);
+		return;
+	}
+
 	if ( Device.dwTimeGlobal > m_intercept_tick + m_intercept_length )
 	{
 		m_intercept_tick   = Device.dwTimeGlobal;
@@ -190,6 +238,11 @@ void CStateGroupAttackRunAbstract::critical_finalize()
 TEMPLATE_SPECIALIZATION
 bool CStateGroupAttackRunAbstract::check_completion()
 {
+	// The distance to the car body, not the car-aware graph vertex, decides
+	// when the group run can hand over to melee.
+	if (this->object->IsEnemyInCar())
+		return this->object->MeleeChecker.can_start_melee(this->object->EnemyMan.get_enemy());
+
 	float m_fDistMin = this->object->MeleeChecker.get_min_distance();
 	float dist		 = this->object->MeleeChecker.distance_to_enemy(this->object->EnemyMan.get_enemy());
 

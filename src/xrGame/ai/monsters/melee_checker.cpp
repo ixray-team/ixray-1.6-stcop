@@ -9,7 +9,9 @@
 float CMeleeChecker::distance_to_enemy(const CEntityAlive *enemy)
 {
 	// The actor is inside the car, so the monster must stop at the car body,
-	// not at the actor's hidden position.
+	// not at the actor's hidden position. The nearest point of the car's
+	// oriented bounding box is stable for a moving vehicle; a ray to the car
+	// root overestimates the distance when the closest body side is oblique.
 	if (m_object->IsEnemyInCar())
 		return m_object->GetEnemyAttackPosition().distance_to(m_object->Position());
 
@@ -64,7 +66,17 @@ bool	CMeleeChecker::can_start_melee (const CEntityAlive *enemy)
 {
 	// A car body hides the actor from the visual check. The car-surface
 	// distance is authoritative while the enemy is inside a vehicle.
-	if ( !m_object->IsEnemyInCar() && !m_object->EnemyMan.see_enemy_now(enemy) )
+	if (m_object->IsEnemyInCar())
+	{
+		// Stop a little inside the configured melee radius: the attack
+		// animation reach is shorter than MinAttackDist, so handing over to
+		// melee exactly at MinAttackDist makes the monster attack from just
+		// outside its own hit range.
+		const float StartDistance = std::max(0.5f, get_min_distance() - 0.5f);
+		return distance_to_enemy(enemy) < StartDistance;
+	}
+
+	if (!m_object->EnemyMan.see_enemy_now(enemy))
 	{
 		return false;
 	}
