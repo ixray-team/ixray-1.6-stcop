@@ -762,7 +762,7 @@ static void rig_rotate_bone(IKinematics* model, u16 bone, const Fvector& pivot, 
 	CCameraRig::TransformBone(model, bone, delta);
 }
 
-void CCameraRig::SolveLimb(IKinematics* model, const u16* chain, const Fmatrix& target, float weight, const Fvector& PoleOffset)
+void CCameraRig::SolveLimb(IKinematics* model, const u16* chain, const Fmatrix& target, float weight, const Fvector& PoleOffset, float ForearmTwistShare, float* ForearmTwistAngle)
 {
 	if (weight <= EPS || chain[0] == BI_NONE || chain[1] == BI_NONE || chain[2] == BI_NONE)
 	{
@@ -802,6 +802,10 @@ void CCameraRig::SolveLimb(IKinematics* model, const u16* chain, const Fmatrix& 
 	rig_rotate_bone(model, chain[0], root, Fvector().sub(joint, root), Fvector().sub(new_joint, root));
 	rig_rotate_bone(model, chain[1], new_joint, Fvector().sub(model->LL_GetTransform(chain[2]).c, new_joint), Fvector().mad(root, dir, reach).sub(new_joint));
 
+	// Share the hand's twist with the forearm. The twist is the component of
+	// the hand's target rotation around the elbow-wrist axis. The forearm
+	// takes the configured share of it, and the hand slerp applies the rest.
+	const float Share = std::clamp(ForearmTwistShare, 0.f, 1.f);
 	const Fmatrix& hand = model->LL_GetTransform(chain[2]);
 	Fquaternion q_from, q_to, q_blend;
 	q_from.set(hand);
@@ -812,8 +816,77 @@ void CCameraRig::SolveLimb(IKinematics* model, const u16* chain, const Fmatrix& 
 	desired.rotation(q_blend);
 	desired.c = hand.c;
 
+	if (Share > EPS_L)
+	{
+		const Fvector ForearmStart = model->LL_GetTransform(chain[1]).c;
+		const Fvector ForearmEnd = model->LL_GetTransform(chain[2]).c;
+		Fvector ForearmAxis;
+		ForearmAxis.sub(ForearmEnd, ForearmStart);
+		if (ForearmAxis.magnitude() > EPS_L)
+		{
+			ForearmAxis.normalize();
+
+			// The delta from the current hand to the desired orientation.
+			// Its projection on the forearm axis is the twist that the
+			// forearm can absorb without moving the wrist.
+			Fmatrix HandDelta;
+			HandDelta.mul_43(desired, Fmatrix().invert(hand));
+
+			Fquaternion DeltaQuat;
+			DeltaQuat.set(HandDelta);
+
+			// Fquaternion::set(Fmatrix) returns the quaternion of the
+			// transposed row-vector matrix, so its vector part points opposite
+			// to the matrix rotation axis. Negate it to roll the forearm in the
+			// same direction as the hand delta.
+			const float TwistSin = -(
+				DeltaQuat.x * ForearmAxis.x +
+				DeltaQuat.y * ForearmAxis.y +
+				DeltaQuat.z * ForearmAxis.z);
+			if (fabsf(TwistSin) > EPS_L || fabsf(DeltaQuat.w) > EPS_L)
+			{
+				float TwistAngle = angle_normalize_signed(2.f * atan2f(TwistSin, DeltaQuat.w));
+
+				// The quaternion angle wraps at +/-pi. Keep the unwrapped
+				// angle so the forearm does not reverse direction when the
+				// hand twist crosses 180 degrees.
+				if (ForearmTwistAngle != nullptr)
+				{
+					const float Delta = angle_normalize_signed(TwistAngle - *ForearmTwistAngle);
+					constexpr float MaxContinuousStep = PI * 0.75f;
+					if (fabsf(Delta) > MaxContinuousStep)
+					{
+						*ForearmTwistAngle = TwistAngle;
+					}
+					else
+					{
+						*ForearmTwistAngle += Delta;
+					}
+					TwistAngle = *ForearmTwistAngle;
+				}
+
+				const float RollAngle = TwistAngle * Share;
+				if (fabsf(RollAngle) > EPS_L)
+				{
+					Fmatrix Roll;
+					Roll.rotation(ForearmAxis, RollAngle);
+
+					// Turn the origin-centred rotation into one around the elbow.
+					Fvector RotatedPivot;
+					Roll.transform_dir(RotatedPivot, ForearmStart);
+					Roll.c.sub(ForearmStart, RotatedPivot);
+
+					TransformBone(model, chain[1], Roll);
+				}
+			}
+		}
+	}
+
+	const Fmatrix& handAfter = model->LL_GetTransform(chain[2]);
+	desired.c = handAfter.c;
+
 	Fmatrix delta;
-	delta.mul_43(desired, Fmatrix().invert(hand));
+	delta.mul_43(desired, Fmatrix().invert(handAfter));
 	TransformBone(model, chain[2], delta);
 }
 
