@@ -1242,6 +1242,19 @@ float CPHElement::getRadius()
 	return CPHGeometryOwner::getRadius();
 }
 
+void CPHElement::SetCollisionRadius(float radius)
+{
+	if (radius <= 0.f)
+		return;
+
+	for (u16 i = 0; i < numberOfGeoms(); ++i)
+	{
+		CCylinderGeom* cylinder = smart_cast<CCylinderGeom*>(geometry(i));
+		if (cylinder != nullptr && cylinder->geom() != nullptr)
+			cylinder->set_radius(radius);
+	}
+}
+
 void CPHElement::set_DynamicLimits(float l_limit,float w_limit)
 {
 	m_l_limit=l_limit;

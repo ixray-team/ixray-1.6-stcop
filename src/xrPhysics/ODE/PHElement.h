@@ -112,6 +112,7 @@ public:
 	virtual	void						get_Extensions							(const Fvector& axis,float center_prg,float& lo_ext, float& hi_ext) const override;			//aux
 	virtual	void						get_MaxAreaDir							(Fvector& dir) override {CPHGeometryOwner::get_MaxAreaDir(dir);}
 	virtual	float						getRadius								() override;
+	virtual	void						SetCollisionRadius						(float radius) override;
 	virtual	void						GetPointVel								( Fvector	 &res_vel, const Fvector & point ) const override;
 ////////////////////////////////////////////////////Mass/////////////////////////////////////////////////////////////////////////////////////////////////
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

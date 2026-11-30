@@ -180,6 +180,7 @@ public:
 	virtual	const	Fvector					&mass_Center							()const override = 0;
 	virtual		const	Fvector					&local_mass_Center						()																													= 0;
 	virtual		float							getRadius								()																													= 0;
+	virtual		void							SetCollisionRadius						(float radius)																											{}
 	virtual		void							GetGlobalTransformDynamic				(Fmatrix* m) const																									= 0;
 	virtual		void							get_MaxAreaDir							(Fvector& dir)																										= 0;
 	virtual		ObjectContactCallbackFun		*get_ObjectContactCallback				()																													= 0;
