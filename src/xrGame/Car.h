@@ -809,6 +809,7 @@ virtual void ApplyDamage			(u16 level);
 		_vector2<int>	door_plane_axes;
 		Fvector			door_dir_in_door;
 		Fmatrix			closed_door_form_in_object;
+		Fmatrix			closed_door_form_in_parent = Fidentity;
 		Fvector			hinge_axis_in_object;
 		Fvector			hinge_anchor_in_object;
 		void RebuildFromSavedOrientation();
