@@ -363,9 +363,14 @@ void	CCar::OnKeyboardHold(int cmd)
 	float boost_speed = 1.f - GetSpeedKmH() * 0.002f;
 	clamp(boost_speed, 0.5f, 1.f);
 
+	// Both yaw assists assume every tire can transmit the extra yaw. A broken
+	// (punctured) wheel removes that assumption, so they stay off until the
+	// wheel is repaired.
+	const bool SteerBoostAllowed = !HasBrokenWheel();
+
 	if (GetSpeedKmH() > 10.f)
 	{
-		if (m_steer_speed_boost && !b_burnout)
+		if (m_steer_speed_boost && !b_burnout && SteerBoostAllowed)
 		{
 			if (GetVelocity().dotproduct(XFORM().k) > 0.f || fwp)
 			{
@@ -407,7 +412,7 @@ void	CCar::OnKeyboardHold(int cmd)
 	}
 	else
 	{
-		if (m_steer_spin_boost && b_burnout)
+		if (m_steer_spin_boost && b_burnout && SteerBoostAllowed)
 		{
 			boost_left -= GetSpeedKmH() * 0.1f;
 			boost_right -= GetSpeedKmH() * 0.1f;
@@ -426,8 +431,8 @@ void	CCar::OnKeyboardHold(int cmd)
 		case kBOOST: b_nitro_engage = true; break;
 		case kSIGNAL: m_car_sound->Horn(true); break;
 		case kBACK: if (OwnerActor() && b_engine_on) brake = boost_brake * (m_brake_boost * Device.fTimeDelta);	break;
-		case kR_STRAFE:	if (!SteerInputConflict && OwnerActor() && b_engine_on && (m_steer_speed_boost || m_steer_spin_boost)) { steer_boost = boost_speed * boost_right * Device.fTimeDelta; m_steer_boost = steer_boost; } break;
-		case kL_STRAFE:	if (!SteerInputConflict && OwnerActor() && b_engine_on && (m_steer_speed_boost || m_steer_spin_boost)) { steer_boost = boost_speed * boost_left * -(Device.fTimeDelta); m_steer_boost = steer_boost; } break;
+		case kR_STRAFE:	if (!SteerInputConflict && OwnerActor() && b_engine_on && SteerBoostAllowed && (m_steer_speed_boost || m_steer_spin_boost)) { steer_boost = boost_speed * boost_right * Device.fTimeDelta; m_steer_boost = steer_boost; } break;
+		case kL_STRAFE:	if (!SteerInputConflict && OwnerActor() && b_engine_on && SteerBoostAllowed && (m_steer_speed_boost || m_steer_spin_boost)) { steer_boost = boost_speed * boost_left * -(Device.fTimeDelta); m_steer_boost = steer_boost; } break;
 		case kDROP: m_car_sound->Horn(true); break;
 		case kCAM_ZOOM_IN:
 			ZoomCamera(kCAM_ZOOM_IN, 2.f * Device.fTimeDelta);
@@ -487,7 +492,7 @@ void	CCar::OnKeyboardHold(int cmd)
 		{
 			if (GetSpeedKmH() > 10.f)
 			{
-				if (m_steer_speed_boost && !b_burnout)
+				if (m_steer_speed_boost && !b_burnout && SteerBoostAllowed)
 				{
 					Fvector angular_velocity = GetAvelAxes(0);
 					angular_velocity.y += steer_boost * m_steer_speed_boost;
@@ -496,7 +501,7 @@ void	CCar::OnKeyboardHold(int cmd)
 			}
 			else
 			{
-				if (m_steer_spin_boost && b_burnout)
+				if (m_steer_spin_boost && b_burnout && SteerBoostAllowed)
 				{
 					Fvector angular_velocity = GetAvelAxes(0);
 					angular_velocity.y += steer_boost * m_steer_spin_boost;

@@ -160,6 +160,12 @@ void TParticlesPlayer::AppendBone(u16 bone_id, Fvector offs)
 
 TParticlesPlayer::SBoneInfo* TParticlesPlayer::get_nearest_bone_info(IKinematics* K, u16 bone_index)
 {
+	// Also called from the regular StartParticles path, where the owner may
+	// already be gone. A missing skeleton or an out-of-range bone must resolve
+	// to "no bone" instead of walking parent IDs through a null table.
+	if (K == nullptr || bone_index == BI_NONE || bone_index >= K->LL_BoneCount())
+		return nullptr;
+
 	u16 play_bone = bone_index;
 	while ((BI_NONE != play_bone) && !bone_mask.is(play_bone))
 	{
@@ -197,23 +203,31 @@ void TParticlesPlayer::StartParticles(const shared_str& particles_name, u16 bone
 	VERIFY(fis_zero(xform.c.magnitude()));
 	R_ASSERT(*particles_name);
 
-	SBoneInfo* pBoneInfo = get_nearest_bone_info(PKinematics(GetComponentOwner()->Visual()), bone_num);
+	// The component can outlive its owner while an object is being destroyed.
+	// Resolve the owner once and degrade to "nothing to play" instead of
+	// dereferencing a missing game object or visual.
+	CGameObject* Owner = GetComponentOwner();
+	if (Owner == nullptr)
+		return;
+
+	SBoneInfo* pBoneInfo = get_nearest_bone_info(PKinematics(Owner->Visual()), bone_num);
 	if (!pBoneInfo)
 	{
 		return;
 	}
 
-	SParticlesInfo& particles_info = *pBoneInfo->AppendParticles(GetComponentOwner(), particles_name);
-	if (!particles_info.ps)
+	SParticlesInfo* pParticlesInfo = pBoneInfo->AppendParticles(Owner, particles_name);
+	if (pParticlesInfo == nullptr || !pParticlesInfo->ps)
 		return;
 
+	SParticlesInfo& particles_info = *pParticlesInfo;
 	particles_info.sender_id = sender_id;
 
 	particles_info.life_time = auto_stop ? life_time : u32(-1);
 	xform.getHPB(particles_info.angles);
 
 	Fmatrix m; m.setHPB(particles_info.angles.x, particles_info.angles.y, particles_info.angles.z);
-	GetBonePos(GetComponentOwner(), pBoneInfo->index, pBoneInfo->offset, m.c);
+	GetBonePos(Owner, pBoneInfo->index, pBoneInfo->offset, m.c);
 	particles_info.ps->UpdateParent(m, zero_vel);
 	if (!particles_info.ps->IsPlaying())
 		particles_info.ps->Play(false);
@@ -223,12 +237,20 @@ void TParticlesPlayer::StartParticles(const shared_str& particles_name, u16 bone
 
 void TParticlesPlayer::StartParticles(const shared_str& ps_name, const Fmatrix& xform, ALife::_OBJECT_ID sender_id, int life_time, bool auto_stop)
 {
+	// Same lifetime hazard as the bone overload: the owner is optional while
+	// the object is being destroyed. Without it there is no transform to emit
+	// from, so leave the existing effects untouched.
+	CGameObject* Owner = GetComponentOwner();
+	if (Owner == nullptr)
+		return;
+
 	for (BoneInfoVecIt it = m_Bones.begin(); it != m_Bones.end(); it++)
 	{
-		SParticlesInfo& particles_info = *it->AppendParticles(GetComponentOwner(), ps_name);
-		if (!particles_info.ps)
+		SParticlesInfo* pParticlesInfo = it->AppendParticles(Owner, ps_name);
+		if (pParticlesInfo == nullptr || !pParticlesInfo->ps)
 			continue;
 
+		SParticlesInfo& particles_info = *pParticlesInfo;
 		particles_info.sender_id = sender_id;
 
 		particles_info.life_time = auto_stop ? life_time : u32(-1);
@@ -236,7 +258,7 @@ void TParticlesPlayer::StartParticles(const shared_str& ps_name, const Fmatrix& 
 		//начать играть партиклы
 
 		Fmatrix m; m.set(xform);
-		GetBonePos(GetComponentOwner(), it->index, it->offset, m.c);
+		GetBonePos(Owner, it->index, it->offset, m.c);
 		particles_info.ps->UpdateParent(m, zero_vel);
 		if (!particles_info.ps->IsPlaying())
 		{
@@ -298,13 +320,24 @@ void TParticlesPlayer::StartParticlesOneShot(const shared_str& ps_name, u16 bone
 		// transform it by the current bone orientation every frame, so the
 		// effect turns with the wheel instead of using a fixed world axis.
 		IKinematics* K = PKinematics(owner->Visual());
-		Fmatrix BoneWorld;
-		BoneWorld.mul_43(owner->XFORM(), K->LL_GetBoneInstance(bone_info->index).mTransform);
+		const bool BoneValid = K != nullptr && bone_info->index != BI_NONE && bone_info->index < K->LL_BoneCount();
+		if (BoneValid)
+		{
+			Fmatrix BoneWorld;
+			BoneWorld.mul_43(owner->XFORM(), K->LL_GetBoneInstance(bone_info->index).mTransform);
 
-		Fmatrix InvBoneWorld;
-		InvBoneWorld.invert(BoneWorld);
-		InvBoneWorld.transform_dir(particles_info->bone_dir, dir);
-		particles_info->bone_dir.normalize_safe();
+			Fmatrix InvBoneWorld;
+			InvBoneWorld.invert(BoneWorld);
+			InvBoneWorld.transform_dir(particles_info->bone_dir, dir);
+			particles_info->bone_dir.normalize_safe();
+		}
+		else
+		{
+			// No bone to follow: keep the fixed direction so the effect still
+			// plays once at the resolved position instead of dereferencing
+			// missing kinematics.
+			particles_info->follow_bone = false;
+		}
 	}
 
 	Fmatrix m;
@@ -377,8 +410,16 @@ void TParticlesPlayer::UpdateParticles()
 	if (!m_bActiveBones)	return;
 	m_bActiveBones = false;
 
+	// The component can outlive its owner while an object is being destroyed.
+	// Effects still need lifetime handling below, but bone transforms must not
+	// dereference a missing owner, visual or kinematics.
+	CGameObject* Owner = GetComponentOwner();
+	IKinematics* K = Owner != nullptr ? PKinematics(Owner->Visual()) : nullptr;
+
 	for (SBoneInfo& b_info : m_Bones)
 	{
+		const bool BoneValid = K != nullptr && b_info.index != BI_NONE && b_info.index < K->LL_BoneCount();
+
 		for (SParticlesInfo& p_info : b_info.particles)
 		{
 			if (!p_info.ps)
@@ -386,13 +427,11 @@ void TParticlesPlayer::UpdateParticles()
 
 			//обновить позицию партиклов
 			Fmatrix xform;
-			if (p_info.follow_bone)
+			if (p_info.follow_bone && BoneValid)
 			{
 				// Rebuild the basis from the bone's current orientation so the
 				// emitter direction turns together with the wheel. Particles
 				// already in flight keep their own velocity.
-				CObject* Owner = GetComponentOwner();
-				IKinematics* K = PKinematics(Owner->Visual());
 				Fmatrix BoneWorld;
 				BoneWorld.mul_43(Owner->XFORM(), K->LL_GetBoneInstance(b_info.index).mTransform);
 
@@ -407,7 +446,7 @@ void TParticlesPlayer::UpdateParticles()
 			{
 				xform.setHPB(p_info.angles.x, p_info.angles.y, p_info.angles.z);
 			}
-			GetBonePos(GetComponentOwner(), b_info.index, b_info.offset, xform.c);
+			GetBonePos(Owner, b_info.index, b_info.offset, xform.c);
 			p_info.ps->UpdateParent(xform, parent_vel);
 
 			//обновить время существования
@@ -442,11 +481,18 @@ void TParticlesPlayer::UpdateParticles()
 
 void TParticlesPlayer::GetBonePos(CObject* pObject, u16 bone_id, const Fvector& offset, Fvector& result)
 {
-	VERIFY(pObject);
-	IKinematics* pKinematics = PKinematics(pObject->Visual()); VERIFY(pKinematics);
-	CBoneInstance& l_tBoneInstance = pKinematics->LL_GetBoneInstance(bone_id);
-
+	// The offset is always valid; the owner transform and the bone are optional.
+	// VERIFY is stripped outside Debug, so a missing owner, visual, kinematics
+	// or bone must degrade to the raw offset instead of dereferencing null.
 	result = offset;
+	if (pObject == nullptr)
+		return;
+
+	IKinematics* pKinematics = PKinematics(pObject->Visual());
+	if (pKinematics == nullptr || bone_id == BI_NONE || bone_id >= pKinematics->LL_BoneCount())
+		return;
+
+	CBoneInstance& l_tBoneInstance = pKinematics->LL_GetBoneInstance(bone_id);
 	l_tBoneInstance.mTransform.transform_tiny(result);
 	pObject->XFORM().transform_tiny(result);
 }

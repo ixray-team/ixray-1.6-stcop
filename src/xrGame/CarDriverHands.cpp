@@ -1504,11 +1504,25 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 		Fmatrix FinalGearLocal;
 		BlendHandTargets(Source, GearTargetLocal, T, FinalGearLocal);
 
+		// A straight blend from the rim to the lever cuts across the wheel and
+		// the hand clips through the rim. Lift it off the wheel while it
+		// travels: RegripLift along the driver side of the wheel plane, so the
+		// hand leaves the rim and lands back on the lever. The clearance is
+		// needed at the start, while the hand is still beside the wheel, so
+		// the lift peaks in the first fifth of the path and then brings the
+		// hand down. A raised cosine has a zero slope at the departure, at the
+		// peak and at the landing, so the hand does not snap off the rim.
+		constexpr float LiftPeak = 0.2f;
+		const float LiftScale = (T <= LiftPeak)
+			? 0.5f - 0.5f * cosf(PI * T / LiftPeak)
+			: 0.5f + 0.5f * cosf(PI * (T - LiftPeak) / (1.f - LiftPeak));
+
 		Fvector Arc;
 		Arc.mul(GearPath, sinf(PI * T));
 		FinalGearLocal.c.add(Arc);
 
 		GearWheelTarget.mul_43(Xform, FinalGearLocal);
+		GearWheelTarget.c.mad(LiftDir, RegripLift * LiftScale);
 	}
 
 	const auto Solve = [this, &HandsInverse](const u16* Chain, u16 Clavicle, const Fmatrix& TargetWorld, const Fvector& Elbow, float ForearmShare, float* ForearmTwistAngle)

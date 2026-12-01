@@ -30,6 +30,10 @@ constexpr float CarDoorSpringDamping = 0.5f;
 constexpr float CarDoorSpringSettleAngle = 0.01f;
 constexpr float CarDoorSpringSettleRate = 0.2f;
 constexpr float CarDoorTopExitNormalY = 0.7f;
+// A door that cannot reach its open limit must stop pushing. The opening
+// motor drives at a constant force, so a blocked leaf would keep pressing
+// the obstacle (and wake the physics every step) forever.
+constexpr u32 CarDoorOpenTimeoutMs = 3000;
 
 bool CCar::DoorHit(float P,s16 element,ALife::EHitType hit_type)
 {
@@ -127,6 +131,8 @@ void CCar::SDoor::Init()
 					broken_door_handle = !!ini->r_bool(bone_name, "broken_door_handle");
 				if (ini->line_exist(bone_name, "lamba_door"))
 					lamba_door = !!ini->r_bool(bone_name, "lamba_door");
+				if (ini->line_exist(bone_name, "exclusive_group"))
+					exclusive_group = ini->r_string(bone_name, "exclusive_group");
 
 				if (ini->line_exist(bone_name, "no_deactivate"))
 					no_deactivate = !!ini->r_bool(bone_name, "no_deactivate");
@@ -346,14 +352,19 @@ void CCar::SDoor::Init()
 	state=opened;
 //	Close();
 }
-void CCar::SDoor::Open()
+bool CCar::SDoor::Open()
 {
+	// A door may only start opening while its exclusive group is free. A door
+	// that is already opening or opened is never refused: stopping it would
+	// leave a half-open leaf with a dead motor.
+	if ((state == closed || state == closing) && !CanStartOpening())
+		return false;
 
 	if(!joint)
 	{
 		state=opened;
 
-		return;
+		return true;
 	}
 
 	switch(state) 
@@ -362,6 +373,8 @@ void CCar::SDoor::Open()
 			ClosedToOpening();
 			PlaceInUpdate();
 	case closing:
+			OpenStartTime = Device.dwTimeGlobal;
+			OpenForceReleased = false;
 			state=opening;
 			ApplyTorque(torque, a_vel);
 	case opened:
@@ -370,12 +383,19 @@ void CCar::SDoor::Open()
 	default: NODEFAULT;
 	}
 
+	return true;
 }
 
 bool CCar::SDoor::IsFullyOpen()
 {
 	if (state != opened)
 		return false;
+
+	// A blocked door releases its opening effort after the timeout and counts
+	// as open from then on. Treat it as fully open so the exit path does not
+	// restart the opening into the same obstacle.
+	if (OpenForceReleased)
+		return true;
 
 	if (!joint || !joint->bActive)
 		return false;
@@ -385,16 +405,21 @@ bool CCar::SDoor::IsFullyOpen()
 	return Current >= Limit - 0.01f;
 }
 
-void CCar::SDoor::Reopen()
+bool CCar::SDoor::Reopen()
 {
+	// The exit path retries a door that is not fully open. A door that has to
+	// start from closed or closing obeys the exclusive group like Open() does.
+	if ((state == closed || state == closing) && !CanStartOpening())
+		return false;
+
 	if (!joint)
 	{
 		state = opened;
-		return;
+		return true;
 	}
 
 	if (state == broken)
-		return;
+		return true;
 
 	// A door can report `opened` while it has physically settled to a slightly
 	// open position. Restart the opening from that position instead of waiting
@@ -408,6 +433,11 @@ void CCar::SDoor::Reopen()
 		real_open_time = Device.dwTimeGlobal;
 		real_close_time = 0;
 	}
+
+	// A retry is a new opening attempt, so a previous timeout must not leave
+	// the door marked as open and without effort.
+	OpenStartTime = Device.dwTimeGlobal;
+	OpenForceReleased = false;
 
 	if (!joint->bActive)
 	{
@@ -425,6 +455,28 @@ void CCar::SDoor::Reopen()
 	state = opening;
 	PlaceInUpdate();
 	ApplyTorque(torque, a_vel);
+	return true;
+}
+
+bool CCar::SDoor::CanStartOpening() const
+{
+	if (!pcar || !exclusive_group.size())
+		return true;
+
+	// opening/opened/broken: the leaf is out of the doorway or will be soon,
+	// so a second door of the same group must stay shut. A closing door is on
+	// its way back and frees the group.
+	for (const auto& DoorEntry : pcar->m_doors)
+	{
+		const SDoor& Other = DoorEntry.second;
+		if (&Other == this || Other.exclusive_group != exclusive_group)
+			continue;
+
+		if (Other.state == opening || Other.state == opened || Other.state == broken)
+			return false;
+	}
+
+	return true;
 }
 
 void CCar::SDoor::Close()
@@ -481,6 +533,20 @@ void CCar::SDoor::Update()
 				{
 					if (!spring_loaded_door)
 						NeutralTorque(hold_torque);
+					state = opened;
+					break;
+				}
+
+				// Ordinary doors use a constant-force motor with no spring to
+				// finish the movement. If something stops the leaf before the
+				// open limit (geometry, another door, the actor), release the
+				// effort instead of pressing the obstacle forever and count
+				// the door as open, so it can still be closed or used to exit.
+				if (!spring_loaded_door &&
+					Device.dwTimeGlobal - OpenStartTime >= CarDoorOpenTimeoutMs)
+				{
+					NeutralTorque(hold_torque);
+					OpenForceReleased = true;
 					state = opened;
 				}
 				break;
@@ -591,16 +657,15 @@ void CCar::SDoor::Use()
 	}
 }
 
-void CCar::SDoor::Switch()
+bool CCar::SDoor::Switch()
 {
 	switch(state) {
 case opened:
 	Close();
-	break;
+	return true;
 case closed: 
-	Open();
-	break;
-default:	return;
+	return Open();
+default:	return false;
 	}
 }
 
@@ -656,6 +721,8 @@ void CCar::SDoor::ClosedToOpening(bool obuser)
 	}
 	real_open_time = Device.dwTimeGlobal;
 	real_close_time = 0;
+	OpenStartTime = Device.dwTimeGlobal;
+	OpenForceReleased = false;
 	if (joint && !joint->bActive)
 	{
 		pcar->m_pPhysicsShell->Enable();
@@ -1372,6 +1439,8 @@ void CCar::SDoor::RestoreNetState(const CSE_ALifeCar::SDoorState& a_state)
 		// over, instead of using a stale timestamp from the previous session.
 		real_open_time = Device.dwTimeGlobal;
 		real_close_time = 0;
+		OpenStartTime = Device.dwTimeGlobal;
+		OpenForceReleased = false;
 		PlaceInUpdate();
 		//joint->SetLimits(default_opened_angle,default_closed_angle,0);
 		if (joint && joint->bActive)
@@ -1807,8 +1876,7 @@ bool CCar::DoorSwitch(u16 id)
 	xr_map<u16,SDoor>::iterator i;
 	if(is_Door(id,i)) 
 	{
-		i->second.Switch();
-		return true;
+		return i->second.Switch();
 	}
 	else
 	{
@@ -1837,8 +1905,7 @@ bool CCar::DoorOpen(u16 id)
 	xr_map<u16,SDoor>::iterator i;
 	if(is_Door(id,i)) 
 	{
-		i->second.Open();
-		return true;
+		return i->second.Open();
 	}
 	else
 	{
@@ -1908,7 +1975,14 @@ void CCar::UpdateRecursiveDoors()
 				break;
 			}
 
-			Door->Open();
+			if (!Door->Open())
+			{
+				// The door cannot start opening because another door of its
+				// exclusive group is open. Stop the chain instead of retrying
+				// it every frame.
+				b_start_open_recursive = false;
+				break;
+			}
 			break;
 		}
 
