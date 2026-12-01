@@ -25,7 +25,6 @@ public:
 		Fvector				angles;
 		ALife::_OBJECT_ID	sender_id;	//id - объекта, который запустил партиклы
 		u32					life_time;	//время жизни партикла (-1) - бесконечно
-		u32					stop_time = 0; // deferred stop for looped one-shot effects
 		// Wheel-like effects must turn together with their bone. The spawn
 		// direction is stored in bone space and re-applied every frame.
 		bool				follow_bone = false;

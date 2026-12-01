@@ -766,6 +766,11 @@ Fvector CCar::SWheel::GetDamageParticleDirection() const
 
 void CCar::SWheel::ApplyDamage(u16 level)
 {
+	// Apply each stage once. A repeated direct call would restart the one-shot
+	// effect and push its deferred stop deadline forward forever.
+	if (level == m_level_applied)
+		return;
+
 	inherited::ApplyDamage(level);
 	if (!joint)
 		return;
@@ -790,24 +795,19 @@ void CCar::SWheel::ApplyDamage(u16 level)
 
 void CCar::SWheel::Repair()
 {
-	const u16 damage_level = m_level_applied;
 	inherited::Repair();
 	UpdateAxisPlay();
 	UpdateWheelSize();
 
 	// A repaired wheel is rigid again, so its damaged loop must stop even when
-	// the wheel is not touching the ground and Play() does not run.
+	// the wheel is not touching the ground and Play() does not run. Stop both
+	// stages unconditionally: the level bookkeeping may already be reset, but
+	// a leftover effect must not survive the repair.
 	if (tire_drive_damaged._p)
 		tire_drive_damaged.stop();
 
-	if (damage_level >= 1)
-	{
-		car->m_damage_particles.StopWheel1(car, bone_id);
-	}
-	if (damage_level >= 2)
-	{
-		car->m_damage_particles.StopWheel2(car, bone_id);
-	}
+	car->m_damage_particles.StopWheel1(car, bone_id);
+	car->m_damage_particles.StopWheel2(car, bone_id);
 }
 
 void CCar::SWheel::SaveNetState(NET_Packet& P)
@@ -823,6 +823,19 @@ void CCar::SWheel::RestoreNetState(const CSE_ALifeCar::SWheelState& a_state)
 	RestoreEffect();
 	UpdateAxisPlay();
 	UpdateWheelSize();
+
+	// RestoreEffect can only add missing stages. A state that reports a less
+	// damaged wheel must also remove the effects left from a more damaged one,
+	// otherwise the looped wheel effect keeps playing after the sync.
+	const u16 RestoredLevel = DamageLevel();
+	if (RestoredLevel < m_level_applied)
+	{
+		if (RestoredLevel < 1)
+			car->m_damage_particles.StopWheel1(car, bone_id);
+		if (RestoredLevel < 2)
+			car->m_damage_particles.StopWheel2(car, bone_id);
+		m_level_applied = RestoredLevel;
+	}
 
 	// A net state that reports a healthy wheel must not leave the damaged
 	// loop playing; a broken state does not retrigger the one-shot pop.
