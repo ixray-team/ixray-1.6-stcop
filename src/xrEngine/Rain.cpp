@@ -12,13 +12,20 @@
 
 ENGINE_API bool bIsRaindropCollision = false;
 ENGINE_API bool bIsSndOnRoof = false;
-//////////////////////////////////////////////////////////////////////
-// Construction/Destruction
-//////////////////////////////////////////////////////////////////////
+
+namespace
+{
+	constexpr float RainFadeDuration = 5.f;
+	constexpr float LightRainDensity = 0.25f;
+
+	float RainFade(float Density)
+	{
+		return clampr(Density / LightRainDensity, 0.f, 1.f);
+	}
+}
 
 CEffect_Rain::CEffect_Rain()
 {
-	state = stIdle;
 	snd_Ambient.create("ambient\\rain", st_Effect, sg_Undefined);
 
 	string_path RainSounds = {};
@@ -30,7 +37,6 @@ CEffect_Rain::CEffect_Rain()
 		snd_RoofDropletsHard.create("ambient\\thunder_drops_roof", st_Effect, sg_Undefined);
 	}
 
-	m_rainVolume = 0.0f;
 	p_create();
 	Rain_ROS = ::Render->ros_create(nullptr);
 	Rain_ROS->force_mode(IRender_ObjectSpecific::TRACE_HEMI | IRender_ObjectSpecific::TRACE_SUN);
@@ -42,7 +48,6 @@ CEffect_Rain::~CEffect_Rain()
 	snd_Ambient.destroy();
 	snd_RoofDroplets.destroy();
 	snd_RoofDropletsHard.destroy();
-	m_rainVolume = 0.0f;
 
 	// Cleanup
 	p_destroy();
@@ -236,14 +241,33 @@ void CEffect_Rain::OnFrame()
 		return;
 	}
 
-	if (g_dedicated_server || !IsEnabled)
+	if (g_dedicated_server)
 	{
 		return;
 	}
 	CEnvironment& env = g_pGamePersistent->Environment();
-	// Parse states
-	float factor = env.CurrentEnv->rain_density;
-	float source_offset = env.source_offset;
+	// Limit how quickly the effect can disappear when the weather jumps to a drier keyframe.
+	const float PreviousDensity = GetDensity();
+	const float TargetDensity = env.CurrentEnv->rain_density;
+	const float FadeStep = std::max(Device.fTimeDelta, 0.f) / RainFadeDuration;
+	const float Factor = IsEnabled ? std::max(TargetDensity, PreviousDensity - FadeStep) : 0.f;
+	Density.store(Factor >= EPS_L ? Factor : 0.f, std::memory_order_relaxed);
+	if (Factor < EPS_L)
+	{
+		if (PreviousDensity > 0.f)
+		{
+			snd_Ambient.stop();
+			snd_RoofDroplets.stop();
+			snd_RoofDropletsHard.stop();
+			RainVolume.store(0.f, std::memory_order_relaxed);
+		}
+		if (Device.IsEditorMode())
+		{
+			UpdateItems();
+		}
+		return;
+	}
+
 	static float hemi_factor = 0.f;
 	CObject *E = g_pGameLevel ? g_pGameLevel->CurrentViewEntity() : nullptr;
 	if (E && !Device.IsEditorMode())
@@ -269,76 +293,68 @@ void CEffect_Rain::OnFrame()
 		hemi_factor = !RayPick(Position, Direction, Distance, collide::rqtBoth);
 	}
 
-	ref_sound& CurDropSnd = factor < 0.7f ? snd_RoofDroplets : snd_RoofDropletsHard;
-	switch (state)
+	const float Fade = RainFade(Factor);
+	if (snd_Ambient.handle())
 	{
-	case stIdle:
-	{
-		if (factor < EPS_L)
-		{
-			if (snd_Ambient.is_playing())
-			{
-				snd_Ambient.stop();
-				m_rainVolume = 0.0f;
-			}
-			return;
-		}
-
-		state = stWorking;
-		if (snd_Ambient.handle())
+		if (!snd_Ambient.is_playing())
 		{
 			snd_Ambient.play(nullptr, sm_2D | sm_Looped);
-			if (!Device.IsEditorMode() || (Device.IsEditorMode() && bIsSndOnRoof))
-				CurDropSnd.play(nullptr, sm_Looped);
-			else
-				CurDropSnd.stop();
 			snd_Ambient.set_position(Fvector().set(0, 0, 0));
-			snd_Ambient.set_range(source_offset, source_offset * 2.f);
+			snd_Ambient.set_range(env.source_offset, env.source_offset * 2.f);
 		}
 
-		break;
-	}
-	case stWorking:
-		if (factor<EPS_L)
-		{
-			state				= stIdle;
-			snd_Ambient.stop	();
-			m_rainVolume = 0.0f;
-			snd_RoofDroplets.stop();
-			snd_RoofDropletsHard.stop();
-			return;
-		}
-		break;
+		const float Volume = 0.5f * (1.f + Factor) * Fade * hemi_factor;
+		snd_Ambient.set_volume(Volume);
+		RainVolume.store(Volume, std::memory_order_relaxed);
 	}
 
-	// ambient sound
-	if (snd_Ambient.is_playing())
-	{
-		m_rainVolume = 0.5f * (1.f + factor) * hemi_factor;
-		snd_Ambient.set_volume(m_rainVolume);
-	}
-
-	if (CurDropSnd.is_playing())
+	Fvector RoofPosition = Device.vCameraPosition;
+	float RoofVolume = 0.f;
+	if ((!Device.IsEditorMode() || bIsSndOnRoof) && (snd_RoofDroplets.handle() || snd_RoofDropletsHard.handle()))
 	{
 		float Distance = 35.f;
 		const Fvector Direction(0, 1, 0);
-		Fvector Position = Device.vCameraPosition;
-
-		if (RayPick(Position, Direction, Distance, collide::rqtBoth))
+		if (RayPick(RoofPosition, Direction, Distance, collide::rqtBoth))
 		{
-			Fvector	sndP;
-			sndP.mad(Position, Direction, Distance);
-			CurDropSnd.set_position(sndP);
-			CurDropSnd.set_volume(1);
-		}
-		else
-		{
-			CurDropSnd.set_volume(0.f);
+			RoofPosition.mad(Direction, Distance);
+			RoofVolume = Fade;
 		}
 	}
-	
+
+	float HeavyRain = clampr((Factor - 0.6f) / 0.2f, 0.f, 1.f);
+	if (!snd_RoofDropletsHard.handle())
+	{
+		HeavyRain = 0.f;
+	}
+	else if (!snd_RoofDroplets.handle())
+	{
+		HeavyRain = 1.f;
+	}
+
+	const auto UpdateRoofSound = [&RoofPosition](ref_sound& Sound, float Volume)
+	{
+		if (Volume > 0.f)
+		{
+			if (!Sound.is_playing())
+			{
+				Sound.play_at_pos(nullptr, RoofPosition, sm_Looped);
+			}
+			Sound.set_position(RoofPosition);
+			Sound.set_volume(Volume);
+		}
+		else if (Sound.is_playing())
+		{
+			// Keep the loop playing when the listener steps out from under the roof.
+			Sound.set_volume(0.f);
+		}
+	};
+	UpdateRoofSound(snd_RoofDroplets, RoofVolume * (1.f - HeavyRain));
+	UpdateRoofSound(snd_RoofDropletsHard, RoofVolume * HeavyRain);
+
 	if (Device.IsEditorMode())
+	{
 		UpdateItems();
+	}
 }
 
 CEffect_Rain::Item::Item()
@@ -355,8 +371,16 @@ void CEffect_Rain::UpdateItems()
 	}
 
 	CEnvironment& env = g_pGamePersistent->Environment();
-	float factor = env.CurrentEnv->rain_density;
-	if (factor < EPS_L) return;
+	const float Factor = GetDensity();
+	if (Factor == 0.f)
+	{
+		if (RenderedFade > 0.f)
+		{
+			xrCriticalSectionGuard Guard(&rainCS);
+			ClearItems();
+		}
+		return;
+	}
 
 	float dt = Device.fTimeDelta;
 	u32 udt = Device.dwTimeDelta;
@@ -369,16 +393,11 @@ void CEffect_Rain::UpdateItems()
 	float max_distance = env.max_distance;
 	float rain_length = env.CurrentEnv->rain_length;
 	float rain_width = env.CurrentEnv->rain_width;
-	float factor_visual = factor / 2.f + .5f;
-	Fvector& f_rain_color = g_pGamePersistent->Environment().CurrentEnv->rain_color;
-	u32 u_rain_color = color_rgba_f(f_rain_color.x, f_rain_color.y, f_rain_color.z, factor_visual);
-	shared_str& rain_type = env.CurrentEnv->rain_type;
-
-	if (psDeviceFlags.test(rsR4) || psDeviceFlags.test(rsR2))
-	{
-		f_rain_color.mul(0.9f);
-		factor_visual *= 0.8f;
-	}
+	const float Fade = RainFade(Factor);
+	const float DensityScale = 0.5f * (1.f + Factor);
+	const float LengthScale = (psDeviceFlags.test(rsR4) || psDeviceFlags.test(rsR2)) ? DensityScale * 0.8f : DensityScale;
+	const Fvector RainColor = env.CurrentEnv->rain_color;
+	const u32 RainVertexColor = color_rgba_f(RainColor.x, RainColor.y, RainColor.z, DensityScale * Fade);
 
 	Fvector2 Sprite_UV[2][4]
 	{
@@ -386,9 +405,10 @@ void CEffect_Rain::UpdateItems()
 		{{1.f,0.f},{1.f,1.f},{0.f,0.f},{0.f,1.f}}
 	};
 
-	u32 desired_items = iFloor(0.5f * (1.f + factor) * float(env.max_desired_items));
-	items.resize(desired_items);
-	m_sprites.clear(); m_sprites.reserve(items.size());
+	const u32 DesiredItems = iFloor(DensityScale * Fade * float(env.max_desired_items));
+	items.resize(DesiredItems);
+	SpritesBuffer.clear();
+	SpritesBuffer.reserve(items.size());
 
 	// build source plane
 	Fplane src_plane;
@@ -455,7 +475,7 @@ void CEffect_Rain::UpdateItems()
 			}
 		}
 		
-		Fvector pos_trail; pos_trail.mad(pos_head, one.D, -rain_length * factor_visual);
+		Fvector pos_trail; pos_trail.mad(pos_head, one.D, -rain_length * LengthScale);
 
 		// Culling
 		Fvector sC, lineD;
@@ -474,23 +494,44 @@ void CEffect_Rain::UpdateItems()
 		camDir.normalize();
 		lineTop.crossproduct(camDir, lineD);
 		u32 s = one.uv_set;
-		xrCriticalSectionGuard guard(&rainCS);
-		m_sprites.push_back(
+		SpritesBuffer.push_back(
 			{
-				Fvector().mad(pos_trail,lineTop,-rain_width),u_rain_color,Sprite_UV[s][0].x,Sprite_UV[s][0].y,
-				Fvector().mad(pos_trail,lineTop,rain_width)	,u_rain_color,Sprite_UV[s][1].x,Sprite_UV[s][1].y,
-				Fvector().mad(pos_head,lineTop,-rain_width)	,u_rain_color,Sprite_UV[s][2].x,Sprite_UV[s][2].y,
-				Fvector().mad(pos_head,lineTop,rain_width)	,u_rain_color,Sprite_UV[s][3].x,Sprite_UV[s][3].y
+				Fvector().mad(pos_trail,lineTop,-rain_width),RainVertexColor,Sprite_UV[s][0].x,Sprite_UV[s][0].y,
+				Fvector().mad(pos_trail,lineTop,rain_width)	,RainVertexColor,Sprite_UV[s][1].x,Sprite_UV[s][1].y,
+				Fvector().mad(pos_head,lineTop,-rain_width)	,RainVertexColor,Sprite_UV[s][2].x,Sprite_UV[s][2].y,
+				Fvector().mad(pos_head,lineTop,rain_width)	,RainVertexColor,Sprite_UV[s][3].x,Sprite_UV[s][3].y
 			});
 	}
+
+	xrCriticalSectionGuard Guard(&rainCS);
+	m_sprites.swap(SpritesBuffer);
+	RenderedFade = Fade;
+	RenderedColor = RainVertexColor;
 }
 
-void CEffect_Rain::InvalidateState()
+void CEffect_Rain::ClearItems()
 {
-	state = stIdle;
-	m_rainVolume = 0.0f;
+	items.clear();
+	m_sprites.clear();
+	SpritesBuffer.clear();
+	while (particle_active)
+	{
+		p_free(particle_active);
+	}
+	RenderedFade = 0.f;
 }
 
+void CEffect_Rain::Reset()
+{
+	snd_Ambient.stop();
+	snd_RoofDroplets.stop();
+	snd_RoofDropletsHard.stop();
+	RainVolume.store(0.f, std::memory_order_relaxed);
+	Density.store(0.f, std::memory_order_relaxed);
+
+	xrCriticalSectionGuard Guard(&rainCS);
+	ClearItems();
+}
 
 void CEffect_Rain::Render()
 {

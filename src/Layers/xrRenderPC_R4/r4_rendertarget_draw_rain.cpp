@@ -1,10 +1,11 @@
 #include "stdafx.h"
+#include "../../xrEngine/Rain.h"
 
 void CRenderTarget::draw_rain(light& RainSetup)
 {
 	GPU_EVENT(draw_rain);
 
-	float fRainFactor = g_pGamePersistent->Environment().CurrentEnv->rain_density;
+	const float fRainFactor = g_pGamePersistent->Environment().eff_Rain->GetDensity();
 	float fWetnessFactor = g_pGamePersistent->Environment().wetness_factor;
 
 	const UINT tgroupsX = (RCache.get_width() + 7u) / 8u;

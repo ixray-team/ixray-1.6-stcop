@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "../../xrEngine/IGame_Persistent.h"
+#include "../../xrEngine/Rain.h"
 #include "../../xrEngine/IRenderable.h"
 #include "../xrRender/FBasicVisual.h"
 
@@ -28,7 +29,7 @@ static int			facetable[6][4] = {
 
 void CRender::render_rain()
 {
-	float fRainFactor = g_pGamePersistent->Environment().CurrentEnv->rain_density;
+	const float fRainFactor = g_pGamePersistent->Environment().eff_Rain->GetDensity();
 	static float fRainFov = Device.fFOV;
 
 	//bool in_outdoor = RImplementation.SectorsCount() <= 1 || (RImplementation.pOutdoorSector && PortalTraverser.i_marker == RImplementation.pOutdoorSector->r_marker);

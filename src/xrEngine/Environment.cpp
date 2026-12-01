@@ -242,8 +242,6 @@ void CEnvironment::Invalidate()
 	Current[1]				= 0;
 	if (eff_LensFlare)		
 		eff_LensFlare->Invalidate();
-	if (eff_Rain)
-		eff_Rain->InvalidateState();
 }
 
 float CEnvironment::TimeDiff(float prev, float cur)

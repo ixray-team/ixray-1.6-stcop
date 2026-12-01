@@ -32,7 +32,7 @@ void VisorRainDrops::Update(bool IsEnabled)
 		return;
 	}
 
-	const float RainDensity = clampr(Environment.CurrentEnv->rain_density, 0.f, 1.f);
+	const float RainDensity = Environment.eff_Rain->GetDensity();
 	if (RainDensity < EPS_L)
 	{
 		Clear();

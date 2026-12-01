@@ -147,7 +147,7 @@ bool CLevel::Load_GameSpecific_After()
 
 		if (g_pGamePersistent->pEnvironment) {
 			if (CEffect_Rain* rain = g_pGamePersistent->pEnvironment->eff_Rain) {
-				rain->InvalidateState();
+				rain->Reset();
 			}
 		}
 

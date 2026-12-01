@@ -31,11 +31,12 @@ void dxRainRender::Copy(IRainRender &_in)
 
 void dxRainRender::Render(CEffect_Rain &owner)
 {
-	float factor = g_pGamePersistent->Environment().CurrentEnv->rain_density;
 	auto& m_sprites = owner.m_sprites;
 	u32 total_sprites = (u32)m_sprites.size();
-	if (factor<EPS_L || total_sprites == 0)
+	if (total_sprites == 0 && !owner.particle_active)
+	{
 		return;
+	}
 
 	// perform update
 	RCache.set_xform_world(Fidentity);
@@ -65,13 +66,6 @@ void dxRainRender::Render(CEffect_Rain &owner)
 		float dt = Device.fTimeDelta;
 		float particles_time = g_pGamePersistent->Environment().particles_time;
 		int particles_cache = g_pGamePersistent->Environment().particles_cache;
-		Fvector& f_rain_color = g_pGamePersistent->Environment().CurrentEnv->rain_color;
-		float factor_visual = factor / 2.f + .5f;
-		u32 u_rain_color = color_rgba_f(f_rain_color.x, f_rain_color.y, f_rain_color.z, factor_visual);
-#if RENDER != R_R1
-		f_rain_color.mul(0.9f);
-		factor_visual *= 0.8f;
-#endif // RENDER != R_R1
 		_IndexStream& _IS = RCache.Index;
 		RCache.set_Shader(DM_Drop->shader);
 		GRHI->StateManager->SetCullMode(ERHI_CULLMODE::NONE);
@@ -100,12 +94,12 @@ void dxRainRender::Render(CEffect_Rain &owner)
 			if (::Render->ViewBase.testSphere_dirty(P->bounds.P, P->bounds.R))
 			{
 				// Build matrix
-				float scale = time / particles_time;
+				float scale = (time / particles_time) * owner.RenderedFade;
 				mScale.scale(scale,scale,scale);
 				mXform.mul_43(P->mXForm,mScale);
 
 				// XForm verts
-				DM_Drop->transfer(mXform,v_ptr,u_rain_color,i_ptr,pcount*DM_Drop->number_vertices);
+				DM_Drop->transfer(mXform,v_ptr,owner.RenderedColor,i_ptr,pcount*DM_Drop->number_vertices);
 				v_ptr += DM_Drop->number_vertices;
 				i_ptr += DM_Drop->number_indices;
 				pcount++;

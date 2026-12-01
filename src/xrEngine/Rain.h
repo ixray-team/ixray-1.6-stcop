@@ -38,11 +38,6 @@ public:
 		Fsphere			bounds;
 		float			time;
 	};
-	enum	States
-	{
-		stIdle		= 0,
-		stWorking
-	};
 	FactoryPtr<IRainRender>	m_pRender;
 
 	xr_vector<CObject*> rainCollideObjects;
@@ -52,7 +47,10 @@ private:
 	xr_vector<Item>					items;
 
 	xr_vector<rain_sprite>			m_sprites;
-	States							state;
+	xr_vector<rain_sprite> SpritesBuffer;
+	xr_atomic_float Density = 0.f;
+	float RenderedFade = 0.f;
+	u32 RenderedColor = 0;
 
 	// Particles
 	xr_vector<Particle>				particle_pool;
@@ -64,7 +62,8 @@ private:
 	ref_sound						snd_RoofDroplets;
 	ref_sound						snd_RoofDropletsHard;
 	xrCriticalSection				rainCS;
-	float m_rainVolume = 0.0f;
+	xr_atomic_float RainVolume = 0.f;
+	void ClearItems();
 public:
 	// Utilities
 	void AddRainCollidableObject(CObject* obj);
@@ -86,8 +85,9 @@ public:
 	void							Render			();
 	void							OnFrame			();
 	void							UpdateItems		();
-	void InvalidateState();
-	float GetRainVolume() const { return m_rainVolume; }
+	void Reset();
+	float GetDensity() const { return Density.load(std::memory_order_relaxed); }
+	float GetRainVolume() const { return RainVolume.load(std::memory_order_relaxed); }
 
 	IRender_ObjectSpecific* Rain_ROS = nullptr;
 	bool IsEnabled = true;

@@ -5,6 +5,7 @@
 #include "ScreenEffectParams.h"
 
 #include "Environment.h"
+#include "Rain.h"
 #include "x_ray.h"
 #include "IGame_Level.h"
 #include "IGame_UICustom.h"
@@ -105,6 +106,10 @@ bool IGame_Persistent::CanRenderVisorEffects() const
 
 void IGame_Persistent::Disconnect()
 {
+	if (Environment().eff_Rain)
+	{
+		Environment().eff_Rain->Reset();
+	}
 	VisorRain.Reset();
 	ShaderParams = {};
 	ShaderParams.HelmetCondition = -1.f;
