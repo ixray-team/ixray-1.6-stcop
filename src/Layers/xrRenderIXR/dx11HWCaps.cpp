@@ -23,11 +23,4 @@ void CHWCaps::Update()
 
 	// Scissoring
 	bScissor = true;
-
-	// DEV INFO
-
-	if (GRHI->DriverExt != nullptr)
-	{
-		iGPUNum = GRHI->DriverExt->GetGPUCount();
-	}
 }

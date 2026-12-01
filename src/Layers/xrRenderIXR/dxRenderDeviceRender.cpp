@@ -1,10 +1,7 @@
 #include "stdafx.h"
 #include "dxEnvironmentRender.h"
 #include "dxRenderDeviceRender.h"
-
-#ifdef IXR_WINDOWS
-#	include <dxgi1_4.h>
-#endif
+#include "ImGuiNri.h"
 #include "SVGStorage.h"
 
 #include "dxDebugRender.h"
@@ -22,8 +19,8 @@ dxRenderDeviceRender::dxRenderDeviceRender()
 {
 }
 
-#include "..\xrRenderIXR\OverlayAPI\FSR3Wrapper.h"
 #include "UpscaleNri.h"
+#include "GpuResource.h"
 
 void dxRenderDeviceRender::GetRenderScale(float& RenderScale)
 {
@@ -32,24 +29,13 @@ void dxRenderDeviceRender::GetRenderScale(float& RenderScale)
 		RenderScale = 1.f;
 		return;
 	}
-	if (ps_r_scale_mode < 2)
-	{
-		return;
-	}
 
 	// A reset asks before it makes the targets: they are made for the video mode, whatever view is drawn now
 	const u32 OutputWidth = psCurrentVidMode[0];
 	const u32 OutputHeight = psCurrentVidMode[1];
-
-	if (!UpscaleNri::IsWanted())
-	{
-		g_Fsr3Wrapper.GetRenderScale(RenderScale, ps_render_scale_preset, ps_render_scale, OutputWidth, OutputHeight);
-		return;
-	}
-
 	u32 Width, Height;
 
-	if (!UpscaleNri::Sync(OutputWidth, OutputHeight) || !UpscaleNri::RenderSize(Width, Height))
+	if (!UpscaleNri::IsWanted() || !UpscaleNri::Sync(OutputWidth, OutputHeight) || !UpscaleNri::RenderSize(Width, Height))
 	{
 		return;
 	}
@@ -132,13 +118,16 @@ void dxRenderDeviceRender::DestroyHW()
 
 	xr_delete(Resources);
 	SSManager.Destroy();
-	CImGuiManager::Instance().Destroy(true);
+#ifdef IXR_WINDOWS
+	ImGuiNri::Destroy();
+#endif
 }
 
 xr_task_group thm_reload_task{ ETaskPriority::Background };
 
 void  dxRenderDeviceRender::Reset(SDL_Window* window, u32 &dwWidth, u32 &dwHeight)
 {
+	RenderThread::WaitIdle();
 	Resources->reset_begin	();
 	Memory.mem_compact		();
 
@@ -152,7 +141,6 @@ void  dxRenderDeviceRender::Reset(SDL_Window* window, u32 &dwWidth, u32 &dwHeigh
 
 	ResourcesDeferredUnload();
 
-	CImGuiManager::Instance().Reset();
 	Device.ResizeWindow(psCurrentVidMode[0], psCurrentVidMode[1]);
 
 	thm_reload_task.wait();
@@ -166,8 +154,8 @@ void  dxRenderDeviceRender::Reset(SDL_Window* window, u32 &dwWidth, u32 &dwHeigh
 void dxRenderDeviceRender::ResizeSwapChain(const RHISwapChainDesc& Desc)
 {
 	RenderThread::WaitIdle();
-	// The passes keep wrappers of the last frames' back buffers, which would keep the old swap chain alive
-	RImplementation.NriPasses.ReleaseTextures();
+	RImplementation.NriPasses.ReleaseSets();
+	RImplementation.Imm().SetRenderTargets({}, nullptr);
 	GRHI->ResizeSwapChain(Desc);
 }
 
@@ -202,7 +190,9 @@ void dxRenderDeviceRender::OnDeviceCreate(const char* shName)
 
 void dxRenderDeviceRender::Create(SDL_Window* window, u32 &dwWidth, u32 &dwHeight, bool move_window)
 {
-	CImGuiManager::Instance().InitHardware();
+#ifdef IXR_WINDOWS
+	ImGuiNri::Create();
+#endif
 
 	dwWidth = Device.GetSwapchainWidth();
 	dwHeight = Device.GetSwapchainHeight();
@@ -259,44 +249,7 @@ bool dxRenderDeviceRender::GetVideoMemoryInfo(SVideoMemoryInfo& Info)
 	Info.RenderWidth = u32(GfxCmdList::GetWidth());
 	Info.RenderHeight = u32(GfxCmdList::GetHeight());
 
-#ifdef IXR_WINDOWS
-	IUnknown* RawDevice = static_cast<IUnknown*>(GRHI->DevicePtr->RawDevice);
-	IDXGIDevice* DxgiDevice = nullptr;
-	if (RawDevice && SUCCEEDED(RawDevice->QueryInterface(__uuidof(IDXGIDevice), (void**)&DxgiDevice)))
-	{
-		IDXGIAdapter* Adapter = nullptr;
-		if (SUCCEEDED(DxgiDevice->GetAdapter(&Adapter)))
-		{
-			IDXGIAdapter3* Adapter3 = nullptr;
-			DXGI_QUERY_VIDEO_MEMORY_INFO MemoryInfo = {};
-
-			if (SUCCEEDED(Adapter->QueryInterface(__uuidof(IDXGIAdapter3), (void**)&Adapter3)) &&
-				SUCCEEDED(Adapter3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &MemoryInfo)))
-			{
-				Info.Budget = MemoryInfo.Budget;
-				Info.Usage = MemoryInfo.CurrentUsage;
-			}
-			else
-			{
-				DXGI_ADAPTER_DESC Desc = {};
-				if (SUCCEEDED(Adapter->GetDesc(&Desc)))
-				{
-					Info.Budget = Desc.DedicatedVideoMemory;
-				}
-			}
-
-			if (Adapter3)
-			{
-				Adapter3->Release();
-			}
-
-			Adapter->Release();
-		}
-
-		DxgiDevice->Release();
-	}
-#endif
-
+	GpuResource::VideoMemory(Info.Usage, Info.Budget);
 	return true;
 }
 
@@ -422,7 +375,7 @@ void dxRenderDeviceRender::BeginDraw()
 			svg->BeginRasterFrameCache();
 	}
 
-	GRHI->GPUStatsBegin();
+	NriEvents::BeginFrame();
 }
 
 void dxRenderDeviceRender::Clear()
@@ -450,7 +403,6 @@ void dxRenderDeviceRender::End()
 		{
 			PROF_EVENT("ImGui Build");
 			CImGuiManager& MyImGui = CImGuiManager::Instance();
-			MyImGui.BeginRender();
 			MyImGui.Build();
 			MyImGui.UpdatePlatform();
 		}
@@ -486,7 +438,6 @@ void dxRenderDeviceRender::End()
 	{
 		PROF_EVENT("ImGui Build");
 		CImGuiManager& MyImGui = CImGuiManager::Instance();
-		MyImGui.BeginRender();
 		MyImGui.Build();
 		MyImGui.UpdatePlatform();
 	}
@@ -502,7 +453,7 @@ void dxRenderDeviceRender::End()
 		PROF_EVENT("Present");
 
 #if defined(IXRAY_PROFILER_TRACY)
-		GRHI->CollectGPUProfiler();
+		NriEvents::Collect();
 #endif
 
 		GRHI->Present();
@@ -583,13 +534,7 @@ void dxRenderDeviceRender::EndScene(bool IsBuilt)
 		GPU_EVENT(ImGui);
 		CImGuiManager& MyImGui = CImGuiManager::Instance();
 
-		if (!IsBuilt)
-		{
-			MyImGui.BeginRender();
-		}
-
-		//Cmd.SetDepthStencil(RDepth);
-		Cmd.SetRenderTarget(RSwapchainTarget, 0, true);
+		Cmd.SetRenderTarget(RSwapchainTarget);
 
 		if (IsBuilt)
 		{
@@ -603,12 +548,11 @@ void dxRenderDeviceRender::EndScene(bool IsBuilt)
 		}
 
 		DebugRenderImpl.m_lines.resize(0);
-		GRHI->GPUStatsEnd();
+		NriEvents::EndFrame();
 	}
 #else
 
-	//Cmd.SetDepthStencil(RDepth);
-	Cmd.SetRenderTarget(RTarget, 0, true);
+	Cmd.SetRenderTarget(RTarget);
 
 #endif
 

@@ -3,6 +3,7 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "ShareShadow.h"
 #include "r1_blender_tex.h"
 #include "../../xrEngine/EngineAPI.h"
 
@@ -93,6 +94,12 @@ void CBlender_Model_EbB::Compile(CBlender_Compile& C)
 		C.r_End				();
 		break;
 	case ShaderVariant::Shadow:
+		if (oBlend.value)
+		{
+			CastShare(C, "shadow_model");
+			break;
+		}
+
 		C.r_Pass			("shadow_model", "shadow_base", false);
 		C.r_dx10Texture		("s_base", C.L_textures[0]);
 		C.r_ColorWriteEnable(false, false, false, false);

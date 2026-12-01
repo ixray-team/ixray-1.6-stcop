@@ -3,6 +3,7 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "ShareShadow.h"
 #include "r1_blender_tex.h"
 #include "../../xrEngine/EngineAPI.h"
 
@@ -56,7 +57,12 @@ void CBlender_LmEbB::Compile(CBlender_Compile& C)
 {
 	IBlender::Compile(C);
 
-	if (C.L_textures.size()<2)	Debug.fatal	(DEBUG_INFO,"Not enought textures for shader, base tex: %s",*C.L_textures[0]);
+	if (C.L_textures.size() < 3)
+	{
+		Debug.fatal(DEBUG_INFO, "Not enought textures for shader, base tex: %s", *C.L_textures[0]);
+		return;
+	}
+
 	switch (C.iElement)
 	{
 	case ShaderVariant::NormalHQ:
@@ -72,6 +78,12 @@ void CBlender_LmEbB::Compile(CBlender_Compile& C)
 		
 		break;
 	case ShaderVariant::Shadow:
+		if (oBlend.value)
+		{
+			CastShare(C, "shadow_base");
+			break;
+		}
+
 		C.r_Pass("shadow_base", "shadow_base", false);
 		C.r_dx10Texture("s_base", C.L_textures[0]);
 		C.r_ColorWriteEnable(false, false, false, false);

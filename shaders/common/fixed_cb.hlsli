@@ -39,6 +39,7 @@ CBUFFER(CBFrame, 0)
 	float4 rain_setup; // x: where wetness starts to fade with distance, y: where it is gone, z: the part of the slice the map takes, w: surfaces get wet
 	float4 m_digiclock;
 	float def_aref;
+	uint surface_options; // the bits of surface_options.hlsli
 CBUFFER_END
 
 CBUFFER(CBView, 1)

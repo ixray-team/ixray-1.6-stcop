@@ -26,9 +26,6 @@ public:
 
 public:
 	void								apply_load		(u32	stage);
-	void								apply_theora	(u32	stage);
-	void								apply_avi		(u32	stage);
-	void								apply_seq		(u32	stage);
 	void								apply_normal	(u32	stage);
 
 	void								Preload			();
@@ -47,8 +44,16 @@ public:
 	void								CreateEmpty(u32 w, u32 h);
 
 	void								surface_set		(IRHISurface* surf );
-	// The renderer's own textures, made through NRI from Levels: a font atlas, the noise, the material table
+	// Another texture as it is now, for the passes that name this one
+	void Alias(CTexture* Of);
+	// The renderer's own textures, made through NRI from Levels: a font atlas, the noise, the material table; with no
+	// Levels one that is filled later
 	void Make(const RHITextureDesc& Desc, const RHISubResource* Levels);
+	// A rectangle of a texture Make or CreateEmpty made
+	bool Update(u32 X, u32 Y, u32 Width, u32 Height, const void* Data, u32 RowPitch);
+	// The frame of a video or a sequence for the time of this frame
+	void Play();
+	GpuResource& Resource() { return Shown(); }
 	IRHISurface*						surface_get 	();
 
 	IC bool isUser()
@@ -74,7 +79,7 @@ public:
 	bool BindsBC1() const;
 	// The surface its view is of when bound: the placeholder's while it loads
 	IRHISurface* BoundSurface() const;
-	// The same as a view NRI made, null where the old backend made the texture (a target, a video, an empty texture)
+	// The same as a view, null for a target
 	nri::Descriptor* BoundView();
 
 	void								video_Sync		(u32 _time){m_play_time=_time;}
@@ -86,7 +91,10 @@ public:
 	CTexture							();
 	virtual ~CTexture					() override;
 
-	IRHIShaderResourceView* get_SRView() { return GetView(); }
+	// Once it has loaded
+	IRHISurface* GetSurface();
+	// What ImGui draws it by
+	void* GetImage();
 
 private:
 	xrCriticalSection LoadGuard;
@@ -98,13 +106,13 @@ private:
 	xr_atomic_bool Sampled2D = false;
 	xr_atomic_u64 ShadowCacheRevision = 0;
 	resptr_core<CTexture, resptr_base<CTexture>> Placeholder;
+	resptr_core<CTexture, resptr_base<CTexture>> Source;
 	void FinishLoading(bool Discard = false);
 	bool ShowsPlaceholder() const;
 	void LoadImpl();
+	bool MakeResource(const RHITextureDesc& Desc, const RHISubResource* Levels);
 	GpuResource& Shown();
 
-	static void							ApplyView(u32 dwStage, IRHIShaderResourceView* View);
-	void								Apply(u32 dwStage);
 
 public:
 	struct 
@@ -127,23 +135,17 @@ public:
 		u32 seqMSPF;			// Sequence data milliseconds per frame
 	};
 
-	IRHIShaderResourceView* GetView();
-
 	IRHISurface* pSurface;
 	bool can_unload;
 
 private:
-	IRHIShaderResourceView* m_pSRView;
-
 	GpuResource Gpu;
+	xr_vector<u32> VideoFrame;
 
 	// Sequence data
 	xr_vector<IRHISurface*> seqDATA;
 	xr_vector<GpuResource> SeqGpu;
 	u32 SeqFrame = 0;
-
-	// Sequence view data
-	xr_vector<IRHIShaderResourceView*> m_seqSRView;
 };
 
 struct resptrcode_texture :

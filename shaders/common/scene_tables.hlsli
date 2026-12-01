@@ -85,6 +85,8 @@
 // from SCENE_TEXTURE_BUCKETS on, slice 0
 #define SCENE_TEXTURE_BOUND 16u
 #define SCENE_TEXTURE_ABSENT 0xFFFFFFFFu
+// With a slice of the alpha array: a shadow's alpha is the share of the light its caster takes, not a cut
+#define SCENE_ALPHA_SHARE 0x80000000u
 // Textures whose head is loaded when the resolve asks for it: an info word names one from bit 20, plus one
 #define SCENE_TEXTURE_STREAMS 4096u
 #define SCENE_TEXTURE_STREAM_SHIFT 20u

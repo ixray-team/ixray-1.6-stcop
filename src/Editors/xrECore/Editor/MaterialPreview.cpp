@@ -459,7 +459,7 @@ void CMaterialPreview::Draw(const STextureParams& Params, const ImVec2& Size)
 
 	if (Render(Params, Width, Height))
 	{
-		DrawList->AddImage(TargetColor->pTexture->get_SRView()->GetRawSRV(), CanvasPos, CanvasEnd);
+		DrawList->AddImage(TargetColor->pTexture->GetImage(), CanvasPos, CanvasEnd);
 	}
 	else
 	{

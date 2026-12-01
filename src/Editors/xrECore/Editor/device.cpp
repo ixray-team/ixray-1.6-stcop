@@ -347,12 +347,13 @@ void CEditorRenderDevice::_Create(IReader* F)
 	// The editor device skips dxRenderDeviceRender::OnDeviceCreate, but DU draws (PIE debug draw) use these shaders
 	dxRenderDeviceRender::Instance().m_WireShader.create("editor\\wire");
 	dxRenderDeviceRender::Instance().m_SelectionShader.create("editor\\selection");
+	dxRenderDeviceRender::Instance().m_ImGuiShader.create("hud\\default");
 
 	GEditorDraw.OnDeviceCreate();
 
 	texture_null.create("ed\\ed_nodata");
 	texture_null->Load();
-	UIChooseForm::SetNullTexture(texture_null->get_SRView()->GetRawSRV());
+	UIChooseForm::SetNullTexture(texture_null->GetImage());
 
 	// signal another objects
     EContext.UI->OnDeviceCreate			();       
@@ -371,6 +372,7 @@ void CEditorRenderDevice::_Destroy(bool	bKeepTextures)
 	GEditorDraw.OnDeviceDestroy();
 	dxRenderDeviceRender::Instance().m_WireShader.destroy();
 	dxRenderDeviceRender::Instance().m_SelectionShader.destroy();
+	dxRenderDeviceRender::Instance().m_ImGuiShader.destroy();
 	texture_null.destroy		();
 
 	GEditorInstancing.OnDeviceDestroy();
@@ -411,17 +413,17 @@ void CEditorRenderDevice::Reset(bool)
 	DEV->reset_end();
 	DEV->DeferredUpload();
 
-	EContext.UI->ResetEnd(GRHI->DevicePtr->RawDevice);
+	EContext.UI->ResetEnd();
 	_SetupStates();
 
-	R_ASSERT(texture_null->get_SRView(), "Null texture not found!");
-	UIChooseForm::SetNullTexture(texture_null->get_SRView()->GetRawSRV());
+	R_ASSERT(texture_null->GetSurface(), "Null texture not found!");
+	UIChooseForm::SetNullTexture(texture_null->GetImage());
 
 	SearchIcon = DEV->_CreateTexture("ed\\content_browser_search");
 	if (SearchIcon)
 	{
 		SearchIcon->Load();
-		GUIManager->SearchIcon = SearchIcon->get_SRView()->GetRawSRV();
+		GUIManager->SearchIcon = SearchIcon->GetImage();
 	}
 	u32 tm_end = TimerAsync();
 	Msg("*** RESET [%d ms]", tm_end - tm_start);
@@ -651,7 +653,7 @@ void CEditorRenderDevice::CreateWindow()
 	int DisplayX = GetSystemMetrics(SM_CXFULLSCREEN);
 	int DisplayY = GetSystemMetrics(SM_CYFULLSCREEN);
 
-	g_AppInfo.MainThread = Platform::GetCurrentThread();
+	g_AppInfo.SetMainThread();
 	g_AppInfo.Window = SDL_CreateWindow("IX-Ray Editor", DisplayX, DisplayY, SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE);
 #if _WINDOWS
 	SetForegroundWindow(EDevice->GetHWND());

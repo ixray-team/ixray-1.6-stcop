@@ -142,11 +142,17 @@ void CBlender_Compile::r_Pass(const char* _vs, const char* _ps, bool bFog, bool 
 }
 
 // The model shader of the features a level shader is named for: its mirrored cube, its detail, its bump
-static const char* ModelShaderName(const char* Level, string64& Model)
+static const char* ModelShaderName(const char* Level, string64& Model, bool IsPixel)
 {
     if (!Level || !xr_strcmp(Level, "null"))
     {
         return Level;
+    }
+
+    // A surface without light keeps its pixels
+    if (!xr_strcmp(Level, "r1_selflight"))
+    {
+        return IsPixel ? Level : "r1_model_selflight";
     }
 
     xr_strconcat(Model, !strncmp(Level, "lmapE", 5) ? "model_env_hq" : strstr(Level, "_dt") ? "model_def_hq_dt" : "model_def_hq", strstr(Level, "_bump") ? "_bump" : "");
@@ -157,8 +163,8 @@ void CBlender_Compile::r_Pass(const char* _vs, const char* _gs, const char* _ps,
 {
     // A level shader on a moving object is lit as a model, by the light its tracker measures where it stands
     string64 ModelVertex, ModelPixel;
-    _vs = IsModelCluster ? ModelShaderName(_vs, ModelVertex) : _vs;
-    _ps = IsModelCluster ? ModelShaderName(_ps, ModelPixel) : _ps;
+    _vs = IsModelCluster ? ModelShaderName(_vs, ModelVertex, false) : _vs;
+    _ps = IsModelCluster ? ModelShaderName(_ps, ModelPixel, true) : _ps;
 
     RS.Invalidate();
     ctable.clear();
@@ -172,7 +178,13 @@ void CBlender_Compile::r_Pass(const char* _vs, const char* _gs, const char* _ps,
     const bool IsOpaque = !bABlend || (abSRC == D3DBLEND_ONE && abDST == D3DBLEND_ZERO);
     const bool IsFoliage = bABlend && abSRC == D3DBLEND_SRCALPHA && abDST == D3DBLEND_INVSRCALPHA && aTest && aRef;
     const bool IsLevelPass = !IsReflectionFace && (iElement == ShaderVariant::NormalHQ || iElement == ShaderVariant::NormalLQ) && SH->passes.empty();
-    const bool IsCovered = IsLevelPass && bZtest && bZwrite && (IsOpaque || IsFoliage) && (ForwardOcclusion() || (ps_r_msaa && aTest && aRef));
+    const bool IsCovered = IsLevelPass && bZtest && bZwrite && (IsOpaque || IsFoliage) && (ForwardOcclusion() || (ForwardMsaa() && aTest && aRef));
+
+    // The scene draws what blends without a depth of its own back to front, whatever its blender says
+    if (IsLevelPass && bABlend && !IsOpaque && !bZwrite && SH->flags.iPriority > 1 && IsSurfaceBlender(BT))
+    {
+        SH->flags.bStrictB2F = true;
+    }
 
     PassSET_ZB(bZtest, bZwrite);
     // A cluster drawn into the cube around the eye is one pass: foliage is cut by its texture there, not blended
@@ -186,7 +198,7 @@ void CBlender_Compile::r_Pass(const char* _vs, const char* _gs, const char* _ps,
         AddDefine("SURFACE_CLUSTER", "1");
 
     // The main view's clusters are drawn into the multisampled targets: what is cut out tests every sample it covers
-    if (IsCluster && !IsReflectionFace && aTest && ps_r_msaa)
+    if (IsCluster && !IsReflectionFace && aTest && ForwardMsaa())
         AddDefine("SURFACE_CLUSTER_COVERAGE", "1");
 
     // The pixel stage of a model has a permutation of its light alone: a cluster of a model tells it what it shades. The

@@ -4,6 +4,7 @@
 #pragma once
 #include "../../xrEngine/IGame_Persistent.h"
 #include "occRasterizer.h"
+#include "RenderFrame.h"
 class occTri;
 
 class CHOM  

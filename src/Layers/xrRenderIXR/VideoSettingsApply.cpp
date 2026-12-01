@@ -53,6 +53,19 @@ namespace
 		return Get(Setting) != 0;
 	}
 
+	// The sun's cascades by r_shadow_quality: none, the widest alone, all of them. Whose sun it is the shading quality
+	// says (ForwardDynamicLight)
+	constexpr u32 Lighting[] = { 0, 1, 1, 2, 2 };
+	// By r_volumetric_quality: low is the original shafts with one step, medium and up the alternative with two and
+	// three, as the frame of the old light model drew them by default
+	constexpr u32 SunShaftSteps[] = { 0, 1, 2, 2, 3 };
+
+	// The sun's filter: soft where asked for, else a square of five taps a side from ultra and of three below it
+	u32 ShadowFilter()
+	{
+		return On(Pcss) ? 2 : Get(ShadowQuality) >= 4 ? 1 : 0;
+	}
+
 	bool IsDrawn(EVideoSetting Setting, u32 Value)
 	{
 		if (Setting == VariableShading)
@@ -67,6 +80,37 @@ namespace
 void CRender::RegisterVideoSettingsSupport(bool IsRegistered)
 {
 	VideoSettings::SetSupportQuery(IsRegistered ? &IsDrawn : nullptr);
+}
+
+// What the effective settings make of the shaders, before the frame's variables are written from them
+ShaderSettings CRender::WantedShaderSettings() const
+{
+	ShaderSettings Result = GetShaderSettings();
+	const u32 Shadow = Get(ShadowQuality);
+	// A restart takes the upscaler
+	const u32 Upscale = ps_r_scale_mode;
+	const u32 AntiAliasingMode = Get(AntiAliasing);
+	const bool IsMoving = g_RenderFeatures.MotionVectors && ((g_RenderFeatures.Upscaling && Upscale >= 2) || AntiAliasingMode == 3 || Get(MotionBlur) != 0);
+	Result.ShadingQuality = Get(ShadingQuality);
+	Result.LightingQuality = Lighting[Shadow];
+	Result.ShadowFilter = ShadowFilter();
+	Result.OcclusionMode = std::min(Get(OcclusionQuality), 2u);
+	Result.SunShafts = g_RenderFeatures.Volumetrics ? SunShaftSteps[Get(VolumetricQuality)] : 0;
+	Result.ShaftsAlternative = Get(VolumetricQuality) >= 2;
+	Result.SmapSize = ps_r2_smapsize;
+	Result.OffscreenQuality = Get(OffscreenReflectionQuality);
+	Result.IsMsaa = AntiAliasingMode == 4;
+	Result.Clouds = Shadow >= 4;
+	Result.Reflections = Result.HasNormals() && Get(ReflectionQuality) >= 2;
+	Result.Velocity = Result.HasNormals() && (Result.Reflections || (IsMoving && (Get(MotionVectorsQuality) >= 1 || (g_RenderFeatures.Upscaling && Upscale == 2))));
+	Result.Puddles = On(WetSurfaces);
+	Result.GtaoHq = Result.SslrHq = On(ScreenSpaceQuality);
+	Result.SoftWater = On(EVideoSetting::SoftWater);
+	Result.WaterReflections = On(EVideoSetting::WaterReflections);
+	Result.SoftParticles = On(EVideoSetting::SoftParticles);
+	Result.Parallax = On(EVideoSetting::Parallax);
+	Result.CoarseAlpha = On(VariableShading) && AntiAliasingMode != 4 && GpuScene::IsVariableRate();
+	return Result;
 }
 
 // The variables of the frame from the effective settings. The flags a restart takes are read from them by
@@ -90,24 +134,18 @@ void CRender::ApplyVideoSettings()
 		ps_r2_def_aref_quality = 115.0f;
 	}
 
-	// The sun's cascades: none, the widest alone, all of them. Whose sun it is the shading quality says (ForwardDynamicLight)
-	static constexpr u32 Lighting[] = { 0, 1, 1, 2, 2 };
 	static constexpr float LampShadowScale[] = { 0.5f, 0.5f, 0.75f, 1.0f, 1.0f };
 	const u32 Shadow = Get(ShadowQuality);
 	ps_r_lighting_quality = Lighting[Shadow];
-	// The sun's filter: soft where asked for, else a square of five taps a side from ultra and of three below it
-	ps_r_shadow_quality = On(Pcss) ? 2 : Shadow >= 4 ? 1 : 0;
+	ps_r_shadow_quality = ShadowFilter();
 	ps_r2_ls_squality = LampShadowScale[Shadow];
 	ps_r_lamp_shadows = Shadow >= 2;
 	ps_r2_ls_flags_ext.set(RFLAG_CLOUD_SHADOWS, Shadow >= 4);
 	ps_r2_ls_flags_ext.set(R4FLAG_SCREEN_SPACE_HUD_SHADOWS, Shadow >= 2);
 	ps_r2_ls_flags.set(R2FLAG_SUN_DETAILS | R2FLAG_LIGHTS_DETAILS, Shadow >= 3);
 
-	// Low is the original shafts with one step, medium and up the alternative with two and three, as the frame of the
-	// old light model drew them by default
-	static constexpr u32 SunShafts[] = { 0, 1, 2, 2, 3 };
 	const u32 Volumetric = Get(VolumetricQuality);
-	ps_r_sun_shafts = SunShafts[Volumetric];
+	ps_r_sun_shafts = SunShaftSteps[Volumetric];
 	g_SunShaftsAlternative = Volumetric >= 2;
 	ps_r2_ls_flags.set(R2FLAG_VOLUMETRIC_LIGHTS, Volumetric >= 1);
 

@@ -34,7 +34,7 @@
 **************************************************************************************/
 #pragma once
 
-// The temporal upscalers NRI drives: DLSS, FSR and XeSS on D3D12. D3D11 keeps FSR 3 through its own wrapper
+// The temporal upscalers NRI drives: DLSS, FSR and XeSS, on D3D12 alone
 namespace UpscaleNri
 {
 	struct Frame
@@ -56,7 +56,7 @@ namespace UpscaleNri
 	};
 
 	bool IsWanted();
-	// r_upscaler: 2 DLSS, 3 FSR, 4 XeSS; D3D11 has FSR 3 alone
+	// r_upscaler: 2 DLSS, 3 FSR, 4 XeSS
 	bool IsSupported(u32 Mode);
 	// Makes the upscaler of the chosen kind and quality for an output of this size
 	bool Sync(u32 Width, u32 Height);

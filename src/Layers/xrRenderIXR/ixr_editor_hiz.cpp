@@ -133,16 +133,14 @@ bool CEditorHiZ::CreateResources(u32 Width, u32 Height)
 		LayoutDesc.descriptorSetNum = 1;
 		LayoutDesc.shaderStages = Compute;
 
-		const void* Code = nullptr;
-		size_t Size = 0;
-		if (!Shader->sh || !GRHI->DevicePtr->GetShaderCode(Shader->sh, Code, Size) || Api.CreatePipelineLayout(Gpu, LayoutDesc, Layout) != nri::Result::SUCCESS)
+		if (!Shader->sh || Api.CreatePipelineLayout(Gpu, LayoutDesc, Layout) != nri::Result::SUCCESS)
 		{
 			return false;
 		}
 
 		nri::ComputePipelineDesc PipelineDesc = {};
 		PipelineDesc.pipelineLayout = Layout;
-		PipelineDesc.shader = { Compute, Code, Size };
+		PipelineDesc.shader = { Compute, Shader->sh->Bytes.data(), Shader->sh->Bytes.size() };
 		Api.CreateComputePipeline(Gpu, PipelineDesc, Pipeline);
 	}
 
@@ -225,7 +223,7 @@ void CEditorHiZ::Build(GfxCmdList& Cmd)
 	}
 
 	IRHISurface* Surface = RImplementation.Target->rt_Position->pSurface;
-	nri::Descriptor* Source = RImplementation.NriPasses.WrapRead(Surface);
+	nri::Descriptor* Source = NriRead(*Surface);
 	if (!Source)
 	{
 		return;
@@ -279,7 +277,6 @@ void CEditorHiZ::Build(GfxCmdList& Cmd)
 	const nri::TextureRegionDesc Region = { 0, 0, 0, nri::WHOLE_SIZE, nri::WHOLE_SIZE, nri::WHOLE_SIZE, 0, 0, nri::PlaneBits::ALL };
 	Api.CmdReadbackTextureToBuffer(Commands, *Readback.Buffer, Rows, *Grid, Region);
 	EndNriCommands(&Commands);
-	Cmd.RestoreInput();
 
 	IsGridWritten = true;
 	Readback.Frame = Frame;

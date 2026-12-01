@@ -58,16 +58,13 @@ public:
 	~CImGuiManager() = default;
 
 	void InitPlatform();
-	void InitHardware();
-	void Reset();
-	void Destroy(bool HardwareOnly = false);
+	void Destroy();
 
 	void ApplyMainViewport(ImGuiCallback RenderFunction);
 	void Subscribe(shared_str Name, u32 RenderPriority, ImGuiCallback&& RenderFunction);
 	void Unsubscribe(shared_str Name);
 	void UnsubscribeAll();
 
-	void BeginRender();
 	void Render();
 	void AfterRender();
 	// The two halves of Render and of AfterRender: what the tools build and what their windows are, on the thread that
@@ -87,7 +84,6 @@ public:
 	ImVec2 TakeMouseLook();
 
 	void NewPlatformFrame() const;
-	void NewHardwareFrame() const;
 
 	bool IsGUIRendering() const;
 
@@ -119,6 +115,9 @@ public:
 	// window, else the main ones. The game's keyboard focus, mouse grab and cursor warps belong to that window,
 	// and what draws over the picture draws into that viewport
 	ImGuiViewport* GetGameViewport() const;
+	// The Game window's own list, null while the picture is not in a Game window that is shown: what is drawn into it
+	// lies over the picture and under the other windows, wherever the Game window is
+	ImDrawList* GetGameDrawList() const { return GameDrawList; }
 	SDL_Window* GetGameWindow() const;
 
 	// The room the Game window had for the picture when it was last drawn; zero while it is not shown
@@ -126,6 +125,7 @@ public:
 	ImVec2 GameViewPos = ImVec2(0.0f, 0.0f);
 	ImVec2 GameViewSize = ImVec2(0.0f, 0.0f);
 	ImGuiID GameViewportId = 0;
+	ImDrawList* GameDrawList = nullptr;
 	u32 GameWindowId = 0;
 
 public:

@@ -47,8 +47,22 @@ void main(float4 Position : SV_Position, float2 UV : TEXCOORD0, nointerpolation 
 	clip(g_Alpha.Sample(smp_scene, float3(UV, float(Slice))) * (1.0f + max(g_Alpha.CalculateLevelOfDetail(smp_scene, UV), 0.0f) * 0.25f) - ALPHA_LIMIT);
 }
 #else
+// A share of the light taken is a share of the texels of a four by four square: what filters the map smooths them
+float ShareLimit(uint2 Texel)
+{
+	static const float Bayer[16] = { 0.0f, 8.0f, 2.0f, 10.0f, 12.0f, 4.0f, 14.0f, 6.0f, 3.0f, 11.0f, 1.0f, 9.0f, 15.0f, 7.0f, 13.0f, 5.0f };
+	return (Bayer[(Texel.y & 3u) * 4u + (Texel.x & 3u)] + 0.5f) / 16.0f;
+}
+
 void main(float4 Position : SV_Position, float2 UV : TEXCOORD0, nointerpolation uint Slice : TEXCOORD1)
 {
+	[branch]
+	if (Slice & SCENE_ALPHA_SHARE)
+	{
+		clip(g_Alpha.SampleLevel(smp_scene, float3(UV, float(Slice & ~SCENE_ALPHA_SHARE)), 0.0f) - ShareLimit(uint2(Position.xy)));
+		return;
+	}
+
 	clip(g_Alpha.Sample(smp_scene, float3(UV, float(Slice))) - ALPHA_LIMIT);
 }
 #endif

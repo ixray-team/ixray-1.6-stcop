@@ -124,7 +124,7 @@ void UIShaderEditorForm::Update()
 		// The forced blender is for the preview only: the scene must compile its shaders as usual,
 		// and the ones built while it was set are rebuilt
 		DEV->SetForceBlenderShader(nullptr);
-		DEV->RecompileShaders();
+		DEV->RecompileShaders(true);
 		if (EContext.UI->ViewID == (size_t)Form->View.ViewportID)
 		{
 			EContext.UI->ViewID = Form->PrevViewID;

@@ -81,10 +81,11 @@ void CRenderDevice::Reset(bool precache)
 {
 	PROF_EVENT("CRenderDevice::Reset");
 	VideoSettings::MarkRestarted();
+	RenderPresetRestart();
 	ps_r_scale_mode = ps_proxy_r_scale_mode;
 	const u32 OutputWidthBefore = OutputWidth;
 	const u32 OutputHeightBefore = OutputHeight;
-	float RenderScale_before = GRHI->DevicePtr->RenderScale;
+	float RenderScale_before = GRHI->RenderScale;
 
 	u32 tm_start = TimerAsync();
 
@@ -96,17 +97,17 @@ void CRenderDevice::Reset(bool precache)
 	if(ps_render_scale_preset < 5 && ps_proxy_r_scale_mode > 1)
 	{
 		static float ScalePresets[] = {1.0f, 1.5f, 1.724f, 2.0f, 3.0f};
-		GRHI->DevicePtr->RenderScale = 1.0f / ScalePresets[ps_render_scale_preset];
+		GRHI->RenderScale = 1.0f / ScalePresets[ps_render_scale_preset];
 
-		m_pRender->GetRenderScale(GRHI->DevicePtr->RenderScale);
+		m_pRender->GetRenderScale(GRHI->RenderScale);
 	}
 	else
 	{
-		GRHI->DevicePtr->RenderScale = ps_render_scale;
+		GRHI->RenderScale = ps_render_scale;
 	}
 
 	if (!g_RenderFeatures.Upscaling)
-		GRHI->DevicePtr->RenderScale = 1.f;
+		GRHI->RenderScale = 1.f;
 	m_pRender->Reset(g_AppInfo.Window, TargetWidth, TargetHeight);
 
 	if (g_pGamePersistent)
@@ -141,7 +142,7 @@ void CRenderDevice::Reset(bool precache)
 	g_UiView.set(int(TargetWidth), int(TargetHeight));
 	seqDeviceReset.Process<&pureDeviceReset::OnDeviceReset>();
 
-	if (OutputWidthBefore != OutputWidth || OutputHeightBefore != OutputHeight || RenderScale_before != GRHI->DevicePtr->RenderScale)
+	if (OutputWidthBefore != OutputWidth || OutputHeightBefore != OutputHeight || RenderScale_before != GRHI->RenderScale)
 	{
 		seqResolutionChanged.Process<&pureScreenResolutionChanged::OnScreenResolutionChanged>();
 	}

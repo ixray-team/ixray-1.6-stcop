@@ -8,7 +8,6 @@
 
 extern float g_fov;
 class IRHISurface;
-class IRHIShaderResourceView;
 
 namespace Cinema
 {
@@ -1180,7 +1179,6 @@ private:
 	char FolderName[64] = {};
 	xr_string LibraryKey, MenuKey;
 	IRHISurface* PreviewSurface = nullptr;
-	IRHIShaderResourceView* PreviewView = nullptr;
 	shared_str PreviewName;
 	xr_vector<u32> Filtered;
 	xr_vector<u64> Ranked;

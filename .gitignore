@@ -37,6 +37,9 @@ build*/
 # X-Ray resources
 *.db*
 
+# Shader archives, compiled by -compile_shaders
+shaders/cache/
+
 # X-Ray user files
 _appdata_/
 _appdata_ixray_/

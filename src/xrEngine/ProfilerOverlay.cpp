@@ -100,7 +100,7 @@ void CProfilerOverlay::Draw()
 	CFrameProfiler& Profiler = g_FrameProfiler;
 	const bool Visible = Engine.External.EditorStates[static_cast<u8>(EditorUI::Profiler)];
 	Profiler.SetEnabled(Visible || IsCapturing || IsWatching);
-	GRHI->GPUStatsEnable = Visible || IsCapturing || IsWatching || Engine.External.EditorStates[static_cast<u8>(EditorUI::Shaders)];
+	NriEvents::IsTimed = Visible || IsCapturing || IsWatching || Engine.External.EditorStates[static_cast<u8>(EditorUI::Shaders)];
 	if (!Visible)
 	{
 		WasVisible = false;
@@ -272,7 +272,7 @@ void CProfilerOverlay::RecordGpu()
 		GpuTrack = g_FrameProfiler.AddTrack("GPU");
 	}
 
-	const RHI_GPU_EVENT& Events = GRHI->GPUStats();
+	const RHI_GPU_EVENT& Events = NriEvents::Results();
 	for (u64 Index = 0; Index < Events.count; Index++)
 	{
 		const RHI_GPU_EVENT_STATS& Event = Events.events[Index];

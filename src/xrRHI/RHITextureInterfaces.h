@@ -34,166 +34,33 @@
 **************************************************************************************/
 #pragma once
 
-#include "RHITextureFormat.h"
-#include "RHIEnums.h"
+#include <atomic>
+#include "../Include/xrRender/RHI/RHISubresource.h"
 
-// Forward declarations
-class IRHISurface;
-class IRHIShaderResourceView;
-class IRHIRenderTargetView;
-class IRHIDepthStencilView;
+class NriTarget;
 
-// Shader Resource View Descriptor
-struct RHIShaderResourceViewDesc
+namespace nri
 {
-	ERHI_FORMAT Format = ERHI_FORMAT::UNKNOWN;
-	ERHI_SRV_DIMENSION ViewDimension = ERHI_SRV_DIMENSION::UNKNOWN;
-	u32 MostDetailedMip = 0;  // Most detailed mip level
-	u32 MipLevels = 0;        // Number of mip levels
-	u32 FirstArraySlice = 0;  // For texture arrays
-	u32 ArraySize = 1;        // For texture arrays
-	u32 ElementWidth = 0;
-};
+struct Descriptor;
+}
 
-// Render Target View Descriptor
 struct RHIRenderTargetViewDesc
 {
 	ERHI_FORMAT Format = ERHI_FORMAT::UNKNOWN;
 	ERHI_RTV_DIMENSION ViewDimension = ERHI_RTV_DIMENSION::UNKNOWN;
-	u32 MipSlice = 0;         // For texture arrays
-	u32 FirstArraySlice = 0;  // For texture arrays
-	u32 ArraySize = 1;        // For texture arrays
+	u32 MipSlice = 0;
+	u32 FirstArraySlice = 0;
+	u32 ArraySize = 1;
 };
 
-// Depth Stencil View Descriptor
 struct RHIDepthStencilViewDesc
 {
 	ERHI_FORMAT Format = ERHI_FORMAT::UNKNOWN;
 	ERHI_DSV_DIMENSION ViewDimension = ERHI_DSV_DIMENSION::UNKNOWN;
-	u32 Flags = 0;            // D3D11_DSV_FLAG
-	u32 MipSlice = 0;         // For texture arrays
-	u32 FirstArraySlice = 0;  // For texture arrays
-	u32 ArraySize = 1;        // For texture arrays
-};
-
-struct RHIUAVDesc
-{
-	ERHI_FORMAT Format;
-	ERHI_VIEW_DIMENSION ViewDimension;
-	u32 FirstElement;
-	u32 NumElements;
-	u32 MipSlice; // Для текстур
-	u32 FirstWSlice; // Для 3D текстур
-	u32 WSize; // Для 3D текстур
-};
-
-struct RHISubResource
-{
-	const void* Data;
-	u32 DataSize;
-	u32 Width;
-	u32 Height;
-	u32 Depth;
-	u32 RowPitch;
-	u32 DepthPitch;
-	ERHI_FORMAT TextureFormat;
-
-	RHISubResource() : Data(nullptr), DataSize(0), Width(0), Height(0),
-		Depth(1), RowPitch(0), DepthPitch(0),
-		TextureFormat(ERHI_FORMAT::UNKNOWN) {
-	}
-};
-
-struct RHIBox
-{
-	u32 left;
-	u32 top;
-	u32 front;
-	u32 right;
-	u32 bottom;
-	u32 back;
-};
-
-class IRHITexture
-{
-public:
-	virtual ~IRHITexture() = default;
-
-	virtual void AddRef() = 0;
-	virtual u32 Release() = 0;
-
-	virtual void* GetRawTexture() = 0;
-
-	virtual u32 GetWidth() const = 0;
-	virtual u32 GetHeight() const = 0;
-	virtual u32 GetDepth() const = 0;
-	virtual u32 GetMipLevels() const = 0;
-	virtual ERHI_RESOURCE_DIMENSION GetTextureType() const = 0;
-	virtual u32 GetMiscFlags() const = 0;
-	virtual u32 GetSampleDescCount() const = 0;
-	virtual u32 GetArraySize() const = 0;
-	virtual ERHI_FORMAT GetFormat() const = 0;
-	virtual ERHI_USAGE GetUsage() const = 0;
-};
-
-struct RHITextureMetadata
-{
-	u32 mipmap_count = 0;
-	u32 width = 0;
-	u32 height = 0;
-	int format = (int)ERHI_FORMAT::UNKNOWN;
-	bool cubemap = false;
-	bool volumemap = false;
-};
-
-class IRHISurface :
-	public IRHITexture
-{
-public:
-	virtual ~IRHISurface() = default;
-
-	virtual bool UpdateData(u32 mipLevel, u32 arrayLayer, const RHISubResource* subResource, const RHIBox& Box) = 0;
-
-	virtual void* Lock(u32 mipLevel = 0, u32* pitch = nullptr) = 0;
-	virtual void Unlock() = 0;
-};
-
-class IRHIShaderResourceView
-{
-public:
-	virtual ~IRHIShaderResourceView() = default;
-
-	virtual void* GetRawSRV() = 0;
-
-	virtual void AddRef() = 0;
-	virtual u32 Release() = 0;
-};
-
-class IRHIRenderTargetView
-{
-public:
-	virtual ~IRHIRenderTargetView() = default;
-
-	virtual void* GetRawRTV() = 0;
-
-	virtual IRHISurface* GetSurface() = 0;
-
-	virtual void AddRef() = 0;
-	virtual u32 Release() = 0;
-};
-
-class IRHIDepthStencilView
-{
-public:
-	virtual ~IRHIDepthStencilView() = default;
-
-	virtual void* GetRawDSV() = 0;
-
-	virtual IRHISurface* GetSurface() = 0;
-
-	virtual void AddRef() = 0;
-	virtual u32 Release() = 0;
-	virtual ERHI_DSV_DIMENSION GetDimension() const = 0;
+	u32 Flags = 0;
+	u32 MipSlice = 0;
+	u32 FirstArraySlice = 0;
+	u32 ArraySize = 1;
 };
 
 struct RHITextureDesc
@@ -210,11 +77,6 @@ struct RHITextureDesc
 	u32 ArraySize = 1;
 	u32 SampleDescCount = 1;
 	float ClearColor[4] = {};
-	bool OptimizedColorClear = true;
-	// A texture made through NRI that the old backend wraps through CreateTextureFromMemory instead of making one
-	// (ID3D11Resource, ID3D12Resource). Only Format, the typed format its views are made with, and the cube bit of
-	// MiscFlags are taken from here, the rest from the texture. Read by shaders for its whole life: D3D12 takes it so
-	void* Adopt = nullptr;
 
 	RHITextureDesc() = default;
 	RHITextureDesc(u32 width, u32 height, ERHI_FORMAT format)
@@ -222,26 +84,78 @@ struct RHITextureDesc
 	}
 };
 
-class IRHIUnorderedAccessView
+// What the engine calls a texture by. A target's owns the target; that of a texture shaders alone read names its view,
+// which the texture takes back when it goes
+class RHI_API IRHISurface final
 {
 public:
-	virtual ~IRHIUnorderedAccessView() = default;
-	virtual void* GetRaw() = 0;
-	virtual void AddRef() = 0;
-	virtual u32 Release() = 0;
+	explicit IRHISurface(const RHITextureDesc& Desc, NriTarget* Owner = nullptr, nri::Descriptor* ReadView = nullptr);
+
+	void AddRef();
+	u32 Release();
+
+	u32 GetWidth() const { return Desc.Width; }
+	u32 GetHeight() const { return Desc.Height; }
+	u32 GetDepth() const { return Desc.Depth; }
+	u32 GetMipLevels() const { return Desc.MipLevels; }
+	u32 GetMiscFlags() const { return Desc.MiscFlags; }
+	u32 GetSampleDescCount() const { return Desc.SampleDescCount; }
+	u32 GetArraySize() const { return Desc.ArraySize; }
+	ERHI_FORMAT GetFormat() const { return Desc.Format; }
+	ERHI_USAGE GetUsage() const { return Desc.Usage; }
+	ERHI_RESOURCE_DIMENSION GetTextureType() const { return Desc.Depth > 1 ? ERHI_RESOURCE_DIMENSION::TEXTURE3D : ERHI_RESOURCE_DIMENSION::TEXTURE2D; }
+	bool IsFlat() const { return Desc.Depth == 1 && Desc.ArraySize == 1 && Desc.SampleDescCount == 1; }
+
+	// The whole of a surface of one mip and one layer (the editors' pictures); Unlock writes what Lock gave
+	bool Write(const void* Pixels, u32 RowPitch);
+	void* Lock(u32 Mip = 0, u32* Pitch = nullptr);
+	void Unlock();
+
+	NriTarget* Owner = nullptr;
+	nri::Descriptor* ReadView = nullptr;
+
+private:
+	~IRHISurface();
+
+	RHITextureDesc Desc;
+	xr_vector<u8> Locked;
+	std::atomic<u32> References = 1;
 };
 
-class IRHITextureFactory
+// A part of a surface passes draw into
+class RHI_API IRHIRenderTargetView final
 {
 public:
-	virtual ~IRHITextureFactory() = default;
+	IRHIRenderTargetView(IRHISurface& Surface, u32 Mip, u32 Layer);
 
-	virtual IRHISurface* CreateTexture2D(const RHITextureDesc& Desc, const RHISubResource* SubResource) = 0;
-	virtual IRHISurface* CreateTexture3D(const RHITextureDesc& Desc, const RHISubResource* SubResource) = 0;
-	virtual IRHISurface* CreateTextureFromMemory(const void* data, u32 size, const RHITextureDesc& desc) = 0;
-	virtual IRHISurface* CreateRenderTarget(const RHITextureDesc& desc) = 0;
-	virtual IRHIShaderResourceView* CreateShaderResourceView(IRHISurface* surface, const RHIShaderResourceViewDesc* desc) = 0;
-	virtual IRHIRenderTargetView* CreateRenderTargetView(IRHISurface* surface, const RHIRenderTargetViewDesc& desc = {}) = 0;
-	virtual IRHIDepthStencilView* CreateDepthStencilView(IRHISurface* surface, const RHIDepthStencilViewDesc& desc = {}) = 0;
-	virtual IRHIUnorderedAccessView* CreateUAV(IRHISurface* pTexture, const RHIUAVDesc& desc) = 0;
+	void AddRef();
+	u32 Release();
+	IRHISurface* GetSurface() const { return &Surface; }
+
+	const u32 Mip;
+	const u32 Layer;
+
+private:
+	~IRHIRenderTargetView();
+
+	IRHISurface& Surface;
+	std::atomic<u32> References = 1;
+};
+
+class RHI_API IRHIDepthStencilView final
+{
+public:
+	IRHIDepthStencilView(IRHISurface& Surface, u32 Layer);
+
+	void AddRef();
+	u32 Release();
+	IRHISurface* GetSurface() const { return &Surface; }
+
+	const u32 Layer;
+
+private:
+	~IRHIDepthStencilView();
+
+	IRHISurface& Surface;
+	std::atomic<u32> References = 1;
 };

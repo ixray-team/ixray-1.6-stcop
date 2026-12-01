@@ -155,8 +155,7 @@ void UIChooseForm::Draw()
 	{
 		if (m_Texture)
 		{
-			IRHIShaderResourceView* SRV = GRHI->CreateShaderResourceView(m_Texture, nullptr);
-			ImGui::Image(SRV->GetRawSRV(), ImVec2(192, 192));
+			ImGui::Image(RHIUtils::ImGui::Image(m_Texture), ImVec2(192, 192));
 		}
 		else
 		{

@@ -64,21 +64,34 @@ CasterLeft CasterPass(const SPass& Pass, bool IsPart, u32& Alpha)
 	const bool IsShader = DepthState && Pass.vs && Pass.ps && Pass.state && !(Pass.gs && Pass.gs->gs) && !(Pass.hs && Pass.hs->sh) && !(Pass.ds && Pass.ds->sh) &&
 		IsNamed(Pass.ps->cName, "shadow_base") && (IsNamed(Pass.vs->cName, "shadow_model") || (!IsPart && IsNamed(Pass.vs->cName, "shadow_base")));
 	Alpha = SCENE_TEXTURE_ABSENT;
+	bool IsSolid = false;
 
-	// Cut out by its texture: tested by the alpha the level's casters of that texture are tested by
+	// Cut out by its texture: tested by its slice of the alpha array
 	if (IsShader && Pass.ps->Texture2DSlots == (1ull << BaseSlot) && Pass.T && HasAlpha)
 	{
 		for (const auto& [Stage, Texture] : *Pass.T)
 		{
-			const auto Found = Stage == CTexture::rstPixel + BaseSlot ? AlphaSlices.find(Texture._get()) : AlphaSlices.end();
-			Alpha = Found != AlphaSlices.end() ? Found->second : Alpha;
+			if (Stage != CTexture::rstPixel + BaseSlot || !Texture._get())
+			{
+				continue;
+			}
+
+			xrCriticalSectionGuard Guard(AlphaGuard);
+			const auto Found = AlphaSlices.find(Texture._get());
+			Alpha = Found != AlphaSlices.end() ? Found->second | (Pass.Features & MaterialFeature::Share ? SCENE_ALPHA_SHARE : 0u) : Alpha;
+			IsSolid = Found == AlphaSlices.end() && !(Pass.Features & MaterialFeature::Share) && AlphaSolid.contains(Texture._get());
+
+			if (Found == AlphaSlices.end() && !AlphaSolid.contains(Texture._get()) && std::find_if(AlphaWanted.begin(), AlphaWanted.end(), [&Texture](const ref_texture& Item) { return Item._get() == Texture._get(); }) == AlphaWanted.end())
+			{
+				AlphaWanted.push_back(Texture);
+			}
 		}
 	}
 
 	const GfxPipelineState* State = Pass.state ? Pass.state->state : nullptr;
 	return !IsShader ? CasterLeft::Shader
 		: !IsBatchState(Pass) || (Pass.ps->Texture2DSlots && (State->Blend.RenderTarget[0].BlendEnable || State->Depth.DepthWriteMask != RHI_DEPTH_WRITE_MASK_ALL)) ? CasterLeft::State
-		: Pass.ps->Texture2DSlots && Alpha == SCENE_TEXTURE_ABSENT ? CasterLeft::Alpha : CasterLeft::Taken;
+		: Pass.ps->Texture2DSlots && Alpha == SCENE_TEXTURE_ABSENT && !IsSolid ? CasterLeft::Alpha : CasterLeft::Taken;
 }
 
 CasterLeft MakeCaster(const SPass& Pass, dxRender_Visual* Visual, const Fmatrix& Matrix, bool IsDetailed, bool HasRoom, u32& Runs, Hlsl::SceneModel& Record, CSkeletonX*& Skin)
@@ -140,14 +153,9 @@ u32 TileSlice = 0;
 
 nri::Pipeline* CreateDepthPipeline(nri::Format Format, bool IsAlpha, bool IsSpot, bool IsTiled = false, bool IsMesh = false)
 {
-	static RHIBlob* MeshCode = nullptr;
+	static xr_vector<u8> MeshCode;
 
-	if (IsMesh && !MeshCode)
-	{
-		MeshCode = RImplementation.CompileStage("common\\scene_depth", ".ms.hlsl", "ms_5_0");
-	}
-
-	if (IsMesh && !MeshCode)
+	if (IsMesh && MeshCode.empty() && !RImplementation.CompileStage("common\\scene_depth", ".ms.hlsl", "ms_5_0", MeshCode))
 	{
 		return nullptr;
 	}
@@ -173,8 +181,8 @@ nri::Pipeline* CreateDepthPipeline(nri::Format Format, bool IsAlpha, bool IsSpot
 	if (IsMesh)
 	{
 		Shaders[0].stage = nri::StageBits::MESH_SHADER;
-		Shaders[0].bytecode = MeshCode->GetBufferPointer();
-		Shaders[0].size = MeshCode->GetBufferSize();
+		Shaders[0].bytecode = MeshCode.data();
+		Shaders[0].size = MeshCode.size();
 	}
 	else
 	{
@@ -225,19 +233,6 @@ void CountDrawn(CasterCounts& Counts, const R_dsgraph_structure& Graph, bool IsT
 	Counts.Drawn[0] += u32(Graph.StaticPasses[0].size());
 	Counts.Drawn[1] += u32(Graph.DynamicPasses[0].size());
 	Counts.Drawn[2] += IsTranslucent ? u32(Graph.StaticPasses[1].size() + Graph.DynamicPasses[1].size() + Graph.mapSorted.size()) : 0u;
-}
-
-// The geometry pages belong to the old backend, which has to hand them over readable
-void ReadSceneBuffers()
-{
-	for (u32 Page = 0; Page < RImplementation.Geometry.PageCount(); ++Page)
-	{
-		if (IRHIBuffer* Source = RImplementation.Geometry.VertexBuffer(Page))
-		{
-			GRHI->DevicePtr->ReadExternalBuffer(Source);
-			GRHI->DevicePtr->ReadExternalBuffer(RImplementation.Geometry.IndexBuffer(Page));
-		}
-	}
 }
 
 RHIViewport DrawnArea(IRHISurface* Surface, const RHIViewport* Area)
@@ -466,7 +461,6 @@ void GpuScene::PrepareViews(GfxCmdList& Cmd)
 	PROF_EVENT("SceneViewsPrepare");
 	RImplementation.Skinning.Flush(Cmd);
 	WrapSkin();
-	ReadSceneBuffers();
 
 	// Each target is handed over writable and the shared buffers the culls read readable, after everything the primary
 	// thread drew before and before any view is recorded
@@ -478,10 +472,8 @@ void GpuScene::PrepareViews(GfxCmdList& Cmd)
 		for (DepthBatch& Batch : Own.Batches)
 		{
 			const bool IsNew = !Before || Before->Target != Batch.Target || Before->Slice != Batch.Slice;
-			IRHISurface* Surface = Batch.Target->GetSurface();
 			Batch.Blocks = StreamCull(Batch.Block);
-			Batch.Texture = IsNew ? WrapNriSurface(Surface, NriDepthFormat(Surface->GetFormat())) : nullptr;
-			Batch.SliceView = IsNew ? MakeSliceView(Batch.Texture, Batch.Slice) : Before->SliceView;
+			Batch.SliceView = SliceView(*Batch.Target, Batch.Slice);
 
 			if (IsNew && Commands)
 			{
@@ -499,7 +491,6 @@ void GpuScene::PrepareViews(GfxCmdList& Cmd)
 		}
 	}
 
-	Cmd.RestoreInput();
 }
 
 u32 GpuScene::PreparedViews(u32 (&Views)[OwnViewCount]) const
@@ -537,7 +528,7 @@ void GpuScene::RecordViews(GfxCmdList& Cmd)
 	if (std::any_of(std::begin(OwnViews), std::end(OwnViews), IsAlone))
 	{
 		GPU_EVENT(SceneCull);
-		nri::CommandBuffer& Commands = *BeginNriCommands(nullptr, 0, nullptr, 0, nullptr);
+		nri::CommandBuffer& Commands = *BeginNriCommands();
 
 		for (OwnView& Own : OwnViews)
 		{
@@ -561,7 +552,7 @@ void GpuScene::RecordViews(GfxCmdList& Cmd)
 				if (!IsAlone(Own))
 				{
 					GPU_EVENT(SceneCull);
-					nri::CommandBuffer& Commands = *BeginNriCommands(nullptr, 0, nullptr, 0, nullptr);
+					nri::CommandBuffer& Commands = *BeginNriCommands();
 					RecordCull(Commands, Lists, Batch.Block, Batch.Blocks);
 					EndNriCommands(&Commands);
 				}
@@ -584,22 +575,12 @@ void GpuScene::RecordViews(GfxCmdList& Cmd)
 		}
 	}
 
-	Cmd.RestoreInput();
 }
 
 void GpuScene::FinishViews()
 {
 	for (OwnView& Own : OwnViews)
 	{
-		for (const DepthBatch& Batch : Own.Batches)
-		{
-			if (Batch.Texture)
-			{
-				Api.DestroyDescriptor(Batch.SliceView);
-				Api.DestroyTexture(Batch.Texture);
-			}
-		}
-
 		Own.Batches.clear();
 	}
 }
@@ -670,20 +651,8 @@ void GpuScene::DrawTiles(GfxCmdList& Cmd)
 
 void GpuScene::Raster(GfxCmdList& Cmd, IRHIDepthStencilView* Target, u32 Slice, const RHIViewport* Area, nri::Pipeline* Opaque, nri::Pipeline* Alpha)
 {
-	IRHISurface* Surface = Target->GetSurface();
-	const u32 Format = NriDepthFormat(Surface->GetFormat());
 	WrapSkin();
-
-	// The wrapper of the old backend's surface lives for this pass: targets are bound when recorded
-	nri::Texture* Texture = WrapNriSurface(Surface, Format);
-	nri::Descriptor* SliceView = MakeSliceView(Texture, Slice);
-
-	ReadSceneBuffers();
 	nri::CommandBuffer& Commands = *BeginNriCommands(nullptr, 0, nullptr, 0, Target);
-	RecordRaster(Commands, SharedLists(), SliceView, DrawnArea(Surface, Area), ViewOffset, Opaque, Alpha);
+	RecordRaster(Commands, SharedLists(), SliceView(*Target, Slice), DrawnArea(Target->GetSurface(), Area), ViewOffset, Opaque, Alpha);
 	EndNriCommands(&Commands);
-
-	Api.DestroyDescriptor(SliceView);
-	Api.DestroyTexture(Texture);
-	Cmd.RestoreInput();
 }

@@ -118,8 +118,6 @@ void SkinningPass::Destroy()
 
 void SkinningPass::Release()
 {
-	_RELEASE(AdoptedView);
-	_RELEASE(Adopted);
 	GRHI->Nri->Retire(OutputWrite);
 	GRHI->Nri->Retire(OutputRead);
 	GRHI->Nri->Retire(Output);
@@ -150,18 +148,7 @@ void SkinningPass::Grow()
 	View.type = nri::BufferView::STORAGE_STRUCTURED_BUFFER;
 	Api.CreateBufferView(View, OutputWrite);
 
-	RHIBufferDesc Wrapped = {};
-	Wrapped.Size = u32(Desc.size);
-	Wrapped.Usage = ERHI_USAGE::USAGE_DEFAULT;
-	Wrapped.Type = ERHI_BUFFER_TYPE::STRUCTURED;
-	Wrapped.StructureByteStride = sizeof(PackedVertex);
-	Wrapped.Adopt = reinterpret_cast<void*>(Api.GetBufferNativeObject(Output));
-	Adopted = GRHI->CreateBuffer(Wrapped);
-	RHIShaderResourceViewDesc ViewDesc = {};
-	ViewDesc.ElementWidth = OutputCapacity;
-	AdoptedView = Adopted ? GRHI->CreateShaderResourceView(Adopted, &ViewDesc) : nullptr;
-
-	if (!OutputRead || !OutputWrite || !AdoptedView)
+	if (!OutputRead || !OutputWrite)
 	{
 		FATAL("Skinning: cannot create the views of the output");
 	}
@@ -178,9 +165,9 @@ void SkinningPass::BeginFrame()
 
 void SkinningPass::Bind(GfxCmdList& Cmd)
 {
-	if (AdoptedView)
+	if (OutputRead)
 	{
-		Cmd.SetResource(ERHI_SHADER_TYPE::VS, OutputSlot, AdoptedView, OutputRead);
+		Cmd.SetResource(ERHI_SHADER_TYPE::VS, OutputSlot, OutputRead);
 	}
 }
 
@@ -407,16 +394,14 @@ void SkinningPass::Flush(GfxCmdList& Cmd)
 
 	for (u32 Page = 0; Page < Heap.PageCount(); ++Page)
 	{
-		if (IRHIBuffer* Source = Heap.VertexBuffer(Page))
+		if (nri::Descriptor* View = Heap.VertexRead(Page))
 		{
-			Reads[ReadCount++] = { PageSlot - Page, nullptr, 0, Passes.WrapRead(Source, sizeof(PackedVertex)) };
+			Reads[ReadCount++] = { PageSlot - Page, nullptr, 0, View };
 		}
 	}
 
-	// D3D11 drops a view of the output from the vertex stage behind the old backend's cache once the pass writes it
 	const NriBinding Written = { 0, nullptr, 0, OutputWrite, Output, std::exchange(IsNew, false) };
-	Cmd.SetResource(ERHI_SHADER_TYPE::VS, OutputSlot, nullptr);
-	GRHI->ShaderResourceCache->Apply();
+	Cmd.SetResource(ERHI_SHADER_TYPE::VS, OutputSlot);
 	Passes.Dispatch(Cmd, Shader._get(), Reads, ReadCount, &Written, 1, std::min(Jobs, MaxGroups), (Jobs + MaxGroups - 1) / MaxGroups, 1);
 	Bind(Cmd);
 	Pending.clear();

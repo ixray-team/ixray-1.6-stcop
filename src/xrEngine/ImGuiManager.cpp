@@ -93,24 +93,8 @@ void CImGuiManager::InitPlatform()
 #endif
 }
 
-void CImGuiManager::InitHardware()
+void CImGuiManager::Destroy()
 {
-	RHIUtils::ImGui::Init(true);
-}
-
-void CImGuiManager::Reset()
-{
-	RHIUtils::ImGui::Reset();
-}
-
-void CImGuiManager::Destroy(bool HardwareOnly)
-{
-	if (HardwareOnly)
-	{
-		RHIUtils::ImGui::Destroy();
-		return;
-	}
-
 #ifdef IXR_WINDOWS
 	PlatformDestroyCallback();
 #endif
@@ -171,11 +155,6 @@ void CImGuiManager::Unsubscribe(shared_str Name)
 void CImGuiManager::UnsubscribeAll()
 {
 	RenderFrameData.clear();
-}
-
-void CImGuiManager::BeginRender()
-{
-	RHIUtils::ImGui::NewFrame();
 }
 
 void CImGuiManager::AfterRender()
@@ -438,11 +417,6 @@ void CImGuiManager::NewPlatformFrame() const
 #endif
 }
 
-void CImGuiManager::NewHardwareFrame() const
-{
-	RHIUtils::ImGui::NewFrame();
-}
-
 bool CImGuiManager::IsGUIRendering() const
 {
 	return DrawUIRender;
@@ -520,26 +494,24 @@ bool CImGuiManager::ReadGameViewColor(float (&Color)[3]) const
 {
 #if defined(DEBUG_DRAW) && defined(IXR_WINDOWS)
 	// The gamma pass leaves the frame in the output target's corner, the size of the view
-	IRHIDevice* Rhi = GRHI ? GRHI->DevicePtr : nullptr;
 	const ImVec2 At = GetGameViewMouse();
-	const u64 Capacity = (u64(Device.OutputWidth) + 64) * (u64(Device.OutputHeight) + 64) * 4;
 
-	if (!Rhi || !Rhi->RenderRTV || Capacity > u32(-1) || At.x < 0.0f || At.x >= 1.0f || At.y < 0.0f || At.y >= 1.0f)
+	if (!GRHI || !GRHI->RenderRTV || At.x < 0.0f || At.x >= 1.0f || At.y < 0.0f || At.y >= 1.0f)
 	{
 		return false;
 	}
 
-	xr_vector<u8> Pixels(static_cast<size_t>(Capacity));
-	u32 Width = 0, Height = 0, Pitch = 0;
+	xr_vector<u8> Pixels;
+	u32 Width = 0, Height = 0;
 
-	if (!Rhi->ReadRenderTargetPixels(Rhi->RenderRTV, Pixels.data(), u32(Pixels.size()), Width, Height, Pitch) || !Width || !Height)
+	if (!NriPixels::Read(GRHI->RenderRTV, Pixels, Width, Height) || !Width || !Height)
 	{
 		return false;
 	}
 
 	const u32 X = std::min(u32(At.x * float(Device.TargetWidth)), std::min(Device.TargetWidth, Width) - 1);
 	const u32 Y = std::min(u32(At.y * float(Device.TargetHeight)), std::min(Device.TargetHeight, Height) - 1);
-	const u8* Pixel = Pixels.data() + size_t(Y) * Pitch + size_t(X) * 4;
+	const u8* Pixel = Pixels.data() + (size_t(Y) * Width + X) * 4;
 	Color[0] = Pixel[2] / 255.0f;
 	Color[1] = Pixel[1] / 255.0f;
 	Color[2] = Pixel[0] / 255.0f;

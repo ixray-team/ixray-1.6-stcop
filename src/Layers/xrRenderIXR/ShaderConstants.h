@@ -101,7 +101,6 @@ public:
 	template<class T>
 	T& Write()
 	{
-		Dirty |= 1u << T::Slot;
 		NriDirty |= 1u << T::Slot;
 		return std::get<T>(Shadow);
 	}
@@ -117,8 +116,6 @@ public:
 	{
 		return std::get<T>(Shadow);
 	}
-
-	void Flush();
 
 	template<class F>
 	void ForEachBlock(F&& Function) const
@@ -137,12 +134,6 @@ private:
 	using Blocks = std::tuple<CBFrame, CBView, CBObject, CBMaterial, CBLight, CBPass, CBSkin, CBPost, CBDetail, CBFluid, CBUIIcon, CBVisor, CBEditor, CBDraw>;
 	static constexpr u32 Count = std::tuple_size_v<Blocks>;
 
-	template<class T>
-	void Collect(const T& Block, u32 Force, RHIConstantWrite* Writes, u32& Num);
-
 	Blocks Shadow{};
-	Blocks Uploaded{};
-	u32 Dirty = 0;
 	u32 NriDirty = ~0u;
-	u32 PushedEpoch = ~0u;
 };

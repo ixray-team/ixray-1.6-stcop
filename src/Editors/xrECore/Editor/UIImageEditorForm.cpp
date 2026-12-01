@@ -177,7 +177,7 @@ void UIImageEditorForm::DrawPreview()
 			baseTexture->Release();
 		}
 	}
-	ImGui::Image(m_Texture && m_Texture->get_SRView() ? m_Texture->get_SRView()->GetRawSRV() : nullptr, ImVec2(128, 128));
+	ImGui::Image(m_Texture ? m_Texture->GetImage() : nullptr, ImVec2(128, 128));
 }
 
 void UIImageEditorForm::Update()

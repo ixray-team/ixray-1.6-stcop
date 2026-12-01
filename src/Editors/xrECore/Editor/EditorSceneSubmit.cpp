@@ -38,63 +38,6 @@ void CEditableSurfaceVisual::Render(GfxCmdList& Cmd, float LOD)
 	}
 }
 
-void SEditorInstanceBuffer::Release()
-{
-	_RELEASE(SRV);
-	_RELEASE(Buffer);
-	Capacity = 0;
-}
-
-bool SEditorInstanceBuffer::Upload(const Fvector4* Rows, u32 Count)
-{
-	if (Count == 0)
-	{
-		return false;
-	}
-
-	if (Count > Capacity)
-	{
-		Release();
-
-		// Grow with headroom so a few more copies do not recreate it every frame
-		const u32 NewCapacity = std::max(Count == 1 ? 1u : 64u, Count + Count / 2);
-
-		RHIBufferDesc Desc{};
-		Desc.Usage = ERHI_USAGE::USAGE_DYNAMIC;
-		Desc.Type = ERHI_BUFFER_TYPE::STRUCTURED;
-		Desc.CPUAccessFlags = ERHI_CPU_ACCESS_FLAG::ERHI_CPU_ACCESS_FLAG_WRITE;
-		Desc.StructureByteStride = sizeof(Fvector4) * 3;
-		Desc.Size = NewCapacity * Desc.StructureByteStride;
-
-		Buffer = GRHI->CreateBuffer(Desc, nullptr);
-		if (Buffer)
-		{
-			RHIShaderResourceViewDesc SrvDesc{};
-			SrvDesc.Format = ERHI_FORMAT::UNKNOWN;
-			SrvDesc.ElementWidth = NewCapacity;
-			SRV = GRHI->CreateShaderResourceView(Buffer, &SrvDesc);
-		}
-
-		if (!SRV)
-		{
-			Release();
-			return false;
-		}
-
-		Capacity = NewCapacity;
-	}
-
-	RHIMappedSubresource Mapped{};
-	if (!Buffer->Map(ERHI_BUFFER_MAP::WRITE_DISCARD, 0, &Mapped))
-	{
-		return false;
-	}
-
-	CopyMemory(Mapped.pData, Rows, Count * sizeof(Fvector4) * 3);
-	Buffer->Unmap();
-	return true;
-}
-
 void CEditableInstancedVisual::Render(GfxCmdList& Cmd, float LOD)
 {
 	GEditorSceneSubmit.DrawInstances(Cmd, *this);
@@ -258,7 +201,7 @@ void CEditorSceneSubmit::Flush()
 		}
 
 		// Once per frame, before any pass draws the group
-		Visual->Upload();
+		Visual->Instances = RImplementation.NriPasses.StreamRecords(Visual->Rows.data(), u32(Visual->Rows.size() * sizeof(Fvector4)), sizeof(Fvector4) * 3);
 
 		// The group is placed with an identity transform: its bounds are in world space
 		Visual->vis.box.set(WorldBox);
@@ -525,7 +468,7 @@ void CEditorSceneSubmit::DrawInstances(GfxCmdList& Cmd, const CEditableInstanced
 	Cmd.Constants.Write<CBEditor>().editor_selection.set(0, 0, 0, 0);
 
 	SVS* VS = Cmd.GetVS();
-	const bool CanInstance = VS != nullptr && VS->editor_instance_slot != u32(-1) && Visual.Uploaded;
+	const bool CanInstance = VS != nullptr && VS->editor_instance_slot != u32(-1) && Visual.Instances;
 	if (!CanInstance)
 	{
 		// The pass has no instanced vertex shader: one draw per copy
@@ -546,7 +489,7 @@ void CEditorSceneSubmit::DrawInstances(GfxCmdList& Cmd, const CEditableInstanced
 		return;
 	}
 
-	Cmd.SetResource(ERHI_SHADER_TYPE::VS, VS->editor_instance_slot, Visual.InstanceBuffer.SRV);
+	Cmd.SetResource(ERHI_SHADER_TYPE::VS, VS->editor_instance_slot, Visual.Instances);
 	Cmd.Constants.Write<CBEditor>().editor_instance_params.set(0.f, 0.f, 0.f, 0.f);
 	Visual.Mesh->RenderGeometryInstanced(Cmd, Visual.Surface, Visual.InstanceCount());
 }
@@ -578,12 +521,7 @@ void CEditorSceneSubmit::DrawSingleInstanced(GfxCmdList& Cmd, CEditableSurfaceVi
 	};
 
 	SVS* VS = Cmd.GetVS();
-	if (!Visual.InstanceBuffer.Upload(Rows, 1))
-	{
-		return;
-	}
-
-	Cmd.SetResource(ERHI_SHADER_TYPE::VS, VS->editor_instance_slot, Visual.InstanceBuffer.SRV);
+	Cmd.SetResource(ERHI_SHADER_TYPE::VS, VS->editor_instance_slot, RImplementation.NriPasses.StreamRecords(Rows, sizeof(Rows), sizeof(Rows)));
 	Cmd.Constants.Write<CBEditor>().editor_instance_params.set(0.f, 0.f, 0.f, 0.f);
 	Visual.Mesh->RenderGeometryInstanced(Cmd, Visual.Surface, 1);
 }

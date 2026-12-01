@@ -521,8 +521,8 @@ void GpuScene::Load(const xr_vector<dxRender_Visual*>& Visuals, const xr_vector<
 	DEV->GetShaders(ModelShaders);
 	std::erase_if(ModelShaders, [](const ref_shader& Item) { return !IsModelShader(*Item); });
 
-	// What the level's and the models' materials mirror is one cube array; a model made later that mirrors a cube it
-	// does not hold stays in the graph
+	// What the level's and the models' materials mirror is one cube array; a model made later brings its cube
+	// (JoinModels)
 	xr_vector<CTexture*> Cubes;
 
 	for (const auto& [Material, Id] : MaterialIds)
@@ -680,7 +680,7 @@ void GpuScene::Load(const xr_vector<dxRender_Visual*>& Visuals, const xr_vector<
 			if (IsNew && GpuTextures::Probe(*Texture, Found->second, Width, Height, Why))
 			{
 				// With mips: a third more than the top level, at 4 or 8 bits per texel
-				const u64 Bits = Found->second == 71 || Found->second == 72 ? 4 : 8;
+				const u64 Bits = Found->second == 71 || Found->second == 72 ? 4 : Found->second == 28 ? 32 : 8;
 				const u64 Larger = std::max(Width, Height);
 				const u64 Whole = u64(Width) * Height * Bits / 8 * 4 / 3;
 				const u64 Tail = Larger > 512 ? Whole * 512 * 512 / (Larger * Larger) : Whole;
@@ -868,14 +868,23 @@ void GpuScene::Load(const xr_vector<dxRender_Visual*>& Visuals, const xr_vector<
 		{
 			const auto Source = SourceIds.find(Texture._get());
 
-			if (Stage == BaseStage && Texture._get() && Pass->ps->Texture2DSlots == (1ull << (BaseStage - CTexture::rstPixel)) && (Source == SourceIds.end() || Refs[Source->second].Tail == GpuTextures::Absent))
+			if (Stage != BaseStage || !Texture._get() || Pass->ps->Texture2DSlots != (1ull << (BaseStage - CTexture::rstPixel)))
+			{
+				continue;
+			}
+
+			if (Source == SourceIds.end() || Refs[Source->second].Tail == GpuTextures::Absent)
 			{
 				CutOuts.push_back(Texture._get());
+			}
+			else if (AlphaIds.try_emplace(Texture._get(), u32(AlphaRefs.size())).second)
+			{
+				AlphaRefs.push_back(Refs[Source->second]);
 			}
 		}
 	}
 
-	xr_vector<IRHISurface*> AlphaWholes;
+	xr_vector<nri::Texture*> AlphaWholes;
 	xr_hash_set<CTexture*> Unplaced;
 	xr_vector<std::pair<const char*, u32>> UnplacedWhy;
 
@@ -898,17 +907,12 @@ void GpuScene::Load(const xr_vector<dxRender_Visual*>& Visuals, const xr_vector<
 		}
 
 		Base->EnsureLoaded();
-		IRHISurface* Surface = Base->surface_get();
+		nri::Texture* Whole = Base->Resource().Ready() ? Base->Resource().Texture : nullptr;
 
-		if (Surface && Surface->GetTextureType() == ERHI_RESOURCE_DIMENSION::TEXTURE2D && Surface->GetArraySize() == 1 && Surface->GetSampleDescCount() <= 1 &&
-			nri::nriConvertDXGIFormatToNRI(u32(Surface->GetFormat())) != nri::Format::UNKNOWN)
+		if (Whole && Api.GetTextureDesc(*Whole).type == nri::TextureType::TEXTURE_2D && Api.GetTextureDesc(*Whole).layerNum == 1)
 		{
 			AlphaIds.emplace(Base, u32(AlphaRefs.size() + AlphaWholes.size()));
-			AlphaWholes.push_back(Surface);
-		}
-		else if (Surface)
-		{
-			Surface->Release();
+			AlphaWholes.push_back(Whole);
 		}
 	}
 
@@ -916,12 +920,6 @@ void GpuScene::Load(const xr_vector<dxRender_Visual*>& Visuals, const xr_vector<
 	Join(UnplacedWhy, Reasons);
 	Msg("* [scene] cut-out textures without a place in the buckets: %u (%s); %u of them have an alpha slice from their whole copy", u32(Unplaced.size()), Reasons, u32(AlphaWholes.size()));
 	BuildAlpha(AlphaRefs, AlphaWholes);
-	const bool HasModelAlpha = std::any_of(CutOuts.begin() + Candidates.size(), CutOuts.end(), [&AlphaIds](CTexture* Base) { return AlphaIds.contains(Base); });
-
-	for (IRHISurface* Surface : AlphaWholes)
-	{
-		Surface->Release();
-	}
 
 	// Complete: every map in the buckets or bound as it is
 	u32 Complete = 0;
@@ -991,12 +989,13 @@ void GpuScene::Load(const xr_vector<dxRender_Visual*>& Visuals, const xr_vector<
 		}
 
 		Hlsl::SceneMaterial& Material = MaterialRecords[InstanceRecords[Item.Instance].material];
-		Material.alpha = Slice->second;
+		const bool IsShare = Item.Visual->shader->E[ShaderVariant::Shadow]->passes[0]->Features & MaterialFeature::Share;
+		Material.alpha = Slice->second | (IsShare ? SCENE_ALPHA_SHARE : 0u);
 		Casters.push_back(Item);
 	}
 
 	const size_t CasterCount = Casters.size();
-	HasAlpha = CasterCount != OpaqueCount || HasModelAlpha;
+	HasAlpha = Alpha != nullptr;
 	Casters.insert(Casters.end(), Others.begin(), Others.end());
 
 	// The main view draws a visual from the clusters where its material has a draw of the scene, whatever its shadow

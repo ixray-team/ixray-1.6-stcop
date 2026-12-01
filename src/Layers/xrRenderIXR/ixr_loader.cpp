@@ -14,6 +14,8 @@
 
 
 #include "FHierrarhyVisual.h"
+#include "blenders/Blender.h"
+#include "blenders/Blender_CLSID.h"
 #include "LegacyVertexElement.h"
 
 namespace
@@ -31,6 +33,23 @@ namespace
 		return { float((Value >> 16) & 0xFF) / 127.5f - 1.0f, float((Value >> 8) & 0xFF) / 127.5f - 1.0f, float(Value & 0xFF) / 127.5f - 1.0f };
 	}
 
+	// A model blender's shader on the level's geometry, which is lit by its vertices, is the level's own of its kind. An
+	// XML blend of the name comes first
+	ref_shader LevelShader(const char* Name, const char* Textures)
+	{
+		CResourceManager& Resources = *dxRenderDeviceRender::Instance().Resources;
+		ref_shader Made = Resources.Create(Name, Textures);
+		IBlender* Blender = Resources._FindBlender(Name);
+		const CLASS_ID Class = Blender ? Blender->getDescription().CLS : CLASS_ID(0);
+		const ShaderElement* Element = Made ? Made->E[ShaderVariant::NormalHQ]._get() : nullptr;
+
+		if ((Class != B_MODEL && Class != B_MODEL_EbB) || !Element || Element->flags.OwnMaps)
+		{
+			return Made;
+		}
+
+		return Resources.Create(Blender->GetSurfaceAlpha().IsBlended ? "def_shaders\\def_trans_v" : "def_shaders\\def_vertex", Textures);
+	}
 }
 
 namespace LevelPacking
@@ -175,6 +194,7 @@ void CRender::level_Load(IReader* fs)
 	// The settings the level is built with take their stored values now and keep them until it unloads; the
 	// shaders made before it are compiled again for them first
 	VideoSettings::SetLevelLoaded(true);
+	IsSettingsForced = true;
 	SyncShadingQuality();
 
 	// Begin
@@ -225,7 +245,7 @@ void CRender::level_Load(IReader* fs)
 				return;
 			}
 
-			ShadersLevel[i] = dxRenderDeviceRender::Instance().Resources->Create(Names[i].first.c_str(), Names[i].second.c_str());
+			ShadersLevel[i] = LevelShader(Names[i].first.c_str(), Names[i].second.c_str());
 		});
 	}
 
@@ -245,25 +265,7 @@ void CRender::level_Load(IReader* fs)
 		g_pGamePersistent->LoadTitle();
 		
 		{
-			auto Geom = XRay::Geom::Read("$level$","level", ".geom");
-			if (!I_ASSERT(Geom))
-			{
-				FATAL("Unable to load geometry file");
-			}
-		
-			dxRenderDeviceRender::Instance().Resources->Evict();
-			if (Geom->HasVBData())
-			{
-				LoadVertexBuffers(Geom->GetVBData());
-			}
-			if (Geom->HasIBData())
-			{
-				LoadIndexBuffers(Geom->GetIBData());
-			}
-			if (Geom->HasSWIData())
-			{
-				LoadSWIs(Geom->GetSWIData());
-			}
+			LoadLevelGeometry(true);
 		}
 
 		// Visuals
@@ -316,16 +318,8 @@ void CRender::level_Load(IReader* fs)
 	LoadPuddles();
 
 	LogSceneCounts(Visuals, Sectors.size());
-	xr_vector<GpuScene::GrassModel> Grass;
-
-	for (const CDetail* Object : Details->objects)
-	{
-		Grass.push_back({ Object->shader._get(), Object->indices, Object->number_indices, Object->FarCount, Object->Alloc.VertexBase, Object->Alloc.Page });
-	}
-
 	Msg("* Game Loading Timer: %u ms at the scene's tables", loading_save_timer.GetElapsed_ms());
-	Scene.Load(Visuals, Sectors, Grass);
-	UploadLevelLeftovers();
+	BuildScene();
 	Msg("* Game Loading Timer: %u ms at the textures that waited", loading_save_timer.GetElapsed_ms());
 
 	if (!ps_r__common_flags.test(RFLAG_DD_TEX_LOAD))
@@ -336,18 +330,7 @@ void CRender::level_Load(IReader* fs)
 
 	Msg("* Game Loading Timer: %u ms at the end of the renderer's level", loading_save_timer.GetElapsed_ms());
 	dxRenderDeviceRender::Instance().Resources->Manifest.Save();
-
-	for (size_t Index = 0; Index < Grass.size(); ++Index)
-	{
-		Details->objects[Index]->SceneCluster = Grass[Index].Cluster;
-	}
-
-	// The scene was the last reader of the level's geometry chunks
-	LevelVertices = {};
-	LevelIndices = {};
-	LevelMeshes = {};
 	LevelMeshIds = {};
-	LevelScratch = {};
 
 	// End
 	pApp->LoadEnd				();
@@ -358,6 +341,100 @@ void CRender::level_Load(IReader* fs)
 
 	// signal loaded
 	GraphMain.b_loaded = true;
+}
+
+void CRender::LoadLevelGeometry(bool HasWindows)
+{
+	auto Geom = XRay::Geom::Read("$level$", "level", ".geom");
+
+	if (!I_ASSERT(Geom))
+	{
+		FATAL("Unable to load geometry file");
+	}
+
+	dxRenderDeviceRender::Instance().Resources->Evict();
+
+	if (Geom->HasVBData())
+	{
+		LoadVertexBuffers(Geom->GetVBData());
+	}
+
+	if (Geom->HasIBData())
+	{
+		LoadIndexBuffers(Geom->GetIBData());
+	}
+
+	if (HasWindows && Geom->HasSWIData())
+	{
+		LoadSWIs(Geom->GetSWIData());
+	}
+}
+
+// The scene's tables from the level's visuals, whose geometry is freed after it
+void CRender::BuildScene()
+{
+	xr_vector<GpuScene::GrassModel> Grass;
+
+	for (const CDetail* Object : Details->objects)
+	{
+		Grass.push_back({ Object->shader._get(), Object->indices, Object->number_indices, Object->FarCount, Object->Alloc.VertexBase, Object->Alloc.Page });
+	}
+
+	Scene.Load(Visuals, Sectors, Grass);
+	UploadLevelLeftovers();
+
+	for (size_t Index = 0; Index < Grass.size(); ++Index)
+	{
+		Details->objects[Index]->SceneCluster = Grass[Index].Cluster;
+	}
+
+	LevelVertices = {};
+	LevelIndices = {};
+	LevelScratch = {};
+	SceneKeyApplied = SceneKey();
+}
+
+// The settings the scene's materials, bins and textures are made by
+u32 CRender::SceneKey() const
+{
+	return VideoSettings::Effective(EVideoSetting::ShadingQuality) | VideoSettings::Effective(EVideoSetting::StreamingQuality) << 4 | VideoSettings::Effective(EVideoSetting::DetailBump) << 8;
+}
+
+// A restart takes the settings the scene is made by: the level's visuals, sectors and lights stay, the scene is made of
+// them anew
+void CRender::RemakeScene()
+{
+	CTimer Timer;
+	Timer.Start();
+	RenderThread::WaitIdle();
+
+	ForEachViewGraph([](R_dsgraph_structure& Graph)
+	{
+		Graph.r_dsgraph_clear_passes();
+	});
+
+	CResourceManager& Resources = *dxRenderDeviceRender::Instance().Resources;
+	Resources.ForgetPending();
+	Resources.DeferredLoad(true);
+	SyncShadingQuality();
+	Scene.Unload();
+	LampSeen.Destroy();
+
+	for (dxRender_Visual* Visual : Visuals)
+	{
+		Visual->IsDepthBatched = Visual->IsForwardBatched = Visual->IsPagesOnly = false;
+	}
+
+	LoadLevelGeometry(false);
+	BuildScene();
+
+	if (!ps_r__common_flags.test(RFLAG_DD_TEX_LOAD))
+	{
+		Resources.DeferredLoad(false);
+		Resources.UploadPending();
+	}
+
+	Msg("* the level's scene made again for new settings in %u ms", Timer.GetElapsed_ms());
 }
 
 void CRender::LoadPuddles()
@@ -451,6 +528,7 @@ void CRender::level_Unload()
 	{
 		Graph.r_dsgraph_clear_passes();
 	});
+	SettingsWarmup.Stop();
 	Scene.Unload();
 	LampSeen.Destroy();
 	VideoSettings::SetLevelLoaded(false);
@@ -500,6 +578,8 @@ void CRender::level_Unload()
 	//*** SWI
 	for (I=0; I<SWIs.size();I++)xr_free	(SWIs[I].sw);
 	SWIs.clear				();
+
+	LevelMeshes = {};
 
 	//*** Components
 	if (L_Glows) L_Glows->Unload();
@@ -629,7 +709,7 @@ void CRender::UploadLevelLeftovers()
 			continue;
 		}
 		Visual->IsPagesOnly = IsScene && Visual->IsDepthBatched && Visual->IsForwardBatched;
-		if (Visual->IsPagesOnly)
+		if (Visual->IsPagesOnly || Mesh->Alloc.Ref)
 		{
 			continue;
 		}

@@ -72,8 +72,20 @@ u32 LevelCount(const nri::TextureDesc& Desc)
 }
 } // namespace
 
+void GpuResource::VideoMemory(u64& Used, u64& Budget)
+{
+	nri::HelperInterface Help = {};
+	nri::VideoMemoryInfo Memory = {};
+
+	if (GRHI->Nri && nri::nriGetInterface(*GRHI->Nri->Device, NRI_INTERFACE(nri::HelperInterface), &Help) == nri::Result::SUCCESS && Help.QueryVideoMemoryInfo(*GRHI->Nri->Device, nri::MemoryLocation::DEVICE, Memory) == nri::Result::SUCCESS)
+	{
+		Used = Memory.usageSize;
+		Budget = Memory.budgetSize;
+	}
+}
+
 GpuResource::GpuResource(GpuResource&& Other) noexcept
-	: Texture(std::exchange(Other.Texture, nullptr)), View(std::exchange(Other.View, nullptr)), State(std::exchange(Other.State, EState::Undefined)), IsCube(Other.IsCube),
+	: Texture(std::exchange(Other.Texture, nullptr)), View(std::exchange(Other.View, nullptr)), Named(std::exchange(Other.Named, nullptr)), State(std::exchange(Other.State, EState::Undefined)), IsCube(Other.IsCube),
 	Late(Other.Late.exchange(nullptr))
 {
 }
@@ -85,6 +97,7 @@ GpuResource& GpuResource::operator=(GpuResource&& Other) noexcept
 		Reset();
 		Texture = std::exchange(Other.Texture, nullptr);
 		View = std::exchange(Other.View, nullptr);
+		Named = std::exchange(Other.Named, nullptr);
 		State = std::exchange(Other.State, EState::Undefined);
 		IsCube = Other.IsCube;
 		Late.store(Other.Late.exchange(nullptr));
@@ -107,6 +120,13 @@ void GpuResource::Reset()
 {
 	Waiting* Item = Late.exchange(nullptr);
 	xr_delete(Item);
+
+	if (Named)
+	{
+		Named->ReadView = nullptr;
+		Named->Release();
+		Named = nullptr;
+	}
 
 	if (Texture && GRHI->Nri)
 	{
@@ -148,7 +168,7 @@ bool GpuResource::Create(const RHITextureDesc& Source, const RHISubResource* Lev
 {
 	nri::TextureDesc Desc = {};
 	Desc.type = Source.Depth > 1 ? nri::TextureType::TEXTURE_3D : nri::TextureType::TEXTURE_2D;
-	Desc.usage = nri::TextureUsageBits::SHADER_RESOURCE;
+	Desc.usage = nri::TextureUsageBits::SHADER_RESOURCE | (u32(Source.BindFlags) & u32(ERHI_BIND_FLAG::UNORDERED_ACCESS) ? nri::TextureUsageBits::SHADER_RESOURCE_STORAGE : nri::TextureUsageBits::NONE);
 	Desc.format = nri::nriConvertDXGIFormatToNRI(u32(Source.Format));
 	Desc.width = nri::Dim_t(Source.Width);
 	Desc.height = nri::Dim_t(Source.Height);
@@ -160,7 +180,7 @@ bool GpuResource::Create(const RHITextureDesc& Source, const RHISubResource* Lev
 	const u32 Texel = Desc.format == nri::Format::UNKNOWN ? 0 : nri::nriGetFormatProps(Desc.format)->stride;
 	xr_vector<nri::TextureSubresourceUploadDesc> Parts;
 
-	for (u32 Index = 0; Index < Source.MipLevels * Source.ArraySize; ++Index)
+	for (u32 Index = 0; Levels && Index < Source.MipLevels * Source.ArraySize; ++Index)
 	{
 		const RHISubResource& Level = Levels[Index];
 		const u32 Mip = Index % Source.MipLevels;
@@ -169,7 +189,7 @@ bool GpuResource::Create(const RHITextureDesc& Source, const RHISubResource* Lev
 		Parts.push_back({ Level.Data, Source.Depth > 1 ? std::max(Source.Depth >> Mip, 1u) : 1u, RowPitch, SlicePitch });
 	}
 
-	return Create(Desc, Parts.data(), (Source.MiscFlags & u32(ERHI_RESOURCE_MISC_FLAG::TEXTURECUBE)) != 0, Name);
+	return Create(Desc, Levels ? Parts.data() : nullptr, (Source.MiscFlags & u32(ERHI_RESOURCE_MISC_FLAG::TEXTURECUBE)) != 0, Name);
 }
 
 bool GpuResource::Load(const char* Name, u32& Bytes)
@@ -319,6 +339,12 @@ bool GpuResource::Fill(const nri::TextureSubresourceUploadDesc* Levels)
 		return State == EState::Read;
 	}
 
+	if (!Levels)
+	{
+		State = EState::Read;
+		return true;
+	}
+
 	Waiting* Item = new Waiting();
 	const u32 Count = LevelCount(Api().GetTextureDesc(*Texture));
 	size_t Total = 0;
@@ -362,56 +388,88 @@ bool GpuResource::Ready()
 	return IsFilled;
 }
 
-bool GpuResource::Record(const nri::TextureSubresourceUploadDesc* Levels)
+bool GpuResource::Update(u32 X, u32 Y, u32 Width, u32 Height, const void* Data, u32 RowPitch)
+{
+	if (!Texture || !Ready())
+	{
+		return false;
+	}
+
+	const nri::TextureSubresourceUploadDesc Level = { Data, 1, RowPitch, RowPitch * Height };
+	const nri::TextureRegionDesc Region = { nri::Dim_t(X), nri::Dim_t(Y), 0, nri::Dim_t(Width), nri::Dim_t(Height), 1, 0, 0, nri::PlaneBits::ALL };
+	return Record(&Level, &Region);
+}
+
+nri::Descriptor* GpuResource::StorageView(u32 Mip, u32 Layer) const
+{
+	nri::TextureViewDesc Desc = {};
+	Desc.texture = Texture;
+	Desc.type = nri::TextureView::STORAGE_TEXTURE_ARRAY;
+	Desc.mipOffset = nri::Dim_t(Mip);
+	Desc.mipNum = 1;
+	Desc.layerOffset = nri::Dim_t(Layer);
+	Desc.layerNum = 1;
+	nri::Descriptor* Made = nullptr;
+	return Api().CreateTextureView(Desc, Made) == nri::Result::SUCCESS ? Made : nullptr;
+}
+
+// Every level of a new texture, none of it, or a rectangle of one that is read
+bool GpuResource::Record(const nri::TextureSubresourceUploadDesc* Levels, const nri::TextureRegionDesc* Only)
 {
 	nri::Device& Gpu = *GRHI->Nri->Device;
 	const nri::TextureDesc& Desc = Api().GetTextureDesc(*Texture);
 	const u32 RowAlignment = Api().GetDeviceDesc(Gpu).memoryAlignment.uploadBufferTextureRow;
 	const u32 PlaceAlignment = Api().GetDeviceDesc(Gpu).memoryAlignment.uploadBufferTextureSlice;
-	const u32 Count = LevelCount(Desc);
+	const u32 Count = Only ? 1 : Levels ? LevelCount(Desc) : 0;
+	const u32 OnlyBytes = Only ? u32(Only->width) * nri::nriGetFormatProps(Desc.format)->stride : 0;
 	xr_vector<nri::TextureDataLayoutDesc> Layouts(Count);
+	nri::Buffer* Staging = nullptr;
 	u64 Size = 0;
 
 	// D3D12 takes the slices of a volume level one after another at the row pitch times the rows
 	for (u32 Index = 0; Index < Count; ++Index)
 	{
 		const nri::TextureSubresourceUploadDesc& Level = Levels[Index];
-		const u32 RowPitch = Align(Level.rowPitch, RowAlignment);
+		const u32 RowPitch = Align(Only ? OnlyBytes : Level.rowPitch, RowAlignment);
 		const u64 Offset = (Size + PlaceAlignment - 1) / PlaceAlignment * PlaceAlignment;
 		Layouts[Index] = { Offset, RowPitch, Level.slicePitch / Level.rowPitch * RowPitch };
 		Size = Offset + u64(Layouts[Index].slicePitch) * Level.sliceNum;
 	}
 
-	nri::BufferDesc StagingDesc = {};
-	StagingDesc.size = Size;
-	nri::Buffer* Staging = nullptr;
-
-	if (Api().CreateCommittedBuffer(Gpu, nri::MemoryLocation::HOST_UPLOAD, 0.0f, StagingDesc, Staging) != nri::Result::SUCCESS)
+	if (Count)
 	{
-		return false;
-	}
+		nri::BufferDesc StagingDesc = {};
+		StagingDesc.size = Size;
 
-	u8* Mapped = static_cast<u8*>(Api().MapBuffer(*Staging, 0, Size));
-
-	for (u32 Index = 0; Index < Count; ++Index)
-	{
-		const nri::TextureSubresourceUploadDesc& Level = Levels[Index];
-		const nri::TextureDataLayoutDesc& Layout = Layouts[Index];
-		const u32 Rows = Level.slicePitch / Level.rowPitch;
-
-		for (u32 Slice = 0; Slice < Level.sliceNum; ++Slice)
+		if (Api().CreatePlacedBuffer(Gpu, NriHostUploadHeap, StagingDesc, Staging) != nri::Result::SUCCESS)
 		{
-			for (u32 Row = 0; Row < Rows; ++Row)
+			return false;
+		}
+
+		u8* Mapped = static_cast<u8*>(Api().MapBuffer(*Staging, 0, Size));
+
+		for (u32 Index = 0; Index < Count; ++Index)
+		{
+			const nri::TextureSubresourceUploadDesc& Level = Levels[Index];
+			const nri::TextureDataLayoutDesc& Layout = Layouts[Index];
+			const u32 Rows = Level.slicePitch / Level.rowPitch;
+			const u32 RowBytes = Only ? OnlyBytes : Level.rowPitch;
+
+			for (u32 Slice = 0; Slice < Level.sliceNum; ++Slice)
 			{
-				std::memcpy(Mapped + Layout.offset + u64(Slice) * Layout.slicePitch + u64(Row) * Layout.rowPitch, static_cast<const u8*>(Level.slices) + size_t(Slice) * Level.slicePitch + size_t(Row) * Level.rowPitch, Level.rowPitch);
+				for (u32 Row = 0; Row < Rows; ++Row)
+				{
+					std::memcpy(Mapped + Layout.offset + u64(Slice) * Layout.slicePitch + u64(Row) * Layout.rowPitch, static_cast<const u8*>(Level.slices) + size_t(Slice) * Level.slicePitch + size_t(Row) * Level.rowPitch, RowBytes);
+				}
 			}
 		}
-	}
 
-	Api().UnmapBuffer(*Staging);
+		Api().UnmapBuffer(*Staging);
+	}
 
 	nri::TextureBarrierDesc Barrier = {};
 	Barrier.texture = Texture;
+	Barrier.before = Only ? ReadState() : nri::AccessLayoutStage{};
 	Barrier.after = { nri::AccessBits::COPY_DESTINATION, nri::Layout::COPY_DESTINATION, nri::StageBits::COPY };
 	Barrier.mipNum = nri::REMAINING;
 	Barrier.layerNum = nri::REMAINING;
@@ -419,7 +477,7 @@ bool GpuResource::Record(const nri::TextureSubresourceUploadDesc* Levels)
 	Barriers.textures = &Barrier;
 	Barriers.textureNum = 1;
 
-	nri::CommandBuffer& Commands = *BeginNriCommands(nullptr, 0, nullptr, 0, nullptr);
+	nri::CommandBuffer& Commands = *BeginNriCommands();
 	Api().CmdBarrier(Commands, Barriers);
 
 	for (u32 Index = 0; Index < Count; ++Index)
@@ -427,7 +485,7 @@ bool GpuResource::Record(const nri::TextureSubresourceUploadDesc* Levels)
 		nri::TextureRegionDesc Region = {};
 		Region.mipOffset = nri::Dim_t(Index % Desc.mipNum);
 		Region.layerOffset = nri::Dim_t(Index / Desc.mipNum);
-		Api().CmdUploadBufferToTexture(Commands, *Texture, Region, *Staging, Layouts[Index]);
+		Api().CmdUploadBufferToTexture(Commands, *Texture, Only ? *Only : Region, *Staging, Layouts[Index]);
 	}
 
 	Barrier.before = Barrier.after;
@@ -439,16 +497,43 @@ bool GpuResource::Record(const nri::TextureSubresourceUploadDesc* Levels)
 	return true;
 }
 
-IRHISurface* GpuResource::Adopt() const
+RHITextureDesc GpuResource::Describe() const
+{
+	const nri::TextureDesc& Made = Api().GetTextureDesc(*Texture);
+	RHITextureDesc Desc(Made.width, Made.height, ERHI_FORMAT(nri::nriConvertNRIFormatToDXGI(Made.format)));
+	Desc.Depth = std::max<u32>(Made.depth, 1);
+	Desc.MipLevels = Made.mipNum;
+	Desc.ArraySize = Made.layerNum;
+	Desc.BindFlags = ERHI_BIND_FLAG::SHADER_RESOURCE;
+	Desc.MiscFlags = IsCube ? u32(ERHI_RESOURCE_MISC_FLAG::TEXTURECUBE) : 0u;
+	return Desc;
+}
+
+IRHISurface* GpuResource::Adopt()
 {
 	if (!Texture)
 	{
 		return nullptr;
 	}
 
-	RHITextureDesc Desc;
-	Desc.Adopt = reinterpret_cast<void*>(Api().GetTextureNativeObject(Texture));
-	Desc.Format = ERHI_FORMAT(nri::nriConvertNRIFormatToDXGI(Api().GetTextureDesc(*Texture).format));
-	Desc.MiscFlags = IsCube ? u32(ERHI_RESOURCE_MISC_FLAG::TEXTURECUBE) : 0u;
-	return GRHI->CreateTextureFromMemory(nullptr, 0, Desc);
+	if (!Named)
+	{
+		Named = new IRHISurface(Describe(), nullptr, View);
+	}
+
+	Named->AddRef();
+	return Named;
+}
+
+IRHISurface* GpuResource::Give()
+{
+	if (!Texture || !Ready())
+	{
+		return nullptr;
+	}
+
+	const RHITextureDesc Desc = Describe();
+	GRHI->Nri->Retire(View);
+	View = nullptr;
+	return new IRHISurface(Desc, new NriTarget(*std::exchange(Texture, nullptr), Desc, true, ENriUse::Read));
 }

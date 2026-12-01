@@ -30,8 +30,6 @@ public:
 	bool			bForceGPU_NonPure;
 	bool			SceneMode;
 
-	u32				iGPUNum;
-
 	// device format
 	u32				dwRefreshRate;
 

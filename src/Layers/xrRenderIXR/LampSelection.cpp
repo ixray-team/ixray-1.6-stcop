@@ -120,7 +120,7 @@ void LampSelection::Mark(GfxCmdList& Cmd, const xr_vector<light*>& Lamps)
 	IsNew = false;
 
 	// The pass hands the buffer over read by shaders, and takes it back so
-	nri::CommandBuffer& Commands = *BeginNriCommands(nullptr, 0, nullptr, 0, nullptr);
+	nri::CommandBuffer& Commands = *BeginNriCommands();
 	Tracked Item = { Seen, { nri::AccessBits::SHADER_RESOURCE, nri::StageBits::ALL } };
 	Move(Commands, Item, nri::AccessBits::COPY_SOURCE, nri::StageBits::COPY);
 	Api.CmdCopyBuffer(Commands, *Copies[Slot], 0, *Seen, 0, Bytes);

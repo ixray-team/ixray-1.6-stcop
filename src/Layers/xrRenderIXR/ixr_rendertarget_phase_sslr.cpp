@@ -124,7 +124,7 @@ void CRenderTarget::phase_sslr(GfxCmdList& Cmd)
 		Cmd.SetConstantTable(P.constants);
 		Cmd.SetTextures(P.T);
 
-		for (u32 MipLevel = 1; MipLevel < rt_sslr_hiz->pMippedUAV.size(); ++MipLevel)
+		for (u32 MipLevel = 1; MipLevel < rt_sslr_hiz->pMippedRT.size(); ++MipLevel)
 		{
 			// The view's part of the two levels: what lies beside it in the pyramid is of other frames
 			const u32 MipWidth = std::max(u32(Cmd.GetWidth()) >> MipLevel, 1u);
@@ -175,7 +175,7 @@ void CRenderTarget::phase_sslr(GfxCmdList& Cmd)
         Cmd.SetTextures(P.T);
 
 		// The output may still be combine's s_refl from two frames ago: D3D11 unbinds it for the UAV behind the resource cache
-		Cmd.SetResource(ERHI_SHADER_TYPE::PS, ShaderBindings::Texture("s_refl"), nullptr);
+		Cmd.SetResource(ERHI_SHADER_TYPE::PS, ShaderBindings::Texture("s_refl"));
 
 		const NriBinding Earlier = { ShaderBindings::Texture("s_sslr_history"), History->pSurface };
 		const NriBinding Output = { 0, SslrOutput()->pSurface };
@@ -400,7 +400,7 @@ void CRender::render_reflections(GfxCmdList& Cmd)
 		Cmd.Constants.Write<CBPost>().mirror_history.set(Keep, 0.0f, 0.0f, 0.0f);
 
 		NriBinding Levels[8];
-		const u32 LevelCount = std::min(u32(Target->rt_Reflection_forward->pMippedUAV.size()), 7u);
+		const u32 LevelCount = std::min(u32(Target->rt_Reflection_forward->pMippedRT.size()), 7u);
 
 		for (u32 MipLevel = 0; MipLevel < LevelCount; ++MipLevel)
 		{

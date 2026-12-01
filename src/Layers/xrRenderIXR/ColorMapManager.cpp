@@ -25,31 +25,19 @@ void ColorMapManager::UpdateTexture(const shared_str &strTexName, int iTex)
 	// The frame in flight binds the map this replaces
 	RenderThread::WaitIdle();
 
+	ref_texture Map;
+
 	if (strTexName.size())
 	{
-		map_TexIt I = m_TexCache.find(strTexName);
-		if (I!=m_TexCache.end())
-		{
-			IRHISurface* e0	= I->second->surface_get();
-			m_CMap[iTex]->surface_set(e0);
-			_RELEASE(e0);
-		}
-		else
-		{
-			ref_texture	tmp;
-			tmp.create(strTexName.c_str());
+		ref_texture& Known = m_TexCache[strTexName];
 
-			m_TexCache.insert	(std::make_pair(strTexName,tmp));
-
-			IRHISurface* e0	= tmp->surface_get();
-			m_CMap[iTex]->surface_set(e0);
-			_RELEASE(e0);
+		if (!Known)
+		{
+			Known.create(strTexName.c_str());
 		}
-	}
-	else
-	{
-		m_CMap[iTex]->surface_set(0);
+
+		Map = Known;
 	}
 
-	
+	m_CMap[iTex]->Alias(Map._get());
 }

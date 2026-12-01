@@ -206,9 +206,7 @@ void dxEnvironmentRender::OnFrame(CEnvironment& env) {
 		for (u32 Index = 0; Index < 2 && Index < Lists[List]->size(); ++Index)
 		{
 			const ref_texture& Source = (*Lists[List])[Index].second;
-			IRHISurface* Surface = Source ? Source->surface_get() : nullptr;
-			Aliases[List][Index]->surface_set(Surface);
-			_RELEASE(Surface);
+			Aliases[List][Index]->Alias(Source._get());
 		}
 	}
 }

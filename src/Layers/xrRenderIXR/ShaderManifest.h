@@ -43,7 +43,6 @@ public:
 	void Save();
 	virtual void OnAppStart() override;
 
-private:
 	struct Record
 	{
 		char Stage;
@@ -51,6 +50,12 @@ private:
 		ShaderExternalMap Defines;
 	};
 
+	xr_vector<Record> GetLearned();
+	// What was learned, and what the shipped list names ($game_shaders$\stages.txt)
+	xr_vector<Record> GetStages();
+	void WriteList(const xr_vector<Record>& Stages) const;
+
+private:
 	void Load();
 	bool Add(Record&& Item);
 

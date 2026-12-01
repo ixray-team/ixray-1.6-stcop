@@ -1011,7 +1011,8 @@ void CCC_Register()
 
 				if (g_RenderPresetLocked && *value != Before)
 				{
-					Msg("- %s is applied at the next start of the game", cName);
+					const bool IsMadeBy = !xr_strcmp(cName, "r_lamp_shadows") || !xr_strcmp(cName, "r_sprite_glows");
+					Msg(IsMadeBy ? "- %s is applied at the next start of the game" : "- %s is applied by r_restart", cName);
 				}
 			}
 		};

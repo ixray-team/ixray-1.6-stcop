@@ -64,3 +64,5 @@ ENGINE_API extern RenderFeatureSwitch g_RenderFeatureSwitches[7];
 
 ENGINE_API void RenderPresetApply();
 ENGINE_API void RenderPresetLockActive();
+// A restart takes the switches, but those the lights and glows there are were made by
+ENGINE_API void RenderPresetRestart();

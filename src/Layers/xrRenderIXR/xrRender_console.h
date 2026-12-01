@@ -77,6 +77,7 @@ extern float ps_r_reflections_cull_reach;
 extern float ps_r_reflections_lod_error;
 extern RENDER_API int ps_r_variable_shading;
 // The forward level frame computes ambient occlusion: its opaque surfaces are drawn depth first
+bool ForwardMsaa();
 bool ForwardOcclusion();
 bool ForwardOcclusionHistory();
 // ... with the normals its depth pass writes (high shading quality), and with contact shadows on the HUD, which

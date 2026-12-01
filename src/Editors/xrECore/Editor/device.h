@@ -25,8 +25,6 @@ class CEditorRenderDevice;
 class XrGameMaterialLibraryEditors;
 extern ECORE_API CEditorRenderDevice* EDevice;
 
-#define REContext (GRHI->GetContext())
-#define REDevice (Device.GetRenderDevice())
 
 class ECORE_API CEditorRenderDevice :
 	public CRenderDevice

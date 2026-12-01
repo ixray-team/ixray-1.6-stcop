@@ -11,6 +11,7 @@
 #include "blenders/Blender_Recorder.h"
 
 #include "ShaderResourceTraits.h"
+#include "ShaderSources.h"
 
 ref_hs	CResourceManager::_CreateHS			(const char* Name, const ShaderExternalMap& Defines)
 {
@@ -141,8 +142,7 @@ void CResourceManager::_DeletePass(const SPass* P)
 //--------------------------------------------------------------------------------------------------------------
 ref_vs	CResourceManager::_CreateVS		(const char* _name, const ShaderExternalMap& Defines)
 {
-	xr_string res_name = _name;
-	res_name += RImplementation.getShaderParams(Defines);
+	xr_string res_name = RImplementation.GetShaderLabel(_name, ".vs.hlsl", Defines);
 	const char* name = res_name.c_str();
 
 	SVS* _vs = nullptr;
@@ -167,8 +167,8 @@ ref_vs	CResourceManager::_CreateVS		(const char* _name, const ShaderExternalMap&
 			_vs = new SVS();
 			_vs->dwFlags |= xr_resource_flagged::RF_REGISTERED;
 			m_vs.insert(std::make_pair(_vs->set_name(name), _vs));
-			RememberStage(_vs, _name, Defines);
-			Manifest.Remember('v', _name, Defines);
+			RememberStage(_vs, _name, ".vs.hlsl", Defines);
+			Manifest.Remember('v', _name, ShaderSources::Relevant(_name, ".vs.hlsl", Defines));
 			ref_vs(_vs).swap(Result);
 			IsNew = true;
 		}
@@ -180,59 +180,16 @@ ref_vs	CResourceManager::_CreateVS		(const char* _name, const ShaderExternalMap&
 		return Result;
 	}
 
+	if (0 == _stricmp(_name, "null"))
 	{
-		if (0==_stricmp(_name,"null"))	{
-			_vs->CompileState.MarkCompiled();
-			return Result;
-		}
-
-		string_path cname;
-		//		const char*						target		= nullptr;
-
-		// duplicate and zero-terminate
-		string16 Entry;
-		IReader* file			= RImplementation.OpenShader(cname, _name, ".vs.hlsl", Entry);
-		//	TODO: DX10: HACK: Implement all shaders. Remove this for PS
-		if (!file)
-		{
-			string1024 tmp;
-			xr_sprintf(tmp, "DX10: %s is missing. Replace with stub_default.vs.hlsl", cname);
-			Msg(tmp);
-			file = RImplementation.OpenShader(cname, "stub_default", ".vs.hlsl", Entry);
-		}
-
-		u32	const size = file->length();
-		char* const data = (char*)_alloca(size + 1);
-		CopyMemory(data, file->pointer(), size);
-		data[size] = 0;
-		FS.r_close(file);
-
-		// Select target
-		const char* c_target = "vs_5_0";
-
-		u32 flags = RHI_SHADER_PACK_MATRIX_ROW_MAJOR;
-
-		HRESULT const _hr = RImplementation.shader_compile(name, (u32 const*)data, size, Entry, c_target, flags, (void*&)_vs, Defines);
-
-		R_ASSERT4(SUCCEEDED(_hr), "Can't compile shader", cname, RImplementation.getShaderParamsDebug(Defines).c_str());
 		_vs->CompileState.MarkCompiled();
-
-		// ����������� �������� � �������
-#if 0 //ndef _EDITOR
-		for (const auto& [_, vs] : m_vs)
-		{
-			if(vs->dwFlags & xr_resource_flagged::RF_REGISTERED)
-			{
-				if (vs != _vs && vs->m_crc1 == _vs->m_crc1)
-				{
-					xr_delete(_vs);
-					return vs;
-				}
-			}
-		}
-#endif
 		return Result;
 	}
+
+	const bool IsMade = RImplementation.MakeStage(*_vs, _name, ".vs.hlsl", Defines);
+	R_ASSERT3(IsMade, "Can't compile shader", name);
+	_vs->CompileState.MarkCompiled();
+	return Result;
 }
 
 void	CResourceManager::_DeleteVS			(const SVS* vs)
@@ -256,7 +213,7 @@ void	CResourceManager::_DeleteVS			(const SVS* vs)
 //--------------------------------------------------------------------------------------------------------------
 ref_ps	CResourceManager::_CreatePS			(const char* _name, const ShaderExternalMap& Defines)
 {
-	xr_string res_name = _name + RImplementation.getShaderParams(Defines);
+	xr_string res_name = RImplementation.GetShaderLabel(_name, ".ps.hlsl", Defines);
 	const char* name = res_name.c_str();
 
 	SPS* _ps = nullptr;
@@ -281,8 +238,8 @@ ref_ps	CResourceManager::_CreatePS			(const char* _name, const ShaderExternalMap
 			_ps = new SPS();
 			_ps->dwFlags |= xr_resource_flagged::RF_REGISTERED;
 			m_ps.insert(std::make_pair(_ps->set_name(name), _ps));
-			RememberStage(_ps, _name, Defines);
-			Manifest.Remember('p', _name, Defines);
+			RememberStage(_ps, _name, ".ps.hlsl", Defines);
+			Manifest.Remember('p', _name, ShaderSources::Relevant(_name, ".ps.hlsl", Defines));
 			ref_ps(_ps).swap(Result);
 			IsNew = true;
 		}
@@ -294,65 +251,17 @@ ref_ps	CResourceManager::_CreatePS			(const char* _name, const ShaderExternalMap
 		return Result;
 	}
 
+	if (0 == _stricmp(_name, "null"))
 	{
-		if (0==_stricmp(_name,"null"))	{
-			_ps->ps = nullptr;
-			_ps->CompileState.MarkCompiled();
-			return Result;
-		}
-
-		// Open file
-		string_path					cname;
-		// duplicate and zero-terminate
-		string16 Entry;
-		IReader*		R		= RImplementation.OpenShader(cname, _name, ".ps.hlsl", Entry);
-		//	TODO: DX10: HACK: Implement all shaders. Remove this for PS
-		if (!R)
-		{
-			string1024			tmp;
-			//	TODO: HACK: Test failure
-			//Memory.mem_compact();
-			xr_sprintf				(tmp, "DX10: %s is missing. Replace with stub_default.ps.hlsl", cname);
-			Msg					(tmp);
-			R		= RImplementation.OpenShader(cname, "stub_default", ".ps.hlsl", Entry);
-		}
-
-		R_ASSERT2(R, cname);
-		u32	const size = R->length();
-		char* const data = (char*)_alloca(size + 1);
-		CopyMemory(data, R->pointer(), size);
-		data[size]				= 0;
-		FS.r_close(R);
-
-		// Select target
-		const char* c_target	= "ps_5_0";
-
-		u32 flags = RHI_SHADER_PACK_MATRIX_ROW_MAJOR;
-
-		HRESULT const _hr = RImplementation.shader_compile(name, (u32 const*)data, size, Entry, c_target, flags, (void*&)_ps, Defines);
-
-		R_ASSERT4(SUCCEEDED(_hr), "Can't compile shader", cname, RImplementation.getShaderParamsDebug(Defines).c_str());
+		_ps->ps = nullptr;
 		_ps->CompileState.MarkCompiled();
-
-		// ����������� �������� � �������
-
-#if 0 //ndef _EDITOR
-		for (const auto& [_, ps] : m_ps)
-		{
-			if (ps->dwFlags & xr_resource_flagged::RF_REGISTERED)
-			{
-				if (ps != _ps && ps->m_crc1 == _ps->m_crc1)
-				{
-					xr_delete(_ps);
-					return ps;
-				}
-			}
-		
-		}
-#endif
-
 		return Result;
 	}
+
+	const bool IsMade = RImplementation.MakeStage(*_ps, _name, ".ps.hlsl", Defines);
+	R_ASSERT3(IsMade, "Can't compile shader", name);
+	_ps->CompileState.MarkCompiled();
+	return Result;
 }
 
 void	CResourceManager::_DeletePS			(const SPS* ps)
@@ -395,7 +304,7 @@ ref_ps CResourceManager::CreatePSWith(const SPS& Stage, const char* Define)
 //--------------------------------------------------------------------------------------------------------------
 ref_gs	CResourceManager::_CreateGS			(const char* _name, const ShaderExternalMap& Defines)
 {
-	xr_string res_name = _name + RImplementation.getShaderParams(Defines);
+	xr_string res_name = RImplementation.GetShaderLabel(_name, ".gs.hlsl", Defines);
 	const char* name = res_name.c_str();
 
 	SGS* _gs = nullptr;
@@ -420,8 +329,8 @@ ref_gs	CResourceManager::_CreateGS			(const char* _name, const ShaderExternalMap
 			_gs = new SGS();
 			_gs->dwFlags |= xr_resource_flagged::RF_REGISTERED;
 			m_gs.insert(std::make_pair(_gs->set_name(name), _gs));
-			RememberStage(_gs, _name, Defines);
-			Manifest.Remember('g', _name, Defines);
+			RememberStage(_gs, _name, ".gs.hlsl", Defines);
+			Manifest.Remember('g', _name, ShaderSources::Relevant(_name, ".gs.hlsl", Defines));
 			ref_gs(_gs).swap(Result);
 			IsNew = true;
 		}
@@ -433,45 +342,17 @@ ref_gs	CResourceManager::_CreateGS			(const char* _name, const ShaderExternalMap
 		return Result;
 	}
 
+	if (0 == _stricmp(_name, "null"))
 	{
-		if (0==_stricmp(_name,"null"))	{
-			_gs->gs = nullptr;
-			_gs->CompileState.MarkCompiled();
-			return Result;
-		}
-
-		// Open file
-		string_path					cname;
-		// duplicate and zero-terminate
-		string16 Entry;
-		IReader*		R		= RImplementation.OpenShader(cname, _name, ".gs.hlsl", Entry);
-		//	TODO: DX10: HACK: Implement all shaders. Remove this for PS
-		if (!R)
-		{
-			string1024			tmp;
-			//	TODO: HACK: Test failure
-			//Memory.mem_compact();
-			xr_sprintf				(tmp, "DX10: %s is missing. Replace with stub_default.gs.hlsl", cname);
-			Msg					(tmp);
-			R		= RImplementation.OpenShader(cname, "stub_default", ".gs.hlsl", Entry);
-		}
-		IReader* file			= R;
-		R_ASSERT2				( file, cname );
-
-		// Select target
-		const char*						c_target	= "gs_5_0";
-
-		u32 flags = RHI_SHADER_PACK_MATRIX_ROW_MAJOR;
-
-		HRESULT const _hr = RImplementation.shader_compile(name, (u32 const*)file->pointer(), file->length(), Entry, c_target, flags, (void*&)_gs, Defines);
-
-		R_ASSERT4(SUCCEEDED(_hr), "Can't compile shader", cname, RImplementation.getShaderParamsDebug(Defines).c_str());
+		_gs->gs = nullptr;
 		_gs->CompileState.MarkCompiled();
-
-		FS.r_close				( file );
-
-		return					Result;
+		return Result;
 	}
+
+	const bool IsMade = RImplementation.MakeStage(*_gs, _name, ".gs.hlsl", Defines);
+	R_ASSERT3(IsMade, "Can't compile shader", name);
+	_gs->CompileState.MarkCompiled();
+	return Result;
 }
 void	CResourceManager::_DeleteGS			(const SGS* gs)
 {
@@ -490,136 +371,18 @@ void	CResourceManager::_DeleteGS			(const SGS* gs)
 	Msg	("! ERROR: Failed to find compiled geometry shader '%s'",*gs->cName);
 }
 
-void CResourceManager::RememberStage(xr_resource_uniq* stage, const char* source, const ShaderExternalMap& Defines)
+void CResourceManager::RememberStage(xr_resource_uniq* stage, const char* source, const char* Extension, const ShaderExternalMap& Defines)
 {
 	StageCompileInfo info;
 	info.source = source;
 	info.options = Defines;
+	info.Extension = Extension;
 	m_stage_info[stage] = std::move(info);
 }
 
 void CResourceManager::ForgetStage(const xr_resource_uniq* stage)
 {
 	m_stage_info.erase(const_cast<xr_resource_uniq*>(stage));
-}
-
-static bool ReadShaderFile(const char* stem, const char* ext, xr_vector<char>& data, string16& Entry)
-{
-	string_path cname;
-	IReader* file = RImplementation.OpenShader(cname, stem, ext, Entry);
-	if (!file)
-	{
-		return false;
-	}
-	const u32 size = file->length();
-	data.resize(size + 1);
-	CopyMemory(data.data(), file->pointer(), size);
-	data[size] = 0;
-	FS.r_close(file);
-	return true;
-}
-
-struct ShaderCacheBypassScope
-{
-	ShaderCacheBypassScope() { RImplementation.SetShaderCacheBypass(true); }
-	~ShaderCacheBypassScope() { RImplementation.SetShaderCacheBypass(false); }
-};
-
-void CResourceManager::RecompileDX12Shaders()
-{
-	RenderThread::WaitIdle();
-	if (!GRHI || GRHI->APILevel != ERHI_API_LAYER::D3D12)
-	{
-		Msg("! r_recompile_shaders requires the DX12 renderer");
-		return;
-	}
-	if (GRHI->DevicePtr)
-	{
-		GRHI->DevicePtr->Flush();
-	}
-
-	xrCriticalSectionGuard guard(creationGuard);
-	ShaderCacheBypassScope bypass;
-	u32 compiled = 0;
-	u32 failed = 0;
-
-	auto compile_stage = [&](xr_resource_uniq* stage, RHIObject* hw, const char* ext, const char* target) -> int
-	{
-		if (!hw)
-		{
-			return 0;
-		}
-		auto info = m_stage_info.find(stage);
-		if (info == m_stage_info.end() || !info->second.source.size() || !xr_strcmp(info->second.source.c_str(), "null"))
-		{
-			return 0;
-		}
-
-		xr_vector<char> data;
-		string16 Entry;
-		if (!ReadShaderFile(info->second.source.c_str(), ext, data, Entry))
-		{
-			Msg("! r_recompile_shaders: missing %s%s", info->second.source.c_str(), ext);
-			return -1;
-		}
-
-		void* result = stage;
-		const HRESULT hr = RImplementation.shader_compile(
-			*stage->cName,
-			(u32 const*)data.data(),
-			u32(data.size() - 1),
-			Entry,
-			target,
-			RHI_SHADER_PACK_MATRIX_ROW_MAJOR,
-			result,
-			info->second.options);
-		return SUCCEEDED(hr) ? 1 : -1;
-	};
-
-	auto note = [&](int status)
-	{
-		if (status > 0)
-		{
-			++compiled;
-		}
-		else if (status < 0)
-		{
-			++failed;
-		}
-	};
-
-	for (auto& [name, vs] : m_vs)
-	{
-		(void)name;
-		note(compile_stage(vs, vs->vs, ".vs.hlsl", "vs_5_0"));
-	}
-	for (auto& [name, ps] : m_ps)
-	{
-		(void)name;
-		note(compile_stage(ps, ps->ps, ".ps.hlsl", "ps_5_0"));
-	}
-	for (auto& [name, gs] : m_gs)
-	{
-		(void)name;
-		note(compile_stage(gs, gs->gs, ".gs.hlsl", "gs_5_0"));
-	}
-	for (auto& [name, hs] : m_hs)
-	{
-		(void)name;
-		note(compile_stage(hs, hs->sh, ".hs.hlsl", "hs_5_0"));
-	}
-	for (auto& [name, ds] : m_ds)
-	{
-		(void)name;
-		note(compile_stage(ds, ds->sh, ".ds.hlsl", "ds_5_0"));
-	}
-	for (auto& [name, cs] : m_cs)
-	{
-		(void)name;
-		note(compile_stage(cs, cs->sh, ".cs.hlsl", "cs_5_0"));
-	}
-
-	Msg("* r_recompile_shaders: %u compiled, %u failed", compiled, failed);
 }
 
 //--------------------------------------------------------------------------------------------------------------
@@ -724,10 +487,9 @@ ref_geom CResourceManager::CreatePulledGeom(EGeomSource Source, u32 Page)
 
 	ref_geom Result;
 	xrCriticalSectionGuard guard(creationGuard);
-	IRHIBuffer* Indices = Source == EGeomSource::Ring ? nullptr : RImplementation.Geometry.IndexBuffer(Page);
 	for (SGeometry* G : v_geoms)
 	{
-		if (G->Source == Source && G->Page == Page && G->ib == Indices && ResourceLifetime::IsAlive(G) && ResourceLifetime::TryAcquire(G, Result))
+		if (G->Source == Source && G->Page == Page && ResourceLifetime::IsAlive(G) && ResourceLifetime::TryAcquire(G, Result))
 		{
 			return Result;
 		}
@@ -735,7 +497,6 @@ ref_geom CResourceManager::CreatePulledGeom(EGeomSource Source, u32 Page)
 
 	SGeometry* Geom = new SGeometry();
 	Geom->dwFlags |= xr_resource_flagged::RF_REGISTERED;
-	Geom->ib = Indices;
 	Geom->Source = Source;
 	Geom->Page = u8(Page);
 	v_geoms.push_back(Geom);

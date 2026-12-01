@@ -3467,22 +3467,17 @@ void Editor::WriteLibrary()
 
 void Editor::ReleasePreview()
 {
-	if (PreviewView)
-	{
-		PreviewView->Release();
-	}
 	if (PreviewSurface)
 	{
 		PreviewSurface->Release();
 	}
-	PreviewView = nullptr;
 	PreviewSurface = nullptr;
 	PreviewName = shared_str();
 }
 
 void Editor::PreviewTexture(const shared_str& Texture)
 {
-	if (Texture == PreviewName || !GRHI || GRHI->APILevel != D3D11)
+	if (Texture == PreviewName || !GRHI)
 	{
 		return;
 	}
@@ -3492,19 +3487,6 @@ void Editor::PreviewTexture(const shared_str& Texture)
 	xr_sprintf(File, "%s.dds", Texture.c_str());
 	u32 Size = 0;
 	PreviewSurface = ::Render->load_texture(File, Size);
-	if (!PreviewSurface)
-	{
-		return;
-	}
-	RHIShaderResourceViewDesc Desc;
-	Desc.MipLevels = 1;
-	Desc.Format = PreviewSurface->GetFormat();
-	Desc.MostDetailedMip = 0;
-	Desc.ViewDimension = ERHI_SRV_DIMENSION::TEXTURE2D;
-	Desc.FirstArraySlice = 0;
-	Desc.ArraySize = 1;
-	Desc.ElementWidth = 0;
-	PreviewView = GRHI->CreateShaderResourceView(PreviewSurface, &Desc);
 }
 
 bool Editor::Chooser(Player& Core, ChooserKind Kind, const char* Label, const char* Preview, const xr_vector<u32>& Owners, shared_str& Source, shared_str& Name)
@@ -3831,7 +3813,7 @@ bool Editor::ChooserList(Player& Core, ChooserKind Kind, const xr_vector<u32>& O
 	ImGui::EndChild();
 	if (Shown == ChooserKind::Texture)
 	{
-		const bool HasPreview = PreviewView && PreviewSurface;
+		const bool HasPreview = PreviewSurface != nullptr;
 		const float Side = 128.0f, Width = HasPreview ? static_cast<float>(PreviewSurface->GetWidth()) : 1.0f, Height = HasPreview ? static_cast<float>(PreviewSurface->GetHeight()) : 1.0f, Scale = Side / std::max({ Width, Height, 1.0f });
 		const ImVec2 Corner = ImGui::GetCursorScreenPos(), Size(Width * Scale, Height * Scale), Offset((Side - Width * Scale) * 0.5f, (Side - Height * Scale) * 0.5f);
 		ImGui::Dummy(ImVec2(Side, Side));

@@ -92,8 +92,8 @@ namespace VideoSettings
 	ENGINE_API void SetSupportQuery(bool (*Query)(EVideoSetting Setting, u32 Value));
 	ENGINE_API bool IsRestartPending();
 	ENGINE_API void MarkRestarted();
-	// While a level is loaded the settings its scene was built with (EApply::Level) keep their effective values; a
-	// change to them applies at the next load
+	// While a level is loaded the settings its scene was built with (EApply::Level) keep their effective values: a
+	// restart, or the next load, takes their changes
 	ENGINE_API void SetLevelLoaded(bool IsLoaded);
 
 	// By command name, for the options menu: the string id of why a setting is forced or not offered ("" when free),

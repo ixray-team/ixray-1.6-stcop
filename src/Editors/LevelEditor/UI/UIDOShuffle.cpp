@@ -33,7 +33,7 @@ void UIDOShuffle::Draw()
 	{
 		ImVec2 StartPos = ImGui::GetCursorPos();
 
-		ImGui::Image(m_MaskTexture._get() ? m_MaskTexture->get_SRView()->GetRawSRV() : m_TextureNull->get_SRView()->GetRawSRV(), ImVec2(256, 256));
+		ImGui::Image(m_MaskTexture._get() ? m_MaskTexture->GetImage() : m_TextureNull->GetImage(), ImVec2(256, 256));
 		if (ImGui::IsItemClicked(ImGuiMouseButton_Left))
 		{
 			ImVec2 ClickPos = ImGui::GetMousePos();
@@ -74,8 +74,8 @@ void UIDOShuffle::Draw()
 			RealTexture.destroy();
 			RealTexture = m_Texture;
 		}
-		bool HaveTexture = RealTexture != nullptr && RealTexture->get_SRView() != nullptr;
-		ImGui::Image(HaveTexture ? RealTexture->get_SRView()->GetRawSRV() : m_TextureNull->get_SRView()->GetRawSRV(), ImVec2(256, 256));
+		bool HaveTexture = RealTexture != nullptr && RealTexture->GetSurface() != nullptr;
+		ImGui::Image(HaveTexture ? RealTexture->GetImage() : m_TextureNull->GetImage(), ImVec2(256, 256));
 
 		{
 			if (ImGui::Button("+", ImVec2(0, ImGui::GetFrameHeight()))) { UIChooseForm::SelectItem(smObject, 8); m_ChooseObject = true; }; ImGui::SameLine();

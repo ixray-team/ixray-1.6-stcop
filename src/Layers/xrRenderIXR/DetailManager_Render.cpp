@@ -22,26 +22,6 @@ extern float ps_trample_press_speed;
 
 void CDetailManager::hw_Load()
 {
-	RHIBufferDesc bufferDesc{};
-	bufferDesc.Usage = ERHI_USAGE::USAGE_DYNAMIC;
-	bufferDesc.Type = ERHI_BUFFER_TYPE::STRUCTURED;
-	bufferDesc.CPUAccessFlags = ERHI_CPU_ACCESS_FLAG::ERHI_CPU_ACCESS_FLAG_WRITE;
-	bufferDesc.StructureByteStride = sizeof(CDetail::SlotItem);
-
-	RHIShaderResourceViewDesc srvDesc{};
-	srvDesc.Format = ERHI_FORMAT::UNKNOWN;
-
-	const u32 bufferSizes[] = { 64, 128, 256, 512, 1024, 2048, 4096, 8192 };
-	for (int i = 0; i < std::size(bufferSizes); ++i)
-	{
-		u32 buff_size = bufferSizes[i];
-		bufferDesc.Size = buff_size * sizeof(CDetail::SlotItem);
-		IRHIBuffer* buffer = GRHI->CreateBuffer(bufferDesc, nullptr);
-
-		srvDesc.ElementWidth = buff_size;
-		IRHIShaderResourceView* srv = GRHI->CreateShaderResourceView(buffer, &srvDesc);
-		DetailInstanceBuffers[buff_size] = std::make_pair(buffer, srv);
-	}
 }
 
 void CDetailManager::TrampleMark(float x, float y, float z, float radius, float weight, bool isActor)
@@ -263,12 +243,6 @@ void CDetailManager::TrampleAnimateItems()
 
 void CDetailManager::hw_Unload()
 {
-	for (auto& [_, it] : DetailInstanceBuffers)
-	{
-		_RELEASE(it.first);
-		_RELEASE(it.second);
-	}
-
 	{
 		std::lock_guard<std::mutex> lock(TramplePendingLock);
 		TramplePendingMarks.clear();
@@ -508,51 +482,17 @@ void CDetailManager::hw_Render_dump(GfxCmdList& Cmd, const Fvector4& wave, const
 				Cmd.Constants.Write<CBDetail>().trample_params = tp_val;
 			}
 
-			auto it = DetailInstanceBuffers.lower_bound(totalInstances);
-
-			//Use largest buffer possible [should keep HUGE buffer around in those cases]
-			if (it == DetailInstanceBuffers.end())
-			{
-				it = std::prev(DetailInstanceBuffers.end());
-			}
-
-			//Current buffer size and resources
-			u32 currentSize = it->first;
-			IRHIBuffer* currentBuffer = it->second.first;
-			IRHIShaderResourceView* currentSRV = it->second.second;
-
-			//Bind (current) buffer SRV
-			Cmd.SetResource(ERHI_SHADER_TYPE::VS, ShaderBindings::Texture("detail_buffer"), currentSRV);
-
 			const GeometryAlloc& Block = Object.Alloc;
 			Cmd.SetGeometry(Object.hw_Geom);
 
 			const float ObjectRadius = Object.bv_sphere.P.magnitude() + Object.bv_sphere.R;
-			u32 instanceCount = 0;
-			RHIMappedSubresource pSubRes;
-			for (CDetail::SlotItem& Instance : items)
+			xr_vector<CDetail::SlotItem> Seen;
+			std::copy_if(items.begin(), items.end(), std::back_inserter(Seen), [&](const CDetail::SlotItem& Instance) { return CullFrustum->testSphere_dirty(Instance.pos, ObjectRadius * Instance.scale); });
+
+			if (!Seen.empty())
 			{
-				if (!CullFrustum->testSphere_dirty(Instance.pos, ObjectRadius * Instance.scale))
-					continue;
-
-				if (instanceCount == 0)
-					R_ASSERT(currentBuffer->Map(ERHI_BUFFER_MAP::WRITE_DISCARD, 0, &pSubRes));
-
-				static_cast<CDetail::SlotItem*>(pSubRes.pData)[instanceCount++] = Instance;
-
-				if (instanceCount == currentSize)
-				{
-					currentBuffer->Unmap();
-					Cmd.DrawIndexedInstanced(ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST, Block.IndexCount, instanceCount, Block.IndexBase, Block.VertexBase, 0);
-					instanceCount = 0; //Reset
-				}
-			}
-
-			//Render remaining instances
-			if (instanceCount > 0)
-			{
-				currentBuffer->Unmap();
-				Cmd.DrawIndexedInstanced(ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST, Block.IndexCount, instanceCount, Block.IndexBase, Block.VertexBase, 0);
+				Cmd.SetResource(ERHI_SHADER_TYPE::VS, ShaderBindings::Texture("detail_buffer"), RImplementation.NriPasses.StreamRecords(Seen.data(), u32(Seen.size() * sizeof(CDetail::SlotItem)), sizeof(CDetail::SlotItem)));
+				Cmd.DrawIndexedInstanced(ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST, Block.IndexCount, u32(Seen.size()), Block.IndexBase, Block.VertexBase);
 			}
 		}
 	}
@@ -582,39 +522,12 @@ void CDetailManager::hw_Render_dump(GfxCmdList& Cmd, const Fvector4& wave, const
 				const u32 Split = std::min(Object.FarStart[render_key][var_id], totalInstances);
 				const u32 Ranges[2][3] = { { 0, Split, Object.number_indices }, { Split, totalInstances, Object.FarCount } };
 
-				auto it = DetailInstanceBuffers.lower_bound(totalInstances);
-
-				//Use largest buffer possible [should keep HUGE buffer around in those cases]
-				if (it == DetailInstanceBuffers.end())
-				{
-					it = std::prev(DetailInstanceBuffers.end());
-				}
-
-				//Current buffer size and resources
-				u32 currentSize = it->first;
-				IRHIBuffer* currentBuffer = it->second.first;
-				IRHIShaderResourceView* currentSRV = it->second.second;
-
-				//Bind (current) buffer SRV
-				Cmd.SetResource(ERHI_SHADER_TYPE::VS, ShaderBindings::Texture("detail_buffer"), currentSRV);
-
-				RHIMappedSubresource pSubRes;
-				CDetail::SlotItem* items_data = items.data();
-
 				for (const auto& Range : Ranges)
 				{
-					for (u32 offset = Range[0]; offset < Range[1];)
+					if (Range[1] > Range[0])
 					{
-						const u32 chunkSize = std::min(currentSize, Range[1] - offset);
-
-						R_ASSERT(currentBuffer->Map(ERHI_BUFFER_MAP::WRITE_DISCARD, 0, &pSubRes));
-
-						memcpy(pSubRes.pData, items_data + offset, chunkSize * sizeof(CDetail::SlotItem));
-
-						currentBuffer->Unmap();
-						Cmd.DrawIndexedInstanced(ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST, Range[2], chunkSize, Object.Alloc.IndexBase, Object.Alloc.VertexBase, 0);
-
-						offset += chunkSize;
+						Cmd.SetResource(ERHI_SHADER_TYPE::VS, ShaderBindings::Texture("detail_buffer"), RImplementation.NriPasses.StreamRecords(items.data() + Range[0], u32((Range[1] - Range[0]) * sizeof(CDetail::SlotItem)), sizeof(CDetail::SlotItem)));
+						Cmd.DrawIndexedInstanced(ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST, Range[2], Range[1] - Range[0], Object.Alloc.IndexBase, Object.Alloc.VertexBase);
 					}
 				}
 			}

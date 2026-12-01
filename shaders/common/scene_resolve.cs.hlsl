@@ -21,6 +21,7 @@
 #include "common\scene_tables.hlsli"
 #include "common\scene_gbuffer.hlsli"
 #include "common\thin_surface.hlsli"
+#include "common\surface_options_fixed.hlsli"
 #include "common\surface_light.hlsli"
 
 #ifndef RESOLVE_CLASS

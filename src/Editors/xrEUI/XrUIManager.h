@@ -33,7 +33,11 @@ public:
 	void MDIUpdate();
 
 	void ResetBegin();
-	void ResetEnd(void* NewDevice);
+	void ResetEnd();
+	// What draws ImGui, the renderer's
+	virtual void CreateRenderer() = 0;
+	virtual void DestroyRenderer() = 0;
+	virtual void DrawRenderer() = 0;
 	virtual bool ApplyShortCut(u32 Key, TShiftState Shift) = 0;
 
 	inline float GetMenuBarHeight()const { return m_MenuBarHeight; }

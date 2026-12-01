@@ -205,9 +205,7 @@ void CRender::RenderFarSunCascade(GfxCmdList& Cmd)
 	{
 		Cmd.SetViewport(Viewport);
 		Cmd.SetTextures(&SunShadowEmptyTextures);
-		GRHI->ShaderResourceCache->Apply();
 		Target->u_setrt(Cmd, nullptr, nullptr, nullptr, Target->rt_smap_depth_sun_dsv[Index]);
-		GRHI->ApplyRenderTargetChange();
 	};
 
 	const auto MakeDraw = [&](u32 Index)
@@ -318,7 +316,6 @@ void CRender::RenderFarSunCascade(GfxCmdList& Cmd)
 
 	// The slices leave the output before a surface binds them as a texture
 	Target->u_setrt(Cmd, Target->rt_Generic_0, nullptr, RDepth);
-	GRHI->ApplyRenderTargetChange();
 
 	phase = PHASE_NORMAL;
 	Cmd.Constants.UpdateSunShadows();

@@ -204,7 +204,7 @@ public:
 	// recorded: PrepareView for a cascade (its moving casters are the frame's table, CollectCasters), and from KeepDepth(View)
 	// on every DrawDepth and DrawTiles. PrepareViews once ends the keeping (the constant blocks, the targets wrapped and
 	// handed over writable, the shared buffers made readable). Then RecordView on any thread, the view's batches in order,
-	// touching nothing but its own lists and the command buffer, or RecordViews, the same into the old backend's list.
+	// touching nothing but its own lists and the command buffer, or RecordViews, the same into the frame's.
 	// FinishViews once recording is done
 	static constexpr u32 OwnViewCount = 4;
 	bool PrepareView(GfxCmdList& Cmd, R_dsgraph_structure& Graph, const DepthDraw& Draw, u32 View);
@@ -273,6 +273,7 @@ public:
 	bool IsForwardBinned() const;
 	// The scene draws every static of the level the main view or a face of the cube around the eye shows
 	bool IsStaticBinned() const;
+	bool IsSortedHeld(const dxRender_Visual& Visual) const;
 	// The main view takes what the scene leaves to the graph from GetMainStatics, without a walk of the sectors: every
 	// level whose statics the scene draws whole, and one with leftovers while the lists are short. A long list is
 	// tested a visual at a time with no tree to drop whole branches by: 93 thousand of them were ten milliseconds
@@ -293,10 +294,21 @@ public:
 	void LogTexturePools() const;
 	// The forward draws take the passes of their materials again: after the materials are compiled again
 	void RefreshForward();
+
+	// The material a bin of the forward draw is made of, and the element its passes are of
+	struct WarmBin
+	{
+		ref_shader Source;
+		u32 Variant;
+	};
+
+	xr_vector<WarmBin> GetWarmBins() const;
+	// The pipelines of a bin whose material the settings make anew, on any thread
+	static void WarmBinPipelines(const Shader& Made, u32 Variant, const struct ShaderSettings& Settings);
 	// What CullForward found, a draw a pipeline: the depth passes into Targets and Depth, or the colour passes
 	// Parts: bit 0 the first part of the cull (and the grass), bit 1 the second; bit 3 the LOD cards cut out, bit 4 blended
 	// where they fade in; bit 5 the segments DrawSorted or DrawDistortion has queued; bit 6 the blended bins, both parts;
-	// bit 7 with bit 5: DrawIcon's segments, clipped by the old backend's scissor; bit 8: the id pass, the level's bins
+	// bit 7 with bit 5: DrawIcon's segments, clipped by the command list's scissor; bit 8: the id pass, the level's bins
 	// alone, one target of ids; bit 9: everything but the level's bins
 	// FaceSlice: the slice of the cube targets a face is drawn into, with the pipelines made for a face
 	// Parts 1024: the models' opaque bins alone, for a frame that lights its surfaces later: their depth pass keeps the

@@ -34,6 +34,7 @@
 **************************************************************************************/
 #include "stdafx.h"
 #include "GpuSceneInternal.h"
+#include "PipelineStore.h"
 
 namespace GpuSceneInternal
 {
@@ -64,6 +65,29 @@ u32 ForwardTaps = 1; // the most taps the layout's anisotropic sampler takes
 u32 ForwardMaterialRoot = 0; // CBMaterial: a pipeline's alpha reference
 u32 ForwardGrassRoot = 0;
 u32 ForwardSamples = 1; // of the targets the main view's pipelines were made for
+PipelineStore ForwardPipelines; // of ForwardLayout
+
+struct ForwardFormats
+{
+	nri::Format Colours[4] = {};
+	u32 Count = 0;
+	nri::Format Depth = nri::Format::UNKNOWN;
+	u32 Samples = 1;
+
+	ForwardFormats() = default;
+
+	ForwardFormats(IRHIRenderTargetView* const* Targets, u32 TargetCount, IRHIDepthStencilView* DepthView) : Count(TargetCount), Depth(nri::nriConvertDXGIFormatToNRI(NriDepthFormat(DepthView->GetSurface()->GetFormat()))),
+		Samples(DepthView->GetSurface()->GetSampleDescCount())
+	{
+		for (u32 Index = 0; Index < Count; ++Index)
+		{
+			Colours[Index] = nri::nriConvertDXGIFormatToNRI(u32(Targets[Index]->GetSurface()->GetFormat()));
+		}
+	}
+};
+
+// What the bins were last drawn into: their depth pass, their colour pass, the cube's faces
+ForwardFormats SeenFormats[3];
 // The id pass: a pipeline for what is cut out by its texture and what is not, of each cull mode
 nri::Pipeline* IdPipelines[2][4] = {};
 ref_vs IdVertex[2];
@@ -71,14 +95,7 @@ ref_ps IdPixel[2];
 
 void ReleaseIdPipelines()
 {
-	for (nri::Pipeline*& Pipeline : std::span(&IdPipelines[0][0], 8))
-	{
-		if (Pipeline)
-		{
-			Api.DestroyPipeline(Pipeline);
-			Pipeline = nullptr;
-		}
-	}
+	std::fill(&IdPipelines[0][0], &IdPipelines[0][0] + 8, nullptr);
 
 	for (u32 Cut = 0; Cut < 2; ++Cut)
 	{
@@ -95,11 +112,7 @@ void ReleaseViewPipelines(SceneBin& Bin)
 
 	for (nri::Pipeline** Pipeline : Made)
 	{
-		if (*Pipeline)
-		{
-			Api.DestroyPipeline(*Pipeline);
-			*Pipeline = nullptr;
-		}
+		*Pipeline = nullptr;
 	}
 
 	// Made of the passes' pixel stages as they were: a stage compiled for other settings writes other targets
@@ -152,14 +165,7 @@ nri::Descriptor* ForwardVisibleView = nullptr;
 
 void ReleaseCardPipelines()
 {
-	for (nri::Pipeline*& Pipeline : CardPipelines)
-	{
-		if (Pipeline)
-		{
-			Api.DestroyPipeline(Pipeline);
-			Pipeline = nullptr;
-		}
-	}
+	std::fill(std::begin(CardPipelines), std::end(CardPipelines), nullptr);
 }
 } // namespace
 
@@ -253,24 +259,13 @@ void ReleaseForward()
 		Api.DestroyBuffer(CardArgs.Buffer);
 		Api.DestroyBuffer(CardTable);
 		CardTable = nullptr;
+		CardSet = nullptr;
 		CardArgs = {};
 	}
 
 	CardCount = 0;
 	CardFrame = u32(-1);
 	ReleaseIdPipelines();
-
-	for (SceneBin& Bin : Bins)
-	{
-		for (nri::Pipeline* Pipeline : { Bin.DepthPipelines[0], Bin.DepthPipelines[1], Bin.DepthPipelines[2], Bin.DepthPipelines[3], Bin.ColourPipeline, Bin.OverdrawPipelines[0], Bin.OverdrawPipelines[1], Bin.FacePipeline,
-				 Bin.SurfacePipeline, Bin.HudPipeline, Bin.IdPipeline })
-		{
-			if (Pipeline)
-			{
-				Api.DestroyPipeline(Pipeline);
-			}
-		}
-	}
 
 	Bins.clear();
 	LevelBinCount = 0;
@@ -329,6 +324,8 @@ void ReleaseForward()
 		}
 	}
 
+	ForwardPipelines.Release(Api);
+
 	if (ForwardLayout)
 	{
 		Api.DestroyPipelineLayout(ForwardLayout);
@@ -343,7 +340,7 @@ void ReleaseForward()
 
 namespace
 {
-// The constant blocks and the samplers of the old backend's forward shaders, the scene's tables for the vertex stage,
+// The constant blocks and the samplers of the forward shaders, the scene's tables for the vertex stage,
 // the texture buckets and what the frame hands a surface for the pixel stage
 void CreateForward(const CShaderConstants& Constants)
 {
@@ -395,20 +392,14 @@ void CreateForward(const CShaderConstants& Constants)
 	R_ASSERT(!ForwardBinBlock.empty());
 
 	nri::RootSamplerDesc Samplers[ShaderBindings::SamplerCount] = {};
-	u32 SamplerCount = 0;
 	ForwardTaps = 1;
 
 	for (u32 Register = 0; Register < ShaderBindings::SamplerCount; ++Register)
 	{
-		if (RHIObject* State = SSManager.GetState(Register))
-		{
-			RHISampleDesc Source = {};
-			State->GetDesc(&Source);
-			Samplers[SamplerCount].registerIndex = Register;
-			Samplers[SamplerCount].shaderStages = Pixel;
-			Samplers[SamplerCount].desc = NriSampler(Source);
-			ForwardTaps = std::max<u32>(ForwardTaps, Samplers[SamplerCount++].desc.anisotropy);
-		}
+		Samplers[Register].registerIndex = Register;
+		Samplers[Register].shaderStages = Pixel;
+		Samplers[Register].desc = NriSampler(SSManager.GetDesc(Register));
+		ForwardTaps = std::max<u32>(ForwardTaps, Samplers[Register].desc.anisotropy);
 	}
 
 	nri::DescriptorRangeDesc Ranges[std::size(ForwardRanges)] = {};
@@ -435,7 +426,7 @@ void CreateForward(const CShaderConstants& Constants)
 	Desc.rootDescriptors = Roots;
 	Desc.rootDescriptorNum = u32(ForwardBlockViews.size());
 	Desc.rootSamplers = Samplers;
-	Desc.rootSamplerNum = SamplerCount;
+	Desc.rootSamplerNum = ShaderBindings::SamplerCount;
 	Desc.descriptorSets = &SetDesc;
 	Desc.descriptorSetNum = 1;
 	Desc.shaderStages = Vertex | Pixel;
@@ -449,7 +440,6 @@ void CreateForward(const CShaderConstants& Constants)
 	ForwardVisibleView = MakeView(Visible.Buffer, nri::BufferView::BUFFER, nri::Format::R32_UINT);
 }
 
-// The old backend's own buffers of these records are streams of its upload ring: nothing another device can wrap
 void CreateForwardRecords()
 {
 	for (u32 Kind = 0; Kind < ForwardRecordKinds; ++Kind)
@@ -506,7 +496,7 @@ namespace
 // layers, DebugView_OverdrawRaster or DebugView_OverdrawShaded, 0 for the frame's own pipeline. IsSorted: a pass of the
 // sorted list, its depth test and colour masks as its state says
 // Vertex, Pixel: the shaders in the place of the pass's own, its states kept
-nri::Pipeline* CreateForwardPipeline(const SPass& Pass, bool IsDepth, bool IsAfterDepth, IRHIRenderTargetView* const* Targets, u32 TargetCount, IRHIDepthStencilView* Depth, u32 Overdraw = 0, bool IsTwoSided = false, bool IsSorted = false,
+nri::Pipeline* CreateForwardPipeline(const SPass& Pass, bool IsDepth, bool IsAfterDepth, const ForwardFormats& Formats, u32 Overdraw = 0, bool IsTwoSided = false, bool IsSorted = false,
 	SVS* Vertex = nullptr, SPS* Pixel = nullptr, bool IsOwnTargets = false)
 {
 	// The id pass has no pixel stage where nothing is cut out: a vertex stage of its own takes the pixel stage given
@@ -547,14 +537,14 @@ nri::Pipeline* CreateForwardPipeline(const SPass& Pass, bool IsDepth, bool IsAft
 	const RHIBlendDesc& Blend = Pass.state->state->Blend;
 	nri::ColorAttachmentDesc Colours[4] = {};
 
-	for (u32 Target = 0; Target < TargetCount; ++Target)
+	for (u32 Target = 0; Target < Formats.Count; ++Target)
 	{
 		// The colour pass blends as its state says
 		const RHIRenderTargetBlendDesc& Own = Blend.RenderTarget[Blend.IndependentBlendEnable ? Target : 0];
-		Colours[Target].format = nri::nriConvertDXGIFormatToNRI(u32(Targets[Target]->GetSurface()->GetFormat()));
+		Colours[Target].format = Formats.Colours[Target];
 		// A depth pass leaves its first target, the frame's colour, alone; the grass's kept targets (its velocity and its
 		// surface) are its own
-		Colours[Target].colorWriteMask = IsDepth && !IsOwnTargets && !(Pixel && TargetCount == 1) ? DepthMasks[Target] : IsSorted ? nri::ColorWriteBits(Own.RenderTargetWriteMask & 15u) : nri::ColorWriteBits::RGBA;
+		Colours[Target].colorWriteMask = IsDepth && !IsOwnTargets && !(Pixel && Formats.Count == 1) ? DepthMasks[Target] : IsSorted ? nri::ColorWriteBits(Own.RenderTargetWriteMask & 15u) : nri::ColorWriteBits::RGBA;
 		Colours[Target].blendEnabled = !IsDepth && Own.BlendEnable;
 		Colours[Target].colorBlend = { Factors[u32(Own.SrcBlend) % std::size(Factors)], Factors[u32(Own.DestBlend) % std::size(Factors)], Ops[u32(Own.BlendOp) % std::size(Ops)] };
 		Colours[Target].alphaBlend = { Factors[u32(Own.SrcBlendAlpha) % std::size(Factors)], Factors[u32(Own.DestBlendAlpha) % std::size(Factors)], Ops[u32(Own.BlendOpAlpha) % std::size(Ops)] };
@@ -570,13 +560,13 @@ nri::Pipeline* CreateForwardPipeline(const SPass& Pass, bool IsDepth, bool IsAft
 	nri::GraphicsPipelineDesc Desc = {};
 	Desc.pipelineLayout = ForwardLayout;
 	Desc.inputAssembly.topology = nri::Topology::TRIANGLE_LIST;
-	// Grass is drawn from both sides, whatever its blender says: the old draws override the pass the same way
+	// Grass is drawn from both sides, whatever its blender says
 	Desc.rasterization.cullMode = IsTwoSided ? nri::CullMode::NONE : Culls[u32(Raster.CullMode)];
 	Desc.rasterization.frontCounterClockwise = Raster.FrontCounterClockwise != 0;
 	Desc.rasterization.shadingRate = GpuScene::IsVariableRate();
 	Desc.outputMerger.colors = Colours;
-	Desc.outputMerger.colorNum = TargetCount;
-	Desc.outputMerger.depthStencilFormat = nri::nriConvertDXGIFormatToNRI(NriDepthFormat(Depth->GetSurface()->GetFormat()));
+	Desc.outputMerger.colorNum = Formats.Count;
+	Desc.outputMerger.depthStencilFormat = Formats.Depth;
 	const RHIDepthStencilDesc& DepthTest = Pass.state->state->Depth;
 	const nri::CompareOp SortedCompare = DepthTest.DepthEnable ? Compare[u32(DepthTest.DepthFunc) % std::size(Compare)] : nri::CompareOp::ALWAYS;
 	Desc.outputMerger.depth.compareOp = Overdraw == DebugView_OverdrawRaster ? nri::CompareOp::ALWAYS : IsAfterDepth ? nri::CompareOp::EQUAL : IsSorted ? SortedCompare : nri::CompareOp::LESS_EQUAL;
@@ -589,13 +579,12 @@ nri::Pipeline* CreateForwardPipeline(const SPass& Pass, bool IsDepth, bool IsAft
 
 	nri::MultisampleDesc Multisample = {};
 	Multisample.sampleMask = nri::ALL;
-	Multisample.sampleNum = nri::Sample_t(Depth->GetSurface()->GetSampleDescCount());
+	Multisample.sampleNum = nri::Sample_t(Formats.Samples);
 	Multisample.alphaToCoverage = Blend.AlphaToCoverageEnable;
 	Desc.multisample = Multisample.sampleNum > 1 ? &Multisample : nullptr;
 
-	nri::Pipeline* Pipeline = nullptr;
 	PROF_EVENT("ScenePipelineCreate");
-	return Api.CreateGraphicsPipeline(*GRHI->Nri->Device, Desc, Pipeline) == nri::Result::SUCCESS ? Pipeline : nullptr;
+	return ForwardPipelines.Find(Api, *GRHI->Nri->Device, Desc, Vertex->vs, Pixel ? Pixel->ps : nullptr);
 }
 
 // The id pass of a bin: the bin's depth test, cull mode and alpha reference, the id shaders, one target of ids
@@ -615,9 +604,9 @@ void CreateIdShaders()
 	}
 }
 
-nri::Pipeline* CreateIdPipeline(const SPass& Pass, bool IsCut, IRHIRenderTargetView* const* Targets, IRHIDepthStencilView* Depth)
+nri::Pipeline* CreateIdPipeline(const SPass& Pass, bool IsCut, const ForwardFormats& Formats)
 {
-	return CreateForwardPipeline(Pass, false, false, Targets, 1, Depth, 0, false, false, IdVertex[IsCut]._get(), IdPixel[IsCut]._get());
+	return CreateForwardPipeline(Pass, false, false, Formats, 0, false, false, IdVertex[IsCut]._get(), IdPixel[IsCut]._get());
 }
 } // namespace
 
@@ -643,8 +632,6 @@ void GpuScene::RefreshForward()
 		return;
 	}
 
-	GRHI->DevicePtr->Flush();
-
 	const auto Refresh = [](SceneBin& Bin)
 	{
 		const ShaderElement* Element = Bin.Source ? Bin.Source->E[Bin.Variant]._get() : nullptr;
@@ -654,10 +641,20 @@ void GpuScene::RefreshForward()
 			return;
 		}
 
-		Bin.Colour = Element->passes.back();
-		Bin.Depth = Element->passes.size() > 1 ? Element->passes[0] : ref_pass();
+		const ref_pass Colour = Element->passes.back();
+		const ref_pass Depth = Element->passes.size() > 1 ? Element->passes[0] : ref_pass();
 		const ShaderElement* Face = Bin.Source->E[ShaderVariant::ClusterFace]._get();
-		Bin.Face = Face && !Face->passes.empty() && Bin.Variant == ShaderVariant::Cluster ? Face->passes[0] : ref_pass();
+		const ref_pass FacePass = Face && !Face->passes.empty() && Bin.Variant == ShaderVariant::Cluster ? Face->passes[0] : ref_pass();
+
+		// What the settings left as it was keeps its pipelines
+		if (!Bin.IsBound && Bin.Colour == Colour && Bin.Depth == Depth && Bin.Face == FacePass)
+		{
+			return;
+		}
+
+		Bin.Colour = Colour;
+		Bin.Depth = Depth;
+		Bin.Face = FacePass;
 
 		if (Bin.IsBound)
 		{
@@ -669,11 +666,7 @@ void GpuScene::RefreshForward()
 		for (nri::Pipeline** Pipeline : { &Bin.DepthPipelines[0], &Bin.DepthPipelines[1], &Bin.DepthPipelines[2], &Bin.DepthPipelines[3], &Bin.ColourPipeline, &Bin.OverdrawPipelines[0], &Bin.OverdrawPipelines[1], &Bin.FacePipeline,
 				 &Bin.SurfacePipeline, &Bin.HudPipeline, &Bin.IdPipeline })
 		{
-			if (*Pipeline)
-			{
-				Api.DestroyPipeline(*Pipeline);
-				*Pipeline = nullptr;
-			}
+			*Pipeline = nullptr;
 		}
 
 		Bin.SurfacePixel = nullptr;
@@ -698,6 +691,54 @@ void GpuScene::RefreshForward()
 	// by address
 	ModelBinIds.clear();
 	ModelRejects.clear();
+}
+
+xr_vector<GpuScene::WarmBin> GpuScene::GetWarmBins() const
+{
+	xr_vector<WarmBin> Result;
+
+	for (const SceneBin& Bin : Bins)
+	{
+		if (Bin.Source && !Bin.IsBound)
+		{
+			Result.push_back({ Bin.Source, Bin.Variant });
+		}
+	}
+
+	return Result;
+}
+
+// The driver compiles here, on the thread that asks: the frame that takes the new settings finds the pipelines. The
+// depth pass of a material has a target more where it writes its velocity
+void GpuScene::WarmBinPipelines(const Shader& Made, u32 Variant, const ShaderSettings& Settings)
+{
+	const ShaderElement* Element = Made.E[Variant]._get();
+
+	if (!ForwardLayout || !Element || Element->passes.empty())
+	{
+		return;
+	}
+
+	const SPass& Colour = *Element->passes.back();
+	const SPass* Depth = Element->passes.size() > 1 ? Element->passes[0]._get() : nullptr;
+	const ShaderElement* Face = Variant == ShaderVariant::Cluster ? Made.E[ShaderVariant::ClusterFace]._get() : nullptr;
+	ForwardFormats DepthFormats = SeenFormats[0];
+	DepthFormats.Count = std::min(DepthFormats.Count, Settings.HasNormals() ? Settings.Reflections || Settings.Velocity ? 3u : 2u : 1u);
+
+	if (Depth && DepthFormats.Count)
+	{
+		CreateForwardPipeline(*Depth, true, false, DepthFormats);
+	}
+
+	if (SeenFormats[1].Count)
+	{
+		CreateForwardPipeline(Colour, false, Depth != nullptr, SeenFormats[1]);
+	}
+
+	if (Face && !Face->passes.empty() && SeenFormats[2].Count)
+	{
+		CreateForwardPipeline(*Face->passes[0], false, false, SeenFormats[2]);
+	}
 }
 
 void GpuScene::LogWholeCopies()
@@ -809,8 +850,6 @@ bool GpuScene::DrawForward(GfxCmdList& Cmd, IRHIRenderTargetView* const* Targets
 	// The sorted segments keep a pipeline a pass with its sample count: the scope's mask is drawn past the multisampled part
 	if (!IsFace && !(Parts & 32) && Samples != ForwardSamples)
 	{
-		PROF_EVENT("ForwardSamples");
-		GRHI->DevicePtr->Flush();
 		ReleaseViewPipelines(GrassPass);
 		ReleaseCardPipelines();
 		ReleaseSortedPipelines();
@@ -847,7 +886,7 @@ bool GpuScene::DrawForward(GfxCmdList& Cmd, IRHIRenderTargetView* const* Targets
 			return;
 		}
 
-		if (nri::Descriptor* View = RImplementation.NriPasses.WrapRead(Surface))
+		if (nri::Descriptor* View = NriRead(*Surface))
 		{
 			Reads[ReadCount++] = Surface;
 			SlotViews[Slot] = View;
@@ -879,7 +918,7 @@ bool GpuScene::DrawForward(GfxCmdList& Cmd, IRHIRenderTargetView* const* Targets
 	SlotViews[ShaderBindings::Texture("s_env")] = EnvArrayView;
 
 	// What a pass's pixel stage reads of its list outside the buckets is bound as it is: the maps below the buckets of an
-	// XML blend's surface, whose base alone is in them, a sequence at its frame (bind); what the frame hands it
+	// XML blend's surface, whose base alone is in them, a sequence at its frame (Play); what the frame hands it
 	const auto ReadPass = [&](const SPass& Pass)
 	{
 		if (!Pass.T || !Pass.ps)
@@ -898,12 +937,7 @@ bool GpuScene::DrawForward(GfxCmdList& Cmd, IRHIRenderTargetView* const* Targets
 
 			const u32 Slot = Stage - CTexture::rstPixel;
 			Texture->EnsureLoaded();
-
-			if (Slot && Slot < ForwardRanges[ForwardBucketRange].First)
-			{
-				Texture->bind(Stage);
-			}
-
+			Texture->Play();
 			ReadView(Slot, Texture._get());
 		}
 	};
@@ -926,7 +960,7 @@ bool GpuScene::DrawForward(GfxCmdList& Cmd, IRHIRenderTargetView* const* Targets
 	CRenderTarget& Frame = *RImplementation.Target;
 	ReadTexture("s_rain_splash", Frame.t_rain_splash);
 	ReadTexture("s_rain_streaks", Frame.t_rain_streaks);
-	Read(ShaderBindings::Texture("s_decals"), RImplementation.DecalArray);
+	ReadTexture("s_decals", RImplementation.DecalArray);
 
 	for (u32 Slot = 0; Slot < RImplementation.SurfaceProjectors.size(); ++Slot)
 	{
@@ -973,6 +1007,7 @@ bool GpuScene::DrawForward(GfxCmdList& Cmd, IRHIRenderTargetView* const* Targets
 	{
 		CTexture& Texture = *BoundTextures[Index];
 		Texture.EnsureLoaded();
+		Texture.Play();
 		IRHISurface* Surface = Texture.surface_get();
 		const bool IsPlain = Surface && Surface->GetTextureType() == ERHI_RESOURCE_DIMENSION::TEXTURE2D && Surface->GetArraySize() == 1 && Surface->GetSampleDescCount() <= 1;
 		ReadView(ForwardRanges[ForwardBoundRange].First + Index, IsPlain ? &Texture : DEV->_GetTexturePlaceholder());
@@ -1079,47 +1114,15 @@ bool GpuScene::DrawForward(GfxCmdList& Cmd, IRHIRenderTargetView* const* Targets
 
 	Api.UpdateDescriptorRanges(FrameUpdates, UpdateCount);
 
-	// The models read the index data of the pages too
-	const bool HasModels = IsBinned && !IsFace && ((ModelFrame == RFrame.dwFrame && !ModelRecords.empty()) || (Parts & 128));
-
-	for (u32 Page = 0; Page < RImplementation.Geometry.PageCount(); ++Page)
-	{
-		if (IRHIBuffer* Source = RImplementation.Geometry.VertexBuffer(Page))
-		{
-			GRHI->DevicePtr->ReadExternalBuffer(Source);
-
-			if (HasModels)
-			{
-				GRHI->DevicePtr->ReadExternalBuffer(RImplementation.Geometry.IndexBuffer(Page));
-			}
-		}
-	}
-
 	// 4 | 256: the grass alone into the id pass
 	const bool IsGrassIds = (Parts & (4 | 256)) == (4 | 256);
 	const SPass* GrassDrawn = !IsFace && GrassIndices && GrassForwardFrame == RFrame.dwFrame && (Parts & 6) && !(Parts & 2048) && (!(Parts & 256) || IsGrassIds) && (!(Parts & 1024) || (!IsColour && (Parts & 4))) ? (IsColour ? GrassPass.Colour._get() : GrassPass.Depth._get()) : nullptr;
 
-	if (GrassDrawn)
-	{
-		GRHI->DevicePtr->ReadExternalBuffer(Grass.Source);
-	}
-
-	// The wrappers of the old backend's targets live for this pass
-	nri::Texture* Wrapped[5] = {};
-	nri::Descriptor* TargetViews[5] = {};
 	nri::AttachmentDesc Colours[4] = {};
 
 	for (u32 Target = 0; Target < TargetCount; ++Target)
 	{
-		Wrapped[Target] = WrapNriSurface(Targets[Target]->GetSurface());
-		nri::TextureViewDesc ViewDesc = {};
-		ViewDesc.texture = Wrapped[Target];
-		ViewDesc.type = nri::TextureView::COLOR_ATTACHMENT;
-		ViewDesc.mipNum = 1;
-		ViewDesc.layerNum = 1;
-		ViewDesc.layerOffset = nri::Dim_t(IsFace ? *FaceSlice : 0);
-		Api.CreateTextureView(ViewDesc, TargetViews[Target]);
-		Colours[Target].descriptor = TargetViews[Target];
+		Colours[Target].descriptor = Targets[Target]->GetSurface()->Owner->View(NriTarget::EView::Colour, 0, Targets[Target]->Layer);
 		Colours[Target].loadOp = nri::LoadOp::LOAD;
 		Colours[Target].storeOp = nri::StoreOp::STORE;
 	}
@@ -1137,10 +1140,6 @@ bool GpuScene::DrawForward(GfxCmdList& Cmd, IRHIRenderTargetView* const* Targets
 		OverdrawFrame = RFrame.dwFrame;
 		Colours[0].loadOp = nri::LoadOp::CLEAR;
 	}
-
-	IRHISurface* DepthSurface = Depth->GetSurface();
-	Wrapped[4] = WrapNriSurface(DepthSurface, NriDepthFormat(DepthSurface->GetFormat()));
-	TargetViews[4] = MakeSliceView(Wrapped[4], 0);
 
 	// Shaders are made before the draw is recorded: the recording holds the device's context, and a loader thread that
 	// holds the resource manager waits for that context to adopt a texture
@@ -1280,8 +1279,8 @@ bool GpuScene::DrawForward(GfxCmdList& Cmd, IRHIRenderTargetView* const* Targets
 		Cmd.Constants.ForEachBlock(StreamBlock);
 	}
 
-	u32 DrawnWidth = DepthSurface->GetWidth();
-	u32 DrawnHeight = DepthSurface->GetHeight();
+	u32 DrawnWidth = Depth->GetSurface()->GetWidth();
+	u32 DrawnHeight = Depth->GetSurface()->GetHeight();
 	ViewSize(DrawnWidth, DrawnHeight);
 	const nri::Viewport Viewport = { 0.0f, 0.0f, float(DrawnWidth), float(DrawnHeight), 0.0f, 1.0f };
 	nri::Rect Scissor = { 0, 0, nri::Dim_t(DrawnWidth), nri::Dim_t(DrawnHeight) };
@@ -1300,7 +1299,7 @@ bool GpuScene::DrawForward(GfxCmdList& Cmd, IRHIRenderTargetView* const* Targets
 	nri::RenderingDesc Rendering = {};
 	Rendering.colors = Colours;
 	Rendering.colorNum = TargetCount;
-	Rendering.depth.descriptor = TargetViews[4];
+	Rendering.depth.descriptor = SliceView(*Depth, 0);
 	Rendering.depth.loadOp = IsOverdrawFirst && Overdraw == DebugView_OverdrawShaded ? nri::LoadOp::CLEAR : nri::LoadOp::LOAD;
 	Rendering.depth.clearValue.depthStencil.depth = 1.0f;
 	Rendering.depth.storeOp = nri::StoreOp::STORE;
@@ -1309,6 +1308,13 @@ bool GpuScene::DrawForward(GfxCmdList& Cmd, IRHIRenderTargetView* const* Targets
 	nri::SetDescriptorSetDesc SetDesc = {};
 	SetDesc.descriptorSet = ForwardSet;
 	Api.CmdSetDescriptorSet(Commands, SetDesc);
+
+	const ForwardFormats Formats(Targets, TargetCount, Depth);
+
+	if (IsBinned && (Parts & 3) && !Overdraw && !(Parts & (256 | 1024)))
+	{
+		SeenFormats[IsFace ? 2 : IsColour ? 1 : 0] = Formats;
+	}
 
 	// Every bin's pipeline for this pass is made by the first frame that draws the pass: a bin whose first cluster
 	// comes into view later finds it made
@@ -1325,7 +1331,7 @@ bool GpuScene::DrawForward(GfxCmdList& Cmd, IRHIRenderTargetView* const* Targets
 
 		if (Pass && !Pipeline && !Bin.Count)
 		{
-			Pipeline = CreateForwardPipeline(*Pass, !IsColour, !IsFace && !Overdraw && IsColour && Bin.Depth, Targets, TargetCount, Depth, Overdraw);
+			Pipeline = CreateForwardPipeline(*Pass, !IsColour, !IsFace && !Overdraw && IsColour && Bin.Depth, Formats, Overdraw);
 			Made += Pipeline != nullptr;
 		}
 	}
@@ -1335,7 +1341,7 @@ bool GpuScene::DrawForward(GfxCmdList& Cmd, IRHIRenderTargetView* const* Targets
 		Msg("* [scene] forward pipelines made ahead of their first cluster: %u in %u ms (%s, %u targets)", Made, MakeTimer.GetElapsed_ms(), IsColour ? "colour" : "depth", TargetCount);
 	}
 
-	const bool IsMarked = GRHI->GPUStatsEnable || DevicePtr->GetRenderDocAPI();
+	const bool IsMarked = NriEvents::IsTimed || DevicePtr->GetRenderDocAPI();
 	PROF_EVENT("ForwardBins");
 
 	// The blended bins draw both parts of the list in a call of their own (Parts 64), after everything opaque
@@ -1375,9 +1381,9 @@ bool GpuScene::DrawForward(GfxCmdList& Cmd, IRHIRenderTargetView* const* Targets
 
 			if (!Pipeline)
 			{
-				Pipeline = IsIds ? CreateIdPipeline(*Pass, Bin.Order == 2, Targets, Depth)
-					: IsSurfaces ? CreateForwardPipeline(*Pass, !IsColour, IsColour, Targets, TargetCount, Depth, 0, false, false, nullptr, (IsColour ? Bin.HudPixel : Bin.SurfacePixel)._get())
-					: CreateForwardPipeline(*Pass, !IsColour, !IsFace && !Overdraw && IsColour && Bin.Depth, Targets, TargetCount, Depth, Overdraw);
+				Pipeline = IsIds ? CreateIdPipeline(*Pass, Bin.Order == 2, Formats)
+					: IsSurfaces ? CreateForwardPipeline(*Pass, !IsColour, IsColour, Formats, 0, false, false, nullptr, (IsColour ? Bin.HudPixel : Bin.SurfacePixel)._get())
+					: CreateForwardPipeline(*Pass, !IsColour, !IsFace && !Overdraw && IsColour && Bin.Depth, Formats, Overdraw);
 			}
 
 			if (!Pipeline)
@@ -1386,7 +1392,13 @@ bool GpuScene::DrawForward(GfxCmdList& Cmd, IRHIRenderTargetView* const* Targets
 			}
 
 			// A bin is named for whoever reads the frame: a mark costs more than the bin's draws
-			const std::optional<CRHIGPUMark> BinMark = IsMarked ? std::optional<CRHIGPUMark>(std::in_place, *Pass->ps->cName, L"SceneBin") : std::nullopt;
+			std::optional<CRHIGPUMark> BinMark;
+
+			if (IsMarked)
+			{
+				BinMark.emplace(*Pass->ps->cName);
+			}
+
 			Api.CmdSetPipeline(Commands, *Pipeline);
 
 			if (IsCoarse)
@@ -1435,8 +1447,8 @@ bool GpuScene::DrawForward(GfxCmdList& Cmd, IRHIRenderTargetView* const* Targets
 			if (!Pipeline)
 			{
 				const bool IsCut = Overdraw == DebugView_OverdrawShaded && GrassPass.Depth && GrassPass.Depth->ps;
-				Pipeline = IsKept ? CreateForwardPipeline(*GrassDrawn, true, false, Targets, TargetCount, Depth, 0, true, false, nullptr, (IsGrassIds ? GrassPass.IdPixel : GrassPass.SurfacePixel)._get(), true)
-					: CreateForwardPipeline(IsCut ? *GrassPass.Depth : *GrassDrawn, !IsColour, !Overdraw && IsColour && GrassPass.Depth, Targets, TargetCount, Depth, Overdraw, true);
+				Pipeline = IsKept ? CreateForwardPipeline(*GrassDrawn, true, false, Formats, 0, true, false, nullptr, (IsGrassIds ? GrassPass.IdPixel : GrassPass.SurfacePixel)._get(), true)
+					: CreateForwardPipeline(IsCut ? *GrassPass.Depth : *GrassDrawn, !IsColour, !Overdraw && IsColour && GrassPass.Depth, Formats, Overdraw, true);
 			}
 
 			if (Pipeline)
@@ -1490,7 +1502,7 @@ bool GpuScene::DrawForward(GfxCmdList& Cmd, IRHIRenderTargetView* const* Targets
 			continue;
 		}
 
-		Pipeline = Pipeline ? Pipeline : CreateForwardPipeline(*Pass, false, false, Targets, TargetCount, Depth);
+		Pipeline = Pipeline ? Pipeline : CreateForwardPipeline(*Pass, false, false, Formats);
 
 		if (!Pipeline)
 		{
@@ -1527,7 +1539,7 @@ bool GpuScene::DrawForward(GfxCmdList& Cmd, IRHIRenderTargetView* const* Targets
 	{
 		const SortedSegment& Segment = SortedSegments[Index];
 		nri::Pipeline*& Pipeline = SortedPipeline(Segment.Pass, Samples);
-		Pipeline = Pipeline ? Pipeline : CreateForwardPipeline(*Segment.Pass, false, false, Targets, TargetCount, Depth, 0, false, true);
+		Pipeline = Pipeline ? Pipeline : CreateForwardPipeline(*Segment.Pass, false, false, Formats, 0, false, true);
 
 		if (!Pipeline)
 		{
@@ -1560,7 +1572,7 @@ bool GpuScene::DrawForward(GfxCmdList& Cmd, IRHIRenderTargetView* const* Targets
 		Api.CmdDraw(Commands, { SCENE_CLUSTER_TRIANGLES * 3, Segment.Count, 0, 0 });
 	}
 
-	// The old backend records into the same list: the rate does not stay with it
+	// Other passes record into the same list: the rate does not stay with it
 	if (IsCoarse)
 	{
 		const nri::ShadingRateDesc Rate = { nri::ShadingRate::FRAGMENT_SIZE_1X1, nri::ShadingRateCombiner::KEEP, nri::ShadingRateCombiner::KEEP };
@@ -1731,17 +1743,6 @@ bool GpuScene::DrawForward(GfxCmdList& Cmd, IRHIRenderTargetView* const* Targets
 	}
 
 	EndNriCommands(&Commands);
-
-	for (u32 Target = 0; Target < 5; ++Target)
-	{
-		if (TargetViews[Target])
-		{
-			Api.DestroyDescriptor(TargetViews[Target]);
-			Api.DestroyTexture(Wrapped[Target]);
-		}
-	}
-
-	Cmd.RestoreInput();
 	return true;
 }
 

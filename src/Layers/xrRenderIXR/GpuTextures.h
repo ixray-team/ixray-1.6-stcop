@@ -47,9 +47,6 @@ struct Streamer;
 class CTexture;
 class IRHISurface;
 
-// A surface of the old backend as an NRI texture; Format is the typed DXGI format of a typeless one
-nri::Texture* WrapNriSurface(IRHISurface* Surface, u32 Format = 0);
-
 // Material textures as slices of square Texture2DArrays, read from their files. Every texture has
 // a tail slice: its mips from 512 down. The larger mips are a head slice in a bucket of that size.
 // A texture that is not square, or smaller than its slice, is stored repeated and sampled with a
@@ -64,7 +61,7 @@ public:
 	// Tail and Head are bucket << 16 | slice; Info is the repeat shift along x, << 4 along y,
 	// << 8 the mip count of the head, << 12 log2 of the tail's size, << 16 its mip count and, for a
 	// texture with a streamed head, << 20 its index plus one. Tail is Absent for a texture that has no bucket: not a plain
-	// block-compressed 2D texture with mips, or no bucket left.
+	// 2D texture of sides that are powers of two, or no bucket left.
 	struct Ref
 	{
 		u32 Tail = Absent;
@@ -74,8 +71,8 @@ public:
 
 	// A texture gets its head only where WantsHead is set
 	void Build(const xr_vector<CTexture*>& Textures, const xr_vector<u8>& WantsHead, xr_vector<Ref>& Refs);
-	// A texture first seen after Build: its tail takes a spare slice of its tail bucket, read from its file here and
-	// copied with Commands, and its head is streamed into the pool of its kind where there is one. Tail is Absent when
+	// A texture first seen after Build: its tail takes a spare slice of its tail bucket, which grows or is made where it
+	// has none, read from its file here and copied with Commands, and its head is streamed into the pool of its kind. Tail is Absent when
 	// it has no place
 	Ref Add(const CTexture& Texture, nri::CommandBuffer& Commands, nri::Streamer& Streamer);
 	// The blocks of every mip of a plain block-compressed 2D file, as its texture takes them, with its DXGI format
@@ -140,7 +137,12 @@ private:
 	u32 Find(u32 Format, u32 Size, u32 Mips) const;
 	u32 Place(u32 Format, u32 Size, u32 Mips);
 	static u64 SliceBytes(const Bucket& Item);
-	void CreateArray(Bucket& Item);
+	static bool CreateArray(Bucket& Item);
+	static void CopyArray(const Bucket& To, const Bucket& From, u32 Slices, nri::CommandBuffer& Commands);
+	// More slices for a tail bucket whose spare ones are gone
+	bool GrowTails(u32 Slot, nri::CommandBuffer& Commands);
+	// The bucket of a kind, a new one with no slices where there is none; Absent: there is no room for one
+	u32 Open(u32 Format, u32 Size, u32 Mips);
 	// Gives the pool another count of places: the slices kept stay where they are, the heads of those cut off are
 	// let go. The array comes made: creating one stops the thread that asks for a frame or two
 	void Resize(u32 Slot, u32 Places, nri::Texture* Texture, nri::Descriptor* View, u32 Frame, nri::CommandBuffer& Commands);

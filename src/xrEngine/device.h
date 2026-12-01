@@ -35,9 +35,7 @@ public:
 	virtual				bool				InitRenderDevice(ERHI_API_LAYER API) = 0;
 	virtual				void				DestroyRenderDevice() = 0;
 
-	virtual				void*               GetRenderDevice() = 0;
 
-	virtual				void*				GetSwapchain() = 0;
 	virtual				u32					GetSwapchainWidth() = 0;
 	virtual				u32					GetSwapchainHeight() = 0;
 
@@ -223,12 +221,10 @@ public:
 	bool InitRenderDevice(ERHI_API_LAYER API) override;
 	void DestroyRenderDevice() override;
 
-	void* GetRenderDevice() override;
 
 	u32 GetTimeDeltaSafe(u32 starttime);
 	u32 GetTimeDeltaSafe(u32 starttime, u32 endtime);
 
-	void* GetSwapchain() override;
 	u32	GetSwapchainWidth() override;
 	u32	GetSwapchainHeight() override;
 

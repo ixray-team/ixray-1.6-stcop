@@ -86,7 +86,6 @@ NUMBERS = [
     ('level shaders compiled', r"shaders at the (?:start of the level|level's shaders): \d+ made, (\d+) compiled", 'sum', ''),
     ('level shader compile ms', r"shaders at the (?:start of the level|level's shaders): .*, compile (\d+) ms", 'sum', ''),
     ('manifest stages', r'shader manifest: (\d+) stages made behind the start screen', 'last', ''),
-    ('manifest pipelines', r'shader manifest: (\d+) of \d+ pipelines made behind the start screen', 'last', ''),
     ('forward pipelines', r'\[scene\] forward pipelines: (\d+) used of', 'last', ''),
     ('pipelines made ahead', r'forward pipelines made ahead of their first cluster: (\d+) in', 'sum', ''),
     ('pipelines made ahead ms', r'forward pipelines made ahead of their first cluster: \d+ in (\d+) ms', 'sum', ''),

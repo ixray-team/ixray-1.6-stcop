@@ -34,7 +34,12 @@
 **************************************************************************************/
 #include "stdafx.h"
 #include "ixr.h"
+#include "dxRenderDeviceRender.h"
+#include "ResourceManager.h"
 #include "ShaderBindings.h"
+
+#undef Device
+#include "../../xrRHI/Nri/NriDevice.h"
 
 namespace
 {
@@ -46,30 +51,33 @@ namespace
 // texture until the marks are cleared
 void CRender::FillDecalLayer(GfxCmdList& Cmd, u32 Layer, const shared_str& Texture)
 {
-	if (!DecalLayerTarget[Layer])
+	const GpuResource& Layers = DecalArray->Resource();
+
+	if (!Layers.Texture)
 	{
-		RHIRenderTargetViewDesc View{};
-		View.Format = ERHI_FORMAT::R8G8B8A8_UNORM;
-		View.ViewDimension = ERHI_RTV_DIMENSION::TEXTURE2DARRAY;
-		View.FirstArraySlice = Layer;
-		DecalLayerTarget[Layer] = GRHI->CreateRenderTargetView(DecalArray, View);
+		return;
 	}
 
-	ref_shader Copy;
-	Copy.create("decal_copy", Texture.c_str());
+	ref_texture Source;
+	Source.create(Texture.c_str());
+	Source->AllowPlaceholder();
+	Source->bind(CTexture::rstCompute);
 
 	// A texture still loading shows its placeholder: the layer is copied again every frame until it has loaded, and
 	// its marks are not drawn before that
 	bool Pending = false;
 	u64 Revision = 0;
-	(*Copy->E[0]->passes[0]->T)[0].second->CanCacheShadow(Pending, Revision);
+	Source->CanCacheShadow(Pending, Revision);
 
-	Target->u_setrt(Cmd, LayerSize, LayerSize, DecalLayerTarget[Layer], nullptr, nullptr, nullptr);
+	const NriBinding Read = { 0, Source->BoundSurface(), 0, Source->BoundView() };
 
-	// A target given by its view keeps the viewport of the one before it
-	RHIViewport Whole(0.0f, 0.0f, float(LayerSize), float(LayerSize));
-	Cmd.SetViewport(Whole);
-	Target->DrawPassSQ(Cmd, Copy, 0);
+	for (u32 Mip = 0; Mip < LayerMips; ++Mip)
+	{
+		const u32 Groups = ((LayerSize >> Mip) + 7) / 8;
+		const NriBinding Write = { 0, nullptr, 0, Layers.StorageView(Mip, Layer), nullptr, false, Layers.Texture };
+		NriPasses.Dispatch(Cmd, DecalShader._get(), &Read, 1, &Write, 1, Groups, Groups, 1);
+		GRHI->Nri->Retire(Write.View);
+	}
 
 	if (!Pending)
 	{
@@ -89,21 +97,14 @@ u32 CRender::BuildForwardDecals(GfxCmdList& Cmd)
 		RHITextureDesc Desc(LayerSize, LayerSize, ERHI_FORMAT::R8G8B8A8_UNORM);
 		Desc.ArraySize = DecalLayers;
 		Desc.MipLevels = LayerMips;
-		Desc.BindFlags = ERHI_BIND_FLAG::SHADER_RESOURCE | ERHI_BIND_FLAG::RENDER_TARGET;
-		Desc.MiscFlags = u32(ERHI_RESOURCE_MISC_FLAG::GENERATE_MIPS);
-		DecalArray = GRHI->CreateRenderTarget(Desc);
-
-		RHIShaderResourceViewDesc View{};
-		View.Format = Desc.Format;
-		View.ViewDimension = ERHI_SRV_DIMENSION::TEXTURE2DARRAY;
-		View.MipLevels = LayerMips;
-		View.ArraySize = DecalLayers;
-		DecalArrayView = GRHI->CreateShaderResourceView(DecalArray, &View);
+		Desc.BindFlags = ERHI_BIND_FLAG::SHADER_RESOURCE | ERHI_BIND_FLAG::UNORDERED_ACCESS;
+		DecalArray.create("$user$decals");
+		DecalArray->Make(Desc, nullptr);
+		DecalShader = DEV->_CreateCS("decal_layer");
 	}
 
 	static CWallmarksEngine::DecalSource Sources[SCENE_DECALS];
 	const u32 Decals = Wallmarks->CollectDecals(Sources, SCENE_DECALS, RFrame.vCameraPosition);
-	u64 Filled = 0;
 
 	for (u32 Each = 0; Each < Decals; ++Each)
 	{
@@ -112,21 +113,13 @@ u32 CRender::BuildForwardDecals(GfxCmdList& Cmd)
 		if (Source.Slot < DecalLayers && Source.Texture.size() && DecalLayerTexture[Source.Slot] != Source.Texture)
 		{
 			FillDecalLayer(Cmd, Source.Slot, Source.Texture);
-			Filled |= 1ull << Source.Slot;
 		}
-	}
-
-	if (Filled)
-	{
-		NriPasses.GenerateMips(Cmd, DecalArray, Filled);
 	}
 
 	Fmatrix FromView;
 	FromView.invert(RFrame.mView);
 
-	RHIMappedSubresource Mapped;
-	R_ASSERT(ForwardDecalBuffer->Map(ERHI_BUFFER_MAP::WRITE_DISCARD, 0, &Mapped));
-	Hlsl::SceneDecal* Records = static_cast<Hlsl::SceneDecal*>(Mapped.pData);
+	static Hlsl::SceneDecal Records[SCENE_DECALS + 1];
 	Records[0] = {};
 	Records[0].sphere.set(float(Decals), 0.0f, 0.0f, 0.0f);
 
@@ -155,7 +148,6 @@ u32 CRender::BuildForwardDecals(GfxCmdList& Cmd)
 	// The tiles hold the lights too: marked while there are any, and once more when the last one is gone
 	const bool IsTiled = Decals || !Target->rt_LightTiles || TiledLights || (!TileLights.empty() && TileLights[0].flags);
 	ForwardDecalRecords = NriPasses.StreamRecords(Records, (Decals + 1) * sizeof(Hlsl::SceneDecal), sizeof(Hlsl::SceneDecal));
-	ForwardDecalBuffer->Unmap();
 	ForwardDecals = Decals;
 
 	if (IsTiled)
@@ -168,9 +160,9 @@ u32 CRender::BuildForwardDecals(GfxCmdList& Cmd)
 
 void CRender::BindForwardDecals(GfxCmdList& Cmd)
 {
-	Cmd.SetResource(ERHI_SHADER_TYPE::PS, ShaderBindings::Texture("g_forward_decals"), ForwardDecalView, ForwardDecalRecords);
-	Cmd.SetResource(ERHI_SHADER_TYPE::PS, ShaderBindings::Texture("s_light_tiles"), Target->rt_LightTiles->pTexture->get_SRView(), Target->rt_LightTiles->pSurface);
-	Cmd.SetResource(ERHI_SHADER_TYPE::PS, ShaderBindings::Texture("s_decals"), DecalArrayView, DecalArray);
+	Cmd.SetResource(ERHI_SHADER_TYPE::PS, ShaderBindings::Texture("g_forward_decals"), ForwardDecalRecords);
+	Cmd.SetResource(ERHI_SHADER_TYPE::PS, ShaderBindings::Texture("s_light_tiles"), Target->rt_LightTiles->pSurface);
+	Cmd.SetTexture(ERHI_SHADER_TYPE::PS, ShaderBindings::Texture("s_decals"), DecalArray._get());
 
 	// The colour passes read the rain beside the decals
 	BindRainTextures(Cmd);

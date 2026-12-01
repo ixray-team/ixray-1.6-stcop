@@ -6,7 +6,7 @@ extern int SM_FOR_SEND_HEIGHT;
 
 bool ScreenshotManager::SaveScreenshot(IRender_interface::ScreenshotMode mode, const char* name, CMemoryWriter* memory_writer)
 {
-	if (!GRHI || !GRHI->DevicePtr) {
+	if (!GRHI || !GRHI->IsCreated()) {
 		return false;
 	}
 	// The game's picture of the last frame, without the tools: the view's corner of the output target, or where the
@@ -60,7 +60,7 @@ bool ScreenshotManager::SaveScreenshot(IRender_interface::ScreenshotMode mode, c
 		return true;
 	}
 	xr_vector<u8> data;
-	if (FAILED(GRHI->EncodeRenderTarget(target, area, width, height, format, linear, srgb, data)) || data.size() > UINT32_MAX) {
+	if (!NriPixels::Encode(target, area, width, height, format, linear, srgb, data) || data.size() > UINT32_MAX) {
 		return false;
 	}
 	if (mode == IRender_interface::SM_FOR_MPSENDING && memory_writer) {

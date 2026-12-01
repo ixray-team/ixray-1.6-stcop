@@ -151,12 +151,10 @@ void	FTreeVisual::Copy	(dxRender_Visual *pSrc)
 
 	PCOPY(rm_geom);
 
-	PCOPY(p_rm_Vertices);	if (p_rm_Vertices) p_rm_Vertices->AddRef();
 
 	PCOPY(vBase);
 	PCOPY(vCount);
 
-	PCOPY(p_rm_Indices);	if (p_rm_Indices) p_rm_Indices->AddRef();
 
 	PCOPY(iBase);
 	PCOPY(iCount);

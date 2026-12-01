@@ -36,6 +36,12 @@
 #include "GeometryHeap.h"
 #include "PackedVertex.h"
 
+// The engine defines Device as a macro; NRI and NriDevice use it as a name
+#undef Device
+#include "../../xrRHI/Nri/NriDevice.h"
+
+#include <NRI.h>
+
 namespace
 {
 	constexpr u32 Stride = sizeof(PackedVertex);
@@ -46,6 +52,7 @@ namespace
 	constexpr u32 DefaultVertices = (32u << 20) / Stride;
 	constexpr u32 DefaultIndices = 6 * DefaultVertices;
 	constexpr u32 ArenaKeep = 4u << 20;
+	constexpr u32 StageStep = 1u << 20;
 	constexpr u32 VertexSlot = ShaderBindings::Texture("g_Vertices0");
 	static_assert(ShaderBindings::Texture("g_Vertices4") + GeometryHeap::MaxPages - 1 == VertexSlot);
 }
@@ -97,18 +104,34 @@ void GeometryHeap::Destroy()
 	xrCriticalSectionGuard Guard(Lock);
 	for (u32 Page = 0; Page < Opened; ++Page)
 	{
-		HeapPage& Item = Pages[Page];
-		_RELEASE(Item.View);
-		_RELEASE(Item.Vertices);
-		_RELEASE(Item.Indices);
-		Item = {};
+		Close(Pages[Page]);
 	}
+	for (const Stage& Item : Stages)
+	{
+		if (GRHI->Nri)
+		{
+			GRHI->Nri->Retire(Item.Buffer);
+		}
+	}
+	Stages = {};
 	Opened = 0;
 	Pending = false;
 	ReservedVertices = ReservedIndices = 0;
 	Copies = {};
 	Arena = {};
-	Staging = {};
+}
+
+void GeometryHeap::Close(HeapPage& Item)
+{
+
+	if (GRHI->Nri)
+	{
+		GRHI->Nri->Retire(Item.VertexRead);
+		GRHI->Nri->Retire(Item.Vertices);
+		GRHI->Nri->Retire(Item.Indices);
+	}
+
+	Item = {};
 }
 
 void GeometryHeap::Trim()
@@ -123,10 +146,7 @@ void GeometryHeap::Trim()
 			continue;
 		}
 		std::erase_if(Copies, [&Item](const PendingCopy& Copy) { return Copy.Buffer == Item.Vertices || Copy.Buffer == Item.Indices; });
-		_RELEASE(Item.View);
-		_RELEASE(Item.Vertices);
-		_RELEASE(Item.Indices);
-		Item = {};
+		Close(Item);
 	}
 	u32 Count = Opened;
 	while (Count && !Pages[Count - 1].Vertices)
@@ -161,18 +181,27 @@ u32 GeometryHeap::OpenPage(u32 Vertices, u32 Indices)
 	Item.IndexCapacity = std::min(std::max(Indices, ReservedIndices ? ReservedIndices : DefaultIndices * Scale), MaxIndices);
 	ReservedVertices = ReservedIndices = 0;
 
-	RHIBufferDesc Desc = {};
-	Desc.Size = Item.VertexCapacity * Stride;
-	Desc.Usage = ERHI_USAGE::USAGE_DEFAULT;
-	Desc.Type = ERHI_BUFFER_TYPE::STRUCTURED;
-	Desc.StructureByteStride = Stride;
-	Item.Vertices = GRHI->CreateBuffer(Desc);
+	const nri::CoreInterface& Api = GRHI->Nri->CoreApi();
+	nri::BufferDesc Desc = {};
+	Desc.size = u64(Item.VertexCapacity) * Stride;
+	Desc.structureStride = Stride;
+	Desc.usage = nri::BufferUsageBits::SHADER_RESOURCE;
+	const bool HasVertices = Api.CreateCommittedBuffer(*GRHI->Nri->Device, nri::MemoryLocation::DEVICE, 0.0f, Desc, Item.Vertices) == nri::Result::SUCCESS;
+	Desc.size = u64(Item.IndexCapacity) * IndexStride;
+	Desc.structureStride = 0;
+	Desc.usage = nri::BufferUsageBits::SHADER_RESOURCE | nri::BufferUsageBits::INDEX;
+	if (!HasVertices || Api.CreateCommittedBuffer(*GRHI->Nri->Device, nri::MemoryLocation::DEVICE, 0.0f, Desc, Item.Indices) != nri::Result::SUCCESS)
+	{
+		FATAL(make_string<const char*>("GeometryHeap: cannot create a page of %u vertices and %u indices", Item.VertexCapacity, Item.IndexCapacity));
+	}
+	Api.SetDebugName(Item.Vertices, "Geometry page vertices");
+	Api.SetDebugName(Item.Indices, "Geometry page indices");
+	nri::BufferViewDesc Read = {};
+	Read.buffer = Item.Vertices;
+	Read.type = nri::BufferView::STRUCTURED_BUFFER;
+	Read.structureStride = Stride;
+	Api.CreateBufferView(Read, Item.VertexRead);
 
-	RHIShaderResourceViewDesc View = {};
-	View.ElementWidth = Item.VertexCapacity;
-	Item.View = GRHI->CreateShaderResourceView(Item.Vertices, &View);
-
-	RHIUtils::CreateIndexBuffer(&Item.Indices, nullptr, Item.IndexCapacity * IndexStride);
 	Item.FreeVertices = { { 0, Item.VertexCapacity } };
 	Item.FreeIndices = { { 0, Item.IndexCapacity } };
 	Msg("* Geometry page %u: %u vertices, %u indices", Page, Item.VertexCapacity, Item.IndexCapacity);
@@ -260,7 +289,7 @@ void GeometryHeap::Free(GeometryAlloc& Block)
 		FreeRefs.push_back(Block.Ref);
 		HeapPage& Item = Pages[Block.Page];
 		const u32 IndexSpan = (Block.IndexCount + 1) & ~1u;
-		const auto Overlaps = [](const PendingCopy& Copy, IRHIBuffer* Buffer, u32 Offset, u32 Size)
+		const auto Overlaps = [](const PendingCopy& Copy, nri::Buffer* Buffer, u32 Offset, u32 Size)
 		{
 			return Size && Copy.Buffer == Buffer && Copy.Offset < Offset + Size && Offset < Copy.Offset + Copy.Size;
 		};
@@ -275,7 +304,7 @@ void GeometryHeap::Free(GeometryAlloc& Block)
 	Block = {};
 }
 
-void GeometryHeap::Queue(IRHIBuffer* Buffer, u32 Offset, const void* Data, u32 Size)
+void GeometryHeap::Queue(nri::Buffer* Buffer, u32 Offset, const void* Data, u32 Size)
 {
 	if (!Size)
 	{
@@ -300,10 +329,95 @@ void GeometryHeap::UploadIndices(const GeometryAlloc& Block, u32 FirstIndex, con
 	Queue(Pages[Block.Page].Indices, (Block.IndexBase + FirstIndex) * IndexStride, Indices, Count * IndexStride);
 }
 
+nri::Buffer* GeometryHeap::TakeStage(u32 Size)
+{
+	NriDevice& Owner = *GRHI->Nri;
+	const u64 Completed = Owner.CompletedFence();
+	auto Found = std::find_if(Stages.begin(), Stages.end(), [=](const Stage& Item) { return Item.Fence <= Completed && Item.Size >= Size; });
+	if (Found == Stages.end())
+	{
+		// One that is done and too small makes room
+		Found = std::find_if(Stages.begin(), Stages.end(), [=](const Stage& Item) { return Item.Fence <= Completed; });
+		if (Found == Stages.end())
+		{
+			Found = Stages.insert(Stages.end(), Stage{});
+		}
+		Owner.Retire(Found->Buffer);
+		nri::BufferDesc Desc = {};
+		Desc.size = Found->Size = (Size + StageStep - 1) / StageStep * StageStep;
+		if (Owner.CoreApi().CreateCommittedBuffer(*Owner.Device, nri::MemoryLocation::HOST_UPLOAD, 0.0f, Desc, Found->Buffer) != nri::Result::SUCCESS)
+		{
+			FATAL(make_string<const char*>("GeometryHeap: cannot create a staging buffer of %u bytes", Size));
+		}
+	}
+	Found->Fence = Owner.FrameFence();
+	nri::Buffer* Buffer = Found->Buffer;
+	// A load's is not kept
+	if (Found->Size > ArenaKeep)
+	{
+		Owner.Retire(Buffer);
+		Stages.erase(Found);
+	}
+	return Buffer;
+}
+
 void GeometryHeap::Flush()
 {
 	xrCriticalSectionGuard Guard(Lock);
+	Pending = false;
+	if (Copies.empty())
+	{
+		return;
+	}
+	NriDevice& Owner = *GRHI->Nri;
+	const nri::CoreInterface& Api = Owner.CoreApi();
 	std::stable_sort(Copies.begin(), Copies.end(), [](const PendingCopy& A, const PendingCopy& B) { return A.Buffer != B.Buffer ? A.Buffer < B.Buffer : A.Offset < B.Offset; });
+	u32 Total = 0;
+	for (const PendingCopy& Copy : Copies)
+	{
+		Total += Copy.Size;
+	}
+	nri::Buffer* Staging = TakeStage(Total);
+	u8* Bytes = static_cast<u8*>(Api.MapBuffer(*Staging, 0, Total));
+	R_ASSERT(Bytes);
+	u32 Written = 0;
+	for (const PendingCopy& Copy : Copies)
+	{
+		memcpy(Bytes + Written, Arena.data() + Copy.Data, Copy.Size);
+		Written += Copy.Size;
+	}
+	Api.UnmapBuffer(*Staging);
+
+	nri::BufferBarrierDesc Barriers[MaxPages * 2] = {};
+	u32 BarrierCount = 0;
+	for (u32 Page = 0; Page < Opened; ++Page)
+	{
+		HeapPage& Item = Pages[Page];
+		nri::Buffer* const Buffers[2] = { Item.Vertices, Item.Indices };
+		for (u32 Kind = 0; Kind < 2; ++Kind)
+		{
+			if (std::none_of(Copies.begin(), Copies.end(), [&](const PendingCopy& Copy) { return Copy.Buffer == Buffers[Kind]; }))
+			{
+				continue;
+			}
+			const nri::AccessStage Read = { Kind ? nri::AccessBits::SHADER_RESOURCE | nri::AccessBits::INDEX_BUFFER : nri::AccessBits::SHADER_RESOURCE, nri::StageBits::ALL };
+			nri::BufferBarrierDesc& Barrier = Barriers[BarrierCount++];
+			Barrier.buffer = Buffers[Kind];
+			Barrier.before = Read;
+			Barrier.after = { nri::AccessBits::COPY_DESTINATION, nri::StageBits::COPY };
+			if (!std::exchange(Item.IsWritten[Kind], true))
+			{
+				Barrier.before = {};
+			}
+		}
+	}
+
+	nri::CommandBuffer& Commands = Owner.Record();
+	nri::BarrierDesc Desc = {};
+	Desc.buffers = Barriers;
+	Desc.bufferNum = BarrierCount;
+	Api.CmdBarrier(Commands, Desc);
+	u32 Source = 0;
 	for (size_t First = 0, Last = 0; First < Copies.size(); First = Last)
 	{
 		const PendingCopy& Head = Copies[First];
@@ -312,36 +426,33 @@ void GeometryHeap::Flush()
 		{
 			End += Copies[Last].Size;
 		}
-		if (Last - First == 1)
-		{
-			Head.Buffer->UpdateSubresource(Arena.data() + Head.Data, Head.Size, Head.Offset);
-			continue;
-		}
-		Staging.resize(End - Head.Offset);
-		for (size_t Index = First; Index < Last; ++Index)
-		{
-			memcpy(Staging.data() + (Copies[Index].Offset - Head.Offset), Arena.data() + Copies[Index].Data, Copies[Index].Size);
-		}
-		Head.Buffer->UpdateSubresource(Staging.data(), u32(Staging.size()), Head.Offset);
+		Api.CmdCopyBuffer(Commands, *Head.Buffer, Head.Offset, *Staging, Source, End - Head.Offset);
+		Source += End - Head.Offset;
 	}
+	for (u32 Index = 0; Index < BarrierCount; ++Index)
+	{
+		const bool IsIndices = std::any_of(Pages, Pages + Opened, [&](const HeapPage& Item) { return Item.Indices == Barriers[Index].buffer; });
+		Barriers[Index].before = Barriers[Index].after;
+		Barriers[Index].after = { IsIndices ? nri::AccessBits::SHADER_RESOURCE | nri::AccessBits::INDEX_BUFFER : nri::AccessBits::SHADER_RESOURCE, nri::StageBits::ALL };
+	}
+	Api.CmdBarrier(Commands, Desc);
+	Owner.Give(Commands);
+
 	Copies.clear();
 	Arena.clear();
-	Staging.clear();
-	if (Arena.capacity() > ArenaKeep || Staging.capacity() > ArenaKeep)
+	if (Arena.capacity() > ArenaKeep)
 	{
 		Arena.shrink_to_fit();
-		Staging.shrink_to_fit();
 	}
-	Pending = false;
 }
 
 void GeometryHeap::Bind(GfxCmdList& Cmd, ERHI_SHADER_TYPE Stage)
 {
 	for (u32 Page = 0, Count = Opened; Page < Count; ++Page)
 	{
-		if (Pages[Page].View)
+		if (Pages[Page].VertexRead)
 		{
-			Cmd.SetResource(Stage, VertexSlot - Page, Pages[Page].View);
+			Cmd.SetResource(Stage, VertexSlot - Page, Pages[Page].VertexRead);
 		}
 	}
 }

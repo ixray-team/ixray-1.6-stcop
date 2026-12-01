@@ -74,7 +74,6 @@ enum class EGeomSource : u8
 struct RENDER_API SGeometry
 	: public xr_resource_flagged
 {
-	IRHIBuffer*	ib;
 	EGeomSource			Source = EGeomSource::Static;
 	u8					Page = 0;
 						virtual ~SGeometry		() override;

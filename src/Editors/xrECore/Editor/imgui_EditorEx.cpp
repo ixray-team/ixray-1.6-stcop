@@ -141,7 +141,7 @@ ECORE_API bool IXBeginMainMenuBar()
 	{
 		ImVec2 TPos = { (LogoButtonSize.x - LogoSize) / 2, (LogoButtonSize.y - LogoSize) / 2};
 		ImGui::SetCursorPos(TPos);
-		ImGui::Image(EContext.UI->m_HeaderLogo->get_SRView()->GetRawSRV(), {LogoSize, LogoSize});
+		ImGui::Image(EContext.UI->m_HeaderLogo->GetImage(), {LogoSize, LogoSize});
 		ImGui::SameLine();
 	}
 
@@ -260,14 +260,14 @@ ECORE_API void IXEndMainMenuBar()
 
 		ImGui::BeginChild("##ControlButtons", { ButtonW * 3,ButtonH });
 
-		if (ImGui::ImageButton("##IXEndMainMenuBar01", EContext.UI->m_WinMin->get_SRView()->GetRawSRV(), ImageSize))
+		if (ImGui::ImageButton("##IXEndMainMenuBar01", EContext.UI->m_WinMin->GetImage(), ImageSize))
 		{
 			SendMessageW(EDevice->GetHWND(), WM_SYSCOMMAND, SC_MINIMIZE, 0);
 		}
 
 		ImGui::SameLine();
 
-		if (ImGui::ImageButton("##IXEndMainMenuBar02", (EDevice->isZoomed ? EContext.UI->m_WinRes->get_SRView()->GetRawSRV() : EContext.UI->m_WinMax->get_SRView()->GetRawSRV()), ImageSize))
+		if (ImGui::ImageButton("##IXEndMainMenuBar02", (EDevice->isZoomed ? EContext.UI->m_WinRes->GetImage() : EContext.UI->m_WinMax->GetImage()), ImageSize))
 		{
 			MaxBut = true;
 		}
@@ -276,7 +276,7 @@ ECORE_API void IXEndMainMenuBar()
 		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(81.f/255.f,36.f/255.f,40.f/255,1.f));
 		ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(71.f/255.f,24.f/255.f,28.f/255,1.f));
 
-		if (ImGui::ImageButton("##IXEndMainMenuBar03", EContext.UI->m_WinClose->get_SRView()->GetRawSRV(), ImageSize))
+		if (ImGui::ImageButton("##IXEndMainMenuBar03", EContext.UI->m_WinClose->GetImage(), ImageSize))
 		{
 			SendMessageW(EDevice->GetHWND(), WM_CLOSE, 0, 0);
 		}

@@ -47,6 +47,7 @@ RWTexture2D<float4> g_colour : register(u0);
 
 SamplerComparisonState smp_smap : register(s5);
 #endif
+#include "common\surface_options_fixed.hlsli"
 #include "common\surface_light.hlsli"
 
 // Without the screen trace the cube around the eye is marched from the point (r_reflection_quality low)

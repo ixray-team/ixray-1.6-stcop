@@ -279,25 +279,20 @@ namespace
 	bool Readback(Irect& Area, u32& Pitch, bool IsWindow = false)
 	{
 #if defined(DEBUG_DRAW) && defined(IXR_WINDOWS)
-		IRHIRenderTargetView* rtv = IsWindow ? GRHI->DevicePtr->SwapChainRTV : GRHI->DevicePtr->RenderRTV;
+		IRHIRenderTargetView* rtv = IsWindow ? GRHI->SwapChainRTV : GRHI->RenderRTV;
 #else
-		IRHIRenderTargetView* rtv = GRHI->DevicePtr->SwapChainRTV;
+		IRHIRenderTargetView* rtv = GRHI->SwapChainRTV;
 #endif
 		if (!rtv)
 			return false;
 
-		// The whole surface is read: a reset can make the targets larger between shots, and the swap chain has the
-		// window's size
-		const size_t Size = size_t(std::max(Device.OutputWidth, GRHI->SwapChain.Width) + 64) * size_t(std::max(Device.OutputHeight, GRHI->SwapChain.Height) + 64) * 4;
-		if (s_pixels.size() < Size)
-			s_pixels.resize(Size);
-
 		u32 w = 0, h = 0;
-		Pitch = 0;
-		if (!GRHI->DevicePtr->ReadRenderTargetPixels(rtv, s_pixels.data(), (u32)s_pixels.size(), w, h, Pitch))
+		if (!NriPixels::Read(rtv, s_pixels, w, h))
 			return false;
 
-		const Irect View = IsWindow ? Irect{ 0, 0, int(w), int(h) } : rtv == GRHI->DevicePtr->SwapChainRTV ? Device.PresentRect : Irect{ 0, 0, int(Device.TargetWidth), int(Device.TargetHeight) };
+		Pitch = w * 4;
+
+		const Irect View = IsWindow ? Irect{ 0, 0, int(w), int(h) } : rtv == GRHI->SwapChainRTV ? Device.PresentRect : Irect{ 0, 0, int(Device.TargetWidth), int(Device.TargetHeight) };
 		Area.set(std::clamp(View.x1, 0, int(w)), std::clamp(View.y1, 0, int(h)), 0, 0);
 		Area.x2 = std::clamp(View.x2, Area.x1, int(w));
 		Area.y2 = std::clamp(View.y2, Area.y1, int(h));
@@ -1071,7 +1066,7 @@ namespace Autotest
 		const u32 Left = u32(Area.x1) + (Width - CropWidth) / 2, Top = u32(Area.y1) + (Height - CropHeight) / 2;
 		if (!s_video.IsOpen() && strext(s_frame_path) && !xr_strcmp(strext(s_frame_path), ".png"))
 		{
-			IWriter* File = SUCCEEDED(GRHI->EncodeFrame(s_pixels.data() + size_t(Top) * Pitch + size_t(Left) * 4, CropWidth, CropHeight, Pitch, s_jpeg, 0.0f)) ? FS.w_open(s_frame_path) : nullptr;
+			IWriter* File = NriPixels::EncodeFrame(s_pixels.data() + size_t(Top) * Pitch + size_t(Left) * 4, CropWidth, CropHeight, Pitch, s_jpeg, 0.0f) ? FS.w_open(s_frame_path) : nullptr;
 			if (File)
 			{
 				File->w(s_jpeg.data(), static_cast<u32>(s_jpeg.size()));
@@ -1086,7 +1081,7 @@ namespace Autotest
 			return;
 		}
 		const u32 EvenWidth = std::max(CropWidth & ~1u, 2u), EvenHeight = std::max(CropHeight & ~1u, 2u);
-		const bool IsEncoded = EvenWidth <= Width && EvenHeight <= Height && SUCCEEDED(GRHI->EncodeFrame(s_pixels.data() + size_t(Top) * Pitch + size_t(Left) * 4, EvenWidth, EvenHeight, Pitch, s_jpeg, s_video_quality));
+		const bool IsEncoded = EvenWidth <= Width && EvenHeight <= Height && NriPixels::EncodeFrame(s_pixels.data() + size_t(Top) * Pitch + size_t(Left) * 4, EvenWidth, EvenHeight, Pitch, s_jpeg, s_video_quality);
 		s_frame_status = IsEncoded && s_video.Add(s_jpeg, EvenWidth, EvenHeight) ? 0 : -1;
 	}
 

@@ -291,7 +291,6 @@ struct SPPETextureBrowser
 	bool is_preview_release_sent{};
 	xr_stack_string<256> preview_name; // name the preview was loaded for (written by worker)
 	IRHISurface* p_preview{};
-	IRHIShaderResourceView* p_preview_srv{};
 };
 
 SPPETextureBrowser g_ppe_tex_browser;
@@ -1726,7 +1725,7 @@ void RenderPPEEditorUI_ValueParamEditor(
 	RenderPPEEditorUI_TimelineKeyRow(channel, state, param_index);
 }
 
-void RenderPPEEditorUI_TexturePreview(IRHISurface* pTexture, IRHIShaderResourceView* pView)
+void RenderPPEEditorUI_TexturePreview(IRHISurface* pTexture)
 {
 	if (pTexture == nullptr)
 	{
@@ -1741,10 +1740,7 @@ void RenderPPEEditorUI_TexturePreview(IRHISurface* pTexture, IRHIShaderResourceV
 
 	ImVec2 preview_size(width * scale, height * scale);
 
-	if (pView && pView->GetRawSRV())
-	{
-		ImGui::Image(RHIUtils::ImGui::Image(pTexture), preview_size);
-	}
+	ImGui::Image(RHIUtils::ImGui::Image(pTexture), preview_size);
 }
 
 void PPEEditor_RequestTextureListLoad()
@@ -1856,7 +1852,7 @@ void RenderPPEEditorUI_TextureSelectorModal()
 						{
 							if (g_ppe_tex_browser.is_preview_loaded && g_ppe_tex_browser.p_preview)
 							{
-								RenderPPEEditorUI_TexturePreview(g_ppe_tex_browser.p_preview, g_ppe_tex_browser.p_preview_srv);
+								RenderPPEEditorUI_TexturePreview(g_ppe_tex_browser.p_preview);
 							}
 							else
 							{
@@ -1909,7 +1905,7 @@ void RenderPPEEditorUI_TextureSelectorModal()
 	if (
 		g_ppe_tex_browser.is_open == false &&
 		g_ppe_tex_browser.is_preview_release_sent == false &&
-		(g_ppe_tex_browser.p_preview || g_ppe_tex_browser.p_preview_srv)
+		g_ppe_tex_browser.p_preview
 	)
 	{
 		SRequestData req;
@@ -2348,11 +2344,6 @@ void RequestHandler_PPEEditor(const SRequestData& req)
 				g_ppe_tex_browser.p_preview = nullptr;
 			}
 
-			if (g_ppe_tex_browser.p_preview_srv)
-			{
-				g_ppe_tex_browser.p_preview_srv->Release();
-				g_ppe_tex_browser.p_preview_srv = nullptr;
-			}
 
 			if (req.payload != u32(-1) && req.payload < g_ppe_tex_browser.names_storage.size())
 			{
@@ -2367,25 +2358,6 @@ void RequestHandler_PPEEditor(const SRequestData& req)
 				if (pSurface)
 				{
 					g_ppe_tex_browser.p_preview = pSurface;
-
-					if (GRHI->APILevel == D3D11)
-					{
-						RHIShaderResourceViewDesc desc_srv;
-						desc_srv.MipLevels = 1;
-						desc_srv.Format = pSurface->GetFormat();
-						desc_srv.MostDetailedMip = 0;
-						desc_srv.ViewDimension = ERHI_SRV_DIMENSION::TEXTURE2D;
-						desc_srv.FirstArraySlice = 0;
-						desc_srv.ArraySize = 1;
-						desc_srv.ElementWidth = 0;
-
-						IRHIShaderResourceView* pView = GRHI->CreateShaderResourceView(pSurface, &desc_srv);
-
-						if (pView)
-						{
-							g_ppe_tex_browser.p_preview_srv = pView;
-						}
-					}
 				}
 			}
 			else
@@ -2437,11 +2409,6 @@ void RequestHandler_PPEEditor(const SRequestData& req)
 				g_ppe_tex_browser.p_preview = nullptr;
 			}
 
-			if (g_ppe_tex_browser.p_preview_srv)
-			{
-				g_ppe_tex_browser.p_preview_srv->Release();
-				g_ppe_tex_browser.p_preview_srv = nullptr;
-			}
 
 			g_ppe_tex_browser = SPPETextureBrowser{};
 

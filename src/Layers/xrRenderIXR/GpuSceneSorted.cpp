@@ -236,7 +236,8 @@ SortedLeft Classify(const R_dsgraph::DynamicPacket& Node, u32 Kind, SortedRun& R
 		return Found != SortedStatics.end() ? Found->second.Why : SortedLeft::Level;
 	}
 
-	const ShaderElement* Element = Node.Visual->shader->E[ShaderVariant::ClusterSorted]._get();
+	const ref_selement (&Elements)[ShaderVariant::Count] = Node.Visual->shader->E;
+	const ShaderElement* Element = Elements[ShaderVariant::ClusterSorted] ? Elements[ShaderVariant::ClusterSorted]._get() : Elements[ShaderVariant::Cluster]._get();
 	const SPass* Own = IsSpecial ? SpecialPass(false) : Element && Element->passes.size() == 1 ? Element->passes[0]._get() : nullptr;
 	const SPass* Pass = Found->second.IsBound ? BoundPass(Own)._get() : Own;
 	Run = { Pass, Found->second.First, Found->second.Count };
@@ -494,14 +495,6 @@ SortedLeft KeepSorted(const dxRender_Visual& Visual, const Hlsl::SceneMaterial& 
 
 void ReleaseSortedPipelines()
 {
-	for (const auto& [Pass, Made] : SortedPipelines)
-	{
-		if (Made.Pipeline)
-		{
-			Api.DestroyPipeline(Made.Pipeline);
-		}
-	}
-
 	SortedPipelines.clear();
 }
 
@@ -529,11 +522,9 @@ nri::Pipeline*& SortedPipeline(const SPass* Pass, u32 Samples)
 {
 	SortedMade& Made = SortedPipelines[Pass];
 
-	// r_msaa changed: frames in flight may still draw with the old one
-	if (Made.Pipeline && Made.Samples != Samples)
+	// r_msaa changed
+	if (Made.Samples != Samples)
 	{
-		GRHI->DevicePtr->Flush();
-		Api.DestroyPipeline(Made.Pipeline);
 		Made.Pipeline = nullptr;
 	}
 
@@ -619,6 +610,12 @@ void LogSortedCounts()
 		Icon[u32(SortedLeft::Mesh)], Icon[u32(SortedLeft::Caps)]);
 }
 } // namespace GpuSceneInternal
+
+bool GpuScene::IsSortedHeld(const dxRender_Visual& Visual) const
+{
+	const auto Found = SortedStatics.find(&Visual);
+	return Found != SortedStatics.end() && Found->second.Why == SortedLeft::Taken;
+}
 
 void GpuScene::DrawSorted(GfxCmdList& Cmd, R_dsgraph_structure& Graph, IRHIRenderTargetView* const* Targets, u32 TargetCount, IRHIDepthStencilView* Depth, bool IsWeighed, bool IsHud)
 {
@@ -857,7 +854,6 @@ void GpuScene::DrawIcon(GfxCmdList& Cmd, xr_span<const UIIconVisual> Visuals, co
 	if (IsSkinned)
 	{
 		RImplementation.Skinning.Flush(Cmd);
-		Cmd.RestoreInput();
 	}
 
 	for (const IconPart& Part : IconParts)

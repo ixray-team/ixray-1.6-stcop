@@ -12,11 +12,11 @@
 struct SDL_Window;
 
 
-#define RDepth (GRHI->DevicePtr->RenderDSV)
-#define RSwapchainTarget (GRHI->DevicePtr->SwapChainRTV)
+#define RDepth (GRHI->RenderDSV)
+#define RSwapchainTarget (GRHI->SwapChainRTV)
 
 #if defined(DEBUG_DRAW) && defined(IXR_WINDOWS)
-#define RTarget (GRHI->DevicePtr->RenderRTV)
+#define RTarget (GRHI->RenderRTV)
 #else
-#define RTarget (GRHI->DevicePtr->SwapChainRTV)
+#define RTarget (GRHI->SwapChainRTV)
 #endif

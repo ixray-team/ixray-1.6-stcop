@@ -5,7 +5,7 @@
 //****************************************************************************
 #pragma once
 #include <array>
-#include "../xrRHI/RHIEnums.h"
+#include "../Include/xrRender/RHI/RHIEnums.h"
 
 #include "RenderFeatures.h"
 #include "VideoSettings.h"

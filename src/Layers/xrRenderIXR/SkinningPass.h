@@ -107,12 +107,9 @@ private:
 	xr_vector<CKinematics*> Parents;
 	xr_vector<u32> Records;
 	ref_cs Shader;
-	// Made through NRI; the old backend's draws read it through Adopted, which wraps the same buffer
 	nri::Buffer* Output = nullptr;
 	nri::Descriptor* OutputRead = nullptr;
 	nri::Descriptor* OutputWrite = nullptr;
-	IRHIBuffer* Adopted = nullptr;
-	IRHIShaderResourceView* AdoptedView = nullptr;
 	bool IsNew = false;
 	u32 OutputCapacity = 1u << 20;
 	u32 Cursor = 0;

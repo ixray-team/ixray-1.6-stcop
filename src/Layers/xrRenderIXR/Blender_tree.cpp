@@ -51,7 +51,8 @@ void	CBlender_Tree::Compile	(CBlender_Compile& C)
 	IBlender::Compile	(C);
 
 	u32							tree_aref		= 200;
-	if (oNotAnTree.value)		tree_aref		= 0;
+	// What asks to blend is cut out as the foliage is: its blending is dropped
+	if (oNotAnTree.value && !oBlend.value)	tree_aref = 0;
 
 	switch (C.iElement)
 	{

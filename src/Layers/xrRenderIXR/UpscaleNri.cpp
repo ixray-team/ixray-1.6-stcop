@@ -49,9 +49,6 @@ extern ENGINE_API float ps_render_scale;
 
 namespace
 {
-	constexpr u32 TextureCount = 5;
-	constexpr u32 KeptFrames = 4;
-
 	nri::CoreInterface Api;
 	nri::UpscalerInterface UpscalerApi;
 	nri::Upscaler* Handle = nullptr;
@@ -60,34 +57,7 @@ namespace
 	bool IsLoaded = false;
 	bool HasApi = false;
 
-	// What a dispatch has wrapped stays until the command list that names it has run
-	struct Kept
-	{
-		nri::Texture* Textures[TextureCount];
-		nri::Descriptor* Views[TextureCount];
-	};
-
-	Kept Frames[KeptFrames] = {};
-	u32 FrameIndex = 0;
 	bool IsHistoryLost = false;
-
-	void Release(Kept& Item)
-	{
-		for (u32 Index = 0; Index < TextureCount; ++Index)
-		{
-			if (Item.Views[Index])
-			{
-				Api.DestroyDescriptor(Item.Views[Index]);
-			}
-
-			if (Item.Textures[Index])
-			{
-				Api.DestroyTexture(Item.Textures[Index]);
-			}
-		}
-
-		Item = {};
-	}
 
 	// r_scale: native, quality, balanced, performance, ultra performance; custom takes the nearest
 	u32 QualityPreset()
@@ -181,12 +151,7 @@ bool UpscaleNri::IsWanted()
 
 bool UpscaleNri::IsSupported(u32 Mode)
 {
-	if (GRHI->APILevel != ERHI_API_LAYER::D3D12)
-	{
-		return Mode == 3;
-	}
-
-	return GRHI->Nri && GRHI->Nri->Device && LoadApi(*GRHI->Nri->Device) && UpscalerApi.IsUpscalerSupported(*GRHI->Nri->Device, Types[Mode - 2]);
+	return GRHI->APILevel == ERHI_API_LAYER::D3D12 && GRHI->Nri && GRHI->Nri->Device && LoadApi(*GRHI->Nri->Device) && UpscalerApi.IsUpscalerSupported(*GRHI->Nri->Device, Types[Mode - 2]);
 }
 
 bool UpscaleNri::Sync(u32 Width, u32 Height)
@@ -241,46 +206,20 @@ bool UpscaleNri::Draw(const Frame& Frame)
 		return false;
 	}
 
-	IRHISurface* Reads[4] = { Frame.Colour, Frame.Motion, Frame.Depth, Frame.Reactive };
-	IRHIRenderTargetView* Targets[1] = { Frame.Output };
-	nri::CommandBuffer& Commands = *BeginNriCommands(Reads, 4, Targets, 1, nullptr);
-
-	Kept& Item = Frames[FrameIndex++ % KeptFrames];
-	Release(Item);
-	IRHISurface* Surfaces[TextureCount] = { Frame.Output->GetSurface(), Frame.Colour, Frame.Motion, Frame.Depth, Frame.Reactive };
-
-	for (u32 Index = 0; Index < TextureCount; ++Index)
-	{
-		Item.Textures[Index] = WrapNriSurface(Surfaces[Index]);
-		nri::TextureViewDesc View = {};
-		View.texture = Item.Textures[Index];
-		View.type = Index == 0 ? nri::TextureView::STORAGE_TEXTURE : nri::TextureView::TEXTURE;
-		View.mipNum = 1;
-		View.layerNum = 1;
-		Api.CreateTextureView(View, Item.Views[Index]);
-	}
-
-	// The old backend hands the output over as drawn into, and takes it back so
-	nri::TextureBarrierDesc Barrier = {};
-	Barrier.texture = Item.Textures[0];
-	Barrier.before = { nri::AccessBits::COLOR_ATTACHMENT, nri::Layout::COLOR_ATTACHMENT, nri::StageBits::COLOR_ATTACHMENT };
-	Barrier.after = { nri::AccessBits::SHADER_RESOURCE_STORAGE, nri::Layout::SHADER_RESOURCE_STORAGE, nri::StageBits::COMPUTE_SHADER };
-	Barrier.mipNum = nri::REMAINING;
-	Barrier.layerNum = nri::REMAINING;
-	nri::BarrierDesc Barriers = {};
-	Barriers.textures = &Barrier;
-	Barriers.textureNum = 1;
-	Api.CmdBarrier(Commands, Barriers);
+	NriTarget* const Output = Frame.Output->GetSurface()->Owner;
+	const NriUse Uses[5] = { { Output, ENriUse::Storage }, { Frame.Colour->Owner, ENriUse::Read }, { Frame.Motion->Owner, ENriUse::Read }, { Frame.Depth->Owner, ENriUse::Read }, { Frame.Reactive->Owner, ENriUse::Read } };
+	nri::CommandBuffer& Commands = *BeginNriCommands(Uses, 5);
+	const auto Read = [](IRHISurface* Surface) { return nri::UpscalerResource{ &Surface->Owner->Texture, NriRead(*Surface) }; };
 
 	nri::DispatchUpscaleDesc Desc = {};
-	Desc.output = { Item.Textures[0], Item.Views[0] };
-	Desc.input = { Item.Textures[1], Item.Views[1] };
-	Desc.guides.upscaler.mv = { Item.Textures[2], Item.Views[2] };
-	Desc.guides.upscaler.depth = { Item.Textures[3], Item.Views[3] };
+	Desc.output = { &Output->Texture, Output->View(NriTarget::EView::Storage) };
+	Desc.input = Read(Frame.Colour);
+	Desc.guides.upscaler.mv = Read(Frame.Motion);
+	Desc.guides.upscaler.depth = Read(Frame.Depth);
 
 	if (Key[0] != 4)
 	{
-		Desc.guides.upscaler.reactive = { Item.Textures[4], Item.Views[4] };
+		Desc.guides.upscaler.reactive = Read(Frame.Reactive);
 	}
 
 	if (Key[0] == 3)
@@ -301,8 +240,6 @@ bool UpscaleNri::Draw(const Frame& Frame)
 	IsHistoryLost = false;
 	UpscalerApi.CmdDispatchUpscale(Commands, *Handle, Desc);
 
-	std::swap(Barrier.before, Barrier.after);
-	Api.CmdBarrier(Commands, Barriers);
 	EndNriCommands(&Commands);
 	return true;
 }
@@ -315,13 +252,7 @@ void UpscaleNri::ReleaseFrames()
 	}
 
 	// The frames still on their way to the screen name the upscaler and what it was given
-	GRHI->DevicePtr->Flush();
-
-	for (Kept& Item : Frames)
-	{
-		Release(Item);
-	}
-
+	GRHI->Flush();
 	IsHistoryLost = true;
 }
 

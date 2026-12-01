@@ -277,11 +277,6 @@ void xrDebug::gather_info(const char* expression, const char* description, const
 		CaptureCurrentStackTrace(buffer, buffer_base, assertion_info_size, endline, false);
 
 		xrLogger::FlushLog();
-
-		if (!ignore_error_window && !IsDebuggerPresent())
-		{
-			os_clipboard::copy_to_clipboard(assertion_info);
-		}
 	}
 }
 
@@ -327,10 +322,8 @@ void xrDebug::backend	(const char *expression, const char *description, const ch
 	}
 	else
 	{
-		static std::string LastError = "";
-		LastError = assertion_info;
-
-		g_pEventManager->Event.Defer("KERNEL:assert", (size_t)&LastError, (size_t)&ignore_always);
+		// Shown once the primary thread gets to it: the text goes with the event, which frees it
+		g_pEventManager->Event.Defer("KERNEL:assert", (size_t)new std::string(assertion_info), (size_t)&ignore_always);
 
 		if (IsDebuggerPresent() && (!SilentErrorMode || Core.ParamsData.test(ECoreParams::no_silent_errors)))
 		{
@@ -346,6 +339,12 @@ void xrDebug::show_dialog(const std::string& message, bool& ignore_always)
 	if (SilentErrorMode)
 	{
 		return;
+	}
+
+	// Not where the error is raised: SDL's clipboard is the primary thread's, and a worker's copy ran into its update
+	if (!ignore_error_window && !IsDebuggerPresent())
+	{
+		os_clipboard::copy_to_clipboard(message.c_str());
 	}
 
 	if (!ignore_error_window && handler)
@@ -501,7 +500,8 @@ void __cdecl xrDebug::fatal(const char *file, int line, const char *function, co
 	vsprintf	(buffer,F,p);
 	va_end		(p);
 
-	bool		ignore_always = true;
+	// Written by the dialog, which another thread shows later
+	static bool ignore_always = true;
 
 	backend		("fatal error","<no expression>",buffer,nullptr,file,line,function,ignore_always);
 }

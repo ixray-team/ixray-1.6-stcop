@@ -60,5 +60,4 @@ private:
 	GfxCmdList& Cmd;
 	IRHIRenderTargetView* OuterColor[4] = {};
 	IRHIDepthStencilView* OuterDepth = nullptr;
-	bool IsApplied = true;
 };

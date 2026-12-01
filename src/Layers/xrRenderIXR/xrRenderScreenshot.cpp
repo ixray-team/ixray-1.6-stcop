@@ -21,13 +21,9 @@ void CRender::ScreenshotAsyncEnd(CMemoryWriter& memory_writer)
 
 	u32 Width = 0;
 	u32 Height = 0;
-	u32 RowPitch = 0;
+	xr_vector<u8> Buffer;
 
-	u32 MaxSize = 4096 * 4096 * 4;
-	xr_unique_ptr<u8[]> Buffer(new u8[MaxSize]);
-
-	bool Ok = GRHI->DevicePtr->ReadRenderTargetPixels(Rtv, Buffer.get(), MaxSize, Width, Height, RowPitch);
-	if (!Ok)
+	if (!NriPixels::Read(Rtv, Buffer, Width, Height))
 	{
 		return;
 	}
@@ -44,7 +40,7 @@ void CRender::ScreenshotAsyncEnd(CMemoryWriter& memory_writer)
 	// Convert BGRA -> RGBA (swap B and R) and ensure alpha 0xFF
 	for (u32 Y = Top; Y < Top + AreaHeight; ++Y)
 	{
-		u8* RowPtr = Buffer.get() + (size_t)Y * RowPitch + size_t(Left) * 4;
+		u8* RowPtr = Buffer.data() + (size_t(Y) * Width + Left) * 4;
 		for (u32 X = 0; X < AreaWidth; ++X)
 		{
 			u8* Pixel = RowPtr + X * 4;

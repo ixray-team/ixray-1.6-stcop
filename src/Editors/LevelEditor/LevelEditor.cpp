@@ -238,7 +238,7 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, char* pCmdLin
 			case SDL_EVENT_WINDOW_RESIZED:
 			{
 				SDL_WindowID MainWndID = SDL_GetWindowID(g_AppInfo.Window);
-				if (EContext.UI && REDevice && Event.window.windowID == MainWndID)
+				if (EContext.UI && GRHI && Event.window.windowID == MainWndID)
 				{
 					if (Event.window.data1 != DevicePtr->Width || Event.window.data2 != DevicePtr->Height)
 					{

@@ -8,15 +8,14 @@ public:
 	void Destroy();
 	void SetMaxAnisotropy(u32 MaxAniso);
 	void SetMipLodBias(float Bias);
-	RHIObject* GetState(u32 Register) const { return States[ActiveSet][Register]; }
+	const RHISampleDesc& GetDesc(u32 Register) const { return Descs[Register]; }
 
 private:
-	void CreateSet(u32 Set);
-	void Bind() const;
+	void Describe();
 
-	RHIObject* States[2][16] = {};
+	RHISampleDesc Descs[16] = {};
 	u32 MaxAnisotropy = 1;
-	u32 ActiveSet = 0;
+	bool IsCreated = false;
 	float MipLodBias = 0.0f;
 };
 

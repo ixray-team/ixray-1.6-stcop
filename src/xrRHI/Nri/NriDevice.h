@@ -62,7 +62,6 @@ struct RHISwapChainDesc;
 
 // Owns the graphics device, the queue and the frame: the frame's command buffers, its one fence and every submit.
 // On D3D12 the frame's submit and present run on the submit thread; the rest of the queue's work waits for it to be idle.
-// The native backends borrow the device, the queue and the frame's command buffer until they are ported.
 class RHI_API NriDevice
 {
 public:
@@ -83,8 +82,8 @@ public:
 	// queued as Desc says. Made again for another size: no window means the one it had
 	void CreateSwapChain(void* Window, const RHISwapChainDesc& Desc, u32 Textures);
 	void DestroySwapChain();
-	// The native texture of a back buffer, borrowed
-	void* SwapChainTexture(u32 Index) const;
+	nri::Texture& SwapChainTexture(u32 Index) const;
+	u32 SwapChainTextures() const { return TextureCount; }
 	// The back buffer the frame being recorded draws into: the flip model gives them in turn, one a present
 	u32 AcquireTexture() const;
 
@@ -99,8 +98,6 @@ public:
 
 	// The frame's command buffer, begun: another follows it once it is chained or handed to the queue
 	nri::CommandBuffer& FrameCommands();
-	// The old D3D12 backend records into the frame's command buffer: OnClose is called before that buffer is closed
-	void Borrow(void (*OnClose)(void*), void* Owner);
 	// Buffers recorded elsewhere follow what the frame recorded so far, in this order, in the frame's submit
 	void Chain(nri::CommandBuffer* const* Buffers, u32 Count);
 	// What is recorded goes to the queue now, without the frame's signal: for a submitter of its own that runs after it
@@ -138,6 +135,15 @@ public:
 	// Null until the GPU has run the copy, never waiting for it; valid until the ticket is released
 	const void* ReadbackData(u32 Ticket);
 	void ReleaseReadback(u32 Ticket);
+	// The same, after everything recorded is submitted and the GPU has run it
+	const void* WaitReadback(u32 Ticket);
+
+	// Commands in the frame's order: the frame's command buffer, on D3D11 one that runs when it is given back
+	nri::CommandBuffer& Record();
+	void Give(nri::CommandBuffer& Commands);
+	// An annotation over what is recorded until it ends, whatever command buffers that takes
+	nri::CommandBuffer& BeginEvent(const char* Name);
+	void EndEvent(nri::CommandBuffer& Commands);
 
 	nri::Device* Device = nullptr;
 	nri::Queue* Queue = nullptr;
@@ -184,13 +190,12 @@ private:
 	bool HasPresented = false;
 	NriSubmitThread Submitter;
 
-	void (*CloseBorrowed)(void*) = nullptr;
-	void* Borrower = nullptr;
-
 	mutable xrCriticalSection Lock;
 	nri::Fence* SubmitFence = nullptr;
 	std::atomic<u64> Recording = 1;
 	nri::CommandBuffer* Open = nullptr;
+	nri::CommandBuffer* Replay = nullptr;
+	xr_vector<const char*> Events;
 	xr_vector<nri::CommandBuffer*> Chained;
 	xr_vector<RetiredObject> Retired;
 	xr_vector<CommandSlot> CommandRing;

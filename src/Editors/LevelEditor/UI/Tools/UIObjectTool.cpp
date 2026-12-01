@@ -383,7 +383,7 @@ void UIObjectTool::DrawObjectsList()
 		{
 			//if (ImGui::BeginChild("Props"))
 			{
-				ImGui::Image(RealTexture ? RealTexture->get_SRView()->GetRawSRV() : (m_TextureNull->get_SRView()->GetRawSRV()), ImVec2(128, 128));
+				ImGui::Image(RealTexture ? RealTexture->GetImage() : (m_TextureNull->GetImage()), ImVec2(128, 128));
 				ImGui::SameLine();
 				ImGui::BeginChild("##EGIProps", { 0, 128 });
 				m_Props->Draw();

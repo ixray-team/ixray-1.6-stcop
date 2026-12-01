@@ -22,12 +22,10 @@ struct IRender_Mesh
 	ref_geom					rm_geom;
 
 	// verts
-	IRHIBuffer* p_rm_Vertices;
 	u32							vBase;
 	u32							vCount;
 
 	// indices
-	IRHIBuffer* p_rm_Indices;
 	u32							iBase;
 	u32							iCount;
 	u32							dwPrimitives;
@@ -35,7 +33,7 @@ struct IRender_Mesh
 	GeometryAlloc				Alloc = {};
 	u32							LevelMesh = u32(-1);	// of CRender::LevelMeshes: its vertices are the level's, in the heap only once something draws them from it
 
-	IRender_Mesh				()				{ p_rm_Vertices=nullptr; p_rm_Indices=nullptr;						}
+	IRender_Mesh() = default;
 	void						SetPulled		(const GeometryAlloc& Block);
 	virtual ~IRender_Mesh		();
 private:

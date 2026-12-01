@@ -30,54 +30,18 @@ bool CEditorInstanceBatcher::IsShaderSupported(Shader* S)
 	return true;
 }
 
-bool CEditorInstanceBatcher::CreateBuffer()
-{
-	if (SRV)
-	{
-		return true;
-	}
-
-	RHIBufferDesc Desc{};
-	Desc.Usage = ERHI_USAGE::USAGE_DYNAMIC;
-	Desc.Type = ERHI_BUFFER_TYPE::STRUCTURED;
-	Desc.CPUAccessFlags = ERHI_CPU_ACCESS_FLAG::ERHI_CPU_ACCESS_FLAG_WRITE;
-	Desc.StructureByteStride = sizeof(SInstance);
-	Desc.Size = BufferCapacity * sizeof(SInstance);
-
-	Buffer = GRHI->CreateBuffer(Desc, nullptr);
-	if (!Buffer)
-	{
-		return false;
-	}
-
-	RHIShaderResourceViewDesc SrvDesc{};
-	SrvDesc.Format = ERHI_FORMAT::UNKNOWN;
-	SrvDesc.ElementWidth = BufferCapacity;
-	SRV = GRHI->CreateShaderResourceView(Buffer, &SrvDesc);
-	if (!SRV)
-	{
-		_RELEASE(Buffer);
-		return false;
-	}
-
-	return true;
-}
-
 void CEditorInstanceBatcher::OnDeviceDestroy()
 {
 	Items.clear();
 	Instances.clear();
 	Active = false;
-
-	_RELEASE(SRV);
-	_RELEASE(Buffer);
 }
 
 void CEditorInstanceBatcher::Begin()
 {
 	Items.clear();
 	Instances.clear();
-	Active = Enabled && CreateBuffer();
+	Active = Enabled;
 }
 
 void CEditorInstanceBatcher::End()
@@ -118,20 +82,14 @@ void CEditorInstanceBatcher::Flush(GfxCmdList& Cmd)
 	{
 		const u32 ChunkEnd = std::min(ChunkStart + BufferCapacity, ItemCount);
 
-		RHIMappedSubresource Mapped{};
-		if (!Buffer->Map(ERHI_BUFFER_MAP::WRITE_DISCARD, 0, &Mapped))
-		{
-			return;
-		}
+		Sorted.resize(ChunkEnd - ChunkStart);
 
-		SInstance* Dst = static_cast<SInstance*>(Mapped.pData);
 		for (u32 It = ChunkStart; It < ChunkEnd; ++It)
 		{
-			Dst[It - ChunkStart] = Instances[Items[It].InstanceID];
+			Sorted[It - ChunkStart] = Instances[Items[It].InstanceID];
 		}
 
-		Buffer->Unmap();
-
+		View = RImplementation.NriPasses.StreamRecords(Sorted.data(), u32(Sorted.size() * sizeof(SInstance)), sizeof(SInstance));
 		u32 RunStart = ChunkStart;
 		while (RunStart < ChunkEnd)
 		{
@@ -162,7 +120,7 @@ void CEditorInstanceBatcher::DrawRun(GfxCmdList& Cmd, const SItem& First, u32 Of
 		Cmd.SetPass(S, PassID);
 		Cmd.Constants.Write<CBEditor>().editor_instance_params.set(float(Offset), 0.0f, 0.0f, 0.0f);
 
-		Cmd.SetResource(ERHI_SHADER_TYPE::VS, S->E[0]->passes[PassID]->vs->editor_instance_slot, SRV);
+		Cmd.SetResource(ERHI_SHADER_TYPE::VS, S->E[0]->passes[PassID]->vs->editor_instance_slot, View);
 		EDevice->SetRS(D3DRS_FILLMODE, GEditorDraw.FillMode);
 
 		Cmd.SetGeometry(First.GeomPtr);

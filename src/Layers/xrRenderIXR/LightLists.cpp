@@ -54,51 +54,19 @@ namespace
 			C.r_End();
 		}
 	};
-
-	IRHIShaderResourceView* MakeRecords(IRHIBuffer*& Buffer, u32 Stride, u32 Count)
-	{
-		RHIBufferDesc Desc{};
-		Desc.Usage = ERHI_USAGE::USAGE_DYNAMIC;
-		Desc.Type = ERHI_BUFFER_TYPE::STRUCTURED;
-		Desc.CPUAccessFlags = ERHI_CPU_ACCESS_FLAG::ERHI_CPU_ACCESS_FLAG_WRITE;
-		Desc.StructureByteStride = Stride;
-		Desc.Size = Stride * Count;
-		Buffer = GRHI->CreateBuffer(Desc, nullptr);
-
-		RHIShaderResourceViewDesc View{};
-		View.Format = ERHI_FORMAT::UNKNOWN;
-		View.ElementWidth = Count;
-		return GRHI->CreateShaderResourceView(Buffer, &View);
-	}
 }
 
 void CRender::CreateForwardLists()
 {
-	// The targets are made anew on a reset, the buffers are not
 	if (!Target->s_light_tiles)
 	{
 		CBlenderLightTiles Blender;
 		Target->s_light_tiles.create(&Blender, "r2\\light_tiles");
 	}
-
-	if (ForwardLightBuffer)
-	{
-		return;
-	}
-
-	// The tiles' pass reads the lights beside the decals: the record of none, the frame's lights are SurfaceLights
-	ForwardLightView = MakeRecords(ForwardLightBuffer, sizeof(Hlsl::SceneLight), SCENE_LIGHTS + 1);
-	ForwardDecalView = MakeRecords(ForwardDecalBuffer, sizeof(Hlsl::SceneDecal), SCENE_DECALS + 1);
-
-	RHIMappedSubresource Mapped;
-	R_ASSERT(ForwardLightBuffer->Map(ERHI_BUFFER_MAP::WRITE_DISCARD, 0, &Mapped));
-	*static_cast<Hlsl::SceneLight*>(Mapped.pData) = {};
-	ForwardLightBuffer->Unmap();
 }
 
 // The tiles of both lists from the records as they are uploaded now. The decals are known before the lights: the
-// pass runs for them first, with the lights of the frame before, and again once this frame's lights are in. The old
-// backend's records are streams of its upload ring on D3D12: NRI reads its own copies
+// pass runs for them first, with the lights of the frame before, and again once this frame's lights are in.
 void CRender::DispatchLightTiles(GfxCmdList& Cmd, nri::Descriptor* DecalRecords)
 {
 	const u32 TilesX = (Target->rt_Generic_0->dwWidth + SCENE_LIGHT_TILE - 1) / SCENE_LIGHT_TILE;

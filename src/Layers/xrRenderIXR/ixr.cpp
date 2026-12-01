@@ -86,14 +86,7 @@ void CRender::ApplyPresetOptions()
 	o.distortion = o.distortion_enabled;
 	o.disasm = Core.ParamsData.test(ECoreParams::disasm);
 
-	// The frame keeps the cube of what is around the eye for the rays its screen misses
-	o.offscreen_reflecitons = !!ps_r2_ls_flags_ext.test(R4FLAG_OFFSCREEN_REFLECTIONS);
-
-	// Puddles in the terrain shader, with the rest of the wetness feature off
-	o.RainPuddles = !!ps_r2_ls_flags_ext.test(R4FLAG_RAIN_PUDDLES);
-	UpdateRainPuddleMode();
-	o.GtaoHq = ps_r2_ls_flags_ext.test(R4FLAG_GTAO_HQ);
-	o.SslrHq = ps_r2_ls_flags_ext.test(R4FLAG_SSLR_HQ);
+	ApplyTargetOptions();
 
 	o.dx11_disable_motion_vectors = MotionVectorsDisabled();
 	o.DofCompiled = g_RenderFeatures.DepthOfField && (ps_r2_ls_flags.test(R2FLAG_DOF) || (g_pGamePersistent && (g_pGamePersistent->IsDofForced() || g_pGamePersistent->IsDofCameraForced())));
@@ -179,10 +172,12 @@ void CRender::destroy()
 		FreeQueued();
 	}
 
+	SettingsWarmup.Stop();
+	IdleWarmup.Stop();
 	Device.seqAppStart.Remove(&dxRenderDeviceRender::Instance().Resources->Manifest);
 	dxRenderDeviceRender::Instance().Resources->Manifest.Save();
-	GRHI->DevicePtr->SaveLearnedPipelines();
 	dxRenderDeviceRender::Instance().Resources->ReleaseKeptStages();
+	ReleaseMadeShaders();
 	NriPasses.Destroy();
 	Dynamic.Destroy();
 	Device.PaceFrame = nullptr;
@@ -198,21 +193,10 @@ void CRender::destroy()
 	PuddleGeom = nullptr;
 
 	m_bMakeAsyncSS = false;
-	_RELEASE(SurfaceLightView);
-	_RELEASE(SurfaceLightBuffer);
-	_RELEASE(ForwardLightView);
-	_RELEASE(ForwardLightBuffer);
-	_RELEASE(ForwardDecalView);
-	_RELEASE(ForwardDecalBuffer);
 
-	for (u32 Layer = 0; Layer < DecalLayers; ++Layer)
-	{
-		_RELEASE(DecalLayerTarget[Layer]);
-		DecalLayerTexture[Layer] = nullptr;
-	}
-
-	_RELEASE(DecalArrayView);
-	_RELEASE(DecalArray);
+	std::fill(std::begin(DecalLayerTexture), std::end(DecalLayerTexture), shared_str());
+	DecalArray = nullptr;
+	DecalShader = nullptr;
 	GraphMain.PortalTraverser.destroy();
 
 	xr_delete(Target);
@@ -257,9 +241,9 @@ void CRender::BeginGraphCollect()
 	// The collected graphs hold shader pointers: recompile only before collecting.
 	if (!Device.IsEditorMode())
 	{
-		SyncMotionVectors();
 		SyncDof();
 		SyncShadingQuality();
+		WarmOtherSettings();
 	}
 	GraphJobs.clear();
 	GraphJobsDone.store(0, std::memory_order_relaxed);
@@ -314,7 +298,19 @@ void CRender::reset_begin() {
 	RenderThread::WaitIdle();
 	// The pre-render stage runs in parallel with FrameMove, where a reset can start
 	Device.PreRenderThread.Wait();
-	// Its pipelines and wrappers refer to targets that are about to be recreated
+	SettingsWarmup.Stop();
+	ReleaseTargets();
+
+	// A restart takes the settings it applies at once: the menu sets them and restarts in the same frame
+	IsSettingsForced = true;
+	HasUpscaler |= g_RenderFeatures.Upscaling;
+	ApplyVideoSettings();
+	ApplyTargetOptions();
+}
+
+void CRender::ReleaseTargets()
+{
+	// Its sets refer to targets that are about to be recreated
 	NriPasses.Destroy();
 	UpscaleNri::ReleaseFrames();
 	ResetSunShadowCache();
@@ -327,14 +323,6 @@ void CRender::reset_begin() {
 	// The grass outlives a reset: the scene's tables name its models' geometry and shaders, and nothing of it is
 	// made of the targets
 	xr_delete(Target);
-
-	// A restart takes the settings it applies at once: the menu sets them and restarts in the same frame
-	ApplyVideoSettings();
-	o.offscreen_reflecitons = !!ps_r2_ls_flags_ext.test(R4FLAG_OFFSCREEN_REFLECTIONS);
-	o.RainPuddles = !!ps_r2_ls_flags_ext.test(R4FLAG_RAIN_PUDDLES);
-	UpdateRainPuddleMode();
-	o.GtaoHq = ps_r2_ls_flags_ext.test(R4FLAG_GTAO_HQ);
-	o.SslrHq = ps_r2_ls_flags_ext.test(R4FLAG_SSLR_HQ);
 }
 
 void CRender::reset_end()
@@ -349,6 +337,16 @@ void CRender::reset_end()
 		RainPuddleWater.Destroy();
 	}
 
+	MakeTargets();
+
+	if (GraphMain.b_loaded && SceneKeyApplied != SceneKey() && !Device.IsEditorMode())
+	{
+		RemakeScene();
+	}
+}
+
+void CRender::MakeTargets()
+{
 	Target = new CRenderTarget();
 
 	if (L_Glows)
@@ -400,7 +398,6 @@ void CRender::FrameSync()
 	if ((Device.dwFrame & 511) == 511)
 	{
 		dxRenderDeviceRender::Instance().Resources->Manifest.Save();
-		GRHI->DevicePtr->SaveLearnedPipelines();
 	}
 }
 
@@ -598,43 +595,6 @@ bool CRender::IsEditorInstancing() const
 	return g_EditorInstancing;
 }
 
-namespace
-{
-	u32 DefinesCRC(const ShaderExternalMap& Defines)
-	{
-		xr_vector<xr_string> Parts;
-		Parts.reserve(Defines.size());
-		for (const auto& [Name, Value] : Defines)
-		{
-			Parts.push_back(Name + Value);
-		}
-		std::sort(Parts.begin(), Parts.end());
-		u32 CRC = 0xffffffff;
-		for (const xr_string& Part : Parts)
-		{
-			CRC = crc32(Part.data(), Part.size(), CRC);
-		}
-		return CRC;
-	}
-}
-
-xr_string CRender::getShaderParams(const ShaderExternalMap& Defines) const
-{
-	string32 Text;
-	xr_sprintf(Text, "_%08x", DefinesCRC(GetShaderDefines(Defines)));
-	return Text;
-}
-
-xr_string CRender::getShaderParamsDebug(const ShaderExternalMap& Defines) const
-{
-	xr_string Params;
-	for (const auto& [Name, Value] : GetShaderDefines(Defines))
-	{
-		Params += Name + (Value.empty() ? "" : "_" + Value) + ",";
-	}
-	return Params;
-}
-
 // The cube of what is around the eye is drawn and read while the frame traces reflections
 bool CRender::HasReflectionCube() const
 {
@@ -665,566 +625,9 @@ bool CRender::MotionVectorsDisabled() const
 	return true;
 }
 
-void CRender::SyncMotionVectors()
-{
-	if (o.dx11_disable_motion_vectors == MotionVectorsDisabled())
-		return;
-
-	o.dx11_disable_motion_vectors = !o.dx11_disable_motion_vectors;
-	dxRenderDeviceRender::Instance().Resources->RecompileShaders();
-}
-
 void CRender::SyncDof()
 {
 	o.DofCompiled = g_RenderFeatures.DepthOfField && (ps_r2_ls_flags.test(R2FLAG_DOF) || (g_pGamePersistent && (g_pGamePersistent->IsDofForced() || g_pGamePersistent->IsDofCameraForced())));
-}
-
-void CRender::SetShaderCacheBypass(bool bypass)
-{
-	m_shaderCacheBypass = bypass;
-}
-
-template <typename T>
-static HRESULT create_shader(
-		const char* const pTarget,
-		u32 const* buffer,
-		u32	const buffer_size,
-		const char* const file_name,
-		T*& result,
-		bool const disasm
-) {
-	if (RImplementation.ShaderCacheBypassed() && result->sh)
-	{
-		return SUCCEEDED(GRHI->ReplaceShader(result->sh, buffer, buffer_size)) ? S_OK : E_FAIL;
-	}
-	result->sh = ShaderTypeTraits<T>::CreateHWShader(buffer, buffer_size);
-	(void)pTarget;
-	(void)file_name;
-	(void)disasm;
-	return result->sh ? S_OK : E_FAIL;
-}
-
-struct ShaderSlots
-{
-	u64 Reads = 0;
-	u64 Flat = 0;
-	u64 Buffers = 0;
-	u32 Writes = 0;
-	u32 Storage = 0;
-	ESlotKind Kinds[64] = {};
-};
-
-static ShaderSlots ReflectSlots(u32 const* buffer, u32 buffer_size)
-{
-	using EType = ERHI_SHADER_RESOURCE_TYPE;
-	using enum ESlotKind;
-	// By ERHI_SRV_DIMENSION
-	static constexpr ESlotKind TextureKinds[] = { Other, Other, Other, Other, Flat, Array, Other, Other, Volume, Cube, CubeArray, Other };
-	ShaderSlots Slots;
-	RHIShaderReflection reflection;
-
-	if (FAILED(GRHI->ReflectShader(buffer, buffer_size, reflection)))
-	{
-		return Slots;
-	}
-
-	for (const RHIShaderResourceDesc& Resource : reflection.Resources)
-	{
-		const EType Type = Resource.Type;
-		const bool IsBuffer = Type == EType::STRUCTURED || Type == EType::BYTEADDRESS;
-		const bool IsRead = IsBuffer || Type == EType::TEXTURE || Type == EType::TBUFFER;
-		const bool IsWrite = Type == EType::UAV_RWTYPED || Type == EType::UAV_RWSTRUCTURED || Type == EType::UAV_RWBYTEADDRESS;
-		const bool IsFlat = Type == EType::TEXTURE && Resource.Dimension == ERHI_SRV_DIMENSION::TEXTURE2D;
-		const bool IsStorage = Type == EType::UAV_RWTYPED && Resource.Dimension == ERHI_SRV_DIMENSION::TEXTURE2D;
-		const u32 Dimension = u32(Resource.Dimension);
-		const ESlotKind Kind = Type == EType::STRUCTURED ? Structured : Type == EType::TEXTURE && Dimension < std::size(TextureKinds) ? TextureKinds[Dimension] : Other;
-
-		for (u32 Slot = Resource.BindPoint; Slot < Resource.BindPoint + Resource.BindCount && Slot < 64; ++Slot)
-		{
-			const u64 Bit = 1ull << Slot;
-			Slots.Kinds[Slot] = IsRead ? Kind : Slots.Kinds[Slot];
-			Slots.Reads |= IsRead ? Bit : 0;
-			Slots.Flat |= IsFlat ? Bit : 0;
-			Slots.Buffers |= IsBuffer ? Bit : 0;
-			Slots.Writes |= IsWrite ? u32(Bit) : 0;
-			Slots.Storage |= IsStorage ? u32(Bit) : 0;
-		}
-	}
-
-	return Slots;
-}
-
-static HRESULT create_shader(
-		const char* const pTarget,
-		u32 const* buffer,
-		u32	const buffer_size,
-		const char* const file_name,
-		void*& result,
-		bool const disasm
-) {
-	HRESULT		_result = E_FAIL;
-	if(pTarget[0] == 'p') {
-		SPS* sps_result = (SPS*)result;
-		_result = RImplementation.ShaderCacheBypassed() && sps_result->ps ?
-			GRHI->ReplaceShader(sps_result->ps, buffer, buffer_size) :
-			GRHI->CreateShader(buffer, buffer_size, ERHI_SHADER_TYPE::PS, &sps_result->ps);
-		if(!SUCCEEDED(_result)) {
-			Msg("! PS: %s", file_name);
-			Msg("! CreatePixelShader hr == 0x%08x", _result);
-			return		E_FAIL;
-		}
-
-		const ShaderSlots Slots = ReflectSlots(buffer, buffer_size);
-		sps_result->Texture2DSlots = Slots.Flat;
-		sps_result->ReadSlots = Slots.Reads;
-		std::copy(std::begin(Slots.Kinds), std::end(Slots.Kinds), sps_result->Kinds);
-		_result = S_OK;
-	}
-	else if(pTarget[0] == 'v') {
-		SVS* svs_result = (SVS*)result;
-		_result = RImplementation.ShaderCacheBypassed() && svs_result->vs ?
-			GRHI->ReplaceShader(svs_result->vs, buffer, buffer_size) :
-			GRHI->CreateShader(buffer, buffer_size, ERHI_SHADER_TYPE::VS, &svs_result->vs);
-
-		if(!SUCCEEDED(_result)) {
-			Msg("! VS: %s", file_name);
-			Msg("! CreatePixelShader hr == 0x%08x", _result);
-			return		E_FAIL;
-		}
-
-		_RELEASE(svs_result->Signature);
-		GRHI->GetInputSignature(buffer, buffer_size, &svs_result->Signature);
-
-		const ShaderSlots Slots = ReflectSlots(buffer, buffer_size);
-		svs_result->ReadSlots = Slots.Reads;
-		svs_result->BufferSlots = Slots.Buffers;
-		std::copy(std::begin(Slots.Kinds), std::end(Slots.Kinds), svs_result->Kinds);
-
-		RHIShaderReflection reflection;
-		const bool Reflected = SUCCEEDED(GRHI->ReflectShader(buffer, buffer_size, reflection));
-		svs_result->Input = EVertexInput::None;
-		for (const RHIShaderInputDesc& Input : reflection.Inputs)
-		{
-			if (!Input.SystemValueType)
-			{
-				svs_result->Input = !xr_strcmp(Input.SemanticName, "DRAWID") ? EVertexInput::Pulled : EVertexInput::Legacy;
-				break;
-			}
-		}
-
-		// Rain binds its instance buffer in the game. Only the editors bind the other structured instance buffers
-		if (Reflected)
-		{
-			for (const RHIShaderResourceDesc& Resource : reflection.Resources)
-			{
-				if (Resource.Type != ERHI_SHADER_RESOURCE_TYPE::STRUCTURED)
-				{
-					continue;
-				}
-
-				if (!xr_strcmp(Resource.Name, "RainInstances"))
-				{
-					svs_result->RainInstanceSlot = Resource.BindPoint;
-				}
-				else if (Device.IsEditorMode() && !xr_strcmp(Resource.Name, "detail_buffer"))
-				{
-					svs_result->instance_buffer_slot = Resource.BindPoint;
-				}
-				else if (Device.IsEditorMode() && !xr_strcmp(Resource.Name, "editor_instances"))
-				{
-					svs_result->editor_instance_slot = Resource.BindPoint;
-				}
-			}
-		}
-		_result = S_OK;
-	}
-	else if(pTarget[0] == 'g') {
-		SGS* sgs_result = (SGS*)result;
-		_result = RImplementation.ShaderCacheBypassed() && sgs_result->gs ?
-			GRHI->ReplaceShader(sgs_result->gs, buffer, buffer_size) :
-			GRHI->CreateShader(buffer, buffer_size, ERHI_SHADER_TYPE::GS, &sgs_result->gs);
-		if(!SUCCEEDED(_result)) {
-			Msg("! GS: %s", file_name);
-			Msg("! CreateGeometryShaderhr == 0x%08x", _result);
-			return		E_FAIL;
-		}
-
-		_result = S_OK;
-	}
-	else if(pTarget[0] == 'c') {
-		SCS* scs_result = (SCS*)result;
-		_result = create_shader(pTarget, buffer, buffer_size, file_name, scs_result, disasm);
-		const ShaderSlots Slots = ReflectSlots(buffer, buffer_size);
-		scs_result->Texture2DSlots = Slots.Flat;
-		scs_result->ReadSlots = Slots.Reads;
-		scs_result->BufferSlots = Slots.Buffers;
-		scs_result->WriteSlots = Slots.Writes;
-		scs_result->StorageSlots = Slots.Storage;
-		std::copy(std::begin(Slots.Kinds), std::end(Slots.Kinds), scs_result->Kinds);
-	}
-	else if(pTarget[0] == 'h') {
-		_result = create_shader(pTarget, buffer, buffer_size, file_name, (SHS*&)result, disasm);
-	}
-	else if(pTarget[0] == 'd') {
-		_result = create_shader(pTarget, buffer, buffer_size, file_name, (SDS*&)result, disasm);
-	}
-	else {
-		NODEFAULT;
-	}
-
-	if (disasm) 
-	{
-		RHIBlob* disasm_ = 0;
-		GRHI->DisassembleShader(buffer, buffer_size, &disasm_);
-		string_path		dname;
-		xr_strconcat(dname, "disasm\\", file_name, ".", pTarget);
-		IWriter* W = FS.w_open("$logs$", dname);
-		W->w(disasm_->GetBufferPointer(), (u32)disasm_->GetBufferSize());
-		FS.w_close(W);
-		_RELEASE(disasm_);
-	}
-
-	return _result;
-}
-
-
-namespace ShaderSource
-{
-static xr_string_view ReadShaderCRCLine(IReader& Reader)
-{
-	const char* Data = static_cast<const char*>(Reader.pointer());
-	const size_t Available = size_t(Reader.elapsed());
-	size_t Length = 1;
-	while (Length < Available && Data[Length] != '\r' && Data[Length] != '\n')
-	{
-		++Length;
-	}
-	size_t Consumed = Length;
-	while (Consumed < Available && (Data[Consumed] == '\r' || Data[Consumed] == '\n'))
-	{
-		++Consumed;
-	}
-	Reader.advance(intptr_t(Consumed));
-	xr_string_view Line(Data, Length);
-	while (!Line.empty() && Line.front() != 0 && u8(Line.front()) <= u8(' '))
-	{
-		Line.remove_prefix(1);
-	}
-	while (Line.size() > 1 && u8(Line.back()) <= u8(' '))
-	{
-		Line.remove_suffix(1);
-	}
-	return Line;
-}
-}
-
-void GetShaderCRC(IReader* F, u32& final_crc, SStringVec& files)
-{
-	string_path pFileName = {};
-	string_path pFilePath = {};
-
-	while (!F->eof())
-	{
-		const xr_string_view Line = ShaderSource::ReadShaderCRCLine(*F);
-
-		if (Line.starts_with('#') &&
-			Line.substr(0, Line.find('\0')).find("#include") != xr_string_view::npos)
-		{
-			const xr_string IncludeLine(Line.data(), u32(Line.size()));
-			if (_GetItem(IncludeLine.c_str(), 1, pFileName, '"'))
-			{
-				if(std::find(files.begin(), files.end(), pFileName) == files.end())
-				{
-					RImplementation.ShaderPath(pFilePath, pFileName);
-
-					IReader* R = FS.r_open(_game_shaders_, pFilePath);
-					if (!R)
-						R = FS.r_open(_game_shaders_, pFileName);
-					VERIFY3(R, "include file not found", pFilePath);
-
-					files.push_back(pFileName);
-
-					if (!R)
-					{
-						continue;
-					}
-
-					GetShaderCRC(R, final_crc, files);
-					FS.r_close(R);
-				}
-			}
-		}
-
-		final_crc = crc32(Line.data(), Line.size(), final_crc);
-	}
-}
-
-// Addons made for the layout before shaders left d3d11\ keep their files there: such a file wins over the root's
-void CRender::ShaderPath(string_path& Out, const char* Name, const char* Extension)
-{
-	xr_strconcat(Out, "d3d11\\", Name, Extension);
-
-	if (!FS.exist(_game_shaders_, Out))
-	{
-		xr_strconcat(Out, Name, Extension);
-	}
-}
-
-class includer : public IRHIShaderInclude {
-public:
-	HRESULT Open(u32 IncludeType, const char* pFileName, const void* pParentData, const void** ppData, u32* pBytes) override
-	{
-		string_path pname;
-		RImplementation.ShaderPath(pname, pFileName);
-		IReader* R = FS.r_open(_game_shaders_, pname);
-		if(0 == R) {
-			// possibly in shared directory or somewhere else - open directly
-			R = FS.r_open(_game_shaders_, pFileName);
-		}
-		// An addon's shader names the engine's headers as they were before they moved into common\ (common.hlsli)
-		if (0 == R) {
-			xr_strconcat(pname, "common\\", pFileName);
-			R = FS.r_open(_game_shaders_, pname);
-			if(0 == R) {
-				return E_FAIL;
-			}
-		}
-
-		// duplicate and zero-terminate
-		u32 size = R->length();
-		u8* data = xr_alloc<u8>(size + 1);
-		CopyMemory(data, R->pointer(), size);
-		data[size] = 0;
-		FS.r_close(R);
-
-		*ppData = data;
-		*pBytes = size;
-		return	S_OK;
-	}
-
-	HRESULT Close(const void* pData) override
-	{
-		xr_free(pData);
-		return S_OK;
-	}
-};
-
-namespace
-{
-// What making shaders took since the last report, summed over the threads that made them
-std::atomic<u32> ShaderLoads{ 0 };
-std::atomic<u32> ShaderCompiles{ 0 };
-std::atomic<u64> ShaderSourceUs{ 0 };
-std::atomic<u64> ShaderCacheUs{ 0 };
-std::atomic<u64> ShaderCreateUs{ 0 };
-std::atomic<u64> ShaderCompileUs{ 0 };
-std::atomic<u64> ShaderCacheBytes{ 0 };
-
-u64 TakeUs(CTimer& Timer)
-{
-	const u64 Us = u64(Timer.GetElapsed_ms_f() * 1000.f);
-	Timer.Start();
-	return Us;
-}
-} // namespace
-
-void CRender::LogShaderTimes(const char* Stage)
-{
-	Msg("* shaders at %s: %u made, %u compiled; summed over threads: source checksum %llu ms, cache read %llu ms (%llu MB), create %llu ms, compile %llu ms", Stage, ShaderLoads.exchange(0), ShaderCompiles.exchange(0),
-		ShaderSourceUs.exchange(0) / 1000, ShaderCacheUs.exchange(0) / 1000, ShaderCacheBytes.exchange(0) >> 20, ShaderCreateUs.exchange(0) / 1000, ShaderCompileUs.exchange(0) / 1000);
-}
-
-HRESULT	CRender::shader_compile(
-	const char* name,
-	u32 const* pSrcData,
-	u32 SrcDataLen,
-	const char* pFunctionName,
-	const char* pTarget,
-	u32 Flags,
-	void*& result,
-	const ShaderExternalMap& Defines)
-{
-	PROF_EVENT("CRender::shader_compile");
-	PROF_EVENT_DYNAMIC(name);
-	ShaderExternalMap AllDefines = GetShaderDefines(Defines);
-	RHIShaderMacro defines[128];
-	u32 def_it = 0;
-	for (const auto& [Name, Value] : AllDefines)
-	{
-		VERIFY(def_it < std::size(defines) - 1);
-		defines[def_it++] = { Name.c_str(), Value.c_str() };
-	}
-	defines[def_it] = { nullptr, nullptr };
-
-	char ShaderTarget[] = "?s_5_0";
-	ShaderTarget[0] = pTarget[0];
-	pTarget = ShaderTarget;
-
-	HRESULT _result = E_FAIL;
-
-	char extension[3];
-	strncpy_s(extension, pTarget, 2);
-
-	string_path file_name;
-	{
-		string_path file;
-		xr_strcpy(file, "shaders_cache\\");
-		xr_strcat(file, _VER);
-		xr_strcat(file, GRHI->UsesDXIL(pTarget[0]) ? "\\dxil" : "\\d3d11");
-		xr_strcat(file, Core.ParamsData.test(ECoreParams::debug_shaders) ? "_debug\\" : "\\");
-		xr_strcat(file, name);
-		xr_strcat(file, ".");
-		xr_strcat(file, extension);
-		FS.update_path(file_name, "$app_data_root$", file);
-	}
-
-	u32 RealCodeCRC = u32(-1);
-	SStringVec crc_file_list;
-	CTimer Stage;
-	Stage.Start();
-	++ShaderLoads;
-
-	IReader R = IReader((char*)pSrcData, SrcDataLen);
-	GetShaderCRC(&R, RealCodeCRC, crc_file_list);
-
-	const u32 options_crc = DefinesCRC(AllDefines);
-	ShaderSourceUs += TakeUs(Stage);
-
-	Flags |= RHI_SHADER_OPTIMIZATION_LEVEL3;
-	Flags |= RHI_SHADER_DEBUG | RHI_SHADER_DEBUG_NAME_FOR_SOURCE;
-
-	xr_resource_uniq* inShader = (xr_resource_uniq*)result;
-
-	if(!m_shaderCacheBypass && FS.exist(file_name) && ps_r__common_flags.test(RFLAG_USE_CACHE)) 
-	{
-#ifdef DEBUG
-		Msg("compilied shader library found %s", file_name);
-#endif // DEBUG
-		IReader* file = FS.r_open(file_name);
-
-		if(file->length() > 12) 
-		{
-			u32 ShaderCRC = file->r_u32();
-			u32 CodeSRC = file->r_u32();
-			u32 cached_options = file->r_u32();
-
-			if(RealCodeCRC == CodeSRC && cached_options == options_crc)
-			{
-				u32 const real_crc = crc32(file->pointer(), file->elapsed());
-
-				ShaderCacheBytes += file->elapsed();
-				ShaderCacheUs += TakeUs(Stage);
-
-				if(real_crc == ShaderCRC) 
-				{
-					inShader->m_crc1 = ShaderCRC;
-					inShader->m_crc2 = CodeSRC;
-
-					_result = create_shader(pTarget, (u32*)file->pointer(), file->elapsed(), file_name, result, o.disasm);
-					ShaderCreateUs += TakeUs(Stage);
-				}
-			}
-		}
-
-		file->close();
-	}
-
-	if(FAILED(_result)) 
-	{
-		RHIBlob* pShaderBuf = nullptr;
-		RHIBlob* pErrorBuf = nullptr;
-		CTimer Compile;
-		Compile.Start();
-		++ShaderCompiles;
-
-		includer Includer;
-		{
-			PROF_EVENT("CRender::D3DCompile");
-			PROF_EVENT_DYNAMIC(name);
-			_result = GRHI->CompileShader(
-				pSrcData,
-				SrcDataLen,
-				name,
-				defines,
-				&Includer,
-				pFunctionName,
-				pTarget,
-				Flags,
-				&pShaderBuf,
-				&pErrorBuf
-			);
-		}
-
-		if (SUCCEEDED(_result))
-		{
-			IWriter* file = FS.w_open(file_name);
-			u32 const crc = crc32(pShaderBuf->GetBufferPointer(), pShaderBuf->GetBufferSize());
-
-			file->w_u32(crc);
-			file->w_u32(RealCodeCRC);
-			file->w_u32(options_crc);
-			file->w(pShaderBuf->GetBufferPointer(), (u32)pShaderBuf->GetBufferSize());
-
-			FS.w_close(file);
-
-			inShader->m_crc1 = crc;
-			inShader->m_crc2 = RealCodeCRC;
-
-			_result = create_shader(pTarget, (u32*)pShaderBuf->GetBufferPointer(), (u32)pShaderBuf->GetBufferSize(), file_name, result, o.disasm);
-		}
-
-		if (pErrorBuf)
-		{
-			Msg("! error: %s\n%s", file_name, (const char*)pErrorBuf->GetBufferPointer());
-		}
-
-		if (FAILED(_result) && !pErrorBuf)
-		{
-			Msg("Can't compile shader [%s] hr=0x%08x", file_name, _result);
-		}
-		_RELEASE(pShaderBuf);
-		_RELEASE(pErrorBuf);
-		ShaderCompileUs += TakeUs(Compile);
-	}
-
-	return _result;
-}
-
-RHIBlob* CRender::CompileStage(const char* Name, const char* Extension, const char* Target)
-{
-	string_path Path;
-	string16 Entry;
-	IReader* File = OpenShader(Path, Name, Extension, Entry);
-
-	if (!File)
-	{
-		return nullptr;
-	}
-
-	const ShaderExternalMap Defines = GetShaderDefines({});
-	RHIShaderMacro Macros[128];
-	u32 Count = 0;
-
-	for (const auto& [Key, Value] : Defines)
-	{
-		R_ASSERT(Count < std::size(Macros) - 1);
-		Macros[Count++] = { Key.c_str(), Value.c_str() };
-	}
-
-	Macros[Count] = { nullptr, nullptr };
-	includer Includer;
-	RHIBlob* Code = nullptr;
-	RHIBlob* Errors = nullptr;
-	GRHI->CompileShader(File->pointer(), File->length(), Path, Macros, &Includer, Entry, Target, RHI_SHADER_PACK_MATRIX_ROW_MAJOR | RHI_SHADER_OPTIMIZATION_LEVEL3, &Code, &Errors);
-	FS.r_close(File);
-
-	if (Errors)
-	{
-		Msg("! error: %s\n%s", Path, (const char*)Errors->GetBufferPointer());
-		_RELEASE(Errors);
-	}
-
-	return Code;
 }
 
 void CRender::renderImGuiDebugWindow_SVGStorage()

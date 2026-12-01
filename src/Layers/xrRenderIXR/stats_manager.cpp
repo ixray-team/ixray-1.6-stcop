@@ -48,22 +48,6 @@ void stats_manager::increment_stats_rtarget( IRHISurface*		buff )
 	increment_stats( size, enum_stats_buffer_type_rtarget, pool, buff );
 }
 
-void stats_manager::increment_stats_vb( IRHIBuffer* buff )
-{
-	if( g_dedicated_server )
-		return;
-
-	increment_stats( buff->GetSize(), enum_stats_buffer_type_vertex, D3DPOOL_MANAGED, buff );
-}
-
-void stats_manager::increment_stats_ib( IRHIBuffer*	buff )
-{
-	if( g_dedicated_server )
-		return;
-
-	increment_stats( buff->GetSize(), enum_stats_buffer_type_index, D3DPOOL_MANAGED, buff );
-}
-
 void stats_manager::decrement_stats_rtarget( IRHISurface*		buff )
 {
 	if( buff == nullptr || g_dedicated_server )
@@ -78,32 +62,6 @@ void stats_manager::decrement_stats_rtarget( IRHISurface*		buff )
 	u32 size = buff->GetHeight() * buff->GetWidth() * get_format_pixel_size(buff->GetFormat());
 	decrement_stats( size, enum_stats_buffer_type_rtarget, pool, buff );
 
-}
-
-void stats_manager::decrement_stats_vb( IRHIBuffer* buff )
-{
-	if( buff == nullptr || g_dedicated_server )
-		return;
-
-	buff->AddRef();
-	int refcnt = 0;
-	if( (refcnt = buff->Release()) > 1 )
-		return;
-
-	decrement_stats( buff->GetSize(), enum_stats_buffer_type_vertex, D3DPOOL_MANAGED, buff );
-}
-
-void stats_manager::decrement_stats_ib( IRHIBuffer*	buff )
-{	
-	if( buff == nullptr || g_dedicated_server)
-		return;
-
-	buff->AddRef();
-	int refcnt = 0;
-	if( (refcnt = buff->Release()) > 1 )
-		return;
-
-	decrement_stats( buff->GetSize(), enum_stats_buffer_type_index, D3DPOOL_MANAGED, buff );
 }
 
 void stats_manager::decrement_stats( u32 size, enum_stats_buffer_type type, _D3DPOOL location )

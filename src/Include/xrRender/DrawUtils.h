@@ -1,7 +1,7 @@
 //----------------------------------------------------
 // file: DrawUtils.h
 //----------------------------------------------------
-#include "../../xrRHI/RHIEnums.h"
+#include "RHI/RHIEnums.h"
 
 #ifndef DrawUtilsH
 #define DrawUtilsH
@@ -69,4 +69,3 @@ public:
 };
 //----------------------------------------------------
 #endif
-

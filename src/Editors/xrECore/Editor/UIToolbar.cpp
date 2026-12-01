@@ -55,28 +55,28 @@ void CUIToolbar::Draw()
 		constexpr ImVec2 SizeBtn = { 24, 24 };
 
 		CheckAction(etaSelect);
-		if (ImGui::ImageButton("##ibCUIToolbar001",Select->get_SRView()->GetRawSRV(), SizeImg))
+		if (ImGui::ImageButton("##ibCUIToolbar001",Select->GetImage(), SizeImg))
 		{
 			Tools->SetAction(etaSelect);
 		}
 		EndCheck();
 
 		CheckAction(etaMove);
-		if (ImGui::ImageButton("##ibCUIToolbar002", Move->get_SRView()->GetRawSRV(), SizeImg))
+		if (ImGui::ImageButton("##ibCUIToolbar002", Move->GetImage(), SizeImg))
 		{
 			Tools->SetAction(etaMove);
 		}
 		EndCheck();
 
 		CheckAction(etaRotate);
-		if (ImGui::ImageButton("##ibCUIToolbar003", Rotate->get_SRView()->GetRawSRV(), SizeImg))
+		if (ImGui::ImageButton("##ibCUIToolbar003", Rotate->GetImage(), SizeImg))
 		{
 			Tools->SetAction(etaRotate);
 		}
 		EndCheck();
 
 		CheckAction(etaScale);
-		if (ImGui::ImageButton("##ibCUIToolbar004", Scale->get_SRView()->GetRawSRV(), SizeImg))
+		if (ImGui::ImageButton("##ibCUIToolbar004", Scale->GetImage(), SizeImg))
 		{
 			Tools->SetAction(etaScale);
 		}

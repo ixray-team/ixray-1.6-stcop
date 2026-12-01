@@ -59,7 +59,7 @@ float id_alpha(uint material_idx, float2 uv, float2 uv_dx, float2 uv_dy)
 {
     uint slice = g_materials[material_idx].alpha;
 
-    [branch] if (slice != SCENE_TEXTURE_ABSENT) {
+    [branch] if (slice < SCENE_ALPHA_SHARE) {
         return g_alpha.SampleGrad(smp_base, float3(uv, float(slice)), uv_dx, uv_dy);
     }
 

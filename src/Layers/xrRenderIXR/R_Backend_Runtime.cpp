@@ -37,11 +37,6 @@ void GfxCmdList::OnFrameBegin	()
 
 void GfxCmdList::UnbindComputeTextures()
 {
-	for (u32 Slot = 0; Slot < mtMaxComputeShaderTextures; ++Slot)
-	{
-		GRHI->ShaderResourceCache->SetCSResource(Slot, nullptr);
-	}
-	GRHI->ShaderResourceCache->Apply();
 	std::memset(Textures[5], 0, sizeof(Textures[5]));
 	TextureMask[5] = 0;
 	PendingTextureMask[5] = 0;
@@ -50,62 +45,31 @@ void GfxCmdList::UnbindComputeTextures()
 
 void GfxCmdList::Invalidate	()
 {
-	if (GRHI != nullptr)
-	{
-		GRHI->SetRenderTargetView(nullptr, 0);
-		GRHI->SetRenderTargetView(nullptr, 1);
-		GRHI->SetRenderTargetView(nullptr, 2);
-		GRHI->SetRenderTargetView(nullptr, 3);
-		GRHI->SetRenderTargetView(nullptr, 4);
-		GRHI->SetRenderTargetView(nullptr, 5);
-		GRHI->SetDepthStencilView(nullptr, true);
-	}
-
-	ib							= nullptr;
+	std::memset(TargetViews, 0, sizeof(TargetViews));
+	DepthView					= nullptr;
 	GeomSource					= EGeomSource::Static;
 	GeomPage					= 0;
 
 	state						= nullptr;
-	std::fill(std::begin(States), std::end(States), nullptr);
 	ctable						= nullptr;
 
 	T							= nullptr;
 	M							= nullptr;
 
-	m_pInputLayout				= nullptr;
 	m_PrimitiveTopology			= ERHI_PRIMITIVE_TOPOLOGY::UNDEFINED;
-	m_bChangedRTorZB			= false;
-	StatesDirty = true;
-	if (GRHI != nullptr)
-	{
-		GRHI->StateManager->Reset();
-	}
-
-	if (GRHI && GRHI->ShaderResourceCache)
-	{
-		GRHI->ShaderResourceCache->ResetDeviceState();
-		if (Heap)
-		{
-			Heap->Bind(*this);
-		}
-		RImplementation.Skinning.Bind(*this);
-	}
-
 	std::memset(Textures, 0, sizeof(Textures));
 	std::memset(HandViews, 0, sizeof(HandViews));
-	// The cache below forgets them too
 	std::memset(RawViews, 0, sizeof(RawViews));
 	std::memset(TextureMask, 0, sizeof(TextureMask));
 	std::memset(PendingTextureMask, 0, sizeof(PendingTextureMask));
 	HasPendingTextures = false;
 	for (u32 m_it =0; m_it< 8;)		matrices	[m_it++]	= nullptr;
-}
 
-namespace
-{
-	using StageResourceFn = void (IRHIShaderResourceStateCache::*)(u32, IRHIShaderResourceView*);
-	constexpr StageResourceFn StageResource[] = { &IRHIShaderResourceStateCache::SetPSResource, &IRHIShaderResourceStateCache::SetVSResource, &IRHIShaderResourceStateCache::SetGSResource,
-		&IRHIShaderResourceStateCache::SetHSResource, &IRHIShaderResourceStateCache::SetDSResource, &IRHIShaderResourceStateCache::SetCSResource };
+	if (EditorMode && Heap)
+	{
+		Heap->Bind(*this);
+		RImplementation.Skinning.Bind(*this);
+	}
 }
 
 void GfxCmdList::SetConstantTable(R_constant_table* C_)
@@ -118,36 +82,36 @@ void GfxCmdList::SetConstantTable(R_constant_table* C_)
 	}
 }
 
-void GfxCmdList::SetResource(ERHI_SHADER_TYPE Stage, u32 Slot, IRHIShaderResourceView* View)
+void GfxCmdList::SetResource(ERHI_SHADER_TYPE Stage, u32 Slot)
 {
-	BindByHand(Stage, Slot, View, {});
+	BindByHand(Stage, Slot, {});
 }
 
-void GfxCmdList::SetResource(ERHI_SHADER_TYPE Stage, u32 Slot, IRHIShaderResourceView* View, IRHISurface* Surface)
+void GfxCmdList::SetResource(ERHI_SHADER_TYPE Stage, u32 Slot, IRHISurface* Surface)
 {
-	BindByHand(Stage, Slot, View, { Surface, nullptr });
+	BindByHand(Stage, Slot, { Surface, nullptr });
 }
 
-void GfxCmdList::SetResource(ERHI_SHADER_TYPE Stage, u32 Slot, IRHIShaderResourceView* View, nri::Descriptor* NriView)
+void GfxCmdList::SetResource(ERHI_SHADER_TYPE Stage, u32 Slot, nri::Descriptor* View)
 {
-	BindByHand(Stage, Slot, View, { nullptr, NriView });
+	BindByHand(Stage, Slot, { nullptr, View });
 }
 
 void GfxCmdList::SetTexture(ERHI_SHADER_TYPE Stage, u32 Slot, CTexture* Texture)
 {
-	IRHIShaderResourceView* View = Texture->get_SRView();
-	nri::Descriptor* NriView = Texture->BoundView();
-	BindByHand(Stage, Slot, View, { NriView ? nullptr : Texture->pSurface, NriView });
+	Texture->EnsureLoaded();
+	nri::Descriptor* View = Texture->BoundView();
+	BindByHand(Stage, Slot, { View ? nullptr : Texture->pSurface, View });
 }
 
-void GfxCmdList::BindByHand(ERHI_SHADER_TYPE Stage, u32 Slot, IRHIShaderResourceView* View, HandView Nri)
+void GfxCmdList::BindByHand(ERHI_SHADER_TYPE Stage, u32 Slot, HandView Nri)
 {
 	const u32 Kind = u32(Stage);
 
 	if (Kind < std::size(HandViews) && Slot < std::size(HandViews[0]))
 	{
-		HandViews[Kind][Slot] = View ? Nri : HandView{};
-		RawViews[Kind] = View ? RawViews[Kind] | 1ull << Slot : RawViews[Kind] & ~(1ull << Slot);
+		HandViews[Kind][Slot] = Nri;
+		RawViews[Kind] = Nri.Surface || Nri.View ? RawViews[Kind] | 1ull << Slot : RawViews[Kind] & ~(1ull << Slot);
 	}
 
 	// The list that was applied last no longer holds: a pass that uses it again, with a texture of its own in this
@@ -156,7 +120,6 @@ void GfxCmdList::BindByHand(ERHI_SHADER_TYPE Stage, u32 Slot, IRHIShaderResource
 	Textures[Kind][Slot] = nullptr;
 	TextureMask[Kind] &= ~(1ull << Slot);
 	PendingTextureMask[Kind] &= ~(1ull << Slot);
-	(GRHI->ShaderResourceCache->*StageResource[Kind])(Slot, View);
 }
 
 void GfxCmdList::SetTextures(STextureList* _T)
@@ -206,27 +169,11 @@ void GfxCmdList::SetTextures(STextureList* _T)
 		{
 			const u32 Slot = u32(std::countr_zero(Stale));
 			Textures[Kind][Slot] = nullptr;
-			(GRHI->ShaderResourceCache->*StageResource[Kind])(Slot, nullptr);
 		}
 		TextureMask[Kind] = Used[Kind];
 		PendingTextureMask[Kind] &= Used[Kind];
 		HasPendingTextures |= PendingTextureMask[Kind] != 0;
 	}
-}
-
-void GfxCmdList::FlushStates()
-{
-	if (StatesDirty)
-	{
-		const auto Resolve = [this](void*& Cached, const auto& Desc) { return Cached || !state ? Cached : (Cached = GRHI->GetState(Desc)); };
-		IRHIStateManager& Manager = *GRHI->StateManager;
-		Manager.SetRasterizerState(Resolve(States[0], Raster));
-		Manager.SetDepthStencilState(Resolve(States[1], Depth));
-		Manager.SetBlendState(Resolve(States[2], Blend));
-		Manager.SetStencilRef(StencilRef);
-		StatesDirty = false;
-	}
-	GRHI->StateManager->Apply();
 }
 
 void GfxCmdList::SetStencil(u32 Enable, u32 Func, u32 Ref, u32 Mask, u32 WriteMask, u32 Fail, u32 Pass, u32 ZFail)
@@ -268,7 +215,6 @@ void GfxCmdList::SetScissor(Irect* Rect)
 	{
 		LastScissor = *Rect;
 	}
-	GRHI->SetScissorRect(Rect);
 }
 
 void GfxCmdList::SetScissorOverride(bool Override)
@@ -311,14 +257,6 @@ void GfxCmdList::UpdateObject()
 void GfxCmdList::SetRenderTargets(std::initializer_list<IRHIRenderTargetView*> Targets, IRHIDepthStencilView* Depth)
 {
 	VERIFY(Targets.size() <= 4);
-	u32 Index = 0;
-	for (IRHIRenderTargetView* Target : Targets)
-	{
-		GRHI->SetRenderTargetView(Target, Index++);
-	}
-	for (; Index < 4; ++Index)
-	{
-		GRHI->SetRenderTargetView(nullptr, Index);
-	}
-	GRHI->SetDepthStencilView(Depth);
+	std::fill(std::copy(Targets.begin(), Targets.end(), TargetViews), TargetViews + 4, nullptr);
+	DepthView = Depth;
 }

@@ -69,7 +69,12 @@ void	CBlender_BmmD::Compile	(CBlender_Compile& C)
 	IBlender::Compile(C);
 
 	C.SH->flags.bLandscape = true;
-	if (C.L_textures.size()<2)	Debug.fatal	(DEBUG_INFO,"Not enought textures for shader, base tex: %s",*C.L_textures[0]);
+	if (C.L_textures.size() < 2)
+	{
+		Debug.fatal(DEBUG_INFO, "Not enought textures for shader, base tex: %s", *C.L_textures[0]);
+		return;
+	}
+
 	switch (C.iElement)
 	{
 	case ShaderVariant::NormalHQ:

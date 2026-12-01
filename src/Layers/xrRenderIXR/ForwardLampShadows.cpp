@@ -291,7 +291,6 @@ void CRender::RenderForwardLampShadows(GfxCmdList& Cmd)
 
 	// The surfaces of the last frame left the atlas bound as a texture
 	Cmd.SetTextures(&SunShadowEmptyTextures);
-	GRHI->ShaderResourceCache->Apply();
 	phase = PHASE_SMAP;
 
 	if (Device.IsEditorMode())
@@ -393,7 +392,6 @@ void CRender::RenderForwardLampShadows(GfxCmdList& Cmd)
 
 	// The pages leave the output before a surface binds them as a texture
 	Target->u_setrt(Cmd, Target->rt_Generic_0, nullptr, RDepth);
-	GRHI->ApplyRenderTargetChange();
 
 	phase = PHASE_NORMAL;
 	Cmd.SetColorWriteEnable();

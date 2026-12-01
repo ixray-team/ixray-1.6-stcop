@@ -1,42 +1,5 @@
 #pragma once
 
-IC bool GfxCmdList::PrepareDraw(ERHI_PRIMITIVE_TOPOLOGY Topology, u32 Count, u32 Instances, bool Indexed)
-{
-	if (Count == 0 || Instances == 0 || Topology == ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_FAN)
-	{
-		return false;
-	}
-	if (CurrentVS && CurrentVS->Input == EVertexInput::Legacy)
-	{
-		if (!CurrentVS->MismatchLogged)
-		{
-			CurrentVS->MismatchLogged = true;
-			Msg("! Draw skipped: vertex shader '%s' expects input-assembler vertices", *CurrentVS->cName);
-		}
-		return false;
-	}
-	if (Indexed && GRHI->IsTessPass())
-	{
-		R_ASSERT(Topology == ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST);
-		Topology = ERHI_PRIMITIVE_TOPOLOGY::CONTROL_POINT_3_PATCH;
-	}
-	FlushRun();
-	Stats.Calls++;
-	Stats.Polys += RHITopologyUtils::GetPrimitiveCount(Count, Topology) * Instances;
-	if (Heap && Heap->HasPending())
-	{
-		Heap->Flush();
-		Heap->Bind(*this);
-	}
-	GRHI->SetPrimitiveTopology(Topology);
-	GRHI->ShaderResourceCache->Apply();
-	GRHI->ApplyRenderTargetChange();
-	ApplyVertexLayout();
-	FlushStates();
-	Constants.Flush();
-	return true;
-}
-
 ICF void GfxCmdList::SetDrawBase(u32 VertexBase, u32 Flags)
 {
 	const CBDraw& Current = Constants.Read<CBDraw>();
@@ -63,59 +26,26 @@ IC void GfxCmdList::Draw(ERHI_PRIMITIVE_TOPOLOGY Topology, u32 VertexCount, u32 
 
 IC void GfxCmdList::DrawIndexed(ERHI_PRIMITIVE_TOPOLOGY Topology, u32 IndexCount, u32 StartIndex, u32 BaseVertex)
 {
-	DrawIndexedInstanced(Topology, IndexCount, 1, StartIndex, BaseVertex, 0);
+	DrawIndexedInstanced(Topology, IndexCount, 1, StartIndex, BaseVertex);
 }
 
-IC void GfxCmdList::DrawInstanced(ERHI_PRIMITIVE_TOPOLOGY Topology, u32 VertexCount, u32 InstanceCount, u32 StartVertex, u32 StartInstance)
+IC void GfxCmdList::DrawInstanced(ERHI_PRIMITIVE_TOPOLOGY Topology, u32 VertexCount, u32 InstanceCount, u32 StartVertex)
 {
 	SetPulledBase(StartVertex);
-	if (PrepareDraw(Topology, VertexCount, InstanceCount, false))
-	{
-		GRHI->DrawInstanced(VertexCount, InstanceCount, 0, StartInstance);
-	}
+	DrawPages(Topology, VertexCount, InstanceCount, false, 0);
 }
 
-IC void GfxCmdList::DrawIndexedInstanced(ERHI_PRIMITIVE_TOPOLOGY Topology, u32 IndexCount, u32 InstanceCount, u32 StartIndex, u32 BaseVertex, u32 StartInstance)
+IC void GfxCmdList::DrawIndexedInstanced(ERHI_PRIMITIVE_TOPOLOGY Topology, u32 IndexCount, u32 InstanceCount, u32 StartIndex, u32 BaseVertex)
 {
 	SetPulledBase(BaseVertex);
-	if (PrepareDraw(Topology, IndexCount, InstanceCount, true))
-	{
-		GRHI->DrawIndexedInstanced(IndexCount, InstanceCount, StartIndex, 0, StartInstance);
-	}
+	DrawPages(Topology, IndexCount, InstanceCount, true, StartIndex);
 }
 
 IC void GfxCmdList::SetGeometry(SGeometry* _geom)
 {
-	SetIndices(_geom->ib);
 	GeomSource = _geom->Source;
 	GeomPage = _geom->Page;
 	SourceBase = 0;
-}
-
-IC void GfxCmdList::ApplyVertexLayout()
-{
-	if (m_pInputLayout)
-	{
-		return;
-	}
-	if (!PulledLayout)
-	{
-		CreatePulledLayout();
-	}
-	m_pInputLayout = PulledLayout;
-	GRHI->SetInputLayout(PulledLayout);
-	IotaVB->SetVertexBuffer(0, sizeof(u32), 0);
-}
-
-ICF void GfxCmdList::SetVS(ref_vs& _vs)
-{
-	SetVS(_vs._get());
-}
-
-ICF void GfxCmdList::SetVS(SVS* _vs)
-{
-	CurrentVS = _vs;
-	SetShader(_vs ? _vs->vs : nullptr, ERHI_SHADER_TYPE::VS);
 }
 
 IC float GfxCmdList::GetWidth()

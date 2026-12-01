@@ -150,7 +150,6 @@ void Fvisual::Copy(dxRender_Visual* pSrc)
 
 	PCOPY(rm_geom);
 
-	PCOPY(p_rm_Vertices); if (p_rm_Vertices) p_rm_Vertices->AddRef();
 	PCOPY(vBase);
 	PCOPY(vCount);
 

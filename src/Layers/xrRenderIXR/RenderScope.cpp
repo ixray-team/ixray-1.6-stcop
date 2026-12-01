@@ -49,7 +49,6 @@ RenderScope::RenderScope(GfxCmdList& Cmd)
 RenderScope::RenderScope(GfxCmdList& Cmd, std::nullptr_t)
 	: RenderScope(Cmd)
 {
-	IsApplied = false;
 	Cmd.SetRenderTargets({}, nullptr);
 }
 
@@ -57,7 +56,6 @@ RenderScope::RenderScope(GfxCmdList& Cmd, IRHIRenderTargetView* Color, IRHIDepth
 	: RenderScope(Cmd)
 {
 	Cmd.SetRenderTargets({ Color }, Depth);
-	Cmd.ApplyRenderTargets();
 
 	RHIViewport Viewport = { 0.f, 0.f, float(Width), float(Height), 0.f, 1.f };
 	Cmd.SetViewport(Viewport);
@@ -66,9 +64,4 @@ RenderScope::RenderScope(GfxCmdList& Cmd, IRHIRenderTargetView* Color, IRHIDepth
 RenderScope::~RenderScope()
 {
 	Cmd.SetRenderTargets({ OuterColor[0], OuterColor[1], OuterColor[2], OuterColor[3] }, OuterDepth);
-
-	if (IsApplied)
-	{
-		Cmd.ApplyRenderTargets();
-	}
 }

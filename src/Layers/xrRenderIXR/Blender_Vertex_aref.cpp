@@ -6,6 +6,7 @@
 
 
 #include "Blender_Vertex_aref.h"
+#include "ShareShadow.h"
 #include "r1_blender_tex.h"
 
 //////////////////////////////////////////////////////////////////////
@@ -81,6 +82,12 @@ void CBlender_Vertex_aref::Compile(CBlender_Compile& C)
 		}
 		break;
 	case ShaderVariant::Shadow:
+		if (oBlend.value)
+		{
+			CastShare(C, "shadow_base");
+			break;
+		}
+
 		C.AddDefine("USE_AREF", "1");
 		C.r_Pass("shadow_base", "shadow_base", false);
 		C.r_dx10Texture("s_base", C.L_textures[0]);

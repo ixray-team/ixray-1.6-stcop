@@ -34,24 +34,11 @@
 **************************************************************************************/
 #include "RHI.h"
 
-#include "D3D11/Device.h"
-#ifdef IXR_WINDOWS
-#include "D3D12/Device.h"
-#endif
-#include "D3D11/DX11GPUEvents.h"
-#include "D3D11/DX11ShaderResourceStateCache.h"
-#include "D3D11/RHIStateManagerDX11.h"
-#include "Drivers/AMDAntiLag.h"
-#include "D3D11/RHIProfiler.h"
-
-#ifdef IXR_WINDOWS
-#	include "Drivers/AMDGPUTransferee.h"
-#	include "Drivers/NvGPUTransferee.h"
-#	include "Drivers/IntelGPUTransferee.h"
-#endif
-
-#include "Private/RHIRenderViewManager.h"
+#include "RHI.h"
 #include "Nri/NriDevice.h"
+#include "Nri/NriNative.h"
+
+#include <NRI.h>
 
 RHI_API u32 g_graphicsAPI = ERHI_API_LAYER::D3D11;
 RHI_API u32 psCurrentVidMode[2] = { 1024,768 };
@@ -67,202 +54,226 @@ RHI_API Flags32 psDeviceFlags = { rsDetails | mtPhysics | mtSound | mtNetwork | 
 RHI_API Ivector2 HalfTarget = { 0, 0 };
 RHI_API Ivector2 AllocHalfTarget = { 0, 0 };
 RHI_API float psViewScale = 1.0f;
-RHI_API void* g_pAnnotation = nullptr;
 RHI_API CRHI* GRHI = nullptr;
 
-#if defined(IXRAY_PROFILER_TRACY) && defined(IXR_WINDOWS)
-	TracyD3D11Ctx g_tracyD3D11GPUContext = nullptr;
-#endif
-
-CRHI::CRHI()
+namespace
 {
+constexpr u32 BackBufferCount = 3;
+
+template <class T>
+void ReleaseRef(T*& Item)
+{
+	if (Item)
+	{
+		Item->Release();
+		Item = nullptr;
+	}
 }
+} // namespace
 
 CRHI::~CRHI()
 {
-	GRHIRenderViewManager.Clear();
-
-	xr_delete(ShaderResourceCache);
-	xr_delete(StateManager);
-	xr_delete(DevicePtr);
-	xr_delete(Nri);
-	xr_delete(DriverExt);
-	xr_delete(DriverAntiLag);
+	if (Nri)
+	{
+		ReleaseOutputs();
+		Flush();
+		ReleaseBackBuffers();
+		Nri->DestroySwapChain();
+		NriNative::Drain();
+		NriNative::Destroy();
+		xr_delete(Nri);
+	}
 }
 
-IRHIDevice* CRHI::CreateDevice(ERHI_API_LAYER NewAPILevel)
+void CRHI::CreateDevice(ERHI_API_LAYER Api)
 {
-#ifdef IXR_WINDOWS
-	{
-		PROF_EVENT("g_pGPU");
-		DriverExt = new CNvReader();
-		DriverExt->Initialize();
-		if (!((CNvReader*)(DriverExt))->bSupport)
-		{
-			xr_delete(DriverExt);
-			DriverExt = new CAMDReader;
-			DriverExt->Initialize();
-
-			if (!CAMDReader::bAMDSupportADL)
-			{
-				xr_delete(DriverExt);
-				DriverExt = new CIntelReader;
-			}
-		}
-	}
-#endif
-
-#if defined(IXR_LINUX) 
-	setenv("DXVK_WSI_DRIVER", "SDL3", 1);
-#endif
-
-	APILevel = NewAPILevel;
-
-#ifdef IXR_WINDOWS
-	Nri = new NriDevice(NewAPILevel);
+	APILevel = Api;
+	Nri = new NriDevice(Api);
 
 	if (!Nri->HasBaseFeatures())
 	{
 		Msg("! The video card lacks what the D3D12 renderer requires (bindless resources): using D3D11");
 		xr_delete(Nri);
-		g_graphicsAPI = APILevel = NewAPILevel = ERHI_API_LAYER::D3D11;
-		Nri = new NriDevice(NewAPILevel);
+		g_graphicsAPI = APILevel = ERHI_API_LAYER::D3D11;
+		Nri = new NriDevice(APILevel);
 	}
-#endif
 
-	switch (NewAPILevel)
+	NriNative::Create();
+#ifdef IXR_WINDOWS
+	MakeSwapChain(SDL_GetPointerProperty(SDL_GetWindowProperties(g_AppInfo.Window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+#endif
+	CreateOutputs();
+}
+
+void CRHI::MakeSwapChain(void* Window)
+{
+	Nri->CreateSwapChain(Window, SwapChain, BackBufferCount);
+	const RHITextureDesc Desc(SwapChain.Width, SwapChain.Height, ERHI_FORMAT::R8G8B8A8_UNORM);
+
+	for (u32 Index = 0; Index < Nri->SwapChainTextures(); ++Index)
 	{
-		case ERHI_API_LAYER::D3D11:
-		{
-			DevicePtr = new InternalDevice11;
-			ShaderResourceCache = new DX11ShaderResourceStateCache((ID3D11DeviceContext*)GetContext());
-			StateManager = new RHIStateManagerDX11(static_cast<ID3D11DeviceContext*>(GetContext()));
-			DriverAntiLag = new CAMDAntiLag();
-#if defined(IXRAY_PROFILER_TRACY) && defined(IXR_WINDOWS)
-			g_tracyD3D11GPUContext = TracyD3D11Context((ID3D11Device*)DevicePtr->RawDevice, (ID3D11DeviceContext*)GetContext());
-#endif
-			break;
-		}
-        #ifdef IXR_WINDOWS
-            case ERHI_API_LAYER::D3D12:
-            {
-                auto device = new InternalDevice12;
-                DevicePtr = device;
-                ShaderResourceCache = device->CreateResourceCache();
-                StateManager = device->CreateStateManager();
-                break;
-            }
-        #endif
-        }
+		IRHISurface* Surface = new IRHISurface(Desc, new NriTarget(Nri->SwapChainTexture(Index), Desc, false, ENriUse::Present));
+		BackBuffers.push_back(new IRHIRenderTargetView(*Surface, 0, 0));
+		Surface->Release();
+	}
 
-    R_ASSERT2(DevicePtr, "Unsupported graphics API");
+	SwapChainRTV = BackBuffers[Nri->AcquireTexture()];
+}
 
-	return DevicePtr;
+void CRHI::ReleaseBackBuffers()
+{
+	for (IRHIRenderTargetView* Target : BackBuffers)
+	{
+		Target->Release();
+	}
+
+	BackBuffers.clear();
+	SwapChainRTV = nullptr;
+	// Their views were retired
+	Flush();
+}
+
+void CRHI::CreateOutputs()
+{
+	// Not B8G8R8X8: NRI has no such format, and the gamma pass writes this target through it
+	RHITextureDesc Desc(psCurrentVidMode[0], psCurrentVidMode[1], ERHI_FORMAT::B8G8R8A8_UNORM);
+	Desc.BindFlags = ERHI_BIND_FLAG(ERHI_BIND_FLAG::RENDER_TARGET | ERHI_BIND_FLAG::SHADER_RESOURCE);
+	Outputs[0] = CreateRenderTarget(Desc, "Output");
+	CHECK_OR_EXIT(Outputs[0], "The graphics device could not create the output.");
+	RenderRTV = CreateRenderTargetView(Outputs[0]);
+
+	Desc.Width = u32(Desc.Width * RenderScale);
+	Desc.Height = u32(Desc.Height * RenderScale);
+	Desc.Width += Desc.Width % 2;
+	Desc.Height += Desc.Height % 2;
+	HalfTarget.set(int(Desc.Width), int(Desc.Height));
+	AllocHalfTarget = HalfTarget;
+
+	Desc.Format = ERHI_FORMAT::R24G8_TYPELESS;
+	Desc.BindFlags = ERHI_BIND_FLAG(ERHI_BIND_FLAG::DEPTH_STENCIL | ERHI_BIND_FLAG::SHADER_RESOURCE);
+	Outputs[1] = CreateRenderTarget(Desc, "Depth");
+	CHECK_OR_EXIT(Outputs[1], "The graphics device could not create the depth.");
+	RenderDSV = CreateDepthStencilView(Outputs[1]);
+}
+
+void CRHI::ReleaseOutputs()
+{
+	ReleaseRef(RenderRTV);
+	ReleaseRef(RenderDSV);
+	ReleaseRef(Outputs[0]);
+	ReleaseRef(Outputs[1]);
+}
+
+void CRHI::ResizeBuffers(const RHISwapChainDesc& Desc)
+{
+	ReleaseOutputs();
+	ResizeSwapChain(Desc);
+	CreateOutputs();
+}
+
+void CRHI::ResizeSwapChain(const RHISwapChainDesc& Desc)
+{
+	if (!Desc.Width || !Desc.Height)
+	{
+		return;
+	}
+
+	SwapChain = Desc;
+	Flush();
+	ReleaseBackBuffers();
+	// The swap chain is made again, and a flip-model one must be gone before its window takes another
+	NriNative::Drain();
+	MakeSwapChain(nullptr);
+}
+
+// A submit or present that failed is told of before the frame records
+void CRHI::CheckLoss(bool IsLost)
+{
+	if (IsLost)
+	{
+		NriEvents::ReportTrail();
+		Nri->ReportLoss(NriNative::LossReason());
+		FATAL("The graphics device was lost; the log and gpu_crash_*.txt tell what it was doing");
+	}
 }
 
 void CRHI::BeginFrame()
 {
 	// Before the frame samples its input: what the swap chain cannot take yet is not started early
-	if (Nri)
-	{
-		PROF_EVENT("WaitForPresent");
-		Nri->BeginFrame();
-	}
-
-    if (DevicePtr)
-    {
-        DevicePtr->BeginFrame();
-    }
-	if (DriverAntiLag != nullptr)
-	{
-		DriverAntiLag->Update();
-	}
-}
-
-void CRHI::ResizeBuffers(const RHISwapChainDesc& Desc)
-{
-	SwapChain = Desc;
-	DevicePtr->ResizeBuffers(Desc);
-}
-
-void CRHI::ResizeSwapChain(const RHISwapChainDesc& Desc)
-{
-	// A back buffer still bound would keep the old swap chain alive
-	for (IRHIRenderTargetView*& View : GRHIRenderViewManager.RenderTargetViews)
-	{
-		View = nullptr;
-	}
-
-	GRHIRenderViewManager.Clear();
-	GRHIRenderViewManager.ChangedRTorZB = true;
-	SwapChain = Desc;
-	DevicePtr->ResizeSwapChain(Desc);
-}
-
-void* CRHI::GetContext()
-{
-    return DevicePtr ? DevicePtr->GetContext() : nullptr;
-}
-
-void* CRHI::GetSwapchain()
-{
-    return DevicePtr ? DevicePtr->GetSwapchain() : nullptr;
-}
-
-void CRHI::ClearTarget(IRHIRenderTargetView* Target, ERTColor Transparent)
-{
-	if (Target == nullptr)
-	{
-		return;
-	}
-	DevicePtr->ClearTarget(Target->GetRawRTV(), Transparent);
-}
-
-void CRHI::ClearTarget(IRHIRenderTargetView* Target, const float* Color)
-{
-	if (Target == nullptr)
-	{
-		return;
-	}
-
-	DevicePtr->ClearTarget(Target->GetRawRTV(), Color);
-}
-
-void CRHI::ClearDepthStencil(IRHIDepthStencilView* View, ERHI_CLEAR_TARGET TargetFlags, float Depth, u8 Stencil)
-{
-	DevicePtr->ClearDepthStencil(View, TargetFlags, Depth, Stencil);
-}
-
-void CRHI::GenerateMips(IRHIShaderResourceView* SRV)
-{
-	DevicePtr->GenerateMips(SRV);
-}
-
-void CRHI::CopySurface(IRHIRenderTargetView* Dest, IRHIRenderTargetView* Source)
-{
-	DevicePtr->CopySurface(Dest, Source);
-}
-
-void CRHI::CopySurface(IRHISurface* Dest, IRHISurface* Source)
-{
-	DevicePtr->CopySurface(Dest, Source);
-}
-
-nri::CommandBuffer* CRHI::BeginExternalPass(IRHISurface* const* Reads, u32 ReadCount, IRHIRenderTargetView* const* Targets, u32 TargetCount, IRHIDepthStencilView* Depth)
-{
-	return DevicePtr->BeginExternalPass(Reads, ReadCount, Targets, TargetCount, Depth);
-}
-
-void CRHI::EndExternalPass()
-{
-	DevicePtr->EndExternalPass();
-	// The pass bound its own targets: what is cached here has to be applied again
-	GRHIRenderViewManager.ChangedRTorZB = true;
+	PROF_EVENT("WaitForPresent");
+	Nri->BeginFrame();
+	CheckLoss(Nri->IsLost());
+	NriEvents::OnFrame();
 }
 
 void CRHI::Present()
 {
-	DevicePtr->Present();
+	PROF_EVENT("RHI: Present");
+	nri::CommandBuffer& Commands = Nri->Record();
+	SwapChainRTV->GetSurface()->Owner->Move(Commands, ENriUse::Present);
+	Nri->Give(Commands);
+	// The submit thread submits and presents: nothing waits here, and the next frame draws into the back buffer that follows
+	CheckLoss(!Nri->EndFrame());
+	SwapChainRTV = BackBuffers[Nri->AcquireTexture()];
+}
+
+void CRHI::Submit()
+{
+	xrCriticalSectionGuard Guard(PassLock);
+	Nri->Flush();
+}
+
+void CRHI::Flush()
+{
+	PROF_EVENT("RHI: Flush");
+	xrCriticalSectionGuard Guard(PassLock);
+	Nri->DrainAll();
+}
+
+nri::CommandBuffer* CRHI::BeginPass()
+{
+	PassLock.Enter();
+
+	if (APILevel == ERHI_API_LAYER::D3D12)
+	{
+		return &Nri->FrameCommands();
+	}
+
+	NriNative::BeginPass();
+	return nullptr;
+}
+
+void CRHI::EndPass()
+{
+	PassLock.Leave();
+}
+
+IRHISurface* CRHI::CreateTexture2D(const RHITextureDesc& Desc, const RHISubResource& Data)
+{
+	IRHISurface* Surface = CreateRenderTarget(Desc);
+
+	if (Surface && Data.Data && !Surface->Write(Data.Data, Data.RowPitch ? Data.RowPitch : Data.DataSize))
+	{
+		ReleaseRef(Surface);
+	}
+
+	return Surface;
+}
+
+IRHISurface* CRHI::CreateRenderTarget(const RHITextureDesc& Desc, const char* Name)
+{
+	NriTarget* Target = NriTarget::Create(Desc, Name);
+	return Target ? new IRHISurface(Desc, Target) : nullptr;
+}
+
+IRHIRenderTargetView* CRHI::CreateRenderTargetView(IRHISurface* Surface, const RHIRenderTargetViewDesc& Desc)
+{
+	return Surface ? new IRHIRenderTargetView(*Surface, Desc.MipSlice, Desc.FirstArraySlice) : nullptr;
+}
+
+IRHIDepthStencilView* CRHI::CreateDepthStencilView(IRHISurface* Surface, const RHIDepthStencilViewDesc& Desc)
+{
+	return Surface ? new IRHIDepthStencilView(*Surface, Desc.FirstArraySlice) : nullptr;
 }
 
 xr_vector<shared_str> CRHI::DisplaySizeArray()
@@ -367,230 +378,4 @@ xr_vector<shared_str> CRHI::DisplaySizeArray()
 	std::reverse(Result.begin(), Result.end());
 
     return Result;
-}
-
-IRHISurface* CRHI::CreateTexture3D(const RHITextureDesc& Desc, RHISubResource* SubResource)
-{
-	return DevicePtr->GetTextureFactory()->CreateTexture3D(Desc, SubResource);
-}
-
-IRHISurface* CRHI::CreateTexture2D(const RHITextureDesc& Desc, RHISubResource& SubResource)
-{
-	return DevicePtr->GetTextureFactory()->CreateTexture2D(Desc, &SubResource);
-}
-
-IRHISurface* CRHI::CreateTextureFromMemory(const void* data, u32 size, const RHITextureDesc& desc)
-{
-	return DevicePtr->GetTextureFactory()->CreateTextureFromMemory(data, size, desc);
-}
-
-IRHISurface* CRHI::CreateRenderTarget(const RHITextureDesc& desc)
-{
-	return DevicePtr->GetTextureFactory()->CreateRenderTarget(desc);
-}
-
-IRHIShaderResourceView* CRHI::CreateShaderResourceView(IRHIBuffer* Buffer, const RHIShaderResourceViewDesc* desc)
-{
-    return DevicePtr->CreateShaderResourceView(Buffer, desc);
-}
-
-IRHIShaderResourceView* CRHI::CreateShaderResourceView(IRHISurface* Surface, const RHIShaderResourceViewDesc* desc)
-{
-	return DevicePtr->GetTextureFactory()->CreateShaderResourceView(Surface, desc);
-}
-
-IRHIRenderTargetView* CRHI::CreateRenderTargetView(IRHISurface* Surface, const RHIRenderTargetViewDesc& desc)
-{
-	return DevicePtr->GetTextureFactory()->CreateRenderTargetView(Surface, desc);
-}
-
-IRHIDepthStencilView* CRHI::CreateDepthStencilView(IRHISurface* Surface, const RHIDepthStencilViewDesc& desc)
-{
-	return DevicePtr->GetTextureFactory()->CreateDepthStencilView(Surface, desc);
-}
-
-IRHIUnorderedAccessView* CRHI::CreateUAV(IRHISurface* Surface, const RHIUAVDesc& desc)
-{
-	return DevicePtr->GetTextureFactory()->CreateUAV(Surface, desc);
-}
-
-IRHIUnorderedAccessView* CRHI::CreateUAV(IRHIBuffer* Buffer, const RHIUAVDesc& Desc)
-{
-	return DevicePtr->CreateUAV(Buffer, Desc);
-}
-
-IRHIBuffer* CRHI::CreateBuffer(const RHIBufferDesc& desc, const RHIBufferSubresource* pSubresource)
-{
-	return DevicePtr->CreateBuffer(desc, pSubresource);
-}
-
-void CRHI::SetConstants(const RHIConstantWrite* Writes, u32 Count)
-{
-    DevicePtr->SetConstants(Writes, Count);
-}
-
-void CRHI::GPUStatsBegin() const
-{
-	if (!GPUStatsEnable)
-	{
-		return;
-	}
-
-#ifdef IXR_WINDOWS
-    if (APILevel == ERHI_API_LAYER::D3D12)
-    {
-        static_cast<InternalDevice12*>(DevicePtr)->BeginGPUStats();
-    }
-#endif
-
-	if (APILevel == ERHI_API_LAYER::D3D11)
-	{
-#if defined(DEBUG_DRAW) && defined(IXR_WINDOWS)
-		GPUEvents_BeginRendering();
-#endif
-	}
-}
-
-const RHI_GPU_EVENT& CRHI::GPUStats() const
-{
-	static RHI_GPU_EVENT DummyEvents = {};
-	if (!GPUStatsEnable)
-	{
-		return DummyEvents;
-	}
-
-#ifdef IXR_WINDOWS
-    if (APILevel == ERHI_API_LAYER::D3D12)
-    {
-        return static_cast<InternalDevice12*>(DevicePtr)->GPUStats();
-    }
-#endif
-
-	if (APILevel == ERHI_API_LAYER::D3D11)
-	{
-#if defined(DEBUG_DRAW) && defined(IXR_WINDOWS)
-		return GPUEvents_Statistics();
-#endif
-	}
-
-	return DummyEvents;
-}
-
-void CRHI::GPUStatsEnd() const
-{
-#ifdef IXR_WINDOWS
-    if (APILevel == ERHI_API_LAYER::D3D12)
-    {
-        static_cast<InternalDevice12*>(DevicePtr)->EndGPUStats();
-        return;
-    }
-#endif
-
-	if (APILevel == ERHI_API_LAYER::D3D11)
-	{
-#if defined(DEBUG_DRAW) && defined(IXR_WINDOWS)
-		GPUEvents_EndRendering();
-#endif
-	}
-}
-
-void CRHI::SetPrimitiveTopology(ERHI_PRIMITIVE_TOPOLOGY topology)
-{
-	DevicePtr->SetPrimitiveTopology(topology);
-}
-
-void CRHI::Draw(u32 VertexCount, u32 StartVertex)
-{
-	DevicePtr->Draw(VertexCount, StartVertex);
-}
-
-void CRHI::DrawInstanced(u32 VertexCount, u32 InstanceCount, u32 StartVertex, u32 StartInstance)
-{
-	DevicePtr->DrawInstanced(VertexCount, InstanceCount, StartVertex, StartInstance);
-}
-
-void CRHI::DrawIndexed(u32 IndexCount, u32 StartIndex, u32 BaseVertex)
-{
-	DevicePtr->DrawIndexed(IndexCount, StartIndex, BaseVertex);
-}
-
-void CRHI::DrawIndexedInstanced(u32 IndexCount, u32 InstanceCount, u32 StartIndex, u32 BaseVertex, u32 StartInstance)
-{
-	DevicePtr->DrawIndexedInstanced(IndexCount, InstanceCount, StartIndex, BaseVertex, StartInstance);
-}
-
-void CRHI::ClearIndexBuffer()
-{
-    DevicePtr->ClearIndexBuffer();
-}
-
-bool CRHI::IsTessPass() const
-{
-	return Shaders[(size_t)ERHI_SHADER_TYPE::HS] || Shaders[(size_t)ERHI_SHADER_TYPE::DS];
-}
-
-bool CRHI::SupportsNoOverwriteSRV() const
-{
-	return DevicePtr->NoOverwriteSRV;
-}
-
-HRESULT CRHI::ReplaceShader(RHIObject* shader, const void* code, size_t size)
-{
-	return DevicePtr->ReplaceShader(shader, code, size);
-}
-
-void CRHI::EvictManagedResources()
-{
-	DevicePtr->EvictManagedResources();
-}
-
-void CRHI::SetShader(RHIObject* shader, ERHI_SHADER_TYPE Type)
-{
-    void* nativeShader = shader ? shader->resource : nullptr;
-    if (APILevel != ERHI_API_LAYER::D3D12 && Shaders[(size_t)Type] == nativeShader)
-    {
-        return;
-    }
-    DevicePtr->SetShader(shader, Type);
-    Shaders[(size_t)Type] = nativeShader;
-}
-
-void CRHI::SetViewport(RHIViewport& VP)
-{
-	DevicePtr->SetViewport(VP);
-}
-
-void CRHI::SetScissorRect(Irect* R)
-{
-	DevicePtr->SetScissorRect(R);
-}
-
-void CRHI::SetUnorderedAccessViews(IRHIUnorderedAccessView* View, u32 ID, bool bForce)
-{
-	GRHIRenderViewManager.SetUnorderedAccessViews(View, ID, bForce);
-}
-
-void CRHI::SetRenderTargetView(IRHIRenderTargetView* pRenderTargetView, u32 ID, bool bForce)
-{
-	GRHIRenderViewManager.SetRenderTargetView(pRenderTargetView, ID, bForce);
-}
-
-void CRHI::SetDepthStencilView(IRHIDepthStencilView* pDepthStencilView, bool bForce)
-{
-	GRHIRenderViewManager.SetDepthStencilView(pDepthStencilView, bForce);
-}
-
-void CRHI::ApplyRenderTargetChange()
-{
-	GRHIRenderViewManager.ApplyRenderTargetChange();
-}
-
-IRHIDepthStencilView* CRHI::GetDepthStencilView() const
-{
-	return GRHIRenderViewManager.DepthStencilView;
-}
-
-IRHIRenderTargetView* CRHI::GetRenderTargetView(size_t ID) const
-{
-	return GRHIRenderViewManager.RenderTargetViews[ID];
 }

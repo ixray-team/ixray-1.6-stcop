@@ -34,14 +34,35 @@
 **************************************************************************************/
 #include "stdafx.h"
 #include "ixr.h"
+#include "ShaderSettings.h"
 #include "../../xrEngine/EngineAPI.h"
 
-ShaderExternalMap CRender::GetShaderDefines(const ShaderExternalMap& Defines) const
+namespace
 {
-	string16 SmapSize, SunShafts, ShadowQuality;
-	xr_sprintf(ShadowQuality, "%u", ps_r_shadow_quality);
-	xr_sprintf(SmapSize, "%04u", u32(o.smapsize));
-	xr_sprintf(SunShafts, "%d", ps_r_sun_shafts);
+	thread_local const ShaderSettings* ThreadSettings = nullptr;
+}
+
+ShaderSettingsScope::ShaderSettingsScope(const ShaderSettings& Settings) : Outer(ThreadSettings)
+{
+	ThreadSettings = &Settings;
+}
+
+ShaderSettingsScope::~ShaderSettingsScope()
+{
+	ThreadSettings = Outer;
+}
+
+const ShaderSettings* ShaderSettingsScope::Current()
+{
+	return ThreadSettings;
+}
+
+ShaderExternalMap ShaderSettings::Defines(const ShaderExternalMap& Own) const
+{
+	string16 Smap, Shafts, Filter;
+	xr_sprintf(Filter, "%u", ShadowFilter);
+	xr_sprintf(Smap, "%04u", SmapSize);
+	xr_sprintf(Shafts, "%u", SunShafts);
 
 	const struct
 	{
@@ -50,44 +71,43 @@ ShaderExternalMap CRender::GetShaderDefines(const ShaderExternalMap& Defines) co
 		const char* Value;
 	} Flags[] =
 	{
-		{ true, "SMAP_size", SmapSize },
-		{ ps_r2_ls_flags.test(R2FLAG_SOFT_WATER), "USE_SOFT_WATER", "1" },
-		{ !!o.offscreen_reflecitons, "USE_OFFSCREEN_REFLECTIONS", "1" },
+		{ true, "SMAP_size", Smap },
+		{ SoftWater, "USE_SOFT_WATER", "1" },
+		{ OffscreenQuality >= 1, "USE_OFFSCREEN_REFLECTIONS", "1" },
 		// r_offscreen_reflection_quality medium and up: the mirrors march the cube; low looks it up along the ray
-		{ !!o.offscreen_reflecitons && ps_r_offscreen_reflection_quality >= 2, "USE_OFFSCREEN_MARCH", "1" },
-		{ !!o.ProceduralRainPuddles, "USE_RAIN_PUDDLES", "1" },
-		{ Target && Target->SnowInMaterial, "USE_DYNAMIC_SNOW", "1" },
-		{ Target && Target->SnowInMaterial && Target->SnowIsPbr, "SNOW_PBR", "1" },
-		{ !!o.GtaoHq, "USE_GTAO_HQ", "1" },
-		{ !!o.SslrHq, "USE_SSLR_HQ", "1" },
-		{ g_RenderFeatures.DepthOfField, "USE_DOF", "1" },
-		{ ps_r2_ls_flags_ext.test(R4FLAG_SSLR_ON_WATER), "USE_SSLR_ON_WATER", "1" },
-		{ g_RenderFeatures.Volumetrics && ps_r_sun_shafts > 0, "SUN_SHAFTS_QUALITY", SunShafts },
-		{ true, "Volumetric_Alternative", g_SunShaftsAlternative ? "1" : "0" },
-		{ ps_r2_ls_flags.test(R2FLAG_STEEP_PARALLAX), "ALLOW_STEEPPARALLAX", "1" },
-		{ !!o.dx11_disable_motion_vectors, "DISABLE_MOTION_VECTORS", "1" },
-		{ Device.IsEditorMode(), "EDITOR_MODE", "1" },
-		{ IsEditorInstancing(), "USE_EDITOR_INSTANCING", "1" },
-		{ !o.sunstatic, "USE_SURFACE_SUN_SHADOWS", "1" },
+		{ OffscreenQuality >= 2, "USE_OFFSCREEN_MARCH", "1" },
+		{ Puddles, "USE_RAIN_PUDDLES", "1" },
+		{ Snow, "USE_DYNAMIC_SNOW", "1" },
+		{ Snow && SnowPbr, "SNOW_PBR", "1" },
+		{ GtaoHq, "USE_GTAO_HQ", "1" },
+		{ SslrHq, "USE_SSLR_HQ", "1" },
+		{ Dof, "USE_DOF", "1" },
+		{ WaterReflections, "USE_SSLR_ON_WATER", "1" },
+		{ SunShafts > 0, "SUN_SHAFTS_QUALITY", Shafts },
+		{ true, "Volumetric_Alternative", ShaftsAlternative ? "1" : "0" },
+		{ Parallax, "ALLOW_STEEPPARALLAX", "1" },
+		{ IsMotionVectorless, "DISABLE_MOTION_VECTORS", "1" },
+		{ IsEditor, "EDITOR_MODE", "1" },
+		{ IsInstanced, "USE_EDITOR_INSTANCING", "1" },
+		{ HasSunShadows, "USE_SURFACE_SUN_SHADOWS", "1" },
 		{ true, "USE_SURFACE_LIGHTS", "1" },
-		{ ps_r2_ls_flags_ext.test(RFLAG_CLOUD_SHADOWS), "USE_SURFACE_SUNMASK", "1" },
-		{ true, "SURFACE_SHADOW_QUALITY", ShadowQuality },
-		{ ForwardDynamicLight(), "USE_SURFACE_DYNAMIC", "1" },
-		{ ps_r_lighting_quality < 2, "SURFACE_SINGLE_CASCADE", "1" },
+		{ Clouds, "USE_SURFACE_SUNMASK", "1" },
+		{ true, "SURFACE_SHADOW_QUALITY", Filter },
+		{ ShadingQuality >= 1, "USE_SURFACE_DYNAMIC", "1" },
+		{ LightingQuality < 2, "SURFACE_SINGLE_CASCADE", "1" },
 		{ true, "USE_SURFACE_LAMP_SHADOWS", "1" },
 		{ true, "USE_SURFACE_DECALS", "1" },
-		{ ps_r_shading_quality == 0, "USE_SURFACE_CLASSIC", "1" },
-		{ ps_r_shading_quality >= 1, "USE_LINEAR_SCENE", "1" },
-		{ ps_r2_ls_flags.test(R2FLAG_SOFT_PARTICLES), "USE_SURFACE_SOFT_PARTICLES", "1" },
-		{ ps_r_shading_quality >= 2, "USE_SURFACE_HIGH", "1" },
-		{ GpuScene::IsCoarseAlpha(), "USE_COARSE_ALPHA", "1" },
-		{ ForwardOcclusion(), "USE_SURFACE_OCCLUSION", "1" },
-		{ ForwardOcclusionNormals(), "USE_SURFACE_OCCLUSION_NORMALS", "1" },
-		{ ForwardOcclusionNormals() && ForwardOcclusionHistory(), "USE_GTAO_SURFACE_NORMALS", "1" },
-		{ ForwardOcclusionHistory(), "USE_GTAO_HISTORY", "1" },
-		{ ForwardHudShadows(), "USE_SURFACE_HUD_SHADOWS", "1" },
-		{ ForwardReflections(), "USE_SURFACE_REFLECTIONS", "1" },
-		{ ForwardVelocityPass(), "USE_SURFACE_VELOCITY", "1" },
+		{ ShadingQuality == 0, "USE_SURFACE_CLASSIC", "1" },
+		{ ShadingQuality >= 1, "USE_LINEAR_SCENE", "1" },
+		{ SoftParticles, "USE_SURFACE_SOFT_PARTICLES", "1" },
+		{ ShadingQuality >= 2, "USE_SURFACE_HIGH", "1" },
+		{ CoarseAlpha, "USE_COARSE_ALPHA", "1" },
+		{ HasOcclusion(), "USE_SURFACE_OCCLUSION", "1" },
+		{ HasNormals(), "USE_SURFACE_OCCLUSION_NORMALS", "1" },
+		{ HasNormals() && OcclusionMode >= 2, "USE_GTAO_SURFACE_NORMALS", "1" },
+		{ OcclusionMode >= 2, "USE_GTAO_HISTORY", "1" },
+		{ HasReflections(), "USE_SURFACE_REFLECTIONS", "1" },
+		{ HasNormals() && (Reflections || Velocity), "USE_SURFACE_VELOCITY", "1" },
 #if defined(IXR_APPLE_SERIES)
 		// vkd3d HLSL lacks some intrinsics (e.g. RWTexture2D::GetDimensions); shaders branch on this.
 		{ true, "IXR_VKD3D_COMPILER", "1" },
@@ -98,10 +118,11 @@ ShaderExternalMap CRender::GetShaderDefines(const ShaderExternalMap& Defines) co
 	Result.erase(xr_string("ALLOW_WBOIT_TRANSPARENCY"));
 	Result.erase(xr_string("USE_WBOIT_TRANSPARENCY"));
 
-	for (const auto& [Name, Value] : Defines)
+	for (const auto& [Name, Value] : Own)
 	{
 		Result[Name] = Value;
 	}
+
 	for (const auto& Flag : Flags)
 	{
 		if (Flag.Enabled)
@@ -109,5 +130,129 @@ ShaderExternalMap CRender::GetShaderDefines(const ShaderExternalMap& Defines) co
 			Result[Flag.Name] = Flag.Value;
 		}
 	}
+
 	return Result;
+}
+
+xr_vector<ShaderSettings> ShaderSettings::All(const ShaderSettings& Base)
+{
+	xr_vector<ShaderSettings> Result;
+
+	const auto Add = [&Result](const ShaderSettings& Settings)
+	{
+		static constexpr std::pair<u32, bool> Shafts[] = { { 0, false }, { 1, false }, { 2, true }, { 3, true } };
+		Result.push_back(Settings);
+
+		const auto Vary = [&](auto Change)
+		{
+			ShaderSettings Varied = Settings;
+			Change(Varied);
+
+			if (!(Varied == Settings))
+			{
+				Result.push_back(Varied);
+			}
+		};
+
+		for (const bool Is : { false, true })
+		{
+			Vary([Is](ShaderSettings& S) { S.Puddles = Is; });
+			Vary([Is](ShaderSettings& S) { S.GtaoHq = Is; });
+			Vary([Is](ShaderSettings& S) { S.SslrHq = Is; });
+			Vary([Is](ShaderSettings& S) { S.SoftWater = Is; });
+			Vary([Is](ShaderSettings& S) { S.WaterReflections = Is; });
+			Vary([Is](ShaderSettings& S) { S.SoftParticles = Is; });
+			Vary([Is](ShaderSettings& S) { S.Parallax = Is; });
+			Vary([Is](ShaderSettings& S) { S.CoarseAlpha = Is; });
+			Vary([Is](ShaderSettings& S) { S.Snow = true; S.SnowPbr = Is; });
+		}
+
+		for (const auto& Shaft : Shafts)
+		{
+			Vary([&Shaft](ShaderSettings& S) { S.SunShafts = Shaft.first; S.ShaftsAlternative = Shaft.second; });
+		}
+
+		for (u32 Quality = 0; Quality < 3; ++Quality)
+		{
+			Vary([Quality](ShaderSettings& S) { S.OffscreenQuality = Quality; });
+		}
+	};
+
+	ShaderSettings Low = Base;
+	Low.ShadingQuality = Low.LightingQuality = Low.ShadowFilter = Low.OcclusionMode = Low.OffscreenQuality = Low.SunShafts = 0;
+	Low.Reflections = Low.Velocity = Low.Clouds = Low.GtaoHq = Low.SslrHq = Low.ShaftsAlternative = false;
+	Low.Puddles = Low.SoftWater = Low.WaterReflections = Low.SoftParticles = Low.Parallax = false;
+	Add(Low);
+
+	for (u32 Shading = 1; Shading <= 2; ++Shading)
+	{
+		for (u32 Lighting = 0; Lighting <= 2; ++Lighting)
+		{
+			for (const u32 Filter : { 0u, 2u })
+			{
+				for (u32 Occlusion = 0; Occlusion <= 2; ++Occlusion)
+				{
+					ShaderSettings Settings = Base;
+					Settings.ShadingQuality = Shading;
+					Settings.LightingQuality = Lighting;
+					Settings.ShadowFilter = Lighting ? Filter : 0;
+					Settings.OcclusionMode = Occlusion;
+					Settings.Clouds = false;
+					// The rest as the presets of the shading quality have it
+					Settings.SoftWater = Settings.SoftParticles = true;
+					Settings.Puddles = Settings.WaterReflections = Settings.Parallax = Shading == 2;
+					Settings.OffscreenQuality = Settings.HasNormals() ? 2 : 0;
+
+					// With reflections the depth pass writes its velocity whether motion asks for it or not
+					for (u32 Passes = 0; Passes < (Settings.HasNormals() ? 3u : 1u); ++Passes)
+					{
+						Settings.Velocity = Passes >= 1;
+						Settings.Reflections = Passes == 2;
+						Add(Settings);
+					}
+				}
+			}
+		}
+	}
+
+	return Result;
+}
+
+// From the variables of the frame: what they are is what the frame is drawn with
+ShaderSettings CRender::GetShaderSettings() const
+{
+	ShaderSettings Result;
+	Result.ShadingQuality = ps_r_shading_quality;
+	Result.LightingQuality = ps_r_lighting_quality;
+	Result.ShadowFilter = ps_r_shadow_quality;
+	Result.OcclusionMode = ForwardOcclusion() ? ForwardOcclusionHistory() ? 2 : 1 : 0;
+	Result.SunShafts = g_RenderFeatures.Volumetrics ? ps_r_sun_shafts : 0;
+	Result.SmapSize = u32(o.smapsize);
+	Result.OffscreenQuality = o.offscreen_reflecitons ? ps_r_offscreen_reflection_quality : 0;
+	Result.IsMsaa = ps_r_msaa != 0;
+	Result.Clouds = ps_r2_ls_flags_ext.test(RFLAG_CLOUD_SHADOWS);
+	Result.Reflections = ForwardReflections();
+	Result.Velocity = ForwardVelocityPass();
+	Result.ShaftsAlternative = g_SunShaftsAlternative;
+	Result.Puddles = o.ProceduralRainPuddles;
+	Result.GtaoHq = o.GtaoHq;
+	Result.SslrHq = o.SslrHq;
+	Result.SoftWater = ps_r2_ls_flags.test(R2FLAG_SOFT_WATER);
+	Result.WaterReflections = ps_r2_ls_flags_ext.test(R4FLAG_SSLR_ON_WATER);
+	Result.SoftParticles = ps_r2_ls_flags.test(R2FLAG_SOFT_PARTICLES);
+	Result.Parallax = ps_r2_ls_flags.test(R2FLAG_STEEP_PARALLAX);
+	Result.CoarseAlpha = GpuScene::IsCoarseAlpha();
+	Result.Dof = g_RenderFeatures.DepthOfField;
+	Result.Snow = Target && Target->SnowInMaterial;
+	Result.SnowPbr = Target && Target->SnowIsPbr;
+	Result.IsEditor = Device.IsEditorMode();
+	Result.IsInstanced = IsEditorInstancing();
+	Result.IsMotionVectorless = o.dx11_disable_motion_vectors;
+	Result.HasSunShadows = !o.sunstatic;
+	return Result;
+}
+
+ShaderExternalMap CRender::GetShaderDefines(const ShaderExternalMap& Defines) const
+{
+	return (ThreadSettings ? *ThreadSettings : GetShaderSettings()).Defines(Defines);
 }

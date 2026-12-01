@@ -106,12 +106,12 @@ void XrUIManager::Initialize(HWND hWnd, const char* ini_path)
 
 	//ImGui_ImplWin32_Init(hWnd);
 	ImGui_ImplSDL3_InitForD3D(g_AppInfo.Window);
-	RHIUtils::ImGui::Init();
+	CreateRenderer();
 }
 
 void XrUIManager::Destroy()
 {
-	RHIUtils::ImGui::Destroy();
+	DestroyRenderer();
 	ImGui_ImplSDL3_Shutdown();
 	ImGui::DestroyContext();
 }
@@ -134,13 +134,12 @@ void XrUIManager::BeginFrame()
 	LazyFonts.clear();
 
 	ImGui_ImplSDL3_NewFrame();
-	RHIUtils::ImGui::NewFrame();
 }
 
 void XrUIManager::EndFrame()
 {
 	ImGui::Render();
-	RHIUtils::ImGui::DrawData();
+	DrawRenderer();
 
 	for (size_t i = ActualWindows.size(); i > 0; i--)
 	{
@@ -173,11 +172,9 @@ void XrUIManager::ResetBegin()
 	{
 		Ptr->ResetBegin();
 	}
-
-	RHIUtils::ImGui::Reset();
 }
 
-void XrUIManager::ResetEnd(void* NewDevice)
+void XrUIManager::ResetEnd()
 {
 	for (auto Ptr : ActualWindows)
 	{

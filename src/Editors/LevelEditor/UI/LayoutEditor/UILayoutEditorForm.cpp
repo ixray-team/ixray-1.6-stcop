@@ -657,7 +657,7 @@ const UILayoutEditorForm::STextureCache* UILayoutEditorForm::GetTexture(const xr
 		Entry.UV1 = { (Region->Rect.x + Region->Rect.z) / Width, (Region->Rect.y + Region->Rect.w) / Height };
 	}
 
-	Entry.Valid = Entry.Texture->get_SRView() != nullptr;
+	Entry.Valid = Entry.Texture->GetSurface() != nullptr;
 	return Entry.Valid ? &Entry : nullptr;
 }
 
@@ -1205,7 +1205,7 @@ void UILayoutEditorForm::DrawWidget(ImDrawList* DrawList, const SLayoutWidget& W
 		const ImVec2 BoxMax = { Min.x + Height, Max.y };
 		if (Texture != nullptr)
 		{
-			DrawList->AddImage(Texture->Texture->get_SRView()->GetRawSRV(), Min, BoxMax, Texture->UV0, Texture->UV1);
+			DrawList->AddImage(Texture->Texture->GetImage(), Min, BoxMax, Texture->UV0, Texture->UV1);
 		}
 		else
 		{
@@ -1223,7 +1223,7 @@ void UILayoutEditorForm::DrawWidget(ImDrawList* DrawList, const SLayoutWidget& W
 		const ImVec2 FillMin = Widget.Horizontal ? Min : ImVec2(Min.x, Max.y - Height * Factor);
 		if (Texture != nullptr)
 		{
-			DrawList->AddImage(Texture->Texture->get_SRView()->GetRawSRV(), FillMin, FillMax, Texture->UV0, Texture->UV1);
+			DrawList->AddImage(Texture->Texture->GetImage(), FillMin, FillMax, Texture->UV0, Texture->UV1);
 		}
 		else
 		{
@@ -1245,7 +1245,7 @@ void UILayoutEditorForm::DrawWidget(ImDrawList* DrawList, const SLayoutWidget& W
 	case ELayoutWidget::ComboBox:
 		if (Texture != nullptr)
 		{
-			DrawList->AddImage(Texture->Texture->get_SRView()->GetRawSRV(), Min, Max, Texture->UV0, Texture->UV1);
+			DrawList->AddImage(Texture->Texture->GetImage(), Min, Max, Texture->UV0, Texture->UV1);
 		}
 		else
 		{
@@ -1290,7 +1290,7 @@ void UILayoutEditorForm::DrawWidget(ImDrawList* DrawList, const SLayoutWidget& W
 	default:
 		if (Texture != nullptr)
 		{
-			DrawList->AddImage(Texture->Texture->get_SRView()->GetRawSRV(), Min, Max, Texture->UV0, Texture->UV1);
+			DrawList->AddImage(Texture->Texture->GetImage(), Min, Max, Texture->UV0, Texture->UV1);
 		}
 		else if (!Widget.Texture.empty() && LayoutWidget::HasTexture(Widget.Type))
 		{
@@ -1736,7 +1736,7 @@ void UILayoutEditorForm::DrawTexturePicker(SLayoutWidget& Widget)
 
 						ImGui::BeginTooltip();
 						const float Scale = std::min(1.0f, 256.0f / std::max(1.0f, std::max(Region.Rect.z, Region.Rect.w)));
-						ImGui::Image(Texture->Texture->get_SRView()->GetRawSRV(), { std::max(1.0f, Region.Rect.z) * Scale, std::max(1.0f, Region.Rect.w) * Scale }, Texture->UV0, Texture->UV1);
+						ImGui::Image(Texture->Texture->GetImage(), { std::max(1.0f, Region.Rect.z) * Scale, std::max(1.0f, Region.Rect.w) * Scale }, Texture->UV0, Texture->UV1);
 						ImGui::Text("%s  %d x %d", Region.File.c_str(), (int)Region.Rect.z, (int)Region.Rect.w);
 						ImGui::EndTooltip();
 					}

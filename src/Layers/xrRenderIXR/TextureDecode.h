@@ -69,7 +69,7 @@ void Queue(Decoded& Item, xr_atomic_bool& Done);
 bool IsUploading();
 // The rendering thread, once a frame, in a pass that records copies: makes one queued texture
 void Upload(nri::CommandBuffer& Commands, nri::Streamer& Streamer);
-// The rendering thread: the made texture, held by Out from now on
-void Create(Decoded& In, GpuResource& Out, u32& OutSize);
+// The made texture, held by Out from now on; false where the frame has not made it
+bool Create(Decoded& In, GpuResource& Out, u32& OutSize);
 void Drop(Decoded& In);
 } // namespace TextureDecode

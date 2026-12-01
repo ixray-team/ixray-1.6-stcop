@@ -250,7 +250,6 @@ public:
 	Fvector							ListLook = { 0.0f, 0.0f, 1.0f };
 	void							hw_Render		(GfxCmdList& Cmd, Fmatrix* CullXform = nullptr, const struct GpuDepthDraw* Batch = nullptr);
 
-	xr_map<u32, std::pair<IRHIBuffer*, IRHIShaderResourceView*>> DetailInstanceBuffers;
 
 	Fvector							TrampleLastCamPos;
 	float							TramplePlayerRadius		= 1.5f;

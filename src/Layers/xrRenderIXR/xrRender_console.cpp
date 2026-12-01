@@ -121,6 +121,11 @@ bool ForwardDynamicLight()
 // surfaces' normals at high shading quality and a history of the frames before; high runs as medium
 static u32 OcclusionQuality()
 {
+	if (const ShaderSettings* Settings = ShaderSettingsScope::Current())
+	{
+		return Settings->HasOcclusion() ? Settings->OcclusionMode : 0;
+	}
+
 	return g_ShadingQualityFrame == u32(-1) ? ps_r_ssao_mode : g_OcclusionModeFrame;
 }
 
@@ -134,8 +139,19 @@ bool ForwardOcclusionHistory()
 	return OcclusionQuality() >= 2;
 }
 
+bool ForwardMsaa()
+{
+	const ShaderSettings* Settings = ShaderSettingsScope::Current();
+	return Settings ? Settings->IsMsaa : ps_r_msaa != 0;
+}
+
 bool ForwardOcclusionNormals()
 {
+	if (const ShaderSettings* Settings = ShaderSettingsScope::Current())
+	{
+		return Settings->HasNormals();
+	}
+
 	return ForwardOcclusion() && (g_ShadingQualityFrame == u32(-1) ? ps_r_shading_quality : g_ShadingQualityFrame) >= 2;
 }
 
@@ -146,13 +162,18 @@ bool ForwardHudShadows()
 
 bool ForwardReflections()
 {
+	if (const ShaderSettings* Settings = ShaderSettingsScope::Current())
+	{
+		return Settings->HasReflections();
+	}
+
 	return ForwardOcclusionNormals() && ((g_ShadingQualityFrame == u32(-1) ? ps_r2_ls_flags_ext.get() : g_ForwardFlagsFrame) & R4FLAG_SSLR_ON_WORLD);
 }
 
 // From ultra shading quality, and without MSAA, whose samples the weighed targets do not have
 bool ForwardWboit()
 {
-	return (g_ShadingQualityFrame == u32(-1) ? ps_r_shading_quality : g_ShadingQualityFrame) >= 3 && ps_r_msaa == 0;
+	return (g_ShadingQualityFrame == u32(-1) ? ps_r_shading_quality : g_ShadingQualityFrame) >= 3 && !ForwardMsaa();
 }
 
 // r_motion_vectors_quality: low - every pixel moves as the camera does, found from the depth; high - models and the
@@ -166,6 +187,11 @@ bool WantObjectVelocity()
 // reflections; the thin target beside it tells them from what stands still, which takes the camera's motion
 bool ForwardVelocityPass()
 {
+	if (const ShaderSettings* Settings = ShaderSettingsScope::Current())
+	{
+		return Settings->HasNormals() && (Settings->Reflections || Settings->Velocity);
+	}
+
 	return ForwardOcclusionNormals() && (ForwardReflections() || (g_ShadingQualityFrame == u32(-1) ? u32(WantObjectVelocity()) : g_MotionVectorsFrame));
 }
 
@@ -532,7 +558,7 @@ class CCC_tf_MipBias: public CCC_Float {
 public:
 	CCC_tf_MipBias(const char* N, float* v) : CCC_Float(N, v, -3.0f, 3.0f) {};
 	void apply() {
-		if (0 == GRHI->DevicePtr) {
+		if (!GRHI->IsCreated()) {
 			return;
 		}
 		float val = *value;
@@ -771,7 +797,7 @@ public:
 	virtual void Execute(const char* args)
 	{
 		(void)args;
-		dxRenderDeviceRender::Instance().Resources->RecompileDX12Shaders();
+		RImplementation.IsShaderReload = true;
 	}
 };
 
@@ -1274,7 +1300,7 @@ RENDER_API void		xrRender_initconsole	()
 
 void xrRender_apply_tf()
 {
-	if (GRHI->DevicePtr)
+	if (GRHI->IsCreated())
 	{
 		SSManager.SetMaxAnisotropy(ps_r__tf_Anisotropic);
 	}

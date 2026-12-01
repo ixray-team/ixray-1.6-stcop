@@ -36,14 +36,16 @@
 #include "ShaderManifest.h"
 #include "ResourceManager.h"
 #include "dxRenderDeviceRender.h"
+#include "ShaderSources.h"
 
 namespace
 {
 constexpr u32 ManifestVersion = 2;
-// A stage is learned for the frame it was made in: a surface shader of the forward level frame does not compile with
-// the defines of the frame that shades a pixel once, and the other way round
+// Lists written before name the frame a stage was made in
 const xr_string PresetKey = ".preset";
 constexpr u32 ManifestLimit = 1u << 16;
+
+constexpr const char* ListName = "stages.txt";
 
 void ManifestPath(string_path& Path)
 {
@@ -116,20 +118,130 @@ void ShaderManifest::Load()
 				Item.Defines[Name] = Value;
 			}
 
-			Add(std::move(Item));
+			const auto Preset = Item.Defines.find(PresetKey);
+			const bool IsForward = Preset == Item.Defines.end() || Preset->second == "forward";
+			Item.Defines.erase(PresetKey);
+
+			if (IsForward && _stricmp(Item.Name.c_str(), "null"))
+			{
+				string16 Extension;
+				xr_sprintf(Extension, ".%cs.hlsl", Item.Stage);
+				Item.Defines = ShaderSources::Relevant(Item.Name.c_str(), Extension, Item.Defines);
+				Add(std::move(Item));
+			}
 		}
 	}
 
 	FS.r_close(Reader);
 }
 
+xr_vector<ShaderManifest::Record> ShaderManifest::GetLearned()
+{
+	xrCriticalSectionGuard Lock(Guard);
+	Load();
+	return Records;
+}
+
+// A line of the list is a stage: its kind, its name, its defines
+xr_vector<ShaderManifest::Record> ShaderManifest::GetStages()
+{
+	xr_vector<Record> Result = GetLearned();
+	IReader* Reader = FS.exist(_game_shaders_, ListName) ? FS.r_open(_game_shaders_, ListName) : nullptr;
+
+	if (!Reader)
+	{
+		return Result;
+	}
+
+	while (!Reader->eof())
+	{
+		string4096 Line;
+		Reader->r_string(Line, sizeof(Line));
+		Record Item = {};
+		u32 Word = 0;
+
+		for (char* Token = strtok(Line, " \t\r\n"); Token; Token = strtok(nullptr, " \t\r\n"), ++Word)
+		{
+			char* Value = strchr(Token, '=');
+
+			if (Word == 0)
+			{
+				Item.Stage = Token[0];
+			}
+			else if (Word == 1)
+			{
+				Item.Name = Token;
+			}
+			else if (Value)
+			{
+				*Value = 0;
+				Item.Defines[Token] = Value + 1;
+			}
+		}
+
+		if (Word >= 2)
+		{
+			Result.push_back(std::move(Item));
+		}
+	}
+
+	FS.r_close(Reader);
+	return Result;
+}
+
+void ShaderManifest::WriteList(const xr_vector<Record>& Stages) const
+{
+	xr_set<xr_string> Lines;
+
+	for (const Record& Item : Stages)
+	{
+		xr_vector<xr_string> Parts;
+
+		for (const auto& [Name, Value] : Item.Defines)
+		{
+			Parts.push_back(Name + '=' + Value);
+		}
+
+		std::sort(Parts.begin(), Parts.end());
+		xr_string Line;
+		Line += Item.Stage;
+		Line += ' ';
+		Line += Item.Name;
+
+		for (const xr_string& Part : Parts)
+		{
+			Line += ' ';
+			Line += Part;
+		}
+
+		Lines.insert(Line);
+	}
+
+	IWriter* Writer = FS.w_open(_game_shaders_, ListName);
+
+	if (!Writer)
+	{
+		return;
+	}
+
+	for (const xr_string& Line : Lines)
+	{
+		Writer->w_string(Line.c_str());
+	}
+
+	FS.w_close(Writer);
+	Msg("* shader list: %u stages", u32(Lines.size()));
+}
+
 void ShaderManifest::Remember(char Stage, const char* Name, const ShaderExternalMap& Defines)
 {
 	xrCriticalSectionGuard Lock(Guard);
 	Load();
-	ShaderExternalMap Tagged = Defines;
-	Tagged[PresetKey] = "forward";
-	IsChanged |= Add({ Stage, Name, Tagged });
+
+	if (_stricmp(Name, "null"))
+	{
+		IsChanged |= Add({ Stage, Name, Defines });
+	}
 }
 
 void ShaderManifest::Save()
@@ -180,13 +292,6 @@ void ShaderManifest::OnAppStart()
 		Made = Records;
 	}
 
-	const xr_string Preset = "forward";
-	std::erase_if(Made, [&](const Record& Item)
-	{
-		const auto Found = Item.Defines.find(PresetKey);
-		return Found == Item.Defines.end() || Found->second != Preset;
-	});
-
 	if (Made.empty())
 	{
 		return;
@@ -204,9 +309,7 @@ void ShaderManifest::OnAppStart()
 	{
 		xr_parallel_for(size_t(0), Made.size(), [&](size_t Index)
 		{
-			ShaderExternalMap Defines = Made[Index].Defines;
-			Defines.erase(PresetKey);
-			Resources.KeepStage(Made[Index].Stage, Made[Index].Name.c_str(), Defines);
+			Resources.KeepStage(Made[Index].Stage, Made[Index].Name.c_str(), Made[Index].Defines);
 			++Done;
 		});
 	}, 78, "Precompiling shaders", [&]()
@@ -218,33 +321,4 @@ void ShaderManifest::OnAppStart()
 
 	Msg("* shader manifest: %u stages made behind the start screen in %u ms", u32(Made.size()), Timer.GetElapsed_ms());
 	RImplementation.LogShaderTimes("the end of the precompile");
-
-	// The pipelines of these stages, as the draws of earlier runs asked for them
-	const u32 Pipelines = GRHI->DevicePtr->LearnedPipelineCount();
-	std::atomic<u32> Created{ 0 };
-	Timer.Start();
-
-	Done = 0;
-
-	if (Pipelines)
-	{
-		CRenderDevice::StartupFrameWaitTask([&]()
-		{
-			xr_parallel_for(size_t(0), size_t(Pipelines), [&](size_t Index)
-			{
-				Created += GRHI->DevicePtr->PrecreatePipeline(u32(Index)) ? 1u : 0u;
-				++Done;
-			});
-		}, 86, "Precompiling pipelines", [&]()
-		{
-			string128 Status;
-			xr_sprintf(Status, "Precompiling pipelines %u of %u", Done.load(), Pipelines);
-			CRenderDevice::SetStartupStatus(86 + int(6 * Done.load() / Pipelines), Status);
-		});
-	}
-
-	if (Pipelines)
-	{
-		Msg("* shader manifest: %u of %u pipelines made behind the start screen in %u ms", Created.load(), Pipelines, Timer.GetElapsed_ms());
-	}
 }

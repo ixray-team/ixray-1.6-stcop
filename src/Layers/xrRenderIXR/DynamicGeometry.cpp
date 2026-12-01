@@ -38,13 +38,14 @@
 // The engine defines Device as a macro; NRI and NriDevice use it as a name
 #undef Device
 #include "../../xrRHI/Nri/NriDevice.h"
+#include "../../xrRHI/Nri/NriNative.h"
 
 #include <NRI.h>
 
 void DynamicGeometry::Create()
 {
 	// Its chunks are written while the GPU still reads what the frames before wrote into them
-	CHECK_OR_EXIT(GRHI->APILevel == ERHI_API_LAYER::D3D12 || GRHI->SupportsNoOverwriteSRV(), "The video driver cannot write a shader-readable dynamic buffer without discarding it (D3D11 MapNoOverwriteOnDynamicBufferSRV). Update the driver or set renderer_api d3d12");
+	CHECK_OR_EXIT(NriNative::HasNoOverwriteViews(), "The video driver cannot write a shader-readable dynamic buffer without discarding it (D3D11 MapNoOverwriteOnDynamicBufferSRV). Update the driver or set renderer_api d3d12");
 }
 
 void DynamicGeometry::Destroy()
@@ -210,7 +211,7 @@ void DynamicGeometry::Push(GfxCmdList& Cmd, ERHI_PRIMITIVE_TOPOLOGY Topology, u3
 	NriPass& Passes = RImplementation.NriPasses;
 	const SVS* Vertex = Cmd.GetVS();
 
-	// Errors of the producer: the old backend drew none of these either, but one larger than a chunk
+	// Errors of the producer: none of these is drawn
 	const ENriDecline Reason = Vertex && Vertex->Input == EVertexInput::Legacy ? ENriDecline::Input
 		: Topology == ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_FAN ? ENriDecline::Topology
 		: First / ChunkRecords != (First + Count - 1) / ChunkRecords ? ENriDecline::Size : ENriDecline::None;

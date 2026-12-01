@@ -429,28 +429,10 @@ void CTextureAtlas::getRegion(const xr_string_view& icon_subpath_name, u32& w, u
 
 void CTextureAtlas::addRegion(u32 x, u32 y, u32 w, u32 h, const void* pData, u32 pitch)
 {
-	RenderThread::WaitIdle();
-	if (!m_p_texture || !m_p_texture->pSurface || !pData)
-		return;
-
-	RHISubResource sub;
-	sub.Data = pData;
-	sub.Width = w;
-	sub.Height = h;
-	sub.Depth = 1;
-	sub.RowPitch = pitch;
-	sub.DepthPitch = 0;
-	sub.TextureFormat = ERHI_FORMAT::R8G8B8A8_UNORM;
-
-	RHIBox box;
-	box.left = x;
-	box.top = y;
-	box.front = 0;
-	box.right = x + w;
-	box.bottom = y + h;
-	box.back = 1;
-
-	m_p_texture->pSurface->UpdateData(0, 0, &sub, box);
+	if (m_p_texture && pData)
+	{
+		m_p_texture->Update(x, y, w, h, pData, pitch ? pitch : w * 4);
+	}
 }
 
 

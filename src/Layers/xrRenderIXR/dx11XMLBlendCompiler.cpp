@@ -231,6 +231,17 @@ ref_shader CXMLBlend::Compile(const char* Textures)
 		S.E[ShaderVariant::NormalHQ] = Element(First, ShaderVariant::NormalHQ, true);
 		const bool IsSorted = S.E[ShaderVariant::NormalHQ] && S.E[ShaderVariant::NormalHQ]->flags.bStrictB2F;
 		Cluster(First, ShaderVariant::NormalHQ, IsSorted ? ShaderVariant::ClusterSorted : ShaderVariant::Cluster, ShaderVariant::NormalHQ, true, IsSorted);
+
+		// The level's surface without light on a moving object
+		const ShaderElement* Own = S.E[ShaderVariant::NormalHQ]._get();
+		const SPass* Pass = Own && !Own->passes.empty() ? Own->passes[0]._get() : nullptr;
+
+		if (!IsSorted && Pass && Pass->vs && Pass->vs->cName.size() && !strncmp(*Pass->vs->cName, "r1_selflight", 12))
+		{
+			C.IsModelCluster = true;
+			Cluster(First, ShaderVariant::NormalHQ, ShaderVariant::ClusterModel, ShaderVariant::NormalHQ, true, false);
+			C.IsModelCluster = false;
+		}
 	}
 	if (NormalUI)
 	{
@@ -345,7 +356,7 @@ void CXMLBlend::CompilePass(CBlender_Compile& C, XML_NODE* Node, const char* con
 	{
 		C.r_CullMode(D3DCULL(Lookup(CullModes, Cull, File)));
 	}
-	if (Parser.ReadAttribBool(Node, "atoc") && ps_r_msaa)
+	if (Parser.ReadAttribBool(Node, "atoc") && ForwardMsaa())
 	{
 		C.RS.SetRS(XRDX10RS_ALPHATOCOVERAGE, TRUE);
 		C.AddDefine("USE_ALPHA_COVERAGE", "1");

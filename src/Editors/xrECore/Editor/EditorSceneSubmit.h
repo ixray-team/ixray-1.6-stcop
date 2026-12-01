@@ -46,18 +46,6 @@ struct SDeferredSubmit
 	xr_atomic_bool Done = false;
 };
 
-// GPU copy of instance transforms (3 rows per instance) for the editor_instances slot
-struct SEditorInstanceBuffer
-{
-	IRHIBuffer* Buffer = nullptr;
-	IRHIShaderResourceView* SRV = nullptr;
-	u32 Capacity = 0;
-
-	~SEditorInstanceBuffer() { Release(); }
-	bool Upload(const Fvector4* Rows, u32 Count);
-	void Release();
-};
-
 class CEditableSurfaceVisual final : public dxRender_Visual
 {
 public:
@@ -66,9 +54,6 @@ public:
 	CSurface* Surface = nullptr;
 	bool Skeleton = false;
 	Fmatrix Transform = Fidentity;
-
-	// Used only when the pass binds an instanced vertex shader to this single copy
-	SEditorInstanceBuffer InstanceBuffer;
 
 	void Render(GfxCmdList& Cmd, float LOD) override;
 };
@@ -80,15 +65,10 @@ public:
 	CSurface* Surface = nullptr;
 	xr_vector<Fvector4> Rows;
 
-	// Transforms of this group only: every group owns its buffer, so draws of other groups
-	// (G-buffer, shadow passes) cannot overwrite them before the GPU reads them
-	SEditorInstanceBuffer InstanceBuffer;
-	bool Uploaded = false;
+	// The frame's view of Rows
+	nri::Descriptor* Instances = nullptr;
 
 	u32 InstanceCount() const { return u32(Rows.size() / 3); }
-
-	// Copies Rows to the GPU buffer, growing it when needed
-	bool Upload() { Uploaded = InstanceBuffer.Upload(Rows.data(), InstanceCount()); return Uploaded; }
 
 	void Render(GfxCmdList& Cmd, float LOD) override;
 };

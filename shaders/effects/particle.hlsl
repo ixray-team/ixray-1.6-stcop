@@ -4,10 +4,12 @@ struct v2p
 {
     float2 tc : TEXCOORD0;
     float4 c : COLOR0;
-
-    float3 tctexgen : TEXCOORD1;
     float4 hpos : SV_POSITION;
     float fog : FOG;
+    // Last: the vertex stages of surface/faded.hlsl, which have none, link with the hard pixel stage
+#ifndef DISABLE_SOFT_PARTICLES
+    float3 tctexgen : TEXCOORD1;
+#endif
 };
 
 v2p vs_main(PULL_INPUT)
@@ -21,7 +23,9 @@ v2p vs_main(PULL_INPUT)
     o.c = V.C;
 
     o.hpos.xy += m_taa_jitter.xy * o.hpos.w;
+#ifndef DISABLE_SOFT_PARTICLES
     o.tctexgen.xyz = mul(m_WV, P).xyz;
+#endif
 	
     o.fog = 1.0f - calc_fogging(V.P); // fog, input in world coords
     return o;

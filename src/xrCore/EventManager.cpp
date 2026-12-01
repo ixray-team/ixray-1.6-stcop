@@ -35,7 +35,8 @@ void CEventManager::Detach(IEventReceiver* Holder) noexcept {
 
 void CEventManager::OnEvent(EVENT E, u64 P1, u64 P2) {
 	if (E == eAssert) {
-		Debug.show_dialog(*(std::string*)P1, *(bool*)P2);
+		const xr_unique_ptr<std::string> Text((std::string*)P1);
+		Debug.show_dialog(*Text, *(bool*)P2);
 	}
 }
 

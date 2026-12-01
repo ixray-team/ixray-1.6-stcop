@@ -36,6 +36,7 @@
 #include "ImGuiNri.h"
 #include "dxRenderDeviceRender.h"
 #include "PackedVertex.h"
+#include "../../xrRHI/Nri/NriWindow.h"
 
 namespace
 {
@@ -45,7 +46,7 @@ u32 StreamColor(ImU32 Color)
 	return (Color & 0xFF00FF00u) | ((Color & 0xFFu) << 16) | ((Color >> 16) & 0xFFu);
 }
 
-// ImGui's own: straight alpha into the colour, the target's alpha kept as the platform backends keep it
+// ImGui's own: straight alpha into the colour, the target's alpha kept
 void SetBlend(GfxCmdList& Cmd, bool IsOpaque)
 {
 	RHIBlendDesc& Blend = Cmd.EditBlend();
@@ -149,15 +150,168 @@ void DrawTriangles(GfxCmdList& Cmd, const ImDrawList& List, const ImDrawCmd& Com
 		Done += Run * Step;
 	}
 }
+
+// Frames a texture ImGui is done with is kept: its draw lists may still name it
+constexpr int KeptFrames = 4;
+
+struct Picture
+{
+	GpuResource Gpu;
+	IRHISurface* Surface = nullptr;
+
+	~Picture()
+	{
+		_RELEASE(Surface);
+	}
+};
+
+void DestroyTexture(ImTextureData& Texture)
+{
+	Picture* Made = static_cast<Picture*>(Texture.BackendUserData);
+	xr_delete(Made);
+	Texture.SetTexID(ImTextureID_Invalid);
+	Texture.SetStatus(ImTextureStatus_Destroyed);
+	Texture.BackendUserData = nullptr;
+}
+
+void CreateTexture(ImTextureData& Texture)
+{
+	R_ASSERT2(Texture.Format == ImTextureFormat_RGBA32, "ImGui texture: only RGBA32 is made");
+	const RHITextureDesc Desc(u32(Texture.Width), u32(Texture.Height), ERHI_FORMAT::R8G8B8A8_UNORM);
+	RHISubResource Pixels = {};
+	Pixels.Data = Texture.GetPixels();
+	Pixels.RowPitch = u32(Texture.GetPitch());
+	Picture* Made = new Picture;
+	const bool IsMade = Made->Gpu.Create(Desc, &Pixels, "ImGui");
+	R_ASSERT2(IsMade, "ImGui texture: not created");
+	Made->Surface = Made->Gpu.Adopt();
+	Texture.BackendUserData = Made;
+	Texture.SetTexID(RHIUtils::ImGui::Image(Made->Surface));
+	Texture.SetStatus(ImTextureStatus_OK);
+}
+
+void UpdateTexture(ImTextureData& Texture)
+{
+	for (const ImTextureRect& Rect : Texture.Updates)
+	{
+		static_cast<Picture*>(Texture.BackendUserData)->Gpu.Update(Rect.x, Rect.y, Rect.w, Rect.h, Texture.GetPixelsAt(Rect.x, Rect.y), u32(Texture.GetPitch()));
+	}
+
+	Texture.SetStatus(ImTextureStatus_OK);
+}
+
+void UpdateTextures()
+{
+	for (ImTextureData* Texture : ImGui::GetPlatformIO().Textures)
+	{
+		switch (Texture->Status)
+		{
+		case ImTextureStatus_WantCreate: CreateTexture(*Texture); break;
+		case ImTextureStatus_WantUpdates: UpdateTexture(*Texture); break;
+		case ImTextureStatus_WantDestroy: if (Texture->UnusedFrames >= KeptFrames) { DestroyTexture(*Texture); } break;
+		default: break;
+		}
+	}
+}
+
+// The tools' windows out of the main one
+NriWindow* WindowOf(ImGuiViewport* Viewport)
+{
+	return static_cast<NriWindow*>(Viewport->RendererUserData);
+}
+
+void CreateToolWindow(ImGuiViewport* Viewport)
+{
+	void* Handle = Viewport->PlatformHandleRaw ? Viewport->PlatformHandleRaw : Viewport->PlatformHandle;
+	Viewport->RendererUserData = new NriWindow(Handle, u32(Viewport->Size.x), u32(Viewport->Size.y));
+}
+
+void DestroyToolWindow(ImGuiViewport* Viewport)
+{
+	NriWindow* Window = WindowOf(Viewport);
+	xr_delete(Window);
+	Viewport->RendererUserData = nullptr;
+}
+
+void ResizeToolWindow(ImGuiViewport* Viewport, ImVec2 Size)
+{
+	if (NriWindow* Window = WindowOf(Viewport))
+	{
+		Window->Resize(u32(Size.x), u32(Size.y));
+	}
+}
+
+void DrawToolWindow(ImGuiViewport* Viewport, void*)
+{
+	NriWindow* Window = WindowOf(Viewport);
+
+	if (!Window || !Window->Target() || !Viewport->DrawData)
+	{
+		return;
+	}
+
+	GfxCmdList& Cmd = RImplementation.Imm();
+
+	if (!(Viewport->Flags & ImGuiViewportFlags_NoRendererClear))
+	{
+		const float Black[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+		Cmd.ClearTarget(Window->Target(), Black);
+	}
+
+	Cmd.SetRenderTargets({ Window->Target() }, nullptr);
+	Device.m_pRender->DrawImGui(Viewport->DrawData);
+}
+
+void ShowToolWindow(ImGuiViewport* Viewport, void*)
+{
+	if (NriWindow* Window = WindowOf(Viewport))
+	{
+		Window->Show();
+	}
+}
 } // namespace
+
+void ImGuiNri::Create()
+{
+	ImGuiIO& IO = ImGui::GetIO();
+	IO.BackendRendererName = "ixr_nri";
+	IO.BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset | ImGuiBackendFlags_RendererHasTextures | ImGuiBackendFlags_RendererHasViewports;
+	ImGuiPlatformIO& Platform = ImGui::GetPlatformIO();
+	Platform.Renderer_TextureMaxWidth = Platform.Renderer_TextureMaxHeight = 16384;
+	Platform.Renderer_CreateWindow = CreateToolWindow;
+	Platform.Renderer_DestroyWindow = DestroyToolWindow;
+	Platform.Renderer_SetWindowSize = ResizeToolWindow;
+	Platform.Renderer_RenderWindow = DrawToolWindow;
+	Platform.Renderer_SwapBuffers = ShowToolWindow;
+}
+
+void ImGuiNri::Destroy()
+{
+	ImGui::DestroyPlatformWindows();
+
+	for (ImTextureData* Texture : ImGui::GetPlatformIO().Textures)
+	{
+		DestroyTexture(*Texture);
+	}
+
+	ImGuiIO& IO = ImGui::GetIO();
+	IO.BackendRendererName = nullptr;
+	IO.BackendFlags &= ~(ImGuiBackendFlags_RendererHasVtxOffset | ImGuiBackendFlags_RendererHasTextures | ImGuiBackendFlags_RendererHasViewports);
+	ImGuiPlatformIO& Platform = ImGui::GetPlatformIO();
+	Platform.Renderer_CreateWindow = nullptr;
+	Platform.Renderer_DestroyWindow = nullptr;
+	Platform.Renderer_SetWindowSize = nullptr;
+	Platform.Renderer_RenderWindow = nullptr;
+	Platform.Renderer_SwapBuffers = nullptr;
+}
 
 void ImGuiNri::Draw(GfxCmdList& Cmd, ref_shader& Pass, ImDrawData& Data)
 {
 	PROF_EVENT("ImGui: NRI");
 
 	// D3D11 takes the texture uploads on its context
-	Cmd.FlushRun();
-	RHIUtils::ImGui::UpdateTextures();
+	FlushNriRun();
+	UpdateTextures();
 
 	IRHIRenderTargetView* Target = Cmd.GetRenderTarget();
 
@@ -188,9 +342,9 @@ void ImGuiNri::Draw(GfxCmdList& Cmd, ref_shader& Pass, ImDrawData& Data)
 	{
 		for (const ImDrawCmd& Command : List->CmdBuffer)
 		{
-			if (Command.UserCallback == BlendCallback || Command.UserCallback == ImDrawCallback_ResetRenderState)
+			if (Command.UserCallback == OpaqueCallback || Command.UserCallback == ImDrawCallback_ResetRenderState)
 			{
-				SetBlend(Cmd, Command.UserCallback == BlendCallback && Command.UserCallbackData);
+				SetBlend(Cmd, Command.UserCallback == OpaqueCallback);
 				continue;
 			}
 
@@ -204,16 +358,15 @@ void ImGuiNri::Draw(GfxCmdList& Cmd, ref_shader& Pass, ImDrawData& Data)
 			Clip.set(std::max(s32((Command.ClipRect.x - Origin.x) * Clipped.x), 0), std::max(s32((Command.ClipRect.y - Origin.y) * Clipped.y), 0),
 				std::min(s32((Command.ClipRect.z - Origin.x) * Clipped.x), s32(Width)), std::min(s32((Command.ClipRect.w - Origin.y) * Clipped.y), s32(Height)));
 			IRHISurface* Image = RHIUtils::ImGui::ImageSurface(Command.GetTexID());
-			IRHIShaderResourceView* View = Image ? RHIUtils::ImGui::ImageView(Image) : nullptr;
 
-			if (Clip.x2 <= Clip.x1 || Clip.y2 <= Clip.y1 || !View)
+			if (Clip.x2 <= Clip.x1 || Clip.y2 <= Clip.y1 || !Image || !Image->IsFlat())
 			{
 				continue;
 			}
 
 			if (Image != Bound)
 			{
-				Cmd.SetResource(ERHI_SHADER_TYPE::PS, Slot, View, Image);
+				Cmd.SetResource(ERHI_SHADER_TYPE::PS, Slot, Image);
 				Bound = Image;
 			}
 
@@ -222,32 +375,14 @@ void ImGuiNri::Draw(GfxCmdList& Cmd, ref_shader& Pass, ImDrawData& Data)
 		}
 	}
 
-	// The image views stay bound in the old backend's cache past their life otherwise
-	Cmd.SetResource(ERHI_SHADER_TYPE::PS, Slot, nullptr);
+	Cmd.SetResource(ERHI_SHADER_TYPE::PS, Slot);
 	Cmd.SetScissor(nullptr);
 	Cmd.SetScissorOverride(false);
-	Cmd.FlushRun();
-	Cmd.RestoreInput();
+	FlushNriRun();
 }
 
-void ImGuiNri::BlendCallback(const ImDrawList*, const ImDrawCmd* Command)
+void ImGuiNri::OpaqueCallback(const ImDrawList*, const ImDrawCmd*)
 {
-	// Run by the platform windows' backend, which draws with the old backend's state
-	const float Factor[4] = {};
-
-	if (Command->UserCallbackData)
-	{
-		GRHI->SetBlendState(static_cast<RHIObject*>(Command->UserCallbackData), Factor, 0xffffffff);
-	}
-	else if (void* Own = RHIUtils::ImGui::GetBlenderState())
-	{
-		GRHI->SetRawBlendState(Own, Factor, 0xffffffff);
-	}
-}
-
-void* ImGuiNri::Image(CTexture* Texture)
-{
-	return Texture && Texture->GetView() ? RHIUtils::ImGui::Image(Texture->pSurface) : nullptr;
 }
 
 void dxRenderDeviceRender::DrawImGui(ImDrawData* Data)

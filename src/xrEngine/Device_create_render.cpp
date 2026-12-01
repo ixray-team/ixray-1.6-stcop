@@ -13,7 +13,7 @@ void DrawProfilerOverlay();
 // The frame the gamma pass leaves for the tools, in the output target's corner
 static void* GamePicture()
 {
-	IRHIRenderTargetView* Picture = GRHI->DevicePtr->RenderRTV;
+	IRHIRenderTargetView* Picture = GRHI->RenderRTV;
 	return RHIUtils::ImGui::Image(Picture ? Picture->GetSurface() : nullptr);
 }
 
@@ -42,6 +42,7 @@ static void DrawGameWindow()
 	const bool IsShown = ImGui::Begin("Game", nullptr, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoFocusOnAppearing);
 	const ImGuiViewport* Host = ImGui::GetWindowViewport();
 	Manager.GameViewportId = Host->ID;
+	Manager.GameDrawList = IsShown ? ImGui::GetWindowDrawList() : nullptr;
 	Manager.GameWindowId = Host != Viewport ? u32(size_t(Host->PlatformHandle)) : 0;
 
 	if (IsShown)
@@ -125,10 +126,10 @@ static void DrawGameWindow()
 void DrawMainViewport()
 {
 	CImGuiManager& Manager = CImGuiManager::Instance();
+	Manager.GameDrawList = nullptr;
 
 	if (Manager.IsGameViewWindow() && g_appLoaded)
 	{
-		DrawGameWindow();
 		return;
 	}
 
@@ -236,10 +237,7 @@ bool CRenderDevice::InitRenderDeviceEditor()
 	GetVideoModeList();
 	GRHI->SwapChain = { psCurrentVidMode[0], psCurrentVidMode[1], u32(psFrameQueue), psDeviceFlags.test(rsVSync) };
 
-	if (!GRHI->CreateDevice((ERHI_API_LAYER)g_graphicsAPI))
-	{
-		return false;
-	}
+	GRHI->CreateDevice((ERHI_API_LAYER)g_graphicsAPI);
 
 	Device.TargetWidth = OutputWidth = psCurrentVidMode[0];
 	Device.TargetHeight = OutputHeight = psCurrentVidMode[1];
@@ -444,9 +442,17 @@ bool CRenderDevice::InitRenderDevice(ERHI_API_LAYER API)
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+		const bool IsGameWindow = CImGuiManager::Instance().IsGameViewWindow() && g_appLoaded;
 		if (ImGui::Begin("DockSpaceViewport_Main", nullptr, dockspace_window_flags))
 		{
-			ImGui::DockSpace(ImGui::GetID("DockSpace"), ImVec2(0.0f, 0.0f), ImGuiDockNodeFlags_PassthruCentralNode);
+			// With the picture in a window of its own nothing is behind the dock space: it is a plain one then, under
+			// every window, which takes the mouse where nothing is docked in it
+			ImGui::DockSpace(ImGui::GetID("DockSpace"), ImVec2(0.0f, 0.0f), IsGameWindow ? ImGuiDockNodeFlags_None : ImGuiDockNodeFlags_PassthruCentralNode);
+		}
+
+		if (IsGameWindow)
+		{
+			ImGui::BringWindowToDisplayBack(ImGui::GetCurrentWindow());
 		}
 		ImGui::End();
 		ImGui::PopStyleVar();
@@ -468,6 +474,12 @@ bool CRenderDevice::InitRenderDevice(ERHI_API_LAYER API)
 			TitleMax = ImVec2(TitleMin.x + ImGui::GetWindowSize().x, TitleMin.y + ImGui::GetFrameHeight());
 			ImGui::End();
 			psImGuiDockWindow = IsDockWindow ? 1 : 0;
+		}
+
+		// After the dock spaces: a window begun before them is offered no place in them
+		if (IsGameWindow)
+		{
+			DrawGameWindow();
 		}
 	});
 #ifdef DEBUG_DRAW
@@ -493,21 +505,6 @@ void CRenderDevice::DestroyRenderDevice()
 	xr_delete(GRHI);
 
 	free_vid_mode_list();
-}
-
-void* CRenderDevice::GetRenderDevice()
-{
-	if (GRHI == nullptr)
-	{
-		return nullptr;
-	}
-
-	return GRHI->DevicePtr->RawDevice;
-}
-
-void* CRenderDevice::GetSwapchain()
-{
-	return GRHI->GetSwapchain();
 }
 
 u32	CRenderDevice::GetSwapchainWidth()
@@ -599,7 +596,7 @@ void CRenderDevice::ResizeWindow(u32 width, u32 height)
 	SDL_SyncWindow(g_AppInfo.Window);
 	ReadWindowState();
 
-	if (GRHI->DevicePtr != nullptr)
+	if (GRHI->IsCreated())
 	{
 		const RHISwapChainDesc Wanted = WantedSwapChain();
 		ResizeBuffers(Wanted.Width, Wanted.Height);

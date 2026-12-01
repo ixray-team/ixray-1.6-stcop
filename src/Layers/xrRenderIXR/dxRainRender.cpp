@@ -5,59 +5,6 @@
 #include "dxEnvironmentRender.h"
 #include "xrRender_console.h"
 
-// Buffers survive a D3D11 swapchain resize; streams and geometry are released with the effect.
-dxRainRender::InstanceStream::~InstanceStream()
-{
-	_RELEASE(View);
-	_RELEASE(Buffer);
-}
-
-bool dxRainRender::InstanceStream::Upload(const void* Data, u32 Count, u32 Stride)
-{
-	if (!Data || !Count || !Stride || Count > u32(-1) / Stride)
-	{
-		return false;
-	}
-	if (Count > Capacity)
-	{
-		_RELEASE(View);
-		_RELEASE(Buffer);
-		Capacity = 0;
-		RHIBufferDesc Desc{};
-		Desc.Usage = ERHI_USAGE::USAGE_DYNAMIC;
-		Desc.Type = ERHI_BUFFER_TYPE::STRUCTURED;
-		Desc.CPUAccessFlags = ERHI_CPU_ACCESS_FLAG::ERHI_CPU_ACCESS_FLAG_WRITE;
-		Desc.StructureByteStride = Stride;
-		// Grow in chunks to avoid reallocating on every increase in visible count.
-		const u64 RoundedCount = ((u64(Count) + 255) / 256) * 256;
-		const u32 NewCapacity = RoundedCount <= u32(-1) / Stride ? u32(RoundedCount) : Count;
-		Desc.Size = NewCapacity * Stride;
-		Buffer = GRHI->CreateBuffer(Desc);
-		if (!Buffer)
-		{
-			return false;
-		}
-		RHIShaderResourceViewDesc ViewDesc{};
-		ViewDesc.Format = ERHI_FORMAT::UNKNOWN;
-		ViewDesc.ElementWidth = NewCapacity;
-		View = GRHI->CreateShaderResourceView(Buffer, &ViewDesc);
-		if (!View)
-		{
-			_RELEASE(Buffer);
-			return false;
-		}
-		Capacity = NewCapacity;
-	}
-	RHIMappedSubresource Mapped{};
-	if (!Buffer->Map(ERHI_BUFFER_MAP::WRITE_DISCARD, 0, &Mapped))
-	{
-		return false;
-	}
-	memcpy(Mapped.pData, Data, Count * Stride);
-	Buffer->Unmap();
-	return true;
-}
-
 dxRainRender::dxRainRender()
 {
 	AirShader.create("effects\\rain_instanced", "fx\\hud_rain");
@@ -141,9 +88,9 @@ void dxRainRender::DrawState()
 	Vertices[5] = Vertices[1];
 	Dynamic.Unlock(6);
 
-	auto Draw = [&](ref_shader& Shader, InstanceStream& Stream, const void* Data, u32 Count, u32 Stride, u32 Children, float Radius)
+	auto Draw = [&](ref_shader& Shader, const void* Data, u32 Count, u32 Stride, u32 Children, float Radius)
 	{
-		if (!Stream.Upload(Data, Count, Stride))
+		if (!Count)
 		{
 			return;
 		}
@@ -161,14 +108,12 @@ void dxRainRender::DrawState()
 		Post.RainShape.set(Owner.RainWidth * (2.f / 3.f), Owner.RainLength * 0.5f, Radius, g_RainDropsFeather);
 		Post.RainColor.set(Owner.RainColor.x, Owner.RainColor.y, Owner.RainColor.z, Owner.RainDropsOpacity * g_RainDropsOpacity);
 		Post.RainShading.set(Pbr ? 1.f : 0.f, g_RainDropsColorBlend, g_RainDropsTransmission, g_RainDropsRefraction);
-		// The same instances for a draw through NRI
-		Cmd.SetResource(ERHI_SHADER_TYPE::VS, Slot, Stream.View, RImplementation.NriPasses.StreamRecords(Data, Count * Stride, Stride));
+		Cmd.SetResource(ERHI_SHADER_TYPE::VS, Slot, RImplementation.NriPasses.StreamRecords(Data, Count * Stride, Stride));
 		Dynamic.DrawInstanced(Cmd, ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST, 6, Count * Children, VertexOffset);
-		Cmd.SetResource(ERHI_SHADER_TYPE::VS, Slot, nullptr);
-		GRHI->ShaderResourceCache->Apply();
+		Cmd.SetResource(ERHI_SHADER_TYPE::VS, Slot);
 	};
-	Draw(AirShader, AirStream, Owner.RainInstances.data(), u32(Owner.RainInstances.size()), sizeof(CEffect_Rain::RainInstance), 1, g_RainDropsRadius);
-	Draw(ImpactShader, ImpactStream, Owner.ImpactInstances.data(), u32(Owner.ImpactInstances.size()), sizeof(CEffect_Rain::ImpactInstance), 4, g_RainDropsImpactRadius);
+	Draw(AirShader, Owner.RainInstances.data(), u32(Owner.RainInstances.size()), sizeof(CEffect_Rain::RainInstance), 1, g_RainDropsRadius);
+	Draw(ImpactShader, Owner.ImpactInstances.data(), u32(Owner.ImpactInstances.size()), sizeof(CEffect_Rain::ImpactInstance), 4, g_RainDropsImpactRadius);
 
 	Cmd.SetCullMode(ERHI_CULLMODE::BACK);
 }

@@ -22,7 +22,6 @@
 #include "BlenderGamma.h"
 #include "dxRenderDeviceRender.h"
 
-#include "OverlayAPI/FSR3Wrapper.h"
 
 namespace
 {
@@ -261,21 +260,6 @@ CRenderTarget::CRenderTarget()
 
 	// The clears below find a slice of an array among this object's targets
 	RImplementation.Target = this;
-	if (g_debug_blend_state == nullptr) {
-		RHIBlendDesc desc;
-		ZeroMemory(&desc, sizeof(desc));
-		desc.AlphaToCoverageEnable = false;
-		desc.RenderTarget[0].BlendEnable = false;
-		desc.RenderTarget[0].SrcBlend = RHI_BLEND_SRC_ALPHA;
-		desc.RenderTarget[0].DestBlend = RHI_BLEND_DEST_COLOR;
-		desc.RenderTarget[0].BlendOp = RHI_BLEND_OP_ADD;
-		desc.RenderTarget[0].SrcBlendAlpha = RHI_BLEND_ONE;
-		desc.RenderTarget[0].DestBlendAlpha = RHI_BLEND_ZERO;
-		desc.RenderTarget[0].BlendOpAlpha = RHI_BLEND_OP_ADD;
-		desc.RenderTarget[0].RenderTargetWriteMask = RHI_COLOR_WRITE_ENABLE_ALL;
-		R_CHK(GRHI->CreateBlendState(desc, &g_debug_blend_state));
-	}
-
 	CImGuiManager::Instance().Subscribe("GraphicDebug", CImGuiManager::ERenderPriority::eMedium, [this]() { DrawDebugWindow(); });
 
 	param_blur = 0.f;
@@ -298,6 +282,7 @@ CRenderTarget::CRenderTarget()
 	dxRenderDeviceRender::Instance().Resources->Evict();
 
 	s_r1_distort.create("r1_distort");
+	s_r1_distort_ms.create("r1_distort_ms");
 
 	// Blenders
 	b_combine = new CBlender_combine();
@@ -312,8 +297,8 @@ CRenderTarget::CRenderTarget()
 	if (Device.IsEditorMode())
 	{
 		rt_EditorDepth.create("$user$editor_depth", s_dwWidth, s_dwHeight, ERHI_FORMAT::D24_UNORM_S8_UINT);
-		EditorWindowDepth = GRHI->DevicePtr->RenderDSV;
-		GRHI->DevicePtr->RenderDSV = rt_EditorDepth->pZRT;
+		EditorWindowDepth = GRHI->RenderDSV;
+		GRHI->RenderDSV = rt_EditorDepth->pZRT;
 
 		if (s_dwWidth != get_target_width() || s_dwHeight != get_target_height())
 		{
@@ -362,8 +347,6 @@ CRenderTarget::CRenderTarget()
 	rt_ui_depth.create(r2_RT_ui_depth, get_target_width() * 2.0f, get_target_height() * 2.0f, ERHI_FORMAT::D16_UNORM);
 	rt_ui_color.create(r2_RT_ui_color, get_target_width() * 2.0f, get_target_height() * 2.0f, ERHI_FORMAT::R16G16B16A16_FLOAT);
 	RImplementation.Scene.ForgetIcons();
-
-	init_fsr();
 
 	// Scale
 	{
@@ -810,7 +793,7 @@ CRenderTarget::~CRenderTarget	()
 	if (EditorWindowDepth != nullptr)
 	{
 		RImplementation.Imm().SetDepthStencil(nullptr);
-		GRHI->DevicePtr->RenderDSV = EditorWindowDepth;
+		GRHI->RenderDSV = EditorWindowDepth;
 		EditorWindowDepth = nullptr;
 	}
 
@@ -866,15 +849,8 @@ CRenderTarget::~CRenderTarget	()
 	xr_delete(b_bloom);
 	xr_delete(FlatGasMaskBlender);
 
-	g_Fsr3Wrapper.Destroy();
-
 	CImGuiManager::Instance().Unsubscribe("GraphicDebug");
 
-	if (g_debug_blend_state != nullptr) 
-	{
-		g_debug_blend_state->Release();
-		g_debug_blend_state = nullptr;
-	}
 }
 
 bool CRenderTarget::need_to_render_sunshafts()
@@ -895,7 +871,26 @@ bool CRenderTarget::need_to_render_sunshafts()
 // A camera motion pass left without the models' own velocity gave them the camera's
 void CRenderTarget::RemakeBlenderPasses()
 {
+	CreateEffectSQ<CBlender_scale>(s_scale);
+	CreateEffectSQ<CBlender_FXAA>(s_fxaa);
+	CreateEffectSQ<CBlender_SPP>(s_spp);
+	CreateEffectSQ<CBlenderGasMask>(s_gasmask);
+	CreateEffectSQ<CBlender_SMAA>(s_smaa);
+	CreateEffectSQ<CBlender_Sharpening>(s_cas);
 	CreateEffectSQ<CBlender_gtao>(s_gtao);
+	CreateEffectSQ<CBlender_taa>(s_taa);
+	CreateEffectSQ<CBlender_gamma>(s_gamma);
+	CreateEffectSQ<CBlender_nvg>(s_nvg);
+	if (s_dof_coc)
+	{
+		CBlender_new_dof BlurBlender(true);
+		CreateEffectSQ<CBlender_new_dof>(s_dof_coc);
+		s_dof_blur1.create(&BlurBlender);
+	}
+
+	FlatGasMaskShader.create(FlatGasMaskBlender);
+	s_combine.create(b_combine, "r2\\combine");
+	s_light_tiles = nullptr;
 
 	if (s_sslr)
 	{

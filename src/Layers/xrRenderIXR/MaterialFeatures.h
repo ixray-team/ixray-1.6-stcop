@@ -56,6 +56,7 @@ enum : u32
 	Placed = 1u << 13,
 	Still = 1u << 14,
 	Unlit = 1u << 15,
+	Share = 1u << 16, // of a shadow: the alpha is the share of the light it takes
 };
 
 inline u32 FromDefines(const ShaderExternalMap& Defines)
@@ -77,6 +78,7 @@ inline u32 FromDefines(const ShaderExternalMap& Defines)
 		{ "USE_IOR_TEXTURE", SpecularMap },
 		{ "USE_SNOW_TEXTURE", SnowMask },
 		{ "USE_HAIRMASK", HairMask },
+		{ "USE_TRANSPARENT", Share },
 	};
 
 	u32 Bits = 0;

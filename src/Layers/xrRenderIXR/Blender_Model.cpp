@@ -3,6 +3,7 @@
 
 #include "Blender_Model.h"
 #include "uber_deffer.h"
+#include "ShareShadow.h"
 #include "r1_blender_tex.h"
 
 //////////////////////////////////////////////////////////////////////
@@ -119,6 +120,18 @@ void CBlender_Model::Compile(CBlender_Compile& C)
 		C.r_End				();
 		break;
 	case ShaderVariant::Shadow:
+		// Glass takes a share of the light, a blended surface with a cut is cut out of it
+		if (oStrictSorting.value || (oBlend.value && oAREF.value < 16))
+		{
+			CastShare(C, "shadow_model");
+			break;
+		}
+
+		if (oBlend.value)
+		{
+			C.AddDefine("USE_AREF", "1");
+		}
+
 		C.r_Pass			("shadow_model", "shadow_base", false);
 		C.r_dx10Texture		("s_base", C.L_textures[0]);
 		C.r_ColorWriteEnable(false, false, false, false);

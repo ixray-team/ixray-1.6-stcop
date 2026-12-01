@@ -76,7 +76,7 @@ namespace
 	const char* const ReasonNames[] = { "", "st_reason_unavailable", "st_reason_hardware", "st_reason_shading", "st_reason_shadow", "st_reason_occlusion",
 		"st_reason_anti_aliasing", "st_reason_msaa", "st_reason_upscaler", "st_reason_dof", "st_reason_reflection" };
 
-	const char* const ApplyNames[] = { "live", "recompile", "restart", "level" };
+	const char* const ApplyNames[] = { "live", "recompile", "restart", "restart" };
 
 	xr_token OffOn[] = { { "off", 0 }, { "on", 1 }, {} };
 	xr_token RenderThreads[] = { { "off", 0 }, { "on", 1 }, { "pipelined", 2 }, {} };
@@ -131,13 +131,13 @@ namespace
 		{ "r_pcss", OffOn, 0, All, EApply::Recompile, true },
 		{ "r_volumetric_quality", OffToUltra, 2, All, EApply::Recompile, true },
 		{ "r_occlusion_quality", OffToHigh, 2, 0b0111, EApply::Recompile, true },
-		{ "r_screen_space_quality", LowHigh, 0, All, EApply::Restart, true },
+		{ "r_screen_space_quality", LowHigh, 0, All, EApply::Recompile, true },
 		// low the sky alone; medium the cube around the eye (r_offscreen_reflection_quality); high the screen traced with
 		// the cube behind it; ultra runs as high
 		{ "r_reflection_quality", LowToUltra, 2, 0b0111, EApply::Recompile, true },
 		// The cube around the eye: low 256 pixels a face, its map's levels boxed, read along the ray; medium marched; high
 		// that at 512; ultra its levels prefiltered by GGX with a temporal history of jittered faces
-		{ "r_offscreen_reflection_quality", OffToUltra, 2, All, EApply::Restart, true },
+		{ "r_offscreen_reflection_quality", OffToUltra, 2, All, EApply::Recompile, true },
 		{ "r_gi_quality", LowToHigh, 0, 0b001, EApply::Live, true },
 		{ "r_culling_quality", LowHigh, 1, All, EApply::Live, true },
 		{ "r_geometry_quality", LowHigh, 1, 0b10, EApply::Live, true },
@@ -147,11 +147,11 @@ namespace
 		{ "r_grass_quality", LowToExtreme, 2, All, EApply::Live, true },
 		{ "r_distance_quality", LowToUltra, 2, All, EApply::Live, true },
 		{ "r_motion_vectors_quality", LowHigh, 1, All, EApply::Recompile, false },
-		{ "r_wet_surfaces", OffOn, 1, All, EApply::Restart, true },
+		{ "r_wet_surfaces", OffOn, 1, All, EApply::Recompile, true },
 		{ "r_soft_particles", OffOn, 1, All, EApply::Recompile, true },
 		{ "r_soft_water", OffOn, 1, All, EApply::Recompile, true },
 		{ "r_water_reflections", OffOn, 1, All, EApply::Recompile, true },
-		{ "r_parallax", OffOn, 1, All, EApply::Level, true },
+		{ "r_parallax", OffOn, 1, All, EApply::Recompile, true },
 		{ "r_detail_bump", OffOn, 1, All, EApply::Level, true },
 		{ "r_variable_shading", OffOn, 0, All, EApply::Recompile, false },
 		{ "r_raindrops", OffOn, 1, All, EApply::Live, false },
@@ -188,7 +188,6 @@ namespace
 		// The effective values of the EApply::Level settings the loaded level was built with
 		bool IsLevel = false;
 		u32 Built[SettingCount] = {};
-		u64 Deferred = 0;
 	};
 
 	VideoState g_Video;
@@ -270,7 +269,7 @@ namespace
 			return EReason::Unavailable;
 		}
 
-		const bool IsVendor = Index == u32(Upscaler) && (Value == 2 || Value == 4);
+		const bool IsVendor = Index == u32(Upscaler) && Value >= 2;
 
 		if ((IsVendor && Engine.External.GetAPI() != ERHI_API_LAYER::D3D12) || (g_Video.Supported && !g_Video.Supported(EVideoSetting(Index), Value)))
 		{
@@ -292,8 +291,8 @@ namespace
 		return Size;
 	}
 
-	// A value the renderer does not draw runs as the nearest one below it, else above it; a setting with one value
-	// drawn is not offered at all
+	// A value the renderer does not draw runs as the nearest one below it, else above it, an upscaler as the linear
+	// filter; a setting with one value drawn is not offered at all
 	void Clamp(Values& V, u32 Index)
 	{
 		const u32 Size = TokenCount(Index);
@@ -311,7 +310,7 @@ namespace
 
 		if (const EReason Reason = Drawn(Index, V.Effective[Index]); Reason != EReason::None)
 		{
-			V.Effective[Index] = Below != NoValue ? Below : Above != NoValue ? Above : 0;
+			V.Effective[Index] = Index == u32(Upscaler) ? 0 : Below != NoValue ? Below : Above != NoValue ? Above : 0;
 			V.Reasons[Index] = Reason;
 		}
 
@@ -423,30 +422,21 @@ namespace
 		ApplyRules(V);
 	}
 
-	// One line for each new set of the level's settings that wait for the next load
-	void LogDeferred()
+	// Whether a setting the loaded level was built with waits for a restart
+	bool IsLevelPending()
 	{
 		Values Wanted = g_Video.Applied;
 		Derive(Wanted, false);
-		string256 Names = {};
-		u64 Key = 0;
 
 		for (u32 Index = 0; Index < SettingCount && g_Video.IsLevel; ++Index)
 		{
 			if (Rows[Index].Apply == EApply::Level && Wanted.Effective[Index] != g_Video.Built[Index])
 			{
-				Key = Key * 257 + Index * 8 + Wanted.Effective[Index] + 1;
-				xr_strcat(Names, Names[0] ? ", " : "");
-				xr_strcat(Names, Rows[Index].Name);
+				return true;
 			}
 		}
 
-		if (Key && Key != g_Video.Deferred && Device.b_is_Ready)
-		{
-			Msg("- %s: applied at the next level load", Names);
-		}
-
-		g_Video.Deferred = Key;
+		return false;
 	}
 
 	void DerivePreview()
@@ -748,7 +738,6 @@ void VideoSettings::Set(EVideoSetting Setting, u32 Value)
 void VideoSettings::Resolve()
 {
 	Derive(g_Video.Applied);
-	LogDeferred();
 
 	for (u32 Index = 0; Index < SettingCount; ++Index)
 	{
@@ -780,12 +769,17 @@ void VideoSettings::SetSupportQuery(bool (*Query)(EVideoSetting Setting, u32 Val
 
 bool VideoSettings::IsRestartPending()
 {
-	return g_Video.RestartApplied != RestartKey();
+	return g_Video.RestartApplied != RestartKey() || IsLevelPending();
 }
 
 void VideoSettings::MarkRestarted()
 {
 	g_Video.RestartApplied = RestartKey();
+
+	if (g_Video.IsLevel)
+	{
+		SetLevelLoaded(true);
+	}
 }
 
 void VideoSettings::SetLevelLoaded(bool IsLoaded)
@@ -794,7 +788,6 @@ void VideoSettings::SetLevelLoaded(bool IsLoaded)
 	Resolve();
 	std::copy(std::begin(g_Video.Applied.Effective), std::end(g_Video.Applied.Effective), g_Video.Built);
 	g_Video.IsLevel = IsLoaded;
-	g_Video.Deferred = 0;
 }
 
 const char* VideoSettings::Reason(const char* Name)

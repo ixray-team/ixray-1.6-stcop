@@ -50,9 +50,6 @@ GfxPipelineState* GfxPipelineState::Create(SimulatorStates& Code)
 	dx10StateUtils::ValidateState(State->Depth);
 	dx10StateUtils::ValidateState(State->Blend);
 
-	State->RasterState = GRHI->GetState(State->Raster);
-	State->DepthState = GRHI->GetState(State->Depth);
-	State->BlendState = GRHI->GetState(State->Blend);
 	return State;
 }
 

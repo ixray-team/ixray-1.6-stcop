@@ -16,10 +16,6 @@ ICF void	GfxCmdList::SetStates		(GfxPipelineState* _state)
 	Raster = _state->Raster;
 	Depth = _state->Depth;
 	Blend = _state->Blend;
-	States[0] = _state->RasterState;
-	States[1] = _state->DepthState;
-	States[2] = _state->BlendState;
-	StatesDirty = true;
 	if (_state->StencilRef != u32(-1))
 	{
 		StencilRef = _state->StencilRef;
@@ -55,11 +51,7 @@ IC void GfxCmdList::SetPipeline(SPass& P)
 {
 	Pass = nullptr;
 	SetStates(P.state);
-	SetPS(P.ps);
-	SetVS(P.vs);
-	SetGS(P.gs);
-	SetHS(P.hs);
-	SetDS(P.ds);
+	CurrentVS = P.vs._get();
 }
 
 IC void GfxCmdList::SetPass(SPass& P)

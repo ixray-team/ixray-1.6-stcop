@@ -14,7 +14,7 @@ static constexpr float NoDistortion[4] = { 127.0f / 255.0f, 127.0f / 255.0f, 127
 
 #include "EditorDrawContext.h"
 
-#include "OverlayAPI/FSR3Wrapper.h"
+#include "CameraJitter.h"
 
 #include "../../xrEngine/GameFont.h"
 #include "../../xrEngine/x_ray.h"
@@ -430,7 +430,6 @@ void CRender::EndUIImage()
 
 	GfxCmdList& Cmd = Imm();
 	Target->u_setrt(Cmd, UIImageWidth, UIImageHeight, UIImageTargets[0], UIImageTargets[1], UIImageTargets[2], UIImageTargets[3], UIImageDepth);
-	Cmd.ApplyRenderTargets();
 }
 
 void CRender::Render()
@@ -520,14 +519,15 @@ void CRender::Render()
 
 	if (g_RenderFeatures.MotionVectors && ((g_RenderFeatures.Upscaling && ps_r_scale_mode > 1) || ps_r2_aa_type == 3))
 	{
-		s32 jitterPhaseCount = g_Fsr3Wrapper.GetJitterPhaseCount(static_cast<u32>(Cmd.GetWidth()), static_cast<u32>(Cmd.GetTargetWidth()));
-		g_Fsr3Wrapper.GetJitterOffset(ps_r_taa_jitter_full.x, ps_r_taa_jitter_full.y, RFrame.dwFrame, jitterPhaseCount);
+		const u32 JitterPhases = CameraJitter::PhaseCount(Cmd.GetWidth(), Cmd.GetTargetWidth());
+		ps_r_taa_jitter_full.x = CameraJitter::Halton(RFrame.dwFrame % JitterPhases + 1, 2) - 0.5f;
+		ps_r_taa_jitter_full.y = CameraJitter::Halton(RFrame.dwFrame % JitterPhases + 1, 3) - 0.5f;
 
 		ps_r_taa_jitter_full = ps_r_taa_jitter_full.mul(ps_r_taa_jitter_scale);
 
 		ps_r_taa_jitter.x = 2.0f * ps_r_taa_jitter_full.x / Cmd.GetWidth();
 		ps_r_taa_jitter.y = -2.0f * ps_r_taa_jitter_full.y / Cmd.GetHeight();
-		ps_r_taa_jitter.z = float(RFrame.dwFrame % jitterPhaseCount) / float(jitterPhaseCount) + EPS;
+		ps_r_taa_jitter.z = float(RFrame.dwFrame % JitterPhases) / float(JitterPhases) + EPS;
 		Cmd.Constants.UpdateScreen();
 	}
 	else
@@ -744,6 +744,50 @@ void CRender::DrawSky()
 	{
 		Environment.m_pRender->RenderClouds(Environment);
 	}
+}
+
+// What pushes the picture aside pushes what is behind it: the sorted surfaces, its own among them, are drawn over the
+// pushed picture. Its depth stays, and leaves of its own blended body the nearest layer alone
+void CRender::RenderForwardDistortion(GfxCmdList& Cmd)
+{
+	const bool IsDistorted = !GraphMain.mapDistort.empty() || !GraphMain.mapHUDDistort.empty() || !g_pGameLevel || (g_pGamePersistent->m_pMainMenu && g_pGamePersistent->m_pMainMenu->IsActive());
+
+	if (!IsDistorted)
+	{
+		return;
+	}
+
+	{
+		GPU_EVENT(render_distort_objects);
+		Target->u_setrt(Cmd, Target->rt_Generic_1, nullptr, RDepth);
+		Cmd.ClearTarget(Target->rt_Generic_1->pRT, NoDistortion);
+		Scene.DrawDistortion(Cmd, GraphMain, Target->rt_Generic_1->pRT, RDepth, false);
+		PlayedScene ? Recorder.Play(PlayedScene->PostDistort) : g_pGamePersistent->OnRenderPPUI_PP();
+	}
+
+	GPU_EVENT(DistortCombine);
+
+	if (Target->ForwardWindowDepth)
+	{
+		// Under r_msaa the pass reads the resolved picture and writes the pushed pixels alone: the rest keep their samples
+		IRHIRenderTargetView* const Plain[2] = { Target->rt_ForwardMs->pRT, Target->rt_DistortMs->pRT };
+		IRHISurface* const Sampled[2] = { Target->rt_Generic_0->pSurface, Target->rt_Generic_1->pSurface };
+		Target->u_setrt(Cmd, u32(Cmd.GetWidth()), u32(Cmd.GetHeight()), nullptr, nullptr, nullptr, nullptr);
+		ResolveNri(Plain, Sampled, 2);
+		Target->u_setrt(Cmd, Target->rt_Generic_0, nullptr, nullptr);
+		Cmd.SetPass(Target->s_r1_distort_ms->E[0]);
+		DrawFullscreen(Cmd, 3);
+	}
+	else
+	{
+		Target->copy_position();
+		Target->u_setrt(Cmd, Target->rt_Accumulator, nullptr, nullptr);
+		Cmd.SetPass(Target->s_r1_distort->E[0]);
+		DrawFullscreen(Cmd, 3);
+		Cmd.CopySurface(Target->rt_Generic_0->pSurface, Target->rt_Accumulator->pSurface);
+	}
+
+	Target->u_setrt(Cmd, Target->rt_Generic_0, nullptr, RDepth);
 }
 
 void CRender::RenderForwardLevel(GfxCmdList& Cmd)
@@ -1104,6 +1148,7 @@ void CRender::RenderForwardLevel(GfxCmdList& Cmd)
 		RenderForwardPuddles(Cmd);
 	}
 
+	RenderForwardDistortion(Cmd);
 	HOM.Enable();
 	GraphMain.PortalTraverser.fade_render(Cmd);
 
@@ -1154,18 +1199,6 @@ void CRender::RenderForwardLevel(GfxCmdList& Cmd)
 	Target->u_setrt(Cmd, Target->rt_Generic_0, nullptr, RDepth);
 	PlayedScene ? Recorder.Play(PlayedScene->PostMain) : g_pGamePersistent->OnRenderPPUI_main();
 
-	Target->u_setrt(Cmd, Target->rt_Generic_1, nullptr, RDepth);
-	Cmd.ClearTarget(Target->rt_Generic_1->pRT, NoDistortion);
-
-	// Nothing distorts most frames: the pass that pushes the picture by the mask is then a copy of it
-	const bool IsDistorted = !GraphMain.mapDistort.empty() || !GraphMain.mapHUDDistort.empty() || !g_pGameLevel || (g_pGamePersistent->m_pMainMenu && g_pGamePersistent->m_pMainMenu->IsActive());
-
-	{
-		GPU_EVENT(render_distort_objects);
-		Scene.DrawDistortion(Cmd, GraphMain, Target->rt_Generic_1->pRT, RDepth, false);
-		PlayedScene ? Recorder.Play(PlayedScene->PostDistort) : g_pGamePersistent->OnRenderPPUI_PP();
-	}
-
 	EndForwardMsaa(Cmd);
 	Target->ForwardVelocity(Cmd);
 	Target->ForwardVolumetrics(Cmd);
@@ -1185,13 +1218,5 @@ void CRender::RenderForwardLevel(GfxCmdList& Cmd)
 
 	GraphMain.mapHUDScopeMask.clear();
 
-	if (IsDistorted)
-	{
-		GPU_EVENT(DistortCombine);
-		Target->u_setrt(Cmd, Target->rt_Accumulator, nullptr, nullptr);
-		Cmd.SetPass(Target->s_r1_distort->E[0]);
-		DrawFullscreen(Cmd, 3);
-		Cmd.CopySurface(Target->rt_Generic_0->pSurface, Target->rt_Accumulator->pSurface);
-	}
 	Target->phase_post(Cmd);
 }

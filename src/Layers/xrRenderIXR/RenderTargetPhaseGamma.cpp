@@ -20,7 +20,7 @@ void CRenderTarget::PhaseGammaApply(GfxCmdList& Cmd, IRHIRenderTargetView* Desti
 	// Straight into the window the view is fitted into it and the rest of the window is black; into a target it
 	// takes the target's corner
 	IRHIRenderTargetView* Target = Destination ? Destination : RTarget;
-	const bool IsWindow = Target == GRHI->DevicePtr->SwapChainRTV;
+	const bool IsWindow = Target == GRHI->SwapChainRTV;
 	const Irect Shown = IsWindow ? Device.PresentRect : Irect{ 0, 0, int(w), int(h) };
 	const bool IsCovered = Shown.x1 <= 0 && Shown.y1 <= 0 && u32(Shown.x2) >= GRHI->SwapChain.Width && u32(Shown.y2) >= GRHI->SwapChain.Height;
 

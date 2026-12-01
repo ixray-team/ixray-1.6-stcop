@@ -211,6 +211,9 @@ public:
 	void 			NeedBreak			(){bNeedAbort = true;}
 	void 			ResetBreak			(){bNeedAbort = false;}
 
+	void CreateRenderer() override;
+	void DestroyRenderer() override;
+	void DrawRenderer() override;
 	virtual bool ApplyShortCut(u32 Key, TShiftState Shift);
 	virtual bool ApplyGlobalShortCut(u32 Key, TShiftState Shift);
 

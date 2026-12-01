@@ -232,12 +232,12 @@ bool IconButton(const char* Id, IconDraw Draw, bool IsActive, const char* Toolti
 }
 
 // The targets hold what they hold in alpha: they are drawn with no blending
-void DrawTarget(ImDrawList& List, RHIObject* Opaque, CTexture& Texture, const TargetView& View, const ImVec2& Min, const ImVec2& Max, const ImVec2& UvMin = ImVec2(0.0f, 0.0f), const ImVec2& UvMax = ImVec2(1.0f, 1.0f))
+void DrawTarget(ImDrawList& List, CTexture& Texture, const TargetView& View, const ImVec2& Min, const ImVec2& Max, const ImVec2& UvMin = ImVec2(0.0f, 0.0f), const ImVec2& UvMax = ImVec2(1.0f, 1.0f))
 {
 	const ImVec4 Tint(View.Channels[0] * View.Brightness, View.Channels[1] * View.Brightness, View.Channels[2] * View.Brightness, 1.0f);
-	List.AddCallback(ImGuiNri::BlendCallback, Opaque);
-	List.AddImage(ImGuiNri::Image(&Texture), Min, Max, UvMin, UvMax, ImGui::GetColorU32(Tint));
-	List.AddCallback(ImGuiNri::BlendCallback, nullptr);
+	List.AddCallback(ImGuiNri::OpaqueCallback, nullptr);
+	List.AddImage(Texture.GetImage(), Min, Max, UvMin, UvMax, ImGui::GetColorU32(Tint));
+	List.AddCallback(ImDrawCallback_ResetRenderState, nullptr);
 }
 } // namespace
 
@@ -293,7 +293,7 @@ void CRenderTarget::DrawDebugWindow()
 
 	const auto Show = [&](const ref_texture& Handle)
 	{
-		if (!Handle || !Handle->get_SRView())
+		if (!Handle || !Handle->GetSurface())
 		{
 			return;
 		}
@@ -327,7 +327,7 @@ void CRenderTarget::DrawDebugWindow()
 				const ImVec2 Size(Width, Width * float(Texture.get_Height()) / float(Texture.get_Width()));
 				const ImVec2 Min = ImGui::GetCursorScreenPos();
 				ImGui::Dummy(Size);
-				DrawTarget(*ImGui::GetWindowDrawList(), g_debug_blend_state, Texture, View, Min, ImVec2(Min.x + Size.x, Min.y + Size.y));
+				DrawTarget(*ImGui::GetWindowDrawList(), Texture, View, Min, ImVec2(Min.x + Size.x, Min.y + Size.y));
 
 				// Under the cursor: 32 texels of the target, eight times as large
 				if (ImGui::IsItemHovered())
@@ -339,7 +339,7 @@ void CRenderTarget::DrawDebugWindow()
 					ImGui::Text("%u, %u", u32(At.x * float(Texture.get_Width())), u32(At.y * float(Texture.get_Height())));
 					const ImVec2 ZoomMin = ImGui::GetCursorScreenPos();
 					ImGui::Dummy(ImVec2(256.0f, 256.0f));
-					DrawTarget(*ImGui::GetWindowDrawList(), g_debug_blend_state, Texture, View, ZoomMin, ImVec2(ZoomMin.x + 256.0f, ZoomMin.y + 256.0f), ImVec2(At.x - Half.x, At.y - Half.y), ImVec2(At.x + Half.x, At.y + Half.y));
+					DrawTarget(*ImGui::GetWindowDrawList(), Texture, View, ZoomMin, ImVec2(ZoomMin.x + 256.0f, ZoomMin.y + 256.0f), ImVec2(At.x - Half.x, At.y - Half.y), ImVec2(At.x + Half.x, At.y + Half.y));
 					ImGui::EndTooltip();
 				}
 			}
@@ -386,7 +386,7 @@ void CRenderTarget::DrawDebugWindow()
 			const float Fit = std::min(Cell.x / float(Texture.get_Width()), Cell.y / float(Texture.get_Height()));
 			const ImVec2 Size(float(Texture.get_Width()) * Fit, float(Texture.get_Height()) * Fit);
 			const ImVec2 Min(Origin.x + Cell.x * float(Tile % Columns) + (Cell.x - Size.x) * 0.5f, Origin.y + Cell.y * float(Tile / Columns) + (Cell.y - Size.y) * 0.5f);
-			DrawTarget(List, g_debug_blend_state, Texture, *TileViews[Tile], Min, ImVec2(Min.x + Size.x, Min.y + Size.y));
+			DrawTarget(List, Texture, *TileViews[Tile], Min, ImVec2(Min.x + Size.x, Min.y + Size.y));
 			List.AddText(ImVec2(Min.x + 6.0f, Min.y + 4.0f), IM_COL32(255, 255, 0, 255), Texture.cName.c_str());
 		}
 	}
@@ -400,7 +400,7 @@ void CRenderTarget::DrawDebugWindow()
 	static int StackLevels = 0;
 	ImGui::SliderInt("Stack Levels", &StackLevels, 0, 8);
 
-	const auto& Stats = GRHI->GPUStats();
+	const auto& Stats = NriEvents::Results();
 
 	for (size_t Index = 0; Index < Stats.count; ++Index)
 	{

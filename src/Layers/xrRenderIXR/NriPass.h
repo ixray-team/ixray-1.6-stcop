@@ -54,9 +54,9 @@ struct SamplerDesc;
 class GfxCmdList;
 class CShaderConstants;
 
-// A register of a compute pass its caller binds by hand. A read: a surface of the old backend, or a view made through
-// NRI. A write: one mip of a surface, a buffer through its storage view, or none where the shader's writes to a texture
-// are dropped. A buffer written is handed over read by shaders and taken back so; IsNew: made and not used yet
+// A register of a compute pass its caller binds by hand. A read: a surface, or a view made through
+// NRI. A write: one mip of a surface, a buffer or a texture NRI made through its storage view, or none where the shader's
+// writes to a texture are dropped. What is written is handed over read by shaders and taken back so; IsNew: made and not used yet
 struct NriBinding
 {
 	u32 Slot;
@@ -65,6 +65,7 @@ struct NriBinding
 	nri::Descriptor* View = nullptr;
 	nri::Buffer* Buffer = nullptr;
 	bool IsNew = false;
+	nri::Texture* Texture = nullptr;
 };
 
 // Why a draw is not drawn: each is an error of its caller, told once
@@ -91,12 +92,15 @@ enum class ENriDecline : u8
 };
 
 // A draw of the dynamic geometry stream: the vertex shader pulls its records through Chunk at g_RingVertices
+// With no Chunk the records are the pages', bound by hand (the editors' draws); Indices: VertexCount of them from First
 struct NriDynamicDraw
 {
 	nri::Descriptor* Chunk;
 	ERHI_PRIMITIVE_TOPOLOGY Topology;
 	u32 VertexCount;
 	u32 InstanceCount;
+	nri::Buffer* Indices = nullptr;
+	u32 First = 0;
 };
 
 // What a frame put through NRI; rs_stats shows the frame before
@@ -108,14 +112,17 @@ struct NriStats
 	u32 Submits = 0;
 };
 
-// NRI commands recorded into the old backend's command list or context. The surfaces are the ones
-// the commands read and write: the old backend still tracks their state.
+// NRI commands recorded into the frame's command buffer, or a pass of their own on D3D11. The targets they use are moved first; what is
+// no target needs no mention
+nri::CommandBuffer* BeginNriCommands(const NriUse* Uses = nullptr, u32 Count = 0);
 nri::CommandBuffer* BeginNriCommands(IRHISurface* const* Reads, u32 ReadCount, IRHIRenderTargetView* const* Targets, u32 TargetCount, IRHIDepthStencilView* Depth);
+// The view a pass reads a surface by, null for one the processor writes
+nri::Descriptor* NriRead(const IRHISurface& Surface);
 void EndNriCommands(nri::CommandBuffer* Commands);
 // D3D11 records consecutive dynamic draws into one run and replays it before anything else reaches the context. True
 // when a run was replayed: the context is left with NRI's shaders, viewport and scissor
 RENDER_API bool FlushNriRun();
-// Multisampled surfaces of the old backend into its plain targets, a pair an entry
+// Multisampled surfaces into plain targets, a pair an entry
 void ResolveNri(IRHIRenderTargetView* const* Targets, IRHISurface* const* Sources, u32 Count);
 // A whole surface into one of its size and format, resolved when only the source is multisampled. A typeless colour or
 // a multisampled depth is not copied
@@ -125,16 +132,19 @@ void ClearNri(IRHIRenderTargetView* Target, const float* Color);
 void ClearNri(IRHIDepthStencilView* Target, ERHI_CLEAR_TARGET Flags, float Depth, u8 Stencil);
 // The typed DXGI format a depth surface is written through, 0 when it is not a depth surface
 u32 NriDepthFormat(ERHI_FORMAT Format);
-// A sampler state of the old backend as NRI describes it
+// A sampler as NRI describes it
 nri::SamplerDesc NriSampler(const RHISampleDesc& Source);
 
-// Records a pass through NRI while the old backend still owns the resources it reads and writes: vertex and pixel
+// Records a pass through NRI from what is set on the command list: vertex and pixel
 // shader, colour and depth-stencil targets, textures in the pixel stage and buffers NRI has views of, with no vertex
 // input (fullscreen passes) or the dynamic geometry stream's; compute shaders that read textures and structured
 // buffers and write flat textures and structured buffers. A register read with nothing bound reads a zero view of its kind.
 class NriPass
 {
 public:
+	// Any thread: the pipeline of a stage of a source that was dispatched before
+	void WarmCompute(const char* Source, const SCS& Shader);
+
 	// Draws with the pass, state, textures and targets set on Cmd
 	void Draw(GfxCmdList& Cmd, u32 VertexCount);
 	// Fullscreen triangles of the pass set on Cmd into its targets, in one pass: each reads its own surface where the pass
@@ -158,22 +168,12 @@ public:
 	// compute textures are let go after it; the graphics shaders set on Cmd stay bound
 	RENDER_API void Dispatch(GfxCmdList& Cmd, SCS* Shader, const NriBinding* Reads, u32 ReadCount, const NriBinding* Writes, u32 WriteCount, u32 GroupsX, u32 GroupsY, u32 GroupsZ,
 		nri::Buffer* Arguments = nullptr, u64 ArgumentsOffset = 0);
-	// Every mip of a colour target below its first from the one above it, in the layers set in Layers
-	void GenerateMips(GfxCmdList& Cmd, IRHISurface* Surface, u64 Layers);
-	// Records the CPU wrote for this frame's passes, as a structured buffer that lives as long as the frame's wrappers
-	nri::Descriptor* StreamRecords(const void* Data, u32 Bytes, u32 Stride);
+	// Records the CPU wrote for this frame's passes, as a structured buffer that lives as long as the frame slot
+	RENDER_API nri::Descriptor* StreamRecords(const void* Data, u32 Bytes, u32 Stride);
 	void EndFrame();
 	void Destroy();
-	// Lets go of every frame's wrappers once the GPU is done with them; pipelines and layout stay
-	void ReleaseTextures();
-	// A target destroyed between resets: its wrappers of the last frames would hold its memory. D3D12 keeps them until
-	// their frame slot comes round, as the GPU may still read through them
-	void Forget(IRHISurface* Surface);
-	// A view for reading a surface of the old backend in a pass recorded elsewhere; it lives as long as the
-	// frame's other wrappers. Null before the first Draw
-	nri::Descriptor* WrapRead(IRHISurface* Surface);
-	// A structured view of a buffer of the old backend, handed over readable now; it lives as the one above
-	nri::Descriptor* WrapRead(IRHIBuffer* Buffer, u32 Stride);
+	// Lets go of every frame's sets once the GPU is done with them; pipelines and layout stay
+	void ReleaseSets();
 
 	NriStats Counting;
 	NriStats Shown;
@@ -207,31 +207,6 @@ private:
 	template <class K, class V>
 	using BytesMap = std::unordered_map<K, V, BytesHash<K>, BytesEqual<K>, xalloc<std::pair<const K, V>>>;
 
-	enum class EView : u8
-	{
-		Read,
-		Color,
-		Depth,
-		Storage
-	};
-
-	// By the native texture: every wrapper holds a reference to it, so no other texture takes its address while the
-	// wrapper lives, as another surface object of the old backend takes a released one's
-	struct WrapKey
-	{
-		void* Native;
-		u32 Format;
-		u32 Kind;
-		u32 Slice;
-		u32 Mip;
-	};
-
-	struct Wrapped
-	{
-		nri::Texture* Texture;
-		nri::Descriptor* View;
-	};
-
 	// The views a dynamic draw reads by register: of the pixel stage, then of the vertex stage, the chunk of records it
 	// pulls among them
 	struct SetKey
@@ -255,13 +230,6 @@ private:
 		u32 Stride;
 	};
 
-	struct BufferWrap
-	{
-		void* Native;
-		nri::Buffer* Buffer;
-		nri::Descriptor* View;
-	};
-
 	// Pools of one kind of a frame, one added when the last is full
 	struct Pools
 	{
@@ -269,13 +237,10 @@ private:
 		u32 Count = 0;
 	};
 
-	// Old surfaces die on resize and their addresses get reused, so a wrapper lives for one frame
-	// and is destroyed once the GPU cannot be using it any more. Record buffers stay for the frame slot's next turn
+	// Record buffers stay for the frame slot's next turn
 	struct Frame
 	{
 		Pools Passes;
-		BytesMap<WrapKey, Wrapped> Textures;
-		xr_vector<BufferWrap> Borrowed;
 		xr_vector<Records> Buffers;
 		u32 BufferCount = 0;
 		// A UI frame draws hundreds of textures: dynamic draws share a set where they hold the same
@@ -285,17 +250,27 @@ private:
 
 	struct ComputePipeline
 	{
-		RHIObject* Shader;
+		const StageCode* Shader;
 		nri::PipelineLayout* Layout;
 		nri::Pipeline* Pipeline;
+	};
+
+	// What a draw's vertex shader reads: nothing (a fullscreen pass), the dynamic stream's records, the pages'
+	enum class EInput
+	{
+		None,
+		Ring,
+		Pages
 	};
 
 	// Compared bytewise: only fixed-size fields without padding between them
 	struct PipelineKey
 	{
-		RHIObject* Vertex;
-		RHIObject* Pixel;
+		const StageCode* Vertex;
+		const StageCode* Pixel;
 		u32 Formats[TargetSlots + 1];	// the last one is the depth-stencil format, 0 without one
+		// Of a draw from the pages: constant, clamp, slope
+		float Bias[3];
 		u8 Blend[TargetSlots][8];
 		u8 Depth[13];					// compare, write, stencil on, read mask, write mask, front and back {fail, depth fail, pass, compare}
 		u8 TargetCount;
@@ -306,26 +281,24 @@ private:
 		// ERHI_PRIMITIVE_TOPOLOGY of a dynamic draw, 0 for a fullscreen pass
 		u8 Topology;
 		u8 Samples;
+		u8 DepthClamp;
+		u8 Unused[3];
 	};
 
 	// What a draw binds, as set on the command list
 	struct Collected
 	{
 		IRHIRenderTargetView* Targets[TargetSlots];
-		u32 TargetSlices[TargetSlots];
 		u32 TargetCount;
 		IRHIDepthStencilView* Depth;
-		u32 DepthFormat;
-		u32 DepthSlice;
 		IRHISurface* Reads[TextureSlots];
-		u32 ReadFormats[TextureSlots];
 		u32 ReadSlots[TextureSlots];
 		u32 ReadCount;
 		// The registers the pixel shader reads, and those of them it is given a zero view at, of the kind it reads
 		u64 Slots;
 		u64 Empty;
 		const ESlotKind* Kinds;
-		// Views NRI made of what the old backend binds by hand, by register: of the pixel and the vertex stage; the
+		// Views bound by hand, by register: of the pixel and the vertex stage; the
 		// vertex shader's reads of nothing
 		u64 PixelGiven;
 		u64 VertexGiven;
@@ -359,9 +332,10 @@ private:
 		RHIViewport Viewport;
 		Irect Scissor;
 		u32 StencilRef;
+		nri::Buffer* Indices;
 	};
 
-	// A dynamic draw with all it binds resolved; the surfaces are for the old backend's tracking
+	// A dynamic draw with all it binds resolved; the surfaces are for the moves of the pass
 	struct DynamicBatch
 	{
 		nri::Pipeline* Pipeline;
@@ -379,6 +353,8 @@ private:
 		u32 StencilRef;
 		u32 VertexCount;
 		u32 InstanceCount;
+		nri::Buffer* Indices;
+		u32 First;
 		u32 FirstRead;
 		u32 ReadCount;
 	};
@@ -390,19 +366,18 @@ private:
 	void DropBatches();
 	// The pool the sets were made from, null when NRI cannot make another pool
 	nri::DescriptorPool* AllocateSets(Pools& From, bool IsDynamic, const nri::PipelineLayout& SetLayout, nri::DescriptorSet** Sets, u32 Count);
-	ENriDecline Collect(GfxCmdList& Cmd, Collected& Out, bool IsDynamic) const;
+	ENriDecline Collect(GfxCmdList& Cmd, Collected& Out, EInput Input) const;
 	ENriDecline MakeViews(Collected& Bound, nri::Descriptor** Views);
 	const DynamicSet* FindSet(const SetKey& Key, nri::Descriptor* const* PixelViews, nri::Descriptor* const* VertexViews);
 	void Attach(const Collected& Bound, nri::AttachmentDesc* Colors, nri::AttachmentDesc& Depth);
 	void Rects(const GfxCmdList& Cmd, const Collected& Bound, RHIViewport& Viewport, Irect& Scissor) const;
 	bool ResolveDynamic(GfxCmdList& Cmd, const NriDynamicDraw& Item, Collected& Bound, DynamicBatch& Out);
 	void IssueDynamic(GfxCmdList& Cmd, const DynamicBatch& Item, IRHISurface* const* Reads);
-	nri::Descriptor* Wrap(IRHISurface* Surface, EView Kind, u32 TypedFormat = 0, u32 Slice = 0, u32 Mip = 0);
 	nri::Pipeline* FindPipeline(const PipelineKey& Key);
 	nri::Pipeline* CreatePipeline(const PipelineKey& Key);
+	bool MakeCompute(const SCS& Shader, ComputePipeline& Item);
 	nri::PipelineLayout* CreateLayout(const nri::DescriptorRangeDesc* Ranges, u32 RangeCount, u32 Stages) const;
 	const ComputePipeline* FindCompute(const SCS& Shader);
-	nri::Pipeline* FindMipPipeline(u32 Format);
 
 	bool IsCreated = false;
 	nri::PipelineLayout* Layout = nullptr;
@@ -422,12 +397,12 @@ private:
 	TileRun Tiles = {};
 	xr_vector<DynamicBatch> Batches;
 	xr_vector<IRHISurface*> BatchReads;
-	// Read by a pass where the old backend binds nothing, by the kind the register reads: it read zero there. A flat
+	// Read by a pass where nothing is bound, by the kind the register reads. A flat
 	// texture, one of six layers for the arrays and cubes, a volume; a buffer of zeros
 	nri::Texture* Zeros[3] = {};
 	nri::Buffer* ZeroBuffer = nullptr;
 	nri::Descriptor* ZeroViews[u32(ESlotKind::Count)] = {};
-	// Written by a compute pass where the old backend binds nothing to a register: a texel outside it is never stored
+	// Written by a compute pass where nothing is bound to a register: a texel outside it is never stored
 	nri::Texture* Dropped = nullptr;
 	nri::Descriptor* DroppedView = nullptr;
 	Frame Frames[FrameCount];
@@ -435,9 +410,9 @@ private:
 	BytesMap<PipelineKey, nri::Pipeline*> Pipelines;
 	PipelineKey LastKey = {};
 	nri::Pipeline* LastPipeline = nullptr;
-	xr_vector<ComputePipeline> ComputePipelines;
-	nri::PipelineLayout* MipLayout = nullptr;
-	ref_vs MipVertex;
-	ref_ps MipPixel;
-	xr_vector<std::pair<u32, nri::Pipeline*>> MipPipelines;
+	// Found by any thread; an item stays where it is as others are added
+	xrCriticalSection ComputeGuard;
+	xr_deque<ComputePipeline> ComputePipelines;
+	xr_vector<ComputePipeline> ComputeSpare;
+	xr_hash_set<xr_string> ComputeNames;
 };

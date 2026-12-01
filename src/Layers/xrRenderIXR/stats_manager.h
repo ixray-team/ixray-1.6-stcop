@@ -18,12 +18,8 @@ public:
 	void decrement_stats		( u32 size, enum_stats_buffer_type type, _D3DPOOL location );
 
 	void increment_stats_rtarget( IRHISurface*	buff );
-	void increment_stats_vb		( IRHIBuffer*		buff );
-	void increment_stats_ib		( IRHIBuffer*		buff );
 
 	void decrement_stats_rtarget( IRHISurface*	buff );
-	void decrement_stats_vb		( IRHIBuffer*		buff );
-	void decrement_stats_ib		( IRHIBuffer*		buff );
 
 	u32 memory_usage_summary[enum_stats_buffer_type_COUNT][4];
 

@@ -10,59 +10,6 @@
 
 #include "dxRenderDeviceRender.h"
 
-namespace
-{
-// The view the old backend binds: typed formats for the depth surfaces, and for what NRI made, as its texture is typeless
-IRHIShaderResourceView* MakeView(IRHISurface* Surface)
-{
-	RHIShaderResourceViewDesc Desc = {};
-	Desc.Format = Surface->GetFormat();
-	Desc.MipLevels = Surface->GetMipLevels();
-	Desc.ArraySize = Surface->GetArraySize();
-	const ERHI_RESOURCE_DIMENSION Type = Surface->GetTextureType();
-
-	if (Type == ERHI_RESOURCE_DIMENSION::TEXTURE3D)
-	{
-		Desc.ViewDimension = ERHI_SRV_DIMENSION::TEXTURE3D;
-		return GRHI->CreateShaderResourceView(Surface, &Desc);
-	}
-
-	if (Type != ERHI_RESOURCE_DIMENSION::TEXTURE2D)
-	{
-		return GRHI->CreateShaderResourceView(Surface, nullptr);
-	}
-
-	if ((ERHI_RESOURCE_MISC_FLAG(Surface->GetMiscFlags()) & ERHI_RESOURCE_MISC_FLAG::TEXTURECUBE) != ERHI_RESOURCE_MISC_FLAG(0))
-	{
-		Desc.ViewDimension = ERHI_SRV_DIMENSION::TEXTURECUBE;
-	}
-	else if (Surface->GetSampleDescCount() > 1)
-	{
-		VERIFY(Surface->GetArraySize() == 1);
-		Desc.ViewDimension = ERHI_SRV_DIMENSION::TEXTURE2DMS;
-	}
-	else
-	{
-		Desc.ViewDimension = Desc.ArraySize > 1 ? ERHI_SRV_DIMENSION::TEXTURE2DARRAY : ERHI_SRV_DIMENSION::TEXTURE2D;
-	}
-
-	switch (Surface->GetFormat())
-	{
-	case ERHI_FORMAT::R24G8_TYPELESS:
-		Desc.Format = ERHI_FORMAT::R24_UNORM_X8_TYPELESS;
-		break;
-	case ERHI_FORMAT::R32_TYPELESS:
-		Desc.Format = ERHI_FORMAT::R32_FLOAT;
-		break;
-	case ERHI_FORMAT::R16_TYPELESS:
-		Desc.Format = ERHI_FORMAT::R16_UNORM;
-		break;
-	}
-
-	return GRHI->CreateShaderResourceView(Surface, &Desc);
-}
-} // namespace
-
 void resptrcode_texture::create(const char* _name)
 {
 	PROF_EVENT("resptrcode_texture::create");
@@ -75,7 +22,6 @@ void resptrcode_texture::create(const char* _name)
 CTexture::CTexture		()
 {
 	pSurface			= nullptr;
-	m_pSRView			= nullptr;
 	pAVI				= nullptr;
 	pTheora				= nullptr;
 	seqMSPF				= 0;
@@ -90,6 +36,7 @@ CTexture::CTexture		()
 
 CTexture::~CTexture()
 {
+	can_unload = true;
 	Unload();
 	DEV->_DeleteTexture(this);
 }
@@ -101,11 +48,33 @@ void CTexture::surface_set(IRHISurface* surf)
 	ShadowCacheRevision.fetch_add(1, std::memory_order_relaxed);
 	if (surf)			surf->AddRef();
 	_RELEASE(pSurface);
-	_RELEASE(m_pSRView);
 	Gpu.Reset();
+	Source._set(nullptr);
 
 	pSurface = surf;
-	m_pSRView = pSurface ? MakeView(pSurface) : nullptr;
+}
+
+void CTexture::Alias(CTexture* Of)
+{
+	IRHISurface* Surface = Of ? Of->surface_get() : nullptr;
+
+	if (Surface != pSurface || Source._get() != Of)
+	{
+		surface_set(Surface);
+		Source._set(Of);
+	}
+
+	_RELEASE(Surface);
+}
+
+bool CTexture::MakeResource(const RHITextureDesc& Desc, const RHISubResource* Levels)
+{
+	if (Gpu.Create(Desc, Levels, cName.size() ? *cName : "Texture"))
+	{
+		pSurface = Gpu.Adopt();
+	}
+
+	return pSurface != nullptr;
 }
 
 void CTexture::Make(const RHITextureDesc& Desc, const RHISubResource* Levels)
@@ -114,13 +83,20 @@ void CTexture::Make(const RHITextureDesc& Desc, const RHISubResource* Levels)
 	FinishLoading();
 	ShadowCacheRevision.fetch_add(1, std::memory_order_relaxed);
 	_RELEASE(pSurface);
-	_RELEASE(m_pSRView);
+	Source._set(nullptr);
+	// Nothing can load it again after a reset unloads the textures
+	can_unload = false;
+	MakeResource(Desc, Levels);
+}
 
-	if (Gpu.Create(Desc, Levels, *cName))
+bool CTexture::Update(u32 X, u32 Y, u32 Width, u32 Height, const void* Data, u32 RowPitch)
+{
+	if (!g_AppInfo.IsRenderThread())
 	{
-		pSurface = Gpu.Adopt();
-		m_pSRView = pSurface ? MakeView(pSurface) : nullptr;
+		RenderThread::WaitIdle();
 	}
+
+	return Gpu.Update(X, Y, Width, Height, Data, RowPitch);
 }
 
 IRHISurface* CTexture::surface_get()
@@ -137,10 +113,7 @@ IRHISurface* CTexture::surface_get()
 
 void CTexture::PostLoad	()
 {
-	if (pTheora)				bind = xr_make_delegate(this,&CTexture::apply_theora);
-	else if (pAVI)				bind = xr_make_delegate(this,&CTexture::apply_avi);
-	else if (!seqDATA.empty())	bind = xr_make_delegate(this,&CTexture::apply_seq);
-	else						bind = xr_make_delegate(this,&CTexture::apply_normal);
+	bind = xr_make_delegate(this,&CTexture::apply_normal);
 }
 
 void CTexture::apply_load(u32 dwStage)
@@ -156,7 +129,6 @@ void CTexture::apply_load(u32 dwStage)
 
 	if (IsUploading && ShowsPlaceholder())
 	{
-		ApplyView(dwStage, Placeholder->m_pSRView);
 		return;
 	}
 
@@ -173,127 +145,47 @@ bool CTexture::ShowsPlaceholder() const
 
 GpuResource& CTexture::Shown()
 {
-	return SeqGpu.empty() ? Gpu : SeqGpu[SeqFrame];
+	return Source ? Source->Shown() : SeqGpu.empty() ? Gpu : SeqGpu[SeqFrame];
 }
 
-void CTexture::Apply(u32 dwStage)
+void CTexture::Play()
 {
-	Shown().Ready();
-	IRHIShaderResourceView* View = m_pSRView;
-	if (!View && Placeholder && Sampled2D.load(std::memory_order_acquire))
+	// A worker that records a view draws the frame that is there
+	if ((pTheora || pAVI) && pSurface && g_AppInfo.IsRenderThread())
 	{
-		View = Placeholder->m_pSRView;
-	}
-	ApplyView(dwStage, View);
-}
+		const u32 Width = pSurface->GetWidth();
+		const u32 Height = pSurface->GetHeight();
 
-void CTexture::ApplyView(u32 dwStage, IRHIShaderResourceView* View)
-{
-	if (dwStage < rstVertex)
-	{
-		//	Pixel shader stage resources
-		GRHI->ShaderResourceCache->SetPSResource(dwStage, View);
+		if (pTheora && pTheora->Update(m_play_time != 0xFFFFFFFF ? m_play_time : RFrame.dwTimeContinual))
+		{
+			int Position = 0;
+			VideoFrame.resize(size_t(Width) * Height);
+			pTheora->DecompressFrame(VideoFrame.data(), Width - pTheora->Width(true), Position);
+			Gpu.Update(0, 0, Width, Height, VideoFrame.data(), Width * sizeof(u32));
+		}
+		else if (pAVI && pAVI->NeedUpdate())
+		{
+			u8* Frame = nullptr;
+			pAVI->GetFrame(&Frame);
+			Gpu.Update(0, 0, Width, Height, Frame, Width * sizeof(u32));
+		}
 	}
-	else if (dwStage < rstGeometry)
-	{
-		//	Vertex shader stage resources
-		GRHI->ShaderResourceCache->SetVSResource(dwStage - rstVertex, View);
-	}
-	else if (dwStage < rstHull)
-	{
-		//	Geometry shader stage resources
-		GRHI->ShaderResourceCache->SetGSResource(dwStage - rstGeometry, View);
-	}
-	else if (dwStage < rstDomain)
-	{
-		GRHI->ShaderResourceCache->SetHSResource(dwStage - rstHull, View);
-	}
-	else if (dwStage < rstCompute)
-	{
-		GRHI->ShaderResourceCache->SetDSResource(dwStage - rstDomain, View);
-	}
-	else if (dwStage < rstInvalid)
-	{
-		GRHI->ShaderResourceCache->SetCSResource(dwStage - rstCompute, View);
-	}
-	else VERIFY("Invalid stage");
-}
 
-void CTexture::apply_theora(u32 dwStage)
-{
-	if (!pTheora || !pSurface)
+	if (seqDATA.empty())
+	{
 		return;
-
-	if (pTheora->Update(m_play_time != 0xFFFFFFFF ? m_play_time : RFrame.dwTimeContinual))
-	{
-		ERHI_RESOURCE_DIMENSION type = pSurface->GetTextureType();
-		R_ASSERT(ERHI_RESOURCE_DIMENSION::TEXTURE2D == type);
-
-		u32 RowPitch = 0;
-		void* InputBuffer = pSurface->Lock(0, &RowPitch);
-
-
-		u32 Right = pTheora->Width(true);
-		u32 _w = pTheora->Width(false);
-
-		u32 DeltaOffset = RowPitch / u32(pTheora->Width(false) * 4);
-		_w *= DeltaOffset;
-
-		int _pos = 0;
-		pTheora->DecompressFrame((u32*)InputBuffer, _w - Right, _pos);
-
-		pSurface->Unlock();
-	}
-	Apply(dwStage);
-}
-
-void CTexture::apply_avi(u32 dwStage)
-{
-	if (pAVI->NeedUpdate())
-	{
-		ERHI_RESOURCE_DIMENSION type = pSurface->GetTextureType();
-		R_ASSERT(ERHI_RESOURCE_DIMENSION::TEXTURE2D == type);
-
-		u32 RowPitch = 0;
-		void* InputBuffer = pSurface->Lock(0, &RowPitch);
-
-		// AVI
-		R_ASSERT(RowPitch == int(pAVI->m_dwWidth * 4));
-		u8* ptr;
-		pAVI->GetFrame(&ptr);
-		CopyMemory(InputBuffer, ptr, pAVI->m_dwWidth * pAVI->m_dwHeight * 4);
-		pSurface->Unlock();
 	}
 
-	Apply(dwStage);
-}
-
-void CTexture::apply_seq(u32 dwStage)
-{
-	// SEQ
-	u32	frame = RFrame.dwTimeContinual / seqMSPF;
-	u32	frame_data = (u32)seqDATA.size();
-
-	if (flags.seqCycles)
-	{
-		u32	frame_id = frame % (frame_data * 2);
-		if (frame_id >= frame_data)	frame_id = (frame_data - 1) - (frame_id % frame_data);
-		SeqFrame = frame_id;
-	}
-	else
-	{
-		SeqFrame = frame % frame_data;
-	}
-
+	const u32 Frames = u32(seqDATA.size());
+	const u32 Frame = RFrame.dwTimeContinual / seqMSPF % (flags.seqCycles ? Frames * 2 : Frames);
+	SeqFrame = Frame < Frames ? Frame : Frames * 2 - 1 - Frame;
 	pSurface = seqDATA[SeqFrame];
-	m_pSRView = m_seqSRView[SeqFrame];
-
-	Apply(dwStage);
 }
 
 void CTexture::apply_normal	(u32 dwStage)
 {
-	Apply(dwStage);
+	Play();
+	Shown().Ready();
 }
 
 void CTexture::Preload	()
@@ -381,7 +273,7 @@ bool CTexture::CanCacheShadow(bool& Pending, u64& Revision)
 	{
 		return false;
 	}
-	return pSurface && m_pSRView && !flags.bUser && !pAVI && !pTheora && seqDATA.empty();
+	return pSurface && !flags.bUser && !pAVI && !pTheora && seqDATA.empty();
 }
 
 void CTexture::FinishLoading(bool Discard)
@@ -434,7 +326,7 @@ void CTexture::EnsureLoaded()
 IRHISurface* CTexture::BoundSurface() const
 {
 	IRHISurface* Surface = ShowsPlaceholder() ? Placeholder->pSurface : pSurface;
-	if (!Surface && !m_pSRView && Placeholder && Sampled2D.load(std::memory_order_acquire))
+	if (!Surface && Placeholder && Sampled2D.load(std::memory_order_acquire))
 	{
 		Surface = Placeholder->pSurface;
 	}
@@ -443,7 +335,7 @@ IRHISurface* CTexture::BoundSurface() const
 
 nri::Descriptor* CTexture::BoundView()
 {
-	CTexture* Bound = ShowsPlaceholder() || (!pSurface && !m_pSRView && Placeholder && Sampled2D.load(std::memory_order_acquire)) ? Placeholder._get() : this;
+	CTexture* Bound = ShowsPlaceholder() || (!pSurface && Placeholder && Sampled2D.load(std::memory_order_acquire)) ? Placeholder._get() : this;
 	GpuResource& Item = Bound->Shown();
 	Item.Ready();
 	return Item.View;
@@ -497,33 +389,11 @@ void CTexture::LoadImpl()
 			flags.MemoryUsage = pTheora->Width(true) * pTheora->Height(true) * 4;
 			pTheora->Play(true, Device.dwTimeContinual);
 
-			u32 _w = pTheora->Width(false);
-			u32 _h = pTheora->Height(false);
-
-			// Create RHITextureDesc for the texture
-			RHITextureDesc rhiDesc;
-			rhiDesc.Width = _w;
-			rhiDesc.Height = _h;
-			rhiDesc.MipLevels = 1;
-			rhiDesc.Format = ERHI_FORMAT::R8G8B8A8_UNORM;
-			rhiDesc.Usage = ERHI_USAGE::USAGE_DYNAMIC;
-			rhiDesc.BindFlags = ERHI_BIND_FLAG::SHADER_RESOURCE;
-			rhiDesc.CPUAccessFlags = ERHI_CPU_ACCESS_FLAG::ERHI_CPU_ACCESS_FLAG_WRITE;
-			rhiDesc.MiscFlags = 0;
-
-			pSurface = GRHI->CreateTextureFromMemory(nullptr, 0, rhiDesc);
-			if (pSurface == nullptr)
+			if (!MakeResource({ u32(pTheora->Width(false)), u32(pTheora->Height(false)), ERHI_FORMAT::R8G8B8A8_UNORM }, nullptr))
 			{
 				FATAL("Invalid video stream");
 				xr_delete(pTheora);
-				pSurface = nullptr;
-				m_pSRView = nullptr;
 			}
-			else
-			{
-				m_pSRView = GRHI->CreateShaderResourceView(pSurface, nullptr);
-			}
-
 		}
 	}
 	else if (FS.exist(fn, _game_textures_, *cName, ".avi"))
@@ -540,30 +410,11 @@ void CTexture::LoadImpl()
 		{
 			flags.MemoryUsage = pAVI->m_dwWidth * pAVI->m_dwHeight * 4;
 
-			RHITextureDesc rhiDesc;
-			rhiDesc.Width = pAVI->m_dwWidth;
-			rhiDesc.Height = pAVI->m_dwHeight;
-			rhiDesc.MipLevels = 1;
-			rhiDesc.Format = ERHI_FORMAT::R8G8B8A8_UNORM;
-			rhiDesc.Usage = ERHI_USAGE::USAGE_DYNAMIC;
-			rhiDesc.BindFlags = ERHI_BIND_FLAG::SHADER_RESOURCE;
-			rhiDesc.CPUAccessFlags = ERHI_CPU_ACCESS_FLAG::ERHI_CPU_ACCESS_FLAG_WRITE;
-			rhiDesc.MiscFlags = 0;
-
-			// Use GRHI to create the surface
-			pSurface = GRHI->CreateTextureFromMemory(nullptr, 0, rhiDesc);
-			if (pSurface == nullptr)
+			if (!MakeResource({ u32(pAVI->m_dwWidth), u32(pAVI->m_dwHeight), ERHI_FORMAT::R8G8B8A8_UNORM }, nullptr))
 			{
 				FATAL("Invalid video stream");
 				xr_delete(pAVI);
-				pSurface = nullptr;
-				m_pSRView = nullptr;
 			}
-			else
-			{
-				m_pSRView = GRHI->CreateShaderResourceView(pSurface, nullptr);
-			}
-
 		}
 	}
 	else if (FS.exist(fn, _game_textures_, *cName, ".seq"))
@@ -594,7 +445,6 @@ void CTexture::LoadImpl()
 				if (Frame.Load(buffer, mem))
 				{
 					seqDATA.push_back(Frame.Adopt());
-					m_seqSRView.push_back(MakeView(seqDATA.back()));
 					SeqGpu.push_back(std::move(Frame));
 					flags.MemoryUsage += mem;
 				}
@@ -608,11 +458,7 @@ void CTexture::LoadImpl()
 	{
 		u32	mem = 0;
 
-		if (Decoded.Texture)
-		{
-			TextureDecode::Create(Decoded, Gpu, mem);
-		}
-		else
+		if (!TextureDecode::Create(Decoded, Gpu, mem))
 		{
 			// Read but not made, or not a file the frame can make: it is loaded here
 			TextureDecode::Drop(Decoded);
@@ -624,7 +470,6 @@ void CTexture::LoadImpl()
 		if (pSurface)
 		{
 			flags.MemoryUsage = mem;
-			m_pSRView = MakeView(pSurface);
 		}
 	}
 }
@@ -642,18 +487,16 @@ void CTexture::Unload()
 		for (u32 I = 0; I < seqDATA.size(); I++)
 		{
 			_RELEASE(seqDATA[I]);
-			_RELEASE(m_seqSRView[I]);
 		}
 		seqDATA.clear();
-		m_seqSRView.clear();
 		SeqGpu.clear();
 		pSurface = nullptr;
-		m_pSRView = nullptr;
 	}
 
 	_RELEASE(pSurface);
-	_RELEASE(m_pSRView);
 	Gpu.Reset();
+	Source._set(nullptr);
+	VideoFrame.clear();
 
 	xr_delete(pAVI);
 	xr_delete(pTheora);
@@ -661,11 +504,16 @@ void CTexture::Unload()
 	bind = xr_make_delegate(this, &CTexture::apply_load);
 }
 
-IRHIShaderResourceView* CTexture::GetView()
+IRHISurface* CTexture::GetSurface()
 {
 	WaitForLoad();
 	Shown().Ready();
-	return m_pSRView;
+	return pSurface;
+}
+
+void* CTexture::GetImage()
+{
+	return RHIUtils::ImGui::Image(GetSurface());
 }
 
 void CTexture::video_Play(bool looped, u32 _time)
@@ -701,7 +549,7 @@ void CTexture::CreateEmpty(u32 w, u32 h)
 {
 	xrCriticalSectionGuard Guard(LoadGuard);
 	FinishLoading();
-	R_ASSERT(GRHI->DevicePtr && "must be valid");
+	R_ASSERT(GRHI->IsCreated() && "must be valid");
 
 	flags.bLoaded = true;
 	if (pSurface)
@@ -717,22 +565,9 @@ void CTexture::CreateEmpty(u32 w, u32 h)
 
 	Preload();
 
-	RHITextureDesc desc = {};
-	desc.Width = w;
-	desc.Height = h;
-	desc.MipLevels = 1;
-	desc.ArraySize = 1;
-	desc.Format = ERHI_FORMAT::R8G8B8A8_UNORM;
-	desc.Usage = ERHI_USAGE::USAGE_DEFAULT;
-	desc.BindFlags = ERHI_BIND_FLAG::SHADER_RESOURCE;
-
-	RHISubResource Subres = {};
-	pSurface = GRHI->CreateTexture2D(desc, Subres);
-
-	if (pSurface)
+	if (MakeResource({ w, h, ERHI_FORMAT::R8G8B8A8_UNORM }, nullptr))
 	{
 		flags.MemoryUsage = w * h * 4;
-		m_pSRView = GRHI->CreateShaderResourceView(pSurface, nullptr);
 	}
 
 	PostLoad();

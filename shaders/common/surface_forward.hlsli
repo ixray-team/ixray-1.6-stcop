@@ -195,11 +195,11 @@ float3 surface_world(float3 position)
 Texture2D s_emission : register(t25);
 #endif
 
-#if defined(USE_SURFACE_OCCLUSION) && defined(USE_DEPTH_PREPASSED)
+#if !defined(USE_SURFACE_CLASSIC) && defined(USE_DEPTH_PREPASSED)
 Texture2D s_occ : register(t26);
 #endif
 
-#if defined(USE_SURFACE_HUD_SHADOWS) && defined(USE_DEPTH_PREPASSED)
+#if !defined(USE_SURFACE_CLASSIC) && defined(USE_DEPTH_PREPASSED)
 Texture2D s_hud_contact : register(t27);
 #endif
 
@@ -915,10 +915,8 @@ surface_data default_lit(surface_vertex input, surface_matter matter)
 #if SURFACE_LIGHT(FEATURE_SET) == SurfaceLight_Terrain
     float4 baked = SURFACE_MAP(s_lmap, smp_base, input.uv.zw);
     float sun_cap = surface_cascade_cap(baked.a, sky_known);
-#ifdef USE_SURFACE_DYNAMIC
     // High lighting quality takes nothing a lightmap holds: no baked lamp, and the sun wherever no cascade hides it
-    baked = float4(0.0f, 0.0f, 0.0f, 1.0f);
-#endif
+    baked = surface_option(SURFACE_OPTION_DYNAMIC) ? float4(0.0f, 0.0f, 0.0f, 1.0f) : baked;
     float sun_reach = min(lerp(baked.a, cascade.x, cascade.y), sun_cap);
     float3 around = L_ambient.xyz + baked.rgb + input.light.rgb * matter.hemi;
     surface.specular = highlight * sun_reach;
@@ -929,18 +927,12 @@ surface_data default_lit(surface_vertex input, surface_matter matter)
 
     [branch] if (surface_material.flags & (SCENE_MATERIAL_VERTEX_LIT | SCENE_MATERIAL_PLACED)) {
         // What the vertex was baked to get of the sun gives way to the cascade inside it, as a lightmap's alpha does
-#ifdef USE_SURFACE_DYNAMIC
-        sun_reach = min(lerp(1.0f, cascade.x, cascade.y), surface_cascade_cap(input.tint.r, sky_known));
-#else
-        sun_reach = lerp(input.tint.r, cascade.x, cascade.y);
-#endif
+        sun_reach = surface_option(SURFACE_OPTION_DYNAMIC) ? min(lerp(1.0f, cascade.x, cascade.y), surface_cascade_cap(input.tint.r, sky_known)) : lerp(input.tint.r, cascade.x, cascade.y);
         around = input.light.rgb;
     } else {
         float4 baked = SURFACE_MAP_AT(s_lmap, smp_rtlinear, input.uv.zw, ddx(input.uv.zw), ddy(input.uv.zw));
         float sun_cap = surface_cascade_cap(baked.a, sky_known);
-#ifdef USE_SURFACE_DYNAMIC
-        baked = float4(0.0f, 0.0f, 0.0f, 1.0f);
-#endif
+        baked = surface_option(SURFACE_OPTION_DYNAMIC) ? float4(0.0f, 0.0f, 0.0f, 1.0f) : baked;
         sun_reach = min(lerp(baked.a, cascade.x, cascade.y), sun_cap);
         around = L_ambient.xyz + baked.rgb + input.light.rgb * matter.hemi;
     }
@@ -949,34 +941,28 @@ surface_data default_lit(surface_vertex input, surface_matter matter)
 #elif SURFACE_LIGHT(FEATURE_SET) == SurfaceLight_Lightmap
     float4 baked = SURFACE_MAP(s_lmap, smp_rtlinear, input.uv.zw);
     float sun_cap = surface_cascade_cap(baked.a, sky_known);
-#ifdef USE_SURFACE_DYNAMIC
-    baked = float4(0.0f, 0.0f, 0.0f, 1.0f);
-#endif
+    baked = surface_option(SURFACE_OPTION_DYNAMIC) ? float4(0.0f, 0.0f, 0.0f, 1.0f) : baked;
     float sun_reach = min(lerp(baked.a, cascade.x, cascade.y), sun_cap);
     float3 around = L_ambient.xyz + baked.rgb + input.light.rgb * matter.hemi;
     surface.specular = highlight * sun_reach;
 #elif SURFACE_LIGHT(FEATURE_SET) == SurfaceLight_None
-#if defined(SURFACE_SELFLIGHT) && defined(USE_LEGACY_LIGHT)
-    // What gives off light gives off four times its texture, as the old light model's frame added it
+#if defined(SURFACE_SELFLIGHT) && (defined(USE_LEGACY_LIGHT) || !defined(USE_SURFACE_CLASSIC))
+    // What gives off light gives off four times its texture, as the frame that shades a pixel once added it
     float3 around = 2.0f;
 #else
     float3 around = 0.5f;
 #endif
 #else
     // What the vertex was baked to get of the sun gives way to the cascade inside it, as a lightmap's alpha does
-#ifdef USE_SURFACE_DYNAMIC
-    float sun_reach = lerp(1.0f, cascade.x, cascade.y);
-#else
-    float sun_reach = lerp(input.tint.r, cascade.x, cascade.y);
-#endif
-#if defined(USE_SURFACE_HUD_SHADOWS) && defined(USE_DEPTH_PREPASSED)
+    float sun_reach = lerp(surface_option(SURFACE_OPTION_DYNAMIC) ? 1.0f : input.tint.r, cascade.x, cascade.y);
+#if !defined(USE_SURFACE_CLASSIC) && defined(USE_DEPTH_PREPASSED)
     // The contact shadows of the HUD, settled by hud_contact_filter: 1 everywhere else. No sun is left in them, as
     // in the dynamic renderer's HUD
     // Only the HUD has them: its depth is the nearest fiftieth of the range. The darkest of the pixel and its four neighbours is taken:
     // under r_msaa a pixel on a silhouette holds two surfaces and one value, that of the nearer one, and the other
     // would take it for its own and show a lit line along the edge
     [branch]
-    if (input.position_proj.z < 0.02f) {
+    if (surface_option(SURFACE_OPTION_HUD_SHADOWS) && input.position_proj.z < 0.02f) {
         int3 at = int3(input.position_proj.xy, 0);
         float contact = min(s_hud_contact.Load(at).x, min(min(s_hud_contact.Load(at, int2(-1, 0)).x, s_hud_contact.Load(at, int2(1, 0)).x),
             min(s_hud_contact.Load(at, int2(0, -1)).x, s_hud_contact.Load(at, int2(0, 1)).x)));
@@ -990,15 +976,16 @@ surface_data default_lit(surface_vertex input, surface_matter matter)
     // The sun's highlight was the ground's: snow scatters, it does not shine
     surface.specular *= 1.0f - matter.snow;
 #endif
-#if defined(USE_SURFACE_OCCLUSION) && defined(USE_DEPTH_PREPASSED) && SURFACE_LIGHT(FEATURE_SET) != SurfaceLight_None
+#if !defined(USE_SURFACE_CLASSIC) && defined(USE_DEPTH_PREPASSED) && SURFACE_LIGHT(FEATURE_SET) != SurfaceLight_None
     // What reaches the pixel from all around is dimmed by its occlusion, computed from the depth pass; the sun and
     // the local lights are not
     // The occlusion is a share of linear light and this light is decoded in the end: its gamma encoding is taken,
     // or half an occlusion would leave a fifth of the light
+    float dimmed = surface_option(SURFACE_OPTION_OCCLUSION) ? s_occ.Load(int3(input.position_proj.xy, 0)).x : 1.0f;
 #ifdef USE_LEGACY_LIGHT
-    around *= s_occ.Load(int3(input.position_proj.xy, 0)).x;
+    around *= dimmed;
 #else
-    around *= pow(s_occ.Load(int3(input.position_proj.xy, 0)).x, 1.0f / 2.2f);
+    around *= pow(dimmed, 1.0f / 2.2f);
 #endif
 #endif
 #if (FEATURE_SET) & SurfaceMask_Bump
@@ -1090,8 +1077,8 @@ surface_data default_lit(surface_vertex input, surface_matter matter)
     around_eye = mirror_cube_at_eye(mirrored, mirror_roughness, around_eye_open);
 #endif
     sky_reach = saturate(pow(facing_eye + sky_reach, narrowing) - 1.0f + sky_reach) * mirror_occlusion;
-#if defined(USE_SURFACE_OCCLUSION) && defined(USE_DEPTH_PREPASSED)
-    float occluded = s_occ.Load(int3(input.position_proj.xy, 0)).x;
+#if !defined(USE_SURFACE_CLASSIC) && defined(USE_DEPTH_PREPASSED)
+    float occluded = surface_option(SURFACE_OPTION_OCCLUSION) ? s_occ.Load(int3(input.position_proj.xy, 0)).x : 1.0f;
     sky_reach *= occluded;
     // The cube's light is occluded by the screen's occlusion alone, as SpecularOcclusion takes it: what the cube showed
     // in a corner came in whole. Glass draws no depth and has no occlusion of its own

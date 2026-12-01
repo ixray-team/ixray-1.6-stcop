@@ -573,9 +573,7 @@ struct CImGuiTextureEditor
 	u32 selected_index = u32(-1);
 	u32 hovered_tooltip_index = u32(-1);
 	IRHISurface* pTexturePreview = nullptr;
-	IRHIShaderResourceView* pTexturePreviewSRV = nullptr;
 	IRHISurface* pTextureSelected = nullptr;
-	IRHIShaderResourceView* pTextureSelectedSRV = nullptr;
 	STextureParams* pTHMSelected = nullptr;
 
 	std::atomic<u32> current_analyzed_count = 0;

@@ -32,10 +32,6 @@ static void SetOptimizedClear(RHITextureDesc& desc, const char* name)
         memcpy(desc.ClearColor, reflection, sizeof(desc.ClearColor));
         return;
     }
-    if (!strcmp(name, r2_RT_env_temp))
-    {
-        desc.OptimizedColorClear = false;
-    }
 }
 
 CRT::CRT()
@@ -43,7 +39,6 @@ CRT::CRT()
 	pSurface = nullptr;
 	pRT = nullptr;
 	pZRT = nullptr;
-	pUAView = nullptr;
 
 	dwWidth = 0;
 	dwHeight = 0;
@@ -96,7 +91,7 @@ void CRT::create(const char* Name, u32 w, u32 h, ERHI_FORMAT f, u32 SampleCount,
 {
 	if(pSurface) return;
 	PROF_EVENT("CRT::create");
-	R_ASSERT(GRHI->DevicePtr && Name && Name[0] && w && h);
+	R_ASSERT(GRHI->IsCreated() && Name && Name[0] && w && h);
 	_order = CPU::GetCLK();
 
 	dwWidth = w;
@@ -169,11 +164,6 @@ void CRT::create(const char* Name, u32 w, u32 h, ERHI_FORMAT f, u32 SampleCount,
 			}
 		}
 
-		if (CreationFlags & CRT::CRTCreationFlags::AUTOGEN_MIP_MAPS)
-		{
-			desc.MiscFlags |= u32(ERHI_RESOURCE_MISC_FLAG::GENERATE_MIPS);
-			desc.MipLevels = 0;
-		}
 		if (SampleCount == 1 && CreationFlags & CRTCreationFlags::USE_UAV_FLAG)
 		{
 			desc.BindFlags |= ERHI_BIND_FLAG::UNORDERED_ACCESS;
@@ -184,7 +174,7 @@ void CRT::create(const char* Name, u32 w, u32 h, ERHI_FORMAT f, u32 SampleCount,
 	{
 		SetOptimizedClear(desc, Name);
 	}
-	pSurface = GRHI->CreateRenderTarget(desc);
+	pSurface = GRHI->CreateRenderTarget(desc, Name);
 
 	if(UsageDepth)
 	{
@@ -252,29 +242,6 @@ void CRT::create(const char* Name, u32 w, u32 h, ERHI_FORMAT f, u32 SampleCount,
 
 		if(SampleCount == 1)
 		{
-			if(CreationFlags & CRTCreationFlags::USE_UAV_FLAG)
-			{
-				RHIUAVDesc uavDesc = {};
-
-				uavDesc.Format = fmt;
-				uavDesc.ViewDimension = ERHI_VIEW_DIMENSION::Texture2D;
-				uavDesc.NumElements = dwWidth * dwHeight;
-
-				pUAView = GRHI->CreateUAV(pSurface, uavDesc);
-
-				if (CreationFlags & CRTCreationFlags::MIPPED_RT_FLAG)
-				{
-					pMippedUAV.resize(desc.MipLevels);
-					pMippedUAV[0] = pUAView; pUAView->AddRef();
-
-					for (u32 MipLevel = 1; MipLevel < desc.MipLevels; ++MipLevel)
-					{
-						uavDesc.MipSlice = MipLevel;
-						pMippedUAV[MipLevel] = GRHI->CreateUAV(pSurface, uavDesc);
-					}
-				}
-			}
-
 			pMippedRT.resize(0);
 
 			if (CreationFlags & CRTCreationFlags::MIPPED_RT_FLAG)
@@ -306,26 +273,12 @@ void CRT::destroy()
 	_RELEASE(pRT);
 	_RELEASE(pZRT);
 
-	_RELEASE(pUAView);
-
 	for (IRHIRenderTargetView* MippedRT : pMippedRT)
 	{
 		_RELEASE(MippedRT);
 	}
 
 	pMippedRT.clear();
-
-	for (IRHIUnorderedAccessView* MippedUAV : pMippedUAV)
-	{
-		_RELEASE(MippedUAV);
-	}
-
-	pMippedUAV.clear();
-
-	if (pSurface)
-	{
-		RImplementation.NriPasses.Forget(pSurface);
-	}
 
 	// The views are gone: whoever still holds the surface keeps its memory past a reset
 	if (pSurface && pSurface->Release())
@@ -370,7 +323,7 @@ CRTC::~CRTC()
 
 void CRTC::create(const char* Name, u32 size, ERHI_FORMAT f, CRT::CRTCreationFlags CreationFlags)
 {
-	R_ASSERT(GRHI->DevicePtr && Name && Name[0] && size && btwIsPow2(size));
+	R_ASSERT(GRHI->IsCreated() && Name && Name[0] && size && btwIsPow2(size));
 	_order = CPU::GetCLK();
 
 	dwSize = size;
@@ -397,12 +350,7 @@ void CRTC::create(const char* Name, u32 size, ERHI_FORMAT f, CRT::CRTCreationFla
 		desc.MipLevels = log2(dwSize) + 1;
 	}
 
-	if(CreationFlags & CRT::CRTCreationFlags::AUTOGEN_MIP_MAPS)
-	{
-		desc.MiscFlags |= u32(ERHI_RESOURCE_MISC_FLAG::GENERATE_MIPS);
-	}
-
-	pSurface = GRHI->CreateRenderTarget(desc);
+	pSurface = GRHI->CreateRenderTarget(desc, Name);
 
 	RHIRenderTargetViewDesc descRTV = {};
 	descRTV.Format = fmt; // Use the converted format

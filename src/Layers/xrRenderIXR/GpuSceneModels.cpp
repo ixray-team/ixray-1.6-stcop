@@ -276,7 +276,18 @@ void JoinModels()
 	}
 
 	PROF_EVENT("SceneJoinModels");
-	nri::CommandBuffer& Commands = *BeginNriCommands(nullptr, 0, nullptr, 0, nullptr);
+	xr_vector<CTexture*> Cubes;
+
+	for (u32 Index = 0; Index < Count; ++Index)
+	{
+		if (EnvOf(*Items[Index].Material) == NoEnv)
+		{
+			Cubes.push_back(MirroredCube(*Items[Index].Material));
+		}
+	}
+
+	AddEnv(Cubes);
+	nri::CommandBuffer& Commands = *BeginNriCommands();
 	Hlsl::SceneMaterial Records[ModelJoins];
 	u32 Ids[ModelJoins];
 	u32 Joined = 0;
@@ -632,6 +643,7 @@ void GpuScene::BuildObjects(R_dsgraph_structure& Graph)
 
 	if (IsTaking)
 	{
+		JoinAlphas();
 		JoinModels();
 	}
 
@@ -728,7 +740,6 @@ void GpuScene::UploadModels(GfxCmdList& Cmd)
 
 	PROF_EVENT("SceneUploadModels");
 	RImplementation.Skinning.Flush(Cmd);
-	Cmd.RestoreInput();
 
 	// A rigid part stands where its skeleton is posed, with the pose the skinned parts take
 	for (const ModelFix& Fix : ModelFixes)

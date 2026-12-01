@@ -53,9 +53,13 @@ nri::Pipeline* AlphaWholePipeline = nullptr; // a slice from the whole copy of a
 nri::DescriptorPool* AlphaPool = nullptr;
 ref_cs AlphaBuildShader;
 constexpr u32 ModelBins = 64;
-// The cubes the materials mirror at load, as one cube array the forward draw reads by SceneMaterial.env: a material
-// that mirrors a cube the array does not hold stays in the graph
+// The cubes the materials mirror, as one cube array the forward draw reads by SceneMaterial.env
 constexpr u32 EnvSize = 256; // the largest face of the array
+constexpr u32 EnvSpare = 4; // the places left for the cubes of models made after the load
+u32 EnvFace = 0;
+u32 EnvMips = 0;
+u32 EnvCount = 0;
+u32 EnvCapacity = 0;
 nri::Texture* EnvArray = nullptr;
 nri::PipelineLayout* EnvLayout = nullptr;
 nri::Pipeline* EnvPipeline = nullptr;
@@ -64,12 +68,18 @@ nri::Descriptor* FeedbackView = nullptr;
 ref_cs CullShader;
 } // namespace
 
+// Slices of the alpha array past the level's: 43 MB
+constexpr u32 SpareAlpha = 32;
+u32 AlphaNext = 0;
+u32 AlphaEnd = 0;
+size_t AlphaJoined = 0;
+
 // The alpha of the alpha-tested textures as one single-channel array: a depth pass tests it with one
 // plain sample, whatever buckets a texture's head and tail are in. Wholes: the textures of the slices after those of
 // Refs, read from their whole copies
-void BuildAlpha(const xr_vector<GpuTextures::Ref>& Refs, const xr_vector<IRHISurface*>& Wholes)
+void BuildAlpha(const xr_vector<GpuTextures::Ref>& Refs, const xr_vector<nri::Texture*>& Wholes)
 {
-	if ((Refs.empty() && Wholes.empty()) || !Textures.Count())
+	if (!Textures.Count())
 	{
 		return;
 	}
@@ -83,6 +93,10 @@ void BuildAlpha(const xr_vector<GpuTextures::Ref>& Refs, const xr_vector<IRHISur
 		Sources.push_back({ Item.Tail, Item.Head, Item.Info, 0 });
 	}
 
+	// The slices past the level's wait for what cuts out the models made after the load (FillAlpha)
+	AlphaNext = u32(Refs.size() + Wholes.size());
+	AlphaEnd = std::min(AlphaNext + SpareAlpha, 2048u);
+	Sources.resize(AlphaEnd, { SCENE_TEXTURE_ABSENT, SCENE_TEXTURE_ABSENT, 0, 0 });
 	AlphaSources = CreateTable(Sources, "Scene alpha sources");
 
 	nri::TextureDesc Desc = {};
@@ -93,7 +107,7 @@ void BuildAlpha(const xr_vector<GpuTextures::Ref>& Refs, const xr_vector<IRHISur
 	Desc.height = nri::Dim_t(AlphaSize);
 	Desc.depth = 1;
 	Desc.mipNum = nri::Dim_t(AlphaMips);
-	Desc.layerNum = nri::Dim_t(Refs.size() + Wholes.size());
+	Desc.layerNum = nri::Dim_t(AlphaEnd);
 	Desc.sampleNum = 1;
 	Require(Api.CreateCommittedTexture(Gpu, nri::MemoryLocation::DEVICE, 0.0f, Desc, Alpha), "The graphics device could not create the scene alpha array.");
 	Api.SetDebugName(Alpha, "Scene alpha");
@@ -115,8 +129,8 @@ void BuildAlpha(const xr_vector<GpuTextures::Ref>& Refs, const xr_vector<IRHISur
 		Require(Api.CreateComputePipeline(Gpu, PipelineDesc, AlphaWholePipeline), "The graphics device could not create the scene alpha pipeline.");
 	}
 
-	// A set a mip of the whole array, then one a mip of each slice of a whole copy
-	const u32 Sets = AlphaMips * (1 + u32(Wholes.size()));
+	// A set a mip of the whole array, then one a mip of each slice of a whole copy and of each spare one
+	const u32 Sets = AlphaMips * (1 + u32(Wholes.size()) + AlphaEnd - AlphaNext);
 	nri::DescriptorPoolDesc PoolDesc = {};
 	PoolDesc.descriptorSetMaxNum = Sets;
 	PoolDesc.structuredBufferMaxNum = Sets;
@@ -141,7 +155,7 @@ void BuildAlpha(const xr_vector<GpuTextures::Ref>& Refs, const xr_vector<IRHISur
 	Barriers.textures = &Barrier;
 	Barriers.textureNum = 1;
 
-	nri::CommandBuffer& Commands = *BeginNriCommands(Wholes.data(), u32(Wholes.size()), nullptr, 0, nullptr);
+	nri::CommandBuffer& Commands = *BeginNriCommands();
 	Api.CmdBarrier(Commands, Barriers);
 	Api.CmdSetDescriptorPool(Commands, *AlphaPool);
 	Api.CmdSetPipelineLayout(Commands, nri::BindPoint::COMPUTE, *AlphaLayout);
@@ -176,7 +190,6 @@ void BuildAlpha(const xr_vector<GpuTextures::Ref>& Refs, const xr_vector<IRHISur
 	// A whole copy is read as the texture it is, into a view that starts at its slice
 	nri::Descriptor* Inputs[GpuTextures::MaxBuckets];
 	std::copy(std::begin(Buckets), std::end(Buckets), Inputs);
-	xr_vector<nri::Texture*> Wrapped;
 	xr_vector<nri::Descriptor*> Made;
 
 	if (AlphaWholePipeline)
@@ -187,7 +200,7 @@ void BuildAlpha(const xr_vector<GpuTextures::Ref>& Refs, const xr_vector<IRHISur
 	for (u32 Index = 0; Index < Wholes.size(); ++Index)
 	{
 		nri::TextureViewDesc Read = {};
-		Read.texture = Wrapped.emplace_back(WrapNriSurface(Wholes[Index]));
+		Read.texture = Wholes[Index];
 		Read.type = nri::TextureView::TEXTURE;
 		Read.mipNum = nri::REMAINING;
 		Read.layerNum = 1;
@@ -221,7 +234,7 @@ void BuildAlpha(const xr_vector<GpuTextures::Ref>& Refs, const xr_vector<IRHISur
 	}
 
 	Barrier.before = Barrier.after;
-	Barrier.after = { nri::AccessBits::SHADER_RESOURCE, nri::Layout::SHADER_RESOURCE, nri::StageBits::FRAGMENT_SHADER };
+	Barrier.after = { nri::AccessBits::SHADER_RESOURCE, nri::Layout::SHADER_RESOURCE, nri::StageBits::ALL };
 	Api.CmdBarrier(Commands, Barriers);
 	EndNriCommands(&Commands);
 
@@ -231,11 +244,6 @@ void BuildAlpha(const xr_vector<GpuTextures::Ref>& Refs, const xr_vector<IRHISur
 		Api.DestroyDescriptor(Item);
 	}
 
-	for (nri::Texture* Item : Wrapped)
-	{
-		Api.DestroyTexture(Item);
-	}
-
 	nri::TextureViewDesc View = {};
 	View.texture = Alpha;
 	View.type = nri::TextureView::TEXTURE_ARRAY;
@@ -243,7 +251,133 @@ void BuildAlpha(const xr_vector<GpuTextures::Ref>& Refs, const xr_vector<IRHISur
 	View.layerNum = nri::REMAINING;
 	Api.CreateTextureView(View, AlphaView);
 	const u64 Slices = Refs.size() + Wholes.size();
-	Msg("* [scene] alpha array: %u slices of %u (%u of whole copies), %u MB", u32(Slices), AlphaSize, u32(Wholes.size()), u32(Slices * AlphaSize * AlphaSize * 4 / 3 >> 20));
+	Msg("* [scene] alpha array: %u slices of %u (%u of whole copies, %u spare), %u MB", u32(Slices), AlphaSize, u32(Wholes.size()), AlphaEnd - AlphaNext, u32(u64(AlphaEnd) * AlphaSize * AlphaSize * 4 / 3 >> 20));
+}
+
+bool FillAlpha(const GpuTextures::Ref& Item, u32& Slice, nri::CommandBuffer& Commands)
+{
+	if (!Alpha || AlphaNext == AlphaEnd)
+	{
+		return false;
+	}
+
+	Slice = AlphaNext++;
+	const Hlsl::SceneMaterial Source = { Item.Tail, SCENE_TEXTURE_ABSENT, Item.Info, 0 };
+	Tracked Table = { AlphaSources, { nri::AccessBits::SHADER_RESOURCE, nri::StageBits::ALL } };
+	Move(Commands, Table, nri::AccessBits::COPY_DESTINATION, nri::StageBits::COPY);
+	const nri::StreamerCopyBatch Batch = StreamApi.BeginStreamerCopyBatch(*Streamer);
+	const nri::DataSize Chunk = { &Source, sizeof(Source) };
+	nri::StreamBufferDataDesc Data = {};
+	Data.dataChunks = &Chunk;
+	Data.dataChunkNum = 1;
+	Data.placementAlignment = 16;
+	Data.copyBatch = Batch;
+	Data.dstBuffer = AlphaSources;
+	Data.dstOffset = u64(Slice) * sizeof(Source);
+	StreamApi.StreamBufferData(*Streamer, Data);
+	StreamApi.CmdCopyStreamedData(Commands, *Streamer, Batch);
+	Move(Commands, Table, nri::AccessBits::SHADER_RESOURCE, nri::StageBits::ALL);
+
+	nri::TextureBarrierDesc Barrier = {};
+	Barrier.texture = Alpha;
+	Barrier.before = { nri::AccessBits::SHADER_RESOURCE, nri::Layout::SHADER_RESOURCE, nri::StageBits::ALL };
+	Barrier.after = { nri::AccessBits::SHADER_RESOURCE_STORAGE, nri::Layout::SHADER_RESOURCE_STORAGE, nri::StageBits::COMPUTE_SHADER };
+	Barrier.mipNum = nri::REMAINING;
+	Barrier.layerOffset = nri::Dim_t(Slice);
+	Barrier.layerNum = 1;
+	nri::BarrierDesc Barriers = {};
+	Barriers.textures = &Barrier;
+	Barriers.textureNum = 1;
+	Api.CmdBarrier(Commands, Barriers);
+	Api.CmdSetDescriptorPool(Commands, *AlphaPool);
+	Api.CmdSetPipelineLayout(Commands, nri::BindPoint::COMPUTE, *AlphaLayout);
+	Api.CmdSetPipeline(Commands, *AlphaPipeline);
+
+	nri::BufferViewDesc Read = {};
+	Read.buffer = AlphaSources;
+	Read.type = nri::BufferView::STRUCTURED_BUFFER;
+	Read.offset = u64(Slice) * sizeof(Source);
+	Read.size = sizeof(Source);
+	nri::Descriptor* SourceView = nullptr;
+	Api.CreateBufferView(Read, SourceView);
+	GRHI->Nri->Retire(SourceView);
+	nri::Descriptor* Buckets[GpuTextures::MaxBuckets];
+
+	for (u32 Bucket = 0; Bucket < GpuTextures::MaxBuckets; ++Bucket)
+	{
+		Buckets[Bucket] = Textures.View(Bucket);
+	}
+
+	for (u32 Mip = 0; Mip < AlphaMips; ++Mip)
+	{
+		nri::TextureViewDesc Write = {};
+		Write.texture = Alpha;
+		Write.type = nri::TextureView::STORAGE_TEXTURE_ARRAY;
+		Write.mipOffset = nri::Dim_t(Mip);
+		Write.mipNum = 1;
+		Write.layerOffset = nri::Dim_t(Slice);
+		Write.layerNum = 1;
+		nri::Descriptor* Layer = nullptr;
+		Api.CreateTextureView(Write, Layer);
+		GRHI->Nri->Retire(Layer);
+
+		nri::DescriptorSet* Set = nullptr;
+		Api.AllocateDescriptorSets(*AlphaPool, *AlphaLayout, 0, &Set, 1, 0);
+		const nri::UpdateDescriptorRangeDesc Updates[3] = { { Set, 0, 0, &SourceView, 1 }, { Set, 1, 0, Buckets, GpuTextures::MaxBuckets }, { Set, 2, 0, &Layer, 1 } };
+		Api.UpdateDescriptorRanges(Updates, 3);
+		nri::SetDescriptorSetDesc SetDesc = {};
+		SetDesc.descriptorSet = Set;
+		Api.CmdSetDescriptorSet(Commands, SetDesc);
+		const u32 Groups = ((AlphaSize >> Mip) + 7) / 8;
+		Api.CmdDispatch(Commands, { Groups, Groups, 1 });
+	}
+
+	std::swap(Barrier.before, Barrier.after);
+	Api.CmdBarrier(Commands, Barriers);
+	return true;
+}
+
+void JoinAlphas()
+{
+	{
+		xrCriticalSectionGuard Guard(AlphaGuard);
+		AlphaHeld.insert(AlphaHeld.end(), AlphaWanted.begin(), AlphaWanted.end());
+		AlphaWanted.clear();
+	}
+
+	if (AlphaJoined == AlphaHeld.size())
+	{
+		return;
+	}
+
+	PROF_EVENT("SceneJoinAlphas");
+	nri::CommandBuffer& Commands = *BeginNriCommands();
+
+	for (; AlphaJoined < AlphaHeld.size(); ++AlphaJoined)
+	{
+		CTexture* Texture = AlphaHeld[AlphaJoined]._get();
+		const auto [Found, IsNew] = TextureRefs.try_emplace(Texture);
+
+		if (IsNew)
+		{
+			Found->second = Textures.Add(*Texture, Commands, *Streamer);
+		}
+
+		u32 Slice = 0;
+		const bool IsFilled = Found->second.Tail != GpuTextures::Absent && (Found->second.Tail >> 16) < SCENE_TEXTURE_BUCKETS && FillAlpha(Found->second, Slice, Commands);
+		xrCriticalSectionGuard Guard(AlphaGuard);
+
+		if (IsFilled)
+		{
+			AlphaSlices.emplace(Texture, Slice);
+			continue;
+		}
+
+		AlphaSolid.insert(Texture);
+		Msg("! [scene] texture %s has no alpha slice: what it cuts out casts its shadow whole", *Texture->cName);
+	}
+
+	EndNriCommands(&Commands);
 }
 
 // The cards' table and their cull; the visible list has their room past everything else (CreatePasses)
@@ -284,41 +418,82 @@ void CreateCards(const xr_vector<Hlsl::SceneCard>& Records)
 	}
 }
 
-// The cubes as one cube array of the largest face up to EnvSize, every mip of a cube taken from the mip of its source
-// that matches (scene_env_build.cs.hlsl). A cube that cannot be read as six faces of a plain format gets no slot
+namespace
+{
+// A cube that can be read as six faces of a plain format, null for any other texture
+nri::Texture* CubeTexture(CTexture& Cube)
+{
+	Cube.EnsureLoaded();
+	nri::Texture* Texture = Cube.Resource().Ready() ? Cube.Resource().Texture : nullptr;
+	const nri::TextureDesc* Desc = Texture ? &Api.GetTextureDesc(*Texture) : nullptr;
+	return Desc && Desc->layerNum == 6 && Desc->width == Desc->height ? Texture : nullptr;
+}
+
+nri::Descriptor* EnvFaces(u32 Slot, u32 Mip)
+{
+	nri::TextureViewDesc Write = {};
+	Write.texture = EnvArray;
+	Write.type = nri::TextureView::STORAGE_TEXTURE_ARRAY;
+	Write.mipOffset = nri::Dim_t(Mip);
+	Write.mipNum = 1;
+	Write.layerOffset = nri::Dim_t(Slot * 6);
+	Write.layerNum = 6;
+	nri::Descriptor* Faces = nullptr;
+	Api.CreateTextureView(Write, Faces);
+	return Faces;
+}
+
+// Source: the cube read, null to clear the faces
+void SetEnvFaces(nri::CommandBuffer& Commands, nri::Descriptor* Source, nri::Descriptor* Faces)
+{
+	nri::DescriptorSet* Set = nullptr;
+	Api.AllocateDescriptorSets(*EnvPool, *EnvLayout, 0, &Set, 1, 0);
+	const nri::UpdateDescriptorRangeDesc Updates[2] = { { Set, 1, 0, &Faces, 1 }, { Set, 0, 0, &Source, 1 } };
+	Api.UpdateDescriptorRanges(Updates, Source ? 2 : 1);
+
+	nri::SetDescriptorSetDesc SetDesc = {};
+	SetDesc.descriptorSet = Set;
+	Api.CmdSetDescriptorSet(Commands, SetDesc);
+}
+
+constexpr nri::AccessLayoutStage EnvRead = { nri::AccessBits::SHADER_RESOURCE, nri::Layout::SHADER_RESOURCE, nri::StageBits::ALL };
+constexpr nri::AccessLayoutStage EnvWrite = { nri::AccessBits::SHADER_RESOURCE_STORAGE, nri::Layout::SHADER_RESOURCE_STORAGE, nri::StageBits::COMPUTE_SHADER | nri::StageBits::CLEAR_STORAGE };
+
+void MoveEnv(nri::CommandBuffer& Commands, u32 First, u32 Count, const nri::AccessLayoutStage& Before, const nri::AccessLayoutStage& After)
+{
+	nri::TextureBarrierDesc Barrier = {};
+	Barrier.texture = EnvArray;
+	Barrier.before = Before;
+	Barrier.after = After;
+	Barrier.mipNum = nri::REMAINING;
+	Barrier.layerOffset = nri::Dim_t(First * 6);
+	Barrier.layerNum = nri::Dim_t(Count * 6);
+	nri::BarrierDesc Barriers = {};
+	Barriers.textures = &Barrier;
+	Barriers.textureNum = 1;
+	Api.CmdBarrier(Commands, Barriers);
+}
+} // namespace
+
+// The cube array of the largest face up to EnvSize: a black cube, the cubes, then room for those of models made later
 void BuildEnv(const xr_vector<CTexture*>& Cubes)
 {
-	xr_vector<IRHISurface*> Surfaces;
-	u32 Size = 16;
+	u32 Size = 128;
 
 	for (CTexture* Cube : Cubes)
 	{
-		Cube->EnsureLoaded();
-		IRHISurface* Surface = Cube->surface_get();
-
-		if (Surface && Surface->GetArraySize() == 6 && Surface->GetWidth() == Surface->GetHeight() && Surface->GetSampleDescCount() <= 1 &&
-			nri::nriConvertDXGIFormatToNRI(u32(Surface->GetFormat())) != nri::Format::UNKNOWN)
+		if (nri::Texture* Texture = CubeTexture(*Cube))
 		{
-			EnvSlots.emplace(Cube, u32(Surfaces.size()));
-			Surfaces.push_back(Surface);
-			Size = std::max(Size, std::min(std::bit_floor(Surface->GetWidth()), EnvSize));
+			Size = std::max(Size, std::min(std::bit_floor(u32(Api.GetTextureDesc(*Texture).width)), EnvSize));
 		}
-		else if (Surface)
-		{
-			Surface->Release();
-		}
-	}
-
-	Msg("* [scene] environment cubes: %u of %u in the cube array, %u texels a face", u32(Surfaces.size()), u32(Cubes.size()), Surfaces.empty() ? 0u : Size);
-
-	if (Surfaces.empty())
-	{
-		return;
 	}
 
 	nri::Device& Gpu = *GRHI->Nri->Device;
 	const nri::StageBits Compute = nri::StageBits::COMPUTE_SHADER;
-	const u32 Mips = u32(std::bit_width(Size));
+	EnvFace = Size;
+	EnvMips = u32(std::bit_width(Size));
+	EnvCount = 1;
+	EnvCapacity = u32(Cubes.size()) + 1 + EnvSpare;
 	nri::TextureDesc Desc = {};
 	Desc.type = nri::TextureType::TEXTURE_2D;
 	Desc.usage = nri::TextureUsageBits::SHADER_RESOURCE | nri::TextureUsageBits::SHADER_RESOURCE_STORAGE;
@@ -326,13 +501,13 @@ void BuildEnv(const xr_vector<CTexture*>& Cubes)
 	Desc.width = nri::Dim_t(Size);
 	Desc.height = nri::Dim_t(Size);
 	Desc.depth = 1;
-	Desc.mipNum = nri::Dim_t(Mips);
-	Desc.layerNum = nri::Dim_t(Surfaces.size() * 6);
+	Desc.mipNum = nri::Dim_t(EnvMips);
+	Desc.layerNum = nri::Dim_t(EnvCapacity * 6);
 	Desc.sampleNum = 1;
 	Require(Api.CreateCommittedTexture(Gpu, nri::MemoryLocation::DEVICE, 0.0f, Desc, EnvArray), "The graphics device could not create the scene environment array.");
 	Api.SetDebugName(EnvArray, "Scene environment cubes");
 
-	const nri::DescriptorRangeDesc Ranges[2] = { { 0, 1, nri::DescriptorType::TEXTURE, Compute }, { 0, 1, nri::DescriptorType::STORAGE_TEXTURE, Compute } };
+	const nri::DescriptorRangeDesc Ranges[2] = { { 0, 1, nri::DescriptorType::TEXTURE, Compute, nri::DescriptorRangeBits::PARTIALLY_BOUND }, { 0, 1, nri::DescriptorType::STORAGE_TEXTURE, Compute } };
 	EnvLayout = CreateLayout(Compute, Ranges, 2);
 	const ref_cs Build = DEV->_CreateCS("common\\scene_env_build");
 	nri::ComputePipelineDesc PipelineDesc = {};
@@ -340,86 +515,34 @@ void BuildEnv(const xr_vector<CTexture*>& Cubes)
 	PipelineDesc.shader = ShaderCode(Build->sh, Compute);
 	Require(Api.CreateComputePipeline(Gpu, PipelineDesc, EnvPipeline), "The graphics device could not create the scene environment pipeline.");
 
-	const u32 Sets = Mips * u32(Surfaces.size());
 	nri::DescriptorPoolDesc PoolDesc = {};
-	PoolDesc.descriptorSetMaxNum = Sets;
-	PoolDesc.textureMaxNum = Sets;
-	PoolDesc.storageTextureMaxNum = Sets;
+	PoolDesc.descriptorSetMaxNum = EnvMips * EnvCapacity;
+	PoolDesc.textureMaxNum = PoolDesc.descriptorSetMaxNum;
+	PoolDesc.storageTextureMaxNum = PoolDesc.descriptorSetMaxNum;
 	Api.CreateDescriptorPool(Gpu, PoolDesc, EnvPool);
 
-	nri::TextureBarrierDesc Barrier = {};
-	Barrier.texture = EnvArray;
-	Barrier.after = { nri::AccessBits::SHADER_RESOURCE_STORAGE, nri::Layout::SHADER_RESOURCE_STORAGE, Compute };
-	Barrier.mipNum = nri::REMAINING;
-	Barrier.layerNum = nri::REMAINING;
-	nri::BarrierDesc Barriers = {};
-	Barriers.textures = &Barrier;
-	Barriers.textureNum = 1;
-
-	nri::CommandBuffer& Commands = *BeginNriCommands(Surfaces.data(), u32(Surfaces.size()), nullptr, 0, nullptr);
-	Api.CmdBarrier(Commands, Barriers);
+	nri::CommandBuffer& Commands = *BeginNriCommands();
+	MoveEnv(Commands, 0, EnvCapacity, {}, EnvWrite);
 	Api.CmdSetDescriptorPool(Commands, *EnvPool);
 	Api.CmdSetPipelineLayout(Commands, nri::BindPoint::COMPUTE, *EnvLayout);
-	Api.CmdSetPipeline(Commands, *EnvPipeline);
-	xr_vector<nri::Texture*> Wrapped;
-	xr_vector<nri::Descriptor*> Made;
+	nri::Descriptor* Black[16] = {};
 
-	for (u32 Slot = 0; Slot < Surfaces.size(); ++Slot)
+	for (u32 Mip = 0; Mip < EnvMips; ++Mip)
 	{
-		nri::TextureViewDesc Read = {};
-		Read.texture = Wrapped.emplace_back(WrapNriSurface(Surfaces[Slot]));
-		Read.type = nri::TextureView::TEXTURE_ARRAY;
-		Read.mipNum = nri::REMAINING;
-		Read.layerNum = 6;
-		nri::Descriptor* Source = nullptr;
-		Api.CreateTextureView(Read, Source);
-		Made.push_back(Source);
-
-		for (u32 Mip = 0; Mip < Mips; ++Mip)
-		{
-			nri::TextureViewDesc Write = {};
-			Write.texture = EnvArray;
-			Write.type = nri::TextureView::STORAGE_TEXTURE_ARRAY;
-			Write.mipOffset = nri::Dim_t(Mip);
-			Write.mipNum = 1;
-			Write.layerOffset = nri::Dim_t(Slot * 6);
-			Write.layerNum = 6;
-			nri::Descriptor* Faces = nullptr;
-			Api.CreateTextureView(Write, Faces);
-			Made.push_back(Faces);
-
-			nri::DescriptorSet* Set = nullptr;
-			Api.AllocateDescriptorSets(*EnvPool, *EnvLayout, 0, &Set, 1, 0);
-			const nri::UpdateDescriptorRangeDesc Updates[2] = { { Set, 0, 0, &Source, 1 }, { Set, 1, 0, &Faces, 1 } };
-			Api.UpdateDescriptorRanges(Updates, 2);
-
-			nri::SetDescriptorSetDesc SetDesc = {};
-			SetDesc.descriptorSet = Set;
-			Api.CmdSetDescriptorSet(Commands, SetDesc);
-			const u32 Groups = ((Size >> Mip) + 7) / 8;
-			Api.CmdDispatch(Commands, { Groups, Groups, 6 });
-		}
+		Black[Mip] = EnvFaces(0, Mip);
+		SetEnvFaces(Commands, nullptr, Black[Mip]);
+		nri::ClearStorageDesc Clear = {};
+		Clear.descriptor = Black[Mip];
+		Clear.rangeIndex = 1;
+		Api.CmdClearStorage(Commands, Clear);
 	}
 
-	Barrier.before = Barrier.after;
-	Barrier.after = { nri::AccessBits::SHADER_RESOURCE, nri::Layout::SHADER_RESOURCE, nri::StageBits::FRAGMENT_SHADER };
-	Api.CmdBarrier(Commands, Barriers);
+	MoveEnv(Commands, 0, EnvCapacity, EnvWrite, EnvRead);
 	EndNriCommands(&Commands);
 
-	// The sets hold what they were given, and the commands ran or were recorded with them
-	for (nri::Descriptor* Item : Made)
+	for (u32 Mip = 0; Mip < EnvMips; ++Mip)
 	{
-		Api.DestroyDescriptor(Item);
-	}
-
-	for (nri::Texture* Item : Wrapped)
-	{
-		Api.DestroyTexture(Item);
-	}
-
-	for (IRHISurface* Surface : Surfaces)
-	{
-		Surface->Release();
+		Api.DestroyDescriptor(Black[Mip]);
 	}
 
 	nri::TextureViewDesc View = {};
@@ -428,6 +551,77 @@ void BuildEnv(const xr_vector<CTexture*>& Cubes)
 	View.mipNum = nri::REMAINING;
 	View.layerNum = nri::REMAINING;
 	Api.CreateTextureView(View, EnvArrayView);
+
+	AddEnv(Cubes);
+	Msg("* [scene] environment cubes: %u of %u in the cube array, %u texels a face", EnvCount - 1, u32(Cubes.size()), EnvFace);
+}
+
+// Gives the cubes places in the array, every mip of a cube taken from the mip of its source that matches
+// (scene_env_build.cs.hlsl). What is not a cube, or finds no room, is the black one
+void AddEnv(const xr_vector<CTexture*>& Cubes)
+{
+	xr_vector<nri::Texture*> Sources;
+	const u32 First = EnvCount;
+
+	for (CTexture* Cube : Cubes)
+	{
+		if (!EnvArray || EnvSlots.contains(Cube))
+		{
+			continue;
+		}
+
+		nri::Texture* Texture = CubeTexture(*Cube);
+		const bool IsHeld = Texture && EnvCount < EnvCapacity;
+		EnvSlots.emplace(Cube, IsHeld ? EnvCount++ : 0u);
+
+		if (IsHeld)
+		{
+			Sources.push_back(Texture);
+			continue;
+		}
+
+		Msg("! [scene] environment cube %s %s: it reflects black", *Cube->cName, Texture ? "finds no room in the cube array" : "is not a cube");
+	}
+
+	if (Sources.empty())
+	{
+		return;
+	}
+
+	nri::CommandBuffer& Commands = *BeginNriCommands();
+	MoveEnv(Commands, First, u32(Sources.size()), EnvRead, EnvWrite);
+	Api.CmdSetDescriptorPool(Commands, *EnvPool);
+	Api.CmdSetPipelineLayout(Commands, nri::BindPoint::COMPUTE, *EnvLayout);
+	Api.CmdSetPipeline(Commands, *EnvPipeline);
+	xr_vector<nri::Descriptor*> Made;
+
+	for (u32 Index = 0; Index < Sources.size(); ++Index)
+	{
+		nri::TextureViewDesc Read = {};
+		Read.texture = Sources[Index];
+		Read.type = nri::TextureView::TEXTURE_ARRAY;
+		Read.mipNum = nri::REMAINING;
+		Read.layerNum = 6;
+		nri::Descriptor* Source = nullptr;
+		Api.CreateTextureView(Read, Source);
+		Made.push_back(Source);
+
+		for (u32 Mip = 0; Mip < EnvMips; ++Mip)
+		{
+			SetEnvFaces(Commands, Source, Made.emplace_back(EnvFaces(First + Index, Mip)));
+			const u32 Groups = ((EnvFace >> Mip) + 7) / 8;
+			Api.CmdDispatch(Commands, { Groups, Groups, 6 });
+		}
+	}
+
+	MoveEnv(Commands, First, u32(Sources.size()), EnvWrite, EnvRead);
+	EndNriCommands(&Commands);
+
+	// The sets hold what they were given, and the commands ran or were recorded with them
+	for (nri::Descriptor* Item : Made)
+	{
+		Api.DestroyDescriptor(Item);
+	}
 }
 } // namespace GpuSceneInternal
 
@@ -730,8 +924,7 @@ void GpuScene::Unload()
 	LogWholeCopies();
 	DroppedTextures.clear();
 
-	// The old backend owns the queue: its flush covers the passes recorded into its lists
-	GRHI->DevicePtr->Flush();
+	GRHI->Flush();
 
 	if (ClusterCount)
 	{
@@ -829,11 +1022,6 @@ void GpuScene::Unload()
 			Api.DestroyBuffer(Buffer);
 		}
 
-		for (nri::Buffer* Page : Borrowed)
-		{
-			Api.DestroyBuffer(Page);
-		}
-
 		for (OwnView& Own : OwnViews)
 		{
 			for (nri::Buffer* Buffer : { Own.Counters.Buffer, Own.Visible.Buffer, Own.VisibleAlpha.Buffer, Own.Chunks.Buffer, Own.CullGroups.Buffer })
@@ -855,7 +1043,6 @@ void GpuScene::Unload()
 		}
 
 		Views.clear();
-		Borrowed.clear();
 		Counters = {};
 		Seen = {};
 		Chunks = {};
@@ -947,6 +1134,11 @@ void GpuScene::Unload()
 	TextureRefs.clear();
 	BoundTextures.clear();
 	AlphaSlices.clear();
+	AlphaSolid.clear();
+	AlphaWanted.clear();
+	AlphaHeld.clear();
+	AlphaJoined = 0;
+	AlphaNext = AlphaEnd = 0;
 	EnvSlots.clear();
 
 	if (EnvArray)

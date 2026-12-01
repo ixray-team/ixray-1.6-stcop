@@ -280,7 +280,7 @@ float4 surface_map(uint tail, uint head, uint info, float2 uv)
 // of the far mips, which those mips average away
 float surface_alpha(float2 uv, float2 uv_dx, float2 uv_dy)
 {
-    [branch] if (surface_material.alpha != SCENE_TEXTURE_ABSENT) {
+    [branch] if (surface_material.alpha < SCENE_ALPHA_SHARE) {
         float alpha = g_forward_alpha.SampleGrad(smp_base, float3(uv, float(surface_material.alpha)), uv_dx, uv_dy);
 #ifdef SURFACE_ALPHA_MIP_SCALE
         float3 size;

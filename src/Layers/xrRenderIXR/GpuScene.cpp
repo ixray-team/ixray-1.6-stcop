@@ -157,6 +157,10 @@ bool CardsBound = false;
 xr_hash_map<const SPass*, std::pair<ref_pass, ref_pass>> BoundPasses;
 // The slice of the alpha array of each alpha-tested texture of the level
 xr_hash_map<CTexture*, u32> AlphaSlices;
+xrCriticalSection AlphaGuard;
+xr_vector<ref_texture> AlphaWanted;
+xr_vector<ref_texture> AlphaHeld;
+xr_hash_set<CTexture*> AlphaSolid;
 nri::Buffer* FeedbackCopies[FeedbackFrames] = {};
 
 // Clusters, transforms, instances and materials, as the draws bind them
@@ -177,7 +181,7 @@ ref_cs GrassCullShader;
 nri::Descriptor* VertexPageViews[PageSlots] = {};
 nri::Buffer* IndexPageBuffers[PageSlots] = {};
 nri::Descriptor* IndexPageViews[PageSlots] = {};
-IRHIBuffer* PageSources[PageSlots] = {}; // the vertex buffers of the pages wrapped
+nri::Buffer* PageSources[PageSlots] = {}; // the vertex buffers of the pages the sets read
 
 nri::DescriptorPool* GrassDrawPool = nullptr;
 // scene_depth compiled for grass, depth only
@@ -206,7 +210,6 @@ nri::Buffer* GrassIndices = nullptr;
 Hlsl::SceneGrassView GrassForwardBlock;
 u32 GrassForwardFrame = u32(-1);
 xr_vector<nri::Descriptor*> Views;
-xr_vector<nri::Buffer*> Borrowed;
 ref_vs DepthShaders[4]; // by IsAlpha | IsTiled << 1
 ref_ps AlphaPixels;
 ref_vs WaveShader, WaveAlphaShader;
@@ -220,7 +223,7 @@ void Require(nri::Result Result, const char* Failure)
 {
 	if (Result != nri::Result::SUCCESS)
 	{
-		GRHI->DevicePtr->Flush();
+		GRHI->Flush();
 		CHECK_OR_EXIT(false, Failure);
 	}
 }
@@ -253,34 +256,6 @@ nri::Buffer* CreateTable(const void* Data, size_t Bytes, u32 Stride, const char*
 		Help.UploadData(*GRHI->Nri->Queue, nullptr, 0, &Upload, 1);
 	}
 
-	return Buffer;
-}
-
-nri::Buffer* WrapBuffer(IRHIBuffer* Source, u32 Stride)
-{
-	void* Native = GRHI->DevicePtr->ReadExternalBuffer(Source);
-
-	nri::Buffer* Buffer = nullptr;
-
-	if (GRHI->APILevel == ERHI_API_LAYER::D3D12)
-	{
-		nri::WrapperD3D12Interface Wrapper;
-		nri::nriGetInterface(*GRHI->Nri->Device, NRI_INTERFACE(nri::WrapperD3D12Interface), &Wrapper);
-		nri::BufferD3D12Desc Desc = {};
-		Desc.d3d12Resource = static_cast<ID3D12Resource*>(Native);
-		Desc.structureStride = Stride;
-		Wrapper.CreateBufferD3D12(*GRHI->Nri->Device, Desc, Buffer);
-	}
-	else
-	{
-		nri::WrapperD3D11Interface Wrapper;
-		nri::nriGetInterface(*GRHI->Nri->Device, NRI_INTERFACE(nri::WrapperD3D11Interface), &Wrapper);
-		nri::BufferD3D11Desc Desc = {};
-		Desc.d3d11Resource = static_cast<ID3D11Resource*>(Native);
-		Wrapper.CreateBufferD3D11(*GRHI->Nri->Device, Desc, Buffer);
-	}
-
-	Borrowed.push_back(Buffer);
 	return Buffer;
 }
 
@@ -333,17 +308,13 @@ nri::PipelineLayout* CreateLayout(nri::StageBits Stages, const nri::DescriptorRa
 	return Layout;
 }
 
-nri::ShaderDesc ShaderCode(RHIObject* Shader, nri::StageBits Stage)
+nri::ShaderDesc ShaderCode(const StageCode* Code, nri::StageBits Stage)
 {
-	const void* Code = nullptr;
-	size_t Size = 0;
-	const bool HasCode = GRHI->DevicePtr->GetShaderCode(Shader, Code, Size);
-	R_ASSERT(HasCode);
-
+	R_ASSERT(Code);
 	nri::ShaderDesc Desc = {};
 	Desc.stage = Stage;
-	Desc.bytecode = Code;
-	Desc.size = Size;
+	Desc.bytecode = Code->Bytes.data();
+	Desc.size = Code->Bytes.size();
 	return Desc;
 }
 
@@ -358,12 +329,13 @@ void SetBlocks(nri::CommandBuffer& Commands, u32 View)
 	Api.CmdSetRootDescriptor(Commands, Root);
 }
 
+// What shaders read is read by any of them: the vertex stages of the draws, the resolve, the next cull
 void Move(nri::CommandBuffer& Commands, Tracked& Item, nri::AccessBits Access, nri::StageBits Stages)
 {
 	nri::BufferBarrierDesc Barrier = {};
 	Barrier.buffer = Item.Buffer;
 	Barrier.before = Item.State;
-	Item.State = { Access, Stages };
+	Item.State = { Access, Access == nri::AccessBits::SHADER_RESOURCE ? nri::StageBits::ALL : Stages };
 	Barrier.after = Item.State;
 
 	nri::BarrierDesc Desc = {};
@@ -381,13 +353,13 @@ void WrapPages()
 
 	for (u32 Page = 0; Page < RImplementation.Geometry.PageCount(); ++Page)
 	{
-		IRHIBuffer* Source = RImplementation.Geometry.VertexBuffer(Page);
+		nri::Buffer* Source = RImplementation.Geometry.Vertices(Page);
 
 		if (Source && Source != PageSources[Page])
 		{
 			PageSources[Page] = Source;
-			VertexPageViews[Page] = MakeView(WrapBuffer(Source, VertexStride), nri::BufferView::STRUCTURED_BUFFER, nri::Format::UNKNOWN, VertexStride);
-			IndexPageBuffers[Page] = WrapBuffer(RImplementation.Geometry.IndexBuffer(Page), 0);
+			VertexPageViews[Page] = MakeView(Source, nri::BufferView::STRUCTURED_BUFFER, nri::Format::UNKNOWN, VertexStride);
+			IndexPageBuffers[Page] = RImplementation.Geometry.Indices(Page);
 			IndexPageViews[Page] = MakeView(IndexPageBuffers[Page], nri::BufferView::BUFFER, nri::Format::R16_UINT);
 			IsNew = true;
 		}
@@ -704,7 +676,7 @@ CTexture* MirroredCube(const Shader& Material)
 	return nullptr;
 }
 
-// Where the cube array holds what the material mirrors: 0 for none, NoEnv for a cube it does not hold
+// Where the cube array holds what the material mirrors: 0 for none, NoEnv for a cube it was not given yet
 u32 EnvOf(const Shader& Material)
 {
 	CTexture* Cube = MirroredCube(Material);

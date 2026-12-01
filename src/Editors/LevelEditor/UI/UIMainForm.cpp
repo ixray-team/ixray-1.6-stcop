@@ -367,7 +367,7 @@ void UIMainForm::DrawRenderToolBar(ImVec2 Pos, ImVec2 Size)
 	{
 		bool selected = LTools->GetAction() == action;
 		texture->Load();
-		if (XRay::ImGui::ToolbarIconButton(id, texture->get_SRView()->GetRawSRV(), &selected, flags))
+		if (XRay::ImGui::ToolbarIconButton(id, texture->GetImage(), &selected, flags))
 		{
 			LTools->SetAction(action);
 		}
@@ -382,7 +382,7 @@ void UIMainForm::DrawRenderToolBar(ImVec2 Pos, ImVec2 Size)
 	{
 		bool selected = Tools->GetSettings(setting);
 		texture->Load();
-		if (XRay::ImGui::ToolbarIconButton(id, texture->get_SRView()->GetRawSRV(), &selected, flags))
+		if (XRay::ImGui::ToolbarIconButton(id, texture->GetImage(), &selected, flags))
 		{
 			ExecCommand(COMMAND_SET_SETTINGS, setting, !Tools->GetSettings(setting));
 		}
@@ -476,12 +476,12 @@ void UIMainForm::DrawRenderToolBar(ImVec2 Pos, ImVec2 Size)
 
 		bool UseLocal = imManipulator.MatrixMode;
 		ref_texture& CurrentCoordsView = UseLocal ? TransformLocalOrWorld2 : TransformLocalOrWorld;
-		if (CurrentCoordsView->get_SRView() == nullptr)
+		if (CurrentCoordsView->GetSurface() == nullptr)
 		{
 			CurrentCoordsView = EDevice->texture_null;
 		}
 
-		if (XRay::ImGui::ToolbarIconButton("##LocalOrWorldTransform", CurrentCoordsView->get_SRView()->GetRawSRV(), &UseLocal, ImDrawFlags_RoundCornersRight))
+		if (XRay::ImGui::ToolbarIconButton("##LocalOrWorldTransform", CurrentCoordsView->GetImage(), &UseLocal, ImDrawFlags_RoundCornersRight))
 		{
 			imManipulator.MatrixMode = !UseLocal;
 		}
@@ -507,7 +507,7 @@ void UIMainForm::DrawRenderToolBar(ImVec2 Pos, ImVec2 Size)
 		ImGui::TableSetColumnIndex(4);
 		ImGui::BeginGroup();
 		m_tZoom->Load();
-		if (XRay::ImGui::ToolbarIconButton("##DrawRenderToolBar816", m_tZoom->get_SRView()->GetRawSRV(), nullptr, ImDrawFlags_RoundCornersLeft))
+		if (XRay::ImGui::ToolbarIconButton("##DrawRenderToolBar816", m_tZoom->GetImage(), nullptr, ImDrawFlags_RoundCornersLeft))
 		{
 			ExecCommand(COMMAND_ZOOM_EXTENTS, false);
 		}
@@ -519,7 +519,7 @@ void UIMainForm::DrawRenderToolBar(ImVec2 Pos, ImVec2 Size)
 
 		ImGui::SameLine();
 		m_tZoomSel->Load();
-		if (XRay::ImGui::ToolbarIconButton("##DrawRenderToolBar830", m_tZoomSel->get_SRView()->GetRawSRV(), nullptr, ImDrawFlags_RoundCornersRight))
+		if (XRay::ImGui::ToolbarIconButton("##DrawRenderToolBar830", m_tZoomSel->GetImage(), nullptr, ImDrawFlags_RoundCornersRight))
 		{
 			ExecCommand(COMMAND_ZOOM_EXTENTS, true);
 		}
@@ -684,8 +684,8 @@ void UIMainForm::DrawMenuSettings()
 			ImGui::EndPopup();
 		}
 
-		//if (ImGui::ImageButton("##DrawRenderToolBar548", m_tMenu->get_SRView()->GetRawSRV(), ImVec2(16, ImGui::GetFontSize())))
-		if (XRay::ImGui::ToolbarIconButton("##DrawRenderToolBar548", m_tMenu->get_SRView()->GetRawSRV(), nullptr, ImDrawFlags_RoundCornersLeft))
+		//if (ImGui::ImageButton("##DrawRenderToolBar548", m_tMenu->GetImage(), ImVec2(16, ImGui::GetFontSize())))
+		if (XRay::ImGui::ToolbarIconButton("##DrawRenderToolBar548", m_tMenu->GetImage(), nullptr, ImDrawFlags_RoundCornersLeft))
 		{
 			ImGui::OpenPopup("MenuScene");
 		}
@@ -711,7 +711,7 @@ void UIMainForm::DrawMenuSettings()
 void UIMainForm::RenderOldCameraButtons()
 {
 	ImGui::BeginGroup();
-	if (XRay::ImGui::ToolbarIconButton("##ViewFront", m_tVFront->get_SRView()->GetRawSRV(), nullptr, ImDrawFlags_RoundCornersLeft))
+	if (XRay::ImGui::ToolbarIconButton("##ViewFront", m_tVFront->GetImage(), nullptr, ImDrawFlags_RoundCornersLeft))
 	{
 		EContext.UI->CurrentView().m_Camera.ViewFront();
 		EContext.UI->RedrawScene();
@@ -723,7 +723,7 @@ void UIMainForm::RenderOldCameraButtons()
 	}
 	ImGui::SameLine();
 
-	if (XRay::ImGui::ToolbarIconButton("##ViewBack", m_tVBack->get_SRView()->GetRawSRV(), nullptr, ImDrawFlags_RoundCornersNone))
+	if (XRay::ImGui::ToolbarIconButton("##ViewBack", m_tVBack->GetImage(), nullptr, ImDrawFlags_RoundCornersNone))
 	{
 		EContext.UI->CurrentView().m_Camera.ViewBack();
 		EContext.UI->RedrawScene();
@@ -735,7 +735,7 @@ void UIMainForm::RenderOldCameraButtons()
 	}
 	ImGui::SameLine();
 
-	if (XRay::ImGui::ToolbarIconButton("##ViewLeft", m_tVLeft->get_SRView()->GetRawSRV(), nullptr, ImDrawFlags_RoundCornersNone))
+	if (XRay::ImGui::ToolbarIconButton("##ViewLeft", m_tVLeft->GetImage(), nullptr, ImDrawFlags_RoundCornersNone))
 	{
 		EContext.UI->CurrentView().m_Camera.ViewLeft();
 		EContext.UI->RedrawScene();
@@ -747,7 +747,7 @@ void UIMainForm::RenderOldCameraButtons()
 	}
 	ImGui::SameLine();
 
-	if (XRay::ImGui::ToolbarIconButton("##ViewRight", m_tVRight->get_SRView()->GetRawSRV(), nullptr, ImDrawFlags_RoundCornersNone))
+	if (XRay::ImGui::ToolbarIconButton("##ViewRight", m_tVRight->GetImage(), nullptr, ImDrawFlags_RoundCornersNone))
 	{
 		EContext.UI->CurrentView().m_Camera.ViewRight();
 		EContext.UI->RedrawScene();
@@ -759,7 +759,7 @@ void UIMainForm::RenderOldCameraButtons()
 	}
 	ImGui::SameLine();
 
-	if (XRay::ImGui::ToolbarIconButton("##ViewBottom", m_tVBottom->get_SRView()->GetRawSRV(), nullptr, ImDrawFlags_RoundCornersNone))
+	if (XRay::ImGui::ToolbarIconButton("##ViewBottom", m_tVBottom->GetImage(), nullptr, ImDrawFlags_RoundCornersNone))
 	{
 		EContext.UI->CurrentView().m_Camera.ViewBottom();
 		EContext.UI->RedrawScene();
@@ -771,7 +771,7 @@ void UIMainForm::RenderOldCameraButtons()
 	}
 	ImGui::SameLine();
 
-	if (XRay::ImGui::ToolbarIconButton("##ViewTop", m_tVTop->get_SRView()->GetRawSRV(), nullptr, ImDrawFlags_RoundCornersRight))
+	if (XRay::ImGui::ToolbarIconButton("##ViewTop", m_tVTop->GetImage(), nullptr, ImDrawFlags_RoundCornersRight))
 	{
 		EContext.UI->CurrentView().m_Camera.ViewTop();
 		EContext.UI->RedrawScene();
@@ -787,7 +787,7 @@ void UIMainForm::RenderOldCameraButtons()
 	//{
 	//	m_tVReset->Load();
 	//	{
-	//		if (ImGui::ImageButton("##DrawRenderToolBar1343", m_tVReset->get_SRView()->GetRawSRV(), ImVec2(16, ImGui::GetFontSize())))
+	//		if (ImGui::ImageButton("##DrawRenderToolBar1343", m_tVReset->GetImage(), ImVec2(16, ImGui::GetFontSize())))
 	//		{
 	//			EContext.UI->CurrentView().m_Camera.ViewReset();
 	//			EContext.UI->RedrawScene();
@@ -810,7 +810,7 @@ void UIMainForm::RenderOldCameraButtons()
 	bool CamArcBall = Camera == cs3DArcBall;
 	bool CamFly = Camera == csFreeFly;
 
-	if (XRay::ImGui::ToolbarIconButton("##CamPlane", m_tPlaneMove->get_SRView()->GetRawSRV(), &CamPlane, ImDrawFlags_RoundCornersLeft))
+	if (XRay::ImGui::ToolbarIconButton("##CamPlane", m_tPlaneMove->GetImage(), &CamPlane, ImDrawFlags_RoundCornersLeft))
 	{
 		EContext.UI->CurrentView().m_Camera.SetStyle(csPlaneMove);
 		EContext.UI->RedrawScene();
@@ -824,7 +824,7 @@ void UIMainForm::RenderOldCameraButtons()
 
 	ImGui::SameLine();
 
-	if (XRay::ImGui::ToolbarIconButton("##CamArcBall", m_tArcBall->get_SRView()->GetRawSRV(), &CamArcBall, ImDrawFlags_RoundCornersNone))
+	if (XRay::ImGui::ToolbarIconButton("##CamArcBall", m_tArcBall->GetImage(), &CamArcBall, ImDrawFlags_RoundCornersNone))
 	{
 		EContext.UI->CurrentView().m_Camera.SetStyle(cs3DArcBall);
 		EContext.UI->RedrawScene();
@@ -838,7 +838,7 @@ void UIMainForm::RenderOldCameraButtons()
 
 	ImGui::SameLine();
 
-	if (XRay::ImGui::ToolbarIconButton("##CamFreeFly", m_tFreeFly->get_SRView()->GetRawSRV(), &CamFly, ImDrawFlags_RoundCornersRight))
+	if (XRay::ImGui::ToolbarIconButton("##CamFreeFly", m_tFreeFly->GetImage(), &CamFly, ImDrawFlags_RoundCornersRight))
 	{
 		EContext.UI->CurrentView().m_Camera.SetStyle(csFreeFly);
 		EContext.UI->RedrawScene();
@@ -868,25 +868,25 @@ void UIMainForm::RenderAxisButtons()
 	bool AxisZ = Axis == etAxisZ;
 	bool AxisZX = Axis == etAxisZX;
 
-	if (XRay::ImGui::ToolbarIconButton("##AxisX", m_tX->get_SRView()->GetRawSRV(), &AxisX, ImDrawFlags_RoundCornersLeft))
+	if (XRay::ImGui::ToolbarIconButton("##AxisX", m_tX->GetImage(), &AxisX, ImDrawFlags_RoundCornersLeft))
 	{
 		ExecCommand(COMMAND_CHANGE_AXIS, etAxisX, !LTools->GetSettings(etAxisX));
 	}
 
 	ImGui::SameLine();
-	if (XRay::ImGui::ToolbarIconButton("##AxisY", m_tY->get_SRView()->GetRawSRV(), &AxisY, ImDrawFlags_RoundCornersNone))
+	if (XRay::ImGui::ToolbarIconButton("##AxisY", m_tY->GetImage(), &AxisY, ImDrawFlags_RoundCornersNone))
 	{
 		ExecCommand(COMMAND_CHANGE_AXIS, etAxisY, !LTools->GetSettings(etAxisY));
 	}
 
 	ImGui::SameLine();
-	if (XRay::ImGui::ToolbarIconButton("##AxisZ", m_tZ->get_SRView()->GetRawSRV(), &AxisY, ImDrawFlags_RoundCornersNone))
+	if (XRay::ImGui::ToolbarIconButton("##AxisZ", m_tZ->GetImage(), &AxisY, ImDrawFlags_RoundCornersNone))
 	{
 		ExecCommand(COMMAND_CHANGE_AXIS, etAxisZ, !LTools->GetSettings(etAxisZ));
 	}
 
 	ImGui::SameLine();
-	if (XRay::ImGui::ToolbarIconButton("##AxisZX", m_tZX->get_SRView()->GetRawSRV(), &AxisY, ImDrawFlags_RoundCornersRight))
+	if (XRay::ImGui::ToolbarIconButton("##AxisZX", m_tZX->GetImage(), &AxisY, ImDrawFlags_RoundCornersRight))
 	{
 		ExecCommand(COMMAND_CHANGE_AXIS, etAxisZX, !LTools->GetSettings(etAxisZX));
 	}

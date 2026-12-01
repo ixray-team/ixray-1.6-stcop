@@ -41,7 +41,6 @@
 #include "DetailsWind.h"
 #include "dxRenderDeviceRender.h"
 #include "ImGuiNri.h"
-#include "../../xrRHI/RHIUtils.h"
 #include "../../xrCore/Collision/xrCDB.h"
 
 #include "../../xrEngine/GameMtlLib.h"
@@ -411,37 +410,17 @@ xr_vector<TrailStamp> s_trail;
 
 void dv_write_texture_px(CTexture* tex, const u8* rgba, u32 size)
 {
-	if (!tex)
-		return;
-	IRHISurface* surf = tex->surface_get();
-	if (!surf)
-		return;
-
-	u32 pitch = 0;
-	u8* dst = (u8*)surf->Lock(0, &pitch);
-	if (dst)
+	if (tex)
 	{
-		for (u32 y = 0; y < size; y++)
-			memcpy(dst + y * pitch, rgba + y * size * 4, size * 4);
-		surf->Unlock();
+		tex->Update(0, 0, size, size, rgba, size * 4);
 	}
 }
 
 void dv_write_texture_rect(CTexture* tex, const u8* rgba, u32 w, u32 h)
 {
-	if (!tex)
-		return;
-	IRHISurface* surf = tex->surface_get();
-	if (!surf)
-		return;
-
-	u32 pitch = 0;
-	u8* dst = (u8*)surf->Lock(0, &pitch);
-	if (dst)
+	if (tex)
 	{
-		for (u32 y = 0; y < h; y++)
-			memcpy(dst + y * pitch, rgba + y * w * 4, w * 4);
-		surf->Unlock();
+		tex->Update(0, 0, w, h, rgba, w * 4);
 	}
 }
 
@@ -462,28 +441,11 @@ void dv_push_trail(const Fvector& hit, const Fvector& normal, float radius, floa
 
 CTexture* dv_create_texture(u32 size)
 {
-	RHITextureDesc desc = {};
-	desc.Width = size;
-	desc.Height = size;
-	desc.MipLevels = 1;
-	desc.ArraySize = 1;
-	desc.Format = ERHI_FORMAT::R8G8B8A8_UNORM;
-	desc.Usage = ERHI_USAGE::USAGE_DYNAMIC;
-	desc.BindFlags = ERHI_BIND_FLAG::SHADER_RESOURCE;
-	desc.CPUAccessFlags = ERHI_CPU_ACCESS_FLAG::ERHI_CPU_ACCESS_FLAG_WRITE;
-
-	RHISubResource sub{};
-	IRHISurface* surf = GRHI->CreateTexture2D(desc, sub);
-	if (!surf)
-		return nullptr;
-
 	CTexture* t = new CTexture();
-	t->surface_set(surf);
-	surf->Release();
+	t->Make({ size, size, ERHI_FORMAT::R8G8B8A8_UNORM }, nullptr);
 
-	// Clear to transparent black right away: a DYNAMIC texture created without
-	// initial data shows leftover GPU memory (random magenta garbage in the panel)
-	// until the first dv_fill_preview / dv_fill_minimap writes into it.
+	// Transparent black until the first dv_fill_preview / dv_fill_minimap: a texture made empty shows leftover GPU
+	// memory in the panel
 	xr_vector<u8> zero((size_t)size * size * 4, 0);
 	dv_write_texture_px(t, zero.data(), size);
 
@@ -970,10 +932,10 @@ void dv_minimap_ui(CDetailManager* m, int mode, CTexture* tex, bool baseOnly, Mi
 	}
 	const float w = ImGui::GetContentRegionAvail().x;
 	const float ih = (h < 0.f) ? w : h;
-	if (tex && tex->get_SRView())
+	if (tex && tex->GetSurface())
 	{
 		const ImVec2 p0 = ImGui::GetCursorScreenPos();
-		ImGui::Image(ImGuiNri::Image(tex), ImVec2(w, ih));
+		ImGui::Image((tex)->GetImage(), ImVec2(w, ih));
 		ImGui::SetCursorScreenPos(ImVec2(p0.x + 8.f, p0.y + 6.f));
 		ImGui::PushStyleVar(ImGuiStyleVar_Alpha, 0.9f);
 		ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.f, 0.f, 0.f, 0.45f));
@@ -1402,13 +1364,13 @@ static void dv_tab_mix(BrushState& st, CDetailManager* D, bool& dirty)
 					if (!a.tex_name.empty())
 					{
 						CTexture* t = dxRenderDeviceRender::Instance().Resources->_GetPinnedTexture(a.tex_name.c_str());
-						if (t && t->get_SRView())
+						if (t && t->GetSurface())
 							tex = t;
 					}
 				}
 				if (tex)
 				{
-					ImGui::Image(ImGuiNri::Image(tex), ImVec2(64.f, 64.f));
+					ImGui::Image((tex)->GetImage(), ImVec2(64.f, 64.f));
 					ImGui::SameLine();
 				}
 				if (ImGui::Selectable(items[k].c_str(), isSel))
@@ -2048,7 +2010,7 @@ static void dv_tab_wind()
 			const u32 NS = DV_PREVIEW_SIZE;
 			if (!s_noise_tex)
 				s_noise_tex = dv_create_texture(NS);
-			if (s_noise_tex && s_noise_tex->get_SRView())
+			if (s_noise_tex && s_noise_tex->GetSurface())
 			{
 				xr_vector<u8> np(NS * NS * 4);
 				const float nt = (float)RDEVICE.dwTimeGlobal * 0.001f * ps_wind_noise_speed;
@@ -2074,7 +2036,7 @@ static void dv_tab_wind()
 				}
 				dv_write_texture_px(s_noise_tex, np.data(), NS);
 				const float w = ImGui::GetContentRegionAvail().x;
-				ImGui::Image(ImGuiNri::Image(s_noise_tex), ImVec2(w, 20.0f));
+				ImGui::Image((s_noise_tex)->GetImage(), ImVec2(w, 20.0f));
 				ImGui::TextDisabled("Blend = %.2f (center sample)", blendNow);
 			}
 		}
@@ -2136,7 +2098,7 @@ static void dv_tab_wind()
 		if (!s_wind_tex)
 			s_wind_tex = dv_create_texture(DV_PREVIEW_SIZE);
 
-		if (s_wind_tex && s_wind_tex->get_SRView())
+		if (s_wind_tex && s_wind_tex->GetSurface())
 		{
 			static u64 wind_preview_next = 0;
 			const u64 now = RDEVICE.dwTimeGlobal;
@@ -2149,7 +2111,7 @@ static void dv_tab_wind()
 				wind_preview_next = now + 250;
 			}
 			const float w = ImGui::GetContentRegionAvail().x;
-			ImGui::Image(ImGuiNri::Image(s_wind_tex), ImVec2(w, 256.0f));
+			ImGui::Image((s_wind_tex)->GetImage(), ImVec2(w, 256.0f));
 			ImGui::SetNextItemWidth(w);
 			ImGui::SliderFloat("##wind zoom", &wind_zoom, 1.f, 8.f, "Zoom x%.1f");
 		}
@@ -2346,8 +2308,8 @@ void CRender::renderImGuiDebugWindow_DetailLayersEditor()
 				dv_fill_preview(st);
 				s_preview_dirty = false;
 			}
-			if (s_preview_tex && s_preview_tex->get_SRView())
-				ImGui::Image(ImGuiNri::Image(s_preview_tex), ImVec2(DV_PREVIEW_SIZE, DV_PREVIEW_SIZE));
+			if (s_preview_tex && s_preview_tex->GetSurface())
+				ImGui::Image((s_preview_tex)->GetImage(), ImVec2(DV_PREVIEW_SIZE, DV_PREVIEW_SIZE));
 			else
 				ImGui::Text("preview texture unavailable");
 		}

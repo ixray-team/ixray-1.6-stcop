@@ -43,14 +43,7 @@ void R_dsgraph_structure::CountPacket() const
 
 static void BindPass(GfxCmdList& Cmd, SPass& Pass)
 {
-	Cmd.SetVS(Pass.vs._get());
-	Cmd.SetShader(Pass.gs->gs, ERHI_SHADER_TYPE::GS);
-	Cmd.SetShader(Pass.ps->ps, ERHI_SHADER_TYPE::PS);
-	Cmd.SetShader(Pass.hs->sh, ERHI_SHADER_TYPE::HS);
-	Cmd.SetShader(Pass.ds->sh, ERHI_SHADER_TYPE::DS);
-	Cmd.SetConstantTable(Pass.constants._get());
-	Cmd.SetStates(Pass.state->state);
-	Cmd.SetTextures(Pass.T._get());
+	Cmd.SetPass(Pass);
 }
 
 void R_dsgraph_structure::r_dsgraph_clear_passes()

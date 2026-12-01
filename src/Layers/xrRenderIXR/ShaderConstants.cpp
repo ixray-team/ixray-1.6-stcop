@@ -38,6 +38,7 @@
 
 #include "xrRender_console.h"
 #include "../../../shaders/common/debug_view.hlsli"
+#include "../../../shaders/common/surface_options.hlsli"
 #include "dxEnvironmentRender.h"
 #include "AmbientCubeLevel.h"
 #include "../../xrEngine/IGame_Persistent.h"
@@ -86,41 +87,6 @@ void CShaderConstants::Create()
 	Object.m_plmap_xform = Fidentity;
 	Object.m_plmap_clamp[0].set(0, 0, 0, 1);
 	ResetMaterial();
-	PushedEpoch = ~0u;
-}
-
-template<class T>
-void CShaderConstants::Collect(const T& Block, u32 Force, RHIConstantWrite* Writes, u32& Num)
-{
-	constexpr u32 Bit = 1u << T::Slot;
-	T& Last = std::get<T>(Uploaded);
-	if (!(Force & Bit) && (!(Dirty & Bit) || !std::memcmp(&Last, &Block, sizeof(T))))
-	{
-		return;
-	}
-
-	std::memcpy(&Last, &Block, sizeof(T));
-	Writes[Num++] = { T::Slot, sizeof(T), &Last };
-}
-
-void CShaderConstants::Flush()
-{
-	const u32 Epoch = GRHI->DevicePtr->ConstantEpoch;
-	const u32 Force = Epoch != PushedEpoch ? (1u << Count) - 1 : 0;
-	PushedEpoch = Epoch;
-	if (!(Dirty | Force))
-	{
-		return;
-	}
-
-	RHIConstantWrite Writes[Count];
-	u32 Num = 0;
-	std::apply([&](auto&... Block) { (Collect(Block, Force, Writes, Num), ...); }, Shadow);
-	Dirty = 0;
-	if (Num)
-	{
-		GRHI->SetConstants(Writes, Num);
-	}
 }
 
 void CShaderConstants::UpdateFrame()
@@ -238,6 +204,8 @@ void CShaderConstants::UpdateFrame()
 #else
 	Frame.def_aref = ps_r2_def_aref_quality / 255.f;
 #endif
+	Frame.surface_options = (ForwardDynamicLight() ? SURFACE_OPTION_DYNAMIC : 0) | (ps_r_lighting_quality < 2 ? SURFACE_OPTION_SINGLE_CASCADE : 0) | (ForwardHudShadows() ? SURFACE_OPTION_HUD_SHADOWS : 0) |
+		(ForwardOcclusion() ? SURFACE_OPTION_OCCLUSION : 0);
 
 	CBUIIcon& Icon = Write<CBUIIcon>();
 	const UIIconLighting& IconLight = *Device.m_pRender->GetUIIconLighting();

@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../../../Layers/xrRenderIXR/ImGuiNri.h"
 #include "EditorSceneSubmit.h"
 #include "../xrEngine/xr_input.h"
 #include "../xrEngine/IGame_Actor.h"
@@ -157,17 +158,28 @@ ImTextureID TUI::LoadTexture(const char* Texture) const
 		Tex = DEV->_CreateTexture(Texture);
 	}
 
-	if (Tex->pSurface == nullptr || Tex->get_SRView() == nullptr)
+	if (Tex->pSurface == nullptr || Tex->GetSurface() == nullptr)
 	{
 		Tex->apply_load(0);
 	}
 
-	if (Tex->get_SRView() == nullptr)
-	{
-		return nullptr;
-	}
+	return Tex->GetImage();
+}
 
-	return (void*)Tex->get_SRView()->GetRawSRV();
+void TUI::CreateRenderer()
+{
+	ImGuiNri::Create();
+}
+
+void TUI::DestroyRenderer()
+{
+	ImGuiNri::Destroy();
+}
+
+void TUI::DrawRenderer()
+{
+	RImplementation.Imm().SetRenderTargets({ RSwapchainTarget }, nullptr);
+	dxRenderDeviceRender::Instance().DrawImGui(ImGui::GetDrawData());
 }
 
 void TUI::OnDeviceCreate()
@@ -742,12 +754,9 @@ void TUI::Redraw()
 
 		Draw();
 
-		IRHIRenderTargetView* RTV = RSwapchainTarget;
-		GRHI->DevicePtr->SetDSV(nullptr);
-		GRHI->DevicePtr->SetRenderTargets(1, &RTV, nullptr);
 		EndFrame();
-		EDevice->End();
 		MDIUpdate();
+		EDevice->End();
 	}
 
 	for (auto& Callback : CommandList[TUI::ECommandListID::CurrentFrame])

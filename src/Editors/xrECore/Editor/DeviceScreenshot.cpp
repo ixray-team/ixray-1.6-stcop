@@ -38,7 +38,6 @@ bool CEditorRenderDevice::RenderScreenshotRT(ref_rt& rtColor, ref_rt& rtDepth)
 
 	Tools->Render();
 
-	Cmd.ApplyRenderTargets();
 	return true;
 }
 
@@ -123,33 +122,15 @@ bool CEditorRenderDevice::ReadbackRT(ref_rt& RenderTarget, U32Vec& Pixels)
     {
         return false;
     }
-    u32 width = RenderTarget->dwWidth;
-    u32 height = RenderTarget->dwHeight;
-    if (!width || !height || u64(width) * height * sizeof(u32) > UINT32_MAX)
+    u32 width = 0;
+    u32 height = 0;
+    xr_vector<u8> readback;
+    if (!NriPixels::Read(RenderTarget->pRT, readback, width, height) || readback.size() != size_t(width) * height * sizeof(u32))
     {
         return false;
     }
     Pixels.resize(size_t(width) * height);
-    u32 rowPitch = 0;
-    if (GRHI->DevicePtr->ReadRenderTargetPixels(RenderTarget->pRT, Pixels.data(),
-        u32(Pixels.size() * sizeof(u32)), width, height, rowPitch))
-    {
-        return rowPitch == width * sizeof(u32);
-    }
-    const u64 size = u64(rowPitch) * height;
-    if (rowPitch < width * sizeof(u32) || size > UINT32_MAX || size <= Pixels.size() * sizeof(u32))
-    {
-        return false;
-    }
-    xr_vector<u8> readback(size_t(size), 0);
-    if (!GRHI->DevicePtr->ReadRenderTargetPixels(RenderTarget->pRT, readback.data(), u32(size), width, height, rowPitch))
-    {
-        return false;
-    }
-    for (u32 row_idx = 0; row_idx < height; ++row_idx)
-    {
-        memcpy(Pixels.data() + size_t(row_idx) * width, readback.data() + size_t(row_idx) * rowPitch, width * sizeof(u32));
-    }
+    memcpy(Pixels.data(), readback.data(), readback.size());
     return true;
 }
 
@@ -189,7 +170,7 @@ bool CEditorRenderDevice::DownsampleLODAtlas(xr_vector<ref_rt>& SrcRTs, ref_rt& 
 
 	NriBinding Reads[64];
 
-	if (SrcRTs.empty() || SrcRTs.size() > std::size(Reads) || !AtlasRT || !AtlasRT->pUAView)
+	if (SrcRTs.empty() || SrcRTs.size() > std::size(Reads) || !AtlasRT)
 	{
 		return false;
 	}

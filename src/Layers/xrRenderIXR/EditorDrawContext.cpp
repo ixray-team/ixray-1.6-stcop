@@ -55,9 +55,6 @@ void CEditorDrawContext::OnDeviceDestroy()
 	SelectionShader.destroy();
 	ShaderTL.destroy();
 	TerrainShader.destroy();
-
-	_RELEASE(DetailInstanceSRV);
-	_RELEASE(DetailInstanceBuffer);
 }
 
 void CEditorDrawContext::SetShader(const ref_shader& Shader)
@@ -129,7 +126,7 @@ void CEditorDrawContext::SetRS(D3DRENDERSTATETYPE State, u32 Value)
 
 // HACK: detail VS reads per-instance data from a StructuredBuffer (filled by CDetailManager in game/LE);
 // single objects are drawn as instance 0 with one identity instance.
-void CEditorDrawContext::BindDetailInstance(ref_shader& Shader, u32 Pass, bool IsStream)
+void CEditorDrawContext::BindDetailInstance(ref_shader& Shader, u32 Pass)
 {
 	SPass& P = *Shader->E[0]->passes[Pass];
 	if (!P.vs || P.vs->instance_buffer_slot == u32(-1))
@@ -154,37 +151,7 @@ void CEditorDrawContext::BindDetailInstance(ref_shader& Shader, u32 Pass, bool I
 		return Item;
 	}();
 
-	if (!DetailInstanceSRV)
-	{
-		RHIBufferDesc Desc{};
-		Desc.Usage = ERHI_USAGE::USAGE_IMMUTABLE;
-		Desc.Type = ERHI_BUFFER_TYPE::STRUCTURED;
-		Desc.CPUAccessFlags = ERHI_CPU_ACCESS_FLAG::ERHI_CPU_ACCESS_FLAG_NONE;
-		Desc.StructureByteStride = sizeof(SInstance);
-		Desc.Size = sizeof(SInstance);
-
-		RHIBufferSubresource Init{};
-		Init.pSysMem = &Inst;
-		DetailInstanceBuffer = GRHI->CreateBuffer(Desc, &Init);
-		if (!DetailInstanceBuffer)
-			return;
-
-		RHIShaderResourceViewDesc SrvDesc{};
-		SrvDesc.Format = ERHI_FORMAT::UNKNOWN;
-		SrvDesc.ElementWidth = 1;
-		DetailInstanceSRV = GRHI->CreateShaderResourceView(DetailInstanceBuffer, &SrvDesc);
-	}
-
-	GfxCmdList& Cmd = RImplementation.Imm();
-
-	if (IsStream)
-	{
-		Cmd.SetResource(ERHI_SHADER_TYPE::VS, P.vs->instance_buffer_slot, DetailInstanceSRV, RImplementation.NriPasses.StreamRecords(&Inst, sizeof(Inst), sizeof(Inst)));
-	}
-	else
-	{
-		Cmd.SetResource(ERHI_SHADER_TYPE::VS, P.vs->instance_buffer_slot, DetailInstanceSRV);
-	}
+	RImplementation.Imm().SetResource(ERHI_SHADER_TYPE::VS, P.vs->instance_buffer_slot, RImplementation.NriPasses.StreamRecords(&Inst, sizeof(Inst), sizeof(Inst)));
 }
 
 void CEditorDrawContext::DP(ERHI_PRIMITIVE_TOPOLOGY Topology, ref_geom Geom, u32 BaseVertex, u32 PrimitiveCount)
@@ -211,7 +178,7 @@ void CEditorDrawContext::Draw(ERHI_PRIMITIVE_TOPOLOGY Topology, ref_geom Geom, u
 	for (u32 Pass = 0; Pass < PassCount; Pass++)
 	{
 		Cmd.SetPass(S, Pass);
-		BindDetailInstance(S, Pass, IsStream);
+		BindDetailInstance(S, Pass);
 		SetRS(D3DRS_FILLMODE, FillMode);
 		DebugDraw::Primitive(Cmd, Topology, Geom, BaseVertex, PrimitiveCount, IsStream);
 	}
@@ -232,7 +199,7 @@ void CEditorDrawContext::DIP(ERHI_PRIMITIVE_TOPOLOGY Topology, ref_geom Geom, u3
 	for (u32 Pass = 0; Pass < PassCount; Pass++)
 	{
 		Cmd.SetPass(S, Pass);
-		BindDetailInstance(S, Pass, false);
+		BindDetailInstance(S, Pass);
 		SetRS(D3DRS_FILLMODE, FillMode);
 		Cmd.DrawIndexed(Topology, RHITopologyUtils::GetIndexCount(PrimitiveCount, Topology), StartIndex, BaseVertex);
 	}

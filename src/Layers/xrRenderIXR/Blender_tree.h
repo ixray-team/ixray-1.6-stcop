@@ -15,7 +15,7 @@ public:
 	virtual const char*		getComment() override { return "LEVEL: trees/bushes";	}
 	virtual bool		canBeLMAPped() override { return false; }
 	virtual bool		canBeDetailed() override { return true; }
-	virtual SurfaceAlpha	GetSurfaceAlpha() override { return { !!oBlend.value, true, true, oNotAnTree.value ? 0u : 200u }; }
+	virtual SurfaceAlpha	GetSurfaceAlpha() override { return { !!oBlend.value, true, true, oNotAnTree.value && !oBlend.value ? 0u : 200u }; }
 
 	virtual void		Save			(IWriter&	fs) override;
 	virtual void		Load			(IReader&	fs, u16 version) override;

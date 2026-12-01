@@ -94,13 +94,11 @@ public:
 
 private:
 	// IsStream: a draw of the dynamic geometry stream, which reads it through NRI
-	void BindDetailInstance(ref_shader& Shader, u32 Pass, bool IsStream);
+	void BindDetailInstance(ref_shader& Shader, u32 Pass);
 	void Draw(ERHI_PRIMITIVE_TOPOLOGY Topology, ref_geom Geom, u32 BaseVertex, u32 PrimitiveCount, bool IsStream);
 
 	ref_shader CurrentShader;
 
-	IRHIBuffer* DetailInstanceBuffer = nullptr;
-	IRHIShaderResourceView* DetailInstanceSRV = nullptr;
 };
 
 extern RENDER_API CEditorDrawContext GEditorDraw;

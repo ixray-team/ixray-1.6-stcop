@@ -18,21 +18,6 @@ public:
 	static void Draw();
 
 private:
-	class InstanceStream
-	{
-	public:
-		InstanceStream() = default;
-		InstanceStream(const InstanceStream&) = delete;
-		InstanceStream& operator=(const InstanceStream&) = delete;
-		~InstanceStream();
-		bool Upload(const void* Data, u32 Count, u32 Stride);
-		IRHIShaderResourceView* View = nullptr;
-
-	private:
-		IRHIBuffer* Buffer = nullptr;
-		u32 Capacity = 0;
-	};
-
 	struct FrameState
 	{
 		xr_vector<CEffect_Rain::RainInstance> RainInstances;
@@ -48,7 +33,5 @@ private:
 	ref_shader AirShader;
 	ref_shader ImpactShader;
 	ref_geom Geometry;
-	InstanceStream AirStream;
-	InstanceStream ImpactStream;
 	Fsphere DropBounds;
 };

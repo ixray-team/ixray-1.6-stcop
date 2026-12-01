@@ -10,7 +10,7 @@ C++23 X-Ray 1.6 fork. Engine internals: [docs/engine](docs/engine/README.md). St
 | `src/xrCrashDumpHelper` | `xrCrashDumpHelper.exe` | Crash dump helper process (Windows, no engine/profiler dependencies) |
 | `src/xrCore` | `xrCore.dll` | `Memory`, `FS`, `CInifile`, log, `xrDebug`, addons |
 | `src/xrEngine` | `xrEngineCore.dll` | `Device`, loop, input, console, scheduler, `CEngineAPI` |
-| `src/xrRHI` | `xrRHI.dll` | D3D9, D3D11 and D3D12 backends (`D3D9/`, `D3D11/`, `D3D12/`); Linux uses DXVK Native |
+| `src/xrRHI` | `xrRHI.dll` | `CRHI` (`GRHI`) and surfaces over NRI (`Nri/`): device, frame, swap chains, targets; no backends of its own. No device on Linux and macOS until Vulkan |
 | `src/Layers/xrRenderIXR` | `xrRender_IXR.dll` | The client renderer: one forward+ frame over the baked light (`renderer_simplified`), D3D11 / D3D12 through NRI |
 | `src/Layers/xrRenderDS_R0` | `xrRender_DS0.dll` | Dedicated server (`IXRAY_MP`) |
 | `src/xrGame` | `xrGame.dll` | Level, actor, AI, ALife, weapons, `*_script.cpp` |
@@ -27,7 +27,7 @@ Coordinate system: left-handed (LH), with +Y pointing up.
 
 ## Renderer
 
-Dynamic geometry (UI, fonts, debug draws, stat graphs, particles, glows, flares, sky, clouds, thunderbolt, portals, rain, puddles, editor helpers) goes through `RImplementation.Dynamic` (`DynamicGeometry`): 32 B records the VS pulls at t57 (`g_RingVertices`), drawn through NRI by `NriPass::DrawDynamic` with the pass and state set on the command list; quads draw with `DrawQuads`, no index buffer (indexed producers expand on the CPU). A view bound by hand reaches it only when `SetResource` is given its surface or an NRI view of the same data; a register read with nothing bound gets a zero view of its kind. Fullscreen passes (`DrawFullscreen`), clears, copies, mips and dispatches (`NriPass::Dispatch`, the skinning pass included) go through NRI too. There is no old-backend fallback: what NRI cannot take is a caller error, logged once a reason and not drawn. The graph's LOD cards (`r_dsgraph_render_lods`) go through the same stream. On D3D11 consecutive dynamic draws form one replayed run: anything else that reaches the context must call `FlushNriRun` first (`GfxCmdList` draws, dispatches, clears, copies, queries and `BeginNriCommands` do). Preserve draw order. Details: [docs/engine/rendering.md](docs/engine/rendering.md#dynamic-geometry-stream).
+Dynamic geometry (UI, fonts, debug draws, stat graphs, particles, glows, flares, sky, clouds, thunderbolt, portals, rain, puddles, editor helpers) goes through `RImplementation.Dynamic` (`DynamicGeometry`): 32 B records the VS pulls at t57 (`g_RingVertices`), drawn through NRI by `NriPass::DrawDynamic` with the pass and state set on the command list; quads draw with `DrawQuads`, no index buffer (indexed producers expand on the CPU). A view bound by hand reaches it only when `SetResource` is given its surface or an NRI view of the same data; a register read with nothing bound gets a zero view of its kind. Fullscreen passes (`DrawFullscreen`), clears, copies and dispatches (`NriPass::Dispatch`, the skinning pass included) go through NRI too. What NRI cannot take is a caller error, logged once a reason and not drawn. The graph's LOD cards (`r_dsgraph_render_lods`) go through the same stream. On D3D11 consecutive dynamic draws form one replayed run: anything else that reaches the context must call `FlushNriRun` first (`GfxCmdList` queries and `BeginNriCommands` do). In the game `GfxCmdList` is a state record NRI passes read; its draws run in the editors only (`NriPass::DrawDynamic` from the heap's pages), elsewhere they are left out and logged. Preserve draw order. Details: [docs/engine/rendering.md](docs/engine/rendering.md#dynamic-geometry-stream).
 
 Terrain is an editor heightmap converted to ordinary static level meshes. Implicit lighting follows the base texture's `flImplicitLighted` metadata: base alpha stores hemi; `_lm.dds` stores RGB light + sun alpha; `_mask` blends four detail materials. Editor chunks are not runtime terrain tiles. Authoring, xrLC bake, R4 shading and current export/persistence defects: [docs/engine/terrain.md](docs/engine/terrain.md).
 
@@ -47,7 +47,7 @@ Terrain is an editor heightmap converted to ordinary static level meshes. Implic
 | Render passes | `src/Layers/xrRenderIXR/ixr_R_render.cpp` (`RenderForwardLevel`), `Forward*.cpp` |
 | Renderer selection / API | `src/xrEngine/RenderFeatures.cpp`, `EngineAPI.cpp`, `xr_ioc_cmd.cpp`, `Device_create_render.cpp` |
 | Shared render resources / blenders | `src/Layers/xrRenderIXR` (`r__blenders.cpp`, `Blender_*.cpp`, `ResourceManager*.cpp`) |
-| GPU | `src/xrRHI` |
+| GPU | `src/xrRHI/Nri`, `src/Layers/xrRenderIXR/Nri*.cpp`; the plain types are in `src/Include/xrRender/RHI` |
 | Terrain authoring / bake / material | `src/Editors/LevelEditor/Editor/Terrain`, `Entry/Terrain`, `Tools/Terrain`; `src/utils/xrLC_Light/xrLight_Implicit*`; `src/Layers/xrRenderIXR/Blender_BmmD.cpp` |
 | Actor, inventory, weapons | `Actor.*`, `inventory*.*`, `Weapon*` |
 | Stalker AI | `src/xrGame/ai/stalker`, `Legacy/StalkerPlanner`, `stalker_*`, `cover_manager.*`, `ai_space.*` |
@@ -95,7 +95,7 @@ For runtime bug work, the user builds and tests. Do not run local builds/tests o
 - UTF-8, CRLF, one trailing empty line. Comments in English. Hacks: `// HACK:`.
 - One client renderer DLL, `xrRender_IXR`, with one frame: the forward+ level frame (`RenderForwardLevel`). The deferred (advanced) frame is removed: `renderer_simplified` is the only preset; `renderer_advanced`, `renderer_r2`, `renderer_r4` and `-r2` / `-r4` still parse and run it with one log line (`RenderPresetParseToken`). `renderer_api d3d11|d3d12` picks the API.
 - `VERIFY` is enabled only with `DEBUG`. `R_ASSERT` is stripped with `SHIPPING_BUILD`; checks that must survive Shipping need explicit control flow (or `CHECK_OR_EXIT` for fatal errors).
-- Swapchain and Lua stay off `PreRenderThread`. `GRHI` draws stay on the primary thread. Only the submit thread submits and presents a D3D12 frame; anything else that reaches the queue (`Flush`, `DrainAll`, `UploadData`, ImGui's own windows) or makes the swap chain waits for it with `NriDevice::Idle` first, and the swap chain is made, resized and destroyed on the primary thread only.
+- Swapchain and Lua stay off `PreRenderThread`. The frame's commands are recorded on the primary thread. Only the submit thread submits and presents a D3D12 frame; anything else that reaches the queue (`Flush`, `DrainAll`, `UploadData`, ImGui's own windows) or makes the swap chain waits for it with `NriDevice::Idle` first, and the swap chain is made, resized and destroyed on the primary thread only.
 
 ## graphify
 

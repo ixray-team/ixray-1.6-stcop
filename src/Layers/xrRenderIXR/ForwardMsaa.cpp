@@ -130,7 +130,7 @@ void CRender::RenderSkyBehind(GfxCmdList& Cmd)
 	}
 
 	Target->u_setrt(Cmd, Target->rt_Generic_0, nullptr, RDepth);
-	Cmd.SetResource(ERHI_SHADER_TYPE::PS, ShaderBindings::Texture("s_sky_behind"), Target->rt_SkyBehind->pTexture->get_SRView(), Target->rt_SkyBehind->pSurface);
+	Cmd.SetResource(ERHI_SHADER_TYPE::PS, ShaderBindings::Texture("s_sky_behind"), Target->rt_SkyBehind->pSurface);
 }
 
 // The occlusion of the frame from the depth its opaque surfaces have just written, before their colour is drawn
@@ -175,7 +175,6 @@ void CRender::RenderForwardOcclusion(GfxCmdList& Cmd)
 			IRHIRenderTargetView* const Resolved[1] = { Target->rt_Velocity->pRT };
 			IRHISurface* const Sampled[1] = { Target->rt_VelocityMs->pSurface };
 			ResolveNri(Resolved, Sampled, 1);
-			Cmd.RestoreInput();
 		}
 
 		Target->pharse_velocity(Cmd);
@@ -203,7 +202,7 @@ void CRender::RenderForwardOcclusion(GfxCmdList& Cmd)
 
 	if (ForwardReflections())
 	{
-		Cmd.SetResource(ERHI_SHADER_TYPE::PS, ShaderBindings::Texture("s_refl"), Target->SslrOutput()->pTexture->get_SRView(), Target->SslrOutput()->pSurface);
+		Cmd.SetResource(ERHI_SHADER_TYPE::PS, ShaderBindings::Texture("s_refl"), Target->SslrOutput()->pSurface);
 	}
 
 	rmNormal();
@@ -232,10 +231,9 @@ void CRender::EndForwardMsaa(GfxCmdList& Cmd)
 
 	// Through NRI: the old D3D11 backend copies, and a copy of a multisampled surface is not defined there; it came
 	// out black after a reset
-	IRHIRenderTargetView* const Plain[2] = { Target->rt_Generic_0->pRT, Target->rt_Generic_1->pRT };
-	IRHISurface* const Sampled[2] = { Target->rt_ForwardMs->pSurface, Target->rt_DistortMs->pSurface };
-	ResolveNri(Plain, Sampled, 2);
-	Cmd.RestoreInput();
+	IRHIRenderTargetView* const Plain[1] = { Target->rt_Generic_0->pRT };
+	IRHISurface* const Sampled[1] = { Target->rt_ForwardMs->pSurface };
+	ResolveNri(Plain, Sampled, 1);
 }
 
 // What the lens of a scope shows: the frame before the HUD's sorted surfaces, as the frame that fills a G-buffer copies
@@ -264,7 +262,6 @@ void CRender::CopyForwardLensScene(GfxCmdList& Cmd)
 			IRHIRenderTargetView* const Resolved[1] = { Plain->pRT };
 			IRHISurface* const Sampled[1] = { Target->rt_Generic_0->pSurface };
 			ResolveNri(Resolved, Sampled, 1);
-			Cmd.RestoreInput();
 		}
 
 		if (Device.ScopePostprocessActive)

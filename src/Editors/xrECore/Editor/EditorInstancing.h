@@ -29,7 +29,6 @@ private:
 		u32 InstanceID;
 	};
 
-	bool CreateBuffer();
 	void Flush(GfxCmdList& Cmd);
 	void DrawRun(GfxCmdList& Cmd, const SItem& First, u32 Offset, u32 Count);
 
@@ -37,8 +36,8 @@ private:
 
 	xr_vector<SItem> Items;
 	xr_vector<SInstance> Instances;
-	IRHIBuffer* Buffer = nullptr;
-	IRHIShaderResourceView* SRV = nullptr;
+	xr_vector<SInstance> Sorted;
+	nri::Descriptor* View = nullptr;
 	bool Active = false;
 };
 

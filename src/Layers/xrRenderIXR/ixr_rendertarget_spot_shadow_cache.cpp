@@ -226,7 +226,7 @@ void CRenderTarget::CreateSpotShadowDepths()
 		xr_sprintf(Name, "$user$spot_shadow_cache_%llu", static_cast<unsigned long long>(++SpotShadowResourceSerial));
 		Request.Depth.create(Name, Request.Size, Request.Size, Request.Format);
 
-		if (Request.Depth && Request.Depth->pSurface && Request.Depth->pZRT && Request.Depth->pTexture && Request.Depth->pTexture->get_SRView())
+		if (Request.Depth && Request.Depth->pSurface && Request.Depth->pZRT && Request.Depth->pTexture && Request.Depth->pTexture->GetSurface())
 		{
 			CreateEffectSQ<SpotShadowCacheUtils::CopyBlender>(Request.CopyShader, nullptr, Name);
 		}
@@ -248,7 +248,6 @@ void CRenderTarget::ReleaseSpotShadowDepth(SpotShadowCacheEntry& Entry)
 	if (Entry.Depth || Entry.CopyShader)
 	{
 		RImplementation.Imm().SetTextures(&SpotShadowEmptyTextures);
-		GRHI->ShaderResourceCache->Apply();
 	}
 	SpotShadowCacheBytes -= Entry.Bytes;
 
@@ -300,7 +299,6 @@ void CRenderTarget::BeginSpotShadowCacheFrame()
 			continue;
 		}
 		RImplementation.Imm().SetTextures(&SpotShadowEmptyTextures);
-		GRHI->ShaderResourceCache->Apply();
 		SpotShadowCacheBytes -= Entry.Bytes;
 		SpotShadowCache.erase(SpotShadowCache.begin() + Index);
 		++SpotShadowStatistics.Evictions;
@@ -545,7 +543,6 @@ bool CRenderTarget::BuildSpotShadowCache(light& Source, SpotShadowCacheEntry& En
 		GPU_EVENT(SpotShadowCacheBuild);
 		GfxCmdList& Cmd = RImplementation.Imm();
 		Cmd.SetTextures(&SpotShadowEmptyTextures);
-		GRHI->ShaderResourceCache->Apply();
 		RHIViewport Viewport = {0.f, 0.f, float(Entry.Key.Size), float(Entry.Key.Size), 0.f, 1.f};
 		SetupSpotShadowTarget(Cmd, Entry.Depth->pZRT, Entry.Key.Size, Entry.Key.Size, Viewport);
 		Cmd.ClearDepthStencil(Entry.Depth->pZRT, ERHI_CLEAR_TARGET::DEPTH, 1.f, 0);
@@ -569,7 +566,6 @@ bool CRenderTarget::BuildSpotShadowCache(light& Source, SpotShadowCacheEntry& En
 		const bool HasLevel = SpotShadowCacheUtils::DrawLevelBatch(Cmd, Renderer, Source, Entry.Depth->pZRT, nullptr);
 		// Detach the cache DSV before the atlas restore reads its SRV.
 		phase_smap_spot(Cmd, &Source);
-		Cmd.ApplyRenderTargets();
 		if (!HasLevel)
 		{
 			return false;
@@ -614,9 +610,7 @@ void CRenderTarget::RestoreSpotShadows(GfxCmdList& Cmd, const SpotShadowPart* Pa
 
 		const float Size = float(RImplementation.o.smapsize);
 		Cmd.SetTextures(&SpotShadowEmptyTextures);
-		GRHI->ShaderResourceCache->Apply();
 		SetupSpotShadowTarget(Cmd, SmapPage(Restored[0]->Light->vis.smap_ID), RImplementation.o.smapsize, RImplementation.o.smapsize, { 0.f, 0.f, Size, Size, 0.f, 1.f });
-		Cmd.ApplyRenderTargets();
 		Cmd.SetPass(Restored[0]->Entry->CopyShader->E[0]);
 		Cmd.SetDepthEnable(TRUE);
 		Cmd.SetDepthFunc(D3DCMP_ALWAYS);
@@ -639,7 +633,6 @@ void CRenderTarget::RestoreSpotShadows(GfxCmdList& Cmd, const SpotShadowPart* Pa
 		}
 
 		Cmd.SetTextures(&SpotShadowEmptyTextures);
-		GRHI->ShaderResourceCache->Apply();
 		Cmd.SetScissor(nullptr);
 	}
 }
@@ -767,7 +760,7 @@ void CRenderTarget::PrepareSpotShadow(SpotShadowPart& Part)
 		ClassifySpotShadowCasters(Source, *Entry);
 	}
 	const bool NeedsDepth = Entry->State == SpotShadowCacheState::Ready && SpotShadowCacheUtils::HasStaticCasters(Entry->CachedCasters);
-	const bool HasDepth = Entry->Depth && Entry->Depth->pSurface && Entry->Depth->pZRT && Entry->Depth->pTexture && Entry->Depth->pTexture->get_SRView();
+	const bool HasDepth = Entry->Depth && Entry->Depth->pSurface && Entry->Depth->pZRT && Entry->Depth->pTexture && Entry->Depth->pTexture->GetSurface();
 	const bool HasCopyShader = Entry->CopyShader && Entry->CopyShader->E[0] && !Entry->CopyShader->E[0]->passes.empty();
 	if ((NeedsDepth || Entry->Depth) && (!HasDepth || !HasCopyShader))
 	{
@@ -882,7 +875,6 @@ void CRenderTarget::BakeSpotShadow(GfxCmdList& Cmd, SpotShadowPart& Part, const 
 		RImplementation.Scene.DrawTiles(Cmd);
 		// Detach the cache DSV before the atlas restore reads its SRV.
 		phase_smap_spot(Cmd, Part.Light);
-		Cmd.ApplyRenderTargets();
 		Entry.BakedCasters = Hash;
 		Part.HasCasters = false;
 	}

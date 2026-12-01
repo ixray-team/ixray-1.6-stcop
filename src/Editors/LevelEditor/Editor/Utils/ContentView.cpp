@@ -566,7 +566,7 @@ void CContentView::DrawHeader()
 this->MenuIcon.p_ was nullptr.
 	*/
 
-	//if (MenuIcon && ImGui::ImageButton("##MenuCB", MenuIcon->get_SRView()->GetRawSRV(), { 15, 15 }))
+	//if (MenuIcon && ImGui::ImageButton("##MenuCB", MenuIcon->GetImage(), { 15, 15 }))
 		ImGui::SetCursorPosY(ImGui::GetCursorPosY() + TableBorder);
 		if (MenuIcon && XRay::ImGui::Button(ICON_FA_BARS"##IMenuCB", { Height - TableBorder * 2.f, Height - TableBorder * 2.f }))
 		{
@@ -1357,12 +1357,12 @@ bool CContentView::BeginDragDropAction(xr_path& FilePath, xr_string& FileName, c
 	xr_string LabelText = FilePath.has_extension() ? FileName.substr(0, FileName.length() - FilePath.extension().string().length()).c_str() : FileName.c_str();
 	if (SelectedObjects.size() == 1) 
 	{
-		ImGui::ImageButton(FilePath.xfilename().c_str(), IconPtr->Icon->get_SRView() ? IconPtr->Icon->get_SRView()->GetRawSRV() : nullptr, BtnSize);
+		ImGui::ImageButton(FilePath.xfilename().c_str(), IconPtr->Icon->GetImage(), BtnSize);
 		ImGui::TextUnformatted(LabelText.data());
 	}
 	else 
 	{
-		ImGui::ImageButton(FilePath.xfilename().c_str(), Icons["multi"].Icon->get_SRView()->GetRawSRV(), BtnSize);
+		ImGui::ImageButton(FilePath.xfilename().c_str(), Icons["multi"].Icon->GetImage(), BtnSize);
 		ImGui::Text("%zu objects", SelectedObjects.size());
 	}
 	
@@ -1541,7 +1541,7 @@ bool CContentView::DrawItemN(const FileOptData& InitFileName, size_t& HorBtnIter
 
 			if (!IsSoundFile || !DrawSoundPreview(FilePath, cursorPos, tileMax, ImageSize, IconColor.w))
 			{
-				ImGui::Image(IconPtr->Icon->get_SRView() ? IconPtr->Icon->get_SRView()->GetRawSRV()  : nullptr, ImageSize, ImVec2(0, 0), ImVec2(1, 1), IconColor, ImVec4(0,0,0,0));
+				ImGui::Image(IconPtr->Icon->GetImage(), ImageSize, ImVec2(0, 0), ImVec2(1, 1), IconColor, ImVec4(0,0,0,0));
 			}
 
 			/*
@@ -2154,7 +2154,7 @@ CContentView::IconData & CContentView::GetTexture(const xr_string & IconPath)
 				m_Thm->Update(Texture);
 				TempTexture->surface_set(Texture);
 
-				if(TempTexture->pSurface != nullptr && TempTexture->get_SRView() != nullptr)
+				if(TempTexture->pSurface != nullptr && TempTexture->GetSurface() != nullptr)
 				{
 					Icons[IconPath] = {TempTexture, false};
 					Texture->Release();
@@ -2182,7 +2182,7 @@ CContentView::IconData & CContentView::GetTexture(const xr_string & IconPath)
 				m_Thm->Update(Texture);
 				TempTexture->surface_set(Texture);
 
-				if (TempTexture->pSurface != nullptr && TempTexture->get_SRView()->GetRawSRV() != nullptr)
+				if (TempTexture->pSurface != nullptr && TempTexture->GetImage() != nullptr)
 				{
 					Icons[IconPath] = { TempTexture, false };
 					Texture->Release();

@@ -107,9 +107,6 @@ public:
 	std::atomic<bool>									bDeferredLoad;
 	// The textures a deferred load left out since the last UploadPending
 	xrCriticalSection PendingGuard;
-	// The shaders a change of a setting made, kept so the stages of a setting already visited are not compiled again
-	xr_vector<ref_shader> KeptShaders;
-	xr_hash_set<const Shader*> KeptSet;
 	xr_vector<ref_vs> KeptVs;
 	xr_vector<ref_ps> KeptPs;
 	xr_vector<ref_gs> KeptGs;
@@ -222,10 +219,17 @@ public:
 	void			Delete					(const Shader*		S	);
 	// Every shader there is now, held
 	void			GetShaders				(xr_vector<ref_shader>& Shaders);
-	void			RecompileShaders		();
+	// After a change of the settings: every material, or those whose stages the settings make otherwise
+	// Made: those made ahead under the settings there are now, each beside what it takes the place of
+	void RecompileShaders(bool IsAll, const xr_vector<std::pair<ref_shader, ref_shader>>& Made = {});
+	// A material as the thread's settings make it
+	ref_shader Remake(const Shader& Source);
+	// Every material that is made of a name
+	xr_vector<ref_shader> GetMaterials();
+	// The stages there are, and those that were learned
+	xr_vector<ShaderManifest::Record> GetStages(bool HasLearned);
 	// The shader classes of the library, picked anew: which one a name gets depends on the preset
 	void			ReloadBlenders		();
-	void			RecompileDX12Shaders	();
 
 	ref_geom		CreatePulledGeom		(EGeomSource Source, u32 Page);
 	void			DeleteGeom				(const SGeometry* VS		);
@@ -287,9 +291,12 @@ private:
 	{
 		shared_str source;
 		ShaderExternalMap options;
+		const char* Extension = nullptr;
 	};
 	xr_hash_map<xr_resource_uniq*, StageCompileInfo> m_stage_info;
-	void RememberStage(xr_resource_uniq* stage, const char* source, const ShaderExternalMap& Defines);
+	void RememberStage(xr_resource_uniq* stage, const char* source, const char* Extension, const ShaderExternalMap& Defines);
+	// The stages the settings there are now make otherwise
+	xr_hash_set<const xr_resource_uniq*> FindStale();
 	void ForgetStage(const xr_resource_uniq* stage);
 };
 

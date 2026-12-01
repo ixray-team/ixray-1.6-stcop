@@ -84,8 +84,8 @@ void CRenderTarget::phase_post(GfxCmdList& Cmd)
 			case 3:
 			case 4:
 			{
-				// D3D12: DLSS, FSR and XeSS through NRI. D3D11 has FSR 3 alone, whichever of them is asked for
-				if (!(UpscaleNri::IsWanted() ? PhaseUpscaleNri(Cmd) : phase_fsr()))
+				// DLSS, FSR and XeSS through NRI, which has them on D3D12 alone
+				if (!PhaseUpscaleNri(Cmd))
 				{
 					Msg("! The upscaler failed: the frame is scaled plainly until the video restarts");
 					ps_r_scale_mode = 1;

@@ -84,25 +84,7 @@ namespace
 
 void CRender::UploadSurfaceLights(GfxCmdList& Cmd)
 {
-	if (!SurfaceLightBuffer)
-	{
-		RHIBufferDesc Desc{};
-		Desc.Usage = ERHI_USAGE::USAGE_DYNAMIC;
-		Desc.Type = ERHI_BUFFER_TYPE::STRUCTURED;
-		Desc.CPUAccessFlags = ERHI_CPU_ACCESS_FLAG::ERHI_CPU_ACCESS_FLAG_WRITE;
-		Desc.StructureByteStride = sizeof(SurfaceLightRecord);
-		Desc.Size = SurfaceRecordLimit * sizeof(SurfaceLightRecord);
-		SurfaceLightBuffer = GRHI->CreateBuffer(Desc, nullptr);
-
-		RHIShaderResourceViewDesc View{};
-		View.Format = ERHI_FORMAT::UNKNOWN;
-		View.ElementWidth = SurfaceRecordLimit;
-		SurfaceLightView = GRHI->CreateShaderResourceView(SurfaceLightBuffer, &View);
-	}
-
-	RHIMappedSubresource Mapped;
-	R_ASSERT(SurfaceLightBuffer->Map(ERHI_BUFFER_MAP::WRITE_DISCARD, 0, &Mapped));
-	SurfaceLightRecord* Records = static_cast<SurfaceLightRecord*>(Mapped.pData);
+	static SurfaceLightRecord Records[SurfaceRecordLimit];
 	u32 Count = 0;
 	u32 Shadows = 0;
 	SurfaceProjectors.clear();
@@ -197,8 +179,7 @@ void CRender::UploadSurfaceLights(GfxCmdList& Cmd)
 	const u32 Bytes = (Shadows ? SurfaceLightLimit + 1 + Shadows * 2 : Count + 1) * sizeof(SurfaceLightRecord);
 	Scene.SetForwardRecords(0, Records, Bytes);
 	nri::Descriptor* NriRecords = NriPasses.StreamRecords(Records, Bytes, sizeof(SurfaceLightRecord));
-	SurfaceLightBuffer->Unmap();
-	Cmd.SetResource(ERHI_SHADER_TYPE::PS, ShaderBindings::Texture("g_surface_lights"), SurfaceLightView, NriRecords);
+	Cmd.SetResource(ERHI_SHADER_TYPE::PS, ShaderBindings::Texture("g_surface_lights"), NriRecords);
 
 	for (u32 Slot = 0; Slot < SurfaceProjectors.size(); ++Slot)
 	{

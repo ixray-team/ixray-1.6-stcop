@@ -332,11 +332,6 @@ void RequestHandler_TextureEditor(const SRequestData& req)
 			g_imgui_texture_editor.pTexturePreview = nullptr;
 		}
 
-		if (g_imgui_texture_editor.pTexturePreviewSRV)
-		{
-			g_imgui_texture_editor.pTexturePreviewSRV->Release();
-			g_imgui_texture_editor.pTexturePreviewSRV = nullptr;
-		}
 
 		u32 tex_id = req.payload;
 
@@ -371,25 +366,6 @@ void RequestHandler_TextureEditor(const SRequestData& req)
 			if (pSurface)
 			{
 				g_imgui_texture_editor.pTexturePreview = pSurface;
-
-				if (GRHI->APILevel == D3D11)
-				{
-					RHIShaderResourceViewDesc desc_srv;
-					desc_srv.MipLevels = 1;
-					desc_srv.Format = pSurface->GetFormat();
-					desc_srv.MostDetailedMip = 0;
-					desc_srv.ViewDimension = ERHI_SRV_DIMENSION::TEXTURE2D;
-					desc_srv.FirstArraySlice = 0;
-					desc_srv.ArraySize = 1;
-					desc_srv.ElementWidth = 0;
-
-					IRHIShaderResourceView* pView = GRHI->CreateShaderResourceView(pSurface, &desc_srv);
-
-					if (pView)
-					{
-						g_imgui_texture_editor.pTexturePreviewSRV = pView;
-					}
-				}
 			}
 
 		}
@@ -433,11 +409,6 @@ void RequestHandler_TextureEditor(const SRequestData& req)
 			g_imgui_texture_editor.pTexturePreview = nullptr;
 		}
 
-		if (g_imgui_texture_editor.pTexturePreviewSRV)
-		{
-			g_imgui_texture_editor.pTexturePreviewSRV->Release();
-			g_imgui_texture_editor.pTexturePreviewSRV = nullptr;
-		}
 
 		break;
 	}
@@ -475,11 +446,6 @@ void RequestHandler_TextureEditor(const SRequestData& req)
 					g_imgui_texture_editor.pTextureSelected = nullptr;
 				}
 
-				if (g_imgui_texture_editor.pTextureSelectedSRV)
-				{
-					g_imgui_texture_editor.pTextureSelectedSRV->Release();
-					g_imgui_texture_editor.pTextureSelectedSRV = nullptr;
-				}
 
 
 				const CImGuiTextureEditor::STextureEntry& tex = g_imgui_texture_editor.textures[selected_id];
@@ -506,25 +472,6 @@ void RequestHandler_TextureEditor(const SRequestData& req)
 				if (pSurface)
 				{
 					g_imgui_texture_editor.pTextureSelected = pSurface;
-
-					if (GRHI->APILevel == D3D11)
-					{
-						RHIShaderResourceViewDesc desc_srv;
-						desc_srv.MipLevels = 1;
-						desc_srv.Format = pSurface->GetFormat();
-						desc_srv.MostDetailedMip = 0;
-						desc_srv.ViewDimension = ERHI_SRV_DIMENSION::TEXTURE2D;
-						desc_srv.FirstArraySlice = 0;
-						desc_srv.ArraySize = 1;
-						desc_srv.ElementWidth = 0;
-
-						IRHIShaderResourceView* pView = GRHI->CreateShaderResourceView(pSurface, &desc_srv);
-
-						if (pView)
-						{
-							g_imgui_texture_editor.pTextureSelectedSRV = pView;
-						}
-					}
 				}
 
 				g_imgui_texture_editor.is_selected_preview_loaded = true;
@@ -845,7 +792,7 @@ void ListBoxToken(T(&p_token)[TokenSize], const char* pListBoxName, u32* p_data)
 	}
 }
 
-void DrawPreview(IRHISurface* pTexture, IRHIShaderResourceView* pView)
+void DrawPreview(IRHISurface* pTexture)
 {
 	if (pTexture)
 	{
@@ -862,13 +809,7 @@ void DrawPreview(IRHISurface* pTexture, IRHIShaderResourceView* pView)
 			preview_size = kTextureEditor_PreviewSizeLow;
 		}
 
-		if (GRHI->APILevel == D3D11)
-		{
-			if (pView && pView->GetRawSRV())
-			{
-				ImGui::Image(RHIUtils::ImGui::Image(pTexture), preview_size);
-			}
-		}
+		ImGui::Image(RHIUtils::ImGui::Image(pTexture), preview_size);
 	}
 }
 
@@ -1261,7 +1202,7 @@ void RenderTextureEditor()
 													{
 														R_ASSERT(g_imgui_texture_editor.current_tooltip_texture_filename.empty() == false && "can't be report to developers");
 
-														DrawPreview(g_imgui_texture_editor.pTexturePreview, g_imgui_texture_editor.pTexturePreviewSRV);
+														DrawPreview(g_imgui_texture_editor.pTexturePreview);
 													}
 													else
 													{
@@ -1544,17 +1485,10 @@ void RenderTextureEditor()
 							ImGui::Text("Height: %d", g_imgui_texture_editor.selected_metadata.height);
 							ImGui::Text("MipMap Count: %d", g_imgui_texture_editor.selected_metadata.mipmap_count);
 
-							if (GRHI->APILevel == D3D11)
-							{
 #ifdef IXR_WINDOWS
-								xr_string_view casted_enum = magic_enum::enum_name((DXGI_FORMAT)g_imgui_texture_editor.selected_metadata.format);
-								ImGui::Text("Format: %s", casted_enum.data());
+							xr_string_view casted_enum = magic_enum::enum_name((DXGI_FORMAT)g_imgui_texture_editor.selected_metadata.format);
+							ImGui::Text("Format: %s", casted_enum.data());
 #endif
-							}
-							else
-							{
-								R_ASSERT(false, "todo: others -> provide implemenetation");
-							}
 						}
 					}
 					else
@@ -1669,7 +1603,7 @@ void RenderTextureEditor()
 				{
 					if (g_imgui_texture_editor.is_selected_preview_loaded)
 					{
-						DrawPreview(g_imgui_texture_editor.pTextureSelected, g_imgui_texture_editor.pTextureSelectedSRV);
+						DrawPreview(g_imgui_texture_editor.pTextureSelected);
 					}
 					else
 					{

@@ -34,11 +34,17 @@
 **************************************************************************************/
 #pragma once
 #include "RenderAPI.h"
-#include "../../xrRHI/RHIEnums.h"
+#include "../../Include/xrRender/RHI/RHIEnums.h"
 #include <atomic>
 
 struct PackedVertex;
 class GfxCmdList;
+
+namespace nri
+{
+struct Buffer;
+struct Descriptor;
+} // namespace nri
 
 struct GeometryAlloc
 {
@@ -69,9 +75,10 @@ public:
 
 	bool HasPending() const { return Pending; }
 	u32 PageCount() const { return Opened; }
-	IRHIBuffer* IndexBuffer(u32 Page) const { return Pages[Page].Indices; }
-	IRHIBuffer* VertexBuffer(u32 Page) const { return Pages[Page].Vertices; }
-	IRHIShaderResourceView* VertexView(u32 Page) const { return Pages[Page].View; }
+	// Between flushes both are read by shaders, the indices as such too
+	nri::Buffer* Vertices(u32 Page) const { return Pages[Page].Vertices; }
+	nri::Buffer* Indices(u32 Page) const { return Pages[Page].Indices; }
+	nri::Descriptor* VertexRead(u32 Page) const { return Pages[Page].VertexRead; }
 
 private:
 	struct Range
@@ -82,9 +89,10 @@ private:
 
 	struct HeapPage
 	{
-		IRHIBuffer* Vertices = nullptr;
-		IRHIShaderResourceView* View = nullptr;
-		IRHIBuffer* Indices = nullptr;
+		nri::Buffer* Vertices = nullptr;
+		nri::Buffer* Indices = nullptr;
+		nri::Descriptor* VertexRead = nullptr;
+		bool IsWritten[2] = {}; // the vertices, the indices: copied to before, so read since
 		u32 VertexCapacity = 0;
 		u32 IndexCapacity = 0;
 		xr_vector<Range> FreeVertices;
@@ -93,16 +101,26 @@ private:
 
 	struct PendingCopy
 	{
-		IRHIBuffer* Buffer;
+		nri::Buffer* Buffer;
 		u32 Offset;
 		u32 Size;
 		u32 Data;
 	};
 
+	// What the copies of a flush are made from, taken again once the GPU has run the frame that read it
+	struct Stage
+	{
+		nri::Buffer* Buffer;
+		u32 Size;
+		u64 Fence;
+	};
+
 	static bool Take(xr_vector<Range>& Free, u32 Size, u32& Offset);
 	static void Give(xr_vector<Range>& Free, u32 Offset, u32 Size);
 	u32 OpenPage(u32 Vertices, u32 Indices);
-	void Queue(IRHIBuffer* Buffer, u32 Offset, const void* Data, u32 Size);
+	static void Close(HeapPage& Item);
+	nri::Buffer* TakeStage(u32 Size);
+	void Queue(nri::Buffer* Buffer, u32 Offset, const void* Data, u32 Size);
 
 	xrCriticalSection Lock;
 	HeapPage Pages[MaxPages];
@@ -114,5 +132,5 @@ private:
 	xr_vector<u32> FreeRefs;
 	xr_vector<PendingCopy> Copies;
 	xr_vector<u8> Arena;
-	xr_vector<u8> Staging;
+	xr_vector<Stage> Stages;
 };

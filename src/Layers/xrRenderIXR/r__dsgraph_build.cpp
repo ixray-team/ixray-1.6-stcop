@@ -714,8 +714,9 @@ void R_dsgraph_structure::r_dsgraph_insert_static(dxRender_Visual* pVisual)
 
 	if (pmask[sh->flags.iPriority / 2])
 	{
-		// strict-sorting selection
-		if (sh->flags.bStrictB2F)
+		// strict-sorting selection. The scene holds a blended visual as its list at the load was: one whose material
+		// sorts no more by the settings (water without WBOIT) is still drawn by the sorted list
+		if (sh->flags.bStrictB2F || ((this == &RImplementation.GraphMain || this == &RImplementation.GraphMainStatic) && RImplementation.Scene.IsSortedHeld(*pVisual)))
 		{
 			PushSorted(mapSorted, distSQ, SSA, nullptr, pVisual, Fidentity, sh);
 			return;

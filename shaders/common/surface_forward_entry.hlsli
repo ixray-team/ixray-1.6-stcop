@@ -185,9 +185,7 @@ surface_vertex vs_main(PULL_INPUT)
     output.uv = float4(DecodeUV(view_b.TF, view_b.UV), DecodeUV(view_a.TF, view_a.UV));
     output.detail.z = fade.y;
     output.tint.a = fade.x;
-#ifdef USE_SURFACE_DYNAMIC
-    baked.rgb = 0.0f;
-#endif
+    baked.rgb = surface_option(SURFACE_OPTION_DYNAMIC) ? 0.0f : baked.rgb;
     output.light.rgb = baked.rgb + L_hemi_color.xyz * baked.w + L_sun_color.xyz * sun * (1.0f + 0.7f * dot(normal, L_sun_dir_w.xyz)) + L_ambient.xyz;
     output.light.w = r1_fog(position_world);
     output.position_world = position_world;
@@ -212,13 +210,9 @@ surface_vertex vs_main(PULL_INPUT)
     // the sun, by how the side of the blade turned to the eye faces it. The pixel turns the model's normal to the
     // eye and weighs the sun by it
     float3 detail_normal = normalize(pulled.normal);
-#ifdef USE_SURFACE_DYNAMIC
     // High lighting quality takes nothing that was baked: where the sun reaches a blade is the cascades' answer,
     // not that of the sun the level was baked with
-    float3 sun = L_sun_color.rgb * pulled.shade;
-#else
-    float3 sun = L_sun_color.rgb * (sign(pulled.hemi) * 0.5f + 0.5f) * pulled.shade;
-#endif
+    float3 sun = L_sun_color.rgb * (surface_option(SURFACE_OPTION_DYNAMIC) ? 1.0f : sign(pulled.hemi) * 0.5f + 0.5f) * pulled.shade;
     output.detail = float4(0.0f, 0.0f, 0.0f, pulled.scatter);
 #endif
     output.material = pulled.material | debug_tag(DrawId, DrawId, VertexId / 3u);
@@ -310,18 +304,11 @@ surface_vertex vs_main(PULL_INPUT)
 #endif
 
     if (is_tree) {
-#ifdef USE_SURFACE_DYNAMIC
-        output.light.rgb = L_ambient.xyz + L_hemi_color.xyz * saturate(0.75f + 0.25f * normal.y) * tree_scaled.w * 0.5f;
-#else
-        output.light.rgb = tree_scaled.xyz + L_hemi_color.xyz * saturate(0.75f + 0.25f * normal.y) * tree_scaled.w;
-#endif
+        bool is_dynamic = surface_option(SURFACE_OPTION_DYNAMIC);
+        output.light.rgb = (is_dynamic ? L_ambient.xyz : tree_scaled.xyz) + L_hemi_color.xyz * saturate(0.75f + 0.25f * normal.y) * tree_scaled.w * (is_dynamic ? 0.5f : 1.0f);
         output.tint.r = baked * tree_sun.x + tree_sun.y;
     } else if (kind & SCENE_MATERIAL_VERTEX_LIT) {
-#ifdef USE_SURFACE_DYNAMIC
-        output.light.rgb = r1_v_hemi(normal) * baked + L_ambient.xyz;
-#else
-        output.light.rgb = DecodeU8x4(vertex.X).xyz + r1_v_hemi(normal) * baked + L_ambient.xyz;
-#endif
+        output.light.rgb = (surface_option(SURFACE_OPTION_DYNAMIC) ? 0.0f : DecodeU8x4(vertex.X).xyz) + r1_v_hemi(normal) * baked + L_ambient.xyz;
         output.tint.r = DecodeU8x4(vertex.C).y;
         output.tint.g = 1.0f + baked;
     } else {
@@ -397,11 +384,7 @@ surface_vertex vs_main(PULL_INPUT)
 #endif
 
 #if SURFACE_LIGHT(FEATURE_SET) == SurfaceLight_Vertex
-#ifdef USE_SURFACE_DYNAMIC
-    output.light.rgb = r1_v_hemi(normal) * DecodeU8x4(vertex.C).x + L_ambient.xyz;
-#else
-    output.light.rgb = DecodeU8x4(vertex.X).xyz + r1_v_hemi(normal) * DecodeU8x4(vertex.C).x + L_ambient.xyz;
-#endif
+    output.light.rgb = (surface_option(SURFACE_OPTION_DYNAMIC) ? 0.0f : DecodeU8x4(vertex.X).xyz) + r1_v_hemi(normal) * DecodeU8x4(vertex.C).x + L_ambient.xyz;
 #if (FEATURE_SET) & SurfaceMask_Bump
     output.sun = L_sun_color.xyz;
 #else
@@ -412,13 +395,10 @@ surface_vertex vs_main(PULL_INPUT)
 #elif SURFACE_LIGHT(FEATURE_SET) == SurfaceLight_Tree
     float baked = DecodeU8x4(vertex.C).x;
     float4 scaled = tree_scale * baked + tree_bias;
-#ifdef USE_SURFACE_DYNAMIC
     // High lighting quality takes no baked lamp here either: a truck by a baked fire stayed lit by it at night while
     // the ground around it was not
-    output.light.rgb = L_ambient.xyz + L_hemi_color.xyz * saturate(0.75f + 0.25f * normal.y) * scaled.w * 0.5f;
-#else
-    output.light.rgb = scaled.xyz + L_hemi_color.xyz * saturate(0.75f + 0.25f * normal.y) * scaled.w;
-#endif
+    bool is_dynamic = surface_option(SURFACE_OPTION_DYNAMIC);
+    output.light.rgb = (is_dynamic ? L_ambient.xyz : scaled.xyz) + L_hemi_color.xyz * saturate(0.75f + 0.25f * normal.y) * scaled.w * (is_dynamic ? 0.5f : 1.0f);
 #if (FEATURE_SET) & SurfaceMask_Bump
     output.sun = L_sun_color.xyz;
 #elif defined(SURFACE_OLD_LEAF)

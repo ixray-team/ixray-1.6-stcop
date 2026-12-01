@@ -42,6 +42,7 @@ struct Texture;
 struct Descriptor;
 struct TextureDesc;
 struct TextureSubresourceUploadDesc;
+struct TextureRegionDesc;
 struct AccessLayoutStage;
 } // namespace nri
 
@@ -50,8 +51,7 @@ struct RHITextureDesc;
 struct RHISubResource;
 
 // A texture the renderer makes, fills, views and destroys through NRI. Once filled it is read by shaders for the rest of
-// its life; it is destroyed once the GPU has run the frame that let it go. The old backend draws it through a surface that
-// adopts its native texture
+// its life; it is destroyed once the GPU has run the frame that let it go. The engine names it by a surface
 class GpuResource
 {
 public:
@@ -69,19 +69,27 @@ public:
 	// Levels: every subresource, the mips of a layer after those of the one before. D3D11 fills a texture made off the
 	// primary thread at the primary's next Ready
 	bool Create(const nri::TextureDesc& Desc, const nri::TextureSubresourceUploadDesc* Levels, bool IsCubeMap, const char* Name);
-	// The renderer's own small uncompressed textures, as the old backend described them
+	// The renderer's own small uncompressed textures; no levels: not filled
 	bool Create(const RHITextureDesc& Desc, const RHISubResource* Levels, const char* Name);
 	// A DDS file, without the mips the texture quality leaves out; Bytes: what was uploaded
 	bool Load(const char* Name, u32& Bytes);
+	// A rectangle of an uncompressed texture's first level, in the order of the commands recorded
+	bool Update(u32 X, u32 Y, u32 Width, u32 Height, const void* Data, u32 RowPitch);
+	// A level of a layer as a compute pass writes it; the caller retires it
+	nri::Descriptor* StorageView(u32 Mip, u32 Layer) const;
 	// A texture filled elsewhere and left read by shaders
 	void Take(nri::Texture& Made);
 	void Reset();
 	// Filled; on the primary thread a fill that waits is done now
 	bool Ready();
-	// The surface the old backend draws it through, a new reference
-	IRHISurface* Adopt() const;
+	// The surface the engine names it by, a new reference
+	IRHISurface* Adopt();
+	// A surface that keeps the texture; nothing is left here
+	IRHISurface* Give();
 
 	static nri::AccessLayoutStage ReadState();
+	// Of the process, as the system counts it; left alone where the device cannot tell
+	static void VideoMemory(u64& Used, u64& Budget);
 
 	nri::Texture* Texture = nullptr;
 	nri::Descriptor* View = nullptr;
@@ -91,9 +99,12 @@ public:
 private:
 	struct Waiting;
 
+	RHITextureDesc Describe() const;
 	bool MakeView();
 	bool Fill(const nri::TextureSubresourceUploadDesc* Levels);
-	bool Record(const nri::TextureSubresourceUploadDesc* Levels);
+	bool Record(const nri::TextureSubresourceUploadDesc* Levels, const nri::TextureRegionDesc* Only = nullptr);
 
+	// Lets go of the view with the texture
+	IRHISurface* Named = nullptr;
 	std::atomic<Waiting*> Late = nullptr;
 };

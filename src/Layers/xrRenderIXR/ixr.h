@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ShaderSettings.h"
 #include "r__dsgraph_structure.h"
 
 #include "PSLibrary.h"
@@ -28,9 +29,11 @@ class CGlowManager;
 #include "SkinningPass.h"
 #include "NriPass.h"
 #include "DynamicGeometry.h"
+#include "DrawRecorder.h"
 #include "FramePacer.h"
 #include "ViewRecorder.h"
 #include "GpuScene.h"
+#include "ShaderWarmup.h"
 #include "LampSelection.h"
 #include <atomic>
 
@@ -247,17 +250,10 @@ public:
 	// Local lights of a frame whose level is drawn forward: gathered while the frame collects, then handed to the
 	// surface shaders as one buffer
 	xr_vector<light*> SurfaceLights;
-	IRHIBuffer* SurfaceLightBuffer = nullptr;
-	IRHIShaderResourceView* SurfaceLightView = nullptr;
 	// The textures the frame's spots project, in the slots s_forward_projector0.. of the surface shaders
 	ref_texture SurfaceProjectorDefault;
 	xr_vector<CTexture*> SurfaceProjectors;
-	// The empty light list the tiles' pass reads beside the decals (CreateForwardLists)
-	IRHIBuffer* ForwardLightBuffer = nullptr;
-	IRHIShaderResourceView* ForwardLightView = nullptr;
-	IRHIBuffer* ForwardDecalBuffer = nullptr;
-	IRHIShaderResourceView* ForwardDecalView = nullptr;
-	// The same records as NRI reads them, for the frame
+	// The frame's decals, as NRI reads them
 	nri::Descriptor* ForwardDecalRecords = nullptr;
 	u32 ForwardDecals = 0;
 	// The frame's local lights in view space, in the order of the surface lights' records: what the tiles of the
@@ -266,9 +262,8 @@ public:
 	u32 TiledLights = 0;
 	// The decals' textures: a layer of one array per slot of the wallmark engine, see FillDecalLayer
 	static constexpr u32 DecalLayers = 64;
-	IRHISurface* DecalArray = nullptr;
-	IRHIShaderResourceView* DecalArrayView = nullptr;
-	IRHIRenderTargetView* DecalLayerTarget[DecalLayers] = {};
+	ref_texture DecalArray;
+	ref_cs DecalShader;
 	shared_str DecalLayerTexture[DecalLayers];
 	void UploadSurfaceLights(GfxCmdList& Cmd);
 	void CreateForwardLists();
@@ -311,6 +306,7 @@ public:
 	void RenderForwardOcclusion(GfxCmdList& Cmd);
 	void RenderSkyBehind(GfxCmdList& Cmd);
 	void EndForwardMsaa(GfxCmdList& Cmd);
+	void RenderForwardDistortion(GfxCmdList& Cmd);
 	void CopyForwardLensScene(GfxCmdList& Cmd);
 	class CROS_impl* ViewerLightTrack() const;
 	int GetSunShadowCacheMode() const;
@@ -525,19 +521,19 @@ public:
 
 	IRHISurface* texture_load(const char*	fname, u32& msize, bool bStaging = false);
 
-	HRESULT							shader_compile			(
-		const char*							name,
-		u32 const* pSrcData,
-		u32 SrcDataLen,
-		const char*                          pFunctionName,
-		const char*                          pTarget,
-		u32 Flags,
-		void*&							result,
-		const ShaderExternalMap&		Defines);
+	// The device's shader of a stage, by the kind its extension names (".vs.hlsl"); false: its code does not compile
+	bool MakeStage(xr_resource_uniq& Stage, const char* Source, const char* Extension, const ShaderExternalMap& Defines);
+	// What names the code of a stage: its text and those of the defines it reads
+	u64 ShaderKey(const char* Source, const char* Extension, const ShaderExternalMap& Relevant) const;
+	// The name of a stage under the settings there are now
+	xr_string GetShaderLabel(const char* Source, const char* Extension, const ShaderExternalMap& Defines) const;
+	void ReleaseMadeShaders();
+	// The code of a stage under the thread's settings made ready in the archive
+	bool WarmStage(char Stage, const char* Source, const ShaderExternalMap& Defines);
+	bool HasStage(char Stage, const char* Source);
+	bool CompileShaders() override;
 	// The code of a stage the resource manager has no kind for (a mesh stage), compiled as it is asked for; null: it failed
-	RHIBlob*						CompileStage			(const char* Name, const char* Extension, const char* Target);
-	void							SetShaderCacheBypass	(bool bypass);
-	bool							ShaderCacheBypassed		() const { return m_shaderCacheBypass; }
+	bool CompileStage(const char* Name, const char* Extension, const char* Target, xr_vector<u8>& Code);
 
 	struct PuddleBase 
 	{
@@ -664,20 +660,47 @@ public:
 	virtual ~CRender											() override;
 
 	ShaderExternalMap				GetShaderDefines			(const ShaderExternalMap& Defines) const;
-	xr_string						getShaderParams				(const ShaderExternalMap& Defines) const;
-	xr_string						getShaderParamsDebug		(const ShaderExternalMap& Defines) const;
+	// What the shaders there are were compiled for, and what the settings ask for
+	ShaderSettings GetShaderSettings() const;
+	ShaderSettings WantedShaderSettings() const;
 
 	bool							NeedMotionVectors			() const;
 	bool HasReflectionCube() const;
 	bool							MotionVectorsDisabled		() const;
-	void							SyncMotionVectors			();
 	void							SyncDof						();
 	// Writes the renderer's variables from the effective video settings when they change
 	void ApplyVideoSettings();
 	void RegisterVideoSettingsSupport(bool IsRegistered);
 	u32 VideoSettingsApplied = u32(-1);
 	void SyncShadingQuality();
-	u64 ShaderKeyApplied = 0;
+	// What the shaders there are were compiled for
+	ShaderSettings ShadersApplied;
+	u64 MaterialKeyApplied = 0;
+	// The shaders' files are read again before the next frame is collected
+	bool IsShaderReload = false;
+	u32 CubeQualityApplied = 0;
+	// A restart and a level load take the settings at once
+	bool IsSettingsForced = true;
+	bool IsIdleWarmed = false;
+	ShaderSettings SettingsWarming;
+	u32 SettingsWarmed = u32(-1);
+	ShaderWarmup SettingsWarmup;
+	xr_vector<std::pair<ref_shader, ref_shader>> MaterialsAhead;
+	ShaderWarmup IdleWarmup;
+	CTimer SettingsTimer;
+	u64 MaterialKey() const;
+	bool IsSettingsReady();
+	bool ApplyTargetOptions();
+	void RemakeTargets();
+	u32 SceneKeyApplied = 0;
+	u32 SceneKey() const;
+	void BuildScene();
+	void RemakeScene();
+	// HasWindows: and the sliding windows of the progressive meshes, which the level keeps
+	void LoadLevelGeometry(bool HasWindows);
+	void MakeTargets();
+	void ReleaseTargets();
+	void WarmOtherSettings();
 
 	// What the renderer made for its features
 	bool HasUpscaler = false;
@@ -740,7 +763,6 @@ private:
 public:
 
 private:
-	bool							m_shaderCacheBypass = false;
 
 protected:
 	virtual void					ScreenshotImpl				(ScreenshotMode mode, const char* name, CMemoryWriter* memory_writer) override;

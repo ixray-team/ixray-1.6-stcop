@@ -272,7 +272,7 @@ void CUITextureViewer::DrawCanvas(const ImVec2& Size)
 		DrawChecker(DrawList, VisibleMin, VisibleMax);
 	}
 
-	DrawList->AddImage((ImTextureID)Texture->get_SRView()->GetRawSRV(), ImageMin, ImageMax);
+	DrawList->AddImage((ImTextureID)Texture->GetImage(), ImageMin, ImageMax);
 
 	// Denser lines would hide the pixels
 	if (ShowPixelGrid && Zoom >= PixelGridMinZoom && VisibleMin.x < VisibleMax.x && VisibleMin.y < VisibleMax.y)

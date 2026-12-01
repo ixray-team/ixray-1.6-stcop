@@ -4,6 +4,7 @@
 
 #include "stdafx.h"
 #include "EngineAPI.h"
+#include "Render.h"
 #include "../xrCore/Collision/xrCDB.h"
 #include "../xrCore/IniCache.h"
 
@@ -52,6 +53,14 @@ void CEngineAPI::InitializeNotDedicated()
 	{
 		Msg("! Failed to load %s", r4_name);
 		R_CHK(GetLastError());
+	}
+
+	// The archive a build is shipped with: no window, no device, no game
+	if (strstr(Core.Params, "-compile_shaders"))
+	{
+		const bool IsMade = Render->CompileShaders();
+		xrLogger::FlushLog();
+		std::_Exit(IsMade ? 0 : 1);
 	}
 }
 
@@ -219,7 +228,7 @@ void CEngineAPI::CreateRendererList()
 
 ERHI_API_LAYER CEngineAPI::GetAPI()
 {
-	return GRHI && GRHI->DevicePtr ? GRHI->APILevel : (ERHI_API_LAYER)g_graphicsAPI;
+	return GRHI && GRHI->IsCreated() ? GRHI->APILevel : (ERHI_API_LAYER)g_graphicsAPI;
 }
 
 thread_local int SkinningMode = -1;

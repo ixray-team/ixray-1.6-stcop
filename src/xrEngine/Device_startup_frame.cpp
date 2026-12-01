@@ -41,7 +41,7 @@ void CRenderDevice::SetStartupStatus(int Progress, const char* Status)
 	}
 	// <<< UX-PROGRESS
 
-	if (DevicePtr != nullptr && GRHI != nullptr && GRHI->DevicePtr != nullptr)
+	if (DevicePtr != nullptr && GRHI != nullptr && GRHI->IsCreated())
 	{
 		DevicePtr->DrawStartupFrame();
 	}
@@ -53,7 +53,7 @@ void CRenderDevice::SetStartupStatus(int Progress, const char* Status)
 
 void CRenderDevice::UpdateStartupFrame()
 {
-	if (DevicePtr != nullptr && GRHI != nullptr && GRHI->DevicePtr != nullptr)
+	if (DevicePtr != nullptr && GRHI != nullptr && GRHI->IsCreated())
 	{
 		DevicePtr->DrawStartupFrame();
 	}
@@ -65,7 +65,7 @@ void CRenderDevice::UpdateStartupFrame()
 
 void CRenderDevice::PumpStartupFrames(u32 FrameCount)
 {
-	if (DevicePtr == nullptr || GRHI == nullptr || GRHI->DevicePtr == nullptr)
+	if (DevicePtr == nullptr || GRHI == nullptr || !GRHI->IsCreated())
 	{
 		SDL_PumpEvents();
 		return;
@@ -164,7 +164,7 @@ void CRenderDevice::StartupFrameWaitTask(std::function<void()> TaskFunc, int Tar
 			EachFrame();
 		}
 
-		if (DevicePtr != nullptr && GRHI != nullptr && GRHI->DevicePtr != nullptr)
+		if (DevicePtr != nullptr && GRHI != nullptr && GRHI->IsCreated())
 		{
 			DevicePtr->DrawStartupFrame(DevicePtr->IsEditorMode());
 		}
@@ -184,6 +184,9 @@ void CRenderDevice::StartupFrameWaitTask(std::function<void()> TaskFunc, int Tar
 	Future.get();
 	SDL_PumpEvents();
 }
+
+// What a frame of the screen copies over the black
+using StartupPieces = xr_vector<NriPixels::Piece>;
 
 struct StartupCanvas
 {
@@ -355,7 +358,7 @@ static void BilinearScale(const u32* Src, u32 SrcW, u32 SrcH, u32* Dst, u32 DstW
 	}
 }
 
-static void DrawAnimatedStartupLogo(IRHISurface* Target, u32 Size, u32 PosX, u32 PosY)
+static void DrawAnimatedStartupLogo(StartupPieces& Pieces, IRHISurface* Target, u32 Size, u32 PosX, u32 PosY)
 {
 	if (Size == 0 || PosX + Size > Target->GetWidth() || PosY + Size > Target->GetHeight())
 	{
@@ -401,19 +404,10 @@ static void DrawAnimatedStartupLogo(IRHISurface* Target, u32 Size, u32 PosX, u32
 	s_ScaledLogoPixels.resize(Size * Size);
 	BilinearScale(s_MasterLogoPixels.data(), s_MasterLogoSize, s_MasterLogoSize, s_ScaledLogoPixels.data(), Size, Size);
 
-	RHISubResource SubResource{};
-	SubResource.Data = s_ScaledLogoPixels.data();
-	SubResource.DataSize = Size * Size * 4;
-	SubResource.Width = Size;
-	SubResource.Height = Size;
-	SubResource.RowPitch = Size * 4;
-	SubResource.TextureFormat = Format;
-
-	const RHIBox Box = {PosX, PosY, 0, PosX + Size, PosY + Size, 1};
-	Target->UpdateData(0, 0, &SubResource, Box);
+	Pieces.push_back({ s_ScaledLogoPixels.data(), PosX, PosY, Size, Size });
 }
 
-static void CopyStartupSvg(IRHISurface* Target, const char* Svg, u32 Size, u32 PosX, u32 PosY)
+static void CopyStartupSvg(StartupPieces& Pieces, IRHISurface* Target, const char* Svg, u32 Size, u32 PosX, u32 PosY)
 {
 	if (Size == 0 || PosX + Size > Target->GetWidth() || PosY + Size > Target->GetHeight())
 	{
@@ -425,19 +419,10 @@ static void CopyStartupSvg(IRHISurface* Target, const char* Svg, u32 Size, u32 P
 
 	const xr_vector<u32>& Pixels = GetCachedSvgBitmap(Svg, Size, IsRGBA);
 
-	RHISubResource SubResource{};
-	SubResource.Data = const_cast<u32*>(Pixels.data());
-	SubResource.DataSize = Size * Size * 4;
-	SubResource.Width = Size;
-	SubResource.Height = Size;
-	SubResource.RowPitch = Size * 4;
-	SubResource.TextureFormat = Format;
-
-	const RHIBox Box = {PosX, PosY, 0, PosX + Size, PosY + Size, 1};
-	Target->UpdateData(0, 0, &SubResource, Box);
+	Pieces.push_back({ Pixels.data(), PosX, PosY, Size, Size });
 }
 
-static void RenderInfoBox(IRHISurface* Target, u32 Width, u32 Height, u32 PosX, u32 PosY, float Dpi, bool IsRGBA, int Progress, const char* Status)
+static void RenderInfoBox(StartupPieces& Pieces, u32 Width, u32 Height, u32 PosX, u32 PosY, float Dpi, bool IsRGBA, int Progress, const char* Status)
 {
 	static xr_vector<u32> s_CachedInfoBoxPixels;
 	static u32 s_CachedW = 0;
@@ -517,26 +502,17 @@ static void RenderInfoBox(IRHISurface* Target, u32 Width, u32 Height, u32 PosX, 
 		s_CachedInfoBoxPixels = std::move(Canvas.Pixels);
 	}
 
-	RHISubResource SubResource{};
-	SubResource.Data = s_CachedInfoBoxPixels.data();
-	SubResource.DataSize = s_CachedInfoBoxPixels.size() * 4;
-	SubResource.Width = Width;
-	SubResource.Height = Height;
-	SubResource.RowPitch = Width * 4;
-	SubResource.TextureFormat = Target->GetFormat();
-
-	const RHIBox Box = {PosX, PosY, 0, PosX + Width, PosY + Height, 1};
-	Target->UpdateData(0, 0, &SubResource, Box);
+	Pieces.push_back({ s_CachedInfoBoxPixels.data(), PosX, PosY, Width, Height });
 }
 
 void CRenderDevice::DrawStartupFrame(bool WithWindowButtons)
 {
-	if (GRHI == nullptr || GRHI->DevicePtr == nullptr)
+	if (GRHI == nullptr || !GRHI->IsCreated())
 	{
 		return;
 	}
 
-	IRHIRenderTargetView* BackBuffer = GRHI->DevicePtr->SwapChainRTV;
+	IRHIRenderTargetView* BackBuffer = GRHI->SwapChainRTV;
 	if (BackBuffer == nullptr)
 	{
 		return;
@@ -584,10 +560,7 @@ void CRenderDevice::DrawStartupFrame(bool WithWindowButtons)
 		s_DisplayedProgress = float(s_StartupProgress);
 	}
 
-	// Hardware clear of backbuffer
-	const float Black[4] = {0.f, 0.f, 0.f, 1.f};
-	GRHI->ClearTarget(BackBuffer, Black);
-
+	StartupPieces Pieces;
 	const u32 Width = Target->GetWidth();
 	const u32 Height = Target->GetHeight();
 
@@ -623,7 +596,7 @@ void CRenderDevice::DrawStartupFrame(bool WithWindowButtons)
 	const u32 LogoY = (LogoCenterY >= LogoSize / 2) ? (LogoCenterY - LogoSize / 2) : 0;
 
 	// 1. Draw animated SVG logo (centered around stable anchor)
-	DrawAnimatedStartupLogo(Target, LogoSize, LogoX, LogoY);
+	DrawAnimatedStartupLogo(Pieces, Target, LogoSize, LogoX, LogoY);
 
 	// 2. Draw info box below logo (status text, progress bar, percentage) at strictly fixed position
 	const u32 InfoBoxW = std::min(Width, u32(480.0f * Dpi));
@@ -633,7 +606,7 @@ void CRenderDevice::DrawStartupFrame(bool WithWindowButtons)
 	if (InfoBoxW > 0 && InfoBoxH > 0 && InfoBoxY + InfoBoxH <= Height)
 	{
 		const int DisplayedIntProgress = int(std::round(s_DisplayedProgress));
-		RenderInfoBox(Target, InfoBoxW, InfoBoxH, InfoBoxX, InfoBoxY, Dpi, IsRGBA, DisplayedIntProgress, s_StartupStatus.c_str());
+		RenderInfoBox(Pieces, InfoBoxW, InfoBoxH, InfoBoxX, InfoBoxY, Dpi, IsRGBA, DisplayedIntProgress, s_StartupStatus.c_str());
 	}
 
 	// 3. Optional window control buttons (minimize, maximize, close)
@@ -647,10 +620,11 @@ void CRenderDevice::DrawStartupFrame(bool WithWindowButtons)
 		for (u32 Idx = 0; Idx < 3; ++Idx)
 		{
 			const u32 ButtonX = Width - ButtonW * (3 - Idx);
-			CopyStartupSvg(Target, Icons[Idx], IconSize, ButtonX + (ButtonW - IconSize) / 2, (ButtonH - IconSize) / 2);
+			CopyStartupSvg(Pieces, Target, Icons[Idx], IconSize, ButtonX + (ButtonW - IconSize) / 2, (ButtonH - IconSize) / 2);
 		}
 	}
 
+	NriPixels::Show(BackBuffer, Pieces.data(), u32(Pieces.size()));
 	GRHI->Present();
 
 	// Process window events to keep the application responsive

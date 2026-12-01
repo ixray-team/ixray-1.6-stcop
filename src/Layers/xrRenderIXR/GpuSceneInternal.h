@@ -179,7 +179,7 @@ struct CullBlocks
 extern nri::DescriptorPool* OwnPool;
 
 // A cull and its two indirect draws kept for RecordView: its view block, where it draws and with what. PrepareViews
-// streams the blocks and wraps the target, one wrapper for the batches of a target in a row (Texture null for the rest)
+// streams the blocks
 struct DepthBatch
 {
 	Hlsl::SceneView Block;
@@ -189,7 +189,6 @@ struct DepthBatch
 	RHIViewport Drawn;
 	nri::Pipeline* Opaque;
 	nri::Pipeline* Alpha;
-	nri::Texture* Texture;
 	nri::Descriptor* SliceView;
 };
 
@@ -443,19 +442,28 @@ extern ref_shader CardSource;
 extern ref_pass CardPasses[2];
 extern bool CardsBound; // a card the scene draws has a map bound as it is: both passes are made with SCENE_BUCKETS_BOUND
 extern xr_hash_map<CTexture*, u32> AlphaSlices;
+// What cuts out a moving caster and has no slice yet, the textures the array had no room for, which cast whole, and those
+// held for their slices. Casters are met on any thread
+extern xrCriticalSection AlphaGuard;
+extern xr_vector<ref_texture> AlphaWanted;
+extern xr_vector<ref_texture> AlphaHeld;
+extern xr_hash_set<CTexture*> AlphaSolid;
+// Slices for what was asked for since
+void JoinAlphas();
+// A spare slice of the array filled from a texture's place in the buckets; false: there is none left
+bool FillAlpha(const GpuTextures::Ref& Item, u32& Slice, nri::CommandBuffer& Commands);
 extern nri::Buffer* FeedbackCopies[FeedbackFrames];
 constexpr u64 FeedbackBytes = SCENE_TEXTURE_STREAMS * sizeof(u32);
 extern nri::Descriptor* SceneTableViews[4];
 extern nri::Descriptor* ClusterIndexView;
-void BuildAlpha(const xr_vector<GpuTextures::Ref>& Refs, const xr_vector<IRHISurface*>& Wholes);
+void BuildAlpha(const xr_vector<GpuTextures::Ref>& Refs, const xr_vector<nri::Texture*>& Wholes);
 void BuildEnv(const xr_vector<CTexture*>& Cubes);
+void AddEnv(const xr_vector<CTexture*>& Cubes);
 void CreateCards(const xr_vector<Hlsl::SceneCard>& Records);
 
 struct GrassSet
 {
-	IRHIBuffer* Source = nullptr; // the old backend uploads the instances
-	nri::Buffer* Items = nullptr;
-	Tracked Args, Visible;
+	Tracked Items, Args, Visible;
 	nri::Descriptor* Views[4] = {}; // instances; arguments and visible list written; visible list read
 	// A frame its own: the GPU may run a frame's cull after the next frame has named its runs
 	nri::DescriptorSet* Sets[FrameCount] = {};
@@ -477,7 +485,7 @@ extern nri::Descriptor* GrassRunViews[FrameCount];
 extern u32 GrassRunCapacity;
 extern u32 GrassRunFrame;
 void ReleaseGrass(GrassSet& Set);
-nri::Descriptor* MakeSliceView(nri::Texture* Texture, u32 Slice);
+nri::Descriptor* SliceView(IRHIDepthStencilView& Target, u32 Slice);
 extern nri::PipelineLayout* GrassLayout;
 extern nri::Pipeline* GrassCullPipeline;
 extern nri::DescriptorPool* GrassPool;
@@ -491,7 +499,7 @@ nri::Descriptor* ForwardLightsView(); // the local lights of the frame (CRender:
 extern nri::Descriptor* VertexPageViews[PageSlots];
 extern nri::Buffer* IndexPageBuffers[PageSlots];
 extern nri::Descriptor* IndexPageViews[PageSlots];
-extern IRHIBuffer* PageSources[PageSlots];
+extern nri::Buffer* PageSources[PageSlots];
 extern nri::DescriptorPool* GrassDrawPool;
 extern ref_vs GrassVertex;
 extern ref_ps GrassPixels;
@@ -560,7 +568,6 @@ extern Hlsl::SceneGrassView GrassForwardBlock;
 extern u32 GrassForwardFrame;
 void ReleaseForward();
 extern xr_vector<nri::Descriptor*> Views;
-extern xr_vector<nri::Buffer*> Borrowed;
 extern ref_vs DepthShaders[4];
 extern ref_ps AlphaPixels;
 extern ref_vs WaveShader, WaveAlphaShader;
@@ -578,10 +585,9 @@ nri::Buffer* CreateTable(const xr_vector<T>& Records, const char* Name)
 	return CreateTable(Records.data(), Records.size() * sizeof(T), sizeof(T), Name);
 }
 
-nri::Buffer* WrapBuffer(IRHIBuffer* Source, u32 Stride);
 nri::Descriptor* MakeView(nri::Buffer* Buffer, nri::BufferView Type, nri::Format Format = nri::Format::UNKNOWN, u32 Stride = 0);
 nri::PipelineLayout* CreateLayout(nri::StageBits Stages, const nri::DescriptorRangeDesc* Ranges, u32 RangeCount, u32 Anisotropy = 1);
-nri::ShaderDesc ShaderCode(RHIObject* Shader, nri::StageBits Stage);
+nri::ShaderDesc ShaderCode(const StageCode* Code, nri::StageBits Stage);
 void SetBlocks(nri::CommandBuffer& Commands, u32 View = ViewOffset);
 void Move(nri::CommandBuffer& Commands, Tracked& Item, nri::AccessBits Access, nri::StageBits Stages);
 void WrapPages();

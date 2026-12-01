@@ -90,6 +90,15 @@ ENGINE_API void RenderPresetApply()
 	psDeviceFlags.set(rsR4, true);
 }
 
+ENGINE_API void RenderPresetRestart()
+{
+	const RenderFeatures Kept = g_RenderFeatures;
+	RenderPresetApply();
+	g_RenderFeatures.SunShadows = Kept.SunShadows;
+	g_RenderFeatures.LampShadows = Kept.LampShadows;
+	g_RenderFeatures.SpriteGlows = Kept.SpriteGlows;
+}
+
 ENGINE_API void RenderPresetLockActive()
 {
 	RenderPresetApply();

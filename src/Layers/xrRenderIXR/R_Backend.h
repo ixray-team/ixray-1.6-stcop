@@ -5,8 +5,7 @@
 #include "r_constants.h"
 #include "ShaderConstants.h"
 #include "GeometryHeap.h"
-#include "../../xrRHI/RHIEnums.h"
-#include "../../xrRHI/RHITopologyUtils.h"
+#include "../../Include/xrRender/RHI/RHITopologyUtils.h"
 
 #include "FVF.h"
 
@@ -34,25 +33,18 @@ class RENDER_API GfxCmdList
 public:
 	enum MaxTextures
 	{
-		mtMaxPixelShaderTextures = u32(ERHI_MAX_TEXTURE::PixelShaderTextures),
-		mtMaxComputeShaderTextures = u32(ERHI_MAX_TEXTURE::ComputeShaderTextures),
+		mtMaxPixelShaderTextures = 64,
+		mtMaxComputeShaderTextures = 64,
 	};
 
 public:
 	static constexpr u32 IotaSize = 65536;
-	IRHIBuffer* IotaVB = nullptr;
 	GeometryHeap* Heap = nullptr;
 
 	CShaderConstants				Constants;
 
 	ERHI_PRIMITIVE_TOPOLOGY			m_PrimitiveTopology;
-	RHIObject*				m_pInputLayout;
-	u32 dummy0; //	Padding to avoid warning
-	u32 dummy1; //	Padding to avoid warning
-	u32 dummy2; //	Padding to avoid warning
 private:
-	IRHIBuffer* ib;
-	RHIObject* PulledLayout = nullptr;
 	EGeomSource GeomSource = EGeomSource::Static;
 	u32 GeomPage = 0;
 	u32 SourceBase = 0;
@@ -65,9 +57,7 @@ private:
 	RHIRasterizerDesc				Raster = {};
 	RHIDepthStencilDesc				Depth = {};
 	RHIBlendDesc					Blend = {};
-	void*							States[3] = {};
 	u32								StencilRef = 0;
-	bool							StatesDirty = true;
 	bool							ScissorOverride = false;
 	bool							FillOverride = false;
 	ERHI_FILL_MODE					FillOverrideMode = RHI_FILL_SOLID;
@@ -83,7 +73,7 @@ private:
 	bool							HasPendingTextures = false;
 	CMatrix*						matrices	[8	];	// matrices are supported only for FFP
 
-	// Cached Device.IsEditorMode(); enables editor-only per-pass state (texture matrices).
+	// Cached Device.IsEditorMode(): the editors alone draw visuals one by one, and they have per-pass texture matrices
 	bool							EditorMode = false;
 
 public:
@@ -114,12 +104,11 @@ public:
 	ICF	const Fmatrix&				GetWorldViewProject	() const								{ return WorldViewProject; }
 
 		void						SetRenderTargets	(std::initializer_list<IRHIRenderTargetView*> Targets, IRHIDepthStencilView* Depth);
-	ICF	void						SetRenderTarget		(IRHIRenderTargetView* View, u32 Index = 0, bool Force = false)	{ GRHI->SetRenderTargetView(View, Index, Force); }
-	ICF	IRHIRenderTargetView*		GetRenderTarget		(u32 Index = 0) const					{ return GRHI->GetRenderTargetView(Index); }
-	ICF	void						SetDepthStencil		(IRHIDepthStencilView* View, bool Force = false)	{ GRHI->SetDepthStencilView(View, Force); }
-	ICF	IRHIDepthStencilView*		GetDepthStencil		() const								{ return GRHI->GetDepthStencilView(); }
-	ICF	void						ApplyRenderTargets	()										{ GRHI->ApplyRenderTargetChange(); }
-	ICF	void						SetViewport			(RHIViewport& Viewport)					{ LastViewport = Viewport; GRHI->SetViewport(Viewport); }
+	ICF	void						SetRenderTarget		(IRHIRenderTargetView* View, u32 Index = 0)	{ TargetViews[Index] = View; }
+	ICF	IRHIRenderTargetView*		GetRenderTarget		(u32 Index = 0) const					{ return TargetViews[Index]; }
+	ICF	void						SetDepthStencil		(IRHIDepthStencilView* View)			{ DepthView = View; }
+	ICF	IRHIDepthStencilView*		GetDepthStencil		() const								{ return DepthView; }
+	ICF	void						SetViewport			(RHIViewport& Viewport)					{ LastViewport = Viewport; }
 		void						ClearTarget			(IRHIRenderTargetView* Target, ERTColor Color = ERTColor::Transparent);
 		void						ClearTarget			(IRHIRenderTargetView* Target, const float* Color);
 		void						ClearDepthStencil	(IRHIDepthStencilView* View, ERHI_CLEAR_TARGET Flags, float Depth, u8 Stencil);
@@ -146,41 +135,22 @@ public:
 	ICF	void						SetStates			(GfxPipelineState* _state);
 	ICF	void						SetStates			(ref_state& _state)					{ SetStates(_state->state);	}
 
-	ICF void						SetShader			(RHIObject* Shader, ERHI_SHADER_TYPE Type)	{ Shaders[u32(Type)] = Shader; GRHI->SetShader(Shader, Type); }
-	ICF void						SetPS				(const ref_ps& _ps)					{ SetShader(_ps->ps, ERHI_SHADER_TYPE::PS); }
-	ICF void						SetGS				(const ref_gs& _gs)					{ SetShader(_gs->gs, ERHI_SHADER_TYPE::GS); }
-	ICF void						SetHS				(const ref_hs& _hs)					{ SetShader(_hs->sh, ERHI_SHADER_TYPE::HS); }
-	ICF void						SetDS				(const ref_ds& _ds)					{ SetShader(_ds->sh, ERHI_SHADER_TYPE::DS); }
-
-	ICF void						SetVS				(ref_vs& _vs);
-	ICF void						SetVS				(SVS* _vs);
 	// Vertex shader of the current pass (resources a visual binds itself, e.g. instance buffers)
 	ICF SVS*						GetVS				() const								{ return CurrentVS; }
-		// Raw views bypass set_Textures, so the slot is forgotten and rebound by the next texture list
-		void						SetResource			(ERHI_SHADER_TYPE Stage, u32 Slot, IRHIShaderResourceView* View);
-		// The same, and what a dynamic draw through NRI reads there: the surface of the view, or a view NRI made of
-		// the same data
-		void						SetResource			(ERHI_SHADER_TYPE Stage, u32 Slot, IRHIShaderResourceView* View, IRHISurface* Surface);
-		void						SetResource			(ERHI_SHADER_TYPE Stage, u32 Slot, IRHIShaderResourceView* View, nri::Descriptor* NriView);
+		// Bound by hand past SetTextures: the surface of a target, or a view NRI made. With neither the slot is let go
+		void						SetResource			(ERHI_SHADER_TYPE Stage, u32 Slot);
+		void						SetResource			(ERHI_SHADER_TYPE Stage, u32 Slot, IRHISurface* Surface);
+		void						SetResource			(ERHI_SHADER_TYPE Stage, u32 Slot, nri::Descriptor* View);
 		// A texture's view: the one NRI made of it, else its surface
 		void						SetTexture			(ERHI_SHADER_TYPE Stage, u32 Slot, CTexture* Texture);
-		void						SetIndices			(IRHIBuffer* _ib);
-		// Something else drew on the context: the index buffer and the input layout are bound again
-		void						RestoreInput		();
-		// A run of NRI draws was replayed under a draw or dispatch already set up: its shaders, viewport and scissor
-		// are bound again
-		void						RestoreAfterRun		();
-		// NRI left its shaders on the context: none is bound. Forget: none is bound again after a run either
-		void						UnbindShaders		(bool Forget);
-	ICF	void						FlushRun			()										{ if (FlushNriRun()) RestoreAfterRun(); }
 	ICF void						SetGeometry		(SGeometry* _geom);
 	ICF void						SetGeometry		(ref_geom& _geom)					{	SetGeometry(_geom ? &*_geom : nullptr);		}
 	ICF void						SetSourceBase		(u32 Base)								{ SourceBase = Base; }
-	ICF	RHIRasterizerDesc&			EditRaster			()										{ StatesDirty = true; States[0] = nullptr; return Raster; }
-	ICF	RHIDepthStencilDesc&		EditDepth			()										{ StatesDirty = true; States[1] = nullptr; return Depth; }
-	ICF	RHIBlendDesc&				EditBlend			()										{ StatesDirty = true; States[2] = nullptr; return Blend; }
+	ICF	RHIRasterizerDesc&			EditRaster			()										{ return Raster; }
+	ICF	RHIDepthStencilDesc&		EditDepth			()										{ return Depth; }
+	ICF	RHIBlendDesc&				EditBlend			()										{ return Blend; }
 		void						SetStencil			(u32 Enable, u32 Func = D3DCMP_ALWAYS, u32 Ref = 0x00, u32 Mask = 0x00, u32 WriteMask = 0x00, u32 Fail = D3DSTENCILOP_KEEP, u32 Pass = D3DSTENCILOP_KEEP, u32 ZFail = D3DSTENCILOP_KEEP);
-	ICF	void						SetStencilRef		(u32 Ref)								{ StatesDirty |= StencilRef != Ref; StencilRef = Ref; }
+	ICF	void						SetStencilRef		(u32 Ref)								{ StencilRef = Ref; }
 	ICF	void						SetDepthEnable		(u32 Enable)							{ if (Depth.DepthEnable != !!Enable) EditDepth().DepthEnable = !!Enable; }
 	ICF	void						SetDepthFunc		(u32 Func)								{ if (Depth.DepthFunc != ERHI_COMPARISON(Func)) EditDepth().DepthFunc = ERHI_COMPARISON(Func); }
 	ICF	void						SetDepthWrite		(bool Write)							{ EditDepth().DepthWriteMask = Write ? RHI_DEPTH_WRITE_MASK_ALL : RHI_DEPTH_WRITE_MASK_ZERO; }
@@ -211,8 +181,8 @@ public:
 
 	ICF	void						Draw				(ERHI_PRIMITIVE_TOPOLOGY Topology, u32 VertexCount, u32 StartVertex);
 	ICF	void						DrawIndexed			(ERHI_PRIMITIVE_TOPOLOGY Topology, u32 IndexCount, u32 StartIndex, u32 BaseVertex);
-	ICF	void						DrawInstanced		(ERHI_PRIMITIVE_TOPOLOGY Topology, u32 VertexCount, u32 InstanceCount, u32 StartVertex, u32 StartInstance = 0);
-	ICF	void						DrawIndexedInstanced(ERHI_PRIMITIVE_TOPOLOGY Topology, u32 IndexCount, u32 InstanceCount, u32 StartIndex, u32 BaseVertex, u32 StartInstance);
+	ICF	void						DrawInstanced		(ERHI_PRIMITIVE_TOPOLOGY Topology, u32 VertexCount, u32 InstanceCount, u32 StartVertex);
+	ICF	void						DrawIndexedInstanced(ERHI_PRIMITIVE_TOPOLOGY Topology, u32 IndexCount, u32 InstanceCount, u32 StartIndex, u32 BaseVertex);
 
 	// Device create / destroy / frame signaling
 	void							OnFrameBegin		();
@@ -223,12 +193,11 @@ public:
 	GfxCmdList()						{	Invalidate(); };
 
 private:
-	void	ApplyVertexLayout();
-	void	CreatePulledLayout();
-	void	FlushStates();
-	ICF bool PrepareDraw(ERHI_PRIMITIVE_TOPOLOGY Topology, u32 Count, u32 Instances, bool Indexed);
+	bool	PrepareDraw(ERHI_PRIMITIVE_TOPOLOGY Topology, u32 Count, u32 Instances);
+	void	DrawPages(ERHI_PRIMITIVE_TOPOLOGY Topology, u32 Count, u32 InstanceCount, bool IsIndexed, u32 First);
 	ICF void SetDrawBase(u32 VertexBase, u32 Flags);
 	ICF void SetPulledBase(u32 VertexBase);
+	void	TellDropped();
 	void	UpdateObject();
 	// What a compute pass bound is let go after its dispatch
 	void	UnbindComputeTextures();
@@ -240,7 +209,6 @@ private:
 
 private:
 	SVS*					CurrentVS = nullptr;
-	RHIObject*				Shaders[u32(ERHI_SHADER_TYPE::CS)] = {};
 
 	struct HandView
 	{
@@ -248,7 +216,7 @@ private:
 		nri::Descriptor* View;
 	};
 
-	void BindByHand(ERHI_SHADER_TYPE Stage, u32 Slot, IRHIShaderResourceView* View, HandView Nri);
+	void BindByHand(ERHI_SHADER_TYPE Stage, u32 Slot, HandView Nri);
 
 	// What a pass recorded through NRI needs to know about the state set here
 	SPass*					Pass = nullptr;
@@ -257,8 +225,8 @@ private:
 	u64						RawViews[2] = {};
 	RHIViewport				LastViewport;
 	Irect					LastScissor = {};
-
-	bool					m_bChangedRTorZB;
+	IRHIRenderTargetView*	TargetViews[8] = {};
+	IRHIDepthStencilView*	DepthView = nullptr;
 };
 #pragma warning(pop)
 

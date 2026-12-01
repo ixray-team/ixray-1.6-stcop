@@ -287,7 +287,7 @@ void GpuScene::Resolve(GfxCmdList& Cmd, IRHISurface* Ids, IRHISurface* Depth, IR
 	{
 		Reads[ReadCount++] = { 48, Frame.rt_LightTiles->pSurface };
 		Reads[ReadCount++] = { 52, nullptr, 0, RImplementation.ForwardDecalRecords };
-		Reads[ReadCount++] = { 53, RImplementation.DecalArray };
+		ReadTexture(Reads, ReadCount, 53, RImplementation.DecalArray._get());
 	}
 
 	if (RImplementation.o.ProceduralRainPuddles)
@@ -307,12 +307,11 @@ void GpuScene::Resolve(GfxCmdList& Cmd, IRHISurface* Ids, IRHISurface* Depth, IR
 
 	// A timer a class: what a class costs shows by name in a GPU trace and in the frame's own profile
 	static const char* const Names[] = { "ResolvePlain", "ResolveTerrain", "ResolveTree", "ResolveSteep" };
-	static const wchar_t* const WideNames[] = { L"ResolvePlain", L"ResolveTerrain", L"ResolveTree", L"ResolveSteep" };
 	static_assert(std::size(Names) == std::size(ClassShaders));
 
 	for (u32 Class = 0; Class < std::size(ClassShaders); ++Class)
 	{
-		CRHIGPUMark Mark(Names[Class], WideNames[Class]);
+		CRHIGPUMark Mark(Names[Class]);
 		Passes.Dispatch(Cmd, ClassShaders[Class]._get(), Reads, ReadCount, Written, 2, 0, 0, 0, TileCounts, Class * 3 * sizeof(u32));
 	}
 
@@ -344,7 +343,7 @@ void GpuScene::Resolve(GfxCmdList& Cmd, IRHISurface* Ids, IRHISurface* Depth, IR
 		}
 	}
 
-	CRHIGPUMark Mark("ResolveGrass", L"ResolveGrass");
+	CRHIGPUMark Mark("ResolveGrass");
 	Passes.Dispatch(Cmd, GrassShader._get(), GrassReads, GrassCount, Written, 2, 0, 0, 0, TileCounts, SCENE_SHADE_GRASS * 3 * sizeof(u32));
 }
 

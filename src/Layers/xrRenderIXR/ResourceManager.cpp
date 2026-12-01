@@ -9,6 +9,7 @@
 #include "blenders/Blender.h"
 #include "blenders/Blender_Recorder.h"
 #include "EditorSurface.h"
+#include "Blender_Model.h"
 
 //	Already defined in Texture.cpp
 void fix_texture_name(char* fn);
@@ -237,6 +238,18 @@ ref_shader CResourceManager::_cpp_Create(IBlender* B, const char* s_shader, cons
 	_ParseList			(C.L_textures,	s_textures	);
 	_ParseList			(C.L_matrices,	s_matrices	);
 
+	// The shader of a lightmapped surface on a model, which has no lightmaps: it is drawn as a model
+	CBlender_Model AsModel;
+	const CLASS_ID Worn = C.BT ? C.BT->getDescription().CLS : CLASS_ID(0);
+
+	if (!Device.IsEditorMode() && C.L_textures.size() == 1 && (Worn == B_DEFAULT || Worn == B_DEFAULT_AREF || Worn == B_LmEbB))
+	{
+		const IBlender::SurfaceAlpha Alpha = C.BT->GetSurfaceAlpha();
+		AsModel.oBlend.value = Alpha.IsBlended || Alpha.IsTested;
+		AsModel.oAREF.value = Alpha.IsBlended ? Alpha.Ref : std::max(Alpha.Ref, 16u);
+		C.BT = &AsModel;
+	}
+
 	const bool Detail = m_textures_description.GetDetailTexture(C.L_textures[0], C.detail_texture, C.detail_scaler);
 	const bool UseDetail[ShaderVariant::Count] = { Detail, Detail, false, false, true, false, false, Detail, false, Detail, Detail };
 	// The blenders whose surfaces the forward frame can draw from the scene's clusters, and the models it takes from the
@@ -374,7 +387,84 @@ ref_shader CResourceManager::Create(const char* s_shader, const char* s_textures
 	return pShader;
 }
 
-void CResourceManager::RecompileShaders()
+xr_hash_set<const xr_resource_uniq*> CResourceManager::FindStale()
+{
+	xr_vector<std::pair<const xr_resource_uniq*, StageCompileInfo>> Stages;
+	{
+		xrCriticalSectionGuard Guard(creationGuard);
+		Stages.assign(m_stage_info.begin(), m_stage_info.end());
+	}
+
+	xr_vector<u8> IsStale(Stages.size(), 0);
+	xr_parallel_for(size_t(0), Stages.size(), [&](size_t Index)
+	{
+		const auto& [Stage, Info] = Stages[Index];
+		IsStale[Index] = RImplementation.GetShaderLabel(Info.source.c_str(), Info.Extension, Info.options) != *Stage->cName;
+	});
+
+	xr_hash_set<const xr_resource_uniq*> Result;
+
+	for (size_t Index = 0; Index < Stages.size(); ++Index)
+	{
+		if (IsStale[Index])
+		{
+			Result.insert(Stages[Index].first);
+		}
+	}
+
+	return Result;
+}
+
+xr_vector<ShaderManifest::Record> CResourceManager::GetStages(bool HasLearned)
+{
+	xr_vector<ShaderManifest::Record> Result;
+
+	if (HasLearned)
+	{
+		Result = Manifest.GetLearned();
+	}
+
+	xrCriticalSectionGuard Guard(creationGuard);
+
+	// A stage the kept list alone holds is drawn by nothing
+	for (const auto& [Stage, Info] : m_stage_info)
+	{
+		if (!HasLearned && Stage->dwReference.load(std::memory_order_acquire) <= 1)
+		{
+			continue;
+		}
+
+		Result.push_back({ Info.Extension[1], Info.source.c_str(), Info.options });
+	}
+
+	return Result;
+}
+
+ref_shader CResourceManager::Remake(const Shader& Source)
+{
+	ShaderCreateScope Shared;
+	return _Compile(Source.src_shader.c_str(), Source.src_textures.c_str(), Source.src_constants.c_str(), Source.src_matrices.c_str());
+}
+
+xr_vector<ref_shader> CResourceManager::GetMaterials()
+{
+	xr_vector<ref_shader> Result;
+	xrCriticalSectionGuard Guard(creationGuard);
+
+	for (Shader* Item : v_shaders)
+	{
+		ref_shader Held;
+
+		if (Item->src_shader && ResourceLifetime::IsAlive(Item) && ResourceLifetime::TryAcquire(Item, Held))
+		{
+			Result.push_back(Held);
+		}
+	}
+
+	return Result;
+}
+
+void CResourceManager::RecompileShaders(bool IsAll, const xr_vector<std::pair<ref_shader, ref_shader>>& MadeAhead)
 {
 	if (RImplementation.Target)
 	{
@@ -382,83 +472,74 @@ void CResourceManager::RecompileShaders()
 	}
 
 	RImplementation.Scene.ForgetIcons();
-
-	// Every shader is compiled on the workers first and kept: the loop after this one, which swaps them in one at a
-	// time with nothing else creating shaders, then finds every stage made. Compiled where it stood, a change of a
-	// setting took as long as all its shaders take one after another
-	struct Source
-	{
-		shared_str Shader, Textures, Constants, Matrices;
-	};
-
-	xr_vector<Source> Sources;
-	{
-		xrCriticalSectionGuard Guard(creationGuard);
-
-		for (const Shader* S : v_shaders)
-		{
-			if (S->src_shader)
-			{
-				Sources.push_back({ S->src_shader, S->src_textures, S->src_constants, S->src_matrices });
-			}
-		}
-	}
-
-	xr_vector<ref_shader> Made(Sources.size());
 	CTimer Timer;
 	Timer.Start();
-	xr_parallel_for(size_t(0), Sources.size(), [&](size_t Index)
-	{
-		ShaderCreateScope Shared;
-		Made[Index] = _Compile(Sources[Index].Shader.c_str(), Sources[Index].Textures.c_str(), Sources[Index].Constants.c_str(), Sources[Index].Matrices.c_str());
-	});
-	Msg("* shaders recompiled for new settings: %u in %u ms", u32(Sources.size()), Timer.GetElapsed_ms());
+	const xr_hash_set<const xr_resource_uniq*> Stale = IsAll ? xr_hash_set<const xr_resource_uniq*>() : FindStale();
 
-	// What a setting made stays for the run: going back to it finds its stages, where they would be compiled again
+	const auto IsMadeOtherwise = [&Stale](const Shader& Item)
 	{
-		xrCriticalSectionGuard Guard(PendingGuard);
-
-		for (const ref_shader& Item : Made)
+		for (const ref_selement& Element : Item.E)
 		{
-			if (Item && KeptSet.insert(Item._get()).second)
+			for (u32 Pass = 0; Element && Pass < Element->passes.size(); ++Pass)
 			{
-				KeptShaders.push_back(Item);
+				const SPass& Made = *Element->passes[Pass];
+
+				if (Stale.contains(Made.vs._get()) || Stale.contains(Made.ps._get()) || Stale.contains(Made.gs._get()) || Stale.contains(Made.hs._get()) || Stale.contains(Made.ds._get()) || Stale.contains(Made.cs._get()))
+				{
+					return true;
+				}
 			}
+		}
+
+		return false;
+	};
+
+	xr_hash_map<const Shader*, ref_shader> Ahead;
+
+	for (const auto& [Source, Item] : MadeAhead)
+	{
+		if (Item)
+		{
+			Ahead[Source._get()] = Item;
 		}
 	}
 
-	ShaderCreateScope Scope(true);
+	// Made on the workers, then swapped in one at a time with nothing else making shaders
+	xr_vector<ref_shader> Sources = GetMaterials();
+	std::erase_if(Sources, [&](const ref_shader& Item) { return !IsAll && !Ahead.contains(Item._get()) && !IsMadeOtherwise(*Item); });
 
-	for (size_t i = 0; i < v_shaders.size(); ++i)
+	xr_vector<ref_shader> Made(Sources.size());
+	xr_parallel_for(size_t(0), Sources.size(), [&](size_t Index)
 	{
-		Shader* S = v_shaders[i];
-		if (!S->src_shader)
-			continue;
+		const auto Found = Ahead.find(Sources[Index]._get());
+		Made[Index] = Found != Ahead.end() ? Found->second : Remake(*Sources[Index]);
+	});
 
-		ref_shader N = _Compile(S->src_shader.c_str(), S->src_textures.c_str(), S->src_constants.c_str(), S->src_matrices.c_str());
-		if (N == S)
-			continue;
+	u32 Changed = 0;
+	{
+		ShaderCreateScope Scope(true);
 
-		S->_copy(*N);
+		for (size_t Index = 0; Index < Sources.size(); ++Index)
+		{
+			if (Made[Index] && Made[Index]._get() != Sources[Index]._get())
+			{
+				Sources[Index]->_copy(*Made[Index]);
+				++Changed;
+			}
+		}
 	}
 
 	RImplementation.Scene.RefreshForward();
+	Msg("* shaders recompiled for new settings: %u of %u materials in %u ms", Changed, u32(Sources.size()), Timer.GetElapsed_ms());
 }
 
 void CResourceManager::GetShaders(xr_vector<ref_shader>& Shaders)
 {
 	xrCriticalSectionGuard Guard(creationGuard);
-	xrCriticalSectionGuard Kept(PendingGuard);
 
 	for (Shader* Item : v_shaders)
 	{
 		ref_shader Held;
-
-		// What only the kept list holds is drawn by nothing, and keeps the stages of the setting it was made for
-		if (KeptSet.contains(Item) && Item->dwReference.load(std::memory_order_acquire) == 1)
-		{
-			continue;
-		}
 
 		if (ResourceLifetime::IsAlive(Item) && ResourceLifetime::TryAcquire(Item, Held))
 		{
@@ -580,17 +661,12 @@ void CResourceManager::KeepStage(char Stage, const char* Name, const ShaderExter
 		return;
 	}
 
-	// A stage whose file is gone since the manifest was written is left out
-	string_path Path;
-	string16 Entry;
-	IReader* File = RImplementation.OpenShader(Path, Name, Kind->Extension, Entry);
-
-	if (!File)
+	// A stage whose file is gone since the manifest was written, or that does not compile any more, is left out
+	if (!RImplementation.WarmStage(Stage, Name, Defines))
 	{
 		return;
 	}
 
-	FS.r_close(File);
 	ShaderCreateScope Scope;
 
 	switch (Stage)
@@ -633,6 +709,7 @@ void CResourceManager::KeepStage(char Stage, const char* Name, const ShaderExter
 	default:
 	{
 		ref_cs Made = _CreateCS(Name, Defines);
+		RImplementation.NriPasses.WarmCompute(Name, *Made);
 		xrCriticalSectionGuard Guard(PendingGuard);
 		KeptCs.push_back(Made);
 		break;
@@ -643,8 +720,6 @@ void CResourceManager::KeepStage(char Stage, const char* Name, const ShaderExter
 void CResourceManager::ReleaseKeptStages()
 {
 	xrCriticalSectionGuard Guard(PendingGuard);
-	KeptShaders.clear();
-	KeptSet.clear();
 	KeptVs.clear();
 	KeptPs.clear();
 	KeptGs.clear();
@@ -906,7 +981,6 @@ void CResourceManager::_DumpMemoryUsage		()
 
 void CResourceManager::Evict()
 {
-	GRHI->EvictManagedResources();
 }
 
 void CResourceManager::Initialize_SVGStorage()

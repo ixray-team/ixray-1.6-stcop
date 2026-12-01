@@ -40,14 +40,13 @@ struct ImDrawCmd;
 class CTexture;
 class GfxCmdList;
 
-// The main viewport's ImGui frame on the dynamic geometry stream, into the target bound on the command list. The platform
-// windows are drawn by the old backend, which reads the same engine images
+// ImGui on the dynamic geometry stream: a viewport's frame into the target bound on the command list, its textures as
+// engine textures, the windows out of the main one by swap chains of their own
 namespace ImGuiNri
 {
+	RENDER_API void Create();
+	RENDER_API void Destroy();
 	void Draw(GfxCmdList& Cmd, ref_shader& Pass, ImDrawData& Data);
-	// Added to a draw list with a blend state of the old backend: the images after it are drawn with no blending, until
-	// it is added again with none
-	void BlendCallback(const ImDrawList* List, const ImDrawCmd* Command);
-	// The engine image of a texture, once it has loaded
-	void* Image(CTexture* Texture);
+	// Added to a draw list: the images after it are drawn with no blending, until ImDrawCallback_ResetRenderState
+	void OpaqueCallback(const ImDrawList* List, const ImDrawCmd* Command);
 }

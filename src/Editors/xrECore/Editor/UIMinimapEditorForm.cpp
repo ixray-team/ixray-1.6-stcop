@@ -168,7 +168,7 @@ void UIMinimapEditorForm::RenderCanvas()
 	}
 
 	ImVec2 bg_display_size(BackgroundRenderSize.x * m_Zoom, BackgroundRenderSize.y * m_Zoom);
-	ImGui::GetWindowDrawList()->AddImage(BackgroundTexture->get_SRView()->GetRawSRV(), canvas_p0 + m_BackgroundPosition, canvas_p0 + m_BackgroundPosition + bg_display_size);
+	ImGui::GetWindowDrawList()->AddImage(BackgroundTexture->GetImage(), canvas_p0 + m_BackgroundPosition, canvas_p0 + m_BackgroundPosition + bg_display_size);
 
 
 	for (int i = 0; i < MapElements.size(); i++)
@@ -187,7 +187,7 @@ void UIMinimapEditorForm::RenderCanvas()
 
 		if (element.Texture)
 		{
-			ImGui::GetWindowDrawList()->AddImage(element.Texture->get_SRView()->GetRawSRV(), element_screen_pos, element_screen_pos + element_screen_size, ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, m_ItemsOpacity));
+			ImGui::GetWindowDrawList()->AddImage(element.Texture->GetImage(), element_screen_pos, element_screen_pos + element_screen_size, ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, m_ItemsOpacity));
 		}
 
 		if (element.EdSelected || m_AlwaysDrawBorder)
@@ -498,7 +498,7 @@ void UIMinimapEditorForm::RenderBoundCanvas()
 	}
 
 	ImVec2 bg_display_size(selectedElement->FileSize.x * m_BZoom, selectedElement->FileSize.y * m_BZoom);
-	ImGui::GetWindowDrawList()->AddImage(selectedElement->Texture->get_SRView()->GetRawSRV(), canvas_p0 + m_BoundBackgroundPosition, canvas_p0 + m_BoundBackgroundPosition + bg_display_size);
+	ImGui::GetWindowDrawList()->AddImage(selectedElement->Texture->GetImage(), canvas_p0 + m_BoundBackgroundPosition, canvas_p0 + m_BoundBackgroundPosition + bg_display_size);
 
 
 	ImVec2 element_screen_pos = canvas_p0 + m_BoundBackgroundPosition;

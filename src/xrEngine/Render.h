@@ -258,6 +258,8 @@ public:
 	virtual	void					reset_begin				()											{};
 	virtual	void					reset_end				()											{};
 
+	// Writes the shader archive of a build; false: some of it did not compile
+	virtual bool CompileShaders() { return false; }
 	virtual	void					level_Load				(IReader*)									{};
 	virtual void					level_Unload			()											{};
 

@@ -34,6 +34,8 @@
 **************************************************************************************/
 #include "../RHI.h"
 #include "NriDevice.h"
+#include "NriEvents.h"
+#include "NriNative.h"
 
 #include <ctime>
 
@@ -41,11 +43,14 @@
 #include <Extensions/NRIDeviceCreation.h>
 #include <Extensions/NRIHelper.h>
 #include <Extensions/NRISwapChain.h>
+#include <Extensions/NRIWrapperD3D11.h>
+#include <Extensions/NRIWrapperD3D12.h>
 
 static nri::CoreInterface NriCore;
 static nri::HelperInterface NriHelp;
 static nri::SwapChainInterface NriSwap;
 static IWriter* LossFile = nullptr;
+static constexpr u32 EventColour = 0xFF40A0FF;
 
 static void NRI_CALL NriMessage(nri::Message Type, const char*, u32, const char* Text, void*)
 {
@@ -63,6 +68,13 @@ static void NRI_CALL NriMessage(nri::Message Type, const char*, u32, const char*
 	}
 }
 
+// NRI's own breaks into a debugger at every error it reports; those who call it look at what it returns
+static void NRI_CALL NriError(void*)
+{
+}
+
+static constexpr u64 LongestWait = 20ull * SDL_NS_PER_SECOND;
+
 template <class T, auto Destroy>
 static void DestroyAs(void* Object)
 {
@@ -74,13 +86,12 @@ NriDevice::NriDevice(ERHI_API_LAYER Api)
 	nri::DeviceCreationDesc Desc = {};
 	Desc.graphicsAPI = Api == ERHI_API_LAYER::D3D12 ? nri::GraphicsAPI::D3D12 : nri::GraphicsAPI::D3D11;
 	Desc.callbackInterface.MessageCallback = NriMessage;
+	Desc.callbackInterface.AbortExecution = NriError;
 	Desc.enableGraphicsAPIValidation = Core.ParamsData.test(ECoreParams::dxdebug);
 	// NRI validation stays off: it rejects NriPass's layout, where root descriptors and the texture
 	// set share space 0 because the DXBC shaders have no register spaces
 	const bool IsDumping = Desc.enableGraphicsAPIValidation || Core.ParamsData.test(ECoreParams::gpu_dump);
 	Desc.deviceLostInfoLevel = IsDumping ? nri::DeviceLostInfoLevel::VERBOSE : nri::DeviceLostInfoLevel::NONE;
-	// The borrowing D3D12 backend still issues legacy barriers on this device
-	Desc.disableD3D12EnhancedBarriers = true;
 
 	nri::Result Result = nri::nriCreateDevice(Desc, Device);
 	CHECK_OR_EXIT(Result == nri::Result::SUCCESS, "Unable to create a graphics device. Please update the video driver.");
@@ -102,6 +113,12 @@ NriDevice::NriDevice(ERHI_API_LAYER Api)
 NriDevice::~NriDevice()
 {
 	DestroySwapChain();
+	NriEvents::Destroy();
+
+	if (Replay)
+	{
+		NriCore.DestroyCommandBuffer(Replay);
+	}
 
 	for (const CommandSlot& Slot : CommandRing)
 	{
@@ -165,12 +182,12 @@ void NriDevice::DestroySwapChain()
 	}
 }
 
-void* NriDevice::SwapChainTexture(u32 Index) const
+nri::Texture& NriDevice::SwapChainTexture(u32 Index) const
 {
 	u32 Count = 0;
 	nri::Texture* const* Textures = NriSwap.GetSwapChainTextures(*SwapChain, Count);
 	R_ASSERT(Index < Count);
-	return reinterpret_cast<void*>(NriCore.GetTextureNativeObject(Textures[Index]));
+	return *Textures[Index];
 }
 
 u32 NriDevice::AcquireTexture() const
@@ -213,7 +230,13 @@ u64 NriDevice::CompletedFence() const
 
 void NriDevice::Wait(u64 Fence)
 {
-	NriCore.Wait(*SubmitFence, Fence);
+	// D3D11's wait is an alertable one of five seconds: it comes back early when the thread is given anything to run
+	const u64 Last = SDL_GetTicksNS() + LongestWait;
+
+	while (CompletedFence() < Fence && SDL_GetTicksNS() < Last)
+	{
+		NriCore.Wait(*SubmitFence, Fence);
+	}
 }
 
 nri::CommandBuffer& NriDevice::FrameCommands()
@@ -223,28 +246,28 @@ nri::CommandBuffer& NriDevice::FrameCommands()
 	if (!Open)
 	{
 		Open = &TakeCommands();
+		NriNative::Open(reinterpret_cast<void*>(NriCore.GetCommandBufferNativeObject(Open)));
+
+		for (const char* Name : Events)
+		{
+			NriCore.CmdBeginAnnotation(*Open, Name, EventColour);
+		}
 	}
 
 	return *Open;
 }
 
-void NriDevice::Borrow(void (*OnClose)(void*), void* Owner)
-{
-	CloseBorrowed = OnClose;
-	Borrower = Owner;
-}
-
 void NriDevice::Close()
 {
-	if (CloseBorrowed)
-	{
-		CloseBorrowed(Borrower);
-	}
-
 	xrCriticalSectionGuard Guard(Lock);
 
 	if (Open)
 	{
+		for (size_t Event = 0; Event < Events.size(); ++Event)
+		{
+			NriCore.CmdEndAnnotation(*Open);
+		}
+
 		NriCore.EndCommandBuffer(*Open);
 		Chained.push_back(Open);
 		Open = nullptr;
@@ -298,6 +321,7 @@ bool NriDevice::EndFrame()
 {
 	PROF_EVENT("NriEndFrame");
 	Close();
+	NriNative::Close();
 	Idle();
 
 	NriPacket& Packet = Submitter.Packet;
@@ -545,6 +569,82 @@ void NriDevice::ReleaseReadback(u32 Ticket)
 
 	Slot.Data = nullptr;
 	Slot.IsTaken = false;
+}
+
+const void* NriDevice::WaitReadback(u32 Ticket)
+{
+	if (!Ticket)
+	{
+		return nullptr;
+	}
+
+	DrainAll();
+	xrCriticalSectionGuard Guard(Lock);
+	ReadbackSlot& Slot = Readbacks[Ticket - 1];
+	Slot.Data = Slot.Data ? Slot.Data : NriCore.MapBuffer(*Slot.Buffer, 0, Slot.Size);
+	return Slot.Data;
+}
+
+nri::CommandBuffer& NriDevice::Record()
+{
+	if (GRHI->APILevel == ERHI_API_LAYER::D3D12)
+	{
+		return FrameCommands();
+	}
+
+	if (!Replay)
+	{
+		nri::WrapperD3D11Interface Wrapper = {};
+		nri::nriGetInterface(*Device, NRI_INTERFACE(nri::WrapperD3D11Interface), &Wrapper);
+		nri::CommandBufferD3D11Desc Desc = {};
+		Desc.d3d11DeviceContext = static_cast<ID3D11DeviceContext*>(NriNative::Context());
+		CHECK_OR_EXIT(Wrapper.CreateCommandBufferD3D11(*Device, Desc, Replay) == nri::Result::SUCCESS, "Unable to create a command buffer.");
+	}
+
+	NriCore.BeginCommandBuffer(*Replay, nullptr);
+	return *Replay;
+}
+
+void NriDevice::Give(nri::CommandBuffer& Commands)
+{
+	if (&Commands != Replay)
+	{
+		return;
+	}
+
+	NriCore.EndCommandBuffer(Commands);
+	nri::CommandBuffer* Buffer = Replay;
+	nri::QueueSubmitDesc Desc = {};
+	Desc.commandBuffers = &Buffer;
+	Desc.commandBufferNum = 1;
+	NriCore.QueueSubmit(*Queue, Desc);
+}
+
+nri::CommandBuffer& NriDevice::BeginEvent(const char* Name)
+{
+	nri::CommandBuffer& Commands = Record();
+	NriCore.CmdBeginAnnotation(Commands, Name, EventColour);
+
+	if (&Commands != Replay)
+	{
+		xrCriticalSectionGuard Guard(Lock);
+		Events.push_back(Name);
+	}
+
+	return Commands;
+}
+
+void NriDevice::EndEvent(nri::CommandBuffer& Commands)
+{
+	NriCore.CmdEndAnnotation(Commands);
+
+	if (&Commands != Replay)
+	{
+		xrCriticalSectionGuard Guard(Lock);
+		Events.pop_back();
+	}
+
+	Give(Commands);
 }
 
 bool NriDevice::HasBaseFeatures() const

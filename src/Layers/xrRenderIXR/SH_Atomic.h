@@ -41,11 +41,16 @@ enum class ESlotKind : u8
 	Count
 };
 
+// The code of a stage, shared by every permutation that compiles to it and held until the renderer goes
+struct StageCode
+{
+	xr_vector<u8> Bytes;
+};
+
 struct RENDER_API SVS : public xr_resource_uniq
 {
 	SShaderCompileState					CompileState;
-	RHIObject*					vs;
-	RHIBlob*							Signature = nullptr;
+	const StageCode* vs = nullptr;
 	u32									instance_buffer_slot = u32(-1);
 	u32									editor_instance_slot = u32(-1);
 	u32 RainInstanceSlot = u32(-1);
@@ -55,7 +60,6 @@ struct RENDER_API SVS : public xr_resource_uniq
 	ESlotKind Kinds[64] = {};
 	EVertexInput						Input = EVertexInput::None;
 	bool								MismatchLogged = false;
-	SVS				();
 	virtual ~SVS			() override;
 };
 typedef	resptr_core<SVS,resptr_base<SVS> >	ref_vs;
@@ -64,7 +68,7 @@ typedef	resptr_core<SVS,resptr_base<SVS> >	ref_vs;
 struct RENDER_API SPS : public xr_resource_uniq
 {
 	SShaderCompileState					CompileState;
-	RHIObject*					ps;
+	const StageCode* ps = nullptr;
 	u64							Texture2DSlots = 0;
 	// Every register it reads a texture or a buffer from
 	u64							ReadSlots = 0;
@@ -77,7 +81,7 @@ typedef	resptr_core<SPS,resptr_base<SPS> > ref_ps;
 struct RENDER_API SGS : public xr_resource_uniq
 {
 	SShaderCompileState					CompileState;
-	RHIObject*					gs;
+	const StageCode* gs = nullptr;
 	virtual ~SGS			() override;
 };
 typedef	resptr_core<SGS,resptr_base<SGS> > ref_gs;
@@ -85,7 +89,7 @@ typedef	resptr_core<SGS,resptr_base<SGS> > ref_gs;
 struct RENDER_API SHS : public xr_resource_uniq
 {
 	SShaderCompileState					CompileState;
-	RHIObject*					sh;
+	const StageCode* sh = nullptr;
 	virtual ~SHS			() override;
 };
 typedef	resptr_core< SHS, resptr_base<SHS> >	ref_hs;
@@ -93,7 +97,7 @@ typedef	resptr_core< SHS, resptr_base<SHS> >	ref_hs;
 struct RENDER_API SDS : public xr_resource_uniq
 {
 	SShaderCompileState					CompileState;
-	RHIObject*					sh;
+	const StageCode* sh = nullptr;
 	virtual ~SDS			() override;
 };
 typedef	resptr_core< SDS, resptr_base<SDS> >	ref_ds;
@@ -101,7 +105,7 @@ typedef	resptr_core< SDS, resptr_base<SDS> >	ref_ds;
 struct RENDER_API SCS : public xr_resource_uniq
 {
 	SShaderCompileState					CompileState;
-	RHIObject*					sh;
+	const StageCode* sh = nullptr;
 	// As SPS's, and the buffers among the reads; the registers it writes, and the textures among them
 	u64							Texture2DSlots = 0;
 	u64							ReadSlots = 0;

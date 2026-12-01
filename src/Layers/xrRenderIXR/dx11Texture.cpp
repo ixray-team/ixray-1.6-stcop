@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include <DirectXTex.h>
 #include "GpuResource.h"
 #include "../../xrEngine/xr_ioc_cmd.h"
 
@@ -48,9 +49,16 @@ bool CRender::get_texture_metadata(const char* absolute_path, RHITextureMetadata
 	if (!reader) {
 		return false;
 	}
-	HRESULT result = GRHI->GetDDSMetadata(reader->pointer(), reader->length(), *out_data);
+	DirectX::TexMetadata Data = {};
+	const bool IsRead = SUCCEEDED(DirectX::GetMetadataFromDDSMemory(static_cast<const u8*>(reader->pointer()), reader->length(), DirectX::DDS_FLAGS_NONE, Data));
 	FS.r_close(reader);
-	return SUCCEEDED(result);
+
+	if (IsRead)
+	{
+		*out_data = { u32(Data.mipLevels), u32(Data.width), u32(Data.height), int(Data.format), Data.IsCubemap(), Data.IsVolumemap() };
+	}
+
+	return IsRead;
 }
 
 namespace
@@ -85,10 +93,9 @@ void ResolveTextureFile(const char* name, string_path& filename, string_path& pa
 	}
 }
 
-// What a caller outside the textures holds alone: NRI's own handle goes, and the surface keeps the texture
 IRHISurface* CRender::texture_load(const char* name, u32& out_size, bool)
 {
 	R_ASSERT(name && name[0]);
 	GpuResource Made;
-	return Made.Load(name, out_size) && Made.Ready() ? Made.Adopt() : nullptr;
+	return Made.Load(name, out_size) ? Made.Give() : nullptr;
 }

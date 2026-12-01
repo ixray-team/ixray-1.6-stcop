@@ -114,22 +114,16 @@ void TextureDecode::Upload(nri::CommandBuffer& Commands, nri::Streamer& Streamer
 	// left a level drawn with placeholders for seconds when hundreds were asked for at once (r_msaa turned on)
 	for (u32 Sent = 0;;)
 	{
-		Waiting Next = {};
-		{
-			xrCriticalSectionGuard Lock(Guard);
+		// Held until the texture is made and filled: another thread may wait for it to take it or drop it
+		xrCriticalSectionGuard Lock(Guard);
 
-			if (!Pending.empty() && (!Sent || Sent + Pending.front().Item->Bytes <= UploadBudget))
-			{
-				Next = Pending.front();
-				Pending.erase(Pending.begin());
-			}
-		}
-
-		if (!Next.Item)
+		if (Pending.empty() || (Sent && Sent + Pending.front().Item->Bytes > UploadBudget))
 		{
 			return;
 		}
 
+		const Waiting Next = Pending.front();
+		Pending.erase(Pending.begin());
 		PROF_EVENT("TextureWholeUpload");
 		Decoded& Item = *Next.Item;
 		Sent += Item.Bytes;
@@ -190,10 +184,18 @@ void TextureDecode::Upload(nri::CommandBuffer& Commands, nri::Streamer& Streamer
 	}
 }
 
-void TextureDecode::Create(Decoded& In, GpuResource& Out, u32& OutSize)
+bool TextureDecode::Create(Decoded& In, GpuResource& Out, u32& OutSize)
 {
+	xrCriticalSectionGuard Lock(Guard);
+
+	if (!In.Texture)
+	{
+		return false;
+	}
+
 	Out.Take(*std::exchange(In.Texture, nullptr));
 	OutSize = In.Bytes;
+	return true;
 }
 
 void TextureDecode::Drop(Decoded& In)

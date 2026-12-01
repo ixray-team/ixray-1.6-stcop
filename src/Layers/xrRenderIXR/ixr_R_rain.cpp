@@ -321,7 +321,7 @@ void CRender::BindRainTextures(GfxCmdList& Cmd)
 {
 	Target->t_rain_splash->EnsureLoaded();
 	Target->t_rain_streaks->EnsureLoaded();
-	Cmd.SetResource(ERHI_SHADER_TYPE::PS, ShaderBindings::Texture("s_smap_sun"), Target->rt_smap_depth_sun->get_SRView(), Target->rt_smap_depth_sun->pSurface);
+	Cmd.SetResource(ERHI_SHADER_TYPE::PS, ShaderBindings::Texture("s_smap_sun"), Target->rt_smap_depth_sun->pSurface);
 	Cmd.SetTexture(ERHI_SHADER_TYPE::PS, ShaderBindings::Texture("s_rain_splash"), Target->t_rain_splash._get());
 	Cmd.SetTexture(ERHI_SHADER_TYPE::PS, ShaderBindings::Texture("s_rain_streaks"), Target->t_rain_streaks._get());
 

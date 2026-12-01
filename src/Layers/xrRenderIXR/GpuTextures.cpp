@@ -44,6 +44,7 @@
 
 #include <bit>
 
+#include <DirectXTex.h>
 #include <NRI.h>
 #include <Extensions/NRIHelper.h>
 #include <Extensions/NRIStreamer.h>
@@ -65,11 +66,13 @@ nri::StreamerInterface StreamApi;
 constexpr u32 TailSize = 512;
 constexpr u32 TailMips = 8;
 constexpr u32 MaxSize = 4096;
+constexpr u32 MaxConverted = 2048; // a larger side of RGBA8 is 64 MB a slice
 constexpr u32 MaxSlices = 2048;
 constexpr u32 MaxStreams = 4095; // SCENE_TEXTURE_STREAMS - 1: an info word holds the index plus one in 12 bits
 // Slices a tail bucket of the forward level frame keeps for the textures of the models made after the load (Add):
-// 85 MB of BC3 tails, 43 MB of BC1
+// 85 MB of BC3 tails, 43 MB of BC1. RGBA8 keeps LeastGrown: 45 MB
 constexpr u32 SpareTails = 256;
+constexpr u32 LeastGrown = 32; // the slices a tail bucket gets at least when its spare ones are gone
 constexpr u32 SeenFrames = 16; // feedback older than this is not a request
 constexpr u32 KeepFrames = 120; // a head not asked for this long gives its place to any other
 constexpr float HeatKept = 0.995f; // of a head's heat a frame later: half of it is left after 138 frames
@@ -79,6 +82,7 @@ constexpr u32 StarvedFrames = 120; // a pool whose heads wait this long takes pl
 constexpr u32 ResizeGap = 600; // frames between two changes of the pools' sizes: each copies every slice a pool keeps
 constexpr u32 RetiredFrames = 8; // an array is destroyed this long after the pool left it
 
+constexpr u32 FormatRGBA8 = 28;
 constexpr u32 FormatBC1 = 71;
 constexpr u32 FormatBC1Srgb = 72;
 constexpr u32 FormatBC3 = 77;
@@ -102,7 +106,9 @@ struct Source
 	u32 FileLevels = 0; // the mips the file holds down to four texels, of which a flat one keeps the first
 	size_t FileBytes = 0; // of mip data in the file
 	u32 First = 0; // the source mip the tail starts at
-	bool IsFlat = false; // its mips stop above the tail: the top level is kept whole, as a tail of one mip
+	bool IsConverted = false; // not blocks the buckets take, or its mips stop above the tail: read as RGBA8 with all its levels
+	u32 Skip = 0; // levels of the file above the first one kept
+	u32 BaseLevel = 0; // the level Data starts at
 	bool IsPlain = false; // one 2D texture, whatever its format and size: no cube, volume or array
 	bool IsPlaceholder = false; // the file is missing: the engine's placeholder is read in its place
 	const char* Why = ""; // it cannot go into buckets
@@ -116,18 +122,29 @@ u32 Log2(u32 Value)
 	return u32(std::bit_width(Value)) - 1;
 }
 
-u32 LevelBlocks(u32 Side, u32 Level)
+u32 BlockSide(u32 Format)
 {
-	return std::max(Side >> Level, 4u) / 4;
+	return Format == FormatRGBA8 ? 1 : 4;
+}
+
+u32 BytesOfBlock(u32 Format)
+{
+	return Format == FormatRGBA8 ? 4 : Format == FormatBC1 || Format == FormatBC1Srgb ? 8 : 16;
+}
+
+u32 LevelBlocks(u32 Side, u32 Level, u32 Format)
+{
+	const u32 Block = BlockSide(Format);
+	return std::max(Side >> Level, Block) / Block;
 }
 
 size_t LevelOffset(const Source& Item, u32 Level)
 {
 	size_t Offset = 0;
 
-	for (u32 Index = 0; Index < Level; ++Index)
+	for (u32 Index = Item.BaseLevel; Index < Level; ++Index)
 	{
-		Offset += size_t(LevelBlocks(Item.Width, Index)) * LevelBlocks(Item.Height, Index) * Item.BlockBytes;
+		Offset += size_t(LevelBlocks(Item.Width, Index, Item.Format)) * LevelBlocks(Item.Height, Index, Item.Format) * Item.BlockBytes;
 	}
 
 	return Offset;
@@ -147,7 +164,15 @@ bool IsPlayed(const char* Name)
 	return FS.exist(Path, "$game_textures$", Name, ".seq") || FS.exist(Path, "$game_textures$", Name, ".ogm") || FS.exist(Path, "$game_textures$", Name, ".avi");
 }
 
-// A block-compressed 2D texture with mips down to the tail, as a view of its file. A missing file is the placeholder the
+// What Convert reads: eight bits a channel at most, unsigned, and not sRGB, which the engine samples decoded
+bool IsConvertible(const u8* Data, size_t Length)
+{
+	DirectX::TexMetadata Info = {};
+	return SUCCEEDED(DirectX::GetMetadataFromDDSMemory(Data, Length, DirectX::DDS_FLAGS_NONE, Info)) && !DirectX::IsSRGB(Info.format) && !DirectX::IsTypeless(Info.format) && !DirectX::IsVideo(Info.format) &&
+		DirectX::FormatDataType(Info.format) == DirectX::FORMAT_TYPE_UNORM && DirectX::BitsPerColor(Info.format) <= 8;
+}
+
+// A plain 2D texture as a view of its file: blocks with mips down to the tail, or what Convert makes of it. A missing file is the placeholder the
 // engine's loader reads in its place (texture_load)
 bool OpenSource(const char* Name, Source& Item)
 {
@@ -189,37 +214,62 @@ bool OpenSource(const char* Name, Source& Item)
 	}
 
 	const u32 Formats[] = { FormatBC1, FormatBC1Srgb, FormatBC3, FormatBC3Srgb, FormatBC7, FormatBC7Srgb };
-	const u32 Larger = std::max(Item.Width, Item.Height);
-	const u32 Smaller = std::min(Item.Width, Item.Height);
-	Item.Why = !Item.IsPlain ? "a cube, a volume, an array or no texture file" : IsValid ? "" : "not block-compressed";
-	IsValid = IsValid && std::find(std::begin(Formats), std::end(Formats), Item.Format) != std::end(Formats);
-	Item.Why = IsValid || Item.Why[0] ? Item.Why : "format";
-	IsValid = IsValid && std::has_single_bit(Item.Width) && std::has_single_bit(Item.Height) && Smaller >= 4 && Larger <= MaxSize;
+	const u32 Width = Item.Width;
+	const u32 Height = Item.Height;
+	const u32 Smaller = std::min(Width, Height);
+	const bool IsFile = Length > 148 && ReadWord(Data, 0) == 0x20534444;
+	const bool IsBlocks = IsValid && std::find(std::begin(Formats), std::end(Formats), Item.Format) != std::end(Formats);
+	Item.Why = !Item.IsPlain ? "a cube, a volume, an array or no texture file" : "";
+	IsValid = IsFile && Item.IsPlain && std::has_single_bit(Width) && std::has_single_bit(Height) && Smaller >= 4 && std::max(Width, Height) <= MaxSize;
 	Item.Why = IsValid || Item.Why[0] ? Item.Why : "size";
 
 	if (IsValid)
 	{
 		// The levels the engine's own loader leaves out (texture size cap, r_streaming_quality) are left out here too
-		size_t Wide = Item.Width;
-		size_t High = Item.Height;
-		const u32 Levels = std::max(ReadWord(Data, 28), 1u);
-		const u32 Skip = std::min({ u32(std::max(get_texture_load_lod(Path, Wide, High, BuiltLod < 0 ? psTextureLOD : BuiltLod), 0)), Levels - 1, Log2(Smaller) - 2 });
-		Item.BlockBytes = Item.Format == FormatBC1 || Item.Format == FormatBC1Srgb ? 8 : 16;
-		Header += LevelOffset(Item, Skip);
-		Item.Width >>= Skip;
-		Item.Height >>= Skip;
+		size_t Wide = Width;
+		size_t High = Height;
+		u32 Lod = u32(std::max(get_texture_load_lod(Path, Wide, High, BuiltLod < 0 ? psTextureLOD : BuiltLod), 0));
+		const u32 FileMips = std::max(ReadWord(Data, 28), 1u);
+		// The levels of the kept part above the tail
+		const auto Keep = [&](u32 Levels)
+		{
+			Item.Skip = std::min({ Lod, Levels - 1, Log2(Smaller) - 2 });
+			Item.Width = Width >> Item.Skip;
+			Item.Height = Height >> Item.Skip;
+			const u32 Larger = std::max(Item.Width, Item.Height);
+			return Larger > TailSize ? Log2(Larger / TailSize) : 0u;
+		};
 
-		const u32 Mips = Levels - Skip;
-		const u32 Larger = std::max(Item.Width, Item.Height);
-		const u32 Smaller = std::min(Item.Width, Item.Height);
-		const u32 First = Larger > TailSize ? Log2(Larger / TailSize) : 0;
-		Item.LastLevel = std::min(Mips - 1, Log2(Smaller) - 2);
-		Item.FileLevels = Item.LastLevel + 1;
-		Item.FileBytes = Length - Header;
-		Item.IsFlat = Item.LastLevel < First;
-		Item.LastLevel = Item.IsFlat ? 0 : Item.LastLevel;
-		IsValid = Header + LevelOffset(Item, Item.LastLevel + 1) <= Length;
-		Item.Why = IsValid ? "" : "data";
+		const u32 First = Keep(FileMips);
+		const u32 Least = Log2(std::min(Item.Width, Item.Height)) - 2;
+		Item.LastLevel = std::min(FileMips - Item.Skip - 1, Least);
+		Item.IsConverted = !IsBlocks || Item.LastLevel < First;
+
+		if (Item.IsConverted)
+		{
+			Lod = std::max(Lod, Log2(std::max(std::max(Width, Height) / MaxConverted, 1u)));
+			Keep(u32(-1));
+			Item.Format = FormatRGBA8;
+			Item.LastLevel = Log2(std::min(Item.Width, Item.Height)) - 2;
+			IsValid = IsConvertible(Data, Length);
+			Item.Why = IsValid ? "" : "format";
+		}
+
+		Item.BlockBytes = BytesOfBlock(Item.Format);
+
+		if (!Item.IsConverted)
+		{
+			Item.FileLevels = Item.LastLevel + 1;
+
+			for (u32 Level = 0; Level < Item.Skip; ++Level)
+			{
+				Header += size_t(LevelBlocks(Width, Level, Item.Format)) * LevelBlocks(Height, Level, Item.Format) * Item.BlockBytes;
+			}
+
+			Item.FileBytes = Length > Header ? Length - Header : 0;
+			IsValid = Header + LevelOffset(Item, Item.LastLevel + 1) <= Length;
+			Item.Why = IsValid ? "" : "data";
+		}
 	}
 
 	if (!IsValid)
@@ -241,9 +291,9 @@ bool OpenSource(const char* Name, Source& Item)
 nri::TextureSubresourceUploadDesc Tile(const Source& Item, u32 Level, u32 Size, xr_vector<xr_vector<u8>>& Scratch)
 {
 	Level = std::min(Level, Item.LastLevel);
-	const u32 Columns = LevelBlocks(Item.Width, Level);
-	const u32 Rows = LevelBlocks(Item.Height, Level);
-	const u32 Blocks = Size / 4;
+	const u32 Columns = LevelBlocks(Item.Width, Level, Item.Format);
+	const u32 Rows = LevelBlocks(Item.Height, Level, Item.Format);
+	const u32 Blocks = Size / BlockSide(Item.Format);
 	const u32 RowBytes = Blocks * Item.BlockBytes;
 	const u8* From = Item.Data + LevelOffset(Item, Level);
 	nri::TextureSubresourceUploadDesc Desc = { From, 1, RowBytes, RowBytes * Blocks };
@@ -269,10 +319,101 @@ nri::TextureSubresourceUploadDesc Tile(const Source& Item, u32 Level, u32 Size, 
 	return Desc;
 }
 
-// The file is told to be a cut-out by the level its tail starts at, which is read anyway: the first one is read
-// only for those that are
-void FixCutOut(Source& Item)
+// The next level of RGBA8 texels, in place
+void Halve(xr_vector<u8>& Texels, u32& Width, u32& Height)
 {
+	const u32 Wide = std::max(Width / 2, 1u);
+	const u32 High = std::max(Height / 2, 1u);
+	const u32 Right = Width > 1 ? 4 : 0;
+	const u32 Down = Height > 1 ? Width * 4 : 0;
+
+	for (u32 Row = 0; Row < High; ++Row)
+	{
+		const u8* From = &Texels[size_t(Row) * 2 * Width * 4];
+		u8* To = &Texels[size_t(Row) * Wide * 4];
+
+		for (u32 Byte = 0; Byte < Wide * 4; ++Byte)
+		{
+			const u8* Corner = From + (Byte / 4) * 8 + Byte % 4;
+			To[Byte] = u8((Corner[0] + Corner[Right] + Corner[Down] + Corner[Down + Right] + 2) / 4);
+		}
+	}
+
+	Width = Wide;
+	Height = High;
+	Texels.resize(size_t(Wide) * High * 4);
+}
+
+// The levels of a file from First down as RGBA8: those it lacks are averaged from the one above. One that cannot be
+// read is black
+void Convert(Source& Item, u32 First)
+{
+	Item.BaseLevel = First;
+	Item.Fixed.assign(LevelOffset(Item, Item.LastLevel + 1), 0);
+	Item.Data = Item.Fixed.data();
+	DirectX::TexMetadata Info = {};
+	DirectX::ScratchImage Image;
+	DirectX::ScratchImage Decoded;
+
+	if (FAILED(DirectX::LoadFromDDSMemory(static_cast<const u8*>(Item.File->pointer()), size_t(Item.File->length()), DirectX::DDS_FLAGS_NONE, &Info, Image)))
+	{
+		return;
+	}
+
+	const u32 Wanted = Item.Skip + First;
+	u32 Level = std::min(Wanted, u32(Info.mipLevels) - 1);
+	const DirectX::Image* From = Image.GetImage(Level, 0, 0);
+	const bool IsSwapped = Info.format == DXGI_FORMAT_B8G8R8A8_UNORM || Info.format == DXGI_FORMAT_B8G8R8X8_UNORM;
+
+	if (Info.format != DXGI_FORMAT_R8G8B8A8_UNORM && !IsSwapped)
+	{
+		const HRESULT Result = DirectX::IsCompressed(Info.format) ? DirectX::Decompress(*From, DXGI_FORMAT_R8G8B8A8_UNORM, Decoded) :
+			DirectX::Convert(*From, DXGI_FORMAT_R8G8B8A8_UNORM, DirectX::TEX_FILTER_FORCE_NON_WIC, DirectX::TEX_THRESHOLD_DEFAULT, Decoded);
+		From = SUCCEEDED(Result) ? Decoded.GetImages() : nullptr;
+	}
+
+	if (!From)
+	{
+		return;
+	}
+
+	u32 Width = u32(From->width);
+	u32 Height = u32(From->height);
+	xr_vector<u8> Texels(size_t(Width) * Height * 4);
+
+	for (u32 Row = 0; Row < Height; ++Row)
+	{
+		std::memcpy(&Texels[size_t(Row) * Width * 4], From->pixels + Row * From->rowPitch, size_t(Width) * 4);
+	}
+
+	for (size_t Byte = 0; IsSwapped && Byte < Texels.size(); Byte += 4)
+	{
+		std::swap(Texels[Byte], Texels[Byte + 2]);
+		Texels[Byte + 3] = Info.format == DXGI_FORMAT_B8G8R8X8_UNORM ? 255 : Texels[Byte + 3];
+	}
+
+	for (; Level < Wanted; ++Level)
+	{
+		Halve(Texels, Width, Height);
+	}
+
+	for (u32 Mip = First; Mip <= Item.LastLevel; ++Mip)
+	{
+		std::memcpy(&Item.Fixed[LevelOffset(Item, Mip)], Texels.data(), Texels.size());
+		Halve(Texels, Width, Height);
+	}
+}
+
+// The levels a slice takes from First down, made ready. The file is told to be a cut-out by the level its tail starts
+// at, which is read anyway: the first one is read only for those that are
+void Prepare(Source& Item, u32 First)
+{
+	if (Item.IsConverted)
+	{
+		Convert(Item, First);
+		return;
+	}
+
 	const u32 Larger = std::max(Item.Width, Item.Height);
 	const u32 Scan = Larger > TailSize ? std::min(Log2(Larger / TailSize), Item.LastLevel) : 0;
 
@@ -286,7 +427,7 @@ void FixCutOut(Source& Item)
 // level the tail starts at
 u32 FileLevels(const Source& Item, u32 First, u32 Levels)
 {
-	return Item.IsFlat ? Levels : std::min(Levels, Item.LastLevel + 1 - First);
+	return std::min(Levels, Item.LastLevel + 1 - First);
 }
 } // namespace
 
@@ -300,8 +441,8 @@ bool GpuTextures::ReadWhole(const char* Name, xr_vector<xr_vector<u8>>& Levels, 
 		return false;
 	}
 
-	// The engine's own loader reads a missing file, and says so
-	if (File.IsPlaceholder)
+	// The engine's own loader reads a missing file, and says so, and one that is no blocks
+	if (File.IsPlaceholder || File.IsConverted)
 	{
 		FS.r_close(File.File);
 		return false;
@@ -310,7 +451,7 @@ bool GpuTextures::ReadWhole(const char* Name, xr_vector<xr_vector<u8>>& Levels, 
 	for (u32 Mip = 0; Mip < File.FileLevels; ++Mip)
 	{
 		const size_t Offset = LevelOffset(File, Mip);
-		const size_t Bytes = size_t(LevelBlocks(File.Width, Mip)) * LevelBlocks(File.Height, Mip) * File.BlockBytes;
+		const size_t Bytes = size_t(LevelBlocks(File.Width, Mip, File.Format)) * LevelBlocks(File.Height, Mip, File.Format) * File.BlockBytes;
 
 		if (Offset + Bytes > File.FileBytes)
 		{
@@ -341,7 +482,7 @@ bool GpuTextures::ReadHead(const char* Name, u32 Size, u32 Mips, xr_vector<Level
 		return false;
 	}
 
-	FixCutOut(File);
+	Prepare(File, First);
 	Levels.resize(Mips);
 
 	for (u32 Mip = 0; Mip < Mips; ++Mip)
@@ -363,32 +504,6 @@ bool GpuTextures::ReadHead(const char* Name, u32 Size, u32 Mips, xr_vector<Level
 
 	FS.r_close(File.File);
 	return true;
-}
-
-nri::Texture* WrapNriSurface(IRHISurface* Surface, u32 Format)
-{
-	nri::Texture* Texture = nullptr;
-
-	if (GRHI->APILevel == ERHI_API_LAYER::D3D12)
-	{
-		nri::WrapperD3D12Interface Wrapper;
-		nri::nriGetInterface(*GRHI->Nri->Device, NRI_INTERFACE(nri::WrapperD3D12Interface), &Wrapper);
-		nri::TextureD3D12Desc Desc = {};
-		Desc.d3d12Resource = static_cast<ID3D12Resource*>(Surface->GetRawTexture());
-		Desc.format = s32(Format ? Format : u32(Surface->GetFormat()));
-		Wrapper.CreateTextureD3D12(*GRHI->Nri->Device, Desc, Texture);
-	}
-	else
-	{
-		nri::WrapperD3D11Interface Wrapper;
-		nri::nriGetInterface(*GRHI->Nri->Device, NRI_INTERFACE(nri::WrapperD3D11Interface), &Wrapper);
-		nri::TextureD3D11Desc Desc = {};
-		Desc.d3d11Resource = static_cast<ID3D11Resource*>(Surface->GetRawTexture());
-		Desc.format = s32(Format ? Format : u32(Surface->GetFormat()));
-		Wrapper.CreateTextureD3D11(*GRHI->Nri->Device, Desc, Texture);
-	}
-
-	return Texture;
 }
 
 u32 GpuTextures::Find(u32 Format, u32 Size, u32 Mips) const
@@ -475,14 +590,12 @@ void GpuTextures::Build(const xr_vector<CTexture*>& Textures, const xr_vector<u8
 		}
 
 		const u32 Larger = std::max(Item.Width, Item.Height);
-		Item.First = Larger > TailSize && !Item.IsFlat ? Log2(Larger / TailSize) : 0;
+		Item.First = Larger > TailSize ? Log2(Larger / TailSize) : 0;
 		const u32 HeadMips = WantsHead[Index] ? Item.First : 0;
-		const u32 Whole = Item.IsFlat ? Larger : TailSize;
-		const u32 Levels = Item.IsFlat ? 1 : TailMips;
-		const u32 Base = std::max(Larger, Whole);
-		Item.Tail = Place(Item.Format, Whole, Levels);
+		const u32 Base = std::max(Larger, TailSize);
+		Item.Tail = Place(Item.Format, TailSize, TailMips);
 		// A head has the texture's whole chain, the levels of its tail under its own: a pixel reads one or the other
-		Item.Head = Item.Tail != Absent && HeadMips ? Place(Item.Format, Larger, HeadMips + Levels) : Absent;
+		Item.Head = Item.Tail != Absent && HeadMips ? Place(Item.Format, Larger, HeadMips + TailMips) : Absent;
 
 		if (Item.Tail == Absent || (HeadMips && Item.Head == Absent))
 		{
@@ -490,13 +603,13 @@ void GpuTextures::Build(const xr_vector<CTexture*>& Textures, const xr_vector<u8
 			continue;
 		}
 
-		Refs[Index] = { Item.Tail, Item.Head, Log2(Base / Item.Width) | (Log2(Base / Item.Height) << 4) | (HeadMips << 8) | (Log2(Whole) << 12) | (FileLevels(Item, Item.First, Levels) << 16) };
+		Refs[Index] = { Item.Tail, Item.Head, Log2(Base / Item.Width) | (Log2(Base / Item.Height) << 4) | (HeadMips << 8) | (Log2(TailSize) << 12) | (FileLevels(Item, Item.First, TailMips) << 16) };
 		HeadCount += HeadMips != 0;
 
 		// A head that is not loaded now gets a place in the pool of its kind when it is needed
 		if (!HeadMips && Item.First && Index < MaxStreams)
 		{
-			const u32 Kind = Place(Item.Format, Larger, Item.First + Levels);
+			const u32 Kind = Place(Item.Format, Larger, Item.First + TailMips);
 
 			if (Kind != Absent)
 			{
@@ -508,14 +621,18 @@ void GpuTextures::Build(const xr_vector<CTexture*>& Textures, const xr_vector<u8
 			}
 		}
 		Sources.push_back(std::move(Item));
-		FixCutOut(Sources.back());
 	}
+
+	xr_parallel_for(size_t(0), Sources.size(), [&Sources](size_t Index)
+	{
+		Prepare(Sources[Index], Sources[Index].Head == Absent ? Sources[Index].First : 0);
+	});
 
 	for (u32 Slot = 0; Slot < BucketCount; ++Slot)
 	{
 		Bucket& Item = Buckets[Slot];
 		Item.Spare = Item.Slices;
-		Item.Slices += Item.Size == TailSize && Item.Mips == TailMips ? std::min(SpareTails, MaxSlices - Item.Slices) : 0;
+		Item.Slices += Item.Size == TailSize && Item.Mips == TailMips ? std::min(Item.Format == FormatRGBA8 ? LeastGrown : SpareTails, MaxSlices - Item.Slices) : 0;
 		Item.PoolFirst = Item.Slices;
 	}
 
@@ -580,19 +697,20 @@ void GpuTextures::Build(const xr_vector<CTexture*>& Textures, const xr_vector<u8
 		}
 
 		// The spare tails and the pool start empty: every subresource still has to be given
-		const u32 BlockBytes = Item.Format == FormatBC1 || Item.Format == FormatBC1Srgb ? 8 : 16;
-		const xr_vector<u8> Empty(Item.Slices == Item.Spare ? 0 : size_t(Item.Size / 4) * (Item.Size / 4) * BlockBytes);
+		const u32 BlockBytes = BytesOfBlock(Item.Format);
+		const size_t Side = LevelBlocks(Item.Size, 0, Item.Format);
+		const xr_vector<u8> Empty(Item.Slices == Item.Spare ? 0 : Side * Side * BlockBytes);
 
 		for (size_t Part = size_t(Item.Spare) * Item.Mips; Part < Parts.size() && !Empty.empty(); ++Part)
 		{
-			const u32 Blocks = LevelBlocks(Item.Size, u32(Part % Item.Mips));
+			const u32 Blocks = LevelBlocks(Item.Size, u32(Part % Item.Mips), Item.Format);
 			Parts[Part] = { Empty.data(), 1, Blocks * BlockBytes, Blocks * BlockBytes * Blocks };
 		}
 
 		nri::TextureUploadDesc Upload = {};
 		Upload.subresources = Parts.data();
 		Upload.texture = Item.Texture;
-		Upload.after = { nri::AccessBits::SHADER_RESOURCE, nri::Layout::SHADER_RESOURCE, nri::StageBits::FRAGMENT_SHADER };
+		Upload.after = { nri::AccessBits::SHADER_RESOURCE, nri::Layout::SHADER_RESOURCE, nri::StageBits::ALL };
 		Upload.planes = nri::PlaneBits::ALL;
 		Help.UploadData(*GRHI->Nri->Queue, &Upload, 1, nullptr, 0);
 		Msg("* [scene] texture bucket %u: %u, format %u, %u mips, %u slices", Slot, Item.Size, Item.Format, Item.Mips, Item.Slices);
@@ -609,19 +727,21 @@ void GpuTextures::Build(const xr_vector<CTexture*>& Textures, const xr_vector<u8
 
 u64 GpuTextures::SliceBytes(const Bucket& Item)
 {
-	const u64 Block = Item.Format == FormatBC1 || Item.Format == FormatBC1Srgb ? 8 : 16;
+	const u64 Block = BytesOfBlock(Item.Format);
 	u64 Sum = 0;
 
 	for (u32 Mip = 0; Mip < Item.Mips; ++Mip)
 	{
-		Sum += u64(LevelBlocks(Item.Size, Mip)) * LevelBlocks(Item.Size, Mip) * Block;
+		Sum += u64(LevelBlocks(Item.Size, Mip, Item.Format)) * LevelBlocks(Item.Size, Mip, Item.Format) * Block;
 	}
 
 	return Sum;
 }
 
-void GpuTextures::CreateArray(Bucket& Item)
+bool GpuTextures::CreateArray(Bucket& Item)
 {
+	Item.Texture = nullptr;
+	Item.View = nullptr;
 	nri::TextureDesc Desc = {};
 	Desc.type = nri::TextureType::TEXTURE_2D;
 	Desc.usage = nri::TextureUsageBits::SHADER_RESOURCE;
@@ -632,7 +752,13 @@ void GpuTextures::CreateArray(Bucket& Item)
 	Desc.mipNum = nri::Dim_t(Item.Mips);
 	Desc.layerNum = nri::Dim_t(Item.Slices);
 	Desc.sampleNum = 1;
-	Api.CreateCommittedTexture(*GRHI->Nri->Device, nri::MemoryLocation::DEVICE, 0.0f, Desc, Item.Texture);
+
+	if (Api.CreateCommittedTexture(*GRHI->Nri->Device, nri::MemoryLocation::DEVICE, 0.0f, Desc, Item.Texture) != nri::Result::SUCCESS)
+	{
+		Item.Texture = nullptr;
+		return false;
+	}
+
 	Api.SetDebugName(Item.Texture, Item.Size == TailSize ? "Scene texture tails" : "Scene texture heads");
 
 	nri::TextureViewDesc View = {};
@@ -640,7 +766,93 @@ void GpuTextures::CreateArray(Bucket& Item)
 	View.type = nri::TextureView::TEXTURE_ARRAY;
 	View.mipNum = nri::REMAINING;
 	View.layerNum = nri::REMAINING;
-	Api.CreateTextureView(View, Item.View);
+	return Api.CreateTextureView(View, Item.View) == nri::Result::SUCCESS;
+}
+
+// The first slices of an array into another that takes its place. The frames in flight read the old one, and so do the
+// draws of this frame: it goes back to what it was
+void GpuTextures::CopyArray(const Bucket& To, const Bucket& From, u32 Slices, nri::CommandBuffer& Commands)
+{
+	nri::TextureBarrierDesc Parts[2] = {};
+	Parts[0].texture = To.Texture;
+	Parts[0].after = { nri::AccessBits::COPY_DESTINATION, nri::Layout::COPY_DESTINATION, nri::StageBits::COPY };
+	Parts[0].mipNum = nri::REMAINING;
+	Parts[0].layerNum = nri::REMAINING;
+	Parts[1].texture = From.Texture;
+	Parts[1].before = { nri::AccessBits::SHADER_RESOURCE, nri::Layout::SHADER_RESOURCE, nri::StageBits::ALL };
+	Parts[1].after = { nri::AccessBits::COPY_SOURCE, nri::Layout::COPY_SOURCE, nri::StageBits::COPY };
+	Parts[1].mipNum = nri::REMAINING;
+	Parts[1].layerNum = nri::REMAINING;
+	nri::BarrierDesc Barriers = {};
+	Barriers.textures = Parts;
+	Barriers.textureNum = From.Texture ? 2 : 1;
+	Api.CmdBarrier(Commands, Barriers);
+
+	for (u32 Slice = 0; From.Texture && Slice < Slices; ++Slice)
+	{
+		for (u32 Mip = 0; Mip < To.Mips; ++Mip)
+		{
+			const nri::TextureRegionDesc Region = { 0, 0, 0, nri::WHOLE_SIZE, nri::WHOLE_SIZE, nri::WHOLE_SIZE, nri::Dim_t(Mip), nri::Dim_t(Slice), nri::PlaneBits::ALL };
+			Api.CmdCopyTexture(Commands, *To.Texture, &Region, *From.Texture, &Region);
+		}
+	}
+
+	std::swap(Parts[1].before, Parts[1].after);
+	Parts[0].before = Parts[0].after;
+	Parts[0].after = { nri::AccessBits::SHADER_RESOURCE, nri::Layout::SHADER_RESOURCE, nri::StageBits::ALL };
+	Api.CmdBarrier(Commands, Barriers);
+}
+
+bool GpuTextures::GrowTails(u32 Slot, nri::CommandBuffer& Commands)
+{
+	Bucket& Tails = Buckets[Slot];
+	const u32 Grown = std::min(std::clamp(Tails.Slices / 4, LeastGrown, SpareTails), MaxSlices - Tails.Slices);
+
+	if (!Grown || !Tails.Owners.empty())
+	{
+		return false;
+	}
+
+	PROF_EVENT("TextureTailsGrow");
+	const Bucket Old = Tails;
+	Tails.Slices += Grown;
+	Tails.PoolFirst += Grown;
+
+	if (!CreateArray(Tails))
+	{
+		Tails = Old;
+		return false;
+	}
+
+	CopyArray(Tails, Old, Old.Slices, Commands);
+	Msg("* [scene] texture bucket %u (%u, format %u) grows to %u slices", Slot, Tails.Size, Tails.Format, Tails.Slices);
+
+	if (Old.Texture)
+	{
+		RetiredArrays.push_back({ Old.Texture, Old.View, LastFrame });
+	}
+
+	return true;
+}
+
+u32 GpuTextures::Open(u32 Format, u32 Size, u32 Mips)
+{
+	const u32 Slot = Find(Format, Size, Mips);
+
+	// Every kind of tail the files come in finds a bucket: without one its textures have no place at all
+	u32 Kept = 0;
+
+	for (const u32 Tail : { FormatRGBA8, FormatBC1, FormatBC3, FormatBC7 })
+	{
+		Kept += Size != TailSize && Find(Tail, TailSize, TailMips) == BucketCount;
+	}
+
+	if (Slot == BucketCount && BucketCount + Kept < MaxBuckets)
+	{
+		Buckets[BucketCount++] = { nullptr, nullptr, Format, Size, Mips, 0 };
+	}
+
+	return Slot < BucketCount ? Slot : Absent;
 }
 
 void GpuTextures::Resize(u32 Slot, u32 Places, nri::Texture* Texture, nri::Descriptor* View, u32 Frame, nri::CommandBuffer& Commands)
@@ -663,37 +875,12 @@ void GpuTextures::Resize(u32 Slot, u32 Places, nri::Texture* Texture, nri::Descr
 	Pool.Owners.resize(Places, Absent);
 	Pool.Texture = Texture;
 	Pool.View = View;
-	RetiredArrays.push_back({ Old.Texture, Old.View, Frame });
+	CopyArray(Pool, Old, Kept, Commands);
 
-	// The frames in flight read the old array, and so do the draws of this frame: it goes back to what it was
-	nri::TextureBarrierDesc Parts[2] = {};
-	Parts[0].texture = Old.Texture;
-	Parts[0].before = { nri::AccessBits::SHADER_RESOURCE, nri::Layout::SHADER_RESOURCE, nri::StageBits::FRAGMENT_SHADER };
-	Parts[0].after = { nri::AccessBits::COPY_SOURCE, nri::Layout::COPY_SOURCE, nri::StageBits::COPY };
-	Parts[0].mipNum = nri::REMAINING;
-	Parts[0].layerNum = nri::REMAINING;
-	Parts[1].texture = Pool.Texture;
-	Parts[1].after = { nri::AccessBits::COPY_DESTINATION, nri::Layout::COPY_DESTINATION, nri::StageBits::COPY };
-	Parts[1].mipNum = nri::REMAINING;
-	Parts[1].layerNum = nri::REMAINING;
-	nri::BarrierDesc Barriers = {};
-	Barriers.textures = Parts;
-	Barriers.textureNum = 2;
-	Api.CmdBarrier(Commands, Barriers);
-
-	for (u32 Slice = 0; Slice < Kept; ++Slice)
+	if (Old.Texture)
 	{
-		for (u32 Mip = 0; Mip < Pool.Mips; ++Mip)
-		{
-			const nri::TextureRegionDesc Region = { 0, 0, 0, nri::WHOLE_SIZE, nri::WHOLE_SIZE, nri::WHOLE_SIZE, nri::Dim_t(Mip), nri::Dim_t(Slice), nri::PlaneBits::ALL };
-			Api.CmdCopyTexture(Commands, *Pool.Texture, &Region, *Old.Texture, &Region);
-		}
+		RetiredArrays.push_back({ Old.Texture, Old.View, Frame });
 	}
-
-	std::swap(Parts[0].before, Parts[0].after);
-	Parts[1].before = Parts[1].after;
-	Parts[1].after = { nri::AccessBits::SHADER_RESOURCE, nri::Layout::SHADER_RESOURCE, nri::StageBits::FRAGMENT_SHADER };
-	Api.CmdBarrier(Commands, Barriers);
 }
 
 bool GpuTextures::Rebalance(u32 Slot, float Heat, u32 Frame)
@@ -837,7 +1024,7 @@ void GpuTextures::CopySlice(const Bucket& Pool, u32 Slice, const xr_vector<Level
 {
 	nri::TextureBarrierDesc Barrier = {};
 	Barrier.texture = Pool.Texture;
-	Barrier.before = { nri::AccessBits::SHADER_RESOURCE, nri::Layout::SHADER_RESOURCE, nri::StageBits::FRAGMENT_SHADER };
+	Barrier.before = { nri::AccessBits::SHADER_RESOURCE, nri::Layout::SHADER_RESOURCE, nri::StageBits::ALL };
 	Barrier.after = { nri::AccessBits::COPY_DESTINATION, nri::Layout::COPY_DESTINATION, nri::StageBits::COPY };
 	Barrier.mipNum = nri::REMAINING;
 	Barrier.layerOffset = nri::Dim_t(Slice);
@@ -878,14 +1065,12 @@ GpuTextures::Ref GpuTextures::Add(const CTexture& Texture, nri::CommandBuffer& C
 
 	FS.r_close(Item.File);
 	const u32 Larger = std::max(Item.Width, Item.Height);
-	const u32 First = Larger > TailSize && !Item.IsFlat ? Log2(Larger / TailSize) : 0;
-	const u32 Whole = Item.IsFlat ? Larger : TailSize;
-	const u32 Levels = Item.IsFlat ? 1 : TailMips;
-	const u32 Base = std::max(Larger, Whole);
-	const u32 Slot = Find(Item.Format, Whole, Levels);
+	const u32 First = Larger > TailSize ? Log2(Larger / TailSize) : 0;
+	const u32 Base = std::max(Larger, TailSize);
+	const u32 Slot = Open(Item.Format, TailSize, TailMips);
 	xr_vector<Level> Data;
 
-	if (Slot == BucketCount || Buckets[Slot].Spare == Buckets[Slot].PoolFirst || !ReadHead(Texture.cName.c_str(), Whole, Levels, Data, First))
+	if (Slot == Absent || (Buckets[Slot].Spare == Buckets[Slot].PoolFirst && !GrowTails(Slot, Commands)) || !ReadHead(Texture.cName.c_str(), TailSize, TailMips, Data, First))
 	{
 		return Made;
 	}
@@ -893,12 +1078,12 @@ GpuTextures::Ref GpuTextures::Add(const CTexture& Texture, nri::CommandBuffer& C
 	Bucket& Tails = Buckets[Slot];
 	CopySlice(Tails, Tails.Spare, Data, Commands, Streamer);
 	Made.Tail = (Slot << 16) | Tails.Spare++;
-	Made.Info = Log2(Base / Item.Width) | (Log2(Base / Item.Height) << 4) | (Log2(Whole) << 12) | (FileLevels(Item, First, Levels) << 16);
+	Made.Info = Log2(Base / Item.Width) | (Log2(Base / Item.Height) << 4) | (Log2(TailSize) << 12) | (FileLevels(Item, First, TailMips) << 16);
 
 	// The pool of a head waits for places the rebalance gives it, as any pool whose heads wait does
-	const u32 Pool = First ? Find(Item.Format, Larger, First + Levels) : BucketCount;
+	const u32 Pool = First && Streams.size() < MaxStreams ? Open(Item.Format, Larger, First + TailMips) : Absent;
 
-	if (Pool != BucketCount && Streams.size() < MaxStreams)
+	if (Pool != Absent)
 	{
 		++Buckets[Pool].Wanted;
 		Made.Info |= (First << 8) | (u32(Streams.size() + 1) << 20);
@@ -920,7 +1105,7 @@ void GpuTextures::TakeLoaded(u32 Frame, nri::CommandBuffer& Commands, nri::Strea
 
 	for (Moving& Item : MovingPools)
 	{
-		if (Item.Slot != Absent)
+		if (Item.Slot != Absent && Item.Made.Texture && Item.Made.View)
 		{
 			Resize(Item.Slot, Item.Places, Item.Made.Texture, Item.Made.View, Frame, Commands);
 			ResizeFrame = Frame;
@@ -1061,9 +1246,12 @@ void GpuTextures::Update(const u32* Seen, u32 Frame, nri::CommandBuffer& Command
 		Buckets[Slot].Starved = StarvedHeat[Slot] > 0.0f ? Buckets[Slot].Starved + 1 : 0;
 	}
 
-	for (u32 Slot = 0; Slot < BucketCount && Frame - ResizeFrame > ResizeGap && Loader.IsIdle() && LoadingHead == Absent; ++Slot)
+	for (u32 Slot = 0; Slot < BucketCount && Loader.IsIdle() && LoadingHead == Absent; ++Slot)
 	{
-		if (Buckets[Slot].Starved > StarvedFrames && Rebalance(Slot, StarvedHeat[Slot], Frame))
+		// A pool opened after the load has no place at all: it does not wait for the others
+		const bool IsFirst = Buckets[Slot].Owners.empty() && Buckets[Slot].Starved;
+
+		if ((IsFirst || (Frame - ResizeFrame > ResizeGap && Buckets[Slot].Starved > StarvedFrames)) && Rebalance(Slot, StarvedHeat[Slot], Frame))
 		{
 			Buckets[Slot].Starved = 0;
 			ResizeFrame = Frame;
@@ -1149,5 +1337,5 @@ void GpuTextures::Destroy()
 
 nri::Descriptor* GpuTextures::View(u32 Bucket) const
 {
-	return Buckets[Bucket < BucketCount ? Bucket : 0].View;
+	return Buckets[Bucket < BucketCount && Buckets[Bucket].View ? Bucket : 0].View;
 }

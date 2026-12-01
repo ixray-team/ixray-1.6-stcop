@@ -34,6 +34,7 @@
 **************************************************************************************/
 #include "stdafx.h"
 #include "EditorAutotest.h"
+#include "../../xrRHI/Nri/NriWindow.h"
 
 namespace
 {
@@ -52,7 +53,7 @@ namespace
 	u32 Frames = 120;
 	u32 Timeout = 600;
 	u32 FrameIdx = 0;
-	u32 RenderFrame = 0;
+	u32 RunFrame = 0;
 	float Hours = 12.0f;
 	string_path Shot = {};
 	string256 Select = {};
@@ -183,7 +184,7 @@ namespace
 	void BeginView()
 	{
 		FrameIdx = 0;
-		RenderFrame = EDevice->dwRenderFrame;
+		RunFrame = EDevice->dwRenderFrame;
 		ApplyView(Views[ViewIdx]);
 		Msg("~ [autotest] view: %s", Views[ViewIdx] == EView::Current ? "current" : ViewNames[u32(Views[ViewIdx])]);
 	}
@@ -223,6 +224,36 @@ namespace
 		Msg("~ [autotest] camera: %f,%f,%f,%f,%f,%f", Pos.x, Pos.y, Pos.z, Hpb.x, Hpb.y, Hpb.z);
 	}
 
+	void WriteTga(const char* Path, U32Vec& Pixels, u32 Width, u32 Height)
+	{
+		IWriter* File = FS.w_open(Path);
+		if (File && !File->valid())
+		{
+			FS.w_close(File);
+		}
+
+		if (!File)
+		{
+			string1024 Reason;
+			xr_sprintf(Reason, "%s is not written", Path);
+			Fail(Reason);
+			return;
+		}
+
+		const u8 Header[18] = { 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, u8(Width), u8(Width >> 8), u8(Height), u8(Height >> 8), 32, 8 | 0x20 };
+
+		// The target is B8G8R8A8_UNORM, the byte order of TGA: only its alpha is undefined
+		for (u32& Pixel : Pixels)
+		{
+			Pixel |= 0xff000000u;
+		}
+
+		File->w(Header, sizeof(Header));
+		File->w(Pixels.data(), u32(Pixels.size() * sizeof(u32)));
+		FS.w_close(File);
+		Msg("~ [autotest] shot: %s %ux%u", Path, Width, Height);
+	}
+
 	void WriteShot()
 	{
 		if (!Shot[0])
@@ -256,34 +287,44 @@ namespace
 			return;
 		}
 
-		IWriter* File = FS.w_open(Path);
-		if (File && !File->valid())
-		{
-			FS.w_close(File);
-		}
+		WriteTga(Path, Pixels, Target->dwWidth, Target->dwHeight);
 
-		if (!File)
+		if (ViewIdx)
 		{
-			string1024 Reason;
-			xr_sprintf(Reason, "%s is not written", Path);
-			Fail(Reason);
 			return;
 		}
 
-		const u32 Width = Target->dwWidth;
-		const u32 Height = Target->dwHeight;
-		const u8 Header[18] = { 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, u8(Width), u8(Width >> 8), u8(Height), u8(Height >> 8), 32, 8 | 0x20 };
+		// What the windows show: the interface around the viewport, and the tools out of the main window
+		const char* Extension = strrchr(Path, '.');
+		const int Stem = int(Extension ? Extension - Path : xr_strlen(Path));
+		u32 WindowIdx = 0;
 
-		// The target is B8G8R8A8_UNORM, the byte order of TGA: only its alpha is undefined
-		for (u32& Pixel : Pixels)
+		for (ImGuiViewport* Viewport : ImGui::GetPlatformIO().Viewports)
 		{
-			Pixel |= 0xff000000u;
-		}
+			NriWindow* Window = static_cast<NriWindow*>(Viewport->RendererUserData);
+			IRHIRenderTargetView* Shown = Window ? Window->Target() : WindowIdx ? nullptr : GRHI->SwapChainRTV;
+			xr_vector<u8> Bytes;
+			u32 Width = 0;
+			u32 Height = 0;
 
-		File->w(Header, sizeof(Header));
-		File->w(Pixels.data(), u32(Pixels.size() * sizeof(u32)));
-		FS.w_close(File);
-		Msg("~ [autotest] shot: %s %ux%u", Path, Width, Height);
+			if (Shown && NriPixels::Read(Shown, Bytes, Width, Height))
+			{
+				string_path WindowPath;
+				xr_sprintf(WindowPath, "%.*s_window%u.tga", Stem, Path, WindowIdx);
+				Pixels.resize(size_t(Width) * Height);
+				memcpy(Pixels.data(), Bytes.data(), Pixels.size() * sizeof(u32));
+
+				// A tool's window is read red first, the main one blue first as TGA takes it
+				for (u32& Pixel : Pixels)
+				{
+					Pixel = Window ? (Pixel & 0xff00ff00u) | (Pixel & 0xffu) << 16 | (Pixel >> 16 & 0xffu) : Pixel;
+				}
+
+				WriteTga(WindowPath, Pixels, Width, Height);
+			}
+
+			++WindowIdx;
+		}
 	}
 }
 
@@ -425,7 +466,7 @@ namespace EditorAutotest
 		}
 
 		const EView View = Views[ViewIdx];
-		if (EDevice->dwRenderFrame == RenderFrame)
+		if (EDevice->dwRenderFrame == RunFrame)
 		{
 			Fail("the viewport was not drawn");
 		}

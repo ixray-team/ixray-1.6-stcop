@@ -233,7 +233,7 @@ void GpuScene::BuildHiZ(GfxCmdList& Cmd, IRHIDepthStencilView* Depth, bool IsLoo
 	{
 		if (HiZ)
 		{
-			GRHI->DevicePtr->Flush();
+			GRHI->Flush();
 			ReleaseHiZ();
 		}
 
@@ -249,8 +249,8 @@ void GpuScene::BuildHiZ(GfxCmdList& Cmd, IRHIDepthStencilView* Depth, bool IsLoo
 
 	if (Width != HizWidth || Height != HizHeight)
 	{
-		// The old backend owns the queue: its flush covers the passes that read the old pyramid
-		GRHI->DevicePtr->Flush();
+		// Passes recorded before read the old pyramid
+		GRHI->Flush();
 		ReleaseHiZ();
 		CreateHiZ(Width, Height);
 	}
@@ -260,7 +260,7 @@ void GpuScene::BuildHiZ(GfxCmdList& Cmd, IRHIDepthStencilView* Depth, bool IsLoo
 	u32 ViewHeight = Surface->GetHeight();
 	ViewSize(ViewWidth, ViewHeight);
 
-	nri::Descriptor* Source = RImplementation.NriPasses.WrapRead(Surface);
+	nri::Descriptor* Source = NriRead(*Surface);
 	if (!Source)
 	{
 		return;
@@ -311,14 +311,13 @@ void GpuScene::BuildHiZ(GfxCmdList& Cmd, IRHIDepthStencilView* Depth, bool IsLoo
 		Api.CmdBarrier(Commands, Barriers);
 	}
 
-	Barrier.after = { nri::AccessBits::SHADER_RESOURCE, nri::Layout::SHADER_RESOURCE, Compute };
+	Barrier.after = { nri::AccessBits::SHADER_RESOURCE, nri::Layout::SHADER_RESOURCE, nri::StageBits::ALL };
 	Api.CmdBarrier(Commands, Barriers);
 	HizState = Barrier.after;
 	HizFrame = RFrame.dwFrame;
 	HizView = RFrame.mView;
 	HizProject = RFrame.mProject;
 	EndNriCommands(&Commands);
-	Cmd.RestoreInput();
 }
 
 bool GpuScene::CullFace(R_dsgraph_structure& Graph, const Fvector& Eye, const Fmatrix& Transform, u32 Face)
@@ -362,7 +361,7 @@ void GpuScene::CullCards(R_dsgraph_structure& Graph)
 	Block.second.w = CardStart;
 
 	GPU_EVENT(SceneCardCull);
-	nri::CommandBuffer& Commands = *BeginNriCommands(nullptr, 0, nullptr, 0, nullptr);
+	nri::CommandBuffer& Commands = *BeginNriCommands();
 	Move(Commands, CardArgs, nri::AccessBits::COPY_DESTINATION, nri::StageBits::COPY);
 	Api.CmdZeroBuffer(Commands, *CardArgs.Buffer, 0, 4 * sizeof(u32));
 	Move(Commands, CardArgs, nri::AccessBits::SHADER_RESOURCE_STORAGE, nri::StageBits::COMPUTE_SHADER);
@@ -538,22 +537,11 @@ void GpuScene::Dispatch(const Hlsl::SceneView& Block)
 {
 	GPU_EVENT(SceneCull);
 
-	if (!IsDensityBuilt)
-	{
-		for (u32 Page = 0; Page < RImplementation.Geometry.PageCount(); ++Page)
-		{
-			if (IRHIBuffer* Source = RImplementation.Geometry.VertexBuffer(Page))
-			{
-				GRHI->DevicePtr->ReadExternalBuffer(Source);
-			}
-		}
-	}
-
 	const CullBlocks Blocks = StreamCull(Block);
 	ForwardView = (Block.counts.y & SCENE_VIEW_SEEN) ? Block : ForwardView;
 	ViewOffset = Blocks.Bands[Blocks.BandCount - 1];
 
-	nri::CommandBuffer& Commands = *BeginNriCommands(nullptr, 0, nullptr, 0, nullptr);
+	nri::CommandBuffer& Commands = *BeginNriCommands();
 	PrepareCull(Commands, Block);
 	RecordCull(Commands, SharedLists(), Block, Blocks);
 	EndNriCommands(&Commands);

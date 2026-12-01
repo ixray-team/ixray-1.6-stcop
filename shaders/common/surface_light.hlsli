@@ -18,6 +18,8 @@
 #ifndef SURFACE_LIGHT_HLSLI
 #define SURFACE_LIGHT_HLSLI
 
+#include "common\surface_options.hlsli"
+
 // A local light of the frame, in the world. The first record of the buffer holds their count in .x
 // and the place of the eye in .yzw
 struct surface_light {
@@ -241,14 +243,10 @@ float2 surface_cascade(float3 position_world, float3 outward, float4x4 to_cascad
     // The lookup leaves the surface along its normal, further the more the sun grazes it, and the depth test gives
     // a texel and a half away: a wall the sun slides along would shadow itself otherwise
     float texel = 1.0f / (length(to_cascade[0].xyz) * SMAP_size);
-#ifndef SURFACE_SINGLE_CASCADE
-    position_world += outward * texel * (1.0f + 3.0f * (1.0f - saturate(dot(outward, -capture.xyz))));
-    float bias = texel * length(to_cascade[2].xyz) * 1.5f;
-#else
     // One wide cascade has texels several times larger: the same count of them would lift a shadow off its caster
-    position_world += outward * texel * (0.5f + 1.5f * (1.0f - saturate(dot(outward, -capture.xyz))));
-    float bias = texel * length(to_cascade[2].xyz);
-#endif
+    bool is_single = surface_option(SURFACE_OPTION_SINGLE_CASCADE);
+    position_world += outward * texel * (1.0f + 3.0f * (1.0f - saturate(dot(outward, -capture.xyz)))) * (is_single ? 0.5f : 1.0f);
+    float bias = texel * length(to_cascade[2].xyz) * (is_single ? 1.0f : 1.5f);
     float4 projected = mul(to_cascade, float4(position_world, 1.0f));
     float3 coord = projected.xyz / projected.w;
     float3 border = 0.5f - abs(coord - 0.5f);
@@ -267,17 +265,13 @@ float2 surface_cascade(float3 position_world, float3 outward, float4x4 to_cascad
 // the sun does not either. sky: the baked share of the sky, negative where it is not known
 float surface_cascade_cap(float baked_sun, float sky)
 {
-#ifdef SURFACE_SINGLE_CASCADE
-    return sky < 0.0f ? 1.0f : max(baked_sun, smoothstep(0.05f, 0.15f, sky));
-#else
-    return 1.0f;
-#endif
+    return surface_option(SURFACE_OPTION_SINGLE_CASCADE) && sky >= 0.0f ? max(baked_sun, smoothstep(0.05f, 0.15f, sky)) : 1.0f;
 }
 
 // High lighting quality has no baked sun past the cascades: the level's heightfield seen from the sun stands in for it
 // there (r4_heightfield_shadows, HeightfieldShadowMap.cpp). A texel holds the height a point must reach to see the
 // sun, negated
-#ifdef USE_SURFACE_DYNAMIC
+#ifndef USE_SURFACE_CLASSIC
 #define SURFACE_HEIGHTFIELD
 Texture2D<float> s_heightfield_shadow : register(t49);
 
@@ -356,7 +350,7 @@ float2 surface_sun_shadow(float3 position_world, float3 normal)
     // answer and its share are what the caller's lerp from the baked sun then gives. Its light is linear, the
     // cascades' a gamma value
     [branch]
-    if (HeightfieldParams.x > 0.0f && found.y < 1.0f) {
+    if (surface_option(SURFACE_OPTION_DYNAMIC) && HeightfieldParams.x > 0.0f && found.y < 1.0f) {
         float2 texel = heightfield_texel(position_world);
         float coverage = heightfield_coverage(texel);
         [branch]

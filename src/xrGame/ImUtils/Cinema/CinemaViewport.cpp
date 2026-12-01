@@ -752,13 +752,17 @@ void Editor::DrawGizmo(Player& Core)
 	const ImGuiIO& Input = ImGui::GetIO();
 	const CImGuiManager::GameViewRect View = CImGuiManager::Instance().GetGameViewRect(); const CImGuiManager::GameViewRect* Main = &View;
 	ImGuizmo::BeginFrame();
-	ImGui::SetNextWindowViewport(CImGuiManager::Instance().GetGameViewport()->ID);
-	ImGui::SetNextWindowPos(Main->Pos);
-	ImGui::SetNextWindowSize(Main->Size);
-	ImGui::SetNextWindowBgAlpha(0.0f);
-	ImGui::Begin("##CinemaOverlay", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoNav);
-	Overlay = ImGui::GetWindowDrawList();
-	ImGui::End();
+	Overlay = CImGuiManager::Instance().GetGameDrawList();
+	if (!Overlay)
+	{
+		ImGui::SetNextWindowViewport(CImGuiManager::Instance().GetGameViewport()->ID);
+		ImGui::SetNextWindowPos(Main->Pos);
+		ImGui::SetNextWindowSize(Main->Size);
+		ImGui::SetNextWindowBgAlpha(0.0f);
+		ImGui::Begin("##CinemaOverlay", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoNav);
+		Overlay = ImGui::GetWindowDrawList();
+		ImGui::End();
+	}
 	ImGuizmo::SetDrawlist(Overlay);
 	ImGuizmo::SetRect(Main->Pos.x, Main->Pos.y, Main->Size.x, Main->Size.y);
 	ImGuizmo::SetOrthographic(false);

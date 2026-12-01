@@ -359,7 +359,6 @@ bool CParticlePreviewCache::Render(Entry& Item)
 	Cmd.ClearDepthStencil(TargetDepth->pZRT, ERHI_CLEAR_TARGET::DEPTH | ERHI_CLEAR_TARGET::STENCIL, 1.0f, 0);
 
 	((CRender*)::Render)->Models->RenderSingle(Cmd, Item.Visual, Fidentity, 1.0f);
-	Cmd.ApplyRenderTargets();
 
 	U32Vec& Pixels = Item.Pixels;
 	const bool IsValid = EDevice->ReadbackRT(TargetColor, Pixels);

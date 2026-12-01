@@ -38,74 +38,49 @@ namespace
 
 void dx10SamplerStateCache::Create()
 {
-	Destroy();
-	CreateSet(0);
-	CreateSet(1);
-	Bind();
+	IsCreated = true;
+	Describe();
 }
 
 void dx10SamplerStateCache::Destroy()
 {
-	for (auto& Set : States)
-	{
-		for (RHIObject*& State : Set)
-		{
-			_RELEASE(State);
-		}
-	}
+	IsCreated = false;
 }
 
-void dx10SamplerStateCache::CreateSet(u32 Set)
+// NRI's passes take the descriptions as static samplers of their layouts
+void dx10SamplerStateCache::Describe()
 {
+	if (!IsCreated)
+	{
+		return;
+	}
+
 	for (const auto& Sampler : Samplers)
 	{
 		const bool Anisotropic = Sampler.Mode == Filter::ANISOTROPIC;
-		RHISampleDesc Desc = {};
+		RHISampleDesc& Desc = Descs[ShaderBindings::Sampler(Sampler.Name)];
+		Desc = {};
 		Desc.Filter = Sampler.Mode;
 		Desc.AddressU = Sampler.UV;
 		Desc.AddressV = Sampler.UV;
 		Desc.AddressW = Sampler.W;
 		Desc.MipLODBias = Anisotropic ? MipLodBias : 0.0f;
-		Desc.MaxAnisotropy = Anisotropic && Set == 0 ? MaxAnisotropy : 1;
+		Desc.MaxAnisotropy = Anisotropic ? MaxAnisotropy : 1;
 		Desc.ComparisonFunc = Sampler.Compare;
 		Desc.MinLOD = -FLT_MAX;
 		Desc.MaxLOD = FLT_MAX;
-
-		RHIObject*& State = States[Set][ShaderBindings::Sampler(Sampler.Name)];
-		_RELEASE(State);
-		CHK_DX(GRHI->CreateSamplerState(Desc, &State));
 	}
-}
-
-void dx10SamplerStateCache::Bind() const
-{
-	GRHI->SetSamplers(States[ActiveSet], ShaderBindings::SamplerCount);
 }
 
 void dx10SamplerStateCache::SetMaxAnisotropy(u32 MaxAniso)
 {
 	clamp(MaxAniso, 1u, 16u);
-	const u32 Set = MaxAniso == 1;
-	const bool Rebuild = !Set && MaxAnisotropy != MaxAniso;
-	if (Set == ActiveSet && !Rebuild)
-	{
-		return;
-	}
 
-	ActiveSet = Set;
-	if (Rebuild)
+	if (MaxAnisotropy != MaxAniso)
 	{
 		MaxAnisotropy = MaxAniso;
+		Describe();
 	}
-	if (!States[0][0])
-	{
-		return;
-	}
-	if (Rebuild)
-	{
-		CreateSet(0);
-	}
-	Bind();
 }
 
 void dx10SamplerStateCache::SetMipLodBias(float Bias)
@@ -114,18 +89,12 @@ void dx10SamplerStateCache::SetMipLodBias(float Bias)
 	{
 		Bias += std::min(0.0f, log2(GfxCmdList::GetWidth() / GfxCmdList::GetTargetWidth()) - 1.0f + EPS);
 	}
-	clamp(Bias, -3.0f, 3.0f);
-	if (MipLodBias == Bias)
-	{
-		return;
-	}
 
-	MipLodBias = Bias;
-	if (States[0][0])
+	clamp(Bias, -3.0f, 3.0f);
+
+	if (MipLodBias != Bias)
 	{
-		CreateSet(0);
-		CreateSet(1);
-		Bind();
+		MipLodBias = Bias;
+		Describe();
 	}
 }
-

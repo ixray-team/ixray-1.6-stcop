@@ -149,7 +149,7 @@ void CUIUVView::Draw()
 		ImDrawList* BgDrawList = ImGui::GetWindowDrawList();
 		BgDrawList->AddRectFilled(CanvasPos, ImVec2(CanvasPos.x + Avail.x, CanvasPos.y + Avail.y), IM_COL32(40, 40, 40, 255));
 
-		if (Texture && Texture->get_SRView() != nullptr && Texture->get_SRView()->GetRawSRV())
+		if (Texture && Texture->GetSurface() != nullptr && Texture->GetImage())
 		{
 			ImVec2 TexSize((float)SrcData.W, (float)SrcData.H);
 
@@ -167,7 +167,7 @@ void CUIUVView::Draw()
 			ImVec2 DrawOrigin(CanvasPos.x + CenterOffset.x + PanOffset.x, CanvasPos.y + CenterOffset.y + PanOffset.y);
 
 			ImGui::SetCursorScreenPos(DrawOrigin);
-			ImGui::Image((void*)Texture->get_SRView()->GetRawSRV(), DrawSize);
+			ImGui::Image((void*)Texture->GetImage(), DrawSize);
 
 			ImDrawList* DrawList = ImGui::GetWindowDrawList();
 			DrawUVWireframe(DrawList, DrawOrigin, DrawSize, CurrentScale, TexSize);

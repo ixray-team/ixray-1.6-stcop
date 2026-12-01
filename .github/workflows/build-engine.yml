@@ -382,6 +382,28 @@ jobs:
           }
           # Для cop и cs ничего не делаем с fsgame.ltx
   
+      - name: Get engine binaries
+        uses: actions/download-artifact@v8
+        with:
+          name: engine-binaries-${{ matrix.system }}-x64-RelWithDebInfo-${{ github.sha }}
+          path: bin/
+
+      # The archive names a shader by its text: what did not change since the last build is not compiled again
+      - name: Cache compiled shaders
+        uses: actions/cache@v6
+        with:
+          key: shaders-${{ matrix.variant }}-${{ hashFiles('shaders/**', '!shaders/cache/**') }}
+          restore-keys: |
+            shaders-${{ matrix.variant }}-
+          path: |
+            shaders/cache/
+
+      - name: Compile shaders
+        timeout-minutes: 300
+        run: |
+          $process = Start-Process -FilePath bin/xrEngine.exe -ArgumentList '-compile_shaders','-nosound' -PassThru -Wait
+          if ($process.ExitCode -ne 0) { Get-ChildItem _appdata_ixray_/logs -Filter *.log | Get-Content -Tail 100; exit 1 }
+
       - name: Upload assets (${{ matrix.variant }})
         uses: actions/upload-artifact@v7
         with:

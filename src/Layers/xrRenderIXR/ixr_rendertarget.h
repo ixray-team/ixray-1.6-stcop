@@ -369,7 +369,6 @@ private:
 	ref_rt						rt_ssao_temp;
 
 	ref_shader					s_accum_direct_volumetric;
-	RHIObject*			g_debug_blend_state = nullptr;
 	void				DrawDebugWindow(); // RenderDebugWindow.cpp
 
 	float							f_bloom_factor;
@@ -398,6 +397,7 @@ private:
 public:
 	ref_shader				s_combine;
 	ref_shader s_r1_distort;
+	ref_shader s_r1_distort_ms;
 	ref_shader s_depth_resolve_ms;
 	ref_shader s_thin_resolve_ms;
 	ref_shader s_light_tiles;
@@ -469,8 +469,6 @@ public:
 	bool						u_need_PP				();
 	bool						u_need_CM				();
 
-	void						init_fsr				();
-	bool						phase_fsr				();
 	bool PhaseUpscaleNri(GfxCmdList& Cmd);
 	ref_rt rt_UpscaleMotion;
 	ref_rt rt_UpscaleDepth;
