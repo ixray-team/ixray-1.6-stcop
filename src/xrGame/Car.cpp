@@ -2717,6 +2717,8 @@ void CCar::DrawCarInfo()
 			Font->OutNext("steering_axis_dot:        %f",
 				SteerAxis[0] * SpinAxis[0] + SteerAxis[1] * SpinAxis[1] + SteerAxis[2] * SpinAxis[2]);
 			Font->OutNext("steering_axis_play:       %f", Wheel.GetAxisPlay());
+			Font->OutNext("steering_limit_lo:        %f", dJointGetHinge2Param(Joint, dParamLoStop));
+			Font->OutNext("steering_limit_hi:        %f", dJointGetHinge2Param(Joint, dParamHiStop));
 			Font->OutNext("breaking_torque:          %f", Wheel.BrakeTorque);
 
 			if (m_break_abs)

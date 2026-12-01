@@ -545,10 +545,15 @@ public:
 		// shrink while the wheel is broken.
 		float								collision_radius	;
 		float								broken_radius_factor;
-		// Allowed axle play in degrees at zero health. A broken wheel may rock
-		// this much to either side of its steering axis; a repaired wheel is
-		// rigid again.
+		// Allowed play in degrees at zero health. A broken wheel rocks this far
+		// around both axes perpendicular to its spin: the axle
+		// perpendicularity row and, for non-steering wheels, the steering axis.
+		// A repaired wheel is rigid again.
 		float								broken_axis_play	;
+		// Axis1 (steering) limits captured at Init(). A broken non-steering
+		// wheel widens them into a dead band; repair restores these values.
+		float								axis1_lo_stop		;
+		float								axis1_hi_stop		;
 		CPhysicsElement*					collision_element	;
 		float								wheel_vel_factor	;
 		float								wheel_trq_factor	;
@@ -680,8 +685,14 @@ public:
 				// Applies broken_radius_factor to both the collision cylinder
 				// and the logical SWheel::radius, and restores them.
 				void			UpdateWheelSize	();
-				// Current axle play in radians: nonzero only while the wheel is
-				// broken, so the ODE hinge and the post-step projection agree.
+				// Unbroken logical radius. radius shrinks while the wheel is
+				// broken, so cached drive/brake calibration must use this
+				// value instead.
+				float			NominalRadius	() const;
+				// Current play in radians for both axes perpendicular to the
+				// spin: nonzero only while the wheel is broken and loaded, so
+				// the ODE hinge, the axis1 stops and the post-step projection
+				// agree.
 				float			GetAxisPlay				() const;
 				void			UpdateAxisPlay			();
 				// Current damage stage: 0 healthy, 1 damaged, 2 broken. Used by
@@ -706,6 +717,8 @@ virtual void ApplyDamage			(u16 level);
 			collision_radius = 0.f;
 			broken_radius_factor = 1.f;
 			broken_axis_play = 1.f;
+			axis1_lo_stop = 0.f;
+			axis1_hi_stop = 0.f;
 			collision_element = nullptr;
 			drive_wheel = false;
 			break_wheel = false;
@@ -763,6 +776,11 @@ virtual void ApplyDamage			(u16 level);
 	struct SWheelBreak 
 	{
 		SWheel			*pwheel							;
+		// Configured torques before the per-wheel radius calibration. Init()
+		// may run again after a shell rebuild, so the scaled values are
+		// recomputed from these instead of multiplying an already scaled value.
+		float			break_torque_base				;
+		float			hand_break_torque_base			;
 		float			break_torque					;
 		float			hand_break_torque				;
 		void		 Init			()					;
