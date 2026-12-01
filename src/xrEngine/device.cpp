@@ -228,6 +228,10 @@ void CRenderDevice::on_idle		()
 		g_hud->OnFrameMT();
 	}
 
+	if (::Render && !dwPrecacheFrame)
+	{
+		::Render->OnCameraUpdated();
+	}
 	secondary_tasks.run(&XRay::Engine::GameThread);
 
 	if (!g_dedicated_server)
@@ -259,6 +263,10 @@ void CRenderDevice::on_idle		()
 	secondary_tasks.wait();
 
 	Device.EndRender();
+	if (::Render)
+	{
+		::Render->FinishStaticSceneFrame();
+	}
 	
 #ifdef IXRAY_PROFILER_TRACY
 	PROF_FRAME("idle");

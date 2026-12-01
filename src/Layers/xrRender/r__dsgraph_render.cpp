@@ -64,7 +64,7 @@ void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear)
 		RCache.set_xform_world			(Fidentity);
 		{
 			// Render several passes
-			PROF_EVENT("NORMAL_SHADER_PASSES");
+			PROF_EVENT("Render.StaticScene.Draw");
 			for ( u32 iPass = 0; iPass<SHADER_PASSES_MAX; ++iPass)
 			{
 				//mapNormalVS&	vs				= mapNormal	[_priority];

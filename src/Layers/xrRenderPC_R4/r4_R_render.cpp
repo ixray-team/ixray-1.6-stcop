@@ -44,9 +44,6 @@ void CRender::render_main	(bool deffered, bool zfill)
 	// Calculate sector(s) and their objects
 	if (pLastSector)		
 	{
-		//!!!
-		//!!! BECAUSE OF PARALLEL HOM RENDERING TRY TO DELAY ACCESS TO HOM AS MUCH AS POSSIBLE
-		//!!!
 		if(deffered)
 		{
 			// Traverse object database
@@ -113,7 +110,7 @@ void CRender::render_main	(bool deffered, bool zfill)
 				);
 		}
 		// Determine visibility for static geometry hierrarhy
-		if(psDeviceFlags.test(rsDrawStatic))
+		if (psDeviceFlags.test(rsDrawStatic) && !AdoptStaticScene(deffered, zfill, dont_test_sectors))
 		{
 			PROF_EVENT("add_static")
 
@@ -459,6 +456,9 @@ void CRender::Render()
 	RImplementation.o.distortion = false;
 	BeginSunShadowFrame();
 
+	ViewBase.CreateFromMatrix(Device.mFullTransform, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
+	HOM.PrepareStaticView(ViewBase, StaticCapture ? StaticCapture->GetReadyOcclusion() : nullptr);
+
 	if (o.offscreen_reflecitons && !o.dx11_use_legacy_light)
 	{
 		ps_r_taa_jitter.set(0, 0, -1);
@@ -511,12 +511,6 @@ void CRender::Render()
 	ViewBase.CreateFromMatrix(Device.mFullTransform, FRUSTUM_P_LRTB + FRUSTUM_P_FAR);
 	View = 0;
 
-	if(!ps_r2_ls_flags.test(R2FLAG_EXP_MT_CALC))
-	{
-		HOM.Enable();
-		HOM.Render(ViewBase);
-	}
-	
 	//******* Z-prefill calc - DEFERRER RENDERER
 	{
 		GPU_EVENT(DEFER_ZPREFILL);

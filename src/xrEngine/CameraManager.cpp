@@ -16,6 +16,8 @@
 #include "GameFont.h"
 #include "Render.h"
 
+extern ENGINE_API xr_atomic_bool g_bRendering;
+
 float psCamInert = 0.f;
 float psCamFovInert = 0.9f;
 float psCamFarInert = 0.9f;
@@ -489,7 +491,13 @@ void CCameraManager::ApplyDevice (float _viewport_near)
 	Device.mProject.build_projection(deg2rad(m_cam_info.fFov), m_cam_info.fAspect, _viewport_near, m_cam_info.fFar);
 
 	if(Device.dwPrecacheFrame==0u)
+	{
 		Device.CalculateTransforms();
+		if (::Render && g_AppInfo.IsPrimaryThread() && !g_bRendering.load(std::memory_order_relaxed))
+		{
+			::Render->OnCameraUpdated();
+		}
+	}
 
 	if( g_pGamePersistent && g_pGamePersistent->m_pMainMenu->IsActive() )
 		ResetPP					();

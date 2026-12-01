@@ -29,7 +29,7 @@ void CRender::Calculate		()
 	// Detect camera-sector
 	if (!vLastCameraPos.similar(Device.vCameraPosition,EPS_S)) 
 	{
-		CSector* pSector		= (CSector*)detectLastSector(Device.vCameraPosition);
+		CSector* pSector		= (CSector*)detectLastSector(Device.vCameraPosition, g_pGameLevel->ObjectSpace.GetStaticModel());
 		if (pSector && (pSector!=pLastSector))
 			g_pGamePersistent->OnSectorChanged( translateSector(pSector) );
 

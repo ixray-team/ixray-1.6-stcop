@@ -446,9 +446,11 @@ static void PrepareSunCascade(u32 Index, sun::CascadePreparation& Prepared)
 
 #ifndef USE_DX11
 			mdir_Project.OrthographicOffCenterLH(-map_size * 0.5f, map_size * 0.5f, -map_size * 0.5f, map_size * 0.5f, 0.1, dist + map_size);
-			Prepared.DepthRange = dist + 1.41421f * map_size - 0.1f;
 #else
-			mdir_Project.OrthographicOffCenterLH(-map_size * 0.5f, map_size * 0.5f, -map_size * 0.5f, map_size * 0.5f, 0.1, dist + 1.41421f * map_size);
+			constexpr float NearPlane = 0.1f;
+			const float FarPlane = dist + 1.41421f * map_size;
+			mdir_Project.OrthographicOffCenterLH(-map_size * 0.5f, map_size * 0.5f, -map_size * 0.5f, map_size * 0.5f, NearPlane, FarPlane);
+			Prepared.DepthRange = FarPlane - NearPlane;
 #endif // USE_DX11
 
 			// build viewport xform

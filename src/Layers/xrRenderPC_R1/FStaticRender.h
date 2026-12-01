@@ -151,7 +151,7 @@ public:
 	virtual IRender_Sector*			getSector				(int id);
 	virtual IRenderVisual*			getVisual				(int id);
 	virtual IRender_Sector*			detectSector			(const Fvector& P);
-	IRender_Sector*					detectLastSector		(const Fvector& P);
+	IRender_Sector*					detectLastSector		(const Fvector& P, CDB::MODEL* StaticModel);
 	IRender_Sector*					detectSector			(const Fvector& P, Fvector& D);
 	int								translateSector			(IRender_Sector* pSector);
 	virtual IRender_Target*			getTarget				();

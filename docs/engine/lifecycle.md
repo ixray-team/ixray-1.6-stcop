@@ -68,10 +68,11 @@ while !quiting:
 | `!b_is_Ready` | sleep 100 ms |
 | `g_loading_events` non-empty | run front; pop if it returns true; `pApp->LoadDraw()`; return |
 | else | particles, `ModelDefferClear`, due `m_time_callbacks`, `UpdatePlayerHud` |
-| | primary `FrameMove()` processes `seqFrame`, which starts `PreRenderThread` from `CEngineApp::OnFrame` |
+| | primary `FrameMove()` processes `seqFrame`, starts `PreRenderThread` from `CEngineApp::OnFrame`, and queues R4 static capture when the camera is applied |
 | | `secondary_tasks.run(&XRay::Engine::GameThread)` |
 | | active client: `Begin`, `seqRender`, `End` |
 | | `secondary_tasks.wait()`, `EndRender` |
+| | R4 waits for the static geometry thread and publishes the completed queues |
 
 `FrameMove`: `dwFrame++`, smooth `fTimeDelta` (clamp `EPS_S`…`0.1`), `seqFrame`. Paused: `fTimeDelta = 0` then still clamped. Dedicated server ignores `Pause`.
 
@@ -86,8 +87,17 @@ while !quiting:
 | Primary | SDL, `FrameMove`, `seqRender`, swapchain |
 | `PreRenderThread` | Discord update, `seqParallelRender`, rain items, `UpdateParticles` (menu closed) |
 | `GameThread` | HUD `OnFrameMT`, level sound events, `Sheduler.Update`, `seqParallel` (including `CLevel::script_gc`), `seqFrameMT` (sound if `mtSound`, physics if `mtPhysics`), persistent `OnFrameMT` (framework callback) |
+| `X-Ray Static Geometry` | Prepare HOM depth, traverse portals into private frustums, cull static world visuals, and populate CPU draw queues |
 
 `seqFrame`: `CEngineApp` handles deferred events before starting `PreRenderThread`. It skips the task when those events queue loading work or request shutdown. `CGamePersistent` updates weather, DOF, and intros. `CLevel` handles networking and bullets and queues scripts and GC for `GameThread`. Physics and sound use `seqFrameMT` when `mtPhysics` / `mtSound` are enabled, otherwise `seqFrame`. Order within each list is registrator priority.
+
+R4 queues static capture from `CCameraManager::ApplyDevice` after the world and HUD matrices are updated. The frame loop checks the final camera before starting `GameThread` for frames that skipped camera application or changed the camera again. The worker replaces an outdated capture with the newest request. It prepares the current frame's Z-fill, deferred, and forward queues while the main thread uses the previous frame's queues.
+
+The worker keeps separate portal traversal and HOM rasterization state. The render thread uses the current camera for dynamic objects, lighting, and portal fades. It takes the worker's HOM depth if it is ready for that camera and rasterizes its own depth otherwise. It recomputes distance keys for sorted static items before merging them into the active queues.
+
+The worker registers its thread with the profiler. `Render.StaticScene.BuildGraph` marks graph construction on the worker and carries the device frame number in Optick. `Render.StaticScene.Adopt` carries the adopted graph's frame number. `Render.StaticScene.Draw` marks static draw submission on the primary thread. `Render.StaticScene.Wait` measures the wait after Present and before publication.
+
+The first frame, a skipped frame, a sector change, and incompatible pass settings use synchronous static collection. After rendering, the main thread waits for the tasks, publishes HOM visibility updates, and swaps the queue buffers. Reset, unload, and destruction wait before releasing level data. A sudden camera move within the same sector can delay visible static geometry by one frame.
 
 Shutdown in `EngineLoopAndDestroy`: spatial DBs, `DEL_INSTANCE(g_pGamePersistent)`, `pApp`, input, `cfg_save`, sound, `Device` / unload DLLs. Then `EndPlay`.
 

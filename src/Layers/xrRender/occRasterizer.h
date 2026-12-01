@@ -46,7 +46,7 @@ public:
 	void			propagade	();
 	u32				rasterize	(occTri* T);
 
-	ICF	bool test_Level(occD* depth, int dim, float _x0, float _y0, float _x1, float _y1, occD z)
+	static ICF bool test_Level(const occD* depth, int dim, float _x0, float _y0, float _x1, float _y1, occD z)
 	{
 		int x0 = iFloor(_x0 * dim + .5f);	clamp(x0, 0, dim - 1);
 		int x1 = iFloor(_x1 * dim + .5f);	clamp(x1, x0, dim - 1);
@@ -55,9 +55,9 @@ public:
 
 		for (int y = y0; y <= y1; y++)
 		{
-			occD* base = depth + y * dim;
-			occD* it = base + x0;
-			occD* end = base + x1;
+			const occD* base = depth + y * dim;
+			const occD* it = base + x0;
+			const occD* end = base + x1;
 			for (; it <= end; it++)
 				if (z < *it)	return true;
 		}
@@ -66,8 +66,12 @@ public:
 
 	ICF bool test(float _x0, float _y0, float _x1, float _y1, float _z)
 	{
-		occD z = df_2_s32up(_z) + 1;
-		return test_Level(get_depth_level(0), occ_dim_0, _x0, _y0, _x1, _y1, z);
+		return TestDepth(get_depth_level(0), _x0, _y0, _x1, _y1, _z);
+	}
+
+	static ICF bool TestDepth(const occD* Depth, float X0, float Y0, float X1, float Y1, float Z)
+	{
+		return test_Level(Depth, occ_dim_0, X0, Y0, X1, Y1, iCeil(Z * occQ_s32) + 1);
 	}
 	
 	ICF occTri**	get_frame()			{ return &(bufFrame[0][0]);	}

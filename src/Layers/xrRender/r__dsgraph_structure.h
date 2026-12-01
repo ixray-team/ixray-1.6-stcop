@@ -4,6 +4,60 @@
 #include "../../xrCore/Collision/ISpatial.h"
 #include "r__dsgraph_types.h"
 #include "r__sector.h"
+#include "HOM.h"
+
+namespace R_dsgraph
+{
+	struct StaticGraphCapture : StaticGraphQueues
+	{
+		struct VisibilityResult
+		{
+			u32 TestedFrame;
+			u32 NextFrame;
+			bool Visible;
+		};
+
+		StaticGraphOptions Options{};
+		CHOM::StaticView Occlusion;
+		xr_hash_set<dxRender_Visual*> Seen;
+		xr_hash_map<vis_data*, VisibilityResult> Visibility;
+		const StaticGraphCapture* Previous = nullptr;
+		const xr_atomic_u32* Revision = nullptr;
+		u32 ExpectedRevision = 0;
+		u32 Frame = 0;
+		u32 StaticCount = 0;
+
+		bool Cancelled() const
+		{
+			return Revision && Revision->load(std::memory_order_relaxed) != ExpectedRevision;
+		}
+
+		bool Visible(vis_data& Visual)
+		{
+			if (!Occlusion.Enabled)
+			{
+				return true;
+			}
+			const auto [Entry, Inserted] = Visibility.try_emplace(&Visual);
+			if (Inserted)
+			{
+				if (Previous)
+				{
+					const auto Cached = Previous->Visibility.find(&Visual);
+					if (Cached != Previous->Visibility.end() && Cached->second.Visible && Frame < Cached->second.NextFrame)
+					{
+						Entry->second = Cached->second;
+						return true;
+					}
+				}
+
+				const bool IsVisible = Occlusion.Visible(Visual.box);
+				Entry->second = {Frame, Frame + (IsVisible ? 10u : 1u), IsVisible};
+			}
+			return Entry->second.Visible;
+		}
+	};
+}
 
 //////////////////////////////////////////////////////////////////////////
 // feedback	for receiving visuals										//
@@ -17,7 +71,7 @@ public:
 //////////////////////////////////////////////////////////////////////////
 // common part of interface implementation for all D3D renderers		//
 //////////////////////////////////////////////////////////////////////////
-class	R_dsgraph_structure										: public IRender_interface, public pureFrame
+class	R_dsgraph_structure										: public IRender_interface, public pureFrame, public R_dsgraph::StaticGraphQueues
 {
 public:
 	IRenderable*												val_pObject;
@@ -37,21 +91,15 @@ public:
 public:
 	// Dynamic scene graph
 	//R_dsgraph::mapNormal_T										mapNormal	[2]		;	// 2==(priority/2)
-	R_dsgraph::mapNormalPasses_T								mapNormalPasses	[2]	;	// 2==(priority/2)
 	//R_dsgraph::mapMatrix_T										mapMatrix	[2]		;
 	R_dsgraph::mapMatrixPasses_T								mapMatrixPasses	[2]	;
-	R_dsgraph::mapSorted_T										mapSorted;
 	R_dsgraph::mapHUD_T											mapHUD;
-	R_dsgraph::mapLOD_T											mapLOD;
-	R_dsgraph::mapSorted_T										mapDistort;
 	R_dsgraph::mapHUD_T											mapHUDSorted;
 
 	R_dsgraph::mapHUD_T											mapUI;
 	R_dsgraph::mapHUD_T											mapUISorted;
 #if RENDER!=R_R1
 	R_dsgraph::mapSorted_T										mapUIEmissive;
-	R_dsgraph::mapSorted_T										mapWmark;			// sorted
-	R_dsgraph::mapSorted_T										mapEmissive;
 	R_dsgraph::mapSorted_T										mapHUDEmissive;
 #endif
 	R_dsgraph::mapHUD_T											mapHUDScopeMask;
@@ -140,6 +188,12 @@ public:
 	}
 
 	void		add_Static(dxRender_Visual* pVisual, u32 planes);
+#if RENDER == R_R4
+	R_dsgraph::StaticGraphOptions GetStaticGraphOptions() const;
+	static void CaptureStaticRoot(dxRender_Visual* Visual, const CFrustum& Frustum, R_dsgraph::StaticGraphCapture& Capture);
+	bool CanAdoptStaticGraph();
+	void AdoptStaticGraph(R_dsgraph::StaticGraphCapture& Capture);
+#endif
 	void		add_leafs_Dynamic(dxRender_Visual* pVisual, bool IgnoreObject = false); // if detected node's full visibility
 
 	void		r_pmask											(bool deffered = false, bool forward = false, bool wallmarks = false) { pmask[0] = deffered; pmask[1] = forward; pmask[2] = wallmarks; }

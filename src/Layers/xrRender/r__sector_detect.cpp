@@ -35,7 +35,7 @@ IRender_Sector* CRender::detectSector(const Fvector& P)
 	return S;
 }
 
-IRender_Sector* CRender::detectLastSector(const Fvector& P)
+IRender_Sector* CRender::detectLastSector(const Fvector& P, CDB::MODEL* StaticModel)
 {
 	if(SectorsCount()==1)
 		return pOutdoorSector;
@@ -63,7 +63,7 @@ IRender_Sector* CRender::detectLastSector(const Fvector& P)
 		}
 
 		// Geometry model
-		sectors_detect_xrc.ray_query(g_pGameLevel->ObjectSpace.GetStaticModel(),P,dir,1000.f);
+		sectors_detect_xrc.ray_query(StaticModel, P, dir, 1000.f);
 		if (sectors_detect_xrc.r_count())
 		{
 			CDB::RESULT *RP = sectors_detect_xrc.r_begin();
