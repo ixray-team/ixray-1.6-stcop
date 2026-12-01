@@ -248,7 +248,7 @@ void TParticlesPlayer::StartParticles(const shared_str& ps_name, const Fvector& 
 	StartParticles(ps_name,xform,sender_id,life_time,auto_stop);
 }
 
-void TParticlesPlayer::StartParticlesOneShot(const shared_str& ps_name, u16 bone_num, const Fvector& dir, ALife::_OBJECT_ID sender_id)
+void TParticlesPlayer::StartParticlesOneShot(const shared_str& ps_name, u16 bone_num, const Fvector& dir, ALife::_OBJECT_ID sender_id, bool follow_bone)
 {
 	if (!*ps_name || bone_num == BI_NONE)
 		return;
@@ -275,10 +275,26 @@ void TParticlesPlayer::StartParticlesOneShot(const shared_str& ps_name, u16 bone
 	particles_info->sender_id = sender_id;
 	particles_info->life_time = u32(-1);
 	particles_info->stop_time = particles_info->ps->IsLooped() ? Device.dwTimeGlobal + LoopedOneShotBurstMs : 0;
+	particles_info->follow_bone = follow_bone;
 
 	Fmatrix xform;
 	generate_orthonormal_basis(dir, xform);
 	xform.getHPB(particles_info->angles);
+
+	if (follow_bone)
+	{
+		// Keep the direction in the bone's local frame. UpdateParticles will
+		// transform it by the current bone orientation every frame, so the
+		// effect turns with the wheel instead of using a fixed world axis.
+		IKinematics* K = PKinematics(owner->Visual());
+		Fmatrix BoneWorld;
+		BoneWorld.mul_43(owner->XFORM(), K->LL_GetBoneInstance(bone_info->index).mTransform);
+
+		Fmatrix InvBoneWorld;
+		InvBoneWorld.invert(BoneWorld);
+		InvBoneWorld.transform_dir(particles_info->bone_dir, dir);
+		particles_info->bone_dir.normalize_safe();
+	}
 
 	Fmatrix m;
 	m.setHPB(particles_info->angles.x, particles_info->angles.y, particles_info->angles.z);
@@ -357,7 +373,27 @@ void TParticlesPlayer::UpdateParticles()
 
 			//обновить позицию партиклов
 			Fmatrix xform;
-			xform.setHPB(p_info.angles.x, p_info.angles.y, p_info.angles.z);
+			if (p_info.follow_bone)
+			{
+				// Rebuild the basis from the bone's current orientation so the
+				// emitter direction turns together with the wheel. Particles
+				// already in flight keep their own velocity.
+				CObject* Owner = GetComponentOwner();
+				IKinematics* K = PKinematics(Owner->Visual());
+				Fmatrix BoneWorld;
+				BoneWorld.mul_43(Owner->XFORM(), K->LL_GetBoneInstance(b_info.index).mTransform);
+
+				Fvector Dir;
+				BoneWorld.transform_dir(Dir, p_info.bone_dir);
+				if (Dir.square_magnitude() > EPS_L)
+					generate_orthonormal_basis(Dir, xform);
+				else
+					xform.setHPB(p_info.angles.x, p_info.angles.y, p_info.angles.z);
+			}
+			else
+			{
+				xform.setHPB(p_info.angles.x, p_info.angles.y, p_info.angles.z);
+			}
 			GetBonePos(GetComponentOwner(), b_info.index, b_info.offset, xform.c);
 			p_info.ps->UpdateParent(xform, parent_vel);
 

@@ -659,13 +659,23 @@ void CCar::SWheel::SetSteerLimits(float hi,float lo)
 	SetSteerLoLimit(lo);
 }
 
-void CCar::SWheel::UpdateCollisionRadius()
+void CCar::SWheel::UpdateWheelSize()
 {
-	if (collision_element == nullptr || collision_radius <= 0.f)
-		return;
+	const float SizeFactor = IsBroken() ? broken_radius_factor : 1.f;
 
-	const float radius = IsBroken() ? collision_radius * broken_radius_factor : collision_radius;
-	collision_element->SetCollisionRadius(radius);
+	// collision_radius stores the geometry radius captured at Init().
+	// getRadius() would already return the shrunken value after the first
+	// SetCollisionRadius(), so reusing it would compound the factor.
+	if (collision_radius > 0.f)
+	{
+		// The logical radius drives speed estimates, water probes, tire trail
+		// size and effects. Keep it in sync with the deflated collision
+		// cylinder and restore it on repair or net-state sync.
+		radius = collision_radius * radius_factor * SizeFactor;
+
+		if (collision_element != nullptr)
+			collision_element->SetCollisionRadius(collision_radius * SizeFactor);
+	}
 }
 
 float CCar::SWheel::GetAxisPlay() const
@@ -775,7 +785,7 @@ void CCar::SWheel::ApplyDamage(u16 level)
 	}
 
 	UpdateAxisPlay();
-	UpdateCollisionRadius();
+	UpdateWheelSize();
 }
 
 void CCar::SWheel::Repair()
@@ -783,7 +793,7 @@ void CCar::SWheel::Repair()
 	const u16 damage_level = m_level_applied;
 	inherited::Repair();
 	UpdateAxisPlay();
-	UpdateCollisionRadius();
+	UpdateWheelSize();
 
 	// A repaired wheel is rigid again, so its damaged loop must stop even when
 	// the wheel is not touching the ground and Play() does not run.
@@ -812,7 +822,7 @@ void CCar::SWheel::RestoreNetState(const CSE_ALifeCar::SWheelState& a_state)
 	SetHealth(a_state.health);
 	RestoreEffect();
 	UpdateAxisPlay();
-	UpdateCollisionRadius();
+	UpdateWheelSize();
 
 	// A net state that reports a healthy wheel must not leave the damaged
 	// loop playing; a broken state does not retrigger the one-shot pop.

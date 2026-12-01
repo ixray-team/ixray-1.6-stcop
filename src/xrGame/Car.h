@@ -540,8 +540,9 @@ public:
 		bool								inited				;
 		float								radius				;
 		float								radius_factor		;
-		// Original collision geometry radius and the multiplier used at zero
-		// health. SWheel::radius stays the logical wheel radius.
+		// Geometry radius captured at Init() and the multiplier applied at zero
+		// health. Both the collision cylinder and the logical wheel radius
+		// shrink while the wheel is broken.
 		float								collision_radius	;
 		float								broken_radius_factor;
 		// Allowed axle play in degrees at zero health. A broken wheel may rock
@@ -676,7 +677,9 @@ public:
 					wheel_all	   = wheel | wheel_drive | wheel_breaking | wheel_steering
 				};
 				Flags32 WheelFlags;
-				void			UpdateCollisionRadius	();
+				// Applies broken_radius_factor to both the collision cylinder
+				// and the logical SWheel::radius, and restores them.
+				void			UpdateWheelSize	();
 				// Current axle play in radians: nonzero only while the wheel is
 				// broken, so the ODE hinge and the post-step projection agree.
 				float			GetAxisPlay				() const;

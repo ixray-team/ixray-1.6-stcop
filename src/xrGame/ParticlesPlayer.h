@@ -26,6 +26,10 @@ public:
 		ALife::_OBJECT_ID	sender_id;	//id - объекта, который запустил партиклы
 		u32					life_time;	//время жизни партикла (-1) - бесконечно
 		u32					stop_time = 0; // deferred stop for looped one-shot effects
+		// Wheel-like effects must turn together with their bone. The spawn
+		// direction is stored in bone space and re-applied every frame.
+		bool				follow_bone = false;
+		Fvector				bone_dir;
 	};
 
 	using ParticlesInfoList = xr_vector<SParticlesInfo>;
@@ -88,8 +92,9 @@ public:
 	void					StartParticles			(const shared_str& ps_name, const Fmatrix& dir, ALife::_OBJECT_ID sender_id, int life_time = -1, bool auto_stop = true);
 
 	// Exact wheel/part bone, one burst: looped systems are silenced after the
-	// first emission so the effect cannot loop forever.
-	void					StartParticlesOneShot	(const shared_str& ps_name, u16 bone_num, const Fvector& dir, ALife::_OBJECT_ID sender_id);
+	// first emission so the effect cannot loop forever. With follow_bone the
+	// emitter basis is rebuilt from the current bone orientation every frame.
+	void					StartParticlesOneShot	(const shared_str& ps_name, u16 bone_num, const Fvector& dir, ALife::_OBJECT_ID sender_id, bool follow_bone = false);
 
 
 	void					StopParticles			(ALife::_OBJECT_ID sender_ID, u16 bone_id, bool bDestroy);
