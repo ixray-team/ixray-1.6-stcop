@@ -38,7 +38,11 @@ function is_enemy(obj, enemy, st, not_check_sim)
 	if storage == nil then
 		return true
 	end
-	storage.enemy_id = enemy:id()
+	local enemy_id = enemy:id()
+	storage.enemy_id = enemy_id
+	if st.attacking_stalker_id == enemy_id then
+		return true
+	end
 
 	--' Отсеиваем по зоне
 	local active_sector = storage.active_sector
@@ -171,6 +175,11 @@ function action_process_enemy:hit_callback(obj, amount, local_direction, who, bo
 			--printf("_bp: action_process_enemy: hit_callback(): obj='%s': SCHEME DISABLED", obj:name())
 			self.st.enabled = false
 		end
+	elseif amount > 0 and IsStalker(who) and who:alive() and obj:relation(who) == game_object.enemy then
+		local overrides = self.st.overrides
+		if not overrides or not overrides.combat_ignore_keep_when_attacked then
+			self.st.attacking_stalker_id = who:id()
+		end
 	end
 end
 
@@ -197,6 +206,7 @@ function reset_combat_ignore_checker(npc, scheme, st, section)
 	storage.overrides = xr_logic.generic_scheme_overrides(npc)
 
 	storage.enabled = true
+	storage.attacking_stalker_id = nil
 end
 
 
