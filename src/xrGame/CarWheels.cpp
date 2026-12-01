@@ -393,17 +393,65 @@ void CCar::SWheel::Load(LPCSTR section)
 	tire_trail_wallmark_avlbl = pSettings->read_if_exists<bool>(car->cNameSect_str(), "tire_trails", true);
 	tire_particle_scale_min = pSettings->read_if_exists<float>(car->cNameSect_str(), "tire_particle_scale_min", 1.f);
 	tire_particle_scale_max = pSettings->read_if_exists<float>(car->cNameSect_str(), "tire_particle_scale_max", 3.f);
-	tire_sounds = pSettings->read_if_exists<bool>(car->cNameSect_str(), "tire_sounds", true);
+	// Tire audio is opt-in: configs that want the LA wheel sounds must set
+	// tire_sounds explicitly, so stock/third-party cars stay silent.
+	tire_sounds = pSettings->read_if_exists<bool>(car->cNameSect_str(), "tire_sounds", false);
 }
 
 void CCar::SWheel::UpdateSounds()
 {
 	BONE_P_PAIR_CIT bone = car->bone_map.find(bone_id);
+	if (bone == car->bone_map.end())
+		return;
 
 	if (CPhysicsElement* element = bone->second.element)
 	{
 		if(tire_drive._p && tire_drive.is_playing())
 			tire_drive.set_position(element->mXFORM.c);
+		if (tire_drive_damaged._p && tire_drive_damaged.is_playing())
+			tire_drive_damaged.set_position(element->mXFORM.c);
+	}
+}
+
+void CCar::SWheel::UpdateTireDriveLoop(ref_sound& Drive, const ref_sound*& DriveSource, const ref_sound* Sound, const Fvector& WheelCenter, float Volume, float Frequency, bool WheelStopped)
+{
+	if (Sound == nullptr || Sound->_p == nullptr)
+	{
+		// This state has no configured sound: stop the loop and forget the
+		// source so a later state change clones from the right one.
+		if (Drive._p)
+		{
+			Drive.stop();
+			DriveSource = nullptr;
+		}
+		return;
+	}
+
+	if (!Drive._p || DriveSource != Sound)
+	{
+		Drive.destroy();
+		Drive.clone(*Sound, st_Effect, sg_SourceType);
+		DriveSource = Sound;
+	}
+
+	if (!Drive._p)
+		return;
+
+	if (WheelStopped || Volume < 0.01f)
+	{
+		// Do not keep a silent looped source alive at standstill.
+		Drive.stop();
+		return;
+	}
+
+	if (!Drive.is_playing())
+		Drive.play_at_pos(car, WheelCenter, sm_Looped);
+
+	if (Drive.is_playing())
+	{
+		Drive.set_volume(Volume);
+		Drive.set_frequency(Frequency);
+		Drive.set_position(WheelCenter);
 	}
 }
 
@@ -505,43 +553,17 @@ void CCar::SWheel::Play(Fvector c_pos, u16 m1_id, u16 m2_id, bool tire_fulleffec
 				clamp(wheelspeedvol, 0.0f, 1.f);
 				clamp(wheelspeedfreq, 0.1f, 2.f);
 
-				ref_sound* pSound = car->GetTireSound(m1_id, m2_id);
-				if (pSound && pSound->_p)
-				{
-					if (!tire_drive._p || tire_drive_source != pSound)
-					{
-						tire_drive.destroy();
-						tire_drive.clone(*pSound, st_Effect, sg_SourceType);
-						tire_drive_source = pSound;
-					}
+				const bool WheelStopped = car->GetSpeedKmH() < 1.f && fabsf(GetDriveAngleRate()) * radius < 0.5f;
 
-					if (tire_drive._p)
-					{
-						const bool WheelStopped = car->GetSpeedKmH() < 1.f && fabsf(GetDriveAngleRate()) * radius < 0.5f;
-						if (WheelStopped || wheelspeedvol < 0.01f)
-						{
-							// Do not keep a silent looped source alive at standstill.
-							tire_drive.stop();
-						}
-						else
-						{
-							if (!tire_drive.is_playing())
-								tire_drive.play_at_pos(car, wheel_center, sm_Looped);
-
-							if (tire_drive.is_playing())
-							{
-								tire_drive.set_volume(wheelspeedvol);
-								tire_drive.set_frequency(wheelspeedfreq);
-								tire_drive.set_position(wheel_center);
-							}
-						}
-					}
-				}
-				else if (tire_drive._p)
-				{
-					tire_drive.stop();
-					tire_drive_source = nullptr;
-				}
+				// The surface loop always plays. A fully broken wheel adds the
+				// damaged loop on top of it instead of replacing it; when the
+				// key is absent the damaged sound is silent and the surface
+				// loop is unaffected.
+				UpdateTireDriveLoop(tire_drive, tire_drive_source, car->GetTireSound(m1_id, m2_id),
+					wheel_center, wheelspeedvol, wheelspeedfreq, WheelStopped);
+				UpdateTireDriveLoop(tire_drive_damaged, tire_drive_damaged_source,
+					IsBroken() ? &car->m_tire_sound_damaged : nullptr,
+					wheel_center, wheelspeedvol, wheelspeedfreq, WheelStopped);
 			}
 			if (tire_trail_wallmark_avlbl && tire_fulleffects)
 			{
@@ -648,7 +670,14 @@ void CCar::SWheel::UpdateCollisionRadius()
 
 float CCar::SWheel::GetAxisPlay() const
 {
-	return IsBroken() ? deg2rad(broken_axis_play) : 0.f;
+	// Bearing play only makes sense while the wheel is loaded by a contact.
+	// In the air the relaxed perpendicularity row becomes a free gimbal DOF:
+	// a spinning wheel precesses and the steering/axle motors exchange torque
+	// through the tilted axle. Keep the axle rigid while the tire is unloaded.
+	if (!IsBroken() || !collision_params.traction)
+		return 0.f;
+
+	return deg2rad(broken_axis_play);
 }
 
 void CCar::SWheel::UpdateAxisPlay()
@@ -663,6 +692,68 @@ void CCar::SWheel::UpdateAxisPlay()
 	dJointSetHinge2AxisPlay(dj, GetAxisPlay());
 }
 
+void CCar::SWheel::Hit(float P)
+{
+	// A pop is a one-shot for the moment the wheel becomes broken. Repeated
+	// hits on an already broken wheel must not retrigger it, and indestructible
+	// wheels (max health zero) never report as broken.
+	const bool WasBroken = IsBroken();
+	inherited::Hit(P);
+	if (!WasBroken && IsBroken())
+		PlayBreakSound();
+}
+
+void CCar::SWheel::PlayBreakSound()
+{
+	if (car->m_tire_sound_pop._p == nullptr)
+		return;
+
+	BONE_P_PAIR_CIT Bone = car->bone_map.find(bone_id);
+	if (Bone == car->bone_map.end())
+		return;
+
+	CPhysicsElement* Element = Bone->second.element;
+	if (Element == nullptr)
+		return;
+
+	const Fvector Position = Element->mXFORM.c;
+	car->m_tire_sound_pop.play_at_pos(car, Position);
+}
+
+Fvector CCar::SWheel::GetDamageParticleDirection() const
+{
+	// Model up expressed in the wheel bind frame. The bind transform maps bone
+	// space to model space, so its inverse gives the constant local axis that
+	// points up while the wheel is at its bind pose.
+	Fvector LocalUp;
+	LocalUp.set(0.f, 1.f, 0.f);
+
+	if (car != nullptr)
+	{
+		auto BoneIt = car->bone_map.find(bone_id);
+		if (bone_id < car->bones_bind_forms.size() &&
+			BoneIt != car->bone_map.end() &&
+			BoneIt->second.element != nullptr)
+		{
+			Fmatrix InvBind;
+			InvBind.invert(car->bones_bind_forms[bone_id]);
+
+			Fvector BoneUp;
+			InvBind.transform_dir(BoneUp, LocalUp);
+
+			// The wheel body carries the current suspension, steering and spin,
+			// so the direction rotates together with the wheel.
+			BoneIt->second.element->mXFORM.transform_dir(LocalUp, BoneUp);
+			LocalUp.normalize_safe();
+		}
+	}
+
+	// The effects are authored along the opposite axis, so flip the result to
+	// make them leave the wheel instead of entering it.
+	LocalUp.invert();
+	return LocalUp;
+}
+
 void CCar::SWheel::ApplyDamage(u16 level)
 {
 	inherited::ApplyDamage(level);
@@ -674,10 +765,10 @@ void CCar::SWheel::ApplyDamage(u16 level)
 	switch (level)
 	{
 	case 1:
-		car->m_damage_particles.PlayWheel1(car, bone_id);
+		car->m_damage_particles.PlayWheel1(car, bone_id, GetDamageParticleDirection());
 		break;
 	case 2:
-		car->m_damage_particles.PlayWheel2(car, bone_id);
+		car->m_damage_particles.PlayWheel2(car, bone_id, GetDamageParticleDirection());
 		break;
 	default:
 		NODEFAULT;
@@ -693,6 +784,11 @@ void CCar::SWheel::Repair()
 	inherited::Repair();
 	UpdateAxisPlay();
 	UpdateCollisionRadius();
+
+	// A repaired wheel is rigid again, so its damaged loop must stop even when
+	// the wheel is not touching the ground and Play() does not run.
+	if (tire_drive_damaged._p)
+		tire_drive_damaged.stop();
 
 	if (damage_level >= 1)
 	{
@@ -717,6 +813,11 @@ void CCar::SWheel::RestoreNetState(const CSE_ALifeCar::SWheelState& a_state)
 	RestoreEffect();
 	UpdateAxisPlay();
 	UpdateCollisionRadius();
+
+	// A net state that reports a healthy wheel must not leave the damaged
+	// loop playing; a broken state does not retrigger the one-shot pop.
+	if (!IsBroken() && tire_drive_damaged._p)
+		tire_drive_damaged.stop();
 }
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 void CCar::SWheelDrive::Init()

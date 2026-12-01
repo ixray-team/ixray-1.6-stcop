@@ -2548,7 +2548,15 @@ void CCar::DrawCarInfo()
 	Font->SetColor(color_rgba(0xff, 0xff, 0xff, 0xff));
 	Font->OutSet(Device.TargetHeight / 2, 30);
 	Font->SetAligment(CGameFont::alLeft);
+	// Damage stage colors: the first stage is yellow, the second and the
+	// destroyed car are red.
+	const u16 CarDamageLevel = DamageLevel();
+	if (CarDamageLevel >= 2)
+		Font->SetColor(color_rgba(255, 0, 0, 255));
+	else if (CarDamageLevel == 1)
+		Font->SetColor(color_rgba(255, 255, 0, 255));
 	Font->OutNext("Health:            [%3.2f]", GetfHealth());
+	Font->SetColor(color_rgba(0xff, 0xff, 0xff, 0xff));
 	Font->OutNext("Mass:              [%3.2f]", m_pPhysicsShell->getMass());
 	Font->OutNext("Interior volume:   [%3.2f]", m_interior_volume);
 	Font->OutNext("Active car volume: [%3.2f]", psSoundCarFactor);
@@ -2663,11 +2671,20 @@ void CCar::DrawCarInfo()
 			Font->SetColor(color_rgba(255, 255, 0, 255));
 			Font->OutNext("WHEEL STATE: %s", WheelStateName);
 
-			Font->SetColor(color_rgba(0, 255, 0, 255));
+			// Same staging as the car: yellow at the first damage stage and
+			// red at the second one (the fully broken wheel).
+			const u16 WheelDamageLevel = Wheel.GetDamageLevel();
+			if (WheelDamageLevel >= 2)
+				Font->SetColor(color_rgba(255, 0, 0, 255));
+			else if (WheelDamageLevel == 1)
+				Font->SetColor(color_rgba(255, 255, 0, 255));
+			else
+				Font->SetColor(color_rgba(0, 255, 0, 255));
 			if (Wheel.GetMaxHealth() > 0.f)
 				Font->OutNext("health:                   %3.2f / %3.2f", Wheel.GetHealth(), Wheel.GetMaxHealth());
 			else
 				Font->OutNext("health:                   %3.2f / %3.2f (indestructible)", Wheel.GetHealth(), Wheel.GetMaxHealth());
+			Font->SetColor(color_rgba(0, 255, 0, 255));
 
 			auto BoneIt = bone_map.find(Wheel.bone_id);
 			if (BoneIt != bone_map.end() && BoneIt->second.element)
@@ -4299,10 +4316,11 @@ void CCar::LoadVisualDefinitions(CInifile* ini)
 	m_tire_particle_grass = pSettings->read_if_exists<str_c>(cNameSect_str(), "tire_particle_name_grass", TireParticle);
 	m_tire_particle_water = pSettings->read_if_exists<str_c>(cNameSect_str(), "tire_particle_name_water", TireParticle);
 
-	// Wheel sounds are configured in vehicles.ltx. Stock gamemtl.xr uses
-	// human footsteps for objects\car_wheel, so the Cars-Ext defaults use
-	// the dedicated LA wheel loops and skid sounds instead.
-	if (pSettings->read_if_exists<bool>(cNameSect_str(), "tire_sounds", true))
+	// Wheel sounds are configured in vehicles.ltx and are opt-in: the engine
+	// default for tire_sounds is false. Stock gamemtl.xr uses human footsteps
+	// for objects\car_wheel, so configs that enable the sounds get the
+	// dedicated LA wheel loops and skid sounds instead.
+	if (pSettings->read_if_exists<bool>(cNameSect_str(), "tire_sounds", false))
 	{
 		auto load_sound = [&](ref_sound& sound, LPCSTR key, LPCSTR default_name)
 		{
@@ -4321,6 +4339,11 @@ void CCar::LoadVisualDefinitions(CInifile* ini)
 		load_sound(m_tire_skid_sound_dirt, "tire_skid_sound_dirt", "car\\dirt_skid");
 		load_sound(m_tire_skid_sound_grass, "tire_skid_sound_grass", "car\\dirt_skid");
 		load_sound(m_tire_skid_sound_water, "tire_skid_sound_water", "car\\dirt_skid");
+
+		// Broken-wheel audio uses the dedicated LA defaults; a mod can disable
+		// either sound by setting the key to an empty value.
+		load_sound(m_tire_sound_damaged, "tire_sound_damaged", "car\\wheel_damaged");
+		load_sound(m_tire_sound_pop, "tire_sound_pop", "car\\wheel_pop");
 	}
 }
 CCar::ETireSurface CCar::GetTireSurface(u16 m1_id, u16 m2_id)
@@ -5482,10 +5505,15 @@ bool CCar::Use(const Fvector& pos,const Fvector& dir,const Fvector& foot_pos)
 						break;
 					case SDoor::opened:
 					case SDoor::broken:
+					case SDoor::opening:
+						// An upside-down car opens the trunk lid into the ground,
+						// so the leaf never reaches opened_angle and the state
+						// stays opening. The lid is already out of the way, so
+						// the inventory must be usable from that state as well;
+						// otherwise the trunk can be opened but never looted.
 						if (CurrentGameUI())
 							CurrentGameUI()->StartCarBody(Actor(), this);
 						break;
-					case SDoor::opening:
 					default:
 						break;
 				}
@@ -6361,6 +6389,13 @@ void CCar::StabilizeWheelAxes()
 		// may hand the wheel a fresh joint whose play still defaults to zero.
 		Wheel.UpdateAxisPlay();
 
+		// The one-sided stop in the joint owns the play band. Do not add a
+		// second, position-only correction: dBodySetQuaternion changes the
+		// orientation without the matching angular velocity, so the next step
+		// sees the same tilt again and the wheel snaps at the band edge.
+		if (Wheel.GetAxisPlay() > 0.f)
+			continue;
+
 		dVector3 Axis1, Axis2;
 		dJointGetHinge2Axis1(Joint, Axis1);
 		dJointGetHinge2Axis2(Joint, Axis2);
@@ -6378,23 +6413,13 @@ void CCar::StabilizeWheelAxes()
 		dReal Angle = asinf(DotClamped);
 		clamp(Angle, -0.2f, 0.2f);
 
-		// A broken wheel may rock inside its play band; only the part of the
-		// tilt that exceeds the band is corrected. The correction still uses
-		// the current hinge axes, so steered wheels keep their own rotation
-		// axis. Healthy wheels have no play and keep the rigid projection.
-		const dReal Play = Wheel.GetAxisPlay();
-		if (Play > 0.f)
-		{
-			if (dFabs(Angle) <= Play)
-				continue;
-			Angle -= (Angle > 0.f) ? Play : -Play;
-		}
-
 		// The hinge row works at velocity level, so a fast-spinning wheel at
 		// 50 Hz still ends the step with a small axle tilt. Project the spin
 		// axis back onto the plane perpendicular to the steering axis before
 		// the next step and before the HUD reads the joint. The correction is
-		// around Axis1 x Axis2 and does not change the steering angle.
+		// around Axis1 x Axis2 and does not change the steering angle. This
+		// path is only for wheels without play; the play band is owned by the
+		// joint stop above.
 		dQuaternion Correction, Result;
 		dQFromAxisAndAngle(Correction, Axis[0], Axis[1], Axis[2], Angle);
 		dQMultiply0(Result, Correction, dBodyGetQuaternion(Body));
