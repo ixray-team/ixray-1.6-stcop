@@ -2880,15 +2880,16 @@ void player_hud::detach_item_idx(u16 idx)
 	m_attached_items[idx]->m_parent_hud_item = nullptr;
 	m_attached_items[idx] = nullptr;
 
+	const ACTOR_DEFS::EMoveCommand MoveCmd = ACTOR_DEFS::EMoveCommand(actor != nullptr ? actor->mstate_real | mcAnyMove : mcAnyMove);
 	if (idx == 1 && m_attached_items[0])
 	{
-		m_attached_items[0]->m_parent_hud_item->OnMovementChanged(mcAnyMove);
+		m_attached_items[0]->m_parent_hud_item->OnMovementChanged(MoveCmd);
 		RestoreHandBlends("right_hand");
 	}
 	else if (idx == 0 && m_attached_items[1])
 	{
 		m_model->PlayCycle(2, m_model->ID_Cycle("hand_idle_doun"), false);
-		m_attached_items[1]->m_parent_hud_item->OnMovementChanged(mcAnyMove);
+		m_attached_items[1]->m_parent_hud_item->OnMovementChanged(MoveCmd);
 	}
 }
 

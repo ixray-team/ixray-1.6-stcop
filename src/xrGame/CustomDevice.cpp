@@ -274,7 +274,7 @@ void CCustomDevice::ShowingCallback(CBlend* B)
 
 	ToggleDetector(g_player_hud->attached_item(0) != nullptr || actor != nullptr && actor->inventory().GetNextActiveSlot() != NO_ACTIVE_SLOT, true);
 	g_player_hud->ResetBlockedPartID();
-	g_player_hud->OnMovementChanged(mcAnyMove);
+	g_player_hud->OnMovementChanged(ACTOR_DEFS::EMoveCommand(actor != nullptr ? actor->mstate_real | mcAnyMove : mcAnyMove));
 	g_player_hud->RestoreHandBlends("right_hand");
 }
 
@@ -357,56 +357,67 @@ void CCustomDevice::OnStateSwitch(u8 S)
 	}break;
 	case eHandDraw:
 	{
+		SetPending(true);
 		PlayHUDMotion("anm_hand_draw", EHudMixType::eMixAll, eHandDraw);
 		break;
 	}
 	case eHandHide:
 	{
+		SetPending(true);
 		PlayHUDMotion("anm_hand_hide", EHudMixType::eMixAll, eHandHide);
 		break;
 	}
 	case eHandThrowStart:
 	{
+		SetPending(true);
 		PlayHUDMotion("anm_hand_throw_start", EHudMixType::eMixAll, eHandThrowStart);
 		break;
 	}
 	case eHandThrowIdle:
 	{
+		SetPending(true);
 		PlayHUDMotion("anm_hand_throw_idle", EHudMixType::eMixAll, eHandThrowIdle);
 		break;
 	}
 	case eHandThrowEnd:
 	{
+		SetPending(true);
 		PlayHUDMotion("anm_hand_throw_end", EHudMixType::eMixAll, eHandThrowEnd);
 		break;
 	}
 	case eHandKick1:
 	{
+		SetPending(true);
 		PlayHUDMotion("anm_kick", EHudMixType::eMixAll, eHandKick1);
 		break;
 	}
 	case eHandKick2:
 	{
+		SetPending(true);
 		PlayHUDMotion("anm_kick2", EHudMixType::eMixAll, eHandKick2);
 		break;
 	}
 	case eHandLam:
 	{
+		SetPending(true);
 		PlayHUDMotion("anm_lam", EHudMixType::eMixAll, eHandLam);
 		break;
 	}
 	case eHandAimStart:
 	{
+		SetPending(true);
 		PlayHUDMotion("anm_idle_aim_start", EHudMixType::eMixAll, eHandAimStart);
 		break;
 	}
 	case eHandAimEnd:
 	{
+		SetPending(true);
 		PlayHUDMotion("anm_idle_aim_end", EHudMixType::eMixAll, eHandAimEnd);
 		break;
 	}
 	case eHandShoot:
 	{
+		SetPending(true);
 		if (m_bIsZoomed)
 		{
 			PlayHUDMotion("anm_hand_shoot_aim", EHudMixType::eMixAll, eHandShoot);
@@ -419,6 +430,7 @@ void CCustomDevice::OnStateSwitch(u8 S)
 	}
 	case eHandDry:
 	{
+		SetPending(true);
 		if (m_bIsZoomed)
 		{
 			PlayHUDMotion("anm_hand_dry_aim", EHudMixType::eMixAll, eHandDry);
@@ -431,6 +443,7 @@ void CCustomDevice::OnStateSwitch(u8 S)
 	}
 	case eHandJammed:
 	{
+		SetPending(true);
 		if (m_bIsZoomed)
 		{
 			PlayHUDMotion(HudAnimationExist("anm_hand_jammed_aim") ? "anm_hand_jammed_aim" : "anm_hand_dry_aim", EHudMixType::eMixAll, eHandJammed);
@@ -443,6 +456,7 @@ void CCustomDevice::OnStateSwitch(u8 S)
 	}
 	case eHandLightMisfire:
 	{
+		SetPending(true);
 		if (m_bIsZoomed)
 		{
 			PlayHUDMotion("anm_hand_lightmisfire_aim", EHudMixType::eMixAll, eHandLightMisfire);
@@ -455,6 +469,7 @@ void CCustomDevice::OnStateSwitch(u8 S)
 	}
 	case eHandFiremode:
 	{
+		SetPending(true);
 		if (m_bIsZoomed)
 		{
 			PlayHUDMotion("anm_hand_firemode_aim", EHudMixType::eMixAll, eHandFiremode);
