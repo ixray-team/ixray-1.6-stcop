@@ -1074,13 +1074,19 @@ public:
 	bool PlanningSuicide = false;
 	bool SuicideNow = false;
 	bool DeathActionStarted = false;
-	bool PsiBlockFailed;
+	bool PsiBlockFailed = false;
+
+	bool ControllerInputBlocked = false;
+	bool ControllerDisabledPda = false;
+	bool ControllerDisabledUse = false;
 
 	bool IsActorBurning();
 	void AddActiveController(CController* monster_controller);
 	bool IsControllerSeeActor(CController* monster_controller);
 	bool IsControllerPreparing() const;
 	bool IsPsiBlocked() const;
+	bool IsControllerSuicideAllowed() const { return ControllerSuicideAllowed; }
+	void SetControllerSuicideAllowed(bool Allowed);
 	bool CanUseItemForSuicide(CHudItem* item);
 	bool IsSuicideInreversible() const { return LastShotDoneTime > 0 || DeathActionStarted; }
 	float DistToSelectedContr(CController* controller);
@@ -1096,7 +1102,12 @@ public:
 	ControllerInputCorrectionParams GetCurrentControllerInputCorrectionParams();
 	void ChangeInputRotateAngle();
 	void IR_OnMouseMoveCorrectMouseSense(int& dx, int& dy, float& scale);
+	bool HasControllerSuicideEffect() const;
+	void BlockInputForController();
 	void ReturnInputAfterController();
+
+private:
+	bool ControllerSuicideAllowed = true;
 };
 
 extern bool		isActorAccelerated			(u32 mstate, bool ZoomMode);

@@ -75,6 +75,37 @@ local function register_commands()
 end
 ```
 
+### Запустить динамический суицид от контролёра {#controller-suicide-attack}
+
+Вызови `controller:controller_start_suicide_attack()` на объекте контролёра в одиночной игре. Скриптовый запуск работает при любом значении [`EnableSuicideByController`](../../main/engine-extension-configuration.md). Этот параметр управляет автоматическим выбором атаки.
+
+Метод возвращает `true`, когда контролёр начал подготовку. Контролёр должен быть жив, видеть живого актёра и считать его врагом. Движок также проверяет дистанцию, задержку между атаками и доступность управления контролёром. Если запуск невозможен, метод возвращает `false`.
+
+Исход определяется после подготовки. Движок учитывает пси-защиту актёра и пригодность его предметов для сценария. Чтобы разрешить участие оружия, укажи `prohibit_suicide = false` в его HUD-секции.
+
+```lua
+local function start_controller_attack(controller_id)
+    local controller = sim.net_find(controller_id)
+    if not controller then
+        return false
+    end
+
+    return controller:controller_start_suicide_attack()
+end
+```
+
+### Запретить динамический суицид по условию {#controller-suicide-permission}
+
+Вызови `db.actor:set_controller_suicide_allowed(false)`, чтобы запретить автоматический и скриптовый запуск. Пока действует запрет, `controller_start_suicide_attack()` возвращает `false`. При завершении уже начатой подготовки движок проверяет запрет и может перейти к обычной пси-атаке. Если контролёр уже перехватил управление актёром, сценарий завершится штатно.
+
+Вызови метод с `true`, чтобы снять запрет. Движок сохраняет текущее значение вместе с актёром и восстанавливает его при загрузке. В старых сохранениях динамический суицид по умолчанию разрешён, а автоматический выбор атаки по-прежнему зависит от `EnableSuicideByController`.
+
+```lua
+local function update_controller_suicide_permission(is_cutscene_active)
+    db.actor:set_controller_suicide_allowed(not is_cutscene_active)
+end
+```
+
 ## Регистрации
 
 ### Глобальная область
@@ -1028,6 +1059,7 @@ end
 | `game_object:cast_Trader()` | Метод | Возвращает `CAI_Trader`, если объект можно привести к этому типу, или `nil`. | [script_game_object_script3.cpp:476](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrGame/script_game_object_script3.cpp#L476) |
 | `game_object:cast_Weapon()` | Метод | Возвращает `CWeapon`, если объект можно привести к этому типу, или `nil`. | [script_game_object_script3.cpp:481](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrGame/script_game_object_script3.cpp#L481) |
 | `game_object:change_character_rank(char_rank)` | Метод | Меняет ранг персонажа. Аргументы `char_rank` (`number`). | [script_game_object_script3.cpp:266](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrGame/script_game_object_script3.cpp#L266) |
+| `game_object:controller_start_suicide_attack()` | Метод | Начинает подготовку атаки контролёра в одиночной игре. Возвращает `boolean`. См. [пример](#controller-suicide-attack). | [script_game_object_script2.cpp:234](https://github.com/ixray-team/ixray-1.6-stcop/blob/default/src/xrGame/script_game_object_script2.cpp#L234) |
 | `game_object:detach_vehicle(bForce)` | Метод | Отсоединяет транспорта. Аргументы `bForce` (`boolean`). Реализация `if (CActor* actor = object().cast_actor()) { actor->use_HolderEx(nullptr, bForce); }`. | [script_game_object_script3.cpp:429](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrGame/script_game_object_script3.cpp#L429) |
 | `game_object:fire()` | Метод | Запускает стрельбу через интерфейс объекта. | [script_game_object_script3.cpp:299](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrGame/script_game_object_script3.cpp#L299) |
 | `game_object:force_set_position(pos, bActivate)` | Метод | Принудительно запускает задать позицию. Аргументы `pos` (`vector`), `bActivate` (`boolean`). | [script_game_object_script3.cpp:439](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrGame/script_game_object_script3.cpp#L439) |
@@ -1164,6 +1196,7 @@ end
 | `game_object:set_booster_time(time, param)` | Метод | Задаёт усилителя время. Аргументы `time` (`number`), `param` (`EBoostParams`). | [script_game_object_script3.cpp:294](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrGame/script_game_object_script3.cpp#L294) |
 | `game_object:set_character_icon(iconName)` | Метод | Задаёт иконку персонажа. Аргументы `iconName` (`string`). | [script_game_object_script3.cpp:571](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrGame/script_game_object_script3.cpp#L571) |
 | `game_object:set_character_reputation(char_rep)` | Метод | Задаёт репутацию персонажа. Аргументы `char_rep` (`number`). | [script_game_object_script3.cpp:268](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrGame/script_game_object_script3.cpp#L268) |
+| `game_object:set_controller_suicide_allowed(allowed)` | Метод | Разрешает или запрещает динамический суицид от контролёра. Вызывается на актёре. Аргумент `allowed` (`boolean`). См. [пример](#controller-suicide-permission). | [script_game_object_script2.cpp:456](https://github.com/ixray-team/ixray-1.6-stcop/blob/default/src/xrGame/script_game_object_script2.cpp#L456) |
 | `game_object:set_default_visual(visualName)` | Метод | Задаёт по умолчанию визуальной модели. Аргументы `visualName` (`string`). | [script_game_object_script3.cpp:588](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrGame/script_game_object_script3.cpp#L588) |
 | `game_object:set_entity_ignored_by_monsters_state(flag)` | Метод | Задаёт сущности `ignored` `by` мутантов состояние. Аргументы `flag` (`boolean`). Результат `boolean`. Реализация `if (CEntityAlive* entity = object().cast_entity_alive()) { entity->m_bEntityIgnoredByMonsters = flag; return true; } return false;`. | [script_game_object_script3.cpp:498](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrGame/script_game_object_script3.cpp#L498) |
 | `game_object:set_fire(value)` | Метод | Задаёт стрельбы. Аргументы `value` (`boolean`). | [script_game_object_script3.cpp:584](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrGame/script_game_object_script3.cpp#L584) |
@@ -1172,6 +1205,7 @@ end
 | `game_object:set_hud_animator_force_hide_items(status)` | Метод | Задаёт HUD аниматора принудительный `hide` предметы. Аргументы `status` (`boolean`). | [script_game_object_script2.cpp:448](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrGame/script_game_object_script2.cpp#L448) |
 | `game_object:set_hud_object_bone_visibility(boneName, bVisibility)` | Метод | Задаёт HUD объекта кости видимость. Аргументы `boneName` (`string`), `bVisibility` (`boolean`). Результат `boolean`. | [script_game_object_script3.cpp:533](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrGame/script_game_object_script3.cpp#L533) |
 | `game_object:set_inventory_disabled(value)` | Метод | Задаёт инвентаря отключения. Аргументы `value` (`boolean`). | [script_game_object_script3.cpp:223](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrGame/script_game_object_script3.cpp#L223) |
+| `game_object:set_hud_info_hidden(hidden)` | Метод | Управляет видимостью информации о персонаже под прицелом. Аргумент `hidden` (`boolean`). [Пример настройки логики NPC](../../configs/ltx-examples.md#hide-npc-hud-info). | `src/xrGame/script_game_object_script3.cpp` |
 | `game_object:set_invulnerable(value)` | Метод | Задаёт `invulnerable`. Аргументы `value` (`boolean`). | [script_game_object_script3.cpp:582](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrGame/script_game_object_script3.cpp#L582) |
 | `game_object:set_item_additional_description(text)` | Метод | Задаёт текст после описанием предмета. | [script_game_object_script2.cpp:168](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrGame/script_game_object_script2.cpp#L168) |
 | `game_object:set_item_additional_name(text)` | Метод | Задаёт текст после названием предмета. | [script_game_object_script2.cpp:158](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrGame/script_game_object_script2.cpp#L158) |

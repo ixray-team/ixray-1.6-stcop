@@ -20,38 +20,33 @@
 #include "../../../visual_memory_manager.h"
 #include "../../../memory_manager.h"
 
-bool CControllerPsyHit::EnableSuicide = false;
+bool CControllerPsyHit::IsAutomaticSuicideEnabled()
+{
+	static const bool Enabled = EngineExternal()[EEngineExternalGame::EnableSuicideByController];
+	const CActor* Target = IsGameTypeSingle() ? Actor() : nullptr;
+	return Enabled && (!Target || Target->IsControllerSuicideAllowed());
+}
 
 void CControllerPsyHit::load(const char* section)
 {
 	m_min_tube_dist = READ_IF_EXISTS(pSettings, r_float, section, "tube_condition_min_distance", 10.0f);
 
-	static bool SuicideEnabledStatus = false;
+	FeelParams.MinDist = READ_IF_EXISTS(pSettings, r_float, "gunslinger_base", "controller_min_feel_dist", 10.0f);
+	FeelParams.MaxDist = READ_IF_EXISTS(pSettings, r_float, "gunslinger_base", "controller_max_feel_dist", 30.0f);
+	ControllerPsyBlockedTime = READ_IF_EXISTS(pSettings, r_float, "gunslinger_base", "controller_psyblocked_time", 5.0f);
+	ControllerTime = READ_IF_EXISTS(pSettings, r_float, "gunslinger_base", "controller_time", 3.0f);
+	ControllerQueueStopProb = READ_IF_EXISTS(pSettings, r_float, "gunslinger_base", "controller_queue_stop_prob", 0.95f);
 
-	if (!SuicideEnabledStatus)
-	{
-		EnableSuicide = EngineExternal()[EEngineExternalGame::EnableSuicideByController];
-		SuicideEnabledStatus = true;
-	}
-
-	if (EnableSuicide)
-	{
-		FeelParams.MinDist = READ_IF_EXISTS(pSettings, r_float, "gunslinger_base", "controller_min_feel_dist", 10.0f);
-		FeelParams.MaxDist = READ_IF_EXISTS(pSettings, r_float, "gunslinger_base", "controller_max_feel_dist", 30.0f);
-		ControllerPsyBlockedTime = READ_IF_EXISTS(pSettings, r_float, "gunslinger_base", "controller_psyblocked_time", 5.0f);
-		ControllerTime = READ_IF_EXISTS(pSettings, r_float, "gunslinger_base", "controller_time", 3.0f);
-		ControllerQueueStopProb = READ_IF_EXISTS(pSettings, r_float, "gunslinger_base", "controller_queue_stop_prob", 0.95f);
-
-		PsiUnBlockParams.MinDist = READ_IF_EXISTS(pSettings, r_float, "gunslinger_base", "controller_psi_unblock_mindist", 7.0f);
-		PsiUnBlockParams.MaxDist = READ_IF_EXISTS(pSettings, r_float, "gunslinger_base", "controller_psi_unblock_maxdist", 60.0f);
-		PsiUnBlockParams.MinDistProb = READ_IF_EXISTS(pSettings, r_float, "gunslinger_base", "controller_psi_unblock_mindist_prob", 0.95f);
-		PsiUnBlockParams.MaxDistProb = READ_IF_EXISTS(pSettings, r_float, "gunslinger_base", "controller_psi_unblock_maxdist_prob", 0.1f);
-	}
+	PsiUnBlockParams.MinDist = READ_IF_EXISTS(pSettings, r_float, "gunslinger_base", "controller_psi_unblock_mindist", 7.0f);
+	PsiUnBlockParams.MaxDist = READ_IF_EXISTS(pSettings, r_float, "gunslinger_base", "controller_psi_unblock_maxdist", 60.0f);
+	PsiUnBlockParams.MinDistProb = READ_IF_EXISTS(pSettings, r_float, "gunslinger_base", "controller_psi_unblock_mindist_prob", 0.95f);
+	PsiUnBlockParams.MaxDistProb = READ_IF_EXISTS(pSettings, r_float, "gunslinger_base", "controller_psi_unblock_maxdist_prob", 0.1f);
 }
 
 void CControllerPsyHit::reinit()
 {
 	inherited::reinit();
+	SuicideAttack = false;
 
 	IKinematicsAnimated* skel = m_object->Visual()->dcast_PKinematicsAnimated();
 	m_stage[0] = skel->ID_Cycle_Safe("psy_attack_0");
@@ -134,7 +129,7 @@ void CControllerPsyHit::OnPsyHitActivate(CController* monster_controller)
 		}
 	}
 
-	if ((!Actor->IsPsiBlocked() || Actor->PsiBlockFailed) && Actor->ControlledTimeRemains > 0)
+	if (Actor->IsControllerSuicideAllowed() && (!Actor->IsPsiBlocked() || Actor->PsiBlockFailed) && Actor->ControlledTimeRemains > 0)
 	{
 		Actor->ControlledTimeRemains = Actor->ControllerPrepareTime;
 	}
@@ -161,7 +156,32 @@ bool CControllerPsyHit::TryFeelActor(CActor* Actor)
 	return ((Dist - FeelParams.MinDist) / (FeelParams.MaxDist - FeelParams.MinDist)) > Random.randF(0.0f, 1.0f);
 }
 
+bool CControllerPsyHit::StartSuicideAttack()
+{
+	if (!IsGameTypeSingle() || !is_inited() || !m_object->g_Alive() || m_object->getDestroy())
+	{
+		return false;
+	}
+
+	CActor* Target = Actor();
+	if (!Target || !Target->IsControllerSuicideAllowed() || !Target->g_Alive() || Level().CurrentControlEntity() != Target ||
+		!m_object->EnemyMan.is_enemy(Target) || !CheckStartConditions(true))
+	{
+		return false;
+	}
+
+	SuicideAttack = true;
+	m_time_last_tube = time();
+	m_man->activate(ControlCom::eComCustom1);
+	return true;
+}
+
 bool CControllerPsyHit::check_start_conditions()
+{
+	return CheckStartConditions(IsAutomaticSuicideEnabled());
+}
+
+bool CControllerPsyHit::CheckStartConditions(bool UseSuicideAttack)
 {
 	CActor* pActor = Actor();
 
@@ -177,7 +197,7 @@ bool CControllerPsyHit::check_start_conditions()
 		}
 	}
 
-	if (is_active())
+	if (!pActor || is_active())
 	{
 		return false;
 	}
@@ -204,7 +224,7 @@ bool CControllerPsyHit::check_start_conditions()
 
 	if (m_object->Position().distance_to(pActor->Position()) < m_min_tube_dist)
 	{
-		if (!EnableSuicide || !IsNeedPsiHitOverride())
+		if (!UseSuicideAttack || !IsNeedPsiHitOverride())
 		{
 			return false;
 		}
@@ -264,7 +284,8 @@ void CControllerPsyHit::activate()
 		Level().Server->SendBroadcast(BroadcastCID, tmp_packet, net_flags(true, true));
 	}
 
-	if (EnableSuicide)
+	SuicideAttack = SuicideAttack || IsAutomaticSuicideEnabled();
+	if (SuicideAttack)
 	{
 		OnPsyHitActivate(static_cast<CController*>(m_object));
 	}
@@ -303,6 +324,7 @@ void CControllerPsyHit::deactivate()
 		}
 	}
 
+	SuicideAttack = false;
 	set_sound_state(eNone);
 }
 
@@ -395,7 +417,7 @@ bool CControllerPsyHit::check_conditions_final()
 		}
 	}
 
-	if (!m_object->EnemyMan.is_enemy(pActor))
+	if (!pActor || !m_object->EnemyMan.is_enemy(pActor))
 	{
 		return false;
 	}
@@ -407,7 +429,7 @@ bool CControllerPsyHit::check_conditions_final()
 	
 	if (m_object->Position().distance_to_xz(pActor->Position()) < m_min_tube_dist - 2)
 	{
-		if (!EnableSuicide || !IsNeedPsiHitOverride())
+		if (!SuicideAttack || !IsNeedPsiHitOverride())
 		{
 			return false;
 		}
@@ -554,118 +576,7 @@ bool CControllerPsyHit::PsiStart(CController* monster_controller)
 
 	bool result = PsiEffects(monster_controller, Actor);
 
-	if (!Actor->inventory_disabled())
-	{
-		CurrentGameUI()->HideShownDialogs();
-		Actor->set_inventory_disabled(true);
-		Actor->set_pda_disabled(true);
-		Actor->set_use_disabled(true);
-
-		if (!Level().is_block_action(kWPN_1))
-		{
-			Level().block_action(kWPN_1);
-		}
-
-		if (!Level().is_block_action(kWPN_2))
-		{
-			Level().block_action(kWPN_2);
-		}
-
-		if (!Level().is_block_action(kWPN_3))
-		{
-			Level().block_action(kWPN_3);
-		}
-
-		if (!Level().is_block_action(kWPN_4))
-		{
-			Level().block_action(kWPN_4);
-		}
-
-		if (!Level().is_block_action(kWPN_5))
-		{
-			Level().block_action(kWPN_5);
-		}
-
-		if (!Level().is_block_action(kWPN_6))
-		{
-			Level().block_action(kWPN_6);
-		}
-
-		if (!Level().is_block_action(kWPN_7))
-		{
-			Level().block_action(kWPN_7);
-		}
-
-		if (!Level().is_block_action(kDROP))
-		{
-			Level().block_action(kDROP);
-		}
-
-		if (!Level().is_block_action(kUSE))
-		{
-			Level().block_action(kUSE);
-		}
-
-		if (!Level().is_block_action(kQUICK_USE_1))
-		{
-			Level().block_action(kQUICK_USE_1);
-		}
-
-		if (!Level().is_block_action(kQUICK_USE_2))
-		{
-			Level().block_action(kQUICK_USE_2);
-		}
-
-		if (!Level().is_block_action(kQUICK_USE_3))
-		{
-			Level().block_action(kQUICK_USE_3);
-		}
-
-		if (!Level().is_block_action(kQUICK_USE_4))
-		{
-			Level().block_action(kQUICK_USE_4);
-		}
-
-		if (!Level().is_block_action(kUSE_BANDAGE))
-		{
-			Level().block_action(kUSE_BANDAGE);
-		}
-
-		if (!Level().is_block_action(kUSE_MEDKIT))
-		{
-			Level().block_action(kUSE_MEDKIT);
-		}
-
-		if (!Level().is_block_action(kINVENTORY))
-		{
-			Level().block_action(kINVENTORY);
-		}
-
-		if (!Level().is_block_action(kACTIVE_JOBS))
-		{
-			Level().block_action(kACTIVE_JOBS);
-		}
-
-		if (!Level().is_block_action(kMAP))
-		{
-			Level().block_action(kMAP);
-		}
-
-		if (!Level().is_block_action(kCONTACTS))
-		{
-			Level().block_action(kCONTACTS);
-		}
-
-		if (!Level().is_block_action(kQUICK_BOLT))
-		{
-			Level().block_action(kQUICK_BOLT);
-		}
-
-		if (!Level().is_block_action(kQUICK_GRENADE))
-		{
-			Level().block_action(kQUICK_GRENADE);
-		}
-	}
+	Actor->BlockInputForController();
 
 	if (result)
 	{
@@ -711,7 +622,12 @@ bool CControllerPsyHit::PsiStart(CController* monster_controller)
 void CControllerPsyHit::death_glide_start()
 {
 	CActor* pActor = Actor();
-	if (!check_conditions_final() || EnableSuicide && PsiStart(static_cast<CController*>(m_object)))
+	if (IsGameTypeSingle() && pActor && !pActor->IsControllerSuicideAllowed())
+	{
+		SuicideAttack = false;
+	}
+
+	if (!check_conditions_final() || (SuicideAttack && PsiStart(static_cast<CController*>(m_object))))
 	{
 		m_man->deactivate(this);
 		return;

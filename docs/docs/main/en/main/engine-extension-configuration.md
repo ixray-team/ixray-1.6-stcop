@@ -87,7 +87,7 @@ BalanceMode = auto
 | `EnablePolterStaminaLooseOnHit` |  | Declared in the enum, with no flag readers found in this `default` snapshot. |
 | `EnableWindEffectOnABullet` |  | Enables experimental wind influence on bullets. |
 | `EnableSaveOnNewGame` |  | Creates a save when starting a new game. |
-| `EnableSuicideByController` |  | Enables the actor suicide sequence under a Controller's influence. |
+| `EnableSuicideByController` | `false` | Allows controllers to select the suicide attack automatically. [Scripted activation](../scripting/lua-exports/game.md#controller-suicide-attack) works with either value. |
 | `Enable3DIcons` |  | Enables 3D item icons. |
 | `DialogFovScale` | `0.7` | Camera FOV multiplier during dialogue. |
 | `TalkDof` | `0.0, 0.5, 5.0, 0.0` | Four components of the dialogue depth-of-field parameter. |

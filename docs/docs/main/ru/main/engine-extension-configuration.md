@@ -87,7 +87,7 @@ BalanceMode = auto
 | `EnablePolterStaminaLooseOnHit` | `false` | Опция объявлена в перечислении, в срезе `default` вызовов чтения этого флага нет. |
 | `EnableWindEffectOnABullet` | `false` | Включает экспериментальное влияние ветра на пули. |
 | `EnableSaveOnNewGame` | `false` | Создаёт сохранение при старте новой игры. |
-| `EnableSuicideByController` | `false` | Включает сценарий самоубийства актёра под действием контролёра. |
+| `EnableSuicideByController` | `false` | Включает автоматический выбор атаки с динамическим суицидом. [Скриптовый запуск](../scripting/lua-exports/game.md#controller-suicide-attack) доступен при любом значении. |
 | `Enable3DIcons` | `false` | Включает поддержку 3D-иконок предметов. |
 | `DialogFovScale` | `0.7` | Множитель FOV камеры в диалоге. |
 | `TalkDof` | `0.0, 0.5, 5.0, 0.0` | Четыре компонента параметра глубины резкости в диалоге. |

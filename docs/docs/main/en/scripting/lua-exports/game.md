@@ -75,6 +75,37 @@ local function register_commands()
 end
 ```
 
+### Start a controller-induced suicide attack {#controller-suicide-attack}
+
+Call `controller:controller_start_suicide_attack()` on a controller in single-player. The scripted call works with either value of [`EnableSuicideByController`](../../main/engine-extension-configuration.md). That setting controls automatic attack selection.
+
+The method returns `true` when the controller begins preparing the attack. The controller must be alive and able to see a living actor it considers an enemy. The engine also checks range, attack cooldown, and whether the controller is free to start the attack. The method returns `false` if the attack cannot start.
+
+The outcome is determined after preparation. The engine checks the actor’s psi protection and whether their items can be used in the sequence. To allow a weapon to participate, set `prohibit_suicide = false` in its HUD section.
+
+```lua
+local function start_controller_attack(controller_id)
+    local controller = sim.net_find(controller_id)
+    if not controller then
+        return false
+    end
+
+    return controller:controller_start_suicide_attack()
+end
+```
+
+### Conditionally block controller-induced suicide {#controller-suicide-permission}
+
+Call `db.actor:set_controller_suicide_allowed(false)` to block automatic and scripted activation. While blocked, `controller_start_suicide_attack()` returns `false`. If a controller has already started preparing, the engine checks the permission again when preparation ends and may fall back to a regular psi attack. If the controller has already taken control of the actor, the sequence runs to completion.
+
+Pass `true` to lift the block. The engine stores the current value with the actor and restores it on load. Older saves allow controller-induced suicide by default, and automatic attack selection still depends on `EnableSuicideByController`.
+
+```lua
+local function update_controller_suicide_permission(is_cutscene_active)
+    db.actor:set_controller_suicide_allowed(not is_cutscene_active)
+end
+```
+
 ## Registrations
 
 ### Global scope
@@ -1028,6 +1059,7 @@ end
 | `game_object:cast_Trader()` | Method | Returns a `CAI_Trader` when the object supports that cast, or `nil`. | [script_game_object_script3.cpp:476](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrGame/script_game_object_script3.cpp#L476) |
 | `game_object:cast_Weapon()` | Method | Returns a `CWeapon` when the object supports that cast, or `nil`. | [script_game_object_script3.cpp:481](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrGame/script_game_object_script3.cpp#L481) |
 | `game_object:change_character_rank(char_rank)` | Method | Changes the character rank. Arguments `char_rank` (`number`). | [script_game_object_script3.cpp:266](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrGame/script_game_object_script3.cpp#L266) |
+| `game_object:controller_start_suicide_attack()` | Method | Starts preparing a controller attack in single-player. Returns `boolean`. See the [example](#controller-suicide-attack). | [script_game_object_script2.cpp:234](https://github.com/ixray-team/ixray-1.6-stcop/blob/default/src/xrGame/script_game_object_script2.cpp#L234) |
 | `game_object:detach_vehicle(bForce)` | Method | Detaches the vehicle. Arguments `bForce` (`boolean`). Implementation `if (CActor* actor = object().cast_actor()) { actor->use_HolderEx(nullptr, bForce); }`. | [script_game_object_script3.cpp:429](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrGame/script_game_object_script3.cpp#L429) |
 | `game_object:fire()` | Method | Starts firing through the object interface. | [script_game_object_script3.cpp:299](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrGame/script_game_object_script3.cpp#L299) |
 | `game_object:force_set_position(pos, bActivate)` | Method | Forces the set position. Arguments `pos` (`vector`), `bActivate` (`boolean`). | [script_game_object_script3.cpp:439](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrGame/script_game_object_script3.cpp#L439) |
@@ -1164,6 +1196,7 @@ end
 | `game_object:set_booster_time(time, param)` | Method | Sets the booster time. Arguments `time` (`number`), `param` (`EBoostParams`). | [script_game_object_script3.cpp:294](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrGame/script_game_object_script3.cpp#L294) |
 | `game_object:set_character_icon(iconName)` | Method | Sets the character icon. Arguments `iconName` (`string`). | [script_game_object_script3.cpp:571](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrGame/script_game_object_script3.cpp#L571) |
 | `game_object:set_character_reputation(char_rep)` | Method | Sets the character reputation. Arguments `char_rep` (`number`). | [script_game_object_script3.cpp:268](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrGame/script_game_object_script3.cpp#L268) |
+| `game_object:set_controller_suicide_allowed(allowed)` | Method | Allows or blocks controller-induced suicide. Call on the actor. Argument `allowed` (`boolean`). See the [example](#controller-suicide-permission). | [script_game_object_script2.cpp:456](https://github.com/ixray-team/ixray-1.6-stcop/blob/default/src/xrGame/script_game_object_script2.cpp#L456) |
 | `game_object:set_default_visual(visualName)` | Method | Sets the default visual. Arguments `visualName` (`string`). | [script_game_object_script3.cpp:588](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrGame/script_game_object_script3.cpp#L588) |
 | `game_object:set_entity_ignored_by_monsters_state(flag)` | Method | Sets the entity ignored by monsters state. Arguments `flag` (`boolean`). Result `boolean`. Implementation `if (CEntityAlive* entity = object().cast_entity_alive()) { entity->m_bEntityIgnoredByMonsters = flag; return true; } return false;`. | [script_game_object_script3.cpp:498](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrGame/script_game_object_script3.cpp#L498) |
 | `game_object:set_fire(value)` | Method | Sets the fire. Arguments `value` (`boolean`). | [script_game_object_script3.cpp:584](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrGame/script_game_object_script3.cpp#L584) |
@@ -1172,6 +1205,7 @@ end
 | `game_object:set_hud_animator_force_hide_items(status)` | Method | Sets the hud animator force hide items. Arguments `status` (`boolean`). | [script_game_object_script2.cpp:448](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrGame/script_game_object_script2.cpp#L448) |
 | `game_object:set_hud_object_bone_visibility(boneName, bVisibility)` | Method | Sets the hud object bone visibility. Arguments `boneName` (`string`), `bVisibility` (`boolean`). Result `boolean`. | [script_game_object_script3.cpp:533](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrGame/script_game_object_script3.cpp#L533) |
 | `game_object:set_inventory_disabled(value)` | Method | Sets the inventory disabled. Arguments `value` (`boolean`). | [script_game_object_script3.cpp:223](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrGame/script_game_object_script3.cpp#L223) |
+| `game_object:set_hud_info_hidden(hidden)` | Method | Controls whether this character's information appears under the crosshair. Argument `hidden` (`boolean`). [NPC logic example](../../configs/ltx-examples.md#hide-npc-hud-info). | `src/xrGame/script_game_object_script3.cpp` |
 | `game_object:set_invulnerable(value)` | Method | Sets the invulnerable. Arguments `value` (`boolean`). | [script_game_object_script3.cpp:582](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrGame/script_game_object_script3.cpp#L582) |
 | `game_object:set_item_additional_description(text)` | Method | Sets the text shown after the item description. | [script_game_object_script2.cpp:168](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrGame/script_game_object_script2.cpp#L168) |
 | `game_object:set_item_additional_name(text)` | Method | Sets the text shown after the item name. | [script_game_object_script2.cpp:158](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrGame/script_game_object_script2.cpp#L158) |

@@ -630,9 +630,7 @@ void CController::tube_fire()
 
 bool CController::can_tube_fire()
 {
-	static const bool IsSuicideLogic = EngineExternal()[EEngineExternalGame::EnableSuicideByController];
-
-	if (IsSuicideLogic)
+	if (CControllerPsyHit::IsAutomaticSuicideEnabled())
 	{
 		if (EnemyMan.get_enemy() && m_psy_hit->check_start_conditions())
 		{

@@ -666,9 +666,7 @@ void CActor::IR_OnKeyboardHold(int dik)
 
 void CActor::IR_OnMouseMoveCorrectMouseSense(int& p_dx, int& p_dy, float& sense)
 {
-	static const bool EnableControllerSuicide = EngineExternal()[EEngineExternalGame::EnableSuicideByController];
-
-	if (!EnableControllerSuicide)
+	if (!HasControllerSuicideEffect())
 	{
 		return;
 	}

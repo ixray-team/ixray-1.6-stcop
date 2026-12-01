@@ -76,9 +76,12 @@ public:
 	bool TryFeelActor(CActor* Actor);
 	bool see_enemy(CActor* pA);
 
-	static bool EnableSuicide;
+	static bool IsAutomaticSuicideEnabled();
+	bool StartSuicideAttack();
 
 private:
+	bool SuicideAttack = false;
+	bool CheckStartConditions(bool UseSuicideAttack);
 	void stop();
 
 	void play_anim();

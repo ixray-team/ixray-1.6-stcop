@@ -231,6 +231,7 @@ class_<CScriptGameObject> script_register_game_object1(class_<CScriptGameObject>
 		.def("burer_get_force_gravi_attack",&CScriptGameObject::burer_get_force_gravi_attack)
 
 		// poltergeist
+		.def("controller_start_suicide_attack", &CScriptGameObject::ControllerStartSuicideAttack)
 		.def("poltergeist_set_actor_ignore",&CScriptGameObject::poltergeist_set_actor_ignore)
 		.def("poltergeist_get_actor_ignore",&CScriptGameObject::poltergeist_get_actor_ignore)
 
@@ -452,6 +453,7 @@ class_<CScriptGameObject> script_register_game_object1(class_<CScriptGameObject>
 		.def("IsSafemode", (bool (CScriptGameObject::*)() const)& CScriptGameObject::IsActorSafemode)
 		.def("SetSafemode", &CScriptGameObject::SetActorSafemode)
 			
+		.def("set_controller_suicide_allowed", &CScriptGameObject::SetControllerSuicideAllowed)
 		.def("is_psi_blocked", (bool(CScriptGameObject::*)() const) & CScriptGameObject::IsPsiBlocked)
 
 		.def("SetCharacterMaxWeight",			&CScriptGameObject::SetCharacterMaxWeight)

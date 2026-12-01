@@ -4,6 +4,8 @@
 #include "ai/monsters/bloodsucker/bloodsucker.h"
 #include "ai/monsters/poltergeist/poltergeist.h"
 #include "ai/monsters/burer/burer.h"
+#include "ai/monsters/controller/controller.h"
+#include "ai/monsters/controller/controller_psy_hit.h"
 #include "ai/monsters/zombie/zombie.h"
 #include "script_sound_info.h"
 #include "script_monster_hit_info.h"
@@ -56,6 +58,17 @@ bool CScriptGameObject::burer_get_force_gravi_attack()
 	}
 
 	ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError, "object is not CBurer to call burer_set_force_gravi_attack");
+	return false;
+}
+
+bool CScriptGameObject::ControllerStartSuicideAttack()
+{
+	if (CController* Controller = smart_cast<CController*>(&object()))
+	{
+		return Controller->m_psy_hit->StartSuicideAttack();
+	}
+
+	ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError, "object is not CController to call controller_start_suicide_attack");
 	return false;
 }
 

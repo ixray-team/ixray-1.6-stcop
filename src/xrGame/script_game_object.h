@@ -247,6 +247,9 @@ public:
 			void				burer_set_force_gravi_attack (bool force);
 			bool				burer_get_force_gravi_attack ();
 
+	// Controller
+			bool				ControllerStartSuicideAttack();
+
 	// Poltergeist
 			void				poltergeist_set_actor_ignore	(bool ignore);
 			bool				poltergeist_get_actor_ignore	();
@@ -1077,6 +1080,7 @@ public:
 	bool IsActorSafemode() const;
 	void SetActorSafemode(bool status);
 	bool IsPsiBlocked() const;
+	void SetControllerSuicideAllowed(bool Allowed);
 	doors::door* m_door;
 
 	DECLARE_SCRIPT_REGISTER_FUNCTION

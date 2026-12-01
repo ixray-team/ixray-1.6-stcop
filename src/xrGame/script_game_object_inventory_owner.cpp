@@ -2776,6 +2776,17 @@ bool CScriptGameObject::IsActorSafemode() const
 	return pActor->IsSafemode();
 }
 
+void CScriptGameObject::SetControllerSuicideAllowed(bool Allowed)
+{
+	if (CActor* Target = object().cast_actor())
+	{
+		Target->SetControllerSuicideAllowed(Allowed);
+		return;
+	}
+
+	ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError, "set_controller_suicide_allowed requires an actor");
+}
+
 bool CScriptGameObject::IsPsiBlocked() const
 {
 	CActor* pActor = object().cast_actor();
