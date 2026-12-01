@@ -212,21 +212,16 @@ void CBuild::RunAfterLight(IWriter* fs)
 		{
 			export_geometry(*MuModel);
 		}
-		
-		Status("MU : References...");
-		for (xrMU_Reference* MuRef : mu_refs())
-		{
-			export_ogf(*MuRef);
-		}
-	}
- 
-	Status("MU : References...");
-	for (auto mRID = 0; mRID < (mu_refs().size()); mRID++)
-	{
-		Progress(mRID / mu_refs().size());
-		export_ogf(*mu_refs()[mRID]);
 
-		AditionalData("MU : Refference: %u / %u", mRID, mu_refs().size() );
+		Status("MU : References...");
+		const auto& MuReferences = mu_refs();
+		const size_t ReferenceCount = MuReferences.size();
+		for (size_t Index = 0; Index < ReferenceCount; ++Index)
+		{
+			export_ogf(*MuReferences[Index]);
+			Progress(float(Index + 1) / float(ReferenceCount));
+			AditionalData("MU reference: %zu / %zu", Index + 1, ReferenceCount);
+		}
 	}
  
 
