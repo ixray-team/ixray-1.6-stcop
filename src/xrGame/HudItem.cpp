@@ -817,44 +817,8 @@ bool CHudItem::TryPlayAnimIdle()
 					return true;
 				}
 
-				if (!m_bSwitchSprint && m_eAnimationsFlags.test(EAnimationsFlags::af_sprint_in_out))
+				if (!m_bSwitchSprint && m_eAnimationsFlags.test(EAnimationsFlags::af_sprint_in_out) && TryStartSprint())
 				{
-					m_bSwitchSprint = true;
-					SwitchState(eSprintStart);
-
-					if (HudItemData() && g_player_hud->attached_item(1) && g_player_hud->attached_item(1)->m_parent_hud_item != this)
-					{
-						if (GetHUDmode())
-						{
-							CActor* pActor = object().H_Parent() != nullptr ? object().H_Parent()->cast_actor() : nullptr;
-							if (CCustomDevice* pDevice = pActor ? pActor->GetDevice() : nullptr)
-							{
-								if (!pDevice->m_bSwitchSprint)
-								{
-									pDevice->m_bSwitchSprint = true;
-									pDevice->SwitchState(eSprintStart);
-								}
-							}
-						}
-					}
-
-					if (HudItemData() && g_player_hud->attached_item(0) && g_player_hud->attached_item(0)->m_parent_hud_item != this)
-					{
-						if (GetHUDmode())
-						{
-							if (CHudItem* pHudItem = g_player_hud->attached_item(0)->m_parent_hud_item)
-							{
-								const u8 NextState = pHudItem->GetNextState();
-								bool CanSprint = NextState == eIdle || NextState == eShowing || NextState == eSprintEnd || NextState == eBore;
-								if (!pHudItem->m_bSwitchSprint && CanSprint)
-								{
-									pHudItem->m_bSwitchSprint = true;
-									pHudItem->SwitchState(eSprintStart);
-								}
-							}
-						}
-					}
-
 					return true;
 				}
 
@@ -1004,44 +968,9 @@ void CHudItem::OnMovementChanged(ACTOR_DEFS::EMoveCommand cmd)
 	}
 	else if (m_eAnimationsFlags.test(EAnimationsFlags::af_sprint_in_out) && !IsZoomed() && GetNextState() != eHiding)
 	{
-		if ((cmd & ACTOR_DEFS::EMoveCommand::mcSprint) != 0 && (GetNextState() == eSprintEnd || !IsPending() && GetState() == GetNextState()))
+		if ((cmd & ACTOR_DEFS::EMoveCommand::mcSprint) != 0)
 		{
-			m_bSwitchSprint = true;
-			SwitchState(eSprintStart);
-
-			if (HudItemData() && g_player_hud->attached_item(1) && g_player_hud->attached_item(1)->m_parent_hud_item != this)
-			{
-				if (GetHUDmode())
-				{
-					CActor* pActor = object().H_Parent() != nullptr ? object().H_Parent()->cast_actor() : nullptr;
-					if (CCustomDevice* pDevice = pActor ? pActor->GetDevice() : nullptr)
-					{
-						if (!pDevice->m_bSwitchSprint)
-						{
-							pDevice->m_bSwitchSprint = true;
-							pDevice->SwitchState(eSprintStart);
-						}
-					}
-				}
-			}
-
-            if (HudItemData() && g_player_hud->attached_item(0) && g_player_hud->attached_item(0)->m_parent_hud_item != this)
-			{
-				if (GetHUDmode())
-				{
-					if (CHudItem* pHudItem = g_player_hud->attached_item(0)->m_parent_hud_item)
-					{
-						const u8 NextState = pHudItem->GetNextState();
-						const u8 State = pHudItem->GetNextState();
-						bool CanSprint = NextState == eIdle || NextState == eShowing || NextState == eSprintEnd || NextState == eBore || NextState == State && !pHudItem->IsPending();
-						if (!pHudItem->m_bSwitchSprint && CanSprint)
-						{
-							pHudItem->m_bSwitchSprint = true;
-							pHudItem->SwitchState(eSprintStart);
-						}
-					}
-				}
-			}
+			TryStartSprint();
 		}
 		else if ((cmd & ACTOR_DEFS::EMoveCommand::mcSprint) == 0 && GetNextState() == eSprintStart)
 		{
@@ -1049,6 +978,43 @@ void CHudItem::OnMovementChanged(ACTOR_DEFS::EMoveCommand cmd)
 			SwitchState(eSprintEnd);
 		}
 	}
+}
+
+bool CHudItem::TryStartSprint()
+{
+	auto Busy = [](const CHudItem* Item)
+	{
+		const u8 NextState = Item->GetNextState();
+		return NextState != eSprintEnd && (Item->IsPending() || NextState > eLastBaseState || Item->GetState() != NextState);
+	};
+
+	CHudItem* Partner = nullptr;
+	if (HudItemData() && GetHUDmode())
+	{
+		for (u16 Idx = 0; Idx < 2; ++Idx)
+		{
+			if (attachable_hud_item* Attached = g_player_hud->attached_item(Idx); Attached && Attached->m_parent_hud_item != this)
+			{
+				Partner = Attached->m_parent_hud_item;
+			}
+		}
+	}
+
+	if (m_bSwitchSprint || Busy(this) || Partner && !Partner->m_bSwitchSprint && Busy(Partner))
+	{
+		return false;
+	}
+
+	m_bSwitchSprint = true;
+	SwitchState(eSprintStart);
+
+	if (Partner && !Partner->m_bSwitchSprint && Partner->m_eAnimationsFlags.test(EAnimationsFlags::af_sprint_in_out) && !Partner->IsZoomed())
+	{
+		Partner->m_bSwitchSprint = true;
+		Partner->SwitchState(eSprintStart);
+	}
+
+	return true;
 }
 
 attachable_hud_item* CHudItem::HudItemData()
