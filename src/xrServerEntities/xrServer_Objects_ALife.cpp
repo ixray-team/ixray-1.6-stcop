@@ -3150,7 +3150,12 @@ CSE_Shell::~CSE_Shell()
 
 bool CSE_Shell::Spawn_Read(NET_Packet& tNetPacket)
 {
-	if (!inherited::Spawn_Read(tNetPacket))
+	return Spawn_ReadWithOptions(tNetPacket, true);
+}
+
+bool CSE_Shell::Spawn_ReadWithOptions(NET_Packet& tNetPacket, bool PromoteRuntimeVersion)
+{
+	if (!inherited::Spawn_ReadWithOptions(tNetPacket, PromoteRuntimeVersion))
 	{
 		return false;
 	}
