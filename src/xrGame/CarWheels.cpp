@@ -318,6 +318,7 @@ void CCar::SWheel::Init()
 	collision_params.pwheel = this;
 	WheelFlags.set(eWheelType::wheel, TRUE);
 
+	UpdateAxisPlay();
 	joint->GetJointSDfactors(spring_factor_default, damping_factor_default);
 	spring_last = spring_factor_default;
 	damping_last = damping_factor_default;
@@ -337,6 +338,7 @@ void CCar::SWheel::Load(LPCSTR section)
 	suspension_inertia = 0.5f;
 	radius_factor = 1.f;
 	broken_radius_factor = 1.f;
+	broken_axis_play = 1.f;
 	wheel_vel_factor = 1.f;
 	wheel_trq_factor = 1.f;
 
@@ -352,6 +354,7 @@ void CCar::SWheel::Load(LPCSTR section)
 		suspension_damping_factor = ini->read_if_exists<float>("wheels_params", "suspension_damping_factor", suspension_damping_factor);
 		radius_factor = ini->read_if_exists<float>("wheels_params", "radius_factor", radius_factor);
 		broken_radius_factor = ini->read_if_exists<float>("wheels_params", "broken_radius_factor", broken_radius_factor);
+		broken_axis_play = ini->read_if_exists<float>("wheels_params", "broken_axis_play", broken_axis_play);
 		wheel_vel_factor = ini->read_if_exists<float>("wheels_params", "velocity_factor", wheel_vel_factor);
 		wheel_trq_factor = ini->read_if_exists<float>("wheels_params", "torque_factor", wheel_trq_factor);
 	}
@@ -362,6 +365,7 @@ void CCar::SWheel::Load(LPCSTR section)
 		collision_params.mu_factor		=ini->read_if_exists<float>(section,"friction_factor",collision_params.mu_factor);
 		radius_factor = ini->read_if_exists<float>(section, "radius_factor", radius_factor);
 		broken_radius_factor = ini->read_if_exists<float>(section, "broken_radius_factor", broken_radius_factor);
+		broken_axis_play = ini->read_if_exists<float>(section, "broken_axis_play", broken_axis_play);
 		wheel_vel_factor = ini->read_if_exists<float>(section, "velocity_factor", wheel_vel_factor);
 		wheel_trq_factor = ini->read_if_exists<float>(section, "torque_factor", wheel_trq_factor);
 		wheel_diff_power = 1.f;
@@ -381,6 +385,9 @@ void CCar::SWheel::Load(LPCSTR section)
 		car->ApplyBindDirectionAdd(K, bone_id, ini->r_fvector3("wheels_params", "bind_direction_add"));
 	clamp(suspension_inertia, 0.f, 1.f);
 	clamp(broken_radius_factor, 0.1f, 1.f);
+	// Keep the free play small: larger values let the axle flip past its
+	// steering axis and destabilize the car.
+	clamp(broken_axis_play, 0.f, 10.f);
 	tire_trail_wallmark_size = pSettings->read_if_exists<float>(car->cNameSect_str(), "tire_trail_wallmark_size", 0.15f);
 	tire_trail_simulars_factor = pSettings->read_if_exists<float>(car->cNameSect_str(), "tire_trail_similars",  0.01f);
 	tire_trail_wallmark_avlbl = pSettings->read_if_exists<bool>(car->cNameSect_str(), "tire_trails", true);
@@ -639,6 +646,23 @@ void CCar::SWheel::UpdateCollisionRadius()
 	collision_element->SetCollisionRadius(radius);
 }
 
+float CCar::SWheel::GetAxisPlay() const
+{
+	return IsBroken() ? deg2rad(broken_axis_play) : 0.f;
+}
+
+void CCar::SWheel::UpdateAxisPlay()
+{
+	if (!joint)
+		return;
+
+	dJointID dj = joint->GetDJoint();
+	if (!dj || dJointGetType(dj) != dJointTypeHinge2)
+		return;
+
+	dJointSetHinge2AxisPlay(dj, GetAxisPlay());
+}
+
 void CCar::SWheel::ApplyDamage(u16 level)
 {
 	inherited::ApplyDamage(level);
@@ -659,6 +683,7 @@ void CCar::SWheel::ApplyDamage(u16 level)
 		NODEFAULT;
 	}
 
+	UpdateAxisPlay();
 	UpdateCollisionRadius();
 }
 
@@ -666,6 +691,7 @@ void CCar::SWheel::Repair()
 {
 	const u16 damage_level = m_level_applied;
 	inherited::Repair();
+	UpdateAxisPlay();
 	UpdateCollisionRadius();
 
 	if (damage_level >= 1)
@@ -689,6 +715,7 @@ void CCar::SWheel::RestoreNetState(const CSE_ALifeCar::SWheelState& a_state)
 {
 	SetHealth(a_state.health);
 	RestoreEffect();
+	UpdateAxisPlay();
 	UpdateCollisionRadius();
 }
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

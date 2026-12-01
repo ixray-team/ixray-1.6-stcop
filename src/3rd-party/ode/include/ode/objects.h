@@ -221,6 +221,7 @@ void dJointSetHinge2Anchor (dJointID, dReal x, dReal y, dReal z);
 void dJointSetHinge2Axis1 (dJointID, dReal x, dReal y, dReal z);
 void dJointSetHinge2Axis2 (dJointID, dReal x, dReal y, dReal z);
 void dJointSetHinge2Param (dJointID, int parameter, dReal value);
+void dJointSetHinge2AxisPlay (dJointID, dReal play);
 void dJointAddHinge2Torques(dJointID joint, dReal torque1, dReal torque2);
 void dJointSetUniversalAnchor (dJointID, dReal x, dReal y, dReal z);
 void dJointSetUniversalAxis1 (dJointID, dReal x, dReal y, dReal z);

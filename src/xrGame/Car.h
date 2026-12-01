@@ -544,6 +544,10 @@ public:
 		// health. SWheel::radius stays the logical wheel radius.
 		float								collision_radius	;
 		float								broken_radius_factor;
+		// Allowed axle play in degrees at zero health. A broken wheel may rock
+		// this much to either side of its steering axis; a repaired wheel is
+		// rigid again.
+		float								broken_axis_play	;
 		CPhysicsElement*					collision_element	;
 		float								wheel_vel_factor	;
 		float								wheel_trq_factor	;
@@ -667,6 +671,10 @@ public:
 				};
 				Flags32 WheelFlags;
 				void			UpdateCollisionRadius	();
+				// Current axle play in radians: nonzero only while the wheel is
+				// broken, so the ODE hinge and the post-step projection agree.
+				float			GetAxisPlay				() const;
+				void			UpdateAxisPlay			();
 virtual void ApplyDamage			(u16 level);
 				virtual void Repair();
 		SWheel(CCar* acar)
@@ -678,6 +686,7 @@ virtual void ApplyDamage			(u16 level);
 			radius_factor = 1.f;
 			collision_radius = 0.f;
 			broken_radius_factor = 1.f;
+			broken_axis_play = 1.f;
 			collision_element = nullptr;
 			drive_wheel = false;
 			break_wheel = false;

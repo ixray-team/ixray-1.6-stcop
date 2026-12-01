@@ -2699,6 +2699,7 @@ void CCar::DrawCarInfo()
 			dJointGetHinge2Axis2(Joint, SpinAxis);
 			Font->OutNext("steering_axis_dot:        %f",
 				SteerAxis[0] * SpinAxis[0] + SteerAxis[1] * SpinAxis[1] + SteerAxis[2] * SpinAxis[2]);
+			Font->OutNext("steering_axis_play:       %f", Wheel.GetAxisPlay());
 			Font->OutNext("breaking_torque:          %f", Wheel.BrakeTorque);
 
 			if (m_break_abs)
@@ -6355,6 +6356,11 @@ void CCar::StabilizeWheelAxes()
 		dJointID Joint = Wheel.joint->GetDJoint();
 		if (!Joint || dJointGetType(Joint) != dJointTypeHinge2) continue;
 
+		// Keep the joint in sync with the wheel state every step. Damage,
+		// repair and load already update it, but a re-created physics shell
+		// may hand the wheel a fresh joint whose play still defaults to zero.
+		Wheel.UpdateAxisPlay();
+
 		dVector3 Axis1, Axis2;
 		dJointGetHinge2Axis1(Joint, Axis1);
 		dJointGetHinge2Axis2(Joint, Axis2);
@@ -6371,6 +6377,18 @@ void CCar::StabilizeWheelAxes()
 		clamp(DotClamped, -1.f, 1.f);
 		dReal Angle = asinf(DotClamped);
 		clamp(Angle, -0.2f, 0.2f);
+
+		// A broken wheel may rock inside its play band; only the part of the
+		// tilt that exceeds the band is corrected. The correction still uses
+		// the current hinge axes, so steered wheels keep their own rotation
+		// axis. Healthy wheels have no play and keep the rigid projection.
+		const dReal Play = Wheel.GetAxisPlay();
+		if (Play > 0.f)
+		{
+			if (dFabs(Angle) <= Play)
+				continue;
+			Angle -= (Angle > 0.f) ? Play : -Play;
+		}
 
 		// The hinge row works at velocity level, so a fast-spinning wheel at
 		// 50 Hz still ends the step with a small axle tilt. Project the spin
