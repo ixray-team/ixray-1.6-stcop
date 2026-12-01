@@ -304,6 +304,10 @@ void CCar::SWheel::Init()
 	joint=j;
 	joint->SetBackRef(&joint);
 	R_ASSERT2(dJointGetType(joint->GetDJoint())==dJointTypeHinge2,"No wheel join was set for a wheel, only wheel-joint valid!!!");
+	// Remember the axis1 limits from the model before any damage logic widens
+	// them. Non-steering wheels use these to build the second play band.
+	axis1_lo_stop = dJointGetHinge2Param(joint->GetDJoint(), dParamLoStop);
+	axis1_hi_stop = dJointGetHinge2Param(joint->GetDJoint(), dParamHiStop);
 	ApplyDriveAxisVelTorque(0.f,0.f);
 	e->add_ObjectContactCallback(WheellCollisionCallback);
 	e->set_ContactCallback(NULL);
@@ -318,6 +322,10 @@ void CCar::SWheel::Init()
 	collision_params.pwheel = this;
 	WheelFlags.set(eWheelType::wheel, TRUE);
 
+	// Publish the final logical radius through the same path that handles the
+	// broken state, so radius is derived from the immutable geometry radius
+	// from the very first frame rather than from getRadius().
+	UpdateWheelSize();
 	UpdateAxisPlay();
 	joint->GetJointSDfactors(spring_factor_default, damping_factor_default);
 	spring_last = spring_factor_default;
@@ -384,9 +392,19 @@ void CCar::SWheel::Load(LPCSTR section)
 	if (!ini->line_exist(section, "bind_direction_add") && ini->line_exist("wheels_params", "bind_direction_add"))
 		car->ApplyBindDirectionAdd(K, bone_id, ini->r_fvector3("wheels_params", "bind_direction_add"));
 	clamp(suspension_inertia, 0.f, 1.f);
+	// A zero, negative or NaN radius factor would collapse the logical wheel
+	// radius used by speed, trail and effect math. The gear and brake
+	// calibration guards only its own division, so keep the raw value usable.
+	if (!std::isfinite(radius_factor))
+		radius_factor = 1.f;
+	clamp(radius_factor, 0.1f, 10.f);
+	if (!std::isfinite(broken_radius_factor))
+		broken_radius_factor = 1.f;
 	clamp(broken_radius_factor, 0.1f, 1.f);
 	// Keep the free play small: larger values let the axle flip past its
 	// steering axis and destabilize the car.
+	if (!std::isfinite(broken_axis_play))
+		broken_axis_play = 1.f;
 	clamp(broken_axis_play, 0.f, 10.f);
 	tire_trail_wallmark_size = pSettings->read_if_exists<float>(car->cNameSect_str(), "tire_trail_wallmark_size", 0.15f);
 	tire_trail_simulars_factor = pSettings->read_if_exists<float>(car->cNameSect_str(), "tire_trail_similars",  0.01f);
@@ -659,6 +677,17 @@ void CCar::SWheel::SetSteerLimits(float hi,float lo)
 	SetSteerLoLimit(lo);
 }
 
+float CCar::SWheel::NominalRadius() const
+{
+	// collision_radius is the geometry radius captured at Init(); radius_factor
+	// converts it to the logical wheel radius. Neither depends on the current
+	// damage stage, unlike radius, which UpdateWheelSize() shrinks when broken.
+	if (collision_radius > 0.f)
+		return collision_radius * radius_factor;
+
+	return radius;
+}
+
 void CCar::SWheel::UpdateWheelSize()
 {
 	const float SizeFactor = IsBroken() ? broken_radius_factor : 1.f;
@@ -671,7 +700,7 @@ void CCar::SWheel::UpdateWheelSize()
 		// The logical radius drives speed estimates, water probes, tire trail
 		// size and effects. Keep it in sync with the deflated collision
 		// cylinder and restore it on repair or net-state sync.
-		radius = collision_radius * radius_factor * SizeFactor;
+		radius = NominalRadius() * SizeFactor;
 
 		if (collision_element != nullptr)
 			collision_element->SetCollisionRadius(collision_radius * SizeFactor);
@@ -680,11 +709,21 @@ void CCar::SWheel::UpdateWheelSize()
 
 float CCar::SWheel::GetAxisPlay() const
 {
-	// Bearing play only makes sense while the wheel is loaded by a contact.
-	// In the air the relaxed perpendicularity row becomes a free gimbal DOF:
-	// a spinning wheel precesses and the steering/axle motors exchange torque
-	// through the tilted axle. Keep the axle rigid while the tire is unloaded.
+	// Play only makes sense while the wheel is loaded by a contact. In the air
+	// both relaxed axes become free rotational DOFs: a spinning wheel precesses
+	// and the drive motor can swing it around. Keep them rigid while the tire
+	// is unloaded.
 	if (!IsBroken() || !collision_params.traction)
+		return 0.f;
+
+	// A steering wheel must stay rigid. The play band is a free camber degree
+	// of freedom perpendicular to the hinge axis, and the steering motor has
+	// no Jacobian row over it: it cannot see the lean and cannot correct it.
+	// The tire then leans into the outside of a turn (the lateral force acts
+	// on the wheel radius below the hub) and keeps that lean on the straight,
+	// so a broken steering wheel pulled the car to one side. Only non-steering
+	// wheels wobble.
+	if (steer_wheel)
 		return 0.f;
 
 	return deg2rad(broken_axis_play);
@@ -699,7 +738,36 @@ void CCar::SWheel::UpdateAxisPlay()
 	if (!dj || dJointGetType(dj) != dJointTypeHinge2)
 		return;
 
-	dJointSetHinge2AxisPlay(dj, GetAxisPlay());
+	const float Play = GetAxisPlay();
+	dJointSetHinge2AxisPlay(dj, Play);
+
+	// Steering wheels already move around axis1 through the steering motor and
+	// its limits, so their stops must stay under the steering logic. They also
+	// never get a play band (see GetAxisPlay), so the single call above already
+	// restored the rigid perpendicularity row. A broken non-steering wheel has
+	// no steering motion: the same dead band on axis1 lets it keep spinning on
+	// its axle while rocking on both remaining axes.
+	if (steer_wheel)
+		return;
+
+	if (Play > 0.f)
+	{
+		dJointSetHinge2Param(dj, dParamLoStop, axis1_lo_stop - Play);
+		dJointSetHinge2Param(dj, dParamHiStop, axis1_hi_stop + Play);
+
+		// Joint building copies the bone friction to both hinge2 axes, and a
+		// model may also set joint_force on the wheel bone. Car code owns this
+		// motor only for steering wheels, so a non-steering wheel can inherit
+		// a nonzero one. While the stops were equal ODE ignored it; with the
+		// band open it would brake the loose axis and swallow the play. The
+		// motor is inert again once the stops coincide, so it is not restored.
+		dJointSetHinge2Param(dj, dParamFMax, 0.f);
+	}
+	else
+	{
+		dJointSetHinge2Param(dj, dParamLoStop, axis1_lo_stop);
+		dJointSetHinge2Param(dj, dParamHiStop, axis1_hi_stop);
+	}
 }
 
 void CCar::SWheel::Hit(float P)
@@ -846,7 +914,12 @@ void CCar::SWheel::RestoreNetState(const CSE_ALifeCar::SWheelState& a_state)
 void CCar::SWheelDrive::Init()
 {
 	pwheel->Init();
-	gear_factor=pwheel->radius/pwheel->car->m_ref_radius;
+	// gear_factor is cached once and used for every speed and torque target.
+	// Calibrate it from the unbroken radius so damaging the wheel cannot
+	// change the gearbox ratio behind the cache.
+	const float ReferenceRadius = pwheel->car->m_ref_radius;
+	const float WheelRadius = pwheel->NominalRadius();
+	gear_factor = (ReferenceRadius > EPS && WheelRadius > EPS) ? WheelRadius / ReferenceRadius : 1.f;
 	CBoneData& bone_data= smart_cast<IKinematics*>(pwheel->car->Visual())->LL_GetData(u16(pwheel->bone_id));
 	switch(bone_data.IK_data.type)
 	{
@@ -951,6 +1024,10 @@ void CCar::SWheelSteer::Init()
 	limited=false;
 	pwheel->steer_wheel = true;
 	pwheel->WheelFlags.set(SWheel::eWheelType::wheel_steering, TRUE);
+	// The wheel was initialised while steer_wheel was still false, so its joint
+	// may have been left with the play band of a broken non-steering wheel.
+	// Re-sync it now that the wheel is known to be a steering one.
+	pwheel->UpdateAxisPlay();
 }
 
 void CCar::SWheelSteer::SyncJointParams()
@@ -1104,10 +1181,16 @@ void CCar::SWheelSteer::Limit()
 void CCar::SWheelBreak::Init()
 {
 	pwheel->Init();
-	float k=pwheel->radius/pwheel->car->m_ref_radius;
+	// Same calibration rule as the drive wheel: use the unbroken radius, and
+	// keep a sane ratio when reference_radius is missing or zero.
+	const float ReferenceRadius = pwheel->car->m_ref_radius;
+	const float WheelRadius = pwheel->NominalRadius();
+	const float k = (ReferenceRadius > EPS && WheelRadius > EPS) ? WheelRadius / ReferenceRadius : 1.f;
 
-	break_torque			*=k;
-	hand_break_torque		*=k;
+	// Recompute from the configured values: a second Init() (for example after
+	// the physics shell is rebuilt) must not multiply the torque again.
+	break_torque			=	break_torque_base * k;
+	hand_break_torque		=	hand_break_torque_base * k;
 	pwheel->break_wheel = true;
 	pwheel->WheelFlags.set(SWheel::eWheelType::wheel_breaking, TRUE);
 }
@@ -1116,13 +1199,17 @@ void CCar::SWheelBreak::Load(LPCSTR section)
 	IKinematics		*K			=PKinematics(pwheel->car->Visual())												;
 	CInifile		*ini		=K->LL_UserData()																;
 	VERIFY						(ini)																			;
-	break_torque		=		ini->read_if_exists<float>("car_definition", "break_torque", break_torque)	;
-	hand_break_torque	=		ini->read_if_exists<float>("car_definition","hand_break_torque",break_torque)	;
+	// Read into the unscaled values so a later Load() never treats a value
+	// already scaled by Init() as the configured torque.
+	break_torque_base		=		ini->read_if_exists<float>("car_definition", "break_torque", break_torque_base)	;
+	hand_break_torque_base	=		ini->read_if_exists<float>("car_definition","hand_break_torque",break_torque_base)	;
 	if(ini->section_exist(section))
 	{	
-		break_torque					=ini->read_if_exists<float>(section,"break_torque",break_torque);
-		hand_break_torque				=ini->read_if_exists<float>(section,"hand_break_torque",hand_break_torque);
+		break_torque_base				=ini->read_if_exists<float>(section,"break_torque",break_torque_base);
+		hand_break_torque_base			=ini->read_if_exists<float>(section,"hand_break_torque",hand_break_torque_base);
 	}
+	break_torque			=		break_torque_base;
+	hand_break_torque		=		hand_break_torque_base;
 }
 void CCar::SWheelBreak::Break(float k)
 {
