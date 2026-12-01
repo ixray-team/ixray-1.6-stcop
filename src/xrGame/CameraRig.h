@@ -346,6 +346,16 @@ struct SHudSprintLeftCancel
 	Fmatrix Relative = Fidentity;
 };
 
+struct SHudSprintCancel
+{
+	bool Active = false;
+	float Time = 0.f;
+	float Duration = 0.f;
+	float Weight = 0.f;
+	float Rate = 0.f;
+	float Speed = 0.f;
+};
+
 struct SHudSprint
 {
 	EHudSprintStage				Stage = EHudSprintStage::None;
@@ -357,6 +367,8 @@ struct SHudSprint
 	bool						LayerSeam = false;
 	bool						LeftFree = false;
 	SHudSprintLeftCancel		LeftCancel;
+	SHudSprintCancel			Cancel;
+	u16							Ancor = BI_NONE;
 	Fmatrix						LeftWristLast = Fidentity;
 	u32							LayerFrame = u32(-1);
 	Fmatrix						LayerPrev[2] = { Fidentity, Fidentity };
@@ -402,9 +414,12 @@ struct SHudSprint
 	void			Stop			(IKinematicsAnimated* Model, float Blend);
 	void			StopInertial	(IKinematicsAnimated* Model, float Blend);
 	float			Progress		(IKinematicsAnimated* Model, MotionID Motion) const;
-	static void		Freeze			(IKinematicsAnimated* Model, MotionID Motion);
+	bool			PlayEnd			(IKinematicsAnimated* Model, const attachable_hud_item* Current, bool CancelStart);
+	void			ApplyCancel		(IKinematicsAnimated* Model);
+	float			CancelPower		(IKinematicsAnimated* Model, float Blend) const;
 	float			PoseTarget		(IKinematicsAnimated* Model, u16 Ancor);
 	static float	LayerDeviation	(IKinematicsAnimated* Model, u16 Ancor);
+	static float	DeltaDeviation	(const Fmatrix& Delta);
 	void			BeginLeftCancel	();
 };
 
