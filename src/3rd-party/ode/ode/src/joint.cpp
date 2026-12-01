@@ -1515,6 +1515,8 @@ static void hinge2Init (dxJointHinge2 *j)
   j->susp_erp = j->world->global_erp;
   j->susp_cfm = j->world->global_cfm;
 
+  j->play = 0;
+
   j->flags |= dJOINT_TWOBODIES;
 }
 
@@ -1522,7 +1524,10 @@ static void hinge2Init (dxJointHinge2 *j)
 static void hinge2GetInfo1 (dxJointHinge2 *j, dxJoint::Info1 *info)
 {
   info->m = 4;
-  info->nub = 4;
+  // The perpendicularity row is an unbounded equality while the joint has no
+  // play. With play it becomes a bounded stop (or a fixed zero-impulse row
+  // inside the dead band), so it leaves the unbounded prefix.
+  info->nub = (j->play > 0) ? 3 : 4;
 
   // see if we're powered or at a joint limit for axis 1
   int atlimit=0;
@@ -1597,8 +1602,36 @@ static void hinge2GetInfo2 (dxJointHinge2 *joint, dxJoint::Info2 *info)
   // axle tilts under gyroscopic/contact torque and the steering angle gets
   // contaminated by the spin component.
   dReal k = info->fps * joint->limot1.stop_erp;
-  info->c[3] = k * (joint->c0 * s - joint->s0 * c);
-  info->cfm[3] = joint->limot1.stop_cfm;
+  const dReal Dev = joint->c0 * s - joint->s0 * c;
+
+  if (joint->play > 0) {
+    // A nonzero play gives the axle a free dead band. Inside the band the
+    // row is fixed at a zero impulse; at the band edges it becomes a
+    // one-sided stop so the axle can rock freely but cannot tilt past the
+    // allowed angle. The stop bounds follow the sign of the deviation, so
+    // the axle may always move back toward the middle.
+    const dReal SinPlay = dSin (joint->play);
+    if (Dev >= SinPlay) {
+      info->c[3] = k * (Dev - SinPlay);
+      info->lo[3] = 0;
+      info->hi[3] = dInfinity;
+    }
+    else if (Dev <= -SinPlay) {
+      info->c[3] = k * (Dev + SinPlay);
+      info->lo[3] = -dInfinity;
+      info->hi[3] = 0;
+    }
+    else {
+      info->c[3] = 0;
+      info->lo[3] = 0;
+      info->hi[3] = 0;
+    }
+    info->cfm[3] = joint->limot1.stop_cfm;
+  }
+  else {
+    info->c[3] = k * Dev;
+    info->cfm[3] = joint->limot1.stop_cfm;
+  }
 
   // if the axis1 hinge is powered, or has joint limits, add in more stuff
   int row = 4 + joint->limot1.addLimot (joint,info,4,ax1,1);
@@ -1709,6 +1742,16 @@ extern "C" void dJointSetHinge2Param (dxJointHinge2 *joint,
     else if (parameter == dParamSuspensionCFM) joint->susp_cfm = value;
     else joint->limot1.set (parameter,value);
   }
+}
+
+
+extern "C" void dJointSetHinge2AxisPlay (dxJointHinge2 *joint, dReal play)
+{
+  dUASSERT(joint,"bad joint argument");
+  dUASSERT(joint->vtable == &__dhinge2_vtable,"joint is not a hinge2");
+  if (play < 0) play = 0;
+  if (play > 1) play = 1;
+  joint->play = play;
 }
 
 
