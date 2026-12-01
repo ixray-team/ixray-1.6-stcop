@@ -28,6 +28,7 @@ using namespace FVF;
 
 void CRender::level_Load(IReader* fs)
 {
+	ResetSunShadowCache();
 	R_ASSERT						(0!=g_pGameLevel);
 	R_ASSERT						(!b_loaded);
 
@@ -187,6 +188,7 @@ void CRender::LoadPuddles()
 
 void CRender::level_Unload()
 {
+	ResetSunShadowCache();
 	if (0==g_pGameLevel)		return;
 	if (!b_loaded)				return;
 

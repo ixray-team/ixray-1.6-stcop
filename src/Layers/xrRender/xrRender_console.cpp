@@ -676,6 +676,24 @@ public:
 extern Fvector3 ps_ssfx_volumetric;
 #endif
 //-----------------------------------------------------------------------
+#if RENDER == R_R4
+int g_SunShadowCacheMode = 1;
+
+class SunShadowCacheStats final : public IConsole_Command
+{
+public:
+	explicit SunShadowCacheStats(const char* Name) : IConsole_Command(Name)
+	{
+		bEmptyArgsHandled = true;
+	}
+
+	void Execute(const char*) override
+	{
+		RImplementation.DumpSunShadowCache();
+	}
+};
+#endif
+
 void		xrRender_initconsole	()
 {
 	CMD3(CCC_Preset,	"_preset",				&ps_Preset,	qpreset_token	);
@@ -690,6 +708,8 @@ void		xrRender_initconsole	()
 	CMD4(CCC_Float,		"r__geometry_lod",		&ps_r__LOD,					0.1f,	1.2f		);
 
 #if RENDER == R_R4
+	CMD4(CCC_Integer, "r4_sun_shadow_cache", &g_SunShadowCacheMode, 0, 2);
+	CMD1(SunShadowCacheStats, "r4_sun_shadow_cache_stats");
 	CMD2(CCC_Vector3, "r4_ssfx_volumetric", &ps_ssfx_volumetric);
 #endif
 
