@@ -4656,7 +4656,7 @@ bool SHudSprint::Play(IKinematicsAnimated* Model, const attachable_hud_item* Cur
 		string_path Camera;
 		xr_strconcat(Camera, "camera_effects\\weapon\\", Name.c_str(), ".anm");
 		CCameraRig& Rig = Actor->Cameras().Rig();
-		if (Name.size() != 0 && Rig.PlayAnim(Camera, crcSprint, CameraSpeed, false))
+		if (Name.size() != 0 && Rig.PlayAnim(Camera, crcSprint, CameraSpeed, false, { Power, Power, Power }, { Power, Power, Power }))
 		{
 			Rig.SeekChannel(crcSprint, Phase);
 		}
@@ -4712,24 +4712,154 @@ float SHudSprint::Progress(IKinematicsAnimated* Model, MotionID Motion) const
 	return -1.f;
 }
 
-void SHudSprint::Freeze(IKinematicsAnimated* Model, MotionID Motion)
+float SHudSprint::CancelPower(IKinematicsAnimated* Model, float Blend) const
 {
-	if (Model == nullptr || !Motion.valid())
+	const float Start = Progress(Model, StartMotion);
+	const float Power = Start >= 0.f ? Start : 1.f;
+	if (!EndMotion.valid() || Ancor == BI_NONE)
+	{
+		return Power;
+	}
+
+	CMotionDef* Def = Model->LL_GetMotionDef(EndMotion);
+	CMotion* Root = Model->LL_GetRootMotion(EndMotion);
+	if (Def == nullptr || Root == nullptr)
+	{
+		return Power;
+	}
+
+	const float Time = std::min(Blend * 0.5f * Def->Speed(), std::max(Root->GetLength() - END_EPS, 0.f));
+	Fmatrix End, Reference;
+	if (!Model->LL_GetMotionBoneTransform(EndMotion, Time, Ancor, End) || !Model->LL_GetMotionBoneTransform(ReferenceMotion, 0.f, Ancor, Reference))
+	{
+		return Power;
+	}
+
+	const float EndDeviation = DeltaDeviation(Fmatrix().mul_43(End, Fmatrix().invert(Reference)));
+	if (EndDeviation <= EPS)
+	{
+		return Power;
+	}
+
+	const float Share = std::clamp(LayerDeviation(Model, Ancor) / EndDeviation, 0.f, 1.f);
+	return std::min(Power, 0.5f - sinf(asinf(1.f - 2.f * Share) / 3.f));
+}
+
+bool SHudSprint::PlayEnd(IKinematicsAnimated* Model, const attachable_hud_item* Current, bool CancelStart)
+{
+	Cancel.Active = false;
+	EndPower = 1.f;
+	float Weight = 0.f;
+	float Rate = 0.f;
+	float Speed = 0.f;
+	if (CancelStart)
+	{
+		EndPower = CancelPower(Model, Current->SprintLayerBlend());
+		for (u32 i = 0, Blends = Model->LL_PartBlendsCount(0); i < Blends; i++)
+		{
+			const CBlend* B = Model->LL_PartBlend(0, i);
+			if (B != nullptr && B->channel == LAYER_ADDITIVE_CHANNEL && B->motionID == StartMotion && B->blend_state() == CBlend::eAccrue)
+			{
+				Weight = B->blendAmount;
+				Rate = B->blendAmount < B->blendPower ? B->blendAccrue * B->blendPower : 0.f;
+				Speed = B->speed;
+			}
+		}
+
+		for (u16 Part = 0, Count = Model->partitions().count(); Part < Count; ++Part)
+		{
+			for (u32 i = 0, Blends = Model->LL_PartBlendsCount(Part); i < Blends; i++)
+			{
+				CBlend* B = Model->LL_PartBlend(Part, i);
+				if (B != nullptr && B->channel == LAYER_ADDITIVE_CHANNEL && B->motionID == StartMotion && B->blend_state() == CBlend::eFalloff)
+				{
+					B->playing = false;
+				}
+			}
+		}
+	}
+
+	const bool Cut = Fade < 1.f && CCameraRig::HudInertialization() > 0.f;
+	if (!Play(Model, Current, EndMotion, false, 0.f, EndPower))
+	{
+		return false;
+	}
+
+	if (Cut || Weight <= 0.f)
+	{
+		return true;
+	}
+
+	Cancel.Active = true;
+	Cancel.Time = 0.f;
+	Cancel.Duration = std::max(Current->SprintLayerBlend(), 0.01f);
+	Cancel.Weight = Weight;
+	Cancel.Rate = Rate;
+	Cancel.Speed = Speed;
+	ApplyCancel(Model);
+	return true;
+}
+
+void SHudSprint::ApplyCancel(IKinematicsAnimated* Model)
+{
+	if (!Cancel.Active)
 	{
 		return;
 	}
 
+	if (Model == nullptr || (Stage != EHudSprintStage::End && Stage != EHudSprintStage::Aim && Cancel.Time > 0.f))
+	{
+		Cancel.Active = false;
+		return;
+	}
+
+	const float X = std::clamp(Cancel.Time / Cancel.Duration, 0.f, 1.f);
+	const bool Done = X >= 1.f;
+	const float Share = hud_smooth(X);
+	const float Momentum = Cancel.Rate * Cancel.Duration * X * _sqr(1.f - X);
+	const float Total = std::clamp(Cancel.Weight + (EndPower - Cancel.Weight) * Share + Momentum, 0.f, 1.f);
+	const float StartSpeed = Cancel.Speed * std::max(1.f - X * 2.f, 0.f);
 	for (u16 Part = 0, Count = Model->partitions().count(); Part < Count; ++Part)
 	{
 		for (u32 i = 0, Blends = Model->LL_PartBlendsCount(Part); i < Blends; i++)
 		{
 			CBlend* B = Model->LL_PartBlend(Part, i);
-			if (B != nullptr && B->channel == LAYER_ADDITIVE_CHANNEL && B->motionID == Motion && B->blend_state() != CBlend::eFREE_SLOT)
+			if (B == nullptr || B->channel != LAYER_ADDITIVE_CHANNEL)
 			{
-				B->playing = false;
+				continue;
+			}
+
+			const bool StartBlend = B->motionID == StartMotion && B->blend_state() == CBlend::eFalloff && B->playing;
+			const bool EndBlend = B->motionID == EndMotion && B->blend_state() == CBlend::eAccrue;
+			if (StartBlend)
+			{
+				B->SmoothWeight = false;
+				B->speed = StartSpeed;
+				B->blendFalloff = 0.f;
+				B->blendAmount = Total * (1.f - Share);
+				if (Done)
+				{
+					B->blendAmount = 0.f;
+					B->blendFalloff = 1.f;
+				}
+			}
+			else if (EndBlend)
+			{
+				B->SmoothWeight = false;
+				B->blendAccrue = 0.f;
+				B->blendPower = Done ? std::max(EndPower, EPS) : 1.f;
+				B->blendAmount = Total * Share;
 			}
 		}
 	}
+
+	if (Done)
+	{
+		Cancel.Active = false;
+		return;
+	}
+
+	Cancel.Time += Device.fTimeDelta;
 }
 
 void SHudSprint::BeginLeftCancel()
@@ -4810,22 +4940,15 @@ void SHudSprint::Update(IKinematicsAnimated* Model, const attachable_hud_item* C
 	const u32 State = Current->m_parent_hud_item != nullptr ? Current->m_parent_hud_item->GetState() : CHUDState::eHidden;
 	const bool Leaving = State == CHUDState::eHiding || State == CHUDState::eHidden;
 
-	EndPower = 1.f;
 	LeftCancel.Active = false;
 	const bool CancelStart = Stage == EHudSprintStage::Start;
-	if (CancelStart)
-	{
-		const float Start = Progress(Model, StartMotion);
-		EndPower = Start >= 0.f ? Start : 1.f;
-		Freeze(Model, StartMotion);
-	}
 
 	if (!Leaving && ToSafemode)
 	{
 		EndWeapon->OnSprintToSafemode();
 	}
 
-	if (!Leaving && !ToSafemode && Play(Model, Current, EndMotion, false, 0.f, EndPower))
+	if (!Leaving && !ToSafemode && PlayEnd(Model, Current, CancelStart))
 	{
 		Stage = EHudSprintStage::End;
 		if (CancelStart && LeftFree && Current->SprintLeftGripRange > 0.f)
@@ -4851,16 +4974,8 @@ void SHudSprint::BeginAim(IKinematicsAnimated* Model, const attachable_hud_item*
 	AimEnd = Stage == EHudSprintStage::End;
 	if (!AimEnd)
 	{
-		EndPower = 1.f;
 		LeftCancel.Active = false;
-		if (CancelStart)
-		{
-			const float Start = Progress(Model, StartMotion);
-			EndPower = Start >= 0.f ? Start : 1.f;
-			Freeze(Model, StartMotion);
-		}
-
-		AimEnd = Play(Model, Current, EndMotion, false, 0.f, EndPower);
+		AimEnd = PlayEnd(Model, Current, CancelStart);
 		if (AimEnd && CancelStart && LeftFree && Current->SprintLeftGripRange > 0.f)
 		{
 			BeginLeftCancel();
@@ -4954,6 +5069,7 @@ void SHudSprint::StopInertial(IKinematicsAnimated* Model, float Blend)
 
 void SHudSprint::UpdateChain(IKinematicsAnimated* Model, const attachable_hud_item* Current)
 {
+	ApplyCancel(Model);
 	if (Stage == EHudSprintStage::None)
 	{
 		return;
@@ -4995,7 +5111,11 @@ float SHudSprint::LayerDeviation(IKinematicsAnimated* Model, u16 Ancor)
 		return 0.f;
 	}
 
-	const Fmatrix Delta = Fmatrix().mul_43(Full, Fmatrix().invert(Base));
+	return DeltaDeviation(Fmatrix().mul_43(Full, Fmatrix().invert(Base)));
+}
+
+float SHudSprint::DeltaDeviation(const Fmatrix& Delta)
+{
 	Fquaternion Rotation;
 	Rotation.set(Delta);
 	const float Angle = 2.f * acosf(std::min(std::abs(Rotation.w), 1.f)) / deg2rad(30.f);
@@ -5056,6 +5176,7 @@ float SHudSprint::PoseTarget(IKinematicsAnimated* Model, u16 Ancor)
 
 void SHudSprint::UpdatePose(IKinematicsAnimated* Model, const attachable_hud_item* Current, u16 Ancor)
 {
+	this->Ancor = Ancor;
 	UpdateFade(Model, Current);
 	Target = PoseTarget(Model, Ancor);
 
