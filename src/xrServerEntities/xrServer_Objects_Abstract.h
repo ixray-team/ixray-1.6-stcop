@@ -115,6 +115,7 @@ public:
 public:
 	virtual void			Spawn_Write				(NET_Packet &tNetPacket, bool bLocal) = 0;
 	virtual bool			Spawn_Read				(NET_Packet &tNetPacket) = 0;
+	virtual bool			Spawn_ReadWithOptions	(NET_Packet &tNetPacket, bool PromoteRuntimeVersion) = 0;
 	virtual bool Spawn_Serialize(ISaveObject& Object, bool bLocal = true, bool Copying = false) = 0;
 #if !defined(XRGAME_EXPORTS)
 	virtual void			FillProp				(const char* pref, PropItemVec &items) = 0;

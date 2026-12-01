@@ -680,6 +680,7 @@ SERVER_ENTITY_DECLARE_BEGIN(CSE_Shell, CSE_ALifeObjectPhysic)
 virtual ~CSE_Shell() override;
 
 virtual bool Spawn_Read(NET_Packet& tNetPacket) override;
+virtual bool Spawn_ReadWithOptions(NET_Packet& tNetPacket, bool PromoteRuntimeVersion) override;
 virtual void Spawn_Write(NET_Packet& tNetPacket, bool bLocal) override;
 SERVER_ENTITY_DECLARE_END
 
