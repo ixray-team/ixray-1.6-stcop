@@ -54,7 +54,13 @@ void TParticlesPlayer::SBoneInfo::StopParticles(ALife::_OBJECT_ID sender_id, boo
 	for (ParticlesInfoListIt it=particles.begin(); it!=particles.end(); it++)
 		if (it->sender_id==sender_id && it->ps){
 			if(!bDestroy)
-				it->ps->Stop();
+			{
+				// A deferred stop only silences the source and keeps the object
+				// alive until its particles age out. Damage loops must really
+				// end, so clear the emitter and cancel the global deadline.
+				it->ps->Stop(false);
+				it->ps->CancelStopAfter();
+			}
 			else
 				Particles::Details::Destroy(it->ps);
 		}
@@ -274,8 +280,13 @@ void TParticlesPlayer::StartParticlesOneShot(const shared_str& ps_name, u16 bone
 
 	particles_info->sender_id = sender_id;
 	particles_info->life_time = u32(-1);
-	particles_info->stop_time = particles_info->ps->IsLooped() ? Device.dwTimeGlobal + LoopedOneShotBurstMs : 0;
 	particles_info->follow_bone = follow_bone;
+
+	// Looped systems have no natural end. The deadline is stored on the
+	// particle object, so the burst is silenced by the global particle update
+	// even if the owner (car) goes inactive before it expires.
+	if (particles_info->ps->IsLooped())
+		particles_info->ps->StopAfter(LoopedOneShotBurstMs);
 
 	Fmatrix xform;
 	generate_orthonormal_basis(dir, xform);
@@ -314,7 +325,9 @@ void TParticlesPlayer::StopParticles(ALife::_OBJECT_ID sender_id, u16 bone_id, b
 		for(BoneInfoVecIt it=m_Bones.begin(); it!=m_Bones.end(); it++)
 			it->StopParticles	(sender_id, bDestroy);
 	}else{
-		SBoneInfo* bi = get_bone_info_or_nearest(bone_id);
+		// One-shot effects are attached to the exact bone. Do not walk up to a
+		// parent here: stopping a wheel must never touch the root/car effects.
+		SBoneInfo* bi = get_bone_info(bone_id);
 		if (bi != nullptr)
 			bi->StopParticles(sender_id, bDestroy);
 	}
@@ -396,14 +409,6 @@ void TParticlesPlayer::UpdateParticles()
 			}
 			GetBonePos(GetComponentOwner(), b_info.index, b_info.offset, xform.c);
 			p_info.ps->UpdateParent(xform, parent_vel);
-
-			// A looped one-shot effect emits for a short burst, then the
-			// source is silenced while the spawned particles finish.
-			if (p_info.stop_time != 0 && Device.dwTimeGlobal >= p_info.stop_time)
-			{
-				p_info.ps->Stop(true);
-				p_info.stop_time = 0;
-			}
 
 			//обновить время существования
 			if (p_info.life_time != u32(-1))

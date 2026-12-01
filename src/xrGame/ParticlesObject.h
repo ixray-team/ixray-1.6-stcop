@@ -13,6 +13,10 @@ public:
 	xr_atomic_bool		m_NeedDestroy = false;
 	u32					dwLastTime = 0U;
 	int					m_iLifeTime = int_max;
+	// Absolute time when a looped one-shot must silence its source. The
+	// deadline lives on the particle object so it is processed by the global
+	// particle update even when the owning object stops being updated.
+	xr_atomic_u32		StopAt = 0U;
 	SParticleLevelContext LevelContext = {};
 	const IGame_Level* GetOwnerLevel() const { return LevelContext.Level; }
 
@@ -38,6 +42,12 @@ public:
 	void				Play				(bool bHudMode);
 	void				Stop				(bool bDefferedStop=true);
 	bool				IsPlaying			();
+
+	// Schedules Stop(true) after DelayMs in the global particle update.
+	// Safe for looped effects whose owner may go inactive before the burst
+	// ends. CancelStopAfter() drops a pending deadline.
+	void				StopAfter			(u32 DelayMs);
+	IC void				CancelStopAfter		() { StopAt = 0U; }
 
 	IC bool				IsLooped			() { return m_bLooped; }
 	IC bool				IsAutoRemove		() { return m_bAutoRemove; }

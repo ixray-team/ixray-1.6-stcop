@@ -135,21 +135,23 @@ void CCarDamageParticles::PlayWheel2(CCar* car, u16 bone_id, const Fvector& dir)
 
 void CCarDamageParticles::StopWheel1(CCar* car, u16 bone_id)
 {
-	if (*m_wheels_damage_particles1)
-	{
-		TParticlesPlayer* PPlayer = car->GetOrCreateComponent<TParticlesPlayer>();
+	if (!*m_wheels_damage_particles1)
+		return;
+
+	// Stopping must not create the particle component on a car that never
+	// spawned wheel damage particles.
+	if (TParticlesPlayer* PPlayer = car->GetComponent<TParticlesPlayer>())
 		PPlayer->StopParticles(car->ID(), bone_id, false);
-	}
 }
 
 void CCarDamageParticles::StopWheel2(CCar* car, u16 bone_id)
 {
 	VERIFY(!physics_world()->Processing());
-	if (*m_wheels_damage_particles2)
-	{
-		TParticlesPlayer* PPlayer = car->GetOrCreateComponent<TParticlesPlayer>();
+	if (!*m_wheels_damage_particles2)
+		return;
+
+	if (TParticlesPlayer* PPlayer = car->GetComponent<TParticlesPlayer>())
 		PPlayer->StopParticles(car->ID(), bone_id, false);
-	}
 }
 
 

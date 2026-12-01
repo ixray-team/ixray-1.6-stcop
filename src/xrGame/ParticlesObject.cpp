@@ -136,10 +136,26 @@ void CParticlesObject::Stop(bool bDefferedStop)
 		m_bPlaying = false;
 }
 
+void CParticlesObject::StopAfter(u32 DelayMs)
+{
+	StopAt = Device.dwTimeGlobal + DelayMs;
+}
+
 void CParticlesObject::Update(u32 _dt, CFrustum* viewbase)
 {
 	if (m_NeedDestroy || (!m_bPlaying && !m_bAutoRemove)) return;
 	PROF_EVENT(__FUNCTION__);
+
+	// A looped one-shot has no natural end, and its owner may stop being
+	// processed (a car going inactive while wheel damage plays). Finish the
+	// burst from the global particle update instead of relying on the owner's
+	// UpdateCL, which is skipped for inactive objects.
+	if (StopAt != 0U && Device.dwTimeGlobal >= StopAt)
+	{
+		StopAt = 0U;
+		Stop(true);
+	}
+
 	if (m_bPlaying && !IsPlaying())
 	{
 		if(m_bAutoStop)
