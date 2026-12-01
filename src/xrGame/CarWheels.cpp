@@ -475,6 +475,12 @@ void CCar::SWheel::UpdateTireDriveLoop(ref_sound& Drive, const ref_sound*& Drive
 
 void CCar::SWheel::Play(Fvector c_pos, u16 m1_id, u16 m2_id, bool tire_fulleffects)
 {
+	// A destroyed car has no tires left to squeal, and the loops were already
+	// released with the explosion. Physics callbacks for the last frame must
+	// not clone and restart them.
+	if (car->b_exploded)
+		return;
+
 	Fvector velocity = zero_vel;
 	BONE_P_PAIR_CIT bone = car->bone_map.find(bone_id);
 

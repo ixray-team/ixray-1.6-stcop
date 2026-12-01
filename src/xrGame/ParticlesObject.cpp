@@ -126,6 +126,11 @@ void CParticlesObject::play_at_pos(const Fvector& pos, bool xform)
 
 void CParticlesObject::Stop(bool bDefferedStop)
 {
+	// An explicit stop cancels a pending StopAfter deadline. Otherwise a later
+	// restart of the same system would be stopped by the stale deadline even
+	// though the effect that scheduled it has already ended.
+	StopAt = 0U;
+
 	if (g_dedicated_server || renderable.visual == nullptr || !m_bPlaying)
 		return;
 

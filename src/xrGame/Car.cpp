@@ -1839,6 +1839,8 @@ void	CCar::net_Destroy()
 	{
 		if (i_w.second.tire_drive._p)
 			i_w.second.tire_drive.destroy();
+		if (i_w.second.tire_drive_damaged._p)
+			i_w.second.tire_drive_damaged.destroy();
 	}
 	DestroyDriverHands();
 	m_wheels_map.clear();
@@ -2589,10 +2591,11 @@ void CCar::DrawCarInfo()
 	Font->OutNext("handbrake_rpm_clutch_factor:%f", m_current_rpm_brp_n);
 	const float SteerDisplayDt = Device.fTimeDelta > EPS ? Device.fTimeDelta : 1.f;
 	const float RawSteerBoost = (m_steer_boost_frame == Device.dwFrame) ? m_steer_boost : 0.f;
-	const float SteerBoostDisplay = (GetSpeedKmH() > 10.f && m_steer_speed_boost && !b_burnout)
+	const bool SteerBoostsEnabled = !HasBrokenWheel();
+	const float SteerBoostDisplay = (GetSpeedKmH() > 10.f && m_steer_speed_boost && !b_burnout && SteerBoostsEnabled)
 		? RawSteerBoost * m_steer_speed_boost / SteerDisplayDt
 		: 0.f;
-	const float SpinBoostDisplay = (GetSpeedKmH() <= 10.f && m_steer_spin_boost && b_burnout)
+	const float SpinBoostDisplay = (GetSpeedKmH() <= 10.f && m_steer_spin_boost && b_burnout && SteerBoostsEnabled)
 		? RawSteerBoost * m_steer_spin_boost / SteerDisplayDt
 		: 0.f;
 
@@ -5066,6 +5069,17 @@ void CCar::LimitWheels()
 		i.Limit();
 	}
 }
+
+bool CCar::HasBrokenWheel() const
+{
+	for (const auto& WheelEntry : m_wheels_map)
+	{
+		if (WheelEntry.second.IsBroken())
+			return true;
+	}
+
+	return false;
+}
 void CCar::HandBreak()
 {
 	float k = 1.f;
@@ -5457,7 +5471,7 @@ void CCar::ClearExhausts()
 	}
 }
 
-CCar::SDoor* GNearestDoor(CCar* pcar, xr_map<u16,CCar::SDoor> &doors)
+CCar::SDoor* GNearestDoor(CCar* pcar, xr_map<u16,CCar::SDoor> &doors, bool SkipBusyGroups = false)
 {
 	if (!pcar || !g_actor)
 		return nullptr;
@@ -5471,6 +5485,13 @@ CCar::SDoor* GNearestDoor(CCar* pcar, xr_map<u16,CCar::SDoor> &doors)
 		if(I->second.bone_id == BI_NONE) continue;
 		if(I->second.non_enterable) continue;
 		if(I->second.non_exitable) continue;
+		// A door that still has to open cannot be used for the exit while its
+		// exclusive partner holds the group: try the next nearest door. An
+		// already opened door is always usable.
+		if (SkipBusyGroups &&
+			(I->second.state == CCar::SDoor::closed || I->second.state == CCar::SDoor::closing) &&
+			!I->second.CanStartOpening())
+			continue;
 		m_doors.insert(std::make_pair(I->second.GetClosedWorldPosition().distance_to(center), &I->second));
 	}
 	if (m_doors.empty())
@@ -5576,14 +5597,22 @@ bool CCar::Use(const Fvector& pos,const Fvector& dir,const Fvector& foot_pos)
 
 		if (active_camera->tag != EctFirstCam)
 		{
-			if (SDoor* LastDoor = GNearestDoor(this, m_doors))
+			if (SDoor* LastDoor = GNearestDoor(this, m_doors, true))
 			{
+				const bool NeedsOpening = LastDoor->state != CCar::SDoor::opened || !LastDoor->IsFullyOpen();
+
+				// GNearestDoor skipped the doors whose exclusive group is held
+				// by another open door, so a retry that is still needed here can
+				// start. A broken leaf is already out of the doorway and needs
+				// no motor.
+				if (NeedsOpening && !LastDoor->Reopen())
+					return false;
+
 				m_exit_door_bone = LastDoor->bone_id;
 				LastDoor->GetExitPosition(m_exit_position);
 
-				if (LastDoor->state != CCar::SDoor::opened || !LastDoor->IsFullyOpen())
+				if (NeedsOpening)
 				{
-					LastDoor->Reopen();
 					b_event_exit_car = true;
 					m_exit_car_time = Device.dwTimeGlobal + 400;
 				}
@@ -7391,8 +7420,13 @@ void CCar::CarExplode()
 
 	for (auto& i_w : m_wheels_map)
 	{
+		// Both tire loops belong to the wheel and must die with the car. The
+		// damaged loop is restarted from Play()/UpdateSounds() and would
+		// otherwise outlive the explosion as an endless screech.
 		if (i_w.second.tire_drive._p)
 			i_w.second.tire_drive.destroy();
+		if (i_w.second.tire_drive_damaged._p)
+			i_w.second.tire_drive_damaged.destroy();
 	}
 	CPHSkeleton::SetNotNeedSave();
 	for (CCarTurret* CWPB : m_car_weapons)
@@ -7411,6 +7445,17 @@ void CCar::CarExplode()
 	if(CPHDestroyable::CanDestroy())
 		CPHDestroyable::Destroy(ID(),"physic_destroyable_object");
 
+	// The engine is gone. Clear its runtime state before the sound object is
+	// destroyed: SCarSound::Update() re-enters the drive state while
+	// b_engine_on is still set and would restart the loops that Destroy()
+	// just released.
+	b_engine_on = false;
+	b_starting = false;
+	m_current_rpm = 0.f;
+	m_restore_engine_effects_attempts = 0;
+
+	StopExhausts();
+	StopExhaustsNitro();
 	m_car_sound->Destroy();
 	m_damage_particles.Stop1(this);
 	m_damage_particles.Stop2(this);

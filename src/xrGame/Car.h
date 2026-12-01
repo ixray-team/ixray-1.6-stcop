@@ -702,11 +702,11 @@ public:
 				// from the wheel's current orientation, so the effect rotates
 				// with the wheel instead of using a fixed world axis.
 				Fvector			GetDamageParticleDirection	() const;
-virtual void ApplyDamage			(u16 level);
-				// Hides CDamagableHealthItem::Hit so the wheel can detect the
-				// transition into the broken state and play the pop once.
-				void			Hit						(float P);
-				virtual void Repair();
+				virtual void	ApplyDamage				(u16 level) override;
+				// Overrides CDamagableHealthItem::Hit so the wheel can detect
+				// the transition into the broken state and play the pop once.
+				virtual void	Hit						(float P) override;
+				virtual void	Repair					() override;
 		SWheel(CCar* acar)
 		{
 			bone_id=BI_NONE;
@@ -841,6 +841,10 @@ virtual void ApplyDamage			(u16 level);
 		bool			spring_loaded_door;
 		bool			hold_at_speed;
 		bool			lamba_door;
+		// Doors that share a non-empty exclusive_group cannot be open at the
+		// same time: starting an opening is refused while another door of the
+		// group is opening, opened or broken. An empty value means no group.
+		shared_str		exclusive_group;
 
 // 		float			dist_to_door;
 		float			dist_to_door_avlbl;
@@ -866,6 +870,12 @@ virtual void ApplyDamage			(u16 level);
 		ref_sound		snd_door_open;
 		u32				real_open_time;
 		u32				real_close_time;
+		// Time when the current opening attempt started and whether it ran
+		// out its timeout. A door blocked by geometry, another door or the
+		// actor must not keep pushing, so the opening effort is released and
+		// the door counts as open.
+		u32				OpenStartTime;
+		bool			OpenForceReleased;
 // 		u32				switch_time;
 		bool			no_deactivate;
 		Fvector2		door_plane_ext;
@@ -877,13 +887,18 @@ virtual void ApplyDamage			(u16 level);
 		Fvector			hinge_anchor_in_object;
 		void RebuildFromSavedOrientation();
 		void Use();
-		void Switch();
+		bool Switch();
 		void Init();
 		bool IsDamaged() { return state == broken || Health() < m_max_health; }
-		void Open();
+		// Both return false when the opening is refused by the exclusive group.
+		// An already started opening is never refused, only a new one.
+		bool Open();
 		void Close();
 		bool IsFullyOpen();
-		void Reopen();
+		bool Reopen();
+		// A new opening is allowed while no other door of the same group is
+		// opening, opened or broken. Doors without a group are always allowed.
+		bool CanStartOpening() const;
 		void Break();
 virtual void ApplyDamage(u16 level);
 		virtual void Repair();
@@ -947,6 +962,8 @@ virtual void ApplyDamage(u16 level);
 
 			real_close_time = 0;
 			real_open_time = 0;
+			OpenStartTime = 0;
+			OpenForceReleased = false;
 			recursive_door = false;
 			no_deactivate = false;
 			default_lin_resist =0.f;
@@ -1364,6 +1381,9 @@ private:
 	float	_stdcall	Parabola(float rpm);
 	//float GetSteerAngle();
 	void				 LimitWheels						()	;
+	// True when at least one wheel is fully broken (punctured). Steering
+	// yaw assists are disabled in that state.
+	bool				 HasBrokenWheel						() const;
 	void				 Drive								()	;
 	void				 Starter							()	;
 	void				 StartEngine						()	;

@@ -28,7 +28,7 @@ class CDamagableHealthItem :
 public:
 	virtual void					Init			(float max_health,u16 level_num) override;
 	virtual void					Repair			() override;
-			void					Hit				(float P)							;
+	virtual void					Hit				(float P)							;
 			void					SetHealth		(float health)						{m_health=health;}
 			float					GetHealth		() const							{return m_health;}
 			float					GetMaxHealth	() const							{return m_max_health;}
