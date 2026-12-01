@@ -1703,7 +1703,7 @@ void CActor::ActorUse()
 	if(character_physics_support()->movement()->PHCapture())
 		character_physics_support()->movement()->PHReleaseObject();
 
-	if (m_pUsableObject && nullptr == m_pObjectWeLookingAt->cast_inventory_item())
+	if (m_pUsableObject && m_pObjectWeLookingAt && !m_pObjectWeLookingAt->cast_inventory_item())
 	{
 		m_pUsableObject->use(this);
 	}

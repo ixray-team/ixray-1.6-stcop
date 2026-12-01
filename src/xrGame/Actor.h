@@ -554,6 +554,8 @@ public:
 	CInventoryOwner*		PersonWeLookingAt			() {return m_pPersonWeLookingAt;}
 	const shared_str& GetDefaultActionForObject() const { return m_sDefaultObjAction; }
 protected:
+	void ClearInteractionTarget();
+
 	CUsableScriptObject*	m_pUsableObject;
 	// Person we're looking at
 	CInventoryOwner*		m_pPersonWeLookingAt;

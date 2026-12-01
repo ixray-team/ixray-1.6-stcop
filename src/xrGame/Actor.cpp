@@ -194,9 +194,7 @@ CActor::CActor() : CEntityAlive(),current_ik_cam_shift(0)
 	//разрешить использование пояса в inventory
 	inventory().SetBeltUseful(true);
 
-	m_pPersonWeLookingAt	= nullptr;
-	m_pVehicleWeLookingAt	= nullptr;
-	m_pObjectWeLookingAt	= nullptr;
+	ClearInteractionTarget();
 	pPickup = new CPickUpManager(this);
 
 	pAutoaim = new CAutoAim();
@@ -207,14 +205,9 @@ CActor::CActor() : CEntityAlive(),current_ik_cam_shift(0)
 
 	SetZoomAimingMode		(false);
 
-	m_sDefaultObjAction		= nullptr;
-
 	m_fSprintFactor			= 4.f;
 
 	//hFriendlyIndicator.create(FVF::F_LIT,RCache.Vertex.Buffer(),RCache.QuadIB);
-
-	m_pUsableObject			= nullptr;
-
 
 	m_anims					= new SActorMotions();
 	m_vehicle_anims			= new SActorVehicleAnims();
@@ -312,6 +305,16 @@ THudVertexAssignedPatricles* CActor::GetHudVertexAssignedPatriclesComponent()
 	return GetComponent<THudVertexAssignedPatricles>();
 }
 
+void CActor::ClearInteractionTarget()
+{
+	m_pObjectWeLookingAt = nullptr;
+	m_pUsableObject = nullptr;
+	m_pPersonWeLookingAt = nullptr;
+	m_pVehicleWeLookingAt = nullptr;
+	m_pInvBoxWeLookingAt = nullptr;
+	m_sDefaultObjAction = nullptr;
+}
+
 void CActor::reinit	()
 {
 	character_physics_support()->movement()->CreateCharacter		();
@@ -322,7 +325,7 @@ void CActor::reinit	()
 	character_physics_support()->in_Init		();
 	material().reinit							();
 
-	m_pUsableObject								= nullptr;
+	ClearInteractionTarget();
 	if (!g_dedicated_server)
 		memory().reinit							();
 	
@@ -2025,9 +2028,8 @@ void CActor::UpdateCL()
 	if (!input_external_handler_installed() && RQ.O && RQ.O->getVisible() && RQ.range < 2.0f && 
 		!(HudAnimator() && HudAnimator()->PdaAnimator() && HudAnimator()->PdaAnimator()->IsActive()))
 	{
-		m_pObjectWeLookingAt = RQ.O->cast_game_object();
-
 		CGameObject* game_object = RQ.O->cast_game_object();
+		m_pObjectWeLookingAt = game_object;
 		m_pUsableObject = game_object ? game_object->cast_usable_script_object() : nullptr;
 		m_pInvBoxWeLookingAt = game_object ? game_object->cast_inventory_box() : nullptr;
 		m_pPersonWeLookingAt = game_object ? game_object->cast_inventory_owner() : nullptr;
@@ -2131,12 +2133,7 @@ void CActor::UpdateCL()
 	}
 	else 
 	{
-		m_pPersonWeLookingAt	= nullptr;
-		m_sDefaultObjAction		= nullptr;
-		m_pUsableObject			= nullptr;
-		m_pObjectWeLookingAt	= nullptr;
-		m_pVehicleWeLookingAt	= nullptr;
-		m_pInvBoxWeLookingAt	= nullptr;
+		ClearInteractionTarget();
 	}
 	
 	Check_for_AutoPickUp();

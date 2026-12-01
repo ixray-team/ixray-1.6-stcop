@@ -831,13 +831,11 @@ void CActor::net_Relcase(CObject* O)
 		std::erase(ActiveControllers, Controller);
 	}
 	CGameObject* GO = O->cast_game_object();
-	if(GO&&m_pObjectWeLookingAt==GO){
-		m_pObjectWeLookingAt=nullptr;
+	if (GO && m_pObjectWeLookingAt == GO)
+	{
+		ClearInteractionTarget();
 	}
 	CHolderCustom* HC = GO ? GO->cast_holder_custom() : nullptr;
-	if(HC&&HC==m_pVehicleWeLookingAt){
-		m_pVehicleWeLookingAt=nullptr;
-	}
 	if(HC&&HC==m_holder)
 	{
 		m_holder->detach_Actor();
