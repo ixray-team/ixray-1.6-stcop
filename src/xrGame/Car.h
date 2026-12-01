@@ -580,6 +580,10 @@ public:
 		bool								tire_sounds;
 		ref_sound							tire_drive;
 		const ref_sound*					tire_drive_source;
+		// Additional driving loop for a fully broken wheel. It runs together
+		// with tire_drive instead of replacing the surface loop.
+		ref_sound							tire_drive_damaged;
+		const ref_sound*					tire_drive_damaged_source;
 		float								tire_trail_simulars_factor;
 		float								tire_particle_scale;
 		float								tire_particle_scale_min;
@@ -644,6 +648,8 @@ public:
 				void			Load									(LPCSTR section);
 				void			Play									(Fvector c_pos, u16 m1_id, u16 m2_id, bool tire_fulleffects);
 				void			UpdateSounds							();
+				void			UpdateTireDriveLoop						(ref_sound& Drive, const ref_sound*& DriveSource, const ref_sound* Sound, const Fvector& WheelCenter, float Volume, float Frequency, bool WheelStopped);
+				void			PlayBreakSound							();
 				void 			RestoreNetState							(const CSE_ALifeCar::SWheelState& a_state)														;
 				void 			SaveNetState							(NET_Packet& P)																					;
 				void 			ApplyDriveAxisVel						(float vel)																						;
@@ -675,7 +681,17 @@ public:
 				// broken, so the ODE hinge and the post-step projection agree.
 				float			GetAxisPlay				() const;
 				void			UpdateAxisPlay			();
+				// Current damage stage: 0 healthy, 1 damaged, 2 broken. Used by
+				// the debug panel to color the health line.
+				u16				GetDamageLevel			() { return DamageLevel(); }
+				// World direction for the wheel damage particles. It is derived
+				// from the wheel's current orientation, so the effect rotates
+				// with the wheel instead of using a fixed world axis.
+				Fvector			GetDamageParticleDirection	() const;
 virtual void ApplyDamage			(u16 level);
+				// Hides CDamagableHealthItem::Hit so the wheel can detect the
+				// transition into the broken state and play the pop once.
+				void			Hit						(float P);
 				virtual void Repair();
 		SWheel(CCar* acar)
 		{
@@ -691,7 +707,9 @@ virtual void ApplyDamage			(u16 level);
 			drive_wheel = false;
 			break_wheel = false;
 			steer_wheel = false;
+			tire_sounds = false;
 			tire_drive_source = nullptr;
+			tire_drive_damaged_source = nullptr;
 			WaterParticleTime = 0;
 			InWater = false;
 			WheelFlags = {0};
@@ -1110,6 +1128,11 @@ private:
 	ref_sound				m_tire_skid_sound_dirt;
 	ref_sound				m_tire_skid_sound_grass;
 	ref_sound				m_tire_skid_sound_water;
+	// Optional broken-wheel audio. There are no defaults: when the key is not
+	// set in vehicles.ltx, the sound stays silent. The damaged loop plays on
+	// top of the normal surface loop, and the pop plays once on the break.
+	ref_sound				m_tire_sound_damaged;
+	ref_sound				m_tire_sound_pop;
 	/////////////////////////////////////////////////////////////
 
 	float					m_max_power					;//best rpm
