@@ -43,6 +43,7 @@ public:
 		: CPostprocessAnimator(EffectorId, true), Player(Player), StartTime(Device.dwTimeGlobal)
 	{
 		Load(FileName);
+		SetCurrentFactor(0.001f);
 	}
 
 	bool Process(SPPInfo& Postprocess) override
@@ -59,8 +60,8 @@ public:
 		const float Fraction = (Thirst + 0.15f) / (Threshold + 0.15f);
 		const float Factor = 0.4f * (1.0f - Fraction * Fraction * Fraction) * Phase;
 
-		// The animator removes itself at its minimum factor.
-		SetCurrentFactor(std::max(0.001f, Factor));
+		// Smooth the pulse at the original Gunslinger rate and keep the animator alive between pulses.
+		SetDesiredFactor(std::max(0.001f, Factor), 0.8f);
 		return CPostprocessAnimator::Process(Postprocess);
 	}
 
