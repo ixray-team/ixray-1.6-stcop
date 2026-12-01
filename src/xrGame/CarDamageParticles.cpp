@@ -119,7 +119,7 @@ void CCarDamageParticles::PlayWheel1(CCar* car, u16 bone_id, const Fvector& dir)
 		TParticlesPlayer* PPlayer = car->GetOrCreateComponent<TParticlesPlayer>();
 		// The direction is wheel-relative, so the effect follows the wheel
 		// instead of always pointing along the same world axis.
-		PPlayer->StartParticlesOneShot(m_wheels_damage_particles1, bone_id, dir, car->ID());
+		PPlayer->StartParticlesOneShot(m_wheels_damage_particles1, bone_id, dir, car->ID(), true);
 	}
 }
 
@@ -129,7 +129,7 @@ void CCarDamageParticles::PlayWheel2(CCar* car, u16 bone_id, const Fvector& dir)
 	if (*m_wheels_damage_particles2)
 	{
 		TParticlesPlayer* PPlayer = car->GetOrCreateComponent<TParticlesPlayer>();
-		PPlayer->StartParticlesOneShot(m_wheels_damage_particles2, bone_id, dir, car->ID());
+		PPlayer->StartParticlesOneShot(m_wheels_damage_particles2, bone_id, dir, car->ID(), true);
 	}
 }
 
