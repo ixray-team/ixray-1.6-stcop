@@ -160,14 +160,19 @@ void global_claculation_data::xrCalculateOpacity()
 
 void global_claculation_data::xrLoadGeometry(IReader* fs)
 {
-	auto GetShader = [](u16 ID, bool SharedMaterial) -> const Shader_xrLC&
+	const bool hasSharedMaterials = !gl_data.g_materials_shared.empty();
+	auto GetShader = [hasSharedMaterials](u16 ID, bool SharedMaterial) -> const Shader_xrLC&
 	{
-		if(SharedMaterial)
+		if(SharedMaterial && hasSharedMaterials)
 		{
-			auto Slot = gl_data.g_shaders_xrlc->Get(CSharedMaterialLibrary::Instance().GetData(gl_data.g_materials_shared[ID].Name)->m_ShaderXRLCName.c_str());
+			R_ASSERT(ID < gl_data.g_materials_shared.size());
+			auto SharedData = CSharedMaterialLibrary::Instance().GetData(gl_data.g_materials_shared[ID].Name);
+			R_ASSERT(SharedData);
+			auto Slot = gl_data.g_shaders_xrlc->Get(SharedData->m_ShaderXRLCName.c_str());
 			R_ASSERT(Slot);
 			return *Slot;
 		}
+		R_ASSERT(ID < gl_data.g_materials.size());
 		return gl_data.g_shaders_xrlc->Get(gl_data.g_materials[ID].shader_xrlc);
 	};
 	Status("Loading Vertices...");
@@ -197,14 +202,15 @@ void global_claculation_data::xrLoadGeometry(IReader* fs)
 			ChunkFaces->r(&B, sizeof(B));
 			R_ASSERT(B.dwMaterialGame < 65536);
 
-			const Shader_xrLC& SH = GetShader(B.dwMaterial, bool(B.flags&b_face_flags::UseSharedMaterial));
+			const bool isShared = hasSharedMaterials && bool(B.flags & b_face_flags::UseSharedMaterial);
+			const Shader_xrLC& SH = GetShader(B.dwMaterial, isShared);
 			if (!SH.flags.bLIGHT_CastShadow)
 			{
 				continue;
 			}
 
 			FaceDataEmbree& bFace = building_embree_faces.emplace_back();
-			bFace.bSharedMaterial = bool(B.flags&b_face_flags::UseSharedMaterial);
+			bFace.bSharedMaterial = isShared;
 			bFace.dwMaterial	 = u16(B.dwMaterial);
 			bFace.dwMaterialGame = B.dwMaterialGame;
 			bFace.ptr = &bFace;
@@ -234,7 +240,15 @@ void global_claculation_data::xrLoadGeometry(IReader* fs)
 		int ModelID = 0;
 		while (!MUChunk->eof())
 		{
-			xrMU_Model().Load_Embree(*MUChunk, mu_faces[ModelID]);
+			auto& loadedFaces = mu_faces[ModelID];
+			xrMU_Model().Load_Embree(*MUChunk, loadedFaces);
+			if (!hasSharedMaterials)
+			{
+				for (auto& face : loadedFaces)
+				{
+					face.bSharedMaterial = false;
+				}
+			}
 			ModelID++;
  		}
 		MUChunk->close();
@@ -323,9 +337,11 @@ void global_claculation_data::xrUnload()
 
 b_BuildTexture& global_claculation_data::FindTexture(u16 Index, bool Shared)
 {
-	if (Shared)
+	if (Shared && !g_materials_shared.empty())
 	{
+		R_ASSERT(Index < g_materials_shared.size());
 		return g_textures_shared[&g_materials_shared[Index]];
 	}
+	R_ASSERT(Index < g_materials.size());
 	return g_textures[g_materials[Index].surfidx];
 }

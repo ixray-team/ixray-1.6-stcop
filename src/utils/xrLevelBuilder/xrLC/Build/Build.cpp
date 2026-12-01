@@ -99,41 +99,17 @@ CMemoryWriter	&CBuild::err_tjunction()
 
 u16 CBuild::GetMaterialSector(const Face& F)
 {
-	if (F.flags.bSharedMaterial)
-	{
-		auto& Arr = materials_shared();
-		VERIFY(F.dwMaterial < Arr.size());
-		return Arr[F.dwMaterial].sector;
-	}
-	auto& Arr = materials();
-	VERIFY(F.dwMaterial < Arr.size());
-	return Arr[F.dwMaterial].sector;
+	return GetMaterialSector(F.dwMaterial, F.flags.bSharedMaterial);
 }
 
 u16 CBuild::GetMaterialReserved(const Face& F)
 {
-	if (F.flags.bSharedMaterial)
-	{
-		auto& Arr = materials_shared();
-		VERIFY(F.dwMaterial < Arr.size());
-		return Arr[F.dwMaterial].reserved;
-	}
-	auto& Arr = materials();
-	VERIFY(F.dwMaterial < Arr.size());
-	return Arr[F.dwMaterial].reserved;
+	return GetMaterialReserved(F.dwMaterial, F.flags.bSharedMaterial);
 }
 
 u32 CBuild::GetMaterialInternalMaxArea(const Face& F)
 {
-	if (F.flags.bSharedMaterial)
-	{
-		auto& Arr = materials_shared();
-		VERIFY(F.dwMaterial < Arr.size());
-		return Arr[F.dwMaterial].internal_max_area;
-	}
-	auto& Arr = materials();
-	VERIFY(F.dwMaterial < Arr.size());
-	return Arr[F.dwMaterial].internal_max_area;
+	return GetMaterialInternalMaxArea(F.dwMaterial, F.flags.bSharedMaterial);
 }
 
 u32& CBuild::GetMutableMaterialInternalMaxArea(const Face& F)
@@ -141,21 +117,17 @@ u32& CBuild::GetMutableMaterialInternalMaxArea(const Face& F)
 	if (F.flags.bSharedMaterial)
 	{
 		auto& Arr = materials_shared();
-		VERIFY(F.dwMaterial < Arr.size());
+		R_ASSERT(F.dwMaterial < Arr.size());
 		return Arr[F.dwMaterial].internal_max_area;
 	}
 	auto& Arr = materials();
-	VERIFY(F.dwMaterial < Arr.size());
+	R_ASSERT(F.dwMaterial < Arr.size());
 	return Arr[F.dwMaterial].internal_max_area;
 }
 
 b_BuildTexture& CBuild::GetTexture(const Face& F)
 {
-	if (!F.flags.bSharedMaterial)
-	{
-		return textures()[materials()[F.dwMaterial].surfidx];
-	}
-	return textures_shared()[&materials_shared()[F.dwMaterial]];
+	return GetTexture(F.dwMaterial, F.flags.bSharedMaterial);
 }
 
 u16 CBuild::GetMaterialSector(u16 index, bool shared)
@@ -163,11 +135,11 @@ u16 CBuild::GetMaterialSector(u16 index, bool shared)
 	if (shared)
 	{
 		auto& Arr = materials_shared();
-		VERIFY(index < Arr.size());
+		R_ASSERT(index < Arr.size());
 		return Arr[index].sector;
 	}
 	auto& Arr = materials();
-	VERIFY(index < Arr.size());
+	R_ASSERT(index < Arr.size());
 	return Arr[index].sector;
 }
 
@@ -176,11 +148,11 @@ u16 CBuild::GetMaterialReserved(u16 index, bool shared)
 	if (shared)
 	{
 		auto& Arr = materials_shared();
-		VERIFY(index < Arr.size());
+		R_ASSERT(index < Arr.size());
 		return Arr[index].reserved;
 	}
 	auto& Arr = materials();
-	VERIFY(index < Arr.size());
+	R_ASSERT(index < Arr.size());
 	return Arr[index].reserved;
 }
 
@@ -189,11 +161,11 @@ u32 CBuild::GetMaterialInternalMaxArea(u16 index, bool shared)
 	if (shared)
 	{
 		auto& Arr = materials_shared();
-		VERIFY(index < Arr.size());
+		R_ASSERT(index < Arr.size());
 		return Arr[index].internal_max_area;
 	}
 	auto& Arr = materials();
-	VERIFY(index < Arr.size());
+	R_ASSERT(index < Arr.size());
 	return Arr[index].internal_max_area;
 }
 
@@ -201,9 +173,13 @@ b_BuildTexture& CBuild::GetTexture(u16 index, bool shared)
 {
 	if (!shared)
 	{
-		return textures()[materials()[index].surfidx];
+		auto& Arr = materials();
+		R_ASSERT(index < Arr.size());
+		return textures()[Arr[index].surfidx];
 	}
-	return textures_shared()[&materials_shared()[index]];
+	auto& Arr = materials_shared();
+	R_ASSERT(index < Arr.size());
+	return textures_shared()[&Arr[index]];
 }
 
 Shader_xrLC& CBuild::GetShaderXRLC(const Face& F)
@@ -216,10 +192,16 @@ Shader_xrLC& CBuild::GetShaderXRLC(u32 ID, bool Shared)
 	str_c ShaderName = nullptr;
 	if (Shared)
 	{
-		ShaderName = CSharedMaterialLibrary::Instance().GetData(materials_shared()[ID].Name)->m_ShaderXRLCName.c_str();
+		auto& Arr = materials_shared();
+		R_ASSERT(ID < Arr.size());
+		auto Data = CSharedMaterialLibrary::Instance().GetData(Arr[ID].Name);
+		R_ASSERT(Data);
+		ShaderName = Data->m_ShaderXRLCName.c_str();
 	} else
 	{
-		ShaderName = pBuild->shader_compile[materials()[ID].shader_xrlc].name;
+		auto& Arr = materials();
+		R_ASSERT(ID < Arr.size());
+		ShaderName = pBuild->shader_compile[Arr[ID].shader_xrlc].name;
 	}
 	auto Shader = lc_global_data()->shaders().Get(ShaderName);
 	R_ASSERT(Shader, "Unknown compile shader %s", ShaderName);
@@ -228,38 +210,42 @@ Shader_xrLC& CBuild::GetShaderXRLC(u32 ID, bool Shared)
 
 str_c CBuild::GetMaterialShaderName(const Face& F) const
 {
-	if (F.flags.bSharedMaterial)
-	{
-		return CSharedMaterialLibrary::Instance().GetData(materials_shared()[F.dwMaterial].Name)->m_ShaderName.c_str();
-	}
-	return shader_render[materials()[F.dwMaterial].shader].name;
+	return GetMaterialShaderName(F.dwMaterial, F.flags.bSharedMaterial);
 }
 
 str_c CBuild::GetMaterialShaderName(u16 index, bool shared) const
 {
 	if (shared)
 	{
-		return CSharedMaterialLibrary::Instance().GetData(materials_shared()[index].Name)->m_ShaderName.c_str();
+		auto& Arr = materials_shared();
+		R_ASSERT(index < Arr.size());
+		auto Data = CSharedMaterialLibrary::Instance().GetData(Arr[index].Name);
+		R_ASSERT(Data);
+		return Data->m_ShaderName.c_str();
 	}
-	return shader_render[materials()[index].shader].name;
+	auto& Arr = materials();
+	R_ASSERT(index < Arr.size());
+	return shader_render[Arr[index].shader].name;
 }
 
 str_c CBuild::GetMaterialShaderXRLCName(const Face& F) const
 {
-	if (F.flags.bSharedMaterial)
-	{
-		return CSharedMaterialLibrary::Instance().GetData(materials_shared()[F.dwMaterial].Name)->m_ShaderXRLCName.c_str();
-	}
-	return shader_compile[materials()[F.dwMaterial].shader_xrlc].name;
+	return GetMaterialShaderXRLCName(F.dwMaterial, F.flags.bSharedMaterial);
 }
 
 str_c CBuild::GetMaterialShaderXRLCName(u16 index, bool shared) const
 {
 	if (shared)
 	{
-		return CSharedMaterialLibrary::Instance().GetData(materials_shared()[index].Name)->m_ShaderXRLCName.c_str();
+		auto& Arr = materials_shared();
+		R_ASSERT(index < Arr.size());
+		auto Data = CSharedMaterialLibrary::Instance().GetData(Arr[index].Name);
+		R_ASSERT(Data);
+		return Data->m_ShaderXRLCName.c_str();
 	}
-	return shader_compile[materials()[index].shader_xrlc].name;
+	auto& Arr = materials();
+	R_ASSERT(index < Arr.size());
+	return shader_compile[Arr[index].shader_xrlc].name;
 }
 
 xr_vector<b_material>& CBuild::materials()

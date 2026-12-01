@@ -8,22 +8,27 @@ SAIParams g_params;
 
 b_texture& IComputeData::GetTexture(u32 ID, bool Shared)
 {
-	if (Shared)
+	if (Shared && !comp_data.g_materials_shared.empty())
 	{
+		R_ASSERT(ID < comp_data.g_materials_shared.size());
 		return comp_data.g_textures_shared[&comp_data.g_materials_shared[ID]];
 	}
+	R_ASSERT(ID < comp_data.g_materials.size());
 	return comp_data.g_textures[comp_data.g_materials[ID].surfidx];
 }
 
 Shader_xrLC& IComputeData::GetShaderXRLC(u32 ID, bool Shared)
 {
-	if (Shared)
+	if (Shared && !comp_data.g_materials_shared.empty())
 	{
-		return *comp_data.g_shaders_xrlc->Get(
-			CSharedMaterialLibrary::Instance().GetData(
-				comp_data.g_materials_shared[ID].Name)->m_ShaderXRLCName.c_str()
-				);
+		R_ASSERT(ID < comp_data.g_materials_shared.size());
+		auto SharedData = CSharedMaterialLibrary::Instance().GetData(comp_data.g_materials_shared[ID].Name);
+		R_ASSERT(SharedData);
+		auto* Shader = comp_data.g_shaders_xrlc->Get(SharedData->m_ShaderXRLCName.c_str());
+		R_ASSERT(Shader);
+		return *Shader;
 	}
+	R_ASSERT(ID < comp_data.g_materials.size());
 	return *comp_data.g_shaders_xrlc->Get(comp_data.g_shader_compile[comp_data.g_materials[ID].shader_xrlc].name);
 }
 

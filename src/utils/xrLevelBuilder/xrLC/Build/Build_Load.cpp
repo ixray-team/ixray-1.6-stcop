@@ -262,6 +262,58 @@ void CBuild::Load	(const b_params& Params, const IReader& _in_FS)
 	Status	("Other transfer...");
 	transfer("materials",	materials(),			fs,		EB_Materials);
 	transfer("materials_shared", materials_shared(), fs, EB_MaterialsShared);
+
+	if (materials_shared().empty())
+	{
+		// Legacy build.prj files have no EB_MaterialsShared chunk and leave b_face padding uninitialized.
+		u32 clearedFaces = 0;
+		for (Face* face : lc_global_data()->g_faces())
+		{
+			if (face->flags.bSharedMaterial)
+			{
+				face->flags.bSharedMaterial = 0;
+				++clearedFaces;
+			}
+		}
+		for (xrMU_Model* model : mu_models())
+		{
+			for (_face* face : model->m_faces)
+			{
+				if (face->flags.bSharedMaterial)
+				{
+					face->flags.bSharedMaterial = 0;
+					++clearedFaces;
+				}
+			}
+		}
+		if (clearedFaces > 0)
+		{
+			clMsg("! Cleared stale UseSharedMaterial flag on %u face(s): EB_MaterialsShared is empty.", clearedFaces);
+		}
+	}
+
+	auto validateFaceMaterial = [&](const base_Face* face)
+	{
+		if (face->flags.bSharedMaterial)
+		{
+			R_ASSERT2(face->dwMaterial < materials_shared().size(), "Face shared material index out of bounds");
+		}
+		else
+		{
+			R_ASSERT2(face->dwMaterial < materials().size(), "Face material index out of bounds");
+		}
+	};
+	for (const Face* face : lc_global_data()->g_faces())
+	{
+		validateFaceMaterial(face);
+	}
+	for (const xrMU_Model* model : mu_models())
+	{
+		for (const _face* face : model->m_faces)
+		{
+			validateFaceMaterial(face);
+		}
+	}
 	transfer("shaders",		shader_render,		fs,		EB_Shaders_Render);
 	transfer("shaders_xrlc",shader_compile,		fs,		EB_Shaders_Compile);
 	transfer("glows",		glows,				fs,		EB_Glows);

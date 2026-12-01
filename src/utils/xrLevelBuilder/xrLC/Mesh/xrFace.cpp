@@ -15,15 +15,15 @@ u32		InvalideFaces()
 const Shader_xrLC&	base_Face::Shader		()const
 {
 	const auto data = inlc_global_data();
-	VERIFY(data);
+	R_ASSERT(data);
 	if (flags.bSharedMaterial)
 	{
 		auto& Arr = data->materials_shared();
-		VERIFY( dwMaterial < Arr.size());
+		R_ASSERT2(dwMaterial < Arr.size(), "Shared material index out of bounds");
 		return data->shaders().Get(Arr[dwMaterial].reserved);
 	}
 	auto& Arr = data->materials();
-	VERIFY( dwMaterial < Arr.size());
+	R_ASSERT2(dwMaterial < Arr.size(), "Material index out of bounds");
 	return data->shaders().Get(Arr[dwMaterial].reserved);
 }
 
