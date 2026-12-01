@@ -33,6 +33,7 @@ public:
 	u16				bone_or_part = 0;	// startup parameters
 	u8				channel = 0;
 	MotionID		additive_ref = {};
+	bool			AdditiveSkipStatic = false;
 	bool			SmoothWeight = false;
 
 	struct NotifyKeyframeData
@@ -98,6 +99,7 @@ const CBlend& operator=( const CBlend& r )
 	bone_or_part		=	r.bone_or_part			;
 	channel				=	r.channel				;
 	additive_ref		=	r.additive_ref			;
+	AdditiveSkipStatic	=	r.AdditiveSkipStatic	;
 	SmoothWeight		=	r.SmoothWeight			;
 	blend				=	r.blend					;
 	blendAccrue			=	r.blendAccrue			;

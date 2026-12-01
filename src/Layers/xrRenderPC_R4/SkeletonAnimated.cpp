@@ -304,6 +304,7 @@ void CKinematicsAnimated::IBlendSetup(CBlend& B,u16 part,u8 channel, MotionID mo
 
 	B.channel		= channel;
 	B.additive_ref.invalidate();
+	B.AdditiveSkipStatic = false;
 	B.SmoothWeight	= SmoothBlend;
 	B.fall_at_end	= B.stop_at_end && (channel > 1);
 }
@@ -1011,7 +1012,8 @@ const	CBlendInstance::BlendSVec	&Blend				= BLEND_INST.blend_vector();
 			CMotion& M = *LL_GetMotion(B->motionID, SelfID);
 			Dequantize(*D, *B, M, g_AnimCubicInterpolation != 0);
 
-			const bool has_ref = B->additive_ref.valid() && B->additive_ref.slot < m_Motions.size();
+			const bool SkipStatic = B->AdditiveSkipStatic && SelfID < m_InertialBones.size() && !m_InertialBones[SelfID].Enabled && M.test_flag(flRKeyAbsent) && !M.test_flag(flTKeyPresent);
+			const bool has_ref = !SkipStatic && B->additive_ref.valid() && B->additive_ref.slot < m_Motions.size();
 			CMotion& R = has_ref ? *LL_GetMotion(B->additive_ref, SelfID) : M;
 
 			if (R.test_flag(flTKeyFFT_Bit))

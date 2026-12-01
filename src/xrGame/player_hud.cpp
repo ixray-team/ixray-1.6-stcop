@@ -1133,6 +1133,7 @@ void attachable_hud_item::anim_play(const shared_str& item_anm_name, EHudMixType
 
 			SHudCycleMode item_mode = m_parent->CycleMode;
 			item_mode.Reference = item_mode.Shot ? hud_base_cycle(ka, pid, IdleMotion) : MotionID();
+			const bool OverMotion = !m_model_combined && item_mode.Shot && !(item_mode.Reference == hud_base_cycle(ka, pid, MotionID()));
 			if (!m_model_combined)
 			{
 				if (item_mode.Shot)
@@ -1148,6 +1149,7 @@ void attachable_hud_item::anim_play(const shared_str& item_anm_name, EHudMixType
 
 			CBlend* B = hud_play_cycle(ka, pid, M2, bMixIn > EHudMixType::eMixHands, speed, m_parent->CycleFade, item_mode);
 			R_ASSERT(B);
+			B->AdditiveSkipStatic = OverMotion;
 		}
 
 		m_model->CalculateBones_Invalidate();
