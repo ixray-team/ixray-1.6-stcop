@@ -188,24 +188,55 @@ static class cl_alpha_ref	: public RHIShaderConstant::Setup
 } binder_alpha_ref;
 
 static class cl_m_shadow_sun : public RHIShaderConstant::Setup
-{	
-	virtual void setup	(RHIShaderConstant* C)
+{
+	virtual void setup	(RHIShaderConstant* C) override
 	{
 		for(int i = 0; i < 3; i++)
 		{
-			Fmatrix m_TexelAdjust = 
-			{
-				0.5f, 0.0f, 0.0f, 0.0f,
-				0.0f, -0.5f, 0.0f, 0.0f,
-				0.0f, 0.0f, 1.0, 0.0f,
-				0.5f, 0.5f, RImplementation.m_sun_cascades[i].bias, 1.0f
-			};
-
-			Fmatrix xf_project; xf_project.mul(m_TexelAdjust, RImplementation.m_sun_cascades[i].xform);
-			RCache.set_ca(C, i, xf_project);
+			Fmatrix Transform;
+			Fvector4 Capture, Warp;
+			RImplementation.GetSunShadowConstants(i, Transform, Capture, Warp);
+			RCache.set_ca(C, i, Transform);
 		}
 	}
 }	binder_m_shadow_sun;
+
+class SunShadowArrayConstant final : public RHIShaderConstant::Setup
+{
+public:
+	explicit SunShadowArrayConstant(bool IsWarpValue) : IsWarp(IsWarpValue) {}
+	~SunShadowArrayConstant() override = default;
+
+	virtual void setup(RHIShaderConstant* Constant) override
+	{
+		for (u32 Index = 0; Index < 3; ++Index)
+		{
+			Fmatrix Transform;
+			Fvector4 Capture, Warp;
+			RImplementation.GetSunShadowConstants(Index, Transform, Capture, Warp);
+			RCache.set_ca(Constant, Index, IsWarp ? Warp : Capture);
+		}
+	}
+
+private:
+	bool IsWarp;
+};
+
+class SunShadowCacheConstant final : public RHIShaderConstant::Setup
+{
+public:
+	SunShadowCacheConstant() = default;
+	~SunShadowCacheConstant() override = default;
+
+	virtual void setup(RHIShaderConstant* Constant) override
+	{
+		RCache.set_c(Constant, float(RImplementation.GetSunShadowCacheMode()), 0, 0, 0);
+	}
+};
+
+static SunShadowArrayConstant g_SunCaptureConstant(false);
+static SunShadowArrayConstant g_SunWarpConstant(true);
+static SunShadowCacheConstant g_SunCacheConstant;
 
 template <typename T>
 class cl_m_dev_cal : public RHIShaderConstant::Setup
@@ -280,6 +311,9 @@ void CRender::create()
 	dxRenderDeviceRender::Instance().Resources->RegisterConstantSetup("sun_shafts_intensity", &binder_sun_shafts_intensity);
 	dxRenderDeviceRender::Instance().Resources->RegisterConstantSetup("water_intensity", &binder_water_intensity);
 	dxRenderDeviceRender::Instance().Resources->RegisterConstantSetup("m_shadow_sun", &binder_m_shadow_sun);
+	dxRenderDeviceRender::Instance().Resources->RegisterConstantSetup("SunCaptureDirectionDepth", &g_SunCaptureConstant);
+	dxRenderDeviceRender::Instance().Resources->RegisterConstantSetup("SunReceiverWarpBias", &g_SunWarpConstant);
+	dxRenderDeviceRender::Instance().Resources->RegisterConstantSetup("SunCacheParams", &g_SunCacheConstant);
 	dxRenderDeviceRender::Instance().Resources->RegisterConstantSetup("m_AlphaRef", &binder_alpha_ref);
 	dxRenderDeviceRender::Instance().Resources->RegisterConstantSetup("parallax", &binder_parallax);
 	dxRenderDeviceRender::Instance().Resources->RegisterConstantSetup("triLOD", &binder_LOD);
@@ -324,6 +358,7 @@ void CRender::create()
 
 void CRender::destroy() 
 {
+	ResetSunShadowCache();
 	m_bMakeAsyncSS = false;
 	FluidManager.Destroy();
 	::PortalTraverser.destroy();
@@ -340,6 +375,7 @@ void CRender::destroy()
 }
 
 void CRender::reset_begin() {
+	ResetSunShadowCache();
 	// Update incremental shadowmap-visibility solver
 	// BUG-ID: 10646
 	{

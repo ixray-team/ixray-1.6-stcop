@@ -233,6 +233,10 @@ enum
 	RFLAG_SUN_HOM = (1<<21),
 };
 
+#if RENDER == R_R4
+extern int g_SunShadowCacheMode;
+#endif
+
 extern void						xrRender_initconsole	();
 extern void						xrRender_apply_tf		();
 
