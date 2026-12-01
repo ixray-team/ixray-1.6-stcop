@@ -237,6 +237,14 @@ CHolderCustom* CScriptGameObject::get_custom_holder()
 //////////////////////////////////////////////////////////////////////////
 //////////////////////////////////////////////////////////////////////////
 
+void CScriptGameObject::SetHudInfoHidden(bool Hidden)
+{
+	if (CEntityAlive* Entity = object().cast_entity_alive())
+	{
+		Entity->SetHudInfoHidden(Hidden);
+	}
+}
+
 const char* CScriptGameObject::WhoHitName()
 {
 	if (CEntityAlive* entity_alive = object().cast_entity_alive())

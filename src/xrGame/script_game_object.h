@@ -423,6 +423,7 @@ public:
 
 			const char*				ProfileName			();
 			const char*				CharacterName		();
+			void					SetHudInfoHidden(bool Hidden);
 			const char*				CharacterIcon		();
 			const char*				CharacterCommunity	();
 			int					CharacterRank		();

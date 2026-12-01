@@ -202,6 +202,10 @@ function reset_generic_schemes(npc,scheme,section)
 	if not st.stype then
 		return
 	end
+
+	local active_section = scheme ~= "nil" and section or nil
+	local hide_hud_info = utils.cfg_get_bool(st.ini, active_section, "hide_hud_info", npc, false, st.hide_hud_info)
+	npc:set_hud_info_hidden(hide_hud_info)
 	
 	local filename
 	for scheme,v in pairs(_G.schemes_by_stype[st.stype]) do

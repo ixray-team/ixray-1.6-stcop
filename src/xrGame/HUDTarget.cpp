@@ -206,30 +206,34 @@ void CHUDTarget::Render()
 	targetFont->SetAligment		(CGameFont::alCenter);
 	targetFont->OutSetI			(0.f,0.05f);
 
-	if (psHUD_Flags.test(HUD_CROSSHAIR_DIST))
-		targetFont->OutSkip		();
+	CEntityAlive* Target = PP.RQ.O ? PP.RQ.O->cast_entity_alive() : nullptr;
+	const bool HideTargetInfo = Target && Target->IsHudInfoHidden();
+	const bool ShowTargetDistance = !HideTargetInfo && psHUD_Flags.test(HUD_CROSSHAIR_DIST);
+	if (ShowTargetDistance)
+	{
+		targetFont->OutSkip();
+	}
 
 	if (psHUD_Flags.test(HUD_INFO))
 	{ 
 		bool const is_poltergeist	= PP.RQ.O && !!smart_cast<CPoltergeist*> (PP.RQ.O);
 
-		if ((PP.RQ.O && PP.RQ.O->getVisible()) || is_poltergeist)
+		if (!HideTargetInfo && ((PP.RQ.O && PP.RQ.O->getVisible()) || is_poltergeist))
 		{
-			CEntityAlive* E_ = PP.RQ.O->cast_entity_alive();
 			CEntityAlive* pCurEnt = Level().CurrentEntity() != nullptr ? Level().CurrentEntity()->cast_entity_alive() : nullptr;
 			PIItem l_pI = PP.RQ.O->cast_inventory_item();
 			CActor* pActor = PP.RQ.O->cast_actor();
 			CInventoryOwner* our_inv_owner = pCurEnt != nullptr ? pCurEnt->cast_inventory_owner() : nullptr;
 
-			if (E_ && E_->g_Alive())
+			if (Target && Target->g_Alive())
 			{
-				if (E_->cast_base_monster())
+				if (Target->cast_base_monster())
 				{
 					C = colorEnemy;
 				}
 				else if (!pActor || (pActor && IsGameTypeSingleCompatible()))
 				{
-					CInventoryOwner* others_inv_owner = E_->cast_inventory_owner();
+					CInventoryOwner* others_inv_owner = Target->cast_inventory_owner();
 
 					if (our_inv_owner && others_inv_owner)
 					{
@@ -265,7 +269,7 @@ void CHUDTarget::Render()
 		clamp(accumulatedTime,0.f,1.f);
 	}
 
-	if (psHUD_Flags.test(HUD_CROSSHAIR_DIST))
+	if (ShowTargetDistance)
 	{
 		targetFont->OutSetI		(0.f,0.05f);
 		targetFont->SetColor		(C);

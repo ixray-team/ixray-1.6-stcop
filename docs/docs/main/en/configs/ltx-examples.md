@@ -68,6 +68,30 @@ EnableMedIntoxication = true
 
 The switch enables the mechanic. The intoxication delta from a dose comes from `eat_intoxication` in the consumable's section. Use the actor's `intoxication_*` keys to adjust the threshold and subsequent effects. [Parameters and radioprotector example](../gameplay/equipment/general-information.md#medication-intoxication)
 
+### Hide NPC information under the crosshair {#hide-npc-hud-info}
+
+Set `hide_hud_info = true` in the NPC's `[logic]` section to hide their name, faction, and relation color under the crosshair. The crosshair uses its default color. The distance to this NPC is hidden even with `hud_crosshair_dist` enabled.
+
+The active scheme section can override this setting. If the active section omits the key, the NPC uses the value from its logic section. The default is `false`. The setting is restored from the NPC's logic when loading a save or bringing the NPC online again.
+
+In this example, the NPC's information stays hidden until the `npc_identity_revealed` info portion is granted. Register it in the mod's resources or substitute an existing info portion.
+
+```ini
+[logic]
+active = remark@anonymous
+hide_hud_info = true
+
+[remark@anonymous]
+anim = wait
+on_info = {+npc_identity_revealed} remark@revealed
+
+[remark@revealed]
+anim = wait
+hide_hud_info = false
+```
+
+In Lua, call `npc:set_hud_info_hidden(true)` to hide the information or `npc:set_hud_info_hidden(false)` to restore it. The stock scripts apply the LTX setting the next time the logic switches sections.
+
 ## See also
 
 - [DLTX and inheritance](dltx.md)

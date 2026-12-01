@@ -183,6 +183,8 @@ function configure_schemes(npc, ini, ini_filename, stype, section_logic, gulag_n
 	st.ini = actual_ini
 	st.ini_filename = actual_ini_filename
 	st.section_logic = section_logic
+	st.hide_hud_info = utils.cfg_get_bool(actual_ini, section_logic, "hide_hud_info", npc, false, false)
+	npc:set_hud_info_hidden(st.hide_hud_info)
 
 	return st.ini
 end
@@ -402,6 +404,10 @@ function reset_generic_schemes_on_scheme_switch(npc, scheme, section)
 	if not st.stype then
 		return
 	end
+
+	local active_section = scheme ~= "nil" and section or nil
+	local hide_hud_info = utils.cfg_get_bool(st.ini, active_section, "hide_hud_info", npc, false, st.hide_hud_info)
+	npc:set_hud_info_hidden(hide_hud_info)
 
 	if st.stype == modules.stype_stalker then
 		--xr_reactions.reset_reactions(npc, scheme, st, section)
