@@ -8,6 +8,11 @@
 
 #include "FTreeVisual.h"
 
+#if defined(USE_DX11) && RENDER == R_R4
+#include "ResourceManager.h"
+#include "dxRenderDeviceRender.h"
+#endif
+
 shared_str					m_xform		;
 shared_str					m_xform_v	;
 shared_str					c_consts	;
@@ -79,6 +84,17 @@ void FTreeVisual::Load(const char* N, IReader* data, u32 dwFlags)
 	// Geom
 	rm_geom.create			(vFormat, FormatSize, p_rm_Vertices,p_rm_Indices);
 
+#if defined(USE_DX11) && RENDER == R_R4
+	xr_vector<RHIInputElementDesc> Declaration(vFormat, vFormat + FormatSize);
+	Declaration.push_back({"TREE_INSTANCE", 0, ERHI_FORMAT::R32_UINT, 1, 0, ERHI_INPUT_CLASSIFICATION::INSTANCE_DATA, 1});
+	InstanceDeclaration = DEV->_CreateDecl(Declaration.data(), Declaration.size());
+	if (!(dwFlags & DeferInstanceUpload))
+	{
+		FTreeVisual* Tree = this;
+		UploadInstances(&Tree, 1);
+	}
+#endif
+
 	// Get constants
 	m_xform				= "m_xform";
 	m_xform_v			= "m_xform_v";
@@ -119,7 +135,7 @@ struct	FTreeVisual_setup
 	}
 };
 
-void FTreeVisual::Render	(float LOD)
+void FTreeVisual::SetTreeConstants()
 {
 	//PROF_EVENT("FTreeVisual::Render");
 	static FTreeVisual_setup tvs, tvs_old;
@@ -179,6 +195,11 @@ void	FTreeVisual::Copy	(dxRender_Visual *pSrc)
 	PCOPY(iCount);
 	PCOPY(dwPrimitives);
 
+#if defined(USE_DX11) && RENDER == R_R4
+	PCOPY(InstanceDeclaration);
+	PCOPY(InstanceData);
+	PCOPY(InstanceIndex);
+#endif
 	PCOPY(xform);
 	PCOPY(c_scale);
 	PCOPY(c_bias);
@@ -200,13 +221,6 @@ void FTreeVisual_ST::Release	()
 void FTreeVisual_ST::Load		(const char* N, IReader *data, u32 dwFlags)
 {
 	inherited::Load				(N,data,dwFlags);
-}
-void FTreeVisual_ST::Render		(float LOD)
-{
-	inherited::Render			(LOD);
-	RCache.set_Geometry			(rm_geom);
-	RCache.Render				(ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST,vBase,0,vCount,iBase,dwPrimitives);
-	RCache.stat.r.s_flora.add	(vCount);
 }
 void FTreeVisual_ST::Copy		(dxRender_Visual *pSrc)
 {
@@ -240,24 +254,146 @@ void FTreeVisual_PM::Load		(const char* N, IReader *data, u32 dwFlags)
 		pSWI					= RImplementation.getSWI	(ID);
 	}
 }
-void FTreeVisual_PM::Render		(float LOD)
-{
-	inherited::Render			(LOD);
-	int lod_id					= last_lod;
-	if (LOD>=0.f) {
-		lod_id					= iFloor((1.f-LOD)*float(pSWI->count-1)+0.5f);
-		last_lod				= lod_id;
-	}
-	VERIFY						(lod_id>=0 && lod_id<int(pSWI->count));
-	FSlideWindow& SW			= pSWI->sw[lod_id];
-	RCache.set_Geometry			(rm_geom);
-	RCache.Render				(ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST,vBase,0,SW.num_verts,iBase+SW.offset,SW.num_tris);
-	RCache.stat.r.s_flora.add	(SW.num_verts);
-}
 void FTreeVisual_PM::Copy		(dxRender_Visual *pSrc)
 {
 	inherited::Copy				(pSrc);
 	FTreeVisual_PM	*pFrom		= dynamic_cast<FTreeVisual_PM*> (pSrc);
 	PCOPY						(pSWI);
 }
+
+FTreeVisual::DrawRange FTreeVisual::GetDrawRange(float)
+{
+	return {iBase, dwPrimitives, vCount};
+}
+
+FTreeVisual::DrawRange FTreeVisual_PM::GetDrawRange(float Lod)
+{
+	if (Lod >= 0.f)
+	{
+		last_lod = iFloor((1.f - Lod) * float(pSWI->count - 1) + 0.5f);
+	}
+	VERIFY(last_lod < pSWI->count);
+	const auto& Window = pSWI->sw[last_lod];
+	return {iBase + Window.offset, Window.num_tris, Window.num_verts};
+}
+
+void FTreeVisual::Render(float Lod)
+{
+	const auto Range = GetDrawRange(Lod);
+#if defined(USE_DX11) && RENDER == R_R4
+	const int Slot = GetInstanceSlot();
+	if (Slot >= 0)
+	{
+		FTreeVisual* Tree = this;
+		RenderInstances(&Tree, 1, Range, Slot);
+		return;
+	}
+#endif
+	SetTreeConstants();
+	RCache.set_Geometry(rm_geom);
+	RCache.Render(ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST, vBase, 0, Range.VertexCount,
+		Range.FirstIndex, Range.PrimitiveCount);
+	RCache.stat.r.s_flora.add(Range.VertexCount);
+}
+
+#if defined(USE_DX11) && RENDER == R_R4
+void FTreeVisual::UploadInstances(FTreeVisual* const* Trees, u32 Count)
+{
+	if (Count == 0)
+	{
+		return;
+	}
+
+	constexpr u32 RowsPerTree = 6;
+	struct Instance
+	{
+		Fvector4 Rows[RowsPerTree];
+	};
+	static_assert(sizeof(Instance) == 96);
+	CHECK_OR_EXIT(Count <= u32(-1) / sizeof(Instance), "Tree instance buffer size exceeds the RHI limit");
+	xr_vector<Instance> Data(Count);
+	for (u32 Index = 0; Index < Count; ++Index)
+	{
+		const auto& Tree = *Trees[Index];
+		const auto& Matrix = Tree.xform;
+		auto& Rows = Data[Index].Rows;
+		Rows[0].set(Matrix._11, Matrix._21, Matrix._31, Matrix._41);
+		Rows[1].set(Matrix._12, Matrix._22, Matrix._32, Matrix._42);
+		Rows[2].set(Matrix._13, Matrix._23, Matrix._33, Matrix._43);
+		Rows[3].set(Tree.c_scale.rgb.x, Tree.c_scale.rgb.y, Tree.c_scale.rgb.z, Tree.c_scale.hemi);
+		Rows[4].set(Tree.c_bias.rgb.x, Tree.c_bias.rgb.y, Tree.c_bias.rgb.z, Tree.c_bias.hemi);
+		Rows[5].set(Tree.c_scale.sun, Tree.c_bias.sun, 0.f, 0.f);
+	}
+
+	const RHIBufferDesc Description{u32(Count * sizeof(Instance)), ERHI_USAGE::USAGE_IMMUTABLE, ERHI_BUFFER_TYPE::TYPED_SHADER_RESOURCE};
+	const RHIBufferSubresource Initial{Data.data()};
+	xr_unique_ptr<IRHIBuffer> Buffer(GRHI->CreateBuffer(Description, &Initial));
+
+	RHIShaderResourceViewDesc ViewDescription;
+	ViewDescription.Format = ERHI_FORMAT::R32G32B32A32_FLOAT;
+	ViewDescription.ElementWidth = Count * RowsPerTree;
+	// Own the wrapper independently of native references held by the device context.
+	xr_shared_ptr<IRHIShaderResourceView> View(GRHI->CreateShaderResourceView(Buffer.get(), &ViewDescription),
+		[](IRHIShaderResourceView* Resource) { xr_delete(Resource); });
+	CHECK_OR_EXIT(View && View->GetRawSRV(), "Could not create the tree instance buffer");
+	for (u32 Index = 0; Index < Count; ++Index)
+	{
+		Trees[Index]->InstanceData = View;
+		Trees[Index]->InstanceIndex = Index;
+	}
+}
+
+int FTreeVisual::GetInstanceSlot(R_constant_table* Constants)
+{
+	const char* Name = "TreeInstances";
+	const auto Binding = Constants ? Constants->get(Name) : RCache.get_c(Name);
+	if (Binding && Binding->type == RC_dx10texture && Binding->samp.index >= CTexture::rstVertex &&
+		Binding->samp.index < CTexture::rstVertex + CBackend::mtMaxVertexShaderTextures)
+	{
+		return Binding->samp.index - CTexture::rstVertex;
+	}
+	return -1;
+}
+
+void FTreeVisual::RenderInstances(FTreeVisual* const* Trees, u32 Count, const DrawRange& Range, u32 Slot)
+{
+	if (Range.PrimitiveCount == 0)
+	{
+		return;
+	}
+
+	SetTreeConstants();
+	RCache.set_c("TreeInstanceScale", ps_r__Tree_SBC * 1.3333f);
+
+	GRHI->ShaderResourceCache->SetVSResource(Slot, InstanceData.get());
+	RCache.set_Geometry(rm_geom);
+	RCache.set_Format(InstanceDeclaration._get());
+
+	constexpr u32 Stride = sizeof(u32);
+	const u32 Capacity = RCache.Vertex.GetSize() / Stride;
+	VERIFY(Capacity > 0);
+	VERIFY(InstanceData && InstanceDeclaration);
+	for (u32 Start = 0; Start < Count;)
+	{
+		const u32 Batch = std::min(Count - Start, Capacity);
+		u32 Offset;
+		auto* Indices = static_cast<u32*>(RCache.Vertex.Lock(Batch, Stride, Offset));
+		for (u32 Index = 0; Index < Batch; ++Index)
+		{
+			const auto& Tree = *Trees[Start + Index];
+			VERIFY(Tree.InstanceData == InstanceData && Tree.rm_geom._get() == rm_geom._get() && Tree.vBase == vBase);
+			Indices[Index] = Tree.InstanceIndex;
+		}
+		RCache.Vertex.Unlock(Batch, Stride);
+		RCache.Vertex.Buffer()->SetVertexBuffer(1, Stride, Offset * Stride);
+		RCache.RenderInstancedIndexed(ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST, vBase, 0, Range.VertexCount,
+			Range.FirstIndex, Range.PrimitiveCount, Batch, 0);
+		RCache.stat.verts += Range.VertexCount * (Batch - 1);
+		RCache.stat.polys += Range.PrimitiveCount * (Batch - 1);
+		RCache.stat.r.s_flora.add(Range.VertexCount * Batch);
+		Start += Batch;
+	}
+	GRHI->ShaderResourceCache->SetVSResource(Slot, nullptr);
+}
+#endif
 

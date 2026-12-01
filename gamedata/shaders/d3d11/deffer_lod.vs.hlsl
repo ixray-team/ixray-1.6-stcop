@@ -2,9 +2,6 @@
 
 cbuffer LodConstants
 {
-    float3x4 m_xform;
-    float3x4 m_xform_v;
-
     float4 consts;
     float4 wind;
     float4 wave;
@@ -13,15 +10,21 @@ cbuffer LodConstants
     float4 wave_old;
     float4 wind_old;
 
-    float4 c_scale;
-    float4 c_bias;
-
-    float2 c_sun;
+    float TreeInstanceScale;
 }
 
-void main(in v_tree I, out p_bumped_new O)
+Buffer<float4> TreeInstances : register(t0);
+
+void main(in v_tree I, uint InstanceIndex : TREE_INSTANCE, out p_bumped_new O)
 {
-    float4 pos = float4(mul(m_xform, I.P).xyz, 1.0);
+    uint Row = InstanceIndex * 6u;
+    float3x4 Transform = float3x4(TreeInstances[Row], TreeInstances[Row + 1], TreeInstances[Row + 2]);
+    float3x3 ViewTransform = mul((float3x3)m_V, (float3x3)Transform);
+    float4 c_scale = TreeInstances[Row + 3] * TreeInstanceScale;
+    float4 c_bias = TreeInstances[Row + 4] * TreeInstanceScale;
+    float2 c_sun = TreeInstances[Row + 5].xy * TreeInstanceScale;
+
+    float4 pos = float4(mul(Transform, I.P).xyz, 1.0);
     float4 pos_old = pos;
 
     float2 tc = I.tc.xy * consts.xy;
@@ -33,7 +36,7 @@ void main(in v_tree I, out p_bumped_new O)
 #endif
 
 #ifdef USE_TREEWAVE
-    float base = m_xform._24;
+    float base = Transform._24;
     float H = pos.y - base;
 
     float dp = calc_cyclic(wave.w + dot(pos.xyz, wave.xyz));
@@ -60,7 +63,7 @@ void main(in v_tree I, out p_bumped_new O)
     float3 T = unpack_bx4(unpack_D3DCOLOR(I.T).xyz);
     float3 B = unpack_bx4(unpack_D3DCOLOR(I.B).xyz);
 
-    float3x3 xform = mul((float3x3)m_xform_v, float3x3(
+    float3x3 xform = mul(ViewTransform, float3x3(
         T.x, B.x, N.x,
         T.y, B.y, N.y,
         T.z, B.z, N.z));
@@ -69,7 +72,7 @@ void main(in v_tree I, out p_bumped_new O)
     O.M2 = xform[1];
     O.M3 = xform[2];
 #else
-	N = mul((float3x3)m_xform_v, N);
+	N = mul(ViewTransform, N);
 
     O.M1 = N.xxx;
     O.M2 = N.yyy;

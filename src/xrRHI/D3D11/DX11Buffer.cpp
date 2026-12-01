@@ -31,6 +31,7 @@ u32 GetD3D11BindFlags(ERHI_BUFFER_TYPE bufferType)
 	case ERHI_BUFFER_TYPE::CONSTANT:
 		return D3D11_BIND_CONSTANT_BUFFER;
 	case ERHI_BUFFER_TYPE::STRUCTURED:
+	case ERHI_BUFFER_TYPE::TYPED_SHADER_RESOURCE:
 		return D3D11_BIND_SHADER_RESOURCE;
 	}
 
@@ -92,24 +93,18 @@ void CD3D11Buffer::Create(const RHIBufferDesc& desc /*= {}*/, const RHIBufferSub
 
 	m_bufferDesc = desc;
 
-	D3D11_BUFFER_DESC d3d11desc;
+	D3D11_BUFFER_DESC d3d11desc{};
 	d3d11desc.ByteWidth = m_bufferDesc.Size;
 	d3d11desc.Usage = GetD3D11Usage(m_bufferDesc.Usage);
 	d3d11desc.BindFlags = GetD3D11BindFlags(m_bufferDesc.Type);
 	d3d11desc.CPUAccessFlags = GetD3D11CPUAccess(static_cast<ERHI_CPU_ACCESS_FLAG>(m_bufferDesc.CPUAccessFlags));
-	d3d11desc.MiscFlags = 0;
-
 	if (m_bufferDesc.Type == ERHI_BUFFER_TYPE::STRUCTURED)
 	{
 		d3d11desc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
 		d3d11desc.StructureByteStride = m_bufferDesc.StructureByteStride;
 	}
-	else
-	{
-		d3d11desc.MiscFlags = 0;
-	}
 
-	D3D11_SUBRESOURCE_DATA subData;
+	D3D11_SUBRESOURCE_DATA subData{};
 	subData.pSysMem = pSubresource ? pSubresource->pSysMem : nullptr;
 
 	HRESULT res = pDevice->CreateBuffer(&d3d11desc, pSubresource ? &subData : nullptr, &m_pBuffer);

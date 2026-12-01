@@ -18,7 +18,29 @@ protected:
 	_5color						c_scale;
 	_5color						c_bias;
 	Fmatrix						xform;
+	void SetTreeConstants();
+
+	struct DrawRange
+	{
+		u32 FirstIndex;
+		u32 PrimitiveCount;
+		u32 VertexCount;
+	};
+
+#if defined(USE_DX11) && RENDER == R_R4
+	ref_declaration InstanceDeclaration;
+	xr_shared_ptr<IRHIShaderResourceView> InstanceData;
+	u32 InstanceIndex = 0;
+#endif
 public:
+	virtual DrawRange GetDrawRange(float Lod);
+#if defined(USE_DX11) && RENDER == R_R4
+	static constexpr u32 DeferInstanceUpload = 1u << 1;
+	static void UploadInstances(FTreeVisual* const* Trees, u32 Count);
+	static int GetInstanceSlot(R_constant_table* Constants = nullptr);
+	IRHIShaderResourceView* GetInstanceData() const { return InstanceData.get(); }
+	void RenderInstances(FTreeVisual* const* Trees, u32 Count, const DrawRange& Range, u32 Slot);
+#endif
 	virtual void Render			(float LOD		);									// LOD - Level Of Detail  [0.0f - min, 1.0f - max], Ignored
 	virtual void Load			(const char* N, IReader *data, u32 dwFlags);
 	virtual void Copy			(dxRender_Visual *pFrom	);
@@ -35,7 +57,6 @@ public:
 					FTreeVisual_ST	(void);
 	virtual			~FTreeVisual_ST	(void);
 
-	virtual void	Render			(float LOD		);									// LOD - Level Of Detail  [0.0f - min, 1.0f - max], Ignored
 	virtual void	Load			(const char* N, IReader *data, u32 dwFlags);
 	virtual void	Copy			(dxRender_Visual *pFrom	);
 	virtual void	Release			();
@@ -51,10 +72,10 @@ private:
 	FSlideWindowItem*	pSWI;
 	u32					last_lod;
 public:
+	DrawRange GetDrawRange(float Lod) override;
 					FTreeVisual_PM	(void);
 	virtual			~FTreeVisual_PM	(void);
 
-	virtual void	Render			(float LOD		);									// LOD - Level Of Detail  [0.0f - min, 1.0f - max], Ignored
 	virtual void	Load			(const char* N, IReader *data, u32 dwFlags);
 	virtual void	Copy			(dxRender_Visual *pFrom	);
 	virtual void	Release			();

@@ -34,6 +34,15 @@ void _VertexStream::Create()
 
 void _VertexStream::Destroy	()
 {
+#if defined(USE_DX11) && RENDER == R_R4
+	if (pVB && GRHI)
+	{
+		// Release the context's reference to the tree instance stream before destroying the buffer.
+		ID3D11Buffer* Buffer = nullptr;
+		const u32 Zero = 0;
+		RContext->IASetVertexBuffers(1, 1, &Buffer, &Zero, &Zero);
+	}
+#endif
 	_RELEASE							(pVB);
 	_clear								();
 }
