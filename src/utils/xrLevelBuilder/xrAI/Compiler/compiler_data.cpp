@@ -167,6 +167,8 @@ void IComputeData::xrLoadData(const char* name, bool draft_mode)
 
 void IComputeData::xrLoadGeometry(IReader* fs)
 {
+	const bool hasSharedMaterials = !comp_data.g_materials_shared.empty();
+
 	Status("Loading Vertices...");
 	xr_vector<Fvector> vertexs;
 	{
@@ -190,7 +192,8 @@ void IComputeData::xrLoadGeometry(IReader* fs)
 			ChunkFaces->r(&B, sizeof(B));
 			R_ASSERT(B.dwMaterialGame < 65536);
 
- 			const Shader_xrLC& SH = GetShaderXRLC(B.dwMaterial, (bool)(B.flags&b_face_flags::UseSharedMaterial));
+			const bool isShared = hasSharedMaterials && bool(B.flags & b_face_flags::UseSharedMaterial);
+ 			const Shader_xrLC& SH = GetShaderXRLC(B.dwMaterial, isShared);
 			if (!SH.flags.bLIGHT_CastShadow)
 			{
 				continue;
@@ -198,6 +201,7 @@ void IComputeData::xrLoadGeometry(IReader* fs)
 
 			FaceDataEmbree& bFace = build_faces.emplace_back();
 			bFace.SetFaceBuild(B, vertexs[B.v[0]], vertexs[B.v[1]], vertexs[B.v[2]]);
+			bFace.bSharedMaterial = isShared;
 		}
 		ChunkFaces->close();
 	}
@@ -211,7 +215,7 @@ void IComputeData::xrLoadGeometry(IReader* fs)
 	{
 		int ModelID = 0;
 	
-		auto LoadModel = [](IReader& F, xr_vector<FaceDataEmbree>& faces)
+		auto LoadModel = [hasSharedMaterials](IReader& F, xr_vector<FaceDataEmbree>& faces)
 		{
 			u16 lodID = 0;
 
@@ -239,6 +243,10 @@ void IComputeData::xrLoadGeometry(IReader* fs)
 			{
 				FaceDataEmbree Fnew;
 				Fnew.SetFaceBuild(bFace, b_vertices[bFace.v[0]], b_vertices[bFace.v[1]], b_vertices[bFace.v[2]]);
+				if (!hasSharedMaterials)
+				{
+					Fnew.bSharedMaterial = false;
+				}
 				faces.push_back(Fnew);
  			}
 
