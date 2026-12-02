@@ -123,6 +123,8 @@ void CActor::attach_Vehicle(CHolderCustom* vehicle)
 	}
 
 	m_holder = vehicle;
+	// A fresh attachment starts on the seat, never in a leftover gunner pose.
+	LeaveGunnerPose();
 
 	IRenderVisual* pVis = Visual();
 
@@ -214,20 +216,27 @@ void CActor::ReapplyVehicleVisual()
 
 	LoadVehicleAnimationSet(car->DriverCarAnimation());
 
-	SVehicleAnimCollection& Anims = m_vehicle_anims->GetCollection(car->DriverAnimationType(), car->UseOldDriverAnimations());
-	switch (car->e_state_steer)
+	if (InGunnerPose())
 	{
-	case CCar::right:
-		if (Anims.steer_right.valid())
-			V->PlayCycle(Anims.steer_right, false);
-		break;
-	case CCar::left:
-		if (Anims.steer_left.valid())
-			V->PlayCycle(Anims.steer_left, false);
-		break;
-	default:
-		Anims.PlayIdles(V, false);
-		break;
+		ApplyGunnerPose();
+	}
+	else
+	{
+		SVehicleAnimCollection& Anims = m_vehicle_anims->GetCollection(car->DriverAnimationType(), car->UseOldDriverAnimations());
+		switch (car->e_state_steer)
+		{
+		case CCar::right:
+			if (Anims.steer_right.valid())
+				V->PlayCycle(Anims.steer_right, false);
+			break;
+		case CCar::left:
+			if (Anims.steer_left.valid())
+				V->PlayCycle(Anims.steer_left, false);
+			break;
+		default:
+			Anims.PlayIdles(V, false);
+			break;
+		}
 	}
 
 	m_current_head.invalidate();
@@ -274,7 +283,7 @@ void CActor::SetVehicleAnimationsEnabled(bool Enabled)
 		// Restart the idle only when the driver is actually steering. On entry
 		// the idle is already playing; restarting it would blend from a random
 		// phase and move the body around the hidden head and arms.
-		if (Car != nullptr && (CurrentSteer != 0.f || Car->e_state_steer != CCar::idle))
+		if (Car != nullptr && !InGunnerPose() && (CurrentSteer != 0.f || Car->e_state_steer != CCar::idle))
 		{
 			steer_Vehicle(0.f);
 			m_vehicle_steer_angle = CurrentSteer;
@@ -296,7 +305,7 @@ void CActor::SetVehicleAnimationsEnabled(bool Enabled)
 	// Pick the animation up from the current steering state instead of the
 	// pose that was frozen several seconds ago. Do not restart an animation
 	// that was already running.
-	if (WasPaused && m_holder != nullptr && m_holder->cast_car() != nullptr)
+	if (WasPaused && !InGunnerPose() && m_holder != nullptr && m_holder->cast_car() != nullptr)
 	{
 		steer_Vehicle(m_vehicle_steer_angle);
 	}

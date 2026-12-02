@@ -1055,6 +1055,16 @@ private:
 // 	CCarTurret*				m_car_weapon_active;
 	int						m_car_weapon_slots;
 	xr_vector<CCarTurret*>	m_car_weapons;
+	// Turret that currently carries the driver model. Null when the driver is
+	// on the normal seat.
+	CCarTurret*				m_gunner_turret = nullptr;
+	// Turret index restored from a save. It is consumed on the first update
+	// after the driver attaches, because the turret active state is not part
+	// of the spawn data.
+	u16						m_pending_turret_index = u16(-1);
+	// The saved camera view has to be re-applied when the car data is loaded
+	// after the driver is already attached.
+	bool					m_pending_camera_view = false;
 	float					m_steer_angle;
 	float					m_wheel_angle;
 	s8						m_steer_anim_state = 0;
@@ -1638,6 +1648,10 @@ public:
 	virtual void			net_Destroy					();
 	virtual void			UpdateCL					( ); 
 	virtual	void			UpdateEx					(float fov); //called by owner
+			void			UpdateGunnerState			();
+			void			ApplyPendingTurret			();
+			CCarTurret*		FindActiveGunner			();
+			IC bool			IsGunnerActive				() const { return m_gunner_turret != nullptr; }
 
 	virtual void			shedule_Update				(u32 dt);
 	virtual void			renderable_Render			( ); 
