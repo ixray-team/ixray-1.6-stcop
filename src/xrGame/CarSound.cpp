@@ -1189,20 +1189,24 @@ void CCar::UpdateInteriorSoundFactor(bool FirstPersonView)
 	if (!Owner())
 		return;
 
+	// The gunner stands on the turret, outside the cabin: a first person view
+	// on the turret keeps the open-world sound without interior muffling.
+	const bool CabinView = FirstPersonView && !IsGunnerActive();
+
 	float InteriorVolume = m_interior_volume;
 	clamp(InteriorVolume, 0.f, 1.f);
 
 	// An open normal door connects the cabin with the outside, so the
 	// interior volume moves halfway towards the exterior volume.
-	if (FirstPersonView && HasOpenNormalDoor())
+	if (CabinView && HasOpenNormalDoor())
 	{
 		InteriorVolume = 0.5f * (InteriorVolume + 1.f);
 	}
 
-	psSoundCarFactor = FirstPersonView ? InteriorVolume : 1.f;
+	psSoundCarFactor = CabinView ? InteriorVolume : 1.f;
 
 	constexpr float InteriorMinCutoffHz = 500.f;
-	if (FirstPersonView && psSoundCarFactor < 0.999f)
+	if (CabinView && psSoundCarFactor < 0.999f)
 	{
 		CarCabinSound::SetCabinMuffling(XRay::Sound::LowPass::CutoffFromFactor(psSoundCarFactor * psSoundCarFactor, InteriorMinCutoffHz));
 	}

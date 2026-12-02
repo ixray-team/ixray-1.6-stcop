@@ -83,10 +83,8 @@ void CCar::SDoor::Init()
 	dJointGetHingeAxis(joint->GetDJoint(), (float*)&default_hinge_axis);
 	joint->GetJointSDfactors(default_joint_sf, default_joint_df);
 	joint->GetAxisSDfactors(default_axis_sf, default_axis_df, 0);
-	Fvector door_position,door_axis;
-	dJointGetHingeAnchor (joint->GetDJoint(),(float*) &door_position);
+	Fvector door_axis;
 	dJointGetHingeAxis (joint->GetDJoint(), (float*) &door_axis);
-	door_position.sub(pcar->XFORM().c);
 	IKinematics* pKinematics = smart_cast<IKinematics*>(pcar->Visual());
 	if (pKinematics)
 	{
@@ -175,89 +173,58 @@ void CCar::SDoor::Init()
 /////////////////////////////////////////////////////////////////////////////////
 /////////////////////////////////////////////////////////////////////////////////
 /////////////////////////////////////////////////////////////////////////////////
-	Fvector jaxis,janchor;
-	float lo_ext,hi_ext,ext;
-	joint->GetAxisDirDynamic(0,jaxis);
+	Fvector jaxis, janchor;
+	float lo_ext, hi_ext;
+	joint->GetAxisDirDynamic(0, jaxis);
 	joint->GetAnchorDynamic(janchor);
-	joint->PSecond_element()->get_Extensions(jaxis,janchor.dotproduct(jaxis),lo_ext,hi_ext);
-	door_plane_ext.x=hi_ext-lo_ext;
-	Fvector jaxis_in_door;
-	Fmatrix inv_door_transform;
-	inv_door_transform.set(door_transform);
-	inv_door_transform.invert();
-	inv_door_transform.transform_dir(jaxis_in_door,jaxis);
+	joint->PSecond_element()->get_Extensions(jaxis, janchor.dotproduct(jaxis), lo_ext, hi_ext);
+	door_plane_ext.x = hi_ext - lo_ext;
 
-	float	door_dir_sign;
-	if(jaxis_in_door.x>jaxis_in_door.y)
+	const Fvector DoorAxes[3] = { door_transform.i, door_transform.j, door_transform.k };
+
+	// The hinge is one of the door's local axes. Pick it by the largest
+	// absolute component: the sign of the hinge direction depends on how the
+	// bone was authored and must not decide which axis is treated as the hinge.
+	const float HingeComponents[3] =
 	{
-		if(jaxis_in_door.x>jaxis_in_door.z)
+		fabsf(DoorAxes[0].dotproduct(jaxis)),
+		fabsf(DoorAxes[1].dotproduct(jaxis)),
+		fabsf(DoorAxes[2].dotproduct(jaxis))
+	};
+	int HingeAxisIndex = 0;
+	if (HingeComponents[1] > HingeComponents[HingeAxisIndex])
+	{
+		HingeAxisIndex = 1;
+	}
+	if (HingeComponents[2] > HingeComponents[HingeAxisIndex])
+	{
+		HingeAxisIndex = 2;
+	}
+
+	// Of the two axes perpendicular to the hinge, the longer one is the
+	// direction from the hinge into the leaf; the other is the panel thickness.
+	float door_dir_sign = 1.f;
+	int LeafAxisIndex = (HingeAxisIndex + 1) % 3;
+	float LeafExtent = -1.f;
+	for (int Index = 0; Index < 3; ++Index)
+	{
+		if (Index == HingeAxisIndex)
 		{
-			joint->PSecond_element()->get_Extensions(door_transform.j,janchor.dotproduct(door_transform.j),lo_ext,hi_ext);
-			door_plane_ext.y=hi_ext-lo_ext;
-			door_dir_sign=hi_ext>-lo_ext ? 1.f : -1.f;
-			door_plane_axes.x=0;
-			door_plane_axes.y=1;
-			joint->PSecond_element()->get_Extensions(door_transform.k,janchor.dotproduct(door_transform.k),lo_ext,hi_ext);
-			ext=hi_ext-lo_ext;
-			if(ext>door_plane_ext.y)
-			{
-				door_dir_sign=hi_ext>-lo_ext ? 1.f : -1.f;
-				door_plane_ext.y=ext;
-				door_plane_axes.y=2;
-			}
+			continue;
 		}
-		else
+
+		joint->PSecond_element()->get_Extensions(DoorAxes[Index], janchor.dotproduct(DoorAxes[Index]), lo_ext, hi_ext);
+		const float Extent = hi_ext - lo_ext;
+		if (Extent > LeafExtent)
 		{
-			joint->PSecond_element()->get_Extensions(door_transform.j,janchor.dotproduct(door_transform.j),lo_ext,hi_ext);
-			door_plane_ext.y=hi_ext-lo_ext;
-			door_dir_sign=hi_ext>-lo_ext ? 1.f : -1.f;
-			door_plane_axes.x=2;
-			door_plane_axes.y=1;
-			joint->PSecond_element()->get_Extensions(door_transform.i,janchor.dotproduct(door_transform.i),lo_ext,hi_ext);
-			ext=hi_ext-lo_ext;
-			if(ext>door_plane_ext.y)
-			{
-				door_dir_sign=hi_ext>-lo_ext ? 1.f : -1.f;
-				door_plane_ext.y=ext;
-				door_plane_axes.y=0;
-			}
+			LeafExtent = Extent;
+			door_dir_sign = hi_ext > -lo_ext ? 1.f : -1.f;
+			LeafAxisIndex = Index;
 		}
 	}
-	else
-	{
-		if(jaxis_in_door.y>jaxis_in_door.z)	
-		{
-			joint->PSecond_element()->get_Extensions(door_transform.i,janchor.dotproduct(door_transform.i),lo_ext,hi_ext);
-			door_plane_ext.y=hi_ext-lo_ext;
-			door_dir_sign=hi_ext>-lo_ext ? 1.f : -1.f;
-			door_plane_axes.x=1;
-			door_plane_axes.y=0;
-			joint->PSecond_element()->get_Extensions(door_transform.k,janchor.dotproduct(door_transform.k),lo_ext,hi_ext);
-			ext=hi_ext-lo_ext;
-			if(ext>door_plane_ext.y)
-			{
-				door_dir_sign=hi_ext>-lo_ext ? 1.f : -1.f;
-				door_plane_ext.y=ext;
-				door_plane_axes.y=2;
-			}
-		}
-		else
-		{
-			joint->PSecond_element()->get_Extensions(door_transform.j,janchor.dotproduct(door_transform.j),lo_ext,hi_ext);
-			door_plane_ext.y=hi_ext-lo_ext;
-			door_dir_sign=hi_ext>-lo_ext ? 1.f : -1.f;
-			door_plane_axes.x=2;
-			door_plane_axes.y=1;
-			joint->PSecond_element()->get_Extensions(door_transform.i,janchor.dotproduct(door_transform.i),lo_ext,hi_ext);
-			ext=hi_ext-lo_ext;
-			if(ext>door_plane_ext.y)
-			{
-				door_dir_sign=hi_ext>-lo_ext ? 1.f : -1.f;
-				door_plane_ext.y=ext;
-				door_plane_axes.y=0;
-			}
-		}
-	}
+	door_plane_ext.y = LeafExtent;
+	door_plane_axes.x = HingeAxisIndex;
+	door_plane_axes.y = LeafAxisIndex;
 
 	switch(door_plane_axes.y) 
 	{
@@ -275,34 +242,50 @@ void CCar::SDoor::Init()
 ///////////////////////////////////////////////////////////////////////////
 //////////////////////////////////////////////////////////////////////////
 	///////////////////////////define positive open///////////////////////////////////
-   	Fvector door_dir,door_test;
-	door_transform.transform_dir(door_dir,door_dir_in_door);
-	//cr_dr_pos.crossproduct(door_dir,door_position);
-	door_test.crossproduct(door_dir,door_axis);
-	safe_normalize(door_test);
-	joint->PFirst_element()->get_Extensions(door_test,door_transform.c.dotproduct(door_test),lo_ext,hi_ext);
-	if(hi_ext>-lo_ext)	pos_open=-1.f;
-	 else				pos_open=1.f;
-	//pos_open=-cr_dr_pos.dotproduct(door_axis);
-	//pos_open=door_position.dotproduct(pcar->m_root_transform.i)*door_axis.dotproduct(pcar->m_root_transform.j);
-	if (pKinematics)
-	{
-		CInifile* ini = pKinematics->LL_UserData();
-		if (ini)
-		{
-			LPCSTR bone_name = pKinematics->LL_BoneName_dbg(bone_id);
-			if (ini->section_exist(bone_name))
-			{
-				if (ini->line_exist(bone_name, "pos_open_invert"))
-				{
-					bool pos_invert = !!ini->r_bool(bone_name, "pos_open_invert");
-					if(pos_invert)
-						pos_open = -pos_open;
-				}
+	Fvector door_dir, Lever, PanelNormal;
+	door_transform.transform_dir(door_dir, door_dir_in_door);
 
-			}
-		}
+	// The direction from the hinge to the leaf centre of mass points into the
+	// leaf independently of the extent-based width axis, whose sign can be
+	// ambiguous for a short or centrally hinged leaf. Project out the hinge
+	// axis so the lever lies in the door plane.
+	Fvector HingeAxis = door_axis;
+	HingeAxis.normalize();
+	const Fvector& LeafCenter = joint->PSecond_element()->mass_Center();
+	Lever.sub(LeafCenter, janchor);
+	Lever.mad(HingeAxis, -Lever.dotproduct(HingeAxis));
+	if (safe_normalize(Lever) && door_dir.dotproduct(Lever) < 0.f)
+	{
+		// The leaf extends to the other side of the hinge than the extent
+		// based width axis assumed.
+		door_dir.invert();
 	}
+
+	PanelNormal.crossproduct(door_dir, HingeAxis);
+	safe_normalize(PanelNormal);
+
+	// The leaf lies on the outside of the car body. Compare the panel normal
+	// with the direction from the car origin to the leaf centre instead of
+	// taking the body's extents along the normal: a hull element is often
+	// symmetric around the door plane (for a hood the roof and the chassis
+	// lie on opposite sides), and the larger side can flip between models.
+	// The car origin is used rather than the parent element because a
+	// recursive door's parent already lies outside the hull.
+	// ODE negates the hinge angle relative to the rotation of the second body,
+	// so a positive motor velocity moves the leaf along the panel normal
+	// (the same side as Lever x HingeAxis). Thus the sign also selects which
+	// hinge limit is the open one, and no embedded pos_open_invert is needed.
+	Fvector ToLeaf;
+	ToLeaf.sub(LeafCenter, pcar->XFORM().c);
+	float Side = PanelNormal.dotproduct(ToLeaf);
+	if (fabsf(Side) < 1e-3f && joint->PFirst_element() != nullptr)
+	{
+		// The leaf centre is almost in the door plane through the car origin;
+		// fall back to the parent element's centre of mass.
+		ToLeaf.sub(LeafCenter, joint->PFirst_element()->mass_Center());
+		Side = PanelNormal.dotproduct(ToLeaf);
+	}
+	pos_open = Side < 0.f ? -1.f : 1.f;
 
 	if(pos_open>0.f)
 	{
