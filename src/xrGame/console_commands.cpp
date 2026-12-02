@@ -3513,6 +3513,9 @@ void CCC_RegisterCommands()
 	extern bool rs_car_god;
 	CMD2(CCC_Boolean, "rs_car_god", &rs_car_god);
 
+	extern bool rs_car_wheel_friction_direction;
+	CMD2(CCC_Boolean, "rs_car_wheel_friction_direction", &rs_car_wheel_friction_direction);
+
 	CMD1(CCC_CarRepair, "rs_car_repair");
 	CMD1(CCC_CarRefuel, "rs_car_refuel");
 #endif
