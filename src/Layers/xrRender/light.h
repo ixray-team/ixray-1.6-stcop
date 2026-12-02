@@ -158,6 +158,7 @@ public:
 	void			xform_calc				();
 #ifndef _EDITOR
 	void			optimize_smap_size		();
+	bool HasDecorativeCasters() const;
 	void			vis_prepare				();
 	void			vis_update				();
 	void			export_ 					(light_Package& dest);

@@ -106,6 +106,7 @@ public:
 	SMAP_Allocator												LP_smap_pool;
 	light_Package												LP_normal;
 	light_Package												LP_pending;
+	ShadowSubspaceCapture ShadowSubspaces;
 
 
 	shared_str													c_sbase			;
@@ -126,6 +127,8 @@ private:
 	xr_unique_ptr<StaticSceneCapture> StaticCapture;
 	bool AdoptStaticScene(bool Deferred, bool ZFill, bool SingleSector);
 	void OnCameraUpdated() override;
+	void QueueCameraSunShadows();
+	void QueueCameraLightShadows();
 	void FinishStaticSceneFrame() override;
 
 	xr_array<sun::CascadePreparation, 3> PreparedSunCascades;
@@ -142,6 +145,7 @@ private:
 	bool IsSunCacheInitialized = false;
 
 	u32 GetSunCascadePlacement(u32 Index) const;
+	u32 StaleSunCascadeMask(const Fvector& Direction) const;
 	void ResetSunShadowCache();
 	void BeginSunShadowFrame();
 

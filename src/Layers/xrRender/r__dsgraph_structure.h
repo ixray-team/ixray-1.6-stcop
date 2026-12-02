@@ -190,6 +190,7 @@ public:
 	void		add_Static(dxRender_Visual* pVisual, u32 planes);
 #if RENDER == R_R4
 	R_dsgraph::StaticGraphOptions GetStaticGraphOptions() const;
+	R_dsgraph::StaticGraphOptions GetShadowSubspaceOptions(bool Translucent, bool BeforeCalculate = false) const;
 	static void CaptureStaticRoot(dxRender_Visual* Visual, const CFrustum& Frustum, R_dsgraph::StaticGraphCapture& Capture);
 	bool CanAdoptStaticGraph();
 	void AdoptStaticGraph(R_dsgraph::StaticGraphCapture& Capture);

@@ -199,7 +199,6 @@ void CRender::render_rain()
 	bool bSpecialFull = mapNormalPasses[1][0].size() || mapMatrixPasses[1][0].size() || mapSorted.size();
 	VERIFY(!bSpecialFull);
 
-	HOM.Disable();
 	phase = PHASE_SMAP;
 	r_pmask(true, false);
 

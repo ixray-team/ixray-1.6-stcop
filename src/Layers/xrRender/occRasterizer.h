@@ -27,6 +27,13 @@ typedef	s32			occD;
 class occRasterizer  
 {
 private:
+	occTri* CurrentTriangle;
+	u32 PixelCount;
+	float CurrentA[3], CurrentB[3], CurrentC[3];
+	void OrderVertices(float* A, float* B, float* C);
+	void ScanLine(int Y, float LeftX, float LeftHalf, float RightX, float RightHalf, float StartZ, float EndZ);
+	void RasterizeSection(int Section, bool Middle);
+
 	occTri*			bufFrame	[occ_dim][occ_dim];
 	float			bufDepth	[occ_dim][occ_dim];
 

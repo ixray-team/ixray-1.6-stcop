@@ -1,5 +1,8 @@
 #include "stdafx.h"
 #include "light.h"
+#if RENDER == R_R4
+#include "FullDetailDistance.h"
+#endif
 
 static const float	SQRT2		=	1.4142135623730950488016887242097f;
 static const float	RSQRTDIV2	=	0.70710678118654752440084436210485f;
@@ -311,11 +314,8 @@ Fvector	light::spatial_sector_point()
 //////////////////////////////////////////////////////////////////////////
 #if (RENDER==R_R2) || (RENDER==R_R4)
 // Xforms
-void	light::xform_calc			()
+static Fmatrix LightBasis(const Fvector& position, const Fvector& direction, const Fvector& right)
 {
-	if	(Device.dwFrame == m_xform_frame)	return;
-	m_xform_frame	= Device.dwFrame;
-
 	// build final rotation / translation
 	Fvector					L_dir,L_up,L_right;
 
@@ -344,6 +344,23 @@ void	light::xform_calc			()
 	mR.j					= L_up;		mR._24	= 0;
 	mR.k					= L_dir;	mR._34	= 0;
 	mR.c					= position;	mR._44	= 1;
+	return mR;
+}
+
+static void ShadowMatrices(const Fmatrix& Basis, float Cone, float Near, float Range, Fmatrix& View, Fmatrix& Projection)
+{
+	View.build_camera_dir(Basis.c, Basis.k, Basis.j);
+	Projection.build_projection(std::min(Cone + deg2rad(5.f), PI * 0.98f), 1.f, Near, Range + EPS_S);
+}
+
+void light::xform_calc()
+{
+	if (Device.dwFrame == m_xform_frame)
+	{
+		return;
+	}
+	m_xform_frame = Device.dwFrame;
+	const Fmatrix mR = LightBasis(position, direction, right);
 
 	// switch
 	switch(flags.type)	{
@@ -378,13 +395,7 @@ void	light::xform_calc			()
 
 	if(flags.type==IRender_Light::SPOT||flags.type==IRender_Light::OMNIPART)
 	{
-		// make N pixel border
-		X.S.view.build_camera_dir	(position,L_dir,L_up);
-
-		// _min(L->cone + deg2rad(4.5f), PI*0.98f) - Here, it is needed to enlarge the shadow map frustum to include also 
-		// displaced pixels and the pixels neighbor to the examining one.
-		X.S.project.build_projection		(std::min(cone + deg2rad(5.f), PI*0.98f), 1.f,virtual_size,range+EPS_S);
-
+		ShadowMatrices(mR, cone, virtual_size, range, X.S.view, X.S.project);
 		X.S.combine.mul(X.S.project,X.S.view);
 	}
 }
@@ -424,21 +435,16 @@ static u32 quantize_smap_size_nearest(u32 raw, u32 atlas_size, u32 min_size)
 	return result;
 }
 
-void light::optimize_smap_size()
+static u32 ShadowTileSize(u32 Type, const Fsphere& Bounds, const Fvector& direction, float range, float cone, u32 PreviousSize, float PreviousQuality)
 {
 	const float Quality = ps_r2_ls_squality;
 	// Hysteresis filters camera movement. A new quality setting starts in its own bucket.
-	const u32 cached_size = X.S.CachedQuality == Quality ? X.S.size : 0;
-	X.S.CachedQuality = Quality;
-
-	X.S.posX = 0;
-	X.S.posY = 0;
-	X.S.transluent = false;
+	const u32 cached_size = PreviousQuality == Quality ? PreviousSize : 0;
 
 	// Compute approximate screen area (treating it as an point light) - R*R/dist_sq
 	// Note: we clamp screen space area to ONE, although it is not correct at all
 
-	float dist = Device.vCameraPosition.distance_to(SpatialComponent->sphere.P) - SpatialComponent->sphere.R;
+	float dist = Device.vCameraPosition.distance_to(Bounds.P) - Bounds.R;
 
 	if (dist < 0)	
 	{
@@ -458,7 +464,7 @@ void light::optimize_smap_size()
 	float factor1 = powf(sizefactor, 1.f / 4.f); // this shouldn't make much difference
 	float factor2 = powf(widefactor, 1.f / 2.f); // make it linear ???
 
-	if (flags.type == IRender_Light::SPOT)
+	if (Type == IRender_Light::SPOT)
 	{
 		float duel_dot = 1.f - 0.5f * Device.vCameraDirection.dotproduct(direction);
 		factor0 *= powf(duel_dot, 1.f / 4.f);
@@ -497,7 +503,16 @@ void light::optimize_smap_size()
 		}
 	}
 
-	X.S.size = new_size;
+	return new_size;
+}
+
+void light::optimize_smap_size()
+{
+	X.S.size = ShadowTileSize(flags.type, SpatialComponent->sphere, direction, range, cone, X.S.size, X.S.CachedQuality);
+	X.S.CachedQuality = ps_r2_ls_squality;
+	X.S.posX = 0;
+	X.S.posY = 0;
+	X.S.transluent = false;
 }
 
 
@@ -554,6 +569,78 @@ void light::optimize_smap_size()
 //								+X,				-X,				+Y,				-Y,			+Z,				-Z
 static	Fvector cmNorm[6]	= {{0.f,1.f,0.f}, {0.f,1.f,0.f}, {0.f,0.f,-1.f},{0.f,0.f,1.f}, {0.f,1.f,0.f}, {0.f,1.f,0.f}};
 static	Fvector cmDir[6]	= {{1.f,0.f,0.f}, {-1.f,0.f,0.f},{0.f,1.f,0.f}, {0.f,-1.f,0.f},{0.f,0.f,1.f}, {0.f,0.f,-1.f}};
+
+#if RENDER == R_R4
+void CRender::QueueCameraLightShadows()
+{
+	if (o.noshadows || !g_SpatialSpace)
+	{
+		return;
+	}
+	CFrustum Frustum;
+	Frustum.CreateFromMatrix(Device.mFullTransform, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
+	xr_vector<ISpatialShared> Candidates;
+	g_SpatialSpace->q_frustum(Candidates, ISpatial_DB::O_ORDERED, ESPATIAL_TYPE::LIGHTSOURCE, Frustum);
+	const float FogDistance = g_pGamePersistent->Environment().CurrentEnv->fog_distance;
+	const float DetailDistance = FullDetailDistance::Get();
+	const bool Translucent = ps_r2_ls_flags_ext.test(R4FLAG_TSHDOWS);
+	for (const auto& Spatial : Candidates)
+	{
+		auto* Light = static_cast<light*>(Spatial->dcast_Light());
+		if (!Light || !Light->flags.bShadow || Light->flags.bHudMode || Light->HasDecorativeCasters() ||
+			(Light->flags.bStatic && !ps_r2_ls_flags.test(R2FLAG_R1LIGHTS)) ||
+			Device.vCameraPosition.distance_to_sqr(Spatial->sphere.P) > _sqr(FogDistance) ||
+			FullDetailDistance::IsBeyond(*Spatial, DetailDistance))
+		{
+			continue;
+		}
+		auto* Sector = Spatial->sector;
+		if (!Sector && Sectors.size() == 1)
+		{
+			Sector = Sectors.front();
+		}
+		if (!Sector)
+		{
+			continue;
+		}
+		auto QueueFace = [&](const light& Face, u32 Type, const Fsphere& Bounds, const Fvector& Position, const Fvector& Direction,
+			const Fvector& Right, float Cone, float Range)
+		{
+			if (Face.flags.bOccq && !Face.vis.visible && Device.dwFrame < Face.vis.frame2test)
+			{
+				return;
+			}
+			const u32 Size = ShadowTileSize(Type, Bounds, Direction, Range, Cone, Face.X.S.size, Face.X.S.CachedQuality);
+			Fmatrix View, Projection, Transform;
+			ShadowMatrices(LightBasis(Position, Direction, Right), Cone, Light->virtual_size, Range, View, Projection);
+			Transform.mul(Target->GetSpotShadowRasterProjection(Projection, Size), View);
+			ShadowSubspaces.Add(*this, Sector, Transform, Position, Translucent, true);
+		};
+		if (Light->flags.type == IRender_Light::SPOT)
+		{
+			QueueFace(*Light, IRender_Light::SPOT, Spatial->sphere, Light->position, Light->direction, Light->right, Light->cone, Light->range);
+		}
+		else if (Light->flags.type == IRender_Light::POINT)
+		{
+			for (u32 Index = 0; Index < 6; ++Index)
+			{
+				const auto* Face = Light->omnipart[Index];
+				if (Face)
+				{
+					Fvector Right;
+					Right.crossproduct(cmNorm[Index], cmDir[Index]);
+					const float Range = fsimilar(Face->range, Light->range, std::max(Face->range * 0.1f, EPS)) ? Face->range : Light->range;
+					const Fvector& Position = Face->position.similar(Light->position, EPS) ? Face->position : Light->position;
+					Fsphere Bounds;
+					Bounds.R = Range * RSQRTDIV2;
+					Bounds.P.mad(Position, cmDir[Index], Bounds.R);
+					QueueFace(*Face, IRender_Light::OMNIPART, Bounds, Position, cmDir[Index], Right, PI_DIV_2, Range);
+				}
+			}
+		}
+	}
+}
+#endif
 
 void light::export_(light_Package& package)
 {

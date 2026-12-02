@@ -114,7 +114,7 @@ public:
 	};
 
 	void TraverseStatic(CSector* Sector, CFrustum& Frustum, Fmatrix& Transform, float NearPlane, bool DrawPortals,
-		const R_dsgraph::StaticGraphCapture& Graph);
+		const R_dsgraph::StaticGraphCapture& Graph, const Fvector& Origin, u32 Options);
 	xr_vector<StaticRoot> StaticRoots;
 
 private:
