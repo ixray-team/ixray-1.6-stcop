@@ -2,6 +2,9 @@
 #include "dxUIRender.h"
 
 #include "dxUIShader.h"
+#ifdef USE_DX11
+#	include "TextureAtlas.h"
+#endif
 
 dxUIRender UIRenderImpl;
 
@@ -21,6 +24,9 @@ void dxUIRender::DestroyUIGeom()
 
 void dxUIRender::SetShader(IUIShader &shader)
 {
+#ifdef USE_DX11
+	CTextureAtlas::FlushPendingUploads();
+#endif
 	dxUIShader *pShader = (dxUIShader*) &shader;
 	VERIFY(&pShader);
 	VERIFY(pShader->hShader);

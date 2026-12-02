@@ -657,6 +657,10 @@ void R_dsgraph_structure::renderImGuiDebugWindow_SVGStorage()
 
 			if (pStorage)
 			{
+				xrCriticalSectionGuard Guard(pStorage->GetAtlasLock());
+#ifdef USE_DX11
+				pStorage->FlushAtlasUploads();
+#endif
 				if (ImGui::CollapsingHeader("Runtime"))
 				{
 					CTextureAtlas* pDefault = pStorage->get_atlas(_kSVGStorage_DefaultAtlasID);

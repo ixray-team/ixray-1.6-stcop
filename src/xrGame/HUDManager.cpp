@@ -59,10 +59,10 @@ void CHUDManager::OnFrameMT()
 		return;
 	PROF_EVENT("CHUDManager::OnFrameMT");
 
+	xrCriticalSectionGuard Guard(ui_lock);
 	if (Device.dwPrecacheFrame == 0)
 		Level().GameTaskManager()->UpdateTasks();
 
-	xrCriticalSectionGuard guard(&ui_lock);
 	if (pUIGame) 
 		pUIGame->OnFrame();
 }
@@ -161,6 +161,7 @@ void   CHUDManager::RenderActiveItemUI()
 	if (!psHUD_Flags.is(HUD_DRAW_RT2))	
 		return;
 
+	xrCriticalSectionGuard Guard(ui_lock);
 	g_player_hud->render_item_ui		();
 }
 

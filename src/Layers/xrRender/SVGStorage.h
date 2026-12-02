@@ -77,6 +77,10 @@ public:
 	Frect get_uv(const std::string_view& subpath, float requested_width, float requested_height, SVGTintRGBA tint = {});
 
 	void BeginRasterFrameCache();
+#ifdef USE_DX11
+	void FlushAtlasUploads();
+#endif
+	xrCriticalSection& GetAtlasLock() { return AtlasLock; }
 
 	void PrecacheSVG(std::string_view subpath, float width, float height, SVGTintRGBA tint = {});
 	void PrecacheSVGList(const xr_vector<xr_string>& paths, float width, float height, SVGTintRGBA tint = {});
@@ -100,6 +104,24 @@ public:
 #endif
 
 private:
+#ifdef USE_DX11
+	friend class CTextureAtlas;
+
+	struct AtlasUpload
+	{
+		ref_texture Texture;
+		RHIBox Box;
+		xr_vector<u8> Pixels;
+	};
+
+	void QueueAtlasUpload(const ref_texture& Texture, const RHISubResource& Data, const RHIBox& Box);
+
+	xrCriticalSection UploadLock;
+	xr_atomic_bool HasPendingUploads{false};
+	xr_vector<AtlasUpload> AtlasUploads;
+#endif
+	xrCriticalSection AtlasLock;
+
 	struct SvgDocumentLruEntry
 	{
 		xr_string pathKey;
@@ -179,7 +201,6 @@ private:
 	std::pmr::monotonic_buffer_resource m_ss_wrapper;
 	std::pmr::vector<CTextureAtlas> m_storage_atlases;
 	xr_hash_map<u32, u32> m_atlasIdToStorageIndex;
-	// single-threaded: all SVG atlas and document caches are used only from the render / resource thread unless guarded externally
 	xr_hash_map<xr_string, AtlasConnection> m_storage_textures;
 	xr_hash_map<xr_string, SvgAtlasEntryStats> m_atlasEntryStats;
 	xr_vector<SvgDocumentLruEntry> m_docLruSlots;
