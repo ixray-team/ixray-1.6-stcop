@@ -1400,11 +1400,16 @@ bool CCar::SDoor::TestPass(const Fvector& pos,const Fvector& dir)
 	return true;
 }
 
-bool CCar::SDoor::CanEnter(const Fvector&,const Fvector& dir,const Fvector& foot_pos)
+bool CCar::SDoor::CanEnter(const Fvector& pos,const Fvector& dir,const Fvector& foot_pos)
 {
 	// Deviation from Cars-Ext: IsInArea() rejects the camera positions produced by the
 	// IXRAY player controller, while TestPass() already validates the door approach.
-	return (state == opening || state == closing || state==opened || state == broken || !joint) && TestPass(foot_pos,dir) && (pcar->GetTrunkBone()!=bone_id) && !non_enterable;//
+	// Test the camera ray as well as the averaged body point: on a high vehicle the
+	// doorway bottom is close to eye height, and the body point can fall under the
+	// door while the crosshair still looks through the opening. The body point stays
+	// for low cars and third-person views.
+	const bool Enterable = state == opening || state == closing || state == opened || state == broken || !joint;
+	return Enterable && (TestPass(pos,dir) || TestPass(foot_pos,dir)) && (pcar->GetTrunkBone()!=bone_id) && !non_enterable;//
 }
 
 void CCar::SDoor::SaveNetState(NET_Packet& P)
