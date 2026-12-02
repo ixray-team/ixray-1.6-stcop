@@ -15,7 +15,11 @@ collide::rq_result GetPickResult(Fvector pos, Fvector dir, float range, CObject*
 #include "ExtendedGeom.h"
 #include "MathUtilsOde.h"
 
-BOOL rs_car_wheel_friction_direction = false;
+// Debug: false keeps the legacy friction direction (car forward, with the old
+// AWD-in-gear wheel exception). True uses the wheel rolling direction for every
+// wheel. Exposed through the console in non-release builds only; release keeps
+// the legacy direction.
+bool rs_car_wheel_friction_direction = false;
 
 // A wheel with zero health keeps its suspension but loses half of its grip.
 constexpr float BrokenWheelGripFactor = 0.5f;
@@ -63,9 +67,39 @@ IC void CCar::SWheel::applywheelCollisionParams(const dxGeomUserData *ud,bool& d
 		//if(cp.pwheel->drive_wheel)
 			sp.mode |= dContactFDir1 | dContactMu2;
 		//else
-		Fvector fdir;
-		if (rs_car_wheel_friction_direction || (cp.pwheel->car->b_awd && cp.pwheel->car->e_state_drive == drive))
+		// The contact normal is needed both for the physically correct wheel
+		// direction and for projecting the legacy directions onto the plane.
+		Fvector contact_normal = cast_fv(c.geom.normal);
+		const bool ContactNormalValid = safe_normalize(contact_normal);
+
+		Fvector fdir{};
+		if (rs_car_wheel_friction_direction)
 		{
+			// The longitudinal axis of the contact patch is the intersection of
+			// the wheel plane and the contact plane. It follows steering, camber
+			// and the surface slope.
+			bool ValidWheelDirection = false;
+			if (ContactNormalValid)
+			{
+				fdir.crossproduct(contact_normal, cp.pwheel->joint->PSecond_element()->XFORM().k);
+				ValidWheelDirection = safe_normalize(fdir);
+			}
+
+			if (!ValidWheelDirection)
+			{
+				// Degenerate geometry: keep the wheel direction from the legacy
+				// AWD path, then fall back to the car forward axis.
+				Fvector wheel_bind_i;
+				cp.pwheel->car->XFORM().transform_dir(wheel_bind_i, cp.pwheel->car->bones_bind_forms[cp.pwheel->bone_id].i);
+				fdir.crossproduct(cp.pwheel->joint->PSecond_element()->XFORM().k, wheel_bind_i);
+				if (!safe_normalize(fdir))
+					fdir.set(cp.pwheel->car->XFORM().k);
+			}
+		}
+		else if (cp.pwheel->car->b_awd && cp.pwheel->car->e_state_drive == drive)
+		{
+			// Legacy AWD-in-gear mode. Keep the old calculation exactly so
+			// rs_car_wheel_friction_direction 0 remains the reference.
 			// Only the wheel bind X axis is needed here. Transform it directly
 			// instead of building a full bind-world matrix for every contact.
 			Fvector wheel_bind_i;
@@ -77,12 +111,11 @@ IC void CCar::SWheel::applywheelCollisionParams(const dxGeomUserData *ud,bool& d
 			fdir.set(cp.pwheel->car->XFORM().k);
 		}
 
-		// ODE expects fdir1 to be a unit tangent to the contact plane. The car
-		// forward/right axes are not tangent on slopes; using them as-is makes
-		// the friction rows degenerate and can trigger an LCP solver warning on
-		// the first wheel contact after a car is spawned.
-		Fvector contact_normal = cast_fv(c.geom.normal);
-		if (safe_normalize(contact_normal))
+		// ODE expects fdir1 to be a unit tangent to the contact plane. The legacy
+		// car/wheel axes are not tangent on slopes; using them as-is makes the
+		// friction rows degenerate and can trigger an LCP solver warning on the
+		// first wheel contact after a car is spawned.
+		if (ContactNormalValid)
 		{
 			fdir.mad(contact_normal, -contact_normal.dotproduct(fdir));
 			if (!safe_normalize(fdir))
