@@ -178,7 +178,23 @@ bool UIInvUpgradeInfo::init_upgrade(Upgrade_type* upgr, CInventoryItem* inv_item
 			default:
 				if (!FreeUpgrade)
 				{
-					xr_strconcat(str_res, g_pStringTable->translate("st_upgr_disable").c_str(), ":\\n", m_upgrade->get_prerequisites());
+					const char* Prerequisites = m_upgrade->get_prerequisites();
+					const xr_string_view Hint = Prerequisites ? Prerequisites : "";
+					const auto Refusal = g_pStringTable->translate("st_upgr_cant_do");
+
+					// Lua prerequisite callbacks can report a refusal as a localized bullet.
+					xr_string RefusalLine = "\\n - ";
+					RefusalLine += Refusal.c_str();
+					const auto Offset = Hint.find(RefusalLine.c_str());
+					if (Hint == Refusal.c_str() ||
+						(Offset != xr_string_view::npos && (Offset + RefusalLine.size() == Hint.size() ||
+							Hint.substr(Offset + RefusalLine.size()).starts_with("\\n"))))
+					{
+						set_result_string("st_upgr_cant_do");
+						break;
+					}
+
+					xr_strconcat(str_res, g_pStringTable->translate("st_upgr_disable").c_str(), ":\\n", Hint.data());
 				}
 
 				if (upg_res == inventory::upgrade::result_e_parents)
