@@ -176,73 +176,12 @@ void CCar::OnKeyboardPress(int cmd)
 			if (GetWeaponActive() && GetWeaponActive()->GetCurrGun())
 				GetWeaponActive()->GetCurrGun()->OnNextFireMode();
 		}break;
-		case kWPN_1:
-			if (m_car_weapons.size()>=1) 
-			{
-				auto CWPB = m_car_weapons.begin();
-				for(;CWPB!=m_car_weapons.end();++CWPB)
-					if((*CWPB)->IsActive() && (*CWPB) != m_car_weapons[0])
-						(*CWPB)->Action(CCarTurret::eWpnActivate, 0);
-
-				m_car_weapons[0]->Action(CCarTurret::eWpnActivate, !m_car_weapons[0]->IsActive());
-				if(!m_car_weapons[0]->CombinedInput())
-					ReleaseInput();
-			}break;
-		case kWPN_2:
-			if (m_car_weapons.size()>=2) 
-			{
-				auto CWPB = m_car_weapons.begin();
-				for(;CWPB!=m_car_weapons.end();++CWPB)
-					if((*CWPB)->IsActive() && (*CWPB) != m_car_weapons[1])
-						(*CWPB)->Action(CCarTurret::eWpnActivate, 0);
-				m_car_weapons[1]->Action(CCarTurret::eWpnActivate, !m_car_weapons[1]->IsActive());
-				if(!m_car_weapons[1]->CombinedInput())
-					ReleaseInput();
-			}break;
-		case kWPN_3:
-			if (m_car_weapons.size()>=3) 
-			{
-				auto CWPB = m_car_weapons.begin();
-				for(;CWPB!=m_car_weapons.end();++CWPB)
-					if((*CWPB)->IsActive() && (*CWPB) != m_car_weapons[2])
-						(*CWPB)->Action(CCarTurret::eWpnActivate, 0);
-				m_car_weapons[2]->Action(CCarTurret::eWpnActivate, !m_car_weapons[2]->IsActive());
-				if(!m_car_weapons[2]->CombinedInput())
-					ReleaseInput();
-			}break;
-		case kWPN_4:
-			if (m_car_weapons.size()>=4) 
-			{
-				auto CWPB = m_car_weapons.begin();
-				for(;CWPB!=m_car_weapons.end();++CWPB)
-					if((*CWPB)->IsActive() && (*CWPB) != m_car_weapons[3])
-						(*CWPB)->Action(CCarTurret::eWpnActivate, 0);
-				m_car_weapons[3]->Action(CCarTurret::eWpnActivate, !m_car_weapons[3]->IsActive());
-				if(!m_car_weapons[3]->CombinedInput())
-					ReleaseInput();
-			}break;
-		case kWPN_5:
-			if (m_car_weapons.size()>=5) 
-			{
-				auto CWPB = m_car_weapons.begin();
-				for(;CWPB!=m_car_weapons.end();++CWPB)
-					if((*CWPB)->IsActive() && (*CWPB) != m_car_weapons[4])
-						(*CWPB)->Action(CCarTurret::eWpnActivate, 0);
-				m_car_weapons[4]->Action(CCarTurret::eWpnActivate, !m_car_weapons[4]->IsActive());
-				if(!m_car_weapons[4]->CombinedInput())
-					ReleaseInput();
-			}break;
-		case kWPN_6:
-			if (m_car_weapons.size()>=6) 
-			{
-				auto CWPB = m_car_weapons.begin();
-				for(;CWPB!=m_car_weapons.end();++CWPB)
-					if((*CWPB)->IsActive() && (*CWPB) != m_car_weapons[5])
-						(*CWPB)->Action(CCarTurret::eWpnActivate, 0);
-				m_car_weapons[5]->Action(CCarTurret::eWpnActivate, !m_car_weapons[5]->IsActive());
-				if(!m_car_weapons[5]->CombinedInput())
-					ReleaseInput();
-			}break;
+		case kWPN_1:	SelectTurret(0);	break;
+		case kWPN_2:	SelectTurret(1);	break;
+		case kWPN_3:	SelectTurret(2);	break;
+		case kWPN_4:	SelectTurret(3);	break;
+		case kWPN_5:	SelectTurret(4);	break;
+		case kWPN_6:	SelectTurret(5);	break;
 		case kWPN_FIRE:
 			{
 				auto CWPB = m_car_weapons.begin();
@@ -519,7 +458,7 @@ void	CCar::OnKeyboardHold(int cmd)
 	}
 }
 
-void CCar::ReleaseInput()
+void CCar::ReleaseInput(bool ReleaseHandbrake)
 {
 	if (!IsMyCar() && !g_dedicated_server) return;
 	b_auto_transmission_stop = false;
@@ -530,8 +469,56 @@ void CCar::ReleaseInput()
 	ReleaseLeft();				
 	ReleaseRight();
 	m_car_sound->Horn(false);
-	ReleaseBreaks();
+	if (ReleaseHandbrake)
+		ReleaseBreaks();
 	UpdateSteerAnimation();
+}
+
+void CCar::SelectTurret(int Index)
+{
+	if (Index < 0 || Index >= int(m_car_weapons.size()))
+		return;
+
+	bool WasOnTurret = false;
+	for (CCarTurret* CWPB : m_car_weapons)
+	{
+		if (CWPB->IsActive())
+			WasOnTurret = true;
+	}
+
+	for (CCarTurret* CWPB : m_car_weapons)
+	{
+		if (CWPB != m_car_weapons[Index] && CWPB->IsActive())
+			CWPB->Action(CCarTurret::eWpnActivate, 0);
+	}
+
+	CCarTurret* Selected = m_car_weapons[Index];
+	Selected->Action(CCarTurret::eWpnActivate, !Selected->IsActive());
+
+	if (!Selected->CombinedInput())
+		ReleaseInput(false);
+
+	bool IsOnTurret = false;
+	for (CCarTurret* CWPB : m_car_weapons)
+	{
+		if (CWPB->IsActive())
+			IsOnTurret = true;
+	}
+
+	// Mirror leaving the car: going from the driver seat to a turret puts the
+	// car on the handbrake unless sprint is held. Returning to the driver seat
+	// releases it; switching between turrets keeps the current brake state.
+	if (!WasOnTurret && IsOnTurret)
+	{
+		if (IsSprintHeld())
+			ReleaseBreaks();
+		else
+			PressBreaks();
+	}
+	else if (WasOnTurret && !IsOnTurret)
+	{
+		ReleaseBreaks();
+	}
 }
 
 bool CCar::bfAssignMovement(CScriptEntityAction *tpEntityAction)

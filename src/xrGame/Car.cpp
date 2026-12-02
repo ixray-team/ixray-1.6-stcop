@@ -3651,14 +3651,22 @@ void CCar::RecalculateExitPosition()
 	door->second.GetExitPosition(m_exit_position);
 }
 
+bool CCar::IsSprintHeld() const
+{
+	if (!pInput)
+		return false;
+
+	return
+		Level().IR_GetKeyState(SDL_SCANCODE_LSHIFT) ||
+		Level().IR_GetKeyState(SDL_SCANCODE_RSHIFT) ||
+		(pInput->GetControllerMode() && pInput->iGetAsyncGamepadKeyState(get_action_dik(kSPRINT_TOGGLE)));
+}
+
 void CCar::detach_Actor()
 {
 	if(!Owner()) return;
 
-	const bool SprintHeld =
-		Level().IR_GetKeyState(SDL_SCANCODE_LSHIFT) ||
-		Level().IR_GetKeyState(SDL_SCANCODE_RSHIFT) ||
-		(pInput->GetControllerMode() && pInput->iGetAsyncGamepadKeyState(get_action_dik(kSPRINT_TOGGLE)));
+	const bool SprintHeld = IsSprintHeld();
 
 	// The actor can be detached without a prior CCar::Exit() call (death,
 	// forced exit, vehicle destruction). Recompute the point from the current

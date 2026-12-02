@@ -1563,6 +1563,7 @@ public:
 	void					ZoomCamera					(int cmd, float free_step);
 	void					detach_Actor				();
 	void					RecalculateExitPosition		();
+	bool					IsSprintHeld				() const;
 	bool					attach_Actor				(CGameObject* actor);
 	void					TeleportCarAndDriver		(const Fvector& position);
 	bool					is_Door						(u16 id,xr_map<u16,SDoor>::iterator& i);
@@ -1655,7 +1656,8 @@ public:
 	virtual void			OnKeyboardPress				(int dik);
 	virtual void			OnKeyboardRelease			(int dik);
 	virtual void			OnKeyboardHold				(int dik);
-	void					ReleaseInput				();
+	void					ReleaseInput				(bool ReleaseHandbrake = true);
+	void					SelectTurret				(int Index);
 	virtual void			vfProcessInputKey			(int iCommand, bool bPressed);
 	virtual void			OnEvent						( NET_Packet& P, u16 type);
 	virtual void			OnAfterExplosion			();
