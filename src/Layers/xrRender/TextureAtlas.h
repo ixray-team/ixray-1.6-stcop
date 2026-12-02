@@ -95,6 +95,10 @@ public:
 	FactoryPtr<IUIShader>* getShader(void) const;
 	void createShader();
 
+#ifdef USE_DX11
+	static void FlushPendingUploads();
+#endif
+
 private:
 	element_lookupid_type findNearestSpatialIndex(float w, float h) const;
 	void addRegion(u32 x, u32 y, u32 w, u32 h, const void* pData, u32 pitch);

@@ -221,7 +221,6 @@ void CRenderDevice::on_idle		()
 		CalculateTransforms();
 	}
 
-	// HUD updates can upload UI textures through the immediate render context.
 	if (g_hud != nullptr)
 	{
 		PROF_EVENT("HUD UI update");

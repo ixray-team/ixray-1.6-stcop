@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
+#include <cstring>
 
 #include "../../xrCore/_math.h"
 
@@ -413,9 +414,25 @@ void CTextureAtlas::addRegion(u32 x, u32 y, u32 w, u32 h, const void* pData, u32
 	box.bottom = y + h;
 	box.back = 1;
 
+#ifdef USE_DX11
+	DEV->GetSVGStorage()->QueueAtlasUpload(m_p_texture, sub, box);
+#else
 	m_p_texture->pSurface->UpdateData(0, 0, &sub, box);
+#endif
 }
 
+#ifdef USE_DX11
+void CTextureAtlas::FlushPendingUploads()
+{
+	if (auto* Resources = DEV)
+	{
+		if (auto* Storage = Resources->GetSVGStorage())
+		{
+			Storage->FlushAtlasUploads();
+		}
+	}
+}
+#endif
 
 void* CTextureAtlas::getResource()
 {
@@ -714,6 +731,10 @@ void CSVGStorage::init()
 
 void CSVGStorage::uninit()
 {
+#ifdef USE_DX11
+	AtlasUploads.clear();
+	HasPendingUploads.store(false, std::memory_order_relaxed);
+#endif
 	m_docLruSlots.clear();
 	m_readBuffer.clear();
 	m_frameShaderUvCache.clear();
@@ -829,8 +850,60 @@ Frect CSVGStorage::get_uv(const std::string_view& subpath, float requested_width
 
 void CSVGStorage::BeginRasterFrameCache()
 {
+#ifdef USE_DX11
+	FlushAtlasUploads();
+#endif
+	xrCriticalSectionGuard Guard(AtlasLock);
 	m_frameShaderUvCache.clear();
 }
+
+#ifdef USE_DX11
+void CSVGStorage::QueueAtlasUpload(const ref_texture& Texture, const RHISubResource& Data, const RHIBox& Box)
+{
+	// Raster data may come from the game thread and is only valid for this call.
+	const u32 RowBytes = Data.Width * 4;
+	AtlasUpload Upload{Texture, Box, {}};
+	Upload.Pixels.resize(static_cast<size_t>(RowBytes) * Data.Height);
+	const auto* Source = static_cast<const u8*>(Data.Data);
+	for (u32 Row = 0; Row < Data.Height; ++Row)
+	{
+		std::memcpy(Upload.Pixels.data() + static_cast<size_t>(Row) * RowBytes,
+			Source + static_cast<size_t>(Row) * Data.RowPitch, RowBytes);
+	}
+
+	xrCriticalSectionGuard Guard(UploadLock);
+	AtlasUploads.push_back(std::move(Upload));
+	HasPendingUploads.store(true, std::memory_order_release);
+}
+
+void CSVGStorage::FlushAtlasUploads()
+{
+	if (!HasPendingUploads.load(std::memory_order_acquire))
+	{
+		return;
+	}
+
+	xr_vector<AtlasUpload> Uploads;
+	{
+		xrCriticalSectionGuard Guard(UploadLock);
+		Uploads.swap(AtlasUploads);
+		HasPendingUploads.store(false, std::memory_order_relaxed);
+	}
+
+	// Only the render thread may upload through the immediate context.
+	for (const auto& Upload : Uploads)
+	{
+		RHISubResource Data{};
+		Data.Data = Upload.Pixels.data();
+		Data.Width = Upload.Box.right - Upload.Box.left;
+		Data.Height = Upload.Box.bottom - Upload.Box.top;
+		Data.Depth = 1;
+		Data.RowPitch = Data.Width * 4;
+		Data.TextureFormat = ERHI_FORMAT::R8G8B8A8_UNORM;
+		Upload.Texture->pSurface->UpdateData(0, 0, &Data, Upload.Box);
+	}
+}
+#endif
 
 void CSVGStorage::SetRasterUserScale(float scale)
 {
@@ -859,11 +932,13 @@ void CSVGStorage::PrecacheSVGList(const xr_vector<xr_string>& paths, float width
 
 void CSVGStorage::InvalidateAllSvgDocuments()
 {
+	xrCriticalSectionGuard Guard(AtlasLock);
 	m_docLruSlots.clear();
 }
 
 void CSVGStorage::ReloadSVG(std::string_view subpath)
 {
+	xrCriticalSectionGuard Guard(AtlasLock);
 	EraseDocumentLruByPathKey(MakeSubpathKey(subpath));
 }
 
@@ -1182,6 +1257,7 @@ void CSVGStorage::DebugResetSvgMetrics()
 
 void CSVGStorage::ResolveSvgRasterDraw(const std::string_view& filesystemSubpath, float requestedWidth, float requestedHeight, SVGTintRGBA tint, const FactoryPtr<IUIShader>** outShader, Frect* outUv)
 {
+	xrCriticalSectionGuard Guard(AtlasLock);
 	R_ASSERT(outShader && outUv);
 	*outShader = nullptr;
 	*outUv = Frect();
