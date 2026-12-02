@@ -43,12 +43,32 @@ void CHudAnimatorBase::Load()
 
 void CHudAnimatorBase::StopAnimator()
 {
+	const bool WasActive = IsActive();
+	m_bNeedActivated = false;
 	m_bIsPlaying = false;
-	m_manager->Parent()->set_inventory_disabled(false);
-	m_manager->Parent()->set_pda_disabled(false);
-	g_player_hud->delete_animator_item();
+	m_bStopAtEndAnimIsRunning = false;
+	m_current_motion_def = nullptr;
+	m_dwMotionStartTm = 0;
+	m_dwMotionEndTm = 0;
+	m_dwMotionCurrTm = 0;
 
-	m_manager->SetCurrentAnimator(nullptr);
+	if (m_manager->CurrentAnimator() == this)
+	{
+		if (g_player_hud != nullptr)
+		{
+			g_player_hud->delete_animator_item();
+		}
+		m_manager->SetCurrentAnimator(nullptr);
+	}
+	if (m_manager->TargetAnimator() == this)
+	{
+		m_manager->SetTargetAnimator(nullptr);
+	}
+	if (WasActive)
+	{
+		m_manager->Parent()->set_inventory_disabled(false);
+		m_manager->Parent()->set_pda_disabled(false);
+	}
 
 	m_left_callback.clear();
 	m_left2_callback.clear();
@@ -871,11 +891,6 @@ void CHudStateAnimator::StopAnimator()
 {
 	m_current_state = eHidden;
 	m_on_animation_end_state = eHidden;
-	m_current_motion_def = nullptr;
-	m_dwMotionStartTm = 0;
-	m_dwMotionEndTm = 0;
-	m_dwMotionCurrTm = 0;
-	m_bStopAtEndAnimIsRunning = false;
 
 	CHudAnimatorBase::StopAnimator();
 }
@@ -917,7 +932,10 @@ CHudAnimatorManager::CHudAnimatorManager(CActor* actor) : m_actor(actor)
 
 CHudAnimatorManager::~CHudAnimatorManager()
 {
+	StopGetAnimator();
+
 	xr_delete(m_item_animator);
+	xr_delete(m_hud_state_animator);
 	xr_delete(m_backpack_animator);
 	xr_delete(m_pda_animator);
 	xr_delete(m_burn_animator);
@@ -987,14 +1005,13 @@ float CHudAnimatorManager::GetHudFov()
 
 void CHudAnimatorManager::StopGetAnimator()
 {
-	if (CurrentAnimator() != nullptr && CurrentAnimator()->IsActive())
+	CHudAnimatorBase* Animators[] = {ItemAnimator(), BackpackAnimator(), HudStateAnimator(), PdaAnimator(), BurnAnimator()};
+	for (CHudAnimatorBase* Animator : Animators)
 	{
-		CurrentAnimator()->StopAnimator();
-	}
-
-	if (TargetAnimator() != nullptr && TargetAnimator()->IsActive())
-	{
-		TargetAnimator()->StopAnimator();
+		if (Animator != nullptr && Animator->IsActive())
+		{
+			Animator->StopAnimator();
+		}
 	}
 }
 

@@ -31,6 +31,7 @@
 #include "CustomOutfit.h"
 #include "ActorHelmet.h"
 #include "Torch.h"
+#include "player_hud.h"
 
 #include "actor_anim_defs.h"
 
@@ -1482,7 +1483,8 @@ namespace
 
 void CActor::RestoreSavedEquipment()
 {
-	if (Level().CurrentControlEntity() != this || inventory().GetActiveSlot() != inventory().GetNextActiveSlot())
+	if (Level().CurrentControlEntity() != this || !g_player_hud->m_need_reload ||
+		inventory().GetActiveSlot() != inventory().GetNextActiveSlot())
 	{
 		return;
 	}

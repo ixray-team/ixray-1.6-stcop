@@ -1485,10 +1485,7 @@ void CActor::Die	(CObject* who)
 		m_DangerSnd.stop		();		
 	}
 
-	if (HudAnimator()->IsAnyAnimatorActive())
-	{
-		HudAnimator()->StopGetAnimator();
-	}
+	HudAnimator()->StopGetAnimator();
 
 	if	(IsGameTypeSingle())
 	{
@@ -1805,11 +1802,6 @@ void CActor::UpdateCL()
 {
 	PROF_EVENT("CActor UpdateCL");
 
-	if (SavedEquipmentFlags != 0)
-	{
-		RestoreSavedEquipment();
-	}
-
 	if (cam_active == eacFirstEye && !psGameFlags.test(rsActorShadow))
 	{
 		PKinematics(Visual())->CalculateBones();
@@ -1909,8 +1901,9 @@ void CActor::UpdateCL()
 		{
 			return Item == nullptr || Item->m_model_combined;
 		};
-		const bool HandsInItemModels = (g_player_hud->attached_item(0) != nullptr || g_player_hud->attached_item(1) != nullptr) &&
-			IsCombinedOrEmpty(g_player_hud->attached_item(0)) && IsCombinedOrEmpty(g_player_hud->attached_item(1));
+		const bool HandsEmpty = g_player_hud->attached_item(0) == nullptr && g_player_hud->attached_item(1) == nullptr;
+		const bool HandsInItemModels = !HandsEmpty && IsCombinedOrEmpty(g_player_hud->attached_item(0)) &&
+			IsCombinedOrEmpty(g_player_hud->attached_item(1));
 
 		if (HandsInItemModels)
 		{
@@ -1925,7 +1918,7 @@ void CActor::UpdateCL()
 				g_player_hud->load_default();
 			}
 		}
-		else if (item != nullptr || dev != nullptr)
+		else if (!HandsEmpty)
 		{
 			if (dev != nullptr)
 			{
@@ -1949,7 +1942,7 @@ void CActor::UpdateCL()
 				}
 			}
 		}
-		else if (g_player_hud->attached_item(0) == nullptr && g_player_hud->attached_item(1) == nullptr)
+		else
 		{
 			g_player_hud->m_need_reload = true;
 			if (g_player_hud->NextHUDSect.size() > 0)
@@ -2002,6 +1995,11 @@ void CActor::UpdateCL()
 	}
 
 	UpdateInventoryOwner(Device.dwTimeDelta);
+
+	if (SavedEquipmentFlags != 0)
+	{
+		RestoreSavedEquipment();
+	}
 	
 	float current_fov = currentFOV();
 
@@ -2183,7 +2181,7 @@ void CActor::UpdateCL()
 		}
 	}
 
-	if (HudAnimator())
+	if (g_Alive() && HudAnimator())
 	{
 		HudAnimator()->Update();
 	}
@@ -3946,7 +3944,7 @@ void CActor::On_SetEntity()
 	CCustomOutfit* pOutfit = GetOutfit();
 	if (!pOutfit)
 	{
-		//g_player_hud->load_default();
+		g_player_hud->NextHUDSect = nullptr;
 		g_player_hud->m_need_reload = false;
 	}
 	else
