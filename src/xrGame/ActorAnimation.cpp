@@ -373,6 +373,10 @@ void CActor::steer_Vehicle(float angle)
 {
 	m_vehicle_steer_angle = angle;
 
+	// On a turret the seat steering cycles must not replace the gunner pose.
+	if (m_gunner_pose)
+		return;
+
 	if (m_vehicle_anim_pause.Paused || m_vehicle_anim_pause.PendingDelay > 0.f)
 	{
 		return;
@@ -404,6 +408,96 @@ void CActor::steer_Vehicle(float angle)
 			ka->PlayCycle(anims.steer_left);
 	}
 }
+
+void CActor::ApplyGunnerPose()
+{
+	IKinematicsAnimated* V = Visual() != nullptr ? Visual()->dcast_PKinematicsAnimated() : nullptr;
+	if (V == nullptr)
+	{
+		return;
+	}
+
+	m_current_legs.invalidate();
+	m_current_torso.invalidate();
+	m_current_head.invalidate();
+	m_current_legs_blend = nullptr;
+	m_current_torso_blend = nullptr;
+	m_current_jump_blend = nullptr;
+
+	// Always build the standing pose first. The turret cycles listed in
+	// driver_anim are overlays: a torso-only cycle replaces just the torso
+	// layer and keeps the standing legs and head, so the gunner stands instead
+	// of keeping the driver seat pose.
+	if (m_anims != nullptr)
+	{
+		// Play each layer only when the loaded animation set provides it; a
+		// custom actor visual may lack one of the partial cycles.
+		if (m_anims->m_normal.legs_idle.valid())
+			V->PlayCycle(m_anims->m_normal.legs_idle, false);
+		if (m_anims->m_normal.m_torso_idle.valid())
+			V->PlayCycle(m_anims->m_normal.m_torso_idle, false);
+		if (m_anims->m_normal.m_head_idle.valid())
+			V->PlayCycle(m_anims->m_normal.m_head_idle, false);
+	}
+
+	if (m_gunner_anim.size() == 0)
+	{
+		return;
+	}
+
+	// driver_anim is a comma-separated list of cycles. Every cycle closes only
+	// its own bone partition, so legs, torso and head can be listed together in
+	// any order; a full-body cycle replaces all previously played layers.
+	const xr_vector<xr_string> CustomAnims = xr_string(m_gunner_anim.c_str()).Split(',');
+	for (const xr_string& Entry : CustomAnims)
+	{
+		const xr_string Name = Entry.Trim();
+		if (Name.empty())
+		{
+			continue;
+		}
+
+		const MotionID Custom = V->ID_Cycle_Safe(Name.c_str());
+		if (Custom.valid())
+		{
+			V->PlayCycle(Custom, false);
+		}
+	}
+}
+
+void CActor::EnterGunnerPose(LPCSTR AnimName)
+{
+	if (m_gunner_pose)
+	{
+		return;
+	}
+
+	m_gunner_pose = true;
+	m_gunner_anim = AnimName != nullptr ? AnimName : "";
+	ApplyGunnerPose();
+}
+
+void CActor::LeaveGunnerPose()
+{
+	if (!m_gunner_pose)
+	{
+		return;
+	}
+
+	m_gunner_pose = false;
+	m_gunner_anim = "";
+
+	// Restore the seat idles while the actor is still attached; on detach the
+	// normal standing pose takes over right after this call.
+	CCar* Car = m_holder != nullptr ? m_holder->cast_car() : nullptr;
+	IKinematicsAnimated* V = Visual() != nullptr ? Visual()->dcast_PKinematicsAnimated() : nullptr;
+	if (Car != nullptr && V != nullptr && m_vehicle_anims != nullptr)
+	{
+		SVehicleAnimCollection& Anims = m_vehicle_anims->GetCollection(Car->DriverAnimationType(), Car->UseOldDriverAnimations());
+		Anims.PlayIdles(V, false);
+	}
+}
+
 
 void legs_play_callback(CBlend* blend)
 {

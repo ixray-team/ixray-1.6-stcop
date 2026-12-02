@@ -110,6 +110,54 @@ CCarTurret::CCarTurret(CCar* pcar, LPCSTR definition)
 		m_cam_dir_rel = pSettings->r_fvector3(CarSection, "cam_dir_rel");
 	}
 
+	// The driver model is placed on the turret only when driver_place_bone is
+	// configured. driver_position/driver_direction are applied in the bone
+	// space, driver_anim selects a custom cycle (empty means the standard
+	// standing pose).
+	m_driver_place_bone = BI_NONE;
+	if (pUserData->line_exist(definition, "driver_place_bone"))
+	{
+		const str_c BoneName = pUserData->r_string(definition, "driver_place_bone");
+		if (BoneName != nullptr)
+			m_driver_place_bone = K->LL_BoneID(BoneName);
+	}
+	else if (pSettings->line_exist(CarSection, "driver_place_bone"))
+	{
+		const str_c BoneName = pSettings->r_string(CarSection, "driver_place_bone");
+		if (BoneName != nullptr)
+			m_driver_place_bone = K->LL_BoneID(BoneName);
+	}
+
+	m_driver_position.set(0.0f, 0.0f, 0.0f);
+	if (pUserData->line_exist(definition, "driver_position"))
+	{
+		m_driver_position = pUserData->r_fvector3(definition, "driver_position");
+	}
+	else if (pSettings->line_exist(CarSection, "driver_position"))
+	{
+		m_driver_position = pSettings->r_fvector3(CarSection, "driver_position");
+	}
+
+	m_driver_direction.set(0.0f, 0.0f, 0.0f);
+	if (pUserData->line_exist(definition, "driver_direction"))
+	{
+		m_driver_direction = pUserData->r_fvector3(definition, "driver_direction");
+	}
+	else if (pSettings->line_exist(CarSection, "driver_direction"))
+	{
+		m_driver_direction = pSettings->r_fvector3(CarSection, "driver_direction");
+	}
+
+	m_driver_anim = "";
+	if (pUserData->line_exist(definition, "driver_anim"))
+	{
+		m_driver_anim = pUserData->r_string(definition, "driver_anim");
+	}
+	else if (pSettings->line_exist(CarSection, "driver_anim"))
+	{
+		m_driver_anim = pSettings->r_string(CarSection, "driver_anim");
+	}
+
 	const u16 GunSlots = pUserData->read_if_exists<u16>(definition, "guns_size", 100);
 	for (u16 i = 0; i < GunSlots; ++i)
 	{
@@ -323,6 +371,36 @@ void CCarTurret::cam_Update(float fov)
 		m_pcar->OwnerActor()->Cameras().UpdateFromCamera(camera);
 		m_pcar->OwnerActor()->Cameras().ApplyDevice(Device.fViewportNear);
 	}
+}
+
+void CCarTurret::UpdateDriverPlace(CActor* Driver)
+{
+	if (Driver == nullptr || m_driver_place_bone == BI_NONE)
+		return;
+
+	IKinematics* K = PKinematics(m_pcar->Visual());
+	if (K == nullptr)
+		return;
+
+	// The bone must contain this frame's turret rotation. Invalidate the
+	// cached skeleton time and run a full pass so the turret bone callbacks
+	// (or the physics-driven transforms on a physical turret) are applied
+	// before the anchor is read. Bone_GetAnimPos copies the bone instance and
+	// keeps the pre-calculation translation, which lags one frame for a bone
+	// that is offset from the yaw axis, so read the fresh transform instead.
+	K->CalculateBones_Invalidate();
+	K->CalculateBones(TRUE);
+
+	const Fmatrix& BoneXform = K->LL_GetTransform(m_driver_place_bone);
+
+	Fmatrix Tune;
+	Tune.setXYZ(deg2rad(m_driver_direction.x), deg2rad(m_driver_direction.y), deg2rad(m_driver_direction.z));
+	Tune.c.set(m_driver_position);
+
+	Fmatrix Seat;
+	Seat.mul_43(BoneXform, Tune);
+
+	Driver->XFORM().mul_43(m_pcar->XFORM(), Seat);
 }
 
 void CCarTurret::OnMouseMove(int dx, int dy)

@@ -4,6 +4,8 @@
 #include "Car.h"
 #include "WeaponAmmo.h"
 
+class CActor;
+
 XREFLECT(LuaEnum, Self="CCar", Name="wpn_action")
 enum ECarWeaponAction
 {
@@ -139,6 +141,9 @@ public:
 			void			UpdateCL			();
 			void			Render_internal		();
 			void			cam_Update			(float fov);
+			void			UpdateDriverPlace	(CActor* Driver);
+			bool			HasDriverPlace		() const { return m_driver_place_bone != BI_NONE; }
+			LPCSTR			DriverAnimation		() const { return m_driver_anim.c_str(); }
 			void			WakePhysics			();
 			void			ParkPhysics			();
 			void			PhDataUpdate		();
@@ -177,6 +182,11 @@ private:
 	u32						mouse_moving_time;
 
 	u16						m_rotate_x_bone, m_rotate_y_bone, m_cam_bone;
+	// Optional driver place on the turret. When the bone is absent the
+	// turret does not move the driver model.
+	u16						m_driver_place_bone;
+	Fvector					m_driver_position, m_driver_direction;
+	shared_str				m_driver_anim;
 	float					m_tgt_x_rot, m_tgt_y_rot, m_cur_x_rot, m_cur_y_rot, m_bind_x_rot, m_bind_y_rot;
 	Fvector					m_cam_pos_rel, m_cam_dir_rel;
 	Fmatrix					m_saved_x_xform, m_saved_y_xform;

@@ -565,6 +565,34 @@ void CCar::Serialize(ISaveObject& Object)
 			}
 		}
 
+		BEGIN_CHUNK(Object, "CCar::driver_state")
+		{
+			// Keep the camera view across save/load. Zoom and the per-camera
+			// angles are not persisted: only the selected view is restored.
+			// An occupied car uses its live view; a parked car keeps the view
+			// remembered from the last exit.
+			u8 CameraView = u8(Owner() != nullptr && active_camera != nullptr ? active_camera->tag : saved_camera);
+			u16 ActiveTurretIndex = u16(-1);
+			for (size_t Index = 0; Index < m_car_weapons.size(); ++Index)
+			{
+				if (m_car_weapons[Index] != nullptr && m_car_weapons[Index]->IsActive())
+				{
+					ActiveTurretIndex = u16(Index);
+					break;
+				}
+			}
+
+			Object << CameraView << ActiveTurretIndex;
+
+			if (!Object.IsSave())
+			{
+				if (CameraView < EctMaxCam)
+					saved_camera = ECarCamType(CameraView);
+				m_pending_turret_index = ActiveTurretIndex;
+				m_pending_camera_view = true;
+			}
+		}
+
 		BEGIN_CHUNK(Object, "CCar::explosion_state")
 		{
 			const bool ExplosionPending = m_zero_health_explosion_timer && CDelayedActionFuse::isActive();
@@ -2113,7 +2141,7 @@ void CCar::DestroyDriverHands()
 void CCar::UpdateDriverHands()
 {
 	CActor* Driver = OwnerActor();
-	if (Driver == nullptr || !Driver->IsMyCamera() || !HUDView())
+	if (Driver == nullptr || !Driver->IsMyCamera() || !HUDView() || IsGunnerActive())
 	{
 		DriverHands.Hide();
 		return;
@@ -2143,10 +2171,76 @@ void CCar::UpdateDriverHands()
 
 void CCar::RenderDriverHands()
 {
-	if (OwnerActor() == nullptr || !OwnerActor()->IsMyCamera() || !HUDView())
+	if (OwnerActor() == nullptr || !OwnerActor()->IsMyCamera() || !HUDView() || IsGunnerActive())
 		return;
 
 	DriverHands.Render();
+}
+
+CCarTurret* CCar::FindActiveGunner()
+{
+	for (CCarTurret* Turret : m_car_weapons)
+	{
+		if (Turret != nullptr && Turret->IsActive() && Turret->HasDriverPlace())
+			return Turret;
+	}
+	return nullptr;
+}
+
+void CCar::ApplyPendingTurret()
+{
+	if (m_pending_turret_index == u16(-1))
+		return;
+
+	// Keep the pending index until the driver is actually attached, otherwise
+	// a load that happens before the holder callback would lose it.
+	if (OwnerActor() == nullptr)
+		return;
+
+	const u16 Index = m_pending_turret_index;
+	m_pending_turret_index = u16(-1);
+
+	// The turret active flag is runtime-only, so the saved turret is restored
+	// here, once the driver is attached to this car.
+	if (Index >= m_car_weapons.size())
+		return;
+
+	CCarTurret* Turret = m_car_weapons[Index];
+	if (Turret != nullptr)
+		Turret->Action(CCarTurret::eWpnActivate, 1);
+}
+
+void CCar::UpdateGunnerState()
+{
+	CActor* Driver = OwnerActor();
+	ApplyPendingTurret();
+	CCarTurret* NewGunner = Driver != nullptr ? FindActiveGunner() : nullptr;
+
+	if (NewGunner == m_gunner_turret)
+		return;
+
+	if (m_gunner_turret != nullptr && Driver != nullptr)
+		Driver->LeaveGunnerPose();
+
+	const bool LeftTurret = m_gunner_turret != nullptr;
+	m_gunner_turret = NewGunner;
+
+	// The model followed the turret while it was a gunner. Put it back on the
+	// driver seat as soon as the turret is released.
+	if (LeftTurret && Driver != nullptr)
+		Driver->XFORM().mul_43(XFORM(), m_sits_transforms);
+
+	// The steering state belongs to the seat. A turret starts from a neutral
+	// state so a stale turn cycle cannot replace the gunner pose.
+	m_steer_anim_state = 0;
+
+	if (m_gunner_turret != nullptr && Driver != nullptr)
+		Driver->EnterGunnerPose(m_gunner_turret->DriverAnimation());
+
+	// A first-person gunner is hidden completely: the standing body would sit
+	// inside the turret. Third-person views always show it.
+	if (Owner() != nullptr)
+		ApplyDriverModelVisibilityNow(HasFirstCam());
 }
 
 void CCar::UpdateEx			(float fov) 
@@ -2155,14 +2249,24 @@ void CCar::UpdateEx			(float fov)
 	DbgUbdateCl();
 	#endif
 
+	UpdateGunnerState();
+	if (m_pending_camera_view && Owner() != nullptr)
+	{
+		m_pending_camera_view = false;
+		OnCameraChange(saved_camera);
+	}
+
 	VisualUpdate(fov);
-	UpdateSteerAnimation();
+	if (!IsGunnerActive())
+		UpdateSteerAnimation();
 	UpdateDriverHands();
 	for (CCarTurret* CWPB : m_car_weapons)
 	{
 		CWPB->UpdateCL();
 		if(CWPB->IsActive() && OwnerActor())
 		{
+			if (CWPB == m_gunner_turret)
+				CWPB->UpdateDriverPlace(OwnerActor());
 			if(active_camera->tag == EctFirstCam && CWPB->CameraEnabled() && OwnerActor()->IsMyCamera())
 			{
 				CWPB->cam_Update(fov);
@@ -2853,7 +2957,13 @@ void CCar::DrawCarInfo()
 			m_pop_played = false;
 	if(Owner())
 	{
-		Owner()->XFORM().mul_43	(XFORM(),m_sits_transforms);
+		// On a turret the model is placed by CCarTurret::UpdateDriverPlace
+		// during the actor update, and the update order between the car and
+		// the actor is not guaranteed. Writing the seat transform here would
+		// pull the gunner back to the driver seat whenever the car updates
+		// last, so the seat owns the body only outside the gunner state.
+		if (!IsGunnerActive())
+			Owner()->XFORM().mul_43	(XFORM(),m_sits_transforms);
 
 		if(CurrentGameUI())//car panel ui
 		{	
@@ -3674,6 +3784,11 @@ void CCar::detach_Actor()
 	// to the world origin.
 	RecalculateExitPosition();
 
+	if (CActor* Driver = OwnerActor())
+		Driver->LeaveGunnerPose();
+	m_gunner_turret = nullptr;
+	m_pending_turret_index = u16(-1);
+
 	ApplyDriverModelVisibility(false);
 	DestroyDriverHands();
 	ResetCabinSound();
@@ -3713,6 +3828,7 @@ bool CCar::attach_Actor(CGameObject* actor)
 	m_exit_door_bone = BI_NONE;
 	m_dwAttachTime = Device.dwTimeGlobal;
 	m_steer_anim_state = 0;
+	m_gunner_turret = nullptr;
 	if(CPHDestroyable::Destroyed()) return false;
 	CHolderCustom::attach_Actor(actor);
 	Owner()->setVisible(0);
@@ -3722,6 +3838,7 @@ bool CCar::attach_Actor(CGameObject* actor)
 	m_driver_visibility_first_person_applied = false;
 	actor->XFORM().mul_43	(XFORM(),m_sits_transforms);
 	OnCameraChange(saved_camera);
+	m_pending_camera_view = false;
 	PPhysicsShell()->Enable();
 	PPhysicsShell()->add_ObjectContactCallback(ActorObstacleCallback);
 	processing_activate();

@@ -174,7 +174,11 @@ void CCar::ApplyDriverModelVisibilityNow(bool FirstPerson)
 
 	m_driver_visibility_first_person_applied = FirstPerson;
 
-	const bool HideWholeModel = FirstPerson && m_hide_driver_first_person;
+	// Use the stored gunner state instead of searching the turrets again: it
+	// only describes the driver of this car, while a script can activate a
+	// turret on another (remote or unmanned) vehicle.
+	const bool Gunner = IsGunnerActive();
+	const bool HideWholeModel = FirstPerson && (m_hide_driver_first_person || Gunner);
 	Owner()->setVisible(!HideWholeModel);
 
 	if (Driver == nullptr)
@@ -182,16 +186,19 @@ void CCar::ApplyDriverModelVisibilityNow(bool FirstPerson)
 
 	// The vehicle can keep the body visible and hide only the parts that the
 	// first-person HUD hands replace.
-	const bool HideBones = FirstPerson && !m_hide_driver_first_person && m_hide_driver_head_arms_first_person;
+	const bool HideBones = !Gunner && FirstPerson && !m_hide_driver_first_person && m_hide_driver_head_arms_first_person;
 	SetDriverBonesVisible(Driver, !HideBones);
 
 	// Keep the first-person body visible but freeze its animation tracks.
-	const bool FreezeAnimations = FirstPerson && !m_hide_driver_first_person && !m_driver_first_person_animations;
+	const bool FreezeAnimations = !Gunner && FirstPerson && !m_hide_driver_first_person && !m_driver_first_person_animations;
 	Driver->SetVehicleAnimationsEnabled(!FreezeAnimations);
 }
 
 void CCar::UpdateDriverBoneHidePositions()
 {
+	if (IsGunnerActive())
+		return;
+
 	if (!HasFirstCam() || m_hide_driver_first_person || !m_hide_driver_head_arms_first_person)
 		return;
 

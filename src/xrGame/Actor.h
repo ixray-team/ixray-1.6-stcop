@@ -478,6 +478,10 @@ private:
 public:
 	void					detach_Vehicle			();
 	void					steer_Vehicle			(float angle);
+	void					EnterGunnerPose			(LPCSTR AnimName);
+	void					LeaveGunnerPose			();
+	void					ApplyGunnerPose			();
+	IC bool					InGunnerPose			() const { return m_gunner_pose; }
 	void					attach_Vehicle			(CHolderCustom* vehicle);
 	void					ReapplyVehicleVisual	();
 	void					SetVehicleAnimationsEnabled(bool Enabled);
@@ -518,6 +522,10 @@ public:
 	SActorVehicleAnims*		m_vehicle_anims;
 	CVehicleAnimPause		m_vehicle_anim_pause;
 	float					m_vehicle_steer_angle = 0.f;
+	// True while the driver model is placed on a turret and plays the gunner
+	// pose instead of the steering idles.
+	bool					m_gunner_pose = false;
+	shared_str				m_gunner_anim;
 
 	CBlend*					m_current_legs_blend;
 	CBlend*					m_current_torso_blend;
