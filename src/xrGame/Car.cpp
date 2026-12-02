@@ -98,6 +98,10 @@ namespace
 	// Prefix for the client-side car runtime state; an old save starts with
 	// the fuel float instead, which cannot collide with this value.
 	constexpr u32 CarRuntimeStateMagic = 0x43415253; // "CARS"
+	// Prefix for the optional camera/turret tail of the client-side state. It
+	// keeps saves made before this tail, and the script binder data that
+	// follows the car state, from being mistaken for camera fields.
+	constexpr u32 CarCameraStateMagic = 0x43414D53; // "CAMS"
 
 	// A small opposite roll does not need the start-assist brake; the engine
 	// can pull through it. 0.5 km/h in m/s.
@@ -509,6 +513,24 @@ void CCar::save(NET_Packet& output_packet)
 	const float ExplosionTime = ExplosionPending ? CDelayedActionFuse::Time() : 0.f;
 	output_packet.w_u8(ExplosionPending ? 1 : 0);
 	save_data(ExplosionTime, output_packet);
+
+	// The legacy client-data packet is the active save path (advanced
+	// serialization is off), so the camera view has to live here as well as
+	// in the CCar::Serialize chunk. Zoom and camera angles are not persisted.
+	const u8 CameraView = u8(Owner() != nullptr && active_camera != nullptr ? active_camera->tag : saved_camera);
+	u8 ActiveTurret = u8(-1);
+	for (size_t Index = 0; Index < m_car_weapons.size() && Index < size_t(u8(-1)); ++Index)
+	{
+		if (m_car_weapons[Index] != nullptr && m_car_weapons[Index]->IsActive())
+		{
+			ActiveTurret = u8(Index);
+			break;
+		}
+	}
+
+	output_packet.w_u32(CarCameraStateMagic);
+	output_packet.w_u8(CameraView);
+	output_packet.w_u8(ActiveTurret);
 }
 
 void CCar::load(IReader& input_packet)
@@ -516,8 +538,9 @@ void CCar::load(IReader& input_packet)
 	inherited::load(input_packet);
 
 	const intptr_t Start = input_packet.tell();
-	if (input_packet.elapsed() >= intptr_t(sizeof(u32)) &&
-		input_packet.r_u32() == CarRuntimeStateMagic)
+	const bool HasRuntimeState = input_packet.elapsed() >= intptr_t(sizeof(u32)) &&
+		input_packet.r_u32() == CarRuntimeStateMagic;
+	if (HasRuntimeState)
 	{
 		m_saved_engine_on = input_packet.r_u8() != 0;
 		m_saved_lights_on = input_packet.r_u8() != 0;
@@ -536,6 +559,36 @@ void CCar::load(IReader& input_packet)
 		m_saved_explosion_pending = input_packet.r_u8() != 0;
 		load_data(m_saved_explosion_time, input_packet);
 		m_has_saved_explosion_state = true;
+	}
+
+	// Camera view and active turret are an optional tail introduced after the
+	// runtime state. The magic keeps older saves, whose following bytes belong
+	// to the script binder, from being read as camera fields. Apply the view
+	// immediately so the attach that follows net_Spawn starts from it.
+	const intptr_t CameraStart = input_packet.tell();
+	if (HasRuntimeState && input_packet.elapsed() >= intptr_t(sizeof(u32) + sizeof(u8) + sizeof(u8)) &&
+		input_packet.r_u32() == CarCameraStateMagic)
+	{
+		const u8 CameraView = input_packet.r_u8();
+		const u8 ActiveTurret = input_packet.r_u8();
+
+		if (CameraView < EctMaxCam)
+		{
+			saved_camera = ECarCamType(CameraView);
+			m_pending_camera_view = true;
+		}
+
+		// Turrets are created later in SpawnInitPhysics, so the index can only
+		// be validated and applied once the driver is attached.
+		if (ActiveTurret != u8(-1))
+		{
+			m_pending_turret_index = ActiveTurret;
+		}
+	}
+	else
+	{
+		// Leave the stream at the script binder data.
+		input_packet.seek(CameraStart);
 	}
 }
 
@@ -2240,7 +2293,13 @@ void CCar::UpdateGunnerState()
 	// A first-person gunner is hidden completely: the standing body would sit
 	// inside the turret. Third-person views always show it.
 	if (Owner() != nullptr)
+	{
 		ApplyDriverModelVisibilityNow(HasFirstCam());
+		// The gunner stands outside the cabin, so the interior filter has to
+		// follow the seat change even when the camera view itself did not
+		// change (e.g. a save restored directly onto the turret).
+		UpdateInteriorSoundFactor(HasFirstCam());
+	}
 }
 
 void CCar::UpdateEx			(float fov) 
