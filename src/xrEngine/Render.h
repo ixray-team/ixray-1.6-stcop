@@ -306,7 +306,7 @@ public:
 	// Main
 	virtual void					Calculate				()											= 0;
 	virtual void					Render					()											= 0;
-	virtual void OnCameraUpdated() {}
+	virtual void OnCameraUpdated(bool FinalView = true) {}
 	virtual void FinishStaticSceneFrame() {}
 	virtual void					RenderUI				(Fcolor* = nullptr)							= 0;
 	

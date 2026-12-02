@@ -561,6 +561,10 @@ void CRender::Render()
 	if (!split_the_scene_to_minimize_wait)
 	{
 		GPU_EVENT(DEFER_PART0_NO_SPLIT);
+		if (StaticCapture)
+		{
+			StaticCapture->DiscardDraw();
+		}
 		// level, DO NOT SPLIT
 		Target->phase_scene_begin				();
 		r_dsgraph_render_hud					();
@@ -576,7 +580,20 @@ void CRender::Render()
 		GPU_EVENT(DEFER_PART0_SPLIT);
 		// level, SPLIT
 		Target->phase_scene_begin				();
-		r_dsgraph_render_graph					(0);
+		const char* FallbackReason = "Camera capture unavailable";
+		if (StaticCapture && StaticCapture->SubmitDraw(*this, FallbackReason))
+		{
+			CScopeTimer Timer(Device.Statistic->RenderDUMP);
+			r_dsgraph_render_dynamic(0, true);
+		}
+		else
+		{
+			PROF_EVENT("Render.GBuffer.Static.Immediate");
+#ifdef IXRAY_PROFILER
+			OPTICK_TAG("Reason", FallbackReason);
+#endif
+			r_dsgraph_render_graph(0);
+		}
 		Target->disable_aniso					();
 	}
 

@@ -527,6 +527,12 @@ static void InsertStatic(dxRender_Visual* pVisual, StaticGraphCapture* Capture)
 		mapNormalTextures::TNode*	Ntex	= Nstate->val.insert(pass.T._get());
 
 		Ntex->val.push_back(MakeNormalItem(SSA, pVisual, Options ? Options->Phase : RI.phase));
+#if RENDER == R_R4
+		if (!Capture && iPriority / 2 == 0)
+		{
+			++RI.OpaqueRevision;
+		}
+#endif
 	}
 }
 

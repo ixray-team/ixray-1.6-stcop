@@ -51,6 +51,40 @@ static void RenderTreeBatches(const mapNormalItems& Items, u32 Slot)
 }
 #endif
 
+void R_dsgraph_structure::RenderStaticItems(const mapNormalItems& Items, [[maybe_unused]] int TreeSlot)
+{
+#if defined(USE_DX11) && RENDER == R_R4
+	if (TreeSlot >= 0 && !RCache.LOD.c_LOD &&
+		!RCache.tree.c_m_xform && !RCache.tree.c_m_xform_v &&
+		!RCache.tree.c_c_scale && !RCache.tree.c_c_bias && !RCache.tree.c_c_sun &&
+		std::all_of(Items.begin(), Items.end(), [](const _NormalItem& Item)
+		{
+			return !Item.geom && (Item.pVisual->Type == MT_TREE_ST || Item.pVisual->Type == MT_TREE_PM);
+		}))
+	{
+		RenderTreeBatches(Items, TreeSlot);
+		return;
+	}
+#endif
+	for (const _NormalItem& Item : Items)
+	{
+		const float Lod = calcLOD(Item.ssa, Item.R);
+#ifdef USE_DX11
+		RCache.LOD.set_LOD(Lod);
+#endif
+		if (Item.geom)
+		{
+			RCache.set_Geometry(Item.geom);
+			RCache.Render(ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST, Item.vBase, 0, Item.vCount, Item.iBase, Item.pCount);
+			RCache.stat.r.s_static.add(Item.vCount);
+		}
+		else
+		{
+			Item.pVisual->Render(Lod);
+		}
+	}
+}
+
 void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear)
 {
 	PROF_EVENT("r_dsgraph_render_graph");
@@ -71,10 +105,12 @@ void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear)
 				mapNormalVS&	vs				= mapNormalPasses[_priority][iPass];
 				for (mapNormalVS::TNode& Nvs : vs)
 				{
-	#ifdef USE_DX11
-#if RENDER == R_R4
+#if defined(USE_DX11) && RENDER == R_R4
 					const int TreeSlot = FTreeVisual::GetInstanceSlot(&Nvs.key->constants);
+#else
+					constexpr int TreeSlot = -1;
 #endif
+	#ifdef USE_DX11
 					RCache.set_VS					(Nvs.key);
 	
 					//	GS setup
@@ -113,41 +149,7 @@ void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear)
 										RImplementation.apply_lmaterial		();
 	
 										mapNormalItems&				items	= Ntex.val;
-#if defined(USE_DX11) && RENDER == R_R4
-										// A later shader stage can still consume per-object constants.
-										if (TreeSlot >= 0 && !RCache.LOD.c_LOD &&
-											!RCache.tree.c_m_xform && !RCache.tree.c_m_xform_v &&
-											!RCache.tree.c_c_scale && !RCache.tree.c_c_bias && !RCache.tree.c_c_sun &&
-											std::all_of(items.begin(), items.end(), [](const _NormalItem& Item)
-											{
-												return !Item.geom && (Item.pVisual->Type == MT_TREE_ST || Item.pVisual->Type == MT_TREE_PM);
-											}))
-										{
-											RenderTreeBatches(items, TreeSlot);
-											if (_clear)
-											{
-												items.clear();
-											}
-											continue;
-										}
-#endif
-										for (_NormalItem& Ni : items)
-										{
-											float LOD = calcLOD(Ni.ssa, Ni.R);
-	#ifdef USE_DX11
-											RCache.LOD.set_LOD(LOD);
-	#endif
-											if (Ni.geom)
-											{
-												RCache.set_Geometry(Ni.geom);
-												RCache.Render(ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST, Ni.vBase, 0, Ni.vCount, Ni.iBase, Ni.pCount);
-												RCache.stat.r.s_static.add(Ni.vCount);
-											}
-											else
-											{
-												Ni.pVisual->Render(LOD);
-											}
-										}
+										RenderStaticItems(items, TreeSlot);
 										if(_clear)items.clear();
 									}if(_clear) tex.clear();
 								}if(_clear) states.clear();
@@ -162,6 +164,11 @@ void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear)
 		}
 	}
 
+	r_dsgraph_render_dynamic(_priority, _clear);
+}
+
+void R_dsgraph_structure::r_dsgraph_render_dynamic(u32 _priority, bool _clear)
+{
 	{
 		// **************************************************** MATRIX
 		// Perform sorting based on ScreenSpaceArea

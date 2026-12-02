@@ -126,9 +126,9 @@ void ShadowSubspaceCapture::FinishFrame()
 	{
 		Passes[Index]->Revision.fetch_add(1, std::memory_order_relaxed);
 	}
-	for (u32 Index = 0; Index < Dispatched; ++Index)
+	if (Dispatched)
 	{
-		Passes[Index]->Ready.wait(false, std::memory_order_acquire);
+		ShadowTasks.wait();
 	}
 	Count = 0;
 	Dispatched = 0;
@@ -139,15 +139,6 @@ void ShadowSubspaceCapture::FinishFrame()
 void ShadowSubspaceCapture::Reset()
 {
 	FinishFrame();
-	if (Worker.joinable())
-	{
-		{
-			xrCriticalSectionGuard Guard(&QueueLock);
-			Queue.push_back(nullptr);
-		}
-		Signal.release();
-		Worker.join();
-	}
 	Passes.clear();
 }
 
@@ -217,68 +208,42 @@ void ShadowSubspaceCapture::Add(CRender& Renderer, IRender_Sector* Sector, const
 
 void ShadowSubspaceCapture::Dispatch()
 {
-	if (Count == Dispatched)
+	while (Dispatched < Count)
+	{
+		Pass* Item = Passes[Dispatched++].get();
+		ShadowTasks.run([Item] { Build(*Item); });
+	}
+}
+
+void ShadowSubspaceCapture::Build(Pass& View)
+{
+	if (View.Graph.Cancelled() || g_AppInfo.IsPrimaryThread())
 	{
 		return;
 	}
-	if (!Worker.joinable())
+	PROF_START_THREAD("X-Ray Shadow Geometry");
 	{
-		Worker = std::jthread([this] { Run(); });
-	}
-	const u32 Added = Count - Dispatched;
-	{
-		xrCriticalSectionGuard Guard(&QueueLock);
-		while (Dispatched < Count)
-		{
-			Queue.push_back(Passes[Dispatched++].get());
-		}
-	}
-	Signal.release(Added);
-}
-
-void ShadowSubspaceCapture::Run()
-{
-	Platform::SetThreadName("X-Ray Shadow Geometry");
-	PROF_THREAD("X-Ray Shadow Geometry");
-	CPortalTraverser Traverser;
-	for (;;)
-	{
-		Signal.acquire();
-		Pass* Item;
-		{
-			xrCriticalSectionGuard Guard(&QueueLock);
-			VERIFY(!Queue.empty());
-			Item = Queue.front();
-			Queue.pop_front();
-		}
-		if (!Item)
-		{
-			return;
-		}
-		auto& View = *Item;
-		if (!View.Graph.Cancelled())
-		{
-			PROF_EVENT("Render.ShadowSubspace.add_static");
+		PROF_EVENT("Render.ShadowSubspace.add_static");
 #ifdef IXRAY_PROFILER
-			OPTICK_TAG("Device frame", View.Graph.Frame);
-			OPTICK_TAG("Camera dispatch", u32(View.FromCamera));
+		OPTICK_TAG("Device frame", View.Graph.Frame);
+		OPTICK_TAG("Camera dispatch", u32(View.FromCamera));
 #endif
-			ClearStaticGraph(View.Graph);
-			CFrustum Frustum;
-			Frustum.CreateFromMatrix(View.Transform, FRUSTUM_P_ALL & ~FRUSTUM_P_NEAR);
-			Traverser.TraverseStatic(View.Sector, Frustum, View.Transform, View.NearPlane, View.DrawPortals, View.Graph, View.Origin, 0);
-			for (const auto& Root : Traverser.StaticRoots)
+		ClearStaticGraph(View.Graph);
+		CPortalTraverser Traverser;
+		CFrustum Frustum;
+		Frustum.CreateFromMatrix(View.Transform, FRUSTUM_P_ALL & ~FRUSTUM_P_NEAR);
+		Traverser.TraverseStatic(View.Sector, Frustum, View.Transform, View.NearPlane, View.DrawPortals, View.Graph, View.Origin, 0);
+		for (const auto& Root : Traverser.StaticRoots)
+		{
+			if (View.Graph.Cancelled())
 			{
-				if (View.Graph.Cancelled())
-				{
-					break;
-				}
-				R_dsgraph_structure::CaptureStaticRoot(Root.Visual, Root.Frustum, View.Graph);
+				break;
 			}
+			R_dsgraph_structure::CaptureStaticRoot(Root.Visual, Root.Frustum, View.Graph);
 		}
-		View.Ready.store(true, std::memory_order_release);
-		View.Ready.notify_one();
 	}
+	PROF_STOP_THREAD();
+	View.Ready.store(true, std::memory_order_release);
 }
 
 bool ShadowSubspaceCapture::TryAdopt(CRender& Renderer, IRender_Sector* Sector, const Fmatrix& Transform, const Fvector& Origin, bool FinalAttempt)
@@ -315,19 +280,14 @@ bool ShadowSubspaceCapture::TryAdopt(CRender& Renderer, IRender_Sector* Sector, 
 	return true;
 }
 
-StaticSceneCapture::StaticSceneCapture(CRender& Renderer) : Worker([this, &Renderer] { Run(Renderer); })
-{
-}
-
 StaticSceneCapture::~StaticSceneCapture()
 {
 	{
 		xrCriticalSectionGuard Guard(&InputLock);
 		Revision.fetch_add(1, std::memory_order_relaxed);
-		State.store(WorkState::Stopped, std::memory_order_release);
+		Stopping = true;
 	}
-	State.notify_one();
-	Worker.join();
+	GraphTasks.wait();
 }
 
 bool StaticSceneCapture::CameraInput::Matches(const CameraInput& Other) const
@@ -336,7 +296,7 @@ bool StaticSceneCapture::CameraInput::Matches(const CameraInput& Other) const
 	{
 		const auto& Options = Input.Options;
 		return std::tie(Input.Frame, Input.Sector, Input.StaticModel, Input.DetectSector, Input.SingleSector, Input.DrawPortals,
-			Input.NearPlane, Input.ZFill, Input.Distortion, Options.Fov, Options.FarPlane,
+			Input.NearPlane, Input.ZFill, Input.RecordGBuffer, Input.Distortion, Options.Fov, Options.FarPlane,
 			Options.FogDistance, Options.FullDetailScale, Options.OptimizationLevel, Options.OptimizeShadows,
 			Options.Discard, Options.LodA, Options.LodB, Options.DetailRange);
 	};
@@ -360,6 +320,7 @@ void StaticSceneCapture::Queue(CRender& Renderer)
 	Input.SingleSector = Renderer.Sectors.size() == 1;
 	Input.DrawPortals = psGameFlags.test(rsDrawPortals);
 	Input.ZFill = ps_r2_ls_flags.test(R2FLAG_ZFILL);
+	Input.RecordGBuffer = ps_r2_ls_flags.test(R2FLAG_EXP_SPLIT_SCENE);
 	Input.Distortion = Renderer.o.distortion_enabled;
 	if (Input.ZFill)
 	{
@@ -377,25 +338,36 @@ void StaticSceneCapture::Queue(CRender& Renderer)
 	PendingInput = Input;
 	HasInput = true;
 	Revision.fetch_add(1, std::memory_order_relaxed);
-	if (State.load(std::memory_order_relaxed) == WorkState::Idle)
+	if (!Building)
 	{
-		State.store(WorkState::Pending, std::memory_order_release);
-		State.notify_one();
+		Building = true;
+		GraphTasks.run([this, &Renderer]
+		{
+			// A task-group join after Present can help finish a pending graph on the caller.
+			if (g_AppInfo.IsPrimaryThread())
+			{
+				Run(Renderer);
+				return;
+			}
+			PROF_START_THREAD("X-Ray Static Geometry");
+			{
+				PROF_EVENT("Render.StaticScene.BuildGraph.Worker");
+				Run(Renderer);
+			}
+			PROF_STOP_THREAD();
+		});
 	}
 }
 
 void StaticSceneCapture::Run(CRender& Renderer)
 {
-	Platform::SetThreadName("X-Ray Static Geometry");
-	PROF_THREAD("X-Ray Static Geometry");
 	for (;;)
 	{
-		State.wait(WorkState::Idle, std::memory_order_acquire);
 		CameraInput Input;
 		u32 Version;
 		{
 			xrCriticalSectionGuard Guard(&InputLock);
-			if (State.load(std::memory_order_relaxed) == WorkState::Stopped)
+			if (Stopping)
 			{
 				return;
 			}
@@ -404,14 +376,14 @@ void StaticSceneCapture::Run(CRender& Renderer)
 		}
 		Build(Renderer, Input, Version);
 		xrCriticalSectionGuard Guard(&InputLock);
-		if (State.load(std::memory_order_relaxed) == WorkState::Stopped)
+		if (Stopping)
 		{
 			return;
 		}
 		if (Version == Revision.load(std::memory_order_relaxed))
 		{
-			State.store(WorkState::Idle, std::memory_order_release);
-			State.notify_one();
+			Building = false;
+			return;
 		}
 	}
 }
@@ -460,6 +432,11 @@ void StaticSceneCapture::Build(CRender& Renderer, CameraInput Input, u32 Version
 			return;
 		}
 
+		PROF_EVENT("Render.StaticScene.CollectStatic");
+#ifdef IXRAY_PROFILER
+		OPTICK_TAG("Target frame", Input.Frame + 1);
+		OPTICK_TAG("Graph pass", Index);
+#endif
 		Graph.Frame = Input.Frame;
 		Graph.Options = Input.Options;
 		Graph.Options.Phase = Index == 0 ? CRender::PHASE_SMAP : CRender::PHASE_NORMAL;
@@ -508,6 +485,10 @@ void StaticSceneCapture::Build(CRender& Renderer, CameraInput Input, u32 Version
 			}
 		}
 		Pass.Ready = !Graph.Cancelled();
+		if (Index == 1 && Pass.Ready && Input.RecordGBuffer)
+		{
+			Recorder.CaptureGraph(Graph);
+		}
 	}
 }
 
@@ -554,11 +535,51 @@ bool StaticSceneCapture::Adopt(CRender& Renderer, bool Deferred, bool ZFill, boo
 	}
 	Renderer.AdoptStaticGraph(Input.Graph);
 	Input.Consumed = true;
+	if (Deferred && !ZFill)
+	{
+		AdoptedOpaqueRevision = Renderer.OpaqueRevision;
+	}
+	return true;
+}
+
+void StaticSceneCapture::QueueDraw(CRender& Renderer)
+{
+	auto& Pass = Frames[ReadIndex][1];
+	if (ps_r2_ls_flags.test(R2FLAG_EXP_SPLIT_SCENE) && Pass.Ready && !Pass.Consumed &&
+		Pass.Graph.Frame == Device.dwFrame - 1 && !Renderer.m_bFirstFrameAfterReset)
+	{
+		Recorder.Queue(*Renderer.Target);
+	}
+}
+
+bool StaticSceneCapture::SubmitDraw(CRender& Renderer, const char*& FallbackReason)
+{
+	auto& Pass = Frames[ReadIndex][1];
+	if (!Pass.Consumed || Pass.Graph.Frame != Device.dwFrame - 1)
+	{
+		FallbackReason = "Previous opaque graph not adopted";
+		return false;
+	}
+	if (Renderer.OpaqueRevision != AdoptedOpaqueRevision)
+	{
+		FallbackReason = "Opaque geometry added after adoption";
+		return false;
+	}
+	if (!Recorder.Submit(*Renderer.Target, FallbackReason))
+	{
+		return false;
+	}
+	// The graph builder clears these queues when it reuses this slot.
+	for (u32 Index = 0; Index < SHADER_PASSES_MAX; ++Index)
+	{
+		Renderer.mapNormalPasses[0][Index].swap(Pass.Graph.mapNormalPasses[0][Index]);
+	}
 	return true;
 }
 
 void StaticSceneCapture::FinishFrame(u32 Frame)
 {
+	Recorder.FinishFrame();
 	if (!HasInput)
 	{
 		return;
@@ -567,7 +588,7 @@ void StaticSceneCapture::FinishFrame(u32 Frame)
 	PROF_EVENT("Render.StaticScene.Publish");
 	{
 		PROF_EVENT("Render.StaticScene.Wait");
-		State.wait(WorkState::Pending, std::memory_order_acquire);
+		GraphTasks.wait();
 	}
 	for (auto& Pass : Frames[1 - ReadIndex])
 	{
@@ -585,10 +606,14 @@ void StaticSceneCapture::FinishFrame(u32 Frame)
 		}
 	}
 	ReadIndex = 1 - ReadIndex;
+	if (Frames[ReadIndex][1].Ready && PendingInput.RecordGBuffer)
+	{
+		Recorder.PublishGraph(Frame);
+	}
 	HasInput = false;
 }
 
-void CRender::OnCameraUpdated()
+void CRender::OnCameraUpdated(bool FinalView)
 {
 	if (!Device.b_is_Active || Device.dwPrecacheFrame || !b_loaded || Sectors.empty() ||
 		!g_pGameLevel || !g_pGameLevel->bReady || !g_pGamePersistent || !g_pGamePersistent->Environment().CurrentEnv ||
@@ -599,9 +624,13 @@ void CRender::OnCameraUpdated()
 	}
 	if (!StaticCapture)
 	{
-		StaticCapture = xr_make_unique<StaticSceneCapture>(*this);
+		StaticCapture = xr_make_unique<StaticSceneCapture>();
 	}
 	StaticCapture->Queue(*this);
+	if (FinalView)
+	{
+		StaticCapture->QueueDraw(*this);
+	}
 	if (ShadowSubspaces.BeginCamera())
 	{
 		PROF_EVENT("Render.ShadowSubspace.QueueCamera");

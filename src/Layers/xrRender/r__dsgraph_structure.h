@@ -203,6 +203,11 @@ public:
 	void		r_dsgraph_insert_static							(dxRender_Visual	*pVisual);
 
 	void		r_dsgraph_render_graph							(u32	_priority,	bool _clear=true);
+	void		r_dsgraph_render_dynamic(u32 Priority, bool Clear);
+	static void RenderStaticItems(const R_dsgraph::mapNormalItems& Items, int TreeSlot);
+#if RENDER == R_R4
+	u64 OpaqueRevision = 0;
+#endif
 	void		r_dsgraph_render_ui								();
 	void		r_dsgraph_render_sorted_ui						();
 	void		r_dsgraph_render_hud							();

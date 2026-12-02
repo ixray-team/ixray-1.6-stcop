@@ -10,5 +10,5 @@ bool CAppInfo::IsSecondaryThread() const noexcept
 
 bool CAppInfo::IsPrimaryThread() const noexcept
 {
-	return MainThread == Platform::GetCurrentThread();
+	return MainThreadId.load(std::memory_order_relaxed) == Platform::GetThreadId(Platform::GetCurrentThread());
 }

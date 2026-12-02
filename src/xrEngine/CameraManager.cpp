@@ -341,12 +341,12 @@ void CCameraManager::OnEffectorReleased(SBaseEffector* e)
 	xr_delete(e);
 }
 
-void CCameraManager::UpdateFromCamera(const CCameraBase* C)
+void CCameraManager::UpdateFromCamera(const CCameraBase* C, bool FinalView)
 {	
-	Update(C->vPosition,C->vDirection,C->vNormal, C->f_fov, C->f_aspect, g_pGamePersistent->Environment().CurrentEnv->far_plane, C->m_Flags.flags); 
+	Update(C->vPosition,C->vDirection,C->vNormal, C->f_fov, C->f_aspect, g_pGamePersistent->Environment().CurrentEnv->far_plane, C->m_Flags.flags, FinalView);
 }
 
-void CCameraManager::Update(const Fvector& P, const Fvector& D, const Fvector& N, float fFOV_Dest, float fASPECT_Dest, float fFAR_Dest, u32 flags)
+void CCameraManager::Update(const Fvector& P, const Fvector& D, const Fvector& N, float fFOV_Dest, float fASPECT_Dest, float fFAR_Dest, u32 flags, bool FinalView)
 {
 #ifdef DEBUG
 	if (!Device.Paused())
@@ -379,7 +379,7 @@ void CCameraManager::Update(const Fvector& P, const Fvector& D, const Fvector& N
 
 	if (false == m_cam_info.dont_apply && m_bAutoApply)
 	{
-		ApplyDevice(Device.fViewportNear);
+		ApplyDevice(Device.fViewportNear, FinalView);
 	}
 
 	UpdateDeffered();
@@ -475,7 +475,7 @@ void CCameraManager::UpdatePPEffectors()
 	pp_affected.validate("after applying pp");
 }
 
-void CCameraManager::ApplyDevice (float _viewport_near)
+void CCameraManager::ApplyDevice (float _viewport_near, bool FinalView)
 {
 	// Device params
 	Device.mView.build_camera_dir(m_cam_info.p, m_cam_info.d, m_cam_info.n);
@@ -495,7 +495,7 @@ void CCameraManager::ApplyDevice (float _viewport_near)
 		Device.CalculateTransforms();
 		if (::Render && g_AppInfo.IsPrimaryThread() && !g_bRendering.load(std::memory_order_relaxed))
 		{
-			::Render->OnCameraUpdated();
+			::Render->OnCameraUpdated(FinalView);
 		}
 	}
 
@@ -519,10 +519,10 @@ void CCameraManager::ApplyDevice (float _viewport_near)
 		T->set_noise_fps			(pp_affected.noise.fps);
 		T->set_color_base			(pp_affected.color_base);
 		T->set_color_gray			(pp_affected.color_gray);
-		T->set_color_add			(pp_affected.color_add);
+		T->set_color_add			(pp_affected.color_add); 
 
 		T->set_cm_imfluence			(pp_affected.cm_influence);
-		T->set_cm_interpolate		(pp_affected.cm_interpolate);
+		T->set_cm_interpolate		(pp_affected.cm_interpolate); 
 		T->set_cm_textures			(pp_affected.cm_tex1, pp_affected.cm_tex2);
 	}
 }

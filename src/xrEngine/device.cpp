@@ -282,14 +282,6 @@ void CRenderDevice::CalculateTransforms()
 	mInvFullTransform.invert44(mFullTransform);
 	mInv3x4FullTransform.invert(mFullTransform);
 
-	mView_hud_old			= mView_hud;
-	mProject_hud_old		= mProject_hud;
-	mFullTransform_hud_old	= mFullTransform_hud;
-
-	mView_old				= mView_saved;
-	mProject_old			= mProject_saved;
-	mFullTransform_old		= mFullTransform_saved;
-
 	if (m_pRender)
 	{
 		m_pRender->SetCacheXformOld(mView_old, mProject_old);
@@ -363,7 +355,7 @@ void CRenderDevice::Run()
 		Timer_MM_Delta = time_system - time_local;
 	}
 
-	g_AppInfo.MainThread = Platform::GetCurrentThread();
+	g_AppInfo.MainThreadId.store(Platform::GetThreadId(Platform::GetCurrentThread()), std::memory_order_relaxed);
 	// Message cycle
 	seqAppStart.Process<&pureAppStart::OnAppStart>();
 
@@ -489,6 +481,12 @@ void CRenderDevice::FrameMove()
 	}
 
 	dwFrame++;
+	mView_hud_old = mView_hud;
+	mProject_hud_old = mProject_hud;
+	mFullTransform_hud_old = mFullTransform_hud;
+	mView_old = mView_saved;
+	mProject_old = mProject_saved;
+	mFullTransform_old = mFullTransform_saved;
 	dwTimeContinual = TimerMM.GetElapsed_ms() - app_inactive_time;
 	
 	float dt;

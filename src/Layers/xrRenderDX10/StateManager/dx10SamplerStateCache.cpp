@@ -74,6 +74,19 @@ dx10SamplerStateCache::SHandle dx10SamplerStateCache::FindState( const RHISample
     return res != 0xffffffff ? i : (u32)hInvalidHandle;
 }
 
+bool dx10SamplerStateCache::CaptureSamplerDesc(SHandle Handle, u32 Anisotropy, RHISampleDesc& Desc) const
+{
+	if (Handle >= m_StateArray.size() || !m_StateArray[Handle].m_pState)
+	{
+		return false;
+	}
+	auto* Source = m_StateArray[Handle].m_pState;
+	Source->GetDesc(reinterpret_cast<D3D11_SAMPLER_DESC*>(&Desc));
+	Desc.MaxAnisotropy = clampr(Anisotropy, 1u, 16u);
+	dx10StateUtils::ValidateState(Desc);
+	return true;
+}
+
 void dx10SamplerStateCache::ClearStateArray()
 {
 	for (u32 i=0; i<m_StateArray.size(); ++i)

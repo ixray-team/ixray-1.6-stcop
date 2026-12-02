@@ -17,6 +17,7 @@ public:
 
 	//	DX9 unified interface
 	HRESULT Apply();
+	friend class StaticGBufferRecorder;
 	void	Release();
 
 	//	DX10 specific

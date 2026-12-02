@@ -565,7 +565,7 @@ void CActor::cam_Update(float dt, float fFOV)
 	}
 #endif
 
-	Cameras().UpdateFromCamera(cam_active==eacLookAt ? cameras[eacLookAt] : cameras[eacFirstEye]);
+	Cameras().UpdateFromCamera(cam_active==eacLookAt ? cameras[eacLookAt] : cameras[eacFirstEye], false);
 	UpdateLensFOV(pItem ? pItem->cast_weapon() : nullptr, Cameras().Fov());
 
 	if (Level().CurrentEntity() == this)

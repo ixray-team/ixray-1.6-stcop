@@ -88,6 +88,7 @@ public:
 
 	// D3D11 multicontext helpers (immediate/deferred)
 	void* GetImmediateContext();
+	void* GetDX11Buffer(IRHIBuffer* Buffer) const;
 	void* CreateDeferredContext();
 	void  ReleaseDeferredContext(void* context);
 

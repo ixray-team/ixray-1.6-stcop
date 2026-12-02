@@ -126,7 +126,7 @@ public:
 private:
 	xr_unique_ptr<StaticSceneCapture> StaticCapture;
 	bool AdoptStaticScene(bool Deferred, bool ZFill, bool SingleSector);
-	void OnCameraUpdated() override;
+	void OnCameraUpdated(bool FinalView = true) override;
 	void QueueCameraSunShadows();
 	void QueueCameraLightShadows();
 	void FinishStaticSceneFrame() override;

@@ -120,10 +120,10 @@ public:
 	IC float				Aspect					()	const { return m_cam_info.fAspect; }
 
 	IC void					camera_Matrix			(Fmatrix& M){M.set(m_cam_info.r,m_cam_info.n,m_cam_info.d,m_cam_info.p);}
-	void					Update					(const Fvector& P, const Fvector& D, const Fvector& N, float fFOV_Dest, float fASPECT_Dest, float fFAR_Dest, u32 flags);
-	void					UpdateFromCamera		(const CCameraBase* C);
+	void					Update					(const Fvector& P, const Fvector& D, const Fvector& N, float fFOV_Dest, float fASPECT_Dest, float fFAR_Dest, u32 flags, bool FinalView = true);
+	void					UpdateFromCamera		(const CCameraBase* C, bool FinalView = true);
 	
-	void					ApplyDevice				(float _viewport_near);
+	void					ApplyDevice				(float _viewport_near, bool FinalView = true);
 	static void				ResetPP					();
 
 			void			SetCameraFov			(float value) { m_cam_info.fFov = value; }

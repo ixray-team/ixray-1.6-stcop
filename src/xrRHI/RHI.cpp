@@ -136,6 +136,11 @@ void* CRHI::GetImmediateContext()
 	return GetContext();
 }
 
+void* CRHI::GetDX11Buffer(IRHIBuffer* Buffer) const
+{
+	return APILevel == ERHI_API_LAYER::D3D11 && Buffer ? static_cast<CD3D11Buffer*>(Buffer)->GetD3DObject() : nullptr;
+}
+
 void* CRHI::CreateDeferredContext()
 {
 	if (APILevel == ERHI_API_LAYER::D3D11)

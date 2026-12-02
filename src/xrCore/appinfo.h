@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 
 class XRCORE_API CAppInfo
 {
@@ -8,7 +9,7 @@ public:
 	bool IsLaunchedViaWineOrProton = false;
 #endif
 
-	ThreadID MainThread = NULL;
+	std::atomic_size_t MainThreadId{0};
 	ThreadID SecondaryThread = NULL;
  
 

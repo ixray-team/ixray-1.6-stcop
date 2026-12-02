@@ -261,7 +261,12 @@ void FTreeVisual_PM::Copy		(dxRender_Visual *pSrc)
 	PCOPY						(pSWI);
 }
 
-FTreeVisual::DrawRange FTreeVisual::GetDrawRange(float)
+FTreeVisual::DrawRange FTreeVisual::GetDrawRange(float Lod)
+{
+	return PeekDrawRange(Lod);
+}
+
+FTreeVisual::DrawRange FTreeVisual::PeekDrawRange(float) const
 {
 	return {iBase, dwPrimitives, vCount};
 }
@@ -272,8 +277,14 @@ FTreeVisual::DrawRange FTreeVisual_PM::GetDrawRange(float Lod)
 	{
 		last_lod = iFloor((1.f - Lod) * float(pSWI->count - 1) + 0.5f);
 	}
-	VERIFY(last_lod < pSWI->count);
-	const auto& Window = pSWI->sw[last_lod];
+	return PeekDrawRange(-1.f);
+}
+
+FTreeVisual::DrawRange FTreeVisual_PM::PeekDrawRange(float Lod) const
+{
+	const u32 Index = Lod >= 0.f ? iFloor((1.f - Lod) * float(pSWI->count - 1) + 0.5f) : last_lod;
+	VERIFY(Index < pSWI->count);
+	const auto& Window = pSWI->sw[Index];
 	return {iBase + Window.offset, Window.num_tris, Window.num_verts};
 }
 

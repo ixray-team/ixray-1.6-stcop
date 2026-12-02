@@ -1,9 +1,8 @@
 #pragma once
 
 #include "../xrRender/r__dsgraph_structure.h"
+#include "StaticGBufferRecorder.h"
 #include "../../xrCore/_thread_types.h"
-#include <thread>
-#include <semaphore>
 
 class CRender;
 
@@ -35,7 +34,7 @@ private:
 			const R_dsgraph::StaticGraphOptions& Options) const;
 	};
 
-	void Run();
+	static void Build(Pass& View);
 	Pass* Find(IRender_Sector* Sector, const Fmatrix& Transform, const Fvector& Origin,
 		const R_dsgraph::StaticGraphOptions& Options) const;
 	xr_vector<xr_unique_ptr<Pass>> Passes;
@@ -44,18 +43,17 @@ private:
 	u32 Dispatched = 0;
 	u32 CameraFrame = u32(-1);
 	Fmatrix CameraTransform{};
-	xrCriticalSection QueueLock;
-	xr_deque<Pass*> Queue;
-	std::counting_semaphore<> Signal{0};
-	std::jthread Worker;
+	xr_task_group ShadowTasks;
 };
 
 class StaticSceneCapture
 {
 public:
-	explicit StaticSceneCapture(CRender& Renderer);
 	~StaticSceneCapture();
 	void Queue(CRender& Renderer);
+	void QueueDraw(CRender& Renderer);
+	void DiscardDraw() { Recorder.Discard(); }
+	bool SubmitDraw(CRender& Renderer, const char*& FallbackReason);
 	const CHOM::StaticView* GetReadyOcclusion() const;
 	bool Adopt(CRender& Renderer, bool Deferred, bool ZFill, bool SingleSector);
 	void FinishFrame(u32 Frame);
@@ -74,6 +72,7 @@ private:
 		bool SingleSector;
 		bool DrawPortals;
 		bool ZFill;
+		bool RecordGBuffer;
 		bool Distortion;
 
 		bool Matches(const CameraInput& Other) const;
@@ -90,21 +89,17 @@ private:
 	void Build(CRender& Renderer, CameraInput Input, u32 Version);
 	void Run(CRender& Renderer);
 
-	enum class WorkState : u32
-	{
-		Idle,
-		Pending,
-		Stopped
-	};
-
 	Pass Frames[2][3];
+	StaticGBufferRecorder Recorder;
 	CPortalTraverser Traverser;
 	u32 ReadIndex = 0;
+	u64 AdoptedOpaqueRevision = 0;
 	CameraInput PendingInput{};
 	xrCriticalSection InputLock;
 	xr_atomic_u32 Revision{0};
 	xr_atomic_u32 OcclusionRevision{0};
 	bool HasInput = false;
-	std::atomic<WorkState> State{WorkState::Idle};
-	std::jthread Worker;
+	bool Building = false;
+	bool Stopping = false;
+	xr_task_group GraphTasks;
 };

@@ -11,6 +11,7 @@ struct	FSlideWindowItem;
 
 class	FProgressive	: public Fvisual
 {
+	friend class StaticGBufferRecorder;
 protected:
 	FSlideWindowItem	nSWI		;
 	FSlideWindowItem*	xSWI		;

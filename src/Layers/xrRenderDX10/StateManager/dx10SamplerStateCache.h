@@ -33,6 +33,8 @@ public:
 	void SetMipLodBias(float mipMapLODBias);
 	//	Marks all device sample as unused
 	void	ResetDeviceState();
+	bool CaptureSamplerDesc(SHandle Handle, u32 Anisotropy, RHISampleDesc& Desc) const;
+	float GetMipLodBias() const { return m_mipLodBias; }
 
 	//	Private declarations
 private:

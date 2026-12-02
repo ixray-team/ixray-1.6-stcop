@@ -34,8 +34,10 @@ protected:
 #endif
 public:
 	virtual DrawRange GetDrawRange(float Lod);
+	virtual DrawRange PeekDrawRange(float Lod) const;
 #if defined(USE_DX11) && RENDER == R_R4
 	static constexpr u32 DeferInstanceUpload = 1u << 1;
+	friend class StaticGBufferRecorder;
 	static void UploadInstances(FTreeVisual* const* Trees, u32 Count);
 	static int GetInstanceSlot(R_constant_table* Constants = nullptr);
 	IRHIShaderResourceView* GetInstanceData() const { return InstanceData.get(); }
@@ -69,10 +71,12 @@ class FTreeVisual_PM :	public FTreeVisual
 {
 	typedef FTreeVisual inherited;
 private:
+	friend class StaticGBufferRecorder;
 	FSlideWindowItem*	pSWI;
 	u32					last_lod;
 public:
 	DrawRange GetDrawRange(float Lod) override;
+	DrawRange PeekDrawRange(float Lod) const override;
 					FTreeVisual_PM	(void);
 	virtual			~FTreeVisual_PM	(void);
 
