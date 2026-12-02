@@ -1745,7 +1745,10 @@ void CCar::UpdateDashboardTelemetry()
 	Telemetry.EngineOn = b_engine_on;
 	Telemetry.Drive = e_state_drive == drive;
 	Telemetry.TransmissionSwitching = IsTransmissionSwitching();
-	Telemetry.Brakes = b_breaks;
+	// The brake flag alone is not enough: the burnout state sets it even on an
+	// AWD car, where no non-driven wheel can lock. Require a wheel that
+	// actually received brake torque, as the stop lights do.
+	Telemetry.Brakes = b_breaks && HasBrakingWheels();
 	Telemetry.HasDriver = Owner() != nullptr;
 	Dashboard.SetTelemetry(Telemetry);
 }
@@ -2493,7 +2496,7 @@ void CCar::UpdateCL()
 		if(b_engine_on)
 		{
 			m_enginelights.TurnOnLights();
-			if((brp || (fwp && bkp) || b_breaks) && break_start_dt >= 0.1f)
+			if(HasBrakingWheels() && break_start_dt >= 0.1f)
 				m_stoplights.TurnOnLights();
 			else
 				m_stoplights.TurnOffLights();
@@ -2781,7 +2784,7 @@ void CCar::DrawCarInfo()
 	// Forward/reverse shifts keep the drive engine sound: the lever travels
 	// through the reverse gate, but the engine is already pulling the wheels.
 	const bool ReverseGearShift = IsTransmissionSwitching() && m_gear_switch_reverse;
-	if ((m_transmission_stage == ETransmissionStage::SwitchDown && GetSpeedKmH() > 15.f) ||
+	if ((m_transmission_stage == ETransmissionStage::SwitchDown && GetSpeedKmH() > 10.f) ||
 		(e_state_drive == drive && ((!IsTransmissionSwitching() || b_transmission_switch_drive || ReverseGearShift) || brp)))
 	{
 		if (e_state_drive == drive)
@@ -5100,6 +5103,20 @@ void CCar::HandBreak()
 	}
 }
 
+bool CCar::HasBrakingWheels() const
+{
+	// Brake effects follow the wheels that actually receive brake torque, not
+	// the key combination. An AWD car with gas and brake has no non-driven
+	// wheel to lock, so nothing brakes even though both pedals are held.
+	for (const SWheelBreak& BrakeWheel : m_breaking_wheels)
+	{
+		if (BrakeWheel.pwheel && BrakeWheel.pwheel->BrakeTorque > 0.f)
+			return true;
+	}
+
+	return false;
+}
+
 void CCar::StartBreaking()
 {
 	if(!b_breaks)
@@ -5117,6 +5134,10 @@ void CCar::StartBreaking()
 }
 void CCar::StopBreaking()
 {
+	// break_start_dt accumulates only while a wheel actually has brake torque,
+	// so it stays zero for an AWD car holding gas and brake, where the burnout
+	// state brakes nothing. Use it to avoid a release sound after that state.
+	const bool BrakesWereApplied = break_start_dt > 0.f;
 	for (auto& i : m_wheels_map)
 	{
 		i.second.Neutral();
@@ -5124,7 +5145,7 @@ void CCar::StopBreaking()
 	if (e_state_drive == drive)
 		Drive();
 
-	if (b_breaks && m_break_time > 0.f && b_engine_on && Device.fTimeGlobal - m_break_start > 0.05f)
+	if (b_breaks && BrakesWereApplied && m_break_time > 0.f && b_engine_on && Device.fTimeGlobal - m_break_start > 0.05f)
 		m_car_sound->BrakeRelease();
 	b_breaks = false;
 }
@@ -6103,7 +6124,7 @@ void CCar::UpdateEngineAndBrakes(float step)
 	if (brp)
 		HandBreak();
 
-	if (brp || (fwp && bkp) || b_breaks)
+	if (HasBrakingWheels())
 		break_start_dt += step;
 	else
 		break_start_dt = 0.f;

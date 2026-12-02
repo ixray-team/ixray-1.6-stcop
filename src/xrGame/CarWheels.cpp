@@ -647,6 +647,9 @@ void CCar::SWheel::Play(Fvector c_pos, u16 m1_id, u16 m2_id, bool tire_fulleffec
 }
 void CCar::SWheel::Neutral()
 {
+	// Neutral means no drive or brake torque on this wheel. Clearing it here
+	// lets the brake effects stop in the same frame the brakes are released.
+	BrakeTorque = 0.f;
 	ApplyDriveAxisVelTorque(0.f, car->m_axle_friction);
 }
 float CCar::SWheel::GetDriveAngleRate()

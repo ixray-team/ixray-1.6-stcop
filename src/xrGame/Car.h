@@ -1443,6 +1443,7 @@ IC	size_t				CurrentTransmission					(){return m_current_transmission_num;}
 	float				GravityFactorImpulse				();
 	void StartBreaking									();
 	void StopBreaking									();
+	bool HasBrakingWheels								() const;
 	void UpdateBackForward								();
 	void Burnout										();
 	void HandBreak										();
