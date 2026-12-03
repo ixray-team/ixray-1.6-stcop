@@ -478,6 +478,7 @@ void CGamePersistent::UpdateParticles(const IGame_Level* owner)
 		extern u32 particles_workers_count;
 		static u32 last_count = particles_workers_count;
 		static xr_vector<std::pair<u32, xr_vector<xr_shared_ptr<CParticlesObject>>>> workers(last_count);
+		VERIFY(std::all_of(workers.begin(), workers.end(), [](const auto& Worker) { return Worker.second.empty(); }));
 
 		if (particles_workers_count <= 1 || (owner != nullptr && owner->IsParallel()))
 		{
@@ -501,7 +502,6 @@ void CGamePersistent::UpdateParticles(const IGame_Level* owner)
 		for (u32 i = 0; i < last_count; ++i)
 		{
 			workers[i].first = 0;
-			workers[i].second.clear();
 		}
 
 		std::sort(ps_active.begin(), ps_active.end(),
@@ -554,6 +554,11 @@ void CGamePersistent::UpdateParticles(const IGame_Level* owner)
 		}
 
 		particle_tasks.wait();
+
+		for (auto& Worker : workers)
+		{
+			Worker.second.clear();
+		}
 	}
 }
 
