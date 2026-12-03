@@ -386,6 +386,8 @@ CCar::CCar()
 	m_camera_acceleration = 1.f;
 	b_diff_lock = true;
 	m_diff_lock_power = 1.f;
+	m_diff_lock_power_min = 0.01f;
+	m_diff_lock_speed = 10.f;
 	m_diff_lock_overpower = 0.f;
 	m_firsteye_panel = false;
 	m_allow_inventory_control = false;
@@ -2871,6 +2873,7 @@ void CCar::DrawCarInfo()
 			Font->OutNext("torque_by_engine:         %f", Wheel.EngineTorque);
 			Font->OutNext("applied_torque_limit:     %f", dJointGetHinge2Param(Joint, dParamFMax2));
 			Font->OutNext("diff_power:               %f", Wheel.wheel_diff_power);
+			Font->OutNext("diff_slip:                %f", Wheel.collision_params.diff_slip);
 			Font->OutNext("velocity_by_engine_max:   %f", dJointGetHinge2Param(Joint, dParamVel2));
 			Font->OutNext("velocity_current:         %f", dJointGetHinge2Angle2Rate(Joint));
 			if (Wheel.max_control_velocity > 0.f)
@@ -4420,6 +4423,10 @@ void CCar::LoadTransmissionDefinitions(CInifile* ini)
 	m_steer_invert = ini->read_if_exists<bool>("car_definition", "steer_invert", m_steer_invert);
 	b_diff_lock = ini->read_if_exists<bool>("car_definition", "diff_lock", b_diff_lock);
 	m_diff_lock_power = ini->read_if_exists<float>("car_definition", "diff_lock_power", m_diff_lock_power);
+	m_diff_lock_power_min = ini->read_if_exists<float>("car_definition", "diff_lock_power_min", m_diff_lock_power_min);
+	clamp(m_diff_lock_power_min, 0.f, 1.f);
+	m_diff_lock_speed = ini->read_if_exists<float>("car_definition", "diff_lock_speed", m_diff_lock_speed);
+	clamp(m_diff_lock_speed, 0.f, 1000.f);
 
 	if (ini->section_exist("transmission_gear_ratio"))
 	{
@@ -5097,12 +5104,24 @@ void CCar::Starter()
 }
 void CCar::UpdatePower()
 {
+	const auto UpdateDiffLockOverpower = [this]()
+	{
+		m_diff_lock_overpower = 0.f;
+		if (!b_diff_lock)
+			return;
+		for (const auto& WheelDrive : m_driving_wheels)
+		{
+			m_diff_lock_overpower += WheelDrive.pwheel->wheel_diff_power;
+		}
+	};
+
 	if (Device.dwTimeGlobal - m_hit_engine_time < 1000)
 	{
 		for (auto& i : m_driving_wheels)
 		{
 			i.UpdatePower();
 		}
+		UpdateDiffLockOverpower();
 		return;
 	}
 
@@ -5187,16 +5206,12 @@ void CCar::UpdatePower()
 				if (!CurrentTransmission())
 					m_current_gear_ratio = -m_current_gear_ratio;
 			}
-			m_diff_lock_overpower = 0.f;
 			for (auto& WheelDrive : m_driving_wheels)
 			{
-				if (b_diff_lock)
-				{
-					m_diff_lock_overpower += WheelDrive.pwheel->wheel_diff_power;
-				}
 				WheelDrive.UpdatePower();
 			}
 		}
+		UpdateDiffLockOverpower();
 		m_current_engine_power = EnginePower();
 	}
 	else
@@ -5209,6 +5224,7 @@ void CCar::UpdatePower()
 			{
 				i.UpdatePower();
 			}
+			UpdateDiffLockOverpower();
 			
 		}
 	}
@@ -7180,7 +7196,10 @@ bool CCar::UpdateWheelTraction(SWheel& Wheel)
 	{
 		CPhysicsElement* WheelElement = Wheel.joint->PSecond_element();
 		if (WheelElement == nullptr)
+		{
+			Wheel.collision_params.diff_slip = 1.f;
 			return WheelSlip;
+		}
 
 		// A sleeping car stops reporting contacts as well, so the traction flag
 		// alone cannot tell a parked wheel from an airborne one.
@@ -7207,8 +7226,20 @@ bool CCar::UpdateWheelTraction(SWheel& Wheel)
 				WheelSlip = true;
 			}
 
-			if (e_state_drive == drive && Wheel.WheelFlags.test(SWheel::eWheelType::wheel_drive) && Wheel.WheelFlags.test(SWheel::eWheelType::wheel_steering))
+			const bool DriveSteerWheel =
+				e_state_drive == drive &&
+				Wheel.WheelFlags.test(SWheel::eWheelType::wheel_drive) &&
+				Wheel.WheelFlags.test(SWheel::eWheelType::wheel_steering);
+
+			if (DriveSteerWheel)
 				wheels_spin_factor *= 0.95f;
+
+			// The diff slip share is measured from the threshold at which buxe
+			// stops, not from the one at which it starts. The transfer then
+			// fades to zero exactly when the wheel regains grip and the flag
+			// clears, and there is no band where buxe is set but the
+			// differential sees no slip at all.
+			const float DiffSlipFactor = m_wheels_spin_factor_stop * (DriveSteerWheel ? 0.95f : 1.f);
 
 			const bool DriveWheel = Wheel.WheelFlags.test(SWheel::eWheelType::wheel_drive);
 			const bool SpeedOverThreshold = wheel_speed > threshold;
@@ -7247,6 +7278,21 @@ bool CCar::UpdateWheelTraction(SWheel& Wheel)
 				wheel_lin_speed > SlidingThresholdMps &&
 				wheel_speed < wheel_lin_speed * m_break_abs_threshold;
 			Wheel.collision_params.breaking_abs = BrakeWheel && AbsSlip;
+
+			// The differential needs a continuous input: a binary buxe flag
+			// makes the transferred torque jump every time the slip condition
+			// flickers. The slip share is 0 at the threshold where buxe stops
+			// and approaches 1 as the wheel speed runs away from the ground
+			// speed.
+			if (Wheel.collision_params.buxe)
+			{
+				const float ReferenceSpeed = std::max(wheel_speed * DiffSlipFactor, EPS);
+				float Slip = 1.f - wheel_lin_speed / ReferenceSpeed;
+				clamp(Slip, 0.f, 1.f);
+				Wheel.collision_params.diff_slip = Slip;
+			}
+			else
+				Wheel.collision_params.diff_slip = 0.f;
 		}
 		else
 		{
@@ -7254,6 +7300,8 @@ bool CCar::UpdateWheelTraction(SWheel& Wheel)
 			Wheel.collision_params.slide = false;
 			Wheel.collision_params.breaking = false;
 			Wheel.collision_params.breaking_abs = false;
+			// An airborne wheel wastes all torque applied to it.
+			Wheel.collision_params.diff_slip = 1.f;
 		}
 
 		if ((Wheel.collision_params.buxe || (Wheel.collision_params.slide && e_state_drive == drive && Wheel.WheelFlags.test(SWheel::eWheelType::wheel_drive))) && (!m_nitro_engage || (m_nitro_engage && !m_nitro_wheelie_boost)))
@@ -7334,6 +7382,7 @@ void CCar::UpdateWheelTractionTimeout(SWheel& Wheel)
 		Wheel.collision_params.breaking = false;
 		Wheel.collision_params.breaking_abs = false;
 		Wheel.collision_params.slide = false;
+		Wheel.collision_params.diff_slip = 1.f;
 	}
 }
 

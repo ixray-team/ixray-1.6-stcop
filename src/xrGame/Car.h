@@ -627,6 +627,12 @@ public:
 			bool							was_slide			;
 			bool							buxe				;
 			bool							was_buxe			;
+			// Smooth share of the wheel spin lost against the ground, measured
+			// from the threshold at which buxe stops: 0 while the wheel grips,
+			// 1 while it is airborne, and a wheel-speed-relative value between
+			// them during buxe. The differential transfers this share instead
+			// of the binary flag.
+			float							diff_slip			;
 			bool							breaking			;
 			bool							breaking_abs		;
 			bool							traction			;
@@ -733,6 +739,7 @@ public:
 			AirborneFriction = false;
 			EngineTorque = 0.f;
 			BrakeTorque = 0.f;
+			wheel_diff_power = 1.f;
 		}
 	};
 	struct SWheelDrive  
@@ -746,7 +753,6 @@ public:
 		void	UpdatePower	()						;
 		float	ASpeed		()						;
 		float   ASpeedMaximum()						;
-		float	DiffSpeed	()						;
 		void	Load		(LPCSTR /*section*/){}	;
 	};
 	struct SWheelSteer 
@@ -1359,6 +1365,8 @@ private:
 	float					m_camera_acceleration;
 	bool					b_diff_lock;
 	float					m_diff_lock_power;
+	float					m_diff_lock_power_min;
+	float					m_diff_lock_speed;
 	float					m_diff_lock_overpower;
 	float					m_downforce;
 	float					m_current_downforce;
