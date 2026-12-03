@@ -162,7 +162,7 @@ private:
 	virtual int						parseIntParameterValue(const char* spawnArgs, const char* parameterName, int defaultValue = 0);
 	virtual bool					parseBoolParameterValue(const char* spawnArgs, const char* parameterName);
 	virtual CSE_Abstract*			setAddonFlagsIsWeapon(CSE_Abstract* E, const char* spawnArgs);
-	virtual void					spawnAmmoForWeapon(const char* wpnSection, CSE_Abstract* E, int i_ammo_type, u32 countAmmoBoxesToSpawn);
+			void						SpawnLoadoutItem(const char* ItemSection, const char* SpawnArgs);
 	virtual void					setItemCondition(CSE_Abstract* E, float condition);
 	virtual void					parseLoadouts(CInifile& ini, xr_vector <CInifile::Sect*>& m_loadouts);
 	virtual void					processingSpawnFullRandomLoadout(CInifile& ini);
