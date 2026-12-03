@@ -244,27 +244,28 @@ void CShootingObject::StartShellParticle(const Fvector& parent_vel)
 
 void CShootingObject::StartShellEjection(const Fvector& parent_vel, const shared_str& section)
 {
-	Fmatrix xform_shell_point = get_ParticlesXFORM();
-	xform_shell_point.c.set(GetShellEjectionPoint());
+	const CObject* Weapon = smart_cast<CObject*>(this);
+	StartShellEjection(parent_vel, section, GetShellEjectionPoint(), Weapon ? Weapon->ID() : ALife::INVALID_OBJECT_ID);
+}
 
-	Fvector eject_dir;
-	xform_shell_point.transform_dir(eject_dir, m_vShellDir);
-	eject_dir.normalize_safe();
+void CShootingObject::StartShellEjection(const Fvector& ParentVelocity, const shared_str& Section, const Fvector& Position, ALife::_OBJECT_ID FollowWeapon)
+{
+	const Fmatrix& WeaponPose = get_ParticlesXFORM();
+	Fvector EjectDirection;
+	WeaponPose.transform_dir(EjectDirection, m_vShellDir);
+	EjectDirection.normalize_safe();
 
-	CSE_Abstract* o = F_entity_Create(*section);
-	xform_shell_point.getXYZ(o->o_Angle);
-	o->o_Position.set(xform_shell_point.c);
+	CSE_Abstract* o = F_entity_Create(*Section);
+	WeaponPose.getXYZ(o->o_Angle);
+	o->o_Position.set(Position);
 	o->ID = o->ID_Phantom;
 	o->ID_Parent = o->ID_Phantom;
 
 	if (CSE_Shell* se_shell = smart_cast<CSE_Shell*>(o))
 	{
-		if (CObject* weapon = smart_cast<CObject*>(this))
-		{
-			se_shell->weapon_id = weapon->ID();
-		}
-		se_shell->eject_dir = eject_dir;
-		se_shell->parent_vel = parent_vel;
+		se_shell->weapon_id = FollowWeapon;
+		se_shell->eject_dir = EjectDirection;
+		se_shell->parent_vel = ParentVelocity;
 		se_shell->eject_speed = m_fShellEjectionSpeed;
 		se_shell->eject_dispersion_angle = m_fShellEjectionDispersionAngle;
 	}

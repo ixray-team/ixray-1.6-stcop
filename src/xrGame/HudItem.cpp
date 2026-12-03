@@ -12,6 +12,7 @@
 #include "Inventory.h"
 #include "../xrEngine/CameraBase.h"
 #include "../xrEngine/SkeletonMotions.h"
+#include <algorithm>
 #include "../../xrUI/ui_base.h"
 #include "HUDManager.h"
 #include "../xrScripts/script_callback_ex.h"
@@ -517,6 +518,18 @@ bool CHudItem::GetHudLookInertia(Fmatrix& pre, Fmatrix& xform) const
 	return true;
 }
 
+namespace
+{
+	constexpr bool ReachedMotionMarkStart(float Start, float Previous, float Current)
+	{
+		return Current > Previous && Start <= Current && (Start > Previous || (Start == 0.f && Previous == 0.f));
+	}
+
+	static_assert(ReachedMotionMarkStart(0.25f, 0.2f, 0.3f));
+	static_assert(!ReachedMotionMarkStart(0.25f, 0.25f, 0.3f));
+	static_assert(ReachedMotionMarkStart(0.f, 0.f, 0.01f));
+}
+
 void CHudItem::ProcessMotionMarks(const CMotionDef* Def, u32 StartTm, u32 PrevTm, u32 CurrTm, u8 State)
 {
 	if (Def == nullptr || GetState() == eHidden)
@@ -528,7 +541,10 @@ void CHudItem::ProcessMotionMarks(const CMotionDef* Def, u32 StartTm, u32 PrevTm
 	const float CurrTime = (float(CurrTm) - float(StartTm)) / 1000.0f;
 	for (const motion_marks& M : Def->marks)
 	{
-		if (!M.is_empty() && M.pick_mark(PrevTime) == nullptr && M.pick_mark(CurrTime) != nullptr)
+		if (std::ranges::any_of(M.intervals, [PrevTime, CurrTime](const motion_marks::interval& Interval)
+			{
+				return ReachedMotionMarkStart(Interval.first, PrevTime, CurrTime);
+			}))
 		{
 			OnMotionMark(State, M);
 		}

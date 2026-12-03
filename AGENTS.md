@@ -79,11 +79,11 @@ Use `docs/engine/level-viewer.md` for controls, memory/history and checks. Lifec
 
 ## Build
 
-Never build the project unless the user explicitly requests a build. This includes individual targets and test executables.
+Never build the project unless the user explicitly requests a build. This includes individual targets and test executables. When the user requests a build, start with their current build configuration unless they specify another one. Do not relink a DLL while the game is using it.
 
 CMake ≥ 3.30, x64, output `build/bin/<Config>/`. Details: [docs/engine/build.md](docs/engine/build.md).
 
-Before handing off shared engine changes, build all four required configurations (and do not relink a DLL while its game is running):
+Run the full shared-engine build matrix only when the user explicitly requests it.
 
 ```bat
 cmake --build build/x64/Engine-Windows --config RelWithDebInfo --target xrEngine

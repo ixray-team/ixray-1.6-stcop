@@ -324,6 +324,20 @@ protected:
 	void LoadBulletPattern(const char* section, const char* line, SRecoilPattern& pattern);
 	void StartRecoilPattern();
 	SRecoilPattern* GetPatternByName(const shared_str& name);
+
+	struct ReloadShellBinding
+	{
+		shared_str Animation;
+		shared_str Mark;
+		shared_str Bone;
+	};
+
+	xr_vector<ReloadShellBinding> ReloadShellBindings;
+	shared_str ReloadShellHudSection;
+	bool ReloadShellMarksAvailable = false;
+	void LoadReloadShellBindings();
+	bool HasReloadShellMark(attachable_hud_item& Hud) const;
+	void EjectReloadShells(const motion_marks& Mark);
 	
 	Fvector	ParentLinearVelocity()
 	{
