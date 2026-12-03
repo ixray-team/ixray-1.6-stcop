@@ -331,8 +331,8 @@ public:
 	virtual void					HitSignal			(float P, Fvector &local_dir,	CObject* who, s16 element) override {;}
 	virtual void					HitImpulse			(float P, Fvector &vWorldDir, 	Fvector& vLocalDir) override {;}
 	
-	virtual const Fmatrix&			get_ParticlesXFORM			();
-	virtual const Fvector&			get_CurrentFirePoint		();
+	virtual const Fmatrix&			get_ParticlesXFORM			(bool need_invalidate = false) override;
+	virtual const Fvector&			get_CurrentFirePoint		(bool need_invalidate = false) override;
 
 	virtual CGameObject* cast_game_object() override { return this; }
 	virtual CExplosive* cast_explosive() override { return this; }

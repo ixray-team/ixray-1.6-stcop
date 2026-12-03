@@ -10,12 +10,12 @@
 #include "Weapon.h"
 #include "../xrEngine/xr_input.h"
 
-const Fvector&	CWeaponStatMgun::get_CurrentFirePoint()
+const Fvector&	CWeaponStatMgun::get_CurrentFirePoint(bool)
 {
 	return m_fire_pos;
 }
 
-const Fmatrix&	CWeaponStatMgun::get_ParticlesXFORM	()						
+const Fmatrix&	CWeaponStatMgun::get_ParticlesXFORM	(bool)						
 {
 	return m_fire_bone_xform;
 }

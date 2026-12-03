@@ -313,13 +313,13 @@ void CHelicopter::startRocket(u16 idx)
 	}
 }
 
-const Fmatrix& CHelicopter::get_ParticlesXFORM()
+const Fmatrix& CHelicopter::get_ParticlesXFORM(bool)
 
 {
 	return m_fire_bone_xform;
 }
 
-const Fvector&	CHelicopter::get_CurrentFirePoint()
+const Fvector&	CHelicopter::get_CurrentFirePoint(bool)
 {
 	return m_fire_pos;
 }

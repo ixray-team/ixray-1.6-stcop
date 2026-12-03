@@ -24,9 +24,13 @@ protected:
 
 	virtual	void			UpdateFire			();
 	virtual	void			OnShot				();
-	virtual bool			IsHudModeNow		(){return false;};
-	virtual const Fvector&	get_CurrentFirePoint(){return m_fire_xform.c;};
-	virtual const Fmatrix&	get_ParticlesXFORM	(){return m_fire_xform;};
+	virtual bool			IsHudModeNow		() override {return false;};
+	// The base declarations take the shell-point invalidation flag. Matching it
+	// here is required: a signature without the parameter hides the base method
+	// instead of overriding it, so the shot particles and muzzle light would use
+	// the base stubs and spawn at the world origin.
+	virtual const Fvector&	get_CurrentFirePoint(bool need_invalidate = false) override {return m_fire_xform.c;};
+	virtual const Fmatrix&	get_ParticlesXFORM	(bool need_invalidate = false) override {return m_fire_xform;};
 	bool					HasMGun				(){return m_AvlblMgun;};
 	bool					HasRockets			(){return m_AvlblRockets;};
 	u16						GetInitiatorID		();
