@@ -221,6 +221,8 @@
 			<text complex_mode="0" font="graffiti32" color="ui_7" align="c" vert_align="c">ammo</text>
 		</static_cur_ammo>
 
+		<inactive_ammo_color r="238" g="155" b="23" a="150"/>
+
 	    <static_fmj_ammo x="852" y="724" width="32" height="15">
 	        <text align="c" complex_mode="0" font="graffiti19" color="ui_7">fmj</text>
 	    </static_fmj_ammo>

@@ -331,7 +331,12 @@ void CUIHudStatesWnd::InitFromXml( CUIXml& xml, const char* path )
     }
 
     m_ui_weapon_ammo_color_active = CUIXmlInit::GetColor(xml, "active_ammo_color", 0, color_rgba(238, 155, 23, 255));
-    m_ui_weapon_ammo_color_inactive = CUIXmlInit::GetColor(xml, "inactive_ammo_color", 0, color_rgba(238, 155, 23, 150));
+    const u32 DefaultInactiveAmmoColor = color_rgba(238, 155, 23, 150);
+    m_ui_weapon_ammo_color_inactive = DefaultInactiveAmmoColor;
+    if (xml.NavigateToNode("inactive_ammo_color", 0))
+    {
+        m_ui_weapon_ammo_color_inactive = CUIXmlInit::GetColor(xml, "inactive_ammo_color", 0, DefaultInactiveAmmoColor);
+    }
 
     // Fire mode HUD: optional icon mode or localized text labels (explicit XML flags).
     if (xml.NavigateToNode("static_fire_mode", 0))
@@ -1362,7 +1367,6 @@ void CUIHudStatesWnd::UpdateActiveItemInfo(CActor* actor)
             m_ui_weapon_third_ammo->SetTextColor(m_ui_weapon_ammo_color_inactive);
         }
 
-        // Control visibility via alpha channel (active - opaque, inactive - semi-transparent)
         CWeaponMagazined* wpnm = item->cast_weapon_magazined();
         if (m_wpnIconHudMode != EWpnIconHudMode::Caliber)
         {
