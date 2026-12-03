@@ -146,6 +146,8 @@ public:
 
 	const CameraRecoil& getCameraRecoil(void) const;
 	const CameraRecoil& getCameraZoomRecoil(void) const;
+	CameraRecoil& getCameraRecoil() { return cam_recoil; }
+	CameraRecoil& getCameraZoomRecoil() { return zoom_cam_recoil; }
 	bool IsUIForceHiding();
 	bool IsCollimatorInstalled() const;
 	bool IsHudModelForceUnhide() const;
