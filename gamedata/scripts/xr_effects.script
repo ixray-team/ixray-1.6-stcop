@@ -1446,7 +1446,9 @@ function create_squad(actor, obj, p)
 	end
 
 	local squad = board:create_squad(smart, squad_id)
-
+	if not squad then
+		return
+	end
 
 	board:enter_smart(squad, smart.id)
 

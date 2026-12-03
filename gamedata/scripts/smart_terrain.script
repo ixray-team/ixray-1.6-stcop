@@ -1469,6 +1469,9 @@ function se_smart_terrain:call_respawn()
             local sect_to_spawn_params = self.respawn_params[sect_to_spawn]
             local squad = sect_to_spawn_params.squads[math.random(1, #sect_to_spawn_params.squads)]
             squad = self.board:create_squad(self, squad)
+            if not squad then
+                return
+            end
             squad.respawn_point_id = self.id
             squad.respawn_point_prop_section = sect_to_spawn
             self.board:enter_smart(squad, self.id)

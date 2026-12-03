@@ -921,7 +921,9 @@ end
 
 function sim_squad_scripted:can_switch_online()
 	return PROF_EVENT_CLOSURE("can_switch_online", function()
-        if is_squad_monster[self.player_id] and simulation_objects.is_in_base_zone(self) and self:get_script_target() == nil then
+        -- Keep online squads subject to the normal distance check when they enter a base zone.
+        if not self.online and is_squad_monster[self.player_id]
+            and simulation_objects.is_in_base_zone(self) and self:get_script_target() == nil then
             return false
         end
         return cse_alife_online_offline_group.can_switch_online(self)

@@ -98,7 +98,7 @@ smarts_by_no_assault_zones = {
 	["jup_b41_sr_no_assault"] = "jup_b41"
 }
 
-base_zone_names = {"jup_a6_sr_noweap", "pri_a16_sr_noweap"}
+base_zone_names = {"zat_a2_sr_noweap", "jup_a6_sr_noweap", "pri_a16_sr_noweap"}
 for zone_name in pairs(smarts_by_no_assault_zones) do
 	table.insert(base_zone_names, zone_name)
 end

@@ -243,9 +243,14 @@ end
 --' Создание нового отряда
 function sim_board:create_squad(spawn_smart, sq_id)
 	return PROF_EVENT_CLOSURE("create_squad", function()
-        printf("create squad called")
         local squad_id = tostring(sq_id)
-    
+        if simulation_objects.is_base_smart(spawn_smart) and squad_ltx:line_exist(squad_id, "faction")
+            and sim_squad_scripted.is_squad_monster[squad_ltx:r_string(squad_id, "faction")] then
+            SemiLog(string.format("Blocked mutant squad [%s] spawn at base [%s]", squad_id, spawn_smart:name()))
+            return nil
+        end
+
+        printf("create squad called")
         local squad = alife():create(squad_id,spawn_smart.position,
                                 spawn_smart.m_level_vertex_id,
                                 spawn_smart.m_game_vertex_id)
@@ -455,8 +460,9 @@ function sim_board:fill_start_position()
                             abort("Wrong smart name [%s] in start position", tostring(v))
                         end
                         local squad = self:create_squad(smart, id)
-                        self:enter_smart(squad, smart.id)
-                        --squad:update()
+                        if squad then
+                            self:enter_smart(squad, smart.id)
+                        end
                     end
                 end
             end
