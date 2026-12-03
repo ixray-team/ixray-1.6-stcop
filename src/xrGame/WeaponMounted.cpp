@@ -350,7 +350,7 @@ void CWeaponMounted::UpdateFire()
 	}
 }
 
-const Fmatrix&	 CWeaponMounted::get_ParticlesXFORM	()
+const Fmatrix&	 CWeaponMounted::get_ParticlesXFORM	(bool)
 {
 	return fire_bone_xform;
 }

@@ -82,8 +82,8 @@ private:
 	float					m_vibration_factor_right = 1.0f;
 protected:
 	void					UpdateBarrelDir		();
-	virtual const Fvector&	get_CurrentFirePoint();
-	virtual const Fmatrix&	get_ParticlesXFORM	();
+	virtual const Fvector&	get_CurrentFirePoint(bool need_invalidate = false) override;
+	virtual const Fmatrix&	get_ParticlesXFORM	(bool need_invalidate = false) override;
 
 	virtual void			FireStart			() override;
 	virtual void			FireEnd				() override;

@@ -1153,7 +1153,7 @@ CCarWeapon::~CCarWeapon()
 void CCarWeapon::LoadParams(LPCSTR section)
 {
 	m_Ammo = new CCartridge();
-	
+
 	ISO::Load(section);
 
 	HUD_SOUND_ITEM::LoadSound(section,"snd_shoot", m_sndShot, SOUND_TYPE_WEAPON_SHOOTING);
@@ -1396,7 +1396,6 @@ void CCarWeapon::OnShot()
 	if(ISO::m_bLightShotEnabled) 
 		ISO::Light_Start();
 
-	ISO::StartFlameParticle(); ISO::StartSmokeParticle(zero_vel);
 	ISO::StartFlameParticle();
 	ISO::StartSmokeParticle(zero_vel);
 //	OnShellDrop				(m_fire_pos, zero_vel);
