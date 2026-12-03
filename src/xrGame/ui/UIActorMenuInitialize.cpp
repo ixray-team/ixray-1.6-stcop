@@ -120,6 +120,8 @@ void CUIActorMenu::Construct()
 	m_pTradeActorBagList		= UIHelperGame::CreateDragDropListEx(uiXml, "dragdrop_actor_trade_bag", this);
 	m_pTradePartnerList			= UIHelperGame::CreateDragDropListEx(uiXml, "dragdrop_partner_trade", this);
 	m_pTradePartnerBagList		= UIHelperGame::CreateDragDropListEx(uiXml, "dragdrop_partner_bag", this);
+	m_pTradePartnerList->SetGroupAcrossSlots(true);
+	m_pTradePartnerBagList->SetGroupAcrossSlots(true);
 	m_pDeadBodyBagList			= UIHelperGame::CreateDragDropListEx(uiXml, "dragdrop_deadbody_bag", this);
 	if (uiXml.NavigateToNode("dragdrop_quick_slots"))
 	{

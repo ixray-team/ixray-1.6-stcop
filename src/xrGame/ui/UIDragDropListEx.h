@@ -14,6 +14,7 @@ class CUICellItem;
 class CUIDragItem;
 class CUIFrameWindow;
 class CUIOutfitDragDropList;
+class CInventoryItem;
 
 struct CUICell{
 							CUICell					()						{m_item=NULL; Clear();}
@@ -43,6 +44,7 @@ private:
 		flVerticalPlacement	=	(1<<3),
 		flAlwaysShowScroll	=	(1<<4),
 		flVirtualCells		=	(1<<5),
+		GroupAcrossSlots = (1 << 6),
 	};
 	Flags8					m_flags;
 	Ivector2				m_orig_cell_capacity;
@@ -117,6 +119,8 @@ public:
 			bool			IsAutoGrow			();
 			void			SetGrouping			(bool b);
 			bool			IsGrouping			();
+			void			SetGroupAcrossSlots(bool Enabled) { m_flags.set(GroupAcrossSlots, Enabled); }
+			bool			GetGroupAcrossSlots() const { return m_flags.test(GroupAcrossSlots); }
 			void			SetCustomPlacement	(bool b);
 			bool			GetCustomPlacement	();
 			void			SetVerticalPlacement(bool b);
@@ -247,7 +251,7 @@ protected:
 	bool IsRoomFree(const Ivector2& Position, const Ivector2& Size, const CUICellItem* IgnoredItem = nullptr);
 				
 				bool			AddSimilar			(CUICellItem* itm);
-				CUICellItem*	FindSimilar			(CUICellItem* itm);
+				CUICellItem*	FindSimilar			(CUICellItem* itm, const CInventoryItem& Item);
 
 				void			PlaceItemAtPos		(CUICellItem* itm, Ivector2& cell_pos);
 				CUICellItem*	RemoveItem			(CUICellItem* itm, bool force_root);

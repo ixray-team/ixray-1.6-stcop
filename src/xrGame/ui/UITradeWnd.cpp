@@ -120,6 +120,8 @@ void CUITradeWnd::Init()
 
 	UIOthersBagWnd.AttachChild(&UIOthersBagList);	
 	CUIXmlInitGame::InitDragDropListEx			(uiXml, "dragdrop_list", 1, &UIOthersBagList);
+	UIOthersTradeList.SetGroupAcrossSlots(true);
+	UIOthersBagList.SetGroupAcrossSlots(true);
 
 	
 	AttachChild							(&UIDescWnd);
