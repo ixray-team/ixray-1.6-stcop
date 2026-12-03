@@ -10,9 +10,8 @@ local earthquake_cam_eff 	= 2
 local sleep_cam_eff 		= 3
 local sleep_fade_pp_eff		= 4
 local earthquake_end_cam_eff 	= 90
+local surge_phase_cam_eff	= 91
 
-local START_MIN_SURGE_TIME 	= 2*60*60
-local START_MAX_SURGE_TIME 	= 4*60*60
 local MIN_SURGE_TIME 		= 12*60*60
 local MAX_SURGE_TIME 		= 24*60*60
 local prev_sec 				= 0
@@ -56,10 +55,23 @@ function CSurgeManager:initialize()
 	self.ui_disabled 			= false
 	self.blowout_sound 			= false
 
-	self.surge_time = 190
+	local profile = {
+		first_surge_min = 2 * 60 * 60,
+		first_surge_max = 4 * 60 * 60,
+		duration = 190,
+		lethal_time = 175,
+		warning_time = 35,
+		shock_time = 100,
+		shock_postprocess = "surge_shock.ppe",
+		restore_postprocess = "surge_shock.ppe",
+		survival_postprocess = "surge_fade.ppe",
+	}
+	SendScriptCallback("on_configure_surge", profile)
+	self.profile = profile
+	self.surge_time = profile.duration
 	self.inited_time = game.CTime()
 	self.last_surge_time = game.get_game_time()
-	self._delta = math.random(START_MIN_SURGE_TIME, START_MAX_SURGE_TIME) -- global minutes, время между выбросами
+	self._delta = math.random(profile.first_surge_min, profile.first_surge_max) -- global minutes, время между выбросами
 
 	--Sin! - откатим время последнего выброса, дабы сразу после загрузки игры ПДА не начинал глючить
 	dt = game.CTime()
@@ -99,7 +111,9 @@ function CSurgeManager:init_surge_covers()
             if zone ~= nil then
                 covers[#covers + 1] = zone
                 if ini:line_exist(id, "condlist") then
-                    zone.condlist = xr_logic.parse_condlist(npc, id, "condlist", ini:r_string(id, "condlist"))
+                    zone.condlist = xr_logic.parse_condlist(nil, id, "condlist", ini:r_string(id, "condlist"))
+                else
+                    zone.condlist = nil
                 end
             end
         end
@@ -266,6 +280,7 @@ function CSurgeManager:update()
             end
             if(diff_sec>=self.surge_time) then
                 self:end_surge()
+                SendScriptCallback("on_surge_completed")
             else
                 if(self.loaded) then
                     if (self.task_given) then
@@ -277,7 +292,9 @@ function CSurgeManager:update()
                     end
                     if(self.effector_set) then
                         level.electronics_break()
-                        level.add_pp_effector("surge_shock.ppe", surge_shock_pp_eff, true)
+                        level.add_pp_effector(self.profile.restore_postprocess, surge_shock_pp_eff, true)
+                    elseif self.blowout_sound and self.profile.warning_postprocess then
+                        level.add_pp_effector(self.profile.warning_postprocess, surge_shock_pp_eff, true)
                     end
                     if(self.second_message_given) then
                         level.electronics_break()
@@ -321,7 +338,7 @@ function CSurgeManager:update()
                     end
                     db.actor:hit(h)
                 end
-                if(diff_sec>=175) and not(self.ui_disabled) then
+                if(diff_sec>=self.profile.lethal_time) and not(self.ui_disabled) then
                     self:kill_all_unhided()
                     self.ui_disabled = true
                     level.electronics_break()
@@ -339,13 +356,26 @@ function CSurgeManager:update()
                     level.add_cam_effector("camera_effects\\earthquake.anm", earthquake_cam_eff, true, "")
                     level.electronics_break()
                     self.second_message_given = true
-                elseif(diff_sec>=100) and not(self.effector_set) then
-                    level.add_pp_effector("surge_shock.ppe", surge_shock_pp_eff, true)
-                    --level.set_pp_effector_factor(surge_shock_pp_eff, 0, 10)
+                elseif diff_sec >= self.profile.shock_time and not self.effector_set then
+                    if not self.profile.shock_cue_until or diff_sec < self.profile.shock_cue_until then
+                        if self.profile.shock_sound then
+                            xr_sound.set_sound_play(db.actor:id(), self.profile.shock_sound)
+                        end
+                        if self.profile.shock_camera then
+                            level.add_cam_effector(self.profile.shock_camera, surge_phase_cam_eff, false, "")
+                        end
+                    end
+                    level.add_pp_effector(self.profile.shock_postprocess, surge_shock_pp_eff, true)
                     level.electronics_break()
                     self.effector_set = true
-                elseif(diff_sec>=35) and not(self.blowout_sound)then
+                elseif diff_sec >= self.profile.warning_time and not self.blowout_sound then
                     xr_sound.set_sound_play(db.actor:id(), "blowout_begin")
+                    if self.profile.warning_postprocess then
+                        level.add_pp_effector(self.profile.warning_postprocess, surge_shock_pp_eff, true)
+                    end
+                    if self.profile.warning_camera then
+                        level.add_cam_effector(self.profile.warning_camera, surge_phase_cam_eff, false, "")
+                    end
                     xr_sound.play_sound_looped(db.actor:id(), "blowout_rumble")
                     xr_sound.set_volume_sound_looped(db.actor:id(), "blowout_rumble", 0.25)
                     level.electronics_break()
@@ -491,6 +521,9 @@ function CSurgeManager:end_surge(manual, cancelled)
     
         level.remove_pp_effector(surge_shock_pp_eff)
         level.remove_cam_effector(earthquake_cam_eff)
+        if self.profile.warning_camera or self.profile.shock_camera then
+            level.remove_cam_effector(surge_phase_cam_eff)
+        end
         if cancelled then
             ids_to_kill = {}
             xr_sound.stop_sound_looped(db.actor:id(), "blowout_rumble")
@@ -500,10 +533,12 @@ function CSurgeManager:end_surge(manual, cancelled)
             level.add_cam_effector("camera_effects\\earthquake_end.anm", earthquake_end_cam_eff, false, "")
         end
     
-        if(manual or (self.time_forwarded and level_weathers.get_weather_manager():get_weather_fx())) then
-            level.stop_weather_fx()
-    --		level_weathers.get_weather_manager():select_weather(true)
-            level_weathers.get_weather_manager():forced_weather_change()
+        local weather_manager = level_weathers.get_weather_manager()
+        if manual or (self.time_forwarded and weather_manager:get_weather_fx()) then
+            if level.is_wfx_playing() then
+                level.stop_weather_fx()
+            end
+            weather_manager:forced_weather_change()
         end
     
         self.effector_set 			= false
@@ -762,7 +797,7 @@ function CSurgeManager:kill_all_unhided()
                 else
                     xr_effects.disable_ui_only(db.actor, nil)
                     level.add_cam_effector("camera_effects\\surge_02.anm", sleep_cam_eff, false, "surge_manager.surge_callback")
-                    level.add_pp_effector("surge_fade.ppe", sleep_fade_pp_eff, false)
+                    level.add_pp_effector(self.profile.survival_postprocess, sleep_fade_pp_eff, false)
                     db.actor.health = db.actor.health-0.05
                 end
             end

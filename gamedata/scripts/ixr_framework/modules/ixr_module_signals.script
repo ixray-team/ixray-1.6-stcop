@@ -180,6 +180,8 @@ function ixr_signals.load_addons_intercepts()
 	IXRLogEmptyLine()
 	
 	--// IXR addons
+	ixr_signals.add_intercept("on_configure_surge", {"table"})
+	ixr_signals.add_intercept("on_surge_completed", {})
 	ixr_signals.add_intercept("update",                          		{"delta_number"}) -- actor
 	ixr_signals.add_intercept("load",                            		{"net_packet"}) -- actor
 	ixr_signals.add_intercept("save",                            		{"net_packet"}) -- actor
