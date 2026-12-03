@@ -351,7 +351,6 @@ bool CTextureAtlas::tryAddRegion(element_lookupid_type& lookup_element_id, const
 	if (m_p_atlas && m_p_texture)
 	{
 		smol_atlas_item_t* p_current_placement = sma_item_add(m_p_atlas, w, h);
-		R_ASSERT(p_current_placement && "failed to create logical placement item");
 		result = !!(p_current_placement);
 		if (p_current_placement)
 		{
