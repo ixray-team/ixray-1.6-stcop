@@ -143,6 +143,17 @@ void CGrenade::net_Destroy()
 void CGrenade::OnH_B_Independent(bool just_before_destroy) 
 {
 	inherited::OnH_B_Independent(just_before_destroy);
+
+	// Detaching a spent grenade can bypass eThrowEnd when its owner dies.
+	if (!just_before_destroy && m_thrown)
+	{
+		m_thrown = false;
+		SetCanTake(false);
+		if (Local())
+		{
+			DestroyObject();
+		}
+	}
 }
 
 void CGrenade::OnH_A_Independent() 
