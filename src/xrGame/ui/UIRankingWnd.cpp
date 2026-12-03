@@ -11,6 +11,7 @@
 #include "PdaUiSound.h"
 
 #include "../../xrUI/UIXmlInit.h"
+#include "../../xrUI/ui_defs.h"
 #include "../../xrUI/Widgets/UIProgressBar.h"
 #include "../../xrUI/Widgets/UIFrameLineWnd.h"
 #include "../../xrUI/Widgets/UIScrollView.h"
@@ -1048,6 +1049,7 @@ void CUIRankingWnd::get_favorite_weapon()
 					rot.mul(M_PI / 180.0f);
 					m_favorite_weapon_icon->SetXYZ(rot);
 					m_favorite_weapon_icon->SetScaleFactor(READ_IF_EXISTS(pSettings, r_float, str, "3d_static_scale", 1.f));
+					m_favorite_weapon_icon->SetViewportAspect(CHudPdaAnimator::GetPDAScreen_kx() * UI_BASE_HEIGHT / UI_BASE_WIDTH);
 					m_favorite_weapon_icon->SetIconOffset(READ_IF_EXISTS(pSettings, r_fvector2, str, "3d_static_offset", Fvector2().set(0.0f, 0.0f)));
 
 					RStringVec m_bDefHideBones{}, m_bDefShowBones{};
