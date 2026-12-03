@@ -170,7 +170,7 @@ private:
 	bool ConnectionHasExactPixelSize(const AtlasConnection& connection, int pixelW, int pixelH) const;
 	bool FindNearestCachedPixelSize(const AtlasConnection& connection, int pixelW, int pixelH, int& outW, int& outH) const;
 
-	bool TryLookupUvForSize(AtlasConnection& connection, int pixelW, int pixelH, Frect& outUv, bool useNearest);
+	bool TryLookupUvForSize(AtlasConnection& connection, int pixelW, int pixelH, Frect& outUv, bool useNearest, CTextureAtlas** outAtlas = nullptr);
 
 	void FillDefaultAtlasUvForSize(int useW, int useH, Frect& result) const;
 

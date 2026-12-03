@@ -1078,7 +1078,7 @@ void CSVGStorage::FillDefaultAtlasUvForSize(int useW, int useH, Frect& result) c
 	result.rb.set(w * pElement->u1(static_cast<u32>(w)), h * pElement->v1(static_cast<u32>(h)));
 }
 
-bool CSVGStorage::TryLookupUvForSize(AtlasConnection& connection, int pixelW, int pixelH, Frect& outUv, bool useNearest)
+bool CSVGStorage::TryLookupUvForSize(AtlasConnection& connection, int pixelW, int pixelH, Frect& outUv, bool useNearest, CTextureAtlas** outAtlas)
 {
 	int rw = pixelW;
 	int rh = pixelH;
@@ -1113,6 +1113,8 @@ bool CSVGStorage::TryLookupUvForSize(AtlasConnection& connection, int pixelW, in
 				const float h = atlas.getHeight();
 				outUv.lt.set(w * element.u0(static_cast<u32>(w)), h * element.v0(static_cast<u32>(h)));
 				outUv.rb.set(w * element.u1(static_cast<u32>(w)), h * element.v1(static_cast<u32>(h)));
+				if (outAtlas)
+					*outAtlas = &atlas;
 				return true;
 			}
 		}
@@ -1342,11 +1344,13 @@ void CSVGStorage::ResolveSvgRasterDraw(const std::string_view& filesystemSubpath
 		{
 			AtlasConnection lookup = try_allocate(atlasTableKey, filesystemSubpath, static_cast<float>(useW), static_cast<float>(useH), &lookupList, tint);
 			R_ASSERT(lookup.isValid() && "failed to allocate!");
-			const char idx = lookup.atlas_ids[0];
-			CTextureAtlas& atlas = m_storage_atlases[static_cast<size_t>(static_cast<unsigned char>(idx))];
-			pFoundShader = atlas.getShader();
+			CTextureAtlas* pAtlas = nullptr;
+			hasUv = TryLookupUvForSize(lookup, useW, useH, uvRect, true, &pAtlas);
+			if (pAtlas)
+			{
+				pFoundShader = pAtlas->getShader();
+			}
 			R_ASSERT(pFoundShader && "must be valid!");
-			hasUv = TryLookupUvForSize(lookup, useW, useH, uvRect, true);
 		}
 	}
 
@@ -1550,33 +1554,31 @@ bool CSVGStorage::try_add_data(const xr_string& atlasTableKey, const std::string
 
 	if (lookup_el_id != CTextureAtlas::element_lookupid_type(-1))
 	{
-		R_ASSERT(atlas_lookup_id <= CTextureAtlas::element_lookupid_type(3) && "overflow, same texture can be placed at most in 4 atlases!");
-
-		bool filled_atlas_info = false;
+		int slot = -1;
 		for (int i = 0; i < _kSVGStorage_MaxAtlasPlacement; ++i)
 		{
 			if (connection.atlas_ids[i] == CTextureAtlas::element_lookupid_type(-1))
 			{
-				connection.atlas_ids[i] = atlas_lookup_id;
-				filled_atlas_info = true;
+				connection.atlas_ids[i] = static_cast<char>(atlas_lookup_id);
+				slot = i;
 				break;
 			}
 
-			if (connection.atlas_ids[i] == atlas_lookup_id)
+			if (connection.atlas_ids[i] == static_cast<char>(atlas_lookup_id))
 			{
-				filled_atlas_info = true;
+				slot = i;
 				break;
 			}
 		}
 
-		R_ASSERT(filled_atlas_info && "probably overflow it means we can't insert new information to existed connection");
+		R_ASSERT(slot >= 0 && "probably overflow it means we can't insert new information to existed connection");
 
-		if (filled_atlas_info)
+		if (slot >= 0)
 		{
 			bool filled_element_info = false;
 			for (int j = 0; j < _kSVGStorage_MaxElementsPerAtlas; ++j)
 			{
-				const int connection_el_id = j + (atlas_lookup_id * _kSVGStorage_MaxElementsPerAtlas);
+				const int connection_el_id = j + (slot * _kSVGStorage_MaxElementsPerAtlas);
 
 				if (connection.elements_per_atlas[connection_el_id] == CTextureAtlas::element_lookupid_type(-1))
 				{
