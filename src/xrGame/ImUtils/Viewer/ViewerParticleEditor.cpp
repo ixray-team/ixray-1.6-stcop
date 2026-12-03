@@ -207,7 +207,7 @@ namespace ImUtils::Viewer
 
 		Effect = xr_make_shared<CParticlesObject>(EffectName[0] != 0 ? EffectName : "viewer_particle", false, false);
 		Effect->renderable.visual = session.SceneRenderer()->model_CreateParticleDefinition(Definition);
-		Effect->LevelContext = { session.GetLevel(), session.GetLevel()->Services.Spatial, session.GetLevel()->Services.SpatialPhysic };
+		Effect->LevelContext = { session.GetLevel(), session.GetLevel()->Services.Spatial };
 		IParticleCustom* visual = Effect->renderable.visual != nullptr ? Effect->renderable.visual->dcast_ParticleCustom() : nullptr;
 		if (visual == nullptr)
 		{

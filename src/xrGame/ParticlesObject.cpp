@@ -10,7 +10,7 @@ CParticlesObject::CParticlesObject(const char* p_name, bool bAutoRemove, bool de
 {
 	renderable.pROS_Allowed = false;
 	dwLastTime = Device.dwTimeGlobal;
-	LevelContext = { g_pGameLevel, g_SpatialSpace, g_SpatialSpacePhysic };
+	LevelContext = { g_pGameLevel, g_SpatialSpace };
 
 	float time_limit = 1.0f;
 

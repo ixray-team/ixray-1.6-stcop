@@ -65,7 +65,6 @@ struct SParticleLevelContext
 {
 	IGame_Level* Level = nullptr;
 	ISpatial_DB* Spatial = nullptr;
-	ISpatial_DB* SpatialPhysic = nullptr;
 };
 
 class IParticleCustom

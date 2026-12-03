@@ -11,21 +11,6 @@
 
 using namespace	collide;
 
-CSpatialContextGuard::CSpatialContextGuard(xrCriticalSection& mutex, ISpatial_DB* spatial, ISpatial_DB* physic) :
-	Lock(mutex), PreviousSpatial(g_SpatialSpace), PreviousPhysic(g_SpatialSpacePhysic)
-{
-	if (spatial != nullptr)
-		g_SpatialSpace = spatial;
-	if (physic != nullptr)
-		g_SpatialSpacePhysic = physic;
-}
-
-CSpatialContextGuard::~CSpatialContextGuard()
-{
-	g_SpatialSpace = PreviousSpatial;
-	g_SpatialSpacePhysic = PreviousPhysic;
-}
-
 //----------------------------------------------------------------------
 // Class	: CObjectSpace
 // Purpose	: stores space slots

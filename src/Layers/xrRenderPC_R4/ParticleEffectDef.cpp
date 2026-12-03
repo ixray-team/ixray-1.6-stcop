@@ -84,9 +84,8 @@ void CPEDef::ExecuteCollision(Particles& particles, u32 p_cnt, float dt, CPartic
 	IGame_Level* level = context != nullptr && context->Level != nullptr ? context->Level : g_pGameLevel;
 	if (!EditorPick && level == nullptr)
 		return;
-	CSpatialContextGuard spatialGuard(Engine.Sheduler.UpdateMutex(),
-		context != nullptr ? context->Spatial : g_SpatialSpace,
-		context != nullptr ? context->SpatialPhysic : g_SpatialSpacePhysic);
+	// Editor picks can build mesh collision data. Game picks use the level's ObjectSpace while PreRender waits under this lock.
+	xrCriticalSectionGuard EditorGuard(EditorPick ? &Engine.Sheduler.UpdateMutex() : nullptr);
 
 	xr_vector<CDB::TRI>* tris = nullptr;
 	xr_vector<Fvector>* verts = nullptr;

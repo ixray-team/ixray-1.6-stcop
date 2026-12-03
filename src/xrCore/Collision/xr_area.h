@@ -8,18 +8,6 @@ class ISpatial_DB;
 XRCORE_API extern ISpatial_DB* g_SpatialSpace;
 XRCORE_API extern ISpatial_DB* g_SpatialSpacePhysic;
 
-class XRCORE_API CSpatialContextGuard
-{
-private:
-	xrCriticalSectionGuard Lock;
-	ISpatial_DB* PreviousSpatial;
-	ISpatial_DB* PreviousPhysic;
-
-public:
-	CSpatialContextGuard(xrCriticalSection& mutex, ISpatial_DB* spatial, ISpatial_DB* physic);
-	~CSpatialContextGuard();
-};
-
 // refs
 class ISpatial;
 using ISpatialShared = xr_shared_ptr<ISpatial>;
