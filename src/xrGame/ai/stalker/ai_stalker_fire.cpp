@@ -995,6 +995,11 @@ bool CAI_Stalker::fire_make_sense		()
 // shot effector stuff
 void CAI_Stalker::on_weapon_shot_start		(CWeapon *weapon)
 {
+	if (weapon->ShotsFired() <= 1)
+	{
+		weapon_shot_effector().Reset();
+	}
+
 	weapon_shot_effector().SetRndSeed	(m_weapon_shot_random_seed);
 	weapon_shot_effector().Shot			(weapon);
 }

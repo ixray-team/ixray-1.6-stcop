@@ -76,7 +76,6 @@ struct CameraRecoil
 	float		MaxAngleHorz;
 	float		StepAngleHorz;
 	bool		ReturnMode;
-	bool		StopReturn;
 	bool		LegacyRecoil = false;
 
 	PatternParams	Pattern;
@@ -90,8 +89,7 @@ struct CameraRecoil
 		DispersionFrac(1.0f),
 		MaxAngleHorz(EPS),
 		StepAngleHorz(0.0f),
-		ReturnMode(false),
-		StopReturn(false)
+		ReturnMode(false)
 	{
 	}
 
@@ -110,7 +108,6 @@ struct CameraRecoil
 		StepAngleHorz = clone.StepAngleHorz;
 
 		ReturnMode = clone.ReturnMode;
-		StopReturn = clone.StopReturn;
 		LegacyRecoil = clone.LegacyRecoil;
 
 		Pattern = clone.Pattern;
@@ -121,6 +118,35 @@ struct CameraRecoil
 		VERIFY(!fis_zero(MaxAngleHorz));
 	}
 
+
+	IC void Lerp(const CameraRecoil& From, const CameraRecoil& To, float Factor)
+	{
+		auto Mix = [Factor](float A, float B) { return A + (B - A) * Factor; };
+
+		Clone(Factor < 0.5f ? From : To);
+
+		RelaxSpeed = Mix(From.RelaxSpeed, To.RelaxSpeed);
+		RelaxSpeed_AI = Mix(From.RelaxSpeed_AI, To.RelaxSpeed_AI);
+		Dispersion = Mix(From.Dispersion, To.Dispersion);
+		DispersionInc = Mix(From.DispersionInc, To.DispersionInc);
+		DispersionFrac = Mix(From.DispersionFrac, To.DispersionFrac);
+		MaxAngleVert = Mix(From.MaxAngleVert, To.MaxAngleVert);
+		MaxAngleHorz = Mix(From.MaxAngleHorz, To.MaxAngleHorz);
+		StepAngleHorz = Mix(From.StepAngleHorz, To.StepAngleHorz);
+
+		Pattern.Factor = Mix(From.Pattern.Factor, To.Pattern.Factor);
+		Pattern.FactorAgility = Mix(From.Pattern.FactorAgility, To.Pattern.FactorAgility);
+		Pattern.FactorAgilityVel = Mix(From.Pattern.FactorAgilityVel, To.Pattern.FactorAgilityVel);
+		Pattern.FactorAgilityAccel = Mix(From.Pattern.FactorAgilityAccel, To.Pattern.FactorAgilityAccel);
+		Pattern.FactorAgilityCrouch = Mix(From.Pattern.FactorAgilityCrouch, To.Pattern.FactorAgilityCrouch);
+		Pattern.FactorAgilityCrouchNoAcc = Mix(From.Pattern.FactorAgilityCrouchNoAcc, To.Pattern.FactorAgilityCrouchNoAcc);
+		Pattern.Stiffness = Mix(From.Pattern.Stiffness, To.Pattern.Stiffness);
+		Pattern.Damping = Mix(From.Pattern.Damping, To.Pattern.Damping);
+		Pattern.Impulse = Mix(From.Pattern.Impulse, To.Pattern.Impulse);
+		Pattern.ReturnSpeed = Mix(From.Pattern.ReturnSpeed, To.Pattern.ReturnSpeed);
+		Pattern.RandomOffsetX.set(Mix(From.Pattern.RandomOffsetX.x, To.Pattern.RandomOffsetX.x), Mix(From.Pattern.RandomOffsetX.y, To.Pattern.RandomOffsetX.y));
+		Pattern.RandomOffsetY.set(Mix(From.Pattern.RandomOffsetY.x, To.Pattern.RandomOffsetY.x), Mix(From.Pattern.RandomOffsetY.y, To.Pattern.RandomOffsetY.y));
+	}
 
 	IC void Reset()
 	{
@@ -133,7 +159,6 @@ struct CameraRecoil
 		MaxAngleHorz = EPS;
 		StepAngleHorz = 0.0f;
 		ReturnMode = false;
-		StopReturn = false;
 		LegacyRecoil = false;
 
 		// Сбрасываем параметры паттерна

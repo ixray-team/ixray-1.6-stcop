@@ -774,9 +774,6 @@ void CWeapon::LoadShootingParams(const char* section)
 	u8 rm = pSettings->read_if_exists<u8>(section, "cam_return", !EngineExternal().ShadowOfChernobylMode());
 	cam_recoil.ReturnMode = (rm == 1);
 
-	rm = pSettings->read_if_exists<u8>(section, "cam_return_stop", 0);
-	cam_recoil.StopReturn = (rm == 1);
-
 	float temp_f = 0.0f;
 	temp_f = pSettings->r_float(section, "cam_relax_speed");
 	cam_recoil.RelaxSpeed = std::abs(deg2rad(temp_f));
@@ -830,7 +827,6 @@ void CWeapon::LoadShootingParams(const char* section)
 	zoom_cam_recoil.StepAngleHorz = cam_recoil.StepAngleHorz;
 
 	zoom_cam_recoil.ReturnMode = cam_recoil.ReturnMode;
-	zoom_cam_recoil.StopReturn = cam_recoil.StopReturn;
 
 	zoom_cam_recoil.Pattern = cam_recoil.Pattern;
 
