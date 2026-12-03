@@ -69,9 +69,18 @@ Documentation is part of the change:
 
 ## Build
 
-Never build the project unless the user explicitly requests a build. This includes individual targets and test executables.
+Never build the project unless the user explicitly requests a build. This includes individual targets and test executables. When the user requests a build, start with their current build configuration unless they specify another one. Do not relink a DLL while the game is using it.
 
 CMake ≥ 3.30, x64, output `build/bin/<Config>/`. Details: [docs/engine/build.md](docs/engine/build.md).
+
+Run the full shared-engine build matrix only when the user explicitly requests it.
+
+```bat
+cmake --build build/x64/Engine-Windows --config RelWithDebInfo --target xrEngine
+cmake --build build/x64/Engine-NonUnity --config Debug --target xrEngine
+cmake --build build/x64/Editors-Windows --config Debug --target LevelEditor
+cmake --build build/x64/Utilities-Windows --config RelWithDebInfo --target xrLevelBuilder
+```
 
 `IXRAY_USE_R1` and `IXRAY_USE_R2` default on; R4 is added when `IXR_TEST_CI` is true (see `src/CMakeLists.txt`). `IXRAY_UNITYBUILD` defaults on for `xrGame` (batch 32). `IXRAY_MP` adds the dedicated renderer; `xrServer` / `xrServerCLI` / `xrGameSpy` also require `IXR_TEST_CI`. `IXRAY_EDITORS`, `IXRAY_UTILS`, `IXRAY_PLUGINS`, `IXRAY_TESTS` default off. `IXRAY_ASAN` requires a full rebuild. `IXRAY_PROFILER` (Optick) defaults on.
 
