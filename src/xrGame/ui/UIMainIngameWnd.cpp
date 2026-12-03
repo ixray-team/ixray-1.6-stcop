@@ -2016,7 +2016,26 @@ void CUIMainIngameWnd::DrawInventoryNeeds()
 		}
 	}
 
-	float X = UIStackPanelIndicators ? (UIStackPanelIndicators->GetWidth() - Width + Spacing) * 0.5f : 0.0f;
+	Fvector2 PanelPos = {};
+	if (UIStackPanelIndicators)
+	{
+		UIStackPanelIndicators->GetAbsolutePos(PanelPos);
+	}
+
+	float X = 0.0f;
+	float Y = 0.0f;
+	if (UIStackPanelIndicators && UIStackPanelBoosters)
+	{
+		Fvector2 BoostersPos = {};
+		UIStackPanelBoosters->GetAbsolutePos(BoostersPos);
+		X = BoostersPos.x - PanelPos.x;
+		Y = BoostersPos.y - PanelPos.y;
+	}
+	else if (UIStackPanelIndicators)
+	{
+		X = (UIStackPanelIndicators->GetWidth() - Width + Spacing) * 0.5f;
+	}
+
 	for (CUIStatic* Indicator : Indicators)
 	{
 		if (!Indicator || !Indicator->IsShown())
@@ -2027,7 +2046,7 @@ void CUIMainIngameWnd::DrawInventoryNeeds()
 		if (UIStackPanelIndicators)
 		{
 			const Fvector2 Position = Indicator->GetWndPos();
-			Indicator->SetWndPos(Fvector2().set(X, 0.0f));
+			Indicator->SetWndPos(Fvector2().set(X, Y));
 			Indicator->Draw();
 			Indicator->SetWndPos(Position);
 			X += Indicator->GetWidth() + Spacing;

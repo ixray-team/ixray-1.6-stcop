@@ -242,7 +242,10 @@ void dxFontRender::RenderBase(CGameFont& owner)
 				float GlyphY = Y + glyphInfo->yOffset;
 				float GlyphY2 = GlyphY + float(glyphInfo->TextureCoord.bottom - glyphInfo->TextureCoord.top);
 
-				float X2 = X + glyphInfo->Abc.abcB * owner.GetWidthCoef() * xs;
+				const float GlyphWidth = glyphInfo->Abc.abcB * owner.GetWidthCoef() * xs;
+				const float PenX2 = X + GlyphWidth;
+				const float QuadX = float(iFloor(X + 0.5f)) - 0.5f;
+				const float QuadX2 = QuadX + float(std::max(1, iFloor(GlyphWidth + 0.5f)));
 
 				float u1 = float(glyphInfo->TextureCoord.left) / fWidth;
 				float u2 = float(glyphInfo->TextureCoord.right) / fWidth;
@@ -266,44 +269,44 @@ void dxFontRender::RenderBase(CGameFont& owner)
 				{ 
 					*vertexes =
 					{ 
-						Fvector4{X, GlyphY2,.0001f,.9999f}, clr, Fvector2{u1, v2},
-						Fvector4{X, GlyphY,.0001f,.9999f}, clr, Fvector2{u1, v1},
-						Fvector4{X2, GlyphY2,.0001f,.9999f}, clr2, Fvector2{u2, v2},
-						Fvector4{X2, GlyphY,.0001f,.9999f}, clr2, Fvector2{u2, v1},
+						Fvector4{QuadX, GlyphY2,.0001f,.9999f}, clr, Fvector2{u1, v2},
+						Fvector4{QuadX, GlyphY,.0001f,.9999f}, clr, Fvector2{u1, v1},
+						Fvector4{QuadX2, GlyphY2,.0001f,.9999f}, clr2, Fvector2{u2, v2},
+						Fvector4{QuadX2, GlyphY,.0001f,.9999f}, clr2, Fvector2{u2, v1},
 					};
 				}
 				else if (str.gradientMode == CGameFont::gm_back)
 				{
 					*vertexes =
 					{
-						Fvector4{X, GlyphY2,.0001f,.9999f}, clr2, Fvector2{u1, v2},
-						Fvector4{X, GlyphY,.0001f,.9999f}, clr2, Fvector2{u1, v1},
-						Fvector4{X2, GlyphY2,.0001f,.9999f}, clr, Fvector2{u2, v2},
-						Fvector4{X2, GlyphY,.0001f,.9999f}, clr, Fvector2{u2, v1}
+						Fvector4{QuadX, GlyphY2,.0001f,.9999f}, clr2, Fvector2{u1, v2},
+						Fvector4{QuadX, GlyphY,.0001f,.9999f}, clr2, Fvector2{u1, v1},
+						Fvector4{QuadX2, GlyphY2,.0001f,.9999f}, clr, Fvector2{u2, v2},
+						Fvector4{QuadX2, GlyphY,.0001f,.9999f}, clr, Fvector2{u2, v1}
 					};
 				}
 				else if (str.gradientMode == CGameFont::gm_down)
 				{
 					*vertexes =
 					{
-						Fvector4{X, GlyphY2,.0001f,.9999f}, VertDownBottomClr, Fvector2{u1, v2},
-						Fvector4{X, GlyphY,.0001f,.9999f}, VertDownTopClr, Fvector2{u1, v1},
-						Fvector4{X2, GlyphY2,.0001f,.9999f}, VertDownBottomClr, Fvector2{u2, v2},
-						Fvector4{X2, GlyphY,.0001f,.9999f}, VertDownTopClr, Fvector2{u2, v1}
+						Fvector4{QuadX, GlyphY2,.0001f,.9999f}, VertDownBottomClr, Fvector2{u1, v2},
+						Fvector4{QuadX, GlyphY,.0001f,.9999f}, VertDownTopClr, Fvector2{u1, v1},
+						Fvector4{QuadX2, GlyphY2,.0001f,.9999f}, VertDownBottomClr, Fvector2{u2, v2},
+						Fvector4{QuadX2, GlyphY,.0001f,.9999f}, VertDownTopClr, Fvector2{u2, v1}
 					};
 				}
 				else
 				{
 					*vertexes =
 					{
-						Fvector4{X, GlyphY2,.0001f,.9999f}, VertBottomClr, Fvector2{u1, v2},
-						Fvector4{X, GlyphY,.0001f,.9999f}, VertTopClr, Fvector2{u1, v1},
-						Fvector4{X2, GlyphY2,.0001f,.9999f}, VertBottomClr, Fvector2{u2, v2},
-						Fvector4{X2, GlyphY,.0001f,.9999f}, VertTopClr, Fvector2{u2, v1}
+						Fvector4{QuadX, GlyphY2,.0001f,.9999f}, VertBottomClr, Fvector2{u1, v2},
+						Fvector4{QuadX, GlyphY,.0001f,.9999f}, VertTopClr, Fvector2{u1, v1},
+						Fvector4{QuadX2, GlyphY2,.0001f,.9999f}, VertBottomClr, Fvector2{u2, v2},
+						Fvector4{QuadX2, GlyphY,.0001f,.9999f}, VertTopClr, Fvector2{u2, v1}
 					};
 				}
 				++vertexes;
-				X = X2 + glyphInfo->Abc.abcC * xs + owner.GetLetterSpacing() * xs;
+				X = PenX2 + glyphInfo->Abc.abcC * xs + owner.GetLetterSpacing() * xs;
 			}
 
 			// Unlock and draw
