@@ -1529,10 +1529,7 @@ void CWeaponMagazined::state_Fire(float dt)
 						OnShot();
 					}
 
-					if (!infinite_fire() || m_bIAmWeaponRPG7)
-					{
-						++m_iShotNum;
-					}
+					++m_iShotNum;
 
 					if (m_iShotNum > m_iBaseDispersionedBulletsCount)
 					{
@@ -1548,10 +1545,7 @@ void CWeaponMagazined::state_Fire(float dt)
 			{
 				OnShot();
 
-				if (!infinite_fire() || m_bIAmWeaponRPG7)
-				{
-					++m_iShotNum;
-				}
+				++m_iShotNum;
 
 				if (m_iShotNum > m_iBaseDispersionedBulletsCount)
 				{
@@ -1693,8 +1687,7 @@ void CWeaponMagazined::state_FireChamber(float dt)
 				}
 			}
 
-			if (!infinite_fire() || m_bIAmWeaponRPG7)
-				++m_iShotNum;
+			++m_iShotNum;
 
 			OnShot();
 

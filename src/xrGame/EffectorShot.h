@@ -45,6 +45,11 @@ protected:
 
 	bool			m_actived;
 	bool			m_single_shot = false;
+	bool			m_delta_applied = false;
+
+	float			m_camera_pitch = 0.0f;
+	float			m_camera_yaw = 0.0f;
+	bool			m_has_camera = false;
 
 private:
 	CRandom			m_Random;

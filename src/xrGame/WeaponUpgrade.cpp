@@ -136,10 +136,6 @@ bool CWeapon::install_upgrade_disp(const char* section, bool test)
 	result |= process_if_exists_set(section, "cam_return", rm, test);
 	cam_recoil.ReturnMode = (rm == 1);
 
-	rm = (cam_recoil.StopReturn) ? 1 : 0;
-	result |= process_if_exists_set(section, "cam_return_stop", rm, test);
-	cam_recoil.StopReturn = (rm == 1);
-
 	const FloatUpgrade RecoilUpgrades[] =
 	{
 		{ "fire_dispersion_base", fireDispersionBase, true },

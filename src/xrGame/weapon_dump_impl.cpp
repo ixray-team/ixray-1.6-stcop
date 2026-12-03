@@ -12,7 +12,6 @@ void CWeapon::DumpActiveParams(shared_str const & section_name, CInifile & dst_i
 	dst_ini.w_float	(section_name.c_str(), "pdm_disp_crouch_no_acc",m_pdm.m_fPDM_disp_crouch_no_acc);
 
 	dst_ini.w_bool	(section_name.c_str(), "cam_return",				cam_recoil.ReturnMode);
-	dst_ini.w_bool	(section_name.c_str(), "cam_return_stop",			cam_recoil.StopReturn);
 	
 	dst_ini.w_float	(section_name.c_str(), "cam_relax_speed",			cam_recoil.RelaxSpeed);
 	dst_ini.w_float	(section_name.c_str(), "cam_max_angle",				cam_recoil.MaxAngleVert);

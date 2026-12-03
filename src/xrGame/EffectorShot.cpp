@@ -6,6 +6,7 @@
 #include "EffectorShot.h"
 #include "Weapon.h"
 #include "Actor.h"
+#include "Level.h"
 
 //-----------------------------------------------------------------------------
 // Weapon shot effector
@@ -49,6 +50,7 @@ void CWeaponShotEffector::Reset()
 	m_delta_horz = 0.0f;
 
 	m_LastSeed = 0;
+	m_has_camera = false;
 	m_actived = false;
 	m_using_pattern = false;
 	m_shot_end = true;
@@ -61,14 +63,8 @@ void CWeaponShotEffector::Reset()
 void CWeaponShotEffector::Shot(CWeapon* weapon)
 {
 	R_ASSERT(weapon);
-	m_shot_numer = weapon->ShotsFired() - 1;
-	if (m_shot_numer <= 0)
-	{
-		m_shot_numer = 0;
-		Reset();
-	}
-
-	current_recoil = weapon->IsZoomed() ? weapon->zoom_cam_recoil : weapon->cam_recoil;
+	m_shot_numer = std::max(weapon->ShotsFired() - 1, 0);
+	current_recoil.Lerp(weapon->cam_recoil, weapon->zoom_cam_recoil, weapon->ParentIsActor() ? weapon->GetAimFactor() : 0.0f);
 	const WeaponModifiers::WpnModifierType& Modifiers = weapon->Owner()->WeaponModifierCoefficients;
 
 	// Получаем паттерн отдачи от оружия
@@ -117,8 +113,8 @@ void CWeaponShotEffector::Shot(CWeapon* weapon)
 		const float PreviousHorizontal = m_angle_horz;
 		Shot2Legacy(angle);
 
-		m_angle_vert = WeaponModifiers::ApplyRecoilKick(Modifiers, PreviousVertical, m_angle_vert, current_recoil.MaxAngleVert);
-		m_angle_horz = WeaponModifiers::ApplyRecoilKick(Modifiers, PreviousHorizontal, m_angle_horz, current_recoil.MaxAngleHorz);
+		m_angle_vert = WeaponModifiers::ApplyRecoilKick(Modifiers, PreviousVertical, m_angle_vert, std::max(current_recoil.MaxAngleVert, std::abs(PreviousVertical)));
+		m_angle_horz = WeaponModifiers::ApplyRecoilKick(Modifiers, PreviousHorizontal, m_angle_horz, std::max(current_recoil.MaxAngleHorz, std::abs(PreviousHorizontal)));
 	}
 }
 
@@ -155,18 +151,21 @@ void CWeaponShotEffector::ShotFromPattern(float pattern_x, float pattern_y)
 
 void CWeaponShotEffector::Shot2Legacy(float angle)
 {
+	const float LimitVert = std::max(current_recoil.MaxAngleVert, std::abs(m_angle_vert));
+	const float LimitHorz = std::max(current_recoil.MaxAngleHorz, std::abs(m_angle_horz));
+
 	m_angle_vert += angle * (current_recoil.DispersionFrac + m_Random.randF(-1.0f, 1.0f) * (1.0f - current_recoil.DispersionFrac));
 
-	clamp(m_angle_vert, -current_recoil.MaxAngleVert, current_recoil.MaxAngleVert);
-	if (fis_zero(m_angle_vert - current_recoil.MaxAngleVert))
+	clamp(m_angle_vert, -LimitVert, LimitVert);
+	if (fis_zero(m_angle_vert - LimitVert))
 	{
 		m_angle_vert *= m_Random.randF(0.96f, 1.04f);
 	}
 
 	float rdm = m_Random.randF(-1.0f, 1.0f);
-	m_angle_horz += (m_angle_vert / current_recoil.MaxAngleVert) * rdm * current_recoil.StepAngleHorz;
+	m_angle_horz += (m_angle_vert / LimitVert) * rdm * current_recoil.StepAngleHorz;
 
-	clamp(m_angle_horz, -current_recoil.MaxAngleHorz, current_recoil.MaxAngleHorz);
+	clamp(m_angle_horz, -LimitHorz, LimitHorz);
 
 	m_actived = true;
 	m_shot_end = false;
@@ -282,13 +281,13 @@ void CWeaponShotEffector::Update()
 		}
 		else
 		{
-			if (m_actived && current_recoil.ReturnMode)
+			if (m_actived && (current_recoil.ReturnMode || current_recoil.LegacyRecoil))
 			{
 				if (m_shot_end)
 					Relax(FIXED_STEP);
 			}
 
-			if (!current_recoil.ReturnMode && m_shot_end)
+			if (!current_recoil.ReturnMode && !current_recoil.LegacyRecoil && m_shot_end)
 			{
 				m_actived = false;
 			}
@@ -301,6 +300,7 @@ void CWeaponShotEffector::Update()
 	m_delta_horz = m_angle_horz - m_prev_angle_horz;
 	m_prev_angle_vert = m_angle_vert;
 	m_prev_angle_horz = m_angle_horz;
+	m_delta_applied = false;
 }
 
 void CWeaponShotEffector::GetDeltaAngle(Fvector& angle)
@@ -328,8 +328,52 @@ void CWeaponShotEffector::SetRndSeed(s32 Seed)
 
 void CWeaponShotEffector::ChangeHP(float* pitch, float* yaw)
 {
-	*pitch -= m_delta_vert; // y = pitch = p = vert
-	*yaw -= m_delta_horz; // x = yaw   = h = horz
+	if (current_recoil.LegacyRecoil)
+	{
+		return;
+	}
+
+	if (m_has_camera)
+	{
+		auto Compensate = [this](float Amount)
+		{
+			m_angle_vert -= Amount;
+			m_prev_angle_vert -= Amount;
+			m_target_angle_vert -= Amount;
+			m_return_target_vert -= Amount;
+		};
+
+		const float PlayerVert = angle_normalize_signed(*pitch - m_camera_pitch);
+		if (m_angle_vert > 0.0f && PlayerVert > 0.0f)
+		{
+			Compensate(std::min(PlayerVert, m_angle_vert));
+		}
+		else if (m_angle_vert < 0.0f && PlayerVert < 0.0f)
+		{
+			Compensate(std::max(PlayerVert, m_angle_vert));
+		}
+
+		const float PlayerHorz = angle_normalize_signed(*yaw - m_camera_yaw);
+		if (m_angle_horz * PlayerHorz > 0.0f)
+		{
+			const float Amount = std::abs(PlayerHorz) < std::abs(m_angle_horz) ? PlayerHorz : m_angle_horz;
+			m_angle_horz -= Amount;
+			m_prev_angle_horz -= Amount;
+			m_target_angle_horz -= Amount;
+			m_return_target_horz -= Amount;
+		}
+	}
+
+	if (!m_delta_applied)
+	{
+		*pitch -= m_delta_vert; // y = pitch = p = vert
+		*yaw -= m_delta_horz; // x = yaw   = h = horz
+		m_delta_applied = true;
+	}
+
+	m_camera_pitch = *pitch;
+	m_camera_yaw = *yaw;
+	m_has_camera = true;
 }
 
 //-----------------------------------------------------------------------------
@@ -349,6 +393,11 @@ CCameraShotEffector::~CCameraShotEffector()
 
 bool CCameraShotEffector::ProcessCam(SCamEffectorInfo& info)
 {
+	if (CWeapon* Weapon = smart_cast<CWeapon*>(Level().Objects.net_Find(m_WeaponID)))
+	{
+		current_recoil.Lerp(Weapon->cam_recoil, Weapon->zoom_cam_recoil, Weapon->GetAimFactor());
+	}
+
 	if (current_recoil.LegacyRecoil)
 	{
 		if (m_actived)
