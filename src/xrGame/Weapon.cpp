@@ -936,6 +936,10 @@ void CWeapon::Load		(const char* section)
 		}
 	}
 
+	if (!m_ShellMeshes.empty())
+	{
+		LoadReloadShellBindings();
+	}
 	m_bSpawnShellOnLastShot = READ_IF_EXISTS(pSettings, r_bool, section, "spawn_shell_on_last_shot", true);
 	m_vShellDir = READ_IF_EXISTS(pSettings, r_fvector3, section, "shell_dir", Fvector(1.f, 0.f, 0.f));
 	m_fShellEjectionSpeed = READ_IF_EXISTS(pSettings, r_float, section, "shell_ejection_speed", 20.f);
@@ -949,6 +953,87 @@ void CWeapon::Load		(const char* section)
 		IKinematics* k = Visual()->dcast_PKinematics();
 		m_mShellBone = k->LL_GetTransform(k->LL_BoneID(*m_sShellBone));
 	}
+}
+
+void CWeapon::LoadReloadShellBindings()
+{
+	ReloadShellBindings.clear();
+	ReloadShellMarksAvailable = false;
+	ReloadShellHudSection = HudSection();
+	if (g_dedicated_server || !ReloadShellHudSection.size())
+	{
+		return;
+	}
+	if (!pSettings->section_exist(ReloadShellHudSection))
+	{
+		return;
+	}
+
+	constexpr xr_string_view Prefix = "shell_eject_";
+	for (const auto& [Key, Value] : pSettings->r_section(ReloadShellHudSection).Data)
+	{
+		if (!Key.size() || !Value.size() || !xr_string_view(Key.c_str()).starts_with(Prefix))
+		{
+			continue;
+		}
+
+		const shared_str Animation = Key.c_str() + Prefix.size();
+		xr_vector<xr_string> Pairs;
+		xr_string(Value.c_str()).Split(Pairs, ',');
+		for (const xr_string& Pair : Pairs)
+		{
+			const size_t Separator = Pair.find(':');
+			if (Separator == xr_string::npos)
+			{
+				continue;
+			}
+
+			xr_string MarkName(Pair.data(), static_cast<u32>(Separator));
+			_Trim(MarkName);
+			if (MarkName != "shells_hud_out" && !MarkName.starts_with("shells_hud_out_"))
+			{
+				continue;
+			}
+
+			xr_string BoneName(Pair.c_str() + Separator + 1);
+			_Trim(BoneName);
+			if (!BoneName.empty())
+			{
+				ReloadShellBindings.push_back({Animation, MarkName.c_str(), BoneName.c_str()});
+			}
+		}
+	}
+}
+
+bool CWeapon::HasReloadShellMark(attachable_hud_item& Hud) const
+{
+	IKinematicsAnimated* Motions = Hud.m_model_combined ? Hud.m_model->dcast_PKinematicsAnimated() : g_player_hud->GetModel();
+	if (Motions == nullptr)
+	{
+		return false;
+	}
+
+	for (const ReloadShellBinding& Binding : ReloadShellBindings)
+	{
+		const player_hud_motion* Alias = Hud.m_hand_motions.find_motion(Binding.Animation);
+		if (Alias == nullptr || Hud.m_model->LL_BoneID(Binding.Bone) == BI_NONE)
+		{
+			continue;
+		}
+
+		if (std::ranges::any_of(Alias->m_animations, [&](const motion_descr& Clip)
+		{
+			CMotionDef* Def = Motions->LL_GetMotionDef(Clip.mid);
+			return Def && Def->StopAtEnd() && std::ranges::any_of(Def->marks, [&Binding](const motion_marks& Mark)
+			{
+				return Mark.name == Binding.Mark && !Mark.is_empty();
+			});
+		}))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 void CWeapon::LoadFireParams		(const char* section)
@@ -5023,9 +5108,50 @@ u32 CWeapon::FakeReload()
 	return clampr(InBox, 0u, MagCapacity);
 }
 
+void CWeapon::EjectReloadShells(const motion_marks& Mark)
+{
+	if (!ReloadShellMarksAvailable || m_ShellMeshes.empty() || !GetHUDmode())
+	{
+		return;
+	}
+
+	attachable_hud_item* Hud = HudItemData();
+	if (Hud == nullptr)
+	{
+		return;
+	}
+
+	const auto Section = m_ShellMeshes.find(GetAmmoType());
+	const shared_str& Shell = Section == m_ShellMeshes.end() ? m_ShellMeshes.begin()->second : Section->second;
+	for (const ReloadShellBinding& Binding : ReloadShellBindings)
+	{
+		if (Binding.Animation != m_current_motion || Binding.Mark != Mark.name)
+		{
+			continue;
+		}
+
+		const u16 Bone = Hud->m_model->LL_BoneID(Binding.Bone);
+		if (Bone == BI_NONE)
+		{
+			continue;
+		}
+
+		Hud->update(false);
+		Fvector Position;
+		Hud->m_model->LL_GetBoneWorldPosition(Bone, Hud->m_item_transform, Position);
+		Device.transform_hud2world(Position);
+		StartShellEjection(ParentLinearVelocity(), Shell, Position);
+	}
+}
+
 void CWeapon::OnMotionMark(u8 state, const motion_marks& mark)
 {
 	inherited::OnMotionMark(state, mark);
+
+	if (state == eReload && GetState() == eReload)
+	{
+		EjectReloadShells(mark);
+	}
 
 	bool for_grenade = IsGrenadeMode();
 
@@ -5430,6 +5556,15 @@ void CWeapon::on_a_hud_attach()
 {
 	inherited::on_a_hud_attach();
 
+	if (!m_ShellMeshes.empty())
+	{
+		if (ReloadShellHudSection != HudSection())
+		{
+			LoadReloadShellBindings();
+		}
+		attachable_hud_item* Hud = HudItemData();
+		ReloadShellMarksAvailable = !ReloadShellBindings.empty() && Hud && HasReloadShellMark(*Hud);
+	}
 	ForceUpdateHUD();
 }
 

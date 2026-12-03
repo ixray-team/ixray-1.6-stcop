@@ -10,6 +10,7 @@
 #include "Inventory.h"
 #include "../xrEngine/CameraBase.h"
 #include "../xrEngine/SkeletonMotions.h"
+#include <algorithm>
 #include "../../xrUI/ui_base.h"
 #include "HUDManager.h"
 #include "../xrScripts/script_callback_ex.h"
@@ -472,6 +473,18 @@ void CHudItem::UpdateHudAdditonal(Fmatrix& trans)
 	trans.mulB_43(hud_inertia);
 }
 
+namespace
+{
+	constexpr bool ReachedMotionMarkStart(float Start, float Previous, float Current)
+	{
+		return Current > Previous && Start <= Current && (Start > Previous || (Start == 0.f && Previous == 0.f));
+	}
+
+	static_assert(ReachedMotionMarkStart(0.25f, 0.2f, 0.3f));
+	static_assert(!ReachedMotionMarkStart(0.25f, 0.25f, 0.3f));
+	static_assert(ReachedMotionMarkStart(0.f, 0.f, 0.01f));
+}
+
 void CHudItem::UpdateCL()
 {
 	if (!m_bSwitchSprint && !cast_custom_device() && m_eAnimationsFlags.test(EAnimationsFlags::af_sprint_in_out) && !IsPending() && HudItemData() && MovingAnimAllowedNow())
@@ -494,14 +507,10 @@ void CHudItem::UpdateCL()
 
 				for (auto& M : marks)
 				{
-					if (M.is_empty())
-					{
-						continue;
-					}
-
-					auto Iprev = M.pick_mark(motion_prev_time);
-					auto Icurr = M.pick_mark(motion_curr_time);
-					if (Iprev == nullptr && Icurr != nullptr)
+					if (std::ranges::any_of(M.intervals, [motion_prev_time, motion_curr_time](const motion_marks::interval& Interval)
+						{
+							return ReachedMotionMarkStart(Interval.first, motion_prev_time, motion_curr_time);
+						}))
 					{
 						OnMotionMark(m_startedMotionState, M);
 					}

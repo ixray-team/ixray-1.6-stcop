@@ -163,6 +163,7 @@ public:
 			void			StartSmokeParticle(const Fvector& parent_vel);
 			void			StartShellParticle(const Fvector& parent_vel);
 			void			StartShellEjection(const Fvector& parent_vel, const shared_str& section);
+			void			StartShellEjection(const Fvector& ParentVelocity, const shared_str& Section, const Fvector& Position, ALife::_OBJECT_ID FollowWeapon = ALife::INVALID_OBJECT_ID);
 	Fvector					vLoadedShellPoint;
 	float					m_fPredBulletTime;
 	float					m_fTimeToAim;
