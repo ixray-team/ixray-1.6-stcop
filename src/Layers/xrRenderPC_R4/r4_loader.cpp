@@ -2,6 +2,7 @@
 #include "r4.h"
 #include "../xrRender/ResourceManager.h"
 #include "../xrRender/FBasicVisual.h"
+#include "../xrRender/FTreeVisual.h"
 #include "../../xrEngine/Fmesh.h"
 #include "../../xrEngine/xrLevel.h"
 #include "../../xrEngine/x_ray.h"
@@ -285,6 +286,7 @@ void CRender::LoadIndexBuffers(IReaderBase& fs, bool _alternative)
 
 void CRender::LoadVisuals(IReader *fs)
 {
+	xr_vector<FTreeVisual*> Trees;
 	IReader*		chunk	= 0;
 	u32			index	= 0;
 	dxRender_Visual*		V		= 0;
@@ -294,12 +296,18 @@ void CRender::LoadVisuals(IReader *fs)
 	{
 		chunk->r_chunk_safe			(OGF_HEADER,&H,sizeof(H));
 		V = Models->Instance_Create	(H.type);
-		V->Load(0,chunk,0);
+		const bool IsTree = H.type == MT_TREE_ST || H.type == MT_TREE_PM;
+		V->Load(0, chunk, IsTree ? FTreeVisual::DeferInstanceUpload : 0);
+		if (IsTree)
+		{
+			Trees.push_back(static_cast<FTreeVisual*>(V));
+		}
 		Visuals.push_back(V);
 
 		chunk->close();
 		index++;
 	}
+	FTreeVisual::UploadInstances(Trees.data(), u32(Trees.size()));
 }
 
 void CRender::LoadLights(IReader *fs)

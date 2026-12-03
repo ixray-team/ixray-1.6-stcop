@@ -13,6 +13,11 @@
 #include "dxRenderDeviceRender.h"
 #include "SVGStorage.h"
 
+#if defined(USE_DX11) && RENDER == R_R4
+#include "FTreeVisual.h"
+#include <tuple>
+#endif
+
 using namespace		R_dsgraph;
 
 extern float		r_ssaDISCARD;
@@ -24,6 +29,27 @@ ICF float calcLOD	(float ssa/*fDistSq*/, float R)
 {
 	return _sqrt(clampr((ssa - r_ssaGLOD_end)/(r_ssaGLOD_start-r_ssaGLOD_end),0.f,1.f));
 }
+
+#if defined(USE_DX11) && RENDER == R_R4
+static void RenderTreeBatches(const mapNormalItems& Items, u32 Slot)
+{
+	using Key = std::tuple<const SGeometry*, u32, u32, u32, u32, const IRHIShaderResourceView*>;
+	xr_map<Key, xr_vector<FTreeVisual*>> Batches;
+	for (const auto& Item : Items)
+	{
+		auto* Tree = static_cast<FTreeVisual*>(Item.pVisual);
+		const auto Range = Tree->GetDrawRange(calcLOD(Item.ssa, Item.R));
+		Batches[{Tree->rm_geom._get(), Tree->vBase, Range.FirstIndex, Range.PrimitiveCount,
+			Range.VertexCount, Tree->GetInstanceData()}].push_back(Tree);
+	}
+
+	for (const auto& [BatchKey, Trees] : Batches)
+	{
+		const auto& [Geometry, BaseVertex, FirstIndex, PrimitiveCount, VertexCount, Data] = BatchKey;
+		Trees.front()->RenderInstances(Trees.data(), u32(Trees.size()), {FirstIndex, PrimitiveCount, VertexCount}, Slot);
+	}
+}
+#endif
 
 void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear)
 {
@@ -46,6 +72,9 @@ void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear)
 				for (mapNormalVS::TNode& Nvs : vs)
 				{
 	#ifdef USE_DX11
+#if RENDER == R_R4
+					const int TreeSlot = FTreeVisual::GetInstanceSlot(&Nvs.key->constants);
+#endif
 					RCache.set_VS					(Nvs.key);
 	
 					//	GS setup
@@ -84,6 +113,24 @@ void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear)
 										RImplementation.apply_lmaterial		();
 	
 										mapNormalItems&				items	= Ntex.val;
+#if defined(USE_DX11) && RENDER == R_R4
+										// A later shader stage can still consume per-object constants.
+										if (TreeSlot >= 0 && !RCache.LOD.c_LOD &&
+											!RCache.tree.c_m_xform && !RCache.tree.c_m_xform_v &&
+											!RCache.tree.c_c_scale && !RCache.tree.c_c_bias && !RCache.tree.c_c_sun &&
+											std::all_of(items.begin(), items.end(), [](const _NormalItem& Item)
+											{
+												return !Item.geom && (Item.pVisual->Type == MT_TREE_ST || Item.pVisual->Type == MT_TREE_PM);
+											}))
+										{
+											RenderTreeBatches(items, TreeSlot);
+											if (_clear)
+											{
+												items.clear();
+											}
+											continue;
+										}
+#endif
 										for (_NormalItem& Ni : items)
 										{
 											float LOD = calcLOD(Ni.ssa, Ni.R);
