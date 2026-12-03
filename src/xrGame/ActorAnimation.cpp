@@ -462,6 +462,14 @@ void CActor::ApplyGunnerPose()
 		{
 			V->PlayCycle(Custom, false);
 		}
+		else
+		{
+			// A typo in driver_anim must not silently fall back to the standing
+			// pose: report the cycle and the vehicle that asked for it.
+			CCar* Car = m_holder != nullptr ? m_holder->cast_car() : nullptr;
+			Msg("! [%s] gunner animation cycle '%s' from driver_anim was not found",
+				Car != nullptr ? Car->cNameSect_str() : "actor", Name.c_str());
+		}
 	}
 }
 

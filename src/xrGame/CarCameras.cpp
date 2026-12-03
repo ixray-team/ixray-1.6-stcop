@@ -11,6 +11,7 @@
 #include "PHDestroyable.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "Car.h"
+#include "CarWeapon.h"
 #include "Actor.h"
 #include "../xrEngine/bone.h"
 #include "ActorEffector.h"
@@ -459,6 +460,16 @@ void	CCar::cam_Update			(float dt, float fov)
 	const bool ThirdPersonCamera = active_camera->tag != EctFirstCam && active_camera->tag != EctFiveCam;
 	if (ThirdPersonCamera)
 	{
+		// On the turret every third-person camera orbits the gunner instead of
+		// the car centre. cam_pos_rel_look shifts that pivot from the turret
+		// bone; without it the old car-based pivot is kept.
+		if (IsGunnerActive())
+		{
+			Fvector TurretPivot;
+			if (m_gunner_turret->GetLookCameraPivot(TurretPivot))
+				P = TurretPivot;
+		}
+
 		ClampCameraAboveGround(P, XFORM().c);
 		ClampCameraAboveWater(P, XFORM().c, this);
 	}
