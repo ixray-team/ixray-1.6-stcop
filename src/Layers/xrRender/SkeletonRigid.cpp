@@ -142,6 +142,7 @@ void CKinematics::CLBone( const CBoneData* bd, CBoneInstance &bi, const Fmatrix 
 
 void CKinematics::Bone_GetAnimPos(Fmatrix& pos,u16 id,u8 mask_channel, bool ignore_callbacks)
 {
+	xrCriticalSectionGuard Guard(UCalc_Mutex);
 	R_ASSERT(id<LL_BoneCount());
 	CBoneInstance bi = bone_instances[id];
 	Fvector last_c = bi.mTransform.c;

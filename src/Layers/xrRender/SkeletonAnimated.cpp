@@ -115,6 +115,7 @@ static void dump_blend( CKinematicsAnimated* K, CBlend &B, u32 index )
 
 void	CKinematicsAnimated::LL_DumpBlends_dbg	( )
 {
+	xrCriticalSectionGuard Guard(UCalc_Mutex);
 	Msg( "==================dump blends=================================================" );
 	CBlend *I=blend_pool.begin(), *E=blend_pool.end();
 	for (; I!=E; I++)
@@ -125,18 +126,24 @@ void	CKinematicsAnimated::LL_DumpBlends_dbg	( )
 
 u32	CKinematicsAnimated::LL_PartBlendsCount	( u32 bone_part_id )
 {
+	xrCriticalSectionGuard Guard(UCalc_Mutex);
 	return blend_cycle(bone_part_id).size();
 }
 
 CBlend*	CKinematicsAnimated::LL_PartBlend	( u32 bone_part_id, u32 n  )
 {
-	if( LL_PartBlendsCount(bone_part_id)<=n )
+	xrCriticalSectionGuard Guard(UCalc_Mutex);
+	const BlendSVec& Cycles = blend_cycle(bone_part_id);
+	if (n >= Cycles.size())
+	{
 		return nullptr;
-	return blend_cycle(bone_part_id)[ n ];
+	}
+	return Cycles[n];
 }
 
 void	CKinematicsAnimated::LL_IterateBlends( IterateBlendsCallback &callback )
 {
+	xrCriticalSectionGuard Guard(UCalc_Mutex);
 	CBlend *I=blend_pool.begin(), *E=blend_pool.end();
 	for (; I!=E; I++)
 		if (I->blend_state() != CBlend::eFREE_SLOT) callback(*I);
@@ -204,6 +211,7 @@ MotionID CKinematicsAnimated::ID_Cycle	(const char*  N)
 }
 void	CKinematicsAnimated::LL_FadeCycle(u16 part, float falloff, u8 mask_channel /*= (1<<0)*/)
 {
+	xrCriticalSectionGuard Guard(UCalc_Mutex);
 	BlendSVec&	Blend		= blend_cycles[part];
 	
 	for (u32 I=0; I<Blend.size(); I++)
@@ -223,6 +231,7 @@ void	CKinematicsAnimated::LL_CloseCycle(u16 part, u8 mask_channel /*= (1<<0)*/)
 	if (BI_NONE==part)		return;
 	if (part>=MAX_PARTS)	return;
 
+	xrCriticalSectionGuard Guard(UCalc_Mutex);
 	// destroy cycle(s)
 	BlendSVecIt	I = blend_cycles[part].begin(), E = blend_cycles[part].end();
 	for (; I!=E; I++){
@@ -322,6 +331,9 @@ CBlend*	CKinematicsAnimated::LL_PlayCycle(u16 part, MotionID motion_ID, bool  bM
 {
 	// validate and unroll
 	if (!motion_ID.valid())	return nullptr;
+
+	// The scheduler can start a cycle while the renderer updates the same skeleton.
+	xrCriticalSectionGuard Guard(UCalc_Mutex);
 	if (BI_NONE==part)		{
 		for (u16 i=0; i<MAX_PARTS; i++)
 			LL_PlayCycle(i,motion_ID,bMixing,blendAccrue,blendFalloff,Speed,noloop,Callback,CallbackParam,channel);
@@ -483,6 +495,8 @@ CBlend*	CKinematicsAnimated::PlayFX			(const char*  N, float power_scale)
 CBlend*	CKinematicsAnimated::LL_PlayFX		(u16 bone, MotionID motion_ID, float blendAccrue, float blendFalloff, float Speed, float Power)
 {
 	if (!motion_ID.valid())	return nullptr;
+
+	xrCriticalSectionGuard Guard(UCalc_Mutex);
 	if (blend_fx.size()>=MAX_BLENDED) return nullptr;
 	if (BI_NONE==bone)		bone = iRoot;
 	
@@ -516,6 +530,7 @@ void	CKinematicsAnimated::DestroyCycle	(CBlend &B)
 void CKinematicsAnimated::LL_UpdateTracks( float dt, bool b_force, bool leave_blends )
 {
 	PROF_EVENT("CKinematicsAnimated::LL_UpdateTracks");
+	xrCriticalSectionGuard Guard(UCalc_Mutex);
 	BlendSVecIt I,E;
 	// Cycles
 	for (u16 part=0; part<MAX_PARTS; part++)
@@ -625,6 +640,7 @@ void	CKinematicsAnimated::LL_UpdateFxTracks( float dt )
 }
 void CKinematicsAnimated::UpdateTracks	()
 {
+	xrCriticalSectionGuard Guard(UCalc_Mutex);
 	if (Update_LastTime==RDEVICE.dwTimeGlobal)
 		return;
 
@@ -713,6 +729,7 @@ void CKinematicsAnimated::ChannelFactorsStartup()
 }
 void	CKinematicsAnimated::LL_SetChannelFactor (u16	channel,float factor)
 {
+	xrCriticalSectionGuard Guard(UCalc_Mutex);
 	channels.set_factor( channel, factor );
 }
 void CKinematicsAnimated::IBlend_Startup	()
@@ -891,6 +908,7 @@ void CKinematicsAnimated::Load(const char* N, IReader* data, u32 dwFlags) {
 
 void CKinematicsAnimated::append_motion_from_path(const char* nameOgf, const char* pathOmf)
 {
+	xrCriticalSectionGuard Guard(UCalc_Mutex);
 	ProcessOmfFiles(pathOmf, nameOgf);
 
 	// Reinitialize motions
@@ -1022,11 +1040,13 @@ IBlendDestroyCallback* CKinematicsAnimated::GetBlendDestroyCallback()
 
 void CKinematicsAnimated::SetUpdateTracksCalback(IUpdateTracksCallback* callback)
 {
+	xrCriticalSectionGuard Guard(UCalc_Mutex);
 	m_update_tracks_callback = callback;
 }
 
 void CKinematicsAnimated::SetBlendDestroyCallback(IBlendDestroyCallback* cb)
 {
+	xrCriticalSectionGuard Guard(UCalc_Mutex);
 	m_blend_destroy_callback = cb;
 }
 
