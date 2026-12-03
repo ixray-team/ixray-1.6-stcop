@@ -51,6 +51,7 @@ CCar::SWheel::SWheelCollisionParams::SWheelCollisionParams()
 		was_slide = false;
 		buxe = false;
 		was_buxe = false;
+		diff_slip = 0.f;
 		breaking = false;
 		breaking_abs = false;
 		traction = false;
@@ -382,6 +383,7 @@ void CCar::SWheel::Load(LPCSTR section)
 	broken_axis_play = 1.f;
 	wheel_vel_factor = 1.f;
 	wheel_trq_factor = 1.f;
+	wheel_diff_power = 1.f;
 
 	if (ini->section_exist("wheels_params"))
 	{
@@ -409,7 +411,6 @@ void CCar::SWheel::Load(LPCSTR section)
 		broken_axis_play = ini->read_if_exists<float>(section, "broken_axis_play", broken_axis_play);
 		wheel_vel_factor = ini->read_if_exists<float>(section, "velocity_factor", wheel_vel_factor);
 		wheel_trq_factor = ini->read_if_exists<float>(section, "torque_factor", wheel_trq_factor);
-		wheel_diff_power = 1.f;
 		suspension_distance = ini->read_if_exists<float>(section, "suspension_distance", suspension_distance);
 		suspension_force_inc = ini->read_if_exists<float>(section, "suspension_force_inc", suspension_force_inc);
 		suspension_inertia = ini->read_if_exists<float>("wheels_params", "suspension_inertia", suspension_inertia);
@@ -994,27 +995,89 @@ void CCar::SWheelDrive::Drive()
 	if (pwheel->car->brp && pwheel->WheelFlags.test(SWheel::eWheelType::wheel_breaking))
 		return;
 
-	float cur_speed = pwheel->car->RefWheelMaxSpeed() / gear_factor;// *(1.f / DiffSpeed());
+	float cur_speed = pwheel->car->RefWheelMaxSpeed() / gear_factor;
 	pwheel->ApplyDriveAxisVel((pos_fvd*cur_speed)* pwheel->wheel_vel_factor);
 }
 
 float CCar::SWheelDrive::ASpeedMaximum()
 {
-	float cur_speed = pwheel->car->RefWheelMaxSpeedByLastGear() / gear_factor;// *(1.f / DiffSpeed());
+	float cur_speed = pwheel->car->RefWheelMaxSpeedByLastGear() / gear_factor;
 	return (pos_fvd*cur_speed)* pwheel->wheel_vel_factor;
 }
 
 
 void CCar::SWheelDrive::UpdatePower()
-{	
-	float lock = 1.f;
+{
+	// A wheel without ground contact or with a spinning tire cannot put its
+	// share of the engine torque down. Move that share to the driving wheels
+	// that still grip instead of leaving power on the slipping wheel.
+	float Target = 1.f;
 	if (pwheel->car->b_diff_lock)
 	{
-		float size = float(pwheel->car->m_driving_wheels.size());
-		lock = DiffSpeed() - (0.5f * size - 1.f);
-		clamp(lock, 0.f, size);
-		pwheel->wheel_diff_power = pwheel->wheel_diff_power + (lock - pwheel->wheel_diff_power) * 50.f * fixed_step;
+		const auto IsBadWheel = [](const SWheel& Wheel)
+		{
+			return !Wheel.collision_params.traction || Wheel.collision_params.buxe;
+		};
+
+		// diff_lock_power is the reciprocal of the slip at which a wheel gives
+		// all its torque away: 1 at full slip, 2 at half, and so on. No wheel
+		// drops below diff_lock_power_min and the released share goes only to
+		// the wheels that can still use it, so a value above 1 moves that
+		// threshold instead of asking for a negative torque (the physics joint
+		// ignores those) or overloading the wheels that still grip.
+		const float Transfer = std::max(pwheel->car->m_diff_lock_power, 0.f);
+		// Never take the whole drive share away: an airborne or fully slipped
+		// wheel keeps a small part and still turns instead of stopping.
+		const float MinPower = clampr(pwheel->car->m_diff_lock_power_min, 0.f, 1.f);
+
+		size_t BadCount = 0;
+		float BadBase = 0.f;
+		float Released = 0.f;
+		for (const auto& WheelDrive : pwheel->car->m_driving_wheels)
+		{
+			const SWheel& Wheel = *WheelDrive.pwheel;
+			if (IsBadWheel(Wheel))
+			{
+				++BadCount;
+				const float Base = std::max(MinPower, 1.f - Transfer * Wheel.collision_params.diff_slip);
+				BadBase += Base;
+				Released += 1.f - Base;
+			}
+		}
+
+		const size_t DriveCount = pwheel->car->m_driving_wheels.size();
+		const size_t HealthyCount = DriveCount - BadCount;
+		if (HealthyCount > 0)
+		{
+			// The released share follows diff_slip, so a wheel just crossing
+			// the buxe threshold changes the torque smoothly instead of
+			// dropping to zero. Healthy targets take exactly the released sum,
+			// which keeps the total at N.
+			if (IsBadWheel(*pwheel))
+				Target = std::max(MinPower, 1.f - Transfer * pwheel->collision_params.diff_slip);
+			else
+				Target = 1.f + Released / float(HealthyCount);
+		}
+		else if (BadBase > 0.f)
+		{
+			// Every driving wheel is spinning or airborne: there is no gripping
+			// wheel to take the released share, but the wheels still differ in
+			// how much grip they lost. Split the engine share in proportion to
+			// the remaining base coefficient, so a wheel that slips more gives
+			// torque to one that slips less. Normalizing by the sum keeps every
+			// target at or above its own base and therefore at or above
+			// diff_lock_power_min; the equal-share fallback only applies when
+			// the sum is zero, which needs diff_lock_power_min = 0.
+			const float Base = std::max(MinPower, 1.f - Transfer * pwheel->collision_params.diff_slip);
+			Target = Base * float(DriveCount) / BadBase;
+		}
 	}
+
+	// The same smoothing for every wheel keeps the sum of the coefficients at
+	// N during the transition as well. diff_lock_speed is a rate in 1/s.
+	const float Alpha = clampr(pwheel->car->m_diff_lock_speed * fixed_step, 0.f, 1.f);
+	pwheel->wheel_diff_power += (Target - pwheel->wheel_diff_power) * Alpha;
+
 	float Torque = (pwheel->car->RefWheelCurTorque()/gear_factor) * pwheel->wheel_trq_factor * pwheel->wheel_diff_power;
 	pwheel->EngineTorque = Torque;
 	pwheel->ApplyDriveAxisTorque(Torque);
@@ -1022,14 +1085,6 @@ void CCar::SWheelDrive::UpdatePower()
 void CCar::SWheelDrive::Neutral()
 {
 	pwheel->ApplyDriveAxisVelTorque(0.f,pwheel->car->m_axle_friction);
-}
-
-float CCar::SWheelDrive::DiffSpeed()
-{
-	float diff = 0.5f * float(pwheel->car->m_driving_wheels.size()) + (pwheel->car->DriveWheelsMeanAngleRate() - ASpeed()) / pwheel->car->m_max_rpm * pwheel->car->m_current_gear_ratio * pwheel->car->m_diff_lock_power;
-
-
-	return diff;
 }
 
 float CCar::SWheelDrive::ASpeed()
