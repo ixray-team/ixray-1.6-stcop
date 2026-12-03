@@ -286,7 +286,7 @@ void CUIZoneMap::Update()
 	}
 
 	const static bool noHUDonMaster = EngineExternal()[EEngineExternalUI::DisableHudRenderingOnMaster];
-	bool renderHUD = noHUDonMaster ? g_SingleGameDifficulty < egdStalker : true;
+	bool renderHUD = noHUDonMaster ? g_SingleGameDifficulty <= egdVeteran : true;
 	if (!(Device.dwFrame % 20) && IsGameTypeSingleCompatible() && renderHUD)
 	{
 		string16	text_str;
