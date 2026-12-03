@@ -142,6 +142,7 @@ public:
 			void			Render_internal		();
 			void			cam_Update			(float fov);
 			void			UpdateDriverPlace	(CActor* Driver);
+			bool			GetLookCameraPivot	(Fvector& Pivot) const;
 			bool			HasDriverPlace		() const { return m_driver_place_bone != BI_NONE; }
 			LPCSTR			DriverAnimation		() const { return m_driver_anim.c_str(); }
 			void			WakePhysics			();
@@ -187,8 +188,15 @@ private:
 	u16						m_driver_place_bone;
 	Fvector					m_driver_position, m_driver_direction;
 	shared_str				m_driver_anim;
+	// Skeleton state that the driver anchor was last built from. A
+	// non-physical turret only changes its bone transforms when the angle
+	// changes, so a forced skeleton pass is needed only on a mismatch.
+	bool					m_driver_place_valid;
+	IKinematics*			m_driver_place_kinematics;
+	float					m_driver_place_x_rot, m_driver_place_y_rot;
 	float					m_tgt_x_rot, m_tgt_y_rot, m_cur_x_rot, m_cur_y_rot, m_bind_x_rot, m_bind_y_rot;
-	Fvector					m_cam_pos_rel, m_cam_dir_rel;
+	Fvector					m_cam_pos_rel, m_cam_dir_rel, m_cam_pos_rel_look;
+	bool					m_cam_pos_rel_look_set;
 	Fmatrix					m_saved_x_xform, m_saved_y_xform;
 	Fmatrix					m_i_bind_x_xform, m_i_bind_y_xform, m_cam_xform;
 	Fvector2				m_lim_x_rot, m_lim_y_rot;
