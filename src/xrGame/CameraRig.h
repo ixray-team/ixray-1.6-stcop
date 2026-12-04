@@ -150,6 +150,7 @@ struct SHudShotFingers
 	float Weight = 0.f;
 	float SinceShot = 0.f;
 	u32 BurstShots = 0;
+	u32 PrevState = 0;
 	float Time = 0.f;
 	float First = 0.f;
 	float Second = 0.f;
