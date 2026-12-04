@@ -476,6 +476,9 @@ public:
 		float velocity;
 		float force;
 		int axis_num;
+		// Engine doors are open with the engine off by default. The flag lets a
+		// leaf invert that policy without touching the motor speed sign.
+		bool open_when_off;
 		SEngineDoor(CCar* car_ = nullptr, CPhysicsJoint* joint_ = nullptr,
 			float vel = 0.0f, float force_ = 0.0f, int axis = -1)
 		{
@@ -488,10 +491,12 @@ public:
 			velocity = vel;
 			force = force_;
 			axis_num = axis;
+			open_when_off = true;
 		}
+		bool WantsOpen(bool engine_on) const;
 		Fmatrix BuildLocalTarget(bool engine_on, int depth);
 		void ApplyEngineDoorState(bool engine_on);
-		void Switch(bool doors_up = false, bool ForceMotion = false);
+		void Switch(bool open = false, bool ForceMotion = false);
 		void Hold();
 	};
 	xr_vector<SEngineDoor> engine_door;
