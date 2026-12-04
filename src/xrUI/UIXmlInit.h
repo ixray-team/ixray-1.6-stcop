@@ -108,10 +108,13 @@ public:
 	static const ColorDefs		*GetColorDefs()		{ R_ASSERT(m_pColorDefs); return m_pColorDefs; }
 
 	static void		InitColorDefs				();
-	static void		DeleteColorDefs				()	{ xr_delete(m_pColorDefs); }
+	static void		DeleteColorDefs				()	{ xr_delete(m_pColorDefs); xr_delete(m_pShadowStyles); }
 	static void		AssignColor					(const char* name, u32 clr);
 private:
 	static	ColorDefs			*m_pColorDefs;
+
+	using ShadowStyles = xr_map<shared_str, SUIShadowParams>;
+	static	ShadowStyles		*m_pShadowStyles;
 
 	static shared_str m_Graffiti19RussiaFontName;
 	static shared_str m_Graffiti22RussiaFontName;

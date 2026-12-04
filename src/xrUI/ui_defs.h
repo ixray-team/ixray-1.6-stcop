@@ -9,23 +9,62 @@ typedef	FactoryPtr<IUIShader>	ui_shader;
 #define UI_BASE_WIDTH	1024.0f
 #define UI_BASE_HEIGHT	768.0f
 
-// Programmatic 8-dir outline for UI textures and text (XML node: <shadows/>).
-struct UI_API SUIOutlineParams
+// Programmatic shadow for UI textures and text (XML node: <shadows/>).
+// Offset moves the shadow copy; thickness spreads it around the offset as an outline.
+struct UI_API SUIShadowParams
 {
 	bool enabled = false;
 	float thickness = 1.0f;
+	Fvector2 offset = { 0.0f, 0.0f };
 	u32 color = 0;
 };
 
-using SUITextureShadowParams = SUIOutlineParams;
+using SUIOutlineParams = SUIShadowParams;
+using SUITextureShadowParams = SUIShadowParams;
 
 namespace UIOutline
 {
+	inline const Fvector2 kDirs4[4] = {
+		{ 0.0f, -1.0f}, {-1.0f,  0.0f}, { 1.0f,  0.0f}, { 0.0f,  1.0f}
+	};
+
 	inline const Fvector2 kDirs8[8] = {
 		{-1.0f, -1.0f}, { 0.0f, -1.0f}, { 1.0f, -1.0f},
 		{-1.0f,  0.0f},                 { 1.0f,  0.0f},
 		{-1.0f,  1.0f}, { 0.0f,  1.0f}, { 1.0f,  1.0f}
 	};
+
+	inline constexpr float kWideOutlineThickness = 1.5f;
+
+	inline bool HasEffect(const SUIShadowParams& Shadow)
+	{
+		return Shadow.thickness > 0.0f || Shadow.offset.x != 0.0f || Shadow.offset.y != 0.0f;
+	}
+
+	template<typename EmitPass>
+	void ForEachShadowPass(const SUIShadowParams& Shadow, EmitPass&& Emit)
+	{
+		if (Shadow.thickness <= 0.0f)
+		{
+			Emit(Shadow.offset.x, Shadow.offset.y);
+			return;
+		}
+
+		if (Shadow.thickness > kWideOutlineThickness)
+		{
+			for (const Fvector2& Dir : kDirs8)
+			{
+				Emit(Shadow.offset.x + Dir.x * Shadow.thickness, Shadow.offset.y + Dir.y * Shadow.thickness);
+			}
+		}
+		else
+		{
+			for (const Fvector2& Dir : kDirs4)
+			{
+				Emit(Shadow.offset.x + Dir.x * Shadow.thickness, Shadow.offset.y + Dir.y * Shadow.thickness);
+			}
+		}
+	}
 }
 
 enum EUIItemAlign

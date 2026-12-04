@@ -132,8 +132,8 @@ public:
 
 			void			SetStretchTexture		(bool stretch_texture)	{m_bStretchTexture = stretch_texture;}
 			bool			GetStretchTexture		()						{return m_bStretchTexture;}
-			void			SetTextureShadow		(bool enabled, float thickness, u32 color);
-			bool			GetTextureShadowEnabled	() const					{return m_textureShadowEnabled;}
+			void			SetTextureShadow		(const SUIShadowParams& params);
+			bool			GetTextureShadowEnabled	() const					{return m_textureShadow.enabled;}
 			void			SetTextShadow			(bool enabled, float thickness, u32 color);
 			void			SetTextShadow			(const SUIOutlineParams& params);
 			bool			GetTextShadowEnabled	() const					{return m_pTextControl && m_pTextControl->GetTextShadowEnabled();}
@@ -172,9 +172,7 @@ protected:
 	float			m_fHeading;
 
 	Fvector2		m_TextureOffset;
-	bool			m_textureShadowEnabled;
-	float			m_textureShadowThickness;
-	u32				m_textureShadowColor;
+	SUIShadowParams	m_textureShadow;
 	bool			m_text_control_exists;
 
 public:

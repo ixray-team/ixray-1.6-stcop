@@ -450,14 +450,17 @@ const char* GetElipsisText(CGameFont* pFont, float width, const char* source_tex
 
 void CUILines::SetTextShadow(bool enabled, float thickness, u32 color)
 {
-	m_textShadow.enabled = enabled && (thickness > 0.0f) && (color_get_A(color) > 0);
-	m_textShadow.thickness = thickness;
-	m_textShadow.color = color;
+	SUIShadowParams params;
+	params.enabled = enabled;
+	params.thickness = thickness;
+	params.color = color;
+	SetTextShadow(params);
 }
 
 void CUILines::SetTextShadow(const SUIOutlineParams& params)
 {
-	SetTextShadow(params.enabled, params.thickness, params.color);
+	m_textShadow = params;
+	m_textShadow.enabled = params.enabled && color_get_A(params.color) > 0 && UIOutline::HasEffect(params);
 }
 
 void CUILines::Draw(float x, float y)
@@ -487,7 +490,7 @@ void CUILines::DrawInternal(float x, float y, bool worldSpace)
 
 	const u32 textAlpha = color_get_A(m_dwTextColor);
 	u32 outlineColor = 0;
-	if (m_textShadow.enabled && m_textShadow.thickness > 0.0f && textAlpha > 0)
+	if (m_textShadow.enabled && textAlpha > 0)
 	{
 		const u32 outlineAlpha = (color_get_A(m_textShadow.color) * textAlpha) / 255;
 		if (outlineAlpha > 0)
@@ -610,10 +613,10 @@ void CUILines::DrawInternal(float x, float y, bool worldSpace)
 	{
 		if (outlineColor != 0)
 		{
-			for (const Fvector2& d : UIOutline::kDirs8)
+			UIOutline::ForEachShadowPass(m_textShadow, [&](float OffsetX, float OffsetY)
 			{
-				emitSimple(d.x * m_textShadow.thickness, d.y * m_textShadow.thickness, outlineColor);
-			}
+				emitSimple(OffsetX, OffsetY, outlineColor);
+			});
 		}
 		emitSimple(0.0f, 0.0f, m_dwTextColor);
 	}
@@ -621,10 +624,10 @@ void CUILines::DrawInternal(float x, float y, bool worldSpace)
 	{
 		if (outlineColor != 0)
 		{
-			for (const Fvector2& d : UIOutline::kDirs8)
+			UIOutline::ForEachShadowPass(m_textShadow, [&](float OffsetX, float OffsetY)
 			{
-				emitComplex(d.x * m_textShadow.thickness, d.y * m_textShadow.thickness, outlineColor);
-			}
+				emitComplex(OffsetX, OffsetY, outlineColor);
+			});
 		}
 		emitComplex(0.0f, 0.0f, 0);
 	}

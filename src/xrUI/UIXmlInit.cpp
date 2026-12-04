@@ -33,6 +33,7 @@
 
 const char * const		COLOR_DEFINITIONS					= "color_defs.xml";
 CUIXmlInit::ColorDefs		*CUIXmlInit::m_pColorDefs			= nullptr;
+CUIXmlInit::ShadowStyles	*CUIXmlInit::m_pShadowStyles		= nullptr;
 
 shared_str CUIXmlInit::m_Graffiti19RussiaFontName = "ui_font_graffiti19_russian";
 shared_str CUIXmlInit::m_Graffiti22RussiaFontName = "ui_font_graffiti22_russian";
@@ -203,7 +204,7 @@ bool CUIXmlInit::InitStatic(CUIXml& xml_doc, const char* path, int index, CUISta
 		{
 			if (!pWnd->GetTextureShadowEnabled())
 			{
-				pWnd->SetTextureShadow(true, rootShadow.thickness, rootShadow.color);
+				pWnd->SetTextureShadow(rootShadow);
 			}
 			if (pWnd->m_text_control_exists && !pWnd->GetTextShadowEnabled())
 			{
@@ -1597,6 +1598,23 @@ void CUIXmlInit::InitColorDefs()
 		
 		(*m_pColorDefs)[name] = color_argb(a,r,g,b);
 	}
+
+	m_pShadowStyles = new ShadowStyles();
+
+	const int shadowNum = uiXml.GetNodesNum("colors", 0, "shadow");
+	for (int i = 0; i < shadowNum; ++i)
+	{
+		SUIShadowParams style;
+		style.thickness = uiXml.ReadAttribFlt("shadow", i, "thickness", 0.0f);
+		style.offset.set(uiXml.ReadAttribFlt("shadow", i, "dx", 0.0f), uiXml.ReadAttribFlt("shadow", i, "dy", 0.0f));
+		style.color = color_argb(
+			uiXml.ReadAttribInt("shadow", i, "a", 160),
+			uiXml.ReadAttribInt("shadow", i, "r", 0),
+			uiXml.ReadAttribInt("shadow", i, "g", 0),
+			uiXml.ReadAttribInt("shadow", i, "b", 0));
+		style.enabled = UIOutline::HasEffect(style) && color_get_A(style.color) > 0;
+		(*m_pShadowStyles)[uiXml.ReadAttrib("shadow", i, "name", "")] = style;
+	}
 }
 
 bool CUIXmlInit::InitScrollView	(CUIXml& xml_doc, const char* path, int index, CUIScrollView* pWnd, bool fatal)
@@ -1912,33 +1930,68 @@ void CUIXmlInit::ReadShadowsNode(CUIXml& xml_doc, const char* parentPath, int in
 {
 	string512 shadowsPath;
 	xr_strconcat(shadowsPath, parentPath, ":shadows");
+
+	out = SUIShadowParams{};
+	out.thickness = 0.0f;
 	if (!xml_doc.NavigateToNode(shadowsPath, index))
 	{
-		out.enabled = false;
-		out.thickness = 0.0f;
-		out.color = 0;
 		return;
 	}
 
-	out.thickness = xml_doc.ReadAttribFlt(shadowsPath, index, "thickness", 1.0f);
+	out.thickness = 1.0f;
+	out.color = color_argb(160, 0, 0, 0);
 
-	const u32 defClr = color_argb(160, 0, 0, 0);
+	const char* styleName = xml_doc.ReadAttrib(shadowsPath, index, "style", nullptr);
+	if (styleName && xr_strlen(styleName) > 0 && m_pShadowStyles)
+	{
+		const ShadowStyles::const_iterator style = m_pShadowStyles->find(styleName);
+		if (style != m_pShadowStyles->end())
+		{
+			out = style->second;
+		}
+		else
+		{
+			Msg("! UI shadow style [%s] is not defined in %s", styleName, COLOR_DEFINITIONS);
+		}
+	}
+
+	const auto HasAttr = [&](const char* Name)
+	{
+		return xml_doc.ReadAttrib(shadowsPath, index, Name, nullptr) != nullptr;
+	};
+
+	if (HasAttr("thickness"))
+	{
+		out.thickness = xml_doc.ReadAttribFlt(shadowsPath, index, "thickness", out.thickness);
+	}
+	if (HasAttr("dx"))
+	{
+		out.offset.x = xml_doc.ReadAttribFlt(shadowsPath, index, "dx", out.offset.x);
+	}
+	if (HasAttr("dy"))
+	{
+		out.offset.y = xml_doc.ReadAttribFlt(shadowsPath, index, "dy", out.offset.y);
+	}
+
 	const char* colorDef = xml_doc.ReadAttrib(shadowsPath, index, "color", nullptr);
 	if (colorDef && xr_strlen(colorDef) > 0)
 	{
 		const ColorDefs::const_iterator it = m_pColorDefs->find(colorDef);
-		out.color = (it != m_pColorDefs->end()) ? it->second : defClr;
+		if (it != m_pColorDefs->end())
+		{
+			out.color = it->second;
+		}
 	}
-	else
+	else if (HasAttr("r") || HasAttr("g") || HasAttr("b") || HasAttr("a"))
 	{
-		const int r = xml_doc.ReadAttribInt(shadowsPath, index, "r", color_get_R(defClr));
-		const int g = xml_doc.ReadAttribInt(shadowsPath, index, "g", color_get_G(defClr));
-		const int b = xml_doc.ReadAttribInt(shadowsPath, index, "b", color_get_B(defClr));
-		const int a = xml_doc.ReadAttribInt(shadowsPath, index, "a", color_get_A(defClr));
-		out.color = color_argb(a, r, g, b);
+		out.color = color_argb(
+			xml_doc.ReadAttribInt(shadowsPath, index, "a", color_get_A(out.color)),
+			xml_doc.ReadAttribInt(shadowsPath, index, "r", color_get_R(out.color)),
+			xml_doc.ReadAttribInt(shadowsPath, index, "g", color_get_G(out.color)),
+			xml_doc.ReadAttribInt(shadowsPath, index, "b", color_get_B(out.color)));
 	}
 
-	out.enabled = (out.thickness > 0.0f) && (color_get_A(out.color) > 0);
+	out.enabled = UIOutline::HasEffect(out) && color_get_A(out.color) > 0;
 }
 
 void CUIXmlInit::ApplyShadowsToStatic(CUIXml& xml_doc, const char* parentPath, int index, CUIStatic* pWnd)
@@ -1947,13 +2000,7 @@ void CUIXmlInit::ApplyShadowsToStatic(CUIXml& xml_doc, const char* parentPath, i
 
 	SUIOutlineParams shadowParams;
 	ReadShadowsNode(xml_doc, parentPath, index, shadowParams);
-	if (!shadowParams.enabled)
-	{
-		pWnd->SetTextureShadow(false, 0.0f, 0);
-		return;
-	}
-
-	pWnd->SetTextureShadow(true, shadowParams.thickness, shadowParams.color);
+	pWnd->SetTextureShadow(shadowParams);
 }
 
 void CUIXmlInit::ApplyShadowsToLines(CUIXml& xml_doc, const char* parentPath, int index, CUILines* pLines)

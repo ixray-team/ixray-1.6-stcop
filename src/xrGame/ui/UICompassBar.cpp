@@ -25,7 +25,7 @@ static u32 FadeCompassColor(u32 color, float factor)
 
 static void ApplyCompassShadow(CUIStatic& window, const SUITextureShadowParams& shadow)
 {
-	window.SetTextureShadow(shadow.enabled, shadow.enabled ? shadow.thickness : 0.0f, shadow.enabled ? shadow.color : 0);
+	window.SetTextureShadow(shadow.enabled ? shadow : SUIShadowParams{});
 }
 
 static SUITextureShadowParams ResolveCompassShadow(const CMapLocation& location, const SUITextureShadowParams& fallback)

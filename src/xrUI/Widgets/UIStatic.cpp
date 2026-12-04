@@ -32,21 +32,17 @@ m_bStretchTexture(false),
 m_bHeading(false),
 m_bConstHeading(false),
 m_fHeading(0.0f),
-m_pTextControl(nullptr),
-m_textureShadowEnabled(false),
-m_textureShadowThickness(0.0f),
-m_textureShadowColor(0)
+m_pTextControl(nullptr)
 {
 	m_TextureOffset.set		(0.0f,0.0f);
 	m_lanim_xform.set_defaults	();
 	m_bEnableTextHighlighting = false;
 }
 
-void CUIStatic::SetTextureShadow(bool enabled, float thickness, u32 color)
+void CUIStatic::SetTextureShadow(const SUIShadowParams& params)
 {
-	m_textureShadowEnabled = enabled;
-	m_textureShadowThickness = thickness;
-	m_textureShadowColor = color;
+	m_textureShadow = params;
+	m_textureShadow.enabled = params.enabled && color_get_A(params.color) > 0 && UIOutline::HasEffect(params);
 }
 
 void CUIStatic::SetTextShadow(bool enabled, float thickness, u32 color)
@@ -223,18 +219,17 @@ void CUIStatic::DrawTexture()
 		return;
 
 	const u32 textureColor = GetTextureColor();
-	if (m_textureShadowEnabled && m_textureShadowThickness > 0.0f)
+	if (m_textureShadow.enabled)
 	{
 		const u32 textureAlpha = color_get_A(textureColor);
-		const u32 shadowAlpha = (color_get_A(m_textureShadowColor) * textureAlpha) / 255;
+		const u32 shadowAlpha = (color_get_A(m_textureShadow.color) * textureAlpha) / 255;
 		if (shadowAlpha > 0)
 		{
-			const u32 shadowColor = subst_alpha(m_textureShadowColor, shadowAlpha);
-			for (const Fvector2& d : UIOutline::kDirs8)
+			const u32 shadowColor = subst_alpha(m_textureShadow.color, shadowAlpha);
+			UIOutline::ForEachShadowPass(m_textureShadow, [&](float OffsetX, float OffsetY)
 			{
-				DrawTexturePass(shadowColor,
-					Fvector2().set(d.x * m_textureShadowThickness, d.y * m_textureShadowThickness));
-			}
+				DrawTexturePass(shadowColor, Fvector2().set(OffsetX, OffsetY));
+			});
 		}
 	}
 
