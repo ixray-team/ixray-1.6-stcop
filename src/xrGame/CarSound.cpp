@@ -478,14 +478,11 @@ void CCar::SCarSound::UpdateDrive()
 			else
 				pcar->m_limiter_volume = 0.f;
 
-			if (pcar->m_limiter_volume > 0.f)
-			{
-				if (!snd_limiter.is_playing())
-					snd_limiter.play(pcar, sm_Looped | sm_NoOCC);
-			}
-			else
-				if (snd_limiter.is_playing())
-					snd_limiter.stop_deffered(CarDeferredStopFade);
+			// Keep the limiter loop alive at zero volume. Stopping it when the
+			// threshold is not reached would fade the slot, and the next hit
+			// would restart the loop, resetting its phase and gain in one block.
+			if (pcar->m_limiter_volume > 0.f && !snd_limiter.is_playing())
+				snd_limiter.play(pcar, sm_Looped | sm_NoOCC);
 
 			if (snd_limiter.is_playing())
 			{
@@ -573,15 +570,12 @@ void CCar::SCarSound::UpdateDrive()
 
 		if (snd_engine_heavy._p)
 		{
+			// Keep the loop alive at zero volume: a deferred stop fades the
+			// slot, and the next play resets its phase and gain in one block.
 			if (pcar->m_engine_heavy > 0.f && (time_state_start + engine_start_delay < Device.dwTimeGlobal || eCarSound != sndStarting))
 			{
 				if (!snd_engine_heavy.is_playing())
 					snd_engine_heavy.play(pcar, sm_Looped | sm_NoOCC);
-			}
-			else
-			{
-				if (snd_engine_heavy.is_playing())
-					snd_engine_heavy.stop_deffered(CarDeferredStopFade);
 			}
 
 			if (snd_engine_heavy.is_playing())
@@ -606,8 +600,9 @@ void CCar::SCarSound::UpdateDrive()
 			{
 				pcar->m_decel_sound_boost += 0.3f * Device.fTimeDelta;
 				clamp(pcar->m_decel_sound_boost, 0.9f, 1.15f);
-				if (snd_engine_decel.is_playing())
-					snd_engine_decel.stop_deffered(CarDeferredStopFade);
+				// Keep the decel loop alive at zero volume. Stopping it here
+				// makes the next decel restart the loop, resetting its phase and
+				// gain in one block; it is stopped only when the engine stops.
 			}
 
 			if (snd_engine_decel.is_playing())
