@@ -4291,10 +4291,23 @@ void player_hud::UpdateShotFingers(bool BeforeIk)
 	}
 
 	const float blend = CCameraRig::Params().shot_fingers_blend;
-	const bool idle = item->m_parent_hud_item->GetState() == CHUDState::eIdle;
+	const u32 state = item->m_parent_hud_item->GetState();
+	const bool idle = state == CHUDState::eIdle;
+	if (idle && S.PrevState != CHUDState::eIdle && S.PrevState != CHUDState::eHiding && S.PrevState != CHUDState::eHidden && S.BurstShots == 0 && !S.Pending)
+	{
+		const float chance = CCameraRig::Params().shot_fingers_chance;
+		S.Pending = chance > 0.f && ::Random.randF() < chance;
+		S.SinceShot = 0.f;
+	}
+
+	S.PrevState = state;
 	if (idle)
 	{
 		S.BurstShots = 0;
+	}
+	else if (S.Active && S.BurstShots == 0)
+	{
+		S.Stopping = true;
 	}
 
 	if (S.Pending)
