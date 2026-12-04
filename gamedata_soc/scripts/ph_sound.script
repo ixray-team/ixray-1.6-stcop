@@ -8,6 +8,7 @@ function snd_source:reset_scheme(loading)
 	self.last_update = 0
 	self.st.signals = {}
 	self.played_sound = nil
+	self.owns_sound = false
 
 	
 	self.first_sound = true
@@ -36,10 +37,7 @@ function snd_source:hit_callback(obj, amount, local_direction, who, bone_index)
 
 	printf("_bp: snd_source:hit_callback obj='%s', amount=%d, who='%s'", obj:name(), amount, who_name)
 
-    if self.played_sound ~= nil then
-       self.played_sound:stop ()
-       self.played_sound = nil
-    end
+    self:deactivate()
     self.destructed = true
 end
 
@@ -59,6 +57,12 @@ function snd_source:update(delta)
     if self.st.sound_set == true then
         self.st.sound_set = false
 
+		local fight = self.st.arena_fight
+		if fight and (not has_alife_info(fight) or (self.st.arena_intro and has_alife_info(fight .. "_done"))) then
+			self.st.signals["sound_end"] = true
+			return
+		end
+
 		if self.st.random then
 			self.played_sound = xr_sound.get_sound_object(self.st.theme, "random")
 		elseif self.st.looped then
@@ -67,22 +71,17 @@ function snd_source:update(delta)
 			self.played_sound = xr_sound.get_sound_object(self.st.theme, "seq")
 		end
 		
-		if self.played_sound:playing() then
-			-- [FL][STTR-758] [SOC] The arena announcer sound is corrupted at any round
-			-- On arena there are 4 game objects with this script set up to play arena fight sounds.
-			-- They are all assigned single audio object and each overrides it's position resulting in audio glitches
-			-- To work around that, only first object will play the sound
-			self.played_sound = nil
-		end
-
-		if self.played_sound ~= nil then
+		-- Arena speakers share one clip. Only the speaker that started it controls playback.
+		self.owns_sound = self.played_sound ~= nil and not self.played_sound:playing()
+		if self.owns_sound then
 			-- MTB-jan.rudol: play looped sound when self.st.looped
 			if self.st.looped then
 				self.played_sound:play_at_pos (self.object, self.object:position (), 0, sound_object.s3d + sound_object.looped)
 			else
 				self.played_sound:play_at_pos (self.object, self.object:position ())
 			end
-		else
+		elseif self.played_sound == nil or not fight then
+			self.played_sound = nil
 			self.st.signals["theme_end"] = true
 		end
 		self.first_sound = false
@@ -111,17 +110,22 @@ function snd_source:update(delta)
 				self.st.pause_time = device ():time_global () + time
 			end 
 			self.first_sound = false
-		else
+		elseif self.owns_sound then
 			self.played_sound:set_position (self.object:position ())
 		end
 	end       
 end
 
 function snd_source:deactivate ()
-    if self.played_sound ~= nil then
-       self.played_sound:stop ()
-       self.played_sound = nil
-    end
+	if self.owns_sound and self.played_sound ~= nil then
+		self.played_sound:stop()
+	end
+	self.played_sound = nil
+	self.owns_sound = false
+end
+
+function snd_source:net_destroy()
+	self:deactivate()
 end
 
 
@@ -137,6 +141,9 @@ function set_scheme(npc, ini, scheme, section, gulag_name)
 	local st    = xr_logic.assign_storage_and_bind(npc, ini, scheme, section)
 	st.logic    = xr_logic.cfg_get_switch_conditions(ini, section, npc)
 	st.theme    = utils.cfg_get_string(ini, section, "snd",	npc, false, "")
+	local theme = st.theme or ""
+	st.arena_intro = string.match(theme, "^bar_arena_fight_[1-8]$") ~= nil
+	st.arena_fight = st.arena_intro and theme or string.match(theme, "^(bar_arena_fight_[1-8])_end$")
 	st.looped   = utils.cfg_get_bool (ini, section, "looped", npc, false, false)
 	st.random   = utils.cfg_get_bool (ini, section, "random", npc, false, true)
 	st.pause_min = utils.cfg_get_number (ini, section, "min_idle", npc, false, 0)
