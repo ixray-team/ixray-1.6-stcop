@@ -3609,7 +3609,7 @@ void player_hud::HandsIkReach(SHandsIkFrame& F)
 
 	F.TargetWeight = F.AttachTargetWeight >= 0.f ? F.AttachTargetWeight : F.AttachWeight;
 	const Fvector left_goal = Fvector().lerp(F.LeftTarget.c, F.AttachTarget.c, F.HasAttach ? F.TargetWeight : 0.f);
-	const float left_free = F.GripArm && !F.GripSwitching ? 1.f - F.GripPoseWeight : 1.f;
+	const float left_free = F.GripArm ? 1.f - F.GripPoseWeight : 1.f;
 	for (int i = 0; i < 4; i++)
 	{
 		if (has_right)
@@ -3788,7 +3788,7 @@ void player_hud::HandsIkGripSolve(SHandsIkFrame& F)
 		const float Length = (Shoulder.distance_to(Elbow) + Elbow.distance_to(F.Model->LL_GetTransform(Ik.LeftIkChain[2]).c)) * 0.995f;
 		const Fvector Direction = Fvector().sub(Target.c, Shoulder);
 		const float Distance = Direction.magnitude();
-		if (!F.GripSwitching && Distance > Length)
+		if (Distance > Length)
 		{
 			CCameraRig::TransformBone(F.Model, F.GripRootBone, Fmatrix().translate(Fvector().mul(Direction, (1.f - Length / Distance) * F.GripPoseWeight)));
 		}
