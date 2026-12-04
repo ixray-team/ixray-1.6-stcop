@@ -248,6 +248,17 @@ void CMissile::OnH_A_Chield()
 }
 
 
+bool CMissile::SendDeactivateItem(bool Force)
+{
+	const u8 NextState = GetNextState();
+	if (NextState >= eThrowCancel && NextState <= eThrowEnd)
+	{
+		return false;
+	}
+
+	return inherited::SendDeactivateItem(Force);
+}
+
 void CMissile::OnH_B_Independent(bool just_before_destroy) 
 {
 	inherited::OnH_B_Independent(just_before_destroy);

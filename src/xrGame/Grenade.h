@@ -51,8 +51,6 @@ public:
 	virtual void			DeactivateItem						();
 	virtual bool			GetBriefInfo						(II_BriefInfo& info);
 
-	virtual bool			SendDeactivateItem					(bool Force);
-
 	void FastThrow();
 	void OnImpact(const Fvector& Position);
 	void shedule_Update(u32 Dt) override;
