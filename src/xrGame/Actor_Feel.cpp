@@ -14,6 +14,26 @@
 
 bool g_b_COD_PickUpMode = true;
 
+namespace
+{
+constexpr float PickupDistance = 2.2f;
+constexpr float PickupHorizontalDistance = 2.0f;
+}
+
+bool CActor::IsInPickupReach(CObject& Target, const Fvector& PickupPoint, const Fvector& RayOrigin) const
+{
+	if (Target.cast_inventory_item())
+	{
+		return RayOrigin.distance_to_sqr(PickupPoint) < PickupDistance * PickupDistance &&
+			Position().distance_to_xz_sqr(PickupPoint) <= PickupHorizontalDistance * PickupHorizontalDistance;
+	}
+
+	constexpr float ReachSquared = 6.0f;
+	Fvector TorsoPosition = Position();
+	TorsoPosition.y += ACTOR_HEIGHT * 0.5f;
+	return TorsoPosition.distance_to_sqr(PickupPoint) < ReachSquared;
+}
+
 void CActor::feel_touch_new(CObject* O)
 {
 
@@ -105,145 +125,130 @@ bool CActor::feel_touch_on_contact(CObject* O)
 	return false;
 }
 
-void CActor::PickupModeUpdate()
+bool CActor::CanSelectPickupItem(CInventoryItem& Item) const
 {
-	if (!pPickup->GetPickupMode())
-	{
-		return; // kUSE key pressed
-	}
-
-	if (!IsGameTypeSingle())
-	{
-		return;
-	}
-
-	if (g_b_COD_PickUpMode)
-	{
-		if (m_pObjectWeLookingAt &&
-			m_pObjectWeLookingAt->cast_inventory_item() &&
-			m_pObjectWeLookingAt->cast_inventory_item()->Useful() &&
-			m_pUsableObject &&
-			!Level().m_feel_deny.is_object_denied(m_pObjectWeLookingAt) &&
-			pPickup->CanPickItem(CamPivot, m_pObjectWeLookingAt))
-		{
-			m_pUsableObject->use(this);
-			Game().SendPickUpEvent(ID(), m_pObjectWeLookingAt->ID());
-		}
-	}
-	else
-	{
-		if (m_pObjectWeLookingAt && m_pObjectWeLookingAt->cast_inventory_item() &&
-			m_pObjectWeLookingAt->cast_inventory_item()->Useful() &&
-			m_pObjectWeLookingAt->cast_inventory_item()->CanTake() &&
-			!Level().m_feel_deny.is_object_denied(m_pObjectWeLookingAt) &&
-			pPickup->CanPickItem(CamPivot, m_pObjectWeLookingAt))
-		{
-			if (m_pUsableObject && !m_pUsableObject->nonscript_usable())
-			{
-				m_pUsableObject->use(this);
-			}
-			Game().SendPickUpEvent(ID(), m_pObjectWeLookingAt->ID());
-		}
-	}
-
-	pPickup->RenderInfo();
+	CGameObject& Object = Item.object();
+	return !Object.getDestroy() && Object.getVisible() && !Object.H_Parent() && !Object.cast_explosive_rocket() &&
+		Item.CanTake() && Item.Useful() && !Level().m_feel_deny.is_object_denied(&Object);
 }
 
-void CActor::PickupModeUpdate_COD()
+void CActor::PickupModeUpdate(CInventoryItem* DirectItem, const SPickParam& Aim)
 {
-	if (Level().CurrentViewEntity() != this || !g_b_COD_PickUpMode)
+	if (Level().CurrentViewEntity() != this)
 	{
 		return;
 	}
 
-	if (!g_Alive() || eacFreeLook == cam_active)
+	CUIGameCustom* GameUI = g_dedicated_server ? nullptr : CurrentGameUI();
+	CUIMainIngameWnd* MainWindow = GameUI ? GameUI->UIMainIngameWnd : nullptr;
+	if (!g_Alive() || eacFreeLook == cam_active || input_external_handler_installed() ||
+		(HudAnimator() && HudAnimator()->PdaAnimator() && HudAnimator()->PdaAnimator()->IsActive()))
 	{
-		if (!g_dedicated_server)
+		if (MainWindow)
 		{
-			CurrentGameUI()->UIMainIngameWnd->SetPickUpItem(nullptr);
+			MainWindow->SetPickUpItem(nullptr);
 		}
-
 		return;
-	};
+	}
 
-	Fmatrix project, view, transform;
-	view.build_camera_dir(CamPivot, cam_Active()->vDirection, cam_Active()->vNormal);
-	project.build_projection(deg2rad(cam_Active()->f_fov), cam_Active()->f_aspect, Device.fViewportNear, CHUDTarget::PICKUP_DISTANCE);
-	transform.mul(project, view);
-	CFrustum pickup_frustum; pickup_frustum.CreateFromMatrix(transform, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
-
-	g_SpatialSpace->q_frustum(ISpatialResult, 0, ESPATIAL_TYPE::ITEM, pickup_frustum);
-
-	float maxlen = 1000.0f;
-	CInventoryItem* pNearestItem = nullptr;
-
-	for (ISpatialShared& spatial : ISpatialResult)
+	const bool SinglePlayer = IsGameTypeSingle();
+	CInventoryItem* Item = SinglePlayer ? DirectItem : nullptr;
+	if (g_b_COD_PickUpMode && !Item)
 	{
-		ISpatial* spatial_ = spatial.get();
-		CObject* O = spatial_->dcast_CObject();
-		if (O == nullptr || O->getDestroy() || !O->getVisible() || O->H_Parent() || O->cast_explosive_rocket())
+		Item = FindAssistedPickupItem(Aim, SinglePlayer);
+	}
+
+	if (MainWindow)
+	{
+		MainWindow->SetPickUpItem(g_b_COD_PickUpMode ? Item : nullptr);
+	}
+
+	if (!pPickup->GetPickupMode())
+	{
+		return;
+	}
+
+	if (Item)
+	{
+		CGameObject* Object = &Item->object();
+		const u16 ItemID = Object->ID();
+		CUsableScriptObject* Usable = Object->cast_usable_script_object();
+		if (Usable && (g_b_COD_PickUpMode ? (!m_pUsableObject || Usable == m_pUsableObject) : !Usable->nonscript_usable()))
+		{
+			Usable->use(this);
+		}
+
+		if (Level().Objects.net_Find(ItemID) == Object && !Object->getDestroy() && !Object->H_Parent())
+		{
+			Game().SendPickUpEvent(ID(), ItemID);
+		}
+		else if (MainWindow)
+		{
+			MainWindow->SetPickUpItem(nullptr);
+		}
+	}
+
+	if (SinglePlayer)
+	{
+		pPickup->RenderInfo();
+	}
+}
+
+CInventoryItem* CActor::FindAssistedPickupItem(const SPickParam& Aim, bool SkipAimedItem)
+{
+	const CCameraBase& Camera = *cam_Active();
+	const Fvector& RayOrigin = Aim.RayOrigin;
+	const Fvector& PickupOrigin = cam_active == eacFirstEye ? RayOrigin : CamPivot;
+	const bool ClearAim = cam_active == eacFirstEye && Aim.UnobstructedFrom == this && !pPickup->GetPickupMode();
+	Fmatrix Projection, View, Transform;
+	View.build_camera_dir(RayOrigin, Device.vCameraDirection, Device.vCameraTop);
+	Projection.build_projection(deg2rad(Camera.f_fov), Camera.f_aspect, Device.fViewportNear, PickupDistance);
+	Transform.mul(Projection, View);
+	CFrustum Frustum;
+	Frustum.CreateFromMatrix(Transform, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
+
+	g_SpatialSpace->q_frustum(ISpatialResult, 0, ESPATIAL_TYPE::ITEM, Frustum);
+
+	float BestOffsetSquared = 1.0f;
+	CInventoryItem* BestItem = nullptr;
+	for (const ISpatialShared& Spatial : ISpatialResult)
+	{
+		CObject* Object = Spatial->dcast_CObject();
+		const bool AimedItem = Object == Aim.RQ.O;
+		CInventoryItem* Item = Object ? Object->cast_inventory_item() : nullptr;
+		if (!Item || (AimedItem && SkipAimedItem) || !Object->Visual())
 		{
 			continue;
 		}
 
-		CInventoryItem* pIItem = O->cast_inventory_item();
-		if (!pIItem || !pIItem->CanTake() || !pIItem->Useful())
+		Fvector Center;
+		Object->Center(Center);
+		Fvector ToItem;
+		ToItem.sub(Center, RayOrigin);
+		const float Depth = ToItem.dotproduct(Device.vCameraDirection);
+		if (Depth <= 0.0f)
 		{
 			continue;
 		}
 
-		Fvector A, B, tmp;
-		O->Center(A);
-
-		tmp.sub(A, CamPivot);
-		B.mad(CamPivot, cam_Active()->vDirection, tmp.dotproduct(cam_Active()->vDirection));
-
-		float len = B.distance_to_sqr(A);
-		if (len > 1.0f)
+		ToItem.mad(Device.vCameraDirection, -Depth);
+		const float OffsetSquared = ToItem.square_magnitude();
+		if (OffsetSquared >= BestOffsetSquared || !CanSelectPickupItem(*Item))
 		{
 			continue;
 		}
 
-		if (maxlen > len)
+		const Fvector PickupPoint = AimedItem ? Aim.HitPosition : pPickup->GetPickupPoint(PickupOrigin, *Object);
+		if (IsInPickupReach(*Object, PickupPoint, RayOrigin) &&
+			((AimedItem && ClearAim) || pPickup->HasPickupLineOfSight(PickupOrigin, PickupPoint, Object)))
 		{
-			maxlen = len;
-			pNearestItem = pIItem;
-		};
-	}
-
-	if (pNearestItem != nullptr)
-	{
-		if (!pPickup->CanPickItem(CamPivot, &pNearestItem->object()) || (HudAnimator() && HudAnimator()->PdaAnimator() && HudAnimator()->PdaAnimator()->IsActive()))
-		{
-			pNearestItem = nullptr;
+			BestOffsetSquared = OffsetSquared;
+			BestItem = Item;
 		}
 	}
 
-	if (pNearestItem != nullptr)
-	{
-		if (Level().m_feel_deny.is_object_denied(pNearestItem->cast_game_object()))
-		{
-			pNearestItem = nullptr;
-		}
-	}
-
-	if (!g_dedicated_server)
-	{
-		CurrentGameUI()->UIMainIngameWnd->SetPickUpItem(pNearestItem);
-	}
-
-	if (pNearestItem && pPickup->GetPickupMode())
-	{
-		CUsableScriptObject* pUsableObject = pNearestItem->object().cast_usable_script_object();
-		if (pUsableObject != nullptr && m_pUsableObject == nullptr)
-		{
-			pUsableObject->use(this);
-		}
-
-		//подбирание объекта
-		Game().SendPickUpEvent(ID(), pNearestItem->object().ID());
-	}
-};
+	return BestItem;
+}
 
 void CActor::Check_for_AutoPickUp()
 {

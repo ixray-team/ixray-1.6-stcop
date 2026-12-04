@@ -31,6 +31,7 @@ struct GAME_NEWS_DATA;
 class CActorCondition;
 class CAI_Stalker;
 class CInventoryItem;
+struct SPickParam;
 class CCustomOutfit;
 class CArmorBase;
 class CGameTaskRegistryWrapper;
@@ -553,6 +554,7 @@ public:
 	CGameObject*			ObjectWeLookingAt			() {return m_pObjectWeLookingAt;}
 	CInventoryOwner*		PersonWeLookingAt			() {return m_pPersonWeLookingAt;}
 	const shared_str& GetDefaultActionForObject() const { return m_sDefaultObjAction; }
+	bool IsInPickupReach(CObject& Target, const Fvector& PickupPoint, const Fvector& RayOrigin) const;
 protected:
 	void ClearInteractionTarget();
 
@@ -580,8 +582,9 @@ protected:
 	float					m_fFeelGrenadeRadius;
 	float					m_fFeelGrenadeTime; 	//время гранаты (сек) после которого актер чувствует гранату
 
-	void					PickupModeUpdate	();
-	void					PickupModeUpdate_COD ();
+	bool CanSelectPickupItem(CInventoryItem& Item) const;
+	void PickupModeUpdate(CInventoryItem* DirectItem, const SPickParam& Aim);
+	CInventoryItem* FindAssistedPickupItem(const SPickParam& Aim, bool SkipAimedItem);
 
 	//////////////////////////////////////////////////////////////////////////
 	// Motions (передвижения актрера)

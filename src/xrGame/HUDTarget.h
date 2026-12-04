@@ -12,6 +12,9 @@ struct SPickParam
 	collide::rq_result RQ;
 	float				power;
 	u32					pass;
+	Fvector RayOrigin{};
+	Fvector HitPosition{};
+	const CObject* UnobstructedFrom = nullptr;
 };
 
 class CHUDTarget 
@@ -35,7 +38,6 @@ class CHUDTarget
 public:
 	static constexpr float NEAR_LIM = .5f;
 	static constexpr float C_SIZE = .025f;
-	static constexpr float PICKUP_DISTANCE = 2.2f;
 	static constexpr float SHOW_INFO_SPEED = 1.5f;
 	static constexpr float HIDE_INFO_SPEED = 10.f;
 
@@ -45,6 +47,7 @@ public:
 	void					Render		();
 	void					Load		();
 	collide::rq_result&		GetRQ		() {return PP.RQ;};
+	const SPickParam& GetPick() const { return PP; }
 	float					GetRQVis	() {return PP.power;};
 	CHUDCrosshair&			GetHUDCrosshair	() {return HUDCrosshair;}
 	void					ShowCrosshair	(bool b);

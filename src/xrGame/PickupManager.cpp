@@ -1,12 +1,12 @@
 #include "StdAfx.h"
 #include "PickupManager.h"
 #include "Actor.h"
+#include "Level.h"
 #include "inventory_item.h"
 #include "../xrEngine/GameMtlLib.h"
 #include "../xrEngine/CameraBase.h"
+#include "../xrEngine/FontManager.h"
 #include "DestroyablePhysicsObject.h"
-#include "HUDTarget.h"
-#include "HUDManager.h"
 
 CPickUpManager::CPickUpManager(CActor* NewOwner) :
 	Owner(NewOwner)
@@ -19,36 +19,38 @@ void CPickUpManager::RenderInfo()
 {
 	Owner->feel_touch_update(Owner->CamPivot, PickupInfoRadius);
 
-	for (CObject* Item: Owner->feel_touch)
+	for (CObject* Object : Owner->feel_touch)
 	{
-		if (Item->cast_inventory_item() && Item->cast_inventory_item()->CanTake() && Item->cast_inventory_item()->Useful() && CanPickItem(Owner->CamPivot, Item))
-			PickupInfoDraw(Item);
+		CInventoryItem* Item = Object->cast_inventory_item();
+		if (Item && Object->getVisible() && Item->CanTake() && Item->Useful())
+		{
+			PickupInfoDraw(*Item);
+		}
 	}
 }
 
-void CPickUpManager::PickupInfoDraw(CObject* object)
+void CPickUpManager::PickupInfoDraw(CInventoryItem& Item)
 {
-	Fmatrix res;
-	res.mul(Device.mFullTransform, object->XFORM());
-
-	Fvector4 v_res;
-	Fvector shift;
-	res.transform(v_res, shift);
-
-	if (v_res.z < 0 || v_res.w < 0)
+	CObject& Object = Item.object();
+	Fvector4 Projected;
+	Device.mFullTransform.transform(Projected, Object.Position());
+	if (Projected.z < 0 || Projected.w < 0 || Projected.x < -1.f || Projected.x > 1.f || Projected.y < -1.f || Projected.y > 1.f)
+	{
 		return;
-
-	if (v_res.x < -1.f || v_res.x > 1.f || v_res.y < -1.f || v_res.y > 1.f)
+	}
+	if (!HasPickupLineOfSight(Owner->CamPivot, GetPickupPoint(Owner->CamPivot, Object), &Object))
+	{
 		return;
+	}
 
-	float x = (1.f + v_res.x) / 2.f * (Device.TargetWidth);
-	float y = (1.f - v_res.y) / 2.f * (Device.TargetHeight);
+	float x = (1.f + Projected.x) / 2.f * (Device.TargetWidth);
+	float y = (1.f - Projected.y) / 2.f * (Device.TargetHeight);
 
 	CGameFont* font = g_FontManager->pFontSystem;
 	font->SetAligment(CGameFont::alCenter);
 	font->SetColor(color_rgba(221u, 221u, 221u, 255u));
 
-	font->Out(x, y, object->cast_inventory_item()->NameItem());
+	font->Out(x, y, Item.NameItem());
 }
 
 ICF void closest_point_on_bone_shape(const SBoneShape& shape, const Fvector& point, Fvector& result, Fvector& d)
@@ -192,29 +194,34 @@ bool get_nearest_bone_position(IKinematics* pK, const Fvector& dest_pos, const F
 
 	return found;
 }
-bool CPickUpManager::CanPickItem(const Fvector& from, CObject* item)
+Fvector CPickUpManager::GetPickupPoint(const Fvector& From, CObject& Item) const
 {
-	if (!item->getVisible())
+	Fvector Point;
+	IKinematics* Kinematics = PKinematics(Item.Visual());
+	if (!Kinematics || !get_nearest_bone_position(Kinematics, From, Owner->cam_Active()->vDirection, Point, Item.XFORM()))
 	{
-		return false;
+		Item.Center(Point);
 	}
+	return Point;
+}
 
-	Fvector dir, to;
-	IKinematics* pK = PKinematics(item->Visual());
-	if (pK == nullptr || !get_nearest_bone_position(pK, from, Actor()->cam_Active()->vDirection, to, item->XFORM()))
+bool CPickUpManager::HasPickupLineOfSight(const Fvector& From, const Fvector& To, const CObject* Item)
+{
+	Fvector Direction;
+	const float Range = Direction.sub(To, From).magnitude();
+	if (Range <= EPS_S)
 	{
-		item->Center(to);
+		return true;
 	}
-	float range = dir.sub(to, from).magnitude();
-	dir.normalize();
+	Direction.div(Range);
 
-	collide::ray_defs RD(from, dir, range, CDB::OPT_CULL, collide::rqtBoth);
+	collide::ray_defs RD(From, Direction, Range, CDB::OPT_CULL, collide::rqtBoth);
 	VERIFY(!fis_zero(RD.dir.square_magnitude()));
 	struct SOverlaped
 	{
-		CObject* item = nullptr;
+		const CObject* item = nullptr;
 		bool bOverlaped = false;
-	} tmp_s{item, false};
+	} tmp_s{Item, false};
 	Level().ObjectSpace.RayQuery(RQR, RD, [](collide::rq_result& result, void* params) -> bool
 	{
 		SOverlaped& tmp_s = *(SOverlaped*)params;

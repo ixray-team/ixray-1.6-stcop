@@ -7,6 +7,7 @@
 class CUIStatic;
 class CHUDTarget;
 class CUIGameCustom;
+struct SPickParam;
 
 class CHUDManager :
 	public CCustomHUD
@@ -48,6 +49,7 @@ public:
 
 	//текущий предмет на который смотрит HUD
 	collide::rq_result&		GetCurrentRayQuery	();
+	const SPickParam& GetCurrentRayPick() const;
 
 
 	//устанвка внешнего вида прицела в зависимости от текущей дисперсии

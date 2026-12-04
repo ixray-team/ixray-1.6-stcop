@@ -129,21 +129,29 @@ void CHUDTarget::CursorOnFrame ()
 {
 	PROF_EVENT("CHUDTarget::CursorOnFrame");
 	// Render cursor
-	if(Level().CurrentEntity())
+	PP.UnobstructedFrom = nullptr;
+	if (CObject* Viewer = Level().CurrentEntity())
 	{
 		PP.RQ.O			= 0; 
 		PP.RQ.range		= g_pGamePersistent->Environment().CurrentEnv->far_plane*0.99f;
 		PP.RQ.element		= -1;
 		
-		collide::ray_defs	RD(Device.vCameraPosition, Device.vCameraDirection, PP.RQ.range, CDB::OPT_CULL, collide::rqtBoth);
-		RQR.r_clear			();
+		PP.RayOrigin = Device.vCameraPosition;
+		collide::ray_defs	RD(PP.RayOrigin, Device.vCameraDirection, PP.RQ.range, CDB::OPT_CULL, collide::rqtBoth);
 		VERIFY				(!fis_zero(RD.dir.square_magnitude()));
 		
 		PP.power			= 1.0f;
 		PP.pass				= 0;
 
-		if(Level().ObjectSpace.RayQuery(RQR,RD, pick_trace_callback, &PP, nullptr, Level().CurrentEntity()))
-			clamp			(PP.RQ.range, NEAR_LIM, PP.RQ.range);
+		if (Level().ObjectSpace.RayQuery(RQR, RD, pick_trace_callback, &PP, nullptr, Viewer))
+		{
+			PP.HitPosition.mad(PP.RayOrigin, RD.dir, PP.RQ.range);
+			if (PP.RQ.O && RQR.r_count() == 1)
+			{
+				PP.UnobstructedFrom = Viewer;
+			}
+			clamp(PP.RQ.range, NEAR_LIM, PP.RQ.range);
+		}
 	}
 }
 
@@ -254,7 +262,7 @@ void CHUDTarget::Render()
 				}
 				accumulatedTime += SHOW_INFO_SPEED * Device.fTimeDelta;
 			}
-			else if (l_pI && our_inv_owner && PP.RQ.range < PICKUP_DISTANCE && l_pI->NameItem() && l_pI->CanTake())
+			else if (l_pI && our_inv_owner && Actor->IsInPickupReach(*PP.RQ.O, PP.HitPosition, PP.RayOrigin) && l_pI->NameItem() && l_pI->CanTake())
 			{
 				targetFont->SetColor(subst_alpha(C, static_cast<u32>(lerp(0.f, 255.f, accumulatedTime))));
 				targetFont->OutNext("%s", l_pI->NameItem());
@@ -325,6 +333,10 @@ void CHUDTarget::net_Relcase(CObject* O)
 {
 	if(PP.RQ.O == O)
 		PP.RQ.O = nullptr;
+	if (PP.UnobstructedFrom == O)
+	{
+		PP.UnobstructedFrom = nullptr;
+	}
 
 	RQR.r_clear	();
 }
