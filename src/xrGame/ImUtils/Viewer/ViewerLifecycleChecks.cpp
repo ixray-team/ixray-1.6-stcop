@@ -1,4 +1,5 @@
 #include "StdAfx.h"
+#if defined(IXRAY_UNIT_TEST)
 #include "ViewerSession.h"
 #include "ViewerEditors.h"
 #include "../../Level.h"
@@ -510,3 +511,4 @@ namespace ImUtils::Viewer
 		}
 	}
 }
+#endif

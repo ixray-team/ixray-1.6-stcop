@@ -35,7 +35,8 @@ Root `CMakeLists.txt`.
 | `IXRAY_UTILS_OPTIX` | OFF | Require CUDA/OptiX lighting in Windows x64 MSVC `xrLevelBuilder` |
 | `IXRAY_EDITORS` | OFF | `src/Editors` |
 | `IXRAY_PLUGINS` | OFF | Max / Maya |
-| `IXRAY_TESTS` | OFF | `src/test` |
+| `IXRAY_TESTS` | OFF | Standalone test targets in `src/test` |
+| `IXRAY_UNIT_TEST` | OFF | In-engine unit, UI, lifecycle and simulation stress drivers in Debug/RelWithDebInfo |
 | `IXRAY_MP` | OFF | `xrRender_DS0`; `xrServer`, `xrServerCLI`, `xrGameSpy` also require `IXR_TEST_CI` |
 | `IXRAY_MP_SQL` | OFF | FreeMP SQL |
 | `IXRAY_ASAN` | OFF | full rebuild required |
@@ -76,12 +77,14 @@ cmake --build build/x64/Editors-Windows --config RelWithDebInfo --target LevelEd
 
 Deps: `src/3rd-party`, `cmake/modules.cmake` (LuaJIT, luabind, ODE, Ogg/Vorbis, FreeType, ImGui, Theora, OpenAL). Windows packages via NuGet, except DLSS 310.9.1: CMake downloads the official NVIDIA release tag archive, verifies SHA-256, and extracts it into `build/dep/DLSS-310.9.1`. Offline builds require the extracted SDK or the cached `build/dep/DLSS-310.9.1.zip` archive. The release DLL and `DLSS-LICENSE.txt` are copied to the output directory. SDL: window and input. Audio playback uses OpenAL.
 
-Before handing off shared engine changes, verify the four standard build trees: `Engine-Windows` (`xrEngine`), `Engine-NonUnity` (`xrEngine`), `Editors-Windows` (`LevelEditor`), and `Utilities-Windows` (`xrLevelBuilder`). The utility target also builds with the CPU-only backend:
+Before handing off shared engine changes, verify `Engine-Windows` in Release, RelWithDebInfo and Debug, plus `Engine-NonUnity` (`xrEngine`), `Editors-Windows` (`LevelEditor`), and `Utilities-Windows` (`xrLevelBuilder`). The utility target also builds with the CPU-only backend:
 
 ```bat
 cmake -S . -B build/x64/Utilities-Windows -G "Visual Studio 17 2022" -A x64 -DIXRAY_UTILS=ON -DIXRAY_MP=ON -DIXRAY_UTILS_OPTIX=OFF
 cmake --build build/x64/Utilities-Windows --config RelWithDebInfo --target xrLevelBuilder
 ```
+
+Builds alone do not validate utility behavior. Run a small compressor pack/unpack round-trip and compare the extracted file. Include a no-`-header` `.pack_#` archive: the VFS must mount it and the extracted payload must match byte-for-byte; an archive created on disk is not sufficient. With `IXRAY_UNIT_TEST=ON` in RelWithDebInfo, `xrLevelBuilder -fsltx <profile> -compiler_smoke_spawn=<level>` runs the stock spawn compiler and writes `ixray_compiler_smoke.spawn` under the profile's appdata directory. Use a separate appdata profile for logs and temporary files. Require `COMPILER_SMOKE: PASS` and `runtime-errors=0`; an output file by itself is not proof. Geometry/light compilation additionally requires a real source `build.prj` and is not covered by the spawn-only smoke command. Shared code still needs Linux/macOS Clang verification outside this Windows build matrix.
 
 ## xrLevelBuilder CUDA/OptiX
 

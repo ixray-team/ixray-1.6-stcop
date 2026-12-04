@@ -118,7 +118,9 @@ xrEngine.exe -autotest -autotest_frames 120 -autotest_warmup 150 -autotest_timeo
 | `-autotest_shot [N]` | off | `$logs$\autotest_NNNN.tga` every N measured frames. Flag with no N means every frame |
 | `-autotest_cmd <cmds>` | — | Console commands once the main menu is up and `g_loading_events` is empty. Split on `;`. Also runs `keypress_on_start 0` |
 
-`-autotest_cmd` copies the rest of `Core.Params`. Put it last. `-autotest_post_cmd <cmd>` runs one console command on the level when warmup ends (for example `set_weather default_rain`); place it before `-autotest_cmd`. Autotest does not force windowed mode or suppress error dialogs; configure those separately if needed.
+`-autotest_cmd` copies the rest of `Core.Params`. Put it last. Leading and trailing whitespace is trimmed, then one matching pair of double quotes around the complete command is removed before execution, including commands with arguments. `-autotest_post_cmd <cmd>` runs one console command on the level when warmup ends (for example `set_weather default_rain`); place it before `-autotest_cmd`. Autotest does not force windowed mode or suppress error dialogs; configure those separately if needed.
+
+`load <name>` is valid only while an ALife game is already running. From the main menu use `start server(<name>/single/alife/load)` to load a save directly. `load_last_save <name>` only selects the save; call `load_last_save` without arguments afterwards to load it.
 
 CSV columns: `frame,calc_ms,dump_ms,total_ms,calls,verts,polys,static_dips,hash`.
 

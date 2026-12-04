@@ -99,9 +99,13 @@ namespace ImUtils::Viewer
 		if (NeedsReplace)
 		{
 			IWriter* replacement = FS.w_open(FilePath);
-			if (replacement == nullptr)
+			if (replacement == nullptr || !replacement->valid())
+			{
+				FS.w_close(replacement);
 				return false;
+			}
 			FS.w_close(replacement);
+			FS.file_update(FilePath);
 			NeedsReplace = false;
 		}
 		IWriter* writer = FS.w_open_append(FilePath);
@@ -122,6 +126,10 @@ namespace ImUtils::Viewer
 		if (state.size() != 0)
 			writer->w(const_cast<CMemoryWriter&>(state).pointer(), state.size());
 		FS.w_close(writer);
+		if (NextId == 0)
+		{
+			FS.file_update(FilePath);
+		}
 		NextId = entry.Id + 1;
 		Cursor = NextId;
 		NextAvailable = false;

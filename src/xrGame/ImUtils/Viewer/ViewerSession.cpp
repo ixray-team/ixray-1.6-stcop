@@ -411,6 +411,7 @@ namespace ViewerSessionDetail
 		return true;
 	}
 
+#ifdef _WIN32
 	// Logs then re-raises so the engine crash handler writes a full dump.
 	LONG LogViewerTickCrash(EXCEPTION_POINTERS* ep)
 	{
@@ -420,6 +421,7 @@ namespace ViewerSessionDetail
 		SandboxLogStackTrace(ep);
 		return EXCEPTION_CONTINUE_SEARCH;
 	}
+#endif
 
 	// Finds the ClientID of the (single) in-proc client of the local server.
 	struct SFirstClientFinder
@@ -480,40 +482,9 @@ namespace ViewerSessionDetail
 		return "$memory$viewer_ground";
 	}
 
-	// First-chance logger: sees fatal SEH exceptions on EVERY thread (including
-	// ones without an SEH frame and before the engine's own crash handler,
-	// whose minidump writer is unreliable). Logs code/address/module + stack.
-	LONG CALLBACK FirstChanceCrashLog(EXCEPTION_POINTERS* ep)
-	{
-		const DWORD code = ep->ExceptionRecord->ExceptionCode;
-		switch (code)
-		{
-		case 0xC0000005: // access violation
-		case 0xC00000FD: // stack overflow
-		case 0xC0000374: // heap corruption
-		case 0xC0000409: // fastfail
-		case 0xC000001D: // illegal instruction
-		case 0xC0000006: // in-page error (paging I/O failed; often commit exhaustion)
-		case 0xC000007F: // disk full / paging file too small (terminates with exit 127)
-			break;
-		default:
-			return EXCEPTION_CONTINUE_SEARCH;
-		}
-		Msg("! [veh] first-chance fatal: code 0x%08lX at %p (tid %lu) (xrGame %p, xrEngineCore %p, xrPhysics %p, xrScripts %p)",
-			code, ep->ExceptionRecord->ExceptionAddress, GetCurrentThreadId(),
-			GetModuleHandleA("xrGame.dll"), GetModuleHandleA("xrEngineCore.dll"), GetModuleHandleA("xrPhysics.dll"), GetModuleHandleA("xrScripts.dll"));
-		SandboxLogStackTrace(ep);
-		return EXCEPTION_CONTINUE_SEARCH;
-	}
-
 	CViewerSessionManager* Manager = nullptr;
 	xr_unique_ptr<CViewerSessionManager> ManagerOwner;
 	bool AutorunProbed = false;
-}
-
-void RegisterViewerCrashLogger()
-{
-	AddVectoredExceptionHandler(1, &ViewerSessionDetail::FirstChanceCrashLog);
 }
 
 void SetViewerSessionManager(CViewerSessionManager& manager)
@@ -850,6 +821,7 @@ void CViewerSessionTicker::OnFrame()
 	CViewerSession* session = ViewerSession();
 	if (session == nullptr)
 	{
+#if defined(IXRAY_UNIT_TEST)
 		// Autorun bootstrap: if $app_data_root$/viewer_autorun.ltx exists, it
 		// drives a session (autotest/CI path). Probed once; console commands
 		// (sandbox_start) construct the session the same way.
@@ -861,6 +833,7 @@ void CViewerSessionTicker::OnFrame()
 			if (FS.exist(autorunPath))
 				session = &EnsureViewerSession();
 		}
+#endif
 		if (session == nullptr)
 			return;
 	}
@@ -1709,6 +1682,7 @@ bool CViewerSession::SetPatrolPathsNow(bool enabled)
 
 void CViewerSession::VerifyPatrolPathsNow(bool expectedLoaded)
 {
+#if defined(IXRAY_UNIT_TEST)
 	CLevelSlotGuard guard(this, SessionLevel, ViewerState.Primary);
 	if (!IsActive())
 	{
@@ -1727,6 +1701,7 @@ void CViewerSession::VerifyPatrolPathsNow(bool expectedLoaded)
 	const bool passed = loaded == expectedLoaded && (expectedLoaded || paths.empty());
 	Msg("* viewer_test_patrol: expected=%s state=%s paths=%u points=%u -> %s", expectedLoaded ? "loaded" : "unloaded",
 		LevelResourceStateName(state).data(), u32(paths.size()), points, passed ? "PASS" : "FAIL");
+#endif
 }
 
 bool CViewerSession::SetWireframeNow(u32 mode, u16 objectId)
@@ -1801,6 +1776,7 @@ bool CViewerSession::SetWeatherCycleNow(const char* name)
 
 void CViewerSession::Tick()
 {
+#ifdef _WIN32
 	__try
 	{
 		TickInternal();
@@ -1808,6 +1784,9 @@ void CViewerSession::Tick()
 	__except (ViewerSessionDetail::LogViewerTickCrash(GetExceptionInformation()))
 	{
 	}
+#else
+	TickInternal();
+#endif
 }
 
 void CViewerSession::RunAutorunOnce()
@@ -1891,11 +1870,13 @@ void CViewerSession::TickInternal()
 	TickDeltaSeconds = std::min(float(now - PreviousTickMs) * 0.001f, 0.1f);
 	PreviousTickMs = now;
 
+#if defined(IXRAY_UNIT_TEST)
 	if (AutorunOwner)
 	{
 		RunAutorunOnce();
 		PumpDeferredCmds();
 	}
+#endif
 
 	Requests.Drain([this](const SViewerRequest& request)
 	{
@@ -1909,6 +1890,7 @@ void CViewerSession::TickInternal()
 	UiProbeTick();
 	TickLifecycleTest();
 	TickPatrolSoakTest();
+	TickSimulationStressTest();
 
 	CLevelSlotGuard slotGuard(this, SessionLevel, ViewerState.Primary);
 	ViewerSessionDetail::CFrameTimeScope frameTime(!ViewerState.Primary, TickDeltaSeconds);
@@ -2089,6 +2071,7 @@ void CViewerSession::TickInternal()
 	RefreshStateSnapshot();
 }
 
+#if defined(IXRAY_UNIT_TEST)
 void CViewerSession::BeginActorMovementTest(bool backwards)
 {
 	ActorMovementSucceeded = false;
@@ -2173,6 +2156,10 @@ void CViewerSession::UpdateActorMovementTest()
 		distance, heightDifference, int(SessionActor->active_cam()), stockCameraBound ? "bound" : "NOT bound", collisionReady ? "ready" : "missing", passed ? "PASS" : "FAIL");
 	ActorMovementTimeLeft = -1.f;
 }
+#else
+void CViewerSession::BeginActorMovementTest(bool) {}
+void CViewerSession::UpdateActorMovementTest() {}
+#endif
 
 void CViewerSession::UpdateGameInput()
 {
@@ -2497,14 +2484,18 @@ bool CViewerSession::VerifyHudNow()
 	const bool armed = SessionActor->inventory().ActiveItem() != nullptr;
 	const bool weaponReady = !Preset.ArmActor || (hasWeapon && armed);
 	const bool scriptActorReady = ScriptBinding::HasActor() && (SessionLevel->GetLevelDesc().RemoteTransport || SessionLevel->HasLevelResource(ELevelResource::LevelScripts));
-	luabind::functor<bool> achievement;
-	const bool achievementReady = scriptActorReady && ai().script_engine().functor("xr_statistic.wealthy_functor", achievement);
-	if (achievementReady)
+	const bool hasWealthyAchievement = pSettings->section_exist("achievements") && pSettings->line_exist("achievements", "wealthy");
+	bool achievementReady = true;
+	if (hasWealthyAchievement)
 	{
-		achievement();
+		luabind::functor<bool> achievement;
+		achievementReady = scriptActorReady && ai().script_engine().functor("xr_statistic.wealthy_functor", achievement);
+		if (achievementReady)
+			achievement();
 	}
 	const bool passed = hudReady && hasInventory && weaponReady && scriptActorReady && achievementReady;
-	Msg("* viewer_test_hud: hud=%d inventory=%d weapon=%d armed=%d script-actor=%d achievements=%d game-ui=%p -> %s", int(hudReady), int(hasInventory), int(hasWeapon), int(armed), int(scriptActorReady), int(achievementReady), gameUI, passed ? "PASS" : "FAIL");
+	Msg("* viewer_test_hud: hud=%d inventory=%d weapon=%d armed=%d script-actor=%d achievements=%d game-ui=%p -> %s", int(hudReady), int(hasInventory), int(hasWeapon), int(armed), int(scriptActorReady),
+		hasWealthyAchievement ? int(achievementReady) : -1, gameUI, passed ? "PASS" : "FAIL");
 	if (!passed)
 	{
 		return false;
@@ -2599,6 +2590,7 @@ void CViewerSession::UpdateArmActor()
 	}
 }
 
+#if defined(IXRAY_UNIT_TEST)
 void CViewerSession::RunSpawnTestNow()
 {
 	CLevel* level = GetLevel();
@@ -2652,6 +2644,9 @@ void CViewerSession::RunSpawnTestNow()
 				spawned >= 3 && itemReady && monsterReady && npcReady ? "PASS" : "FAIL");
 		});
 }
+#else
+void CViewerSession::RunSpawnTestNow() {}
+#endif
 
 void CViewerSession::ReleaseRuntimeTerrainScene()
 {

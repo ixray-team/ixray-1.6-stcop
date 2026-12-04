@@ -31,6 +31,28 @@ protected:
 			bool	synchronize_location	(CSE_ALifeDynamicObject	*object);
 
 public:
+#if defined(IXRAY_UNIT_TEST)
+	struct SSwitchStats
+	{
+		struct SSnapshot
+		{
+			u64 Online;
+			u64 Offline;
+			u64 Candidates;
+		};
+		std::atomic<u64> Online{ 0 };
+		std::atomic<u64> Offline{ 0 };
+		std::atomic<u64> Candidates{ 0 };
+
+		SSnapshot Snapshot() const
+		{
+			return { Online.load(std::memory_order_relaxed), Offline.load(std::memory_order_relaxed), Candidates.load(std::memory_order_relaxed) };
+		}
+	};
+	SSwitchStats SwitchStats;
+#endif
+
+public:
 			void	try_switch_online		(CSE_ALifeDynamicObject	*object);
 			void	try_switch_offline		(CSE_ALifeDynamicObject	*object);
 			void	switch_online			(CSE_ALifeDynamicObject	*object);

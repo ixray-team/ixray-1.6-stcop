@@ -7,4 +7,5 @@ namespace Autotest
 	ENGINE_API void	FrameEnd();
 	ENGINE_API int	Verdict();
 	ENGINE_API void	Complete(bool passed);
+	ENGINE_API void	NormalizeCommand(char* command);
 }

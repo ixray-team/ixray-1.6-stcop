@@ -437,6 +437,10 @@ public:
 
 	virtual float detail_trample_draw_radius() const { return 60.f; }
 
+#if defined(IXRAY_UNIT_TEST)
+	virtual bool ValidateSamplerStatesForTest() { return false; }
+#endif
+
 	// Constructor/destructor
 	virtual ~IRender_interface() = default;
 protected:

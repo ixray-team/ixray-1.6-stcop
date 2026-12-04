@@ -645,6 +645,20 @@ namespace ViewerWindowDetail
 		}
 	};
 
+	class CCC_SimulationStressTest : public IConsole_Command
+	{
+	public:
+		CCC_SimulationStressTest(const char* N) : IConsole_Command(N) {}
+		void Execute(const char* args) override
+		{
+			EnsureViewerSession().StartSimulationStressTest(args);
+		}
+		void Info(TInfo& info) override
+		{
+			xr_strcpy(info, sizeof(info), "<marathon|endurance> [days] [factor] [resume] - accelerated or real-time ALife/Lua stress with checkpoints");
+		}
+	};
+
 	class CCC_ViewerInspector : public IConsole_Command
 	{
 	public:
@@ -1596,17 +1610,24 @@ void RegisterViewerConsoleCommand()
 	CMD1(CCC_ViewerSpawn, "viewer_spawn");
 	CMD1(CCC_ViewerSpawnActor, "viewer_spawn_actor");
 	CMD1(CCC_ViewerHud, "viewer_hud");
+#if defined(IXRAY_UNIT_TEST)
 	CMD1(CCC_ViewerTestHud, "viewer_test_hud");
+#endif
 	CMD1(CCC_ViewerInventory, "viewer_inventory");
 	CMD1(CCC_ViewerViewportSize, "viewer_viewport_size");
 	CMD1(CCC_ViewerWindowSize, "viewer_window_size");
+#if defined(IXRAY_UNIT_TEST)
 	CMD1(CCC_ViewerTestSpawns, "viewer_test_spawns");
 	CMD1(CCC_ViewerTestActor, "viewer_test_actor");
 	CMD1(CCC_ViewerTestPatrol, "viewer_test_patrol");
+#endif
 	CMD1(CCC_ViewerPrimaryContinue, "viewer_primary_continue");
+#if defined(IXRAY_UNIT_TEST)
 	CMD1(CCC_ViewerPrimaryTest, "viewer_primary_test");
 	CMD1(CCC_ViewerLifecycleTest, "viewer_lifecycle_test");
 	CMD1(CCC_ViewerPatrolSoakTest, "viewer_patrol_soak_test");
+	CMD1(CCC_SimulationStressTest, "simulation_stress_test");
+#endif
 	CMD1(CCC_ViewerInspector, "viewer_inspector");
 	CMD1(CCC_ViewerWireframe, "viewer_wireframe");
 	CMD1(CCC_ViewerPause, "viewer_pause");
@@ -1620,7 +1641,9 @@ void RegisterViewerConsoleCommand()
 	CMD1(CCC_ViewerDumpTargets, "viewer_dumptargets");
 	CMD1(CCC_ViewerGroundDump, "viewer_ground_dump");
 	CMD1(CCC_ViewerResource, "viewer_resource");
+#if defined(IXRAY_UNIT_TEST)
 	CMD1(CCC_ViewerResourceTest, "viewer_resource_test");
+#endif
 	CMD1(CCC_ViewerRenderPass, "viewer_render_pass");
 	CMD1(CCC_ViewerWeather, "viewer_weather");
 	CMD1(CCC_SandboxStart, "sandbox_start");
@@ -1635,7 +1658,6 @@ void RegisterViewerConsoleCommand()
 	for (const SEditorWindowBinding& binding : EditorWindows)
 		EditorWindowVisible(binding.Kind) = false;
 	RegisterViewerCvars();
-	RegisterViewerCrashLogger();
 
 	// The pump exists from init but never constructs the session by itself:
 	// the session appears on the first window open / console command / autorun.

@@ -58,6 +58,9 @@ CScriptThread::CScriptThread(CScriptEngine& engine, const char* caNamespaceName,
 
 #ifdef DEBUG
 		lua_sethook(lua(), CScriptEngine::lua_hook_call, LUA_MASKLINE | LUA_MASKCALL | LUA_MASKRET, 0);
+#elif defined(IXRAY_UNIT_TEST)
+		if (Owner->ScriptCoverage.Capture)
+			lua_sethook(lua(), CScriptEngine::lua_hook_call, LUA_MASKCALL, 0);
 #endif
 
 		if (!do_string)

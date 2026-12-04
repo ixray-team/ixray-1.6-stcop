@@ -121,6 +121,8 @@ public :
 		return value->test(mask);
 	}
 
+	bool HasValue() const { return value != nullptr; }
+
 	void SetValue(u64 mask, bool state)
 	{
 		value->set(mask, state);
@@ -196,6 +198,8 @@ public :
 		return value->test(mask);
 	}
 
+	bool HasValue() const { return value != nullptr; }
+
 	void SetValue(u32 mask, bool state)
 	{
 		value->set(mask, state);
@@ -266,6 +270,7 @@ public		:
 	}
 
 	bool GetValue() const { return value->test(mask); }
+	bool HasValue() const { return value != nullptr; }
 
 	void SetValue(u16 mask, bool state)
 	{

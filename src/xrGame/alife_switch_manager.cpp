@@ -141,6 +141,9 @@ void CALifeSwitchManager::remove_online(CSE_ALifeDynamicObject *object, bool upd
 void CALifeSwitchManager::switch_online(CSE_ALifeDynamicObject *object)
 {
 	PROF_EVENT("ALife/switch_online");
+#if defined(IXRAY_UNIT_TEST)
+	SwitchStats.Online.fetch_add(1, std::memory_order_relaxed);
+#endif
 #ifdef DEBUG
 	Msg("[LSS][%d] Going online [%d][%s][%d] ([%f][%f][%f] : [%f][%f][%f]), on '%s'",Device.dwFrame,Device.dwTimeGlobal,object->name_replace(), object->ID,VPUSH(graph().actor()->o_Position),VPUSH(object->o_Position), "*SERVER*");
 #endif
@@ -150,6 +153,9 @@ void CALifeSwitchManager::switch_online(CSE_ALifeDynamicObject *object)
 void CALifeSwitchManager::switch_offline(CSE_ALifeDynamicObject *object)
 {
 	PROF_EVENT("ALife/switch_offline");
+#if defined(IXRAY_UNIT_TEST)
+	SwitchStats.Offline.fetch_add(1, std::memory_order_relaxed);
+#endif
 #ifdef DEBUG
 		Msg("[LSS][%d] Going offline [%d][%s][%d] ([%f][%f][%f] : [%f][%f][%f]), on '%s'",Device.dwFrame,Device.dwTimeGlobal,object->name_replace(), object->ID,VPUSH(graph().actor()->o_Position),VPUSH(object->o_Position), "*SERVER*");
 #endif

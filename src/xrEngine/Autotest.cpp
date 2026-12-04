@@ -197,6 +197,25 @@ namespace Autotest
 		return Core.ParamsData.test(ECoreParams::autotest);
 	}
 
+	void NormalizeCommand(char* command)
+	{
+		if (command == nullptr)
+			return;
+		char* begin = command;
+		while (*begin == ' ' || *begin == '\t' || *begin == '\r' || *begin == '\n')
+			++begin;
+		size_t length = xr_strlen(begin);
+		while (length != 0 && (begin[length - 1] == ' ' || begin[length - 1] == '\t' || begin[length - 1] == '\r' || begin[length - 1] == '\n'))
+			begin[--length] = 0;
+		if (length >= 2 && begin[0] == '"' && begin[length - 1] == '"')
+		{
+			begin[length - 1] = 0;
+			++begin;
+		}
+		if (begin != command)
+			memmove(command, begin, xr_strlen(begin) + 1);
+	}
+
 	void FrameBegin()
 	{
 		// FrameEnd runs inside Device.End(), before the game thread of that frame is waited for.
@@ -235,6 +254,9 @@ namespace Autotest
 
 			if (char* tail = strstr(s_post_cmd, " -autotest"))
 				*tail = 0;
+
+			NormalizeCommand(s_cmd);
+			NormalizeCommand(s_post_cmd);
 
 			ignore_error_window = true;
 
@@ -276,6 +298,7 @@ namespace Autotest
 					++p;
 
 				Msg("~ [autotest] %s", p);
+				xrLogger::FlushLog();
 				Console->Execute(p);
 
 				p = sep ? sep + 1 : p + xr_strlen(p);

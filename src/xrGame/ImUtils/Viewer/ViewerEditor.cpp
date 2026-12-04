@@ -218,7 +218,11 @@ namespace ImUtils::Viewer
 			return ApplyMemory(session);
 		}
 		case EViewerEditorCommand::TestHistory:
+#if defined(IXRAY_UNIT_TEST)
 			return TestHistory(session);
+#else
+			return false;
+#endif
 		default:
 			return EditorRequest(session, command, argument, value);
 		}
@@ -263,6 +267,7 @@ namespace ImUtils::Viewer
 		}
 	}
 
+#if defined(IXRAY_UNIT_TEST)
 	bool CViewerEditor::TestHistory(CViewerSession& session)
 	{
 		if (!HasPersistentState() || !session.IsActive())
@@ -323,4 +328,5 @@ namespace ImUtils::Viewer
 		Msg("* %s: 25 records, undo %u, redo %u, reopen cursor %llu -> %s", Name(), undone, redone, (unsigned long long)cursor, passed ? "PASS" : "FAIL");
 		return passed;
 	}
+#endif
 }

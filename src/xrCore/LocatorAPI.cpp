@@ -361,7 +361,7 @@ void CLocatorAPI::LoadArchive(archive& A, const char* entrypoint)
 	{
 		Msg("~ Found archive without ini header: %s", A.path.c_str());
 
-		if (!strstr(A.path.c_str(), ".xdb"))
+		if (!strstr(A.path.c_str(), ".xdb") && !strstr(A.path.c_str(), ".pack_#"))
 		{
 			Msg("Assuming that [%s] is encrypted SoC archive", A.path.c_str());
 			shouldDecrypt = true;
@@ -577,7 +577,7 @@ void CLocatorAPI::ProcessOne(const char* path, system_file* F)
 	}
 	else 
 	{
-		if (strext(N) && (0 == strncmp(strext(N), ".db", 3) || 0 == strncmp(strext(N), ".xdb", 4)))
+		if (strext(N) && (0 == strncmp(strext(N), ".db", 3) || 0 == strncmp(strext(N), ".xdb", 4) || 0 == strncmp(strext(N), ".pack_#", 7)))
 		{
 			IsArchivePhase = true;
 			ProcessArchive(N);
@@ -726,7 +726,7 @@ bool CLocatorAPI::Recurse(const char* path)
 			}
 			else
 			{
-				if (strext(N) && (0 == strncmp(strext(N), ".db", 3) || 0 == strncmp(strext(N), ".xdb", 4)))
+				if (strext(N) && (0 == strncmp(strext(N), ".db", 3) || 0 == strncmp(strext(N), ".xdb", 4) || 0 == strncmp(strext(N), ".pack_#", 7)))
 				{
 					// Archive entries are gamedata paths: they must skip the addon remap
 					mount_archive(N);
@@ -1595,6 +1595,11 @@ bool CLocatorAPI::check_for_file	(const char* path, const char* _fname, string_p
 	// Search entry
 	file desc_f;
 	desc_f.name	= fname;
+#ifdef IXR_WINDOWS
+	xr_string normalizedPath = fname;
+	std::replace(normalizedPath.begin(), normalizedPath.end(), '/', '\\');
+	desc_f.name = normalizedPath.data();
+#endif
 
 	xrSRWLockGuard g(m_files_lock, true);
 	files_it I = m_files.find(desc_f);

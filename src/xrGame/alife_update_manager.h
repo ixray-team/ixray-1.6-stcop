@@ -30,6 +30,28 @@ protected:
 	bool				m_changing_level;
 
 public:
+#if defined(IXRAY_UNIT_TEST)
+	struct SUpdateStats
+	{
+		struct SSnapshot
+		{
+			u64 UpdateCalls;
+			u64 SwitchPasses;
+			u64 ScheduledPasses;
+		};
+		std::atomic<u64> UpdateCalls{ 0 };
+		std::atomic<u64> SwitchPasses{ 0 };
+		std::atomic<u64> ScheduledPasses{ 0 };
+
+		SSnapshot Snapshot() const
+		{
+			return { UpdateCalls.load(std::memory_order_relaxed), SwitchPasses.load(std::memory_order_relaxed), ScheduledPasses.load(std::memory_order_relaxed) };
+		}
+	};
+	SUpdateStats UpdateStats;
+#endif
+
+public:
 			void 	update				();
 
 protected:

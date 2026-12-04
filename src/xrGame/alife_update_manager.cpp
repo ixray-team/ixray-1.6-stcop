@@ -49,6 +49,9 @@ public:
 
 	IC	void	operator()		(CALifeLevelRegistry::_iterator &i, u64 cycle_count) const
 	{
+#if defined(IXRAY_UNIT_TEST)
+		m_switch_manager->SwitchStats.Candidates.fetch_add(1, std::memory_order_relaxed);
+#endif
 		m_switch_manager->switch_object((*i).second);
 	}
 };
@@ -91,6 +94,9 @@ float CALifeUpdateManager::shedule_Scale	()
 void CALifeUpdateManager::update_switch()
 {
 	init_ef_storage();
+#if defined(IXRAY_UNIT_TEST)
+	UpdateStats.SwitchPasses.fetch_add(1, std::memory_order_relaxed);
+#endif
 
 	PROF_EVENT("ALife/switch");
 	graph().level().update(CSwitchPredicate(this), Device.dwPrecacheFrame > 0);
@@ -100,6 +106,9 @@ void CALifeUpdateManager::update_scheduled(bool init_ef)
 {
 	if (init_ef)
 		init_ef_storage();
+#if defined(IXRAY_UNIT_TEST)
+	UpdateStats.ScheduledPasses.fetch_add(1, std::memory_order_relaxed);
+#endif
 
 	PROF_EVENT("ALife/scheduled");
 	scheduled().update();
@@ -108,6 +117,9 @@ void CALifeUpdateManager::update_scheduled(bool init_ef)
 void CALifeUpdateManager::update()
 {
 	PROF_EVENT("AI: A-Life Update");
+#if defined(IXRAY_UNIT_TEST)
+	UpdateStats.UpdateCalls.fetch_add(1, std::memory_order_relaxed);
+#endif
 	update_switch();
 	update_scheduled(false);
 }

@@ -38,6 +38,11 @@ CALifeMonsterPatrolPathManager::CALifeMonsterPatrolPathManager	(object_type *obj
 void CALifeMonsterPatrolPathManager::path						(const shared_str &path_name)
 {
 	m_path = ai().patrol_paths().shared_path(path_name, true);
+	if (m_path == nullptr)
+	{
+		m_actual = true;
+		m_completed = true;
+	}
 }
 
 void CALifeMonsterPatrolPathManager::path(const CPatrolPath* path)
@@ -99,20 +104,28 @@ const Fvector &CALifeMonsterPatrolPathManager::target_position	() const
 void CALifeMonsterPatrolPathManager::select_nearest			()
 {
 	m_current_vertex_index				= u32(-1);
-	Fvector								global_position = ai().game_graph().vertex(object().get_object().m_tGraphID)->game_point();
+	if (ai().get_game_graph() == nullptr)
+		return;
+	const auto& graph = ai().game_graph();
+	const auto* objectVertex = graph.vertex(object().get_object().m_tGraphID);
+	if (objectVertex == nullptr)
+		return;
+	Fvector								global_position = objectVertex->game_point();
 	float								best_distance = flt_max;
 	CPatrolPath::const_vertex_iterator	I = path().vertices().begin();
 	CPatrolPath::const_vertex_iterator	E = path().vertices().end();
 	for ( ; I != E; ++I) {
+		if ((*I).second == nullptr)
+			continue;
+		const auto* pathVertex = graph.vertex((*I).second->data().game_vertex_id());
+		if (pathVertex == nullptr)
+			continue;
 		if ((*I).second->data().game_vertex_id() == object().get_object().m_tGraphID) {
 			m_current_vertex_index		= (*I).second->vertex_id();
 			break;
 		}
 
-		float							distance = 
-			global_position.distance_to(
-				ai().game_graph().vertex((*I).second->data().game_vertex_id())->game_point()
-			);
+		float							distance = global_position.distance_to(pathVertex->game_point());
 
 		if (distance >= best_distance)
 			continue;
@@ -120,8 +133,6 @@ void CALifeMonsterPatrolPathManager::select_nearest			()
 		best_distance					= distance;
 		m_current_vertex_index			= (*I).second->vertex_id();
 	}
-
-	VERIFY								(m_current_vertex_index < path().vertices().size());
 }
 
 void CALifeMonsterPatrolPathManager::actualize				()
@@ -153,7 +164,11 @@ void CALifeMonsterPatrolPathManager::actualize				()
 		default	: NODEFAULT;
 	};
 
-	VERIFY								(path().vertices().size() > m_current_vertex_index);
+	if (m_current_vertex_index >= path().vertices().size() || path().vertex(m_current_vertex_index) == nullptr)
+	{
+		Msg("! CALifeMonsterPatrolPathManager: start vertex %u is unavailable in a path with %u vertices; navigation stopped", m_current_vertex_index, static_cast<u32>(path().vertices().size()));
+		m_completed = true;
+	}
 }
 
 bool CALifeMonsterPatrolPathManager::location_reached			() const
@@ -188,22 +203,27 @@ void CALifeMonsterPatrolPathManager::navigate					()
 			case PatrolPathManager::ePatrolRouteTypeStop : {
 				VERIFY					(!m_completed);
 				m_completed				= true;
-				break;
+				return;
 			};
 			case PatrolPathManager::ePatrolRouteTypeContinue : {
 				if (vertex.edges().empty()) {
 					VERIFY				(!m_completed);
 					m_completed			= true;
-					break;
+					return;
 				}
 
-				VERIFY					(vertex.edges().size() == 1);
-				VERIFY					(vertex.edges().front().vertex_id() == m_previous_vertex_index);
+				if (vertex.edges().size() != 1 || vertex.edges().front().vertex_id() != m_previous_vertex_index)
+				{
+					Msg("! CALifeMonsterPatrolPathManager: vertex %u has no outgoing patrol edge; navigation stopped", m_current_vertex_index);
+					m_completed = true;
+					return;
+				}
 				std::swap				(m_current_vertex_index,m_previous_vertex_index);
-				break;
+				return;
 			};
 			default : NODEFAULT;
 		};
+		return;
 	}
 
 	u32									chosen = use_randomness() ? object().get_object().randI(branching_factor) : 0;
@@ -217,7 +237,7 @@ void CALifeMonsterPatrolPathManager::navigate					()
 
 		++branch;
 	}
-	
+
 	VERIFY								(I != E);
 	m_previous_vertex_index				= m_current_vertex_index;
 	m_current_vertex_index				= (*I).vertex_id();
@@ -225,8 +245,12 @@ void CALifeMonsterPatrolPathManager::navigate					()
 
 void CALifeMonsterPatrolPathManager::update					()
 {
-	if (!m_path)
+	if (!m_path || m_path->vertices().empty())
+	{
+		m_actual = true;
+		m_completed = true;
 		return;
+	}
 
 	if (completed())
 		return;
@@ -234,8 +258,8 @@ void CALifeMonsterPatrolPathManager::update					()
 	if (!actual())
 		actualize						();
 
-	if (!location_reached())
+	if (completed() || !location_reached())
 		return;
-	
+
 	navigate							();
 }

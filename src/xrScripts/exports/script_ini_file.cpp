@@ -18,13 +18,33 @@ CScriptIniFile::CScriptIniFile(IReader *F, const char* path) :
 }
 
 CScriptIniFile::CScriptIniFile(const char* szFileName, bool ReadOnly, bool bLoadAtStart, bool SaveAtEnd, const char* path) :
-	inherited(path ? path : update(szFileName), ReadOnly, bLoadAtStart, SaveAtEnd)
+	inherited(szFileName, ReadOnly, false, SaveAtEnd)
 {
+	if (szFileName == nullptr && path == nullptr)
+	{
+		return;
+	}
+	ScriptPath = path != nullptr ? shared_str(path) : update(szFileName);
+	xr_strcpy(inherited::m_file_name, ScriptPath.c_str() != nullptr ? ScriptPath.c_str() : "");
+	if (bLoadAtStart && ScriptPath)
+	{
+		inherited::Reload();
+	}
 }
 
 CScriptIniFile::CScriptIniFile(bool read, const char* filepath, const char* game_path, bool loadOnStart)
-    : inherited(update_custom_path(game_path, filepath), read, loadOnStart)
+    : inherited(filepath, read, false)
 {
+	if (filepath == nullptr)
+	{
+		return;
+	}
+	ScriptPath = update_custom_path(game_path, filepath);
+	xr_strcpy(inherited::m_file_name, ScriptPath.c_str() != nullptr ? ScriptPath.c_str() : "");
+	if (loadOnStart && ScriptPath)
+	{
+		inherited::Reload();
+	}
 }
 
 CScriptIniFile::~CScriptIniFile		()
@@ -35,7 +55,8 @@ const char*	CScriptIniFile::update		(const char* file_name)
 {
 	string_path			S1;
 	FS.update_path		(S1,_game_config_,file_name);
-	return				(*shared_str(S1));
+	ScriptPath = S1;
+	return				ScriptPath.c_str();
 }
 
 bool CScriptIniFile::line_exist		(const char* S, const char* L)
@@ -263,5 +284,6 @@ const char* CScriptIniFile::update_custom_path(const char* path, const char* fil
 {
     string_path S1 = {};
     FS.update_path(S1, path, file_name);
-    return (*shared_str(S1));
+    ScriptPath = S1;
+    return ScriptPath.c_str();
 }

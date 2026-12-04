@@ -88,6 +88,9 @@ struct CompilersMode
 	bool AI_AutoRegisterLevels = false;
 	// Index in SpawnWrite::Targets used to write all.spawn.
 	u32 AI_SpawnTarget = 0;
+#if defined(IXRAY_UNIT_TEST)
+	bool AI_SpawnOutputToAppdata = false;
+#endif
 
 	bool AI_BuildLevel = false;
 	bool AI_PureCovers = false;

@@ -1,4 +1,5 @@
 #include "StdAfx.h"
+#if defined(IXRAY_UNIT_TEST)
 #include "ViewerSession.h"
 #include "../../Level.h"
 
@@ -55,3 +56,12 @@ int ImUtils::Viewer::CViewerSession::RunResourceMatrixNow()
 	Msg("* viewer_resource_matrix: every resource load/unload path -> %s", passed ? "PASS" : "FAIL");
 	return passed ? 1 : 2;
 }
+#else
+#include "StdAfx.h"
+#include "ViewerSession.h"
+
+int ImUtils::Viewer::CViewerSession::RunResourceMatrixNow()
+{
+	return 2;
+}
+#endif

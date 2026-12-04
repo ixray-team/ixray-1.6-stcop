@@ -4,6 +4,8 @@
 
 
 #include "ICollideValidator.h"
+#include "ODE/PHObject.h"
+#include <atomic>
 typedef u32	CLClassBits;
 typedef u32 CLBits;
 class CPHObject;
@@ -101,11 +103,14 @@ private:
 		return ((cb1&cb2)&NonTypeFlags.flags);
 	}
 
-static		CGID					freeGroupID																			;
+static		std::atomic<CGID>		freeGroupID																			;
 static		_flags<CLClassBits>		ClassFlags;
 static		_flags<CLClassBits>		ClassNCFlags;
 static		_flags<CLClassBits>		NonTypeFlags;
 };
 
+#if defined(IXRAY_UNIT_TEST)
+XRPHYSICS_API bool ValidateCollisionGroupsForTest();
+#endif
 
 #endif

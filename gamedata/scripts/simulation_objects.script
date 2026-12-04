@@ -98,9 +98,20 @@ function is_on_the_same_level(obj1, obj2)
     end)
 end
 
+function is_valid_squad_target(target)
+	return target ~= nil and
+		type(target.target_precondition) == "function" and
+		type(target.am_i_reached) == "function" and
+		type(target.on_reach_target) == "function" and
+		type(target.on_after_reach) == "function"
+end
+
 function evaluate_prior(target, squad)
 	return PROF_EVENT_CLOSURE("evaluate_prior", function()
         local prior = 0
+        if not is_valid_squad_target(target) then
+            return prior
+        end
         if not target:target_precondition(squad) or not is_on_the_same_level(target, squad) then
             return prior
         else

@@ -1231,6 +1231,11 @@ void CSE_ALifeCreatureAbstract::STATE_Write	(NET_Packet &tNetPacket)
 #endif // XRGAME_EXPORTS
 	SpawnWrite::ObjectIDs(tNetPacket, m_dynamic_out_restrictions);
 	SpawnWrite::ObjectIDs(tNetPacket, m_dynamic_in_restrictions);
+	if (g_Alive() && get_killer_id() != ALife::INVALID_OBJECT_ID)
+	{
+		Msg("! Discarding stale killer before saving living creature [%s][%u]: version=%u health=%.6f killer=%u", name_replace(), ID, m_wVersion, get_health(), get_killer_id());
+		set_killer_id(ALife::INVALID_OBJECT_ID);
+	}
 	SpawnWrite::ObjectID(tNetPacket, get_killer_id());
 	R_ASSERT(!(get_health() > 0.0f && get_killer_id() != ALife::INVALID_OBJECT_ID));
 	tNetPacket.w_u64			(m_game_death_time);
@@ -1266,6 +1271,11 @@ void CSE_ALifeCreatureAbstract::STATE_Read	(NET_Packet &tNetPacket, u16 size)
 		{
 			set_killer_id( tNetPacket.r_u32() );
 		}
+	}
+	if (g_Alive() && get_killer_id() != ALife::INVALID_OBJECT_ID)
+	{
+		Msg("! Discarding stale killer for living creature [%s][%u] while loading a legacy state", name_replace(), ID);
+		set_killer_id(ALife::INVALID_OBJECT_ID);
 	}
 
 	o_torso.pitch				= o_Angle.x;
@@ -1325,6 +1335,11 @@ void CSE_ALifeCreatureAbstract::STATE_Serialize(ISaveObject& Object)
 		}
 #endif
 		if (!Object.IsSave()) {
+			if (g_Alive() && get_killer_id() != ALife::INVALID_OBJECT_ID)
+			{
+				Msg("! Discarding stale killer for living creature [%s][%u] while loading a saved game", name_replace(), ID);
+				set_killer_id(ALife::INVALID_OBJECT_ID);
+			}
 			o_model = o_torso.yaw;
 			o_torso.pitch = o_Angle.x;
 			o_torso.yaw = o_Angle.y;
@@ -1393,6 +1408,17 @@ void CSE_ALifeCreatureAbstract::set_health	(float const health_value)
 void CSE_ALifeCreatureAbstract::set_killer_id	(ALife::_OBJECT_ID const killer_id)
 {
 	m_killer_id = killer_id;
+}
+
+bool CSE_ALifeCreatureAbstract::assign_killer_id(ALife::_OBJECT_ID const killer_id)
+{
+	if (killer_id != ALife::INVALID_OBJECT_ID && g_Alive())
+	{
+		Msg("! Rejecting killer assignment for living creature [%s][%u]: health=%.6f killer=%u", name_replace(), ID, get_health(), killer_id);
+		return false;
+	}
+	set_killer_id(killer_id);
+	return true;
 }
 
 ////////////////////////////////////////////////////////////////////////////

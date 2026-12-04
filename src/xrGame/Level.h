@@ -651,9 +651,11 @@ IC bool		OnClient()			{ return Level().IsClient();}
 IC bool		IsGameTypeSingle()	{ return (g_pGamePersistent->GameType() == eGameIDSingle);};
 bool IsGameTypeSingleCompatible();
 
+#ifdef _WIN32
 // Symbolizes and logs the exception stack at catch time (the engine-side
 // crash handler may run too late when the heap is damaged). Level_start.cpp.
 void SandboxLogStackTrace(EXCEPTION_POINTERS* ep);
+#endif
 
 //class  CPHWorld;
 //extern CPHWorld*				ph_world;

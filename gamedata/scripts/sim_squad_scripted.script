@@ -284,7 +284,10 @@ end
 
 function sim_squad_scripted:assigned_target_avaliable()
     local target_obj = self.assigned_target_id and alife():object(self.assigned_target_id)
-    if target_obj == nil then
+    if not simulation_objects.is_valid_squad_target(target_obj) then
+        if target_obj ~= nil then
+            printf("! Squad [%s] discarded target [%s] without the simulation target contract", tostring(self.id), tostring(target_obj.id))
+        end
         return false
     end
     -- В данном случае нужно проверять попьюлейшн минус один, т.к. я уже состою в смарте.

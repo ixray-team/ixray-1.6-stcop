@@ -19,6 +19,7 @@ namespace Sandbox
 	bool	BuildLevel(const STerrainParams& terrain, const char* folderName, const Flags32& resourceMask);
 	// Best-effort delete of the generated folder.
 	void	RemoveLevel(const char* folderName);
+	void	RegisterConsoleCommands();
 
 	// Writes level.ai (XRAI_LARGE_VERSION: hdrNODES + raw LevelGraph::CVertex
 	// array) for the regular node grid derived from the terrain params.

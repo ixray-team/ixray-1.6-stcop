@@ -1,4 +1,5 @@
 #include "StdAfx.h"
+#if defined(IXRAY_UNIT_TEST)
 #include "ViewerSession.h"
 #include "../../Actor.h"
 #include "../../Actor_Flags.h"
@@ -26,7 +27,7 @@
 
 namespace ViewerPatrolSoakDetail
 {
-	constexpr const char* SnorkPathName()
+	const char* SnorkPathName()
 	{
 		return "zat_b33_snork_jump_02_walk";
 	}
@@ -92,7 +93,8 @@ namespace ViewerPatrolSoakDetail
 		const u32 count = Level().Objects.o_count();
 		for (u32 index = 0; index < count; ++index)
 		{
-			CGameObject* gameObject = Level().Objects.o_get_by_iterator(index)->cast_game_object();
+			CObject* object = Level().Objects.o_get_by_iterator(index);
+			CGameObject* gameObject = object != nullptr ? object->cast_game_object() : nullptr;
 			CBaseMonster* monster = gameObject != nullptr ? gameObject->cast_base_monster() : nullptr;
 			if (monster == nullptr || smart_cast<CSnork*>(monster) == nullptr)
 				continue;
@@ -226,7 +228,7 @@ namespace ViewerPatrolSoakDetail
 void ImUtils::Viewer::CViewerSession::StartPatrolSoakTest(const char* args)
 {
 	int seconds = 15;
-	if (PatrolSoak.Active || Lifecycle.Active || (args != nullptr && args[0] != 0 && sscanf(args, "%d", &seconds) != 1))
+	if (SimulationStress.Active || PatrolSoak.Active || Lifecycle.Active || (args != nullptr && args[0] != 0 && sscanf(args, "%d", &seconds) != 1))
 	{
 		Msg("! viewer_patrol_soak_test [seconds_per_smart_terrain]");
 		return;
@@ -496,3 +498,4 @@ void ImUtils::Viewer::CViewerSession::TickPatrolSoakTest()
 		break;
 	}
 }
+#endif

@@ -494,7 +494,14 @@ function sim_board:get_squad_target(squad)
         TargetSelectionBuffers[#TargetSelectionBuffers + 1] = Buffer
     end
     --printf("end of List of available target for %s", squad.id)
-    return most_priority_task or (squad.smart_id and alife():object(squad.smart_id)) or squad
+    if most_priority_task ~= nil then
+        return most_priority_task
+    end
+    local fallback = squad.smart_id and alife():object(squad.smart_id)
+    if simulation_objects.is_valid_squad_target(fallback) then
+        return fallback
+    end
+    return squad
 end
 
 local targets_by_squad_id = {}

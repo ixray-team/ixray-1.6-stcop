@@ -12,6 +12,20 @@
 
 using namespace luabind;
 
+extern XRCORE_API xr_hash_map<xr_string, CInifile*>* cached_ini_map;
+
+CScriptIniFile* get_cached_ini(const char* name)
+{
+	if (name == nullptr || cached_ini_map == nullptr)
+		return nullptr;
+	auto iterator = cached_ini_map->find(name);
+	if (iterator != cached_ini_map->end())
+		return static_cast<CScriptIniFile*>(iterator->second);
+	CInifile*& file = (*cached_ini_map)[name];
+	file = new CScriptIniFile(name);
+	return static_cast<CScriptIniFile*>(file);
+}
+
 CScriptIniFile *get_system_ini()
 {
 	return	((CScriptIniFile*)pSettings);
@@ -160,6 +174,7 @@ void CScriptIniFile::script_register(lua_State *L)
 		def("is_cs",				&is_cs),
 		def("is_soc",				&is_soc),
 
+		def("get_cached_ini",		&get_cached_ini),
 		def("system_ini",			&get_system_ini),
 		def("external_ini",			&get_external_ini),
 		def("reload_system_ini",	&reload_system_ini),

@@ -190,8 +190,18 @@ int main(int argc, char* argv[])
 			string64				ltx_name = {};
 			sscanf					(p+5,"%63[^ ] ", ltx_name);
 
+			printf					("Processing LTX '%s'...\n", ltx_name);
+			if (IReader* configReader = FS.r_open(ltx_name))
+			{
+				printf					("LTX reader length: %d\n", configReader->length());
+				FS.r_close				(configReader);
+			}
+			else
+			{
+				printf					("LTX reader: not found\n");
+			}
 			CInifile ini			(ltx_name);
-			printf					("Processing LTX...\n");
+			printf					("LTX sections: %u, include-files: %d, include-folders: %d\n", ini.section_count(), ini.section_exist("include_files"), ini.section_exist("include_folders"));
 			C.ProcessLTX			(ini);
 		}else{
 			string64				header_name = {};

@@ -374,6 +374,11 @@ void xrCompressor::OpenPack(const char* tgt_folder, int num)
 
 void xrCompressor::SetPackHeaderName(const char* n)
 {
+	if (n == nullptr || *n == 0)
+	{
+		pPackHeader = nullptr;
+		return;
+	}
 	pPackHeader		= FS.r_open	(n);
 	R_ASSERT2		(pPackHeader, n);
 }
@@ -586,6 +591,7 @@ void xrCompressor::ProcessLTX(CInifile& ltx)
 		}	
 	}
 
+	Msg("LTX gather complete: %u file(s), %u folder(s)", u32(files_list->size()), u32(folders_list->size()));
 	PerformWork	();
 
 	// free

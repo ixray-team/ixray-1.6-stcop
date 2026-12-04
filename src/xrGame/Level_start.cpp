@@ -203,14 +203,32 @@ void CLevel::ConnectServer()
 {
 	PROF_EVENT("CLevel::ConnectServer");
 	GameDescriptionData game_descr;
-	if ((m_connect_server_err = Server->Connect(m_caServerOptions, game_descr, this)) != xrServer::ErrNoError)
+	try
 	{
+		m_connect_server_err = Server->Connect(m_caServerOptions, game_descr, this);
+	}
+	catch (const std::exception& error)
+	{
+		Msg("! Failed to connect server: %s", error.what());
+		xrLogger::FlushLog();
+		m_connect_server_err = xrServer::ErrConnect;
+	}
+	catch (...)
+	{
+		Msg("! Failed to connect server: unknown exception");
+		xrLogger::FlushLog();
+		m_connect_server_err = xrServer::ErrConnect;
+	}
+	if (m_connect_server_err != xrServer::ErrNoError)
+	{
+		extern void WaitLevelLoad();
+		WaitLevelLoad();
 		net_start_result_total = false;
-		Msg				("! Failed to start server.");
+		Msg("! Failed to start server.");
 		return;
 	}
-	Server->SLS_Default		();
-	map_data.m_name			= Server->level_name(m_caServerOptions);
+	Server->SLS_Default();
+	map_data.m_name = Server->level_name(m_caServerOptions);
 }
 
 void CLevel::FinishConnectServer()
@@ -238,15 +256,7 @@ bool CLevel::net_start2				()
 	{
 		if (LevelDesc.Parallel)
 		{
-			GameDescriptionData game_descr;
-			if ((m_connect_server_err = Server->Connect(m_caServerOptions, game_descr, this)) != xrServer::ErrNoError)
-			{
-				net_start_result_total = false;
-				Msg("! Failed to start server.");
-				return true;
-			}
-			Server->SLS_Default();
-			map_data.m_name = Server->level_name(m_caServerOptions);
+			ConnectServer();
 			return true;
 		}
 
@@ -506,6 +516,7 @@ void CLevel::InitializeClientGame	(NET_Packet& P)
 
 	R_ASSERT				(Load_GameSpecific_After ());
 }
+#ifdef _WIN32
 void SandboxLogStackTrace(EXCEPTION_POINTERS* ep)
 {
 	CONTEXT save = *ep->ContextRecord;
@@ -522,6 +533,7 @@ static LONG LogStageCrash(EXCEPTION_POINTERS* ep, u32 stageIndex, u32 stageCount
 	SandboxLogStackTrace(ep);
 	return EXCEPTION_EXECUTE_HANDLER;
 }
+#endif
 
 bool CLevel::PumpSandboxLoading()
 {
@@ -532,6 +544,7 @@ bool CLevel::PumpSandboxLoading()
 	xr_delegate<bool()>& stage = SandboxStages[SandboxStageIndex];
 	const u32 stageIndex = SandboxStageIndex;
 	Msg("* [sandbox] pump stage %u of %u", stageIndex + 1, unsigned(SandboxStages.size()));
+#ifdef _WIN32
 	__try
 	{
 		stageDone = stage();
@@ -542,6 +555,26 @@ bool CLevel::PumpSandboxLoading()
 		SandboxStageIndex = u32(SandboxStages.size());
 		return false;
 	}
+#else
+	try
+	{
+		stageDone = stage();
+	}
+	catch (const std::exception& error)
+	{
+		Msg("! [sandbox] stage %u of %u failed: %s", stageIndex + 1, unsigned(SandboxStages.size()), error.what());
+		net_start_result_total = false;
+		SandboxStageIndex = u32(SandboxStages.size());
+		return false;
+	}
+	catch (...)
+	{
+		Msg("! [sandbox] stage %u of %u failed with an unknown exception", stageIndex + 1, unsigned(SandboxStages.size()));
+		net_start_result_total = false;
+		SandboxStageIndex = u32(SandboxStages.size());
+		return false;
+	}
+#endif
 	Msg("* [sandbox] stage %u %s", stageIndex + 1, stageDone ? "done" : "waiting");
 	if (stageDone)
 		++SandboxStageIndex;

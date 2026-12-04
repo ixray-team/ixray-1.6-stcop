@@ -49,9 +49,9 @@ private:
 	SHandle	FindState( const RHISampleDesc& desc, u32 StateCRC );
 
 	void	PrepareSamplerStates(
-		HArray &samplers, 
-		ID3DSamplerState	*pSS[D3D_COMMONSHADER_SAMPLER_SLOT_COUNT],
-		SHandle pCurrentState[D3D_COMMONSHADER_SAMPLER_SLOT_COUNT],
+		HArray &samplers,
+		ID3DSamplerState	*pSS[RHI_COMMONSHADER_SAMPLER_SLOT_COUNT],
+		SHandle pCurrentState[RHI_COMMONSHADER_SAMPLER_SLOT_COUNT],
 		u32	&uiMin,
 		u32	&uiMax
 	) const;

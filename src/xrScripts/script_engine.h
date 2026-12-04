@@ -31,7 +31,25 @@ public:
 	using	script_list_type = xr_string_map<xr_string, xr_string>;
 	script_list_type xray_scripts;
 
+#if defined(IXRAY_UNIT_TEST)
+	struct SScriptCoverage
+	{
+		static constexpr u32 MaxModules = 512;
+		bool Capture = false;
+		u64 Calls = 0;
+		u64 Errors = 0;
+		u64 DroppedCalls = 0;
+		xr_string_map<xr_string, u64> Modules;
+	};
+	SScriptCoverage ScriptCoverage;
+	void StartScriptCoverage();
+	void StopScriptCoverage();
+#endif
+
 private:
+#if defined(IXRAY_UNIT_TEST)
+	void UpdateScriptCoverageHooks();
+#endif
 	bool						m_reload_modules;
 
 protected:
@@ -55,9 +73,9 @@ public:
 	static	void				lua_error					(lua_State *L);
 	static	int					lua_pcall_failed			(lua_State *L);
 	static	int					lua_pcall_message			(lua_State *L);
-#ifdef DEBUG
+#ifdef DEBUG_DRAW
 	static	void				lua_hook_call				(lua_State *L, lua_Debug *dbg);
-#endif // #ifdef DEBUG
+#endif // #ifdef DEBUG_DRAW
 			void				setup_callbacks				();
 		static CScriptEngine* EngineFromState(lua_State* L);
 			void				load_common_scripts			();

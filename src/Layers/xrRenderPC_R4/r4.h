@@ -607,6 +607,10 @@ private:
 protected:
 	virtual void					ScreenshotImpl				(ScreenshotMode mode, const char* name, CMemoryWriter* memory_writer) override;
 
+#if defined(IXRAY_UNIT_TEST)
+	bool ValidateSamplerStatesForTest() override;
+#endif
+
 private:
 	FS_FileSet						m_file_set;
 	void ReadVBChunk(xr_vector<IRHIBuffer*>& OutBuffer, xr_vector<VertexDeclarator>& DeclBuffer, u32 Count, IReaderBase& fs, xr_vector<u32>* OutBase = nullptr);

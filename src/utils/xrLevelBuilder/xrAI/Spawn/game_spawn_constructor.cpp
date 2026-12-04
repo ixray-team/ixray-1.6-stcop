@@ -226,7 +226,13 @@ void CGameSpawnConstructor::save_spawn(const char* output)
 
 	set_spawn_write_version(PreviousFactoryVersion);
 
+#if defined(IXRAY_UNIT_TEST)
+	Msg("* COMPILER_SMOKE: writing spawn chunks");
+#endif
 	stream.save_to					(*spawn_name(output));
+#if defined(IXRAY_UNIT_TEST)
+	Msg("* COMPILER_SMOKE: spawn chunks written");
+#endif
 }
 
 shared_str CGameSpawnConstructor::spawn_name(const char* output)
@@ -249,7 +255,12 @@ shared_str CGameSpawnConstructor::spawn_name(const char* output)
 		actor_level_name();
 		string_path out;
 		xr_strconcat(out, output, ".spawn");
-		FS.update_path(file_name, "$game_spawn$", out);
+#if defined(IXRAY_UNIT_TEST)
+		if (gCompilerMode.AI_SpawnOutputToAppdata)
+			FS.update_path(file_name, _app_data_root_, out);
+		else
+#endif
+			FS.update_path(file_name, "$game_spawn$", out);
 	}
 
 	return (file_name);

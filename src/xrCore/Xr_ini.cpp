@@ -208,6 +208,7 @@ CInifile::CInifile(IReader* F, const char* path, allow_include_func_t allow_incl
 {
 	PROF_EVENT("CInifile::CInifile IReader");
 	m_file_name[0] = 0;
+	AllowIncludeFunc = allow_include_func;
 	m_flags.zero();
 	m_flags.set(eSaveAtEnd, false);
 	m_flags.set(eReadOnly, true);
@@ -259,6 +260,7 @@ CInifile::CInifile(const char* szFileName, bool ReadOnly, bool bLoad, bool SaveA
 		Msg("-----loading %s", szFileName);
 
 	m_file_name[0] = 0;
+	AllowIncludeFunc = allow_include_func;
 	m_flags.zero();
 	if (szFileName)
 		xr_strcpy(m_file_name, sizeof(m_file_name), szFileName);
@@ -1933,9 +1935,9 @@ void CInifile::LTXLoad(IReader* F, const char* path, xr_string_map<xr_string, Se
 		if (!AllowIncludeFunc || AllowIncludeFunc(_fn))
 		{
 			IReader* I = FS.r_open(_fn);
-			R_ASSERT3(I, "Can't find include file:", name);
 			if (I == nullptr)
 			{
+				Msg("! LTX include was not found and was skipped: %s", name);
 				return;
 			}
 
@@ -2135,7 +2137,11 @@ void CInifile::LTXLoad(IReader* F, const char* path, xr_string_map<xr_string, Se
 		if (LTXHelpStr1[0] && (LTXHelpStr1[0] == '#') && strstr(LTXHelpStr1, "#include")) // handle includes
 		{
 			string_path inc_name;
-			R_ASSERT(path && path[0]);
+			if (path == nullptr || path[0] == 0)
+			{
+				Msg("! LTX include has no base path and was skipped: %s", LTXHelpStr1);
+				continue;
+			}
 			if (_GetItem(LTXHelpStr1, 1, inc_name, '"'))
 			{
 				string_path fn, inc_path, folder;

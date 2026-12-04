@@ -124,10 +124,28 @@ static void DrawFavoriteButton(IConsole_Command* Cmd, xr_vector<const char*>& Fa
 	ImGui::PopID();
 }
 
+bool MissingConsoleValue(IConsole_Command* command, const void* value)
+{
+	if (value != nullptr)
+		return false;
+	Msg("! Console variable '%s' has no value or token table; skipping it", command->Name());
+	return true;
+}
+
 ICF void RenderCommandManipulator(IConsole_Command* Command, xr_vector<const char*>& FavCommands)
 {
+	if (Command == nullptr)
+		return;
+#if defined(IXRAY_UNIT_TEST)
+	static u32 DebugCommandIndex = 0;
+	if (DebugCommandIndex < 512)
+		Msg("* [console-ui] command[%u]=%s", DebugCommandIndex, Command->Name());
+	++DebugCommandIndex;
+#endif
 	if (CCC_Mask16* Mask16 = Command->dcast_mask16())
 	{
+		if (MissingConsoleValue(Command, Mask16->HasValue() ? Mask16 : nullptr))
+			return;
 		bool Val = Mask16->GetValue();
 		if (ImGui::Checkbox(Mask16->Name(), &Val))
 		{
@@ -139,6 +157,8 @@ ICF void RenderCommandManipulator(IConsole_Command* Command, xr_vector<const cha
 
 	if (CCC_Mask32* Mask32 = Command->dcast_mask32())
 	{
+		if (MissingConsoleValue(Command, Mask32->HasValue() ? Mask32 : nullptr))
+			return;
 		bool Val = Mask32->GetValue();
 		if (ImGui::Checkbox(Mask32->Name(), &Val))
 		{
@@ -150,6 +170,8 @@ ICF void RenderCommandManipulator(IConsole_Command* Command, xr_vector<const cha
 
 	if (CCC_Mask64* Mask64 = Command->dcast_mask64())
 	{
+		if (MissingConsoleValue(Command, Mask64->HasValue() ? Mask64 : nullptr))
+			return;
 		bool Val = Mask64->GetValue();
 		if (ImGui::Checkbox(Mask64->Name(), &Val))
 		{
@@ -161,6 +183,8 @@ ICF void RenderCommandManipulator(IConsole_Command* Command, xr_vector<const cha
 
 	if (CCC_Boolean* Boolean = Command->dcast_bool())
 	{
+		if (MissingConsoleValue(Command, Boolean->value))
+			return;
 		if (ImGui::Checkbox(Boolean->Name(), Boolean->value))
 		{
 			Boolean->Execute(*Boolean->value ? "1" : "0");
@@ -171,6 +195,8 @@ ICF void RenderCommandManipulator(IConsole_Command* Command, xr_vector<const cha
 
 	if (CCC_Float* Float = Command->dcast_float())
 	{
+		if (MissingConsoleValue(Command, Float->value))
+			return;
 		float Test = Float->GetValue();
 		float Min = std::clamp(Float->min, -FLT_MAX / 2.0f, +FLT_MAX / 2.0f);
 		float Max = std::clamp(Float->max, -FLT_MAX / 2.0f, +FLT_MAX / 2.0f);
@@ -187,6 +213,8 @@ ICF void RenderCommandManipulator(IConsole_Command* Command, xr_vector<const cha
 
 	if (CCC_Integer* Integer = Command->dcast_int())
 	{
+		if (MissingConsoleValue(Command, Integer->value))
+			return;
 		int Value = Integer->GetValue();
 		if (ImGui::SliderInt(Integer->Name(), &Value, Integer->min, Integer->max))
 		{
@@ -201,8 +229,12 @@ ICF void RenderCommandManipulator(IConsole_Command* Command, xr_vector<const cha
 
 	if (CCC_Token* Token = Command->dcast_token())
 	{
+		if (MissingConsoleValue(Command, Token->value))
+			return;
 		int Id = (int)*Token->value;
 		xr_token* TokenEntry = Token->GetToken();
+		if (MissingConsoleValue(Command, TokenEntry))
+			return;
 
 		const char* Value = "?";
 		while (TokenEntry->name)
@@ -235,7 +267,10 @@ ICF void RenderCommandManipulator(IConsole_Command* Command, xr_vector<const cha
 
 	if (CCC_Vector3* Vector3D = Command->dcast_vector())
 	{
-		auto& Val = *Vector3D->GetValuePtr();
+		Fvector* value = Vector3D->GetValuePtr();
+		if (MissingConsoleValue(Command, value))
+			return;
+		auto& Val = *value;
 		float Min = std::clamp(Vector3D->min.x, -FLT_MAX / 2.0f, +FLT_MAX / 2.0f);
 		float Max = std::clamp(Vector3D->max.x, -FLT_MAX / 2.0f, +FLT_MAX / 2.0f);
 		if (ImGui::SliderFloat3(Vector3D->Name(), &Val.x, Min, Max))
@@ -250,14 +285,14 @@ ICF void RenderCommandManipulator(IConsole_Command* Command, xr_vector<const cha
 
 ICF bool IsPrimitiveWrapperImplemented(IConsole_Command* Cmd)
 {
-	return Cmd->dcast_bool() ||
+	return Cmd != nullptr && (Cmd->dcast_bool() ||
 		   Cmd->dcast_float() ||
 		   Cmd->dcast_int() ||
 		   Cmd->dcast_token() ||
 		   Cmd->dcast_vector() ||
 		   Cmd->dcast_mask16() ||
 		   Cmd->dcast_mask32() ||
-		   Cmd->dcast_mask64();
+		   Cmd->dcast_mask64());
 }
 
 xr_vector<const char*> ImGuiConsoleDebugVarsSavedFavs;

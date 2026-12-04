@@ -1060,7 +1060,7 @@ void CGamePersistent::ShowLoadTip(const shared_str& map_name, bool IsReseeded)
 	if (IsReseeded)
 	{
 		luabind::functor<void> seed;
-		if (ai().script_engine().functor("math.randomseed", seed))
+		if (ai().get_script_engine() != nullptr && ai().script_engine().functor("math.randomseed", seed))
 			seed(int(CPU::QPC() & 0x3fffffff));
 	}
 
@@ -1068,16 +1068,14 @@ void CGamePersistent::ShowLoadTip(const shared_str& map_name, bool IsReseeded)
 	u8 tipNum;
 	luabind::functor<u8> functor;
 	const bool isSingle = !xr_strcmp(m_game_params.m_game_type, "single");
-	if (isSingle)
+	const char* helper = isSingle ? "loadscreen.get_tip_number" : "loadscreen.get_mp_tip_number";
+	if (ai().get_script_engine() == nullptr || !ai().script_engine().functor(helper, functor))
 	{
-		R_ASSERT(ai().script_engine().functor("loadscreen.get_tip_number", functor));
-		tipNum = functor(map_name.c_str());
+		Msg("! Load tip helper '%s' is unavailable; continuing without a load tip", helper);
+		IsLoadTipShown = false;
+		return;
 	}
-	else
-	{
-		R_ASSERT(ai().script_engine().functor("loadscreen.get_mp_tip_number", functor));
-		tipNum = functor(map_name.c_str());
-	}
+	tipNum = functor(map_name.c_str());
 	xr_sprintf(buff, "%s%d:", g_pStringTable->translate("ls_tip_number").c_str(), tipNum);
 	shared_str tip = buff;
 	xr_sprintf(buff, isSingle ? "ls_tip_%d" : "ls_mp_tip_%d", tipNum);

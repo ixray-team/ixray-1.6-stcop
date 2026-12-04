@@ -34,7 +34,7 @@ end
 -- вызывается из обновления актёра!
 function camp_binder:update(delta)
 	local cc = camps[self.object:id()]
-	if cc ~= nil then
+	if cc ~= nil and cc.camp ~= nil then
 		cc.camp:update()
 	end
 end

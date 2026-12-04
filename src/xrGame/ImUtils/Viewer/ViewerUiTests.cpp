@@ -1,4 +1,5 @@
 #include "StdAfx.h"
+#if defined(IXRAY_UNIT_TEST)
 #include "ViewerSession.h"
 #include "../../../xrEngine/ImGuiManager.h"
 #include <imgui_internal.h>
@@ -139,3 +140,4 @@ namespace ImUtils::Viewer
 		}
 	}
 }
+#endif

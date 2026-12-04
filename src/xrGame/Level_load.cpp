@@ -122,9 +122,11 @@ bool CLevel::Load_GameSpecific_Before()
 		}
 	}
 
-	if ((IsGameTypeSingle() || IsServer()) && m_upgrade_manager == nullptr)
+	// ALife finishes its Lua work before creating these script-bound managers in OnAlifeSimulatorLoaded.
+	// The primary level keeps loading geometry and AI data in parallel without entering the same Lua VM.
+	if (!IsGameTypeSingle() && IsServer() && m_upgrade_manager == nullptr)
 		m_upgrade_manager = new inventory::upgrade::Manager();
-	if ((IsGameTypeSingle() || IsServer()) && m_electronics_problems_manager == nullptr)
+	if (!IsGameTypeSingle() && IsServer() && m_electronics_problems_manager == nullptr)
 		m_electronics_problems_manager = new CElectronicsProblemsManager();
 
 	if (!IsGameTypeSingle() && OnClient())

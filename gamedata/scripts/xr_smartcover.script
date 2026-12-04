@@ -79,6 +79,10 @@ function action_smartcover_activity:activate_scheme()
 		end
 
 		-- ВХОД В СМАРТКАВЕР ЧЕРЕЗ СТЕЙТ МЕНЕДЖЕР (передаем имя смарткавера, лупхолу)
+		if not object:in_smart_cover() then
+			object:set_dest_smart_cover()
+			object:set_dest_loophole()
+		end
 		state_mgr.set_state(self.object, "smartcover")
 		
 		

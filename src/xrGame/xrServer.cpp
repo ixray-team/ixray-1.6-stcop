@@ -3015,7 +3015,7 @@ void xrServer::Process_event(NET_Packet& P, ClientID sender)
 			CSE_ALifeCreatureAbstract* creature = smart_cast<CSE_ALifeCreatureAbstract*>(e_dest);
 			if (creature)
 			{
-				creature->set_killer_id(id_src);
+				creature->assign_killer_id(id_src);
 			}
 
 			break;

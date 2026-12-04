@@ -279,24 +279,24 @@ void CScriptStorage::print_stack() {
 	}
 }
 
-int __cdecl CScriptStorage::script_log	(ScriptStorage::ELuaMessageType tLuaMessageType, const char* caFormat, ...)
+int CScriptStorage::script_log(ScriptStorage::ELuaMessageType tLuaMessageType, const char* caFormat, ...)
 {
-	va_list			marker;
-	va_start		(marker,caFormat);
-	int				result = vscript_log(tLuaMessageType,caFormat,marker);
-	va_end			(marker);
+	va_list marker;
+	va_start(marker, caFormat);
+	int result = vscript_log(tLuaMessageType, caFormat, marker);
+	va_end(marker);
 
-#	ifndef ENGINE_BUILD
-	static bool	reenterability = false;
-	if (!reenterability) {
-		reenterability = true;
+#ifndef ENGINE_BUILD
+	if (!ReportingError)
+	{
+		ReportingError = true;
 		if (eLuaMessageTypeError == tLuaMessageType)
-			g_pScriptEngine->print_stack	();
-		reenterability = false;
+			print_stack();
+		ReportingError = false;
 	}
-#	endif // #ifndef ENGINE_BUILD
+#endif
 
-	return			(result);
+	return result;
 }
 
 bool CScriptStorage::parse_namespace(const char* caNamespaceName, LPSTR b, u32 const b_size, LPSTR c, u32 const c_size)
@@ -592,35 +592,27 @@ bool CScriptStorage::print_output(lua_State *L, const char* caScriptFileName, in
 	return true;
 }
 
-void CScriptStorage::print_error(lua_State *L, int iErrorCode)
+void CScriptStorage::print_error(lua_State* L, int iErrorCode)
 {
-	switch (iErrorCode) {
-		case LUA_ERRRUN : {
-			script_log (ScriptStorage::eLuaMessageTypeError,"SCRIPT RUNTIME ERROR");
-			break;
-		}
-		case LUA_ERRMEM : {
-			script_log (ScriptStorage::eLuaMessageTypeError,"SCRIPT ERROR (memory allocation)");
-			break;
-		}
-		case LUA_ERRERR : {
-			script_log (ScriptStorage::eLuaMessageTypeError,"SCRIPT ERROR (while running the error handler function)");
-			break;
-		}
-		case LUA_ERRFILE : {
-			script_log (ScriptStorage::eLuaMessageTypeError,"SCRIPT ERROR (while running file)");
-			break;
-		}
-		case LUA_ERRSYNTAX : {
-			script_log (ScriptStorage::eLuaMessageTypeError,"SCRIPT SYNTAX ERROR");
-			break;
-		}
-		case LUA_YIELD : {
-			script_log (ScriptStorage::eLuaMessageTypeInfo,"Thread is yielded");
-			break;
-		}
-		default : NODEFAULT;
+	ELuaMessageType type = eLuaMessageTypeError;
+	const char* message = nullptr;
+	switch (iErrorCode)
+	{
+	case LUA_ERRRUN: message = "SCRIPT RUNTIME ERROR"; break;
+	case LUA_ERRMEM: message = "SCRIPT ERROR (memory allocation)"; break;
+	case LUA_ERRERR: message = "SCRIPT ERROR (while running the error handler function)"; break;
+	case LUA_ERRFILE: message = "SCRIPT ERROR (while running file)"; break;
+	case LUA_ERRSYNTAX: message = "SCRIPT SYNTAX ERROR"; break;
+	case LUA_YIELD:
+		type = eLuaMessageTypeInfo;
+		message = "Thread is yielded";
+		break;
+	default: NODEFAULT;
 	}
+	if (CScriptEngine* owner = CScriptEngine::EngineFromState(L))
+		owner->script_log(type, "%s", message);
+	else
+		Msg("! [LUA] %s", message);
 }
 
 #ifdef DEBUG

@@ -22,6 +22,7 @@ private:
 	lua_State					*m_virtual_machine	;
 	CScriptThread				*m_current_thread	;
 	bool						m_jit				;
+	bool						ReportingError = false;
 
 protected:
 	CMemoryWriter				m_output;
@@ -31,7 +32,7 @@ protected:
 	bool						quiet_error					(lua_State* L, const char* caScriptName);
 
 protected:
-	static	int					vscript_log					(ScriptStorage::ELuaMessageType tLuaMessageType, const char* caFormat, va_list marker);
+	int vscript_log(ScriptStorage::ELuaMessageType tLuaMessageType, const char* caFormat, va_list marker);
 			bool				parse_namespace				(const char* caNamespaceName, LPSTR b, u32 const b_size, LPSTR c, u32 const c_size);
 			bool				do_file						(const char*	caScriptName, const char* caNameSpaceName);
 			void				reinit						();
@@ -52,7 +53,7 @@ public:
 			bool				object						(const char*	caNamespaceName, const char*	caIdentifier, int type);
 			luabind::object		name_space					(const char*	namespace_name);
 			int					error_log					(const char*	caFormat, ...);
-	static	int		__cdecl		script_log					(ELuaMessageType message,	const char*	caFormat, ...);
+	int script_log(ELuaMessageType message, const char* caFormat, ...);
 	static	bool				print_output				(lua_State *L,		const char*	caScriptName,		int		iErorCode = 0);
 	static	void				print_error					(lua_State *L,		int		iErrorCode);
 	virtual	void				on_error					(lua_State *L) = 0;

@@ -294,26 +294,46 @@ void xrDebug::error(long hr, const char* expr, const char* e2, const char* file,
 
 void xrDebug::fail(const char* e1, const char* file, int line, const char* function, bool& ignore_always)
 {
+#if defined(IXRAY_UNIT_TEST)
+	Msg("! [assert] %s", e1 ? e1 : "");
+	xrLogger::FlushLog();
+#endif
 	backend("assertion failed", e1, nullptr, nullptr, file, line, function, ignore_always);
 }
 
 void xrDebug::fail(const char* e1, const std::string& e2, const char* file, int line, const char* function, bool& ignore_always)
 {
+#if defined(IXRAY_UNIT_TEST)
+	Msg("! [assert] %s %s", e1 ? e1 : "", e2.c_str());
+	xrLogger::FlushLog();
+#endif
 	backend(e1, e2.c_str(), nullptr, nullptr, file, line, function, ignore_always);
 }
 
 void xrDebug::fail(const char* e1, const char* e2, const char* file, int line, const char* function, bool& ignore_always)
 {
+#if defined(IXRAY_UNIT_TEST)
+	Msg("! [assert] %s %s", e1 ? e1 : "", e2 ? e2 : "");
+	xrLogger::FlushLog();
+#endif
 	backend(e1, e2, nullptr, nullptr, file, line, function, ignore_always);
 }
 
 void xrDebug::fail(const char* e1, const char* e2, const char* e3, const char* file, int line, const char* function, bool& ignore_always)
 {
+#if defined(IXRAY_UNIT_TEST)
+	Msg("! [assert] %s %s %s", e1 ? e1 : "", e2 ? e2 : "", e3 ? e3 : "");
+	xrLogger::FlushLog();
+#endif
 	backend(e1, e2, e3, nullptr, file, line, function, ignore_always);
 }
 
 void xrDebug::fail(const char* e1, const char* e2, const char* e3, const char* e4, const char* file, int line, const char* function, bool& ignore_always)
 {
+#if defined(IXRAY_UNIT_TEST)
+	Msg("! [assert] %s %s %s %s", e1 ? e1 : "", e2 ? e2 : "", e3 ? e3 : "", e4 ? e4 : "");
+	xrLogger::FlushLog();
+#endif
 	backend(e1, e2, e3, e4, file, line, function, ignore_always);
 }
 
@@ -332,6 +352,10 @@ void __cdecl xrDebug::fatal(const char *file, int line, const char *function, co
 	va_end		(p);
 
 	bool		ignore_always = true;
+#if defined(IXRAY_UNIT_TEST)
+	Msg("! [fatal] %s:%d %s: %s", file, line, function, buffer);
+	xrLogger::FlushLog();
+#endif
 
 	backend		("fatal error","<no expression>",buffer,nullptr,file,line,function,ignore_always);
 }

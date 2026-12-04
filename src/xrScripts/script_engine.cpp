@@ -12,6 +12,7 @@
 #include "../xrEngine/IGame_ObjectFactory.h"
 #include "../xrCore/xrAddons.h"
 #include "script_process.h"
+#include "script_thread.h"
 #include "lua_ext.h"
 
 #include "script_callback_ex.h"
@@ -38,7 +39,7 @@ namespace ScriptEngineDetail
 		lua_rawget(L, LUA_REGISTRYINDEX);
 		CScriptEngine* engine = static_cast<CScriptEngine*>(lua_touserdata(L, -1));
 		lua_pop(L, 1);
-		return engine != nullptr && engine->lua() == L ? engine : nullptr;
+		return engine != nullptr && engine->lua() != nullptr ? engine : nullptr;
 	}
 }
 
@@ -100,16 +101,22 @@ void LogScriptError(lua_State* state)
 		}
 	}
 	lua_settop(state, top);
+#if defined(IXRAY_UNIT_TEST)
+	xrLogger::FlushLog();
+#endif
 }
 
 void CScriptEngine::lua_error			(lua_State *L)
 {
 	LogScriptError(L);
-	g_pScriptEngine->on_error	(L);
+	CScriptEngine* Owner = EngineFromState(L);
+	if (Owner != nullptr)
+		Owner->on_error(L);
 
 #if !XRAY_EXCEPTIONS
 	Debug.fatal				(DEBUG_INFO,"LUA error: %s",lua_tostring(L,-1));
-	g_pScriptEngine->print_stack();
+	if (Owner != nullptr)
+		Owner->print_stack();
 #else
 	throw					lua_tostring(L,-1);
 #endif
@@ -118,13 +125,15 @@ void CScriptEngine::lua_error			(lua_State *L)
 int CScriptEngine::lua_pcall_failed(lua_State* L)
 {
 	LogScriptError(L);
-	g_pScriptEngine->on_error(L);
+	if (CScriptEngine* Owner = EngineFromState(L))
+		Owner->on_error(L);
 	return 1;
 }
 
 void lua_cast_failed(lua_State *L, LUABIND_TYPE_INFO info)
 {
-	g_pScriptEngine->print_stack();
+	if (CScriptEngine* Owner = CScriptEngine::EngineFromState(L))
+		Owner->print_stack();
 	CScriptEngine::print_output	(L,"",LUA_ERRRUN);
 
 	Debug.fatal(DEBUG_INFO,"LUA error: cannot cast lua value to %s",info->name());
@@ -133,8 +142,8 @@ void lua_cast_failed(lua_State *L, LUABIND_TYPE_INFO info)
 int CScriptEngine::lua_pcall_message(lua_State* L)
 {
 	const char* message = lua_isstring(L, 1) ? lua_tostring(L, 1) : "(error object is not a string)";
-	if (Core.ParamsData.test(ECoreParams::use_callstack))
-		g_pScriptEngine->print_stack();
+	if (CScriptEngine* Owner = EngineFromState(L); Owner != nullptr && Core.ParamsData.test(ECoreParams::use_callstack))
+		Owner->print_stack();
 	lua_getglobal(L, "debug");
 	if (lua_istable(L, -1))
 	{
@@ -167,16 +176,41 @@ void CScriptEngine::setup_callbacks()
 	lua_atpanic(lua(), CScriptEngine::lua_panic);
 }
 
-#ifdef DEBUG
+#ifdef DEBUG_DRAW
 #	include "script_thread.h"
 void CScriptEngine::lua_hook_call		(lua_State *L, lua_Debug *dbg)
 {
 	CScriptEngine* engine = EngineFromState(L);
 	if (engine == nullptr)
 		return;
+#if defined(IXRAY_UNIT_TEST)
+	if (engine->ScriptCoverage.Capture && dbg != nullptr && dbg->event == LUA_HOOKCALL)
+	{
+		lua_Debug sourceInfo = {};
+		if (lua_getstack(L, 0, &sourceInfo) != 0 && lua_getinfo(L, "S", &sourceInfo) != 0 && sourceInfo.what != nullptr && 0 != xr_strcmp(sourceInfo.what, "C"))
+		{
+			++engine->ScriptCoverage.Calls;
+			const char* source = sourceInfo.short_src[0] != 0 ? sourceInfo.short_src : "<unknown>";
+			auto& modules = engine->ScriptCoverage.Modules;
+			auto it = modules.find(xr_string_view(source));
+			if (it == modules.end())
+			{
+				if (modules.size() >= SScriptCoverage::MaxModules)
+				{
+					++engine->ScriptCoverage.DroppedCalls;
+					return;
+				}
+				it = modules.emplace(source, 0).first;
+			}
+			++it->second;
+		}
+	}
+#endif
+#ifdef DEBUG
 	CScriptThread* thread = engine->current_thread();
 	if (thread != nullptr)
 		thread->script_hook(L, dbg);
+#endif
 }
 #endif
 
@@ -280,6 +314,9 @@ void CScriptEngine::init()
 
 #ifdef DEBUG
 	lua_sethook(lua(), lua_hook_call, LUA_MASKLINE | LUA_MASKCALL | LUA_MASKRET, 0);
+#elif defined(IXRAY_UNIT_TEST)
+	if (ScriptCoverage.Capture)
+		lua_sethook(lua(), lua_hook_call, LUA_MASKCALL, 0);
 #endif
 
 	bool								save = m_reload_modules;
@@ -516,6 +553,64 @@ void CScriptEngine::collect_all_garbage	()
 	lua_gc					(lua(),LUA_GCCOLLECT,0);
 }
 
+#if defined(IXRAY_UNIT_TEST)
+void CScriptEngine::UpdateScriptCoverageHooks()
+{
+#ifdef DEBUG
+	constexpr int mask = LUA_MASKLINE | LUA_MASKCALL | LUA_MASKRET;
+#else
+	const int mask = ScriptCoverage.Capture ? LUA_MASKCALL : 0;
+#endif
+	lua_sethook(lua(), lua_hook_call, mask, 0);
+	for (int id = ScriptEngine::eScriptProcessorLevel; id <= ScriptEngine::eScriptProcessorHelper; ++id)
+	{
+		CScriptProcess* process = script_process(static_cast<EScriptProcessors>(id));
+		if (process == nullptr)
+			continue;
+		for (CScriptThread* thread : process->scripts())
+		{
+			if (thread != nullptr)
+				lua_sethook(thread->lua(), lua_hook_call, mask, 0);
+		}
+	}
+}
+
+void CScriptEngine::StartScriptCoverage()
+{
+	ScriptCoverage.Calls = 0;
+	ScriptCoverage.Errors = 0;
+	ScriptCoverage.DroppedCalls = 0;
+	ScriptCoverage.Modules.clear();
+	ScriptCoverage.Capture = true;
+	UpdateScriptCoverageHooks();
+}
+
+void CScriptEngine::StopScriptCoverage()
+{
+	ScriptCoverage.Capture = false;
+#ifdef DEBUG
+	lua_sethook(lua(), lua_hook_call, LUA_MASKLINE | LUA_MASKCALL | LUA_MASKRET, 0);
+	for (int id = ScriptEngine::eScriptProcessorLevel; id <= ScriptEngine::eScriptProcessorHelper; ++id)
+	{
+		CScriptProcess* process = script_process(static_cast<EScriptProcessors>(id));
+		if (process == nullptr)
+			continue;
+		for (CScriptThread* thread : process->scripts())
+		{
+			if (thread != nullptr)
+				lua_sethook(thread->lua(), lua_hook_call, LUA_MASKLINE | LUA_MASKCALL | LUA_MASKRET, 0);
+		}
+	}
+#else
+	UpdateScriptCoverageHooks();
+#endif
+}
+#endif
+
 void CScriptEngine::on_error(lua_State* state)
 {
+#if defined(IXRAY_UNIT_TEST)
+	if (ScriptCoverage.Capture)
+		++ScriptCoverage.Errors;
+#endif
 }

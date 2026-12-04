@@ -957,6 +957,110 @@ void SaveCompilerCfg()
 void SEFactoryEntry();
 void SEFactoryDestroy();
 
+#if defined(IXRAY_UNIT_TEST)
+namespace CompilerSmoke
+{
+	std::atomic<u32>& RuntimeErrorCount()
+	{
+		static std::atomic<u32> count{ 0 };
+		return count;
+	}
+
+	void CountRuntimeError(const char* line)
+	{
+		if (line != nullptr && (strstr(line, "FATAL ERROR") != nullptr || strstr(line, "SCRIPT RUNTIME ERROR") != nullptr || strstr(line, "[LUA] Error:") != nullptr))
+			RuntimeErrorCount().fetch_add(1, std::memory_order_relaxed);
+	}
+
+	class CErrorLogProbe
+	{
+	public:
+		CErrorLogProbe()
+		{
+			RuntimeErrorCount().store(0, std::memory_order_relaxed);
+			xrLogger::AddLogCallback(&CountRuntimeError);
+		}
+		~CErrorLogProbe()
+		{
+			xrLogger::RemoveLogCallback(&CountRuntimeError);
+		}
+	};
+
+	int RunSpawnCompiler(const char* arguments)
+	{
+		constexpr char option[] = "-compiler_smoke_spawn=";
+		const char* value = strstr(arguments, option);
+		if (value == nullptr)
+			return -1;
+
+		char level[64] = {};
+		value += sizeof(option) - 1;
+		if (sscanf(value, "%63[^ ]", level) != 1)
+		{
+			clMsg("! COMPILER_SMOKE: expected -compiler_smoke_spawn=<level>");
+			return 2;
+		}
+		for (const char* cursor = level; *cursor != 0; ++cursor)
+		{
+			const char symbol = *cursor;
+			if ((symbol >= 'a' && symbol <= 'z') || (symbol >= 'A' && symbol <= 'Z') || (symbol >= '0' && symbol <= '9') || symbol == '_')
+				continue;
+			clMsg("! COMPILER_SMOKE: invalid level name '%s'", level);
+			return 2;
+		}
+
+		gCompilerMode.LC = false;
+		gCompilerMode.DO = false;
+		gCompilerMode.AI = true;
+		gCompilerMode.AI_BuildSpawn = true;
+		gCompilerMode.AI_BuildLevel = false;
+		gCompilerMode.AI_Verify = false;
+		gCompilerMode.AI_FreeMPBuild = false;
+		gCompilerMode.AI_SpawnTarget = 0;
+		gCompilerMode.AI_SpawnOutputToAppdata = true;
+		gCompilerMode.AI_StartActor[0] = 0;
+		xr_strcpy(gCompilerMode.AI_spawn_name, "ixray_compiler_smoke");
+		gCompilerMode.Files.clear();
+		gCompilerMode.Files.push_back({ level, true });
+
+		CErrorLogProbe errorProbe;
+		bool passed = false;
+		string_path output = {};
+		try
+		{
+			GetIterationData().push_back({ "xrAI" });
+			SetActiveIteration(&GetIterationData().back());
+			GetActiveIteration()->status = InProgress;
+			StartupAI();
+			Msg("* COMPILER_SMOKE: StartupAI returned");
+			PhaseEnd();
+			GetActiveIteration()->status = Complete;
+
+			FS.update_path(output, _app_data_root_, "ixray_compiler_smoke.spawn");
+			std::error_code error;
+			const u64 bytes = static_cast<u64>(std::filesystem::file_size(output, error));
+			passed = !error && bytes > 64;
+			clMsg("* COMPILER_SMOKE: output level=%s file='%s' bytes=%llu", level, output, static_cast<unsigned long long>(error ? 0 : bytes));
+		}
+		catch (const std::exception& error)
+		{
+			clMsg("! COMPILER_SMOKE: FAIL level=%s error=%s", level, error.what());
+		}
+		catch (...)
+		{
+			clMsg("! COMPILER_SMOKE: FAIL level=%s with an unknown exception", level);
+		}
+		xrLogger::FlushLog();
+
+		const u32 runtimeErrors = RuntimeErrorCount().load(std::memory_order_relaxed);
+		passed &= runtimeErrors == 0;
+		clMsg("* COMPILER_SMOKE: %s level=%s output='%s' runtime-errors=%u", passed ? "PASS" : "FAIL", level, output, runtimeErrors);
+		xrLogger::FlushLog();
+		return passed ? 0 : 2;
+	}
+}
+#endif
+
 int ENTRY_FUNCTION(ENTRY_ARGS)
 {
 #ifndef IXR_WINDOWS
@@ -1044,6 +1148,16 @@ int ENTRY_FUNCTION(ENTRY_ARGS)
 	Serializer->Read("LC_Skip_Tangents", gCompilerMode.LC_OGF_TANGENT);
 
 	gCompilerMode.LmapsFormat = (LCLightmapFormat)current_format;
+
+#if defined(IXRAY_UNIT_TEST)
+	if (const int result = CompilerSmoke::RunSpawnCompiler(lpCmdLine); result >= 0)
+	{
+		SEFactoryDestroy();
+		xr_delete(Serializer);
+		Core._destroy();
+		return result;
+	}
+#endif
 
 	InitializeUIData();
 	LoadSelectedLevels();

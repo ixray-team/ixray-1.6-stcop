@@ -1116,8 +1116,12 @@ void game_sv_GameState::on_death	(CSE_Abstract *e_dest, CSE_Abstract *e_src)
 	if (!creature)
 		return;
 
-	VERIFY						(creature->get_killer_id() == ALife::INVALID_OBJECT_ID);
-	creature->set_killer_id		( e_src->ID );
+	if (creature->get_killer_id() != ALife::INVALID_OBJECT_ID)
+	{
+		Msg("! Ignoring duplicate killer assignment for [%s][%u]: previous=%u next=%u", creature->name_replace(), creature->ID, creature->get_killer_id(), e_src->ID);
+		return;
+	}
+	creature->assign_killer_id(e_src->ID);
 }
 
 //  [7/5/2005]

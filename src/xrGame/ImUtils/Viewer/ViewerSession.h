@@ -35,6 +35,7 @@
 #include "ViewerEditor.h"
 
 class CLevel;
+class CScriptIniFile;
 class CActor;
 extern CActor* g_actor;
 extern CActor* g_actor_single;
@@ -284,6 +285,7 @@ namespace ImUtils::Viewer
 			PrimaryGameplay,
 			ChangeLevel,
 			SaveTransition,
+			ToolWindows,
 			NextEditor,
 		};
 
@@ -301,6 +303,7 @@ namespace ImUtils::Viewer
 		bool InitialEditorChecksDone = false;
 		bool GameplayCompleted = false;
 		bool TransitionReload = false;
+		bool ToolWindowsDone = false;
 		u32 CheckIndex = 0;
 		u32 CheckWait = 0;
 		u64 HistoryChangedId = 0;
@@ -346,6 +349,108 @@ namespace ImUtils::Viewer
 		Fvector SnorkPosition = {};
 	};
 
+	struct SSimulationStressCounters
+	{
+		u64 Online = 0;
+		u64 Offline = 0;
+		u64 SwitchCandidates = 0;
+		u64 UpdateCalls = 0;
+		u64 SwitchPasses = 0;
+		u64 ScheduledPasses = 0;
+		u64 ValidationRounds = 0;
+		u64 ValidatedObjects = 0;
+		u64 ValidatedActions = 0;
+		u64 PatrolAttached = 0;
+		u64 SmartCoverObservations = 0;
+		u64 CombatObservations = 0;
+		u64 ScriptControlledObservations = 0;
+		u64 ExplicitJobObservations = 0;
+		u64 StorageReloads = 0;
+		u64 OwnershipChecks = 0;
+		u64 LuaCalls = 0;
+		u64 ScriptErrors = 0;
+		u64 MemoryPeak = 0;
+	};
+
+	struct SViewerSimulationStressState
+	{
+		enum class EMode : u8
+		{
+			Marathon,
+			Endurance,
+		};
+		enum class EStage : u8
+		{
+			WaitPrimary,
+			ResumeLoading,
+			Prepare,
+			ScriptedJobs,
+			Run,
+		};
+
+		static constexpr u32 MaxSmartTerrains = 96;
+		EMode Mode = EMode::Marathon;
+		EStage Stage = EStage::WaitPrimary;
+		bool Active = false;
+		bool ResumeRequested = false;
+		bool SnorkChecked = false;
+		bool GodModeAtStart = false;
+		bool GodModeCaptured = false;
+		bool ScriptCoverageStarted = false;
+		float Days = 28.f;
+		float Acceleration = 1000.f;
+		float PreviousTimeFactor = 1.f;
+		float PreviousAlifeTimeFactor = 1.f;
+		float PreviousEnvironmentTimeFactor = 1.f;
+		u64 TargetVirtualMs = 0;
+		u64 StartVirtualTime = 0;
+		u64 StartDeviceTime = 0;
+		u64 StartWallTime = 0;
+		u64 ResumeVirtualMs = 0;
+		u64 ResumeWallMs = 0;
+		u64 ResumeDeviceMs = 0;
+		u64 LastCheckpointWall = 0;
+		u64 CheckpointPendingTicks = 0;
+		u32 ResumeWaitTicks = 0;
+		u32 ResumeStableTicks = 0;
+		u32 CheckpointIndex = 0;
+		u32 CurrentZone = u32(-1);
+		u32 VisitedZones = 0;
+		u32 SmartTerrainCount = 0;
+		u32 ValidationCountdown = 0;
+		u64 PreviousOnline = 0;
+		u64 PreviousOffline = 0;
+		u64 PreviousCandidates = 0;
+		u64 PreviousUpdateCalls = 0;
+		u64 PreviousSwitchPasses = 0;
+		u64 PreviousScheduledPasses = 0;
+		u64 PreviousLuaCalls = 0;
+		u64 PreviousScriptErrors = 0;
+		ALife::_OBJECT_ID SmartTerrains[MaxSmartTerrains] = {};
+		SSimulationStressCounters Counters;
+		u64 RequiredModuleMask = 0;
+		char PendingSaveName[64] = {};
+		xr_shared_ptr<CScriptIniFile> JobIni;
+		CScriptIniFile* OriginalJobIni = nullptr;
+		ALife::_OBJECT_ID JobNpcId = ALife::INVALID_OBJECT_ID;
+		xr_string OriginalJobSection;
+		xr_string OriginalJobScheme;
+		xr_string OriginalGulagName;
+		Fvector JobAnchor = {};
+		u32 JobWaitTicks = 0;
+		u32 JobRetryCount = 0;
+		bool JobOriginalInvulnerable = false;
+		bool JobOriginalCanSwitchOffline = false;
+		bool ScriptedJobsActive = false;
+		bool ResumeJobsAfterCheckpoint = false;
+		bool RestorePending = false;
+		bool RestoreFailed = false;
+		u32 RestoreWaitTicks = 0;
+		bool FinishPending = false;
+		bool FinishPassed = false;
+		char FinishReason[128] = {};
+	};
+
 	class CViewerSessionTicker;
 	class IViewerMode;
 
@@ -374,6 +479,7 @@ namespace ImUtils::Viewer
 		bool IsActive() const; // fully started (Active state && HasLevel)
 		void StartLifecycleTest(const char* args);
 		void StartPatrolSoakTest(const char* args);
+		void StartSimulationStressTest(const char* args);
 		void UiProbeStart(const char* control, const char* windowName = nullptr);
 		void UiProbeObserve(const char* control, bool activated);
 		bool UiProbeActive() const { return Lifecycle.Ui.Active; }
@@ -455,9 +561,17 @@ namespace ImUtils::Viewer
 		void TickLifecycleTest();
 		void TickPatrolSoakTest();
 		void FinishPatrolSoakTest(bool passed, const char* reason);
+		void TickSimulationStressTest();
+		void FinishSimulationStressTest(bool passed, const char* reason);
+		void WriteSimulationStressCheckpoint();
+		bool ReadSimulationStressCheckpoint();
+		void ValidateSimulationStressObjects();
+		bool StartScriptedJobs();
+		bool RestoreScriptedJobs();
 		void UiProbeTick();
 		void TickEditorChecks();
 		void TickPrimaryGameplayChecks();
+		void TickToolWindowChecks();
 		void SetLifecycleStage(SViewerLifecycleTestState::EStage stage);
 		void FinishLifecycleTest(bool passed, const char* reason);
 		bool SetWireframeNow(u32 mode, u16 objectId);
@@ -466,6 +580,7 @@ namespace ImUtils::Viewer
 		Fvector AimPointOnTerrain() const;
 		SViewerLifecycleTestState Lifecycle;
 		SViewerPatrolSoakState PatrolSoak;
+		SViewerSimulationStressState SimulationStress;
 		ALife::_OBJECT_ID PrimaryNpcId = ALife::INVALID_OBJECT_ID;
 		ALife::_OBJECT_ID PrimaryAnomalyId = ALife::INVALID_OBJECT_ID;
 
@@ -636,7 +751,4 @@ namespace ImUtils::Viewer
 	void RenderParallelPass(CLevel* level);
 	// True while the viewer window is shown (drives whether the pass renders).
 	bool ViewerWindowIsVisible();
-	// Installs the process-wide first-chance SEH logger (debugging aid; logs
-	// fatal exceptions on any thread with an immediate stack trace).
-	void RegisterViewerCrashLogger();
 }

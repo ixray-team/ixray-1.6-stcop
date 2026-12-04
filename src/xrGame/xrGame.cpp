@@ -15,6 +15,7 @@
 
 #include "ImUtils/ImUtils.h"
 #include "SelfTest/LevelSelfTests.h"
+#include "Sandbox/SandboxLevelBuilder.h"
 
 void CCC_RegisterCommands	();
 void RegisterExpressionDelegates();
@@ -108,6 +109,7 @@ extern "C"
 
 		CCC_RegisterCommands();
 		SelfTest::RegisterConsoleCommands();
+		Sandbox::RegisterConsoleCommands();
 		// keyboard binding
 		CCC_RegisterInput();
 		setup_luabind_allocator	();

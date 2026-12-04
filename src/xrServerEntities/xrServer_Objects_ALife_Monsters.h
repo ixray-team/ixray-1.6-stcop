@@ -214,6 +214,7 @@ virtual ~CSE_ALifeCreatureAbstract() override;
 
 	void							set_health				(float const health_value);
 	void							set_killer_id			(ALife::_OBJECT_ID const killer_id);
+	bool							assign_killer_id		(ALife::_OBJECT_ID const killer_id);
 
 	IC		bool					g_Alive					() const								{ return (get_health() > 0.f);}
 virtual bool					used_ai_locations		() const override;

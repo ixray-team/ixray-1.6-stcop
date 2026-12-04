@@ -100,13 +100,28 @@ void dx10SamplerStateCache::PrepareSamplerStates(
 
 	xrSRWLockGuard Guard(Lock, true);
 
-	for ( u32 i=0; i<samplers.size(); ++i )
+	bool InvalidSamplerReported = false;
+	const u32 SamplerCount = std::min<u32>(u32(samplers.size()), RHI_COMMONSHADER_SAMPLER_SLOT_COUNT);
+	for (u32 i = 0; i < SamplerCount; ++i)
 	{
-		if (samplers[i]!=hInvalidHandle)
+		if (samplers[i] == hInvalidHandle)
 		{
-			VERIFY(samplers[i]<m_StateArray.size());
-			pSS[i] = m_StateArray[samplers[i]].m_pState;
+			continue;
 		}
+		if (samplers[i] >= m_StateArray.size())
+		{
+			if (!InvalidSamplerReported)
+			{
+				Msg("! Invalid sampler state handle %u at slot %u; using the null sampler fallback", samplers[i], i);
+				InvalidSamplerReported = true;
+			}
+			continue;
+		}
+		pSS[i] = m_StateArray[samplers[i]].m_pState;
+	}
+	if (samplers.size() > RHI_COMMONSHADER_SAMPLER_SLOT_COUNT && !InvalidSamplerReported)
+	{
+		Msg("! Sampler state array has %u slots; ignoring slots beyond %u", u32(samplers.size()), RHI_COMMONSHADER_SAMPLER_SLOT_COUNT);
 	}
 
 	uiMin = 0;
@@ -166,6 +181,29 @@ void dx10SamplerStateCache::CSApplySamplers(HArray &samplers)
 	PrepareSamplerStates( samplers, pSS, m_aCSSamplers, uiMin, uiMax);
 	RContext->CSSetSamplers(uiMin, uiMax-uiMin+1, &pSS[uiMin]);
 }
+
+#if defined(IXRAY_UNIT_TEST)
+bool CRender::ValidateSamplerStatesForTest()
+{
+	ID3D11DeviceContext* Context = RContext;
+	if (Context == nullptr)
+	{
+		return false;
+	}
+
+	ID3D11SamplerState* Previous[RHI_COMMONSHADER_SAMPLER_SLOT_COUNT] = {};
+	Context->HSGetSamplers(0, RHI_COMMONSHADER_SAMPLER_SLOT_COUNT, Previous);
+	dx10SamplerStateCache::HArray Samplers(RHI_COMMONSHADER_SAMPLER_SLOT_COUNT + 1, dx10SamplerStateCache::hInvalidHandle);
+	Samplers[0] = dx10SamplerStateCache::hInvalidHandle - 1;
+	SSManager.HSApplySamplers(Samplers);
+	Context->HSSetSamplers(0, RHI_COMMONSHADER_SAMPLER_SLOT_COUNT, Previous);
+	for (ID3D11SamplerState* Sampler : Previous)
+	{
+		_RELEASE(Sampler);
+	}
+	return true;
+}
+#endif
 
 void dx10SamplerStateCache::SetMaxAnisotropy(UINT uiMaxAniso)
 {

@@ -1,4 +1,5 @@
 #include "StdAfx.h"
+#if defined(IXRAY_UNIT_TEST)
 #include "ViewerSession.h"
 #include "../../Level.h"
 #include "../../Actor.h"
@@ -21,7 +22,9 @@
 #include "../../ui/UIGameTutorial.h"
 #include "../../../xrScripts/script_engine.h"
 #include "../../../xrEngine/ImGuiManager.h"
+#include "../../../xrEngine/Autotest.h"
 #include "../../../xrEngine/xr_collide_form.h"
+#include "../../../xrCore/Kernel/EngineExternal.h"
 #include "../../../xrServerEntities/xrServer_Objects_ALife.h"
 #include "../../../xrServerEntities/character_info.h"
 #include "../../ScriptsSubsystems/StoryID/StoryIDManager.h"
@@ -393,7 +396,9 @@ namespace ViewerLifecycleDetail
 		ImUtils::Viewer::EViewerEditorKind::ParticleEditor,
 		ImUtils::Viewer::EViewerEditorKind::AiEditor,
 	};
-	constexpr const char* StageNames[] = { "viewer-ready", "start-primary", "skip-intro", "editor-checks", "save-load", "wait-save", "primary-gameplay", "change-level", "save-transition", "next-editor" };
+	constexpr const char* StageNames[] = { "viewer-ready", "start-primary", "skip-intro", "editor-checks", "save-load", "wait-save", "primary-gameplay", "change-level", "save-transition", "tool-windows", "next-editor" };
+
+	void CloseToolWindows();
 
 	const char* EditorName(ImUtils::Viewer::EViewerEditorKind kind)
 	{
@@ -474,11 +479,12 @@ namespace ViewerLifecycleDetail
 					continue;
 				if (Wait % 120 == 0)
 				{
-					Msg("! [editor-checks] equip guards: slot=%u current=%u can=%d blocked=%d skip=%d focus=%d external=%d animator=%d action=%d level-block=%d capture=%d",
+					Msg("! [editor-checks] equip guards: slot=%u current=%u can=%d blocked=%d skip=%d focus=%d external=%d animator=%d action=%d level-block=%d capture=%d talking=%d movement=0x%x holder=%p allow=%d next-item=%p",
 						item->BaseSlot(), item->CurrSlot(), inventory.m_slots[Slots[index]].CanBeActivated(), inventory.IsSlotBlocked(item),
 						manager.PrimaryLevel->game->local_player != nullptr && manager.PrimaryLevel->game->local_player->IsSkip(),
 						actor->IsCameraFocusInputLocked(), actor->input_external_handler_installed(), actor->HudAnimator() != nullptr && actor->HudAnimator()->IsAnyAnimatorActive(),
-						get_binded_action(key), manager.PrimaryLevel->is_block_action(Actions[index]), GImGUIManager->IsCapturingInputs());
+						get_binded_action(key), manager.PrimaryLevel->is_block_action(Actions[index]), GImGUIManager->IsCapturingInputs(), actor->IsTalking(), actor->GetMovementState(eReal), actor->Holder(),
+						g_player_hud->allow_activation(item->cast_hud_item()), inventory.ItemFromSlot(inventory.GetNextActiveSlot()));
 				}
 				manager.PrimaryLevel->IR_OnKeyboardPress(key);
 				manager.PrimaryLevel->IR_OnKeyboardRelease(key);
@@ -509,7 +515,7 @@ void ImUtils::Viewer::CViewerSession::StartLifecycleTest(const char* args)
 	string64 mode = {};
 	string64 saveName = {};
 	string64 editor = {};
-	if (Lifecycle.Active || PatrolSoak.Active || args == nullptr || sscanf(args, "%63s %63s %63s", mode, saveName, editor) < 2 ||
+	if (SimulationStress.Active || Lifecycle.Active || PatrolSoak.Active || args == nullptr || sscanf(args, "%63s %63s %63s", mode, saveName, editor) < 2 ||
 		(0 != _stricmp(mode, "viewer_first") && 0 != _stricmp(mode, "in_game")))
 	{
 		Msg("! viewer_lifecycle_test <viewer_first|in_game> <save_name> [sandbox|ogf|material|particle|ai]");
@@ -568,6 +574,7 @@ void ImUtils::Viewer::CViewerSession::SetLifecycleStage(SViewerLifecycleTestStat
 
 void ImUtils::Viewer::CViewerSession::FinishLifecycleTest(bool passed, const char* reason)
 {
+	ViewerLifecycleDetail::CloseToolWindows();
 	Msg("* [lifecycle] %s: editor=%s, %s", passed ? "PASS" : "FAIL", ViewerLifecycleDetail::EditorName(Lifecycle.ExpectedEditor), reason);
 	Lifecycle.Active = false;
 	Lifecycle.Ui.Active = false;
@@ -584,7 +591,12 @@ void ImUtils::Viewer::CViewerSession::FinishLifecycleTest(bool passed, const cha
 	else
 		Lifecycle.RestoreMenu = true;
 	if (AutorunDone)
-		Console->Execute("quit");
+	{
+		if (Autotest::Active())
+			Autotest::Complete(passed);
+		else
+			Console->Execute("quit");
+	}
 }
 
 void ImUtils::Viewer::CViewerSession::TickLifecycleTest()
@@ -670,7 +682,12 @@ void ImUtils::Viewer::CViewerSession::TickLifecycleTest()
 			return;
 		}
 		Msg("* [lifecycle] save loaded, primary level=%s, viewer=%s", g_pGameLevel->name().c_str(), ViewerLifecycleDetail::EditorName(Lifecycle.ExpectedEditor));
-		if (Lifecycle.TransitionReload)
+		if (!EngineExternal().CallOfPripyatMode())
+		{
+			Msg("* [lifecycle] platform '%s': resource, viewer and top-bar checks use the active game's content; CoP quests and level transitions are not applicable", EngineExternal().GetCurrentPlatformFullName());
+			SetLifecycleStage(SViewerLifecycleTestState::EStage::NextEditor);
+		}
+		else if (Lifecycle.TransitionReload)
 		{
 			Lifecycle.TransitionReload = false;
 			xr_strcpy(Lifecycle.ExpectedLevel, "pripyat");
@@ -727,11 +744,20 @@ void ImUtils::Viewer::CViewerSession::TickLifecycleTest()
 			SetLifecycleStage(SViewerLifecycleTestState::EStage::WaitSave);
 		}
 		break;
+	case SViewerLifecycleTestState::EStage::ToolWindows:
+		TickToolWindowChecks();
+		break;
 	case SViewerLifecycleTestState::EStage::NextEditor:
 	{
+		if (Lifecycle.EditorStarted && !Lifecycle.ToolWindowsDone)
+		{
+			Lifecycle.ToolWindowsDone = true;
+			SetLifecycleStage(SViewerLifecycleTestState::EStage::ToolWindows);
+			return;
+		}
 		if (Lifecycle.EditorStarted && (Lifecycle.ViewerFirst || Lifecycle.SingleEditor || Lifecycle.EditorIndex >= int(std::size(ViewerLifecycleDetail::EditorNames))))
 		{
-			FinishLifecycleTest(true, "editor UI, save/load, Jupiter save/reload and Pripyat transition passed");
+			FinishLifecycleTest(true, EngineExternal().CallOfPripyatMode() ? "editor and tool UI, save/load, Jupiter save/reload and Pripyat transition passed" : "editor and tool UI plus platform save/load passed");
 			return;
 		}
 		Lifecycle.ExpectedEditor = ViewerLifecycleDetail::EditorKinds[Lifecycle.EditorIndex];
@@ -740,8 +766,10 @@ void ImUtils::Viewer::CViewerSession::TickLifecycleTest()
 		Console->Execute(command);
 		Lifecycle.EditorStarted = true;
 		Lifecycle.ActorRequested = false;
+		Lifecycle.ToolWindowsDone = false;
 		SetLifecycleStage(SViewerLifecycleTestState::EStage::WaitViewer);
 		break;
 	}
 	}
 }
+#endif

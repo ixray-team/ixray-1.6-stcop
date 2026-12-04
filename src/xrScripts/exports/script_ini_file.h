@@ -16,6 +16,7 @@ class SCRIPTS_API CScriptIniFile :
 {
 protected:
 	typedef CInifile inherited;
+	shared_str ScriptPath;
 
 public:
 						CScriptIniFile		(IReader *F, const char* path=0);

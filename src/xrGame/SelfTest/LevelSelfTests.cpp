@@ -1,4 +1,5 @@
 #include "StdAfx.h"
+#if defined(IXRAY_UNIT_TEST)
 #include "LevelSelfTests.h"
 
 #include "../Sandbox/SandboxTerrain.h"
@@ -7,16 +8,19 @@
 #include "../xrEngine/xr_ioc_cmd.h"
 #include "../xrEngine/device.h"
 #include "../xrEngine/x_ray.h"
+#include "../xrEngine/Autotest.h"
 #include "../xrEngine/std_classes.h"
 #include "../level_graph.h"
 #include "../ParticlesObject.h"
 #include "../level_path_manager.h"
 #include "../Level.h"
+#include "../GamePersistent.h"
 #include "../map_location.h"
 #include "../ai_object_location.h"
 #include "../ai_space.h"
 #include "../alife_smart_terrain_task.h"
 #include "../alife_simulator.h"
+#include "../alife_monster_patrol_path_manager.h"
 
 extern CALifeSimulator* alife();
 
@@ -30,6 +34,7 @@ extern CALifeSimulator* alife();
 #include "../xrCore/FormatParsers/LevelCForm/CFormIO.h"
 #include "../xrCore/OffsetAllocator.h"
 #include "../xrCore/TaskPool.h"
+#include "../xrPhysics/PHCollideValidator.h"
 #include "../xrSound/Sound.h"
 #include "../xrSound/New/SoundMixer.h"
 #include "../xrEngine/xr_object.h"
@@ -41,6 +46,7 @@ extern CALifeSimulator* alife();
 #include "../ImUtils/Viewer/ViewerEditor.h"
 #include "../xrNetServer/BaseClient.h"
 #include "../xrScripts/script_engine.h"
+#include "../xrScripts/exports/script_ini_file.h"
 #include "../script_binder.h"
 #include "../saved_game_wrapper.h"
 #include "../entity_alive.h"
@@ -758,7 +764,7 @@ SELFTEST(smart_cover_lifetime, true)
 	{
 		smart_cover::object Object;
 		luabind::object NoLoopholes;
-		const smart_cover::cover* Cover = ObjectFirstRegistry.add_smart_cover("animpoint_stay_wall", Object, true, true, NoLoopholes);
+		const smart_cover::cover* Cover = ObjectFirstRegistry.add_smart_cover("cover_barricade_0", Object, true, true, NoLoopholes);
 		SELFTEST_CHECK(Cover != nullptr && Object.HasCover(), "the stock cover must bind its owning object without an AI-map");
 		SELFTEST_CHECK(ObjectFirstRegistry.SmartCoverCount() == 1, "the registry must own exactly one cover");
 		ObjectFirstRegistry.clear(true);
@@ -774,7 +780,7 @@ SELFTEST(smart_cover_lifetime, true)
 	RegistryFirst.compute_static_cover();
 	{
 		luabind::object NoLoopholes;
-		const smart_cover::cover* Cover = RegistryFirst.add_smart_cover("animpoint_stay_wall", RegistryFirstObject, true, true, NoLoopholes);
+		const smart_cover::cover* Cover = RegistryFirst.add_smart_cover("cover_barricade_0", RegistryFirstObject, true, true, NoLoopholes);
 		SELFTEST_CHECK(Cover != nullptr && RegistryFirstObject.HasCover(), "the second destruction-order fixture must bind");
 	}
 	RegistryFirst.clear(false);
@@ -1246,6 +1252,309 @@ SELFTEST(missing_vertex_fallback, true)
 	return true;
 }
 
+SELFTEST(load_tip_missing_helper, true)
+{
+	CAI_Space Space;
+	struct SContextRestore
+	{
+		CAI_Space* Ai;
+		CScriptEngine* Script;
+		bool TipShown;
+		string64 GameType;
+		~SContextRestore()
+		{
+			g_ai_space = Ai;
+			g_pScriptEngine = Script;
+			GamePersistent().IsLoadTipShown = TipShown;
+			xr_strcpy(g_pGamePersistent->m_game_params.m_game_type, GameType);
+		}
+	} Context{ g_ai_space, g_pScriptEngine, GamePersistent().IsLoadTipShown, {} };
+	xr_strcpy(Context.GameType, g_pGamePersistent->m_game_params.m_game_type);
+	g_ai_space = &Space;
+	g_pScriptEngine = nullptr;
+	Space.init(true);
+	CScriptEngine* Script = Space.get_script_engine();
+	SELFTEST_CHECK(Script != nullptr, "the fresh VM is required for the load-tip check");
+	luabind::object helper;
+	if (Script->function_object("loadscreen.get_tip_number", helper, LUA_TFUNCTION))
+	{
+		Msg("* [selftest] load_tip_missing_helper: helper is available, not applicable");
+		return true;
+	}
+	xr_strcpy(g_pGamePersistent->m_game_params.m_game_type, "single");
+	GamePersistent().ShowLoadTip("marsh", false);
+	SELFTEST_CHECK(!GamePersistent().IsLoadTipShown, "a missing load-tip helper must not abort loading");
+	return true;
+}
+
+SELFTEST(ini_include_without_base, false)
+{
+	const char Data[] = "#include \"missing.ltx\"\n[section]\nfoo=bar\n";
+	IReader Reader(const_cast<char*>(Data), sizeof(Data) - 1);
+	CInifile File(&Reader);
+	SELFTEST_CHECK(File.line_exist("section", "foo"), "an include without a base path must not discard valid local sections");
+	IReader MissingReader(const_cast<char*>(Data), sizeof(Data) - 1);
+	CInifile MissingFile(&MissingReader, FS.get_path(_game_config_)->m_Path);
+	SELFTEST_CHECK(MissingFile.line_exist("section", "foo"), "a missing include must not discard valid local sections");
+	return true;
+}
+
+SELFTEST(script_ini_exports, true)
+{
+	CAI_Space Space;
+	struct SContextRestore
+	{
+		CAI_Space* Ai;
+		CScriptEngine* Script;
+		~SContextRestore()
+		{
+			g_ai_space = Ai;
+			g_pScriptEngine = Script;
+		}
+	} Context{ g_ai_space, g_pScriptEngine };
+	g_ai_space = &Space;
+	g_pScriptEngine = nullptr;
+	Space.init(true);
+	CScriptEngine* Script = Space.get_script_engine();
+	SELFTEST_CHECK(Script != nullptr, "the fresh VM must expose INI bindings");
+	const luabind::object Globals = luabind::get_globals(Script->lua());
+	try
+	{
+		const luabind::object Cached = luabind::call_function<luabind::object>(Globals["get_cached_ini"], "misc\\dialog_manager.ltx");
+		SELFTEST_CHECK(Cached.type() == LUA_TUSERDATA, "get_cached_ini must return an INI object");
+		const luabind::object Direct = luabind::call_function<luabind::object>(Globals["ini_file"], "misc\\dialog_manager.ltx");
+		SELFTEST_CHECK(Direct.type() == LUA_TUSERDATA, "ini_file must be callable as an INI factory");
+		CScriptIniFile* Ini = luabind::object_cast<CScriptIniFile*>(Direct);
+		SELFTEST_CHECK(Ini != nullptr && Ini->line_count("list") != 0, "the INI factory must load actual game data");
+		CScriptIniFile Upgrades("item_upgrades.ltx");
+		SELFTEST_CHECK(Upgrades.section_count() != 0, "an INI with relative includes must retain a valid path during its complete load");
+		SELFTEST_CHECK(Upgrades.fname() != nullptr && strstr(Upgrades.fname(), "item_upgrades.ltx") != nullptr, "the loaded INI must retain its canonical filename");
+		SELFTEST_CHECK(Upgrades.Reload() && Upgrades.section_count() != 0, "reloading must preserve a valid include callback and the loaded sections");
+	}
+	catch (const std::exception& Error)
+	{
+		Msg("! [selftest] INI factory call failed: %s", Error.what());
+		return false;
+	}
+	return true;
+}
+
+SELFTEST(simulation_target_contract, true)
+{
+	CAI_Space Space;
+	struct SContextRestore
+	{
+		CAI_Space* Ai;
+		CScriptEngine* Script;
+		~SContextRestore()
+		{
+			g_ai_space = Ai;
+			g_pScriptEngine = Script;
+		}
+	} Context{ g_ai_space, g_pScriptEngine };
+	g_ai_space = &Space;
+	g_pScriptEngine = nullptr;
+	Space.init(true);
+	CScriptEngine* Script = Space.get_script_engine();
+	SELFTEST_CHECK(Script != nullptr, "the simulation target test requires a fresh VM");
+	Script->process_file_if_exists("simulation_objects", true);
+	Script->process_file_if_exists("sim_board", true);
+
+	constexpr char fixture[] = R"Lua(
+local function Method()
+end
+local valid = {
+	id = 2,
+	target_precondition = Method,
+	am_i_reached = Method,
+	on_reach_target = Method,
+	on_after_reach = Method,
+	evaluate_prior = function()
+		return 1
+	end
+}
+local invalid = {
+	id = 3,
+	evaluate_prior = simulation_objects.evaluate_prior
+}
+assert(simulation_objects.is_valid_squad_target(valid))
+assert(not simulation_objects.is_valid_squad_target(invalid))
+assert(not simulation_objects.is_valid_squad_target(nil))
+
+local registry = simulation_objects.get_sim_obj_registry()
+registry.objects = { valid, invalid }
+local squad = {
+	id = 1,
+	target_precondition = Method,
+	am_i_reached = Method,
+	on_reach_target = Method,
+	on_after_reach = Method
+}
+local board = sim_board.get_sim_board()
+assert(board:get_squad_target(squad) == valid)
+
+registry.objects = {}
+local previousAlife = alife
+alife = function()
+	return {
+		object = function()
+			return invalid
+		end
+	}
+end
+squad.smart_id = 3
+assert(board:get_squad_target(squad) == squad)
+alife = previousAlife
+return true
+)Lua";
+	lua_State* state = Script->lua();
+	const int stack = lua_gettop(state);
+	const int loadResult = luaL_loadbuffer(state, fixture, sizeof(fixture) - 1, "@simulation_target_contract");
+	const int callResult = loadResult == 0 ? lua_pcall(state, 0, 1, 0) : loadResult;
+	if (callResult != 0)
+	{
+		Msg("! [selftest] simulation target contract failed: %s", lua_tostring(state, -1));
+		lua_settop(state, stack);
+		return false;
+	}
+	const bool result = lua_toboolean(state, -1) != 0;
+	lua_settop(state, stack);
+	SELFTEST_CHECK(result, "invalid ALife targets must be skipped and an invalid smart fallback must return the squad");
+	return true;
+}
+
+SELFTEST(reach_task_missing_commander, true)
+{
+	CAI_Space Space;
+	struct SContextRestore
+	{
+		CAI_Space* Ai;
+		CScriptEngine* Script;
+		~SContextRestore()
+		{
+			g_ai_space = Ai;
+			g_pScriptEngine = Script;
+		}
+	} Context{ g_ai_space, g_pScriptEngine };
+	g_ai_space = &Space;
+	g_pScriptEngine = nullptr;
+	Space.init(true);
+	CScriptEngine* Script = Space.get_script_engine();
+	SELFTEST_CHECK(Script != nullptr, "the reach-task test requires a fresh VM");
+	Script->process_file_if_exists("simulation_objects", true);
+	Script->process_file_if_exists("xr_conditions", true);
+	Script->process_file_if_exists("xr_reach_task", true);
+
+	constexpr char fixture[] = R"Lua(
+local action = xr_reach_task.action_reach_task_location("missing_commander_test", {})
+local movement = -1
+local npc = {
+	position = function()
+		return vector():set(0, 0, 0)
+	end,
+	level_vertex_id = function()
+		return 0
+	end,
+	direction = function()
+		return vector():set(0, 0, 0)
+	end,
+	set_desired_direction = function()
+	end,
+	set_path_type = function()
+	end,
+	set_movement_type = function(self, value)
+		movement = value
+	end,
+	set_mental_state = function()
+	end
+}
+action.object = npc
+action.target_id = 1
+action.squad_id = 2
+action.time_to_update = 0
+action.l_vid = 0
+
+local patrols = nil
+for index = 1, 32 do
+	local name, value = debug.getupvalue(action.soldier_execute, index)
+	if name == "patrols" then
+		patrols = value
+		break
+	end
+end
+assert(patrols ~= nil)
+patrols["1_to_2"] = {
+	get_npc_command = function()
+		return 0, npc:direction(), "patrol"
+	end
+}
+
+local previousGetSquad = get_object_squad
+get_object_squad = function()
+	return {
+		assigned_target_id = 3,
+		commander_id = function()
+			return 99
+		end,
+		get_script_target = function()
+			return nil
+		end
+	}
+end
+local previousVertexPosition = level.vertex_position
+level.vertex_position = function()
+	return vector():set(0, 0, 0)
+end
+local previousObjectById = level.object_by_id
+level.object_by_id = function()
+	return nil
+end
+local previousSend = utils.send_to_nearest_accessible_vertex
+utils.send_to_nearest_accessible_vertex = function()
+	return 0
+end
+local previousSurge = xr_conditions.surge_started
+xr_conditions.surge_started = function()
+	return false
+end
+
+local registry = simulation_objects.get_sim_obj_registry()
+registry.objects[3] = {
+	clsid = function()
+		return clsid.smart_terrain
+	end
+}
+action:soldier_execute()
+assert(movement == move.stand)
+registry.objects[3] = nil
+movement = -1
+action.time_to_update = 0
+action:soldier_execute()
+assert(movement == move.stand)
+
+get_object_squad = previousGetSquad
+level.vertex_position = previousVertexPosition
+level.object_by_id = previousObjectById
+utils.send_to_nearest_accessible_vertex = previousSend
+xr_conditions.surge_started = previousSurge
+return true
+)Lua";
+	lua_State* state = Script->lua();
+	const int stack = lua_gettop(state);
+	const int loadResult = luaL_loadbuffer(state, fixture, sizeof(fixture) - 1, "@reach_task_missing_commander");
+	const int callResult = loadResult == 0 ? lua_pcall(state, 0, 1, 0) : loadResult;
+	if (callResult != 0)
+	{
+		Msg("! [selftest] reach-task commander fallback failed: %s", lua_tostring(state, -1));
+		lua_settop(state, stack);
+		return false;
+	}
+	const bool result = lua_toboolean(state, -1) != 0;
+	lua_settop(state, stack);
+	SELFTEST_CHECK(result, "a missing commander must place soldiers on stand without indexing a nil level object");
+	return true;
+}
+
 SELFTEST(script_engine_ownership, true)
 {
 	if (g_pGameLevel == nullptr)
@@ -1280,10 +1589,17 @@ SELFTEST(script_engine_ownership, true)
 		SELFTEST_CHECK(CScriptEngine::EngineFromState(secondary->lua()) == secondary, "a VM must resolve its owning engine independently of the active viewer");
 		SELFTEST_CHECK(CScriptEngine::EngineFromState(Context.PreviousScript->lua()) == Context.PreviousScript, "the primary VM must retain its own engine");
 		SELFTEST_CHECK(CScriptEngine::EngineFromState(nullptr) == nullptr, "an absent VM must not resolve an engine");
+		lua_State* Coroutine = lua_newthread(secondary->lua());
+		SELFTEST_CHECK(CScriptEngine::EngineFromState(Coroutine) == secondary, "a coroutine must resolve its owning engine rather than the active viewer");
+		lua_pop(secondary->lua(), 1);
 		g_ai_space = &Secondary;
 		ImUtils::Viewer::RestoreViewerPrimaryContext();
 		SELFTEST_CHECK(g_pScriptEngine == Context.PreviousScript && g_ai_space == Context.PreviousAi, "viewer work must restore the primary script context");
 		g_ai_space = &Secondary;
+		g_pScriptEngine = nullptr;
+		CScriptStorage::print_error(secondary->lua(), LUA_ERRRUN);
+		secondary->script_log(ScriptStorage::eLuaMessageTypeError, "[selftest] secondary VM error routing");
+		SELFTEST_CHECK(CScriptEngine::EngineFromState(secondary->lua()) == secondary, "script error reporting must not require a global engine");
 		g_pScriptEngine = secondary;
 		SELFTEST_CHECK(!ScriptBinding::HasActor(), "a fresh Lua VM must not report an actor binding");
 		luabind::functor<void> previousFramework = g_pGamePersistent->ixr_framework_onframe;
@@ -1316,6 +1632,11 @@ SELFTEST(script_engine_ownership, true)
 	SELFTEST_CHECK(g_pScriptEngine == nullptr, "AI space must not retain its destroyed script engine globally");
 	SELFTEST_CHECK(item->HasCreators(Context.PreviousScript), "secondary teardown removed the primary creator");
 	return true;
+}
+
+SELFTEST(physics_group_lifetime, true)
+{
+	return ValidateCollisionGroupsForTest();
 }
 
 SELFTEST(sound_geometry_validation, true)
@@ -1793,6 +2114,92 @@ static bool RewriteSpawnState(const NET_Packet& packet, u32 sizeOffset, s32 size
 
 } // namespace SelfTestDetail
 
+SELFTEST(vfs_separator_lookup, false)
+{
+	string_path nativePath;
+	FS.update_path(nativePath, _app_data_root_, "_selftest\\separator_lookup.txt");
+	{
+		IWriter* writer = FS.w_open(nativePath);
+		SELFTEST_CHECK(writer != nullptr && writer->valid(), "the separator fixture must be writable");
+		writer->w_string("separator");
+		FS.w_close(writer);
+	}
+	FS.file_update(nativePath);
+	xr_string forwardPath = nativePath;
+	std::replace(forwardPath.begin(), forwardPath.end(), '\\', '/');
+	IReader* reader = FS.r_open(forwardPath.c_str());
+	SELFTEST_CHECK(reader != nullptr, "the VFS must accept forward slashes in a native Windows-backed path");
+	xr_string text;
+	reader->r_string(text);
+	SELFTEST_CHECK(text == "separator", "separator-normalized lookup must preserve the file contents");
+	FS.r_close(reader);
+	FS.file_delete(nativePath);
+	return true;
+}
+
+SELFTEST(r4_sampler_state_bounds, true)
+{
+	if (!psDeviceFlags.test(rsR4))
+	{
+		Msg("* [selftest] r4_sampler_state_bounds: not applicable to the active renderer");
+		return true;
+	}
+	SELFTEST_CHECK(Render != nullptr && Render->ValidateSamplerStatesForTest(), "invalid and oversized sampler arrays must be rejected without corrupting the D3D binding array");
+	return true;
+}
+
+SELFTEST(killer_assignment_lifecycle, false)
+{
+	CSE_ALifeCreatureActor server("actor");
+	server.ID = 0x12345;
+	server.set_health(1.f);
+	SELFTEST_CHECK(!server.assign_killer_id(0x42), "a live creature must reject an early network killer assignment");
+	SELFTEST_CHECK(server.get_killer_id() == ALife::INVALID_OBJECT_ID, "a rejected assignment must not poison later saves");
+	NET_Packet aliveSave;
+	server.STATE_Write(aliveSave);
+
+	CSE_ALifeCreatureActor legacyPoisoned("actor");
+	legacyPoisoned.ID = 0x12346;
+	legacyPoisoned.set_health(1.f);
+	legacyPoisoned.set_killer_id(0x42);
+	NET_Packet repairedSave;
+	legacyPoisoned.STATE_Write(repairedSave);
+	SELFTEST_CHECK(legacyPoisoned.get_killer_id() == ALife::INVALID_OBJECT_ID, "saving must canonicalize a stale live-creature killer from an old state transition");
+
+	server.set_health(0.f);
+	SELFTEST_CHECK(server.assign_killer_id(0x42), "the authoritative death path must retain its killer");
+	SELFTEST_CHECK(server.get_killer_id() == 0x42, "the dead creature killer must be serialized");
+	NET_Packet deadSave;
+	server.STATE_Write(deadSave);
+
+	u32 healthOffset = 0;
+	u32 healthFields = 0;
+	const u8 aliveHealth[] = { 0, 0, 128, 63 };
+	const u8 zeroHealth[] = { 0, 0, 0, 0 };
+	for (u32 index = 0; index + sizeof(aliveHealth) <= aliveSave.B.data.size(); ++index)
+	{
+		if (memcmp(aliveSave.B.data.data() + index, aliveHealth, sizeof(aliveHealth)) != 0 || memcmp(deadSave.B.data.data() + index, zeroHealth, sizeof(zeroHealth)) != 0)
+			continue;
+		healthOffset = index;
+		++healthFields;
+	}
+	SELFTEST_CHECK(healthFields == 1, "the legacy packet must contain exactly one changed health field");
+	memcpy(deadSave.B.data.data() + healthOffset, aliveHealth, sizeof(aliveHealth));
+	NET_Packet legacyPacket;
+	legacyPacket.w(deadSave.B.data.data(), deadSave.B.data.size());
+	legacyPacket.read_start();
+	CSE_ALifeCreatureActor legacy("actor");
+	legacy.STATE_Read(legacyPacket, legacyPacket.B.data.size());
+	SELFTEST_CHECK(legacy.get_health() == 1.f && legacy.get_killer_id() == ALife::INVALID_OBJECT_ID, "legacy loading must discard a stale killer instead of failing the next save");
+	NET_Packet reserialized;
+	legacy.STATE_Write(reserialized);
+
+	SELFTEST_CHECK(server.assign_killer_id(ALife::INVALID_OBJECT_ID), "killer cleanup must remain valid after the retention interval");
+	server.set_health(1.f);
+	SELFTEST_CHECK(server.get_killer_id() == ALife::INVALID_OBJECT_ID, "a reused creature id must start without a stale killer");
+	return true;
+}
+
 SELFTEST(actor_spawn_roundtrip, false)
 {
 	CSE_ALifeCreatureActor server("actor");
@@ -2199,6 +2606,59 @@ SELFTEST(missing_rocket_cleanup, false)
 	return true;
 }
 
+SELFTEST(alife_patrol_degenerate_paths, false)
+{
+	constexpr char emptyName[] = "zz_selftest_alife_empty";
+	constexpr char singleName[] = "zz_selftest_alife_single";
+	CPatrolPathStorage& storage = ai().patrol_paths_raw();
+	struct SPathCleanup
+	{
+		CPatrolPathStorage* Storage;
+		~SPathCleanup()
+		{
+			Storage->remove_path("zz_selftest_alife_empty");
+			Storage->remove_path("zz_selftest_alife_single");
+		}
+	} Cleanup{ &storage };
+	storage.add_path(emptyName, new CPatrolPath(emptyName));
+	CPatrolPath* single = new CPatrolPath(singleName);
+	single->add_vertex(CPatrolPoint(nullptr, nullptr, nullptr, single, Fvector().set(0.f, 0.f, 0.f), 0, 0, "only"), 0);
+	storage.add_path(singleName, single);
+
+	CSE_ALifeMonsterAbstract server("m_dog_e");
+	server.m_tGraphID = GameGraph::_GRAPH_ID(-1);
+	server.m_tNodeID = 0;
+	CALifeMonsterPatrolPathManager manager(&server);
+	manager.route_type(PatrolPathManager::ePatrolRouteTypeContinue);
+	manager.path("zz_selftest_alife_missing");
+	manager.update();
+	SELFTEST_CHECK(manager.completed(), "a missing patrol path must complete without dereferencing null");
+
+	manager.start_type(PatrolPathManager::ePatrolStartTypeFirst);
+	manager.path(storage.path(emptyName, true));
+	manager.update();
+	SELFTEST_CHECK(manager.completed(), "an empty patrol path must complete without selecting a vertex");
+
+	manager.start_type(PatrolPathManager::ePatrolStartTypePoint);
+	manager.start_vertex_index(99);
+	manager.path(storage.path(singleName, true));
+	manager.update();
+	SELFTEST_CHECK(manager.completed(), "an invalid start vertex must stop navigation instead of indexing outside the path");
+
+	manager.path(static_cast<const CPatrolPath*>(nullptr));
+	manager.start_type(PatrolPathManager::ePatrolStartTypeFirst);
+	manager.path(storage.path(singleName, true));
+	manager.update();
+	SELFTEST_CHECK(manager.completed(), "a terminal vertex without outgoing edges must return before the end iterator is dereferenced");
+
+	manager.path(static_cast<const CPatrolPath*>(nullptr));
+	manager.start_type(PatrolPathManager::ePatrolStartTypeNearest);
+	manager.path(storage.path(singleName, true));
+	manager.update();
+	SELFTEST_CHECK(manager.completed(), "nearest-point selection without a usable game graph must stop safely");
+	return true;
+}
+
 SELFTEST(patrol_path_shared_ownership, false)
 {
 	xr_shared_ptr<CPatrolPath> path = xr_make_shared<CPatrolPath>("selftest_patrol_ownership");
@@ -2245,6 +2705,8 @@ public:
 			Msg("* level_selftest: all tests passed");
 		else
 			Msg("! level_selftest: %d test(s) FAILED", Failed);
+		if (Autotest::Active())
+			Autotest::Complete(Failed == 0);
 	}
 	virtual void Info(TInfo& I)
 	{
@@ -2252,116 +2714,40 @@ public:
 	}
 };
 
-class CCC_SandboxBuild : public IConsole_Command
+SELFTEST(autotest_command_quoting, false)
 {
-public:
-	CCC_SandboxBuild(const char* N) : IConsole_Command(N)
-	{
-	}
-	virtual void Execute(const char* args)
-	{
-		if (args == nullptr || args[0] == 0)
-		{
-			Msg("! sandbox_build <flat|sine|slope|crater|steps|prebuilt:<level>> [resources_mask]");
-			return;
-		}
-
-		string64 Preset;
-		_GetItem(args, 0, Preset, ' ');
-
-		Sandbox::STerrainParams Terrain;
-		string64 Folder;
-		if (0 == xr_strcmp(Preset, "flat"))
-		{
-			Terrain.Kind = Sandbox::ETerrainKind::Flat;
-			xr_strcpy(Folder, "viewer_flat");
-		}
-		else if (0 == strncmp(Preset, "prebuilt:", 9) && Preset[9])
-		{
-			Terrain.Kind = Sandbox::ETerrainKind::PrebuiltLevel;
-			Terrain.PrebuiltLevel = Preset + 9;
-			xr_sprintf(Folder, "viewer_prebuilt_%s", Preset + 9);
-		}
-		else if (Sandbox::AnalyticPresetFromString(Preset, Terrain.Analytic) && Terrain.Analytic != Sandbox::EAnalyticPreset::Plane)
-		{
-			Terrain.Kind = Sandbox::ETerrainKind::Analytic;
-			xr_sprintf(Folder, "viewer_%s", Preset);
-		}
-		else
-		{
-			Msg("! sandbox_build: unknown preset '%s'", Preset);
-			return;
-		}
-
-		// Optional mask: everything after the first token.
-		Flags32 Mask;
-		const char* MaskBegin = strchr(args, ' ');
-		if (MaskBegin && MaskBegin[1])
-		{
-			if (!LevelResourceMaskFromString(MaskBegin + 1, Mask))
-			{
-				Msg("! sandbox_build: bad resources mask '%s'", MaskBegin + 1);
-				return;
-			}
-		}
-		else
-		{
-			Mask.zero();
-			Mask.set(u32(ELevelResource::Collision) | u32(ELevelResource::AiMap) | u32(ELevelResource::PatrolPaths), true);
-		}
-
-		SLevelDesc Desc;
-		Desc.Resources = Mask;
-		const Flags32 Effective = Desc.Validate();
-
-		if (!Sandbox::BuildLevel(Terrain, Folder, Effective))
-		{
-			Msg("! sandbox_build: build failed");
-			return;
-		}
-
-		Msg("* sandbox_build: wrote level '%s' with resources [%s]:", Folder, LevelResourceMaskToString(Effective).c_str());
-		string_path LevelDir;
-		FS.update_path(LevelDir, _game_levels_, Folder);
-		std::error_code Ec;
-		for (const std::filesystem::directory_entry& Entry : std::filesystem::directory_iterator(LevelDir, Ec))
-			Msg("*   %s", Entry.path().filename().string().c_str());
-	}
-	virtual void Info(TInfo& I)
-	{
-		xr_strcpy(I, "<flat|sine|slope|crater|steps|prebuilt:<level>> [resources_mask] - build a sandbox level bundle");
-	}
-};
-
-class CCC_SandboxRemove : public IConsole_Command
-{
-public:
-	CCC_SandboxRemove(const char* N) : IConsole_Command(N)
-	{
-	}
-	virtual void Execute(const char* args)
-	{
-		string64 Folder;
-		_GetItem(args, 0, Folder, ' ');
-		if (Folder[0] == 0)
-		{
-			Msg("! sandbox_remove <foldername>");
-			return;
-		}
-		Sandbox::RemoveLevel(Folder);
-		Msg("* sandbox_remove: removed '%s'", Folder);
-	}
-	virtual void Info(TInfo& I)
-	{
-		xr_strcpy(I, "<foldername> - remove a generated sandbox level");
-	}
-};
+	char Command[64];
+	xr_strcpy(Command, "\"load cs_viewer_base\"");
+	Autotest::NormalizeCommand(Command);
+	SELFTEST_CHECK(0 == xr_strcmp(Command, "load cs_viewer_base"), "a quoted multi-word autotest command must reach the console without outer quotes");
+	xr_strcpy(Command, "level_selftest");
+	Autotest::NormalizeCommand(Command);
+	SELFTEST_CHECK(0 == xr_strcmp(Command, "level_selftest"), "an unquoted command must remain unchanged");
+	xr_strcpy(Command, " \t\"level_selftest\" \r\n");
+	Autotest::NormalizeCommand(Command);
+	SELFTEST_CHECK(0 == xr_strcmp(Command, "level_selftest"), "outer whitespace must not prevent removal of command quotes");
+	xr_strcpy(Command, "\"\"");
+	Autotest::NormalizeCommand(Command);
+	SELFTEST_CHECK(Command[0] == 0, "an empty quoted command must remain empty");
+	return true;
+}
 
 void RegisterConsoleCommands()
 {
 	CMD1(CCC_LevelSelfTest, "level_selftest");
-	CMD1(CCC_SandboxBuild, "sandbox_build");
-	CMD1(CCC_SandboxRemove, "sandbox_remove");
 }
 
 } // namespace SelfTest
+#else
+#include "StdAfx.h"
+#include "LevelSelfTests.h"
+
+namespace SelfTest
+{
+	void Register(const char*, TestFn, bool) {}
+	int RunAll(bool, const char*) { return 0; }
+	bool StartupFlagPresent() { return false; }
+	void RunStartupTests() {}
+	void RegisterConsoleCommands() {}
+}
+#endif
