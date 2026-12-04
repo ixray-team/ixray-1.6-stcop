@@ -312,6 +312,10 @@ namespace ImUtils::Viewer
 		bool OtherEditorsPending = false;
 		bool RestoreMenu = false;
 		bool MenuWasActive = false;
+		Flags32 PrimaryInspectorSceneFlags = {};
+		Flags32 PrimaryInspectorZoneFlags = {};
+		CCustomHUD* PrimaryInspectorHud = nullptr;
+		bool PrimaryInspectorWindowOpen = false;
 		char SaveName[64] = {};
 		char ExpectedLevel[64] = {};
 	};

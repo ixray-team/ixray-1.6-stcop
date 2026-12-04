@@ -13,6 +13,7 @@
 #include "../../saved_game_wrapper.h"
 #include "../../../xrEngine/ImGuiManager.h"
 #include "../../../xrEngine/xr_collide_form.h"
+#include "imgui_internal.h"
 
 extern CUIGameCustom* CurrentGameUI();
 extern void start_tutorial(const char* name);
@@ -347,25 +348,111 @@ namespace ImUtils::Viewer
 			break;
 		case 8:
 		{
-			const Flags32 primaryFlags = g_hud != nullptr ? HUD().world_prims.m_flags : Flags32{};
-			if (!SetInspectorNow("ai_map", true) || (g_hud != nullptr && primaryFlags.flags != HUD().world_prims.m_flags.flags) || !ViewerState.InspectorSceneFlags.test(LevelInspector::ESF_DRAW_L_GRID))
+			CCustomHUD* primaryHud = ViewerSessionDetail::Manager != nullptr ? ViewerSessionDetail::Manager->PrimaryHud : nullptr;
+			LevelInspector* primaryInspector = primaryHud != nullptr ? &static_cast<CHUDManager*>(primaryHud)->world_prims : nullptr;
+			const Flags32 primaryFlags = primaryInspector != nullptr ? primaryInspector->m_flags : Flags32{};
+			if (!SetInspectorNow("ai_map", true) || (primaryInspector != nullptr && primaryFlags.flags != primaryInspector->m_flags.flags) || !ViewerState.InspectorSceneFlags.test(LevelInspector::ESF_DRAW_L_GRID))
 			{
 				fail("viewer AI-map inspector leaked into the primary inspector");
 				return;
 			}
-			if (!SetInspectorNow("waypoints", true) || (g_hud != nullptr && primaryFlags.flags != HUD().world_prims.m_flags.flags))
+			if (!SetInspectorNow("waypoints", true) || (primaryInspector != nullptr && primaryFlags.flags != primaryInspector->m_flags.flags))
 			{
 				fail("viewer waypoint inspector leaked into the primary inspector");
 				return;
 			}
-			SetInspectorNow("all_off", false);
-			if (ViewerState.InspectorSceneFlags.flags != 0 || ViewerState.InspectorZoneFlags.flags != 0 || (SessionInspector != nullptr && SessionInspector->m_flags.flags != 0))
+			if (!SetInspectorNow("all_off", false) || ViewerState.InspectorSceneFlags.flags != 0 || ViewerState.InspectorZoneFlags.flags != 0)
 			{
 				fail("session inspector flags did not reset independently");
 				return;
 			}
-			Msg("* [editor-checks] HUD and inspector isolation passed for %s", ViewerLifecycleDetail::EditorName(Lifecycle.ExpectedEditor));
-			advance();
+			if (!ViewerLifecycleDetail::PrimaryReady())
+			{
+				Msg("* [editor-checks] HUD and basic inspector isolation passed for %s", ViewerLifecycleDetail::EditorName(Lifecycle.ExpectedEditor));
+				advance();
+				break;
+			}
+			if (primaryInspector == nullptr || dynamic_cast<CViewerEditor*>(Mode()) == nullptr)
+			{
+				fail("primary inspector or common viewer base is unavailable");
+				return;
+			}
+			Lifecycle.PrimaryInspectorHud = primaryHud;
+			Lifecycle.PrimaryInspectorSceneFlags = primaryInspector->m_flags;
+			Lifecycle.PrimaryInspectorZoneFlags = primaryInspector->m_zone_flags;
+			Lifecycle.PrimaryInspectorWindowOpen = Engine.External.EditorStates[static_cast<u8>(EditorUI::LevelInspector)];
+			primaryInspector->m_flags.set(LevelInspector::ESF_DRAW_ZONES, true);
+			primaryInspector->m_zone_flags.set(LevelInspector::EZI_RESTR | LevelInspector::EZI_SMART_TERRAIN, true);
+			const u32 requiredZones = LevelInspector::EZI_RESTR | LevelInspector::EZI_SMART_TERRAIN;
+			const u32 expectedPrimaryScene = Lifecycle.PrimaryInspectorSceneFlags.flags | LevelInspector::ESF_DRAW_ZONES;
+			const u32 expectedPrimaryZones = Lifecycle.PrimaryInspectorZoneFlags.flags | requiredZones;
+			if (!SetInspectorNow("space_restrictors", true) || !SetInspectorNow("smart_terrain", true) ||
+				!ViewerState.InspectorSceneFlags.test(LevelInspector::ESF_DRAW_ZONES) || !ViewerState.InspectorZoneFlags.test(requiredZones) ||
+				primaryInspector->m_flags.flags != expectedPrimaryScene || primaryInspector->m_zone_flags.flags != expectedPrimaryZones)
+			{
+				fail("viewer zone API changed the primary inspector or did not enable the complete zone state");
+				return;
+			}
+			Engine.External.EditorStates[static_cast<u8>(EditorUI::LevelInspector)] = true;
+			Lifecycle.CheckIndex = 16;
+			Lifecycle.CheckWait = 0;
+			break;
+		}
+		case 16:
+		{
+			LevelInspector* primaryInspector = Lifecycle.PrimaryInspectorHud != nullptr ? &static_cast<CHUDManager*>(Lifecycle.PrimaryInspectorHud)->world_prims : nullptr;
+			if (primaryInspector == nullptr || (ViewerSessionDetail::Manager != nullptr && ViewerSessionDetail::Manager->PrimaryHud != Lifecycle.PrimaryInspectorHud))
+			{
+				fail("primary inspector was lost during simultaneous rendering");
+				return;
+			}
+			const ImGuiWindow* primaryWindow = ImGui::GetCurrentContext() != nullptr ? ImGui::FindWindowByName("Level Inspector") : nullptr;
+			if (SessionInspector == nullptr || primaryWindow == nullptr || !primaryWindow->WasActive)
+				return;
+			const u32 requiredZones = LevelInspector::EZI_RESTR | LevelInspector::EZI_SMART_TERRAIN;
+			if (!primaryInspector->m_flags.test(LevelInspector::ESF_DRAW_ZONES) || !primaryInspector->m_zone_flags.test(requiredZones) ||
+				!ViewerState.InspectorSceneFlags.test(LevelInspector::ESF_DRAW_ZONES) || !ViewerState.InspectorZoneFlags.test(requiredZones) ||
+				!SessionInspector->m_flags.test(LevelInspector::ESF_DRAW_ZONES) || !SessionInspector->m_zone_flags.test(requiredZones) ||
+				SessionInspector == primaryInspector || SessionInspector->EditorUI)
+			{
+				fail("simultaneous primary and viewer zone rendering is not independently owned");
+				return;
+			}
+			Msg("* [inspector-isolation] primary and '%s' rendered Zones + Restrictors + Smart terrains simultaneously", ViewerLifecycleDetail::EditorName(Lifecycle.ExpectedEditor));
+			primaryInspector->m_zone_flags.set(LevelInspector::EZI_RESTR, false);
+			Lifecycle.CheckIndex = 17;
+			Lifecycle.CheckWait = 0;
+			break;
+		}
+		case 17:
+		{
+			LevelInspector* primaryInspector = Lifecycle.PrimaryInspectorHud != nullptr ? &static_cast<CHUDManager*>(Lifecycle.PrimaryInspectorHud)->world_prims : nullptr;
+			const u32 requiredZones = LevelInspector::EZI_RESTR | LevelInspector::EZI_SMART_TERRAIN;
+			if (primaryInspector == nullptr || primaryInspector->m_zone_flags.test(LevelInspector::EZI_RESTR) || !primaryInspector->m_zone_flags.test(LevelInspector::EZI_SMART_TERRAIN) ||
+				!ViewerState.InspectorZoneFlags.test(requiredZones))
+			{
+				fail("disabling a primary inspector zone changed the wrong session");
+				return;
+			}
+			primaryInspector->m_flags = Lifecycle.PrimaryInspectorSceneFlags;
+			primaryInspector->m_zone_flags = Lifecycle.PrimaryInspectorZoneFlags;
+			Engine.External.EditorStates[static_cast<u8>(EditorUI::LevelInspector)] = Lifecycle.PrimaryInspectorWindowOpen;
+			Lifecycle.PrimaryInspectorHud = nullptr;
+			const bool inspectorReset = SetInspectorNow("all_off", false);
+			const bool viewerReset = ViewerState.InspectorSceneFlags.flags == 0 && ViewerState.InspectorZoneFlags.flags == 0 && ViewerState.InspectorSkeletonFlags.flags == 0 &&
+				ViewerState.InspectorSelectionFlags.flags == 0 && ViewerState.InspectorTextFlags.flags == 0 && ViewerState.InspectorSpatialMask == 0;
+			const bool sessionReset = SessionInspector == nullptr || (SessionInspector->m_flags.flags == 0 && SessionInspector->m_zone_flags.flags == 0 &&
+				SessionInspector->m_skeleton_flags.flags == 0 && SessionInspector->m_selection_flags.flags == 0 && SessionInspector->m_selection_text_flags.flags == 0 &&
+				SessionInspector->m_spatials_mask == ESPATIAL_TYPE::NONE);
+			if (!inspectorReset || !viewerReset || !sessionReset || primaryInspector->m_flags.flags != Lifecycle.PrimaryInspectorSceneFlags.flags ||
+				primaryInspector->m_zone_flags.flags != Lifecycle.PrimaryInspectorZoneFlags.flags)
+			{
+				fail("inspector reset or primary state restoration failed");
+				return;
+			}
+			Msg("* [inspector-isolation] PASS editor=%s: stock rendering, opposite toggles, primary UI and independent reset", ViewerLifecycleDetail::EditorName(Lifecycle.ExpectedEditor));
+			Lifecycle.CheckIndex = 9;
+			Lifecycle.CheckWait = 0;
 			break;
 		}
 		case 9:

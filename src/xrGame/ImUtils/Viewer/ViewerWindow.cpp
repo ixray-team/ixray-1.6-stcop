@@ -669,7 +669,7 @@ namespace ViewerWindowDetail
 			int enabled = 0;
 			if (args == nullptr || sscanf(args, "%63s %d", category, &enabled) != 2)
 			{
-				Msg("! viewer_inspector <ai_map|waypoints|game_graph|ai_paths|smart_terrain|cform|selection|all_off> <0|1>");
+				Msg("! viewer_inspector <ai_map|waypoints|game_graph|ai_paths|space_restrictors|smart_terrain|cform|selection|all_off> <0|1>");
 				return;
 			}
 			SViewerRequest request;

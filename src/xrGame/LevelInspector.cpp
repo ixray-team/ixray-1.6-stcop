@@ -793,7 +793,7 @@ LevelInspector::LevelInspector(bool hm, bool editorUI) : hud_mode(hm), EditorUI(
 
 LevelInspector::~LevelInspector()
 {
-	if (!hud_mode)
+	if (!hud_mode && EditorUI)
 		GImGUIManager->Windows().Unsubscribe("LevelInspector");
 	xr_delete(hud_prims);
 	xr_delete(GraphConfig);

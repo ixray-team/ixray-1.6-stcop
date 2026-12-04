@@ -46,6 +46,7 @@ extern CALifeSimulator* alife();
 #include "../ImUtils/Viewer/ViewerEditor.h"
 #include "../xrNetServer/BaseClient.h"
 #include "../xrScripts/script_engine.h"
+#include "../xrCore/Kernel/EngineExternal.h"
 #include "../xrScripts/exports/script_ini_file.h"
 #include "../script_binder.h"
 #include "../saved_game_wrapper.h"
@@ -77,6 +78,7 @@ struct STestRecord
 	const char*	Name;
 	TestFn		Fn;
 	bool		NeedsDeviceReady;
+	bool		RequiresCallOfPripyat;
 };
 
 // Function-local static registry: no globals, and by xrGame DLL load time
@@ -87,16 +89,16 @@ static xr_vector<STestRecord>& TestRegistry()
 	return Registry;
 }
 
-void Register(const char* name, TestFn fn, bool needsDeviceReady)
+void Register(const char* name, TestFn fn, bool needsDeviceReady, bool requiresCallOfPripyat)
 {
-	TestRegistry().push_back({ name, fn, needsDeviceReady });
+	TestRegistry().push_back({ name, fn, needsDeviceReady, requiresCallOfPripyat });
 }
 
 struct SAutoRegister
 {
-	SAutoRegister(const char* name, TestFn fn, bool needsDeviceReady)
+	SAutoRegister(const char* name, TestFn fn, bool needsDeviceReady, bool requiresCallOfPripyat = false)
 	{
-		Register(name, fn, needsDeviceReady);
+		Register(name, fn, needsDeviceReady, requiresCallOfPripyat);
 	}
 };
 
@@ -109,6 +111,8 @@ int RunAll(bool includeDeviceTests, const char* onlyName)
 		if (onlyName != nullptr && onlyName[0] != 0 && 0 != xr_strcmp(Test.Name, onlyName))
 			continue;
 		if (Test.NeedsDeviceReady && !includeDeviceTests)
+			continue;
+		if (Test.RequiresCallOfPripyat && !EngineExternal().CallOfPripyatMode())
 			continue;
 
 		++Ran;
@@ -173,6 +177,11 @@ void RunStartupTests()
 #define SELFTEST(TestName, NeedsDeviceReady) \
 	static bool SelfTestFn_##TestName(); \
 	static const SelfTest::SAutoRegister SelfTestReg_##TestName(#TestName, &SelfTestFn_##TestName, NeedsDeviceReady); \
+	static bool SelfTestFn_##TestName()
+
+#define SELFTEST_COP(TestName, NeedsDeviceReady) \
+	static bool SelfTestFn_##TestName(); \
+	static const SelfTest::SAutoRegister SelfTestReg_##TestName(#TestName, &SelfTestFn_##TestName, NeedsDeviceReady, true); \
 	static bool SelfTestFn_##TestName()
 
 // ---------------------------------------------------------------------------
@@ -1339,7 +1348,7 @@ SELFTEST(script_ini_exports, true)
 	return true;
 }
 
-SELFTEST(simulation_target_contract, true)
+SELFTEST_COP(simulation_target_contract, true)
 {
 	CAI_Space Space;
 	struct SContextRestore
@@ -1423,7 +1432,7 @@ return true
 	return true;
 }
 
-SELFTEST(reach_task_missing_commander, true)
+SELFTEST_COP(reach_task_missing_commander, true)
 {
 	CAI_Space Space;
 	struct SContextRestore

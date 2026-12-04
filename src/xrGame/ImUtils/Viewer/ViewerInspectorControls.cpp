@@ -46,8 +46,13 @@ bool CViewerSession::SetInspectorNow(const char* category, bool enabled)
 		ViewerState.InspectorSceneFlags.set(LevelInspector::ESF_DRAW_G_GRID, enabled);
 	else if (0 == _stricmp(category, "ai_paths"))
 		ViewerState.InspectorSceneFlags.set(LevelInspector::ESF_DRAW_AI_PATHS, enabled);
-	else if (0 == _stricmp(category, "smart_terrain"))
-		ViewerState.InspectorZoneFlags.set(LevelInspector::EZI_SMART_TERRAIN, enabled);
+	else if (0 == _stricmp(category, "space_restrictors") || 0 == _stricmp(category, "smart_terrain"))
+	{
+		const u32 flag = 0 == _stricmp(category, "space_restrictors") ? LevelInspector::EZI_RESTR : LevelInspector::EZI_SMART_TERRAIN;
+		ViewerState.InspectorZoneFlags.set(flag, enabled);
+		if (enabled)
+			ViewerState.InspectorSceneFlags.set(LevelInspector::ESF_DRAW_ZONES, true);
+	}
 	else if (0 == _stricmp(category, "cform"))
 		ViewerState.InspectorSceneFlags.set(LevelInspector::ESF_DRAW_CFORM | LevelInspector::ESF_DRAW_CFORM_TRIS, enabled);
 	else if (0 == _stricmp(category, "selection"))
@@ -66,7 +71,7 @@ bool CViewerSession::SetInspectorNow(const char* category, bool enabled)
 	}
 	else
 	{
-		Msg("! viewer_inspector: expected ai_map, waypoints, game_graph, ai_paths, smart_terrain, cform, selection, or all_off");
+		Msg("! viewer_inspector: expected ai_map, waypoints, game_graph, ai_paths, space_restrictors, smart_terrain, cform, selection, or all_off");
 		return false;
 	}
 	synchronizeInspector();

@@ -444,6 +444,12 @@ namespace ViewerLifecycleDetail
 		}
 		if (actor == nullptr || manager.PrimaryPlayerHud == nullptr || manager.PrimaryPlayerHud->GetModel() == nullptr)
 			return false;
+		if (actor->IsTalking())
+		{
+			actor->StopTalk();
+			Msg("* [editor-checks] closed the primary dialogue before the OMF weapon check");
+			return false;
+		}
 		CInventory& inventory = actor->inventory();
 		if (Wait % 120 == 0)
 		{
@@ -575,6 +581,17 @@ void ImUtils::Viewer::CViewerSession::SetLifecycleStage(SViewerLifecycleTestStat
 void ImUtils::Viewer::CViewerSession::FinishLifecycleTest(bool passed, const char* reason)
 {
 	ViewerLifecycleDetail::CloseToolWindows();
+	if (Lifecycle.PrimaryInspectorHud != nullptr)
+	{
+		if (ViewerSessionDetail::Manager != nullptr && ViewerSessionDetail::Manager->PrimaryHud == Lifecycle.PrimaryInspectorHud)
+		{
+			CHUDManager& primaryHud = *static_cast<CHUDManager*>(Lifecycle.PrimaryInspectorHud);
+			primaryHud.world_prims.m_flags = Lifecycle.PrimaryInspectorSceneFlags;
+			primaryHud.world_prims.m_zone_flags = Lifecycle.PrimaryInspectorZoneFlags;
+		}
+		Engine.External.EditorStates[static_cast<u8>(EditorUI::LevelInspector)] = Lifecycle.PrimaryInspectorWindowOpen;
+		Lifecycle.PrimaryInspectorHud = nullptr;
+	}
 	Msg("* [lifecycle] %s: editor=%s, %s", passed ? "PASS" : "FAIL", ViewerLifecycleDetail::EditorName(Lifecycle.ExpectedEditor), reason);
 	Lifecycle.Active = false;
 	Lifecycle.Ui.Active = false;

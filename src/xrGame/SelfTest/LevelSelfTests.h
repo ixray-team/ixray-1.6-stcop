@@ -7,9 +7,9 @@ namespace SelfTest
 {
 	using TestFn = bool (*)();	// return true = pass; use SELFTEST_CHECK to Msg and return false
 
-	void	Register(const char* name, TestFn fn, bool needsDeviceReady);
+	void	Register(const char* name, TestFn fn, bool needsDeviceReady, bool requiresCallOfPripyat = false);
 	// Logs each result, returns the failure count. Tests flagged
-	// needsDeviceReady run only when includeDeviceTests is true.
+	// needsDeviceReady run only when includeDeviceTests is true. CoP-only tests are skipped on other platforms.
 	int		RunAll(bool includeDeviceTests, const char* onlyName = nullptr);
 	// True when the command line contains -level_selftest.
 	bool	StartupFlagPresent();
