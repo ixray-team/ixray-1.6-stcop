@@ -193,6 +193,8 @@ public:
 	void						UpdateCL			( ) override;
 	void draw_electrical_fur();
 			void						UpdateLensFOV		(CWeapon* wpn, float value);
+	float LensFovBlend = 0.f;
+	float LensFovValue = 0.f;
 	void CheckFlyhack();
 			void						UpdatePlayerView	( );
 

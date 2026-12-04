@@ -3039,18 +3039,7 @@ void CWeaponMagazined::InitAddons()
 
 			m_scope_recoil.m_fScopeAttachedRecoilReduction = pSettings->read_if_exists<float>(get_scope_section, "scope_attached_recoil_reduction", 1.0f);
 
-			m_lens_zoom_params.factor_min = pSettings->read_if_exists<float>(get_scope_section, "min_lens_factor", 1.0f);
-			m_lens_zoom_params.factor_max = pSettings->read_if_exists<float>(get_scope_section, "max_lens_factor", 1.0f);
-			m_lens_zoom_params.need_lens_frame = pSettings->read_if_exists<bool>(get_scope_section, "need_lens_frame", false);
-
-			m_lens_zoom_params.speed = pSettings->read_if_exists<float>(get_scope_section, "lens_speed", 0.0f);
-			m_lens_zoom_params.gyro_period = pSettings->read_if_exists<float>(get_scope_section, "lens_gyro_sound_period", 0.0f);
-
-			m_lens_zoom_params.lens_factor_levels_count = pSettings->read_if_exists<float>(get_scope_section, "lens_factor_levels_count", 5.0f);
-			m_lens_zoom_params.delta = 1.0f / m_lens_zoom_params.lens_factor_levels_count;
-
-			m_lens_zoom_params.force_zoom_sound = pSettings->read_if_exists<bool>(get_scope_section, "force_zoom_sound", false);
-
+			LoadLensParams(get_scope_section);
 			LoadNightBrightnessParamsFromSection(get_scope_section);
 
 			get_scope_section = GetNameWithAttachmentScope();
@@ -3086,21 +3075,9 @@ void CWeaponMagazined::InitAddons()
 
 		LoadScopeEffects(get_scope_section.c_str());
 
-		m_lens_zoom_params.factor_min = pSettings->read_if_exists<float>(get_scope_section, "min_lens_factor", 1.0f);
-		m_lens_zoom_params.factor_max = pSettings->read_if_exists<float>(get_scope_section, "max_lens_factor", 1.0f);
-		m_lens_zoom_params.need_lens_frame = pSettings->read_if_exists<bool>(get_scope_section, "need_lens_frame", false);
-
-		m_lens_zoom_params.factor_min = pSettings->read_if_exists<float>(get_scope_section, "min_lens_factor", 1.0f);
-		m_lens_zoom_params.factor_max = pSettings->read_if_exists<float>(get_scope_section, "max_lens_factor", 1.0f);
-		m_lens_zoom_params.speed = pSettings->read_if_exists<float>(get_scope_section, "lens_speed", 0.0f);
-		m_lens_zoom_params.gyro_period = pSettings->read_if_exists<float>(get_scope_section, "lens_gyro_sound_period", 0.0f);
-
-		m_lens_zoom_params.lens_factor_levels_count = pSettings->read_if_exists<float>(get_scope_section, "lens_factor_levels_count", 5.0f);
-		m_lens_zoom_params.delta = 1.0f / m_lens_zoom_params.lens_factor_levels_count;
-
-		m_lens_zoom_params.force_zoom_sound = pSettings->read_if_exists<bool>(get_scope_section, "force_zoom_sound", false);
-
-		LoadNightBrightnessParamsFromSection(get_scope_section);
+		const shared_str lens_section = m_sights.empty() ? get_scope_section : GetScopeName();
+		LoadLensParams(lens_section);
+		LoadNightBrightnessParamsFromSection(lens_section);
 
 		if (SoundExist(get_scope_section.c_str(), "snd_reload"))
 		{

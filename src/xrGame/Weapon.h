@@ -489,6 +489,7 @@ public:
 
 	bool IsLensedScopeInstalled() const { return m_lens_zoom_params.need_lens_frame; }
 	float GetLensFOV() const;
+	void LoadLensParams(const shared_str& sect);
 	void LoadNightBrightnessParamsFromSection(shared_str sect);
 	void ChangeNightBrightness(int steps);
 	void SetNightBrightness(int steps, bool use_sound);
@@ -506,6 +507,7 @@ public:
 	float m_fSafeModeRotateTime = 0.25f;
 	SHudSafemode Safemode;
 	float AimReloadFovOut = 0.f;
+	float AimReloadLensOut = 0.f;
 
 
 
