@@ -535,9 +535,6 @@ function actor_binder:update(delta)
 				self.surge_manager:initialize()
 				self.f_surge_manager_loaded = true
 			end
-			if(self.surge_manager.levels_respawn[level.name()]) then
-				self.surge_manager:respawn_artefacts_and_replace_anomaly_zone()
-			end
 			self.surge_manager:update()
 		end
 		-- Апдейт доступности для симуляции.
@@ -578,6 +575,7 @@ function actor_binder:save(packet)
             packet:w_bool(true)
             utils.w_CTime(packet, self.st.disable_input_time)
         end
+        self.surge_manager:SavePendingRespawns(self.object)
         xr_logic.pstor_save_all(self.object, packet)
         self.weather_manager:save(packet)
         release_body_manager.get_release_body_manager():save(packet)
@@ -656,7 +654,7 @@ function actor_binder:load(reader)
         self.weather_manager:load(reader)
         release_body_manager.get_release_body_manager():load(reader)
     --	self.surge_manager:initialize()
-        self.surge_manager:load(reader)
+        self.surge_manager:load(reader, self.object)
         self.f_surge_manager_loaded = true
         sr_psy_antenna.load(reader)
         sim_board.get_sim_board().simulation_started = reader:r_bool()

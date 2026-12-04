@@ -179,6 +179,10 @@ function CSurgeManager:update()
         if(device().precache_frame > 1) then
             return
         end
+
+        if self.levels_respawn[level.name()] then
+            self:respawn_artefacts_and_replace_anomaly_zone()
+        end
         
         local disabled = emissions_disabled()
         if disabled then
@@ -865,6 +869,13 @@ function CSurgeManager:launch_rockets()
 	end
 end
 
+function CSurgeManager:SavePendingRespawns(Actor)
+    -- The surge packet only stores level flags while an emission is active.
+    for LevelName, Pending in pairs(self.levels_respawn) do
+        xr_logic.pstor_store(Actor, "surge_respawn_" .. LevelName, not self.started and Pending or nil)
+    end
+end
+
 function CSurgeManager:save(packet)
 	return PROF_EVENT_CLOSURE("save", function()
         set_save_marker(packet, "save", false, "SurgeHide")
@@ -892,7 +903,7 @@ function CSurgeManager:save(packet)
     end)
 end
 
-function CSurgeManager:load(packet)
+function CSurgeManager:load(packet, Actor)
 	return PROF_EVENT_CLOSURE("load", function()
         set_save_marker(packet, "load", false, "SurgeHide")
         self:initialize()
@@ -914,6 +925,10 @@ function CSurgeManager:load(packet)
     
             self.surge_message = packet:r_stringZ()
             self.surge_task_sect = packet:r_stringZ()
+        elseif Actor then
+            for LevelName in pairs(self.levels_respawn) do
+                self.levels_respawn[LevelName] = xr_logic.pstor_retrieve(Actor, "surge_respawn_" .. LevelName, false)
+            end
         end
         self._delta = packet:r_u32()
         self.loaded = true
