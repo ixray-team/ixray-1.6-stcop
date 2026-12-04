@@ -315,6 +315,10 @@ bool CSE_Abstract::Spawn_Read				(NET_Packet	&tNetPacket)
 	{
 		tNetPacket.r_u16(m_wVersion);
 	}
+	
+	if(!s_flags.test(M_SPAWN_FLAG_A)){
+		s_flags.set(M_SPAWN_FLAG_B, true); // for develop spawn of version 135 and 136 without flag
+	}
 
 	if (m_wVersion >= SPAWN_VERSION_U32_ID)
 	{
