@@ -69,6 +69,7 @@ protected:
 
 	virtual void			OnActiveItem		() override;
 	virtual void			OnHiddenItem		() override;
+	virtual bool			SendDeactivateItem	(bool Force) final override;
 
 	//для сети
 	virtual void			net_Relcase			(CObject* O ) override;

@@ -225,6 +225,15 @@ void CMissile::OnH_A_Independent()
 	}
 }
 
+bool CMissile::SendDeactivateItem(bool Force)
+{
+	if (GetNextState() >= eThrowCancel && GetNextState() <= eThrowEnd)
+	{
+		return false;
+	}
+
+	return inherited::SendDeactivateItem(Force);
+}
 
 void CMissile::OnH_B_Independent(bool just_before_destroy) 
 {
