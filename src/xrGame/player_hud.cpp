@@ -2921,6 +2921,7 @@ void player_hud::attach_item(CHudItem* item)
 			Ik.ResetItem();
 			ShotWeight = 0.f;
 			ShotRelease = 1.f;
+			ShotHoldWeight = 0.f;
 			AimReload.Reset();
 			m_model->LL_ResetInertialization();
 			pi->FreshAttach = true;

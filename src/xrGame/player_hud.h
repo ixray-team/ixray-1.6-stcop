@@ -992,6 +992,9 @@ private:
 	Fvector								ShotRotScale = { 1.f, 1.f, 1.f };
 	Fvector								ShotPosScale = { 1.f, 1.f, 1.f };
 	Fvector2							ShotTwist = { 0.f, 0.f };
+	Fvector								ShotHoldPos = {};
+	Fquaternion							ShotHoldRot = Fquaternion().identity();
+	float								ShotHoldWeight = 0.f;
 	u32									MovementKey = 0;
 	attachable_hud_item*				m_attached_items[2];
 	animator_item*						m_animator_item = nullptr;
