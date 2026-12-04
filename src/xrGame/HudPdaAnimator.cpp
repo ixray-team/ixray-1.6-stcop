@@ -6,14 +6,16 @@
 #include "Level.h"
 #include "ElectronicsProblemsManager.h"
 #include "UIPdaWnd.h"
+#include "ui/UIPdaSpot.h"
+#include "../xrEngine/XR_IOConsole.h"
 #include "../xrEngine/xr_input.h"
+#include "../xrUI/UICursor.h"
 
 extern bool m_AnimatorForceHideItems;
 
 CHudPdaAnimator::CHudPdaAnimator(CHudAnimatorManager* manager, const shared_str& section) : CHudStateAnimator(manager)
 {
 	m_section = section;
-	m_joystick = BI_NONE;
 	Load();
 }
 
@@ -49,6 +51,7 @@ void CHudPdaAnimator::Load()
 
 void CHudPdaAnimator::Update()
 {
+	bool HasPdaInput = false;
 	if (GetState() != eHidden)
 	{
 		psHUD_Flags.set(HUD_CROSSHAIR_RT2, false);
@@ -63,6 +66,10 @@ void CHudPdaAnimator::Update()
 		{
 			ui->PdaMenu()->Enable(m_bIsEnabled);
 			ui->PdaMenu()->Update();
+
+			auto* TopDialog = ui->TopInputReceiver();
+			HasPdaInput = TopDialog && TopDialog->IsEnabled() && !Console->bVisible
+				&& (TopDialog == ui->PdaMenu() || TopDialog == ui->PdaMenu()->GetActiveUserSpotWnd());
 		}
 	}
 
@@ -146,6 +153,11 @@ void CHudPdaAnimator::Update()
 				ResetSubStateTime();
 			}
 		}
+	}
+
+	if (GetState() != eHidden)
+	{
+		UpdateJoystick(HasPdaInput && GetState() == eIdle);
 	}
 
 	UpdateAnimation();
@@ -262,34 +274,17 @@ void CHudPdaAnimator::OnStateSwitch(u8 state)
 	{
 		PlayAnimIdle();
 
-		if (m_joystick_bone && m_joystick == BI_NONE)
-			m_joystick = g_player_hud->GetAnimator()->m_item->LL_BoneID(m_joystick_bone);
-
-		if (m_joystick != BI_NONE)
+		if (auto* Model = g_player_hud->GetAnimator()->m_item; Model && m_joystick_bone && m_joystick == BI_NONE)
 		{
-			CBoneInstance* bi = &g_player_hud->GetAnimator()->m_item->LL_GetBoneInstance(m_joystick);
-			if (bi)
+			m_joystick = Model->LL_BoneID(m_joystick_bone);
+			if (m_joystick != BI_NONE)
 			{
-				bi->set_callback(bctCustom, JoystickCallback, this);
+				Model->LL_GetBoneInstance(m_joystick).set_callback(bctCustom, JoystickCallback, this);
 			}
 		}
 	}break;
-	//case eHiding:
-	//{
-	//	g_player_hud->reset_thumb(false);
-	//	ResetJoystick(false);
-	//
-	//	if (m_joystick != BI_NONE)
-	//	{
-	//		g_player_hud->GetAnimator()->m_item->LL_GetBoneInstance(m_joystick).reset_callback();
-	//	}
-	//	
-	//}break;
 	case eHidden:
 	{
-		g_player_hud->reset_thumb(true);
-		ResetJoystick(true);
-
 		StopAnimator();
 	}break;
 	case eBlowout:
@@ -320,6 +315,22 @@ void CHudPdaAnimator::OnStateSwitch(u8 state)
 
 void CHudPdaAnimator::StopAnimator()
 {
+	if (g_player_hud != nullptr && m_manager->CurrentAnimator() == this)
+	{
+		if (auto* Item = g_player_hud->GetAnimator(); Item && Item->m_item && m_joystick != BI_NONE)
+		{
+			Item->m_item->LL_GetBoneInstance(m_joystick).reset_callback();
+		}
+		g_player_hud->reset_thumb();
+	}
+	CursorDelta.set(0.f, 0.f);
+	FilteredInput.set(0.f, 0.f);
+	JoystickTilt.set(0.f, 0.f);
+	ButtonPress = 0.f;
+	LeftButtonDown = false;
+	RightButtonDown = false;
+	m_joystick = BI_NONE;
+
 	CHudStateAnimator::StopAnimator();
 
 	m_bNeedBlowoutAnim = false;
@@ -539,119 +550,89 @@ shared_str CHudPdaAnimator::SetCurrentStateAnimation(const shared_str& anim_name
 
 void CHudPdaAnimator::JoystickCallback(CBoneInstance* B)
 {
-	CHudPdaAnimator* pdaAnimator = static_cast<CHudPdaAnimator*>(B->callback_param());
-	static float fAvgTimeDelta = Device.fTimeDelta;
-	fAvgTimeDelta = _inertion(fAvgTimeDelta, Device.fTimeDelta, 0.8f);
-
-	Fvector& target = pdaAnimator->target_joystickrot;
-	Fvector& current = pdaAnimator->joystickrot;
-	float& target_press = pdaAnimator->target_buttonpress;
-	float& press = pdaAnimator->buttonpress;
-
-	if (!target.similar(current, 0.0001f))
-	{
-		Fvector diff;
-		diff = target;
-		diff.sub(current);
-		diff.mul(fAvgTimeDelta / 0.1f);
-		current.add(diff);
-	}
-	else
-		current.set(target);
-
-	if (!fsimilar(target_press, press, 0.0001f))
-	{
-		float prev_press = press;
-
-		float diff = target_press;
-		diff -= press;
-		diff *= (fAvgTimeDelta / .1f);
-		press += diff;
-
-		//f (prev_press == 0.f && press < 0.f)
-		//
-		//	pdaAnimator->m_sounds.PlaySound("sndButtonPress", B->mTransform.c, pdaAnimator->m_manager->Parent(), true);
-		//
-		//lse if (prev_press < -.001f && press >= -.001f)
-		//
-		//	pdaAnimator->m_sounds.PlaySound("sndButtonRelease", B->mTransform.c, pdaAnimator->m_manager->Parent(), true);
-		//
-	}
-	else
-	{
-		press = target_press;
-	}
+	const auto* Animator = static_cast<const CHudPdaAnimator*>(B->callback_param());
 
 	Fmatrix rotation;
-	rotation.identity();
-	rotation.rotateX(current.x);
+	rotation.rotateX(Animator->JoystickTilt.x * -0.75f);
+	Fmatrix RotationZ;
+	RotationZ.rotateZ(Animator->JoystickTilt.y * 0.75f);
+	rotation.mulA_43(RotationZ);
 
-	Fmatrix rotation_y;
-	rotation_y.identity();
-	rotation_y.rotateY(current.y);
-	rotation.mulA_43(rotation_y);
-
-	rotation_y.identity();
-	rotation_y.rotateZ(current.z);
-	rotation.mulA_43(rotation_y);
-
-	rotation.translate_over(0.f, press, 0.f);
+	rotation.translate_over(0.f, Animator->ButtonPress * -0.0015f, 0.f);
 
 	B->mTransform.mulB_43(rotation);
 }
 
-void CHudPdaAnimator::MouseMovement(float x, float y)
+void CHudPdaAnimator::UpdateJoystick(bool AcceptInput)
 {
-	x *= 0.1f;
-	y *= 0.1f;
-	clamp(x, -0.15f, 0.15f);
-	clamp(y, -0.15f, 0.15f);
+	if (!AcceptInput)
+	{
+		CursorDelta.set(0.f, 0.f);
+		LeftButtonDown = false;
+		RightButtonDown = false;
+	}
 
-	if (std::abs(x) < 0.05f)
-		x = 0.0f;
+	const float DeltaTime = Device.fTimeDeltaContinual;
+	if (DeltaTime <= EPS_S)
+	{
+		return;
+	}
 
-	if (std::abs(y) < 0.05f)
-		y = 0.0f;
+	// Keep the original mouse gain at 60 FPS and use cursor speed at other frame rates.
+	constexpr float MotionGain = 0.1f / 60.f;
+	constexpr float MaxTilt = 0.15f;
+	constexpr float InputResponseTime = 0.05f;
+	constexpr float ResponseTime = 0.065f;
+	const float Blend = -std::expm1(-DeltaTime / ResponseTime);
+	const float Scale = MotionGain / DeltaTime;
 
-	bool buttonpressed = (bButtonL || bButtonR);
+	// Average cursor speed before capping the target so sparse mouse reports retain their motion.
+	const Fvector2 FrameInput = {CursorDelta.x * Scale, CursorDelta.y * Scale};
+	const float InputBlend = -std::expm1(-DeltaTime / InputResponseTime);
+	FilteredInput.lerp(FilteredInput, FrameInput, InputBlend);
 
-	target_buttonpress = (buttonpressed ? -0.0015f : 0.0f);
-	target_joystickrot.set(x * -0.75f, 0.0f, y * 0.75f);
+	// Preserve the direction when limiting tilt so small cross-axis movements stay small.
+	const float InputMagnitude = FilteredInput.magnitude();
+	const Fvector2 TargetTilt = Fvector2(FilteredInput).mul(MaxTilt / std::max(MaxTilt, InputMagnitude));
 
+	// Bound the filter state so one fast swipe does not delay recentering.
+	constexpr float MaxFilteredInput = 2.f * MaxTilt;
+	FilteredInput.mul(MaxFilteredInput / std::max(MaxFilteredInput, InputMagnitude));
+	CursorDelta.set(0.f, 0.f);
+	JoystickTilt.lerp(JoystickTilt, TargetTilt, Blend);
+	ButtonPress = std::lerp(ButtonPress, (LeftButtonDown || RightButtonDown) ? 1.f : 0.f, Blend);
+
+	float x = JoystickTilt.x;
+	float y = JoystickTilt.y;
 	x += y * m_thumb_rot[0];
 	y += x * m_thumb_rot[1];
 
-	g_player_hud->m_bone_callback_params[r_finger0]->m_target.set(y * 0.15f, y * -0.05f, (x * -0.15f) + (buttonpressed ? 0.002f : 0.0f));
-	g_player_hud->m_bone_callback_params[r_finger01]->m_target.set(0.0f, 0.0f, (x * -0.25f) + (buttonpressed ? 0.01f : 0.0f));
-	g_player_hud->m_bone_callback_params[r_finger02]->m_target.set(0.0f, 0.0f, (x * 0.75f) + (buttonpressed ? 0.025f : 0.0f));
+	g_player_hud->m_bone_callback_params[r_finger0]->Rotation.set(y * 0.15f, y * -0.05f, x * -0.15f + ButtonPress * 0.002f);
+	g_player_hud->m_bone_callback_params[r_finger01]->Rotation.set(0.f, 0.f, x * -0.25f + ButtonPress * 0.01f);
+	g_player_hud->m_bone_callback_params[r_finger02]->Rotation.set(0.f, 0.f, x * 0.75f + ButtonPress * 0.025f);
 }
 
-bool CHudPdaAnimator::OnMouseAction(float x, float y, EUIMessages mouse_action)
+void CHudPdaAnimator::OnMouseAction(EUIMessages MouseAction)
 {
-	switch (mouse_action)
+	if (GetState() != eIdle)
 	{
-	case WINDOW_LBUTTON_DOWN:
-	case WINDOW_RBUTTON_DOWN:
-	case WINDOW_LBUTTON_UP:
-	case WINDOW_RBUTTON_UP:
-	{
-		if (GetState() != eIdle)
-			return true;
+		return;
+	}
 
-		if (mouse_action == WINDOW_LBUTTON_DOWN)
-			bButtonL = true;
-		else if (mouse_action == WINDOW_RBUTTON_DOWN)
-			bButtonR = true;
-		else if (mouse_action == WINDOW_LBUTTON_UP)
-			bButtonL = false;
-		else if (mouse_action == WINDOW_RBUTTON_UP)
-			bButtonR = false;
-		
+	switch (MouseAction)
+	{
+	case WINDOW_MOUSE_MOVE:
+		CursorDelta.add(UI().GetUICursor().GetCursorPositionDelta());
+		break;
+	case WINDOW_LBUTTON_DOWN:
+	case WINDOW_LBUTTON_UP:
+		LeftButtonDown = MouseAction == WINDOW_LBUTTON_DOWN;
+		break;
+	case WINDOW_RBUTTON_DOWN:
+	case WINDOW_RBUTTON_UP:
+		RightButtonDown = MouseAction == WINDOW_RBUTTON_DOWN;
 		break;
 	}
-	}
-	
-	return true; //always true because StopAnyMove() == false
 }
 
 

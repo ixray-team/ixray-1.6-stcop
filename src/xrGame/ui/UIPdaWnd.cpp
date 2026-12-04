@@ -1337,7 +1337,7 @@ bool CUIPdaWnd::OnMouseAction(float x, float y, EUIMessages mouse_action)
 	CHudPdaAnimator* pda_animator = current_entity != nullptr ? current_entity->cast_actor()->HudAnimator()->PdaAnimator() : nullptr;
 	if (pda_animator != nullptr)
 	{
-		pda_animator->OnMouseAction(x, y, mouse_action);
+		pda_animator->OnMouseAction(mouse_action);
 	}
 	CUIDialogWnd::OnMouseAction(x, y, mouse_action);
 	return true; //always true because StopAnyMove() == false

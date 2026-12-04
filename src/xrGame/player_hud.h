@@ -624,8 +624,7 @@ struct movement_layer
 
 struct BoneCallbackParams
 {
-	Fvector m_current = zero_vel;
-	Fvector m_target = zero_vel;
+	Fvector Rotation = zero_vel;
 };
 
 enum EBoneCallbackParam
@@ -736,18 +735,11 @@ public:
 	float m_watches_scale = 1.0f;
 	u16 m_watches_bone = BI_NONE;
 
-	void reset_thumb(bool bForce)
+	void reset_thumb()
 	{
-		if (bForce)
-		{
-			m_bone_callback_params[r_finger0]->m_current.set(0.f, 0.f, 0.f);
-			m_bone_callback_params[r_finger01]->m_current.set(0.f, 0.f, 0.f);
-			m_bone_callback_params[r_finger02]->m_current.set(0.f, 0.f, 0.f);
-		}
-
-		m_bone_callback_params[r_finger0]->m_target.set(0.f, 0.f, 0.f);
-		m_bone_callback_params[r_finger01]->m_target.set(0.f, 0.f, 0.f);
-		m_bone_callback_params[r_finger02]->m_target.set(0.f, 0.f, 0.f);
+		m_bone_callback_params[r_finger0]->Rotation.set(0.f, 0.f, 0.f);
+		m_bone_callback_params[r_finger01]->Rotation.set(0.f, 0.f, 0.f);
+		m_bone_callback_params[r_finger02]->Rotation.set(0.f, 0.f, 0.f);
 	}
 };
 

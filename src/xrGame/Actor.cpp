@@ -2894,44 +2894,30 @@ void CActor::RenderItemUI()
 		CUIPdaWnd* PdaMenu = CurrentGameUI()->PdaMenu();
 		CUIDialogWnd* TopInputReceiver = CurrentGameUI()->TopInputReceiver();
 		CUIPdaSpot* PdaSpot = PdaMenu->GetActiveUserSpotWnd();
-		CUICursor* cursor = &UI().GetUICursor();
+		CUICursor& Cursor = UI().GetUICursor();
+		static bool NeedReset;
 
-		if (cursor)
+		if (PdaSpot && PdaSpot == TopInputReceiver)
 		{
-			static bool need_reset;
-
-			if (pdaAnimator->IsActive() && (PdaMenu == TopInputReceiver || PdaSpot && PdaSpot == TopInputReceiver))
+			if (NeedReset)
 			{
-				if (need_reset)
-				{
-					need_reset = false;
-					if (PdaSpot && PdaSpot == TopInputReceiver)
-					{
-						PdaSpot->ResetCursor();
-					}
-					else
-					{
-						PdaMenu->ResetCursor();
-					}
-				}
-
-				Fvector2 cursor_pos = cursor->GetCursorPosition();
-				cursor->SetUICursorPosition(cursor_pos);
-				Fvector2 cursor_pos_dif;
-				cursor_pos_dif.set(cursor_pos);
-				cursor_pos_dif.sub(PdaMenu->last_cursor_pos);
-				if (PdaSpot && PdaSpot == TopInputReceiver)
-				{
-					PdaSpot->last_cursor_pos.set(cursor_pos);
-				}
-				else
-				{
-					PdaMenu->last_cursor_pos.set(cursor_pos);
-				}
-				pdaAnimator->MouseMovement(cursor_pos_dif.x, cursor_pos_dif.y);
+				PdaSpot->ResetCursor();
+				NeedReset = false;
 			}
-			else
-				need_reset = true;
+			PdaSpot->last_cursor_pos = Cursor.GetCursorPosition();
+		}
+		else if (PdaMenu == TopInputReceiver)
+		{
+			if (NeedReset)
+			{
+				PdaMenu->ResetCursor();
+				NeedReset = false;
+			}
+			PdaMenu->last_cursor_pos = Cursor.GetCursorPosition();
+		}
+		else
+		{
+			NeedReset = true;
 		}
 
 		if (PdaMenu->IsShown())

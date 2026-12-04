@@ -3265,27 +3265,11 @@ bool animator_item::NeedMovementBlend()
 
 void player_hud::FingerCallback(CBoneInstance* B)
 {
-	BoneCallbackParams* params = static_cast<BoneCallbackParams*>(B->callback_param());
-
-	Fvector& target = params->m_target;
-	Fvector& current = params->m_current;
-
-	//if (!target.similar(current))
-	//{
-	//	Fvector diff[2];
-	//	diff[0] = target;
-	//	diff[0].sub(current);
-	//	diff[0].mul(Device.fTimeDelta / .1f);
-	//	current.add(diff[0]);
-	//}
-	//else
-	//	current.set(target);
-
-	current = EulerYawPitchRollInertion(current, target, 1.0f, Device.fTimeDelta);
+	const auto* Params = static_cast<const BoneCallbackParams*>(B->callback_param());
+	const Fvector& Angles = Params->Rotation;
 
 	Fmatrix rotation;
-	rotation.identity();
-	rotation.setHPB(current.y, -current.x, current.z);
+	rotation.setHPB(Angles.y, -Angles.x, Angles.z);
 
 	B->mTransform.mulB_43(rotation);
 }
