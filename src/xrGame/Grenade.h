@@ -47,8 +47,6 @@ public:
 	virtual void			DeactivateItem						() override;
 	virtual bool			GetBriefInfo						(II_BriefInfo& info) override;
 
-	virtual bool			SendDeactivateItem					(bool Force) override;
-
 	void FastThrow();
 
 protected:
