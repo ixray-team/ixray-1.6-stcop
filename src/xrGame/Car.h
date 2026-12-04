@@ -1091,6 +1091,11 @@ private:
 	float					m_camera_inertion_k;
 	float					m_camera_angle_factor;
 	float					break_start_dt;
+	// Brake state sampled after the handbrake has been applied. A key release
+	// can clear the per-wheel torque before the next physics step re-applies
+	// it, so render-side readers use this cache instead of polling the wheels
+	// and blinking the stop lights in that gap.
+	bool					m_brake_effects_active = false;
 	Fvector					m_camera_position[EctMaxCam];
 	Fvector					CarCameraDirection;
 // 	Fvector					carCameraNormal;
@@ -1466,6 +1471,7 @@ IC	size_t				CurrentTransmission					(){return m_current_transmission_num;}
 	void StartBreaking									();
 	void StopBreaking									();
 	bool HasBrakingWheels								() const;
+	void RefreshStopLights								();
 	void UpdateBackForward								();
 	void Burnout										();
 	void HandBreak										();
@@ -1659,6 +1665,10 @@ public:
 	virtual bool			net_Spawn					( CSE_Abstract* DC ) override;
 	virtual void			net_Destroy					();
 	virtual void			UpdateCL					( ); 
+	// Lights are render state and do not survive the loss of UpdateCL: store
+	// the final stop light state before the physics shell puts the car to
+	// sleep, and refresh it when the handbrake changes while already asleep.
+	virtual void			ObjectProcessingDeactivate	() override;
 	virtual	void			UpdateEx					(float fov); //called by owner
 			void			UpdateGunnerState			();
 			void			ApplyPendingTurret			();
