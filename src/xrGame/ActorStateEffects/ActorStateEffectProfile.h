@@ -27,7 +27,16 @@ constexpr u32 ActorStateEffectSourceCount = u32(EActorStateEffectSource::Invalid
 enum class EActorLegacyEffect : u8
 {
 	HeavyBlood,
-	HeavyBreath
+	HeavyBreath,
+	IntoxicationPostprocess,
+	ThirstPostprocess
+};
+
+enum class EActorStateEffectFlash : u8
+{
+	None,
+	Geiger,
+	Rise
 };
 
 class ActorStateEffectProfile
@@ -55,7 +64,7 @@ public:
 	u32 GetReplacedAuras() const;
 	u32 GetReplacedLegacy() const;
 	float GetPulsePhase() const;
-	bool UsesGeigerFlash() const;
+	float GetFlash(float GeigerFlash) const;
 
 	void Update(CActor& Actor, const float* SourceValues, float DeltaTime, bool Active);
 	void Stop();
@@ -71,6 +80,7 @@ private:
 	void LoadSounds();
 	void LoadReplaces();
 	float CalculateTarget(float Value) const;
+	void UpdateFlash(float Value, float DeltaTime);
 
 	shared_str Section;
 	EActorStateEffectSource Source = EActorStateEffectSource::Invalid;
@@ -83,7 +93,12 @@ private:
 	float Intensity = 0.f;
 	Fvector2 PulseRate{};
 	float PulsePhase = 0.f;
-	bool GeigerFlash = false;
+	EActorStateEffectFlash FlashMode = EActorStateEffectFlash::None;
+	float FlashThreshold = 0.f;
+	float FlashGain = 1.f;
+	float FlashDecay = 1.f;
+	float Flash = 0.f;
+	float PreviousValue = -1.f;
 	xr_vector<ShaderPass> Passes;
 	xr_vector<xr_unique_ptr<ActorStateEffectSound>> Sounds;
 	u32 ReplacedAuras = 0;

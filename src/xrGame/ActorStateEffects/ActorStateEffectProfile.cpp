@@ -32,7 +32,24 @@ ActorStateEffectProfile::ActorStateEffectProfile(const shared_str& ProfileSectio
 	PulseRate = READ_IF_EXISTS(pSettings, r_fvector2, Section, "pulse_rate", Fvector2().set(0.f, 0.f));
 	PulseRate.x = std::max(PulseRate.x, 0.f);
 	PulseRate.y = std::max(PulseRate.y, 0.f);
-	GeigerFlash = xr_strcmp(READ_IF_EXISTS(pSettings, r_string, Section, "flash", ""), "geiger") == 0;
+
+	const char* FlashName = READ_IF_EXISTS(pSettings, r_string, Section, "flash", "");
+	if (0 == xr_strcmp(FlashName, "geiger"))
+	{
+		FlashMode = EActorStateEffectFlash::Geiger;
+	}
+	else if (0 == xr_strcmp(FlashName, "rise"))
+	{
+		FlashMode = EActorStateEffectFlash::Rise;
+	}
+	else if (FlashName[0])
+	{
+		Msg("! [ActorStateEffects] Profile [%s] has unknown flash mode [%s]", Section.c_str(), FlashName);
+	}
+
+	FlashThreshold = std::max(READ_IF_EXISTS(pSettings, r_float, Section, "flash_threshold", 0.02f), 0.f);
+	FlashGain = std::max(READ_IF_EXISTS(pSettings, r_float, Section, "flash_gain", 1.f), 0.f);
+	FlashDecay = std::max(READ_IF_EXISTS(pSettings, r_float, Section, "flash_decay", 1.f), EPS_L);
 
 	LoadPasses();
 	LoadSounds();
@@ -80,14 +97,24 @@ float ActorStateEffectProfile::GetPulsePhase() const
 	return PulsePhase;
 }
 
-bool ActorStateEffectProfile::UsesGeigerFlash() const
+float ActorStateEffectProfile::GetFlash(float GeigerFlash) const
 {
-	return GeigerFlash;
+	switch (FlashMode)
+	{
+		case EActorStateEffectFlash::Geiger:
+			return GeigerFlash;
+		case EActorStateEffectFlash::Rise:
+			return Flash;
+		default:
+			return 0.f;
+	}
 }
 
 void ActorStateEffectProfile::Update(CActor& Actor, const float* SourceValues, float DeltaTime, bool Active)
 {
-	const float Target = Active ? CalculateTarget(SourceValues[u32(Source)]) : 0.f;
+	const float Value = SourceValues[u32(Source)];
+	const float Target = Active ? CalculateTarget(Value) : 0.f;
+	UpdateFlash(Active ? Value : -1.f, DeltaTime);
 	const float Rate = Target > Intensity ? Attack : Release;
 
 	if (Rate <= 0.f)
@@ -112,9 +139,42 @@ void ActorStateEffectProfile::Update(CActor& Actor, const float* SourceValues, f
 	}
 }
 
+void ActorStateEffectProfile::UpdateFlash(float Value, float DeltaTime)
+{
+	if (FlashMode != EActorStateEffectFlash::Rise)
+	{
+		return;
+	}
+
+	if (DeltaTime > EPS_S)
+	{
+		Flash *= std::exp(-DeltaTime / FlashDecay);
+	}
+
+	if (Value < 0.f)
+	{
+		Flash = 0.f;
+		PreviousValue = -1.f;
+		return;
+	}
+
+	if (PreviousValue >= 0.f)
+	{
+		const float Rise = Value - PreviousValue;
+		if (Rise > FlashThreshold)
+		{
+			Flash = std::max(Flash, clampr(Rise * FlashGain, 0.f, 1.f));
+		}
+	}
+
+	PreviousValue = Value;
+}
+
 void ActorStateEffectProfile::Stop()
 {
 	Intensity = 0.f;
+	Flash = 0.f;
+	PreviousValue = -1.f;
 
 	for (const auto& ProfileSound : Sounds)
 	{
@@ -298,6 +358,8 @@ void ActorStateEffectProfile::LoadReplaces()
 	{
 		{ "heavy_blood", EActorLegacyEffect::HeavyBlood },
 		{ "heavy_breath", EActorLegacyEffect::HeavyBreath },
+		{ "intoxication_pp", EActorLegacyEffect::IntoxicationPostprocess },
+		{ "thirst_pp", EActorLegacyEffect::ThirstPostprocess },
 	};
 
 	const int ReplaceCount = _GetItemCount(ReplaceList);
