@@ -232,6 +232,7 @@ CCar::CCar()
 	m_camera_inertion_k = 0.9f;
 	m_camera_angle_factor = 1.f;
 	break_start_dt = 0.0f;
+	m_brake_effects_active = false;
 	m_current_slip_sliding = 0.0f;
 	m_vel_sliding_threshold = 5.0f; // km/h
 	m_slip_sliding_threshold = 0.6f;
@@ -1826,9 +1827,9 @@ void CCar::UpdateDashboardTelemetry()
 	Telemetry.Drive = e_state_drive == drive;
 	Telemetry.TransmissionSwitching = IsTransmissionSwitching();
 	// The brake flag alone is not enough: the burnout state sets it even on an
-	// AWD car, where no non-driven wheel can lock. Require a wheel that
-	// actually received brake torque, as the stop lights do.
-	Telemetry.Brakes = b_breaks && HasBrakingWheels();
+	// AWD car, where no non-driven wheel can lock. Require the actual brake
+	// state cached by the physics step, as the stop lights do.
+	Telemetry.Brakes = b_breaks && m_brake_effects_active;
 	Telemetry.HasDriver = Owner() != nullptr;
 	Dashboard.SetTelemetry(Telemetry);
 }
@@ -2516,6 +2517,16 @@ void CCar::StampGrassTrample()
 	CommitTrample();
 }
 
+void CCar::ObjectProcessingDeactivate()
+{
+	// The shell reports that its bodies are disabled and the object may sleep.
+	// No UpdateCL runs once that happens, so the render-side stop lights would
+	// keep whatever state the last processed frame left. Persist the final
+	// state here instead of trying to keep the whole car processing.
+	RefreshStopLights();
+	processing_deactivate();
+}
+
 void CCar::UpdateCL()
 {
 	UpdateDashboardTelemetry();
@@ -2638,10 +2649,7 @@ void CCar::UpdateCL()
 		if(b_engine_on)
 		{
 			m_enginelights.TurnOnLights();
-			if(HasBrakingWheels() && break_start_dt >= 0.1f)
-				m_stoplights.TurnOnLights();
-			else
-				m_stoplights.TurnOffLights();
+			RefreshStopLights();
 			if(0 == CurrentTransmission())
 				m_reverselights.TurnOnLights();
 			else
@@ -5294,6 +5302,20 @@ bool CCar::HasBrakingWheels() const
 	return false;
 }
 
+void CCar::RefreshStopLights()
+{
+	// A latched handbrake is a deliberate, lasting brake request: show it at
+	// once instead of waiting out the anti-flicker delay, which a car that is
+	// already settling on its suspension may never finish.
+	const bool On = b_engine_on && m_brake_effects_active &&
+		(break_start_dt >= 0.1f || brp);
+
+	if (On)
+		m_stoplights.TurnOnLights();
+	else
+		m_stoplights.TurnOffLights();
+}
+
 void CCar::StartBreaking()
 {
 	if(!b_breaks)
@@ -5418,7 +5440,12 @@ void CCar::PressBreaks()
 		}
 		*/
 	HandBreak();
-	brp=true;
+	brp = true;
+	// HandBreak has already written the wheel torque, so the real brake state
+	// is known now. Keep the render cache in step even if no physics step runs
+	// before the car sleeps.
+	m_brake_effects_active = HasBrakingWheels();
+	RefreshStopLights();
 }
 
 void CCar::DriveBack()
@@ -5498,6 +5525,8 @@ void CCar::ReleaseBreaks()
 	// target, and Drive() must not suppress it anymore.
 	brp=false;
 	ReleaseHandBreak();
+	m_brake_effects_active = HasBrakingWheels();
+	RefreshStopLights();
 }
 
 void CCar::Transmission(size_t num, ETransmissionStage SwitchRequest)
@@ -6301,7 +6330,12 @@ void CCar::UpdateEngineAndBrakes(float step)
 	if (brp)
 		HandBreak();
 
-	if (HasBrakingWheels())
+	// Sample the wheels only after the handbrake has been re-applied. A key
+	// release can clear BrakeTorque between two steps, so the render side must
+	// not poll the wheels itself or the effects blink for one frame.
+	m_brake_effects_active = HasBrakingWheels();
+
+	if (m_brake_effects_active)
 		break_start_dt += step;
 	else
 		break_start_dt = 0.f;
