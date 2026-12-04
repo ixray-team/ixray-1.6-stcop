@@ -1614,7 +1614,7 @@ void CCar::SwitchEngineDoors()
 	VERIFY(!physics_world()->Processing());
 
 	for (auto &it : engine_door)
-		it.Switch(!b_engine_on);
+		it.Switch(it.WantsOpen(b_engine_on));
 }
 
 bool CCar::ScriptUseTrunk(u16 bone_id)
@@ -2145,6 +2145,11 @@ Fvector CCar::TrunkBoneWorldPos()
 	return Fvector(Device.vCameraPosition);
 }
 
+bool CCar::SEngineDoor::WantsOpen(bool engine_on) const
+{
+	return engine_on ? !open_when_off : open_when_off;
+}
+
 Fmatrix CCar::SEngineDoor::BuildLocalTarget(bool engine_on, int depth)
 {
 	constexpr int MaxDepth = 8;
@@ -2183,8 +2188,9 @@ Fmatrix CCar::SEngineDoor::BuildLocalTarget(bool engine_on, int depth)
 	Fvector Anchor;
 	InvParent.transform_tiny(Anchor, anchor_local);
 
-	// The engine doors are open with the engine off and closed with it on.
-	const float TargetODE = engine_on ? closed_angle : opened_angle;
+	// Each leaf follows its own engine state policy; the motor speed sign only
+	// sets the speed and the direction of the hinge.
+	const float TargetODE = WantsOpen(engine_on) ? opened_angle : closed_angle;
 	const float VisualAngle = -(TargetODE - bind_angle);
 
 	if (_abs(VisualAngle) > EPS)
@@ -2232,7 +2238,7 @@ void CCar::SEngineDoor::ApplyEngineDoorState(bool engine_on)
 	Element->set_LinearVel(Fvector().set(0.f, 0.f, 0.f));
 	Element->set_AngularVel(Fvector().set(0.f, 0.f, 0.f));
 
-	Switch(!engine_on, true);
+	Switch(WantsOpen(engine_on), true);
 }
 
 void CCar::SEngineDoor::Hold()
@@ -2244,12 +2250,12 @@ void CCar::SEngineDoor::Hold()
 	joint->SetVelocity(0.f, axis_num);
 }
 
-void CCar::SEngineDoor::Switch(bool doors_up, bool ForceMotion)
+void CCar::SEngineDoor::Switch(bool open, bool ForceMotion)
 {
 	if (joint == nullptr)
 		return;
 
-	const float Target = doors_up ? opened_angle : closed_angle;
+	const float Target = open ? opened_angle : closed_angle;
 	const float Delta = Target - dJointGetHingeAngle(joint->GetDJoint());
 	const float Speed = _abs(velocity);
 
@@ -2267,5 +2273,5 @@ void CCar::SEngineDoor::Switch(bool doors_up, bool ForceMotion)
 	}
 
 	const float OpenDirection = opened_angle >= closed_angle ? 1.f : -1.f;
-	joint->SetVelocity(doors_up ? OpenDirection * Speed : -OpenDirection * Speed, axis_num);
+	joint->SetVelocity(open ? OpenDirection * Speed : -OpenDirection * Speed, axis_num);
 }

@@ -1738,6 +1738,7 @@ void CCar::ApplyBonePhysicsParams(IKinematics* K, CInifile* ini)
 						{
 							SEngineDoor Door(this, Bone.second.joint, velocity_, force_, axis_);
 							Door.bone_id = Bone.first;
+							Door.open_when_off = ini->read_if_exists<bool>(b_name, "engine_door_open_when_off", true);
 							Door.closed_local = Bone.first < bones_bind_forms.size()
 								? bones_bind_forms[Bone.first] : Fidentity;
 							Fmatrix InvCar = XFORM();
