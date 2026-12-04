@@ -161,7 +161,7 @@ int CScriptStorage::vscript_log(ScriptStorage::ELuaMessageType tLuaMessageType, 
 
 #ifdef DEBUG
 #	ifndef ENGINE_BUILD
-	g_pScriptEngine->m_output.w(S2, xr_strlen(S2) * sizeof(char));
+	m_output.w(S2, xr_strlen(S2) * sizeof(char));
 #	endif // #ifdef ENGINE_BUILD
 #endif // #ifdef DEBUG
 
