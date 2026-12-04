@@ -215,7 +215,11 @@ float Snd_DistanceAttenuation(const SoundSpatialPosition* Position, float Power)
 
 void Snd_SpatialPan(SoundSpatialState* State, SoundEffectProcess* Process, const SoundSpatialPosition* Position, float Rolloff, float BackAttenuation)
 {
-	float Attenuation = Snd_DistanceAttenuation(Position, Rolloff);
+	// The voice gain is part of the attenuation (Snd_SpatialLocate folds it in),
+	// so it must follow the same per-sample ramp as the distance. Applying it
+	// per block steps the amplitude on every block boundary and clicks on fast
+	// volume changes, such as the car engine crossfades.
+	const float TargetAttenuation = Snd_DistanceAttenuation(Position, Rolloff);
 	float PanAngle = (std::clamp(Position->Local.x, -1.0f, 1.0f) + 1.0f) * PI_DIV_4;
 	float BackGain = 1.0f - BackAttenuation * std::clamp(-Position->Local.z, 0.0f, 1.0f);
 	float Blend = std::min(Position->Distance, 1.0f);
@@ -225,19 +229,26 @@ void Snd_SpatialPan(SoundSpatialState* State, SoundEffectProcess* Process, const
 	{
 		State->Panning[0] = Target[0];
 		State->Panning[1] = Target[1];
+		State->Attenuation = TargetAttenuation;
 		State->IsPanned = true;
 	}
 
+	const float StartAttenuation = State->Attenuation;
+	const float Step = 1.0f / (float)SND_BLOCKSIZE;
 	float SampleDt = 1.0f / (float)SND_SAMPLERATE;
 	for (u32 Channel = 0; Channel < SND_CHANNEL_COUNT; Channel++)
 	{
 		float* Data = Process->Data[Channel];
 		for (u32 Frame = 0; Frame < SND_BLOCKSIZE; Frame++)
 		{
+			const float Factor = (float)(Frame + 1) * Step;
+			const float Attenuation = lerp(StartAttenuation, TargetAttenuation, Factor);
 			Data[Frame] *= Attenuation * State->Panning[Channel];
 			volume_lerp(State->Panning[Channel], Target[Channel], SND_PANNING_SMOOTH, SampleDt);
 		}
 	}
+
+	State->Attenuation = TargetAttenuation;
 }
 
 bool Snd_SpatialProc(void* StatePtr, SoundEffectOp Op, void* Arg)

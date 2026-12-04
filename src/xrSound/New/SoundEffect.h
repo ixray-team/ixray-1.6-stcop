@@ -46,6 +46,8 @@ void Snd_DestroyEffect(SoundBusEffect* Effect);
 struct SoundSpatialState
 {
 	float Panning[SND_CHANNEL_COUNT];
+	// Attenuation of the previous block, valid after the first one (IsPanned)
+	float Attenuation;
 	bool IsPanned;
 };
 
