@@ -21,6 +21,10 @@ static const float OVERLAY_NOISE_SMOOTH_SPEED = 5.5f;
 
 namespace
 {
+	// Gameplay reports visibility from both object and scheduled updates.
+	xrSRWLock g_ActorVisibilityLock;
+	CUIMotionIcon* g_pMotionIcon = nullptr;
+
 	enum class EMotionStatusState : u8
 	{
 		None = 0,
@@ -262,12 +266,9 @@ namespace
 	}
 }
 
-CUIMotionIcon* g_pMotionIcon = nullptr;
-
 CUIMotionIcon::CUIMotionIcon()
 {
 	m_current_state = stLast;
-	g_pMotionIcon	= this;
 	m_bchanged		= true;
 	m_luminosity	= 0.0f;
 	m_cur_pos		= 0.0f;
@@ -294,16 +295,25 @@ CUIMotionIcon::CUIMotionIcon()
 
 CUIMotionIcon::~CUIMotionIcon()
 {
-	g_pMotionIcon = nullptr;
+	{
+		xrSRWLockGuard Guard(g_ActorVisibilityLock);
+		if (g_pMotionIcon == this)
+		{
+			g_pMotionIcon = nullptr;
+		}
+	}
 	m_states.clear();
 	_compassLayoutFrame = nullptr;
 }
 
 void CUIMotionIcon::ResetVisibility()
 {
-	m_npc_visibility.clear	();
+	{
+		xrSRWLockGuard Guard(g_ActorVisibilityLock);
+		m_npc_visibility.clear();
+		m_bchanged = true;
+	}
 	m_luminosity			= 0.0f;
-	m_bchanged				= true;
 	_luminosityOverlayCur	= 0.f;
 	_noiseOverlayCur		= 0.f;
 	_contextualAlpha		= 0.f;
@@ -652,9 +662,12 @@ float CUIMotionIcon::UpdateContextualFadeAlpha(float alpha, bool isVisible) cons
 
 bool CUIMotionIcon::IsContextuallyNeeded() const
 {
-	if (!m_npc_visibility.empty())
 	{
-		return true;
+		xrSRWLockGuard Guard(g_ActorVisibilityLock, true);
+		if (!m_npc_visibility.empty())
+		{
+			return true;
+		}
 	}
 
 	if (_statusEnabled)
@@ -911,6 +924,11 @@ bool CUIMotionIcon::Init(Frect const& zonemap_rect, bool useCompassBar, bool use
     {
         ApplyMinimapLuminosityOverlayAlpha(0.f);
     }
+
+	{
+		xrSRWLockGuard Guard(g_ActorVisibilityLock);
+		g_pMotionIcon = this;
+	}
 
     return m_independent;
 }
@@ -1198,16 +1216,14 @@ void CUIMotionIcon::Update()
 		inherited::Update();
 		return;
 	}
-	if (m_bchanged)
 	{
-		m_bchanged = false;
-		if (!m_npc_visibility.empty())
+		xrSRWLockGuard Guard(g_ActorVisibilityLock);
+		if (m_bchanged)
 		{
-			std::sort(m_npc_visibility.begin(), m_npc_visibility.end());
-			SetLuminosity(m_npc_visibility.back().value);
+			m_bchanged = false;
+			const auto MostVisible = std::max_element(m_npc_visibility.begin(), m_npc_visibility.end());
+			SetLuminosity(MostVisible == m_npc_visibility.end() ? 0.f : MostVisible->value);
 		}
-		else
-			SetLuminosity(0.f);
 	}
 	inherited::Update();
 
@@ -1296,23 +1312,31 @@ void CUIMotionIcon::Update()
 	UpdateStatusGlow();
 }
 
-void SetActorVisibility		(u16 who_id, float value)
+void SetActorVisibility(u16 who_id, float value)
 {
-	if(!IsGameTypeSingleCompatible())
+	if (!IsGameTypeSingleCompatible())
+	{
 		return;
+	}
 
-	if(g_pMotionIcon)
+	xrSRWLockGuard Guard(g_ActorVisibilityLock);
+	if (g_pMotionIcon)
+	{
 		g_pMotionIcon->SetActorVisibility(who_id, value);
+	}
 }
 
 float CUIMotionIcon::GetThreatNormalized() const
 {
 	float maxValue = 0.0f;
-	for (const _npc_visibility& entry : m_npc_visibility)
 	{
-		if (entry.value > maxValue)
+		xrSRWLockGuard Guard(g_ActorVisibilityLock, true);
+		for (const _npc_visibility& entry : m_npc_visibility)
 		{
-			maxValue = entry.value;
+			if (entry.value > maxValue)
+			{
+				maxValue = entry.value;
+			}
 		}
 	}
 

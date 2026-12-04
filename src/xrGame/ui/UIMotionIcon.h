@@ -48,6 +48,8 @@ private:
 				return (value < m.value);
 			}
 		};
+		friend void SetActorVisibility(u16 who_id, float value);
+		void SetActorVisibility(u16 who_id, float value);
 		xr_vector<_npc_visibility>	m_npc_visibility;
 		bool						m_bchanged;
 		float						m_luminosity;
@@ -128,12 +130,9 @@ public:
 			void			SetPower			(float Pos);
 			void			SetNoise			(float Pos);
 			void			SetLuminosity		(float newPos);
-			void			SetActorVisibility	(u16 who_id, float value);
 			void			ResetVisibility		();
 			float			GetThreatNormalized	() const;
 
 	virtual CUIWindow* ui_cast_window() { return this; }
 	virtual CUIStatic* ui_cast_static() { return this; }
 };
-
-extern CUIMotionIcon* g_pMotionIcon;
