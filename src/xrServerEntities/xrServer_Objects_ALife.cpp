@@ -533,7 +533,7 @@ void CSE_ALifeObject::STATE_Write			(NET_Packet &tNetPacket)
 	tNetPacket.w_stringZ		(m_ini_string);
 	tNetPacket.w_u32			(m_story_id);
 	tNetPacket.w_u32			(m_spawn_story_id);
-	if (g_SpawnWriteVersion > 134)
+	if (g_SpawnWriteVersion > 134 && s_flags.test(M_SPAWN_FLAG_B))
 	{
 		tNetPacket.w_stringZ(m_script_story_ID);
 	}

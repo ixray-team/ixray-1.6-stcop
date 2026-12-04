@@ -687,7 +687,19 @@ void CSE_ALifeItemWeapon::UPDATE_Read(NET_Packet	&tNetPacket)
 
 	tNetPacket.r_float_q8		(m_fCondition,0.0f,1.0f);
 	tNetPacket.r_u8				(wpn_flags);
-	tNetPacket.r_u16			(a_elapsed.data);
+
+	if (m_wVersion > 134 && s_flags.test(M_SPAWN_FLAG_A))
+	{
+		tNetPacket.r_u16(a_elapsed.MagazineElapsed);
+		tNetPacket.r_u16(a_elapsed.GrenadesElapsed);
+	}
+	else
+	{
+		const u16 PackedAmmo = tNetPacket.r_u16();
+		a_elapsed.MagazineElapsed = PackedAmmo & 0xff;
+		a_elapsed.GrenadesElapsed = PackedAmmo >> 8;
+	}
+
 	tNetPacket.r_u8				(m_addon_flags.flags);
 	tNetPacket.r_u8				(a_ammo_type.data);
 	tNetPacket.r_u8				(wpn_state);
@@ -751,7 +763,19 @@ void CSE_ALifeItemWeapon::STATE_Read(NET_Packet& tNetPacket, u16 size)
 {
 	inherited::STATE_Read(tNetPacket, size);
 	tNetPacket.r_u16(a_current);
-	tNetPacket.r_u16(a_elapsed.data);
+
+	if (m_wVersion > 134 && s_flags.test(M_SPAWN_FLAG_A))
+	{
+		tNetPacket.r_u16(a_elapsed.MagazineElapsed);
+		tNetPacket.r_u16(a_elapsed.GrenadesElapsed);
+	}
+	else
+	{
+		const u16 PackedAmmo = tNetPacket.r_u16();
+		a_elapsed.MagazineElapsed = PackedAmmo & 0xff;
+		a_elapsed.GrenadesElapsed = PackedAmmo >> 8;
+	}
+	
 	tNetPacket.r_u8(wpn_state);
 
 	if (m_wVersion > 40)
