@@ -56,6 +56,17 @@ inline float hud_smooth(float t)
 	return t * t * (3.f - 2.f * t);
 }
 
+inline float hud_snap(float t)
+{
+	const float rest = 1.f - t;
+	return 1.f - rest * rest * rest;
+}
+
+inline float hud_snap_out(float t)
+{
+	return t * t * t;
+}
+
 inline bool hud_motion_listed(const xr_vector<shared_str>& list, const shared_str& motion)
 {
 	for (const shared_str& name : list)

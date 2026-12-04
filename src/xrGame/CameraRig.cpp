@@ -1698,6 +1698,7 @@ struct SHudFingerHold
 	float		StartHold = 0.f;
 	float		StartTime = 0.f;
 	float		Idle = 0.f;
+	float		Weight = 0.f;
 };
 
 static SHudFingerHold hud_finger_hold(IKinematicsAnimated* ka, const shared_str& mark, float blend)
@@ -1743,6 +1744,7 @@ static SHudFingerHold hud_finger_hold(IKinematicsAnimated* ka, const shared_str&
 		if (span.Active != nullptr && time <= span.Active->second)
 		{
 			result.Idle = 0.f;
+			result.Weight = 0.f;
 			continue;
 		}
 
@@ -1766,6 +1768,7 @@ static SHudFingerHold hud_finger_hold(IKinematicsAnimated* ka, const shared_str&
 		const float grab = span.Active != nullptr ? hud_mark_ramp(time - span.Active->second, blend) : 1.f;
 		const float release = next < flt_max ? 1.f - hud_mark_ramp(time - (next - blend), blend) : 1.f;
 		result.Idle = std::min(grab, release);
+		result.Weight = std::min(hud_snap(grab), hud_snap_out(release));
 	}
 
 	result.Hold = total > 0.f ? best / total : 0.f;
@@ -3057,7 +3060,7 @@ void player_hud::HandsIkAttachTarget(SHandsIkFrame& F)
 		Ik.LeftHandAttachWeight = mark_weight;
 	}
 
-	attach_weight = hud_smooth(Ik.LeftHandAttachWeight);
+	attach_weight = mark_attach ? (mark_pre_start ? hud_snap_out(Ik.LeftHandAttachWeight) : hud_snap(Ik.LeftHandAttachWeight)) : hud_smooth(Ik.LeftHandAttachWeight);
 
 	float arm_target = 1.f;
 	if (Ik.LeftHandAttachAnimatedArm)
@@ -3104,7 +3107,7 @@ void player_hud::HandsIkAttachTarget(SHandsIkFrame& F)
 		}
 	}
 
-	const float offset = hud_smooth(mark_weight);
+	const float offset = hud_snap_out(mark_weight);
 	Fmatrix grip_rotation, ref_rotation, source_rotation;
 	grip_rotation.rotation(Fquaternion().set(item->LeftHandAttachRef));
 	ref_rotation.rotation(Fquaternion().set(Ik.AttachOffsetRef));
@@ -3159,7 +3162,7 @@ void player_hud::HandsIkGripTarget(SHandsIkFrame& F)
 	Ik.LeftHandAttachArmWeight = Previous < 0.f ? ArmTarget : Ik.LeftHandAttachArmWeight + std::clamp(ArmTarget - Ik.LeftHandAttachArmWeight, -ArmStep, ArmStep);
 
 	F.GripWrist.mulA_43(F.Delta);
-	F.AttachWeight = hud_smooth(Ik.GripArmWeight);
+	F.AttachWeight = Mark ? (Leaving ? hud_snap_out(Ik.GripArmWeight) : hud_snap(Ik.GripArmWeight)) : hud_smooth(Ik.GripArmWeight);
 	F.GripPoseWeight = F.AttachWeight * hud_smooth(Ik.LeftHandAttachArmWeight);
 	F.AttachTarget = F.GripWrist;
 	if (F.GripRetarget)
@@ -3779,7 +3782,7 @@ void player_hud::HandsIkGripFingers(SHandsIkFrame& F)
 		hud_blend_local(F.Model, Ik.FingerGripBones[i], Ik.FingerStartPose[i], F.FingerStart, &Ik.FingerStartPos[i]);
 	}
 
-	const float Marked = F.FingerMark ? lerp(F.AttachWeight, hud_smooth(F.Finger.Idle), F.Finger.Hold) : F.AttachWeight;
+	const float Marked = F.FingerMark ? lerp(F.AttachWeight, F.Finger.Weight, F.Finger.Hold) : F.AttachWeight;
 	const float Weight = Marked * (1.f - F.GripFingerFree);
 	if (Weight <= 0.f)
 	{
@@ -3914,7 +3917,7 @@ void player_hud::HandsIkFingers(SHandsIkFrame& F)
 
 	if (finger_hold)
 	{
-		const float weight = hud_smooth(F.Finger.Idle) * F.Finger.Hold * item->LeftHandFingerGrip;
+		const float weight = F.Finger.Weight * F.Finger.Hold * item->LeftHandFingerGrip;
 		for (size_t i = 0; i < Ik.FingerGripBones.size() && weight > 0.f; ++i)
 		{
 			Fquaternion grip;
