@@ -171,6 +171,8 @@
 // 134	 CSE_ALifeItemWeaponMagazinedWGL	added m_bGrenadeMode
 // 135	 CSE_ALifeItemWeapon			expanded ammunition counters to u16
 //------------------------------------------------------------------------------
+// IN CASE YOU NEED TO INCREMENT SPAWN_VERSION on default-based branch, USE s_flags.test(M_SPAWN_FLAG_A) test to avoid conflicts with develop
+// (better SPAWN_VERSION alternative in development)
 #define SPAWN_VERSION u16(135)
 
 SERVER_ENTITY_DECLARE_BEGIN2(CSE_Shape,ISE_Shape,CShapeData)

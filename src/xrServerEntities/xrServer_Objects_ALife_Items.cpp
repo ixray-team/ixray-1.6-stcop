@@ -558,7 +558,7 @@ void CSE_ALifeItemWeapon::UPDATE_Read(NET_Packet	&tNetPacket)
 
 	tNetPacket.r_float_q8		(m_fCondition,0.0f,1.0f);
 	tNetPacket.r_u8				(wpn_flags);
-	if (m_wVersion > 134)
+	if (m_wVersion > 134 && s_flags.test(M_SPAWN_FLAG_A))
 	{
 		tNetPacket.r_u16(a_elapsed.MagazineElapsed);
 		tNetPacket.r_u16(a_elapsed.GrenadesElapsed);
@@ -633,7 +633,7 @@ void CSE_ALifeItemWeapon::STATE_Read(NET_Packet& tNetPacket, u16 size)
 {
 	inherited::STATE_Read(tNetPacket, size);
 	tNetPacket.r_u16(a_current);
-	if (m_wVersion > 134)
+	if (m_wVersion > 134 && s_flags.test(M_SPAWN_FLAG_A))
 	{
 		tNetPacket.r_u16(a_elapsed.MagazineElapsed);
 		tNetPacket.r_u16(a_elapsed.GrenadesElapsed);

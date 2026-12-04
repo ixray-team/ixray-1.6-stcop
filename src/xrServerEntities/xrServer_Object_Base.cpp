@@ -200,6 +200,9 @@ void CSE_Abstract::Spawn_Write				(NET_Packet	&tNetPacket, bool bLocal)
 	tNetPacket.w_u16			(ID_Phantom		);
 
 	s_flags.set					(M_SPAWN_VERSION,true);
+	// This is default, use default flag
+	s_flags.set(M_SPAWN_FLAG_A, true);
+	//s_flags.set(M_SPAWN_FLAG_B, true);
 	if (bLocal)
 		tNetPacket.w_u16		(u16(s_flags.flags|M_SPAWN_OBJECT_LOCAL) );
 	else
