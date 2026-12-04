@@ -11,6 +11,9 @@
 #include "alife_simulator.h"
 #include "../xrServerEntities/xrServer_Objects_ALife_Items.h"
 
+#include <cstdlib>
+#include <cstring>
+
 void CSE_ALifeObject::spawn_supplies()
 {
     spawn_supplies(*m_ini_string);
@@ -130,39 +133,71 @@ CSE_Abstract* CSE_ALifeObject::setAddonFlagsIsWeapon(CSE_Abstract* E, const char
     return E;
 }
 
-void CSE_ALifeObject::spawnAmmoForWeapon(const char* wpnSection, CSE_Abstract* E, int i_ammo_type, u32 countAmmoBoxesToSpawn)
+void CSE_ALifeObject::SpawnLoadoutItem(const char* ItemSection, const char* SpawnArgs)
 {
-    if (wpnSection == nullptr || !xr_strlen(wpnSection)) {
-        return;
-    }
+	std::optional<u8> MagazineAmmoType;
+	string128 AmmoSection = {};
+	if (const char* AmmoClasses = READ_IF_EXISTS(pSettings, r_string, ItemSection, "ammo_class", nullptr))
+	{
+		constexpr char AmmoTypeKey[] = "ammo_type=";
+		const char* AmmoTypeArgument = SpawnArgs ? std::strstr(SpawnArgs, AmmoTypeKey) : nullptr;
+		long RequestedType = 0;
+		if (AmmoTypeArgument)
+		{
+			const char* Value = AmmoTypeArgument + sizeof(AmmoTypeKey) - 1;
+			char* End = nullptr;
+			RequestedType = std::strtol(Value, &End, 10);
+			const char* Next = End + std::strspn(End, " \t");
+			if (End == Value || (*Next && *Next != ','))
+			{
+				RequestedType = -1;
+			}
+		}
 
-    if (smart_cast<CSE_ALifeItemWeapon*>(E) != nullptr)
-    {
-        if (pSettings->line_exist(wpnSection, "ammo_class"))
-        {
-            const char* ammoSec = "";
-            const char* ammo_class = pSettings->r_string(wpnSection, "ammo_class");
+		// CWeapon::Load omits missing ammo sections when it builds its ammo type list.
+		constexpr int MaxMagazineAmmoType = 15;
+		const int AmmoClassCount = _GetItemCount(AmmoClasses);
+		int MagazineIndex = 0;
+		bool FoundRequestedType = false;
+		for (int Index = 0; Index < AmmoClassCount && MagazineIndex <= MaxMagazineAmmoType; ++Index)
+		{
+			string128 Candidate;
+			_GetItem(AmmoClasses, Index, Candidate);
+			if (!pSettings->section_exist(Candidate))
+			{
+				continue;
+			}
 
-            for (int i = 0, n = _GetItemCount(ammo_class); i < n; ++i)
-            {
-                string128 tmp;
-                ammoSec = _GetItem(ammo_class, i, tmp);
+			FoundRequestedType = Index == RequestedType;
+			if (MagazineIndex == 0 || FoundRequestedType)
+			{
+				xr_strcpy(AmmoSection, Candidate);
+				MagazineAmmoType = static_cast<u8>(MagazineIndex);
+			}
+			if (FoundRequestedType)
+			{
+				break;
+			}
+			++MagazineIndex;
+		}
 
-                if (i == i_ammo_type) 
-                {
-                    break;
-                }
-            }
+		if (AmmoTypeArgument && !FoundRequestedType)
+		{
+			Msg("! Invalid ammo_type in loadout for weapon [%s], NPC [%s]: %s", ItemSection, name(), SpawnArgs);
+		}
+	}
 
-            if (xr_strlen(ammoSec) && pSettings->section_exist(ammoSec))
-            {
-                for (u32 i = 1; i <= countAmmoBoxesToSpawn; ++i)
-                {
-                    alife().spawn_item(ammoSec, o_Position, m_tNodeID, m_tGraphID, ID);
-                }
-            }
-        }
-    }
+	CSE_Abstract* Item = setAddonFlagsIsWeapon(
+		alife().spawn_item(ItemSection, o_Position, m_tNodeID, m_tGraphID, ID, true, {}, MagazineAmmoType), SpawnArgs);
+	if (Item && Item->cast_item_weapon() && MagazineAmmoType)
+	{
+		const u32 AmmoBoxCount = getCountValueToSpawn(SpawnArgs);
+		for (u32 Index = 0; Index < AmmoBoxCount; ++Index)
+		{
+			alife().spawn_item(AmmoSection, o_Position, m_tNodeID, m_tGraphID, ID);
+		}
+	}
+	setItemCondition(Item, parseFloatParameterValue(SpawnArgs, "cond=", 1.0f));
 }
 
 void CSE_ALifeObject::setItemCondition(CSE_Abstract* E, float condition)
@@ -263,22 +298,7 @@ void CSE_ALifeObject::processingSpawnFullRandomLoadout(CInifile& ini)
             }
         }
 
-        CSE_Abstract* CSEItem = setAddonFlagsIsWeapon(
-            alife().spawn_item(itemSection, o_Position, m_tNodeID, m_tGraphID, ID),
-            spawnArgs
-        );
-
-        spawnAmmoForWeapon(
-            itemSection,
-            CSEItem,
-            parseIntParameterValue(spawnArgs, "ammo_type=", 0),
-            getCountValueToSpawn(spawnArgs)
-        );
-
-        setItemCondition(
-            CSEItem,
-            parseFloatParameterValue(spawnArgs, "cond=", 1.0f)
-        );
+        SpawnLoadoutItem(itemSection, spawnArgs);
     }
 }
 
@@ -301,22 +321,7 @@ void CSE_ALifeObject::processingSpawnOnceRandomitemByRandomLoadout(CInifile& ini
         return;
     }
 
-    CSE_Abstract* CSEItem = setAddonFlagsIsWeapon(
-        alife().spawn_item(itemSection, o_Position, m_tNodeID, m_tGraphID, ID),
-        spawnArgs
-    );
-
-    spawnAmmoForWeapon(
-        itemSection,
-        CSEItem,
-        parseIntParameterValue(spawnArgs, "ammo_type=", 0),
-        getCountValueToSpawn(spawnArgs)
-    );
-
-    setItemCondition(
-        CSEItem,
-        parseFloatParameterValue(spawnArgs, "cond=", 1.0f)
-    );
+    SpawnLoadoutItem(itemSection, spawnArgs);
 }
 
 // ������� �� ������ ���������� �������� �� ������� ������� ��������������� � ��� � ������� � ������ 1 ����� �������
@@ -345,22 +350,7 @@ void CSE_ALifeObject::processingSpawnOnceRandomItemPerEachLoadouts(CInifile& ini
 
         if (pSettings->section_exist(itemSection))
         {
-            CSE_Abstract* CSEItem = setAddonFlagsIsWeapon(
-                alife().spawn_item(itemSection, o_Position, m_tNodeID, m_tGraphID, ID),
-                spawnArgs
-            );
-
-            spawnAmmoForWeapon(
-                itemSection,
-                CSEItem,
-                parseIntParameterValue(spawnArgs, "ammo_type=", 0),
-                getCountValueToSpawn(spawnArgs)
-            );
-
-            setItemCondition(
-                CSEItem,
-                parseFloatParameterValue(spawnArgs, "cond=", 1.0f)
-            );
+            SpawnLoadoutItem(itemSection, spawnArgs);
         }
     }
 }

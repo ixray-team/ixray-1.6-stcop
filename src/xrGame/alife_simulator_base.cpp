@@ -88,7 +88,7 @@ void CALifeSimulatorBase::reload			(const char* section)
 	m_initialized				= true;
 }
 
-CSE_Abstract *CALifeSimulatorBase::spawn_item	(const char* section, const Fvector &position, u32 level_vertex_id, GameGraph::_GRAPH_ID game_vertex_id, u16 parent_id, bool registration, WeaponSpawnAddons Addons)
+CSE_Abstract *CALifeSimulatorBase::spawn_item	(const char* section, const Fvector &position, u32 level_vertex_id, GameGraph::_GRAPH_ID game_vertex_id, u16 parent_id, bool registration, WeaponSpawnAddons Addons, std::optional<u8> MagazineAmmoType)
 {
 	CSE_Abstract				*abstract = F_entity_Create(section);
 	R_ASSERT3					(abstract,"Cannot find item with section",section);
@@ -121,6 +121,11 @@ CSE_Abstract *CALifeSimulatorBase::spawn_item	(const char* section, const Fvecto
 	if (weapon)
 	{
 		weapon->a_elapsed.MagazineElapsed = weapon->get_ammo_magsize();
+		if (MagazineAmmoType)
+		{
+			weapon->a_ammo_type.MagazinedType = *MagazineAmmoType;
+			weapon->chamber_ammo_type = *MagazineAmmoType;
+		}
 		if (Addons.Flags)
 		{
 			weapon->m_addon_flags.set(Addons.Flags, true);
