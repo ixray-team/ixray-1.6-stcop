@@ -321,6 +321,16 @@ bool CCustomDevice::need_renderable()
 
 void CCustomDevice::OnStateSwitch(u8 S)
 {
+	const bool bDetachedFromInventory = S != eHidden && H_Parent() != nullptr && m_pInventory != nullptr && !m_pInventory->InSlot(this);
+	const bool bHidingWithoutHud = S == eHiding && HudItemData() == nullptr;
+	if (bDetachedFromInventory || bHidingWithoutHud)
+	{
+		SetState(eHidden);
+		SetNextState(eHidden);
+		SetPending(false);
+		return;
+	}
+
 	inherited::OnStateSwitch(S);
 
 	switch (S)
@@ -813,6 +823,9 @@ void CCustomDevice::OnMoveToRuck(const SInvItemPlace& prev)
 	if (prev.type == eItemPlaceSlot)
 	{
 		SwitchState(eHidden);
+		SetState(eHidden);
+		SetNextState(eHidden);
+		SetPending(false);
 		g_player_hud->detach_item(this);
 		m_bNeedActivation = false;
 		m_bIsZoomed = false;
