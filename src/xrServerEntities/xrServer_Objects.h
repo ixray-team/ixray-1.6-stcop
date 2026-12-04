@@ -171,6 +171,8 @@
 // 134	 CSE_ALifeItemWeaponMagazinedWGL	added m_bGrenadeMode
 // 135	 CSE_ALifeItemWeapon			expanded ammunition counters to u16
 //------------------------------------------------------------------------------
+// Gate default extensions on both version and M_SPAWN_FLAG_A.
+// Develop can use the same version number for a different layout.
 #define SPAWN_VERSION u16(135)
 
 SERVER_ENTITY_DECLARE_BEGIN2(CSE_Shape,ISE_Shape,CShapeData)

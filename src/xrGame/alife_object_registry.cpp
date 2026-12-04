@@ -126,7 +126,7 @@ CSE_ALifeDynamicObject *CALifeObjectRegistry::get_object		(IReader &file_stream)
 	// Subsequent live updates use the current packet format.
 	if (tpALifeDynamicObject->cast_item_weapon())
 	{
-		tpALifeDynamicObject->m_wVersion = SPAWN_VERSION;
+		tpALifeDynamicObject->UseCurrentSpawnFormat();
 	}
 
 	return					(tpALifeDynamicObject);

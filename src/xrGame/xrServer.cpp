@@ -3530,7 +3530,7 @@ void xrServer::Process_update(NET_Packet& P, ClientID sender)
 			// Live updates always use the current packet format.
 			if (E->cast_item_weapon())
 			{
-				E->m_wVersion = SPAWN_VERSION;
+				E->UseCurrentSpawnFormat();
 			}
 			E->UPDATE_Read(P);
 
