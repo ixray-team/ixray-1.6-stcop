@@ -817,9 +817,17 @@ bool CHudItem::TryPlayAnimIdle()
 					return true;
 				}
 
-				if (!m_bSwitchSprint && m_eAnimationsFlags.test(EAnimationsFlags::af_sprint_in_out) && TryStartSprint())
+				if (!m_bSwitchSprint && m_eAnimationsFlags.test(EAnimationsFlags::af_sprint_in_out))
 				{
-					return true;
+					if (TryStartSprint())
+					{
+						return true;
+					}
+
+					if (cast_custom_device())
+					{
+						return false;
+					}
 				}
 
 				if (m_eAnimationsFlags.test(EAnimationsFlags::af_sprint))
@@ -1000,21 +1008,30 @@ bool CHudItem::TryStartSprint()
 		}
 	}
 
-	if (m_bSwitchSprint || Busy(this) || Partner && !Partner->m_bSwitchSprint && Busy(Partner))
+	CHudItem* PairedDevice = cast_custom_device() ? this : (Partner && Partner->cast_custom_device() ? Partner : nullptr);
+	CHudItem* Main = PairedDevice == this ? Partner : this;
+
+	if (Main ? !Main->m_bSwitchSprint && Busy(Main) : Busy(this))
 	{
 		return false;
 	}
 
-	m_bSwitchSprint = true;
-	SwitchState(eSprintStart);
+	const bool Started = !m_bSwitchSprint;
 
-	if (Partner && !Partner->m_bSwitchSprint && Partner->m_eAnimationsFlags.test(EAnimationsFlags::af_sprint_in_out) && !Partner->IsZoomed())
+	if (Main && !Main->m_bSwitchSprint && (Main == this || (Main->m_eAnimationsFlags.test(EAnimationsFlags::af_sprint_in_out) && !Main->IsZoomed())))
 	{
-		Partner->m_bSwitchSprint = true;
-		Partner->SwitchState(eSprintStart);
+		Main->m_bSwitchSprint = true;
+		Main->SwitchState(eSprintStart);
 	}
 
-	return true;
+	const u8 PairedState = PairedDevice ? PairedDevice->GetNextState() : u8(eHidden);
+	if (PairedDevice && !PairedDevice->m_bSwitchSprint && PairedDevice->m_eAnimationsFlags.test(EAnimationsFlags::af_sprint_in_out) && PairedState != eShowing && PairedState != eHiding && PairedState != eHidden)
+	{
+		PairedDevice->m_bSwitchSprint = true;
+		PairedDevice->SwitchState(eSprintStart);
+	}
+
+	return Started && m_bSwitchSprint;
 }
 
 attachable_hud_item* CHudItem::HudItemData()
