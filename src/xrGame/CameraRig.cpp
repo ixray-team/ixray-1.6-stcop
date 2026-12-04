@@ -2836,6 +2836,23 @@ void player_hud::HandsIkWeaponDelta(SHandsIkFrame& F)
 	if (move_weapon && ShotWeight > 0.f)
 	{
 		const Fmatrix anim = Fmatrix().mul_43(Fmatrix().invert(sprint_layer_ancor), model->LL_GetTransform(ancor));
+		if (!F.Firing && F.State != CHUDState::eIdle && ShotHoldWeight > 0.f)
+		{
+			const float hold = hud_smooth(std::clamp(ShotWeight / ShotHoldWeight, 0.f, 1.f));
+			Fquaternion rot;
+			rot.slerp(Fquaternion().identity(), ShotHoldRot, hold);
+			Fmatrix local;
+			local.rotation(rot);
+			local.translate_over(Fvector().mul(ShotHoldPos, hold));
+			const Fmatrix correction = Fmatrix().mul_43(Fmatrix().mul_43(anim, local), Fmatrix().invert(anim));
+			delta.mulB_43(Fmatrix().mul_43(Fmatrix().mul_43(sprint_layer_ancor, correction), Fmatrix().invert(sprint_layer_ancor)));
+			if (F.AimLayer)
+			{
+				delta.mulB_43(F.AimLayerCorrection);
+			}
+
+			return;
+		}
 
 		if (F.Firing)
 		{
@@ -2865,7 +2882,12 @@ void player_hud::HandsIkWeaponDelta(SHandsIkFrame& F)
 		Fmatrix varied;
 		varied.setXYZ(rot);
 		varied.translate_over(pos);
-		const Fmatrix correction = Fmatrix().mul_43(Fmatrix().mul_43(ShotRef, varied), Fmatrix().invert(anim));
+		const Fmatrix target = Fmatrix().mul_43(ShotRef, varied);
+		const Fmatrix hold = Fmatrix().mul_43(Fmatrix().invert(anim), target);
+		ShotHoldRot.set(hold);
+		ShotHoldPos = hold.c;
+		ShotHoldWeight = ShotWeight;
+		const Fmatrix correction = Fmatrix().mul_43(target, Fmatrix().invert(anim));
 		delta.mulB_43(Fmatrix().mul_43(Fmatrix().mul_43(sprint_layer_ancor, correction), Fmatrix().invert(sprint_layer_ancor)));
 	}
 
