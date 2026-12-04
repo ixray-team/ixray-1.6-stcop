@@ -323,6 +323,10 @@ bool CSE_Abstract::Spawn_ReadWithOptions(NET_Packet& tNetPacket, bool PromoteRun
 	{
 		tNetPacket.r_u16(m_wVersion);
 	}
+	
+	if(!s_flags.test(M_SPAWN_FLAG_A)){
+		s_flags.set(M_SPAWN_FLAG_B, true); // for develop spawn of version 135 and 136 without flag
+	}
 
 	if (m_wVersion >= SPAWN_VERSION_HEADER_U32_ID)
 	{
