@@ -176,10 +176,6 @@ CCar::CCar()
 	camera[EctFourthCam]->tag = EctFourthCam;
 	camera[EctFourthCam]->Load("car_free_cam");
 
-	camera[EctFiveCam] = new CCameraFirstEye(this);
-	camera[EctFiveCam]->tag = EctFiveCam;
-	camera[EctFiveCam]->Load("car_free_cam");
-
 	OnCameraChange(EctFirstCam);
 
 	m_repairing		=false;
@@ -2237,7 +2233,7 @@ CCarTurret* CCar::FindActiveGunner()
 {
 	for (CCarTurret* Turret : m_car_weapons)
 	{
-		if (Turret != nullptr && Turret->IsActive() && Turret->HasDriverPlace())
+		if (Turret != nullptr && Turret->IsActive() && Turret->HasGunnerPlace())
 			return Turret;
 	}
 	return nullptr;
@@ -2291,7 +2287,7 @@ void CCar::UpdateGunnerState()
 	m_steer_anim_state = 0;
 
 	if (m_gunner_turret != nullptr && Driver != nullptr)
-		Driver->EnterGunnerPose(m_gunner_turret->DriverAnimation());
+		Driver->EnterGunnerPose(m_gunner_turret->GunnerAnimation());
 
 	// A first-person gunner is hidden completely: the standing body would sit
 	// inside the turret. Third-person views always show it.
@@ -2328,7 +2324,7 @@ void CCar::UpdateEx			(float fov)
 		if(CWPB->IsActive() && OwnerActor())
 		{
 			if (CWPB == m_gunner_turret)
-				CWPB->UpdateDriverPlace(OwnerActor());
+				CWPB->UpdateGunnerPlace(OwnerActor());
 			if(active_camera->tag == EctFirstCam && CWPB->CameraEnabled() && OwnerActor()->IsMyCamera())
 			{
 				CWPB->cam_Update(fov);
@@ -2341,27 +2337,7 @@ void CCar::UpdateEx			(float fov)
 		}
 	}
 	if(OwnerActor() && OwnerActor()->IsMyCamera())
-	{
-		if(active_camera->tag == EctFiveCam)
-		{
-			Fvector							Da;
-			Da.set							(0,0,0);
-			Fvector UpdatePos = active_camera->Position();
-
-			Fvector dest_dir, dest_pos;
-			dest_pos = Fvector(bind_center);
-			XFORM().transform_tiny(dest_pos);
-			dest_dir.sub(dest_pos, active_camera->Position());
-			safe_normalize(dest_dir);
-			active_camera->vDirection.set(dest_dir);
-			active_camera->vNormal.set(0,1,0);
-
-			Level().Cameras().UpdateFromCamera(active_camera);
-			Level().Cameras().ApplyDevice(Device.fViewportNear);
-		}
-		else
-			cam_Update(Device.fTimeDelta, fov);
-	}
+		cam_Update(Device.fTimeDelta, fov);
 }
 
 CCameraBase* CCar::Camera()
@@ -3020,7 +2996,7 @@ void CCar::DrawCarInfo()
 			m_pop_played = false;
 	if(Owner())
 	{
-		// On a turret the model is placed by CCarTurret::UpdateDriverPlace
+		// On a turret the model is placed by CCarTurret::UpdateGunnerPlace
 		// during the actor update, and the update order between the car and
 		// the actor is not guaranteed. Writing the seat transform here would
 		// pull the gunner back to the driver seat whenever the car updates
@@ -4142,10 +4118,10 @@ void CCar::LoadExplosionAndDriverDefinitions(CInifile* ini, IKinematics* pKinema
 	m_sits_transforms.mulB_43(driver_xform_tune);
 
 	// Original vehicles use the single camera_pos key. Cars-Ext splits it
-	// into first/lookat/free positions; keep the original key as fallback.
+	// into first/look/free positions; keep the original key as fallback.
 	const Fvector DefaultCameraPos = ini->read_if_exists<Fvector3>("car_definition", "camera_pos", Fvector().set(0.0f, 0.0f, 0.0f));
 	m_camera_position[EctFirstCam] = ini->read_if_exists<Fvector3>("car_definition", "camera_pos_firsteye", DefaultCameraPos);
-	m_camera_position[EctSecondCam] = ini->read_if_exists<Fvector3>("car_definition", "camera_pos_lookat", m_camera_position[EctFirstCam]);
+	m_camera_position[EctSecondCam] = ini->read_if_exists<Fvector3>("car_definition", "camera_pos_look", m_camera_position[EctFirstCam]);
 	m_camera_position[EctThridCam] = ini->read_if_exists<Fvector3>("car_definition", "camera_pos_free", m_camera_position[EctSecondCam]);
 	m_camera_position[EctFourthCam] = ini->read_if_exists<Fvector3>("car_definition", "camera_pos_free2", m_camera_position[EctThridCam]);
 

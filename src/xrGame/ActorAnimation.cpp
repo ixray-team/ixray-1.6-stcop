@@ -425,7 +425,7 @@ void CActor::ApplyGunnerPose()
 	m_current_jump_blend = nullptr;
 
 	// Always build the standing pose first. The turret cycles listed in
-	// driver_anim are overlays: a torso-only cycle replaces just the torso
+	// gunner_anim are overlays: a torso-only cycle replaces just the torso
 	// layer and keeps the standing legs and head, so the gunner stands instead
 	// of keeping the driver seat pose.
 	if (m_anims != nullptr)
@@ -445,7 +445,7 @@ void CActor::ApplyGunnerPose()
 		return;
 	}
 
-	// driver_anim is a comma-separated list of cycles. Every cycle closes only
+	// gunner_anim is a comma-separated list of cycles. Every cycle closes only
 	// its own bone partition, so legs, torso and head can be listed together in
 	// any order; a full-body cycle replaces all previously played layers.
 	const xr_vector<xr_string> CustomAnims = xr_string(m_gunner_anim.c_str()).Split(',');
@@ -464,10 +464,10 @@ void CActor::ApplyGunnerPose()
 		}
 		else
 		{
-			// A typo in driver_anim must not silently fall back to the standing
+			// A typo in gunner_anim must not silently fall back to the standing
 			// pose: report the cycle and the vehicle that asked for it.
 			CCar* Car = m_holder != nullptr ? m_holder->cast_car() : nullptr;
-			Msg("! [%s] gunner animation cycle '%s' from driver_anim was not found",
+			Msg("! [%s] gunner animation cycle '%s' from gunner_anim was not found",
 				Car != nullptr ? Car->cNameSect_str() : "actor", Name.c_str());
 		}
 	}

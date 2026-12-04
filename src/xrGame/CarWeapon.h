@@ -145,10 +145,10 @@ public:
 			void			UpdateCL			();
 			void			Render_internal		();
 			void			cam_Update			(float fov);
-			void			UpdateDriverPlace	(CActor* Driver);
+			void			UpdateGunnerPlace	(CActor* Gunner);
 			bool			GetLookCameraPivot	(Fvector& Pivot) const;
-			bool			HasDriverPlace		() const { return m_driver_place_bone != BI_NONE; }
-			LPCSTR			DriverAnimation		() const { return m_driver_anim.c_str(); }
+			bool			HasGunnerPlace		() const { return m_gunner_place_bone != BI_NONE; }
+			LPCSTR			GunnerAnimation		() const { return m_gunner_anim.c_str(); }
 			void			WakePhysics			();
 			void			ParkPhysics			();
 			void			PhDataUpdate		();
@@ -187,17 +187,17 @@ private:
 	u32						mouse_moving_time;
 
 	u16						m_rotate_x_bone, m_rotate_y_bone, m_cam_bone;
-	// Optional driver place on the turret. When the bone is absent the
-	// turret does not move the driver model.
-	u16						m_driver_place_bone;
-	Fvector					m_driver_position, m_driver_direction;
-	shared_str				m_driver_anim;
-	// Skeleton state that the driver anchor was last built from. A
+	// Optional gunner place on the turret. When the bone is absent the
+	// turret does not move the gunner model.
+	u16						m_gunner_place_bone;
+	Fvector					m_gunner_position, m_gunner_direction;
+	shared_str				m_gunner_anim;
+	// Skeleton state that the gunner anchor was last built from. A
 	// non-physical turret only changes its bone transforms when the angle
 	// changes, so a forced skeleton pass is needed only on a mismatch.
-	bool					m_driver_place_valid;
-	IKinematics*			m_driver_place_kinematics;
-	float					m_driver_place_x_rot, m_driver_place_y_rot;
+	bool					m_gunner_place_valid;
+	IKinematics*			m_gunner_place_kinematics;
+	float					m_gunner_place_x_rot, m_gunner_place_y_rot;
 	float					m_tgt_x_rot, m_tgt_y_rot, m_cur_x_rot, m_cur_y_rot, m_bind_x_rot, m_bind_y_rot;
 	Fvector					m_cam_pos_rel, m_cam_dir_rel, m_cam_pos_rel_look;
 	bool					m_cam_pos_rel_look_set;

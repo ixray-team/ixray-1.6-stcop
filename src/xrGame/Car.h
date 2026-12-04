@@ -301,7 +301,6 @@ public:
 		EctSecondCam,
 		EctThridCam,
 		EctFourthCam,
-		EctFiveCam,
 		EctMaxCam
 	};
 	ECarCamType saved_camera;
@@ -1583,7 +1582,7 @@ public:
 	float					GetAVelocityM				() { return Fvector(GetAVelocity()).magnitude(); }
 	float					GetSpeedKmH					()	{ return GetVelocityM() * 3.6f; }
 	void					cam_Update					(float dt, float fov);
-	void					ZoomCamera					(int cmd, float free_step);
+	void					ZoomCamera					(int cmd);
 	void					detach_Actor				();
 	void					RecalculateExitPosition		();
 	bool					IsSprintHeld				() const;

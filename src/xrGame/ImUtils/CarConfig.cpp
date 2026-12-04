@@ -66,7 +66,7 @@ void CarConfig::Load(const shared_str& Section)
 	// Cameras
 	ReadFvector(&ini, section, "camera_pos", CamPos);
 	ReadFvector(&ini, section, "camera_pos_firsteye", CamPosFirst);
-	ReadFvector(&ini, section, "camera_pos_lookat", CamPosLookAt);
+	ReadFvector(&ini, section, "camera_pos_look", CamPosLook);
 	ReadFvector(&ini, section, "camera_pos_free", CamPosFree);
 
 	// Exits
@@ -164,7 +164,7 @@ void CarConfig::Save(const shared_str& Section)
 
 	ini.w_fvector3(section, "camera_pos", CamPos);
 	ini.w_fvector3(section, "camera_pos_firsteye", CamPosFirst);
-	ini.w_fvector3(section, "camera_pos_lookat", CamPosLookAt);
+	ini.w_fvector3(section, "camera_pos_look", CamPosLook);
 	ini.w_fvector3(section, "camera_pos_free", CamPosFree);
 
 	ini.w_fvector3(section, "exit_position", ExitPos);

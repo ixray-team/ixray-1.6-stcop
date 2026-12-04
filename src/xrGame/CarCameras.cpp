@@ -457,7 +457,7 @@ void	CCar::cam_Update			(float dt, float fov)
 
 	XFORM().transform_tiny(P, m_camera_position[active_camera->tag]);
 
-	const bool ThirdPersonCamera = active_camera->tag != EctFirstCam && active_camera->tag != EctFiveCam;
+	const bool ThirdPersonCamera = active_camera->tag != EctFirstCam;
 	if (ThirdPersonCamera)
 	{
 		// On the turret every third-person camera orbits the gunner instead of
@@ -662,15 +662,6 @@ void CCar::OnCameraChange(int type)
 {
 	if (Owner())
 	{
-		if (type == EctFiveCam)
-		{
-			camera[EctFiveCam]->Set(camera[EctFourthCam]->Position(), camera[EctFourthCam]->Direction(), camera[EctFourthCam]->Up());
-			camera[EctFiveCam]->f_fov = camera[EctFourthCam]->f_fov;
-			camera[EctFiveCam]->yaw = camera[EctFourthCam]->yaw;
-			camera[EctFiveCam]->pitch = camera[EctFourthCam]->pitch;
-			camera[EctFiveCam]->roll = camera[EctFourthCam]->roll;
-		}
-
 		m_dwAttachTime = Device.dwTimeGlobal;
 
 		ApplyDriverModelVisibility(type == EctFirstCam);
@@ -688,12 +679,6 @@ void CCar::OnCameraChange(int type)
 		// Level().Cameras().ApplyDevice(Device.fViewportNear);
 	}
 
-	if (active_camera && active_camera->tag == EctFiveCam && type == EctFourthCam)
-	{
-		active_camera = camera[type];
-		return;
-	}
-
 	if (!active_camera || active_camera->tag != type)
 	{
 		active_camera = camera[type];
@@ -702,15 +687,9 @@ void CCar::OnCameraChange(int type)
 		{
 			return;
 		}
-		if (EctFiveCam == type)
-		{
-			return;
-		}
-		if (EctFirstCam != type && EctFiveCam != type)
-		{
-			Fvector xyz;
-			XFORM().getXYZi(xyz);
-			active_camera->yaw = xyz.y;
-		}
+
+		Fvector xyz;
+		XFORM().getXYZi(xyz);
+		active_camera->yaw = xyz.y;
 	}
 }

@@ -140,7 +140,7 @@ void RenderCarConfigEditor()
 	{
 		DrawVector3("Cam Pos", g_CarConfig.CamPos);
 		DrawVector3("Cam First eye", g_CarConfig.CamPosFirst);
-		DrawVector3("Cam LookAt", g_CarConfig.CamPosLookAt);
+		DrawVector3("Cam Look", g_CarConfig.CamPosLook);
 		DrawVector3("Cam Free", g_CarConfig.CamPosFree);
 	}
 
