@@ -283,11 +283,15 @@ bool CSE_Abstract::Spawn_Read				(NET_Packet	&tNetPacket)
 	tNetPacket.r_u16			(ID_Parent		);
 	tNetPacket.r_u16			(ID_Phantom		);
 
-	tNetPacket.r_u16			(s_flags.flags	); 
+	tNetPacket.r_u16			(s_flags.flags	);
 	
 	// dangerous!!!!!!!!!
 	if (s_flags.is(M_SPAWN_VERSION))
 		tNetPacket.r_u16		(m_wVersion);
+	
+	if(!s_flags.test(M_SPAWN_FLAG_B)){
+		s_flags.set(M_SPAWN_FLAG_A, true); // for default spawn of version 135 without flag
+	}
 	
 	if(m_wVersion > 120)
 	{
