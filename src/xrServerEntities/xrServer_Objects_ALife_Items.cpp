@@ -690,7 +690,7 @@ void CSE_ALifeItemWeapon::UPDATE_Read(NET_Packet	&tNetPacket)
 
 	if (m_wVersion > 134 && s_flags.test(M_SPAWN_FLAG_A))
 	{
-		a_elapsed.MagazineElapsed = tNetPacket.r_u16(a_elapsed.MagazineElapsed);
+		a_elapsed.MagazineElapsed = tNetPacket.r_u16();
 		a_elapsed.GrenadesElapsed = tNetPacket.r_u16();
 	}
 	else
