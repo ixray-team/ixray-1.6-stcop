@@ -4371,12 +4371,19 @@ void player_hud::ApplyShotFingers()
 		Fmatrix reference, sample;
 		reference.rotation(S.Reference[i]);
 		sample.rotation(pose[i]);
-		const Fmatrix delta = Fmatrix().mul_43(Fmatrix().invert(reference), sample);
-
 		const Fmatrix parent = kinematics->LL_GetTransform(kinematics->LL_GetData(bone).GetParentID());
 		const Fmatrix bone_ms = kinematics->LL_GetTransform(bone);
 		const Fmatrix local = Fmatrix().mul_43(Fmatrix().invert(parent), bone_ms);
-		Fmatrix moved_local = Fmatrix().mul_43(local, hud_weighted_transform(delta, weight));
+		Fmatrix moved_local;
+		if (S.Full)
+		{
+			moved_local.mul_43(local, hud_weighted_transform(Fmatrix().mul_43(Fmatrix().invert(reference), sample), weight));
+		}
+		else
+		{
+			moved_local.mul_43(hud_weighted_transform(Fmatrix().mul_43(sample, Fmatrix().invert(reference)), weight), local);
+		}
+
 		moved_local.c.mad(local.c, Fvector().sub(positions[i], S.ReferencePos[i]), weight);
 		const Fmatrix moved = Fmatrix().mul_43(parent, moved_local);
 		CCameraRig::TransformBone(kinematics, bone, Fmatrix().mul_43(moved, Fmatrix().invert(bone_ms)));
