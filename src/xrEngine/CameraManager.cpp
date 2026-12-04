@@ -242,6 +242,13 @@ CEffectorCam* CCameraManager::GetCamEffector(ECamEffectorType type)
 			return *it;
 		}
 	}
+	for (CEffectorCam* Effector : m_EffectorsCam_added_deffered)
+	{
+		if (Effector->eType == type)
+		{
+			return Effector;
+		}
+	}
 	return 0;
 }
 

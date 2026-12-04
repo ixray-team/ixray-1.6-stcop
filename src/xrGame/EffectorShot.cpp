@@ -48,6 +48,7 @@ void CWeaponShotEffector::Reset()
 
 	m_delta_vert = 0.0f;
 	m_delta_horz = 0.0f;
+	m_delta_applied = true;
 
 	m_LastSeed = 0;
 	m_has_camera = false;
@@ -63,7 +64,7 @@ void CWeaponShotEffector::Reset()
 void CWeaponShotEffector::Shot(CWeapon* weapon)
 {
 	R_ASSERT(weapon);
-	m_shot_numer = std::max(weapon->ShotsFired() - 1, 0);
+	m_shot_numer = weapon->ShotsFired();
 	current_recoil.Lerp(weapon->cam_recoil, weapon->zoom_cam_recoil, weapon->ParentIsActor() ? weapon->GetAimFactor() : 0.0f);
 	const WeaponModifiers::WpnModifierType& Modifiers = weapon->Owner()->WeaponModifierCoefficients;
 
@@ -79,7 +80,7 @@ void CWeaponShotEffector::Shot(CWeapon* weapon)
 		float addon_factor = weapon->GetAddonRecoil();
 		clamp(addon_factor, 0.01f, addon_factor);
 
-		float agility_factor = Actor()->GetAgility();
+		float agility_factor = weapon->ParentIsActor() ? Actor()->GetAgility() : 1.0f;
 		clamp(agility_factor, 0.01f, agility_factor);
 
 		float pattern_factor = current_recoil.Pattern.Factor;
