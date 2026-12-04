@@ -36,7 +36,7 @@ struct CarConfig
     // Camera points
     Fvector CamPos{ 0,2,0 };
     Fvector CamPosFirst{ 0,1.5f,0 };
-    Fvector CamPosLookAt{ 0,1,5 };
+    Fvector CamPosLook{ 0,1,5 };
     Fvector CamPosFree{ 0,3,5 };
 
     // Exit points

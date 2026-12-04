@@ -125,52 +125,52 @@ CCarTurret::CCarTurret(CCar* pcar, LPCSTR definition)
 		m_cam_pos_rel_look_set = true;
 	}
 
-	m_driver_place_valid = false;
-	m_driver_place_kinematics = nullptr;
-	m_driver_place_x_rot = m_driver_place_y_rot = 0.0f;
+	m_gunner_place_valid = false;
+	m_gunner_place_kinematics = nullptr;
+	m_gunner_place_x_rot = m_gunner_place_y_rot = 0.0f;
 
-	// The driver model is placed on the turret only when driver_place_bone is
-	// configured. driver_position/driver_direction are applied in the bone
-	// space, driver_anim selects a custom cycle (empty means the standard
+	// The gunner model is placed on the turret only when gunner_place_bone is
+	// configured. gunner_position/gunner_direction are applied in the bone
+	// space, gunner_anim selects a custom cycle (empty means the standard
 	// standing pose).
-	m_driver_place_bone = BI_NONE;
-	if (pUserData->line_exist(definition, "driver_place_bone"))
+	m_gunner_place_bone = BI_NONE;
+	if (pUserData->line_exist(definition, "gunner_place_bone"))
 	{
-		const str_c BoneName = pUserData->r_string(definition, "driver_place_bone");
+		const str_c BoneName = pUserData->r_string(definition, "gunner_place_bone");
 		if (BoneName != nullptr)
-			m_driver_place_bone = K->LL_BoneID(BoneName);
+			m_gunner_place_bone = K->LL_BoneID(BoneName);
 	}
-	else if (pSettings->line_exist(CarSection, "driver_place_bone"))
+	else if (pSettings->line_exist(CarSection, "gunner_place_bone"))
 	{
-		const str_c BoneName = pSettings->r_string(CarSection, "driver_place_bone");
+		const str_c BoneName = pSettings->r_string(CarSection, "gunner_place_bone");
 		if (BoneName != nullptr)
-			m_driver_place_bone = K->LL_BoneID(BoneName);
+			m_gunner_place_bone = K->LL_BoneID(BoneName);
 	}
 
-	// driver_position/driver_direction are turret keys, not the driver-seat
-	// keys with the same name from [car_definition]. Read them only from the
-	// mounted weapon definition: an absent key means zero offset, never the
+	// gunner_position/gunner_direction are turret keys; the driver seat uses
+	// driver_position/driver_direction in [car_definition]. Read them only from
+	// the mounted weapon definition: an absent key means zero offset, never the
 	// seat transform inherited through the car section.
-	m_driver_position.set(0.0f, 0.0f, 0.0f);
-	if (pUserData->line_exist(definition, "driver_position"))
+	m_gunner_position.set(0.0f, 0.0f, 0.0f);
+	if (pUserData->line_exist(definition, "gunner_position"))
 	{
-		m_driver_position = pUserData->r_fvector3(definition, "driver_position");
+		m_gunner_position = pUserData->r_fvector3(definition, "gunner_position");
 	}
 
-	m_driver_direction.set(0.0f, 0.0f, 0.0f);
-	if (pUserData->line_exist(definition, "driver_direction"))
+	m_gunner_direction.set(0.0f, 0.0f, 0.0f);
+	if (pUserData->line_exist(definition, "gunner_direction"))
 	{
-		m_driver_direction = pUserData->r_fvector3(definition, "driver_direction");
+		m_gunner_direction = pUserData->r_fvector3(definition, "gunner_direction");
 	}
 
-	m_driver_anim = "";
-	if (pUserData->line_exist(definition, "driver_anim"))
+	m_gunner_anim = "";
+	if (pUserData->line_exist(definition, "gunner_anim"))
 	{
-		m_driver_anim = pUserData->r_string(definition, "driver_anim");
+		m_gunner_anim = pUserData->r_string(definition, "gunner_anim");
 	}
-	else if (pSettings->line_exist(CarSection, "driver_anim"))
+	else if (pSettings->line_exist(CarSection, "gunner_anim"))
 	{
-		m_driver_anim = pSettings->r_string(CarSection, "driver_anim");
+		m_gunner_anim = pSettings->r_string(CarSection, "gunner_anim");
 	}
 
 	const u16 GunSlots = pUserData->read_if_exists<u16>(definition, "guns_size", 100);
@@ -388,9 +388,9 @@ void CCarTurret::cam_Update(float fov)
 	}
 }
 
-void CCarTurret::UpdateDriverPlace(CActor* Driver)
+void CCarTurret::UpdateGunnerPlace(CActor* Gunner)
 {
-	if (Driver == nullptr || m_driver_place_bone == BI_NONE)
+	if (Gunner == nullptr || m_gunner_place_bone == BI_NONE)
 		return;
 
 	IKinematics* K = PKinematics(m_pcar->Visual());
@@ -405,10 +405,10 @@ void CCarTurret::UpdateDriverPlace(CActor* Driver)
 	// forced pass. Bone_GetAnimPos copies the bone instance and keeps the
 	// pre-calculation translation, which lags one frame for a bone that is
 	// offset from the yaw axis, so read the fresh transform instead.
-	const bool AnchorStale = !m_driver_place_valid ||
-		m_driver_place_kinematics != K ||
-		m_driver_place_x_rot != m_cur_x_rot ||
-		m_driver_place_y_rot != m_cur_y_rot;
+	const bool AnchorStale = !m_gunner_place_valid ||
+		m_gunner_place_kinematics != K ||
+		m_gunner_place_x_rot != m_cur_x_rot ||
+		m_gunner_place_y_rot != m_cur_y_rot;
 
 	const bool ForceAnchor = HasPhysical() || AnchorStale;
 	if (ForceAnchor)
@@ -422,27 +422,27 @@ void CCarTurret::UpdateDriverPlace(CActor* Driver)
 
 	if (ForceAnchor)
 	{
-		m_driver_place_valid = true;
-		m_driver_place_kinematics = K;
-		m_driver_place_x_rot = m_cur_x_rot;
-		m_driver_place_y_rot = m_cur_y_rot;
+		m_gunner_place_valid = true;
+		m_gunner_place_kinematics = K;
+		m_gunner_place_x_rot = m_cur_x_rot;
+		m_gunner_place_y_rot = m_cur_y_rot;
 	}
 
-	const Fmatrix& BoneXform = K->LL_GetTransform(m_driver_place_bone);
+	const Fmatrix& BoneXform = K->LL_GetTransform(m_gunner_place_bone);
 
 	Fmatrix Tune;
-	Tune.setXYZ(deg2rad(m_driver_direction.x), deg2rad(m_driver_direction.y), deg2rad(m_driver_direction.z));
-	Tune.c.set(m_driver_position);
+	Tune.setXYZ(deg2rad(m_gunner_direction.x), deg2rad(m_gunner_direction.y), deg2rad(m_gunner_direction.z));
+	Tune.c.set(m_gunner_position);
 
 	Fmatrix Seat;
 	Seat.mul_43(BoneXform, Tune);
 
-	Driver->XFORM().mul_43(m_pcar->XFORM(), Seat);
+	Gunner->XFORM().mul_43(m_pcar->XFORM(), Seat);
 }
 
 bool CCarTurret::GetLookCameraPivot(Fvector& Pivot) const
 {
-	if (!m_cam_pos_rel_look_set || m_driver_place_bone == BI_NONE)
+	if (!m_cam_pos_rel_look_set || m_gunner_place_bone == BI_NONE)
 		return false;
 
 	IKinematics* K = PKinematics(m_pcar->Visual());
@@ -450,11 +450,11 @@ bool CCarTurret::GetLookCameraPivot(Fvector& Pivot) const
 		return false;
 
 	// The third-person look cameras orbit the gunner's turret bone instead of
-	// the car centre. The bone is already current: UpdateDriverPlace() runs
+	// the car centre. The bone is already current: UpdateGunnerPlace() runs
 	// before cam_Update() and recalculates the skeleton when the turret angle
 	// changed, so reading the cached transform is enough here.
 	const Fmatrix PivotXform = set_pos_dir_rel(m_pcar->XFORM(),
-		K->LL_GetTransform(m_driver_place_bone), m_cam_pos_rel_look, Fvector().set(0.0f, 0.0f, 0.0f));
+		K->LL_GetTransform(m_gunner_place_bone), m_cam_pos_rel_look, Fvector().set(0.0f, 0.0f, 0.0f));
 	Pivot = PivotXform.c;
 	return true;
 }
