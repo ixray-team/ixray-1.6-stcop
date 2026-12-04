@@ -1225,6 +1225,11 @@ u32 attachable_hud_item::anim_play(const shared_str& anm_name_b, EHudMixType bMi
 	R_ASSERT2(anm->m_animations.size(), make_string<const char*>("model [%s] has no motion defined in motion_alias [%s]", m_visual_name.c_str(), anm_name_b.c_str()));
 
 	rnd_idx					= disable_random ? (u8)0 : (u8)Random.randI(anm->m_animations.size()) ;
+	if (disable_random && ForcedVariant < anm->m_animations.size())
+	{
+		rnd_idx = ForcedVariant;
+	}
+
 	const motion_descr& M	= anm->m_animations[ rnd_idx ];
 
 	if (anm->m_animations.size() == 1)

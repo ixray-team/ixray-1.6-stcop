@@ -759,6 +759,7 @@ void RenderHudMotionPlayer();
 void HudMotionPlayerClose();
 void HudMotionPlayerRefresh();
 const player_hud_motion* HudMotionPlayerSelectedAnim(attachable_hud_item* item);
+const motion_descr* HudMotionPlayerSelectedMotion(attachable_hud_item* item);
 bool HudMotionPlayerSelectedAdditive(attachable_hud_item* item, motion_descr& motion);
 bool HudMotionPlayerCurrentMarkTime(attachable_hud_item* item, IKinematicsAnimated* model, MotionID motion, float& time);
 void RenderHudMotionPlayerSpeed(attachable_hud_item* item);

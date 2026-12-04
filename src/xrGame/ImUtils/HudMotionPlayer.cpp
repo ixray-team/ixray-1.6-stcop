@@ -13,6 +13,7 @@
 static struct
 {
 	int			Selected = -1;
+	int			Variant = 0;
 	CHudItem*	Item = nullptr;
 	shared_str	Motion;
 	shared_str	Camera;
@@ -211,13 +212,17 @@ static void HudMotionPlayerPlay(CHudItem* hud_item, attachable_hud_item* item, c
 		return;
 	}
 
+	const u8 variant = u8(std::clamp(state.Variant, 0, int(anm->m_animations.size()) - 1));
 	hud_item->StopCurrentAnimWithoutCallback();
-	if (hud_item->PlayHUDMotion_noCB(motion, mix, true) == 0)
+	item->ForcedVariant = variant;
+	const u32 played = hud_item->PlayHUDMotion_noCB(motion, mix, true);
+	item->ForcedVariant = u8(-1);
+	if (played == 0)
 	{
 		return;
 	}
 
-	const motion_descr& descr = anm->m_animations[0];
+	const motion_descr& descr = anm->m_animations[variant];
 	state.Item = hud_item;
 	state.Motion = motion;
 	state.Camera = shared_str().printf("camera_effects\\weapon\\%s.anm", descr.name.c_str());
@@ -317,6 +322,7 @@ struct SHudAdditiveMotion
 	int			Alias = -1;
 	MotionID	Motion;
 	shared_str	Reference;
+	int			Variant = 0;
 };
 
 static xr_vector<SHudAdditiveMotion> HudMotionPlayerAdditiveMotions(attachable_hud_item* Item, IKinematicsAnimated* Model, const char* Filter)
@@ -328,9 +334,23 @@ static xr_vector<SHudAdditiveMotion> HudMotionPlayerAdditiveMotions(attachable_h
 	for (int i = 0; i < int(Anims.size()); ++i)
 	{
 		const player_hud_motion& Anm = Anims[i];
-		if (Item->AdditiveAlias(Anm.m_alias_name) && Matches(Anm.m_alias_name))
+		if (Item->AdditiveAlias(Anm.m_alias_name))
 		{
-			Motions.push_back({ Anm.m_alias_name, i });
+			if (Anm.m_animations.size() > 1)
+			{
+				for (int Variant = 0; Variant < int(Anm.m_animations.size()); ++Variant)
+				{
+					const shared_str Name = shared_str().printf("%s [%s]", Anm.m_alias_name.c_str(), Anm.m_animations[Variant].name.c_str());
+					if (Matches(Name))
+					{
+						Motions.push_back({ Name, i, MotionID(), shared_str(), Variant });
+					}
+				}
+			}
+			else if (Matches(Anm.m_alias_name))
+			{
+				Motions.push_back({ Anm.m_alias_name, i });
+			}
 		}
 
 		const auto Layer = Item->RetargetLayers.find(Anm.m_alias_name);
@@ -357,7 +377,14 @@ static void RenderHudMotionPlayerAdditive(CHudItem* HudItem, attachable_hud_item
 	IKinematicsAnimated* Model = g_player_hud->GetModel();
 	const xr_vector<player_hud_motion>& Anims = Item->m_hand_motions.m_anims;
 	const bool AliasSelected = state.Selected >= 0 && Item->AdditiveAlias(Anims[state.Selected].m_alias_name);
-	const char* Preview = AliasSelected ? Anims[state.Selected].m_alias_name.c_str() : state.AdditiveName.size() != 0 ? state.AdditiveName.c_str() : "-##additive";
+	shared_str AliasPreview;
+	if (AliasSelected)
+	{
+		const player_hud_motion& Anm = Anims[state.Selected];
+		const int Variant = std::clamp(state.Variant, 0, std::max(int(Anm.m_animations.size()) - 1, 0));
+		AliasPreview = Anm.m_animations.size() > 1 ? shared_str().printf("%s [%s]", Anm.m_alias_name.c_str(), Anm.m_animations[Variant].name.c_str()) : Anm.m_alias_name;
+	}
+	const char* Preview = AliasSelected ? AliasPreview.c_str() : state.AdditiveName.size() != 0 ? state.AdditiveName.c_str() : "-##additive";
 
 	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 14.f);
 	if (ImGui::BeginCombo("Additive##motion", Preview))
@@ -367,13 +394,14 @@ static void RenderHudMotionPlayerAdditive(CHudItem* HudItem, attachable_hud_item
 		if (ImGui::Selectable("-##additive", !AliasSelected && state.AdditiveName.size() == 0))
 		{
 			state.Selected = -1;
+			state.Variant = 0;
 			HudMotionPlayerClearAdditive();
 			HudMotionPlayerIdle(HudItem);
 		}
 
 		for (const SHudAdditiveMotion& It : HudMotionPlayerAdditiveMotions(Item, Model, state.AdditiveFilter))
 		{
-			const bool Selected = It.Alias >= 0 ? It.Alias == state.Selected : It.Motion == state.AdditiveMotion;
+			const bool Selected = It.Alias >= 0 ? It.Alias == state.Selected && It.Variant == state.Variant : It.Motion == state.AdditiveMotion;
 			if (!ImGui::Selectable(It.Name.c_str(), Selected))
 			{
 				continue;
@@ -381,9 +409,10 @@ static void RenderHudMotionPlayerAdditive(CHudItem* HudItem, attachable_hud_item
 
 			HudMotionPlayerClearAdditive();
 			state.Selected = It.Alias;
+			state.Variant = It.Variant;
 			if (It.Alias >= 0)
 			{
-				HudMotionPlayerPlay(HudItem, Item, It.Name, true);
+				HudMotionPlayerPlay(HudItem, Item, Anims[It.Alias].m_alias_name, true);
 			}
 			else
 			{
@@ -415,6 +444,17 @@ const player_hud_motion* HudMotionPlayerSelectedAnim(attachable_hud_item* item)
 	}
 
 	return &motions[state.Selected];
+}
+
+const motion_descr* HudMotionPlayerSelectedMotion(attachable_hud_item* item)
+{
+	const player_hud_motion* anm = HudMotionPlayerSelectedAnim(item);
+	if (anm == nullptr)
+	{
+		return nullptr;
+	}
+
+	return &anm->m_animations[std::clamp(imgui_hud_motion_player.Variant, 0, int(anm->m_animations.size()) - 1)];
 }
 
 bool HudMotionPlayerSelectedAdditive(attachable_hud_item* item, motion_descr& motion)
@@ -659,6 +699,7 @@ void RenderHudMotionPlayer()
 		HudMotionPlayerStop();
 		state.Item = hud_item;
 		state.Selected = -1;
+		state.Variant = 0;
 		HudMotionPlayerClearAdditive();
 	}
 
@@ -666,6 +707,7 @@ void RenderHudMotionPlayer()
 	if (state.Selected >= int(motions.size()))
 	{
 		state.Selected = -1;
+		state.Variant = 0;
 	}
 
 	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 14.f);
@@ -698,6 +740,7 @@ void RenderHudMotionPlayer()
 			if (activated)
 			{
 				state.Selected = i;
+				state.Variant = 0;
 				HudMotionPlayerClearAdditive();
 				HudMotionPlayerPlay(hud_item, item, motions[i].m_alias_name, true);
 			}

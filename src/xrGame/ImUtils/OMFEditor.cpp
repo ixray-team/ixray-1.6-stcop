@@ -1605,6 +1605,7 @@ void RenderToolsOMFEditorWindow()
 	}
 
 	const player_hud_motion* anm = HudMotionPlayerSelectedAnim(item);
+	const motion_descr* SelectedMotion = HudMotionPlayerSelectedMotion(item);
 	if (anm == nullptr)
 	{
 		if (ImUtils::Viewer::CViewerSession* session = ImUtils::Viewer::ViewerSessionAt(0); session != nullptr && session->UiProbeActive() && ImGui::GetFrameCount() % 120 == 0)
@@ -1618,11 +1619,11 @@ void RenderToolsOMFEditorWindow()
 	if (anm != nullptr)
 	{
 		IKinematicsAnimated* item_model = item->m_model != nullptr ? item->m_model->dcast_PKinematicsAnimated() : nullptr;
-		hands = OMFEditorFindMotion(combined ? item_model : g_player_hud->GetModel(), anm->m_animations[0].mid);
+		hands = OMFEditorFindMotion(combined ? item_model : g_player_hud->GetModel(), SelectedMotion->mid);
 		weapon = combined ? nullptr : OMFEditorFindMotion(item_model, OMFEditorWeaponMotion(item, *anm));
 
 		ImGui::Separator();
-		OMFEditorMotionInfo(combined ? "Motion" : "Hand motion", hands, anm->m_animations[0].name.c_str());
+		OMFEditorMotionInfo(combined ? "Motion" : "Hand motion", hands, SelectedMotion->name.c_str());
 		if (!combined)
 		{
 			OMFEditorMotionInfo("Weapon motion", weapon, OMFEditorWeaponMotionName(item, *anm).c_str());

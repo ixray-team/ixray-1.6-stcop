@@ -372,6 +372,7 @@ struct attachable_hud_item final
 	xr_hash_map<shared_str, SHudRetargetLayer>	RetargetLayers;
 	shared_str						GripIdleReference;
 	bool							RetargetPlaying = false;
+	u8								ForcedVariant = u8(-1);
 	bool							RetargetLayerPlaying = false;
 	MotionID						RetargetMotion;
 	MotionID						RetargetReferenceMotion;
