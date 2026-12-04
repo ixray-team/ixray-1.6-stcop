@@ -45,7 +45,15 @@ bool UIProperty::init_property(shared_str const& property_id)
 	{
 		return false;
 	}
-	m_ui_icon->InitTexture(get_property()->icon_name());
+	const char* IconSvg = get_property()->icon_svg();
+	if (IconSvg && IconSvg[0])
+	{
+		m_ui_icon->InitTexture(get_property()->icon_name(), IconSvg);
+	}
+	else
+	{
+		m_ui_icon->InitTexture(get_property()->icon_name());
+	}
 	m_ui_icon->SetTextureColor(get_property()->icon_color());
 	return true;
 }

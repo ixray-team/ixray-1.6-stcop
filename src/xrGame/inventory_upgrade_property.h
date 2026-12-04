@@ -28,6 +28,7 @@ public:
 	IC shared_str const& id() const { return m_id; }
 	IC const char* id_str() const { return m_id.c_str(); }
 	IC const char* icon_name() const { return m_icon.c_str(); }
+	IC const char* icon_svg() const { return m_icon_svg.c_str(); }
 	IC const char* name() const { return m_name.c_str(); }
 	IC u32 icon_color() const { return m_color; }
 
@@ -40,6 +41,7 @@ protected:
 
 	shared_str m_name;
 	shared_str m_icon;
+	shared_str m_icon_svg;
 	u32 m_color = 0xFFFFFFFF;
 
 	StrFunctor m_desc;
