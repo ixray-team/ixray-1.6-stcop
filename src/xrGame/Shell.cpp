@@ -39,6 +39,9 @@ bool CShell::net_Spawn(CSE_Abstract* e)
 	ph_shell->set_ObjectContactCallback(ContactCallback);
 	need_eject = true;
 
+	Level().ClientReceive();
+	Level().ProcessGameEvents();
+
 	return true;
 }
 
