@@ -45,6 +45,7 @@ class ENGINE_API CBlend;
 class CWeaponList;
 class CEffectorBobbing;
 class ActorStateEffects;
+class ActorWoundResponse;
 class CHolderCustom;
 class CUsableScriptObject;
 class CController;
@@ -346,6 +347,7 @@ private:
 
 	CHudAnimatorManager* m_hud_animator = nullptr;
 	ActorStateEffects* StateEffects = nullptr;
+	ActorWoundResponse* WoundResponse = nullptr;
 	u32 _jitter_time_remains = 0;
 	u32 _last_update_time = 0;
 	float m_last_camera_height = 0.0f;
@@ -429,6 +431,7 @@ private:
 	CHudAnimatorManager*	HudAnimator()			{ return m_hud_animator; }
 	void					StartAnimator			(const shared_str& section);
 	ActorStateEffects*		GetStateEffects			() const { return StateEffects; }
+	ActorWoundResponse*		GetWoundResponse		() const { return WoundResponse; }
 
 public:
 	void					detach_Vehicle			();

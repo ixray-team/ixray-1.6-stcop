@@ -736,7 +736,7 @@ float CEntityCondition::BurningSpeed()
 void CEntityCondition::UpdateHealth()
 {
 	const float WoundDamageScale = m_fDeltaTime * m_change_v.m_fV_Bleeding;
-	const float BleedingDamage = BleedingSpeed() * WoundDamageScale;
+	const float BleedingDamage = BleedingSpeed() * WoundDamageScale * GetBleedingDamageFactor();
 	const float BurningDamage = m_object->cast_actor() != nullptr ? BurningSpeed() * WoundDamageScale : 0.0f;
 	m_bIsBleeding = !fis_zero(BleedingDamage);
 	m_fDeltaHealth -= CanBeHarmed() ? BleedingDamage + BurningDamage : 0.0f;

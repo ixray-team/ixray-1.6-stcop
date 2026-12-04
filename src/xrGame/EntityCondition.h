@@ -194,6 +194,7 @@ public:
 
 protected:
 	virtual bool CanCatchFire() const { return false; }
+	virtual float GetBleedingDamageFactor() const { return 1.f; }
 	void					UpdateHealth			();
 	void					UpdatePower				();
 	virtual void			UpdateRadiation			();

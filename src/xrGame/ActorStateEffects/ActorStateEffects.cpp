@@ -163,7 +163,7 @@ void ActorStateEffects::WritePasses()
 
 	for (const PassRef& Ref : OrderedPasses)
 	{
-		const float Intensity = Ref.Profile->GetIntensity();
+		const float Intensity = Ref.Profile->GetPassIntensity();
 		if (Intensity < EPS_L)
 		{
 			continue;

@@ -29,6 +29,7 @@
 #include "../xrEngine/date_time.h"
 #include "ui/UIOptConCom.h"
 #include "ActorStateEffects/ActorStateEffects.h"
+#include "ActorStateEffects/ActorWoundResponse.h"
 #include "UIGameSP.h"
 #include "ui/UIActorMenu.h"
 #include "../../xrUI/Widgets/UIStatic.h"
@@ -2361,6 +2362,11 @@ public:
 		}
 
 		CurrentActor->GetStateEffects()->Dump();
+
+		if (const ActorWoundResponse* WoundResponse = CurrentActor->GetWoundResponse())
+		{
+			WoundResponse->Dump();
+		}
 	}
 };
 

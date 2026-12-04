@@ -60,6 +60,7 @@
 #include "ai/monsters/controller/controller_psy_hit.h"
 #include "ui/UIGameTutorial.h"
 #include "ActorStateEffects/ActorStateEffects.h"
+#include "ActorStateEffects/ActorWoundResponse.h"
 
 namespace
 {
@@ -285,6 +286,7 @@ CActor::~CActor()
 
 	xr_delete				(m_pActorEffector);
 	xr_delete				(StateEffects);
+	xr_delete				(WoundResponse);
 
 	xr_delete				(m_pPhysics_support);
 
@@ -2178,6 +2180,17 @@ void CActor::UpdateCL()
 		{
 			g_pGamePersistent->VisorRain.Reset();
 		}
+
+		if (!WoundResponse)
+		{
+			WoundResponse = new ActorWoundResponse();
+			if (WoundResponse->IsEnabled())
+			{
+				Cameras().AddCamEffector(new ActorWoundAimEffector(*this, *WoundResponse));
+			}
+		}
+
+		WoundResponse->Update(*this, Device.fTimeDelta);
 
 		if (!g_dedicated_server)
 		{

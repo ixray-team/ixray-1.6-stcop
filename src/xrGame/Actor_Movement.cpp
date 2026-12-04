@@ -21,6 +21,7 @@
 #include "ActorBackpack.h"
 #include "../xrEngine/xr_input.h"
 #include "../xrScripts/script_callback_ex.h"
+#include "ActorStateEffects/ActorWoundResponse.h"
 
 #ifdef DEBUG
 #include "PHDebug.h"
@@ -326,6 +327,11 @@ void CActor::g_cl_CheckControls(u32 mstate_wf, Fvector &vControlAccel, float &Ju
 				if (mstate_real&mcCrouch)	scale *= m_fCrouchFactor;
 				if (mstate_real&mcClimb)	scale *= m_fClimbFactor;
 				if (mstate_real&mcSprint)	scale *= m_fSprintFactor;
+
+				if (WoundResponse)
+				{
+					scale *= WoundResponse->GetSpeedFactor(bAccelerated, (mstate_real & mcSprint) != 0);
+				}
 
 				if (mstate_real&(mcLStrafe|mcRStrafe) && !(mstate_real&mcCrouch))
 				{

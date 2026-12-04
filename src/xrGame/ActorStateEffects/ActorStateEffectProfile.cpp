@@ -5,6 +5,7 @@
 #include "../ActorCondition.h"
 #include "../Inventory.h"
 #include "../CActorAuraPostEffectsBalancer.h"
+#include "ActorWoundResponse.h"
 
 ActorStateEffectProfile::ActorStateEffectProfile(const shared_str& ProfileSection)
 	: Section(ProfileSection)
@@ -32,6 +33,8 @@ ActorStateEffectProfile::ActorStateEffectProfile(const shared_str& ProfileSectio
 	PulseRate = READ_IF_EXISTS(pSettings, r_fvector2, Section, "pulse_rate", Fvector2().set(0.f, 0.f));
 	PulseRate.x = std::max(PulseRate.x, 0.f);
 	PulseRate.y = std::max(PulseRate.y, 0.f);
+	HeartPulse = 0 == xr_strcmp(READ_IF_EXISTS(pSettings, r_string, Section, "pulse", ""), "heart");
+	AdrenalineSuppress = clampr(READ_IF_EXISTS(pSettings, r_float, Section, "adrenaline_suppress", 0.f), 0.f, 1.f);
 
 	const char* FlashName = READ_IF_EXISTS(pSettings, r_string, Section, "flash", "");
 	if (0 == xr_strcmp(FlashName, "geiger"))
@@ -75,6 +78,11 @@ const shared_str& ActorStateEffectProfile::GetSection() const
 float ActorStateEffectProfile::GetIntensity() const
 {
 	return Intensity;
+}
+
+float ActorStateEffectProfile::GetPassIntensity() const
+{
+	return Intensity * PassScale;
 }
 
 const xr_vector<ActorStateEffectProfile::ShaderPass>& ActorStateEffectProfile::GetPasses() const
@@ -127,7 +135,15 @@ void ActorStateEffectProfile::Update(CActor& Actor, const float* SourceValues, f
 		Intensity = Target > Intensity ? std::min(Intensity + Step, Target) : std::max(Intensity - Step, Target);
 	}
 
-	if (PulseRate.x > 0.f || PulseRate.y > 0.f)
+	const ActorWoundResponse* WoundResponse = Actor.GetWoundResponse();
+	const bool UseHeart = HeartPulse && WoundResponse && WoundResponse->IsEnabled();
+	PassScale = WoundResponse ? 1.f - AdrenalineSuppress * WoundResponse->GetAdrenaline() : 1.f;
+
+	if (UseHeart)
+	{
+		PulsePhase = WoundResponse->GetPulsePhase();
+	}
+	else if (PulseRate.x > 0.f || PulseRate.y > 0.f)
 	{
 		PulsePhase += (PulseRate.x + (PulseRate.y - PulseRate.x) * Intensity) * DeltaTime;
 		PulsePhase -= std::floor(PulsePhase);
@@ -173,6 +189,7 @@ void ActorStateEffectProfile::UpdateFlash(float Value, float DeltaTime)
 void ActorStateEffectProfile::Stop()
 {
 	Intensity = 0.f;
+	PassScale = 1.f;
 	Flash = 0.f;
 	PreviousValue = -1.f;
 

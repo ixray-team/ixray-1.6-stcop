@@ -60,6 +60,7 @@ public:
 	bool IsValid() const;
 	const shared_str& GetSection() const;
 	float GetIntensity() const;
+	float GetPassIntensity() const;
 	const xr_vector<ShaderPass>& GetPasses() const;
 	u32 GetReplacedAuras() const;
 	u32 GetReplacedLegacy() const;
@@ -93,6 +94,9 @@ private:
 	float Intensity = 0.f;
 	Fvector2 PulseRate{};
 	float PulsePhase = 0.f;
+	bool HeartPulse = false;
+	float AdrenalineSuppress = 0.f;
+	float PassScale = 1.f;
 	EActorStateEffectFlash FlashMode = EActorStateEffectFlash::None;
 	float FlashThreshold = 0.f;
 	float FlashGain = 1.f;

@@ -36,6 +36,7 @@ private:
 			void 		UpdateSleepiness			();
 			void 		UpdateIntoxication			();
 	virtual void		UpdateRadiation				();
+	float				GetBleedingDamageFactor		() const override;
 			float		GetMedicineEfficiencyFactor	(const shared_str& sect) const;
 public:
 						CActorCondition				(CActor *object);

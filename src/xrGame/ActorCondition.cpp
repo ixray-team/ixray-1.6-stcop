@@ -23,6 +23,7 @@
 #include "CharacterPhysicsSupport.h"
 #include "RadioactiveZone.h"
 #include "ActorStateEffects/ActorStateEffects.h"
+#include "ActorStateEffects/ActorWoundResponse.h"
 
 #define MAX_SATIETY					1.0f
 #define START_SATIETY				0.5f
@@ -746,7 +747,22 @@ void CActorCondition::ConditionWalk(float weight, bool accel, bool sprint)
 	float power			=	m_fWalkPower;
 	power				+=	m_fWalkWeightPower*weight*(weight>1.f?m_fOverweightWalkK:1.f);
 	power				*=	m_fDeltaTime*(accel?(sprint?m_fSprintK:m_fAccelK):1.f);
+
+	if (sprint)
+	{
+		if (const ActorWoundResponse* WoundResponse = object().GetWoundResponse())
+		{
+			power *= WoundResponse->GetSprintPowerFactor();
+		}
+	}
+
 	m_fPower			-=	HitPowerEffect(power);
+}
+
+float CActorCondition::GetBleedingDamageFactor() const
+{
+	const ActorWoundResponse* WoundResponse = object().GetWoundResponse();
+	return WoundResponse ? WoundResponse->GetBleedingFactor() : 1.f;
 }
 
 void CActorCondition::ConditionStand(float weight)
@@ -788,6 +804,11 @@ bool CActorCondition::IsCantSprint() const
 {
 	const static bool enableMedIntoxication = EngineExternal()[EEngineExternalGame::EnableMedIntoxication];
 	if (enableMedIntoxication && Intoxication.Current >= 0.7f)
+	{
+		return true;
+	}
+
+	if (const ActorWoundResponse* WoundResponse = object().GetWoundResponse(); WoundResponse && WoundResponse->IsSprintBlocked())
 	{
 		return true;
 	}

@@ -55,3 +55,4 @@
 #define	eCEActorLLookoutStart	((ECamEffectorType)(cefNext+30))
 #define	eCEActorRLookoutEnd		((ECamEffectorType)(cefNext+31))
 #define	eCEActorLLookoutEnd		((ECamEffectorType)(cefNext+32))
+#define	eCEActorWound			((ECamEffectorType)(cefNext+33))
