@@ -122,6 +122,9 @@ private:
 	bool RightHandRotationExplicit = false;
 	Fvector LeftElbow = {0.f, 0.f, 0.f};
 	Fvector RightElbow = {0.f, 0.f, 0.f};
+	// 0..1: how far each elbow moves from its configured direction to the
+	// outward shoulder direction as that hand travels around the wheel.
+	float ElbowOut = 0.f;
 	Fvector GearOffset = {0.f, 0.f, 0.f};
 	// Wrist rotation on the gear lever, in the gear hand's local frame.
 	Fvector GearRotation = {0.f, 0.f, 0.f};
