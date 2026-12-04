@@ -8,7 +8,9 @@
 #include "../Include/xrRender/ParticleCustom.h"
 #include "../xrCore/discord/discord.h"
 #include "../xrCore/Save/SaveManager.h"
+#if defined(IXR_WINDOWS)
 #include "../xrCore/StackTrace/StackTrace.h"
+#endif
 
 void XRay::Engine::PreRenderThread()
 {
@@ -36,6 +38,7 @@ void XRay::Engine::PreRenderThread()
 	}
 }
 
+#if defined(IXR_WINDOWS)
 static LONG LogGameThreadCrash(EXCEPTION_POINTERS* ep)
 {
 	Msg("! GameThread crashed: code 0x%08lX at %p (xrGame %p, xrEngineCore %p, xrNetServer %p, xrPhysics %p, xrScripts %p)",
@@ -50,16 +53,21 @@ static LONG LogGameThreadCrash(EXCEPTION_POINTERS* ep)
 	xrLogger::FlushLog();
 	return EXCEPTION_CONTINUE_SEARCH;
 }
+#endif
 
 void XRay::Engine::GameThread()
 {
+#if defined(IXR_WINDOWS)
 	__try
 	{
-	GameThreadBody();
+		GameThreadBody();
 	}
 	__except (LogGameThreadCrash(GetExceptionInformation()))
 	{
 	}
+#else
+	GameThreadBody();
+#endif
 }
 
 void XRay::Engine::GameThreadBody()
