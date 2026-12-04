@@ -87,12 +87,14 @@ private:
 	static s8 SignOf(float Value);
 	u8 GetLowerHand(float WheelAngle) const;
 	float GetSteerTwistScale(float WheelAngle) const;
+	float GetRegripTarget(float WheelAngle) const;
+	bool WheelHandInFlight() const;
 	void ReadConfig(const char* Section);
 	void SetupFingers();
 	void BuildFingerAxes();
 	void ResetStates();
 	void UpdateFingerStates(float Dt, float WheelAngle);
-	void UpdateGearState(const char* CarSection, bool Switching, bool ReverseSwitching, float SwitchEnd, float Dt);
+	void UpdateGearState(const char* CarSection, bool Switching, bool ReverseSwitching, float SwitchEnd, float WheelAngle, float Dt);
 	void ApplyBindPose();
 	void ApplyFingerBend();
 	void ApplyShoulderWidth();
@@ -182,6 +184,15 @@ private:
 	bool GearActive = false;
 	bool GearReturning = false;
 	bool GearStartPending = false;
+	bool GearOffWheel = false;
+	bool GearWaiting = false;
+	// One lever trip per continuous shift hold: after a trip finishes (or is
+	// recalled) the still-held shift must not start it again.
+	bool GearShiftActive = false;
+	bool GearShiftWasHeld = false;
+	// The gear hand was itself mid-regrip when it left the wheel. Its phase was
+	// released, so the wheel hand's frozen-grip recall must not run this trip.
+	bool GearTookActiveHand = false;
 	float GearBlend = 0.f;
 	Fmatrix GearStartLocal = Fidentity;
 	Fmatrix LastGearLocal = Fidentity;
