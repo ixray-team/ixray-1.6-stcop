@@ -555,6 +555,11 @@ void CCarDriverHands::ResetStates()
 	GearActive = false;
 	GearReturning = false;
 	GearStartPending = false;
+	GearOffWheel = false;
+	GearWaiting = false;
+	GearShiftActive = false;
+	GearShiftWasHeld = false;
+	GearTookActiveHand = false;
 	GearBlend = 0.f;
 	GearStartLocal.identity();
 	LastGearLocal.identity();
@@ -627,7 +632,7 @@ void CCarDriverHands::UpdateFingerStates(float Dt, float WheelAngle)
 		// is used on the rim, the air angle while the regripping hand is off
 		// the wheel. The hand that receives the steering wrist twist blends
 		// from the grip to the air angle with the same scale as the twist.
-		const bool GearHand = (Hand == GearHandIndex) && GearActive &&
+		const bool GearHand = (Hand == GearHandIndex) && GearActive && GearOffWheel &&
 			(!GearReturning || GearBlend > 0.5f);
 		const bool InAir = Active && Progress > EPS_L && Progress < 1.f - EPS_L;
 		const bool TwistHand = (u8(Hand + 1) == UpperHand) && TwistScale > EPS_L;
@@ -1188,21 +1193,40 @@ float CCarDriverHands::GetSteerTwistScale(float WheelAngle) const
 	return std::clamp((AbsWheelAngle - TwistStartRad) / (PI - TwistStartRad), 0.f, 1.f);
 }
 
-void CCarDriverHands::UpdateRegrip(float WheelAngle, const char* CarSection)
+float CCarDriverHands::GetRegripTarget(float WheelAngle) const
 {
-	const float AbsWheelAngle = fabsf(WheelAngle);
 	const float TriggerRad = deg2rad(RegripTrigger);
 	const float EndRad = deg2rad(RegripEnd);
+	if (!RegripEnabled || EndRad <= TriggerRad)
+	{
+		return 0.f;
+	}
 
+	return std::clamp((fabsf(WheelAngle) - TriggerRad) / (EndRad - TriggerRad), 0.f, 1.f);
+}
+
+bool CCarDriverHands::WheelHandInFlight() const
+{
+	// In the middle of the hand-over-hand path the hand is lifted off the rim.
+	// The gear hand itself is excluded: it is allowed to leave for the lever
+	// only while the other hand is a grip, and it is the other hand that must
+	// not be in the air at that moment.
+	const u8 GearHand = GearLeftHand ? HandLeft : HandRight;
+	constexpr float FlightLow = 0.06f;
+	constexpr float FlightHigh = 0.94f;
+	return ActiveHand != HandNone &&
+		ActiveHand != GearHand &&
+		Progress > FlightLow &&
+		Progress < FlightHigh;
+}
+
+void CCarDriverHands::UpdateRegrip(float WheelAngle, const char* CarSection)
+{
 	// Regrip is a reversible path parameter driven by the wheel angle, not a
 	// timed animation. If the wheel stops the hand stops; if the wheel returns
 	// the hand goes back along the same path. EndRad is both the point where
 	// the forward move finishes and where the return move starts.
-	float TargetProgress = 0.f;
-	if (RegripEnabled && EndRad > TriggerRad)
-	{
-		TargetProgress = std::clamp((AbsWheelAngle - TriggerRad) / (EndRad - TriggerRad), 0.f, 1.f);
-	}
+	float TargetProgress = GetRegripTarget(WheelAngle);
 
 	const s8 WheelSign = SignOf(WheelAngle);
 
@@ -1217,12 +1241,10 @@ void CCarDriverHands::UpdateRegrip(float WheelAngle, const char* CarSection)
 	}
 
 	// The gear lever has priority over the gear hand's regrip while the hand is
-	// actually on the lever. A hand that was already moving is released
-	// immediately, and the gear blend takes over from its last solved pose. An
-	// already active other-hand regrip may finish its path.
+	// actually on the lever. The hand departs only once the blend starts, so a
+	// trip still waiting at the rim leaves the regrip untouched.
 	const u8 GearHand = GearLeftHand ? HandLeft : HandRight;
-	const u8 OtherHand = GearLeftHand ? HandRight : HandLeft;
-	const bool GearHold = GearActive && !GearReturning;
+	const bool GearHold = GearActive && GearOffWheel && !GearReturning;
 	if (GearHold)
 	{
 		if (ActiveHand == GearHand)
@@ -1230,11 +1252,6 @@ void CCarDriverHands::UpdateRegrip(float WheelAngle, const char* CarSection)
 			ActiveHand = HandNone;
 			ActiveSign = 0;
 			Progress = 0.f;
-		}
-
-		if (ActiveHand != OtherHand)
-		{
-			TargetProgress = 0.f;
 		}
 	}
 
@@ -1250,6 +1267,25 @@ void CCarDriverHands::UpdateRegrip(float WheelAngle, const char* CarSection)
 		ActiveHand = GearHand;
 		ActiveSign = WheelSign;
 		SnapGearReturn = true;
+	}
+
+	// Only one hand may be off the wheel. While the lever hand is away, the
+	// wheel hand keeps the grip it had when the lever hand left: its phase is
+	// frozen instead of following the wheel, so it stays on the rim. If the
+	// wheel then needs a real regrip, the lever hand is recalled early and the
+	// frozen hand resumes only once it is back. The returning gear hand was
+	// selected above, so it is not frozen here. When the gear hand left from
+	// its own regrip there is no frozen grip of the other hand to protect, so
+	// the recall is skipped: the trip ends by itself.
+	if (GearActive && GearOffWheel && ActiveHand != GearHand)
+	{
+		constexpr float RecallGap = 0.2f;
+		if (!GearTookActiveHand && !GearReturning &&
+			fabsf(GetRegripTarget(WheelAngle) - Progress) > RecallGap)
+		{
+			GearReturning = true;
+		}
+		TargetProgress = Progress;
 	}
 
 	// The phase lag drives the hand-over-hand move. The active hand is built
@@ -1284,13 +1320,18 @@ void CCarDriverHands::UpdateRegrip(float WheelAngle, const char* CarSection)
 	}
 }
 
-void CCarDriverHands::UpdateGearState(const char* CarSection, bool Switching, bool ReverseSwitching, float SwitchEnd, float Dt)
+void CCarDriverHands::UpdateGearState(const char* CarSection, bool Switching, bool ReverseSwitching, float SwitchEnd, float WheelAngle, float Dt)
 {
 	if (GearBone == BI_NONE)
 	{
 		GearActive = false;
 		GearReturning = false;
 		GearStartPending = false;
+		GearOffWheel = false;
+		GearWaiting = false;
+		GearShiftActive = false;
+		GearShiftWasHeld = false;
+		GearTookActiveHand = false;
 		GearBlend = 0.f;
 		return;
 	}
@@ -1298,6 +1339,10 @@ void CCarDriverHands::UpdateGearState(const char* CarSection, bool Switching, bo
 	// In an automatic gearbox the hand only takes part in forward <-> reverse
 	// changes; ordinary automatic up/down shifts keep it on the wheel.
 	const bool GearSwitching = Switching && (!GearAuto || ReverseSwitching);
+
+	// A real new press, not the still-held shift that already ran a trip.
+	const bool ShiftPressed = GearSwitching && !GearShiftWasHeld;
+	GearShiftWasHeld = GearSwitching;
 
 	// GearSwitching is the start/hold trigger: it is lowered by the car after
 	// transmission_switch_delay. The reported switch end already includes the
@@ -1311,37 +1356,72 @@ void CCarDriverHands::UpdateGearState(const char* CarSection, bool Switching, bo
 		Device.fTimeGlobal < SwitchEnd + GearHoldExtra;
 	const bool Hold = GearSwitching || ExtraHold;
 
-	if (Hold)
+	// One trip per continuous hold. A recall can finish the trip while the
+	// shift is still held; without this guard the hand would start the trip
+	// again on the next frame and visibly jump back and forth.
+	if (!Hold)
 	{
-		if (!GearActive)
+		GearShiftActive = false;
+	}
+
+	if (GearActive && GearReturning && ShiftPressed)
+	{
+		// A new shift interrupted the return. Start again from the pose the
+		// hand has at this moment, without snapping back to the wheel.
+		GearReturning = false;
+		GearStartPending = true;
+		GearOffWheel = true;
+		GearWaiting = false;
+		GearTookActiveHand = false;
+		GearBlend = 0.f;
+		if (GearDebug)
 		{
+			Msg("* [%s] driver hands gear: restart", CarSection);
+		}
+		return;
+	}
+
+	if (Hold && !GearActive)
+	{
+		if (!GearShiftActive)
+		{
+			GearShiftActive = true;
 			GearActive = true;
 			GearReturning = false;
 			GearStartPending = true;
+			GearOffWheel = false;
+			GearWaiting = false;
+			GearTookActiveHand = false;
 			GearBlend = 0.f;
 			if (GearDebug)
 			{
 				Msg("* [%s] driver hands gear: start (%s)", CarSection, GearBoneName.c_str());
 			}
-			return;
 		}
-		else if (GearReturning && GearSwitching)
+		return;
+	}
+
+	if (!Hold && GearActive && !GearReturning)
+	{
+		if (GearBlend <= EPS_L)
 		{
-			// A new shift interrupted the return. Start again from the pose
-			// the hand has at this moment, without snapping back to the wheel.
-			GearReturning = false;
-			GearStartPending = true;
-			GearBlend = 0.f;
+			// The shift ended while the gear hand was still waiting at the
+			// wheel. Skip the lever trip entirely instead of twitching it out
+			// and back; the gearbox has already changed gear.
+			GearActive = false;
+			GearStartPending = false;
+			GearOffWheel = false;
+			GearWaiting = false;
+			GearTookActiveHand = false;
 			if (GearDebug)
 			{
-				Msg("* [%s] driver hands gear: restart", CarSection);
+				Msg("* [%s] driver hands gear: cancel", CarSection);
 			}
 			return;
 		}
-	}
-	else if (GearActive && !GearReturning)
-	{
+
 		GearReturning = true;
+		GearWaiting = false;
 		if (GearDebug)
 		{
 			Msg("* [%s] driver hands gear: return", CarSection);
@@ -1354,8 +1434,41 @@ void CCarDriverHands::UpdateGearState(const char* CarSection, bool Switching, bo
 		return;
 	}
 
+	// Do not take the gear hand off the wheel while the other hand is in the
+	// middle of a hand-over-hand move, or is still travelling to a grip: the
+	// trip would be pulled back at once, and if the shift window closes first
+	// the whole trip is skipped above. The gear hand itself is allowed to
+	// leave from its own regrip, and that case is marked so the abandoned
+	// phase does not look like a frozen grip of the other hand.
+	const u8 GearHand = GearLeftHand ? HandLeft : HandRight;
+	constexpr float RecallGap = 0.2f;
+	const bool WheelHandBusy =
+		WheelHandInFlight() ||
+		(ActiveHand != GearHand && fabsf(GetRegripTarget(WheelAngle) - Progress) > RecallGap);
+	if (!GearReturning && !GearOffWheel && WheelHandBusy)
+	{
+		if (!GearWaiting)
+		{
+			GearWaiting = true;
+			if (GearDebug)
+			{
+				Msg("* [%s] driver hands gear: wait for the wheel hand", CarSection);
+			}
+		}
+		return;
+	}
+
+	GearWaiting = false;
 	const float Direction = GearReturning ? -1.f : 1.f;
 	GearBlend = std::clamp(GearBlend + Direction * GearSpeed * Dt, 0.f, 1.f);
+	if (!GearReturning && GearBlend > 0.f)
+	{
+		GearOffWheel = true;
+		if (ActiveHand == GearHand)
+		{
+			GearTookActiveHand = true;
+		}
+	}
 }
 
 void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWorld, float WheelAngle, const Fmatrix& HandsInverse)
@@ -1487,7 +1600,7 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 	BuildTarget(LeftWheel, LeftState, LeftLocal, LeftTwist, LeftSteerTwistAxis, LeftHandOffset, ActiveHand == HandLeft ? PathLift : 0.f, LeftTarget);
 	BuildTarget(RightWheel, RightState, RightLocal, RightTwist, RightSteerTwistAxis, RightHandOffset, ActiveHand == HandRight ? PathLift : 0.f, RightTarget);
 
-	if (GearActive)
+	if (GearActive && GearOffWheel)
 	{
 		// The selected hand keeps its authored local orientation on the lever.
 		// The lever bone supplies only the grip position, so its local axes
@@ -1684,7 +1797,7 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 
 	Fvector LeftPole = LeftSteerPole;
 	Fvector RightPole = RightSteerPole;
-	if (GearActive)
+	if (GearActive && GearOffWheel)
 	{
 		const float T = std::clamp(GearBlend, 0.f, 1.f);
 		if (GearLeftHand)
@@ -1776,7 +1889,7 @@ void CCarDriverHands::Update(const SFrameParams& Params)
 	}
 
 	const float WheelAngle = Params.SteerAngle * (SteerFactored ? SteerFactor * rs_car_steer_factor : 1.f);
-	UpdateGearState(Params.CarSection, Params.TransmissionSwitching, Params.ReverseSwitching, Params.TransmissionSwitchEnd, Dt);
+	UpdateGearState(Params.CarSection, Params.TransmissionSwitching, Params.ReverseSwitching, Params.TransmissionSwitchEnd, WheelAngle, Dt);
 	UpdateRegrip(WheelAngle, Params.CarSection);
 	UpdateFingerStates(Dt, WheelAngle);
 	ApplyFingerBend();
@@ -1787,6 +1900,9 @@ void CCarDriverHands::Update(const SFrameParams& Params)
 		GearActive = false;
 		GearReturning = false;
 		GearStartPending = false;
+		GearOffWheel = false;
+		GearWaiting = false;
+		GearTookActiveHand = false;
 		if (GearDebug)
 		{
 			Msg("* [%s] driver hands gear: done", Params.CarSection);
