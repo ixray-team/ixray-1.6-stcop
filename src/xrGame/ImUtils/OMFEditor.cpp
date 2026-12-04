@@ -1026,6 +1026,24 @@ static void OMFEditorMotion(SOMFMotion& motion)
 		RenderHudMotionPlayerSpeed(state.Item);
 	}
 
+	const float blend_width = ImGui::GetFontSize() * 6.f;
+	float accrue = def->Dequantize(def->accrue);
+	ImGui::SetNextItemWidth(blend_width);
+	if (ImGui::DragFloat("Accrue##omf", &accrue, 0.05f, 0.f, 100.f, "%.2f", ImGuiSliderFlags_AlwaysClamp))
+	{
+		def->accrue = def->Quantize(accrue);
+	}
+	ImGui::SetItemTooltip("Blend-in rate as stored in the OMF (in game x%.1f = %.3f)", fQuantizerRangeExt, def->Accrue());
+
+	ImGui::SameLine();
+	float falloff = def->Dequantize(def->falloff);
+	ImGui::SetNextItemWidth(blend_width);
+	if (ImGui::DragFloat("Falloff##omf", &falloff, 0.05f, 0.f, 100.f, "%.2f", ImGuiSliderFlags_AlwaysClamp))
+	{
+		def->falloff = def->Quantize(falloff);
+	}
+	ImGui::SetItemTooltip("Blend-out rate as stored in the OMF (in game x%.1f = %.3f)", fQuantizerRangeExt, def->Falloff());
+
 	const bool resetMotion = ImGui::Button("Reset motion");
 	if (ImUtils::Viewer::CViewerSession* session = ImUtils::Viewer::ViewerSessionAt(0); session != nullptr)
 		session->UiProbeObserve("Reset motion", resetMotion);
@@ -1036,14 +1054,14 @@ static void OMFEditorMotion(SOMFMotion& motion)
 		state.SelectedInterval = -1;
 	}
 
-	ImGui::SetItemTooltip("Restore flags and marks of this motion as they were loaded or last saved");
+	ImGui::SetItemTooltip("Restore flags, accrue/falloff and marks of this motion as they were loaded or last saved");
 	ImGui::SameLine();
 	if (ImGui::Button("Save OMF"))
 	{
 		OMFEditorSave(motion);
 	}
 
-	ImGui::SetItemTooltip("Write flags and marks of all motions of this .omf file to disk");
+	ImGui::SetItemTooltip("Write flags, accrue/falloff and marks of all motions of this .omf file to disk");
 	if (state.SaveStatus[0] != 0)
 	{
 		ImGui::SameLine();
