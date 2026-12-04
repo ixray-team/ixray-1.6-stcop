@@ -218,6 +218,9 @@ void CSE_Abstract::Spawn_Write				(NET_Packet	&tNetPacket, bool bLocal)
 	}
 
 	s_flags.set					(M_SPAWN_VERSION,true);
+	// This is develop, use develop flag
+	// s_flags.set(M_SPAWN_FLAG_A, true); // swap for default
+	s_flags.set(M_SPAWN_FLAG_B, true);
 	if (bLocal)
 		tNetPacket.w_u16		(u16(s_flags.flags|M_SPAWN_OBJECT_LOCAL) );
 	else
@@ -359,8 +362,10 @@ bool CSE_Abstract::Spawn_ReadWithOptions(NET_Packet& tNetPacket, bool PromoteRun
 
 	//client object custom data serialization LOAD
 	m_client_data_version = m_wVersion;
-	if (m_wVersion >= SPAWN_VERSION_CLIENT_DATA)
+	if (m_wVersion >= SPAWN_VERSION_CLIENT_DATA && s_flags.test(M_SPAWN_FLAG_B))
+	{
 		tNetPacket.r_u16(m_client_data_version);
+	}
 	if (m_wVersion > 70) {
 		u16 client_data_size	= (m_wVersion > 93) ? tNetPacket.r_u16() : tNetPacket.r_u8(); //не может быть больше 256 байт
 		if (client_data_size > 0) {
