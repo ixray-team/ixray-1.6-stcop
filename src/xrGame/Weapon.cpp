@@ -2094,6 +2094,30 @@ void CWeapon::UpdateSight()
 		bScopeIsHasTexture = false;
 		xr_delete(m_UIScope);
 	}
+
+	if (!m_sights.empty() || !IsScopeAttached())
+	{
+		const shared_str sect = m_sights.empty() ? cNameSect() : GetScopeName();
+		if (!IsScopeAttachable())
+		{
+			const bool WeaponAllow3D = pSettings->read_if_exists<bool>(cNameSect(), "allow_3d_scope", false);
+			m_Allow3DScope = pSettings->read_if_exists<bool>(sect, "allow_3d_scope", WeaponAllow3D);
+		}
+		LoadLensParams(sect);
+		LoadNightBrightnessParamsFromSection(sect);
+	}
+}
+
+void CWeapon::LoadLensParams(const shared_str& sect)
+{
+	m_lens_zoom_params.factor_min = pSettings->read_if_exists<float>(sect, "min_lens_factor", 1.0f);
+	m_lens_zoom_params.factor_max = pSettings->read_if_exists<float>(sect, "max_lens_factor", 1.0f);
+	m_lens_zoom_params.need_lens_frame = pSettings->read_if_exists<bool>(sect, "need_lens_frame", false);
+	m_lens_zoom_params.speed = pSettings->read_if_exists<float>(sect, "lens_speed", 0.0f);
+	m_lens_zoom_params.gyro_period = pSettings->read_if_exists<float>(sect, "lens_gyro_sound_period", 0.0f);
+	m_lens_zoom_params.lens_factor_levels_count = pSettings->read_if_exists<float>(sect, "lens_factor_levels_count", 5.0f);
+	m_lens_zoom_params.delta = 1.0f / m_lens_zoom_params.lens_factor_levels_count;
+	m_lens_zoom_params.force_zoom_sound = pSettings->read_if_exists<bool>(sect, "force_zoom_sound", false);
 }
 
 bool CWeapon::SightLocal(attachable_hud_item* Item, PIItem Sight, Fmatrix& Local)
@@ -4116,6 +4140,7 @@ void CWeapon::UpdateHudAdditonal(Fmatrix& trans)
 	if (hi == nullptr)
 	{
 		AimReloadFovOut = 0.f;
+		AimReloadLensOut = 0.f;
 		return;
 	}
 
@@ -4123,6 +4148,7 @@ void CWeapon::UpdateHudAdditonal(Fmatrix& trans)
 	const float aim_reload_push = g_player_hud != nullptr && g_player_hud->attached_item(0) == hi ? g_player_hud->AimReloadPush() : 0.f;
 	const float aim_reload_drop = g_player_hud != nullptr && g_player_hud->attached_item(0) == hi ? g_player_hud->AimReloadDrop() : 0.f;
 	AimReloadFovOut = hi->AimReloadZoomOut * aim_reload_pose;
+	AimReloadLensOut = aim_reload_pose;
 
 	const EHudOffsetType idx = GetCurrentHudOffsetIdx();
 

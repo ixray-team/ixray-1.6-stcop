@@ -1805,17 +1805,30 @@ void CActor::UpdateLensFOV(CWeapon* wpn, float value)
 {
 	if (wpn == nullptr)
 	{
+		LensFovBlend = 0.0f;
 		return;
 	}
 
 	const float aim_factor = wpn->GetAimFactor();
 	bool use_smooth = wpn->Allow3DScopes() && aim_factor > 0.0f && aim_factor <= 1.0f;
 	const float alt_aim_factor = wpn->GetAltAimFactor();
-	if ((use_smooth || aim_factor > 0.999f && alt_aim_factor == 0.0f) && !wpn->IsGrenadeMode() && wpn->IsLensedScopeInstalled() && !wpn->IsAltZoomed())
+	float target = 0.0f;
+	if ((use_smooth || aim_factor > 0.999f && alt_aim_factor == 0.0f) && !wpn->IsGrenadeMode() && wpn->IsLensedScopeInstalled())
 	{
-		float old_value = value;
-		const float dec_factor = alt_aim_factor > 0.0f && alt_aim_factor <= 1.0f ? 1.0f - alt_aim_factor : 1.0f;
-		value = _lerp(old_value, wpn->GetLensFOV(), use_smooth ? aim_factor * dec_factor : 1.0f);
+		const float dec_factor = alt_aim_factor > 0.0f && alt_aim_factor <= 1.0f ? 1.0f - alt_aim_factor : (wpn->IsAltZoomed() ? 0.0f : 1.0f);
+		const float reload_out = CCameraRig::Enabled() ? 1.0f - std::clamp(wpn->AimReloadLensOut, 0.0f, 1.0f) : 1.0f;
+		target = (use_smooth ? aim_factor * dec_factor : 1.0f) * reload_out;
+
+		const float lens_fov = wpn->GetLensFOV();
+		const float fov_rate = 1.0f - expf(-12.0f * Device.fTimeDelta);
+		LensFovValue = LensFovBlend > 0.0f ? _lerp(LensFovValue, lens_fov, fov_rate) : lens_fov;
+	}
+
+	const float max_step = 6.0f * Device.fTimeDelta;
+	LensFovBlend += std::clamp(target - LensFovBlend, -max_step, max_step);
+	if (LensFovBlend > 0.0f)
+	{
+		value = _lerp(value, LensFovValue, LensFovBlend);
 	}
 
 	Cameras().SetCameraFov(value);
