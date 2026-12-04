@@ -270,7 +270,7 @@ struct SHudAimReload
 	}
 
 	static bool Wanted(const attachable_hud_item* Item);
-	void Update(const attachable_hud_item* Item, bool Active);
+	void Update(const attachable_hud_item* Item, bool Active, bool Offset);
 	void UpdateRelease(float Progress);
 };
 

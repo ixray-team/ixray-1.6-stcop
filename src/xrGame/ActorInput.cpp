@@ -30,6 +30,7 @@
 #include "CharacterPhysicsSupport.h"
 #include "InventoryBox.h"
 #include "player_hud.h"
+#include "CameraRig.h"
 #include "../xrEngine/xr_input.h"
 #include "flare.h"
 #include "CustomDevice.h"
@@ -2227,7 +2228,7 @@ void CActor::SwitchTorch()
 
 		if (itm != nullptr && dev != nullptr)
 		{
-			if (wpn != nullptr && (wpn->IsZoomed() || wpn->GetState() == CWeapon::eFire))
+			if (wpn != nullptr && ((wpn->IsZoomed() && !CCameraRig::Enabled()) || wpn->GetState() == CWeapon::eFire))
 			{
 				return;
 			}
@@ -2254,7 +2255,7 @@ void CActor::SwitchTorch()
 
 		if (itm != nullptr)
 		{
-			if (wpn != nullptr && (wpn->IsZoomed() || wpn->GetState() == CWeapon::eFire))
+			if (wpn != nullptr && ((wpn->IsZoomed() && !CCameraRig::Enabled()) || wpn->GetState() == CWeapon::eFire))
 			{
 				return;
 			}

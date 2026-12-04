@@ -2708,7 +2708,7 @@ void player_hud::HandsIkWeaponPose(SHandsIkFrame& F, CActor* actor)
 	const u16 ancor = F.Ancor;
 
 	const bool reload_state = weapon != nullptr && (state == CWeapon::eReload || state == CWeapon::eMisfire || state == CWeapon::eLightMis || state == CWeapon::eMagCheck
-		|| state == CWeapon::eLoadChamber || state == CWeapon::eUnloadChamber || state == CWeapon::eChamberCheck);
+		|| state == CWeapon::eLoadChamber || state == CWeapon::eUnloadChamber || state == CWeapon::eChamberCheck || state == CHUDState::eDeviceSwitch);
 	Fmatrix sprint_layer_ancor = Fidentity;
 	if (F.SprintLayer > 0.f)
 	{
@@ -2725,7 +2725,18 @@ void player_hud::HandsIkWeaponPose(SHandsIkFrame& F, CActor* actor)
 	}
 
 	const bool aim_reload = reload_state && weapon->IsZoomed() && SHudAimReload::Wanted(item);
-	AimReload.Update(item, aim_reload);
+	const bool aim_reload_offset = state != CHUDState::eDeviceSwitch;
+	if (aim_reload && !aim_reload_offset && AimReload.Weight <= 0.f)
+	{
+		weapon->UpdateAimRestMotion(item);
+		Fmatrix rest;
+		if (RestAncor(item, weapon->AimAlign.RestMotion, rest))
+		{
+			AimReload.Ref = rest;
+		}
+	}
+
+	AimReload.Update(item, aim_reload, aim_reload_offset);
 
 	const bool firing = weapon != nullptr && (state == CWeapon::eFire || state == CWeapon::eFire2) && (item->ShotVariation > 0.f || item->ShotTwist > 0.f || item->AimShotMotion < 1.f);
 	if (F.Overlay || (firing && F.AdditiveBase))
@@ -4377,7 +4388,7 @@ void player_hud::UpdateCarryPose(CActor* actor)
 	const bool zoom = weapon->IsZoomed() || weapon->m_bIsAimStarted;
 	const bool sprint = (state & ACTOR_DEFS::EMoveCommand::mcSprint) != 0;
 	const bool crouch = (state & ACTOR_DEFS::EMoveCommand::mcCrouch) != 0 && !zoom;
-	const bool walking = (state & ACTOR_DEFS::EMoveCommand::mcAnyMove) != 0 && !sprint && !zoom && weapon->GetState() == CHUDState::eIdle;
+	const bool walking = (state & ACTOR_DEFS::EMoveCommand::mcAnyMove) != 0 && !sprint && !zoom && (weapon->GetState() == CHUDState::eIdle || weapon->GetState() == CHUDState::eDeviceSwitch);
 
 	WalkTime = walking ? WalkTime + Device.fTimeDelta : 0.f;
 	const float walk_target = walking && WalkTime >= item->WalkPoseDelay ? 1.f : 0.f;
@@ -5309,7 +5320,7 @@ bool SHudAimReload::Wanted(const attachable_hud_item* Item)
 	return Item->AimReloadMotion < 1.f || Item->AimReloadZoomOut > 0.f || !fis_zero(Item->AimReloadOffsetPos.square_magnitude()) || !fis_zero(Item->AimReloadOffsetRot.square_magnitude()) || !fis_zero(Item->AimReloadPushPos.square_magnitude());
 }
 
-void SHudAimReload::Update(const attachable_hud_item* Item, bool Active)
+void SHudAimReload::Update(const attachable_hud_item* Item, bool Active, bool Offset)
 {
 	if (Active && Weight <= 0.f)
 	{
@@ -5317,12 +5328,12 @@ void SHudAimReload::Update(const attachable_hud_item* Item, bool Active)
 	}
 
 	Weight = HudBlend::Ramp(Weight, Active, CCameraRig::AimReloadBlend(), Device.fTimeDelta);
-	const float Target = Weight * hud_smooth(Release);
+	const float Target = Offset ? Weight * hud_smooth(Release) : 0.f;
 	const float HalfLife = Target < PoseValue ? Item->AimReloadPoseInertiaOut : Item->AimReloadPoseInertia;
 	HudSpring::Step(PoseValue, PoseVelocity, Target, HalfLife, 1.f, Device.fTimeDelta);
-	const float PushTarget = Active && Release >= 1.f ? 1.f : 0.f;
+	const float PushTarget = Active && Offset && Release >= 1.f ? 1.f : 0.f;
 	HudSpring::Step(PushValue, PushVelocity, PushTarget, Item->AimReloadPoseInertiaOut, 1.f, Device.fTimeDelta);
-	const float DropTarget = Active && Release >= 1.f ? Weight : 0.f;
+	const float DropTarget = Active && Offset && Release >= 1.f ? Weight : 0.f;
 	HudSpring::Step(DropValue, DropVelocity, DropTarget, DropTarget < DropValue ? Item->AimReloadPoseInertiaOut : Item->AimReloadPoseInertia, 1.f, Device.fTimeDelta);
 }
 
