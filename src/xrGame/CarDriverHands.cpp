@@ -312,7 +312,7 @@ void CCarDriverHands::Load(const SLoadParams& Params, const shared_str& HandsSec
 
 	if (RegripDebug)
 	{
-		Msg("* [%s] driver hands regrip: enabled=%d trigger=%.1f end=%.1f travel=%.1f lag=%.2f lift=%.2f over=%.2f twist=%.1f start=%.1f forearm=%.2f wheel_factor=%.2f%s",
+		Msg("* [%s] driver hands regrip: enabled=%d trigger=%.1f end=%.1f travel=%.1f lag=%.2f lift=%.2f over=%.2f twist=%.1f start=%.1f forearm=%.2f elbow_out=%.2f wheel_factor=%.2f%s",
 			Section,
 			RegripEnabled ? 1 : 0,
 			RegripTrigger,
@@ -324,6 +324,7 @@ void CCarDriverHands::Load(const SLoadParams& Params, const shared_str& HandsSec
 			SteerTwist,
 			SteerTwistStart,
 			ForearmTwistShare,
+			ElbowOut,
 			SteerFactor,
 			SteerFactored ? "" : " (unfactored)");
 		Msg("* [%s] driver hands fingers: thumb=%.1f/%.1f/%.1f index=%.1f/%.1f/%.1f middle=%.1f/%.1f/%.1f ring=%.1f/%.1f/%.1f pinky=%.1f/%.1f/%.1f speed=%.1f",
@@ -370,6 +371,8 @@ void CCarDriverHands::ReadConfig(const char* Section)
 	RightHandRotationExplicit = pSettings->line_exist(Section, "driver_hands_right_hand_rotation");
 	LeftElbow = pSettings->read_if_exists<Fvector3>(Section, "driver_hands_left_elbow", Fvector().set(-0.15f, -0.35f, -0.10f));
 	RightElbow = pSettings->read_if_exists<Fvector3>(Section, "driver_hands_right_elbow", Fvector().set(0.15f, -0.35f, -0.10f));
+	ElbowOut = pSettings->read_if_exists<float>(Section, "driver_hands_elbow_out", 0.f);
+	clamp(ElbowOut, 0.f, 1.f);
 
 	// Optional gear shift. The bone belongs to the car visual; the offset
 	// positions the wrist in that bone's local space. GearRotation is a wrist
@@ -1380,6 +1383,7 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 	// grip points. The blend returns it to the real wheel at both ends: the hand
 	// starts on the rim and, once it has regripped, keeps moving with the wheel.
 	Fmatrix PhaseWheel = WheelWorld;
+	float PhaseRotAngle = 0.f;
 	if (ActiveHand != HandNone && ActiveSign != 0)
 	{
 		constexpr float StartBlend = 0.1f;
@@ -1388,8 +1392,9 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 			std::clamp(Progress / StartBlend, 0.f, 1.f),
 			std::clamp((1.f - Progress) / EndBlend, 0.f, 1.f));
 		const float PhaseAngle = float(ActiveSign) * (TriggerRad + Progress * (EndRad - TriggerRad));
+		PhaseRotAngle = (PhaseAngle - WheelAngle) * Blend;
 		Fmatrix PhaseRot;
-		PhaseRot.rotateZ((PhaseAngle - WheelAngle) * Blend);
+		PhaseRot.rotateZ(PhaseRotAngle);
 		PhaseWheel.mulB_43(PhaseRot);
 	}
 
@@ -1421,6 +1426,17 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 	{
 		RightLocal += ToTopDirection(RightState.HomeAngle) * OverTravel * Progress;
 	}
+
+	// How far each hand has actually travelled from its home grip, measured in
+	// the wheel's neutral frame. The regripping hand follows the phase wheel,
+	// so its extra rotation is included; the other hand simply turns with the
+	// real wheel. The elbow blend uses this instead of the steering angle, so
+	// a hand that has come back to its home grip does not keep the elbow pose
+	// meant for the opposite end of the wheel.
+	const float LeftHandAngle = LeftLocal + WheelAngle + ((ActiveHand == HandLeft) ? PhaseRotAngle : 0.f);
+	const float RightHandAngle = RightLocal + WheelAngle + ((ActiveHand == HandRight) ? PhaseRotAngle : 0.f);
+	const float LeftTravel = angle_normalize_signed(LeftHandAngle - LeftState.HomeAngle);
+	const float RightTravel = angle_normalize_signed(RightHandAngle - RightState.HomeAngle);
 
 	// Small passive wrist twist for the hand that stays on the rim (the one
 	// that is not regripping). It starts only after the configured wheel
@@ -1570,18 +1586,114 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 		CCameraRig::SolveLimb(Kinematics, Chain, Target, 1.f, Elbow, ForearmShare, ForearmTwistAngle);
 	};
 
-	Fvector LeftPole = LeftElbow;
-	Fvector RightPole = RightElbow;
+	// Outward is the left/right shoulder direction, not the wheel axes: at
+	// half lock the wheel has already turned, so its local X no longer points
+	// sideways.
+	Fvector LeftShoulder = Kinematics->LL_GetTransform(LeftIK[0]).c;
+	Fvector RightShoulder = Kinematics->LL_GetTransform(RightIK[0]).c;
+	Fvector LeftOutward;
+	LeftOutward.sub(LeftShoulder, RightShoulder);
+	if (LeftOutward.magnitude() <= EPS_L)
+	{
+		LeftOutward.set(-1.f, 0.f, 0.f);
+	}
+	else
+	{
+		LeftOutward.normalize();
+	}
+	Fvector RightOutward;
+	RightOutward.mul(LeftOutward, -1.f);
+
+	// The configured elbow direction is used at the home grip. As the hand
+	// travels around the rim the pole moves to the shoulder side. The amount
+	// follows the hand's actual travel, not the steering angle, so after a
+	// regrip it reflects where the hand really is: at home it is the plain
+	// pose, at the opposite end it is fully outward.
+	const float LeftElbowBlend = ElbowOut * std::clamp(fabsf(LeftTravel) / PI, 0.f, 1.f);
+	const float RightElbowBlend = ElbowOut * std::clamp(fabsf(RightTravel) / PI, 0.f, 1.f);
+
+	// SolveLimb adds the offset to the current elbow vector, so build the
+	// offset that turns that vector exactly to the requested outward direction.
+	const auto BuildSteerPole = [this](const u16* Chain, const Fvector& BaseOffset, const Fvector& Outward, float ElbowBlend, Fvector& Result)
+	{
+		// Keep elbow_out = 0 exactly equivalent to the plain configured pole.
+		if (ElbowBlend <= EPS_L)
+		{
+			Result = BaseOffset;
+			return;
+		}
+
+		const Fvector Root = Kinematics->LL_GetTransform(Chain[0]).c;
+		const Fvector Joint = Kinematics->LL_GetTransform(Chain[1]).c;
+		Fvector JointOffset;
+		JointOffset.sub(Joint, Root);
+		Fvector BaseVec = JointOffset;
+		BaseVec.add(BaseOffset);
+		const float Length = BaseVec.magnitude();
+		if (Length <= EPS_L)
+		{
+			Result = BaseOffset;
+			return;
+		}
+
+		Fvector BaseDir;
+		BaseDir.mul(BaseVec, 1.f / Length);
+		Fvector DesiredDir = BaseDir;
+		Fvector Out = Outward;
+		Out.normalize();
+		const float Dot = std::clamp(BaseDir.dotproduct(Out), -1.f, 1.f);
+		Fvector Axis;
+		Axis.crossproduct(BaseDir, Out);
+		if (Axis.magnitude() > EPS_L)
+		{
+			Axis.normalize();
+		}
+		else if (Dot < 0.f)
+		{
+			// Opposite directions have no cross product; pick a stable
+			// perpendicular axis so the 180-degree turn stays finite.
+			Fvector Fallback = Fvector().set(0.f, 0.f, 1.f);
+			if (fabsf(BaseDir.z) > 0.9f)
+			{
+				Fallback.set(0.f, 1.f, 0.f);
+			}
+			Axis.crossproduct(BaseDir, Fallback);
+			Axis.normalize();
+		}
+		else
+		{
+			Axis.set(0.f, 0.f, 0.f);
+		}
+
+		if (Axis.magnitude() > EPS_L)
+		{
+			Fmatrix Rot;
+			Rot.rotation(Axis, acosf(Dot) * ElbowBlend);
+			Rot.transform_dir(DesiredDir, BaseDir);
+		}
+
+		Fvector DesiredVec;
+		DesiredVec.mul(DesiredDir, Length);
+		Result.sub(DesiredVec, JointOffset);
+	};
+
+	Fvector LeftSteerPole;
+	Fvector RightSteerPole;
+	BuildSteerPole(LeftIK, LeftElbow, LeftOutward, LeftElbowBlend, LeftSteerPole);
+	BuildSteerPole(RightIK, RightElbow, RightOutward, RightElbowBlend, RightSteerPole);
+
+	Fvector LeftPole = LeftSteerPole;
+	Fvector RightPole = RightSteerPole;
 	if (GearActive)
 	{
 		const float T = std::clamp(GearBlend, 0.f, 1.f);
 		if (GearLeftHand)
 		{
-			LeftPole.lerp(LeftElbow, GearElbow, T);
+			LeftPole.lerp(LeftSteerPole, GearElbow, T);
 		}
 		else
 		{
-			RightPole.lerp(RightElbow, GearElbow, T);
+			RightPole.lerp(RightSteerPole, GearElbow, T);
 		}
 	}
 
