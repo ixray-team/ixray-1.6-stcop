@@ -1160,6 +1160,7 @@ public:
 #endif
 
 #include "ImUtils/ImUtils.h"
+#include "PlayerHudUtils.h"
 struct CCC_ReloadSystemLtx : public IConsole_Command 
 {
 	CCC_ReloadSystemLtx(const char* N) : IConsole_Command(N) { bEmptyArgsHandled = true; };
@@ -1170,6 +1171,8 @@ struct CCC_ReloadSystemLtx : public IConsole_Command
 		{
 			return;
 		}
+
+		ResetHudRetargetSources();
 
 #ifdef DEBUG_DRAW
 		DestroySpawnManagerWindow();

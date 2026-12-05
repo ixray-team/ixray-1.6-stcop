@@ -7,7 +7,6 @@
 #include "Actor.h"
 #include "physic_item.h"
 #include "ActorEffector.h"
-#include "imgui_internal.h"
 #include "../xrEngine/IGame_Persistent.h"
 #include "InertionData.h"
 #include "CharacterPhysicsSupport.h"
@@ -16,7 +15,6 @@
 #include "WeaponBinoculars.h"
 #include "WeaponPistol.h"
 #include "../xrEngine/GameMtlLib.h"
-#include "Cutscenes/CutsceneManager.h"
 
 player_hud* g_player_hud = nullptr;
 player_hud* g_player_hud2 = nullptr;
@@ -112,181 +110,6 @@ void player_hud_motion_container::load(IKinematicsAnimated* model, const shared_
 			load_default_motions(model, itmTemp, sect);
 		}
 	}
-
-#ifndef MASTER_GOLD
-	static bool NeedReg = true;
-
-	if (!NeedReg)
-		return;
-
-	NeedReg = false;
-
-	if (!Device.IsEditorMode())
-	{
-
-		GImGUIManager->Windows().Subscribe
-		(
-			"HudAdjust",
-			ImGuiPriority::Medium, []
-			{
-				if (!Engine.External.EditorStates[static_cast<u8>(EditorUI::HudAdjust)]) {
-					return;
-				}
-
-				extern u32 hud_adj_mode;
-				extern bool hud_adj_crosshair;
-				static bool EnableAdjust = false;
-
-				ImGui::Begin("HudAdjust", &Engine.External.EditorStates[static_cast<u8>(EditorUI::HudAdjust)]);
-				ImGui::Checkbox("Enable", &EnableAdjust);
-
-				if (EnableAdjust)
-				{
-					float padding = 10.0f;
-					float buttonHeight = 35.0f;
-
-					float widthHudPosition = ImGui::CalcTextSize("Hud Position").x + 20.0f;
-					float widthHudRotation = ImGui::CalcTextSize("Hud Rotation").x + 20.0f;
-					float widthItemPosition = ImGui::CalcTextSize("Item Position").x + 20.0f;
-					float widthItemRotation = ImGui::CalcTextSize("Item Rotation").x + 20.0f;
-					float widthFirePoint = ImGui::CalcTextSize("Fire Point").x + 20.0f;
-					float widthFire2Point = ImGui::CalcTextSize("Fire 2 Point").x + 20.0f;
-					float widthShellPoint = ImGui::CalcTextSize("Shell Point").x + 20.0f;
-					float widthPosStep = ImGui::CalcTextSize("pos STEP").x + 20.0f;
-					float widthRotStep = ImGui::CalcTextSize("rot STEP").x + 20.0f;
-					float widthCrosshair = ImGui::CalcTextSize("Crosshair").x + 20.0f;
-
-					if (ImGui::Button("Hud Position", { widthHudPosition, buttonHeight }))
-						hud_adj_mode = 1;
-					ImGui::SameLine(0, padding);
-					if (ImGui::Button("Hud Rotation", { widthHudRotation, buttonHeight }))
-						hud_adj_mode = 2;
-					ImGui::SameLine(0, padding);
-					if (ImGui::Button("Item Position", { widthItemPosition, buttonHeight }))
-						hud_adj_mode = 3;
-					ImGui::SameLine(0, padding);
-					if (ImGui::Button("Item Rotation", { widthItemRotation, buttonHeight }))
-						hud_adj_mode = 4;
-					ImGui::SameLine(0, padding);
-					if (ImGui::Button("Fire Point", { widthFirePoint, buttonHeight }))
-						hud_adj_mode = 5;
-
-					ImGui::NewLine();
-
-					if (ImGui::Button("Fire 2 Point", { widthFire2Point, buttonHeight }))
-						hud_adj_mode = 6;
-					ImGui::SameLine(0, padding);
-					if (ImGui::Button("Shell Point", { widthShellPoint, buttonHeight }))
-						hud_adj_mode = 7;
-					ImGui::SameLine(0, padding);
-					if (ImGui::Button("pos STEP", { widthPosStep, buttonHeight }))
-						hud_adj_mode = 8;
-					ImGui::SameLine(0, padding);
-					if (ImGui::Button("rot STEP", { widthRotStep, buttonHeight }))
-						hud_adj_mode = 9;
-					ImGui::SameLine(0, padding);
-					if (ImGui::Button("Crosshair", { widthCrosshair, buttonHeight }))
-						hud_adj_crosshair = !hud_adj_crosshair;
-				}
-				else
-				{
-					hud_adj_mode = 0;
-				}
-
-				ImGui::End();
-
-				if (EnableAdjust && hud_adj_mode == 0)
-				{
-					hud_adj_mode = 1;
-				}
-			}
-		);
-	}
-
-	GImGUIManager->Windows().Subscribe
-	(
-		"CutsceneAdjust",
-		ImGuiPriority::Medium, [this]
-		{
-			static bool EnableAdjust = false;
-			auto& CutsceneManager = CCutsceneManager::GetInstance();
-			auto& IsOpen = Engine.External.EditorStates[static_cast<u8>(EditorUI::CutsceneAdjust)];
-			if (!IsOpen)
-			{
-				EnableAdjust = false;
-				CutsceneManager.SetAdjust(false);
-				return;
-			}
-
-			extern bool hud_adj_crosshair;
-
-			if (ImGui::Begin("CutsceneAdjust", &IsOpen))
-			{
-				ImGui::Checkbox("Enable", &EnableAdjust);
-
-				if (EnableAdjust != CCutsceneManager::GetInstance().GetAdjust())
-				{
-					CCutsceneManager::GetInstance().SetAdjust(EnableAdjust);
-				}
-
-				if (!EnableAdjust)
-				{
-					ImGui::End();
-					return;
-				}
-				if (ImGui::Button("Save"))
-				{
-					CCutsceneManager::GetInstance().SaveAdjust();
-				}
-				ImGui::SameLine();
-				if (ImGui::Button("Reset"))
-				{
-					CCutsceneManager::GetInstance().ResetAdjust();
-				}
-
-				if (pSettings->section_exist("cutscenes"))
-				{
-					const auto& Cutscenes = pSettings->r_section("cutscenes");
-
-					const bool PrevCapture = ImGui::GetIO().WantCaptureKeyboard;
-					ImGui::GetIO().WantCaptureKeyboard = true;
-					ImGui::BeginListBox("Cutscenes");
-					static u64 current_part_idx = 0;
-					for (u64 i = 0; i < Cutscenes.Data.size(); ++i)
-					{
-						const bool is_selected = (current_part_idx == i);
-						if (ImGui::Selectable(Cutscenes.Data[i].first.c_str(), is_selected, ImGuiSelectableFlags_SelectOnNav))
-						{
-							current_part_idx = i;
-						}
-						if (is_selected)
-						{
-							ImGui::SetItemDefaultFocus();
-							CCutsceneManager::GetInstance().SetAdjustSection(Cutscenes.Data[i].first);
-						}
-					}
-					ImGui::GetIO().WantCaptureKeyboard = PrevCapture;
-					ImGui::EndListBox();
-
-					{
-						auto flag = ImGuiTreeNodeFlags_DefaultOpen;
-						if (ImGui::TreeNodeEx("Objects"))
-						{
-							CCutsceneManager::GetInstance().DrawData();
-							ImGui::TreePop();
-						}
-					}
-				}
-			}
-			ImGui::End();
-			if (!IsOpen)
-			{
-				EnableAdjust = false;
-				CutsceneManager.SetAdjust(false);
-			}
-		}
-	);
-#endif
 }
 
 void player_hud_motion_container::load_default_motions(IKinematicsAnimated* model, const CInifile::Item& data, const shared_str& sect)
@@ -1278,10 +1101,10 @@ u32 attachable_hud_item::anim_play(const shared_str& anm_name_b, EHudMixType bMi
 		retarget_reference = anm->m_base_name;
 	}
 
-	const bool overlay = rig && ForceAdditive;
+	const bool overlay = ForceAdditive;
 	IKinematicsAnimated* kaModel = m_model_combined ? m_model->dcast_PKinematicsAnimated() : nullptr;
 	IKinematicsAnimated* ItemModel = m_model->dcast_PKinematicsAnimated();
-	const bool Crossfade = rig && CrossfadeNext && DrawHideBlend > 0.f;
+	const bool Crossfade = rig && CrossfadeNext && Rig.draw_hide_blend > 0.f;
 
 	struct SInertializationBypass
 	{
@@ -1340,7 +1163,7 @@ u32 attachable_hud_item::anim_play(const shared_str& anm_name_b, EHudMixType bMi
 		bMixIn = EHudMixType::eMixAll;
 	}
 
-	if (retarget && rig && KeepAdditive && AdditivePlaying)
+	if (retarget && KeepAdditive && AdditivePlaying)
 	{
 		PlayRetargetBase(Layer ? anm_name_b : shared_str("anm_idle"));
 		return 0;
@@ -1351,18 +1174,18 @@ u32 attachable_hud_item::anim_play(const shared_str& anm_name_b, EHudMixType bMi
 		PlayRetargetBase(Layer ? anm_name_b : shared_str("anm_idle"));
 	}
 
-	g_player_hud->CycleFade = idle && rig ? IdleFade : 0.f;
+	g_player_hud->CycleFade = idle && rig ? Rig.idle_fade : 0.f;
 
 	const bool listed = hud_motion_listed(AdditiveMotions, anm_name_b);
-	const bool additive = rig && (retarget || overlay || listed);
-	const bool keep_additive = rig && KeepAdditive && AdditivePlaying;
+	const bool additive = retarget || overlay || listed;
+	const bool keep_additive = KeepAdditive && AdditivePlaying;
 	SHudCycleMode& mode = g_player_hud->CycleMode;
 	mode.Type = additive ? EHudCycleMode::Additive : AdditivePlaying && (idle || keep_additive) ? EHudCycleMode::KeepBase : EHudCycleMode::Replace;
-	mode.BlendIn = FreshAttach ? 0.f : Crossfade ? DrawHideBlend : AdditiveBlendIn;
-	mode.BlendOut = Crossfade ? DrawHideBlend : AdditiveBlendOut;
+	mode.BlendIn = FreshAttach ? 0.f : Crossfade ? Rig.draw_hide_blend : Rig.additive_blend_in;
+	mode.BlendOut = Crossfade ? Rig.draw_hide_blend : Rig.additive_blend_out;
 	if (Crossfade)
 	{
-		g_player_hud->CycleFade = DrawHideBlend;
+		g_player_hud->CycleFade = Rig.draw_hide_blend;
 	}
 
 	if (FreshAttach)
@@ -1739,49 +1562,27 @@ void attachable_hud_item::UpdateInertion(u32 delta, CActor* actor)
 	u32 wishful = actor->GetMovementState(eWishful);
 	u32 real = actor->GetMovementState(eReal);
 
-	if ((wishful & mcCrouch) && !(real & mcCrouch))
+	const auto Transition = [](bool Wish, bool Real, u32& To, u32& From, u32 ToTime, u32 FromTime)
 	{
-		tocrouch_time_remains = current_params.to_crouch_time;
-		fromcrouch_time_remains = 0;
-	}
-	else if (!(wishful & mcCrouch) && (real & mcCrouch))
-	{
-		fromcrouch_time_remains = current_params.from_crouch_time;
-		tocrouch_time_remains = 0;
-	}
+		if (Wish && !Real)
+		{
+			To = ToTime;
+			From = 0;
+		}
+		else if (!Wish && Real)
+		{
+			From = FromTime;
+			To = 0;
+		}
+	};
 
-	if ((wishful & mcCrouch) && (wishful & mcAccel) && !(real & mcAccel))
+	Transition(wishful & mcCrouch, real & mcCrouch, tocrouch_time_remains, fromcrouch_time_remains, current_params.to_crouch_time, current_params.from_crouch_time);
+	if (wishful & mcCrouch)
 	{
-		toslowcrouch_time_remains = current_params.to_slow_crouch_time;
-		fromslowcrouch_time_remains = 0;
+		Transition(wishful & mcAccel, real & mcAccel, toslowcrouch_time_remains, fromslowcrouch_time_remains, current_params.to_slow_crouch_time, current_params.from_slow_crouch_time);
 	}
-	else if ((wishful & mcCrouch) && !(wishful & mcAccel) && (real & mcAccel))
-	{
-		fromslowcrouch_time_remains = current_params.from_slow_crouch_time;
-		toslowcrouch_time_remains = 0;
-	}
-
-	if ((wishful & mcRLookout) && !(real & mcRLookout))
-	{
-		torlookout_time_remains = current_params.to_llookout_time;
-		fromrlookout_time_remains = 0;
-	}
-	else if (!(wishful & mcRLookout) && (real & mcRLookout))
-	{
-		fromrlookout_time_remains = current_params.from_rlookout_time;
-		torlookout_time_remains = 0;
-	}
-
-	if ((wishful & mcLLookout) && !(real & mcLLookout))
-	{
-		tollookout_time_remains = current_params.to_llookout_time;
-		fromllookout_time_remains = 0;
-	}
-	else if (!(wishful & mcLLookout) && (real & mcLLookout))
-	{
-		fromllookout_time_remains = current_params.from_llookout_time;
-		tollookout_time_remains = 0;
-	}
+	Transition(wishful & mcRLookout, real & mcRLookout, torlookout_time_remains, fromrlookout_time_remains, current_params.to_rlookout_time, current_params.from_rlookout_time);
+	Transition(wishful & mcLLookout, real & mcLLookout, tollookout_time_remains, fromllookout_time_remains, current_params.to_llookout_time, current_params.from_llookout_time);
 
 	Fvector pos = m_measures.m_hands_positions.hands_offsets_tune[EHudOffsetAxis::eAxisPos][EHudOffsetType::eDefault];
 	Fvector rot = m_measures.m_hands_positions.hands_offsets_tune[EHudOffsetAxis::eAxisRot][EHudOffsetType::eDefault];
@@ -1863,7 +1664,7 @@ void attachable_hud_item::UpdateInertion(u32 delta, CActor* actor)
 		constexpr float step = 0.008f;
 		const float omega = std::min(speed / step * CCameraRig::MassSpeed(HudMass), 1.5f / step);
 		Fvector moved = { 0.f, 0.f, 0.f };
-		HudSpring::Step(moved, velocity, offset, omega, InertiaDamping, step);
+		HudSpring::Step(moved, velocity, offset, omega, Rig.inertia_damping, step);
 		offset = moved;
 	};
 
@@ -1920,17 +1721,14 @@ void attachable_hud_item::UpdateInertion(u32 delta, CActor* actor)
 
 		if (actor->IsHandJitter())
 		{
-			pos.x = ::Random.randF(0.0f, 1000.0f) - 500.0f;
-			pos.y = ::Random.randF(0.0f, 500.0f) - 250.0f;
-			pos.z = ::Random.randF(0.0f, 1000.0f) - 500.0f;
-			pos.set_length(jitter.pos_amplitude * actor->GetHandJitterScale(itm));
-			cur_pos.add(pos);
+			const auto Shake = [](float Height, float Length)
+			{
+				return Fvector().set(::Random.randF(-500.f, 500.f), ::Random.randF(-Height, Height), ::Random.randF(-500.f, 500.f)).set_length(Length);
+			};
 
-			rot.x = ::Random.randF(0.0f, 1000.f) - 500.0f;
-			rot.y = ::Random.randF(0.0f, 1000.f) - 500.0f;
-			rot.z = ::Random.randF(0.0f, 1000.f) - 500.0f;
-			rot.set_length(jitter.rot_amplitude * actor->GetHandJitterScale(itm));
-			cur_rotation = HudRotation::Apply(rot, cur_rotation);
+			const float Scale = actor->GetHandJitterScale(itm);
+			cur_pos.add(Shake(250.f, jitter.pos_amplitude * Scale));
+			cur_rotation = HudRotation::Apply(Shake(500.f, jitter.rot_amplitude * Scale), cur_rotation);
 		}
 
 		const Fvector cur_rot = HudRotation::ToEuler(cur_rotation);
@@ -1955,16 +1753,10 @@ void attachable_hud_item::UpdateInertion(u32 delta, CActor* actor)
 		}
 	}
 
-	fromcrouch_time_remains = (fromcrouch_time_remains > delta) ? fromcrouch_time_remains - delta : 0;
-	tocrouch_time_remains = (tocrouch_time_remains > delta) ? tocrouch_time_remains - delta : 0;
-	fromslowcrouch_time_remains = (fromslowcrouch_time_remains > delta) ? fromslowcrouch_time_remains - delta : 0;
-	toslowcrouch_time_remains = (toslowcrouch_time_remains > delta) ? toslowcrouch_time_remains - delta : 0;
-
-	fromrlookout_time_remains = (fromrlookout_time_remains > delta) ? fromrlookout_time_remains - delta : 0;
-	torlookout_time_remains = (torlookout_time_remains > delta) ? torlookout_time_remains - delta : 0;
-
-	fromllookout_time_remains = (fromllookout_time_remains > delta) ? fromllookout_time_remains - delta : 0;
-	tollookout_time_remains = (tollookout_time_remains > delta) ? tollookout_time_remains - delta : 0;
+	for (u32* Remains : { &tocrouch_time_remains, &fromcrouch_time_remains, &toslowcrouch_time_remains, &fromslowcrouch_time_remains, &torlookout_time_remains, &fromrlookout_time_remains, &tollookout_time_remains, &fromllookout_time_remains })
+	{
+		*Remains = *Remains > delta ? *Remains - delta : 0;
+	}
 }
 
 player_hud::player_hud(bool invert)
@@ -2940,7 +2732,7 @@ void player_hud::attach_item(CHudItem* item)
 		{
 			for (u16 pid = 0, count = m_model->partitions().count(); pid < count; ++pid)
 			{
-				m_model->LL_FadeCycle(pid, 1.f / pi->AdditiveBlendOut, 1 << ADDITIVE_CHANNEL);
+				m_model->LL_FadeCycle(pid, 1.f / pi->Rig.additive_blend_out, 1 << ADDITIVE_CHANNEL);
 			}
 
 			Sprint.Attach(m_model, pi);
@@ -3009,6 +2801,7 @@ void player_hud::detach_item_idx(u16 idx)
 		return;
 	}
 
+	const bool Thrown = m_attached_items[idx]->m_parent_hud_item->object().H_Parent() == nullptr;
 	m_attached_items[idx]->m_parent_hud_item->on_b_hud_detach();
 	StopAllBlendAnms(true);
 
@@ -3035,7 +2828,10 @@ void player_hud::detach_item_idx(u16 idx)
 	else if (idx == 0 && m_attached_items[1])
 	{
 		m_model->PlayCycle(2, m_model->ID_Cycle("hand_idle_doun"), false);
-		m_attached_items[1]->m_parent_hud_item->OnMovementChanged(MoveCmd);
+		if (!Thrown)
+		{
+			m_attached_items[1]->m_parent_hud_item->OnMovementChanged(MoveCmd);
+		}
 	}
 }
 
@@ -3415,159 +3211,114 @@ bool player_hud::check_anim(const shared_str& anim_name, u16 place_idx)
 	return false;
 }
 
+MotionID player_hud::animator_motion(const shared_str& anim_name, u16 place_idx, u8 anm_idx, float& speed, player_hud_motion*& anm)
+{
+	anm = nullptr;
+	if (place_idx < std::size(m_attached_items) && m_attached_items[place_idx])
+	{
+		anm = m_attached_items[place_idx]->m_hand_motions.find_motion(anim_name);
+		if (anm != nullptr)
+		{
+			speed *= anm->m_anim_speed;
+			return anm->m_animations[anm_idx].mid;
+		}
+
+		Msg("! Animation [%s] not found in %s motion container!", anim_name.c_str(), m_attached_items[place_idx]->m_sect_name.c_str());
+		return MotionID();
+	}
+
+	const MotionID motion = m_model != nullptr ? m_model->ID_Cycle_Safe(anim_name) : MotionID();
+	if (m_model != nullptr && !motion.valid())
+	{
+		Msg("! Animation [%s] not found in %s motion container!", anim_name.c_str(), section_name().c_str());
+	}
+
+	return motion;
+}
+
 bool player_hud::animator_play(const shared_str& anim_name, u16 place_idx, u16 part_id, bool bMixIn, float speed, u8 anm_idx, bool impact_on_item, bool similar_check, PlayCallback Callback, LPVOID CallbackParam, bool UpdateCallbackType)
 {
-	MotionID motion;
-	if(place_idx < std::size(m_attached_items) && m_attached_items[place_idx])
+	player_hud_motion* anm = nullptr;
+	const MotionID motion = animator_motion(anim_name, place_idx, anm_idx, speed, anm);
+	if (anm != nullptr && impact_on_item)
 	{
-		player_hud_motion* anm = m_attached_items[place_idx]->m_hand_motions.find_motion(anim_name);
-
-		if(anm)
-		{
-			motion_descr M	= anm->m_animations[ anm_idx ];
-			motion = M.mid;
-			speed *=anm->m_anim_speed;
-			if(impact_on_item)
-			{
-				shared_str item_anm_name;
-				if(anm->m_base_name!=anm->m_additional_name)
-					item_anm_name = anm->m_additional_name;
-				else
-					item_anm_name = M.name;
-
-				m_attached_items[place_idx]->anim_play(item_anm_name, bMixIn ? EHudMixType::eMixAll : EHudMixType::eNoMix, speed);
-			}
-		}
-		else
-		{
-			Msg("! Animation [%s] not found in %s motion container!", *anim_name, m_attached_items[place_idx]->m_sect_name.c_str());
-		}
+		const shared_str& item_anm_name = anm->m_base_name != anm->m_additional_name ? anm->m_additional_name : anm->m_animations[anm_idx].name;
+		m_attached_items[place_idx]->anim_play(item_anm_name, bMixIn ? EHudMixType::eMixAll : EHudMixType::eNoMix, speed);
 	}
-	else
-	{
-		if (m_model)
-		{
-			motion = m_model->ID_Cycle_Safe(anim_name);
 
-			if (!motion || !motion.valid())
+	const auto AnyBlend = [this](u16 Part, const auto& Pred)
+	{
+		for (u32 i = 0, Count = m_model->LL_PartBlendsCount(Part); i < Count; ++i)
+		{
+			const CBlend* Blend = m_model->LL_PartBlend(Part, i);
+			if (Blend != nullptr && Pred(*Blend))
 			{
-				Msg("! Animation [%s] not found in %s motion container!", anim_name.c_str(), section_name().c_str());
+				return true;
 			}
+		}
+
+		return false;
+	};
+
+	const u16 Parts = m_model != nullptr ? m_model->partitions().count() : 0;
+	for (u16 Part = 0; Part < Parts; ++Part)
+	{
+		if (AnyBlend(Part, [&motion](const CBlend& Blend) { return Blend.motionID != motion && Blend.stop_at_end; }))
+		{
+			ResetBlockedPartID();
+			return false;
 		}
 	}
 
-	if (m_model)
-	{
-		u16 pc = m_model->partitions().count();
-		for (u16 pid = 0; pid < pc; ++pid)
-		{
-			u32 blends_count = m_model->LL_PartBlendsCount(pid);
-			for (u32 blend_id = 0; blend_id < blends_count; ++blend_id)
-			{
-				CBlend* blend = m_model->LL_PartBlend(pid, blend_id);
-				if (!blend)
-				{
-					continue;
-				}
-				MotionID M = blend->motionID;
-				if (M != motion)
-				{
-					if (blend->stop_at_end)
-					{
-						ResetBlockedPartID();
-						return false;
-					}
-				}
-			}
-		}
-	}
 	m_blocked_part_idx = part_id;
 
 	CBlend* B = nullptr;
 	if (m_model)
 	{
-		switch (part_id)
+		const auto Same = [&](u16 Part) { return AnyBlend(Part, [&motion](const CBlend& Blend) { return Blend.motionID == motion; }); };
+		bool Playing = false;
+		if (similar_check)
 		{
-			case 0:
-			case 1:
-			case 2:
+			if (part_id <= 2)
 			{
-				if (similar_check)
-				{
-					u32 blends_count = m_model->LL_PartBlendsCount(part_id);
-					for (u32 blend_id = 0; blend_id < blends_count; ++blend_id)
-					{
-						CBlend* blend = m_model->LL_PartBlend(part_id, blend_id);
-						if (!blend)
-						{
-							continue;
-						}
-						MotionID M = blend->motionID;
-						if (M == motion)
-						{
-							ResetBlockedPartID();
-							return false;
-						}
-					}
-				}
-				B = m_model->PlayCycle(part_id, motion, bMixIn, Callback, CallbackParam);
+				Playing = Same(part_id);
 			}
-			break;
-			case u16(-1):
+			else if (part_id == u16(-1))
 			{
-				if (similar_check)
-				{
-					CMotionDef* m_def = m_model->LL_GetMotionDef(motion);
-					u32 blends_count = m_model->LL_PartBlendsCount(m_def->bone_or_part);
-					for (u32 blend_id = 0; blend_id < blends_count; ++blend_id)
-					{
-						CBlend* blend = m_model->LL_PartBlend(m_def->bone_or_part, blend_id);
-						if (!blend)
-						{
-							continue;
-						}
-						MotionID M = blend->motionID;
-						if (M == motion)
-						{
-							ResetBlockedPartID();
-							return false;
-						}
-					}
-				}
-				B = m_model->PlayCycle(motion, bMixIn, Callback, CallbackParam);
+				Playing = Same(m_model->LL_GetMotionDef(motion)->bone_or_part);
 			}
-			break;
-			default:
+			else
 			{
-				if (similar_check)
+				for (u16 Part = 0; Part < Parts && !Playing; ++Part)
 				{
-					u16 pc = m_model->partitions().count();
-					for (u16 pid = 0; pid < pc; ++pid)
-					{
-						u32 blends_count = m_model->LL_PartBlendsCount(pid);
-						for (u32 blend_id = 0; blend_id < blends_count; ++blend_id)
-						{
-							CBlend* blend = m_model->LL_PartBlend(pid, blend_id);
-							if (!blend)
-							{
-								continue;
-							}
-							MotionID M = blend->motionID;
-							if (M == motion)
-							{
-								ResetBlockedPartID();
-								return false;
-							}
-						}
-					}
+					Playing = Same(Part);
 				}
-				B = m_model->PlayCycle(0, motion, bMixIn, Callback, CallbackParam);
-				B = m_model->PlayCycle(1, motion, bMixIn, Callback, CallbackParam);
-				B = m_model->PlayCycle(2, motion, bMixIn, Callback, CallbackParam);
 			}
-			break;
+		}
+
+		if (Playing)
+		{
+			ResetBlockedPartID();
+			return false;
+		}
+
+		if (part_id <= 2)
+		{
+			B = m_model->PlayCycle(part_id, motion, bMixIn, Callback, CallbackParam);
+		}
+		else if (part_id == u16(-1))
+		{
+			B = m_model->PlayCycle(motion, bMixIn, Callback, CallbackParam);
+		}
+		else
+		{
+			for (u16 Part = 0; Part < 3; ++Part)
+			{
+				B = m_model->PlayCycle(Part, motion, bMixIn, Callback, CallbackParam);
+			}
 		}
 	}
+
 	if(B)
 	{
 		B->update_callback = UpdateCallbackType;
@@ -3590,55 +3341,31 @@ bool player_hud::animator_play(const shared_str& anim_name, u16 place_idx, u16 p
 
 void player_hud::animator_fx_play(const shared_str& anim_name, u16 place_idx, u16 part_id, u8 anm_idx, float blendAccrue, float blendFalloff, float Speed, float Power)
 {
-	MotionID motion;
-	if(place_idx < std::size(m_attached_items) && m_attached_items[place_idx])
+	player_hud_motion* anm = nullptr;
+	const MotionID motion = animator_motion(anim_name, place_idx, anm_idx, Speed, anm);
+	CMotionDef* m_def = m_model->LL_GetMotionDef(motion);
+	if (m_def == nullptr)
 	{
-		player_hud_motion* anm = m_attached_items[place_idx]->m_hand_motions.find_motion(anim_name);
+		return;
+	}
 
-		if(anm)
+	const auto Play = [&](u16 Bone)
+	{
+		m_model->LL_PlayFX(Bone, motion, m_def->Accrue() * blendAccrue, m_def->Falloff() * blendFalloff, m_def->Speed() * Speed, m_def->Power() * Power);
+	};
+
+	if (part_id <= 2 || part_id == u16(-1))
+	{
+		for (u32 Bone : m_model->partitions().part(part_id <= 2 ? part_id : m_def->bone_or_part).bones)
 		{
-			motion_descr M	= anm->m_animations[ anm_idx ];
-			motion = M.mid;
-			Speed *=anm->m_anim_speed;
-		}
-		else
-		{
-			Msg("! Animation [%s] not found in %s motion container!", *anim_name, m_attached_items[place_idx]->m_sect_name.c_str());
+			Play(u16(Bone));
 		}
 	}
 	else
 	{
-		motion = m_model->ID_Cycle_Safe(anim_name);
-
-		if(!motion || !motion.valid())
+		for (const auto& [Name, Bone] : *m_model->dcast_PKinematics()->LL_Bones())
 		{
-			Msg("! Animation [%s] not found in %s motion container!", anim_name.c_str(), section_name().c_str());
-		}
-	}
-	CMotionDef* m_def = m_model->LL_GetMotionDef(motion);
-	if(m_def)
-	{
-		switch (part_id)
-		{
-			case 0:
-			case 1:
-			case 2:
-			{
-				auto bones_vec = m_model->partitions().part(part_id).bones;
-				for (u32 &it : bones_vec)
-					m_model->LL_PlayFX(it, motion, m_def->Accrue()*blendAccrue, m_def->Falloff()*blendFalloff, m_def->Speed()*Speed, m_def->Power()*Power);
-			}break;
-			case u16(-1):
-			{
-				auto bones_vec = m_model->partitions().part(m_def->bone_or_part).bones;
-				for (u32 &it : bones_vec)
-					m_model->LL_PlayFX(it, motion, m_def->Accrue()*blendAccrue, m_def->Falloff()*blendFalloff, m_def->Speed()*Speed, m_def->Power()*Power);
-			}break;
-			default:
-			{
-				for (auto &[first,second] : *m_model->dcast_PKinematics()->LL_Bones())
-					m_model->LL_PlayFX(second, motion, m_def->Accrue()*blendAccrue, m_def->Falloff()*blendFalloff, m_def->Speed()*Speed, m_def->Power()*Power);
-			}break;
+			Play(Bone);
 		}
 	}
 }
@@ -3982,4 +3709,299 @@ void player_hud::FingerCallback(CBoneInstance* B)
 	rotation.setHPB(current.y, -current.x, current.z);
 
 	B->mTransform.mulB_43(rotation);
+}
+
+static struct
+{
+	xr_hash_map<shared_str, shared_str> Sources;
+	xr_hash_map<shared_str, shared_str> ByName;
+	xr_hash_set<shared_str> Idles;
+	bool Built = false;
+} g_retarget_sources;
+
+void ResetHudRetargetSources()
+{
+	g_retarget_sources = {};
+}
+
+static const shared_str& hud_retarget_source_idle(const shared_str& motion)
+{
+	auto& sources = g_retarget_sources.Sources;
+	auto& idles = g_retarget_sources.Idles;
+	bool& built = g_retarget_sources.Built;
+	if (!built)
+	{
+		built = true;
+		string128 name;
+		const auto read_list = [&name](CInifile::Sect& sect, const char* key, xr_vector<shared_str>& list)
+		{
+			const char* value = nullptr;
+			if (sect.line_exist(key, &value) && value != nullptr)
+			{
+				for (int i = 0, count = _GetItemCount(value); i < count; ++i)
+				{
+					list.emplace_back(_GetItem(value, i, name));
+				}
+			}
+		};
+
+		for (int pass = 0; pass < 3; ++pass)
+		{
+			for (CInifile::Sect& sect : pSettings->sections())
+			{
+				const char* idle = nullptr;
+				if (!sect.line_exist("anm_idle", &idle) || idle == nullptr || _GetItemCount(idle) == 0)
+				{
+					continue;
+				}
+
+				const bool motion_set = !sect.line_exist("item_visual") && !sect.line_exist("visual");
+				if (motion_set != (pass == 0))
+				{
+					continue;
+				}
+
+				const shared_str idle_motion = _GetItem(idle, 0, name);
+				idles.insert(idle_motion);
+				xr_vector<shared_str> retarget;
+				read_list(sect, "retarget_motions", retarget);
+
+				for (const CInifile::Item& line : sect.Data)
+				{
+					const char* alias = line.first.c_str();
+					if (alias == nullptr || strstr(alias, "anm_") != alias || strstr(alias, "anm_bp_") == alias || line.second.size() == 0
+						|| (motion_set ? xr_strcmp(alias, "anm_idle") == 0 : strstr(alias, "anm_idle") == alias || hud_motion_listed(retarget, line.first) != (pass == 2)))
+					{
+						continue;
+					}
+
+					sources.try_emplace(shared_str(_GetItem(line.second.c_str(), 0, name)), idle_motion);
+				}
+			}
+		}
+	}
+
+	auto& by_name = g_retarget_sources.ByName;
+	if (const auto named = by_name.find(motion); named != by_name.end())
+	{
+		return named->second;
+	}
+
+	shared_str found;
+	xr_string prefix = motion.c_str() != nullptr ? motion.c_str() : "";
+	for (size_t split = prefix.rfind('_'); split != xr_string::npos && split > 0; split = prefix.rfind('_'))
+	{
+		prefix.resize(split);
+		const shared_str candidate = (prefix + "_idle").c_str();
+		if (idles.contains(candidate))
+		{
+			found = candidate;
+			break;
+		}
+	}
+
+	if (found.size() == 0)
+	{
+		if (const auto it = sources.find(motion); it != sources.end())
+		{
+			found = it->second;
+		}
+	}
+
+	return by_name.try_emplace(motion, found).first->second;
+}
+
+void attachable_hud_item::PlayRetargetBase(const shared_str& alias)
+{
+	player_hud_motion* base = m_hand_motions.find_motion(alias);
+	if (base == nullptr || base->m_animations.empty() || g_player_hud->GetModel() == nullptr)
+	{
+		return;
+	}
+
+	const motion_descr& M = base->m_animations[0];
+	g_player_hud->CycleFade = FreshAttach ? 0.f : CrossfadeNext && Rig.draw_hide_blend > 0.f ? Rig.draw_hide_blend : Rig.idle_fade;
+	g_player_hud->CycleMode = {};
+	g_player_hud->CycleMode.Type = EHudCycleMode::KeepBase;
+
+	const CMotionDef* md = nullptr;
+	g_player_hud->anim_play(m_attach_place_idx, M.mid, false, md, 1.f, nullptr);
+	if (m_model->dcast_PKinematicsAnimated() != nullptr)
+	{
+		anim_play(base->m_base_name != base->m_additional_name ? base->m_additional_name : M.name, eNoMix, 1.f, base);
+	}
+
+	g_player_hud->CycleFade = 0.f;
+	g_player_hud->CycleMode = {};
+}
+
+bool attachable_hud_item::RetargetMode(const shared_str& motion, shared_str& reference) const
+{
+	reference = nullptr;
+	if (m_model_combined)
+	{
+		return false;
+	}
+
+	const auto base_name = [this](const char* alias)
+	{
+		for (const player_hud_motion& it : m_hand_motions.m_anims)
+		{
+			if (it.m_alias_name == alias)
+			{
+				return it.m_base_name;
+			}
+		}
+
+		return shared_str();
+	};
+
+	if (!hud_motion_listed(RetargetMotions, motion))
+	{
+		return false;
+	}
+
+	const shared_str& source = hud_retarget_source_idle(base_name(motion.c_str()));
+	if (RetargetReference.size() != 0 && source == RetargetSource)
+	{
+		reference = RetargetReference;
+		return true;
+	}
+
+	const player_hud_motion* own_idle = OwnIdle();
+	const shared_str own = own_idle != nullptr ? own_idle->m_base_name : shared_str();
+	if (source.size() != 0 ? source != own : RetargetReference.size() != 0)
+	{
+		reference = source.size() != 0 ? source : RetargetReference;
+		return true;
+	}
+
+	reference = own.size() != 0 ? own : GripIdleReference;
+	return GripIdleReference.size() != 0;
+}
+
+bool attachable_hud_item::RetargetLayer(const shared_str& alias, MotionID& motion, shared_str& reference) const
+{
+	const auto It = RetargetLayers.find(alias);
+	if (It == RetargetLayers.end() || m_model_combined || g_player_hud->GetModel() == nullptr || hud_motion_listed(RetargetMotions, alias))
+	{
+		return false;
+	}
+
+	const MotionID Layer = g_player_hud->GetModel()->ID_Cycle_Safe(It->second.Motion);
+	if (!Layer.valid())
+	{
+		return false;
+	}
+
+	motion = Layer;
+	reference = It->second.Reference;
+	return true;
+}
+
+void attachable_hud_item::LoadRetargetLayers()
+{
+	RetargetLayers.clear();
+	for (auto It = RetargetMotions.begin(); It != RetargetMotions.end();)
+	{
+		if (!pSettings->section_exist(*It))
+		{
+			++It;
+			continue;
+		}
+
+		const shared_str Reference = pSettings->read_if_exists<str_c>(*It, "retarget_reference", nullptr);
+		for (const CInifile::Item& Line : pSettings->r_section(*It).Data)
+		{
+			if (strstr(Line.first.c_str(), "anm_") == Line.first.c_str() && Line.second.size() != 0)
+			{
+				string128 Motion;
+				RetargetLayers[Line.first] = { _GetItem(Line.second.c_str(), 0, Motion), Reference };
+			}
+		}
+
+		It = RetargetMotions.erase(It);
+	}
+}
+
+const player_hud_motion* attachable_hud_item::OwnIdle() const
+{
+	const player_hud_motion* numbered = nullptr;
+	for (const player_hud_motion& it : m_hand_motions.m_anims)
+	{
+		if (it.m_animations.empty())
+		{
+			continue;
+		}
+
+		if (it.m_alias_name == "anm_idle")
+		{
+			return &it;
+		}
+
+		const char* name = it.m_alias_name.c_str();
+		if (numbered == nullptr && strstr(name, "anm_idle_") == name && isdigit(static_cast<unsigned char>(name[9])))
+		{
+			numbered = &it;
+		}
+	}
+
+	return numbered;
+}
+
+MotionID attachable_hud_item::AliasMotion(const char* alias) const
+{
+	for (const player_hud_motion& it : m_hand_motions.m_anims)
+	{
+		if (it.m_alias_name == alias && !it.m_animations.empty())
+		{
+			return it.m_animations[0].mid;
+		}
+	}
+
+	return MotionID();
+}
+
+bool attachable_hud_item::SprintLayered() const
+{
+	if (m_model_combined || !CCameraRig::Enabled() || !AliasMotion("anm_idle_sprint").valid())
+	{
+		return false;
+	}
+
+	const shared_str alias = "anm_idle_sprint";
+	return hud_motion_listed(RetargetMotions, alias) || hud_motion_listed(AdditiveMotions, alias);
+}
+
+shared_str attachable_hud_item::SprintLayerReference() const
+{
+	shared_str reference;
+	RetargetMode("anm_idle_sprint", reference);
+	if (reference.size() != 0)
+	{
+		return reference;
+	}
+
+	if (AdditiveReference.size() != 0)
+	{
+		return AdditiveReference;
+	}
+
+	if (const player_hud_motion* idle = OwnIdle())
+	{
+		return idle->m_base_name;
+	}
+
+	return reference;
+}
+
+bool attachable_hud_item::AdditiveAlias(const shared_str& alias) const
+{
+	if (strstr(alias.c_str(), "anm_idle_sprint") == alias.c_str() && SprintLayered())
+	{
+		return true;
+	}
+
+	shared_str reference;
+	return RetargetMode(alias, reference) || hud_motion_listed(AdditiveMotions, alias);
 }

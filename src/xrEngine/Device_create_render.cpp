@@ -146,7 +146,6 @@ bool CRenderDevice::InitRenderDevice(ERHI_API_LAYER API)
 				{
 					ImGui::MenuItem("Weapon Manager", nullptr, &States[static_cast<u8>(EditorUI::Game_WeaponManager)]);
 					ImGui::MenuItem("Hud Adjust", nullptr, &States[static_cast<u8>(EditorUI::Game_HudAdjustManager)]);
-					ImGui::MenuItem("Hud Adjust (Legacy)", nullptr, &States[static_cast<u8>(EditorUI::HudAdjust)]);
 					if (pSettings->section_exist("camera_rig") && pSettings->read_if_exists<bool>("camera_rig", "enabled", false))
 					{
 						ImGui::MenuItem("Camera Rig", nullptr, &States[static_cast<u8>(EditorUI::Game_CameraRig)]);

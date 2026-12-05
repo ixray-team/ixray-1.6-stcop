@@ -7,6 +7,7 @@
 #include "../xrEngine/ObjectAnimator.h"
 #include "../../xrUI/ui_base.h"
 #include "CameraRig.h"
+#include "PlayerHudIK.h"
 
 class player_hud;
 class CWatchDevice;
@@ -277,13 +278,11 @@ struct attachable_hud_item final
 	u16								LeftIkBone = BI_NONE;
 	Fmatrix							LeftIkOffset = Fidentity;
 	bool							LeftIkFixed = false;
-	float							LeftHandAttachBlend = 0.f;
-	float							LeftHandIkBlend = 0.25f;
-	float							LeftHandFingerGrip = 1.f;
+	SCameraRigParams					Rig;
 	shared_str						LeftHandAttachTarget;
 	bool							GripArm = false;
-	shared_str						IkMark = HudAttachMarks::Ik;
-	shared_str						FingersMark = HudAttachMarks::Fingers;
+	shared_str						IkMark = PlayerHudIK::HudAttachMarks::Ik;
+	shared_str						FingersMark = PlayerHudIK::HudAttachMarks::Fingers;
 	xr_vector<shared_str>			LeftHandAttachMotions;
 	xr_vector<shared_str>			LeftHandAttachAnimatedArmMotions;
 	Fmatrix							LeftHandAttachRef = Fidentity;
@@ -296,77 +295,17 @@ struct attachable_hud_item final
 	Fmatrix							LeftHandAttachArmRootRef = Fidentity;
 	xr_vector<Fquaternion>			LeftHandAttachPoseRef;
 	xr_vector<Fvector>				LeftHandAttachPosRef;
-	float							AimReloadMotion = 1.f;
-	Fvector							AimReloadOffsetPos = {};
-	Fvector							AimReloadOffsetRot = {};
-	float							AimReloadZoomOut = 0.f;
-	float							AimReloadPoseInertia = 0.15f;
-	float							AimReloadPoseInertiaOut = 0.05f;
-	Fvector							AimReloadPushPos = {};
-	Fvector							CrouchOffsetPos = {};
-	Fvector							CrouchOffsetRot = {};
-	Fvector							WalkOffsetPos = {};
-	Fvector							WalkOffsetRot = {};
-	float							CrouchPoseInertia = 0.25f;
-	float							CrouchPoseInertiaOut = -1.f;
-	float							CrouchPoseDelay = 0.f;
-	float							WalkPoseDelay = 5.f;
-	float							WalkPoseInertia = 0.6f;
-	float							WalkPoseInertiaOut = 0.12f;
-	float							CarryPoseDamping = 0.8f;
-	Fvector							LookSwayPos = {};
-	float							AimSwayScale = 0.2f;
-	float							LookSwayInertia = 0.04f;
-	float							LookSwayDamping = 0.8f;
-	Fvector							LeftSwayLook = {};
-	Fvector							LeftSwayBob = {};
-	Fvector							LeftSwayJump = {};
-	Fvector							RightSwayLook = {};
-	Fvector							RightSwayJump = {};
 	xr_vector<u16>					LeftHandItemBones;
 	xr_vector<u16>					RightHandItemBones;
-	Fvector							LeftBobPos = { 1.f, 1.f, 1.f };
-	Fvector							LeftBobRot = { 1.f, 1.f, 1.f };
-	float							LeftFollowLag = 0.f;
-	float							LeftFollowTurn = 1.f;
-	Fvector							LeftFollowMove = { 1.f, 1.f, 1.f };
-	float							LeftFollowMoveRot = 1.f;
-	Fvector							AimLeftElbowOffset = {};
-	float							HandSwayInertia = 0.08f;
-	float							HandSwayDamping = 0.6f;
-	Fvector							TurnPivotLook = {};
-	float							TurnPivotMax = 6.f;
-	float							TurnPivotInertia = 0.07f;
-	float							TurnPivotDamping = 0.5f;
-	float							AimTurnPivotScale = 0.3f;
-	float							TurnPivotGripLag = 1.f;
-	float							TurnPivotLift = 0.f;
-	float							TurnPivotLiftPos = 0.f;
-	float							TurnPivotLiftMax = 0.01f;
-	float							TurnPivotLiftInertia = 0.08f;
-	float							TurnPivotLiftFall = 1.f;
-	float							TurnTilt = 0.f;
-	float							TurnTiltMax = 8.f;
 	u16								TurnPivotBone = BI_NONE;
-	float							AimBlendInertia = 0.f;
 	float							HudMass = 1.f;
 	bool							IkEnabled = true;
-	float							ShotVariation = 0.f;
-	float							ShotTwist = 0.f;
-	float							AimShotMotion = 1.f;
-	float							IdleFade = 0.f;
-	float							SprintBlendIn = 0.f;
-	float							SprintLeftGripRange = 0.6f;
-	float							SprintLeftCancelReturn = 0.35f;
 	xr_vector<shared_str>			AdditiveMotions;
-	float							AdditiveBlendIn = 0.f;
-	float							AdditiveBlendOut = 0.1f;
 	bool							AdditivePlaying = false;
 	bool							ForceAdditive = false;
 	bool							KeepAdditive = false;
 	bool							AdditiveOverlay = false;
 	shared_str						AdditiveReference;
-	float							SprintPoseInertia = 0.08f;
 	xr_vector<shared_str>			RetargetMotions;
 	shared_str						RetargetReference;
 	shared_str						RetargetSource;
@@ -377,12 +316,10 @@ struct attachable_hud_item final
 	bool							RetargetLayerPlaying = false;
 	MotionID						RetargetMotion;
 	MotionID						RetargetReferenceMotion;
-	float							DrawHideBlend = 0.25f;
 	bool							CrossfadeNext = false;
 	bool							FreshAttach = false;
 	xr_vector<shared_str>			LeftHandFreeMotions;
 	bool							LeftHandFree = false;
-	float							InertiaDamping = 0.55f;
 	Fvector							InertiaVelPos = zero_vel;
 	Fvector							InertiaVelRot = zero_vel;
 	float							LandingRecoverTime = 1000.f;
@@ -420,7 +357,6 @@ struct attachable_hud_item final
 			~attachable_hud_item	();
 	void load						(const shared_str& sect_name);
 	void LoadRigParams				();
-	float* RigField					(const char* key, u32& count);
 	void update						(bool bForce);
 	void update_hud_additional		(Fmatrix& trans);
 	void setup_firedeps				(firedeps& fd);
@@ -438,7 +374,7 @@ struct attachable_hud_item final
 	bool SprintLayered				() const;
 	shared_str SprintLayerReference	() const;
 	bool AdditiveAlias				(const shared_str& alias) const;
-	float SprintLayerBlend			() const { return std::max(IdleFade, 0.1f); }
+	float SprintLayerBlend			() const { return std::max(Rig.idle_fade, 0.1f); }
 	void set_bone_visible			(const shared_str& bone_name, bool bVisibility, bool bSilent=false);
 	void debug_draw_firedeps		();
 	void UpdateInertion				(u32 delta, CActor* actor);
@@ -814,6 +750,8 @@ enum EBoneCallbackParam
 class player_hud
 {
 public: 
+	using SHandsIkFrame = PlayerHudIK::SHandsIkFrame;
+
 					player_hud			(bool invert = false);
 					~player_hud			();
 	void			load				(const shared_str& model_name);
@@ -914,6 +852,7 @@ public:
 private:
 	bool			need_render_hands	();
 	void			update_inertion		(Fmatrix& trans);
+	MotionID		animator_motion		(const shared_str& anim_name, u16 place_idx, u8 anm_idx, float& speed, player_hud_motion*& anm);
 	void			LoadHandsIkChains	(const shared_str& Sect);
 	void			ApplyLayersIk		(const Fmatrix& Trans, const Fmatrix& TransRig, const Fmatrix& TransTurn, const Fvector& TurnShift, const Fmatrix& ScriptLayers, const Fmatrix& MovementLayers, const Fmatrix& CarryPose, CActor* actor, float IkShare);
 	void			update_hands_ik		(const Fmatrix& cam_trans, CActor* actor);
@@ -957,9 +896,9 @@ private:
 	const Fvector&	attach_rot			() const;
 	const Fvector&	attach_pos			() const;
 
-	SHudSprint							Sprint;
-	SHudHandsIk							Ik;
-	SHudAimReload						AimReload;
+	PlayerHudIK::SHudSprint							Sprint;
+	PlayerHudIK::SHudHandsIk							Ik;
+	PlayerHudIK::SHudAimReload						AimReload;
 
 	shared_str							m_sect_name;
 

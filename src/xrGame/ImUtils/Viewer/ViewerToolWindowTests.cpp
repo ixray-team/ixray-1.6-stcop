@@ -27,7 +27,6 @@ namespace ViewerLifecycleDetail
 		{ EditorUI::Game_GraphEditor, "Graph Editor", "Graph Editor##InGame" },
 		{ EditorUI::Game_WeaponManager, "Weapon Manager", "Weapon Manager" },
 		{ EditorUI::Game_HudAdjustManager, "Hud Adjust", "Hud Adjust" },
-		{ EditorUI::HudAdjust, "Legacy Hud Adjust", "HudAdjust" },
 		{ EditorUI::Tools_OMFEditor, "OMF Editor", "OMF Editor##ToolsInGameImGui" },
 		{ EditorUI::Game_WatchDebug, "Watch Debug", "Watch Debug" },
 		{ EditorUI::Game_ActorAnimations, "Actor Animations", "Actor Animations" },

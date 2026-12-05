@@ -3882,7 +3882,7 @@ void CWeapon::OnZoomIn()
 		g_player_hud->UpdateMovementLayers();
 		if (CCameraRig::Enabled())
 		{
-			g_player_hud->TriggerScriptLayersInertia(HudItemData()->AimBlendInertia);
+			g_player_hud->TriggerScriptLayersInertia(HudItemData()->Rig.aim_blend_inertia);
 		}
 		PlayBlendAnm(IsGrenadeMode() ? m_sGLAimBlendParams[0].camera_name : m_sAimBlendParams[0].camera_name,
 			IsGrenadeMode() ? m_sGLAimBlendParams[0].speed_power.x : m_sAimBlendParams[0].speed_power.x,
@@ -3945,7 +3945,7 @@ void CWeapon::OnZoomOut()
 		g_player_hud->UpdateMovementLayers();
 		if (CCameraRig::Enabled())
 		{
-			g_player_hud->TriggerScriptLayersInertia(HudItemData()->AimBlendInertia);
+			g_player_hud->TriggerScriptLayersInertia(HudItemData()->Rig.aim_blend_inertia);
 		}
 		PlayBlendAnm(IsGrenadeMode() ? m_sGLAimBlendParams[2].camera_name : m_sAimBlendParams[2].camera_name,
 			IsGrenadeMode() ? m_sGLAimBlendParams[2].speed_power.x : m_sAimBlendParams[2].speed_power.x,
@@ -4267,7 +4267,7 @@ void CWeapon::UpdateHudAdditonal(Fmatrix& trans)
 	const float aim_reload_pose = g_player_hud != nullptr && g_player_hud->attached_item(0) == hi ? g_player_hud->AimReloadPose() : 0.f;
 	const float aim_reload_push = g_player_hud != nullptr && g_player_hud->attached_item(0) == hi ? g_player_hud->AimReloadPush() : 0.f;
 	const float aim_reload_drop = g_player_hud != nullptr && g_player_hud->attached_item(0) == hi ? g_player_hud->AimReloadDrop() : 0.f;
-	AimReloadFovOut = hi->AimReloadZoomOut * aim_reload_pose;
+	AimReloadFovOut = hi->Rig.aim_reload_zoom_out * aim_reload_pose;
 	AimReloadLensOut = aim_reload_pose;
 
 	const EHudOffsetType idx = GetCurrentHudOffsetIdx();
@@ -4353,11 +4353,11 @@ void CWeapon::UpdateHudAdditonal(Fmatrix& trans)
 
 	if (aim_reload_pose > 0.f || aim_reload_push > 0.f || aim_reload_drop > 0.f)
 	{
-		const Fvector reload_rot = Fvector(hi->AimReloadOffsetRot).mul(PI / 180.f * aim_reload_pose);
+		const Fvector reload_rot = Fvector(hi->Rig.aim_reload_hud_offset_rot).mul(PI / 180.f * aim_reload_pose);
 		Fmatrix reload_offset;
 		reload_offset.setXYZ(reload_rot);
-		const Fvector& reload_pos = hi->AimReloadOffsetPos;
-		reload_offset.translate_over(Fvector().set(reload_pos.x * aim_reload_pose, reload_pos.y * aim_reload_drop, reload_pos.z * aim_reload_pose).mad(hi->AimReloadPushPos, aim_reload_push));
+		const Fvector& reload_pos = hi->Rig.aim_reload_hud_offset_pos;
+		reload_offset.translate_over(Fvector().set(reload_pos.x * aim_reload_pose, reload_pos.y * aim_reload_drop, reload_pos.z * aim_reload_pose).mad(hi->Rig.aim_reload_hud_push_pos, aim_reload_push));
 		Fmatrix hud_axes = hud_rotation;
 		hud_axes.c.set(0.f, 0.f, 0.f);
 		trans.mulB_43(Fmatrix().mul_43(Fmatrix().invert(hud_axes), Fmatrix().mul_43(reload_offset, hud_axes)));

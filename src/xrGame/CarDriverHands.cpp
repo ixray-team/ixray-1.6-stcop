@@ -2,6 +2,7 @@
 #include "CarDriverHands.h"
 #include "Actor.h"
 #include "CameraRig.h"
+#include "PlayerHudIK.h"
 #include "CustomOutfit.h"
 #include "player_hud.h"
 #include "../Include/xrRender/Kinematics.h"
@@ -725,7 +726,7 @@ void CCarDriverHands::ApplyFingerBend()
 		Delta.transform_dir(RotatedOrigin, BoneXform.c);
 		Delta.c.sub(BoneXform.c, RotatedOrigin);
 
-		CCameraRig::TransformBone(Kinematics, Bone, Delta);
+		PlayerHudIK::TransformBone(Kinematics, Bone, Delta);
 	}
 }
 
@@ -959,11 +960,11 @@ void CCarDriverHands::ApplyShoulderWidth()
 	Fmatrix Delta;
 	Delta.identity();
 	Delta.c.set((CenterX - HalfWidth) - LeftRoot.x, 0.f, 0.f);
-	CCameraRig::TransformBone(Kinematics, LeftBone, Delta);
+	PlayerHudIK::TransformBone(Kinematics, LeftBone, Delta);
 
 	Delta.identity();
 	Delta.c.set((CenterX + HalfWidth) - RightRoot.x, 0.f, 0.f);
-	CCameraRig::TransformBone(Kinematics, RightBone, Delta);
+	PlayerHudIK::TransformBone(Kinematics, RightBone, Delta);
 }
 
 void CCarDriverHands::CalibrateHandOffsets(const Fmatrix& WheelNeutralWorld, const Fmatrix& HandsInverse, const char* CarSection)
@@ -1693,10 +1694,10 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 			Shift.identity();
 			Shift.c.set(DesiredShift);
 			const u16 ShiftBone = Clavicle != BI_NONE ? Clavicle : Chain[0];
-			CCameraRig::TransformBone(Kinematics, ShiftBone, Shift);
+			PlayerHudIK::TransformBone(Kinematics, ShiftBone, Shift);
 		}
 
-		CCameraRig::SolveLimb(Kinematics, Chain, Target, 1.f, Elbow, ForearmShare, ForearmTwistAngle);
+		PlayerHudIK::SolveLimb(Kinematics, Chain, Target, 1.f, Elbow, ForearmShare, ForearmTwistAngle);
 	};
 
 	// Outward is the left/right shoulder direction, not the wheel axes: at

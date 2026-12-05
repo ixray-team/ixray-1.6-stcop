@@ -959,7 +959,7 @@ static void OMFEditorMarks(SOMFMotion& motion, float length)
 			ImGui::CloseCurrentPopup();
 		};
 
-		xr_vector<shared_str> names = { HudAttachMarks::Ik, HudAttachMarks::Fingers, "mm_unpend", "Left", "Right" };
+		xr_vector<shared_str> names = { PlayerHudIK::HudAttachMarks::Ik, PlayerHudIK::HudAttachMarks::Fingers, "mm_unpend", "Left", "Right" };
 		if (state.Item != nullptr)
 		{
 			state.Item->UpdateAttachGrip();

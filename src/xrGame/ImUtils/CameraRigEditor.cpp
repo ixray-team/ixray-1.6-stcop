@@ -204,7 +204,7 @@ static xr_map<shared_str, xr_map<shared_str, Fvector>> g_camera_rig_hud_values;
 static float* CameraRigHudField(attachable_hud_item* item, const char* key, u32& count)
 {
 	count = 0;
-	return item != nullptr ? item->RigField(key, count) : nullptr;
+	return item != nullptr ? CCameraRig::Field(item->Rig, key, count) : nullptr;
 }
 
 static attachable_hud_item* CameraRigActiveHudItem(const shared_str& hud_sect)
