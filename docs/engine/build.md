@@ -22,6 +22,10 @@ Default Windows targets (`src/CMakeLists.txt`). Compressor-only builds retain `x
 
 R1/R2 are controlled by `IXRAY_USE_R1` / `IXRAY_USE_R2`. R4, `xrGame`, and `xrPlay` are added when `IXR_TEST_CI` is true; all are skipped in compressor-only builds. `xrRHI` includes D3D9 and D3D11 backends (DXVK Native on Linux). Missing R4 triggers an R2 load attempt; if no renderer loaded, `CEngineAPI::Initialize` falls back to R1. See [rendering.md](rendering.md).
 
+## Linux toolchain
+
+Clang with libc++ 20 or newer (`cmake/clang.cmake` adds `-stdlib=libc++`; libc++ packages from apt.llvm.org work with the distribution Clang). libc++ 18 does not build the engine: it lacks floating-point `std::from_chars` (used in `script_xr_logic.cpp`). Configure with `cmake -B build -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release`. Configure warns when libc++ lacks it (tools such as `xrCompress` still build).
+
 ## Options
 
 Root `CMakeLists.txt`.
