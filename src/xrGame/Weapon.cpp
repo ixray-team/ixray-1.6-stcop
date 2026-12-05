@@ -969,15 +969,14 @@ namespace
 void CWeapon::LoadAdditionalShells(const char* Section)
 {
 	AdditionalShells.clear();
-	for (u32 Index = 0;; ++Index)
+	constexpr xr_string_view Prefix = "additional_shell_mesh_";
+	for (const auto& [MeshKey, ShellSection] : pSettings->r_section(Section).Data)
 	{
-		const shared_str MeshKey = shared_str().printf("additional_shell_mesh_%u", Index);
-		if (!pSettings->line_exist(Section, *MeshKey))
+		if (MeshKey.size() <= Prefix.size() || !xr_string_view(MeshKey.c_str()).starts_with(Prefix))
 		{
-			break;
+			continue;
 		}
 
-		const shared_str ShellSection = pSettings->r_string(Section, *MeshKey);
 		if (!IsValidShellSection(ShellSection))
 		{
 			Msg("! [%s]: %s must refer to a SHELL_S_ section with a visual", Section, MeshKey.c_str());
@@ -992,10 +991,11 @@ void CWeapon::LoadAdditionalShells(const char* Section)
 			continue;
 		}
 
-		const shared_str PointKey = shared_str().printf("additional_shell_point_%u", Index);
-		const shared_str DirectionKey = shared_str().printf("additional_shell_dir_%u", Index);
-		const shared_str SpeedKey = shared_str().printf("additional_shell_ejection_speed_%u", Index);
-		const shared_str DispersionKey = shared_str().printf("additional_shell_ejection_dispersion_angle_%u", Index);
+		const char* Suffix = MeshKey.c_str() + Prefix.size();
+		const shared_str PointKey = shared_str().printf("additional_shell_point_%s", Suffix);
+		const shared_str DirectionKey = shared_str().printf("additional_shell_dir_%s", Suffix);
+		const shared_str SpeedKey = shared_str().printf("additional_shell_ejection_speed_%s", Suffix);
+		const shared_str DispersionKey = shared_str().printf("additional_shell_ejection_dispersion_angle_%s", Suffix);
 		AdditionalShell Shell{
 			PointKey,
 			ShellSection,
