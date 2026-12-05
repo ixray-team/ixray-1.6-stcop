@@ -58,7 +58,6 @@ enum class EditorUI : u8
 	LuaDebug,
 	LuaCodespace,
 	ActorInfos,
-	HudAdjust,
 	LevelInspector,
 	CutsceneAdjust,
 	ScenesViewer,

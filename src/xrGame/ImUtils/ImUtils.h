@@ -735,6 +735,7 @@ void RenderWeaponManagerWindow();
 void RenderSearchManagerWindow();
 void RenderGraphEditorWindow();
 void RenderHUDAdjustManager();
+void RenderCutsceneAdjust();
 void RenderWatchDebugWindow();
 void RenderToolsOMFEditorWindow();
 void RenderCarConfigEditor();

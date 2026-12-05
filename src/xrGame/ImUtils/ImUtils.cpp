@@ -188,6 +188,8 @@ void RegisterImGuiInGame()
 		CollectCars();
 		InitImGuiInGameInputReceiver();
 	}
+
+	GImGUIManager->Windows().Subscribe("CutsceneAdjust", ImGuiPriority::Medium, RenderCutsceneAdjust);
 }
 
 eSelectedType CImGuiGameSearchManager::convertCLSIDToType(CLASS_ID id) {
