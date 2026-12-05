@@ -371,7 +371,7 @@ CCar::CCar()
 	b_nitro_engage = false;
 	m_nitro_engage_time = 0.f;
 	m_whine_speed = 50.f;
-	m_whine_reverse = true;
+	m_whine_reverse_speed = 50.f;
 	m_whine_sound_scale = 0.f;
 	m_whine_exterior_volume = 0.9f;
 	m_pop = false;

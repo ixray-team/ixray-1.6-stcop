@@ -97,11 +97,36 @@ void CCar::SCarSound::Init()
 		//else
 		//	relative_engine_exhaust_pos.set(ini->r_fvector3("car_sound", "relative_pos"));
 
-		if (!snd_transmission._p && ini->line_exist("car_sound", "transmission_switch"))
+		if (snd_transmission.empty() && ini->line_exist("car_sound", "transmission_switch"))
 		{
-			snd_transmission.create(ini->r_string("car_sound", "transmission_switch"), st_Effect, sg_SourceType);
-			// Not muffled in the cabin
-			snd_transmission.set_ignore_bus_shaders(true);
+			// Accept either one path or a comma-separated list of variants.
+			// Later entries may omit the folder, e.g. "car\gear1, gear2":
+			// they inherit the folder of the first entry.
+			const xr_vector<xr_string> Names = xr_string(ini->r_string("car_sound", "transmission_switch")).Split(',');
+			snd_transmission.reserve(Names.size());
+			xr_string Folder;
+			for (const xr_string& RawName : Names)
+			{
+				xr_string Name = RawName.Trim();
+				if (Name.empty())
+					continue;
+
+				const size_t Separator = Name.find_last_of("\\/");
+				if (Folder.empty())
+				{
+					if (Separator != xr_string::npos)
+						Folder = Name.substr(0, Separator + 1);
+				}
+				else if (Separator == xr_string::npos)
+				{
+					Name.insert(0, Folder.c_str());
+				}
+
+				ref_sound& Sound = snd_transmission.emplace_back();
+				Sound.create(Name.c_str(), st_Effect, sg_SourceType);
+				// Not muffled in the cabin
+				Sound.set_ignore_bus_shaders(true);
+			}
 		}
 
 		if (!snd_gas._p && ini->line_exist("car_sound", "gas_sound"))
@@ -170,6 +195,12 @@ void CCar::SCarSound::Init()
 		{
 			snd_whine.create(ini->r_string("car_sound", "whine_sound"), st_Effect, sg_SourceType);
 			snd_whine.set_ignore_bus_shaders(true);
+		}
+
+		if (!snd_whine_reverse._p && ini->line_exist("car_sound", "whine_reverse_sound"))
+		{
+			snd_whine_reverse.create(ini->r_string("car_sound", "whine_reverse_sound"), st_Effect, sg_SourceType);
+			snd_whine_reverse.set_ignore_bus_shaders(true);
 		}
 
 		if (!snd_horn._p && ini->line_exist("car_sound", "horn_sound"))
@@ -702,7 +733,8 @@ void CCar::SCarSound::UpdateDrive()
 		//nitro
 
 		SetEngineSoundPosition(snd_valve);
-		SetSoundPosition(snd_transmission);
+		for (ref_sound& Sound : snd_transmission)
+			SetSoundPosition(Sound);
 		SetSoundPosition(snd_nitro_start);
 		SetSoundPosition(snd_nitro_stop);
 		SetSoundPosition(snd_pop);
@@ -763,7 +795,9 @@ void CCar::SCarSound::Destroy()
 	SwitchOff();
 	snd_engine.destroy	();
 	//snd_engine_exhaust.destroy();
-	snd_transmission.destroy();
+	for (ref_sound& Sound : snd_transmission)
+		Sound.destroy();
+	snd_transmission.clear();
 	snd_engine_stop.destroy();
 	snd_engine_start.destroy();
 	snd_gas.destroy();
@@ -783,6 +817,7 @@ void CCar::SCarSound::Destroy()
 	snd_nitro_stop.destroy();
 	snd_pop.destroy();
 	snd_whine.destroy();
+	snd_whine_reverse.destroy();
 	snd_horn.destroy();
 	snd_fire.destroy();
 }
@@ -871,17 +906,32 @@ void CCar::SCarSound::Drive()
 void CCar::SCarSound::TransmissionSwitch()
 {
 	VERIFY(!physics_world()->Processing());
-	if(snd_transmission._p && pcar->Owner())
+	if (snd_transmission.empty() || pcar->Owner() == nullptr)
 	{
-		//snd_transmission.set_volume(volume);
-		if (!snd_transmission.is_playing())
-		{
-			// Gearbox sounds are not attenuated by the car interior volume.
-			snd_transmission.play(pcar, sm_NoCarFactor | sm_NoOCC);
-			snd_transmission.set_frequency(Random.randF(0.93f, 1.07f));
-		}
-		SetSoundPosition(snd_transmission);
+		return;
 	}
+
+	// Pick a random variant, preferring one that is not still playing so a
+	// fast gear change starts a fresh sample instead of restarting the old one.
+	size_t Index = size_t(Random.randI(snd_transmission.size()));
+	for (size_t Offset = 0; Offset < snd_transmission.size(); ++Offset)
+	{
+		const size_t Candidate = (Index + Offset) % snd_transmission.size();
+		if (snd_transmission[Candidate]._p && !snd_transmission[Candidate].is_playing())
+		{
+			Index = Candidate;
+			break;
+		}
+	}
+
+	ref_sound& Sound = snd_transmission[Index];
+	if (Sound._p && !Sound.is_playing())
+	{
+		// Gearbox sounds are not attenuated by the car interior volume.
+		Sound.play(pcar, sm_NoCarFactor | sm_NoOCC);
+		Sound.set_frequency(Random.randF(0.93f, 1.07f));
+	}
+	SetSoundPosition(Sound);
 }
 
 void CCar::SCarSound::Valve()
@@ -1004,13 +1054,30 @@ void CCar::SCarSound::PopSound()
 void CCar::SCarSound::Whine()
 {
 	VERIFY(!physics_world()->Processing());
-	if (!snd_whine._p)
+	if (!snd_whine._p && !snd_whine_reverse._p)
 		return;
 
-	if (pcar->m_driving_wheels.empty() || pcar->m_whine_speed <= EPS)
+	// whine_sound alone covers both directions. whine_reverse_sound alone is
+	// reverse only. With both, forward uses whine_sound and reverse uses
+	// whine_reverse_sound. Each sound scales its frequency with its own speed.
+	const bool ReverseGear = pcar->CurrentTransmission() == 0;
+	const bool UseReverse = ReverseGear && snd_whine_reverse._p;
+	ref_sound& Sound = UseReverse ? snd_whine_reverse : snd_whine;
+	ref_sound& Other = UseReverse ? snd_whine : snd_whine_reverse;
+
+	// Only one direction is audible at a time.
+	if (Other._p && Other.is_playing())
+		Other.stop_deffered(CarDeferredStopFade);
+
+	if (!Sound._p)
+		return;
+
+	const float Speed = UseReverse ? pcar->m_whine_reverse_speed : pcar->m_whine_speed;
+
+	if (pcar->m_driving_wheels.empty() || Speed <= EPS)
 	{
-		if (snd_whine.is_playing())
-			snd_whine.stop_deffered(CarDeferredStopFade);
+		if (Sound.is_playing())
+			Sound.stop_deffered(CarDeferredStopFade);
 		return;
 	}
 
@@ -1021,13 +1088,13 @@ void CCar::SCarSound::Whine()
 	if (!std::isfinite(avg_speed))
 	{
 		pcar->m_whine_sound_scale = 0.f;
-		if (snd_whine.is_playing())
-			snd_whine.stop_deffered(CarDeferredStopFade);
+		if (Sound.is_playing())
+			Sound.stop_deffered(CarDeferredStopFade);
 		return;
 	}
 
 	avg_speed = std::max(avg_speed - 1.f, 0.f);
-	avg_speed = 2.f * sqrtf(((avg_speed * 3.6f) / float(pcar->m_driving_wheels.size())) / pcar->m_whine_speed);
+	avg_speed = 2.f * sqrtf(((avg_speed * 3.6f) / float(pcar->m_driving_wheels.size())) / Speed);
 	if (!std::isfinite(avg_speed))
 		avg_speed = 0.f;
 	clamp(avg_speed, 0.f, 2.f);
@@ -1046,12 +1113,12 @@ void CCar::SCarSound::Whine()
 	if (pcar->IsTransmissionSwitching() && pcar->e_state_drive == drive)
 		vol *= pcar->m_transmission_switch_volume;
 
-	if ((avg_speed > 0.2f || pcar->GetSpeedKmH() > 1.f) && ((pcar->CurrentTransmission() == 0 && pcar->m_whine_reverse) || !pcar->m_whine_reverse))
+	if (avg_speed > 0.2f || pcar->GetSpeedKmH() > 1.f)
 	{
-		if (!snd_whine.is_playing())
-			snd_whine.play(pcar, sm_Looped | sm_NoCarFactor | sm_NoOCC);
+		if (!Sound.is_playing())
+			Sound.play(pcar, sm_Looped | sm_NoCarFactor | sm_NoOCC);
 
-		if (snd_whine.is_playing())
+		if (Sound.is_playing())
 		{
 			if (pcar->active_camera == nullptr || pcar->active_camera->tag != EctFirstCam || !pcar->Owner())
 				vol *= pcar->m_whine_exterior_volume;
@@ -1062,7 +1129,7 @@ void CCar::SCarSound::Whine()
 
 			if (vol <= EPS)
 			{
-				snd_whine.stop_deffered(CarDeferredStopFade);
+				Sound.stop_deffered(CarDeferredStopFade);
 				return;
 			}
 
@@ -1071,14 +1138,14 @@ void CCar::SCarSound::Whine()
 				Frequency = 0.01f;
 			clamp(Frequency, 0.01f, 8.f);
 
-			snd_whine.set_volume(vol * volume);
-			snd_whine.set_frequency(Frequency);
-			SetSoundPosition(snd_whine);
+			Sound.set_volume(vol * volume);
+			Sound.set_frequency(Frequency);
+			SetSoundPosition(Sound);
 		}
 	}
-	else if (snd_whine.is_playing())
+	else if (Sound.is_playing())
 	{
-		snd_whine.stop_deffered(CarDeferredStopFade);
+		Sound.stop_deffered(CarDeferredStopFade);
 	}
 }
 
@@ -1360,8 +1427,8 @@ void CCar::LoadSoundDefinitions(CInifile* ini)
 	m_engine_heavy_rpm = ini->read_if_exists<float>("car_sound", "engine_heavy_rpm", m_engine_heavy_rpm);
 	m_engine_heavy_switch = ini->read_if_exists<float>("car_sound", "engine_heavy_switch", m_engine_heavy_switch);
 	m_whine_speed = ini->read_if_exists<float>("car_sound", "whine_speed", m_whine_speed);
+	m_whine_reverse_speed = ini->read_if_exists<float>("car_sound", "whine_reverse_speed", m_whine_speed);
 	m_whine_exterior_volume = ini->read_if_exists<float>("car_sound", "whine_exterior_volume", m_whine_exterior_volume);
-	m_whine_reverse = ini->read_if_exists<bool>("car_sound", "whine_reverse", m_whine_reverse);
 
 	auto ClampFinite = [](float& Value, float Low, float High, float Fallback)
 	{
@@ -1397,6 +1464,7 @@ void CCar::LoadSoundDefinitions(CInifile* ini)
 	ClampFinite(m_engine_heavy_rpm, -100.f, 100.f, 0.2f);
 	ClampFinite(m_engine_heavy_switch, -100.f, 100.f, 0.f);
 	ClampFinite(m_whine_speed, 0.01f, 1000.f, 50.f);
+	ClampFinite(m_whine_reverse_speed, 0.01f, 1000.f, m_whine_speed);
 	ClampFinite(m_whine_exterior_volume, 0.f, 1.f, 1.f);
 }
 
