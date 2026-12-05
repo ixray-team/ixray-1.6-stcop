@@ -457,7 +457,7 @@ void	CCar::cam_Update			(float dt, float fov)
 
 	XFORM().transform_tiny(P, m_camera_position[active_camera->tag]);
 
-	const bool ThirdPersonCamera = active_camera->tag != EctFirstCam;
+	const bool ThirdPersonCamera = active_camera->tag != EctFirstCam && active_camera->tag != EctFiveCam;
 	if (ThirdPersonCamera)
 	{
 		// On the turret every third-person camera orbits the gunner instead of
@@ -660,8 +660,39 @@ void	CCar::cam_Update			(float dt, float fov)
 
 void CCar::OnCameraChange(int type)
 {
+	// The fixed tracking camera is a development-only view. In Release fall
+	// back to the fourth camera even if a save or script asks for it.
+	if constexpr (!FifthCameraEnabled)
+	{
+		if (type == EctFiveCam)
+		{
+			type = EctFourthCam;
+		}
+	}
+
 	if (Owner())
 	{
+		if constexpr (FifthCameraEnabled)
+		{
+			if (type == EctFiveCam)
+			{
+				// Start the fixed tracking camera at the pose the fourth camera had
+				// when the player switched, then keep that world point.
+				Fvector FifthPos = camera[EctFourthCam]->Position();
+				if (FifthPos.square_magnitude() < EPS_L * EPS_L)
+				{
+					// Loaded straight into this view: the orbit camera has no world
+					// pose yet, so start from its configured local position.
+					XFORM().transform_tiny(FifthPos, m_camera_position[EctFourthCam]);
+				}
+				camera[EctFiveCam]->Set(FifthPos, camera[EctFourthCam]->Direction(), camera[EctFourthCam]->Up());
+				camera[EctFiveCam]->f_fov = camera[EctFourthCam]->f_fov;
+				camera[EctFiveCam]->yaw = camera[EctFourthCam]->yaw;
+				camera[EctFiveCam]->pitch = camera[EctFourthCam]->pitch;
+				camera[EctFiveCam]->roll = camera[EctFourthCam]->roll;
+			}
+		}
+
 		m_dwAttachTime = Device.dwTimeGlobal;
 
 		ApplyDriverModelVisibility(type == EctFirstCam);
@@ -679,11 +710,21 @@ void CCar::OnCameraChange(int type)
 		// Level().Cameras().ApplyDevice(Device.fViewportNear);
 	}
 
+	if (active_camera && active_camera->tag == EctFiveCam && type == EctFourthCam)
+	{
+		active_camera = camera[type];
+		return;
+	}
+
 	if (!active_camera || active_camera->tag != type)
 	{
 		active_camera = camera[type];
 
 		if (EctFirstCam == type)
+		{
+			return;
+		}
+		if (EctFiveCam == type)
 		{
 			return;
 		}

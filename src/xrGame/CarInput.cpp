@@ -83,22 +83,47 @@ void	CCar::OnMouseMove(int dx, int dy)
 				m_pPhysicsShell->Enable();
 		}
 	}
+	Fvector cur_pos, right, left;
+	cur_pos.set(0, 0, 0);
+	Fvector dest_pos;
+	dest_pos = Fvector(bind_center);
+	XFORM().transform_tiny(dest_pos);
+	float free_camera_speed = dest_pos.distance_to(active_camera->vPosition) / 10;
+	clamp(free_camera_speed, 3.f, 15.f);
 	CCameraBase* C	= active_camera;
 	float scale		= (C->f_fov/g_fov)*psMouseSens * psMouseSensScale/50.f;
 	if (dx){
 		float d		= float(dx)*scale;
-		C->Move		((d<0)?kLEFT:kRIGHT, _abs(d));
+		if (active_camera->tag == EctFiveCam)
+			cur_pos.mad(active_camera->Right(), -d * free_camera_speed);
+		else
+			C->Move		((d<0)?kLEFT:kRIGHT, _abs(d));
 	}
 	if (dy){
 		float d		= ((psMouseInvert)?-1:1)*float(dy)*scale*3.f/4.f;
-		C->Move		((d>0)?kUP:kDOWN, _abs(d));
+		if (active_camera->tag == EctFiveCam)
+			cur_pos.mad(active_camera->Up(), d * free_camera_speed);
+		else
+			C->Move		((d>0)?kUP:kDOWN, _abs(d));
+	}
+	if (active_camera->tag == EctFiveCam)
+	{
+		Fvector mov_pos = cur_pos.mul(free_camera_speed);
+		active_camera->vPosition.add(mov_pos);
 	}
 }
 
-void CCar::ZoomCamera(int cmd)
+void CCar::ZoomCamera(int cmd, float free_step)
 {
 	if (active_camera->tag == EctFirstCam)
 	{
+		return;
+	}
+
+	if (active_camera->tag == EctFiveCam)
+	{
+		const float direction = cmd == kCAM_ZOOM_IN ? 1.f : -1.f;
+		active_camera->vPosition.mad(active_camera->vDirection, direction * free_step);
 		return;
 	}
 
@@ -116,7 +141,7 @@ void CCar::OnMouseWheel(int direction)
 	const int cmd = direction > 0 ? kCAM_ZOOM_IN : kCAM_ZOOM_OUT;
 	for (int i = 0; i < 10; ++i)
 	{
-		ZoomCamera(cmd);
+		ZoomCamera(cmd, 0.1f);
 	}
 }
 #include"../xrEngine/xr_input.h"
@@ -131,6 +156,8 @@ void CCar::OnKeyboardPress(int cmd)
 		{
 			if (active_camera->tag == EctThridCam)
 				OnCameraChange(EctFourthCam);
+			else if (FifthCameraEnabled && active_camera->tag == EctFourthCam)
+				OnCameraChange(EctFiveCam);
 			else
 				OnCameraChange(EctThridCam);
 		}break;
@@ -335,6 +362,9 @@ void	CCar::OnKeyboardHold(int cmd)
 	float boost_brake = GetSpeedKmH() * 0.01f;
 	float brake = 0.f;
 
+	Fvector cur_pos, right, left;
+	cur_pos.set(0, 0, 0);
+	float free_camera_speed = 7.f;
 	switch (CarInputAction(cmd))
 	{
 		case kBOOST: b_nitro_engage = true; break;
@@ -344,17 +374,56 @@ void	CCar::OnKeyboardHold(int cmd)
 		case kL_STRAFE:	if (!SteerInputConflict && OwnerActor() && b_engine_on && SteerBoostAllowed && (m_steer_speed_boost || m_steer_spin_boost)) { steer_boost = boost_speed * boost_left * -(Device.fTimeDelta); m_steer_boost = steer_boost; } break;
 		case kDROP: m_car_sound->Horn(true); break;
 		case kCAM_ZOOM_IN:
-			ZoomCamera(kCAM_ZOOM_IN);
+			ZoomCamera(kCAM_ZOOM_IN, 2.f * Device.fTimeDelta);
 			break;
 		case kCAM_ZOOM_OUT:
-			ZoomCamera(kCAM_ZOOM_OUT);
+			ZoomCamera(kCAM_ZOOM_OUT, 2.f * Device.fTimeDelta);
 			break;
 		case kUP:
+		{
+			if (active_camera->tag == EctFiveCam)
+			{
+				cur_pos.mad(active_camera->vDirection, free_camera_speed / 2.0f);
+				break;
+			}
+		}
+		[[fallthrough]];
 		case kDOWN:
+		{
+			if (active_camera->tag == EctFiveCam)
+			{
+				cur_pos.mad(active_camera->vDirection, -free_camera_speed / 2.0f);
+				break;
+			}
+		}
+		[[fallthrough]];
 		case kLEFT:
+		{
+			if (active_camera->tag == EctFiveCam)
+			{
+				left.set(Fvector(active_camera->Right()));
+				cur_pos.mad(left, -free_camera_speed / 2.0f);
+				break;
+			}
+		}
+		[[fallthrough]];
 		case kRIGHT:
-			active_camera->Move(cmd);
-			break;
+		{
+			if (active_camera->tag == EctFiveCam)
+			{
+				right.set(active_camera->Right());
+				cur_pos.mad(right, free_camera_speed / 2.0f);
+				break;
+			}
+			else
+				active_camera->Move(cmd);
+		}break;
+	}
+
+	if (active_camera->tag == EctFiveCam)
+	{
+		Fvector mov_pos = cur_pos.mul(free_camera_speed * Device.fTimeDelta);
+		active_camera->vPosition.add(mov_pos);
 	}
 
 	if (m_pPhysicsShell && m_pPhysicsShell->isActive())

@@ -176,6 +176,17 @@ CCar::CCar()
 	camera[EctFourthCam]->tag = EctFourthCam;
 	camera[EctFourthCam]->Load("car_free_cam");
 
+	// The fifth camera holds a fixed world point and only turns to follow the
+	// car, so it needs a direction-only camera instead of the orbit look one.
+	// It is a development camera and is not created in Release/Shipping.
+	camera[EctFiveCam] = nullptr;
+	if constexpr (FifthCameraEnabled)
+	{
+		camera[EctFiveCam] = new CCameraFirstEye(this);
+		camera[EctFiveCam]->tag = EctFiveCam;
+		camera[EctFiveCam]->Load("car_free_cam");
+	}
+
 	OnCameraChange(EctFirstCam);
 
 	m_repairing		=false;
@@ -573,7 +584,7 @@ void CCar::load(IReader& input_packet)
 
 		if (CameraView < EctMaxCam)
 		{
-			saved_camera = ECarCamType(CameraView);
+			saved_camera = NormalizeCameraView(ECarCamType(CameraView));
 			m_pending_camera_view = true;
 		}
 
@@ -639,7 +650,7 @@ void CCar::Serialize(ISaveObject& Object)
 			if (!Object.IsSave())
 			{
 				if (CameraView < EctMaxCam)
-					saved_camera = ECarCamType(CameraView);
+					saved_camera = NormalizeCameraView(ECarCamType(CameraView));
 				m_pending_turret_index = ActiveTurretIndex;
 				m_pending_camera_view = true;
 			}
@@ -2384,8 +2395,31 @@ void CCar::UpdateEx			(float fov)
 			CWPB->SetParam(CCarTurret::eWpnDesiredPos, target_position);
 		}
 	}
-	if(OwnerActor() && OwnerActor()->IsMyCamera())
-		cam_Update(Device.fTimeDelta, fov);
+	if (OwnerActor() && OwnerActor()->IsMyCamera())
+	{
+		if (active_camera->tag == EctFiveCam)
+		{
+			// Keep the world position and only aim at the car centre. This turns
+			// the fifth camera into a fixed tracking point; running the orbit
+			// camera update would move it with the car instead.
+			Fvector DestPos;
+			XFORM().transform_tiny(DestPos, bind_center);
+
+			Fvector DestDir;
+			DestDir.sub(DestPos, active_camera->Position());
+			safe_normalize(DestDir);
+
+			active_camera->vDirection.set(DestDir);
+			active_camera->vNormal.set(0.f, 1.f, 0.f);
+
+			Level().Cameras().UpdateFromCamera(active_camera);
+			Level().Cameras().ApplyDevice(Device.fViewportNear);
+		}
+		else
+		{
+			cam_Update(Device.fTimeDelta, fov);
+		}
+	}
 }
 
 CCameraBase* CCar::Camera()

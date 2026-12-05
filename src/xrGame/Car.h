@@ -301,9 +301,26 @@ public:
 		EctSecondCam,
 		EctThridCam,
 		EctFourthCam,
+		EctFiveCam,
 		EctMaxCam
 	};
 	ECarCamType saved_camera;
+
+	// The fixed tracking point is a development camera: it stays available in
+	// Debug and RelWithDebInfo, but not in Release/Shipping builds.
+#ifndef MASTER_GOLD
+	static constexpr bool FifthCameraEnabled = true;
+#else
+	static constexpr bool FifthCameraEnabled = false;
+#endif
+
+	// Map a persisted camera view to one that exists in this build. Old saves
+	// can still store the development camera, which Release must not select.
+	static ECarCamType NormalizeCameraView(ECarCamType View)
+	{
+		return (FifthCameraEnabled || View != EctFiveCam) ? View : EctFourthCam;
+	}
+
 	bool rsp,lsp,fwp,bkp,brp,fwpbkp;
 	Fmatrix m_root_transform;
 	Fvector m_exit_position;
@@ -1593,7 +1610,7 @@ public:
 	float					GetAVelocityM				() { return Fvector(GetAVelocity()).magnitude(); }
 	float					GetSpeedKmH					()	{ return GetVelocityM() * 3.6f; }
 	void					cam_Update					(float dt, float fov);
-	void					ZoomCamera					(int cmd);
+	void					ZoomCamera					(int cmd, float free_step);
 	void					detach_Actor				();
 	void					RecalculateExitPosition		();
 	bool					IsSprintHeld				() const;
