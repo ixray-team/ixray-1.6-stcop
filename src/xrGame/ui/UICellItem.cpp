@@ -970,13 +970,17 @@ bool CUIDragItem::OnMouseAction(float x, float y, EUIMessages mouse_action)
 	return false;
 }
 
+extern xrCriticalSection ui_lock;
+
 void CUIDragItem::OnRender()
 {
+	xrCriticalSectionGuard Guard(&ui_lock);
 	Draw			();
 }
 
 void CUIDragItem::OnFrame()
 {
+	xrCriticalSectionGuard Guard(&ui_lock);
 	Update			();
 }
 
