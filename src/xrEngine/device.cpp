@@ -174,8 +174,10 @@ void CRenderDevice::on_idle		()
 	Platform::SetThreadName("X-Ray Primary Thread");
 
 	Device.BeginRender();
-	const bool Minimized = SDL_GetWindowFlags(g_AppInfo.Window) & SDL_WINDOW_MINIMIZED;
-	const bool Focus = !s_StartupActive && (psDeviceFlags.test(rsFullscreen) || (!Minimized && !IsMainMenuActive && !GImGUIManager->IsCapturingInputs()));
+	const SDL_WindowFlags WindowFlags = SDL_GetWindowFlags(g_AppInfo.Window);
+	const bool Minimized = WindowFlags & SDL_WINDOW_MINIMIZED;
+	const bool HasInputFocus = WindowFlags & SDL_WINDOW_INPUT_FOCUS;
+	const bool Focus = HasInputFocus && !s_StartupActive && (psDeviceFlags.test(rsFullscreen) || (!Minimized && !IsMainMenuActive && !GImGUIManager->IsCapturingInputs()));
 
 	SDL_SetWindowMouseGrab(g_AppInfo.Window, !g_dedicated_server && !Autotest::Active() && Focus);
 	SDL_SetWindowRelativeMouseMode(g_AppInfo.Window, !g_dedicated_server && !Autotest::Active() && Focus);
