@@ -45,7 +45,8 @@ Root `CMakeLists.txt`.
 | `IXRAY_UNIT_TEST` | OFF | In-engine unit, UI, lifecycle and simulation stress drivers in Debug/RelWithDebInfo |
 | `IXRAY_MP` | OFF | `xrRender_DS0`; `xrServer`, `xrServerCLI`, `xrGameSpy` also require `IXR_TEST_CI` |
 | `IXRAY_MP_SQL` | OFF | FreeMP SQL |
-| `IXRAY_ASAN` | OFF | full rebuild required |
+| `IXRAY_ASAN` | OFF | Full rebuild required. Clang on Linux: engine code in `src/` only, with the shared runtime, which is copied to `runtime-libs/` |
+| `IXRAY_UBSAN` | OFF | Clang on Linux: `-fsanitize=undefined` (without `vptr`, `function`, `alignment`) for engine code in `src/`, reports and keeps running; may be combined with `IXRAY_ASAN`. The runtime is copied to `runtime-libs/`. Full rebuild required |
 | `IXRAY_USE_MIMALLOC` | ON | mimalloc 3.5.3 engine heap; automatically bypassed with `IXRAY_ASAN=ON`. Set OFF for CRT comparison |
 | `IXRAY_LDEBUG` | OFF | `LUABIND_DEBUG_SCRIPTS`; affects MSVC Debug exception flags |
 | `IXRAY_UNITYBUILD` | ON | `xrGame` unity batches. `IXRAY_BUILD_BATCH_SIZE` default 32 |
