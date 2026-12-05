@@ -1,5 +1,8 @@
 #pragma once
 
+#include <pwd.h>
+#include <unistd.h>
+
 using errno_t = int;
 
 #define _MAX_PATH PATH_MAX + 1
@@ -211,15 +214,27 @@ namespace Platform
         }
         return {};
     }
-	
-    IC std::string GetUsrName() 
+
+    IC std::string GetUsrName()
     {
         char UserName[LOGIN_NAME_MAX];
-        if (getlogin_r(UserName, sizeof(UserName)) == 0) 
+        if (getlogin_r(UserName, sizeof(UserName)) == 0 && UserName[0])
         {
             return std::string(UserName);
         }
-        return {};
+        for (const char* Var : {"LOGNAME", "USER"})
+        {
+            const char* Value = getenv(Var);
+            if (Value && Value[0])
+            {
+                return std::string(Value);
+            }
+        }
+        if (const passwd* Entry = getpwuid(geteuid()); Entry && Entry->pw_name && Entry->pw_name[0])
+        {
+            return std::string(Entry->pw_name);
+        }
+        return "player";
     }
 
     IC std::string GetCompName() 
