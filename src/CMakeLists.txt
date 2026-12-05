@@ -23,6 +23,13 @@ if(IXRAY_ASAN AND CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT WIN32)
     add_link_options(-fsanitize=address -shared-libsan)
 endif()
 
+# Uninitialized locals filled with 0xAA bytes instead of whatever the stack held: a read of an
+# uninitialized variable gives the same visible garbage on every run (MSVC and clang leave different
+# stack contents, so such bugs may show only in one of the builds). Engine code only, like the sanitizers.
+if(IXRAY_INIT_PATTERN AND CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT WIN32)
+    add_compile_options(-ftrivial-auto-var-init=pattern)
+endif()
+
 # Engine libraries
 add_subdirectory("xrCore")
 
