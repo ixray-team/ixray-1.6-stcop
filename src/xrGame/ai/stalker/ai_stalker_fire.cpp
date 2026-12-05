@@ -73,47 +73,64 @@ static float const min_throw_distance		= 10.f;
 
 float CAI_Stalker::GetWeaponAccuracy() const
 {
-	float base = PI/180.f;
+	float base = PI / 180.0f;
 
 	if (OnClient())
 	{
 		return base * StalkerDesc().DispStandStand;
 	}
-	
-	//влияние ранга на меткость
-	base				*= m_fRankDisperison;
+
+	// влияние ранга на меткость
+	base *= m_fRankDisperison;
 
 	if (!movement().path_completed())
 	{
 		if (movement().movement_type() == eMovementTypeWalk)
 		{
 			if (movement().body_state() == eBodyStateStand)
-				return		(base * StalkerDesc().DispWalkStand);
+			{
+				return (base * StalkerDesc().DispWalkStand);
+			}
 			else
-				return		(base * StalkerDesc().DispWalkCrouch);
+			{
+				return (base * StalkerDesc().DispWalkCrouch);
+			}
 		}
 		else
 		{
 			if (movement().movement_type() == eMovementTypeRun)
 			{
 				if (movement().body_state() == eBodyStateStand)
-					return	(base * StalkerDesc().DispRunStand);
+				{
+					return (base * StalkerDesc().DispRunStand);
+				}
 				else
-					return	(base * StalkerDesc().DispRunCrouch);
+				{
+					return (base * StalkerDesc().DispRunCrouch);
+				}
 			}
 		}
 	}
-	
+
 	if (movement().body_state() == eBodyStateStand)
-		if (zoom_state())
-			return			(base*StalkerDesc().DispStandStand);
+	{
+		if (!zoom_state())
+		{
+			return (base * StalkerDesc().DispStandStand);
+		}
 		else
-			return			(base*StalkerDesc().DispStandStandZoom);
+		{
+			return (base * StalkerDesc().DispStandStandZoom);
+		}
+	}
+	else if (!zoom_state())
+	{
+		return (base * StalkerDesc().DispStandCrouch);
+	}
 	else
-		if (zoom_state())
-			return			(base*StalkerDesc().DispStandCrouch);
-		else
-			return			(base*StalkerDesc().DispStandCrouchZoom);
+	{
+		return (base * StalkerDesc().DispStandCrouchZoom);
+	}
 }
 
 void CAI_Stalker::g_fireParams(const CHudItem* pHudItem, Fvector& P, Fvector& D)
