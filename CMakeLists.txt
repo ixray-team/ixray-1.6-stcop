@@ -86,6 +86,16 @@ set(IXRAY_SDK_LIB ${CMAKE_CURRENT_SOURCE_DIR}/sdk/libraries/${CMAKE_VS_PLATFORM_
 set(IXRAY_SDK_BIN ${CMAKE_CURRENT_SOURCE_DIR}/sdk/binaries/${CMAKE_VS_PLATFORM_NAME}/)
 set(IXRAY_SDK_INC ${CMAKE_CURRENT_SOURCE_DIR}/sdk/include/)
 
+# Linux: binaries look for each other and for runtime-libs/ next to themselves, so
+# bin/<Config>/ runs without LD_LIBRARY_PATH (libraries are copied by cmake/linux_runtime.cmake)
+if (LINUX)
+	set(CMAKE_BUILD_WITH_INSTALL_RPATH ON)
+	set(CMAKE_INSTALL_RPATH "$ORIGIN:$ORIGIN/runtime-libs")
+	# DT_RPATH, not DT_RUNPATH: it also applies to dependencies of the copied libraries
+	# (libdxvk_d3d11.so.0 needs libdxvk_dxgi.so.0 and has no search path of its own)
+	add_link_options("LINKER:--disable-new-dtags")
+endif()
+
 if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
 	set(IXRAY_OUTPUT ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
 else()
@@ -123,6 +133,11 @@ endif()
 
 # Utils
 add_subdirectory("src/utils")
+
+# Linux runtime libraries next to the engine
+if (LINUX)
+	include("cmake/linux_runtime.cmake")
+endif()
 
 # Editors
 add_subdirectory("src/Editors")
