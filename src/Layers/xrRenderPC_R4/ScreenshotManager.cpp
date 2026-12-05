@@ -100,6 +100,20 @@ bool ScreenshotManager::SaveScreenshot(IRender_interface::ScreenshotMode Mode, c
 			}
 		}
 
+#ifdef IXR_LINUX
+		{
+			const Image* SmallImg = Small.GetImage(0, 0, 0);
+			for (size_t Y = 0; Y < SmallImg->height; ++Y)
+			{
+				u8* Row = SmallImg->pixels + Y * SmallImg->rowPitch;
+				for (size_t X = 0; X < SmallImg->width; ++X)
+				{
+					std::swap(Row[X * 4 + 0], Row[X * 4 + 2]);
+				}
+			}
+		}
+#endif
+
 		// The load menu reads this file as DDS, so write DDS on every platform.
 		// The old non-Windows path wrote PNG into a file named *.dds, and the
 		// menu crashed parsing it.
