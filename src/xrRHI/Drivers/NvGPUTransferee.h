@@ -6,7 +6,7 @@
 extern "C"
 {
 #define NVAPI_INTERFACE
-#include <nvapi\nvapi.h>
+#include <nvapi/nvapi.h>
 }
 
 #define NVAPI_MAX_USAGES_PER_GPU 34

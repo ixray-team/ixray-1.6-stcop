@@ -6,8 +6,8 @@
 #include "ai_object_location.h"
 #include "alife_simulator_base.h"
 #include "alife_simulator.h"
-#include "..\xrPhysics\IPHWorld.h"
-#include "..\xrGame\PHSimpleCalls.h"
+#include "../xrPhysics/IPHWorld.h"
+#include "../xrGame/PHSimpleCalls.h"
 #include "HUDManager.h"
 
 extern CSE_Abstract* CALifeSimulator__spawn_item2(

@@ -15,15 +15,16 @@ struct CLoader {
 		template <bool a>
 		IC	static void load_data(T &data, M &stream, const P &p)
 		{
-			static_assert(!std::is_polymorphic<T>::value, "Cannot load polymorphic classes as binary data");
-			stream.r(&data,sizeof(T));
-		}
-
-		template <>
-		IC void load_data<true>(T &data, M &stream, const P &p)
-		{
-			T* data1 = const_cast<T*>(&data);
-			data1->load	(stream);
+			if constexpr (a)
+			{
+				T* data1 = const_cast<T*>(&data);
+				data1->load	(stream);
+			}
+			else
+			{
+				static_assert(!std::is_polymorphic<T>::value, "Cannot load polymorphic classes as binary data");
+				stream.r(&data,sizeof(T));
+			}
 		}
 	};
 
@@ -33,13 +34,14 @@ struct CLoader {
 		template <bool pointer>
 		IC	static void load_data(T &data, M &stream, const P &p)
 		{
-			CHelper1<T>::template load_data<object_type_traits::is_base_and_derived_or_same_from_template<IPureLoadableObject, T>::value>(data,stream,p);
-		}
-
-		template <>
-		IC void load_data<true>(T &data, M &stream, const P &p)
-		{
-			CLoader<M,P>::load_data	(*(data = new std::remove_pointer<T>::type()),stream,p);
+			if constexpr (pointer)
+			{
+				CLoader<M,P>::load_data	(*(data = new std::remove_pointer<T>::type()),stream,p);
+			}
+			else
+			{
+				CHelper1<T>::template load_data<object_type_traits::is_base_and_derived_or_same_from_template<IPureLoadableObject, T>::value>(data,stream,p);
+			}
 		}
 	};
 
@@ -109,13 +111,14 @@ struct CLoader {
 		template <bool a>
 		IC	static void load_data(T &data, M &stream, const P &p)
 		{
-			CHelper<T>::template load_data<std::is_pointer<T>::value>	(data,stream,p);
-		}
-
-		template <>
-		IC void load_data<true>(T &data, M &stream, const P &p)
-		{
-			CHelper3::load_data			(data,stream,p);
+			if constexpr (a)
+			{
+				CHelper3::load_data			(data,stream,p);
+			}
+			else
+			{
+				CHelper<T>::template load_data<std::is_pointer<T>::value>	(data,stream,p);
+			}
 		}
 	};
 

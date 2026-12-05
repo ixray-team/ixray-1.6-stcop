@@ -36,6 +36,7 @@ Scratch storage is reused each frame. Overlay data is streamed through bounded w
 - The spawn/resource check uses real item, monster and NPC creation with the AI-map present, absent and restored, NPC combat without a player actor, and safe rejection with collision/physics disabled. Spawning is checked again after restoration.
 - R1 and R2 are not verified by this setup. No claim is made that every level, quest, cutscene, renderer, or future resource format is covered.
 - A missing required gameplay asset can disable the associated feature. Missing data is not a promise that every script or third-party addon will tolerate the same degraded mode.
+- Linux GCC and Clang build checks supplement the runtime checks above; they do not by themselves verify viewer gameplay or rendering on those platforms.
 
 For automated checks, configure with `IXRAY_UNIT_TEST=ON` and use `viewer_lifecycle_test` and `level_selftest` from the normal game working directory. These commands, test-only instrumentation and `viewer_autorun.ltx` are compiled only in Debug/RelWithDebInfo with that option enabled; ordinary sandbox commands remain available without it. The lifecycle log contains `[editor-checks]`, `[tool-ui]`, `[lifecycle]`, and the actual gameplay probe results; inspect failures rather than treating a process that stayed open as a passing test. CoP-only Lua fixtures are excluded by their self-test registration on other platforms and counted as skipped.
 

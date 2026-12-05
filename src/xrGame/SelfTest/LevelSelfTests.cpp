@@ -2125,6 +2125,22 @@ static bool RewriteSpawnState(const NET_Packet& packet, u32 sizeOffset, s32 size
 
 SELFTEST(vfs_separator_lookup, false)
 {
+	FS_Path root("C:/initial/", nullptr);
+	root._set_root("C:/overlay/");
+	string_path joinedPath;
+	root._update(joinedPath, "_selftest\\separator_lookup.txt");
+	xr_string joined = joinedPath;
+	SELFTEST_CHECK(joined.find("//") == xr_string::npos && joined.find("\\\\") == xr_string::npos, "changing a path root must not duplicate directory separators");
+	root._set_root("C:/overlay");
+	SELFTEST_CHECK(root.m_Root[xr_strlen(root.m_Root) - 1] == Platform::kPreferredSeparator[0], "a root without a trailing separator must receive the platform separator");
+	root._update(joinedPath, "_selftest\\separator_lookup.txt");
+	joined = joinedPath;
+	SELFTEST_CHECK(joined.find("//") == xr_string::npos && joined.find("\\\\") == xr_string::npos, "adding a missing root separator must not duplicate it");
+	const char OtherSeparator = Platform::kPreferredSeparator[0] == '\\' ? '/' : '\\';
+	SELFTEST_CHECK(strchr(root.m_Path, OtherSeparator) == nullptr, "a stored root must use the platform separator consistently");
+	FS_Path emptyRoot("", nullptr);
+	SELFTEST_CHECK(emptyRoot.m_Path[0] == 0, "an intentionally empty root must remain relative");
+
 	string_path nativePath;
 	FS.update_path(nativePath, _app_data_root_, "_selftest\\separator_lookup.txt");
 	{
@@ -2136,13 +2152,47 @@ SELFTEST(vfs_separator_lookup, false)
 	FS.file_update(nativePath);
 	xr_string forwardPath = nativePath;
 	std::replace(forwardPath.begin(), forwardPath.end(), '\\', '/');
+	SELFTEST_CHECK(FS.exist(nativePath) != nullptr, "the separator fixture must be registered by its native path");
 	IReader* reader = FS.r_open(forwardPath.c_str());
 	SELFTEST_CHECK(reader != nullptr, "the VFS must accept forward slashes in a native Windows-backed path");
 	xr_string text;
 	reader->r_string(text);
 	SELFTEST_CHECK(text == "separator", "separator-normalized lookup must preserve the file contents");
 	FS.r_close(reader);
+
+	constexpr char MemoryText[] = "memory separator";
+	const auto previous = FS.RegisterMemoryFile(nativePath, reinterpret_cast<const unsigned char*>(MemoryText), sizeof(MemoryText));
+	reader = FS.r_open(forwardPath.c_str());
+	const bool memoryMatches = reader != nullptr && reader->length() == sizeof(MemoryText) && memcmp(reader->pointer(), MemoryText, sizeof(MemoryText)) == 0;
+	FS.r_close(reader);
+	FS.UnregisterMemoryFile(nativePath, previous);
+	SELFTEST_CHECK(memoryMatches, "separator-normalized lookup must preserve the registered memory-file bytes");
 	FS.file_delete(nativePath);
+	return true;
+}
+
+SELFTEST(standard_alias_fallback, false)
+{
+	for (const char* alias : { _game_fonts_, "$game_particles$" })
+	{
+		SELFTEST_CHECK(FS.path_exist(alias), "missing fsgame alias must use its standard gamedata directory: %s", alias);
+		string_path directory;
+		FS.update_path(directory, alias, "");
+		std::error_code error;
+		SELFTEST_CHECK(std::filesystem::is_directory(directory, error) && !error, "the standard alias must resolve to an available directory: %s", alias);
+	}
+	return true;
+}
+
+SELFTEST(overlay_dependent_paths, false)
+{
+	const xr_string appdata = FS.get_path(_app_data_root_)->m_Path;
+	for (const char* alias : { "$game_saves$", "$screenshots$", "$downloads$" })
+	{
+		SELFTEST_CHECK(FS.path_exist(alias), "the dependent appdata alias must exist: %s", alias);
+		const xr_string path = FS.get_path(alias)->m_Path;
+		SELFTEST_CHECK(path.StartWith(appdata), "dependent path '%s' must remain under appdata '%s'", alias, appdata.c_str());
+	}
 	return true;
 }
 
@@ -2691,6 +2741,41 @@ SELFTEST(patrol_path_shared_ownership, false)
 	SELFTEST_CHECK(!observer.expired() && path.use_count() == 1, "script action destruction must leave the final owner intact");
 	path.reset();
 	SELFTEST_CHECK(observer.expired(), "the final owner must destroy the path and its graph exactly once");
+	return true;
+}
+
+SELFTEST(portable_lifetime_and_packet, false)
+{
+	NET_Packet Packet;
+	constexpr u8 Byte = 0xAB;
+	Packet.w_begin(0);
+	Packet << Byte;
+	Packet.r_pos = u32(sizeof(u16));
+	SELFTEST_CHECK(Packet.r_u8() == Byte, "the byte overload must preserve the packet payload");
+
+	struct SLeft
+	{
+		virtual ~SLeft() = default;
+	};
+	struct SLifetimeProbe
+	{
+		size_t* Destructions;
+		explicit SLifetimeProbe(size_t* Count) : Destructions(Count) {}
+		virtual ~SLifetimeProbe() { ++*Destructions; }
+	};
+	struct SDerivedProbe : SLeft, SLifetimeProbe
+	{
+		using SLifetimeProbe::SLifetimeProbe;
+	};
+
+	size_t Destroyed = 0;
+	SLifetimeProbe* Raw = new SDerivedProbe(&Destroyed);
+	xr_delete(Raw);
+	SELFTEST_CHECK(Raw == nullptr && Destroyed == 1, "deleting through a second base must destroy once and null the original pointer");
+
+	xr_unique_ptr<SLifetimeProbe> Owned(new SDerivedProbe(&Destroyed));
+	Owned.reset();
+	SELFTEST_CHECK(Owned == nullptr && Destroyed == 2, "the unique owner must destroy a multiple-inheritance object exactly once");
 	return true;
 }
 

@@ -1766,8 +1766,8 @@ void	CActor::OnRender_Network()
 						switch (I->type){
 							case SBoneShape::stBox:{
 								Fmatrix M;
-								M.invert			(I->b_IM);
-								Fvector h_size		= I->b_hsize;
+								M.invert			(I->Bone.b_IM);
+								Fvector h_size		= I->Bone.b_hsize;
 								Level().debug_renderer().draw_obb	(M, h_size, color_rgba(0, 255, 0, 255));
 							}break;
 							case SBoneShape::stCylinder:{

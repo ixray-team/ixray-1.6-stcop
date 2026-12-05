@@ -96,7 +96,7 @@ private:
 		return current_block[block_position-1];
 	}
 
-	IC T& back_pointer()
+	IC T* back_pointer()
 	{
 		return current_block+block_position-1;
 	}
@@ -108,12 +108,12 @@ private:
 
 	IC void construct(u32 position)
 	{
-		xr_allocator_t <T> ().construct(pointer(position));
+		std::construct_at(pointer(position));
 	}
 
 	IC void construct_back()
 	{
-		xr_allocator_t <T> ().construct(back_pointer());
+		std::construct_at(back_pointer());
 	}
 };
 

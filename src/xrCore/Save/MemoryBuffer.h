@@ -52,7 +52,6 @@ public:
 		return Write(data, sizeof(T));
 	}
 
-	template<>
 	bool Write(IWriter* data) {
 		data->w((BYTE*)&this->data, count);
 		return false;
@@ -89,18 +88,15 @@ public:
 		return Write(&data, sizeof(T));
 	}
 
-	template<>
 	bool Write(shared_str data) {
 		return data.c_str() ? Write(data.c_str(), data.size() + 1) : Write("", 1);
 	}
 
-	template<>
 	bool Write(xr_string data) {
 		Write(data.c_str(), data.size()+1);
 		return true;
 	}
 
-	template<>
 	bool Write(IWriter* data) {
 		for (const auto& elem : Chunks) {
 			elem->Write(data);

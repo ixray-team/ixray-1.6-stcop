@@ -75,26 +75,26 @@ public:
 	virtual void			OnStateSwitch		(u8 S)				= 0;
 };
 
+struct SHudMotionState
+{
+	const CMotionDef* m_current_motion_def = nullptr;
+	shared_str m_current_motion;
+	u32 m_dwMotionCurrTm;
+	u32 m_dwMotionStartTm;
+	u32 m_dwMotionEndTm;
+	u8 m_startedMotionState;
+	u8 m_started_rnd_anim_idx = u8(-1);
+	bool m_bStopAtEndAnimIsRunning = false;
+};
+
 XREFLECT(LuaExport)
-class CHudItem : public CHUDState
+class CHudItem : public CHUDState, public SHudMotionState
 {
 public:
 	CHudItem();
 	SHudDofSource DofSource;
 	virtual	~CHudItem() = default;
 	virtual DLL_Pure* _construct();
-
-	struct
-	{
-		const CMotionDef* m_current_motion_def = nullptr;
-		shared_str m_current_motion;
-		u32 m_dwMotionCurrTm;
-		u32 m_dwMotionStartTm;
-		u32 m_dwMotionEndTm;
-		u8 m_startedMotionState;
-		u8 m_started_rnd_anim_idx = u8(-1);
-		bool m_bStopAtEndAnimIsRunning = false;
-	};
 
 protected:
 

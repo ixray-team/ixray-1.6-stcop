@@ -941,6 +941,16 @@ void CLocatorAPI::_initialize(u32 flags, const char* target_folder, const char* 
 		R_ASSERT(path_exist("$app_data_root$"));
 	};
 
+	const auto RegisterDefaultAlias = [this](const char* Alias, const char* Root, const char* Add)
+	{
+		if (!path_exist(Alias) && path_exist(Root))
+		{
+			append_path(Alias, get_path(Root)->m_Path, Add, true);
+		}
+	};
+	RegisterDefaultAlias(_game_fonts_, _game_data_, "fonts\\");
+	RegisterDefaultAlias("$game_particles$", _game_data_, "particles\\");
+
 	// Load addons
 	if (FS.path_exist("$arch_dir_addons$"))
 	{
@@ -965,6 +975,13 @@ void CLocatorAPI::_initialize(u32 flags, const char* target_folder, const char* 
 
 
 		if (pLogsPath) pLogsPath->_set_root(c_newAppPathRoot);
+		for (const char* Alias : { "$game_saves$", "$screenshots$", "$downloads$" })
+		{
+			if (path_exist(Alias))
+			{
+				get_path(Alias)->_set_root(c_newAppPathRoot);
+			}
+		}
 		if (pAppdataPath)
 		{
 			GetScannedDirsBuffer()->clear();
@@ -1598,11 +1615,17 @@ bool CLocatorAPI::check_for_file	(const char* path, const char* _fname, string_p
 #ifdef IXR_WINDOWS
 	xr_string normalizedPath = fname;
 	std::replace(normalizedPath.begin(), normalizedPath.end(), '/', '\\');
-	desc_f.name = normalizedPath.data();
 #endif
 
 	xrSRWLockGuard g(m_files_lock, true);
 	files_it I = m_files.find(desc_f);
+#ifdef IXR_WINDOWS
+	if (I == m_files.end() && normalizedPath != fname)
+	{
+		desc_f.name = normalizedPath.data();
+		I = m_files.find(desc_f);
+	}
+#endif
 
 	if (I == m_files.end()) {
 #ifndef IXR_WINDOWS
@@ -1644,6 +1667,7 @@ bool CLocatorAPI::check_for_file	(const char* path, const char* _fname, string_p
 #endif
 	}
 
+	xr_strcpy(fname, I->name);
 	++dwOpenCounter;
 	desc = &*I;
 	return true;

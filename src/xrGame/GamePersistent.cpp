@@ -777,7 +777,7 @@ if (!g_pGameLevel)
 	{
 		if (Device.IsEditorMode())
 		{
-			__super::OnFrame();
+			inherited::OnFrame();
 		}
 		return;
 	}

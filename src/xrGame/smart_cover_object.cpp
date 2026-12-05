@@ -150,7 +150,7 @@ void smart_cover::object::OnRender		()
 				break;
 			}
 			case 1:	{
-				l_box.mul			(XFORM(), l_pShape->data.box);
+				l_box.mul			(XFORM(), l_pShape->data.Box.box);
 				renderer.draw_obb	(l_box, l_half, Color);
 				break;
 			}
@@ -198,7 +198,7 @@ bool smart_cover::object::inside			(Fvector const &position) const
 			}
 			case 1 : {
 				Fmatrix				matrix;
-				const Fmatrix		&box = (*i).data.box;
+				const Fmatrix		&box = (*i).data.Box.box;
 				matrix.mul_43		(XFORM(),box);
 				Fvector				A,B[8];
 				Fplane				plane;

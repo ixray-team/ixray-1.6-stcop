@@ -196,7 +196,7 @@ struct STelekineticGrenadeObject : STelekineticObject
 	ITelekineticEnemy* telekinetic_enemy;
 	CGrenade* grenade;
 
-	u32 grenade_initial_time = 0xffffffffui32;
+	u32 grenade_initial_time = 0xffffffffu;
 	u32 throw_threshold = 700;
 	u32 time_to_explode = 2000;
 

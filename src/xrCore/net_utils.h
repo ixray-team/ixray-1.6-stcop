@@ -160,8 +160,7 @@ public:
 		return *this;
 	}
 
-	template<>
-	NET_Packet& operator<<<u8>(const u8& value);
+	NET_Packet& operator<<(const u8& value);
 
 	template <typename T>
 	NET_Packet& operator>>(T& value)
@@ -342,9 +341,8 @@ public:
 	void		r_clientID		(ClientID& C);
 };
 
-// explicit template specialization for in operator for SDK
-template <>
-inline NET_Packet& NET_Packet::operator<<<u8>(const u8& value)
+// SDK packet serialization overloads.
+inline NET_Packet& NET_Packet::operator<<(const u8& value)
 {
 	w_u8(value);
 	return *this;

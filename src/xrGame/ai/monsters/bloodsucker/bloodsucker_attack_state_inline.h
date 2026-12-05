@@ -24,7 +24,7 @@ CBloodsuckerStateAttackAbstract::~CBloodsuckerStateAttack()
 TEMPLATE_SPECIALIZATION
 void CBloodsuckerStateAttackAbstract::initialize()
 {
-	__super::initialize	();
+	inherited_attack::initialize	();
 	m_time_stop_invis		= 0;
 	m_last_health           = this->object->conditions().GetHealth();
 }
@@ -32,14 +32,14 @@ void CBloodsuckerStateAttackAbstract::initialize()
 TEMPLATE_SPECIALIZATION
 void CBloodsuckerStateAttackAbstract::finalize()
 {
-	__super::finalize();
+	inherited_attack::finalize();
 	this->object->start_invisible_predator();
 }
 
 TEMPLATE_SPECIALIZATION
 void CBloodsuckerStateAttackAbstract::critical_finalize()
 {
-	__super::critical_finalize();
+	inherited_attack::critical_finalize();
 	this->object->start_invisible_predator();
 }
 

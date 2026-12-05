@@ -16,15 +16,16 @@ struct CSaver {
 		template <bool a>
 		IC	static void save_data(const T &data, M &stream, const P &p)
 		{
-			static_assert(!std::is_polymorphic<T>::value, "Cannot save polymorphic classes as binary data");
-			stream.w(&data,sizeof(T));
-		}
-
-		template <>
-		IC void save_data<true>(const T &data, M &stream, const P &p)
-		{
-			T* data1 = const_cast<T*>(&data);
-			data1->save	(stream);
+			if constexpr (a)
+			{
+				T* data1 = const_cast<T*>(&data);
+				data1->save	(stream);
+			}
+			else
+			{
+				static_assert(!std::is_polymorphic<T>::value, "Cannot save polymorphic classes as binary data");
+				stream.w(&data,sizeof(T));
+			}
 		}
 	};
 
@@ -34,13 +35,14 @@ struct CSaver {
 		template <bool pointer>
 		IC	static void save_data(const T &data, M &stream, const P &p)
 		{
-			CHelper1<T>::template save_data<object_type_traits::is_base_and_derived_or_same_from_template<IPureSavableObject, T>::value>(data,stream,p);
-		}
-
-		template <>
-		IC void save_data<true>(const T &data, M &stream, const P &p)
-		{
-			CSaver<M,P>::save_data	(*data,stream,p);
+			if constexpr (pointer)
+			{
+				CSaver<M,P>::save_data	(*data,stream,p);
+			}
+			else
+			{
+				CHelper1<T>::template save_data<object_type_traits::is_base_and_derived_or_same_from_template<IPureSavableObject, T>::value>(data,stream,p);
+			}
 		}
 	};
 
@@ -62,13 +64,14 @@ struct CSaver {
 		template <bool a>
 		IC	static void save_data(const T &data, M &stream, const P &p)
 		{
-			CHelper<T>::template save_data<std::is_pointer<T>::value>(data, stream, p);
-		}
-
-		template <>
-		IC void save_data<true>(const T &data, M &stream, const P &p)
-		{
-			CHelper3::save_data	(data,stream,p);
+			if constexpr (a)
+			{
+				CHelper3::save_data	(data,stream,p);
+			}
+			else
+			{
+				CHelper<T>::template save_data<std::is_pointer<T>::value>(data, stream, p);
+			}
 		}
 	};
 

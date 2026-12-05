@@ -16,14 +16,15 @@ struct CCloner
 		template <bool a>
 		IC	static void clone(const T &_1, T &_2)
 		{
-			_2 = _1;
-		}
-
-		template <>
-		IC void clone<true>(const T &_1, T &_2)
-		{
-			_2 = new std::remove_pointer<T>::type(*_1);
-			CCloner::clone	(*_1,*_2);
+			if constexpr (a)
+			{
+				_2 = new std::remove_pointer<T>::type(*_1);
+				CCloner::clone	(*_1,*_2);
+			}
+			else
+			{
+				_2 = _1;
+			}
 		}
 	};
 
@@ -162,13 +163,14 @@ struct CCloner
 		template <bool a>
 		IC	static void clone(const T &_1, T &_2)
 		{
-			CHelper<T>::template clone<std::is_pointer<T>::value>(_1,_2);
-		}
-
-		template <>
-		IC void clone<true>(const T &_1, T &_2)
-		{
-			CHelper3::clone(_1,_2);
+			if constexpr (a)
+			{
+				CHelper3::clone(_1,_2);
+			}
+			else
+			{
+				CHelper<T>::template clone<std::is_pointer<T>::value>(_1,_2);
+			}
 		}
 	};
 

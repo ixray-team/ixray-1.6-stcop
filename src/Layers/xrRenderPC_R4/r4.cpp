@@ -1766,7 +1766,7 @@ HRESULT	CRender::shader_compile(
 #endif // DEBUG
 		IReader* file = FS.r_open(file_name);
 
-		if(file->length() > 4) 
+		if(file != nullptr && file->length() > 4)
 		{
 			u32 ShaderCRC = file->r_u32();
 			u32 CodeSRC = file->r_u32();
@@ -1785,7 +1785,10 @@ HRESULT	CRender::shader_compile(
 			}
 		}
 
-		file->close();
+		if (file != nullptr)
+			file->close();
+		else
+			Msg("! Shader cache file could not be opened: %s", file_name);
 	}
 
 	if(FAILED(_result)) 

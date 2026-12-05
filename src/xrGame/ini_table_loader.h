@@ -44,21 +44,21 @@ private:
 	//перобразование из const char* в T_ITEM
 
 	template <typename T_CONVERT_ITEM>
-	T_ITEM convert(const char*) {
-		static_assert(!std::is_same_v<T_CONVERT_ITEM, T_CONVERT_ITEM>, "Specialization for convert in CIni_Table not found");
-		NODEFAULT;
-	}
-
-	template <>
-		T_ITEM				convert<int>		(const char* str)
+	T_ITEM convert(const char* str)
 	{
-		return atoi(str);
-	}
-
-	template <>
-		T_ITEM				convert<float>		(const char* str)
-	{
-		return (float)atof(str);
+		if constexpr (std::is_same_v<T_CONVERT_ITEM, int>)
+		{
+			return atoi(str);
+		}
+		else if constexpr (std::is_same_v<T_CONVERT_ITEM, float>)
+		{
+			return (float)atof(str);
+		}
+		else
+		{
+			static_assert(!std::is_same_v<T_CONVERT_ITEM, T_CONVERT_ITEM>, "Specialization for convert in CIni_Table not found");
+			NODEFAULT;
+		}
 	}
 
 };

@@ -143,7 +143,7 @@ void DSP_Compressor(float AttackMs, float ReleaseMs, float ThresholdDb, float Ra
 			}
 			float Gain = 0.0f - PVart * Ratio;
 
-			float Comp = lerp(1.0f, dB2lin(Gain), Drywet);
+			float Comp = std::lerp(1.0f, static_cast<float>(dB2lin(Gain)), Drywet);
 			Sample *= Comp;
 		}
 	}

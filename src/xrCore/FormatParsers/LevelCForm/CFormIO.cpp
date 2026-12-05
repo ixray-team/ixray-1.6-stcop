@@ -270,8 +270,10 @@ void CForm::CFormatVanillaChunked::GetStaticGeom(xr_vector<Fvector>& OutVertices
     
     for (auto& elem : Data)
     {
-        OutVertices.append_range(xr_span<Fvector>{elem.VertsPtr, elem.GetHeader().vertcount});
-        OutTris.append_range(xr_span<CDB::TRI>{elem.TrisPtr, elem.GetHeader().facecount});
+        const xr_span<Fvector> Vertices{elem.VertsPtr, elem.GetHeader().vertcount};
+        const xr_span<CDB::TRI> Triangles{elem.TrisPtr, elem.GetHeader().facecount};
+        OutVertices.insert(OutVertices.end(), Vertices.begin(), Vertices.end());
+        OutTris.insert(OutTris.end(), Triangles.begin(), Triangles.end());
     }
 }
 

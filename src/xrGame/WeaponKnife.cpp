@@ -923,13 +923,13 @@ void CWeaponKnife::fill_shots_list(victims_shapes_list_t & victims_shapres,
 			{
 				Fobb	tmp_obb;
 				Fmatrix tmp_xform;
-				if (!tmp_xform.invert_b(curr_bone.m_bone_element->b_IM))
+				if (!tmp_xform.invert_b(curr_bone.m_bone_element->Bone.b_IM))
 				{
 					VERIFY2(false, "invalid bone xform");
 					break;
 				}
 				tmp_obb.xform_set(tmp_xform);
-				tmp_obb.m_halfsize = curr_bone.m_bone_element->b_hsize;
+				tmp_obb.m_halfsize = curr_bone.m_bone_element->Bone.b_hsize;
 #ifdef DEBUG
 				m_dbg_data.m_target_boxes.push_back(tmp_obb);
 #endif

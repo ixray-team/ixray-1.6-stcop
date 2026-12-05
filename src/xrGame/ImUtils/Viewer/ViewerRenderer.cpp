@@ -1,10 +1,16 @@
+#ifndef _WIN32
+#define XR_USE_NATIVE_D3D11 1
+#include <d3d11.h>
+#endif
+
 #include "StdAfx.h"
 #include "ViewerRenderer.h"
 
 #include "../../../xrEngine/device.h"
 
-#include <d3dcompiler.h>
+#ifdef _WIN32
 #include <d3d11.h>
+#endif
 
 namespace ImUtils::Viewer
 {

@@ -65,7 +65,7 @@ Documentation is part of the change:
 
 ## Parallel viewers
 
-Viewer sessions in `src/xrGame/ImUtils/Viewer` are created on the first menu/console request, not at DLL initialization. The main level and a viewer run on the primary thread through scoped context lending; worker threads must not observe borrowed global services. Each session owns its level, AI/script, physics, HUD, inspector and R4 scene state, with synchronized shared assets. This is not process isolation. GameThread's SEH logger and stack walk are `IXR_WINDOWS`-only; other platforms call `GameThreadBody()` directly.
+Viewer sessions in `src/xrGame/ImUtils/Viewer` are created on the first menu/console request, not at DLL initialization. The main level and a viewer run on the primary thread through scoped context lending; worker threads must not observe borrowed global services. Each session owns its level, AI/script, physics, HUD, inspector and R4 scene state, with synchronized shared assets. This is not process isolation. GameThread's SEH logger and stack walk are `IXR_WINDOWS`-only; other platforms call `GameThreadBody()` directly. `ViewerRenderer.cpp` is excluded from unity builds so native D3D11 headers can precede the platform compatibility layer on non-Windows.
 
 Lua processes/threads retain their owning engine; debug hooks, error reporting, and log-buffer writes use that owning engine/storage, not the active viewer or a null global pointer. Primary HUD/UI references are captured explicitly for editor context lending. Keep asynchronous primary ALife loading on its worker with its own VM instead of serializing it through the viewer. Primary single-player level workers must not enter ALife's Lua VM: script-bound upgrade/electronics managers are created by `OnAlifeSimulatorLoaded` on the ALife thread after its script work, while geometry and AI preload remain asynchronous. Failed asynchronous server connection is reported and joined before level teardown. Collision group ids and their masks remain valid for the process lifetime: creating another physics world must not reset the allocator. `physics_group_lifetime` covers existing-shell registration and concurrent allocation.
 
@@ -78,6 +78,8 @@ Use `docs/engine/level-viewer.md` for controls, memory/history and checks. Lifec
 `xrEngine.exe -autotest … -autotest_cmd <cmds>`. `-autotest_cmd` must be last. Flags, exit code, and the renderer selection and motion-vector shader option: [docs/engine/lifecycle.md](docs/engine/lifecycle.md). Long-running drivers with their own checks finish through `Autotest::Complete(passed)` so the process verdict follows the driver and logged errors rather than a fixed frame target.
 
 Set `IXRAY_UNIT_TEST=ON` to compile in-engine self-tests, real ImGui input/window probes, lifecycle/save/load checks and simulation stress drivers in Debug/RelWithDebInfo. It is independent of `IXRAY_TESTS` (standalone test targets). Test commands, Lua/ALife coverage and `viewer_autorun.ltx` are disabled without `IXRAY_UNIT_TEST`; production sandbox commands remain available. Lifecycle checks run every viewer and top-bar tool with the main game. CoP additionally checks Zaton/Jupiter/Pripyat and stock gameplay; other platforms use their own saves/content and skip only those CoP-specific probes. The self-test registry applies the same platform rule to CoP-only Lua fixtures and counts them as skipped. Require the logged driver verdict, not merely a process that stayed open.
+
+Use the retail `fsgame.ltx` with `-overlaypath` for isolated profiles; an absolute `-fsltx` changes the filesystem root. The overlay rebases appdata, logs, saves, screenshots and downloads, so controlled saves stay in the overlay. Missing stock font/particle aliases fall back to their standard `$game_data$` directories.
 
 ## Build
 
@@ -96,6 +98,15 @@ cmake --build build/x64/Editors-Windows --config Debug --target LevelEditor
 cmake --build build/x64/Utilities-Windows --config RelWithDebInfo --target xrLevelBuilder
 ```
 
+Before committing any change, also configure and build with GCC and Clang in WSL or native Linux using the Linux CI generator and flags. Do not commit until both builds succeed; post-push CI is not a substitute. If WSL is unavailable, install it or report the blocker explicitly instead of claiming portability.
+
+```bash
+cmake -S . -B build/x64/Engine-Linux-GCC -G "Ninja Multi-Config" -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DIXRAY_CI=ON -DIXRAY_PROFILER=OFF
+cmake --build build/x64/Engine-Linux-GCC --target xrEngine xrGame --config RelWithDebInfo -j$(nproc)
+cmake -S . -B build/x64/Engine-Linux-Clang -G "Ninja Multi-Config" -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DIXRAY_CI=ON -DIXRAY_PROFILER=OFF
+cmake --build build/x64/Engine-Linux-Clang --target xrEngine xrGame --config RelWithDebInfo -j$(nproc)
+```
+
 A successful utility link is not a functional test. Run a real compressor pack/unpack round-trip, including a no-`-header` `.pack_#` archive that the VFS mounts and whose extracted payload matches byte-for-byte. In a RelWithDebInfo `IXRAY_UNIT_TEST` build, run `xrLevelBuilder -compiler_smoke_spawn=<level>` with an isolated appdata profile; require `COMPILER_SMOKE: PASS` and zero Lua/FATAL errors. Test actual level geometry/light compilation from a valid `build.prj` when source data is available; do not claim it from a spawn-only check or missing source fixtures. Shared changes require Windows plus Linux/macOS Clang verification in CI or native builds; do not claim cross-platform compatibility from Windows alone.
 
 `IXRAY_USE_R1` and `IXRAY_USE_R2` default on; R4 is added when `IXR_TEST_CI` is true (see `src/CMakeLists.txt`). `IXRAY_UNITYBUILD` defaults on for `xrGame` (batch 32). `IXRAY_MP` adds the dedicated renderer; `xrServer` / `xrServerCLI` / `xrGameSpy` also require `IXR_TEST_CI`. `IXRAY_EDITORS`, `IXRAY_UTILS`, `IXRAY_PLUGINS`, `IXRAY_TESTS` default off. `IXRAY_ASAN` requires a full rebuild. `IXRAY_PROFILER` (Optick) defaults on.
@@ -103,6 +114,7 @@ A successful utility link is not a functional test. Run a real compressor pack/u
 ## Code rules
 
 - Unix style: code must be cross-platform across Windows, Linux, and macOS and must build with Clang. Use portable types (`u32`, `s32`, `u64`, `size_t`, `char`, ...), never WinAPI types (`DWORD`, `WORD`, `BOOL`, `HANDLE`, `LPCSTR`, `UINT`, ...). No WinAPI calls in shared code; if WinAPI is required, keep it under `#ifdef _WIN32` (or in `Platform` code) and write a cross-platform equivalent for Linux and macOS. No MSVC-only extensions.
+- Compile-time arithmetic must use `constexpr` values such as `PI`, not non-`constexpr` globals such as `PI_DIV_2`. Use forward slashes in `#include` paths on every platform.
 - Types: `u32`, `xr_vector`, `xr_string`, `xr_string_view`, `xr_hash_map`, `xr_hash_set`, `xr_unique_ptr`, `shared_str`. `#pragma once`. `std::` only when no IXR alias exists, or before `Memory._initialize`.
 - Locks: `xrCriticalSection` + `xrCriticalSectionGuard`, or `xrSRWLock` + `xrSRWLockGuard` (`shared = true` for readers). No `std::mutex`, `std::shared_mutex`, or `std::lock_guard`.
 - RAII for memory, files, threads, mutexes, OS handles, SDL, and GPU objects. A one-off resource in the whole engine can be acquired and released by hand.

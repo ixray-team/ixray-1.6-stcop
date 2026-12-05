@@ -17,13 +17,14 @@ struct CComparer {
 		template <bool a>
 		IC	static bool compare(const T &_1, const T &_2, const P &p)
 		{
-			return			(p(_1,_2));
-		}
-
-		template <>
-		IC bool compare<true>(const T &_1, const T &_2, const P &p)
-		{
-			return			(CComparer::compare(*_1,*_2,p));
+			if constexpr (a)
+			{
+				return			(CComparer::compare(*_1,*_2,p));
+			}
+			else
+			{
+				return			(p(_1,_2));
+			}
 		}
 	};
 
@@ -144,13 +145,14 @@ struct CComparer {
 		template <bool a>
 		IC	static bool compare(const T &_1, const T &_2, const P &p)
 		{
-			return(CHelper<T>::template compare<std::is_pointer<T>::value>(_1,_2,p));
-		}
-
-		template <>
-		IC bool compare<true>(const T &first, const T &second, const P &p)
-		{
-			return(CHelper3::compare(first, second, p));
+			if constexpr (a)
+			{
+				return(CHelper3::compare(_1, _2, p));
+			}
+			else
+			{
+				return(CHelper<T>::template compare<std::is_pointer<T>::value>(_1,_2,p));
+			}
 		}
 	};
 

@@ -115,23 +115,22 @@ class ENGINE_API	CCF_Skeleton : public ICollisionForm
 {
 public:
 	struct ENGINE_API SElement {
-		union{
-			struct{
-				Fmatrix	b_IM;		// world 2 bone xform
-				Fvector	b_hsize;
-			};
-			struct{
-				Fsphere	s_sphere;
-			};
-			struct{
-				Fcylinder c_cylinder;
-			};
+		struct BoneData
+		{
+			Fmatrix b_IM;
+			Fvector b_hsize;
+		};
+		union
+		{
+			BoneData Bone;
+			Fsphere s_sphere;
+			Fcylinder c_cylinder;
 		};
 		u16				type;
 		u16				elem_id;
 	public:
-						SElement	()				:elem_id(u16(-1)),type(0)	{}
-						SElement	(u16 id, u16 t)	:elem_id(id),type(t)		{}
+						SElement	()				:Bone{},elem_id(u16(-1)),type(0)	{}
+						SElement	(u16 id, u16 t)	:Bone{},elem_id(id),type(t)		{}
 		bool			valid		() const									{return (elem_id!=(u16(-1)))&&(type!=0);}
 		void			center		(Fvector& center) const;
 	};
@@ -172,16 +171,17 @@ class ENGINE_API CCF_Shape :
 	public ICollisionForm
 {
 public:
+	struct BoxData
+	{
+		Fmatrix box;
+		Fmatrix ibox;
+	};
 	union shape_data
 	{
 		Fsphere sphere = {};
-		struct
-		{
-			Fmatrix	box;
-			Fmatrix	ibox;
-		};
-		
-		shape_data() : box() {};
+		BoxData Box;
+
+		shape_data() : Box() {};
 	};
 	struct shape_def
 	{

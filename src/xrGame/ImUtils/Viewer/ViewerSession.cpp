@@ -1314,7 +1314,7 @@ void CViewerSession::HandleStart(const SViewerPreset& preset)
 		const char* spawnFile = preset.AlifeSpawnFile.c_str();
 		const bool explicitPath = strchr(spawnFile, ':') != nullptr || strchr(spawnFile, '/') != nullptr || strchr(spawnFile, '\\') != nullptr;
 		string_path spawnPath;
-		const bool spawnExists = explicitPath ? std::filesystem::is_regular_file(spawnFile) : FS.exist(spawnPath, "$game_spawn$", spawnFile, ".spawn");
+		const bool spawnExists = explicitPath ? std::filesystem::is_regular_file(spawnFile) : FS.exist(spawnPath, "$game_spawn$", spawnFile, ".spawn") != nullptr;
 		if (!spawnExists)
 		{
 			Msg("! Level viewer: ALife spawn '%s' is unavailable; continuing without ALife or level scripts.", spawnFile);

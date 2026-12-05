@@ -458,7 +458,7 @@ void LevelInspector::DrawCFORMStreaming()
 			}
 			return true;
 		}, &context,
-		m_flags.test(ESF_DRAW_CFORM_TRIS) ?
+		m_flags.test(ESF_DRAW_CFORM_TRIS) ? +
 		[](const CDB::MODEL& model, const Fmatrix& transform, CDB::ElementID element, void* data)
 		{
 			if (!element.IsNotPointer)

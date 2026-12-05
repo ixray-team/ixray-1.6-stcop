@@ -2732,9 +2732,9 @@ void LevelInspector::DrawSkeleton(IKinematics* pKinematics, const Fmatrix& xform
 					case SBoneShape::stBox:
 					{
 						Fmatrix M;
-						M.invert(elem.b_IM);
+						M.invert(elem.Bone.b_IM);
 						Fobb obb;
-						obb.m_halfsize = elem.b_hsize;
+						obb.m_halfsize = elem.Bone.b_hsize;
 						obb.xform_set(M);
 						append_obb(obb);
 					}break;
@@ -3423,7 +3423,7 @@ void LevelInspector::DrawObjectsInfo()
 				}break;
 				case 1:
 				{
-					Fmatrix matrix = shape.data.box;
+					Fmatrix matrix = shape.data.Box.box;
 					matrix.mulA_43(Obj->XFORM());
 					Fobb obb; obb.xform_set(matrix);
 					obb.m_halfsize.set(0.5f, 0.5f, 0.5f);
@@ -3716,7 +3716,7 @@ void LevelInspector::DrawObjects()
 						}break;
 						case 1:
 						{
-							Fmatrix matrix = shape.data.box;
+							Fmatrix matrix = shape.data.Box.box;
 							matrix.mulA_43(GO->XFORM());
 							Fobb obb; obb.xform_set(matrix);
 							obb.m_halfsize.set(0.5f, 0.5f, 0.5f);
@@ -4341,7 +4341,7 @@ void LevelInspector::DrawCFORM()
 					}
 					return true;
 				}, this,
-				m_flags.test(ESCENE_FLAGS::ESF_DRAW_CFORM_TRIS) ?
+				m_flags.test(ESCENE_FLAGS::ESF_DRAW_CFORM_TRIS) ? +
 				[](const CDB::MODEL& Model, const Fmatrix& ToWorldTransform, CDB::ElementID InPrim, void* ptr)
 				{
 					VERIFY(InPrim.IsNotPointer);

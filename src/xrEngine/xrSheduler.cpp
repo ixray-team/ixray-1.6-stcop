@@ -412,7 +412,7 @@ void CSheduler::Update()
 	// Initialize
 	Device.Statistic->Sheduler.Begin();
 	cycles_start = CPU::QPC();
-	cycles_limit = CPU::qpc_freq * u64(iCeil(psShedulerCurrent)) / 1000i64 + cycles_start;
+	cycles_limit = CPU::qpc_freq * u64(iCeil(psShedulerCurrent)) / 1000ll + cycles_start;
 	internal_Registration();
 	g_bSheduleInProgress = true;
 

@@ -190,7 +190,7 @@ void CSpaceRestrictor::prepare			() const
 			}
 			case 1 : { // box
 				Fmatrix					sphere;
-				const Fmatrix			&box = (*I).data.box;
+				const Fmatrix			&box = (*I).data.Box.box;
 				sphere.mul_43			(XFORM(),box);
 
 				// Build points
@@ -300,7 +300,7 @@ void CSpaceRestrictor::OnRender	()
 			break;
 		case 1:
 			{
-				l_box.mul(XFORM(), l_pShape->data.box);
+				l_box.mul(XFORM(), l_pShape->data.Box.box);
 				Level().debug_renderer().draw_obb(l_box, l_half, Color);
 			}
 			break;

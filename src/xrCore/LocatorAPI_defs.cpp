@@ -19,6 +19,23 @@ void FS_File::set(xr_string nm, long sz, time_t modif,unsigned attr)
 	attrib		= attr;
 }
 
+namespace FSPathDetail
+{
+bool EndsWithSeparator(const char* Path)
+{
+	const size_t Length = Path != nullptr ? xr_strlen(Path) : 0;
+	return Length != 0 && (Path[Length - 1] == '\\' || Path[Length - 1] == '/');
+}
+
+char* DuplicatePath(const char* Path)
+{
+	char* Result = xr_strdup(Path);
+	constexpr char From = Platform::kPreferredSeparator[0] == '\\' ? '/' : '\\';
+	std::replace(Result, Result + xr_strlen(Result), From, Platform::kPreferredSeparator[0]);
+	return Result;
+}
+}
+
 //////////////////////////////////////////////////////////////////////
 // FS_Path
 //////////////////////////////////////////////////////////////////////
@@ -29,12 +46,12 @@ FS_Path::FS_Path	(const char* _Root, const char* _Add, const char* _DefExt, cons
     xr_strcpy		(temp,sizeof(temp),_Root); 
     if (_Add) 		xr_strcat(temp,_Add);
 
-	if (temp[0] && temp[xr_strlen(temp)-1] != Platform::kPreferredSeparator[0]) 
+	if (temp[0] && !FSPathDetail::EndsWithSeparator(temp))
 	{
 		xr_strcat(temp,Platform::kPreferredSeparator);
 	}
 
-	m_Path			= xr_strlwr(xr_strdup(temp));
+	m_Path			= xr_strlwr(FSPathDetail::DuplicatePath(temp));
 	m_DefExt		= _DefExt?xr_strlwr(xr_strdup(_DefExt)):nullptr;
 	m_FilterCaption	= _FilterCaption?xr_strlwr(xr_strdup(_FilterCaption)):nullptr;
 	m_Add			= _Add?xr_strlwr(xr_strdup(_Add)):nullptr;
@@ -62,7 +79,7 @@ void FS_Path::_set(const char* add)
 
 	string_path		temp;
 	xr_strconcat(temp,m_Root,NewAdd);
-	if (temp[xr_strlen(temp)-1]!= Platform::kPreferredSeparator[0])
+	if (temp[0] && !FSPathDetail::EndsWithSeparator(temp))
 	{
 		xr_strcat(temp, Platform::kPreferredSeparator);
 	}
@@ -71,7 +88,7 @@ void FS_Path::_set(const char* add)
 	xr_strcpy(temp, Platform::ValidPath(temp));
 #endif
 
-	LPSTR			NewPath = xr_strlwr(xr_strdup(temp));
+	LPSTR			NewPath = xr_strlwr(FSPathDetail::DuplicatePath(temp));
 
 	std::atomic_thread_fence(std::memory_order_release);
 	if (m_Add != nullptr)
@@ -86,17 +103,17 @@ void FS_Path::_set_root(const char* root)
 {
 	string_path		temp;
 	xr_strcpy		( temp, root );
-	if (m_Root[0] && m_Root[xr_strlen(m_Root)-1]!=Platform::kPreferredSeparator[0])
+	if (temp[0] && !FSPathDetail::EndsWithSeparator(temp))
 	{
-		xr_strcat(temp,Platform::kPreferredSeparator);
+		xr_strcat(temp, Platform::kPreferredSeparator);
 	}
 	
 	xr_free			(m_Root);
-	m_Root			= xr_strlwr(xr_strdup(temp));
+	m_Root			= xr_strlwr(FSPathDetail::DuplicatePath(temp));
 
 	// m_Path
 	xr_strconcat(temp,m_Root,m_Add ? m_Add : "");
-	if (*temp && temp[xr_strlen(temp)-1]!=Platform::kPreferredSeparator[0])
+	if (temp[0] && !FSPathDetail::EndsWithSeparator(temp))
 	{
 		xr_strcat(temp,Platform::kPreferredSeparator);
 	}
@@ -106,7 +123,7 @@ void FS_Path::_set_root(const char* root)
 #endif
 
 	xr_free			(m_Path);
-	m_Path			= xr_strlwr(xr_strdup(temp));
+	m_Path			= xr_strlwr(FSPathDetail::DuplicatePath(temp));
 }
 
 const char* FS_Path::_update(string_path& dest, const char* src)const
