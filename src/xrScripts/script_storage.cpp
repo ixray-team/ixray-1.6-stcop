@@ -149,6 +149,9 @@ int CScriptStorage::vscript_log(ScriptStorage::ELuaMessageType tLuaMessageType, 
 	default: NODEFAULT;
 	}
 
+	va_list marker_copy;
+	va_copy(marker_copy, marker);
+
 	xr_strcpy(S2, S);
 	S1 = S2 + xr_strlen(S);
 	int		l_iResult = vsprintf(S1, caFormat, marker);
@@ -156,7 +159,8 @@ int CScriptStorage::vscript_log(ScriptStorage::ELuaMessageType tLuaMessageType, 
 
 	xr_strcpy(S2, SS);
 	S1 = S2 + xr_strlen(SS);
-	vsprintf(S1, caFormat, marker);
+	vsprintf(S1, caFormat, marker_copy);
+	va_end(marker_copy);
 	xr_strcat(S2, "\r\n");
 
 #ifdef DEBUG
