@@ -46,7 +46,8 @@ function action_walker_activity:reset_scheme(loading, npc)
 		self.st.path_look_info = utils.path_parse_waypoints(self.st.path_look)
 	end
 
-	self.move_mgr:reset(self.st.path_walk, self.st.path_walk_info, self.st.path_look, self.st.path_look_info, self.st.team, self.st.suggested_state)
+	self.move_mgr:reset(self.st.path_walk, self.st.path_walk_info, self.st.path_look, self.st.path_look_info,
+		self.st.team, self.st.suggested_state, nil, nil, nil, nil, self.st.mute_waypoint_sound)
 	xr_sound.set_sound(npc, self.st.sound_idle)
 end
 
@@ -119,6 +120,7 @@ function set_scheme(npc, ini, scheme, section, gulag_name)
 	st.path_look = utils.cfg_get_string(ini, section, "path_look", npc, false, gulag_name)
 	st.team      = utils.cfg_get_string(ini, section, "team",      npc, false, gulag_name)
 	st.sound_idle= utils.cfg_get_string(ini, section, "sound_idle",npc, false, "")
+	st.mute_waypoint_sound = utils.cfg_get_bool(ini, section, "mute_waypoint_sound", npc, false, false)
 
 	st.suggested_state = {}
 	st.suggested_state.standing = utils.cfg_get_string(ini, section, "def_state_standing", npc, false, "")

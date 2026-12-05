@@ -113,7 +113,7 @@ end
 --' Из move_cb вернуть true, чтобы приостановить работу схемы. Чтобы продолжить движение,
 --' нужно вызвать метод set_movement_state, который включит перемещение по вейпоинтам с нужной
 --' скоростью.
-function move_mgr:reset(path_walk, path_walk_info, path_look, path_look_info, team, suggested_state, move_cb_info, no_validation, continue, use_default_sound)
+function move_mgr:reset(path_walk, path_walk_info, path_look, path_look_info, team, suggested_state, move_cb_info, no_validation, continue, use_default_sound, mute_waypoint_sound)
 	printf("move_mgr:reset() [%s]", self.object:name())
 
 	--' сколько ждать в точке, где играем анимацию 
@@ -142,6 +142,7 @@ function move_mgr:reset(path_walk, path_walk_info, path_look, path_look_info, te
 	self.syn_signal = nil
 
 	self.move_cb_info = move_cb_info
+	self.mute_waypoint_sound = mute_waypoint_sound
 	 
 	--' Возможные изменения
 	--' Изменилась команда
@@ -344,7 +345,7 @@ function move_mgr:update_standing_state(look_pos, snd)
 		self.pt_wait_time,
 		{ look_position = look_pos },
 		nil,
-		snd )
+		not self.mute_waypoint_sound and snd or nil )
 end
 
 function move_mgr:time_callback()
@@ -374,7 +375,7 @@ function move_mgr:time_callback()
 			self.team,
 			self.suggested_state,
 			self.move_cb_info,
-			self.no_validation)
+			self.no_validation, nil, nil, self.mute_waypoint_sound)
 	else
 		self:update_movement_state() -- идти дальше
 		local syn = self.path_look_info[self.last_look_index]["syn"]
@@ -473,7 +474,7 @@ function move_mgr:waypoint_callback(obj, action_type, index)
 	end
 
 	--' <ЗВУК>
-	local suggested_snd = self.path_walk_info[index]["s"]
+	local suggested_snd = not self.mute_waypoint_sound and self.path_walk_info[index]["s"]
 	if suggested_snd then
 		local snd_prob = self.path_walk_info[index]["sp"]
 		if snd_prob then

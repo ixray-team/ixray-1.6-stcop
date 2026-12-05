@@ -8,6 +8,8 @@ Space restrictor binder
 
 local updatable_binders = {}    -- биндеры, которые требуют обновлений (update)
 
+local disabled_logic = ini_file([[scripts\disabled_restrictor_logic.ltx]])
+
 function actor_update(delta)
 	for i, v in pairs(updatable_binders) do
 		v:actor_update(delta)
@@ -46,6 +48,10 @@ function restrictor_binder:net_spawn(data)
 	end
 
 	db.add_zone( self.object )
+
+	if disabled_logic:line_exist(level.name(), self.object:name()) then
+		return true
+	end
 
 	-- Не регистрироваться на апдейты, если у объекта в customdata
 	-- нет секции logic вообще.

@@ -52,6 +52,7 @@ meet = meet@yan_general_scientist_1
 [walker@scientist_quest_good]
 path_walk = yan_ucheniy_walk_talk
 path_look = yan_ucheniy_look_talk
+mute_waypoint_sound = true
 combat_ignore_cond = always
 on_info = {+yantar_scientist_talk_helmet} remark@talk_about_helmet
 danger = danger_condition@yan_ecolog
@@ -59,7 +60,7 @@ def_state_standing = yan_professor_wait
 def_state_moving1 = yan_professor_walk
 def_state_moving2 = yan_professor_walk
 def_state_moving3 = yan_professor_walk
-meet = meet@yan_general_scientist_1
+meet = meet@after_measurements
 
 [remark@talk_about_helmet]
 snd = yantar_professor_radiation_quest_2
@@ -93,6 +94,7 @@ meet = no_meet
 [walker@go_to_actor]
 path_walk = yan_ucheniy_walk_talk
 path_look = yan_ucheniy_look_talk
+mute_waypoint_sound = true
 combat_ignore_cond = always
 on_info = {+yan_kill_brain_task_start} walker@yan_2
 danger = danger_condition@yan_ecolog
@@ -100,7 +102,7 @@ def_state_standing = yan_professor_wait
 def_state_moving1 = yan_professor_walk
 def_state_moving2 = yan_professor_walk
 def_state_moving3 = yan_professor_walk
-meet = meet@yan_general_scientist_1
+meet = meet@after_measurements
 
 [walker@yan_2]
 path_walk = yan_ucheniy_walk_talk
@@ -134,6 +136,10 @@ use             = true
 use_wpn         = false
 abuse = false
 precond = usability
+
+[meet@after_measurements]:meet@yan_general_scientist_1
+meet_state = 1 | yan_professor_wait
+meet_state_wpn = 1 | yan_professor_wait
 
 [meet@no_talk]
 meet_state 		= 1 | yan_professor_wait@yantar_professor_talk_1
