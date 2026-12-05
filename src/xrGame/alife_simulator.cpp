@@ -44,6 +44,7 @@ void restart_all				()
 	if (g_object_factory != nullptr)
 		g_object_factory->release_script_engine(ai().get_script_engine());
 
+	ClearCachedIniFiles();
 	Level().FrameworkOnFrame.reset();
 	ai().script_engine().init	();
 	ai().script_engine().functor("___ixr_engine_callbacks.on_frame", Level().FrameworkOnFrame);
@@ -51,8 +52,6 @@ void restart_all				()
 #ifdef DEBUG
 	ai().moving_objects().clear	();
 #endif // DEBUG
-
-	ClearCachedIniFiles();
 }
 
 CALifeSimulator::CALifeSimulator(xrServer* server, shared_str* command_line) :
