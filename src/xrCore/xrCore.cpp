@@ -45,12 +45,12 @@ void xrCore::_initialize	(const char* _ApplicationName, xrLogger::LogCallback cb
 		// Init COM so we can use CoCreateInstance
 #ifdef IXR_WINDOWS
         CoInitializeEx	(nullptr, COINIT_MULTITHREADED);
+#endif
 
 		xr_strcpy			(Params,sizeof(Params),GetCommandLineA());
 		_strlwr_s			(Params,sizeof(Params));
 
 		LoadParams();
-#endif
 
 		// application path
 		std::string ApplicationPath = Platform::GetBinaryFolderPath().string();

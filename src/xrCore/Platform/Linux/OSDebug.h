@@ -2,10 +2,29 @@
 #include <sys/ptrace.h>
 #include <sys/wait.h>
 #include <iostream>
+#include <cstdio>
 
+// Like Windows GetCommandLineA: the whole command line, arguments separated by spaces
 IC const char* GetCommandLineA()
 {
-    return "";
+    static char cmdline[4096] = {};
+    if (cmdline[0] == 0)
+    {
+        if (FILE* f = fopen("/proc/self/cmdline", "rb"))
+        {
+            size_t n = fread(cmdline, 1, sizeof(cmdline) - 1, f);
+            fclose(f);
+            for (size_t i = 0; i < n; ++i)
+            {
+                if (cmdline[i] == 0)
+                {
+                    cmdline[i] = ' ';
+                }
+            }
+            cmdline[n] = 0;
+        }
+    }
+    return cmdline;
 }
 
 IC bool IsDebuggerPresent()
