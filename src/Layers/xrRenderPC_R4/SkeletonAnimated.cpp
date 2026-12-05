@@ -1000,6 +1000,8 @@ const	CBlendInstance::BlendSVec	&Blend				= BLEND_INST.blend_vector();
 			CBlend* B = BI;
 			if (B->blend_state() == CBlend::eFREE_SLOT)
 				continue;
+			if (LL_GetMotion(B->motionID, SelfID)->get_count() == 0)
+				continue;
 			int& b_count = keys.chanel_blend_conts[B->channel];
 			CKey* D = &keys.keys[B->channel][b_count];
 
@@ -1013,7 +1015,7 @@ const	CBlendInstance::BlendSVec	&Blend				= BLEND_INST.blend_vector();
 			Dequantize(*D, *B, M, g_AnimCubicInterpolation != 0);
 
 			const bool SkipStatic = B->AdditiveSkipStatic && SelfID < m_InertialBones.size() && !m_InertialBones[SelfID].Enabled && M.test_flag(flRKeyAbsent) && !M.test_flag(flTKeyPresent);
-			const bool has_ref = !SkipStatic && B->additive_ref.valid() && B->additive_ref.slot < m_Motions.size();
+			const bool has_ref = !SkipStatic && B->additive_ref.valid() && B->additive_ref.slot < m_Motions.size() && LL_GetMotion(B->additive_ref, SelfID)->get_count() != 0;
 			CMotion& R = has_ref ? *LL_GetMotion(B->additive_ref, SelfID) : M;
 
 			if (R.test_flag(flTKeyFFT_Bit))
@@ -1149,6 +1151,12 @@ void CKinematicsAnimated::BuildBoneMatrix(const CBoneData* bd, CBoneInstance& bi
 	SKeyTable	keys;
 	LL_BuldBoneMatrixDequatize(bd, channel_mask, keys);
 
+	if (std::all_of(std::begin(keys.chanel_blend_conts), std::end(keys.chanel_blend_conts), [](int Count) { return Count == 0; }))
+	{
+		bi.mTransform.mul_43(*parent, bd->bind_transform);
+		return;
+	}
+
 	if (m_InertialTime <= 0.f || m_InertialBones.empty())
 	{
 		LL_BoneMatrixBuild(bi, parent, keys);
@@ -1275,8 +1283,15 @@ bool CKinematicsAnimated::LL_GetMotionBoneTransform(MotionID motion, float time,
 			continue;
 		}
 
+		CMotion& BoneMotion = *LL_GetMotion(motion, *it);
+		if (BoneMotion.get_count() == 0)
+		{
+			result.mulB_43((*bones)[*it]->bind_transform);
+			continue;
+		}
+
 		CKey key;
-		Dequantize(key, sample, *LL_GetMotion(motion, *it));
+		Dequantize(key, sample, BoneMotion);
 
 		Fmatrix local;
 		local.mk_xform(key.Q, key.T);
@@ -1422,6 +1437,11 @@ void CKinematicsAnimated::InertialAddJump(u16 part, const CBlend& blend, float F
 		}
 
 		const CMotion& Motion = *LL_GetMotion(blend.motionID, Bone);
+		if (Motion.get_count() == 0)
+		{
+			continue;
+		}
+
 		CKey From, To;
 		Dequantize(From, FromSample, Motion);
 		Dequantize(To, ToSample, Motion);

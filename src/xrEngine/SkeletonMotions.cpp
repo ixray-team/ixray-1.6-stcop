@@ -87,7 +87,7 @@ bool motions_value::load(const char* N, IReader* data, vecBones* bones)
 
 	bool bRes = true;
 	// Load definitions
-	U16Vec rm_bones(bones->size(),BI_NONE);
+	U16Vec rm_bones;
 	IReader* MP = data->open_chunk(OGF_S_SMPARAMS);
 
 	if (MP)
@@ -96,6 +96,8 @@ bool motions_value::load(const char* N, IReader* data, vecBones* bones)
 		u16 part_bone_cnt = 0;
 		string128 buf;
 		R_ASSERT3(vers<=xrOGF_SMParamsVersion, "Invalid OGF/OMF version:", N);
+
+		xr_vector<bool> BoneHasTrack(bones->size(), false);
 
 		// partitions
 		u16 part_count;
@@ -106,51 +108,80 @@ bool motions_value::load(const char* N, IReader* data, vecBones* bones)
 			CPartDef& PART = m_partition[part_i];
 			MP->r_stringZ(buf, sizeof(buf));
 			PART.Name = _strlwr(buf);
-			PART.bones.resize(MP->r_u16());
+			const u16 PartTrackCount = MP->r_u16();
+			PART.bones.clear();
+			PART.bones.reserve(PartTrackCount);
 
-			for (xr_vector<u32>::iterator b_it = PART.bones.begin(); b_it < PART.bones.end(); b_it++)
+			for (u16 TrackIndex = 0; TrackIndex < PartTrackCount; TrackIndex++)
 			{
 				MP->r_stringZ(buf, sizeof(buf));
 				u16 m_idx = u16(MP->r_u32());
-				*b_it = find_bone_id(bones, buf);
-				if (Device.IsEditorMode())
+				const u16 BoneID = find_bone_id(bones, buf);
+				if (BoneID == BI_NONE)
 				{
-					if (*b_it == BI_NONE)
+					if (Device.IsEditorMode())
 					{
 						bRes = false;
 						Msg("!Can't find bone: '%s'", buf);
 					}
-
-					if (rm_bones.size() <= m_idx)
+					else
 					{
-						bRes = false;
-						Msg("!Can't load: '%s' invalid bones count", N);
+						Msg("! Motions '%s': bone '%s' is missing in the model, its track is skipped", N, buf);
 					}
 				}
-				else
+
+				if (rm_bones.size() <= m_idx)
 				{
-					R_ASSERT4(*b_it!=BI_NONE, "Can't find bone:", buf, N);
+					rm_bones.resize(m_idx + 1, BI_NONE);
 				}
 
-				if (bRes) 
-					rm_bones[m_idx] = u16(*b_it);
+				rm_bones[m_idx] = BoneID;
+				if (BoneID != BI_NONE)
+				{
+					PART.bones.push_back(BoneID);
+					BoneHasTrack[BoneID] = true;
+				}
 			}
-			part_bone_cnt = u16(part_bone_cnt + (u16)PART.bones.size());
+			part_bone_cnt = u16(part_bone_cnt + PartTrackCount);
 		}
 
-		if (Device.IsEditorMode())
+		if (rm_bones.size() != part_bone_cnt)
 		{
-			if (part_bone_cnt != (u16)bones->size())
+			if (Device.IsEditorMode())
+			{
+				bRes = false;
+				Msg("!Can't load: '%s' invalid bones count", N);
+			}
+			else
+			{
+				Debug.fatal(DEBUG_INFO, "Invalid bone track indices in motions '%s' [Tracks: '%d' <-> Indices: '%d']", N, part_bone_cnt, (u32)rm_bones.size());
+			}
+		}
+
+		if (part_bone_cnt != (u16)bones->size())
+		{
+			if (Device.IsEditorMode())
 			{
 				bRes = false;
 				Msg("!Different bone count[%s] [Object: '%d' <-> Motions: '%d']", N, bones->size(), part_bone_cnt);
 			}
+			else
+			{
+				Msg("! Different bone count [%s] [Object: '%d' <-> Motions: '%d']", N, (u32)bones->size(), part_bone_cnt);
+			}
 		}
-		else
+
+		if (!Device.IsEditorMode())
 		{
-			VERIFY3(part_bone_cnt==(u16)bones->size(), "Different bone count '%s'", N);
+			for (u16 BoneID = 0; BoneID < (u16)bones->size(); BoneID++)
+			{
+				if (!BoneHasTrack[BoneID])
+				{
+					Msg("! Motions '%s': model bone '%s' has no track, it keeps its bind pose", N, bones->at(BoneID)->name.c_str());
+				}
+			}
 		}
-		
+
 		if (bRes)
 		{
 			// motion defs (cycle&fx)
@@ -219,11 +250,11 @@ bool motions_value::load(const char* N, IReader* data, vecBones* bones)
         VERIFY3				(I->second==m_idx,"Invalid motion index:",mname);
 #endif
 		u32 dwLen = MS->r_u32();
-		for (u32 i = 0; i < bones->size(); i++)
+		for (u32 i = 0; i < rm_bones.size(); i++)
 		{
 			u16 bone_id = rm_bones[i];
-			VERIFY2(bone_id!=BI_NONE, "Invalid remap index.");
-			CMotion& M = m_motions[bones->at(bone_id)->name][m_idx];
+			CMotion SkippedMotion{};
+			CMotion& M = bone_id == BI_NONE ? SkippedMotion : m_motions[bones->at(bone_id)->name][m_idx];
 			M.set_count(dwLen);
 			M.set_flags(MS->r_u8());
 
