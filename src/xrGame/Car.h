@@ -1011,7 +1011,9 @@ virtual void ApplyDamage(u16 level);
 		ref_sound					snd_engine							;
 		ref_sound					snd_engine_start					;
 		ref_sound					snd_engine_stop						;
-		ref_sound					snd_transmission					;
+		// transmission_switch accepts one path or a comma-separated list of
+		// variants; one variant is picked at random on every gear change.
+		xr_vector<ref_sound>		snd_transmission					;
 		ref_sound					snd_gas								;
 		ref_sound					snd_brake_release					;
 		ref_sound					snd_valve							;
@@ -1025,6 +1027,7 @@ virtual void ApplyDamage(u16 level);
 		ref_sound					snd_nitro_start						;
 		ref_sound					snd_nitro_stop						;
 		ref_sound					snd_whine							;
+		ref_sound					snd_whine_reverse					;
 		ref_sound					snd_horn							;
 		ref_sound					snd_pop								;
 		ref_sound					snd_fire							;
@@ -1373,8 +1376,8 @@ private:
 	float					m_nitro_wheelie_friction_brp_factor;
 	float					m_nitro_switch_boost;
 	float					m_whine_sound_scale;
-	bool					m_whine_reverse;
 	float					m_whine_speed;
+	float					m_whine_reverse_speed;
 	float					m_whine_exterior_volume;
 	bool					m_pop;
 	float					m_pop_time;
