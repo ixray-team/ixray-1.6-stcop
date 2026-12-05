@@ -332,13 +332,14 @@ protected:
 		shared_str Animation;
 		shared_str Mark;
 		shared_str Bone;
+		shared_str ShellSection;
 	};
 
 	xr_vector<ReloadShellBinding> ReloadShellBindings;
 	shared_str ReloadShellHudSection;
 	bool ReloadShellMarksAvailable = false;
 	void LoadReloadShellBindings();
-	bool HasReloadShellMark(attachable_hud_item& Hud) const;
+	bool HasReloadCasingMark(attachable_hud_item& Hud) const;
 	void EjectReloadShells(const motion_marks& Mark);
 	
 	Fvector	ParentLinearVelocity()
@@ -746,7 +747,23 @@ public:
 private:
 	firedeps				m_current_firedeps;
 
+	struct AdditionalShell
+	{
+		shared_str PointKey;
+		shared_str Section;
+		Fvector WorldPoint;
+		Fvector Direction;
+		float Speed;
+		float Dispersion;
+		bool HasWorldPoint;
+	};
+	xr_vector<AdditionalShell> AdditionalShells;
+	const AdditionalShell* FindAdditionalShell(const shared_str& Section) const;
+	Fvector GetAdditionalShellEjectionPoint(const AdditionalShell& Shell, bool Invalidate = false);
+	void LoadAdditionalShells(const char* Section);
+
 protected:
+	void EjectAdditionalShells();
 	void UpdateFireDependencies_internal(bool need_invalidate);
 	virtual void UpdatePosition(const Fmatrix& transform);
 	virtual void UpdatePosition_alt(const Fmatrix& transform);
@@ -812,6 +829,9 @@ public:
 		}
 		return Point;
 	}
+
+	Fvector GetShellEjectionPoint(const shared_str& ShellSection, bool Invalidate);
+	const auto& GetAdditionalShells() const { return AdditionalShells; }
 
 	virtual const Fmatrix& get_ParticlesXFORM(bool need_invalidate = false) override
 	{

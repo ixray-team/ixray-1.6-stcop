@@ -619,6 +619,19 @@ void attachable_hud_item::setup_firedeps(firedeps& fd)
 	}
 }
 
+bool attachable_hud_item::GetAdditionalShellPoint(const shared_str& PointKey, Fvector& Point) const
+{
+	const auto Offset = m_measures.m_additional_shell_points.find(PointKey);
+	if (Offset == m_measures.m_additional_shell_points.end())
+	{
+		return false;
+	}
+
+	m_item_transform.transform_tiny(Point, Offset->second);
+	Point = m_parent->ToWorld(Point);
+	return true;
+}
+
 void hud_item_measures::hud_hands_positions::Load(const shared_str& section, bool is_16x9)
 {
 	bool default_is_self = sSection.size() > 0;
@@ -783,6 +796,19 @@ void hud_item_measures::load(const shared_str& sect_name, IKinematics* K, bool c
 	else
 	{
 		m_shell_point_offset.set(0, 0, 0);
+	}
+
+	m_additional_shell_points.clear();
+	for (const auto& [Key, Value] : pSettings->r_section(sect_name).Data)
+	{
+		if (Key.size() && Value.size() && xr_string_view(Key.c_str()).starts_with("additional_shell_point_"))
+		{
+			const Fvector Offset = pSettings->r_fvector3(sect_name, *Key);
+			if (_valid(Offset))
+			{
+				m_additional_shell_points.emplace(Key, Offset);
+			}
+		}
 	}
 
 	m_inertion_params.m_tendto_speed = pSettings->read_if_exists<float>(sect_name, "inertion_tendto_speed", 1.0f);

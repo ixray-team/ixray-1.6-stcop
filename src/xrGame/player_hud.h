@@ -255,6 +255,7 @@ struct hud_item_measures final
 	Fvector							m_fire_point2_offset;
 	u16								m_shell_bone = u16(-1);
 	Fvector							m_shell_point_offset;
+	xr_map<shared_str, Fvector>		m_additional_shell_points;
 
 	Fvector							m_hands_attach_real[2];//pos,rot
 
@@ -423,6 +424,7 @@ struct attachable_hud_item final
 	void update						(bool bForce);
 	void update_hud_additional		(Fmatrix& trans);
 	void setup_firedeps				(firedeps& fd);
+	bool GetAdditionalShellPoint(const shared_str& PointKey, Fvector& Point) const;
 	void render						();	
 	void render_item_ui				();
 	bool render_item_ui_query		();

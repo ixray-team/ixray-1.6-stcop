@@ -17,6 +17,7 @@ extern bool hud_adj_crosshair;
 extern bool forceFPDraw;
 extern bool forceFP2Draw;
 extern bool forceSPDraw;
+extern bool forceAdditionalSPDraw;
 extern bool b_toggle_weapon_aim;
 extern float _delta_pos;
 extern float _delta_rot;
@@ -92,6 +93,22 @@ static void HudAdjustDrawSaveButton()
 			}
 		}
 	
+		if (const auto* Weapon = p_item->m_parent_hud_item ? p_item->m_parent_hud_item->cast_weapon() : nullptr)
+		{
+			for (const auto& Shell : Weapon->GetAdditionalShells())
+			{
+				const auto Point = measures.m_additional_shell_points.find(Shell.PointKey);
+				if (Point != measures.m_additional_shell_points.end())
+				{
+					file.w_fvector3(sect, *Shell.PointKey, Point->second);
+				}
+				else
+				{
+					file.remove_line(sect, *Shell.PointKey);
+				}
+			}
+		}
+
 		if (measures.m_prop_flags.test(measures.e_fire_point))
 		{
 			file.w_fvector3(sect, "fire_point", measures.m_fire_point_offset);
@@ -394,6 +411,13 @@ static void HudAdjustRenderOverlays()
 	}
 }
 
+u32 HudAdjustShellColor(const shared_str& Section)
+{
+	const float Hue = static_cast<float>(std::hash<shared_str>{}(Section) & 0xFFFFu) / 65536.f;
+	const ImVec4 Color = ImColor::HSV(Hue, 0.75f, 1.f).Value;
+	return color_rgba_f(Color.x, Color.y, Color.z, Color.w);
+}
+
 static void HudAdjustDrawAdjustSettings()
 {
 	ImGui::Checkbox("Show crosshair", &hud_adj_crosshair);
@@ -401,6 +425,7 @@ static void HudAdjustDrawAdjustSettings()
 	ImGui::Checkbox("Show fire point box", &forceFPDraw);
 	ImGui::Checkbox("Show fire point 2 box", &forceFP2Draw);
 	ImGui::Checkbox("Show shell point box", &forceSPDraw);
+	ImGui::Checkbox("Show additional shell points", &forceAdditionalSPDraw);
 	ImGui::Checkbox("Show laser point box", &forceLPDraw);
 	ImGui::Checkbox("Show torch point box", &forceTPDraw);
 	ImGui::Checkbox("Show collision box", &forceCBDraw);
@@ -665,6 +690,62 @@ static void HudAdjustDrawItemSettings(attachable_hud_item* item)
 	
 				ImGui::EndTable();
 			}
+		}
+	}
+
+	if (wpn && !wpn->GetAdditionalShells().empty() && ImGui::CollapsingHeader("Additional shell points"))
+	{
+		for (const auto& Shell : wpn->GetAdditionalShells())
+		{
+			if (!ImGui::TreeNode(Shell.Section.c_str()))
+			{
+				continue;
+			}
+
+			if (forceAdditionalSPDraw)
+			{
+				const u32 Color = HudAdjustShellColor(Shell.Section);
+				const auto ImColorValue = ImGui::ColorConvertU32ToFloat4(
+					IM_COL32(color_get_R(Color), color_get_G(Color), color_get_B(Color), color_get_A(Color)));
+				const char* Visual = pSettings->r_string_nullable(Shell.Section, "visual");
+				ImGui::TextColored(ImColorValue, "%s", Visual ? Visual : "<no visual>");
+			}
+
+			auto& Points = item->m_measures.m_additional_shell_points;
+			if (ImGui::Button("Reset"))
+			{
+				Points.erase(Shell.PointKey);
+				if (pSettings->line_exist(item->m_sect_name, *Shell.PointKey))
+				{
+					const Fvector Offset = pSettings->r_fvector3(item->m_sect_name, *Shell.PointKey);
+					if (_valid(Offset))
+					{
+						Points.emplace(Shell.PointKey, Offset);
+					}
+				}
+			}
+
+			Fvector Offset;
+			if (const auto Point = Points.find(Shell.PointKey); Point != Points.end())
+			{
+				Offset = Point->second;
+			}
+			else if (item->m_measures.m_prop_flags.test(hud_item_measures::e_shell_point))
+			{
+				Fmatrix Inverse;
+				Inverse.invert(g_player_hud->ToWorld(item->m_item_transform));
+				Inverse.transform_tiny(Offset, fd.vLastSP);
+			}
+			else
+			{
+				Offset.set(0.f, 0.f, 0.f);
+			}
+
+			if (ImGui::DragFloat3("Offset", &Offset.x, _delta_pos, -1.0f, 1.0f, "%.6f") && _valid(Offset))
+			{
+				Points.insert_or_assign(Shell.PointKey, Offset);
+			}
+			ImGui::TreePop();
 		}
 	}
 
