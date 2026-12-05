@@ -1,7 +1,9 @@
 #include "stdafx.h"
 #include "R_Backend.h"
 #include "dx10FixedConstants.h"
+#if defined(IXR_WINDOWS)
 #include "../../xrCore/StackTrace/StackTrace.h"
+#endif
 
 CBackend RCache;
 
@@ -10,10 +12,14 @@ void CBackend::ReportNullShader()
 	if (NullShaderLogged)
 		return;
 	NullShaderLogged = true;
+#if defined(IXR_WINDOWS)
 	CONTEXT context = {};
 	RtlCaptureContext(&context);
 	for (const std::string& frame : StackTrace::BuildStackTrace(&context, 24))
 		Msg("! Null shader call: %s", frame.c_str());
+#else
+	Msg("! Null shader call: stack capture is unavailable on this platform");
+#endif
 }
 
 // Create Quad-IB

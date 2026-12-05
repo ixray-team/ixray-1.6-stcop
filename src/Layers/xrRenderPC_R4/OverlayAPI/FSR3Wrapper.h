@@ -1,6 +1,6 @@
 #pragma once
 
-#if defined(IXR_APPLE_SERIES)
+#if !defined(IXR_WINDOWS)
 class Fsr3Wrapper
 {
 public:

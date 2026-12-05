@@ -22,7 +22,7 @@ namespace
 		bool Hit;
 	};
 
-	bool NoFoliageRayCallback(const collide::rq_result& Result, LPVOID Params)
+	bool NoFoliageRayCallback(const collide::rq_result& Result, void* Params)
 	{
 		SNoFoliageQuery* Query = static_cast<SNoFoliageQuery*>(Params);
 

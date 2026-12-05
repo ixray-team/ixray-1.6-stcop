@@ -8,6 +8,7 @@
 
 #if defined(IXR_LINUX) || defined(IXR_APPLE_SERIES)
 #	define STB_IMAGE_WRITE_IMPLEMENTATION
+#	undef __null
 #	define NULL 0
 #	include <stb/stb_image_write.h>
 #endif

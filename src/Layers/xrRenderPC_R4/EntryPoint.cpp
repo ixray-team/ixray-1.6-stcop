@@ -24,7 +24,7 @@ static void RenderEntryLibraryPoint()
 }
 
 #ifdef IXR_WINDOWS
-BOOL APIENTRY DllMain(HANDLE hModule, DWORD  ul_reason_for_call, LPVOID lpReserved)
+BOOL APIENTRY DllMain(HANDLE hModule, DWORD  ul_reason_for_call, void* lpReserved)
 {
 	switch (ul_reason_for_call)
 	{

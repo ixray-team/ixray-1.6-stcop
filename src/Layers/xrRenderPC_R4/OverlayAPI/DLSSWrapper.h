@@ -1,6 +1,6 @@
 #pragma once
 
-#if !defined(IXR_APPLE_SERIES)
+#if defined(IXR_WINDOWS)
 #include <nvsdk_ngx.h>
 #include <nvsdk_ngx_helpers.h>
 #endif
@@ -60,7 +60,7 @@ public:
     ~DLSSWrapper();
 
 private:
-#if !defined(IXR_APPLE_SERIES)
+#if defined(IXR_WINDOWS)
     NVSDK_NGX_Parameter* NgxParameters = nullptr;
     NVSDK_NGX_Handle* Handle = nullptr;
 #endif
@@ -74,7 +74,7 @@ private:
 
 extern DLSSWrapper g_DLSSWrapper;
 
-#if defined(IXR_APPLE_SERIES)
+#if !defined(IXR_WINDOWS)
 inline void DLSSWrapper::Create() {}
 inline void DLSSWrapper::Destroy() {}
 inline bool DLSSWrapper::GetRenderScale(float&) { return false; }

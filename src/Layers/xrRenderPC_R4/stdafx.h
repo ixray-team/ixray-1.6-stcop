@@ -11,7 +11,7 @@
 
 #include "imgui.h"
 
-#include <D3DCompiler.h>
+#include <d3dcompiler.h>
 
 #include "DXCommonTypes.h"
 
@@ -42,9 +42,9 @@ IC	void jitter(CBlender_Compile& C)
 
 	C.r_dx10Sampler("smp_jitter");
 }
-#if defined(IXR_APPLE_SERIES)
-// HACK: the DXMT D3D / windows-compat headers leave NULL unusable (it expands to nothing),
-// and redefine _RELEASE through it. Restore both after all D3D includes.
+#if !defined(IXR_WINDOWS)
+// HACK: Native D3D compatibility headers can redefine NULL, __null and _RELEASE; restore engine semantics after all D3D includes.
+#undef __null
 #undef NULL
 #define NULL 0
 

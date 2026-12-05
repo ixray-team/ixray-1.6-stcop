@@ -65,7 +65,7 @@ Documentation is part of the change:
 
 ## Parallel viewers
 
-Viewer sessions in `src/xrGame/ImUtils/Viewer` are created on the first menu/console request, not at DLL initialization. The main level and a viewer run on the primary thread through scoped context lending; worker threads must not observe borrowed global services. Each session owns its level, AI/script, physics, HUD, inspector and R4 scene state, with synchronized shared assets. This is not process isolation. GameThread's SEH logger and stack walk are `IXR_WINDOWS`-only; other platforms call `GameThreadBody()` directly. `ViewerRenderer.cpp` is excluded from unity builds so native D3D11 headers can precede the platform compatibility layer on non-Windows.
+Viewer sessions in `src/xrGame/ImUtils/Viewer` are created on the first menu/console request, not at DLL initialization. The main level and a viewer run on the primary thread through scoped context lending; worker threads must not observe borrowed global services. Each session owns its level, AI/script, physics, HUD, inspector and R4 scene state, with synchronized shared assets. This is not process isolation. GameThread's SEH logger and stack walk are `IXR_WINDOWS`-only; other platforms call `GameThreadBody()` directly. R4's null-shader stack capture is also Windows-only. Non-Windows R4 uses no-op DLSS/FSR fallbacks rather than requiring vendor SDKs. `ViewerRenderer.cpp` is excluded from unity builds so native D3D11 headers can precede the platform compatibility layer on non-Windows.
 
 Lua processes/threads retain their owning engine; debug hooks, error reporting, and log-buffer writes use that owning engine/storage, not the active viewer or a null global pointer. Primary HUD/UI references are captured explicitly for editor context lending. Keep asynchronous primary ALife loading on its worker with its own VM instead of serializing it through the viewer. Primary single-player level workers must not enter ALife's Lua VM: script-bound upgrade/electronics managers are created by `OnAlifeSimulatorLoaded` on the ALife thread after its script work, while geometry and AI preload remain asynchronous. Failed asynchronous server connection is reported and joined before level teardown. Collision group ids and their masks remain valid for the process lifetime: creating another physics world must not reset the allocator. `physics_group_lifetime` covers existing-shell registration and concurrent allocation.
 
@@ -102,9 +102,9 @@ Before committing any change, also configure and build with GCC and Clang in WSL
 
 ```bash
 cmake -S . -B build/x64/Engine-Linux-GCC -G "Ninja Multi-Config" -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DIXRAY_CI=ON -DIXRAY_PROFILER=OFF
-cmake --build build/x64/Engine-Linux-GCC --target xrEngine xrGame --config RelWithDebInfo -j$(nproc)
+cmake --build build/x64/Engine-Linux-GCC --target xrEngine xrGame xrRender_R4 --config RelWithDebInfo -j$(nproc)
 cmake -S . -B build/x64/Engine-Linux-Clang -G "Ninja Multi-Config" -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DIXRAY_CI=ON -DIXRAY_PROFILER=OFF
-cmake --build build/x64/Engine-Linux-Clang --target xrEngine xrGame --config RelWithDebInfo -j$(nproc)
+cmake --build build/x64/Engine-Linux-Clang --target xrEngine xrGame xrRender_R4 --config RelWithDebInfo -j$(nproc)
 ```
 
 A successful utility link is not a functional test. Run a real compressor pack/unpack round-trip, including a no-`-header` `.pack_#` archive that the VFS mounts and whose extracted payload matches byte-for-byte. In a RelWithDebInfo `IXRAY_UNIT_TEST` build, run `xrLevelBuilder -compiler_smoke_spawn=<level>` with an isolated appdata profile; require `COMPILER_SMOKE: PASS` and zero Lua/FATAL errors. Test actual level geometry/light compilation from a valid `build.prj` when source data is available; do not claim it from a spawn-only check or missing source fixtures. Shared changes require Windows plus Linux/macOS Clang verification in CI or native builds; do not claim cross-platform compatibility from Windows alone.
@@ -114,7 +114,7 @@ A successful utility link is not a functional test. Run a real compressor pack/u
 ## Code rules
 
 - Unix style: code must be cross-platform across Windows, Linux, and macOS and must build with Clang. Use portable types (`u32`, `s32`, `u64`, `size_t`, `char`, ...), never WinAPI types (`DWORD`, `WORD`, `BOOL`, `HANDLE`, `LPCSTR`, `UINT`, ...). No WinAPI calls in shared code; if WinAPI is required, keep it under `#ifdef _WIN32` (or in `Platform` code) and write a cross-platform equivalent for Linux and macOS. No MSVC-only extensions.
-- Compile-time arithmetic must use `constexpr` values such as `PI`, not non-`constexpr` globals such as `PI_DIV_2`. Use forward slashes in `#include` paths on every platform.
+- Compile-time arithmetic must use `constexpr` values such as `PI`, not non-`constexpr` globals such as `PI_DIV_2`. Use forward slashes and exact filename casing in `#include` paths on every platform.
 - Types: `u32`, `xr_vector`, `xr_string`, `xr_string_view`, `xr_hash_map`, `xr_hash_set`, `xr_unique_ptr`, `shared_str`. `#pragma once`. `std::` only when no IXR alias exists, or before `Memory._initialize`.
 - Locks: `xrCriticalSection` + `xrCriticalSectionGuard`, or `xrSRWLock` + `xrSRWLockGuard` (`shared = true` for readers). No `std::mutex`, `std::shared_mutex`, or `std::lock_guard`.
 - RAII for memory, files, threads, mutexes, OS handles, SDL, and GPU objects. A one-off resource in the whole engine can be acquired and released by hand.

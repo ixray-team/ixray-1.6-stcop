@@ -952,7 +952,7 @@ CRenderTarget::CRenderTarget()
 					for (u32 x=0; x<TEX_material_LdotN; x++)
 					{
 						u16*	p	=	(u16*)		
-							(LPBYTE (subData.pSysMem) 
+							(reinterpret_cast<u8*>(&tempData[0])
 							+ slice*subData.SysMemSlicePitch 
 							+ y*subData.SysMemPitch + x*2);
 						float	ld	=	float(x)	/ float	(TEX_material_LdotN-1);
@@ -1046,7 +1046,7 @@ CRenderTarget::CRenderTarget()
 					generate_jitter(data, TEX_jitter_count);
 					for(u32 it = 0; it < TEX_jitter_count; it++)
 					{
-						u32* p = (u32*)(LPBYTE(subData[it].Data) + y * subData[it].DataSize + x * 4);
+						u32* p = (u32*)(reinterpret_cast<u8*>(&tempData[it][0]) + y * subData[it].DataSize + x * 4);
 						*p = data[it];
 					}
 				}
