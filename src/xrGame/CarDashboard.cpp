@@ -606,6 +606,9 @@ bool CCarDashboard::UpdateGear(CBoneInstance& Bone, Fmatrix& Result)
 
 		if (!GearLever.Manual)
 		{
+			// The automatic lever moves only along X; keep its gate at the
+			// current position so the H-pattern does not delay the shift.
+			AngleZ = GearLever.CurrentAngleZ;
 			if (Telemetry.EngineOn || Telemetry.SpeedKmh > 1.f)
 			{
 				AngleX = (Gear == 0) ? GearLever.ReverseAngleX : GearLever.DriveAngleX;
@@ -639,12 +642,10 @@ bool CCarDashboard::UpdateGear(CBoneInstance& Bone, Fmatrix& Result)
 
 			if (Telemetry.TransmissionSwitching)
 			{
-				// Out of the current gate, through the neutral center, then into
-				// the target gate. A same-gate shift keeps its side.
+				// Pull out of the current slot to the neutral line, then slide
+				// sideways into the target gate. A same-gate shift keeps its side.
 				AngleX = GearLever.ParkAngleX;
-				AngleZ = (fabsf(GearLever.CurrentAngleZ - FinalAngleZ) > 0.01f)
-					? GearLever.MiddleAngle
-					: FinalAngleZ;
+				AngleZ = FinalAngleZ;
 			}
 			else
 			{
@@ -663,35 +664,46 @@ bool CCarDashboard::UpdateGear(CBoneInstance& Bone, Fmatrix& Result)
 			float Delay = Telemetry.TransmissionSwitchDelay;
 			if (Delay > 0.f)
 			{
-				// The lever first travels along X (out of the gate), then along Z.
+				// Leaving the current slot goes along X first and only then sideways.
+				// Entering the target slot is the opposite: the lever aligns with the
+				// target gate before it is pushed in, so a gate change never enters
+				// the slot through the middle gate.
 				clamp(Delay, 0.f, 1.f);
 				const float Speed = (50.f + 150.f * (1.f - Delay)) * GearLever.Speed * Device.fTimeDelta;
-				if (GearLever.CurrentAngleX != AngleX)
+
+				const auto MoveTowards = [](float& Value, float Target, float Step)
 				{
-					if (GearLever.CurrentAngleX > AngleX)
+					if (Value < Target)
 					{
-						GearLever.CurrentAngleX -= Speed;
-						clamp(GearLever.CurrentAngleX, AngleX, GearLever.CurrentAngleX);
+						Value = clampr(Value + Step, Value, Target);
+					}
+					else if (Value > Target)
+					{
+						Value = clampr(Value - Step, Target, Value);
+					}
+				};
+
+				// H-pattern: leave the current slot along the neutral line, slide
+				// sideways into the target gate, then push into the target slot.
+				// The slot is entered only while the gate is already aligned;
+				// otherwise the lever would start entering, be pulled back out and
+				// twitch between the neutral line and the gear every frame.
+				if (GearLever.CurrentAngleZ != AngleZ)
+				{
+					if (GearLever.CurrentAngleX != GearLever.ParkAngleX)
+					{
+						MoveTowards(GearLever.CurrentAngleX, GearLever.ParkAngleX, Speed);
 					}
 					else
 					{
-						GearLever.CurrentAngleX += Speed;
-						clamp(GearLever.CurrentAngleX, GearLever.CurrentAngleX, AngleX);
+						MoveTowards(GearLever.CurrentAngleZ, AngleZ, Speed * 0.5f);
 					}
 				}
-				else
+				else if (GearLever.CurrentAngleX != AngleX)
 				{
-					if (GearLever.CurrentAngleZ > AngleZ)
-					{
-						GearLever.CurrentAngleZ -= Speed * 0.5f;
-						clamp(GearLever.CurrentAngleZ, AngleZ, GearLever.CurrentAngleZ);
-					}
-					if (GearLever.CurrentAngleZ < AngleZ)
-					{
-						GearLever.CurrentAngleZ += Speed * 0.5f;
-						clamp(GearLever.CurrentAngleZ, GearLever.CurrentAngleZ, AngleZ);
-					}
+					MoveTowards(GearLever.CurrentAngleX, AngleX, Speed);
 				}
+
 				AngleX = GearLever.CurrentAngleX;
 				AngleZ = GearLever.CurrentAngleZ;
 			}
