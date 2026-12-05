@@ -331,6 +331,7 @@ void CCustomDevice::OnStateSwitch(u8 S)
 		return;
 	}
 
+	const bool AfterThrow = GetState() == eHandThrowEnd;
 	inherited::OnStateSwitch(S);
 
 	switch (S)
@@ -351,6 +352,7 @@ void CCustomDevice::OnStateSwitch(u8 S)
 	}break;
 	case eIdle:
 	{
+		SetPending(AfterThrow);
 		PlayAnimIdle();
 		SetPending(false);
 	}break;
@@ -596,12 +598,12 @@ bool CCustomDevice::NeedBlockSprint() const
 
 bool CCustomDevice::CanDrawHand() const
 {
-	return m_eAnimationsFlags.test(EAnimationsFlags::af_det_hand_draw) && (GetState() == eIdle || GetState() == eHandHide);
+	return m_eAnimationsFlags.test(EAnimationsFlags::af_det_hand_draw) && (GetState() == eIdle || GetState() == eHandHide || GetState() == eSprintStart || GetState() == eSprintEnd);
 }
 
 bool CCustomDevice::CanHideHand() const
 {
-	return m_eAnimationsFlags.test(EAnimationsFlags::af_det_hand_hide) && (GetState() == eIdle || GetState() == eHandDraw);
+	return m_eAnimationsFlags.test(EAnimationsFlags::af_det_hand_hide) && (GetState() == eIdle || GetState() == eHandDraw || GetState() == eSprintStart || GetState() == eSprintEnd);
 }
 
 bool CCustomDevice::CanThrowHand() const

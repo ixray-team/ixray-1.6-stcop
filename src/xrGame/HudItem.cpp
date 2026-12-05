@@ -474,6 +474,14 @@ void CHudItem::UpdateHudAdditonal(Fmatrix& trans)
 
 void CHudItem::UpdateCL()
 {
+	if (!m_bSwitchSprint && !cast_custom_device() && m_eAnimationsFlags.test(EAnimationsFlags::af_sprint_in_out) && GetState() == eIdle && GetNextState() == eIdle && HudItemData() && MovingAnimAllowedNow())
+	{
+		if (CActor* Actor = object().H_Parent() ? object().H_Parent()->cast_actor() : nullptr; Actor && (Actor->GetMovementState(eReal) & ACTOR_DEFS::EMoveCommand::mcSprint))
+		{
+			TryStartSprint();
+		}
+	}
+
 	if (m_current_motion_def)
 	{
 		if (m_bStopAtEndAnimIsRunning)
@@ -819,15 +827,7 @@ bool CHudItem::TryPlayAnimIdle()
 
 				if (!m_bSwitchSprint && m_eAnimationsFlags.test(EAnimationsFlags::af_sprint_in_out))
 				{
-					if (TryStartSprint())
-					{
-						return true;
-					}
-
-					if (cast_custom_device())
-					{
-						return false;
-					}
+					return TryStartSprint();
 				}
 
 				if (m_eAnimationsFlags.test(EAnimationsFlags::af_sprint))
@@ -1016,6 +1016,13 @@ bool CHudItem::TryStartSprint()
 		return false;
 	}
 
+	const u8 PairedState = PairedDevice ? PairedDevice->GetNextState() : u8(eHidden);
+
+	if (PairedDevice && PairedDevice != this && PairedState == eShowing && PairedDevice->m_eAnimationsFlags.test(EAnimationsFlags::af_sprint_in_out))
+	{
+		return false;
+	}
+
 	const bool Started = !m_bSwitchSprint;
 
 	if (Main && !Main->m_bSwitchSprint && (Main == this || (Main->m_eAnimationsFlags.test(EAnimationsFlags::af_sprint_in_out) && !Main->IsZoomed())))
@@ -1024,7 +1031,6 @@ bool CHudItem::TryStartSprint()
 		Main->SwitchState(eSprintStart);
 	}
 
-	const u8 PairedState = PairedDevice ? PairedDevice->GetNextState() : u8(eHidden);
 	if (PairedDevice && !PairedDevice->m_bSwitchSprint && PairedDevice->m_eAnimationsFlags.test(EAnimationsFlags::af_sprint_in_out) && PairedState != eShowing && PairedState != eHiding && PairedState != eHidden)
 	{
 		PairedDevice->m_bSwitchSprint = true;
