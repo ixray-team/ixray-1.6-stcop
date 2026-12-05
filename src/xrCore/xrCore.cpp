@@ -14,6 +14,31 @@
 #include "stack_string.h"
 #include "ECS/EntityManager.h"
 #include "IniCache.h"
+
+#ifndef IXR_WINDOWS
+namespace
+{
+	char g_CommandLine[4096] = {};
+}
+
+const char* GetCommandLineA()
+{
+	return g_CommandLine;
+}
+
+void Platform::SetCommandLine(int Argc, char* Argv[])
+{
+	g_CommandLine[0] = 0;
+	for (int i = 0; i < Argc; ++i)
+	{
+		if (i > 0)
+		{
+			xr_strcat(g_CommandLine, " ");
+		}
+		xr_strcat(g_CommandLine, Argv[i]);
+	}
+}
+#endif
 #include "IniReadAhead.h"
 
 XRCORE_API xrCore	Core;
@@ -47,8 +72,6 @@ void xrCore::_initialize	(const char* _ApplicationName, xrLogger::LogCallback cb
         CoInitializeEx	(nullptr, COINIT_MULTITHREADED);
 #endif
 
-		// CApplication already fills Params from argv on platforms without a GetCommandLineA source
-		// (macOS, BSD return an empty string): keep them instead of wiping every switch
 		if (const char* CommandLine = GetCommandLineA(); CommandLine && CommandLine[0])
 		{
 			xr_strcpy(Params, sizeof(Params), CommandLine);

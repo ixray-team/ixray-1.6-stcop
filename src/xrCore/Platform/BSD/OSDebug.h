@@ -3,9 +3,11 @@
 #include <sys/wait.h>
 #include <iostream>
 
-IC const char* GetCommandLineA()
+XRCORE_API const char* GetCommandLineA();
+
+namespace Platform
 {
-    return "";
+    XRCORE_API void SetCommandLine(int Argc, char* Argv[]);
 }
 
 IC bool IsDebuggerPresent()
