@@ -211,7 +211,11 @@ void CUIMPPlayerName::OnFocusLost()
 
 void GetCDKey_FromRegistry(char* cdkey)
 {
-	ReadRegistry_StrValue(REGISTRY_VALUE_GSCDKEY, cdkey);
+	if (!ReadRegistry_StrValue(REGISTRY_VALUE_GSCDKEY, cdkey))
+	{
+		cdkey[0] = 0;
+		return;
+	}
 	if ( xr_strlen(cdkey) > 64 )
 	{
 		cdkey[64] = 0;

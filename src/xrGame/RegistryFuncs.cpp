@@ -114,7 +114,8 @@ bool	ReadRegistry_StrValue	(const char* rKeyName, char* value )
 #ifdef IXR_WINDOWS
 	return ReadRegistryValue(rKeyName, REG_SZ, value);
 #else
-	return true;
+	value[0] = 0;
+	return false;
 #endif
 }
 
