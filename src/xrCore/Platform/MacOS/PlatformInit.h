@@ -92,7 +92,7 @@ using HDC = void*;
 #define SUCCEEDED(hr) (((HRESULT)(hr)) >= 0)
 #define FAILED(hr) (((HRESULT)(hr)) < 0)
 #define S_OK 0x00000000
-#define S_FALSE 0x10000000
+#define S_FALSE 0x00000001
 #define E_FAIL 0x80004005
 
 #define xr_strerror(errno, buffer, bufferSize) strerror_r(errno, buffer, sizeof(buffer))
