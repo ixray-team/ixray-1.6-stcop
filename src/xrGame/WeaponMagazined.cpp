@@ -1899,6 +1899,11 @@ void CWeaponMagazined::OnShot()
 		StartShellParticle(ParentLinearVelocity());
 	}
 
+	if (!IsMisfire())
+	{
+		EjectAdditionalShells();
+	}
+
 	StartFlameParticle();
 	StartSmokeParticle(ParentLinearVelocity());
 

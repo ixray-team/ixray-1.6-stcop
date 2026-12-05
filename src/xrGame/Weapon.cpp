@@ -936,10 +936,7 @@ void CWeapon::Load		(const char* section)
 		}
 	}
 
-	if (!m_ShellMeshes.empty())
-	{
-		LoadReloadShellBindings();
-	}
+	LoadReloadShellBindings();
 	m_bSpawnShellOnLastShot = READ_IF_EXISTS(pSettings, r_bool, section, "spawn_shell_on_last_shot", true);
 	m_vShellDir = READ_IF_EXISTS(pSettings, r_fvector3, section, "shell_dir", Fvector(1.f, 0.f, 0.f));
 	m_fShellEjectionSpeed = READ_IF_EXISTS(pSettings, r_float, section, "shell_ejection_speed", 20.f);
@@ -947,11 +944,122 @@ void CWeapon::Load		(const char* section)
 	m_fShellEjectionDispersionAngle = READ_IF_EXISTS(pSettings, r_float, section, "shell_ejection_dispersion_angle", 30.f);
 	clamp(m_fShellEjectionDispersionAngle, 0.f, 90.f);
 	m_fShellTime = READ_IF_EXISTS(pSettings, r_float, section, "shell_time", 0.f);
+	LoadAdditionalShells(section);
 
 	if (m_sShellBone)
 	{
 		IKinematics* k = Visual()->dcast_PKinematics();
 		m_mShellBone = k->LL_GetTransform(k->LL_BoneID(*m_sShellBone));
+	}
+}
+
+namespace
+{
+	bool IsValidShellSection(const shared_str& Section)
+	{
+		if (!Section.size() || !pSettings->section_exist(Section))
+		{
+			return false;
+		}
+		const char* Class = READ_IF_EXISTS(pSettings, r_string, Section, "class", nullptr);
+		return Class && xr_strcmp(Class, "SHELL_S_") == 0 && READ_IF_EXISTS(pSettings, r_string, Section, "visual", nullptr);
+	}
+}
+
+void CWeapon::LoadAdditionalShells(const char* Section)
+{
+	AdditionalShells.clear();
+	for (u32 Index = 0;; ++Index)
+	{
+		const shared_str MeshKey = shared_str().printf("additional_shell_mesh_%u", Index);
+		if (!pSettings->line_exist(Section, *MeshKey))
+		{
+			break;
+		}
+
+		const shared_str ShellSection = pSettings->r_string(Section, *MeshKey);
+		if (!IsValidShellSection(ShellSection))
+		{
+			Msg("! [%s]: %s must refer to a SHELL_S_ section with a visual", Section, MeshKey.c_str());
+			continue;
+		}
+
+		// The spawned section identifies the point when the shell updates its position.
+		if (FindAdditionalShell(ShellSection)
+			|| std::ranges::any_of(m_ShellMeshes, [&](const auto& Entry) { return Entry.second == ShellSection; }))
+		{
+			Msg("! [%s]: %s reuses shell section '%s'", Section, MeshKey.c_str(), ShellSection.c_str());
+			continue;
+		}
+
+		const shared_str PointKey = shared_str().printf("additional_shell_point_%u", Index);
+		const shared_str DirectionKey = shared_str().printf("additional_shell_dir_%u", Index);
+		const shared_str SpeedKey = shared_str().printf("additional_shell_ejection_speed_%u", Index);
+		const shared_str DispersionKey = shared_str().printf("additional_shell_ejection_dispersion_angle_%u", Index);
+		AdditionalShell Shell{
+			PointKey,
+			ShellSection,
+			pSettings->read_if_exists<Fvector>(Section, *PointKey, zero_vel),
+			pSettings->read_if_exists<Fvector>(Section, *DirectionKey, m_vShellDir),
+			pSettings->read_if_exists<float>(Section, *SpeedKey, m_fShellEjectionSpeed),
+			pSettings->read_if_exists<float>(Section, *DispersionKey, m_fShellEjectionDispersionAngle),
+			pSettings->line_exist(Section, *PointKey),
+		};
+		if (!_valid(Shell.WorldPoint) || !_valid(Shell.Direction) || !_valid(Shell.Speed)
+			|| Shell.Speed < 0.f || !_valid(Shell.Dispersion))
+		{
+			Msg("! [%s]: invalid ejection parameters for %s", Section, MeshKey.c_str());
+			continue;
+		}
+		clamp(Shell.Dispersion, 0.f, 90.f);
+		AdditionalShells.push_back(Shell);
+	}
+}
+
+const CWeapon::AdditionalShell* CWeapon::FindAdditionalShell(const shared_str& Section) const
+{
+	const auto Shell = std::ranges::find(AdditionalShells, Section, &AdditionalShell::Section);
+	return Shell != AdditionalShells.end() ? &*Shell : nullptr;
+}
+
+Fvector CWeapon::GetShellEjectionPoint(const shared_str& ShellSection, bool Invalidate)
+{
+	const auto* Shell = FindAdditionalShell(ShellSection);
+	return Shell ? GetAdditionalShellEjectionPoint(*Shell, Invalidate) : GetShellEjectionPoint(Invalidate);
+}
+
+Fvector CWeapon::GetAdditionalShellEjectionPoint(const AdditionalShell& Shell, bool Invalidate)
+{
+	UpdateFireDependencies(Invalidate);
+	Fvector Point;
+	if (const auto* Hud = GetHUDmode() ? HudItemData() : nullptr)
+	{
+		if (Hud->GetAdditionalShellPoint(Shell.PointKey, Point))
+		{
+			Device.transform_hud2world(Point);
+			return Point;
+		}
+	}
+	else if (Shell.HasWorldPoint)
+	{
+		XFORM().transform_tiny(Point, Shell.WorldPoint);
+		return Point;
+	}
+	return GetShellEjectionPoint();
+}
+
+void CWeapon::EjectAdditionalShells()
+{
+	if (AdditionalShells.empty())
+	{
+		return;
+	}
+
+	const Fvector ParentVelocity = ParentLinearVelocity();
+	for (const auto& Shell : AdditionalShells)
+	{
+		StartShellEjection(ParentVelocity, Shell.Section, GetAdditionalShellEjectionPoint(Shell),
+			ID(), Shell.Direction, Shell.Speed, Shell.Dispersion);
 	}
 }
 
@@ -995,17 +1103,32 @@ void CWeapon::LoadReloadShellBindings()
 				continue;
 			}
 
-			xr_string BoneName(Pair.c_str() + Separator + 1);
+			const size_t SectionSeparator = Pair.find(':', Separator + 1);
+			const size_t BoneEnd = SectionSeparator == xr_string::npos ? Pair.size() : SectionSeparator;
+			xr_string BoneName(Pair.data() + Separator + 1, static_cast<u32>(BoneEnd - Separator - 1));
 			_Trim(BoneName);
-			if (!BoneName.empty())
+			if (BoneName.empty())
 			{
-				ReloadShellBindings.push_back({Animation, MarkName.c_str(), BoneName.c_str()});
+				continue;
 			}
+
+			shared_str ShellSection;
+			if (SectionSeparator != xr_string::npos)
+			{
+				xr_string Name(Pair.c_str() + SectionSeparator + 1);
+				ShellSection = _Trim(Name).c_str();
+				if (!IsValidShellSection(ShellSection))
+				{
+					Msg("! [%s]: %s must refer to a SHELL_S_ section with a visual", ReloadShellHudSection.c_str(), Key.c_str());
+					continue;
+				}
+			}
+			ReloadShellBindings.push_back({Animation, MarkName.c_str(), BoneName.c_str(), ShellSection});
 		}
 	}
 }
 
-bool CWeapon::HasReloadShellMark(attachable_hud_item& Hud) const
+bool CWeapon::HasReloadCasingMark(attachable_hud_item& Hud) const
 {
 	IKinematicsAnimated* Motions = Hud.m_model_combined ? Hud.m_model->dcast_PKinematicsAnimated() : g_player_hud->GetModel();
 	if (Motions == nullptr)
@@ -1015,6 +1138,11 @@ bool CWeapon::HasReloadShellMark(attachable_hud_item& Hud) const
 
 	for (const ReloadShellBinding& Binding : ReloadShellBindings)
 	{
+		// Explicit reload objects do not replace casings ejected on a shot.
+		if (Binding.ShellSection.size())
+		{
+			continue;
+		}
 		const player_hud_motion* Alias = Hud.m_hand_motions.find_motion(Binding.Animation);
 		if (Alias == nullptr || Hud.m_model->LL_BoneID(Binding.Bone) == BI_NONE)
 		{
@@ -5110,7 +5238,7 @@ u32 CWeapon::FakeReload()
 
 void CWeapon::EjectReloadShells(const motion_marks& Mark)
 {
-	if (!ReloadShellMarksAvailable || m_ShellMeshes.empty() || !GetHUDmode())
+	if (ReloadShellBindings.empty() || !GetHUDmode())
 	{
 		return;
 	}
@@ -5121,8 +5249,12 @@ void CWeapon::EjectReloadShells(const motion_marks& Mark)
 		return;
 	}
 
-	const auto Section = m_ShellMeshes.find(GetAmmoType());
-	const shared_str& Shell = Section == m_ShellMeshes.end() ? m_ShellMeshes.begin()->second : Section->second;
+	const shared_str* CasingSection = nullptr;
+	if (ReloadShellMarksAvailable && !m_ShellMeshes.empty())
+	{
+		const auto Section = m_ShellMeshes.find(GetAmmoType());
+		CasingSection = Section == m_ShellMeshes.end() ? &m_ShellMeshes.begin()->second : &Section->second;
+	}
 	for (const ReloadShellBinding& Binding : ReloadShellBindings)
 	{
 		if (Binding.Animation != m_current_motion || Binding.Mark != Mark.name)
@@ -5130,8 +5262,9 @@ void CWeapon::EjectReloadShells(const motion_marks& Mark)
 			continue;
 		}
 
+		const shared_str* ShellSection = Binding.ShellSection.size() ? &Binding.ShellSection : CasingSection;
 		const u16 Bone = Hud->m_model->LL_BoneID(Binding.Bone);
-		if (Bone == BI_NONE)
+		if (ShellSection == nullptr || Bone == BI_NONE)
 		{
 			continue;
 		}
@@ -5140,7 +5273,7 @@ void CWeapon::EjectReloadShells(const motion_marks& Mark)
 		Fvector Position;
 		Hud->m_model->LL_GetBoneWorldPosition(Bone, Hud->m_item_transform, Position);
 		Device.transform_hud2world(Position);
-		StartShellEjection(ParentLinearVelocity(), Shell, Position);
+		StartShellEjection(ParentLinearVelocity(), *ShellSection, Position);
 	}
 }
 
@@ -5556,15 +5689,12 @@ void CWeapon::on_a_hud_attach()
 {
 	inherited::on_a_hud_attach();
 
-	if (!m_ShellMeshes.empty())
+	if (ReloadShellHudSection != HudSection())
 	{
-		if (ReloadShellHudSection != HudSection())
-		{
-			LoadReloadShellBindings();
-		}
-		attachable_hud_item* Hud = HudItemData();
-		ReloadShellMarksAvailable = !ReloadShellBindings.empty() && Hud && HasReloadShellMark(*Hud);
+		LoadReloadShellBindings();
 	}
+	attachable_hud_item* Hud = HudItemData();
+	ReloadShellMarksAvailable = !m_ShellMeshes.empty() && !ReloadShellBindings.empty() && Hud && HasReloadCasingMark(*Hud);
 	ForceUpdateHUD();
 }
 
