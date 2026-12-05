@@ -487,6 +487,7 @@ public:
 	void					attach_Vehicle			(CHolderCustom* vehicle);
 	void					ReapplyVehicleVisual	();
 	void					SetVehicleAnimationsEnabled(bool Enabled);
+	void					SetVehicleVisualRotation(float Rotation) { m_vehicle_visual_rotation = Rotation; }
 	void					LoadVehicleAnimationSet(LPCSTR Path);
 	bool					use_HolderEx			(CHolderCustom* object, bool bForce);
 
@@ -524,6 +525,9 @@ public:
 	SActorVehicleAnims*		m_vehicle_anims;
 	CVehicleAnimPause		m_vehicle_anim_pause;
 	float					m_vehicle_steer_angle = 0.f;
+	// Render-only yaw of the actor visuals. Car first-person views use it to
+	// turn the driver model with a camera that turned too far sideways.
+	float					m_vehicle_visual_rotation = 0.f;
 	// True while the driver model is placed on a turret and plays the gunner
 	// pose instead of the steering idles.
 	bool					m_gunner_pose = false;

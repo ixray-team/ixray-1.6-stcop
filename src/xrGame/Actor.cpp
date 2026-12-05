@@ -2992,7 +2992,25 @@ void CActor::shedule_Update	(u32 DT)
 void CActor::renderable_Render()
 {
 	VERIFY(_valid(XFORM()));
+
+	// A car first-person camera may turn the visible driver model with the view.
+	// Apply the rotation only while drawing so the actor's gameplay transform
+	// still points at the seat for attachment, scripts and physics.
+	const bool Turned = fabsf(m_vehicle_visual_rotation) > EPS_L;
+	Fmatrix SavedXform = XFORM();
+	if (Turned)
+	{
+		Fmatrix EscapeRotation;
+		EscapeRotation.rotateY(m_vehicle_visual_rotation);
+		XFORM().mulB_43(EscapeRotation);
+	}
+
 	inherited::renderable_Render();
+
+	if (Turned)
+	{
+		XFORM().set(SavedXform);
+	}
 
 	// CInventoryOwner::renderable_Render() draws the active item and the
 	// strapped-back weapons manually, bypassing their visibility flags. While

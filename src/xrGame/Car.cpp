@@ -2210,6 +2210,7 @@ void CCar::UpdateDriverHands()
 	Params.CarKinematics = PKinematics(Visual());
 	Params.CarXform = XFORM();
 	Params.SeatXform.mul_43(XFORM(), m_sits_transforms);
+	Params.VisualRotation = m_driver_first_person_escape_rotation;
 	Params.SteerAngle = m_steer_angle;
 
 	const float EffectiveSwitchDelay = m_transmission_switch_delay * (m_nitro_engage ? m_nitro_switch_boost : 1.f);
@@ -2228,6 +2229,51 @@ void CCar::RenderDriverHands()
 		return;
 
 	DriverHands.Render();
+}
+
+void CCar::UpdateDriverFirstPersonEscape()
+{
+	// The first-person camera is fixed in the cabin and may turn far enough
+	// sideways to expose the side of the visible driver model. Past the
+	// configured yaw the whole first-person content (body and hand model) turns
+	// with the camera instead of sliding out of the seat. The model keeps the
+	// same position and only follows the view, so the relative angle between
+	// the camera and the model stays at the configured threshold.
+	float EscapeRotation = 0.f;
+	CActor* Driver = OwnerActor();
+	if (Driver != nullptr &&
+		Driver->IsMyCamera() &&
+		m_driver_first_person_escape_angle > 0.f &&
+		active_camera != nullptr &&
+		active_camera->tag == EctFirstCam &&
+		!IsGunnerActive())
+	{
+		// Measure the camera in the model's local frame. The model turns about
+		// its own vertical axis, so a local angle keeps the rotation and the
+		// measured angle on the same axis even when the seat bone is not aligned
+		// with the car body.
+		Fmatrix ModelInverse = Driver->XFORM();
+		ModelInverse.invert();
+
+		Fvector LocalLook;
+		ModelInverse.transform_dir(LocalLook, active_camera->vDirection);
+
+		const float Yaw = atan2f(LocalLook.x, LocalLook.z);
+		const float Threshold = deg2rad(m_driver_first_person_escape_angle);
+		if (fabsf(Yaw) > Threshold)
+		{
+			// Turn in the same direction as the camera. Subtracting the
+			// threshold instead of using the full yaw keeps the rotation
+			// continuous when the camera crosses it.
+			EscapeRotation = Yaw > 0.f ? Yaw - Threshold : Yaw + Threshold;
+		}
+	}
+
+	m_driver_first_person_escape_rotation = EscapeRotation;
+	if (Driver != nullptr)
+	{
+		Driver->SetVehicleVisualRotation(EscapeRotation);
+	}
 }
 
 CCarTurret* CCar::FindActiveGunner()
@@ -2315,6 +2361,7 @@ void CCar::UpdateEx			(float fov)
 		OnCameraChange(saved_camera);
 	}
 
+	UpdateDriverFirstPersonEscape();
 	VisualUpdate(fov);
 	if (!IsGunnerActive())
 		UpdateSteerAnimation();
@@ -4175,6 +4222,10 @@ void CCar::LoadHandlingAndCameraDefinitions(CInifile* ini)
 	m_hide_driver_first_person = pSettings->read_if_exists<bool>(cNameSect_str(), "hide_driver_first_person", m_hide_driver_first_person);
 	m_hide_driver_head_arms_first_person = pSettings->read_if_exists<bool>(cNameSect_str(), "hide_driver_head_arms_first_person", m_hide_driver_head_arms_first_person);
 	m_driver_first_person_animations = pSettings->read_if_exists<bool>(cNameSect_str(), "driver_first_person_animations", m_driver_first_person_animations);
+	// Camera yaw at which the visible first-person model starts turning with
+	// the view. 0 keeps the feature off; 179 is the largest meaningful yaw.
+	m_driver_first_person_escape_angle = pSettings->read_if_exists<float>(cNameSect_str(), "driver_first_person_escape_angle", 0.f);
+	clamp(m_driver_first_person_escape_angle, 0.f, 179.f);
 	// SoC and CoP/CS use different actor skeletons, so their car animation
 	// OMFs are not interchangeable. SoC reads the dedicated key.
 	m_driver_car_animation = pSettings->read_if_exists<str_c>(
