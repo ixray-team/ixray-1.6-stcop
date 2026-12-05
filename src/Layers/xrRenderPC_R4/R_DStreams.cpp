@@ -97,7 +97,7 @@ void* _VertexStream::Lock	( u32 vl_Count, u32 Stride, u32& vOffset )
 	}
 	VERIFY				( pData );
 
-	return LPVOID		( pData );
+	return static_cast<void*>(pData);
 }
 
 void _VertexStream::Unlock(u32 Count, u32 Stride)

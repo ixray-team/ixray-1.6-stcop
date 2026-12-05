@@ -92,9 +92,9 @@ void CDetail::transfer	(Fmatrix& mXform, fvfVertexOut* vDest, u32 C, u16* iDest,
 
 	u32	item = (iOffset << 16) | iOffset;
 	u32	count = number_indices / 2;
-	LPDWORD	sit = LPDWORD(indices);
-	LPDWORD	send = sit + count;
-	LPDWORD	dit = LPDWORD(iDest);
+	u32*	sit = reinterpret_cast<u32*>(indices);
+	u32*	send = sit + count;
+	u32*	dit = reinterpret_cast<u32*>(iDest);
 
 	for (; sit != send; dit++, sit++)
 	{
@@ -125,9 +125,9 @@ void CDetail::transfer	(Fmatrix& mXform, fvfVertexOut* vDest, u32 C, u16* iDest,
 
 	u32	item = (iOffset << 16) | iOffset;
 	u32	count = number_indices / 2;
-	LPDWORD	sit = LPDWORD(indices);
-	LPDWORD	send = sit + count;
-	LPDWORD	dit = LPDWORD(iDest);
+	u32*	sit = reinterpret_cast<u32*>(indices);
+	u32*	send = sit + count;
+	u32*	dit = reinterpret_cast<u32*>(iDest);
 
 	for (; sit != send; dit++, sit++)
 	{

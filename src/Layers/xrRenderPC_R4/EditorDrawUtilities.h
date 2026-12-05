@@ -27,7 +27,7 @@ struct RENDER_API SEditorPrimitiveBuffer
 		GEditorDraw.DP(p_type, pGeom, 0, p_cnt);
 	}
 
-	void CreateFromData(ERHI_PRIMITIVE_TOPOLOGY _pt, u32 _p_cnt, u32 FVF, LPVOID vertices, u32 _v_cnt, u16* indices = 0, u32 _i_cnt = 0);
+	void CreateFromData(ERHI_PRIMITIVE_TOPOLOGY _pt, u32 _p_cnt, u32 FVF, void* vertices, u32 _v_cnt, u16* indices = 0, u32 _i_cnt = 0);
 	void Destroy();
 	void Render()
 	{

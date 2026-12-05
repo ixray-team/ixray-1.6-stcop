@@ -81,7 +81,7 @@ constexpr u32 m_SelectionRect = color_rgba(127,255,127,64);
 
 u32 m_ColorSafeRect = 0xffB040B0;
 
-void SPrimitiveBuffer::CreateFromData(ERHI_PRIMITIVE_TOPOLOGY _pt, u32 _p_cnt, u32 FVF, LPVOID vertices, u32 _v_cnt, u16* indices, u32 _i_cnt)
+void SPrimitiveBuffer::CreateFromData(ERHI_PRIMITIVE_TOPOLOGY _pt, u32 _p_cnt, u32 FVF, void* vertices, u32 _v_cnt, u16* indices, u32 _i_cnt)
 {
     IRHIBuffer* pVB = nullptr;
     IRHIBuffer* pIB = nullptr;

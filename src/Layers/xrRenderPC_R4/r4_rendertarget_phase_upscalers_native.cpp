@@ -1,6 +1,6 @@
 #include "stdafx.h"
 
-#if defined(IXR_APPLE_SERIES)
+#if !defined(IXR_WINDOWS)
 
 void CRenderTarget::init_fsr()
 {
