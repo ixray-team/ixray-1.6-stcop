@@ -43,7 +43,8 @@ Root `CMakeLists.txt`.
 | `IXRAY_TESTS` | OFF | `src/test` |
 | `IXRAY_MP` | OFF | `xrRender_DS0`; `xrServer`, `xrServerCLI`, `xrGameSpy` also require `IXR_TEST_CI` |
 | `IXRAY_MP_SQL` | OFF | FreeMP SQL |
-| `IXRAY_ASAN` | OFF | full rebuild required |
+| `IXRAY_ASAN` | OFF | Full rebuild required. Clang on Linux: engine code in `src/` only, with the shared runtime, which is copied to `runtime-libs/` |
+| `IXRAY_UBSAN` | OFF | Clang on Linux: `-fsanitize=undefined` (without `vptr`, `function`, `alignment`) for engine code in `src/`, reports and keeps running; may be combined with `IXRAY_ASAN`. The runtime is copied to `runtime-libs/`. Full rebuild required |
 | `IXRAY_LDEBUG` | OFF | `LUABIND_DEBUG_SCRIPTS`; affects MSVC Debug exception flags |
 | `IXRAY_UNITYBUILD` | ON | `xrGame` unity batches. `IXRAY_BUILD_BATCH_SIZE` default 32 |
 | `IXRAY_PROFILER` | ON | Optick unless `IXRAY_PROFILER_TRACY` is enabled. `PROF_EVENT` / `PROF_FRAME` |

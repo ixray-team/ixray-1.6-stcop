@@ -11,6 +11,7 @@ option(IXRAY_MP "Apply multiplayer xrGame and multiplayer utilities to solution"
 option(IXRAY_MP_SQL "Use SQL Database system for FreeMP mode" OFF)
 option(IXRAY_PLUGINS "Enable X-Ray Plugins" OFF)
 option(IXRAY_ASAN "Enable Address Sanitizer" OFF)
+option(IXRAY_UBSAN "Enable Undefined Behavior Sanitizer (Clang, Linux; may be combined with IXRAY_ASAN)" OFF)
 option(IXRAY_LDEBUG "Enable LUA_DEBUG mode" OFF)
 option(IXRAY_USE_R1 "Enable DirectX 9 static render" ON)
 option(IXRAY_USE_R2 "Enable DirectX 9 dynamic render" ON)
@@ -51,8 +52,8 @@ include("cmake/shipping.cmake")
 set(CMAKE_CONFIGURATION_TYPES ${IXR_CONFIGURATIONS_STR} CACHE STRING "" FORCE)
 set(PREDEFINED_TARGETS_FOLDER "CustomTargets")
 
-# ASan
-if (IXRAY_ASAN)
+# ASan (Windows; Linux: src/CMakeLists.txt, engine code only)
+if (IXRAY_ASAN AND WIN32)
     add_compile_options(-fsanitize=address)
 endif()
 

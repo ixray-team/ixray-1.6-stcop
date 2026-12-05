@@ -4,6 +4,25 @@ set(IXRAY_FOLDER_PREBUILD FOLDER "Engine/Pre Build")
 set(IXRAY_FOLDER_RENDER FOLDER "Engine/Renders")
 set(IXRAY_FOLDER_GAME FOLDER "Engine/Game")
 
+# UBSan for engine code only: third-party build tools (LuaJIT minilua, configure
+# checks) run during the build and cannot find the sanitizer runtime.
+# vptr and function checks are off: false reports across shared libraries and
+# on luabind/fastdelegate casts. alignment is off: #pragma pack(4) classes with
+# 8-byte members are laid out as with MSVC and are fine on x86-64.
+if(IXRAY_UBSAN AND CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT WIN32)
+    add_compile_options(-fsanitize=undefined -fno-sanitize=vptr,function,alignment -fno-omit-frame-pointer)
+    add_link_options(-fsanitize=undefined -shared-libsan)
+endif()
+
+# ASan on Linux (may be combined with UBSan): engine code only, like UBSan (third-party
+# build tools such as LuaJIT's buildvm run during the build and cannot find the sanitizer
+# runtime). The shared runtime is needed because the engine is split into shared libraries
+# linked with --no-undefined; malloc/free are intercepted for the whole process anyway.
+if(IXRAY_ASAN AND CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT WIN32)
+    add_compile_options(-fsanitize=address -fno-omit-frame-pointer)
+    add_link_options(-fsanitize=address -shared-libsan)
+endif()
+
 # Engine libraries
 add_subdirectory("xrCore")
 
