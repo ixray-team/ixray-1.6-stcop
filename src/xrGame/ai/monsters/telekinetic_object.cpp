@@ -41,6 +41,11 @@ STelekineticObject::STelekineticObject(const STelekineticObjectParams& tele_para
 	this->params.target_height = params.object->Position().y + this->params.target_height;
 }
 
+STelekineticObject::~STelekineticObject()
+{
+	stop_object_particles();
+}
+
 void STelekineticObject::set_sound(const ref_sound& snd_hold, const ref_sound& snd_throw)
 {
 	sound_hold.clone(snd_hold, st_Effect, sg_SourceType);
@@ -54,14 +59,31 @@ void STelekineticObject::set_particle(shared_str& particles_sect)
 
 void STelekineticObject::start_object_particles()
 {
-	TParticlesPlayer* PPlayer = params.object->GetOrCreateComponent<TParticlesPlayer>();
-	PPlayer->StartParticles(particle_sect, Fvector().set(0.0f, 0.1f, 0.0f), params.object->ID());
+	if (HasStartedParticles || !params.object || !particle_sect.size())
+	{
+		return;
+	}
+
+	TParticlesPlayer* Player = params.object->GetOrCreateComponent<TParticlesPlayer>();
+	Player->StartParticles(particle_sect, Fvector().set(0.0f, 0.1f, 0.0f), params.object->ID());
+	HasStartedParticles = true;
 }
 
 void STelekineticObject::stop_object_particles()
 {
-	TParticlesPlayer* PPlayer = params.object->GetOrCreateComponent<TParticlesPlayer>();
-	PPlayer->StopParticles(particle_sect, BI_NONE, true);
+	if (!HasStartedParticles)
+	{
+		return;
+	}
+
+	HasStartedParticles = false;
+	if (params.object)
+	{
+		if (TParticlesPlayer* Player = params.object->GetComponent<TParticlesPlayer>())
+		{
+			Player->StopParticles(particle_sect, BI_NONE, true);
+		}
+	}
 }
 
 void STelekineticObject::raise_update()
@@ -303,8 +325,10 @@ void STelekineticObject::switch_state(ETelekineticState new_state)
 			break;
 		case ETelekineticState::TS_THROW:
 			time_throw_started = current_time;
+			stop_object_particles();
 			break;
 		case ETelekineticState::TS_NONE:
+			stop_object_particles();
 			break;
 	}
 
@@ -382,23 +406,20 @@ void STelekineticObject::perform_keep_object(float ph_step)
 
 void STelekineticObject::release()
 {
-	if (!params.object || !params.object->m_pPhysicsShell)
+	if (params.object && params.object->m_pPhysicsShell)
 	{
-		return;
+		Fvector random_dir;
+		random_dir.random_dir();
+		random_dir.normalize();
+
+		params.object->m_pPhysicsShell->set_ApplyByGravity(true);
+
+		if (OnServer() || smart_cast<CShell*>(params.object))
+		{
+			params.object->m_pPhysicsShell->applyImpulseTrace(params.object->Position(), random_dir, params.object->m_pPhysicsShell->getMass() * 2.f);
+		}
 	}
 
-	Fvector random_dir;
-	random_dir.random_dir();
-	random_dir.normalize();
-
-	params.object->m_pPhysicsShell->set_ApplyByGravity(true);
-
-	if (OnServer() || smart_cast<CShell*>(params.object))
-	{
-		params.object->m_pPhysicsShell->applyImpulseTrace(params.object->Position(), random_dir, params.object->m_pPhysicsShell->getMass() * 2.f);
-	}
-
-	stop_object_particles();
 	switch_state(ETelekineticState::TS_NONE);
 }
 
@@ -443,7 +464,6 @@ void STelekineticObject::throw_object_time(const Fvector& target, float time)
 		sound_hold.stop();
 		sound_throw.play_at_pos(params.object, params.object->Position());
 	}
-	stop_object_particles();
 }
 
 void STelekineticObject::throw_object(const Fvector& target, float power)

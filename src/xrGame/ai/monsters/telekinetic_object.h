@@ -88,6 +88,7 @@ struct STelekineticObject
 	ref_sound sound_hold;
 	ref_sound sound_throw;
 	shared_str particle_sect;
+	bool HasStartedParticles = false;
 	
 	u32 time_raise_started;
 	u32 time_keep_started;
@@ -97,7 +98,7 @@ struct STelekineticObject
 	ETelekineticState state;
 	
 	STelekineticObject(const STelekineticObjectParams& tele_params);
-	virtual ~STelekineticObject() = default;
+	virtual ~STelekineticObject();
 
 	virtual void set_sound(const ref_sound& snd_hold, const ref_sound& snd_throw);
 	virtual void set_particle(shared_str& particles_sect);
