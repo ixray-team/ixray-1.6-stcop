@@ -181,7 +181,7 @@ void CHudPdaAnimator::OnAnimationEnd(u8 state)
 			ui->PdaMenu()->HideDialog();
 		}
 
-		m_manager->Parent()->set_inventory_disabled(false);
+		//m_manager->Parent()->set_inventory_disabled(false);
 
 		if (m_manager->TargetAnimator() != nullptr)
 		{
@@ -364,12 +364,12 @@ void CHudPdaAnimator::SwitchAnimator()
 	if (GetState() == eIdle)
 	{
 		SetState(eHiding);
-		m_manager->Parent()->set_inventory_disabled(false);
+		//m_manager->Parent()->set_inventory_disabled(false);
 	}
-	else if (!m_bNeedActivated && GetState() == eHidden && g_player_hud->GetAnimator() == nullptr)
+	else if (!m_bNeedActivated && GetState() == eHidden)
 	{
 		m_bNeedActivated = true;
-		m_manager->Parent()->set_inventory_disabled(true);
+		//m_manager->Parent()->set_inventory_disabled(true);
 		if (auto ui = CurrentGameUI())
 		{
 			ui->HideActorMenu();

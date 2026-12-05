@@ -358,7 +358,7 @@ void CBackpackAnimator::SwitchAnimator()
 			ui->HideActorMenu();
 		}
 	}
-	else if (!m_bNeedActivated && GetState() == eHidden && g_player_hud->GetAnimator() == nullptr)
+	else if (!m_bNeedActivated && GetState() == eHidden)
 	{
 		m_sLuaModifySect = READ_IF_EXISTS(pSettings, r_string, m_section, "modify_sect_lua_callback", "null");
 
@@ -386,7 +386,7 @@ void CBackpackAnimator::SwitchAnimator()
 				ui->HideShownDialogs();
 			}
 
-			m_manager->Parent()->set_pda_disabled(true);
+			//m_manager->Parent()->set_pda_disabled(true);
 		}
 	}
 }
