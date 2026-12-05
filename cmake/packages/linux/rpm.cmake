@@ -48,7 +48,7 @@ foreach(Package IN LISTS REQUIRED_PACKAGES)
     if (PACKAGE_FOUND EQUAL 0)
         message(STATUS "[OK] ${Package}")
     else()
-        message(ERROR "[MISSING] ${Package}")
+        message(WARNING "[MISSING] ${Package}")
     endif()
 
 endforeach()
