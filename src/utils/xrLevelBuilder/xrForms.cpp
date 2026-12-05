@@ -1065,6 +1065,7 @@ int ENTRY_FUNCTION(ENTRY_ARGS)
 {
 #ifndef IXR_WINDOWS
 	// Windows fills Core.Params from GetCommandLine; elsewhere build it from argv
+	Platform::SetCommandLine(argc, argv);
 	xr_string CommandLine;
 	for (int i = 1; i < argc; ++i)
 	{

@@ -113,6 +113,7 @@ int main(int argc, char* argv[])
 #ifdef IXR_WINDOWS
 	const char* params = GetCommandLineA();
 #else
+	Platform::SetCommandLine(argc, argv);
 	xr_string TempBuffer = "";
 	for (size_t Iter = 0; Iter < argc; Iter++)
 	{
