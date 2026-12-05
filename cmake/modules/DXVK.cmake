@@ -61,13 +61,33 @@ Cflags: -I\${includedir}
     
     set(DXVK_BUILD_DIR "${dxvk_BINARY_DIR}/build-native")
     set(DXVK_INSTALL_DIR "${dxvk_BINARY_DIR}/install")
+
+    # DXVK is built with the engine's compilers, not with the system cc/c++ meson would pick.
+    # Meson fixes the compilers when the build directory is created, so a directory made with other
+    # compilers (or before this check existed) is removed and configured again.
+    set(DXVK_MESON_ENV "")
+    if(NOT WIN32)
+        set(DXVK_MESON_ENV ${CMAKE_COMMAND} -E env CC=${CMAKE_C_COMPILER} CXX=${CMAKE_CXX_COMPILER})
+        set(DXVK_COMPILERS_STAMP "${dxvk_BINARY_DIR}/compilers.txt")
+        set(DXVK_COMPILERS "${CMAKE_C_COMPILER} ${CMAKE_C_COMPILER_VERSION};${CMAKE_CXX_COMPILER} ${CMAKE_CXX_COMPILER_VERSION}")
+        set(DXVK_OLD_COMPILERS "")
+        if(EXISTS ${DXVK_COMPILERS_STAMP})
+            file(READ ${DXVK_COMPILERS_STAMP} DXVK_OLD_COMPILERS)
+        endif()
+        if(NOT DXVK_OLD_COMPILERS STREQUAL DXVK_COMPILERS)
+            if(EXISTS ${DXVK_BUILD_DIR})
+                message(STATUS "DXVK: compilers changed, rebuilding from scratch")
+            endif()
+            file(REMOVE_RECURSE ${DXVK_BUILD_DIR} ${DXVK_INSTALL_DIR} ${DXVK_COMPILERS_STAMP})
+        endif()
+    endif()
     
     message(STATUS "Configuring DXVK Native with SDL3 backend...")
     message(STATUS "PKG_CONFIG_PATH=${SDL3_PC_DIR}")
     
     # === ЗАПУСКАЕМ MESON ===
     execute_process(
-        COMMAND ${MESON} setup 
+        COMMAND ${DXVK_MESON_ENV} ${MESON} setup
                 ${dxvk_SOURCE_DIR} ${DXVK_BUILD_DIR}
                 --buildtype=debug
                 --prefix=${DXVK_INSTALL_DIR}
@@ -111,6 +131,9 @@ Cflags: -I\${includedir}
 
     if(NOT MESON_INSTALL_RESULT EQUAL 0)
         message(FATAL_ERROR "meson install failed")
+    endif()
+    if(DXVK_COMPILERS_STAMP)
+        file(WRITE ${DXVK_COMPILERS_STAMP} "${DXVK_COMPILERS}")
     endif()
 
     # detect actual lib dir
