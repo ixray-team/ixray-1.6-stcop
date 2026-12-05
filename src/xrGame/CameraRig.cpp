@@ -762,7 +762,7 @@ void CCameraRig::UpdateBobbing(CActor* actor, const attachable_hud_item* item, f
 	}
 	else
 	{
-		const float rest = std::ceil(BobPhase / PI - EPS_L) * PI;
+		const float rest = std::round(BobPhase / PI) * PI;
 		BobPhase += (rest - BobPhase) * HudBlend::Smooth(g_rig.bob_rest_time, dt);
 	}
 
