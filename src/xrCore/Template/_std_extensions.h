@@ -147,7 +147,7 @@ ICF errno_t xr_strcat		( LPSTR destination, size_t const buffer_size, const char
 	return						0;
 }
 
-ICF int __cdecl xr_sprintf	( LPSTR destination, size_t const buffer_size, const char* format_string, ... )
+IC int __cdecl xr_sprintf	( LPSTR destination, size_t const buffer_size, const char* format_string, ... )
 {
 	va_list args;
 	va_start					( args, format_string);
@@ -155,7 +155,7 @@ ICF int __cdecl xr_sprintf	( LPSTR destination, size_t const buffer_size, const 
 }
 
 template <int count>
-ICF int __cdecl xr_sprintf	( char (&destination)[count], const char* format_string, ... )
+IC int __cdecl xr_sprintf	( char (&destination)[count], const char* format_string, ... )
 {
 	va_list args;
 	va_start					( args, format_string);

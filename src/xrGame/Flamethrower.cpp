@@ -770,7 +770,7 @@ void CFlamethrower::switch2_Idle()
 }
 
 #ifdef DEBUG
-#include "ai\stalker\ai_stalker.h"
+#include "ai/stalker/ai_stalker.h"
 #endif
 void CFlamethrower::switch2_Fire()
 {

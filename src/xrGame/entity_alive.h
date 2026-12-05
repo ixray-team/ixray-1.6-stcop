@@ -159,9 +159,6 @@ protected:
 	static FactoryPtr<IWallMarkArray>	*m_pBloodDropsVector;
 
 	//список ран с которых капает кровь
-	using WOUND_VECTOR = xr_vector<CWound*>;
-	using WOUND_VECTOR_IT = WOUND_VECTOR::iterator;
-
 	WOUND_VECTOR				m_BloodWounds;
 	//размер раны, чтоб начала капать кровь
 	static float				m_fStartBloodWoundSize;

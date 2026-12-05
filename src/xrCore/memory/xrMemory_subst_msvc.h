@@ -4,7 +4,7 @@
 template <bool _is_pm, typename T>
 struct xr_special_free
 {
-	IC void operator()(T*& ptr)
+	IC void operator()(T* ptr)
 	{
 		if (ptr == nullptr)
 		{
@@ -34,6 +34,7 @@ struct xr_special_free
 			Memory.mem_free(ptr);
 		}
 	}
+
 };
 
 template <bool _is_pm, typename T>

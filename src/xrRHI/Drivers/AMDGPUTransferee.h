@@ -2,7 +2,7 @@
 // AMD (AGS and ADL) detection system
 #include "../RHIDriversExt.h"
 
-#include <amd_adl\adl_sdk.h>
+#include <amd_adl/adl_sdk.h>
 #include <amd_ags.h>
 
 class CAMDReader :

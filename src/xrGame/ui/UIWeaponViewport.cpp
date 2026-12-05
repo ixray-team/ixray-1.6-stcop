@@ -18,7 +18,7 @@ namespace WeaponViewport
 {
 constexpr float ViewDistance = 2.0f;
 constexpr float RotateSpeed = 0.012f;
-constexpr float PitchLimit = PI_DIV_2 * 0.95f;
+constexpr float PitchLimit = PI / 2.0f * 0.95f;
 constexpr float ZoomStep = 1.15f;
 constexpr float ClickTolerance = 4.0f;
 constexpr float HoverRadius = 18.0f;

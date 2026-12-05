@@ -22,7 +22,7 @@ struct SPHNetState
 		{
 			Fvector	accel;
 			float	max_velocity;
-		};
+		} Motion;
 	};
 
 	Fquaternion	previous_quaternion = {};

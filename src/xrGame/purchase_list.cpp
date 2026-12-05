@@ -43,7 +43,7 @@ void CPurchaseList::process(CInifile& ini_file, const char* section, CInventoryO
 		FinalSupplises[loc_section] = {count, prob, build};
 	};
 
-	auto ProcessMultipleTradeItemsSettingsFunc = [&](this auto self, shared_str loc_section, u32 count, float prob)
+	auto ProcessMultipleTradeItemsSettingsFunc = [&](auto&& Self, shared_str loc_section, u32 count, float prob)
 	{
 		if(!I_ASSERT(pSettings->section_exist(loc_section)))
 		{
@@ -57,7 +57,7 @@ void CPurchaseList::process(CInifile& ini_file, const char* section, CInventoryO
 				if(Item.first.c_str()[0] == '$')
 				{
 					LPCSTR section_name = Item.first.c_str()+1;
-					self(section_name, count, prob);
+					Self(Self, section_name, count, prob);
 					continue;
 				}
 				Msg("! Section [%s] (parsing trade list [%s]) doesn't exist!", Item.first.c_str(), loc_section.c_str());
@@ -89,7 +89,7 @@ void CPurchaseList::process(CInifile& ini_file, const char* section, CInventoryO
 			if(sect.first.c_str()[0] == '$')
 			{
 				LPCSTR section_name = sect.first.c_str()+1;
-				ProcessMultipleTradeItemsSettingsFunc(section_name, count, prob);
+				ProcessMultipleTradeItemsSettingsFunc(ProcessMultipleTradeItemsSettingsFunc, section_name, count, prob);
 				continue;
 			}
 			Msg("! Section [%s] doesn't exist! File [%s]", sect.first.c_str(), ini_file.fname());

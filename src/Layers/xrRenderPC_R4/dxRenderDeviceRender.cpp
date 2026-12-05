@@ -17,8 +17,8 @@ dxRenderDeviceRender::dxRenderDeviceRender()
 {
 }
 
-#include "..\xrRenderPC_R4\OverlayAPI\DLSSWrapper.h"
-#include "..\xrRenderPC_R4\OverlayAPI\FSR3Wrapper.h"
+#include "../xrRenderPC_R4/OverlayAPI/DLSSWrapper.h"
+#include "../xrRenderPC_R4/OverlayAPI/FSR3Wrapper.h"
 
 void dxRenderDeviceRender::GetRenderScale(float& RenderScale)
 {

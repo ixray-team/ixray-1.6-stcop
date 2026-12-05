@@ -58,9 +58,6 @@ protected:
 
 	//скриптовые действи€, которые активируетс€ после того как 
 	//говоритс€ фраза
-	using ACTION_NAME_VECTOR = xr_vector<shared_str>;
-	using ACTION_NAME_VECTOR_IT = ACTION_NAME_VECTOR::iterator;
-
 	ACTION_NAME_VECTOR			m_ScriptActions;
 	
 	using INFO_VECTOR = xr_vector<shared_str>;
@@ -71,9 +68,6 @@ protected:
 
 	//список скриптовых предикатов, выполнение, которых необходимо
 	//дл€ того чтоб фраза стала доступной
-	using PRECONDITION_VECTOR = xr_vector<shared_str>;
-	using PRECONDITION_VECTOR_IT = PRECONDITION_VECTOR::iterator;
-
 	PRECONDITION_VECTOR			m_Preconditions;
 	//проверка наличи€/отсутстви€ информации
 	INFO_VECTOR					m_HasInfo;

@@ -1965,8 +1965,8 @@ public:
 		State.angular_vel.set(0.f, 0.f, 0.f);
 		State.force.set(PendingForce);
 		State.torque.set(0.f, 0.f, 0.f);
-		State.accel.set(Accel);
-		State.max_velocity = MaxVelocity;
+		State.Motion.accel.set(Accel);
+		State.Motion.max_velocity = MaxVelocity;
 		State.enabled = Enabled;
 	}
 	virtual void set_State(const SPHNetState& State) override

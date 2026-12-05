@@ -14,14 +14,35 @@ if (NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64|ARM64)$" AND NOT CMAKE_O
 endif()
 add_compile_definitions(_GNU_SOURCE) # mremap
 
+if(LINUX)
+    set(GccCompatibilityHeader "${CMAKE_CURRENT_BINARY_DIR}/gcc_compatibility.h")
+    file(CONFIGURE OUTPUT "${GccCompatibilityHeader}" CONTENT [=[
+#pragma once
+
+#ifdef __cplusplus
+#include <cstdint>
+#include <cstring>
+#include <limits>
+#endif
+
+#define __declspec(t) __attribute__((visibility("default")))
+#define _declspec(t) __attribute__((visibility("default")))
+#define __forceinline inline
+#define __debugbreak() __builtin_trap()
+#define _cdecl
+#define __cdecl
+#define __stdcall
+#define _stdcall
+#define __fastcall
+]=] @ONLY)
+    add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:-include${GccCompatibilityHeader}>")
+endif()
+
 find_program(LLD_PROGRAM lld)
 if(LLD_PROGRAM)
     add_link_options("-fuse-ld=lld")
     link_directories(/usr/lib64 /usr/local/lib64)
 endif(LLD_PROGRAM)
-
-# Setup packages patches
-include("cmake/linux/packages.cmake")
 
 # Setup build patches
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin/$<CONFIG>)

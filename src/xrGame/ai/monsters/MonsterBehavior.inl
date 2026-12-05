@@ -51,7 +51,7 @@ SWorld& World()
 	static SWorld Value;
 	if (Value.Level != g_pGameLevel || Device.dwTimeGlobal < Value.LastTime)
 	{
-		Value = {};
+		Value = SWorld{};
 		Value.Level = g_pGameLevel;
 	}
 	Value.LastTime = Device.dwTimeGlobal;
@@ -238,7 +238,7 @@ float ReadFloat(const char* Section, const char* Local, const char* Common, floa
 
 void SMonsterBehavior::Load(CBaseMonster& Monster, const char* Section)
 {
-	*this = {};
+	*this = SMonsterBehavior{};
 	Monster.SetAttentionVisionObject(nullptr, 0);
 	Enabled = pSettings->read_if_exists<bool>(Section, "monster_behavior_enabled", EngineExternal().GetMonsterLogicIniFile()->read_if_exists<bool>("monsters_logic", "MonsterBehaviorEnabled", true));
 	const char* List = pSettings->read_if_exists<str_c>(Section, "monster_behavior_strategies", "direct, flank, pressure");

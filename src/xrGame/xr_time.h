@@ -1,7 +1,7 @@
 #pragma once
 
 #include "alife_space.h"
-#include "..\xrScripts\script_engine.h"
+#include "../xrScripts/script_engine.h"
 
 XREFLECT(LuaExport, Name="game.CTime")
 class xrTime

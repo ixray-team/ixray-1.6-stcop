@@ -155,7 +155,7 @@ IC	void CTradeParameters::process							(_action_type type, CInifile &ini_file, 
 		);
 	};
 
-	auto ProcessMultipleTradeItemsSettingsFunc = [&](this auto self, shared_str loc_section, u8 param_num, float param1, float param2)
+	auto ProcessMultipleTradeItemsSettingsFunc = [&](auto&& Self, shared_str loc_section, u8 param_num, float param1, float param2)
 	{
 		if(!I_ASSERT(pSettings->section_exist(loc_section)))
 		{
@@ -169,7 +169,7 @@ IC	void CTradeParameters::process							(_action_type type, CInifile &ini_file, 
 				if(Item.first.c_str()[0] == '$')
 				{
 					LPCSTR section_name = Item.first.c_str()+1;
-					self(section_name,  param_num, param1, param2);
+					Self(Self, section_name,  param_num, param1, param2);
 					continue;
 				}
 				Msg("! Section [%s] (parsing trade list [%s]) doesn't exist!", Item.first.c_str(), loc_section.c_str());
@@ -190,7 +190,7 @@ IC	void CTradeParameters::process							(_action_type type, CInifile &ini_file, 
 			{
 				LPCSTR section_name = Sect.first.c_str()+1;
 				ParseTradeParametersFunc(Sect.second, param_num,param1,param2);
-				ProcessMultipleTradeItemsSettingsFunc(section_name,  param_num, param1, param2);
+				ProcessMultipleTradeItemsSettingsFunc(ProcessMultipleTradeItemsSettingsFunc, section_name,  param_num, param1, param2);
 				continue;
 			}
 			Msg("! Section [%s] (parse trade config file [%s]) doesn't exist!", Sect.first.c_str(), ini_file.fname());

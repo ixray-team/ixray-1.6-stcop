@@ -81,10 +81,18 @@ protected:
 	bool						m_failed;
 
 private:
-	template <bool>
-	IC		bool						is_goal_reached_impl	(const _index_type	&vertex_index) const {return is_goal_reached_impl(vertex_index);}
-	template <>
-	IC		bool						is_goal_reached_impl<true>	(const _index_type	&vertex_index) const {return is_goal_reached_impl(vertex_index,true);}
+	template <bool Reverse>
+	IC		bool						is_goal_reached_impl	(const _index_type	&vertex_index) const
+	{
+		if constexpr (Reverse)
+		{
+			return is_goal_reached_impl(vertex_index, true);
+		}
+		else
+		{
+			return is_goal_reached_impl(vertex_index);
+		}
+	}
 
 	IC		bool						is_goal_reached_impl	(const _index_type	&vertex_index) const;
 	IC		bool						is_goal_reached_impl	(const _index_type	&vertex_index, bool) const;
@@ -93,14 +101,19 @@ private:
 	IC		u16			estimate_edge_weight_impl(const _index_type	&vertex_index, bool) const;
 
 private:
-	template <bool>
+	template <bool Reverse>
 	struct helper {
-		static IC	u16	estimate_edge_weight_impl( self_type const& self_, const _index_type	&vertex_index) {return self_.estimate_edge_weight_impl(vertex_index);}
-	}; // struct helper
-
-	template <>
-	struct helper<true> {
-		static IC	u16	estimate_edge_weight_impl( self_type const& self, const _index_type	&vertex_index) {return self.estimate_edge_weight_impl(vertex_index,true);}
+		static IC	u16	estimate_edge_weight_impl(self_type const& Self, const _index_type& vertex_index)
+		{
+			if constexpr (Reverse)
+			{
+				return Self.estimate_edge_weight_impl(vertex_index, true);
+			}
+			else
+			{
+				return Self.estimate_edge_weight_impl(vertex_index);
+			}
+		}
 	}; // struct helper
 
 protected:

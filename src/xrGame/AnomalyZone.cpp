@@ -29,7 +29,7 @@
 #include "AnomalyGravity.h"
 #include "AnomalyRandomHudVertexParticles.h"
 #include "Car.h"
-#include "..\xrEngine\Rain.h"
+#include "../xrEngine/Rain.h"
 
 #define WIND_RADIUS (4*Radius())	//расстояние до актера, когда появляется ветер 
 #define FASTMODE_DISTANCE (50.f)	//distance to camera from sphere, when zone switches to fast update sequence
@@ -55,7 +55,7 @@ namespace
 		if (Shape.type == 1)
 		{
 			Fmatrix ShapeWorld;
-			ShapeWorld.mul_43(ShapeTransform, Shape.data.box);
+			ShapeWorld.mul_43(ShapeTransform, Shape.data.Box.box);
 
 			Fmatrix ShapeLocal;
 			ShapeLocal.mul_43(WorldToCar, ShapeWorld);
@@ -2111,7 +2111,7 @@ void CAnomalyZone::CalcDistanceTo(const Fvector& P, float& dist, float& radius)
 			sP = s.data.sphere.P;
 			break;
 		case 1: // box
-			sP = s.data.box.c;
+			sP = s.data.Box.box.c;
 			break;
 		}
 
@@ -2131,9 +2131,9 @@ void CAnomalyZone::CalcDistanceTo(const Fvector& P, float& dist, float& radius)
 		radius	= nearest_s->data.sphere.R;
 	else
 	{
-		float r1 = nearest_s->data.box.i.magnitude();
-		float r2 = nearest_s->data.box.j.magnitude();
-		float r3 = nearest_s->data.box.k.magnitude();
+		float r1 = nearest_s->data.Box.box.i.magnitude();
+		float r2 = nearest_s->data.Box.box.j.magnitude();
+		float r3 = nearest_s->data.Box.box.k.magnitude();
 		radius = std::max(r1,r2);
 		radius = std::max(radius,r3);
 	}

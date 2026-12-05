@@ -128,7 +128,7 @@ void CScriptZone::OnRender()
 			break;
 		case 1:
 			{
-				l_box.mul(XFORM(), l_pShape->data.box);
+				l_box.mul(XFORM(), l_pShape->data.Box.box);
 				Level().debug_renderer().draw_obb(l_box, l_half, color_xrgb(0, 255, 255));
 			}
 			break;

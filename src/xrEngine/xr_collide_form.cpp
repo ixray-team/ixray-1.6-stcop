@@ -37,9 +37,9 @@ void CCF_Skeleton::SElement::center(Fvector& center) const
 {
 	switch (type){
 	case SBoneShape::stBox:
-		center.set(	-b_IM.c.dotproduct(b_IM.i),
-					-b_IM.c.dotproduct(b_IM.j),
-					-b_IM.c.dotproduct(b_IM.k));
+		center.set(	-Bone.b_IM.c.dotproduct(Bone.b_IM.i),
+					-Bone.b_IM.c.dotproduct(Bone.b_IM.j),
+					-Bone.b_IM.c.dotproduct(Bone.b_IM.k));
 	break;
 	case SBoneShape::stSphere: 
 		center.set(s_sphere.P);
@@ -189,11 +189,11 @@ void CCF_Skeleton::BuildState()
 				const Fobb& B		= shape.box;
 				B.xform_get			(ME			);
 
-				I->b_hsize.set		(B.m_halfsize);
+				I->Bone.b_hsize.set		(B.m_halfsize);
 				// prepare matrix World to Element
 				T.mul_43					(Mbone,ME	);		// model space
 				TW.mul_43					(L2W,T		);		// world space
-				bool b						= I->b_IM.invert_b	(TW);
+				bool b						= I->Bone.b_IM.invert_b	(TW);
 				// check matrix validity
 				if (!b)	{
 					Msg						("! ERROR: invalid bone xform . Bone disabled.");
@@ -299,7 +299,7 @@ bool CCF_Skeleton::_RayQuery(const collide::ray_defs& Q, collide::rq_results& R)
 		{
 			case SBoneShape::stBox:
 			{
-				Res = RAYvsOBB(elem.b_IM,elem.b_hsize,Q.start,Q.dir,Range,Q.flags&CDB::OPT_CULL);
+				Res = RAYvsOBB(elem.Bone.b_IM,elem.Bone.b_hsize,Q.start,Q.dir,Range,Q.flags&CDB::OPT_CULL);
 				break;
 			}
 			case SBoneShape::stSphere:
@@ -371,8 +371,8 @@ bool CCF_Shape::_RayQuery(const collide::ray_defs& Q, collide::rq_results& R)
 			{
 				Fbox box;
 				box.identity();
-				Fmatrix& IB = shape.data.ibox;
-				Fmatrix& B = shape.data.box;
+				Fmatrix& IB = shape.data.Box.ibox;
+				Fmatrix& B = shape.data.Box.box;
 				Fvector S1, D1, P_box_space;
 				IB.transform_tiny(S1, dS);
 				IB.transform_dir(D1, dD);
@@ -417,8 +417,8 @@ void CCF_Shape::add_box		(Fmatrix& B )
 {
 	auto& Shape = shapes.emplace_back();
 	Shape.type	= 1;
-	Shape.data.box.set(B);
-	Shape.data.ibox.invert(B);
+	Shape.data.Box.box.set(B);
+	Shape.data.Box.ibox.invert(B);
 }
 
 void CCF_Shape::ComputeBounds()
@@ -450,7 +450,7 @@ void CCF_Shape::ComputeBounds()
 		case 1:	// box
 			{
 				Fvector		A,B;
-				Fmatrix&	T		= shapes[el].data.box;
+				Fmatrix&	T		= shapes[el].data.Box.box;
 				
 				// Build points
 				A.set( -.5f, -.5f, -.5f); T.transform_tiny	(B,A); bv_box.modify(B);
@@ -502,7 +502,7 @@ bool CCF_Shape::Contact		( CObject* O )
 		case 1:	// box
 			{
 				Fmatrix		Q;
-				Fmatrix&	T		= shapes[el].data.box;
+				Fmatrix&	T		= shapes[el].data.Box.box;
 				Q.mul_43			( XF,T);
 
 				// Build points

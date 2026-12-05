@@ -173,7 +173,7 @@ void CTradeStorageBox::Load(LPCSTR section)
 		return;
 	}
 
-	auto ProcessMultipleTradeItemsSettingsFunc = [&](this auto self, shared_str loc_section)
+	auto ProcessMultipleTradeItemsSettingsFunc = [&](auto&& Self, shared_str loc_section)
 	{
 		auto Section = pSettings->r_section_nullable(loc_section);
 		if(!I_ASSERT_M(Section, "Unable to find section [%s]", loc_section.c_str()))
@@ -188,7 +188,7 @@ void CTradeStorageBox::Load(LPCSTR section)
 				if(Item.first.c_str()[0] == '$')
 				{
 					LPCSTR section_name = Item.first.c_str()+1;
-					self(section_name);
+					Self(Self, section_name);
 					continue;
 				}
 				Msg("! Section [%s] (parsing trade list [%s]) doesn't exist!", Item.first.c_str(), loc_section.c_str());
@@ -202,7 +202,7 @@ void CTradeStorageBox::Load(LPCSTR section)
 	{
 		if (elem.first.c_str()[0] == '$')
 		{
-			ProcessMultipleTradeItemsSettingsFunc(elem.first.c_str()+1);
+			ProcessMultipleTradeItemsSettingsFunc(ProcessMultipleTradeItemsSettingsFunc, elem.first.c_str()+1);
 		} else
 		{
 			if (!pSettings->section_exist(elem.first))
