@@ -14,6 +14,10 @@ if(IXRAY_ASAN AND CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT WIN32)
     add_link_options(-fsanitize=address -shared-libsan)
 endif()
 
+if(IXRAY_INIT_PATTERN AND CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT WIN32)
+    add_compile_options(-ftrivial-auto-var-init=pattern)
+endif()
+
 # Engine libraries
 add_subdirectory("xrCore")
 
