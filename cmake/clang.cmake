@@ -16,6 +16,10 @@ if (WIN32)
 else()
     add_compile_options(-fms-extensions)
     add_compile_options(-mavx) # mirrors /arch:AVX on Windows (needed by AVX intrinsics in xrRenderDX10)
+    # The code base was written for MSVC, which does not optimize on these kinds of UB.
+    # Keep the same semantics: type punning through pointer casts (e.g. (u32&)float),
+    # wrapping signed overflow and null checks after a dereference.
+    add_compile_options(-fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks)
     #add_compile_options(-fexperimental-library) # stacktrace
     add_compile_options(
         -Wno-null-dereference -Wno-nonnull -Wno-format-truncation -Wno-attributes -Wno-format -Wno-undefined-inline -Wno-unknown-warning-option 
