@@ -4,6 +4,16 @@ set(IXRAY_FOLDER_PREBUILD FOLDER "${PREDEFINED_TARGETS_FOLDER}/Pre Build")
 set(IXRAY_FOLDER_RENDER FOLDER "Engine/Renders")
 set(IXRAY_FOLDER_GAME FOLDER "Engine/Game")
 
+if(IXRAY_UBSAN AND CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT WIN32)
+    add_compile_options(-fsanitize=undefined -fno-sanitize=vptr,function,alignment -fno-omit-frame-pointer)
+    add_link_options(-fsanitize=undefined -shared-libsan)
+endif()
+
+if(IXRAY_ASAN AND CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT WIN32)
+    add_compile_options(-fsanitize=address -fno-omit-frame-pointer)
+    add_link_options(-fsanitize=address -shared-libsan)
+endif()
+
 # Engine libraries
 add_subdirectory("xrCore")
 

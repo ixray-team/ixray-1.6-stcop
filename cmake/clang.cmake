@@ -51,9 +51,6 @@ else()
         endif(LLD_PROGRAM)
     endif()
 
-    if (IXRAY_ASAN)
-        add_link_options(-fsanitize=address)
-    endif()
 endif()
 
 # Setup packages patches
