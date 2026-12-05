@@ -26,6 +26,32 @@ foreach(_cxx_runtime libc++.so.1 libc++abi.so.1 libunwind.so.1)
 	endif()
 endforeach()
 
+if (IXRAY_ASAN)
+	execute_process(
+		COMMAND ${CMAKE_CXX_COMPILER} -print-file-name=libclang_rt.asan-x86_64.so
+		OUTPUT_VARIABLE _asan_runtime_path
+		OUTPUT_STRIP_TRAILING_WHITESPACE
+	)
+	if (IS_ABSOLUTE "${_asan_runtime_path}" AND EXISTS "${_asan_runtime_path}")
+		ixray_runtime_lib("${_asan_runtime_path}" libclang_rt.asan-x86_64.so)
+	else()
+		message(WARNING "ASan runtime not found by ${CMAKE_CXX_COMPILER}; it is not copied to runtime-libs")
+	endif()
+endif()
+
+if (IXRAY_UBSAN AND NOT IXRAY_ASAN)
+	execute_process(
+		COMMAND ${CMAKE_CXX_COMPILER} -print-file-name=libclang_rt.ubsan_standalone-x86_64.so
+		OUTPUT_VARIABLE _ubsan_runtime_path
+		OUTPUT_STRIP_TRAILING_WHITESPACE
+	)
+	if (IS_ABSOLUTE "${_ubsan_runtime_path}" AND EXISTS "${_ubsan_runtime_path}")
+		ixray_runtime_lib("${_ubsan_runtime_path}" libclang_rt.ubsan_standalone-x86_64.so)
+	else()
+		message(WARNING "UBSan runtime not found by ${CMAKE_CXX_COMPILER}; it is not copied to runtime-libs")
+	endif()
+endif()
+
 if (TARGET TBB::tbb)
 	ixray_runtime_lib("$<TARGET_FILE:TBB::tbb>" "$<TARGET_SONAME_FILE_NAME:TBB::tbb>")
 endif()

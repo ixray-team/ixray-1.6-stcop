@@ -17,6 +17,7 @@ option(IXRAY_MP "Apply multiplayer xrGame and multiplayer utilities to solution"
 option(IXRAY_MP_SQL "Use SQL Database system for FreeMP mode" OFF)
 option(IXRAY_PLUGINS "Enable X-Ray Plugins" OFF)
 option(IXRAY_ASAN "Enable Address Sanitizer" OFF)
+option(IXRAY_UBSAN "Enable Undefined Behavior Sanitizer (Clang, Linux; may be combined with IXRAY_ASAN)" OFF)
 option(IXRAY_USE_MIMALLOC "Use mimalloc for the engine heap (disabled with ASAN)" ON)
 option(IXRAY_LDEBUG "Enable LUA_DEBUG mode" OFF)
 option(IXRAY_USE_COMPRESSOR "Enable xrCompresor" ON)
@@ -60,7 +61,7 @@ set(CMAKE_CONFIGURATION_TYPES ${IXR_CONFIGURATIONS_STR} CACHE STRING "" FORCE)
 set(PREDEFINED_TARGETS_FOLDER "CustomTargets")
 
 # ASan
-if (IXRAY_ASAN)
+if (IXRAY_ASAN AND WIN32)
     add_compile_options(-fsanitize=address)
 endif()
 
