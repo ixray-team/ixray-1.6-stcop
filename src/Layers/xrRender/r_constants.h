@@ -52,28 +52,12 @@ public:
 	typedef xr_vector<ref_constant>		c_table;
 	c_table					table;
 
-	// Only a minority of constants carry a Setup handler; walking the whole table to find
-	// them was the largest single cost in set_Constants. Built on demand, dropped on any
-	// mutation of `table`.
-	xr_vector<RHIShaderConstant*>	handlers;
-	bool							handlers_valid = false;
-
-	const xr_vector<RHIShaderConstant*>& get_handlers()
+#ifdef USE_DX11
+	const xr_vector<RHIShaderConstant*>& get_handlers() const
 	{
-		if (!handlers_valid)
-		{
-			handlers.clear();
-			for (ref_constant& C : table)
-				if (C->handler)
-					handlers.push_back(&*C);
-
-			handlers_valid = true;
-		}
-
-		return handlers;
+		return Handlers;
 	}
 
-#ifdef USE_DX11
 	typedef std::pair<u32,ref_cbuffer>	cb_table_record;
 	typedef xr_vector<cb_table_record>	cb_table;
 	cb_table							m_CBTable;
@@ -82,6 +66,8 @@ private:
 	void					fatal		(const char* s);
 
 #ifdef USE_DX11
+	xr_vector<RHIShaderConstant*> Handlers;
+
 	bool					parseConstants(ID3DShaderReflectionConstantBuffer* pTable, u32 destination);
 	bool					parseResources(ID3DShaderReflection* pReflection, int ResNum, u32 destination);
 #endif //USE_DX11
