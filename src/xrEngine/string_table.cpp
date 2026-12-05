@@ -62,7 +62,7 @@ inline static shared_str FillLanguages()
 			continue;
 		}
 
-		if (!folderName.empty() && folderName.back() == '\\')
+		if (!folderName.empty() && (folderName.back() == '\\' || folderName.back() == '/'))
 		{
 			folderName.pop_back();
 		}
