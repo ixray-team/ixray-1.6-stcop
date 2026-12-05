@@ -122,24 +122,6 @@ inline int strcpy_s(char *dest, size_t num, const char *source)
     return ERANGE;
 }
 
-inline errno_t strncpy_s(char * dest, const char * src, size_t count)
-{
-    if (!dest || !src)
-        return EINVAL;
-
-    // MSVC's three-argument form copies at most `count` characters and always
-    // null-terminates. Copying count-1 truncates callers that pass an exact
-    // character count (e.g. "QUICK_USE_1" -> "QUICK_USE_", "USE" -> "US").
-    size_t len = strlen(src);
-    if (len > count)
-        len = count;
-
-    memcpy(dest, src, len);
-    dest[len] = '\0';
-
-    return 0;
-}
-
 inline int strncpy_s(char * dest, size_t dst_size, const char * source, size_t num)
 {
     if (!dest || (0 == dst_size))
@@ -166,7 +148,7 @@ inline int strncpy_s(char * dest, size_t dst_size, const char * source, size_t n
     for(i = 0; i < end && source[i]; i++)
         dest[i] = source[i];
 
-    if(!source[i] || end == num)
+    if (end == num || !source[i])
     {
         dest[i] = '\0';
         return 0;
@@ -175,6 +157,12 @@ inline int strncpy_s(char * dest, size_t dst_size, const char * source, size_t n
     dest[0] = '\0';
 
     return EINVAL;
+}
+
+template <size_t Size>
+inline int strncpy_s(char (&dest)[Size], const char* source, size_t num)
+{
+    return strncpy_s(dest, Size, source, num);
 }
 
 inline int strcat_s(char * dest, size_t num, const char * source)
