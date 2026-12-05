@@ -47,8 +47,13 @@ void xrCore::_initialize	(const char* _ApplicationName, xrLogger::LogCallback cb
         CoInitializeEx	(nullptr, COINIT_MULTITHREADED);
 #endif
 
-		xr_strcpy			(Params,sizeof(Params),GetCommandLineA());
-		_strlwr_s			(Params,sizeof(Params));
+		// CApplication already fills Params from argv on platforms without a GetCommandLineA source
+		// (macOS, BSD return an empty string): keep them instead of wiping every switch
+		if (const char* CommandLine = GetCommandLineA(); CommandLine && CommandLine[0])
+		{
+			xr_strcpy(Params, sizeof(Params), CommandLine);
+			_strlwr_s(Params, sizeof(Params));
+		}
 
 		LoadParams();
 
