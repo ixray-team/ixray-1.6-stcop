@@ -83,6 +83,15 @@ namespace PlayerHudIK
 
 		Fvector pole;
 		pole.sub(joint, root).add(PoleOffset);
+		Fvector rest = Fvector().sub(end, root).normalize_safe();
+		pole.mad(rest, -pole.dotproduct(rest));
+		Fvector axis;
+		axis.crossproduct(rest, dir);
+		if (const float sin = axis.magnitude(); sin > EPS_S)
+		{
+			Fmatrix().rotation(axis.div(sin), atan2f(sin, rest.dotproduct(dir))).transform_dir(pole);
+		}
+
 		pole.mad(dir, -pole.dotproduct(dir));
 		if (pole.square_magnitude() <= EPS_S)
 		{
