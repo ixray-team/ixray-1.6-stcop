@@ -185,6 +185,7 @@ CApplication::CApplication(ENTRY_ARGS)
 #ifdef IXR_WINDOWS
 	CommandLine = lpCmdLine;
 #else
+	Platform::SetCommandLine(argc, argv);
 	for (int i = 0; i < argc; ++i)
 	{
 		CommandLine += argv[i];

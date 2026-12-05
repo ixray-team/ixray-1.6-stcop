@@ -113,6 +113,7 @@ int main(int argc, char* argv[])
 #ifdef IXR_WINDOWS
 	const char* params = GetCommandLineA();
 #else
+	Platform::SetCommandLine(argc, argv);
 	xr_string TempBuffer = "";
 	for (size_t Iter = 0; Iter < argc; Iter++)
 	{
@@ -190,8 +191,8 @@ int main(int argc, char* argv[])
 			string64				ltx_name = {};
 			sscanf					(p+5,"%63[^ ] ", ltx_name);
 
-			printf					("Processing LTX '%s'...\n", ltx_name);
 			CInifile ini			(ltx_name);
+			printf					("Processing LTX...\n");
 			C.ProcessLTX			(ini);
 		}else{
 			string64				header_name = {};
