@@ -123,7 +123,9 @@ void CActor::attach_Vehicle(CHolderCustom* vehicle)
 	}
 
 	m_holder = vehicle;
-	// A fresh attachment starts on the seat, never in a leftover gunner pose.
+	// A fresh attachment starts on the seat, never in a leftover gunner pose or
+	// with a visual rotation from the previous car.
+	m_vehicle_visual_rotation = 0.f;
 	LeaveGunnerPose();
 
 	IRenderVisual* pVis = Visual();
@@ -347,6 +349,7 @@ void CActor::detach_Vehicle()
 	r_torso.yaw = r_model_yaw;
 	r_model_yaw_dest = r_model_yaw;
 	m_holder = nullptr;
+	m_vehicle_visual_rotation = 0.f;
 	SetVehicleAnimationsEnabled(true);
 	SetCallbacks();
 	cam_Set(eacFirstEye);

@@ -379,6 +379,11 @@ public:
 	bool	m_hide_driver_head_arms_first_person = false;
 	// Keep the first-person driver model visible but freeze its animations.
 	bool	m_driver_first_person_animations = true;
+	// Camera yaw, in degrees, after which the visible first-person driver model
+	// and the hand model start turning with the camera. 0 disables it.
+	float	m_driver_first_person_escape_angle = 0.f;
+	// Signed local yaw applied to the first-person model for this frame.
+	float	m_driver_first_person_escape_rotation = 0.f;
 	// Delayed first-person visibility: the whole model stays hidden until the
 	// vehicle idle has settled, then the configured parts are hidden.
 	bool	m_driver_visibility_pending = false;
@@ -1751,6 +1756,7 @@ public:
 		  void				DestroyDriverHands		();
 		  void				UpdateDriverHands		();
 		  void				RenderDriverHands		();
+		  void				UpdateDriverFirstPersonEscape();
 // 	Fvector					GetTorqAxes					(u16 elem_id);
 // 	Fvector					GetForcAxes					(u16 elem_id);
 	Fvector					GetAvelAxes					(u16 elem_id);

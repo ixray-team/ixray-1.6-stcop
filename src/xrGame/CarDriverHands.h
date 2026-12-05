@@ -23,6 +23,10 @@ public:
 		IKinematics* CarKinematics = nullptr;
 		Fmatrix CarXform;
 		Fmatrix SeatXform;
+		// Local yaw of the whole hand model, used by the first-person escape.
+		// The wheel and gear targets turn with it so the arms keep their solved
+		// pose instead of twisting away from the cabin.
+		float VisualRotation = 0.f;
 		float SteerAngle = 0.f;
 		// True while the car is inside transmission_switch_delay.
 		bool TransmissionSwitching = false;

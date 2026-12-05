@@ -1838,7 +1838,20 @@ void CCarDriverHands::Update(const SFrameParams& Params)
 	Setup.mulB_43(HandRot);
 
 	Setup.c.set(Position);
-	Xform.mul_43(Params.SeatXform, Setup);
+
+	// Turn the whole hand model about the seat. The wheel and gear targets are
+	// turned by the same rigid transform further below, so the IK pose keeps
+	// its shape and only the whole group rotates.
+	Fmatrix EscapeRotation;
+	EscapeRotation.rotateY(Params.VisualRotation);
+	const bool Turned = fabsf(Params.VisualRotation) > EPS_L;
+
+	Fmatrix SeatXform = Params.SeatXform;
+	if (Turned)
+	{
+		SeatXform.mulB_43(EscapeRotation);
+	}
+	Xform.mul_43(SeatXform, Setup);
 
 	ApplyBindPose();
 	ApplyShoulderWidth();
@@ -1872,6 +1885,32 @@ void CCarDriverHands::Update(const SFrameParams& Params)
 		GearBone = BI_NONE;
 	}
 
+	// Apply the same rigid rotation to the grip targets. Expressing a target in
+	// seat space, turning it there and returning to world keeps it locked to
+	// the turned hand model instead of twisting the arms back to the cabin.
+	Fmatrix SeatInverse;
+	if (Turned)
+	{
+		SeatInverse.invert(Params.SeatXform);
+	}
+
+	const auto TurnWithModel = [&](Fmatrix& Target)
+	{
+		if (!Turned)
+		{
+			return;
+		}
+
+		Fmatrix Local;
+		Local.mul_43(SeatInverse, Target);
+		Fmatrix TurnedLocal;
+		TurnedLocal.mul_43(EscapeRotation, Local);
+		Target.mul_43(Params.SeatXform, TurnedLocal);
+	};
+
+	TurnWithModel(WheelWorld);
+	TurnWithModel(GearWorld);
+
 	Fmatrix HandsInverse = Xform;
 	HandsInverse.invert();
 
@@ -1879,10 +1918,15 @@ void CCarDriverHands::Update(const SFrameParams& Params)
 	{
 		xr_vector<Fmatrix> CarBind;
 		CarKinematics->LL_GetBindTransform(CarBind);
-		Fmatrix WheelNeutralWorld = WheelWorld;
+		Fmatrix WheelNeutralWorld;
 		if (SteerBone < CarBind.size())
 		{
 			WheelNeutralWorld.mul_43(Params.CarXform, CarBind[SteerBone]);
+			TurnWithModel(WheelNeutralWorld);
+		}
+		else
+		{
+			WheelNeutralWorld = WheelWorld;
 		}
 
 		CalibrateHandOffsets(WheelNeutralWorld, HandsInverse, Params.CarSection);
