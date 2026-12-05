@@ -138,7 +138,7 @@ namespace Platform
 
     IC const char* ValidPath(const char* In)
     {
-        static std::string NewPath;
+        thread_local static std::string NewPath;
         NewPath.clear();
 
         bool LastWasSlash = false;
@@ -173,7 +173,7 @@ namespace Platform
 
     IC const char* RestorePath(const char* In)
     {
-        static std::string NewPath;
+        thread_local static std::string NewPath;
         NewPath = In;
 
         std::replace(NewPath.begin(), NewPath.end(), '/', '\\');
