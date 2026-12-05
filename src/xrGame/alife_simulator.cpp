@@ -15,6 +15,7 @@
 #include "../xrScripts/script_engine.h"
 #include "MainMenu.h"
 #include "object_factory.h"
+#include "console_registrator.h"
 #include "alife_object_registry.h"
 #include "../xrEngine/XR_IOConsole.h"
 #include "../xrScripts/exports/script_ini_file.h"
@@ -47,6 +48,7 @@ void restart_all				()
 	}
 
 	g_pGamePersistent->ixr_framework_onframe.reset();
+	ScriptConsole::ReleaseEngine(&ai().script_engine());
 	{
 		PROF_EVENT("restart_all: script engine");
 		ai().script_engine().init	();
