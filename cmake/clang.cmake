@@ -15,6 +15,7 @@ endif()
 # SSE4.2 (crc32) exists only on x86; arm64 gets crc32 from sse2neon.
 if (NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64|ARM64)$" AND NOT CMAKE_OSX_ARCHITECTURES MATCHES "arm64")
     add_compile_options(-msse4.2)
+    add_compile_options(-mavx)
 endif()
 
 if (WIN32)
@@ -28,7 +29,6 @@ if (WIN32)
     add_compile_options("$<$<CONFIG:DEBUG>:/Od>" "$<$<CONFIG:DEBUG>:/MD>" "/Ob1")
 else()
     add_compile_options(-fms-extensions)
-    add_compile_options(-mavx) # mirrors /arch:AVX on Windows (needed by AVX intrinsics in xrRenderDX10)
     add_compile_options(-fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks)
     #add_compile_options(-fexperimental-library) # stacktrace
     add_compile_options(
