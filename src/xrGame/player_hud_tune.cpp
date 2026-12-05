@@ -185,12 +185,18 @@ void attachable_hud_item::tune(Fvector values)
 bool forceFPDraw = false;
 bool forceFP2Draw = false;
 bool forceSPDraw = false;
+bool forceAdditionalSPDraw = false;
 bool forceCBDraw = false;
+
+extern u32 HudAdjustShellColor(const shared_str& Section);
 
 void attachable_hud_item::debug_draw_firedeps()
 {
 #ifdef DEBUG_DRAW
-	bool bForce = (hud_adj_mode == 3 || hud_adj_mode == 4 || forceFPDraw || forceFP2Draw || forceSPDraw || forceCBDraw);
+	const bool ShowAdditional = forceAdditionalSPDraw &&
+		Engine.External.EditorStates[static_cast<u8>(EditorUI::Game_HudAdjustManager)];
+	const bool bForce = hud_adj_mode == 3 || hud_adj_mode == 4 || forceFPDraw || forceFP2Draw ||
+		forceSPDraw || ShowAdditional || forceCBDraw;
 
 	if(hud_adj_mode==5||hud_adj_mode==6||hud_adj_mode==7 ||bForce)
 	{
@@ -237,6 +243,28 @@ void attachable_hud_item::debug_draw_firedeps()
 			obb.m_translate.set(SP);
 			obb.xform_full(trans);
 			render.draw_obb(trans, color_xrgb(0, 255, 0));
+		}
+
+		if (ShowAdditional && m_parent_hud_item)
+		{
+			if (auto* Weapon = m_parent_hud_item->cast_weapon())
+			{
+				for (const auto& Shell : Weapon->GetAdditionalShells())
+				{
+					Fvector Point;
+					if (GetAdditionalShellPoint(Shell.PointKey, Point))
+					{
+						Device.transform_hud2world(Point);
+					}
+					else
+					{
+						Point = Weapon->GetShellEjectionPoint();
+					}
+					obb.m_translate.set(Point);
+					obb.xform_full(trans);
+					render.draw_obb(trans, HudAdjustShellColor(Shell.Section));
+				}
+			}
 		}
 
 		if (forceCBDraw)

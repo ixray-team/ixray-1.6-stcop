@@ -172,6 +172,8 @@ public:
 	float					m_fTimeToAim = 0.0f;
 	bool					m_bUseAimBullet = false;
 protected:
+	void StartShellEjection(const Fvector& ParentVelocity, const shared_str& Section, const Fvector& Position,
+		ALife::_OBJECT_ID FollowWeapon, const Fvector& Direction, float Speed, float Dispersion);
 	float VfxSmokeScale = 1.0f;
 	float VfxShootScale = 1.0f;
 

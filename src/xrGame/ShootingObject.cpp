@@ -250,12 +250,28 @@ void CShootingObject::StartShellEjection(const Fvector& parent_vel, const shared
 
 void CShootingObject::StartShellEjection(const Fvector& ParentVelocity, const shared_str& Section, const Fvector& Position, ALife::_OBJECT_ID FollowWeapon)
 {
+	StartShellEjection(ParentVelocity, Section, Position, FollowWeapon, m_vShellDir,
+		m_fShellEjectionSpeed, m_fShellEjectionDispersionAngle);
+}
+
+void CShootingObject::StartShellEjection(const Fvector& ParentVelocity, const shared_str& Section, const Fvector& Position,
+	ALife::_OBJECT_ID FollowWeapon, const Fvector& Direction, float Speed, float Dispersion)
+{
 	const Fmatrix& WeaponPose = get_ParticlesXFORM();
-	Fvector EjectDirection;
-	WeaponPose.transform_dir(EjectDirection, m_vShellDir);
-	EjectDirection.normalize_safe();
+	const bool DropDown = pSettings->read_if_exists<bool>(Section, "shell_drop_down", false);
+	Fvector EjectDirection(0.f, -1.f, 0.f);
+	if (!DropDown)
+	{
+		WeaponPose.transform_dir(EjectDirection, Direction);
+		EjectDirection.normalize_safe();
+	}
 
 	CSE_Abstract* o = F_entity_Create(*Section);
+	if (!o)
+	{
+		Msg("! [%s]: can't create shell from section '%s'", __FUNCTION__, Section.c_str());
+		return;
+	}
 	WeaponPose.getXYZ(o->o_Angle);
 	o->o_Position.set(Position);
 	o->ID = o->ID_Phantom;
@@ -266,8 +282,8 @@ void CShootingObject::StartShellEjection(const Fvector& ParentVelocity, const sh
 		se_shell->weapon_id = FollowWeapon;
 		se_shell->eject_dir = EjectDirection;
 		se_shell->parent_vel = ParentVelocity;
-		se_shell->eject_speed = m_fShellEjectionSpeed;
-		se_shell->eject_dispersion_angle = m_fShellEjectionDispersionAngle;
+		se_shell->eject_speed = Speed;
+		se_shell->eject_dispersion_angle = DropDown ? 0.f : Dispersion;
 	}
 
 	NET_Packet p;

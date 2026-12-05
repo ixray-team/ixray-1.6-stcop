@@ -53,6 +53,20 @@ Particles from `shell_particles` play only within 5 m of the camera, while 3D sh
 
 ---
 
+## Additional Ejected Objects
+
+Magazine-fed weapons can eject multiple physics objects, such as belt links, with each shot. The weapon section defines the objects. Indexes start at 0 and continue until the first missing `additional_shell_mesh_N`.
+
+| Parameter | Description |
+|-----------|-------------|
+| `additional_shell_mesh_N` | LTX section with class `SHELL_S_` and a `visual`. Each ejection point needs its own section, even when multiple sections share the same `.ogf`. The weapon's regular shell sections are reserved for regular casings. |
+| `additional_shell_point_N` | Offset in meters relative to the model. Set it in the weapon section for third person and in HUD model coordinates for first person. A missing offset uses the regular shell point for that view. |
+| `additional_shell_dir_N` | Direction in weapon-local axes. Defaults to `shell_dir`. |
+| `additional_shell_ejection_speed_N` | Initial speed in m/s. Defaults to `shell_ejection_speed`. |
+| `additional_shell_ejection_dispersion_angle_N` | Spread angle in degrees. Defaults to `shell_ejection_dispersion_angle` and is clamped to 0–90°. |
+
+Additional objects eject immediately on a successful shot, including the last shot. The `shell_time` and `spawn_shell_on_last_shot` settings control the regular casing. All physics objects share the shell buffer.
+
 ## Shell Section Definition
 
 Each 3D shell is a separate section:
