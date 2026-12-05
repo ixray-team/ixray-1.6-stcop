@@ -28,6 +28,7 @@ if (WIN32)
     add_compile_options("$<$<CONFIG:DEBUG>:/Od>" "$<$<CONFIG:DEBUG>:/MD>" "/Ob1")
 else()
     add_compile_options(-fms-extensions)
+    add_compile_options(-mavx) # mirrors /arch:AVX on Windows (needed by AVX intrinsics in xrRenderDX10)
     #add_compile_options(-fexperimental-library) # stacktrace
     add_compile_options(
         -Wno-null-dereference -Wno-nonnull -Wno-format-truncation -Wno-attributes -Wno-format -Wno-undefined-inline -Wno-unknown-warning-option 
