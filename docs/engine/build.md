@@ -24,7 +24,7 @@ R1/R2 are controlled by `IXRAY_USE_R1` / `IXRAY_USE_R2`. R4, `xrGame`, and `xrPl
 
 ## Linux toolchain
 
-Clang with libc++ 20 or newer (`cmake/clang.cmake` adds `-stdlib=libc++`; libc++ packages from apt.llvm.org work with the distribution Clang). libc++ 18 does not build the engine: it lacks floating-point `std::from_chars` (used in `script_xr_logic.cpp`). Configure with `cmake -B build -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release`. Configure warns when libc++ lacks it (tools such as `xrCompress` still build).
+Clang with libc++ 20 or newer (`cmake/clang.cmake` adds `-stdlib=libc++`; libc++ packages from apt.llvm.org work with the distribution Clang). libc++ 18 does not build the engine: it lacks floating-point `std::from_chars` (used in `script_xr_logic.cpp`). Configure with `cmake -B build -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release`. Configure warns when libc++ lacks it (tools such as `xrCompress` still build); missing distribution packages are reported as warnings (`cmake/packages/linux/`).
 
 ## Options
 
