@@ -363,11 +363,24 @@ void CRenderDevice::ResizeWindow(u32 width, u32 height)
 		// the window windowed.
 		SDL_SetWindowFullscreen(g_AppInfo.Window, SDL_WINDOW_FULLSCREEN);
 #else
-		SDL_DisplayMode displayMode;
-		displayMode.w = psCurrentVidMode[0];
-		displayMode.h = psCurrentVidMode[1];
-		SDL_SetWindowFullscreenMode(g_AppInfo.Window, &displayMode);
-		SDL_SetWindowFullscreen(g_AppInfo.Window, SDL_WINDOW_FULLSCREEN);
+		SDL_DisplayMode displayMode = {};
+		const SDL_DisplayID display = SDL_GetDisplayForWindow(g_AppInfo.Window);
+		if (display != 0 && SDL_GetClosestFullscreenDisplayMode(display, int(width), int(height), 0.0f, false, &displayMode))
+		{
+			if (!SDL_SetWindowFullscreenMode(g_AppInfo.Window, &displayMode))
+			{
+				Msg("! Fullscreen mode %ux%u: %s", width, height, SDL_GetError());
+			}
+		}
+		else
+		{
+			Msg("! No fullscreen mode %ux%u on the display: %s, using the desktop mode", width, height, SDL_GetError());
+			SDL_SetWindowFullscreenMode(g_AppInfo.Window, nullptr);
+		}
+		if (!SDL_SetWindowFullscreen(g_AppInfo.Window, true))
+		{
+			Msg("! Fullscreen window: %s", SDL_GetError());
+		}
 #endif
 	}
 	else 
