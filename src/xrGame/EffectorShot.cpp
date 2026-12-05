@@ -158,10 +158,6 @@ void CWeaponShotEffector::Shot2Legacy(float angle)
 	m_angle_vert += angle * (current_recoil.DispersionFrac + m_Random.randF(-1.0f, 1.0f) * (1.0f - current_recoil.DispersionFrac));
 
 	clamp(m_angle_vert, -LimitVert, LimitVert);
-	if (fis_zero(m_angle_vert - LimitVert))
-	{
-		m_angle_vert *= m_Random.randF(0.96f, 1.04f);
-	}
 
 	float rdm = m_Random.randF(-1.0f, 1.0f);
 	m_angle_horz += (m_angle_vert / LimitVert) * rdm * current_recoil.StepAngleHorz;
