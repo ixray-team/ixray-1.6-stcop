@@ -296,6 +296,10 @@ void CShootingObject::StartShellEjection(const Fvector& ParentVelocity, const sh
 		o->Spawn_Write(p, true);
 	}
 	Level().Send(p, net_flags(true));
+	
+	Level().ClientReceive();
+	Level().ProcessGameEvents();
+	
 	F_entity_Destroy(o);
 }
 
