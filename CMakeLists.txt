@@ -94,6 +94,12 @@ set(IXRAY_SDK_LIB ${CMAKE_CURRENT_SOURCE_DIR}/sdk/libraries/${CMAKE_VS_PLATFORM_
 set(IXRAY_SDK_BIN ${CMAKE_CURRENT_SOURCE_DIR}/sdk/binaries/${CMAKE_VS_PLATFORM_NAME}/)
 set(IXRAY_SDK_INC ${CMAKE_CURRENT_SOURCE_DIR}/sdk/include/)
 
+if (LINUX)
+	set(CMAKE_BUILD_WITH_INSTALL_RPATH ON)
+	set(CMAKE_INSTALL_RPATH "$ORIGIN:$ORIGIN/runtime-libs")
+	add_link_options("LINKER:--disable-new-dtags")
+endif()
+
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
 	set(IXRAY_OUTPUT ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
 else()
@@ -134,6 +140,10 @@ endif()
 
 # Utils
 add_subdirectory("src/utils")
+
+if (LINUX)
+	include("cmake/linux_runtime.cmake")
+endif()
 
 # Editors
 add_subdirectory("src/Editors")
