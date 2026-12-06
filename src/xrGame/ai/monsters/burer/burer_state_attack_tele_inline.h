@@ -66,7 +66,7 @@ void CStateBurerAttackTele<Object>::execute()
 			this->object->anim().set_override_animation(eAnimTeleFire, 0);
 			ExecuteTeleFire();
 
-			if (this->object->CTelekinesis::get_controlled_objects_count() > 0)
+			if (IsActiveObjects())
 			{
 				m_action = ACTION_TELE_CONTINUE;
 				break;
@@ -294,7 +294,11 @@ void CStateBurerAttackTele<Object>::FireAllToEnemy()
 template <typename Object>
 void CStateBurerAttackTele<Object>::ExecuteTeleContinue()
 {
-	// if (time_started + this->object->m_tele_time_to_hold > Device.dwTimeGlobal) return;
+	if (!IsActiveObjects())
+	{
+		m_action = ACTION_COMPLETED;
+		return;
+	}
 
 	if (!this->object->EnemyMan.see_enemy_now())
 	{
@@ -309,14 +313,6 @@ void CStateBurerAttackTele<Object>::ExecuteTeleContinue()
 		{
 			m_action = ACTION_TELE_FIRE;
 			selected_object = telekinetic_object ? telekinetic_object->get_object() : nullptr;
-			return;
-		}
-
-		constexpr float max_failure_time = 6000;
-
-		if (!IsActiveObjects() || time_started + max_failure_time < Device.dwTimeGlobal)
-		{
-			m_action = ACTION_COMPLETED;
 			return;
 		}
 	}
@@ -344,7 +340,11 @@ void CStateBurerAttackTele<Object>::ExecuteTeleFire()
 template <typename Object>
 bool CStateBurerAttackTele<Object>::IsActiveObjects()
 {
-	return (this->object->CTelekinesis::get_controlled_objects_count() > 0);
+	return std::ranges::any_of(this->object->CTelekinesis::get_tele_objects(), [](const STelekineticObject* Item)
+	{
+		const ETelekineticState State = Item->get_state();
+		return State == ETelekineticState::TS_RAISE || State == ETelekineticState::TS_KEEP;
+	});
 }
 
 template <typename Object>
