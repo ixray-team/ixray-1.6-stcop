@@ -85,6 +85,7 @@ void CSE_ALifeInventoryItem::STATE_Write	(NET_Packet &tNetPacket)
 {
 	tNetPacket.w_float			(m_fCondition);
 	save_data					(m_upgrades, tNetPacket);
+	tNetPacket.w_stringZ		(m_attach_bone);
 	State.position				= base()->o_Position;
 }
 
@@ -97,6 +98,11 @@ void CSE_ALifeInventoryItem::STATE_Read		(NET_Packet &tNetPacket, u16 size)
 	if (m_wVersion > 123)
 	{
 		load_data				(m_upgrades, tNetPacket);
+	}
+
+	if (m_wVersion > 136 && base()->s_flags.test(M_SPAWN_FLAG_B))
+	{
+		tNetPacket.r_stringZ	(m_attach_bone);
 	}
 
 	State.position				= base()->o_Position;
@@ -317,6 +323,10 @@ void CSE_ALifeInventoryItem::STATE_Serialize(ISaveObject& Object)
 {
 	BEGIN_CHUNK(Object,"CSE_ALifeInventoryItem::STATE")
 	{
+		BEGIN_CHUNK(Object, "CSE_ALifeInventoryItem::attach_bone")
+		{
+			Object << m_attach_bone;
+		}
 		Object << m_fCondition << m_upgrades;
 		State.position = base()->o_Position;
 	}

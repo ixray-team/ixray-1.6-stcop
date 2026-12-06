@@ -46,6 +46,7 @@ public:
 	CSE_ALifeObject					*m_self;
 	u32								m_last_update_time;
 	xr_vector<shared_str>			m_upgrades;
+	shared_str						m_attach_bone;
 
 public:
 									CSE_ALifeInventoryItem	(const char* caSection);
