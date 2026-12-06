@@ -456,6 +456,25 @@ void game_sv_freemp::OnPlayerRepairItem(NET_Packet& P, ClientID const& clientID)
 
 void game_sv_freemp::OnEvent(NET_Packet& P, u16 type, u32 time, ClientID sender)
 {
+	// The car events carry only the car and its state. The acting player is
+	// always the sender, so the owner is resolved from the server client to
+	// reject reports for a car occupied by another player.
+	auto EventActorId = [sender]() -> ALife::_OBJECT_ID
+	{
+		if (xrClientData* Client = static_cast<xrClientData*>(Level().Server->ID_to_client(sender)))
+		{
+			if (Client->owner != nullptr)
+				return Client->owner->ID;
+		}
+		return ALife::INVALID_OBJECT_ID;
+	};
+
+	auto EventCarEntity = [](ALife::_OBJECT_ID CarId) -> CSE_ALifeCar*
+	{
+		CSE_Abstract* Entity = Level().Server->ID_to_entity(CarId);
+		return Entity != nullptr ? smart_cast<CSE_ALifeCar*>(Entity) : nullptr;
+	};
+
 	switch (type)
 	{
 	case GAME_EVENT_PLAYER_KILL:
@@ -487,6 +506,15 @@ void game_sv_freemp::OnEvent(NET_Packet& P, u16 type, u32 time, ClientID sender)
 		u8 KeyEvent = P.r_u8();
 		bool IsHold = !!P.r_u8();
 
+		CSE_ALifeCar* CarEntity = EventCarEntity(CarID);
+		if (CarEntity == nullptr)
+			break;
+
+		// Only the client that occupies the car may drive it. The owner was
+		// established by GAME_EVENT_MP_CAR_SEAT/STATE.
+		if (CarEntity->Owner != EventActorId())
+			break;
+
 		CObject* finded_object = Level().Objects.net_Find(CarID);
 
 		if (CCar* CarPtr = finded_object != nullptr ? finded_object->cast_car() : nullptr)
@@ -499,6 +527,121 @@ void game_sv_freemp::OnEvent(NET_Packet& P, u16 type, u32 time, ClientID sender)
 			{
 				CarPtr->OnKeyboardRelease(KeyEvent);
 			}
+		}
+
+		break;
+	}
+	case GAME_EVENT_MP_CAR_SEAT:
+	{
+		ALife::_OBJECT_ID CarID;
+		P >> CarID;
+		const u8 WireSeat = P.r_u8();
+
+		CSE_ALifeCar* CarEntity = EventCarEntity(CarID);
+		if (CarEntity == nullptr)
+			break;
+
+		const ALife::_OBJECT_ID ActorID = EventActorId();
+		if (ActorID == ALife::INVALID_OBJECT_ID)
+			break;
+
+		if (WireSeat == 0xFF)
+		{
+			// Only the current owner may release the car.
+			if (CarEntity->Owner != ActorID)
+				break;
+		}
+		else if (CarEntity->Owner != ALife::INVALID_OBJECT_ID && CarEntity->Owner != ActorID)
+		{
+			// Another player occupies the car; ignore a foreign seat report.
+			break;
+		}
+
+		CObject* finded_object = Level().Objects.net_Find(CarID);
+
+		if (CCar* CarPtr = finded_object != nullptr ? finded_object->cast_car() : nullptr)
+		{
+			// Store only: the server owns no actor in the car, and every client
+			// validates the index against its own passenger list when the value
+			// arrives through the object broadcast.
+			CarPtr->ApplyReportedSeat(WireSeat, WireSeat == 0xFF ? ALife::INVALID_OBJECT_ID : ActorID);
+		}
+		else
+		{
+			// The car has no online runtime object; keep the entity in step so
+			// the next online tick publishes the same owner and seat.
+			CarEntity->Owner = WireSeat == 0xFF ? ALife::INVALID_OBJECT_ID : ActorID;
+			CarEntity->Seat = (WireSeat == 0xFF || WireSeat > CSE_ALifeCar::MaxSeatIndex) ? 0 : WireSeat;
+		}
+
+		break;
+	}
+	case GAME_EVENT_MP_CAR_STATE:
+	{
+		ALife::_OBJECT_ID CarID;
+		P >> CarID;
+
+		CCar::SCarMpState State;
+		State.Seat = P.r_u8();
+		State.Engine = P.r_u8() != 0;
+		State.Light = P.r_u8() != 0;
+		State.Transmission = P.r_u32();
+		State.Health = P.r_float();
+		State.Fuel = P.r_float();
+
+		u16 DoorCount = P.r_u16();
+		State.Doors.reserve(DoorCount);
+		for (u16 i = 0; i < DoorCount; i++)
+		{
+			CSE_ALifeCar::SDoorState Door;
+			Door.open_state = P.r_u8();
+			Door.health = P.r_float();
+			State.Doors.push_back(Door);
+		}
+
+		u16 WheelCount = P.r_u16();
+		State.Wheels.reserve(WheelCount);
+		for (u16 i = 0; i < WheelCount; i++)
+		{
+			CSE_ALifeCar::SWheelState Wheel;
+			Wheel.health = P.r_float();
+			State.Wheels.push_back(Wheel);
+		}
+
+		CSE_ALifeCar* CarEntity = EventCarEntity(CarID);
+		if (CarEntity == nullptr)
+			break;
+
+		const ALife::_OBJECT_ID ActorID = EventActorId();
+		if (ActorID == ALife::INVALID_OBJECT_ID)
+			break;
+
+		// A foreign client may not overwrite a car that already has an owner.
+		// An empty car accepts the report: the immediate seat event may have
+		// been lost, so the periodic report also keeps the occupancy alive.
+		if (CarEntity->Owner != ALife::INVALID_OBJECT_ID && CarEntity->Owner != ActorID)
+			break;
+
+		if (State.Seat > CSE_ALifeCar::MaxSeatIndex)
+			State.Seat = 0;
+
+		CObject* finded_object = Level().Objects.net_Find(CarID);
+
+		if (CCar* CarPtr = finded_object != nullptr ? finded_object->cast_car() : nullptr)
+		{
+			CarPtr->ApplyReportedState(ActorID, State);
+		}
+		else
+		{
+			CarEntity->Owner = ActorID;
+			CarEntity->Engine = State.Engine ? 1 : 0;
+			CarEntity->Light = State.Light ? 1 : 0;
+			CarEntity->Transmission = State.Transmission;
+			CarEntity->health = State.Health;
+			CarEntity->fuel = State.Fuel;
+			CarEntity->Seat = State.Seat;
+			CarEntity->door_states = State.Doors;
+			CarEntity->wheel_states = State.Wheels;
 		}
 
 		break;

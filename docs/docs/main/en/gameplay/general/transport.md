@@ -55,7 +55,9 @@ A passenger cannot drive the car: engine, transmission, throttle, brake, steerin
 
 Passenger animation: legs come from the car's driver set, torso and head from the regular actor idle. The old single full-body idle set is used as is. Visibility: `hide_driver_first_person` hides the whole model; with `hide_driver_head_arms_first_person` a passenger hides only the head and keeps the arms visible.
 
-The occupied seat is saved; old saves open on the driver seat. Multiplayer seat synchronization is not implemented yet.
+The occupied seat is saved; old saves open on the driver seat. In multiplayer the seat is shared between clients: other players see a passenger on that seat, and changing seats updates it for everyone. If a client has no matching bone or `passenger_place_*` key, the player is shown on the driver seat.
+
+Multiplayer also shares the car state: engine, lights, transmission, health, fuel, doors and wheels. The client sitting in the car is the source of that state; other clients receive a network snapshot and cannot overwrite an occupied car. If a client model has a different door or wheel set, its state is not applied. Weapons and turrets, ammunition and the trunk are not synchronized in multiplayer yet.
 
 ## Dashboard
 The car supports a dashboard. To do this, you need to create a `dashboard` section in the car model configuration
