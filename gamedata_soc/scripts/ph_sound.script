@@ -8,6 +8,7 @@ function snd_source:reset_scheme(loading)
 	self.last_update = 0
 	self.st.signals = {}
 	self.played_sound = nil
+	self.shared_sound = nil
 
 	
 	self.first_sound = true
@@ -40,12 +41,18 @@ function snd_source:hit_callback(obj, amount, local_direction, who, bone_index)
        self.played_sound:stop ()
        self.played_sound = nil
     end
+    self.shared_sound = nil
     self.destructed = true
 end
 
 
 function snd_source:update(delta)
     if self.destructed == true then return end
+
+	if self.shared_sound ~= nil and not self.shared_sound:playing() then
+		self.shared_sound = nil
+		self.st.signals["sound_end"] = true
+	end
 
 	if xr_logic.try_switch_to_another_section (self.object, self.st, db.actor) then
 		return
@@ -67,11 +74,9 @@ function snd_source:update(delta)
 			self.played_sound = xr_sound.get_sound_object(self.st.theme, "seq")
 		end
 		
-		if self.played_sound:playing() then
-			-- [FL][STTR-758] [SOC] The arena announcer sound is corrupted at any round
-			-- On arena there are 4 game objects with this script set up to play arena fight sounds.
-			-- They are all assigned single audio object and each overrides it's position resulting in audio glitches
-			-- To work around that, only first object will play the sound
+		if self.played_sound ~= nil and self.played_sound:playing() then
+			-- Other sources sharing this clip still need to receive sound_end.
+			self.shared_sound = self.played_sound
 			self.played_sound = nil
 		end
 
@@ -118,6 +123,7 @@ function snd_source:update(delta)
 end
 
 function snd_source:deactivate ()
+    self.shared_sound = nil
     if self.played_sound ~= nil then
        self.played_sound:stop ()
        self.played_sound = nil
