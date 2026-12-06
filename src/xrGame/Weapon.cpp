@@ -2085,6 +2085,8 @@ void CWeapon::OnAttachmentInc(PIItem item)
 	{
 		m_sights.push_back(item);
 		UpdateSight();
+		UpdateAddonsVisibility();
+		bUpdateHUDBonesVisibility = false;
 	}
 
 	if (CTacticalFlashLaser* Light = smart_cast<CTacticalFlashLaser*>(item))
@@ -2176,6 +2178,8 @@ void CWeapon::OnAttachmentDec(PIItem item)
 			m_sight_idx = 0;
 		}
 		UpdateSight();
+		UpdateAddonsVisibility();
+		bUpdateHUDBonesVisibility = false;
 	}
 }
 
@@ -3337,6 +3341,22 @@ static const char* wpn_scope = "wpn_scope";
 static const char* wpn_silencer = "wpn_silencer";
 static const char* wpn_grenade_launcher = "wpn_launcher";
 
+template <typename TVisitor>
+static void VisitAttachedScopeBoneOverrides(const CWeapon& Weapon, const TVisitor& Visitor)
+{
+	if (!Weapon.IsScopeAttached())
+	{
+		return;
+	}
+
+	const shared_str Scope = Weapon.GetScopeName();
+	const shared_str Section = Weapon.cNameSect();
+	const xr_string ShowField = xr_string("show_bones_with_scope_") + Scope.c_str();
+	const xr_string HideField = xr_string("hide_bones_with_scope_") + Scope.c_str();
+	WeaponBoneVisibility::VisitBoneList(Section.c_str(), ShowField.c_str(), true, true, Visitor);
+	WeaponBoneVisibility::VisitBoneList(Section.c_str(), HideField.c_str(), false, true, Visitor);
+}
+
 void CWeapon::UpdateHUDAddonsVisibility()
 {
 	if (!GetHUDmode())
@@ -3449,6 +3469,11 @@ void CWeapon::UpdateHUDAddonsVisibility()
 		}
 	}
 
+	VisitAttachedScopeBoneOverrides(*this, [&](const shared_str& Bone, bool IsVisible, bool IsRecursive)
+	{
+		HudItemData()->set_bone_visible(Bone, IsVisible, IsRecursive);
+	});
+
 	if (IsGrenadeLauncherAttached())
 	{
 		for (auto& bone : m_bHideBonesGLAttached)
@@ -3512,6 +3537,10 @@ void CWeapon::UpdateAddonsVisibility()
 		.DefaultScopeHide = m_bDefHideBonesScopeAttached,
 		.LauncherHide = m_bHideBonesGLAttached,
 		.DefaultLauncherHide = m_bDefHideBonesGLAttached
+	});
+	VisitAttachedScopeBoneOverrides(*this, [&](const shared_str& Bone, bool IsVisible, bool IsRecursive)
+	{
+		WeaponBoneVisibility::SetBone(*Model, Bone, IsVisible, IsRecursive);
 	});
 	Model->CalculateBones_Invalidate();
 	Model->CalculateBones(true);
