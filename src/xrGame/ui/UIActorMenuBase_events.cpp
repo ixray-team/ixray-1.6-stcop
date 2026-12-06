@@ -184,6 +184,7 @@ void CUIActorMenuBase::SendEvent_Item_Drop(PIItem pItem, u16 recipient)
 
 void CUIActorMenuBase::OnInventoryAction(PIItem pItem, u16 action_type)
 {
+	RequestSortRefresh();
 	if (m_bIgnoreInventoryAction)
 	{
 		return;
@@ -358,6 +359,7 @@ void CUIActorMenuBase::UnloadWeaponItem(CWeaponMagazined* pWpn)
 
 void CUIActorMenuBase::AppendMissingActorBagItems()
 {
+	RequestSortRefresh();
 	CUIDragDropListEx* bagList = GetActorList();
 	if (!bagList || !GetInventoryOwner())
 	{
@@ -867,6 +869,7 @@ void CUIActorMenuBase::DonateCurrentItem(CUICellItem* cell_item)
 
 bool CUIActorMenuBase::ToSlot(CUICellItem* itm, bool force_place, u16 slot_id)
 {
+	RequestSortRefresh();
 	CUIDragDropListEx*	old_owner			= itm->OwnerList();
 	PIItem	iitem							= (PIItem)itm->m_pData;
 
@@ -1003,6 +1006,7 @@ bool CUIActorMenuBase::ToSlot(CUICellItem* itm, bool force_place, u16 slot_id)
 
 bool CUIActorMenuBase::ToBag(CUICellItem* itm, bool b_use_cursor_pos)
 {
+	RequestSortRefresh();
 	// FFx0001
 	if (!IsAllowTakeFromInvBox(itm)) 
 	{
@@ -1096,6 +1100,7 @@ bool CUIActorMenuBase::IsAllowTakeFromInvBox(CUICellItem* itm)
 
 bool CUIActorMenuBase::ToBelt(CUICellItem* itm, bool b_use_cursor_pos)
 {
+	RequestSortRefresh();
 	if (b_use_cursor_pos && GetBeltList() == nullptr)
 	{
 		return false;
@@ -1316,6 +1321,7 @@ bool CUIActorMenuBase::IsAllowPlaceToInvBox(CUICellItem* itm)
 
 bool CUIActorMenuBase::ToActorTrade(CUICellItem* itm, bool b_use_cursor_pos)
 {
+	RequestSortRefresh();
 	PIItem	iitem						= (PIItem)itm->m_pData;
 	if ( !CanMoveToPartner( iitem ) )
 	{
@@ -1387,6 +1393,7 @@ void CUIActorMenuBase::ToActorTradeAll(u32 item_amount)
 
 bool CUIActorMenuBase::ToPartnerTrade(CUICellItem* itm, bool b_use_cursor_pos)
 {
+	RequestSortRefresh();
 	//Перенос в список для покупки.
 	PIItem iitem						= (PIItem)itm->m_pData;
 	SInvItemPlace	pl;
@@ -1443,6 +1450,7 @@ void CUIActorMenuBase::ToPartnerTradeAll(u32 item_amount)
 
 bool CUIActorMenuBase::ToPartnerTradeBag(CUICellItem* itm, bool b_use_cursor_pos)
 {
+	RequestSortRefresh();
 	// Перенос назад в список предметов NPC
 	CUIDragDropListEx* old_owner = itm->OwnerList();
 	CUIDragDropListEx* new_owner = nullptr;
@@ -1485,6 +1493,7 @@ void CUIActorMenuBase::ToPartnerTradeBagAll(u32 item_amount)
 
 bool CUIActorMenuBase::ToDeadBodyBag(CUICellItem* itm, bool b_use_cursor_pos)
 {
+	RequestSortRefresh();
 	PIItem quest_item = (PIItem)itm->m_pData;
 	if (quest_item->IsQuestItem())
 		return false;

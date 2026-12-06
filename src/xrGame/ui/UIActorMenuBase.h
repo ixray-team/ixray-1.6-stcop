@@ -242,6 +242,9 @@ protected:
 	void						SelectSortTab				(ESortTabsLayoutSlot slot, const shared_str& id);
 	void						ResetSortState				();
 	void						RefreshSortedList			(ESortTabsLayoutSlot slot);
+	bool						IsSortApplied				(ESortTabsLayoutSlot slot) const;
+	void						RequestSortRefresh			() { SortRefreshPending = true; }
+	void						FlushSortRefresh			();
 	void						ApplyListPlacement			(CUIDragDropListEx& list, ESortTabsLayoutSlot slot) const;
 	virtual void UpdateActorBagList();
 	virtual void				UpdateTradeActorBagList		();
@@ -297,6 +300,7 @@ protected:
 	
 	CInventorySorter*			m_pInventorySorter = nullptr;
 	std::array<SSortSlot, eSortTabsLayoutCount> SortSlots;
+	bool						SortRefreshPending = false;
 
 	u32							m_trade_partner_inventory_state = 0;
 	
