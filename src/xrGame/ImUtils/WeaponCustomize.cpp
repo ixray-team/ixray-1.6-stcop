@@ -384,5 +384,34 @@ void RenderWeaponCustomizeWindow()
 		DrawSlot(actor, slot, center, min, max);
 	}
 
+	static string128 BuildName = "";
+	ImGui::SetCursorScreenPos(min);
+	ImGui::SetNextItemWidth(240.f);
+	ImGui::InputTextWithHint("##build_name", xr_string(weapon->object().cNameSect_str()).append("_build").c_str(), BuildName, sizeof(BuildName));
+	ImGui::SameLine();
+	if (ImGui::Button("Save Build"))
+	{
+		const xr_string Name = BuildName[0] ? BuildName : xr_string(weapon->object().cNameSect_str()).append("_build");
+		string_path Path;
+		FS.update_path(Path, "$game_saves$", xr_string(Name).append(".ltx").c_str());
+
+		IWriter* Writer = FS.w_open(Path);
+		Writer->w_printf("[%s]\r\n", Name.c_str());
+
+		xr_hash_map<PIItem, xr_string> Paths{ { weapon, "" } };
+		for (const SSlot& slot : slots)
+		{
+			if (slot.Attached)
+			{
+				const xr_string& Parent = Paths[slot.Owner];
+				const xr_string& Key = Paths[slot.Attached] = Parent.empty() ? xr_string(slot.Bone.c_str()) : xr_string(Parent).append("/").append(slot.Bone.c_str());
+				Writer->w_printf("%s = %s\r\n", Key.c_str(), slot.Attached->object().cNameSect_str());
+			}
+		}
+
+		FS.w_close(Writer);
+		Msg("* Build [%s] saved: %s", Name.c_str(), Path);
+	}
+
 	ImGui::End();
 }
