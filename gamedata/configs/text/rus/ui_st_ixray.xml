@@ -99,6 +99,9 @@
 	<string id="car_use">
 		<text>Использовать ($$ACTION_USE$$)</text>
 	</string>
+	<string id="car_seat_switch">
+		<text>Пересесть ($$ACTION_USE$$)</text>
+	</string>
 	<string id="st_m">
 		<text>м</text>
 	</string>
