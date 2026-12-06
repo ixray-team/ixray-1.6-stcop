@@ -174,6 +174,7 @@ public:
 			CHolderCustom*				Holder						() const {return m_holder;}
 			CCar*						GetCar						() const;
 			bool						IsInCar						() const;
+			void						UpdateCarActionHint			();
 			CObject*					GetCarObject				() const;
 			Fvector						GetCarNearestPoint			(const Fvector& Point) const;
 			void						HitCar						(CObject* who, float value, float impulse, const Fvector& dir, ALife::EHitType hit_type) const;
@@ -480,6 +481,7 @@ private:
 public:
 	void					detach_Vehicle			();
 	void					steer_Vehicle			(float angle);
+	void					PlayPassengerVehicleIdle(bool mix_in);
 	void					EnterGunnerPose			(LPCSTR AnimName);
 	void					LeaveGunnerPose			();
 	void					ApplyGunnerPose			();
@@ -639,6 +641,7 @@ protected:
 	shared_str				m_sDeadCharacterUseOrDragActionGamepad = "dead_character_use_or_drag_gp";
 	shared_str				m_sDeadCharacterDontUseAction;
 	shared_str				m_sCarCharacterUseAction;
+	shared_str				m_sCarDoorCloseAction;
 	shared_str				m_sInventoryItemUseAction;
 	shared_str				m_sInventoryBoxUseAction;
 	
