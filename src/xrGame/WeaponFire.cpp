@@ -53,6 +53,18 @@ float CWeapon::GetWeaponDeterioration	()
 	return conditionDecreasePerShot;
 };
 
+void CWeapon::ApplyFiringWear(float CartridgeWear)
+{
+	if (psActorFlags.test(AF_INFINITE_DURABILITY))
+	{
+		return;
+	}
+
+	const double ConditionBefore = GetCondition();
+	ChangeCondition(-GetWeaponDeterioration() * CartridgeWear);
+	FiringWear += ConditionBefore - GetCondition();
+}
+
 void CWeapon::FireTrace		(const Fvector& P, const Fvector& D)
 {
 	VERIFY		(m_magazine.size());
@@ -73,10 +85,7 @@ void CWeapon::FireTrace		(const Fvector& P, const Fvector& D)
 //	float Deterioration = GetWeaponDeterioration();
 //	Msg("Deterioration = %f", Deterioration);
 
-	if (!psActorFlags.test(AF_INFINITE_DURABILITY))
-	{
-		ChangeCondition(-GetWeaponDeterioration() * l_cartridge.param_s.impair);
-	}
+	ApplyFiringWear(l_cartridge.param_s.impair);
 
 	float fire_disp = 0.f;
 	CActor* tmp_actor = nullptr;
@@ -178,10 +187,7 @@ void CWeapon::FireTraceChamber(const Fvector& P, const Fvector& D)
 		l_cartridge.param_s.u8ColorID = m_u8TracerColorID;
 	//-------------------------------------------------------------
 
-	if (!psActorFlags.test(AF_INFINITE_DURABILITY))
-	{
-		ChangeCondition(-GetWeaponDeterioration() * l_cartridge.param_s.impair);
-	}
+	ApplyFiringWear(l_cartridge.param_s.impair);
 
 	float fire_disp = 0.f;
 	CActor* tmp_actor = nullptr;

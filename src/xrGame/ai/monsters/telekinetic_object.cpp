@@ -554,7 +554,7 @@ STelekineticWeaponObject::STelekineticWeaponObject(const STelekineticWeaponParam
 	STelekineticObject(tele_params), weapon_params(weapon_params), weapon(smart_cast<CWeaponMagazined*>(tele_params.object))
 {
 	STelekineticWeaponObject::switch_state(ETelekineticState::TS_RAISE);
-	initial_weapon_condition = weapon ? weapon->GetCondition() : 1.f;
+	InitialConditionWithoutShotWear = weapon ? weapon->GetCondition() + weapon->GetFiringWear() : 1.0;
 }
 
 void STelekineticWeaponObject::setup_local_weapon_things()
@@ -910,7 +910,8 @@ void STelekineticWeaponObject::perform_keep_object(float ph_step)
 {
 	inherited::perform_keep_object(ph_step);
 
-	if (weapon->GetCondition() < initial_weapon_condition)
+	const double ConditionWithoutShotWear = weapon->GetCondition() + weapon->GetFiringWear();
+	if (ConditionWithoutShotWear + EPS_S < InitialConditionWithoutShotWear)
 	{
 		release();
 		return;
