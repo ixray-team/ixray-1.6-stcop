@@ -20,7 +20,7 @@ HRESULT CRHIShaderCompilerShell::Build([[maybe_unused]] const char* shader_dir,
 {
 	PROF_EVENT("CRHIShaderCompilerShell::Build");
 	PROF_EVENT_DYNAMIC(sourceName ? sourceName : (target ? target : "<unnamed>"));
-#ifdef IXR_WINDOWS
+#if defined(IXR_WINDOWS) || defined(IXR_D3DCOMPILER_LOADER)
     ID3DBlob* code_blob = nullptr;
     ID3DBlob* errors_blob = nullptr;
 	HRESULT hr = D3DCompile(srcData, srcSize, sourceName, (D3D_SHADER_MACRO*)defines, (ID3DInclude*)include, entryPoint, target, flags1, flags2, &code_blob, &errors_blob);
