@@ -299,7 +299,23 @@ public:
 	// user data. InvalidSeat is returned when no seat is targeted at all.
 	static constexpr s16				DriverSeat = -1;
 	static constexpr s16				InvalidSeat = -2;
-	static constexpr u16				MaxPassengerSeats = 6;
+	// Driver plus the passenger seats that the network protocol can address.
+	static constexpr u16				MaxPassengerSeats = CSE_ALifeCar::MaxSeatIndex;
+	// FreeMP: state the occupying client reports to the server. The server
+	// stores it on CSE_ALifeCar and the entity broadcast delivers it to the
+	// other clients. Door and wheel order matches the local m_doors /
+	// m_wheels_map iteration order, which is identical for the same model.
+	struct SCarMpState
+	{
+		bool	Engine = false;
+		bool	Light = false;
+		u32		Transmission = 0;
+		u8		Seat = 0;
+		float	Health = 1.f;
+		float	Fuel = 0.f;
+		xr_vector<CSE_ALifeCar::SDoorState> Doors;
+		xr_vector<CSE_ALifeCar::SWheelState> Wheels;
+	};
 	// A seat can be selected by looking at its bone from the current seat.
 	static constexpr float				SeatSwitchMaxAngle = PI * 25.f / 180.f;
 	static constexpr float				SeatSwitchMaxDistance = 4.f;
@@ -366,6 +382,13 @@ public:
 	bool m_has_saved_runtime_state = false;
 	u32 m_restore_engine_effects_attempts = 0;
 	u32 m_last_server_state_sync = 0;
+	// FreeMP: owner actor entity reported by the client, used on the server
+	// runtime car when no local actor is attached and by CCar::SyncWrite()
+	// instead of dropping the owner on every server tick.
+	ALife::_OBJECT_ID m_net_owner = ALife::INVALID_OBJECT_ID;
+	// FreeMP: next allowed state report time; keeps the event channel at a
+	// few reports per second instead of one per frame.
+	u32 m_next_mp_state_time = 0;
 
 	u32	 m_dwStartTime;
 	u32	 m_dwAttachTime;
@@ -1690,6 +1713,29 @@ public:
 	s16						SelectEntrySeat(const Fvector& enter_pos);
 	s16						FindSeatSwitchTarget(const Fvector& look_pos, const Fvector& look_dir);
 	bool					SwitchSeat(s16 seat);
+	// Place an already attached actor on a validated seat. The network path
+	// must not run the local input reset, so it calls this directly instead of
+	// SwitchSeat().
+	void					ApplySeat(s16 seat);
+	// FreeMP: tell the server which seat the local driver uses. Called on a
+	// local entry and on a seat switch, never on a received seat, so remote
+	// clients do not echo the value back.
+	void					NotifyServerSeat();
+	// FreeMP: report that the local actor left the car. The wire value 0xFF
+	// distinguishes an exit from a real seat, so the server can clear the
+	// owner instead of keeping the last occupied seat.
+	void					NotifyServerExit();
+	// FreeMP: send health, fuel, engine, lights, transmission, seat and the
+	// door/wheel state to the server. Throttled in shedule_Update().
+	void					ReportServerState();
+	// FreeMP server: store the seat reported by the owner client. The wire
+	// value is 0 for the driver and 1..N for passenger seats; the server has
+	// no passenger bone list and only checks that range. 0xFF clears the
+	// ownership. Owner is the server actor entity of the reporting client.
+	void					ApplyReportedSeat(u8 wire_seat, ALife::_OBJECT_ID owner);
+	// FreeMP server: store the full state reported by the owner client on the
+	// server entity so the object broadcast can deliver it to other clients.
+	void					ApplyReportedState(ALife::_OBJECT_ID owner, const SCarMpState& state);
 	shared_str				SeatSwitchHint() const { return "car_seat_switch"; }
 	LPCSTR					DriverCarAnimation() const { return m_driver_car_animation.c_str(); }
 	bool					AllowInventoryControl() const { return m_allow_inventory_control; }

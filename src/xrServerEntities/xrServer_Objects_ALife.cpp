@@ -2272,6 +2272,7 @@ CSE_ALifeCar::CSE_ALifeCar				(const char* caSection) : CSE_ALifeDynamicObjectVi
 	ExplosionTime				=0.f;
 	Owner						=ALife::INVALID_OBJECT_ID;
 	Transmission				=0;
+	Seat						=0;
 }
 
 CSE_ALifeCar::~CSE_ALifeCar				()
@@ -2309,6 +2310,13 @@ void CSE_ALifeCar::SyncRead(NET_Packet& P)
 	P >> Owner;
 	P >> Transmission;
 
+	// The client reports the seat it currently occupies. The server has no
+	// passenger bone list, so it only rejects values outside the supported
+	// range; the game client validates the index against its parsed seats.
+	Seat = P.r_u8();
+	if (Seat > MaxSeatIndex)
+		Seat = 0;
+
 	StateVec.clear();
 
 	u16 cnt;
@@ -2337,6 +2345,25 @@ void CSE_ALifeCar::SyncWrite(NET_Packet& P)
 	P.w_u8(static_cast<u8>(BitsOut.to_ulong()));
 	P << Owner;
 	P << Transmission;
+	P.w_u8(Seat > MaxSeatIndex ? 0 : Seat);
+
+	// State reported by the owning client and stored by the game server. The
+	// receiving CCar::SyncRead() applies it only to a remote car.
+	P.w_float(health);
+	P.w_float(fuel);
+
+	P.w_u16(static_cast<u16>(door_states.size()));
+	for (const SDoorState& State : door_states)
+	{
+		P.w_u8(State.open_state);
+		P.w_float(State.health);
+	}
+
+	P.w_u16(static_cast<u16>(wheel_states.size()));
+	for (const SWheelState& State : wheel_states)
+	{
+		P.w_float(State.health);
+	}
 
 	u16 cnt = static_cast<u16>(StateVec.size());
 	P.w_u16(cnt);

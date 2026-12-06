@@ -574,6 +574,11 @@ SERVER_ENTITY_DECLARE_BEGIN2(CSE_ALifeCar,CSE_ALifeDynamicObjectVisual,CSE_PHSke
 	float							health;
 	float							fuel;
 
+	// The wire value is 0 for the driver and 1..MaxSeatIndex for passenger
+	// seats. The server validates only this range: passenger bones are parsed
+	// by the game client and an unavailable seat falls back to the driver.
+	static constexpr u8				MaxSeatIndex = 6;
+
 	u8 Engine;
 	u8 Light;
 	u8 Exploded;
@@ -581,6 +586,7 @@ SERVER_ENTITY_DECLARE_BEGIN2(CSE_ALifeCar,CSE_ALifeDynamicObjectVisual,CSE_PHSke
 	float ExplosionTime;
 	ALife::_OBJECT_ID Owner;
 	u32 Transmission;
+	u8 Seat;
 	xr_vector<SPHNetState> StateVec;
 
 									CSE_ALifeCar		(const char* caSection);
