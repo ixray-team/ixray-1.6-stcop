@@ -1253,6 +1253,7 @@ private:
 	float					m_power_decrement_factor	;
 	float					m_rpm_increment_factor		;
 	float					m_rpm_decrement_factor		;
+	float					m_rpm_start_factor			;
 	float					m_rpm_brp_increment_factor	;
 	float					m_rpm_brp_decrement_factor	;
 	float					m_wheels_spin_factor_start;
@@ -1403,6 +1404,7 @@ private:
 	float					m_whine_speed;
 	float					m_whine_reverse_speed;
 	float					m_whine_exterior_volume;
+	bool					m_whine_volume_decrease;
 	bool					m_pop;
 	float					m_pop_time;
 	float					m_pop_probability;

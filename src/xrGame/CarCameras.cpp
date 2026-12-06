@@ -303,7 +303,7 @@ bool CCar::HUDView() const
 float rs_car_fov_effects = 1.f;
 float rs_car_cam_inert = 1.f;
 float inertion_factor	= 0.95f;
-float rs_car_cam_angle = 6.f;
+float rs_car_cam_angle = 8.f;
 
 namespace
 {

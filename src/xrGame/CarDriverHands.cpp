@@ -1167,13 +1167,38 @@ s8 CCarDriverHands::SignOf(float Value)
 
 u8 CCarDriverHands::GetLowerHand(float WheelAngle) const
 {
-	// The wheel's local Y axis is its up direction. Use it instead of the
-	// world Y so a tilted or offset wheel does not swap the lower hand.
-	const float LeftHomeY = sinf(LeftState.HomeAngle) * LeftState.Radius;
-	const float RightHomeY = sinf(RightState.HomeAngle) * RightState.Radius;
-	if (fabsf(LeftHomeY - RightHomeY) > EPS_L)
+	// Each hand has a fixed crossing direction on its authored regrip path:
+	// a hand on the left half of the rim moves clockwise, a hand on the right
+	// half moves counter-clockwise. For the path to end where it started, that
+	// direction must oppose the wheel turn. If it agrees with the turn, the
+	// hand travels with the wheel and the wrist rolls through an extra full
+	// turn, which breaks and twists the arm.
+	const auto CrossesClockwise = [](float HomeAngle)
 	{
-		return (LeftHomeY < RightHomeY) ? HandLeft : HandRight;
+		return angle_normalize_signed(PI * 0.5f - HomeAngle) < 0.f;
+	};
+
+	const bool LeftClockwise = CrossesClockwise(LeftState.HomeAngle);
+	const bool RightClockwise = CrossesClockwise(RightState.HomeAngle);
+	if (WheelAngle != 0.f && LeftClockwise != RightClockwise)
+	{
+		const bool WantClockwise = WheelAngle > 0.f;
+		return (LeftClockwise == WantClockwise) ? HandLeft : HandRight;
+	}
+
+	// Both grips are on the same half of the rim, or the wheel is level: use
+	// the hand that is lower on the turned wheel. Compare the current positions
+	// rather than the home grips, and treat a small authored height difference
+	// (a grip authored a centimetre lower) as a tie instead of letting it
+	// decide every turn.
+	const float LeftHeight = sinf(LeftState.HomeAngle + WheelAngle);
+	const float RightHeight = sinf(RightState.HomeAngle + WheelAngle);
+
+	// The value is a sine of the rim angle, about 6 degrees.
+	constexpr float LevelTolerance = 0.1f;
+	if (fabsf(LeftHeight - RightHeight) > LevelTolerance)
+	{
+		return (LeftHeight < RightHeight) ? HandLeft : HandRight;
 	}
 
 	return (WheelAngle > 0.f) ? HandLeft : HandRight;
