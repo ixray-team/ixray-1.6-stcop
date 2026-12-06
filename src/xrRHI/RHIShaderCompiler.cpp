@@ -18,9 +18,18 @@ HRESULT CRHIShaderCompilerShell::Build([[maybe_unused]] const char* shader_dir,
     const void* srcData, size_t srcSize, const char* sourceName, const void* defines, void* include, 
 	const char* entryPoint, const char* target, u32 flags1, u32 flags2, xr_vector<u8>& code, xr_vector<u8>& errors)
 {
-#ifdef IXR_WINDOWS
+#if defined(IXR_WINDOWS) || defined(IXR_D3DCOMPILER_LOADER)
     ID3DBlob* code_blob = nullptr;
     ID3DBlob* errors_blob = nullptr;
+#ifdef IXR_D3DCOMPILER_LOADER
+	// Linux x86-64: D3DCompile comes from xrD3DCompiler, which runs
+	// d3dcompiler_47.dll placed next to the engine.
+	// DXVK's D3D9 rejects SM3.0 blobs with D3DCOMPILE_DEBUG data: R1/R2
+	// shaders are compiled with that flag and an empty source name, fxc
+	// then embeds ~780 bytes of debug info and CreateVertexShader or
+	// CreatePixelShader fails on it. Drop the flag under DXVK.
+	flags1 &= ~static_cast<u32>(D3DCOMPILE_DEBUG);
+#endif
 	HRESULT hr = D3DCompile(srcData, srcSize, sourceName, (D3D_SHADER_MACRO*)defines, (ID3DInclude*)include, entryPoint, target, flags1, flags2, &code_blob, &errors_blob);
 
 	if (code_blob != nullptr) {
