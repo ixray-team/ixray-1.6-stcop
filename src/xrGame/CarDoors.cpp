@@ -1609,6 +1609,113 @@ bool CCar::IsDoorInSight(const Fvector& look_pos, const Fvector& look_dir)
 	return door != nullptr && door->bone_id != m_bone_trunk && door->IsDistOfSight(look_pos);
 }
 
+CCar::EDoorAction CCar::GetInsideDoorAction(const Fvector& look_pos, const Fvector& look_dir)
+{
+	// The in-cabin door path exists only for the seat occupant in the first
+	// person. The gun camera and the third-person view use the exit path.
+	if (!Owner() || !HasFirstCam() || IsGunnerActive())
+		return EDoorAction::None;
+
+	// GetNearestDoor() must not be used here: it fires the trunk script
+	// callback and starts/continues a recursive door chain instead of just
+	// returning the aimed door. The hint has to stay read-only, so the bone is
+	// resolved directly like IsDoorInSight() does.
+	float distance = 0.f;
+	const u16 bone = GetNearestBone(look_pos, look_dir, distance);
+	(void)distance;
+
+	SDoor* door = Get_Door(bone);
+	if (door == nullptr)
+		return EDoorAction::None;
+
+	// The trunk and the recursive groups are not toggled by the normal
+	// in-cabin use; aiming at them leaves the door action to the exit path.
+	if (door->bone_id == m_bone_trunk || door->recursive_door)
+		return EDoorAction::None;
+
+	// Use() refuses a non_enterable door while the actor is inside. non_exitable
+	// only limits the exit and does not block the door itself.
+	if (door->non_enterable)
+		return EDoorAction::None;
+
+	switch (door->state)
+	{
+	case SDoor::closed:
+	case SDoor::closing:
+		// A broken handle does not block the owner: Use() calls Open() from
+		// inside regardless of broken_door_handle. A closed or closing leaf can
+		// start opening only while its exclusive group is free.
+		return door->CanStartOpening() ? EDoorAction::Open : EDoorAction::None;
+
+	case SDoor::opened:
+	case SDoor::opening:
+		// Use() closes an open leaf and reverses an opening one.
+		return EDoorAction::Close;
+
+	case SDoor::broken:
+	default:
+		return EDoorAction::None;
+	}
+}
+
+bool CCar::GetOutsideDoorAction(const Fvector& look_pos, const Fvector& look_dir, EDoorAction& action)
+{
+	action = EDoorAction::None;
+
+	// Same read-only bone resolution as the inside hint; GetNearestDoor() would
+	// start the recursive chain and fire the trunk callback.
+	float distance = 0.f;
+	const u16 bone = GetNearestBone(look_pos, look_dir, distance);
+	(void)distance;
+
+	SDoor* door = Get_Door(bone);
+	if (door == nullptr || door->bone_id == m_bone_trunk)
+		return false;
+
+	// Out of reach is not a door hint: the push hint may take over instead.
+	if (!door->IsDistOfSight(look_pos))
+		return false;
+
+	if (door->recursive_door)
+	{
+		// Any leaf toggles the whole chain: the first use opens it, the next
+		// closes it in reverse order.
+		action = (b_all_recurs_opened || AreRecursiveDoorsOpened()) ? EDoorAction::Close : EDoorAction::Open;
+		return true;
+	}
+
+	// CCar::Use() toggles a door from outside only when it is exitable or
+	// explicitly allowed to be opened from outside (non_enterable). While the
+	// car already has a driver, only non_enterable still blocks the door.
+	const bool CanUseDoor = Owner() ? !door->non_enterable
+	                                : (!door->non_exitable || door->non_enterable);
+	if (!CanUseDoor)
+		return true;
+
+	switch (door->state)
+	{
+	case SDoor::closed:
+	case SDoor::closing:
+		// Without an owner Use() refuses a broken handle, and a closed or
+		// closing leaf can start opening only while its group is free.
+		if (door->broken_door_handle && !Owner())
+			return true;
+		if (door->CanStartOpening())
+			action = EDoorAction::Open;
+		return true;
+
+	case SDoor::opened:
+	case SDoor::opening:
+		// Use() closes an open leaf and reverses an opening one.
+		action = EDoorAction::Close;
+		return true;
+
+	case SDoor::broken:
+	default:
+		return true;
+	}
+}
+
 void CCar::SwitchEngineDoors()
 {
 	VERIFY(!physics_world()->Processing());

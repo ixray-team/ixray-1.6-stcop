@@ -92,7 +92,7 @@ namespace
 		return Driver != nullptr && (Driver == g_actor || Driver->IsMyCamera());
 	}
 
-	void SetDriverBonesVisible(CActor* Driver, bool Visible)
+	void SetDriverBonesVisible(CActor* Driver, bool Visible, bool HideArms)
 	{
 		if (Driver == nullptr || Driver->Visual() == nullptr)
 			return;
@@ -102,7 +102,8 @@ namespace
 			return;
 
 		// Keep the neck and clavicles: they cover the torso openings. Only the
-		// head and the arms from the shoulder joints are hidden.
+		// head and the arms from the shoulder joints are hidden. A passenger
+		// hides just the head and keeps the arms.
 		static const char* BoneNames[] = {"bip01_head", "bip01_l_upperarm", "bip01_r_upperarm"};
 
 		// Evaluate the visible parent bones (neck/clavicles) before using
@@ -110,11 +111,20 @@ namespace
 		Kinematics->CalculateBones_Invalidate();
 		Kinematics->CalculateBones(true);
 
-		for (const char* Name : BoneNames)
+		for (u32 Index = 0; Index < 3; ++Index)
 		{
+			const char* Name = BoneNames[Index];
 			const u16 Bone = Kinematics->LL_BoneID(Name);
 			if (Bone == BI_NONE)
 				continue;
+
+			const bool IsArm = Index != 0;
+			if (!Visible && IsArm && !HideArms)
+			{
+				// A previous driver seat may have left the arms hidden.
+				Kinematics->LL_SetBoneVisible(Bone, true, true);
+				continue;
+			}
 
 			if (!Visible)
 			{
@@ -188,7 +198,7 @@ void CCar::ApplyDriverModelVisibilityNow(bool FirstPerson)
 	// The vehicle can keep the body visible and hide only the parts that the
 	// first-person HUD hands replace.
 	const bool HideBones = !Gunner && FirstPerson && !m_hide_driver_first_person && m_hide_driver_head_arms_first_person;
-	SetDriverBonesVisible(Driver, !HideBones);
+	SetDriverBonesVisible(Driver, !HideBones, IsDriverSeat());
 
 	// Keep the first-person body visible but freeze its animation tracks.
 	const bool FreezeAnimations = !Gunner && FirstPerson && !m_hide_driver_first_person && !m_driver_first_person_animations;
@@ -455,7 +465,8 @@ void	CCar::cam_Update			(float dt, float fov)
 		}
 	}
 
-	XFORM().transform_tiny(P, m_camera_position[active_camera->tag]);
+	const bool UseSeatCamera = active_camera->tag == EctFirstCam && !IsGunnerActive();
+	XFORM().transform_tiny(P, UseSeatCamera ? CurrentFirstPersonCameraPosition() : m_camera_position[active_camera->tag]);
 
 	const bool ThirdPersonCamera = active_camera->tag != EctFirstCam && active_camera->tag != EctFiveCam;
 	if (ThirdPersonCamera)

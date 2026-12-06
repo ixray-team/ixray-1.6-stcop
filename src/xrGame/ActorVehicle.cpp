@@ -147,7 +147,10 @@ void CActor::attach_Vehicle(CHolderCustom* vehicle)
 	// temp play animation
 	u16 anim_type = car->DriverAnimationType();
 	SVehicleAnimCollection& anims = m_vehicle_anims->GetCollection(anim_type, car->UseOldDriverAnimations());
-	anims.PlayIdles(V, false);
+	if (car->IsDriverSeat())
+		anims.PlayIdles(V, false);
+	else
+		PlayPassengerVehicleIdle(false);
 	m_vehicle_steer_angle = 0.f;
 
 	ResetCallbacks();
@@ -222,6 +225,10 @@ void CActor::ReapplyVehicleVisual()
 	{
 		ApplyGunnerPose();
 	}
+	else if (!car->IsDriverSeat())
+	{
+		PlayPassengerVehicleIdle(false);
+	}
 	else
 	{
 		SVehicleAnimCollection& Anims = m_vehicle_anims->GetCollection(car->DriverAnimationType(), car->UseOldDriverAnimations());
@@ -285,7 +292,7 @@ void CActor::SetVehicleAnimationsEnabled(bool Enabled)
 		// Restart the idle only when the driver is actually steering. On entry
 		// the idle is already playing; restarting it would blend from a random
 		// phase and move the body around the hidden head and arms.
-		if (Car != nullptr && !InGunnerPose() && (CurrentSteer != 0.f || Car->e_state_steer != CCar::idle))
+		if (Car != nullptr && Car->IsDriverSeat() && !InGunnerPose() && (CurrentSteer != 0.f || Car->e_state_steer != CCar::idle))
 		{
 			steer_Vehicle(0.f);
 			m_vehicle_steer_angle = CurrentSteer;
@@ -309,7 +316,11 @@ void CActor::SetVehicleAnimationsEnabled(bool Enabled)
 	// that was already running.
 	if (WasPaused && !InGunnerPose() && m_holder != nullptr && m_holder->cast_car() != nullptr)
 	{
-		steer_Vehicle(m_vehicle_steer_angle);
+		CCar* Car = m_holder->cast_car();
+		if (Car->IsDriverSeat())
+			steer_Vehicle(m_vehicle_steer_angle);
+		else
+			PlayPassengerVehicleIdle(true);
 	}
 }
 

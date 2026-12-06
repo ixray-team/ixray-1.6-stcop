@@ -369,6 +369,53 @@ void SVehicleAnimCollection::PlayIdles(IKinematicsAnimated* K,bool mix_in) const
 	}
 }
 
+void CActor::PlayPassengerVehicleIdle(bool mix_in)
+{
+	IKinematicsAnimated* V = Visual() != nullptr ? Visual()->dcast_PKinematicsAnimated() : nullptr;
+	if (V == nullptr || m_holder == nullptr || m_vehicle_anims == nullptr)
+		return;
+
+	CCar* Car = m_holder->cast_car();
+	if (Car == nullptr)
+		return;
+
+	m_current_legs.invalidate();
+	m_current_torso.invalidate();
+	m_current_head.invalidate();
+	m_current_legs_blend = nullptr;
+	m_current_torso_blend = nullptr;
+	m_current_jump_blend = nullptr;
+
+	SVehicleAnimCollection& Anims = m_vehicle_anims->GetCollection(Car->DriverAnimationType(), Car->UseOldDriverAnimations());
+	if (Anims.idle_layers <= 1)
+	{
+		// The old driver set has only full-body cycles. There are no separate
+		// passenger legs, so the seat idle is the only sensible fallback.
+		Anims.PlayIdles(V, mix_in);
+		return;
+	}
+
+	// The passenger keeps the driver legs (the seat is the same) and uses the
+	// regular standing torso and head idles. Without the separate legs cycle
+	// the lower body would collapse, so an incomplete new set falls back to
+	// its full idle.
+	if (!Anims.idles[1].valid())
+	{
+		Anims.PlayIdles(V, mix_in);
+		return;
+	}
+
+	V->PlayCycle(Anims.idles[1], mix_in);
+
+	if (m_anims != nullptr)
+	{
+		if (m_anims->m_normal.m_torso_idle.valid())
+			V->PlayCycle(m_anims->m_normal.m_torso_idle, mix_in);
+		if (m_anims->m_normal.m_head_idle.valid())
+			V->PlayCycle(m_anims->m_normal.m_head_idle, mix_in);
+	}
+}
+
 void CActor::steer_Vehicle(float angle)	
 {
 	m_vehicle_steer_angle = angle;
@@ -389,6 +436,11 @@ void CActor::steer_Vehicle(float angle)
 	}
 
 	CCar* car = holder->cast_car();
+	if (car == nullptr || !car->IsDriverSeat())
+	{
+		return;
+	}
+
 	u16 anim_type = car->DriverAnimationType();
 	IKinematicsAnimated* ka = Visual()->dcast_PKinematicsAnimated();
 	SVehicleAnimCollection& anims = m_vehicle_anims->GetCollection(anim_type, car->UseOldDriverAnimations());
@@ -501,8 +553,15 @@ void CActor::LeaveGunnerPose()
 	IKinematicsAnimated* V = Visual() != nullptr ? Visual()->dcast_PKinematicsAnimated() : nullptr;
 	if (Car != nullptr && V != nullptr && m_vehicle_anims != nullptr)
 	{
-		SVehicleAnimCollection& Anims = m_vehicle_anims->GetCollection(Car->DriverAnimationType(), Car->UseOldDriverAnimations());
-		Anims.PlayIdles(V, false);
+		if (Car->IsDriverSeat())
+		{
+			SVehicleAnimCollection& Anims = m_vehicle_anims->GetCollection(Car->DriverAnimationType(), Car->UseOldDriverAnimations());
+			Anims.PlayIdles(V, false);
+		}
+		else
+		{
+			PlayPassengerVehicleIdle(false);
+		}
 	}
 }
 

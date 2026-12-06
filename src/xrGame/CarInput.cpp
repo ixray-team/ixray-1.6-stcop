@@ -148,6 +148,31 @@ void CCar::OnMouseWheel(int direction)
 void CCar::OnKeyboardPress(int cmd)
 {
 	if (!IsMyCar() && !g_dedicated_server)								return;
+
+	// The passenger seat keeps the turret and camera controls, but the car
+	// itself is driven only from the driver seat.
+	if (!IsDriverSeat())
+	{
+		switch (CarInputAction(cmd))
+		{
+			case kENGINE:
+			case kBRAKE:
+			case kTRANSMISSION_UP:
+			case kTRANSMISSION_DOWN:
+			case kBOOST:
+			case kSIGNAL:
+			case kFWD:
+			case kBACK:
+			case kR_STRAFE:
+			case kL_STRAFE:
+			case kDROP:
+			case kTORCH:
+				return;
+			default:
+				break;
+		}
+	}
+
 	switch (CarInputAction(cmd))	
 	{
 		case kCAM_1:	OnCameraChange(EctFirstCam);	break;
@@ -283,6 +308,23 @@ void	CCar::OnKeyboardRelease(int cmd)
 void	CCar::OnKeyboardHold(int cmd)
 {
 	if (!IsMyCar() && !g_dedicated_server)								return;
+
+	if (!IsDriverSeat())
+	{
+		switch (CarInputAction(cmd))
+		{
+			case kBOOST:
+			case kSIGNAL:
+			case kBACK:
+			case kR_STRAFE:
+			case kL_STRAFE:
+			case kDROP:
+				return;
+			default:
+				break;
+		}
+	}
+
 	auto CWPB = m_car_weapons.begin();
 	for(;CWPB!=m_car_weapons.end();++CWPB)
 		if((*CWPB)->IsActive() && !(*CWPB)->CombinedInput())

@@ -295,6 +295,15 @@ private:
 public:
 	bool								calc_bones_at_once = false;
 
+	// -1 is the driver seat, 0..N-1 are the passenger seats from the model
+	// user data. InvalidSeat is returned when no seat is targeted at all.
+	static constexpr s16				DriverSeat = -1;
+	static constexpr s16				InvalidSeat = -2;
+	static constexpr u16				MaxPassengerSeats = 6;
+	// A seat can be selected by looking at its bone from the current seat.
+	static constexpr float				SeatSwitchMaxAngle = PI * 25.f / 180.f;
+	static constexpr float				SeatSwitchMaxDistance = 4.f;
+
 	enum ECarCamType
 	{
 		EctFirstCam = 0,
@@ -1172,6 +1181,21 @@ private:
 	xr_map <int, SDoor*>	m_doors_recurs;
 	xr_vector <SDoor*>		m_doors_update;
 	xr_vector <Fvector4>	m_gear_ratious;
+
+	struct SPassengerSeat
+	{
+		u16					BoneId = u16(-1);
+		Fmatrix				SeatTransform;
+		Fvector				CameraPosition;
+	};
+
+	// Passenger seats are parsed from passenger_place_N / passenger_position_N
+	// / passenger_direction_N / camera_pos_firsteye_passenger_N in car_definition.
+	xr_vector<SPassengerSeat> m_passenger_seats;
+	s16						m_current_seat = DriverSeat;
+	// Seat selected on entry or restored from a save, applied by attach_Actor.
+	s16						m_pending_seat = DriverSeat;
+
 	Fmatrix					m_sits_transforms; // driver_place
 	float					m_current_gear_ratio;
 
@@ -1631,6 +1655,19 @@ public:
 	SDoor*					Get_Door					(u16 id, bool all = false);
 	u16						GetDoorBone					(u16 id);
 	bool					IsDoorInSight				(const Fvector& look_pos, const Fvector& look_dir);
+	// What the actor can do with the aimed door. None means that the aim is not
+	// on a door actionable from the current side. Read-only, unlike
+	// GetNearestDoor(), which triggers the trunk or a recursive door chain.
+	enum class EDoorAction : u8
+	{
+		None,
+		Open,
+		Close,
+	};
+	EDoorAction				GetInsideDoorAction		(const Fvector& look_pos, const Fvector& look_dir);
+	// Outside path: returns true when the aim is on a normal door, and sets
+	// action to what Use() would do with it (None when nothing happens now).
+	bool					GetOutsideDoorAction	(const Fvector& look_pos, const Fvector& look_dir, EDoorAction& action);
 // 	bool					All_Doors_closed			();
 	SDoor*					GetNearestDoor				(Fvector look_pos, Fvector look_dir, bool special = false);
 	u16						GetNearestBone				(Fvector look_pos, Fvector look_dir, float &range, bool trunk_test = false);
@@ -1643,7 +1680,15 @@ public:
 	bool					AreRecursiveDoorsOpened		() const;
 	bool					AreRecursiveDoorsClosed		() const;
 	void					UpdateRecursiveDoors		();
-	bool					HasFirstCam(){return active_camera->tag == EctFirstCam;}
+	bool					HasFirstCam() const { return active_camera != nullptr && active_camera->tag == EctFirstCam; }
+	bool					HasPassengerSeats() const { return !m_passenger_seats.empty(); }
+	bool					IsDriverSeat() const { return m_current_seat == DriverSeat; }
+	const Fmatrix&			CurrentSeatTransform() const;
+	const Fvector&			CurrentFirstPersonCameraPosition() const;
+	s16						SelectEntrySeat(const Fvector& enter_pos);
+	s16						FindSeatSwitchTarget(const Fvector& look_pos, const Fvector& look_dir);
+	bool					SwitchSeat(s16 seat);
+	shared_str				SeatSwitchHint() const { return "car_seat_switch"; }
 	LPCSTR					DriverCarAnimation() const { return m_driver_car_animation.c_str(); }
 	bool					AllowInventoryControl() const { return m_allow_inventory_control; }
 	bool					AllowMutantBiteInCar() const { return m_allow_mutant_bite_in_car; }
@@ -1675,6 +1720,7 @@ public:
 	virtual void			Load						( LPCSTR section );
 	void					ParseDefinitions			();
 	void					LoadExplosionAndDriverDefinitions	(CInifile* ini, IKinematics* pKinematics);
+	void					LoadPassengerDefinitions	(CInifile* ini, IKinematics* pKinematics);
 	void					LoadHandlingAndCameraDefinitions	(CInifile* ini);
 	void					LoadEngineDefinitions	(CInifile* ini);
 	void					LoadSoundDefinitions	(CInifile* ini);
