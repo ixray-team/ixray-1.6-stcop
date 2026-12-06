@@ -3,6 +3,7 @@
 #include "Grenade.h"
 #include "Shell.h"
 #include "../../../Level.h"
+#include "../../../inventory_item.h"
 
 template <typename Object>
 CStateBurerAttackTele<Object>::CStateBurerAttackTele(Object* obj) : inherited(obj)
@@ -186,6 +187,7 @@ void CStateBurerAttackTele<Object>::FindFreeObjects(xr_vector<ISpatialShared>& t
 			continue;
 		}
 
+		const CInventoryItem* Item = object->cast_inventory_item();
 		CPhysicsShellHolder* obj = object->cast_physics_shell_holder();
 		CCreature* custom_monster = object->cast_creature();
 		CGrenade* grenade = object->cast_grenade();
@@ -193,6 +195,7 @@ void CStateBurerAttackTele<Object>::FindFreeObjects(xr_vector<ISpatialShared>& t
 
 		if ((grenade && (grenade->IsExploding() || grenade->destroy_time() != UINT32_MAX)) ||
 			(is_shell && has_held_shell) ||
+			(Item && Item->IsQuestItem()) ||
 			!obj ||
 			!obj->PPhysicsShell() ||
 			!obj->PPhysicsShell()->isActive() ||

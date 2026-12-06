@@ -553,8 +553,9 @@ void CBurer::UpdateGraviObject()
 			continue;
 		}
 
+		const CInventoryItem* Item = O->cast_inventory_item();
 		CPhysicsShellHolder* obj = O->cast_physics_shell_holder();
-		if (!obj || !obj->m_pPhysicsShell)
+		if (!obj || !obj->m_pPhysicsShell || (Item && Item->IsQuestItem()))
 		{
 			continue;
 		}

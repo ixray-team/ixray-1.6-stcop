@@ -247,11 +247,13 @@ void CTelekineticPoltergeist::tele_find_objects(xr_vector<CObject*>& objects, co
 			continue;
 		}
 
+		const CInventoryItem* Item = pObject->cast_inventory_item();
 		CPhysicsShellHolder* obj = pObject->cast_physics_shell_holder();
 		CMonsterEnemyManager& enemy = this->poltergeist->EnemyMan;
 		const bool is_shell = smart_cast<CShell*>(pObject) != nullptr;
 
 		if (!obj ||
+			(Item && Item->IsQuestItem()) ||
 			(is_shell && has_held_shell) ||
 			!obj->PPhysicsShell() ||
 			!obj->PPhysicsShell()->isActive() ||
