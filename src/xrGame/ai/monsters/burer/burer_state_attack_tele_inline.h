@@ -6,6 +6,24 @@
 #include "../../../inventory_item.h"
 
 template <typename Object>
+bool CStateBurerAttackTele<Object>::HasClearThrowPath(CPhysicsShellHolder& Item, const CEntityAlive& Enemy, const Fvector& Target)
+{
+	const Fvector Origin = Item.Center();
+	Fvector Direction;
+	const float Distance = Direction.sub(Target, Origin).magnitude();
+	if (Distance <= EPS_S)
+	{
+		return true;
+	}
+
+	Direction.div(Distance);
+	const auto Targets = static_cast<collide::rq_target>(collide::rqtBoth | collide::rqtObstacle);
+	const collide::ray_defs Ray(Origin, Direction, Distance, CDB::OPT_ONLYNEAREST, Targets);
+	collide::rq_results Hits;
+	return !Level().ObjectSpace.RayQuery(Hits, Ray, nullptr, nullptr, nullptr, &Item) || Hits.r_begin()->O == &Enemy;
+}
+
+template <typename Object>
 CStateBurerAttackTele<Object>::CStateBurerAttackTele(Object* obj) : inherited(obj)
 {
 	m_anim_end_tick = 0;
@@ -255,12 +273,13 @@ void CStateBurerAttackTele<Object>::FireAllToEnemy()
 		return;
 	}
 
-	if (!this->object->EnemyMan.get_enemy())
+	const CEntityAlive* Enemy = this->object->EnemyMan.get_enemy();
+	if (!Enemy || !this->object->EnemyMan.see_enemy_now())
 	{
 		return;
 	}
 
-	Fvector enemy_pos = get_head_position(const_cast<CEntityAlive*>(this->object->EnemyMan.get_enemy()));
+	const Fvector EnemyPosition = get_head_position(const_cast<CEntityAlive*>(Enemy));
 
 	for (STelekineticObject* telekinetic_object : this->object->CTelekinesis::get_tele_objects())
 	{
@@ -278,15 +297,15 @@ void CStateBurerAttackTele<Object>::FireAllToEnemy()
 
 		CPhysicsShellHolder* object = telekinetic_object->get_object();
 
-		if (object == nullptr)
+		if (!object || !HasClearThrowPath(*object, *Enemy, EnemyPosition))
 		{
 			continue;
 		}
 
-		float const dist_to_enemy = object->Position().distance_to(enemy_pos);
+		float const dist_to_enemy = object->Position().distance_to(EnemyPosition);
 		float const fire_time = dist_to_enemy / this->object->tele_fly_velocity;
 
-		this->object->CTelekinesis::throw_object_time(object, enemy_pos, fire_time);
+		this->object->CTelekinesis::throw_object_time(object, EnemyPosition, fire_time);
 		this->object->sound().play(CBurer::eMonsterSoundTeleAttack);
 	}
 }
@@ -300,19 +319,25 @@ void CStateBurerAttackTele<Object>::ExecuteTeleContinue()
 		return;
 	}
 
-	if (!this->object->EnemyMan.see_enemy_now())
+	const CEntityAlive* Enemy = this->object->EnemyMan.get_enemy();
+	if (!Enemy || !this->object->EnemyMan.see_enemy_now())
 	{
 		return;
 	}
 
-	for (STelekineticObject* telekinetic_object : this->object->CTelekinesis::get_tele_objects())
+	const Fvector EnemyPosition = get_head_position(const_cast<CEntityAlive*>(Enemy));
+	for (STelekineticObject* Item : this->object->CTelekinesis::get_tele_objects())
 	{
-		ETelekineticState object_state = telekinetic_object->get_state();
+		if (Item->get_state() != ETelekineticState::TS_KEEP || !Item->can_be_thrown())
+		{
+			continue;
+		}
 
-		if (object_state == ETelekineticState::TS_KEEP && telekinetic_object->can_be_thrown())
+		CPhysicsShellHolder* Candidate = Item->get_object();
+		if (Candidate && HasClearThrowPath(*Candidate, *Enemy, EnemyPosition))
 		{
 			m_action = ACTION_TELE_FIRE;
-			selected_object = telekinetic_object ? telekinetic_object->get_object() : nullptr;
+			selected_object = Candidate;
 			return;
 		}
 	}
@@ -323,17 +348,22 @@ void CStateBurerAttackTele<Object>::ExecuteTeleFire()
 {
 	CEntityAlive* enemy = const_cast<CEntityAlive*>(this->object->EnemyMan.get_enemy());
 
-	if (!enemy || !selected_object || !this->object->CTelekinesis::is_active_object(selected_object))
+	if (!enemy || !this->object->EnemyMan.see_enemy_now() || !selected_object ||
+		!this->object->CTelekinesis::is_active_object(selected_object))
 	{
 		return;
 	}
 
-	Fvector enemy_pos = get_head_position(enemy);
+	const Fvector EnemyPosition = get_head_position(enemy);
+	if (!HasClearThrowPath(*selected_object, *enemy, EnemyPosition))
+	{
+		return;
+	}
 
-	const float dist_to_enemy = selected_object->Position().distance_to(enemy_pos);
+	const float dist_to_enemy = selected_object->Position().distance_to(EnemyPosition);
 	const float fire_time = dist_to_enemy / this->object->tele_fly_velocity;
 
-	this->object->CTelekinesis::throw_object_time(selected_object, enemy_pos, fire_time);
+	this->object->CTelekinesis::throw_object_time(selected_object, EnemyPosition, fire_time);
 	this->object->sound().play(CBurer::eMonsterSoundTeleAttack);
 }
 
@@ -356,8 +386,14 @@ bool CStateBurerAttackTele<Object>::CheckTeleStart()
 		return false;
 	}
 
+	const CEntityAlive* Enemy = this->object->EnemyMan.get_enemy();
+	if (!Enemy || !this->object->EnemyMan.see_enemy_now())
+	{
+		return false;
+	}
+
 	// проверить дистанцию до врага
-	float dist = this->object->Position().distance_to(this->object->EnemyMan.get_enemy()->Position());
+	float dist = this->object->Position().distance_to(Enemy->Position());
 	if (dist < this->object->tele_min_distance)
 	{
 		return false;

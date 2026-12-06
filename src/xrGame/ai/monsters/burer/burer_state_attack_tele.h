@@ -1,6 +1,8 @@
 #pragma once
 #include "../state.h"
 
+class CEntityAlive;
+
 template <typename Object>
 class CStateBurerAttackTele : public CState<Object>
 {
@@ -40,6 +42,8 @@ public:
 
 
 private:
+	static bool HasClearThrowPath(CPhysicsShellHolder& Item, const CEntityAlive& Enemy, const Fvector& Target);
+
 	// Поиск объектов для телекинеза
 	void FindObjects();
 
