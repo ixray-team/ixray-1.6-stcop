@@ -17,7 +17,7 @@
 #include "ai_space.h"
 #include "alife_simulator.h"
 
-extern CSE_Abstract* CALifeSimulator__spawn_item_build(CALifeSimulator* self_, const char* section, const Fvector& position, u32 level_vertex_id, GameGraph::_GRAPH_ID game_vertex_id, ALife::_OBJECT_ID id_parent, const char* build);
+extern CSE_Abstract* CALifeSimulator__spawn_item_build(CALifeSimulator* self_, const char* section, const Fvector& position, u32 level_vertex_id, GameGraph::_GRAPH_ID game_vertex_id, ALife::_OBJECT_ID id_parent, const char* build, const char* attach_bone);
 
 static float min_deficit_factor = .3f;
 
@@ -137,7 +137,7 @@ void CPurchaseList::process(const CGameObject& owner, const shared_str& name, co
 		}
 
 		++j;
-		CALifeSimulator__spawn_item_build(ai().get_alife(), *name, position, level_vertex_id, game_vertex_id, id, *build);
+		CALifeSimulator__spawn_item_build(ai().get_alife(), *name, position, level_vertex_id, game_vertex_id, id, *build, nullptr);
 	}
 
 	DEFICITS::const_iterator I = m_deficits.find(name);

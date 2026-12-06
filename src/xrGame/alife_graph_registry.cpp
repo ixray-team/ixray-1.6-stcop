@@ -8,6 +8,8 @@
 
 #include "StdAfx.h"
 #include "alife_graph_registry.h"
+#include "alife_simulator.h"
+#include "alife_object_registry.h"
 #include "../xrEngine/x_ray.h"
 #include <Actor.h>
 
@@ -226,7 +228,13 @@ void CALifeGraphRegistry::detach	(CSE_Abstract &object, CSE_ALifeInventoryItem *
 	
 	if (dynamic_object && !alife_query && m_level != nullptr)
 	{
-		const GameGraph::_GRAPH_ID graphId = dynamic_object->m_tGraphID;
+		CSE_ALifeDynamicObject* root = dynamic_object;
+		while (root->ID_Parent != ALife::INVALID_OBJECT_ID)
+		{
+			root = ai().alife().objects().object(root->ID_Parent);
+		}
+
+		const GameGraph::_GRAPH_ID graphId = root->m_tGraphID;
 		if (!ai().game_graph().valid_vertex_id(graphId) || ai().game_graph().vertex(graphId)->level_id() != level().level_id())
 		{
 			Msg("! ALife detach: skipping '%s' with invalid graph node %u", object.name_replace(), graphId);
