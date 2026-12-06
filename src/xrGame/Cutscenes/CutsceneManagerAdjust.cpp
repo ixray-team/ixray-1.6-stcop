@@ -5,6 +5,7 @@
 
 void RenderCutsceneAdjust()
 {
+#ifndef MASTER_GOLD
 	static bool EnableAdjust = false;
 	CCutsceneManager& CutsceneManager = CCutsceneManager::GetInstance();
 	bool& IsOpen = Engine.External.EditorStates[static_cast<u8>(EditorUI::CutsceneAdjust)];
@@ -79,4 +80,5 @@ void RenderCutsceneAdjust()
 		EnableAdjust = false;
 		CutsceneManager.SetAdjust(false);
 	}
+#endif
 }
