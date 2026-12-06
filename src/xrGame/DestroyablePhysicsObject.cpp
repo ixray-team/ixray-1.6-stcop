@@ -50,6 +50,24 @@ void CDestroyablePhysicsObject::net_Destroy()
 	CPHCollisionDamageReceiver::Clear();
 }
 
+void CDestroyablePhysicsObject::CreatePhysicsShell(CSE_Abstract* e)
+{
+	inherited::CreatePhysicsShell(e);
+
+	// Destroyed placeholders without collision shapes (for example veh_empty
+	// left by an exploded car) never get a physics shell. When such a part is
+	// restored from a save, its source object is already gone, so nothing else
+	// starts its lifetime and it stays in every following save. This runs
+	// before the source notification, which still replaces the default with
+	// the configured autoremove time.
+	if (PPhysicsShell() == nullptr)
+	{
+		u32 RemovalTime = DefaultExitenceTime() / 1000;
+		RemovalTime = pSettings->read_if_exists<u32>(cNameSect(), "remove_time", RemovalTime);
+		SetAutoRemove(1000 * RemovalTime);
+	}
+}
+
 bool CDestroyablePhysicsObject::net_Spawn(CSE_Abstract* DC)
 {
 	CSE_PHSkeleton *l_tpPHSkeleton = smart_cast<CSE_PHSkeleton*>(DC);

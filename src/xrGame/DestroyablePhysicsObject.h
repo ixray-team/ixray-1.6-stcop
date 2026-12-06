@@ -23,6 +23,7 @@ public:
 	virtual ~CDestroyablePhysicsObject() override;
 	virtual CPhysicsShellHolder* PPhysicsShellHolder() override;
 	virtual bool net_Spawn(CSE_Abstract* DC) override;
+	virtual void CreatePhysicsShell(CSE_Abstract* e) override;
 	virtual void net_Destroy() override;
 	virtual void Hit(SHit* pHDS) override;
 	virtual void InitServerObject(CSE_Abstract* D) override;
