@@ -30,6 +30,7 @@
 #include "Inventory.h"
 #include "xrServer_Objects_ALife_Items.h"
 #include "Level.h"
+#include "xrMessages.h"
 #include "ui/UIMainIngameWnd.h"
 #include "CarWeapon.h"
 #include "game_object_space.h"
@@ -1087,6 +1088,9 @@ bool	CCar::net_Spawn				(CSE_Abstract* DC)
 	PKinematics(Visual())->CalculateBones(TRUE);
 	SetfHealth						(co->health);
 	m_fuel							= co->fuel;
+	// A server runtime created after the owner event already knows the owner
+	// from the entity; adopt it so the next shedule_Update() does not clear it.
+	m_net_owner						= co->Owner;
 	b_exploded						= co->Exploded != 0;
 	if (!m_has_saved_explosion_state)
 	{
@@ -2170,6 +2174,11 @@ void CCar::SetDefaultNetState(CSE_PHSkeleton* po)
 
 void CCar::shedule_Update(u32 dt)
 {
+	// The occupying client is authoritative for the car state in FreeMP. The
+	// server has no actor attached, so it receives the values by event.
+	if (OnClient())
+		ReportServerState();
+
 	if (Level().Server && !getDestroy() && !b_exploded)
 	{
 		if (CSE_Abstract* DC = Level().Server->ID_to_entity(ID()))
@@ -2180,6 +2189,46 @@ void CCar::shedule_Update(u32 dt)
 				XFORM().getXYZ(xyz);
 				secar->o_Angle.set(xyz);
 				secar->o_Position.set(Position());
+
+				// The object broadcast reads the entity, not this runtime car.
+				// Copy the seat (0 is the driver, 1..N passengers) so a local
+				// seat change of the server-side owner reaches the clients.
+				const s16 WireSeat = m_current_seat >= DriverSeat ? m_current_seat : DriverSeat;
+				secar->Seat = u8(WireSeat + 1);
+
+				const bool LocalActor = OwnerActor() != nullptr;
+				secar->Owner = LocalActor ? OwnerActor()->ID() : m_net_owner;
+
+				// The host drives this car itself, so its server-side runtime is
+				// the authority. A car driven by a remote client keeps the values
+				// applied from GAME_EVENT_MP_CAR_STATE.
+				if (LocalActor)
+				{
+					secar->Engine = b_engine_on ? 1 : 0;
+					secar->Light = m_lights.IsOn() ? 1 : 0;
+					secar->Transmission = u32(m_current_transmission_num);
+					secar->health = GetfHealth();
+					secar->fuel = m_fuel;
+
+					secar->door_states.clear();
+					secar->door_states.reserve(m_doors.size());
+					for (auto& Door : m_doors)
+					{
+						CSE_ALifeCar::SDoorState State;
+						State.open_state = u8(Door.second.state);
+						State.health = Door.second.GetHealth();
+						secar->door_states.push_back(State);
+					}
+
+					secar->wheel_states.clear();
+					secar->wheel_states.reserve(m_wheels_map.size());
+					for (auto& Wheel : m_wheels_map)
+					{
+						CSE_ALifeCar::SWheelState State;
+						State.health = Wheel.second.GetHealth();
+						secar->wheel_states.push_back(State);
+					}
+				}
 			}
 		}
 	}
@@ -3292,21 +3341,87 @@ void CCar::SyncRead(NET_Packet& P)
 	P >> owner;
 	m_current_transmission_num = P.r_u32();
 
+	// 0 is the driver seat, 1..N are passenger seats. The game client
+	// validates the index against its parsed seat list before applying it.
+	const s16 RemoteSeat = s16(P.r_u8()) - 1;
+
+	// State published by CSE_ALifeCar::SyncWrite(). The values are read on
+	// every client to keep the packet aligned, but only a remote car applies
+	// them: the occupying client keeps its own simulation.
+	const float RemoteHealth = P.r_float();
+	const float RemoteFuel = P.r_float();
+
+	u16 RemoteDoorCount = P.r_u16();
+	xr_vector<CSE_ALifeCar::SDoorState> RemoteDoors;
+	RemoteDoors.reserve(RemoteDoorCount);
+	for (u16 i = 0; i < RemoteDoorCount; i++)
+	{
+		CSE_ALifeCar::SDoorState State;
+		State.open_state = P.r_u8();
+		State.health = P.r_float();
+		RemoteDoors.push_back(State);
+	}
+
+	u16 RemoteWheelCount = P.r_u16();
+	xr_vector<CSE_ALifeCar::SWheelState> RemoteWheels;
+	RemoteWheels.reserve(RemoteWheelCount);
+	for (u16 i = 0; i < RemoteWheelCount; i++)
+	{
+		CSE_ALifeCar::SWheelState State;
+		State.health = P.r_float();
+		RemoteWheels.push_back(State);
+	}
+
 	if (owner != ALife::INVALID_OBJECT_ID)
 	{
-		if (!(IsMyCar()))
+		if (!IsMyCar())
 		{
 			CObject* finded_object = Level().Objects.net_Find(owner);
 			if (CActor* act = finded_object != nullptr ? finded_object->cast_actor() : nullptr)
 			{
-				act->attach_Vehicle(this);
+				// A new owner must not inherit the previous remote actor's
+				// holder link. Detach through the actor so both sides are
+				// cleared; the car-side detach alone left the old actor
+				// pointing at a car that no longer owned it.
+				if (CActor* OldOwner = OwnerActor(); OldOwner != nullptr && OldOwner != act)
+					OldOwner->detach_Vehicle();
+
+				// Recover a holder left behind by an older build or a lost
+				// owner packet: the actor thinks it is in this car while the
+				// car has already released it.
+				if (act->GetCar() == this && OwnerActor() != act)
+					act->detach_Vehicle();
+
+				if (act->GetCar() != this)
+				{
+					// attach_Actor() consumes m_pending_seat and validates it
+					// against the parsed passenger list, so the seat has to be
+					// set before the actor is attached.
+					m_pending_seat = RemoteSeat;
+					act->attach_Vehicle(this);
+				}
+				else if (RemoteSeat != m_current_seat)
+				{
+					ApplySeat(RemoteSeat);
+				}
 			}
 		}
 	}
-	else
+	else if (!IsMyCar())
 	{
-		if (OwnerActor())
-			detach_Actor();
+		if (CActor* OldOwner = OwnerActor())
+		{
+			// Let the actor clear its own holder pointer. The car-side detach alone
+			// left a remote actor attached to a car that no longer owned it.
+			OldOwner->detach_Vehicle();
+		}
+		else
+		{
+			// The car is empty. Keep it on the driver seat so the next entry does
+			// not inherit a seat from an owner packet that was never delivered.
+			m_current_seat = DriverSeat;
+			m_pending_seat = DriverSeat;
+		}
 	}
 
 	if (!IsMyCar())
@@ -3320,6 +3435,36 @@ void CCar::SyncRead(NET_Packet& P)
 
 		if (l != m_lights.IsOn())
 			m_lights.SwitchHeadLights();
+
+		if (_abs(GetfHealth() - RemoteHealth) > 0.001f)
+			SetfHealth(RemoteHealth);
+
+		m_fuel = RemoteFuel;
+
+		// RestoreNetState() rebuilds joints and damage effects, so apply it
+		// only when the broadcast value actually changed. A size mismatch
+		// means the model has a different door/wheel set; leave it alone.
+		if (RemoteDoors.size() == m_doors.size())
+		{
+			size_t Index = 0;
+			for (auto& Door : m_doors)
+			{
+				const CSE_ALifeCar::SDoorState& State = RemoteDoors[Index++];
+				if (u8(Door.second.state) != State.open_state || _abs(Door.second.GetHealth() - State.health) > 0.001f)
+					Door.second.RestoreNetState(State);
+			}
+		}
+
+		if (RemoteWheels.size() == m_wheels_map.size())
+		{
+			size_t Index = 0;
+			for (auto& Wheel : m_wheels_map)
+			{
+				const CSE_ALifeCar::SWheelState& State = RemoteWheels[Index++];
+				if (_abs(Wheel.second.GetHealth() - State.health) > 0.001f)
+					Wheel.second.RestoreNetState(State);
+			}
+		}
 	}
 
 	u16 cnt;
@@ -3359,9 +3504,15 @@ void CCar::SyncWrite(NET_Packet& P)
 	if (OwnerActor())
 		P << OwnerActor()->ID();
 	else
-		P << ALife::INVALID_OBJECT_ID;
+		P << m_net_owner;
 
 	P.w_u32((u32)m_current_transmission_num);
+
+	// 0 is the driver seat, 1..N are passenger seats. A transient invalid
+	// index is reported as the driver seat so the receiver always has a
+	// usable value.
+	const s16 WireSeat = m_current_seat >= DriverSeat ? m_current_seat : DriverSeat;
+	P.w_u8(u8(WireSeat + 1));
 
 	if (OnClient() || m_CarNetUpdates.empty())
 	{
@@ -3407,6 +3558,139 @@ void	CCar::net_Export			(NET_Packet& P)
 void	CCar::net_Import			(NET_Packet& P)
 {
 	inherited::net_Import(P);
+}
+
+void CCar::NotifyServerSeat()
+{
+	if (!OnClient() || !IsMyCar() || Owner() == nullptr)
+		return;
+
+	const s16 WireSeat = m_current_seat >= DriverSeat ? m_current_seat : DriverSeat;
+
+	NET_Packet P;
+	CGameObject::u_EventGen(P, GE_GAME_EVENT, Owner()->ID());
+	P.w_u16(GAME_EVENT_MP_CAR_SEAT);
+	P << ID();
+	P.w_u8(u8(WireSeat + 1));
+	CGameObject::u_EventSend(P);
+}
+
+void CCar::NotifyServerExit()
+{
+	if (!OnClient() || !IsMyCar() || Owner() == nullptr)
+		return;
+
+	NET_Packet P;
+	CGameObject::u_EventGen(P, GE_GAME_EVENT, Owner()->ID());
+	P.w_u16(GAME_EVENT_MP_CAR_SEAT);
+	P << ID();
+	P.w_u8(0xFF);
+	CGameObject::u_EventSend(P);
+}
+
+void CCar::ReportServerState()
+{
+	if (!OnClient() || !IsMyCar() || Owner() == nullptr)
+		return;
+
+	if (Device.dwTimeGlobal < m_next_mp_state_time)
+		return;
+
+	m_next_mp_state_time = Device.dwTimeGlobal + 200;
+
+	NET_Packet P;
+	CGameObject::u_EventGen(P, GE_GAME_EVENT, Owner()->ID());
+	P.w_u16(GAME_EVENT_MP_CAR_STATE);
+	P << ID();
+
+	const s16 WireSeat = m_current_seat >= DriverSeat ? m_current_seat : DriverSeat;
+	P.w_u8(u8(WireSeat + 1));
+	P.w_u8(b_engine_on ? 1 : 0);
+	P.w_u8(m_lights.IsOn() ? 1 : 0);
+	P.w_u32(u32(m_current_transmission_num));
+	P.w_float(GetfHealth());
+	P.w_float(m_fuel);
+
+	P.w_u16(u16(m_doors.size()));
+	for (auto& Door : m_doors)
+	{
+		P.w_u8(u8(Door.second.state));
+		P.w_float(Door.second.GetHealth());
+	}
+
+	P.w_u16(u16(m_wheels_map.size()));
+	for (auto& Wheel : m_wheels_map)
+	{
+		P.w_float(Wheel.second.GetHealth());
+	}
+
+	CGameObject::u_EventSend(P);
+}
+
+void CCar::ApplyReportedSeat(u8 WireSeat, ALife::_OBJECT_ID Owner)
+{
+	m_net_owner = Owner;
+
+	// The server has no passenger bone list of its own, so the index is stored
+	// as reported and only the wire range is checked. Every client validates
+	// it against its own parsed seats in SyncRead()/ApplySeat().
+	if (WireSeat == 0xFF)
+	{
+		m_current_seat = DriverSeat;
+		m_pending_seat = DriverSeat;
+	}
+	else
+	{
+		if (WireSeat > CSE_ALifeCar::MaxSeatIndex)
+			WireSeat = 0;
+
+		m_current_seat = s16(WireSeat) - 1;
+		m_pending_seat = m_current_seat;
+	}
+
+	// Publish the value to the entity right away so the next broadcast does not
+	// wait for shedule_Update(). Both paths write the same value, so they cannot
+	// drift apart.
+	if (Level().Server != nullptr)
+	{
+		if (CSE_Abstract* Entity = Level().Server->ID_to_entity(ID()))
+		{
+			if (CSE_ALifeCar* CarEntity = smart_cast<CSE_ALifeCar*>(Entity))
+			{
+				CarEntity->Owner = Owner;
+				CarEntity->Seat = WireSeat == 0xFF ? 0 : WireSeat;
+			}
+		}
+	}
+}
+
+void CCar::ApplyReportedState(ALife::_OBJECT_ID Owner, const SCarMpState& State)
+{
+	m_net_owner = Owner;
+
+	if (Level().Server == nullptr)
+		return;
+
+	CSE_Abstract* Entity = Level().Server->ID_to_entity(ID());
+	CSE_ALifeCar* CarEntity = Entity != nullptr ? smart_cast<CSE_ALifeCar*>(Entity) : nullptr;
+	if (CarEntity == nullptr)
+		return;
+
+	CarEntity->Owner = Owner;
+	CarEntity->Engine = State.Engine ? 1 : 0;
+	CarEntity->Light = State.Light ? 1 : 0;
+	CarEntity->Transmission = State.Transmission;
+	CarEntity->health = State.Health;
+	CarEntity->fuel = State.Fuel;
+	CarEntity->Seat = State.Seat > CSE_ALifeCar::MaxSeatIndex ? 0 : State.Seat;
+	CarEntity->door_states = State.Doors;
+	CarEntity->wheel_states = State.Wheels;
+
+	// Keep the server runtime in step with the entity. The next shedule_Update()
+	// only writes the owner for a remote car, so the stored seat has to be
+	// copied here as well.
+	m_current_seat = s16(CarEntity->Seat) - 1;
+	m_pending_seat = m_current_seat;
 }
 
 void	CCar::OnHUDDraw				(CCustomHUD* /**hud/**/)
@@ -3989,6 +4273,13 @@ void CCar::detach_Actor()
 {
 	if(!Owner()) return;
 
+	// The occupying client reports the exit before the holder is cleared. A
+	// server-side detach (the listen host) drops its owner locally; exits of
+	// remote clients are cleared by the GAME_EVENT_MP_CAR_SEAT handler.
+	NotifyServerExit();
+	if (OnServer())
+		m_net_owner = ALife::INVALID_OBJECT_ID;
+
 	const bool SprintHeld = IsSprintHeld();
 
 	// The actor can be detached without a prior CCar::Exit() call (death,
@@ -4078,6 +4369,10 @@ bool CCar::attach_Actor(CGameObject* actor)
 		LoadDriverHands();
 	else
 		DestroyDriverHands();
+
+	// Report the entry seat chosen on this client. A remote attach that comes
+	// from SyncRead() is not "my car" and must not echo the value back.
+	NotifyServerSeat();
 
 	return true;
 }
@@ -4523,18 +4818,55 @@ bool CCar::SwitchSeat(s16 seat)
 	if (seat != DriverSeat && (seat < 0 || seat >= s16(m_passenger_seats.size())))
 		return false;
 
+	// A seat change cancels the current driving input, both when leaving the
+	// driver seat and when returning to it.
 	ReleaseInput();
+	ApplySeat(seat);
+	NotifyServerSeat();
+	return true;
+}
+
+void CCar::ApplySeat(s16 seat)
+{
+	// The index also arrives from the network. The server has no passenger bone
+	// list (no visuals on a dedicated server), so it only clamps the wire range
+	// and stores the owner's index for the next SyncWrite. A client with an
+	// attached actor validates the index against its own parsed list instead.
+	if (seat < DriverSeat || seat >= s16(MaxPassengerSeats))
+		seat = DriverSeat;
+	else if (OwnerActor() != nullptr && seat != DriverSeat && seat >= s16(m_passenger_seats.size()))
+		seat = DriverSeat;
+
+	if (seat == m_current_seat)
+		return;
 
 	m_current_seat = seat;
+
+	// The server carries the seat without an attached actor so the next
+	// SyncWrite tells the other clients where the player sits. Only a real
+	// actor needs its body and animation moved.
+	CActor* Driver = OwnerActor();
+	if (Driver == nullptr)
+		return;
+
 	m_steer_anim_state = 0;
 	m_driver_first_person_escape_rotation = 0.f;
 	Driver->SetVehicleVisualRotation(0.f);
+
+	// The turret owns the body pose until it is released. Remember the seat:
+	// UpdateGunnerState() places the actor on it after the turret.
+	if (IsGunnerActive())
+		return;
+
 	Driver->XFORM().mul_43(XFORM(), CurrentSeatTransform());
 
 	if (seat == DriverSeat)
 	{
 		Driver->ReapplyVehicleVisual();
-		LoadDriverHands();
+		if (Driver->IsMyCamera())
+			LoadDriverHands();
+		else
+			DestroyDriverHands();
 	}
 	else
 	{
@@ -4543,7 +4875,6 @@ bool CCar::SwitchSeat(s16 seat)
 	}
 
 	ApplyDriverModelVisibilityNow(HasFirstCam());
-	return true;
 }
 
 void CCar::LoadHandlingAndCameraDefinitions(CInifile* ini)
