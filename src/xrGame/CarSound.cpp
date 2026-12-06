@@ -50,7 +50,7 @@ void CCar::SCarSound::Init()
 			volume = ini->r_float("car_sound", "snd_volume");
 			if (!std::isfinite(volume))
 				volume = 1.f;
-			clamp(volume, 0.f, 1.f);
+			clamp(volume, 0.f, 4.f);
 		}
 
 		if (!snd_engine._p && ini->line_exist("car_sound", "snd_name"))
@@ -973,7 +973,7 @@ void CCar::SCarSound::Valve()
 		float Volume = pcar->m_valve_volume_scale * switch_vol * time;
 		if (!std::isfinite(Volume))
 			Volume = 0.f;
-		clamp(Volume, 0.f, 1.f);
+		clamp(Volume, 0.f, 4.f);
 
 		snd_valve.set_volume(Volume);
 		snd_valve.set_frequency((0.6f + 0.4f * pcar->m_valve_volume_scale) * Random.randF(0.95f, 1.05f));
@@ -1099,38 +1099,58 @@ void CCar::SCarSound::Whine()
 		avg_speed = 0.f;
 	clamp(avg_speed, 0.f, 2.f);
 
-	const float Dt = std::clamp(Device.fTimeDelta, 0.f, 0.1f);
-	float boost = 1.f;
-	if (pcar->m_nitro_engage)
-		boost = 1.04f;
 
-	pcar->m_whine_sound_scale = (1.f - 2.5f * Dt) * pcar->m_whine_sound_scale + 2.5f * avg_speed * Dt;
-	if (!std::isfinite(pcar->m_whine_sound_scale))
-		pcar->m_whine_sound_scale = 0.f;
-	clamp(pcar->m_whine_sound_scale, 0.f, 4.f);
+	float vol_start = (avg_speed * 7.f - 1.f);
+	clamp(vol_start, 0.f, 1.f);
 
-	float vol = avg_speed * 0.45f + 0.55f * pcar->m_engine_state_scale;
-	if (pcar->IsTransmissionSwitching() && pcar->e_state_drive == drive)
-		vol *= pcar->m_transmission_switch_volume;
-
-	if (avg_speed > 0.2f || pcar->GetSpeedKmH() > 1.f)
+	if (vol_start > 0.f)
 	{
 		if (!Sound.is_playing())
 			Sound.play(pcar, sm_Looped | sm_NoCarFactor | sm_NoOCC);
 
 		if (Sound.is_playing())
 		{
+			const float Dt = std::clamp(Device.fTimeDelta, 0.f, 0.1f);
+			float boost = 1.f;
+			if (pcar->m_nitro_engage)
+			{
+				boost = 1.04f;
+			}
+
+			pcar->m_whine_sound_scale = (1.f - 2.5f * Dt) * pcar->m_whine_sound_scale + 2.5f * avg_speed * Dt;
+			if (!std::isfinite(pcar->m_whine_sound_scale))
+			{
+				pcar->m_whine_sound_scale = 0.f;
+			}
+			clamp(pcar->m_whine_sound_scale, 0.f, 4.f);
+
+			float state_scale = pcar->m_engine_state_scale;
+			if (pcar->b_engine_on == false)
+			{
+				state_scale = 0.f;
+			}
+
+			float vol = vol_start * avg_speed * 0.45f + vol_start * 0.55f * state_scale;
+
+			if (pcar->IsTransmissionSwitching() && pcar->e_state_drive == drive)
+			{
+				vol *= pcar->m_transmission_switch_volume;
+			}
 			if (pcar->active_camera == nullptr || pcar->active_camera->tag != EctFirstCam || !pcar->Owner())
 				vol *= pcar->m_whine_exterior_volume;
 
 			if (!std::isfinite(vol))
 				vol = 0.f;
-			clamp(vol, 0.f, 1.f);
-
-			if (vol <= EPS)
+			clamp(vol, 0.f, 4.f);
+			if (pcar->m_whine_volume_decrease && !UseReverse)
 			{
-				Sound.stop_deffered(CarDeferredStopFade);
-				return;
+				// The gear gain belongs to whine_sound only; a dedicated
+				// whine_reverse_sound keeps its own volume. Reverse still counts
+				// as first gear when it falls back to whine_sound. The gain is
+				// applied to the clamped volume, so it also works on cars with
+				// snd_volume below 1; the mixer still limits the result to 1.
+				const size_t Gear = ReverseGear ? 1 : std::max<size_t>(1, pcar->CurrentTransmission());
+				vol *= 1.f / float(Gear);
 			}
 
 			float Frequency = pcar->m_whine_sound_scale * boost;
@@ -1145,6 +1165,7 @@ void CCar::SCarSound::Whine()
 	}
 	else if (Sound.is_playing())
 	{
+		Sound.set_volume(0.f);
 		Sound.stop_deffered(CarDeferredStopFade);
 	}
 }
@@ -1429,6 +1450,7 @@ void CCar::LoadSoundDefinitions(CInifile* ini)
 	m_whine_speed = ini->read_if_exists<float>("car_sound", "whine_speed", m_whine_speed);
 	m_whine_reverse_speed = ini->read_if_exists<float>("car_sound", "whine_reverse_speed", m_whine_speed);
 	m_whine_exterior_volume = ini->read_if_exists<float>("car_sound", "whine_exterior_volume", m_whine_exterior_volume);
+	m_whine_volume_decrease = ini->read_if_exists<bool>("car_sound", "whine_volume_decrease", m_whine_volume_decrease);
 
 	auto ClampFinite = [](float& Value, float Low, float High, float Fallback)
 	{
@@ -1453,7 +1475,7 @@ void CCar::LoadSoundDefinitions(CInifile* ini)
 	ClampFinite(m_turbo_scale_min, 0.01f, 10.f, 0.2f);
 	ClampFinite(m_turbo_scale_max, m_turbo_scale_min, 20.f, 1.f);
 	ClampFinite(m_turbo_scale_speed, 0.f, 10.f, 1.5f);
-	ClampFinite(m_valve_switch_volume, 0.f, 1.f, 0.8f);
+	ClampFinite(m_valve_switch_volume, 0.f, 4.f, 0.8f);
 	ClampFinite(m_blower_scale_min, 0.f, 10.f, 0.3f);
 	ClampFinite(m_blower_rpm_scale, 0.f, 10.f, 0.9f);
 	ClampFinite(m_blower_volume_min, 0.f, 1.f, 0.3f);
@@ -1465,7 +1487,7 @@ void CCar::LoadSoundDefinitions(CInifile* ini)
 	ClampFinite(m_engine_heavy_switch, -100.f, 100.f, 0.f);
 	ClampFinite(m_whine_speed, 0.01f, 1000.f, 50.f);
 	ClampFinite(m_whine_reverse_speed, 0.01f, 1000.f, m_whine_speed);
-	ClampFinite(m_whine_exterior_volume, 0.f, 1.f, 1.f);
+	ClampFinite(m_whine_exterior_volume, 0.f, 4.f, 1.f);
 }
 
 ref_sound* CCar::GetTireSound(u16 m1_id, u16 m2_id)

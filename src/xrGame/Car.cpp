@@ -224,6 +224,7 @@ CCar::CCar()
 	m_power_decrement_factor = 0.5f;
 	m_rpm_increment_factor = 0.5f;
 	m_rpm_decrement_factor = 0.5f;
+	m_rpm_start_factor = 1.05f;
 	m_rpm_brp_increment_factor = 1.f;
 	m_rpm_brp_decrement_factor = 1.f;
 	b_breaks = false;
@@ -376,6 +377,7 @@ CCar::CCar()
 	m_whine_reverse_speed = 50.f;
 	m_whine_sound_scale = 0.f;
 	m_whine_exterior_volume = 0.9f;
+	m_whine_volume_decrease = true;
 	m_pop = false;
 	m_pop_time = 0.f;
 	m_pop_probability = 0.5f;
@@ -2909,7 +2911,57 @@ void CCar::DrawCarInfo()
 	Font->OutNext("engine_drive:        %f", m_engine_drive);
 	Font->OutNext("engine_state_scale:  %f / %f", m_engine_state_scale, m_engine_state_scale_last);
 	Font->OutNext("fwp=%d bkp=%d brp=%d b_breaks=%d", int(fwp), int(bkp), int(brp), int(b_breaks));
-	Font->OutNext("gear_switch_reverse: %d", int(m_gear_switch_reverse));
+
+	// Sounds the car is playing right now, in the same column as the rest of
+	// the car info. Wheel and tire loops are skipped on purpose. The values are
+	// read back from the mixer, so the volume is the one actually applied (the
+	// mixer limits it to 0..1).
+	Font->SetColor(color_rgba(0, 255, 255, 255));
+	const auto DumpPlayingSound = [Font](LPCSTR Name, ref_sound& Sound)
+	{
+		if (!Sound._p || !Sound.is_playing())
+			return;
+
+		const CSound_params Params = Sound._p->get_params();
+		Font->OutNext("%s: volume [%3.2f] freq [%3.2f]", Name, Params.volume, Params.freq);
+	};
+
+	if (m_car_sound)
+	{
+		DumpPlayingSound("snd_engine", m_car_sound->snd_engine);
+		DumpPlayingSound("snd_engine_start", m_car_sound->snd_engine_start);
+		DumpPlayingSound("snd_engine_stop", m_car_sound->snd_engine_stop);
+		DumpPlayingSound("snd_gas", m_car_sound->snd_gas);
+		DumpPlayingSound("snd_brake_release", m_car_sound->snd_brake_release);
+		DumpPlayingSound("snd_valve", m_car_sound->snd_valve);
+		DumpPlayingSound("snd_turbo", m_car_sound->snd_turbo);
+		DumpPlayingSound("snd_limiter", m_car_sound->snd_limiter);
+		DumpPlayingSound("snd_idle", m_car_sound->snd_idle);
+		DumpPlayingSound("snd_engine_decel", m_car_sound->snd_engine_decel);
+		DumpPlayingSound("snd_engine_heavy", m_car_sound->snd_engine_heavy);
+		DumpPlayingSound("snd_blower", m_car_sound->snd_blower);
+		DumpPlayingSound("snd_nitro", m_car_sound->snd_nitro);
+		DumpPlayingSound("snd_nitro_start", m_car_sound->snd_nitro_start);
+		DumpPlayingSound("snd_nitro_stop", m_car_sound->snd_nitro_stop);
+		DumpPlayingSound("snd_whine", m_car_sound->snd_whine);
+		DumpPlayingSound("snd_whine_reverse", m_car_sound->snd_whine_reverse);
+		DumpPlayingSound("snd_horn", m_car_sound->snd_horn);
+		DumpPlayingSound("snd_pop", m_car_sound->snd_pop);
+		DumpPlayingSound("snd_fire", m_car_sound->snd_fire);
+
+		for (u32 Index = 0; Index < (u32)m_car_sound->snd_transmission.size(); ++Index)
+		{
+			string64 Name;
+			xr_sprintf(Name, "snd_transmission[%u]", Index);
+			DumpPlayingSound(Name, m_car_sound->snd_transmission[Index]);
+		}
+	}
+
+	for (auto& DoorPair : m_doors)
+	{
+		DumpPlayingSound("snd_door_close", DoorPair.second.snd_door_close);
+		DumpPlayingSound("snd_door_open", DoorPair.second.snd_door_open);
+	}
 
 	// Per-wheel telemetry, ported from the LA Cars-Ext DBG panel.
 	IKinematics* WheelKinematics = PKinematics(Visual());
@@ -4662,6 +4714,10 @@ void CCar::LoadEngineDefinitions(CInifile* ini)
 	m_power_decrement_factor = ini->read_if_exists<float>("car_definition", "power_decrement_factor", m_power_decrement_factor);
 	m_rpm_increment_factor = ini->read_if_exists<float>("car_definition", "rpm_increment_factor", m_rpm_increment_factor);
 	m_rpm_decrement_factor = ini->read_if_exists<float>("car_definition", "rpm_decrement_factor", m_rpm_decrement_factor);
+	m_rpm_start_factor = ini->read_if_exists<float>("car_definition", "rpm_start_factor", m_rpm_start_factor);
+	if (!std::isfinite(m_rpm_start_factor))
+		m_rpm_start_factor = 1.05f;
+	clamp(m_rpm_start_factor, 1.f, 10.f);
 	m_rpm_brp_increment_factor = ini->read_if_exists<float>("car_definition", "rpm_brp_increment_factor", m_rpm_brp_increment_factor);
 	m_rpm_brp_decrement_factor = ini->read_if_exists<float>("car_definition", "rpm_brp_decrement_factor", m_rpm_brp_decrement_factor);
 
@@ -6315,6 +6371,13 @@ float CCar::EngineDriveSpeed()
 
 	if(calc_rpm<m_min_rpm)
 		calc_rpm=m_min_rpm;
+
+	// A pressed throttle asks for slightly more than idle, so the car pulls
+	// away with a bit of gas instead of starting exactly at idle. This only
+	// raises the target of the smoothing below; it is not a hard clamp on
+	// m_current_rpm.
+	if ((fwp || bkp) && calc_rpm < m_min_rpm * m_rpm_start_factor)
+		calc_rpm = m_min_rpm * m_rpm_start_factor;
 
 	if (calc_rpm > m_current_rpm)
 		return	(1.f - m_rpm_increment_factor * fixed_step * FixedStepCompensation) * m_current_rpm + m_rpm_increment_factor * fixed_step * FixedStepCompensation * calc_rpm;

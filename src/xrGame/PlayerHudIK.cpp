@@ -166,6 +166,14 @@ namespace PlayerHudIK
 						{
 							*ForearmTwistAngle += Delta;
 						}
+
+						// The accumulator keeps the unwrapped angle so the forearm
+						// does not flip at +/-pi. It is not a turn counter, though:
+						// a hand that travels past half a turn and comes back could
+						// leave a whole extra revolution on it, and the forearm
+						// would stay rolled at a fixed offset forever. Keep it in
+						// the same range as the hand twist itself.
+						*ForearmTwistAngle = std::clamp(*ForearmTwistAngle, -PI, PI);
 						TwistAngle = *ForearmTwistAngle;
 					}
 

@@ -3513,6 +3513,9 @@ void CCC_RegisterCommands()
 	CMD4(CCC_Float, "rs_car_fov_effects", &rs_car_fov_effects, 0.f, 2.f);
 
 #ifndef MASTER_GOLD
+	extern float rs_car_cam_angle;
+	CMD4(CCC_Float, "rs_car_cam_angle", &rs_car_cam_angle, 0.f, 90.f);
+
 	extern bool rs_car_god;
 	CMD2(CCC_Boolean, "rs_car_god", &rs_car_god);
 
