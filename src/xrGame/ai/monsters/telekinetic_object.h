@@ -154,7 +154,7 @@ struct STelekineticWeaponObject : STelekineticObject
 	
 	STelekineticWeaponParams weapon_params;
 	CWeaponMagazined* weapon;
-	float initial_weapon_condition;
+	double InitialConditionWithoutShotWear;
 
 	u32 weapon_phase_start_time = 0;
 	u32 weapon_next_phase_time = 0;
