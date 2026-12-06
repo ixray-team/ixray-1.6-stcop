@@ -1344,6 +1344,37 @@ void CUIActorMenuBase::RefreshSortedList(ESortTabsLayoutSlot slot)
 	}
 }
 
+bool CUIActorMenuBase::IsSortApplied(ESortTabsLayoutSlot slot) const
+{
+	if (!m_pInventorySorter)
+	{
+		return false;
+	}
+
+	const SSortSlot& state = SortSlots[slot];
+	return m_pInventorySorter->GetSystem() == EInventorySortSystem::Ordering
+		? state.OrderMode != EInventoryOrderMode::General
+		: state.Category != EInventorySortCategory::All;
+}
+
+void CUIActorMenuBase::FlushSortRefresh()
+{
+	if (!SortRefreshPending || CUIDragDropListEx::m_drag_item || m_currMenuMode == mmUndefined)
+	{
+		return;
+	}
+
+	SortRefreshPending = false;
+	for (u8 i = 0; i < eSortTabsLayoutCount; ++i)
+	{
+		const auto slot = static_cast<ESortTabsLayoutSlot>(i);
+		if (IsSortSlotVisible(slot) && IsSortApplied(slot))
+		{
+			RefreshSortedList(slot);
+		}
+	}
+}
+
 bool CUIActorMenuBase::CycleSortOrder(ESortTabsLayoutSlot slot)
 {
 	if (!m_pInventorySorter || m_pInventorySorter->GetSystem() != EInventorySortSystem::Ordering)
@@ -1407,6 +1438,7 @@ void CUIActorMenuBase::ResetSortState()
 
 	const EInventorySortSystem system = m_pInventorySorter->GetSystem();
 	const shared_str defaultId = system == EInventorySortSystem::Ordering ? "general" : "all";
+	SortRefreshPending = false;
 
 	for (u8 i = 0; i < eSortTabsLayoutCount; ++i)
 	{
@@ -1505,6 +1537,7 @@ void CUIActorMenuBase::Update()
 	}
 
 	inherited::Update();
+	FlushSortRefresh();
 	if (m_ui_navigation_selector)
 	{
 		m_ui_navigation_selector->SetVisible(m_ui_navigation_selection && m_ui_navigation_selector_shown && pInput->GetControllerMode());

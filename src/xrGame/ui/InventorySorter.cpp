@@ -78,11 +78,6 @@ static s64 QuantizeInventoryValue(float value)
 	return std::llround(value / EPS);
 }
 
-static int CompareInventorySections(PIItem left, PIItem right)
-{
-	return xr_strcmp(left->object().cNameSect(), right->object().cNameSect());
-}
-
 static bool OrderInventoryByWeight(PIItem left, PIItem right, bool descending)
 {
 	const s64 leftWeight = QuantizeInventoryValue(left->Weight());
@@ -91,9 +86,7 @@ static bool OrderInventoryByWeight(PIItem left, PIItem right, bool descending)
 	{
 		return descending ? leftWeight > rightWeight : leftWeight < rightWeight;
 	}
-
-	const int sections = CompareInventorySections(left, right);
-	return sections ? sections > 0 : left->object().ID() > right->object().ID();
+	return InventoryUtilities::GreaterRoomInRuck(left, right);
 }
 
 static bool OrderInventoryByCondition(PIItem left, PIItem right, bool descending)
@@ -126,9 +119,7 @@ static bool OrderInventoryByCost(PIItem left, PIItem right, bool descending)
 	{
 		return descending ? leftCost > rightCost : leftCost < rightCost;
 	}
-
-	const int sections = CompareInventorySections(left, right);
-	return sections ? sections > 0 : left->object().ID() > right->object().ID();
+	return InventoryUtilities::GreaterRoomInRuck(left, right);
 }
 
 static bool OrderInventoryByImportance(PIItem left, PIItem right)
@@ -136,18 +127,6 @@ static bool OrderInventoryByImportance(PIItem left, PIItem right)
 	const bool leftQuest = left->IsQuestItem();
 	const bool rightQuest = right->IsQuestItem();
 	return leftQuest != rightQuest ? leftQuest : InventoryUtilities::GreaterRoomInRuck(left, right);
-}
-
-static bool OrderInventoryByNovelty(PIItem left, PIItem right, bool descending)
-{
-	if (const int sections = CompareInventorySections(left, right))
-	{
-		return descending ? sections > 0 : sections < 0;
-	}
-
-	const u16 leftId = left->object().ID();
-	const u16 rightId = right->object().ID();
-	return descending ? leftId > rightId : leftId < rightId;
 }
 
 bool* SInventoryOrderOptions::FindDirection(EInventoryOrderMode mode)
@@ -419,7 +398,10 @@ void CInventorySorter::ApplyOrder(TIItemContainer& items, EInventoryOrderMode mo
 		sortBy(OrderInventoryByImportance);
 		break;
 	case EInventoryOrderMode::ByNovelty:
-		sortBy([&options](PIItem left, PIItem right) { return OrderInventoryByNovelty(left, right, options.NoveltyDescending); });
+		if (options.NoveltyDescending)
+		{
+			std::ranges::reverse(items);
+		}
 		break;
 	default:
 		sortBy(InventoryUtilities::GreaterRoomInRuck);
