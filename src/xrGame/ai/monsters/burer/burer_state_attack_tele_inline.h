@@ -511,6 +511,7 @@ void CStateBurerAttackTele<Object>::SelectObjects()
 		}
 
 		const bool UseWeapon = CanUseWeapons && CanShootWeapon(object);
+		constexpr float MaxWeaponLiftHeight = 1.2f;
 		STelekineticObject* tele_obj = nullptr;
 		
 		STelekineticObjectParams tele_object_params
@@ -518,9 +519,9 @@ void CStateBurerAttackTele<Object>::SelectObjects()
 			.telekinesis = this->object->telekinesis(),
 			.object = object,
 			.strength = this->object->tele_raise_speed,
-			.target_height = height,
+			.target_height = UseWeapon ? std::min(height, MaxWeaponLiftHeight) : height,
 			.time_to_keep = this->object->tele_time_to_hold,
-			.rotate_object = rotate,
+			.rotate_object = rotate && !UseWeapon,
 			.novice_difficulty_object_hit_factor = this->object->novice_difficulty_object_hit_factor,
 			.stalker_difficulty_object_hit_factor = this->object->stalker_difficulty_object_hit_factor,
 			.veteran_difficulty_object_hit_factor = this->object->veteran_difficulty_object_hit_factor,
@@ -552,6 +553,7 @@ void CStateBurerAttackTele<Object>::SelectObjects()
 				.stalker_difficulty_error_angle = this->object->stalker_difficulty_error_angle,
 				.veteran_difficulty_error_angle = this->object->veteran_difficulty_error_angle,
 				.master_difficulty_error_angle = this->object->master_difficulty_error_angle,
+				.AimWhileRaising = true,
 			};
 
 			tele_obj = new STelekineticWeaponObject(weapon_params, tele_object_params);
