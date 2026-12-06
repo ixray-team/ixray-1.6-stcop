@@ -191,8 +191,18 @@ CSE_Abstract *CALifeSimulator__spawn_item		(CALifeSimulator *self_, const char* 
 	return								(self_->spawn_item(section,position,level_vertex_id,game_vertex_id,ALife::INVALID_OBJECT_ID));
 }
 
-CSE_Abstract *CALifeSimulator__spawn_item_build(CALifeSimulator *self_, const char* section, const Fvector &position, u32 level_vertex_id, GameGraph::_GRAPH_ID game_vertex_id, ALife::_OBJECT_ID id_parent, const char* build)
+CSE_Abstract *CALifeSimulator__spawn_item_build(CALifeSimulator *self_, const char* section, const Fvector &position, u32 level_vertex_id, GameGraph::_GRAPH_ID game_vertex_id, ALife::_OBJECT_ID id_parent, const char* build, const char* attach_bone)
 {
+	auto SetAttachBone = [attach_bone](CSE_Abstract* Item)
+	{
+		CSE_ALifeInventoryItem* InventoryItem = attach_bone && Item ? Item->cast_inventory_item() : nullptr;
+		if (InventoryItem)
+		{
+			InventoryItem->m_attach_bone = attach_bone;
+		}
+		return Item;
+	};
+
 	if (!pSettings->section_exist(section))
 	{
 		Msg("! Section [%s] not found in game configs!", section);
@@ -212,10 +222,10 @@ CSE_Abstract *CALifeSimulator__spawn_item_build(CALifeSimulator *self_, const ch
 
 	if (!object->m_bOnline)
 	{
-		return self_->spawn_item(section,position,level_vertex_id,game_vertex_id,id_parent,true,build);
+		return SetAttachBone(self_->spawn_item(section, position, level_vertex_id, game_vertex_id, id_parent, true, build));
 	}
 
-	CSE_Abstract* item = self_->spawn_item(section,position,level_vertex_id,game_vertex_id,id_parent,false);
+	CSE_Abstract* item = SetAttachBone(self_->spawn_item(section,position,level_vertex_id,game_vertex_id,id_parent,false));
 	NET_Packet packet;
 	if (EngineExternal()[EEngineExternalSystem::AdvancedSerialization])
 	{
@@ -245,7 +255,7 @@ CSE_Abstract *CALifeSimulator__spawn_item_build(CALifeSimulator *self_, const ch
 
 CSE_Abstract *CALifeSimulator__spawn_item2		(CALifeSimulator *self_, const char* section, const Fvector &position, u32 level_vertex_id, GameGraph::_GRAPH_ID game_vertex_id, ALife::_OBJECT_ID id_parent)
 {
-	return CALifeSimulator__spawn_item_build(self_, section, position, level_vertex_id, game_vertex_id, id_parent, nullptr);
+	return CALifeSimulator__spawn_item_build(self_, section, position, level_vertex_id, game_vertex_id, id_parent, nullptr, nullptr);
 }
 
 // Allows to call alife():register(se_obj) manually afterward so that packet editing can be done safely when spawning object with a parent

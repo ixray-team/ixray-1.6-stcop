@@ -13,7 +13,7 @@
 #include "alife_object_registry.h"
 #include "ai_space.h"
 
-extern CSE_Abstract* CALifeSimulator__spawn_item2(CALifeSimulator* self_, const char* section, const Fvector& position, u32 level_vertex_id, GameGraph::_GRAPH_ID game_vertex_id, ALife::_OBJECT_ID id_parent);
+extern CSE_Abstract* CALifeSimulator__spawn_item_build(CALifeSimulator* self_, const char* section, const Fvector& position, u32 level_vertex_id, GameGraph::_GRAPH_ID game_vertex_id, ALife::_OBJECT_ID id_parent, const char* build, const char* attach_bone);
 
 void CSE_ALifeObject::spawn_supplies()
 {
@@ -65,7 +65,7 @@ void CSE_ALifeObject::spawn_build(const char* build)
             parent = it->second;
         }
 
-        if (CSE_Abstract* spawned_item = CALifeSimulator__spawn_item2(ai().get_alife(), item.second.c_str(), o_Position, m_tNodeID, m_tGraphID, parent))
+        if (CSE_Abstract* spawned_item = CALifeSimulator__spawn_item_build(ai().get_alife(), item.second.c_str(), o_Position, m_tNodeID, m_tGraphID, parent, nullptr, slash ? slash + 1 : path.c_str()))
         {
             spawned[path] = spawned_item->ID;
         }

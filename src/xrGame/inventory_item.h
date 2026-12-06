@@ -253,6 +253,7 @@ public:
 	};
 	xr_vector<SHudMirror> m_hud_mirrors;
 	void ReleaseHudMirrors();
+	void SyncAttachBone();
 
 	IKinematics* HudModel();
 	bool AttachTransform(bool hud, IKinematics*& kin, Fmatrix& xform);

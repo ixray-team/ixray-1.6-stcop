@@ -27,6 +27,9 @@
 #include "../xrPhysics/PhysicsShell.h"
 #include "HudItem.h"
 #include "Weapons/Components/HudCartridges.h"
+#include "ai_space.h"
+#include "alife_simulator.h"
+#include "alife_object_registry.h"
 
 #ifdef DEBUG_DRAW
 #	include "debug_renderer.h"
@@ -531,6 +534,10 @@ void CInventoryItem::OnEvent(NET_Packet& P, u16 type)
 		m_children[id]->m_attach_parent = nullptr;
 		m_children[id]->m_attach_bone = nullptr;
 		m_children[id]->m_attach_bone_id = BI_NONE;
+		if (!just_before_destroy)
+		{
+			m_children[id]->SyncAttachBone();
+		}
 		m_children[id]->ReleaseHudMirrors();
 		m_children.erase(id);
 		O->H_SetParent(nullptr, just_before_destroy);
@@ -684,9 +691,20 @@ void CInventoryItem::AttachChild(PIItem child)
 		break;
 	}
 
+	child->SyncAttachBone();
+
 	if (!child->m_attach_bone.size())
 	{
 		Msg("! [%s]: no free slot for [%s]", object().cNameSect_str(), section.c_str());
+	}
+}
+
+void CInventoryItem::SyncAttachBone()
+{
+	CSE_ALifeDynamicObject* server_object = ai().get_alife() ? ai().alife().objects().object(object_id(), true) : nullptr;
+	if (CSE_ALifeInventoryItem* server_item = server_object ? server_object->cast_inventory_item() : nullptr)
+	{
+		server_item->m_attach_bone = m_attach_bone;
 	}
 }
 
@@ -1109,6 +1127,7 @@ bool CInventoryItem::net_Spawn(CSE_Abstract* DC)
 
 	//!!!
 	m_fCondition = pSE_InventoryItem->m_fCondition;
+	m_attach_request = pSE_InventoryItem->m_attach_bone;
 
 	if (IsGameTypeSingle())
 	{
