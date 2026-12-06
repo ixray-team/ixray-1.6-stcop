@@ -70,6 +70,7 @@ else()
                     --prefix=${DXMT_INSTALL_DIR}
                     -Dnative_llvm_path=${DXMT_LLVM_PATH}
                     -Denable_tests=false
+                    "-Dc_args=-x objective-c"
             RESULT_VARIABLE DXMT_SETUP_RESULT
             OUTPUT_VARIABLE DXMT_SETUP_OUTPUT
             ERROR_VARIABLE  DXMT_SETUP_ERROR
