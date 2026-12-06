@@ -132,15 +132,15 @@ public:
 	CBoneRotation			m_body;
 
 protected:
-	bool					m_path_actuality;
-	bool					m_extrapolate_path;
+	bool m_path_actuality = true;
+	bool m_extrapolate_path = false;
 	bool					m_build_at_once;
 	bool					m_wait_for_distributed_computation;
 
 private:
 	EPathState				m_path_state;
 	EPathType				m_path_type;
-	bool					m_enabled;
+	bool m_enabled = true;
 	Fvector					m_on_disable_object_position;
 	float					m_old_desirable_speed;
 

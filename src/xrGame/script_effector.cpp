@@ -28,10 +28,19 @@ bool CScriptEffector::process		(SPPInfo *pp)
 
 void CScriptEffector::Add			()
 {
-	Actor()->Cameras().AddPPEffector		(this);
+	// A script may call effector:start() before the actor exists (e.g. while
+	// scripts load during CGamePersistent construction). Test g_actor, not
+	// Actor(): in single player Actor() asserts on a missing actor in Debug.
+	if (g_actor)
+	{
+		Actor()->Cameras().AddPPEffector(this);
+	}
 }
 
 void CScriptEffector::Remove		()
 {
-	Actor()->Cameras().RemovePPEffector	(m_tEffectorType);
+	if (g_actor)
+	{
+		Actor()->Cameras().RemovePPEffector(m_tEffectorType);
+	}
 }

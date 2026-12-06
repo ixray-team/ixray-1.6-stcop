@@ -48,12 +48,12 @@ private:
 	float						m_currentZoom;
 	CUIGlobalMap*				m_GlobalMap;
 	GameMaps					m_GameMaps;
-	
-	CUIFrameWindow*				m_UIMainFrame;
+
+	CUIFrameWindow* m_UIMainFrame = nullptr;
 	bool						m_scroll_mode;
-	CUIScrollBar*				m_UIMainScrollV;
-	CUIScrollBar*				m_UIMainScrollH;
-	CUIWindow*					m_UILevelFrame;
+	CUIScrollBar* m_UIMainScrollV = nullptr;
+	CUIScrollBar* m_UIMainScrollH = nullptr;
+	CUIWindow* m_UILevelFrame = nullptr;
 	CUIFrameLineWnd*			UIMainMapHeader;
 
 	CUIMapLocationHint*			m_map_location_hint;
@@ -74,7 +74,7 @@ private:
 	};
 	CUI3tButton*				m_btn_nav[max_btn_nav];
 	CUI3tButton*				m_btn_nav_task_focus = nullptr;
-	CUIStatic*					m_btn_nav_parent;
+	CUIStatic* m_btn_nav_parent = nullptr;
 	CUIStatic*					m_controller_cursor = nullptr;
 	// Optional XML: map_pattern_overlay (drawn above map; non-interactive).
 	CUIStatic*					m_mapPatternOverlay = nullptr;
@@ -114,7 +114,7 @@ private:
 	void						UpdateControllerCursorStatic();
 
 	CMapLocation* m_cur_location;
-	CUIPropertiesBox* m_UIPropertiesBox;
+	CUIPropertiesBox* m_UIPropertiesBox = nullptr;
 
 public:
 

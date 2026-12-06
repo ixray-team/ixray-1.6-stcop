@@ -41,7 +41,11 @@ CHOM::CHOM()
 CHOM::~CHOM()
 {
 #ifdef DEBUG_DRAW
-	Device.seqRender.Remove(this);
+	// The renderer is a global object: on exit it is destroyed after the device
+	if (DevicePtr != nullptr)
+	{
+		Device.seqRender.Remove(this);
+	}
 #endif
 }
 

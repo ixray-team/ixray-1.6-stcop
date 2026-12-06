@@ -182,12 +182,18 @@ public:
 	}
 	IC void							apply_lmaterial				()
 	{
-		RHIShaderConstant*		C	= &*RCache.get_c	(c_sbase);		// get sampler
-		if (0==C)			return;
+		ref_constant C = RCache.get_c(c_sbase); // get sampler
+		if (!C)
+		{
+			return;
+		}
 		VERIFY				(RC_dest_sampler	== C->destination);
 		VERIFY				(RC_sampler			== C->type);
 		CTexture*		T	= RCache.get_ActiveTexture	(u32(C->samp.index));
-		VERIFY				(T);
+		if (!T)
+		{
+			return;
+		}
 		float	mtl			= T->m_material;
 #ifdef	DEBUG_DRAW
 		if (ps_r2_ls_flags.test(R2FLAG_GLOBALMATERIAL))	mtl=ps_r2_gmaterial;

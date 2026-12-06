@@ -174,22 +174,22 @@ void CDetailManager::hw_Render(light*L)
 	{
 		PROF_EVENT("Wave0")
 		wave.set(1.f / 5.f, 1.f / 7.f, 1.f / 3.f, m_time_pos);
-		RCache.set_c(&*hwc_consts, scale, scale, ps_r__Detail_l_aniso, ps_r__Detail_l_ambient);				// consts
-		RCache.set_c(&*hwc_wave, wave.div(PI_MUL_2));	// wave
-		RCache.set_c(&*hwc_wind, wave_dir1);																					// wind-dir
+		RCache.set_c(hwc_consts._get(), scale, scale, ps_r__Detail_l_aniso, ps_r__Detail_l_ambient); // consts
+		RCache.set_c(hwc_wave._get(), wave.div(PI_MUL_2));											 // wave
+		RCache.set_c(hwc_wind._get(), wave_dir1);													 // wind-dir
 		if (CPU::ID().hasFeature(CPUFeature::AVX))
 		{
 			if(L)
-				hw_Render_dump<__m256, true>(&*hwc_array, 1, 0, L);
+				hw_Render_dump<__m256, true>(hwc_array._get(), 1, 0, L);
 			else
-				hw_Render_dump<__m256, false>(&*hwc_array, 1, 0);
+				hw_Render_dump<__m256, false>(hwc_array._get(), 1, 0);
 		}
 		else
 		{
 			if (L)
-				hw_Render_dump<CDetail::SlotItem, true>(&*hwc_array, 1, 0, L);
+				hw_Render_dump<CDetail::SlotItem, true>(hwc_array._get(), 1, 0, L);
 			else
-				hw_Render_dump<CDetail::SlotItem, false>(&*hwc_array, 1, 0);
+				hw_Render_dump<CDetail::SlotItem, false>(hwc_array._get(), 1, 0);
 		}
 	}
 
@@ -197,42 +197,42 @@ void CDetailManager::hw_Render(light*L)
 	{
 		PROF_EVENT("Wave1")
 		wave.set(1.f / 3.f, 1.f / 7.f, 1.f / 5.f, m_time_pos);
-		RCache.set_c(&*hwc_wave, wave.div(PI_MUL_2));	// wave
-		RCache.set_c(&*hwc_wind, wave_dir2);																					// wind-dir
+		RCache.set_c(hwc_wave._get(), wave.div(PI_MUL_2)); // wave
+		RCache.set_c(hwc_wind._get(), wave_dir2);		   // wind-dir
 		if (CPU::ID().hasFeature(CPUFeature::AVX))
 		{
 			if (L)
-				hw_Render_dump<__m256, true>(&*hwc_array, 2, 0, L);
+				hw_Render_dump<__m256, true>(hwc_array._get(), 2, 0, L);
 			else
-				hw_Render_dump<__m256, false>(&*hwc_array, 2, 0);
+				hw_Render_dump<__m256, false>(hwc_array._get(), 2, 0);
 		}
 		else
 		{
 			if (L)
-				hw_Render_dump<CDetail::SlotItem, true>(&*hwc_array, 2, 0, L);
+				hw_Render_dump<CDetail::SlotItem, true>(hwc_array._get(), 2, 0, L);
 			else
-				hw_Render_dump<CDetail::SlotItem, false>(&*hwc_array, 2, 0);
+				hw_Render_dump<CDetail::SlotItem, false>(hwc_array._get(), 2, 0);
 		}
 	}
 
 	// Still
 	{
 		PROF_EVENT("Still")
-		RCache.set_c(&*hwc_s_consts, scale, scale, scale, 1.f);
-		RCache.set_c(&*hwc_s_xform, RDEVICE.mFullTransform);
+		RCache.set_c(hwc_s_consts._get(), scale, scale, scale, 1.f);
+		RCache.set_c(hwc_s_xform._get(), RDEVICE.mFullTransform);
 		if (CPU::ID().hasFeature(CPUFeature::AVX))
 		{
 			if (L)
-				hw_Render_dump<__m256, true>(&*hwc_s_array, 0, 1, L);
+				hw_Render_dump<__m256, true>(hwc_s_array._get(), 0, 1, L);
 			else
-				hw_Render_dump<__m256, false>(&*hwc_s_array, 0, 1);
+				hw_Render_dump<__m256, false>(hwc_s_array._get(), 0, 1);
 		}
 		else
 		{
 			if (L)
-				hw_Render_dump<CDetail::SlotItem, true>(&*hwc_s_array, 0, 1, L);
+				hw_Render_dump<CDetail::SlotItem, true>(hwc_s_array._get(), 0, 1, L);
 			else
-				hw_Render_dump<CDetail::SlotItem, false>(&*hwc_s_array, 0, 1);
+				hw_Render_dump<CDetail::SlotItem, false>(hwc_s_array._get(), 0, 1);
 		}
 	}
 
@@ -273,7 +273,8 @@ void CDetailManager::hw_Render_dump(ref_constant x_array, u32 var_id, u32 lod_id
 		RCache.set_Element(Object.shader->E[lod_id]);
 		RImplementation.apply_lmaterial();
 		u32 c_base = x_array->vs.index;
-		T* c_storage = (T*)RCache.get_ConstantCache_Vertex().get_array_f().access(c_base);
+		// constant registers are 16-byte aligned only: copy bytewise, a T (__m256) store would be aligned
+		u8* c_storage = (u8*)RCache.get_ConstantCache_Vertex().get_array_f().access(c_base);
 
 		u32 dwBatch	= 0;
 
@@ -285,8 +286,8 @@ void CDetailManager::hw_Render_dump(ref_constant x_array, u32 var_id, u32 lod_id
 				if (l_spatial_pos.distance_to_sqr(Instance.pos) >= l_range_sqr)
 					continue;
 			}
-#endif 
-			c_storage[dwBatch++] = reinterpret_cast<T&>(Instance);
+#endif
+			std::memcpy(c_storage + sizeof(T) * dwBatch++, &Instance, sizeof(T));
 
 			if (dwBatch == hw_BatchSize)
 			{
