@@ -115,6 +115,35 @@ xr_token quicksave_count_token[] =
 	{ nullptr,	 0 }
 };
 
+extern u32 g_HudWeaponBadgeMode;
+extern u32 g_HudWeaponFireModeView;
+extern u32 g_HudWeaponAmmoReserve;
+
+xr_token hud_weapon_badge_token[] =
+{
+	{ "auto",		0 },
+	{ "icon",		1 },
+	{ "ammo_text",	2 },
+	{ "caliber",	3 },
+	{ nullptr,		0 }
+};
+
+xr_token hud_weapon_fire_mode_token[] =
+{
+	{ "auto",	0 },
+	{ "raw",	1 },
+	{ "label",	2 },
+	{ "icon",	3 },
+	{ nullptr,	0 }
+};
+
+xr_token hud_weapon_ammo_reserve_token[] =
+{
+	{ "rounds",	0 },
+	{ "mags",	1 },
+	{ nullptr,	0 }
+};
+
 extern float	_delta_pos;
 extern float	_delta_rot;
 extern float g_Adjust3dIconValue;
@@ -2590,6 +2619,9 @@ void CCC_RegisterCommands()
 	CMD3(CCC_Mask32, "hud_minimap", &psHUD_Flags, HUD_MINIMAP);
 	CMD3(CCC_Mask32, "hud_hide_quick_slots", &psHUD_Flags, HUD_HIDE_QUICK_SLOTS);
 	CMD3(CCC_Mask32, "hud_contextual_status", &psHUD_Flags, HUD_CONTEXTUAL_STATUS);
+	CMD3(CCC_Token, "hud_wpn_badge", &g_HudWeaponBadgeMode, hud_weapon_badge_token);
+	CMD3(CCC_Token, "hud_wpn_firemode", &g_HudWeaponFireModeView, hud_weapon_fire_mode_token);
+	CMD3(CCC_Token, "hud_wpn_ammo_reserve", &g_HudWeaponAmmoReserve, hud_weapon_ammo_reserve_token);
 
     // Cursor
     CMD2(CCC_Boolean, "ui_3d_cursor", &ui_3d_cursor);

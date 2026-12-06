@@ -4,6 +4,7 @@
 #include "../../xrEngine/AI/alife_space.h"
 #include "../../xrServerEntities/inventory_space.h"
 #include "../actor_defs.h"
+#include "UIHudFireModeTable.h"
 
 class CUIStatic;
 class CUI3dStatic;
@@ -18,6 +19,10 @@ class CUIHudGroupCatalog;
 
 int const it_max = ALife::infl_max_count - 1;
 
+extern u32 g_HudWeaponBadgeMode;
+extern u32 g_HudWeaponFireModeView;
+extern u32 g_HudWeaponAmmoReserve;
+
 class CUIHudStatesWnd final : public CUIWindow
 {
 private:
@@ -26,6 +31,31 @@ private:
 		Legacy,
 		AmmoText,
 		Caliber,
+	};
+
+	enum class EFireModeView : u8
+	{
+		Raw,
+		Label,
+		Icon,
+	};
+
+	enum class EHudItemKind : u8
+	{
+		None,
+		Gadget,
+		Knife,
+		Grenade,
+		Firearm,
+		Other,
+	};
+
+	struct SHudAmmoCount
+	{
+		int Clip = 0;
+		int Total = 0;
+		bool ClipInfinity = false;
+		bool TotalInfinity = false;
 	};
 
 	typedef CUIWindow						inherited;
@@ -71,9 +101,9 @@ private:
 	bool				m_b_force_update;
 	bool				m_weapon_icon_show_weapon_name = false;
 	bool				m_use_adaptive_ammo_widget = false;
-	bool				m_use_fire_mode_icons = false;
-	bool				m_use_fire_mode_text_labels = false;
+	EWpnIconHudMode		XmlBadgeMode = EWpnIconHudMode::Legacy;
 	EWpnIconHudMode		m_wpnIconHudMode = EWpnIconHudMode::Legacy;
+	EFireModeView		XmlFireModeView = EFireModeView::Raw;
 
 	bool				m_isZoneTouch = false;
 	const char*			m_onZoneTouch = {};
@@ -86,9 +116,10 @@ private:
 	CUIStatic*			m_ui_caliber_icon = nullptr;
 
 	CUIHudGroupCatalog*		m_hud_group_catalog = nullptr;
+	shared_str				HudGroupCatalogFile;
+	bool					IsHudGroupCatalogFailed = false;
 
-	xr_map<shared_str, shared_str>	m_fire_mode_icon_map;
-	xr_map<shared_str, shared_str>	m_fire_mode_label_map;
+	CUIHudFireModeTable		FireModeTable;
 
 	CUIStackPanel*		UIStackPanelDangers;
 
@@ -96,6 +127,13 @@ private:
 	{
 		u32 texture = color_rgba(255, 255, 255, 255);
 		u32 text = color_rgba(255, 255, 255, 255);
+	};
+
+	struct SContextualStatic
+	{
+		CUIStatic* Wnd = nullptr;
+		SContextualColorCache Cache;
+		bool IsDynamic = false;
 	};
 
 	// Contextual display (health/stamina + weapon blocks)
@@ -125,20 +163,7 @@ private:
 	SContextualColorCache m_cache_armor_background;
 	SContextualColorCache m_cache_static_health;
 	SContextualColorCache m_cache_static_armor;
-	SContextualColorCache m_cache_static_weapon;
-	SContextualColorCache m_cache_cur_ammo;
-	SContextualColorCache m_cache_fmj_ammo;
-	SContextualColorCache m_cache_ap_ammo;
-	SContextualColorCache m_cache_third_ammo;
-	SContextualColorCache m_cache_sign_ammo;
-	SContextualColorCache m_cache_adaptive_clip;
-	SContextualColorCache m_cache_adaptive_total;
-	SContextualColorCache m_cache_fire_mode;
-	SContextualColorCache m_cache_fire_mode_icon;
-	SContextualColorCache m_cache_caliber_text;
-	SContextualColorCache m_cache_caliber_icon;
-	SContextualColorCache m_cache_weapon_icon;
-	SContextualColorCache m_cache_grenade;
+	xr_vector<SContextualStatic> WeaponContextStatics;
 
 public:
 	float				m_radia_hit;
@@ -205,7 +230,28 @@ protected:
 
 			void	HideCaliberHudWidgets	();
 			void	UpdateCaliberHudForItem	( CInventoryItem* item );
-			shared_str ResolveFireModeDisplayText(const shared_str& fireModeCode) const;
+
+			void	InitWeaponBadgeFromXml	(CUIXml& xml, CUIWindow* parent);
+			void	InitFireModeFromXml		(CUIXml& xml);
+			bool	EnsureHudGroupCatalog	();
+			EWpnIconHudMode ResolveBadgeMode() const;
+			EFireModeView ResolveFireModeView() const;
+			void	ApplyBadgeModeTransition();
+
+			EHudItemKind ClassifyHudItem	(CInventoryItem* item) const;
+			void	ShowNoActiveItem		();
+			void	ShowGadgetItem			(CInventoryItem& item);
+			void	ShowKnifeItem			(CInventoryItem& item);
+			void	ShowEquippedItem		(CInventoryItem& item, EHudItemKind kind);
+			void	UpdateFireModeWidgets	();
+			void	UpdateWeaponBadge		(CInventoryItem& item);
+			void	UpdateAdaptiveAmmo		(CInventoryItem& item, EHudItemKind kind);
+			void	UpdateLegacyAmmo		(CInventoryItem& item);
+			void	ComputeFirearmAmmo		(CInventoryItem& item, SHudAmmoCount& outCount) const;
+			void	SetAdaptiveAmmoText		(const SHudAmmoCount& count);
+			void	HideFireModeWidgets		();
+			void	HideLegacyAmmoWidgets	(bool includeSign);
+			void	HideAdaptiveAmmoWidgets	();
 
 			bool	IsContextualDisplayEnabled	() const;
 			void	LoadContextualDisplaySettings(CUIXml& xml, const char* path);
@@ -214,6 +260,7 @@ protected:
 			void	UpdateContextualTriggers	(CActor* actor);
 			void	TickContextualDisplay		();
 			void	SyncDynamicWeaponColorCaches();
+			void	BuildWeaponContextStatics	();
 			void	CaptureStaticColorCache		(CUIStatic* wnd, SContextualColorCache& cache) const;
 			void	CaptureProgressColorCache	(CUIProgressBar* bar, SContextualColorCache& progress, SContextualColorCache& background) const;
 			void	CaptureContextualBaseColors	();
