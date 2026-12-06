@@ -40,6 +40,7 @@ void restart_all				()
 	xr_delete(g_object_factory);
 	object_factory();
 
+	ClearCachedIniFiles();
 	g_pGamePersistent->ixr_framework_onframe.reset();
 	console_registrator::ClearLuaCommands();
 	ai().script_engine().init	();
@@ -49,7 +50,6 @@ void restart_all				()
 	ai().moving_objects().clear	();
 #endif // DEBUG
 
-	ClearCachedIniFiles();
 }
 
 CALifeSimulator::CALifeSimulator(xrServer* server, shared_str* command_line) :
