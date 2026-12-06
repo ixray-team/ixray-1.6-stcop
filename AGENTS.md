@@ -2,6 +2,8 @@
 
 Build, run tests, or launch the game or Autotest only when the user explicitly requests that action.
 
+The game reads .xrignore from its working directory and skips matching files and directories during filesystem scans. Check the active installation's .xrignore before attributing an override to an add-on. Use the filesystem scan rules to determine which files were loaded after add-on discovery and mounting.
+
 C++23 X-Ray 1.6 fork. Engine internals: [docs/engine](docs/engine/README.md). Style: [docs/engine/style.md](docs/engine/style.md), [doc/code-style-cpp.md](doc/code-style-cpp.md). Modder wiki: `docs/docs`.
 
 `xrEngine.exe` is `src/xrPlay`. `xrEngineCore.dll` is `src/xrEngine`. Startup project: `xrEngine`.

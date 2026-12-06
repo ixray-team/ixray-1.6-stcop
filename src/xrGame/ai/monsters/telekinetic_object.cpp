@@ -906,6 +906,15 @@ bool STelekineticWeaponObject::is_enemy_tracing(float threshold)
 	return rq_result.O == enemy && dot >= cosf(deg2rad(threshold));
 }
 
+void STelekineticWeaponObject::raise(float ph_step)
+{
+	inherited::raise(ph_step);
+	if (weapon_params.AimWhileRaising)
+	{
+		update_auto_aim(ph_step);
+	}
+}
+
 void STelekineticWeaponObject::perform_keep_object(float ph_step)
 {
 	inherited::perform_keep_object(ph_step);

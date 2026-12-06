@@ -52,6 +52,7 @@ struct STelekineticWeaponParams
 	f32 stalker_difficulty_error_angle;
 	f32 veteran_difficulty_error_angle;
 	f32 master_difficulty_error_angle;
+	bool AimWhileRaising = false;
 };
 
 struct STelekineticObjectParams
@@ -181,6 +182,7 @@ struct STelekineticWeaponObject : STelekineticObject
 	 * По умолчанию - 10 градусов.
 	 */
 	bool is_enemy_tracing(float threshold = 10.f);
+	void raise(float ph_step) override;
 	void perform_keep_object(float ph_step) override;
 	bool can_be_thrown() override;
 	void release() override;
