@@ -168,7 +168,7 @@ private:
 		void							RemoveActiveWeaponCollision		();
 		void							bone_chain_disable				(u16 bone, u16 r_bone, IKinematics &K);
 		void							bone_fix_clear					();
-		void							EndActivateFreeShell			( CObject* who, const Fvector& inital_entity_position, const Fvector& dp, const Fvector & velocity )				;
+		void							EndActivateFreeShell			( CObject* who, const Fvector& inital_entity_position, const Fvector& dp, const Fvector & velocity, bool skip_placement=false )				;
 		void							KillHit							( SHit &H )																											;
 		void							CreateIKController				( )																													;
 		void							DestroyIKController				( )																													;
