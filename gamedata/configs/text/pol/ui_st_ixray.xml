@@ -32,6 +32,9 @@
     <string id="car_use">
         <text>U¿ywaæ ($$ACTION_USE$$)</text>
     </string>
+    <string id="car_seat_switch">
+        <text>Przesi¹dŸ siê ($$ACTION_USE$$)</text>
+    </string>
     <string id="st_car_refuel">
         <text>Zatankuj</text>
     </string>

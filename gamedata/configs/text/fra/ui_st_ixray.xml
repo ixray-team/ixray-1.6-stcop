@@ -32,6 +32,9 @@
     <string id="car_use">
         <text>Utiliser ($$ACTION_USE$$)</text>
     </string>
+    <string id="car_seat_switch">
+        <text>Changer de place ($$ACTION_USE$$)</text>
+    </string>
     <string id="st_car_refuel">
         <text>Faire le plein</text>
     </string>
