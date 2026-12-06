@@ -32,6 +32,11 @@ if(NOT IXRAY_COMPRESSOR_ONLY)
     add_subdirectory("xrPhysics")
     add_subdirectory("xrScripts")
     add_subdirectory("xrUI")
+
+    if(LINUX AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
+        set(IXRAY_D3DCOMPILER_LOADER ON)
+        add_subdirectory("xrD3DCompiler")
+    endif()
     add_subdirectory("xrRHI")
 endif()
 
