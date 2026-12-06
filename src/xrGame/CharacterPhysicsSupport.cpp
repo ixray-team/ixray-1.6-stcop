@@ -32,6 +32,15 @@ extern bool death_anim_debug;
 bool dbg_draw_ragdoll_spawn = false;
 #endif // DEBUG
 
+#ifndef MASTER_GOLD
+// Debug-only switch, same family as the other rs_car_* commands. When cleared,
+// the death placement (activation box + fly-back) is skipped for NPCs and
+// mutants killed by a car. Those steps run while the physics world is frozen,
+// wake any body they touch and integrate it outside normal game time, which
+// can visibly move a car that is standing or driving over the corpse.
+bool rs_car_death_correction = true;
+#endif // MASTER_GOLD
+
 #include "../xrEngine/device.h"
 
 #define USE_SMART_HITS
@@ -50,6 +59,31 @@ IC bool is_imotion(interactive_motion *im)
 {
 	return im && im->is_enabled();
 }
+
+#ifndef MASTER_GOLD
+namespace
+{
+// A car collision is attributed either to the car itself (an empty or rolling
+// car) or to its driver: CCar::Initiator() returns the owner id while the car
+// is occupied. Physical collision deaths always use eHitTypeStrike, so a shot
+// fired from the car is not treated as a car kill.
+bool IsCarCollisionDeath(const SHit& H)
+{
+	if (H.who == nullptr)
+	{
+		return false;
+	}
+
+	if (H.who->cast_car() != nullptr)
+	{
+		return true;
+	}
+
+	const CActor* Driver = H.who->cast_actor();
+	return Driver != nullptr && Driver->GetCar() != nullptr && H.type() == ALife::eHitTypeStrike;
+}
+} // namespace
+#endif // MASTER_GOLD
 
 CCharacterPhysicsSupport::~CCharacterPhysicsSupport()
 {
@@ -346,6 +380,13 @@ void CCharacterPhysicsSupport::KillHit(SHit& H)
 	if (death_anim_debug)
 		Msg("death anim: kill hit  ");
 #endif
+#ifndef MASTER_GOLD
+	const bool skip_placement = !rs_car_death_correction && IsCarCollisionDeath(H);
+	if (skip_placement)
+		Msg("death anim: car kill, death placement skipped (rs_car_death_correction 0)");
+#else
+	constexpr bool skip_placement = false;
+#endif
 	VERIFY(m_EntityAlife.Visual());
 	VERIFY(m_EntityAlife.Visual()->dcast_PKinematics());
 
@@ -396,7 +437,7 @@ void CCharacterPhysicsSupport::KillHit(SHit& H)
 		}
 #endif
 
-		EndActivateFreeShell(H.who, start, death_position, velocity);
+		EndActivateFreeShell(H.who, start, death_position, velocity, skip_placement);
 		m_flags.set(fl_block_hit, true);
 	}
 }
@@ -995,7 +1036,7 @@ void CCharacterPhysicsSupport::CreateShell(CObject* who, Fvector& dp, Fvector& v
 	AddActiveWeaponCollision();
 }
 
-void CCharacterPhysicsSupport::EndActivateFreeShell(CObject* who, const Fvector& inital_entity_position, const Fvector& dp, const Fvector& velocity)
+void CCharacterPhysicsSupport::EndActivateFreeShell(CObject* who, const Fvector& inital_entity_position, const Fvector& dp, const Fvector& velocity, bool skip_placement /*= false*/)
 {
 	VERIFY(m_pPhysicsShell);
 	VERIFY(m_eState == esDead);
@@ -1008,7 +1049,10 @@ void CCharacterPhysicsSupport::EndActivateFreeShell(CObject* who, const Fvector&
 	}
 #endif
 
-	CollisionCorrectObjPos(dp);
+	if (!skip_placement)
+	{
+		CollisionCorrectObjPos(dp);
+	}
 	m_pPhysicsShell->SetGlTransformDynamic(mXFORM);
 
 #ifdef	DEBUG
@@ -1020,7 +1064,10 @@ void CCharacterPhysicsSupport::EndActivateFreeShell(CObject* who, const Fvector&
 	}
 #endif
 	//fly back after correction
-	FlyTo(Fvector().sub(inital_entity_position, m_EntityAlife.Position()));
+	if (!skip_placement)
+	{
+		FlyTo(Fvector().sub(inital_entity_position, m_EntityAlife.Position()));
+	}
 
 #ifdef	DEBUG
 	if (dbg_draw_ragdoll_spawn)
