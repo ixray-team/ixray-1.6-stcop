@@ -5,7 +5,7 @@ chain `Add ai node` → `Generate ai map`. Pass world coordinates `X Y Z` as the
 first argument of `Add ai node`. `Generate ai map` takes no arguments and returns
 the resulting node count. Both commands use the configured Snap List as-is.
 
-The `run_sdk_macro` tool runs with the configured Windows SDK. With `keep_open` enabled it reuses a compatible editor window when available. It runs a Macro Editor JSON graph or a text command-list macro through Level Editor's `ExecCommand`.
+The `run_sdk_macro` tool runs a Macro Editor JSON graph or a text command-list macro in the Level Editor that is already open, through its `ExecCommand`. The server never starts an editor: open Level Editor first. Without `--editor` and `--fsltx` it connects to any open Level Editor; pass them to restrict it to one executable or SDK configuration. If no editor is open the tool returns `editor_not_running`, `editor_sdk_mismatch` when only editors with another `fs.ltx` are open, and `editor_busy` while the editor is running another macro.
 
 Build the `LevelEditor` target and put the matching editor binaries and dependencies in your SDK.
 
@@ -39,6 +39,8 @@ finds `bin/LevelEditor.exe` and `fs.ltx` relative to the SDK root and uses `impo
 for macros. After switching Python versions, run the dependency installation
 command again with the new interpreter.
 
+While the server runs, Level Editor shows a green robot icon next to the Git button in the main menu bar. The tooltip lists each connected server's PID, `fs.ltx` and macro directory. The icon appears only for servers whose `--editor` is this editor's executable and disappears within a few seconds after the MCP client stops the server. The server announces itself with `<temp>/ixray-sdk-mcp/<pid>.json`; files left by a killed server are ignored. Left-click the icon to open the SDK MCP Log: every macro received from MCP in this editor session with its time, duration, OK/FAILED status and, for graphs, each executed command with its result (up to 200 runs; Clear empties it). Right-click the icon and choose `Stop MCP server` to terminate a server; the MCP client reports it as disconnected until it restarts the server.
+
 Put trusted macro files in the configured directory and call `run_sdk_macro` with their filename. For a smoke test, put `COMMAND_TOGGLE_GRID()` in `smoke.txt` and call the tool with `{"name":"smoke.txt"}`. The result reflects the command handlers' return values. A command that starts a background task can return before the task finishes.
 
 Call `list_sdk_macros` to discover `.json` graphs and `.txt` command lists in the configured directory. Each entry returns the `name` to pass to `run_sdk_macro` and the file's `format`. Listing reads filenames only. Level Editor validates the graph when it runs.
@@ -55,7 +57,7 @@ For the strict AI pipeline, add `--xrai D:/SDK/bin/xrLevelBuilder.exe` to the MC
 
 Each AI node also returns `compiler_exit_code`, `compiler_error_code`, `log_path` and `artifacts`. The compiler exit code and log path are null if unavailable. The error code is null on success and contains the compiler diagnostic when present. The artifact list contains files produced by that stage, including partial output on failure. Verification reads `level.ai` and returns an empty artifact list.
 
-With `"keep_open": true`, the editor stays open after the graph finishes. The response includes `editor_pid` and a null `exit_code` while the editor is open. Keep-open mode reuses a compatible open Level Editor for the same SDK configuration. If none is available, it launches one through the interactive Windows desktop. An editor running a build from before this change needs to be restarted once. It requires pywin32 and an active Windows desktop. The editor inherits its environment from Explorer. Use the default batch mode for graphs that need the server option --xrai.
+The editor stays open after the graph finishes. The response contains the editor's result only; there is no process exit code. Editors built before the connect-only server must be restarted once. The server requires pywin32 and an active Windows desktop. With `--xrai`, the compiler path is passed to the editor with each request and AI stages use the editor's own `fs.ltx`.
 
 To create an editable scene, link `Start` → `Clear` → `Add library object` → `Save new level`. Add one node per object. Set its first argument to the SDK object reference without the `.object` suffix and its second argument to three space-separated coordinates `X Y Z` (Y up). The result is the new object's scene name. `Save new level` takes an unused absolute `.level` path in an existing directory and returns that path. The editor saves the companion scene parts beside the level. To extend a scene, use `Load` with the existing `.level` path in place of `Clear` and save to a new path.
 
@@ -83,4 +85,4 @@ For a standalone build, follow validation with `Export level build`. Set the cop
 
 `Inspect scene object` takes the exact scene object name. It returns the object type, position, rotation in radians and scale. Static objects include their model reference, waypoint routes include their ordered positions, and spawn objects include their spawn section and LTX logic reference when present.
 
-To build a test copy and start Play in Editor, link `Start` → `Load` → `Save new level` → `Build pie collision` → `Build pie ai map` → `Build pie game graph` → `Play in editor`. Set the first two command arguments to the source `.level` and the unused destination `.level` respectively. Run the graph with `"keep_open": true` from an idle editor. The three build nodes prepare collision and navigation for the embedded game. The final node builds the spawn and starts the game. The MCP response includes each executed node's result and the editor session's `log_path`.
+To build a test copy and start Play in Editor, link `Start` → `Load` → `Save new level` → `Build pie collision` → `Build pie ai map` → `Build pie game graph` → `Play in editor`. Set the first two command arguments to the source `.level` and the unused destination `.level` respectively. Run the graph while the open editor is idle. The three build nodes prepare collision and navigation for the embedded game. The final node builds the spawn and starts the game. The MCP response includes each executed node's result and the editor session's `log_path`.

@@ -45,6 +45,27 @@ static xr_string ToNativePath(const xr_string& Value)
 	return Result;
 }
 
+// git works with UTF-8 paths; xr_path::xstring() returns the ANSI code page.
+static xr_string ToUtf8Path(const xr_path& Path)
+{
+	const std::wstring& Wide = Path.native();
+	if (Wide.empty())
+	{
+		return {};
+	}
+
+	const int Size = WideCharToMultiByte(CP_UTF8, 0, Wide.c_str(), static_cast<int>(Wide.size()), nullptr, 0, nullptr, nullptr);
+	if (Size <= 0)
+	{
+		return {};
+	}
+
+	xr_string Result;
+	Result.resize(static_cast<size_t>(Size));
+	WideCharToMultiByte(CP_UTF8, 0, Wide.c_str(), static_cast<int>(Wide.size()), Result.data(), Size, nullptr, nullptr);
+	return Result;
+}
+
 static xr_string QuoteArgument(const xr_string& Value)
 {
 	return "\"" + Value + "\"";
@@ -170,12 +191,24 @@ void CGitIntegration::Initialize()
 	SExecResult LfsVersion = Execute("lfs version", RepositoryRoot);
 	LfsAvailable = LfsVersion.ExitCode == 0;
 
-	RunTask("Refresh Status", true, [](SExecResult&) {});
+	RunTask("Refresh Status", true, [](SExecResult& Result) { Result.ExitCode = 0; });
 }
 
 void CGitIntegration::Shutdown()
 {
 	NeedsRefresh = false;
+	ShuttingDown = true;
+
+	// Status/LFS/history refreshes are pointless at exit and `git lfs ls-files`
+	// can take a long time on big repositories: kill them instead of waiting.
+	// User operations (commit, lfs track, ...) are not cancellable and still finish.
+	{
+		xrCriticalSectionGuard Guard(CancellableLock);
+		for (void* Job : CancellableJobs)
+		{
+			TerminateJobObject(static_cast<HANDLE>(Job), 1);
+		}
+	}
 
 	for (std::jthread& Worker : Workers)
 	{
@@ -202,6 +235,210 @@ void CGitIntegration::GetHistory(xr_vector<SGitCommit>& Out) const
 {
 	xrSRWLockGuard Guard(Mutex, true);
 	Out = History;
+}
+
+void CGitIntegration::LoadCommitChanges(const xr_string& Hash)
+{
+	if (!IsRepository || ShuttingDown || Hash.empty())
+	{
+		return;
+	}
+
+	xr_string WorkDir;
+	{
+		xrSRWLockGuard Guard(Mutex);
+		if (CommitChangesHash == Hash)
+		{
+			return;
+		}
+
+		CommitChangesHash = Hash;
+		CommitChanges.clear();
+		CommitChangesLoading = true;
+		WorkDir = RepositoryRoot;
+	}
+
+	// Read-only and independent of the task queue: it must not show up as the current task
+	// or trigger a full status refresh. Joined by Shutdown together with the other workers.
+	Workers.emplace_back([this, Hash, WorkDir]()
+	{
+		SExecResult Result = Execute("-c core.quotepath=off show --no-renames --name-status --format= " + QuoteArgument(Hash), WorkDir, true);
+
+		xr_vector<SGitCommitChange> NewChanges;
+		if (Result.ExitCode == 0)
+		{
+			size_t LineStart = 0;
+			while (LineStart < Result.Output.size())
+			{
+				size_t LineEnd = Result.Output.find_first_of("\r\n", LineStart);
+				if (LineEnd == xr_string::npos)
+				{
+					LineEnd = Result.Output.size();
+				}
+
+				const xr_string Line = Result.Output.substr(LineStart, LineEnd - LineStart);
+				LineStart = LineEnd + 1;
+
+				const size_t Tab = Line.find('\t');
+				if (Tab == xr_string::npos || Tab == 0)
+				{
+					continue;
+				}
+
+				SGitCommitChange Change;
+				Change.Status = Line[0];
+				Change.Path = Line.substr(Tab + 1);
+				NewChanges.push_back(std::move(Change));
+			}
+
+			// "<added>	<deleted>	<path>", "-" for binary files.
+			SExecResult NumStat = Execute("-c core.quotepath=off show --no-renames --numstat --format= " + QuoteArgument(Hash), WorkDir, true);
+			if (NumStat.ExitCode == 0)
+			{
+				xr_hash_map<xr_string, std::pair<int, int>> Counts;
+				size_t Start = 0;
+				while (Start < NumStat.Output.size())
+				{
+					size_t End = NumStat.Output.find_first_of("\r\n", Start);
+					if (End == xr_string::npos)
+					{
+						End = NumStat.Output.size();
+					}
+
+					const xr_string Line = NumStat.Output.substr(Start, End - Start);
+					Start = End + 1;
+
+					const size_t FirstTab = Line.find('\t');
+					const size_t SecondTab = FirstTab == xr_string::npos ? xr_string::npos : Line.find('\t', FirstTab + 1);
+					if (SecondTab == xr_string::npos)
+					{
+						continue;
+					}
+
+					const int AddedLines = Line[0] == '-' ? -1 : atoi(Line.c_str());
+					const int DeletedLines = Line[FirstTab + 1] == '-' ? -1 : atoi(Line.c_str() + FirstTab + 1);
+					Counts[Line.substr(SecondTab + 1)] = {AddedLines, DeletedLines};
+				}
+
+				for (SGitCommitChange& Change : NewChanges)
+				{
+					if (auto It = Counts.find(Change.Path); It != Counts.end())
+					{
+						Change.Added = It->second.first;
+						Change.Deleted = It->second.second;
+					}
+				}
+			}
+		}
+
+		xrSRWLockGuard Guard(Mutex);
+		if (CommitChangesHash == Hash)
+		{
+			CommitChanges.swap(NewChanges);
+			CommitChangesLoading = false;
+		}
+	});
+}
+
+xr_string CGitIntegration::CommitDiffKeyFor(const xr_string& Hash, const xr_string& Path)
+{
+	return "commit:" + Hash + ":" + Path;
+}
+
+xr_string CGitIntegration::WorkingDiffKeyFor(const xr_string& Path) const
+{
+	// The status version invalidates the cached diff after every refresh.
+	return "worktree:" + xr_string(std::to_string(StatusVersion.load()).c_str()) + ":" + Path;
+}
+
+void CGitIntegration::LoadCommitDiff(const xr_string& Hash, const xr_string& Path)
+{
+	if (Hash.empty() || Path.empty())
+	{
+		return;
+	}
+
+	LoadDiff(CommitDiffKeyFor(Hash, Path), "-c core.quotepath=off show --format= --no-color --no-ext-diff " + QuoteArgument(Hash) + " -- " + QuoteArgument(Path));
+}
+
+void CGitIntegration::LoadWorkingDiff(const xr_string& Path, bool Untracked)
+{
+	if (Path.empty())
+	{
+		return;
+	}
+
+	xr_string Arguments;
+	if (Untracked)
+	{
+		// git treats /dev/null specially on every platform: the whole file shows as added.
+		Arguments = "-c core.quotepath=off diff --no-color --no-ext-diff --no-index -- /dev/null " + QuoteArgument(Path);
+	}
+	else if (HasCommits)
+	{
+		Arguments = "-c core.quotepath=off diff --no-color --no-ext-diff HEAD -- " + QuoteArgument(Path);
+	}
+	else
+	{
+		Arguments = "-c core.quotepath=off diff --no-color --no-ext-diff --cached -- " + QuoteArgument(Path);
+	}
+
+	LoadDiff(WorkingDiffKeyFor(Path), Arguments);
+}
+
+void CGitIntegration::LoadDiff(const xr_string& Key, const xr_string& Arguments)
+{
+	if (!IsRepository || ShuttingDown)
+	{
+		return;
+	}
+
+	xr_string WorkDir;
+	{
+		xrSRWLockGuard Guard(Mutex);
+		if (DiffKey == Key)
+		{
+			return;
+		}
+
+		DiffKey = Key;
+		DiffText.clear();
+		DiffLoading = true;
+		WorkDir = RepositoryRoot;
+	}
+
+	Workers.emplace_back([this, Key, Arguments, WorkDir]()
+	{
+		SExecResult Result = Execute(Arguments, WorkDir, true);
+
+		xrSRWLockGuard Guard(Mutex);
+		if (DiffKey == Key)
+		{
+			// `diff --no-index` exits with 1 when the files differ.
+			DiffText = Result.ExitCode == 0 || Result.ExitCode == 1 ? std::move(Result.Output) : xr_string();
+			DiffLoading = false;
+		}
+	});
+}
+
+bool CGitIntegration::GetDiff(const xr_string& Key, xr_string& Out) const
+{
+	xrSRWLockGuard Guard(Mutex, true);
+	if (DiffLoading || DiffKey != Key)
+	{
+		return false;
+	}
+
+	Out = DiffText;
+	return true;
+}
+
+void CGitIntegration::GetCommitChanges(xr_string& Hash, xr_vector<SGitCommitChange>& Out, bool& Loading) const
+{
+	xrSRWLockGuard Guard(Mutex, true);
+	Hash = CommitChangesHash;
+	Out = CommitChanges;
+	Loading = CommitChangesLoading;
 }
 
 void CGitIntegration::GetBranches(xr_vector<xr_string>& Out) const
@@ -308,7 +545,7 @@ void CGitIntegration::RefreshStatus(bool Force)
 		SExecResult LfsVersion = Execute("lfs version", RepositoryRoot);
 		LfsAvailable = LfsVersion.ExitCode == 0;
 
-		RunTask("Refresh Status", true, [](SExecResult&) {});
+		RunTask("Refresh Status", true, [](SExecResult& Result) { Result.ExitCode = 0; });
 		return;
 	}
 
@@ -321,7 +558,7 @@ void CGitIntegration::RefreshStatus(bool Force)
 	}
 
 	LastRefreshTick = Now;
-	RunTask("Refresh Status", false, [](SExecResult&) {});
+	RunTask("Refresh Status", false, [](SExecResult& Result) { Result.ExitCode = 0; });
 }
 
 void CGitIntegration::Stage(const xr_path& Path)
@@ -332,7 +569,7 @@ void CGitIntegration::Stage(const xr_path& Path)
 	}
 
 	xr_string Relative;
-	if (!BuildRepositoryKey(Path, Relative))
+	if (!BuildRepositoryPath(Path, Relative))
 	{
 		return;
 	}
@@ -360,7 +597,7 @@ void CGitIntegration::Unstage(const xr_path& Path)
 	}
 
 	xr_string Relative;
-	if (!BuildRepositoryKey(Path, Relative))
+	if (!BuildRepositoryPath(Path, Relative))
 	{
 		return;
 	}
@@ -404,19 +641,29 @@ void CGitIntegration::Discard(const xr_path& Path)
 
 	xr_string Relative;
 	EGitFileInfo Info = GetFileInfo(Path);
-	if (!BuildRepositoryKey(Path, Relative))
+	if (!BuildRepositoryPath(Path, Relative))
 	{
 		return;
 	}
 
 	RunTask("Discard", false, [this, Relative, Info](SExecResult& Result)
-			{
-		if (Info.Status == EGitFileStatus::Untracked){
+	{
+		// `checkout -- path` restores from the index, so a staged change would survive it:
+		// restore index and work tree from HEAD instead.
+		if (Info.Status == EGitFileStatus::Untracked)
+		{
 			Result = Execute("clean -f -- " + QuoteArgument(Relative), RepositoryRoot);
-}
-		else{
-			Result = Execute("checkout -- " + QuoteArgument(Relative), RepositoryRoot);
-} });
+		}
+		else if (Info.Status == EGitFileStatus::Added || !HasCommits)
+		{
+			// New file that is only in the index: drop it from the index and the disk.
+			Result = Execute("rm -f -- " + QuoteArgument(Relative), RepositoryRoot);
+		}
+		else
+		{
+			Result = Execute("checkout HEAD -- " + QuoteArgument(Relative), RepositoryRoot);
+		}
+	});
 }
 
 void CGitIntegration::Commit(const xr_string& Message)
@@ -564,7 +811,7 @@ void CGitIntegration::TrackWithLfs(const xr_path& Path)
 	}
 
 	xr_string Relative;
-	if (!BuildRepositoryKey(Path, Relative))
+	if (!BuildRepositoryPath(Path, Relative))
 	{
 		return;
 	}
@@ -736,7 +983,7 @@ void CGitIntegration::ProcessQueue()
 			// Route output to the shared editor log (Msg is thread-safe).
 			LogTaskResult(Current.Name.c_str(), Result, Succeeded);
 
-			if (IsRepository)
+			if (IsRepository && !ShuttingDown)
 			{
 				UpdateStatusData();
 
@@ -749,7 +996,7 @@ void CGitIntegration::ProcessQueue()
 				UpdateBranchesAndRemotes();
 			}
 
-			if (NeedsRefresh.exchange(false))
+			if (NeedsRefresh.exchange(false) && !ShuttingDown)
 			{
 				UpdateStatusData();
 			}
@@ -776,14 +1023,44 @@ void CGitIntegration::ProcessQueue()
 	}
 }
 
-CGitIntegration::SExecResult CGitIntegration::Execute(const xr_string& Arguments, const xr_string& WorkDir) const
+CGitIntegration::SExecResult CGitIntegration::Execute(const xr_string& Arguments, const xr_string& WorkDir, bool Cancellable) const
 {
 	SExecResult Result;
 
-	if (Arguments.empty())
+	if (Arguments.empty() || (Cancellable && ShuttingDown))
 	{
 		return Result;
 	}
+
+	// git spawns helpers (git-lfs.exe) that inherit the output pipe, so a
+	// cancellable command runs in a job object that is killed as a whole.
+	HANDLE Job = nullptr;
+	if (Cancellable)
+	{
+		Job = CreateJobObjectA(nullptr, nullptr);
+		if (Job)
+		{
+			JOBOBJECT_EXTENDED_LIMIT_INFORMATION Limits{};
+			Limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+			SetInformationJobObject(Job, JobObjectExtendedLimitInformation, &Limits, sizeof(Limits));
+		}
+	}
+
+	const auto ReleaseJob = [&]()
+	{
+		if (!Job)
+		{
+			return;
+		}
+
+		{
+			xrCriticalSectionGuard Guard(CancellableLock);
+			std::erase(CancellableJobs, static_cast<void*>(Job));
+		}
+
+		CloseHandle(Job);
+		Job = nullptr;
+	};
 
 	const char* WorkDirectory = WorkDir.empty() ? nullptr : WorkDir.c_str();
 
@@ -793,6 +1070,7 @@ CGitIntegration::SExecResult CGitIntegration::Execute(const xr_string& Arguments
 	HANDLE StdOutWrite = nullptr;
 	if (!CreatePipe(&StdOutRead, &StdOutWrite, &SecurityAttributes, 0))
 	{
+		ReleaseJob();
 		return Result;
 	}
 
@@ -800,7 +1078,7 @@ CGitIntegration::SExecResult CGitIntegration::Execute(const xr_string& Arguments
 
 	HANDLE StdInRead = CreateFileA("NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &SecurityAttributes, OPEN_EXISTING, 0, nullptr);
 
-	STARTUPINFOA StartupInfo{};
+	STARTUPINFOW StartupInfo{};
 	StartupInfo.cb = sizeof(StartupInfo);
 	StartupInfo.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
 	StartupInfo.wShowWindow = SW_HIDE;
@@ -809,13 +1087,53 @@ CGitIntegration::SExecResult CGitIntegration::Execute(const xr_string& Arguments
 	StartupInfo.hStdError = StdOutWrite;
 
 	PROCESS_INFORMATION ProcessInfo{};
-	xr_string CommandLine = "git.exe " + Arguments;
+	// Arguments and paths are UTF-8: convert them, the ANSI API would mangle non-Latin file names.
+	const auto ToWide = [](const xr_string& Text)
+	{
+		std::wstring Wide;
+		const int Length = MultiByteToWideChar(CP_UTF8, 0, Text.c_str(), static_cast<int>(Text.size()), nullptr, 0);
+		if (Length > 0)
+		{
+			Wide.resize(static_cast<size_t>(Length));
+			MultiByteToWideChar(CP_UTF8, 0, Text.c_str(), static_cast<int>(Text.size()), Wide.data(), Length);
+		}
+		return Wide;
+	};
 
-	BOOL Launched = CreateProcessA(nullptr, CommandLine.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, WorkDirectory, &StartupInfo, &ProcessInfo);
+	std::wstring CommandLine = ToWide("git.exe " + Arguments);
+	const std::wstring WideWorkDir = WorkDirectory ? ToWide(WorkDirectory) : std::wstring();
+
+	const u32 CreationFlags = CREATE_NO_WINDOW | (Job ? CREATE_SUSPENDED : 0);
+	BOOL Launched = CreateProcessW(nullptr, CommandLine.data(), nullptr, nullptr, TRUE, CreationFlags, nullptr, WorkDirectory ? WideWorkDir.c_str() : nullptr, &StartupInfo, &ProcessInfo);
 	CloseHandle(StdOutWrite);
+
+	if (Launched && Job)
+	{
+		// Register before resuming so Shutdown can never miss a started command.
+		bool Cancelled = false;
+		{
+			xrCriticalSectionGuard Guard(CancellableLock);
+			if (ShuttingDown || !AssignProcessToJobObject(Job, ProcessInfo.hProcess))
+			{
+				Cancelled = ShuttingDown;
+			}
+			else
+			{
+				CancellableJobs.push_back(Job);
+			}
+		}
+
+		if (Cancelled)
+		{
+			TerminateProcess(ProcessInfo.hProcess, 1);
+		}
+
+		ResumeThread(ProcessInfo.hThread);
+	}
 
 	if (!Launched)
 	{
+		ReleaseJob();
 		CloseHandle(StdOutRead);
 		if (StdInRead != INVALID_HANDLE_VALUE)
 		{
@@ -847,6 +1165,7 @@ CGitIntegration::SExecResult CGitIntegration::Execute(const xr_string& Arguments
 	GetExitCodeProcess(ProcessInfo.hProcess, &ExitCode);
 	CloseHandle(ProcessInfo.hProcess);
 	CloseHandle(ProcessInfo.hThread);
+	ReleaseJob();
 
 	Result.ExitCode = static_cast<int>(ExitCode);
 	// NOTE: must preserve embedded NULs: `git status -z` separates entries with '\0'.
@@ -863,7 +1182,7 @@ void CGitIntegration::UpdateStatusData()
 		WorkDir = RepositoryRoot;
 	}
 
-	SExecResult Result = Execute("status --porcelain=v1 -b -z -uall --no-renames", WorkDir);
+	SExecResult Result = Execute("--no-optional-locks status --porcelain=v1 -b -z -uall --no-renames", WorkDir, true);
 
 	xr_hash_map<xr_string, EGitFileInfo> NewFiles;
 	xr_hash_map<xr_string, bool> NewDirectories;
@@ -958,6 +1277,7 @@ void CGitIntegration::UpdateStatusData()
 			}
 
 			EGitFileInfo Info;
+			Info.Path = FilePath;
 			Info.Staged = IndexStatus != ' ' && IndexStatus != '?';
 			Info.Unstaged = WorkTreeStatus != ' ';
 			Info.Lfs = false;
@@ -1020,6 +1340,7 @@ void CGitIntegration::UpdateStatusData()
 		Ahead = NewAhead;
 		Behind = NewBehind;
 		LastRefreshTick = std::chrono::steady_clock::now().time_since_epoch().count();
+		++StatusVersion;
 		if (Result.ExitCode == 0)
 		{
 			HasCommits = NewHasCommits;
@@ -1044,7 +1365,7 @@ void CGitIntegration::UpdateLfsFiles()
 		WorkDir = RepositoryRoot;
 	}
 
-	SExecResult Result = Execute("lfs ls-files -n", WorkDir);
+	SExecResult Result = Execute("lfs ls-files -n", WorkDir, true);
 
 	xr_hash_map<xr_string, bool> NewLfsFiles;
 	if (Result.ExitCode == 0)
@@ -1085,7 +1406,7 @@ void CGitIntegration::UpdateHistory()
 		WorkDir = RepositoryRoot;
 	}
 
-	SExecResult Result = Execute("log -n 50 --date=short --pretty=format:%H%x1f%h%x1f%an%x1f%ad%x1f%s%x1e", WorkDir);
+	SExecResult Result = Execute("log -n 50 --date=short --pretty=format:%H%x1f%h%x1f%an%x1f%ad%x1f%s%x1e", WorkDir, true);
 
 	xr_vector<SGitCommit> NewHistory;
 	if (Result.ExitCode == 0)
@@ -1170,8 +1491,8 @@ void CGitIntegration::UpdateBranchesAndRemotes()
 		}
 	};
 
-	SExecResult RemotesResult = Execute("remote", WorkDir);
-	SExecResult BranchesResult = Execute("branch --format=%(refname:short)", WorkDir);
+	SExecResult RemotesResult = Execute("remote", WorkDir, true);
+	SExecResult BranchesResult = Execute("branch --format=%(refname:short)", WorkDir, true);
 
 	xr_vector<xr_string> NewRemotes;
 	xr_vector<xr_string> NewBranches;
@@ -1220,6 +1541,26 @@ void CGitIntegration::UpdateBranchesAndRemotes()
 	}
 }
 
+bool CGitIntegration::BuildRepositoryPath(const xr_path& Path, xr_string& Out) const
+{
+	// Like BuildRepositoryKey but keeps the original case: git pathspecs are case-sensitive.
+	xr_string Key;
+	if (!BuildRepositoryKey(Path, Key))
+	{
+		return false;
+	}
+
+	xr_string Full = ToUtf8Path(Path);
+	std::replace(Full.begin(), Full.end(), '\\', '/');
+	if (Full.size() < Key.size())
+	{
+		return false;
+	}
+
+	Out = Full.substr(Full.size() - Key.size());
+	return true;
+}
+
 bool CGitIntegration::BuildRepositoryKey(const xr_path& Path, xr_string& Out) const
 {
 	if (!IsRepository)
@@ -1233,7 +1574,7 @@ bool CGitIntegration::BuildRepositoryKey(const xr_path& Path, xr_string& Out) co
 		RootKey = NormalizeKey(RepositoryRoot);
 	}
 
-	xr_string Candidate = NormalizeKey(Path.xstring());
+	xr_string Candidate = NormalizeKey(ToUtf8Path(Path));
 	if (Candidate.size() <= RootKey.size() || Candidate.compare(0, RootKey.size(), RootKey) != 0)
 	{
 		return false;

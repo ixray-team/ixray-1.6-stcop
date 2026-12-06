@@ -11,6 +11,7 @@
 #include "../Editor/Utils/ReferenceReplacer.h"
 #include "../Editor/Utils/GitIntegration.h"
 #include "UIGitWindow.h"
+#include "../Editor/Utils/McpPresence.h"
 
 #include "../../xrEUI/xrUITheme.h"
 #include "../../xrEUI/Windows/Help.h"
@@ -864,6 +865,52 @@ void UIMainMenuForm::Draw()
 				{
 					ImGui::SetTooltip("Git Integration");
 				}
+				ImGui::SameLine();
+			}
+
+			// SDK MCP server indicator
+			McpPresence::Update();
+			if (McpPresence::IsConnected())
+			{
+				ImGui::SetCursorPosY((EContext.UI->GetMenuBarButtonHeight() - ImGui::GetFontSize()) / 2.f - ImGui::GetStyle().FramePadding.y);
+				ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.35f, 0.85f, 0.45f, 1.f));
+				const bool LogClicked = ImGui::Button(ICON_FA_ROBOT "##McpButton");
+				ImGui::PopStyleColor();
+				if (LogClicked)
+				{
+					McpPresence::ToggleLog();
+				}
+				if (ImGui::IsItemHovered())
+				{
+					ImGui::BeginTooltip();
+					ImGui::TextUnformatted("SDK MCP server connected");
+					for (const McpPresence::SServerInfo& Server : McpPresence::Servers())
+					{
+						ImGui::Separator();
+						ImGui::Text("PID: %u", Server.Pid);
+						ImGui::Text("fs.ltx: %s", Server.FsLtx.c_str());
+						ImGui::Text("Macros: %s", Server.Macros.c_str());
+					}
+					ImGui::TextDisabled("Left-click: activity log   Right-click: stop");
+					ImGui::EndTooltip();
+				}
+				if (ImGui::BeginPopupContextItem("##McpContext"))
+				{
+					// Copy the list: Stop erases entries while the menu iterates.
+					const xr_vector<McpPresence::SServerInfo> Servers = McpPresence::Servers();
+					for (const McpPresence::SServerInfo& Server : Servers)
+					{
+						const xr_string Label = "Stop MCP server (PID " + xr_string::ToString(Server.Pid) + ")";
+						if (ImGui::MenuItem(Label.c_str()))
+						{
+							if (!McpPresence::Stop(Server.Pid))
+							{
+								Msg("! Failed to stop SDK MCP server (PID %u)", Server.Pid);
+							}
+						}
+					}
+					ImGui::EndPopup();
+				}
 			}
 		}
 		
@@ -891,6 +938,8 @@ void UIMainMenuForm::Draw()
 
 	ImGui::PopStyleColor();
 	ImGui::PopStyleVar(1);
+
+	McpPresence::DrawLog();
 
 	if (IsChooseFormDraw)
 	{

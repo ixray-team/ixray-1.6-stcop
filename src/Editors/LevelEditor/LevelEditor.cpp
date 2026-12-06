@@ -8,6 +8,7 @@
 #include "Editor/Utils/ContentView.h"
 #include "Editor/Utils/GitIntegration.h"
 #include "Editor/Utils/GitLFSConfig.h"
+#include "Editor/Utils/McpPresence.h"
 #include "Editor/Scene/LEPhysics.h"
 #include "Nodes/UINodesEditorForm.h"
 #include "Nodes/UIMacroView.h"
@@ -36,6 +37,7 @@
 
 #include "IconsFontAwesome7.h"
 
+#include <chrono>
 #include <fstream>
 #include <nlohmann/json.hpp>
 #include <shellapi.h>
@@ -63,14 +65,17 @@ LRESULT CALLBACK SdkMacroWindowProc(HWND Window, UINT Message, WPARAM First, LPA
 		{
 			const auto* Start = static_cast<const char*>(Copy->lpData);
 			auto Request = nlohmann::json::parse(Start, Start + Copy->cbData, nullptr, false);
-			if (!Request.is_array() || Request.size() != 3 ||
-				!Request[0].is_string() || !Request[1].is_string() || !Request[2].is_string())
+			// [fs.ltx, macro, result] or [fs.ltx, macro, result, xrLevelBuilder]; an empty fs.ltx accepts this editor's SDK.
+			if (!Request.is_array() || (Request.size() != 3 && Request.size() != 4) ||
+				!Request[0].is_string() || !Request[1].is_string() || !Request[2].is_string() ||
+				(Request.size() == 4 && !Request[3].is_string()))
 			{
 				return 0;
 			}
 
+			const std::string& Config = Request[0].get_ref<const std::string&>();
 			std::error_code Error;
-			if (!std::filesystem::equivalent(g_EditorSdkConfig, std::filesystem::u8path(Request[0].get_ref<const std::string&>()), Error))
+			if (!Config.empty() && !std::filesystem::equivalent(g_EditorSdkConfig, std::filesystem::u8path(Config), Error))
 			{
 				return 2;
 			}
@@ -85,7 +90,7 @@ LRESULT CALLBACK SdkMacroWindowProc(HWND Window, UINT Message, WPARAM First, LPA
 	return CallWindowProcW(g_EditorWindowProc, Window, Message, First, Second);
 }
 
-int RunMacroBatch(const wchar_t* MacroPath, const wchar_t* ResultPath, bool KeepOpen)
+int RunMacroBatch(const wchar_t* MacroPath, const wchar_t* ResultPath, bool KeepOpen, nlohmann::json* OutResponse = nullptr)
 {
 	std::ofstream Output(std::filesystem::path(ResultPath), std::ios::binary | std::ios::trunc);
 	if (!Output)
@@ -134,6 +139,10 @@ int RunMacroBatch(const wchar_t* MacroPath, const wchar_t* ResultPath, bool Keep
 		Response["log_path"] = LogPath;
 	}
 	xrLogger::FlushLog();
+	if (OutResponse)
+	{
+		*OutResponse = Response;
+	}
 	Output << Response.dump(-1, ' ', true, nlohmann::json::error_handler_t::replace) << '\n';
 	Output.close();
 	return Output ? (Response["success"].get<bool>() ? 0 : 1) : 2;
@@ -506,9 +515,20 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, char* pCmdLin
 			std::error_code Error;
 			if (std::filesystem::is_directory(Result.parent_path(), Error))
 			{
+				// AI stages launch xrLevelBuilder with this editor's SDK configuration.
+				SDL_Environment* Environment = SDL_GetEnvironment();
+				SDL_SetEnvironmentVariable(Environment, "IXRAY_MACRO_FSLTX", SdkMacro::g_EditorSdkConfig.string().c_str(), true);
+				if (Request.size() == 4 && !Request[3].get_ref<const std::string&>().empty())
+				{
+					SDL_SetEnvironmentVariable(Environment, "IXRAY_MACRO_XRAI", Request[3].get_ref<const std::string&>().c_str(), true);
+				}
 				SdkMacro::g_RunningMacro = true;
-				SdkMacro::RunMacroBatch(Macro.c_str(), Result.c_str(), true);
+				nlohmann::json Response;
+				const auto Started = std::chrono::steady_clock::now();
+				SdkMacro::RunMacroBatch(Macro.c_str(), Result.c_str(), true, &Response);
+				const std::chrono::duration<float> Elapsed = std::chrono::steady_clock::now() - Started;
 				SdkMacro::g_RunningMacro = false;
+				McpPresence::RecordRun(Macro.filename().string().c_str(), Response, Elapsed.count());
 				SDL_RaiseWindow(g_AppInfo.Window);
 			}
 		}

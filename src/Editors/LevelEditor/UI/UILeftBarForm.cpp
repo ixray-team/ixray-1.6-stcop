@@ -226,13 +226,14 @@ void UILeftBarForm::Draw()
 			XRay::ImGui::EndExpand();
 		}
 
+#if 0
 		ImGui::SetNextItemOpen(true, ImGuiCond_FirstUseEver);
 		if (XRay::ImGui::BeginExpand("Sculpting"))
 		{
 			DrawGroup("SculptModeTable", SculptTools, u32(std::size(SculptTools)));
 			XRay::ImGui::EndExpand();
 		}
-
+#endif
 	}
 	ImGui::End();
 	ImGui::PopStyleVar(2);
