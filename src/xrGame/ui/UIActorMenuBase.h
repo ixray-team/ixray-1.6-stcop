@@ -385,6 +385,11 @@ public:
 	void						ToPartnerTradeAll			(u32 item_amount);
 	void						ToPartnerTradeBagAll		(u32 item_amount);
 
+	using StackAction = void (CUIActorMenuBase::*)(u32);
+	void						InitDropAmountWnd			();
+	bool						CanOpenDropAmountWnd		() const;
+	void						OpenDropAmountWnd			(CUICellItem* CellItem, const char* TitleId, StackAction Action);
+
 	void						TakeAllFromPartner			(CUIWindow* w, void* d);
 	void						PutAllToPartner				(CUIWindow* w, void* d);
 	void						ProcessPropertiesBoxClicked	(CUIWindow* w, void* d);
