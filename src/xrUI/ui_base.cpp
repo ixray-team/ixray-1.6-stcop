@@ -10,6 +10,16 @@
 
 UI_API ui_core* m_pUI_core = nullptr;
 
+namespace
+{
+	string64 g_XmlVariant = {};
+}
+
+void ui_core::SetXmlVariant(const char* Variant)
+{
+	xr_strcpy(g_XmlVariant, Variant != nullptr ? Variant : "");
+}
+
 UI_API CUICursor& GetUICursor()	
 {
 	return UI().GetUICursor();
@@ -519,7 +529,33 @@ float ui_core::get_current_zy()
 	float res = h / UI_BASE_HEIGHT;
 	return res;
 }
-shared_str	ui_core::get_xml_name(const char* fn)
+shared_str ui_core::get_xml_name(const char* fn)
+{
+	if (g_XmlVariant[0] != 0)
+	{
+		string_path Stem;
+		xr_strcpy(Stem, fn);
+		const char* Extension = strext(fn);
+		if (Extension != nullptr)
+		{
+			*strext(Stem) = 0;
+		}
+
+		string_path VariantName;
+		xr_sprintf(VariantName, "%s_%s%s", Stem, g_XmlVariant, Extension != nullptr ? Extension : "");
+
+		const shared_str Resolved = ResolveXmlName(VariantName);
+		string_path FullPath;
+		if (FS.exist(FullPath, _game_config_, "ui\\", Resolved.c_str()))
+		{
+			return Resolved;
+		}
+	}
+
+	return ResolveXmlName(fn);
+}
+
+shared_str	ui_core::ResolveXmlName(const char* fn)
 {
 	string_path				str;
 	if(!is_widescreen())

@@ -32,6 +32,7 @@ class UI_API ui_core:
 	Fvector2		m_scale_;
 	Fvector2*		m_current_scale;
 	ui_shader m_empty_default;
+	static shared_str ResolveXmlName				(const char* fn);
 public:
 	xr_stack<Frect> m_Scissors;
 
@@ -68,7 +69,8 @@ public:
 	static	float	get_current_kx					();
 	static	float	get_current_zx					();
 	static	float	get_current_zy					();
-	shared_str		get_xml_name					(const char* fn);
+	static shared_str get_xml_name					(const char* fn);
+	static void		SetXmlVariant					(const char* Variant);
 
 	const ui_shader& GetVectorShader(const std::string_view& subpath, float requested_width, float requested_height);
 	const ui_shader& GetVectorShader(const std::string_view& subpath, float requested_width, float requested_height, SVGTintRGBA tint);

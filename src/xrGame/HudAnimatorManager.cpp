@@ -918,15 +918,9 @@ CHudAnimatorManager::CHudAnimatorManager(CActor* actor) : m_actor(actor)
 		}
 	}
 
-	static const bool Use3DPDA = EngineExternal()[EEngineExternalGame::Enable3DPDA];
-
-	if (Use3DPDA && pGameGlobals->line_exist("pda", "pda_animator"))
+	if (CHudPdaAnimator::Is3DMode())
 	{
-		const char* pda_animator = pGameGlobals->r_string("pda", "pda_animator");
-		if (pSettings->section_exist(pda_animator))
-		{
-			m_pda_animator = new CHudPdaAnimator(this, pda_animator);
-		}
+		m_pda_animator = new CHudPdaAnimator(this, CHudPdaAnimator::GetConfiguredSection());
 	}
 }
 
