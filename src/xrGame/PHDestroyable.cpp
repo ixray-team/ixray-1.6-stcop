@@ -2,6 +2,7 @@
 #include "alife_space.h"
 #include "Hit.h"
 #include "PHDestroyable.h"
+#include "PHSkeleton.h"
 #include "PhysicsShellHolder.h"
 #include "xrMessages.h"
 #include "object_factory.h"
@@ -278,6 +279,10 @@ void CPHDestroyable::NotificatePart(CPHDestroyableNotificate *dn)
 	CPhysicsShellHolder* new_holder = dn->PPhysicsShellHolder();
 	CPhysicsShell	*own_shell=own_holder->PPhysicsShell()			;
 	CPhysicsShell	*new_shell=new_holder->PPhysicsShell()			;
+	IKinematics		*own_K =PKinematics(own_holder->Visual());
+	IKinematics		*new_K =PKinematics(new_holder->Visual())	;
+	CInifile		*own_ini  =own_K?own_K->LL_UserData():nullptr				;
+	CInifile		*new_ini  =new_K?new_K->LL_UserData():nullptr				;
 
 	// Destroyed vehicle placeholders (veh_empty) have no physics shell.
 	// Keep them visible instead of transferring physics to a missing shell.
@@ -285,14 +290,24 @@ void CPHDestroyable::NotificatePart(CPHDestroyableNotificate *dn)
 	{
 		new_holder->setVisible(true);
 		new_holder->setEnabled(true);
+
+		// The placeholder still has to expire: without the timer it is never
+		// removed and the save system persists it forever.
+		if (CPHSkeleton* Skeleton = new_holder->PHSkeleton())
+		{
+			if (own_ini && own_ini->section_exist("autoremove_parts"))
+			{
+				Skeleton->SetAutoRemove(1000 * own_ini->read_if_exists<u32>("autoremove_parts", "time", Skeleton->DefaultExitenceTime() / 1000));
+			}
+			if (new_ini && new_ini->section_exist("autoremove"))
+			{
+				Skeleton->SetAutoRemove(1000 * new_ini->read_if_exists<u32>("autoremove", "time", Skeleton->DefaultExitenceTime() / 1000));
+			}
+		}
 		return;
 	}
 
-	IKinematics		*own_K =PKinematics(own_holder->Visual());
-	IKinematics		*new_K =PKinematics(new_holder->Visual())	;
 	VERIFY			(own_K&&new_K&&own_shell&&new_shell)						;
-	CInifile		*own_ini  =own_K->LL_UserData()								;
-	CInifile		*new_ini  =new_K->LL_UserData()								;
 	//////////////////////////////////////////////////////////////////////////////////	
 	Fmatrix			own_transform;
 	own_shell		->GetGlobalTransformDynamic		(&own_transform)			;
