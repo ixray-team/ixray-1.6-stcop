@@ -528,6 +528,36 @@ bool CActor::IsInCar() const
 	return GetCar() != nullptr;
 }
 
+void CActor::UpdateCarActionHint()
+{
+	m_sDefaultObjAction = nullptr;
+
+	CCar* Car = GetCar();
+	if (Car == nullptr || !Car->HasFirstCam())
+		return;
+
+	// The seat switch has priority over the door, exactly as in CCar::Use().
+	if (Car->FindSeatSwitchTarget(Device.vCameraPosition, Device.vCameraDirection) != CCar::InvalidSeat)
+	{
+		m_sDefaultObjAction = Car->SeatSwitchHint();
+		return;
+	}
+
+	// Aiming at an inside-actionable door offers opening or closing it.
+	switch (Car->GetInsideDoorAction(Device.vCameraPosition, Device.vCameraDirection))
+	{
+	case CCar::EDoorAction::Open:
+		m_sDefaultObjAction = m_sCarCharacterUseAction;
+		break;
+	case CCar::EDoorAction::Close:
+		m_sDefaultObjAction = m_sCarDoorCloseAction;
+		break;
+	case CCar::EDoorAction::None:
+	default:
+		break;
+	}
+}
+
 CObject* CActor::GetCarObject() const
 {
 	return GetCar();
@@ -685,6 +715,7 @@ void CActor::Load	(const char* section )
 	m_sCarUse						= "car_use";
 	m_sCarPush						= "car_push";
 	m_sCarCharacterUseAction		= "car_character_use";
+	m_sCarDoorCloseAction			= "car_door_close";
 	m_sInventoryItemUseAction		= "inventory_item_use";
 	m_sInventoryBoxUseAction		= "inventory_box_use";
 	//---------------------------------------------------------------------
@@ -2072,6 +2103,11 @@ void CActor::UpdateCL()
 
 			if (LookingAtOccupiedCar)
 			{
+				// The car the actor is sitting in is not an interaction target.
+				// Clearing the object also keeps the quick-help object identity
+				// stable while the HUD ray intermittently hits the cabin
+				// collision around the player.
+				m_pObjectWeLookingAt = nullptr;
 				m_sDefaultObjAction = nullptr;
 			}
 			else if (IsPlayerPtr != nullptr)
@@ -2148,19 +2184,36 @@ void CActor::UpdateCL()
 						{
 							m_sDefaultObjAction = m_sCarUse;
 						}
-						else if (pCar->IsDoorInSight(Device.vCameraPosition, Device.vCameraDirection))
-						{
-							m_sDefaultObjAction = m_pVehicleWeLookingAt->m_sUseAction == nullptr ? m_sCarCharacterUseAction : m_pVehicleWeLookingAt->m_sUseAction;
-						}
-						else if (RQ.range <= CarPushDistance && !pCar->getDestroy() && pCar->PPhysicsShell() != nullptr && pCar->PPhysicsShell()->isActive())
-						{
-							// The body has no door action: offer the sprint+use
-							// push that ActorInput uses for cars.
-							m_sDefaultObjAction = m_sCarPush;
-						}
 						else
 						{
-							m_sDefaultObjAction = nullptr;
+							CCar::EDoorAction DoorAction = CCar::EDoorAction::None;
+							if (pCar->GetOutsideDoorAction(Device.vCameraPosition, Device.vCameraDirection, DoorAction))
+							{
+								if (DoorAction == CCar::EDoorAction::Close)
+								{
+									// The door is already open: the same use key closes it.
+									m_sDefaultObjAction = m_sCarDoorCloseAction;
+								}
+								else if (DoorAction == CCar::EDoorAction::Open)
+								{
+									m_sDefaultObjAction = m_pVehicleWeLookingAt->m_sUseAction == nullptr ? m_sCarCharacterUseAction : m_pVehicleWeLookingAt->m_sUseAction;
+								}
+								else
+								{
+									// A normal door that cannot be toggled right now.
+									m_sDefaultObjAction = nullptr;
+								}
+							}
+							else if (RQ.range <= CarPushDistance && !pCar->getDestroy() && pCar->PPhysicsShell() != nullptr && pCar->PPhysicsShell()->isActive())
+							{
+								// The body has no door action: offer the sprint+use
+								// push that ActorInput uses for cars.
+								m_sDefaultObjAction = m_sCarPush;
+							}
+							else
+							{
+								m_sDefaultObjAction = nullptr;
+							}
 						}
 					}
 					else
@@ -2192,6 +2245,13 @@ void CActor::UpdateCL()
 		m_pInvBoxWeLookingAt	= nullptr;
 	}
 	
+	// The seat-switch and cabin-door quick help complement the object action.
+	// Both are only useful from a seat in the first-person view.
+	if (m_sDefaultObjAction.size() == 0 && IsInCar())
+	{
+		UpdateCarActionHint();
+	}
+
 	Check_for_AutoPickUp();
 
 	cam_Update(Device.fTimeDelta, current_fov);
@@ -2926,7 +2986,12 @@ void CActor::shedule_Update	(u32 DT)
 
 	if(m_holder || !getEnabled() || !Ready())
 	{
-		m_sDefaultObjAction				= nullptr;
+		// The cabin quick help is produced on the frame thread in UpdateCL.
+		// The scheduler runs on the game thread, so rewriting the action string
+		// here would race with the HUD read in the render pass and made the
+		// door hint flicker. While seated, keep the value from UpdateCL.
+		if (!(m_holder && m_holder->cast_car() && getEnabled() && Ready()))
+			m_sDefaultObjAction				= nullptr;
 		inherited::shedule_Update		(DT);
 
 		// While the actor is inside a vehicle normal movement updates are skipped,

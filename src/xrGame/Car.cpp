@@ -102,6 +102,8 @@ namespace
 	// keeps saves made before this tail, and the script binder data that
 	// follows the car state, from being mistaken for camera fields.
 	constexpr u32 CarCameraStateMagic = 0x43414D53; // "CAMS"
+	// Prefix for the optional occupied-seat tail that follows the camera tail.
+	constexpr u32 CarSeatStateMagic = 0x43415354; // "CAST"
 
 	// A small opposite roll does not need the start-assist brake; the engine
 	// can pull through it. 0.5 km/h in m/s.
@@ -541,6 +543,11 @@ void CCar::save(NET_Packet& output_packet)
 	output_packet.w_u32(CarCameraStateMagic);
 	output_packet.w_u8(CameraView);
 	output_packet.w_u8(ActiveTurret);
+
+	// The occupied seat is another optional tail. 0 means the driver seat,
+	// 1..N are passenger seats; a parked car always writes the driver seat.
+	output_packet.w_u32(CarSeatStateMagic);
+	output_packet.w_u8(u8(m_current_seat + 1));
 }
 
 void CCar::load(IReader& input_packet)
@@ -599,6 +606,21 @@ void CCar::load(IReader& input_packet)
 	{
 		// Leave the stream at the script binder data.
 		input_packet.seek(CameraStart);
+	}
+
+	// The occupied seat follows the camera tail. Validate it in attach_Actor:
+	// the passenger seat list is parsed from the model user data and may not
+	// be available yet. An old save simply keeps the driver seat.
+	const intptr_t SeatStart = input_packet.tell();
+	if (HasRuntimeState && input_packet.elapsed() >= intptr_t(sizeof(u32) + sizeof(u8)) &&
+		input_packet.r_u32() == CarSeatStateMagic)
+	{
+		const u8 SavedSeat = input_packet.r_u8();
+		m_pending_seat = s16(SavedSeat) - 1;
+	}
+	else
+	{
+		input_packet.seek(SeatStart);
 	}
 }
 
@@ -668,6 +690,17 @@ void CCar::Serialize(ISaveObject& Object)
 				m_saved_explosion_pending = Pending != 0;
 				m_saved_explosion_time = Remaining;
 				m_has_saved_explosion_state = true;
+			}
+		}
+
+		BEGIN_CHUNK(Object, "CCar::seat_state")
+		{
+			u8 Seat = u8(m_current_seat + 1);
+			Object << Seat;
+
+			if (!Object.IsSave())
+			{
+				m_pending_seat = s16(Seat) - 1;
 			}
 		}
 	}
@@ -2205,7 +2238,7 @@ void CCar::DestroyDriverHands()
 void CCar::UpdateDriverHands()
 {
 	CActor* Driver = OwnerActor();
-	if (Driver == nullptr || !Driver->IsMyCamera() || !HUDView() || IsGunnerActive())
+	if (Driver == nullptr || !IsDriverSeat() || !Driver->IsMyCamera() || !HUDView() || IsGunnerActive())
 	{
 		DriverHands.Hide();
 		return;
@@ -2236,7 +2269,7 @@ void CCar::UpdateDriverHands()
 
 void CCar::RenderDriverHands()
 {
-	if (OwnerActor() == nullptr || !OwnerActor()->IsMyCamera() || !HUDView() || IsGunnerActive())
+	if (OwnerActor() == nullptr || !IsDriverSeat() || !OwnerActor()->IsMyCamera() || !HUDView() || IsGunnerActive())
 		return;
 
 	DriverHands.Render();
@@ -2336,9 +2369,9 @@ void CCar::UpdateGunnerState()
 	m_gunner_turret = NewGunner;
 
 	// The model followed the turret while it was a gunner. Put it back on the
-	// driver seat as soon as the turret is released.
+	// seat the player used before the turret.
 	if (LeftTurret && Driver != nullptr)
-		Driver->XFORM().mul_43(XFORM(), m_sits_transforms);
+		Driver->XFORM().mul_43(XFORM(), CurrentSeatTransform());
 
 	// The steering state belongs to the seat. A turret starts from a neutral
 	// state so a stale turn cycle cannot replace the gunner pose.
@@ -3091,7 +3124,7 @@ void CCar::DrawCarInfo()
 		// pull the gunner back to the driver seat whenever the car updates
 		// last, so the seat owns the body only outside the gunner state.
 		if (!IsGunnerActive())
-			Owner()->XFORM().mul_43	(XFORM(),m_sits_transforms);
+			Owner()->XFORM().mul_43	(XFORM(),CurrentSeatTransform());
 
 		if(CurrentGameUI())//car panel ui
 		{	
@@ -3917,6 +3950,11 @@ void CCar::detach_Actor()
 	m_gunner_turret = nullptr;
 	m_pending_turret_index = u16(-1);
 
+	// A new attachment always starts from the driver seat unless the entry
+	// selection or a save explicitly asked for a passenger seat.
+	m_current_seat = DriverSeat;
+	m_pending_seat = DriverSeat;
+
 	ApplyDriverModelVisibility(false);
 	DestroyDriverHands();
 	ResetCabinSound();
@@ -3964,7 +4002,17 @@ bool CCar::attach_Actor(CGameObject* actor)
 	// is hidden above and the saved camera decides how it is restored.
 	m_driver_visibility_pending = false;
 	m_driver_visibility_first_person_applied = false;
-	actor->XFORM().mul_43	(XFORM(),m_sits_transforms);
+
+	// The seat is selected on entry (or restored from a save) and may point to
+	// a passenger seat. The passenger list can be empty, so validate here
+	// instead of at the call site.
+	s16 Seat = m_pending_seat;
+	if (Seat != DriverSeat && (Seat < 0 || Seat >= s16(m_passenger_seats.size())))
+		Seat = DriverSeat;
+	m_current_seat = Seat;
+	m_pending_seat = DriverSeat;
+
+	actor->XFORM().mul_43	(XFORM(), CurrentSeatTransform());
 	OnCameraChange(saved_camera);
 	m_pending_camera_view = false;
 	PPhysicsShell()->Enable();
@@ -3973,7 +4021,12 @@ bool CCar::attach_Actor(CGameObject* actor)
 	ReleaseBreaks();
 	StopBreaking();
 	OwnerActor()->SetWeaponHideState(INV_STATE_BLOCK_ALL, true);
-	LoadDriverHands();
+
+	if (IsDriverSeat())
+		LoadDriverHands();
+	else
+		DestroyDriverHands();
+
 	return true;
 }
 
@@ -3991,7 +4044,7 @@ void CCar::TeleportCarAndDriver(const Fvector& position)
 	// the actor alone does not work: the car copies Owner()->XFORM() from its
 	// seat transform every frame.
 	Fvector SeatPosition;
-	XFORM().transform_tiny(SeatPosition, m_sits_transforms.c);
+	XFORM().transform_tiny(SeatPosition, CurrentSeatTransform().c);
 
 	Fvector Delta;
 	Delta.sub(position, SeatPosition);
@@ -4014,7 +4067,7 @@ void CCar::TeleportCarAndDriver(const Fvector& position)
 	XFORM().set(CarWorld);
 	spatial_move();
 
-	OwnerActor()->XFORM().mul_43(XFORM(), m_sits_transforms);
+	OwnerActor()->XFORM().mul_43(XFORM(), CurrentSeatTransform());
 
 	if (characters_scraper_shell != nullptr)
 	{
@@ -4130,6 +4183,7 @@ void CCar::ParseDefinitions()
 	if (ini)
 	{
 		LoadExplosionAndDriverDefinitions(ini, pKinematics);
+		LoadPassengerDefinitions(ini, pKinematics);
 		LoadHandlingAndCameraDefinitions(ini);
 		LoadEngineDefinitions(ini);
 		LoadSoundDefinitions(ini);
@@ -4218,6 +4272,226 @@ void CCar::LoadExplosionAndDriverDefinitions(CInifile* ini, IKinematics* pKinema
 	m_camera_inertion_k = ini->read_if_exists<float>("car_definition", "camera_inertion_k", m_camera_inertion_k);
 	m_camera_angle_factor = ini->read_if_exists<float>("car_definition", "camera_angle_factor", m_camera_angle_factor);
 	clamp(m_camera_angle_factor, 0.1f, 2.f);
+}
+
+void CCar::LoadPassengerDefinitions(CInifile* ini, IKinematics* pKinematics)
+{
+	m_passenger_seats.clear();
+
+	if (ini == nullptr || pKinematics == nullptr || !ini->section_exist("car_definition"))
+		return;
+
+	const CInifile::Sect& Section = ini->r_section("car_definition");
+	xr_map<u32, SPassengerSeat> Seats;
+
+	constexpr LPCSTR PlacePrefix = "passenger_place_";
+	constexpr size_t PlacePrefixLength = 16;
+
+	for (const CInifile::Item& Item : Section.Data)
+	{
+		LPCSTR Key = Item.first.c_str();
+		if (Key == nullptr || _strnicmp(Key, PlacePrefix, PlacePrefixLength) != 0)
+			continue;
+
+		LPCSTR Suffix = Key + PlacePrefixLength;
+		if (Suffix[0] == 0)
+			continue;
+
+		// Numbers may have gaps; anything after the prefix has to be a number.
+		bool Numeric = true;
+		for (LPCSTR Character = Suffix; *Character != 0; ++Character)
+		{
+			if (*Character < '0' || *Character > '9')
+			{
+				Numeric = false;
+				break;
+			}
+		}
+		if (!Numeric)
+			continue;
+
+		const u32 Number = u32(atoi(Suffix));
+		if (Number == 0)
+		{
+			// The driver is the implicit seat zero; passenger keys are 1-based.
+			Msg("! [%s] '%s': passenger seat numbers start at 1, ignored", cNameSect_str(), Key);
+			continue;
+		}
+
+		if (Seats.size() >= MaxPassengerSeats)
+		{
+			Msg("! [%s] passenger seat limit is %u, '%s' ignored", cNameSect_str(), u32(MaxPassengerSeats), Key);
+			continue;
+		}
+
+		const char* BoneName = Item.second.c_str();
+		const u16 Bone = pKinematics->LL_BoneID(BoneName);
+		if (Bone == BI_NONE)
+		{
+			Msg("! [%s] passenger seat '%s': bone '%s' not found", cNameSect_str(), Key, BoneName);
+			continue;
+		}
+
+		SPassengerSeat& Seat = Seats[Number];
+		Seat.BoneId = Bone;
+		Seat.SeatTransform.set(pKinematics->LL_GetTransform(Bone));
+
+		string64 LineName;
+		xr_sprintf(LineName, "passenger_position_%u", Number);
+		const Fvector Position = ini->read_if_exists<Fvector3>("car_definition", LineName, Fvector().set(0.f, 0.f, 0.f));
+		xr_sprintf(LineName, "passenger_direction_%u", Number);
+		const Fvector Direction = ini->read_if_exists<Fvector3>("car_definition", LineName, Fvector().set(0.f, 0.f, 0.f));
+
+		Fmatrix SeatTune;
+		SeatTune.setXYZ(deg2rad(Direction.x), deg2rad(Direction.y), deg2rad(Direction.z));
+		SeatTune.c.set(Position);
+		Seat.SeatTransform.mulB_43(SeatTune);
+
+		xr_sprintf(LineName, "camera_pos_firsteye_passenger_%u", Number);
+		if (ini->line_exist("car_definition", LineName))
+			Seat.CameraPosition = ini->r_fvector3("car_definition", LineName);
+		else
+		{
+			Seat.CameraPosition = m_camera_position[EctFirstCam];
+			Msg("~ [%s] '%s' is missing, using camera_pos_firsteye", cNameSect_str(), LineName);
+		}
+	}
+
+	// Keep the configured seat order, so a saved seat index stays valid when
+	// the numbers have gaps.
+	m_passenger_seats.reserve(Seats.size());
+	for (const auto& Entry : Seats)
+		m_passenger_seats.push_back(Entry.second);
+}
+
+const Fmatrix& CCar::CurrentSeatTransform() const
+{
+	if (m_current_seat >= 0 && m_current_seat < s16(m_passenger_seats.size()))
+		return m_passenger_seats[size_t(m_current_seat)].SeatTransform;
+
+	return m_sits_transforms;
+}
+
+const Fvector& CCar::CurrentFirstPersonCameraPosition() const
+{
+	if (m_current_seat >= 0 && m_current_seat < s16(m_passenger_seats.size()))
+		return m_passenger_seats[size_t(m_current_seat)].CameraPosition;
+
+	return m_camera_position[EctFirstCam];
+}
+
+s16 CCar::SelectEntrySeat(const Fvector& enter_pos)
+{
+	// The saved camera view belongs to the car, not to the player: a car left
+	// in a third-person view always puts the next driver behind the wheel,
+	// while a first-person car picks the seat nearest to the entry point.
+	// attach_Actor restores saved_camera, so use it here as well.
+	if (saved_camera != EctFirstCam || m_passenger_seats.empty())
+		return DriverSeat;
+
+	Fvector SeatPosition;
+	XFORM().transform_tiny(SeatPosition, m_sits_transforms.c);
+	float BestDistance = SeatPosition.distance_to(enter_pos);
+	s16 BestSeat = DriverSeat;
+
+	for (size_t Index = 0; Index < m_passenger_seats.size(); ++Index)
+	{
+		XFORM().transform_tiny(SeatPosition, m_passenger_seats[Index].SeatTransform.c);
+		const float Distance = SeatPosition.distance_to(enter_pos);
+		if (Distance < BestDistance)
+		{
+			BestDistance = Distance;
+			BestSeat = s16(Index);
+		}
+	}
+
+	return BestSeat;
+}
+
+s16 CCar::FindSeatSwitchTarget(const Fvector& look_pos, const Fvector& look_dir)
+{
+	if (active_camera == nullptr || active_camera->tag != EctFirstCam)
+		return InvalidSeat;
+
+	if (!HasPassengerSeats() || IsGunnerActive())
+		return InvalidSeat;
+
+	Fvector LookDir = look_dir;
+	if (!safe_normalize(LookDir))
+		return InvalidSeat;
+
+	const float MinDot = cosf(SeatSwitchMaxAngle);
+	s16 BestSeat = InvalidSeat;
+	float BestDot = MinDot;
+	float BestDistance = SeatSwitchMaxDistance;
+
+	auto Consider = [&](s16 Seat, const Fvector& LocalPosition)
+	{
+		if (Seat == m_current_seat)
+			return;
+
+		Fvector SeatPosition;
+		XFORM().transform_tiny(SeatPosition, LocalPosition);
+
+		Fvector ToSeat;
+		ToSeat.sub(SeatPosition, look_pos);
+		const float Distance = ToSeat.magnitude();
+		if (Distance <= EPS || Distance > SeatSwitchMaxDistance)
+			return;
+
+		const float Dot = ToSeat.dotproduct(LookDir) / Distance;
+		if (Dot < MinDot)
+			return;
+
+		if (BestSeat == InvalidSeat || Dot > BestDot + EPS ||
+			(fsimilar(Dot, BestDot, 0.001f) && Distance < BestDistance))
+		{
+			BestSeat = Seat;
+			BestDot = Dot;
+			BestDistance = Distance;
+		}
+	};
+
+	Consider(DriverSeat, m_sits_transforms.c);
+	for (size_t Index = 0; Index < m_passenger_seats.size(); ++Index)
+		Consider(s16(Index), m_passenger_seats[Index].SeatTransform.c);
+
+	return BestSeat;
+}
+
+bool CCar::SwitchSeat(s16 seat)
+{
+	CActor* Driver = OwnerActor();
+	if (Driver == nullptr || IsGunnerActive())
+		return false;
+
+	if (seat == m_current_seat)
+		return false;
+
+	if (seat != DriverSeat && (seat < 0 || seat >= s16(m_passenger_seats.size())))
+		return false;
+
+	ReleaseInput();
+
+	m_current_seat = seat;
+	m_steer_anim_state = 0;
+	m_driver_first_person_escape_rotation = 0.f;
+	Driver->SetVehicleVisualRotation(0.f);
+	Driver->XFORM().mul_43(XFORM(), CurrentSeatTransform());
+
+	if (seat == DriverSeat)
+	{
+		Driver->ReapplyVehicleVisual();
+		LoadDriverHands();
+	}
+	else
+	{
+		Driver->PlayPassengerVehicleIdle(false);
+		DestroyDriverHands();
+	}
+
+	ApplyDriverModelVisibilityNow(HasFirstCam());
+	return true;
 }
 
 void CCar::LoadHandlingAndCameraDefinitions(CInifile* ini)
@@ -5868,7 +6142,13 @@ bool CCar::Use(const Fvector& pos,const Fvector& dir,const Fvector& foot_pos)
 				for (auto I = RQR.results.begin(); I != RQR.results.end(); ++I)
 				{
 					if(I->range <= 1.5f)
+					{
+						Fvector EnterPoint;
+						EnterPoint.add(pos, foot_pos);
+						EnterPoint.mul(0.5f);
+						m_pending_seat = SelectEntrySeat(EnterPoint);
 						return true;
+					}
 				}
 			}
 		}
@@ -5886,6 +6166,11 @@ bool CCar::Use(const Fvector& pos,const Fvector& dir,const Fvector& foot_pos)
 		}
 		if(Enter(pos,dir,foot_pos))
 		{
+			Fvector EnterPoint;
+			EnterPoint.add(pos, foot_pos);
+			EnterPoint.mul(0.5f);
+			m_pending_seat = SelectEntrySeat(EnterPoint);
+
 			if(active_camera->tag != EctFirstCam)
 			{
 				if(SDoor* LastDoor = GNearestDoor(this, m_doors))
@@ -5899,6 +6184,18 @@ bool CCar::Use(const Fvector& pos,const Fvector& dir,const Fvector& foot_pos)
 	}
 	else
 	{
+		// A seat in the view cone is switched before any door is used. This is
+		// first-person only, so a third-person player still uses the doors.
+		if (HasPassengerSeats() && HasFirstCam())
+		{
+			const s16 TargetSeat = FindSeatSwitchTarget(pos, dir);
+			if (TargetSeat != InvalidSeat)
+			{
+				SwitchSeat(TargetSeat);
+				return false;
+			}
+		}
+
 		if (m_doors.empty())
 		{
 			Fvector P;
@@ -6778,7 +7075,7 @@ void CCar::StabilizeWheelAxes()
 void CCar::UpdateSteerAnimation()
 {
 	CActor* Driver = OwnerActor();
-	if (Driver == nullptr)
+	if (Driver == nullptr || !IsDriverSeat())
 		return;
 
 	// Use the effective steering state, not the raw key events: this keeps the
