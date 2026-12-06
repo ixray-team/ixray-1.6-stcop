@@ -1,5 +1,7 @@
 # AGENTS.md
 
+Build, run tests, or launch the game or Autotest only when the user explicitly requests that action.
+
 C++23 X-Ray 1.6 fork. Engine internals: [docs/engine](docs/engine/README.md). Style: [docs/engine/style.md](docs/engine/style.md), [doc/code-style-cpp.md](doc/code-style-cpp.md). Modder wiki: `docs/docs`.
 
 `xrEngine.exe` is `src/xrPlay`. `xrEngineCore.dll` is `src/xrEngine`. Startup project: `xrEngine`.
