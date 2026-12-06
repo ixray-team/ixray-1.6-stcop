@@ -29,6 +29,34 @@ driver_position  = 10,10,10 ; Position
 driver_direction = 1,0,1    ; Camera direction
 ```
 
+## Passenger Seats
+Seats are configured in `car_definition` of the same model as the driver seat. The keys share one number; numbers may have gaps.
+
+```ini
+passenger_place_1        = seat_right
+passenger_position_1     = 0, 0, 0
+passenger_direction_1    = 0, 0, 0
+camera_pos_firsteye_passenger_1 = 0.35, 1.39, 0.255
+
+passenger_place_2        = seat_back_left
+passenger_position_2     = 0, 0, 0
+passenger_direction_2    = 0, 0, 0
+camera_pos_firsteye_passenger_2 = 0.0, 1.39, 0.2
+```
+
+* `passenger_place_N` — bone name, same as `driver_place`. N starts at 1; numbers may have gaps.
+* `passenger_position_N` / `passenger_direction_N` — offset and rotation in degrees relative to the bone, same as the driver.
+* `camera_pos_firsteye_passenger_N` — first-person camera position in car local space, same as `camera_pos_firsteye`. If the key is missing, `camera_pos_firsteye` is used.
+* Up to six passenger seats are supported. A missing bone skips only that seat and logs a warning; without `passenger_place_*` keys the car behaves as before.
+
+Entry: if the car was left in first person, the player takes the seat nearest to the entry point; if it was left in third person, always the driver seat. While seated, the player can change seats: in first person look at another seat bone (within 25° and up to 4 m) and press the use key. The hint is rendered from the `car_seat_switch` string; looking at a door near a seat gives the seat priority. The seat check works on bone direction and does not test interior geometry occlusion. In first person the door hint appears when aiming at a door the seated player can act on: a closed door with a free group shows `car_character_use` (“Open door”), an open or opening one shows `car_door_close` (“Close door”). `non_enterable` doors, the trunk, recursive chains and broken doors are not highlighted. Outside, the hint also follows the door state: a closed door shows “Open door”, an open or opening one shows “Close door”; for a recursive chain the state is taken from the whole chain.
+
+A passenger cannot drive the car: engine, transmission, throttle, brake, steering, nitro, horn and lights are unavailable. Cameras, night vision and the turret still work. The player returns to their own seat after leaving the turret.
+
+Passenger animation: legs come from the car's driver set, torso and head from the regular actor idle. The old single full-body idle set is used as is. Visibility: `hide_driver_first_person` hides the whole model; with `hide_driver_head_arms_first_person` a passenger hides only the head and keeps the arms visible.
+
+The occupied seat is saved; old saves open on the driver seat. Multiplayer seat synchronization is not implemented yet.
+
 ## Dashboard
 The car supports a dashboard. To do this, you need to create a `dashboard` section in the car model configuration
 
