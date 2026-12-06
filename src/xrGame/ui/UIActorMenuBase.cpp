@@ -112,6 +112,7 @@ CUIActorMenuBase::~CUIActorMenuBase()
 	xr_delete(m_ui_aux_selector);
 	xr_delete(m_message_box_yes_no);
 	xr_delete(m_message_box_ok);
+	xr_delete(m_pItemDropAmountWnd);
 
 	ClearAllLists();
 
@@ -296,6 +297,8 @@ void CUIActorMenuBase::InitBase(CUIXml& uiXml)
 		}
 	}
 	uiXml.SetLocalRoot					(stored_root);
+
+	InitDropAmountWnd();
 }
 
 CUICellItem* CUIActorMenuBase::CurrentItem()
@@ -2168,11 +2171,56 @@ void CUIActorMenuBase::ReloadGamepadLegend()
 	}
 	if (m_pItemDropAmountWnd)
 	{
-		if (CUIGamepadLegend* l = m_pItemDropAmountWnd->_gamepadLegend)
+		if (CUIGamepadLegend* l = m_pItemDropAmountWnd->GetGamepadLegend())
 		{
 			l->ReloadLegend();
 		}
 	}
+}
+
+void CUIActorMenuBase::InitDropAmountWnd()
+{
+	if (m_pItemDropAmountWnd != nullptr)
+	{
+		return;
+	}
+
+	CUIXml DropAmountXml;
+	if (!DropAmountXml.Load(CONFIG_PATH, UI_PATH, "custom_drop_amount.xml"))
+	{
+		return;
+	}
+
+	m_pItemDropAmountWnd = new CUIItemDropAmountWnd();
+	m_pItemDropAmountWnd->InitDropAmount(DropAmountXml);
+}
+
+bool CUIActorMenuBase::CanOpenDropAmountWnd() const
+{
+	return m_pItemDropAmountWnd != nullptr && m_pItemDropAmountWnd->HasInitializedLayout();
+}
+
+void CUIActorMenuBase::OpenDropAmountWnd(CUICellItem* CellItem, const char* TitleId, StackAction Action)
+{
+	if (!CanOpenDropAmountWnd() || CellItem == nullptr || CellItem->m_pData == nullptr || Action == nullptr)
+	{
+		return;
+	}
+
+	const u16 ItemId = static_cast<PIItem>(CellItem->m_pData)->object_id();
+	const u32 TotalCount = CellItem->ChildsCount() + 1;
+
+	m_pItemDropAmountWnd->Open(CellItem, TitleId, this, [this, Action, ItemId, TotalCount](u32 Amount)
+	{
+		CUICellItem* Current = CurrentItem();
+		PIItem CurrentInvItem = CurrentIItem();
+		if (Current == nullptr || CurrentInvItem == nullptr || CurrentInvItem->object_id() != ItemId || Current->ChildsCount() + 1 != TotalCount)
+		{
+			return;
+		}
+
+		(this->*Action)(Amount);
+	});
 }
 
 CUITabControl* CUIActorMenuBase::GetSortTabControl(ESortTabsLayoutSlot slot) const

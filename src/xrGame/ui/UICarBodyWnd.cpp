@@ -149,13 +149,6 @@ void CUICarBodyWnd::Init()
 		xml_init.Init3tButton(uiXml, "put_all_btn", 0, m_pUIPutAll);
 	}
 	
-	CUIXml uiDropAmountXml;
-	if (uiDropAmountXml.Load(CONFIG_PATH, UI_PATH, "custom_drop_amount.xml"))
-	{
-		m_pItemDropAmountWnd = new CUIItemDropAmountWnd();
-		m_pItemDropAmountWnd->SetAutoDelete(true);
-		m_pItemDropAmountWnd->InitDropAmount(uiDropAmountXml);
-	}
 	
 	m_gamepad_legend = UIHelper::CreateGamepadLegend(uiXml, "gamepad_legend", this, false);
 
