@@ -42,6 +42,7 @@ public:
 
 
 private:
+	static bool CanShootWeapon(CPhysicsShellHolder* Candidate);
 	static bool HasClearThrowPath(CPhysicsShellHolder& Item, const CEntityAlive& Enemy, const Fvector& Target);
 
 	// Поиск объектов для телекинеза

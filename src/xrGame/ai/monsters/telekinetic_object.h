@@ -162,6 +162,7 @@ struct STelekineticWeaponObject : STelekineticObject
 	s8 backup_weapon_fire_mode = s8(-1);
 
 	STelekineticWeaponObject(const STelekineticWeaponParams& weapon_params, const STelekineticObjectParams& tele_params);
+	static bool CanUseWeapon(const CWeaponMagazined& Weapon);
 
 	void setup_local_weapon_things();
 	void restore_global_weapon_things();

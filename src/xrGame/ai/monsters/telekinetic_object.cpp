@@ -679,14 +679,16 @@ void STelekineticWeaponObject::debug_draw()
 }
 #endif
 
+bool STelekineticWeaponObject::CanUseWeapon(const CWeaponMagazined& Weapon)
+{
+	const bool GrenadeMode = Weapon.IsGrenadeMode();
+	const int ChamberAmmo = GrenadeMode ? 0 : Weapon.GetAmmoChamberElapsed();
+	return !Weapon.IsMisfire() && Weapon.GetCurrentElapsed(GrenadeMode) + ChamberAmmo > 0;
+}
+
 void STelekineticWeaponObject::update_auto_aim(float ph_step)
 {
-	if (weapon->GetAmmoElapsed() <= 0)
-	{
-		return;
-	}
-
-	if (weapon->IsMisfire())
+	if (!CanUseWeapon(*weapon))
 	{
 		return;
 	}
@@ -781,12 +783,7 @@ bool STelekineticWeaponObject::can_shoot()
 		return false;
 	}
 
-	if (weapon == nullptr)
-	{
-		return false;
-	}
-
-	if (weapon->GetAmmoElapsed() + weapon->GetAmmoChamberElapsed() <= 0)
+	if (!weapon || !CanUseWeapon(*weapon))
 	{
 		return false;
 	}
@@ -931,10 +928,7 @@ void STelekineticWeaponObject::perform_keep_object(float ph_step)
 
 bool STelekineticWeaponObject::can_be_thrown()
 {
-	u32 current_elapsed = weapon->GetCurrentElapsed(weapon->IsGrenadeMode());
-	u32 current_chamber = weapon->GetAmmoChamberElapsed();
-
-	return current_elapsed + current_chamber <= 0 || weapon->IsMisfire();
+	return !CanUseWeapon(*weapon);
 }
 
 void STelekineticWeaponObject::release()

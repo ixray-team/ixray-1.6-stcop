@@ -2,8 +2,16 @@
 
 #include "Grenade.h"
 #include "Shell.h"
+#include "WeaponMagazined.h"
 #include "../../../Level.h"
 #include "../../../inventory_item.h"
+
+template <typename Object>
+bool CStateBurerAttackTele<Object>::CanShootWeapon(CPhysicsShellHolder* Candidate)
+{
+	const CWeaponMagazined* Weapon = Candidate->cast_weapon_magazined();
+	return Weapon && STelekineticWeaponObject::CanUseWeapon(*Weapon);
+}
 
 template <typename Object>
 bool CStateBurerAttackTele<Object>::HasClearThrowPath(CPhysicsShellHolder& Item, const CEntityAlive& Enemy, const Fvector& Target)
@@ -476,6 +484,11 @@ void CStateBurerAttackTele<Object>::SelectObjects()
 	std::sort(
 		tele_objects.begin(), tele_objects.end(), best_object_predicate2(this->object->Position(), this->object->EnemyMan.get_enemy()->Position())
 	);
+	const bool CanUseWeapons = this->object->shooting_from_weapon_enable && this->object->max_pickuped_weapons > 0;
+	if (CanUseWeapons)
+	{
+		std::stable_partition(tele_objects.begin(), tele_objects.end(), CanShootWeapon);
+	}
 
 	size_t selected_count = 0;
 	for (CPhysicsShellHolder* object : tele_objects)
@@ -497,6 +510,7 @@ void CStateBurerAttackTele<Object>::SelectObjects()
 			height *= 0.7f;
 		}
 
+		const bool UseWeapon = CanUseWeapons && CanShootWeapon(object);
 		STelekineticObject* tele_obj = nullptr;
 		
 		STelekineticObjectParams tele_object_params
@@ -513,14 +527,14 @@ void CStateBurerAttackTele<Object>::SelectObjects()
 			.master_difficulty_object_hit_factor = this->object->master_difficulty_object_hit_factor,
 		};
 		
-		if (object->cast_weapon_magazined() && this->object->shooting_from_weapon_enable)
+		if (UseWeapon)
 		{
 			size_t weapons_count = std::count_if(this->object->CTelekinesis::get_tele_objects().begin(), this->object->CTelekinesis::get_tele_objects().end(), [](STelekineticObject* tele_object)
 												 { return tele_object->cast_telekinetic_weapon_object(); });
 
 			if (weapons_count >= this->object->max_pickuped_weapons)
 			{
-				return;
+				continue;
 			}
 
 			STelekineticWeaponParams weapon_params
@@ -554,7 +568,7 @@ void CStateBurerAttackTele<Object>::SelectObjects()
 		if (!tele_obj->can_be_picked_up())
 		{
 			xr_delete(tele_obj);
-			return;
+			continue;
 		}
 
 		this->object->CTelekinesis::append_tobject(tele_obj);
