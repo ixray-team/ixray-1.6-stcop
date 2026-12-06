@@ -19,6 +19,8 @@
 #include "../../../Actor.h"
 #include "../../../actor_memory.h"
 #include "../../../visual_memory_manager.h"
+#include "../../../memory_manager.h"
+#include "../../../../Include/xrRender/Kinematics.h"
 #include "ActorEffector.h"
 #include "Weapon.h"
 #include "../../../ActorCondition.h"
@@ -161,6 +163,68 @@ void CPoltergeist::remove_pp_effector()
 		CActorAuraPostEffectsBalancer::UnregisterEffect(EAuraPostEffectType::Psi, ID(), m_detection_pp_effector_name);
 }
 
+bool CPoltergeist::HasClearActorPath(const CActor& Player)
+{
+	const u32 Now = Device.dwTimeGlobal;
+	if (Now < NextActorPathCheck)
+	{
+		return ActorPathClear;
+	}
+
+	NextActorPathCheck = Now + 100;
+	const Fvector Origin = Center();
+	Fvector Target;
+	Player.Center(Target);
+	Fvector Direction;
+	const float Distance = Direction.sub(Target, Origin).magnitude();
+	if (Distance <= EPS_S)
+	{
+		ActorPathClear = true;
+		return true;
+	}
+
+	struct SActorPath
+	{
+		const CActor& Player;
+		CVisualMemoryManager& Vision;
+		float Threshold;
+		float Transparency = 1.f;
+	};
+	auto& Vision = memory().visual();
+	SActorPath Path{Player, Vision, Vision.transparency_threshold()};
+
+	Direction.div(Distance);
+	const auto Targets = static_cast<collide::rq_target>(collide::rqtBoth | collide::rqtObstacle);
+	const collide::ray_defs Ray(Origin, Direction, Distance, 0, Targets);
+	collide::rq_results Hits;
+	Level().ObjectSpace.RayQuery(Hits, Ray,
+		[](collide::rq_result& Hit, void* Data)
+		{
+			auto& Path = *static_cast<SActorPath*>(Data);
+			if (Hit.O)
+			{
+				const IKinematics* Bones = PKinematics(Hit.O->Visual());
+				if (!Bones || Hit.element < 0 || Hit.element >= Bones->LL_BoneCount())
+				{
+					Path.Transparency = 0.f;
+					return false;
+				}
+			}
+
+			Path.Transparency *= Path.Vision.feel_vision_mtl_transp(Hit.O, Hit.element);
+			return Path.Transparency > 0.f && Path.Transparency >= Path.Threshold;
+		}, &Path,
+		[](const collide::ray_defs&, CObject* Obstacle, void* Data)
+		{
+			const auto& Path = *static_cast<const SActorPath*>(Data);
+			return Obstacle != &Path.Player && ((Obstacle->SpatialComponent->type & ESPATIAL_TYPE::OBSTACLE) != ESPATIAL_TYPE::NONE ||
+				(!Obstacle->cast_inventory_item() && !Obstacle->cast_entity_alive()));
+		}, this);
+
+	ActorPathClear = Path.Transparency > 0.f && Path.Transparency >= Path.Threshold;
+	return ActorPathClear;
+}
+
 void CPoltergeist::update_detection()
 {
 	if (!check_work_condition())
@@ -172,27 +236,33 @@ void CPoltergeist::update_detection()
 	//-------------------------------------------------------------------
 	// calculate detection level and turn on/off post processing effect
 	//-------------------------------------------------------------------
-	const Fvector actor_pos = Actor()->Position();
+	CActor* Player = Actor();
+	const Fvector actor_pos = Player->Position();
 	const float dist2actor = actor_pos.distance_to(Position());
+	const float DetectionRange = get_detection_far_range();
 
 	const float time_passed_sec = float(Device.dwTimeGlobal - m_last_detection_time) / 1000.f;
 	m_last_detection_time = Device.dwTimeGlobal;
 
-	if (!get_actor_ignore() &&
-		time_passed_sec > 0.f &&
-		time_passed_sec < 2.f &&
-		dist2actor < get_detection_far_range())
+	const bool ActorInRange = !get_actor_ignore() && dist2actor < DetectionRange;
+	const bool CanTrackMovement = ActorInRange && time_passed_sec > 0.f && time_passed_sec < 2.f;
+	const float RawSpeed = CanTrackMovement ? m_last_actor_pos.distance_to(actor_pos) / time_passed_sec : 0.f;
+	if (!ActorInRange)
 	{
-		const float relative_range = dist2actor / get_detection_far_range();
+		NextActorPathCheck = 0;
+	}
+
+	const bool CheckPath = ActorInRange && (RawSpeed > 0.f || m_current_detection_level > 0.f);
+	const bool ClearPath = CheckPath && HasClearActorPath(*Player);
+	if (ClearPath && RawSpeed > 0.f)
+	{
+		const float relative_range = dist2actor / DetectionRange;
 		const float range_factor = relative_range * get_detection_far_range_factor() +
 								   (1.f - relative_range) * get_detection_near_range_factor();
 
-		const float speed_factor = get_detection_speed_factor();
-		const float raw_speed = m_last_actor_pos.distance_to(actor_pos) / time_passed_sec;
+		const float speed = powf(1.f + RawSpeed, get_detection_speed_factor()) - 1.f;
 
-		const float speed = powf(1.f + raw_speed, speed_factor) - 1.f;
-
-		const float actor_psy_immunity = Actor()->conditions().GetHitImmunity(ALife::eHitTypeTelepatic);
+		const float actor_psy_immunity = Player->conditions().GetHitImmunity(ALife::eHitTypeTelepatic);
 		m_current_detection_level += time_passed_sec * 0.03f * actor_psy_immunity * range_factor * speed;
 	}
 
@@ -206,12 +276,14 @@ void CPoltergeist::update_detection()
 		m_last_actor_pos = actor_pos;
 	}
 
-	SetActorVisibility(ID(), get_post_process_factor());
+	const float EffectFactor = ClearPath ? get_post_process_factor() : 0.f;
+	const bool EffectRequested = ClearPath && m_current_detection_level > 0.01f && m_detection_pp_effector_name && m_detection_pp_effector_name[0];
+	SetActorVisibility(ID(), EffectFactor);
 
-	if (m_current_detection_level > 0.01f && m_detection_pp_effector_name && m_detection_pp_effector_name[0])
+	if (EffectRequested)
 	{
-		CActorAuraPostEffectsBalancer::RegisterEffect(EAuraPostEffectType::Psi, get_post_process_factor(),
-													  ID(), get_detection_far_range(), m_detection_pp_effector_name);
+		CActorAuraPostEffectsBalancer::RegisterEffect(EAuraPostEffectType::Psi, EffectFactor,
+													  ID(), DetectionRange, m_detection_pp_effector_name);
 	}
 	else
 	{
@@ -234,6 +306,8 @@ void CPoltergeist::reinit()
 {
 	inherited::reinit();
 	Energy::reinit();
+	NextActorPathCheck = 0;
+	ActorPathClear = false;
 
 	m_current_position = Position();
 

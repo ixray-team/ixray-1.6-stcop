@@ -7,6 +7,7 @@
 #include "../../../CActorAuraPostEffectsBalancer.h"
 
 class CPhysicsShellHolder;
+class CActor;
 class CStateManagerPoltergeist;
 class CPoltergeisMovementManager;
 class IPolter;
@@ -47,6 +48,8 @@ class CPoltergeist final : public CBaseMonster, public CTelekinesis, public CEne
 	float m_current_detection_level;
 	float m_detection_success_level;
 	float m_detection_max_level;
+	u32 NextActorPathCheck = 0;
+	bool ActorPathClear = false;
 
 	bool m_enable_corpse_on_death;
 
@@ -139,6 +142,7 @@ private:
 	bool check_work_condition() const;
 	void remove_pp_effector();
 	void update_detection();
+	bool HasClearActorPath(const CActor& Player);
 
 	float get_detection_near_range_factor();
 	float get_detection_far_range_factor();
