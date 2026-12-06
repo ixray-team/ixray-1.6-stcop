@@ -69,6 +69,7 @@ extern	u64		g_qwEStartGameTime;
 ENGINE_API extern  float psHUD_FOV_def;
 ENGINE_API extern  bool  ui_3d_cursor;
 ENGINE_API extern  bool  g_3d_scopes;
+extern	bool	g_HudPda3D;
 extern	float	psSqueezeVelocity;
 extern	int		psLUA_GCSTEP;
 
@@ -2607,6 +2608,7 @@ void CCC_RegisterCommands()
 	CMD4(CCC_Float, "hud_fov", &psHUD_FOV_def, 5.0f, 120.0f);
 	CMD4(CCC_Float, "fov", &g_base_fov, 5.0f, 120.0f);
 	CMD2(CCC_Boolean, "g_3d_scopes", &g_3d_scopes);
+	CMD2(CCC_Boolean, "hud_pda_3d", &g_HudPda3D);
 
 	// Demo
 	CMD1(CCC_DemoPlay, "demo_play");

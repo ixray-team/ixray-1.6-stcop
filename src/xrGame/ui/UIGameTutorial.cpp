@@ -13,6 +13,7 @@
 #include "UIActorMenu.h"
 #include "UIPdaWnd.h"
 #include "Actor.h"
+#include "../HudPdaAnimator.h"
 #include "UIInventoryWnd.h"
 #include "../../xrEngine/string_table.h"
 #include "UIRadialMenuWeapon.h"
@@ -584,8 +585,7 @@ bool CUISequencer::Need3DRender()
 {
 	if (m_sequencer_items.size())
 	{
-		static const bool Use3DPDA = EngineExternal()[EEngineExternalGame::Enable3DPDA];
-		return xr_strlen(m_sequencer_items.front()->m_pda_section) != 0 && Use3DPDA;
+		return xr_strlen(m_sequencer_items.front()->m_pda_section) != 0 && CHudPdaAnimator::Is3DMode();
 	}
 	else
 	{
