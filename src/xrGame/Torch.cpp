@@ -8,6 +8,8 @@
 #include "../xrEngine/xr_collide_form.h"
 #include "../xrEngine/EngineAPI.h"
 #include "Inventory.h"
+#include "../Include/xrRender/RenderVisual.h"
+#include "../Include/xrRender/Kinematics.h"
 
 static constexpr float TORCH_INERTION_SPEED_MAX = 7.5f;
 static constexpr float TORCH_INERTION_SPEED_MIN = 0.5f;

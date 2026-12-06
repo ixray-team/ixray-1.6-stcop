@@ -10,6 +10,7 @@
 #include "../../xrEngine/CameraManager.h"
 #include "../../xrEngine/Environment.h"
 #include "../../xrEngine/XR_IOConsole.h"
+#include "../../Include/xrRender/RenderVisual.h"
 
 namespace Cinema::PlayerLocal
 {

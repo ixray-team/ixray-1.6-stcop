@@ -10,6 +10,7 @@
 #include "../../xrCore/FS.h"
 #include "../../xrCore/Kernel/EngineExternal.h"
 #include "../../xrUI/UI3dIconCache.h"
+#include "../../Include/xrRender/RenderVisual.h"
 
 void Render3DIconLightingControls()
 {

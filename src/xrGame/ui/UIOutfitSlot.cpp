@@ -5,6 +5,7 @@
 #include "../CustomOutfit.h"
 #include "../Actor.h"
 #include "UIInventoryUtilities.h"
+#include "../../Include/xrRender/RenderVisual.h"
 
 CUIOutfitDragDropList::CUIOutfitDragDropList()
 {

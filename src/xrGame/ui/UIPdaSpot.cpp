@@ -2,6 +2,7 @@
 #include "UIPdaSpot.h"
 #include "PdaUiSound.h"
 //#include <dinput.h>
+#include "Actor.h"
 #include "Level.h"
 #include "map_manager.h"
 #include "map_location.h"

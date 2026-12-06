@@ -22,6 +22,7 @@
 #include "../../xrEngine/ImGuiManager.h"
 #include "../../xrEngine/ParticleAnimCurveInterface.h"
 #include "../../xrEngine/Fmesh.h"
+#include "../../xrEngine/motion.h"
 #include "../../xrCore/Kernel/EngineExternal.h"
 #include "imgui_internal.h"
 #include <filesystem>
