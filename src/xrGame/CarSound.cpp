@@ -1415,7 +1415,8 @@ void CCar::PlayDynamicCollisionSound(SGameMtl* CarMaterial, SGameMtl* OtherMater
 	clamp(Volume, 0.15f, 1.f);
 	float Frequency = ::Random.randF(0.9f, 1.1f);
 	Fvector SoundPosition = Position;
-	Sound->play_no_feedback(nullptr, 0, 0, &SoundPosition, &Volume, &Frequency);
+	// Car impact sounds are not muffled by occluders, like the engine.
+	Sound->play_no_feedback(nullptr, sm_NoOCC, 0, &SoundPosition, &Volume, &Frequency);
 }
 
 void CCar::LoadSoundDefinitions(CInifile* ini)
