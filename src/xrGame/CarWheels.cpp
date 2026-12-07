@@ -24,6 +24,13 @@ bool rs_car_wheel_friction_direction = false;
 // A wheel with zero health keeps its suspension but loses half of its grip.
 constexpr float BrokenWheelGripFactor = 0.5f;
 
+// A broken wheel also rolls a little worse on every surface: the surface
+// flotation factor is multiplied by this value, so the drag of an already
+// heavy surface grows with it too. Liquid contacts are skipped: the water
+// drag comes from CCar::UpdateWaterDrag(), and their contact override is
+// deliberately kept at 1 to avoid applying it twice.
+constexpr float BrokenWheelFlotationScale = 0.98f;
+
 // Centre of the wheel collision shape in bone space. The physics body origin
 // is not usable for this: it is placed at the configured centre of mass
 // (bind_mass_pos), which can be offset from the wheel. The shape centre is
@@ -221,6 +228,18 @@ IC void CCar::SWheel::applywheelCollisionParams(const dxGeomUserData *ud,bool& d
 				cp.surface_flotation = Params->Flotation;
 				cphc.SetFlotation(OwnerIsFirst, SurfaceMaterial, Params->Flotation);
 			}
+		}
+
+		// A broken wheel drags on every surface. This is a multiplier on the
+		// flotation factor that is already in effect for this contact (the
+		// material value or the car surface override), so a draggier surface
+		// stays proportionally draggier. The per-body effector merges contacts
+		// by the strongest drag, and min(f * k) == k * min(f), so the result
+		// is exactly the multiplied factor even with several contacts.
+		if (cp.pwheel && cp.pwheel->IsBroken() && !LiquidSurface)
+		{
+			cp.surface_flotation *= BrokenWheelFlotationScale;
+			cphc.SetFlotation(OwnerIsFirst, SurfaceMaterial, cp.surface_flotation);
 		}
 
 		sp.mu						=		MaterialFriction								;
