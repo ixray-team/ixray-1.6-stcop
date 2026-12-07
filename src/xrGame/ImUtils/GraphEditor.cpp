@@ -939,7 +939,7 @@ void RenderGraphEditorWindow()
 			GraphEditor.Selected = -1;
 		}
 
-		if (ImGui::BeginListBox("##graphed_list", ImVec2(-FLT_MIN, 110)))
+		if (ImGui::BeginListBox("##graphed_list", ImVec2(-1.0f, 110)))
 		{
 			for (u32 i = 0; i < GraphEditor.Points.size(); ++i)
 			{

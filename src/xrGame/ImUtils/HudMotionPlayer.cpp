@@ -357,7 +357,7 @@ static void RenderHudMotionPlayerAdditive(CHudItem* HudItem, attachable_hud_item
 	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 14.f);
 	if (ImGui::BeginCombo("Additive##motion", Preview))
 	{
-		ImGui::SetNextItemWidth(-FLT_MIN);
+		ImGui::SetNextItemWidth(-1.0f);
 		ImGui::InputTextWithHint("##filter", "Filter", state.AdditiveFilter, sizeof(state.AdditiveFilter));
 		if (ImGui::Selectable("-##additive", !AliasSelected && state.AdditiveName.size() == 0))
 		{
