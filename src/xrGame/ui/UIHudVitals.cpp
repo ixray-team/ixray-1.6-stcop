@@ -44,12 +44,8 @@ void CUIHudBarSteps::Load(CUIXml& Xml, const char* Path)
 
 float CUIHudBarSteps::Pos(CUIProgressBar& Bar, float Value) const
 {
-	if (Steps == 0)
-	{
-		return iCeil(Value * 100.0f * 35.f) / 35.f;
-	}
 	const float Clamped = clampr(Value, 0.f, 1.f);
-	const float Snapped = float(iCeil(Clamped * float(Steps) - 0.001f)) / float(Steps);
+	const float Snapped = Steps == 0 ? Clamped : float(iCeil(Clamped * float(Steps) - 0.001f)) / float(Steps);
 	return Bar.GetRange_min() + (Bar.GetRange_max() - Bar.GetRange_min()) * Snapped;
 }
 
