@@ -24,6 +24,28 @@ bool rs_car_wheel_friction_direction = false;
 // A wheel with zero health keeps its suspension but loses half of its grip.
 constexpr float BrokenWheelGripFactor = 0.5f;
 
+// Centre of the wheel collision shape in bone space. The physics body origin
+// is not usable for this: it is placed at the configured centre of mass
+// (bind_mass_pos), which can be offset from the wheel. The shape centre is
+// independent of the mass setup.
+static bool GetWheelShapeCenter(const SBoneShape& shape, Fvector& center)
+{
+	switch (shape.type)
+	{
+	case SBoneShape::stBox:
+		center.set(shape.box.m_translate);
+		return true;
+	case SBoneShape::stSphere:
+		center.set(shape.sphere.P);
+		return true;
+	case SBoneShape::stCylinder:
+		center.set(shape.cylinder.m_center);
+		return true;
+	default:
+		return false;
+	}
+}
+
 #if defined(DEBUG) || defined(DEBUG_DRAW)
 extern bool rs_car_anti_gravity;
 #endif
@@ -523,7 +545,19 @@ void CCar::SWheel::Play(Fvector c_pos, u16 m1_id, u16 m2_id, bool tire_fulleffec
 		element->get_LinearVel(velocity);
 		float radius = element->getRadius();
 		Fmatrix Wheel_Mtx = element->XFORM();
+		// The wheel collision shape can be offset from its bone, and the body
+		// origin is the configured centre of mass (mass_Center), not the shape
+		// centre. Take the shape centre in bone space and transform it with the
+		// current bone transform, so the ground effects follow the tire
+		// regardless of bind_mass_pos or a shape offset.
 		Fvector wheel_center = Wheel_Mtx.c;
+		if (IKinematics* kinematics = smart_cast<IKinematics*>(car->Visual()))
+		{
+			Fvector local_center;
+			const SBoneShape& shape = kinematics->GetBoneData(bone_id).get_shape();
+			if (GetWheelShapeCenter(shape, local_center))
+				Wheel_Mtx.transform_tiny(wheel_center, local_center);
+		}
 		Fmatrix wheel_bind_xform = car->bones_bind_forms[bone_id];
 		wheel_bind_xform.mulA_43(car->XFORM());
 		Fvector wheel_dir = Fvector().crossproduct(Wheel_Mtx.k, wheel_bind_xform.i);
@@ -538,8 +572,9 @@ void CCar::SWheel::Play(Fvector c_pos, u16 m1_id, u16 m2_id, bool tire_fulleffec
 			Fvector end_point = zero_vel;
 
 			// The ground probe is only used by the particle and wallmark
-			// blocks. It depends on the wheel centre, not on the individual
-			// contact point, so one probe per wheel per physics step is enough.
+			// blocks. It depends on the wheel collision centre, not on the
+			// individual contact point, so one probe per wheel per physics
+			// step is enough.
 			const bool NeedGroundProbe = tire_fulleffects && (tire_sounds || tire_trail_wallmark_avlbl);
 			if (NeedGroundProbe)
 			{
