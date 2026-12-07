@@ -8,6 +8,7 @@ struct SHudGroupDesc final
     shared_str _shortLabel;
     shared_str _iconTexture;
     shared_str IconSvg;
+    u32 Tint = 0xffffffff;
 };
 
 struct SHudSectionDesc final

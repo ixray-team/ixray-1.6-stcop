@@ -261,5 +261,14 @@ const SHudGroupDesc* CUIHudGroupCatalog::FindSettingsGroup(const char* classSect
     desc._shortLabel = READ_IF_EXISTS(pSettings, r_string, classSection, "short", "");
     desc._iconTexture = READ_IF_EXISTS(pSettings, r_string, classSection, "icon", "");
     desc.IconSvg = READ_IF_EXISTS(pSettings, r_string, classSection, "svg", "");
+    if (pSettings->line_exist(classSection, "tint"))
+    {
+        int r = 255;
+        int g = 255;
+        int b = 255;
+        int a = 255;
+        sscanf(pSettings->r_string(classSection, "tint"), "%d,%d,%d,%d", &r, &g, &b, &a);
+        desc.Tint = color_rgba(clampr(r, 0, 255), clampr(g, 0, 255), clampr(b, 0, 255), clampr(a, 0, 255));
+    }
     return &desc;
 }

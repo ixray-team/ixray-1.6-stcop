@@ -12,6 +12,7 @@ enum class EHudFireModeKind : u8
 	Single,
 	Burst,
 	Auto,
+	GrenadeLauncher,
 };
 
 struct SHudFireMode final
@@ -22,7 +23,10 @@ struct SHudFireMode final
 
 namespace HudFireMode
 {
+	constexpr const char* GrenadeLauncherCode = "GL";
+
 	SHudFireMode Parse(const shared_str& Code);
+	void FormatCode(s8 Mode, string16& OutCode);
 } // namespace HudFireMode
 
 class CUIHudFireModeTable final
@@ -32,6 +36,7 @@ public:
 
 	bool FindIcon(const shared_str& Code, shared_str& OutIcon) const;
 	bool FindLabel(const shared_str& Code, shared_str& OutLabel) const;
+	bool HasGrenadeLauncher() const;
 
 private:
 	bool FindInSettings(const shared_str& Code, int Field, shared_str& OutValue) const;
