@@ -65,11 +65,11 @@ namespace
 {
 // A car collision is attributed either to the car itself (an empty or rolling
 // car) or to its driver: CCar::Initiator() returns the owner id while the car
-// is occupied. Physical collision deaths always use eHitTypeStrike, so a shot
-// fired from the car is not treated as a car kill.
+// is occupied. Only physical collisions count: a car explosion is attributed
+// to the same object, and a shot fired from the car must not be a car kill.
 bool IsCarCollisionDeath(const SHit& H)
 {
-	if (H.who == nullptr)
+	if (H.who == nullptr || H.type() != ALife::eHitTypeStrike)
 	{
 		return false;
 	}
@@ -80,7 +80,7 @@ bool IsCarCollisionDeath(const SHit& H)
 	}
 
 	const CActor* Driver = H.who->cast_actor();
-	return Driver != nullptr && Driver->GetCar() != nullptr && H.type() == ALife::eHitTypeStrike;
+	return Driver != nullptr && Driver->GetCar() != nullptr;
 }
 } // namespace
 #endif // MASTER_GOLD
@@ -382,8 +382,6 @@ void CCharacterPhysicsSupport::KillHit(SHit& H)
 #endif
 #ifndef MASTER_GOLD
 	const bool skip_placement = !rs_car_death_correction && IsCarCollisionDeath(H);
-	if (skip_placement)
-		Msg("death anim: car kill, death placement skipped (rs_car_death_correction 0)");
 #else
 	constexpr bool skip_placement = false;
 #endif
