@@ -119,6 +119,9 @@ void _initialize_cpu(void)
 	Fidentity.identity();  // Identity matrix
 	Didentity.identity();  // Identity matrix
 	pvInitializeStatics(); // Lookup table for compressed normals
+	// as X-Ray 1.0006 (FPU init in xrCore/_math.cpp): the global generator gets a new seed on every start; unseeded it
+	// started from the same state each time (single player never seeds it), the same "random" choices every new game
+	::Random.seed(s32(CPU::GetCLK() & 0x7fffffff));
 	_initialize_cpu_thread();
 
 	g_initialize_cpu_called = true;
