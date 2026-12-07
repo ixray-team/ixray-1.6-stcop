@@ -29,6 +29,8 @@ void CUIGrenadeParams::InitFromXml(CUIXml& xml_doc)
 	if (!xml_doc.NavigateToNode("grenade_params", 0))	
 		return;
 
+	m_bInitialized = true;
+
 	CUIXmlInit::InitWindow			(xml_doc, "grenade_params", 0, this);
 
 	m_Prop_line						= UIHelper::CreateStatic(xml_doc, "grenade_params:prop_line", this);
@@ -127,5 +129,5 @@ void CUIGrenadeParams::SetInfo(CInventoryItem* slot_wpn, CInventoryItem& cur_wpn
 bool CUIGrenadeParams::Check(CInventoryItem& cur_wpn)
 {
 	CGrenade* grenade = cur_wpn.cast_grenade();
-	return grenade;
+	return m_bInitialized && grenade;
 }

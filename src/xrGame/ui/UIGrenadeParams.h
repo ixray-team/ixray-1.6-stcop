@@ -24,6 +24,10 @@ public:
 	bool 					Check				(CInventoryItem& cur_wpn);
 
 protected:
+	// false when the item info xml has no <grenade_params> node (SoC-style item xml): then the panel is not shown,
+	// its uninitialized texts were drawn in the corner of the description ("?0" under a knife)
+	bool m_bInitialized = false;
+
 	bool					initialized = false;
 	CUIStatic*				m_iconBlastHit = nullptr;
 	CUIStatic*				m_iconBlastRadius = nullptr;
