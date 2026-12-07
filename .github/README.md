@@ -123,12 +123,12 @@ You can read about the differences in [FAQ](https://github.com/ixray-team/ixray-
     - Anti-aliasing: FXAA, SMAA, TAA, DLAA
     - Supported __BC7__ compression format
 - Support for __Gunslinger Mod__
-- [Supported __TTF__ font system](https://github.com/ixray-team/ixray-1.6-stcop/wiki/Fonts)
+- [Supported __TTF__ font system](https://ixray-team.github.io/ixray-1.6-stcop/interface/fonts.html)
 - Supported in-game debugging tools
 - [Extended opportunities for modmakers](ixray-team.github.io/ixray-1.6-stcop/)
 - [Debugging tools support: __ASAN__, __RenderDoc__ and __LuaPanda__](https://ixray-team.github.io/ixray-1.6-stcop/main/integrations.html)
-- [Extended __UI__ features](https://github.com/ixray-team/ixray-1.6-stcop/wiki/UI-%D0%9E%D0%B1%D1%89%D0%B5%D0%B5)
-- [Extended __Lua__ features](https://github.com/ixray-team/ixray-1.6-stcop/wiki#%D1%81%D0%BA%D1%80%D0%B8%D0%BF%D1%82%D1%8B-lua)
+- [Extended __UI__ features](https://ixray-team.github.io/ixray-1.6-stcop/interface/general-information.html)
+- [Extended __Lua__ features](https://ixray-team.github.io/ixray-1.6-stcop/scripting/new-functions.html)
 - Add-on System
     - Modular particles
     - [Lua Framework](https://ixray-team.github.io/ixray-1.6-stcop/scripting/ixr-framework/general-info.html)

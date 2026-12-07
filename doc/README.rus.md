@@ -123,12 +123,12 @@ __IX-Ray__ - это форк движка __X-Ray 1.6__, который напр
     - Сглаживание: FXAA, SMAA, TAA, DLAA
     - Поддержка формата сжатия __BC7__
 - Поддержка __Gunslinger Mod__
-- [Поддержка системы __TTF__ шрифтов](https://github.com/ixray-team/ixray-1.6-stcop/wiki/Fonts)
+- [Поддержка системы __TTF__ шрифтов](https://ixray-team.github.io/ixray-1.6-stcop/interface/fonts.html)
 - [Поддержка внутриигровых инструментов отладки](https://github.com/ixray-team/ixray-1.6-stcop/wiki/In%E2%80%90Game-debugging-tools)
 - [Расширены возможности для модмейкеров](ixray-team.github.io/ixray-1.6-stcop/)
 - [Поддержка инструментов отладки: __ASAN__, __RenderDoc__ и __LuaPanda__](https://ixray-team.github.io/ixray-1.6-stcop/main/integrations.html)
-- [Расширены возможности __UI__](https://github.com/ixray-team/ixray-1.6-stcop/wiki/UI-%D0%9E%D0%B1%D1%89%D0%B5%D0%B5)
-- [Расширены возможности __Lua__](https://github.com/ixray-team/ixray-1.6-stcop/wiki#%D1%81%D0%BA%D1%80%D0%B8%D0%BF%D1%82%D1%8B-lua)
+- [Расширены возможности __UI__](https://ixray-team.github.io/ixray-1.6-stcop/interface/general-information.html)
+- [Расширены возможности __Lua__](https://ixray-team.github.io/ixray-1.6-stcop/scripting/new-functions.html)
 
 - Система аддонов
     - Модульные частицы
