@@ -390,7 +390,6 @@ void CUIEncyclopediaCatalogWnd::RebuildList()
 	{
 		return;
 	}
-	CFontScaleScope FontScale(CHudPdaAnimator::GetPDAFontScale());
 	const int ScrollPos = List->GetCurrentScrollPos();
 	List->Clear();
 
@@ -733,7 +732,6 @@ void CUIEncyclopediaCatalogWnd::UpdateDetails()
 	{
 		return;
 	}
-	CFontScaleScope FontScale(CHudPdaAnimator::GetPDAFontScale());
 	IconAnchor = nullptr;
 	const SEncyclopediaEntry* Entry = FindEntry(SelectedKey);
 	const bool HasEntry = Entry != nullptr;
