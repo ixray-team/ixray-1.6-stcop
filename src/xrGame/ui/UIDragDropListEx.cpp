@@ -886,6 +886,14 @@ bool CUIDragDropListEx::MoveSelectorToItem(CUICellItem* pItem)
 	if (!pItem || !m_container->IsChild(pItem))
 		return false;
 
+	// an item of zero grid size (SoC mods hide items with inv_grid_width/height = 0)
+	// occupies no cell: GetItemPos would not find it
+	const Ivector2& itemSize = pItem->GetGridSize();
+	if (itemSize.x <= 0 || itemSize.y <= 0)
+	{
+		return false;
+	}
+
 	const Ivector2 Position = m_container->GetItemPos(pItem);
 	m_container->TrySetSelector({Position.x, Position.y, Position.x + 1, Position.y + 1});
 	return true;
@@ -1093,18 +1101,28 @@ CUICellItem* CUICellContainer::RemoveItem(CUICellItem* itm, bool force_root)
 		return				iii;
 	}
 
-	Ivector2 pos			= GetItemPos(itm);
 	Ivector2 cs				= itm->GetGridSize();
 
-	if(m_pParentDragDropList->GetVerticalPlacement())
-		std::swap(cs.x,cs.y);
+	// an item of zero grid size (SoC mods hide items with inv_grid_width/height = 0)
+	// is attached to the list but occupies no cell
+	if (cs.x > 0 && cs.y > 0)
+	{
+		Ivector2 pos = GetItemPos(itm);
 
-	for(int x=0; x<cs.x;++x)
-		for(int y=0; y<cs.y;++y)
+		if (m_pParentDragDropList->GetVerticalPlacement())
 		{
-			CUICell& C		= GetCellAt(Ivector2().set(x,y).add(pos));
-			C.Clear			();
+			std::swap(cs.x, cs.y);
 		}
+
+		for (int x = 0; x < cs.x; ++x)
+		{
+			for (int y = 0; y < cs.y; ++y)
+			{
+				CUICell& C = GetCellAt(Ivector2().set(x, y).add(pos));
+				C.Clear();
+			}
+		}
+	}
 
 	itm->SetOwnerList		(nullptr);
 	DetachChild				(itm);
