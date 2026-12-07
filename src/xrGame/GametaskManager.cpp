@@ -154,7 +154,7 @@ CGameTask*	CGameTaskManager::GiveGameTaskToActor(CGameTask* t, u32 timeToComplet
 		CGameTask* activeTask = ActiveTask(taskType);
 		if (taskType == eTaskTypeStoryline || taskType == eTaskTypeAdditional)
 		{
-			if ((activeTask == nullptr) || (activeTask->m_priority > t->m_priority))
+			if ((activeTask == nullptr) || (activeTask->m_priority < t->m_priority))
 			{
 				SetActiveTask(t);
 			}
