@@ -115,7 +115,13 @@ void CPhysicItem::CreatePhysicsShell()
 	}
 	else if (!owner->PPhysicsShell()->get_ElementByStoreOrder(0)->has_geoms())
 	{
-		Msg(" ! Error: world item visual [%s] has no shape!", pKinematics->getDebugName().c_str());
+		// sfNoPhysics is set by the model author on purpose (e.g. a marker placed by a script):
+		// the element without geometry is fixed in place, as in SoC
+		const SBoneShape& shape = pKinematics->LL_GetData(pKinematics->LL_GetBoneRoot()).shape;
+		if (!shape.flags.test(SBoneShape::sfNoPhysics))
+		{
+			Msg(" ! Error: world item visual [%s] has no shape!", pKinematics->getDebugName().c_str());
+		}
 	}
 
 	owner->PPhysicsShell()->set_PhysicsRefObject(owner);
