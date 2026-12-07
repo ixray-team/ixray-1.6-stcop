@@ -451,6 +451,7 @@ public:
 		float lens_factor_levels_count = 5.0f;
 		u32   last_gyro_snd_time = 0;
 		bool  need_lens_frame = false;
+		bool  AffectsSensitivity = true;
 		bool  force_zoom_sound = false;
 	} m_lens_zoom_params;
 
@@ -489,6 +490,7 @@ public:
 	} m_fast_kick_params;
 
 	bool IsLensedScopeInstalled() const { return m_lens_zoom_params.need_lens_frame; }
+	bool DoesLensFrameAffectSensitivity() const { return m_lens_zoom_params.AffectsSensitivity; }
 	float GetLensFOV() const;
 	void LoadLensParams(const shared_str& sect);
 	void LoadNightBrightnessParamsFromSection(shared_str sect);
