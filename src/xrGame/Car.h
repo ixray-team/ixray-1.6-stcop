@@ -406,6 +406,9 @@ public:
 	float m_fuel_rpm_factor;
 	float m_fuel_gas_factor;
 	u16	  m_driver_anim_type;
+	u16	  m_passenger_anim_type;
+	u16	  m_passenger_anim_variant;
+	bool  m_passenger_anim_missing_reported;
 	bool  m_driver_anim_old;
 
 	float   m_break_start;
@@ -1761,6 +1764,9 @@ public:
 	float					BurerGraviDamageFactor		() const		{ return m_burer_gravi_damage_factor; }
 	u16						GetTrunkBone				() const		{return m_bone_trunk;};
 	u16						DriverAnimationType 		();
+	u16						PassengerAnimationType		() const		{ return m_passenger_anim_type; }
+	u16						PassengerAnimationVariant	() const		{ return m_passenger_anim_variant; }
+	void					ReportPassengerAnimMissing	(u16 Type, u16 Variant);
 	bool					UseOldDriverAnimations		() const		{ return m_driver_anim_old; }
 	virtual	bool			register_schedule() const { return false; }
 	// Core events

@@ -164,7 +164,7 @@
 - `src/xrGame/ActorVehicle.cpp` — адаптировать `attach_Vehicle`, `detach_Vehicle`, `use_Vehicle`.
 - `src/xrGame/ActorInput.cpp` — маршрутизация ввода в `m_holder`.
 - `src/xrGame/Actor.*` — `m_holder`, `m_holderID`, HUD, тени, `OnHUDDraw`.
-- `src/xrGame/ActorAnimation.*` — анимация водителя (`driver_animation_type`).
+- `src/xrGame/ActorAnimation.*` — анимация водителя (`driver_animation_type`) и торса пассажира (`passenger_animation_type` в виде `type` или `type, variant`).
 - Убедиться, что `cast_car()`-проверки не сломаны.
 
 ### C2. Посадка/высадка
