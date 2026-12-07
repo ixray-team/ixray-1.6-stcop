@@ -31,7 +31,7 @@ public:
 	
 	virtual void PH_A_CrPr() override;
 	virtual void PH_B_CrPr() override;
-	virtual void net_Relcase(CObject* O) override;
+	virtual void net_Destroy() override;
 
 private:
 	void Eject();
