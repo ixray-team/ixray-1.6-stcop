@@ -8,6 +8,7 @@
 #include "../../xrUI/Widgets/UI3dStatic.h"
 
 #include "UINavigationHudTypes.h"
+#include "UIHudQuickSlotFx.h"
 
 class	CUIPdaMsgListItem;
 class	CLAItem;
@@ -101,6 +102,7 @@ public:
 	void			ShowQuickSlotsPanel();
 	void			HideQuickSlotsPanelImmediate();
 	void			TickQuickSlotsPanelFade();
+	void			TickQuickSlotsFx();
 	void			SetQuickSlotsPanelVisible(bool visible);
 
 	CUIHudStatesWnd* get_hud_states() { return m_ui_hud_states; } //temp
@@ -108,6 +110,7 @@ public:
 
 	xr_vector<CUI3dStatic* > m_quick_slots_icons;
 	xr_vector<u32> m_quick_slots_counter_base_color;
+	xr_vector<CUIHudQuickSlotFx> QuickSlotFx;
 	CUIStatic* m_QuickSlotText1;
 	CUIStatic* m_QuickSlotText2;
 	CUIStatic* m_QuickSlotText3;
