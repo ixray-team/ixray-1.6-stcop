@@ -284,6 +284,20 @@ void SActorVehicleAnims::Create(IKinematicsAnimated* V)
 		m_vehicles_type_collections[i].Create(V,i,false);
 		m_vehicles_old_type_collections[i].Create(V,i,true);
 	}
+
+	// Passenger torsos are selected by the car through passenger_animation_type:
+	// type N resolves to norm_torso_<N>_idle_0, and the optional variant picks
+	// norm_torso_<N>_idle_<variant>. A missing cycle is not fatal:
+	// PlayPassengerVehicleIdle falls back to the standing torso idle.
+	for (u16 i = 0; i < PASSENGER_TYPES_NUMBER; ++i)
+	{
+		string128 Name;
+		for (u16 j = 0; j < PASSENGER_VARIANTS_NUMBER; ++j)
+		{
+			xr_sprintf(Name, "norm_torso_%u_idle_%u", u32(i), u32(j));
+			m_passenger_torso_idle[i][j] = V->ID_Cycle_Safe(Name);
+		}
+	}
 }
 
 SVehicleAnimCollection::SVehicleAnimCollection()
@@ -407,13 +421,27 @@ void CActor::PlayPassengerVehicleIdle(bool mix_in)
 
 	V->PlayCycle(Anims.idles[1], mix_in);
 
-	if (m_anims != nullptr)
+	// The torso idle is selected per car: "N" is norm_torso_<N>_idle_0 and
+	// "N, V" is norm_torso_<N>_idle_<V>. Not every type or variant exists for
+	// every actor visual, so try the requested pair, then variant 0 of the
+	// same type, then the standing torso idle so the seat pose does not
+	// collapse.
+	const u16 PassengerType = Car->PassengerAnimationType();
+	const u16 PassengerVariant = Car->PassengerAnimationVariant();
+	MotionID TorsoIdle = m_vehicle_anims->GetPassengerTorsoIdle(PassengerType, PassengerVariant);
+	if (!TorsoIdle.valid() && PassengerVariant != 0)
+		TorsoIdle = m_vehicle_anims->GetPassengerTorsoIdle(PassengerType, 0);
+	if (!TorsoIdle.valid())
 	{
-		if (m_anims->m_normal.m_torso_idle.valid())
-			V->PlayCycle(m_anims->m_normal.m_torso_idle, mix_in);
-		if (m_anims->m_normal.m_head_idle.valid())
-			V->PlayCycle(m_anims->m_normal.m_head_idle, mix_in);
+		Car->ReportPassengerAnimMissing(PassengerType, PassengerVariant);
+		if (m_anims != nullptr)
+			TorsoIdle = m_anims->m_normal.m_torso_idle;
 	}
+	if (TorsoIdle.valid())
+		V->PlayCycle(TorsoIdle, mix_in);
+
+	if (m_anims != nullptr && m_anims->m_normal.m_head_idle.valid())
+		V->PlayCycle(m_anims->m_normal.m_head_idle, mix_in);
 }
 
 void CActor::steer_Vehicle(float angle)	

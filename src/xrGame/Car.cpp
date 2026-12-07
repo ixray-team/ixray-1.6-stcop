@@ -157,6 +157,9 @@ CCar::CCar()
 	bone_map = BONE_P_MAP();
 	m_memory		= NULL;
 	m_driver_anim_type = 0;
+	m_passenger_anim_type = 0;
+	m_passenger_anim_variant = 0;
+	m_passenger_anim_missing_reported = false;
 	m_driver_anim_old = false;
 	m_bone_trunk	= BI_NONE;
 	active_camera	= NULL;
@@ -5209,6 +5212,75 @@ void CCar::LoadVisualDefinitions(CInifile* ini)
 		}
 	}
 
+	if (ini->section_exist("animations") && ini->line_exist("animations", "passenger_animation_type"))
+	{
+		// The value is either "type" or "type, variant": type N resolves to
+		// norm_torso_<N>_idle_<variant>. The single-number form is the old
+		// config and means variant 0. Reading it with r_u16 would silently
+		// drop everything after the comma, so the pair is parsed by hand.
+		const char* Value = ini->r_string("animations", "passenger_animation_type");
+		const char* Cursor = Value;
+
+		auto SkipBlanks = [&Cursor]()
+		{
+			while (*Cursor == ' ' || *Cursor == '\t' || *Cursor == '\r')
+				++Cursor;
+		};
+		auto ParseNumber = [&Cursor](u32& Out) -> bool
+		{
+			const char* Start = Cursor;
+			u32 Result = 0;
+			while (*Cursor >= '0' && *Cursor <= '9')
+			{
+				// Cap the accumulator so a malformed long value cannot wrap.
+				if (Result <= 100000u)
+					Result = Result * 10 + u32(*Cursor - '0');
+				++Cursor;
+			}
+			Out = Result;
+			return Cursor != Start;
+		};
+
+		u32 PassengerAnimType = 0;
+		u32 PassengerAnimVariant = 0;
+
+		SkipBlanks();
+		bool Parsed = ParseNumber(PassengerAnimType);
+		if (Parsed)
+		{
+			SkipBlanks();
+			if (*Cursor == ',')
+			{
+				++Cursor;
+				SkipBlanks();
+				Parsed = ParseNumber(PassengerAnimVariant);
+				SkipBlanks();
+			}
+		}
+
+		m_passenger_anim_missing_reported = false;
+		if (!Parsed || *Cursor != 0)
+		{
+			m_passenger_anim_type = 0;
+			m_passenger_anim_variant = 0;
+			Msg("! CCar [%s]: passenger_animation_type = \"%s\" is not \"type\" or \"type, variant\", using default 0, 0",
+				cNameSect().c_str(), Value);
+		}
+		else if (PassengerAnimType < SActorVehicleAnims::PASSENGER_TYPES_NUMBER
+			&& PassengerAnimVariant < SActorVehicleAnims::PASSENGER_VARIANTS_NUMBER)
+		{
+			m_passenger_anim_type = u16(PassengerAnimType);
+			m_passenger_anim_variant = u16(PassengerAnimVariant);
+		}
+		else
+		{
+			m_passenger_anim_type = 0;
+			m_passenger_anim_variant = 0;
+			Msg("! CCar [%s]: passenger_animation_type = %u, %u does not exist, using default 0, 0",
+				cNameSect().c_str(), PassengerAnimType, PassengerAnimVariant);
+		}
+	}
+
 	if (ini->section_exist("animations") && ini->line_exist("animations", "driver_animation_set"))
 	{
 		// new: partial torso/legs cycles (IXRAY set).
@@ -8437,6 +8509,19 @@ bool CCar::UsedAI_Locations()
 u16 CCar::DriverAnimationType()
 {
 	return m_driver_anim_type;
+}
+
+void CCar::ReportPassengerAnimMissing(u16 Type, u16 Variant)
+{
+	// The torso cycles live in the actor animation set, so a type can be valid
+	// for the car config and still be absent for the current actor visual.
+	// Report it once per car instead of on every seat/pose refresh.
+	if (m_passenger_anim_missing_reported)
+		return;
+
+	m_passenger_anim_missing_reported = true;
+	Msg("! CCar [%s]: passenger_animation_type = %u, %u has no norm_torso_%u_idle_%u, using norm_torso_0_aim_0",
+		cNameSect().c_str(), u32(Type), u32(Variant), u32(Type), u32(Variant));
 }
 
 void CCar::OnAfterExplosion()

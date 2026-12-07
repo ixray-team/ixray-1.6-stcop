@@ -99,13 +99,25 @@ struct	SVehicleAnimCollection
 struct SActorVehicleAnims
 {
 	static const int TYPES_NUMBER=4;
+	// Passenger torso idles are picked by passenger_animation_type: "N" is the
+	// actor cycle norm_torso_<N>_idle_0 and "N, V" is norm_torso_<N>_idle_<V>.
+	// They live in the actor animation set, not in the car OMF, so they are
+	// resolved once per visual.
+	static const u16 PASSENGER_TYPES_NUMBER = 14;
+	static const u16 PASSENGER_VARIANTS_NUMBER = 2;
 	SVehicleAnimCollection m_vehicles_type_collections	[TYPES_NUMBER];
 	SVehicleAnimCollection m_vehicles_old_type_collections[TYPES_NUMBER];
+	MotionID			m_passenger_torso_idle			[PASSENGER_TYPES_NUMBER][PASSENGER_VARIANTS_NUMBER];
 						SActorVehicleAnims				();
 	void				Create							(IKinematicsAnimated* K);
 	SVehicleAnimCollection& GetCollection				(u16 type,bool old)
 	{
 		return old ? m_vehicles_old_type_collections[type] : m_vehicles_type_collections[type];
+	}
+	MotionID			GetPassengerTorsoIdle			(u16 type,u16 variant) const
+	{
+		return type < PASSENGER_TYPES_NUMBER && variant < PASSENGER_VARIANTS_NUMBER ?
+			m_passenger_torso_idle[type][variant] : MotionID();
 	}
 };
 
