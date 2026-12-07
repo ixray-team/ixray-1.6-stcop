@@ -4054,7 +4054,10 @@ void CCar::PHHit(float P,Fvector &dir, CObject *who,s16 element,Fvector p_in_obj
 						{
 							float volume = 0.5f+ P;
 							float freq = ::Random.randF(0.9f, 1.1f);
-							pSound->play_no_feedback(0, 0, 0, &pos.c, &volume, &freq);
+							// Car impact sounds follow the same rule as the
+							// engine and the doors: occluders must not muffle
+							// the car's own sounds.
+							pSound->play_no_feedback(0, sm_NoOCC, 0, &pos.c, &volume, &freq);
 						}
 					}
 					if (P >= 0.011f)

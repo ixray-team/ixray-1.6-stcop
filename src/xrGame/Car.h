@@ -656,6 +656,11 @@ public:
 		// with tire_drive instead of replacing the surface loop.
 		ref_sound							tire_drive_damaged;
 		const ref_sound*					tire_drive_damaged_source;
+		// Random pitch multiplier picked when a tire loop starts, so two
+		// starts of the same sample do not sound identical. It survives for
+		// the whole run of the loop and is rolled again on the next start.
+		float								tire_drive_frequency_factor;
+		float								tire_drive_damaged_frequency_factor;
 		float								tire_trail_simulars_factor;
 		float								tire_particle_scale;
 		float								tire_particle_scale_min;
@@ -726,7 +731,7 @@ public:
 				void			Load									(LPCSTR section);
 				void			Play									(Fvector c_pos, u16 m1_id, u16 m2_id, bool tire_fulleffects);
 				void			UpdateSounds							();
-				void			UpdateTireDriveLoop						(ref_sound& Drive, const ref_sound*& DriveSource, const ref_sound* Sound, const Fvector& WheelCenter, float Volume, float Frequency, bool WheelStopped);
+				void			UpdateTireDriveLoop						(ref_sound& Drive, const ref_sound*& DriveSource, float& FrequencyFactor, const ref_sound* Sound, const Fvector& WheelCenter, float Volume, float Frequency, bool WheelStopped);
 				void			PlayBreakSound							();
 				void 			RestoreNetState							(const CSE_ALifeCar::SWheelState& a_state)														;
 				void 			SaveNetState							(NET_Packet& P)																					;
@@ -798,6 +803,8 @@ public:
 			tire_sounds = false;
 			tire_drive_source = nullptr;
 			tire_drive_damaged_source = nullptr;
+			tire_drive_frequency_factor = 1.f;
+			tire_drive_damaged_frequency_factor = 1.f;
 			WaterParticleTime = 0;
 			InWater = false;
 			WheelFlags = {0};

@@ -487,7 +487,7 @@ void CCar::SWheel::UpdateSounds()
 	}
 }
 
-void CCar::SWheel::UpdateTireDriveLoop(ref_sound& Drive, const ref_sound*& DriveSource, const ref_sound* Sound, const Fvector& WheelCenter, float Volume, float Frequency, bool WheelStopped)
+void CCar::SWheel::UpdateTireDriveLoop(ref_sound& Drive, const ref_sound*& DriveSource, float& FrequencyFactor, const ref_sound* Sound, const Fvector& WheelCenter, float Volume, float Frequency, bool WheelStopped)
 {
 	if (Sound == nullptr || Sound->_p == nullptr)
 	{
@@ -519,12 +519,26 @@ void CCar::SWheel::UpdateTireDriveLoop(ref_sound& Drive, const ref_sound*& Drive
 	}
 
 	if (!Drive.is_playing())
-		Drive.play_at_pos(car, WheelCenter, sm_Looped);
+	{
+		// Roll a small random pitch offset for this run of the loop. The
+		// wheel speed is recalculated every frame, so the offset only
+		// detunes the loop instead of replacing the speed; a fresh start
+		// picks a new one and the sample is not heard at an identical
+		// pitch twice in a row.
+		FrequencyFactor = ::Random.randF(0.93f, 1.07f);
+
+		// The wheel loops belong to the car, like the engine and the doors,
+		// so they must not be muffled by occluders. In deep water the ray
+		// from the listener to a submerged wheel crosses the water surface;
+		// without sm_NoOCC the water geometry would halve the loop volume
+		// and the wheel would get quieter the deeper it sinks.
+		Drive.play_at_pos(car, WheelCenter, sm_Looped | sm_NoOCC);
+	}
 
 	if (Drive.is_playing())
 	{
 		Drive.set_volume(Volume);
-		Drive.set_frequency(Frequency);
+		Drive.set_frequency(Frequency * FrequencyFactor);
 		Drive.set_position(WheelCenter);
 	}
 }
@@ -597,7 +611,12 @@ void CCar::SWheel::Play(Fvector c_pos, u16 m1_id, u16 m2_id, bool tire_fulleffec
 
 				if (car->m_wheels_sound_timer <= Device.fTimeGlobal + (car->m_wheels_sound_delay * 0.5f))
 				{
-					ref_sound* pSound = car->GetTireSkidSound(m1_id, m2_id);
+					// The contact material under a submerged wheel is the ground
+					// under the water, so the surface choice from the material
+					// pair would be wrong. InWater comes from the immersion probe
+					// in UpdateWaterDrag() (or a liquid contact), the same state
+					// the water drag and flotation use.
+					ref_sound* pSound = InWater ? &car->m_tire_skid_sound_water : car->GetTireSkidSound(m1_id, m2_id);
 					if (pSound && pSound->_p)
 					{
 						Fvector ang_vel;
@@ -610,7 +629,9 @@ void CCar::SWheel::Play(Fvector c_pos, u16 m1_id, u16 m2_id, bool tire_fulleffec
 						clamp(vol_start, vol_start, 1.f);
 						volume *= vol_start;
 						float freq = ::Random.randF(0.89f, 1.11f) * (0.9f + 0.1f * volume);
-						pSound->play_no_feedback(car, 0, 0.f, &Wheel_Mtx.c, &volume, &freq);
+						// Same as the drive loop: a submerged wheel must not be
+						// muffled by the water surface between it and the listener.
+						pSound->play_no_feedback(car, sm_NoOCC, 0.f, &Wheel_Mtx.c, &volume, &freq);
 					}
 					car->m_wheels_sound_timer = Device.fTimeGlobal - car->m_wheels_sound_delay;
 				}
@@ -652,9 +673,16 @@ void CCar::SWheel::Play(Fvector c_pos, u16 m1_id, u16 m2_id, bool tire_fulleffec
 				// damaged loop on top of it instead of replacing it; when the
 				// key is absent the damaged sound is silent and the surface
 				// loop is unaffected.
-				UpdateTireDriveLoop(tire_drive, tire_drive_source, car->GetTireSound(m1_id, m2_id),
+				// A submerged wheel is surrounded by water even though its
+				// contact material is the ground below, so the water loop wins
+				// over the contact surface. InWater is the same per-wheel state
+				// UpdateWaterDrag() uses for drag and flotation.
+				const ref_sound* SurfaceSound = InWater ? &car->m_tire_sound_water : car->GetTireSound(m1_id, m2_id);
+				UpdateTireDriveLoop(tire_drive, tire_drive_source,
+					tire_drive_frequency_factor, SurfaceSound,
 					wheel_center, wheelspeedvol, wheelspeedfreq, WheelStopped);
 				UpdateTireDriveLoop(tire_drive_damaged, tire_drive_damaged_source,
+					tire_drive_damaged_frequency_factor,
 					IsBroken() ? &car->m_tire_sound_damaged : nullptr,
 					wheel_center, wheelspeedvol, wheelspeedfreq, WheelStopped);
 			}
@@ -873,7 +901,9 @@ void CCar::SWheel::PlayBreakSound()
 		return;
 
 	const Fvector Position = Element->mXFORM.c;
-	car->m_tire_sound_pop.play_at_pos(car, Position);
+	// The pop belongs to the car too: a wheel that bursts under water must
+	// not be muffled by the water surface between it and the listener.
+	car->m_tire_sound_pop.play_at_pos(car, Position, sm_NoOCC);
 }
 
 Fvector CCar::SWheel::GetDamageParticleDirection() const
