@@ -22,6 +22,10 @@ public:
 	virtual CUIWindow* ui_cast_window() { return this; }
 
 protected:
+	// false when the item info xml has no <knife_params> node (SoC-style item xml): then the panel is not shown,
+	// its uninitialized texts were drawn in the corner of the description ("?0" under a knife)
+	bool m_bInitialized = false;
+
 	CUIDoubleProgressBar	m_progressHandling;
 	CUIDoubleProgressBar	m_progressDamage;
 
