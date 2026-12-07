@@ -2594,8 +2594,9 @@ void CUIHudStatesWnd::ApplyProgressFromColorCache(
 
     bar->Show(true);
 
-    const u32 progressAlpha = (u32)clampr(iFloor(color_get_A(progress.texture) * blockAlpha), 0, 255);
-    bar->m_UIProgressItem.SetTextureColor(subst_alpha(progress.texture, progressAlpha));
+    const u32 progressColor = bar->m_bUseColor ? bar->GetFillColor() : progress.texture;
+    const u32 progressAlpha = (u32)clampr(iFloor(color_get_A(progressColor) * blockAlpha), 0, 255);
+    bar->m_UIProgressItem.SetTextureColor(subst_alpha(progressColor, progressAlpha));
 
     if (bar->IsShownBackground())
     {
@@ -2615,7 +2616,7 @@ void CUIHudStatesWnd::RestoreContextualColorsFromCache()
     if (m_ui_health_bar)
     {
         m_ui_health_bar->Show(true);
-        m_ui_health_bar->m_UIProgressItem.SetTextureColor(m_cache_health_progress.texture);
+        m_ui_health_bar->m_UIProgressItem.SetTextureColor(m_ui_health_bar->m_bUseColor ? m_ui_health_bar->GetFillColor() : m_cache_health_progress.texture);
         if (m_ui_health_bar->IsShownBackground())
         {
             m_ui_health_bar->m_UIBackgroundItem.SetTextureColor(m_cache_health_background.texture);
@@ -2625,7 +2626,7 @@ void CUIHudStatesWnd::RestoreContextualColorsFromCache()
     if (m_ui_stamina_bar)
     {
         m_ui_stamina_bar->Show(true);
-        m_ui_stamina_bar->m_UIProgressItem.SetTextureColor(m_cache_stamina_progress.texture);
+        m_ui_stamina_bar->m_UIProgressItem.SetTextureColor(m_ui_stamina_bar->m_bUseColor ? m_ui_stamina_bar->GetFillColor() : m_cache_stamina_progress.texture);
         if (m_ui_stamina_bar->IsShownBackground())
         {
             m_ui_stamina_bar->m_UIBackgroundItem.SetTextureColor(m_cache_stamina_background.texture);
@@ -2648,7 +2649,7 @@ void CUIHudStatesWnd::RestoreContextualColorsFromCache()
 
     if (m_ui_armor_bar)
     {
-        m_ui_armor_bar->m_UIProgressItem.SetTextureColor(m_cache_armor_progress.texture);
+        m_ui_armor_bar->m_UIProgressItem.SetTextureColor(m_ui_armor_bar->m_bUseColor ? m_ui_armor_bar->GetFillColor() : m_cache_armor_progress.texture);
         if (m_ui_armor_bar->IsShownBackground())
         {
             m_ui_armor_bar->m_UIBackgroundItem.SetTextureColor(m_cache_armor_background.texture);
@@ -2862,9 +2863,9 @@ void CUIHudStatesWnd::ApplyVitalsAlpha()
             const auto scaleAlpha = [this](CUIStatic& item, u32 baseColor)
             {
                 const u32 channelAlpha = (u32)clampr(iFloor(color_get_A(baseColor) * StaminaAlpha), 0, 255);
-                item.SetTextureColor(subst_alpha(item.GetTextureColor(), channelAlpha));
+                item.SetTextureColor(subst_alpha(baseColor, channelAlpha));
             };
-            scaleAlpha(m_ui_stamina_bar->m_UIProgressItem, m_cache_stamina_progress.texture);
+            scaleAlpha(m_ui_stamina_bar->m_UIProgressItem, m_ui_stamina_bar->m_bUseColor ? m_ui_stamina_bar->GetFillColor() : m_cache_stamina_progress.texture);
             if (m_ui_stamina_bar->IsShownBackground())
             {
                 scaleAlpha(m_ui_stamina_bar->m_UIBackgroundItem, m_cache_stamina_background.texture);
