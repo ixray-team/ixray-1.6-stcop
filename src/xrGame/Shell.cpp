@@ -61,10 +61,10 @@ void CShell::PH_B_CrPr()
 {
 }
 
-void CShell::net_Relcase(CObject* O)
+void CShell::net_Destroy()
 {
-	CPhysicObject::net_Relcase(O);
-	Level().ShellManager().net_Relcase(O);
+	Level().ShellManager().Remove(this);
+	inherited::net_Destroy();
 }
 
 void CShell::ContactCallback(bool& do_collide, bool bo1, dContact& c, SGameMtl* /*material_1*/, SGameMtl* /*material_2*/)
