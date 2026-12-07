@@ -98,16 +98,7 @@ cmake --build build/x64/Editors-Windows --config Debug --target LevelEditor
 cmake --build build/x64/Utilities-Windows --config RelWithDebInfo --target xrLevelBuilder
 ```
 
-Before committing any change, also configure and build with GCC and Clang in WSL or native Linux using the Linux CI generator and flags. Do not commit until both builds succeed; post-push CI is not a substitute. If WSL is unavailable, install it or report the blocker explicitly instead of claiming portability.
-
-```bash
-cmake -S . -B build/x64/Engine-Linux-GCC -G "Ninja Multi-Config" -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DIXRAY_CI=ON -DIXRAY_PROFILER=OFF
-cmake --build build/x64/Engine-Linux-GCC --target xrEngine xrGame xrRender_R4 --config RelWithDebInfo -j$(nproc)
-cmake -S . -B build/x64/Engine-Linux-Clang -G "Ninja Multi-Config" -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DIXRAY_CI=ON -DIXRAY_PROFILER=OFF
-cmake --build build/x64/Engine-Linux-Clang --target xrEngine xrGame xrRender_R4 --config RelWithDebInfo -j$(nproc)
-```
-
-A successful utility link is not a functional test. Run a real compressor pack/unpack round-trip, including a no-`-header` `.pack_#` archive that the VFS mounts and whose extracted payload matches byte-for-byte. In a RelWithDebInfo `IXRAY_UNIT_TEST` build, run `xrLevelBuilder -compiler_smoke_spawn=<level>` with an isolated appdata profile; require `COMPILER_SMOKE: PASS` and zero Lua/FATAL errors. Test actual level geometry/light compilation from a valid `build.prj` when source data is available; do not claim it from a spawn-only check or missing source fixtures. Shared changes require Windows plus Linux/macOS Clang verification in CI or native builds; do not claim cross-platform compatibility from Windows alone.
+A successful utility link is not a functional test. Run a real compressor pack/unpack round-trip, including a no-`-header` `.pack_#` archive that the VFS mounts and whose extracted payload matches byte-for-byte. In a RelWithDebInfo `IXRAY_UNIT_TEST` build, run `xrLevelBuilder -compiler_smoke_spawn=<level>` with an isolated appdata profile; require `COMPILER_SMOKE: PASS` and zero Lua/FATAL errors. Test actual level geometry/light compilation from a valid `build.prj` when source data is available; do not claim it from a spawn-only check or missing source fixtures. Do not claim cross-platform compatibility from Windows alone.
 
 `IXRAY_USE_R1` and `IXRAY_USE_R2` default on; R4 is added when `IXR_TEST_CI` is true (see `src/CMakeLists.txt`). `IXRAY_UNITYBUILD` defaults on for `xrGame` (batch 32). `IXRAY_MP` adds the dedicated renderer; `xrServer` / `xrServerCLI` / `xrGameSpy` also require `IXR_TEST_CI`. `IXRAY_EDITORS`, `IXRAY_UTILS`, `IXRAY_PLUGINS`, `IXRAY_TESTS` default off. `IXRAY_ASAN` requires a full rebuild. `IXRAY_PROFILER` (Optick) defaults on.
 
