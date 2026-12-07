@@ -33,6 +33,7 @@ CCommandVar CActorTools::CommandSave(CCommandVar p1, CCommandVar p2)
 				ELog.Msg		(mtInformation,"Object '%s' successfully saved. Saving time - %3.2f(s).",m_LastFileName.c_str(),T.GetElapsed_sec());
 				m_LastFileName	= temp_fn.c_str();
 				static_cast<CLevelPreferences*>(EPrefs)->AppendActorRecentFile	(m_LastFileName.c_str());
+				UIActorEditorForm::OnObjectSaved(temp_fn.c_str());
 				res				= true;
 			}else{
 				res				= false;

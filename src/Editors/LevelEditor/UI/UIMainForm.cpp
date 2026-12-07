@@ -9,6 +9,7 @@
 #include "Editor/Utils/GitIntegration.h"
 #include "Editor/Utils/GitLFSConfig.h"
 #include "Editor/Terrain/HeightmapUtils.h"
+#include "ActorEditor/ActorEditor.h"
 
 #include "IconsFontAwesome7.h"
 #include "../xrECore/Editor/UILightingForm.h"
@@ -333,6 +334,19 @@ void UIMainForm::DrawContextMenu()
 	ImGui::Separator();
 
 	DrawMenuItemI("Properties", ICON_FA_GEAR, COMMAND_SHOW_PROPERTIES);
+
+	{
+		ESceneObjectTool* ObjectTool = static_cast<ESceneObjectTool*>(Scene->GetTool(OBJCLASS_SCENEOBJECT));
+		CSceneObject* Selected = ObjectTool != nullptr ? (CSceneObject*)(ObjectTool->LastSelected()) : nullptr;
+		const bool HasReference = Selected != nullptr && Selected->m_ReferenceName.size() != 0;
+
+		ImGui::BeginDisabled(!HasReference);
+		if (ImGui::MenuItemI("Open in Actor Editor", ICON_FA_CUBE) && HasReference)
+		{
+			UIActorEditorForm::OpenLibraryObject(Selected->m_ReferenceName.c_str());
+		}
+		ImGui::EndDisabled();
+	}
 
 	if (ImGui::MenuItemI("Make Heightmap", ICON_FA_MOUNTAIN))
 	{

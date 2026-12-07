@@ -35,6 +35,10 @@ public:
 	static void Create(int Tab);
 	// Switches to the tab and loads the object when a file is given
 	static void Open(const char* FileName = nullptr);
+	// Opens a library object (name relative to $objects$, without extension) and frames it
+	static void OpenLibraryObject(const char* RefName);
+	// Reloads the scene instances of a library .object saved by the Actor Editor
+	static void OnObjectSaved(const char* FileName);
 	static void Destroy();
 	static bool IsActive();
 	// Actor tool while the Actor Editor tab is active, otherwise nullptr
