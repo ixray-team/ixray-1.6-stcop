@@ -6,6 +6,7 @@
 
 #include <fstream>
 #include <lua.h>
+#include <regex>
 
 CPluginLua::CPluginLua()
 {

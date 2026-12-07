@@ -30,7 +30,8 @@
 #include "RHIDriversExt.h"
 #include "RHIShaderResourceCache.h"
 #include "RHIStateManager.h"
-#include "Drivers/AMDAntiLag.h"
+
+class CAMDAntiLag;
 
 enum
 {

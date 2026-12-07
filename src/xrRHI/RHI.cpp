@@ -10,6 +10,7 @@
 #include "D3D11/DX11ShaderDeclaration.h"
 #include "D3D11/DX11ShaderResourceStateCache.h"
 #include "D3D11/RHIStateManagerDX11.h"
+#include "Drivers/AMDAntiLag.h"
 
 #include <DirectXMesh.h>
 
