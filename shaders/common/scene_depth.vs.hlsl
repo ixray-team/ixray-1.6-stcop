@@ -17,13 +17,6 @@
 #include "common\scene_depth.hlsli"
 
 #ifdef USE_GRASS
-float2 calc_xz_wave(float2 dir2D, float frac)
-{
-	return dir2D * frac;
-}
-
-#include "common\detail_sway.hlsli"
-
 Output main(uint Corner : SV_VertexID, uint Slot : SV_InstanceID)
 {
 	uint2 Entry = uint2(g_Visible[Slot * 2u], g_Visible[Slot * 2u + 1u]);
@@ -43,10 +36,11 @@ Output main(uint Corner : SV_VertexID, uint Slot : SV_InstanceID)
 	uint Variant = Entry.y >> 28;
 	uint Waves = (max(Variant, 1u) - 1u) * 4u;
 
-	float3 World = mul(QuaternionToMatrix(float4(Item.quat, sqrt(max(0.0f, 1.0f - dot(Item.quat, Item.quat))))), V.P * Scale) + Item.pos;
+	float3 World = mul(detail_rotation(float4(Item.quat, sqrt(max(0.0f, 1.0f - dot(Item.quat, Item.quat))))), V.P * Scale) + Item.pos;
 	float3 P = World;
 	float3 Old = World;
-	DetailSway(grass.wind, grass.waves[Waves], grass.waves[Waves + 1u], grass.waves[Waves + 2u], grass.waves[Waves + 3u], Variant == 0u, V.P, float(asint(V.X << 16) >> 16) * (1.0f / 2048.0f), Scale, Item.pos, Item.trample_visual, Item.trample_dir, World, P, Old);
+	float4 Wind = detail_wind(g_Wind0, g_Wind1, g_WindFlow, g_WindPainted, grass.wind_origin, grass.wind, grass.wind_grid, Item.pos.xz);
+	detail_sway(grass.waves[Waves], grass.waves[Waves + 1u], grass.waves[Waves + 2u], grass.waves[Waves + 3u], Variant == 0u, V.P, float(asint(V.X << 16) >> 16) * (1.0f / 2048.0f), Scale, Item.pos, World, Wind, grass.wind.xy, P, Old);
 
 	O.hpos = mul(grass.view_projection, float4(P, 1.0f));
 	O.hpos.xy += grass.lod.zw * O.hpos.w;
@@ -135,9 +129,7 @@ Output main(uint Corner : SV_VertexID, uint Slot : SV_InstanceID)
 		[branch]
 		if (C.triangles & SCENE_CLUSTER_WAVE)
 		{
-			float Sway = (P.y - World._24) * calc_cyclic(view.wave.w + dot(P, view.wave.xyz));
-			float Weight = float(asint(scene_page_baked(C.vertices, Vertex) << 16) >> 16) * view.wind.w;
-			P.xz += view.wind.xz * (Sway * Weight);
+			P = TreeSway(P, World, scene_page_baked(C.vertices, Vertex));
 		}
 	}
 

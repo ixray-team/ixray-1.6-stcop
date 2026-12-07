@@ -480,31 +480,11 @@ public:
 	virtual bool					is_sun_static			() override { return o.sunstatic || !ForwardDynamicLight(); }
 	virtual u32 get_dx_level() override { return 0x000A0001; }
 
-	virtual void					detail_trample_mark(float x, float y, float z, float radius, float weight, bool isActor = false) override
+	virtual void					detail_repaint(float MinX, float MinZ, float MaxX, float MaxZ) override
 	{
 		if (Details)
-			Details->TrampleMark(x, y, z, radius, weight, isActor);
+			Details->Repaint(MinX, MinZ, MaxX, MaxZ);
 	}
-
-	virtual bool					detail_trample_enabled() const override
-	{
-		extern int ps_trample_enabled;
-		return ps_trample_enabled != 0;
-	}
-
-	virtual float					detail_trample_draw_radius() const override
-	{
-		extern float ps_trample_draw_radius;
-		return ps_trample_draw_radius;
-	}
-
-	// Detail Layers Editor tool (brush overlay + ImGui window)
-	virtual void renderImGuiDebugWindow_DetailLayersEditor() override;
-	void DetailLayers_RenderBrush3D(GfxCmdList& Cmd);
-	// Releases the lazily created brush render objects while the RHI/device is still
-	// alive (called from destroy()). Never leave these statics to DLL detach - the
-	// device is gone by then and their destructors crash on the imported DevicePtr.
-	void DetailLayers_EditorDestroy();
 
 	// Loading / Unloading
 	virtual void create() override;

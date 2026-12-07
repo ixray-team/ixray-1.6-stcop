@@ -94,6 +94,7 @@ enum class ESPATIAL_TYPE : u64
 	CAMP_ZONE			= bit_lshift(50ULL),
 	SMART_COVER			= bit_lshift(51ULL),
 	ANOMAL_ZONE_LOGIC	= bit_lshift(52ULL),
+	WIND				= bit_lshift(53ULL), // Nature::WindSource
 
 	//MAX_FLAG			= bit_lshift(63ULL),
 };

@@ -293,6 +293,28 @@ void CGameFont::Initialize2(const char* name, const char* shader, const char* st
 	CStringTable::LangName();
 	xr_string NameWithExt = CStringTable::LangName() + "\\" + name + ".ttf";
 
+	string128 textureName;
+	xr_sprintf(textureName, "$user$%s", Name); //#TODO optimize
+
+	const u32 CellHeight = u32(fHeight);
+	const auto IsKept = [&](const Raster& Item)
+	{
+		return Item.Height == CellHeight && Item.File == NameWithExt;
+	};
+
+	if ((IsKept(Rasters[0]) || IsKept(Rasters[1])) && pFontRender->ShowFontAtlas(CellHeight))
+	{
+		if (!IsKept(Rasters[0]))
+		{
+			std::swap(Rasters[0], Rasters[1]);
+			std::swap(GlyphData, KeptGlyphs);
+		}
+
+		fCurrentHeight = Rasters[0].LineHeight;
+		pFontRender->Initialize(shader, textureName);
+		return;
+	}
+
 	string_path FullPath;
 	FS.update_path(FullPath, _game_fonts_, NameWithExt.c_str());
 
@@ -327,6 +349,20 @@ void CGameFont::Initialize2(const char* name, const char* shader, const char* st
 #define FT_CEIL(X)  (((X + 63) & -64) / 64)
 
 	float FontSizeInPixels = (float)(OurFont->size->metrics.ascender - OurFont->size->metrics.descender) / 64.0f;
+
+	if (!IsKept(Rasters[0]))
+	{
+		std::swap(Rasters[0], Rasters[1]);
+		KeptGlyphs = std::move(GlyphData);
+		GlyphData.clear();
+	}
+
+	if (Rasters[1].Height == CellHeight)
+	{
+		Rasters[1] = {};
+	}
+
+	Rasters[0] = { NameWithExt, CellHeight, FontSizeInPixels };
 
 	auto CopyGlyphImageToAtlas = [&TargetX, &TargetX2, &TargetY, &TargetY2, FontSizeInPixels](FT_Bitmap& GlyphBitmap)
 		{
@@ -521,9 +557,6 @@ void CGameFont::Initialize2(const char* name, const char* shader, const char* st
 
 	fCurrentHeight = FontSizeInPixels;
 
-	string128 textureName;
-	xr_sprintf(textureName, "$user$%s", Name); //#TODO optimize
-
 	auto TargetDemensionY = 16u;
 
 	while (TargetDemensionY < TargetY2) {
@@ -534,7 +567,7 @@ void CGameFont::Initialize2(const char* name, const char* shader, const char* st
 #endif
 	R_ASSERT2(TargetDemensionY <= TextureDimension, "Font too large, or dimension texture is too small");
 
-	pFontRender->CreateFontAtlas(TextureDimension, TargetDemensionY, textureName, FontBitmap.data());
+	pFontRender->CreateFontAtlas(TextureDimension, TargetDemensionY, textureName, FontBitmap.data(), CellHeight);
 
 
 	FS.r_close(FontFile);

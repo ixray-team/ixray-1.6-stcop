@@ -81,7 +81,6 @@ namespace Hlsl
 #define CBUFFER_END };
 #include "../../../shaders/common/fixed_cb.hlsli"
 #include "../../../shaders/common/post_cb.hlsli"
-#include "../../../shaders/common/detail_cb.hlsli"
 #include "../../../shaders/common/fluid_cb.hlsli"
 #include "../../../shaders/common/extra_cb.hlsli"
 #undef CBUFFER
@@ -89,7 +88,7 @@ namespace Hlsl
 }
 
 using Hlsl::CBFrame, Hlsl::CBView, Hlsl::CBObject, Hlsl::CBMaterial, Hlsl::CBLight, Hlsl::CBPass, Hlsl::CBSkin;
-using Hlsl::CBPost, Hlsl::CBDetail, Hlsl::CBFluid, Hlsl::CBUIIcon, Hlsl::CBVisor, Hlsl::CBEditor, Hlsl::CBDraw;
+using Hlsl::CBPost, Hlsl::CBFree, Hlsl::CBFluid, Hlsl::CBUIIcon, Hlsl::CBVisor, Hlsl::CBEditor, Hlsl::CBDraw;
 static_assert(sizeof(CBDraw) == 96);
 static_assert(offsetof(CBMaterial, m_lmap) == 32);
 
@@ -131,7 +130,7 @@ public:
 	void UpdateScreen();
 
 private:
-	using Blocks = std::tuple<CBFrame, CBView, CBObject, CBMaterial, CBLight, CBPass, CBSkin, CBPost, CBDetail, CBFluid, CBUIIcon, CBVisor, CBEditor, CBDraw>;
+	using Blocks = std::tuple<CBFrame, CBView, CBObject, CBMaterial, CBLight, CBPass, CBSkin, CBPost, CBFree, CBFluid, CBUIIcon, CBVisor, CBEditor, CBDraw>;
 	static constexpr u32 Count = std::tuple_size_v<Blocks>;
 
 	Blocks Shadow{};

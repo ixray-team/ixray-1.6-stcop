@@ -246,6 +246,7 @@ function CSurgeManager:update() PROF_EVENT_BEGIN("surge_manager.script:155:CSurg
         if(diff_sec>=self.surge_time) then
             self:end_surge()
         else
+            level.set_wind_storm(math.min(diff_sec/35, 1))
             if(self.loaded) then
                 if (self.task_given) then
                     level.electronics_break()
@@ -434,6 +435,7 @@ function CSurgeManager:end_surge(manual)
     self.surge_message 		= ""
     self.surge_task_sect 	= ""
     self.task_given 		= false
+    level.set_wind_storm(0)
 
     -- Теперь звук затухает еще некоторое время. Sin!, 11.12.16
     --if(self.effector_set) then

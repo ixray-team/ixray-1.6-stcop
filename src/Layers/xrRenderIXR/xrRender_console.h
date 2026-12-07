@@ -82,6 +82,7 @@ bool ForwardOcclusion();
 bool ForwardOcclusionHistory();
 // ... with the normals its depth pass writes (high shading quality), and with contact shadows on the HUD, which
 // need those normals
+u32 ForwardShadingQuality();
 bool ForwardOcclusionNormals();
 bool ForwardHudShadows();
 bool ForwardReflections();
@@ -103,33 +104,6 @@ extern RENDER_API float ps_r__tf_Mipbias;
 extern RENDER_API	float		ps_r__Detail_l_ambient;
 extern RENDER_API	float		ps_r__Detail_l_aniso;
 extern RENDER_API	float		ps_r__Detail_density;
-
-extern RENDER_API bool ps_r__detail_use_alternative_tree_assets;
-extern RENDER_API bool ps_r__detail_use_cluster_mix_tree_assets;
-extern RENDER_API float ps_r__detail_cluster_seed;
-extern RENDER_API float ps_r__detail_cluster_patch_size_min;
-extern RENDER_API float ps_r__detail_cluster_patch_size_max;
-extern RENDER_API float ps_r__detail_cluster_sharpness;
-extern RENDER_API float ps_r__detail_cluster_warp_min;
-extern RENDER_API float ps_r__detail_cluster_warp_max;
-
-extern RENDER_API bool ps_r__detail_fmb_use_layer_1;
-extern RENDER_API float ps_r__detail_fmb_layer_1_frequency;
-extern RENDER_API float ps_r__detail_fmb_layer_1_amplitude;
-extern RENDER_API float ps_r__detail_fmb_layer_1_seed;
-extern RENDER_API float ps_r__detail_fmb_layer_1_power;
-
-extern RENDER_API bool ps_r__detail_fmb_use_layer_2;
-extern RENDER_API float ps_r__detail_fmb_layer_2_frequency;
-extern RENDER_API float ps_r__detail_fmb_layer_2_amplitude;
-extern RENDER_API float ps_r__detail_fmb_layer_2_seed;
-extern RENDER_API float ps_r__detail_fmb_layer_2_power;
-
-extern RENDER_API bool ps_r__detail_fmb_use_layer_3;
-extern RENDER_API float ps_r__detail_fmb_layer_3_frequency;
-extern RENDER_API float ps_r__detail_fmb_layer_3_amplitude;
-extern RENDER_API float ps_r__detail_fmb_layer_3_seed;
-extern RENDER_API float ps_r__detail_fmb_layer_3_power;
 
 extern RENDER_API	float		ps_r__Tree_SBC;		// scale bias correct
 

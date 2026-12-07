@@ -63,11 +63,11 @@ struct R1Bump
 		fix_texture_name(Base);
 		ref_texture Texture;
 		Texture.create(Base);
-		IsOn = CanBump && ps_r_shading_quality >= 1 && ps_r__common_flags.test(R2FLAG_USE_BUMP) && Texture.bump_exist();
+		IsOn = CanBump && ForwardShadingQuality() >= 1 && ps_r__common_flags.test(R2FLAG_USE_BUMP) && Texture.bump_exist();
 		xr_strconcat(Name, Shader, IsOn ? "_bump" : "");
 
 		// At high shading quality a detailed surface with a bump map of its own takes its detail texture's too
-		const bool IsDetailed = ps_r_shading_quality >= 2 && C.bDetail_Bump && C.bDetail_Diffuse && C.detail_texture && strstr(Shader, "_dt");
+		const bool IsDetailed = ForwardShadingQuality() >= 2 && C.bDetail_Bump && C.bDetail_Diffuse && C.detail_texture && strstr(Shader, "_dt");
 		const shared_str DetailBump = IsDetailed ? DEV->m_textures_description.GetBumpName(C.detail_texture) : shared_str();
 		IsDetailOrphan = DetailBump.size() && !Texture.bump_exist();
 

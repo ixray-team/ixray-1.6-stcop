@@ -346,6 +346,8 @@ CEnvDescriptor::CEnvDescriptor	(shared_str const& identifier) :
 
     wind_velocity		= 0.0f;
     wind_direction		= 0.0f;
+    wind_intensity		= 1.0f;
+    wind_debris			= 1.0f;
     
 	ambient.set			(0,0,0);
 	hemi_color.set		(1,1,1,1);
@@ -425,6 +427,8 @@ void CEnvDescriptor::load	(CEnvironment& environment, CInifile& config, const ch
 
 	wind_velocity			= config.r_float	(identifier,"wind_velocity");
 	wind_direction			= deg2rad(config.r_float(identifier,"wind_direction"));
+	wind_intensity			= config.line_exist(identifier,"wind_intensity") ? config.r_float(identifier,"wind_intensity") : 1.0f;
+	wind_debris				= config.line_exist(identifier,"wind_debris") ? config.r_float(identifier,"wind_debris") : 1.0f;
 
 	if (config.line_exist(identifier, "hemisphere_color"))
 	{
@@ -718,6 +722,8 @@ void CEnvDescriptorMixer::lerp	(CEnvironment* Env, CEnvDescriptor& A, CEnvDescri
 	// wind
 	wind_velocity			=	fi*A.wind_velocity + f*B.wind_velocity;
 	wind_direction			=	fi*A.wind_direction + f*B.wind_direction;
+	wind_intensity			=	fi*A.wind_intensity + f*B.wind_intensity;
+	wind_debris				=	fi*A.wind_debris + f*B.wind_debris;
 
 	m_fSunShaftsIntensity	=	fi*A.m_fSunShaftsIntensity + f*B.m_fSunShaftsIntensity;
 	m_fWaterIntensity		=	fi*A.m_fWaterIntensity + f*B.m_fWaterIntensity;

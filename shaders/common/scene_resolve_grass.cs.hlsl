@@ -51,6 +51,10 @@ StructuredBuffer<SceneGrassItem> g_forward_items : register(t25);
 Buffer<uint> g_forward_grass : register(t26); // the frame's forward list, see SCENE_GRASS_LIST
 StructuredBuffer<SceneGrassBin> g_grass_bins : register(t27);
 StructuredBuffer<SceneGrassShade> g_grass_shade : register(t28);
+Texture2D<float4> g_wind0 : register(t29); // the wind around the eye (scene_grass_wind)
+Texture2D<float4> g_wind1 : register(t30);
+Texture2D<float4> g_wind_flow : register(t31); // the level's flow and painted flow (wind_field.hlsli)
+Texture2D<float4> g_wind_painted : register(t32);
 RWTexture2D<uint2> g_surface : register(u0);
 RWTexture2D<uint> g_thin : register(u1);
 
@@ -72,6 +76,7 @@ float2 calc_xz_wave(float2 direction, float rigidity)
 }
 
 #define GRASS_PULL_ONLY
+#define DETAIL_TRAMPLE g_grass_shade[0].trample
 #include "common\scene_forward_grass.hlsli"
 
 // The shares of the corners at the pixel, and a pixel across and down (resolve_triangle of scene_resolve.cs.hlsl)
@@ -123,6 +128,7 @@ void main(uint3 group_id : SV_GroupID, uint3 inside : SV_GroupThreadID)
     uint first = cluster.index_start + (triangle_idx % SCENE_CLUSTER_TRIANGLES) * 3u;
     uint wave_idx = (max(bin.variant & 0xFFFFu, 1u) - 1u) * 4u;
     float4 waves[4] = { shade.waves[wave_idx], shade.waves[wave_idx + 1u], shade.waves[wave_idx + 2u], shade.waves[wave_idx + 3u] };
+    float4 wind = detail_wind(g_wind0, g_wind1, g_wind_flow, g_wind_painted, shade.wind_origin, shade.wind, shade.wind_grid, g_forward_items[entry & (SCENE_GRASS_ITEMS - 1u)].pos.xz);
 
     float4 clip[3];
     float3 place[3];
@@ -132,7 +138,7 @@ void main(uint3 group_id : SV_GroupID, uint3 inside : SV_GroupThreadID)
     float scatter = 0.0f;
 
     [unroll] for (uint corner_idx = 0u; corner_idx < 3u; corner_idx++) {
-        grass_vertex pulled = grass_pull(bin, entry, g_words[first + corner_idx], shade.wind, waves, shade.shade.xy);
+        grass_vertex pulled = grass_pull(bin, entry, g_words[first + corner_idx], waves, shade.shade.xy, wind, shade.wind.xy);
         place[corner_idx] = pulled.position_world;
         clip[corner_idx] = mul(m_VP, float4(pulled.position_world, 1.0f));
         clip[corner_idx].xy += m_taa_jitter.xy * clip[corner_idx].w;

@@ -14,10 +14,6 @@ public:
 		float scale;
 		Fvector pos;
 		float c_hemi;
-		float trample_strength;
-		float trample_visual;
-		float trample_dirX;
-		float trample_dirZ;
 	};
 	
 	ref_geom			hw_Geom;
@@ -33,7 +29,6 @@ public:
 	u32 FarStart[2][3] = {}; // where the instances drawn with the far mesh start in each list
 	CDetail();
 	void Load(IReader* S);
-	bool LoadFromDM(const char* dm_path);
 	void Optimize();
 	virtual void Unload();
 

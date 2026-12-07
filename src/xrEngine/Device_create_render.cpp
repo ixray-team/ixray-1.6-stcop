@@ -20,6 +20,49 @@ static void* GamePicture()
 // The game's picture as a window among the tools: moved, sized and docked as any of them, the picture fitted
 // into it with its own proportions. Ctrl+Alt hides the tools and this window with them; the picture then fills
 // the main window, as it does without imgui_game_window
+static void DrawGameViewModes()
+{
+	static const struct
+	{
+		const char* Name;
+		float Aspect;
+	} Shapes[] = { { "16:9", 16.0f / 9.0f }, { "16:10", 16.0f / 10.0f }, { "4:3", 4.0f / 3.0f }, { "21:9", 21.0f / 9.0f }, { "1:1", 1.0f } };
+
+	static const int Sizes[][2] = { { 1280, 720 }, { 1600, 900 }, { 1920, 1080 }, { 2560, 1440 }, { 3840, 2160 } };
+
+	if (ImGui::MenuItem("Free", nullptr, psGameViewMode == 0))
+	{
+		psGameViewMode = 0;
+	}
+
+	ImGui::Separator();
+
+	for (const auto& Shape : Shapes)
+	{
+		if (ImGui::MenuItem(Shape.Name, nullptr, psGameViewMode == 1 && std::abs(psGameViewAspect - Shape.Aspect) < 0.01f))
+		{
+			psGameViewMode = 1;
+			psGameViewAspect = Shape.Aspect;
+		}
+	}
+
+	ImGui::Separator();
+
+	for (const auto& Item : Sizes)
+	{
+		string64 Name;
+		xr_sprintf(Name, "%d x %d", Item[0], Item[1]);
+
+		// A size larger than the targets has nothing to draw into
+		if (ImGui::MenuItem(Name, nullptr, psGameViewMode == 2 && psGameViewWidth == Item[0] && psGameViewHeight == Item[1], u32(Item[0]) <= Device.OutputWidth && u32(Item[1]) <= Device.OutputHeight))
+		{
+			psGameViewMode = 2;
+			psGameViewWidth = Item[0];
+			psGameViewHeight = Item[1];
+		}
+	}
+}
+
 static void DrawGameWindow()
 {
 	CImGuiManager& Manager = CImGuiManager::Instance();
@@ -38,6 +81,12 @@ static void DrawGameWindow()
 	{
 		ImGui::SetNextWindowViewport(Viewport->ID);
 	}
+
+	// Docked alone in its place it has no tab bar: the small corner the dock leaves pulls it out or shows the bar
+	// again, and a panel tabbed with it brings the tabs back. Not docked, it has its title bar
+	ImGuiWindowClass Class;
+	Class.DockNodeFlagsOverrideSet = ImGuiDockNodeFlags_AutoHideTabBar;
+	ImGui::SetNextWindowClass(&Class);
 
 	const bool IsShown = ImGui::Begin("Game", nullptr, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoFocusOnAppearing);
 	const ImGuiViewport* Host = ImGui::GetWindowViewport();
@@ -69,50 +118,6 @@ static void DrawGameWindow()
 			Manager.GameViewSize = Size;
 		}
 
-		if (ImGui::BeginPopupContextWindow("GameView"))
-		{
-			static const struct
-			{
-				const char* Name;
-				float Aspect;
-			} Shapes[] = { { "16:9", 16.0f / 9.0f }, { "16:10", 16.0f / 10.0f }, { "4:3", 4.0f / 3.0f }, { "21:9", 21.0f / 9.0f }, { "1:1", 1.0f } };
-
-			static const int Sizes[][2] = { { 1280, 720 }, { 1600, 900 }, { 1920, 1080 }, { 2560, 1440 }, { 3840, 2160 } };
-
-			if (ImGui::MenuItem("Free", nullptr, psGameViewMode == 0))
-			{
-				psGameViewMode = 0;
-			}
-
-			ImGui::Separator();
-
-			for (const auto& Shape : Shapes)
-			{
-				if (ImGui::MenuItem(Shape.Name, nullptr, psGameViewMode == 1 && std::abs(psGameViewAspect - Shape.Aspect) < 0.01f))
-				{
-					psGameViewMode = 1;
-					psGameViewAspect = Shape.Aspect;
-				}
-			}
-
-			ImGui::Separator();
-
-			for (const auto& Item : Sizes)
-			{
-				string64 Name;
-				xr_sprintf(Name, "%d x %d", Item[0], Item[1]);
-
-				// A size larger than the targets has nothing to draw into
-				if (ImGui::MenuItem(Name, nullptr, psGameViewMode == 2 && psGameViewWidth == Item[0] && psGameViewHeight == Item[1], u32(Item[0]) <= Device.OutputWidth && u32(Item[1]) <= Device.OutputHeight))
-				{
-					psGameViewMode = 2;
-					psGameViewWidth = Item[0];
-					psGameViewHeight = Item[1];
-				}
-			}
-
-			ImGui::EndPopup();
-		}
 	}
 	else
 	{
@@ -128,7 +133,9 @@ void DrawMainViewport()
 	CImGuiManager& Manager = CImGuiManager::Instance();
 	Manager.GameDrawList = nullptr;
 
-	if (Manager.IsGameViewWindow() && g_appLoaded)
+	// The Game window holds the picture while it is on: the loading screen and the main menu too, so the picture
+	// does not jump between it and the main window at every load
+	if (Manager.IsGameViewWindow())
 	{
 		return;
 	}
@@ -265,11 +272,26 @@ bool CRenderDevice::InitRenderDevice(ERHI_API_LAYER API)
 	{
 		auto& States = Engine.External.EditorStates;
 
-		if (ImGui::BeginMainMenuBar()) 
+		// The bar is as tall as the tools' icon buttons, or as the tallest strip they put on it the frame before
+		constexpr float BarHeight = 32.0f;
+		const float Tall = std::max(CImGuiManager::Instance().TakeBarHeight(), BarHeight);
+		const bool IsGrown = Tall > ImGui::GetFrameHeight();
+		if (IsGrown)
+		{
+			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, (Tall - ImGui::GetFontSize()) * 0.5f));
+		}
+
+		const bool IsBarShown = ImGui::BeginMainMenuBar();
+		if (IsGrown)
+		{
+			ImGui::PopStyleVar();
+		}
+
+		if (IsBarShown)
 		{
 			if (ImGui::BeginMenu("File"))
 			 {
-				if (ImGui::MenuItem("Exit", "")) 
+				if (ImGui::MenuItem("Exit", ""))
 				{
 					g_pEventManager->Event.Defer("KERNEL:disconnect");
 					g_pEventManager->Event.Defer("KERNEL:quit");
@@ -292,12 +314,29 @@ bool CRenderDevice::InitRenderDevice(ERHI_API_LAYER API)
 				ImGui::MenuItem("Game window", nullptr, &IsGameWindow);
 				ImGui::SetItemTooltip("The game's picture as a window to move, size and dock; Ctrl+Alt brings it back to the whole screen");
 				psImGuiGameWindow = IsGameWindow ? 1 : 0;
+				if (ImGui::BeginMenu("Game window size", IsGameWindow))
+				{
+					DrawGameViewModes();
+					ImGui::EndMenu();
+				}
+
 				ImGui::MenuItem("Dock window", nullptr, &IsDockWindow);
 				ImGui::SetItemTooltip("An empty window to drag onto another screen and dock panels into");
 				psImGuiDockWindow = IsDockWindow ? 1 : 0;
-				
+
 				// TODO: Необходима доработка
 				// ImGui::MenuItem("Effectors", nullptr, &States[static_cast<u8>(EditorUI::CameraEffectors)]);
+
+				ImGui::Separator();
+				static float ShownScale = 0.0f;
+				ShownScale = ImGui::IsAnyItemActive() && ShownScale > 0.0f ? ShownScale : psImGuiScale;
+				ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7.0f);
+				ImGui::SliderFloat("UI scale", &ShownScale, 0.5f, 3.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+				if (ImGui::IsItemDeactivatedAfterEdit())
+				{
+					psImGuiScale = ShownScale;
+				}
+				ImGui::SetItemTooltip("Size of every ImGui window and font; applied when the slider is released (console: imgui_scale)");
 
 				ImGui::EndMenu();
 			}
@@ -353,7 +392,6 @@ bool CRenderDevice::InitRenderDevice(ERHI_API_LAYER API)
 				{
 					ImGui::MenuItem("Cinema Editor", nullptr, &States[static_cast<u8>(EditorUI::Game_CinemaEditor)]);
 					ImGui::MenuItem("Weather Editor", nullptr, &States[static_cast<u8>(EditorUI::Weather)]);
-					ImGui::MenuItem("Detail Layers Editor", nullptr, &States[static_cast<u8>(EditorUI::Tools_DetailLayersEditor)]);
 					ImGui::MenuItem("AI Grid Editor", nullptr, &States[static_cast<u8>(EditorUI::Tools_AIGridEditor)]);
 					ImGui::MenuItem("Car Editor", nullptr, &States[static_cast<u8>(EditorUI::Tools_CarEditor)]);
 					ImGui::MenuItem("PPE Editor", nullptr, &States[static_cast<u8>(EditorUI::Tools_PostProcessEffectorEditor)]);
@@ -404,6 +442,12 @@ bool CRenderDevice::InitRenderDevice(ERHI_API_LAYER API)
 				ImGui::EndMenu();
 			}
 
+			if (ImGui::BeginMenu("Helpers"))
+			{
+				ImGui::MenuItem("Debug views", nullptr, &States[static_cast<u8>(EditorUI::Helpers_DebugViews)]);
+				ImGui::EndMenu();
+			}
+
 			if (ImGui::BeginMenu("Scripting"))
 			{
 				ImGui::MenuItem("Lua: Run code", nullptr, &States[static_cast<u8>(EditorUI::LuaCodespace)]);
@@ -413,16 +457,8 @@ bool CRenderDevice::InitRenderDevice(ERHI_API_LAYER API)
 				ImGui::EndMenu();
 			}
 
-			ImGui::MenuItem("Click `Alt`");
-			static float ShownScale = 0.0f;
-			ShownScale = ImGui::IsAnyItemActive() && ShownScale > 0.0f ? ShownScale : psImGuiScale;
-			ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7.0f);
-			ImGui::SliderFloat("UI scale", &ShownScale, 0.5f, 3.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-			if (ImGui::IsItemDeactivatedAfterEdit())
-			{
-				psImGuiScale = ShownScale;
-			}
-			ImGui::SetItemTooltip("Size of every ImGui window and font; applied when the slider is released (console: imgui_scale)");
+			ImGui::TextDisabled("%s", CImGuiManager::Instance().IsCapturingInputs() ? "Editor (Alt)" : "Game (Alt)");
+			CImGuiManager::Instance().SetBarSpan(ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x, ImGui::GetWindowWidth());
 			ImGui::EndMainMenuBar();
 		}
 
@@ -442,7 +478,7 @@ bool CRenderDevice::InitRenderDevice(ERHI_API_LAYER API)
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-		const bool IsGameWindow = CImGuiManager::Instance().IsGameViewWindow() && g_appLoaded;
+		const bool IsGameWindow = CImGuiManager::Instance().IsGameViewWindow();
 		if (ImGui::Begin("DockSpaceViewport_Main", nullptr, dockspace_window_flags))
 		{
 			// With the picture in a window of its own nothing is behind the dock space: it is a plain one then, under
@@ -590,6 +626,12 @@ void CRenderDevice::ResizeWindow(u32 width, u32 height)
 	{
 		SDL_ShowWindow(g_AppInfo.Window);
 		SDL_RaiseWindow(g_AppInfo.Window);
+
+		// Closed maximized, it opens maximized over the size it had before: the targets follow once it rests
+		if (psWindowMaximized && !psDeviceFlags.is(rsFullscreen))
+		{
+			SDL_MaximizeWindow(g_AppInfo.Window);
+		}
 	}
 
 	// The swap chain is made for the size the window has now, not for the one its events will report

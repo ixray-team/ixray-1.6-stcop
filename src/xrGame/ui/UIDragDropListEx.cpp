@@ -5,6 +5,7 @@
 #include "UICellItem.h"
 #include "UIInventoryInvalidation.h"
 #include "../../xrUI/UICursor.h"
+#include "../../xrUI/UITextureMaster.h"
 #include "../Inventory.h"
 #include "../../xrUI/Widgets/UIFrameWindow.h"
 #include "../../xrEngine/xr_input.h"
@@ -947,11 +948,11 @@ CUICellContainer::CUICellContainer(CUIDragDropListEx* parent)
 {
 	if (m_isInventoryGridDisabled)
 	{
-		hShader->create("hud\\fog_of_war", "ui\\ui_grid_alt");
+		hShader = CUITextureMaster::CreateTextureShader("ui\\ui_grid_alt", "hud\\fog_of_war");
 	}
 	else
 	{
-		hShader->create("hud\\fog_of_war", "ui\\ui_grid");
+		hShader = CUITextureMaster::CreateTextureShader("ui\\ui_grid", "hud\\fog_of_war");
 	}
 	m_cellSpacing.set			( 0, 0 );
 
@@ -1414,11 +1415,11 @@ void CUICellContainer::Draw()
 		m_isInventoryGridDisabled = gridDisabled;
 		if (m_isInventoryGridDisabled)
 		{
-			hShader->create("hud\\fog_of_war", "ui\\ui_grid_alt");
+			hShader = CUITextureMaster::CreateTextureShader("ui\\ui_grid_alt", "hud\\fog_of_war");
 		}
 		else
 		{
-			hShader->create("hud\\fog_of_war", "ui\\ui_grid");
+			hShader = CUITextureMaster::CreateTextureShader("ui\\ui_grid", "hud\\fog_of_war");
 		}
 	}
 

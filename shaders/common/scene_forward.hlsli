@@ -53,8 +53,14 @@ Buffer<uint> g_forward_indices1 : register(t14);
 Buffer<uint> g_forward_indices2 : register(t15);
 Buffer<uint> g_forward_indices3 : register(t16);
 Buffer<uint> g_forward_indices4 : register(t17);
+// The wind (wind_field.hlsli): the two textures around the eye, the level's flow and its painted flow
+Texture2D<float4> g_forward_wind0 : register(t18);
+Texture2D<float4> g_forward_wind1 : register(t19);
+Texture2D<float4> g_forward_wind_flow : register(t20);
+Texture2D<float4> g_forward_wind_painted : register(t21);
+#include "common\wind_field.hlsli"
 
-// The view of the frame's grass cull: its wind and the waves of its variants
+// The view of the frame's grass cull: the waves of its variants
 cbuffer SceneGrassBlock : register(b10)
 {
     SceneGrassView grass;

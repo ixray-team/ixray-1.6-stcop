@@ -4,6 +4,9 @@ c common\scene_cull
 c common\scene_density
 c common\scene_env_build
 c common\scene_grass_cull
+c common\scene_grass_expand
+c common\scene_grass_wind
+c common\scene_grass_wind WIND_VIEW=1
 c common\scene_hiz
 c common\scene_hiz USE_MSAA=1
 c common\scene_lamps_seen
@@ -18,6 +21,7 @@ c common\scene_resolve_grass
 c common\scene_sky_tint
 c common\scene_tiles
 c common\scene_tiles TILES_RESET=1
+c common\scene_wind_debris
 c decal_layer
 c depth_pyramid
 c gtao_filter
@@ -80,6 +84,7 @@ p dof_tiles
 p dof_tiles DOF_TILE_DILATE=1
 p effector_gasmask
 p effects_rain_instanced
+p effects_wind_debris
 p flat_gasmask
 p forward_oit_composite
 p fxaa_main
@@ -882,6 +887,7 @@ v effects_rain_impact
 v effects_rain_instanced
 v effects_sun
 v effects_wallmark
+v effects_wind_debris
 v hud3d
 v hud_crosshair
 v impl_dt

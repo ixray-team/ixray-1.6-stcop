@@ -50,9 +50,7 @@ float4 cluster_position(SceneCluster cluster, uint vertex_idx)
         position = mul(world, float4(position, 1.0f));
 
         [branch] if (cluster.triangles & SCENE_CLUSTER_WAVE) {
-            float sway = (position.y - world._24) * calc_cyclic(view.wave.w + dot(position, view.wave.xyz));
-            float weight = float(asint(scene_page_baked(cluster.vertices, vertex_idx) << 16) >> 16) * view.wind.w;
-            position.xz += view.wind.xz * (sway * weight);
+            position = TreeSway(position, world, scene_page_baked(cluster.vertices, vertex_idx));
         }
     }
 

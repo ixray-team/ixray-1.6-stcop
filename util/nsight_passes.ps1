@@ -5,6 +5,7 @@ param(
     [string]$Ngfx = $env:NSIGHT_NGFX,
     [string]$Passes = "SceneVisibility,DEFER_PART0_SPLIT,DEFER_SUN,DEFER_LIGHT_COMBINE",
     [string]$Commands = "",
+    [string]$Ltx = "",
     [string]$Architecture = "",
     [int]$StartMs = 75000,
     [int]$Runs = 3,
@@ -18,6 +19,8 @@ param(
 #   -Ngfx      ngfx.exe of Nsight Graphics; or NSIGHT_NGFX; else PATH, else the newest installed one
 #   -Passes    GPU event names, or paths such as DEFER_SUN/RenderSunCascade, joined by commas
 #   -Commands  console commands run before the save is loaded, each ending in ';'
+#   -Ltx       settings file to run with instead of user.ltx, as the engine's -ltx takes it. GPU Trace needs D3D12:
+#              a user.ltx on D3D11 gives no trace
 #   -Architecture  Nsight's name of the GPU architecture; guessed from the adapter when empty
 #   -StartMs   when the trace starts; has to be after the level has loaded
 $ErrorActionPreference = "Stop"
@@ -76,7 +79,14 @@ if (-not $Architecture)
 }
 
 $Process = [IO.Path]::GetFileNameWithoutExtension($Exe)
-$Arguments = "-autotest -autotest_frames 1000000 -autotest_warmup 300 -autotest_timeout 600 -autotest_cmd $Commands start server($Save/single/alife/load) client(localhost)"
+
+# The runs end by stopping every process of that name: one that is someone's own session is not ours to stop
+if (Get-Process $Process -ErrorAction SilentlyContinue)
+{
+    throw "close these first: $Process"
+}
+
+$Arguments = "-autotest -autotest_frames 1000000 -autotest_warmup 300 -autotest_timeout 600 $(if ($Ltx) { "-ltx $Ltx " })-autotest_cmd $Commands start server($Save/single/alife/load) client(localhost)"
 $Extra = @()
 
 # Without a known architecture Nsight takes its own default metrics; the table then has times only

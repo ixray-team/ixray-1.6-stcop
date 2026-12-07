@@ -38,6 +38,8 @@ cbuffer SceneGrassBlock : register(b1)
 {
 	SceneGrassView grass;
 }
+
+#define DETAIL_TRAMPLE grass.trample
 #endif
 
 StructuredBuffer<SceneCluster> g_Clusters : register(t0);
@@ -62,6 +64,11 @@ Buffer<uint> g_Indices2 : register(t14);
 Buffer<uint> g_Indices3 : register(t15);
 Buffer<uint> g_Indices4 : register(t16);
 StructuredBuffer<SceneModel> g_Models : register(t17); // the frame's table of moving objects, from view.second.z
+// The wind (wind_field.hlsli): the two textures around the eye, the level's flow and its painted flow
+Texture2D<float4> g_Wind0 : register(t18);
+Texture2D<float4> g_Wind1 : register(t19);
+Texture2D<float4> g_WindFlow : register(t20);
+Texture2D<float4> g_WindPainted : register(t21);
 
 #define SCENE_PAGE_WORDS g_ClusterIndices
 #include "common\scene_pages.hlsli"
@@ -144,6 +151,15 @@ float calc_cyclic(float x)
 {
 	float f = 1.4142f * sin(x * 3.14159f);
 	return f * f - 1.0f;
+}
+
+#include "common\detail_sway.hlsli"
+
+// returns where a vertex of a swaying tree stands: P in the world, swayed by the wind at its root
+float3 TreeSway(float3 P, float3x4 World, uint Weight)
+{
+	float2 Wind = tree_wind(g_Wind0, g_Wind1, g_WindFlow, g_WindPainted, view.wind_origin, view.wind_field, view.wind_grid, float2(World._14, World._34));
+	return tree_place(P, float3(World._14, World._24, World._34), Wind, view.wind_field.w != 0.0f, view.wave, view.wind.xyz, float(asint(Weight << 16) >> 16) * view.wind.w);
 }
 
 #endif

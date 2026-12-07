@@ -6,6 +6,7 @@
 #include "../../xrEngine/IGame_Level.h"
 #include "../../xrEngine/Environment.h"
 #include "../../xrEngine/Fmesh.h"
+#include "../../xrEngine/Nature/NatureWind.h"
 
 #include "FTreeVisual.h"
 
@@ -71,6 +72,39 @@ void FTreeVisual::Load(const char* N, IReader* data, u32 dwFlags)
 	c_c_sun				= "c_sun";
 }
 
+// The trees' rotation and wave phase, carried a frame at a time and kept within a turn: time times a rate the weathers
+// blend would jump by the whole time played at every change of rate, faster the longer the game runs. Culls ask from
+// the task pool
+namespace
+{
+struct TreeClock
+{
+	xrCriticalSection Guard;
+	u32 Frame = u32(-1);
+	float Time = 0.0f;
+	float Rotation = 0.0f; // radians
+	float Phase = 0.0f; // cycles
+
+	void Tick(const CEnvDescriptorMixer& Env, float& OutRotation, float& OutPhase)
+	{
+		xrCriticalSectionGuard Lock(Guard);
+
+		if (Frame != RFrame.dwFrame)
+		{
+			const float Step = Frame == u32(-1) ? 0.0f : std::clamp(RFrame.fTimeGlobal - Time, 0.0f, 0.25f);
+			Frame = RFrame.dwFrame;
+			Time = RFrame.fTimeGlobal;
+			Rotation = std::fmod(Rotation + PI_MUL_2 * Step / std::max(Env.trees_rotation, 1e-3f), PI_MUL_2);
+			const float Turned = Phase + Step * Env.trees_speed / PI_MUL_2;
+			Phase = Turned - std::floor(Turned);
+		}
+
+		OutRotation = Rotation;
+		OutPhase = Phase;
+	}
+} g_TreeClock;
+} // namespace
+
 struct	FTreeVisual_setup
 {
 	u32			dwFrame;
@@ -90,13 +124,14 @@ struct	FTreeVisual_setup
 		const CEnvDescriptorMixer* currentEnv = &RFrame.Env();
 
 		// Calc wind-vector3, scale
-		float	tm_rot			= PI_MUL_2 * RFrame.fTimeGlobal / currentEnv->trees_rotation;
+		float	tm_rot, phase;
+		g_TreeClock.Tick		(*currentEnv, tm_rot, phase);
 		wind.set				(std::sin(tm_rot),0, std::cos(tm_rot),0);	wind.normalize	();	wind.mul(currentEnv->trees_amplitude);	// dir1*amplitude
+		wind.y					= Nature::LevelWind().Level.Sway;	// read by tree_place alone: the old sway takes xz
 		scale					= 1.f/float(FTreeVisual_quant);
 
-		// setup constants
-		wave.set				(currentEnv->trees_wave.x, currentEnv->trees_wave.y, currentEnv->trees_wave.z, RFrame.fTimeGlobal * currentEnv->trees_speed);			// wave
-		wave.div				(PI_MUL_2);
+		// setup constants: xyz across the world in cycles a metre, w the phase in cycles
+		wave.set				(currentEnv->trees_wave.x / PI_MUL_2, currentEnv->trees_wave.y / PI_MUL_2, currentEnv->trees_wave.z / PI_MUL_2, phase);
 	}
 };
 

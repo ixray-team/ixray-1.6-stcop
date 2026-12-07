@@ -60,6 +60,7 @@
 #include "../xrEngine/GameMtlLib.h"
 #include "../xrEngine/Rain.h"
 #include "../xrEngine/thunderbolt.h"
+#include "../xrEngine/Nature/NatureWind.h"
 #include "material_manager.h"
 #include "../xrUI/Widgets/UIActionRepeaters.h"
 
@@ -2008,6 +2009,10 @@ void CLevel::script_register(lua_State *L)
 		def("low_cover_in_direction",			low_cover_in_direction),
 		def("vertex_in_direction",				vertex_in_direction),
 		def("rain_factor",						rain_factor),
+		def("set_wind_storm", +[](float Value) { Nature::LevelWind().Storm = std::isfinite(Value) ? std::clamp(Value, 0.0f, 1.0f) : 0.0f; }),
+		def("add_wind_burst", +[](Fvector Position, float Radius, float Strength, float Seconds) { Nature::LevelWind().Burst(Position, Radius, Strength, Seconds); }),
+		def("add_wind_swirl", +[](Fvector Position, float Radius, float Strength, float Seconds) { Nature::LevelWind().Burst(Position, Radius, Strength, Seconds, Nature::WindSourceKind::Swirl); }),
+		def("add_wind_wave", +[](Fvector Position, float Radius, float Strength, float Seconds) { Nature::LevelWind().Burst(Position, Radius, Strength, Seconds, Nature::WindSourceKind::Wave); }),
 		def("patrol_path_exists",				patrol_path_exists),
 		def("vertex_position",					vertex_position),
 		def("name",								get_name),

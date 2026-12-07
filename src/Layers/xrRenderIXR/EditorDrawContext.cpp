@@ -138,9 +138,6 @@ void CEditorDrawContext::BindDetailInstance(ref_shader& Shader, u32 Pass)
 		float scale;
 		Fvector pos;
 		float hemi;
-		float trample_strength;
-		float trample_visual;
-		float trample_dir[2];
 	};
 
 	static const SInstance Inst = []

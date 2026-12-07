@@ -271,8 +271,12 @@ void CRender::render_menu(GfxCmdList& Cmd) {
 	float	d_Z = EPS_S;
 	float	d_W = 1.f;
 
-	p0.set(.5f / _w, .5f / _h);
-	p1.set((_w + .5f) / _w, (_h + .5f) / _h);
+	// The menu was drawn into the view's part of its target, which may be larger than the view: the whole target read
+	// here would squeeze it and show the rows past the view
+	const float Wide = float(std::max(Target->rt_Generic->dwWidth, 1u));
+	const float High = float(std::max(Target->rt_Generic->dwHeight, 1u));
+	p0.set(.5f / Wide, .5f / High);
+	p1.set((_w + .5f) / Wide, (_h + .5f) / High);
 
 	FVF::TL* pv = (FVF::TL*)Dynamic.Lock(4, EVertexFormat::TL, Offset);
 
@@ -1126,7 +1130,6 @@ void CRender::RenderForwardLevel(GfxCmdList& Cmd)
 	}
 
 	Target->u_setrt(Cmd, Target->rt_Generic_0, nullptr, RDepth);
-	DetailLayers_RenderBrush3D(Cmd);
 
 	if (Wallmarks)
 	{
@@ -1169,6 +1172,12 @@ void CRender::RenderForwardLevel(GfxCmdList& Cmd)
 
 	{
 		GPU_EVENT(EnvironmentLast);
+
+		if (!EditorMode)
+		{
+			Scene.DrawDebris(Cmd);
+		}
+
 		dxRainRender::Draw();
 		dxThunderboltRender::Draw();
 	}

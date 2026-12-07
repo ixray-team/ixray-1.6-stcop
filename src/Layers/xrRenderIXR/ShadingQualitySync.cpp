@@ -54,7 +54,7 @@ namespace
 // What a blender takes of the settings when it compiles a material, beyond the defines of its stages
 u64 CRender::MaterialKey() const
 {
-	const u32 Key[] = { ps_r_shading_quality, ps_r_msaa != 0, u32(ForwardOcclusion()), u32(ForwardOcclusionNormals()), u32(ForwardReflections()), u32(ForwardVelocityPass()), u32(ForwardWboit()),
+	const u32 Key[] = { ps_r_shading_quality, ps_r_msaa != 0, u32(ForwardOcclusion()), u32(ForwardOcclusionNormals()), u32(ForwardReflections()), u32(HasReflectionCube()), u32(ForwardVelocityPass()), u32(ForwardWboit()),
 		ps_r2_ls_flags.get() & R2FLAG_DETAIL_BUMP, ps_r__common_flags.get() & R2FLAG_USE_BUMP, ps_r1_flags.get() & R1FLAG_TERRAIN_MASK, ps_r2_ls_flags_ext.get() & R2FLAGEXT_WIREFRAME };
 	return ShaderSources::HashBytes(Key, sizeof(Key));
 }
@@ -83,7 +83,7 @@ bool CRender::IsSettingsReady()
 		SettingsTimer.Start();
 		// Where the blenders compile the materials otherwise, stages there are none of yet may be asked for
 		const bool HasLearned = Wanted.ShadingQuality != ShadersApplied.ShadingQuality || Wanted.IsMsaa != ShadersApplied.IsMsaa || Wanted.HasOcclusion() != ShadersApplied.HasOcclusion() || Wanted.HasNormals() != ShadersApplied.HasNormals() ||
-			Wanted.Reflections != ShadersApplied.Reflections || Wanted.Velocity != ShadersApplied.Velocity;
+			Wanted.Reflections != ShadersApplied.Reflections || (Wanted.OffscreenQuality != 0) != (ShadersApplied.OffscreenQuality != 0) || Wanted.Velocity != ShadersApplied.Velocity;
 		CResourceManager& Resources = *dxRenderDeviceRender::Instance().Resources;
 
 		if (Scene.IsForwardBinned() || HasLearned)

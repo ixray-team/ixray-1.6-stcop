@@ -546,10 +546,16 @@ void CMainMenu::OnFrame()
 		CheckForErrorDlg();
 		// The size the interface is made for: the view may pass through many sizes before it rests at one
 		Fvector2 newRatio	= Fvector2().set((float)g_UiView.x, (float)g_UiView.y);
+		// A view that only changed its size (the Game window's) is no change of the video settings: the menu is laid
+		// out again and not told of a reload, which it answers by opening the settings
+		const bool IsViewOnly		= m_Flags.test(flViewReload);
+		m_Flags.set					(flViewReload, false);
+
 		if(!newRatio.similar(m_activatedScreenRatio))
 		{
 			ReloadUI();
-			m_startDialog->SendMessage(m_startDialog, MAIN_MENU_RELOADED, nullptr);
+			if(!IsViewOnly)
+				m_startDialog->SendMessage(m_startDialog, MAIN_MENU_RELOADED, nullptr);
 		}
 	}
 }
@@ -780,6 +786,9 @@ void CMainMenu::OnDeviceReset()
 	// A view that changed its size reset no device: nothing to restart
 	if(IsActive() && g_pGameLevel && !g_IsViewResize)
 		SetNeedVidRestart();
+
+	if(g_IsViewResize && IsActive())
+		m_Flags.set(flViewReload, true);
 }
 
 // -------------------------------------------------------------------------------------------------

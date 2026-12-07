@@ -271,6 +271,7 @@ void GpuScene::Load(const xr_vector<dxRender_Visual*>& Visuals, const xr_vector<
 	BoundTextures.clear();
 	SortedStatics.clear();
 	SortedStreams.clear();
+	ForgetDebrisTrees();
 
 	ShaderExternalMap WaveDefines;
 	WaveDefines["USE_TREEWAVE"] = "1";
@@ -445,6 +446,11 @@ void GpuScene::Load(const xr_vector<dxRender_Visual*>& Visuals, const xr_vector<
 				const bool IsSwaying = Main && (Main->Features & (MaterialFeature::Placed | MaterialFeature::Still)) == MaterialFeature::Placed;
 				const bool IsWaving = IsSwaying || (Kind != ECaster::None && Material->E[ShaderVariant::Shadow]->passes[0]->vs._get() == (Kind == ECaster::Alpha ? WaveAlphaShader : WaveShader)._get());
 				Add({ Visual, Mesh, u32(InstanceRecords.size()), Record.transform, &Tree->GetTransform(), IsWaving, Kind == ECaster::Alpha, Base, SCENE_CLUSTER_DEPTH, Detailed ? Detailed->GetWindow() : nullptr, Pending }, Kind, Material);
+
+				if (IsWaving)
+				{
+					AddDebrisTree(Tree->GetTransform(), Visual->vis.box);
+				}
 			}
 			else if (dynamic_cast<Fvisual*>(Visual))
 			{

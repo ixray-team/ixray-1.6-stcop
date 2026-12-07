@@ -30,6 +30,10 @@ StructuredBuffer<SceneInstance> g_instances : register(t2);
 StructuredBuffer<SceneMaterial> g_materials : register(t3);
 Buffer<uint> g_words : register(t10);
 Buffer<uint> g_visible : register(t11);
+Texture2D<float4> g_wind0 : register(t18); // the wind's textures of the forward layout (scene_forward.hlsli)
+Texture2D<float4> g_wind1 : register(t19);
+Texture2D<float4> g_wind_flow : register(t20);
+Texture2D<float4> g_wind_painted : register(t21);
 
 #define SCENE_PAGE_WORDS g_words
 #include "common\scene_pages.hlsli"

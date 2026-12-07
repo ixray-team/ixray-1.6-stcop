@@ -183,9 +183,6 @@ void CRender::destroy()
 	Device.PaceFrame = nullptr;
 	Pacer.Destroy();
 	ResetSunShadowCache();
-	// Release the editor's lazily created brush resources while the device is still
-	// alive - their destructors dereference DEV, which is null by DLL detach time.
-	DetailLayers_EditorDestroy();
 	RainPuddleWater.Destroy();
 	HeightfieldShadows.Destroy();
 	// Held past this point it is let go when the library unloads, after the device
@@ -600,7 +597,8 @@ bool CRender::HasReflectionCube() const
 {
 	// The cube serves the glass and, without the screen trace, every mirror: not the trace, only the frame of high shading
 	// with its occlusion, whose depth pass splits the surfaces it is drawn with
-	return o.offscreen_reflecitons && ForwardOcclusionNormals();
+	const ShaderSettings* Settings = ShaderSettingsScope::Current();
+	return (Settings ? Settings->OffscreenQuality != 0 : bool(o.offscreen_reflecitons)) && ForwardOcclusionNormals();
 }
 
 bool CRender::NeedMotionVectors() const

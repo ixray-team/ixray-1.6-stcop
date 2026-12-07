@@ -23,6 +23,7 @@ void CRenderDevice::ReadWindowState()
 	Window.IsFocused = (Flags & SDL_WINDOW_INPUT_FOCUS) != 0;
 	Window.IsOccluded = (Flags & SDL_WINDOW_OCCLUDED) != 0;
 	Window.IsFullscreen = (Flags & SDL_WINDOW_FULLSCREEN) != 0;
+	Window.IsMaximized = (Flags & SDL_WINDOW_MAXIMIZED) != 0;
 }
 
 bool CRenderDevice::on_event	(SDL_Event& Event)

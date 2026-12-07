@@ -58,6 +58,11 @@ Texture2DArray g_bucket15 : register(t21);
 StructuredBuffer<SceneMaterial> g_materials : register(t22); // the level's, a head being the one loaded now or none
 StructuredBuffer<SceneTreeLight> g_tree_lights : register(t23);
 StructuredBuffer<uint> g_tiles : register(t24);
+// The wind the trees sway in (wind_field.hlsli)
+Texture2D<float4> g_wind0 : register(t60);
+Texture2D<float4> g_wind1 : register(t61);
+Texture2D<float4> g_wind_flow : register(t62);
+Texture2D<float4> g_wind_painted : register(t63);
 RWTexture2D<uint2> g_surface : register(u0);
 RWTexture2D<uint> g_thin : register(u1);
 

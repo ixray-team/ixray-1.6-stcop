@@ -644,27 +644,28 @@ void GpuScene::CreatePasses(const xr_vector<Hlsl::SceneCluster>& Records, const 
 		{ 0, 1, nri::DescriptorType::STORAGE_BUFFER, Compute } };
 	const nri::DescriptorRangeDesc ChunkRanges[4] = { { 0, 1, nri::DescriptorType::STRUCTURED_BUFFER, Compute }, { 5, 2, nri::DescriptorType::STORAGE_BUFFER, Compute }, { 1, 1, nri::DescriptorType::TEXTURE, Compute, nri::DescriptorRangeBits::PARTIALLY_BOUND },
 		{ 2, 1, nri::DescriptorType::STRUCTURED_BUFFER, Compute } };
-	// The visible lists and the skinned vertices are written again while a set with them is still on the command list
-	const nri::DescriptorRangeDesc DrawRanges[4] = { { 0, 5 + PageSlots, nri::DescriptorType::STRUCTURED_BUFFER, Vertex, nri::DescriptorRangeBits::ALLOW_UPDATE_AFTER_SET }, { 5 + PageSlots, 2 + PageSlots, nri::DescriptorType::BUFFER, Vertex, nri::DescriptorRangeBits::ALLOW_UPDATE_AFTER_SET }, { 0, 1, nri::DescriptorType::TEXTURE, Pixel },
-		{ 7 + 2 * PageSlots, 1, nri::DescriptorType::STRUCTURED_BUFFER, Vertex } };
+	// The visible lists and the skinned vertices are written again while a set with them is still on the command list.
+	// The wind's four textures (WindReads), which the grass and the swaying trees read, are in every set
+	const nri::DescriptorRangeDesc DrawRanges[5] = { { 0, 5 + PageSlots, nri::DescriptorType::STRUCTURED_BUFFER, Vertex, nri::DescriptorRangeBits::ALLOW_UPDATE_AFTER_SET }, { 5 + PageSlots, 2 + PageSlots, nri::DescriptorType::BUFFER, Vertex, nri::DescriptorRangeBits::ALLOW_UPDATE_AFTER_SET }, { 0, 1, nri::DescriptorType::TEXTURE, Pixel },
+		{ 7 + 2 * PageSlots, 1, nri::DescriptorType::STRUCTURED_BUFFER, Vertex }, { 8 + 2 * PageSlots, 4, nri::DescriptorType::TEXTURE, Vertex, nri::DescriptorRangeBits::PARTIALLY_BOUND } };
 
 	CullLayout = CreateLayout(Compute, CullRanges, 6);
 	RangeLayout = CreateLayout(Compute, ChunkRanges, 4);
 	DensityLayout = CreateLayout(Compute, DensityRanges, 4);
-	DrawLayout = CreateLayout(Vertex | Pixel, DrawRanges, 4);
+	DrawLayout = CreateLayout(Vertex | Pixel, DrawRanges, 5);
 
 	if (Api.GetDeviceDesc(Gpu).features.meshShader && nri::nriGetInterface(Gpu, NRI_INTERFACE(nri::MeshShaderInterface), &MeshApi) == nri::Result::SUCCESS)
 	{
 		// The same ranges for the other stage: a set of DrawLayout is bound to either
-		nri::DescriptorRangeDesc MeshRanges[4];
-		std::copy_n(DrawRanges, 4, MeshRanges);
+		nri::DescriptorRangeDesc MeshRanges[5];
+		std::copy_n(DrawRanges, 5, MeshRanges);
 
 		for (nri::DescriptorRangeDesc& Range : MeshRanges)
 		{
 			Range.shaderStages = Range.shaderStages == Vertex ? nri::StageBits::MESH_SHADER : Range.shaderStages;
 		}
 
-		MeshLayout = CreateLayout(nri::StageBits::MESH_SHADER | Pixel, MeshRanges, 4);
+		MeshLayout = CreateLayout(nri::StageBits::MESH_SHADER | Pixel, MeshRanges, 5);
 	}
 
 	CullShader = DEV->_CreateCS("common\\scene_cull");
@@ -698,6 +699,7 @@ void GpuScene::CreatePasses(const xr_vector<Hlsl::SceneCluster>& Records, const 
 	Block.type = nri::BufferView::CONSTANT_BUFFER;
 	Block.size = (sizeof(Hlsl::SceneView) + 255) & ~255u;
 	Api.CreateBufferView(Block, ViewBlock);
+	MakeWind();
 
 	Clusters = CreateTable(Records, "Scene clusters");
 
@@ -831,7 +833,7 @@ void GpuScene::CreatePasses(const xr_vector<Hlsl::SceneCluster>& Records, const 
 	PoolDesc.structuredBufferMaxNum = 10 + PageSlots + 2 * (6 + PageSlots);
 	PoolDesc.bufferMaxNum = 3 + 2 * (2 + PageSlots);
 	PoolDesc.storageBufferMaxNum = 8;
-	PoolDesc.textureMaxNum = 4;
+	PoolDesc.textureMaxNum = 12;
 	Api.CreateDescriptorPool(Gpu, PoolDesc, Pool);
 
 	Api.AllocateDescriptorSets(*Pool, *CullLayout, 0, &CullSet, 1, 0);
@@ -840,13 +842,13 @@ void GpuScene::CreatePasses(const xr_vector<Hlsl::SceneCluster>& Records, const 
 	Api.AllocateDescriptorSets(*Pool, *DrawLayout, 0, &DrawSet, 1, 0);
 	Api.AllocateDescriptorSets(*Pool, *DrawLayout, 0, &AlphaSet, 1, 0);
 
-	const nri::UpdateDescriptorRangeDesc Updates[10] = {
+	const nri::UpdateDescriptorRangeDesc Updates[12] = {
 		{ CullSet, 0, 0, CullTables, 4 }, { CullSet, 1, 0, CullOutputs, 3 },
 		{ DrawSet, 0, 0, DrawTables, 5 + PageSlots }, { DrawSet, 1, 0, DrawLists, 2 + PageSlots },
 		{ AlphaSet, 0, 0, DrawTables, 5 + PageSlots }, { AlphaSet, 1, 0, AlphaLists, 2 + PageSlots },
-		{ DrawSet, 3, 0, &ModelView, 1 }, { AlphaSet, 3, 0, &ModelView, 1 },
+		{ DrawSet, 3, 0, &ModelView, 1 }, { AlphaSet, 3, 0, &ModelView, 1 }, { DrawSet, 4, 0, WindReads, 4 }, { AlphaSet, 4, 0, WindReads, 4 },
 		{ DrawSet, 2, 0, &AlphaView, 1 }, { AlphaSet, 2, 0, &AlphaView, 1 } };
-	Api.UpdateDescriptorRanges(Updates, AlphaView ? 10 : 8);
+	Api.UpdateDescriptorRanges(Updates, AlphaView ? 12 : 10);
 
 	nri::Descriptor* SeenOutput = MakeView(Seen.Buffer, nri::BufferView::STORAGE_BUFFER, nri::Format::R32_UINT);
 	const nri::UpdateDescriptorRangeDesc SeenUpdates[3] = { { CullSet, 1, 3, &SeenOutput, 1 }, { CullSet, 3, 0, &ClusterLodView, 1 }, { CullSet, 5, 0, &ModelView, 1 } };
@@ -877,7 +879,7 @@ void GpuScene::CreatePasses(const xr_vector<Hlsl::SceneCluster>& Records, const 
 	PoolDesc.structuredBufferMaxNum = (8 + 2 * (6 + PageSlots)) * OwnViewCount;
 	PoolDesc.bufferMaxNum = (2 + 2 * (2 + PageSlots)) * OwnViewCount;
 	PoolDesc.storageBufferMaxNum = 7 * OwnViewCount;
-	PoolDesc.textureMaxNum = 4 * OwnViewCount;
+	PoolDesc.textureMaxNum = 12 * OwnViewCount;
 	Api.CreateDescriptorPool(Gpu, PoolDesc, OwnPool);
 
 	for (OwnView& Own : OwnViews)
@@ -903,11 +905,11 @@ void GpuScene::CreatePasses(const xr_vector<Hlsl::SceneCluster>& Records, const 
 		OwnLists[1] = MakeView(Own.Visible.Buffer, nri::BufferView::BUFFER, nri::Format::R32_UINT);
 		OwnAlphaLists[1] = MakeView(Own.VisibleAlpha.Buffer, nri::BufferView::BUFFER, nri::Format::R32_UINT);
 
-		const nri::UpdateDescriptorRangeDesc OwnUpdates[16] = { { Own.RangeSet, 3, 0, &ClusterLodView, 1 }, { Own.CullSet, 0, 0, CullTables, 4 }, { Own.CullSet, 1, 0, Outputs, 5 }, { Own.CullSet, 3, 0, &ClusterLodView, 1 }, { Own.CullSet, 4, 0, Reads, 2 },
+		const nri::UpdateDescriptorRangeDesc OwnUpdates[18] = { { Own.RangeSet, 3, 0, &ClusterLodView, 1 }, { Own.CullSet, 0, 0, CullTables, 4 }, { Own.CullSet, 1, 0, Outputs, 5 }, { Own.CullSet, 3, 0, &ClusterLodView, 1 }, { Own.CullSet, 4, 0, Reads, 2 },
 			{ Own.CullSet, 5, 0, &ModelView, 1 }, { Own.RangeSet, 0, 0, &RangeView, 1 }, { Own.RangeSet, 1, 0, Writes, 2 }, { Own.DrawSet, 0, 0, DrawTables, 5 + PageSlots }, { Own.DrawSet, 1, 0, OwnLists, 2 + PageSlots },
 			{ Own.DrawSet, 3, 0, &ModelView, 1 }, { Own.AlphaSet, 0, 0, DrawTables, 5 + PageSlots }, { Own.AlphaSet, 1, 0, OwnAlphaLists, 2 + PageSlots }, { Own.AlphaSet, 3, 0, &ModelView, 1 },
-			{ Own.DrawSet, 2, 0, &AlphaView, 1 }, { Own.AlphaSet, 2, 0, &AlphaView, 1 } };
-		Api.UpdateDescriptorRanges(OwnUpdates, AlphaView ? 16 : 14);
+			{ Own.DrawSet, 4, 0, WindReads, 4 }, { Own.AlphaSet, 4, 0, WindReads, 4 }, { Own.DrawSet, 2, 0, &AlphaView, 1 }, { Own.AlphaSet, 2, 0, &AlphaView, 1 } };
+		Api.UpdateDescriptorRanges(OwnUpdates, AlphaView ? 18 : 16);
 	}
 }
 
@@ -982,6 +984,9 @@ void GpuScene::Unload()
 		{
 			Api.DestroyPipeline(GrassCullPipeline);
 			Api.DestroyPipelineLayout(GrassLayout);
+			Api.DestroyPipeline(GrassExpandPipeline);
+			Api.DestroyPipelineLayout(GrassExpandLayout);
+			GrassExpandShader = nullptr;
 			Api.DestroyDescriptorPool(GrassPool);
 			Api.DestroyDescriptor(GrassBlock);
 			GrassBlock = nullptr;
@@ -1008,6 +1013,9 @@ void GpuScene::Unload()
 			GrassVertex = nullptr;
 			GrassPixels = nullptr;
 		}
+
+		ReleaseWind();
+		ReleaseDebris();
 
 		std::fill(std::begin(IndexPageBuffers), std::end(IndexPageBuffers), nullptr);
 		std::fill(std::begin(IndexPageViews), std::end(IndexPageViews), nullptr);

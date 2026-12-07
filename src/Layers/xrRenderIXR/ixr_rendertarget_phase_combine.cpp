@@ -73,6 +73,15 @@ void CRenderTarget::phase_post(GfxCmdList& Cmd)
 		}
 	}
 
+	// r_debug_view wind: the grass's wind at every pixel's place, in place of the picture
+	if (ps_r_debug_view == DebugView_Wind)
+	{
+		GPU_EVENT(debug_wind);
+		u_setrt(Cmd, (u32)Cmd.GetWidth(), (u32)Cmd.GetHeight(), nullptr, nullptr, nullptr, nullptr);
+		Cmd.SetView(RFrame.mView, RFrame.mProject);
+		RImplementation.Scene.DrawWind(Cmd, rt_Position->pSurface, rt_Generic_0->pSurface);
+	}
+
 	u_setrt(Cmd, get_width(), get_height(), 0, 0, 0, 0);
 	RImplementation.rmNormal();
 

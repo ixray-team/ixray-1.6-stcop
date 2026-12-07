@@ -170,7 +170,6 @@ void RegisterImGuiInGame()
 		CImGuiManager::Instance().Subscribe("PPE Editor", CImGuiManager::ERenderPriority::eMedium, RenderPPEEditor);
 		CImGuiManager::Instance().Subscribe("Input Manager", CImGuiManager::ERenderPriority::eMedium, RenderToolsInputManagerWindow);
 		CImGuiManager::Instance().Subscribe("SVGStorageViewer", CImGuiManager::ERenderPriority::eMedium, RenderToolsRenderDebugSVGStorageViewerWindow);
-		CImGuiManager::Instance().Subscribe("DetailLayersEditor", CImGuiManager::ERenderPriority::eMedium, RenderDetailLayersEditorWindow);
 		CImGuiManager::Instance().Subscribe("AIGridEditor", CImGuiManager::ERenderPriority::eMedium, RenderAIGridEditorWindow);
 		CImGuiManager::Instance().Subscribe("Hud Adjust", CImGuiManager::ERenderPriority::eMedium, RenderHUDAdjustManager);
 		CImGuiManager::Instance().Subscribe("Watch Debug", CImGuiManager::ERenderPriority::eMedium, RenderWatchDebugWindow);

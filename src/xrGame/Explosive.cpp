@@ -19,6 +19,7 @@
 #include "Level_Bullet_Manager.h"
 #include "xrMessages.h"
 #include "../xrEngine/GameMtlLib.h"
+#include "../xrEngine/Nature/NatureWind.h"
 
 #ifdef DEBUG
 #	include "../xrEngine/StatGraph.h"
@@ -144,6 +145,9 @@ void CExplosive::Load(CInifile const *ini,const char* section)
 	m_sBlastEndActorCallback = pSettings->read_if_exists<str_c>(section, "actor_blast_end_callback", "");
 	m_uBlastUpdateTime = pSettings->read_if_exists<u32>(section, "blast_update_time", 2000);
 	m_uParticlesUpdateTime = pSettings->read_if_exists<u32>(section, "particles_update_time", 500);
+	WindRadius = ini->read_if_exists<float>(section, "wind_radius", std::clamp(3.0f * m_fBlastRadius, 15.0f, 50.0f));
+	WindStrength = ini->read_if_exists<float>(section, "wind_strength", 32.0f);
+	WindTime = ini->read_if_exists<float>(section, "wind_time", 2.5f);
 }
 
 void CExplosive::net_Destroy	()
@@ -367,6 +371,7 @@ void CExplosive::Explode()
 
 	//включаем подсветку от взрыва
 	StartLight();
+	Nature::LevelWind().Burst(pos, WindRadius, WindStrength, WindTime, Nature::WindSourceKind::Wave);
 
 	//trace frags
 	Fvector frag_dir; 

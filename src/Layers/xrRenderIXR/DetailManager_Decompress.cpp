@@ -8,312 +8,6 @@
 #include "../../xrEngine/xr_ioc_cmd.h"
 
 
-// Быстрый 2D-шум Перлина на основе хеширования
-static float fastNoise2D(float x, float y)
-{
-	int ix = (int)floorf(x);
-	int iy = (int)floorf(y);
-
-	float fx = x - floorf(x);
-	float fy = y - floorf(y);
-
-	fx = fx * fx * (3.0f - 2.0f * fx);
-	fy = fy * fy * (3.0f - 2.0f * fy);
-
-	uint32_t h00 = (uint32_t)(ix * 374761393u + iy * 668265263u);
-	uint32_t h10 = (uint32_t)((ix + 1) * 374761393u + iy * 668265263u);
-	uint32_t h01 = (uint32_t)(ix * 374761393u + (iy + 1) * 668265263u);
-	uint32_t h11 = (uint32_t)((ix + 1) * 374761393u + (iy + 1) * 668265263u);
-
-	h00 = (h00 ^ (h00 >> 13)) * 1274126177u;
-	h10 = (h10 ^ (h10 >> 13)) * 1274126177u;
-	h01 = (h01 ^ (h01 >> 13)) * 1274126177u;
-	h11 = (h11 ^ (h11 >> 13)) * 1274126177u;
-
-	float n00 = (h00 & 0x7fffffff) / 2147483648.0f;
-	float n10 = (h10 & 0x7fffffff) / 2147483648.0f;
-	float n01 = (h01 & 0x7fffffff) / 2147483648.0f;
-	float n11 = (h11 & 0x7fffffff) / 2147483648.0f;
-
-	float nx0 = n00 * (1 - fx) + n10 * fx;
-	float nx1 = n01 * (1 - fx) + n11 * fx;
-
-	return nx0 * (1 - fy) + nx1 * fy;
-}
-
-// Integer hash for seed generation
-static u32 hash_u32(u32 x)
-{
-	x = ((x >> 16) ^ x) * 0x45d9f3bu;
-	x = ((x >> 16) ^ x) * 0x45d9f3bu;
-	return (x >> 16) ^ x;
-}
-
-static float hash01(u32 seed)
-{
-	return (float)hash_u32(seed) / (float)0xFFFFFFFFu;
-}
-
-// Deterministic side of Perlin-noise clustering: select asset type for this position.
-// Runs the same clustering math as the previous Random-based version but replaces the
-// final Random.randF(0, sum) pick with a deterministic per-position hash, so the result
-// depends only on (world_x, world_z, seed, params). Returns index within [0, asset_count).
-static u32 select_clustered_asset(
-	float world_x, float world_z,
-	u32 seed, u32 asset_count,
-	float sharpness, float warp,
-	float patch_size_min, float patch_size_max,
-	u8* raw_out = nullptr
-)
-{
-	if (asset_count == 0)
-		return 0;
-
-	float avg_patch = (patch_size_min + patch_size_max) * 0.5f;
-	float base_freq = 1.0f / fmaxf(avg_patch, 0.01f);
-
-	float scale_var = (patch_size_max - patch_size_min) / fmaxf(patch_size_max + patch_size_min, 0.001f);
-	float scale_noise = fastNoise2D(world_x * 0.01f + seed * 0.7f, world_z * 0.01f + seed * 0.3f);
-	float local_freq = base_freq * (1.0f + (scale_noise - 0.5f) * scale_var * 2.0f);
-
-	float warped_x = world_x;
-	float warped_z = world_z;
-
-	if (warp > 0.001f)
-	{
-		float ws = local_freq * 1.5f;
-		float disp = warp * (1.0f / fmaxf(local_freq, 0.001f)) * 0.05f;
-		warped_x += fastNoise2D(world_x * ws + 500.0f, world_z * ws + 500.0f) * disp;
-		warped_z += fastNoise2D(world_x * ws + 1500.0f, world_z * ws + 1500.0f) * disp;
-	}
-
-	float vals[64];
-	u32 count = asset_count < 64 ? asset_count : 64;
-
-	for (u32 t = 0; t < count; t++)
-	{
-		u32 ts = seed + t * 1337u;
-		float ox = hash01(ts) * 1000.0f;
-		float oz = hash01(ts + 1) * 1000.0f;
-
-		vals[t] = fastNoise2D(warped_x * local_freq + ox, warped_z * local_freq + oz);
-	}
-
-	float min_val = vals[0], max_val = vals[0];
-	for (u32 t = 1; t < count; t++)
-	{
-		if (vals[t] < min_val) min_val = vals[t];
-		if (vals[t] > max_val) max_val = vals[t];
-	}
-	float range = max_val - min_val;
-
-	float weights[64];
-	float sum = 0.0f;
-	for (u32 t = 0; t < count; t++)
-	{
-		float n = (range > 0.0001f) ? (vals[t] - min_val) / range : (1.0f / count);
-		weights[t] = powf(n, sharpness);
-		sum += weights[t];
-	}
-
-	// Deterministic pick: hash the cell index into [0,1] instead of Random.randF.
-	u32 cell_x = (u32)iFloor(world_x / dm_slot_size);
-	u32 cell_z = (u32)iFloor(world_z / dm_slot_size);
-	u32 h = hash_u32(hash_u32(seed) ^ (cell_x * 374761393u + 668265263u));
-	h = hash_u32(h ^ (cell_z * 2246822519u + 3266489917u));
-	float rnd_raw = hash01(h);
-	if (raw_out)
-		*raw_out = (u8)(rnd_raw * 255.0f);
-	float rnd = rnd_raw * sum;
-
-	float acc = 0.0f;
-	for (u32 t = 0; t < count; t++)
-	{
-		acc += weights[t];
-		if (rnd <= acc)
-			return t;
-	}
-	return count - 1;
-}
-
-// Precompute the cluster-noise field over the whole detail DB grid.
-// One u8 per DB slot (world cell = dm_slot_size); 255 => "skip, use fallback".
-// Rebuilt on cache_ReInitialize (level load and any r__detail_* console change).
-void CDetailManager::BuildClusterField()
-{
-	extern bool ps_r__detail_use_cluster_mix_tree_assets;
-	extern float ps_r__detail_cluster_seed;
-	extern float ps_r__detail_cluster_patch_size_min;
-	extern float ps_r__detail_cluster_patch_size_max;
-	extern float ps_r__detail_cluster_sharpness;
-	extern float ps_r__detail_cluster_warp_min;
-	extern float ps_r__detail_cluster_warp_max;
-
-	u32 sx = dtH.size_x;
-	u32 sz = dtH.size_z;
-	cluster_field.resize(sx * sz);
-	cluster_rnd_field.resize(sx * sz);
-
-	if (!ps_r__detail_use_cluster_mix_tree_assets || cluster_field.size() == 0)
-	{
-		fill(cluster_field.begin(), cluster_field.end(), u8(255));
-		fill(cluster_rnd_field.begin(), cluster_rnd_field.end(), u8(255));
-		return;
-	}
-
-	float avg_warp = (ps_r__detail_cluster_warp_min + ps_r__detail_cluster_warp_max) * 0.5f;
-	u32 seed = (u32)ps_r__detail_cluster_seed;
-	u32 assets = alt_models_count > 0 ? alt_models_count : vanilla_grass_count;
-
-	for (u32 z = 0; z < sz; z++)
-	{
-		for (u32 x = 0; x < sx; x++)
-		{
-			// Slot cell center in world space (mirrors QueryDB mapping).
-			float world_x = ((float)int(x) - (float)dtH.offs_x) * dm_slot_size + dm_slot_size * 0.5f;
-			float world_z = ((float)int(z) - (float)dtH.offs_z) * dm_slot_size + dm_slot_size * 0.5f;
-
-			u32 use_count = (alt_models_count > 0) ? alt_models_count : vanilla_grass_count;
-			u8 rnd_raw = 255;
-			u32 idx = select_clustered_asset(
-				world_x, world_z,
-				seed, use_count,
-				ps_r__detail_cluster_sharpness, avg_warp,
-				ps_r__detail_cluster_patch_size_min, ps_r__detail_cluster_patch_size_max,
-				&rnd_raw
-			);
-			cluster_field[z * sx + x] = (u8)idx;
-			cluster_rnd_field[z * sx + x] = rnd_raw;
-		}
-	}
-}
-
-// Look up the index stored for the DB slot containing (world_x, world_z).
-// asset_count gates the result (dynamic count may differ from build time);
-// a 255 sentinel or out-of-range slot => 0 (falls back to native/sequential).
-u32 CDetailManager::SampleClusterField(float world_x, float world_z, u32 asset_count) const
-{
-	if (asset_count == 0 || cluster_field.empty())
-		return 0;
-
-	int db_x = iFloor(world_x / dm_slot_size) + dtH.offs_x;
-	int db_z = iFloor(world_z / dm_slot_size) + dtH.offs_z;
-
-	if (db_x < 0 || db_z < 0 || (u32)db_x >= dtH.size_x || (u32)db_z >= dtH.size_z)
-		return 0;
-
-	u8 raw = cluster_field[(u32)db_z * dtH.size_x + (u32)db_x];
-	if (raw == 255 || raw >= asset_count)
-		return 0;
-	return (u32)raw;
-}
-
-// Precompute the combined FMB height factor over the whole detail DB grid.
-// One float per DB slot CORNER (grid of (size_x+1)*(size_z+1)), bilinearly sampled
-// per instance, so decompress has zero per-instance noise calls. The factor t is
-// object-independent: final scale = minScale + (maxScale-minScale)*t.
-// Rebuilt on cache_ReInitialize (level load and any r__detail_* console change).
-void CDetailManager::BuildFMBField()
-{
-	extern bool ps_r__detail_fmb_use_layer_1;
-	extern bool ps_r__detail_fmb_use_layer_2;
-	extern bool ps_r__detail_fmb_use_layer_3;
-
-	extern float ps_r__detail_fmb_layer_1_frequency;
-	extern float ps_r__detail_fmb_layer_1_amplitude;
-	extern float ps_r__detail_fmb_layer_1_seed;
-	extern float ps_r__detail_fmb_layer_1_power;
-
-	extern float ps_r__detail_fmb_layer_2_frequency;
-	extern float ps_r__detail_fmb_layer_2_amplitude;
-	extern float ps_r__detail_fmb_layer_2_seed;
-	extern float ps_r__detail_fmb_layer_2_power;
-
-	extern float ps_r__detail_fmb_layer_3_frequency;
-	extern float ps_r__detail_fmb_layer_3_amplitude;
-	extern float ps_r__detail_fmb_layer_3_seed;
-	extern float ps_r__detail_fmb_layer_3_power;
-
-	u32 sx = dtH.size_x;
-	u32 sz = dtH.size_z;
-	fmb_field.resize((sx + 1) * (sz + 1));
-
-	if (!(ps_r__detail_fmb_use_layer_1 || ps_r__detail_fmb_use_layer_2 || ps_r__detail_fmb_use_layer_3))
-	{
-		fill(fmb_field.begin(), fmb_field.end(), 0.0f); // mid t; never sampled while all layers are off
-		return;
-	}
-
-	for (u32 z = 0; z <= sz; z++)
-	{
-		for (u32 x = 0; x <= sx; x++)
-		{
-			// Slot corner world pos (mirrors QueryDB grid mapping).
-			float world_x = ((float)int(x) - (float)dtH.offs_x) * dm_slot_size;
-			float world_z = ((float)int(z) - (float)dtH.offs_z) * dm_slot_size;
-
-			float t = -1e30f;
-
-			if (ps_r__detail_fmb_use_layer_1)
-			{
-				float n = fastNoise2D(world_x * ps_r__detail_fmb_layer_1_frequency + ps_r__detail_fmb_layer_1_seed, world_z * ps_r__detail_fmb_layer_1_frequency + ps_r__detail_fmb_layer_1_seed);
-				float mapped = n * ps_r__detail_fmb_layer_1_amplitude + (1 - ps_r__detail_fmb_layer_1_amplitude) * 0.5f;
-				t = fmaxf(t, mapped * ps_r__detail_fmb_layer_1_power);
-			}
-
-			if (ps_r__detail_fmb_use_layer_2)
-			{
-				float n = fastNoise2D(world_x * ps_r__detail_fmb_layer_2_frequency + ps_r__detail_fmb_layer_2_seed, world_z * ps_r__detail_fmb_layer_2_frequency + ps_r__detail_fmb_layer_2_seed);
-				float mapped = n * ps_r__detail_fmb_layer_2_amplitude + (1 - ps_r__detail_fmb_layer_2_amplitude) * 0.5f;
-				t = fmaxf(t, mapped * ps_r__detail_fmb_layer_2_power);
-			}
-
-			if (ps_r__detail_fmb_use_layer_3)
-			{
-				float n = fastNoise2D(world_x * ps_r__detail_fmb_layer_3_frequency + ps_r__detail_fmb_layer_3_seed, world_z * ps_r__detail_fmb_layer_3_frequency + ps_r__detail_fmb_layer_3_seed);
-				float mapped = n * ps_r__detail_fmb_layer_3_amplitude + (1 - ps_r__detail_fmb_layer_3_amplitude) * 0.5f;
-				t = fmaxf(t, mapped * ps_r__detail_fmb_layer_3_power);
-			}
-
-			fmb_field[z * (sx + 1) + x] = t;
-		}
-	}
-}
-
-// Bilinear lookup of the combined FMB factor t at a world position.
-// Field is one float per slot corner; falls back to 1.0f (== maxScale) when absent.
-float CDetailManager::SampleFMBField(float world_x, float world_z) const
-{
-	if (fmb_field.empty())
-		return 1.0f;
-
-	u32 sx = dtH.size_x;
-	u32 sz = dtH.size_z;
-
-	float c_x = clampr(world_x / dm_slot_size + (float)dtH.offs_x, 0.f, (float)sx);
-	float c_z = clampr(world_z / dm_slot_size + (float)dtH.offs_z, 0.f, (float)sz);
-
-	u32 ix0 = (u32)iFloor(c_x);
-	u32 iz0 = (u32)iFloor(c_z);
-	u32 ix1 = std::min(ix0 + 1, sx);
-	u32 iz1 = std::min(iz0 + 1, sz);
-	float fx = c_x - (float)ix0;
-	float fz = c_z - (float)iz0;
-
-	u32 row0 = iz0 * (sx + 1);
-	u32 row1 = iz1 * (sx + 1);
-
-	float v00 = fmb_field[row0 + ix0];
-	float v10 = fmb_field[row0 + ix1];
-	float v01 = fmb_field[row1 + ix0];
-	float v11 = fmb_field[row1 + ix1];
-
-	float v0 = v00 + (v10 - v00) * fx;
-	float v1 = v01 + (v11 - v01) * fx;
-	return v0 + (v1 - v0) * fz;
-}
-
-
 //--------------------------------------------------- Decompression
 ICF float Interpolate(float* base, u32 x, u32 y, u32 size)
 {
@@ -361,7 +55,6 @@ void CDetailManager::UnpackSlotItems(Slot* S)
 	VERIFY(S);
 	Slot& D = *S;
 	D.type = stReady;
-	D.StoreKept = 0.0f;
 	if (D.empty)
 	{
 		return;
@@ -405,41 +98,9 @@ void CDetailManager::UnpackSlotItems(Slot* S)
 		alpha255[i][3] = 255.f * float(DS.palette[i].a3) / 15.f;
 	}
 
-	extern float ps_r__detail_rnd_scale_min;
-	extern float ps_r__detail_rnd_scale_max;
-
-	extern bool ps_r__detail_fmb_use_layer_1;
-	extern bool ps_r__detail_fmb_use_layer_2;
-	extern bool ps_r__detail_fmb_use_layer_3;
-
-	extern float ps_r__detail_fmb_layer_1_frequency;
-	extern float ps_r__detail_fmb_layer_1_amplitude;
-	extern float ps_r__detail_fmb_layer_1_seed;
-	extern float ps_r__detail_fmb_layer_1_power;
-
-	extern float ps_r__detail_fmb_layer_2_frequency;
-	extern float ps_r__detail_fmb_layer_2_amplitude;
-	extern float ps_r__detail_fmb_layer_2_seed;
-	extern float ps_r__detail_fmb_layer_2_power;
-
-	extern float ps_r__detail_fmb_layer_3_frequency;
-	extern float ps_r__detail_fmb_layer_3_amplitude;
-	extern float ps_r__detail_fmb_layer_3_seed;
-	extern float ps_r__detail_fmb_layer_3_power;
-
-
-	extern bool ps_r__detail_use_alternative_tree_assets;
-	extern bool ps_r__detail_use_cluster_mix_tree_assets;
-
-	extern float ps_r__detail_cluster_seed;
-	extern float ps_r__detail_cluster_patch_size_min;
-	extern float ps_r__detail_cluster_patch_size_max;
-	extern float ps_r__detail_cluster_sharpness;
-	extern float ps_r__detail_cluster_warp_min;
-	extern float ps_r__detail_cluster_warp_max;
-
-	float rnd_scale_min = EditorMode ? 0.5f : ps_r__detail_rnd_scale_min;
-	float rnd_scale_max = EditorMode ? 0.9f : ps_r__detail_rnd_scale_max;
+	// The models' own scale range narrowed: the grass has always been unpacked with these
+	const float rnd_scale_min = EditorMode ? 0.5f : 0.3f;
+	const float rnd_scale_max = 0.9f;
 
 	// Prepare to selection
 	float density = ps_r__Detail_density;
@@ -465,17 +126,6 @@ void CDetailManager::UnpackSlotItems(Slot* S)
 	// Decompressing itself
 	u32 max_items_in_slot = (d_size + 1) * (d_size + 1);
 	bool empty_slot = true;
-
-	/////
-	float scale = 1.0f;
-	float minScale = 1.0f;
-	float maxScale = 1.0f;
-	float noise = 1.0f;
-	float baseScale = 1.0f;
-	float offsetRange = 1.0f;
-	float randomOffset = 1.0f;
-	float layerScale = 0;
-	/////
 
 	for (u32 z = 0; z <= d_size; z++)
 	{
@@ -600,61 +250,13 @@ void CDetailManager::UnpackSlotItems(Slot* S)
 				continue;
 			}
 			const CDetail& Dobj = *objects[obj_id];
-			if (!(ps_r__detail_fmb_use_layer_1 || ps_r__detail_fmb_use_layer_2 ||  ps_r__detail_fmb_use_layer_3) && user_fmb_mask.empty())
-			{
-				scale = r_scale.randF(Dobj.m_fMinScale * rnd_scale_min, Dobj.m_fMaxScale * rnd_scale_max);
-			}
-			else
-			{
-				minScale = Dobj.m_fMinScale * rnd_scale_min;
-				maxScale = Dobj.m_fMaxScale * rnd_scale_max;
-
-				// FMB поле предрассчитано на cache_ReInitialize (как cluster_field):
-				// билинейная выборка вместо вызова шума на каждый инстанс.
-				// Отрицательные значения — очистка травы пользователем (t<0 => без травы).
-				float t = SampleFMBField(Item_P.x, Item_P.z);
-				if (t < 0.f)
-					continue;
-				scale = minScale + (maxScale - minScale) * t;
-			}
+			const float scale = r_scale.randF(Dobj.m_fMinScale * rnd_scale_min, Dobj.m_fMaxScale * rnd_scale_max);
 
 			mResult.k.x = r_yaw.randF(-0.99, 0.99);
 			mResult.k.z = r_yaw.randF(-0.99, 0.99);
 
 			// The wind variant is the blade's own, so a slot unpacked again sways as it did
 			u8 vis_ID = Dobj.m_Flags.is(DO_NO_WAVING) ? 0 : GrassFraction(GrassLot(Item_P) * 509.0f) < 0.5f ? 1 : 2;
-
-			bool is_leaf = Dobj.m_Flags.is(DO_NO_WAVING) || Dobj.number_vertices < 8;
-			bool is_grass = !is_leaf;
-
-			if (is_grass)
-			{
-				if (ps_r__detail_use_alternative_tree_assets && alt_models_count > 0)
-				{
-					if (ps_r__detail_use_cluster_mix_tree_assets)
-					{
-						u32 cluster_idx = SampleClusterField(Item_P.x, Item_P.z, alt_models_count);
-						obj_id = (u8)(alt_models_start + cluster_idx);
-					}
-					else
-					{
-						for (u32 g = 0; g < vanilla_grass_count; g++)
-						{
-							if (vanilla_grass_indices[g] == obj_id)
-							{
-								if (g < alt_models_count)
-									obj_id = (u8)(alt_models_start + g);
-								break;
-							}
-						}
-					}
-				}
-				else if (ps_r__detail_use_cluster_mix_tree_assets && vanilla_grass_count > 1)
-				{
-					u32 cluster_idx = SampleClusterField(Item_P.x, Item_P.z, vanilla_grass_count);
-					obj_id = (u8)vanilla_grass_indices[cluster_idx];
-				}
-			}
 
 			// чтобы (только) листики травы ложились на поверхность террейна
 			//	if (vis_ID == 0)
@@ -675,10 +277,6 @@ void CDetailManager::UnpackSlotItems(Slot* S)
 			ItemP->scale = scale;
 			ItemP->pos = Item_P;
 			ItemP->c_hemi = hemi;
-			ItemP->trample_strength = 0.0f;
-			ItemP->trample_visual = 0.0f;
-			ItemP->trample_dirX = 0.0f;
-			ItemP->trample_dirZ = 0.0f;
 
 			SlotPart& SP = D.G[index];
 			SP.id = obj_id;
@@ -696,12 +294,4 @@ void CDetailManager::UnpackSlotItems(Slot* S)
 	D.vis.clear();
 	D.vis.box.set(Bounds);
 	D.vis.box.getsphere(D.vis.sphere.P, D.vis.sphere.R);
-
-	for (SlotPart& Part : D.G)
-	{
-		for (auto& List : Part.items)
-		{
-			std::sort(List.begin(), List.end(), [](const CDetail::SlotItem* A, const CDetail::SlotItem* B) { return GrassLot(A->pos) < GrassLot(B->pos); });
-		}
-	}
 }

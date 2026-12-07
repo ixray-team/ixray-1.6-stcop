@@ -137,6 +137,8 @@ int g_svDedicateServerUpdateReate = 100;
 ENGINE_API xr_list<LOADING_EVENT> g_loading_events;
 ENGINE_API Ivector2 g_UiView = { 0, 0 };
 ENGINE_API bool g_IsViewResize = false;
+ENGINE_API u32 psRestoredVidMode[2] = { 0, 0 };
+ENGINE_API int psWindowMaximized = 0;
 int fps_limit, main_menu_fps_limit = 144;
 
 void CRenderDevice::time_factor(const float &time_factor)
@@ -171,7 +173,9 @@ void CRenderDevice::FitView()
 	// Even sizes: the half-size targets of the frame take whole pixels of them
 	if (!IsHosted)
 	{
-		const float Scale = std::min({ 1.0f, float(OutputWidth) / float(SwapWidth), float(OutputHeight) / float(SwapHeight) }) * psViewScale;
+		// By the window's even sizes: a window an odd pixel larger than the targets is their size, not a reason to
+		// shrink the view on both sides and stretch it back
+		const float Scale = std::min({ 1.0f, float(OutputWidth) / float(std::max(SwapWidth & ~1u, 2u)), float(OutputHeight) / float(std::max(SwapHeight & ~1u, 2u)) }) * psViewScale;
 		const auto Fit = [Scale](u32 Size, u32 Most)
 		{
 			return std::min(Most, std::max(2u, u32(float(Size) * Scale) & ~1u));
@@ -243,8 +247,20 @@ void CRenderDevice::on_idle		(bool IsDrawn)
 		const u32 WindowHeight = u32(std::max(Window.PixelHeight, 0)) & ~1u;
 		const bool IsSized = WindowWidth && WindowHeight && (WindowWidth != OutputWidth || WindowHeight != OutputHeight);
 
+		if (!Window.IsFullscreen && !Window.IsMinimized && !Autotest::Active())
+		{
+			psWindowMaximized = Window.IsMaximized ? 1 : 0;
+		}
+
 		if (IsSized && !Window.IsFullscreen && !Window.IsMinimized && WindowRested > 20 && !IsHeld && g_loading_events.empty())
 		{
+			// A maximized window keeps the size it goes back to
+			if (!Window.IsMaximized)
+			{
+				psRestoredVidMode[0] = WindowWidth;
+				psRestoredVidMode[1] = WindowHeight;
+			}
+
 			psCurrentVidMode[0] = WindowWidth;
 			psCurrentVidMode[1] = WindowHeight;
 			Reset();

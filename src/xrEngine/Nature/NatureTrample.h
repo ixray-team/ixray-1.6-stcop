@@ -1,6 +1,6 @@
 /**************************************************************************************
 * Copyright (C) 2026 IXRay-Team
-* IX-Ray Renderer
+* IX-Ray Engine
 ***************************************************************************************
 * Source code is licensed under the following terms:
 *
@@ -34,27 +34,51 @@
 **************************************************************************************/
 #pragma once
 
-#include "xrCore/xrCore.h"
+namespace Nature
+{
+// A mark as the renderer takes it
+struct TrampleMark
+{
+	Fvector Position;
+	float Radius;
+	float Strength;
+	float Age; // the share of its life gone since it was last pressed, 0..1
+	float Lived; // seconds since it was made
+};
 
-class CDetailWind
+// Where the creatures of the loaded level press the grass down: marks on the ground the grass recovers from over Life
+// seconds. Any thread
+class ENGINE_API Trample
 {
 public:
-	struct Constants
+	static constexpr float Life = 3.0f;
+	static constexpr u32 MaxMarks = 256;
+
+	void Clear();
+	// A creature standing or moving on the ground: a new mark once it has gone a third of Radius from its last one, else
+	// its last one is pressed again, so one that stands still keeps one mark alive under itself
+	void Step(u32 Owner, const Fvector& Position, float Radius, float Strength);
+	// The live marks whose circles reach the square of Half metres around Middle (world x and z), nearest first, at most
+	// Most of them: returns how many
+	u32 Marks(const Fvector2& Middle, float Half, TrampleMark* Out, u32 Most);
+
+private:
+	struct Mark
 	{
-		Fvector4 global;
-		Fvector4 xz1;
-		Fvector4 xz1_dir;
-		Fvector4 xz2;
-		Fvector4 xz2_dir;
-		Fvector4 xz3;
-		Fvector4 xz3_dir;
-		Fvector4 swirl;
-		Fvector4 swirl_dir;
+		Fvector Position;
+		float Radius;
+		float Strength;
+		float Born;
+		float Pressed;
+		u32 Owner;
+		bool IsLast; // the newest of its owner
 	};
 
-	static void		ComputeConstants(Constants& out);
-	static void		FillPreview(u8* rgba, u32 size, float zoom, u32 timeMs);
+	void Drop(float Now);
 
-	static float	Hash(float x, float y);
-	static float	Noise(float x, float y);
+	xr_vector<Mark> Live;
+	xr_vector<std::pair<float, u32>> Near;
 };
+
+ENGINE_API Trample& LevelTrample();
+}

@@ -23,13 +23,13 @@ Current branch uses separate `xrRender_R1`, `xrRender_R2`, and `xrRender_IXR` cl
 | [spawn-manager.md](spawn-manager.md) | In-game object browser, icons and spawning |
 | [weapon-customize.md](weapon-customize.md) | In-game Weapon Customize: attachments on bones, preview, checks |
 | [weather-editor.md](weather-editor.md) | Live environment editing, texture browsing and saving |
-| [detail-layers-editor.md](detail-layers-editor.md) | In-game detail vegetation masks, controls and checks |
 | [ai-grid-editor.md](ai-grid-editor.md) | In-game AI grid editor |
 | [dof-setup.md](dof-setup.md) | In-game DOF setup: base camera, physical presets, events, HUD and weapon profiles |
 | [level-inspector.md](level-inspector.md) | In-game Level Inspector: modder guide and checks |
 | [render-debug.md](render-debug.md) | Render debug window: debug views (overdraw, ids, surface values, streaming), render targets, tiles |
 | [profiler.md](profiler.md) | In-game Profiler: flame graph, controls and CSV export |
 | [cinema-film-maker-editor.md](cinema-film-maker-editor.md) | In-game Cinema Film Maker Editor: fake NPCs and particles, held items, animation playlists, scene save/load |
+| [wind.md](wind.md) | The level's wind for modders: weather keys, boxes and flow files, explosion, anomaly and helicopter keys, Lua, debug view, checks |
 | [cinema-editor.md](cinema-editor.md) | In-game Cinema Editor (rewrite): object rows, animation blocks, global camera, lights, particles, lanes, undo, presets, markers, v5 scenes in gamedata |
 | [physics-abstraction.md](physics-abstraction.md) | Plan to hide ODE behind xrPhysics interfaces for Box3D |
 | [build.md](build.md) | Targets and CMake options |

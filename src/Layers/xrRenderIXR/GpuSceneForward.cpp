@@ -54,6 +54,7 @@ nri::Pipeline* CardPipelines[2] = {};
 u32 OverdrawFrame = u32(-1);
 
 constexpr u32 ForwardBinRegister = 8; // SceneForwardBlock, in the place of a block the level's surfaces do not read
+constexpr u32 ForwardBinBytes = 48;
 constexpr u32 ForwardHeadsRegister = 9; // SceneHeadsBlock, likewise
 constexpr u32 ForwardGrassRegister = 10; // SceneGrassBlock, likewise
 struct ForwardHeads
@@ -128,13 +129,15 @@ struct ForwardRange
 	u32 Count;
 	bool IsRecords;
 };
-constexpr u32 ForwardFirstRange = 3;
-constexpr u32 ForwardBucketRange = 4;
-constexpr u32 ForwardMaterialRange = 5;
-constexpr u32 ForwardBoundRange = 12;
+constexpr u32 ForwardWindRange = 3;
+constexpr u32 ForwardFirstRange = 4;
+constexpr u32 ForwardBucketRange = 5;
+constexpr u32 ForwardMaterialRange = 6;
+constexpr u32 ForwardBoundRange = 13;
 // The vertex stage's first ranges: the tables, the frame's models and the skinned output; the lists and the index data
-// of the heap's pages; the vertices of the pages. The textures bound as they are come past the registers a pass binds
-constexpr ForwardRange ForwardRanges[] = { { 0, 8, true }, { 10, 3 + PageSlots, false }, { 64 - PageSlots, PageSlots, true }, { 0, 6, false }, { 6, SCENE_TEXTURE_BUCKETS, false },
+// of the heap's pages; the vertices of the pages; the wind's four textures (WindReads). The textures bound as they are
+// come past the registers a pass binds
+constexpr ForwardRange ForwardRanges[] = { { 0, 8, true }, { 10, 3 + PageSlots, false }, { 64 - PageSlots, PageSlots, true }, { 18, 4, false }, { 0, 6, false }, { 6, SCENE_TEXTURE_BUCKETS, false },
 	{ 6 + SCENE_TEXTURE_BUCKETS, 1, true }, { 23, 29, false }, { 52, 1, true }, { 53, 3, false }, { 56, 1, true }, { 57, 1, true }, { 58, 1, false }, { 64, SCENE_TEXTURE_BOUND, false } };
 constexpr u32 ForwardSlots = 64 + SCENE_TEXTURE_BOUND;
 // No range of it is written by a pixel: one output buffer in a pass makes the D3D11 backend of NRI bind its outputs
@@ -143,7 +146,7 @@ constexpr u32 ForwardRecordKinds = 3;
 constexpr u32 ForwardHeadRecords = 2;
 // The local lights, the decals, the heads of the streamed textures. The heads are records and not a constant block:
 // a pixel reads one word of 8 KB by index, which a block made many times slower
-constexpr u32 ForwardRecordRanges[ForwardRecordKinds] = { 9, 7, 10 };
+constexpr u32 ForwardRecordRanges[ForwardRecordKinds] = { 10, 8, 11 };
 constexpr u32 ForwardRecordBytes[ForwardRecordKinds] = { 192 * 48, (SCENE_DECALS + 1) * sizeof(Hlsl::SceneDecal), SCENE_TEXTURE_STREAMS * sizeof(u32) };
 constexpr u32 ForwardRecordStrides[ForwardRecordKinds] = { 48, sizeof(Hlsl::SceneDecal), sizeof(u32) };
 nri::Buffer* ForwardRecordBuffers[ForwardRecordKinds][FrameCount] = {};
@@ -361,6 +364,7 @@ void CreateForward(const CShaderConstants& Constants)
 		if (Slot == ForwardBinRegister)
 		{
 			ForwardBinRoot = Root;
+			Size = ForwardBinBytes;
 			ForwardBinBlock.assign(Size, 0);
 		}
 
@@ -411,8 +415,8 @@ void CreateForward(const CShaderConstants& Constants)
 		const ForwardRange& Item = ForwardRanges[Range];
 		const bool IsTextures = !Item.IsRecords && Range != 1;
 		const nri::DescriptorType Type = Item.IsRecords ? nri::DescriptorType::STRUCTURED_BUFFER : Range == 1 ? nri::DescriptorType::BUFFER : nri::DescriptorType::TEXTURE;
-		// The grass buffers of the first two ranges are set after the frame's first part has bound the set
-		const nri::DescriptorRangeBits Flags = Range < 2 ? nri::DescriptorRangeBits::ALLOW_UPDATE_AFTER_SET : IsTextures && Range != ForwardBucketRange ? nri::DescriptorRangeBits::PARTIALLY_BOUND : nri::DescriptorRangeBits::NONE;
+		// The grass buffers of the first two ranges and its wind are set after the frame's first part has bound the set
+		const nri::DescriptorRangeBits Flags = Range < 2 || Range == ForwardWindRange ? nri::DescriptorRangeBits::ALLOW_UPDATE_AFTER_SET : IsTextures && Range != ForwardBucketRange ? nri::DescriptorRangeBits::PARTIALLY_BOUND : nri::DescriptorRangeBits::NONE;
 		Ranges[Range] = { Item.First, Item.Count, Type, Range < ForwardFirstRange ? Vertex : Pixel, Flags };
 		Records += Item.IsRecords ? Item.Count : 0;
 		Textures += IsTextures ? Item.Count : 0;
@@ -1074,12 +1078,13 @@ bool GpuScene::DrawForward(GfxCmdList& Cmd, IRHIRenderTargetView* const* Targets
 
 		const u32 Slot = ForwardFrame % FrameCount;
 		nri::Descriptor* Tables[8] = { SceneTableViews[0], SceneTableViews[1], SceneTableViews[2], SceneTableViews[3], TreeLightView, HasGrass ? Grass.Views[0] : TreeLightView, ModelView, SkinView ? SkinView : SkinFiller };
-		const nri::UpdateDescriptorRangeDesc Updates[8] = {
+		// The wind for the trees, whatever grass the frame has
+		const nri::UpdateDescriptorRangeDesc Updates[9] = {
 			{ ForwardSet, 0, 0, Tables, 8 }, { ForwardSet, 1, 0, Lists, 3 + PageSlots }, { ForwardSet, 2, 0, Pages, PageSlots },
 			{ ForwardSet, ForwardBucketRange, 0, Buckets, SCENE_TEXTURE_BUCKETS }, { ForwardSet, ForwardMaterialRange, 0, &SceneTableViews[3], 1 },
 			{ ForwardSet, ForwardRecordRanges[0], 0, &ForwardRecordViews[0][Slot], 1 }, { ForwardSet, ForwardRecordRanges[1], 0, &ForwardRecordViews[1][Slot], 1 },
-			{ ForwardSet, ForwardRecordRanges[ForwardHeadRecords], 0, &ForwardRecordViews[ForwardHeadRecords][Slot], 1 } };
-		Api.UpdateDescriptorRanges(Updates, 8);
+			{ ForwardSet, ForwardRecordRanges[ForwardHeadRecords], 0, &ForwardRecordViews[ForwardHeadRecords][Slot], 1 }, { ForwardSet, ForwardWindRange, 0, WindReads, 4 } };
+		Api.UpdateDescriptorRanges(Updates, WindReads[0] ? 9 : 8);
 	}
 	else if (IsSkinMoved)
 	{
@@ -1088,11 +1093,11 @@ bool GpuScene::DrawForward(GfxCmdList& Cmd, IRHIRenderTargetView* const* Targets
 	}
 
 	// The grass is culled after the frame's first part is drawn: its buffers are set once they are known. Only the
-	// grass shaders read these two slots
+	// grass shaders read these slots; the wind again, with the level's maps a frame's first look may have bound since
 	if (GrassForwardFrame == ForwardFrame && Grass.Views[0])
 	{
-		const nri::UpdateDescriptorRangeDesc GrassUpdates[2] = { { ForwardSet, 0, 5, &Grass.Views[0], 1 }, { ForwardSet, 1, 2, &Grass.Views[3], 1 } };
-		Api.UpdateDescriptorRanges(GrassUpdates, 2);
+		const nri::UpdateDescriptorRangeDesc GrassUpdates[3] = { { ForwardSet, 0, 5, &Grass.Views[0], 1 }, { ForwardSet, 1, 2, &Grass.Views[3], 1 }, { ForwardSet, ForwardWindRange, 0, WindReads, 4 } };
+		Api.UpdateDescriptorRanges(GrassUpdates, 3);
 	}
 
 	nri::UpdateDescriptorRangeDesc FrameUpdates[ForwardSlots] = {};
@@ -1247,6 +1252,7 @@ bool GpuScene::DrawForward(GfxCmdList& Cmd, IRHIRenderTargetView* const* Targets
 		Trees.consts.set(SwayScale, SwayScale, 0.0f, 0.0f);
 		Trees.wave = Wave;
 		Trees.wind = Wind;
+		TreeWindFields(Trees.trees_wind_origin, Trees.trees_wind_field, Trees.trees_wind_grid);
 
 		const Fvector3& Ambient = RFrame.Env().ambient;
 		const float Words[8] = { Ambient.x, Ambient.y, Ambient.z, 0.0f, ps_r__Detail_l_aniso, ps_r__Detail_l_ambient, 0.0f, 0.0f };
@@ -1282,6 +1288,16 @@ bool GpuScene::DrawForward(GfxCmdList& Cmd, IRHIRenderTargetView* const* Targets
 	u32 DrawnWidth = Depth->GetSurface()->GetWidth();
 	u32 DrawnHeight = Depth->GetSurface()->GetHeight();
 	ViewSize(DrawnWidth, DrawnHeight);
+
+	// An icon's target is a multiple of the screen's: the view takes the same share of it, as the passes that clear
+	// it and show it take
+	if (Parts & 128)
+	{
+		const u32 Wide = std::max(DevicePtr->OutputWidth, 1u), High = std::max(DevicePtr->OutputHeight, 1u);
+		DrawnWidth = u32((u64(DrawnWidth) * DevicePtr->TargetWidth + Wide - 1) / Wide);
+		DrawnHeight = u32((u64(DrawnHeight) * DevicePtr->TargetHeight + High - 1) / High);
+	}
+
 	const nri::Viewport Viewport = { 0.0f, 0.0f, float(DrawnWidth), float(DrawnHeight), 0.0f, 1.0f };
 	nri::Rect Scissor = { 0, 0, nri::Dim_t(DrawnWidth), nri::Dim_t(DrawnHeight) };
 
@@ -1444,7 +1460,7 @@ bool GpuScene::DrawForward(GfxCmdList& Cmd, IRHIRenderTargetView* const* Targets
 			const bool IsKept = ((Parts & 1024) != 0 || IsGrassIds) && GrassDrawn->ps;
 			nri::Pipeline*& Pipeline = IsGrassIds ? GrassPass.IdPipeline : IsKept ? GrassPass.SurfacePipeline : Overdraw ? GrassPass.OverdrawPipelines[Overdraw - 1] : IsColour ? GrassPass.ColourPipeline : GrassPass.DepthPipelines[TargetCount];
 
-			if (!Pipeline)
+			if (!Pipeline)	
 			{
 				const bool IsCut = Overdraw == DebugView_OverdrawShaded && GrassPass.Depth && GrassPass.Depth->ps;
 				Pipeline = IsKept ? CreateForwardPipeline(*GrassDrawn, true, false, Formats, 0, true, false, nullptr, (IsGrassIds ? GrassPass.IdPixel : GrassPass.SurfacePixel)._get(), true)

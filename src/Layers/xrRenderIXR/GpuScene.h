@@ -59,9 +59,9 @@ static_assert(sizeof(Hlsl::SceneMaterial) == 16 * SCENE_MATERIAL_MAPS);
 static_assert(sizeof(Hlsl::SceneModel) == 192 && SCENE_MODELS <= 1u << SCENE_VISIBLE_MODEL_SHIFT);
 static_assert(SCENE_DYNAMIC_RUNS < 1u << (SCENE_VISIBLE_TILE_SHIFT - SCENE_VISIBLE_MODEL_SHIFT) && SCENE_VIEW_TILES <= 1u << (31 - SCENE_VISIBLE_TILE_SHIFT));
 static_assert(sizeof(Hlsl::SceneGrassBin) == 48);
-static_assert(sizeof(Hlsl::SceneGrassView) == 6800);
-static_assert(sizeof(Hlsl::SceneGrassWind) == 160);
-static_assert(sizeof(Hlsl::SceneView) == 2832);
+static_assert(sizeof(Hlsl::SceneGrassView) == 7120);
+static_assert(sizeof(Hlsl::SceneGrassShade) == 608);
+static_assert(sizeof(Hlsl::SceneView) == 2880);
 static_assert(sizeof(Hlsl::SceneClusterLod) == 48);
 static_assert(sizeof(Hlsl::SceneRange) == 48);
 static_assert(sizeof(Hlsl::SceneTreeLight) == 64);
@@ -161,10 +161,9 @@ public:
 	void Unload();
 	using DepthDraw = GpuDepthDraw;
 
-	// The instances of one grass model and wind variant this frame (CDetail::SlotItem records)
+	// One grass model and wind variant the frame's grown blades are drawn with
 	struct GrassBin
 	{
-		const void* Items;
 		u32 Count;
 		float Radius; // around the root
 		float OwnRadius; // of the sphere Radius - OwnRadius above the root
@@ -177,25 +176,21 @@ public:
 	};
 
 	bool HasDepthBatch() const { return ClusterCount != 0; }
-	// Draws the frame's grass into a depth target in one pass, culled against the view on the GPU.
-	// The instances are uploaded once per frame. Cmd holds the constants the
-	// grass shaders read. False when it cannot: the caller then draws the grass itself.
-	// The forward frame's grass as the blades the slots keep in the scene's buffer (GrassSlotStore): a word a blade,
-	// where it is stored and its bin above SCENE_GRASS_STORE_BITS. The bins then hold no blades of their own
-	// The words come in groups of up to SCENE_GRASS_GROUP blades of neighbouring slots, a group to a thread group of the cull: five
-	// words a group, the sphere around its blades and where they start | (count - 1) << 24
-	// The slots' stored blades, culled a block of the store's places at a time: KeyBins, the draw (bin) a key of the
-	// store draws in, Absent for none
-	struct GrassRuns
+	// Draws the frame's grass into a depth target in one pass, culled against the view on the GPU. Cmd holds the
+	// constants the grass shaders read. False when it cannot.
+	// The game's grass, grown by every view on the GPU from the level's grass tables (scene_grass_expand) into a region of
+	// the instances the frame's views share, then culled. KeyBins: the draw (bin) of every key, model * 3 + wind variant,
+	// u32(-1) for none
+	struct GrassField
 	{
-		const class GrassSlotStore* Store;
+		const class GrassTables* Tables;
 		const u32* KeyBins;
 		u32 KeyCount;
+		u32 Candidates; // of a texel of 1 m
+		class GrassWind* Wind; // the level's flow the frame's wind is composed from
 	};
 
-	// Sends what the details task stored since the last frame, once a frame: before the bins are counted
-	void DrainGrass(class GrassSlotStore& Store, u32 Frame, u32 KeyCount);
-	bool DrawGrass(GfxCmdList& Cmd, u32 Frame, const GrassBin* Bins, u32 BinCount, const CFrustum& Frustum, const DepthDraw& Draw, float Reach, const GrassRuns* Runs = nullptr);
+	bool DrawGrass(GfxCmdList& Cmd, u32 Frame, const GrassBin* Bins, u32 BinCount, const CFrustum& Frustum, const DepthDraw& Draw, float Reach, const GrassField& Field);
 	// Draws the level's clusters the graph's view sees into a depth target; false when there is no batch. A graph that
 	// collects pass 1 (a lamp's, with r4_translucent_shadows) has the casters of a later priority drawn too
 	bool DrawDepth(GfxCmdList& Cmd, R_dsgraph_structure& Graph, const DepthDraw& Draw);
@@ -322,6 +317,11 @@ public:
 	// The surfaces of the level's pixels from their ids, where Depth still holds the triangle an id names: what Light
 	// lights, into Surface, and the word the screen-space passes read, into Thin
 	void Resolve(GfxCmdList& Cmd, IRHISurface* Ids, IRHISurface* Depth, IRHISurface* Surface, IRHISurface* Thin);
+	// r_debug_view wind: this frame's wind at every pixel's place over Colour, Depth the frame's depth
+	void DrawWind(GfxCmdList& Cmd, IRHISurface* Depth, IRHISurface* Colour);
+	// The leaves and the dust the wind carries around the eye, moved in this frame's wind and drawn blended into the
+	// scene's colour: none where the wind's textures are not read or both amounts are 0
+	void DrawDebris(GfxCmdList& Cmd);
 	// Lights the surfaces Resolve wrote, into Colour
 	// Thin: that word; Mirror: what the reflection passes traced, none without them
 	void Light(GfxCmdList& Cmd, IRHISurface* Surface, IRHISurface* Depth, IRHISurface* Thin, IRHISurface* Mirror, IRHISurface* SkyBehind, IRHISurface* Colour);

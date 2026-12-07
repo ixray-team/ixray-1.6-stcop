@@ -321,6 +321,16 @@ private:
 
 	xr_map<int, Glyph> GlyphData;
 
+	struct Raster
+	{
+		xr_string File;
+		u32 Height = 0;
+		float LineHeight = 0.0f;
+	};
+
+	Raster Rasters[2];
+	xr_map<int, Glyph> KeptGlyphs;
+
 	void Prepare(const char* name, const char* shader, const char* style, u32 size);
 	void Initialize(const char* name, const char* shader, const char* style, u32 size);
 	void Initialize2(const char* name, const char* shader, const char* style, u32 size);

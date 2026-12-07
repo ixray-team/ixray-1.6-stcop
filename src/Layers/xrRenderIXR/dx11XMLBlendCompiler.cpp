@@ -91,7 +91,7 @@ namespace
 
 		if (!xr_strcmp(Name, "USE_SURFACE_CLASSIC"))
 		{
-			return ps_r_shading_quality == 0;
+			return ForwardShadingQuality() == 0;
 		}
 
 		if (!xr_strcmp(Name, "ALLOW_WBOIT_TRANSPARENCY"))

@@ -27,7 +27,8 @@ cbuffer SceneViewBlock : register(b1)
 
 StructuredBuffer<SceneGrassItem> g_Items : register(t0);
 Texture2D<float> g_HiZ : register(t1);
-Buffer<uint> g_Runs : register(t2); // limits.y == 2: the draw of every key; from groups.x a record a block of SCENE_GRASS_GROUP places of the store; from groups.w the key of every place
+Buffer<uint> g_Places : register(t3); // a word a place of the instances, its bin | its lot << 8 (scene_grass_expand)
+Buffer<uint> g_Counters : register(t4); // the places each view of the frame took, past its room too
 
 #include "common\scene_occlusion.hlsli"
 RWBuffer<uint> g_Args : register(u0); // the arguments of an instanced indirect draw, one instance per entry; then SCENE_GRASS_ counts; then the tiles
@@ -82,83 +83,15 @@ void main(uint3 GroupId : SV_GroupID, uint Lane : SV_GroupIndex)
 
 	uint Id = Group * 64u + Lane;
 
-	// A block of the store's places goes as one, a lane a place: the sphere around its blades outside the view, past
-	// where the grass ends or hidden in the pyramid is every blade's. Every pass of a view tests it alike, so none reads
-	// a mark the cull left. The frame's own camera: the details task only says what is stored
-	[branch]
-	if (grass.limits.y == 2u)
-	{
-		uint Record = grass.groups.x + Group * 5u;
-
-		if (Group >= grass.groups.y)
-		{
-			return;
-		}
-
-		float4 Bounds = asfloat(uint4(g_Runs[Record], g_Runs[Record + 1u], g_Runs[Record + 2u], g_Runs[Record + 3u]));
-
-		if (Bounds.w < 0.0f || distance(Bounds.xyz, grass.thin.xyz) - Bounds.w > grass.reach.x)
-		{
-			return;
-		}
-
-		for (uint Plane = 0; Plane < grass.counts.z; ++Plane)
-		{
-			if (dot(grass.planes[Plane].xyz, Bounds.xyz) + grass.planes[Plane].w > Bounds.w)
-			{
-				return;
-			}
-		}
-
-		[branch]
-		if (grass.limits.w != 0u)
-		{
-			if (sphere_occluded(g_HiZ, Bounds))
-			{
-				return;
-			}
-		}
-	}
-
-	if (Id >= grass.counts.x)
+	// The view's places from its first, as many as its blades and no more than its room
+	if (Id >= min(g_Counters[grass.expand.z], grass.expand.y))
 	{
 		return;
 	}
 
-	uint Index = Id;
-	uint Low = 0u;
-
-	[branch]
-	if (grass.limits.y == 2u)
-	{
-		// A place no blade is in, or a blade of a key the frame draws none of
-		uint Key = g_Runs[grass.groups.w + Id];
-		Low = Key == 0xFFFFFFFFu ? Key : g_Runs[Key];
-
-		if (Low >= grass.counts.y)
-		{
-			return;
-		}
-	}
-	else
-	{
-		// The bins are in the order of their instances: the last one that starts at or before this one
-		uint High = grass.counts.y;
-
-		[loop]
-		while (High - Low > 1u)
-		{
-			uint Middle = (Low + High) >> 1;
-			if (grass.bins[Middle].first <= Id)
-			{
-				Low = Middle;
-			}
-			else
-			{
-				High = Middle;
-			}
-		}
-	}
+	uint Index = grass.expand.x + Id;
+	uint Placed = g_Places[Index];
+	uint Low = Placed & 255u;
 
 	SceneGrassBin Bin = grass.bins[Low];
 	uint Marked = grass.counts.w * 5u - grass.counts.x + Id;
@@ -211,20 +144,13 @@ void main(uint3 GroupId : SV_GroupID, uint Lane : SV_GroupIndex)
 	}
 
 	SceneGrassItem Item = g_Items[Index];
-	float Lot;
-	float Far;
-	float Fade = GrassFade(Item.pos, grass.thin, Lot, Far);
+	float Far = distance(Item.pos, grass.thin.xyz);
 
-	// A list thinned where it was gathered keeps every blade it has; a stored blade is thinned here, by the lot it
-	// was put in order with
-	if (grass.limits.y == 2u)
-	{
-		Fade = GrassFadeStored(Item.pos, grass.thin, Lot, Far);
-	}
-	else if (grass.limits.y != 0u)
-	{
-		Fade = 1.0f;
-	}
+	// A blade is thinned by the lot it was grown with: the candidates of a texel are in the order of their lots. The
+	// share is not cut at one: near the eye it is above every lot, and no blade there is part way gone
+	float Thin = max(grass.thin.w * grass.thin.w / max(Far * Far, 1e-4f), 1.0f / 16.0f);
+	float Lot = float(Placed >> 8) * (1.0f / 16777216.0f);
+	float Fade = saturate((Thin - Lot) / (0.25f * Thin));
 
 	// Where the grass ends it dissolves, not at the edge of a slot
 	Fade *= saturate((grass.reach.x - Far) * grass.reach.y);

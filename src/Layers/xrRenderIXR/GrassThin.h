@@ -72,9 +72,3 @@ inline float GrassKept(float DistanceSqr)
 {
 	return std::clamp(GrassThinStart() * GrassThinStart() / std::max(DistanceSqr, 1e-4f), 1.0f / 16.0f, 1.0f);
 }
-
-// The far mesh rule of scene_grass_cull.cs.hlsl
-inline bool GrassIsFar(const Fvector& At, const Fvector& Eye)
-{
-	return At.distance_to(Eye) > GrassFarStart() * (0.75f + 0.5f * GrassFraction(GrassLot(At) * 17.0f));
-}

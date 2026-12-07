@@ -27,7 +27,11 @@ void dxFontRender::Initialize(const char* cShader, const char* cTexture) {
 		pTexture.create(cTexture);
 	}
 
-	pShader.create(cShader, cTexture);
+	if (pShader._get() == nullptr)
+	{
+		pShader.create(cShader, cTexture);
+	}
+
 	pGeom.create(EGeomSource::Ring);
 }
 
@@ -56,7 +60,24 @@ bool dxFontRender::GetAtlasTexSize(u32& outW, u32& outH) const
 	return outW > 0 && outH > 0;
 }
 
-void dxFontRender::CreateFontAtlas(u32 width, u32 height, const char* name, void* bitmap)
+bool dxFontRender::ShowFontAtlas(u32 Size)
+{
+	const u32 Kept = Atlases[0].Size == Size ? 0 : 1;
+	if (pTexture._get() == nullptr || Atlases[Kept].Texture._get() == nullptr || Atlases[Kept].Size != Size)
+	{
+		return false;
+	}
+
+	if (Kept)
+	{
+		std::swap(Atlases[0], Atlases[1]);
+	}
+
+	pTexture->Alias(Atlases[0].Texture._get());
+	return true;
+}
+
+void dxFontRender::CreateFontAtlas(u32 width, u32 height, const char* name, void* bitmap, u32 Size)
 {
 	PROF_EVENT("dxFontRender::CreateFontAtlas");
 
@@ -76,8 +97,21 @@ void dxFontRender::CreateFontAtlas(u32 width, u32 height, const char* name, void
 	FontData.Data = bitmap;
 	FontData.DataSize = width * 4;
 
+	string256 Sized;
+	xr_sprintf(Sized, "%s#%u", name, Size);
+
+	if (Atlases[0].Size != Size)
+	{
+		std::swap(Atlases[0], Atlases[1]);
+	}
+
+	Atlases[0].Size = Size;
+	Atlases[0].Texture.create(Sized);
+	Atlases[0].Texture->Make(rhiDesc, &FontData);
+
 	pTexture.create(name);
-	pTexture->Make(rhiDesc, &FontData);
+	pTexture->can_unload = false;
+	pTexture->Alias(Atlases[0].Texture._get());
 }
 
 void dxFontRender::RenderBase(CGameFont& owner)

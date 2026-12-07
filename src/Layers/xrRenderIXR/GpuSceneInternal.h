@@ -40,7 +40,6 @@
 #include "GrassThin.h"
 
 #include <bit>
-#include <bitset>
 
 #include "FHierrarhyVisual.h"
 #include "FVisual.h"
@@ -84,7 +83,6 @@ namespace GpuSceneInternal
 constexpr u32 FrameCount = 4;
 constexpr u32 VertexStride = 32;
 constexpr u32 PageSlots = GeometryHeap::MaxPages;
-constexpr u32 GrassCells = 16;
 
 // ERHI_COMPARISON keeps the D3D numbering, which starts at 1
 const nri::CompareOp Compare[] = { nri::CompareOp::NONE, nri::CompareOp::NEVER, nri::CompareOp::LESS, nri::CompareOp::EQUAL, nri::CompareOp::LESS_EQUAL, nri::CompareOp::GREATER, nri::CompareOp::NOT_EQUAL, nri::CompareOp::GREATER_EQUAL, nri::CompareOp::ALWAYS };
@@ -463,34 +461,57 @@ void CreateCards(const xr_vector<Hlsl::SceneCard>& Records);
 
 struct GrassSet
 {
-	Tracked Items, Args, Visible;
-	nri::Descriptor* Views[4] = {}; // instances; arguments and visible list written; visible list read
+	Tracked Items, Args, Visible, Places, Counters;
+	// Instances; arguments and visible list written; visible list read; instances, place words and counters written
+	// (scene_grass_expand); place words and counters read
+	nri::Descriptor* Views[9] = {};
 	// A frame its own: the GPU may run a frame's cull after the next frame has named its runs
 	nri::DescriptorSet* Sets[FrameCount] = {};
+	nri::DescriptorSet* ExpandSets[FrameCount] = {};
+	u32 ExpandBuilt = 0; // the build of the tables the expand sets were written with (GrassTables::Built)
+	// The places of the frame's views that grow their blades: each takes the next region and the next counter
+	u32 RegionFrame = u32(-1);
+	u32 RegionEnd = 0;
+	u32 CounterEnd = 0;
+	u32 WorkEnd = 0; // the words of the frame's g_Runs
 	nri::DescriptorSet* DrawSet = nullptr; // the scene's draw layout with the instances and the visible list
 	u32 Capacity = 0;
-	u32 Frame = u32(-1);
-	u32 Uploaded = 0; // instances of the frame the buffer has: a shadow view has fewer than the main view
-	// Where the instances are this frame: a grid over them, each cell with its box and the models in it
-	Fbox Cells[GrassCells * GrassCells];
-	std::bitset<SCENE_GRASS_BINS> CellBins[GrassCells * GrassCells];
-	u32 CellFrame = u32(-1);
 	u32 TileFrame = u32(-1); // the frame whose tile counts the next one reads
 };
 
 extern GrassSet Grass;
-static_assert(GrassSlotStore::Bits == SCENE_GRASS_STORE_BITS);
 extern nri::Buffer* GrassRunBuffers[FrameCount];
 extern nri::Descriptor* GrassRunViews[FrameCount];
 extern u32 GrassRunCapacity;
 extern u32 GrassRunFrame;
 void ReleaseGrass(GrassSet& Set);
+// The wind around the main eye (scene_grass_wind): two textures, this frame's and the frame before's in turn, then the
+// level's flow and painted flow, made with the level's passes and bound in this order to every set that reads the wind
+extern nri::Descriptor* WindReads[4];
+void MakeWind();
+void ReleaseWind();
+// The frame's wind into the next texture, once a frame before its first grass; none at the minimal grass quality
+void ComposeWind(GrassWind* Wind, u32 Frame);
+// SceneGrassView::wind_origin, wind and wind_grid of the frame's wind
+void WindFields(Hlsl::float4& Origin, Hlsl::float4& Field, Hlsl::float4& Grid);
+// SceneGrassView::trample: the creatures' marks nearest the main eye, gathered once a frame (GpuSceneTrample.cpp)
+void TrampleFields(Hlsl::SceneGrassTrample& Trample);
+// The same for the frame's trees: the wind as the frame first looked at it, the same for all its passes
+void TreeWindFields(Hlsl::float4& Origin, Hlsl::float4& Field, Hlsl::float4& Grid);
+// The swaying trees the wind's leaves start at (GpuSceneDebris.cpp): a level's load forgets the last level's and adds its
+// own, a visual a call; visuals of one tree standing at one root are taken as one
+void ForgetDebrisTrees();
+void AddDebrisTree(const Fmatrix& World, const Fbox& Box);
+void ReleaseDebris();
 nri::Descriptor* SliceView(IRHIDepthStencilView& Target, u32 Slice);
 extern nri::PipelineLayout* GrassLayout;
 extern nri::Pipeline* GrassCullPipeline;
 extern nri::DescriptorPool* GrassPool;
 extern nri::Descriptor* GrassBlock;
 extern ref_cs GrassCullShader;
+extern nri::PipelineLayout* GrassExpandLayout;
+extern nri::Pipeline* GrassExpandPipeline;
+extern ref_cs GrassExpandShader;
 void ReleaseResolve();
 void MakeResolveShaders();
 // The heads of the streamed textures as the frame's forward draws read them

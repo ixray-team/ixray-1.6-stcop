@@ -86,7 +86,7 @@ void	CBlender_BmmD::Compile	(CBlender_Compile& C)
 			xr_strconcat(mask, C.L_textures[0].c_str(), "_mask");
 
 			// From medium shading quality up the layers bring their normal and material maps
-			const bool IsBumped = ps_r_shading_quality >= 1 && ps_r__common_flags.test(R2FLAG_USE_BUMP);
+			const bool IsBumped = ForwardShadingQuality() >= 1 && ps_r__common_flags.test(R2FLAG_USE_BUMP);
 
 			if (IsBumped)
 			{

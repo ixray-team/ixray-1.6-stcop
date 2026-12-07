@@ -28,8 +28,16 @@
 #include "AnomalyRandomHudVertexParticles.h"
 #include "..\xrEngine\Rain.h"
 
-#define WIND_RADIUS (4*Radius())	//расстояние до актера, когда появляется ветер 
+#define WIND_RADIUS (4*Radius())	//расстояние до актера, когда появляется ветер
 #define FASTMODE_DISTANCE (50.f)	//distance to camera from sphere, when zone switches to fast update sequence
+
+// returns false for none
+static bool ReadWindKind(const char* Section, const char* Key, const char* Fallback, Nature::WindSourceKind& Kind)
+{
+	const char* Name = pSettings->read_if_exists<str_c>(Section, Key, Fallback);
+	Kind = !xr_strcmp(Name, "swirl") ? Nature::WindSourceKind::Swirl : Nature::WindSourceKind::Burst;
+	return xr_strcmp(Name, "none") != 0;
+}
 
 CAnomalyZone::CAnomalyZone(void) 
 {
@@ -445,10 +453,25 @@ bool CAnomalyZone::net_Spawn(CSE_Abstract* DC)
 		}
 	}
 	else m_pLight = nullptr;
-	
+
+	const char* Section = cNameSect().c_str();
+	HasIdleWind = ReadWindKind(Section, "wind_idle_kind", "swirl", IdleWindKind);
+	IdleWindStrength = pSettings->read_if_exists<float>(Section, "wind_idle_strength", 3.0f);
+	IdleWindRadius = pSettings->read_if_exists<float>(Section, "wind_idle_radius", 1.5f * Radius());
+	ReadWindKind(Section, "wind_blowout_kind", "burst", BlowoutWindKind);
+	BlowoutWindStrength = pSettings->read_if_exists<float>(Section, "wind_blowout_strength", 15.0f);
+	BlowoutWindRadius = pSettings->read_if_exists<float>(Section, "wind_blowout_radius", 2.0f * Radius());
+	BlowoutWindTime = pSettings->read_if_exists<float>(Section, "wind_blowout_time", 0.6f);
+	IdleWind.Set(Position(), IdleWindRadius, IdleWindStrength, IdleWindKind);
+
 	if (IsEnabled())
 	{
 		PlayIdleParticles();
+
+		if (HasIdleWind)
+		{
+			IdleWind.Start();
+		}
 	}
 
 	m_iPreviousStateTime		= m_iStateTime = 0;
@@ -500,6 +523,7 @@ void CAnomalyZone::net_Destroy()
 	g_pGamePersistent->Environment().eff_Rain->RemoveRainCollidableObject(this);
 
 	StopIdleParticles		();
+	IdleWind.Stop			();
 	inherited::net_Destroy	();
 	StopWind				();
 	m_pLight.destroy		();
@@ -1623,6 +1647,8 @@ void  CAnomalyZone::OnMove()
 
 		if(m_pIdleLight && m_pIdleLight->get_active())
 			m_pIdleLight->set_position(Position());
+
+		IdleWind.Set(Position(), IdleWindRadius, IdleWindStrength, IdleWindKind);
      }
 }
 
@@ -1653,6 +1679,11 @@ void CAnomalyZone::OnStateSwitch	(EZoneState new_state)
 
 	if(new_state==eZoneStateAwaking)
 		PlayAwakingParticles();
+
+	if (new_state == eZoneStateBlowout)
+	{
+		Nature::LevelWind().Burst(Position(), BlowoutWindRadius, BlowoutWindStrength, BlowoutWindTime, BlowoutWindKind);
+	}
 
 	m_eZoneState			= new_state;
 	m_iPreviousStateTime	= m_iStateTime = 0;
@@ -1686,6 +1717,12 @@ bool CAnomalyZone::Enable()
 		PlayObjectIdleParticles(pObject);
 	}
 	PlayIdleParticles	();
+
+	if (HasIdleWind)
+	{
+		IdleWind.Start();
+	}
+
 	return				true;
 };
 
@@ -1703,6 +1740,7 @@ bool CAnomalyZone::Disable()
 		StopObjectIdleParticles(pObject);
 	}
 	StopIdleParticles	();
+	IdleWind.Stop		();
 	if (m_actor_effector)
 		m_actor_effector->Stop();
 

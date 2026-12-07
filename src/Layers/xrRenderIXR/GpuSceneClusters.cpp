@@ -55,7 +55,7 @@ constexpr float SwayReach = 1.0f;
 struct ClusterCache
 {
 	// Changes with the layout below and with how a mesh is split
-	static constexpr u32 Version = 0x434C530E;
+	static constexpr u32 Version = 0x434C530F;
 
 	struct Mesh
 	{
@@ -165,6 +165,12 @@ bool IsOwnVertex(const Caster& Item)
 	const SPass* Pass = Element && !Element->passes.empty() ? Element->passes.back()._get() : nullptr;
 	return Pass && Pass->vs && IsNamed(Pass->vs->cName, "r1_");
 }
+
+ClusterPages::Baked BakedKind(const CRender::LevelVertexChunk& Chunk)
+{
+	using ClusterPages::Baked;
+	return Chunk.Tex0Short4 ? Baked::Tree : Chunk.Color != CRender::LevelVertexChunk::Absent ? Baked::Colour : Chunk.Tex1 != CRender::LevelVertexChunk::Absent ? Baked::Lightmap : Baked::None;
+}
 } // namespace
 
 u32 BuildClusters(const xr_vector<Caster>& Casters, xr_vector<Hlsl::SceneInstance>& Instances, xr_vector<Hlsl::SceneCluster>& Records, xr_vector<Hlsl::SceneClusterLod>& Lods, xr_vector<u32>& Words)
@@ -191,13 +197,13 @@ u32 BuildClusters(const xr_vector<Caster>& Casters, xr_vector<Hlsl::SceneInstanc
 	xr_vector<u8> Locks;
 	xr_vector<u32> Parts;
 	xr_vector<u32> PartTriangles;
-	xr_vector<float> Uvs;
+	xr_vector<float> Attributes;
 	u32 Split = 0;
 
 	// The clusters of a mesh, from the cache or made now: the mesh as clusters, and coarser clusters made of groups of
 	// them, level over level. Only indices are made, every level draws the mesh's own vertices. IsWhole: what is cut
 	// out by its texture keeps the mesh it was built with, a simplified leaf card is a missing leaf. Vertices: their UVs
-	const auto Make = [&](ClusterCache::Mesh& Mesh, u32 Count, const float* Positions, u32 VertexCount, u32 Stride, bool IsWhole, const PackedVertex* Vertices)
+	const auto Make = [&](ClusterCache::Mesh& Mesh, u32 Count, const float* Positions, u32 VertexCount, u32 Stride, bool IsWhole, const PackedVertex* Vertices, ClusterPages::Baked Kind)
 	{
 		Mesh.First = u32(Used.Clusters.size());
 		Mesh.Count = 0;
@@ -240,21 +246,39 @@ u32 BuildClusters(const xr_vector<Caster>& Casters, xr_vector<Hlsl::SceneInstanc
 
 		// Simplified by positions alone, a flat wall collapsed for free wherever its UVs are no one mapping across it, and
 		// far away its bricks came out in patches of other sizes: the UVs weigh as a metre a repeat, unclamped, so such a
-		// level is kept until that much is under a pixel
-		static constexpr float UvWeights[2] = { 1.0f, 1.0f };
-		Uvs.resize(size_t(VertexCount) * 2);
+		// level is kept until that much is under a pixel. The permissive fallback merges across every seam the attributes
+		// do not show it: given the UVs alone it joined smoothing groups and lightmap charts for free, and a pipe stood
+		// faceted and blotched from three metres. The normal and the baked light weigh as the library's own setup weighs
+		// normals, a lightmap's UVs as eight atlases a unit: a chart is a few hundredths of the atlas
+		static constexpr u32 AttributeCount = 10;
+		static constexpr float Weights[AttributeCount] = { 1.0f, 1.0f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f };
+		const bool IsLightmap = Kind == ClusterPages::Baked::Lightmap;
+		const bool IsColour = Kind == ClusterPages::Baked::Colour;
+		Attributes.resize(size_t(VertexCount) * AttributeCount);
 
 		for (u32 Vertex = 0; Vertex < VertexCount; ++Vertex)
 		{
 			const PackedVertex& From = Vertices[Vertex];
-			Uvs[Vertex * 2] = float(s32(((From.UV & 0xFFFFu) << 16) | ((From.TF >> 16 & 0xFFu) << 8)) >> 8) / 262144.0f;
-			Uvs[Vertex * 2 + 1] = float(s32((From.UV & 0xFFFF0000u) | ((From.TF >> 24) << 8)) >> 8) / 262144.0f;
+			float* To = &Attributes[size_t(Vertex) * AttributeCount];
+			Fvector Normal = VertexPacking::DecodeOct(From.N);
+			Normal.normalize();
+
+			To[0] = float(s32(((From.UV & 0xFFFFu) << 16) | ((From.TF >> 16 & 0xFFu) << 8)) >> 8) / 262144.0f;
+			To[1] = float(s32((From.UV & 0xFFFF0000u) | ((From.TF >> 24) << 8)) >> 8) / 262144.0f;
+			To[2] = Normal.x;
+			To[3] = Normal.y;
+			To[4] = Normal.z;
+			To[5] = float(From.C & 0xFFu) / 255.0f;
+			To[6] = IsLightmap ? float(s16(From.X)) / 4096.0f : IsColour ? float(From.C >> 8 & 0xFFu) / 255.0f : 0.0f;
+			To[7] = IsLightmap ? float(s16(From.X >> 16)) / 4096.0f : IsColour ? float(From.X & 0xFFu) / 255.0f : 0.0f;
+			To[8] = IsColour ? float(From.X >> 8 & 0xFFu) / 255.0f : 0.0f;
+			To[9] = IsColour ? float(From.X >> 16 & 0xFFu) / 255.0f : 0.0f;
 		}
 
-		Source.vertex_attributes = Uvs.data();
-		Source.vertex_attributes_stride = sizeof(float) * 2;
-		Source.attribute_weights = UvWeights;
-		Source.attribute_count = 2;
+		Source.vertex_attributes = Attributes.data();
+		Source.vertex_attributes_stride = sizeof(float) * AttributeCount;
+		Source.attribute_weights = Weights;
+		Source.attribute_count = AttributeCount;
 		Source.attribute_protect_mask = 3u;
 		Config.simplify_error_clamped = false;
 
@@ -479,8 +503,7 @@ u32 BuildClusters(const xr_vector<Caster>& Casters, xr_vector<Hlsl::SceneInstanc
 
 	const auto Pack = [&](const ClusterCache::Mesh& Mesh, const CRender::LevelVertexChunk& Chunk, bool KeepsUv)
 	{
-		using ClusterPages::Baked;
-		const Baked Kind = Chunk.Tex0Short4 ? Baked::Tree : Chunk.Color != CRender::LevelVertexChunk::Absent ? Baked::Colour : Chunk.Tex1 != CRender::LevelVertexChunk::Absent ? Baked::Lightmap : Baked::None;
+		const ClusterPages::Baked Kind = BakedKind(Chunk);
 		SharedVertices += Packed.size();
 
 		for (u32 Index = 0; Index < Mesh.Count; ++Index)
@@ -592,9 +615,9 @@ u32 BuildClusters(const xr_vector<Caster>& Casters, xr_vector<Hlsl::SceneInstanc
 			const u32 Instance = u32(Instances.size());
 			Instances.push_back(Whole);
 
-			Make(Mesh, u32(Wide.size()), Merged.data(), VertexCount, sizeof(float) * 3, false, Packed.data());
 			Piece Lead;
 			Find(Casters[Members[First]], Lead);
+			Make(Mesh, u32(Wide.size()), Merged.data(), VertexCount, sizeof(float) * 3, false, Packed.data(), BakedKind(*Lead.Chunk));
 			Pack(Mesh, *Lead.Chunk, false);
 			Emit(Mesh, Instance, nullptr, false, false, 0, Key.Views);
 			Used.Meshes.push_back(Mesh);
@@ -626,7 +649,7 @@ u32 BuildClusters(const xr_vector<Caster>& Casters, xr_vector<Hlsl::SceneInstanc
 				Wide.assign(Part.Narrow, Part.Narrow + Part.Count);
 				Packed.resize(Part.VertexCount);
 				Fill(Part, 0);
-				Make(Mesh, Part.Count, Part.Positions, Part.VertexCount, Part.Stride, IsWhole, Packed.data());
+				Make(Mesh, Part.Count, Part.Positions, Part.VertexCount, Part.Stride, IsWhole, Packed.data(), BakedKind(*Part.Chunk));
 				Pack(Mesh, *Part.Chunk, IsWhole);
 				Used.Meshes.push_back(Mesh);
 			}

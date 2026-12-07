@@ -183,6 +183,10 @@ protected:
 	shared_str					m_sBlastActorCallback;
 	shared_str					m_sBlastBeginActorCallback;
 	shared_str					m_sBlastEndActorCallback;
+	// The burst of air it gives the grass and the trees: radius m, strength m/s, seconds
+	float						WindRadius = 0.0f;
+	float						WindStrength = 25.0f;
+	float						WindTime = 0.8f;
 
 	// эффектор
 	struct {

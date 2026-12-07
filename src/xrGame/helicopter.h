@@ -13,6 +13,7 @@
 #include "patrol_path.h"
 #include "PHDestroyable.h"
 #include "Explosive.h"
+#include "../xrEngine/Nature/NatureWind.h"
 
 class CScriptGameObject;
 class CLAItem;
@@ -226,6 +227,11 @@ protected:
 	ref_sound						m_brokenSound;
 //	ref_sound						m_explodeSound;
 	ref_light						m_light_render;
+	// The air the rotor pushes down: a ring on the ground under it, gone above DownwashHeight
+	Nature::WindSource				Downwash;
+	float							DownwashRadius = 25.0f;
+	float							DownwashStrength = 14.0f;
+	void							UpdateDownwash();
 	CLAItem*						m_lanim;
 	u16								m_light_bone, m_smoke_bone;
 	float							m_light_range, m_light_brightness;

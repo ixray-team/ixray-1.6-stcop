@@ -4,12 +4,11 @@
 #pragma once
 
 #include <atomic>
-#include <mutex>
 #include "../../xrCore/xrPool.h"
 #include "DetailFormat.h"
 #include "DetailModel.h"
-#include "GrassSlotStore.h"
-#include "OneJobThread.h"
+#include "GrassTables.h"
+#include "GrassWind.h"
 #include "RenderAPI.h"
 
 class CCustomObject;
@@ -68,23 +67,11 @@ public:
 			u32 empty :1;
 			u32 type :1;
 		};
-		// What the details task reads of every slot it shows comes first, together: spread on both sides of the parts,
-		// tens of thousands of slots a task waited on memory for six lines each.
-		// Its blades in the GPU's buffer: of every list of every part, in their order, those whose lot is under StoreKept.
-		// A cache holds millions of blades and a far slot shows one in sixteen of its own
-		u32 StoreFirst = GrassSlotStore::Absent;
-		u32 StoreCount = 0;
-		float StoreKept = 0.0f;
-		u32 StoreShown = 0; // the StoreTask that last showed it
-		u32 StoreListed = GrassSlotStore::Absent; // its place in StoredSlots
 		vis_data vis;
-		u32 StoreWanted = 0; // the blades it last asked the store for
 		DetailSlot* DS;
-		bool has_trample;
-		u32 trample_tick;
 		SlotPart G[dm_obj_in_slot];
 
-		ICF Slot() : empty(1), type(stReady), DS(nullptr), has_trample(false), trample_tick(0){ vis.clear(); }
+		ICF Slot() : empty(1), type(stReady), DS(nullptr) { vis.clear(); }
 	};
     struct SlideSlot
 	{
@@ -114,6 +101,11 @@ public:
 	float m_time_rot_1 = 0.f;
 	float m_time_rot_2 = 0.f;
 	float m_time_pos = 0.f, m_time_pos_old = 0.f;
+	// The flutter's wave of each swaying variant, this frame's and the frame before's: xyz cycles a metre, w the phase in cycles
+	Fvector4 SwayWaves[2] = {}, SwayWavesOld[2] = {};
+	// How fast the global wind (Wind.Weather) moves towards the frame's target, m/s a second
+	Fvector2 WindPace = {};
+	bool IsWindFollowed = false;
 	float m_global_time_old;
 	u32 m_frame_render;
 	Fvector4 wave_dir1, wave_dir2, wave_dir1_old, wave_dir2_old;
@@ -123,18 +115,20 @@ public:
 	IReader* dtFS = nullptr;
 	DetailHeader dtH;
 	DetailSlot* dtSlots = nullptr;		// note: pointer into VFS
+	// The slots the level's nature field is written into: the file's own are mapped read-only
+	xr_vector<DetailSlot> OwnSlots;
+	bool TakeSlots();
+	void LoadField();
+	void Repaint(float MinX, float MinZ, float MaxX, float MaxZ);
+	// The level's field as the GPU grows the grass from: the game's, once the sectors are loaded
+	GrassTables Tables;
+	GrassWind Wind; // with the tables, from the collision
+	void LoadTables();
 	DetailSlot DS_empty;
 
-	// The task that lists the slots for the frames to come runs on a thread of its own: in the pool it waited behind the
-	// frame's other work, and the grass a fast turn showed was many frames old. It hands its lists over before it unpacks
-	OneJobThread Worker;
+	// The editor's task lists the slots for the frames to come and hands its lists over to the next frame
 	xr_atomic_bool ListsReady = false;
-	void WaitTask() { Worker.Wait(); }
 	int render_key = 1, calc_key = 0;
-	u32 alt_models_start = 0;
-	u32 alt_models_count = 0;
-	u32 vanilla_grass_indices[64] = {};
-	u32 vanilla_grass_count = 0;
 	using DetailIt = xr_vector<CDetail*>::iterator;
 	xr_vector<CDetail*> objects;
 	CDB::COLLIDER xrc;
@@ -144,85 +138,23 @@ public:
     xr_vector<Slot*>				unpacked_slots;
     xr_vector<Slot>					cache_pool;
 	xr_vector<u32>					SlideOrder; // the slide window's cells, nearest to the eye first
-	xr_vector<std::pair<float, Slot*>>	PendingOrder;
-	Fvector							PendingClearAt = {};
-	float							PendingClearReach = 0.0f; // no slot that near to PendingClearAt is pending
 
 	int								cache_cx;
 	int								cache_cz;
 
-	// Precomputed cluster-noise field indexed by detail-DB slot (world cell = dm_slot_size).
-	// One byte per DB slot (value in [0, 255] used as deterministic 0..1 sample).
-	// cluster_field stores the resolved asset index (fast O(1) at unpack; if the raw
-	// value was 255 no mix is used -> index 0 / native). cluster_rnd_field stores the
-	// raw deterministic pick hash01(h) in [0,255] so a bake can be re-resolved against
-	// a different asset count/mode without recomputing the per-slot noise.
-	xr_vector<u8>					cluster_field;
-	xr_vector<u8>					cluster_rnd_field;
+	// Unpacks again the cache's slots within radius of center. Runs on the details task's thread only (cache_Update):
+	// UnpackSlot and the items pool belong to it, and a rebuild from another thread corrupted the pool
+	void							RebuildSlotsAround(const Fvector& center, float radius);
+	// Asks the details task for RebuildSlotsAround on its next run
+	void							RequestRebuildAround(const Fvector& center, float radius);
 
-	// Precomputed combined FMB height factor t (max over enabled layers of
-	// mapped*power), one float per detail-DB slot CORNER (grid of
-	// (size_x+1)*(size_z+1)), bilinearly sampled at instance position so
-	// decompress does no per-instance noise calls.
-	// Negative values are reserved for user "clear grass" strokes (t<0 => no grass).
-	xr_vector<float>				fmb_field;
-	xr_vector<float>				fmb_field_base;		// snapshot before user masks overlay
-	xr_vector<u8>					cluster_field_base;
-	xr_vector<u8>					cluster_rnd_field_base;
-
-	void							BuildClusterField	();
-	u32								SampleClusterField	(float world_x, float world_z, u32 asset_count) const;
-	void							BuildFMBField		();
-	float							SampleFMBField		(float world_x, float world_z) const;
-
-	// Persist precomputed fields to $level$\detail_layers\ so a reload with unchanged
-	// detail settings skips the noise rebuild. All I/O is best-effort: a read-only
-	// level folder simply falls back to regenerating.
-	bool							DetailLayers_LoadFromBake();	// true => fields came from disk
-	void							DetailLayers_SaveToBake();
-	void							DetailLayers_ApplySettingsFromBake();	// restore r__detail_* to baked values
-	bool							m_detail_layers_baking = false;	// true during level Load() only
-
-	// User paint masks: sparse per-cell overrides layered ON TOP of the baked/generated
-	// fields. Files live next to the bakes ($level$\detail_layers\) with a user_mask_
-	// prefix and are re-applied on every cache_ReInitialize, so the generated bake stays
-	// clean and the user strokes simply overwrite it where drawn.
-	struct FMBMaskEntry { u32 idx; float value; };
-	struct CLUMaskEntry { u32 idx; u8 value; };
-	xr_vector<FMBMaskEntry>			user_fmb_mask;
-	xr_vector<CLUMaskEntry>			user_clu_mask;
-
-	void							DetailLayers_LoadUserMasks();	// read user_mask_*.bin, replace current
-	void							DetailLayers_SaveUserMasks();	// write user_mask_*.bin
-	void							DetailLayers_ClearUserMasks();	// wipe masks, restore base fields
-	void							DetailLayers_CommitBaseFields();	// snapshot working fields (pre-mask)
-	void							DetailLayers_ApplyUserMasks();	// overlay sparse masks onto fields
-	// Stroke helpers. strength in [0,1] is the shared brush intensity for both paint and
-	// erase; the stroke blends from the current cell value toward the target (paint) or
-	// toward the generated base (erase). A cell that lands back on the base value drops
-	// its sparse entry entirely, so full erases leave no stale overrides.
-	bool							DetailLayers_PaintFMB(float world_x, float world_z, float value, float strength);
-	bool							DetailLayers_EraseFMB(float world_x, float world_z, float strength);
-	bool							DetailLayers_PaintCluster(float world_x, float world_z, u8 value, float strength);
-	bool							DetailLayers_EraseCluster(float world_x, float world_z, float strength);
-
-	// Re-unpack ONLY the visible cache slots touched by the brush circle. Called per
-	// stroke (throttled by the tool) so edits appear in real time without a full
-	// cache_ReInitialize stall. Pending slots are left to the streaming pipeline.
-	// Never call this directly from the render thread: cache_Update (and thus the pool
-	// / unpacked_slots bookkeeping) runs on the DetailsTask worker, so the rebuild is
-	// deferred through DetailLayers_RequestRebuildAround and consumed at the top of
-	// cache_Update on that same worker. Direct cross-thread UnpackSlot/UnpackSlotItems
-	// corrupted the items pool freelist and crashed.
-	void							DetailLayers_RebuildSlotsAround(const Fvector& center, float radius);
-	void							DetailLayers_RequestRebuildAround(const Fvector& center, float radius);
-
-	// Brush-rebuild request published by the editor (render thread), consumed by the
-	// DetailsTask worker. Fields are written before the release-store of the flag and
-	// read after its acquire-load, so the plain members never race.
+	// The request RequestRebuildAround publishes for the details task: the fields are written before the release-store of
+	// the flag and read after its acquire-load, so the plain members never race
 	std::atomic<bool>				m_brush_rebuild_around{ false };
 	Fvector							m_brush_rebuild_center{ 0.f, 0.f, 0.f };
 	float							m_brush_rebuild_radius = 0.f;
+	// The request is a repaint: slots that held nothing are unpacked too
+	bool							m_brush_rebuild_empty = false;
 
 	// Recompute the slide window visibility on the next cache_Update even if the camera
 	// stays in the same slot (editor edits that make slots empty or non-empty).
@@ -234,8 +166,8 @@ public:
 	// World-space triangles (three vertices each) of the snap objects intersecting Box.
 	virtual void					PickSnapTriangles	(const Fbox& Box, xr_vector<Fvector>& Verts) {}
 
-	// Deferred rebuild: console changes set a flag; cache_Update applies it once per frame
-	// so a cfg_load (series of r__detail_* commands) rebuilds all slots a single time.
+	// Deferred rebuild: setting changes set a flag; Prepare applies it once per frame
+	// so a series of changes rebuilds all slots a single time.
 	void RequestCacheRebuild();
 	bool ConsumeCacheRebuildRequest();
 
@@ -250,40 +182,13 @@ public:
 	Fvector							ListLook = { 0.0f, 0.0f, 1.0f };
 	void							hw_Render		(GfxCmdList& Cmd, Fmatrix* CullXform = nullptr, const struct GpuDepthDraw* Batch = nullptr);
 
-
-	Fvector							TrampleLastCamPos;
-	float							TramplePlayerRadius		= 1.5f;
-
-	struct STramplePendingMark
-	{
-		float x, y, z, radius, weight;
-	};
-	xr_vector<STramplePendingMark>	TramplePendingMarks;
-	std::mutex						TramplePendingLock;
-
-	void							TrampleMark(float x, float y, float z, float radius, float weight, bool isActor = false);
-	void							TrampleProcessMarks		();
-	void							TrampleAnimateItems		();
-	xr_vector<u32>					TrampleActiveSlots;
-
-	// The forward frame's grass: the slots' blades stay on the GPU with their keys (GrassSlotStore), and the frame culls
-	// them there with its own camera
-	GrassSlotStore					Store;
-	xr_vector<CDetail::SlotItem>	StoreScratch;
-	xr_vector<u32>					StoreKeys;
-	xr_vector<u32>					StoreKeyBins; // the frame's draw of every key, GpuScene::GrassRuns::KeyBins
-	// The slots a task shows, nearest first: when the store is full, the farthest give their places back
-	struct ShownSlot
-	{
-		Slot* S;
-		float KeptMost;
-	};
-	xr_vector<ShownSlot>			StoreShownSlots;
-	xr_vector<Slot*>				StoredSlots; // every slot with blades in the store: a full store walks them, not the whole cache
-	bool							IsStoreFullTold = false; // a level tells once
-	u32								StoreTask = 0;
-	void							StoreSlot		(Slot& S, float Kept);
-	void							StoreRelease	(Slot& S);
+	xr_vector<u32>					StoreKeyBins; // the frame's draw of every key, GpuScene::GrassField::KeyBins
+	// The keys the tables' cells within the frame's reach grow: every view of a frame draws the same bins. Made again when
+	// the square of cells or the tables change; the frame's first view applies the field's edits
+	xr_vector<u8>					FieldKeys;
+	u32								FieldFrame = u32(-1);
+	s32								FieldSquare[4] = {};
+	u32								FieldEdits = 0;
 
 	void							hw_Render_dump	(GfxCmdList& Cmd, const Fvector4 &wave, const Fvector4 &wind, const Fvector4& wave_old, const Fvector4& wind_old, u32 var_id, u32 lod_id, const CFrustum* CullFrustum = nullptr);
 	bool							hw_Render_batch	(GfxCmdList& Cmd, u32 lod_id, const CFrustum& CullFrustum, const struct GpuDepthDraw& Batch, const Fvector4 (&Waves)[2][4]);
@@ -297,7 +202,6 @@ public:
 	void							cache_Update	(const Fvector& view);
 	void							UnpackSlot		(int gx, int gz, Slot* D);
 	void							UnpackSlotItems	(Slot* D);
-	void							UnpackPending	(const Fvector& Eye, float Reach, const CFrustum& View);
 
     // cache grid to world
 	ICF int							cg2w_X			(int x)			const { return cache_cx-dm_size+x;					}

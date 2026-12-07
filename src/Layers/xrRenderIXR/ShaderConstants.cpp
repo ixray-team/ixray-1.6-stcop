@@ -191,8 +191,8 @@ void CShaderConstants::UpdateFrame()
 		RFrame.vCameraDirection.getHP(Heading, Pitch);
 		Frame.m_timearrow2.set(std::sin(PI_MUL_2 * SecFraction), std::cos(PI_MUL_2 * SecFraction), std::sin(Pitch), std::cos(Pitch));
 	}
-	// The velocity view is drawn over the frame as it is (phase_post): the surfaces shade as without a view
-	Frame.debug_view.set(ps_r_debug_view == DebugView_Velocity ? 0.0f : float(ps_r_debug_view), 0, 0, 0);
+	// The velocity and wind views are drawn over the frame as it is (phase_post): the surfaces shade as without a view
+	Frame.debug_view.set(ps_r_debug_view == DebugView_Velocity || ps_r_debug_view == DebugView_Wind ? 0.0f : float(ps_r_debug_view), 0, 0, 0);
 	Frame.test_exp_to_shaders_2.set(ps_r__test_exp_to_shaders_2, 0, 0, 0);
 	if (g_pGamePersistent)
 	{

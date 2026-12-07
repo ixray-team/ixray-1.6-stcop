@@ -115,6 +115,8 @@ void saveWeather(shared_str name, const xr_vector<CEnvDescriptor*>& env)
 		f.w_float(el->m_identifier.c_str(), "ambient_scale", el->m_fAmbientScale);
 		f.w_float(el->m_identifier.c_str(), "wind_direction", rad2deg(el->wind_direction));
 		f.w_float(el->m_identifier.c_str(), "wind_velocity", el->wind_velocity);
+		f.w_float(el->m_identifier.c_str(), "wind_intensity", el->wind_intensity);
+		f.w_float(el->m_identifier.c_str(), "wind_debris", el->wind_debris);
 		f.w_fvector4(el->m_identifier.c_str(), "hemisphere_color", el->hemi_color);
 		f.w_float(el->m_identifier.c_str(), "sun_altitude", rad2deg(el->sun_dir.getH()));
 		f.w_float(el->m_identifier.c_str(), "sun_longitude", rad2deg(el->sun_dir.getP()));
@@ -667,10 +669,19 @@ void RenderUIWeather() {
 	if (ImGui::SliderFloat("ambient_scale", &cur->m_fAmbientScale, 0.0f, 4.0f)) {
 		changed = true;
 	}
-	if (ImGui::SliderFloat("wind_velocity", &cur->wind_velocity, 0.0f, 1000.0f)) {
+	if (ImGui::SliderFloat("wind_velocity", &cur->wind_velocity, 0.0f, 40.0f, "%.1f m/s")) {
 		changed = true;
 	}
-	if (ImGui::SliderFloat("wind_direction", &cur->wind_direction, -360.0f, 360.0f)) {
+	if (ImGui::SliderFloat("wind_intensity", &cur->wind_intensity, 0.0f, 32.0f, "%.2fx", ImGuiSliderFlags_Logarithmic)) {
+		changed = true;
+	}
+	if (ImGui::SliderFloat("wind_debris", &cur->wind_debris, 0.0f, 4.0f, "%.2fx")) {
+		changed = true;
+	}
+	// Kept in radians, written in degrees
+	float wind_degrees = rad2deg(cur->wind_direction);
+	if (ImGui::SliderFloat("wind_direction", &wind_degrees, 0.0f, 360.0f, "%.0f deg")) {
+		cur->wind_direction = deg2rad(wind_degrees);
 		changed = true;
 	}
 	if (ImGui::SliderFloat("tree_amplitude_intensity", &cur->trees_amplitude, 0.01f, 0.250f)) {

@@ -167,7 +167,7 @@ nri::Buffer* FeedbackCopies[FeedbackFrames] = {};
 nri::Descriptor* SceneTableViews[4] = {};
 nri::Descriptor* ClusterIndexView = nullptr;
 GrassSet Grass;
-// The frame's runs of stored blades, as the grass cull reads them
+// The frame's g_Runs: the key->bin table and the views' work, as the grass expand reads them
 nri::Buffer* GrassRunBuffers[FrameCount] = {};
 nri::Descriptor* GrassRunViews[FrameCount] = {};
 u32 GrassRunCapacity = 0;
@@ -177,6 +177,9 @@ nri::Pipeline* GrassCullPipeline = nullptr;
 nri::DescriptorPool* GrassPool = nullptr;
 nri::Descriptor* GrassBlock = nullptr;
 ref_cs GrassCullShader;
+nri::PipelineLayout* GrassExpandLayout = nullptr;
+nri::Pipeline* GrassExpandPipeline = nullptr;
+ref_cs GrassExpandShader;
 
 nri::Descriptor* VertexPageViews[PageSlots] = {};
 nri::Buffer* IndexPageBuffers[PageSlots] = {};

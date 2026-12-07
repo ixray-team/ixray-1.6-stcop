@@ -6,7 +6,7 @@ Open it with **Debug → Shader Debug** in the top menu, or with the console com
 
 ## Debug views
 
-A debug view replaces the shading of the level with one value per pixel. The top of the window is a row of icon buttons, one per view; hold the cursor over a button to see its name. Press a button to switch its view on, press it again to return the normal picture. From the console: `r_debug_view <name>`, and `r_debug_view off`.
+A debug view replaces the shading of the level with one value per pixel. **Helpers → Debug views** on the top bar (console: `ui_dbg_views 1` or `0`, saved) puts a row of icon buttons, one per view, at the right end of the top bar; it does not need this window open. Hold the cursor over a button to see its name. Press a button to switch its view on, press it again to return the normal picture. From the console: `r_debug_view <name>`, and `r_debug_view off`.
 
 | Name | Shows |
 | --- | --- |
@@ -30,6 +30,7 @@ A debug view replaces the shading of the level with one value per pixel. The top
 | `mirror` | What the surface mirrors of the sky and of the scene around it |
 | `heightfield` | How much sun the level's heightfield lets through past the sun cascades (`r4_heightfield_shadows 1`, `r_shadow_quality high`): white is lit, black is shadowed. Blue where it gives no answer: off the heightfield, the switch off, a lower shadow quality, or a level without a heightfield |
 | `velocity` | How far each pixel moved on the screen since the frame before: what TAA, motion blur and the upscalers read. The hue is the direction (right red, up yellow-green, left cyan, down violet), the brightness is the distance on a log scale: a quarter of a pixel is already visible, 16 pixels or more is full colour. Black is still. With a still camera only what moves by itself shows: the weapon and hands, characters, swaying grass and trees. The frame under it is drawn as usual. Needs a mode that uses motion vectors (`r_anti_aliasing taa`, motion blur, or an upscaler); without one the normal picture stays. At `r_motion_vectors_quality low` everything moves only as the camera does |
+| `wind` | The wind the grass and the trees sway in, at the place every pixel shows, in place of the picture. The hue is the direction the wind blows to (along +x red, along +z yellow-green, along -x cyan, along -z violet), the brightness its speed: black is calm, full colour 12 m/s or more. Within 128 m of the camera it is the wind of the place, turned around buildings, rocks and trees, along the level's painted flow, changed by its wind boxes and by the game's sources, moving in gusts and never quite still; further out, or at the minimal grass quality, it is the global wind alone (the level's global box, else the weather's), at half brightness. A place the level's flow marks as an obstacle (more than 2 m above the ground around it) is dimmed to a quarter. Shown only on a level with grass and while grass is on |
 
 Overdraw colours: black is nothing, dark red is one layer, full red is 7 layers, yellow is 25, white is 100.
 
@@ -47,7 +48,7 @@ For a shown target:
 - **Brightness** darkens it.
 - Hold the cursor over the picture to see the pixel coordinates and a magnified piece of the target under the cursor.
 
-The last button of the icon row, **Tiles on screen**, moves all shown targets out of the window and lays them over the game's picture in a grid, each with its name in the corner: over the **Game** window's picture when it is open (`imgui_game_window 1`), also when that window is taken out into a desktop window of its own, else over the picture in the main window, without the black bars at its edges. The slider that appears next to it sets the number of columns.
+The button at the top of the window, **Tiles on screen**, moves all shown targets out of the window and lays them over the game's picture in a grid, each with its name in the corner: over the **Game** window's picture when it is open (`imgui_game_window 1`), also when that window is taken out into a desktop window of its own, else over the picture in the main window, without the black bars at its edges. The slider that appears next to it sets the number of columns.
 
 The bottom of the window lists the GPU time of the frame's passes; **Stack Levels** sets how deep the list goes.
 
@@ -75,4 +76,5 @@ The bottom of the window lists the GPU time of the frame's passes; **Stack Level
 8. `r_occlusion_quality medium`, show `$user$gtao_current` and `$user$ssao_temp`: with a still camera the second has none of the first one's speckle; turning the camera leaves no dark trails behind the edges of near objects. At `low` `$user$gtao_current` stays black (it is not used).
 9. `r_anti_aliasing taa`, `r_motion_vectors_quality high`, `r_debug_view velocity`, on D3D11 and D3D12. Still camera: the level is black, and a reload colours the hands and weapon, a walking character colours itself, grass in wind glimmers. Turning right: the level turns cyan (the picture moves left), with the weapon nearly black. Strafing: near things brighter than far ones.
 10. `r_debug_view metalness`, with `r_rendering_path` 0 and 3: bare metal (the weapon's steel, pipes, rails) is white, painted and rusty metal grey, skin black, the level and the grass of the original game blue; the two paths agree, apart from the dither grain in the first.
-11. `r_debug_view off` again: the normal picture returns at once, with no hitch.
+11. On a level with grass and a windy weather, `r_debug_view wind`, on D3D11 and D3D12: open ground has the weather's colour with slow gusts drifting downwind; behind a building the colour is darker, at its corners brighter, and the building itself is dimmed. `r_grass_quality` at the minimal preset: the whole view takes one half-bright colour; back up: the local wind returns without a reload.
+12. `r_debug_view off` again: the normal picture returns at once, with no hitch.

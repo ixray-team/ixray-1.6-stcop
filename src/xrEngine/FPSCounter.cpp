@@ -173,10 +173,7 @@ void XRay::Hardware::FPSCounter::OnRender()
 	float x = text_screen_padding;
 	float y = text_screen_padding;
 #ifndef MASTER_GOLD
-	if (CImGuiManager::Instance().IsGUIRendering())
-	{
-		y += 20.f;
-	}
+	y += CImGuiManager::Instance().GetBarCover();
 #endif
 	if (fps_text_current_pos == 1u || fps_text_current_pos == 3u)
 	{

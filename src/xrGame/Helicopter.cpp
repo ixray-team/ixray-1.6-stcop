@@ -116,6 +116,8 @@ void CHelicopter::Load(const char* section)
 	const char* lanim						= pSettings->r_string	(section,"light_color_animmator");
 	m_lanim								= LALib.FindItem(lanim);
 
+	DownwashRadius = pSettings->read_if_exists<float>(section, "wind_radius", 25.0f);
+	DownwashStrength = pSettings->read_if_exists<float>(section, "wind_strength", 14.0f);
 
 }
 
@@ -250,6 +252,7 @@ void CHelicopter::net_Destroy()
 	Particles::Details::Destroy			(m_pParticle);
 	m_light_render.destroy				();
 	m_movement.net_Destroy				();
+	Downwash.Stop						();
 #ifdef DEBUG
 	Device.seqRender.Remove(this);
 #endif
@@ -370,6 +373,7 @@ void CHelicopter::UpdateCL()
 {
 	inherited::UpdateCL	();
 	CExplosive::UpdateCL();
+	UpdateDownwash();
 	if(PPhysicsShell() && (state() == CHelicopter::eDead) ){
 
 		PPhysicsShell()->InterpolateGlobalTransform(&XFORM());
@@ -417,6 +421,22 @@ void CHelicopter::UpdateCL()
 
 	IKinematics* K		= PKinematics(Visual());
 	K->CalculateBones	();
+}
+
+void CHelicopter::UpdateDownwash()
+{
+	constexpr float DownwashHeight = 40.0f;
+	collide::rq_result Ground;
+	const Fvector Rotor = XFORM().c;
+
+	if (state() == CHelicopter::eDead || !Level().ObjectSpace.RayPick(Rotor, Fvector().set(0.0f, -1.0f, 0.0f), DownwashHeight, collide::rqtStatic, Ground, nullptr))
+	{
+		Downwash.Stop();
+		return;
+	}
+
+	Downwash.Set(Fvector().set(Rotor.x, Rotor.y - Ground.range, Rotor.z), DownwashRadius, DownwashStrength * (1.0f - Ground.range / DownwashHeight), Nature::WindSourceKind::Downwash);
+	Downwash.Start();
 }
 
 void CHelicopter::shedule_Update(u32 time_delta)

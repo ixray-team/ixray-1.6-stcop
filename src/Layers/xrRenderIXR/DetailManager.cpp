@@ -1,10 +1,9 @@
 #include "stdafx.h"
 #include "DetailManager.h"
-#include "GrassThin.h"
 #include "xrRender_console.h"
+#include "../../xrEngine/Nature/NatureWind.h"
 #include <numeric>
 
-extern int ps_trample_enabled;
 extern int ps_r__detail_radius;
 
 u32 dm_size = 24;
@@ -29,9 +28,9 @@ void SetDetailRadius(int Radius)
 	dm_current_fade = float(2 * dm_current_size) - 0.5f;
 }
 
-// Set by r__detail_* console changes while the level is loaded.
-// Deferred so that a whole cfg_load (many commands in one frame) triggers a
-// single cache_ReInitialize instead of one full slot rebuild per command.
+// Set by grass setting changes while the level is loaded.
+// Deferred so that many changes in one frame trigger a
+// single cache_ReInitialize instead of one full slot rebuild per change.
 // Set from the console thread, consumed on the render thread.
 std::atomic<bool> g_details_need_rebuild = false;
 
@@ -60,6 +59,12 @@ void CDetailManager::cache_Alloc()
 	dm_fade = dm_current_fade;
 	ps_r__Detail_density = ps_current_detail_density;
 
+	// The game grows its grass on the GPU from the level's tables: only the editors unpack slots
+	if (!Device.IsEditorMode())
+	{
+		return;
+	}
+
 	slide_window.resize(dm_slide_window_line, xr_vector<SlideSlot>(dm_slide_window_line));
 	cache.resize(dm_cache_line, xr_vector<Slot*>(dm_cache_line));
 	cache_pool.resize(dm_cache_size);
@@ -86,9 +91,6 @@ void CDetailManager::cache_Free()
 	unpacked_slots.clear();
 	unpacked_slots.shrink_to_fit();
 	items_pool.clear();
-	Store.Reset();
-	StoredSlots.clear();
-	IsStoreFullTold = false;
 
 	for (CDetail* D : objects)
 	{
@@ -134,58 +136,15 @@ void CDetailManager::Load()
 	}
 	m_fs->close();
 
-	vanilla_grass_count = 0;
-	for (u32 m_id = 0; m_id < m_count; m_id++)
-	{
-		if (vanilla_grass_count >= 64)
-			break;
-		if (objects[m_id]->number_vertices >= 8 && !objects[m_id]->m_Flags.is(DO_NO_WAVING))
-		{
-			vanilla_grass_indices[vanilla_grass_count++] = m_id;
-		}
-	}
-
-	alt_models_start = (u32)objects.size();
-	if (ps_r__detail_use_alternative_tree_assets)
-	{
-		FS_FileSet dm_files;
-		FS.file_list(dm_files, "$level$", FS_ListFiles, "alternative_tree_dm\\*.dm");
-		constexpr u32 kMaxObjects = u32(u8(-1));
-		u32 obj_count = (u32)objects.size();
-		for (const auto& dmf : dm_files)
-		{
-			if (obj_count >= kMaxObjects)
-				break;
-			string_path full_path;
-			FS.update_path(full_path, "$level$", dmf.name.c_str());
-			CDetail& dt = *objects.emplace_back(new CDetail());
-			obj_count++;
-			if (!dt.LoadFromDM(full_path))
-			{
-				xr_delete(objects.back());
-				objects.pop_back();
-				obj_count--;
-				Msg("! CDetailManager::Load: alt model failed to load '%s'", full_path);
-			}
-		}
-		alt_models_count = (u32)objects.size() - alt_models_start;
-		if (alt_models_count == 0)
-			Msg("* CDetailManager::Load: no alt DM files in alternative_tree_dm, using vanilla assets");
-		else
-			Msg("* CDetailManager::Load: loaded %d alt DM models (start index: %d)", alt_models_count, alt_models_start);
-	}
-
 	// Get pointer to database (slots)
 	IReader* m_slots = dtFS->open_chunk(2);
 	dtSlots = (DetailSlot*)m_slots->pointer();
 	m_slots->close();
+	LoadField();
 
 	// Initialize 'vis' and 'cache'
 	SetDetailRadius(ps_r__detail_radius);
-	m_detail_layers_baking = true; // allow persisting the freshly generated bake
-	DetailLayers_LoadUserMasks(); // sparse user strokes from $level$\detail_layers\user_mask_*.bin
 	cache_ReInitialize();
-	m_detail_layers_baking = false;
 
 	// Hardware specific optimizations
 	hw_Load();
@@ -207,7 +166,6 @@ void CDetailManager::Load()
 
 void CDetailManager::Unload		()
 {
-	Worker.Wait();
 	hw_Unload();
 
 	for (CDetail* dt : objects)
@@ -218,6 +176,9 @@ void CDetailManager::Unload		()
 	objects.clear();
 
 	FS.r_close(dtFS);
+	OwnSlots.clear();
+	Tables.Release();
+	Wind.Release();
 }
 
 #include "../../xrEngine/xr_ioc_cmd.h"
@@ -241,7 +202,7 @@ void SlotPrefetch(const void* At)
 }
 } // namespace
 
-// What a frame's views of the grass share, made by the first of them: the lists the worker has finished, the wind
+// What a frame's views of the grass share, made by the first of them: the editor's lists, the wind
 bool CDetailManager::Prepare()
 {
 	if (PreparedFrame == RFrame.dwFrame)
@@ -258,38 +219,38 @@ bool CDetailManager::Prepare()
 	if (!dtFS) return false;
 	if (!psDeviceFlags.is(rsDetails)) return false;
 
-	// Deferred rebuild: a whole cfg_load sets the flag for every r__detail_* command;
-	// apply it here once per frame on the render thread (batched) instead of inside the
-	// DetailsTask worker, where cache_Free/cache_Alloc would race hw_Render_dump's read
-	// of m_items[render_key]. wait() keeps the worker idle while we rebuild.
+	// Deferred rebuild: a series of grass setting changes sets the flag once; applied here once per frame
 	if (ConsumeCacheRebuildRequest())
 	{
-		Worker.Wait();
 		cache_ReInitialize();
 	}
 
 	in_outdoor = RImplementation.SectorsCount() <= 1 || (RImplementation.pOutdoorSector && RImplementation.GraphMain.PortalTraverser.IsVisited(RImplementation.pOutdoorSector->index));
+
+	// The game grows its grass on the GPU from the level's tables every frame (GpuScene::GrassField): no slot is walked
+	// or unpacked
+	const CEnvDescriptorMixer& Env = RFrame.Env();
+	Reach = std::min({ dm_fade, Env.fog_distance, Env.far_plane });
 	}
 
-	// The lists the task has handed over, then a task for the next ones once the thread is free and they are taken
-	if (in_outdoor && ListsReady.load())
+	// The editor's lists: those the task has handed over, then a task for the next ones
+	if (EditorMode && in_outdoor && ListsReady.load())
 	{
 		ListsReady.store(false);
 		std::swap(render_key, calc_key);
 	}
 
-	if (in_outdoor && !ListsReady.load() && (EditorMode || Worker.Finish() || Worker.IsIdle()))
+	if (EditorMode && in_outdoor && !ListsReady.load())
 	{
 		Fvector cam_pos = RFrame.vCameraPosition;
 
-		// The grass ends where the fog or the far plane hides it when that comes before r_grass_distance: a bound of
-		// what is unpacked and drawn, while the cache keeps the size of the setting
+		// The grass ends where the fog hides it when that comes before r_grass_distance
 		const CEnvDescriptorMixer& Env = RFrame.Env();
-		Reach = std::min({ dm_fade, Env.fog_distance, EditorMode ? dm_fade : Env.far_plane });
+		Reach = std::min(dm_fade, Env.fog_distance);
 
-		// What a task stores is culled by frames a few after the eye it was made for: twice the view and by twice the turn
+		// What a task lists is drawn by frames a few after the eye it was made for: twice the view and by twice the turn
 		// since the last task, from twice as far back as the eye has moved since, so that a fast turn or strafe finds the
-		// slots stored at the edge it goes toward
+		// slots listed at the edge it goes toward
 		const float Turned = rad2deg(acosf(std::clamp(RFrame.vCameraDirection.dotproduct(ListLook), -1.0f, 1.0f)));
 		const float Moved = std::min(cam_pos.distance_to(ListEye), 8.0f);
 		ListEye = cam_pos;
@@ -302,31 +263,8 @@ bool CDetailManager::Prepare()
 
 		auto UpdateTask = [=, this]()
 			{
-				if (!EditorMode)
-				{
-					if (!dtFS) return;
-					if (!psDeviceFlags.is(rsDetails)) return;
-				}
 				PROF_EVENT("Details task");
-				++StoreTask;
 				cache_Update(cam_pos);
-
-				if (EditorMode)
-				{
-				}
-				else if (ps_trample_enabled)
-				{
-					TrampleProcessMarks();
-					TrampleAnimateItems();
-				}
-				else if (!TrampleActiveSlots.empty())
-				{
-					TrampleAnimateItems();
-				}
-
-				const bool IsThinned = !EditorMode;
-				// The frame culls the slots' stored blades on the GPU with its own camera: the task only settles what is stored
-				const bool IsStored = IsThinned && RImplementation.Scene.HasForwardGrass();
 
 				{
 					PROF_EVENT("UpdateVisible");
@@ -344,15 +282,8 @@ bool CDetailManager::Prepare()
 					float ssa_D = r_ssaDISCARD;
 					float r_ssaCHEAP = 16 * ssa_D;
 
-					bool IsStoreFull = false;
-					u32 Wanted = 0; // the blades of the nearest slot the store had no place for
-					size_t Missed = 0; // its place among the shown
-					xr_vector<ShownSlot>& Shown = StoreShownSlots;
-					Shown.clear();
-
 					{
 						PROF_EVENT("Slots");
-						// Nearest first: when the store is full, the farthest slots wait
 						for (size_t OrderIdx = 0; OrderIdx < SlideOrder.size(); ++OrderIdx)
 						{
 							// The window's cell eight ahead, and the slots of the one four ahead
@@ -380,8 +311,7 @@ bool CDetailManager::Prepare()
 							if (MS.empty)
 								continue;
 
-							// The grass around the eye is stored whatever the view says, and so is what a turn can bring in soon.
-							// Nothing is left out as hidden: the GPU culls the blades by this frame's camera and depth
+							// The grass around the eye is listed whatever the view says, and so is what a turn can bring in soon
 							constexpr float AllAround = 40.0f;
 							const bool IsAround = cam_pos.distance_to_sqr(MS.vis.sphere.P) < _sqr(MS.vis.sphere.R + AllAround);
 							u32 mask = 0xff;
@@ -406,8 +336,6 @@ bool CDetailManager::Prepare()
 								float dist_sq = cam_pos.distance_to_sqr(S->vis.sphere.P);
 								float alpha = (dist_sq < fade_start) ? 0.f : (dist_sq - fade_start) / fade_range;
 								float dist_sq_rcp = 1.f / dist_sq;
-								const float Near = std::max(_sqrt(dist_sq) - S->vis.sphere.R, 0.0f);
-								const float KeptMost = IsThinned ? GrassKept(Near * Near) : 2.0f;
 
 								float R = S->vis.sphere.R;
 								float Rq_drcp = R * R * dist_sq_rcp;
@@ -415,33 +343,10 @@ bool CDetailManager::Prepare()
 								float scale = (R*0.8f)*(1.f - alpha);
 								float ssa = scale * scale * Rq_drcp;
 
-								// A game slot keeps its blades' wind at any distance: one that stopped swaying at once jumped
 								u32 ssa_vis_id = 1;
-								if (!IsThinned && (ssa <= r_ssaCHEAP || ssa < ssa_D))
+								if (ssa <= r_ssaCHEAP || ssa < ssa_D)
 								{
 									ssa_vis_id = 0;
-								}
-
-								if (IsStored)
-								{
-									// Stored with room to come nearer; again when it has come nearer than that, or gone far enough to
-									// give most of its place back. Past a slot the store had no place for, nothing is stored
-									S->StoreShown = StoreTask;
-
-									if (!IsStoreFull && (KeptMost > S->StoreKept || KeptMost < S->StoreKept * 0.25f))
-									{
-										StoreSlot(*S, std::min(KeptMost * 1.5f, 1.0f));
-
-										if (S->StoreKept == 0.0f)
-										{
-											IsStoreFull = true;
-											Wanted = S->StoreWanted;
-											Missed = Shown.size();
-										}
-									}
-
-									Shown.push_back({ S, KeptMost });
-									continue;
 								}
 
 								for (int sp_id = 0; sp_id < dm_obj_in_slot; sp_id++)
@@ -461,52 +366,13 @@ bool CDetailManager::Prepare()
 
 										for (CDetail::SlotItem* Item : items[i])
 										{
-											const float Lot = GrassLot(Item->pos);
-											if (Lot >= KeptMost)
-											{
-												break;
-											}
-
-											if (!IsThinned || Lot < GrassKept(Item->pos.distance_to_sqr(cam_pos)))
-											{
-												List.push_back(*Item);
-											}
+											List.push_back(*Item);
 										}
 									}
 								}
 							}
 						}
 
-					}
-					// The slots this task did not show give their place back, and the farthest it shows as many blades as
-					// the nearest one that found none wants: the store keeps the grass nearest to the eye
-					if (IsStoreFull)
-					{
-						PROF_EVENT("StoreFull");
-
-						if (!IsStoreFullTold)
-						{
-							IsStoreFullTold = true;
-							Msg("! [grass] the store of %u blades is full: the farthest slots in view draw no grass (lower r_grass_distance or r_grass_quality)", GrassSlotStore::Capacity);
-						}
-
-						for (size_t Each = 0; Each < StoredSlots.size();)
-						{
-							if (StoredSlots[Each]->StoreShown != StoreTask)
-							{
-								StoreRelease(*StoredSlots[Each]);
-							}
-							else
-							{
-								++Each;
-							}
-						}
-
-						for (size_t Each = Shown.size() - 1; Each > Missed && Wanted; --Each)
-						{
-							Wanted -= std::min(Wanted, Shown[Each].S->StoreCount);
-							StoreRelease(*Shown[Each].S);
-						}
 					}
 
 				}
@@ -515,32 +381,16 @@ bool CDetailManager::Prepare()
 				{
 					for (u32 i = 0; i < 3; ++i)
 					{
-						auto& List = D->m_items[calc_key][i];
-						const auto Far = IsThinned && D->FarCount ? std::partition(List.begin(), List.end(), [&](const CDetail::SlotItem& Item) { return !GrassIsFar(Item.pos, cam_pos); }) : List.end();
-						D->FarStart[calc_key][i] = u32(Far - List.begin());
+						D->FarStart[calc_key][i] = u32(D->m_items[calc_key][i].size());
 					}
 				}
 
 				ListsReady.store(true);
-
-				if (!EditorMode)
-				{
-					PROF_EVENT("UnpackPending");
-					UnpackPending(cam_pos, Reach, View);
-				}
 			};
 
 		// Editor slot unpacking picks scene geometry through the shared XRC collider, which the
 		// primary thread also uses for picking. Keep the editor update on the primary thread.
-		if (EditorMode)
-		{
-			UpdateTask();
-		}
-		else
-		{
-			Worker.Start();
-			Worker.Begin(UpdateTask);
-		}
+		UpdateTask();
 	}
 
 	float factor = 0.3f;
@@ -548,27 +398,98 @@ bool CDetailManager::Prepare()
 	{
 		float _factor = RFrame.WindStrength;
 		static float smooth_factor = _factor;
-		static float lastTime = 0.0f;
-		float fTimeDelta = RFrame.fTimeDelta - lastTime; fTimeDelta *= 0.5f;
-		smooth_factor += clampr(_factor - smooth_factor, -fTimeDelta, fTimeDelta);
-		lastTime = RFrame.fTimeDelta;
+		const float Step = 0.5f * std::min(RFrame.fTimeDelta, 0.25f);
+		smooth_factor += clampr(_factor - smooth_factor, -Step, Step);
 		factor = smooth_factor;
 	}
 	swing_current.lerp(swing_desc[0], swing_desc[1], factor);
+
+	// The global wind: the level's override, else the weather's wind; the game's weathers leave wind_velocity at zero,
+	// and without one the wind is a breeze whose heading wanders over minutes, stronger as the old sway got faster
+	Nature::Wind& Air = Nature::LevelWind();
+	const bool HasWeatherWind = RFrame.HasEnv() && RFrame.Env().wind_velocity > 0.0f;
+	float Heading = 1.3f * std::sin(RFrame.fTimeGlobal / 97.0f) + 0.9f * std::sin(RFrame.fTimeGlobal / 41.0f + 1.7f);
+	float WindSpeed = 3.0f + 9.0f * factor;
+
+	if (Air.Level.IsOverride)
+	{
+		Heading = Air.Level.Heading;
+		WindSpeed = Air.Level.Speed;
+	}
+	else if (HasWeatherWind)
+	{
+		Heading = RFrame.Env().wind_direction;
+		WindSpeed = RFrame.Env().wind_velocity;
+	}
+
+	// An authored heading wanders too, up to 16 degrees over a minute or two: no wind holds one way
+	if (Air.Level.IsOverride || HasWeatherWind)
+	{
+		Heading += 0.18f * std::sin(RFrame.fTimeGlobal / 67.0f) + 0.1f * std::sin(RFrame.fTimeGlobal / 23.0f + 0.6f);
+	}
+
+	Wind.Storm = Air.Storm > 0.0f ? std::min(Air.Storm, 1.0f) : 0.0f;
+	Wind.Gusts = std::clamp(Air.Level.Gusts, 0.0f, 2.0f);
+	// The weather strengthens or calms whichever wind the level has, its own override included
+	WindSpeed *= (RFrame.HasEnv() ? std::clamp(RFrame.Env().wind_intensity, 0.0f, 32.0f) : 1.0f) * (1.0f + 2.0f * Wind.Storm);
 
 	float fDelta = RFrame.fTimeGlobal - m_global_time_old;
 
 	if (fDelta < 0.0f || fDelta > 1.0f)
 		fDelta = RFrame.fTimeDelta;
 
+	// A heading turns as setHP turns it: a box's arrow and its wind point the same way. The wind follows a new weather,
+	// storm or level setting critically damped over about a second and a half, never in a step
+	const Fvector2 Target = { -std::sin(Heading) * WindSpeed, std::cos(Heading) * WindSpeed };
+
+	if (!IsWindFollowed)
+	{
+		IsWindFollowed = true;
+		Wind.Weather = Target;
+		WindPace = {};
+	}
+
+	{
+		constexpr float Omega = 2.0f / 1.5f;
+		const float Ease = 1.0f / (1.0f + Omega * fDelta + 0.48f * _sqr(Omega * fDelta) + 0.235f * _sqr(Omega * fDelta) * Omega * fDelta);
+		const Fvector2 Off = { Wind.Weather.x - Target.x, Wind.Weather.y - Target.y };
+		const Fvector2 Pull = { (WindPace.x + Omega * Off.x) * fDelta, (WindPace.y + Omega * Off.y) * fDelta };
+		WindPace.set((WindPace.x - Omega * Pull.x) * Ease, (WindPace.y - Omega * Pull.y) * Ease);
+		Wind.Weather.set(Target.x + (Off.x + Pull.x) * Ease, Target.y + (Off.y + Pull.y) * Ease);
+	}
+
+	Air.Now = Wind.Weather;
+	WindSpeed = Wind.Weather.magnitude();
+
 	wave_dir1.set(std::sin(m_time_rot_1), 0, std::cos(m_time_rot_1), 0).normalize().mul(swing_current.amp1);
 	wave_dir2.set(std::sin(m_time_rot_2), 0, std::cos(m_time_rot_2), 0).normalize().mul(swing_current.amp2);
 
 	m_global_time_old = RFrame.fTimeGlobal;
 
-	m_time_rot_1 += (PI_MUL_2 * fDelta / swing_current.rot1);
-	m_time_rot_2 += (PI_MUL_2 * fDelta / swing_current.rot2);
+	m_time_rot_1 = std::fmod(m_time_rot_1 + PI_MUL_2 * fDelta / swing_current.rot1, PI_MUL_2);
+	m_time_rot_2 = std::fmod(m_time_rot_2 + PI_MUL_2 * fDelta / swing_current.rot2, PI_MUL_2);
 	m_time_pos += fDelta * swing_current.speed;
+
+	// The flutter's waves run downwind at 0.8 of the wind's speed, at 0.3 Hz and 0.06 Hz more a m/s of it: the config's
+	// swing speed ran the other way, slower in a strong wind, and its waves ran one fixed way whatever the wind. A
+	// variant has its own angle off the wind and its own tempo. The phase is carried so that it holds at the eye while
+	// the wind turns or changes: far from the world's origin a new wave vector alone would throw the phase about
+	const float Rate = 0.3f + 0.06f * std::min(WindSpeed, 40.0f);
+	const float Carried = 0.8f * std::max(WindSpeed, 1.0f);
+	const Fvector2 Along = WindSpeed > 0.01f ? Fvector2{ Wind.Weather.x / WindSpeed, Wind.Weather.y / WindSpeed } : Fvector2{ 0.0f, 1.0f };
+	const Fvector& Eye = RFrame.vCameraPosition;
+
+	for (u32 Variant = 0; Variant < 2; ++Variant)
+	{
+		constexpr float Turns[2] = { 0.26f, -0.35f }, Tempos[2] = { 1.0f, 1.3f };
+		const float Sine = std::sin(Turns[Variant]), Cosine = std::cos(Turns[Variant]), Number = Rate * Tempos[Variant] / Carried;
+		const Fvector4 Was = SwayWaves[Variant];
+		Fvector4& Wave = SwayWaves[Variant];
+		SwayWavesOld[Variant] = Was;
+		Wave.set(-(Along.x * Cosine - Along.y * Sine) * Number, 1.0f / (7.0f * PI_MUL_2), -(Along.x * Sine + Along.y * Cosine) * Number, 0.0f);
+		const float Phase = Was.w + Rate * Tempos[Variant] * fDelta + Eye.x * (Was.x - Wave.x) + Eye.z * (Was.z - Wave.z);
+		Wave.w = Phase - std::floor(Phase);
+	}
 
 	IsPrepared = true;
 	return true;

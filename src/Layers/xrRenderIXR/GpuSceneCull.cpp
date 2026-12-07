@@ -442,6 +442,7 @@ bool GpuScene::MakeCullBlock(R_dsgraph_structure& Graph, const DepthDraw& Draw, 
 	GetTreeWave(Wave, Wind, SwayScale);
 	Block.wave = Wave;
 	Block.wind.set(Wind.x, Wind.y, Wind.z, SwayScale);
+	TreeWindFields(Block.wind_origin, Block.wind_field, Block.wind_grid);
 
 	// What the frame before had: its frame can have taken any time
 	static Fvector4 Waves[2], Winds[2];

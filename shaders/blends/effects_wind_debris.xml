@@ -1,0 +1,9 @@
+<shader simplified="1">
+	<normal>
+		<pass vs="effects_wind_debris" ps="effects_wind_debris" zwrite="0" blend="srcalpha,invsrcalpha">
+			<texture name="s_base" src="pfx\pfx_smokepuffs1"/>
+			<texture name="s_leaves_green" src="pfx\pfx_leaves_01"/>
+			<texture name="s_leaves_brown" src="pfx\pfx_leaves_02"/>
+		</pass>
+	</normal>
+</shader>

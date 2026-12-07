@@ -201,6 +201,7 @@ public:
 		bool IsFocused = false;
 		bool IsOccluded = false;
 		bool IsFullscreen = false;
+		bool IsMaximized = false;
 	};
 
 	// The main window as its events left it, read again from SDL on each of them
@@ -417,6 +418,10 @@ extern	ENGINE_API xr_list<LOADING_EVENT>		g_loading_events;
 extern ENGINE_API Ivector2 g_UiView;
 // True while the interface is made again for a view that changed with no reset of the device
 extern ENGINE_API bool g_IsViewResize;
+// The size the main window has while it is not maximized, and whether it is maximized: what r_resolution and
+// r_window_maximized save, so the next run opens the window as it was closed
+extern ENGINE_API u32 psRestoredVidMode[2];
+extern ENGINE_API int psWindowMaximized;
 
 class ENGINE_API CLoadScreenRenderer :public pureRender
 {

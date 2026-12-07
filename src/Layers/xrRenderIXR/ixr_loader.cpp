@@ -295,6 +295,11 @@ void CRender::level_Load(IReader* fs)
 		LoadSectors					(fs);
 	}
 
+	{
+		PROF_EVENT("CRender::level_Load: grass tables");
+		Details->LoadTables();
+	}
+
 	// HOM
 	{
 		PROF_EVENT("CRender::level_Load: HOM");

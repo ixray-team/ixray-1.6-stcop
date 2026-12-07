@@ -11,6 +11,7 @@ public:
 	virtual void Copy(IUIShader &_in) = 0;
 	virtual void create(const char* sh, const char* tex=0) = 0;
 	virtual bool inited() = 0;
+	virtual bool IsShared() { return false; }
 	virtual void destroy() = 0;
 };
 

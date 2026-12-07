@@ -163,7 +163,9 @@ public:
 	float				bolt_duration;
 
     float				wind_velocity;
-    float				wind_direction;  
+    float				wind_direction;
+    float				wind_intensity; // multiplies the level's wind whatever its source; 1 when the section has none
+    float				wind_debris; // multiplies the leaves and the dust the wind carries; 1 when the section has none
     
 	Fvector3			ambient		;
 	Fvector4			hemi_color	;	// w = R2 correction

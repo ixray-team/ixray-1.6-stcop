@@ -322,34 +322,6 @@ void CDetail::Load(IReader* S)
 	}
 }
 
-bool CDetail::LoadFromDM(const char* dm_path)
-{
-	string_path fn;
-	if (!FS.exist(fn, "$game_meshes$", dm_path))
-	{
-		if (!FS.exist(dm_path))
-		{
-			Msg("! CDetail::LoadFromDM: cannot find '%s'", dm_path);
-			return false;
-		}
-		xr_strcpy(fn, sizeof(fn), dm_path);
-	}
-
-	IReader* F = FS.r_open(fn);
-	if (!F)
-	{
-		Msg("! CDetail::LoadFromDM: failed to open '%s'", fn);
-		return false;
-	}
-
-	Load(F);
-	FS.r_close(F);
-	LoadGeom();
-
-	Msg("* CDetail::LoadFromDM: loaded '%s' (%d verts, %d indices)", fn, number_vertices, number_indices);
-	return true;
-}
-
 #include "xrStripify.h"
 
 void CDetail::Optimize	()

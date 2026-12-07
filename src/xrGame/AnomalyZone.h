@@ -5,6 +5,7 @@
 #include "ElectricCurve.h"
 #include "RandomSoundEmmiter.h"
 #include "CActorAuraPostEffectsBalancer.h"
+#include "../xrEngine/Nature/NatureWind.h"
 
 class CActor;
 class CLAItem;
@@ -212,6 +213,17 @@ protected:
 	void					StartWind					();
 	void					StopWind					();
 	void					UpdateWind					();
+
+	// The air it moves for the grass and the trees: a source while it is enabled, a burst at every blowout
+	Nature::WindSource		IdleWind;
+	Nature::WindSourceKind	IdleWindKind = Nature::WindSourceKind::Swirl;
+	Nature::WindSourceKind	BlowoutWindKind = Nature::WindSourceKind::Burst;
+	bool					HasIdleWind = false;
+	float					IdleWindStrength = 3.0f;
+	float					IdleWindRadius = 0.0f;
+	float					BlowoutWindStrength = 15.0f;
+	float					BlowoutWindRadius = 0.0f;
+	float					BlowoutWindTime = 0.6f;
 
 
 	//время, через которое, зона перестает реагировать 

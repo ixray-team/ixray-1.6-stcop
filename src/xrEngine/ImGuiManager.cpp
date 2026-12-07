@@ -2,6 +2,7 @@
 #include "ImGuiManager.h"
 #include "IGame_Persistent.h"
 #include "XR_IOConsole.h"
+#include "Autotest.h"
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -62,6 +63,14 @@ void CImGuiManager::InitPlatform()
 #endif
 
 	ImGuiIO& io = ImGui::GetIO();
+
+	// A scripted run takes the tools' layout as it is and never writes the file
+	if (Autotest::Active())
+	{
+		ImGui::LoadIniSettingsFromDisk(io.IniFilename);
+		io.IniFilename = nullptr;
+	}
+
 	io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;     // Enable Keyboard Controls
 	io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;         // Enable Docking
 	io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;
@@ -294,6 +303,92 @@ void CImGuiManager::Draw()
 #ifdef IXR_WINDOWS
 	Device.m_pRender->DrawImGui(ImGui::GetDrawData());
 #endif
+}
+
+namespace
+{
+	void DrawBarLine(float X)
+	{
+		const float Top = ImGui::GetWindowPos().y, Height = ImGui::GetWindowHeight(), Left = std::floor(X);
+		ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(Left, Top + Height * 0.2f), ImVec2(Left + 1.0f, Top + Height * 0.8f), ImGui::GetColorU32(ImGuiCol_Text, 0.2f));
+	}
+}
+
+void CImGuiManager::SetBarSpan(float Left, float Right)
+{
+	const float Wide = BarEnd - BarRight;
+	BarLeft = Left + ImGui::GetStyle().ItemSpacing.x * 2.0f;
+	BarEnd = BarRight = Right;
+
+	const float Room = std::max(Right - BarLeft, 0.0f), Overflow = std::max(Wide - Room, 0.0f);
+	const ImVec2 Corner = ImGui::GetWindowPos();
+	const ImRect Strip(Corner.x + BarLeft, Corner.y, Corner.x + Right, Corner.y + ImGui::GetWindowHeight());
+	const ImGuiIO& Input = ImGui::GetIO();
+	if (ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(Strip.Min, Strip.Max))
+	{
+		BarScroll += (Input.MouseWheel + Input.MouseWheelH) * 64.0f;
+	}
+
+	BarScroll = std::clamp(BarScroll, 0.0f, Overflow);
+	if (Overflow <= 0.0f || Room <= 0.0f)
+	{
+		return;
+	}
+
+	// With no scroll the strips end at the bar's end: the thumb stands at the right
+	const float Thumb = Room * Room / Wide;
+	const auto ThumbAt = [&]() { return Strip.Min.x + (Overflow - BarScroll) * Room / Wide; };
+	const ImRect Grip(ThumbAt(), Strip.Max.y - 4.0f, ThumbAt() + Thumb, Strip.Max.y);
+	const ImGuiID Id = ImGui::GetID("##BarScroll");
+	bool IsHovered = false, IsHeld = false;
+	ImGui::ItemAdd(Grip, Id, nullptr, ImGuiItemFlags_NoNav);
+	ImGui::ButtonBehavior(Grip, Id, &IsHovered, &IsHeld, ImGuiButtonFlags_NoNavFocus);
+	BarScroll = std::clamp(BarScroll - (IsHeld ? Input.MouseDelta.x * Wide / Room : 0.0f), 0.0f, Overflow);
+
+	ImDrawList* List = ImGui::GetWindowDrawList();
+	List->AddRectFilled(ImVec2(Strip.Min.x, Strip.Max.y - 2.0f), Strip.Max, ImGui::GetColorU32(ImGuiCol_Text, 0.06f));
+	List->AddRectFilled(ImVec2(ThumbAt(), Strip.Max.y - 2.0f), ImVec2(ThumbAt() + Thumb, Strip.Max.y), ImGui::GetColorU32(ImGuiCol_Text, IsHovered || IsHeld ? 0.7f : 0.45f));
+}
+
+bool CImGuiManager::BeginBarStrip(const char* Id, float Height)
+{
+	if (!ImGui::BeginMainMenuBar())
+	{
+		return false;
+	}
+
+	const float Gap = ImGui::GetStyle().ItemSpacing.x;
+	const ImVec2 Corner = ImGui::GetWindowPos();
+	ImGui::PushClipRect(ImVec2(Corner.x + BarLeft, Corner.y), ImVec2(Corner.x + BarEnd, Corner.y + ImGui::GetWindowHeight()), true);
+	if (BarRight < BarEnd)
+	{
+		DrawBarLine(Corner.x + BarRight + BarScroll - Gap);
+	}
+
+	BarHeight = std::max(BarHeight, Height + 4.0f);
+	StripId = ImGui::GetID(Id);
+	BarRight -= ImGui::GetStateStorage()->GetFloat(StripId, 0.0f) + Gap * 2.0f;
+	StripStart = BarRight + BarScroll;
+	ImGui::SetCursorPos(ImVec2(StripStart, (ImGui::GetWindowHeight() - Height) * 0.5f));
+	return true;
+}
+
+void CImGuiManager::EndBarStrip()
+{
+	ImGui::GetStateStorage()->SetFloat(StripId, ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x - StripStart);
+	ImGui::PopClipRect();
+	ImGui::EndMainMenuBar();
+}
+
+float CImGuiManager::GetBarCover() const
+{
+	const ImGuiViewport* Main = ImGui::GetMainViewport();
+	if (!IsGUIRendering() || GetGameViewport() != Main || GameViewSize.y <= 0.0f)
+	{
+		return 0.0f;
+	}
+
+	return std::max(Main->WorkPos.y - GameViewPos.y, 0.0f) * float(Device.TargetHeight) / GameViewSize.y;
 }
 
 void CImGuiManager::UpdateCapture()

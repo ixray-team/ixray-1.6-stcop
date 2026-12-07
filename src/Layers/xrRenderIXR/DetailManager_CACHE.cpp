@@ -1,6 +1,5 @@
 #include "stdafx.h"
 #include "DetailManager.h"
-#include "GrassThin.h"
 
 //--------------------------------------------------- Decompression
 static int magic4x4[4][4] =
@@ -43,36 +42,14 @@ void CDetailManager::cache_ReInitialize()
 	cache_Free();
 	cache_Alloc();
 
+	if (cache_pool.empty())
+	{
+		return;
+	}
+
 	bwdithermap(2, dither);
 	cache_cx = 0;
 	cache_cz = 0;
-	if (Device.IsEditorMode())
-	{
-		BuildClusterField();
-		BuildFMBField();
-	}
-	else
-	{
-	// Reuse the baked fields when the level + settings still match; otherwise regenerate
-	// and, during an actual level Load(), persist the fresh bake for the next session.
-	// Runtime-only rebuilds (console changes) stay in memory so a momentary tweak cannot
-	// corrupt the on-disk bake; it is overwritten on the next level load instead.
-	if (DetailLayers_LoadFromBake())
-	{
-		// fields already populated from disk
-	}
-	else
-	{
-		BuildClusterField();
-		BuildFMBField();
-		if (m_detail_layers_baking)
-			DetailLayers_SaveToBake();
-	}
-	// Snapshot the generated/baked fields, then overlay the sparse user strokes
-	// (user_mask_*.bin) so painted cells overwrite the generator and untouched ones keep it.
-	DetailLayers_CommitBaseFields();
-	DetailLayers_ApplyUserMasks();
-	}
 
 	// Initialize cache-grid
 	for (u32 i = 0; i < dm_cache_line; i++)
@@ -101,86 +78,8 @@ void CDetailManager::cache_ReInitialize()
     }
 }
 
-// Sends the slot's blades whose lot is under Kept to the GPU's buffer of them, to the place it has or a new one
-void CDetailManager::StoreSlot(Slot& S, float Kept)
-{
-	StoreScratch.clear();
-	StoreKeys.clear();
-	Fbox Box;
-	Box.invalidate();
-
-	for (const SlotPart& Part : S.G)
-	{
-		// The sphere around the root a blade is culled by on the GPU, as GrassBin::Radius
-		const bool IsDrawn = Part.id < objects.size();
-		const Fsphere Model = IsDrawn ? objects[Part.id]->bv_sphere : Fsphere{};
-		const float Radius = Model.R + _sqrt(Model.P.x * Model.P.x + Model.P.z * Model.P.z) + std::abs(Model.P.y);
-
-		for (u32 ListIdx = 0; ListIdx < 3; ++ListIdx)
-		{
-			for (const CDetail::SlotItem* Item : Part.items[ListIdx])
-			{
-				if (GrassLot(Item->pos) >= Kept)
-				{
-					break;
-				}
-
-				StoreScratch.push_back(*Item);
-				StoreKeys.push_back(IsDrawn ? Part.id * 3 + ListIdx : GrassSlotStore::Absent);
-				Box.modify(Fvector(Item->pos).sub(Radius * Item->scale));
-				Box.modify(Fvector(Item->pos).add(Radius * Item->scale));
-			}
-		}
-	}
-
-	const u32 Count = u32(StoreScratch.size());
-	if (Count != S.StoreCount)
-	{
-		StoreRelease(S);
-		S.StoreFirst = Count ? Store.Alloc(Count) : GrassSlotStore::Absent;
-		S.StoreCount = S.StoreFirst != GrassSlotStore::Absent ? Count : 0;
-	}
-
-	// A slot that found no place is asked again by the next frame that shows it
-	S.StoreKept = S.StoreCount == Count ? Kept : 0.0f;
-	S.StoreWanted = Count;
-
-	if (S.StoreCount)
-	{
-		Store.Queue(S.StoreFirst, StoreScratch.data(), StoreKeys.data(), Count, Box);
-
-		if (S.StoreListed == GrassSlotStore::Absent)
-		{
-			S.StoreListed = u32(StoredSlots.size());
-			StoredSlots.push_back(&S);
-		}
-	}
-}
-
-void CDetailManager::StoreRelease(Slot& S)
-{
-	if (S.StoreCount)
-	{
-		Store.Free(S.StoreFirst, S.StoreCount);
-	}
-
-	if (S.StoreListed != GrassSlotStore::Absent)
-	{
-		StoredSlots.back()->StoreListed = S.StoreListed;
-		StoredSlots[S.StoreListed] = StoredSlots.back();
-		StoredSlots.pop_back();
-		S.StoreListed = GrassSlotStore::Absent;
-	}
-
-	S.StoreFirst = GrassSlotStore::Absent;
-	S.StoreCount = 0;
-	S.StoreKept = 0.0f;
-}
-
 void CDetailManager::UnpackSlot(int gx, int gz, Slot* D)
 {
-	StoreRelease(*D);
-
 	int sx = cg2w_X(gx);
 	int sz = cg2w_Z(gz);
 	DetailSlot&	DS = QueryDB(sx,sz);
@@ -194,7 +93,6 @@ void CDetailManager::UnpackSlot(int gx, int gz, Slot* D)
 	u32 old_type = D->type;
 	D->type = stPending;
 	D->DS = &DS;
-	D->has_trample = false;
 
 	D->vis.box.min.set(sx*dm_slot_size, DS.r_ybase(), sz*dm_slot_size);
 	D->vis.box.max.set(D->vis.box.min.x+dm_slot_size, DS.r_ybase()+DS.r_yheight(), D->vis.box.min.z+dm_slot_size);
@@ -216,7 +114,6 @@ void CDetailManager::UnpackSlot(int gx, int gz, Slot* D)
 	{
 		VERIFY(stPending == D->type);
 		unpacked_slots.push_back(D);
-		PendingClearReach = 0.0f;
 	}
 }
 
@@ -224,12 +121,8 @@ void CDetailManager::cache_Update(const Fvector& view)
 {
 	PROF_EVENT("cache_Update");
 
-	// Deferred brush rebuild (requested from the render thread's editor). Runs here on
-	// the DetailsTask worker so schedule_Update/UnpackSlot/UnpackSlotItems and the item
-	// pool are only ever touched by this single thread - no more cross-thread pool
-	// corruption when the brush circle sits over slots the streaming pipeline is shifting.
 	if (m_brush_rebuild_around.exchange(false, std::memory_order_acquire))
-		DetailLayers_RebuildSlotsAround(m_brush_rebuild_center, m_brush_rebuild_radius);
+		RebuildSlotsAround(m_brush_rebuild_center, m_brush_rebuild_radius);
 
 	int v_x = iFloor(view.x / dm_slot_size + .5f);
 	int v_z = iFloor(view.z / dm_slot_size + .5f);
@@ -299,7 +192,6 @@ void CDetailManager::cache_Update(const Fvector& view)
 		}
 	}
 
-	// Task performer: the game's is UnpackPending, after the frame's lists
 	if (Device.IsEditorMode())
 	{
 		PROF_EVENT("cache_Decompress");
@@ -378,67 +270,7 @@ void CDetailManager::cache_Update(const Fvector& view)
     }
 }
 
-// The pending slots within Reach of the eye, nearest first, those in view before those twice as near out of it. A task
-// takes a millisecond of them, and more while slots in view wait: 20 us a slot in view, up to 8 ms
-void CDetailManager::UnpackPending(const Fvector& Eye, float Reach, const CFrustum& View)
-{
-	PROF_EVENT("cache_Decompress");
-
-	const float Margin = 2.0f * dm_slot_size;
-	if (Eye.distance_to(PendingClearAt) + Reach <= PendingClearReach)
-	{
-		return;
-	}
-
-	const float Limit = _sqr(Reach + Margin);
-	u64 InView = 0;
-	PendingOrder.clear();
-
-	for (Slot* S : unpacked_slots)
-	{
-		if (S->empty)
-		{
-			UnpackSlotItems(S);
-			continue;
-		}
-
-		Fsphere Bounds;
-		S->vis.box.getsphere(Bounds.P, Bounds.R);
-		const float Distance = Eye.distance_to_sqr(Bounds.P);
-
-		if (Distance <= Limit)
-		{
-			const bool IsSeen = View.testSphere_dirty(Bounds.P, Bounds.R);
-			InView += IsSeen;
-			PendingOrder.emplace_back(IsSeen ? Distance : Distance * 4.0f, S);
-		}
-	}
-
-	const auto Later = [](const std::pair<float, Slot*>& A, const std::pair<float, Slot*>& B) { return A.first > B.first; };
-	std::make_heap(PendingOrder.begin(), PendingOrder.end(), Later);
-	const u64 Budget = std::min<u64>(1000 + InView * 20, 8000);
-	CTimer Timer;
-	Timer.Start();
-
-	const bool IsUnbounded = Core.ParamsData.test(ECoreParams::autotest_dt);
-
-	for (u32 Count = 0; !PendingOrder.empty() && (Count < 4 || IsUnbounded || Timer.GetElapsed_mcs() < Budget); ++Count)
-	{
-		std::pop_heap(PendingOrder.begin(), PendingOrder.end(), Later);
-		UnpackSlotItems(PendingOrder.back().second);
-		PendingOrder.pop_back();
-	}
-
-	if (PendingOrder.empty())
-	{
-		PendingClearAt = Eye;
-		PendingClearReach = Reach + Margin;
-	}
-
-	std::erase_if(unpacked_slots, [](const Slot* S) { return S->type != stPending; });
-}
-
-void CDetailManager::DetailLayers_RebuildSlotsAround(const Fvector& center, float radius)
+void CDetailManager::RebuildSlotsAround(const Fvector& center, float radius)
 {
 	if (cache.empty() || cache.front().size() != dm_cache_line)
 		return;
@@ -465,10 +297,10 @@ void CDetailManager::DetailLayers_RebuildSlotsAround(const Fvector& center, floa
 				continue;
 
 			Slot*& S = cache[gz][gx];
-			if (!S || S->empty)
+			if (!S || (S->empty && !m_brush_rebuild_empty))
 				continue;
 			if (S->type == stPending)
-				continue; // queued by streaming; will read fresh masks
+				continue; // queued by streaming; will read the fresh slot
 
 			UnpackSlot(gx, gz, S);
 			// UnpackSlot re-queued it; decompress right away instead of letting the
@@ -480,13 +312,11 @@ void CDetailManager::DetailLayers_RebuildSlotsAround(const Fvector& center, floa
 		}
 	}
 
+	m_brush_rebuild_empty = false;
 	RequestSlideWindowUpdate();
 }
 
-// Publish a per-stroke slot rebuild to the DetailsTask worker (see cache_Update).
-// Editor strokes write the mask one frame and the rebuild kicks in on the same frame
-// the worker next runs - effectively immediate, but pooled/queued on the safe thread.
-void CDetailManager::DetailLayers_RequestRebuildAround(const Fvector& center, float radius)
+void CDetailManager::RequestRebuildAround(const Fvector& center, float radius)
 {
 	m_brush_rebuild_center = center;
 	m_brush_rebuild_radius = radius;

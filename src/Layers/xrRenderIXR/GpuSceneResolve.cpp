@@ -234,7 +234,7 @@ bool GpuScene::IsVisibilityFrame() const
 	// only a forward shader has (the lights that reach the pixel, the lightmap, the heightfield): the frame is drawn
 	// forward for them, with the same clusters in the same order
 	const u32 View = ps_r_debug_view;
-	const bool IsShown = View == 0 || (View >= 8 && View <= 11) || (View >= 14 && View <= 16) || View == DebugView_Velocity || View == DebugView_Metalness;
+	const bool IsShown = View == 0 || (View >= 8 && View <= 11) || (View >= 14 && View <= 16) || View == DebugView_Velocity || View == DebugView_Metalness || View == DebugView_Wind;
 	return IsShown && RenderingPath() != 3 && IsForwardBinned() && ForwardOcclusionNormals() && !ps_r_msaa;
 }
 
@@ -269,7 +269,7 @@ void GpuScene::Resolve(GfxCmdList& Cmd, IRHISurface* Ids, IRHISurface* Depth, IR
 	Cmd.Constants.Write<CBMaterial>().dt_params.w = 1.0f / r__dtex_range;
 	CRenderTarget& Frame = *RImplementation.Target;
 	constexpr u32 Tables = 9;
-	NriBinding Reads[Tables + SCENE_TEXTURE_BUCKETS + 11] = { { 0, Ids }, { 1, Depth }, { 2, nullptr, 0, SceneTableViews[0] }, { 3, nullptr, 0, SceneTableViews[1] }, { 4, nullptr, 0, SceneTableViews[2] }, { 5, nullptr, 0, ClusterIndexView },
+	NriBinding Reads[Tables + SCENE_TEXTURE_BUCKETS + 15] = { { 0, Ids }, { 1, Depth }, { 2, nullptr, 0, SceneTableViews[0] }, { 3, nullptr, 0, SceneTableViews[1] }, { 4, nullptr, 0, SceneTableViews[2] }, { 5, nullptr, 0, ClusterIndexView },
 		{ 22, nullptr, 0, LoadMaterials() }, { 23, nullptr, 0, TreeLightView }, { 24, nullptr, 0, TileViews[2] } };
 
 	for (u32 Bucket = 0; Bucket < SCENE_TEXTURE_BUCKETS; ++Bucket)
@@ -303,6 +303,12 @@ void GpuScene::Resolve(GfxCmdList& Cmd, IRHISurface* Ids, IRHISurface* Depth, IR
 		ReadTexture(Reads, ReadCount, 59, Frame.t_snow_bump_x._get());
 	}
 
+	// The wind the trees sway in, as the id pass read it (scene_id.hlsli)
+	for (u32 Index = 0; Index < 4 && WindReads[0]; ++Index)
+	{
+		Reads[ReadCount++] = { 60 + Index, nullptr, 0, WindReads[Index] };
+	}
+
 	const NriBinding Written[2] = { { 0, Surface }, { 1, Thin } };
 
 	// A timer a class: what a class costs shows by name in a GPU trace and in the frame's own profile
@@ -320,19 +326,26 @@ void GpuScene::Resolve(GfxCmdList& Cmd, IRHISurface* Ids, IRHISurface* Depth, IR
 		return;
 	}
 
-	// The grass by its ids: the blades and the list of its cull, its bins and its wind as the frame's draws had them
+	// The grass by its ids: the blades and the list of its cull, its bins and its waves as the frame's draws had them
 	Hlsl::SceneGrassShade Shade = {};
-	Shade.wind = GrassForwardBlock.wind;
 	std::copy(GrassForwardBlock.waves, GrassForwardBlock.waves + std::size(Shade.waves), Shade.waves);
 	Shade.shade.set(ps_r__Detail_l_aniso, ps_r__Detail_l_ambient, 0.0f, 0.0f);
 	Shade.counts = { GrassForwardBlock.counts.y * 2, 0, 0, 0 };
-	NriBinding GrassReads[Tables + SCENE_TEXTURE_BUCKETS + 4 + PageSlots];
+	Shade.wind_origin = GrassForwardBlock.wind_origin;
+	Shade.wind = GrassForwardBlock.wind;
+	Shade.wind_grid = GrassForwardBlock.wind_grid;
+	Shade.trample = GrassForwardBlock.trample;
+	NriBinding GrassReads[Tables + SCENE_TEXTURE_BUCKETS + 8 + PageSlots];
 	std::copy(Reads, Reads + Tables + SCENE_TEXTURE_BUCKETS, GrassReads);
 	u32 GrassCount = Tables + SCENE_TEXTURE_BUCKETS;
 	GrassReads[GrassCount++] = { 25, nullptr, 0, Grass.Views[0] };
 	GrassReads[GrassCount++] = { 26, nullptr, 0, Grass.Views[3] };
 	GrassReads[GrassCount++] = { 27, nullptr, 0, Passes.StreamRecords(GrassForwardBlock.bins, GrassForwardBlock.counts.y * sizeof(Hlsl::SceneGrassBin), sizeof(Hlsl::SceneGrassBin)) };
 	GrassReads[GrassCount++] = { 28, nullptr, 0, Passes.StreamRecords(&Shade, sizeof(Shade), sizeof(Shade)) };
+	GrassReads[GrassCount++] = { 29, nullptr, 0, WindReads[0] };
+	GrassReads[GrassCount++] = { 30, nullptr, 0, WindReads[1] };
+	GrassReads[GrassCount++] = { 31, nullptr, 0, WindReads[2] };
+	GrassReads[GrassCount++] = { 32, nullptr, 0, WindReads[3] };
 
 	// g_Vertices0 is t63, the pages after it count down (vertex.hlsli)
 	for (u32 Page = 0; Page < PageSlots; ++Page)

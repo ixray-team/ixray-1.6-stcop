@@ -117,9 +117,6 @@ struct detail_instance {
     float scale;
     float3 pos;
     float hemi;                             // its sign says whether the sun reaches the place
-    float trample_strength;
-    float trample_visual;
-    float2 trample_dir;
 };
 
 StructuredBuffer<detail_instance> detail_buffer : register(t25);

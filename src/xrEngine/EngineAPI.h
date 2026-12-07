@@ -56,7 +56,6 @@ enum class EditorUI : u8
 	Game_ActorAnimations,
 	Game_CinemaFilmMakerEditor,
 	Tools_RenderDebug_SVGStorageViewer,
-	Tools_DetailLayersEditor,
 	Tools_OMFEditor,
 	Tools_InputManager,
 	Tools_CarEditor,
@@ -72,6 +71,7 @@ enum class EditorUI : u8
 	Game_CinemaEditor,
 	Game_DofSetup,
 	Game_WeaponCustomize,
+	Helpers_DebugViews,
 	Count
 };
 

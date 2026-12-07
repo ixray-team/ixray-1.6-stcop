@@ -35,6 +35,16 @@
 #define SURFACE_VERTEX_SUN(normal) (L_sun_color.xyz * pow(saturate(dot(normal, -L_sun_dir_w.xyz)), 1.0f / 2.2f))
 #endif
 
+#ifdef SURFACE_CLUSTER
+// returns where a vertex of a swaying tree of the scene stands: by the wind at its root (wind_field.hlsli) and its
+// weight, the vertex's baked one times the frame's scale
+float3 surface_tree_sway(float3 position, float3x4 xform, float weight)
+{
+    float2 root_wind = tree_wind(g_forward_wind0, g_forward_wind1, g_forward_wind_flow, g_forward_wind_painted, trees_wind_origin, trees_wind_field, trees_wind_grid, float2(xform._14, xform._34));
+    return tree_place(position, float3(xform._14, xform._24, xform._34), root_wind, trees_wind_field.w != 0.0f, wave, wind.xyz, weight);
+}
+#endif
+
 surface_vertex vs_main(PULL_INPUT)
 {
     surface_vertex output = (surface_vertex)0;
@@ -266,8 +276,7 @@ surface_vertex vs_main(PULL_INPUT)
         position_world = mul(tree_xform, float4(vertex.P, 1.0f)).xyz;
 
         if (!(kind & SCENE_MATERIAL_STILL)) {
-            float sway = (position_world.y - tree_xform._24) * calc_cyclic(wave.w + dot(position_world, (float3)wave));
-            position_world.xz += calc_xz_wave(wind.xz * sway, DecodeS16x2(vertex.X).x * consts.x);
+            position_world = surface_tree_sway(position_world, tree_xform, DecodeS16x2(vertex.X).x * consts.x);
         }
 
         normal = mul((float3x3)tree_xform, vertex.N);
@@ -341,7 +350,9 @@ surface_vertex vs_main(PULL_INPUT)
     float3 normal = vertex.N;
 #if SURFACE_VERTEX(FEATURE_SET) == SurfaceVertex_Tree
     float3 position_world = mul(tree_xform, float4(vertex.P, 1.0f)).xyz;
-#if !((FEATURE_SET) & SurfaceMask_Still)
+#if !((FEATURE_SET) & SurfaceMask_Still) && defined(SURFACE_CLUSTER)
+    position_world = surface_tree_sway(position_world, tree_xform, DecodeS16x2(vertex.X).x * consts.x);
+#elif !((FEATURE_SET) & SurfaceMask_Still)
     float sway = (position_world.y - tree_xform._24) * calc_cyclic(wave.w + dot(position_world, (float3)wave));
     position_world.xz += calc_xz_wave(wind.xz * sway, DecodeS16x2(vertex.X).x * consts.x);
 #endif

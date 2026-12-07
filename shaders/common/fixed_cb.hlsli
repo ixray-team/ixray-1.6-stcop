@@ -123,10 +123,19 @@ CBUFFER(CBPass, 5)
 	float4 mblur_params;
 	float4x4 m_VP_hud; // the HUD's view and projection in every view, for the parts of it the scene draws
 	float4x4 m_VP_hud_old;
+	// The wind the scene's trees sway in, SceneView::wind_origin, wind_field and wind_grid
+	float4 trees_wind_origin;
+	float4 trees_wind_field;
+	float4 trees_wind_grid;
 CBUFFER_END
 
 CBUFFER(CBSkin, 6)
 	float4 skin_reserved;
+CBUFFER_END
+
+// Holds register 8 in the list of blocks: the level's frame binds its SceneForwardBlock there
+CBUFFER(CBFree, 8)
+	float4 free_reserved;
 CBUFFER_END
 
 #define DRAW_SOURCE_STATIC 0u

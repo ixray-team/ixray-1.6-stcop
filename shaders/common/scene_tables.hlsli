@@ -260,11 +260,8 @@ struct SceneModel
 // scene_depth takes. An entry is two words: the instance with its fade from bit 24 (GrassFadeBits), then the
 // cluster, from bit 24 which of the model's clusters it is and from bit 28 the wind variant.
 #define SCENE_GRASS_BINS 128u
-// A blade of a frame that draws the slots' stored blades: where it is stored, and its bin above these bits
+// A blade of the forward list: its place in the instances, and the copy of its clump above these bits
 #define SCENE_GRASS_STORE_BITS 21u
-// The most blades of a group of stored ones, of neighbouring slots: a thread group of the cull, which tests the sphere
-// around them before any of its blades
-#define SCENE_GRASS_GROUP 64u
 // A model's clusters: its far mesh first, then the whole mesh
 #define SCENE_GRASS_RUNS 16u
 #define SCENE_GRASS_ITEMS 0x200000u
@@ -289,6 +286,19 @@ struct SceneModel
 // list's end a word a blade of the cull, what it kept of the blade (scene_grass_cull, GrassMark)
 #define SCENE_GRASS_LIST (SCENE_GRASS_BINS * 4u)
 #define SCENE_GRASS_ID_SLOTS 0x200000u
+// The wind around the main eye (scene_grass_wind): texels a side, a texel a metre
+#define SCENE_GRASS_WIND 256u
+// The creatures' marks a frame's grass is pressed down by (detail_press of detail_sway.hlsli)
+#define SCENE_GRASS_TRAMPLE 16u
+
+// The marks nearest the main eye (Nature::Trample), the same for every view of the frame
+struct SceneGrassTrample
+{
+	float4 marks[SCENE_GRASS_TRAMPLE]; // xyz: where a mark is, w: one over its radius, 0 for none
+	float4 left[SCENE_GRASS_TRAMPLE / 4u]; // the strength mark i has left, in component i % 4 of row i / 4
+	float4 left_old[SCENE_GRASS_TRAMPLE / 4u]; // the same a frame ago, 0 for a mark made since
+	float4 bound; // xyz: the middle of a sphere that holds every mark's reach, w: its radius, 0 without marks
+};
 
 struct SceneGrassBin
 {
@@ -308,28 +318,16 @@ struct SceneGrassBin
 	float own_radius; // of the sphere that holds the model, radius - own_radius up from the root along the model's own up
 };
 
-// The first ten of CBDetail
-struct SceneGrassWind
-{
-	float4 trample_params;
-	float4 wind_global;
-	float4 wind_xz1;
-	float4 wind_xz1_dir;
-	float4 wind_xz2;
-	float4 wind_xz2_dir;
-	float4 wind_xz3;
-	float4 wind_xz3_dir;
-	float4 wind_swirl;
-	float4 wind_swirl_dir;
-};
-
 // What the grass's resolve reads of the frame's grass beside its bins (scene_resolve_grass)
 struct SceneGrassShade
 {
-	SceneGrassWind wind;
 	float4 waves[8]; // SceneGrassView::waves
 	float4 shade; // xy: forward_grass of scene_forward.hlsli
 	uint4 counts; // x: the draws of the forward list, two a bin
+	float4 wind_origin; // SceneGrassView::wind_origin
+	float4 wind; // SceneGrassView::wind
+	float4 wind_grid; // SceneGrassView::wind_grid
+	SceneGrassTrample trample; // SceneGrassView::trample
 };
 
 struct SceneGrassView
@@ -340,12 +338,17 @@ struct SceneGrassView
 	float4 thin; // xyz: the main view's eye, w: the distance from it where grass starts to thin
 	float4 lod; // x: the distance from that eye around which the far mesh takes over, y: alpha below which a pixel is dropped, zw: the main view's jitter
 	float4 reach; // x: the distance from that eye where the grass ends, y: one over the width of the band it dissolves across before that, z: not 0 where a thinned blade is kept whole or dropped (low grass quality)
-	uint4 limits; // x: the vertices an entry is drawn with: the most a cluster of the frame's models has, y: 1 when the list comes thinned and sized already, 2 when the blades are stored ones a list names (g_Runs), z: for a draw a model 1 culls and counts its blades, 2 gives the draws their places, 3 writes the kept ones, see scene_grass_cull, w: 1 when a blade is tested on the main view's depth pyramid
+	uint4 limits; // x: the vertices an entry is drawn with: the most a cluster of the frame's models has, y: unused, z: for a draw a model 1 culls and counts its blades, 2 gives the draws their places, 3 writes the kept ones, see scene_grass_cull, w: 1 when a blade is tested on the main view's depth pyramid
 	float4 budget; // x: the layers of grass a tile of the screen keeps, 0: all of them, y: the half of the tiles this frame counts into, the other holding the frame before's, zw: the tiles across and down
-	uint4 groups; // with stored blades: x the word of g_Runs where the records of their groups start (GpuScene::GrassRuns), y how many; z: thread groups across the dispatch
-	SceneGrassWind wind;
+	uint4 groups; // x: the word of g_Runs where the view's work starts, y how many, z: thread groups across the dispatch
+	uint4 expand; // x: the view's first place in the instances, y how many places it has, z its word of the counters, w the candidates of a texel of 1 m
+	uint4 field; // xy: the corner of the level's first grass cell (asfloat, world x and z), z the cells across, w the keys at the start of g_Runs
 	float4 waves[8]; // per swaying variant: wave, wind, and both a frame ago
 	SceneGrassBin bins[SCENE_GRASS_BINS];
+	float4 wind_origin; // the world's xz at the corner of the wind textures around the eye: xy of texture 0, zw of texture 1
+	float4 wind; // xy: the global wind in m/s along x and z, z: 1 where texture 1 is this frame's, w: 0 where the blades take the global wind alone
+	float4 wind_grid; // xy: the world's xz at the corner of the level's flow and painted flow, zw: their cells across and down
+	SceneGrassTrample trample;
 };
 
 #ifndef __cplusplus
@@ -369,36 +372,7 @@ struct SceneGrassItem
 	float scale;
 	float3 pos;
 	float hemi;
-	float trample_strength;
-	float trample_visual;
-	float2 trample_dir;
 };
-
-// Far grass is thinned by the square of the distance past where thinning starts, so the blades to a pixel stop
-// growing, down to one blade in sixteen. Where a blade stands decides whether it stays (Lot against the kept
-// share); one about to go dissolves first. A blade keeps its size. 0: dropped. The share is not cut at one: near
-// the eye it is above every lot, and no blade there is part way gone
-float GrassFade(float3 At, float4 Thin, out float Lot, out float Far)
-{
-	Far = distance(At, Thin.xyz);
-	float Kept = max(Thin.w * Thin.w / max(Far * Far, 1e-4f), 1.0f / 16.0f);
-	Lot = frac(sin(dot(At.xz, float2(12.9898f, 78.233f))) * 43758.5453f);
-	return saturate((Kept - Lot) / (0.25f * Kept));
-}
-
-// The same for blades the details task put in the order of its own lot (GrassLot of GrassThin.h, bit for bit): what
-// it keeps of a slot are the first of them, and this has to drop the same ones
-float GrassFadeStored(float3 At, float4 Thin, out float Lot, out float Far)
-{
-	Far = distance(At, Thin.xyz);
-	float Kept = max(Thin.w * Thin.w / max(Far * Far, 1e-4f), 1.0f / 16.0f);
-	uint Bits = (asuint(At.x) * 0x9E3779B1u) ^ (asuint(At.z) * 0x85EBCA77u);
-	Bits ^= Bits >> 15;
-	Bits *= 0x2C1B3C6Du;
-	Bits ^= Bits >> 12;
-	Lot = float(Bits >> 8) * (1.0f / 16777216.0f);
-	return saturate((Kept - Lot) / (0.25f * Kept));
-}
 
 // The fade as an entry of the visible list holds it, from bit 24. The far mesh's is turned over: it keeps the pixels
 // the whole mesh of the same blade lets go, so a blade between the two is drawn once
@@ -579,6 +553,10 @@ struct SceneView
 	float4 tile_rects[SCENE_VIEW_TILES]; // where a tile sits in the target's clip space: xy scale, zw offset
 	uint4 tile_objects[SCENE_VIEW_TILES]; // x: the object of the table the tile leaves out; y 1: the one object it casts
 	uint4 tile_sectors[SCENE_VIEW_TILES * 2u]; // the sectors its portals reached, a bit each
+	// The wind the frame's trees sway in, as SceneGrassView has it (GpuSceneInternal::TreeWindFields)
+	float4 wind_origin;
+	float4 wind_field;
+	float4 wind_grid;
 };
 
 #endif

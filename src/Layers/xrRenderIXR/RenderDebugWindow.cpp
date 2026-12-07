@@ -202,6 +202,15 @@ void IconMetalness(ImDrawList& List, const ImVec2& At, ImU32 Colour)
 	List.AddCircle(IconPoint(At, 0.5f, 0.5f), 3.5f, Colour, 10, 1.5f);
 }
 
+void IconWind(ImDrawList& List, const ImVec2& At, ImU32 Colour)
+{
+	for (u32 Line = 0; Line < 3; ++Line)
+	{
+		const float Y = 0.3f + 0.2f * float(Line);
+		List.AddBezierCubic(IconPoint(At, 0.12f, Y), IconPoint(At, 0.4f, Y - 0.12f), IconPoint(At, 0.6f, Y + 0.12f), IconPoint(At, 0.88f - 0.12f * float(Line & 1), Y), Colour, 1.5f);
+	}
+}
+
 void IconTiles(ImDrawList& List, const ImVec2& At, ImU32 Colour)
 {
 	List.AddRect(IconPoint(At, 0.15f, 0.2f), IconPoint(At, 0.47f, 0.47f), Colour, 0.0f, 0, 1.5f);
@@ -211,7 +220,7 @@ void IconTiles(ImDrawList& List, const ImVec2& At, ImU32 Colour)
 }
 
 // The views past DebugView_None, in their order
-constexpr IconDraw ViewIcons[DebugView_Count - 1] = { IconOverdrawRaster, IconOverdrawShaded, IconClusters, IconTriangles, IconInstances, IconMaterials, IconLights, IconBase, IconNormal, IconRoughness, IconHemi, IconLmap, IconStreaming, IconLit, IconHighlight, IconMirror, IconHeightfield, IconVelocity, IconMetalness };
+constexpr IconDraw ViewIcons[DebugView_Count - 1] = { IconOverdrawRaster, IconOverdrawShaded, IconClusters, IconTriangles, IconInstances, IconMaterials, IconLights, IconBase, IconNormal, IconRoughness, IconHemi, IconLmap, IconStreaming, IconLit, IconHighlight, IconMirror, IconHeightfield, IconVelocity, IconMetalness, IconWind };
 
 bool IconButton(const char* Id, IconDraw Draw, bool IsActive, const char* Tooltip)
 {
@@ -243,6 +252,29 @@ void DrawTarget(ImDrawList& List, CTexture& Texture, const TargetView& View, con
 
 void CRenderTarget::DrawDebugWindow()
 {
+	// A view an icon on the top bar, the one that is on lit; pressing it again returns the frame
+	if (Engine.External.EditorStates[static_cast<u8>(EditorUI::Helpers_DebugViews)] && CImGuiManager::Instance().BeginBarStrip("##RenderDebug", IconSize))
+	{
+		for (u32 Mode = 1; Mode < DebugView_Count; ++Mode)
+		{
+			ImGui::PushID(int(Mode));
+
+			if (IconButton("##view", ViewIcons[Mode - 1], ps_r_debug_view == Mode, debug_view_token[Mode].name))
+			{
+				ps_r_debug_view = ps_r_debug_view == Mode ? u32(DebugView_None) : Mode;
+			}
+
+			ImGui::PopID();
+
+			if (Mode + 1 < DebugView_Count)
+			{
+				ImGui::SameLine(0.0f, Mode == DebugView_OverdrawShaded || Mode == DebugView_Materials ? 16.0f : 4.0f);
+			}
+		}
+
+		CImGuiManager::Instance().EndBarStrip();
+	}
+
 	bool& IsOpen = Engine.External.EditorStates[static_cast<u8>(EditorUI::Shaders)];
 
 	if (!IsOpen)
@@ -255,23 +287,6 @@ void CRenderTarget::DrawDebugWindow()
 		ImGui::End();
 		return;
 	}
-
-	// A view an icon, the one that is on lit; pressing it again returns the frame
-	for (u32 Mode = 1; Mode < DebugView_Count; ++Mode)
-	{
-		ImGui::PushID(int(Mode));
-
-		if (IconButton("##view", ViewIcons[Mode - 1], ps_r_debug_view == Mode, debug_view_token[Mode].name))
-		{
-			ps_r_debug_view = ps_r_debug_view == Mode ? u32(DebugView_None) : Mode;
-		}
-
-		ImGui::PopID();
-		ImGui::SameLine(0.0f, Mode == DebugView_OverdrawShaded || Mode == DebugView_Materials ? 16.0f : 4.0f);
-	}
-
-	ImGui::Dummy(ImVec2(12.0f, IconSize));
-	ImGui::SameLine(0.0f, 4.0f);
 
 	if (IconButton("##tiles", IconTiles, IsTiled, "Tiles on screen"))
 	{

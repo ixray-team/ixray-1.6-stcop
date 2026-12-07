@@ -33,33 +33,6 @@ int g_TextureTargetResolution = 8192;
 int ps_r_texture_budget = 512;
 float ps_r_lod_error = 1.0f;
 
-bool ps_r__detail_use_alternative_tree_assets = false;
-bool ps_r__detail_use_cluster_mix_tree_assets = false;
-float ps_r__detail_cluster_seed = 2790.817f;
-float ps_r__detail_cluster_patch_size_min = 31.808f;
-float ps_r__detail_cluster_patch_size_max = 36.098f;
-float ps_r__detail_cluster_sharpness = 16.063f;
-float ps_r__detail_cluster_warp_min = 0.062f;
-float ps_r__detail_cluster_warp_max = 0.057f;
-
-bool ps_r__detail_fmb_use_layer_1 = false;
-float ps_r__detail_fmb_layer_1_frequency = 0.076f;
-float ps_r__detail_fmb_layer_1_amplitude = 1.414f;
-float ps_r__detail_fmb_layer_1_seed = 2752.25f;
-float ps_r__detail_fmb_layer_1_power = 0.831f;
-
-bool ps_r__detail_fmb_use_layer_2 = false;
-float ps_r__detail_fmb_layer_2_frequency = 0.313f;
-float ps_r__detail_fmb_layer_2_amplitude = 0.783f;
-float ps_r__detail_fmb_layer_2_seed = 1515.0f;
-float ps_r__detail_fmb_layer_2_power = 0.745f;
-
-bool ps_r__detail_fmb_use_layer_3 = false;
-float ps_r__detail_fmb_layer_3_frequency = 0.593f;
-float ps_r__detail_fmb_layer_3_amplitude = 1.288f;
-float ps_r__detail_fmb_layer_3_seed = 4671.25f;
-float ps_r__detail_fmb_layer_3_power = 0.417f;
-
 u32 ps_r2_smapsize = 2048;
 xr_token qsmapsize_token[] = {
 	{ "1024", 1024 },
@@ -112,6 +85,17 @@ u32 RenderingPath()
 	return ps_r_rendering_path ? u32(ps_r_rendering_path) : 2u;
 }
 
+// Of the settings a thread compiles for, else of the frame
+u32 ForwardShadingQuality()
+{
+	if (const ShaderSettings* Settings = ShaderSettingsScope::Current())
+	{
+		return Settings->ShadingQuality;
+	}
+
+	return g_ShadingQualityFrame == u32(-1) ? ps_r_shading_quality : g_ShadingQualityFrame;
+}
+
 bool ForwardDynamicLight()
 {
 	return ps_r_shading_quality >= 1;
@@ -152,7 +136,7 @@ bool ForwardOcclusionNormals()
 		return Settings->HasNormals();
 	}
 
-	return ForwardOcclusion() && (g_ShadingQualityFrame == u32(-1) ? ps_r_shading_quality : g_ShadingQualityFrame) >= 2;
+	return ForwardOcclusion() && ForwardShadingQuality() >= 2;
 }
 
 bool ForwardHudShadows()
@@ -173,7 +157,7 @@ bool ForwardReflections()
 // From ultra shading quality, and without MSAA, whose samples the weighed targets do not have
 bool ForwardWboit()
 {
-	return (g_ShadingQualityFrame == u32(-1) ? ps_r_shading_quality : g_ShadingQualityFrame) >= 3 && !ForwardMsaa();
+	return ForwardShadingQuality() >= 3 && !ForwardMsaa();
 }
 
 // r_motion_vectors_quality: low - every pixel moves as the camera does, found from the depth; high - models and the
@@ -197,7 +181,7 @@ bool ForwardVelocityPass()
 
 u32 ps_r_debug_view = 0;
 xr_token debug_view_token[] = { { "off", 0 }, { "overdraw_raster", 1 }, { "overdraw_shaded", 2 }, { "clusters", 3 }, { "triangles", 4 }, { "instances", 5 }, { "materials", 6 }, { "lights", 7 },
-	{ "base", 8 }, { "normal", 9 }, { "roughness", 10 }, { "hemi", 11 }, { "lmap", 12 }, { "streaming", 13 }, { "lit", 14 }, { "highlight", 15 }, { "mirror", 16 }, { "heightfield", 17 }, { "velocity", 18 }, { "metalness", 19 }, { nullptr, 0 } };
+	{ "base", 8 }, { "normal", 9 }, { "roughness", 10 }, { "hemi", 11 }, { "lmap", 12 }, { "streaming", 13 }, { "lit", 14 }, { "highlight", 15 }, { "mirror", 16 }, { "heightfield", 17 }, { "velocity", 18 }, { "metalness", 19 }, { "wind", 20 }, { nullptr, 0 } };
 
 u32			ps_r2_aa_type			= 0;			//	=	0;
 
@@ -366,74 +350,6 @@ xr_token sharpening_mode_token[] =
 	{ "amd_cas", 1},
 	{ nullptr, 0}
 };
-
-float		ps_r__detail_rnd_scale_min = 0.3f;
-float		ps_r__detail_rnd_scale_max = 0.9f;
-
-float		ps_trample_bend = 12.94f;
-float		ps_trample_squash = 3.64f;
-float		ps_trample_trail_min = 0.23f;
-float		ps_trample_trail_max = 3.25f;
-float		ps_trample_obj_radius_scale = 0.67f;
-float		ps_trample_actor_radius_scale = 0.8f;
-int			ps_trample_enabled = 0;
-float		ps_trample_cooltime = 30.0f;
-float		ps_trample_draw_radius = 63.0f;
-float		ps_trample_brush_fill = 0.82f;
-float		ps_trample_press_speed = 0.8f;
-
-int			ps_wind_enabled = 0;
-int			ps_wind_mode = 0;
-float		ps_wind_blend = 0.5f;
-float		ps_wind_blend_current = 0.5f;
-float		ps_wind_noise_scale = 0.5f;
-float		ps_wind_noise_speed = 0.3f;
-float		ps_wind_noise_angle = 45.0f;
-int			ps_wind_xz_enabled = 1;
-int			ps_wind_swirl_enabled = 1;
-int			ps_wind_xz1_on = 1;
-float		ps_wind_xz1_scale_min = 0.2f;
-float		ps_wind_xz1_scale_max = 0.5f;
-float		ps_wind_xz1_int_min = 0.1f;
-float		ps_wind_xz1_int_max = 0.6f;
-float		ps_wind_xz1_con_min = 0.2f;
-float		ps_wind_xz1_con_max = 0.6f;
-float		ps_wind_xz1_spd_min = 0.1f;
-float		ps_wind_xz1_spd_max = 0.5f;
-float		ps_wind_xz1_ang_min = 30.0f;
-float		ps_wind_xz1_ang_max = 60.0f;
-int			ps_wind_xz2_on = 1;
-float		ps_wind_xz2_scale_min = 0.5f;
-float		ps_wind_xz2_scale_max = 1.0f;
-float		ps_wind_xz2_int_min = 0.08f;
-float		ps_wind_xz2_int_max = 0.5f;
-float		ps_wind_xz2_con_min = 0.2f;
-float		ps_wind_xz2_con_max = 0.6f;
-float		ps_wind_xz2_spd_min = 0.3f;
-float		ps_wind_xz2_spd_max = 1.2f;
-float		ps_wind_xz2_ang_min = 45.0f;
-float		ps_wind_xz2_ang_max = 75.0f;
-int			ps_wind_xz3_on = 1;
-float		ps_wind_xz3_scale_min = 1.0f;
-float		ps_wind_xz3_scale_max = 2.0f;
-float		ps_wind_xz3_int_min = 0.05f;
-float		ps_wind_xz3_int_max = 0.35f;
-float		ps_wind_xz3_con_min = 0.2f;
-float		ps_wind_xz3_con_max = 0.6f;
-float		ps_wind_xz3_spd_min = 0.8f;
-float		ps_wind_xz3_spd_max = 3.0f;
-float		ps_wind_xz3_ang_min = 15.0f;
-float		ps_wind_xz3_ang_max = 45.0f;
-float		ps_wind_sw_scale_min = 0.3f;
-float		ps_wind_sw_scale_max = 0.8f;
-float		ps_wind_sw_int_min = 0.05f;
-float		ps_wind_sw_int_max = 0.4f;
-float		ps_wind_sw_con_min = 0.2f;
-float		ps_wind_sw_con_max = 0.6f;
-float		ps_wind_sw_spd_min = 0.3f;
-float		ps_wind_sw_spd_max = 1.5f;
-float		ps_wind_sw_ang_min = 75.0f;
-float		ps_wind_sw_ang_max = 105.0f;
 
 // Test float exported to shaders for development
 float		ps_r__test_exp_to_shaders_1	= 1.0f;
@@ -815,7 +731,6 @@ public:
 
 		if (RImplementation.GraphMain.b_loaded && (dm_current_size != dm_size))
 		{
-			RImplementation.Details->WaitTask();
 			RenderThread::WaitIdle();
 			RImplementation.Details->cache_ReInitialize();
 		}
@@ -840,7 +755,6 @@ public:
 
 		if (RImplementation.GraphMain.b_loaded)
 		{
-			RImplementation.Details->WaitTask();
 			RenderThread::WaitIdle();
 			RImplementation.Details->cache_ReInitialize();
 		}
@@ -849,84 +763,6 @@ public:
 	virtual void Status(TStatus& S) override
 	{
 		CCC_Float::Status(S);
-	}
-};
-
-class CCC_DetailReloadDetails : public CCC_Float
-{
-public:
-	CCC_DetailReloadDetails(const char* N, float* V, float _min = 0.0f, float _max = 10000.0f)
-		: CCC_Float(N, V, _min, _max) {
-	}
-
-	virtual void Execute(const char* args) override
-	{
-		CCC_Float::Execute(args);
-		RImplementation.Details->RequestCacheRebuild();
-	}
-
-	virtual void Status(TStatus& S) override
-	{
-		CCC_Float::Status(S);
-	}
-};
-
-class CCC_DetailReloadDetails_Boolean : public CCC_Boolean
-{
-public:
-	CCC_DetailReloadDetails_Boolean(const char* N, bool* V)
-		: CCC_Boolean(N, V) {}
-
-	virtual void Execute(const char* args) override
-	{
-		CCC_Boolean::Execute(args);
-		RImplementation.Details->RequestCacheRebuild();
-	}
-};
-
-// Manual bake: regenerate the precomputed fields from the current console settings
-// and persist them to disk immediately. Useful when tweaking r__detail_* via console
-// and wanting the files updated without waiting for the next level load.
-class CCC_DetailLayersForceBake : public IConsole_Command
-{
-public:
-	CCC_DetailLayersForceBake(const char* N) : IConsole_Command(N) { bEmptyArgsHandled = true; };
-
-	virtual void Execute(const char* args) override
-	{
-		if (!RImplementation.Details || !RImplementation.GraphMain.b_loaded)
-		{
-			Msg("! detail_layers: no loaded level, nothing to bake");
-			return;
-		}
-		RImplementation.Details->WaitTask();
-		// Rebuild first so stale in-memory fields never hit the disk, then persist.
-		RenderThread::WaitIdle();
-		RImplementation.Details->cache_ReInitialize();
-		RImplementation.Details->DetailLayers_SaveToBake();
-	}
-};
-
-// Rollback: restore the r__detail_* console state from the baked settings.txt and load
-// the last bake from disk. Restoring the settings first keeps crc consistent - otherwise
-// a later console flag flip or level restart would recompute/overwrite the bake.
-class CCC_DetailLayersForceLoad : public IConsole_Command
-{
-public:
-	CCC_DetailLayersForceLoad(const char* N) : IConsole_Command(N) { bEmptyArgsHandled = true; };
-
-	virtual void Execute(const char* args) override
-	{
-		if (!RImplementation.Details || !RImplementation.GraphMain.b_loaded)
-		{
-			Msg("! detail_layers: no loaded level, nothing to load");
-			return;
-		}
-		RImplementation.Details->WaitTask();
-		RImplementation.Details->DetailLayers_ApplySettingsFromBake();
-		// crc now matches the baked settings -> fields come back from disk.
-		RenderThread::WaitIdle();
-		RImplementation.Details->cache_ReInitialize();
 	}
 };
 
@@ -1114,105 +950,6 @@ RENDER_API void		xrRender_initconsole	()
 	// IX-Ray
 	CMD4(CCC_DetailRadius, "r_grass_distance", &ps_r__detail_radius, 50, 2000);
 
-	CMD2(CCC_DetailReloadDetails_Boolean, "r__detail_use_alternative_tree_assets", &ps_r__detail_use_alternative_tree_assets);
-	CMD2(CCC_DetailReloadDetails_Boolean, "r__detail_use_cluster_mix_tree_assets", &ps_r__detail_use_cluster_mix_tree_assets);
-	CMD4(CCC_DetailReloadDetails, "r__detail_cluster_seed", &ps_r__detail_cluster_seed, 0, 9999);
-	CMD4(CCC_DetailReloadDetails, "r__detail_cluster_patch_size_min", &ps_r__detail_cluster_patch_size_min, 1.0f, 200.0f);
-	CMD4(CCC_DetailReloadDetails, "r__detail_cluster_patch_size_max", &ps_r__detail_cluster_patch_size_max, 1.0f, 200.0f);
-	CMD4(CCC_DetailReloadDetails, "r__detail_cluster_sharpness", &ps_r__detail_cluster_sharpness, 1.0f, 20.0f);
-	CMD4(CCC_DetailReloadDetails, "r__detail_cluster_warp_min", &ps_r__detail_cluster_warp_min, 0.0f, 3.0f);
-	CMD4(CCC_DetailReloadDetails, "r__detail_cluster_warp_max", &ps_r__detail_cluster_warp_max, 0.0f, 3.0f);
-
-
-	CMD2(CCC_DetailReloadDetails_Boolean, "r__detail_fmb_use_layer_1", &ps_r__detail_fmb_use_layer_1);
-	CMD4(CCC_DetailReloadDetails, "r__detail_fmb_layer_1_frequency", &ps_r__detail_fmb_layer_1_frequency, 0.0f, 1.0f);
-	CMD4(CCC_DetailReloadDetails, "r__detail_fmb_layer_1_amplitude", &ps_r__detail_fmb_layer_1_amplitude, 0.0f, 10.0f);
-	CMD4(CCC_DetailReloadDetails, "r__detail_fmb_layer_1_seed", &ps_r__detail_fmb_layer_1_seed, 0, 9999);
-	CMD4(CCC_DetailReloadDetails, "r__detail_fmb_layer_1_power", &ps_r__detail_fmb_layer_1_power, 0.0f, 1.0f);
-
-	CMD2(CCC_DetailReloadDetails_Boolean, "r__detail_fmb_use_layer_2", &ps_r__detail_fmb_use_layer_2);
-	CMD4(CCC_DetailReloadDetails, "r__detail_fmb_layer_2_frequency", &ps_r__detail_fmb_layer_2_frequency, 0.0f, 1.0f);
-	CMD4(CCC_DetailReloadDetails, "r__detail_fmb_layer_2_amplitude", &ps_r__detail_fmb_layer_2_amplitude, 0.0f, 10.0f);
-	CMD4(CCC_DetailReloadDetails, "r__detail_fmb_layer_2_seed", &ps_r__detail_fmb_layer_2_seed, 0, 9999);
-	CMD4(CCC_DetailReloadDetails, "r__detail_fmb_layer_2_power", &ps_r__detail_fmb_layer_2_power, 0.0f, 1.0f);
-
-	CMD2(CCC_DetailReloadDetails_Boolean, "r__detail_fmb_use_layer_3", &ps_r__detail_fmb_use_layer_3);
-	CMD4(CCC_DetailReloadDetails, "r__detail_fmb_layer_3_frequency", &ps_r__detail_fmb_layer_3_frequency, 0.0f, 1.0f);
-	CMD4(CCC_DetailReloadDetails, "r__detail_fmb_layer_3_amplitude", &ps_r__detail_fmb_layer_3_amplitude, 0.0f, 10.0f);
-	CMD4(CCC_DetailReloadDetails, "r__detail_fmb_layer_3_seed", &ps_r__detail_fmb_layer_3_seed, 0, 9999);
-	CMD4(CCC_DetailReloadDetails, "r__detail_fmb_layer_3_power", &ps_r__detail_fmb_layer_3_power, 0.0f, 1.0f);
-
-	CMD4(CCC_DetailReloadDetails, "r__detail_rnd_scale_min", &ps_r__detail_rnd_scale_min, 0.0f, 100.0f);
-	CMD4(CCC_DetailReloadDetails, "r__detail_rnd_scale_max", &ps_r__detail_rnd_scale_max, 0.0f, 100.0f);
-
-	CMD4(CCC_Float, "r__detail_trample_bend", &ps_trample_bend, 0.0f, 20.0f);
-	CMD4(CCC_Float, "r__detail_trample_squash", &ps_trample_squash, 0.0f, 20.0f);
-	CMD4(CCC_Float, "r__detail_trample_trail_min", &ps_trample_trail_min, 0.05f, 10.0f);
-	CMD4(CCC_Float, "r__detail_trample_trail_max", &ps_trample_trail_max, 0.1f, 50.0f);
-	CMD4(CCC_Float, "r__detail_trample_obj_radius_scale", &ps_trample_obj_radius_scale, 0.0f, 2.0f);
-	CMD4(CCC_Float, "r__detail_trample_actor_radius_scale", &ps_trample_actor_radius_scale, 0.0f, 2.0f);
-	CMD2(CCC_Boolean, "r__detail_trample_enabled", (bool*)&ps_trample_enabled);
-	CMD4(CCC_Float, "r__detail_trample_cooltime", &ps_trample_cooltime, 0.5f, 600.0f);
-	CMD4(CCC_Float, "r__detail_trample_draw_radius", &ps_trample_draw_radius, 25.0f, 200.0f);
-	CMD4(CCC_Float, "r__detail_trample_brush_fill", &ps_trample_brush_fill, 0.1f, 1.0f);
-	CMD4(CCC_Float, "r__detail_trample_press_speed", &ps_trample_press_speed, 0.1f, 50.0f);
-
-	CMD2(CCC_Boolean, "r__detail_use_procedural_wind", (bool*)&ps_wind_enabled);
-	CMD4(CCC_Integer, "r__detail_wind_mode", &ps_wind_mode, 0, 1);
-	CMD4(CCC_Float, "r__detail_wind_blend", &ps_wind_blend, 0.0f, 1.0f);
-	CMD4(CCC_Float, "r__detail_wind_noise_scale", &ps_wind_noise_scale, 0.0f, 20.0f);
-	CMD4(CCC_Float, "r__detail_wind_noise_speed", &ps_wind_noise_speed, 0.001f, 5.0f);
-	CMD4(CCC_Float, "r__detail_wind_noise_angle", &ps_wind_noise_angle, 0.0f, 360.0f);
-	CMD2(CCC_Boolean, "r__detail_wind_xz_enabled", (bool*)&ps_wind_xz_enabled);
-	CMD2(CCC_Boolean, "r__detail_wind_swirl_enabled", (bool*)&ps_wind_swirl_enabled);
-	CMD2(CCC_Boolean, "r__detail_wind_xz1_on", (bool*)&ps_wind_xz1_on);
-	CMD4(CCC_Float, "r__detail_wind_xz1_scale_min", &ps_wind_xz1_scale_min, 0.0f, 2.0f);
-	CMD4(CCC_Float, "r__detail_wind_xz1_scale_max", &ps_wind_xz1_scale_max, 0.0f, 2.0f);
-	CMD4(CCC_Float, "r__detail_wind_xz1_int_min", &ps_wind_xz1_int_min, 0.0f, 1.0f);
-	CMD4(CCC_Float, "r__detail_wind_xz1_int_max", &ps_wind_xz1_int_max, 0.0f, 1.0f);
-	CMD4(CCC_Float, "r__detail_wind_xz1_con_min", &ps_wind_xz1_con_min, 0.0f, 1.0f);
-	CMD4(CCC_Float, "r__detail_wind_xz1_con_max", &ps_wind_xz1_con_max, 0.0f, 1.0f);
-	CMD4(CCC_Float, "r__detail_wind_xz1_spd_min", &ps_wind_xz1_spd_min, 0.0f, 5.0f);
-	CMD4(CCC_Float, "r__detail_wind_xz1_spd_max", &ps_wind_xz1_spd_max, 0.0f, 5.0f);
-	CMD4(CCC_Float, "r__detail_wind_xz1_ang_min", &ps_wind_xz1_ang_min, 0.0f, 360.0f);
-	CMD4(CCC_Float, "r__detail_wind_xz1_ang_max", &ps_wind_xz1_ang_max, 0.0f, 360.0f);
-	CMD2(CCC_Boolean, "r__detail_wind_xz2_on", (bool*)&ps_wind_xz2_on);
-	CMD4(CCC_Float, "r__detail_wind_xz2_scale_min", &ps_wind_xz2_scale_min, 0.0f, 2.0f);
-	CMD4(CCC_Float, "r__detail_wind_xz2_scale_max", &ps_wind_xz2_scale_max, 0.0f, 2.0f);
-	CMD4(CCC_Float, "r__detail_wind_xz2_int_min", &ps_wind_xz2_int_min, 0.0f, 1.0f);
-	CMD4(CCC_Float, "r__detail_wind_xz2_int_max", &ps_wind_xz2_int_max, 0.0f, 1.0f);
-	CMD4(CCC_Float, "r__detail_wind_xz2_con_min", &ps_wind_xz2_con_min, 0.0f, 1.0f);
-	CMD4(CCC_Float, "r__detail_wind_xz2_con_max", &ps_wind_xz2_con_max, 0.0f, 1.0f);
-	CMD4(CCC_Float, "r__detail_wind_xz2_spd_min", &ps_wind_xz2_spd_min, 0.0f, 5.0f);
-	CMD4(CCC_Float, "r__detail_wind_xz2_spd_max", &ps_wind_xz2_spd_max, 0.0f, 5.0f);
-	CMD4(CCC_Float, "r__detail_wind_xz2_ang_min", &ps_wind_xz2_ang_min, 0.0f, 360.0f);
-	CMD4(CCC_Float, "r__detail_wind_xz2_ang_max", &ps_wind_xz2_ang_max, 0.0f, 360.0f);
-	CMD2(CCC_Boolean, "r__detail_wind_xz3_on", (bool*)&ps_wind_xz3_on);
-	CMD4(CCC_Float, "r__detail_wind_xz3_scale_min", &ps_wind_xz3_scale_min, 0.0f, 2.0f);
-	CMD4(CCC_Float, "r__detail_wind_xz3_scale_max", &ps_wind_xz3_scale_max, 0.0f, 2.0f);
-	CMD4(CCC_Float, "r__detail_wind_xz3_int_min", &ps_wind_xz3_int_min, 0.0f, 1.0f);
-	CMD4(CCC_Float, "r__detail_wind_xz3_int_max", &ps_wind_xz3_int_max, 0.0f, 1.0f);
-	CMD4(CCC_Float, "r__detail_wind_xz3_con_min", &ps_wind_xz3_con_min, 0.0f, 1.0f);
-	CMD4(CCC_Float, "r__detail_wind_xz3_con_max", &ps_wind_xz3_con_max, 0.0f, 1.0f);
-	CMD4(CCC_Float, "r__detail_wind_xz3_spd_min", &ps_wind_xz3_spd_min, 0.0f, 5.0f);
-	CMD4(CCC_Float, "r__detail_wind_xz3_spd_max", &ps_wind_xz3_spd_max, 0.0f, 5.0f);
-	CMD4(CCC_Float, "r__detail_wind_xz3_ang_min", &ps_wind_xz3_ang_min, 0.0f, 360.0f);
-	CMD4(CCC_Float, "r__detail_wind_xz3_ang_max", &ps_wind_xz3_ang_max, 0.0f, 360.0f);
-	CMD4(CCC_Float, "r__detail_wind_sw_scale_min", &ps_wind_sw_scale_min, 0.0f, 2.0f);
-	CMD4(CCC_Float, "r__detail_wind_sw_scale_max", &ps_wind_sw_scale_max, 0.0f, 2.0f);
-	CMD4(CCC_Float, "r__detail_wind_sw_int_min", &ps_wind_sw_int_min, 0.0f, 1.0f);
-	CMD4(CCC_Float, "r__detail_wind_sw_int_max", &ps_wind_sw_int_max, 0.0f, 1.0f);
-	CMD4(CCC_Float, "r__detail_wind_sw_con_min", &ps_wind_sw_con_min, 0.0f, 1.0f);
-	CMD4(CCC_Float, "r__detail_wind_sw_con_max", &ps_wind_sw_con_max, 0.0f, 1.0f);
-	CMD4(CCC_Float, "r__detail_wind_sw_spd_min", &ps_wind_sw_spd_min, 0.0f, 5.0f);
-	CMD4(CCC_Float, "r__detail_wind_sw_spd_max", &ps_wind_sw_spd_max, 0.0f, 5.0f);
-	CMD4(CCC_Float, "r__detail_wind_sw_ang_min", &ps_wind_sw_ang_min, 0.0f, 360.0f);
-	CMD4(CCC_Float, "r__detail_wind_sw_ang_max", &ps_wind_sw_ang_max, 0.0f, 360.0f);
-
-	CMD1(CCC_DetailLayersForceBake, "r__detail_bake_force");
-	CMD1(CCC_DetailLayersForceLoad, "r__detail_bake_force_load");
-
-
 	CMD3(CCC_Mask32, "r__no_ram_textures", &ps_r__common_flags, RFLAG_NO_RAM_TEXTURES);
 	CMD3(CCC_Mask32, "r__mt_texture_load", &ps_r__common_flags, RFLAG_MT_TEX_LOAD);
 	CMD3(CCC_Mask32, "r__mt_model_load", &ps_r__common_flags, RFLAG_MT_MODEL_LOAD);
@@ -1273,6 +1010,7 @@ RENDER_API void		xrRender_initconsole	()
 	CMD2(CCC_R2GM, "r2em", &ps_r2_gmaterial);
 
 	CMD2(CCC_Boolean, "ui_dbg_graphic", &Engine.External.EditorStates[(int)EditorUI::Shaders]);
+	CMD2(CCC_Boolean, "ui_dbg_views", &Engine.External.EditorStates[(int)EditorUI::Helpers_DebugViews]);
 	CMD1(CCC_DumpResources, "dump_resources");
 
 	CMD2(CCC_Boolean, "r_particles_real_dt", &ps_r2_particle_dt);

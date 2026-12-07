@@ -13,6 +13,7 @@
 #include "xr_object.h"
 #include "x_ray.h"
 #include "GameMtlLib.h"
+#include "Nature/NatureTrample.h"
 #include "../xrGame/AnimNotify/AnimNotifyGame.h"
 
 extern xrCriticalSection g_RenderLoadLock;
@@ -48,6 +49,7 @@ IGame_Level::~IGame_Level() noexcept
 
 	// Render-level unload
 	Render->level_Unload();
+	Nature::LevelTrample().Clear();
 	xr_delete(m_pCameras);
 	// Unregister
 	if (!g_dedicated_server)

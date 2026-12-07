@@ -53,6 +53,22 @@ public:
 	ImGuiCallback PlatformNewFrameCallback = nullptr;
 	ImGuiCallback HiddenCallback = nullptr;
 
+	// Buttons a tool keeps at the right end of the top bar: drawn between the two calls on every frame it wants them.
+	// The bar grows to the tallest strip; strips wider than the room right of the bar's own items scroll in it
+	bool BeginBarStrip(const char* Id, float Height);
+	void EndBarStrip();
+	float TakeBarHeight()
+	{
+		const float Height = BarHeight;
+		BarHeight = 0.0f;
+		return Height;
+	}
+	// Where the bar's own items end and where the bar ends, in the bar's pixels: called after those items, before the
+	// strips. Draws the strips' scrollbar from the width they took the frame before
+	void SetBarSpan(float Left, float Right);
+	// How much of the picture's top the top bar covers, in the picture's own pixels
+	float GetBarCover() const;
+
 public:
 	CImGuiManager() = default;
 	~CImGuiManager() = default;
@@ -124,6 +140,8 @@ public:
 	ImVec2 GameViewRoom = ImVec2(0.0f, 0.0f);
 	ImVec2 GameViewPos = ImVec2(0.0f, 0.0f);
 	ImVec2 GameViewSize = ImVec2(0.0f, 0.0f);
+	float BarHeight = 0.0f, BarLeft = 0.0f, BarRight = 0.0f, BarEnd = 0.0f, BarScroll = 0.0f, StripStart = 0.0f;
+	ImGuiID StripId = 0;
 	ImGuiID GameViewportId = 0;
 	ImDrawList* GameDrawList = nullptr;
 	u32 GameWindowId = 0;

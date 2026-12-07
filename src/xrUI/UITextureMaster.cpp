@@ -32,12 +32,12 @@ bool IsTextureFile(const shared_str& Name)
 void CUITextureMaster::FreeTexInfo()
 {
 	m_textures.clear	();
-	FreeCachedShaders	();
+	m_shaders.clear();
 }
 
 void CUITextureMaster::FreeCachedShaders()
 {
-	m_shaders.clear();
+	std::erase_if(m_shaders, [](auto& Item) { return !Item.second->IsShared(); });
 }
 
 void CUITextureMaster::ParseShTexInfoLegacy(const char* xml_file)

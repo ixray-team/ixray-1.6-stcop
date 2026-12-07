@@ -5,6 +5,8 @@
 #include "xr_ioc_cmd.h"
 #include "CameraManager.h"
 #include "ImGuiManager.h"
+#include "Nature/NatureField.h"
+#include "Nature/NatureWind.h"
 #include "Environment.h"
 #include "xr_input.h"
 #include "CustomHUD.h"
@@ -463,6 +465,8 @@ public :
 		if(cnt==2){
 			psCurrentVidMode[0] = _w;
 			psCurrentVidMode[1] = _h;
+			psRestoredVidMode[0] = _w;
+			psRestoredVidMode[1] = _h;
 		}else{
 			Msg("! Wrong video mode [%s]", args);
 		}
@@ -470,7 +474,14 @@ public :
 
 	virtual void	Status	(TStatus& S) override
 	{ 
-		xr_sprintf(S,sizeof(S),"%dx%d",psCurrentVidMode[0],psCurrentVidMode[1]); 
+		xr_sprintf(S,sizeof(S),"%dx%d",psCurrentVidMode[0],psCurrentVidMode[1]);
+	}
+
+	// A maximized window saves the size it goes back to, not the size maximizing gave it
+	virtual void	Save	(IWriter* F) override
+	{
+		const bool IsKept = psWindowMaximized && psRestoredVidMode[0] && psRestoredVidMode[1];
+		F->w_printf("%s %ux%u\r\n", cName, IsKept ? psRestoredVidMode[0] : psCurrentVidMode[0], IsKept ? psRestoredVidMode[1] : psCurrentVidMode[1]);
 	}
 
 	virtual xr_token* GetToken() override { return GetVideoModeList(); }
@@ -553,6 +564,289 @@ public:
 ENGINE_API bool r2_sun_static = true;
 
 // r_fullscreen off / borderless
+class CCC_NatureCheck : public IConsole_Command
+{
+public:
+	CCC_NatureCheck(const char* N) : IConsole_Command(N) { bEmptyArgsHandled = true; }
+
+	virtual void Execute(const char* args) override
+	{
+		Nature::Field::Check();
+	}
+
+	virtual void Info(TInfo& I) override
+	{
+		xr_strcpy(I, "converts the level's grass to slots and back and logs what the trip changed");
+	}
+
+	virtual void Save(IWriter* F) override
+	{
+	}
+};
+
+class CCC_NaturePaint : public IConsole_Command
+{
+public:
+	CCC_NaturePaint(const char* N) : IConsole_Command(N) {}
+
+	virtual void Execute(const char* args) override
+	{
+		u32 Kind = 0;
+		float Radius = 0.0f, Percent = 0.0f;
+		Nature::Field& Field = Nature::Level();
+
+		if (3 != sscanf(args, "%u %f %f", &Kind, &Radius, &Percent) || !g_pGameLevel || (!(Field.IsOpen() && Field.LevelName() == g_pGameLevel->name()) && !Field.Open(g_pGameLevel->name())) || Kind >= Field.Kinds().size())
+		{
+			Msg("! nature_paint <species index> <radius, m> <density, %%>: needs a loaded level with grass");
+			return;
+		}
+
+		const Fvector Eye = Device.vCameraPosition;
+		const u8 Value = u8(std::clamp(Percent, 0.0f, 100.0f) * float(Nature::FullDensity) / 100.0f + 0.5f);
+		s32 CentreX, CentreZ;
+		Field.Texel(Eye.x, Eye.z, CentreX, CentreZ);
+		const s32 Reach = iCeil(Radius);
+
+		for (s32 Z = CentreZ - Reach; Z <= CentreZ + Reach; ++Z)
+		{
+			for (s32 X = CentreX - Reach; X <= CentreX + Reach; ++X)
+			{
+				float PlaceX, PlaceZ;
+				Field.Place(X, Z, PlaceX, PlaceZ);
+
+				if (_sqr(PlaceX + 0.5f - Eye.x) + _sqr(PlaceZ + 0.5f - Eye.z) > _sqr(Radius))
+				{
+					continue;
+				}
+
+				if (Value && !Field.HasGround(X, Z))
+				{
+					Field.SetGround(X, Z, Eye.y - 2.5f, 3.0f);
+				}
+
+				Field.SetDensity(Kind, X, Z, Value);
+			}
+		}
+
+		::Render->detail_repaint(Eye.x - Radius, Eye.z - Radius, Eye.x + Radius, Eye.z + Radius);
+	}
+
+	virtual void Info(TInfo& I) override
+	{
+		xr_strcpy(I, "<species index> <radius, m> <density, %>: paints a disc of grass under the camera");
+	}
+
+	virtual void Save(IWriter* F) override
+	{
+	}
+};
+
+class CCC_NatureWindFlow : public IConsole_Command
+{
+public:
+	CCC_NatureWindFlow(const char* N) : IConsole_Command(N) {}
+
+	virtual void Execute(const char* args) override
+	{
+		float Radius = 0.0f, Heading = 0.0f, Gain = 0.0f;
+		string16 Word = {};
+		Nature::Wind& Air = Nature::LevelWind();
+		const int Read = sscanf(args, "%f %f %f %15s", &Radius, &Heading, &Gain, Word);
+
+		if (Read < 3 || (Read == 4 && xr_strcmp(Word, "erase")) || !g_pGameLevel || Air.LevelName() != g_pGameLevel->name() || !Air.CellsWide() || !(Radius >= 0.0f && Radius <= 1000.0f))
+		{
+			Msg("! nature_wind_flow <radius, m> <heading, deg> <gain, 0..3> [erase]: needs a loaded level with a flow grid");
+			return;
+		}
+
+		const Fvector Eye = Device.vCameraPosition;
+		const Fvector2& Corner = Air.Corner();
+		const float Speed = std::isfinite(Gain) ? std::clamp(Gain, 0.0f, Nature::Wind::MaxGain) : 0.0f;
+		const Fvector2 Along = { -std::sin(deg2rad(Heading)) * Speed, std::cos(deg2rad(Heading)) * Speed };
+		const u8 Weight = Read == 4 ? 0 : 255;
+		s32 FromX, FromZ, ToX, ToZ;
+		Air.Cell(Eye.x - Radius, Eye.z - Radius, FromX, FromZ);
+		Air.Cell(Eye.x + Radius, Eye.z + Radius, ToX, ToZ);
+
+		for (s32 Z = std::max(FromZ, 0); Z <= std::min(ToZ, s32(Air.CellsDeep()) - 1); ++Z)
+		{
+			for (s32 X = std::max(FromX, 0); X <= std::min(ToX, s32(Air.CellsWide()) - 1); ++X)
+			{
+				if (_sqr(Corner.x + (float(X) + 0.5f) * Nature::Wind::CellSide - Eye.x) + _sqr(Corner.y + (float(Z) + 0.5f) * Nature::Wind::CellSide - Eye.z) <= _sqr(Radius))
+				{
+					Air.SetFlow(X, Z, Along, Weight);
+				}
+			}
+		}
+	}
+
+	virtual void Info(TInfo& I) override
+	{
+		xr_strcpy(I, "<radius, m> <heading, deg> <gain, 0..3> [erase]: paints the wind's flow over a disc under the camera, the gain in multiples of the level's wind speed");
+	}
+
+	virtual void Save(IWriter* F) override
+	{
+	}
+};
+
+class CCC_NatureWindBurst : public IConsole_Command
+{
+public:
+	CCC_NatureWindBurst(const char* N) : IConsole_Command(N) {}
+
+	virtual void Execute(const char* args) override
+	{
+		float Radius = 0.0f, Strength = 0.0f, Seconds = 0.0f;
+		string16 Word = "burst";
+		const int Read = sscanf(args, "%f %f %f %15s", &Radius, &Strength, &Seconds, Word);
+		const char* const Kinds[] = { "burst", "swirl", "downwash", "wave" };
+		const auto Kind = std::find_if(std::begin(Kinds), std::end(Kinds), [&](const char* Name) { return !xr_strcmp(Name, Word); });
+
+		if (Read < 3 || Kind == std::end(Kinds))
+		{
+			Msg("! nature_wind_burst <radius, m> <strength, m/s> <seconds> [burst|swirl|downwash|wave]");
+			return;
+		}
+
+		Nature::LevelWind().Burst(Device.vCameraPosition, Radius, Strength, Seconds, Nature::WindSourceKind(Kind - std::begin(Kinds)));
+	}
+
+	virtual void Info(TInfo& I) override
+	{
+		xr_strcpy(I, "<radius, m> <strength, m/s> <seconds> [burst|swirl|downwash|wave]: a source of wind under the camera for its seconds");
+	}
+
+	virtual void Save(IWriter* F) override
+	{
+	}
+};
+
+class CCC_NatureWindStorm : public IConsole_Command
+{
+public:
+	CCC_NatureWindStorm(const char* N) : IConsole_Command(N) {}
+
+	virtual void Execute(const char* args) override
+	{
+		const float Value = float(atof(args));
+		Nature::LevelWind().Storm = std::isfinite(Value) ? std::clamp(Value, 0.0f, 1.0f) : 0.0f;
+	}
+
+	virtual void Status(TStatus& S) override
+	{
+		xr_sprintf(S, "%.2f", Nature::LevelWind().Storm);
+	}
+
+	virtual void Info(TInfo& I) override
+	{
+		xr_strcpy(I, "0..1: the storm of the level's wind, as an emission raises it");
+	}
+
+	virtual void Save(IWriter* F) override
+	{
+	}
+};
+
+class CCC_NatureWindDebris : public IConsole_Command
+{
+public:
+	CCC_NatureWindDebris(const char* N) : IConsole_Command(N) {}
+
+	virtual void Execute(const char* args) override
+	{
+		Nature::Wind& Air = Nature::LevelWind();
+		float Leaves = 0.0f, Dust = 0.0f, Opacity = Air.Level.DustOpacity;
+
+		if (sscanf(args, "%f %f %f", &Leaves, &Dust, &Opacity) < 2 || !std::isfinite(Leaves + Dust + Opacity))
+		{
+			Msg("! nature_wind_debris <leaves, 0..2> <dust, 0..2> [dust opacity, 0..2]");
+			return;
+		}
+
+		Air.Level.Leaves = std::clamp(Leaves, 0.0f, 2.0f);
+		Air.Level.Dust = std::clamp(Dust, 0.0f, 2.0f);
+		Air.Level.DustOpacity = std::clamp(Opacity, 0.0f, 2.0f);
+	}
+
+	virtual void Status(TStatus& S) override
+	{
+		const Nature::WindLevel& Level = Nature::LevelWind().Level;
+		xr_sprintf(S, "%.2f %.2f %.2f", Level.Leaves, Level.Dust, Level.DustOpacity);
+	}
+
+	virtual void Info(TInfo& I) override
+	{
+		xr_strcpy(I, "<leaves, 0..2> <dust, 0..2> [dust opacity, 0..2]: how many leaves and how much dust the level's wind carries, and how opaque the dust is");
+	}
+
+	virtual void Save(IWriter* F) override
+	{
+	}
+};
+
+class CCC_NatureWindLevel : public IConsole_Command
+{
+public:
+	CCC_NatureWindLevel(const char* N) : IConsole_Command(N) {}
+
+	virtual void Execute(const char* args) override
+	{
+		Nature::Wind& Air = Nature::LevelWind();
+		float Heading = 0.0f, Speed = 0.0f, Gusts = 0.0f, Sway = Air.Level.Sway;
+		const bool IsOff = !xr_strcmp(args, "off");
+
+		if (!IsOff && (sscanf(args, "%f %f %f %f", &Heading, &Speed, &Gusts, &Sway) < 3 || !std::isfinite(Heading + Speed + Gusts + Sway)))
+		{
+			Msg("! nature_wind_level <heading, deg> <speed, m/s> <gusts, 0..2> [tree sway, 0..2] | off");
+			return;
+		}
+
+		Air.Level = IsOff ? Air.Level : Nature::WindLevel{ true, deg2rad(Heading), std::clamp(Speed, 0.0f, 100.0f), std::clamp(Gusts, 0.0f, 2.0f), std::clamp(Sway, 0.0f, 2.0f), Air.Level.Leaves, Air.Level.Dust, Air.Level.DustOpacity };
+		Air.Level.IsOverride = !IsOff;
+		++Air.BoxesStamp;
+	}
+
+	virtual void Status(TStatus& S) override
+	{
+		const Nature::WindLevel& Level = Nature::LevelWind().Level;
+		xr_sprintf(S, "%s %.0f %.1f %.2f %.2f", Level.IsOverride ? "on" : "off", rad2deg(Level.Heading), Level.Speed, Level.Gusts, Level.Sway);
+	}
+
+	virtual void Info(TInfo& I) override
+	{
+		xr_strcpy(I, "<heading, deg> <speed, m/s> <gusts, 0..2> | off: the level's own wind in place of the weather's");
+	}
+
+	virtual void Save(IWriter* F) override
+	{
+	}
+};
+
+class CCC_NatureSave : public IConsole_Command
+{
+public:
+	CCC_NatureSave(const char* N) : IConsole_Command(N) { bEmptyArgsHandled = true; }
+
+	virtual void Execute(const char* args) override
+	{
+		xr_string Error;
+		if (!Nature::Level().Save(Error))
+		{
+			Msg("! nature: %s", Error.c_str());
+		}
+	}
+
+	virtual void Info(TInfo& I) override
+	{
+		xr_strcpy(I, "writes the level's grass, as painted, to level.nature in the level's folder");
+	}
+
+	virtual void Save(IWriter* F) override
+	{
+	}
+};
+
 class CCC_Fullscreen : public CCC_Mask32
 {
 public:
@@ -912,9 +1206,18 @@ void CCC_Register()
 
 	// General video control
 	CMD1(CCC_VidMode, "r_resolution");
+	CMD4(CCC_Integer, "r_window_maximized", &psWindowMaximized, 0, 1);
 	VideoSettings::RegisterCommands();
 	CMD4(CCC_Float, "imgui_scale", &psImGuiScale, 0.5f, 3.0f);
 	CMD4(CCC_Integer, "imgui_dock_window", &psImGuiDockWindow, 0, 1);
+	CMD1(CCC_NatureCheck, "nature_check");
+	CMD1(CCC_NaturePaint, "nature_paint");
+	CMD1(CCC_NatureWindFlow, "nature_wind_flow");
+	CMD1(CCC_NatureWindBurst, "nature_wind_burst");
+	CMD1(CCC_NatureWindStorm, "nature_wind_storm");
+	CMD1(CCC_NatureWindLevel, "nature_wind_level");
+	CMD1(CCC_NatureWindDebris, "nature_wind_debris");
+	CMD1(CCC_NatureSave, "nature_save");
 	CMD4(CCC_Integer, "imgui_game_window", &psImGuiGameWindow, 0, 1);
 	CMD4(CCC_Integer, "imgui_game_view_mode", &psGameViewMode, 0, 2);
 	CMD4(CCC_Float, "imgui_game_view_aspect", &psGameViewAspect, 0.25f, 4.0f);

@@ -6,7 +6,7 @@ The **Weather** panel edits the loaded level's environment. Open it from the in-
 
 Choose a **Weather cycle**, adjust the current environment parameters and preview changes in the loaded level. **Time factor** changes how fast environment time advances; **Default** restores a factor of 10. Texture fields offer a file browser: use **...** to choose a texture and **OK** or **Cancel** to close it.
 
-The texture browser reads the configured game texture directory. Weather cycles and their ambient, sun and thunderbolt choices come from loaded environment configurations. **Save** writes all modified cycles to their `.ltx` files under `$game_weathers$`. The star in the window title marks pending changes. **Reset** reloads the environment data and discards pending edits.
+The texture browser reads the configured game texture directory. Weather cycles and their ambient, sun and thunderbolt choices come from loaded environment configurations. **Save** writes all modified cycles to their `.ltx` files under `$game_weathers$`. Among a cycle's values, `wind_velocity` (m/s) and `wind_direction` set the level's wind and `wind_intensity` (0 to 32, 1 by default) multiplies whichever wind the level has and `wind_debris` (0 to 4, 1 by default) the leaves and dust it carries; see [wind.md](wind.md). The wind rows show m/s, a multiplier and degrees (0 to 360). The star in the window title marks pending changes. **Reset** reloads the environment data and discards pending edits.
 
 **ambient_scale** (0 to 4, 1 when a weather section has no such line) multiplies the light a time of day gets from the sky and its ambient colour together, without touching the sun; it blends between times of day like the other values and is saved as `ambient_scale` in the section.
 

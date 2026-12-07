@@ -15,9 +15,12 @@
 // The id a pixel of the level keeps of the triangle drawn there, and where that triangle's corners stand. The id
 // pass and whatever reads its ids take a corner's place from here: the reader finds the pixel in the triangle by it,
 // so the two must agree to the bit. The includer has scene_pages.hlsli, names the transforms
-// (#define SCENE_ID_TRANSFORMS <a StructuredBuffer<SceneTransform>>) and has consts, wave and wind of CBPass
+// (#define SCENE_ID_TRANSFORMS <a StructuredBuffer<SceneTransform>>), has consts, wave, wind and trees_wind_ of CBPass,
+// and the wind's textures g_wind0, g_wind1, g_wind_flow and g_wind_painted (wind_field.hlsli)
 #ifndef SCENE_ID_HLSLI
 #define SCENE_ID_HLSLI
+
+#include "common\wind_field.hlsli"
 
 // A cluster above, its triangle below it, the class of its material lowest; 0 is no triangle
 #define SCENE_ID_CLUSTER_SHIFT 8u
@@ -44,10 +47,9 @@ float3 scene_id_position(SceneCluster cluster, uint vertex_idx)
         position = mul(world, float4(position, 1.0f));
 
         [branch] if (cluster.triangles & SCENE_CLUSTER_WAVE) {
-            float phase = 1.4142f * sin((wave.w + dot(position, wave.xyz)) * 3.14159f);
-            float sway = (position.y - world._24) * (phase * phase - 1.0f);
             float weight = float(asint(scene_page_baked(cluster.vertices, vertex_idx) << 16) >> 16) * consts.x;
-            position.xz += wind.xz * (sway * weight);
+            float2 root_wind = tree_wind(g_wind0, g_wind1, g_wind_flow, g_wind_painted, trees_wind_origin, trees_wind_field, trees_wind_grid, float2(world._14, world._34));
+            position = tree_place(position, float3(world._14, world._24, world._34), root_wind, trees_wind_field.w != 0.0f, wave, wind.xyz, weight);
         }
     }
 

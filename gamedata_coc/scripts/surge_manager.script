@@ -299,6 +299,7 @@ function CSurgeManager:end_surge(manual)
 	self.surge_message 		= ""
 	self.surge_task_sect 	= ""
 	self.task_given 		= nil
+	level.set_wind_storm(0)
 
 	if(self.blowout_sound) then
 		xr_sound.stop_sound_looped(db.actor:id(), "blowout_rumble")
@@ -484,6 +485,7 @@ function CSurgeManager:update()
 	--printf("diff_sec = %s",diff_sec)
 	if(prev_sec~=diff_sec) then
 		prev_sec = diff_sec
+		level.set_wind_storm(math.min(diff_sec/35, 1))
 		
 		if (atmosfear_options.config:r_value("atmosfear_current_parameters","opt_enable_blowout",2,1)==0) then
 			--printf("Surge stopped because of level!")

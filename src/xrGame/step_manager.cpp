@@ -11,6 +11,9 @@
 #include "CustomOutfit.h"
 #include "InventoryOwner.h"
 #include "ParticlesObject.h"
+#include "CharacterPhysicsSupport.h"
+#include "PHMovementControl.h"
+#include "../xrEngine/Nature/NatureTrample.h"
 
 #ifdef	DEBUG
 bool debug_step_info = false;
@@ -211,6 +214,13 @@ void CStepManager::on_animation_start(MotionID motion_id, CBlend *blend)
 void CStepManager::update(bool b_hud_view)
 {
 	PROF_EVENT("Step Manager")
+
+	if (!g_dedicated_server && m_object->Position().distance_to_sqr(Device.vCameraPosition) < 1600.0f && is_on_ground())
+	{
+		CCharacterPhysicsSupport* Support = m_object->character_physics_support();
+		const float Foot = Support && Support->movement() ? Support->movement()->FootRadius() : 0.0f;
+		Nature::LevelTrample().Step(m_object->ID(), m_object->Position(), std::clamp(Foot > 0.0f ? Foot : 0.35f, 0.25f, 1.5f), 1.0f);
+	}
 
 	if (m_step_info.disable)	return;
 	if (!m_blend)				return;
