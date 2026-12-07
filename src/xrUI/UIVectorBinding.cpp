@@ -129,6 +129,7 @@ bool CUIVectorBinding::ApplyXmlStaticVectorToWindow(CUIStatic& uiStatic, CUIXml&
     const Frect svgUv = UI().GetVectorUV(fileName, scaledWH.x, scaledWH.y, uiStatic.GetVectorTint());
     uiStatic.SetShader(svgShader);
     uiStatic.SetTextureRect(svgUv);
+    uiStatic.BindSvgRaster(fileName, uiStatic.GetVectorTint());
     return true;
 }
 
