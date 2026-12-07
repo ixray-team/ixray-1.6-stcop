@@ -6,6 +6,7 @@
 #include "../actor_defs.h"
 #include "UIHudFireModeTable.h"
 #include "UIHudWeaponExtras.h"
+#include "UIHudVitals.h"
 
 class CUIStatic;
 class CUI3dStatic;
@@ -134,6 +135,18 @@ private:
 
 	CUIHudFireModeTable		FireModeTable;
 	CUIHudWeaponExtras		WeaponExtras;
+	CUIHudHealthTrail		HealthTrail;
+	CUIHudStaminaVisibility	StaminaVisibility;
+	CUIHudThreatLadder		ThreatLadder;
+	CUIHudEventCaption		EventCaption;
+	CUIHudBarSteps			HealthSteps;
+	CUIHudBarSteps			StaminaSteps;
+	CUIHudBarSteps			ArmorSteps;
+	float					StaminaAlpha = 1.f;
+	bool					WasBleeding = false;
+	bool					WasHealthLow = false;
+	u8						ThreatStates[it_max] = {};
+	float					BleedingFull = 1.f;
 	u32						LastScriptFlash = 0;
 	bool					IsScriptHidden = false;
 	xr_vector<CUIWindow*>	ScriptHiddenWindows;
@@ -165,6 +178,8 @@ private:
 	float				m_context_hide_speed = 3.f;
 	float				m_context_hide_delay = 2.5f;
 	float				m_context_health_threshold = 0.002f;
+	float				ContextIdleAlpha = 0.f;
+	float				ContextWeaponIdleAlpha = 0.f;
 	float				m_context_stamina_for_track = -1.f;
 	shared_str			m_context_active_item_sect;
 	shared_str			m_context_fire_mode;
@@ -292,5 +307,9 @@ protected:
 			void	ApplyProgressFromColorCache	(CUIProgressBar* bar, const SContextualColorCache& progress, const SContextualColorCache& background, float alpha) const;
 			void	RestoreContextualColorsFromCache();
 			void	ApplyContextualAlpha		();
+			float	GetZoneProtection			(CActor* actor, ALife::EHitType hit_type) const;
+			void	UpdateThreats				(CActor* actor);
+			void	UpdateWeaponCaptions		();
+			void	ApplyVitalsAlpha			();
 
 }; // class CUIHudStatesWnd

@@ -496,12 +496,14 @@ void CUIHudWeaponExtras::Update(const SHudWeaponFrame& Frame)
 {
 	LastCounterAlpha = Frame.CounterAlpha;
 	LastBadgeAlpha = Frame.BadgeAlpha;
+	Events = {};
 	if (!Frame.IsFirearm || !Frame.Weapon)
 	{
 		Hide();
 		FireModeItemId = u16(-1);
 		LastFireMode = nullptr;
 		CounterState.ItemId = u16(-1);
+		WasMisfire = false;
 		return;
 	}
 
@@ -584,8 +586,14 @@ void CUIHudWeaponExtras::UpdateCounter(const SHudWeaponFrame& Frame)
 	if (IsWarning && !State.WasLow && !IsFresh)
 	{
 		HudWeaponScript::FireAmmoLow(Frame.ItemId, Frame.Clip);
+		Events.IsAmmoLow = IsLow;
+	}
+	if (IsEmpty && !State.WasEmpty && !IsFresh)
+	{
+		Events.IsAmmoEmpty = true;
 	}
 	State.WasLow = IsWarning;
+	State.WasEmpty = IsEmpty;
 
 	if (Counter.IsEnabled)
 	{
@@ -902,6 +910,8 @@ void CUIHudWeaponExtras::UpdateFireModeHint(const SHudWeaponFrame& Frame)
 	if (IsChanged)
 	{
 		HudWeaponScript::FireFireModeChanged(Frame.ItemId, Frame.FireMode.c_str());
+		Events.IsFireModeChanged = true;
+		HudWeaponExtrasDetail::ResolveFireModeText(Widgets.FireModes, Frame.FireMode, true, Events.FireModeText);
 		if (FireModeHint.Wnd.Wnd)
 		{
 			xr_string Text;
@@ -938,9 +948,13 @@ void CUIHudWeaponExtras::UpdateEvents(const SHudWeaponFrame& Frame)
 {
 	CWeapon& Weapon = *Frame.Weapon;
 
+	const bool IsMisfire = Weapon.IsMisfire();
+	Events.IsMisfire = IsMisfire && !WasMisfire;
+	WasMisfire = IsMisfire;
+
 	if (Misfire.Wnd)
 	{
-		if (Weapon.IsMisfire())
+		if (IsMisfire)
 		{
 			PaintBase(Misfire, PickAlpha(Misfire, Frame.BlockAlpha) * HudWeaponExtrasDetail::Pulse(MisfireBlinkHz));
 		}

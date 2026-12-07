@@ -66,6 +66,15 @@ namespace HudWeaponLabel
 	shared_str AmmoShortLabel(const shared_str& AmmoSection);
 } // namespace HudWeaponLabel
 
+struct SHudWeaponEvents final
+{
+	bool IsAmmoLow = false;
+	bool IsAmmoEmpty = false;
+	bool IsMisfire = false;
+	bool IsFireModeChanged = false;
+	xr_string FireModeText;
+};
+
 class CUIHudWeaponExtras final
 {
 public:
@@ -74,6 +83,7 @@ public:
 	void Hide();
 	void TriggerPunch();
 	bool HasFireModeStrip() const { return FireModeStrip.Root != nullptr; }
+	const SHudWeaponEvents& GetEvents() const { return Events; }
 
 private:
 	enum class EChamberView : u8
@@ -128,6 +138,7 @@ private:
 		int LastDisplay = 0;
 		bool WasGrenadeMode = false;
 		bool WasLow = false;
+		bool WasEmpty = false;
 		float PunchStart = -1.f;
 		float RollStart = -1.f;
 		int RollFrom = 0;
@@ -225,6 +236,8 @@ private:
 
 	SFxStatic Misfire;
 	float MisfireBlinkHz = 2.f;
+	bool WasMisfire = false;
+	SHudWeaponEvents Events;
 	CUIProgressShape* ReloadProgress = nullptr;
 	bool IsReloadProgressAlways = false;
 	SFxStatic AmmoPickup;
