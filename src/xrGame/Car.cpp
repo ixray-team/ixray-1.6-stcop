@@ -152,6 +152,13 @@ namespace
 	}
 }
 
+ALife::_OBJECT_ID CCar::s_PendingUserDataReload = ALife::INVALID_OBJECT_ID;
+
+void CCar::RequestUserDataReload(ALife::_OBJECT_ID objectId)
+{
+	s_PendingUserDataReload = objectId;
+}
+
 CCar::CCar()
 {
 	bone_map = BONE_P_MAP();
@@ -887,6 +894,15 @@ bool	CCar::net_Spawn				(CSE_Abstract* DC)
 	CSE_Abstract					*e = (CSE_Abstract*)(DC);
 	CSE_ALifeCar					*co=smart_cast<CSE_ALifeCar*>(e);
 	bool							R = inherited::net_Spawn(DC);
+
+	if (co != nullptr && co->ID == s_PendingUserDataReload)
+	{
+		s_PendingUserDataReload = ALife::INVALID_OBJECT_ID;
+		if (IKinematics* pUserDataKinematics = smart_cast<IKinematics*>(Visual()))
+		{
+			pUserDataKinematics->ReloadUserData();
+		}
+	}
 
 	PKinematics(Visual())->CalculateBones_Invalidate();
 	PKinematics(Visual())->CalculateBones(TRUE);

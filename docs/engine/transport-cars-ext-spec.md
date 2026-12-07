@@ -50,7 +50,7 @@
 | `src/xrGame/UIMainIngameWnd.*`, `UIGameCustom.cpp`, `UIActorMenu.cpp` | Адаптировать | HUD, окно багажника, иконка/имя машины |
 | `src/xrGame/HUDManager.*` | Адаптировать при необходимости | Скрытие HUD, звуковые/light-эффекты в xrGame |
 | `src/xrGame/Inventory.cpp` | Проверить/адаптировать | Инвентарь машины, `trunk_capacity` |
-| `src/xrGame/console_commands.cpp` | Опционально | Отладочные `rs_car_spring`/`rs_car_damping` |
+| `src/xrGame/console_commands.cpp` | Опционально | Отладочные `rs_car_*`, включая пересоздание машины `rs_car_reload` |
 | `src/xrGame/CMakeLists.txt` | Проверить | Новые `car_memory.*`, удалённый `CarDoors.h` |
 | `src/xrServerEntities/...` | Расширить MP-состояние | `CSE_ALifeCar`: `Seat`, `Owner`, `health`, `fuel`, `door_states`, `wheel_states` в формате B |
 | `gamedata/configs/misc/vehicles.ltx` | Оставить/минимально править | Три item-секции |
@@ -242,6 +242,10 @@ MP-слой работает как **owner-authoritative + server validation**:
 - Порог толкания `ram_min_speed` задаётся в м/с и не связан с `ram_damage_min_speed`; при низкой скорости машина может толкать мутанта, даже если урон отключён. Не следует ставить его в `0`: при `car_pushes == true` к нормальной скорости сразу добавляется `ram_separation_bias`, поэтому машина на почти нулевой скорости получит резкий нормальный толчок. Рабочее значение — `0.1` м/с.
 - Новый слой работает на ODE (`CPHSimpleCharacter`); `CB3Character` не реализует `SetExternalPush()`, поэтому на Box3D поведение отличается. `CarRamCallback()` по-прежнему только на основном shell, не на scraper.
 - Полная таблица параметров, поведение по типам целей и известные риски: `docs/engine/transport-cars-collision.md`.
+
+### 2.11. Отладочная перезагрузка транспорта
+
+`rs_car_reload` (single player, Debug/RelWithDebInfo) пересоздаёт машину под прицелом, чтобы применить правки `vehicles.ltx` и модельного ltx без перезапуска уровня. Команда перечитывает `system.ltx`/`vehicles.ltx`, снимает актуальное состояние через `net_Update`/`ClientSave`/`ClientReceive`, спавнит новую серверную машину с той же секцией и позицией, копирует здоровье, топливо, двигатель, свет, передачу, место, владельца, двери, колёса, кости, флаги PH и очередь взрыва, переспавнивает детей (кроме `CExplosiveRocket`), затем уничтожает старую. Сюжетные машины (`m_story_id` или `m_script_story_ID`) не пересоздаются: дубликат story id недопустим. Новая машина получает `ReloadUserData()` при появлении онлайн по своему id; `visual_name`/`startup_animation` не копируются, чтобы правка `visual` применялась. При ошибке спавна старая машина остаётся целой.
 
 ## 3. Ограничения и краевые случаи
 

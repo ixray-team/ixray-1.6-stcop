@@ -22,6 +22,8 @@
 #include "Actor.h"
 #include "Actor_Flags.h"
 #include "Car.h"
+#include "game_sv_single.h"
+#include "ExplosiveRocket.h"
 #include "AnomalyZone.h"
 #include "../xrScripts/script_engine.h"
 #include "../xrScripts/script_engine_space.h"
@@ -1194,6 +1196,138 @@ struct CCC_ReloadSystemLtx : public IConsole_Command
 			}
 		}
 		Msg("system.ltx was reloaded. Updated %u weapon(s).", ReloadedWeapons);
+	}
+};
+
+class CCC_ReloadCar : public IConsole_Command
+{
+public:
+	CCC_ReloadCar(const char* N) : IConsole_Command(N)
+	{
+		bEmptyArgsHandled = true;
+	}
+
+	virtual void Execute(const char* args) override
+	{
+		if (!g_pGameLevel || Level().Server == nullptr || Level().Server->game == nullptr)
+		{
+			return;
+		}
+
+		if (!IsGameTypeSingle() || !Level().CurrentControlEntity() || Actor() == nullptr)
+		{
+			return;
+		}
+
+		game_sv_Single* Game = smart_cast<game_sv_Single*>(Level().Server->game);
+		if (Game == nullptr)
+		{
+			return;
+		}
+
+		collide::rq_result Pick;
+		if (!Level().ObjectSpace.RayPick(Device.vCameraPosition, Device.vCameraDirection, 1000.f, collide::rqtBoth, Pick, Level().CurrentControlEntity()))
+		{
+			Msg("! rs_car_reload: nothing under the crosshair");
+			return;
+		}
+
+		CCar* Car = nullptr;
+		if (!Pick.IsStatic())
+		{
+			Car = smart_cast<CCar*>(const_cast<CObject*>(Pick.GetDynamic()));
+		}
+		if (Car == nullptr)
+		{
+			Msg("! rs_car_reload: aim at a car");
+			return;
+		}
+
+		CSE_ALifeCar* OldCar = smart_cast<CSE_ALifeCar*>(Game->get_entity_from_eid(Car->ID()));
+		if (OldCar == nullptr)
+		{
+			return;
+		}
+
+		if (OldCar->m_story_id != INVALID_STORY_ID || OldCar->m_script_story_ID.size() != 0)
+		{
+			Msg("! rs_car_reload: story vehicles cannot be reloaded");
+			return;
+		}
+
+		CCC_ReloadSystemLtx("").Execute("");
+		Level().net_Update();
+		Level().ClientSave();
+		Level().ClientReceive();
+
+		// ClientReceive may have replaced the entity, so fetch it again before
+		// taking the snapshot that the new server object will inherit.
+		OldCar = smart_cast<CSE_ALifeCar*>(Game->get_entity_from_eid(Car->ID()));
+		if (OldCar == nullptr)
+		{
+			return;
+		}
+
+		xr_vector<CSE_ALifeCar::SDoorState> DoorStates = OldCar->door_states;
+		xr_vector<CSE_ALifeCar::SWheelState> WheelStates = OldCar->wheel_states;
+		xr_vector<SPHNetState> StateVector = OldCar->StateVec;
+		xr_vector<ALife::_OBJECT_ID> Children = OldCar->children;
+		SPHBonesData SavedBones = OldCar->saved_bones;
+		Flags8 PhysicsFlags = OldCar->_flags;
+
+		CSE_Abstract* NewEntity = Game->alife().spawn_item(OldCar->s_name.c_str(), OldCar->o_Position, OldCar->m_tNodeID, OldCar->m_tGraphID, ALife::INVALID_OBJECT_ID);
+		CSE_ALifeCar* NewCar = smart_cast<CSE_ALifeCar*>(NewEntity);
+		if (NewCar == nullptr)
+		{
+			Msg("! rs_car_reload: failed to spawn a new vehicle");
+			return;
+		}
+
+		NewCar->o_Angle = OldCar->o_Angle;
+		NewCar->door_states = DoorStates;
+		NewCar->wheel_states = WheelStates;
+		NewCar->health = OldCar->health;
+		NewCar->fuel = OldCar->fuel;
+		NewCar->Engine = OldCar->Engine;
+		NewCar->Light = OldCar->Light;
+		NewCar->Exploded = OldCar->Exploded;
+		NewCar->ExplosionPending = OldCar->ExplosionPending;
+		NewCar->ExplosionTime = OldCar->ExplosionTime;
+		NewCar->Owner = OldCar->Owner;
+		NewCar->Transmission = OldCar->Transmission;
+		NewCar->Seat = OldCar->Seat;
+		NewCar->StateVec = StateVector;
+
+		NewCar->saved_bones = SavedBones;
+		NewCar->_flags = PhysicsFlags;
+		NewCar->_flags.set(CSE_PHSkeleton::flSpawnCopy, false);
+		NewCar->source_id = ALife::INVALID_OBJECT_ID;
+
+		for (ALife::_OBJECT_ID ChildId : Children)
+		{
+			CObject* Child = Level().Objects.net_Find(ChildId);
+			if (Child == nullptr || smart_cast<CExplosiveRocket*>(Child) != nullptr)
+			{
+				continue;
+			}
+
+			Game->alife().spawn_item(Child->cNameSect_str(), OldCar->o_Position, OldCar->m_tNodeID, OldCar->m_tGraphID, NewCar->ID);
+		}
+
+		CCar::RequestUserDataReload(NewCar->ID);
+
+		const ALife::_OBJECT_ID OldId = Car->ID();
+		const ALife::_OBJECT_ID NewId = NewCar->ID;
+		const shared_str Section = NewCar->s_name;
+
+		if (Car->m_pPhysicsShell)
+		{
+			Car->m_pPhysicsShell->Disable();
+			Car->m_pPhysicsShell->DisableCollision();
+		}
+		Car->DestroyObject();
+
+		Msg("* rs_car_reload: %s respawned (%u -> %u)", Section.c_str(), OldId, NewId);
 	}
 };
 
@@ -3529,6 +3663,7 @@ void CCC_RegisterCommands()
 
 	CMD1(CCC_CarRepair, "rs_car_repair");
 	CMD1(CCC_CarRefuel, "rs_car_refuel");
+	CMD1(CCC_ReloadCar, "rs_car_reload");
 #endif
 
 	extern float bullet_manager_time_factor;
