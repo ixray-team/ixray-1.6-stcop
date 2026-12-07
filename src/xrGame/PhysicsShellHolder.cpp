@@ -205,12 +205,28 @@ void CPhysicsShellHolder::correct_spawn_pos()
 			return;
 	}
 
+	// A model made without collision geometry (all bones sfNoPhysics or without a shape) has
+	// fixed elements that do not collide: there is nothing to correct
+	bool has_geoms = false;
+	for (u16 i = 0, n = PPhysicsShell()->get_ElementsNumber(); i < n && !has_geoms; ++i)
+	{
+		has_geoms = PPhysicsShell()->get_ElementByStoreOrder(i)->has_geoms();
+	}
+	if (!has_geoms)
+	{
+		return;
+	}
+
 	Fvector								size;
 	Fvector								c;
 	get_box								(PPhysicsShell(), XFORM(), size, c);
 
-	R_ASSERT2( _valid( c ), make_string<const char*>( "object: %s model: %s ", cName().c_str(), cNameVisual().c_str() ) );
-	R_ASSERT2( _valid( size ), make_string<const char*>( "object: %s model: %s ", cName().c_str(), cNameVisual().c_str() ) );
+	// Any other model without a valid box has nothing to correct by either
+	if (!_valid(c) || !_valid(size))
+	{
+		Msg("! correct_spawn_pos: object [%s] model [%s] has no valid shape box, spawn position is not corrected", cName().c_str(), cNameVisual().c_str());
+		return;
+	}
 	R_ASSERT2( _valid( XFORM() ), make_string<const char*>( "object: %s model: %s ", cName().c_str(), cNameVisual().c_str() ) );
 	PPhysicsShell()->DisableCollision	();
 
