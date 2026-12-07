@@ -1016,24 +1016,55 @@ void CUIMainIngameWnd::RenderQuickInfos()
 		return;
 	}
 
-	static CGameObject *pObject = nullptr;
 	const char* actor_action	= pActor->GetDefaultActionForObject();
-	UIStaticQuickHelp->Show(nullptr!=actor_action);
+	CGameObject* object		= pActor->ObjectWeLookingAt();
+	const bool hint_shown	= actor_action != nullptr;
 
-	if (nullptr != actor_action)
+	UIStaticQuickHelp->Show(hint_shown);
+
+	// The HUD and this widget survive level loads, so the state of the last
+	// hint has to survive with them. last_action keeps the source string, not
+	// the translated text, to detect a real hint change.
+	static CGameObject*	pObject	= nullptr;
+	static shared_str		last_action;
+	static bool				has_last_action = false;
+
+	if (!hint_shown)
 	{
-		if (_stricmp(actor_action,UIStaticQuickHelp->GetText()))
+		pObject		= nullptr;
+		return;
+	}
+
+	const bool action_changed	= !has_last_action || xr_strcmp(last_action.c_str(), actor_action) != 0;
+	const bool object_changed	= pObject != object;
+
+	// The quick help uses a non-cyclic fade-in (ui_btn_hint). A hidden widget
+	// stops updating, so a fade interrupted by a hide or a level load leaves
+	// the text at whatever alpha it had at that moment. Replay the animation
+	// for a new hint instead of inheriting that alpha. Inside the car the
+	// object the actor is looking at stays null, so the object-change reset
+	// never fires there and this is the only path that recovers the cabin door
+	// and seat hints.
+	if (action_changed || object_changed)
+	{
+		UIStaticQuickHelp->SetTextST(actor_action);
+		UIStaticQuickHelp->ResetColorAnimation();
+		last_action		= actor_action;
+		has_last_action	= true;
+	}
+	else if (!UIStaticQuickHelp->IsColorAnimationPresent())
+	{
+		// The fade expired without finishing because the HUD did not update to
+		// its last frame (a level load or a dialog stopped the updates). Finish
+		// it so the text does not stay permanently dim or fully transparent.
+		const u32 color = UIStaticQuickHelp->GetTextColor();
+		if (color_get_A(color) < 255)
 		{
-			UIStaticQuickHelp->SetTextST(actor_action);
+			UIStaticQuickHelp->SetTextColor(subst_alpha(color, 255));
 		}
 	}
 
-	if (pObject != pActor->ObjectWeLookingAt())
-	{
-		UIStaticQuickHelp->SetTextST(actor_action ? actor_action : " ");
-		UIStaticQuickHelp->ResetColorAnimation();
-		pObject	= pActor->ObjectWeLookingAt();
-	}
+	pObject		= object;
 }
 
 void CUIMainIngameWnd::ShowQuickSlotsPanel()
