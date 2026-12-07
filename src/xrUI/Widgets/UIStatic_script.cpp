@@ -61,6 +61,13 @@ void CUIStatic::script_register(lua_State *L)
 		.def("GetTextureRect",		&CUIStatic::GetTextureRect_script)
 
         .def("SetOriginalRect",		&CUIStatic::SetTextureRect_script)
+        // SoC: SetOriginalRect(x, y, width, height); scripts of SoC mods call it with four numbers
+        .def("SetOriginalRect",		+[](CUIStatic* self, float x, float y, float width, float height)
+        {
+            Frect rect;
+            rect.set(x, y, x + width, y + height);
+            self->SetTextureRect_script(&rect);
+        })
         .def("GetOriginalRect",		&CUIStatic::GetTextureRect_script)
 
 		.def("SetStretchTexture",	&CUIStatic::SetStretchTexture)
