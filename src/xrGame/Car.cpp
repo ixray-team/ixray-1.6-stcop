@@ -2981,9 +2981,8 @@ void CCar::DrawCarInfo()
 	Font->OutNext("fwp=%d bkp=%d brp=%d b_breaks=%d", int(fwp), int(bkp), int(brp), int(b_breaks));
 
 	// Sounds the car is playing right now, in the same column as the rest of
-	// the car info. Wheel and tire loops are skipped on purpose. The values are
-	// read back from the mixer, so the volume is the one actually applied (the
-	// mixer limits it to 0..1).
+	// the car info. The values are read back from the mixer, so the volume is
+	// the one actually applied (the mixer limits it to 0..1).
 	Font->SetColor(color_rgba(0, 255, 255, 255));
 	const auto DumpPlayingSound = [Font](LPCSTR Name, ref_sound& Sound)
 	{
@@ -3030,6 +3029,25 @@ void CCar::DrawCarInfo()
 		DumpPlayingSound("snd_door_close", DoorPair.second.snd_door_close);
 		DumpPlayingSound("snd_door_open", DoorPair.second.snd_door_open);
 	}
+
+	// Tire loops are cloned per wheel, so list the ones that are actually
+	// playing and name them by wheel bone to tell them apart.
+	if (IKinematics* SoundWheelKinematics = PKinematics(Visual()))
+	{
+		for (auto& WheelEntry : m_wheels_map)
+		{
+			SWheel& SoundWheel = WheelEntry.second;
+			LPCSTR BoneName = SoundWheelKinematics->LL_BoneName_dbg(SoundWheel.bone_id);
+			if (!BoneName)
+				BoneName = "wheel";
+			string64 SoundName;
+			xr_sprintf(SoundName, "%s.tire_drive", BoneName);
+			DumpPlayingSound(SoundName, SoundWheel.tire_drive);
+			xr_sprintf(SoundName, "%s.tire_drive_damaged", BoneName);
+			DumpPlayingSound(SoundName, SoundWheel.tire_drive_damaged);
+		}
+	}
+	DumpPlayingSound("snd_tire_pop", m_tire_sound_pop);
 
 	// Per-wheel telemetry, ported from the LA Cars-Ext DBG panel.
 	IKinematics* WheelKinematics = PKinematics(Visual());
