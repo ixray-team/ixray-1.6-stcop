@@ -14,6 +14,44 @@
 #endif
 #pragma warning(pop)
 
+#ifdef IXR_LINUX
+#include <execinfo.h>
+#include <dlfcn.h>
+#include <cxxabi.h>
+
+namespace
+{
+constexpr int MaxStackFrames = 128;
+
+// One line of a stack trace: module+offset and the demangled symbol+offset, if the module exports one.
+void FormatStackFrame(void* Address, char* Out, size_t OutSize)
+{
+	Dl_info Symbol = {};
+	if (dladdr(Address, &Symbol) == 0 || Symbol.dli_fname == nullptr)
+	{
+		snprintf(Out, OutSize, "%p", Address);
+		return;
+	}
+
+	const char* Module = strrchr(Symbol.dli_fname, '/');
+	Module = Module ? Module + 1 : Symbol.dli_fname;
+	const size_t ModuleOffset = (const char*)Address - (const char*)Symbol.dli_fbase;
+
+	if (Symbol.dli_sname == nullptr)
+	{
+		snprintf(Out, OutSize, "%s+0x%zx", Module, ModuleOffset);
+		return;
+	}
+
+	int Status = -1;
+	char* Demangled = abi::__cxa_demangle(Symbol.dli_sname, nullptr, nullptr, &Status);
+	const size_t SymbolOffset = (const char*)Address - (const char*)Symbol.dli_saddr;
+	snprintf(Out, OutSize, "%s+0x%zx (%s+0x%zx)", Module, ModuleOffset, Status == 0 && Demangled ? Demangled : Symbol.dli_sname, SymbolOffset);
+	free(Demangled);
+}
+} // namespace
+#endif
+
 extern bool shared_str_initialized;
 XRCORE_API xrDebug Debug;
 
@@ -107,6 +145,30 @@ void xrDebug::gather_info(const char* expression, const char* description, const
 			buffer += xr_sprintf(buffer, assertion_size - u32(buffer - buffer_base), "Frame %d: %s - %s:%d%s", ++frame_i, description.c_str(), source_file.c_str(), entry.source_line(), endline);
 
 			Msg("Frame %d: %s - %s:%d\n", frame_i, description.c_str(), source_file.c_str(), entry.source_line());
+		}
+#elif defined(IXR_LINUX)
+		void* Frames[MaxStackFrames];
+		const int FrameCount = backtrace(Frames, MaxStackFrames);
+		int FrameIndex = 0;
+		for (int i = 0; i < FrameCount; ++i)
+		{
+			char Frame[1024];
+			FormatStackFrame(Frames[i], Frame, sizeof(Frame));
+
+			// The error reporting functions themselves.
+			if (strstr(Frame, "(xrDebug::") != nullptr)
+			{
+				continue;
+			}
+
+			Msg("Frame %d: %s", ++FrameIndex, Frame);
+
+			// The message box text keeps the frames that fit.
+			const int BufferLeft = assertion_size - int(buffer - buffer_base);
+			if (BufferLeft > xr_strlen(Frame) + 32)
+			{
+				buffer += xr_sprintf(buffer, BufferLeft, "Frame %d: %s%s", FrameIndex, Frame, endline);
+			}
 		}
 #endif
 
@@ -707,15 +769,11 @@ void invalid_parameter_handler(const wchar_t* expression, const wchar_t* functio
 
 #if defined(IXR_LINUX) && !defined(IXR_ADDRESS_SANITIZER)
 #include <signal.h>
-#include <execinfo.h>
-#include <dlfcn.h>
-#include <cxxabi.h>
 #include <unistd.h>
 
 namespace
 {
 constexpr int CrashSignals[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT};
-constexpr int MaxCrashFrames = 128;
 std::atomic_flag CrashHandlerEntered = ATOMIC_FLAG_INIT;
 
 const char* CrashSignalName(int Signal)
@@ -774,8 +832,8 @@ void CrashSignalHandler(int Signal, siginfo_t* Info, void*)
 		return;
 	}
 
-	void* Frames[MaxCrashFrames];
-	const int FrameCount = backtrace(Frames, MaxCrashFrames);
+	void* Frames[MaxStackFrames];
+	const int FrameCount = backtrace(Frames, MaxStackFrames);
 
 	// stderr first: it works even when the log is broken.
 	char Header[160];
@@ -793,28 +851,9 @@ void CrashSignalHandler(int Signal, siginfo_t* Info, void*)
 	// Frame 0 is this handler.
 	for (int i = 1; i < FrameCount; ++i)
 	{
-		Dl_info Symbol = {};
-		if (dladdr(Frames[i], &Symbol) == 0 || Symbol.dli_fname == nullptr)
-		{
-			Msg("%2d: %p", i, Frames[i]);
-			continue;
-		}
-
-		const char* Module = strrchr(Symbol.dli_fname, '/');
-		Module = Module ? Module + 1 : Symbol.dli_fname;
-		const size_t ModuleOffset = (const char*)Frames[i] - (const char*)Symbol.dli_fbase;
-
-		if (Symbol.dli_sname == nullptr)
-		{
-			Msg("%2d: %s+0x%zx", i, Module, ModuleOffset);
-			continue;
-		}
-
-		int Status = -1;
-		char* Demangled = abi::__cxa_demangle(Symbol.dli_sname, nullptr, nullptr, &Status);
-		const size_t SymbolOffset = (const char*)Frames[i] - (const char*)Symbol.dli_saddr;
-		Msg("%2d: %s+0x%zx (%s+0x%zx)", i, Module, ModuleOffset, Status == 0 && Demangled ? Demangled : Symbol.dli_sname, SymbolOffset);
-		free(Demangled);
+		char Frame[1024];
+		FormatStackFrame(Frames[i], Frame, sizeof(Frame));
+		Msg("%2d: %s", i, Frame);
 	}
 
 	Msg("----------------------------------------------\n\n");
