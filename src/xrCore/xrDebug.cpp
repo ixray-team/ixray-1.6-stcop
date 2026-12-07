@@ -694,8 +694,163 @@ void invalid_parameter_handler(const wchar_t* expression, const wchar_t* functio
 }
 #endif
 
+// Linux: a fatal signal writes the stack into the log, as UnhandledFilter does on Windows.
+// AddressSanitizer reports such crashes itself, so its builds keep its handlers.
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define IXR_ADDRESS_SANITIZER
+#endif
+#endif
+#if defined(__SANITIZE_ADDRESS__) && !defined(IXR_ADDRESS_SANITIZER)
+#define IXR_ADDRESS_SANITIZER
+#endif
+
+#if defined(IXR_LINUX) && !defined(IXR_ADDRESS_SANITIZER)
+#include <signal.h>
+#include <execinfo.h>
+#include <dlfcn.h>
+#include <cxxabi.h>
+#include <unistd.h>
+
+namespace
+{
+constexpr int CrashSignals[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT};
+constexpr int MaxCrashFrames = 128;
+std::atomic_flag CrashHandlerEntered = ATOMIC_FLAG_INIT;
+
+const char* CrashSignalName(int Signal)
+{
+	switch (Signal)
+	{
+		case SIGSEGV:
+			return "SIGSEGV (segmentation fault)";
+		case SIGBUS:
+			return "SIGBUS (bus error)";
+		case SIGILL:
+			return "SIGILL (illegal instruction)";
+		case SIGFPE:
+			return "SIGFPE (floating point error)";
+		case SIGABRT:
+			return "SIGABRT (abort)";
+		default:
+			return "unknown signal";
+	}
+}
+
+// The handler runs on its own stack, so a stack overflow is reported too.
+void InstallCrashAltStack()
+{
+	static thread_local bool Installed = false;
+	if (Installed)
+	{
+		return;
+	}
+
+	stack_t AltStack = {};
+	AltStack.ss_size = std::max<size_t>(size_t(SIGSTKSZ), 128 * 1024);
+	AltStack.ss_sp = malloc(AltStack.ss_size); // kept for the life of the thread
+	if (AltStack.ss_sp == nullptr)
+	{
+		return;
+	}
+
+	if (sigaltstack(&AltStack, nullptr) == 0)
+	{
+		Installed = true;
+	}
+	else
+	{
+		free(AltStack.ss_sp);
+	}
+}
+
+void CrashSignalHandler(int Signal, siginfo_t* Info, void*)
+{
+	if (CrashHandlerEntered.test_and_set())
+	{
+		// A fault while reporting the first one: end the process with the default action.
+		signal(Signal, SIG_DFL);
+		raise(Signal);
+		return;
+	}
+
+	void* Frames[MaxCrashFrames];
+	const int FrameCount = backtrace(Frames, MaxCrashFrames);
+
+	// stderr first: it works even when the log is broken.
+	char Header[160];
+	const int HeaderSize = snprintf(Header, sizeof(Header), "Fatal signal %s, address %p\n", CrashSignalName(Signal), Info ? Info->si_addr : nullptr);
+	if (HeaderSize > 0)
+	{
+		[[maybe_unused]] const ssize_t Written = write(STDERR_FILENO, Header, std::min<size_t>(size_t(HeaderSize), sizeof(Header) - 1));
+	}
+	backtrace_symbols_fd(Frames, FrameCount, STDERR_FILENO);
+
+	Msg("\n----------------------------------------------");
+	Msg("! Fatal signal %s, address %p", CrashSignalName(Signal), Info ? Info->si_addr : nullptr);
+	Msg("stack trace:\n");
+
+	// Frame 0 is this handler.
+	for (int i = 1; i < FrameCount; ++i)
+	{
+		Dl_info Symbol = {};
+		if (dladdr(Frames[i], &Symbol) == 0 || Symbol.dli_fname == nullptr)
+		{
+			Msg("%2d: %p", i, Frames[i]);
+			continue;
+		}
+
+		const char* Module = strrchr(Symbol.dli_fname, '/');
+		Module = Module ? Module + 1 : Symbol.dli_fname;
+		const size_t ModuleOffset = (const char*)Frames[i] - (const char*)Symbol.dli_fbase;
+
+		if (Symbol.dli_sname == nullptr)
+		{
+			Msg("%2d: %s+0x%zx", i, Module, ModuleOffset);
+			continue;
+		}
+
+		int Status = -1;
+		char* Demangled = abi::__cxa_demangle(Symbol.dli_sname, nullptr, nullptr, &Status);
+		const size_t SymbolOffset = (const char*)Frames[i] - (const char*)Symbol.dli_saddr;
+		Msg("%2d: %s+0x%zx (%s+0x%zx)", i, Module, ModuleOffset, Status == 0 && Demangled ? Demangled : Symbol.dli_sname, SymbolOffset);
+		free(Demangled);
+	}
+
+	Msg("----------------------------------------------\n\n");
+	xrLogger::FlushLog();
+
+	signal(Signal, SIG_DFL);
+	raise(Signal);
+}
+
+void InstallCrashHandler()
+{
+	// backtrace() loads libgcc_s on its first call: do it now, not inside the handler.
+	void* Frame = nullptr;
+	backtrace(&Frame, 1);
+
+	InstallCrashAltStack();
+
+	struct sigaction Action = {};
+	Action.sa_sigaction = CrashSignalHandler;
+	Action.sa_flags = SA_SIGINFO | SA_ONSTACK;
+	sigemptyset(&Action.sa_mask);
+
+	for (int Signal : CrashSignals)
+	{
+		sigaction(Signal, &Action, nullptr);
+	}
+}
+} // namespace
+#define IXR_LINUX_CRASH_HANDLER
+#endif
+
 void __cdecl debug_on_thread_spawn(void)
 {
+#ifdef IXR_LINUX_CRASH_HANDLER
+	InstallCrashAltStack();
+#endif
 #ifdef IXR_WINDOWS
 	SetUnhandledExceptionFilter(UnhandledFilter);
 
@@ -727,6 +882,9 @@ void xrDebug::_initialize(bool dedicated)
 	*g_bug_report_file = 0;
 #ifdef IXR_WINDOWS
 	previous_filter = ::SetUnhandledExceptionFilter(UnhandledFilter);	// exception handler to all "unhandled" exceptions
+#endif
+#ifdef IXR_LINUX_CRASH_HANDLER
+	InstallCrashHandler();
 #endif
 }
 
