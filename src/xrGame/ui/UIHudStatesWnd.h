@@ -5,6 +5,7 @@
 #include "../../xrServerEntities/inventory_space.h"
 #include "../actor_defs.h"
 #include "UIHudFireModeTable.h"
+#include "UIHudWeaponExtras.h"
 
 class CUIStatic;
 class CUI3dStatic;
@@ -50,10 +51,19 @@ private:
 		Other,
 	};
 
+	enum class EAmmoReserveView : u8
+	{
+		Rounds,
+		Mags,
+	};
+
 	struct SHudAmmoCount
 	{
 		int Clip = 0;
 		int Total = 0;
+		int Chamber = 0;
+		int MagSize = 0;
+		bool IsMags = false;
 		bool ClipInfinity = false;
 		bool TotalInfinity = false;
 	};
@@ -104,6 +114,9 @@ private:
 	EWpnIconHudMode		XmlBadgeMode = EWpnIconHudMode::Legacy;
 	EWpnIconHudMode		m_wpnIconHudMode = EWpnIconHudMode::Legacy;
 	EFireModeView		XmlFireModeView = EFireModeView::Raw;
+	EAmmoReserveView	XmlAmmoReserve = EAmmoReserveView::Rounds;
+	shared_str			MagsSuffix;
+	int					WpnIconXmlIndex = 0;
 
 	bool				m_isZoneTouch = false;
 	const char*			m_onZoneTouch = {};
@@ -120,6 +133,10 @@ private:
 	bool					IsHudGroupCatalogFailed = false;
 
 	CUIHudFireModeTable		FireModeTable;
+	CUIHudWeaponExtras		WeaponExtras;
+	u32						LastScriptFlash = 0;
+	bool					IsScriptHidden = false;
+	xr_vector<CUIWindow*>	ScriptHiddenWindows;
 
 	CUIStackPanel*		UIStackPanelDangers;
 
@@ -134,6 +151,7 @@ private:
 		CUIStatic* Wnd = nullptr;
 		SContextualColorCache Cache;
 		bool IsDynamic = false;
+		bool IsAlwaysVisible = false;
 	};
 
 	// Contextual display (health/stamina + weapon blocks)
@@ -243,7 +261,13 @@ protected:
 			void	ShowGadgetItem			(CInventoryItem& item);
 			void	ShowKnifeItem			(CInventoryItem& item);
 			void	ShowEquippedItem		(CInventoryItem& item, EHudItemKind kind);
-			void	UpdateFireModeWidgets	();
+			void	UpdateFireModeWidgets	(CInventoryItem& item);
+			shared_str ResolveFireModeCode	(CInventoryItem& item) const;
+			bool	IsMagazineReserve		() const;
+			void	UpdateWeaponExtras		(CActor* actor);
+			void	ApplyScriptVisibility	();
+			float	GetWeaponWidgetAlpha	(CUIStatic* wnd) const;
+			void	SetWeaponContextTexture	(CUIStatic* wnd, u32 color);
 			void	UpdateWeaponBadge		(CInventoryItem& item);
 			void	UpdateAdaptiveAmmo		(CInventoryItem& item, EHudItemKind kind);
 			void	UpdateLegacyAmmo		(CInventoryItem& item);
@@ -260,7 +284,7 @@ protected:
 			void	UpdateContextualTriggers	(CActor* actor);
 			void	TickContextualDisplay		();
 			void	SyncDynamicWeaponColorCaches();
-			void	BuildWeaponContextStatics	();
+			void	BuildWeaponContextStatics	(CUIXml& xml);
 			void	CaptureStaticColorCache		(CUIStatic* wnd, SContextualColorCache& cache) const;
 			void	CaptureProgressColorCache	(CUIProgressBar* bar, SContextualColorCache& progress, SContextualColorCache& background) const;
 			void	CaptureContextualBaseColors	();

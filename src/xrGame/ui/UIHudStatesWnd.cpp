@@ -103,11 +103,18 @@ bool HudApplyCatalogGroupIcon(CUIStatic& wnd, const SHudGroupDesc& group)
     {
         wnd.TextureOn();
         wnd.SetTextureColor(color_rgba(255, 255, 255, 255));
-        CUIVectorBinding::ApplyVectorPathToStatic(wnd, xr_string_view(group.IconSvg.c_str()), wnd.GetWidth(), wnd.GetHeight());
+        SVGTintRGBA tint;
+        tint.SetFromColourDword(group.Tint);
+        CUIVectorBinding::ApplyVectorPathToStatic(wnd, xr_string_view(group.IconSvg.c_str()), wnd.GetWidth(), wnd.GetHeight(), tint);
         wnd.SetStretchTexture(true);
         return true;
     }
-    return HudApplyCatalogIconTexture(wnd, group._iconTexture);
+    if (!HudApplyCatalogIconTexture(wnd, group._iconTexture))
+    {
+        return false;
+    }
+    wnd.SetTextureColor(group.Tint);
+    return true;
 }
 
 bool ApplyCaliberCatalogWeaponRow(
@@ -322,6 +329,8 @@ void CUIHudStatesWnd::InitFromXml( CUIXml& xml, const char* path )
     {
         m_use_adaptive_ammo_widget = true;
         xr_strcpy(m_adaptive_total_separator, xml.ReadAttrib("static_ammo_adaptive", 0, "separator", "/"));
+        XmlAmmoReserve = xr_strcmp(xml.ReadAttrib("static_ammo_adaptive", 0, "reserve", "rounds"), "mags") == 0 ? EAmmoReserveView::Mags : EAmmoReserveView::Rounds;
+        MagsSuffix = xml.ReadAttrib("static_ammo_adaptive", 0, "mags_suffix", "");
         CUIWindow* adaptiveContainer = new CUIWindow();
         adaptiveContainer->SetAutoDelete(true);
         CUIXmlInit::InitWindow(xml, "static_ammo_adaptive", 0, adaptiveContainer);
@@ -406,7 +415,19 @@ void CUIHudStatesWnd::InitFromXml( CUIXml& xml, const char* path )
     }
 
     LoadContextualDisplaySettings(xml, path);
-    BuildWeaponContextStatics();
+    BuildWeaponContextStatics(xml);
+
+    SHudWeaponWidgets extrasWidgets;
+    extrasWidgets.Owner = this;
+    extrasWidgets.CounterContainer = m_ui_adaptive_clip ? m_ui_adaptive_clip->GetParent() : nullptr;
+    extrasWidgets.ClipText = m_ui_adaptive_clip;
+    extrasWidgets.Badge = m_ui_weapon_icon;
+    extrasWidgets.BadgeText = m_ui_weapon_icon;
+    extrasWidgets.CaliberText = m_ui_caliber_text;
+    extrasWidgets.BadgeXmlIndex = WpnIconXmlIndex;
+    extrasWidgets.FireModes = &FireModeTable;
+    WeaponExtras.LoadFromXml(xml, extrasWidgets);
+    LastScriptFlash = HudWeaponScript::Get().FlashRequest;
 
     if (m_back)
     {
@@ -481,6 +502,24 @@ void CUIHudStatesWnd::Update()
 
     UpdateContextualTriggers(actor);
 
+    if (IsScriptHidden && HudWeaponScript::Get().Visible)
+    {
+        IsScriptHidden = false;
+        for (CUIWindow* wnd : ScriptHiddenWindows)
+        {
+            wnd->Show(true);
+        }
+        ScriptHiddenWindows.clear();
+    }
+
+    const u32 flashRequest = HudWeaponScript::Get().FlashRequest;
+    if (flashRequest != LastScriptFlash)
+    {
+        LastScriptFlash = flashRequest;
+        TriggerWeaponContext();
+        WeaponExtras.TriggerPunch();
+    }
+
     UpdateHealth( actor );
     UpdateActiveItemInfo( actor );
     UpdateIndicators( actor );
@@ -492,6 +531,8 @@ void CUIHudStatesWnd::Update()
     inherited::Update();
 
     ApplyContextualAlpha();
+    UpdateWeaponExtras(actor);
+    ApplyScriptVisibility();
 }
 
 void CUIHudStatesWnd::UpdateHealth( CActor* actor )
@@ -616,6 +657,7 @@ void CUIHudStatesWnd::InitFireModeFromXml(CUIXml& xml)
 void CUIHudStatesWnd::InitWeaponBadgeFromXml(CUIXml& xml, CUIWindow* parent)
 {
     const int wpnIconXmlIdx = PickStaticWpnIconXmlIndex(xml);
+    WpnIconXmlIndex = wpnIconXmlIdx;
     m_ui_weapon_icon = UIHelper::Create3dStatic(xml, "static_wpn_icon", parent, false, wpnIconXmlIdx);
     if (m_ui_weapon_icon)
     {
@@ -862,6 +904,12 @@ void CUIHudStatesWnd::UpdateCaliberHudForItem(CInventoryItem* item)
         !ApplyCaliberCatalogWeaponRow(badge, m_ui_caliber_text, m_ui_weapon_icon, m_ui_caliber_icon))
     {
         HideCaliberHudWidgets();
+        return;
+    }
+
+    if (badge.Group && m_ui_caliber_icon)
+    {
+        SetWeaponContextTexture(m_ui_caliber_icon, badge.Group->IconSvg.size() ? color_rgba(255, 255, 255, 255) : badge.Group->Tint);
     }
 }
 
@@ -1011,7 +1059,7 @@ void CUIHudStatesWnd::ShowEquippedItem(CInventoryItem& item, EHudItemKind kind)
         m_static_weapon->SetText(ammoName);
     }
 
-    UpdateFireModeWidgets();
+    UpdateFireModeWidgets(item);
     UpdateWeaponBadge(item);
 
     if (m_use_adaptive_ammo_widget && m_ui_adaptive_clip && m_ui_adaptive_total)
@@ -1024,14 +1072,24 @@ void CUIHudStatesWnd::ShowEquippedItem(CInventoryItem& item, EHudItemKind kind)
     UpdateCaliberHudForItem(&item);
 }
 
-void CUIHudStatesWnd::UpdateFireModeWidgets()
+shared_str CUIHudStatesWnd::ResolveFireModeCode(CInventoryItem& item) const
+{
+    CWeaponMagazinedWGrenade* wpnGL = item.cast_weapon_magazined_w_grenade();
+    if (wpnGL && wpnGL->m_bGrenadeMode && FireModeTable.HasGrenadeLauncher())
+    {
+        return HudFireMode::GrenadeLauncherCode;
+    }
+    return m_item_info.fire_mode;
+}
+
+void CUIHudStatesWnd::UpdateFireModeWidgets(CInventoryItem& item)
 {
     if (!m_fire_mode)
     {
         return;
     }
 
-    const shared_str& code = m_item_info.fire_mode;
+    const shared_str code = ResolveFireModeCode(item);
     const EFireModeView view = ResolveFireModeView();
     if (view == EFireModeView::Icon && m_ui_fire_mode_icon)
     {
@@ -1211,8 +1269,14 @@ void CUIHudStatesWnd::ComputeFirearmAmmo(CInventoryItem& item, SHudAmmoCount& ou
             }
         }
 
-        isMagazineReserve = (g_HudWeaponAmmoReserve == 1);
+        isMagazineReserve = IsMagazineReserve();
         magazineSize = wpnM->GetAmmoMagSize();
+        outCount.Chamber = wpnM->GetAmmoChamberElapsed();
+    }
+
+    if (CWeapon* weapon = item.cast_weapon())
+    {
+        outCount.MagSize = weapon->GetAmmoMagSize();
     }
 
     outCount.Clip = std::max(outCount.Clip, 0);
@@ -1221,7 +1285,21 @@ void CUIHudStatesWnd::ComputeFirearmAmmo(CInventoryItem& item, SHudAmmoCount& ou
     if (isMagazineReserve && !outCount.TotalInfinity && magazineSize > 0)
     {
         outCount.Total = (outCount.Total + magazineSize - 1) / magazineSize;
+        outCount.IsMags = true;
     }
+}
+
+bool CUIHudStatesWnd::IsMagazineReserve() const
+{
+    if (g_HudWeaponAmmoReserve == 1)
+    {
+        return false;
+    }
+    if (g_HudWeaponAmmoReserve == 2)
+    {
+        return true;
+    }
+    return XmlAmmoReserve == EAmmoReserveView::Mags;
 }
 
 void CUIHudStatesWnd::SetAdaptiveAmmoText(const SHudAmmoCount& count)
@@ -1257,6 +1335,12 @@ void CUIHudStatesWnd::SetAdaptiveAmmoText(const SHudAmmoCount& count)
     else
     {
         xr_sprintf(totalBuf, "%d", count.Total);
+    }
+
+    if (count.IsMags && MagsSuffix.size())
+    {
+        xr_strcat(totalBuf, " ");
+        xr_strcat(totalBuf, g_pStringTable->translate(MagsSuffix).c_str());
     }
 
     m_ui_adaptive_clip->SetText(clipBuf);
@@ -2314,31 +2398,123 @@ void CUIHudStatesWnd::CaptureContextualBaseColors()
     }
 }
 
-void CUIHudStatesWnd::BuildWeaponContextStatics()
+void CUIHudStatesWnd::BuildWeaponContextStatics(CUIXml& xml)
 {
     WeaponContextStatics.clear();
-    const auto addStatic = [this](CUIStatic* wnd, bool isDynamic)
+    const auto addStatic = [this, &xml](CUIStatic* wnd, bool isDynamic, const char* node, int index = 0)
     {
-        if (wnd)
+        if (!wnd)
         {
-            WeaponContextStatics.push_back({wnd, {}, isDynamic});
+            return;
         }
+        const char* contextual = xml.NavigateToNode(node, index) ? xml.ReadAttrib(node, index, "contextual", nullptr) : nullptr;
+        SContextualStatic entry;
+        entry.Wnd = wnd;
+        entry.IsDynamic = isDynamic;
+        entry.IsAlwaysVisible = contextual && xr_strcmp(contextual, "always") == 0;
+        WeaponContextStatics.push_back(entry);
     };
 
-    addStatic(m_static_weapon, false);
-    addStatic(m_ui_weapon_cur_ammo, true);
-    addStatic(m_ui_weapon_fmj_ammo, true);
-    addStatic(m_ui_weapon_ap_ammo, true);
-    addStatic(m_ui_weapon_third_ammo, true);
-    addStatic(m_ui_weapon_sign_ammo, true);
-    addStatic(m_ui_adaptive_clip, false);
-    addStatic(m_ui_adaptive_total, false);
-    addStatic(m_ui_grenade, true);
-    addStatic(m_fire_mode, false);
-    addStatic(m_ui_fire_mode_icon, false);
-    addStatic(m_ui_caliber_text, false);
-    addStatic(m_ui_caliber_icon, false);
-    addStatic(m_ui_weapon_icon, false);
+    addStatic(m_static_weapon, false, "static_weapon");
+    addStatic(m_ui_weapon_cur_ammo, true, "static_cur_ammo");
+    addStatic(m_ui_weapon_fmj_ammo, true, "static_fmj_ammo");
+    addStatic(m_ui_weapon_ap_ammo, true, "static_ap_ammo");
+    addStatic(m_ui_weapon_third_ammo, true, "static_third_ammo");
+    addStatic(m_ui_weapon_sign_ammo, true, "static_ammo");
+    addStatic(m_ui_adaptive_clip, false, "static_ammo_adaptive");
+    addStatic(m_ui_adaptive_total, false, "static_ammo_adaptive");
+    addStatic(m_ui_grenade, true, "static_grenade");
+    addStatic(m_fire_mode, false, "static_fire_mode");
+    addStatic(m_ui_fire_mode_icon, false, "static_fire_mode");
+    addStatic(m_ui_caliber_text, false, "static_wpn_icon", WpnIconXmlIndex);
+    addStatic(m_ui_caliber_icon, false, "static_wpn_icon", WpnIconXmlIndex);
+    addStatic(m_ui_weapon_icon, false, "static_wpn_icon", WpnIconXmlIndex);
+}
+
+float CUIHudStatesWnd::GetWeaponWidgetAlpha(CUIStatic* wnd) const
+{
+    if (!IsContextualDisplayEnabled())
+    {
+        return 1.f;
+    }
+    for (const SContextualStatic& entry : WeaponContextStatics)
+    {
+        if (entry.Wnd == wnd)
+        {
+            return entry.IsAlwaysVisible ? 1.f : m_weapon_block_alpha;
+        }
+    }
+    return m_weapon_block_alpha;
+}
+
+void CUIHudStatesWnd::SetWeaponContextTexture(CUIStatic* wnd, u32 color)
+{
+    for (SContextualStatic& entry : WeaponContextStatics)
+    {
+        if (entry.Wnd == wnd)
+        {
+            entry.Cache.texture = color;
+            return;
+        }
+    }
+}
+
+void CUIHudStatesWnd::UpdateWeaponExtras(CActor* actor)
+{
+    SHudWeaponFrame frame;
+    frame.Actor = actor;
+
+    PIItem item = actor->inventory().ActiveItem();
+    if (item && ClassifyHudItem(item) == EHudItemKind::Firearm)
+    {
+        SHudAmmoCount count;
+        ComputeFirearmAmmo(*item, count);
+        CWeaponMagazinedWGrenade* wpnGL = item->cast_weapon_magazined_w_grenade();
+
+        frame.Item = item;
+        frame.ItemId = item->object_id();
+        frame.Weapon = item->cast_weapon();
+        frame.Magazined = item->cast_weapon_magazined();
+        frame.IsFirearm = frame.Weapon != nullptr;
+        frame.IsGrenadeMode = wpnGL && wpnGL->m_bGrenadeMode;
+        frame.ClipInfinity = count.ClipInfinity;
+        frame.Clip = count.Clip;
+        frame.Chamber = count.Chamber;
+        frame.MagSize = count.MagSize;
+        frame.FireMode = ResolveFireModeCode(*item);
+    }
+
+    frame.BlockAlpha = IsContextualDisplayEnabled() ? m_weapon_block_alpha : 1.f;
+    frame.CounterAlpha = GetWeaponWidgetAlpha(m_ui_adaptive_clip);
+    frame.BadgeAlpha = GetWeaponWidgetAlpha(m_ui_weapon_icon);
+    WeaponExtras.Update(frame);
+}
+
+void CUIHudStatesWnd::ApplyScriptVisibility()
+{
+    if (HudWeaponScript::Get().Visible)
+    {
+        return;
+    }
+
+    if (!IsScriptHidden)
+    {
+        IsScriptHidden = true;
+        ScriptHiddenWindows.clear();
+        for (const SContextualStatic& entry : WeaponContextStatics)
+        {
+            if (entry.Wnd->IsShown())
+            {
+                ScriptHiddenWindows.push_back(entry.Wnd);
+            }
+        }
+    }
+
+    for (const SContextualStatic& entry : WeaponContextStatics)
+    {
+        entry.Wnd->Show(false);
+    }
+    WeaponExtras.Hide();
 }
 
 void CUIHudStatesWnd::SyncDynamicWeaponColorCaches()
@@ -2518,6 +2694,6 @@ void CUIHudStatesWnd::ApplyContextualAlpha()
 
     for (const SContextualStatic& entry : WeaponContextStatics)
     {
-        ApplyStaticFromColorCache(entry.Wnd, entry.Cache, m_weapon_block_alpha);
+        ApplyStaticFromColorCache(entry.Wnd, entry.Cache, entry.IsAlwaysVisible ? 1.f : m_weapon_block_alpha);
     }
 }

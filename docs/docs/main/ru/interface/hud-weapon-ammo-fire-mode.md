@@ -86,7 +86,59 @@ hud_label      = ui_hud_caliber_9x18
 - **Бесконечные патроны**: `∞`.
 - **Нож, бинокль, болт, детектор**: счётчик скрыт.
 
-Команда `hud_wpn_ammo_reserve mags` показывает запас в магазинах вместо патронов: при 87 патронах и магазине на 30 будет `/ 3`.
+Запас можно показывать в магазинах вместо патронов: при 87 патронах и магазине на 30 будет `/ 3`. Это задаёт атрибут `reserve="mags"` или команда `hud_wpn_ammo_reserve mags`.
+
+#### Дополнительные атрибуты
+
+Все атрибуты необязательны. Без них счётчик работает как раньше.
+
+| Атрибут | Значение |
+| --- | --- |
+| `chamber` | Патрон в патроннике: `sum` (по умолчанию, `31`), `separate` (`30+1`), `dot` (`30` и точка `chamber_dot`) |
+| `low` | Доля магазина, ниже которой патронов «мало», например `0.25` |
+| `empty` | Сколько патронов считается «пусто», обычно `0` |
+| `blink` | Частота мигания в герцах, когда патронов мало или нет |
+| `empty_text` | Строка вместо цифры при пустом магазине, например `st_hud_reload` |
+| `reserve` | `rounds` (по умолчанию) или `mags` |
+| `mags_suffix` | Строка после запаса в магазинах, например `st_hud_mags` → `/ 3 маг.` |
+
+#### Дочерние узлы
+
+| Узел | Значение |
+| --- | --- |
+| `<anim on_shot="punch" on_reload="roll"/>` | `punch` — толчок цифры при выстреле, `roll` — плавный пересчёт при перезарядке и при переключении на подствольник |
+| `<low_color>`, `<empty_color>` | Цвет цифры, когда патронов мало или нет |
+| `<chamber_dot>` | Значок патрона в патроннике для `chamber="dot"` |
+| `<ammo_pips>` | Ряд значков патронов вместо цифры для малых магазинов |
+
+Атрибуты `anim`: `punch_time` (с), `punch_x`, `punch_y` (сдвиг в пикселях), `roll_time` (с). Дочерний `<punch_color>` задаёт цвет вспышки.
+
+Атрибуты `ammo_pips`: `max` (самый большой магазин, для которого показывать значки, по умолчанию 10), `texture`, `pip_width`, `pip_height`, `spacing`, `vertical="1"`, `replace_text="0"` (не скрывать цифру). Цвета — дочерние `<active_color>` и `<spent_color>`.
+
+```xml
+<static_ammo_adaptive x="910" y="698" width="72" height="36" low="0.25" empty="0" blink="3" chamber="separate">
+  <clip_text …/>
+  <total_text …/>
+  <anim on_shot="punch" on_reload="roll" punch_y="-2"/>
+  <low_color color="hd_warning"/>
+  <empty_color color="hd_negative"/>
+  <ammo_pips x="0" y="30" width="72" height="6" max="8" pip_width="6" texture="ui_hud_pip">
+    <spent_color r="255" g="255" b="255" a="60"/>
+  </ammo_pips>
+</static_ammo_adaptive>
+```
+
+### Запас по типам патронов
+
+Узел `static_ammo_types` выводит все типы патронов оружия с количеством, например `ПС 120  БП 40`. Текущий тип подсвечен.
+
+| Атрибут / дочерний узел | Значение |
+| --- | --- |
+| `separator` | Разделитель между типами, по умолчанию два пробела |
+| `min_types` | Показывать, только если типов не меньше этого числа, по умолчанию 2 |
+| `<active_color>`, `<inactive_color>` | Цвет текущего и остальных типов |
+
+Подпись берётся из `hud_label` патрона, без него — из `inv_name_short`.
 
 ### Старый счётчик
 
@@ -125,6 +177,18 @@ hud_label      = ui_hud_caliber_9x18
 
 Размер иконки в режиме `icon` масштабируется параметром `WeaponIconScale` в `engine_external.ltx`.
 
+### Дополнительные узлы плашки
+
+| Узел | Что показывает |
+| --- | --- |
+| `next_ammo` | Следующий тип патронов, который есть в рюкзаке: `> БП`. Префикс — атрибут `prefix` |
+| `no_ammo_color` | Цвет подписи, когда у игрока нет ни одного подходящего патрона |
+| `no_ammo` | Отдельная надпись для того же случая |
+| `condition_bar` | Полоска состояния оружия (прогресс-бар, `min="0" max="1"`) |
+| `broken_icon` | Значок, когда у оружия появляется шанс осечки |
+
+Координаты дочерних узлов считаются от плашки.
+
 ## Классы патронов
 
 Класс задаёт, как выглядит группа патронов: обычные, бронебойные, экспансивные и так далее. Один класс используется и на HUD, и для метки в инвентаре.
@@ -151,6 +215,7 @@ ap        = hud_ammo_class_ap
 | `mark_anchor` | Угол: `top_left`, `top_right`, `bottom_left`, `bottom_right` |
 | `mark_offset` | Смещение метки |
 | `mark_clr` | Цвет метки |
+| `tint` | Цвет иконки на HUD: `r,g,b` или `r,g,b,a` |
 
 ### Секция патрона
 
@@ -214,15 +279,111 @@ burst_n = ui_inGame2_icon_fmode_3burst, ui_fire_mode_burst_3
 
 Если в XML нет алиасов и в игре нет секции `[hud_fire_modes]`, используются встроенные значения: иконки `icon_fmode_*` и подписи `ui_fire_mode_*`.
 
+### Подствольник
+
+Ключ `grenade_launcher` в `[hud_fire_modes]` включает отдельный режим для подствольника: в режиме ГП индикатор показывает его иконку или подпись. Без ключа поведение прежнее.
+
+```ini
+grenade_launcher = , ui_fire_mode_gl
+```
+
+### Подсказка при переключении
+
+Дочерний узел `<hint>` внутри `static_fire_mode` на короткое время показывает название нового режима. Координаты считаются от `hud_states`.
+
+| Атрибут | Значение |
+| --- | --- |
+| `duration` | Время показа в секундах, по умолчанию `0.6` |
+| `view` | `label` (по умолчанию) или `raw` |
+
+### Полоса режимов
+
+Узел `fire_mode_strip` показывает все режимы оружия в ряд, текущий подсвечен.
+
+| Атрибут / дочерний узел | Значение |
+| --- | --- |
+| `view` | `icon` (по умолчанию), `label`, `raw` |
+| `item_width`, `item_height`, `spacing` | Размер ячейки и отступ |
+| `vertical` | `1` — столбиком |
+| `hide_single` | `1` (по умолчанию) — скрывать, если режим один |
+| `<text>` | Шрифт подписей |
+| `<active_color>`, `<inactive_color>` | Цвет текущего и остальных режимов |
+
+## События
+
+| Узел | Когда показывается |
+| --- | --- |
+| `static_misfire` | Осечка. Атрибут `blink` — частота мигания. В строке можно указать клавишу: `$$ACTION_WPN_RELOAD$$` |
+| `reload_progress` | Перезарядка. Узел как у `progress` (`CUIProgressShape`) |
+| `static_ammo_pickup` | Игрок смотрит на подходящие патроны. Атрибуты `format` (`+%d`) и `show_name="1"` |
+
+```xml
+<static_misfire x="890" y="682" width="125" height="16" blink="2">
+  <text font="hd_text_16" align="c" color="hd_negative">st_hud_misfire</text>
+</static_misfire>
+```
+
+## Контекстный показ
+
+Когда включён контекстный показ (`hud_contextual_status 1`), блок оружия появляется только при действии. Атрибут `contextual="always"` у отдельного узла оставляет его видимым всегда. Работает для `static_ammo_adaptive`, `static_wpn_icon`, `static_fire_mode`, `static_ammo_types`, `fire_mode_strip` и других узлов блока.
+
+Узлы событий (`static_misfire`, `reload_progress`, `static_ammo_pickup`, `hint`) по умолчанию видны всегда. `contextual="auto"` подчиняет их общему правилу.
+
+## Lua API
+
+Модуль `hud_weapon`:
+
+| Функция | Действие |
+| --- | --- |
+| `hud_weapon.set_visible(bool)` | Скрыть или показать весь блок оружия |
+| `hud_weapon.is_visible()` | Текущее состояние |
+| `hud_weapon.flash()` | Показать блок при контекстном показе и толкнуть счётчик |
+| `hud_weapon.set_badge_override(string)` | Заменить подпись плашки (id строки или текст) |
+| `hud_weapon.clear_badge_override()` | Вернуть обычную подпись |
+| `hud_weapon.set_callback(event, "script.func")` | Подписаться на событие |
+| `hud_weapon.clear_callback(event)` | Отписаться |
+
+События:
+
+| Событие | Аргументы |
+| --- | --- |
+| `ammo_low` (`on_hud_ammo_low`) | `(id оружия, патронов в магазине)`, когда патронов стало мало или нет. Нужен атрибут `low` или `empty` |
+| `fire_mode_changed` (`on_hud_fire_mode_changed`) | `(id оружия, код режима)`: `1`, `2`, `3`, `A`, `GL` |
+
+```lua
+function on_game_start()
+	hud_weapon.set_callback("ammo_low", "my_script.on_ammo_low")
+end
+
+function on_ammo_low(id, clip)
+	printf("hud: мало патронов у [%d]: %d", id, clip)
+end
+```
+
 ## Консольные команды
 
 | Команда | Значения | Описание |
 | --- | --- | --- |
 | `hud_wpn_badge` | `auto`, `icon`, `ammo_text`, `caliber` | Режим плашки. `auto` — как в XML |
 | `hud_wpn_firemode` | `auto`, `raw`, `label`, `icon` | Режим индикатора огня. `auto` — как в XML |
-| `hud_wpn_ammo_reserve` | `rounds`, `mags` | Запас в патронах или в магазинах |
+| `hud_wpn_ammo_reserve` | `auto`, `rounds`, `mags` | Запас в патронах или в магазинах. `auto` — как в XML |
+| `hud_wpn_preset` | имя пресета | Выполняет команды из секции `[hud_wpn_preset_<имя>]` |
+| `hud_reload_layout` | — | Перечитывает `system.ltx` и раскладку HUD без перезапуска уровня |
 
-Команды сохраняются в `user.ltx` и применяются сразу, без перезагрузки уровня.
+Команды `hud_wpn_*` сохраняются в `user.ltx` и применяются сразу, без перезагрузки уровня.
+
+### Пресеты
+
+Пресет — секция LTX со списком консольных команд. Разрешены только команды `hud_*`.
+
+```ini
+[hud_wpn_preset_minimal]
+hud_wpn_badge        = icon
+hud_wpn_firemode     = raw
+hud_wpn_ammo_reserve = mags
+```
+
+`hud_wpn_preset minimal` применяет её. HD HUD добавляет пресеты `minimal`, `classic`, `detailed` и пункт в меню настроек аддона.
 
 ## Совместимость
 
@@ -255,5 +416,8 @@ burst_n = ui_inGame2_icon_fmode_3burst, ui_fire_mode_burst_3
 | Плашка калибра пустая | У патрона нет `hud_ammo_class` / `hud_label` |
 | `! HudAmmoClass: unknown class [x]` | Класса `x` нет в `[hud_ammo_classes]` |
 | `!!!DLTX ERROR Attemped to override section` | Правка для патрона, которого нет в текущей игре |
+| Цифра счётчика не мигает и не меняет цвет | Нет атрибута `low` / `empty` или узлов `low_color` / `empty_color` |
+| Не видно `ammo_pips` | Магазин больше `max`, или включён подствольник |
+| `! hud_wpn_preset: section [...] not found` | Нет секции `[hud_wpn_preset_<имя>]` |
 
 Смежный материал: [общая информация](general-information.md), [обзор UI](ui-advanced-features.md), [SVG-иконки](svg-icons.md), [параметры предметов](item-parameters.md).

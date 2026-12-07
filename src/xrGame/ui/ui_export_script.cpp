@@ -25,6 +25,7 @@
 #include "../xrUI/Widgets/UIArrow.h"
 #include "../xrEngine/xr_input.h"
 #include "../xrUI/Widgets/UIActionRepeaters.h"
+#include "ui/UIHudWeaponExtras.h"
 
 using namespace luabind;
 
@@ -80,6 +81,7 @@ void UIRegistrator::script_register(lua_State *L)
 	CScriptXmlInit::script_register(L);
 	CUIGameCustom::script_register(L);
 	CUIArrow::script_register(L);
+	HudWeaponScript::Register(L);
 
 	module(L)
 	[

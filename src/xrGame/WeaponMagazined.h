@@ -202,7 +202,9 @@ public:
 			void	ChangeFireMode		(u16 cmd);
 			void	SwitchGaussScreen();
 			bool	HasFireModes		() { return m_aFireModes.size() > 1; };
-	virtual	int		GetCurrentFireMode	() { return m_aFireModes[m_iCurFireMode]; };	
+	virtual	int		GetCurrentFireMode	() { return m_aFireModes[m_iCurFireMode]; };
+			const xr_vector<s8>& GetFireModes() const { return m_aFireModes; }
+			u8		GetCurFireModeIndex	() const { return m_iCurFireMode; }
 
 	virtual void	save				(NET_Packet &output_packet);
 	virtual void	load				(IReader &input_packet);

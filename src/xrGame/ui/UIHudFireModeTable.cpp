@@ -16,6 +16,11 @@ namespace HudFireMode
 		}
 
 		const char* Text = Code.c_str();
+		if (xr_strcmp(Text, GrenadeLauncherCode) == 0)
+		{
+			Mode.Kind = EHudFireModeKind::GrenadeLauncher;
+			return Mode;
+		}
 		if (Text[0] == 'A' || Text[0] == 'a')
 		{
 			Mode.Kind = EHudFireModeKind::Auto;
@@ -37,6 +42,16 @@ namespace HudFireMode
 			Mode.Kind = EHudFireModeKind::Auto;
 		}
 		return Mode;
+	}
+
+	void FormatCode(s8 Mode, string16& OutCode)
+	{
+		if (Mode < 0)
+		{
+			xr_strcpy(OutCode, "A");
+			return;
+		}
+		xr_sprintf(OutCode, "%d", int(Mode));
 	}
 
 	void ReadAliases(CUIXml& Xml, XML_NODE* FireModeNode, const char* NodeName, const char* ValueAttrib, bool Overwrite, xr_map<shared_str, shared_str>& OutAliases)
@@ -119,6 +134,16 @@ bool CUIHudFireModeTable::FindLabel(const shared_str& Code, shared_str& OutLabel
 	return FindInSettings(Code, 1, OutLabel);
 }
 
+bool CUIHudFireModeTable::HasGrenadeLauncher() const
+{
+	const shared_str Code = HudFireMode::GrenadeLauncherCode;
+	if (IconAliases.find(Code) != IconAliases.end() || LabelAliases.find(Code) != LabelAliases.end())
+	{
+		return true;
+	}
+	return UseSettings && pSettings->line_exist(HudFireMode::SettingsSection, "grenade_launcher");
+}
+
 bool CUIHudFireModeTable::FindInSettings(const shared_str& Code, int Field, shared_str& OutValue) const
 {
 	if (!UseSettings)
@@ -136,6 +161,9 @@ bool CUIHudFireModeTable::FindInSettings(const shared_str& Code, int Field, shar
 		break;
 	case EHudFireModeKind::Auto:
 		Keys[0] = "auto";
+		break;
+	case EHudFireModeKind::GrenadeLauncher:
+		Keys[0] = "grenade_launcher";
 		break;
 	case EHudFireModeKind::Burst:
 		xr_sprintf(BurstKey, "burst_%d", Mode.BurstSize);
