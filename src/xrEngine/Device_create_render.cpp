@@ -271,6 +271,7 @@ bool CRenderDevice::InitRenderDevice(ERHI_API_LAYER API)
 	ImManager.Subscribe("Dockspace", CImGuiManager::ERenderPriority::eHight, []()
 	{
 		auto& States = Engine.External.EditorStates;
+		const CImGuiManager::ToolMenus& Tool = CImGuiManager::Instance().Tool;
 
 		// The bar is as tall as the tools' icon buttons, or as the tallest strip they put on it the frame before
 		constexpr float BarHeight = 32.0f;
@@ -291,6 +292,12 @@ bool CRenderDevice::InitRenderDevice(ERHI_API_LAYER API)
 		{
 			if (ImGui::BeginMenu("File"))
 			 {
+				if (Tool.File)
+				{
+					Tool.File();
+					ImGui::Separator();
+				}
+
 				if (ImGui::MenuItem("Exit", ""))
 				{
 					g_pEventManager->Event.Defer("KERNEL:disconnect");
@@ -300,7 +307,19 @@ bool CRenderDevice::InitRenderDevice(ERHI_API_LAYER API)
 				ImGui::EndMenu();
 			}
 
+			if (Tool.Edit && ImGui::BeginMenu("Edit"))
+			{
+				Tool.Edit();
+				ImGui::EndMenu();
+			}
+
 			if (ImGui::BeginMenu("View")) {
+				if (Tool.View)
+				{
+					Tool.View();
+					ImGui::Separator();
+				}
+
 				ImGui::MenuItem("Actor InfoPortions", nullptr, &States[static_cast<u8>(EditorUI::ActorInfos)]);
 				ImGui::MenuItem("Scenes Viewer", nullptr, &States[static_cast<u8>(EditorUI::ScenesViewer)]);
 
@@ -339,6 +358,11 @@ bool CRenderDevice::InitRenderDevice(ERHI_API_LAYER API)
 				ImGui::SetItemTooltip("Size of every ImGui window and font; applied when the slider is released (console: imgui_scale)");
 
 				ImGui::EndMenu();
+			}
+
+			if (Tool.Menus)
+			{
+				Tool.Menus();
 			}
 
 			if (ImGui::BeginMenu("Game"))
@@ -455,6 +479,11 @@ bool CRenderDevice::InitRenderDevice(ERHI_API_LAYER API)
 
 
 				ImGui::EndMenu();
+			}
+
+			if (Tool.Bar)
+			{
+				Tool.Bar();
 			}
 
 			ImGui::TextDisabled("%s", CImGuiManager::Instance().IsCapturingInputs() ? "Editor (Alt)" : "Game (Alt)");

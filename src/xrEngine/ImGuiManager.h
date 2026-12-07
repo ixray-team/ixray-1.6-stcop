@@ -43,6 +43,9 @@ private:
 	CTimer PlatformTimer;
 	bool MouseLook = false;
 	ImGuiStyle BaseStyle;
+	ImGuiStyle PlainStyle;
+	bool HasTheme = false;
+	bool IsStyleDirty = false;
 	float AppliedScale = 0.0f;
 	ImVec2 MouseLookDelta = ImVec2(0.0f, 0.0f);
 	u8 MouseLookSkip = 0;
@@ -53,10 +56,25 @@ public:
 	ImGuiCallback PlatformNewFrameCallback = nullptr;
 	ImGuiCallback HiddenCallback = nullptr;
 
+	// What the open main tool adds to the top bar: items of File, Edit and View, its own menus after them, and
+	// what stands on the bar itself
+	struct ToolMenus
+	{
+		ImGuiCallback File = nullptr;
+		ImGuiCallback Edit = nullptr;
+		ImGuiCallback View = nullptr;
+		ImGuiCallback Menus = nullptr;
+		ImGuiCallback Bar = nullptr;
+	};
+
+	ToolMenus Tool;
+
 	// Buttons a tool keeps at the right end of the top bar: drawn between the two calls on every frame it wants them.
 	// The bar grows to the tallest strip; strips wider than the room right of the bar's own items scroll in it
 	bool BeginBarStrip(const char* Id, float Height);
 	void EndBarStrip();
+	// A line between two groups of a strip, right of the last item
+	static void BarSeparator();
 	float TakeBarHeight()
 	{
 		const float Height = BarHeight;
@@ -90,7 +108,14 @@ public:
 	void UpdatePlatform();
 	void RenderPlatform();
 
+	// The style every window takes from the next frame on, unscaled; null gives the engine's own back
+	void SetTheme(const ImGuiStyle* Theme);
+
 	void UpdateCapture();
+	// What Alt switches: whether the tools or the game take the keyboard and the mouse
+	void SetCapture(bool IsCaptured) { CaptureInputs = IsCaptured; }
+	// What Ctrl+Alt switches: the tools' windows; without them the game takes the input and the whole main window
+	void SetPanels(bool IsShown);
 	bool IsCapturingInputs() const;
 	bool IsFocused() const;
 	void SetMouseLook(bool IsEnabled);

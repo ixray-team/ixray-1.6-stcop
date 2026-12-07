@@ -564,6 +564,31 @@ public:
 ENGINE_API bool r2_sun_static = true;
 
 // r_fullscreen off / borderless
+class CCC_ImGuiPanels : public IConsole_Command
+{
+public:
+	CCC_ImGuiPanels(const char* N) : IConsole_Command(N) {}
+
+	virtual void Execute(const char* args) override
+	{
+		CImGuiManager::Instance().SetPanels(EQ(args, "on") || EQ(args, "1") || EQ(args, "true"));
+	}
+
+	virtual void Status(TStatus& S) override
+	{
+		xr_strcpy(S, CImGuiManager::Instance().IsGUIRendering() ? "on" : "off");
+	}
+
+	virtual void Info(TInfo& I) override
+	{
+		xr_strcpy(I, "on/off: the tools' windows, as Ctrl+Alt switches them");
+	}
+
+	virtual void Save(IWriter* F) override
+	{
+	}
+};
+
 class CCC_NatureCheck : public IConsole_Command
 {
 public:
@@ -1210,6 +1235,7 @@ void CCC_Register()
 	VideoSettings::RegisterCommands();
 	CMD4(CCC_Float, "imgui_scale", &psImGuiScale, 0.5f, 3.0f);
 	CMD4(CCC_Integer, "imgui_dock_window", &psImGuiDockWindow, 0, 1);
+	CMD1(CCC_ImGuiPanels, "imgui_panels");
 	CMD1(CCC_NatureCheck, "nature_check");
 	CMD1(CCC_NaturePaint, "nature_paint");
 	CMD1(CCC_NatureWindFlow, "nature_wind_flow");

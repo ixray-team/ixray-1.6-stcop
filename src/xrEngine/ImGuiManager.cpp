@@ -251,7 +251,7 @@ void CImGuiManager::Build()
 #ifdef IXR_WINDOWS
 	// Before the frame, not when the display's scale changes: the font atlas may be in use then
 	const float Scale = psImGuiScale * Device.Window.DisplayScale;
-	if (AppliedScale != Scale)
+	if (AppliedScale != Scale || IsStyleDirty)
 	{
 		BaseStyle = AppliedScale > 0.0f ? BaseStyle : ImGui::GetStyle();
 		ImGuiStyle Scaled = BaseStyle;
@@ -259,6 +259,7 @@ void CImGuiManager::Build()
 		Scaled.FontScaleMain = Scale;
 		ImGui::GetStyle() = Scaled;
 		AppliedScale = Scale;
+		IsStyleDirty = false;
 	}
 	ImGui::NewFrame();
 
@@ -303,6 +304,20 @@ void CImGuiManager::Draw()
 #ifdef IXR_WINDOWS
 	Device.m_pRender->DrawImGui(ImGui::GetDrawData());
 #endif
+}
+
+void CImGuiManager::SetTheme(const ImGuiStyle* Theme)
+{
+	if (!Theme && !HasTheme)
+	{
+		return;
+	}
+
+	ImGuiStyle& Plain = AppliedScale > 0.0f ? BaseStyle : ImGui::GetStyle();
+	PlainStyle = HasTheme ? PlainStyle : Plain;
+	Plain = Theme ? *Theme : PlainStyle;
+	HasTheme = Theme != nullptr;
+	IsStyleDirty = true;
 }
 
 namespace
@@ -380,6 +395,13 @@ void CImGuiManager::EndBarStrip()
 	ImGui::EndMainMenuBar();
 }
 
+void CImGuiManager::BarSeparator()
+{
+	const float Gap = ImGui::GetStyle().ItemSpacing.x;
+	DrawBarLine(ImGui::GetItemRectMax().x + Gap);
+	ImGui::SameLine(0.0f, Gap * 2.0f + 1.0f);
+}
+
 float CImGuiManager::GetBarCover() const
 {
 	const ImGuiViewport* Main = ImGui::GetMainViewport();
@@ -391,39 +413,47 @@ float CImGuiManager::GetBarCover() const
 	return std::max(Main->WorkPos.y - GameViewPos.y, 0.0f) * float(Device.TargetHeight) / GameViewSize.y;
 }
 
+void CImGuiManager::SetPanels(bool IsShown)
+{
+	DrawUIRender = IsShown;
+
+	// The picture goes back to the main window, whichever window had the focus
+	if (!DrawUIRender)
+	{
+		CaptureInputs = false;
+		SDL_RaiseWindow(g_AppInfo.Window);
+	}
+}
+
 void CImGuiManager::UpdateCapture()
 {
 	HasPlatformWindowFocus = SDL_GetKeyboardFocus() != GetGameWindow() && IsFocused();
 
-	static bool keyProcessed = false;
+	// Alt alone, pressed and let go inside the game: Alt+Tab, an Alt held while the game takes the focus back and an
+	// Alt held with a mouse button switch nothing
+	static bool IsAltHeld = false, IsAltAlone = false, HadCtrl = false, WasFocused = false;
+	const bool IsAlt = ImGui::IsKeyDown(ImGuiMod_Alt);
+	const bool IsHere = IsFocused();
 
-    if (ImGui::IsKeyDown(ImGuiMod_Alt))
-    {
-        if (!keyProcessed)
-        {
-            if (ImGui::IsKeyDown(ImGuiMod_Ctrl))
-            {
-                DrawUIRender = !DrawUIRender;
+	if (IsAlt)
+	{
+		IsAltAlone = (IsAltHeld ? IsAltAlone : WasFocused) && IsHere && !ImGui::IsKeyDown(ImGuiKey_Tab) && !ImGui::IsAnyMouseDown();
+		HadCtrl = (IsAltHeld && HadCtrl) || ImGui::IsKeyDown(ImGuiMod_Ctrl);
+	}
+	else if (IsAltHeld && IsAltAlone && IsHere && WasFocused)
+	{
+		if (HadCtrl)
+		{
+			SetPanels(!DrawUIRender);
+		}
+		else if (DrawUIRender)
+		{
+			CaptureInputs = !CaptureInputs;
+		}
+	}
 
-                // The picture goes back to the main window, whichever window had the focus
-                if (!DrawUIRender)
-                {
-                    CaptureInputs = false;
-                    SDL_RaiseWindow(g_AppInfo.Window);
-                }
-            }
-            else if (DrawUIRender)
-            {
-                CaptureInputs = !CaptureInputs;
-            }
-
-            keyProcessed = true;
-        }
-    }
-    else
-    {
-        keyProcessed = false;
-    }
+	IsAltHeld = IsAlt;
+	WasFocused = IsHere;
 
 	ImGuiIO& IO = ImGui::GetIO();
 	if (IsCapturingInputs() || g_dedicated_server)
