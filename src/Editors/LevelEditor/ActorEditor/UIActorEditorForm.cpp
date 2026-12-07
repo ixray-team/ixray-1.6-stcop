@@ -25,6 +25,8 @@ static const char* ReferencesWindow = "Reference View###ActorReferences";
 // Same window as the Scene View properties, so it keeps the shared dock slot
 static const char* PropertiesWindow = "Properties";
 
+static xr_string GetLibraryName(const xr_string& FileName);
+
 static void ActorViewportDrop(const xr_string& File, int)
 {
 	UIActorEditorForm::DropFile(File);
@@ -112,7 +114,61 @@ void UIActorEditorForm::Open(const char* FileName)
 	if (FileName != nullptr)
 	{
 		Form->Library->ReleaseProperties();
-		Form->Tool->CommandLoad(xr_string(FileName), CCommandVar());
+		if (Form->Tool->CommandLoad(xr_string(FileName), CCommandVar()) && Form->Tool->CurrentObject() != nullptr)
+		{
+			// The tab switch happens next frame, so frame the object in the workspace viewport directly
+			Form->View.GetViewport().Camera.ZoomExtents(Form->Tool->CurrentObject()->GetBox());
+		}
+	}
+}
+
+void UIActorEditorForm::OpenLibraryObject(const char* RefName)
+{
+	if (RefName == nullptr || RefName[0] == 0)
+	{
+		return;
+	}
+
+	string_path FileName = {};
+	FS.update_path(FileName, _objects_, xr_string(RefName).append(".object").c_str());
+	Open(FileName);
+}
+
+void UIActorEditorForm::OnObjectSaved(const char* FileName)
+{
+	if (Scene == nullptr)
+	{
+		return;
+	}
+
+	const xr_string RefName = GetLibraryName(xr_string(FileName));
+	if (RefName.empty())
+	{
+		return;
+	}
+
+	Lib.ReloadObject(RefName.c_str());
+
+	for (ObjectIt It = Scene->FirstObj(OBJCLASS_SECTOR); It != Scene->LastObj(OBJCLASS_SECTOR); ++It)
+	{
+		static_cast<CSector*>(*It)->ReloadObjectsReferences();
+	}
+
+	u32 Synced = 0;
+	for (CCustomObject* Object : Scene->ListObj(OBJCLASS_SCENEOBJECT))
+	{
+		CSceneObject* SceneObject = static_cast<CSceneObject*>(Object);
+		if (SceneObject->m_ReferenceName.size() != 0 && xr_stricmp(SceneObject->m_ReferenceName.c_str(), RefName.c_str()) == 0)
+		{
+			SceneObject->ReloadReferences();
+			++Synced;
+		}
+	}
+
+	if (Synced != 0)
+	{
+		ELog.Msg(mtInformation, "Updated %u scene objects of '%s'.", Synced, RefName.c_str());
+		EContext.UI->RedrawScene();
 	}
 }
 

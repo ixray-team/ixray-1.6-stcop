@@ -24,6 +24,7 @@ Included here:
 ***
 * Actor Editor: 32-bit animation support
 * Actor Editor: Smoothing groups mode from SDK 0.4
+* Level Editor: **Open in Actor Editor** in the viewport context menu opens the selected scene object's `.object` with the camera framed on it; saving it in the Actor Editor updates every scene instance of that object without reloading the level
 * Actor Editor: Smoothing groups by **Vertex Normals**
 ::: details Actor Editor: Link bone with static mesh binding
 <Video url="https://www.youtube.com/watch?v=ibvCIYcw6Jc"/>

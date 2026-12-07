@@ -24,6 +24,7 @@
 ***
 * Actor Editor: Поддержка 32-битных анимаций 
 * Actor Editor: Режим групп сглаживания из 0.4 SDK 
+* Level Editor: пункт **Open in Actor Editor** в контекстном меню вьюпорта открывает `.object` выбранного объекта сцены с камерой на нём; после сохранения в Actor Editor все экземпляры этого объекта на сцене обновляются без перезагрузки уровня
 * Actor Editor: Поддержка групп сглаживаний по **Vertex Normals**
 ::: details Actor Editor: Возможность создать Link кость с привязкой статического меша на неё 
 <Video url="https://www.youtube.com/watch?v=ibvCIYcw6Jc"/>
