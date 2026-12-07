@@ -1174,6 +1174,7 @@ public:
 	ControllerInputRandomOffset GetControllerInputRandomOffset();
 	ControllerInputCorrectionParams GetCurrentControllerInputCorrectionParams();
 	void ChangeInputRotateAngle();
+	float GetLookFovScale(const CWeapon* Weapon) const;
 	void IR_OnMouseMoveCorrectMouseSense(int& dx, int& dy, float& scale);
 	void ReturnInputAfterController();
 };

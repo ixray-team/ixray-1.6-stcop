@@ -761,6 +761,24 @@ void CActor::IR_OnMouseMoveCorrectMouseSense(int& p_dx, int& p_dy, float& sense)
 	}
 }
 
+float CActor::GetLookFovScale(const CWeapon* Weapon) const
+{
+	const float FovScale = cameras[cam_active]->f_fov / g_fov;
+	if (!Weapon || !Weapon->IsLensedScopeInstalled() || Weapon->IsGrenadeMode() || Weapon->IsAltZoomed())
+	{
+		return FovScale;
+	}
+
+	const float AimFactor = Weapon->GetAimFactor();
+	if (Weapon->DoesLensFrameAffectSensitivity())
+	{
+		const float LensScale = FovScale * (Weapon->GetLensFOV() * 0.02f);
+		return _lerp(FovScale, LensScale, AimFactor);
+	}
+
+	return LensFovBlend > 0.0f ? Cameras().Fov() / g_fov : FovScale;
+}
+
 void CActor::IR_OnMouseMove(int dx, int dy)
 {
 	if (IsCameraFocusInputLocked())
@@ -804,17 +822,8 @@ void CActor::IR_OnMouseMove(int dx, int dy)
 
 	float LookFactor = GetLookFactor();
 
-	CCameraBase* C = cameras[cam_active];
-	float scale = (C->f_fov / g_fov) * psMouseSens * psMouseSensScale / 50.0f / LookFactor;
-
-	if (CWeapon* wpn = iitem != nullptr ? iitem->cast_weapon() : nullptr)
-	{
-		if (!wpn->IsGrenadeMode() && wpn->IsLensedScopeInstalled() && !wpn->IsAltZoomed())
-		{
-			float zoom_scale = scale * (wpn->GetLensFOV() * 0.02f);
-			scale = _lerp(scale, zoom_scale, wpn->GetAimFactor());
-		}
-	}
+	const CWeapon* Weapon = iitem != nullptr ? iitem->cast_weapon() : nullptr;
+	float scale = GetLookFovScale(Weapon) * psMouseSens * psMouseSensScale / 50.0f / LookFactor;
 
 	IR_OnMouseMoveCorrectMouseSense(dx, dy, scale);
 
@@ -863,17 +872,8 @@ void CActor::IR_OnGyroscopeMove(Fvector3 value)
 
 	float LookFactor = GetLookFactor();
 
-	CCameraBase* C = cameras[cam_active];
-	float scale = (C->f_fov / g_fov) / LookFactor * 0.01f;
-
-	if (CWeapon* wpn = iitem != nullptr ? iitem->cast_weapon() : nullptr)
-	{
-		if (!wpn->IsGrenadeMode() && wpn->IsLensedScopeInstalled() && !wpn->IsAltZoomed())
-		{
-			float zoom_scale = scale * (wpn->GetLensFOV() * 0.02f);
-			scale = _lerp(scale, zoom_scale, wpn->GetAimFactor());
-		}
-	}
+	const CWeapon* Weapon = iitem != nullptr ? iitem->cast_weapon() : nullptr;
+	float scale = GetLookFovScale(Weapon) / LookFactor * 0.01f;
 
 	if (value.x)
 	{
@@ -919,17 +919,8 @@ void CActor::IR_OnTouchpadMove(Fvector2 value)
 
 	float LookFactor = GetLookFactor();
 
-	CCameraBase* C = cameras[cam_active];
-	float scale = (C->f_fov / g_fov) / LookFactor * 0.01f;
-
-	if (CWeapon* wpn = iitem != nullptr ? iitem->cast_weapon() : nullptr)
-	{
-		if (!wpn->IsGrenadeMode() && wpn->IsLensedScopeInstalled() && !wpn->IsAltZoomed())
-		{
-			float zoom_scale = scale * (wpn->GetLensFOV() * 0.02f);
-			scale = _lerp(scale, zoom_scale, wpn->GetAimFactor());
-		}
-	}
+	const CWeapon* Weapon = iitem != nullptr ? iitem->cast_weapon() : nullptr;
+	float scale = GetLookFovScale(Weapon) / LookFactor * 0.01f;
 
 	if (value.x)
 	{
@@ -1049,17 +1040,8 @@ void CActor::IR_GamepadUpdateStick(int id, Fvector2 value)
 
 		float LookFactor = GetLookFactor();
 
-		CCameraBase* C = cameras[cam_active];
-		float scale = (C->f_fov / g_fov) * psGamepadSens * Device.fTimeDelta * psMouseSensScale / LookFactor;
-
-		if (CWeapon* wpn = iitem != nullptr ? iitem->cast_weapon() : nullptr)
-		{
-			if (!wpn->IsGrenadeMode() && wpn->IsLensedScopeInstalled() && !wpn->IsAltZoomed())
-			{
-				float zoom_scale = scale * (wpn->GetLensFOV() * 0.02f);
-				scale = _lerp(scale, zoom_scale, wpn->GetAimFactor());
-			}
-		}
+		const CWeapon* Weapon = iitem != nullptr ? iitem->cast_weapon() : nullptr;
+		float scale = GetLookFovScale(Weapon) * psGamepadSens * Device.fTimeDelta * psMouseSensScale / LookFactor;
 
 		if (!fis_zero(value.x))
 		{

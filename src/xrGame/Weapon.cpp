@@ -610,14 +610,7 @@ void CWeapon::Load		(const char* section)
 	light_misfire.startprob = pSettings->read_if_exists<float>(section, "light_misfire_start_probability", 1.0f);
 	light_misfire.endprob = pSettings->read_if_exists<float>(section, "light_misfire_end_probability", 0.0f);
 
-	m_lens_zoom_params.factor_min = pSettings->read_if_exists<float>(section, "min_lens_factor", 1.0f);
-	m_lens_zoom_params.factor_max = pSettings->read_if_exists<float>(section, "max_lens_factor", 1.0f);
-	m_lens_zoom_params.speed = pSettings->read_if_exists<float>(section, "lens_speed", 0.0f);
-	m_lens_zoom_params.gyro_period = pSettings->read_if_exists<float>(section, "lens_gyro_sound_period", 0.0f);
-	m_lens_zoom_params.lens_factor_levels_count = pSettings->read_if_exists<float>(section, "lens_factor_levels_count", 5.0f);
-	m_lens_zoom_params.delta = 1.0f / m_lens_zoom_params.lens_factor_levels_count;
-	m_lens_zoom_params.need_lens_frame = pSettings->read_if_exists<bool>(section, "need_lens_frame", false);
-	m_lens_zoom_params.force_zoom_sound = pSettings->read_if_exists<bool>(section, "force_zoom_sound", false);
+	LoadLensParams(section);
 
 	m_lens_zoom_params.target_position = 1.0f;
 	m_lens_zoom_params.last_gyro_snd_time = Device.dwTimeGlobal;
@@ -2233,6 +2226,7 @@ void CWeapon::LoadLensParams(const shared_str& sect)
 	m_lens_zoom_params.factor_min = pSettings->read_if_exists<float>(sect, "min_lens_factor", 1.0f);
 	m_lens_zoom_params.factor_max = pSettings->read_if_exists<float>(sect, "max_lens_factor", 1.0f);
 	m_lens_zoom_params.need_lens_frame = pSettings->read_if_exists<bool>(sect, "need_lens_frame", false);
+	m_lens_zoom_params.AffectsSensitivity = pSettings->read_if_exists<bool>(sect, "lens_frame_affects_on_sensitivity", true);
 	m_lens_zoom_params.speed = pSettings->read_if_exists<float>(sect, "lens_speed", 0.0f);
 	m_lens_zoom_params.gyro_period = pSettings->read_if_exists<float>(sect, "lens_gyro_sound_period", 0.0f);
 	m_lens_zoom_params.lens_factor_levels_count = pSettings->read_if_exists<float>(sect, "lens_factor_levels_count", 5.0f);
