@@ -263,16 +263,21 @@ void InitSections()
 
 		if (sect.line_exist("visual"))
 		{
-			xr_string_view visual = pSettings->r_string(name.data(), "visual");
-			shared_str full_path;
-
-			if (visual.find(".ogf") == xr_string_view::npos)
+			// Resolve the file name as CModelPool::Create/Instance_Load do: cut one extension,
+			// then add ".ogf" if no extension is left ("x.ogf.ogf" loads x.ogf in the game)
+			string_path visual;
+			xr_strcpy(visual, pSettings->r_string(name.data(), "visual"));
+			if (char* ext = strext(visual))
 			{
-				full_path.printf("%s%s%s", FS.get_path(_game_meshes_)->m_Path, visual.data(), ".ogf");
+				*ext = 0;
 			}
-			else {
-				full_path.printf("%s%s", FS.get_path(_game_meshes_)->m_Path, visual.data());
+			if (!strext(visual))
+			{
+				xr_strcat(visual, ".ogf");
 			}
+
+			shared_str full_path;
+			full_path.printf("%s%s", FS.get_path(_game_meshes_)->m_Path, visual);
 			xr_strlwr(full_path);
 			if (!FS.exist(full_path.c_str()))
 			{
