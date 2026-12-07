@@ -1308,7 +1308,14 @@ void CSE_ALifeCreatureAbstract::UPDATE_Read	(NET_Packet &tNetPacket)
 	inherited::UPDATE_Read		(tNetPacket);
 	
 	tNetPacket.r_float			(fHealth);
-	
+	// An update the client sent before the death event can come after it: it must not bring a dead creature
+	// (killer set, on_death made the health -1) back to life, or the next STATE_Write (a save, a script that
+	// reads the state packet) fails on its killer/health assertion
+	if (get_killer_id() != u16(-1) && fHealth > 0.f)
+	{
+		fHealth = -1.f;
+	}
+
 	tNetPacket.r_u32			(timestamp		);
 	tNetPacket.r_u8				(flags			);
 	tNetPacket.r_vec3			(o_Position		);
