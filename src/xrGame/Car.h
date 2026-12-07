@@ -301,6 +301,11 @@ public:
 	static constexpr s16				InvalidSeat = -2;
 	// Driver plus the passenger seats that the network protocol can address.
 	static constexpr u16				MaxPassengerSeats = CSE_ALifeCar::MaxSeatIndex;
+	// The console reload respawns the vehicle before the new instance goes
+	// online. The id lets net_Spawn re-read the model user data for that
+	// instance only, so a later online switch of another car is not affected.
+	static void							RequestUserDataReload(ALife::_OBJECT_ID objectId);
+	static ALife::_OBJECT_ID			s_PendingUserDataReload;
 	// FreeMP: state the occupying client reports to the server. The server
 	// stores it on CSE_ALifeCar and the entity broadcast delivers it to the
 	// other clients. Door and wheel order matches the local m_doors /
