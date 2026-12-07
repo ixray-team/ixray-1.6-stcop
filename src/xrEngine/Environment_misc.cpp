@@ -430,6 +430,18 @@ void CEnvDescriptor::load	(CEnvironment& environment, CInifile& config, const ch
 	wind_intensity			= config.line_exist(identifier,"wind_intensity") ? config.r_float(identifier,"wind_intensity") : 1.0f;
 	wind_debris				= config.line_exist(identifier,"wind_debris") ? config.r_float(identifier,"wind_debris") : 1.0f;
 
+	const auto ReadWindEffectScale = [&](const char* Name)
+	{
+		float Value = 1.0f;
+		config.r_float_nullable(identifier, Name, Value);
+		return std::isfinite(Value) ? std::clamp(Value, 0.0f, MaxWindEffectScale) : 1.0f;
+	};
+	WindGusts = ReadWindEffectScale("wind_gusts");
+	WindTreeSway = ReadWindEffectScale("wind_tree_sway");
+	WindLeaves = ReadWindEffectScale("wind_leaves");
+	WindDust = ReadWindEffectScale("wind_dust");
+	WindDustOpacity = ReadWindEffectScale("wind_dust_opacity");
+
 	if (config.line_exist(identifier, "hemisphere_color"))
 	{
 		hemi_color = config.r_fvector4(identifier, "hemisphere_color");
@@ -724,6 +736,11 @@ void CEnvDescriptorMixer::lerp	(CEnvironment* Env, CEnvDescriptor& A, CEnvDescri
 	wind_direction			=	fi*A.wind_direction + f*B.wind_direction;
 	wind_intensity			=	fi*A.wind_intensity + f*B.wind_intensity;
 	wind_debris				=	fi*A.wind_debris + f*B.wind_debris;
+	WindGusts = std::lerp(A.WindGusts, B.WindGusts, f);
+	WindTreeSway = std::lerp(A.WindTreeSway, B.WindTreeSway, f);
+	WindLeaves = std::lerp(A.WindLeaves, B.WindLeaves, f);
+	WindDust = std::lerp(A.WindDust, B.WindDust, f);
+	WindDustOpacity = std::lerp(A.WindDustOpacity, B.WindDustOpacity, f);
 
 	m_fSunShaftsIntensity	=	fi*A.m_fSunShaftsIntensity + f*B.m_fSunShaftsIntensity;
 	m_fWaterIntensity		=	fi*A.m_fWaterIntensity + f*B.m_fWaterIntensity;

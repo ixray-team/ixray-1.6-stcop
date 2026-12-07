@@ -117,6 +117,11 @@ void saveWeather(shared_str name, const xr_vector<CEnvDescriptor*>& env)
 		f.w_float(el->m_identifier.c_str(), "wind_velocity", el->wind_velocity);
 		f.w_float(el->m_identifier.c_str(), "wind_intensity", el->wind_intensity);
 		f.w_float(el->m_identifier.c_str(), "wind_debris", el->wind_debris);
+		f.w_float(el->m_identifier.c_str(), "wind_gusts", el->WindGusts);
+		f.w_float(el->m_identifier.c_str(), "wind_tree_sway", el->WindTreeSway);
+		f.w_float(el->m_identifier.c_str(), "wind_leaves", el->WindLeaves);
+		f.w_float(el->m_identifier.c_str(), "wind_dust", el->WindDust);
+		f.w_float(el->m_identifier.c_str(), "wind_dust_opacity", el->WindDustOpacity);
 		f.w_fvector4(el->m_identifier.c_str(), "hemisphere_color", el->hemi_color);
 		f.w_float(el->m_identifier.c_str(), "sun_altitude", rad2deg(el->sun_dir.getH()));
 		f.w_float(el->m_identifier.c_str(), "sun_longitude", rad2deg(el->sun_dir.getP()));
@@ -310,6 +315,32 @@ bool editTexture(const char* label, shared_str& texName)
 	return changed;
 }
 
+static bool DrawWindAndDust(CEnvDescriptor& Weather)
+{
+	if (!ImGui::CollapsingHeader("Wind and dust", ImGuiTreeNodeFlags_DefaultOpen))
+	{
+		return false;
+	}
+
+	bool Changed = ImGui::SliderFloat("Wind speed", &Weather.wind_velocity, 0.0f, 40.0f, "%.1f m/s", ImGuiSliderFlags_AlwaysClamp);
+	float Heading = rad2deg(Weather.wind_direction);
+	if (ImGui::SliderFloat("Wind direction", &Heading, 0.0f, 360.0f, "%.0f deg", ImGuiSliderFlags_AlwaysClamp))
+	{
+		Weather.wind_direction = deg2rad(Heading);
+		Changed = true;
+	}
+
+	Changed |= ImGui::SliderFloat("Wind intensity", &Weather.wind_intensity, 0.0f, 32.0f, "%.2fx", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+	Changed |= ImGui::SliderFloat("Gusts", &Weather.WindGusts, 0.0f, CEnvDescriptor::MaxWindEffectScale, "%.2fx", ImGuiSliderFlags_AlwaysClamp);
+	Changed |= ImGui::SliderFloat("Tree sway", &Weather.WindTreeSway, 0.0f, CEnvDescriptor::MaxWindEffectScale, "%.2fx", ImGuiSliderFlags_AlwaysClamp);
+	Changed |= ImGui::SliderFloat("Tree sway amplitude", &Weather.trees_amplitude, 0.01f, 0.250f);
+	Changed |= ImGui::SliderFloat("Wind debris", &Weather.wind_debris, 0.0f, 4.0f, "%.2fx", ImGuiSliderFlags_AlwaysClamp);
+	Changed |= ImGui::SliderFloat("Leaves", &Weather.WindLeaves, 0.0f, CEnvDescriptor::MaxWindEffectScale, "%.2fx", ImGuiSliderFlags_AlwaysClamp);
+	Changed |= ImGui::SliderFloat("Dust amount", &Weather.WindDust, 0.0f, CEnvDescriptor::MaxWindEffectScale, "%.2fx", ImGuiSliderFlags_AlwaysClamp);
+	Changed |= ImGui::SliderFloat("Dust opacity", &Weather.WindDustOpacity, 0.0f, CEnvDescriptor::MaxWindEffectScale, "%.2fx", ImGuiSliderFlags_AlwaysClamp);
+	return Changed;
+}
+
 void RenderUIWeather() {
 	if (!Engine.External.EditorStates[static_cast<std::uint8_t>(EditorUI::Weather)]) {
 		return;
@@ -334,7 +365,6 @@ void RenderUIWeather() {
 	}
 
 	CEnvironment& env = g_pGamePersistent->Environment();
-	CEnvDescriptor* cur = env.Current[0];
 	const static bool isReadSunConfig = EngineExternal()[EEngineExternalEnvironment::ReadSunConfig];
 	static bool update_itudes = true;
 
@@ -366,6 +396,7 @@ void RenderUIWeather() {
 		update_itudes = true;
 	}
 
+	CEnvDescriptor* cur = env.Current[0];
 	int sel = -1;
 	for (int i = 0; i != env.CurrentWeather->size(); i++)
 	{
@@ -380,6 +411,7 @@ void RenderUIWeather() {
 		time += u64(env.CurrentWeather->at(sel)->exec_time * 1000 + 0.5f);
 		g_pGameLevel->SetEnvironmentGameTimeFactor(time, tf);
 		env.SetWeather(cycles[iCycle], true);
+		cur = env.Current[0];
 		update_itudes = true;
 	}
 
@@ -454,8 +486,8 @@ void RenderUIWeather() {
 
 #endif
 
+	bool changed = DrawWindAndDust(*cur);
 	ImGui::Separator();
-	bool changed = false;
 	sel = -1;
 
 	for (int i = 0; i != env.m_ambients_sections.size(); i++)
@@ -667,24 +699,6 @@ void RenderUIWeather() {
 		changed = true;
 	}
 	if (ImGui::SliderFloat("ambient_scale", &cur->m_fAmbientScale, 0.0f, 4.0f)) {
-		changed = true;
-	}
-	if (ImGui::SliderFloat("wind_velocity", &cur->wind_velocity, 0.0f, 40.0f, "%.1f m/s")) {
-		changed = true;
-	}
-	if (ImGui::SliderFloat("wind_intensity", &cur->wind_intensity, 0.0f, 32.0f, "%.2fx", ImGuiSliderFlags_Logarithmic)) {
-		changed = true;
-	}
-	if (ImGui::SliderFloat("wind_debris", &cur->wind_debris, 0.0f, 4.0f, "%.2fx")) {
-		changed = true;
-	}
-	// Kept in radians, written in degrees
-	float wind_degrees = rad2deg(cur->wind_direction);
-	if (ImGui::SliderFloat("wind_direction", &wind_degrees, 0.0f, 360.0f, "%.0f deg")) {
-		cur->wind_direction = deg2rad(wind_degrees);
-		changed = true;
-	}
-	if (ImGui::SliderFloat("tree_amplitude_intensity", &cur->trees_amplitude, 0.01f, 0.250f)) {
 		changed = true;
 	}
 

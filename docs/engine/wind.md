@@ -42,9 +42,9 @@ Where the wind blows at about 4 m/s or more it carries leaves and dust along the
 
 They are drawn with the game's own particle sprites: the leaves of `pfx\pfx_leaves_01` (green) and `pfx\pfx_leaves_02` (brown), at a real leaf's size of 7 to 12 cm, and the puffs of `pfx\pfx_smokepuffs1` for the dust, 0.5 to 1.3 m wide. A mod replaces those textures, or names others in `shaders\blends\effects_wind_debris.xml`; a replacement keeps the sheets' layout (2 × 2 leaves, 4 × 2 puffs). A leaf is small: from 30 m away it is under three pixels, so leaves are seen among the trees, not across a field.
 
-How dense the dust looks is the level's **Dust opacity** (0 to 2, 1 by default): it changes how opaque each puff is, not how many there are.
+The level's **Dust opacity** sets the opacity of each puff. Weather can scale it with `wind_dust_opacity`.
 
-How much there is: the level's **Leaves** and **Dust** (0 to 2 each, 1 by default) times the weather's `wind_debris`. 0 turns one off.
+How much there is: the level's **Leaves** and **Dust** (0 to 2 each, 1 by default) times the weather's `wind_leaves` or `wind_dust`, respectively. The common `wind_debris` multiplier applies to both amounts.
 
 ## Grass under feet
 
@@ -68,9 +68,14 @@ In a weather cycle's section (the same sections that hold the sky and the fog):
 | `wind_velocity` | The level's wind in m/s. 0 (as in the original games) leaves the engine's breeze |
 | `wind_direction` | The way the wind blows, in degrees: 0 towards +z, 90 towards −x, as a heading turns an object |
 | `wind_intensity` | Multiplies the level's wind whatever its source: the level's own override, `wind_velocity` or the engine's breeze. 1 when the key is absent; 0 is calm, 32 the most. A weather uses it to make any level windier or calmer without touching its heading |
-| `wind_debris` | Multiplies the leaves and the dust the wind carries. 1 when the key is absent; 0 is none, 4 the most. A rainy weather can set it to 0 so that no dust rises from wet ground |
+| `wind_debris` | Multiplies the leaves and the dust the wind carries. Defaults to 1 and ranges from 0 to 4 |
+| `wind_gusts` | Scales the level's gust strength |
+| `wind_tree_sway` | Scales the back-and-forth motion of trees |
+| `wind_leaves` | Scales the amount of leaves independently of dust |
+| `wind_dust` | Scales the amount of dust independently of leaves. Set it to 0 to stop new dust in rain |
+| `wind_dust_opacity` | Scales the opacity of each dust puff |
 
-The level's own wind, with its override on, replaces both on its level.
+The level's wind override takes priority over `wind_velocity` and `wind_direction`. The five effect multipliers above range from 0 to 2, default to 1 and blend between weather sections. Their products with the level settings are capped at 2. `wind_debris` then scales the amounts of both leaves and dust. Edit these values in [Weather Editor](weather-editor.md#wind-and-dust).
 
 ## Level files
 

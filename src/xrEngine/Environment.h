@@ -166,6 +166,12 @@ public:
     float				wind_direction;
     float				wind_intensity; // multiplies the level's wind whatever its source; 1 when the section has none
     float				wind_debris; // multiplies the leaves and the dust the wind carries; 1 when the section has none
+	static constexpr float MaxWindEffectScale = 2.0f;
+	float WindGusts = 1.0f;
+	float WindTreeSway = 1.0f;
+	float WindLeaves = 1.0f;
+	float WindDust = 1.0f;
+	float WindDustOpacity = 1.0f;
     
 	Fvector3			ambient		;
 	Fvector4			hemi_color	;	// w = R2 correction

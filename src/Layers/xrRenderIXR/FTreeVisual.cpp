@@ -127,7 +127,8 @@ struct	FTreeVisual_setup
 		float	tm_rot, phase;
 		g_TreeClock.Tick		(*currentEnv, tm_rot, phase);
 		wind.set				(std::sin(tm_rot),0, std::cos(tm_rot),0);	wind.normalize	();	wind.mul(currentEnv->trees_amplitude);	// dir1*amplitude
-		wind.y					= Nature::LevelWind().Level.Sway;	// read by tree_place alone: the old sway takes xz
+		// Only tree_place reads y. The old sway still reads xz.
+		wind.y = std::clamp(Nature::LevelWind().Level.Sway * currentEnv->WindTreeSway, 0.0f, 2.0f);
 		scale					= 1.f/float(FTreeVisual_quant);
 
 		// setup constants: xyz across the world in cycles a metre, w the phase in cycles

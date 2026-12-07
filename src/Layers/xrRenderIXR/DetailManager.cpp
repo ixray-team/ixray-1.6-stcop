@@ -407,7 +407,7 @@ bool CDetailManager::Prepare()
 	// The global wind: the level's override, else the weather's wind; the game's weathers leave wind_velocity at zero,
 	// and without one the wind is a breeze whose heading wanders over minutes, stronger as the old sway got faster
 	Nature::Wind& Air = Nature::LevelWind();
-	const bool HasWeatherWind = RFrame.HasEnv() && RFrame.Env().wind_velocity > 0.0f;
+	const CEnvDescriptorMixer* Weather = RFrame.HasEnv() ? &RFrame.Env() : nullptr;
 	float Heading = 1.3f * std::sin(RFrame.fTimeGlobal / 97.0f) + 0.9f * std::sin(RFrame.fTimeGlobal / 41.0f + 1.7f);
 	float WindSpeed = 3.0f + 9.0f * factor;
 
@@ -416,10 +416,10 @@ bool CDetailManager::Prepare()
 		Heading = Air.Level.Heading;
 		WindSpeed = Air.Level.Speed;
 	}
-	else if (HasWeatherWind)
+	else if (Weather && Weather->wind_velocity > 0.0f)
 	{
-		Heading = RFrame.Env().wind_direction;
-		WindSpeed = RFrame.Env().wind_velocity;
+		Heading = Weather->wind_direction;
+		WindSpeed = Weather->wind_velocity;
 	}
 
 	// An authored heading wanders too, up to 16 degrees over a minute or two: no wind holds one way
@@ -429,9 +429,9 @@ bool CDetailManager::Prepare()
 	}
 
 	Wind.Storm = Air.Storm > 0.0f ? std::min(Air.Storm, 1.0f) : 0.0f;
-	Wind.Gusts = std::clamp(Air.Level.Gusts, 0.0f, 2.0f);
+	Wind.Gusts = std::clamp(Air.Level.Gusts * (Weather ? Weather->WindGusts : 1.0f), 0.0f, 2.0f);
 	// The weather strengthens or calms whichever wind the level has, its own override included
-	WindSpeed *= (RFrame.HasEnv() ? std::clamp(RFrame.Env().wind_intensity, 0.0f, 32.0f) : 1.0f) * (1.0f + 2.0f * Wind.Storm);
+	WindSpeed *= (Weather ? std::clamp(Weather->wind_intensity, 0.0f, 32.0f) : 1.0f) * (1.0f + 2.0f * Wind.Storm);
 
 	float fDelta = RFrame.fTimeGlobal - m_global_time_old;
 

@@ -119,8 +119,10 @@ void GpuScene::DrawDebris(GfxCmdList& Cmd)
 	CDetailManager* Details = RImplementation.GetDetails();
 	const GrassWind* Wind = Details ? &Details->Wind : nullptr;
 	const Nature::WindLevel& Level = Nature::LevelWind().Level;
-	const float Weather = RFrame.HasEnv() ? std::clamp(RFrame.Env().wind_debris, 0.0f, 4.0f) : 1.0f;
-	const float Leaves = std::clamp(Level.Leaves, 0.0f, 2.0f) * Weather, Dust = std::clamp(Level.Dust, 0.0f, 2.0f) * Weather;
+	const CEnvDescriptorMixer* Weather = RFrame.HasEnv() ? &RFrame.Env() : nullptr;
+	const float Debris = Weather ? std::clamp(Weather->wind_debris, 0.0f, 4.0f) : 1.0f;
+	const float Leaves = std::clamp(Level.Leaves * (Weather ? Weather->WindLeaves : 1.0f), 0.0f, 2.0f) * Debris;
+	const float Dust = std::clamp(Level.Dust * (Weather ? Weather->WindDust : 1.0f), 0.0f, 2.0f) * Debris;
 	Hlsl::float4 Origins, Field, Grid;
 	WindFields(Origins, Field, Grid);
 
@@ -212,8 +214,9 @@ void GpuScene::DrawDebris(GfxCmdList& Cmd)
 	u32 VertexOffset = 0;
 	DynamicGeometry& Dynamic = RImplementation.Dynamic;
 	// A strip of quads along x, which the vertex stage bends: a leaf along its length, a mote along its flight
-	// Every corner's colour carries half the level's dust opacity: the draw has no constants of its own
-	const u32 Opacity = u32(std::clamp(Level.DustOpacity, 0.0f, 2.0f) * 127.5f + 0.5f) * 0x01010101u;
+	// Every corner's colour carries half the effective dust opacity.
+	const float DustOpacity = std::clamp(Level.DustOpacity * (Weather ? Weather->WindDustOpacity : 1.0f), 0.0f, 2.0f);
+	const u32 Opacity = u32(DustOpacity * 127.5f + 0.5f) * 0x01010101u;
 	FVF::LIT* Corners = static_cast<FVF::LIT*>(Dynamic.Lock(DebrisCorners, EVertexFormat::LIT, VertexOffset));
 
 	for (u32 Segment = 0; Segment < DebrisSegments; ++Segment)
