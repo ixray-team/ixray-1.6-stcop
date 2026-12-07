@@ -191,6 +191,7 @@ CUIHudStatesWnd::CUIHudStatesWnd()
         m_zone_cur_power[i] = 0.0f;
 //--        m_zone_max_power[i] = 1.0f;
         m_zone_feel_radius[i] = 1.0f;
+        m_zone_threshold[i] = 0.0f;
     }
     m_zone_hit_type[ALife::infl_rad ] = ALife::eHitTypeRadiation;
     m_zone_hit_type[ALife::infl_fire] = ALife::eHitTypeBurn;
@@ -270,11 +271,13 @@ void CUIHudStatesWnd::InitFromXml( CUIXml& xml, const char* path )
 		healthBarParent = m_static_health;
 	}
 
+    HealthTrail.Load(xml, "progress_bar_health_trail", healthBarParent);
     m_ui_health_bar   = UIHelper::CreateProgressBar( xml, "progress_bar_health", healthBarParent, false);
 	if (m_ui_health_bar)
 	{
 		m_ui_health_bar->IsExpressionSystem = xml.ReadAttrib("progress_bar_health", 0, "expression", nullptr) != nullptr;
 	}
+    HealthSteps.Load(xml, "progress_bar_health");
 
     m_back_v = UIHelper::CreateStatic(xml, "back_v", this, false);
     m_static_armor = UIHelper::CreateStatic(xml, "static_armor", this, false);
@@ -375,6 +378,7 @@ void CUIHudStatesWnd::InitFromXml( CUIXml& xml, const char* path )
     {
         m_ui_armor_bar->IsExpressionSystem = xml.ReadAttrib("progress_bar_armor", 0, "expression", nullptr) != nullptr;
     }
+    ArmorSteps.Load(xml, "progress_bar_armor");
 
     if (xml.NavigateToNode("progress", 0))
     {
@@ -403,12 +407,21 @@ void CUIHudStatesWnd::InitFromXml( CUIXml& xml, const char* path )
 	{
 		m_ui_stamina_bar->IsExpressionSystem = xml.ReadAttrib("progress_bar_stamina", 0, "expression", nullptr) != nullptr;
 	}
+    StaminaSteps.Load(xml, "progress_bar_stamina");
+    StaminaVisibility.Load(xml, "progress_bar_stamina");
 
     if (xml.NavigateToNode("bleeding", 0))
     {
         m_bleeding = UIHelper::CreateStatic(xml, "bleeding", this);
         m_bleeding->Show(false);
     }
+
+    ThreatLadder.Load(xml, "threat_ladder", this);
+    if (ThreatLadder.IsLoaded())
+    {
+        BleedingFull = std::max(xml.ReadAttribFlt("threat_ladder", 0, "bleeding_full", BleedingFull), EPS);
+    }
+    EventCaption.Load(xml, "event_caption", this);
     for (int i = 0; i < it_max; ++i)
     {
         m_cur_state_LA[i] = true;
@@ -524,6 +537,7 @@ void CUIHudStatesWnd::Update()
     UpdateHealth( actor );
     UpdateActiveItemInfo( actor );
     UpdateIndicators( actor );
+    UpdateThreats( actor );
 
     UpdateZones();
 
@@ -533,6 +547,8 @@ void CUIHudStatesWnd::Update()
 
     ApplyContextualAlpha();
     UpdateWeaponExtras(actor);
+    UpdateWeaponCaptions();
+    ApplyVitalsAlpha();
     ApplyScriptVisibility();
 }
 
@@ -541,7 +557,8 @@ void CUIHudStatesWnd::UpdateHealth( CActor* actor )
 	if (m_ui_health_bar && !m_ui_health_bar->IsExpressionSystem)
     {
         float cur_health = actor->GetfHealth();
-        m_ui_health_bar->SetProgressPos(iCeil(cur_health * 100.0f * 35.f) / 35.f);
+        m_ui_health_bar->SetProgressPos(HealthSteps.Pos(*m_ui_health_bar, cur_health));
+        HealthTrail.Update(cur_health, HealthSteps);
         if (std::abs(cur_health - m_last_health) > m_health_blink)
         {
             m_last_health = cur_health;
@@ -552,7 +569,8 @@ void CUIHudStatesWnd::UpdateHealth( CActor* actor )
     if (m_ui_stamina_bar && !m_ui_stamina_bar->IsExpressionSystem)
     {
         float cur_stamina = actor->conditions().GetPower();
-        m_ui_stamina_bar->SetProgressPos(iCeil(cur_stamina * 100.0f * 35.f) / 35.f);
+        m_ui_stamina_bar->SetProgressPos(StaminaSteps.Pos(*m_ui_stamina_bar, cur_stamina));
+        StaminaAlpha = StaminaVisibility.Update(cur_stamina);
         if (!actor->conditions().IsCantSprint())
         {
             m_ui_stamina_bar->m_UIProgressItem.ResetColorAnimation();
@@ -575,7 +593,7 @@ void CUIHudStatesWnd::UpdateHealth( CActor* actor )
             cur_armor = actor->GetHelmet()->GetCondition();
         }
 
-        m_ui_armor_bar->SetProgressPos(iCeil(cur_armor * 100.0f * 35.f) / 35.f);
+        m_ui_armor_bar->SetProgressPos(ArmorSteps.Pos(*m_ui_armor_bar, cur_armor));
     }
 
     CCustomOutfit* outfit = actor->GetOutfit();
@@ -1856,39 +1874,7 @@ void CUIHudStatesWnd::UpdateIndicatorType( CActor* actor, ALife::EInfluenceType 
     }
     float           hit_power = m_zone_cur_power[type];
     ALife::EHitType hit_type  = m_zone_hit_type[type];
-
-    CCustomOutfit* outfit = actor->GetOutfit();
-    CHelmet* helmet = actor->GetHelmet();
-    float protect = (outfit) ? outfit->GetDefHitTypeProtection( hit_type ) : 0.0f;
-    protect += (helmet) ? helmet->GetDefHitTypeProtection(hit_type) : 0.0f;
-    protect += actor->GetProtection_ArtefactsOnBelt( hit_type );
-
-    CEntityCondition::BOOSTER_MAP& cur_booster_influences = actor->conditions().GetCurBoosterInfluences();
-    CEntityCondition::BOOSTER_MAP::const_iterator it;
-    if (hit_type == ALife::eHitTypeChemicalBurn)
-    {
-        it = cur_booster_influences.find(eBoostChemicalBurnProtection);
-        if (it != cur_booster_influences.end())
-        {
-            protect += it->second.fBoostValue;
-        }
-    }
-    else if (hit_type == ALife::eHitTypeRadiation)
-    {
-        it = cur_booster_influences.find(eBoostRadiationProtection);
-        if (it != cur_booster_influences.end())
-        {
-            protect += it->second.fBoostValue;
-        }
-    }
-    else if (hit_type == ALife::eHitTypeTelepatic)
-    {
-        it = cur_booster_influences.find(eBoostTelepaticProtection);
-        if (it != cur_booster_influences.end())
-        {
-            protect += it->second.fBoostValue;
-        }
-    }
+    const float     protect   = GetZoneProtection(actor, hit_type);
 
 //  float max_power = actor->conditions().GetZoneMaxPower( hit_type );
 //  protect = protect / max_power; // = 0..1
@@ -1972,6 +1958,35 @@ void CUIHudStatesWnd::UpdateIndicatorType( CActor* actor, ALife::EInfluenceType 
 
     VERIFY(actor->conditions().GetZoneMaxPower(hit_type));
     actor->conditions().SetZoneDanger((hit_power-protect)/actor->conditions().GetZoneMaxPower(hit_type), type);
+}
+
+float CUIHudStatesWnd::GetZoneProtection(CActor* actor, ALife::EHitType hit_type) const
+{
+    CCustomOutfit* outfit = actor->GetOutfit();
+    CHelmet* helmet = actor->GetHelmet();
+    float protect = (outfit) ? outfit->GetDefHitTypeProtection( hit_type ) : 0.0f;
+    protect += (helmet) ? helmet->GetDefHitTypeProtection(hit_type) : 0.0f;
+    protect += actor->GetProtection_ArtefactsOnBelt( hit_type );
+
+    EBoostParams boost = eBoostMaxCount;
+    switch (hit_type)
+    {
+    case ALife::eHitTypeChemicalBurn:   boost = eBoostChemicalBurnProtection;   break;
+    case ALife::eHitTypeRadiation:      boost = eBoostRadiationProtection;      break;
+    case ALife::eHitTypeTelepatic:      boost = eBoostTelepaticProtection;      break;
+    default:                                                                    break;
+    }
+
+    if (boost != eBoostMaxCount)
+    {
+        const CEntityCondition::BOOSTER_MAP& cur_booster_influences = actor->conditions().GetCurBoosterInfluences();
+        CEntityCondition::BOOSTER_MAP::const_iterator it = cur_booster_influences.find(boost);
+        if (it != cur_booster_influences.end())
+        {
+            protect += it->second.fBoostValue;
+        }
+    }
+    return protect;
 }
 
 void CUIHudStatesWnd::SwitchLA( bool state, ALife::EInfluenceType type )
@@ -2139,6 +2154,8 @@ void CUIHudStatesWnd::LoadContextualDisplaySettings(CUIXml& xml, const char* pat
     m_context_hide_speed = std::max(xml.ReadAttribFlt(contextualPath, 0, "hide_speed", m_context_hide_speed), 0.1f);
     m_context_hide_delay = std::max(xml.ReadAttribFlt(contextualPath, 0, "hide_delay", m_context_hide_delay), 0.1f);
     m_context_health_threshold = std::max(xml.ReadAttribFlt(contextualPath, 0, "health_threshold", m_context_health_threshold), EPS);
+    ContextIdleAlpha = clampr(xml.ReadAttribFlt(contextualPath, 0, "idle_alpha", ContextIdleAlpha), 0.f, 1.f);
+    ContextWeaponIdleAlpha = clampr(xml.ReadAttribFlt(contextualPath, 0, "weapon_idle_alpha", ContextIdleAlpha), 0.f, 1.f);
 }
 
 void CUIHudStatesWnd::TriggerHealthContext()
@@ -2321,8 +2338,8 @@ void CUIHudStatesWnd::TickContextualDisplay()
         m_weapon_context_active = false;
     }
 
-    const float healthTarget = m_health_context_active ? 1.f : 0.f;
-    const float weaponTarget = m_weapon_context_active ? 1.f : 0.f;
+    const float healthTarget = m_health_context_active ? 1.f : ContextIdleAlpha;
+    const float weaponTarget = m_weapon_context_active ? 1.f : ContextWeaponIdleAlpha;
     const float healthSpeed = m_health_context_active ? m_context_show_speed : m_context_hide_speed;
     const float weaponSpeed = m_weapon_context_active ? m_context_show_speed : m_context_hide_speed;
 
@@ -2672,7 +2689,7 @@ void CUIHudStatesWnd::ApplyContextualAlpha()
     }
 
     ApplyProgressFromColorCache(m_ui_health_bar, m_cache_health_progress, m_cache_health_background, m_health_block_alpha);
-    ApplyProgressFromColorCache(m_ui_stamina_bar, m_cache_stamina_progress, m_cache_stamina_background, m_health_block_alpha);
+    ApplyProgressFromColorCache(m_ui_stamina_bar, m_cache_stamina_progress, m_cache_stamina_background, m_health_block_alpha * StaminaAlpha);
     ApplyStaticFromColorCache(m_static_health, m_cache_static_health, m_health_block_alpha);
     ApplyStaticFromColorCache(m_static_armor, m_cache_static_armor, m_health_block_alpha);
     ApplyProgressFromColorCache(m_ui_armor_bar, m_cache_armor_progress, m_cache_armor_background, m_health_block_alpha);
@@ -2694,5 +2711,165 @@ void CUIHudStatesWnd::ApplyContextualAlpha()
     {
         ApplyStaticFromColorCache(entry.Wnd, entry.Cache, entry.IsAlwaysVisible ? 1.f : m_weapon_block_alpha);
     }
+}
+
+void CUIHudStatesWnd::UpdateThreats(CActor* actor)
+{
+    if (!ThreatLadder.IsLoaded() && !EventCaption.IsLoaded())
+    {
+        return;
+    }
+
+    constexpr EHudCaptionEvent zoneEvents[it_max] =
+    {
+        EHudCaptionEvent::Radiation,
+        EHudCaptionEvent::Fire,
+        EHudCaptionEvent::Acid,
+        EHudCaptionEvent::Psi,
+    };
+
+    float danger = 0.f;
+    bool isCritical = false;
+    bool isCaptionPushed = false;
+    for (int type = 0; type < it_max; ++type)
+    {
+        u8 state = 0;
+        float typeDanger = 0.f;
+        const float hitPower = m_zone_cur_power[type];
+        if (hitPower >= EPS)
+        {
+            const ALife::EHitType hitType = m_zone_hit_type[type];
+            const float excess = hitPower - GetZoneProtection(actor, hitType);
+            const float threshold = m_zone_threshold[type];
+            if (excess > 0.f)
+            {
+                if (threshold > EPS && excess < threshold)
+                {
+                    state = 1;
+                    typeDanger = 0.2f * excess / threshold;
+                }
+                else
+                {
+                    state = 2;
+                    const float range = actor->conditions().GetZoneMaxPower(hitType) - threshold;
+                    typeDanger = 0.2f + 0.8f * (range > EPS ? clampr((excess - threshold) / range, 0.f, 1.f) : 1.f);
+                }
+            }
+        }
+
+        danger = std::max(danger, typeDanger);
+        isCritical = isCritical || state == 2;
+        if (state > ThreatStates[type])
+        {
+            const EHudCaptionPriority priority = state == 2 ? EHudCaptionPriority::Critical : EHudCaptionPriority::Warning;
+            if (EventCaption.Push(zoneEvents[type], priority))
+            {
+                isCaptionPushed = true;
+            }
+        }
+        ThreatStates[type] = state;
+    }
+
+    const float bleeding = actor->conditions().BleedingSpeed();
+    const bool isBleeding = bleeding > 0.01f;
+    if (isBleeding)
+    {
+        danger = std::max(danger, clampr(bleeding / BleedingFull, 0.01f, 1.f));
+        isCritical = true;
+        if (!WasBleeding && EventCaption.Push(EHudCaptionEvent::Bleeding, EHudCaptionPriority::Critical))
+        {
+            isCaptionPushed = true;
+        }
+    }
+    WasBleeding = isBleeding;
+
+    const float radiation = actor->conditions().GetRadiation();
+    if (radiation > 0.05f)
+    {
+        danger = std::max(danger, clampr(radiation, 0.f, 1.f));
+    }
+
+    const float health = actor->GetfHealth();
+    const float healthLow = EventCaption.GetHealthLow();
+    if (health < healthLow && !WasHealthLow)
+    {
+        WasHealthLow = true;
+        if (EventCaption.Push(EHudCaptionEvent::HealthLow, EHudCaptionPriority::Critical))
+        {
+            isCaptionPushed = true;
+        }
+    }
+    else if (health > healthLow + 0.02f)
+    {
+        WasHealthLow = false;
+    }
+
+    ThreatLadder.SetDanger(danger, isCritical);
+
+    if (isCaptionPushed || (isCritical && danger > EPS))
+    {
+        TriggerHealthContext();
+    }
+}
+
+void CUIHudStatesWnd::UpdateWeaponCaptions()
+{
+    if (!EventCaption.IsLoaded())
+    {
+        return;
+    }
+
+    const SHudWeaponEvents& events = WeaponExtras.GetEvents();
+    bool isCaptionPushed = false;
+    if (events.IsAmmoEmpty)
+    {
+        isCaptionPushed = EventCaption.Push(EHudCaptionEvent::AmmoEmpty, EHudCaptionPriority::Warning) || isCaptionPushed;
+    }
+    else if (events.IsAmmoLow)
+    {
+        isCaptionPushed = EventCaption.Push(EHudCaptionEvent::AmmoLow, EHudCaptionPriority::Warning) || isCaptionPushed;
+    }
+    if (events.IsMisfire)
+    {
+        isCaptionPushed = EventCaption.Push(EHudCaptionEvent::Misfire, EHudCaptionPriority::Warning) || isCaptionPushed;
+    }
+    if (events.IsFireModeChanged)
+    {
+        isCaptionPushed = EventCaption.Push(EHudCaptionEvent::FireMode, EHudCaptionPriority::Info, events.FireModeText.c_str()) || isCaptionPushed;
+    }
+
+    if (isCaptionPushed)
+    {
+        TriggerWeaponContext();
+    }
+}
+
+void CUIHudStatesWnd::ApplyVitalsAlpha()
+{
+    const bool isContextual = IsContextualDisplayEnabled();
+    const float healthAlpha = isContextual ? m_health_block_alpha : 1.f;
+    HealthTrail.ApplyAlpha(healthAlpha);
+    ThreatLadder.ApplyAlpha(healthAlpha);
+
+    if (!isContextual && StaminaVisibility.IsEnabled() && m_ui_stamina_bar)
+    {
+        const bool isShown = StaminaAlpha > 0.001f;
+        m_ui_stamina_bar->Show(isShown);
+        if (isShown)
+        {
+            const auto scaleAlpha = [this](CUIStatic& item, u32 baseColor)
+            {
+                const u32 channelAlpha = (u32)clampr(iFloor(color_get_A(baseColor) * StaminaAlpha), 0, 255);
+                item.SetTextureColor(subst_alpha(item.GetTextureColor(), channelAlpha));
+            };
+            scaleAlpha(m_ui_stamina_bar->m_UIProgressItem, m_cache_stamina_progress.texture);
+            if (m_ui_stamina_bar->IsShownBackground())
+            {
+                scaleAlpha(m_ui_stamina_bar->m_UIBackgroundItem, m_cache_stamina_background.texture);
+            }
+        }
+    }
+
+    EventCaption.Update();
 }
 
