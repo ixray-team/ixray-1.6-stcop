@@ -213,7 +213,9 @@ void CUIWindow::script_register(lua_State *L)
 		.def("SetWndRect", +[](CUIWindow* self, float x, float y, float width, float height)
 			{
 				CUIWindow::VerifyScriptAccess(self, "SetWndRect");
-				const Frect rect{ x, y, width, height };
+				// SoC scripts pass the position and the size; SetWndRect(Frect) takes two corners
+				Frect rect;
+				rect.set(x, y, x + width, y + height);
 				self->SetWndRect(rect);
 			})
 
