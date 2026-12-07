@@ -963,15 +963,55 @@ xr_string CSVGStorage::BuildAtlasTableKey(const std::string_view& filesystemSubp
 
 void CSVGStorage::NormalizeRasterRequest(float requestedWidth, float requestedHeight, int& outW, int& outH) const
 {
-	const float w = requestedWidth * m_rasterUserScale;
-	const float h = requestedHeight * m_rasterUserScale;
-	int iw = static_cast<int>(std::lroundf(std::max(1.f, w)));
-	int ih = static_cast<int>(std::lroundf(std::max(1.f, h)));
-	const int cap = static_cast<int>(m_maxRasterPixels);
-	iw = std::min(iw, cap);
-	ih = std::min(ih, cap);
-	outW = iw;
-	outH = ih;
+	float w = std::max(1.f, requestedWidth * m_rasterUserScale);
+	float h = std::max(1.f, requestedHeight * m_rasterUserScale);
+	const int cap = static_cast<int>(std::min<u32>(m_maxRasterPixels, static_cast<u32>(SVGStorage_DefaultAtlasSize)));
+	const float largest = std::max(w, h);
+	if (largest > static_cast<float>(cap))
+	{
+		const float k = static_cast<float>(cap) / largest;
+		w *= k;
+		h *= k;
+	}
+	outW = std::clamp(static_cast<int>(std::lroundf(w)), 1, cap);
+	outH = std::clamp(static_cast<int>(std::lroundf(h)), 1, cap);
+}
+
+u32 CSVGStorage::CountCachedVariants(const AtlasConnection& Connection) const
+{
+	u32 Count = 0;
+	for (int i = 0; i < _kSVGStorage_MaxAtlasPlacement; ++i)
+	{
+		if (Connection.atlas_ids[i] == CTextureAtlas::element_lookupid_type(-1))
+		{
+			continue;
+		}
+		for (int j = 0; j < _kSVGStorage_MaxElementsPerAtlas; ++j)
+		{
+			if (Connection.elements_per_atlas[j + (i * _kSVGStorage_MaxElementsPerAtlas)] == CTextureAtlas::element_lookupid_type(-1))
+			{
+				break;
+			}
+			++Count;
+		}
+	}
+	return Count;
+}
+
+bool CSVGStorage::CanAddRasterVariant(const AtlasConnection& Connection) const
+{
+	if (CountCachedVariants(Connection) >= _kSVGStorage_MaxRasterVariantsPerKey)
+	{
+		return false;
+	}
+	for (int i = 0; i < _kSVGStorage_MaxAtlasPlacement; ++i)
+	{
+		if (Connection.atlas_ids[i] == CTextureAtlas::element_lookupid_type(-1))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 bool CSVGStorage::ConnectionHasExactPixelSize(const AtlasConnection& connection, int pixelW, int pixelH) const
@@ -1017,7 +1057,8 @@ bool CSVGStorage::FindNearestCachedPixelSize(const AtlasConnection& connection, 
 			const CTextureAtlas::CTextureAtlasElement& element = elements[static_cast<size_t>(static_cast<unsigned char>(connection.elements_per_atlas[element_slot]))];
 			const int ew = static_cast<int>(element.w());
 			const int eh = static_cast<int>(element.h());
-			const int score = std::abs(ew - pixelW) + std::abs(eh - pixelH);
+			const bool Covers = ew >= pixelW && eh >= pixelH;
+			const int score = (Covers ? 0 : (1 << 20)) + std::abs(ew - pixelW) + std::abs(eh - pixelH);
 			if (!hasAny || score < bestScore)
 			{
 				hasAny = true;
@@ -1056,9 +1097,13 @@ void CSVGStorage::ResolveRasterDimensions(const xr_string& atlasTableKey, float 
 	int bh = 0;
 	if (FindNearestCachedPixelSize(it->second, nw, nh, bw, bh))
 	{
-		useW = bw;
-		useH = bh;
-		return;
+		const bool CloseEnough = std::abs(bw - nw) <= 1 && std::abs(bh - nh) <= 1;
+		if (CloseEnough || !CanAddRasterVariant(it->second))
+		{
+			useW = bw;
+			useH = bh;
+			return;
+		}
 	}
 	useW = nw;
 	useH = nh;
@@ -1462,7 +1507,25 @@ CSVGStorage::AtlasConnection CSVGStorage::try_allocate(const xr_string& atlasTab
 	}
 
 	if (!was_added)
+	{
 		result = allocate(atlasTableKey, filesystemSubpath, requested_width, requested_height, tint);
+		if (p_existed && result.isValid())
+		{
+			bool Merged = false;
+			for (int i = 0; i < _kSVGStorage_MaxAtlasPlacement; ++i)
+			{
+				if (p_existed->atlas_ids[i] == CTextureAtlas::element_lookupid_type(-1))
+				{
+					p_existed->atlas_ids[i] = result.atlas_ids[0];
+					p_existed->elements_per_atlas[i * _kSVGStorage_MaxElementsPerAtlas] = result.elements_per_atlas[0];
+					Merged = true;
+					break;
+				}
+			}
+			R_ASSERT2(Merged, "svg atlas connection overflow");
+			result = *p_existed;
+		}
+	}
 
 	return result;
 }

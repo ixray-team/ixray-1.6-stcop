@@ -25,6 +25,7 @@ constexpr unsigned char _kSVGStorage_MaxAtlasPlacement = 4;
 constexpr unsigned char _kSVGStorage_MaxElementsPerAtlas = 8;
 constexpr u32 _kSVGStorage_DocumentLruCapacity = 16;
 constexpr u32 _kSVGStorage_DefaultMaxRasterPixels = 1024;
+constexpr u32 _kSVGStorage_MaxRasterVariantsPerKey = 8;
 
 class ECORE_API CSVGStorage
 {
@@ -169,6 +170,8 @@ private:
 
 	bool ConnectionHasExactPixelSize(const AtlasConnection& connection, int pixelW, int pixelH) const;
 	bool FindNearestCachedPixelSize(const AtlasConnection& connection, int pixelW, int pixelH, int& outW, int& outH) const;
+	u32 CountCachedVariants(const AtlasConnection& Connection) const;
+	bool CanAddRasterVariant(const AtlasConnection& Connection) const;
 
 	bool TryLookupUvForSize(AtlasConnection& connection, int pixelW, int pixelH, Frect& outUv, bool useNearest, CTextureAtlas** outAtlas = nullptr);
 
