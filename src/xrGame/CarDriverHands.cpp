@@ -39,6 +39,31 @@ namespace
 		return Phase;
 	}
 
+	// Elbow out follows the hand's actual travel in two different ways. A
+	// hand that moves towards the top of the rim keeps the original linear
+	// ramp over the whole half-turn. A hand that goes under the bottom stays
+	// in its configured elbow direction for 45 degrees, then turns outward
+	// over the remaining 135 degrees, so the elbow does not leave the body
+	// right after the grip starts moving down.
+	constexpr float ElbowOutLowerDeadZone = 45.f * PI / 180.f;
+
+	float ElbowOutTravelScale(float HomeAngle, float Travel)
+	{
+		const float AbsTravel = fabsf(Travel);
+
+		// The top direction of the authored grip is the same one the regrip
+		// path uses to go over the wheel, so a hand moving that way is on the
+		// upper arc even on a custom or tilted wheel.
+		const float TopDirection = (angle_normalize_signed(PI * 0.5f - HomeAngle) >= 0.f) ? 1.f : -1.f;
+		const float TravelDirection = (Travel > 0.f) ? 1.f : ((Travel < 0.f) ? -1.f : 0.f);
+		if (TravelDirection == 0.f || TravelDirection == TopDirection)
+		{
+			return std::clamp(AbsTravel / PI, 0.f, 1.f);
+		}
+
+		return std::clamp((AbsTravel - ElbowOutLowerDeadZone) / (PI - ElbowOutLowerDeadZone), 0.f, 1.f);
+	}
+
 	// Finger bend keys accept the legacy single grip angle, the "grip, air"
 	// pair, or the "grip, air, gear" triple. The gear angle is used by the
 	// right hand on the gear lever; if it is omitted, the grip angle is used.
@@ -1747,9 +1772,11 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 	// travels around the rim the pole moves to the shoulder side. The amount
 	// follows the hand's actual travel, not the steering angle, so after a
 	// regrip it reflects where the hand really is: at home it is the plain
-	// pose, at the opposite end it is fully outward.
-	const float LeftElbowBlend = ElbowOut * std::clamp(fabsf(LeftTravel) / PI, 0.f, 1.f);
-	const float RightElbowBlend = ElbowOut * std::clamp(fabsf(RightTravel) / PI, 0.f, 1.f);
+	// pose, at the opposite end it is fully outward. A hand that goes under
+	// the bottom of the rim has a 45-degree dead zone before the elbow starts
+	// moving out; the upper arc keeps the full linear ramp.
+	const float LeftElbowBlend = ElbowOut * ElbowOutTravelScale(LeftState.HomeAngle, LeftTravel);
+	const float RightElbowBlend = ElbowOut * ElbowOutTravelScale(RightState.HomeAngle, RightTravel);
 
 	// SolveLimb adds the offset to the current elbow vector, so build the
 	// offset that turns that vector exactly to the requested outward direction.
