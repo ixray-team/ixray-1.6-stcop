@@ -9,6 +9,10 @@
 #include "IGame_Persistent.h"
 #include "line_edit_control.h"
 
+#ifdef IXR_WINDOWS
+#include <imgui_internal.h>
+#endif
+
 Fvector2 fingerInitialPos;
 #define DEADZONE_SIZE 0.2f
 bool CRenderDevice::on_event	(SDL_Event& Event)
@@ -205,6 +209,12 @@ bool CRenderDevice::on_event	(SDL_Event& Event)
 		return true;
 	}
 
+#ifdef IXR_WINDOWS
+	const ImGuiContext* Context = ImGui::GetCurrentContext();
+	// The IME request reflects focus changes made during the last ImGui render.
+	const bool ImGuiWantsTextInput = Context && Context->PlatformImeData.WantTextInput;
+#endif
+
 	switch (Event.type)
 	{
 		case SDL_EVENT_WINDOW_MOUSE_ENTER:
@@ -236,7 +246,7 @@ bool CRenderDevice::on_event	(SDL_Event& Event)
 		case SDL_EVENT_TEXT_INPUT:
 		{
 #ifdef IXR_WINDOWS
-			if (ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput)
+			if (ImGuiWantsTextInput)
 			{
 				break;
 			}
@@ -246,6 +256,19 @@ bool CRenderDevice::on_event	(SDL_Event& Event)
 		}
 		case SDL_EVENT_KEY_DOWN:
 		{
+#ifdef IXR_WINDOWS
+			if (ImGuiWantsTextInput)
+			{
+				break;
+			}
+
+			// A key pressed in ImGui can still repeat after the text field loses focus.
+			if (Event.key.repeat && !pInput->iGetAsyncKeyState(Event.key.scancode))
+			{
+				break;
+			}
+#endif
+
 			pInput->KeyboardButtonUpdate(Event.key.scancode, true);
 
 #ifdef DEBUG_DRAW
@@ -316,3 +339,4 @@ bool CRenderDevice::on_event	(SDL_Event& Event)
 
 	return true;
 }
+

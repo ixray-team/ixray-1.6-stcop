@@ -242,6 +242,11 @@ void CImGuiManager::UpdateCapture()
                 CaptureInputs = !CaptureInputs;
             }
 
+			if (!CaptureInputs && ImGui::GetCurrentContext()->PlatformImeData.WantTextInput)
+			{
+				ImGui::SetWindowFocus(nullptr);
+			}
+
             keyProcessed = true;
         }
     }
@@ -290,3 +295,4 @@ CImGuiManager& CImGuiManager::Instance()
 	static CImGuiManager Object;
 	return Object;
 }
+
