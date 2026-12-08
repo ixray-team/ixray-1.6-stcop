@@ -15,6 +15,29 @@ collide::rq_result GetPickResult(Fvector pos, Fvector dir, float range, CObject*
 #include "holder_custom.h"
 #include "ExplosiveRocket.h"
 #include "CameraFirstEye.h"
+
+namespace
+{
+	// wpn_section accepts one section or a comma-separated list of
+	// alternatives ("stationary_mgun, wpn_pkm"). The first section present in
+	// the current game config wins, so one vehicle model can be reused in games
+	// that ship different weapon sets.
+	shared_str SelectWeaponSection(LPCSTR List)
+	{
+		if (List == nullptr)
+			return shared_str();
+
+		for (int Index = 0, Count = _GetItemCount(List); Index < Count; ++Index)
+		{
+			string128 Item;
+			_GetItem(List, Index, Item);
+			if (Item[0] != 0 && pSettings->section_exist(Item))
+				return shared_str(Item);
+		}
+		return shared_str();
+	}
+}
+
 void CCarTurret::BoneCallbackX		(CBoneInstance *B)
 {
 	CCarTurret	*P = static_cast<CCarTurret*>(B->callback_param());
@@ -1122,8 +1145,8 @@ CCarWeapon::CCarWeapon(CCar* pcar, LPCSTR definition, int idx)
 	if(pUserData->line_exist(definition, idx ? line_prefix : "wpn_section"))
 	{
 		
-		m_weaponsect = pUserData->r_string(definition, idx ? line_prefix : "wpn_section");
-		if(pSettings->section_exist(m_weaponsect))
+		m_weaponsect = SelectWeaponSection(pUserData->r_string(definition, idx ? line_prefix : "wpn_section"));
+		if(m_weaponsect.size() != 0)
 		{
 			if (pSettings->line_exist(m_weaponsect, "fire_modes"))
 			{
@@ -1146,7 +1169,7 @@ CCarWeapon::CCarWeapon(CCar* pcar, LPCSTR definition, int idx)
 				m_aFireModes.push_back	(-1);
 			}
 
-			LoadParams(m_weaponsect);
+			LoadParams(*m_weaponsect);
 			m_AvlblMgun = true;
 		}
 	}
