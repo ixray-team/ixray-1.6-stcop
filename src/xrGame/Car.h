@@ -1000,6 +1000,7 @@ virtual void ApplyDamage(u16 level);
 		bool TestPass(const Fvector& pos,const Fvector& dir);
 		bool IsExitThroughDoor(const Fvector& pos,const Fvector& dir);
 		void BuildExitArea();
+		bool GetLocalDoorBounds(Fobb& OutBounds) const;
 		void GetExitPosition(Fvector& pos);
 		Fvector GetWorldPosition();
 		Fvector GetClosedWorldPosition();
@@ -1692,6 +1693,7 @@ public:
 	void					ZoomCamera					(int cmd, float step, ECarZoomMode mode);
 	void					detach_Actor				();
 	void					RecalculateExitPosition		();
+	SDoor*					GetFallbackExitDoor			();
 	bool					IsSprintHeld				() const;
 	bool					attach_Actor				(CGameObject* actor);
 	void					TeleportCarAndDriver		(const Fvector& position);
@@ -1715,10 +1717,12 @@ public:
 		None,
 		Open,
 		Close,
+		Enter,
 	};
 	EDoorAction				GetInsideDoorAction		(const Fvector& look_pos, const Fvector& look_dir);
 	// Outside path: returns true when the aim is on a normal door, and sets
 	// action to what Use() would do with it (None when nothing happens now).
+	// A rigid door without a physics joint returns Enter instead of Open.
 	bool					GetOutsideDoorAction	(const Fvector& look_pos, const Fvector& look_dir, EDoorAction& action);
 // 	bool					All_Doors_closed			();
 	SDoor*					GetNearestDoor				(Fvector look_pos, Fvector look_dir, bool special = false);

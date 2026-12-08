@@ -30,6 +30,9 @@ constexpr float CarDoorSpringDamping = 0.5f;
 constexpr float CarDoorSpringSettleAngle = 0.01f;
 constexpr float CarDoorSpringSettleRate = 0.2f;
 constexpr float CarDoorTopExitNormalY = 0.7f;
+// A rigid door is entered and left by aiming through its opening. The full
+// aim cone is twice this half-angle.
+constexpr float CarDoorRigidAimCos = 0.70710678f;
 // A door that cannot reach its open limit must stop pushing. The opening
 // motor drives at a constant force, so a blocked leaf would keep pressing
 // the obstacle (and wake the physics every step) forever.
@@ -69,6 +72,40 @@ void CCar::SDoor::Init()
 	float HoldTorqueFactor = pcar->m_doors_hold_factor;
 	float OpenVelFactor = pcar->m_doors_vel_factor;
 	hold_at_speed = pcar->m_doors_hold_at_speed;
+
+	// A door bone without a usable hinge never opens, but its [bone_name]
+	// settings still control the use distance and the enter/exit flags.
+	// Read them before the early return so a rigid door honours them too.
+	IKinematics* pKinematics = smart_cast<IKinematics*>(pcar->Visual());
+	CInifile* ini = pKinematics != nullptr ? pKinematics->LL_UserData() : nullptr;
+	LPCSTR bone_name = pKinematics != nullptr ? pKinematics->LL_BoneName_dbg(bone_id) : nullptr;
+	if (ini != nullptr && bone_name != nullptr && ini->section_exist(bone_name))
+	{
+		if (ini->line_exist(bone_name, "use_distance"))
+			dist_to_door_avlbl = ini->r_float(bone_name, "use_distance");
+		OpenTorqueFactor = ini->read_if_exists<float>(bone_name, "open_torque_factor", OpenTorqueFactor);
+		HoldTorqueFactor = ini->read_if_exists<float>(bone_name, "hold_torque_factor", HoldTorqueFactor);
+		OpenVelFactor = ini->read_if_exists<float>(bone_name, "open_vel_factor", OpenVelFactor);
+
+		if (ini->line_exist(bone_name, "non_enterable"))
+			non_enterable = !!ini->r_bool(bone_name, "non_enterable");
+		if (ini->line_exist(bone_name, "non_exitable"))
+			non_exitable = !!ini->r_bool(bone_name, "non_exitable");
+		if (ini->line_exist(bone_name, "spring_loaded"))
+			spring_loaded_door = !!ini->r_bool(bone_name, "spring_loaded");
+		if (ini->line_exist(bone_name, "hold_at_speed"))
+			hold_at_speed = !!ini->r_bool(bone_name, "hold_at_speed");
+		if (ini->line_exist(bone_name, "broken_door_handle"))
+			broken_door_handle = !!ini->r_bool(bone_name, "broken_door_handle");
+		if (ini->line_exist(bone_name, "lamba_door"))
+			lamba_door = !!ini->r_bool(bone_name, "lamba_door");
+		if (ini->line_exist(bone_name, "exclusive_group"))
+			exclusive_group = ini->r_string(bone_name, "exclusive_group");
+
+		if (ini->line_exist(bone_name, "no_deactivate"))
+			no_deactivate = !!ini->r_bool(bone_name, "no_deactivate");
+	}
+
 	auto BoneIt = pcar->bone_map.find(bone_id);
 	joint = BoneIt != pcar->bone_map.end() ? BoneIt->second.joint : nullptr;
 	if (joint == nullptr || joint->PSecond_element() == nullptr)
@@ -85,56 +122,23 @@ void CCar::SDoor::Init()
 	joint->GetAxisSDfactors(default_axis_sf, default_axis_df, 0);
 	Fvector door_axis;
 	dJointGetHingeAxis (joint->GetDJoint(), (float*) &door_axis);
-	IKinematics* pKinematics = smart_cast<IKinematics*>(pcar->Visual());
-	if (pKinematics)
+	// A rigid door never plays these sounds, so only a jointed door creates them.
+	if (ini != nullptr && bone_name != nullptr &&
+		ini->section_exist("car_sound") && ini->line_exist("car_sound", "snd_volume"))
 	{
-		CInifile* ini = pKinematics->LL_UserData();
-		if (ini)
+		string128 door_line_open, door_line_close;
+		xr_sprintf(door_line_open, "%s_open", bone_name);
+		xr_sprintf(door_line_close, "%s_close", bone_name);
+		// Not muffled in the cabin
+		if (ini->line_exist("car_sound", door_line_open))
 		{
-			LPCSTR bone_name = pKinematics->LL_BoneName_dbg(bone_id);
-			if (ini->section_exist("car_sound") && ini->line_exist("car_sound", "snd_volume"))
-			{
-				string128 door_line_open, door_line_close;
-				xr_sprintf(door_line_open, "%s_open", bone_name);
-				xr_sprintf(door_line_close, "%s_close", bone_name);
-				// Not muffled in the cabin
-				if (ini->line_exist("car_sound", door_line_open))
-				{
-					snd_door_open.create(ini->r_string("car_sound", door_line_open), st_Effect, sg_SourceType);
-					snd_door_open.set_ignore_bus_shaders(true);
-				}
-				if (ini->line_exist("car_sound", door_line_close))
-				{
-					snd_door_close.create(ini->r_string("car_sound", door_line_close), st_Effect, sg_SourceType);
-					snd_door_close.set_ignore_bus_shaders(true);
-				}
-			}
-			if (ini->section_exist(bone_name))
-			{
-				if (ini->line_exist(bone_name, "use_distance"))
-					dist_to_door_avlbl = ini->r_float(bone_name, "use_distance");
-				OpenTorqueFactor = ini->read_if_exists<float>(bone_name, "open_torque_factor", OpenTorqueFactor);
-				HoldTorqueFactor = ini->read_if_exists<float>(bone_name, "hold_torque_factor", HoldTorqueFactor);
-				OpenVelFactor = ini->read_if_exists<float>(bone_name, "open_vel_factor", OpenVelFactor);
-
-				if (ini->line_exist(bone_name, "non_enterable"))
-					non_enterable = !!ini->r_bool(bone_name, "non_enterable");
-				if (ini->line_exist(bone_name, "non_exitable"))
-					non_exitable = !!ini->r_bool(bone_name, "non_exitable");
-				if (ini->line_exist(bone_name, "spring_loaded"))
-					spring_loaded_door = !!ini->r_bool(bone_name, "spring_loaded");
-				if (ini->line_exist(bone_name, "hold_at_speed"))
-					hold_at_speed = !!ini->r_bool(bone_name, "hold_at_speed");
-				if (ini->line_exist(bone_name, "broken_door_handle"))
-					broken_door_handle = !!ini->r_bool(bone_name, "broken_door_handle");
-				if (ini->line_exist(bone_name, "lamba_door"))
-					lamba_door = !!ini->r_bool(bone_name, "lamba_door");
-				if (ini->line_exist(bone_name, "exclusive_group"))
-					exclusive_group = ini->r_string(bone_name, "exclusive_group");
-
-				if (ini->line_exist(bone_name, "no_deactivate"))
-					no_deactivate = !!ini->r_bool(bone_name, "no_deactivate");
-			}
+			snd_door_open.create(ini->r_string("car_sound", door_line_open), st_Effect, sg_SourceType);
+			snd_door_open.set_ignore_bus_shaders(true);
+		}
+		if (ini->line_exist("car_sound", door_line_close))
+		{
+			snd_door_close.create(ini->r_string("car_sound", door_line_close), st_Effect, sg_SourceType);
+			snd_door_close.set_ignore_bus_shaders(true);
 		}
 	}
 	Fmatrix door_transform;
@@ -310,14 +314,12 @@ void CCar::SDoor::Init()
 	// limit explicitly instead of assuming default_opened_angle is always it.
 	spring_opened_angle = (pos_open > 0.f) ? default_closed_angle : default_opened_angle;
 	joint->PSecond_element()->SetAirResistance(0, 0);
-	CInifile* ini = pKinematics->LL_UserData();
-	LPCSTR b_name = pKinematics->LL_BoneName_dbg(bone_id);
-	if (ini->section_exist(b_name))
+	if (ini != nullptr && bone_name != nullptr && ini->section_exist(bone_name))
 	{
-		if (ini->line_exist(b_name, "linear_factor") && ini->line_exist(b_name, "angular_factor"))
+		if (ini->line_exist(bone_name, "linear_factor") && ini->line_exist(bone_name, "angular_factor"))
 		{
-			default_lin_resist = default_k_l * ini->r_float(b_name, "linear_factor");
-			default_ang_resist = default_k_w * ini->r_float(b_name, "angular_factor");
+			default_lin_resist = default_k_l * ini->r_float(bone_name, "linear_factor");
+			default_ang_resist = default_k_w * ini->r_float(bone_name, "angular_factor");
 			joint->PSecond_element()->SetAirResistance(default_lin_resist, default_ang_resist);
 		}
 	}
@@ -337,18 +339,17 @@ void CCar::SDoor::Init()
 }
 bool CCar::SDoor::Open()
 {
+	// A rigid door has no leaf to animate and always stays closed. Returning
+	// before the exclusive-group check also keeps its configured group from
+	// refusing a door that cannot open anyway.
+	if (!joint)
+		return true;
+
 	// A door may only start opening while its exclusive group is free. A door
 	// that is already opening or opened is never refused: stopping it would
 	// leave a half-open leaf with a dead motor.
 	if ((state == closed || state == closing) && !CanStartOpening())
 		return false;
-
-	if(!joint)
-	{
-		state=opened;
-
-		return true;
-	}
 
 	switch(state) 
 	{
@@ -390,16 +391,15 @@ bool CCar::SDoor::IsFullyOpen()
 
 bool CCar::SDoor::Reopen()
 {
+	// A rigid door is already passable without a motor and its state must stay
+	// closed, so the exit path has nothing to retry.
+	if (!joint)
+		return true;
+
 	// The exit path retries a door that is not fully open. A door that has to
 	// start from closed or closing obeys the exclusive group like Open() does.
 	if ((state == closed || state == closing) && !CanStartOpening())
 		return false;
-
-	if (!joint)
-	{
-		state = opened;
-		return true;
-	}
 
 	if (state == broken)
 		return true;
@@ -464,11 +464,8 @@ bool CCar::SDoor::CanStartOpening() const
 
 void CCar::SDoor::Close()
 {
-	if(!joint)
-	{
-		state=closed;
+	if (!joint)
 		return;
-	}
 
 	switch(state)
 	{
@@ -878,6 +875,36 @@ float CCar::SDoor::GetAngle()
 	if(!joint||!joint->bActive) return 0.f;
 	return dJointGetHingeAngle(joint->GetDJoint());
 }
+bool CCar::SDoor::GetLocalDoorBounds(Fobb& OutBounds) const
+{
+	if (pcar == nullptr || bone_id == BI_NONE)
+		return false;
+
+	// The cached visual bounds describe the whole leaf, including vertices
+	// that are not part of the bone OBB. They are already in the door's bind
+	// space, so no extra rotation is needed.
+	if (ExitAreaValid)
+	{
+		Fvector Center;
+		Fvector Half;
+		ExitArea.get_CD(Center, Half);
+
+		OutBounds.m_rotate.identity();
+		OutBounds.m_translate = Center;
+		OutBounds.m_halfsize = Half;
+		return true;
+	}
+
+	IKinematics* K = PKinematics(pcar->Visual());
+	if (K == nullptr || bone_id >= K->LL_BoneCount())
+		return false;
+
+	OutBounds = K->LL_GetData(bone_id).obb;
+	return OutBounds.m_halfsize.x > EPS ||
+		OutBounds.m_halfsize.y > EPS ||
+		OutBounds.m_halfsize.z > EPS;
+}
+
 Fvector CCar::SDoor::GetWorldPosition()
 {
 	if (pcar == nullptr)
@@ -886,6 +913,21 @@ Fvector CCar::SDoor::GetWorldPosition()
 	IKinematics* K = PKinematics(pcar->Visual());
 	if (K == nullptr || bone_id == BI_NONE || bone_id >= K->LL_BoneCount())
 		return pcar->XFORM().c;
+
+	// A rigid door never moves, so its visual leaf centre is a better aim and
+	// distance point than the bone pivot, which often sits on the hinge.
+	if (joint == nullptr && pcar->bones_bind_forms.size() > bone_id)
+	{
+		Fobb Bounds;
+		if (GetLocalDoorBounds(Bounds))
+		{
+			Fmatrix DoorForm;
+			DoorForm.mul(pcar->XFORM(), pcar->bones_bind_forms[bone_id]);
+			Fvector Center;
+			DoorForm.transform_tiny(Center, Bounds.m_translate);
+			return Center;
+		}
+	}
 
 	Fmatrix BoneMatrix;
 	Fmatrix BoneMatrixRes;
@@ -898,6 +940,10 @@ Fvector CCar::SDoor::GetWorldPosition()
 
 Fvector CCar::SDoor::GetClosedWorldPosition()
 {
+	// A rigid door is always in its closed bind pose.
+	if (joint == nullptr)
+		return GetWorldPosition();
+
 	if (pcar == nullptr || pcar->bones_bind_forms.empty() || bone_id == BI_NONE)
 		return GetWorldPosition();
 
@@ -1152,13 +1198,58 @@ void CCar::SDoor::GetExitPosition(Fvector& pos)
 		return;
 	}
 	{
-		//CBoneInstance bi=K->LL_GetBoneInstance(bone_id);
-		CBoneData& bd=K->LL_GetData(bone_id);
-		Fobb bb;//=bd.obb;
-		
 		Fmatrix pf;
 		pf.mul(pcar->XFORM(),pcar->bones_bind_forms[bone_id]);
-		bb.transform(bd.obb,pf);
+
+		Fobb LocalBounds;
+		bool HasBounds = false;
+		if (joint == nullptr)
+			HasBounds = GetLocalDoorBounds(LocalBounds);
+		else
+		{
+			LocalBounds = K->LL_GetData(bone_id).obb;
+			HasBounds = true;
+		}
+
+		if (!HasBounds)
+		{
+			// No visual vertices and no usable bone OBB. Build a thin box at
+			// the bone origin whose thickness axis points away from the car.
+			Fvector OutWorld;
+			OutWorld.sub(pf.c, pcar->Position());
+			OutWorld.y = 0.f;
+			if (!safe_normalize(OutWorld))
+				OutWorld.set(pcar->XFORM().i);
+
+			Fmatrix InvDoorForm = pf;
+			InvDoorForm.invert();
+
+			Fvector OutLocal;
+			InvDoorForm.transform_dir(OutLocal, OutWorld);
+			if (!safe_normalize(OutLocal))
+				OutLocal.set(0.f, 0.f, 1.f);
+
+			Fvector Helper = _abs(OutLocal.y) < 0.9f
+				? Fvector().set(0.f, 1.f, 0.f)
+				: Fvector().set(1.f, 0.f, 0.f);
+			Fvector Side;
+			Side.crossproduct(OutLocal, Helper);
+			if (!safe_normalize(Side))
+				Side.set(0.f, 0.f, 1.f);
+			Fvector Up;
+			Up.crossproduct(Side, OutLocal);
+			if (!safe_normalize(Up))
+				Up.set(0.f, 1.f, 0.f);
+
+			LocalBounds.m_rotate.i = OutLocal;
+			LocalBounds.m_rotate.j = Up;
+			LocalBounds.m_rotate.k = Side;
+			LocalBounds.m_translate.set(0.f, 0.f, 0.f);
+			LocalBounds.m_halfsize.set(0.2f, 0.5f, 0.5f);
+		}
+
+		Fobb bb;
+		bb.transform(LocalBounds, pf);
 		bb.xform_get(pf);
 		pos.set(pf.c);
 		Fvector add,add1;
@@ -1319,13 +1410,22 @@ bool CCar::SDoor::TestPass(const Fvector& pos,const Fvector& dir)
 			if(bone_id == BI_NONE || bone_id >= pKinematics->LL_BoneCount())
 				return false;
 		}
-		Fmatrix pf, global, local;
-		global = pcar->XFORM();
-		local = pcar->bones_bind_forms[bone_id];
-		pf.mul(global,local);
-		Fvector dif;
-		dif.sub(pf.c,pos);
-		return (dif.dotproduct(dir)>0.f);
+		// The rigid door has no leaf to open, so the aim is checked against
+		// the visual leaf centre inside a 45-degree half-angle. The upper
+		// limit is deliberately smaller than the old 90-degree half-angle:
+		// entering has to be aimed through the doorway, not just at the side
+		// of the car.
+		Fvector ToDoor;
+		ToDoor.sub(GetWorldPosition(), pos);
+		const float Distance = ToDoor.magnitude();
+		if (Distance <= EPS)
+			return true;
+
+		Fvector LookDir = dir;
+		if (!safe_normalize(LookDir))
+			return false;
+
+		return ToDoor.dotproduct(LookDir) >= CarDoorRigidAimCos * Distance;
 	}
 	float lo_ext,hi_ext;
 	Fvector door_axis,door_pos,door_dir,closed_door_dir;
@@ -1454,6 +1554,14 @@ void CCar::SDoor::SetDefaultNetState()
 
 void CCar::SDoor::Break()
 {
+	// A rigid door cannot visually break, so keep its invariant even if a
+	// caller reaches this method directly.
+	if (!joint)
+	{
+		state = closed;
+		return;
+	}
+
 	switch(state) {
 	case closed:
 		ClosedToOpening(false);
@@ -1532,6 +1640,10 @@ bool CCar::HasOpenNormalDoor() const
 	for (const auto& DoorEntry : m_doors)
 	{
 		const SDoor& Door = DoorEntry.second;
+		// A rigid door is always closed and cannot connect the cabin with the
+		// outside, even if an old save left a non-closed state on it.
+		if (Door.joint == nullptr)
+			continue;
 		if (Door.non_enterable || Door.non_exitable)
 			continue;
 
@@ -1668,13 +1780,28 @@ bool CCar::GetOutsideDoorAction(const Fvector& look_pos, const Fvector& look_dir
 	const u16 bone = GetNearestBone(look_pos, look_dir, distance);
 	(void)distance;
 
-	SDoor* door = Get_Door(bone);
+	// Unlike the inside hint, the outside hint must also see rigid doors:
+	// they are entered through the opening even though they never open.
+	SDoor* door = Get_Door(bone, true);
 	if (door == nullptr || door->bone_id == m_bone_trunk)
 		return false;
 
 	// Out of reach is not a door hint: the push hint may take over instead.
 	if (!door->IsDistOfSight(look_pos))
 		return false;
+
+	if (door->joint == nullptr)
+	{
+		// A rigid door has no open/close action. It is a normal entry door
+		// when the actor can aim through its opening.
+		if (door->recursive_door || door->non_enterable)
+			return false;
+		if (!door->CanEnter(look_pos, look_dir, look_pos))
+			return false;
+
+		action = EDoorAction::Enter;
+		return true;
+	}
 
 	if (door->recursive_door)
 	{

@@ -2837,6 +2837,9 @@ void CCar::UpdateCL()
 		{
 			for (auto& i : m_doors)
 			{
+				// A rigid door is always closed and never opens the cabin.
+				if (i.second.joint == nullptr)
+					continue;
 				if (i.second.state != SDoor::closed)
 				{
 					for (u16 IndoorDoorBone : m_indoor_l_available_doors)
@@ -4304,6 +4307,44 @@ void CCar::RestoreExplosionState()
 		StartExplosionTimer();
 }
 
+CCar::SDoor* CCar::GetFallbackExitDoor()
+{
+	if (m_doors.empty())
+		return nullptr;
+
+	SDoor* Jointed = nullptr;
+	SDoor* Rigid = nullptr;
+
+	for (auto& DoorEntry : m_doors)
+	{
+		SDoor& Door = DoorEntry.second;
+		if (DoorEntry.first == m_bone_trunk)
+			continue;
+		if (Door.non_exitable)
+			continue;
+
+		if (Door.joint != nullptr)
+		{
+			if (!Door.recursive_door)
+				return &Door;
+			if (Jointed == nullptr)
+				Jointed = &Door;
+		}
+		else if (Rigid == nullptr)
+		{
+			Rigid = &Door;
+		}
+	}
+
+	if (Jointed != nullptr)
+		return Jointed;
+	if (Rigid != nullptr)
+		return Rigid;
+
+	// Every door is a trunk or non-exitable: keep the old map-order fallback.
+	return &m_doors.begin()->second;
+}
+
 void CCar::RecalculateExitPosition()
 {
 	if (m_doors.empty() || bones_bind_forms.empty())
@@ -4313,12 +4354,16 @@ void CCar::RecalculateExitPosition()
 	}
 
 	auto door = m_doors.find(m_exit_door_bone);
-	if (door == m_doors.end())
+	if (door != m_doors.end())
 	{
-		door = m_doors.begin();
+		door->second.GetExitPosition(m_exit_position);
+		return;
 	}
 
-	door->second.GetExitPosition(m_exit_position);
+	if (SDoor* Fallback = GetFallbackExitDoor())
+		Fallback->GetExitPosition(m_exit_position);
+	else
+		m_exit_position.set(Position());
 }
 
 bool CCar::IsSprintHeld() const
@@ -4549,8 +4594,10 @@ void CCar::DoExit()
 	CActor* A=OwnerActor();
 	if(A)
 	{
-		if(!m_doors.empty())m_doors.begin()->second.GetExitPosition(m_exit_position);
-		else m_exit_position.set(Position());
+		if (SDoor* ExitDoor = GetFallbackExitDoor())
+			ExitDoor->GetExitPosition(m_exit_position);
+		else
+			m_exit_position.set(Position());
 		A->detach_Vehicle();
 
 		if (CurrentGameUI()->UIMainIngameWnd->CarPanel().IsShown())
@@ -6584,25 +6631,41 @@ CCar::SDoor* GNearestDoor(CCar* pcar, xr_map<u16,CCar::SDoor> &doors, bool SkipB
 	Fvector center;
 	Actor()->Center(center);
 
-	xr_map<float, CCar::SDoor*> m_doors;
-	for (auto I=doors.begin(); I!=doors.end(); ++I)
-	{
-		if(I->second.bone_id == BI_NONE) continue;
-		if(I->second.non_enterable) continue;
-		if(I->second.non_exitable) continue;
-		// A door that still has to open cannot be used for the exit while its
-		// exclusive partner holds the group: try the next nearest door. An
-		// already opened door is always usable.
-		if (SkipBusyGroups &&
-			(I->second.state == CCar::SDoor::closed || I->second.state == CCar::SDoor::closing) &&
-			!I->second.CanStartOpening())
-			continue;
-		m_doors.insert(std::make_pair(I->second.GetClosedWorldPosition().distance_to(center), &I->second));
-	}
-	if (m_doors.empty())
-		return nullptr;
+	const u16 TrunkBone = pcar->GetTrunkBone();
 
-	return std::min_element(m_doors.begin(), m_doors.end())->second;
+	auto FindNearest = [&](bool Jointed) -> CCar::SDoor*
+	{
+		xr_map<float, CCar::SDoor*> Candidates;
+		for (auto I = doors.begin(); I != doors.end(); ++I)
+		{
+			CCar::SDoor& Door = I->second;
+			if (Door.bone_id == BI_NONE) continue;
+			// The trunk is handled by TryTrunk() and must not steal a normal
+			// door exit or the post-entry close.
+			if (Door.bone_id == TrunkBone) continue;
+			if (Door.non_enterable) continue;
+			if (Door.non_exitable) continue;
+			if ((Door.joint != nullptr) != Jointed) continue;
+			// A rigid door never opens, so its group and state are irrelevant.
+			// A jointed door that still has to open cannot be used while its
+			// exclusive partner holds the group: try the next nearest door.
+			if (Jointed && SkipBusyGroups &&
+				(Door.state == CCar::SDoor::closed || Door.state == CCar::SDoor::closing) &&
+				!Door.CanStartOpening())
+				continue;
+			Candidates.insert(std::make_pair(Door.GetClosedWorldPosition().distance_to(center), &Door));
+		}
+
+		if (Candidates.empty())
+			return nullptr;
+		return std::min_element(Candidates.begin(), Candidates.end())->second;
+	};
+
+	// Prefer a normal door that can actually open; a rigid door is the
+	// fallback for cars whose doors have no physics joint.
+	if (CCar::SDoor* Door = FindNearest(true))
+		return Door;
+	return FindNearest(false);
 }
 
 bool CCar::Use(const Fvector& pos,const Fvector& dir,const Fvector& foot_pos)
@@ -6727,7 +6790,10 @@ bool CCar::Use(const Fvector& pos,const Fvector& dir,const Fvector& foot_pos)
 		{
 			if (SDoor* LastDoor = GNearestDoor(this, m_doors, true))
 			{
-				const bool NeedsOpening = LastDoor->state != CCar::SDoor::opened || !LastDoor->IsFullyOpen();
+				// A rigid door is passable as soon as the player aims through
+				// it: it has no motor to start and no opening delay.
+				const bool NeedsOpening = LastDoor->joint != nullptr &&
+					(LastDoor->state != CCar::SDoor::opened || !LastDoor->IsFullyOpen());
 
 				// GNearestDoor skipped the doors whose exclusive group is held
 				// by another open door, so a retry that is still needed here can
