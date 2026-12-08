@@ -76,5 +76,5 @@ struct SInventoryItemDesc final
 
 	void Load(const shared_str& Section);
 	xr_optional<float> AttachAimBoneZOffset(const shared_str& Section) const;
-	bool ExportHudAimZOffsets(const shared_str& Section) const;
+	bool SaveHudAimZOffsets(const shared_str& Section, bool ToConfig) const;
 };

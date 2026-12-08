@@ -174,7 +174,7 @@ xr_optional<float> SInventoryItemDesc::AttachAimBoneZOffset(const shared_str& Se
 	return Placement != m_attach_placements.end() ? Placement->second.AimBoneZOffset : xr_optional<float>{};
 }
 
-bool SInventoryItemDesc::ExportHudAimZOffsets(const shared_str& Section) const
+bool SInventoryItemDesc::SaveHudAimZOffsets(const shared_str& Section, bool ToConfig) const
 {
 	if (HudAimZEdits.empty())
 	{
@@ -184,10 +184,23 @@ bool SInventoryItemDesc::ExportHudAimZOffsets(const shared_str& Section) const
 	string_path Name, Source, Output;
 	xr_strconcat(Name, "attachments\\", Section.c_str(), ".json");
 	FS.update_path(Source, "$game_config$", Name);
-	xr_strconcat(Output, "hud_adjust\\", Name);
-	FS.update_path(Output, "$app_data_root$", Output);
+	if (ToConfig)
+	{
+		const auto* File = FS.exist(Source);
+		if (File && File->vfs != 0xffffffff)
+		{
+			Msg("! Cannot save HUD aim Z offsets to packed config: %s", Source);
+			return false;
+		}
+		xr_strcpy(Output, File && File->wrap ? File->wrap : Source);
+	}
+	else
+	{
+		xr_strconcat(Output, "hud_adjust\\", Name);
+		FS.update_path(Output, "$app_data_root$", Output);
+	}
 
-	auto Json = ReadAttachmentPlacements<nlohmann::ordered_json>(FS.exist(Output) ? Output : Source);
+	auto Json = ReadAttachmentPlacements<nlohmann::ordered_json>(!ToConfig && FS.exist(Output) ? Output : Source);
 	if (Json.is_null())
 	{
 		return false;
@@ -223,7 +236,7 @@ bool SInventoryItemDesc::ExportHudAimZOffsets(const shared_str& Section) const
 	auto Writer = FS.wg_open(Output);
 	if (!Writer || !Writer->valid())
 	{
-		Msg("! Cannot export HUD aim Z offsets: %s", Output);
+		Msg("! Cannot save HUD aim Z offsets: %s", Output);
 		return false;
 	}
 	Writer->w(Data.data(), static_cast<u32>(Data.size()));

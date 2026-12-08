@@ -304,20 +304,56 @@ static void HudAdjustDrawSightBone(CInventoryItem& Sight)
 	ImGui::TreePop();
 }
 
+static xr_string HudAdjustConfigSections(xr_string_view Text, bool ToConfig)
+{
+	xr_string Result;
+	while (!Text.empty())
+	{
+		const size_t End = Text.find('\n');
+		xr_string_view Line = Text.substr(0, End == xr_string_view::npos ? Text.size() : End + 1);
+		Text.remove_prefix(Line.size());
+
+		if (ToConfig && Line.starts_with('['))
+		{
+			Result += '!';
+		}
+		else if (!ToConfig && Line.starts_with("!["))
+		{
+			Line.remove_prefix(1);
+		}
+		Result.append(Line.data(), Line.size());
+	}
+	return Result;
+}
+
+static bool HudAdjustLoadConfig(const char* Path, CInifile& File)
+{
+	const auto* Source = FS.exist(Path);
+	if (Source == nullptr)
+	{
+		return true;
+	}
+
+	auto Reader = FS.rg_open(Path);
+	if (!Reader || Source->vfs != 0xffffffff)
+	{
+		return false;
+	}
+
+	const xr_string_view Text(static_cast<const char*>(Reader->pointer()), Reader->length());
+	xr_string Sections = HudAdjustConfigSections(Text, false);
+	IReader Input(Sections.data(), Sections.size());
+	CInifile Existing(&Input);
+	File.sections() = std::move(Existing.sections());
+	return true;
+}
+
 static void HudAdjustDrawSaveButton()
 {
-	//ImGui::PushItemWidth(-1);
-	//ImGui::SameLine(ImGui::CalcItemWidth() - ImGui::CalcTextSize("Save").x);
-
-	//ImGui::SameLine(ImGui::CalcItemWidth() - ImGui::CalcTextSize("?").x);
-	//ImGui::Button("?");
-	//
-	//if (ImGui::IsItemHovered())
-	//{
-	//	ImGui::SetTooltip("* Shift + drag\nFor slower value change\n* Ctrl + click(or double click)\nInput text into slider\n* Alt + drag\nFor quick value change, opposite of Shift key");
-	//}
-
-	if (!ImGui::Button("Save"))
+	const bool Export = ImGui::Button("Save");
+	ImGui::SameLine();
+	const bool ToConfig = ImGui::Button("Save to config");
+	if (!Export && !ToConfig)
 	{
 		return;
 	}
@@ -326,25 +362,35 @@ static void HudAdjustDrawSaveButton()
 	attachable_hud_item* p_hud_item_first = g_player_hud->attached_item(0);
 	attachable_hud_item* p_hud_item_second = g_player_hud->attached_item(1);
 	
-	FS.update_path(fn, "$app_data_root$", "hud_adjust\\saved.ltx");
-	CInifile file(fn, false, true, true);
-	file.set_override_names(true);
-	
-	bool AimOffsetsSaved = true;
-	xr_hash_set<shared_str> AimOffsetOwners;
-	const auto ExportAimOffsets = [&](PIItem Mount)
+	if (ToConfig)
 	{
-		const auto& Section = Mount->object().cNameSect();
-		if (AimOffsetOwners.insert(Section).second)
-		{
-			AimOffsetsSaved = Mount->ItemDesc().ExportHudAimZOffsets(Section) && AimOffsetsSaved;
-		}
-	};
+		FS.update_path(fn, "$game_config$", "mod_system_zzzz_hud_adjust.ltx");
+	}
+	else
+	{
+		FS.update_path(fn, "$app_data_root$", "hud_adjust\\saved.ltx");
+	}
+	CInifile file(ToConfig ? nullptr : fn, false, !ToConfig, false);
+	file.set_override_names(true);
+
+	GAME_NEWS_DATA news_data;
+	news_data.m_type = GAME_NEWS_DATA::ENewsKind::eNews;
+	news_data.news_text = fn;
+	news_data.show_time = 5000;
+	news_data.texture_name = "ui_iconsTotal_bar_darklab_documents2";
+
+	if (ToConfig && !HudAdjustLoadConfig(fn, file))
+	{
+		news_data.news_caption = "Could not read the HUD config.";
+		Actor()->AddGameNews(news_data);
+		return;
+	}
+
+	xr_hash_map<shared_str, PIItem> AimOffsetOwners;
 
 	auto writeParams = [&](attachable_hud_item* p_item, CInifile& file) -> void
 	{
-		string64 sect = {};
-		xr_sprintf(sect, sizeof(sect), p_item->m_sect_name.c_str());
+		const char* sect = p_item->m_sect_name.c_str();
 	
 		string64 _prefix = {};
 		xr_sprintf(_prefix, "%s", UI().is_widescreen() ? "_16x9" : "");
@@ -464,12 +510,13 @@ static void HudAdjustDrawSaveButton()
 		if (CWeapon* wpn = p_item->m_parent_hud_item ? p_item->m_parent_hud_item->cast_weapon() : nullptr)
 		{
 			SaveWeaponAttachFirePoints(file, wpn, true);
-			ExportAimOffsets(wpn);
+			AimOffsetOwners.try_emplace(wpn->cNameSect(), wpn);
 			for (PIItem Sight : wpn->m_sights)
 			{
 				if (Sight->m_attach_parent)
 				{
-					ExportAimOffsets(Sight->m_attach_parent);
+					PIItem Mount = Sight->m_attach_parent;
+					AimOffsetOwners.try_emplace(Mount->object().cNameSect(), Mount);
 				}
 			}
 		}
@@ -493,12 +540,35 @@ static void HudAdjustDrawSaveButton()
 		file.w_fvector3(section, "watches_rot", g_player_hud->m_watches_rot);
 	}
 
-	GAME_NEWS_DATA news_data;
-	news_data.m_type = GAME_NEWS_DATA::ENewsKind::eNews;
-	news_data.news_caption = AimOffsetsSaved ? "Saved result to:" : "Attachment JSON export failed. See log.";
-	news_data.news_text = fn;
-	news_data.show_time = 5000;
-	news_data.texture_name = "ui_iconsTotal_bar_darklab_documents2";
+	bool Saved;
+	if (ToConfig)
+	{
+		CMemoryWriter Ltx;
+		file.save_as(Ltx);
+		const xr_string_view Text(reinterpret_cast<const char*>(Ltx.pointer()), Ltx.size());
+		const xr_string Config = HudAdjustConfigSections(Text, true);
+		const auto* Source = FS.exist(fn);
+		const xr_string Path = Source && Source->wrap ? Source->wrap : fn;
+		bool Opened;
+		Saved = HudAdjustWriteVerified(Path.c_str(),
+			xr_span<const u8>(reinterpret_cast<const u8*>(Config.data()), Config.size()), Opened);
+	}
+	else
+	{
+		Saved = file.save_as();
+	}
+
+	bool AimOffsetsSaved = true;
+	if (Saved)
+	{
+		for (const auto& [Section, Mount] : AimOffsetOwners)
+		{
+			AimOffsetsSaved = Mount->ItemDesc().SaveHudAimZOffsets(Section, ToConfig) && AimOffsetsSaved;
+		}
+	}
+
+	news_data.news_caption = !Saved ? "Could not save the HUD settings." :
+		AimOffsetsSaved ? "Saved result to:" : "HUD settings saved. Attachment JSON failed. See log.";
 	Actor()->AddGameNews(news_data);
 }
 
