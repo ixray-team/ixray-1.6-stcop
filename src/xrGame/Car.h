@@ -1819,6 +1819,9 @@ public:
 			void			UpdateGunnerState			();
 			void			ApplyPendingTurret			();
 			CCarTurret*		FindActiveGunner			();
+			// Active turret that defines a third-person look pivot. Unlike
+			// FindActiveGunner() it does not require a gunner model.
+			CCarTurret*		FindActiveLookTurret		();
 			IC bool			IsGunnerActive				() const { return m_gunner_turret != nullptr; }
 
 	virtual void			shedule_Update				(u32 dt);

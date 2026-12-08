@@ -442,19 +442,32 @@ void CCarTurret::UpdateGunnerPlace(CActor* Gunner)
 
 bool CCarTurret::GetLookCameraPivot(Fvector& Pivot) const
 {
-	if (!m_cam_pos_rel_look_set || m_gunner_place_bone == BI_NONE)
+	if (!m_cam_pos_rel_look_set)
+		return false;
+
+	// Prefer the gunner anchor. Remote turrets have no gunner place bone, so
+	// fall back to the turret pivot and then to the camera bone: cam_pos_rel_look
+	// stays an offset in the local space of whichever bone is used.
+	u16 PivotBone = m_gunner_place_bone;
+	if (PivotBone == BI_NONE)
+		PivotBone = m_rotate_y_bone;
+	if (PivotBone == BI_NONE)
+		PivotBone = m_cam_bone;
+	if (PivotBone == BI_NONE)
+		PivotBone = m_rotate_x_bone;
+	if (PivotBone == BI_NONE)
 		return false;
 
 	IKinematics* K = PKinematics(m_pcar->Visual());
 	if (K == nullptr)
 		return false;
 
-	// The third-person look cameras orbit the gunner's turret bone instead of
-	// the car centre. The bone is already current: UpdateGunnerPlace() runs
-	// before cam_Update() and recalculates the skeleton when the turret angle
-	// changed, so reading the cached transform is enough here.
+	// The bone is already current: non-physical turrets recalculate the
+	// skeleton in UpdateBarrelDir() when the turret is visible in third person,
+	// and physical turrets do it when the joint angle changes. For a gunner
+	// place UpdateGunnerPlace() has already done the same earlier this frame.
 	const Fmatrix PivotXform = set_pos_dir_rel(m_pcar->XFORM(),
-		K->LL_GetTransform(m_gunner_place_bone), m_cam_pos_rel_look, Fvector().set(0.0f, 0.0f, 0.0f));
+		K->LL_GetTransform(PivotBone), m_cam_pos_rel_look, Fvector().set(0.0f, 0.0f, 0.0f));
 	Pivot = PivotXform.c;
 	return true;
 }
