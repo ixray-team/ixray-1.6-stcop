@@ -91,6 +91,10 @@ public:
 		VisorGlassType GlassType = VisorGlassType::Flat;
 		ALife::_OBJECT_ID VisorItemId = ALife::INVALID_OBJECT_ID;
 		Fvector4 NightVisionPostprocess{};
+		// Targets of the tactical module shown inside night vision: xyz - feet position, w - height.
+		static constexpr u32 NightVisionTargetCount = 8;
+		Fvector4 NightVisionTargets[NightVisionTargetCount]{};
+		float NightVisionTargetStrength[NightVisionTargetCount]{};
 	};
 
 	params m_game_params;

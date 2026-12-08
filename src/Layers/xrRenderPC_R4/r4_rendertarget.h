@@ -22,6 +22,10 @@ private:
 	u32							dwAccumulatorClearMark;
 	float NightVisionInterference = 0.0f;
 	bool NightVisionInterferenceInitialized = false;
+	float NightVisionAge = 0.0f;
+	u32 NightVisionFrame = 0;
+	Fvector NightVisionDirection{};
+	Fvector2 NightVisionSway{};
 
 	struct SpotShadowCacheKey
 	{
