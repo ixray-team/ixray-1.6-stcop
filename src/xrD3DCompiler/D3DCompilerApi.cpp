@@ -2,6 +2,7 @@
 // The DLL is looked up next to the executable or at $IXR_D3DCOMPILER_DLL.
 // Based on trumank/libd3dcompiler, Copyright (c) 2026 Truman Kilen, MIT License (see LICENSE).
 #include "PeImage.h"
+#include "ShaderReflection.h"
 #include "ThreadEnvironment.h"
 #include "Win32Abi.h"
 
@@ -64,6 +65,11 @@ class Blob final : public ID3DBlob
 public:
 	Blob(const void* Data, size_t Size)
 		: Bytes(static_cast<const unsigned char*>(Data), static_cast<const unsigned char*>(Data) + Size)
+	{
+	}
+
+	explicit Blob(size_t Size)
+		: Bytes(Size)
 	{
 	}
 
@@ -134,11 +140,17 @@ ID3DBlob* MessageBlob(const std::string& Text)
 }
 
 using CompileFunction = WIN64API HRESULT (*)(LPCVOID, SIZE_T, LPCSTR, const D3D_SHADER_MACRO*, Win64Include*, LPCSTR, LPCSTR, UINT, UINT, Win64Blob**, Win64Blob**);
+using ReflectFunction = WIN64API HRESULT (*)(LPCVOID, SIZE_T, const IID*, void**);
+using SignatureFunction = WIN64API HRESULT (*)(LPCVOID, SIZE_T, Win64Blob**);
+using DisassembleFunction = WIN64API HRESULT (*)(LPCVOID, SIZE_T, UINT, LPCSTR, Win64Blob**);
 
 struct Compiler
 {
 	PeImage Image;
 	CompileFunction Compile = nullptr;
+	ReflectFunction Reflect = nullptr;
+	SignatureFunction GetInputSignatureBlob = nullptr;
+	DisassembleFunction Disassemble = nullptr;
 	std::string Error;
 };
 
@@ -176,7 +188,10 @@ Compiler& GetCompiler()
 			if (Instance.Compile == nullptr)
 			{
 				Instance.Error = "d3dcompiler_47.dll: D3DCompile is not exported by " + Path;
-			} });
+			}
+			Instance.Reflect = reinterpret_cast<ReflectFunction>(Instance.Image.FindExport("D3DReflect"));
+			Instance.GetInputSignatureBlob = reinterpret_cast<SignatureFunction>(Instance.Image.FindExport("D3DGetInputSignatureBlob"));
+			Instance.Disassemble = reinterpret_cast<DisassembleFunction>(Instance.Image.FindExport("D3DDisassemble")); });
 	return Instance;
 }
 } // namespace
@@ -234,4 +249,94 @@ XRD3DCOMPILER_API HRESULT WINAPI D3DCompile(const void* Data, SIZE_T DataSize, c
 		ErrorBlob->Release();
 	}
 	return Result;
+}
+
+// Blob outputs of the DLL functions below: copied into native blobs, nullptr when the DLL is missing
+static HRESULT ReturnBlob(HRESULT Result, Win64Blob* DllBlob, ID3DBlob** Out)
+{
+	ID3DBlob* Native = TakeBlob(DllBlob);
+	if (Out != nullptr)
+	{
+		*Out = Native;
+	}
+	else if (Native != nullptr)
+	{
+		Native->Release();
+	}
+	return Result;
+}
+
+// Needs no DLL: an empty native blob of the requested size
+XRD3DCOMPILER_API HRESULT WINAPI D3DCreateBlob(SIZE_T Size, ID3DBlob** Out)
+{
+	if (Out == nullptr)
+	{
+		return E_INVALIDARG;
+	}
+	*Out = new Blob(Size);
+	return S_OK;
+}
+
+XRD3DCOMPILER_API HRESULT WINAPI D3DReflect(const void* Data, SIZE_T DataSize, REFIID Id, void** Reflector)
+{
+	if (Reflector == nullptr)
+	{
+		return E_INVALIDARG;
+	}
+	*Reflector = nullptr;
+
+	Compiler& Instance = GetCompiler();
+	if (Instance.Reflect == nullptr)
+	{
+		return E_FAIL;
+	}
+
+	// The DLL only creates ID3D11ShaderReflection, which is the one interface the wrapper implements
+	void* DllReflector = nullptr;
+	ThreadEnvironment::Enter();
+	const HRESULT Result = Instance.Reflect(Data, DataSize, &Id, &DllReflector);
+	if (FAILED(Result))
+	{
+		return Result;
+	}
+	*Reflector = ShaderReflection::Wrap(DllReflector);
+	return Result;
+}
+
+XRD3DCOMPILER_API HRESULT WINAPI D3DGetInputSignatureBlob(const void* Data, SIZE_T DataSize, ID3DBlob** Blob)
+{
+	if (Blob != nullptr)
+	{
+		*Blob = nullptr;
+	}
+
+	Compiler& Instance = GetCompiler();
+	if (Instance.GetInputSignatureBlob == nullptr)
+	{
+		return E_FAIL;
+	}
+
+	Win64Blob* DllBlob = nullptr;
+	ThreadEnvironment::Enter();
+	const HRESULT Result = Instance.GetInputSignatureBlob(Data, DataSize, &DllBlob);
+	return ReturnBlob(Result, DllBlob, Blob);
+}
+
+XRD3DCOMPILER_API HRESULT WINAPI D3DDisassemble(const void* Data, SIZE_T DataSize, UINT Flags, const char* Comments, ID3DBlob** Disassembly)
+{
+	if (Disassembly != nullptr)
+	{
+		*Disassembly = nullptr;
+	}
+
+	Compiler& Instance = GetCompiler();
+	if (Instance.Disassemble == nullptr)
+	{
+		return E_FAIL;
+	}
+
+	Win64Blob* DllBlob = nullptr;
+	ThreadEnvironment::Enter();
+	const HRESULT Result = Instance.Disassemble(Data, DataSize, Flags, Comments, &DllBlob);
+	return ReturnBlob(Result, DllBlob, Disassembly);
 }

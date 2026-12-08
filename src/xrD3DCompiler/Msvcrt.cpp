@@ -487,21 +487,22 @@ WIN64API void free(void* Block)
 {
 	::free(Block);
 }
+// The DLL passes null pointers with a zero size (valid for msvcrt, undefined for glibc)
 WIN64API void* memset(void* Target, int Value, size_t Size)
 {
-	return ::memset(Target, Value, Size);
+	return Size != 0 ? ::memset(Target, Value, Size) : Target;
 }
 WIN64API void* memcpy(void* Target, const void* Source, size_t Size)
 {
-	return ::memcpy(Target, Source, Size);
+	return Size != 0 ? ::memcpy(Target, Source, Size) : Target;
 }
 WIN64API void* memmove(void* Target, const void* Source, size_t Size)
 {
-	return ::memmove(Target, Source, Size);
+	return Size != 0 ? ::memmove(Target, Source, Size) : Target;
 }
 WIN64API int memcmp(const void* Left, const void* Right, size_t Size)
 {
-	return ::memcmp(Left, Right, Size);
+	return Size != 0 ? ::memcmp(Left, Right, Size) : 0;
 }
 
 WIN64API int _memicmp(const void* Left, const void* Right, size_t Size)
