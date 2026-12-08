@@ -353,6 +353,69 @@ static SHudMarkSpan hud_mark_span(const CMotionDef* def, const char* name, float
 	return span;
 }
 
+float PlayerHudIK::GripMarkWeight(const CMotionDef* Def, const char* Mark, float Time, float Length, float Blend, bool& Leaving)
+{
+	const SHudMarkSpan Span = hud_mark_span(Def, Mark, Time);
+	Leaving = Span.Active != nullptr && (Time < Span.Active->second || Span.Active->second >= Length - EPS_L);
+	if (Leaving)
+	{
+		return 1.f - hud_mark_ramp(Time - Span.Active->first, Blend);
+	}
+
+	return Span.Active != nullptr ? hud_mark_ramp(Time - Span.Active->second, Blend) : 1.f;
+}
+
+float PlayerHudIK::AttachMarkWeight(const CMotionDef* Def, const char* Mark, float Time, float Length, float Blend, bool& PreStart)
+{
+	const SHudMarkSpan Span = hud_mark_span(Def, Mark, Time);
+	PreStart = false;
+	if (Span.Active == nullptr)
+	{
+		PreStart = true;
+		return 1.f;
+	}
+
+	if (Span.Active->second >= Length - EPS_L || Time < Span.Active->second)
+	{
+		PreStart = Span.Active == Span.First;
+		return PreStart ? 1.f - hud_mark_ramp(Time - Span.Active->first, Blend) : 0.f;
+	}
+
+	return hud_mark_ramp(Time - Span.Active->second, Blend);
+}
+
+bool PlayerHudIK::FingerMarkWeight(const CMotionDef* Def, const char* Mark, float Time, float Blend, float& Grab, float& Release)
+{
+	const SHudMarkSpan Span = hud_mark_span(Def, Mark, Time);
+	Grab = 0.f;
+	Release = 0.f;
+	if (Span.Active != nullptr && Time <= Span.Active->second)
+	{
+		return false;
+	}
+
+	float Next = flt_max;
+	for (const motion_marks& Marks : Def->marks)
+	{
+		if (xr_strcmp(Marks.name, Mark) != 0)
+		{
+			continue;
+		}
+
+		for (const motion_marks::interval& It : Marks.intervals)
+		{
+			if (It.first > Time && It.first < Next)
+			{
+				Next = It.first;
+			}
+		}
+	}
+
+	Grab = Span.Active != nullptr ? hud_mark_ramp(Time - Span.Active->second, Blend) : 1.f;
+	Release = Next < flt_max ? 1.f - hud_mark_ramp(Time - (Next - Blend), Blend) : 1.f;
+	return true;
+}
+
 static bool hud_motion_local_pose(IKinematicsAnimated* ka, MotionID motion, float time, const xr_vector<u16>& bones, xr_vector<Fquaternion>& pose, xr_vector<Fvector>* positions = nullptr)
 {
 	pose.clear();
@@ -503,32 +566,15 @@ static SHudFingerHold hud_finger_hold(IKinematicsAnimated* ka, const shared_str&
 		const motion_marks::interval* interval = span.Active != nullptr ? span.Active : span.First;
 		result.StartTime = speed <= EPS || fsimilar(speed, 1.f) ? interval->first : interval->first * speed;
 		result.StartHold = 0.f;
-		if (span.Active != nullptr && time <= span.Active->second)
+		float grab = 0.f;
+		float release = 0.f;
+		if (!FingerMarkWeight(def, mark.c_str(), time, blend, grab, release))
 		{
 			result.Idle = 0.f;
 			result.Weight = 0.f;
 			continue;
 		}
 
-		float next = flt_max;
-		for (const motion_marks& marks : def->marks)
-		{
-			if (xr_strcmp(marks.name, mark.c_str()) != 0)
-			{
-				continue;
-			}
-
-			for (const motion_marks::interval& it : marks.intervals)
-			{
-				if (it.first > time && it.first < next)
-				{
-					next = it.first;
-				}
-			}
-		}
-
-		const float grab = span.Active != nullptr ? hud_mark_ramp(time - span.Active->second, blend) : 1.f;
-		const float release = next < flt_max ? 1.f - hud_mark_ramp(time - (next - blend), blend) : 1.f;
 		result.Idle = std::min(grab, release);
 		result.Weight = std::min(hud_snap(grab), hud_snap_out(release));
 	}
@@ -582,19 +628,7 @@ static bool hud_grip_mark(IKinematicsAnimated* ka, const shared_str& mark, float
 	const float time = hud_mark_time(def, best->timeCurrent);
 	CMotion* root = ka->LL_GetRootMotion(best->motionID);
 	const float length = root != nullptr ? hud_mark_time(def, root->GetLength()) : 0.f;
-	const SHudMarkSpan span = hud_mark_span(def, mark.c_str(), time);
-
-	leaving = span.Active != nullptr && (time < span.Active->second || span.Active->second >= length - EPS_L);
-	weight = 1.f;
-	if (leaving)
-	{
-		weight = 1.f - hud_mark_ramp(time - span.Active->first, blend);
-	}
-	else if (span.Active != nullptr)
-	{
-		weight = hud_mark_ramp(time - span.Active->second, blend);
-	}
-
+	weight = GripMarkWeight(def, mark.c_str(), time, length, blend, leaving);
 	return true;
 }
 
@@ -608,27 +642,10 @@ static bool hud_attach_mark(IKinematicsAnimated* ka, const shared_str& mark, flo
 	}
 
 	motion = best->motionID;
-	pre_start = false;
 	const float time = hud_mark_time(best_def, best->timeCurrent);
 	CMotion* root = ka->LL_GetRootMotion(best->motionID);
 	const float length = root != nullptr ? hud_mark_time(best_def, root->GetLength()) : 0.f;
-
-	const SHudMarkSpan span = hud_mark_span(best_def, mark.c_str(), time);
-	if (span.Active == nullptr)
-	{
-		pre_start = true;
-		weight = 1.f;
-	}
-	else if (span.Active->second >= length - EPS_L || time < span.Active->second)
-	{
-		pre_start = span.Active == span.First;
-		weight = pre_start ? 1.f - hud_mark_ramp(time - span.Active->first, blend) : 0.f;
-	}
-	else
-	{
-		weight = hud_mark_ramp(time - span.Active->second, blend);
-	}
-
+	weight = AttachMarkWeight(best_def, mark.c_str(), time, length, blend, pre_start);
 	return true;
 }
 
@@ -1531,7 +1548,7 @@ void player_hud::HandsIkFingerState(SHandsIkFrame& F)
 	attachable_hud_item* item = F.Item;
 	const bool has_left = F.HasLeft;
 
-	const SHudFingerHold finger = has_left ? hud_finger_hold(m_model, item->FingersMark, 0.3f) : SHudFingerHold();
+	const SHudFingerHold finger = has_left ? hud_finger_hold(m_model, item->FingersMark, FingerMarkBlend) : SHudFingerHold();
 	if (has_left && Ik.FingerGripBones.empty())
 	{
 		Ik.FingerGripBones = left_hand_fingers();
