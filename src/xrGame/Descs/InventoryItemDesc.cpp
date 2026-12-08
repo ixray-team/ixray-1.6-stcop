@@ -174,7 +174,71 @@ xr_optional<float> SInventoryItemDesc::AttachAimBoneZOffset(const shared_str& Se
 	return Placement != m_attach_placements.end() ? Placement->second.AimBoneZOffset : xr_optional<float>{};
 }
 
-bool SInventoryItemDesc::SaveHudAimZOffsets(const shared_str& Section, bool ToConfig) const
+static bool UpdateAttachmentAimZ(nlohmann::ordered_json& Json, const char* Path, const char* Sight, xr_optional<float> Offset)
+{
+	if (!Offset && !Json.contains(Sight))
+	{
+		return true;
+	}
+
+	auto& Placement = Json[Sight];
+	if ((!Placement.is_null() && !Placement.is_object()) || (Placement.contains("hud") && !Placement["hud"].is_object()))
+	{
+		Msg("! Invalid attachment placement in %s: %s", Path, Sight);
+		return false;
+	}
+
+	if (Offset)
+	{
+		Placement["hud"]["aim_bone_z_offset"] = *Offset;
+	}
+	else if (Placement.contains("hud"))
+	{
+		Placement["hud"].erase("aim_bone_z_offset");
+	}
+	return true;
+}
+
+static bool WriteAttachmentPlacements(const char* Path, const nlohmann::ordered_json& Json)
+{
+	const auto Data = Json.dump(2) + '\n';
+	auto Writer = FS.wg_open(Path);
+	if (!Writer || !Writer->valid())
+	{
+		Msg("! Cannot save HUD aim Z offsets: %s", Path);
+		return false;
+	}
+	Writer->w(Data.data(), static_cast<u32>(Data.size()));
+	return true;
+}
+
+bool SInventoryItemDesc::SaveHudAimZOffset(const shared_str& Section, const shared_str& Sight, float Offset)
+{
+	string_path Name, Path;
+	xr_strconcat(Name, "attachments\\", Section.c_str(), ".json");
+	FS.update_path(Path, "$game_config$", Name);
+
+	const auto* File = FS.exist(Path);
+	if (!File || File->vfs != 0xffffffff)
+	{
+		Msg("! Cannot save Offset Z without a loose attachment JSON: %s", Path);
+		return false;
+	}
+
+	const shared_str Output = File->wrap ? File->wrap : Path;
+	auto Json = ReadAttachmentPlacements<nlohmann::ordered_json>(Path);
+	if (!_valid(Offset) || Json.is_null() || !UpdateAttachmentAimZ(Json, Output.c_str(), Sight.c_str(), Offset) ||
+		!WriteAttachmentPlacements(Output.c_str(), Json))
+	{
+		return false;
+	}
+
+	m_attach_placements[Sight].AimBoneZOffset = Offset;
+	HudAimZEdits.erase(Sight);
+	return true;
+}
+
+bool SInventoryItemDesc::ExportHudAimZOffsets(const shared_str& Section) const
 {
 	if (HudAimZEdits.empty())
 	{
@@ -184,23 +248,10 @@ bool SInventoryItemDesc::SaveHudAimZOffsets(const shared_str& Section, bool ToCo
 	string_path Name, Source, Output;
 	xr_strconcat(Name, "attachments\\", Section.c_str(), ".json");
 	FS.update_path(Source, "$game_config$", Name);
-	if (ToConfig)
-	{
-		const auto* File = FS.exist(Source);
-		if (File && File->vfs != 0xffffffff)
-		{
-			Msg("! Cannot save HUD aim Z offsets to packed config: %s", Source);
-			return false;
-		}
-		xr_strcpy(Output, File && File->wrap ? File->wrap : Source);
-	}
-	else
-	{
-		xr_strconcat(Output, "hud_adjust\\", Name);
-		FS.update_path(Output, "$app_data_root$", Output);
-	}
+	xr_strconcat(Output, "hud_adjust\\", Name);
+	FS.update_path(Output, "$app_data_root$", Output);
 
-	auto Json = ReadAttachmentPlacements<nlohmann::ordered_json>(!ToConfig && FS.exist(Output) ? Output : Source);
+	auto Json = ReadAttachmentPlacements<nlohmann::ordered_json>(FS.exist(Output) ? Output : Source);
 	if (Json.is_null())
 	{
 		return false;
@@ -208,37 +259,10 @@ bool SInventoryItemDesc::SaveHudAimZOffsets(const shared_str& Section, bool ToCo
 
 	for (const auto& Edit : HudAimZEdits)
 	{
-		const char* Sight = Edit.first.c_str();
-		const auto Offset = AttachAimBoneZOffset(Edit.first);
-		if (!Offset && !Json.contains(Sight))
+		if (!UpdateAttachmentAimZ(Json, Output, Edit.first.c_str(), AttachAimBoneZOffset(Edit.first)))
 		{
-			continue;
-		}
-
-		auto& Placement = Json[Sight];
-		if ((!Placement.is_null() && !Placement.is_object()) || (Placement.contains("hud") && !Placement["hud"].is_object()))
-		{
-			Msg("! Invalid attachment placement in %s: %s", Output, Sight);
 			return false;
 		}
-
-		if (Offset)
-		{
-			Placement["hud"]["aim_bone_z_offset"] = *Offset;
-		}
-		else if (Placement.contains("hud"))
-		{
-			Placement["hud"].erase("aim_bone_z_offset");
-		}
 	}
-
-	const auto Data = Json.dump(2) + '\n';
-	auto Writer = FS.wg_open(Output);
-	if (!Writer || !Writer->valid())
-	{
-		Msg("! Cannot save HUD aim Z offsets: %s", Output);
-		return false;
-	}
-	Writer->w(Data.data(), static_cast<u32>(Data.size()));
-	return true;
+	return WriteAttachmentPlacements(Output, Json);
 }

@@ -2395,7 +2395,8 @@ void CWeapon::UpdateBoneAiming(Fvector& HudOffset)
 	Fmatrix Local;
 	const PIItem Sight = GetCurrentHudOffsetIdx() == EHudOffsetType::eAim ? AimBone(Item, Local) : nullptr;
 	bool Found = Sight != nullptr;
-	const bool Scope3D = Found && Sight != this && Sight == m_sights[m_sight_idx] && bScopeIsHasTexture && Allow3DScopes();
+	const bool AlignSight = Found && Sight != this && Sight == m_sights[m_sight_idx] &&
+		(!bScopeIsHasTexture || Allow3DScopes() || IsCollimatorInstalled());
 	if (Found || IsZoomed() && !IsGrenadeMode())
 	{
 		AimAlign.UpdateRestLayer(Start.has_motion ? Start.camera_name : shared_str(), Start.speed_power.y);
@@ -2437,13 +2438,13 @@ void CWeapon::UpdateBoneAiming(Fvector& HudOffset)
 
 		const SBlendParams& Idle = m_sAimBlendParams[1];
 		Fmatrix Pose = Base;
-		if (Scope3D && HasPrimaryLayer && Idle.has_motion)
+		if (AlignSight && HasPrimaryLayer && Idle.has_motion)
 		{
 			// Use the same ADS reference while entering and holding the pose.
 			AimAlign.UpdateIdleLayer(Idle.camera_name, Idle.speed_power.y);
 			Pose.mulB_43(AimAlign.IdleLayer);
 		}
-		else if (!Scope3D && LayerHeld)
+		else if (!AlignSight && LayerHeld)
 		{
 			Pose.mulB_43(AimAlign.RestLayer);
 		}
@@ -2451,7 +2452,7 @@ void CWeapon::UpdateBoneAiming(Fvector& HudOffset)
 		Pose.mulB_43(SightOffset);
 		Base.mulB_43(SightOffset);
 
-		if (Scope3D)
+		if (AlignSight)
 		{
 			// Mount scale affects the bone origin, but the HUD offset is a rigid transform.
 			Pose.k.normalize_safe();
@@ -2486,10 +2487,10 @@ void CWeapon::UpdateBoneAiming(Fvector& HudOffset)
 	if (IsZoomed())
 	{
 		AimAlign.PathPhase = std::clamp((AimAlign.TurnPhase - AimAlign.PathFrom) / (1.f - AimAlign.PathFrom), 0.f, 1.f);
-		AimAlign.UseTurnProgress = Scope3D && Found;
+		AimAlign.UseTurnProgress = AlignSight && Found;
 	}
 
-	// Keep the scope offset on the same phase as its rotation across animation handoff.
+	// Keep the sight offset on the same phase as its rotation across animation handoff.
 	AimAlign.Travel = AimAlign.UseTurnProgress ? AimAlign.TurnPhase : std::clamp(Progress, -0.2f, 1.2f);
 	const float Weight = AimAlign.UseTurnProgress ? hud_smooth(AimAlign.TurnPhase) : ProgressWeight;
 	AimAlign.Weight = AimAlign.Valid ? AimAlign.Gate * Weight : 0.f;
