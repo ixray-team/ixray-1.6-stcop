@@ -12,6 +12,8 @@
 #include "../HudTorchLight.h"
 #include "../Weapon.h"
 #include "../CameraRig.h"
+#include "../../xrEngine/Fmesh.h"
+#include "../../xrEngine/bone.h"
 
 extern bool hud_adj_crosshair;
 extern bool forceFPDraw;
@@ -24,6 +26,283 @@ extern float _delta_rot;
 extern bool forceLPDraw;
 extern bool forceTPDraw;
 extern bool forceCBDraw;
+
+struct SHudAdjustOgfBone
+{
+	xr_vector<u8> Bytes;
+	string_path Path = {};
+	size_t Offset = 0;
+};
+
+static xr_span<const u8> HudAdjustOgfChunk(xr_span<const u8> Bytes, u32 Id)
+{
+	while (Bytes.size() >= 2 * sizeof(u32))
+	{
+		u32 Header[2];
+		std::memcpy(Header, Bytes.data(), sizeof(Header));
+		Bytes = Bytes.subspan(sizeof(Header));
+		if (Header[1] > Bytes.size())
+		{
+			break;
+		}
+		if (Header[0] == Id)
+		{
+			return Bytes.first(Header[1]);
+		}
+		Bytes = Bytes.subspan(Header[1]);
+	}
+	return {};
+}
+
+static const char* HudAdjustOgfString(xr_span<const u8>& Bytes)
+{
+	if (Bytes.empty())
+	{
+		return nullptr;
+	}
+	const char* Begin = reinterpret_cast<const char*>(Bytes.data());
+	const auto* End = static_cast<const char*>(std::memchr(Begin, 0, Bytes.size()));
+	if (End == nullptr)
+	{
+		return nullptr;
+	}
+	Bytes = Bytes.subspan(static_cast<size_t>(End - Begin + 1));
+	return Begin;
+}
+
+static bool HudAdjustReadSightBone(const shared_str& Visual, IKinematics& Model, u16 Bone, SHudAdjustOgfBone& File, xr_string& Status)
+{
+	xr_string Name = Visual.c_str();
+	if (strext(Name.c_str()) == nullptr)
+	{
+		Name += ".ogf";
+	}
+
+	string_path Source;
+	const auto* Desc = FS.exist(Visual.c_str());
+	if (Desc != nullptr)
+	{
+		xr_strcpy(Source, Visual.c_str());
+	}
+	else
+	{
+		Desc = FS.exist(Source, "$level$", Name.c_str());
+		if (Desc == nullptr)
+		{
+			Desc = FS.exist(Source, "$game_meshes$", Name.c_str());
+		}
+	}
+	if (Desc == nullptr || Desc->vfs != 0xffffffff)
+	{
+		Status = "The sight needs a loose OGF file in gamedata or an addon.";
+		return false;
+	}
+	xr_strcpy(File.Path, Desc->wrap != nullptr ? Desc->wrap : Source);
+
+	auto Reader = FS.rg_open(Source);
+	if (!Reader || Reader->length() <= 0 || Reader->length() >= std::numeric_limits<s32>::max())
+	{
+		Status = "Cannot read the sight OGF.";
+		return false;
+	}
+	const auto* Begin = static_cast<const u8*>(Reader->pointer());
+	File.Bytes.assign(Begin, Begin + Reader->length());
+	const xr_span<const u8> Bytes(File.Bytes.data(), File.Bytes.size());
+	const auto Header = HudAdjustOgfChunk(Bytes, OGF_HEADER);
+	auto Names = HudAdjustOgfChunk(Bytes, OGF_S_BONE_NAMES);
+	auto IK = HudAdjustOgfChunk(Bytes, OGF_S_IKDATA);
+	Status = "The sight OGF has an unsupported bone layout or differs from the loaded model.";
+	if (Header.size() != sizeof(ogf_header) || Header[0] != xrOGF_FormatVersion ||
+		Header[1] != MT_SKELETON_RIGID || Names.size() < sizeof(u32))
+	{
+		return false;
+	}
+
+	u32 Count;
+	std::memcpy(&Count, Names.data(), sizeof(Count));
+	Names = Names.subspan(sizeof(Count));
+	if (Count != Model.LL_BoneCount())
+	{
+		return false;
+	}
+	for (u16 Index = 0; Index < Count; ++Index)
+	{
+		const char* BoneName = HudAdjustOgfString(Names);
+		if (BoneName == nullptr || HudAdjustOgfString(Names) == nullptr ||
+			_stricmp(BoneName, Model.LL_BoneName_dbg(Index)) != 0 || Names.size() < sizeof(Fobb) || IK.size() < sizeof(u32))
+		{
+			return false;
+		}
+		Names = Names.subspan(sizeof(Fobb));
+
+		u32 Version;
+		std::memcpy(&Version, IK.data(), sizeof(Version));
+		IK = IK.subspan(sizeof(Version));
+		if (Version > OGF_IKDATA_VERSION || HudAdjustOgfString(IK) == nullptr)
+		{
+			return false;
+		}
+		const size_t BeforeTransform = sizeof(SBoneShape) + sizeof(SJointIKData) - (Version == 0 ? sizeof(float) : 0);
+		constexpr size_t TransformAndMass = 3 * sizeof(Fvector) + sizeof(float);
+		if (IK.size() < BeforeTransform + TransformAndMass)
+		{
+			return false;
+		}
+		if (Index == Bone)
+		{
+			File.Offset = static_cast<size_t>(IK.data() - Bytes.data()) + BeforeTransform;
+		}
+		IK = IK.subspan(BeforeTransform + TransformAndMass);
+	}
+	return File.Offset != 0 && IK.empty() && Names.empty();
+}
+
+static bool HudAdjustWriteVerified(const char* Path, xr_span<const u8> Data, bool& Opened)
+{
+	IWriter* Writer = FS.w_open(Path);
+	Opened = Writer != nullptr && Writer->valid();
+	if (Opened)
+	{
+		Writer->w(Data.data(), static_cast<u32>(Data.size()));
+		Writer->flush();
+	}
+	FS.w_close(Writer, true);
+	const auto* Written = Opened ? FS.exist(Path) : nullptr;
+	if (Written == nullptr || Written->size_real != Data.size())
+	{
+		return false;
+	}
+
+	auto Reader = FS.rg_open(Path);
+	return Reader && Reader->length() == static_cast<intptr_t>(Data.size()) &&
+		std::memcmp(Reader->pointer(), Data.data(), Data.size()) == 0;
+}
+
+static void HudAdjustWriteSightBone(const SHudAdjustOgfBone& File, const Fvector& Rotation, const Fvector& Position, xr_string& Status)
+{
+	const xr_span<const u8> Original(File.Bytes.data(), File.Bytes.size());
+	const xr_string Backup = xr_string(File.Path) + ".hud-adjust.bak";
+	if (FS.exist(Backup.c_str()))
+	{
+		Status = xr_string("Save blocked by existing backup: ") + Backup;
+		return;
+	}
+
+	bool Opened;
+	if (!HudAdjustWriteVerified(Backup.c_str(), Original, Opened))
+	{
+		Status = xr_string("Cannot verify backup: ") + Backup;
+		return;
+	}
+
+	CMemoryWriter Updated;
+	Updated.w(Original.data(), static_cast<u32>(Original.size()));
+	Updated.seek(File.Offset);
+	Updated.w_fvector3(Rotation);
+	Updated.w_fvector3(Position);
+	if (HudAdjustWriteVerified(File.Path, { Updated.pointer(), Updated.size() }, Opened))
+	{
+		FS.file_delete(Backup.c_str());
+		Status = xr_string("Saved bone to ") + File.Path;
+		return;
+	}
+
+	if (Opened && !HudAdjustWriteVerified(File.Path, Original, Opened))
+	{
+		Status = xr_string("Save failed; original kept in ") + Backup;
+		return;
+	}
+	FS.file_delete(Backup.c_str());
+	Status = xr_string("Cannot save bone to ") + File.Path;
+}
+
+static void HudAdjustDrawSightBone(CInventoryItem& Sight)
+{
+	if (!ImGui::TreeNode("Aim bone"))
+	{
+		return;
+	}
+
+	IKinematics* Model = Sight.HudModel();
+	const auto& Desc = Sight.ItemDesc();
+	const u16 Bone = Model != nullptr ? Model->LL_BoneID(Desc.m_aim_bone) : BI_NONE;
+	if (Bone == BI_NONE || Model->dcast_PKinematicsAnimated() != nullptr)
+	{
+		ImGui::TextDisabled("A rigid HUD sight with an aim bone is required.");
+		ImGui::TreePop();
+		return;
+	}
+
+	ImGui::TextUnformatted(Desc.m_aim_bone.c_str());
+	Fmatrix& Bind = Model->LL_GetData(Bone).bind_transform;
+	Fvector Position = Bind.c;
+	Fvector Rotation;
+	Bind.getXYZi(Rotation);
+	Rotation.mul(180.f / PI);
+	const bool Move = ImGui::DragFloat3("Bone position", &Position.x, _delta_pos, -1.f, 1.f, "%.6f");
+	const bool Turn = ImGui::DragFloat3("Bone rotation (deg)", &Rotation.x, _delta_rot, -180.f, 180.f, "%.6f");
+
+	bool Apply = (Move || Turn) && _valid(Position) && _valid(Rotation);
+	Fmatrix Next = Bind;
+	if (Apply)
+	{
+		if (Turn)
+		{
+			Next.setXYZi(Rotation.mul(PI / 180.f));
+		}
+		Next.c = Position;
+	}
+
+	const bool Reset = ImGui::Button("Reset bone");
+	ImGui::SameLine();
+	const bool Save = ImGui::Button("Save bone to OGF");
+	static shared_str StatusVisual;
+	static xr_string Status;
+	if (Reset || Save)
+	{
+		StatusVisual = Desc.m_attach_hud_visual;
+		SHudAdjustOgfBone File;
+		if (HudAdjustReadSightBone(StatusVisual, *Model, Bone, File, Status))
+		{
+			Fvector SavedRotation, SavedPosition;
+			std::memcpy(&SavedRotation, File.Bytes.data() + File.Offset, sizeof(Fvector));
+			std::memcpy(&SavedPosition, File.Bytes.data() + File.Offset + sizeof(Fvector), sizeof(Fvector));
+			if (!_valid(SavedRotation) || !_valid(SavedPosition))
+			{
+				Status = "The OGF contains an invalid bone transform.";
+			}
+			else if (Reset)
+			{
+				Next.setXYZi(SavedRotation).translate_over(SavedPosition);
+				Apply = true;
+				Status = "Bone restored from OGF.";
+			}
+			else
+			{
+				const Fmatrix SavedBind = Fmatrix().setXYZi(SavedRotation);
+				if (!Next.i.similar(SavedBind.i, EPS_S) || !Next.j.similar(SavedBind.j, EPS_S) || !Next.k.similar(SavedBind.k, EPS_S))
+				{
+					Next.getXYZi(SavedRotation);
+				}
+				HudAdjustWriteSightBone(File, SavedRotation, Next.c, Status);
+			}
+		}
+	}
+
+	if (Apply)
+	{
+		Bind = Next;
+		Model->LL_GetData(Model->LL_GetBoneRoot()).CalculateM2B(Fidentity);
+		Model->CalculateBones_Invalidate();
+		Model->BonesHistory_Invalidate();
+		Model->CalculateBones(true);
+	}
+	if (StatusVisual == Desc.m_attach_hud_visual && !Status.empty())
+	{
+		ImGui::TextWrapped("%s", Status.c_str());
+	}
+	ImGui::TreePop();
+}
 
 static void HudAdjustDrawSaveButton()
 {
@@ -1004,6 +1283,7 @@ static void HudAdjustDrawItemSettings(attachable_hud_item* item)
 					auto& Desc = SInventoryItemDesc::Registry::GetMutable(Mount->object().cNameSect());
 					Desc.HudAimZEdits.insert_or_assign(Section, Reset ? xr_optional<float>{} : xr_optional<float>{Offset});
 				}
+				HudAdjustDrawSightBone(*Sight);
 				ImGui::PopID();
 			}
 		}
