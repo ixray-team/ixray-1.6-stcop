@@ -6,6 +6,8 @@
 class CActor;
 class CUIGameCustom;
 
+extern int g_NightVisionProcedural;
+
 class CNightVisionEffector
 {
 	CActor*					m_pActor = nullptr;
@@ -13,6 +15,15 @@ class CNightVisionEffector
 	RStringVec				m_disabled_maps = {};
 	bool					m_bNightVisionOn = false;
 	bool ShaderNightVision = false;
+	u16 TargetIds[8]{};
+	u32 TargetsFrame = 0;
+	void UpdateTargets(bool Enabled);
+	// Sections with procedural_nvg_postprocessing can switch between it and the stock effect.
+	Fvector4 StockPostprocess{};
+	Fvector4 ProceduralPostprocess{};
+	bool HasProcedural = false;
+	bool IsProcedural() const;
+	void ApplyPostprocess() const;
 public:
 
 	enum EPlaySounds
