@@ -29,6 +29,28 @@ static Fmatrix ReadAttachPlacement(const nlohmann::json& Json)
 	return Result;
 }
 
+static nlohmann::json ReadAttachmentPlacements(const char* Path)
+{
+	if (!FS.exist(Path))
+	{
+		return nlohmann::json::object();
+	}
+
+	const auto Reader = FS.rg_open(Path);
+	if (Reader && Reader->length())
+	{
+		const char* Begin = static_cast<const char*>(Reader->pointer());
+		auto Json = nlohmann::json::parse(Begin, Begin + Reader->length(), nullptr, false);
+		if (Json.is_object())
+		{
+			return Json;
+		}
+	}
+
+	Msg("! Invalid attachment placement file: %s", Path);
+	return nullptr;
+}
+
 void SInventoryItemDesc::Load(const shared_str& Section)
 {
 	if (pSettings->line_exist(Section, "parse_spawn_items") && pSettings->line_exist(Section, "parse_spawn_chances"))
@@ -56,6 +78,13 @@ void SInventoryItemDesc::Load(const shared_str& Section)
 	m_legacy_upgrade_mode = isLegacyUpgrade;
 
 	XReflect::ReadIni(*this, Section);
+
+	AimBoneZOffset.reset();
+	float Z = 0.f;
+	if (AimBoneZPosing && pSettings->r_float_nullable(Section, "aim_bone_z_offset", Z) && _valid(Z))
+	{
+		AimBoneZOffset = Z;
+	}
 
 	m_custom_text_anchor = CInventoryItem::ParseInvCellAnchor(pSettings->read_if_exists<str_c>(Section, "item_custom_text_anchor", "bottom_right"));
 	m_custom_mark_anchor = CInventoryItem::ParseInvCellAnchor(pSettings->read_if_exists<str_c>(Section, "item_custom_mark_anchor", "bottom_right"));
@@ -104,19 +133,9 @@ void SInventoryItemDesc::Load(const shared_str& Section)
 	xr_strconcat(FileName, "attachments\\", Section.c_str(), ".json");
 	FS.update_path(Path, "$game_config$", FileName);
 
-	if (!FS.exist(Path))
+	const auto Json = ReadAttachmentPlacements(Path);
+	if (Json.is_null())
 	{
-		return;
-	}
-
-	IReader* Reader = FS.r_open(Path);
-	const xr_string JsonString((const char*)Reader->pointer(), Reader->length());
-	FS.r_close(Reader);
-
-	const nlohmann::json Json = nlohmann::json::parse(JsonString.c_str(), nullptr, false);
-	if (Json.is_discarded())
-	{
-		Msg("! Invalid attachment placement file: %s", Path);
 		return;
 	}
 
@@ -129,7 +148,83 @@ void SInventoryItemDesc::Load(const shared_str& Section)
 		}
 		if (Value.contains("hud"))
 		{
-			Placement.m_hud = ReadAttachPlacement(Value["hud"]);
+			const auto& Hud = Value["hud"];
+			Placement.m_hud = ReadAttachPlacement(Hud);
+			if (const auto Offset = Hud.find("aim_bone_z_offset"); Offset != Hud.end() && Offset->is_number())
+			{
+				const float Depth = Offset->get<float>();
+				if (_valid(Depth))
+				{
+					Placement.AimBoneZOffset = Depth;
+				}
+			}
 		}
 	}
+}
+
+xr_optional<float> SInventoryItemDesc::AttachAimBoneZOffset(const shared_str& Section) const
+{
+	if (const auto Edit = HudAimZEdits.find(Section); Edit != HudAimZEdits.end() && Edit->second)
+	{
+		return Edit->second;
+	}
+
+	const auto Placement = m_attach_placements.find(Section);
+	return Placement != m_attach_placements.end() ? Placement->second.AimBoneZOffset : xr_optional<float>{};
+}
+
+bool SInventoryItemDesc::ExportHudAimZOffsets(const shared_str& Section) const
+{
+	if (HudAimZEdits.empty())
+	{
+		return true;
+	}
+
+	string_path Name, Source, Output;
+	xr_strconcat(Name, "attachments\\", Section.c_str(), ".json");
+	FS.update_path(Source, "$game_config$", Name);
+	xr_strconcat(Output, "hud_adjust\\", Name);
+	FS.update_path(Output, "$app_data_root$", Output);
+
+	auto Json = ReadAttachmentPlacements(FS.exist(Output) ? Output : Source);
+	if (Json.is_null())
+	{
+		return false;
+	}
+
+	for (const auto& Edit : HudAimZEdits)
+	{
+		const char* Sight = Edit.first.c_str();
+		const auto Offset = AttachAimBoneZOffset(Edit.first);
+		if (!Offset && !Json.contains(Sight))
+		{
+			continue;
+		}
+
+		auto& Placement = Json[Sight];
+		if ((!Placement.is_null() && !Placement.is_object()) || (Placement.contains("hud") && !Placement["hud"].is_object()))
+		{
+			Msg("! Invalid attachment placement in %s: %s", Output, Sight);
+			return false;
+		}
+
+		if (Offset)
+		{
+			Placement["hud"]["aim_bone_z_offset"] = *Offset;
+		}
+		else if (Placement.contains("hud"))
+		{
+			Placement["hud"].erase("aim_bone_z_offset");
+		}
+	}
+
+	const auto Data = Json.dump(2) + '\n';
+	auto Writer = FS.wg_open(Output);
+	if (!Writer || !Writer->valid())
+	{
+		Msg("! Cannot export HUD aim Z offsets: %s", Output);
+		return false;
+	}
+	Writer->w(Data.data(), static_cast<u32>(Data.size()));
+	return true;
 }

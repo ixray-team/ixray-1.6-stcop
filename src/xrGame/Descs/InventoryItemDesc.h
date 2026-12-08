@@ -19,6 +19,7 @@ struct SAttachPlacement
 {
 	Fmatrix m_world = Fidentity;
 	Fmatrix m_hud = Fidentity;
+	xr_optional<float> AimBoneZOffset;
 };
 
 XREFLECT(IniRead, Owner="CInventoryItem")
@@ -39,6 +40,9 @@ struct SInventoryItemDesc final
 	shared_str m_fingers_mark;
 	XPROPERTY(IniReadExist, Name="aim_bone")
 	shared_str m_aim_bone;
+	XPROPERTY(IniReadExist, Name="aim_bone_z_posing")
+	bool AimBoneZPosing = false;
+	xr_optional<float> AimBoneZOffset;
 	XPROPERTY(IniReadExist, Name="fire_bone")
 	shared_str FireBone;
 	XPROPERTY(IniReadExist, Name = "fire_point")
@@ -51,6 +55,7 @@ struct SInventoryItemDesc final
 	bool m_grenade_launcher = false;
 	RStringVec m_conflicts;
 	xr_hash_map<shared_str, SAttachPlacement> m_attach_placements;
+	xr_hash_map<shared_str, xr_optional<float>> HudAimZEdits;
 
 	XPROPERTY(IniReadExist, Name="holder_range_modifier")
 	float m_holder_range_modifier = 1.0f;
@@ -70,4 +75,6 @@ struct SInventoryItemDesc final
 	bool m_custom_text_auto_uses = false;
 
 	void Load(const shared_str& Section);
+	xr_optional<float> AttachAimBoneZOffset(const shared_str& Section) const;
+	bool ExportHudAimZOffsets(const shared_str& Section) const;
 };
