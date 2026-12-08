@@ -51,6 +51,7 @@ void setup_lm_screenshot_matrices()
 	Device.mProject_old = Device.mProject;
 	Device.mView_saved = Device.mView;
 	Device.mView_old = Device.mView;
+	Device.CalculateTransforms();
 }
 
 static void apply_force_restore(Fvector& hpb, bool restore_roll, bool restore_pitch, bool restore_yaw)
