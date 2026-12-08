@@ -163,8 +163,11 @@ bool CControlPathBuilder::build_special(const Fvector &target, u32 node, u32 vel
 	detail().set_dest_position			(target);
 	set_level_dest_vertex				(node);
 
-	set_build_path_at_once				();
-	update_path							();	
+	// Jump run-up and landing paths use the original trajectory selection.
+	detail().SetKeyPointRetryEnabled(false);
+	const xr_scope_exit RestoreKeyPointRetry([this] { detail().SetKeyPointRetryEnabled(true); });
+	set_build_path_at_once();
+	update_path();
 
 	// check if path built successfully
 	if (!path_completed() && (detail().time_path_built() >= Device.dwTimeGlobal))	
