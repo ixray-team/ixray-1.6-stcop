@@ -2408,6 +2408,19 @@ CCarTurret* CCar::FindActiveGunner()
 	return nullptr;
 }
 
+CCarTurret* CCar::FindActiveLookTurret()
+{
+	// The third-person look cameras orbit whichever turret the player is
+	// using. A remote turret has no gunner_place_bone, so this search must not
+	// go through the gunner state.
+	for (CCarTurret* Turret : m_car_weapons)
+	{
+		if (Turret != nullptr && Turret->IsActive() && Turret->HasLookCameraPivot())
+			return Turret;
+	}
+	return nullptr;
+}
+
 void CCar::ApplyPendingTurret()
 {
 	if (m_pending_turret_index == u16(-1))

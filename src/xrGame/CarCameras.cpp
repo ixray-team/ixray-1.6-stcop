@@ -473,11 +473,13 @@ void	CCar::cam_Update			(float dt, float fov)
 	{
 		// On the turret every third-person camera orbits the gunner instead of
 		// the car centre. cam_pos_rel_look shifts that pivot from the turret
-		// bone; without it the old car-based pivot is kept.
-		if (IsGunnerActive())
+		// bone; without it the old car-based pivot is kept. The gunner state is
+		// not required: a remote turret has no gunner_place_bone but still
+		// defines where the view should orbit.
+		if (CCarTurret* LookTurret = FindActiveLookTurret())
 		{
 			Fvector TurretPivot;
-			if (m_gunner_turret->GetLookCameraPivot(TurretPivot))
+			if (LookTurret->GetLookCameraPivot(TurretPivot))
 				P = TurretPivot;
 		}
 

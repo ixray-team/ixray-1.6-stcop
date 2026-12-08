@@ -147,6 +147,10 @@ public:
 			void			cam_Update			(float fov);
 			void			UpdateGunnerPlace	(CActor* Gunner);
 			bool			GetLookCameraPivot	(Fvector& Pivot) const;
+			// cam_pos_rel_look is independent of the gunner model: remote
+			// turrets without a gunner_place_bone can orbit third-person
+			// cameras around the turret as well.
+			bool			HasLookCameraPivot	() const { return m_cam_pos_rel_look_set; }
 			bool			HasGunnerPlace		() const { return m_gunner_place_bone != BI_NONE; }
 			LPCSTR			GunnerAnimation		() const { return m_gunner_anim.c_str(); }
 			void			WakePhysics			();
