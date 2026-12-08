@@ -255,7 +255,8 @@ bool InternalDevice11::CreateD3D11()
 	// DXMT wants the NSView as its "HWND"; MacMetalBridge.mm turns it into a CAMetalLayer.
 	HWND hwnd = (HWND)IxrDxmtGetNSView(g_AppInfo.Window);
 #else
-	HWND hwnd = nullptr;
+	// DXVK Native takes the SDL window as its HWND
+	HWND hwnd = (HWND)g_AppInfo.Window;
 #endif
 	sd.BufferDesc.Width = psCurrentVidMode[0];
 	sd.BufferDesc.Height = psCurrentVidMode[1];
