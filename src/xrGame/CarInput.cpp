@@ -113,7 +113,7 @@ void	CCar::OnMouseMove(int dx, int dy)
 	}
 }
 
-void CCar::ZoomCamera(int cmd, float free_step)
+void CCar::ZoomCamera(int cmd, float step, ECarZoomMode mode)
 {
 	if (active_camera->tag == EctFirstCam)
 	{
@@ -123,11 +123,18 @@ void CCar::ZoomCamera(int cmd, float free_step)
 	if (active_camera->tag == EctFiveCam)
 	{
 		const float direction = cmd == kCAM_ZOOM_IN ? 1.f : -1.f;
-		active_camera->vPosition.mad(active_camera->vDirection, direction * free_step);
+		active_camera->vPosition.mad(active_camera->vDirection, direction * step);
 		return;
 	}
 
-	active_camera->Move(cmd);
+	if (mode == ECarZoomMode::FixedStep)
+	{
+		active_camera->Move(cmd, step);
+	}
+	else
+	{
+		active_camera->Move(cmd);
+	}
 }
 
 void CCar::OnMouseWheel(int direction)
@@ -137,12 +144,18 @@ void CCar::OnMouseWheel(int direction)
 		return;
 	}
 
-	// Match the actor look-camera wheel: positive direction zooms in.
-	const int cmd = direction > 0 ? kCAM_ZOOM_IN : kCAM_ZOOM_OUT;
-	for (int i = 0; i < 10; ++i)
+	// A wheel notch is a fixed slice of the configured zoom speed, so it does
+	// not depend on the frame rate. The keyboard keeps the continuous
+	// rot_speed.z * dt path.
+	constexpr float WheelZoomSeconds = 0.1f;
+	float WheelStep = active_camera->rot_speed.z * WheelZoomSeconds;
+	if (WheelStep <= 0.f)
 	{
-		ZoomCamera(cmd, 0.1f);
+		WheelStep = 1.f;
 	}
+
+	const int cmd = direction > 0 ? kCAM_ZOOM_IN : kCAM_ZOOM_OUT;
+	ZoomCamera(cmd, WheelStep, ECarZoomMode::FixedStep);
 }
 #include"../xrEngine/xr_input.h"
 void CCar::OnKeyboardPress(int cmd)
@@ -416,10 +429,10 @@ void	CCar::OnKeyboardHold(int cmd)
 		case kL_STRAFE:	if (!SteerInputConflict && OwnerActor() && b_engine_on && SteerBoostAllowed && (m_steer_speed_boost || m_steer_spin_boost)) { steer_boost = boost_speed * boost_left * -(Device.fTimeDelta); m_steer_boost = steer_boost; } break;
 		case kDROP: m_car_sound->Horn(true); break;
 		case kCAM_ZOOM_IN:
-			ZoomCamera(kCAM_ZOOM_IN, 2.f * Device.fTimeDelta);
+			ZoomCamera(kCAM_ZOOM_IN, active_camera->rot_speed.z * Device.fTimeDelta, ECarZoomMode::Continuous);
 			break;
 		case kCAM_ZOOM_OUT:
-			ZoomCamera(kCAM_ZOOM_OUT, 2.f * Device.fTimeDelta);
+			ZoomCamera(kCAM_ZOOM_OUT, active_camera->rot_speed.z * Device.fTimeDelta, ECarZoomMode::Continuous);
 			break;
 		case kUP:
 		{
