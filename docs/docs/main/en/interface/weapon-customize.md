@@ -17,13 +17,11 @@ The window itself belongs to the mod. In HD HUD it lives in the `RenewedPercepti
 
 ## What the player sees
 
-1. Left: the slot tree in groups (optics, muzzle, body, ergonomics, tactical, feed). Nested slots, such as a sight on a mount or rails on a handguard, are indented under their parent. Each row shows the installed part, "empty" or "no parts".
-2. Center: the weapon in 3D with every part. Each slot has a point: light for a filled slot, grey for an empty one. The selected slot and the slot under the cursor get callouts.
-3. Right: parts for the selected slot: the installed one, "Detach part", parts in the backpack with a count, and parts on another slot of this weapon. Parts the player does not own are listed only in god mode (`g_god 1`) and in development mode.
-4. Hovering a card previews the part on the weapon before installing it. The preview is only a picture in the window: no item is moved or created, so nothing reaches the weapon or the save.
-5. Under the view: build stats. While previewing, the change is shown, green when better and red when worse.
-6. Bottom right: the part description, its condition and warnings: the part it replaces, the conflicting parts that will be removed, and everything mounted on them that goes to the backpack too.
-7. Header: the weapon name, filled slots and build weight. Footer: hotkey bar for the current bindings.
+1. The header shows the item name, occupied slots, total weight and controls for Undo, Redo and Reset view. The stats below show changes during preview.
+2. Bright markers indicate occupied slots and dim markers indicate empty slots. The selected marker has an accent color. A single callout labels the hovered slot or the selected slot when the pointer moves away.
+3. Selecting a slot opens a bottom tray. The top arrows switch slots and the arrows beside the cards turn pages. Unowned parts appear only in god mode (`g_god 1`) or development mode.
+4. Hover or navigate to a card to preview a replacement or removal without changing inventory. The tray shows the description and conflict warnings. Hover over shortened lines to read the full text.
+5. Keyboard and controller navigation override a stationary pointer until the mouse moves. The footer shows the current bindings.
 
 ## Controls
 
@@ -32,7 +30,8 @@ The window itself belongs to the mod. In HD HUD it lives in the `RenewedPercepti
 | LMB drag on the view | Rotate |
 | RMB or MMB drag | Pan |
 | Wheel over the view | Zoom |
-| Click a slot point or a slot row | Select the slot |
+| Click a marker or a part on the model | Select the slot |
+| Click the background or Back | Deselect the slot and close the tray |
 | Hover a card | Preview the part |
 | Click a card | Install the part; "Detach part" detaches |
 
@@ -42,7 +41,7 @@ Rebindable in the controls menu, group "Weapon customization":
 | --- | --- | --- | --- |
 | `wc_slot_prev`, `wc_slot_next` | Q, E | LB, RB | Previous / next slot |
 | `wc_part_prev`, `wc_part_next` | W, S / Up, Down | D-pad up, down | Select a part |
-| `wc_apply` | Enter / Space | A | Install the selected part |
+| `wc_apply` | Enter / Space | A | Apply the highlighted card's action |
 | `wc_detach` | X / Delete | X | Detach the slot's part |
 | `wc_undo`, `wc_redo` | Z, Y | Y (undo) | Undo / redo |
 | `wc_revert` | Backspace | Back | Restore the build the window opened with |
@@ -50,9 +49,9 @@ Rebindable in the controls menu, group "Weapon customization":
 | `wc_reset_view` | R | LS | Reset the camera |
 | `wc_rotate_left`, `wc_rotate_right` | A, D / Left, Right | D-pad left, right | Rotate by a step |
 | `wc_zoom_in`, `wc_zoom_out` | =, - / Num+, Num- | RT, LT | Zoom |
-| `wc_close` | | B | Close |
+| `wc_close` | Esc | B | Go back |
 
-Esc closes the window; the inventory stays underneath.
+Esc and B close the tray first, then the window. The close button exits immediately.
 
 ## Mod setup
 
@@ -82,7 +81,9 @@ The engine calls `ui_functor(obj)` for the weapon. The function returns `true` w
 
 Changes reach the weapon through ownership events, so the new layout shows up in `slots` and `signature` a frame or more later.
 
-`CUIWeaponViewport` is created with `xml:InitWeaponViewport(path, parent)`: `SetItem`, `Rotate`, `SetAngles`, `Zoom`, `SetZoom`, `SetZoomLimits`, `SetFov`, `FocusSlot`, `ClearFocus`, `ResetView`, `SetAutoRotate`, `HasSlotPoint`, `GetSlotPoint`, `GetSlotCount`, `GetSlotOwner`, `GetSlotBone`, `GetHoverSlot`, `PopClickedSlot`, `IsDragging`, `SetPreview`, `ClearPreview`, `HasPreview`, `SetCallout`, `ClearCallouts`, `SetSelected`, `SetLineColors`. Points are in widget coordinates.
+`CUIWeaponViewport` is created with `xml:InitWeaponViewport(path, parent)`: `SetItem`, `Rotate`, `SetAngles`, `Zoom`, `SetZoom`, `SetZoomLimits`, `SetFov`, `FocusSlot`, `ClearFocus`, `ResetView`, `SetAutoRotate`, `HasSlotPoint`, `GetSlotPoint`, `GetSlotCount`, `GetSlotOwner`, `GetSlotBone`, `GetHoverSlot`, `PopClickedSlot`, `PopEmptyClick`, `SetMarkerSpacing`, `AddBlockedRect`, `ClearBlockedRects`, `IsDragging`, `SetPreview`, `ClearPreview`, `HasPreview`, `SetCallout`, `ClearCallouts`, `SetSelected`, `SetLineColors`. Points are in widget coordinates. Hover and click test the slot points first, then the model mesh. Markers stay within the widget and move away from blocked panels. Spacing depends on available room. Clicking the model away from any slot keeps the selection. Only a click on the background sets `PopEmptyClick()`.
+
+Use `HidePreviewItem(id)` to hide an item and its children until the next `SetPreview` or `ClearPreview`. To preview removal alone, call `ClearPreview()` before hiding items.
 
 `xml:InitHotkeyBar(path, parent)` creates a `hotkey_bar` in a script window.
 
