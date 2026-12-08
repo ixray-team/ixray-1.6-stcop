@@ -40,6 +40,10 @@ public:
 	bool HasSlotPoint(ALife::_OBJECT_ID Owner, const char* Bone) const;
 	int GetHoverSlot() const { return HoverSlot; }
 	int PopClickedSlot();
+	bool PopEmptyClick();
+	void SetMarkerSpacing(float Value) { MarkerSpacing = std::max(0.0f, Value); }
+	void AddBlockedRect(float X, float Y, float Width, float Height);
+	void ClearBlockedRects() { BlockedRects.clear(); }
 	bool IsDragging() const { return Drag != EDrag::None; }
 
 	void SetCallout(ALife::_OBJECT_ID Owner, const char* Bone, float X, float Y);
@@ -48,8 +52,9 @@ public:
 	void SetLineColors(u32 Normal, u32 Selected, u32 Empty);
 
 	void SetPreview(ALife::_OBJECT_ID Owner, const char* Bone, const char* Section);
+	void HidePreviewItem(ALife::_OBJECT_ID Id);
 	void ClearPreview();
-	bool HasPreview() const { return Preview.Visual != nullptr; }
+	bool HasPreview() const { return Preview.Visual || !Preview.Hidden.empty(); }
 
 	void Draw() override;
 	void Update() override;
@@ -71,6 +76,8 @@ private:
 		Fmatrix Local = Fidentity;
 		Fmatrix World = Fidentity;
 		bool IsPreview = false;
+		ALife::_OBJECT_ID Owner = ALife::INVALID_OBJECT_ID;
+		int Slot = -1;
 	};
 
 	struct SSlot
@@ -78,7 +85,10 @@ private:
 		ALife::_OBJECT_ID Owner = ALife::INVALID_OBJECT_ID;
 		shared_str Bone;
 		bool Occupied = false;
+		bool Selectable = false;
+		u16 BoneId = u16(-1);
 		Fvector Local = {};
+		Fvector2 Anchor = {};
 		Fvector2 Point = {};
 		bool Valid = false;
 	};
@@ -96,11 +106,21 @@ private:
 		shared_str Bone;
 		shared_str Section;
 		IRenderVisual* Visual = nullptr;
-		Fmatrix Offset = Fidentity;
+		xr_hash_set<ALife::_OBJECT_ID> Hidden;
+	};
+
+	struct PickResult
+	{
+		int Slot = -1;
+		bool Empty = false;
 	};
 
 	CInventoryItem* ResolveItem() const;
-	void Collect(CInventoryItem* Item, const Fmatrix& Xform);
+	void Collect(CInventoryItem* Item, const Fmatrix& Xform, int ParentSlot);
+	void SpreadMarkers();
+	PickResult Pick(const Fvector2& Point);
+	bool IsBlocked(const Fvector2& Point) const;
+	float Distance(const Fvector2& A, const Fvector2& B) const;
 	void UpdateBounds();
 	void BuildTransforms();
 	bool ProjectPoint(const Fvector& World, Fvector2& Result);
@@ -121,7 +141,7 @@ private:
 	Fmatrix ProjectMatrix = Fidentity;
 	Fmatrix ModelXform = Fidentity;
 	Fvector BoundsCenter = {};
-	float BoundsRadius = 1.0f;
+	Fvector BoundsHalf = { 1.0f, 1.0f, 1.0f };
 	bool BoundsValid = false;
 
 	float Fov = 20.0f;
@@ -151,6 +171,9 @@ private:
 
 	int HoverSlot = -1;
 	int ClickedSlot = -1;
+	bool EmptyClick = false;
+	float MarkerSpacing = 30.0f;
+	xr_vector<Frect> BlockedRects;
 	ALife::_OBJECT_ID SelectedOwner = ALife::INVALID_OBJECT_ID;
 	shared_str SelectedBone;
 

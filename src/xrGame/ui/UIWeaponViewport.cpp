@@ -11,6 +11,7 @@
 #include "../../Include/xrRender/Kinematics.h"
 #include "../../Include/xrRender/RenderVisual.h"
 #include "../../Include/xrRender/UIRender.h"
+#include "../../xrEngine/bone.h"
 
 using namespace luabind;
 
@@ -21,8 +22,11 @@ constexpr float RotateSpeed = 0.012f;
 constexpr float PitchLimit = PI / 2.0f * 0.95f;
 constexpr float ZoomStep = 1.15f;
 constexpr float ClickTolerance = 4.0f;
-constexpr float HoverRadius = 18.0f;
-constexpr float ClickRadius = 24.0f;
+constexpr float MarkerRadius = 20.0f;
+constexpr float BodyRadius = 60.0f;
+constexpr float FitWidth = 0.74f;
+constexpr float FitHeight = 0.55f;
+constexpr int SpreadIterations = 16;
 constexpr u32 AutoRotateDelay = 4000;
 }
 
@@ -52,6 +56,13 @@ void CUIWeaponViewport::SetItem(ALife::_OBJECT_ID Id)
 	{
 		return;
 	}
+	ReleaseCapture();
+	ClickedSlot = -1;
+	EmptyClick = false;
+	HoverSlot = -1;
+	Draws.clear();
+	Slots.clear();
+	Callouts.clear();
 	ItemId = Id;
 	BoundsValid = false;
 	TreeSignature = 0;
@@ -163,6 +174,30 @@ int CUIWeaponViewport::PopClickedSlot()
 	return Result;
 }
 
+bool CUIWeaponViewport::PopEmptyClick()
+{
+	const bool Result = EmptyClick;
+	EmptyClick = false;
+	return Result;
+}
+
+void CUIWeaponViewport::AddBlockedRect(float X, float Y, float Width, float Height)
+{
+	BlockedRects.push_back(Frect().set(X, Y, X + Width, Y + Height));
+}
+
+bool CUIWeaponViewport::IsBlocked(const Fvector2& Point) const
+{
+	for (const Frect& Rect : BlockedRects)
+	{
+		if (Rect.in(Point.x, Point.y))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 void CUIWeaponViewport::SetCallout(ALife::_OBJECT_ID Owner, const char* Bone, float X, float Y)
 {
 	const shared_str Name = Bone;
@@ -194,6 +229,7 @@ void CUIWeaponViewport::SetPreview(ALife::_OBJECT_ID Owner, const char* Bone, co
 {
 	if (Preview.Visual && Preview.Owner == Owner && Preview.Bone == Bone && Preview.Section == Section)
 	{
+		Preview.Hidden.clear();
 		return;
 	}
 
@@ -224,8 +260,21 @@ void CUIWeaponViewport::SetPreview(ALife::_OBJECT_ID Owner, const char* Bone, co
 	Preview.Visual = Visual;
 }
 
+void CUIWeaponViewport::HidePreviewItem(ALife::_OBJECT_ID Id)
+{
+	if (Id != ALife::INVALID_OBJECT_ID && Id != ItemId)
+	{
+		Preview.Hidden.insert(Id);
+	}
+}
+
 void CUIWeaponViewport::ClearPreview()
 {
+	if (!HasPreview())
+	{
+		return;
+	}
+	Draws.clear();
 	if (Preview.Visual)
 	{
 		::Render->model_Delete(Preview.Visual);
@@ -233,7 +282,7 @@ void CUIWeaponViewport::ClearPreview()
 	Preview = SPreview();
 }
 
-void CUIWeaponViewport::Collect(CInventoryItem* Item, const Fmatrix& Xform)
+void CUIWeaponViewport::Collect(CInventoryItem* Item, const Fmatrix& Xform, int ParentSlot)
 {
 	IKinematics* Model = PKinematics(Item->object().Visual());
 	if (!Model)
@@ -243,7 +292,7 @@ void CUIWeaponViewport::Collect(CInventoryItem* Item, const Fmatrix& Xform)
 
 	Model->CalculateBones_Invalidate();
 	Model->CalculateBones(true);
-	Draws.push_back({ Item->object().Visual(), Xform, Fidentity, false });
+	Draws.push_back({ Item->object().Visual(), Xform, Fidentity, false, Item->object_id(), ParentSlot });
 
 	for (const auto& [Bone, Sections] : Item->ItemDesc().m_customize_bones)
 	{
@@ -270,7 +319,10 @@ void CUIWeaponViewport::Collect(CInventoryItem* Item, const Fmatrix& Xform)
 		Slot.Owner = Item->object_id();
 		Slot.Bone = Bone;
 		Slot.Occupied = Attached != nullptr;
+		Slot.Selectable = Attached || !Sections.empty();
+		Slot.BoneId = BoneId;
 		Slot.Local = BoneXform.c;
+		const int SlotIndex = int(Slots.size());
 		Slots.push_back(Slot);
 
 		if (Preview.Visual && Preview.Owner == Item->object_id() && Preview.Bone == Bone)
@@ -279,15 +331,15 @@ void CUIWeaponViewport::Collect(CInventoryItem* Item, const Fmatrix& Xform)
 			Fmatrix PreviewXform;
 			PreviewXform.mul_43(BoneXform, Placement != Item->ItemDesc().m_attach_placements.end() ? Placement->second.m_world : Fidentity);
 			PKinematics(Preview.Visual)->CalculateBones(true);
-			Draws.push_back({ Preview.Visual, PreviewXform, Fidentity, true });
+			Draws.push_back({ Preview.Visual, PreviewXform, Fidentity, true, ALife::INVALID_OBJECT_ID, SlotIndex });
 			continue;
 		}
 
-		if (Attached)
+		if (Attached && !Preview.Hidden.contains(Attached->object_id()))
 		{
 			Fmatrix ChildXform;
 			ChildXform.mul_43(BoneXform, Attached->m_attach_offset);
-			Collect(Attached, ChildXform);
+			Collect(Attached, ChildXform, SlotIndex);
 		}
 	}
 }
@@ -310,13 +362,13 @@ void CUIWeaponViewport::UpdateBounds()
 	if (!Total.is_valid())
 	{
 		BoundsCenter.set(0.0f, 0.0f, 0.0f);
-		BoundsRadius = 1.0f;
+		BoundsHalf.set(1.0f, 1.0f, 1.0f);
 		BoundsValid = false;
 		return;
 	}
 
 	Total.getcenter(BoundsCenter);
-	BoundsRadius = std::max(Total.getradius(), 0.01f);
+	Total.getradius(BoundsHalf);
 	if (!BoundsValid && !HasFocusSlot)
 	{
 		Focus = BoundsCenter;
@@ -350,7 +402,9 @@ void CUIWeaponViewport::BuildTransforms()
 
 	const Fvector2 NdcCenter = { PixelCenter.x / ScreenWidth * 2.0f - 1.0f, 1.0f - PixelCenter.y / ScreenHeight * 2.0f };
 	const Fvector2 HalfWorld = { PixelSize.x / ScreenWidth / Unit.x, PixelSize.y / ScreenHeight / Unit.y };
-	const float Scale = 0.9f * std::min(HalfWorld.x, HalfWorld.y) / BoundsRadius * ZoomValue;
+	const float LongSide = std::max({ BoundsHalf.x, BoundsHalf.z, 0.01f });
+	const float TallSide = std::max(BoundsHalf.y, 0.01f);
+	const float Scale = std::min(WeaponViewport::FitWidth * HalfWorld.x / LongSide, WeaponViewport::FitHeight * HalfWorld.y / TallSide) * ZoomValue;
 
 	Fmatrix Step;
 	ModelXform.translate(-Focus.x, -Focus.y, -Focus.z);
@@ -370,8 +424,126 @@ void CUIWeaponViewport::BuildTransforms()
 	{
 		Fvector World;
 		ModelXform.transform_tiny(World, Slot.Local);
-		Slot.Valid = ProjectPoint(World, Slot.Point);
+		Slot.Valid = ProjectPoint(World, Slot.Anchor);
+		Slot.Point = Slot.Anchor;
 	}
+	SpreadMarkers();
+}
+
+void CUIWeaponViewport::SpreadMarkers()
+{
+	const float ScaleX = UI().ClientToScreenScaledX(1.0f);
+	const float ScaleY = UI().ClientToScreenScaledY(1.0f);
+	const float Aspect = ScaleX / ScaleY;
+
+	const float PadX = std::min(WeaponViewport::MarkerRadius / Aspect, GetWidth() * 0.5f);
+	const float PadY = std::min(WeaponViewport::MarkerRadius, GetHeight() * 0.5f);
+	const Frect Area = { PadX, PadY, GetWidth() - PadX, GetHeight() - PadY };
+	auto Constrain = [&](SSlot& Slot)
+	{
+		Fvector2& Point = Slot.Point;
+		Point.x = std::clamp(Point.x, Area.left, Area.right);
+		Point.y = std::clamp(Point.y, Area.top, Area.bottom);
+		for (Frect Panel : BlockedRects)
+		{
+			Panel.grow(PadX, PadY);
+			if (!Panel.in(Point))
+			{
+				continue;
+			}
+
+			// Project the marker onto the nearest accessible edge.
+			const Fvector2 Edges[] = {
+				{ Point.x, Panel.top - 1.0f }, { Point.x, Panel.bottom + 1.0f },
+				{ Panel.left - 1.0f / Aspect, Point.y }, { Panel.right + 1.0f / Aspect, Point.y }
+			};
+			float Best = flt_max;
+			Fvector2 Target = Point;
+			for (const Fvector2& Edge : Edges)
+			{
+				if (Area.in(Edge.x, Edge.y) && !IsBlocked(Edge))
+				{
+					const float Offset = Distance(Edge, Point);
+					if (Offset < Best)
+					{
+						Best = Offset;
+						Target = Edge;
+					}
+				}
+			}
+			Point = Target;
+		}
+		Slot.Valid = !IsBlocked(Point);
+	};
+
+	for (SSlot& Slot : Slots)
+	{
+		if (Slot.Valid && Slot.Selectable)
+		{
+			if (Slot.Anchor.x < 0.0f || Slot.Anchor.x > GetWidth() || Slot.Anchor.y < 0.0f || Slot.Anchor.y > GetHeight())
+			{
+				Slot.Valid = false;
+				continue;
+			}
+			Constrain(Slot);
+		}
+	}
+
+	for (int Iteration = 0; Iteration < WeaponViewport::SpreadIterations; ++Iteration)
+	{
+		bool Moved = false;
+		for (u32 First = 0; First < Slots.size(); ++First)
+		{
+			SSlot& A = Slots[First];
+			if (!A.Valid || !A.Selectable)
+			{
+				continue;
+			}
+			for (u32 Second = First + 1; Second < Slots.size(); ++Second)
+			{
+				SSlot& B = Slots[Second];
+				if (!B.Valid || !B.Selectable)
+				{
+					continue;
+				}
+
+				Fvector2 Delta = { (B.Point.x - A.Point.x) * Aspect, B.Point.y - A.Point.y };
+				float Length = _sqrt(Delta.x * Delta.x + Delta.y * Delta.y);
+				if (Length >= MarkerSpacing)
+				{
+					continue;
+				}
+				if (Length < 0.5f)
+				{
+					Delta.set(0.0f, 1.0f);
+				}
+				else
+				{
+					Delta.mul(1.0f / Length);
+				}
+				const float Push = (MarkerSpacing - Length) * 0.5f;
+				A.Point.x -= Delta.x * Push / Aspect;
+				A.Point.y -= Delta.y * Push;
+				B.Point.x += Delta.x * Push / Aspect;
+				B.Point.y += Delta.y * Push;
+				Constrain(A);
+				Constrain(B);
+				Moved = true;
+			}
+		}
+		if (!Moved)
+		{
+			break;
+		}
+	}
+}
+
+float CUIWeaponViewport::Distance(const Fvector2& A, const Fvector2& B) const
+{
+	const float Aspect = UI().ClientToScreenScaledX(1.0f) / UI().ClientToScreenScaledY(1.0f);
+	const float DX = (A.x - B.x) * Aspect;
+	const float DY = A.y - B.y;
+	return _sqrt(DX * DX + DY * DY);
 }
 
 bool CUIWeaponViewport::ProjectPoint(const Fvector& World, Fvector2& Result)
@@ -396,24 +568,139 @@ bool CUIWeaponViewport::ProjectPoint(const Fvector& World, Fvector2& Result)
 int CUIWeaponViewport::SlotAt(const Fvector2& Point, float Radius) const
 {
 	int Best = -1;
-	float BestDistance = Radius * Radius;
+	float BestDistance = Radius;
 	for (u32 Index = 0; Index < Slots.size(); ++Index)
 	{
 		const SSlot& Slot = Slots[Index];
-		if (!Slot.Valid)
+		if (!Slot.Valid || !Slot.Selectable)
 		{
 			continue;
 		}
-		const float DX = Slot.Point.x - Point.x;
-		const float DY = Slot.Point.y - Point.y;
-		const float Distance = DX * DX + DY * DY;
-		if (Distance < BestDistance)
+		const float Current = Distance(Slot.Point, Point);
+		if (Current < BestDistance)
 		{
-			BestDistance = Distance;
+			BestDistance = Current;
 			Best = int(Index);
 		}
 	}
 	return Best;
+}
+
+CUIWeaponViewport::PickResult CUIWeaponViewport::Pick(const Fvector2& Point)
+{
+	if (!ResolveItem() || Draws.empty() || !Device.TargetWidth || !Device.TargetHeight)
+	{
+		return {};
+	}
+	const int Marker = SlotAt(Point, WeaponViewport::MarkerRadius);
+	if (Marker >= 0)
+	{
+		return { Marker, false };
+	}
+
+	Frect Rect;
+	GetAbsoluteRect(Rect);
+
+	const float PixelX = (Rect.left + Point.x) * UI().ClientToScreenScaledX(1.0f);
+	const float PixelY = (Rect.top + Point.y) * UI().ClientToScreenScaledY(1.0f);
+	const Fvector Origin = { 0.0f, 0.0f, 0.0f };
+	const Fvector Direction = {
+		(PixelX / float(Device.TargetWidth) * 2.0f - 1.0f) / ProjectMatrix._11,
+		(1.0f - PixelY / float(Device.TargetHeight) * 2.0f) / ProjectMatrix._22,
+		1.0f
+	};
+
+	const SDrawItem* HitItem = nullptr;
+	IKinematics* HitModel = nullptr;
+	u16 HitBone = BI_NONE;
+	float HitDistance = flt_max;
+	for (const SDrawItem& Item : Draws)
+	{
+		// Draws describes the previous frame. Resolve ownership before touching a visual.
+		IRenderVisual* Visual = Preview.Visual;
+		if (!Item.IsPreview)
+		{
+			CObject* Owner = Level().Objects.net_Find(Item.Owner);
+			Visual = Owner ? Owner->Visual() : nullptr;
+		}
+		if (!Visual || Visual != Item.Visual)
+		{
+			continue;
+		}
+		Fbox Box = Visual->getVisData().box;
+		if (Box.is_valid())
+		{
+			Box.xform(Item.World);
+			if (!Box.Pick(Origin, Direction))
+			{
+				continue;
+			}
+		}
+		IKinematics* Model = PKinematics(Visual);
+		if (!Model)
+		{
+			continue;
+		}
+		for (u16 Bone = 0; Bone < Model->LL_BoneCount(); ++Bone)
+		{
+			if (!Model->LL_GetBoneVisible(Bone))
+			{
+				continue;
+			}
+			IKinematics::pick_result Result;
+			// PickBone returns the first closer face, not necessarily the nearest one.
+			while (Model->PickBone(Item.World, Result, HitDistance, Origin, Direction, Bone) && Result.dist < HitDistance)
+			{
+				if (Result.dist <= 0.1f)
+				{
+					break;
+				}
+				HitDistance = Result.dist;
+				HitItem = &Item;
+				HitModel = Model;
+				HitBone = Bone;
+			}
+		}
+	}
+	if (!HitItem)
+	{
+		return { -1, true };
+	}
+
+	for (u16 Bone = HitBone; Bone != BI_NONE; Bone = HitModel->LL_GetData(Bone).GetParentID())
+	{
+		for (u32 Index = 0; Index < Slots.size(); ++Index)
+		{
+			const SSlot& Slot = Slots[Index];
+			if (Slot.Selectable && Slot.Owner == HitItem->Owner && Slot.BoneId == Bone)
+			{
+				return { int(Index), false };
+			}
+		}
+	}
+
+	if (HitItem->Slot >= 0)
+	{
+		return { HitItem->Slot, false };
+	}
+
+	int Best = -1;
+	float BestDistance = WeaponViewport::BodyRadius;
+	for (u32 Index = 0; Index < Slots.size(); ++Index)
+	{
+		const SSlot& Slot = Slots[Index];
+		if (!Slot.Valid || !Slot.Selectable)
+		{
+			continue;
+		}
+		const float Current = Distance(Slot.Anchor, Point);
+		if (Current < BestDistance)
+		{
+			BestDistance = Current;
+			Best = int(Index);
+		}
+	}
+	return { Best, false };
 }
 
 void CUIWeaponViewport::Update()
@@ -460,9 +747,10 @@ void CUIWeaponViewport::Update()
 		Frect Rect;
 		GetAbsoluteRect(Rect);
 		const Fvector2 Cursor = GetUICursor().GetCursorPosition();
-		if (Rect.in(Cursor.x, Cursor.y))
+		const Fvector2 Local = { Cursor.x - Rect.left, Cursor.y - Rect.top };
+		if (Rect.in(Cursor.x, Cursor.y) && !IsBlocked(Local))
 		{
-			HoverSlot = SlotAt(Fvector2().set(Cursor.x - Rect.left, Cursor.y - Rect.top), WeaponViewport::HoverRadius);
+			HoverSlot = Pick(Local).Slot;
 		}
 	}
 }
@@ -483,9 +771,15 @@ bool CUIWeaponViewport::OnMouseAction(float X, float Y, EUIMessages Action)
 	{
 		if (Action == WINDOW_MOUSE_MOVE)
 		{
+			const bool CrossedPanel = IsBlocked(DragLast) || IsBlocked(Cursor);
 			const Fvector2 Delta = { Cursor.x - DragLast.x, Cursor.y - DragLast.y };
 			DragLast = Cursor;
 			DragDistance += std::abs(Delta.x) + std::abs(Delta.y);
+			if (CrossedPanel)
+			{
+				DragDistance = WeaponViewport::ClickTolerance;
+				return true;
+			}
 			if (Drag == EDrag::Rotate)
 			{
 				Rotate(Delta.x * WeaponViewport::RotateSpeed, Delta.y * WeaponViewport::RotateSpeed);
@@ -499,13 +793,21 @@ bool CUIWeaponViewport::OnMouseAction(float X, float Y, EUIMessages Action)
 		}
 		else if (Action == DragButtonUp)
 		{
-			if (Drag == EDrag::Rotate && DragDistance < WeaponViewport::ClickTolerance)
+			if (Drag == EDrag::Rotate && DragDistance < WeaponViewport::ClickTolerance && !IsBlocked(Cursor)
+				&& Cursor.x >= 0.0f && Cursor.y >= 0.0f && Cursor.x <= GetWidth() && Cursor.y <= GetHeight())
 			{
-				ClickedSlot = SlotAt(Cursor, WeaponViewport::ClickRadius);
+				const PickResult Result = Pick(Cursor);
+				ClickedSlot = Result.Slot;
+				EmptyClick = Result.Empty;
 			}
 			ReleaseCapture();
 		}
 		return true;
+	}
+
+	if (IsBlocked(Cursor))
+	{
+		return false;
 	}
 
 	if (inherited::OnMouseAction(X, Y, Action))
@@ -544,19 +846,23 @@ bool CUIWeaponViewport::OnMouseAction(float X, float Y, EUIMessages Action)
 
 void CUIWeaponViewport::DrawCallouts()
 {
-	if (Callouts.empty())
-	{
-		return;
-	}
-
 	Frect Rect;
 	GetAbsoluteRect(Rect);
+
+	auto IsShifted = [this](const SSlot& Slot)
+	{
+		return Slot.Valid && Slot.Selectable && Distance(Slot.Anchor, Slot.Point) > 4.0f;
+	};
 
 	u32 Count = 0;
 	for (const SCallout& Callout : Callouts)
 	{
 		const SSlot* Slot = FindSlot(Callout.Owner, Callout.Bone);
 		Count += Slot && Slot->Valid ? 1 : 0;
+	}
+	for (const SSlot& Slot : Slots)
+	{
+		Count += IsShifted(Slot) ? 1 : 0;
 	}
 	if (!Count)
 	{
@@ -583,6 +889,20 @@ void CUIWeaponViewport::DrawCallouts()
 		UIRender->PushPoint(From.x, From.y, 0.0f, Color, 0.0f, 0.0f);
 		UIRender->PushPoint(To.x, To.y, 0.0f, Color, 0.0f, 0.0f);
 	}
+	for (const SSlot& Slot : Slots)
+	{
+		if (!IsShifted(Slot))
+		{
+			continue;
+		}
+
+		Fvector2 From;
+		Fvector2 To;
+		UI().ClientToScreenScaled(From, Rect.left + Slot.Anchor.x, Rect.top + Slot.Anchor.y);
+		UI().ClientToScreenScaled(To, Rect.left + Slot.Point.x, Rect.top + Slot.Point.y);
+		UIRender->PushPoint(From.x, From.y, 0.0f, LineColor, 0.0f, 0.0f);
+		UIRender->PushPoint(To.x, To.y, 0.0f, LineColor, 0.0f, 0.0f);
+	}
 	UIRender->FlushPrimitive();
 }
 
@@ -598,7 +918,7 @@ void CUIWeaponViewport::Draw()
 		return;
 	}
 
-	Collect(Item, Fidentity);
+	Collect(Item, Fidentity, -1);
 
 	u32 Signature = u32(Slots.size()) * 31u;
 	for (const SDrawItem& Entry : Draws)
@@ -609,7 +929,7 @@ void CUIWeaponViewport::Draw()
 	{
 		Signature = Signature * 16777619u + (Slot.Occupied ? 7u : 3u);
 	}
-	if (!BoundsValid || Signature != TreeSignature)
+	if (!BoundsValid || (!HasPreview() && Signature != TreeSignature))
 	{
 		TreeSignature = Signature;
 		UpdateBounds();
@@ -684,12 +1004,17 @@ void CUIWeaponViewport::script_register(lua_State* L)
 			.def("HasSlotPoint", &CUIWeaponViewport::HasSlotPoint)
 			.def("GetHoverSlot", &CUIWeaponViewport::GetHoverSlot)
 			.def("PopClickedSlot", &CUIWeaponViewport::PopClickedSlot)
+			.def("PopEmptyClick", &CUIWeaponViewport::PopEmptyClick)
+			.def("SetMarkerSpacing", &CUIWeaponViewport::SetMarkerSpacing)
+			.def("AddBlockedRect", &CUIWeaponViewport::AddBlockedRect)
+			.def("ClearBlockedRects", &CUIWeaponViewport::ClearBlockedRects)
 			.def("IsDragging", &CUIWeaponViewport::IsDragging)
 			.def("SetCallout", &CUIWeaponViewport::SetCallout)
 			.def("ClearCallouts", &CUIWeaponViewport::ClearCallouts)
 			.def("SetSelected", &CUIWeaponViewport::SetSelected)
 			.def("SetLineColors", &CUIWeaponViewport::SetLineColors)
 			.def("SetPreview", &CUIWeaponViewport::SetPreview)
+			.def("HidePreviewItem", &CUIWeaponViewport::HidePreviewItem)
 			.def("ClearPreview", &CUIWeaponViewport::ClearPreview)
 			.def("HasPreview", &CUIWeaponViewport::HasPreview)
 	];
