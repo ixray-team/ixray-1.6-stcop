@@ -84,6 +84,16 @@ float CalcStackContentHeight(CUIStackPanel* stack, float spacing)
 }
 } // namespace
 
+static shared_str LocalizeNewsCaption(const shared_str& Caption)
+{
+	if (Caption && strstr(Caption.c_str(), ":lname_"))
+	{
+		return TranslateName(Caption.c_str()).c_str();
+	}
+
+	return g_pStringTable->ParseStringFromScript(Caption);
+}
+
 CUINewsItemWnd::CUINewsItemWnd()
 {
 }
@@ -398,15 +408,7 @@ void CUINewsItemWnd::SetupLegacy(GAME_NEWS_DATA& newsData)
 
 		if (_uiCaption)
 		{
-			if (strstr(newsData.news_caption.c_str(), ":lname_"))
-			{
-				_uiCaption->SetText(TranslateName(newsData.news_caption.c_str()).c_str());
-			}
-			else
-			{
-				_uiCaption->SetText(g_pStringTable->ParseStringFromScript(newsData.news_caption).c_str());
-			}
-
+			_uiCaption->SetText(LocalizeNewsCaption(newsData.news_caption).c_str());
 			LayoutCaptionAfterDate();
 		}
 
@@ -445,26 +447,28 @@ void CUINewsItemWnd::SetupLegacy(GAME_NEWS_DATA& newsData)
 
 	if (_uiCaption)
 	{
-		if (strstr(newsData.news_caption.c_str(), ":lname_"))
-		{
-			_uiCaption->SetText(TranslateName(newsData.news_caption.c_str()).c_str());
-		}
-		else
-		{
-			_uiCaption->SetText(g_pStringTable->ParseStringFromScript(newsData.news_caption).c_str());
-		}
+		_uiCaption->SetText(LocalizeNewsCaption(newsData.news_caption).c_str());
 		LayoutCaptionAfterDate();
 	}
 
-	xr_string outText = newsData.news_text.c_str(); 
 	if (!_uiCaption && newsData.m_type == GAME_NEWS_DATA::eTalk)
 	{
-		outText = "#";
-		outText += newsData.news_caption.c_str();
-		outText += "# >> ";
-		outText += xr_string(newsData.news_text.c_str()).substr(19);
+		constexpr xr_string_view TalkColor = "%c[250,255,232,208]";
+		const char* Replica = newsData.news_text ? newsData.news_text.c_str() : "";
+		if (xr_string_view(Replica).starts_with(TalkColor))
+		{
+			Replica += TalkColor.size();
+		}
+
+		xr_string Text = LocalizeNewsCaption(newsData.news_caption).c_str();
+		Text += " >> ";
+		Text += g_pStringTable->ParseStringFromScript(Replica).c_str();
+		_uiText->SetText(Text.c_str());
 	}
-	_uiText->SetText(g_pStringTable->ParseStringFromScript(outText.c_str()).c_str());
+	else
+	{
+		_uiText->SetText(g_pStringTable->ParseStringFromScript(newsData.news_text).c_str());
+	}
 	_uiText->AdjustHeightToText();
 	float h1 = _uiText->GetWndPos().y + _uiText->GetHeight() + kItemHeightPadding;
 
@@ -517,14 +521,7 @@ void CUINewsItemWnd::SetupStacked(GAME_NEWS_DATA& newsData)
 
 		if (_uiCaption)
 		{
-			if (strstr(newsData.news_caption.c_str(), ":lname_"))
-			{
-				_uiCaption->SetText(TranslateName(newsData.news_caption.c_str()).c_str());
-			}
-			else
-			{
-				_uiCaption->SetText(g_pStringTable->ParseStringFromScript(newsData.news_caption).c_str());
-			}
+			_uiCaption->SetText(LocalizeNewsCaption(newsData.news_caption).c_str());
 		}
 
 		if (_uiText)
@@ -563,14 +560,7 @@ void CUINewsItemWnd::SetupStacked(GAME_NEWS_DATA& newsData)
 
 		if (_uiCaption)
 		{
-			if (strstr(newsData.news_caption.c_str(), ":lname_"))
-			{
-				_uiCaption->SetText(TranslateName(newsData.news_caption.c_str()).c_str());
-			}
-			else
-			{
-				_uiCaption->SetText(g_pStringTable->ParseStringFromScript(newsData.news_caption).c_str());
-			}
+			_uiCaption->SetText(LocalizeNewsCaption(newsData.news_caption).c_str());
 		}
 
 		if (_uiText)
