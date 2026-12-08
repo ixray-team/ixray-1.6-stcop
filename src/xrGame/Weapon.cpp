@@ -2394,14 +2394,16 @@ void CWeapon::UpdateBoneAiming(Fvector& HudOffset)
 
 	Fmatrix Local;
 	const PIItem Sight = GetCurrentHudOffsetIdx() == EHudOffsetType::eAim ? AimBone(Item, Local) : nullptr;
-	const bool Found = Sight != nullptr;
+	bool Found = Sight != nullptr;
+	const bool Scope3D = Found && Sight != this && Sight == m_sights[m_sight_idx] && bScopeIsHasTexture && Allow3DScopes();
 	if (Found || IsZoomed() && !IsGrenadeMode())
 	{
 		AimAlign.UpdateRestLayer(Start.has_motion ? Start.camera_name : shared_str(), Start.speed_power.y);
 	}
 
 	const bool Travels = AimAlign.LayerProgress(AimAlign.RestLayer) > 0.f;
-	const bool LayerHeld = g_player_hud->attached_item(0) == Item && Start.has_motion && (!IsZoomed() || g_player_hud->IsBlendAnmActive(Start.camera_name));
+	const bool HasPrimaryLayer = g_player_hud->attached_item(0) == Item && Start.has_motion;
+	const bool LayerHeld = HasPrimaryLayer && (!IsZoomed() || g_player_hud->IsBlendAnmActive(Start.camera_name));
 	const float Progress = Travels && LayerHeld ? g_player_hud->AimLayersProgress() : m_zoom_params.m_fZoomRotationFactor;
 	const float ProgressWeight = hud_smooth(std::clamp(Progress, 0.f, 1.f));
 	const float TurnTime = Travels ? AimAlign.RestTime / std::max(Start.speed_power.x, EPS) : m_zoom_params.m_fZoomRotateTime;
@@ -2433,8 +2435,15 @@ void CWeapon::UpdateBoneAiming(Fvector& HudOffset)
 		SightOffset.mulB_43(Item->m_attach_offset);
 		SightOffset.mulB_43(Local);
 
+		const SBlendParams& Idle = m_sAimBlendParams[1];
 		Fmatrix Pose = Base;
-		if (LayerHeld)
+		if (Scope3D && HasPrimaryLayer && Idle.has_motion)
+		{
+			// Use the same ADS reference while entering and holding the pose.
+			AimAlign.UpdateIdleLayer(Idle.camera_name, Idle.speed_power.y);
+			Pose.mulB_43(AimAlign.IdleLayer);
+		}
+		else if (!Scope3D && LayerHeld)
 		{
 			Pose.mulB_43(AimAlign.RestLayer);
 		}
@@ -2442,14 +2451,26 @@ void CWeapon::UpdateBoneAiming(Fvector& HudOffset)
 		Pose.mulB_43(SightOffset);
 		Base.mulB_43(SightOffset);
 
-		const Fmatrix Target = Fmatrix().invert(Pose);
-		const Fquaternion TargetRotation = Fquaternion().set(Target);
-		const float Step = Snap ? 1.f : HudBlend::Smooth(TargetSmooth, Device.fTimeDelta);
-		AimAlign.Rotation.slerp(Fquaternion(AimAlign.Rotation), TargetRotation, Step);
-		AimAlign.Position.lerp(Fvector(AimAlign.Position), Target.c, Step);
-		AimAlign.HipPoint.lerp(Fvector(AimAlign.HipPoint), Base.c, Step);
-		AimAlign.AimPoint.lerp(Fvector(AimAlign.AimPoint), Pose.c, Step);
-		AimAlign.Valid = true;
+		if (Scope3D)
+		{
+			// Mount scale affects the bone origin, but the HUD offset is a rigid transform.
+			Pose.k.normalize_safe();
+			Pose.i.crossproduct(Pose.j, Pose.k).normalize_safe();
+			Pose.j.crossproduct(Pose.k, Pose.i);
+		}
+
+		Fmatrix Target;
+		Found = _valid(Pose) && Target.invert_b(Pose);
+		if (Found)
+		{
+			const Fquaternion TargetRotation = Fquaternion().set(Target);
+			const float Step = Snap ? 1.f : HudBlend::Smooth(TargetSmooth, Device.fTimeDelta);
+			AimAlign.Rotation.slerp(Fquaternion(AimAlign.Rotation), TargetRotation, Step);
+			AimAlign.Position.lerp(Fvector(AimAlign.Position), Target.c, Step);
+			AimAlign.HipPoint.lerp(Fvector(AimAlign.HipPoint), Base.c, Step);
+			AimAlign.AimPoint.lerp(Fvector(AimAlign.AimPoint), Pose.c, Step);
+			AimAlign.Valid = true;
+		}
 	}
 
 	if (AtHip && IsZoomed())
@@ -2465,10 +2486,13 @@ void CWeapon::UpdateBoneAiming(Fvector& HudOffset)
 	if (IsZoomed())
 	{
 		AimAlign.PathPhase = std::clamp((AimAlign.TurnPhase - AimAlign.PathFrom) / (1.f - AimAlign.PathFrom), 0.f, 1.f);
+		AimAlign.UseTurnProgress = Scope3D && Found;
 	}
 
-	AimAlign.Travel = std::clamp(Progress, -0.2f, 1.2f);
-	AimAlign.Weight = AimAlign.Valid ? AimAlign.Gate * ProgressWeight : 0.f;
+	// Keep the scope offset on the same phase as its rotation across animation handoff.
+	AimAlign.Travel = AimAlign.UseTurnProgress ? AimAlign.TurnPhase : std::clamp(Progress, -0.2f, 1.2f);
+	const float Weight = AimAlign.UseTurnProgress ? hud_smooth(AimAlign.TurnPhase) : ProgressWeight;
+	AimAlign.Weight = AimAlign.Valid ? AimAlign.Gate * Weight : 0.f;
 	AimAlign.Turn = AimAlign.Valid ? AimAlign.Gate * AimAlign.TurnPhase : 0.f;
 }
 

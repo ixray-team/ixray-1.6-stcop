@@ -48,6 +48,24 @@ void SHudAimAlign::UpdateRestLayer(const shared_str& Name, float Power)
 	}
 }
 
+void SHudAimAlign::UpdateIdleLayer(const shared_str& Name, float Power)
+{
+	if (IdleLayerName == Name && fsimilar(IdleLayerPower, Power))
+	{
+		return;
+	}
+
+	IdleLayerName = Name;
+	IdleLayerPower = Power;
+
+	// shortcut: the first frame is the ADS reference, revisit if an idle clip has no neutral pose there.
+	CObjectAnimator Animator;
+	Animator.Load(Name.c_str());
+	Animator.Play(true);
+	Animator.Update(0.f);
+	IdleLayer = scale_layer_offset(Animator.XFORM(), Power);
+}
+
 float SHudAimAlign::LayerProgress(const Fmatrix& Layer) const
 {
 	constexpr float MinTravel = 0.01f;
