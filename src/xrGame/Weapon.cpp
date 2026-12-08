@@ -2267,11 +2267,11 @@ bool CWeapon::SightLocal(attachable_hud_item* Item, PIItem Sight, Fmatrix& Local
 	return true;
 }
 
-bool CWeapon::AimBone(attachable_hud_item* Item, Fmatrix& Local)
+PIItem CWeapon::AimBone(attachable_hud_item* Item, Fmatrix& Local)
 {
 	const PIItem Self = this;
 	const bool Resting = GetState() == eIdle;
-	bool Found = false;
+	PIItem Selected = nullptr;
 
 	for (u32 n = 0; n <= m_sights.size(); ++n)
 	{
@@ -2288,14 +2288,14 @@ bool CWeapon::AimBone(attachable_hud_item* Item, Fmatrix& Local)
 			Rest = Live;
 		}
 
-		if (!Found)
+		if (Selected == nullptr)
 		{
 			Local = Rest;
-			Found = true;
+			Selected = Candidate;
 		}
 	}
 
-	return Found;
+	return Selected;
 }
 
 void CWeapon::UpdateAimRestMotion(attachable_hud_item* Item)
@@ -2371,7 +2371,19 @@ void CWeapon::AimLayerPath(const shared_str& Name, float Scale, Fmatrix& Layer) 
 	}
 }
 
-void CWeapon::UpdateBoneAiming()
+xr_optional<float> CWeapon::SightAimBoneZOffset(PIItem Sight)
+{
+	if (const PIItem Parent = Sight->m_attach_parent)
+	{
+		if (const auto Offset = Parent->ItemDesc().AttachAimBoneZOffset(Sight->object().cNameSect()))
+		{
+			return Offset;
+		}
+	}
+	return Sight->ItemDesc().AimBoneZOffset;
+}
+
+void CWeapon::UpdateBoneAiming(Fvector& HudOffset)
 {
 	constexpr float AlignTime = 0.15f;
 	constexpr float TargetSmooth = 0.08f;
@@ -2381,7 +2393,8 @@ void CWeapon::UpdateBoneAiming()
 	const SBlendParams& Start = m_sAimBlendParams[0];
 
 	Fmatrix Local;
-	const bool Found = GetCurrentHudOffsetIdx() == EHudOffsetType::eAim && AimBone(Item, Local);
+	const PIItem Sight = GetCurrentHudOffsetIdx() == EHudOffsetType::eAim ? AimBone(Item, Local) : nullptr;
+	const bool Found = Sight != nullptr;
 	if (Found || IsZoomed() && !IsGrenadeMode())
 	{
 		AimAlign.UpdateRestLayer(Start.has_motion ? Start.camera_name : shared_str(), Start.speed_power.y);
@@ -2397,6 +2410,11 @@ void CWeapon::UpdateBoneAiming()
 
 	if (Found)
 	{
+		if (Sight != this)
+		{
+			HudOffset.z = SightAimBoneZOffset(Sight).value_or(HudOffset.z);
+		}
+
 		UpdateAimRestMotion(Item);
 
 		const auto& Rest = Item->m_measures.m_hands_positions.hands_offsets_tune;
@@ -4305,7 +4323,7 @@ void CWeapon::UpdateHudAdditonal(Fmatrix& trans)
 		curr_offs.set(zero_vel);
 		curr_rot.set(zero_vel);
 	}
-	UpdateBoneAiming();
+	UpdateBoneAiming(curr_offs);
 
 
 	float factor = Device.fTimeDelta / m_zoom_params.m_fZoomRotateTime;

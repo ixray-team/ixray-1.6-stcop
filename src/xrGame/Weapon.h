@@ -100,8 +100,9 @@ public:
 	xr_vector<CTacticalFlashLaser*> m_flash_lasers = {};
 	bool					SwitchFlashLasers(bool Torch);
 	void					UpdateSight();
-	void					UpdateBoneAiming();
-	bool					AimBone(attachable_hud_item* Item, Fmatrix& Local);
+	void					UpdateBoneAiming(Fvector& HudOffset);
+	PIItem					AimBone(attachable_hud_item* Item, Fmatrix& Local);
+	static xr_optional<float> SightAimBoneZOffset(PIItem Sight);
 	bool					SightLocal(attachable_hud_item* Item, PIItem Sight, Fmatrix& Local);
 	bool					CanSwitchSight() const;
 	void					UpdateAimRestMotion(attachable_hud_item* Item);
