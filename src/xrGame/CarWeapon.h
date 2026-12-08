@@ -3,6 +3,7 @@
 #include "HudSound.h"
 #include "Car.h"
 #include "WeaponAmmo.h"
+#include "CameraRecoil.h"
 
 class CActor;
 
@@ -21,6 +22,17 @@ class CCarWeapon :public CShootingObject
 {
 protected:
 	typedef CShootingObject ISO;
+
+	// Camera-only recoil. It never changes the barrel direction, so the
+	// turret keeps firing exactly where the player aimed while the view kicks.
+	// Off unless the mounted weapon definition enables it.
+	CameraRecoil			CamRecoil;
+	bool					CamRecoilEnabled;
+	bool					CamRecoilAccumulate;
+	bool					CamRecoilApplied;
+	void					LoadCamRecoil		(LPCSTR section);
+	void					ApplyCamRecoil		(float angle);
+	void					StopCamRecoil		();
 
 	virtual	void			UpdateFire			();
 	virtual	void			OnShot				();
@@ -51,7 +63,8 @@ public:
 				bool		IsDirByCam(){return m_fire_dir_by_cam;};
 			void			startRocket			();
 			void			StartFire			(){if(HasMGun())ISO::FireStart();};
-			void			EndFire				(){if(HasMGun()){ISO::FireEnd();}};
+			void			EndFire				(){if(HasMGun()){ISO::FireEnd(); StopCamRecoil();}};
+			void			RemoveCamRecoil		();
 			void			LightStop			(){if(HasMGun() && ISO::m_bLightShotEnabled)ISO::StopLight();};
 	const Fvector&			FirePoint			(){return m_fire_xform.c;};
 	const Fvector&			FireDir				(){return m_fire_xform.k;};
