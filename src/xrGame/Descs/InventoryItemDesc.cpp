@@ -29,21 +29,22 @@ static Fmatrix ReadAttachPlacement(const nlohmann::json& Json)
 	return Result;
 }
 
-static nlohmann::json ReadAttachmentPlacements(const char* Path)
+template <typename Json = nlohmann::json>
+static Json ReadAttachmentPlacements(const char* Path)
 {
 	if (!FS.exist(Path))
 	{
-		return nlohmann::json::object();
+		return Json::object();
 	}
 
 	const auto Reader = FS.rg_open(Path);
 	if (Reader && Reader->length())
 	{
 		const char* Begin = static_cast<const char*>(Reader->pointer());
-		auto Json = nlohmann::json::parse(Begin, Begin + Reader->length(), nullptr, false);
-		if (Json.is_object())
+		auto Placements = Json::parse(Begin, Begin + Reader->length(), nullptr, false);
+		if (Placements.is_object())
 		{
-			return Json;
+			return Placements;
 		}
 	}
 
@@ -186,7 +187,7 @@ bool SInventoryItemDesc::ExportHudAimZOffsets(const shared_str& Section) const
 	xr_strconcat(Output, "hud_adjust\\", Name);
 	FS.update_path(Output, "$app_data_root$", Output);
 
-	auto Json = ReadAttachmentPlacements(FS.exist(Output) ? Output : Source);
+	auto Json = ReadAttachmentPlacements<nlohmann::ordered_json>(FS.exist(Output) ? Output : Source);
 	if (Json.is_null())
 	{
 		return false;
