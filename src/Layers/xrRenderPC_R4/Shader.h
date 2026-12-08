@@ -135,6 +135,7 @@ public:
 		u32 bLandscape	:	1;
 		u32 bScopeMask	:	1;
 		u32 ScopePostprocess : 1;
+		u32 WritesLensMask : 1;
 	};
 public:
 	Sflags								flags;

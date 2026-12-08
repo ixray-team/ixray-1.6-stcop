@@ -11,7 +11,7 @@
 		<texture name="s_base" value="{base}"/>
 		<texture name="s_image" value="$user$accum"/>
 		<texture name="s_tonemap" value="$user$tonemap"/>
-		<texture name="s_scope_ui" value="$user$ui_pda"/>
+		<texture name="s_scope_velocity" value="$user$scope_view_velocity"/>
 		<sampler name="smp_base"/>
 		<sampler name="smp_rtlinear"/>
 		<sampler name="smp_nofilter"/>

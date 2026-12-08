@@ -162,6 +162,10 @@ void CBlender_Compile::r_dx10Texture(const char* ResourceName, const char* textu
 {
     VERIFY(ResourceName);
     if (!texture) return;
+	if (xr_strcmp(ResourceName, "s_scope_velocity") == 0)
+	{
+		SH->flags.WritesLensMask = true;
+	}
     string256 TexName;
     xr_strcpy(TexName, texture);
     fix_texture_name(TexName);

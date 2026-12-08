@@ -110,6 +110,11 @@
 #define		r2_RT_smaa_blendtex "$user$blendtex"
 
 #define		r_ui_pda			"$user$ui_pda"
+#define		r2_RT_scope_lens_mask	"$user$scope_lens_mask"
+#define		r2_RT_scope_view	"$user$scope_view"
+#define		r2_RT_scope_view_velocity	"$user$scope_view_velocity"
+#define		r2_RT_scope_blur0	"$user$scope_blur0"
+#define		r2_RT_scope_blur1	"$user$scope_blur1"
 
 #define		JITTER(a) r2_jitter #a
 

@@ -175,6 +175,7 @@ protected:
 	float m_HudFovZoom;
 	virtual bool			IsHudModeNow		() override;
 	bool m_Allow3DScope = false;
+	bool ScopePictureInPicture = false;
 public:
 	void					signal_HideComplete	();
 	virtual bool			Action(u16 cmd, u32 flags) override;
@@ -287,6 +288,7 @@ public:
 	bool AllowSafemode() const;
 
 	bool Allow3DScopes() const;
+	bool UseScopePictureInPicture() const;
 	virtual bool UseScopeTexture();
 
 		struct SRecoilPoint {

@@ -28,7 +28,11 @@ function opt_gameplay:InitControls(x, y, xml, handler)
 
 	handler:lineFrame(self, true, "st_gameplay_settings")
 
-	handler:addCheck(self, true, "st_3d_scopes", "g_3d_scopes", system_depends.sdNothing)
+	local console = get_console()
+	local has_pip = is_cop() and console:get_token("renderer") == "renderer_r4" and console:get_string("g_scope_pip") ~= nil
+	if not has_pip then
+		handler:addCheck(self, true, "st_3d_scopes", "g_3d_scopes", system_depends.sdNothing)
+	end
 	handler:addTrack(self, true, "ui_mm_bobbing_factor", "g_bobbing_factor", 0.1, false, "float", true, system_depends.sdNothing, nil, 10)
 	handler:addCheck(self, true, "ui_mm_hit_slowmo", "g_hit_slowmo", system_depends.sdNothing)
 	handler:addCheck(self, true, "ui_mm_wpn_aim_toggle", "wpn_aim_toggle", system_depends.sdNothing)
@@ -39,6 +43,21 @@ function opt_gameplay:InitControls(x, y, xml, handler)
 	handler:addCheck(self, true, "ui_mm_crouch_toggle", "g_crouch_toggle", system_depends.sdNothing)
 	handler:addCheck(self, true, "st_autosaves_enabled", "g_autosaves_enabled", system_depends.sdNothing)
 	handler:addTrack(self, true, "st_autosaves_interval", "g_autosaves_interval", 1, false, "int", true, system_depends.sdNothing, nil)
+
+	if has_pip then
+		handler:lineFrame(self, true, "st_scope_pip_group")
+		handler:addCheck(self, true, "st_3d_scopes", "g_3d_scopes", system_depends.sdNothing)
+		handler:addCheck(self, true, "st_scope_pip", "g_scope_pip", system_depends.sdNothing)
+		handler:addTrack(self, true, "st_scope_eye_box", "r4_scope_eye_box", 0.1, false, "float", true, system_depends.sdNothing)
+		handler:addTrack(self, true, "st_scope_shadow", "r4_scope_shadow", 0.1, false, "float", true, system_depends.sdNothing)
+		handler:addTrack(self, true, "st_scope_reticle", "r4_scope_reticle", 0.1, false, "float", true, system_depends.sdNothing)
+		handler:addTrack(self, true, "st_scope_blur", "r4_scope_blur", 0.1, false, "float", true, system_depends.sdNothing)
+		handler:addTrack(self, true, "st_scope_lod", "r4_scope_lod", 0.1, false, "float", true, system_depends.sdNothing)
+		handler:addTrack(self, true, "st_scope_tree_lod", "r4_scope_tree_lod", 0.1, false, "float", true, system_depends.sdNothing)
+		handler:addTrack(self, true, "st_scope_tess_max", "r4_scope_tess_max", 1, false, "int", true, system_depends.sdNothing)
+		handler:addCheck(self, true, "st_scope_scissor", "r4_scope_scissor", system_depends.sdNothing)
+		handler:addTrack(self, true, "st_scope_target_ms", "r4_scope_target_ms", 0.5, false, "float", true, system_depends.sdNothing)
+	end
 
 	handler:lineFrame(self, true, "st_dynamic_anomalies_settings")
 

@@ -5,6 +5,8 @@
 
 class light;
 class dxRender_Visual;
+
+#include "ScopePasses.h"
 struct SPPInfo;
 
 //#define DU_SPHERE_NUMVERTEX 92
@@ -16,10 +18,11 @@ struct SPPInfo;
 
 class CRenderTarget		: public IRender_Target
 {
+	friend class CScopePasses;
 private:
 	u32							dwWidth;
 	u32							dwHeight;
-	u32							dwAccumulatorClearMark;
+	bool AccumulatorReady = false;
 	float NightVisionInterference = 0.0f;
 	bool NightVisionInterferenceInitialized = false;
 	float NightVisionAge = 0.0f;
@@ -192,7 +195,7 @@ public:
 	ref_shader					RainLayers;
 	ref_shader					RainRefractionBlur;
 	ref_rt						rt_ui_pda;
-
+	CScopePasses ScopePasses{*this};
 	ref_rt						rt_ui_depth;
 	ref_rt						rt_ui_color;
 
@@ -473,6 +476,7 @@ public:
 	bool						phase_dlss();
 	void						phase_scale				();
 	void						PhaseEditorScale		();
+	void PhaseCombineScene();
 
 	void						copy_position			();
 

@@ -37,11 +37,8 @@ struct v_aa {
 	Fvector4 uv6;
 };
 
-void CRenderTarget::phase_combine()
+void CRenderTarget::PhaseCombineScene()
 {
-	GPU_EVENT(phase_combine);
-
-	//	TODO: DX10: Remove half poxel offset
 	bool _menu_pp = g_pGamePersistent ? g_pGamePersistent->OnRenderPPUI_query() : false;
 
 	{
@@ -59,7 +56,14 @@ void CRenderTarget::phase_combine()
 
 	if(RImplementation.o.deffered_reflecitons && !RImplementation.o.dx11_use_legacy_light)
 	{
-		phase_sslr();
+		if (RImplementation.GetViewPolicy().DrawsScreenSpaceReflections)
+		{
+			phase_sslr();
+		}
+		else
+		{
+			GRHI->ClearTarget(rt_sslr->pRT, ERTColor::Transparent);
+		}
 	}
 
 	u_setrt(rt_Generic_0, 0, 0, RDepth);
@@ -90,7 +94,10 @@ void CRenderTarget::phase_combine()
 
 			Fvector normal;
 			normal.setHP(g_pGamePersistent->Environment().CurrentEnv->wind_direction, 0);
-			w_shift += 0.003f * Device.fTimeDelta;
+			if (RImplementation.GetViewPolicy().AdvancesFrameState)
+			{
+				w_shift += 0.003f * Device.fTimeDelta;
+			}
 
 			Fvector position;
 			position.set(0, 0, 0);
@@ -141,7 +148,7 @@ void CRenderTarget::phase_combine()
 		});
 	}
 
-	if (!_menu_pp && RImplementation.o.dx11_use_legacy_light && RImplementation.o.ProceduralRainPuddles)
+	if (!_menu_pp && RImplementation.GetViewPolicy().DrawsPuddles && RImplementation.o.dx11_use_legacy_light && RImplementation.o.ProceduralRainPuddles)
 	{
 		PhaseRainPuddles();
 	}
@@ -171,6 +178,13 @@ void CRenderTarget::phase_combine()
 
 		RImplementation.render_forward();
 	}
+}
+
+void CRenderTarget::phase_combine()
+{
+	GPU_EVENT(phase_combine);
+
+	PhaseCombineScene();
 
 	//	Igor: for volumetric lights
 	//	combine light volume here
@@ -255,6 +269,8 @@ void CRenderTarget::phase_combine()
 		break;
 	}
 
+	ScopePasses.Composite();
+
 	dwWidth = get_target_width();
 	dwHeight = get_target_height();
 	RImplementation.rmNormal();
@@ -265,7 +281,7 @@ void CRenderTarget::phase_combine()
 	phase_bloom_upsample();
 	phase_new_luminance();
 	const bool IsDofActive = LightingModeIsDynamicRender() && (ps_r2_ls_flags.test(R2FLAG_DOF) ||
-		(!RImplementation.IsSecondaryScene && g_pGamePersistent && (g_pGamePersistent->IsDofForced() || g_pGamePersistent->IsDofCameraForced())));
+		(g_pGamePersistent && (g_pGamePersistent->IsDofForced() || g_pGamePersistent->IsDofCameraForced())));
 	if (IsDofActive)
 	{
 		phase_new_dof();

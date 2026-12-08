@@ -3,7 +3,7 @@
 void CRenderTarget::phase_accumulator()
 {
 	// Targets
-	if (dwAccumulatorClearMark == Device.dwFrame)
+	if (AccumulatorReady)
 	{
 		// normal operation - setup
 		u_setrt(rt_Accumulator, nullptr, nullptr, RDepth);
@@ -11,7 +11,7 @@ void CRenderTarget::phase_accumulator()
 	else
 	{
 		// initial setup
-		dwAccumulatorClearMark = Device.dwFrame;
+		AccumulatorReady = true;
 
 		// clear
 		u_setrt(rt_Accumulator, nullptr, nullptr, RDepth);

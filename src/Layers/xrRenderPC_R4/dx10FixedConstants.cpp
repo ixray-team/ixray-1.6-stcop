@@ -463,6 +463,10 @@ void FixedConstants::SetLModelLight(const Fvector& c, const Fvector& d)
 }
 void FixedConstants::SetTriLOD(float lod)
 {
+	if (cpu_material.triLOD.x == lod)
+	{
+		return;
+	}
 	cpu_material.triLOD.set(lod, lod, lod, lod);
 	dirty_material = true;
 }
@@ -962,8 +966,7 @@ bool FixedConstants::OnSet(u32 h, float A)
 		break;
 		case chash("triLOD"):
 		{
-			cpu_material.triLOD.set(A, A, A, A);
-			dirty_material = true;
+			SetTriLOD(A);
 		}
 		break;
 		default:

@@ -183,6 +183,12 @@ static class cl_invP : public RHIShaderConstant::Setup
 
 	virtual void setup(RHIShaderConstant* C) override
 	{
+		if (RImplementation.IsScopeViewPass())
+		{
+			RCache.set_c(C, RImplementation.GetScopeView().GetCamera().GetInverseProject());
+			return;
+		}
+
 		if (Device.dwFrame != marker)
 		{
 			result.invert44(Device.mProject_saved);
@@ -423,8 +429,14 @@ void CRender::create()
 
 	if (LightingModeIsDynamicRender())
 	{
-		FluidManager.Initialize(70, 70, 70);
-		FluidManager.SetScreenSize((u32)RCache.get_width(), (u32)RCache.get_height());
+		::PortalTraverser.initialize();
+		if (LightingModeIsDynamicRender())
+		{
+			FluidManager.Initialize(70, 70, 70);
+			FluidManager.SetScreenSize((u32)RCache.get_width(), (u32)RCache.get_height());
+			Device.ScopeView.SetSupported(EngineExternal().SupportsScopePiP());
+		}
+		Device.ModelDefferClear = xr_make_delegate(Models, &CModelPool::DeleteQueuedDeffer);
 	}
 
 	Device.ModelDefferClear = xr_make_delegate(Models, &CModelPool::DeleteQueuedDeffer);
@@ -432,6 +444,11 @@ void CRender::create()
 
 void CRender::destroy() 
 {
+	if (!IsSecondaryScene)
+	{
+		Device.ScopeView.SetSupported(false);
+	}
+	ScopeView.Reset();
 	ResetSunShadowCache();
 	// Release the editor's lazily created brush resources while the device is still
 	// alive - their destructors dereference DEV, which is null by DLL detach time.
@@ -465,6 +482,7 @@ void CRender::destroy()
 }
 
 void CRender::reset_begin() {
+	ScopeView.Reset();
 	ResetSunShadowCache();
 	// Its compute pass reads the scene depth target, which is recreated
 	if (Device.IsEditorMode())

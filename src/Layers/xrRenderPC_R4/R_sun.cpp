@@ -175,7 +175,36 @@ void CRender::DumpSunShadowCache() const
 	}
 }
 
+bool CRender::HasSunLighting() const
+{
+	light* Sun = (light*)Lights.sun_adapted._get();
+	return Sun != nullptr && !o.sunstatic && u_diffuse2s(Sun->color) > EPS;
+}
+
 void CRender::render_sun_cascades()
+{
+	if (!SunShadowsShared)
+	{
+		CaptureSunShadows();
+	}
+
+	FixedConstants::UpdateSunShadows();
+	RCache.set_xform_world(Fidentity);
+	RCache.set_xform_view(Device.mView);
+	RCache.set_xform_project(GetViewProject());
+
+	RHIViewport Viewport =
+	{
+		0.f, 0.f, (float)RCache.get_width(), (float)RCache.get_height(), 0.f, 1.f
+	};
+
+	GRHI->SetViewport(Viewport);
+	Target->phase_accumulator();
+	GRHI->ApplyRenderTargetChange();
+	Target->accum_direct_cascade();
+}
+
+void CRender::CaptureSunShadows()
 {
 	bool b_need_to_render_sunshafts = RImplementation.Target->need_to_render_sunshafts();
 	bool last_cascade_chain_mode = m_sun_cascades.back().reset_chain;
@@ -244,20 +273,6 @@ void CRender::render_sun_cascades()
 		++SunUpdateCount;
 	}
 
-	FixedConstants::UpdateSunShadows();
-	RCache.set_xform_world(Fidentity);
-	RCache.set_xform_view(Device.mView);
-	RCache.set_xform_project(Device.mProject);
-
-	viewport.Width = (float)RCache.get_width();
-	viewport.Height = (float)RCache.get_height();
-
-	GRHI->SetViewport(viewport);
-	// Detach the array DSV before any lighting pass binds its SRV.
-	Target->phase_accumulator();
-	GRHI->ApplyRenderTargetChange();
-	Target->accum_direct_cascade();
-
 	if (b_need_to_render_sunshafts)
 	{
 		m_sun_cascades[m_sun_cascades.size() - 1].reset_chain = last_cascade_chain_mode;
@@ -266,7 +281,6 @@ void CRender::render_sun_cascades()
 	if (psDeviceFlags.test(rsClearBB))
 	{
 		m_sun_cascades[2].size = 160.0f;
-		b_need_to_render_sunshafts = true;
 	}
 }
 

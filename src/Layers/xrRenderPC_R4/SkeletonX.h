@@ -230,6 +230,9 @@ public:
 	ICF u16 get_child_id() { return ChildIDX; };
 	ICF void set_simple_visible(bool val) { visible = val; };
 	ICF bool get_simple_visible() { return visible; };
+	ICF CKinematics* GetParent() const { return Parent; }
+	ICF u32 GetUsedBoneCount() { return BonesUsed.size(); }
+	ICF u16 GetUsedBone(u32 Index) { return BonesUsed[Index]; }
 	ICF bool uses_bone(u16 bone_id)
 	{
 		if (RM_SINGLE == RenderMode)

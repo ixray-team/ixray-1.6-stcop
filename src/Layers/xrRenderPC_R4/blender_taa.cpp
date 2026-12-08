@@ -10,14 +10,15 @@ void CBlender_taa::Compile(CBlender_Compile& C)
 
     switch (C.iElement)
     {
-        case 0:
+		case TaaElement::Resolve:
+		case TaaElement::ResolveLens:
         {
             C.r_Pass("stub_fullscreen_triangle", "taa_render", false, false, false);
             C.r_dx10Texture("s_image", r2_RT_generic0);
             C.r_dx10Texture("s_image_prev", r2_RT_generic0_prev);
             C.r_dx10Texture("s_position", r2_RT_P);
             C.r_dx10Texture("s_velocity", r2_RT_velocity);
-            C.r_dx10Texture("s_reactive", r2_RT_reactive);
+			C.r_dx10Texture("s_reactive", C.iElement == TaaElement::ResolveLens ? r2_RT_scope_lens_mask : r2_RT_reactive);
             C.r_dx10Sampler("smp_rtlinear");
             C.r_dx10Sampler("smp_nofilter");
             C.r_End();

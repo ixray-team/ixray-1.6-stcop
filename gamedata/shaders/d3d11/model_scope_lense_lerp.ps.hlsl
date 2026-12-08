@@ -1,5 +1,5 @@
 #include "common.hlsli"
-#include "scope_ui.hlsli"
+
 #include "scope_lens.hlsli"
 
 
@@ -38,43 +38,31 @@ float parralax_fade(in float2 tc, in float3 Point)
 	return min(fade, smoothstep(19.8, 18.0, length(tc.xy - 0.5)));
 }
 
-void main(v2p I, float4 pos2d : SV_POSITION, out IXRayForward O)
+void main(v2p I, float4 pos2d : SV_POSITION, out ScopeLensOutput O)
 {
-	O = (IXRayForward)0;
+	O = (ScopeLensOutput)0;
     if (m_hud_params.y * m_hud_params.a < 0.0001f)
 	{
 		discard;
 	}
 
-	float Fade = parralax_fade(I.tc0, I.tc1);
+	ScopeLensState Lens = EvaluateScopeLens(I.tc0, pos2d);
+	float Fade = ScopeOptics.z < 0.0f ? parralax_fade(I.tc0, I.tc1) : 1.0f;
 
-    float2 coords = I.tc0;
-    coords.x *= 0.5f;
-	
-    float4 base2 = s_base.Sample(smp_base, coords);
-    coords.x += 0.5f;
-	
-    float4 t_base = s_base.Sample(smp_base, coords);
-	
-    t_base = lerp(base2, t_base, m_zoom_deviation.z);
+	float4 t_base = SampleScopeReticlePair(I.tc0, Lens.ReticleUV, m_zoom_deviation.z);
 	t_base.xyz = detonemap(t_base.xyz);
 	
     float4 t_vp2 = SampleScopeScene(I.tc0, pos2d.xy);
-	
-	t_vp2.xyz = ApplyScopeUI(t_vp2.xyz, pos2d.xy);
 
 	float alpha = m_hud_params.y * m_hud_params.a;
 	t_vp2.w = saturate(alpha * 2.0f - 1.0f);
-	t_vp2.xyz *= t_vp2.w * t_vp2.w * Fade;
+	float Visibility = t_vp2.w * t_vp2.w * Fade;
+	t_vp2.xyz *= Visibility;
 	
 	alpha = saturate(alpha * 2.0f);
 
     float3 final = lerp(t_vp2.xyz, t_base.xyz, t_base.a);
-	float2 vel = 0.0f;
-	
     O.Color = float4(final.xyz, alpha);
-#ifndef DISABLE_MOTION_VECTORS
-	O.Velocity = float4(vel, 0.0f, t_base.a * alpha);
-#endif
+	WriteScopeLensData(O, pos2d.xy, Visibility * (1.0f - t_base.a), t_base.a * alpha, Lens.Transmission);
 }
 

@@ -21,13 +21,12 @@ extern float		r_ssaLOD_MU2		;
 extern float		r_ssaLOD_MU3		;
 extern float		r_ssaLOD_MU4		;
 
-void CRender::Calculate		()
+void CRender::UpdateSsaThresholds(float FOV)
 {
-
 	// Transfer to global space to avoid deep pointer access
-	IRender_Target* T				=	getTarget	();
-	float	fov_factor				=	_sqr		(90.f / Device.fFOV);
-	g_fSCREEN						=	float(T->get_width()*T->get_height())*fov_factor*(EPS_S+ps_r__LOD);
+	IRender_Target* T				=	RImplementation.getTarget	();
+	float	fov_factor				=	_sqr		(90.f / FOV);
+	g_fSCREEN						=	float(T->get_core_width()*T->get_core_height())*fov_factor*(EPS_S+ps_r__LOD);
 
 	g_fSCREEN_MU0					=	(ps_r__LOD_MU_X*25.0f);
 	g_fSCREEN_MU1					=	(ps_r__LOD_MU_X*50.0f);
@@ -50,6 +49,11 @@ void CRender::Calculate		()
 	r_ssaGLOD_end					=	_sqr(ps_r__GLOD_ssa_end/3)	/g_fSCREEN;
 	r_ssaHZBvsTEX					=	_sqr(ps_r__ssaHZBvsTEX/3)	/g_fSCREEN;
 	r_dtex_range					=	ps_r2_df_parallax_range * g_fSCREEN / (1024.f * 768.f);
+}
+
+void CRender::Calculate		()
+{
+	UpdateSsaThresholds(Device.fFOV);
 	
 	// Detect camera-sector (the editors have no sectors or portals)
 	const bool HasSectors = !Device.IsEditorMode();

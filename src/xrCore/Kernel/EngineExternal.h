@@ -93,6 +93,7 @@ enum class EEngineExternalRender
 	DisableLoadScreenTips,
 	UseDynamicSnowMask,
 	UseLegacyParticleLoader,
+	UseScopePiP,
 	None
 };
 
@@ -164,6 +165,7 @@ public:
 	const char* PlatformMode() const;
 	bool ClearSkyMode() const;
 	bool CallOfPripyatMode() const;
+	bool SupportsScopePiP() const { return CallOfPripyatMode() && (*this)[EEngineExternalRender::UseScopePiP]; }
 	bool ShadowOfChernobylMode() const;
 	Fvector4 GetTalkDof() const;
 	float GetTalkFovScale() const;

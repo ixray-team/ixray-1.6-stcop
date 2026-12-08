@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "r4_rendertarget.h"
+#include "blender_taa.h"
 
 void CRenderTarget::phase_taa()
 {
@@ -9,7 +10,8 @@ void CRenderTarget::phase_taa()
 		return;
 	}
 
-	DrawSQ(s_taa, rt_Generic_2, 0, []
+	const u32 Element = ScopePasses.HasLensMask() ? TaaElement::ResolveLens : TaaElement::Resolve;
+	DrawSQ(s_taa, rt_Generic_2, Element, []
 	{
 		GRHI->StateManager->SetCullMode(ERHI_CULLMODE::NONE);
 	});

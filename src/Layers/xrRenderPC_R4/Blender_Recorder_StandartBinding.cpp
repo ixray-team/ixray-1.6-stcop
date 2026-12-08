@@ -25,6 +25,72 @@ public:
 
 static ScopePostprocessBinding g_ScopePostprocessBinding;
 
+class ScopeOpticsBinding final : public RHIShaderConstant::Setup
+{
+public:
+	void setup(RHIShaderConstant* Constant) override
+	{
+		const CRender& Renderer = RImplementation;
+		if (Renderer.Target && Renderer.Target->ScopePasses.HasView())
+		{
+			const Fvector2& Shift = Renderer.GetScopeView().GetCamera().GetEyeShift();
+			RCache.set_c(Constant, Shift.x, Shift.y, ps_r4_scope_shadow, ps_r4_scope_reticle);
+		}
+		else
+		{
+			RCache.set_c(Constant, 0.0f, 0.0f, -1.0f, 0.0f);
+		}
+	}
+};
+
+static ScopeOpticsBinding g_ScopeOpticsBinding;
+
+class ScopeViewSamplingBinding final : public RHIShaderConstant::Setup
+{
+public:
+	void setup(RHIShaderConstant* Constant) override
+	{
+		const CRender& Renderer = RImplementation;
+		const float Scale = Renderer.Target && Renderer.Target->ScopePasses.HasView() ? Renderer.GetScopeView().GetCamera().GetScale() : 1.0f;
+		RCache.set_c(Constant, Scale, Device.ScopePostprocessActive ? 1.0f : Scale, 1.0f / RCache.get_width(), 1.0f / RCache.get_height());
+	}
+};
+
+class ScopeViewBoundsBinding final : public RHIShaderConstant::Setup
+{
+public:
+	void setup(RHIShaderConstant* Constant) override
+	{
+		const CRender& Renderer = RImplementation;
+		const Irect* Rect = Renderer.Target && Renderer.Target->ScopePasses.HasView() ? Renderer.GetScopeView().GetCamera().GetLensRect() : nullptr;
+		if (Rect)
+		{
+			const float Width = RCache.get_width();
+			const float Height = RCache.get_height();
+			RCache.set_c(Constant, Rect->x1 / Width, Rect->y1 / Height, Rect->x2 / Width, Rect->y2 / Height);
+		}
+		else
+		{
+			RCache.set_c(Constant, 0.0f, 0.0f, 1.0f, 1.0f);
+		}
+	}
+};
+
+static ScopeViewSamplingBinding g_ScopeViewSamplingBinding;
+static ScopeViewBoundsBinding g_ScopeViewBoundsBinding;
+
+class ScopeViewHistoryBinding final : public RHIShaderConstant::Setup
+{
+public:
+	void setup(RHIShaderConstant* Constant) override
+	{
+		const Fvector4& Rect = RImplementation.GetScopeView().GetHistoryRect();
+		RCache.set_c(Constant, Rect.x, Rect.y, Rect.z, Rect.w);
+	}
+};
+
+static ScopeViewHistoryBinding g_ScopeViewHistoryBinding;
+
 class UIIconLightBinding final : public RHIShaderConstant::Setup
 {
 public:
@@ -803,6 +869,10 @@ void	CBlender_Compile::SetMapping()
 	//LVutner: Gunslinger...
 	r_Constant("m_hud_params", &binder_m_hud_params);
 	r_Constant("ScopePostprocessActive", &g_ScopePostprocessBinding);
+	r_Constant("ScopeOptics", &g_ScopeOpticsBinding);
+	r_Constant("ScopeViewSampling", &g_ScopeViewSamplingBinding);
+	r_Constant("ScopeViewBounds", &g_ScopeViewBoundsBinding);
+	r_Constant("ScopeViewHistoryRect", &g_ScopeViewHistoryBinding);
 	r_Constant("m_zoom_deviation", &binder_m_zoom_deviation);
 	r_Constant("m_affects", &binder_affects);
 	r_Constant("m_actor_params", &binder_actor_states);

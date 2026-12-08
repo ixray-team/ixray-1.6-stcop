@@ -6,7 +6,7 @@ void CRenderTarget::phase_gtao()
 {
 	GPU_EVENT(phase_gtao);
 
-	float p_scale = RCache.get_height() / (tan(deg2rad(Device.fFOV) * 0.5f) * 2.0f);
+	float p_scale = RCache.get_height() / (tan(deg2rad(RImplementation.GetViewFOV()) * 0.5f) * 2.0f);
 	p_scale *= 0.5;
 
 	{

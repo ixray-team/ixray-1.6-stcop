@@ -215,7 +215,8 @@ Flags32 ps_r2_ls_flags_ext =
 {
 	RFLAG_CLOUD_SHADOWS |
 	R4FLAG_SCREEN_SPACE_HUD_SHADOWS |
-	R4FLAG_HASHED_ALPHA_TEST
+	R4FLAG_HASHED_ALPHA_TEST |
+	R4FLAG_SCOPE_SCISSOR
 };
 
 
@@ -293,6 +294,14 @@ float		ps_r2_lt_smooth				= 1.f;				// 1.f
 float		ps_r2_slight_fade			= 0.6f;				// 1.f
 
 float		ps_r4_vslr_distance			= 0.7f;				// 1.f
+float ps_r4_scope_blur = 1.0f;
+float ps_r4_scope_eye_box = 0.2f;
+float ps_r4_scope_shadow = 1.0f;
+float ps_r4_scope_reticle = 1.0f;
+float ps_r4_scope_lod = 0.5f;
+float ps_r4_scope_tree_lod = 1.0f;
+int ps_r4_scope_tess_max = 7;
+float ps_r4_scope_target_ms = 0.0f;
 
 //	x - min (0), y - focus (1.4), z - max (100)
 Fvector3	ps_r2_dof					= Fvector3().set(-1.25f, 1.4f, 600.f);
@@ -1020,6 +1029,26 @@ public:
 	}
 };
 
+class CCC_ScopeStats final : public IConsole_Command
+{
+public:
+	explicit CCC_ScopeStats(const char* Name) : IConsole_Command(Name)
+	{
+		bEmptyArgsHandled = true;
+	}
+
+	void Execute(const char*) override
+	{
+		RImplementation.RequestScopeStats();
+		Msg("* [scope] Waiting for the next PiP frame");
+	}
+
+	void Info(TInfo& I) override
+	{
+		xr_strcpy(I, "Compare opaque geometry in the next PiP frame and the main view");
+	}
+};
+
 class CCC_DumpStaticTraversal : public IConsole_Command
 {
 public:
@@ -1188,6 +1217,19 @@ RENDER_API void		xrRender_initconsole	()
 	CMD4(CCC_Float,		"r4_tess_dist_far",	&ps_r4_tess_dist_far,	0.f, 100.f);
 
 	CMD3(CCC_Mask32, "r4_vslr_enable", &ps_r2_ls_flags_ext, R4FLAG_OFFSCREEN_REFLECTIONS);
+	if (EngineExternal().SupportsScopePiP())
+	{
+		CMD1(CCC_ScopeStats, "r4_scope_stats");
+		CMD3(CCC_Mask32, "r4_scope_scissor", &ps_r2_ls_flags_ext, R4FLAG_SCOPE_SCISSOR);
+		CMD4(CCC_Float, "r4_scope_blur", &ps_r4_scope_blur, 0.0f, 3.0f);
+		CMD4(CCC_Float, "r4_scope_eye_box", &ps_r4_scope_eye_box, 0.0f, 1.0f);
+		CMD4(CCC_Float, "r4_scope_shadow", &ps_r4_scope_shadow, 0.0f, 1.0f);
+		CMD4(CCC_Float, "r4_scope_reticle", &ps_r4_scope_reticle, 0.0f, 1.0f);
+		CMD4(CCC_Float, "r4_scope_lod", &ps_r4_scope_lod, 0.1f, 1.0f);
+		CMD4(CCC_Float, "r4_scope_tree_lod", &ps_r4_scope_tree_lod, 0.1f, 1.0f);
+		CMD4(CCC_Integer, "r4_scope_tess_max", &ps_r4_scope_tess_max, 1, 7);
+		CMD4(CCC_Float, "r4_scope_target_ms", &ps_r4_scope_target_ms, 0.0f, 50.0f);
+	}
 	CMD4(CCC_Float, "r4_vslr_distance", &ps_r4_vslr_distance, 0.4f, 1.f);
 
 	// IX-Ray

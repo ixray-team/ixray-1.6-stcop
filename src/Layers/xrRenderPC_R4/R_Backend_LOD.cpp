@@ -8,7 +8,7 @@ R_LOD::R_LOD()
 	unmap();
 }
 
-void	R_LOD::set_LOD(float LOD, float dist)
+void	R_LOD::set_LOD(float LOD, float dist, int MaxFactor)
 {
 	float factor = clampr<float>(ceil(LOD*LOD*LOD*LOD*LOD*8.0f), 1, 7);
 
@@ -25,8 +25,7 @@ void	R_LOD::set_LOD(float LOD, float dist)
 #endif
 
 	// The tessellation factor is capped by a console variable: see ps_r4_tess_max.
-	if ((float)ps_r4_tess_max < factor)
-		factor = (float)ps_r4_tess_max;
+	factor = std::min(factor, float(std::min(ps_r4_tess_max, MaxFactor)));
 
 	if (c_LOD)
 		RCache.set_c(c_LOD, factor);

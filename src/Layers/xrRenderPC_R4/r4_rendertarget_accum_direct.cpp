@@ -50,7 +50,10 @@ void CRenderTarget::accum_direct_cascade()
 
 		Fvector normal;
 		normal.setHP(g_pGamePersistent->Environment().CurrentEnv->wind_direction, 0);
-		w_shift += 0.003f * Device.fTimeDelta;
+		if (RImplementation.GetViewPolicy().AdvancesFrameState)
+		{
+			w_shift += 0.003f * Device.fTimeDelta;
+		}
 
 		Fvector position;
 		position.set(0, 0, 0);
@@ -79,7 +82,7 @@ void CRenderTarget::accum_direct_cascade()
 		RCache.set_c("m_sunmask", m_clouds_shadow);
 	});
 
-	if (ps_r_sun_shafts > 0)
+	if (RImplementation.GetViewPolicy().DrawsVolumetric && ps_r_sun_shafts > 0)
 	{
 		accum_direct_volumetric();
 	}	

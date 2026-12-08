@@ -190,7 +190,7 @@ public:
 	void		r_dsgraph_insert_dynamic						(dxRender_Visual	*pVisual, Fvector& Center, bool Force = false);
 	void		r_dsgraph_insert_static							(dxRender_Visual	*pVisual);
 
-	void		r_dsgraph_render_graph							(u32	_priority,	bool _clear=true);
+	void		r_dsgraph_render_graph							(u32 _priority, bool _clear = true, bool OpaqueScene = false);
 	void		r_dsgraph_render_ui								();
 	void		r_dsgraph_render_sorted_ui						();
 	void		r_dsgraph_render_hud							();

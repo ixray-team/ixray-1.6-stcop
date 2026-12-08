@@ -159,6 +159,14 @@ extern RENDER_API float			ps_r2_dhemi_light_flow;		// .1f
 extern RENDER_API int			ps_r2_dhemi_count;			// 5
 extern RENDER_API float			ps_r2_slight_fade;			// 1.f
 extern RENDER_API float			ps_r4_vslr_distance;		// 1.f
+extern RENDER_API float ps_r4_scope_blur;
+extern RENDER_API float ps_r4_scope_eye_box;
+extern RENDER_API float ps_r4_scope_shadow;
+extern RENDER_API float ps_r4_scope_reticle;
+extern RENDER_API float ps_r4_scope_lod;
+extern RENDER_API float ps_r4_scope_tree_lod;
+extern RENDER_API int ps_r4_scope_tess_max;
+extern RENDER_API float ps_r4_scope_target_ms;
 extern RENDER_API int			ps_r2_wait_sleep;
 
 //	x - min (0), y - focus (1.4), z - max (100)
@@ -294,6 +302,7 @@ enum
 	R4FLAG_RAIN_PUDDLES = (1 << 21),
 	RFLAG_MT_SKELETONS = (1 << 22),
 	RFLAG_MT_MODEL_LOAD = (1 << 23),
+	R4FLAG_SCOPE_SCISSOR = (1 << 24),
 };
 
 // Registers the renderer console commands. The game calls it when the renderer is loaded;

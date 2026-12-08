@@ -20,6 +20,7 @@
 		<texture name="s_position" value="$user$position"/>
 		<texture name="s_velocity" value="$user$velocity"/>
 		<texture name="s_image" value="$user$generic"/>
+		<texture name="s_scope_view" value="$user$scope_view"/>
 		<texture name="s_material" value="$user$material"/>
 		<texture name="s_leaves" value="water\water_foam"/>
 		<texture name="s_caustic" value="water\water_caustic"/>
@@ -49,6 +50,7 @@
 		<texture name="s_position" value="$user$position"/>
 		<texture name="s_velocity" value="$user$velocity"/>
 		<texture name="s_image" value="$user$generic"/>
+		<texture name="s_scope_view" value="$user$scope_view"/>
 		<texture name="s_material" value="$user$material"/>
 		<texture name="s_leaves" value="water\water_foam"/>
 		<texture name="s_caustic" value="water\water_caustic"/>
