@@ -226,11 +226,11 @@ function CRandomTask:load(reader)
 			obj:load(reader)
 			printf("LOADING TASK [%s] status [%s] e_id [%s]", obj.base_id, obj.status, tostring(obj.entity_id))
 			self.inited_tasks[id] = obj
-			if(obj.status=="selected") then
+			if obj.status == "selected" then
 				self.task_info[tostring(obj.entity_id)] = obj
-			end
-			if(t=="eliminate_smart") or (t=="capture_smart") or (t=="defend_smart") or (t=="defend_smart_delay") then
-				self.tasks_by_smarts[obj.target] = obj
+				if t == "eliminate_smart" or t == "capture_smart" or t == "defend_smart" or t == "defend_smart_delay" then
+					self.tasks_by_smarts[obj.target] = obj
+				end
 			end
 		end
 	end

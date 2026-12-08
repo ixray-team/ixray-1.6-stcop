@@ -476,8 +476,9 @@ function CEliminateSmartTask:get_inited_task(smart, faction, entity_id)
 end
 --' Проверка текущего выполнения квеста
 function CEliminateSmartTask:check_task(tm)
-	--' Квест считается выполненым когда смарттеррейн пуст
-	if self.board.smarts[self.target].smrt.player_name == "none" then
+	local owner = self.board.smarts[self.target].smrt.player_name
+	-- An allied squad can occupy the point before the next task update sees it empty.
+	if owner == "none" or (self.faction ~= nil and owner == self.community) then
 		if self.actor_helped then
 			self.last_check_task = "complete"
 			--' Кидаем озвучку.
@@ -500,7 +501,14 @@ end
 --' Деактивация квеста
 function CEliminateSmartTask:deactivate_task(task)
 	task_objects.CGeneralTask.deactivate_task(self,task)
-	task_manager.get_task_manager():unregister_faction_task(self.community, self)
+	local tm = task_manager.get_task_manager()
+	tm:unregister_faction_task(self.community, self)
+	if self.support_attack and tm:get_tasks_by_smart(self.target) == self then
+		local combat = self.board.smarts[self.target].smrt.combat_manager
+		if combat.combat_quest == "capture" then
+			combat.combat_quest = "nil"
+		end
+	end
 	if self.src_obj ~= nil then
 		local squad_obj = sim_board.get_sim_board().squads[self.src_obj]
 		if squad_obj ~= nil then
@@ -512,8 +520,9 @@ function CEliminateSmartTask:deactivate_task(task)
 --			squad_obj.random_tasks = {}
 		end
 	end
-	if self.faction ~= nil then
-		self.faction.random_tasks[self.target] = nil
+	local faction = self.faction and self.board.players[self.community]
+	if faction ~= nil and faction.random_tasks[self.target] == self.entity_id then
+		faction.random_tasks[self.target] = nil
 	end
 end
 -- Save quest
@@ -752,8 +761,9 @@ function CCaptureSmartTask:deactivate_task(task)
 --			squad_obj.random_tasks = {}
 		end
 	end
-	if self.faction ~= nil then
-		self.faction.random_tasks = {}
+	local faction = self.faction and self.board.players[self.community]
+	if faction ~= nil and faction.random_tasks[self.target] == self.entity_id then
+		faction.random_tasks[self.target] = nil
 	end
 end
 
