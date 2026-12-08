@@ -2194,8 +2194,11 @@ void CActor::UpdateCL()
 									// The door is already open: the same use key closes it.
 									m_sDefaultObjAction = m_sCarDoorCloseAction;
 								}
-								else if (DoorAction == CCar::EDoorAction::Open)
+								else if (DoorAction == CCar::EDoorAction::Open ||
+									DoorAction == CCar::EDoorAction::Enter)
 								{
+									// A jointed door opens first; a rigid door is entered
+									// through its opening without an opening animation.
 									m_sDefaultObjAction = m_pVehicleWeLookingAt->m_sUseAction == nullptr ? m_sCarCharacterUseAction : m_pVehicleWeLookingAt->m_sUseAction;
 								}
 								else
