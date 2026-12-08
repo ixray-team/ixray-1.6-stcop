@@ -2463,6 +2463,10 @@ void CSE_ALifeCar::data_load(NET_Packet	&tNetPacket)
 	for(u16 i=0;i<doors_number;++i)
 	{
 		SDoorState ds;ds.read(tNetPacket);
+		// Version 138 appended MaxHealth after each state. Older saves have no
+		// maximum, so the default -1 keeps health absolute on restore.
+		if (m_wVersion >= SPAWN_VERSION_CAR_PART_MAX_HEALTH)
+			ds.MaxHealth = tNetPacket.r_float();
 		door_states.push_back(ds);
 	}
 
@@ -2471,6 +2475,8 @@ void CSE_ALifeCar::data_load(NET_Packet	&tNetPacket)
 	for(u16 i=0;i<wheels_number;++i)
 	{
 		SWheelState ws;ws.read(tNetPacket);
+		if (m_wVersion >= SPAWN_VERSION_CAR_PART_MAX_HEALTH)
+			ws.MaxHealth = tNetPacket.r_float();
 		wheel_states.push_back(ws);
 	}
 	health=tNetPacket.r_float();
@@ -2488,6 +2494,8 @@ void CSE_ALifeCar::data_save(NET_Packet &tNetPacket)
 		for(;e!=i;++i)
 		{
 			i->write(tNetPacket);
+			if (g_SpawnWriteVersion >= SPAWN_VERSION_CAR_PART_MAX_HEALTH)
+				tNetPacket.w_float(i->MaxHealth);
 		}
 		//door_states.clear();
 	}
@@ -2497,6 +2505,8 @@ void CSE_ALifeCar::data_save(NET_Packet &tNetPacket)
 		for(;e!=i;++i)
 		{
 			i->write(tNetPacket);
+			if (g_SpawnWriteVersion >= SPAWN_VERSION_CAR_PART_MAX_HEALTH)
+				tNetPacket.w_float(i->MaxHealth);
 		}
 		//wheel_states.clear();
 	}
@@ -2522,6 +2532,12 @@ ISaveObject& operator<<(ISaveObject& Object, CSE_ALifeCar::SDoorState& Value) {
 	BEGIN_CHUNK(Object,"CSE_ALifeCar::SDoorState")
 	{
 		Object << Value.open_state << Value.health;
+		// Optional for compatibility with saves made before max health was
+		// stored. Missing means the maximum is unknown and health is absolute.
+		BEGIN_CHUNK(Object, "MaxHealth")
+		{
+			Object << Value.MaxHealth;
+		}
 	}
 	return Object;
 }
@@ -2530,6 +2546,12 @@ ISaveObject& operator<<(ISaveObject& Object, CSE_ALifeCar::SWheelState& Value) {
 	BEGIN_CHUNK(Object,"CSE_ALifeCar::SWheelState")
 	{
 		Object << Value.health;
+		// Optional for compatibility with saves made before max health was
+		// stored. Missing means the maximum is unknown and health is absolute.
+		BEGIN_CHUNK(Object, "MaxHealth")
+		{
+			Object << Value.MaxHealth;
+		}
 	}
 	return Object;
 }
