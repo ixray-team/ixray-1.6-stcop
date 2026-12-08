@@ -362,6 +362,7 @@ void CCarTurret::Render_internal()
 }
 #include "Actor.h"
 #include "ActorEffector.h"
+#include "EffectorShot.h"
 void CCarTurret::cam_Update(float fov)
 {
 	if(!inited)return;
@@ -886,6 +887,10 @@ void CCarTurret::Action(int id, u32 flags)
 					m_cur_gun->EndFire();
 					m_cur_gun->LightStop();
 				}
+				// The shot effector lives on the actor and is shared with the
+				// weapon in his hands, so it must not outlive the turret use.
+				for (CCarWeapon* Gun : m_turret_guns)
+					Gun->RemoveCamRecoil();
 			}
 		}break;
 
@@ -1087,6 +1092,9 @@ CCarWeapon::CCarWeapon(CCar* pcar, LPCSTR definition, int idx)
 	m_sndReloadTTotal = 0;
 	m_sndReloadSTime = 0;
 	m_iShotsCount = 0;
+	CamRecoilEnabled = false;
+	CamRecoilAccumulate = false;
+	CamRecoilApplied = false;
 	IKinematics* K			= smart_cast<IKinematics*>(m_pcar->Visual());
 	CInifile* pUserData		= K->LL_UserData(); 
 
@@ -1099,6 +1107,11 @@ CCarWeapon::CCarWeapon(CCar* pcar, LPCSTR definition, int idx)
 	m_fire_dir_rel			= pUserData->read_if_exists<Fvector3>(definition, idx ? line_prefix : "fire_dir_rel", Fvector().set(0.0f, 0.0f, 0.0f));
 
 	m_fire_dir_by_cam		= pUserData->read_if_exists<bool>(definition, "fire_dir_by_cam", true);
+
+	// Camera recoil is opt-in: an existing car keeps its current handling
+	// until the turret definition asks for it.
+	xr_sprintf(line_prefix, "cam_recoil_%d", idx);
+	CamRecoilEnabled = pUserData->read_if_exists<bool>(definition, idx ? line_prefix : "cam_recoil", false);
 
 	xr_sprintf(line_prefix, "aftershot_delay_%d", idx);
 	m_aftershot_delay	= pUserData->read_if_exists<bool>(definition, idx ? line_prefix : "aftershot_delay", false);
@@ -1160,6 +1173,7 @@ CCarWeapon::CCarWeapon(CCar* pcar, LPCSTR definition, int idx)
 
 CCarWeapon::~CCarWeapon()
 {
+	RemoveCamRecoil();
 	if(m_Ammo)delete_data(m_Ammo);
 }
 
@@ -1168,6 +1182,7 @@ void CCarWeapon::LoadParams(LPCSTR section)
 	m_Ammo = new CCartridge();
 
 	ISO::Load(section);
+	LoadCamRecoil(section);
 
 	HUD_SOUND_ITEM::LoadSound(section,"snd_shoot", m_sndShot, SOUND_TYPE_WEAPON_SHOOTING);
 	HUD_SOUND_ITEM::LoadSound(section,"snd_empty", m_sndEmptyClick, SOUND_TYPE_WEAPON_EMPTY_CLICKING);
@@ -1187,6 +1202,123 @@ void CCarWeapon::LoadParams(LPCSTR section)
 	}
 	m_ammoTypeCurrent = 0;
 	m_Ammo->Load(*m_ammoTypes[m_ammoTypeCurrent], 0);
+}
+
+void CCarWeapon::LoadCamRecoil(LPCSTR section)
+{
+	// The turret weapon section already provides the fire parameters, so the
+	// standard cam_* keys drive the camera kick as well. Every lookup is
+	// optional: a weapon section without the recoil block must still load.
+	// When cam_dispersion is absent the per-shot kick follows the bullet
+	// dispersion, which keeps the stock sections (cam_max_angle and
+	// cam_relax_speed only) working without touching their configs.
+	const float DispersionDeg = pSettings->read_if_exists<float>(section, "cam_dispersion", rad2deg(fireDispersionBase));
+	const float DispersionIncDeg = pSettings->read_if_exists<float>(section, "cam_dispersion_inc", 0.0f);
+	const float MaxAngleVertDeg = pSettings->read_if_exists<float>(section, "cam_max_angle", 0.0f);
+	const float MaxAngleHorzDeg = pSettings->read_if_exists<float>(section, "cam_max_angle_horz", MaxAngleVertDeg);
+	const float StepAngleHorzDeg = pSettings->read_if_exists<float>(section, "cam_step_angle_horz", 0.0f);
+	const float RelaxSpeedDeg = pSettings->read_if_exists<float>(section, "cam_relax_speed", 0.0f);
+
+	// Accumulation is off by default: the turret has a mount, so every shot
+	// should kick the view and let it settle instead of walking the aim up
+	// over a long burst.
+	CamRecoilAccumulate = pSettings->read_if_exists<bool>(section, "cam_recoil_accumulate", false);
+
+	CamRecoil.Reset();
+	// LegacyRecoil is what makes CCameraShotEffector::ProcessCam apply the
+	// angles to the view. The weapon path derives it from a legacy config key;
+	// the car weapon sets it explicitly.
+	CamRecoil.LegacyRecoil = true;
+	CamRecoil.ReturnMode = true;
+	CamRecoil.Dispersion = std::abs(deg2rad(DispersionDeg));
+	CamRecoil.DispersionInc = std::abs(deg2rad(DispersionIncDeg));
+	CamRecoil.DispersionFrac = std::clamp(pSettings->read_if_exists<float>(section, "cam_dispersion_frac", 0.7f), 0.0f, 1.0f);
+	CamRecoil.MaxAngleVert = std::abs(deg2rad(MaxAngleVertDeg));
+	CamRecoil.MaxAngleHorz = std::abs(deg2rad(MaxAngleHorzDeg));
+	CamRecoil.StepAngleHorz = std::abs(deg2rad(StepAngleHorzDeg));
+	CamRecoil.RelaxSpeed = std::abs(deg2rad(RelaxSpeedDeg));
+	CamRecoil.RelaxSpeed_AI = CamRecoil.RelaxSpeed;
+
+	// CameraRecoil::Relax divides by these values; keep them non-zero even
+	// when a third-party section omits the keys.
+	if (fis_zero(CamRecoil.MaxAngleVert))
+		CamRecoil.MaxAngleVert = EPS;
+	if (fis_zero(CamRecoil.MaxAngleHorz))
+		CamRecoil.MaxAngleHorz = EPS;
+	if (fis_zero(CamRecoil.RelaxSpeed))
+		CamRecoil.RelaxSpeed = EPS_L;
+	if (fis_zero(CamRecoil.RelaxSpeed_AI))
+		CamRecoil.RelaxSpeed_AI = EPS_L;
+}
+
+void CCarWeapon::ApplyCamRecoil(float angle)
+{
+	if (!CamRecoilEnabled)
+		return;
+
+	if (m_pcar == nullptr || !m_pcar->IsMyCar())
+		return;
+
+	CActor* MyActor = Actor();
+	if (MyActor == nullptr || !MyActor->IsMyCamera())
+		return;
+
+	if (!CamRecoil.LegacyRecoil || fis_zero(angle) || fis_zero(CamRecoil.MaxAngleVert))
+		return;
+
+	CCameraShotEffector* Effector = smart_cast<CCameraShotEffector*>(MyActor->Cameras().GetCamEffector(eCEShot));
+	if (Effector == nullptr)
+	{
+		Effector = static_cast<CCameraShotEffector*>(MyActor->Cameras().AddCamEffector(new CCameraShotEffector()));
+	}
+	if (Effector == nullptr)
+		return;
+
+	// A shot always starts from the neutral view, otherwise a long burst
+	// accumulates pitch up to cam_max_angle and the turret starts aiming
+	// above the target. Optional accumulation is kept for mods that need it.
+	if (!CamRecoilAccumulate)
+		Effector->Reset();
+
+	// The slot is shared with the actor's weapon. Clearing the weapon id keeps
+	// ProcessCam from lerping the rifle profile over the turret profile.
+	Effector->m_WeaponID = ALife::INVALID_OBJECT_ID;
+	Effector->SetCustomRecoil(CamRecoil);
+	Effector->SetRndSeed(s32(Device.dwFrame) + m_iShotsCount);
+	Effector->Shot2Legacy(angle);
+
+	if (!CamRecoilAccumulate)
+		Effector->StopShoting();
+
+	CamRecoilApplied = true;
+}
+
+void CCarWeapon::StopCamRecoil()
+{
+	if (!CamRecoilApplied)
+		return;
+
+	CActor* MyActor = Actor();
+	if (MyActor == nullptr)
+		return;
+
+	CCameraShotEffector* Effector = smart_cast<CCameraShotEffector*>(MyActor->Cameras().GetCamEffector(eCEShot));
+	if (Effector != nullptr && Effector->IsActive())
+		Effector->StopShoting();
+}
+
+void CCarWeapon::RemoveCamRecoil()
+{
+	if (!CamRecoilApplied)
+		return;
+
+	CamRecoilApplied = false;
+
+	CActor* MyActor = Actor();
+	if (MyActor == nullptr)
+		return;
+
+	MyActor->Cameras().RemoveCamEffector(eCEShot);
 }
 
 void CCarWeapon::SwitchAmmoType()
@@ -1287,7 +1419,7 @@ void CCarWeapon::UpdateFire()
 		if(m_allow_fire)
 			ISO::FireStart();
 		else
-			ISO::FireEnd();
+			EndFire();
 	}
 
 	if(!ISO::IsWorking())
@@ -1414,6 +1546,18 @@ void CCarWeapon::OnShot()
 //	OnShellDrop				(m_fire_pos, zero_vel);
 
 	HUD_SOUND_ITEM::PlaySound(m_sndShot, Fvector(m_fire_xform.c), m_pcar, m_pcar->Camera()->tag == CCar::ECarCamType::EctFirstCam);
+
+	if (HasMGun())
+	{
+		// The mount keeps a burst predictable: without accumulation every shot
+		// gets the base impulse. cam_dispersion_inc exists to grow recoil over
+		// a hand-held burst, so applying it here would walk a turret-provided
+		// rifle (for example a coaxial wpn_ak74) up to cam_max_angle.
+		const float ShotAngle = CamRecoilAccumulate
+			? CamRecoil.Dispersion + CamRecoil.DispersionInc * float(m_iShotsCount)
+			: CamRecoil.Dispersion;
+		ApplyCamRecoil(ShotAngle);
+	}
 }
 
 bool CCarWeapon::unlimited_ammo()
