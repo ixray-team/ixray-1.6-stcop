@@ -1357,6 +1357,9 @@ private:
 	float					m_transmission_switch_sound_time;
 // 	bool					m_transmission_switched;
 	bool					m_transmission_sound_played;
+	// Time of the last gear-shift click. The next click is not started until
+	// transmission_switch_delay has passed since this one.
+	float					m_transmission_sound_last_time;
 	float					m_sound_state_after_switch;
 	u32						m_engine_valve;
 	bool					m_engine_valve_switch;

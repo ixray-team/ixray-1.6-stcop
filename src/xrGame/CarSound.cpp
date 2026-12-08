@@ -911,6 +911,15 @@ void CCar::SCarSound::TransmissionSwitch()
 		return;
 	}
 
+	// One lever movement takes transmission_switch_delay. Restarting the click
+	// inside that window turns a held or quickly tapped shift key into a burst
+	// of overlapping gearbox sounds, so a shift that arrives too early is
+	// silent instead of being queued for later.
+	if (Device.fTimeGlobal < pcar->m_transmission_sound_last_time + pcar->m_transmission_switch_delay)
+	{
+		return;
+	}
+
 	// Pick a random variant, preferring one that is not still playing so a
 	// fast gear change starts a fresh sample instead of restarting the old one.
 	size_t Index = size_t(Random.randI(snd_transmission.size()));
@@ -930,6 +939,7 @@ void CCar::SCarSound::TransmissionSwitch()
 		// Gearbox sounds are not attenuated by the car interior volume.
 		Sound.play(pcar, sm_NoCarFactor | sm_NoOCC);
 		Sound.set_frequency(Random.randF(0.93f, 1.07f));
+		pcar->m_transmission_sound_last_time = Device.fTimeGlobal;
 	}
 	SetSoundPosition(Sound);
 }

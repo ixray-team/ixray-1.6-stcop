@@ -279,6 +279,8 @@ CCar::CCar()
 	m_transmission_switch_volume = 1.f;
 	b_transmission_switch_drive = false;
 	m_transmission_sound_played = true;
+	// No click has played yet: keep the first one available from the start.
+	m_transmission_sound_last_time = -1000.f;
 	m_sound_state_after_switch = 0.f;
 
 	m_limiter_volume = 0.f;
