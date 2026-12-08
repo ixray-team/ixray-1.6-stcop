@@ -336,6 +336,15 @@ public:
 	};
 	ECarCamType saved_camera;
 
+	// Keyboard zoom is continuous and follows rot_speed.z * dt. The mouse
+	// wheel uses a fixed slice of rot_speed.z, so one notch does not depend on
+	// the frame rate.
+	enum class ECarZoomMode : u8
+	{
+		Continuous,
+		FixedStep
+	};
+
 	// The fixed tracking point is a development camera: it stays available in
 	// Debug and RelWithDebInfo, but not in Release/Shipping builds.
 #ifndef MASTER_GOLD
@@ -1677,7 +1686,7 @@ public:
 	float					GetAVelocityM				() { return Fvector(GetAVelocity()).magnitude(); }
 	float					GetSpeedKmH					()	{ return GetVelocityM() * 3.6f; }
 	void					cam_Update					(float dt, float fov);
-	void					ZoomCamera					(int cmd, float free_step);
+	void					ZoomCamera					(int cmd, float step, ECarZoomMode mode);
 	void					detach_Actor				();
 	void					RecalculateExitPosition		();
 	bool					IsSprintHeld				() const;
