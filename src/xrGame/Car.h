@@ -742,7 +742,7 @@ public:
 				void			UpdateSounds							();
 				void			UpdateTireDriveLoop						(ref_sound& Drive, const ref_sound*& DriveSource, float& FrequencyFactor, const ref_sound* Sound, const Fvector& WheelCenter, float Volume, float Frequency, bool WheelStopped);
 				void			PlayBreakSound							();
-				void 			RestoreNetState							(const CSE_ALifeCar::SWheelState& a_state)														;
+				void 			RestoreNetState							(const CSE_ALifeCar::SWheelState& a_state, bool fromSave)								;
 				void 			SaveNetState							(NET_Packet& P)																					;
 				void 			ApplyDriveAxisVel						(float vel)																						;
 				void 			ApplyDriveAxisTorque					(float torque)																					;
@@ -1014,7 +1014,7 @@ virtual void ApplyDamage(u16 level);
 		void PlaceInUpdate();
 		void RemoveFromUpdate();
 		void SaveNetState(NET_Packet& P);
-		void RestoreNetState(const CSE_ALifeCar::SDoorState& a_state);
+		void RestoreNetState(const CSE_ALifeCar::SDoorState& a_state, bool fromSave);
 		void SetDefaultNetState();
 		enum eState
 		{

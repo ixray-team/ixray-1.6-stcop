@@ -194,7 +194,7 @@ CSE_ALifeDynamicObject *CALifeObjectRegistry::get_object		(IReader &file_stream)
 	R_ASSERT2				(tpSE_Abstract,"Can't create entity.");
 	CSE_ALifeDynamicObject	*tpALifeDynamicObject = smart_cast<CSE_ALifeDynamicObject*>(tpSE_Abstract);
 	R_ASSERT2				(tpALifeDynamicObject,"Non-ALife object in the saved game!");
-	tpALifeDynamicObject->Spawn_Read(tNetPacket);
+	tpALifeDynamicObject->Spawn_ReadWithOptions(tNetPacket, false);
 
 	// Update
 	tNetPacket.B.data.resize(file_stream.r_u16());
@@ -202,6 +202,12 @@ CSE_ALifeDynamicObject *CALifeObjectRegistry::get_object		(IReader &file_stream)
 	tNetPacket.r_begin		(u_id);
 	R_ASSERT2				(M_UPDATE==u_id,"Invalid packet ID (!= M_UPDATE)");
 	tpALifeDynamicObject->UPDATE_Read(tNetPacket);
+
+	// The save file keeps its old version for the adjacent update packet, but
+	// the in-memory object must use the current runtime version: the later
+	// client-save packet (data_load) is written by the running build, not by
+	// the format of the save file.
+	tpALifeDynamicObject->m_wVersion = SPAWN_VERSION;
 
 	return					(tpALifeDynamicObject);
 }

@@ -562,12 +562,18 @@ SERVER_ENTITY_DECLARE_BEGIN2(CSE_ALifeCar,CSE_ALifeDynamicObjectVisual,CSE_PHSke
 		void write   (NET_Packet& P);
 		u8 open_state;
 		float health;
+		// Max health at save time. -1 means the state carries no maximum
+		// (an old save or a network packet), so health is absolute.
+		float MaxHealth = -1.f;
 	};
 	struct SWheelState				
 	{
 		void read	(NET_Packet& P);
 		void write   (NET_Packet& P);
 		float health;
+		// Max health at save time. -1 means the state carries no maximum
+		// (an old save or a network packet), so health is absolute.
+		float MaxHealth = -1.f;
 	};
 	xr_vector<SDoorState>			door_states;
 	xr_vector<SWheelState>			wheel_states;

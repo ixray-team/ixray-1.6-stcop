@@ -1012,9 +1012,9 @@ void CCar::SWheel::SaveNetState(NET_Packet& P)
 	ws.write(P);
 }
 
-void CCar::SWheel::RestoreNetState(const CSE_ALifeCar::SWheelState& a_state)
+void CCar::SWheel::RestoreNetState(const CSE_ALifeCar::SWheelState& a_state, bool fromSave)
 {
-	SetHealth(a_state.health);
+	RestoreHealth(a_state.health, a_state.MaxHealth, fromSave);
 	RestoreEffect();
 	UpdateAxisPlay();
 	UpdateWheelSize();

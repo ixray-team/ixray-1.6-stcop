@@ -2063,6 +2063,10 @@ void CCar::SaveNetState(NET_Packet& P)
 		for (auto& Door : m_doors)
 		{
 			Door.second.SaveNetState(P);
+			// Matches CSE_ALifeCar::data_load: the client-save packet carries
+			// the maximum after every state so the server entity stores it.
+			if (g_SpawnWriteVersion >= SPAWN_VERSION_CAR_PART_MAX_HEALTH)
+				P.w_float(Door.second.GetMaxHealth());
 		}
 	}
 
@@ -2071,6 +2075,8 @@ void CCar::SaveNetState(NET_Packet& P)
 		for (auto& Wheel : m_wheels_map)
 		{
 			Wheel.second.SaveNetState(P);
+			if (g_SpawnWriteVersion >= SPAWN_VERSION_CAR_PART_MAX_HEALTH)
+				P.w_float(Wheel.second.GetMaxHealth());
 		}
 	}
 	P.w_float(GetfHealth());
@@ -2117,7 +2123,7 @@ void CCar::RestoreNetState(CSE_PHSkeleton* po)
 			{
 				break;
 			}
-			Door.second.RestoreNetState(co->door_states[DoorIndex++]);
+			Door.second.RestoreNetState(co->door_states[DoorIndex++], true);
 		}
 
 		size_t WheelIndex = 0;
@@ -2127,7 +2133,7 @@ void CCar::RestoreNetState(CSE_PHSkeleton* po)
 			{
 				break;
 			}
-			Wheel.second.RestoreNetState(co->wheel_states[WheelIndex++]);
+			Wheel.second.RestoreNetState(co->wheel_states[WheelIndex++], true);
 		}
 	}
 
@@ -2236,6 +2242,7 @@ void CCar::shedule_Update(u32 dt)
 						CSE_ALifeCar::SDoorState State;
 						State.open_state = u8(Door.second.state);
 						State.health = Door.second.GetHealth();
+						State.MaxHealth = Door.second.GetMaxHealth();
 						secar->door_states.push_back(State);
 					}
 
@@ -2245,6 +2252,7 @@ void CCar::shedule_Update(u32 dt)
 					{
 						CSE_ALifeCar::SWheelState State;
 						State.health = Wheel.second.GetHealth();
+						State.MaxHealth = Wheel.second.GetMaxHealth();
 						secar->wheel_states.push_back(State);
 					}
 				}
@@ -3488,7 +3496,7 @@ void CCar::SyncRead(NET_Packet& P)
 			{
 				const CSE_ALifeCar::SDoorState& State = RemoteDoors[Index++];
 				if (u8(Door.second.state) != State.open_state || _abs(Door.second.GetHealth() - State.health) > 0.001f)
-					Door.second.RestoreNetState(State);
+					Door.second.RestoreNetState(State, false);
 			}
 		}
 
@@ -3499,7 +3507,7 @@ void CCar::SyncRead(NET_Packet& P)
 			{
 				const CSE_ALifeCar::SWheelState& State = RemoteWheels[Index++];
 				if (_abs(Wheel.second.GetHealth() - State.health) > 0.001f)
-					Wheel.second.RestoreNetState(State);
+					Wheel.second.RestoreNetState(State, false);
 			}
 		}
 	}

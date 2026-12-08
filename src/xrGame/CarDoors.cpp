@@ -1403,7 +1403,7 @@ void CCar::SDoor::SaveNetState(NET_Packet& P)
 	ds.write(P);
 }
 
-void CCar::SDoor::RestoreNetState(const CSE_ALifeCar::SDoorState& a_state)
+void CCar::SDoor::RestoreNetState(const CSE_ALifeCar::SDoorState& a_state, bool fromSave)
 {
 	// Doors without a physics joint are invulnerable and always closed;
 	// ignore a broken/opened state that may have been written by an older
@@ -1442,7 +1442,7 @@ void CCar::SDoor::RestoreNetState(const CSE_ALifeCar::SDoorState& a_state)
 			ApplyTorque(torque, a_vel);
 	}
 	state=lstate;
-	SetHealth(a_state.health);
+	RestoreHealth(a_state.health, a_state.MaxHealth, fromSave);
 	RestoreEffect();
 }
 

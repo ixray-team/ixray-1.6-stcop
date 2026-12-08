@@ -82,6 +82,42 @@ void CDamagableHealthItem::Repair()
 	inherited::Repair();
 }
 
+void CDamagableHealthItem::RestoreHealth(float savedHealth, float savedMaxHealth, bool fromSave)
+{
+	// A save may have been written with a different max health. Recompute the
+	// current health from the saved fraction so a config change cannot make the
+	// part immortal (health above the new maximum) or broken (an indestructible
+	// part was saved with zero health).
+	if (savedMaxHealth > 0.f)
+	{
+		const float Fraction = clampr(savedHealth / savedMaxHealth, 0.f, 1.f);
+		m_health = (m_max_health > 0.f) ? Fraction * m_max_health : 0.f;
+		return;
+	}
+
+	if (savedMaxHealth == 0.f)
+	{
+		// The part was indestructible at save time and its health was unused.
+		// If it is damageable now, start at full health instead of zero.
+		m_health = (m_max_health > 0.f) ? m_max_health : 0.f;
+		return;
+	}
+
+	// No saved maximum: an old save or a network state. A save written before
+	// the maximum was stored cannot describe the damage fraction, so restore
+	// such a part fully instead of keeping an old absolute value. This also
+	// fixes an old indestructible part (saved with health 0) that became
+	// damageable after a config change. A network state carries no maximum by
+	// design and must keep its absolute health.
+	if (fromSave)
+	{
+		m_health = (m_max_health > 0.f) ? m_max_health : 0.f;
+		return;
+	}
+
+	m_health = (m_max_health > 0.f) ? clampr(savedHealth, 0.f, m_max_health) : 0.f;
+}
+
 void CDamagableHealthItem::Hit(float P)
 {
 	// Zero max health is the config convention for an indestructible part
