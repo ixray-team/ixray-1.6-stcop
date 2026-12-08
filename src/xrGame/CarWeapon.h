@@ -107,7 +107,7 @@ private:
 	Fvector					m_fire_pos_rel, m_fire_dir_rel;
 
 	Fmatrix					m_fire_xform;
-	LPCSTR					m_weaponsect;
+	shared_str				m_weaponsect;
 
 	HUD_SOUND_ITEM			m_sndShot;
 	HUD_SOUND_ITEM			m_sndEmptyClick;
