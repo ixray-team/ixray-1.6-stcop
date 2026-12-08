@@ -444,10 +444,16 @@ void CDetailManager::hw_Render_dump(const Fvector4& wave, const Fvector4& wind, 
 			return;
 	}
 
-	if (phase_shmap && L)
+	if (DetailInstanceBuffers.empty())
 	{
-		Fvector l_spatial_pos = L->SpatialComponent->sphere.P;
-		float l_range_sqr = _sqr(L->SpatialComponent->sphere.R);
+		return;
+	}
+
+	const CFrustum* Lens = !phase_shmap && RImplementation.IsScopeViewPass() ? &RImplementation.GetScopeFrustum() : nullptr;
+	if (Lens || (phase_shmap && L))
+	{
+		const Fvector LightPosition = Lens ? Fvector{} : L->SpatialComponent->sphere.P;
+		const float LightRangeSq = Lens ? 0.0f : _sqr(L->SpatialComponent->sphere.R);
 
 		for (CDetail* ObjectPtr : objects)
 		{
@@ -485,13 +491,27 @@ void CDetailManager::hw_Render_dump(const Fvector4& wave, const Fvector4& wind, 
 
 			u32 instanceCount = 0;
 			RHIMappedSubresource pSubRes;
-			for (CDetail::SlotItem& Instance : items)
+			const float Radius = Object.bv_sphere.P.magnitude() + Object.bv_sphere.R;
+			const float Bend = ps_trample_enabled ? std::abs(ps_trample_bend) : 0.0f;
+			for (const CDetail::SlotItem& Instance : items)
 			{
-				if (l_spatial_pos.distance_to_sqr(Instance.pos) >= l_range_sqr)
+				if (Lens)
+				{
+					const float Extent = Radius * std::abs(Instance.scale) * (1.5f + Bend * Instance.trample_visual);
+					if (!Lens->testSphere_dirty(Instance.pos, Extent))
+					{
+						continue;
+					}
+				}
+				else if (LightPosition.distance_to_sqr(Instance.pos) >= LightRangeSq)
+				{
 					continue;
+				}
 
-				if (instanceCount == 0)
-					R_ASSERT(currentBuffer->Map(ERHI_BUFFER_MAP::WRITE_DISCARD, 0, &pSubRes));
+				if (instanceCount == 0 && !currentBuffer->Map(ERHI_BUFFER_MAP::WRITE_DISCARD, 0, &pSubRes))
+				{
+					break;
+				}
 
 				static_cast<CDetail::SlotItem*>(pSubRes.pData)[instanceCount++] = Instance;
 
@@ -575,7 +595,10 @@ void CDetailManager::hw_Render_dump(const Fvector4& wave, const Fvector4& wind, 
 				{
 					chunkSize = std::min(currentSize, totalInstances - offset);
 
-					R_ASSERT(currentBuffer->Map(ERHI_BUFFER_MAP::WRITE_DISCARD, 0, &pSubRes));
+					if (!currentBuffer->Map(ERHI_BUFFER_MAP::WRITE_DISCARD, 0, &pSubRes))
+					{
+						break;
+					}
 
 					memcpy(pSubRes.pData, items_data + offset, chunkSize * sizeof(CDetail::SlotItem));
 

@@ -194,7 +194,7 @@ void CDetailManager::Unload		()
 }
 
 #include "../../xrEngine/xr_ioc_cmd.h"
-void CDetailManager::Render()
+void CDetailManager::Render(bool UpdateVisibility)
 {
 	PROF_EVENT("Render details");
 	const bool EditorMode = Device.IsEditorMode();
@@ -220,7 +220,7 @@ void CDetailManager::Render()
 	in_outdoor = RImplementation.SectorsCount() <= 1 || (RImplementation.pOutdoorSector && PortalTraverser.i_marker == RImplementation.pOutdoorSector->r_marker);
 	}
 
-	if(in_outdoor && task_finished.load())
+	if(UpdateVisibility && in_outdoor && task_finished.load())
 	{
 		task_finished.store(false);
 		std::swap(render_key, calc_key);
@@ -231,6 +231,8 @@ void CDetailManager::Render()
 		mFullTransform.mul(mProject, Device.mView);
 		CFrustum View; View.CreateFromMatrix(mFullTransform, FRUSTUM_P_LRTB + FRUSTUM_P_FAR);
 
+		extern RENDER_API float r_ssaDISCARD;
+		const float DiscardThreshold = r_ssaDISCARD;
 		auto UpdateTask = [=, this]()
 			{
 				if (!EditorMode)
@@ -265,9 +267,7 @@ void CDetailManager::Render()
 					float fade_limit = dm_fade;	fade_limit = fade_limit * fade_limit;
 					float fade_start = 1.f; fade_start = fade_start * fade_start;
 					float fade_range = fade_limit - fade_start;
-					extern RENDER_API float r_ssaDISCARD;
-					float ssa_D = r_ssaDISCARD;
-					float r_ssaCHEAP = 16 * ssa_D;
+					const float CheapThreshold = 16 * DiscardThreshold;
 
 					u32 max_index = dm_slide_window_line * dm_slide_window_line;
 					for (u32 index = 0; index < max_index; index++)
@@ -312,7 +312,7 @@ void CDetailManager::Render()
 							float ssa = scale * scale * Rq_drcp;
 
 							u32 ssa_vis_id = 1;
-							if (ssa <= r_ssaCHEAP || ssa < ssa_D)
+							if (ssa <= CheapThreshold || ssa < DiscardThreshold)
 								ssa_vis_id = 0;
 
 							for (int sp_id = 0; sp_id < dm_obj_in_slot; sp_id++)
@@ -404,6 +404,16 @@ void CDetailManager::Render()
 		}
 	}
 
+	if (m_frame_render == Device.dwFrame)
+	{
+		hw_Render();
+		return;
+	}
+	m_frame_render = Device.dwFrame;
+	m_time_pos_old = m_time_pos;
+	wave_dir1_old.set(wave_dir1);
+	wave_dir2_old.set(wave_dir2);
+
 	float factor = 0.3f;
 	if (!EditorMode)
 	{
@@ -432,13 +442,4 @@ void CDetailManager::Render()
 	m_time_pos += fDelta * swing_current.speed;
 
 	hw_Render();
-
-	if (m_frame_render != Device.dwFrame) {
-		m_time_pos_old = m_time_pos;
-
-		wave_dir1_old.set(wave_dir1);
-		wave_dir2_old.set(wave_dir2);
-
-		m_frame_render = Device.dwFrame;
-	}
 }

@@ -3376,6 +3376,10 @@ void CCC_RegisterCommands()
 	CMD4(CCC_Float, "hud_fov", &psHUD_FOV_def, 5.0f, 180.0f);
 	CMD4(CCC_Float, "fov", &g_base_fov, 5.0f, 180.0f);
 	CMD2(CCC_Boolean, "g_3d_scopes", &g_3d_scopes);
+	if (EngineExternal().SupportsScopePiP())
+	{
+		CMD2(CCC_Boolean, "g_scope_pip", &Device.ScopeView.Enabled);
+	}
 
 	// Demo
 	CMD1(CCC_DemoPlay, "demo_play");

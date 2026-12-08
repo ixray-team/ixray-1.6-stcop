@@ -957,6 +957,39 @@
 	<string id="st_ixray_framework_options_save">
 		<text>$$ACTION_UI_ACTION_2$$ Save options</text>
 	</string>
+	<string id="st_scope_pip_group">
+		<text>3D scopes (DX11)</text>
+	</string>
+	<string id="st_scope_pip">
+		<text>Picture in picture (PiP)</text>
+	</string>
+	<string id="st_scope_eye_box">
+		<text>Image movement</text>
+	</string>
+	<string id="st_scope_shadow">
+		<text>Scope shadow</text>
+	</string>
+	<string id="st_scope_reticle">
+		<text>Reticle movement</text>
+	</string>
+	<string id="st_scope_blur">
+		<text>Peripheral blur</text>
+	</string>
+	<string id="st_scope_lod">
+		<text>Geometry detail</text>
+	</string>
+	<string id="st_scope_tree_lod">
+		<text>Tree detail</text>
+	</string>
+	<string id="st_scope_tess_max">
+		<text>Tessellation limit</text>
+	</string>
+	<string id="st_scope_scissor">
+		<text>Restrict rendering to lens area</text>
+	</string>
+	<string id="st_scope_target_ms">
+		<text>Target frame time, ms (0 = off)</text>
+	</string>
 	<string id="st_3d_scopes">
 		<text>3D scopes</text>
 	</string>

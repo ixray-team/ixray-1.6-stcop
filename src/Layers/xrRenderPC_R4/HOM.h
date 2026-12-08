@@ -4,6 +4,7 @@
 #pragma once
 #include "../../xrEngine/IGame_Persistent.h"
 #include "occRasterizer.h"
+#include <atomic>
 class occTri;
 
 class CHOM  
@@ -29,7 +30,8 @@ private:
 	u32 tris_in_frame;
 #endif
 
-	volatile u32 MT_frame_rendered;
+	std::atomic<u32> MT_frame_rendered{u32(-1)};
+	Fmatrix RenderTransform{};
 
 	void Render_DB(CFrustum& base);
 public:
@@ -42,6 +44,7 @@ public:
 	void Enable();
 
 	void MT_RENDER();
+	bool IsReadyForMainView() const;
 
 	CDB::MODEL* GetHOMModel() { return m_pModel; }
 	xr_vector<u32>* get_invaltids() { return &invaltids; }
@@ -82,7 +85,7 @@ public:
 		return false;
 	}
 
-	ICF bool _visible(Fbox& B, Fmatrix& m_xform_01)
+	ICF bool _visible(Fbox& B, Fmatrix& m_xform_01, float Margin = 0.0f)
 	{
 		// Find min/max points of xformed-box
 		Fvector2	min, max;
@@ -95,10 +98,12 @@ public:
 		if (xform_b1(min, max, z, m_xform_01, B.min.x, B.max.y, B.max.z)) return true;
 		if (xform_b1(min, max, z, m_xform_01, B.max.x, B.max.y, B.max.z)) return true;
 		if (xform_b1(min, max, z, m_xform_01, B.max.x, B.max.y, B.min.z)) return true;
-		return !!Raster.test(min.x, min.y, max.x, max.y, z);
+		return Raster.test(min.x - Margin, min.y - Margin, max.x + Margin, max.y + Margin, z);
 	}
 
-	ICF bool visible(Fbox3& B)
+	static constexpr float ScopeMargin = 1.0f / occ_dim_0;
+
+	ICF bool visible(Fbox3& B, float Margin = 0.0f)
 	{
 		if (!bEnabled)
 			return true;
@@ -106,13 +111,13 @@ public:
 		if (B.contains(Device.vCameraPosition))
 			return true;
 
-		return _visible(B, m_xform_01);
+		return _visible(B, m_xform_01, Margin);
 	}
 
-	ICF bool visible(Fsphere& S)
+	ICF bool visible(Fsphere& S, float Margin = 0.0f)
 	{
 		Fbox B; B.setb(S.P, Fvector().set(S.R, S.R, S.R));
-		return visible(B);
+		return visible(B, Margin);
 	}
 
 	ICF bool visible(Fbox2& B, float depth)

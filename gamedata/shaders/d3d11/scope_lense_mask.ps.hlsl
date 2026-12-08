@@ -1,4 +1,5 @@
 #include "common.hlsli"
+#include "scope_optics.hlsli"
 
 struct ScopeMaskOutput
 {
@@ -12,11 +13,12 @@ ScopeMaskOutput main(in PSInputFullscreen I)
 	float Alpha = m_hud_params.y * m_hud_params.w;
 	float Point = I.hpos.z * 0.02f;
 	
+	ScopeLensState Lens = EvaluateScopeLens(I.texcoord, I.hpos);
 #ifdef USE_LENSE_LERP
-	I.texcoord.x *= 0.5f;
+	float4 t_base = SampleScopeReticlePair(I.texcoord, Lens.ReticleUV, ScopeOptics.z < 0.0f ? 0.0f : m_zoom_deviation.z);
+#else
+	float4 t_base = SampleScopeReticle(I.texcoord, Lens.ReticleUV);
 #endif
-	
-    float4 t_base = s_base.Sample(smp_base, I.texcoord.xy);
 	
 	ScopeMaskOutput Result;
 	Result.Depth = Depth;

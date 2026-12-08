@@ -17,7 +17,7 @@ ScopeMaskOutput main(in PSInputFullscreen I)
 #endif
 	
     float4 t_base = s_base.Sample(smp_base, I.texcoord.xy);
-	
+
 	ScopeMaskOutput Result;
 	Result.Depth = Depth;
 	Result.DofMask = 0.0f;

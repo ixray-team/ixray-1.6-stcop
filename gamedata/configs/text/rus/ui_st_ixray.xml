@@ -951,6 +951,39 @@
 	<string id="st_ixray_framework_options_save">
 		<text>$$ACTION_UI_ACTION_2$$ Сохранить настройки</text>
 	</string>
+	<string id="st_scope_pip_group">
+		<text>3D-прицелы (DX11)</text>
+	</string>
+	<string id="st_scope_pip">
+		<text>Картинка в картинке (PiP)</text>
+	</string>
+	<string id="st_scope_eye_box">
+		<text>Смещение изображения</text>
+	</string>
+	<string id="st_scope_shadow">
+		<text>Затемнение краёв</text>
+	</string>
+	<string id="st_scope_reticle">
+		<text>Смещение сетки</text>
+	</string>
+	<string id="st_scope_blur">
+		<text>Размытие за пределами линзы</text>
+	</string>
+	<string id="st_scope_lod">
+		<text>Детализация геометрии</text>
+	</string>
+	<string id="st_scope_tree_lod">
+		<text>Детализация деревьев</text>
+	</string>
+	<string id="st_scope_tess_max">
+		<text>Предел тесселяции</text>
+	</string>
+	<string id="st_scope_scissor">
+		<text>Рендер только в области линзы</text>
+	</string>
+	<string id="st_scope_target_ms">
+		<text>Целевое время кадра, мс (0 = выкл.)</text>
+	</string>
 	<string id="st_3d_scopes">
 		<text>3D прицелы</text>
 	</string>

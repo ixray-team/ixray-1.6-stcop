@@ -8,10 +8,12 @@
 #include "../../xrEngine/xr_object.h"
 
 #include "FBasicVisual.h"
+#include "FVisual.h"
 #include "CHudInitializer.h"
 #include "SkeletonCustom.h"
 #include "WindowLighting.h"
 #include "SVGStorage.h"
+#include "../../xrEngine/Fmesh.h"
 
 using namespace		R_dsgraph;
 
@@ -25,10 +27,99 @@ ICF float calcLOD	(float ssa/*fDistSq*/, float R)
 	return _sqrt(clampr((ssa - r_ssaGLOD_end)/(r_ssaGLOD_start-r_ssaGLOD_end),0.f,1.f));
 }
 
-void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear)
+namespace
+{
+	enum class GeometryGroup
+	{
+		Static,
+		Terrain,
+		Trees,
+		Dynamic
+	};
+
+	struct DrawCounts
+	{
+		u32 Calls = 0;
+		u32 Triangles = 0;
+
+		void Add(u32 PreviousCalls, u32 PreviousTriangles)
+		{
+			Calls += RCache.stat.calls - PreviousCalls;
+			Triangles += RCache.stat.polys - PreviousTriangles;
+		}
+	};
+
+	class GeometryMetrics final
+	{
+	public:
+		void Begin(GeometryGroup Group, bool Tessellated)
+		{
+			Finish();
+			Current = &Counts[u32(Group)];
+			Tessellation = Tessellated;
+			Calls = RCache.stat.calls;
+			Triangles = RCache.stat.polys;
+		}
+
+		void Dump(bool Scope)
+		{
+			Finish();
+			const auto& Static = Counts[u32(GeometryGroup::Static)];
+			const auto& Terrain = Counts[u32(GeometryGroup::Terrain)];
+			const auto& Trees = Counts[u32(GeometryGroup::Trees)];
+			const auto& Dynamic = Counts[u32(GeometryGroup::Dynamic)];
+			Msg("* [scope] frame=%u view=%s draws/input_triangles static=%u/%u terrain=%u/%u trees=%u/%u dynamic=%u/%u tessellated_static_subset=%u/%u merged=%u",
+				Device.dwFrame, Scope ? "PiP" : "main", Static.Calls, Static.Triangles, Terrain.Calls, Terrain.Triangles,
+				Trees.Calls, Trees.Triangles, Dynamic.Calls, Dynamic.Triangles, Tessellated.Calls, Tessellated.Triangles, Merged);
+		}
+
+		u32 Merged = 0;
+
+	private:
+		void Finish()
+		{
+			if (Current)
+			{
+				Current->Add(Calls, Triangles);
+				if (Tessellation)
+				{
+					Tessellated.Add(Calls, Triangles);
+				}
+			}
+		}
+
+		DrawCounts Counts[4]{};
+		DrawCounts Tessellated;
+		DrawCounts* Current = nullptr;
+		u32 Calls = 0;
+		u32 Triangles = 0;
+		bool Tessellation = false;
+	};
+
+	void MergeScopeDraws(mapNormalItems::iterator& Current, const mapNormalItems::iterator End, bool UsesLod, float Lod, u32& VertexCount, u32& PrimitiveCount)
+	{
+		const _NormalItem& First = *Current;
+		for (auto Next = Current + 1; Next != End; ++Next)
+		{
+			if (Next->geom != First.geom || Next->vBase != First.vBase ||
+				u64(First.iBase) + u64(PrimitiveCount) * 3 != Next->iBase || (UsesLod && calcLOD(Next->ssa, Next->R) != Lod))
+			{
+				break;
+			}
+			VertexCount = std::max(VertexCount, Next->vCount);
+			PrimitiveCount += Next->pCount;
+			Current = Next;
+		}
+	}
+}
+
+void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear, bool OpaqueScene)
 {
 	PROF_EVENT("r_dsgraph_render_graph");
-	//GPU_EVENT(r_dsgraph_render_graph);
+	CRender& Renderer = RImplementation;
+	const bool ScopeGeometry = OpaqueScene && Renderer.IsScopeViewPass();
+	const bool Capture = OpaqueScene && Renderer.IsCapturingScopeStats();
+	GeometryMetrics Metrics;
 	CScopeTimer Timer(Device.Statistic->RenderDUMP);
 
 	// **************************************************** NORMAL
@@ -56,12 +147,16 @@ void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear)
 						for (mapNormalPS::TNode& Nps : ps)
 						{
 							RCache.set_PS(Nps.key);
+							const bool Terrain = Capture && Nps.key && Nps.key->cName && xr_string_view(*Nps.key->cName).starts_with("deffer_impl");
+							const bool Tessellated = Nps.val.hs && Nps.val.ds;
+							const int MaxFactor = ScopeGeometry && Tessellated ? ps_r4_scope_tess_max : 7;
 							mapNormalCS&		cs			= Nps.val.mapCS;
 							GRHI->SetShader(Nps.val.hs, ERHI_SHADER_TYPE::HS);
 							GRHI->SetShader(Nps.val.ds, ERHI_SHADER_TYPE::DS);
 							for (mapNormalCS::TNode& Ncs : cs)
 							{
 								RCache.set_Constants			(Ncs.key);
+								const bool UsesLod = !ScopeGeometry || Tessellated || RCache.LOD.c_LOD != nullptr;
 	
 								mapNormalStates&	states		= Ncs.val;
 								for (mapNormalStates::TNode& Nstate : states)
@@ -72,27 +167,52 @@ void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear)
 									for (mapNormalTextures::TNode& Ntex : tex)
 									{
 										RCache.set_Textures					(Ntex.key);
-										RImplementation.apply_lmaterial		();
+										Renderer.apply_lmaterial();
 	
 										mapNormalItems&				items	= Ntex.val;
-										for (_NormalItem& Ni : items)
+										const bool MergeDraws = ScopeGeometry && items.size() > 1 && !RCache.hemi.WindowLightData &&
+											!Ngs.key && !Nps.val.hs && !Nps.val.ds;
+										for (auto It = items.begin(); It != items.end(); ++It)
 										{
+											const _NormalItem& Ni = *It;
+											if (Capture)
+											{
+												const bool Tree = !Ni.geom && (Ni.pVisual->Type == MT_TREE_ST || Ni.pVisual->Type == MT_TREE_PM);
+												const bool Landscape = Terrain || Ni.pVisual == Renderer.RuntimeTerrainVisual;
+												const auto Group = Tree ? GeometryGroup::Trees : Landscape ? GeometryGroup::Terrain : GeometryGroup::Static;
+												Metrics.Begin(Group, Tessellated);
+											}
 											VERIFY(!SpotShadowCachedCasters || !SpotShadowCachedCasters->contains(Ni.pVisual));
 											if (SpotShadowPass && (!SpotShadowBuild || !SpotShadowBuild->IsDepthCacheBuild))
 											{
 												++SpotShadowStaticItems;
 											}
-											float LOD = SpotShadowBuild ? 1.f : calcLOD(Ni.ssa, Ni.R);
-											RCache.LOD.set_LOD(LOD);
+											float LOD = 1.0f;
+											if (UsesLod || !Ni.geom)
+											{
+												LOD = SpotShadowBuild ? 1.0f : calcLOD(Ni.ssa, Ni.R);
+												RCache.LOD.set_LOD(LOD, -1.0f, MaxFactor);
+											}
 											if (Ni.geom)
 											{
 												if (RCache.hemi.WindowLightData)
 												{
 													WindowLighting::ApplyRigid(Ni.pVisual->vis.box, Fidentity);
 												}
+												u32 VertexCount = Ni.vCount;
+												u32 PrimitiveCount = Ni.pCount;
+												if (MergeDraws)
+												{
+													const auto First = It;
+													MergeScopeDraws(It, items.end(), UsesLod, LOD, VertexCount, PrimitiveCount);
+													if (Capture)
+													{
+														Metrics.Merged += u32(It - First);
+													}
+												}
 												RCache.set_Geometry(Ni.geom);
-												RCache.Render(ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST, Ni.vBase, 0, Ni.vCount, Ni.iBase, Ni.pCount);
-												RCache.stat.r.s_static.add(Ni.vCount);
+												RCache.Render(ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST, Ni.vBase, 0, VertexCount, Ni.iBase, PrimitiveCount);
+												RCache.stat.r.s_static.add(VertexCount);
 											}
 											else
 											{
@@ -117,6 +237,10 @@ void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear)
 		// Sorting by SSA and changes minimizations
 		// Render several passes
 		PROF_EVENT("MATRIX_SHADER_PASSES");
+		if (Capture)
+		{
+			Metrics.Begin(GeometryGroup::Dynamic, false);
+		}
 		for ( u32 iPass = 0; iPass<SHADER_PASSES_MAX; ++iPass)
 		{
 			//mapMatrixVS&	vs				= mapMatrix	[_priority];
@@ -166,8 +290,8 @@ void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear)
 											{
 												++SpotShadowDynamicItems;
 											}
-											RImplementation.apply_object(Ni.pObject);
-											RImplementation.apply_lmaterial();
+											Renderer.apply_object(Ni.pObject);
+											Renderer.apply_lmaterial();
 	
 											float LOD = calcLOD(Ni.ssa, Ni.pVisual->vis.sphere.R);
 											// Distance lets tessellation fade out with it (see R_LOD::set_LOD).
@@ -197,6 +321,10 @@ void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear)
 				}if(_clear) gs.clear();
 			}if(_clear) vs.clear();
 		}
+	}
+	if (Capture)
+	{
+		Metrics.Dump(ScopeGeometry);
 	}
 }
 
@@ -358,8 +486,11 @@ void R_dsgraph_structure::r_dsgraph_render_distort()
 	PROF_EVENT("r_dsgraph_render_distort");
 	RenderMap(mapDistort);
 
-	CHudInitializer initalizer(true, true);
-	RenderMap(mapHUDDistort);
+	if (RImplementation.GetViewPolicy().DrawsHud && mapHUDDistort.size() != 0)
+	{
+		CHudInitializer Initializer(true, true);
+		RenderMap(mapHUDDistort);
+	}
 }
 
 //////////////////////////////////////////////////////////////////////////

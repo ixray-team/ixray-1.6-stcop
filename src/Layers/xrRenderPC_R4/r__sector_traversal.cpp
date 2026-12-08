@@ -77,7 +77,7 @@ void CPortalTraverser::fade_portal	(CPortal* _p, float ssa)
 		return;
 	_p->FadeMarker = i_marker;
 
-	if(RImplementation.HOM.visible(_p->S) || psGameFlags.test(rsDrawPortals))
+	if (!RImplementation.GetViewPolicy().UsesOcclusionCulling || RImplementation.HOM.visible(_p->S) || psGameFlags.test(rsDrawPortals))
 		f_portals.push_back				(std::make_pair(_p,ssa));
 }
 void CPortalTraverser::initialize	()

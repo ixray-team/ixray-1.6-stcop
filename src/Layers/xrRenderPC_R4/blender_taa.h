@@ -1,5 +1,11 @@
 #pragma once
 
+namespace TaaElement
+{
+	constexpr u32 Resolve = 0;
+	constexpr u32 ResolveLens = 3;
+}
+
 class CBlender_taa : public IBlender  
 {
 public:

@@ -24,8 +24,9 @@
 ICF	float	CalcSSADynamic				(const Fvector& C, float R)
 {
     Fvector4 v_res1, v_res2;
-    Device.mFullTransform.transform(v_res1, C);
-    Device.mFullTransform.transform(v_res2, Fvector(C).mad(Device.vCameraRight, R));
+	const Fmatrix& ViewProjection = RImplementation.GetViewProjection();
+	ViewProjection.transform(v_res1, C);
+	ViewProjection.transform(v_res2, Fvector(C).mad(Device.vCameraRight, R));
 	return	v_res1.sub(v_res2).magnitude();
 }
 constexpr float base_fov = 67.f;
@@ -34,7 +35,7 @@ constexpr float base_fov = 67.f;
 ICF float GetDistFromCamera(const Fvector& from_position)
 {
 	float distance = Device.vCameraPosition.distance_to(from_position);
-	float fov_K = base_fov / Device.fFOV;
+	float fov_K = base_fov / RImplementation.GetViewFOV();
 	float adjusted_distane = distance / fov_K;
 
 	return adjusted_distane;
@@ -53,6 +54,7 @@ void CRender::render_main	(bool deffered, bool zfill)
 	if (deffered && phase == PHASE_NORMAL)
 		RuntimeTerrainDrawCalls = 0;
 	marker					++;
+	CFrustum& SceneFrustum = IsScopeViewPass() ? ScopeFrustum : ViewBase;
 	bool dont_test_sectors = Sectors.size() <= 1;
 
 	// A level without a sector structure (procedural/sandbox levels carry no
@@ -71,12 +73,12 @@ void CRender::render_main	(bool deffered, bool zfill)
 			lstRenderablesMain,
 			ISpatial_DB::O_ORDERED,
 			ESPATIAL_TYPE::RENDERABLE | ESPATIAL_TYPE::RENDERABLESHADOW | ESPATIAL_TYPE::PARTICLE | ESPATIAL_TYPE::LIGHTSOURCE,
-			ViewBase);//nearest sorting
+			SceneFrustum);
 
 			// Determine visibility for dynamic part of scene
 			set_Object							(0);
 			u32 uID_LTRACK						= 0xffffffff;
-			if (phase==CRender::PHASE_NORMAL)
+			if (phase == CRender::PHASE_NORMAL && GetViewPolicy().AdvancesFrameState)
 			{
 				// update light-vis for current entity / actor
 				if (CObject* O = g_pGameLevel->CurrentViewEntity())
@@ -108,23 +110,27 @@ void CRender::render_main	(bool deffered, bool zfill)
 		{
 			Fmatrix m_project;
 			m_project.build_projection(
-				deg2rad(Device.fFOV/* *Device.fASPECT*/),
+				deg2rad(GetViewFOV()),
 				Device.fASPECT, Device.fViewportNear,
 				ps_r2_zfill * g_pGamePersistent->Environment().CurrentEnv->far_plane);
+			if (IsScopeViewPass())
+			{
+				ScopeView.GetCamera().NarrowZFillProject(m_project);
+			}
 			mftrans.mul(m_project,Device.mView);
 		}
 		else
-			mftrans = Device.mFullTransform;
+			mftrans = GetViewCullTransform();
 		// Traverse sector/portal structure
 		if (pLastSector && !dont_test_sectors)
 		{
 			PortalTraverser.traverse
 				(
 				pLastSector,
-				ViewBase,
+				SceneFrustum,
 				vLastCameraPos,
 				mftrans,
-				CPortalTraverser::VQ_HOM + CPortalTraverser::VQ_SSA + CPortalTraverser::VQ_FADE
+				(GetViewPolicy().UsesOcclusionCulling ? CPortalTraverser::VQ_HOM : 0) | CPortalTraverser::VQ_SSA | CPortalTraverser::VQ_FADE
 				//. disabled scissoring (HW.Caps.bScissor?CPortalTraverser::VQ_SCISSOR:0)	// generate scissoring info
 				);
 		}
@@ -133,6 +139,11 @@ void CRender::render_main	(bool deffered, bool zfill)
 		// skeletons while the static hierarchy is traversed
 		CollectMainDynamic(deffered, dont_test_sectors);
 		SkeletonUpdates.Launch();
+
+		if (deffered && IsScopeViewPass() && !ScopeHOMReady)
+		{
+			ScopeHOMReady = HOM.IsReadyForMainView();
+		}
 
 		// Determine visibility for static geometry hierrarhy
 		if(psDeviceFlags.test(rsDrawStatic))
@@ -146,7 +157,7 @@ void CRender::render_main	(bool deffered, bool zfill)
 				if (!Sectors.empty())
 				{
 					CSector* sector = (CSector*)Sectors[0];
-					set_Frustum(&ViewBase);
+					set_Frustum(&SceneFrustum);
 					add_Geometry(sector->root());
 				}
 			}
@@ -161,19 +172,25 @@ void CRender::render_main	(bool deffered, bool zfill)
 				}
 				else
 				{
-					const bool CaptureStats = phase == CRender::PHASE_NORMAL && g_StaticTraversalStats.BeginFrame();
+					const bool CaptureStats = deffered && phase == PHASE_NORMAL && !IsScopeViewPass() && !CaptureScopeStats && g_StaticTraversalStats.BeginFrame();
 					for (u32 s_it = 0; s_it < PortalTraverser.r_sectors.size(); s_it++)
 					{
 						CSector* sector = (CSector*)PortalTraverser.r_sectors[s_it];
 						dxRender_Visual* root = sector->root();
-						g_StaticTraversalStats.BeginSector(sector);
+						if (CaptureStats)
+						{
+							g_StaticTraversalStats.BeginSector(sector);
+						}
 
 						for (u32 v_it = 0; v_it < sector->r_frustums.size(); v_it++)
 						{
 							set_Frustum(&(sector->r_frustums[v_it]));
 							add_Geometry(root);
 						}
-						g_StaticTraversalStats.EndSector();
+						if (CaptureStats)
+						{
+							g_StaticTraversalStats.EndSector();
+						}
 					}
 					if (CaptureStats)
 					{
@@ -186,7 +203,7 @@ void CRender::render_main	(bool deffered, bool zfill)
 		SkeletonUpdates.Wait();
 		RenderMainDynamic();
 
-		if (g_pGameLevel && (!g_pGameLevel->IsParallel() || (g_hud != nullptr && g_pGameLevel->CurrentViewEntity() != nullptr)) && psDeviceFlags.test(rsDrawDynamic) && (phase==PHASE_NORMAL))
+		if (g_pGameLevel && (!g_pGameLevel->IsParallel() || (g_hud != nullptr && g_pGameLevel->CurrentViewEntity() != nullptr)) && psDeviceFlags.test(rsDrawDynamic) && (phase==PHASE_NORMAL) && GetViewPolicy().DrawsHud)
 		{
 			PROF_EVENT("Render HUD");
 			g_hud->Render_Last();		// HUD
@@ -195,7 +212,7 @@ void CRender::render_main	(bool deffered, bool zfill)
 	else
 	{
 		set_Object(0);
-		if (g_pGameLevel && (!g_pGameLevel->IsParallel() || (g_hud != nullptr && g_pGameLevel->CurrentViewEntity() != nullptr)) && psDeviceFlags.test(rsDrawDynamic) && (phase == PHASE_NORMAL))
+		if (g_pGameLevel && (!g_pGameLevel->IsParallel() || (g_hud != nullptr && g_pGameLevel->CurrentViewEntity() != nullptr)) && psDeviceFlags.test(rsDrawDynamic) && (phase == PHASE_NORMAL) && GetViewPolicy().DrawsHud)
 		{
 			PROF_EVENT("Render HUD");
 			g_hud->Render_Last();		// HUD
@@ -243,7 +260,11 @@ void CRender::CollectMainDynamic(bool deffered, bool dont_test_sectors)
 			}
 		}
 
-		if(!HOM.visible(spatial->sphere)) continue;
+		const bool CheckScopeHOM = ScopeHOMReady && (spatial->type & ESPATIAL_TYPE::LIGHTSOURCE) == ESPATIAL_TYPE::NONE;
+		if ((GetViewPolicy().UsesOcclusionCulling || CheckScopeHOM) && !HOM.visible(spatial->sphere, CheckScopeHOM ? CHOM::ScopeMargin : 0.0f))
+		{
+			continue;
+		}
 		if (L_Glows && phase == PHASE_NORMAL)
 		{
 			if (CGlow* glow = spatial->dcast_CGlow())
@@ -276,6 +297,10 @@ void CRender::CollectMainDynamic(bool deffered, bool dont_test_sectors)
 				if (!view.testSphere_dirty(spatial->sphere.P,spatial->sphere.R))	continue;
 
 				CollectMainRenderable(spatial, deffered);
+				if (IsScopeViewPass())
+				{
+					break;
+				}
 			}
 		}
 	}
@@ -359,11 +384,21 @@ void CRender::RenderMainDynamic()
 	}
 }
 
+void CRender::RenderSceneLodsAndDetails(bool UpdateVisibility)
+{
+	r_dsgraph_render_lods(true, true);
+	if (CDetailManager* ActiveDetails = GetDetails())
+	{
+		ActiveDetails->Render(UpdateVisibility);
+	}
+	DetailLayers_RenderBrush3D();
+}
+
 void CRender::RenderSceneGraphWireframe()
 {
 	if (WireframeMode == 0)
 	{
-		r_dsgraph_render_graph(0);
+		r_dsgraph_render_graph(0, true, true);
 		return;
 	}
 	if (WireframeObjectId == RenderWireframeTerrain)
@@ -599,6 +634,8 @@ void CRender::Render()
 	}
 
 	Device.ScopePostprocessActive = false;
+	Target->ScopePasses.BeginFrame();
+	const bool HasScopeView = !EditorMode && !IsSecondaryScene && ScopeView.Prepare();
 	// Shared item UI is rendered once before any world or HUD passes.
 	GRHI->ClearTarget(Target->rt_ui_pda->pRT, ERTColor::Transparent);
 	if (GActorInterface)
@@ -608,6 +645,38 @@ void CRender::Render()
 
 		GActorInterface->RenderItemUI();
 	}
+
+	SunShadowsShared = HasScopeView && HasSunLighting();
+	if (SunShadowsShared)
+	{
+		RCache.set_Stencil(false);
+		RCache.set_ColorWriteEnable();
+		CaptureSunShadows();
+	}
+
+	ViewBase.CreateFromMatrix(Device.mFullTransform, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
+	if (HasScopeView)
+	{
+		Fmatrix CullTransform = ScopeView.GetCamera().GetCullTransform();
+		ScopeFrustum.CreateFromMatrix(CullTransform, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
+		CaptureScopeStats = ScopeStatsRequested.exchange(false);
+		ScopeView.Render(*this);
+		ScopeHOMReady = false;
+		Lights.package.clear();
+	}
+	else
+	{
+		ScopeView.DropHistory();
+	}
+
+	RenderScene(!HasScopeView);
+	CaptureScopeStats = false;
+}
+
+void CRender::RenderScene(bool FirstView)
+{
+	const bool EditorMode = Device.IsEditorMode();
+	const SViewPolicy& Policy = GetViewPolicy();
 
 	if (NeedMotionVectors())
 	{
@@ -632,7 +701,6 @@ void CRender::Render()
 
 	RCache.set_xform_world(Fidentity);
 
-	ViewBase.CreateFromMatrix(Device.mFullTransform, FRUSTUM_P_LRTB + FRUSTUM_P_FAR);
 	View = 0;
 
 	if (Device.IsEditorMode() && g_EditorRenderHost)
@@ -640,11 +708,12 @@ void CRender::Render()
 		g_EditorRenderHost->PrepareScene();
 	}
 
-	if(!ps_r2_ls_flags.test(R2FLAG_EXP_MT_CALC))
+	if (FirstView && !ps_r2_ls_flags.test(R2FLAG_EXP_MT_CALC))
 	{
 		HOM.Enable();
 		HOM.Render(ViewBase);
 	}
+	ScopeHOMReady = IsScopeViewPass() && HOM.IsReadyForMainView();
 
 	//******* Z-prefill calc - DEFERRER RENDERER
 	{
@@ -679,14 +748,33 @@ void CRender::Render()
 	r_pmask										(true,false,true);	// enable priority "0",+ capture wmarks
 	phase										= PHASE_NORMAL;
 
-	render_main									(true);
+	if (CaptureScopeStats)
+	{
+		CStaticTraversalStats::SectorCounters Counters;
+		g_StaticTraversalStats.Current = &Counters;
+		render_main(true);
+		g_StaticTraversalStats.Current = nullptr;
+		const bool Scope = IsScopeViewPass();
+		const u32 Beams = u32(std::ranges::count_if(Lights.package.v_spot, [](const light* Light)
+		{
+			return Light->flags.HasBeamParams;
+		}));
+		Msg("* [scope] frame=%u view=%s fov=%.2f detail_fov=%.2f scale=%.3f hom_ready=%u visited=%u frustum=%u hom=%u duplicates=%u discard=%u inserted=%u unshadowed_beams=%u",
+			Device.dwFrame, Scope ? "PiP" : "main", GetViewFOV(), Scope ? ScopeView.GetCamera().GetDetailFOV() : Device.fFOV,
+			Scope ? ScopeView.GetCamera().GetScale() : 1.0f, u32(Scope ? ScopeHOMReady : HOM.IsReadyForMainView()),
+			Counters.Visited, Counters.RejectFrustum, Counters.RejectHOM, Counters.InsertDuplicates, Counters.InsertDiscarded, Counters.Inserted, Beams);
+	}
+	else
+	{
+		render_main(true);
+	}
 	r_pmask										(true,false);	// disable priority "1"
 	Device.Statistic->RenderCALC.End			();
 
 	bool	split_the_scene_to_minimize_wait		= false;
 	if (ps_r2_ls_flags.test(R2FLAG_EXP_SPLIT_SCENE))	split_the_scene_to_minimize_wait=true;
 
-	if (mapHUDScopeMask.size() > 0)
+	if (mapHUDScopeMask.size() > 0 || !Policy.AllowsSceneSplit)
 	{
 		split_the_scene_to_minimize_wait = FALSE;
 	}
@@ -702,13 +790,15 @@ void CRender::Render()
 		CEditorFillModeScope FillModeScope(EditorMode);
 		// level, DO NOT SPLIT
 		Target->phase_scene_begin				();
-		r_dsgraph_render_hud					();
-		r_dsgraph_render_scope					();
-		Target->phase_scene_begin				();
+		if (Policy.DrawsHud)
+		{
+			r_dsgraph_render_hud				();
+			ScopeView.CaptureLens				(mapHUDScopeMask);
+			r_dsgraph_render_scope				();
+			Target->phase_scene_begin			();
+		}
 		RenderSceneGraphWireframe				();
-		r_dsgraph_render_lods					(true,true);
-		if (CDetailManager* ActiveDetails = GetDetails())	ActiveDetails->Render();
-		DetailLayers_RenderBrush3D			();
+		RenderSceneLodsAndDetails(Policy.AdvancesFrameState);
 		Target->phase_scene_end					();
 	}
 	else
@@ -724,7 +814,12 @@ void CRender::Render()
 	{
 		GPU_EVENT(DEFER_TEST_LIGHT_VIS);
 		if(Lights.package.v_point.empty()&&Lights.package.v_spot.empty()&&Lights.package.v_shadowed.empty())
-			HWOCC.occq_refresh();
+		{
+			if (Policy.AdvancesFrameState)
+			{
+				HWOCC.occq_refresh();
+			}
+		}
 		else
 		{
 
@@ -749,7 +844,7 @@ void CRender::Render()
 				for (size_t it = 0; it < count; it++)	{
 					if (it<LP.v_point.size())		{
 						light*	L			= LP.v_point	[it];
-						if(L->flags.bOccq&&!L->flags.bHudMode)
+						if(UsesLightOcclusion(L))
 						{
 							L->vis_prepare		();
 							if (L->vis.pending)	LP_pending.v_point.push_back	(L);
@@ -760,7 +855,7 @@ void CRender::Render()
 					}
 					if (it<LP.v_spot.size())		{
 						light*	L			= LP.v_spot		[it];
-						if(L->flags.bOccq&&!L->flags.bHudMode)
+						if(UsesLightOcclusion(L))
 						{
 							L->vis_prepare		();
 							if (L->vis.pending)	LP_pending.v_spot.push_back		(L);
@@ -771,7 +866,7 @@ void CRender::Render()
 					}
 					if (it<LP.v_shadowed.size())	{
 						light*	L			= LP.v_shadowed	[it];
-						if(L->flags.bOccq&&!L->flags.bHudMode)
+						if(UsesLightOcclusion(L))
 						{
 							L->vis_prepare		();
 							if (L->vis.pending)	LP_pending.v_shadowed.push_back	(L);
@@ -796,9 +891,7 @@ void CRender::Render()
 		// level
 		Target->phase_scene_begin				();
 		r_dsgraph_render_hud					();
-		r_dsgraph_render_lods					(true,true);
-		if (CDetailManager* ActiveDetails = GetDetails())	ActiveDetails->Render();
-		DetailLayers_RenderBrush3D			();
+		RenderSceneLodsAndDetails(Policy.AdvancesFrameState);
 		Target->phase_scene_end					();
 	}
 
@@ -815,7 +908,7 @@ void CRender::Render()
 	}
 
 	static bool UseWinterPass = EngineExternal()[EEngineExternalRender::UseDynamicSnowMask];
-	if(UseWinterPass && g_pGameLevel && g_pGameLevel->UseSnowmask)
+	if(Policy.DrawsWinterMask && UseWinterPass && g_pGameLevel && g_pGameLevel->UseSnowmask)
 	{
 		GPU_EVENT(PhaseWinter);
 
@@ -838,10 +931,11 @@ void CRender::Render()
 		GPU_EVENT(DEFER_WALLMARKS);
 
 		Target->phase_wallmarks();
-		Wallmarks->Render();
+		Wallmarks->Render(Policy.AdvancesFrameState);
 	}
 
 	// Update incremental shadowmap-visibility solver
+	if (Policy.AdvancesFrameState)
 	{
 		GPU_EVENT(DEFER_FLUSH_OCCLUSION);
 
@@ -867,7 +961,7 @@ void CRender::Render()
 
 	//	TODO: DX10: Implement DX10 rain.
 	const bool PbrRainPuddles = !o.dx11_use_legacy_light && ps_r2_ls_flags_ext.test(R4FLAG_RAIN_PUDDLES) && (o.HasRainPuddleMask || o.ProceduralRainPuddles);
-	if (ps_r2_ls_flags.test(R3FLAG_DYN_WET_SURF) || PbrRainPuddles)
+	if (Policy.DrawsRainWetness && (ps_r2_ls_flags.test(R3FLAG_DYN_WET_SURF) || PbrRainPuddles))
 	{
 		GPU_EVENT(DEFER_RAIN);
 		render_rain();
@@ -875,17 +969,7 @@ void CRender::Render()
 
 	rmNormal();
 
-	Fcolor sun_color;
-	{
-		light* adaptedSun = (light*)Lights.sun_adapted._get();
-		if (adaptedSun != nullptr)
-			sun_color = adaptedSun->color;
-		else
-			sun_color.set(0.f, 0.f, 0.f, 0.f); // no sun in the scene (sandbox/viewer level)
-	}
-	bool bSUN = !o.sunstatic && u_diffuse2s(sun_color) > EPS;
-
-	if (bSUN)
+	if (HasSunLighting())
 	{
 		GPU_EVENT(DEFER_SUN);
 
@@ -901,7 +985,7 @@ void CRender::Render()
 		Target->phase_accumulator();
 
 		// Render emissive geometry, stencil - write 0x0 at pixel pos
-		RCache.set_xform_project(Device.mProject);
+		RCache.set_xform_project(GetViewProject());
 		RCache.set_xform_view(Device.mView);
 
 		// Stencil - write 0x1 at pixel pos -
@@ -926,10 +1010,14 @@ void CRender::Render()
 
 	phase = PHASE_NORMAL;
 
-	// Postprocess
+	if (Policy.AppliesPostProcess)
 	{
 		GPU_EVENT(DEFER_LIGHT_COMBINE);
 		Target->phase_combine();
+	}
+	else
+	{
+		Target->PhaseCombineScene();
 	}
 
 	VERIFY(0 == mapDistort.size() + mapHUDDistort.size());
@@ -952,7 +1040,7 @@ void CRender::render_forward()
 	bool bSpecial = mapNormalPasses[1][0].size() || mapMatrixPasses[1][0].size();
 	bSpecial |= mapNormalPasses[1][1].size() || mapMatrixPasses[1][1].size();
 
-	if (ps_r2_ls_flags_ext.test(R4FLAG_PUDDLES))
+	if (GetViewPolicy().DrawsPuddles && ps_r2_ls_flags_ext.test(R4FLAG_PUDDLES))
 	{
 		GPU_EVENT(Forward_rendering_puddles);
 		bSpecial |= Target->phase_puddles();
@@ -987,7 +1075,7 @@ void CRender::render_forward()
 		RCache.set_Geometry(Target->FSTriangleGeom);
 
 		RCache.Render(ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST, 0, 0, 3, 0, 1);
-		GRHI->CopySurface(Target->rt_Generic_0->pSurface, Target->rt_Accumulator->pSurface);
+		Target->ScopePasses.CopySceneColor(Target->rt_Generic_0->pSurface, Target->rt_Accumulator->pSurface);
 	}
 
 	RImplementation.o.distortion = false;
@@ -1015,36 +1103,40 @@ void CRender::render_forward()
 	}
 
 	g_pGamePersistent->Environment().RenderLast();
-	Target->phase_combine_volumetric();
+	if (GetViewPolicy().DrawsVolumetric)
+	{
+		Target->phase_combine_volumetric();
+	}
+
+	if (!GetViewPolicy().DrawsHud)
+	{
+		return;
+	}
 
 	const bool bHUD_UI = g_hud && g_hud->RenderActiveItemUIQuery();
 	if(bSpecial = mapHUDSorted.size() > 0; bSpecial || mapHUDEmissive.size() > 0 || bHUD_UI)
 	{
 		if(bSpecial)
 		{
+			bool HasLens = false;
+			bool LensOnly = true;
 			for (const auto& Node : mapHUDSorted)
 			{
+				HasLens |= Node.val.se->flags.WritesLensMask;
+				LensOnly &= Node.val.se->flags.WritesLensMask;
 				if (!Node.val.se->flags.ScopePostprocess)
 				{
 					Device.ScopePostprocessActive = false;
-					break;
 				}
 			}
-			if (Device.ScopePostprocessActive)
+			HasLens = HasLens && Device.ScopeView.IsSupported();
+			Target->ScopePasses.PrepareLensColor(HasLens, LensOnly);
+
+			if (HasLens)
 			{
-				Target->phase_pp(&Device.ScopePostprocess);
-				if (RImplementation.o.dx11_disable_motion_vectors)
-				{
-					Target->u_setrt(Target->rt_Generic_0, nullptr, RDepth);
-				}
-				else
-				{
-					Target->u_setrt(Target->rt_Generic_0, Target->rt_Velocity, RDepth);
-				}
-			}
-			else
-			{
-				GRHI->CopySurface(Target->rt_Accumulator->pSurface, Target->rt_Generic_0->pSurface);
+				ScopeView.CaptureLens(mapHUDSorted);
+				Target->ScopePasses.StoreMainViewIfMissing(false, true);
+				Target->ScopePasses.BeginLensDraw();
 			}
 		}
 

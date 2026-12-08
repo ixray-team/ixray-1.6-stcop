@@ -604,6 +604,7 @@ void CWeapon::Load		(const char* section)
 
 	NeedMisfireAmmo = pSettings->read_if_exists<bool>(section, "change_misfire_mag", false);
 	m_Allow3DScope = pSettings->read_if_exists<bool>(section, "allow_3d_scope", false);
+	ScopePictureInPicture = pSettings->read_if_exists<bool>(section, "scope_pip", false);
 
 	light_misfire.startcond = pSettings->read_if_exists<float>(section, "light_misfire_start_condition", 1.0f);
 	light_misfire.endcond = pSettings->read_if_exists<float>(section, "light_misfire_end_condition", 0.0f);
@@ -2226,6 +2227,8 @@ void CWeapon::UpdateSight(PIItem PreviousSight)
 		{
 			const bool WeaponAllow3D = pSettings->read_if_exists<bool>(cNameSect(), "allow_3d_scope", false);
 			m_Allow3DScope = pSettings->read_if_exists<bool>(sect, "allow_3d_scope", WeaponAllow3D);
+			const bool WeaponScopePip = pSettings->read_if_exists<bool>(cNameSect(), "scope_pip", false);
+			ScopePictureInPicture = pSettings->read_if_exists<bool>(sect, "scope_pip", WeaponScopePip);
 		}
 		LoadLensParams(sect);
 		LoadNightBrightnessParamsFromSection(sect);
@@ -3637,6 +3640,7 @@ void CWeapon::InitAddons()
 			return reached_sect;
 		};
 
+		ScopePictureInPicture = pSettings->read_if_exists<bool>(ReachInAllSections("scope_pip"), "scope_pip", false);
 		if (IsScopeAttached())
 		{
 			const char* scope_sect = m_cur_scope < m_scopes.size() ? *m_scopes[m_cur_scope] : *GetNameWithAttachmentScope();
@@ -3650,6 +3654,7 @@ void CWeapon::InitAddons()
 				m_fHudFovGLZoomFactor = pSettings->read_if_exists<float>(scope_sect, "hud_fov_gl_zoom_factor", m_fHudFovGLZoomFactor);
 				m_AlterZoomAllowed = pSettings->read_if_exists<bool>(scope_sect, "alter_zoom_allowed", m_AlterZoomAllowed);
 				m_Allow3DScope = pSettings->read_if_exists<bool>(scope_sect, "allow_3d_scope", m_Allow3DScope);
+				ScopePictureInPicture = pSettings->read_if_exists<bool>(scope_sect, "scope_pip", ScopePictureInPicture);
 			}
 		}
 		else
@@ -4095,6 +4100,11 @@ CUIStatic* CWeapon::ZoomTexture()
 bool CWeapon::Allow3DScopes() const
 {
 	return psDeviceFlags.test(rsR4) && g_3d_scopes && m_Allow3DScope;
+}
+
+bool CWeapon::UseScopePictureInPicture() const
+{
+	return Allow3DScopes() && ScopePictureInPicture && Device.ScopeView.IsAvailable() && g_pGameLevel != nullptr && !g_pGameLevel->IsParallel();
 }
 
 bool CWeapon::UseScopeTexture()

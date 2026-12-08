@@ -16,39 +16,43 @@ void R_dsgraph_structure::r_dsgraph_render_lods(bool _setup_zb, bool _clear)
 	// *** Fill VB and generate groups
 	u32 shid = _setup_zb?SE_R1_LMODELS:SE_R1_NORMAL_LQ;
 	FLOD* firstV = (FLOD*)mapLOD[0].val.pVisual;
-	ref_selement cur_S = firstV->shader->E[shid];
 	float ssaRange = r_ssaLOD_A - r_ssaLOD_B;
 	if (ssaRange<EPS_S)
 		ssaRange = EPS_S;
 
-	const u32 uiVertexPerImposter = 4;
-	const u32 uiImpostersFit = RCache.Vertex.GetSize() / (firstV->geom->vb_stride*uiVertexPerImposter);
+	constexpr u32 VerticesPerQuad = 4;
+	constexpr u32 MaxQuads = (1u << 16) / VerticesPerQuad;
+	const u32 Stride = firstV->geom->vb_stride;
+	const u32 Capacity = RCache.Vertex.GetSize() / Stride;
+	const u32 BatchLimit = Capacity > VerticesPerQuad ? std::min((Capacity - 1) / VerticesPerQuad, MaxQuads) : 1u;
 
-	//Msg						("dbg_lods: shid[%d],firstV[%X]",shid,u32((void*)firstV));
-	//Msg						("dbg_lods: shader[%X]",u32((void*)firstV->shader._get()));
-	//Msg						("dbg_lods: shader_E[%X]",u32((void*)cur_S._get()));
-
-	for (u32 i=0; i< mapLOD.size(); i++)
+	for (u32 BatchStart = 0; BatchStart < mapLOD.size();)
 	{
-		const u32 iBatchSize = (u32)std::min(mapLOD.size() - i, uiImpostersFit);
+		const u32 BatchSize = std::min(u32(mapLOD.size()) - BatchStart, BatchLimit);
+		const u32 VertexCount = BatchSize * VerticesPerQuad;
+		ref_selement cur_S = mapLOD[BatchStart].val.pVisual->shader->E[shid];
+		u32 PassCount = u32(cur_S->passes.size());
 		int cur_count = 0;
 		u32 vOffset;
 		struct _hw4
 		{
 			FLOD::_hw buff[4];
 		};
-		_hw4* V = (_hw4*)RCache.Vertex.Lock(iBatchSize*uiVertexPerImposter,firstV->geom->vb_stride, vOffset);
+		_hw4* V = (_hw4*)RCache.Vertex.Lock(VertexCount, Stride, vOffset);
 
-		for ( u32 j=0; j<iBatchSize; ++j, ++i )
+		for (u32 Index = BatchStart; Index < BatchStart + BatchSize; ++Index)
 		{
 			// sort out redundancy
-			R_dsgraph::_LodItem	&P = mapLOD[i].val;
-			if (P.pVisual->shader->E[shid]==cur_S)
-				cur_count++;
+			R_dsgraph::_LodItem	&P = mapLOD[Index].val;
+			if (P.pVisual->shader->E[shid] == cur_S)
+			{
+				++cur_count;
+			}
 			else
 			{
 				lstLODgroups.push_back(cur_count);
 				cur_S = P.pVisual->shader->E[shid];
+				PassCount = std::max(PassCount, u32(cur_S->passes.size()));
 				cur_count = 1;
 			}
 
@@ -66,26 +70,41 @@ void R_dsgraph_structure::r_dsgraph_render_lods(bool _setup_zb, bool _clear)
 
 			// gen geometry
 			FLOD::_face* facets = lodV->facets;
-			FixedVector<std::pair<float,u32>,8>	selector;
-			for (u32 s=0; s<8; s++)
-				selector.push_back(std::make_pair(Ldir.dotproduct(facets[s].N),s));
-			std::sort(selector.begin(),selector.end(), [](const std::pair<float, u32>& _1, const std::pair<float, u32>& _2) { return _1.first < _2.first; });
+			float Best = -flt_max;
+			float Second = -flt_max;
+			float Third = -flt_max;
+			u32 BestIndex = 0;
+			u32 SecondIndex = 0;
+			for (u32 Face = 0; Face < std::size(lodV->facets); ++Face)
+			{
+				const float Dot = Ldir.dotproduct(facets[Face].N);
+				if (Dot >= Best)
+				{
+					Third = Second;
+					Second = Best;
+					SecondIndex = BestIndex;
+					Best = Dot;
+					BestIndex = Face;
+				}
+				else if (Dot >= Second)
+				{
+					Third = Second;
+					Second = Dot;
+					SecondIndex = Face;
+				}
+				else
+				{
+					Third = std::max(Third, Dot);
+				}
+			}
 
-			float dot_best = selector[selector.size()-1].first;
-			float dot_next = selector[selector.size()-2].first;
-			float dot_next_2 = selector[selector.size()-3].first;
-			u32 id_best = selector[selector.size()-1].second;
-			u32 id_next = selector[selector.size()-2].second;
-
-			// Now we have two "best" planes, calculate factor, and approx normal
-			float fA = dot_best, fB = dot_next, fC = dot_next_2;
-			float alpha = 0.5f + 0.5f*(1-(fB-fC)/(fA-fC));
-			int iF = iFloor(alpha*255.5f);
+			const float Alpha = Best > Third ? 0.5f + 0.5f * (1.0f - (Second - Third) / (Best - Third)) : 0.5f;
+			int iF = iFloor(Alpha * 255.5f);
 			u32 uF = u32(clampr(iF,0,255));
 
 			// Fill VB
-			FLOD::_face& FA = facets[id_best];
-			FLOD::_face& FB = facets[id_next];
+			FLOD::_face& FA = facets[BestIndex];
+			FLOD::_face& FB = facets[SecondIndex];
 			*V =
 			{
 				FLOD::_hw{
@@ -139,13 +158,13 @@ void R_dsgraph_structure::r_dsgraph_render_lods(bool _setup_zb, bool _clear)
 			V++;
 		}
 		lstLODgroups.push_back(cur_count);
-		RCache.Vertex.Unlock(iBatchSize*uiVertexPerImposter*4, firstV->geom->vb_stride);
+		RCache.Vertex.Unlock(VertexCount, Stride);
 
 		// *** Render
 		RCache.set_xform_world(Fidentity);
-		for ( u32 uiPass = 0; uiPass < SHADER_PASSES_MAX; ++uiPass)
+		for (u32 uiPass = 0; uiPass < PassCount; ++uiPass)
 		{
-			int current=0;
+			u32 current = BatchStart;
 			u32 vCurOffset = vOffset;
 			
 			for (int p_count : lstLODgroups)
@@ -156,8 +175,8 @@ void R_dsgraph_structure::r_dsgraph_render_lods(bool _setup_zb, bool _clear)
 					RCache.set_Element(mapLOD[current].val.pVisual->shader->E[shid], uiPass);
 					RCache.set_Geometry(firstV->geom);
 					RCache.Render(ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST,vCurOffset,0,4*p_count,0,2*p_count);
+					RCache.stat.r.s_flora_lods.add(4 * p_count);
 				}
-				RCache.stat.r.s_flora_lods.add(4*p_count);
 				current	+= p_count;
 				vCurOffset += 4*p_count;
 			}
@@ -165,6 +184,7 @@ void R_dsgraph_structure::r_dsgraph_render_lods(bool _setup_zb, bool _clear)
 		}
 
 		lstLODgroups.clear();
+		BatchStart += BatchSize;
 	}
 
 	mapLOD.clear();

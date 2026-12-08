@@ -71,8 +71,10 @@ void SBinocVisibleObj::Update()
 
 	Fbox		b		= m_object->Visual()->getVisData().box;
 
+	const Fmatrix* ScopeViewProjection = Level().IsParallel() ? nullptr : Device.ScopeView.GetViewProjection(Device.dwFrame);
+	const Fmatrix& ViewProjection = ScopeViewProjection != nullptr ? *ScopeViewProjection : Device.mFullTransform;
 	Fmatrix				xform;
-	xform.mul			(Device.mFullTransform,m_object->XFORM());
+	xform.mul			(ViewProjection,m_object->XFORM());
 	Fvector2	mn		={flt_max,flt_max},mx={flt_min,flt_min};
 
 	for (u32 k=0; k<8; ++k){

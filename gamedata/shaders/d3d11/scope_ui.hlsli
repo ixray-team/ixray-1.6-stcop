@@ -2,13 +2,21 @@
 #define SCOPE_UI_HLSLI
 
 Texture2D s_scope_ui;
+Texture2D s_scope_lens_mask;
 
-float3 ApplyScopeUI(float3 Color, float2 ScreenPosition)
+static const float ScopeUICoverageSharpness = 8.0f;
+
+float4 SampleScopeUI(float2 Pixel)
 {
-	// The item UI target has display resolution; the scope world can be scaled.
-	float4 UI = s_scope_ui.SampleLevel(smp_rtlinear, ScreenPosition * scaled_screen_res.zw, 0);
+	float4 UI = s_scope_ui.Load(int3(Pixel, 0));
 	UI.xyz /= max(UI.w, EPS_S);
-	return lerp(Color, UI.xyz, saturate(UI.w));
+	return UI;
+}
+
+float4 SampleScopeLensMask(float2 TexCoord)
+{
+	float2 JitteredTexCoord = TexCoord + m_taa_jitter.xy * float2(0.5f, -0.5f);
+	return s_scope_lens_mask.SampleLevel(smp_rtlinear, JitteredTexCoord, 0);
 }
 
 #endif

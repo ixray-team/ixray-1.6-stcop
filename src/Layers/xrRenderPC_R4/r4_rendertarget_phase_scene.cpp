@@ -37,7 +37,7 @@ void CRenderTarget::phase_scene_prepare()
 	LensDofFactor = 0.0f;
 	GRHI->ClearDepthStencil(RDepth, ERHI_CLEAR_TARGET::DEPTH | ERHI_CLEAR_TARGET::STENCIL, 1.0f, 0L);
 
-	//	Igor: for volumetric lights
+	AccumulatorReady = false;
 	m_bHasActiveVolumetric = false;
 }
 

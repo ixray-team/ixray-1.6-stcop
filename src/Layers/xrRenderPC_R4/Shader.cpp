@@ -127,6 +127,7 @@ ShaderElement::ShaderElement()
 	flags.bEmissive		= false;
 	flags.bScopeMask	= false;
 	flags.ScopePostprocess = true;
+	flags.WritesLensMask = false;
 	flags.bDistort		= false;
 	flags.bWmark		= false;
 	flags.bLandscape	= false;
@@ -138,7 +139,7 @@ bool ShaderElement::equal	(ShaderElement& S)
 	if (flags.bStrictB2F	!= S.flags.bStrictB2F)	return false;
 	if (flags.bEmissive		!= S.flags.bEmissive)	return false;
 	if (flags.bScopeMask	!= S.flags.bScopeMask)	return false;
-	if (flags.ScopePostprocess != S.flags.ScopePostprocess)
+	if (flags.ScopePostprocess != S.flags.ScopePostprocess || flags.WritesLensMask != S.flags.WritesLensMask)
 	{
 		return false;
 	}

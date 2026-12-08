@@ -2,6 +2,7 @@
 
 #include "../xrCore/Collision/cl_intersect.h"
 #include "../xrEngine/CameraBase.h"
+#include "../xrEngine/CustomHUD.h"
 #include "../xrPhysics/IElevatorState.h"
 #include "../xrPhysics/ActorCameraCollision.h"
 
@@ -547,7 +548,22 @@ void CActor::cam_Update(float dt, float fFOV)
 	if (UseLensFov)
 	{
 		const float ReloadOut = CCameraRig::Enabled() ? std::clamp(Weapon->AimReloadLensOut, 0.0f, 1.0f) : 0.0f;
-		TargetFov = Weapon->IsZoomed() ? _lerp(Weapon->GetLensFOV(), g_fov, ReloadOut) : g_fov;
+		const bool UsePiP = cam_active == eacFirstEye && Level().CurrentEntity() == this && Weapon->UseScopePictureInPicture() &&
+			!Level().Cameras().GetCamEffector(cefDemo) && Weapon->HudItemData() != nullptr &&
+			psHUD_Flags.is(HUD_WEAPON | HUD_WEAPON_RT | HUD_WEAPON_RT2 | HUD_DRAW_RT2);
+		if (UsePiP)
+		{
+			TargetFov = g_fov;
+			const float Visibility = Weapon->GetAimFactor() * (1.0f - Weapon->GetAltAimFactor()) * (1.0f - ReloadOut);
+			if (Visibility > EPS_S)
+			{
+				Device.ScopeView.RequestView(Weapon->GetLensFOV(), Visibility, Device.dwFrame);
+			}
+		}
+		else
+		{
+			TargetFov = Weapon->IsZoomed() ? _lerp(Weapon->GetLensFOV(), g_fov, ReloadOut) : g_fov;
+		}
 	}
 
 	if (Level().CurrentEntity() == this)

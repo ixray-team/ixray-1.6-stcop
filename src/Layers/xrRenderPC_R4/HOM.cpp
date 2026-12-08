@@ -16,7 +16,7 @@ void CHOM::MT_RENDER()
 	PROF_EVENT("Render HOM");
 
 	bool b_main_menu_is_active = (g_pGamePersistent->m_pMainMenu && g_pGamePersistent->m_pMainMenu->IsActive());
-	if (MT_frame_rendered != Device.dwFrame && !b_main_menu_is_active)
+	if (MT_frame_rendered.load(std::memory_order_acquire) != Device.dwFrame && !b_main_menu_is_active)
 	{
 		CFrustum ViewBase;
 		ViewBase.CreateFromMatrix(Device.mFullTransform, FRUSTUM_P_LRTB + FRUSTUM_P_FAR);
@@ -201,8 +201,8 @@ void CHOM::Render_DB			(CFrustum& base)
 		0.0f,				0.0f,				1.0f,		0.0f,
 		1.f/2.f + 0 + 0,	1.f/2.f + 0 + 0,	0.0f,		1.0f
 	};
-	m_xform.mul					(m_viewport,	Device.mFullTransform);
-	m_xform_01.mul				(m_viewport_01,	Device.mFullTransform);
+	m_xform.mul					(m_viewport,	RenderTransform);
+	m_xform_01.mul				(m_viewport_01,	RenderTransform);
 
 	// Query DB
 	xrc.frustum_options			(0);
@@ -216,7 +216,7 @@ void CHOM::Render_DB			(CFrustum& base)
 
 	// Build frustum with near plane only
 	CFrustum					clip;
-	clip.CreateFromMatrix		(Device.mFullTransform,FRUSTUM_P_NEAR);
+	clip.CreateFromMatrix		(RenderTransform,FRUSTUM_P_NEAR);
 	sPoly						src,dst;
 	u32		_frame				= Device.dwFrame	;
 #ifdef DEBUG
@@ -276,11 +276,19 @@ void CHOM::Render(CFrustum& base)
 	}
 
 	Device.Statistic->RenderCALC_HOM.Begin();
+	const u32 Frame = Device.dwFrame;
+	RenderTransform = Device.mFullTransform;
 	Raster.clear();
 	Render_DB(base);
 	Raster.propagade();
-	MT_frame_rendered = Device.dwFrame;
+	MT_frame_rendered.store(Frame, std::memory_order_release);
 	Device.Statistic->RenderCALC_HOM.End();
+}
+
+bool CHOM::IsReadyForMainView() const
+{
+	return MT_frame_rendered.load(std::memory_order_acquire) == Device.dwFrame && bEnabled &&
+		std::memcmp(RenderTransform.m, Device.mFullTransform.m, sizeof(RenderTransform.m)) == 0;
 }
 
 void CHOM::Disable()

@@ -34,6 +34,7 @@ void dxRenderDeviceRender::GetRenderScale(float& RenderScale)
 		case 2:
 		{
 			g_DLSSWrapper.GetRenderScale(RenderScale);
+			break;
 		}
 		case 3:
 		{

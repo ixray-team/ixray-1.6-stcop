@@ -3,9 +3,19 @@
 #include "FBasicVisual.h"
 #include "SkeletonCustom.h"
 
+bool CRender::UsesLightOcclusion(const light* L) const
+{
+	return GetViewPolicy().UsesOcclusionCulling && L->flags.bOccq && !L->flags.bHudMode;
+}
+
 void	CRender::render_lights	(light_Package& LP)
 {
 	Target->BeginSpotShadowCacheFrame();
+
+	if (!GetViewPolicy().DrawsShadowedLights)
+	{
+		LP.v_shadowed.clear();
+	}
 	//////////////////////////////////////////////////////////////////////////
 	// Refactor order based on ability to pack shadow-maps
 	// 1. calculate area + sort in descending order
@@ -134,7 +144,7 @@ void	CRender::render_lights	(light_Package& LP)
 				else
 				{
 					Target->CountLegacySpotShadow();
-					if (L->flags.bOccq && !L->flags.bHudMode)
+					if (UsesLightOcclusion(L))
 					{
 						Lights_LastFrame.push_back(L);
 					}
@@ -164,7 +174,7 @@ void	CRender::render_lights	(light_Package& LP)
 						r_dsgraph_render_subspace(L->SpatialComponent->sector, L->X.S.combine, L->position, true, false, L->ignore_object);
 					}
 
-					if (L->flags.bOccq && !L->flags.bHudMode)
+					if (UsesLightOcclusion(L))
 					{
 						L->svis.begin();
 					}
@@ -211,7 +221,7 @@ void	CRender::render_lights	(light_Package& LP)
 						stats.s_finalclip++;
 					}
 
-					if (L->flags.bOccq && !L->flags.bHudMode)
+					if (UsesLightOcclusion(L))
 					{
 						L->svis.end();
 					}
@@ -229,7 +239,7 @@ void	CRender::render_lights	(light_Package& LP)
 						light* L_ = LP.v_point.back();
 						LP.v_point.pop_back();
 
-						if (L_->flags.bOccq && !L_->flags.bHudMode)
+						if (UsesLightOcclusion(L_))
 						{
 							L_->vis_update();
 							if (L_->vis.visible)
@@ -251,7 +261,7 @@ void	CRender::render_lights	(light_Package& LP)
 					{
 						light* L_ = LP.v_spot.back();
 						LP.v_spot.pop_back();
-						if (L_->flags.bOccq && !L_->flags.bHudMode)
+						if (UsesLightOcclusion(L_))
 						{
 							L_->vis_update();
 							if (L_->vis.visible)
@@ -290,7 +300,7 @@ void	CRender::render_lights	(light_Package& LP)
 			xr_vector<light*>& Lvec = LP.v_point;
 			for (u32 pid = 0; pid < Lvec.size(); pid++)
 			{
-				if (Lvec[pid]->flags.bOccq && !Lvec[pid]->flags.bHudMode)
+				if (UsesLightOcclusion(Lvec[pid]))
 				{
 					Lvec[pid]->vis_update();
 					if (Lvec[pid]->vis.visible)
@@ -311,7 +321,7 @@ void	CRender::render_lights	(light_Package& LP)
 			xr_vector<light*>& Lvec = LP.v_spot;
 			for (u32 pid = 0; pid < Lvec.size(); pid++)
 			{
-				if (Lvec[pid]->flags.bOccq && !Lvec[pid]->flags.bHudMode)
+				if (UsesLightOcclusion(Lvec[pid]))
 				{
 					Lvec[pid]->vis_update();
 					if (Lvec[pid]->vis.visible)

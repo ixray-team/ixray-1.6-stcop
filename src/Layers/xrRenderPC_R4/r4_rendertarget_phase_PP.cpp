@@ -109,8 +109,8 @@ struct TL_2c3uv		{
 void CRenderTarget::phase_pp(const SPPInfo* ScopeInfo)
 {
 	// combination/postprocess
-	u32 _w = (u32)RCache.get_target_width();
-	u32 _h = (u32)RCache.get_target_height();
+	u32 _w = ScopeInfo ? rt_Accumulator->dwWidth : (u32)RCache.get_target_width();
+	u32 _h = ScopeInfo ? rt_Accumulator->dwHeight : (u32)RCache.get_target_height();
 	u_setrt(_w, _h, ScopeInfo ? rt_Accumulator->pRT : rt_BackbufferLUT->pRT, nullptr, nullptr, nullptr);
 	const float Gray = ScopeInfo ? ScopeInfo->gray : param_gray;
 	const float Noise = ScopeInfo ? ScopeInfo->noise.intensity : param_noise;

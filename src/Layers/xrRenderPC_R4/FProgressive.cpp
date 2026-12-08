@@ -87,7 +87,10 @@ void FProgressive::Render	(float LOD)
 		if (LOD>=0.f){
 			clamp			(LOD,0.f,1.f);
 			lod_id			= iFloor((1.f-LOD)*float(nSWI.count-1)+0.5f);
-			last_lod		= lod_id;
+			if (!RImplementation.IsScopeViewPass())
+			{
+				last_lod = lod_id;
+			}
 		}
 		VERIFY				(lod_id>=0 && lod_id<int(nSWI.count));
 		FSlideWindow& SW	= nSWI.sw[lod_id];

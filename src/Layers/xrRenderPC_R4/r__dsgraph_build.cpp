@@ -190,7 +190,7 @@ ICF bool FullDetailRejectStatic(dxRender_Visual* pVisual)
 ICF float GetDistFromCamera(const Fvector& from_position)
 {
 	float distance = Device.vCameraPosition.distance_to(from_position);
-	float fov_K = BASE_FOV / Device.fFOV;
+	float fov_K = BASE_FOV / RImplementation.GetViewFOV();
 	float adjusted_distane = distance / fov_K;
 
 	return adjusted_distane;
@@ -295,10 +295,16 @@ ICF bool IsValuableToRender(dxRender_Visual* pVisual, bool isStatic, bool sm, Fm
 	return CheckLevelLabmda(dynamic_sizes, dynamic_dists, std::size(dynamic_sizes), opt_level, sphere_volume, adjusted_distance);
 }
 
-ICF R_dsgraph::_NormalItem MakeNormalItem(float ssa, dxRender_Visual* pVisual)
+ICF R_dsgraph::_NormalItem MakeNormalItem(CRender& Renderer, float ssa, dxRender_Visual* pVisual)
 {
-	if (pVisual == RImplementation.RuntimeTerrainVisual)
-		++RImplementation.RuntimeTerrainDrawCalls;
+	if (pVisual == Renderer.RuntimeTerrainVisual)
+	{
+		++Renderer.RuntimeTerrainDrawCalls;
+	}
+	if (pVisual->Type == MT_TREE_PM && ps_r4_scope_tree_lod < 1.0f && Renderer.IsScopeViewPass() && Renderer.phase == CRender::PHASE_NORMAL)
+	{
+		ssa *= ps_r4_scope_tree_lod;
+	}
 	R_dsgraph::_NormalItem I = { ssa, pVisual->vis.sphere.R, pVisual, nullptr, 0, 0, 0, 0 };
 
 	if (MT_NORMAL != pVisual->Type)
@@ -310,7 +316,7 @@ ICF R_dsgraph::_NormalItem MakeNormalItem(float ssa, dxRender_Visual* pVisual)
 #endif
 	IRender_Mesh* M = V;
 
-	if (V->m_fast && RImplementation.phase == CRender::PHASE_SMAP && V->fast_usable())
+	if (V->m_fast && Renderer.phase == CRender::PHASE_SMAP && V->fast_usable())
 		M = V->m_fast;
 
 	I.geom		= M->rm_geom._get();
@@ -386,6 +392,19 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(dxRender_Visual* pVisual, Fve
 	float SSA = CalcSSA(distSQ, Center, pVisual);
 	if (SSA <= r_ssaDISCARD && !Force) return;
 
+	if (RI.IsScopeViewPass() && RI.phase == CRender::PHASE_NORMAL && !Force && !pVisual->IsIgnoreOptimize &&
+		(pVisual->Type == MT_NORMAL || pVisual->Type == MT_PROGRESSIVE) && pVisual->vis.box.is_valid())
+	{
+		const CFrustum& Frustum = RI.GetScopeFrustum();
+		u32 Planes = Frustum.getMask();
+		Fbox Bounds;
+		Bounds.xform(pVisual->vis.box, *val_pTransform);
+		if (Frustum.testAABB(Bounds.data(), Planes) == fcvNone)
+		{
+			return;
+		}
+	}
+
 	bool bHUD = IsHudVisual(pVisual);
 
 	// Distortive geometry should be marked and R2 special-cases it
@@ -396,12 +415,12 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(dxRender_Visual* pVisual, Fve
 
 	ShaderElement* sh_d = pVisual->shader->E[4] ? &*pVisual->shader->E[4] : nullptr;
 
-	if (SpotShadowPass && (bHUD || RI.val_bUI))
+	if ((SpotShadowPass || !RI.GetViewPolicy().DrawsHud) && (bHUD || RI.val_bUI))
 	{
 		return;
 	}
 
-	if (!SpotShadowPass && !RI.val_bUI && RImplementation.o.distortion && sh_d && sh_d->flags.bDistort && pmask[sh_d->flags.iPriority / 2] && !psDeviceFlags.test(rsClearBB))
+	if (!SpotShadowPass && !RI.val_bUI && RI.o.distortion && sh_d && sh_d->flags.bDistort && pmask[sh_d->flags.iPriority / 2] && !psDeviceFlags.test(rsClearBB))
 	{
 		mapSorted_T& test = bHUD ? mapHUDDistort : mapDistort;
 		mapSorted_Node* N = test.insertInAnyWay(distSQ);
@@ -413,12 +432,12 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(dxRender_Visual* pVisual, Fve
 		N->val.se = sh_d;		// 4=L_special
 	}
 
-	if (!SpotShadowPass && sh_d && sh_d->flags.bScopeMask && pmask[0])
+	if (RI.GetViewPolicy().DrawsHud && !SpotShadowPass && sh_d && sh_d->flags.bScopeMask && pmask[0])
 	{
 		mapHUDScopeMask.insertInAnyWay(distSQ, { SSA, RI.val_pObject, pVisual, *RI.val_pTransform, sh_d });
 	}
 
-	ShaderElement* sh = RImplementation.rimp_select_sh_dynamic(pVisual, distSQ, bHUD);
+	ShaderElement* sh = RI.rimp_select_sh_dynamic(pVisual, distSQ, bHUD);
 
 	if (!sh || RI.val_bInvisible)
 	{
@@ -587,13 +606,13 @@ void R_dsgraph_structure::r_dsgraph_insert_static(dxRender_Visual* pVisual)
 	if (!pVisual->shader._get()) return;
 	ShaderElement* sh_d = pVisual->shader->E[4] ? &*pVisual->shader->E[4] : nullptr;
 
-	if (!SpotShadowPass && !SpotShadowBuild && RImplementation.o.distortion && sh_d && sh_d->flags.bDistort && pmask[sh_d->flags.iPriority/2] && !psDeviceFlags.test(rsClearBB))
+	if (!SpotShadowPass && !SpotShadowBuild && RI.o.distortion && sh_d && sh_d->flags.bDistort && pmask[sh_d->flags.iPriority/2] && !psDeviceFlags.test(rsClearBB))
 	{
 		mapDistort.insertInAnyWay(distSQ, { SSA, nullptr, pVisual, Fidentity, sh_d });
 	}
 
 	// Select shader
-	ShaderElement* sh = RImplementation.rimp_select_sh_static(pVisual, distSQ);
+	ShaderElement* sh = RI.rimp_select_sh_static(pVisual, distSQ);
 	if (!sh)
 	{
 		return;
@@ -681,7 +700,7 @@ void R_dsgraph_structure::r_dsgraph_insert_static(dxRender_Visual* pVisual)
 		mapNormalStates::TNode*		Nstate	= Ncs->val.insert	(pass.state->state);
 		mapNormalTextures::TNode*	Ntex	= Nstate->val.insert(pass.T._get());
 
-		Ntex->val.push_back(MakeNormalItem(SSA, pVisual));
+		Ntex->val.push_back(MakeNormalItem(RI, SSA, pVisual));
 	}
 }
 
@@ -763,23 +782,72 @@ void R_dsgraph_structure::add_leafs_Dynamic(dxRender_Visual *pVisual, bool Ignor
 }
 
 void add_leafs_Static(xr_vector<dxRender_Visual*>& children);
-ICF void r_dsgraph_insert_static_lod(dxRender_Visual* pVisual)
+namespace
+{
+	bool AlreadyVisitedInScope(const dxRender_Visual& Visual, const CRender& Renderer, CStaticTraversalStats::SectorCounters* Stats)
+	{
+		if (Visual.vis.marker != Renderer.marker || Visual.Type == MT_LOD || Visual.Type == MT_MESH_LODS || !Renderer.IsScopeViewPass())
+		{
+			return false;
+		}
+		if (Stats)
+		{
+			++Stats->InsertDuplicates;
+		}
+		return true;
+	}
+
+	void AddLodChildren(xr_vector<dxRender_Visual*>& Children, u32 Planes)
+	{
+		if (Planes == 0)
+		{
+			add_leafs_Static(Children);
+			return;
+		}
+
+		CRender& Renderer = RImplementation;
+		for (dxRender_Visual* Child : Children)
+		{
+			Renderer.add_Static(Child, Planes);
+		}
+	}
+}
+
+ICF void r_dsgraph_insert_static_lod(dxRender_Visual* pVisual, u32 Planes = 0)
 {
 	CRender& RI = RImplementation;
 	FLOD* pV = (FLOD*)pVisual;
 	float D; float ssa = CalcSSA(D, pV->vis.sphere.P, pV);
 	ssa *= pV->lod_factor;
+	const bool Scope = RI.IsScopeViewPass() && RI.phase == CRender::PHASE_NORMAL;
+	if (Scope && ps_r4_scope_tree_lod < 1.0f && ssa >= r_ssaDISCARD && !pV->children.empty() &&
+		std::ranges::all_of(pV->children, [](const dxRender_Visual* Child)
+		{
+			return Child->Type == MT_TREE_PM || Child->Type == MT_TREE_ST;
+		}))
+	{
+		ssa = std::max(r_ssaDISCARD, ssa * ps_r4_scope_tree_lod);
+	}
 	if (ssa < r_ssaLOD_A && !RI.SpotShadowPass)
 	{
-		if (ssa < r_ssaDISCARD)	return;
-		mapLOD_Node* N = RI.mapLOD.insertInAnyWay(D);
-		N->val.ssa = ssa;
-		N->val.pVisual = pVisual;
+		if (ssa < r_ssaDISCARD)
+		{
+			return;
+		}
+		if (RI.phase == CRender::PHASE_NORMAL && RI.pmask[0] && (!Scope || pV->vis.marker != RI.marker))
+		{
+			mapLOD_Node* N = RI.mapLOD.insertInAnyWay(D);
+			N->val.ssa = ssa;
+			N->val.pVisual = pVisual;
+			if (Scope)
+			{
+				pV->vis.marker = RI.marker;
+			}
+		}
 	}
 	if (ssa > r_ssaLOD_B || RI.phase == CRender::PHASE_SMAP)
 	{
-		// Add all children, doesn't perform any tests
-		add_leafs_Static(pV->children);
+		AddLodChildren(pV->children, Planes);
 	}
 }
 
@@ -868,6 +936,10 @@ void add_leafs_Static(xr_vector<dxRender_Visual*>& children)
 		{
 			++Stats->Visited;
 		}
+		if (AlreadyVisitedInScope(*pVisual, RI, Stats))
+		{
+			continue;
+		}
 		if (FullDetailRejectStatic(pVisual))
 		{
 			if (Stats)
@@ -877,8 +949,7 @@ void add_leafs_Static(xr_vector<dxRender_Visual*>& children)
 			continue;
 		}
 
-		if (RI.phase == CRender::PHASE_NORMAL)
-		if (!RI.HOM.visible(vis))
+		if (RI.phase == CRender::PHASE_NORMAL && !RI.IsStaticVisible(vis))
 		{
 			if (Stats)
 			{
@@ -905,8 +976,6 @@ void add_leafs_Static(xr_vector<dxRender_Visual*>& children)
 			continue;
 		}
 
-		float D = distance_to_aabb(Device.vCameraPosition,pVisual->vis.box);
-
 		// Visual is 100% visible - simply add it
 		switch (pVisual->Type)
 		{
@@ -917,6 +986,10 @@ void add_leafs_Static(xr_vector<dxRender_Visual*>& children)
 					++Stats->FullHierarchies;
 				}
 				// Add all children, doesn't perform any tests
+				if (RI.IsScopeViewPass())
+				{
+					vis.marker = RI.marker;
+				}
 				add_leafs_Static(static_cast<FHierrarhyVisual*>(pVisual)->children);
 			}continue;
 			case MT_LOD:
@@ -925,7 +998,8 @@ void add_leafs_Static(xr_vector<dxRender_Visual*>& children)
 			}continue;
 			case MT_MESH_LODS:
 			{
-				FMUMeshLOD* SelectedLOD = SelectLOD(D, static_cast<FMUMeshLODs*>(pVisual)->children);
+				const float Distance = distance_to_aabb(Device.vCameraPosition, vis.box);
+				FMUMeshLOD* SelectedLOD = SelectLOD(Distance, static_cast<FMUMeshLODs*>(pVisual)->children);
 				if(SelectedLOD)
 				{
 					add_leafs_Static(SelectedLOD->children);
@@ -974,12 +1048,9 @@ void R_dsgraph_structure::add_Static(dxRender_Visual *pVisual, u32 planes)
 	{
 		++Stats->Visited;
 	}
-	if (!pVisual->IsIgnoreOptimize && !IsValuableToRender(pVisual, true, phase == CRender::PHASE_SMAP, *val_pTransform))
+	CRender& Renderer = static_cast<CRender&>(*this);
+	if (AlreadyVisitedInScope(*pVisual, Renderer, Stats))
 	{
-		if (Stats)
-		{
-			++Stats->RejectValuable;
-		}
 		return;
 	}
 
@@ -1004,6 +1075,15 @@ void R_dsgraph_structure::add_Static(dxRender_Visual *pVisual, u32 planes)
 		return;
 	}
 
+	if (!pVisual->IsIgnoreOptimize && !IsValuableToRender(pVisual, true, phase == CRender::PHASE_SMAP, *val_pTransform))
+	{
+		if (Stats)
+		{
+			++Stats->RejectValuable;
+		}
+		return;
+	}
+
 	if (FullDetailRejectStatic(pVisual))
 	{
 		if (Stats)
@@ -1012,8 +1092,7 @@ void R_dsgraph_structure::add_Static(dxRender_Visual *pVisual, u32 planes)
 		}
 		return;
 	}
-	if(phase==CRender::PHASE_NORMAL)
-	if (!RImplementation.HOM.visible(vis))
+	if (phase == CRender::PHASE_NORMAL && !Renderer.IsStaticVisible(vis))
 	{
 		if (Stats)
 		{
@@ -1030,8 +1109,6 @@ void R_dsgraph_structure::add_Static(dxRender_Visual *pVisual, u32 planes)
 		}
 		return;
 	}
-
-	float D = distance_to_aabb(Device.vCameraPosition,pVisual->vis.box);
 
 	PROF_EVENT("add_Static switch")
 	// If we get here visual is visible or partially visible
@@ -1056,19 +1133,24 @@ void R_dsgraph_structure::add_Static(dxRender_Visual *pVisual, u32 planes)
 			{
 				++Stats->FullHierarchies;
 			}
+			if (Renderer.IsScopeViewPass())
+			{
+				vis.marker = marker;
+			}
 			add_leafs_Static(pV->children);
 		}
 		}return;
 		case MT_LOD:
 		{
-			r_dsgraph_insert_static_lod(pVisual);
+			r_dsgraph_insert_static_lod(pVisual, VIS == fcvPartial && Renderer.IsScopeViewPass() ? planes : 0);
 		}return;
 		case MT_MESH_LODS:
 		{
-			auto Casted = SelectLOD(D, static_cast<FMUMeshLODs*>(pVisual)->children);
+			const float Distance = distance_to_aabb(Device.vCameraPosition, vis.box);
+			auto Casted = SelectLOD(Distance, static_cast<FMUMeshLODs*>(pVisual)->children);
 			if (Casted)
 			{
-				add_leafs_Static(Casted->children);
+				AddLodChildren(Casted->children, VIS == fcvPartial && Renderer.IsScopeViewPass() ? planes : 0);
 			}
 			return;
 		}

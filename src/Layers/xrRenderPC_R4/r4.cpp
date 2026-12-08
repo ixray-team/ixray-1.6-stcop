@@ -184,6 +184,12 @@ static class cl_invP : public RHIShaderConstant::Setup
 
 	virtual void setup(RHIShaderConstant* C) override
 	{
+		if (RImplementation.IsScopeViewPass())
+		{
+			RCache.set_c(C, RImplementation.GetScopeView().GetCamera().GetInverseProject());
+			return;
+		}
+
 		if (Device.dwFrame != marker)
 		{
 			result.invert44(Device.mProject_saved);
@@ -546,6 +552,7 @@ void CRender::create()
 		{
 			FluidManager.Initialize(70, 70, 70);
 			FluidManager.SetScreenSize((u32)RCache.get_width(), (u32)RCache.get_height());
+			Device.ScopeView.SetSupported(EngineExternal().SupportsScopePiP());
 		}
 		Device.ModelDefferClear = xr_make_delegate(Models, &CModelPool::DeleteQueuedDeffer);
 	}
@@ -553,6 +560,11 @@ void CRender::create()
 
 void CRender::destroy() 
 {
+	if (!IsSecondaryScene)
+	{
+		Device.ScopeView.SetSupported(false);
+	}
+	ScopeView.Reset();
 	ResetSunShadowCache();
 	DestroyRuntimeTerrainScene();
 	if (!IsSecondaryScene)
@@ -591,6 +603,7 @@ void CRender::destroy()
 }
 
 void CRender::reset_begin() {
+	ScopeView.Reset();
 	ResetSunShadowCache();
 	// Its compute pass reads the scene depth target, which is recreated
 	if (Device.IsEditorMode())

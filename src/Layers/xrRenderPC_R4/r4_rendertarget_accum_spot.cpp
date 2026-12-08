@@ -45,7 +45,7 @@ void CRenderTarget::accum_spot(light* L)
 		// setup xform
 		RCache.set_xform_world(L->m_xform);
 		RCache.set_xform_view(Device.mView);
-		RCache.set_xform_project(Device.mProject);
+		RCache.set_xform_project(RImplementation.GetViewProject());
 		bIntersect = enable_scissor(L);
 		enable_dbt_bounds(L);
 
@@ -134,7 +134,7 @@ void CRenderTarget::accum_spot(light* L)
 		// Select shader
 		u32 _id = 0;
 
-		if(L->flags.bShadow) 
+		if (L->flags.bShadow && RImplementation.GetViewPolicy().DrawsShadowedLights)
 		{
 			bool bFullSize = (L->X.S.size == RImplementation.o.smapsize);
 			if (L->X.S.transluent)	_id = SE_L_TRANSLUENT;
@@ -175,6 +175,7 @@ void CRenderTarget::accum_spot(light* L)
 	}
 
 	RCache.set_Scissor(0);
+	ScopePasses.ApplyScissor();
 	increment_light_marker();
 
 	u_DBT_disable();
@@ -210,7 +211,7 @@ void CRenderTarget::accum_volumetric(light* L)
 		// setup xform
 		RCache.set_xform_world(L->m_xform);
 		RCache.set_xform_view(Device.mView);
-		RCache.set_xform_project(Device.mProject);
+		RCache.set_xform_project(RImplementation.GetViewProject());
 		bIntersect = enable_scissor(L);
 	}
 
@@ -349,6 +350,7 @@ void CRenderTarget::accum_volumetric(light* L)
 	}
 
 	RCache.set_Scissor(0);
+	ScopePasses.ApplyScissor();
 }
 
 void CRenderTarget::accum_volumetric_lv(light* L)
@@ -370,7 +372,7 @@ void CRenderTarget::accum_volumetric_lv(light* L)
 	L->xform_calc();
 	RCache.set_xform_world(L->m_xform);
 	RCache.set_xform_view(Device.mView);
-	RCache.set_xform_project(Device.mProject);
+	RCache.set_xform_project(RImplementation.GetViewProject());
 
 	//Shadow xform (+texture adjustment matrix)
 	Fmatrix m_Shadow, m_Lmap;

@@ -210,11 +210,34 @@ light*			CLight_DB::Create	()
 
 void CLight_DB::add_light(light* L)
 {
-	if (Device.dwFrame == L->frame_render)
+	if (!RImplementation.IsScopeViewPass())
 	{
-		return;
+		if (Device.dwFrame == L->frame_render)
+		{
+			return;
+		}
+		L->frame_render = Device.dwFrame;
 	}
-	L->frame_render = Device.dwFrame;
+	else
+	{
+		if (L->flags.bHudMode)
+		{
+			return;
+		}
+
+		if (L->flags.type == IRender_Light::SPOT && L->flags.HasBeamParams && L->ignore_object &&
+			g_pGameLevel && L->ignore_object == g_pGameLevel->CurrentViewEntity())
+		{
+			L->xform_calc();
+			package.v_spot.push_back(L);
+			return;
+		}
+
+		if (L->flags.bShadow && !RImplementation.o.noshadows)
+		{
+			return;
+		}
+	}
 	if (LightingModeIsStaticRender())
 	{
 		CSector* S = (CSector*)L->SpatialComponent->sector;

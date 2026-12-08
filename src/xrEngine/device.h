@@ -8,6 +8,7 @@
 #include "CameraManager.h"
 #include "../xrCore/FTimer.h"
 #include "Stats.h"
+#include "ScopeViewState.h"
 #include <functional>
 #include <atomic>
 
@@ -83,6 +84,8 @@ public:
 
 	SPPInfo ScopePostprocess;
 	bool ScopePostprocessActive = false;
+
+	CScopeViewState ScopeView;
 
 	// Engine flow-control
 	u32										dwFrame;

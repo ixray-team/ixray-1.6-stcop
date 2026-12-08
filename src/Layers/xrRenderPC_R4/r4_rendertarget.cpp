@@ -65,6 +65,7 @@ void CRenderTarget::u_setrt(const ref_rt& _1, const ref_rt& _2, const ref_rt& _3
 	RCache.set_RT(_3 ? _3->pRT : NULL, 2);
 	RCache.set_RT(_4 ? _4->pRT : NULL, 3);
 	GRHI->SetDepthStencilView(zb);
+	ScopePasses.ApplyScissor();
 }
 
 void CRenderTarget::ResolveSurface(const ref_rt& dst, const ref_rt& src)
@@ -93,6 +94,7 @@ void CRenderTarget::u_setrt(const ref_rt& _1, const ref_rt& _2, const ref_rt& _3
 	RCache.set_RT(nullptr, 3);
 
 	GRHI->SetDepthStencilView(zb);
+	ScopePasses.ApplyScissor();
 }
 
 void CRenderTarget::u_setrt(const ref_rt& _1, const ref_rt& _2, IRHIDepthStencilView* zb)
@@ -116,6 +118,7 @@ void CRenderTarget::u_setrt(const ref_rt& _1, const ref_rt& _2, IRHIDepthStencil
 	RCache.set_RT(nullptr, 3);
 
 	GRHI->SetDepthStencilView(zb);
+	ScopePasses.ApplyScissor();
 }
 
 void CRenderTarget::u_setrt(u32 W, u32 H, IRHIRenderTargetView* _1, IRHIRenderTargetView* _2, IRHIRenderTargetView* _3, IRHIDepthStencilView* zb)
@@ -129,6 +132,7 @@ void CRenderTarget::u_setrt(u32 W, u32 H, IRHIRenderTargetView* _1, IRHIRenderTa
 	RCache.set_RT(nullptr, 3);
 
 	GRHI->SetDepthStencilView(zb);
+	ScopePasses.ApplyScissor();
 }
 
 void CRenderTarget::u_setrt(u32 W, u32 H, IRHIRenderTargetView* _1, IRHIRenderTargetView* _2, IRHIRenderTargetView* _3, IRHIRenderTargetView* _4, IRHIDepthStencilView* zb)
@@ -142,6 +146,7 @@ void CRenderTarget::u_setrt(u32 W, u32 H, IRHIRenderTargetView* _1, IRHIRenderTa
 	RCache.set_RT(_4, 3);
 
 	GRHI->SetDepthStencilView(zb);
+	ScopePasses.ApplyScissor();
 }
 
 void	CRenderTarget::u_stencil_optimize	(eStencilOptimizeMode eSOM)
@@ -452,6 +457,10 @@ CRenderTarget::CRenderTarget()
 		DisplayRT(rt_ssao_temp);
 		DisplayRT(rt_Velocity);
 		DisplayRT(rt_ui_pda);
+		const ref_rt& ScopeLensMask = ScopePasses.LensMask;
+		const ref_rt& ScopeView = ScopePasses.View;
+		DisplayRT(ScopeLensMask);
+		DisplayRT(ScopeView);
 		DisplayRT(rt_Bloom_A);
 		DisplayRT(rt_Bloom_A2);
 		DisplayRT(rt_LUM_A);
@@ -502,7 +511,6 @@ CRenderTarget::CRenderTarget()
 	param_color_map_influence = 0.0f;
 	param_color_map_interpolate = 1.0f;
 
-	dwAccumulatorClearMark = 0;
 	dxRenderDeviceRender::Instance().Resources->Evict();
 
 	// Editors always render the deferred path, so they need the full target set
@@ -672,6 +680,11 @@ CRenderTarget::CRenderTarget()
 		CreateEffectSQ<CBlender_taa>(s_taa);
 
 		rt_Generic_0_prev.create(r2_RT_generic0_prev, s_dwWidth, s_dwHeight, ERHI_FORMAT::R16G16B16A16_FLOAT);	
+	}
+
+	if (EngineExternal().SupportsScopePiP())
+	{
+		ScopePasses.CreateShaders();
 	}
 
 	// Gamma

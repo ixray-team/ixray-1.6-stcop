@@ -344,6 +344,9 @@ float4 HiZTraceSSR(float3 Point, float3 Reflect)
 	return float4(HitPoint, Hit ? 1.0f : 0.0f);
 }
 
+Texture2D s_scope_view;
+uniform float4 ScopeViewHistoryRect;
+
 float4 ScreenSpaceLocalReflections(float3 Point, float3 Reflect)
 {
 #if 1 //ndef USE_OFFSCREEN_REFLECTIONS
@@ -399,7 +402,23 @@ float4 ScreenSpaceLocalReflections(float3 Point, float3 Reflect)
     Fade *= 1.f - Fog * Fog;
 #endif
 
-    float3 Color = s_image.SampleLevel(smp_rtlinear, ReflUV, 0).xyz;
+    float3 Color;
+	
+	if (ScopeViewHistoryRect.z > 0.0f)
+	{
+		float2 Edge = min(ReflUV - ScopeViewHistoryRect.xy, ScopeViewHistoryRect.zw - ReflUV);
+		Fade *= saturate(min(Edge.x, Edge.y) * 20.0f);
+		if (Fade <= 0.0f)
+		{
+			return 0.0f;
+		}
+		Color = s_scope_view.SampleLevel(smp_rtlinear, ReflUV, 0).xyz;
+	}
+	else
+	{
+		Color = s_image.SampleLevel(smp_rtlinear, ReflUV, 0).xyz;
+	}
+	
 	Color = clamp(Color, 0.0f, 20.0f);
 	
     return float4(Color, Fade);

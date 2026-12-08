@@ -427,20 +427,20 @@ ICF void FlushStream(ref_geom hGeom, ref_shader shader, u32& w_offset, FVF::LIT*
 	}
 }
 
-void CWallmarksEngine::Render()
+void CWallmarksEngine::Render(bool UpdateLifetime)
 {
 //	if (marks.empty())			return;
 	// Projection and xform
-	float	_43					= Device.mProject._43;
-	Device.mProject._43			-= ps_r__WallmarkSHIFT; 
-	RCache.set_xform_world		(Fidentity);
-	RCache.set_xform_project	(Device.mProject);
+	Fmatrix Project = RImplementation.GetViewProject();
+	Project._43 -= ps_r__WallmarkSHIFT;
+	RCache.set_xform_world(Fidentity);
+	RCache.set_xform_project(Project);
 
-	Fmatrix	mSavedView			= Device.mView;
-	Fvector	mViewPos			;
-			mViewPos.mad		(Device.vCameraPosition, Device.vCameraDirection,ps_r__WallmarkSHIFT_V);
-	Device.mView.build_camera_dir	(mViewPos,Device.vCameraDirection,Device.vCameraTop);
-	RCache.set_xform_view		(Device.mView);
+	Fvector ViewPosition;
+	ViewPosition.mad(Device.vCameraPosition, Device.vCameraDirection, ps_r__WallmarkSHIFT_V);
+	Fmatrix View;
+	View.build_camera_dir(ViewPosition, Device.vCameraDirection, Device.vCameraTop);
+	RCache.set_xform_view(View);
 
 	Device.Statistic->RenderDUMP_WM.Begin	();
 	Device.Statistic->RenderDUMP_WMS_Count	= 0;
@@ -473,11 +473,14 @@ void CWallmarksEngine::Render()
 						}
 						static_wm_render	(W,w_verts);
 					}
-					W->ttl	-= 0.1f*Device.fTimeDelta;	// visible wallmarks fade much slower
-				} else {
+					if (UpdateLifetime)
+					{
+						W->ttl	-= 0.1f*Device.fTimeDelta;
+					}
+				} else if (UpdateLifetime) {
 					W->ttl	-= Device.fTimeDelta;
 				}
-				if (W->ttl<=EPS){	
+				if (UpdateLifetime && W->ttl<=EPS){	
 					static_wm_destroy	(W);
 					*w_it				= slot->static_items.back();
 					slot->static_items.pop_back();
@@ -518,7 +521,10 @@ void CWallmarksEngine::Render()
 					}
 				}
 			}
-			slot->skeleton_items.clear();
+			if (UpdateLifetime)
+			{
+				slot->skeleton_items.clear();
+			}
 		}
 		// Flush stream
 		FlushStream				(hGeom,slot->shader,w_offset,w_verts,w_start,true);
@@ -531,8 +537,6 @@ void CWallmarksEngine::Render()
 	Device.Statistic->RenderDUMP_WM.End		();
 
 	// Projection
-	Device.mView				= mSavedView;
-	Device.mProject._43			= _43;
-	RCache.set_xform_view		(Device.mView);
-	RCache.set_xform_project	(Device.mProject);
+	RCache.set_xform_view(Device.mView);
+	RCache.set_xform_project(RImplementation.GetViewProject());
 }

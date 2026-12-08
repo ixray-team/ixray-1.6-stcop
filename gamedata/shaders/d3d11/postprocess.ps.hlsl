@@ -1,5 +1,8 @@
 #include "common.hlsli"
 #include "scope_postprocess.hlsli"
+#ifdef SCOPE_POSTPROCESS
+#include "scope_sampling.hlsli"
+#endif
 
 Texture2D s_base0;
 Texture2D s_base1;
@@ -9,6 +12,10 @@ Texture2D s_noise;
 // Pixel
 float4 main(p_postpr I) : SV_Target
 {
+#ifdef SCOPE_POSTPROCESS
+	I.Tex0 = ScopeSampleUV(I.Tex0, ScopeViewSampling.x);
+	I.Tex1 = ScopeSampleUV(I.Tex1, ScopeViewSampling.x);
+#endif
     float3 t_0 = PreparePostprocessColor(s_base0.Sample(smp_rtlinear, I.Tex0.xy).xyz);
     float3 t_1 = PreparePostprocessColor(s_base1.Sample(smp_rtlinear, I.Tex1.xy).xyz);
     float3 image = (t_0 + t_1) * 0.5f;

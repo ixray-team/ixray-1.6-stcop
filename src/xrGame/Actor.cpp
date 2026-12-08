@@ -2484,6 +2484,14 @@ void CActor::UpdateCL()
 	if (IsFocused())
 	{
 		g_player_hud->update(trans);
+
+		if (!Level().IsParallel() && Level().CurrentEntity() == this && Device.ScopeView.IsViewRequested(Device.dwFrame))
+		{
+			if (attachable_hud_item* ScopeHudItem = item ? item->HudItemData() : nullptr)
+			{
+				Device.ScopeView.SetHudTransform(ScopeHudItem->m_item_transform, Device.dwFrame);
+			}
+		}
 	}
 
 	pPickup->SetPickupMode(false);

@@ -26,6 +26,8 @@ class CGlowManager;
 #include "../../xrEngine/Fmesh.h"
 #include "r4_editor_hiz.h"
 #include "RainPuddleWaterMap.h"
+#include "ScopeView.h"
+#include "ViewPolicy.h"
 
 class dxRender_Visual;
 class CLightR_Manager;
@@ -159,6 +161,20 @@ private:
 	u32 GetSunCascadePlacement(u32 Index) const;
 	void ResetSunShadowCache();
 	void BeginSunShadowFrame();
+	bool HasSunLighting() const;
+	void CaptureSunShadows();
+
+	bool SunShadowsShared = false;
+
+	friend class CScopeView;
+
+	CScopeView ScopeView;
+	CFrustum ScopeFrustum;
+	bool ScopeHOMReady = false;
+	std::atomic_bool ScopeStatsRequested = false;
+	bool CaptureScopeStats = false;
+
+	void RenderScene(bool FirstView);
 
 	// Loading / Unloading
 	void							LoadVisuals					(IReader	*fs);
@@ -183,6 +199,7 @@ private:
 	void							CollectMainRenderable		(ISpatial* spatial, bool deffered);
 	void							RenderMainDynamic			();
 	void							RenderSceneGraphWireframe	();
+	void RenderSceneLodsAndDetails(bool UpdateVisibility);
 	u32								WireframeMode = 0;
 	u16								WireframeObjectId = u16(-1);
 	void							set_wireframe_mode(u32 mode, u16 objectId) override
@@ -206,6 +223,28 @@ public:
 	void GetSunShadowConstants(u32 Index, Fmatrix& Transform, Fvector4& Capture, Fvector4& Warp) const;
 	void DumpSunShadowCache() const;
 	void							render_reflections			();
+
+	static void UpdateSsaThresholds(float FOV);
+
+	void RequestScopeStats() { ScopeStatsRequested = true; }
+	bool IsCapturingScopeStats() const { return CaptureScopeStats; }
+	const CFrustum& GetScopeFrustum() const { return ScopeFrustum; }
+	bool IsStaticVisible(vis_data& Vis)
+	{
+		if (IsScopeViewPass())
+		{
+			return !ScopeHOMReady || HOM.visible(Vis.box, CHOM::ScopeMargin);
+		}
+		return !GetViewPolicy().UsesOcclusionCulling || HOM.visible(Vis);
+	}
+	const CScopeView& GetScopeView() const { return ScopeView; }
+	bool IsScopeViewPass() const { return ScopeView.IsRendering(); }
+	const SViewPolicy& GetViewPolicy() const { return IsScopeViewPass() ? ViewPolicies::Lens : ViewPolicies::Main; }
+	float GetViewFOV() const { return IsScopeViewPass() ? ScopeView.GetCamera().GetFOV() : Device.fFOV; }
+	const Fmatrix& GetViewProject() const { return IsScopeViewPass() ? ScopeView.GetCamera().GetProject() : Device.mProject; }
+	const Fmatrix& GetViewProjection() const { return IsScopeViewPass() ? ScopeView.GetCamera().GetViewProjection() : Device.mFullTransform; }
+	const Fmatrix& GetViewCullTransform() const { return IsScopeViewPass() ? ScopeView.GetCamera().GetCullTransform() : Device.mFullTransform; }
+	bool UsesLightOcclusion(const light* L) const;
 
 	bool is_render_cubemap = false;
 
