@@ -205,6 +205,9 @@ struct SHudAimAlign
 	float RestLayerPower = 0.f;
 	float RestTravel = 0.f;
 	float RestTime = 0.f;
+	Fmatrix IdleLayer = Fidentity;
+	shared_str IdleLayerName;
+	float IdleLayerPower = 0.f;
 	shared_str RestMotion;
 	xr_hash_map<const void*, Fmatrix> RestLocals;
 	float Gate = 0.f;
@@ -218,10 +221,12 @@ struct SHudAimAlign
 	float PathFrom = 0.f;
 	float PathPhase = 0.f;
 	bool Valid = false;
+	bool UseTurnProgress = false;
 
 	SHudAimAlign() { Rotation.identity(); }
 
 	void UpdateRestLayer(const shared_str& Name, float Power);
+	void UpdateIdleLayer(const shared_str& Name, float Power);
 	float LayerProgress(const Fmatrix& Layer) const;
 	void UpdateTurn(bool Aiming, float Time, float Delta);
 	void BeginPath(float Weight);
