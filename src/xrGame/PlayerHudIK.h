@@ -3,6 +3,7 @@
 #include "../Include/xrRender/Kinematics.h"
 #include "../Include/xrRender/KinematicsAnimated.h"
 
+class CMotionDef;
 class CWeapon;
 class IKinematics;
 struct attachable_hud_item;
@@ -270,6 +271,12 @@ namespace PlayerHudIK
 		static float	DeltaDeviation	(const Fmatrix& Delta);
 		void			BeginLeftCancel	();
 	};
+
+	constexpr float FingerMarkBlend = 0.3f;
+
+	float GripMarkWeight(const CMotionDef* Def, const char* Mark, float Time, float Length, float Blend, bool& Leaving);
+	float AttachMarkWeight(const CMotionDef* Def, const char* Mark, float Time, float Length, float Blend, bool& PreStart);
+	bool FingerMarkWeight(const CMotionDef* Def, const char* Mark, float Time, float Blend, float& Grab, float& Release);
 
 	void TransformBone(IKinematics* Model, u16 Bone, const Fmatrix& Delta);
 	void SolveLimb(IKinematics* Model, const u16* Chain, const Fmatrix& Target, float Weight, const Fvector& PoleOffset = Fvector().set(0.f, 0.f, 0.f), float ForearmTwistShare = 0.f, float* ForearmTwistAngle = nullptr);

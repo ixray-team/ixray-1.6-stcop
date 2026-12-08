@@ -7,6 +7,7 @@
 #include "../HudItem.h"
 #include "../Inventory.h"
 #include "../player_hud.h"
+#include "../PlayerHudIK.h"
 #include "../../Include/xrRender/animation_blend.h"
 #include "../../xrEngine/SkeletonMotions.h"
 
@@ -617,60 +618,473 @@ bool HudMotionPlayerSeekMark(attachable_hud_item* item, IKinematicsAnimated* mod
 	return true;
 }
 
-static void HudMotionPlayerDrawMarks(attachable_hud_item* item, const ImVec2& pos, float width, float total_seconds)
+static ImU32 HudMotionPlayerAlpha(ImU32 Color, float Alpha)
 {
-	const CMotionDef* def = HudMotionPlayerArmsModel(item)->LL_GetMotionDef(imgui_hud_motion_player.ArmsMotion);
-	if (def == nullptr || def->marks.empty())
+	const u32 Source = (Color >> IM_COL32_A_SHIFT) & 0xFF;
+	const u32 Value = u32(std::clamp(float(Source) * Alpha * ImGui::GetStyle().Alpha, 0.f, 255.f));
+	return (Color & ~IM_COL32_A_MASK) | (Value << IM_COL32_A_SHIFT);
+}
+
+static float HudMotionPlayerTimelineInset()
+{
+	return ImGui::GetFrameHeight() * 0.5f;
+}
+
+struct SHudMotionTimeline
+{
+	float Value = 0.f;
+	float ValueMax = 0.f;
+	float Snap = 0.f;
+	float TotalKeys = 0.f;
+	float TotalSeconds = 0.f;
+	const char* Label = "";
+};
+
+static void HudMotionPlayerShadowText(ImDrawList* Draw, const ImVec2& Pos, ImU32 Color, const char* Text)
+{
+	Draw->AddText(ImVec2(Pos.x + 1.f, Pos.y + 1.f), HudMotionPlayerAlpha(IM_COL32(0, 0, 0, 255), 0.7f), Text);
+	Draw->AddText(Pos, Color, Text);
+}
+
+static bool HudMotionPlayerTimeline(const CMotionDef* Def, float AvailableWidth, SHudMotionTimeline& Timeline)
+{
+	const float Width = std::max(AvailableWidth, ImGui::GetFrameHeight() * 2.f);
+	const ImGuiStyle& Style = ImGui::GetStyle();
+	const ImGuiIO& Io = ImGui::GetIO();
+	const float Height = ImGui::GetFrameHeight() * 1.5f;
+	const ImVec2 Pos = ImGui::GetCursorScreenPos();
+	const ImVec2 End(Pos.x + Width, Pos.y + Height);
+	ImGui::InvisibleButton("##position", ImVec2(Width, Height));
+	const bool Hovered = ImGui::IsItemHovered();
+	const bool Active = ImGui::IsItemActive();
+
+	const float Inset = HudMotionPlayerTimelineInset();
+	const float Left = Pos.x + Inset;
+	const float Usable = std::max(Width - Inset * 2.f, 1.f);
+	const auto ToX = [Left, Usable](float Fraction)
+	{
+		return Left + Usable * std::clamp(Fraction, 0.f, 1.f);
+	};
+
+	bool Changed = false;
+	if (Active && Timeline.ValueMax > 0.f)
+	{
+		float Next = std::clamp((Io.MousePos.x - Left) / Usable, 0.f, 1.f) * Timeline.ValueMax;
+		if (Io.KeyCtrl && Timeline.Snap > 0.f)
+		{
+			Next = std::min(roundf(Next / Timeline.Snap) * Timeline.Snap, Timeline.ValueMax);
+		}
+
+		if (!fsimilar(Next, Timeline.Value, EPS_S))
+		{
+			Timeline.Value = Next;
+			Changed = true;
+		}
+	}
+
+	ImDrawList* Draw = ImGui::GetWindowDrawList();
+	const float Rounding = std::max(Style.FrameRounding, 3.f);
+	Draw->AddRectFilled(Pos, End, ImGui::GetColorU32(Active ? ImGuiCol_FrameBgActive : Hovered ? ImGuiCol_FrameBgHovered : ImGuiCol_FrameBg), Rounding);
+
+	const float Fraction = Timeline.ValueMax > 0.f ? Timeline.Value / Timeline.ValueMax : 0.f;
+	const float Head = ToX(Fraction);
+	const ImU32 Accent = ImGui::GetColorU32(ImGuiCol_SliderGrabActive);
+	Draw->AddRectFilledMultiColor(ImVec2(Left, Pos.y + 1.f), ImVec2(Head, End.y - 1.f),HudMotionPlayerAlpha(Accent, 0.05f), HudMotionPlayerAlpha(Accent, 0.35f), HudMotionPlayerAlpha(Accent, 0.35f), HudMotionPlayerAlpha(Accent, 0.05f));
+
+	if (Timeline.TotalKeys > 0.f)
+	{
+		const float Spacing = Usable / Timeline.TotalKeys;
+		int Step = 1;
+		while (Spacing * float(Step) < 5.f)
+		{
+			Step *= Step == 1 ? 5 : 2;
+		}
+
+		const int Major = Step * (Step == 1 ? 10 : 5);
+		const ImU32 Minor = ImGui::GetColorU32(ImGuiCol_TextDisabled, 0.35f);
+		const ImU32 MajorColor = ImGui::GetColorU32(ImGuiCol_TextDisabled, 0.8f);
+		for (int Key = 0; float(Key) <= Timeline.TotalKeys + EPS_L; Key += Step)
+		{
+			const float X = ToX(float(Key) / Timeline.TotalKeys);
+			const bool IsMajor = Key % Major == 0;
+			Draw->AddLine(ImVec2(X, Pos.y + 1.f), ImVec2(X, Pos.y + Height * (IsMajor ? 0.32f : 0.18f)), IsMajor ? MajorColor : Minor);
+		}
+	}
+
+	xr_string Tooltip;
+	if (Def != nullptr && !Def->marks.empty() && Timeline.TotalSeconds > 0.f)
+	{
+		const float Strip = Height * 0.3f;
+		const float RowHeight = Strip / float(Def->marks.size());
+		const float Radius = std::clamp(RowHeight * 0.5f, 2.f, ImGui::GetFontSize() * 0.18f);
+		for (size_t Row = 0; Row < Def->marks.size(); ++Row)
+		{
+			const motion_marks& Marks = Def->marks[Row];
+			const ImU32 Color = HudMotionPlayerMarkColor(Marks.name);
+			const float Y = End.y - Strip + RowHeight * (float(Row) + 0.5f) - 1.f;
+			for (const motion_marks::interval& Interval : Marks.intervals)
+			{
+				const float From = ToX(Interval.first / Timeline.TotalSeconds);
+				const float To = ToX(Interval.second / Timeline.TotalSeconds);
+				const bool Span = Interval.second > Interval.first + EPS_L;
+				if (Span)
+				{
+					Draw->AddRectFilled(ImVec2(From, Y - RowHeight * 0.3f), ImVec2(To, Y + RowHeight * 0.3f), HudMotionPlayerAlpha(Color, 0.45f), RowHeight * 0.3f);
+				}
+
+				Draw->AddCircleFilled(ImVec2(From, Y), Radius, Color);
+				if (Span && Interval.second < Timeline.TotalSeconds - EPS_L)
+				{
+					Draw->AddCircleFilled(ImVec2(To, Y), Radius, ImGui::GetColorU32(ImGuiCol_FrameBg));
+					Draw->AddCircle(ImVec2(To, Y), Radius, Color, 0, 1.5f);
+				}
+
+				if (Hovered && !Active && Io.MousePos.y >= End.y - Strip - Radius && Io.MousePos.x >= From - Radius * 2.f && Io.MousePos.x <= (Span ? To : From) + Radius * 2.f)
+				{
+					if (!Tooltip.empty())
+					{
+						Tooltip += "\n";
+					}
+
+					const shared_str Line = Span ? shared_str().printf("%s  %.3f - %.3f s", Marks.name.c_str(), Interval.first, Interval.second) : shared_str().printf("%s  %.3f s", Marks.name.c_str(), Interval.first);
+					Tooltip += Line.c_str();
+				}
+			}
+		}
+	}
+
+	if (Hovered && !Active)
+	{
+		const float Ghost = std::clamp(Io.MousePos.x, Left, Left + Usable);
+		Draw->AddLine(ImVec2(Ghost, Pos.y + 2.f), ImVec2(Ghost, End.y - 2.f), ImGui::GetColorU32(ImGuiCol_Text, 0.25f));
+	}
+
+	const ImU32 HeadColor = ImGui::GetColorU32(Active || Hovered ? ImGuiCol_SliderGrabActive : ImGuiCol_SliderGrab);
+	Draw->AddLine(ImVec2(Head, Pos.y + 1.f), ImVec2(Head, End.y - 1.f), HeadColor, 2.f);
+	const float Knob = Height * 0.16f;
+	Draw->AddTriangleFilled(ImVec2(Head - Knob, Pos.y), ImVec2(Head + Knob, Pos.y), ImVec2(Head, Pos.y + Knob * 1.3f), HeadColor);
+	Draw->AddRect(Pos, End, ImGui::GetColorU32(ImGuiCol_Border), Rounding);
+
+	const ImVec2 LabelSize = ImGui::CalcTextSize(Timeline.Label);
+	HudMotionPlayerShadowText(Draw, ImVec2(Pos.x + (Width - LabelSize.x) * 0.5f, Pos.y + (Height * 0.7f - LabelSize.y) * 0.5f + 1.f), ImGui::GetColorU32(ImGuiCol_Text), Timeline.Label);
+
+	if (!Tooltip.empty())
+	{
+		ImGui::SetTooltip("%s", Tooltip.c_str());
+	}
+	else
+	{
+		ImGui::SetItemTooltip("Drag to scrub, hold Ctrl to snap to whole keys");
+	}
+
+	return Changed;
+}
+
+enum class EHudMarkLayer : u8
+{
+	Grip,
+	Attach,
+	Fingers
+};
+
+struct SHudMarkLayer
+{
+	shared_str Mark;
+	const char* Title = "";
+	const char* Note = nullptr;
+	EHudMarkLayer Type = EHudMarkLayer::Grip;
+	float Blend = 0.f;
+};
+
+static float HudMotionPlayerLayerWeight(const SHudMarkLayer& Layer, const CMotionDef* Def, float Time, float Length)
+{
+	switch (Layer.Type)
+	{
+	case EHudMarkLayer::Grip:
+	{
+		bool Leaving = false;
+		const float Weight = PlayerHudIK::GripMarkWeight(Def, Layer.Mark.c_str(), Time, Length, Layer.Blend, Leaving);
+		return Leaving ? hud_snap_out(Weight) : hud_snap(Weight);
+	}
+	case EHudMarkLayer::Attach:
+	{
+		bool PreStart = false;
+		const float Weight = PlayerHudIK::AttachMarkWeight(Def, Layer.Mark.c_str(), Time, Length, Layer.Blend, PreStart);
+		return PreStart ? hud_snap_out(Weight) : hud_snap(Weight);
+	}
+	case EHudMarkLayer::Fingers:
+	{
+		float Grab = 0.f;
+		float Release = 0.f;
+		return PlayerHudIK::FingerMarkWeight(Def, Layer.Mark.c_str(), Time, Layer.Blend, Grab, Release) ? std::min(hud_snap(Grab), hud_snap_out(Release)) : 0.f;
+	}
+	}
+
+	return 0.f;
+}
+
+static bool HudMotionPlayerHasMark(const CMotionDef* Def, const shared_str& Mark)
+{
+	return std::any_of(Def->marks.begin(), Def->marks.end(), [&Mark](const motion_marks& Marks) { return Marks.name == Mark && !Marks.is_empty(); });
+}
+
+struct SHudMarkEdge
+{
+	const CMotionDef* Def = nullptr;
+	int Marks = -1;
+	int Interval = -1;
+	bool Start = true;
+};
+
+static SHudMarkEdge g_hud_mark_drag;
+
+static void HudMotionPlayerDrawLayers(attachable_hud_item* Item, CMotionDef* Def, float X, float AvailableWidth, float Seconds, float TotalSeconds, float Snap)
+{
+	const float Width = std::max(AvailableWidth, ImGui::GetFrameHeight() * 2.f);
+	if (Def == nullptr || Def->marks.empty() || TotalSeconds <= 0.f)
 	{
 		return;
 	}
 
-	const ImGuiStyle& style = ImGui::GetStyle();
-	const float height = ImGui::GetFrameHeight();
-	const float padding = 2.f;
-	const float usable = width - padding * 2.f - style.GrabMinSize;
-	const float start = pos.x + padding + style.GrabMinSize * 0.5f;
-	const float radius = ImGui::GetFontSize() * 0.18f;
-	const float y = pos.y + height - radius - 1.f;
-	const ImVec2 mouse = ImGui::GetIO().MousePos;
-	ImDrawList* draw = ImGui::GetWindowDrawList();
-
-	xr_string hovered;
-	const auto hover = [&](float x, const motion_marks& marks, const char* edge)
+	xr_vector<SHudMarkLayer> Layers;
+	if (HudMotionPlayerHasMark(Def, Item->IkMark))
 	{
-		if (std::abs(mouse.x - x) <= radius * 2.f && mouse.y >= pos.y && mouse.y <= pos.y + height)
+		SHudMarkLayer& Layer = Layers.emplace_back();
+		Layer.Mark = Item->IkMark;
+		Layer.Title = "Left hand";
+		const float AttachBlend = Item->Rig.left_hand_attach_blend;
+		if (g_player_hud->GripArmItem(Item) != nullptr)
 		{
-			if (!hovered.empty())
-			{
-				hovered += "\n";
-			}
-
-			hovered += marks.name.c_str();
-			hovered += edge;
+			Layer.Type = EHudMarkLayer::Grip;
+			Layer.Blend = AttachBlend > 0.f ? AttachBlend : Item->Rig.left_hand_ik_blend;
+			Layer.Note = Item->LeftHandFree ? "left hand is free in this motion" : nullptr;
 		}
-	};
-
-	for (const motion_marks& marks : def->marks)
-	{
-		const ImU32 color = HudMotionPlayerMarkColor(marks.name);
-		for (const motion_marks::interval& interval : marks.intervals)
+		else
 		{
-			const float x = start + usable * std::clamp(interval.first / total_seconds, 0.f, 1.f);
-			draw->AddCircleFilled(ImVec2(x, y), radius, color);
-			hover(x, marks, " (start)");
-
-			if (interval.second > interval.first + EPS_L && interval.second < total_seconds - EPS_L)
-			{
-				const float end = start + usable * std::clamp(interval.second / total_seconds, 0.f, 1.f);
-				draw->AddCircle(ImVec2(end, y), radius, color, 0, 1.5f);
-				hover(end, marks, " (end)");
-			}
+			Layer.Type = AttachBlend > 0.f ? EHudMarkLayer::Attach : EHudMarkLayer::Grip;
+			Layer.Blend = AttachBlend > 0.f ? AttachBlend : Item->Rig.left_hand_ik_blend;
+			Layer.Note = AttachBlend > 0.f ? nullptr : "not used: left_hand_attach_blend is 0 and the item has no grip arm";
 		}
 	}
 
-	if (!hovered.empty() && !ImGui::IsMouseDown(ImGuiMouseButton_Left))
+	if (HudMotionPlayerHasMark(Def, Item->FingersMark))
 	{
-		ImGui::SetTooltip("%s", hovered.c_str());
+		SHudMarkLayer& Layer = Layers.emplace_back();
+		Layer.Mark = Item->FingersMark;
+		Layer.Title = "Fingers";
+		Layer.Type = EHudMarkLayer::Fingers;
+		Layer.Blend = PlayerHudIK::FingerMarkBlend;
+	}
+
+	if (Layers.empty())
+	{
+		return;
+	}
+
+	const ImGuiIO& Io = ImGui::GetIO();
+	const float Inset = HudMotionPlayerTimelineInset();
+	const float Left = X + Inset;
+	const float Usable = std::max(Width - Inset * 2.f, 1.f);
+	const float LaneHeight = ImGui::GetFrameHeight() * 1.4f;
+	const float Head = Left + Usable * std::clamp(Seconds / TotalSeconds, 0.f, 1.f);
+	ImDrawList* Draw = ImGui::GetWindowDrawList();
+
+	for (const SHudMarkLayer& Layer : Layers)
+	{
+		ImGui::SetCursorScreenPos(ImVec2(X, ImGui::GetCursorScreenPos().y));
+		ImGui::PushID(Layer.Mark.c_str());
+		const ImVec2 Pos = ImGui::GetCursorScreenPos();
+		const ImVec2 End(Pos.x + Width, Pos.y + LaneHeight);
+		ImGui::InvisibleButton("##lane", ImVec2(Width, LaneHeight));
+		const bool Hovered = ImGui::IsItemHovered();
+		const bool Active = ImGui::IsItemActive();
+		const bool Used = Layer.Note == nullptr;
+		const ImU32 Color = HudMotionPlayerMarkColor(Layer.Mark);
+		const float Rounding = std::max(ImGui::GetStyle().FrameRounding, 3.f);
+		const float Top = Pos.y + ImGui::GetFontSize() * 0.35f;
+		const float Bottom = End.y - 2.f;
+		const auto ToX = [Left, Usable, TotalSeconds](float Time)
+		{
+			return Left + Usable * std::clamp(Time / TotalSeconds, 0.f, 1.f);
+		};
+
+		SHudMarkEdge HoverEdge;
+		if (Hovered && !Active)
+		{
+			float Best = ImGui::GetFontSize() * 0.4f;
+			for (int MarksIndex = 0; MarksIndex < int(Def->marks.size()); ++MarksIndex)
+			{
+				const motion_marks& Marks = Def->marks[MarksIndex];
+				for (int IntervalIndex = 0; Marks.name == Layer.Mark && IntervalIndex < int(Marks.intervals.size()); ++IntervalIndex)
+				{
+					const motion_marks::interval& Interval = Marks.intervals[IntervalIndex];
+					for (const bool Start : { true, false })
+					{
+						const float EdgeX = ToX(Start ? Interval.first : Interval.second);
+						const float Distance = std::abs(Io.MousePos.x - EdgeX) - (Start == (Io.MousePos.x < EdgeX) ? 0.01f : 0.f);
+						if (Distance <= Best)
+						{
+							Best = Distance;
+							HoverEdge = { Def, MarksIndex, IntervalIndex, Start };
+						}
+					}
+				}
+			}
+		}
+
+		SHudMarkEdge& Drag = g_hud_mark_drag;
+		if (ImGui::IsItemActivated())
+		{
+			const float MouseX = Io.MouseClickedPos[ImGuiMouseButton_Left].x;
+			float Best = ImGui::GetFontSize() * 0.4f;
+			for (int MarksIndex = 0; MarksIndex < int(Def->marks.size()); ++MarksIndex)
+			{
+				const motion_marks& Marks = Def->marks[MarksIndex];
+				for (int IntervalIndex = 0; Marks.name == Layer.Mark && IntervalIndex < int(Marks.intervals.size()); ++IntervalIndex)
+				{
+					const motion_marks::interval& Interval = Marks.intervals[IntervalIndex];
+					for (const bool Start : { true, false })
+					{
+						const float Distance = std::abs(MouseX - ToX(Start ? Interval.first : Interval.second));
+						if (Distance <= Best)
+						{
+							Best = Distance;
+							Drag = { Def, MarksIndex, IntervalIndex, Start };
+						}
+					}
+				}
+			}
+		}
+
+		const bool Owned = Drag.Def == Def && Drag.Marks >= 0 && Drag.Marks < int(Def->marks.size()) && Def->marks[Drag.Marks].name == Layer.Mark && Drag.Interval >= 0 && Drag.Interval < int(Def->marks[Drag.Marks].intervals.size());
+		if (Owned && !Active)
+		{
+			Drag = SHudMarkEdge();
+		}
+
+		const bool Dragging = Owned && Active;
+		if (Dragging)
+		{
+			motion_marks& Marks = Def->marks[Drag.Marks];
+			motion_marks::interval& Interval = Marks.intervals[Drag.Interval];
+			float Time = std::clamp((Io.MousePos.x - Left) / Usable, 0.f, 1.f) * TotalSeconds;
+			if (Io.KeyCtrl && Snap > 0.f)
+			{
+				Time = roundf(Time / Snap) * Snap;
+			}
+
+			if (Drag.Start)
+			{
+				const float Low = Drag.Interval > 0 ? Marks.intervals[Drag.Interval - 1].second : 0.f;
+				Interval.first = std::clamp(Time, Low, std::max(Interval.second, Low));
+			}
+			else
+			{
+				const float High = Drag.Interval + 1 < int(Marks.intervals.size()) ? Marks.intervals[Drag.Interval + 1].first : TotalSeconds;
+				Interval.second = std::clamp(Time, std::min(Interval.first, High), High);
+			}
+		}
+
+		if (HoverEdge.Def != nullptr || Dragging)
+		{
+			ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+		}
+
+		Draw->AddRectFilled(Pos, End, ImGui::GetColorU32(ImGuiCol_FrameBg, 0.6f), Rounding);
+		Draw->PushClipRect(Pos, End, true);
+
+		for (int MarksIndex = 0; MarksIndex < int(Def->marks.size()); ++MarksIndex)
+		{
+			const motion_marks& Marks = Def->marks[MarksIndex];
+			if (Marks.name != Layer.Mark)
+			{
+				continue;
+			}
+
+			for (int IntervalIndex = 0; IntervalIndex < int(Marks.intervals.size()); ++IntervalIndex)
+			{
+				const motion_marks::interval& Interval = Marks.intervals[IntervalIndex];
+				const float From = ToX(Interval.first);
+				const float To = ToX(Interval.second);
+				Draw->AddRectFilled(ImVec2(From, Pos.y), ImVec2(std::max(To, From + 1.f), End.y), HudMotionPlayerAlpha(Color, 0.1f));
+				for (const bool Start : { true, false })
+				{
+					const float EdgeX = Start ? From : To;
+					const bool Hot = (HoverEdge.Def != nullptr && HoverEdge.Marks == MarksIndex && HoverEdge.Interval == IntervalIndex && HoverEdge.Start == Start)
+						|| (Dragging && Drag.Marks == MarksIndex && Drag.Interval == IntervalIndex && Drag.Start == Start);
+					Draw->AddLine(ImVec2(EdgeX, Pos.y), ImVec2(EdgeX, End.y), HudMotionPlayerAlpha(Color, Hot ? 1.f : 0.5f), Hot ? 2.f : 1.f);
+					const float HandleHalf = Hot ? 3.f : 2.f;
+					const float HandleY = (Pos.y + End.y) * 0.5f;
+					Draw->AddRectFilled(ImVec2(EdgeX - HandleHalf, HandleY - LaneHeight * 0.2f), ImVec2(EdgeX + HandleHalf, HandleY + LaneHeight * 0.2f), HudMotionPlayerAlpha(Color, Hot ? 1.f : 0.7f), HandleHalf);
+				}
+			}
+		}
+
+		Draw->AddLine(ImVec2(Left, Top), ImVec2(Left + Usable, Top), ImGui::GetColorU32(ImGuiCol_TextDisabled, 0.2f));
+		const float Alpha = Used ? 1.f : 0.35f;
+		const int Samples = std::max(int(Usable / 2.f), 2);
+		xr_vector<ImVec2> Curve;
+		Curve.reserve(Samples + 1);
+		for (int Index = 0; Index <= Samples; ++Index)
+		{
+			const float Fraction = float(Index) / float(Samples);
+			const float Weight = HudMotionPlayerLayerWeight(Layer, Def, Fraction * TotalSeconds, TotalSeconds);
+			Curve.emplace_back(Left + Usable * Fraction, Bottom - (Bottom - Top) * Weight);
+		}
+
+		const ImU32 Fill = HudMotionPlayerAlpha(Color, 0.28f * Alpha);
+		for (size_t Index = 1; Index < Curve.size(); ++Index)
+		{
+			Draw->AddQuadFilled(ImVec2(Curve[Index - 1].x, Bottom), Curve[Index - 1], Curve[Index], ImVec2(Curve[Index].x, Bottom), Fill);
+		}
+
+		Draw->AddPolyline(Curve.data(), int(Curve.size()), HudMotionPlayerAlpha(Color, Alpha), ImDrawFlags_None, 1.5f);
+
+		const float Current = HudMotionPlayerLayerWeight(Layer, Def, std::clamp(Seconds, 0.f, TotalSeconds), TotalSeconds);
+		const ImVec2 Dot(Head, Bottom - (Bottom - Top) * Current);
+		Draw->AddLine(ImVec2(Head, Pos.y), ImVec2(Head, End.y), ImGui::GetColorU32(ImGuiCol_SliderGrab, 0.7f), 1.f);
+		Draw->AddCircleFilled(Dot, 3.5f, HudMotionPlayerAlpha(Color, Alpha));
+		Draw->AddCircle(Dot, 3.5f, ImGui::GetColorU32(ImGuiCol_Text, 0.8f), 0, 1.f);
+
+		Draw->PopClipRect();
+		Draw->AddRect(Pos, End, ImGui::GetColorU32(ImGuiCol_Border), Rounding);
+
+		const shared_str Title = shared_str().printf("%s  %s", Layer.Title, Layer.Mark.c_str());
+		HudMotionPlayerShadowText(Draw, ImVec2(Pos.x + 6.f, Pos.y + 2.f), HudMotionPlayerAlpha(Color, Alpha), Title.c_str());
+
+		const shared_str Value = shared_str().printf("%.2f", Current);
+		const float ValueWidth = ImGui::CalcTextSize(Value.c_str()).x;
+		const float ValueX = Head + 6.f + ValueWidth < End.x - 4.f ? Head + 6.f : Head - 6.f - ValueWidth;
+		HudMotionPlayerShadowText(Draw, ImVec2(ValueX, Pos.y + 2.f), ImGui::GetColorU32(ImGuiCol_Text), Value.c_str());
+
+		if (Dragging)
+		{
+			const motion_marks::interval& Interval = Def->marks[Drag.Marks].intervals[Drag.Interval];
+			const float Time = Drag.Start ? Interval.first : Interval.second;
+			ImGui::SetTooltip("%s %s: %.3f s (%.2f key)\nHold Ctrl to snap to whole keys", Layer.Mark.c_str(), Drag.Start ? "start" : "end", Time, Time * SAMPLE_FPS);
+		}
+		else if (HoverEdge.Def != nullptr)
+		{
+			const motion_marks::interval& Interval = Def->marks[HoverEdge.Marks].intervals[HoverEdge.Interval];
+			const float Time = HoverEdge.Start ? Interval.first : Interval.second;
+			ImGui::SetTooltip("%s %s: %.3f s\nDrag to move, the motion is changed in memory; save it in the OMF editor", Layer.Mark.c_str(), HoverEdge.Start ? "start" : "end", Time);
+		}
+		else if (Hovered)
+		{
+			const float Time = std::clamp((Io.MousePos.x - Left) / Usable, 0.f, 1.f) * TotalSeconds;
+			const float Weight = HudMotionPlayerLayerWeight(Layer, Def, Time, TotalSeconds);
+			Draw->AddLine(ImVec2(Io.MousePos.x, Pos.y + 1.f), ImVec2(Io.MousePos.x, End.y - 1.f), ImGui::GetColorU32(ImGuiCol_Text, 0.25f));
+			if (Used)
+			{
+				ImGui::SetTooltip("%s at %.3f s: %.2f\nFade time %.2f s", Layer.Mark.c_str(), Time, Weight, Layer.Blend);
+			}
+			else
+			{
+				ImGui::SetTooltip("%s at %.3f s: %.2f\n%s", Layer.Mark.c_str(), Time, Weight, Layer.Note);
+			}
+		}
+
+		ImGui::PopID();
 	}
 }
 
@@ -825,20 +1239,33 @@ void RenderHudMotionPlayer()
 	const shared_str position = state.Keys ? shared_str().printf("%.3f s", seconds) : shared_str().printf("%.1f key", key);
 	const float position_width = ImGui::CalcTextSize(state.Keys ? "000.000 s" : "0000.0 key").x;
 
+	CMotionDef* def = blend != nullptr ? HudMotionPlayerArmsModel(item)->LL_GetMotionDef(state.ArmsMotion) : nullptr;
+	const float row_y = ImGui::GetCursorPosY();
+	const float row_offset = ImGui::GetFrameHeight() * 0.25f;
+	ImGui::SetCursorPosY(row_y + row_offset);
 	const bool step_back = ImGui::ArrowButton("##step_back", ImGuiDir_Left);
 	ImGui::SetItemTooltip("Previous key");
 	ImGui::SameLine();
+	ImGui::SetCursorPosY(row_y);
 	const ImVec2 slider_pos = ImGui::GetCursorScreenPos();
 	const float slider_width = ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight() - position_width - ImGui::GetStyle().ItemSpacing.x * 2.f;
-	ImGui::SetNextItemWidth(slider_width);
-	float value = state.Keys ? key : seconds;
-	const float value_max = state.Keys ? total_keys : total_seconds;
-	const shared_str format = state.Keys ? shared_str().printf("%%.1f / %.0f", total_keys) : shared_str().printf("%%.3f / %.3f s", total_seconds);
-	const bool scrubbed = ImGui::SliderFloat("##position", &value, 0.f, std::max(value_max, EPS_L), format.c_str());
+	const shared_str label = state.Keys ? shared_str().printf("%.1f / %.0f", key, total_keys) : shared_str().printf("%.3f / %.3f s", seconds, total_seconds);
+	SHudMotionTimeline timeline;
+	timeline.Value = state.Keys ? key : seconds;
+	timeline.ValueMax = state.Keys ? total_keys : total_seconds;
+	timeline.Snap = state.Keys ? 1.f : HudMotionPlayerMarkTime(1.f / SAMPLE_FPS, state.OmfSpeed);
+	timeline.TotalKeys = total_keys;
+	timeline.TotalSeconds = total_seconds;
+	timeline.Label = label.c_str();
+	const bool scrubbed = HudMotionPlayerTimeline(def, slider_width, timeline);
+	const float value = timeline.Value;
+	const float value_max = timeline.ValueMax;
 	ImGui::SameLine();
+	ImGui::SetCursorPosY(row_y + row_offset);
 	const bool step_forward = ImGui::ArrowButton("##step_forward", ImGuiDir_Right);
 	ImGui::SetItemTooltip("Next key");
 	ImGui::SameLine();
+	ImGui::SetCursorPosY(row_y + row_offset + ImGui::GetStyle().FramePadding.y);
 	ImGui::TextUnformatted(position.c_str());
 
 	if (scrubbed || step_back || step_forward)
@@ -860,9 +1287,9 @@ void RenderHudMotionPlayer()
 		}
 	}
 
-	if (blend != nullptr && total_seconds > 0.f)
+	if (blend != nullptr)
 	{
-		HudMotionPlayerDrawMarks(item, slider_pos, slider_width, total_seconds);
+		HudMotionPlayerDrawLayers(item, def, slider_pos.x, slider_width, seconds, total_seconds, HudMotionPlayerMarkTime(1.f / SAMPLE_FPS, state.OmfSpeed));
 	}
 
 	if (state.Keys)
