@@ -1521,6 +1521,7 @@ void RenderHUDAdjustManager()
 	if (!Engine.External.EditorStates[static_cast<u8>(EditorUI::Game_HudAdjustManager)])
 		return;
 
+	xrCriticalSectionGuard SchedulerGuard(&Engine.Sheduler.UpdateMutex());
 	if (!g_pGameLevel)
 		return;
 
