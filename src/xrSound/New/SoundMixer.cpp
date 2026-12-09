@@ -817,7 +817,7 @@ ICF void Snd_RenderSlot(u32 SlotIdx, SoundSourceState& Source, float** process_b
 		Snd_DirectSend(Slot, Bus, process_buffer, BusGain, BeginFactor, EndFactor, LeftPanning, RightPanning);
 	}
 
-	u32 ZoneBus = (IsMono && psSoundFlags.is(ss_EFX)) ? Snd_GetZoneBus(Slot.zone_idx) : 0;
+	u32 ZoneBus = (!IsIntro && psSoundFlags.is(ss_EFX)) ? Snd_GetZoneBus(Slot.zone_idx) : 0;
 	float ZoneGain = ZoneBus != 0 ? Bus->ZoneSend * std::clamp(Slot.IndoorFactor, 0.0f, 1.0f) * BusGain : 0.0f;
 	if (ZoneBus != Slot.SendBus)
 	{

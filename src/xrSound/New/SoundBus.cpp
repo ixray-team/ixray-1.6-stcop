@@ -992,6 +992,7 @@ void Snd_ResetZones()
 void Snd_SwapZones(SoundZoneVector& Zones)
 {
 	GBuses.Zones.swap(Zones);
+	Snd_RebuildOrder();
 }
 
 u32 Snd_FindZone(const Fvector& Position)
