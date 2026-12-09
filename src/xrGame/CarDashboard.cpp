@@ -696,7 +696,9 @@ bool CCarDashboard::UpdateGear(CBoneInstance& Bone, Fmatrix& Result)
 					}
 					else
 					{
-						MoveTowards(GearLever.CurrentAngleZ, AngleZ, Speed * 0.5f);
+						// Sideways travel between the left/middle/right gates is
+						// twice as fast as travel along X between the drive slots.
+						MoveTowards(GearLever.CurrentAngleZ, AngleZ, Speed * 2.f);
 					}
 				}
 				else if (GearLever.CurrentAngleX != AngleX)
