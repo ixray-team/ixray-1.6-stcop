@@ -213,6 +213,11 @@ private:
 	// when the hand twist passes 180 degrees.
 	float LeftForearmTwistAngle = 0.f;
 	float RightForearmTwistAngle = 0.f;
+	// The angles above are fed by frame-to-frame deltas, so the first frame
+	// has no history to unwrap against. Seed them from the target twist once
+	// per entry; otherwise a car entered with the wheel already turned picks
+	// the opposite side of the +/-180 wrap.
+	bool ForearmTwistSeeded = false;
 	SFingerBend FingerState[2][FingerGroupCount];
 	float Progress = 0.f;
 	u32 CarBonesFrame = 0;
