@@ -4,7 +4,8 @@
 #define SNDENV_VER_IXR 5
 
 // refs
-class XRSOUND_API CSoundRender_Environment		: public CSound_environment
+class XRSOUND_API CSoundRender_Environment :
+    public CSound_environment
 {
 public:
 	u32 version;
@@ -39,9 +40,6 @@ public:
 public:
                     CSoundRender_Environment	(void);
                     ~CSoundRender_Environment	(void);
-	void			set_identity	            ();
-	void			set_default		            ();
-	void			lerp			            (CSoundRender_Environment& A, CSoundRender_Environment& B, float f);
 	bool			load			            (IReader* fs);
 	void			save			            (IWriter* fs);
 };

@@ -11,8 +11,6 @@ protected:
 	Fvector								listenerPos;
 	bool								bListenerMoved;
 	float								master_volume;
-	CSoundRender_Environment			e_current;
-	CSoundRender_Environment			e_target;
 
 public:
 	typedef	std::pair<ref_sound_data_ptr,float>	event;                                               
