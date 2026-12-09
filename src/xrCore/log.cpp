@@ -7,9 +7,20 @@ static xrLogger* theLogger = nullptr;
 static ThreadID theLogThread = 0;
 XRCORE_API xr_queue <xrLogger::LogRecord>* xrLogger::logData;
 
+// Windows: log lines go to the debugger output only under a debugger.
+// Other platforms print them to the terminal always.
+static bool EchoToDebugOutput()
+{
+#ifdef IXR_WINDOWS
+	return IsDebuggerPresent();
+#else
+	return true;
+#endif
+}
+
 void Log(const char* s)
 {
-	if (IsDebuggerPresent())
+	if (EchoToDebugOutput())
 	{
 		OutputDebugStringA(s);
 		OutputDebugStringA("\n");
@@ -59,7 +70,7 @@ void xrLogger::Msg(const char* Msg, va_list argList)
 
 	formattedMessage[MsgSize] = 0;
 
-	if (IsDebuggerPresent() && bFastDebugLog)
+	if (EchoToDebugOutput() && bFastDebugLog)
 	{
 		OutputDebugStringA(formattedMessage);
 		OutputDebugStringA("\n");
@@ -212,7 +223,7 @@ void xrLogger::InternalOpenLogFile()
 
 void xrLogger::LogThreadEntry()
 {
-	bool isDebug = IsDebuggerPresent();
+	bool isDebug = EchoToDebugOutput();
 
 	auto FlushLogIfRequestedLambda = [this]()
 	{

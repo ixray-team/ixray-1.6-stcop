@@ -10,45 +10,26 @@ namespace Platform
     XRCORE_API void SetCommandLine(int Argc, char* Argv[]);
 }
 
+// Like Windows IsDebuggerPresent: a tracer such as gdb is attached (TracerPid in /proc/self/status)
 IC bool IsDebuggerPresent()
 {
-    /*
-    int res = 0;
-    int pid = fork();
-
-    if (pid == -1)
+    FILE* f = fopen("/proc/self/status", "r");
+    if (f == nullptr)
     {
-        perror("fork");
-        return -1;
+        return false;
     }
 
-    if (pid == 0)
+    char line[256];
+    int tracer = 0;
+    while (fgets(line, sizeof(line), f) != nullptr)
     {
-        int ppid = getppid();
-
-        if (ptrace(PTRACE_ATTACH, ppid, NULL, NULL) == 0)
+        if (sscanf(line, "TracerPid: %d", &tracer) == 1)
         {
-            waitpid(ppid, NULL, 0);
-            ptrace(PTRACE_CONT, NULL, NULL);
-
-            ptrace(PTRACE_DETACH, getppid(), NULL, NULL);
+            break;
         }
-        else
-        {
-            res = 1;
-        }
-        exit(res);
     }
-    else
-    {
-        int status;
-        waitpid(pid, &status, 0);
-        res = WEXITSTATUS(status);
-    }
-        */
-
-    return true;
-    //return !!res;
+    fclose(f);
+    return tracer != 0;
 }
 
 inline void DebugBreak()
