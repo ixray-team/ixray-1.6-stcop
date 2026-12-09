@@ -776,7 +776,8 @@ float CActor::GetLookFovScale(const CWeapon* Weapon) const
 		return _lerp(FovScale, LensScale, AimFactor);
 	}
 
-	return LensFovBlend > 0.0f ? Cameras().Fov() / g_fov : FovScale;
+	const bool LensFovActive = LensFovBlend > 0.0f || (Weapon->Allow3DScopes() && AimFactor > 0.0f);
+	return LensFovActive ? Cameras().Fov() / g_fov : FovScale;
 }
 
 void CActor::IR_OnMouseMove(int dx, int dy)

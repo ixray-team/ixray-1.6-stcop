@@ -539,6 +539,17 @@ void CActor::cam_Update(float dt, float fFOV)
 	xform.transform_tiny(CamPivot);
 	fFOV = UpdateCameraFocus(CamPivot, fFOV, dt);
 
+	CWeapon* Weapon = pItem ? pItem->cast_weapon() : nullptr;
+	const bool Has3DLens = Weapon && Weapon->Allow3DScopes() && Weapon->IsLensedScopeInstalled();
+	const bool UseLensFov = Has3DLens && (cam_active == eacFirstEye || cam_active == eacLookAt) &&
+		!Weapon->IsAltZoomed() && !Weapon->IsGrenadeMode() && !IsCameraFocusActive() && !IsTalking();
+	float TargetFov = fFOV;
+	if (UseLensFov)
+	{
+		const float ReloadOut = CCameraRig::Enabled() ? std::clamp(Weapon->AimReloadLensOut, 0.0f, 1.0f) : 0.0f;
+		TargetFov = Weapon->IsZoomed() ? _lerp(Weapon->GetLensFOV(), g_fov, ReloadOut) : g_fov;
+	}
+
 	if (Level().CurrentEntity() == this)
 	{
 		cam_Active()->f_fov = fFOV;
@@ -546,7 +557,7 @@ void CActor::cam_Update(float dt, float fFOV)
 		
 		if (cam_active == eacFirstEye)
 		{
-			Cameras().Rig().Update(this, fFOV);
+			Cameras().Rig().Update(this, TargetFov);
 		}
 
 		const static bool fp_die = EngineExternal()[EEngineExternalGame::EnableFirstPersonDie];
@@ -592,8 +603,12 @@ void CActor::cam_Update(float dt, float fFOV)
 	}
 #endif
 
-	Cameras().UpdateFromCamera(cam_active==eacLookAt ? cameras[eacLookAt] : cameras[eacFirstEye]);
-	UpdateLensFOV(pItem ? pItem->cast_weapon() : nullptr, Cameras().Fov());
+	CCameraBase* Camera = cameras[cam_active == eacLookAt ? eacLookAt : eacFirstEye];
+	const float BaseFov = Camera->f_fov;
+	Camera->f_fov = UseLensFov ? TargetFov : BaseFov;
+	Cameras().UpdateFromCamera(Camera);
+	Camera->f_fov = BaseFov;
+	UpdateLensFOV(Has3DLens ? nullptr : Weapon, Cameras().Fov());
 
 	if (Level().CurrentEntity() == this)
 	{
