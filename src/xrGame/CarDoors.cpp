@@ -1952,7 +1952,12 @@ CCar::SDoor* CCar::GetNearestDoor(Fvector look_pos, Fvector look_dir, bool speci
 	if(Owner() && active_camera->tag != EctFirstCam)
 		return NULL;
 
-	if(pInput->iGetAsyncKeyState(SDL_SCANCODE_LSHIFT))
+	// Sprint + use is the outside "drag the car" shortcut. It must not run for
+	// the local actor sitting in this car: the occupant still needs the door
+	// toggle, and a NULL result there falls through to Exit() and throws the
+	// actor out instead of closing the aimed door.
+	const bool LocalActorInside = g_actor != nullptr && g_actor->GetCar() == this;
+	if (!LocalActorInside && pInput->iGetAsyncKeyState(SDL_SCANCODE_LSHIFT))
 	{
 		if(!special)
 		{
