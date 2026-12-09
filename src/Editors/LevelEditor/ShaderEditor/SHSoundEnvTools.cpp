@@ -399,7 +399,6 @@ void CSHSoundEnvTools::AppendItem(const char* folder_name, const char* parent_na
 	CSoundRender_Environment* parent= FindItem(parent_name);
 	m_LastSelection = folder_name;
 	CSoundRender_Environment* S 	= m_Library.Append(parent);
-	if (!parent)		S->set_default();
 	S->name				= m_LastSelection.c_str();
 	STools->UpdateList			();
 	STools->UpdateProperties			();
@@ -485,10 +484,11 @@ bool CSHSoundEnvTools::LoadUndoItem(const shared_str& Name, IReader& Reader)
 
 void  CSHSoundEnvTools::OnRevResetClick(ButtonValue* V, bool& bModif, bool& bSafe)
 {
-	switch (V->btn_num){
-	case 0: m_Env->set_identity();	break;
-	case 1: OnEnvChange(V);    		break;
+	if (V->btn_num == 1)
+	{
+		OnEnvChange(V);
 	}
+
 	Modified();
 }
 

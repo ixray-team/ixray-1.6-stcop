@@ -192,8 +192,6 @@ CSoundRender_Core::CSoundRender_Core()
 	geom_SOM = nullptr;
 	s_environment = nullptr;
 	Handler = nullptr;
-	e_current.set_identity();
-	e_target.set_identity();
 	bListenerMoved = false;
 	bReady = false;
 	m_iPauseCounter = 1;
