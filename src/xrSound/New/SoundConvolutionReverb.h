@@ -30,7 +30,7 @@
 #pragma once
 
 #include "SoundMeta.h"
-#include <pffft.h>
+#include "xr_pffft.h"
 
 // Uniformly partitioned convolution (UPOLS): overlap-save with a frequency-domain delay line.
 // The IR is energy-normalized, so the wet output has the same RMS as the input and the
@@ -69,7 +69,7 @@ private:
 	u32 FdlHead = 0;
 	u32 TailBlocksLeft = 0;
 
-	PFFFT_Setup* Setup = nullptr;
+	XRay::Sound::PFFFT::Setup* Setup = nullptr;
 
 	// [Channel][Partition][FFT_SIZE], pffft internal (unordered) spectrum layout.
 	float* IrSpectra = nullptr;

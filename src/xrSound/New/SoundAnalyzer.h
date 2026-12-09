@@ -1,7 +1,10 @@
 #pragma once
 #include "SoundMeta.h"
 
-struct PFFFT_Setup;
+namespace XRay::Sound::PFFFT
+{
+	struct Setup;
+}
 
 // Magnitude spectrum of a block (pffft, Hann window), for debug views. Not thread safe
 class SoundSpectrumAnalyzer
@@ -23,7 +26,7 @@ private:
 	bool Prepare(u32 FftSize);
 	float BinMagnitude(float Bin) const;
 
-	PFFFT_Setup* Setup = nullptr;
+	XRay::Sound::PFFFT::Setup* Setup = nullptr;
 	u32 Size = 0;
 	float* Input = nullptr;
 	float* Output = nullptr;
