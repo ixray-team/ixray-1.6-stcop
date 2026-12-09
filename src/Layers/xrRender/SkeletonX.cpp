@@ -213,6 +213,63 @@ ICF void xrSkin4W(vertRender* D,vertBoned4W* S, u32 vCount, CBoneInstance* BI)
 	}
 }
 
+ICF void xrSkin8W(vertRender* D,vertBoned8W* S, u32 vCount, CBoneInstance* BI)
+{
+	// Prepare
+	int U_Count = vCount;
+	vertBoned8W* V = S;
+	vertBoned8W* E = V+U_Count;
+	Fvector P0,N0,P1,N1,P2,N2,P3,N3,P4,N4,P5,N5,P6,N6,P7,N7;
+
+	// NON-Unrolled loop
+	while(S!=E)
+	{
+		Fmatrix& M0 = BI[S->m[0]].mRenderTransform;
+        Fmatrix& M1 = BI[S->m[1]].mRenderTransform;
+        Fmatrix& M2 = BI[S->m[2]].mRenderTransform;
+        Fmatrix& M3 = BI[S->m[3]].mRenderTransform;
+		Fmatrix& M4 = BI[S->m[4]].mRenderTransform;
+		Fmatrix& M5 = BI[S->m[5]].mRenderTransform;
+		Fmatrix& M6 = BI[S->m[6]].mRenderTransform;
+		Fmatrix& M7 = BI[S->m[7]].mRenderTransform;
+
+		M0.transform_tiny(P0,S->P);
+        M0.transform_dir(N0,S->N);
+
+        M1.transform_tiny(P1,S->P);
+        M1.transform_dir(N1,S->N);
+
+        M2.transform_tiny(P2,S->P);
+        M2.transform_dir(N2,S->N);
+
+		M3.transform_tiny(P3,S->P);
+        M3.transform_dir(N3,S->N);
+
+		M4.transform_tiny(P4, S->P);
+		M4.transform_dir(N4, S->N);
+
+		M5.transform_tiny(P5, S->P);
+		M5.transform_dir(N5, S->N);
+
+		M6.transform_tiny(P6, S->P);
+		M6.transform_dir(N6, S->N);
+
+		M7.transform_tiny(P7, S->P);
+		M7.transform_dir(N7, S->N);
+
+		float w7 = 1.0f - S->w[0] - S->w[1] - S->w[2] - S->w[3] - S->w[4] - S->w[5] - S->w[6];
+
+		D->P = (P0*S->w[0])+(P1*S->w[1])+(P2*S->w[2])+(P3*S->w[3])+(P4*S->w[4])+(P5*S->w[5])+(P6*S->w[6])+(P7*w7);
+		D->N = (N0*S->w[0])+(N1*S->w[1])+(N2*S->w[2])+(N3*S->w[3])+(N4*S->w[4])+(N5*S->w[5])+(N6*S->w[6])+(N7*w7);
+		
+		D->u = S->u;
+        D->v = S->v;
+
+		S++; 
+		D++;
+	}
+}
+
 shared_str s_bones_array_const;
 
 #ifdef USE_DX11
@@ -234,6 +291,7 @@ void CSkeletonX::Copy(dxRender_Visual* V)
 	Vertices2W = B->Vertices2W;
 	Vertices3W = B->Vertices3W;
 	Vertices4W = B->Vertices4W;
+	Vertices8W = B->Vertices8W;
 	BonesUsed = B->BonesUsed;
 
 	// caution - overlapped (union)
@@ -387,6 +445,7 @@ void CSkeletonX::_Render(ref_geom& hGeom, u32 vCount, u32 iOffset, u32 pCount)
 	case RM_SKINNING_2B:
 	case RM_SKINNING_3B:
 	case RM_SKINNING_4B:
+	case RM_SKINNING_8B:
 		{
 			//PROF_EVENT("RM_SKINNING")
 			transfer_matrices(Parent->bone_instances, u16(RMS_bonecount), phase_normal);
@@ -429,6 +488,8 @@ void CSkeletonX::_Render_soft(ref_geom& hGeom, u32 vCount_, u32 iOffset, u32 pCo
 			xrSkin3W(Dest,*Vertices3W,vCount_,Parent->bone_instances);
 		else if(*Vertices4W)
 			xrSkin4W(Dest,*Vertices4W,vCount_,Parent->bone_instances);
+		else if(*Vertices8W)
+			xrSkin8W(Dest,*Vertices8W,vCount_,Parent->bone_instances);
 		else
 			R_ASSERT2(0,"unsupported soft rendering");
 
@@ -624,6 +685,37 @@ void CSkeletonX::_Load(const char* N, IReader *data, u32& dwVertCount)
 				Engine.External.SetSkinningMode();
 			}
 		}break;
+	case 8:
+		{
+			size = dwVertCount*sizeof(vertBoned8W);
+			vertBoned8W* pVO = (vertBoned8W*)data->pointer();
+
+			for(it=0; it<dwVertCount; ++it)
+			{
+				const vertBoned8W& VB = pVO[it];
+
+				for(int i=0; i<8; ++i)
+				{
+					sw_bones_cnt = std::max(sw_bones_cnt, VB.m[i]);
+
+					if(bids.end() == std::find(bids.begin(),bids.end(),VB.m[i]))	
+						bids.push_back(VB.m[i]);
+				}
+			}
+
+			if(sw_bones_cnt<=hw_bones_cnt)
+			{
+				RenderMode = RM_SKINNING_8B;
+				RMS_bonecount = sw_bones_cnt+1;
+				Engine.External.SetSkinningMode(8);
+			}
+			else
+			{
+				crc = crc32	(data->pointer(),size);
+				Vertices8W.create(crc,dwVertCount,(vertBoned8W*)data->pointer());
+				Engine.External.SetSkinningMode();
+			}
+		}break;
 	default:
 		Debug.fatal	(DEBUG_INFO,"Invalid vertex type in skinned model '%s'",N);
 		break;
@@ -700,6 +792,18 @@ static RHIInputElementDesc dwDecl_4W[] =
 	{ "BINORMAL", 0, ERHI_FORMAT::R8G8B8A8_UNORM, 0, 24, ERHI_INPUT_CLASSIFICATION::VERTEX_DATA, 0 },
 	{ "TEXCOORD", 0, ERHI_FORMAT::R32G32_FLOAT, 0, 28, ERHI_INPUT_CLASSIFICATION::VERTEX_DATA, 0 },
 	{ "TEXCOORD", 1, ERHI_FORMAT::R8G8B8A8_UNORM, 0, 36, ERHI_INPUT_CLASSIFICATION::VERTEX_DATA, 0 }
+};
+
+static RHIInputElementDesc dwDecl_8W[] =
+{
+	{"POSITION", 0, ERHI_FORMAT::R32G32B32A32_FLOAT, 0, 0, ERHI_INPUT_CLASSIFICATION::VERTEX_DATA, 0 },
+	{"NORMAL", 0, ERHI_FORMAT::R8G8B8A8_UNORM, 0, 16, ERHI_INPUT_CLASSIFICATION::VERTEX_DATA, 0 },
+	{"TANGENT", 0, ERHI_FORMAT::R8G8B8A8_UNORM, 0, 20, ERHI_INPUT_CLASSIFICATION::VERTEX_DATA, 0 },
+	{"BINORMAL", 0, ERHI_FORMAT::R8G8B8A8_UNORM, 0, 24, ERHI_INPUT_CLASSIFICATION::VERTEX_DATA, 0 },
+	{"TEXCOORD", 0, ERHI_FORMAT::R32G32_FLOAT, 0, 28, ERHI_INPUT_CLASSIFICATION::VERTEX_DATA, 0 },
+	{"TEXCOORD", 1, ERHI_FORMAT::R8G8B8A8_UNORM, 0, 36, ERHI_INPUT_CLASSIFICATION::VERTEX_DATA, 0 },
+	{"TEXCOORD", 2, ERHI_FORMAT::R8G8B8A8_UNORM, 0, 40, ERHI_INPUT_CLASSIFICATION::VERTEX_DATA, 0 },
+	{"TEXCOORD", 3, ERHI_FORMAT::R8G8B8A8_UNORM, 0, 44, ERHI_INPUT_CLASSIFICATION::VERTEX_DATA, 0 }
 };
 
 constexpr u8 q_N(float v)
@@ -810,6 +914,37 @@ struct vertHW_4W
 	}
 };
 
+struct vertHW_8W
+{
+	Fvector _P;
+	float dim;
+	u32 _N_w0;
+	u32 _T_w1;
+	u32 _B_w2;
+	float _tc_i[2];
+	u32 _i0;
+	u32 _w3;
+	u32 _i1;
+	ICF void quantize(vertBoned8W* src, u16 Multiplier)
+	{
+		Fvector N = src->N, T = src->T, B = src->B;
+		N.normalize_safe();
+		T.normalize_safe();
+		B.normalize_safe();
+		_P = src->P;
+		dim = 1.0f;
+		_N_w0 = color_rgba(q_N(N.x), q_N(N.y), q_N(N.z), u8(clampr(iFloor(src->w[0] * 255.f + .5f), 0, 255)));
+		_T_w1 = color_rgba(q_N(T.x), q_N(T.y), q_N(T.z), u8(clampr(iFloor(src->w[1] * 255.f + .5f), 0, 255)));
+		_B_w2 = color_rgba(q_N(B.x), q_N(B.y), q_N(B.z), u8(clampr(iFloor(src->w[2] * 255.f + .5f), 0, 255)));
+		_tc_i[0] = src->u;
+		_tc_i[1] = src->v;
+		_i0 = color_rgba(u8(src->m[0] * Multiplier), u8(src->m[1] * Multiplier), u8(src->m[2] * Multiplier), u8(src->m[3] * Multiplier));
+		_w3 = color_rgba(u8(clampr(iFloor(src->w[3] * 255.f + .5f), 0, 255)), u8(clampr(iFloor(src->w[4] * 255.f + .5f), 0, 255)),
+						 u8(clampr(iFloor(src->w[5] * 255.f + .5f), 0, 255)), u8(clampr(iFloor(src->w[6] * 255.f + .5f), 0, 255)));
+		_i1 = color_rgba(u8(src->m[4] * Multiplier), u8(src->m[5] * Multiplier), u8(src->m[6] * Multiplier), u8(src->m[7] * Multiplier));
+	}
+};
+
 template<typename VertSrc, typename VertHW, typename DeclT, size_t Size, typename VerticesContainer>
 ICF void _Load_hw_generic(CSkeletonX& V, void* _verts_, DeclT(&decl)[Size], VerticesContainer& container)
 {
@@ -884,6 +1019,11 @@ void CSkeletonX::_Load_hw(void* _verts_)
 		_Load_hw_generic<vertBoned4W, vertHW_4W>(*this, _verts_, dwDecl_4W, Vertices4W);
 		break;
 	}
+	case RM_SKINNING_8B:
+	{
+		_Load_hw_generic<vertBoned8W, vertHW_8W>(*this, _verts_, dwDecl_8W, Vertices8W);
+		break;
+	}
 	}
 }
 
@@ -951,6 +1091,17 @@ void CSkeletonX::_CollectBoneFaces()
 			Parent->LL_GetData((u16)v.m[1]).AppendFace(ChildIDX, (u16)(idx / 3));
 			Parent->LL_GetData((u16)v.m[2]).AppendFace(ChildIDX, (u16)(idx / 3));
 			Parent->LL_GetData((u16)v.m[3]).AppendFace(ChildIDX, (u16)(idx / 3));
+		}
+	}
+	else if (*Vertices8W)
+	{
+		vertBoned8W* vertices = *Vertices8W;
+		for (u32 idx = 0; idx < iCount_; idx++)
+		{
+			vertBoned8W& v = vertices[vBase + indices[idx]];
+			for(int i=0; i<8; ++i)
+			if (v.m[i] != BI_NONE)
+			Parent->LL_GetData((u16)v.m[i]).AppendFace(ChildIDX, (u16)(idx / 3));
 		}
 	}
 }
