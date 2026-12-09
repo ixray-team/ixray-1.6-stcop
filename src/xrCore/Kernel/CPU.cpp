@@ -119,6 +119,8 @@ void _initialize_cpu(void)
 	Fidentity.identity();  // Identity matrix
 	Didentity.identity();  // Identity matrix
 	pvInitializeStatics(); // Lookup table for compressed normals
+	// New seed on every start, as X-Ray 1.0006
+	::Random.seed(s32(CPU::GetCLK() & 0x7fffffff));
 	_initialize_cpu_thread();
 
 	g_initialize_cpu_called = true;

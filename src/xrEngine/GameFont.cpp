@@ -771,8 +771,24 @@ float CGameFont::WidthOf(const char* str)
 
 	if (!IsUTF8(str))
 	{
-		const xr_string utf8 = Platform::ANSI_TO_UTF8(str);
-		return WidthOf(utf8.c_str());
+		// Non-UTF-8 text is drawn byte by byte: measure it the same way
+		const float xs = g_current_font_scale.x;
+		const float legacy_spacing = GetLetterSpacing() * xs;
+		float legacy_size = 0.0f;
+		bool any_glyph = false;
+		for (const char* c = str; *c; ++c)
+		{
+			if (*c == '\t' || *c == '\n')
+			{
+				continue;
+			}
+			if (const Glyph* glyphInfo = GetGlyphInfo(static_cast<u8>(*c)))
+			{
+				legacy_size += float(glyphInfo->Abc.abcA + (glyphInfo->Abc.abcB * GetWidthCoef()) + glyphInfo->Abc.abcC) * xs + legacy_spacing;
+				any_glyph = true;
+			}
+		}
+		return any_glyph ? legacy_size - legacy_spacing : 0.0f;
 	}
 
 	float size = 0;

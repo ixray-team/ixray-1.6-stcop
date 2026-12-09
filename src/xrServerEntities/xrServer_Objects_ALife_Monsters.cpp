@@ -1308,7 +1308,12 @@ void CSE_ALifeCreatureAbstract::UPDATE_Read	(NET_Packet &tNetPacket)
 	inherited::UPDATE_Read		(tNetPacket);
 	
 	tNetPacket.r_float			(fHealth);
-	
+	// A late client update must not revive a dead creature
+	if (get_killer_id() != ALife::INVALID_OBJECT_ID && fHealth > 0.f)
+	{
+		fHealth = -1.f;
+	}
+
 	tNetPacket.r_u32			(timestamp		);
 	tNetPacket.r_u8				(flags			);
 	tNetPacket.r_vec3			(o_Position		);

@@ -895,9 +895,10 @@ void CScriptGameObject::set_desired_direction(const Fvector* desired_direction)
 		}
 		else
 		{
-			if (!fsimilar(desired_direction->magnitude(), 1.0f))
+			static xr_set<ALife::_OBJECT_ID> reported;
+			if (!fsimilar(desired_direction->magnitude(), 1.0f) && reported.insert(stalker->ID()).second)
 			{
-				ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError, "CAI_Stalker : [%s] set_desired_direction - you passed non-normalized direction!", stalker->cName().c_str());
+				ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError, "CAI_Stalker : [%s] set_desired_direction - you passed non-normalized direction! (reported once per object)", stalker->cName().c_str());
 			}
 		}
 
