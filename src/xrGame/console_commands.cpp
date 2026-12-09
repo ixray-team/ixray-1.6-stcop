@@ -153,6 +153,7 @@ extern bool g_artefacts_on_hud;
 u32 particles_workers_count = 1;
 
 extern bool g_autosaves_enabled;
+#include "DynamicAnomalies/DynamicAnomalyManager.h"
 extern int g_autosaves_interval;
 
 void register_mp_console_commands();
@@ -2147,6 +2148,86 @@ static bool isValidSection(std::string_view section)
 	return FS.exist(full_path.c_str());
 }
 
+class CCC_DynAnomalies : public IConsole_Command
+{
+public:
+	CCC_DynAnomalies(const char* N) : IConsole_Command(N)
+	{
+		bEmptyArgsHandled = true;
+	}
+
+	virtual void Execute(const char* args) override
+	{
+		if (g_pGameLevel == nullptr || Level().dynamic_anomaly_manager() == nullptr)
+		{
+			Msg("! dynano: no level loaded");
+			return;
+		}
+		CDynamicAnomalyManager& Manager = *Level().dynamic_anomaly_manager();
+
+		string128 Command = {};
+		string128 Argument = {};
+		const int Count = sscanf(args, "%127s %127s", Command, Argument);
+		if (Count < 1 || xr_strcmp(Command, "status") == 0)
+		{
+			Manager.LogStatus();
+			return;
+		}
+		if (xr_strcmp(Command, "list") == 0)
+		{
+			Manager.LogClusters();
+		}
+		else if (xr_strcmp(Command, "on") == 0)
+		{
+			g_dynamic_anomalies = true;
+		}
+		else if (xr_strcmp(Command, "off") == 0)
+		{
+			g_dynamic_anomalies = false;
+		}
+		else if (xr_strcmp(Command, "air") == 0 && Count > 1)
+		{
+			g_dynamic_anomalies_air = atoi(Argument) != 0;
+		}
+		else if (xr_strcmp(Command, "artefacts") == 0 && Count > 1)
+		{
+			g_dynamic_anomalies_artefacts = atoi(Argument) != 0;
+		}
+		else if (xr_strcmp(Command, "density") == 0 && Count > 1)
+		{
+			g_dynamic_anomalies_density = std::clamp(static_cast<float>(atof(Argument)), 0.f, 4.f);
+		}
+		else if (xr_strcmp(Command, "reroll") == 0 || xr_strcmp(Command, "surge") == 0)
+		{
+			Manager.ForceReroll();
+		}
+		else if (xr_strcmp(Command, "clear") == 0)
+		{
+			Manager.ReleaseAll(true);
+		}
+		else if (xr_strcmp(Command, "reload") == 0)
+		{
+			Manager.ReloadConfig();
+		}
+		else
+		{
+			Info_Print();
+			return;
+		}
+		Manager.LogStatus();
+	}
+
+	void Info_Print() const
+	{
+		Msg("dynano status | list | on | off | air <0/1> | artefacts <0/1> | density <0..4> | reroll (same as a surge) | clear (remove all until the next surge) | reload (re-read config)");
+	}
+
+	virtual void Info(TInfo& I) override
+	{
+		xr_strcpy(I, "status | list | on | off | air <0/1> | artefacts <0/1> | density <0..4> | reroll | surge | clear | reload");
+	}
+};
+
 class CCC_GSpawn : public IConsole_Command {
 public:
 	CCC_GSpawn(const char* N) : IConsole_Command(N) {
@@ -3620,6 +3701,12 @@ void CCC_RegisterCommands()
 	CMD2(CCC_Boolean, "g_artefacts_on_hud", &g_artefacts_on_hud);
 
 	CMD2(CCC_Boolean, "g_autosaves_enabled", &g_autosaves_enabled);
+
+	CMD2(CCC_Boolean, "g_dynamic_anomalies", &g_dynamic_anomalies);
+	CMD2(CCC_Boolean, "g_dynamic_anomalies_air", &g_dynamic_anomalies_air);
+	CMD2(CCC_Boolean, "g_dynamic_anomalies_artefacts", &g_dynamic_anomalies_artefacts);
+	CMD4(CCC_Float, "g_dynamic_anomalies_density", &g_dynamic_anomalies_density, 0.25f, 3.0f);
+	CMD1(CCC_DynAnomalies, "dynano");
 	CMD4(CCC_Integer, "g_autosaves_interval", &g_autosaves_interval, 1, 120);
 
 #ifndef MASTER_GOLD

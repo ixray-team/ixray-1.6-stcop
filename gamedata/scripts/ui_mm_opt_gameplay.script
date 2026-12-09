@@ -40,6 +40,13 @@ function opt_gameplay:InitControls(x, y, xml, handler)
 	handler:addCheck(self, true, "st_autosaves_enabled", "g_autosaves_enabled", system_depends.sdNothing)
 	handler:addTrack(self, true, "st_autosaves_interval", "g_autosaves_interval", 1, false, "int", true, system_depends.sdNothing, nil)
 
+	handler:lineFrame(self, true, "st_dynamic_anomalies_settings")
+
+	handler:addCheck(self, true, "st_dyn_anomalies", "g_dynamic_anomalies", system_depends.sdNothing)
+	handler:addTrack(self, true, "st_dyn_anomalies_density", "g_dynamic_anomalies_density", 0.25, false, "float", true, system_depends.sdNothing)
+	handler:addCheck(self, true, "st_dyn_anomalies_air", "g_dynamic_anomalies_air", system_depends.sdNothing)
+	handler:addCheck(self, true, "st_dyn_anomalies_artefacts", "g_dynamic_anomalies_artefacts", system_depends.sdNothing)
+
 	handler:lineFrame(self, true, "st_ui_settings")
 
 	handler:addCheck(self, true, "ui_mm_show_crosshair", "hud_crosshair", system_depends.sdNothing)

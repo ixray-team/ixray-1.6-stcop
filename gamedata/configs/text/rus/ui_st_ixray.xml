@@ -1057,4 +1057,19 @@
 	<string id="st_dlss_model_transformer2">
 		<text>Модель преобразования 2-го поколения</text>
 	</string>
+	<string id="st_dynamic_anomalies_settings">
+		<text>Динамические аномалии</text>
+	</string>
+	<string id="st_dyn_anomalies">
+		<text>Динамические аномалии (меняются после выброса)</text>
+	</string>
+	<string id="st_dyn_anomalies_density">
+		<text>Плотность динамических аномалий</text>
+	</string>
+	<string id="st_dyn_anomalies_air">
+		<text>Воздушные аномалии (грави)</text>
+	</string>
+	<string id="st_dyn_anomalies_artefacts">
+		<text>Артефакты в динамических аномалиях</text>
+	</string>
 </string_table>

@@ -43,6 +43,7 @@
 #include "space_restrictor.h"
 #include "client_spawn_manager.h"
 #include "autosave_manager.h"
+#include "DynamicAnomalies/DynamicAnomalyManager.h"
 #include "ClimableObject.h"
 #include "level_graph.h"
 #include "PHCommander.h"
@@ -153,6 +154,7 @@ CLevel::CLevel() :
 	m_space_restriction_manager = new CSpaceRestrictionManager();
 	m_client_spawn_manager		= new CClientSpawnManager();
 	m_autosave_manager			= new CAutosaveManager();
+	m_dynamic_anomaly_manager	= new CDynamicAnomalyManager(this);
 
 #ifdef DEBUG_DRAW
 	if (!g_dedicated_server)
@@ -345,6 +347,7 @@ CLevel::~CLevel()
 	xr_delete					(m_client_spawn_manager);
 
 	xr_delete					(m_autosave_manager);
+	xr_delete					(m_dynamic_anomaly_manager);
 	
 #ifdef DEBUG_DRAW
 	xr_delete					(m_debug_renderer);

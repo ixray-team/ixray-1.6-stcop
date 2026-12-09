@@ -7,6 +7,7 @@
 ////////////////////////////////////////////////////////////////////////////
 
 #include "StdAfx.h"
+#include "DynamicAnomalies/DynamicAnomalyManager.h"
 #include "alife_storage_manager.h"
 #include "../../xrCore/Kernel/TaskbarProgress.h"
 
@@ -265,6 +266,10 @@ void CALifeStorageManager::load(IReader* stream, const char* file_name)
 	}
 
 	Level().autosave_manager().on_game_loaded();
+	if (Level().dynamic_anomaly_manager() != nullptr)
+	{
+		Level().dynamic_anomaly_manager()->OnGameLoaded();
+	}
 }
 
 // Loading a save in game does not reload the level, so the load scope is opened here.
