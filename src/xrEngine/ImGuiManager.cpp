@@ -217,7 +217,7 @@ void CImGuiManager::RenderFrame()
 
 		if (!CaptureInputs)
 		{
-			for (auto& Window : ImGui::GetCurrentContext()->Windows) 
+			for (auto& Window : ImGui::GetCurrentContext()->Windows)
 			{
 				Window->Flags |= ImGuiWindowFlags_NoInputs;
 			}
