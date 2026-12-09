@@ -70,6 +70,12 @@ artefacts_table = {
 
 taken_artefacts = {}
 
+function get_surges_counter()
+	if actor_statistic == nil then
+		return 0
+	end
+	return actor_statistic.surges or 0
+end
 function inc_surges_counter()
 	actor_statistic.surges = actor_statistic.surges + 1
 end

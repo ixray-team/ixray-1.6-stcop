@@ -32,6 +32,7 @@ class	NET_Queue_Event;
 class	CSE_Abstract;
 class	NET_Event;
 class	CSpaceRestrictionManager;
+class	CDynamicAnomalyManager;
 class	CSeniorityHierarchyHolder;
 class	CClientSpawnManager;
 class	CGameObject;
@@ -113,6 +114,7 @@ protected:
 	CClientSpawnManager			*m_client_spawn_manager;
 	// autosave manager
 	CAutosaveManager			*m_autosave_manager;
+	CDynamicAnomalyManager		*m_dynamic_anomaly_manager = nullptr;
 
 
 #ifdef DEBUG_DRAW
@@ -397,6 +399,7 @@ public:
 	IC CSeniorityHierarchyHolder	&seniority_holder			();
 	IC CClientSpawnManager			&client_spawn_manager		();
 	IC CAutosaveManager				&autosave_manager			();
+	CDynamicAnomalyManager*				dynamic_anomaly_manager		() { return m_dynamic_anomaly_manager; }
 #ifdef DEBUG_DRAW
 	IC CDebugRenderer				&debug_renderer				();
 #endif

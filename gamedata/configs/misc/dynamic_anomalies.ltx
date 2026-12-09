@@ -1,0 +1,168 @@
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Dynamic anomalies
+;; Switch: Options -> Gameplay, or console: g_dynamic_anomalies 1 / dynano on
+;; Console: dynano status | list | reroll | clear | reload | density <n> | air <0/1> | artefacts <0/1>
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+[dynamic_anomalies]
+; Levels (game graph names) where clusters may spawn. Empty = every level.
+allowed_levels = zaton, jupiter, pripyat
+
+; The world is re-rolled whenever this Lua function returns a new number (surge counter).
+; If the function is missing, relocate_hours of game time is used instead (0 = never relocate).
+epoch_function = xr_statistic.get_surges_counter
+relocate_hours = 24
+
+; Optional Lua veto: function(level_name, game_vertex, x, y, z, cluster_type) -> bool, false forbids the cluster.
+; Example: veto_function = dynamic_anomalies_rules.can_spawn
+veto_function =
+
+cluster_types = dyn_cluster_gravi, dyn_cluster_electra, dyn_cluster_thermal, dyn_cluster_chemical
+context_rules = dyn_ctx_zaton, dyn_ctx_jupiter, dyn_ctx_pripyat
+exclusion_rules = dyn_excl_safe_zones, dyn_excl_story_objects
+
+; true: every game vertex of the actor's level gets its cluster at once (new game, entering a level, after a surge).
+; false: only vertices within activation_radius (m) around the actor are used.
+full_level_generation = true
+activation_radius = 180
+; Clusters created in the first pass of a level / epoch, then per update.
+initial_sweep_clusters = 40
+sweep_clusters = 4
+; Chance that a game vertex hosts a cluster in a given epoch (scaled by the density option).
+vertex_cluster_chance = 0.10
+; Hard limits for everything the system keeps in the world.
+max_clusters = 60
+max_objects = 400
+; Never create a cluster closer than this (m, plus cluster radius) to the actor.
+min_actor_distance = 45
+; Old clusters are removed on a new epoch only when the actor is farther than this (0 = always, right after the surge).
+relocate_min_distance = 0
+; Used when the option is switched off: clusters are removed once the actor is farther than this.
+release_distance = 120
+; Distance kept to anomalies placed by the level designers (m).
+static_anomaly_clearance = 25
+
+; Performance
+update_period_ms = 1500
+vertex_budget = 16
+anchor_cache_ms = 20000
+retry_ms = 45000
+
+; 0 = derived from the save, any other number gives a different world layout.
+seed = 0
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Context: tags of game graph vertices.
+;; Conditions (all given ones must match): level, vertices (ids and ranges), location_types (game graph location ids),
+;; center + radius (level coordinates).
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+[dyn_ctx_zaton]
+level = zaton
+tags = swamp, wet
+
+[dyn_ctx_jupiter]
+level = jupiter
+tags = industrial, metal
+
+[dyn_ctx_pripyat]
+level = pripyat
+tags = urban, industrial, metal
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Exclusions: no clusters inside, no matter the type.
+;; Region: level / vertices / location_types / center + radius (+ margin).
+;; Anchors: around server objects matched by section (anchor_sections), object name (anchor_names),
+;; story id (anchor_story_ids), or any story object (anchor_any_story), within anchor_radius + margin.
+;; Activation: require_info / forbid_info (actor info portions), the rule works only while they hold.
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+[dyn_excl_safe_zones]
+anchor_names = zat_stalker_base_smart, zat_a2*, jup_a6*, jup_b6*, pri_a16*
+anchor_radius = 90
+margin = 20
+
+[dyn_excl_story_objects]
+anchor_any_story = true
+anchor_radius = 25
+margin = 5
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Cluster types. One cluster has one type only, different types keep separation_other_type apart.
+;; zones / artefacts: section:weight list.
+;; require_tags / forbid_tags: hard context filters; tag_weights: tag:multiplier on the type weight.
+;; air_chance: share of anomalies hanging in the air (air_height_min..max above the ground).
+;; artefact_chance: per anomaly, artefact_max: per cluster.
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+[dyn_cluster_gravi]
+weight = 3
+zones = zone_mine_gravitational_weak:3, zone_mine_gravitational_average:2, zone_mine_gravitational_strong:1
+min_count = 3
+max_count = 6
+cluster_radius_min = 10
+cluster_radius_max = 24
+spacing = 5
+zone_radius_min = 2.5
+zone_radius_max = 4
+air_chance = 0.5
+air_height_min = 2
+air_height_max = 9
+artefact_chance = 0.35
+artefact_max = 2
+artefact_anomaly_value = 1
+artefacts = af_vyvert:3, af_gravi:3, af_gold_fish:1
+separation_other_type = 70
+separation_same_type = 10
+max_clusters = 20
+
+[dyn_cluster_electra]
+weight = 1.5
+tag_weights = metal:3, industrial:2, swamp:0.5
+zones = zone_mine_electric_weak:3, zone_mine_electric_average:2, zone_mine_electric_strong:1
+min_count = 2
+max_count = 5
+cluster_radius_min = 8
+cluster_radius_max = 18
+spacing = 4
+zone_radius_min = 2
+zone_radius_max = 3.5
+artefact_chance = 0.3
+artefact_max = 2
+artefacts = af_electra_sparkler:3, af_electra_flash:2, af_electra_moonlight:1
+separation_other_type = 70
+max_clusters = 14
+
+[dyn_cluster_thermal]
+weight = 1
+tag_weights = industrial:1.5, swamp:0.3
+zones = zone_mine_thermal_weak:3, zone_mine_thermal_average:2, zone_mine_thermal_strong:1
+min_count = 2
+max_count = 5
+cluster_radius_min = 8
+cluster_radius_max = 16
+spacing = 4
+zone_radius_min = 2
+zone_radius_max = 3.5
+artefact_chance = 0.3
+artefact_max = 2
+artefacts = af_fireball:3, af_fire:1
+separation_other_type = 70
+max_clusters = 14
+
+[dyn_cluster_chemical]
+weight = 1
+tag_weights = swamp:3, wet:2
+zones = zone_mine_acidic_weak:3, zone_mine_acidic_average:2, zone_mine_acidic_strong:1
+min_count = 2
+max_count = 5
+cluster_radius_min = 8
+cluster_radius_max = 18
+spacing = 4
+zone_radius_min = 2
+zone_radius_max = 3.5
+artefact_chance = 0.3
+artefact_max = 2
+artefacts = af_medusa:3, af_cristall:2, af_night_star:1
+separation_other_type = 70
+max_clusters = 14

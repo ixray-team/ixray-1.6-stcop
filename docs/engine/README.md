@@ -28,6 +28,8 @@ Current branch uses separate `xrRender_R1`, `xrRender_R2`, and `xrRender_R4` cli
 | [cinema-editor.md](cinema-editor.md) | In-game Cinema Editor for timeline, scene playback, camera lenses, audio and export |
 | [dof-setup.md](dof-setup.md) | Configure classic and physical depth of field and preview lens profiles |
 | [cinema-film-maker-editor.md](cinema-film-maker-editor.md) | In-game Cinema Film Maker Editor: fake NPCs and particles, held items, animation playlists, scene save/load |
+| [dynamic-anomalies.md](dynamic-anomalies.md) | Динамические аномалии: кластеры по гейм-графу, смена после выброса, конфиг, консоль |
+| [dynamic-anomalies.en.md](dynamic-anomalies.en.md) | Dynamic anomalies (English): game graph clusters, surge relocation, config, console |
 | [build.md](build.md) | Targets and CMake options |
 | [style.md](style.md) | RAII, types, platform split |
 

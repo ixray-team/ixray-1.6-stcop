@@ -1063,4 +1063,19 @@
 	<string id="st_dlss_model_transformer2">
 		<text>2nd gen transformer model</text>
 	</string>
+	<string id="st_dynamic_anomalies_settings">
+		<text>Dynamic anomalies</text>
+	</string>
+	<string id="st_dyn_anomalies">
+		<text>Dynamic anomalies (change after each surge)</text>
+	</string>
+	<string id="st_dyn_anomalies_density">
+		<text>Dynamic anomalies density</text>
+	</string>
+	<string id="st_dyn_anomalies_air">
+		<text>Airborne gravitational anomalies</text>
+	</string>
+	<string id="st_dyn_anomalies_artefacts">
+		<text>Artefacts in dynamic anomalies</text>
+	</string>
 </string_table>
