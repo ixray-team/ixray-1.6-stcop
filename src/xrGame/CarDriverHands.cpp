@@ -1321,14 +1321,15 @@ void CCarDriverHands::UpdateRegrip(float WheelAngle, const char* CarSection)
 		SnapGearReturn = true;
 	}
 
-	// Only one hand may be off the wheel. While the lever hand is away, the
-	// wheel hand keeps the grip it had when the lever hand left: its phase is
-	// frozen instead of following the wheel, so it stays on the rim. If the
-	// wheel then needs a real regrip, the lever hand is recalled early and the
-	// frozen hand resumes only once it is back. The returning gear hand was
-	// selected above, so it is not frozen here. When the gear hand left from
-	// its own regrip there is no frozen grip of the other hand to protect, so
-	// the recall is skipped: the trip ends by itself.
+	// Only one hand may be off the wheel. While the lever hand is away, a
+	// wheel hand that is resting on the rim keeps the grip it had when the
+	// lever hand left: its phase is frozen instead of following the wheel, so
+	// it stays on the rim. If the wheel then needs a real regrip, the lever
+	// hand is recalled early and the frozen hand resumes only once it is back.
+	// The returning gear hand was selected above, so it is not frozen here.
+	// When the gear hand left from its own regrip there is no frozen grip of
+	// the other hand to protect, so the recall is skipped: the trip ends by
+	// itself.
 	if (GearActive && GearOffWheel && ActiveHand != GearHand)
 	{
 		constexpr float RecallGap = 0.2f;
@@ -1337,7 +1338,16 @@ void CCarDriverHands::UpdateRegrip(float WheelAngle, const char* CarSection)
 		{
 			GearReturning = true;
 		}
-		TargetProgress = Progress;
+
+		// A hand in the middle of a hand-over-hand move is not on the rim, so
+		// freezing it would leave it hanging in the air with open fingers
+		// until the lever hand returns. Only a hand that is already at a grip
+		// is pinned; a moving hand finishes its move and lands.
+		const bool WheelHandInAir = Progress > EPS_L && Progress < 1.f - EPS_L;
+		if (!WheelHandInAir)
+		{
+			TargetProgress = Progress;
+		}
 	}
 
 	// The phase lag drives the hand-over-hand move. The active hand is built
