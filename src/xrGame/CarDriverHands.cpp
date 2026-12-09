@@ -592,6 +592,7 @@ void CCarDriverHands::ResetStates()
 	HasLastGearLocal = false;
 	LeftForearmTwistAngle = 0.f;
 	RightForearmTwistAngle = 0.f;
+	ForearmTwistSeeded = false;
 
 	for (auto& Hand : FingerState)
 	{
@@ -1865,6 +1866,21 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 
 	// The forearm share applies to every hand target: steering twist, regrip
 	// and the gear lever all use the same distribution.
+	//
+	// On the first frame after entering the car the accumulators have no
+	// history. SolveLimb unwraps the measured hand twist against them, so a
+	// wheel that is already turned makes the first measurement land on a
+	// wrapped side and the forearm is rolled the other way for the whole
+	// drive. Seed them from the target twist of this frame: the steering
+	// twist is a known, continuous function of the wheel angle, and the
+	// nearest-side unwrap then picks the same side a slow turn would.
+	if (!ForearmTwistSeeded)
+	{
+		LeftForearmTwistAngle = LeftTwist;
+		RightForearmTwistAngle = RightTwist;
+		ForearmTwistSeeded = true;
+	}
+
 	Solve(LeftIK, LeftClavicle, LeftTarget, LeftPole, ForearmTwistShare, &LeftForearmTwistAngle);
 	Solve(RightIK, RightClavicle, RightTarget, RightPole, ForearmTwistShare, &RightForearmTwistAngle);
 
