@@ -503,8 +503,8 @@ public:
 	}
 
 	virtual void	Status	(TStatus& S) override
-	{	
-		xr_sprintf	(S,sizeof(S),"%3.3f",*value);
+	{
+		xr_sprintf(S, sizeof(S), "%3.5f", *value);
 		while	(xr_strlen(S) && '0' == S[xr_strlen(S) - 1])	S[xr_strlen(S)-1] = 0;
 	}
 
@@ -584,7 +584,7 @@ public:
 
 	virtual void Status(TStatus& S) override
 	{
-		xr_sprintf(S, sizeof(S), "%3.3f, %3.3f, %3.3f", value->x, value->y, value->z);
+		xr_sprintf(S, sizeof(S), "%f, %f, %f", value->x, value->y, value->z);
 	}
 
 	virtual void Info(TInfo& I) override

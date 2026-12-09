@@ -40,6 +40,7 @@ CUIKnifeParams::~CUIKnifeParams()
 void CUIKnifeParams::InitFromXml(CUIXml& xml_doc)
 {
 	if (!xml_doc.NavigateToNode("knife_params", 0))	return;
+	m_bInitialized = true;
 	CUIXmlInit::InitWindow			(xml_doc, "knife_params", 0, this);
 	CUIXmlInit::InitStatic			(xml_doc, "knife_params:prop_line",			  0, &m_Prop_line);
 
@@ -135,5 +136,5 @@ void CUIKnifeParams::SetInfo(CInventoryItem* slot_wpn, CInventoryItem& cur_wpn)
 bool CUIKnifeParams::Check(CInventoryItem& cur_wpn)
 {
 	CWeaponKnife* knife = cur_wpn.cast_weapon_knife();
-	return knife && knife->m_bShowKnifeStats;
+	return m_bInitialized && knife && knife->m_bShowKnifeStats;
 }

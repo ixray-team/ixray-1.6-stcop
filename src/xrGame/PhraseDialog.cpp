@@ -138,17 +138,18 @@ bool CPhraseDialog::SayPhrase (DIALOG_SHARED_PTR& phrase_dialog, const shared_st
 
 		}
 
-		R_ASSERT2	(
-			!phrase_dialog->m_PhraseVector.empty(),
-			make_string<const char*>(
-				"No available phrase to say, dialog[%s]",
-				*phrase_dialog->m_DialogId
-			)
-		);
-
-		//упорядочить списко по убыванию благосклонности
-		std::sort(phrase_dialog->m_PhraseVector.begin(),
-				 phrase_dialog->m_PhraseVector.end(), PhraseGoodwillPred);
+		if (phrase_dialog->m_PhraseVector.empty())
+		{
+			Msg("! [dialog] no available phrase to say after [%s] in dialog [%s], the dialog is finished",
+				phrase_id.c_str(),
+				phrase_dialog->m_DialogId.c_str());
+			phrase_dialog->m_bFinished = true;
+		}
+		else
+		{
+			// упорядочить списко по убыванию благосклонности
+			std::sort(phrase_dialog->m_PhraseVector.begin(), phrase_dialog->m_PhraseVector.end(), PhraseGoodwillPred);
+		}
 	}
 
 

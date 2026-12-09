@@ -182,7 +182,12 @@ void player_hud_motion_container::load_default_motions(IKinematicsAnimated* mode
 		}
 	}
 
-	R_ASSERT2(pm->m_animations.size(), make_string<const char*>("motion not found [%s]", pm->m_base_name.c_str()));
+	if (pm->m_animations.empty())
+	{
+		Msg("! motion [%s] of [%s] is not in the model, the motion is skipped", pm->m_base_name.c_str(), sect.c_str());
+		m_names[data.first] = false;
+		m_anims.pop_back();
+	}
 }
 
 void player_hud_motion_container::load_bonepart_motions(IKinematicsAnimated* model, const CInifile::Item& data, const shared_str& sect)
