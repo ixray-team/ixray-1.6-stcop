@@ -1,11 +1,12 @@
 #include "SoundHrtf.h"
 #include "SoundEffect.h"
 #include "SoundHrtfData.h"
-#include <pffft.h>
+#include "xr_pffft.h"
 
 namespace
 {
 	namespace HrtfData = XRay::Sound::HrtfData;
+	namespace PFFFT = XRay::Sound::PFFFT;
 
 	// Overlap-save frame: one mixer block plus the HRIR history (1024 + 256 = 2^8 * 5, a valid pffft size)
 	constexpr u32 FftSize = SND_BLOCKSIZE + 256;
@@ -57,7 +58,7 @@ namespace
 		bool Allocate(size_t Count)
 		{
 			Free();
-			Data = (float*)pffft_aligned_malloc(Count * sizeof(float));
+			Data = (float*)PFFFT::AlignedMalloc(Count * sizeof(float));
 			if (Data == nullptr)
 			{
 				return false;
@@ -69,7 +70,7 @@ namespace
 
 		void Free()
 		{
-			pffft_aligned_free(Data);
+			PFFFT::AlignedFree(Data);
 			Data = nullptr;
 		}
 
@@ -177,7 +178,7 @@ namespace
 
 			if (Setup != nullptr)
 			{
-				pffft_destroy_setup(Setup);
+				PFFFT::DestroySetup(Setup);
 				Setup = nullptr;
 			}
 
@@ -234,7 +235,7 @@ namespace
 			return Renderer != 0 && Renderer <= Renderers.size() ? Renderers[Renderer - 1].get() : nullptr;
 		}
 
-		PFFFT_Setup* GetSetup() const
+		PFFFT::Setup* GetSetup() const
 		{
 			return Setup;
 		}
@@ -257,7 +258,7 @@ namespace
 				return false;
 			}
 
-			Setup = pffft_new_setup((int)FftSize, PFFFT_REAL);
+			Setup = PFFFT::CreateSetup((int)FftSize);
 			if (Setup == nullptr || !Spectra.Allocate((size_t)HrtfData::Channels * FftSize))
 			{
 				Msg("! [Sound] HRTF: can't create the %u point FFT, voices fall back to stereo panning", FftSize);
@@ -272,7 +273,7 @@ namespace
 			{
 				memset(Time, 0, sizeof(Time));
 				memcpy(Time, HrtfData::ShHrir[Channel], sizeof(HrtfData::ShHrir[Channel]));
-				pffft_transform(Setup, Time, Spectra.Get() + (size_t)Channel * FftSize, Work, PFFFT_FORWARD);
+				PFFFT::Transform(Setup, Time, Spectra.Get() + (size_t)Channel * FftSize, Work, PFFFT::Direction::Forward);
 			}
 
 			Renderers.reserve(RendererLimit);
@@ -280,7 +281,7 @@ namespace
 			return true;
 		}
 
-		PFFFT_Setup* Setup = nullptr;
+		PFFFT::Setup* Setup = nullptr;
 		CFftBuffer Spectra;
 		bool Failed = false;
 		xr_vector<xr_unique_ptr<CHrtfRenderer>> Renderers;
@@ -289,11 +290,11 @@ namespace
 
 	CHrtfLibrary GHrtf;
 
-	void RenderBlock(PFFFT_Setup* Setup, const float* Input, const float* Filter, float* Output, float* Spectrum, float* Time, float* Work)
+	void RenderBlock(PFFFT::Setup* Setup, const float* Input, const float* Filter, float* Output, float* Spectrum, float* Time, float* Work)
 	{
 		memset(Spectrum, 0, FftSize * sizeof(float));
-		pffft_zconvolve_accumulate(Setup, Input, Filter, Spectrum, 1.0f / (float)FftSize);
-		pffft_transform(Setup, Spectrum, Time, Work, PFFFT_BACKWARD);
+		PFFFT::ZConvolveAccumulate(Setup, Input, Filter, Spectrum, 1.0f / (float)FftSize);
+		PFFFT::Transform(Setup, Spectrum, Time, Work, PFFFT::Direction::Backward);
 
 		// Overlap-save: the first HistoryFrames samples are circular-convolution garbage
 		memcpy(Output, Time + HistoryFrames, SND_BLOCKSIZE * sizeof(float));
@@ -330,7 +331,7 @@ namespace
 
 	void CHrtfRenderer::Process(const CHrtfLibrary& Library, float** Data, const float* Target, float TargetAttenuation)
 	{
-		PFFFT_Setup* Setup = Library.GetSetup();
+		PFFFT::Setup* Setup = Library.GetSetup();
 
 		alignas(64) float Window[FftSize];
 		alignas(64) float Input[FftSize];
@@ -342,7 +343,7 @@ namespace
 		memcpy(Window, History, sizeof(History));
 		memcpy(Window + HistoryFrames, Data[0], SND_BLOCKSIZE * sizeof(float));
 		memcpy(History, Window + SND_BLOCKSIZE, sizeof(History));
-		pffft_transform(Setup, Window, Input, Work, PFFFT_FORWARD);
+		PFFFT::Transform(Setup, Window, Input, Work, PFFFT::Direction::Forward);
 
 		float Delta = 0.0f;
 		for (u32 Channel = 0; Channel < HrtfData::Channels; Channel++)

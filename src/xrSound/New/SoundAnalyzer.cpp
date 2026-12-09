@@ -1,21 +1,23 @@
 #include "SoundAnalyzer.h"
-#include <pffft.h>
+#include "xr_pffft.h"
+
+namespace PFFFT = XRay::Sound::PFFFT;
 
 SoundSpectrumAnalyzer::SoundSpectrumAnalyzer()
 {
-	Input = (float*)pffft_aligned_malloc(MaxFftSize * sizeof(float));
-	Output = (float*)pffft_aligned_malloc(MaxFftSize * sizeof(float));
-	Work = (float*)pffft_aligned_malloc(MaxFftSize * sizeof(float));
+	Input = (float*)PFFFT::AlignedMalloc(MaxFftSize * sizeof(float));
+	Output = (float*)PFFFT::AlignedMalloc(MaxFftSize * sizeof(float));
+	Work = (float*)PFFFT::AlignedMalloc(MaxFftSize * sizeof(float));
 }
 
 SoundSpectrumAnalyzer::~SoundSpectrumAnalyzer()
 {
-	pffft_aligned_free(Input);
-	pffft_aligned_free(Output);
-	pffft_aligned_free(Work);
+	PFFFT::AlignedFree(Input);
+	PFFFT::AlignedFree(Output);
+	PFFFT::AlignedFree(Work);
 	if (Setup != nullptr)
 	{
-		pffft_destroy_setup(Setup);
+		PFFFT::DestroySetup(Setup);
 	}
 }
 
@@ -33,10 +35,10 @@ bool SoundSpectrumAnalyzer::Prepare(u32 FftSize)
 
 	if (Setup != nullptr)
 	{
-		pffft_destroy_setup(Setup);
+		PFFFT::DestroySetup(Setup);
 	}
 
-	Setup = pffft_new_setup((int)FftSize, PFFFT_REAL);
+	Setup = PFFFT::CreateSetup((int)FftSize);
 	Size = Setup != nullptr ? FftSize : 0;
 
 	float Sum = 0.0f;
@@ -74,7 +76,7 @@ bool SoundSpectrumAnalyzer::Analyze(const float* Samples, u32 FftSize, float* Ba
 	}
 
 	// Ordered real output: [0] DC, [1] Nyquist, then re / im pairs
-	pffft_transform_ordered(Setup, Input, Output, Work, PFFFT_FORWARD);
+	PFFFT::TransformOrdered(Setup, Input, Output, Work, PFFFT::Direction::Forward);
 	const u32 Last = FftSize / 2;
 	Magnitudes[0] = std::abs(Output[0]) * WindowGain * 0.5f;
 	Magnitudes[Last] = std::abs(Output[1]) * WindowGain * 0.5f;

@@ -79,7 +79,6 @@ if(NOT IXRAY_COMPRESSOR_ONLY)
     set_target_properties(NvTriStrip PROPERTIES ${IXRAY_FOLDER_3RD})
     set_target_properties(crypto PROPERTIES ${IXRAY_FOLDER_3RD})
     set_target_properties(lunasvg PROPERTIES ${IXRAY_FOLDER_3RD})
-    set_target_properties(pffft PROPERTIES ${IXRAY_FOLDER_3RD})
     set_target_properties(plutovg PROPERTIES ${IXRAY_FOLDER_3RD})
 endif()
 

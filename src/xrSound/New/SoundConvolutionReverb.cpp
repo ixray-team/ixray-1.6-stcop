@@ -2,6 +2,8 @@
 #include "SoundEffect.h"
 #include "SoundSource.h"
 
+namespace PFFFT = XRay::Sound::PFFFT;
+
 // RBJ audio EQ cookbook peaking filter.
 static void ApplyBellEQ(xr_vector<xr_vector<float>>& IR, float CenterHz, float Q, float GainDb)
 {
@@ -156,17 +158,17 @@ CConvolutionReverb::~CConvolutionReverb()
 
 void CConvolutionReverb::Free()
 {
-	pffft_aligned_free(IrSpectra);
-	pffft_aligned_free(Fdl);
-	pffft_aligned_free(InputWindow);
-	pffft_aligned_free(Spectrum);
-	pffft_aligned_free(TimeOut);
-	pffft_aligned_free(Work);
+	PFFFT::AlignedFree(IrSpectra);
+	PFFFT::AlignedFree(Fdl);
+	PFFFT::AlignedFree(InputWindow);
+	PFFFT::AlignedFree(Spectrum);
+	PFFFT::AlignedFree(TimeOut);
+	PFFFT::AlignedFree(Work);
 	IrSpectra = Fdl = InputWindow = Spectrum = TimeOut = Work = nullptr;
 
 	if (Setup != nullptr)
 	{
-		pffft_destroy_setup(Setup);
+		PFFFT::DestroySetup(Setup);
 		Setup = nullptr;
 	}
 
@@ -236,13 +238,13 @@ bool CConvolutionReverb::Build(xr_vector<xr_vector<float>>& IR)
 	const size_t SpectraSize = (size_t)SND_CHANNEL_COUNT * NumPartitions * FFT_SIZE * sizeof(float);
 	const size_t BufferSize = FFT_SIZE * sizeof(float);
 
-	Setup = pffft_new_setup((int)FFT_SIZE, PFFFT_REAL);
-	IrSpectra = (float*)pffft_aligned_malloc(SpectraSize);
-	Fdl = (float*)pffft_aligned_malloc(SpectraSize);
-	InputWindow = (float*)pffft_aligned_malloc(SND_CHANNEL_COUNT * BufferSize);
-	Spectrum = (float*)pffft_aligned_malloc(BufferSize);
-	TimeOut = (float*)pffft_aligned_malloc(BufferSize);
-	Work = (float*)pffft_aligned_malloc(BufferSize);
+	Setup = PFFFT::CreateSetup((int)FFT_SIZE);
+	IrSpectra = (float*)PFFFT::AlignedMalloc(SpectraSize);
+	Fdl = (float*)PFFFT::AlignedMalloc(SpectraSize);
+	InputWindow = (float*)PFFFT::AlignedMalloc(SND_CHANNEL_COUNT * BufferSize);
+	Spectrum = (float*)PFFFT::AlignedMalloc(BufferSize);
+	TimeOut = (float*)PFFFT::AlignedMalloc(BufferSize);
+	Work = (float*)PFFFT::AlignedMalloc(BufferSize);
 
 	if (Setup == nullptr || IrSpectra == nullptr || Fdl == nullptr || InputWindow == nullptr || Spectrum == nullptr || TimeOut == nullptr || Work == nullptr)
 	{
@@ -261,7 +263,7 @@ bool CConvolutionReverb::Build(xr_vector<xr_vector<float>>& IR)
 			memcpy(TimeOut, IR[Channel].data() + Start, Count * sizeof(float));
 
 			float* Dest = IrSpectra + ((size_t)Channel * NumPartitions + Part) * FFT_SIZE;
-			pffft_transform(Setup, TimeOut, Dest, Work, PFFFT_FORWARD);
+			PFFFT::Transform(Setup, TimeOut, Dest, Work, PFFFT::Direction::Forward);
 		}
 	}
 
@@ -309,16 +311,16 @@ void CConvolutionReverb::Process(float** Input, float** Output, bool HasInput)
 		float* ChannelFdl = Fdl + (size_t)Channel * NumPartitions * FFT_SIZE;
 		const float* ChannelIr = IrSpectra + (size_t)Channel * NumPartitions * FFT_SIZE;
 
-		pffft_transform(Setup, Window, ChannelFdl + (size_t)FdlHead * FFT_SIZE, Work, PFFFT_FORWARD);
+		PFFFT::Transform(Setup, Window, ChannelFdl + (size_t)FdlHead * FFT_SIZE, Work, PFFFT::Direction::Forward);
 
 		memset(Spectrum, 0, FFT_SIZE * sizeof(float));
 		for (u32 Part = 0; Part < NumPartitions; Part++)
 		{
 			const u32 Index = (FdlHead + Part) % NumPartitions;
-			pffft_zconvolve_accumulate(Setup, ChannelFdl + (size_t)Index * FFT_SIZE, ChannelIr + (size_t)Part * FFT_SIZE, Spectrum, InvN);
+			PFFFT::ZConvolveAccumulate(Setup, ChannelFdl + (size_t)Index * FFT_SIZE, ChannelIr + (size_t)Part * FFT_SIZE, Spectrum, InvN);
 		}
 
-		pffft_transform(Setup, Spectrum, TimeOut, Work, PFFFT_BACKWARD);
+		PFFFT::Transform(Setup, Spectrum, TimeOut, Work, PFFFT::Direction::Backward);
 
 		// Overlap-save: the first half is circular-convolution garbage.
 		float* Dest = Output[Channel];

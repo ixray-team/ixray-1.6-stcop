@@ -29,9 +29,6 @@ if (IXRAY_EDITORS)
     include("${CMAKE_MODULE_PATHEX}/cgltf.cmake")
 endif()
 
-# Sound FFT (convolution reverb, HRTF, spectrum analyzer)
-include("${CMAKE_MODULE_PATHEX}/pffft.cmake")
-
 if(IXRAY_PHYSICS_BACKEND STREQUAL "Box3D")
     include("${CMAKE_MODULE_PATHEX}/Box3D.cmake")
 endif()
