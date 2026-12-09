@@ -15,6 +15,7 @@ class CActor;
 class CUIStackPanel;
 class CInventoryItem;
 class CUIHudGroupCatalog;
+class CWeaponMagazined;
 
 int const it_max = ALife::infl_max_count - 1;
 
@@ -71,6 +72,7 @@ private:
 	bool				m_b_force_update;
 	bool				m_weapon_icon_show_weapon_name = false;
 	bool				m_use_adaptive_ammo_widget = false;
+	bool				GroupAmmoReserves = false;
 	bool				m_use_fire_mode_icons = false;
 	bool				m_use_fire_mode_text_labels = false;
 	EWpnIconHudMode		m_wpnIconHudMode = EWpnIconHudMode::Legacy;
@@ -205,6 +207,7 @@ protected:
 
 			void	HideCaliberHudWidgets	();
 			void	UpdateCaliberHudForItem	( CInventoryItem* item );
+	void UpdateAmmoReserveCounters(const CWeaponMagazined* Weapon);
 			shared_str ResolveFireModeDisplayText(const shared_str& fireModeCode) const;
 
 			bool	IsContextualDisplayEnabled	() const;

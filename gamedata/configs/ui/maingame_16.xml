@@ -172,7 +172,7 @@
         <text align="c" vert_align="c" font="letterica16">quick_use_str_4</text>
     </quick_slot3_text>
 
-	<hud_states x="0" y="0" width="1024" height="768" stretch="1">
+	<hud_states x="0" y="0" width="1024" height="768" stretch="1" group_ammo_reserves="1">
 <!--
 		<bleeding_level_1 x="150" y="-42" width="13" height="26" light_anim="ui_slow_blinking" la_cyclic="1" la_texture="1" la_text="0" la_alpha="1" stretch="1">
 			<texture r="255" g="0"  b="0" a="255">ui_inGame2_blood_icon_part_1</texture>

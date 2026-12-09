@@ -220,6 +220,7 @@ ALife::EInfluenceType CUIHudStatesWnd::get_indik_type( ALife::EHitType hit_type 
 
 void CUIHudStatesWnd::InitFromXml( CUIXml& xml, const char* path )
 {
+	GroupAmmoReserves = xml.ReadAttribInt(path, 0, "group_ammo_reserves", 0) != 0;
     XML_NODE* stored_root = xml.GetLocalRoot();
     if (xml.NavigateToNode(path))
     {
@@ -810,6 +811,60 @@ void CUIHudStatesWnd::UpdateCaliberHudForItem(CInventoryItem* item)
     }
 }
 
+void CUIHudStatesWnd::UpdateAmmoReserveCounters(const CWeaponMagazined* Weapon)
+{
+	const u8 ActiveAmmoType = Weapon ? Weapon->AmmoType.MagazineType : u8(CWeapon::undefined_ammo_type);
+	const bool ShowPrimaryCounters = m_wpnIconHudMode != EWpnIconHudMode::Caliber;
+	const bool GroupReserves = GroupAmmoReserves && ShowPrimaryCounters && Weapon;
+	const char* FirstReserve = m_item_info.fmj_ammo.c_str();
+	const char* SecondReserve = m_item_info.ap_ammo.c_str();
+	string32 ActiveReserveText = {};
+	string32 AlternativeReserveText = {};
+
+	if (GroupReserves && xr_strcmp(m_item_info.total_ammo.c_str(), "∞") != 0)
+	{
+		// The reserve counters track the primary weapon in both firing modes.
+		const auto& AmmoTypes = Weapon->getAmmoTypes(false);
+		const u8 PrimaryAmmoType = Weapon->GetAmmoType(false);
+		if (PrimaryAmmoType < AmmoTypes.size())
+		{
+			xr_sprintf(ActiveReserveText, "%d", Weapon->GetAmmoCount_forType(AmmoTypes[PrimaryAmmoType]));
+			int AlternativeReserve = 0;
+			for (u32 Index = 0; Index < AmmoTypes.size(); ++Index)
+			{
+				if (Index != PrimaryAmmoType)
+				{
+					AlternativeReserve += Weapon->GetAmmoCount_forType(AmmoTypes[Index]);
+				}
+			}
+			if (AmmoTypes.size() > 1)
+			{
+				xr_sprintf(AlternativeReserveText, "%d", AlternativeReserve);
+			}
+			FirstReserve = ActiveReserveText;
+			SecondReserve = AlternativeReserveText;
+		}
+	}
+
+	const auto SetCounter = [this](CUIStatic* Counter, bool Visible, const char* Text, bool Active)
+	{
+		if (Counter)
+		{
+			Counter->Show(Visible);
+			if (Visible)
+			{
+				Counter->SetText(Text);
+				Counter->SetTextColor(Active ? m_ui_weapon_ammo_color_active : m_ui_weapon_ammo_color_inactive);
+			}
+		}
+	};
+
+	const bool HighlightFirstReserve = GroupReserves ? !Weapon->IsGrenadeMode() : ActiveAmmoType == 0;
+	SetCounter(m_ui_weapon_fmj_ammo, ShowPrimaryCounters, FirstReserve, HighlightFirstReserve);
+	SetCounter(m_ui_weapon_ap_ammo, ShowPrimaryCounters, SecondReserve, !GroupReserves && ActiveAmmoType == 1);
+	SetCounter(m_ui_weapon_third_ammo, !GroupReserves, m_item_info.third_ammo.c_str(), ActiveAmmoType == 2);
+}
+
 void CUIHudStatesWnd::UpdateActiveItemInfo(CActor* actor)
 {
     PIItem item = actor->inventory().ActiveItem();
@@ -1332,71 +1387,7 @@ void CUIHudStatesWnd::UpdateActiveItemInfo(CActor* actor)
             m_ui_weapon_cur_ammo->SetText(m_item_info.cur_ammo.c_str());
         }
 
-        if (m_wpnIconHudMode == EWpnIconHudMode::Caliber)
-        {
-            if (m_ui_weapon_fmj_ammo)
-            {
-                m_ui_weapon_fmj_ammo->Show(false);
-            }
-            if (m_ui_weapon_ap_ammo)
-            {
-                m_ui_weapon_ap_ammo->Show(false);
-            }
-        }
-        else
-        {
-            if (m_ui_weapon_fmj_ammo)
-            {
-                m_ui_weapon_fmj_ammo->Show(true);
-                m_ui_weapon_fmj_ammo->SetText(m_item_info.fmj_ammo.c_str());
-                m_ui_weapon_fmj_ammo->SetTextColor(m_ui_weapon_ammo_color_inactive);
-            }
-
-            if (m_ui_weapon_ap_ammo)
-            {
-                m_ui_weapon_ap_ammo->Show(true);
-                m_ui_weapon_ap_ammo->SetText(m_item_info.ap_ammo.c_str());
-                m_ui_weapon_ap_ammo->SetTextColor(m_ui_weapon_ammo_color_inactive);
-            }
-        }
-
-        if (m_ui_weapon_third_ammo)
-        {
-            m_ui_weapon_third_ammo->Show(true);
-            m_ui_weapon_third_ammo->SetText(m_item_info.third_ammo.c_str());
-            m_ui_weapon_third_ammo->SetTextColor(m_ui_weapon_ammo_color_inactive);
-        }
-
-        CWeaponMagazined* wpnm = item->cast_weapon_magazined();
-        if (m_wpnIconHudMode != EWpnIconHudMode::Caliber)
-        {
-            if (wpnm)
-            {
-                if (wpnm->AmmoType.MagazineType == 0 && m_ui_weapon_fmj_ammo)
-                {
-                    m_ui_weapon_fmj_ammo->SetTextColor(m_ui_weapon_ammo_color_active);
-                }
-                else if (wpnm->AmmoType.MagazineType == 1 && m_ui_weapon_ap_ammo)
-                {
-                    m_ui_weapon_ap_ammo->SetTextColor(m_ui_weapon_ammo_color_active);
-                }
-                else if (wpnm->AmmoType.MagazineType == 2 && m_ui_weapon_third_ammo)
-                {
-                    m_ui_weapon_third_ammo->SetTextColor(m_ui_weapon_ammo_color_active);
-                }
-            }
-        }
-        else if (wpnm && m_ui_weapon_third_ammo)
-        {
-            if (wpnm->AmmoType.MagazineType == 2)
-            {
-                m_ui_weapon_third_ammo->SetTextColor(m_ui_weapon_ammo_color_active);
-            }
-            else
-            {
-                m_ui_weapon_third_ammo->SetTextColor(m_ui_weapon_ammo_color_inactive);
-            }
-        }
+		UpdateAmmoReserveCounters(item->cast_weapon_magazined());
 
         if (m_ui_weapon_sign_ammo)
         {
