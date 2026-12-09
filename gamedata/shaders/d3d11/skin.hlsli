@@ -49,6 +49,18 @@ struct v_model_skinned_4
     float4 ind : TEXCOORD1;
 };
 
+struct v_model_skinned_8
+{
+    float4 P : POSITION;
+    float4 N : NORMAL;
+    float4 T : TANGENT;
+    float4 B : BINORMAL;
+    float2 tc : TEXCOORD0;
+    float4 ind0 : TEXCOORD1;
+    float4 w3_6 : TEXCOORD2;
+    float4 ind1 : TEXCOORD3;
+};
+
 #define MAX_BONES_COUNT 128
 
 cbuffer SkinConstants
@@ -327,5 +339,63 @@ v_model skinning_4(v_model_skinned_4 v)
     return o;
 }
 
+v_model skinning_8(v_model_skinned_8 v)
+{
+    float4 ind0 = unpack_D3DCOLOR(v.ind0);
+    float4 ind1 = unpack_D3DCOLOR(v.ind1);
+
+    float id[8];
+    id[0] = ind0.x * 765 + 0.3;
+    id[1] = ind0.y * 765 + 0.3;
+    id[2] = ind0.z * 765 + 0.3;
+    id[3] = ind0.w * 765 + 0.3;
+    id[4] = ind1.x * 765 + 0.3;
+    id[5] = ind1.y * 765 + 0.3;
+    id[6] = ind1.z * 765 + 0.3;
+    id[7] = ind1.w * 765 + 0.3;
+
+    float w[8];
+    w[0] = v.N.w;
+    w[1] = v.T.w;
+    w[2] = v.B.w;
+    w[3] = v.w3_6.x;
+    w[4] = v.w3_6.y;
+    w[5] = v.w3_6.z;
+    w[6] = v.w3_6.w;
+    w[7] = 1.0f - w[0] - w[1] - w[2] - w[3] - w[4] - w[5] - w[6];
+
+    float4 m0 = 0, m1 = 0, m2 = 0;
+#ifndef DISABLE_MOTION_VECTORS
+    float4 m0_old = 0, m1_old = 0, m2_old = 0;
 #endif
 
+    [unroll]
+    for (int i = 0; i < 8; ++i)
+    {
+        int idx = (int)id[i];
+        m0 += sbones_array[idx + 0] * w[i];
+        m1 += sbones_array[idx + 1] * w[i];
+        m2 += sbones_array[idx + 2] * w[i];
+
+#ifndef DISABLE_MOTION_VECTORS
+        m0_old += sbones_array_old[idx + 0] * w[i];
+        m1_old += sbones_array_old[idx + 1] * w[i];
+        m2_old += sbones_array_old[idx + 2] * w[i];
+#endif
+    }
+
+    v_model o;
+    o.P = skinning_pos(v.P, m0, m1, m2);
+    o.N = skinning_dir(v.N.xyz, m0.xyz, m1.xyz, m2.xyz);
+    o.T = skinning_dir(v.T.xyz, m0.xyz, m1.xyz, m2.xyz);
+    o.B = skinning_dir(v.B.xyz, m0.xyz, m1.xyz, m2.xyz);
+    o.tc = v.tc;
+
+#ifndef DISABLE_MOTION_VECTORS
+    o.P_old = skinning_pos(v.P, m0_old, m1_old, m2_old);
+#endif
+
+    return o;
+}
+
+#endif
