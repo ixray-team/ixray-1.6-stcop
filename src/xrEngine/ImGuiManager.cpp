@@ -213,16 +213,15 @@ void CImGuiManager::RenderFrame()
 #ifdef DEBUG_DRAW
 	if (DrawUIRender && !psDeviceFlags.test(rsClearBB))
 	{
-		for (auto& Window : ImGui::GetCurrentContext()->Windows)
-		{
-			if (Window->ParentWindow != nullptr || (Window->Flags & ImGuiWindowFlags_Tooltip) || 0 == xr_strcmp(Window->Name, "Main"))
-				continue;
-			if (CaptureInputs)
-				Window->Flags &= ~ImGuiWindowFlags_NoInputs;
-			else
-				Window->Flags |= ImGuiWindowFlags_NoInputs;
-		}
 		Windows().DrawAll();
+
+		if (!CaptureInputs)
+		{
+			for (auto& Window : ImGui::GetCurrentContext()->Windows)
+			{
+				Window->Flags |= ImGuiWindowFlags_NoInputs;
+			}
+		}
 	}
 	else 
 	{
