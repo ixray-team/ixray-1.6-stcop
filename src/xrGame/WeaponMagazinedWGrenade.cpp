@@ -1322,17 +1322,27 @@ bool CWeaponMagazinedWGrenade::GetBriefInfo(II_BriefInfo& info)
 		return false;
 	}
 
-	int total2 = m_bGrenadeMode ? GetAmmoCount(0) : GetAmmoCount2(0);
 	if (unlimited_ammo())
-		xr_sprintf(int_str, "∞");
+	{
+		info.grenade = "∞";
+		return true;
+	}
+
+	int GrenadeReserve = 0;
+	for (const shared_str& GrenadeType : getAmmoTypes(true))
+	{
+		GrenadeReserve += GetAmmoCount_forType(GrenadeType);
+	}
+
+	if (GrenadeReserve > 0)
+	{
+		xr_sprintf(int_str, "%d", GrenadeReserve);
+		info.grenade = int_str;
+	}
 	else
 	{
-		if (total2)
-			xr_sprintf(int_str, "%d", total2);
-		else
-			xr_sprintf(int_str, "X");
+		info.grenade = "X";
 	}
-	info.grenade = int_str;
 
 	return true;
 }
