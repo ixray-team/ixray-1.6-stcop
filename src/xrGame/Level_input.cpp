@@ -469,6 +469,14 @@ void CLevel::IR_OnKeyboardPress	(int key)
 			}
 		}
 		break;
+	case SDL_SCANCODE_KP_0:
+		{
+			if (!Console->bVisible)
+			{
+				Console->Execute(psActorFlags.test(AF_NO_CLIP) ? "g_no_clip off" : "g_no_clip on");
+			}
+		}
+		break;
 #ifdef DEBUG_DRAW
 	case SDL_SCANCODE_RETURN:
 	{
