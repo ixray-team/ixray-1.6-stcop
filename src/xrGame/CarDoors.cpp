@@ -2045,10 +2045,16 @@ bool CCar::TryTrunk()
 		UseDistance = Trunk.dist_to_door_avlbl;
 
 		// A recursive trunk must not bypass the configured door sequence.
-		// While it is not open yet, route the use through GetNearestDoor(),
-		// which starts or continues the chain from the first door.
-		if (Trunk.recursive_door && Trunk.state != SDoor::opened && Trunk.state != SDoor::broken)
-			return false;
+		// A jointed trunk is usable once the chain opened its lid; a rigid
+		// trunk has no lid, so the completed chain itself marks it usable.
+		if (Trunk.recursive_door)
+		{
+			const bool ChainOpened = Trunk.joint == nullptr
+				? AreRecursiveDoorsOpened()
+				: (Trunk.state == SDoor::opened || Trunk.state == SDoor::broken);
+			if (!ChainOpened)
+				return false;
+		}
 	}
 
 	// The trunk is usable only when the aim ray actually hits its bone.
@@ -2143,7 +2149,9 @@ bool CCar::AreRecursiveDoorsOpened() const
 	for (const auto& DoorEntry : m_doors_recurs)
 	{
 		const SDoor* Door = DoorEntry.second;
-		if (!Door || Door->state != SDoor::opened)
+		// A rigid leaf has nothing to open and is always passable, so it
+		// counts as opened and must not keep the chain from completing.
+		if (!Door || (Door->joint != nullptr && Door->state != SDoor::opened))
 			return false;
 	}
 
@@ -2158,7 +2166,8 @@ bool CCar::AreRecursiveDoorsClosed() const
 	for (const auto& DoorEntry : m_doors_recurs)
 	{
 		const SDoor* Door = DoorEntry.second;
-		if (!Door || Door->state != SDoor::closed)
+		// A rigid leaf never leaves closed, so it already counts as closed.
+		if (!Door || (Door->joint != nullptr && Door->state != SDoor::closed))
 			return false;
 	}
 
@@ -2179,7 +2188,10 @@ void CCar::UpdateRecursiveDoors()
 				continue;
 
 			SDoor* Door = curr_dit->second;
-			if (!Door || Door->state == SDoor::opened)
+			// A rigid leaf is already passable (it has no leaf to move) and
+			// would never report opened, so skip it instead of stalling the
+			// chain on it.
+			if (!Door || Door->joint == nullptr || Door->state == SDoor::opened)
 				continue;
 
 			if (Door->state == SDoor::opening)
@@ -2227,7 +2239,8 @@ void CCar::UpdateRecursiveDoors()
 				continue;
 
 			SDoor* Door = curr_dit->second;
-			if (!Door || Door->state == SDoor::closed)
+			// A rigid leaf is always closed; there is nothing to move back.
+			if (!Door || Door->joint == nullptr || Door->state == SDoor::closed)
 				continue;
 
 			if (Door->state == SDoor::closing)

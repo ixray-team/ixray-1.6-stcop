@@ -6688,25 +6688,37 @@ bool CCar::Use(const Fvector& pos,const Fvector& dir,const Fvector& foot_pos)
 			if (DoorIt != m_doors.end())
 			{
 				SDoor& Trunk = DoorIt->second;
-				switch (Trunk.state)
+				// A rigid trunk has no lid and never leaves closed. Its inventory
+				// is opened directly instead of going through the open/close state
+				// machine, which cannot reach opened without a joint. The trunk
+				// bone, its use_distance and a recursive chain are still honoured
+				// by TryTrunk(), which gates this path.
+				if (Trunk.joint == nullptr)
 				{
-					case SDoor::closed:
-					case SDoor::closing:
-						Trunk.Open();
-						break;
-					case SDoor::opened:
-					case SDoor::broken:
-					case SDoor::opening:
-						// An upside-down car opens the trunk lid into the ground,
-						// so the leaf never reaches opened_angle and the state
-						// stays opening. The lid is already out of the way, so
-						// the inventory must be usable from that state as well;
-						// otherwise the trunk can be opened but never looted.
-						if (CurrentGameUI())
-							CurrentGameUI()->StartCarBody(Actor(), this);
-						break;
-					default:
-						break;
+					ShowTrunk();
+				}
+				else
+				{
+					switch (Trunk.state)
+					{
+						case SDoor::closed:
+						case SDoor::closing:
+							Trunk.Open();
+							break;
+						case SDoor::opened:
+						case SDoor::broken:
+						case SDoor::opening:
+							// An upside-down car opens the trunk lid into the ground,
+							// so the leaf never reaches opened_angle and the state
+							// stays opening. The lid is already out of the way, so
+							// the inventory must be usable from that state as well;
+							// otherwise the trunk can be opened but never looted.
+							if (CurrentGameUI())
+								CurrentGameUI()->StartCarBody(Actor(), this);
+							break;
+						default:
+							break;
+					}
 				}
 			}
 			return false;
