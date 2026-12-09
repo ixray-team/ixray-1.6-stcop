@@ -99,7 +99,9 @@ public:
 	u32						m_sight_idx = 0;
 	xr_vector<CTacticalFlashLaser*> m_flash_lasers = {};
 	bool					SwitchFlashLasers(bool Torch);
-	void					UpdateSight();
+	PIItem ActiveSightAttachment() const;
+	void UpdateSight(PIItem PreviousSight);
+	void RefreshSightZoom();
 	void					UpdateBoneAiming(Fvector& HudOffset);
 	PIItem					AimBone(attachable_hud_item* Item, Fmatrix& Local);
 	static xr_optional<float> SightAimBoneZOffset(PIItem Sight);

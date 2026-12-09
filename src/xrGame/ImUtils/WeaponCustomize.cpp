@@ -164,9 +164,10 @@ namespace
 		return ImGui::ImageButton(id, surface.Surface, ImVec2(w * fit, h * fit), ImVec2(x / surface.w, y / surface.h), ImVec2((x + w) / surface.w, (y + h) / surface.h));
 	}
 
-	const char* ItemName(const shared_str& section)
+	xr_string ItemName(const shared_str& section)
 	{
-		return g_pStringTable->translate(pSettings->read_if_exists<str_c>(section, "inv_name", section.c_str())).c_str();
+		const shared_str Name = g_pStringTable->translate(pSettings->read_if_exists<str_c>(section, "inv_name", section.c_str()));
+		return IsUTF8(Name.c_str()) ? xr_string(Name.c_str()) : Platform::ANSI_TO_UTF8(Name.c_str());  
 	}
 
 	void MoveItem(ALife::_OBJECT_ID from, ALife::_OBJECT_ID to, ALife::_OBJECT_ID what)
@@ -285,7 +286,7 @@ namespace
 					ImGui::CloseCurrentPopup();
 				}
 				ImGui::SameLine();
-				ImGui::Text("%s (%u)", ItemName(section), count);
+				ImGui::Text("%s (%u)", ItemName(section).c_str(), count);
 
 				ImGui::EndDisabled();
 				ImGui::PopID();

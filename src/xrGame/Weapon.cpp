@@ -2076,8 +2076,9 @@ void CWeapon::OnAttachmentInc(PIItem item)
 
 	if (item->ItemDesc().m_aim_bone.size())
 	{
+		const PIItem PreviousSight = ActiveSightAttachment();
 		m_sights.push_back(item);
-		UpdateSight();
+		UpdateSight(PreviousSight);
 		UpdateAddonsVisibility();
 		bUpdateHUDBonesVisibility = false;
 	}
@@ -2164,13 +2165,14 @@ void CWeapon::OnAttachmentDec(PIItem item)
 		}
 	}
 
+	const PIItem PreviousSight = ActiveSightAttachment();
 	if (std::erase(m_sights, item))
 	{
 		if (m_sight_idx >= m_sights.size())
 		{
 			m_sight_idx = 0;
 		}
-		UpdateSight();
+		UpdateSight(PreviousSight);
 		UpdateAddonsVisibility();
 		bUpdateHUDBonesVisibility = false;
 	}
@@ -2193,7 +2195,12 @@ bool CWeapon::CanSwitchSight() const
 	return !IsGrenadeMode() && (GetState() == eFire || GetState() == eIdle && !IsPending());
 }
 
-void CWeapon::UpdateSight()
+PIItem CWeapon::ActiveSightAttachment() const
+{
+	return IsAltZoomed() || m_sights.empty() ? nullptr : m_sights[m_sight_idx];
+}
+
+void CWeapon::UpdateSight(PIItem PreviousSight)
 {
 	if (IsScopeAttached())
 	{
@@ -2215,6 +2222,26 @@ void CWeapon::UpdateSight()
 		}
 		LoadLensParams(sect);
 		LoadNightBrightnessParamsFromSection(sect);
+	}
+
+	if (PreviousSight != ActiveSightAttachment())
+	{
+		RefreshSightZoom();
+	}
+}
+
+void CWeapon::RefreshSightZoom()
+{
+	if (!IsZoomed() && GetAimFactor() <= 0.0f)
+	{
+		return;
+	}
+
+	const float ZoomFactor = CurrentZoomFactor();
+	m_fRTZoomFactor = ZoomFactor != 0.0f ? ZoomFactor : g_fov;
+	if (IsZoomed())
+	{
+		SetZoomFactor(m_fRTZoomFactor);
 	}
 }
 
@@ -2623,6 +2650,7 @@ bool CWeapon::Action(u16 cmd, u32 flags)
 		{
 			if (flags & CMD_START && !m_sights.empty() && !IsGrenadeMode())
 			{
+				const PIItem PreviousSight = ActiveSightAttachment();
 				if (!IsAltZoomed() && m_sight_idx + 1 < m_sights.size())
 				{
 					++m_sight_idx;
@@ -2630,6 +2658,7 @@ bool CWeapon::Action(u16 cmd, u32 flags)
 				else if (!IsAltZoomed() && m_AlterZoomAllowed)
 				{
 					m_zoom_params.m_bIsAltZoomModeNow = true;
+					RefreshSightZoom();
 					return true;
 				}
 				else
@@ -2638,13 +2667,14 @@ bool CWeapon::Action(u16 cmd, u32 flags)
 					m_sight_idx = 0;
 				}
 
-				UpdateSight();
+				UpdateSight(PreviousSight);
 				return true;
 			}
 
 			if (flags & CMD_START && m_AlterZoomAllowed && CanSwitchSight())
 			{
 				m_zoom_params.m_bIsAltZoomModeNow = !m_zoom_params.m_bIsAltZoomModeNow;
+				RefreshSightZoom();
 				return true;
 			}
 		}break;
@@ -3710,6 +3740,10 @@ bool CWeapon::CanLeaveAimNow()
 
 float CWeapon::CurrentZoomFactor()
 {
+	if (IsAltZoomed())
+	{
+		return pSettings->read_if_exists<float>(cNameSect(), "second_scope_zoom_factor", m_zoom_params.m_fIronSightZoomFactor);
+	}
 	return IsScopeAttached() ? m_zoom_params.m_fScopeZoomFactor : m_zoom_params.m_fIronSightZoomFactor;
 };
 
@@ -3964,7 +3998,7 @@ void CWeapon::OnZoomIn()
 		}
 	}
 
-	if (m_zoom_params.m_bUseDynamicZoom && IsScopeAttached())
+	if (m_zoom_params.m_bUseDynamicZoom && IsScopeAttached() && !IsAltZoomed())
 	{
 		if (LastZoomFactor)
 		{
