@@ -20,6 +20,30 @@
 #include <Actor.h>
 #pragma warning(pop)
 
+namespace
+{
+	IReader* OpenSpawnFile(const char* SpawnName)
+	{
+		const bool SinglePlayer = g_pGamePersistent->GameType() == eGameIDSingle;
+		const char* Name = SinglePlayer ? SpawnName : "alife";
+		string_path FileName;
+		if (FS.exist(FileName, SinglePlayer ? "$game_spawn$" : "$level$", Name, ".spawn"))
+		{
+			if (IReader* File = FS.r_open(FileName))
+			{
+				return File;
+			}
+		}
+
+		string512 Message;
+		xr_sprintf(Message, "Cannot open spawn file: %s.spawn", Name);
+		Msg("! [error] %s", Message);
+		xrLogger::CloseLog();
+		Debug.do_exit(Message);
+		std::exit(EXIT_FAILURE);
+	}
+}
+
 CALifeSpawnRegistry::CALifeSpawnRegistry	(const char* section)
 {
 	m_spawn_name				= "";
@@ -70,21 +94,8 @@ void CALifeSpawnRegistry::load				(IReader &file_stream, const char* game_name)
 	chunk->r					(&guid,sizeof(guid));
 	chunk->close				();
 
-	string_path					file_name; 
-
-	if (g_pGamePersistent->GameType() == eGameIDSingle) 
-	{
-		bool file_exists = !!FS.exist(file_name, "$game_spawn$", *m_spawn_name, ".spawn");
-		R_ASSERT3(file_exists, "Can't find spawn file:", *m_spawn_name);
-	}
-	else
-	{
-		bool file_exists = !!FS.exist(file_name, "$level$", "alife", ".spawn");
-		R_ASSERT3(file_exists, "Can't find spawn file:", "alife.spawn");
-	}
-	
 	VERIFY						(!m_file);
-	m_file						= FS.r_open(file_name);
+	m_file						= OpenSpawnFile(*m_spawn_name);
 	load						(*m_file,&guid);
 
 	chunk0->close				();
@@ -94,19 +105,8 @@ void CALifeSpawnRegistry::load				(const char* spawn_name)
 {
 	Msg							("* Loading spawn registry...");
 	m_spawn_name				= spawn_name;
-	string_path					file_name; 
-
-	if (g_pGamePersistent->GameType() == eGameIDSingle)
-	{
-		R_ASSERT3(FS.exist(file_name, "$game_spawn$", *m_spawn_name, ".spawn"), "Can't find spawn file:", *m_spawn_name);
-	}
-	else
-	{
-		R_ASSERT3(FS.exist(file_name, "$level$", "alife", ".spawn"), "Can't find spawn file:", "alife.spawn");
-	}
-	
 	VERIFY						(!m_file);
-	m_file						= FS.r_open(file_name);
+	m_file						= OpenSpawnFile(*m_spawn_name);
 	load						(*m_file);
 }
 
