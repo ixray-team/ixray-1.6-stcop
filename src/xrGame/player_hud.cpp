@@ -2495,6 +2495,7 @@ void player_hud::update(const Fmatrix& world_cam_trans)
 	}
 
 	UpdateShotFingers(true);
+	UpdateEmptyShotFingers(true);
 
 	if(m_attached_items[0])
 		m_attached_items[0]->update(true);
@@ -2507,6 +2508,7 @@ void player_hud::update(const Fmatrix& world_cam_trans)
 
 	update_hands_ik(cam_trans, actor);
 	UpdateShotFingers(false);
+	UpdateEmptyShotFingers(false);
 
 	{
 		if (m_watches_bone != BI_NONE)

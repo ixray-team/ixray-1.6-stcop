@@ -98,6 +98,9 @@ static const SCameraRigParam g_rig_params[] =
 	{ "Shot fingers", "shot_fingers_burst_chance", nullptr, &g_rig.shot_fingers_burst_chance, nullptr, 1, false, 0.005f },
 	{ "Shot fingers", "shot_fingers_max_chance", nullptr, &g_rig.shot_fingers_max_chance, nullptr, 1, false, 0.01f },
 	{ "Shot fingers", "shot_fingers_full_chance", nullptr, &g_rig.shot_fingers_full_chance, nullptr, 1, false, 0.01f },
+	{ "Shot fingers", "empty_shot_fingers", nullptr, &g_rig.empty_shot_fingers, nullptr, 1, false, 0.01f, 0.f, 1.f },
+	{ "Shot fingers", "empty_shot_fingers_blend", nullptr, &g_rig.empty_shot_fingers_blend, nullptr, 1, false, 0.005f, 0.f, flt_max },
+	{ "Shot fingers", "empty_shot_trigger", nullptr, &g_rig.empty_shot_trigger, nullptr, 1, false, 0.01f, 0.f, 1.f },
 
 	{ "Carry pose", "crouch_hud_offset_pos", "crouch_hud_offset_pos", &g_rig.crouch_hud_offset_pos.x, nullptr, 3, false, 0.0005f },
 	{ "Carry pose", "crouch_hud_offset_rot", "crouch_hud_offset_rot", &g_rig.crouch_hud_offset_rot.x, nullptr, 3, false, 0.05f },

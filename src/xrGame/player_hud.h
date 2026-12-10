@@ -808,6 +808,8 @@ public:
 	void			UpdateShotFingers	(bool BeforeIk);
 	void			ApplyShotFingers	();
 	void			StartShotFingers	(attachable_hud_item* item);
+	void			OnEmptyShot			(attachable_hud_item* item);
+	void			UpdateEmptyShotFingers(bool BeforeIk);
 	void			OnHudMotionStarted	(const shared_str& motion);
 
 	IKinematics*	m_legs_model;
