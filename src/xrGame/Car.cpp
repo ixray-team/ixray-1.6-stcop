@@ -4476,6 +4476,9 @@ bool CCar::attach_Actor(CGameObject* actor)
 	m_gunner_turret = nullptr;
 	if(CPHDestroyable::Destroyed()) return false;
 	CHolderCustom::attach_Actor(actor);
+	// A shift button released on foot never reaches the car. A new driver
+	// must not inherit that hold, even if the old owner was forcibly detached.
+	ResetKeys();
 	OwnerActor()->InvalidateVehiclePose();
 
 	// The seat is selected on entry (or restored from a save) and may point to
@@ -6112,12 +6115,14 @@ void CCar::UpdatePower()
 
 	if (b_engine_on && Device.dwTimeGlobal - m_dwStartTime > m_car_sound->engine_start_delay)
 	{
-		// Shared automatic shift step. The caller decides which directions are
-		// allowed: with the handbrake held only downshifts are.
 		const auto UpdateAutomaticTransmission = [this](bool AllowUpshift, bool AllowDownshift)
 		{
-			if (!rs_car_auto_transmission || b_auto_transmission_stop || !mb_traction || m_gear_ratious.empty() || IsTransmissionSwitching())
+			// An empty car also reports DriverSeat after detach.
+			if (OwnerActor() == nullptr || !IsDriverSeat() || !rs_car_auto_transmission || b_auto_transmission_stop ||
+				!mb_traction || m_gear_ratious.empty() || IsTransmissionSwitching())
+			{
 				return;
+			}
 
 			// A car rolling backwards in a forward gear must not upshift as if
 			// it were moving forward. Downshifts remain allowed.
@@ -7026,6 +7031,7 @@ void CCar::Refuel()
 
 void CCar::ResetKeys()
 {
+	b_auto_transmission_stop = false;
 	bkp=false;
 	fwp=false;
 	lsp=false;

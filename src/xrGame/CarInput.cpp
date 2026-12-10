@@ -519,13 +519,18 @@ void	CCar::OnKeyboardHold(int cmd)
 void CCar::ReleaseInput(bool ReleaseHandbrake)
 {
 	if (!IsMyCar() && !g_dedicated_server) return;
-	b_auto_transmission_stop = false;
-	b_auto_transmission_stop = false;
+	// Cancel both pedals together. Releasing forward with the brake pedal
+	// still held would select reverse during a seat change.
+	if (b_breaks && !fwpbkp)
+	{
+		StopBreaking();
+	}
+	Unclutch();
+	NeutralDrive();
+	ResetKeys();
+	b_burnout = false;
 	b_nitro_engage = false;
-	ReleaseForward();
-	ReleaseBack();
-	ReleaseLeft();				
-	ReleaseRight();
+	SteerIdle();
 	m_car_sound->Horn(false);
 	if (ReleaseHandbrake)
 		ReleaseBreaks();
@@ -801,7 +806,7 @@ void CCar::OnGamepadAxisMove(int id, Fvector2 value)
 			C->Move((d > 0) ? kUP : kDOWN, std::abs(d));
 		}
 	}
-	else if (id == 2)
+	else if (id == 2 && IsDriverSeat())
 	{
 		if (!fis_zero(value.x))
 			PressBack();
