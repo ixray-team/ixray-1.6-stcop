@@ -2933,6 +2933,11 @@ void CCar::DrawCarInfo()
 	string64 SpeedLine;
 	xr_sprintf(SpeedLine, "speed, %f km/hour", GetSpeedKmH());
 
+	// Each queued line keeps its height; other overlays share this stats font.
+	const float StatsFontHeight = Font->GetHeight();
+	const xr_scope_exit RestoreFontHeight([Font, StatsFontHeight] { Font->SetHeight(StatsFontHeight); });
+	Font->SetHeight(StatsFontHeight / 1.5f);
+
 	Font->SetColor(color_rgba(0xff, 0xff, 0xff, 0xff));
 	Font->OutSet(Device.TargetHeight / 2, 30);
 	Font->SetAligment(CGameFont::alLeft);

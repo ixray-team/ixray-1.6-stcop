@@ -147,11 +147,11 @@ void CCar::OnMouseWheel(int direction)
 	// A wheel notch is a fixed slice of the configured zoom speed, so it does
 	// not depend on the frame rate. The keyboard keeps the continuous
 	// rot_speed.z * dt path.
-	constexpr float WheelZoomSeconds = 0.1f;
+	constexpr float WheelZoomSeconds = 0.05f;
 	float WheelStep = active_camera->rot_speed.z * WheelZoomSeconds;
 	if (WheelStep <= 0.f)
 	{
-		WheelStep = 1.f;
+		WheelStep = 0.5f;
 	}
 
 	const int cmd = direction > 0 ? kCAM_ZOOM_IN : kCAM_ZOOM_OUT;
