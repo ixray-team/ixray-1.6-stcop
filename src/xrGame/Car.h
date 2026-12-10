@@ -633,6 +633,8 @@ public:
 		float								wheel_trq_factor	;
 		float								wheel_diff_power	;
 		float								suspension_distance ;
+		float SuspensionFreeDroop = 0.f;
+		xr_optional<bool> WheelGravityOverride;
 		float								suspension_force_inc;
 		float								suspension_spring_factor;
 		float								suspension_damping_factor;
@@ -738,6 +740,8 @@ public:
 				
 				void 			Init									();//asumptions: bone_map is 1. ini parsed 2. filled in 3. bone_id is set 
 				void			Load									(LPCSTR section);
+		float GetDroopAxisSign() const;
+		bool IsWithinSavedWheelTravel(const Fvector& Position, const Fvector& SpawnPosition, float Tolerance) const;
 				void			Play									(Fvector c_pos, u16 m1_id, u16 m2_id, bool tire_fulleffects);
 				void			UpdateSounds							();
 				void			UpdateTireDriveLoop						(ref_sound& Drive, const ref_sound*& DriveSource, float& FrequencyFactor, const ref_sound* Sound, const Fvector& WheelCenter, float Volume, float Frequency, bool WheelStopped);

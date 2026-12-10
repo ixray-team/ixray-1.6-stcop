@@ -233,6 +233,7 @@ struct dxJointHinge2 : public dxJoint {
   dxJointLimitMotor limot1;	// limit+motor info for axis 1
   dxJointLimitMotor limot2;	// limit+motor info for axis 2
   dReal susp_erp,susp_cfm;	// suspension parameters (erp,cfm)
+  dReal FreeDroop;		// signed distance from anchor coincidence along axis 1
   dReal play;			// allowed deviation of the axle from the hinge angle
 };
 extern struct dxJoint::Vtable __dhinge2_vtable;

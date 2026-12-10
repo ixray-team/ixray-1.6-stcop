@@ -286,6 +286,9 @@ public:
 	virtual		bool					IsHingeJoint				()																				=0;
 	virtual		void 					SetForce					(const float force,const int axis_num=-1)										=0;
 	virtual		void 					SetVelocity					(const float velocity=0.f,const int axis_num=-1)								=0;
+	// Signed metres along wheel axis 1. Return false for unsupported joints/backends.
+	virtual bool SetSuspensionFreeDroop(float) { return false; }
+	virtual bool GetSuspensionTravel(float&) const { return false; }
 //	DECLARE_SCRIPT_REGISTER_FUNCTION
 };
 

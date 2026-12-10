@@ -112,11 +112,11 @@ static inline void setBall (dxJoint *joint, dxJoint::Info2 *info,
 // this is like setBall(), except that `axis' is a unit length vector
 // (in global coordinates) that should be used for the first jacobian
 // position row (the other two row vectors will be derived from this).
-// `erp1' is the erp value to use along the axis.
+// Return the signed separation for the suspension row.
 
-static inline void setBall2 (dxJoint *joint, dxJoint::Info2 *info,
+static inline dReal setBall2 (dxJoint *joint, dxJoint::Info2 *info,
 			    dVector3 anchor1, dVector3 anchor2,
-			    dVector3 axis, dReal erp1)
+			    dVector3 axis)
 {
   // anchor points in global coordinates with respect to body PORs.
   dVector3 a1,a2;
@@ -147,20 +147,19 @@ static inline void setBall2 (dxJoint *joint, dxJoint::Info2 *info,
   }
 
   // set right hand side - measure error along (axis,q1,q2)
-  dReal k1 = info->fps * erp1;
   dReal k = info->fps * info->erp;
 
   for (i=0; i<3; i++) a1[i] += joint->node[0].body->pos[i];
   if (joint->node[1].body) {
     for (i=0; i<3; i++) a2[i] += joint->node[1].body->pos[i];
-    info->c[0] = k1 * (dDOT(axis,a2) - dDOT(axis,a1));
     info->c[1] = k * (dDOT(q1,a2) - dDOT(q1,a1));
     info->c[2] = k * (dDOT(q2,a2) - dDOT(q2,a1));
+    return dDOT(axis,a2) - dDOT(axis,a1);
   }
   else {
-    info->c[0] = k1 * (dDOT(axis,anchor2) - dDOT(axis,a1));
     info->c[1] = k * (dDOT(q1,anchor2) - dDOT(q1,a1));
     info->c[2] = k * (dDOT(q2,anchor2) - dDOT(q2,a1));
+    return dDOT(axis,anchor2) - dDOT(axis,a1);
   }
 }
 
@@ -1514,6 +1513,7 @@ static void hinge2Init (dxJointHinge2 *j)
 
   j->susp_erp = j->world->global_erp;
   j->susp_cfm = j->world->global_cfm;
+  j->FreeDroop = 0;
 
   j->play = 0;
 
@@ -1559,6 +1559,36 @@ static void hinge2GetInfo1 (dxJointHinge2 *j, dxJoint::Info1 *info)
   cos_angle = dDOT (ax1,ax2);
 
 
+static void SetHinge2SuspensionRow(const dxJointHinge2* Joint, dxJoint::Info2* Info, dReal Travel)
+{
+	Info->cfm[0] = Joint->susp_cfm;
+	const dReal End = Joint->FreeDroop;
+	if ((End < 0 && Travel <= 0) || (End > 0 && Travel >= 0))
+	{
+		if (dFabs(Travel) <= dFabs(End))
+		{
+			// Inside the band only the damper acts: 1/k_d = CFM/(1-ERP).
+			Info->c[0] = 0;
+			if (Joint->susp_erp < 1)
+			{
+				Info->cfm[0] /= 1 - Joint->susp_erp;
+			}
+			else
+			{
+				// No damper. Leave an uncoupled, nonsingular row for the solver.
+				dSetZero(Info->J1l, 3);
+				dSetZero(Info->J1a, 3);
+				dSetZero(Info->J2l, 3);
+				dSetZero(Info->J2a, 3);
+				Info->cfm[0] = 1;
+			}
+			return;
+		}
+		Travel -= End;
+	}
+	Info->c[0] = Info->fps * Joint->susp_erp * Travel;
+}
+
 static void hinge2GetInfo2 (dxJointHinge2 *joint, dxJoint::Info2 *info)
 {
   // get information we need to set the hinge row
@@ -1568,7 +1598,8 @@ static void hinge2GetInfo2 (dxJointHinge2 *joint, dxJoint::Info2 *info)
   dNormalize3 (q);		// @@@ quicker: divide q by s ?
 
   // set the three ball-and-socket rows (aligned to the suspension axis ax1)
-  setBall2 (joint,info,joint->anchor1,joint->anchor2,ax1,joint->susp_erp);
+  const dReal Travel = setBall2 (joint,info,joint->anchor1,joint->anchor2,ax1);
+  SetHinge2SuspensionRow(joint, info, Travel);
 
   // set the hinge row
   int s3=3*info->rowskip;
@@ -1638,9 +1669,6 @@ static void hinge2GetInfo2 (dxJointHinge2 *joint, dxJoint::Info2 *info)
 
   // if the axis2 hinge is powered, add in more stuff
   joint->limot2.addLimot (joint,info,row,ax2,1);
-
-  // set parameter for the suspension
-  info->cfm[0] = joint->susp_cfm;
 }
 
 
@@ -1740,6 +1768,7 @@ extern "C" void dJointSetHinge2Param (dxJointHinge2 *joint,
   else {
     if (parameter == dParamSuspensionERP) joint->susp_erp = value;
     else if (parameter == dParamSuspensionCFM) joint->susp_cfm = value;
+    else if (parameter == dParamSuspensionFreeDroop) joint->FreeDroop = value;
     else joint->limot1.set (parameter,value);
   }
 }
@@ -1811,6 +1840,7 @@ extern "C" dReal dJointGetHinge2Param (dxJointHinge2 *joint, int parameter)
   else {
     if (parameter == dParamSuspensionERP) return joint->susp_erp;
     else if (parameter == dParamSuspensionCFM) return joint->susp_cfm;
+    else if (parameter == dParamSuspensionFreeDroop) return joint->FreeDroop;
     else return joint->limot1.get (parameter);
   }
 }

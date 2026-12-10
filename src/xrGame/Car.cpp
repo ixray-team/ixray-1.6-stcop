@@ -3111,6 +3111,7 @@ void CCar::DrawCarInfo()
 
 			if (ActiveWheelIndex % 2 == 0)
 				Font->OutSet(Device.TargetHeight * (1.f + 0.25f * float(ActiveWheelIndex / 2)), 30.f);
+			++ActiveWheelIndex;
 
 			Font->SetColor(color_rgba(255, 0, 255, 255));
 			Font->OutNext("[%s]", WheelKinematics->LL_BoneName_dbg(Wheel.bone_id));
@@ -3147,6 +3148,7 @@ void CCar::DrawCarInfo()
 			if (BoneIt != bone_map.end() && BoneIt->second.element)
 			{
 				CPhysicsElement* Element = BoneIt->second.element;
+				Font->OutNext("wheel_gravity:            %s", Element->get_ApplyByGravity() ? "on" : "off");
 				Fvector LinearVelocity;
 				Element->get_LinearVel(LinearVelocity);
 				Font->OutNext("global_linear_velocity:   %f", LinearVelocity.magnitude());
@@ -3156,6 +3158,10 @@ void CCar::DrawCarInfo()
 			}
 
 			dJointID Joint = Wheel.joint->GetDJoint();
+			if (!Joint)
+			{
+				continue;
+			}
 			Font->OutNext("torque_by_engine:         %f", Wheel.EngineTorque);
 			Font->OutNext("applied_torque_limit:     %f", dJointGetHinge2Param(Joint, dParamFMax2));
 			Font->OutNext("diff_power:               %f", Wheel.wheel_diff_power);
@@ -3172,6 +3178,11 @@ void CCar::DrawCarInfo()
 			dVector3 SteerAxis, SpinAxis;
 			dJointGetHinge2Axis1(Joint, SteerAxis);
 			dJointGetHinge2Axis2(Joint, SpinAxis);
+			float Travel;
+			if (Wheel.joint->GetSuspensionTravel(Travel))
+			{
+				Font->OutNext("suspension_travel:        %+.3f m (free %.3f m)", Wheel.GetDroopAxisSign() * Travel, Wheel.SuspensionFreeDroop);
+			}
 			Font->OutNext("steering_axis_dot:        %f",
 				SteerAxis[0] * SpinAxis[0] + SteerAxis[1] * SpinAxis[1] + SteerAxis[2] * SpinAxis[2]);
 			Font->OutNext("steering_axis_play:       %f", Wheel.GetAxisPlay());
@@ -3221,8 +3232,6 @@ void CCar::DrawCarInfo()
 			Wheel.joint->GetJointSDfactors(SpringFactor, DampingFactor);
 			Font->OutNext("wheel_spring_factor:      %f", SpringFactor);
 			Font->OutNext("wheel_damping_factor:     %f", DampingFactor);
-
-			++ActiveWheelIndex;
 		}
 	}
 }
@@ -7846,15 +7855,17 @@ bool CCar::RestoreAllElementSpawnLocalTransforms(const Fmatrix& RestoredForm, bo
 	// Wheels are sprung bodies: the saved element transform contains the
 	// suspension compression and the steering angle. Resetting them to the
 	// spawn pose would raise the chassis when the saved car is restored.
-	auto IsWheelElement = [this](const CPhysicsElement* Element)
+	auto FindWheel = [this](const CPhysicsElement* Element) -> const SWheel*
 	{
 		for (const auto& Wheel : m_wheels_map)
 		{
 			const auto Bone = bone_map.find(Wheel.second.bone_id);
 			if (Bone != bone_map.end() && Bone->second.element == Element)
-				return true;
+			{
+				return &Wheel.second;
+			}
 		}
-		return false;
+		return nullptr;
 	};
 
 	Fmatrix InvRestoredForm;
@@ -7869,14 +7880,14 @@ bool CCar::RestoreAllElementSpawnLocalTransforms(const Fmatrix& RestoredForm, bo
 		if (Element == nullptr || !Element->isActive())
 			continue;
 
-		const bool WheelElement = IsWheelElement(Element);
-		if (WheelElement)
+		const SWheel* Wheel = FindWheel(Element);
+		if (Wheel)
 			HasActiveWheel = true;
 
 		const SElementSpawnLocalForm& Saved = m_element_spawn_local[i];
 		if (!Saved.valid)
 		{
-			if (WheelElement)
+			if (Wheel)
 				AllWheelsTrusted = false;
 			continue;
 		}
@@ -7884,7 +7895,7 @@ bool CCar::RestoreAllElementSpawnLocalTransforms(const Fmatrix& RestoredForm, bo
 		if (IsDoorElement(Element))
 			continue;
 
-		if (WheelElement)
+		if (Wheel)
 		{
 			if (TrustSavedWheels)
 			{
@@ -7896,7 +7907,7 @@ bool CCar::RestoreAllElementSpawnLocalTransforms(const Fmatrix& RestoredForm, bo
 
 				const bool Valid =
 					_valid(Local.c) && _valid(Local.i) && _valid(Local.j) && _valid(Local.k) &&
-					Local.c.distance_to(Saved.form.c) <= WheelLoadMaxSpawnDrift;
+					Wheel->IsWithinSavedWheelTravel(Local.c, Saved.form.c, WheelLoadMaxSpawnDrift);
 
 				if (Valid)
 				{
