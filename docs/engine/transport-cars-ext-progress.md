@@ -1893,6 +1893,17 @@ Autotest stage 1: общий прогон и спавн `veh_zaz968` через 
 - В `CCarDashboard::UpdateGear()` ход рычага вбок между канавками `gear_left_angle` / `gear_middle_angle` / `gear_right_angle` теперь выполняется со скоростью вдвое выше хода по X между `gear_park_angle_x` / `gear_drive_angle_x` / `gear_reverse_angle_x`; раньше он был вдвое медленнее. Множитель хода по X не менялся, общий `gear_speed` действует на оба направления.
 - Проверка: сборка не выполнялась. На машине с `gear_manual = true` переключить передачи с разными канавками (`1↔2`, `3↔4`, `1↔R`) — рычаг уходит вбок заметно быстрее, чем вдвигается в передачу по X; автоматический рычаг (`gear_manual = false`) по-прежнему ходит только по X.
 
+### Этап 205: разделение порогов collision damage
+
+- `ram_damage_min_speed` удалён: гейт по скорости машины в км/ч больше не обнуляет `fContactSpeed`. Порог урона теперь задаётся только контактной скоростью жертвы.
+- `ram_crash_speed_min` разделён на `ram_crash_speed_min_lower` (только понижает родной `ph_crash_speed_min`) и `ram_crash_speed_min_override` (абсолютное значение в обе стороны). `ram_crash_speed_max` аналогично: `ram_crash_speed_max_lower` и `ram_crash_speed_max_override`.
+- Если для одного порога заданы оба ключа, побеждает `*_override`; в лог пишется предупреждение.
+- Если после резолвинга `effective_max <= effective_min`, `effective_max` поднимается до `min + 1`; при включённом `rs_car_damage_debug` в лог пишется предупреждение, что урон достигает максимума в пределах 1 м/с.
+- `GetRamDamageMinSpeed()` удалён из `CPhysicsShellHolder`/`CCar`; добавлены `GetRamCrashSpeedMinLower/Override` и `GetRamCrashSpeedMaxLower/Override`.
+- Debug-лог `rs_car_damage_debug` больше не печатает `ram_min`; эффективные и родные пороги сохранены.
+- В `vehicles.ltx` новые ключи внесены с комментариями; старые `ram_crash_speed_min`/`ram_crash_speed_max` и `ram_damage_min_speed` больше не читаются.
+- Проверка: сборка не выполнялась. Обычный мутант, «толстый» мутант, актёр и mp_actor: `_lower`, `_override`, оба ключа сразу, `-1`; `min_override > native_max` и `max_override < min` — предупреждение и `max = min + 1`; медленный накат и быстрый бег актёра в стоящую машину; толкание и трупы не изменились.
+
 ### Дальнейшие улучшения slide: план
 
 Collision-геометрия, приоритет контактов, stall escape, stall по cside, удержание body-грани и окно stall реализованы в этапах 119–123. Осталось:

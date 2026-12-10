@@ -914,8 +914,6 @@ void CPHMovementControl::UpdateCollisionDamage( )
  	fContactSpeed=di->ContactVelocity();
 
 	CPhysicsShellHolder* Car = nullptr;
-	float CarSpeed = 0.f;
-	float MinSpeed = 0.f;
 
 	if (fContactSpeed > 0.f)
 	{
@@ -933,17 +931,6 @@ void CPHMovementControl::UpdateCollisionDamage( )
 				Car = InitiatorObject->cast_physics_shell_holder();
 			}
 		}
-
-		if (Car != nullptr)
-		{
-			MinSpeed = Car->GetRamDamageMinSpeed();
-			if (Car->PPhysicsShell() != nullptr && Car->PPhysicsShell()->isActive() && Car->PPhysicsShell()->isEnabled())
-			{
-				Fvector Velocity;
-				Car->PPhysicsShell()->get_LinearVel(Velocity);
-				CarSpeed = Velocity.magnitude() * 3.6f;
-			}
-		}
 	}
 
 	m_effective_crash_min = fMinCrashSpeed;
@@ -951,18 +938,22 @@ void CPHMovementControl::UpdateCollisionDamage( )
 
 	if (Car != nullptr)
 	{
-		const float CarCrashMin = Car->GetRamCrashSpeedMin();
-		if (CarCrashMin >= 0.f && CarCrashMin < m_effective_crash_min)
-			m_effective_crash_min = CarCrashMin;
+		const float CarCrashMinLower = Car->GetRamCrashSpeedMinLower();
+		const float CarCrashMinOverride = Car->GetRamCrashSpeedMinOverride();
+		if (CarCrashMinOverride >= 0.f)
+			m_effective_crash_min = CarCrashMinOverride;
+		else if (CarCrashMinLower >= 0.f && CarCrashMinLower < m_effective_crash_min)
+			m_effective_crash_min = CarCrashMinLower;
 
-		const float CarCrashMax = Car->GetRamCrashSpeedMax();
-		if (CarCrashMax >= 0.f && CarCrashMax < m_effective_crash_max &&
-			CarCrashMax > m_effective_crash_min)
-			m_effective_crash_max = CarCrashMax;
+		const float CarCrashMaxLower = Car->GetRamCrashSpeedMaxLower();
+		const float CarCrashMaxOverride = Car->GetRamCrashSpeedMaxOverride();
+		if (CarCrashMaxOverride >= 0.f)
+			m_effective_crash_max = CarCrashMaxOverride;
+		else if (CarCrashMaxLower >= 0.f &&
+			CarCrashMaxLower > m_effective_crash_min &&
+			CarCrashMaxLower < m_effective_crash_max)
+			m_effective_crash_max = CarCrashMaxLower;
 	}
-
-	if (m_effective_crash_max <= m_effective_crash_min)
-		m_effective_crash_max = m_effective_crash_min + 1.f;
 
 	auto log_car_damage_skip = [&](const char* reason)
 	{
@@ -977,12 +968,10 @@ void CPHMovementControl::UpdateCollisionDamage( )
 		m_car_damage_debug_last_reason = reason;
 		m_car_damage_debug_last_time = now;
 
-		Msg("[car-damage] skip obj=%s reason=%s contact=%.3f m/s car=%.3f km/h ram_min=%.2f crash_min=%.3f (native %.3f) crash_max=%.3f (native %.3f) factor=%.2f",
+		Msg("[car-damage] skip obj=%s reason=%s contact=%.3f m/s crash_min=%.3f (native %.3f) crash_max=%.3f (native %.3f) factor=%.2f",
 			(pObject && pObject->cName()) ? pObject->cName().c_str() : "?",
 			reason,
 			fContactSpeed,
-			CarSpeed,
-			MinSpeed,
 			m_effective_crash_min,
 			fMinCrashSpeed,
 			m_effective_crash_max,
@@ -990,11 +979,25 @@ void CPHMovementControl::UpdateCollisionDamage( )
 			fCollisionDamageFactor);
 	};
 
-	if (Car != nullptr && MinSpeed > 0.f && CarSpeed < MinSpeed)
+	if (m_effective_crash_max <= m_effective_crash_min)
 	{
-		log_car_damage_skip("ram_damage_min_speed");
-		fContactSpeed = 0.f;
-		return;
+		const float RequestedMin = m_effective_crash_min;
+		m_effective_crash_max = m_effective_crash_min + 1.f;
+
+		if (rs_car_damage_debug)
+		{
+			const u32 Now = Device.dwTimeGlobal;
+			if (m_car_damage_debug_last_reason != "crash_max_clamped" ||
+				Now - m_car_damage_debug_last_time >= 2000)
+			{
+				m_car_damage_debug_last_reason = "crash_max_clamped";
+				m_car_damage_debug_last_time = Now;
+				Msg("! [car-damage] crash_min %.3f >= crash_max; crash_max raised to %.3f (obj=%s). Damage reaches full within 1 m/s.",
+					RequestedMin,
+					m_effective_crash_max,
+					(pObject && pObject->cName()) ? pObject->cName().c_str() : "?");
+			}
+		}
 	}
 
 	if(block_damage_step_end!=u64(-1))

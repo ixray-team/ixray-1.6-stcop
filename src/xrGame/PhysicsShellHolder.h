@@ -77,9 +77,10 @@ public:
 	virtual	CCharacterPhysicsSupport* character_physics_support() { return nullptr; }
 	virtual	const CCharacterPhysicsSupport* character_physics_support() const { return nullptr; }
 	virtual ICollisionHitCallback* get_collision_hit_callback() { return nullptr; }
-	virtual float GetRamDamageMinSpeed() const { return 0.f; }
-	virtual float GetRamCrashSpeedMin() const { return -1.f; }
-	virtual float GetRamCrashSpeedMax() const { return -1.f; }
+	virtual float GetRamCrashSpeedMinLower() const { return -1.f; }
+	virtual float GetRamCrashSpeedMinOverride() const { return -1.f; }
+	virtual float GetRamCrashSpeedMaxLower() const { return -1.f; }
+	virtual float GetRamCrashSpeedMaxOverride() const { return -1.f; }
 	// Cars opt out through vehicles.ltx; other physics objects stay liftable.
 	virtual bool CanPoltergeistLift() const { return true; }
 
