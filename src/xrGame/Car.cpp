@@ -59,6 +59,7 @@
 #include "../xrEngine/xr_input.h"
 #include "../xrEngine/xr_level_controller.h"
 #include "../xrEngine/EnnumerateVertices.h"
+#include <limits>
 collide::rq_result GetPickResult(Fvector pos, Fvector dir, float range, CObject* ignore);
 
 namespace
@@ -4714,6 +4715,14 @@ void CCar::LoadExplosionAndDriverDefinitions(CInifile* ini, IKinematics* pKinema
 	driver_xform_tune.c.set(ini->read_if_exists<Fvector3>("car_definition", "driver_position", Fvector().set(0.0f, 0.0f, 0.0f)));
 	m_sits_transforms.mulB_43(driver_xform_tune);
 
+	FirstPersonSeatOffset.reset();
+	// The release INI reader can leave missing components untouched.
+	Fvector Offset{std::numeric_limits<float>::quiet_NaN()};
+	if (ini->r_fvector3_nullable("car_definition", "camera_pos_firsteye_seat_offset", Offset) && _valid(Offset))
+	{
+		FirstPersonSeatOffset = Offset;
+	}
+
 	// Original vehicles use the single camera_pos key. Cars-Ext splits it
 	// into first/look/free positions; keep the original key as fallback.
 	const Fvector DefaultCameraPos = ini->read_if_exists<Fvector3>("car_definition", "camera_pos", Fvector().set(0.0f, 0.0f, 0.0f));
@@ -4801,13 +4810,18 @@ void CCar::LoadPassengerDefinitions(CInifile* ini, IKinematics* pKinematics)
 		SeatTune.c.set(Position);
 		Seat.SeatTransform.mulB_43(SeatTune);
 
-		xr_sprintf(LineName, "camera_pos_firsteye_passenger_%u", Number);
-		if (ini->line_exist("car_definition", LineName))
-			Seat.CameraPosition = ini->r_fvector3("car_definition", LineName);
-		else
+		Seat.CameraPosition = m_camera_position[EctFirstCam];
+		if (!FirstPersonSeatOffset)
 		{
-			Seat.CameraPosition = m_camera_position[EctFirstCam];
-			Msg("~ [%s] '%s' is missing, using camera_pos_firsteye", cNameSect_str(), LineName);
+			xr_sprintf(LineName, "camera_pos_firsteye_passenger_%u", Number);
+			if (ini->line_exist("car_definition", LineName))
+			{
+				Seat.CameraPosition = ini->r_fvector3("car_definition", LineName);
+			}
+			else
+			{
+				Msg("~ [%s] '%s' is missing, using camera_pos_firsteye", cNameSect_str(), LineName);
+			}
 		}
 	}
 
@@ -4826,10 +4840,20 @@ const Fmatrix& CCar::CurrentSeatTransform() const
 	return m_sits_transforms;
 }
 
-const Fvector& CCar::CurrentFirstPersonCameraPosition() const
+Fvector CCar::CurrentFirstPersonCameraPosition() const
 {
+	if (FirstPersonSeatOffset)
+	{
+		// The tuned seat places the actor in car space; cam_Update applies the car's world transform.
+		Fvector Position;
+		CurrentSeatTransform().transform_tiny(Position, *FirstPersonSeatOffset);
+		return Position;
+	}
+
 	if (m_current_seat >= 0 && m_current_seat < s16(m_passenger_seats.size()))
+	{
 		return m_passenger_seats[size_t(m_current_seat)].CameraPosition;
+	}
 
 	return m_camera_position[EctFirstCam];
 }

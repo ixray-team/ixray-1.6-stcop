@@ -1191,6 +1191,7 @@ private:
 	// and blinking the stop lights in that gap.
 	bool					m_brake_effects_active = false;
 	Fvector					m_camera_position[EctMaxCam];
+	xr_optional<Fvector>	FirstPersonSeatOffset;
 	Fvector					CarCameraDirection;
 // 	Fvector					carCameraNormal;
 	float					m_camera_inert_x;
@@ -1753,7 +1754,7 @@ public:
 	bool					HasPassengerSeats() const { return !m_passenger_seats.empty(); }
 	bool					IsDriverSeat() const { return m_current_seat == DriverSeat; }
 	const Fmatrix&			CurrentSeatTransform() const;
-	const Fvector&			CurrentFirstPersonCameraPosition() const;
+	Fvector					CurrentFirstPersonCameraPosition() const;
 	s16						SelectEntrySeat(const Fvector& enter_pos);
 	s16						FindSeatSwitchTarget(const Fvector& look_pos, const Fvector& look_dir);
 	bool					SwitchSeat(s16 seat);
