@@ -173,6 +173,9 @@ void CModelPool::Instance_Register(const char* N, dxRender_Visual* V)
 
 void CModelPool::Destroy()
 {
+	DeleteQueue();
+	DeleteQueuedDeffer();
+
 	// Pool
 	Pool.clear();
 
@@ -437,8 +440,12 @@ void CModelPool::Prefetch()
 	}
 }
 
-void CModelPool::ClearPool( bool b_complete)
+void CModelPool::ClearPool(bool b_complete)
 {
+	// Deferred instances can still share skeleton data with a base in the pool.
+	DeleteQueue();
+	DeleteQueuedDeffer();
+
 	POOL_IT	_I			=	Pool.begin();
 	POOL_IT	_E			=	Pool.end();
 	for (;_I!=_E;_I++)	{
