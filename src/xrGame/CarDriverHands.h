@@ -145,6 +145,7 @@ private:
 	bool GearDebug = false;
 	float Scale = 1.f;
 	float ShoulderWidth = -1.f;
+	float StretchShare = 0.f;
 	float RegripTrigger = 15.f;
 	float RegripEnd = 165.f;
 	float RegripTravel = 90.f;

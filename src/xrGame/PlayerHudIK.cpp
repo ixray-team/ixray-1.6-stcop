@@ -23,8 +23,13 @@ using namespace PlayerHudIK;
 
 namespace PlayerHudIK
 {
-	void TransformBone(IKinematics* model, u16 bone, const Fmatrix& delta)
+	void TransformBone(IKinematics* model, u16 bone, const Fmatrix& delta, u16 ExcludedSubtree)
 	{
+		if (bone == ExcludedSubtree)
+		{
+			return;
+		}
+
 		CBoneInstance& instance = model->LL_GetBoneInstance(bone);
 		CBoneData& data = model->LL_GetData(bone);
 		instance.mTransform.mulA_43(delta);
@@ -32,7 +37,7 @@ namespace PlayerHudIK
 
 		for (CBoneData* child : data.children)
 		{
-			TransformBone(model, child->GetSelfID(), delta);
+			TransformBone(model, child->GetSelfID(), delta, ExcludedSubtree);
 		}
 	}
 
