@@ -4984,6 +4984,8 @@ void CCar::LoadHandlingAndCameraDefinitions(CInifile* ini)
 	// vel_sliding_threshold is configured in km/h and converted to m/s where
 	// wheel and car speeds are compared.
 	m_vel_sliding_threshold = pSettings->read_if_exists<float>(cNameSect_str(), "vel_sliding_threshold", m_vel_sliding_threshold);
+	const float ConfiguredRainScale = pSettings->read_if_exists<float>(cNameSect_str(), "rain_friction_loss_scale", 1.f);
+	RainFrictionLossScale = std::isfinite(ConfiguredRainScale) ? std::max(0.f, ConfiguredRainScale) : 1.f;
 	m_friction_slip_factor = pSettings->read_if_exists<float>(cNameSect_str(), "friction_slip_factor", m_friction_slip_factor);
 	m_friction2_slip_factor = pSettings->read_if_exists<float>(cNameSect_str(), "friction2_slip_factor", m_friction2_slip_factor);
 	m_friction_spin_factor = pSettings->read_if_exists<float>(cNameSect_str(), "friction_spin_factor", m_friction_spin_factor);
@@ -7698,7 +7700,8 @@ bool CCar::UpdateWheelPhysics()
 	if (OwnerActor())
 		PKinematics(Visual())->CalculateBones(TRUE);
 
-	const float RainFrictionFactor = m_wheels_map.empty() ? 1.f : CalculateRainFrictionFactor();
+	const float BaseRainFrictionLoss = m_wheels_map.empty() ? 0.f : CalculateRainFrictionLoss();
+	const float RainFrictionFactor = 1.f - clampr(BaseRainFrictionLoss * RainFrictionLossScale, 0.f, 1.f);
 
 	for (auto& WheelEntry : m_wheels_map)
 	{
@@ -8421,7 +8424,7 @@ void CCar::UpdateWheelAirborneFriction(SWheel& Wheel)
 	}
 }
 
-float CCar::CalculateRainFrictionFactor()
+float CCar::CalculateRainFrictionLoss()
 {
 	float rain_friction = 0.f;
 	if (g_pGamePersistent->Environment().CurrentEnv->rain_density > 0.f)
@@ -8435,7 +8438,7 @@ float CCar::CalculateRainFrictionFactor()
 		rain_friction -= (1.f - (1.f + 0.65f * (rain_hemi - 1.f)));
 		clamp(rain_friction, 0.f, 1.f);
 	}
-	return 1.f - rain_friction;
+	return rain_friction;
 }
 
 void CCar::UpdateTraction(bool slip)

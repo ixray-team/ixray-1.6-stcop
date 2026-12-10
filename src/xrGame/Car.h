@@ -266,7 +266,7 @@ private:
 	bool						UpdateWheelTraction		(SWheel& Wheel);
 	void						UpdateWheelTractionTimeout	(SWheel& Wheel);
 	void						UpdateWheelAirborneFriction	(SWheel& Wheel);
-	float						CalculateRainFrictionFactor	();
+	float						CalculateRainFrictionLoss	();
 	void						UpdateTraction				(bool slip);
 	void						UpdateWaterDrag				(float step);
 	virtual void						PhTune						(float step)			;
@@ -1419,6 +1419,7 @@ private:
 	float					m_valve_switch_volume;
 	float					m_valve_time;
 	float					m_gas_volume_scale;
+	float					RainFrictionLossScale = 1.f;
 	float					m_friction_spin_factor;
 	float					m_friction2_spin_factor;
 	float					m_friction_slip_factor;
