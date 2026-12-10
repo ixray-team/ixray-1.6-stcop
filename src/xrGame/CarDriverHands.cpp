@@ -456,6 +456,7 @@ void CCarDriverHands::ReadConfig(const char* Section)
 	}
 	StretchShare = pSettings->read_if_exists<float>(Section, "driver_hands_stretch", 0.f);
 	clamp(StretchShare, 0.f, 1.f);
+	EscapeKeepGrip = pSettings->read_if_exists<bool>(Section, "driver_first_person_escape_keep_grip", false);
 	RegripEnabled = pSettings->read_if_exists<bool>(Section, "driver_hands_regrip", false);
 	RegripTrigger = pSettings->read_if_exists<float>(Section, "driver_hands_regrip_trigger", 15.f);
 	clamp(RegripTrigger, 0.f, 179.f);
@@ -1017,31 +1018,8 @@ void CCarDriverHands::ApplyShoulderWidth()
 	PlayerHudIK::TransformBone(Kinematics, RightBone, Delta);
 }
 
-void CCarDriverHands::CalibrateHandOffsets(const Fmatrix& WheelNeutralWorld, const Fmatrix& HandsInverse, const char* CarSection)
+void CCarDriverHands::CalibrateHandOffsets(const Fmatrix& WheelNeutralInGrip, const char* CarSection)
 {
-	// Preserve the authored bind orientation of each hand. The stored
-	// offset is wheel-local, so the palms follow the wheel while the arms
-	// are solved independently.
-	const auto Calibrate = [this, &WheelNeutralWorld](u16 HandBone, const Fmatrix& ConfigRot, Fmatrix& Offset)
-	{
-		Fmatrix HandRot = Kinematics->LL_GetTransform(HandBone);
-		HandRot.c.set(0.f, 0.f, 0.f);
-		HandRot.mulB_43(ConfigRot);
-
-		Fmatrix HandsRot = Xform;
-		HandsRot.c.set(0.f, 0.f, 0.f);
-
-		Fmatrix HandWorldRot;
-		HandWorldRot.mul_43(HandsRot, HandRot);
-
-		Fmatrix WheelRot = WheelNeutralWorld;
-		WheelRot.c.set(0.f, 0.f, 0.f);
-		WheelRot.invert();
-
-		Offset.mul_43(WheelRot, HandWorldRot);
-		Offset.c.set(0.f, 0.f, 0.f);
-	};
-
 	// Hand rotation offsets are authored in one common coordinate system:
 	// the left hand's local frame. The right hand's local frame is mirrored,
 	// so its local rotation is derived from the same common angles below.
@@ -1082,8 +1060,7 @@ void CCarDriverHands::CalibrateHandOffsets(const Fmatrix& WheelNeutralWorld, con
 
 	// Mirror about the wheel's neutral left-right plane, not the hands
 	// model X axis: on an offset or tilted wheel those differ.
-	Fvector Normal;
-	HandsInverse.transform_dir(Normal, WheelNeutralWorld.i);
+	Fvector Normal = WheelNeutralInGrip.i;
 	if (Normal.magnitude() > EPS_L)
 	{
 		Normal.normalize();
@@ -1133,6 +1110,13 @@ void CCarDriverHands::CalibrateHandOffsets(const Fmatrix& WheelNeutralWorld, con
 	RightNeutralLocalRot = Kinematics->LL_GetTransform(RightIK[2]);
 	RightNeutralLocalRot.c.set(0.f, 0.f, 0.f);
 	RightNeutralLocalRot.mulB_43(RightConfigRot);
+
+	// The same authored wrists, expressed in wheel space for steering.
+	Fmatrix GripToWheel;
+	GripToWheel.invert(WheelNeutralInGrip);
+	GripToWheel.c.set(0.f, 0.f, 0.f);
+	LeftHandOffset.mul_43(GripToWheel, LeftNeutralLocalRot);
+	RightHandOffset.mul_43(GripToWheel, RightNeutralLocalRot);
 
 	// The twist axis is applied in the wheel's local space, where the left
 	// and right axes are mirror images: only the local X component changes
@@ -1205,8 +1189,6 @@ void CCarDriverHands::CalibrateHandOffsets(const Fmatrix& WheelNeutralWorld, con
 			rad2deg(RightHandEuler.x), rad2deg(RightHandEuler.y), rad2deg(RightHandEuler.z));
 	}
 
-	Calibrate(LeftIK[2], LeftConfigRot, LeftHandOffset);
-	Calibrate(RightIK[2], RightConfigRot, RightHandOffset);
 	IKInitialized = true;
 }
 
@@ -1557,8 +1539,11 @@ void CCarDriverHands::UpdateGearState(const char* CarSection, bool Switching, bo
 	}
 }
 
-void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWorld, float WheelAngle, const Fmatrix& HandsInverse)
+void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWorld, float WheelAngle, const Fmatrix& GripXform, bool PinGrips)
 {
+	Fmatrix GripInverse;
+	GripInverse.invert(GripXform);
+
 	const float TriggerRad = deg2rad(RegripTrigger);
 	const float EndRad = deg2rad(RegripEnd);
 	const s8 WheelSign = SignOf(WheelAngle);
@@ -1571,7 +1556,7 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 	// hands origin is behind the wheel, so its side of the wheel plane gives
 	// the sign without relying on the wheel bone's local Z direction.
 	Fvector ToDriver;
-	ToDriver.sub(Xform.c, WheelWorld.c);
+	ToDriver.sub(GripXform.c, WheelWorld.c);
 	Fvector LiftDir = WheelNormal;
 	if (ToDriver.dotproduct(WheelNormal) < 0.f)
 	{
@@ -1699,14 +1684,14 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 
 		Fvector GearWorldPos;
 		GearWorld.transform_tiny(GearWorldPos, GearOffset);
-		HandsInverse.transform_tiny(GearTargetLocal.c, GearWorldPos);
+		GripInverse.transform_tiny(GearTargetLocal.c, GearWorldPos);
 
 		Fmatrix& GearWheelTarget = GearLeftHand ? LeftTarget : RightTarget;
 
-		// Blend in hands-local space. The seat and the lever move with the car,
-		// so a world-space start pose would lag behind while the car moves.
+		// Blend in the unturned hands frame: the whole path follows the car,
+		// including the cached departure pose and the authored clearance arc.
 		Fmatrix GearWheelTargetLocal;
-		GearWheelTargetLocal.mul_43(HandsInverse, GearWheelTarget);
+		GearWheelTargetLocal.mul_43(GripInverse, GearWheelTarget);
 
 		if (GearStartPending)
 		{
@@ -1736,10 +1721,17 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 		Arc.mul(GearPath, sinf(PI * T));
 		FinalGearLocal.c.add(Arc);
 
-		GearWheelTarget.mul_43(Xform, FinalGearLocal);
+		GearWheelTarget.mul_43(GripXform, FinalGearLocal);
 		GearWheelTarget.c.mad(LiftDir, RegripLift * LiftScale);
 	}
 
+	// Legacy escape turns the already-solved pose at render time. Pinned grips
+	// instead reach the same cabin targets from the turned shoulders.
+	Fmatrix HandsInverse = GripInverse;
+	if (PinGrips)
+	{
+		HandsInverse.invert(Xform);
+	}
 	const auto Solve = [this, &HandsInverse](const u16* Chain, u16 Clavicle, const Fmatrix& TargetWorld, const Fvector& Elbow, float ForearmShare, float* ForearmTwistAngle)
 	{
 		Fmatrix Target;
@@ -1918,6 +1910,12 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 	// target: if the arm could not reach the target, the next gear blend must
 	// start from where the hand really is.
 	LastGearLocal = Kinematics->LL_GetTransform(GearLeftHand ? LeftIK[2] : RightIK[2]);
+	if (PinGrips)
+	{
+		Fmatrix ModelToGrip;
+		ModelToGrip.mul_43(GripInverse, Xform);
+		LastGearLocal.mulA_43(ModelToGrip);
+	}
 	HasLastGearLocal = true;
 }
 
@@ -1938,19 +1936,20 @@ void CCarDriverHands::Update(const SFrameParams& Params)
 
 	Setup.c.set(Position);
 
-	// Turn the whole hand model about the seat. The wheel and gear targets are
-	// turned by the same rigid transform further below, so the IK pose keeps
-	// its shape and only the whole group rotates.
-	Fmatrix EscapeRotation;
-	EscapeRotation.rotateY(Params.VisualRotation);
+	// Calibrate and animate the grips relative to the seat before escape yaw,
+	// even if the first update (or an outfit change) happens while looking aside.
+	Fmatrix GripXform;
+	GripXform.mul_43(Params.SeatXform, Setup);
+	Xform = GripXform;
 	const bool Turned = fabsf(Params.VisualRotation) > EPS_L;
-
-	Fmatrix SeatXform = Params.SeatXform;
 	if (Turned)
 	{
+		Fmatrix EscapeRotation;
+		EscapeRotation.rotateY(Params.VisualRotation);
+		Fmatrix SeatXform = Params.SeatXform;
 		SeatXform.mulB_43(EscapeRotation);
+		Xform.mul_43(SeatXform, Setup);
 	}
-	Xform.mul_43(SeatXform, Setup);
 
 	ApplyBindPose();
 	ApplyShoulderWidth();
@@ -1984,35 +1983,6 @@ void CCarDriverHands::Update(const SFrameParams& Params)
 		GearBone = BI_NONE;
 	}
 
-	// Apply the same rigid rotation to the grip targets. Expressing a target in
-	// seat space, turning it there and returning to world keeps it locked to
-	// the turned hand model instead of twisting the arms back to the cabin.
-	Fmatrix SeatInverse;
-	if (Turned)
-	{
-		SeatInverse.invert(Params.SeatXform);
-	}
-
-	const auto TurnWithModel = [&](Fmatrix& Target)
-	{
-		if (!Turned)
-		{
-			return;
-		}
-
-		Fmatrix Local;
-		Local.mul_43(SeatInverse, Target);
-		Fmatrix TurnedLocal;
-		TurnedLocal.mul_43(EscapeRotation, Local);
-		Target.mul_43(Params.SeatXform, TurnedLocal);
-	};
-
-	TurnWithModel(WheelWorld);
-	TurnWithModel(GearWorld);
-
-	Fmatrix HandsInverse = Xform;
-	HandsInverse.invert();
-
 	if (!IKInitialized)
 	{
 		xr_vector<Fmatrix> CarBind;
@@ -2021,14 +1991,15 @@ void CCarDriverHands::Update(const SFrameParams& Params)
 		if (SteerBone < CarBind.size())
 		{
 			WheelNeutralWorld.mul_43(Params.CarXform, CarBind[SteerBone]);
-			TurnWithModel(WheelNeutralWorld);
 		}
 		else
 		{
 			WheelNeutralWorld = WheelWorld;
 		}
 
-		CalibrateHandOffsets(WheelNeutralWorld, HandsInverse, Params.CarSection);
+		Fmatrix WheelNeutralInGrip;
+		WheelNeutralInGrip.mul_43(Fmatrix().invert(GripXform), WheelNeutralWorld);
+		CalibrateHandOffsets(WheelNeutralInGrip, Params.CarSection);
 	}
 
 	const float WheelAngle = Params.SteerAngle * (SteerFactored ? SteerFactor * rs_car_steer_factor : 1.f);
@@ -2036,7 +2007,7 @@ void CCarDriverHands::Update(const SFrameParams& Params)
 	UpdateRegrip(WheelAngle, Params.CarSection);
 	UpdateFingerStates(Dt, WheelAngle);
 	ApplyFingerBend();
-	SolveArms(WheelWorld, GearWorld, WheelAngle, HandsInverse);
+	SolveArms(WheelWorld, GearWorld, WheelAngle, GripXform, Turned && EscapeKeepGrip);
 
 	if (GearActive && GearReturning && GearBlend <= 0.f)
 	{

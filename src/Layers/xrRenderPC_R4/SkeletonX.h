@@ -218,7 +218,7 @@ public:
 		u32					RMS_bonecount;		// skinning, maximal bone ID
 	};
 
-	void _Render_soft(ref_geom& hGeom, u32 vCount, u32 iOffset, u32 pCount);
+	void _Render_soft(ref_geom& hGeom, u32 vCount, u32 iOffset, u32 pCount, CBoneInstance* SkinningPose);
 	void _Render(ref_geom& hGeom, u32 vCount, u32 iOffset, u32 pCount);
 	void _Load(const char* N, IReader *data, u32& dwVertCount);
 	void _Load_hw(void* data);

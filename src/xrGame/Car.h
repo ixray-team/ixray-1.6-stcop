@@ -448,6 +448,7 @@ public:
 	// Camera yaw, in degrees, after which the visible first-person driver model
 	// and the hand model start turning with the camera. 0 disables it.
 	float	m_driver_first_person_escape_angle = 0.f;
+	bool	DriverEscapeKeepLegs = false;
 	// Signed local yaw applied to the first-person model for this frame.
 	float	m_driver_first_person_escape_rotation = 0.f;
 	// Additional OMF with car-specific driver animations. Empty means use the
@@ -1765,6 +1766,7 @@ public:
 	bool					HasFirstCam() const { return active_camera != nullptr && active_camera->tag == EctFirstCam; }
 	bool					HasPassengerSeats() const { return !m_passenger_seats.empty(); }
 	bool					IsDriverSeat() const { return m_current_seat == DriverSeat; }
+	bool					KeepDriverLegsOnSeat() const { return DriverEscapeKeepLegs; }
 	const Fmatrix&			CurrentSeatTransform() const;
 	Fvector					CurrentFirstPersonCameraPosition() const;
 	s16						SelectEntrySeat(const Fvector& enter_pos);

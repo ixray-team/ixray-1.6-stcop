@@ -280,7 +280,7 @@ static void transfer_hair(const HairDynamics& Hair)
 	}
 }
 
-ICF void transfer_matrices(CBoneInstance* BI, u16 bonecount, bool phase_normal)
+ICF void transfer_matrices(CBoneInstance* BI, const CBoneInstance* SkinningPose, u16 bonecount, bool phase_normal)
 {
 	struct arraybuff{Fvector4 buff[3];};
 
@@ -320,7 +320,7 @@ ICF void transfer_matrices(CBoneInstance* BI, u16 bonecount, bool phase_normal)
 	{
 		for (u16 bid = 0; bid < bonecount; bid++)
 		{
-			Fmatrix& M = BI[bid].mRenderTransform;
+			const Fmatrix& M = SkinningPose[bid].mRenderTransform;
 
 			array[bid] =
 			{
@@ -338,10 +338,11 @@ void CSkeletonX::_Render(ref_geom& hGeom, u32 vCount, u32 iOffset, u32 pCount)
 
 	//PROF_EVENT("CSkeletonX::_Render");
 	bool phase_normal = RImplementation.phase == RImplementation.PHASE_NORMAL;
+	CBoneInstance* SkinningPose = Parent->SkinningBones();
 
 	if(phase_normal)
 	{
-		Parent->StoreVisualMatrix(RCache.xforms.m_w);
+		Parent->StoreVisualMatrix(RCache.xforms.m_w, SkinningPose);
 
 		if(RenderMode != RM_SINGLE)
 			RCache.set_xform_world_old(Parent->mOldWorldMartrix);
@@ -351,14 +352,14 @@ void CSkeletonX::_Render(ref_geom& hGeom, u32 vCount, u32 iOffset, u32 pCount)
 	switch (RenderMode)
 	{
 	case RM_SKINNING_SOFT:
-		_Render_soft(hGeom,vCount,iOffset,pCount);
+		_Render_soft(hGeom,vCount,iOffset,pCount,SkinningPose);
 		//RCache.stat.r.s_dynamic_sw.add	(vCount);
 		break;
 	case RM_SINGLE:	
 		{
 			//PROF_EVENT("RM_SINGLE")
 			CBoneInstance& B = Parent->bone_instances[u16(RMS_boneid)];
-			const Fmatrix& R = phase_normal ? B.mRenderTransform_tmp : B.mRenderTransform;
+			const Fmatrix& R = phase_normal ? B.mRenderTransform_tmp : SkinningPose[RMS_boneid].mRenderTransform;
 			Fmatrix	W;	W.mul_43(RCache.xforms.m_w, R);
 
 			RCache.set_xform_world	(W);
@@ -380,7 +381,7 @@ void CSkeletonX::_Render(ref_geom& hGeom, u32 vCount, u32 iOffset, u32 pCount)
 	case RM_SKINNING_4B:
 		{
 			//PROF_EVENT("RM_SKINNING")
-			transfer_matrices(Parent->bone_instances, u16(RMS_bonecount), phase_normal);
+			transfer_matrices(Parent->bone_instances, SkinningPose, u16(RMS_bonecount), phase_normal);
 			if (Parent->Hair.MarkUsed(bool(RCache.get_c(s_hair_const))))
 			{
 				transfer_hair(Parent->Hair);
@@ -402,28 +403,31 @@ void CSkeletonX::_Render(ref_geom& hGeom, u32 vCount, u32 iOffset, u32 pCount)
 		break;
 	}
 }
-void CSkeletonX::_Render_soft(ref_geom& hGeom, u32 vCount_, u32 iOffset, u32 pCount)
+void CSkeletonX::_Render_soft(ref_geom& hGeom, u32 vCount_, u32 iOffset, u32 pCount, CBoneInstance* SkinningPose)
 {
 	//PROF_EVENT("CSkeletonX::_Render_soft")
 	u32 vOffset = cache_vOffset;
 
 	_VertexStream& _VS = RCache.Vertex;
-	if (cache_DiscardID!=_VS.DiscardID() || vCount_ !=cache_vCount )
+	// A draw-only pose can change without a stream discard. Its vertices
+	// must not be reused when the mesh switches back to ordinary skinning.
+	const bool DrawOverride = SkinningPose != Parent->bone_instances;
+	if (DrawOverride || cache_DiscardID != _VS.DiscardID() || vCount_ != cache_vCount)
 	{
 		vertRender*	Dest = (vertRender*)_VS.Lock(vCount_,hGeom->vb_stride,vOffset);
 		cache_DiscardID = _VS.DiscardID();
-		cache_vCount = vCount_;
+		cache_vCount = DrawOverride ? 0 : vCount_;
 		cache_vOffset = vOffset;
 		
 		//RDEVICE.Statistic->RenderDUMP_SKIN.Begin();
 		if (*Vertices1W)
-			xrSkin1W(Dest,*Vertices1W,vCount_,Parent->bone_instances);
+			xrSkin1W(Dest,*Vertices1W,vCount_,SkinningPose);
 		else if(*Vertices2W)
-			xrSkin2W(Dest,*Vertices2W,vCount_,Parent->bone_instances);
+			xrSkin2W(Dest,*Vertices2W,vCount_,SkinningPose);
 		else if(*Vertices3W)
-			xrSkin3W(Dest,*Vertices3W,vCount_,Parent->bone_instances);
+			xrSkin3W(Dest,*Vertices3W,vCount_,SkinningPose);
 		else if(*Vertices4W)
-			xrSkin4W(Dest,*Vertices4W,vCount_,Parent->bone_instances);
+			xrSkin4W(Dest,*Vertices4W,vCount_,SkinningPose);
 		else
 			R_ASSERT2(0,"unsupported soft rendering");
 

@@ -3061,21 +3061,28 @@ void CActor::renderable_Render()
 {
 	VERIFY(_valid(XFORM()));
 
-	// A car first-person camera may turn the visible driver model with the view.
-	// Apply the rotation only while drawing so the actor's gameplay transform
-	// still points at the seat for attachment, scripts and physics.
-	const bool Turned = fabsf(m_vehicle_visual_rotation) > EPS_L;
-	Fmatrix SavedXform = XFORM();
+	const CCar* Car = fabsf(m_vehicle_visual_rotation) > EPS_L ? GetCar() : nullptr;
+	const bool Turned = Car && IsMyCamera() && Car->HasFirstCam() && !Car->IsGunnerActive();
+	Fmatrix EscapeRotation = Fidentity;
 	if (Turned)
 	{
-		Fmatrix EscapeRotation;
 		EscapeRotation.rotateY(m_vehicle_visual_rotation);
+	}
+	// Turn the spine around the current seat's local up axis. On the driver
+	// seat this also keeps the shoulders aligned with the separate hands.
+	IKinematics* Model = PKinematics(Visual());
+	const u16 Torso = Turned && Car->KeepDriverLegsOnSeat() ? m_spine : BI_NONE;
+	const bool TorsoTurned = Model && Model->SetRenderSubtreeTransform(Torso, EscapeRotation);
+	const bool TurnWholeModel = Turned && !TorsoTurned;
+	const Fmatrix SavedXform = XFORM();
+	if (TurnWholeModel)
+	{
 		XFORM().mulB_43(EscapeRotation);
 	}
 
 	inherited::renderable_Render();
 
-	if (Turned)
+	if (TurnWholeModel)
 	{
 		XFORM().set(SavedXform);
 	}
