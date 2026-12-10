@@ -2,6 +2,7 @@
 
 #include "../xrCore/_std_extensions.h"
 #include "imgui_impl_sdl3.h"
+#include "IGame_Level.h"
 #include "IGame_Persistent.h"
 
 static ERHI_API_LAYER CurrentAPILevel = ERHI_API_LAYER::D3D11;
@@ -134,7 +135,8 @@ bool CRenderDevice::InitRenderDevice(ERHI_API_LAYER API)
 
 			if (ImGui::BeginMenu("Game"))
 			{
-				ImGui::MenuItem("Spawn Manager", nullptr, &States[static_cast<u8>(EditorUI::Game_SpawnManager)]);
+				const bool CanOpenSpawnManager = g_pGameLevel && g_pGameLevel->bReady && g_pGameLevel->CurrentEntity();
+				ImGui::MenuItem("Spawn Manager", nullptr, &States[static_cast<u8>(EditorUI::Game_SpawnManager)], CanOpenSpawnManager);
 				ImGui::MenuItem("Weapon Manager", nullptr, &States[static_cast<u8>(EditorUI::Game_WeaponManager)]);
 				ImGui::MenuItem("Search Manager", nullptr, &States[static_cast<u8>(EditorUI::Game_SearchManager)]);
 
@@ -391,3 +393,4 @@ void CRenderDevice::EndRender()
 		prev_ticks = clock::now().time_since_epoch().count();
 	}
 }
+

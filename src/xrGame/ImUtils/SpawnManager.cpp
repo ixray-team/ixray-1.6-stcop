@@ -615,11 +615,13 @@ void InitSections()
 	}
 }
 
-void RenderSpawnManagerWindow() {
+void RenderSpawnManagerWindow()
+{
 	const bool IsOpen = Engine.External.EditorStates[static_cast<u8>(EditorUI::Game_SpawnManager)];
-	const bool IsActive = IsOpen && g_pGameLevel && ai().get_alife() && g_pClsidManager;
+	const bool IsActive = IsOpen && g_pGameLevel && g_pGameLevel->bReady && g_pGameLevel->CurrentEntity()
+		&& Level().game_configured && (!IsGameTypeSingle() || g_actor) && g_pClsidManager && ai().get_alife();
 	imgui_spawn_manager.WeaponHover.Read(IsActive, imgui_spawn_manager.HighlightedSections);
-	imgui_spawn_manager.IconCache.BeginFrame(imgui_spawn_manager.Use3DIcons && IsOpen && g_pGameLevel);
+	imgui_spawn_manager.IconCache.BeginFrame(imgui_spawn_manager.Use3DIcons && IsActive);
 	if (!IsActive)
 	{
 		return;
@@ -2273,3 +2275,4 @@ void SpawnManager_OnPressed(int key)
 void SpawnManager_OnReleased(int key)
 {
 }
+
