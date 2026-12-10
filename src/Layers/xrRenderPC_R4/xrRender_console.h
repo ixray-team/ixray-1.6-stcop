@@ -45,7 +45,6 @@ extern RENDER_API	u32			ps_screenshot_format;//	=	0;
 extern RENDER_API	xr_token	screenshot_format_token[];
 
 extern RENDER_API	int			ps_r__LightSleepFrames;
-extern RENDER_API	int			g_AnimCubicInterpolation;
 extern RENDER_API float ps_r__tf_Mipbias;
 extern RENDER_API	float		ps_r__Detail_l_ambient;
 extern RENDER_API	float		ps_r__Detail_l_aniso;

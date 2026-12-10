@@ -40,6 +40,7 @@ static const SCameraRigParam g_rig_params[] =
 	{ "Inertia and sway", "look_sway_damping", "look_sway_damping", &g_rig.look_sway_damping, nullptr, 1, false, 0.01f, 0.f, flt_max },
 
 	{ "Animation transitions", "hud_inertialization", nullptr, &g_rig.hud_inertialization, nullptr, 1, false, 0.005f },
+	{ "Animation transitions", "anim_cubic", nullptr, nullptr, &g_rig.anim_cubic, 0, false, 0.f },
 	{ "Animation transitions", "idle_fade", "idle_fade", &g_rig.idle_fade, nullptr, 1, false, 0.005f },
 	{ "Animation transitions", "draw_hide_blend", "draw_hide_blend", &g_rig.draw_hide_blend, nullptr, 1, false, 0.005f, 0.f, flt_max },
 	{ "Animation transitions", "additive_blend_in", "additive_blend_in", &g_rig.additive_blend_in, nullptr, 1, false, 0.005f, 0.f, flt_max },
@@ -831,6 +832,11 @@ float CCameraRig::HudInertialization()
 	return Enabled() ? g_rig.hud_inertialization : 0.f;
 }
 
+bool CCameraRig::AnimCubic()
+{
+	return Enabled() && g_rig.anim_cubic;
+}
+
 float CCameraRig::MassSpeed(float mass)
 {
 	return g_rig.inertia_speed / powf(std::max(mass, 0.1f), 0.25f);
@@ -876,6 +882,7 @@ void attachable_hud_item::LoadRigParams()
 	{
 		animated->LL_SetInertialization(CCameraRig::HudInertialization());
 		animated->LL_SetSmoothBlend(CCameraRig::Enabled());
+		animated->LL_SetCubicInterpolation(CCameraRig::AnimCubic());
 
 		const char* exclude = pSettings->read_if_exists<str_c>(sect_name, "inertialization_exclude_bones", pSettings->read_if_exists<str_c>("camera_rig", "hud_inertialization_exclude_bones", nullptr));
 		if (exclude != nullptr)

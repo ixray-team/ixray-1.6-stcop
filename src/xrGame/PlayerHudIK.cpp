@@ -3296,6 +3296,7 @@ void player_hud::ReloadRigParams()
 	{
 		m_model->LL_SetInertialization(CCameraRig::HudInertialization());
 		m_model->LL_SetSmoothBlend(CCameraRig::Enabled());
+		m_model->LL_SetCubicInterpolation(CCameraRig::AnimCubic());
 	}
 
 	for (attachable_hud_item* item : m_pool)

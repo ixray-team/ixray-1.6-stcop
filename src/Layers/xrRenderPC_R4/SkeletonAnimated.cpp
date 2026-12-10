@@ -1012,7 +1012,7 @@ const	CBlendInstance::BlendSVec	&Blend				= BLEND_INST.blend_vector();
 			//keys.blend_factors[channel][b_count]	=  B->blendAmount;
 			keys.blends[channel][b_count] = B;
 			CMotion& M = *LL_GetMotion(B->motionID, SelfID);
-			Dequantize(*D, *B, M, g_AnimCubicInterpolation != 0);
+			Dequantize(*D, *B, M, CubicInterpolation);
 
 			const bool SkipStatic = B->AdditiveSkipStatic && SelfID < m_InertialBones.size() && !m_InertialBones[SelfID].Enabled && M.test_flag(flRKeyAbsent) && !M.test_flag(flTKeyPresent);
 			const bool has_ref = !SkipStatic && B->additive_ref.valid() && B->additive_ref.slot < m_Motions.size() && LL_GetMotion(B->additive_ref, SelfID)->get_count() != 0;
