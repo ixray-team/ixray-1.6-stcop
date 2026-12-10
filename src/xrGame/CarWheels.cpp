@@ -598,6 +598,16 @@ void CCar::SWheel::Play(Fvector c_pos, u16 m1_id, u16 m2_id, bool tire_fulleffec
 		Wheel_Mtx.c.set(c_pos);
 
 		SGameMtlPair* mtl_pair = GMLib.GetMaterialPair(GMLib.GetMaterialIdx(m2_id), GMLib.GetMaterialIdx(m1_id));
+		const bool SkidSoundActive = tire_fulleffects && tire_sounds && mtl_pair != nullptr;
+		if (!SkidSoundActive)
+		{
+			SkidSoundStartTime = -1.f;
+		}
+		else if (SkidSoundStartTime < 0.f)
+		{
+			// Start on the first qualifying contact, before the shared one-shot cooldown.
+			SkidSoundStartTime = Device.fTimeGlobal;
+		}
 		if (mtl_pair)
 		{
 			collide::rq_result	result;
@@ -623,7 +633,7 @@ void CCar::SWheel::Play(Fvector c_pos, u16 m1_id, u16 m2_id, bool tire_fulleffec
 				end_point = Fvector().mad(wheel_center, Fvector(car->XFORM().j).invert(), result.range);
 			}
 
-			if (tire_fulleffects && tire_sounds)
+			if (SkidSoundActive)
 			{
 				if (car->m_wheels_sound_timer < Device.fTimeGlobal)
 					car->m_wheels_sound_timer = Device.fTimeGlobal + car->m_wheels_sound_delay;
@@ -641,13 +651,14 @@ void CCar::SWheel::Play(Fvector c_pos, u16 m1_id, u16 m2_id, bool tire_fulleffec
 						Fvector ang_vel;
 						element->get_AngularVel(ang_vel);
 						float ang = ang_vel.magnitude();
-						float volume = 0.5f * 1.f + 0.25f * (ang * radius / car->GetVelocityM());
+						float volume = 0.5f + 0.25f * (ang * radius / std::max(car->GetVelocityM(), EPS_S));
 						clamp(volume, volume, 1.f);
 
 						float vol_start = 0.4f + (Device.fTimeGlobal - car->m_slip_start_time) * 0.5f;
 						clamp(vol_start, vol_start, 1.f);
 						volume *= vol_start;
 						float freq = ::Random.randF(0.89f, 1.11f) * (0.9f + 0.1f * volume);
+						volume *= clampr((Device.fTimeGlobal - SkidSoundStartTime) * 2.f, 0.f, 1.f);
 						// Same as the drive loop: a submerged wheel must not be
 						// muffled by the water surface between it and the listener.
 						pSound->play_no_feedback(car, sm_NoOCC, 0.f, &Wheel_Mtx.c, &volume, &freq);

@@ -2726,6 +2726,11 @@ void CCar::StampGrassTrample()
 
 void CCar::ObjectProcessingDeactivate()
 {
+	// A sleeping shell no longer reports wheel contacts to end the skid.
+	for (auto& WheelEntry : m_wheels_map)
+	{
+		WheelEntry.second.SkidSoundStartTime = -1.f;
+	}
 	// The shell reports that its bodies are disabled and the object may sleep.
 	// No UpdateCL runs once that happens, so the render-side stop lights would
 	// keep whatever state the last processed frame left. Persist the final
@@ -8363,6 +8368,7 @@ void CCar::UpdateWheelTractionTimeout(SWheel& Wheel)
 		Wheel.collision_params.traction = false;
 		// Do not keep stale slip state after the wheel leaves the ground: it
 		// would retrigger skid sounds on landing.
+		Wheel.SkidSoundStartTime = -1.f;
 		Wheel.collision_params.buxe = false;
 		Wheel.collision_params.breaking = false;
 		Wheel.collision_params.breaking_abs = false;

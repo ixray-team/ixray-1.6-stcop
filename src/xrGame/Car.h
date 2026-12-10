@@ -655,6 +655,7 @@ public:
 		float								spring_damping_scale = 1.f;
 
 		bool								tire_sounds;
+		float								SkidSoundStartTime = -1.f;
 		ref_sound							tire_drive;
 		const ref_sound*					tire_drive_source;
 		// Additional driving loop for a fully broken wheel. It runs together
