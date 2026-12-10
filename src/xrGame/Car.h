@@ -1140,6 +1140,21 @@ virtual void ApplyDamage(u16 level);
 
 private:
 	typedef CEntity			inherited;
+
+	// Engine sound, tachometer and pressure gauge share the same nitro multiplier.
+	struct SDriveFeedback
+	{
+		float Pitch;
+		float Volume;
+	};
+	static constexpr SDriveFeedback NormalDriveFeedback{1.f, 0.9f};
+	static constexpr SDriveFeedback NitroDriveFeedback{1.05f, 1.f};
+
+	SDriveFeedback GetDriveFeedback() const
+	{
+		return m_nitro_engage ? NitroDriveFeedback : NormalDriveFeedback;
+	}
+
 private:
 // 	CCarTurret*				m_car_weapon_active;
 	int						m_car_weapon_slots;

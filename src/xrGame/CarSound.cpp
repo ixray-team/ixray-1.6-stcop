@@ -423,10 +423,9 @@ void CCar::SCarSound::UpdateDrive()
 		float idle_rpm_change = 5.f;
 		float lim_threshold = 0.005f;
 
-		float boost = 1.f;
+		const SDriveFeedback Feedback = pcar->GetDriveFeedback();
 		if (pcar->m_nitro_engage)
 		{
-			boost = 1.05f;
 			state_change_up *= 1.5f;
 		}
 		float vol = volume;
@@ -518,8 +517,8 @@ void CCar::SCarSound::UpdateDrive()
 			if (snd_limiter.is_playing())
 			{
 				//Msg("m_limiter_volume %f", sqrtf(pcar->m_limiter_volume));
-				snd_limiter.set_frequency(boost);
-				snd_limiter.set_volume(sqrtf(pcar->m_limiter_volume) * volume);
+				snd_limiter.set_frequency(Feedback.Pitch);
+				snd_limiter.set_volume(sqrtf(pcar->m_limiter_volume) * volume * Feedback.Volume);
 				SetEngineSoundPosition(snd_limiter);
 			}
 			engine_lim_vol = 0.3f + (0.7f * sqrt(1.f - pcar->m_limiter_volume));
@@ -548,7 +547,7 @@ void CCar::SCarSound::UpdateDrive()
 			//("trans %f", trans);
 			float y = 1.f + trans * pcar->m_sound_switch_effect_power * 0.01f * Random.randF(0.8f, 1.2f) * (pcar->m_sound_effect - pcar->m_sound_switch_effect_duration) * sinf(pcar->m_sound_effect);
 			sound_rpm *= y;
-			pcar->m_sound_effect += pcar->m_sound_switch_effect_speed * boost * 25.f * Device.fTimeDelta;
+			pcar->m_sound_effect += pcar->m_sound_switch_effect_speed * Feedback.Pitch * 25.f * Device.fTimeDelta;
 			clamp(pcar->m_sound_effect, 0.f, pcar->m_sound_switch_effect_duration);
 			//Msg("sound_effect %f", y);
 		}
@@ -560,7 +559,7 @@ void CCar::SCarSound::UpdateDrive()
 			//{
 				pcar->m_heavy_sound_boost = (pcar->m_heavy_sound_boost - 1.5f * Device.fTimeDelta);
 				clamp(pcar->m_heavy_sound_boost, 0.f, 1.f);
-				float freq = (pcar->m_engine_heavy_constant + pcar->m_engine_heavy_rpm * (1.f - pcar->m_engine_rpm_scale) + pcar->m_engine_heavy_switch * pcar->m_heavy_sound_boost) * boost;
+				float freq = (pcar->m_engine_heavy_constant + pcar->m_engine_heavy_rpm * (1.f - pcar->m_engine_rpm_scale) + pcar->m_engine_heavy_switch * pcar->m_heavy_sound_boost) * Feedback.Pitch;
 				clamp(freq, 0.f, 1.f);
 				pcar->m_engine_heavy = sqrtf(freq) * state_vol * idle_vol * engine_lim_vol;
 				heavy = sqrtf(1.f - freq);
@@ -593,8 +592,8 @@ void CCar::SCarSound::UpdateDrive()
 			// slot, so pressing gas again restores volume only after the fade.
 			if (snd_engine.is_playing())
 			{
-				snd_engine.set_frequency(pcar->m_engine_sound_scale * boost);
-				snd_engine.set_volume(engine_can_play ? pcar->m_engine_volume_scale * vol : 0.f);
+				snd_engine.set_frequency(pcar->m_engine_sound_scale * Feedback.Pitch);
+				snd_engine.set_volume(engine_can_play ? pcar->m_engine_volume_scale * vol * Feedback.Volume : 0.f);
 				SetEngineSoundPosition(snd_engine);
 			}
 		}
@@ -611,8 +610,8 @@ void CCar::SCarSound::UpdateDrive()
 
 			if (snd_engine_heavy.is_playing())
 			{
-				snd_engine_heavy.set_frequency(pcar->m_engine_sound_scale * boost);
-				snd_engine_heavy.set_volume(pcar->m_engine_heavy * vol);
+				snd_engine_heavy.set_frequency(pcar->m_engine_sound_scale * Feedback.Pitch);
+				snd_engine_heavy.set_volume(pcar->m_engine_heavy * vol * Feedback.Volume);
 				SetEngineSoundPosition(snd_engine_heavy);
 				//Msg("heavy %f", pcar->m_engine_heavy);
 			}
@@ -638,7 +637,7 @@ void CCar::SCarSound::UpdateDrive()
 
 			if (snd_engine_decel.is_playing())
 			{
-				snd_engine_decel.set_frequency(pcar->m_engine_sound_scale * boost);
+				snd_engine_decel.set_frequency(pcar->m_engine_sound_scale * Feedback.Pitch);
 				snd_engine_decel.set_volume(pcar->m_engine_decel_volume_scale * pcar->m_decel_sound_boost * vol);
 				//Msg("decel ON %f", pcar->m_engine_decel_volume_scale * pcar->m_decel_sound_boost);
 				//Msg("decel freq %f", pcar->m_engine_sound_scale);
@@ -661,8 +660,8 @@ void CCar::SCarSound::UpdateDrive()
 
 			pcar->m_turbo_volume_scale = 0.4f + 0.5f * pcar->m_engine_state_scale + 0.3f * pcar->m_turbo_scale;
 
-			snd_turbo.set_frequency((0.5f * pcar->m_turbo_scale + 0.5f * pcar->m_turbo_scale * pcar->m_engine_rpm_scale) * boost);
-			snd_turbo.set_volume(pcar->m_turbo_volume_scale * volume);
+			snd_turbo.set_frequency((0.5f * pcar->m_turbo_scale + 0.5f * pcar->m_turbo_scale * pcar->m_engine_rpm_scale) * Feedback.Pitch);
+			snd_turbo.set_volume(pcar->m_turbo_volume_scale * volume * Feedback.Volume);
 			SetEngineSoundPosition(snd_turbo);
 		}
 		//turbo
@@ -696,12 +695,12 @@ void CCar::SCarSound::UpdateDrive()
 			else
 				pcar->m_blower_rpm_current = pcar->m_blower_rpm_current - pcar->m_blower_inertia * (pcar->m_blower_rpm_current - pcar->m_engine_rpm_scale);
 
-			float blower_freq = (pcar->m_blower_scale_min + pcar->m_blower_rpm_scale * pcar->m_blower_rpm_current + 0.1f * pcar->m_engine_state_scale + 0.05f * scale) * boost;
+			float blower_freq = (pcar->m_blower_scale_min + pcar->m_blower_rpm_scale * pcar->m_blower_rpm_current + 0.1f * pcar->m_engine_state_scale + 0.05f * scale) * Feedback.Pitch;
 			if (!std::isfinite(blower_freq) || blower_freq <= 0.f)
 				blower_freq = 0.01f;
 			clamp(blower_freq, 0.01f, 8.f);
 			snd_blower.set_frequency(blower_freq);
-			snd_blower.set_volume(blower_vol * vol);
+			snd_blower.set_volume(blower_vol * vol * Feedback.Volume);
 			SetEngineSoundPosition(snd_blower);
 			//Msg("blower freq %f", blower_freq);
 		}
@@ -726,7 +725,7 @@ void CCar::SCarSound::UpdateDrive()
 					snd_nitro.set_volume(volume);
 				else
 					snd_nitro.set_volume(volume * 0.6f);
-				//Msg("nitro %f", 0.7f + 0.3f * (pcar->m_engine_sound_scale / boost));
+				//Msg("nitro %f", 0.7f + 0.3f * (pcar->m_engine_sound_scale / Feedback.Pitch));
 				SetSoundPosition(snd_nitro);
 			}
 		}
