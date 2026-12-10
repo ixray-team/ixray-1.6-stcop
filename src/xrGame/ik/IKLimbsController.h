@@ -17,6 +17,7 @@ public:
 
 public:
 			void	PlayLegs					( CBlend *b );
+			void	SetSuspended(bool Suspend);
 			void	Update						( );
 			float	Shift						( ){ return _object_shift.shift(); }
 private:
@@ -29,12 +30,14 @@ private:
 			void	ObjectShift					( float static_shift, const SCalculateData cd[max_size] );
 			void	LimbUpdate					( CIKLimb &L );
 			void	LimbSetup					( );
+			void	BindCurrentLegs();
 
 private:
 	static void IKVisualCallback(IKinematics* K);
 
 private:
 	CBlend *m_legs_blend = nullptr;
+	bool Suspended = false;
 	CGameObject *m_object = nullptr;
 	xr_vector<CIKLimb> _bone_chains;
 	object_shift _object_shift;

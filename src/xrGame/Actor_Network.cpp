@@ -378,7 +378,10 @@ void CActor::net_Import_Base_proceed()
 {
 	if (g_Alive())
 	{
-		setVisible((bool)!HUDview());
+		if (!IsInCar())
+		{
+			setVisible(!HUDview());
+		}
 		setEnabled(true);
 	};
 	//---------------------------------------------
@@ -954,6 +957,10 @@ void CActor::ResetCallbacks()
 
 void CActor::OnChangeVisual()
 {
+	if (IsInCar())
+	{
+		InvalidateVehiclePose();
+	}
 	{
 		CPhysicsShell* tmp_shell = PPhysicsShell();
 		PPhysicsShell() = nullptr;

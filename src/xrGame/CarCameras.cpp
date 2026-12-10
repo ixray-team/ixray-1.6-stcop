@@ -24,11 +24,6 @@
 
 namespace
 {
-	// The first-person driver model is shown only after the vehicle idle has
-	// replaced the standing pose. Hiding the head and arms earlier makes the
-	// skeleton stretch from the hidden bones for a frame.
-	constexpr u32 DriverVisibilityDelayMs = 300;
-
 	Fvector GetDriverBoneHidePosition(IKinematics* Kinematics, u16 Bone, bool UseParentPosition)
 	{
 		const CBoneData& Data = Kinematics->LL_GetData(Bone);
@@ -108,8 +103,11 @@ namespace
 
 		// Evaluate the visible parent bones (neck/clavicles) before using
 		// their positions for the hidden subtree.
-		Kinematics->CalculateBones_Invalidate();
-		Kinematics->CalculateBones(true);
+		if (!Visible)
+		{
+			Kinematics->CalculateBones_Invalidate();
+			Kinematics->CalculateBones(true);
+		}
 
 		for (u32 Index = 0; Index < 3; ++Index)
 		{
@@ -144,65 +142,42 @@ namespace
 	}
 }
 
-void CCar::ApplyDriverModelVisibility(bool FirstPerson)
+void CCar::ApplyDriverModelVisibility(bool FirstPerson, bool FreshPose)
 {
-	if (Owner() == nullptr)
-		return;
-
-	if (FirstPerson && !IsLocalDriver(OwnerActor()))
-		FirstPerson = false;
-
-	// Re-selecting the first-person camera must not restart the transition.
-	if (!m_driver_visibility_pending && FirstPerson && m_driver_visibility_first_person_applied)
-		return;
-
-	// A visible first-person driver must wait for the vehicle idle before the
-	// head/arms are hidden or the pose is frozen. Keep the whole model hidden
-	// during the transition: showing it with the standing pose and the
-	// head/arms already hidden causes the stretch on entry.
-	const bool DelayVisibility = FirstPerson && !m_hide_driver_first_person &&
-		(m_hide_driver_head_arms_first_person || !m_driver_first_person_animations);
-	m_driver_visibility_pending = DelayVisibility;
-	if (DelayVisibility)
+	CActor* Driver = OwnerActor();
+	if (!Driver)
 	{
-		m_driver_visibility_first_person_applied = false;
-		m_driver_visibility_time = Device.dwTimeGlobal;
-		Owner()->setVisible(false);
 		return;
 	}
-
-	ApplyDriverModelVisibilityNow(FirstPerson);
-}
-
-void CCar::ApplyDriverModelVisibilityNow(bool FirstPerson)
-{
-	if (Owner() == nullptr)
+	// attach_Actor selects the saved camera before the vehicle OMF, callbacks
+	// and seat cycles are installed. Only the completed pose may be shown.
+	if (!Driver->VehiclePoseReady)
+	{
+		Driver->setVisible(false);
 		return;
-
-	CActor* Driver = OwnerActor();
-	if (FirstPerson && !IsLocalDriver(Driver))
-		FirstPerson = false;
-
-	m_driver_visibility_first_person_applied = FirstPerson;
-
-	// Use the stored gunner state instead of searching the turrets again: it
-	// only describes the driver of this car, while a script can activate a
-	// turret on another (remote or unmanned) vehicle.
+	}
+	FirstPerson = FirstPerson && IsLocalDriver(Driver);
 	const bool Gunner = IsGunnerActive();
 	const bool HideWholeModel = FirstPerson && (m_hide_driver_first_person || Gunner);
-	Owner()->setVisible(!HideWholeModel);
-
-	if (Driver == nullptr)
-		return;
-
-	// The vehicle can keep the body visible and hide only the parts that the
-	// first-person HUD hands replace.
-	const bool HideBones = !Gunner && FirstPerson && !m_hide_driver_first_person && m_hide_driver_head_arms_first_person;
+	const bool VisibleInCabin = FirstPerson && !HideWholeModel;
+	Driver->SetVehicleAnimationsEnabled(!VisibleInCabin || m_driver_first_person_animations, FreshPose);
+	const bool HideBones = VisibleInCabin && m_hide_driver_head_arms_first_person;
 	SetDriverBonesVisible(Driver, !HideBones, IsDriverSeat());
+	Driver->setVisible(!HideWholeModel && Driver->VehiclePoseReady);
+}
 
-	// Keep the first-person body visible but freeze its animation tracks.
-	const bool FreezeAnimations = !Gunner && FirstPerson && !m_hide_driver_first_person && !m_driver_first_person_animations;
-	Driver->SetVehicleAnimationsEnabled(!FreezeAnimations);
+void CCar::RestoreDriverOnExit()
+{
+	RecalculateExitPosition();
+	if (CActor* Driver = OwnerActor())
+	{
+		// Forced detaches also restart foot contacts at the exit, not at the
+		// last seat or rotating turret transform.
+		Driver->Position().set(m_exit_position);
+		Driver->RestoreFootPose();
+		SetDriverBonesVisible(Driver, true, true);
+		Driver->setVisible(true);
+	}
 }
 
 void CCar::UpdateDriverBoneHidePositions()
@@ -213,20 +188,15 @@ void CCar::UpdateDriverBoneHidePositions()
 	if (!HasFirstCam() || m_hide_driver_first_person || !m_hide_driver_head_arms_first_person)
 		return;
 
-	if (m_driver_visibility_pending)
-		return;
-
 	CActor* Driver = OwnerActor();
-	if (!IsLocalDriver(Driver) || Driver->Visual() == nullptr)
+	if (!IsLocalDriver(Driver) || !Driver->VehiclePoseReady || Driver->Visual() == nullptr)
 		return;
 
 	IKinematics* Kinematics = smart_cast<IKinematics*>(Driver->Visual());
 	if (Kinematics == nullptr)
 		return;
 
-	// Keep the collapsed head/arms points on the current neck/shoulder while
-	// the idle is still settling. Otherwise the visible body moves during the
-	// freeze delay and the fixed points appear pulled inside.
+	// Animated seats keep their collapsed points on the moving neck/shoulders.
 	struct SBoneTarget
 	{
 		u16 Bone = BI_NONE;
@@ -272,27 +242,6 @@ void CCar::UpdateDriverBoneHidePositions()
 
 	for (u8 Index = 0; Index < HiddenCount; ++Index)
 		SetDriverBoneHidePositions(Kinematics, Targets[Index].Bone, Targets[Index].Position);
-}
-
-void CCar::UpdateDriverModelVisibility()
-{
-	if (!m_driver_visibility_pending)
-		return;
-
-	// An invisible model is not rendered, so its animation tracks would not
-	// advance and the idle would not replace the entry pose. Drive the
-	// skeleton manually until the delay elapses.
-	if (CActor* Driver = OwnerActor())
-	{
-		if (IKinematics* Kinematics = PKinematics(Driver->Visual()))
-			Kinematics->CalculateBones();
-	}
-
-	if (Device.dwTimeGlobal - m_driver_visibility_time < DriverVisibilityDelayMs)
-		return;
-
-	m_driver_visibility_pending = false;
-	ApplyDriverModelVisibilityNow(HasFirstCam());
 }
 
 bool CCar::HUDView() const		
