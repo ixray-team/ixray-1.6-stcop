@@ -37,6 +37,7 @@
 
 #include "UIGameCustom.h"
 #include "ui/UIPdaWnd.h"
+#include "ui/UITalkWnd.h"
 #include "ui/UITaskWnd.h"
 
 #include "map_manager.h"
@@ -827,6 +828,14 @@ void CActor::net_Relcase(CObject* O)
 {
 	ReleaseCameraFocusTarget(O);
 	VERIFY(O);
+	if (this == g_actor && !g_dedicated_server)
+	{
+		CInventoryOwner* Participant = O->cast_inventory_owner();
+		if (CUIGameCustom* UI = CurrentGameUI(); Participant && UI && UI->TalkMenu)
+		{
+			UI->TalkMenu->ReleaseParticipant(*Participant);
+		}
+	}
 	if (CController* Controller = smart_cast<CController*>(O))
 	{
 		std::erase(ActiveControllers, Controller);

@@ -1,6 +1,7 @@
 #include "StdAfx.h"
 #include "UITalkWnd.h"
 #include "UITalkDialogWnd.h"
+#include "UIActorMenuBase.h"
 
 #include "../Actor.h"
 #include "../trade.h"
@@ -78,6 +79,11 @@ void CUITalkWnd::InitTalkDialog()
 
 	m_pOurInvOwner = m_pActor->cast_inventory_owner();
 	m_pOthersInvOwner = m_pActor->GetTalkPartner();
+	if (!m_pOthersInvOwner)
+	{
+		HideDialog();
+		return;
+	}
 
 	m_pOurDialogManager = m_pOurInvOwner->cast_phrase_dialog_manager();
 	m_pOthersDialogManager = m_pOthersInvOwner->cast_phrase_dialog_manager();
@@ -354,17 +360,16 @@ void CUITalkWnd::Show(bool status)
 		StopSnd();
 		UITalkDialogWnd->Hide();
 
-		if (m_pActor)
+		ToTopicMode();
+		if (m_pActor && m_pActor->IsTalking())
 		{
-			ToTopicMode();
-
-			if (m_pActor->IsTalking())
-			{
-				m_pActor->StopTalk();
-			}
-
-			m_pActor = nullptr;
+			m_pActor->StopTalk();
 		}
+		m_pActor = nullptr;
+		m_pOurInvOwner = nullptr;
+		m_pOthersInvOwner = nullptr;
+		m_pOurDialogManager = nullptr;
+		m_pOthersDialogManager = nullptr;
 	}
 }
 
@@ -666,7 +671,7 @@ void CUITalkWnd::PlaySnd(const char* text)
 
 void CUITalkWnd::StopSnd()
 {
-	if (m_pActor && m_pActor->OnDialogSoundHandlerStop(m_pOthersInvOwner)) return;
+	if (m_pActor && m_pOthersInvOwner && m_pActor->OnDialogSoundHandlerStop(m_pOthersInvOwner)) return;
 
 	if(m_sound.is_playing()) 
 		m_sound.stop	();
@@ -684,6 +689,20 @@ void CUITalkWnd::AddIconedMessage(const char* text, const char* texture_name, Fr
 
 void CUITalkWnd::StopTalk()
 {
+	HideDialog();
+}
+
+void CUITalkWnd::ReleaseParticipant(const CInventoryOwner& Participant)
+{
+	if (&Participant != m_pOurInvOwner && &Participant != m_pOthersInvOwner)
+	{
+		return;
+	}
+
+	if (CUIActorMenuBase* Menu = CurrentGameUI()->GetActiveInventoryWindow(); Menu && m_pOthersInvOwner && Menu->GetPartner() == m_pOthersInvOwner)
+	{
+		Menu->HideDialog();
+	}
 	HideDialog();
 }
 
