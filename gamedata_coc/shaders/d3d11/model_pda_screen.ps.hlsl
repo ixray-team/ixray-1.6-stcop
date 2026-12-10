@@ -11,6 +11,21 @@ struct 	v2p
 
 Texture2D 	s_vp2;
 Texture2D 	s_load;
+
+float4 SamplePdaUI(float2 UV, float2 MeshUV)
+{
+	float2 StepX = ddx(MeshUV);
+	float2 StepY = ddy(MeshUV);
+	float2 OffsetA = (3.0f * StepX + StepY) * 0.125f;
+	float2 OffsetB = (3.0f * StepY - StepX) * 0.125f;
+
+	float4 Color = s_vp2.SampleLevel(smp_rtlinear, UV + OffsetA, 0);
+	Color += s_vp2.SampleLevel(smp_rtlinear, UV - OffsetA, 0);
+	Color += s_vp2.SampleLevel(smp_rtlinear, UV + OffsetB, 0);
+	Color += s_vp2.SampleLevel(smp_rtlinear, UV - OffsetB, 0);
+	return Color * 0.25f;
+}
+
 float4 problems_main(p_bumped_new I)
 {
     // Получаем базовые UV-координаты из tcdh.xy
@@ -33,7 +48,7 @@ float4 problems_main(p_bumped_new I)
     
     // Выбор текстуры в зависимости от состояния эффекта
     float4 t_vp2 = (m_affects.x < 0.27) ? 
-                   s_vp2.Sample(smp_rtlinear, base_uv) : 
+                   SamplePdaUI(base_uv, I.tcdh.xy) :
                    s_base.Sample(smp_base, base_uv);  
     
     // Шум при выбросе
@@ -54,7 +69,7 @@ float4 loading_main( p_bumped_new I )
 	return t_load;
 }
 
-float4 main( p_bumped_new I ) : SV_Target
+void main(p_bumped_new I, out IXRayForward O)
 {
     float4 final = 1.0f;
 
@@ -70,5 +85,11 @@ float4 main( p_bumped_new I ) : SV_Target
 
     final.xyz = detonemap(final.xyz * 0.8f);
     
-    return final;
+	O.Color = final;
+	O.Reactive = 0.0f;
+
+#ifndef DISABLE_MOTION_VECTORS
+	O.Velocity.xy = I.hpos_curr.xy / I.hpos_curr.w - I.hpos_old.xy / I.hpos_old.w;
+	O.Velocity.zw = 1.0f;
+#endif
 }
