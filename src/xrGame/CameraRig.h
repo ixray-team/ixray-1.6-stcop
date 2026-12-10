@@ -41,6 +41,7 @@ struct SCameraRigParams
 	float	hud_ik_share		= 0.8f, turn_sway_smooth = 0.05f, aim_reload_blend = 0.25f, left_hand_ik_follow = 0.3f, shot_anim_blend = 0.1f;
 	float	inertia_speed		= 1.3f, aim_reload_tail = 0.2f, shot_anim_tail = 0.3f;
 	float	hud_inertialization	= 0.f;
+	bool	anim_cubic			= true;
 	float	aim_reload_motion	= 1.f, shot_anim_variation = 0.f, shot_anim_twist = 0.f, aim_shot_motion = 1.f, idle_fade = 0.f, draw_hide_blend = 0.25f, inertia_damping = 0.55f;
 	float	additive_blend_in	= 0.f, additive_blend_out = 0.1f, left_hand_attach_blend = 0.f, left_hand_ik_blend = 0.25f, left_hand_finger_grip = 1.f;
 	float	cam_shoot_variation	= 0.f, cam_shoot_speed_variation = 0.f;
@@ -161,6 +162,7 @@ public:
 	static float			TurnSwaySmooth	();
 	static float			MassSpeed		(float mass);
 	static float			HudInertialization();
+	static bool				AnimCubic		();
 	static bool				SpringSway		(Fvector& value, Fvector& velocity, const Fvector& target, float half_life, float damping);
 	static float			LookHalfLife	(const attachable_hud_item* item);
 	static float			LookDamping		(const attachable_hud_item* item);

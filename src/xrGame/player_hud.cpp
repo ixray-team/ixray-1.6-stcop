@@ -1899,6 +1899,7 @@ void player_hud::load(const shared_str& player_hud_sect)
 	{
 		m_model->LL_SetInertialization(CCameraRig::HudInertialization());
 		m_model->LL_SetSmoothBlend(CCameraRig::Enabled());
+		m_model->LL_SetCubicInterpolation(CCameraRig::AnimCubic());
 	}
 
 	if (m_model)
