@@ -1507,7 +1507,8 @@ ref_sound* CCar::GetTireSound(u16 m1_id, u16 m2_id)
 		case TireSurfaceDirt:	return &m_tire_sound_dirt;
 		case TireSurfaceGrass:	return &m_tire_sound_grass;
 		case TireSurfaceWater:	return &m_tire_sound_water;
-		default:				return &m_tire_sound_road;
+		default:
+			return UseWetRoadTireSounds && TireSoundRoadWet._p ? &TireSoundRoadWet : &m_tire_sound_road;
 	}
 }
 
@@ -1518,7 +1519,8 @@ ref_sound* CCar::GetTireSkidSound(u16 m1_id, u16 m2_id)
 		case TireSurfaceDirt:	return &m_tire_skid_sound_dirt;
 		case TireSurfaceGrass:	return &m_tire_skid_sound_grass;
 		case TireSurfaceWater:	return &m_tire_skid_sound_water;
-		default:				return &m_tire_skid_sound_road;
+		default:
+			return UseWetRoadTireSounds && TireSkidSoundRoadWet._p ? &TireSkidSoundRoadWet : &m_tire_skid_sound_road;
 	}
 }
 
