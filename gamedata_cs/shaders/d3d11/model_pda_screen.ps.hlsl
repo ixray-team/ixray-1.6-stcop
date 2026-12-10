@@ -83,7 +83,9 @@ void main(p_bumped_new I, out IXRayForward O)
         final.xyz = problems_main(I).xyz;
     }
 
-    final.xyz = detonemap(final.xyz * 0.8f);
+	float AmbientLight = smoothstep(0.0f, 0.0375f, L_material.x);
+	float ScreenBrightness = lerp(0.55f, 0.8f, AmbientLight);
+	final.xyz = detonemap(final.xyz * ScreenBrightness);
     
 	O.Color = final;
 	O.Reactive = 0.0f;
