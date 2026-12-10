@@ -127,12 +127,11 @@ void CMovementManager::apply_collision_hit	(CPHMovementControl *movement_control
 			const float health_after = entity ? entity->GetfHealth() : 0.f;
 			const float damage = health_before > health_after ? health_before - health_after : 0.f;
 
-			Msg("[car-damage] obj=%s contact=%.3f m/s car=%.3f m/s (%.2f km/h) ram_min=%.2f crash_min=%.3f (native %.3f) crash_max=%.3f (native %.3f) factor=%.2f power=%.3f raw=%.3f damage=%.3f health=%.2f->%.2f/%.2f",
+			Msg("[car-damage] obj=%s contact=%.3f m/s car=%.3f m/s (%.2f km/h) crash_min=%.3f (native %.3f) crash_max=%.3f (native %.3f) factor=%.2f power=%.3f raw=%.3f damage=%.3f health=%.2f->%.2f/%.2f",
 				object().cName().c_str(),
 				movement_control->GetContactSpeed(),
 				car_speed,
 				car_speed * 3.6f,
-				Car->GetRamDamageMinSpeed(),
 				movement_control->GetEffectiveCrashMin(),
 				movement_control->GetMinCrashSpeed(),
 				movement_control->GetEffectiveCrashMax(),

@@ -428,9 +428,10 @@ CCar::CCar()
 	m_burer_gravi_impulse_factor = 1.f;
 	m_burer_gravi_damage_factor = 1.f;
 	m_push_impulse_factor = 1.f;
-	m_ram_damage_min_speed = 0.f;
-	m_ram_crash_speed_min = -1.f;
-	m_ram_crash_speed_max = -1.f;
+	m_ram_crash_speed_min_lower = -1.f;
+	m_ram_crash_speed_min_override = -1.f;
+	m_ram_crash_speed_max_lower = -1.f;
+	m_ram_crash_speed_max_override = -1.f;
 	m_ram_push_scale = 1.5f;
 	m_ram_max_push_speed = 25.f;
 	m_ram_contact_memory = 150.f;
@@ -5051,20 +5052,24 @@ void CCar::LoadHandlingAndCameraDefinitions(CInifile* ini)
 	clamp(m_burer_gravi_damage_factor, 0.f, 100.f);
 	m_push_impulse_factor = pSettings->read_if_exists<float>(cNameSect_str(), "push_impulse_factor", m_push_impulse_factor);
 	clamp(m_push_impulse_factor, 0.f, 10.f);
-	m_ram_damage_min_speed = pSettings->read_if_exists<float>(cNameSect_str(), "ram_damage_min_speed", m_ram_damage_min_speed);
-	if (m_ram_damage_min_speed < 0.f)
-		m_ram_damage_min_speed = 0.f;
+	auto ReadCrashSpeed = [&](const char* key, float& value)
+	{
+		value = pSettings->read_if_exists<float>(cNameSect_str(), key, -1.f);
+		if (value >= 0.f)
+			clamp(value, 0.f, 1000.f);
+		else
+			value = -1.f;
+	};
 
-	m_ram_crash_speed_min = pSettings->read_if_exists<float>(cNameSect_str(), "ram_crash_speed_min", m_ram_crash_speed_min);
-	if (m_ram_crash_speed_min >= 0.f)
-		clamp(m_ram_crash_speed_min, 0.f, 1000.f);
-	else
-		m_ram_crash_speed_min = -1.f;
-	m_ram_crash_speed_max = pSettings->read_if_exists<float>(cNameSect_str(), "ram_crash_speed_max", m_ram_crash_speed_max);
-	if (m_ram_crash_speed_max >= 0.f)
-		clamp(m_ram_crash_speed_max, 0.f, 1000.f);
-	else
-		m_ram_crash_speed_max = -1.f;
+	ReadCrashSpeed("ram_crash_speed_min_lower", m_ram_crash_speed_min_lower);
+	ReadCrashSpeed("ram_crash_speed_min_override", m_ram_crash_speed_min_override);
+	ReadCrashSpeed("ram_crash_speed_max_lower", m_ram_crash_speed_max_lower);
+	ReadCrashSpeed("ram_crash_speed_max_override", m_ram_crash_speed_max_override);
+
+	if (m_ram_crash_speed_min_lower >= 0.f && m_ram_crash_speed_min_override >= 0.f)
+		Msg("! [%s] ram_crash_speed_min_override overrides ram_crash_speed_min_lower", cNameSect_str());
+	if (m_ram_crash_speed_max_lower >= 0.f && m_ram_crash_speed_max_override >= 0.f)
+		Msg("! [%s] ram_crash_speed_max_override overrides ram_crash_speed_max_lower", cNameSect_str());
 
 	m_ram_push_scale = pSettings->read_if_exists<float>(cNameSect_str(), "ram_push_scale", m_ram_push_scale);
 	clamp(m_ram_push_scale, 0.f, 10.f);
