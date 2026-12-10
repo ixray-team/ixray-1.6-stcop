@@ -94,7 +94,7 @@ struct	SVehicleAnimCollection
 	MotionID		steer_right;
 					SVehicleAnimCollection	();
 	void			Create				(IKinematicsAnimated* K,u16 num,bool old);
-	void			PlayIdles			(IKinematicsAnimated* K,bool mix_in) const;
+	bool			PlayIdles			(IKinematicsAnimated* K,bool mix_in) const;
 };
 struct SActorVehicleAnims
 {
@@ -110,9 +110,14 @@ struct SActorVehicleAnims
 	MotionID			m_passenger_torso_idle			[PASSENGER_TYPES_NUMBER][PASSENGER_VARIANTS_NUMBER];
 						SActorVehicleAnims				();
 	void				Create							(IKinematicsAnimated* K);
-	SVehicleAnimCollection& GetCollection				(u16 type,bool old)
+	const SVehicleAnimCollection& GetCollection(u16 Type, bool Old, bool Passenger = false) const
 	{
-		return old ? m_vehicles_old_type_collections[type] : m_vehicles_type_collections[type];
+		const auto& Layers = m_vehicles_type_collections[Type];
+		const auto& FullBody = m_vehicles_old_type_collections[Type];
+		// Passenger torsos come from the actor, so only the seated legs and
+		// head are required from the layered set for that seat.
+		const bool LayersReady = Passenger ? Layers.idles[1].valid() && Layers.idles[2].valid() : Layers.idles_num == Layers.idle_layers;
+		return FullBody.idles[0].valid() && (Old || !LayersReady) ? FullBody : Layers;
 	}
 	MotionID			GetPassengerTorsoIdle			(u16 type,u16 variant) const
 	{

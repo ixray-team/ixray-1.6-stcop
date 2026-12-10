@@ -412,14 +412,18 @@ void CCarTurret::cam_Update(float fov)
 	}
 }
 
-void CCarTurret::UpdateGunnerPlace(CActor* Gunner)
+bool CCarTurret::UpdateGunnerPlace(CActor* Gunner)
 {
-	if (Gunner == nullptr || m_gunner_place_bone == BI_NONE)
-		return;
+	if (!Gunner || !m_pcar->Visual() || m_gunner_place_bone == BI_NONE)
+	{
+		return false;
+	}
 
 	IKinematics* K = PKinematics(m_pcar->Visual());
-	if (K == nullptr)
-		return;
+	if (!K || m_gunner_place_bone >= K->LL_BoneCount())
+	{
+		return false;
+	}
 
 	// The bone must contain this frame's turret rotation. A non-physical
 	// turret rotates its bones only through callbacks that run during a
@@ -462,6 +466,7 @@ void CCarTurret::UpdateGunnerPlace(CActor* Gunner)
 	Seat.mul_43(BoneXform, Tune);
 
 	Gunner->XFORM().mul_43(m_pcar->XFORM(), Seat);
+	return true;
 }
 
 bool CCarTurret::GetLookCameraPivot(Fvector& Pivot) const

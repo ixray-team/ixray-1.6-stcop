@@ -30,6 +30,8 @@ public:
 public:
 				void		Create				( u16 id, IKinematicsAnimated	*K, bool collide_ );	
 				void		Destroy				( );
+				void		ResetContacts();
+				u16			RootBone() const { return m_bones[0]; }
 public:
 				void		SolveBones			( SCalculateData& cd );
 				void		ApplyState			( SCalculateData& cd );

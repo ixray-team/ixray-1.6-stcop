@@ -62,39 +62,11 @@ class CVehicleAnimPause final : public IUpdateTracksCallback
 {
 public:
 	bool					Paused = false;
-	float					PendingTime = 0.f;
-	float					PendingDelay = 0.f;
 	IUpdateTracksCallback*	Previous = nullptr;
 
-	bool operator()(float dt, IKinematicsAnimated& K) override
+	bool operator()(float, IKinematicsAnimated&) override
 	{
-		if (Paused)
-			return true;
-
-		if (dt > 0.066f)
-			dt = 0.066f;
-
-		bool Result = true;
-		if (Previous != nullptr)
-			Result = (*Previous)(dt, K);
-		else
-			K.LL_UpdateTracks(dt, false, false);
-
-		// Let the freshly started idle blend in before freezing. Steering
-		// animations are suppressed while PendingDelay is active, so the
-		// frozen pose is always the idle pose.
-		if (PendingDelay > 0.f)
-		{
-			PendingTime += dt;
-			if (PendingTime >= PendingDelay)
-			{
-				Paused = true;
-				PendingDelay = 0.f;
-				PendingTime = 0.f;
-			}
-		}
-
-		return Result;
+		return true; // Consume elapsed time without advancing the frozen tracks.
 	}
 };
 
@@ -480,15 +452,17 @@ private:
 
 public:
 	void					detach_Vehicle			();
-	void					steer_Vehicle			(float angle);
-	void					PlayPassengerVehicleIdle(bool mix_in);
+	void					steer_Vehicle			(float angle, bool MixIn = true);
+	bool					PlayVehicleSeatIdle		(CCar& Car);
 	void					EnterGunnerPose			(LPCSTR AnimName);
 	void					LeaveGunnerPose			();
 	void					ApplyGunnerPose			();
 	IC bool					InGunnerPose			() const { return m_gunner_pose; }
 	void					attach_Vehicle			(CHolderCustom* vehicle);
+	void					InvalidateVehiclePose	();
 	void					ReapplyVehicleVisual	();
-	void					SetVehicleAnimationsEnabled(bool Enabled);
+	void					SetVehicleAnimationsEnabled(bool Enabled, bool FreshPose = false);
+	void					RestoreFootPose			();
 	void					SetVehicleVisualRotation(float Rotation) { m_vehicle_visual_rotation = Rotation; }
 	void					LoadVehicleAnimationSet(LPCSTR Path);
 	bool					use_HolderEx			(CHolderCustom* object, bool bForce);
@@ -526,7 +500,7 @@ public:
 	SActorMotions*			m_anims;
 	SActorVehicleAnims*		m_vehicle_anims;
 	CVehicleAnimPause		m_vehicle_anim_pause;
-	float					m_vehicle_steer_angle = 0.f;
+	bool					VehiclePoseReady = false;
 	// Render-only yaw of the actor visuals. Car first-person views use it to
 	// turn the driver model with a camera that turned too far sideways.
 	float					m_vehicle_visual_rotation = 0.f;

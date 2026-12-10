@@ -65,6 +65,67 @@ void TIKLimbsController::BeginComponent(IECSOwner* Owner)
 	}
 
 	_pose_extrapolation.init(O->XFORM());
+	// The visual can be rebuilt while the actor is already in the car.
+	if (CActor* Actor = O->cast_actor(); Actor && Actor->IsInCar())
+	{
+		Suspended = !Actor->InGunnerPose() || !Actor->VehiclePoseReady;
+		if (!Suspended)
+		{
+			BindCurrentLegs();
+		}
+	}
+}
+
+void TIKLimbsController::SetSuspended(bool Suspend)
+{
+	if (Suspended == Suspend)
+	{
+		return;
+	}
+	Suspended = Suspend;
+	if (Suspend)
+	{
+		m_legs_blend = nullptr;
+		_object_shift = object_shift();
+		for (CIKLimb& Limb : _bone_chains)
+		{
+			Limb.ResetContacts();
+		}
+	}
+	else
+	{
+		_pose_extrapolation.init(m_object->XFORM());
+		BindCurrentLegs();
+	}
+}
+
+void TIKLimbsController::BindCurrentLegs()
+{
+	if (_bone_chains.empty())
+	{
+		return;
+	}
+	// A full-body cycle installs a separate blend per partition. A later torso
+	// overlay must not replace the leg blend used for foot contact marks.
+	IKinematicsAnimated* K = _bone_chains.front().KinematicsAnimated();
+	for (u16 Part = 0; Part < MAX_PARTS; ++Part)
+	{
+		const auto& Bones = K->partitions().part(Part).bones;
+		if (std::find(Bones.begin(), Bones.end(), _bone_chains.front().RootBone()) == Bones.end())
+		{
+			continue;
+		}
+		for (u32 Index = K->LL_PartBlendsCount(Part); Index > 0; --Index)
+		{
+			CBlend* Blend = K->LL_PartBlend(Part, Index - 1);
+			if (Blend && Blend->channel == 0)
+			{
+				PlayLegs(Blend);
+				return;
+			}
+		}
+		return;
+	}
 }
 
 void TIKLimbsController::LimbSetup()
@@ -345,6 +406,10 @@ void TIKLimbsController::IKVisualCallback(IKinematics* K)
 	CPhysicsShellHolder* Sh = O->cast_physics_shell_holder();
 	TIKLimbsController* ik = Sh->GetComponent<TIKLimbsController>();
 	VERIFY(ik);
+	if (ik->Suspended)
+	{
+		return;
+	}
 
 	for (CIKLimb& L : ik->_bone_chains)
 	{
@@ -356,6 +421,10 @@ void TIKLimbsController::IKVisualCallback(IKinematics* K)
 
 void TIKLimbsController::PlayLegs(CBlend* b)
 {
+	if (Suspended)
+	{
+		return;
+	}
 	m_legs_blend = b;
 #ifdef DEBUG
 	IKinematicsAnimated* skeleton_animated = m_object->Visual()->dcast_PKinematicsAnimated();
@@ -375,10 +444,18 @@ void TIKLimbsController::Update()
 	if (ph_dbg_draw_mask1.test(phDbgIKOff))
 		return;
 #endif
-	IKinematicsAnimated* skeleton_animated = m_object->Visual()->dcast_PKinematicsAnimated();
-	VERIFY(skeleton_animated);
-
-	skeleton_animated->UpdateTracks();
+	IKinematicsAnimated* Animated = m_object->Visual() ? m_object->Visual()->dcast_PKinematicsAnimated() : nullptr;
+	if (!Animated)
+	{
+		return;
+	}
+	// Seat animations keep their clock even when the world model is culled.
+	// The skeleton's track callback handles a frozen first-person pose.
+	Animated->UpdateTracks();
+	if (Suspended)
+	{
+		return;
+	}
 	update_blend(m_legs_blend);
 
 	_pose_extrapolation.update(m_object->XFORM());

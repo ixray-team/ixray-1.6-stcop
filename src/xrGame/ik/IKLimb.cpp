@@ -132,6 +132,21 @@ void CIKLimb::Invalidate()
 		dbg_disabled		= false												;
 #endif
 }
+void CIKLimb::ResetContacts()
+{
+	m_plant_object = nullptr;
+	m_plant_bone = BI_NONE;
+	m_plant_valid = false;
+	m_plant_resting = false;
+	m_plant_rejected = false;
+	collide_data = SIKCollideData();
+	collider = ik_foot_collider();
+	state_predict = ik_limb_state_predict();
+	anim_state = ik_anim_state();
+	sv_state = ik_limb_state();
+	sv_state.set_limb(this);
+}
+
 void XM_IM( const Fmatrix	&XM, Fmatrix	&IM )
 {
 	IM.mul_43( xm2im, XM );

@@ -450,11 +450,6 @@ public:
 	float	m_driver_first_person_escape_angle = 0.f;
 	// Signed local yaw applied to the first-person model for this frame.
 	float	m_driver_first_person_escape_rotation = 0.f;
-	// Delayed first-person visibility: the whole model stays hidden until the
-	// vehicle idle has settled, then the configured parts are hidden.
-	bool	m_driver_visibility_pending = false;
-	bool	m_driver_visibility_first_person_applied = false;
-	u32		m_driver_visibility_time = 0;
 	// Additional OMF with car-specific driver animations. Empty means use the
 	// model's standard animation set only.
 	shared_str	m_driver_car_animation;
@@ -1653,9 +1648,8 @@ IC	size_t				CurrentTransmission					(){return m_current_transmission_num;}
 			bool WheelHit								(float P,s16 element,ALife::EHitType hit_type);
 			bool DoorHit								(float P,s16 element,ALife::EHitType hit_type);
 public:
-	void					ApplyDriverModelVisibility	(bool FirstPerson);
-	void					ApplyDriverModelVisibilityNow	(bool FirstPerson);
-	void					UpdateDriverModelVisibility	();
+	void					ApplyDriverModelVisibility	(bool FirstPerson, bool FreshPose = false);
+	void					RestoreDriverOnExit			();
 	void					UpdateDriverBoneHidePositions	();
 	void					StampGrassTrample			();
 	void					HitFrom						(CObject* who, float value, float impulse, const Fvector& dir, ALife::EHitType hit_type);

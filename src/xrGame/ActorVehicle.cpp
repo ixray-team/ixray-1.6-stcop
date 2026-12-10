@@ -21,6 +21,7 @@
 #include "actor_anim_defs.h"
 #include "game_object_space.h"
 #include "CharacterPhysicsSupport.h"
+#include "ik/IKLimbsController.h"
 #include "Inventory.h"
 
 #include "pch_script.h"
@@ -128,34 +129,11 @@ void CActor::attach_Vehicle(CHolderCustom* vehicle)
 	m_vehicle_visual_rotation = 0.f;
 	LeaveGunnerPose();
 
-	IRenderVisual* pVis = Visual();
-
-	IKinematicsAnimated* V = pVis->dcast_PKinematicsAnimated();
-	R_ASSERT(V);
-
-	IKinematics* pK = PKinematics(pVis);
-
 	if (!m_holder->attach_Actor(this))
 	{
 		m_holder = nullptr;
 		return;
 	}
-
-	// Add the optional car-specific OMF before any vehicle animation is played.
-	LoadVehicleAnimationSet(car->DriverCarAnimation());
-
-	// temp play animation
-	u16 anim_type = car->DriverAnimationType();
-	SVehicleAnimCollection& anims = m_vehicle_anims->GetCollection(anim_type, car->UseOldDriverAnimations());
-	if (car->IsDriverSeat())
-		anims.PlayIdles(V, false);
-	else
-		PlayPassengerVehicleIdle(false);
-	m_vehicle_steer_angle = 0.f;
-
-	ResetCallbacks();
-	u16 head_bone = pK->LL_BoneID("bip01_head");
-	pK->LL_GetBoneInstance(u16(head_bone)).set_callback(bctPhysics, VehicleHeadCallback, this);
 
 	character_physics_support()->movement()->DestroyCharacter();
 	mstate_wishful = 0;
@@ -182,35 +160,43 @@ void CActor::attach_Vehicle(CHolderCustom* vehicle)
 
 	CStepManager::on_animation_start(MotionID(), 0);
 
-	car->ApplyDriverModelVisibility(car->HasFirstCam());
+	// A save can attach straight to a turret. Prepare only the pose at the
+	// actual destination, before the attach callback can observe the model.
+	car->UpdateGunnerState();
+	if (!InGunnerPose())
+	{
+		ReapplyVehicleVisual();
+	}
 
 	this->callback(GameObject::eAttachVehicle)(car->lua_game_object());
 }
 
+void CActor::InvalidateVehiclePose()
+{
+	VehiclePoseReady = false;
+	setVisible(false);
+	if (TIKLimbsController* IK = GetComponent<TIKLimbsController>())
+	{
+		IK->SetSuspended(true);
+	}
+}
+
 void CActor::ReapplyVehicleVisual()
 {
-	if (m_holder == nullptr)
-	{
-		return;
-	}
-
-	CCar* car = m_holder->cast_car();
+	CCar* car = GetCar();
 	if (car == nullptr)
 	{
 		return;
 	}
 
+	InvalidateVehiclePose();
 	IKinematicsAnimated* V = Visual() != nullptr ? Visual()->dcast_PKinematicsAnimated() : nullptr;
-	IKinematics* pK = Visual() != nullptr ? PKinematics(Visual()) : nullptr;
-	if (V == nullptr || pK == nullptr)
+	if (!V || !m_anims || !m_vehicle_anims)
 	{
 		return;
 	}
 
-	// OnChangeVisual() rebuilds the animation collections and reinstalls the
-	// default bone callbacks. While the actor is sitting in a car the normal
-	// head callback and standing idles must not come back: restore the vehicle
-	// callback and the steering idles, as attach_Vehicle() would do.
+	IKinematics* pK = V->dcast_PKinematics();
 	ResetCallbacks();
 
 	const u16 HeadBone = pK->LL_BoneID("bip01_head");
@@ -221,33 +207,6 @@ void CActor::ReapplyVehicleVisual()
 
 	LoadVehicleAnimationSet(car->DriverCarAnimation());
 
-	if (InGunnerPose())
-	{
-		ApplyGunnerPose();
-	}
-	else if (!car->IsDriverSeat())
-	{
-		PlayPassengerVehicleIdle(false);
-	}
-	else
-	{
-		SVehicleAnimCollection& Anims = m_vehicle_anims->GetCollection(car->DriverAnimationType(), car->UseOldDriverAnimations());
-		switch (car->e_state_steer)
-		{
-		case CCar::right:
-			if (Anims.steer_right.valid())
-				V->PlayCycle(Anims.steer_right, false);
-			break;
-		case CCar::left:
-			if (Anims.steer_left.valid())
-				V->PlayCycle(Anims.steer_left, false);
-			break;
-		default:
-			Anims.PlayIdles(V, false);
-			break;
-		}
-	}
-
 	m_current_head.invalidate();
 	m_current_legs.invalidate();
 	m_current_torso.invalidate();
@@ -255,72 +214,88 @@ void CActor::ReapplyVehicleVisual()
 	m_current_torso_blend = nullptr;
 	m_current_jump_blend = nullptr;
 
-	m_holderID = car->ID();
-
-	// OnChangeVisual() builds a fresh skeleton, so the first-person body
-	// parts have to be hidden again. No entry transition is needed here: the
-	// actor is already sitting in the car.
-	car->ApplyDriverModelVisibilityNow(car->HasFirstCam());
-}
-
-void CActor::SetVehicleAnimationsEnabled(bool Enabled)
-{
-	IKinematicsAnimated* K = Visual() != nullptr ? Visual()->dcast_PKinematicsAnimated() : nullptr;
-	if (K == nullptr)
+	if (InGunnerPose())
+	{
+		ApplyGunnerPose();
+		if (TIKLimbsController* IK = GetComponent<TIKLimbsController>())
+		{
+			IK->SetSuspended(false);
+		}
+	}
+	else if (!PlayVehicleSeatIdle(*car))
 	{
 		return;
 	}
+	VehiclePoseReady = true;
+	car->ApplyDriverModelVisibility(car->HasFirstCam(), true);
+}
 
-	if (!Enabled)
+void CActor::SetVehicleAnimationsEnabled(bool Enabled, bool FreshPose)
+{
+	IKinematicsAnimated* K = Visual() != nullptr ? Visual()->dcast_PKinematicsAnimated() : nullptr;
+	const bool WasPaused = m_vehicle_anim_pause.Paused;
+	CCar* Car = GetCar();
+	if (!Enabled && K)
 	{
-		// Keep the current pose: the callback skips LL_UpdateTracks while
-		// paused, so the skeleton stays exactly where it was.
+		// On a camera switch, replace even a mid-turn blend with the neutral
+		// seat pose. A fresh attachment has already selected these exact tracks.
+		if (!FreshPose && !WasPaused && Car)
+		{
+			VehiclePoseReady = PlayVehicleSeatIdle(*Car);
+			K->LL_ResetInertialization();
+		}
 		if (K->GetUpdateTracksCalback() != &m_vehicle_anim_pause)
 		{
 			m_vehicle_anim_pause.Previous = K->GetUpdateTracksCalback();
 			K->SetUpdateTracksCalback(&m_vehicle_anim_pause);
 		}
-
-		// Switching from a steering animation must freeze in the idle pose,
-		// not in the turn pose. Start the idle and let it blend in for a short
-		// time before pausing. Steering changes are ignored while pending.
-		const float CurrentSteer = m_vehicle_steer_angle;
-		m_vehicle_anim_pause.Paused = false;
-		m_vehicle_anim_pause.PendingTime = 0.f;
-		m_vehicle_anim_pause.PendingDelay = 0.f;
-		CCar* Car = m_holder != nullptr ? m_holder->cast_car() : nullptr;
-		// Restart the idle only when the driver is actually steering. On entry
-		// the idle is already playing; restarting it would blend from a random
-		// phase and move the body around the hidden head and arms.
-		if (Car != nullptr && Car->IsDriverSeat() && !InGunnerPose() && (CurrentSteer != 0.f || Car->e_state_steer != CCar::idle))
+		m_vehicle_anim_pause.Paused = true;
+	}
+	else
+	{
+		if (K && K->GetUpdateTracksCalback() == &m_vehicle_anim_pause)
 		{
-			steer_Vehicle(0.f);
-			m_vehicle_steer_angle = CurrentSteer;
+			K->SetUpdateTracksCalback(m_vehicle_anim_pause.Previous);
 		}
-		m_vehicle_anim_pause.PendingDelay = 0.25f;
-		return;
+		m_vehicle_anim_pause.Previous = nullptr;
+		m_vehicle_anim_pause.Paused = false;
+		if ((WasPaused || FreshPose) && VehiclePoseReady && !InGunnerPose() && Car && Car->IsDriverSeat())
+		{
+			if (Car->e_state_steer == CCar::right || Car->e_state_steer == CCar::left)
+			{
+				steer_Vehicle(Car->e_state_steer == CCar::right ? 1.f : -1.f, !FreshPose);
+			}
+		}
 	}
-
-	const bool WasPaused = m_vehicle_anim_pause.Paused || m_vehicle_anim_pause.PendingDelay > 0.f;
-	m_vehicle_anim_pause.Paused = false;
-	m_vehicle_anim_pause.PendingDelay = 0.f;
-	m_vehicle_anim_pause.PendingTime = 0.f;
-	if (K->GetUpdateTracksCalback() == &m_vehicle_anim_pause)
+	if (FreshPose && K)
 	{
-		K->SetUpdateTracksCalback(m_vehicle_anim_pause.Previous);
+		K->LL_ResetInertialization();
 	}
-	m_vehicle_anim_pause.Previous = nullptr;
+}
 
-	// Pick the animation up from the current steering state instead of the
-	// pose that was frozen several seconds ago. Do not restart an animation
-	// that was already running.
-	if (WasPaused && !InGunnerPose() && m_holder != nullptr && m_holder->cast_car() != nullptr)
+void CActor::RestoreFootPose()
+{
+	VehiclePoseReady = false;
+	LeaveGunnerPose();
+	m_vehicle_visual_rotation = 0.f;
+	SetVehicleAnimationsEnabled(true);
+	TIKLimbsController* IK = GetComponent<TIKLimbsController>();
+	if (IK)
 	{
-		CCar* Car = m_holder->cast_car();
-		if (Car->IsDriverSeat())
-			steer_Vehicle(m_vehicle_steer_angle);
-		else
-			PlayPassengerVehicleIdle(true);
+		IK->SetSuspended(true); // Drop any contacts on the turret as well.
+	}
+	IKinematicsAnimated* V = Visual() ? Visual()->dcast_PKinematicsAnimated() : nullptr;
+	if (V && !getDestroy() && g_Alive())
+	{
+		SetCallbacks();
+		V->PlayCycle(m_anims->m_normal.legs_idle, false);
+		V->PlayCycle(m_anims->m_normal.m_torso_idle, false);
+		V->PlayCycle(m_anims->m_normal.m_head_idle, false);
+		V->LL_ResetInertialization();
+	}
+	if (IK && V)
+	{
+		IK->SetSuspended(false);
 	}
 }
 
@@ -360,16 +335,7 @@ void CActor::detach_Vehicle()
 	r_torso.yaw = r_model_yaw;
 	r_model_yaw_dest = r_model_yaw;
 	m_holder = nullptr;
-	m_vehicle_visual_rotation = 0.f;
-	SetVehicleAnimationsEnabled(true);
-	SetCallbacks();
 	cam_Set(eacFirstEye);
-
-	IKinematicsAnimated* V = Visual()->dcast_PKinematicsAnimated();
-	R_ASSERT(V);
-
-	V->PlayCycle(m_anims->m_normal.legs_idle);
-	V->PlayCycle(m_anims->m_normal.m_torso_idle);
 	m_holderID = ALife::INVALID_OBJECT_ID;
 
 	SetWeaponHideState(INV_STATE_BLOCK_ALL, false);
