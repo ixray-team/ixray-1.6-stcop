@@ -214,13 +214,13 @@ bool CCarDashboard::UpdateTachometer(Fmatrix& Result)
 {
 	float CurrentRpm = Telemetry.Rpm - (Tachometer.MinRpm * 0.105f);
 	clamp(CurrentRpm, 0.f, CurrentRpm);
-	float Rpm = (CurrentRpm / Telemetry.MaxRpm) * 3.f * fabsf(Tachometer.Factor);
+	float Target = (CurrentRpm / Telemetry.MaxRpm) * 3.f * fabsf(Tachometer.Factor) * Telemetry.EngineGaugeScale;
 	if (!Telemetry.EngineOn)
 	{
-		Rpm = 0.f;
+		Target = 0.f;
 	}
 
-	Tachometer.Current = (1.f - 15.f * Device.fTimeDelta) * Tachometer.Current + 15.f * Device.fTimeDelta * Rpm;
+	Tachometer.Current = (1.f - 15.f * Device.fTimeDelta) * Tachometer.Current + 15.f * Device.fTimeDelta * Target;
 
 	if (Tachometer.Factor < 0.f)
 	{
@@ -427,7 +427,9 @@ bool CCarDashboard::UpdatePressure(Fmatrix& Result)
 	const float RpmRange = Telemetry.MaxRpm - Telemetry.MinRpm;
 	float Rpm = Telemetry.Rpm - Telemetry.MinRpm;
 	clamp(Rpm, 0.f, RpmRange);
-	Rpm = (Rpm / RpmRange) * fabsf(Pressure.Factor) + deg2rad(Pressure.IdleAngle + Pressure.Offset);
+	const float Load = Rpm / RpmRange + (Telemetry.Drive ? 0.1f : 0.f);
+	const float Reading = deg2rad(Pressure.IdleAngle) + Load * fabsf(Pressure.Factor);
+	const float Target = deg2rad(Pressure.Offset) + Reading * Telemetry.EngineGaugeScale;
 
 	if (Telemetry.EngineOn)
 	{
@@ -438,12 +440,7 @@ bool CCarDashboard::UpdatePressure(Fmatrix& Result)
 		Pressure.Current = (1.f - 3.f * Device.fTimeDelta) * Pressure.Current;
 	}
 
-	if (Telemetry.Drive)
-	{
-		Rpm += 0.1f * fabsf(Pressure.Factor);
-	}
-
-	Pressure.Value = (1.f - 1.5f * Device.fTimeDelta) * Pressure.Value + 1.5f * Device.fTimeDelta * Rpm;
+	Pressure.Value = (1.f - 1.5f * Device.fTimeDelta) * Pressure.Value + 1.5f * Device.fTimeDelta * Target;
 	clamp(Pressure.Value, Pressure.Value, deg2rad(Pressure.MaxAngle + Pressure.Offset));
 
 	if (Pressure.Factor < 0.f)

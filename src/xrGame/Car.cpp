@@ -235,7 +235,7 @@ CCar::CCar()
 	m_power_decrement_factor = 0.5f;
 	m_rpm_increment_factor = 0.5f;
 	m_rpm_decrement_factor = 0.5f;
-	m_rpm_start_factor = 1.05f;
+	m_rpm_start_factor = 1.5f;
 	m_rpm_brp_increment_factor = 1.f;
 	m_rpm_brp_decrement_factor = 1.f;
 	b_breaks = false;
@@ -1890,6 +1890,7 @@ void CCar::UpdateDashboardTelemetry()
 	Telemetry.Rpm = m_current_rpm;
 	Telemetry.MinRpm = m_min_rpm;
 	Telemetry.MaxRpm = m_max_rpm;
+	Telemetry.EngineGaugeScale = GetDriveFeedback().Pitch;
 	Telemetry.FuelRatio = m_fuel / m_fuel_tank;
 	Telemetry.BrakeElapsed = Device.fTimeGlobal - m_break_start;
 	Telemetry.BrakeTime = m_break_time;

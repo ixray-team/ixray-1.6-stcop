@@ -12,6 +12,7 @@ struct SCarTelemetry
 	float Rpm = 0.f;
 	float MinRpm = 0.f;
 	float MaxRpm = 1.f;
+	float EngineGaugeScale = 1.f;
 	float FuelRatio = 0.f;
 	float BrakeElapsed = 0.f;
 	float BrakeTime = 0.f;
