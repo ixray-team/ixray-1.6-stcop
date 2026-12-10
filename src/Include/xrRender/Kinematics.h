@@ -122,6 +122,9 @@ virtual	const IBoneData&		_BCL	GetBoneData(u16 bone_id) const = 0;
 #endif
 
 	virtual shared_str					getDebugName		() = 0;
+	// Model-space transform for drawing one bone and its descendants this frame.
+	// BI_NONE clears it. The animation, collision and bone queries keep their original pose.
+	virtual bool SetRenderSubtreeTransform(u16 Root, const Fmatrix& Transform) { return false; }
 };
 
 IC IKinematics* PKinematics (IRenderVisual* V) { return V?V->dcast_PKinematics():0;}

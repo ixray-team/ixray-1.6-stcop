@@ -23,9 +23,7 @@ public:
 		IKinematics* CarKinematics = nullptr;
 		Fmatrix CarXform;
 		Fmatrix SeatXform;
-		// Local yaw of the whole hand model, used by the first-person escape.
-		// The wheel and gear targets turn with it so the arms keep their solved
-		// pose instead of twisting away from the cabin.
+		// Seat-local escape yaw of the visible body and the hand model root.
 		float VisualRotation = 0.f;
 		float SteerAngle = 0.f;
 		// True while the car is inside transmission_switch_delay.
@@ -102,9 +100,9 @@ private:
 	void ApplyBindPose();
 	void ApplyFingerBend();
 	void ApplyShoulderWidth();
-	void CalibrateHandOffsets(const Fmatrix& WheelNeutralWorld, const Fmatrix& HandsInverse, const char* CarSection);
+	void CalibrateHandOffsets(const Fmatrix& WheelNeutralInGrip, const char* CarSection);
 	void UpdateRegrip(float WheelAngle, const char* CarSection);
-	void SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWorld, float WheelAngle, const Fmatrix& HandsInverse);
+	void SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWorld, float WheelAngle, const Fmatrix& GripXform, bool PinGrips);
 
 	IRenderVisual* Visual = nullptr;
 	IKinematics* Kinematics = nullptr;
@@ -146,6 +144,7 @@ private:
 	float Scale = 1.f;
 	float ShoulderWidth = -1.f;
 	float StretchShare = 0.f;
+	bool EscapeKeepGrip = false;
 	float RegripTrigger = 15.f;
 	float RegripEnd = 165.f;
 	float RegripTravel = 90.f;
@@ -199,6 +198,7 @@ private:
 	// released, so the wheel hand's frozen-grip recall must not run this trip.
 	bool GearTookActiveHand = false;
 	float GearBlend = 0.f;
+	// Both poses use the unturned hands frame, so looking around cannot drag a lever trip.
 	Fmatrix GearStartLocal = Fidentity;
 	Fmatrix LastGearLocal = Fidentity;
 	bool HasLastGearLocal = false;

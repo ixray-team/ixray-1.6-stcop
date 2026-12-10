@@ -2381,19 +2381,14 @@ void CCar::RenderDriverHands()
 
 void CCar::UpdateDriverFirstPersonEscape()
 {
-	// The first-person camera is fixed in the cabin and may turn far enough
-	// sideways to expose the side of the visible driver model. Past the
-	// configured yaw the whole first-person content (body and hand model) turns
-	// with the camera instead of sliding out of the seat. The model keeps the
-	// same position and only follows the view, so the relative angle between
-	// the camera and the model stays at the configured threshold.
+	// Body and separate hands use the same seat-local yaw, even when the legs
+	// stay in their seated pose or the wrists keep their grip on the controls.
 	float EscapeRotation = 0.f;
 	CActor* Driver = OwnerActor();
 	if (Driver != nullptr &&
 		Driver->IsMyCamera() &&
 		m_driver_first_person_escape_angle > 0.f &&
-		active_camera != nullptr &&
-		active_camera->tag == EctFirstCam &&
+		HasFirstCam() &&
 		!IsGunnerActive())
 	{
 		// Measure the camera in the model's local frame. The model turns about
@@ -5074,6 +5069,7 @@ void CCar::LoadHandlingAndCameraDefinitions(CInifile* ini)
 	// the view. 0 keeps the feature off; 179 is the largest meaningful yaw.
 	m_driver_first_person_escape_angle = pSettings->read_if_exists<float>(cNameSect_str(), "driver_first_person_escape_angle", 0.f);
 	clamp(m_driver_first_person_escape_angle, 0.f, 179.f);
+	DriverEscapeKeepLegs = pSettings->read_if_exists<bool>(cNameSect_str(), "driver_first_person_escape_keep_legs", false);
 	// SoC and CoP/CS use different actor skeletons, so their car animation
 	// OMFs are not interchangeable. SoC reads the dedicated key.
 	m_driver_car_animation = pSettings->read_if_exists<str_c>(

@@ -450,6 +450,7 @@ void CKinematics::Spawn			()
 void CKinematics::Depart		()
 {
 	inherited::Depart			();
+	RenderSubtree.reset();
 	// wallmarks
 	ClearWallmarks				();
 
@@ -678,7 +679,66 @@ int CKinematics::LL_GetBoneGroups(xr_vector<xr_vector<u16> >& groups)
     return (int)groups.size();
 }
 
-void CKinematics::StoreVisualMatrix(Fmatrix& world_matrix)
+bool CKinematics::SetRenderSubtreeTransform(u16 Root, const Fmatrix& Transform)
+{
+	if (Root == BI_NONE || Root >= LL_BoneCount())
+	{
+		if (RenderSubtree)
+		{
+			RenderSubtree->Root = BI_NONE;
+		}
+		return false;
+	}
+	if (!RenderSubtree)
+	{
+		RenderSubtree = xr_make_unique<SRenderSubtree>();
+	}
+	RenderSubtree->Root = Root;
+	RenderSubtree->Frame = RDEVICE.dwFrame;
+	RenderSubtree->Transform = Transform;
+	RenderSubtree->Ready = false;
+	return true;
+}
+
+namespace
+{
+	void TransformSkinningBranch(const CBoneData& Bone, const Fmatrix& Transform, CBoneInstance* Pose)
+	{
+		CBoneInstance& Instance = Pose[Bone.GetSelfID()];
+		Instance.mTransform.mulA_43(Transform);
+		Instance.mRenderTransform.mulA_43(Transform);
+		for (const CBoneData* Child : Bone.children)
+		{
+			TransformSkinningBranch(*Child, Transform, Pose);
+		}
+	}
+}
+
+CBoneInstance* CKinematics::SkinningBones()
+{
+	if (!RenderSubtree || RenderSubtree->Root == BI_NONE || RenderSubtree->Frame != RDEVICE.dwFrame)
+	{
+		return bone_instances;
+	}
+
+	// The skeleton batch has finished by draw time. Use its final skin matrices,
+	// including collapsed hidden bones, without writing back into the gameplay pose.
+	auto& Pose = RenderSubtree->Bones;
+	if (!RenderSubtree->Ready)
+	{
+		Pose.resize(LL_BoneCount());
+		for (u16 Id = 0; Id < Pose.size(); ++Id)
+		{
+			Pose[Id].mTransform = bone_instances[Id].mTransform;
+			Pose[Id].mRenderTransform = bone_instances[Id].mRenderTransform;
+		}
+		TransformSkinningBranch(LL_GetData(RenderSubtree->Root), RenderSubtree->Transform, Pose.data());
+		RenderSubtree->Ready = true;
+	}
+	return Pose.data();
+}
+
+void CKinematics::StoreVisualMatrix(Fmatrix& world_matrix, const CBoneInstance* SkinningPose)
 {
 	PROF_EVENT("StoreVisualMatrix")
 
@@ -694,7 +754,7 @@ void CKinematics::StoreVisualMatrix(Fmatrix& world_matrix)
 				auto& Bi = bone_instances[i];
 
 				Bi.mRenderTransform_old.set(Bi.mRenderTransform_tmp);
-				Bi.mRenderTransform_tmp.set(Bi.mRenderTransform);
+				Bi.mRenderTransform_tmp.set(SkinningPose[i].mRenderTransform);
 			}
 		}
 		else
@@ -706,15 +766,15 @@ void CKinematics::StoreVisualMatrix(Fmatrix& world_matrix)
 			{
 				auto& Bi = bone_instances[i];
 
-				Bi.mRenderTransform_tmp.set(Bi.mRenderTransform);
-				Bi.mRenderTransform_old.set(Bi.mRenderTransform);
+				Bi.mRenderTransform_tmp.set(SkinningPose[i].mRenderTransform);
+				Bi.mRenderTransform_old.set(SkinningPose[i].mRenderTransform);
 			}
 		}
 
 		if (Hair.IsUsed())
 		{
 			Hair.Resolve([this](const char* Name) { return LL_BoneID(Name); }, [this](u16 Id) -> const Fobb& { return LL_GetData(Id).obb; });
-			Hair.Update(world_matrix, bone_instances, u16(bones->size()), dwFirstRenderFrame == 0 || RDEVICE.dwFrame - dwFirstRenderFrame > 1);
+			Hair.Update(world_matrix, SkinningPose, u16(bones->size()), dwFirstRenderFrame == 0 || RDEVICE.dwFrame - dwFirstRenderFrame > 1);
 		}
 
 		dwFirstRenderFrame = RDEVICE.dwFrame;

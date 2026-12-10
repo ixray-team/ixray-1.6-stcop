@@ -78,6 +78,16 @@ private:
 
 	void						CalculateBoneHierarchy	(const CBoneData* bd, const Fmatrix* parent);
 	void						AdvanceTracks			();
+	struct SRenderSubtree
+	{
+		u16 Root = BI_NONE;
+		u32 Frame = 0;
+		bool Ready = false;
+		Fmatrix Transform;
+		xr_vector<CBoneInstance> Bones;
+	};
+	xr_unique_ptr<SRenderSubtree> RenderSubtree;
+	CBoneInstance* SkinningBones();
 
 public:
 #ifdef DEBUG
@@ -104,7 +114,8 @@ public:
 	u32							dwFirstRenderFrame;
 	HairDynamics				Hair;
 
-	void						StoreVisualMatrix(Fmatrix& world_matrix);
+	bool SetRenderSubtreeTransform(u16 Root, const Fmatrix& Transform) override;
+	void StoreVisualMatrix(Fmatrix& world_matrix, const CBoneInstance* SkinningPose);
 protected:
 	SkeletonWMVec				wallmarks;
 	u32							wm_frame;
