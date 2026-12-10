@@ -199,7 +199,7 @@ void stalker_movement_params::cover_loophole_id					(shared_str const& loophole_
 void stalker_movement_params::actualize_loophole					() const
 {
 	if (m_selected_loophole_actual) {
-		if (!m_cover || !m_cover_selected_loophole || m_cover->description()->loophole(m_cover_selected_loophole->id())) {
+		if (!m_cover_selected_loophole || m_cover->description()->loophole(m_cover_selected_loophole->id())) {
 			if (m_last_selection_time + time_before_selection > Device.dwTimeGlobal)
 				return;
 		}
@@ -213,29 +213,29 @@ void stalker_movement_params::actualize_loophole					() const
 	m_cover_selected_loophole	= m_cover->best_loophole(position, value, true, m_manager->current_params().cover() == m_cover );
 }
 
-const char* stalker_movement_params::cover_loophole_id		() const
+const char* stalker_movement_params::cover_loophole_id() const
 {
-	VERIFY						(m_cover);
-
-	if (m_cover_loophole) {
-		VERIFY					(m_cover_loophole_id == m_cover_loophole->id());
-		VERIFY					(m_cover->description()->loophole(m_cover_loophole_id));
-		return					(m_cover_loophole_id.c_str());
-	}
-
-	actualize_loophole			();
-	VERIFY						(!m_cover_selected_loophole || m_cover->description()->loophole(m_cover_selected_loophole->id()));
-	return						(m_cover_selected_loophole ? m_cover_selected_loophole->id().c_str() : "");
+	const auto* Loophole = cover_loophole();
+	return Loophole ? Loophole->id().c_str() : "";
 }
 
 smart_cover::loophole const* stalker_movement_params::cover_loophole() const
 {
-	VERIFY						(m_cover);
+	if (!m_cover)
+	{
+		return nullptr;
+	}
 
 	if (m_cover_loophole) {
 		VERIFY					(m_cover_loophole_id == m_cover_loophole->id());
 		VERIFY					(m_cover->description()->loophole(m_cover_loophole_id));
 		return					(m_cover_loophole);
+	}
+
+	// Only the target parameters select a loophole dynamically.
+	if (!m_manager)
+	{
+		return nullptr;
 	}
 
 	actualize_loophole			();
