@@ -16,6 +16,7 @@
 
 #include "ik/IKLimbsController.h"
 #include "Actor.h"
+#include "CarCorpsePlacement.h"
 #include "ai/stalker/ai_stalker.h"
 #include "imotion_position.h"
 #include "animation_movement_controller.h"
@@ -38,7 +39,7 @@ bool dbg_draw_ragdoll_spawn = false;
 // mutants killed by a car. Those steps run while the physics world is frozen,
 // wake any body they touch and integrate it outside normal game time, which
 // can visibly move a car that is standing or driving over the corpse.
-bool rs_car_death_correction = true;
+bool rs_car_death_correction = false;
 #endif // MASTER_GOLD
 
 #include "../xrEngine/device.h"
@@ -59,31 +60,6 @@ IC bool is_imotion(interactive_motion *im)
 {
 	return im && im->is_enabled();
 }
-
-#ifndef MASTER_GOLD
-namespace
-{
-// A car collision is attributed either to the car itself (an empty or rolling
-// car) or to its driver: CCar::Initiator() returns the owner id while the car
-// is occupied. Only physical collisions count: a car explosion is attributed
-// to the same object, and a shot fired from the car must not be a car kill.
-bool IsCarCollisionDeath(const SHit& H)
-{
-	if (H.who == nullptr || H.type() != ALife::eHitTypeStrike)
-	{
-		return false;
-	}
-
-	if (H.who->cast_car() != nullptr)
-	{
-		return true;
-	}
-
-	const CActor* Driver = H.who->cast_actor();
-	return Driver != nullptr && Driver->GetCar() != nullptr;
-}
-} // namespace
-#endif // MASTER_GOLD
 
 CCharacterPhysicsSupport::~CCharacterPhysicsSupport()
 {
@@ -380,8 +356,9 @@ void CCharacterPhysicsSupport::KillHit(SHit& H)
 	if (death_anim_debug)
 		Msg("death anim: kill hit  ");
 #endif
+	const bool CarHit = m_eType != etActor && H.RagdollImpact.HasSource();
 #ifndef MASTER_GOLD
-	const bool skip_placement = !rs_car_death_correction && IsCarCollisionDeath(H);
+	const bool skip_placement = !rs_car_death_correction && CarHit;
 #else
 	constexpr bool skip_placement = false;
 #endif
@@ -389,16 +366,20 @@ void CCharacterPhysicsSupport::KillHit(SHit& H)
 	VERIFY(m_EntityAlife.Visual()->dcast_PKinematics());
 
 	m_character_shell_control.TestForWounded(m_EntityAlife.XFORM(), m_EntityAlife.Visual()->dcast_PKinematics());
-	Fmatrix prev_pose; prev_pose.set(mXFORM);
-
-	Fvector start; start.set(m_EntityAlife.Position());
 	Fvector velocity;
 	Fvector death_position;
 
-	CreateShell(H.who, death_position, velocity);
+	const auto CorpseVelocity = CreateShell(death_position, velocity, CarHit ? &H.RagdollImpact : nullptr);
+	if (!m_pPhysicsShell)
+	{
+		return;
+	}
+	// The correction may fly back to the spawn point. Keep the shifted anchor
+	// before playing the motion: it can switch to a free shell inside play().
+	const Fvector PlacementPosition = m_EntityAlife.Position();
 
 	float hit_angle = 0;
-	MotionID m = m_death_anims.motion(m_EntityAlife, H, hit_angle);
+	MotionID m = CarHit && !H.who ? MotionID{} : m_death_anims.motion(m_EntityAlife, H, hit_angle);
 
 	CAI_Stalker* const	holder = m_EntityAlife.cast_stalker();
 	if (holder && (holder->wounded() || holder->movement().current_params().cover()))
@@ -409,17 +390,18 @@ void CCharacterPhysicsSupport::KillHit(SHit& H)
 	if (m.valid())
 	{
 		destroy(m_interactive_motion);
-		m_interactive_motion = new imotion_position();
-		m_interactive_motion->setup(m, m_pPhysicsShell, hit_angle);
+		auto* Motion = new imotion_position();
+		m_interactive_motion = Motion;
+		Motion->setup(m, m_pPhysicsShell, hit_angle);
+		Motion->play();
+		if (Motion->is_enabled() && CorpseVelocity)
+		{
+			Motion->SetReleaseVelocity(*CorpseVelocity);
+		}
 	}
 	else
 	{
 		DestroyIKController();
-	}
-
-	if (is_imotion(m_interactive_motion))
-	{
-		m_interactive_motion->play();
 	}
 
 	m_character_shell_control.set_fatal_impulse(H);
@@ -435,15 +417,28 @@ void CCharacterPhysicsSupport::KillHit(SHit& H)
 		}
 #endif
 
-		EndActivateFreeShell(H.who, start, death_position, velocity, skip_placement);
+		EndActivateFreeShell(H.who, PlacementPosition, death_position, velocity, skip_placement, CorpseVelocity ? &*CorpseVelocity : nullptr);
 		m_flags.set(fl_block_hit, true);
+	}
+}
+
+void CCharacterPhysicsSupport::RememberFatalCollisionHit(const SHit& Hit)
+{
+	if (m_eType != etActor && Hit.RagdollImpact.HasSource())
+	{
+		m_sv_hit = Hit;
 	}
 }
 
 void CCharacterPhysicsSupport::in_Hit(SHit& H, bool is_killing)
 {
-	m_sv_hit = H;
-	m_hit_valide_time = Device.dwTimeGlobal + hit_valide_time;
+	// Only a confirmed killing contact survives until GE_DIE. A recent nonfatal scrape is not a car kill.
+	if (!m_sv_hit.RagdollImpact.HasSource())
+	{
+		m_sv_hit = H;
+		m_sv_hit.RagdollImpact = {};
+		m_hit_valide_time = Device.dwTimeGlobal + hit_valide_time;
+	}
 	if (esRemoved == m_eState)
 	{
 		return;
@@ -745,7 +740,7 @@ void CCharacterPhysicsSupport::ActivateShell(CObject* who)
 	Fvector start;start.set( m_EntityAlife.Position( ) );
 	Fvector velocity;
 	Fvector death_position;
-	CreateShell( who, death_position, velocity );
+	CreateShell(death_position, velocity);
 	EndActivateFreeShell( who, start ,death_position, velocity );
 	VERIFY( m_pPhysicsShell );
 	m_pPhysicsShell->Enable();
@@ -904,7 +899,7 @@ void CCharacterPhysicsSupport::AddActiveWeaponCollision()
 	destroy_physics_shell(weapon_shell);
 }
 
-void CCharacterPhysicsSupport::CreateShell(CObject* who, Fvector& dp, Fvector& velocity)
+xr_optional<Fvector> CCharacterPhysicsSupport::CreateShell(Fvector& dp, Fvector& velocity, const SRagdollImpact* Impact)
 {
 	destroy_animation_collision();
 
@@ -942,8 +937,10 @@ void CCharacterPhysicsSupport::CreateShell(CObject* who, Fvector& dp, Fvector& v
 	{
 		CActor* A = m_EntityAlife.cast_actor();
 		R_ASSERT2(A, "not an actor has actor type");
-		if (A->Holder()) return;
-		if (m_eState == esRemoved)return;
+		if (A->Holder() || m_eState == esRemoved)
+		{
+			return {};
+		}
 	}
 
 	//////////////////////this needs to evaluate object box//////////////////////////////////////////////////////
@@ -969,17 +966,27 @@ void CCharacterPhysicsSupport::CreateShell(CObject* who, Fvector& dp, Fvector& v
 	}
 
 	if (m_pPhysicsShell)
-		return;
+	{
+		return {};
+	}
 
 	m_PhysicMovementControl->GetCharacterVelocity(velocity);
 
 	if (!m_PhysicMovementControl->CharacterExist())
 		dp.set(m_EntityAlife.Position());
 	else m_PhysicMovementControl->GetDeathPosition(dp);
+	const auto Placement = Impact ? CarCorpsePlacement::Calculate(*Impact, m_EntityAlife, *K) : CarCorpsePlacement::SPlacement{};
 	m_PhysicMovementControl->DestroyCharacter();
 
 	//shell create
 	R_ASSERT2(m_physics_skeleton, "No skeleton created!!");
+	if (Placement.Offset != zero_vel)
+	{
+		mXFORM.c.add(Placement.Offset);
+		dp.add(Placement.Offset);
+		// Both backends read the prebuilt shell transform when starting its bones.
+		m_physics_skeleton->mXFORM.set(mXFORM);
+	}
 	m_pPhysicsShell = m_physics_skeleton;
 	m_physics_skeleton = nullptr;
 	m_pPhysicsShell->set_Kinematics(K);
@@ -1032,9 +1039,10 @@ void CCharacterPhysicsSupport::CreateShell(CObject* who, Fvector& dp, Fvector& v
 
 	m_pPhysicsShell->SetIgnoreSmall();
 	AddActiveWeaponCollision();
+	return Placement.LaunchVelocity;
 }
 
-void CCharacterPhysicsSupport::EndActivateFreeShell(CObject* who, const Fvector& inital_entity_position, const Fvector& dp, const Fvector& velocity, bool skip_placement /*= false*/)
+void CCharacterPhysicsSupport::EndActivateFreeShell(CObject* who, const Fvector& inital_entity_position, const Fvector& dp, const Fvector& velocity, bool skip_placement, const Fvector* ImpactVelocity)
 {
 	VERIFY(m_pPhysicsShell);
 	VERIFY(m_eState == esDead);
@@ -1076,7 +1084,17 @@ void CCharacterPhysicsSupport::EndActivateFreeShell(CObject* who, const Fvector&
 	}
 #endif
 	Fvector v = velocity;
-	m_character_shell_control.apply_start_velocity_factor(who, v);
+	if (ImpactVelocity)
+	{
+		// The car already supplied the final speed; do not scale it again.
+		v = *ImpactVelocity;
+		CarCorpsePlacement::ApplyLaunchVelocity(*m_pPhysicsShell, v);
+	}
+	else
+	{
+		m_character_shell_control.apply_start_velocity_factor(who, v);
+		m_pPhysicsShell->set_LinearVel(v);
+	}
 
 #ifdef	DEBUG
 	if (death_anim_debug)
@@ -1085,7 +1103,6 @@ void CCharacterPhysicsSupport::EndActivateFreeShell(CObject* who, const Fvector&
 	}
 #endif
 
-	m_pPhysicsShell->set_LinearVel(v);
 	//actualize
 	m_pPhysicsShell->GetGlobalTransformDynamic(&mXFORM);
 	m_pPhysicsShell->mXFORM.set(mXFORM);
@@ -1192,7 +1209,16 @@ void CCharacterPhysicsSupport::in_NetRelcase(CObject* O)
 	m_PhysicMovementControl->NetRelcase(O);
 
 	if (m_sv_hit.is_valide() && m_sv_hit.initiator() == O)
-		m_sv_hit = SHit();
+	{
+		if (m_sv_hit.RagdollImpact.HasSource())
+		{
+			m_sv_hit.who = nullptr;
+		}
+		else
+		{
+			m_sv_hit.invalidate();
+		}
+	}
 }
  
 void CCharacterPhysicsSupport::set_collision_hit_callback(ICollisionHitCallback* cc)
@@ -1307,6 +1333,13 @@ bool CCharacterPhysicsSupport::can_drop_active_weapon()
 
 void CCharacterPhysicsSupport::in_Die()
 {
+	if (m_sv_hit.RagdollImpact.HasSource())
+	{
+		SHit FatalHit = m_sv_hit;
+		m_sv_hit.RagdollImpact = {};
+		in_Hit(FatalHit, true);
+		return;
+	}
 	if (m_hit_valide_time < Device.dwTimeGlobal || !m_sv_hit.is_valide())
 	{
 		bool is_actor_holder = false;

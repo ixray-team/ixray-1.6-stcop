@@ -7,6 +7,7 @@
 #include "../xrPhysics/PhysicsExternalCommon.h"
 #include "../xrPhysics/MathUtils.h"
 #include "../xrPhysics/MovementBoxDynamicActivate.h"
+#include "../xrPhysics/RagdollImpact.h"
 namespace ALife {
 	enum EHitType;
 };
@@ -259,6 +260,7 @@ private:
 
 	float				fActualVelocity;
 	float				fContactSpeed;
+	SRagdollImpact ContactRagdollImpact;
 	float				fLastUpdateTime;
 	u32					m_lastSpeedCrashDamageTime;
 
@@ -300,6 +302,7 @@ public:
 														}
 	void				GetSmoothedVelocity			(Fvector& v);
 	float				GetContactSpeed				()		{ return fContactSpeed; }
+	const SRagdollImpact& GetContactRagdollImpact() const { return ContactRagdollImpact; }
 	float				GetMinCrashSpeed			() const { return fMinCrashSpeed; }
 	float				GetMaxCrashSpeed			() const { return fMaxCrashSpeed; }
 	float				GetEffectiveCrashMin		() const { return m_effective_crash_min; }

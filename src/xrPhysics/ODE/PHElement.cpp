@@ -1010,6 +1010,15 @@ void CPHElement::set_LinearVel			  (const Fvector& velocity)
 }
 
 
+void CPHElement::SetLaunchVelocity(const Fvector& Velocity)
+{
+	if (isActive() && !m_flags.test(flFixed))
+	{
+		VERIFY(_valid(Velocity));
+		dBodySetLinearVel(m_body, Velocity.x, Velocity.y, Velocity.z);
+	}
+}
+
 void CPHElement::set_AngularVel			  (const Fvector& velocity)
 {
 	VERIFY(_valid(velocity));

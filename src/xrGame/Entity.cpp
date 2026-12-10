@@ -5,6 +5,7 @@
 #include "StdAfx.h"
 #include "Entity.h"
 #include "Actor.h"
+#include "CharacterPhysicsSupport.h"
 #include "xrServer_Objects_ALife_Monsters.h"
 #include "Entity.h"
 #include "Level.h"
@@ -120,6 +121,10 @@ void CEntity::Hit(SHit* pHDS)
 
 	// If Local() - perform some logic
 	if (Local() && !g_Alive() && !AlreadyDie() && (m_killer_id == ALife::INVALID_OBJECT_ID)) {
+		if (auto* Physics = character_physics_support())
+		{
+			Physics->RememberFatalCollisionHit(*pHDS);
+		}
 		KillEntity	(pHDS->whoID);
 	}
 	//must be last!!! @slipch

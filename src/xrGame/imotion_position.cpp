@@ -1,6 +1,7 @@
 #include "StdAfx.h"
 
 #include "imotion_position.h"
+#include "CarCorpsePlacement.h"
 
 #include "../xrPhysics/PhysicsShell.h"
 #include "../xrPhysics/MathUtils.h"
@@ -260,6 +261,11 @@ void	imotion_position::state_end( )
 	shell->setTorque( Fvector().set( 0.f, 0.f, 0.f ) );
 
 	shell->AnimToVelocityState( end_delta, default_l_limit * 10, default_w_limit * 10 );
+	if (ReleaseVelocity)
+	{
+		CarCorpsePlacement::ApplyLaunchVelocity(*shell, *ReleaseVelocity);
+		ReleaseVelocity.reset();
+	}
 #ifdef	DEBUG
 	dbg_draw_state_end( shell );
 #endif

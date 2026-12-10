@@ -143,6 +143,8 @@ class	XRPHYSICS_API	CPhysicsElement	:
 
 public:
 				u16								m_SelfID																						;
+	// Initial condition for a released body. Normal per-step velocity limits still apply.
+	virtual void SetLaunchVelocity(const Fvector& Velocity) = 0;
 	virtual		CPhysicsShell					*PhysicsShell							()																													= 0;
 	virtual	void							set_ContactCallback						(ContactCallbackFun	*callback) override = 0;
 	virtual		IPhysicsShellHolder				*PhysicsRefObject						()																													= 0;

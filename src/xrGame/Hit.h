@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../xrPhysics/RagdollImpact.h"
+
 struct SHit final
 {
 	SHit(float powerA, const Fvector& dirA, CObject* whoA, u16 elementA, Fvector p_in_bone_spaceA, float impulseA, ALife::EHitType hit_typeA, float armor_piercingA, bool AimBullet);
@@ -33,6 +35,7 @@ struct SHit final
 	u16	boneID = BI_NONE;
 	Fvector	p_in_bone_space = zero_vel;
 	float impulse = 0.0f;
+	SRagdollImpact RagdollImpact; // Local physics contact only; not part of the hit packet.
 
 	ALife::EHitType	hit_type = ALife::EHitType::eHitTypeMax;
 	float armor_piercing = 0.0f;

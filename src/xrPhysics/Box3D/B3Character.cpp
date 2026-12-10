@@ -30,11 +30,12 @@ public:
 	mutable float Velocity = 0.f;
 	ALife::EHitType Type = ALife::eHitTypeStrike;
 	ALife::_OBJECT_ID Initiator = ALife::INVALID_OBJECT_ID;
+	SRagdollImpact RagdollImpact;
 	ICollisionHitCallback* Callback = nullptr;
 	bool Initiated = false;
 	IPhysicsShellHolder* Owner = nullptr;
 
-	void Record(float Speed, const Fvector& Normal, const Fvector& At, IPhysicsShellHolder* Object)
+	void Record(float Speed, const Fvector& Normal, const Fvector& At, IPhysicsShellHolder* Object, const SRagdollImpact* Impact = nullptr)
 	{
 		IDamageSource* Source = Object ? Object->ObjectCastIDamageSource() : nullptr;
 		Velocity = Speed;
@@ -42,7 +43,10 @@ public:
 		Point.set(At);
 		Callback = Object ? Object->ObjectGetCollisionHitCallback() : nullptr;
 		Initiator = Source ? Source->Initiator() : ALife::INVALID_OBJECT_ID;
+		RagdollImpact = Impact ? *Impact : SRagdollImpact{};
 	}
+
+	const SRagdollImpact& GetRagdollImpact() const override { return RagdollImpact; }
 
 	virtual float ContactVelocity() const override
 	{
@@ -83,6 +87,7 @@ public:
 	{
 		Velocity = 0.f;
 		Initiator = ALife::INVALID_OBJECT_ID;
+		RagdollImpact = {};
 		Callback = nullptr;
 		Initiated = false;
 	}
@@ -174,6 +179,7 @@ class CB3Character :
 	int IgnoredCount = 0;
 
 	CB3CollisionDamageInfo DamageInfo;
+	xr_vector<SRagdollImpact> ContactMotions;
 	collide::rq_results BoneQuery;
 	CDB::COLLIDER Collider;
 	SB3Elevator Elevator;
@@ -1044,7 +1050,19 @@ class CB3Character :
 		}
 	}
 
-	// CPHSimpleCharacterInline.h UpdateDynamicDamage, N from the object to the character.
+	const SRagdollImpact* FindContactMotion(ALife::_OBJECT_ID SourceID) const
+	{
+		for (const auto& Motion : ContactMotions)
+		{
+			if (Motion.SourceID == SourceID)
+			{
+				return &Motion;
+			}
+		}
+		return nullptr;
+	}
+
+	// CPHSimpleCharacter::UpdateDynamicDamage, N from the object to the character.
 	void ObjectDamage(float NormalVelocity, float ObjectNormalVelocity, float ObjectMass, const Fvector& Normal, const Fvector& Point, const CODEGeom* Other)
 	{
 		IPhysicsShellHolder* Object = Other && Other->Owner ? Other->Owner->RefObject : nullptr;
@@ -1058,7 +1076,7 @@ class CB3Character :
 		const float Speed = Energy > 0.f ? _sqrt(Energy / MassValue * 2.f) * MaterialOf(Other->Owner->Material)->fBounceDamageFactor : 0.f;
 		if (Speed > DamageInfo.Velocity)
 		{
-			DamageInfo.Record(Speed, Normal, Point, Object);
+			DamageInfo.Record(Speed, Normal, Point, Object, FindContactMotion(Object->ObjectID()));
 		}
 	}
 
@@ -1443,12 +1461,33 @@ public:
 		Destroy();
 	}
 
-	// B3CharacterPreSolve: the solver must not shove what the mover already pushes.
-	static bool Pushes(b3ShapeId Capsule, b3ShapeId Shape)
+	// Both mover queries and solver contacts enter here before they can change the chassis velocity.
+	static bool AllowCharacterContact(b3ShapeId Capsule, b3ShapeId Shape)
 	{
-		const CODEGeom* Other = static_cast<const CODEGeom*>(b3Shape_GetUserData(Capsule));
-		const CB3Character* Self = Other && Other->Owner ? static_cast<const CB3Character*>(Other->Owner->Character) : nullptr;
-		return Self && B3_ID_EQUALS(Capsule, Self->Geom.Shape) && Self->PushedIndex(Shape) >= 0;
+		const CODEGeom* Geom = static_cast<const CODEGeom*>(b3Shape_GetUserData(Capsule));
+		auto* Self = Geom && Geom->Owner ? static_cast<CB3Character*>(Geom->Owner->Character) : nullptr;
+		if (!Self || !B3_ID_EQUALS(Capsule, Self->Geom.Shape))
+		{
+			return true;
+		}
+		if (Self->PushedIndex(Shape) >= 0)
+		{
+			return false;
+		}
+		const CODEGeom* Other = static_cast<const CODEGeom*>(b3Shape_GetUserData(Shape));
+		auto* Object = Other && Other->Owner ? Other->Owner->RefObject : nullptr;
+		if (!Self->Probe && Object && !Object->ObjectGetDestroy() && !Self->FindContactMotion(Object->ObjectID()))
+		{
+			if (const IDamageSource* Source = Object->ObjectCastIDamageSource())
+			{
+				const SRagdollImpact Impact = Source->CaptureRagdollImpact();
+				if (Impact.HasSource())
+				{
+					Self->ContactMotions.push_back(Impact);
+				}
+			}
+		}
+		return true;
 	}
 
 	virtual bool Exists() const override
@@ -1989,6 +2028,7 @@ public:
 	// CPHUpdateObject: move before the Box3D step so the kinematic capsule follows in the same step.
 	virtual void PhTune(float Step) override
 	{
+		ContactMotions.clear();
 		if (!Created || Frozen || g_B3World == nullptr || g_B3World->IsFrozen())
 		{
 			return;
@@ -2006,6 +2046,8 @@ public:
 		}
 		PrevPosition = Position;
 		Move(Step);
+		// Impacts consumed the mover samples. ObjectHits needs the subsequent solver's samples.
+		ContactMotions.clear();
 		LastMove.sub(Position, PrevPosition).div(Step);
 	}
 
@@ -2028,7 +2070,7 @@ public:
 
 bool B3CharacterPreSolve(b3ShapeId ShapeA, b3ShapeId ShapeB)
 {
-	return !CB3Character::Pushes(ShapeA, ShapeB) && !CB3Character::Pushes(ShapeB, ShapeA);
+	return CB3Character::AllowCharacterContact(ShapeA, ShapeB) && CB3Character::AllowCharacterContact(ShapeB, ShapeA);
 }
 
 IPHCharacter* create_ai_character()

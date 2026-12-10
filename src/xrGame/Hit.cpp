@@ -34,6 +34,7 @@ SHit::SHit()
 
 void SHit::invalidate()
 {
+	RagdollImpact = {};
 	Time = 0;
 	PACKET_TYPE = 0;
 	DestID = 0;
@@ -81,6 +82,7 @@ void SHit::Read_Packet(NET_Packet Packet)
 
 void SHit::Read_Packet_Cont(NET_Packet Packet)
 {
+	RagdollImpact = {};
 	Packet >> whoID;
 	Packet >> weaponID;
 	Packet.r_dir(dir);

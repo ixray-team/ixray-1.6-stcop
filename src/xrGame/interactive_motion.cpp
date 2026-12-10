@@ -133,9 +133,11 @@ void interactive_motion::update( )
 	if( !flags.test( fl_switch_dm_toragdoll ) )
 	{
 		move_update( );
-		if( flags.test( fl_switch_dm_toragdoll ) )
-			switch_to_free( );
-	} 
+	}
+	if (flags.test(fl_switch_dm_toragdoll))
+	{
+		switch_to_free();
+	}
 }
 
 void	interactive_motion::switch_to_free( )

@@ -911,25 +911,16 @@ void CPHMovementControl::UpdateCollisionDamage( )
 	gcontact_HealthLost			= 0;
 	gcontact_Power				= 0;
 	const ICollisionDamageInfo* di=m_character->CollisionDamageInfo();
- 	fContactSpeed=di->ContactVelocity();
+	fContactSpeed = di->ContactVelocity();
+	ContactRagdollImpact = fContactSpeed > 0.f ? di->GetRagdollImpact() : SRagdollImpact{};
 
 	CPhysicsShellHolder* Car = nullptr;
 
-	if (fContactSpeed > 0.f)
+	if (pObject && ContactRagdollImpact.HasSource())
 	{
-		CObject* InitiatorObject = di->DamageInitiator();
-		if (InitiatorObject != nullptr)
+		if (CObject* Source = pObject->OwningLevel().Objects.net_Find(ContactRagdollImpact.SourceID))
 		{
-			if (CActor* InitiatorActor = InitiatorObject->cast_actor())
-			{
-				if (CObject* CarObject = InitiatorActor->GetCarObject())
-					if (CarObject->cast_car() != nullptr)
-						Car = CarObject->cast_physics_shell_holder();
-			}
-			else if (InitiatorObject->cast_car() != nullptr)
-			{
-				Car = InitiatorObject->cast_physics_shell_holder();
-			}
+			Car = Source->cast_physics_shell_holder();
 		}
 	}
 

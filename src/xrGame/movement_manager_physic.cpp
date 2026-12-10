@@ -12,7 +12,7 @@
 #include "detail_path_manager.h"
 #include "Level.h"
 #include "Creature.h"
-#include "Actor.h"
+#include "Hit.h"
 #include "../xrPhysics/IColisiondamageInfo.h"
 
 // Lain: added 
@@ -77,38 +77,16 @@ void CMovementManager::apply_collision_hit	(CPHMovementControl *movement_control
 		di->HitDir(dir);
 
 		CEntityAlive* entity = nullptr;
-		CPhysicsShellHolder* Car = nullptr;
+		const SRagdollImpact& Impact = movement_control->GetContactRagdollImpact();
+		const bool LogCarDamage = rs_car_damage_debug && Impact.HasSource();
 		float health_before = 0.f;
 		float health_max = 0.f;
-		float car_speed = 0.f;
 
-		if (rs_car_damage_debug)
+		if (LogCarDamage)
 		{
 			entity = object().cast_entity_alive();
 			health_before = entity ? entity->GetfHealth() : 0.f;
 			health_max = entity ? entity->conditions().GetMaxHealth() : 0.f;
-
-			if (CObject* initiator = di->DamageInitiator())
-			{
-				if (CActor* initiator_actor = initiator->cast_actor())
-				{
-					if (CObject* car_object = initiator_actor->GetCarObject())
-						if (car_object->cast_car() != nullptr)
-							Car = car_object->cast_physics_shell_holder();
-				}
-				else if (initiator->cast_car() != nullptr)
-				{
-					Car = initiator->cast_physics_shell_holder();
-				}
-			}
-
-			if (Car != nullptr && Car->PPhysicsShell() != nullptr &&
-				Car->PPhysicsShell()->isActive() && Car->PPhysicsShell()->isEnabled())
-			{
-				Fvector velocity;
-				Car->PPhysicsShell()->get_LinearVel(velocity);
-				car_speed = velocity.magnitude();
-			}
 		}
 
 		SHit	HDS = SHit(	movement_control->gcontact_HealthLost,
@@ -120,18 +98,20 @@ void CMovementManager::apply_collision_hit	(CPHMovementControl *movement_control
 							di->HitType(),
 							0.0f,
 							false);
+		HDS.RagdollImpact = Impact;
 		object().Hit(&HDS);
 
-		if (rs_car_damage_debug && Car != nullptr)
+		if (LogCarDamage)
 		{
 			const float health_after = entity ? entity->GetfHealth() : 0.f;
 			const float damage = health_before > health_after ? health_before - health_after : 0.f;
 
-			Msg("[car-damage] obj=%s contact=%.3f m/s car=%.3f m/s (%.2f km/h) crash_min=%.3f (native %.3f) crash_max=%.3f (native %.3f) factor=%.2f power=%.3f raw=%.3f damage=%.3f health=%.2f->%.2f/%.2f",
+			Msg("[car-damage] obj=%s car_id=%u contact=%.3f m/s car=%.3f m/s (%.2f km/h) crash_min=%.3f (native %.3f) crash_max=%.3f (native %.3f) factor=%.2f power=%.3f raw=%.3f damage=%.3f health=%.2f->%.2f/%.2f",
 				object().cName().c_str(),
+				u32(HDS.RagdollImpact.SourceID),
 				movement_control->GetContactSpeed(),
-				car_speed,
-				car_speed * 3.6f,
+				HDS.RagdollImpact.SourceSpeed,
+				HDS.RagdollImpact.SourceSpeed * 3.6f,
 				movement_control->GetEffectiveCrashMin(),
 				movement_control->GetMinCrashSpeed(),
 				movement_control->GetEffectiveCrashMax(),

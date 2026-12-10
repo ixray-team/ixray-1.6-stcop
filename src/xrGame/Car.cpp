@@ -461,6 +461,7 @@ CCar::CCar()
 	m_ram_mutant_slide_confirm = 150.f;
 	m_ram_mutant_slide_memory = 600.f;
 	m_ram_start_push_speed = 0.5f;
+	m_ram_corpse_speed_factor = 1.f;
 	m_gigant_kick_impulse = -1.f;
 	m_slide_geometry_step = u64(-1);
 	m_slide_geometry_valid = false;
@@ -5128,6 +5129,12 @@ void CCar::LoadHandlingAndCameraDefinitions(CInifile* ini)
 
 	m_ram_start_push_speed = pSettings->read_if_exists<float>(cNameSect_str(), "ram_start_push_speed", m_ram_start_push_speed);
 	clamp(m_ram_start_push_speed, 0.f, 5.f);
+
+	RamCorpseTeleportFactor = std::max(0.f, pSettings->read_if_exists<float>(cNameSect_str(), "ram_corpse_teleport_factor", 1.f));
+
+	// Multiplier of the full chassis speed at the damaging contact.
+	m_ram_corpse_speed_factor = pSettings->read_if_exists<float>(cNameSect_str(), "ram_corpse_speed_factor", m_ram_corpse_speed_factor);
+	clamp(m_ram_corpse_speed_factor, 0.f, 10.f);
 
 	// Fixed momentum of the pseudogiant ground kick for this car, kg*m/s.
 	// -1 keeps the legacy 20 * car_mass impulse, 0 disables the car push.

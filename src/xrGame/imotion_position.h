@@ -21,8 +21,10 @@ struct tracks_update: public IUpdateTracksCallback
 	UpdateCallback			saved_visual_callback;
 	CBlend					*blend;
 	bool					shell_motion_has_history;
+	xr_optional<Fvector> ReleaseVelocity;
 public:
 	imotion_position();
+	void SetReleaseVelocity(const Fvector& Velocity) { ReleaseVelocity = Velocity; }
 private:
 	typedef			interactive_motion inherited;
 virtual void	move_update	(  ) override;
