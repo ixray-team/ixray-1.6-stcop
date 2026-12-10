@@ -52,29 +52,14 @@ bool ignore_tri( CDB::TRI &tri )
 			//material->Flags.test( SGameMtl::flActorObstacle );
 }
 
-bool ignore_static_tri( int tri )
+namespace
 {
-	VERIFY(Level( ).ObjectSpace.GetStaticModel()->get_tris().size() > tri );
-	CDB::TRI& triangle	= Level( ).ObjectSpace.GetStaticTris( )[tri];
-	return ignore_tri( triangle );
-}
-
-IC bool ignore_object( CObject	*O )
-{
-	VERIFY( O );
-	if( static_cast<CGameObject*>( O )->cast_entity_alive() /*&& static_cast<CGameObject*>( O )->cast_entity_alive()->g_Alive() */)
-		return true;
-	return false;
-}
-
-
-
-IC bool ignore_result( collide::rq_result	&R )
-{
-	if(R.O)
-		return ignore_object( R.O );
-	else
-		return ignore_static_tri( R.element );
+	bool CanSupportFoot(const collide::ray_defs&, CObject* Object, void*)
+	{
+		// Skip characters before raycasting their skeletons. Their bone updates can be
+		// running another foot query while holding the skeleton lock.
+		return !static_cast<CGameObject*>(Object)->cast_entity_alive();
+	}
 }
 
 IC void tri_plane(const Fvector &v0, const Fvector &v1, const Fvector &v2, Fplane &p )
@@ -134,9 +119,6 @@ IC bool	get_plane_dynamic(  ik_pick_result &r, Fvector &next_pos, float &next_ra
 	next_pos.add( pos, Fvector( ).mul( pick_v, R.range + EPS_L ) );
 	next_range = pick_dist - R.range - EPS_L;
 
-	if(ignore_object(R.O))
-		return false;
-
 	IRenderVisual* V =R.O->Visual();
 	if( V )
 	{
@@ -174,7 +156,7 @@ IC bool get_plane( ik_pick_result &r,  Fvector &next_pos, float &next_range, con
 		return get_plane_dynamic( r, next_pos, next_range, R, pick_dist, pos, pick_v );
 }
 
-bool Pick( ik_pick_result &r, const ik_pick_query &q , CObject* ignore_object)
+bool Pick(ik_pick_result& r, const ik_pick_query& q, CObject* Owner, collide::rq_results& Hits)
 {
 	VERIFY( q.is_valid() );
 
@@ -184,9 +166,11 @@ bool Pick( ik_pick_result &r, const ik_pick_query &q , CObject* ignore_object)
 	bool collided = false;
 	Fvector pos = q.pos();
 
-	while( g_pGameLevel->ObjectSpace.RayPick( pos, q.dir(), range, collide::rqtBoth, R, ignore_object ) )
+	while (g_pGameLevel->ObjectSpace.RayQuery(Hits,
+		collide::ray_defs(pos, q.dir(), range, CDB::OPT_ONLYNEAREST | CDB::OPT_CULL, collide::rqtBoth),
+		nullptr, nullptr, CanSupportFoot, Owner))
 	{
-		
+		R = *Hits.r_begin();
 		Fvector next_pos	= pos;
 		float	next_range	= range;
 
@@ -262,8 +246,9 @@ void ik_foot_collider::collide( SIKCollideData &cld, const ik_foot_geom &foot_ge
 	previous_side_query = q_side;
 	previous_toe_query	= q_toe;
 
+	collide::rq_results Hits;
 	ik_pick_result r_toe(ik_foot_geom::toe);
-	cld.collided = Pick( r_toe, q_toe, O );
+	cld.collided = Pick(r_toe, q_toe, O, Hits);
 	cld.m_plane = r_toe.p;
 	cld.m_collide_point = ik_foot_geom::toe;
 //////////////////////////////////////////////////////////////////////////////////////
@@ -279,10 +264,10 @@ void ik_foot_collider::collide( SIKCollideData &cld, const ik_foot_geom &foot_ge
 #endif
 
 	ik_pick_result r_heel(ik_foot_geom::heel); 
-	bool heel_collided = Pick( r_heel, q_heel, O ) ;
+	bool heel_collided = Pick(r_heel, q_heel, O, Hits) ;
 
 	ik_pick_result r_side(ik_foot_geom::side); 
-	bool side_collided = Pick( r_side, q_side, O ) ;
+	bool side_collided = Pick(r_side, q_side, O, Hits) ;
 
 	bool toe_heel_compatible = cld.collided && heel_collided && Fvector().sub( r_heel.position, r_toe.position ).magnitude() < foot_length;
 	bool toe_side_compatible = cld.collided && side_collided && Fvector().sub( r_side.position, r_toe.position ).magnitude() < foot_length;
