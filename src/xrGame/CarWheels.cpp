@@ -389,7 +389,15 @@ void CCar::SWheel::Init()
 	e->set_CallbackData((void*)&collision_params);
 	e->set_DynamicLimits(default_l_limit, default_w_limit * 100.f);
 	e->SetAirResistance(0.0f, 0.0f);
-	e->set_ApplyByGravity(FALSE);
+	if (SuspensionFreeDroop > 0.f)
+	{
+		const float End = SuspensionFreeDroop * GetDroopAxisSign();
+		if (End == 0.f || !joint->SetSuspensionFreeDroop(End))
+		{
+			SuspensionFreeDroop = 0.f;
+		}
+	}
+	e->set_ApplyByGravity(WheelGravityOverride.value_or(SuspensionFreeDroop > 0.f));
 	tire_particle_scale = 1.f;
 
 	// The driving loop is cloned from the surface-specific sound in Play().
@@ -467,6 +475,18 @@ void CCar::SWheel::Load(LPCSTR section)
 	if (!ini->line_exist(section, "bind_direction_add") && ini->line_exist("wheels_params", "bind_direction_add"))
 		car->ApplyBindDirectionAdd(K, bone_id, ini->r_fvector3("wheels_params", "bind_direction_add"));
 	clamp(suspension_inertia, 0.f, 1.f);
+	SuspensionFreeDroop = ini->read_if_exists<float>("wheels_params", "suspension_free_droop", 0.f);
+	SuspensionFreeDroop = ini->read_if_exists<float>(section, "suspension_free_droop", SuspensionFreeDroop);
+	if (!std::isfinite(SuspensionFreeDroop) || SuspensionFreeDroop < 0.f)
+	{
+		SuspensionFreeDroop = 0.f;
+	}
+	WheelGravityOverride.reset();
+	bool Gravity;
+	if (ini->r_bool_nullable(section, "wheel_gravity", Gravity) || ini->r_bool_nullable("wheels_params", "wheel_gravity", Gravity))
+	{
+		WheelGravityOverride = Gravity;
+	}
 	// A zero, negative or NaN radius factor would collapse the logical wheel
 	// radius used by speed, trail and effect math. The gear and brake
 	// calibration guards only its own division, so keep the raw value usable.
@@ -489,6 +509,33 @@ void CCar::SWheel::Load(LPCSTR section)
 	// Tire audio is opt-in: configs that want the LA wheel sounds must set
 	// tire_sounds explicitly, so stock/third-party cars stay silent.
 	tire_sounds = pSettings->read_if_exists<bool>(car->cNameSect_str(), "tire_sounds", false);
+}
+
+float CCar::SWheel::GetDroopAxisSign() const
+{
+	// Axis 1 is wheel-bone +X. Orient it in model space, so mirroring the
+	// wheel or spawning the car on its roof cannot exchange droop and bump.
+	const float AxisY = car->bones_bind_forms[bone_id].i.y;
+	if (_abs(AxisY) <= EPS_S)
+	{
+		return 0.f;
+	}
+	return AxisY > 0.f ? -1.f : 1.f;
+}
+
+bool CCar::SWheel::IsWithinSavedWheelTravel(const Fvector& Position, const Fvector& SpawnPosition, float Tolerance) const
+{
+	Fvector Delta;
+	Delta.sub(Position, SpawnPosition);
+	if (SuspensionFreeDroop > 0.f)
+	{
+		// Keep the old corruption tolerance around the allowed segment only.
+		const Fvector& Axis = car->bones_bind_forms[bone_id].i;
+		const float Sign = GetDroopAxisSign();
+		const float Along = clampr(Sign * Delta.dotproduct(Axis), 0.f, SuspensionFreeDroop);
+		Delta.mad(Axis, -Sign * Along);
+	}
+	return Delta.magnitude() <= Tolerance;
 }
 
 void CCar::SWheel::UpdateSounds()

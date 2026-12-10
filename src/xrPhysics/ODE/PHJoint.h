@@ -40,6 +40,7 @@ class CPHJoint:
 	CPHJointDestroyInfo* m_destroy_info;
 	float m_erp;			//joint erp
 	float m_cfm;			//joint cfm
+	float SuspensionFreeDroop = 0.f;
 	xr_vector<SPHAxis>		axes;
 	Fvector					anchor;
 	eVs						vs_anchor;
@@ -111,6 +112,8 @@ IC				CPHElement				*PSecondElement 			()																																							
 	virtual	void 					GetAxisDirDynamic			(int num,Fvector& axis) override;
 	virtual	void 					GetAnchorDynamic			(Fvector& anchor) override;
 	virtual	bool					IsWheelJoint				() override;
+	bool SetSuspensionFreeDroop(float SignedDistance) override;
+	bool GetSuspensionTravel(float& Travel) const override;
 	virtual	bool					IsHingeJoint				() override;
 	virtual	void 					GetAxisSDfactors			(float& spring_factor,float& damping_factor,int axis_num) override;
 	virtual	void 					GetJointSDfactors			(float& spring_factor,float& damping_factor) override;

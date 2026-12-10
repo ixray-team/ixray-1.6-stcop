@@ -187,11 +187,41 @@ void CPHJoint::CreateHinge2()
 	
 	dJointSetHinge2Param(m_joint, dParamSuspensionERP, m_erp);
 	dJointSetHinge2Param(m_joint, dParamSuspensionCFM, m_cfm);
+	dJointSetHinge2Param(m_joint, dParamSuspensionFreeDroop, SuspensionFreeDroop);
 	//dJointSetHinge2Param(m_joint, dParamStopERP, 1.f);
 	//dJointSetHinge2Param(m_joint, dParamStopCFM,0.f);
 	dJointSetHinge2Param(m_joint, dParamStopERP,axes[0].erp);
 	dJointSetHinge2Param(m_joint, dParamStopCFM,axes[0].cfm);
 }
+
+bool CPHJoint::SetSuspensionFreeDroop(float SignedDistance)
+{
+	if (eType != hinge2)
+	{
+		return false;
+	}
+	SuspensionFreeDroop = SignedDistance;
+	if (m_joint)
+	{
+		dJointSetHinge2Param(m_joint, dParamSuspensionFreeDroop, SuspensionFreeDroop);
+	}
+	return true;
+}
+
+bool CPHJoint::GetSuspensionTravel(float& Travel) const
+{
+	if (eType != hinge2 || !m_joint)
+	{
+		return false;
+	}
+	dVector3 Axis, ChassisAnchor, WheelAnchor;
+	dJointGetHinge2Axis1(m_joint, Axis);
+	dJointGetHinge2Anchor(m_joint, ChassisAnchor);
+	dJointGetHinge2Anchor2(m_joint, WheelAnchor);
+	Travel = dDOT(Axis, WheelAnchor) - dDOT(Axis, ChassisAnchor);
+	return true;
+}
+
 void CPHJoint::CreateSlider()
 {
 	Fvector pos;
