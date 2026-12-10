@@ -285,6 +285,7 @@ public:
 		Owner.RefObject = ref_object;
 	}
 	virtual void set_LinearVel(const Fvector& velocity) override;
+	void SetLaunchVelocity(const Fvector& Velocity) override;
 	virtual void set_AngularVel(const Fvector& velocity) override;
 	virtual void TransformPosition(const Fmatrix& form, motion_history_state history_state) override;
 	virtual void set_ApplyByGravity(bool flag) override;

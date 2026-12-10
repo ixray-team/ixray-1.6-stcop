@@ -38,6 +38,7 @@ public:
 				dContact				m_damege_contact;
 				ICollisionHitCallback	*m_hit_callback;
 				ALife::_OBJECT_ID m_obj_id;
+		SRagdollImpact RagdollImpact;
 				float					m_dmc_signum;
 				enum{ctStatic,ctObject}	m_dmc_type;
 				ALife::EHitType			m_hit_type;
@@ -148,6 +149,7 @@ public:
 	virtual	ICollisionDamageInfo	*CollisionDamageInfo () override {return this;}
 private:
 	virtual	float			 	ContactVelocity				()const override {return m_collision_damage_info.ContactVelocity();}
+	const SRagdollImpact& GetRagdollImpact() const override { return m_collision_damage_info.RagdollImpact; }
 	virtual	void			 	HitDir							(Fvector& dir)const override {return m_collision_damage_info.HitDir(dir);}
 	virtual	const Fvector&	 	HitPos							()const override {return m_collision_damage_info.HitPos();}
 	ALife::_OBJECT_ID				 	DamageInitiatorID				()const override;

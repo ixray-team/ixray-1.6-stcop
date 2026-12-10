@@ -211,6 +211,7 @@ public:																																				//
 	virtual	void						get_LinearVel					(Fvector& velocity) const override;															//aux
 	virtual	void						get_AngularVel					(Fvector& velocity)	const override;															//aux
 	virtual	void						set_LinearVel					(const Fvector& velocity) override;														//called anywhere ph state influent
+	void SetLaunchVelocity(const Fvector& Velocity) override;
 	virtual	void						set_AngularVel					(const Fvector& velocity) override;														//called anywhere ph state influent
 	virtual	void						setForce						(const Fvector& force) override;															//
 	virtual	void						setTorque						(const Fvector& torque) override;														//

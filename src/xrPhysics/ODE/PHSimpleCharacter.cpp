@@ -1728,6 +1728,7 @@ void CPHSimpleCharacter::SCollisionDamageInfo::HitDir(Fvector& dir)	const
 
 void CPHSimpleCharacter::SCollisionDamageInfo::Reinit()
 {
+	RagdollImpact = {};
 	m_obj_id = ALife::INVALID_OBJECT_ID;
 	m_hit_callback=nullptr;
 	m_contact_velocity=0;
@@ -1973,7 +1974,7 @@ void CPHSimpleCharacter::UpdateStaticDamage(dContact* c,SGameMtl* tri_material,b
 					m_collision_damage_info.m_dmc_signum		=	bo1 ? 1.f : -1.f;
 					m_collision_damage_info.m_dmc_type			=	SCollisionDamageInfo::ctStatic;
 					m_collision_damage_info.m_damege_contact	=	*c;
-					//m_collision_damage_info.m_object			=	0;
+					m_collision_damage_info.RagdollImpact = {};
 					m_collision_damage_info.m_obj_id				=	ALife::INVALID_OBJECT_ID;
 				}
 }
@@ -2048,6 +2049,8 @@ void CPHSimpleCharacter::UpdateDynamicDamage(dContact* c,u16 obj_material_idx,dB
 			m_collision_damage_info.m_damege_contact=*c;
 			m_collision_damage_info.m_hit_callback=obj->ObjectGetCollisionHitCallback();
 			m_collision_damage_info.m_obj_id=obj->ObjectID();
+			const IDamageSource* Source = obj->ObjectCastIDamageSource();
+			m_collision_damage_info.RagdollImpact = Source ? Source->CaptureRagdollImpact() : SRagdollImpact{};
 		}
 	}
 }

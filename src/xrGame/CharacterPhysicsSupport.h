@@ -131,6 +131,7 @@ IC	const	CPHMovementControl			*movement						( ) const{ return m_PhysicMovementC
 		void 							in_Init							( )																													;
 		void 							in_Load							( const char* section )																									;
 		void 							in_Hit							( SHit &H, bool is_killing=false );
+		void RememberFatalCollisionHit(const SHit& Hit);
 		void							in_NetSave						( NET_Packet& P )																									;
 		void							in_ChangeVisual					( );
 		void							in_Die							( );
@@ -163,12 +164,12 @@ private:
 		void 							CreateSkeleton					( CPhysicsShell* &pShell )																							;
 
 		void 							ActivateShell					( CObject* who )																									;
-		void							CreateShell						( CObject* who, Fvector& dp, Fvector & velocity  )																	;
+		xr_optional<Fvector> CreateShell(Fvector& dp, Fvector& velocity, const SRagdollImpact* Impact = nullptr);
 		void							AddActiveWeaponCollision		();
 		void							RemoveActiveWeaponCollision		();
 		void							bone_chain_disable				(u16 bone, u16 r_bone, IKinematics &K);
 		void							bone_fix_clear					();
-		void							EndActivateFreeShell			( CObject* who, const Fvector& inital_entity_position, const Fvector& dp, const Fvector & velocity, bool skip_placement=false )				;
+		void							EndActivateFreeShell			(CObject* who, const Fvector& inital_entity_position, const Fvector& dp, const Fvector& velocity, bool skip_placement = false, const Fvector* ImpactVelocity = nullptr);
 		void							KillHit							( SHit &H )																											;
 		void							CreateIKController				( )																													;
 		void							DestroyIKController				( )																													;

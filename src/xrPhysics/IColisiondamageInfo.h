@@ -1,10 +1,13 @@
 #ifndef I_COLLISION_DAMAGE_INFO_H
 #define I_COLLISION_DAMAGE_INFO_H
 
+#include "RagdollImpact.h"
+
 class ICollisionHitCallback;
 class ICollisionDamageInfo
 {
-public:		
+public:
+		virtual const SRagdollImpact& GetRagdollImpact() const = 0;
 		virtual float					ContactVelocity				()				const						=0;
 		virtual void					HitDir						(Fvector &dir)	const						=0;
 		virtual const	Fvector&		HitPos						()				const						=0;

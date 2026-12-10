@@ -406,16 +406,19 @@ void CEntityAlive::Die	(CObject* who)
 
 	inherited::Die(who);
 	
+	// The initiator may have left the level between the fatal hit and GE_DIE.
+	const auto KillerID = who ? who->ID() : killer_id();
 	const CGameObject *who_object = who ? who->cast_game_object() : NULL;
 	if (ScriptCallbacksEnabled())
 	{
 		callback(GameObject::eDeath)(lua_game_object(), who_object ? who_object->lua_game_object() : 0);
 	}
 
-	if (!getDestroy() && (IsGameTypeSingle())) {
+	if (!getDestroy() && IsGameTypeSingle() && KillerID != ALife::INVALID_OBJECT_ID)
+	{
 		NET_Packet		P;
 		u_EventGen		(P,GE_ASSIGN_KILLER,ID());
-		P << who->ID();
+		P << KillerID;
 		u_EventSend		(P);
 	}
 

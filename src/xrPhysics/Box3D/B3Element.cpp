@@ -594,9 +594,14 @@ void CPHElement::set_ObjectContactCallback(ObjectContactCallbackFun* callback)
 
 void CPHElement::set_LinearVel(const Fvector& velocity)
 {
+	SetLaunchVelocity(ClampMagnitude(velocity, LinearLimit));
+}
+
+void CPHElement::SetLaunchVelocity(const Fvector& Velocity)
+{
 	if (b3Body_IsValid(Body) && !Fixed)
 	{
-		B3_SAFE(b3Body_SetLinearVelocity(Body, B3Math::ToB3(ClampMagnitude(velocity, LinearLimit))));
+		B3_SAFE(b3Body_SetLinearVelocity(Body, B3Math::ToB3(Velocity)));
 	}
 }
 

@@ -482,6 +482,9 @@ public:
 	float	m_ram_mutant_slide_confirm;
 	float	m_ram_mutant_slide_memory;
 	float	m_ram_start_push_speed;
+	float	RamCorpseTeleportFactor = 1.f;
+	// Multiplier of the chassis speed at contact. Zero keeps the native ragdoll velocity.
+	float	m_ram_corpse_speed_factor;
 	float	m_gigant_kick_impulse;
 
 	// Car body geometry used by the mutant/NPC slide contact. The box is
@@ -1676,9 +1679,11 @@ public:
 	void					HitFrom						(CObject* who, float value, float impulse, const Fvector& dir, ALife::EHitType hit_type);
 	void					HitFromCreature				(CObject* who, float value, float impulse, const Fvector& dir, ALife::EHitType hit_type);
 	void					ApplyPush					(const Fvector& dir, float speed, const Fvector& world_point);
+	SRagdollImpact CaptureRagdollImpact() const override;
 	void					ApplyGigantKick				(const Fvector& dir);
 	void					PushByActor					(const Fvector& dir, const Fvector& world_point);
 	bool					CollisionHitStartsCooldown	(u16 bone_id, float power) override;
+	float					GetRamCorpseSpeedFactor		() const { return m_ram_corpse_speed_factor; }
 	virtual float			GetRamCrashSpeedMinLower		() const override { return m_ram_crash_speed_min_lower; }
 	virtual float			GetRamCrashSpeedMinOverride	() const override { return m_ram_crash_speed_min_override; }
 	virtual float			GetRamCrashSpeedMaxLower		() const override { return m_ram_crash_speed_max_lower; }
