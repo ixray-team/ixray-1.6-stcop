@@ -125,6 +125,28 @@ namespace
 		Result.rotation(BlendRotation);
 		Result.c.lerp(From.c, To.c, T);
 	}
+
+	void StretchArmSegment(IKinematics* Model, u16 StartBone, u16 EndBone, float ExtraRatio)
+	{
+		const Fvector Start = Model->LL_GetTransform(StartBone).c;
+		Fvector Segment;
+		Segment.sub(Model->LL_GetTransform(EndBone).c, Start);
+		const Fvector Axis = Fvector().normalize_safe(Segment);
+		const Fvector Gain = Fvector().mul(Axis, ExtraRatio);
+
+		// Extend the sleeve and its twist bones along the segment, about its start.
+		// The next joint and its children inherit the tip displacement, not the scale.
+		Fmatrix Stretch = Fidentity;
+		Stretch.i.mad(Gain, Axis.x);
+		Stretch.j.mad(Gain, Axis.y);
+		Stretch.k.mad(Gain, Axis.z);
+		Stretch.c.mul(Gain, -Axis.dotproduct(Start));
+		PlayerHudIK::TransformBone(Model, StartBone, Stretch, EndBone);
+
+		Fmatrix Shift;
+		Shift.translate(Segment.mul(ExtraRatio));
+		PlayerHudIK::TransformBone(Model, EndBone, Shift);
+	}
 }
 
 CCarDriverHands::CCarDriverHands()
@@ -432,6 +454,8 @@ void CCarDriverHands::ReadConfig(const char* Section)
 	{
 		clamp(ShoulderWidth, 0.05f, 2.f);
 	}
+	StretchShare = pSettings->read_if_exists<float>(Section, "driver_hands_stretch", 0.f);
+	clamp(StretchShare, 0.f, 1.f);
 	RegripEnabled = pSettings->read_if_exists<bool>(Section, "driver_hands_regrip", false);
 	RegripTrigger = pSettings->read_if_exists<float>(Section, "driver_hands_regrip_trigger", 15.f);
 	clamp(RegripTrigger, 0.f, 179.f);
@@ -1721,44 +1745,40 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 		Fmatrix Target;
 		Target.mul_43(HandsInverse, TargetWorld);
 
-		// Fixed-root IK cannot move the shoulder. If the wheel grip is farther
-		// than the arm can reach, move the clavicle toward the target instead
-		// of letting SolveLimb clamp the wrist short.
 		const Fvector Shoulder = Kinematics->LL_GetTransform(Chain[0]).c;
 		const Fvector ElbowPos = Kinematics->LL_GetTransform(Chain[1]).c;
 		const Fvector WristPos = Kinematics->LL_GetTransform(Chain[2]).c;
 		const float UpperLength = Shoulder.distance_to(ElbowPos);
 		const float LowerLength = ElbowPos.distance_to(WristPos);
 
-		Fvector DesiredShift;
-		DesiredShift.set(0.f, 0.f, 0.f);
-		if (UpperLength > EPS_L && LowerLength > EPS_L)
+		constexpr float ReachMargin = 0.005f; // Keep a slight bend at full extension.
+		const float ArmLength = UpperLength + LowerLength;
+		const float MaxReach = ArmLength - ReachMargin;
+		Fvector ToTarget;
+		ToTarget.sub(Target.c, Shoulder);
+		const float Distance = ToTarget.magnitude();
+		const float Shortfall = Distance - MaxReach;
+		Fvector PoleOffset = Elbow;
+		if (UpperLength > EPS_L && LowerLength > EPS_L && MaxReach > EPS_L && Shortfall > EPS_L)
 		{
-			constexpr float ReachMargin = 0.005f;
-			const float MaxReach = UpperLength + LowerLength - ReachMargin;
-			if (MaxReach > EPS_L)
+			if (StretchShare < 1.f)
 			{
-				Fvector ToTarget;
-				ToTarget.sub(Target.c, Shoulder);
-				const float Distance = ToTarget.magnitude();
-				if (Distance > EPS_L && Distance > MaxReach)
-				{
-					ToTarget.div(Distance);
-					DesiredShift.mul(ToTarget, Distance - MaxReach);
-				}
+				Fmatrix Shift;
+				Shift.translate(ToTarget.div(Distance).mul(Shortfall * (1.f - StretchShare)));
+				PlayerHudIK::TransformBone(Kinematics, Clavicle != BI_NONE ? Clavicle : Chain[0], Shift);
+			}
+
+			if (StretchShare > 0.f)
+			{
+				const float ExtraRatio = Shortfall * StretchShare / ArmLength;
+				StretchArmSegment(Kinematics, Chain[0], Chain[1], ExtraRatio);
+				StretchArmSegment(Kinematics, Chain[1], Chain[2], ExtraRatio);
+				// SolveLimb adds the pole offset to the shoulder-elbow vector; keep its direction.
+				PoleOffset.mul(1.f + ExtraRatio);
 			}
 		}
 
-		if (DesiredShift.magnitude() > EPS_L)
-		{
-			Fmatrix Shift;
-			Shift.identity();
-			Shift.c.set(DesiredShift);
-			const u16 ShiftBone = Clavicle != BI_NONE ? Clavicle : Chain[0];
-			PlayerHudIK::TransformBone(Kinematics, ShiftBone, Shift);
-		}
-
-		PlayerHudIK::SolveLimb(Kinematics, Chain, Target, 1.f, Elbow, ForearmShare, ForearmTwistAngle);
+		PlayerHudIK::SolveLimb(Kinematics, Chain, Target, 1.f, PoleOffset, ForearmShare, ForearmTwistAngle);
 	};
 
 	// Outward is the left/right shoulder direction, not the wheel axes: at

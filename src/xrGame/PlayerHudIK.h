@@ -278,6 +278,6 @@ namespace PlayerHudIK
 	float AttachMarkWeight(const CMotionDef* Def, const char* Mark, float Time, float Length, float Blend, bool& PreStart);
 	bool FingerMarkWeight(const CMotionDef* Def, const char* Mark, float Time, float Blend, float& Grab, float& Release);
 
-	void TransformBone(IKinematics* Model, u16 Bone, const Fmatrix& Delta);
+	void TransformBone(IKinematics* Model, u16 Bone, const Fmatrix& Delta, u16 ExcludedSubtree = BI_NONE);
 	void SolveLimb(IKinematics* Model, const u16* Chain, const Fmatrix& Target, float Weight, const Fvector& PoleOffset = Fvector().set(0.f, 0.f, 0.f), float ForearmTwistShare = 0.f, float* ForearmTwistAngle = nullptr);
 }
