@@ -1058,6 +1058,19 @@ static Fmatrix hud_bone_local(IKinematics* model, u16 bone)
 	return Fmatrix().mul_43(Fmatrix().invert(model->LL_GetTransform(model->LL_GetData(bone).GetParentID())), model->LL_GetTransform(bone));
 }
 
+static bool HudMaskedBoneLocal(IKinematicsAnimated* Animated, IKinematics* Model, u16 Bone, u8 Mask, Fmatrix& Result)
+{
+	const u16 Parent = Model->LL_GetData(Bone).GetParentID();
+	Fmatrix ParentMs, BoneMs;
+	if (Parent == BI_NONE || !Animated->LL_GetBoneTransformMasked(Parent, Mask, ParentMs) || !Animated->LL_GetBoneTransformMasked(Bone, Mask, BoneMs))
+	{
+		return false;
+	}
+
+	Result.mul_43(Fmatrix().invert(ParentMs), BoneMs);
+	return true;
+}
+
 static void hud_blend_local(IKinematics* model, u16 bone, const Fquaternion& target, float weight, const Fvector* position = nullptr)
 {
 	const Fmatrix parent = model->LL_GetTransform(model->LL_GetData(bone).GetParentID());
@@ -2598,13 +2611,26 @@ void player_hud::HandsIkGripFingers(SHandsIkFrame& F)
 		return;
 	}
 
+	const float Additive = F.GripRetarget ? hud_smooth(Ik.RetargetWeight) : 0.f;
+	const u8 BaseMask = u8(~((1 << ADDITIVE_CHANNEL) | (1 << LAYER_ADDITIVE_CHANNEL)));
 	for (size_t i = 0; i < F.GripBones.size(); ++i)
 	{
 		const u16 Bone = F.GripBones[i];
-		if (std::find(Ik.FingerGripBones.begin(), Ik.FingerGripBones.end(), Bone) != Ik.FingerGripBones.end())
+		if (std::find(Ik.FingerGripBones.begin(), Ik.FingerGripBones.end(), Bone) == Ik.FingerGripBones.end())
 		{
-			hud_blend_local(F.Model, Bone, Fquaternion().set(F.GripLocals[i]), Weight, &F.GripLocals[i].c);
+			continue;
 		}
+
+		Fquaternion Target = Fquaternion().set(F.GripLocals[i]);
+		Fmatrix BaseLocal, AnimLocal;
+		if (Additive > 0.f && HudMaskedBoneLocal(m_model, F.Model, Bone, BaseMask, BaseLocal) && HudMaskedBoneLocal(m_model, F.Model, Bone, u8(-1), AnimLocal))
+		{
+			Fquaternion Delta;
+			Delta.slerp(Fquaternion().identity(), Fquaternion().set(Fmatrix().mul_43(Fmatrix().invert(BaseLocal), AnimLocal)), Additive);
+			Target.set(Fmatrix().mul_43(Fmatrix().rotation(Target), Fmatrix().rotation(Delta)));
+		}
+
+		hud_blend_local(F.Model, Bone, Target, Weight, &F.GripLocals[i].c);
 	}
 }
 
