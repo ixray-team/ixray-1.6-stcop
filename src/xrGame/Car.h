@@ -1293,11 +1293,14 @@ private:
 	};
 
 	// Dedicated wheel sounds, loaded from vehicles.ltx with LA defaults.
+	bool					UseWetRoadTireSounds = false;
 	ref_sound				m_tire_sound_road;
+	ref_sound				TireSoundRoadWet;
 	ref_sound				m_tire_sound_dirt;
 	ref_sound				m_tire_sound_grass;
 	ref_sound				m_tire_sound_water;
 	ref_sound				m_tire_skid_sound_road;
+	ref_sound				TireSkidSoundRoadWet;
 	ref_sound				m_tire_skid_sound_dirt;
 	ref_sound				m_tire_skid_sound_grass;
 	ref_sound				m_tire_skid_sound_water;

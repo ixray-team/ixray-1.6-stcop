@@ -82,6 +82,7 @@ namespace
 	constexpr float WaterParticleMinSpeed = 0.2f;
 	constexpr float WaterParticleMinImmersion = 0.02f;
 	constexpr float WaterParticleMaxDistance = 70.f;
+	constexpr float WetRoadSoundMinFrictionLoss = 0.02f;
 	// Do not wake a return bone for sub-milliradian joint noise.
 	constexpr float ReturnBoneAngleEpsilon = 0.001f;
 	// Minimum wheel-over-car speed difference for the low-speed slip state.
@@ -121,6 +122,21 @@ namespace
 		{ "old", 1 },
 		{ nullptr, 0 }
 	};
+
+	bool TireSoundFileExists(const char* Name)
+	{
+		// Match the mixer's level override and optional .ogg extension. A
+		// missing wet sample must select the dry source, not $no_sound.ogg.
+		string_path BaseName, Path;
+		xr_strcpy(BaseName, Name);
+		xr_strlwr(BaseName);
+		if (char* Extension = strext(BaseName))
+		{
+			*Extension = '\0';
+		}
+		return (FS.path_exist("$level$") && FS.exist(Path, "$level$", BaseName, ".ogg"))
+			|| FS.exist(Path, _game_sounds_, BaseName, ".ogg");
+	}
 
 	bool ParticleEffectExists(const char* Name)
 	{
@@ -5451,28 +5467,34 @@ void CCar::LoadVisualDefinitions(CInifile* ini)
 	// dedicated LA wheel loops and skid sounds instead.
 	if (pSettings->read_if_exists<bool>(cNameSect_str(), "tire_sounds", false))
 	{
-		auto load_sound = [&](ref_sound& sound, LPCSTR key, LPCSTR default_name)
+		auto LoadTireSound = [this](ref_sound& Sound, const char* Key, const char* DefaultName = nullptr)
 		{
-			if (sound._p)
+			if (Sound._p)
+			{
 				return;
-			LPCSTR name = pSettings->read_if_exists<str_c>(cNameSect_str(), key, default_name);
-			if (name && *name)
-				sound.create(name, st_Effect, sg_SourceType);
+			}
+			const char* Name = pSettings->read_if_exists<str_c>(cNameSect_str(), Key, DefaultName);
+			if (Name && *Name && (DefaultName || TireSoundFileExists(Name)))
+			{
+				Sound.create(Name, st_Effect, sg_SourceType);
+			}
 		};
 
-		load_sound(m_tire_sound_road, "tire_sound_road", "car\\wheel_road");
-		load_sound(m_tire_sound_dirt, "tire_sound_dirt", "car\\wheel_dirt");
-		load_sound(m_tire_sound_grass, "tire_sound_grass", "car\\wheel_grass");
-		load_sound(m_tire_sound_water, "tire_sound_water", "car\\wheel_water");
-		load_sound(m_tire_skid_sound_road, "tire_skid_sound_road", "car\\handbrake");
-		load_sound(m_tire_skid_sound_dirt, "tire_skid_sound_dirt", "car\\dirt_skid");
-		load_sound(m_tire_skid_sound_grass, "tire_skid_sound_grass", "car\\dirt_skid");
-		load_sound(m_tire_skid_sound_water, "tire_skid_sound_water", "car\\dirt_skid");
+		LoadTireSound(m_tire_sound_road, "tire_sound_road", "car\\wheel_road");
+		LoadTireSound(TireSoundRoadWet, "tire_sound_road_wet");
+		LoadTireSound(m_tire_sound_dirt, "tire_sound_dirt", "car\\wheel_dirt");
+		LoadTireSound(m_tire_sound_grass, "tire_sound_grass", "car\\wheel_grass");
+		LoadTireSound(m_tire_sound_water, "tire_sound_water", "car\\wheel_water");
+		LoadTireSound(m_tire_skid_sound_road, "tire_skid_sound_road", "car\\handbrake");
+		LoadTireSound(TireSkidSoundRoadWet, "tire_skid_sound_road_wet");
+		LoadTireSound(m_tire_skid_sound_dirt, "tire_skid_sound_dirt", "car\\dirt_skid");
+		LoadTireSound(m_tire_skid_sound_grass, "tire_skid_sound_grass", "car\\dirt_skid");
+		LoadTireSound(m_tire_skid_sound_water, "tire_skid_sound_water", "car\\dirt_skid");
 
 		// Broken-wheel audio uses the dedicated LA defaults; a mod can disable
 		// either sound by setting the key to an empty value.
-		load_sound(m_tire_sound_damaged, "tire_sound_damaged", "car\\wheel_damaged");
-		load_sound(m_tire_sound_pop, "tire_sound_pop", "car\\wheel_pop");
+		LoadTireSound(m_tire_sound_damaged, "tire_sound_damaged", "car\\wheel_damaged");
+		LoadTireSound(m_tire_sound_pop, "tire_sound_pop", "car\\wheel_pop");
 	}
 }
 CCar::ETireSurface CCar::GetTireSurface(u16 m1_id, u16 m2_id)
@@ -7727,6 +7749,8 @@ bool CCar::UpdateWheelPhysics()
 
 	const float BaseRainFrictionLoss = m_wheels_map.empty() ? 0.f : CalculateRainFrictionLoss();
 	const float RainFrictionFactor = 1.f - clampr(BaseRainFrictionLoss * RainFrictionLossScale, 0.f, 1.f);
+	// Wet road sounds follow the weather and shelter even when the tires keep full grip.
+	UseWetRoadTireSounds = BaseRainFrictionLoss > WetRoadSoundMinFrictionLoss;
 
 	for (auto& WheelEntry : m_wheels_map)
 	{
