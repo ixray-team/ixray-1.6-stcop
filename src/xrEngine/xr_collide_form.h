@@ -129,10 +129,11 @@ public:
 		};
 		u16				type;
 		u16				elem_id;
+		bool				ValidTransform = false;
 	public:
 						SElement	()				:elem_id(u16(-1)),type(0)	{}
 						SElement	(u16 id, u16 t)	:elem_id(id),type(t)		{}
-		bool			valid		() const									{return (elem_id!=(u16(-1)))&&(type!=0);}
+		bool			valid		() const									{return ValidTransform;}
 		void			center		(Fvector& center) const;
 	};
 

@@ -881,6 +881,11 @@ void CWeaponKnife::fill_shapes_list(CEntityAlive const * entity,
 	for (CCF_Skeleton::ElementVec::const_iterator i = elems_vec.begin(),
 		ie = elems_vec.end(); i != ie; ++i)
 	{
+		if (!i->valid())
+		{
+			continue;
+		}
+
 		Fvector		tmp_pos;
 		i->center(tmp_pos);
 		tmp_pos.mul(basis_vector);
@@ -1292,3 +1297,4 @@ void CWeaponKnife::setHitPowerCritical_2(const Fvector4& vec)
 {
 	fvHitPowerCritical_2 = vec;
 }
+

@@ -11,15 +11,20 @@
 //#include "skeletoncustom.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "bone.h"
-#ifdef	DEBUG
-IC float DET(const Fmatrix &a){
-	return
-		(( a._11 * ( a._22 * a._33 - a._23 * a._32 ) -
-		a._12 * ( a._21 * a._33 - a._23 * a._31 ) +
-		a._13 * ( a._21 * a._32 - a._22 * a._31 ) ));
-}
+#ifdef DEBUG
 #include "ObjectDump.h"
 #endif
+
+namespace
+{
+	float BoneDeterminant(const Fmatrix& Matrix)
+	{
+		return Matrix._11 * (Matrix._22 * Matrix._33 - Matrix._23 * Matrix._32)
+			- Matrix._12 * (Matrix._21 * Matrix._33 - Matrix._23 * Matrix._31)
+			+ Matrix._13 * (Matrix._21 * Matrix._32 - Matrix._22 * Matrix._31);
+	}
+}
+
 using namespace	collide;
 //----------------------------------------------------------------------
 // Class	: CXR_CFObject
@@ -60,7 +65,8 @@ bool CCF_Skeleton::_ElementCenter(u16 elem_id, Fvector& e_center)
 {
 	xrSRWLockGuard guard(&build_lock, true);
 	ElementVecIt it = std::lower_bound(elements.begin(),elements.end(),elem_id,pred_find_elem);
-	if (it->elem_id==elem_id){
+	if (it != elements.end() && it->elem_id == elem_id && it->valid())
+	{
 		it->center(e_center);
 		return true;
 	}
@@ -145,14 +151,19 @@ void CCF_Skeleton::BuildState()
 	}
 
 	for (ElementVecIt I=elements.begin(); I!=elements.end(); I++){
-		if (!I->valid())		continue;
+		I->ValidTransform = false;
 		SBoneShape&	shape		= K->LL_GetData(I->elem_id).shape;
 		Fmatrix					ME,T,TW;
 		Fmatrix Mbone;
 		K->LL_GetBoneLocalTransform(I->elem_id, Mbone);
-		VERIFY2( DET(Mbone)>EPS, (make_string<const char*>("0 scale bone matrix, %d \n", I->elem_id ) + dbg_object_full_dump_string( owner ) ).c_str()  );
 		if (CCF_bone_callback && owner == g_pGameLevel->CurrentViewEntity())
 			CCF_bone_callback(Mbone, CCF_bone_callback_param);
+
+		// A collapsed bone has no collision shape until its transform recovers.
+		if (!_valid(Mbone) || !(std::abs(BoneDeterminant(Mbone)) > EPS))
+		{
+			continue;
+		}
 
 		switch (I->type)
 		{
@@ -175,7 +186,7 @@ void CCF_Skeleton::BuildState()
 #ifdef DEBUG
 					Msg						( dbg_object_full_dump_string( owner ).c_str() );
 #endif //#ifdef DEBUG
-					I->elem_id				= u16(-1);				//. hack - disable invalid bone
+					continue;
 				}
 			}break;
 			case SBoneShape::stSphere:
@@ -195,7 +206,10 @@ void CCF_Skeleton::BuildState()
 				I->c_cylinder.m_height	= C.m_height;
 				I->c_cylinder.m_radius	= C.m_radius;
 			}break;
+			default:
+				continue;
 		}
+		I->ValidTransform = true;
 	}
 }
 
