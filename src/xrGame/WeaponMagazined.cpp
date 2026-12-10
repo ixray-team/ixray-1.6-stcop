@@ -2033,6 +2033,11 @@ void CWeaponMagazined::OnEmptyClick()
 			m_sFakeShootBlendParams.blend_params, false, false, true,
 			g_player_hud->attached_item(1) ? 0 : 2, 0, script_layer::EBlendLayers::eNone);
 	}
+
+	if (g_player_hud != nullptr && HudItemData() != nullptr && H_Parent() != nullptr && H_Parent() == Level().CurrentControlEntity() && !OverlayActive())
+	{
+		g_player_hud->OnEmptyShot(HudItemData());
+	}
 }
 
 void CWeaponMagazined::OnAnimationEnd(u8 state) 

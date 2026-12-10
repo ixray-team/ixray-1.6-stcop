@@ -3188,19 +3188,172 @@ void player_hud::ApplyShotFingers()
 		const Fmatrix bone_ms = kinematics->LL_GetTransform(bone);
 		const Fmatrix local = Fmatrix().mul_43(Fmatrix().invert(parent), bone_ms);
 		Fmatrix moved_local;
-		if (S.Full)
-		{
-			moved_local.mul_43(local, hud_weighted_transform(Fmatrix().mul_43(Fmatrix().invert(reference), sample), weight));
-		}
-		else
-		{
-			moved_local.mul_43(hud_weighted_transform(Fmatrix().mul_43(sample, Fmatrix().invert(reference)), weight), local);
-		}
+		moved_local.mul_43(local, hud_weighted_transform(Fmatrix().mul_43(Fmatrix().invert(reference), sample), weight));
 
 		moved_local.c.mad(local.c, Fvector().sub(positions[i], S.ReferencePos[i]), weight);
 		const Fmatrix moved = Fmatrix().mul_43(parent, moved_local);
 		TransformBone(kinematics, bone, Fmatrix().mul_43(moved, Fmatrix().invert(bone_ms)));
 	}
+}
+
+static float hud_empty_shot_track(SHudEmptyShotTrack& track, IKinematicsAnimated* model, MotionID motion, MotionID reference, xr_vector<u16> bones)
+{
+	track = {};
+	CMotion* root = motion.valid() ? model->LL_GetRootMotion(motion) : nullptr;
+	if (root == nullptr || bones.empty() || !hud_motion_local_pose(model, reference.valid() ? reference : motion, 0.f, bones, track.Reference, &track.ReferencePos))
+	{
+		track = {};
+		return 0.f;
+	}
+
+	CMotionDef* def = model->LL_GetMotionDef(motion);
+	track.Model = model;
+	track.Motion = motion;
+	track.Speed = def == nullptr || def->Speed() <= EPS ? 1.f : def->Speed();
+	track.Bones = std::move(bones);
+	return root->GetLength() / track.Speed;
+}
+
+static void hud_empty_shot_apply(const SHudEmptyShotTrack& track, float time, float weight)
+{
+	CMotion* root = track.Model != nullptr ? track.Model->LL_GetRootMotion(track.Motion) : nullptr;
+	xr_vector<Fquaternion> pose;
+	xr_vector<Fvector> positions;
+	if (weight <= 0.f || root == nullptr)
+	{
+		return;
+	}
+
+	time = std::min(time * track.Speed, std::max(float(root->get_count()) - 1.f, 0.f) * SAMPLE_SPF);
+	if (!hud_motion_local_pose(track.Model, track.Motion, time, track.Bones, pose, &positions))
+	{
+		return;
+	}
+
+	weight = std::min(weight, 1.f);
+	IKinematics* kinematics = track.Model->dcast_PKinematics();
+	for (size_t i = 0; i < track.Bones.size(); ++i)
+	{
+		const u16 bone = track.Bones[i];
+		const Fmatrix parent = kinematics->LL_GetTransform(kinematics->LL_GetData(bone).GetParentID());
+		const Fmatrix bone_ms = kinematics->LL_GetTransform(bone);
+		const Fmatrix local = Fmatrix().mul_43(Fmatrix().invert(parent), bone_ms);
+		Fmatrix reference, sample, moved_local;
+		reference.rotation(track.Reference[i]);
+		sample.rotation(pose[i]);
+		moved_local.mul_43(local, hud_weighted_transform(Fmatrix().mul_43(Fmatrix().invert(reference), sample), weight));
+		moved_local.c.mad(local.c, Fvector().sub(positions[i], track.ReferencePos[i]), weight);
+		TransformBone(kinematics, bone, Fmatrix().mul_43(Fmatrix().mul_43(parent, moved_local), Fmatrix().invert(bone_ms)));
+	}
+}
+
+void player_hud::OnEmptyShot(attachable_hud_item* item)
+{
+	SHudEmptyShotFingers& S = Ik.EmptyShotFingers;
+	const SCameraRigParams& rig = CCameraRig::Params();
+	if (item == nullptr || item->m_model_combined || m_model == nullptr || !CCameraRig::Enabled() || (rig.empty_shot_fingers <= 0.f && rig.empty_shot_trigger <= 0.f))
+	{
+		return;
+	}
+
+	const player_hud_motion* anm = nullptr;
+	if (hud_item_zoomed(item))
+	{
+		anm = item->m_hand_motions.find_motion("anm_shoot_aim");
+	}
+
+	if (anm == nullptr || anm->m_animations.empty())
+	{
+		anm = item->m_hand_motions.find_motion("anm_shoot");
+	}
+
+	if (anm == nullptr || anm->m_animations.empty())
+	{
+		return;
+	}
+
+	S = {};
+	const motion_descr& hands = anm->m_animations[::Random.randI(anm->m_animations.size())];
+	const player_hud_motion* idle = item->OwnIdle();
+	const auto item_motion_name = [](const player_hud_motion* motion, const shared_str& hands_name)
+	{
+		return motion->m_base_name != motion->m_additional_name ? motion->m_additional_name : hands_name;
+	};
+
+	if (rig.empty_shot_fingers > 0.f && Ik.RightIkChain[2] != BI_NONE)
+	{
+		const shared_str reference = item->AdditiveReference.size() != 0 ? item->AdditiveReference : idle != nullptr ? idle->m_base_name : shared_str();
+		S.Length = hud_empty_shot_track(S.Hands, m_model, hands.mid, reference.size() != 0 ? m_model->ID_Cycle_Safe(reference) : MotionID(),
+			hud_bone_descendants(m_model->dcast_PKinematics(), Ik.RightIkChain[2], m_ancors[item->m_attach_place_idx]));
+	}
+
+	IKinematicsAnimated* weapon = item->m_model != nullptr ? item->m_model->dcast_PKinematicsAnimated() : nullptr;
+	if (rig.empty_shot_trigger > 0.f && weapon != nullptr)
+	{
+		const xr_string def_bones = pSettings->read_if_exists<str_c>("camera_rig", "empty_shot_trigger_bones", "j_trigger");
+		const xr_string names = pSettings->read_if_exists<str_c>(item->m_sect_name, "empty_shot_trigger_bones", def_bones.c_str());
+		xr_vector<u16> bones;
+		string128 name = {};
+		for (int i = 0, count = _GetItemCount(names.c_str()); i < count; ++i)
+		{
+			const u16 bone = item->m_model->LL_BoneID(_GetItem(names.c_str(), i, name));
+			if (bone != BI_NONE && bone != item->m_model->LL_GetBoneRoot())
+			{
+				bones.push_back(bone);
+			}
+		}
+
+		const MotionID reference = idle != nullptr ? weapon->ID_Cycle_Safe(item_motion_name(idle, idle->m_animations.front().name)) : MotionID();
+		S.Length = std::max(S.Length, hud_empty_shot_track(S.Item, weapon, weapon->ID_Cycle_Safe(item_motion_name(anm, hands.name)), reference, std::move(bones)));
+	}
+
+	S.Active = S.Length > EPS_L;
+}
+
+void player_hud::UpdateEmptyShotFingers(bool BeforeIk)
+{
+	SHudEmptyShotFingers& S = Ik.EmptyShotFingers;
+	attachable_hud_item* item = m_attached_items[0];
+	if (!S.Active)
+	{
+		return;
+	}
+
+	if (item == nullptr || item->m_model_combined || m_model == nullptr || !CCameraRig::Enabled() || (S.Item.Model != nullptr && S.Item.Model->dcast_PKinematics() != item->m_model))
+	{
+		S = {};
+		return;
+	}
+
+	const SCameraRigParams& rig = CCameraRig::Params();
+	if (!BeforeIk)
+	{
+		hud_empty_shot_apply(S.Hands, S.Time, S.Weight * rig.empty_shot_fingers);
+		hud_empty_shot_apply(S.Item, S.Time, S.Weight * rig.empty_shot_trigger);
+		return;
+	}
+
+	const u32 state = item->m_parent_hud_item->GetState();
+	if (state != CHUDState::eIdle && state != CWeapon::eFire && state != CWeapon::eFire2)
+	{
+		S.Stopping = true;
+	}
+
+	const float blend = rig.empty_shot_fingers_blend;
+	S.Time += Device.fTimeDelta;
+	if (S.Stopping)
+	{
+		S.Fade = blend > EPS ? S.Fade - Device.fTimeDelta / blend : 0.f;
+	}
+
+	if (S.Time >= S.Length || S.Fade <= 0.f)
+	{
+		S.Active = false;
+		return;
+	}
+
+	const float edge = std::min(blend, S.Length * 0.5f);
+	S.Weight = hud_smooth(hud_mark_ramp(S.Time, edge) * hud_mark_ramp(S.Length - S.Time, edge) * std::clamp(S.Fade, 0.f, 1.f));
 }
 
 void player_hud::SyncSprintBlend()

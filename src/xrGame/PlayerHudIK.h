@@ -64,6 +64,28 @@ namespace PlayerHudIK
 		xr_vector<Fvector> ReferencePos;
 	};
 
+	struct SHudEmptyShotTrack
+	{
+		IKinematicsAnimated* Model = nullptr;
+		MotionID Motion;
+		float Speed = 1.f;
+		xr_vector<u16> Bones;
+		xr_vector<Fquaternion> Reference;
+		xr_vector<Fvector> ReferencePos;
+	};
+
+	struct SHudEmptyShotFingers
+	{
+		bool Active = false;
+		bool Stopping = false;
+		float Fade = 1.f;
+		float Time = 0.f;
+		float Length = 0.f;
+		float Weight = 0.f;
+		SHudEmptyShotTrack Hands;
+		SHudEmptyShotTrack Item;
+	};
+
 	struct SHudHandJump
 	{
 		u32 StatePrev = 0;
@@ -85,6 +107,7 @@ namespace PlayerHudIK
 		SHudVectorSpring RightSway;
 		SHudTurnPivot TurnPivot;
 		SHudShotFingers ShotFingers;
+		SHudEmptyShotFingers EmptyShotFingers;
 		SHudHandJump HandJump;
 		SHudLeftFollow LeftFollow;
 
@@ -136,6 +159,7 @@ namespace PlayerHudIK
 			RetargetRightValid = false;
 			ArmRetargetMotion = MotionID();
 			ShotFingers = {};
+			EmptyShotFingers = {};
 		}
 	};
 
