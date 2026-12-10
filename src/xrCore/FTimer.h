@@ -138,17 +138,8 @@ public:
 			return 0;
 		}
 
-		u64 current = inherited::GetElapsed_mcs();
-		u64 delta = current - m_last_ticks;
-
-		u64 elapsed = m_accum_ticks + u64(double(delta) * m_time_factor);
-
-		if (bPause)
-		{
-			return pausedTime_;
-		}
-
-		return elapsed;
+		const u64 Delta = inherited::GetElapsed_mcs() - m_last_ticks;
+		return m_accum_ticks + u64(double(Delta) * m_time_factor);
 	}
 
 	IC u32 GetElapsed_ms() const override
@@ -197,16 +188,17 @@ public:
 		if (bPause == b)
 			return;
 
-		u64 _current = u64(chrono_duration(high_resolution_clock::now() - startTimePoint_).count());
+		const u64 WallElapsed = u64(chrono_duration(high_resolution_clock::now() - startTimePoint_).count());
 
 		if (b)
 		{
-			save_clock = _current;
-			pausedTime_ = GetElapsed_mcs();
+			save_clock = WallElapsed;
+			// time_factor() needs the same unscaled clock on both sides of a pause.
+			pausedTime_ = WallElapsed - pauseAccum_;
 		}
 		else
 		{
-			pauseAccum_ += _current - save_clock;
+			pauseAccum_ += WallElapsed - save_clock;
 		}
 
 		bPause = b;
