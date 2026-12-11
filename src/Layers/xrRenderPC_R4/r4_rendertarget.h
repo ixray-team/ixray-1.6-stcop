@@ -399,7 +399,7 @@ public:
 	void						phase_ssao				();
 	void						phase_downsamp			();
 	void						phase_wallmarks			();
-	void						phase_smap_direct		(light* L,	u32 sub_phase);
+	void						phase_smap_direct		(light* L,	u32 sub_phase, bool ClearDepth = true);
 	void						phase_smap_direct_tsh	(light* L,	u32 sub_phase);
 	static Fmatrix GetSpotShadowRasterProjection(const light& Light);
 	static Fmatrix GetSpotShadowRasterProjection(Fmatrix Projection, u32 Size);

@@ -832,12 +832,12 @@ void SubspaceCapture::BuildSpotMatrixDraws(Graph& Input)
 class SpotShadowRecording::Frame
 {
 public:
-	explicit Frame(bool Sun) : Sun(Sun)
+	explicit Frame(Kind Type) : Type(Type)
 	{
 		ID3D11DeviceContext* Context = nullptr;
 		if (FAILED(RDevice->CreateDeferredContext(0, &Context)))
 		{
-			Msg("! R4 %s shadow recording: cannot create a deferred context", Sun ? "sun" : "spot");
+			Msg("! R4 %s shadow recording: cannot create a deferred context", Type == Kind::Sun ? "sun" : Type == Kind::Rain ? "rain" : "spot");
 			return;
 		}
 		Deferred.reset(Context);
@@ -927,37 +927,36 @@ public:
 		}
 	}
 
-	void PrepareSun(CRender& Renderer, std::span<SubspaceCapture::Graph* const> Graphs)
+	void PrepareDirectional(CRender& Renderer, std::span<SubspaceCapture::Graph* const> Graphs)
 	{
-		PROF_EVENT("Render.SunShadow.PrepareRecording");
+		PROF_EVENT("Render.DirectionalShadow.Prepare");
 		if (!Deferred || State.load(std::memory_order_acquire) == WorkState::Pending)
 		{
 			return;
 		}
 
 		PreparedFrame = u32(-1);
-		SunCommands.reset();
+		DirectionalCommands.reset();
 		Tiles.clear();
 		PreparedBindings.clear();
 		Batches.clear();
 		Materials.clear();
 		Bindings.clear();
-		SunStats = {};
+		DirectionalStats = {};
 		AlphaReference = ps_r2_def_aref_quality / 255.0f;
-		const float Size = float(Renderer.o.smapsize);
-		const D3D11_VIEWPORT Viewport{0.0f, 0.0f, Size, Size, 0.0f, 1.0f};
 		for (u32 Index = 0; Index < Graphs.size(); ++Index)
 		{
 			auto& Graph = *Graphs[Index];
 			auto& Tile = Tiles.emplace_back();
 			Tile.View = Fidentity;
 			Tile.Projection = Graph.Transform;
-			Tile.Viewport = Viewport;
+			const float Size = float(Type == Kind::Rain ? Graph.TileSize : Renderer.o.smapsize);
+			Tile.Viewport = {0.0f, 0.0f, Size, Size, 0.0f, 1.0f};
 			Tile.FirstBatch = u32(Batches.size());
 
-			auto* View = Renderer.Target->rt_smap_depth_sun_dsv[Index];
-			SunDepth[Index] = Retain(static_cast<ID3D11DepthStencilView*>(View->GetRawDSV()));
-			if (!SunDepth[Index])
+			auto* View = Type == Kind::Rain ? Renderer.Target->rt_smap_depth->pZRT : Renderer.Target->rt_smap_depth_sun_dsv[Index];
+			DirectionalDepth[Index] = Retain(static_cast<ID3D11DepthStencilView*>(View->GetRawDSV()));
+			if (!DirectionalDepth[Index])
 			{
 				return;
 			}
@@ -970,14 +969,14 @@ public:
 				Tile.Recorded.StaticComplete = Rejection == BatchRejection::None;
 			}
 			Tile.BatchCount = u32(Batches.size()) - Tile.FirstBatch;
-			SunStats.Add(Tile.Stats);
+			DirectionalStats.Add(Tile.Stats);
 		}
 
 		if (Batches.empty())
 		{
 			return;
 		}
-		if (SunStats.TreeDraws)
+		if (DirectionalStats.TreeDraws)
 		{
 			TreeWind = FTreeVisual::CaptureShadowWind();
 		}
@@ -987,7 +986,7 @@ public:
 		State.notify_one();
 	}
 
-	void TryExecuteSun(std::span<const R_dsgraph::RecordedDrawGroups*> Recorded)
+	void TryExecuteDirectional(std::span<const R_dsgraph::RecordedDrawGroups*> Recorded)
 	{
 		if (PreparedFrame != Device.dwFrame)
 		{
@@ -995,16 +994,16 @@ public:
 		}
 		if (State.load(std::memory_order_acquire) != WorkState::Ready)
 		{
-			PROF_EVENT("Render.SunShadow.RecordingLate");
+			PROF_EVENT("Render.DirectionalShadow.Late");
 			return;
 		}
-		if (!SunCommands)
+		if (!DirectionalCommands)
 		{
 			return;
 		}
 
-		PROF_EVENT("Render.SunShadow.Execute");
-		Execute(SunCommands, SunStats);
+		PROF_EVENT("Render.DirectionalShadow.Execute");
+		Execute(DirectionalCommands, DirectionalStats);
 		for (u32 Index = 0; Index < Recorded.size(); ++Index)
 		{
 			Recorded[Index] = &Tiles[Index].Recorded;
@@ -1366,7 +1365,8 @@ private:
 	bool PrepareBuffers()
 	{
 		PROF_EVENT("Render.SpotShadow.PrepareBuffers");
-		if (!(Sun ? SunStats.Draws : Coverage.Draws.Draws) || !Color || (!Sun && !Depth))
+		if (!(Type == Kind::Spot ? Coverage.Draws.Draws : DirectionalStats.Draws) ||
+			(Type != Kind::Rain && !Color) || (Type == Kind::Spot && !Depth))
 		{
 			return false;
 		}
@@ -1428,7 +1428,8 @@ private:
 
 	void Run()
 	{
-		const char* Name = Sun ? "X-Ray Sun Shadow Recording" : "X-Ray Shadow Recording";
+		const char* Name = Type == Kind::Sun ? "X-Ray Sun Shadow Recording" :
+			Type == Kind::Rain ? "X-Ray Rain Shadow Recording" : "X-Ray Shadow Recording";
 		Platform::SetThreadName(Name);
 		PROF_THREAD(Name);
 		for (;;)
@@ -1443,13 +1444,13 @@ private:
 				State.wait(Work, std::memory_order_acquire);
 				continue;
 			}
-			if (Sun)
+			if (Type != Kind::Spot)
 			{
-				PROF_EVENT("Render.SunShadow.Record");
+				PROF_EVENT("Render.DirectionalShadow.Record");
 				if (PrepareBuffers())
 				{
 					constexpr xr_array<u32, 3> Cascades{0, 1, 2};
-					SunCommands = RecordCommands(Cascades, false);
+					DirectionalCommands = RecordCommands(std::span(Cascades).first(Tiles.size()), false);
 				}
 				State.store(WorkState::Ready, std::memory_order_release);
 				State.notify_all();
@@ -1616,14 +1617,14 @@ private:
 		auto* Alpha = AlphaBuffer.get();
 		auto* Bones = BoneBuffer.get();
 		Deferred->ClearState();
-		if (!Sun && !MatrixOnly)
+		if (Type == Kind::Spot && !MatrixOnly)
 		{
 			// White is the neutral multiplier for the translucent shadow pass.
 			const float ClearColor[4]{1.0f, 1.0f, 1.0f, 1.0f};
 			Deferred->ClearRenderTargetView(ColorTarget, ClearColor);
 			Deferred->ClearDepthStencilView(Depth.get(), D3D11_CLEAR_DEPTH, 1.0f, 0);
 		}
-		if (!Sun)
+		if (Type == Kind::Spot)
 		{
 			Deferred->OMSetRenderTargets(1, &ColorTarget, Depth.get());
 		}
@@ -1644,13 +1645,14 @@ private:
 		for (const auto TileIndex : TileIndices)
 		{
 			const auto& Tile = Tiles[TileIndex];
-			if (Sun)
+			if (Type != Kind::Spot)
 			{
-				auto* Slice = SunDepth[TileIndex].get();
-				Deferred->OMSetRenderTargets(1, &ColorTarget, Slice);
+				auto* Slice = DirectionalDepth[TileIndex].get();
+				const bool Rain = Type == Kind::Rain;
+				Deferred->OMSetRenderTargets(Rain ? 0 : 1, Rain ? nullptr : &ColorTarget, Slice);
 				Deferred->ClearDepthStencilView(Slice, D3D11_CLEAR_DEPTH, 1.0f, 0);
 			}
-			const auto Projection = Sun ? Tile.Projection : CRenderTarget::GetSpotShadowRasterProjection(Tile.Projection, Tile.Size);
+			const auto Projection = Type == Kind::Spot ? CRenderTarget::GetSpotShadowRasterProjection(Tile.Projection, Tile.Size) : Tile.Projection;
 			Fmatrix WorldView;
 			WorldView.mul_43(Tile.View, Identity);
 			Fmatrix TileMatrix;
@@ -1777,10 +1779,10 @@ private:
 	xr_array<ComOwner<ID3D11Buffer>, 2> TreeBuffers;
 	ComOwner<ID3D11RenderTargetView> Color;
 	ComOwner<ID3D11DepthStencilView> Depth;
-	xr_array<ComOwner<ID3D11DepthStencilView>, 3> SunDepth;
-	ComOwner<ID3D11CommandList> SunCommands;
-	ShadowDrawStats SunStats;
-	const bool Sun;
+	xr_array<ComOwner<ID3D11DepthStencilView>, 3> DirectionalDepth;
+	ComOwner<ID3D11CommandList> DirectionalCommands;
+	ShadowDrawStats DirectionalStats;
+	const Kind Type;
 	// The worker consumes captured native resources and never traverses a live subspace graph.
 	ShaderGeometryBindings Bindings;
 	ShadowMaterials Materials;
@@ -1820,7 +1822,7 @@ void SpotShadowRecording::FrameDeleter::operator()(Frame* Value) const noexcept
 }
 
 SpotShadowRecording::SpotShadowRecording(Kind Type)
-	: Data(xr_make_unique<Frame>(Type == Kind::Sun).release())
+	: Data(xr_make_unique<Frame>(Type).release())
 {
 }
 
@@ -1875,14 +1877,14 @@ void SpotShadowRecording::Prepare(CRender& Renderer, const light_Package& Lights
 	Data->Prepare(Renderer, Lights, Mode, DetailsPrepared);
 }
 
-void SpotShadowRecording::PrepareSun(CRender& Renderer, std::span<SubspaceCapture::Graph* const> Graphs)
+void SpotShadowRecording::PrepareDirectional(CRender& Renderer, std::span<SubspaceCapture::Graph* const> Graphs)
 {
-	Data->PrepareSun(Renderer, Graphs);
+	Data->PrepareDirectional(Renderer, Graphs);
 }
 
-void SpotShadowRecording::TryExecuteSun(std::span<const R_dsgraph::RecordedDrawGroups*> Recorded)
+void SpotShadowRecording::TryExecuteDirectional(std::span<const R_dsgraph::RecordedDrawGroups*> Recorded)
 {
-	Data->TryExecuteSun(Recorded);
+	Data->TryExecuteDirectional(Recorded);
 }
 
 bool SpotShadowRecording::TryApplyLayout(xr_vector<light*>& Lights)

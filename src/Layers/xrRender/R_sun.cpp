@@ -283,7 +283,7 @@ bool CRender::PrepareSunShadows()
 		{
 			SunShadowRecorder = xr_make_unique<SpotShadowRecording>(SpotShadowRecording::Kind::Sun);
 		}
-		SunShadowRecorder->PrepareSun(*this, SunShadowGraphs);
+		SunShadowRecorder->PrepareDirectional(*this, SunShadowGraphs);
 	}
 	if (!Subspaces.CanQueueViews())
 	{
@@ -372,7 +372,7 @@ void CRender::render_sun_cascades()
 		xr_array<const R_dsgraph::RecordedDrawGroups*, 3> Recorded{};
 		if (g_SunShadowRecording && SunShadowRecorder)
 		{
-			SunShadowRecorder->TryExecuteSun(Recorded);
+			SunShadowRecorder->TryExecuteDirectional(Recorded);
 		}
 		GRHI->SetViewport(viewport);
 		for (u32 Index = 0; Index < m_sun_cascades.size(); ++Index)
