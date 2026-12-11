@@ -4,6 +4,7 @@
 #include "HudSound.h"
 #include "../xrScripts/script_export_space.h"
 #include "IPowerManager.h"
+#include "FlashlightBeam.h"
 
 class CLAItem;
 
@@ -19,6 +20,7 @@ protected:
 	shared_str light_trace_bone;
 
 	float m_delta_h = 0.0f;
+	FlashlightBeam Beam;
 	Fvector2 m_prev_hp;
 	bool m_switched_on = false;
 	ref_light light_render = {};

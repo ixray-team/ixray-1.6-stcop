@@ -44,6 +44,85 @@ struct v_aa {
 	Fvector4 uv6;
 };
 
+namespace
+{
+	const light* FindViewFlashlight(const light_Package& Lights, const CObject* Viewer)
+	{
+		const light* Best = nullptr;
+		float BestScore = 0.0f;
+		for (const auto* List : { &Lights.v_spot, &Lights.v_shadowed })
+		{
+			for (const light* Source : *List)
+			{
+				if (Source->ignore_object != Viewer || !Source->IsBeamEnabled())
+				{
+					continue;
+				}
+
+				const float Facing = Source->direction.dotproduct(Device.vCameraDirection);
+				const float Score = Source->color.intensity() * Source->Beam.Intensity * Facing;
+				if (Facing > 0.0f && Score > BestScore)
+				{
+					Best = Source;
+					BestScore = Score;
+				}
+			}
+		}
+		return Best;
+	}
+
+	void SetFlashlightFog(bool Menu)
+	{
+		RCache.set_c("beam_fog_color", 0.f, 0.f, 0.f, 0.f);
+		if (Menu || !ps_r2_ls_flags_ext.test(R4FLAG_FLASHLIGHT_BEAM) || !g_pGameLevel || !g_pGamePersistent)
+		{
+			return;
+		}
+
+		const CObject* Viewer = g_pGameLevel->CurrentViewEntity();
+		const auto* Env = g_pGamePersistent->Environment().CurrentEnv;
+		if (!Viewer || !Env)
+		{
+			return;
+		}
+
+		// Suppress local scattering in clear weather and ease it in as visibility drops.
+		const float Haze = clampr((320.f - Env->fog_distance) / 260.f, 0.f, 1.f);
+		const float Density = Haze * Haze * (3.f - 2.f * Haze) * clampr(Env->fog_density, 0.f, 1.f);
+		if (Density <= EPS)
+		{
+			return;
+		}
+
+		const light* Source = FindViewFlashlight(RImplementation.Lights.package, Viewer);
+		if (!Source || Source->range <= EPS)
+		{
+			return;
+		}
+
+		Fvector Origin, Direction;
+		Device.mView.transform_tiny(Origin, Source->position);
+		Device.mView.transform_dir(Direction, Source->direction);
+
+		// Project two sections of the cone into view slopes, preserving parallax near the lamp.
+		const float Spread = std::tan(Source->cone * 0.5f) * clampr(Source->Beam.BeamSize, 0.05f, 1.f);
+		const auto Section = [&](float Distance, float Width)
+		{
+			Fvector Center;
+			Center.mad(Origin, Direction, Distance);
+			const float Depth = std::max(Center.z, 0.1f);
+			const float Radius = std::max(Distance * Spread * Width, 0.01f);
+			return Fvector4{ Center.x / Depth, Center.y / Depth, _sqr(Depth / Radius), 1.f / Depth };
+		};
+
+		const float Reach = std::min(Source->range, 20.f);
+		const float Gain = 0.06f * Density * Source->Beam.Intensity * clampr(Direction.z * 2.f, 0.f, 1.f);
+		RCache.set_c("beam_fog_near", Section(Reach * 0.14f, 1.25f));
+		RCache.set_c("beam_fog_far", Section(Reach * 0.42f, 0.85f));
+		RCache.set_c("beam_fog_color", Source->color.r * Gain, Source->color.g * Gain, Source->color.b * Gain, Gain);
+	}
+}
+
 void CRenderTarget::phase_combine()
 {
 	GPU_EVENT(phase_combine);
@@ -287,6 +366,7 @@ void CRenderTarget::phase_combine()
 
 		// Draw COLOR
 		RCache.set_Element(s_combine->E[2]);	// look at blender_combine.cpp
+		SetFlashlightFog(_menu_pp);
 
 		Fvector3 dof;
 		g_pGamePersistent->GetCurrentDof(dof);

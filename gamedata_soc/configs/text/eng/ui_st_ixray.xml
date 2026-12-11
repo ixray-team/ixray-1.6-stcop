@@ -30,6 +30,12 @@
 	<string id="ui_mm_r2_details_shadows">
 		<text>Grass Shadows</text>
 	</string>
+	<string id="ui_mm_flashlight_beam">
+		<text>Procedural flashlight beam</text>
+	</string>
+	<string id="ui_mm_flashlight_beam_brightness">
+		<text>Flashlight beam brightness</text>
+	</string>
 	<string id="ui_mm_r4_hud_shadows">
 		<text>Hud Shadows</text>
 	</string>

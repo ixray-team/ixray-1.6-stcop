@@ -29,6 +29,21 @@ extern const	float		fLightSmoothFactor;
 const	float		fLightSmoothFactor = 4.f;
 #endif
 //////////////////////////////////////////////////////////////////////////
+struct LightBeamParams
+{
+	bool Enabled = false;
+	float CoreSize = 0.2f;
+	float BeamSize = 0.6f;
+	float EdgeSoftness = 0.5f;
+	float SpillLevel = 0.1f;
+	float CoreGain = 1.5f;
+	float RingLevel = 0.08f;
+	float Intensity = 3.0f;
+	float EdgeWarmth = 0.3f;
+	float ReferenceDistance = 6.0f;
+	float NearBoostMax = 2.5f;
+};
+
 // definition (Dynamic Light)
 class ENGINE_API IRender_Light: 
 	public xr_resource,
@@ -44,6 +59,8 @@ public:
 		REFLECTED	= 4,
 	};
 public:
+	virtual void SetBeam(const LightBeamParams&) {}
+	virtual bool IsBeamEnabled() const { return false; }
 	virtual void					set_type			(LT type)							= 0;
 	virtual void					set_active			(bool)								= 0;
 	virtual bool					get_active			()									= 0;
