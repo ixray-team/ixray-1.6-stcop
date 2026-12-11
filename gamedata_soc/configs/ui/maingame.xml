@@ -36,7 +36,7 @@
 		<texture>ui_hud_frame_patron</texture>
 	</static_weapon>
 	
-	<static_ammo x="75" y="22" width="70" height="30">
+	<static_ammo x="75" y="25" width="70" height="30">
 		<text align="c" complex_mode="0" font="graffiti32" r="238" g="155" b="23" a="255">Ammo</text>
 	</static_ammo>
 	
