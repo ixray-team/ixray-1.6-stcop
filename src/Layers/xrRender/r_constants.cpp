@@ -49,7 +49,7 @@ void R_constant_table::_copy(const R_constant_table& Other)
 }
 
 // predicates
-IC bool	p_search(ref_constant C, const char* S)
+IC bool	p_search(const ref_constant& C, const char* S)
 {
 	return xr_strcmp(*C->name, S) < 0;
 }
