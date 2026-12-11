@@ -33,6 +33,8 @@ public:
 
 private:
 	bool						m_reload_modules;
+	// _g is loaded into _G, so namespace_loaded cannot tell that it has already run
+	bool						GlobalScriptLoaded = false;
 
 protected:
 	CScriptProcessStorage		m_script_processes;

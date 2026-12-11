@@ -85,7 +85,9 @@ void CSE_ALifeInventoryItem::STATE_Write	(NET_Packet &tNetPacket)
 {
 	tNetPacket.w_float			(m_fCondition);
 	save_data					(m_upgrades, tNetPacket);
-	tNetPacket.w_stringZ		(m_attach_bone);
+	// Mirrors STATE_Read: the attach bone is present only for spawn flag B (not for objects created at runtime)
+	if (g_SpawnWriteVersion > 136 && base()->s_flags.test(M_SPAWN_FLAG_B))
+		tNetPacket.w_stringZ	(m_attach_bone);
 	State.position				= base()->o_Position;
 }
 

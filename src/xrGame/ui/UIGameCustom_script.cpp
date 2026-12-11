@@ -153,15 +153,24 @@ void CUIGameCustom::script_register(lua_State *L)
 			.def("SetMainInputReceiver",	&CUIGameCustom::SetMainInputReceiver)
 			.def("AddDialogToRender",		&CUIGameCustom::AddDialogToRender)
 			.def("RemoveDialogToRender",	&CUIGameCustom::RemoveDialogToRender)
+			// AddCustomStatic has a default argument, which luabind cannot see: bind each arity explicitly.
+			// SoC scripts call AddCustomStatic(id) without the single instance flag.
+			.def("AddCustomStatic",			+[](CUIGameCustom* gameUi, const char* id)
+			{
+				return gameUi->AddCustomStatic(id, false);
+			})
 			.def("AddCustomStatic",			+[](CUIGameCustom* gameUi, const char* id, bool singleInstance)
-            {
-                return gameUi->AddCustomStatic(id, singleInstance);
-            })
+			{
+				return gameUi->AddCustomStatic(id, singleInstance);
+			})
+			.def("AddCustomStatic",			+[](CUIGameCustom* gameUi, const char* id, bool singleInstance, float ttlDefault)
+			{
+				return gameUi->AddCustomStatic(id, singleInstance, ttlDefault);
+			})
 			.def("AddCustomMessage",		(void(CUIGameCustom::*)(const char*, float, float, float, CGameFont*, u16, u32/*, const char**/))&CUIGameCustom::AddCustomMessage)
 			.def("AddCustomMessage",		(void(CUIGameCustom::*)(const char*, float, float, float, CGameFont*, u16, u32/*, const char**/, float))&CUIGameCustom::AddCustomMessage)
 			.def("CustomMessageOut",		&CUIGameCustom::CustomMessageOut)
 			.def("RemoveCustomMessage",		&CUIGameCustom::RemoveCustomMessage)
-			.def("AddCustomStatic",			&CUIGameCustom::AddCustomStatic)
 			.def("AddHudMessage",			&CUIGameCustom::AddHudMessage)
 			.def("RemoveCustomStatic",		&CUIGameCustom::RemoveCustomStatic)
 			.def("HideActorMenu",			&CUIGameCustom::HideActorMenu)

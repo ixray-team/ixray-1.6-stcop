@@ -96,7 +96,13 @@ bool CHangingLamp::net_Spawn(CSE_Abstract* DC)
 		IKinematics* K		= PKinematics(Visual());
 		R_ASSERT			(Visual()&& PKinematics(Visual()));
 		light_bone			= K->LL_BoneID	(*lamp->light_main_bone);	VERIFY2(light_bone!=BI_NONE, lamp->get_visual());
-		ambient_bone		= K->LL_BoneID	(*lamp->light_ambient_bone);VERIFY2(ambient_bone!=BI_NONE, lamp->get_visual());
+		ambient_bone		= K->LL_BoneID	(*lamp->light_ambient_bone);
+		if (ambient_bone == BI_NONE)
+		{
+			// Mod spawn data may name an ambient bone the visual does not have; use the main light bone like old spawns do
+			Msg("! Hanging lamp [%s]: ambient bone [%s] not found in [%s], using main light bone", cName().c_str(), lamp->light_ambient_bone.c_str(), lamp->get_visual());
+			ambient_bone	= light_bone;
+		}
 		collidable.model	= new CCF_Skeleton				(this);
 	}
 	fBrightness				= lamp->brightness;
