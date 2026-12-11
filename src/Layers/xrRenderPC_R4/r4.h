@@ -171,20 +171,13 @@ private:
 	xr_array<SubspaceCapture::Graph*, 3> SunShadowGraphs{};
 	xr_array<sun::CascadePreparation, 3> PreparedSunCascades;
 	STextureList SunShadowEmptyTextures;
-	Fvector LastSunCameraPosition;
-	Fvector LastSunCameraDirection;
-	float LastSunCameraFov = 0.f;
-	float LastSunCameraAspect = 0.f;
-	u32 NextSunCascade = 0;
 	u32 LastSunUpdateFrame = u32(-1);
-	u32 LastSunRenderFrame = u32(-1);
 	u32 SunUpdateCount = 0;
+	u32 SunReuseCount = 0;
 	u32 SunUpdatedMask = 0;
 	int LastSunCacheMode = 0;
-	bool IsSunCacheInitialized = false;
 
 	u32 GetSunCascadePlacement(u32 Index) const;
-	u32 StaleSunCascadeMask(const Fvector& Direction) const;
 	void ResetSunShadowCache();
 	void BeginSunShadowFrame();
 

@@ -30,9 +30,6 @@ struct cascade
 	Fvector CaptureDirection = {0, -1, 0};
 	float CaptureDepthRange = 0.f;
 	float CaptureBias = 0.f;
-	float CaptureSize = 0.f;
-	u32 CaptureMapSize = 0;
-	u32 CapturePlacement = 0;
 	u32 CaptureFrame = 0;
 	bool IsValid = false;
 #endif
