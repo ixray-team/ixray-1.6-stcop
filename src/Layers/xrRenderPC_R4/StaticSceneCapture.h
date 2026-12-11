@@ -9,6 +9,8 @@ class light;
 
 class SubspaceCapture
 {
+	struct CasterSnapshot;
+
 public:
 	enum class ViewType
 	{
@@ -27,14 +29,6 @@ public:
 			ref_shader Shader;
 		};
 
-		struct DynamicItem
-		{
-			R_dsgraph::_MatrixItemS Item;
-			ShaderElement* Special;
-			float Distance;
-			bool Sorted;
-		};
-
 		R_dsgraph::mapMatrixPasses_T MatrixPasses[2];
 		R_dsgraph::mapHUD_T ScopeMask;
 		xr_vector<CPortalTraverser::StaticRoot> Roots;
@@ -42,7 +36,7 @@ public:
 		xr_vector<ISpatialShared> Casters;
 		xr_hash_map<IRender_Sector*, xr_vector<CFrustum*>> CasterFrustums;
 		xr_hash_map<const dxRender_Visual*, VisualLifetime> Visuals;
-		xr_vector<DynamicItem> DynamicItems;
+		xr_vector<const CasterSnapshot*> DynamicCasters;
 		ISpatialShared Spot;
 		CSector* Sector = nullptr;
 		CFrustum Frustum;
@@ -94,16 +88,45 @@ public:
 	static void ApplyPortals(Graph* Input);
 	static bool HasLiveVisual(const dxRender_Visual* Visual);
 	static bool IsDrawing();
-	static void CaptureDynamic(dxRender_Visual* Visual, const Fmatrix& Transform, const Fvector& Center, bool Hidden);
-	static void SetVisualRoot(dxRender_Visual* Root);
-	static bool RecordVisual(dxRender_Visual* Visual, const Fmatrix* Transform, bool Ignore);
+	static bool RecordVisual(dxRender_Visual* Visual, const Fmatrix* Transform, bool Ignore, bool Invisible);
 
 private:
+	struct VisualSnapshot
+	{
+		dxRender_Visual* Visual;
+		xr_weak_ptr<u8> Lifetime;
+		Fsphere Sphere;
+		ref_shader Shader;
+		xr_vector<const VisualSnapshot*> Children;
+		const VisualSnapshot* Lod = nullptr;
+		bool Particle = false;
+		bool HudParticle = false;
+		bool ParticleGroup = false;
+	};
+
+	struct CasterSnapshot
+	{
+		struct Draw
+		{
+			const VisualSnapshot* Visual;
+			Fmatrix Transform;
+			bool IgnoreOptimization;
+			bool Invisible;
+		};
+
+		IRender_Sector* Sector;
+		Fsphere Sphere;
+		xr_vector<Draw> Draws;
+	};
+
 	struct Batch
 	{
 		xr_vector<xr_unique_ptr<Graph>> Graphs;
 		xr_hash_map<const ISpatial*, Graph*> SpotGraphs;
+		xr_hash_map<ISpatialShared, CasterSnapshot> CasterSnapshots;
+		xr_hash_map<dxRender_Visual*, VisualSnapshot> VisualSnapshots;
 		u32 Count = 0;
+		int DynamicOptimization = 0;
 	};
 
 	struct DynamicSubmission
@@ -111,14 +134,17 @@ private:
 		dxRender_Visual* Visual;
 		xr_weak_ptr<u8> Lifetime;
 		Fmatrix Transform;
-		bool Ignore;
+		bool IgnoreOptimization;
+		bool Invisible;
 	};
 	using Submissions = xr_vector<DynamicSubmission>;
 	using CasterCache = xr_hash_map<ISpatialShared, Submissions>;
 	static thread_local Submissions* Recording;
 	static thread_local bool RecordingOnly;
-	static void SubmitCaster(CRender& Render, IRenderable* Renderable, CasterCache& Cache);
-	void CaptureViewDynamics(CRender& Render, Graph& Input, CasterCache& Cache);
+	const VisualSnapshot* SnapshotVisual(Batch& Write, dxRender_Visual& Visual);
+	const CasterSnapshot* SnapshotCaster(CRender& Render, Batch& Write, IRenderable& Renderable, const Graph& Input);
+	static void CollectVisual(Graph& Graph, const VisualSnapshot& Visual, const CasterSnapshot::Draw& Draw,
+		int DynamicOptimization, bool IgnoreOptimization);
 	CPortalTraverser Traverser;
 	Batch Batches[2];
 	CasterCache RecordedCasters;

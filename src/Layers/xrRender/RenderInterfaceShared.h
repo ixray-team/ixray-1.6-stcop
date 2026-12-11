@@ -161,11 +161,10 @@ void CRender::add_Visual(IRenderVisual* V, bool Ignore)
 {
 #if RENDER == R_R4
 	auto* Visual = static_cast<dxRender_Visual*>(V);
-	if (SubspaceCapture::RecordVisual(Visual, val_pTransform, Ignore))
+	if (SubspaceCapture::RecordVisual(Visual, val_pTransform, Ignore, val_bInvisible))
 	{
 		return;
 	}
-	SubspaceCapture::SetVisualRoot(Visual);
 #endif
 	add_leafs_Dynamic((dxRender_Visual*)V, Ignore);
 }

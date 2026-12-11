@@ -193,6 +193,11 @@ namespace R_dsgraph
 		bool PassMask[3];
 	};
 
+#if RENDER == R_R4
+	bool IsDynamicShadowVisualValuable(const Fsphere& Sphere, const Fvector& Center, const StaticGraphOptions& Options,
+		int Optimization, bool IgnoreOptimization);
+#endif
+
 	struct StaticGraphQueues
 	{
 		mapNormalPasses_T mapNormalPasses[2];

@@ -72,28 +72,8 @@ ICF float GetDistFromCamera(const Fvector& from_position)
 	return adjusted_distane;
 }
 
-ICF bool IsValuableToRender(dxRender_Visual* pVisual, bool isStatic, bool sm, const Fmatrix& transform_matrix,
-	bool ignore_optimize = false, const StaticGraphOptions* Options = nullptr)
+static bool IsValuableToRender(float sphere_volume, float adjusted_distance, bool isStatic, bool OptimizeShadows, int opt_level)
 {
-	if (ignore_optimize)
-		return true;
-
-	int opt_level = Options ? Options->OptimizationLevel : isStatic ? opt_static : opt_dynamic;
-	if (opt_level < 1)
-	{
-		return true;
-	}
-
-	float sphere_volume = pVisual->getVisData().sphere.volume();
-	Fvector pos = pVisual->vis.sphere.P;
-
-	if (!isStatic)
-	{
-		transform_matrix.transform_tiny(pos, pVisual->vis.sphere.P);
-	}
-
-	float adjusted_distance = Options ? Options->Camera.distance_to(pos) * (Options->Fov / BASE_FOV) : GetDistFromCamera(pos);
-
 	// Настройки для статических и динамических объектов
 	static Fvector4 static_sizes[12] =
 	{
@@ -146,7 +126,7 @@ ICF bool IsValuableToRender(dxRender_Visual* pVisual, bool isStatic, bool sm, co
 		return true;
 	};
 
-	if (sm && (Options ? Options->OptimizeShadows : ps_r__common_flags.test(RFLAG_OPT_SHAD_GEOM)))
+	if (OptimizeShadows)
 	{
 		if (sphere_volume < 50000.f && adjusted_distance > 160.f)
 		{
@@ -166,6 +146,36 @@ ICF bool IsValuableToRender(dxRender_Visual* pVisual, bool isStatic, bool sm, co
 
 	return CheckLevelLabmda(dynamic_sizes, dynamic_dists, std::size(dynamic_sizes), opt_level, sphere_volume, adjusted_distance);
 }
+
+ICF bool IsValuableToRender(dxRender_Visual* pVisual, bool isStatic, bool sm, const Fmatrix& transform_matrix,
+	bool ignore_optimize = false, const StaticGraphOptions* Options = nullptr)
+{
+	const int opt_level = Options ? Options->OptimizationLevel : isStatic ? opt_static : opt_dynamic;
+	if (ignore_optimize || opt_level < 1)
+	{
+		return true;
+	}
+
+	Fvector pos = pVisual->vis.sphere.P;
+	if (!isStatic)
+	{
+		transform_matrix.transform_tiny(pos, pVisual->vis.sphere.P);
+	}
+
+	const float adjusted_distance = Options ? Options->Camera.distance_to(pos) * (Options->Fov / BASE_FOV) : GetDistFromCamera(pos);
+	const bool OptimizeShadows = sm && (Options ? Options->OptimizeShadows : ps_r__common_flags.test(RFLAG_OPT_SHAD_GEOM));
+	return IsValuableToRender(pVisual->getVisData().sphere.volume(), adjusted_distance, isStatic, OptimizeShadows, opt_level);
+}
+
+#if RENDER == R_R4
+bool R_dsgraph::IsDynamicShadowVisualValuable(const Fsphere& Sphere, const Fvector& Center,
+	const StaticGraphOptions& Options, int Optimization, bool IgnoreOptimization)
+{
+	return IgnoreOptimization || Optimization < 1 ||
+		IsValuableToRender(Sphere.volume(), Options.Camera.distance_to(Center) * (Options.Fov / BASE_FOV),
+			false, Options.OptimizeShadows, Optimization);
+}
+#endif
 
 ICF R_dsgraph::_NormalItem MakeNormalItem(float ssa, dxRender_Visual* pVisual, u32 Phase)
 {
@@ -267,14 +277,6 @@ void R_dsgraph::InsertMatrixPasses(mapMatrixPasses_T (&Passes)[2], ShaderElement
 void R_dsgraph_structure::r_dsgraph_insert_dynamic(dxRender_Visual* pVisual, Fvector& Center)
 {
 	CRender& RI = RImplementation;
-
-#if RENDER == R_R4
-	if (GetSubspaceCaptureOptions())
-	{
-		SubspaceCapture::CaptureDynamic(pVisual, *RI.val_pTransform, Center, RI.val_bInvisible);
-		return;
-	}
-#endif
 
 	if (pVisual->vis.marker == RI.marker)	
 	{
