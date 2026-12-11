@@ -525,18 +525,21 @@ void InternalDevice11::ResizeBuffers(u32 Width, u32 Height)
 		RenderTexture = nullptr;
 	}
 
-	DXGI_MODE_DESC Desc = {};
-	Desc.Width = Width;
-	Desc.Height = Height;
-	Desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-	Desc.RefreshRate.Numerator = 0;
-	Desc.RefreshRate.Denominator = 0;
+	SDL_Window* Window = g_AppInfo.Window;
+	const bool BorderlessFullscreen = !psDeviceFlags.is(rsFullscreen) && (SDL_GetWindowFlags(Window) & SDL_WINDOW_FULLSCREEN) &&
+		!SDL_GetWindowFullscreenMode(Window);
+	if (!BorderlessFullscreen)
+	{
+		DXGI_MODE_DESC Desc = {};
+		Desc.Width = Width;
+		Desc.Height = Height;
+		Desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+		const HRESULT Result = HWSwapchain->ResizeTarget(&Desc);
+		R_CHK(Result);
+	}
 
-	HRESULT R = ((IDXGISwapChain*)HWSwapchain)->ResizeTarget(&Desc);
-	R_CHK(R);
-
-	R = ((IDXGISwapChain*)HWSwapchain)->ResizeBuffers(0, Width, Height, DXGI_FORMAT_UNKNOWN, SwapChainFlags);
-	R_CHK(R);
+	const HRESULT Result = HWSwapchain->ResizeBuffers(0, Width, Height, DXGI_FORMAT_UNKNOWN, SwapChainFlags);
+	R_CHK(Result);
 
 	UpdateBuffersD3D11();
 }

@@ -7,6 +7,10 @@
 
 static ERHI_API_LAYER CurrentAPILevel = ERHI_API_LAYER::D3D11;
 
+#ifdef IXR_WINDOWS
+extern bool g_BorderlessWindow;
+#endif
+
 extern ENGINE_API bool g_appLoaded;
 void DrawMainViewport()
 {
@@ -311,6 +315,24 @@ void CRenderDevice::ResizeBuffers(u32 Width, u32 Height)
 
 void CRenderDevice::ResizeWindow(u32 width, u32 height)
 {
+#ifdef IXR_WINDOWS
+	if (CurrentAPILevel == ERHI_API_LAYER::D3D11 && g_BorderlessWindow && !psDeviceFlags.is(rsFullscreen))
+	{
+		SDL_Window* Window = g_AppInfo.Window;
+		int PixelWidth = 0;
+		int PixelHeight = 0;
+		if (SDL_SetWindowFullscreenMode(Window, nullptr) && SDL_SetWindowFullscreen(Window, true) &&
+			SDL_SyncWindow(Window) && (SDL_GetWindowFlags(Window) & SDL_WINDOW_FULLSCREEN) &&
+			SDL_GetWindowSizeInPixels(Window, &PixelWidth, &PixelHeight) && PixelWidth > 0 && PixelHeight > 0)
+		{
+			ResizeBuffers(PixelWidth, PixelHeight);
+			return;
+		}
+
+		Msg("! Could not enter borderless fullscreen: %s", SDL_GetError());
+	}
+#endif
+
 	if (psDeviceFlags.is(rsFullscreen)) 
 	{
 		SDL_DisplayMode displayMode;
