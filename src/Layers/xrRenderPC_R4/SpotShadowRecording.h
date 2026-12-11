@@ -24,7 +24,8 @@ public:
 	enum class Kind
 	{
 		Spot,
-		Sun
+		Sun,
+		Rain
 	};
 
 	explicit SpotShadowRecording(Kind Type = Kind::Spot);
@@ -33,8 +34,8 @@ public:
 	static void DescribePixelShader(ID3D11PixelShader& Shader, ID3D11ShaderReflection& Reflection);
 
 	void Prepare(CRender& Renderer, const light_Package& Lights, int Mode, bool DetailsPrepared);
-	void PrepareSun(CRender& Renderer, std::span<SubspaceCapture::Graph* const> Graphs);
-	void TryExecuteSun(std::span<const R_dsgraph::RecordedDrawGroups*> Recorded);
+	void PrepareDirectional(CRender& Renderer, std::span<SubspaceCapture::Graph* const> Graphs);
+	void TryExecuteDirectional(std::span<const R_dsgraph::RecordedDrawGroups*> Recorded);
 	bool IsLayoutReady() const;
 	bool TryApplyLayout(xr_vector<light*>& Lights);
 	const PagePlayback* TryExecute(u32 PageIndex);

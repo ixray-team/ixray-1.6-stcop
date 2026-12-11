@@ -3,8 +3,8 @@
 #include "../../xrEngine/Rain.h"
 #include "../../xrEngine/IRenderable.h"
 #include "../xrRender/FBasicVisual.h"
+#include "SpotShadowRecording.h"
 
-#include "../xrRender/R_sun_support.h"
 
 const	float	tweak_rain_COP_initial_offs = 1200.f;
 const	float	tweak_rain_ortho_xform_initial_offs = 1000.f;	//. ?
@@ -21,18 +21,11 @@ static Fvector3		corners[8] = {
 	{ +1, +1, +1 },		{ +1, +1,  0},
 	{ +1, -1, +1},		{ +1, -1,  0}
 };
-static int			facetable[6][4] = {
-	{ 0, 3, 5, 7 },		{ 1, 2, 3, 0 },
-	{ 6, 7, 5, 4 },		{ 4, 2, 1, 6 },
-	{ 3, 2, 4, 5 },		{ 1, 0, 7, 6 },
-};
-
 SubspaceCapture::Graph* CRender::PrepareRainShadow()
 {
 	const float fRainFactor = g_pGamePersistent->Environment().eff_Rain->GetDensity();
 	static float fRainFov = Device.fFOV;
 
-	//bool in_outdoor = RImplementation.SectorsCount() <= 1 || (RImplementation.pOutdoorSector && PortalTraverser.i_marker == RImplementation.pOutdoorSector->r_marker);
 	float fWetnessFactor = g_pGamePersistent->Environment().wetness_factor;
 
 	if (std::max(fWetnessFactor, fRainFactor) < EPS_L)
@@ -74,54 +67,13 @@ SubspaceCapture::Graph* CRender::PrepareRainShadow()
 		fBoundingSphereRadius = b_2 / (2.0f * H);
 	}
 
-	// Compute volume(s) - something like a frustum for infinite directional light
-	// Also compute virtual light position and sector it is inside
-	CFrustum					cull_frustum;
-	xr_vector<Fplane>			cull_planes;
 	Fmatrix Transform;
 	Fvector Origin;
-
 	{
-		// Lets begin from base frustum
-		Fmatrix		fullxform_inv = ex_full_inverse;
-#ifdef	_DEBUG
-		typedef		DumbConvexVolume<true>	t_volume;
-#else
-		typedef		DumbConvexVolume<false>	t_volume;
-#endif
-		t_volume					hull;
-		{
-			hull.points.reserve(9);
-			for(int p = 0; p < 8; p++) {
-				Fvector3				xf = wform(fullxform_inv, corners[p]);
-				hull.points.push_back(xf);
-			}
-			for(int plane = 0; plane < 6; plane++) {
-				hull.polys.push_back(t_volume::_poly());
-				for(int pt = 0; pt < 4; pt++)
-					hull.polys.back().points.push_back(facetable[plane][pt]);
-			}
-		}
-		//hull.compute_caster_model	(cull_planes,fuckingsun->direction);
-		hull.compute_caster_model(cull_planes, RainLight.direction);
-
-#ifdef	_DEBUG
-		for(u32 it = 0; it < cull_planes.size(); it++)
-			RImplementation.Target->dbg_addplane(cull_planes[it], 0xffffffff);
-#endif
-
 		// COP - 100 km away
 		Origin.mad(Device.vCameraPosition, RainLight.direction, -tweak_rain_COP_initial_offs);
 		Origin.x += fBoundingSphereRadius * Device.vCameraDirection.x;
 		Origin.z += fBoundingSphereRadius * Device.vCameraDirection.z;
-
-		// Create frustum for query
-		cull_frustum._clear();
-
-		for(u32 p = 0; p < cull_planes.size(); p++)
-		{
-			cull_frustum._add(cull_planes[p]);
-		}
 
 		// Create approximate ortho-xform
 		// view: auto find 'up' and 'right' vectors
@@ -143,7 +95,7 @@ SubspaceCapture::Graph* CRender::PrepareRainShadow()
 		Fbox frustum_bb; frustum_bb.invalidate();
 		for(int it = 0; it < 8; it++) 
 		{
-			Fvector	xf = wform(mdir_View, hull.points[it]);
+			Fvector xf = wform(mdir_View, wform(ex_full_inverse, corners[it]));
 			frustum_bb.modify(xf);
 		}
 
@@ -201,11 +153,21 @@ SubspaceCapture::Graph* CRender::PrepareRainShadow()
 		Pending->TileSize = Lights.rain_light->X.D.maxX;
 		SealSubspace(Pending);
 	}
-	return Subspaces.GetView(SubspaceCapture::ViewType::Rain);
+	auto* Graph = Subspaces.GetView(SubspaceCapture::ViewType::Rain);
+	if (Graph && g_RainShadowRecording)
+	{
+		if (!RainShadowRecorder)
+		{
+			RainShadowRecorder = xr_make_unique<SpotShadowRecording>(SpotShadowRecording::Kind::Rain);
+		}
+		RainShadowRecorder->PrepareDirectional(*this, std::span(&Graph, 1));
+	}
+	return Graph;
 }
 
 void CRender::render_rain(SubspaceCapture::Graph& Graph)
 {
+	PROF_EVENT("Render.Rain");
 	GPU_EVENT(render_rain);
 	light& RainLight = *Lights.rain_light;
 	RainLight.X.D.maxX = RainLight.X.D.maxY = Graph.TileSize;
@@ -229,11 +191,17 @@ void CRender::render_rain(SubspaceCapture::Graph& Graph)
 
 	if (bNormal || bSpecial) 
 	{
-		Target->phase_smap_direct(&RainLight, SE_SUN_RAIN_SMAP);
+		PROF_EVENT("Render.RainShadow.Draw");
+		const R_dsgraph::RecordedDrawGroups* Recorded = nullptr;
+		if (g_RainShadowRecording && RainShadowRecorder)
+		{
+			RainShadowRecorder->TryExecuteDirectional(std::span(&Recorded, 1));
+		}
+		Target->phase_smap_direct(&RainLight, SE_SUN_RAIN_SMAP, !Recorded);
 		RCache.set_xform_world(Fidentity);
 		RCache.set_xform_view(Fidentity);
 		RCache.set_xform_project(RainLight.X.D.combine);
-		r_dsgraph_render_graph(0);
+		r_dsgraph_render_graph(0, true, Recorded);
 	}
 
 	// End SMAP-render
@@ -245,6 +213,7 @@ void CRender::render_rain(SubspaceCapture::Graph& Graph)
 	RCache.set_xform_project(Device.mProject);
 
 	// Accumulate
+	PROF_EVENT("Render.Rain.Accumulate");
 	Target->phase_rain();
 	Target->draw_rain(RainLight);
 }

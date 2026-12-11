@@ -1,9 +1,12 @@
 #include "stdafx.h"
 
-void CRenderTarget::phase_smap_direct(light* L, u32 sub_phase)
+void CRenderTarget::phase_smap_direct(light* L, u32 sub_phase, bool ClearDepth)
 {
 	u_setrt(nullptr, nullptr, nullptr, rt_smap_depth->pZRT);
-	GRHI->ClearDepthStencil(rt_smap_depth->pZRT, ERHI_CLEAR_TARGET::DEPTH, 1.0f, 0L);
+	if (ClearDepth)
+	{
+		GRHI->ClearDepthStencil(rt_smap_depth->pZRT, ERHI_CLEAR_TARGET::DEPTH, 1.0f, 0L);
+	}
 	
 	//	Prepare viewport for shadow map rendering
 	if(sub_phase != SE_SUN_RAIN_SMAP)

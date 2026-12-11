@@ -268,7 +268,7 @@ SubspaceCapture::Graph* SubspaceCapture::QueueView(ViewType Type, u32 Index, IRe
 	Input.DrawStatic = psDeviceFlags.test(rsDrawStatic);
 	Input.BuildSpotDraws = Type == ViewType::Spot && g_SpotShadowRecordingMode != 0;
 	Input.BuildStaticShadowDraws = Input.BuildSpotDraws || (Type == ViewType::Sun && g_SunShadowRecording &&
-		!ps_r2_ls_flags_ext.test(RFLAG_SUN_HOM));
+		!ps_r2_ls_flags_ext.test(RFLAG_SUN_HOM)) || (Type == ViewType::Rain && g_RainShadowRecording);
 	if (Input.BuildStaticShadowDraws)
 	{
 		Input.SpotLodStart = r_ssaGLOD_start;
@@ -1241,6 +1241,7 @@ void CRender::ResetSceneCapture()
 	DiscardCameraStaticDraws();
 	SpotShadowRecorder.reset();
 	SunShadowRecorder.reset();
+	RainShadowRecorder.reset();
 	StaticCapture.reset();
 	Subspaces.Reset();
 }

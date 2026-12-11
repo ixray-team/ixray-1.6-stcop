@@ -128,6 +128,7 @@ private:
 	xr_unique_ptr<StaticSceneCapture> StaticCapture;
 	xr_unique_ptr<SpotShadowRecording> SpotShadowRecorder;
 	xr_unique_ptr<SpotShadowRecording> SunShadowRecorder;
+	xr_unique_ptr<SpotShadowRecording> RainShadowRecorder;
 	u32 PreparedNormalShadowFrame = u32(-1);
 	xr_vector<std::optional<SpotLightRecording::PagePlan>> NormalSpotPlans;
 	std::optional<SpotLightRecording::PagePlan> NormalTailPlan;
