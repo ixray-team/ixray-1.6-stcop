@@ -243,7 +243,6 @@ extern int g_SpotShadowRecordingMode;
 extern int g_SpotShadowDetailsWorker;
 extern int g_SpotLightRecording;
 extern int g_CameraStaticDrawPrepare;
-extern int g_CameraStaticRecording;
 extern int g_AsyncLightOcclusion;
 extern int g_PrepareWorldBones;
 extern int g_DrawStaticBeforeWorldBones;

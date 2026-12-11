@@ -711,7 +711,6 @@ int g_SpotShadowRecordingMode = 2;
 int g_SpotShadowDetailsWorker = 1;
 int g_SpotLightRecording = 1;
 int g_CameraStaticDrawPrepare = 1;
-int g_CameraStaticRecording = 0;
 int g_AsyncLightOcclusion = 1;
 int g_PrepareWorldBones = 2;
 int g_DrawStaticBeforeWorldBones = 1;
@@ -761,7 +760,6 @@ void		xrRender_initconsole	()
 	CMD4(CCC_Integer, "r4_spot_shadow_details_worker", &g_SpotShadowDetailsWorker, 0, 1);
 	CMD4(CCC_Integer, "r4_spot_light_recording", &g_SpotLightRecording, 0, 1);
 	CMD4(CCC_Integer, "r4_static_draw_prepare", &g_CameraStaticDrawPrepare, 0, 1);
-	CMD4(CCC_Integer, "r4_gbuffer_static_recording", &g_CameraStaticRecording, 0, 1);
 	CMD4(CCC_Integer, "r4_light_occq_async", &g_AsyncLightOcclusion, 0, 1);
 	CMD4(CCC_Integer, "r4_world_bones_prepare", &g_PrepareWorldBones, 0, 2);
 	CMD4(CCC_Integer, "r4_static_before_bones_wait", &g_DrawStaticBeforeWorldBones, 0, 1);

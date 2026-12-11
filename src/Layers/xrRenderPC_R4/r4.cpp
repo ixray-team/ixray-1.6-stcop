@@ -883,7 +883,7 @@ static HRESULT create_shader(
 			//	Let constant table parse it's data
 			sps_result->constants.parse(pReflection, RC_dest_pixel);
 			SpotShadowRecording::DescribePixelShader(*sps_result->ps, *pReflection);
-			if (const xr_string_view Name(file_name); Name.contains("accum_base") || Name.contains("dumb") || Name.contains("shadow_base") || Name.contains("deffer_"))
+			if (const xr_string_view Name(file_name); Name.contains("accum_base") || Name.contains("dumb") || Name.contains("shadow_base"))
 			{
 				SpotLightRecording::DescribeShader(*sps_result->ps, *pReflection);
 			}
@@ -930,7 +930,7 @@ static HRESULT create_shader(
 			{
 				DescribeSpotShadowTreeShader(*pReflection, *svs_result);
 			}
-			if (const xr_string_view Name(file_name); Name.contains("accum_mask") || Name.contains("accum_volume") || Name.contains("deffer_"))
+			if (const xr_string_view Name(file_name); Name.contains("accum_mask") || Name.contains("accum_volume") || Name.contains("deffer_detail"))
 			{
 				SpotLightRecording::DescribeShader(*svs_result->vs, *pReflection);
 			}

@@ -199,8 +199,8 @@ public:
 	static void CaptureStaticRoot(dxRender_Visual* Visual, const CFrustum& Frustum, R_dsgraph::StaticGraphCapture& Capture);
 	bool CanAdoptStaticGraph();
 	void AdoptStaticGraph(R_dsgraph::StaticGraphCapture& Capture);
-	void DrawCameraOpaque(bool UseRecording = false);
-	void DrawCameraOpaqueStatic(bool UseRecording = false);
+	void DrawCameraOpaque();
+	void DrawCameraOpaqueStatic();
 	void SetCameraStaticDraws(const R_dsgraph::CameraStaticDraws& Draws) { CameraDraws = &Draws; }
 	void DiscardCameraStaticDraws() { CameraDraws = nullptr; }
 
