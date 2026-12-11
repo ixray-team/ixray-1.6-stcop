@@ -716,6 +716,80 @@ static HRESULT create_shader(
 	return _hr;
 }
 
+static void DescribeSpotShadowVertexShader(ID3DShaderReflection& Reflection, SVS& VertexShader)
+{
+	D3D11_SHADER_DESC Shader{};
+	if (FAILED(Reflection.GetDesc(&Shader)) || Shader.BoundResources != Shader.ConstantBuffers ||
+		Shader.ConstantBuffers == 0 || Shader.ConstantBuffers > 2)
+	{
+		return;
+	}
+
+	u16 MatrixOffset = u16(-1);
+	u32 MatrixBufferSize = 0;
+	for (u32 Index = 0; Index < Shader.ConstantBuffers; ++Index)
+	{
+		D3D11_SHADER_INPUT_BIND_DESC Binding{};
+		auto* Buffer = Reflection.GetConstantBufferByIndex(Index);
+		D3D11_SHADER_BUFFER_DESC BufferDesc{};
+		if (!Buffer || FAILED(Buffer->GetDesc(&BufferDesc)) || BufferDesc.Size > D3D11_REQ_CONSTANT_BUFFER_ELEMENT_COUNT * 16 ||
+			FAILED(Reflection.GetResourceBindingDescByName(BufferDesc.Name, &Binding)) ||
+			Binding.Type != D3D_SIT_CBUFFER || Binding.BindPoint != Index || Binding.BindCount != 1)
+		{
+			return;
+		}
+
+		bool Found = false;
+		for (u32 VariableIndex = 0; VariableIndex < BufferDesc.Variables; ++VariableIndex)
+		{
+			auto* Variable = Buffer->GetVariableByIndex(VariableIndex);
+			D3D11_SHADER_VARIABLE_DESC VariableDesc{};
+			if (!Variable || FAILED(Variable->GetDesc(&VariableDesc)))
+			{
+				return;
+			}
+			if (!(VariableDesc.uFlags & D3D_SVF_USED))
+			{
+				continue;
+			}
+
+			D3D11_SHADER_TYPE_DESC Type{};
+			if (Found || FAILED(Variable->GetType()->GetDesc(&Type)) || Type.Type != D3D_SVT_FLOAT ||
+				VariableDesc.StartOffset + VariableDesc.Size > BufferDesc.Size)
+			{
+				return;
+			}
+			Found = true;
+
+			if (Index == 0 && xr_strcmp(VariableDesc.Name, "m_WVP") == 0 &&
+				Type.Class == D3D_SVC_MATRIX_ROWS && Type.Rows == 4 && Type.Columns == 4 && Type.Elements == 0 &&
+				VariableDesc.Size == sizeof(Fmatrix))
+			{
+				MatrixOffset = u16(VariableDesc.StartOffset);
+				MatrixBufferSize = BufferDesc.Size;
+			}
+			else if (Index == 1 && xr_strcmp(VariableDesc.Name, "sbones_array") == 0 &&
+				Type.Class == D3D_SVC_VECTOR && Type.Columns == 4 && Type.Elements >= 3 && Type.Elements % 3 == 0 &&
+				VariableDesc.Size == Type.Elements * sizeof(Fvector4))
+			{
+				VertexShader.SpotShadowBoneOffset = u16(VariableDesc.StartOffset);
+				VertexShader.SpotShadowBoneCapacity = u16(Type.Elements / 3);
+				VertexShader.SpotShadowBoneBufferSize = BufferDesc.Size;
+			}
+			else
+			{
+				return;
+			}
+		}
+		if (!Found)
+		{
+			return;
+		}
+	}
+	VertexShader.SpotShadowMatrixOffset = MatrixOffset;
+	VertexShader.SpotShadowBufferSize = MatrixBufferSize;
+}
+
 static HRESULT create_shader(
 		const char* const pTarget,
 		DWORD const* buffer,
@@ -743,6 +817,7 @@ static HRESULT create_shader(
 		if(SUCCEEDED(_result) && pReflection) {
 			//	Let constant table parse it's data
 			sps_result->constants.parse(pReflection, RC_dest_pixel);
+			SpotShadowRecording::DescribePixelShader(*sps_result->ps, *pReflection);
 
 			_RELEASE(pReflection);
 		}
@@ -781,6 +856,7 @@ static HRESULT create_shader(
 
 			//	Let constant table parse it's data
 			svs_result->constants.parse(pReflection, RC_dest_vertex);
+			DescribeSpotShadowVertexShader(*pReflection, *svs_result);
 
 			_RELEASE(pReflection);
 		}

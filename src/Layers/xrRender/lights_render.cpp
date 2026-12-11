@@ -83,6 +83,9 @@ void	CRender::render_lights	(light_Package& LP)
 	}
 
 	// 2. refactor - infact we could go from the backside and sort in ascending order
+#if RENDER == R_R4
+	if (&LP != &LP_normal || !SpotShadowRecorder || !SpotShadowRecorder->TryApplyLayout(LP.v_shadowed))
+#endif
 	{
 		PROF_EVENT("PHASE_SORT");
 		xr_vector<light*>&		source		= LP.v_shadowed;
@@ -140,10 +143,22 @@ void	CRender::render_lights	(light_Package& LP)
 			stats.s_used++;
 
 			// generate spot shadowmap
-			Target->phase_smap_spot_clear();
+#if RENDER == R_R4 && defined(IXRAY_PROFILER)
+			OPTICK_PUSH("Render.SpotShadow.AtlasPage");
+			const u32 CallsBefore = RCache.stat.calls;
+			OPTICK_TAG("LP_normal", int(&LP == &LP_normal));
+#endif
 			xr_vector<light*>& source = LP.v_shadowed;
 			light* L = source.back();
 			u16 sid = L->vis.smap_ID;
+#if RENDER == R_R4
+			const auto* Playback = &LP == &LP_normal && SpotShadowRecorder ?
+				SpotShadowRecorder->TryExecute(sid) : nullptr;
+			if (!Playback)
+#endif
+			{
+				Target->phase_smap_spot_clear();
+			}
 
 			while (!source.empty())
 			{
@@ -221,7 +236,24 @@ void	CRender::render_lights	(light_Package& LP)
 					RCache.set_xform_world(Fidentity);
 					RCache.set_xform_view(ShadowView);
 					RCache.set_xform_project(ShadowProjection);
+#if RENDER == R_R4
+					const R_dsgraph::RecordedDrawGroups* Recorded = nullptr;
+					if (Playback)
+					{
+						const auto Entry = Playback->find(L);
+						if (Entry != Playback->end())
+						{
+							Recorded = &Entry->second;
+						}
+					}
+					if (!Recorded || !Recorded->StaticComplete || !Recorded->MatrixComplete)
+					{
+						PROF_EVENT("Render.SpotShadow.ImmediateOpaque");
+						r_dsgraph_render_graph(0, true, Recorded);
+					}
+#else
 					r_dsgraph_render_graph(0);
+#endif
 
 					if (ps_r2_ls_flags.test(R2FLAG_LIGHTS_DETAILS) &&
 						psDeviceFlags.is(rsDetails) &&
@@ -257,6 +289,11 @@ void	CRender::render_lights	(light_Package& LP)
 					L->svis.end();
 				r_pmask(true, false);
 			}
+#if RENDER == R_R4 && defined(IXRAY_PROFILER)
+			OPTICK_TAG("Atlas page", u32(sid));
+			OPTICK_TAG("Draws", RCache.stat.calls - CallsBefore);
+			OPTICK_POP();
+#endif
 			{
 				PROF_EVENT("UNSHADOWED_LIGHTS");
 				Target->phase_accumulator();

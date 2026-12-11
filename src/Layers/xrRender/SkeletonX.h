@@ -244,6 +244,12 @@ public:
 		return false;
 	}
 
+#if RENDER == R_R4
+	u16 GetHardwareShadowBoneCount() const
+	{
+		return RenderMode >= RM_SKINNING_1B && RenderMode <= RM_SKINNING_4B ? u16(RMS_bonecount) : 0;
+	}
+#endif
 	bool has_visible_bones();
 	CSkeletonX(bool val) : progressive_mesh(val) {}
 

@@ -32,6 +32,11 @@ struct ECORE_API SVS : public xr_resource_uniq
 	R_constant_table					constants;
 #ifdef USE_DX11
 	ref_input_sign						signature;
+	u16 SpotShadowMatrixOffset = u16(-1);
+	u32 SpotShadowBufferSize = 0;
+	u16 SpotShadowBoneOffset = 0;
+	u16 SpotShadowBoneCapacity = 0;
+	u32 SpotShadowBoneBufferSize = 0;
 #endif //USE_DX11
 	SVS				();
 	~SVS			();
@@ -99,6 +104,7 @@ struct ECORE_API SDeclaration : public xr_resource_flagged
 	//	Maps input signature to input layout
 	xr_map<ID3DBlob*, ID3DInputLayout*> vs_to_layout;
 	xr_vector<RHIInputElementDesc> dx10_dcl_code;
+	HRESULT GetOrCreateInputLayout(ID3DBlob* Signature, ID3DInputLayout*& Layout);
 #else //USE_DX11	//	Don't need it: use ID3DInputLayout instead
 					//	which is per ( declaration, VS input layout) pair
 	IDirect3DVertexDeclaration9*		dcl;

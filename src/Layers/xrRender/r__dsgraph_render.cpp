@@ -51,7 +51,8 @@ static void RenderTreeBatches(const mapNormalItems& Items, u32 Slot)
 }
 #endif
 
-void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear)
+void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear,
+	const RecordedDrawGroups* Recorded)
 {
 	PROF_EVENT("r_dsgraph_render_graph");
 	//GPU_EVENT(r_dsgraph_render_graph);
@@ -60,11 +61,18 @@ void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear)
 	// Subspace queues stay valid across frames while a replacement is in flight.
 	_clear = _clear && !SubspaceCapture::IsDrawing();
 #endif
-	DrawStaticPasses(mapNormalPasses[_priority], _clear);
-	DrawMatrixPasses(_priority, _clear);
+	if (!Recorded || !Recorded->StaticComplete)
+	{
+		DrawStaticPasses(mapNormalPasses[_priority], _clear, Recorded ? &Recorded->Static : nullptr);
+	}
+	if (!Recorded || !Recorded->MatrixComplete)
+	{
+		DrawMatrixPasses(_priority, _clear, Recorded ? &Recorded->Matrix : nullptr);
+	}
 }
 
-void R_dsgraph_structure::DrawStaticPasses(mapNormalPasses_T& Passes, bool Clear)
+void R_dsgraph_structure::DrawStaticPasses(mapNormalPasses_T& Passes, bool Clear,
+	const xr_hash_set<const mapNormalItems*>* Recorded)
 {
 	// **************************************************** NORMAL
 	// Perform sorting based on ScreenSpaceArea
@@ -117,6 +125,10 @@ void R_dsgraph_structure::DrawStaticPasses(mapNormalPasses_T& Passes, bool Clear
 									mapNormalTextures&		tex			= Nstate.val;
 									for (mapNormalTextures::TNode& Ntex : tex)
 									{
+										if (Recorded && Recorded->contains(&Ntex.val))
+										{
+											continue;
+										}
 										RCache.set_Textures					(Ntex.key);
 										RImplementation.apply_lmaterial		();
 	
@@ -171,7 +183,7 @@ void R_dsgraph_structure::DrawStaticPasses(mapNormalPasses_T& Passes, bool Clear
 	}
 }
 
-void R_dsgraph_structure::DrawMatrixPasses(u32 Priority, bool Clear)
+void R_dsgraph_structure::DrawMatrixPasses(u32 Priority, bool Clear, const xr_hash_set<const mapMatrixItems*>* Recorded)
 {
 	{
 		// **************************************************** MATRIX
@@ -219,6 +231,10 @@ void R_dsgraph_structure::DrawMatrixPasses(u32 Priority, bool Clear)
 								mapMatrixTextures&		tex			= Nstate.val;
 								for (mapMatrixTextures::TNode& Ntex : tex)
 								{
+									if (Recorded && Recorded->contains(&Ntex.val))
+									{
+										continue;
+									}
 									RCache.set_Textures					(Ntex.key);
 	
 									mapMatrixItems& items = Ntex.val;

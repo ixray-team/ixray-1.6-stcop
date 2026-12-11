@@ -424,6 +424,11 @@ IRHIBuffer* CRHI::CreateBuffer(const RHIBufferDesc& desc, const RHIBufferSubreso
 	return DevicePtr->CreateBuffer(desc, pSubresource);
 }
 
+void* CRHI::GetNativeD3D11Buffer(IRHIBuffer* Buffer) const
+{
+	return Buffer && APILevel == ERHI_API_LAYER::D3D11 ? static_cast<CD3D11Buffer*>(Buffer)->GetD3DObject() : nullptr;
+}
+
 IRHIShaderDeclaration* CRHI::CreateDecl(const RHIInputElementDesc* Desc, size_t DeclSize)
 {
 	IRHIShaderDeclaration* Decl = nullptr;

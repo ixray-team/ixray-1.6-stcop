@@ -22,6 +22,9 @@ public:
 	virtual void 		Load		(const char* N, IReader *data,u32 dwFlags);
 	virtual void 		Copy		(dxRender_Visual *pFrom);
 	virtual void 		Release		();
+#if RENDER == R_R4
+	bool GetFastShadowDraw(float Lod, SGeometry*& Geometry, u32& BaseVertex, u32& VertexCount, u32& FirstIndex, u32& PrimitiveCount) const;
+#endif
 private:
 	FProgressive				(const FProgressive& other);
 	void	operator=			( const FProgressive& other);

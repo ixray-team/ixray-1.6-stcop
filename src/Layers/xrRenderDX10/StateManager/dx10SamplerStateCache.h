@@ -18,6 +18,11 @@ public:
 	dx10SamplerStateCache();
 	~dx10SamplerStateCache();
 
+	ID3DSamplerState* GetNativeSampler(SHandle Handle) const
+	{
+		return Handle < m_StateArray.size() ? m_StateArray[Handle].m_pState : nullptr;
+	}
+
 	void	ClearStateArray();
 
 	SHandle	GetState(RHISampleDesc& desc );

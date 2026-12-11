@@ -564,6 +564,18 @@ void CRender::Render()
 	r_pmask										(true,false);	// disable priority "1"
 	Device.Statistic->RenderCALC.End			();
 	QueueLightShadows(Lights.package);
+	if (g_SpotShadowRecordingMode)
+	{
+		if (!SpotShadowRecorder)
+		{
+			SpotShadowRecorder = xr_make_unique<SpotShadowRecording>();
+		}
+		SpotShadowRecorder->Prepare(*this, Lights.package, g_SpotShadowRecordingMode);
+	}
+	else if (SpotShadowRecorder)
+	{
+		SpotShadowRecorder.reset();
+	}
 
 	bool	split_the_scene_to_minimize_wait		= false;
 	if (ps_r2_ls_flags.test(R2FLAG_EXP_SPLIT_SCENE))	split_the_scene_to_minimize_wait=true;
@@ -775,6 +787,10 @@ void CRender::Render()
 	// Lighting, non dependant on OCCQ
 	{
 		GPU_EVENT(DEFER_LIGHT_NO_OCCQ);
+		PROF_EVENT("Render.Lights.Normal");
+#if defined(IXRAY_PROFILER)
+		OPTICK_TAG("Spot shadow recording mode", g_SpotShadowRecordingMode);
+#endif
 		Target->phase_accumulator();
 		render_lights(LP_normal);
 	}

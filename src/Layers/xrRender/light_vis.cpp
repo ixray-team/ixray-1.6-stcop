@@ -7,19 +7,8 @@ constexpr u32 delay_large_min = 10;
 constexpr u32 delay_large_max = 20;
 constexpr u32 cullfragments = 4;
 
-void light::vis_prepare()
+bool light::SkipVisibilityQuery(float Distance) const
 {
-	//	. test is sheduled for future	= keep old result
-	//	. test time comes :)
-	//		. camera inside light volume	= visible,	shedule for 'small' interval
-	//		. perform testing				= ???,		pending
-
-	u32 frame = Device.dwFrame;
-	if (frame < vis.frame2test)
-	{
-		return;
-	}
-
 	float safe_area = Device.fViewportNear;
 	{
 		float a0 = deg2rad(Device.fFOV * Device.fASPECT / 2.f);
@@ -40,14 +29,39 @@ void light::vis_prepare()
 		skiptest = true;
 	}
 
-	vis.distance = Device.vCameraPosition.distance_to(SpatialComponent->sphere.P);
+	return skiptest || Distance <= (SpatialComponent->sphere.R * 1.01f + safe_area + (SpatialComponent->sphere.R * 0.1f));
+}
 
-	if (skiptest || vis.distance <= (SpatialComponent->sphere.R * 1.01f + safe_area + (SpatialComponent->sphere.R * 0.1f)))
+#if RENDER == R_R4
+bool light::IsVisibleWithoutQuery() const
+{
+	if (!flags.bOccq || flags.bHudMode)
+	{
+		return true;
+	}
+	if (Device.dwFrame < vis.frame2test)
+	{
+		return !vis.pending && vis.visible;
+	}
+	return SkipVisibilityQuery(Device.vCameraPosition.distance_to(SpatialComponent->sphere.P));
+}
+#endif
+
+void light::vis_prepare()
+{
+	const u32 Frame = Device.dwFrame;
+	if (Frame < vis.frame2test)
+	{
+		return;
+	}
+
+	vis.distance = Device.vCameraPosition.distance_to(SpatialComponent->sphere.P);
+	if (SkipVisibilityQuery(vis.distance))
 	{
 		// small error
 		vis.visible = true;
 		vis.pending = false;
-		vis.frame2test = frame + ::Random.randI(delay_small_min, delay_small_max);
+		vis.frame2test = Frame + ::Random.randI(delay_small_min, delay_small_max);
 		return;
 	}
 

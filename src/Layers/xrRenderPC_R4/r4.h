@@ -15,6 +15,7 @@
 
 #include "SMAP_Allocator.h"
 #include "StaticSceneCapture.h"
+#include "SpotShadowRecording.h"
 #include "../xrRender/Light_DB.h"
 #include "../xrRender/LightTrack.h"
 #include "../xrRender/r_sun_cascades.h"
@@ -125,6 +126,7 @@ public:
 
 private:
 	xr_unique_ptr<StaticSceneCapture> StaticCapture;
+	xr_unique_ptr<SpotShadowRecording> SpotShadowRecorder;
 	xrCriticalSection GamePreparationLock;
 	u32 GamePreparationFrame = u32(-1);
 	bool AdoptStaticScene(bool Deferred, bool ZFill, bool SingleSector);
