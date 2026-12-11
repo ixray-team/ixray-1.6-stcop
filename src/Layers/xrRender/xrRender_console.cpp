@@ -706,6 +706,8 @@ extern Fvector3 ps_ssfx_volumetric;
 //-----------------------------------------------------------------------
 #if RENDER == R_R4
 int g_SunShadowCacheMode = 1;
+int g_InputLayoutMarkers = 0;
+int g_InputLayoutMarkerId = -1;
 int g_SpotShadowRecordingMode = 2;
 int g_SpotLightRecording = 1;
 int g_CameraStaticDrawPrepare = 0;
@@ -750,6 +752,8 @@ void		xrRender_initconsole	()
 #endif
 	CMD4(CCC_Integer, "r4_sun_shadow_cache", &g_SunShadowCacheMode, 0, 2);
 	CMD1(SunShadowCacheStats, "r4_sun_shadow_cache_stats");
+	CMD4(CCC_Integer, "r4_input_layout_markers", &g_InputLayoutMarkers, 0, 1);
+	CMD4(CCC_Integer, "r4_input_layout_marker_id", &g_InputLayoutMarkerId, -1, u16(-1));
 	CMD4(CCC_Integer, "r4_spot_shadow_recording", &g_SpotShadowRecordingMode, 0, 2);
 	CMD4(CCC_Integer, "r4_spot_light_recording", &g_SpotLightRecording, 0, 1);
 	CMD4(CCC_Integer, "r4_static_draw_prepare", &g_CameraStaticDrawPrepare, 0, 1);
