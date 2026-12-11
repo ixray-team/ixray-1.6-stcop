@@ -818,6 +818,10 @@ static HRESULT create_shader(
 			//	Let constant table parse it's data
 			sps_result->constants.parse(pReflection, RC_dest_pixel);
 			SpotShadowRecording::DescribePixelShader(*sps_result->ps, *pReflection);
+			if (const xr_string_view Name(file_name); Name.contains("accum_base") || Name.contains("dumb"))
+			{
+				SpotLightRecording::DescribeShader(*sps_result->ps, *pReflection);
+			}
 
 			_RELEASE(pReflection);
 		}
@@ -857,6 +861,10 @@ static HRESULT create_shader(
 			//	Let constant table parse it's data
 			svs_result->constants.parse(pReflection, RC_dest_vertex);
 			DescribeSpotShadowVertexShader(*pReflection, *svs_result);
+			if (const xr_string_view Name(file_name); Name.contains("accum_mask") || Name.contains("accum_volume"))
+			{
+				SpotLightRecording::DescribeShader(*svs_result->vs, *pReflection);
+			}
 
 			_RELEASE(pReflection);
 		}

@@ -27,6 +27,13 @@ public:
 	};
 
 	DepthOnlyState GetDepthOnlyStates(ID3DRasterizerState*& Rasterizer, ID3DDepthStencilState*& Depth, ID3DBlendState*& Blend) const;
+	bool GetNativePassStates(ID3DRasterizerState*& Rasterizer, ID3DDepthStencilState*& Depth, ID3DBlendState*& Blend) const
+	{
+		Rasterizer = m_pRasterizerState;
+		Depth = m_pDepthStencilState;
+		Blend = m_pBlendState;
+		return Rasterizer && Depth && Blend;
+	}
 	ID3DSamplerState* GetPixelSampler(u32 Slot) const;
 	void	Release();
 

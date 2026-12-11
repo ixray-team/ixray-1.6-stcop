@@ -3,6 +3,10 @@
 #include "FBasicVisual.h"
 #include "SkeletonCustom.h"
 #include <algorithm>
+#if RENDER == R_R4
+#include <optional>
+#include <span>
+#endif
 
 bool light::HasDecorativeCasters() const
 {
@@ -10,6 +14,24 @@ bool light::HasDecorativeCasters() const
 }
 
 #if RENDER == R_R4
+static std::optional<u32> CountUnshadowedLight(const xr_vector<light*>& Lights)
+{
+	if (Lights.empty())
+	{
+		return 0u;
+	}
+	const auto& Light = *Lights.back();
+	if (!Light.flags.bOccq || Light.flags.bHudMode)
+	{
+		return 1u;
+	}
+	if (Light.vis.pending)
+	{
+		return std::nullopt;
+	}
+	return u32(Light.vis.visible);
+}
+
 const SubspaceCapture::Graph* CRender::GetSpotShadowGraph(const light& Light)
 {
 	return Light.flags.bHudMode ? nullptr : Subspaces.GetSpot(Light.SpatialComponent.get());
@@ -152,6 +174,19 @@ void	CRender::render_lights	(light_Package& LP)
 			light* L = source.back();
 			u16 sid = L->vis.smap_ID;
 #if RENDER == R_R4
+			std::optional<u32> RecordedSpotOffset;
+			if (&LP == &LP_normal && g_SpotLightRecording)
+			{
+				const auto PointCount = CountUnshadowedLight(LP.v_point);
+				const auto SpotCount = CountUnshadowedLight(LP.v_spot);
+				if (PointCount && SpotCount)
+				{
+					const auto PageEnd = std::find_if(source.rbegin(), source.rend(), [sid](const light* Light) { return Light->vis.smap_ID != sid; });
+					const auto Page = std::span(source).last(PageEnd - source.rbegin());
+					const u32 FirstMarker = Target->dwLightMarkerID + 2 * (*PointCount + *SpotCount);
+					RecordedSpotOffset = Target->PrepareSpotLightPage(*this, Page, FirstMarker);
+				}
+			}
 			const auto* Playback = &LP == &LP_normal && SpotShadowRecorder ?
 				SpotShadowRecorder->TryExecute(sid) : nullptr;
 			if (!Playback)
@@ -373,6 +408,16 @@ void	CRender::render_lights	(light_Package& LP)
 				PROF_EVENT("ACCUM_SPOT");
 				for (u32 it = 0; it < L_spot_s.size(); it++)
 				{
+#if RENDER == R_R4
+					if (RecordedSpotOffset == it)
+					{
+						if (const u32 Executed = Target->TryExecuteSpotLightPage(*this, std::span(L_spot_s).subspan(it)))
+						{
+							it += Executed - 1;
+							continue;
+						}
+					}
+#endif
 					Target->accum_spot(L_spot_s[it]);
 					if (ps_r2_ls_flags.is(R2FLAG_VOLUMETRIC_LIGHTS))
 					{

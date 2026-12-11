@@ -3,6 +3,7 @@
 #include "../xrRender/ColorMapManager.h"
 #include "../xrRender/ScreenPostProcessTypes.h"
 #include "../xrRender/actor_state_fx_shaders.h"
+#include "SpotLightRecording.h"
 
 class light;
 struct SPPInfo;
@@ -16,6 +17,9 @@ struct SPPInfo;
 
 class CRenderTarget		: public IRender_Target
 {
+	friend class SpotLightRecording;
+	xr_unique_ptr<SpotLightRecording> SpotLightRecorder;
+
 private:
 	u32							dwWidth;
 	u32							dwHeight;
@@ -31,6 +35,9 @@ private:
 	static RHIViewport GetSpotShadowSamplingViewport(const light& Light);
 	static Fmatrix GetSpotShadowTexelAdjust(const light& Light);
 public:
+	std::optional<u32> PrepareSpotLightPage(CRender& Renderer, std::span<light* const> Page, u32 FirstMarker);
+	u32 TryExecuteSpotLightPage(CRender& Renderer, std::span<light* const> Lights);
+
 	enum	eStencilOptimizeMode
 	{
 		SO_Light = 0,	//	Default
