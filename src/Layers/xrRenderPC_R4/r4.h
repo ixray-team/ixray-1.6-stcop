@@ -285,16 +285,21 @@ public:
 
 	IC void							apply_lmaterial				()
 	{
-		ref_constant constant = RCache.get_c(c_sbase);		
-		
+		const auto Constant = RCache.get_c(c_sbase);
+		VERIFY(!Constant || (RC_dest_sampler == Constant->destination && RC_dx10texture == Constant->type));
+		apply_lmaterial(Constant ? int(Constant->samp.index) : -1);
+	}
+
+	IC void apply_lmaterial(int BaseTextureStage)
+	{
 		RCache.hemi.set_lit_color(avg_lit_color, avg_lit_dir);
 		avg_lit_color = avg_lit_dir = { 0,0,0 };
 
-		RHIShaderConstant* C = constant ? &*constant : nullptr;		// get sampler
-		if (0 == C) return;
-		VERIFY(RC_dest_sampler == C->destination);
-		VERIFY(RC_dx10texture == C->type);
-		CTexture* T = RCache.get_ActiveTexture(u32(C->samp.index));
+		if (BaseTextureStage < 0)
+		{
+			return;
+		}
+		CTexture* T = RCache.get_ActiveTexture(u32(BaseTextureStage));
 		VERIFY(T);
 
 		RCache.hemi.set_material(o_hemi, o_sun, 0, GetMaterialCoefficient(T->m_material));

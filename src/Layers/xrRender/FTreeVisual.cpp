@@ -312,16 +312,29 @@ FTreeVisual::DrawRange FTreeVisual_PM::GetDrawRange(float Lod)
 
 void FTreeVisual::Render(float Lod)
 {
-	const auto Range = GetDrawRange(Lod);
 #if defined(USE_DX11) && RENDER == R_R4
-	const int Slot = GetInstanceSlot();
+	RenderWithInstanceSlot(Lod, GetInstanceSlot());
+#else
+	RenderSingle(GetDrawRange(Lod));
+#endif
+}
+
+#if defined(USE_DX11) && RENDER == R_R4
+void FTreeVisual::RenderWithInstanceSlot(float Lod, int Slot)
+{
+	const auto Range = GetDrawRange(Lod);
 	if (Slot >= 0)
 	{
 		FTreeVisual* Tree = this;
 		RenderInstances(&Tree, 1, Range, Slot);
 		return;
 	}
+	RenderSingle(Range);
+}
 #endif
+
+void FTreeVisual::RenderSingle(const DrawRange& Range)
+{
 	SetTreeConstants();
 	RCache.set_Geometry(rm_geom);
 	RCache.Render(ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST, vBase, 0, Range.VertexCount,

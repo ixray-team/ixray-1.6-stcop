@@ -249,7 +249,6 @@ void CameraStaticDraws::Build(StaticGraphCapture& Graph, float Start, float End,
 	{
 		for (auto& Vs : Pass)
 		{
-			const int TreeSlot = FTreeVisual::GetInstanceSlot(&Vs.key->constants);
 			u8 Bindings = BindVertexShader;
 			for (auto& Gs : Vs.val)
 			{
@@ -259,6 +258,10 @@ void CameraStaticDraws::Build(StaticGraphCapture& Graph, float Start, float End,
 					Bindings |= BindPixelShaders;
 					for (auto& Cs : Ps.val.mapCS)
 					{
+						const int TreeSlot = Cs.key ? FTreeVisual::GetInstanceSlot(Cs.key) : -1;
+						const auto Base = Cs.key ? Cs.key->get(RImplementation.c_sbase) : ref_constant{};
+						VERIFY(!Base || (RC_dest_sampler == Base->destination && RC_dx10texture == Base->type));
+						const int BaseTextureStage = Base ? int(Base->samp.index) : -1;
 						Bindings |= BindConstants;
 						for (auto& State : Cs.val)
 						{
@@ -266,15 +269,16 @@ void CameraStaticDraws::Build(StaticGraphCapture& Graph, float Start, float End,
 							for (auto& Textures : State.val)
 							{
 								const auto& Items = Textures.val;
-								Groups.push_back({Vs.key, Gs.key, Ps.key, Ps.val.hs, Ps.val.ds, Cs.key,
-									State.key, Textures.key, &Items, u32(Lods.size()), Bindings, TreeSlot});
+								auto& DrawGroup = Groups.emplace_back(Vs.key, Gs.key, Ps.key, Ps.val.hs, Ps.val.ds, Cs.key,
+									State.key, Textures.key, &Items, u32(Lods.size()), Bindings, TreeSlot, BaseTextureStage);
 								Bindings = 0;
 								for (const auto& Item : Items)
 								{
 									Lods.push_back(CalcGeometryLod(Item.ssa, Start, End));
+									DrawGroup.PackedMeshes &= Item.geom != nullptr;
 								}
 								if (PrepareRecording && !Gs.key && !Ps.val.hs && !Ps.val.ds &&
-									!Items.empty() && std::ranges::all_of(Items, [](const auto& Item) { return Item.geom != nullptr; }))
+									!Items.empty() && DrawGroup.PackedMeshes)
 								{
 									auto Meshes = xr_make_shared<xr_vector<Mesh>>();
 									Meshes->reserve(Items.size());
@@ -282,11 +286,11 @@ void CameraStaticDraws::Build(StaticGraphCapture& Graph, float Start, float End,
 									{
 										Meshes->push_back({Item.geom, Item.vBase, Item.vCount, Item.iBase, Item.pCount});
 									}
-									Groups.back().RecordingMeshes = std::move(Meshes);
+									DrawGroup.RecordingMeshes = std::move(Meshes);
 								}
 								if (TreeSlot >= 0)
 								{
-									BuildTreeBatches(Groups.back());
+									BuildTreeBatches(DrawGroup);
 								}
 							}
 						}
@@ -308,6 +312,47 @@ static bool CanBatchTrees(int Slot)
 	return Slot >= 0 && !RCache.LOD.c_LOD &&
 		!RCache.tree.c_m_xform && !RCache.tree.c_m_xform_v &&
 		!RCache.tree.c_c_scale && !RCache.tree.c_c_bias && !RCache.tree.c_c_sun;
+}
+
+void CBackend::RenderStaticMeshes(const _NormalItem* Items, size_t Count)
+{
+	// All draws share a material and have no per-item constants.
+	bool StateApplied = false;
+	bool LayoutReady = false;
+	const SGeometry* BoundGeometry = nullptr;
+	for (const auto& Item : std::span(Items, Count))
+	{
+		stat.r.s_static.add(Item.vCount);
+		if (!Item.pCount)
+		{
+			continue;
+		}
+		if (BoundGeometry != Item.geom)
+		{
+			const auto* PreviousDeclaration = decl;
+			const u32 PreviousStride = vb_stride;
+			set_Geometry(Item.geom);
+			if (!LayoutReady || decl != PreviousDeclaration || vb_stride != PreviousStride)
+			{
+				LayoutReady = ApplyVertexLayout();
+			}
+			BoundGeometry = Item.geom;
+		}
+		if (!LayoutReady)
+		{
+			continue;
+		}
+		if (!StateApplied)
+		{
+			ApplyIndexedDrawState(GRHI->IsTessPass() ? ERHI_PRIMITIVE_TOPOLOGY::CONTROL_POINT_3_PATCH :
+				ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST);
+			StateApplied = true;
+		}
+		++stat.calls;
+		stat.verts += Item.vCount;
+		stat.polys += Item.pCount;
+		GRHI->DrawIndexed(Item.vBase, 0, Item.vCount, Item.iBase, Item.pCount);
+	}
 }
 
 void CameraStaticDraws::Draw(bool UsePreparedLod, CameraStaticRecording* Recording) const
@@ -352,9 +397,14 @@ void CameraStaticDraws::Draw(bool UsePreparedLod, CameraStaticRecording* Recordi
 			RCache.set_States(Group.State);
 		}
 		RCache.set_Textures(Group.Textures);
-		RImplementation.apply_lmaterial();
+		RImplementation.apply_lmaterial(Group.BaseTextureStage);
 
 		const auto& Items = *Group.Items;
+		if (Group.PackedMeshes && Items.size() > 1 && !RCache.LOD.c_LOD)
+		{
+			RCache.RenderStaticMeshes(Items.data(), Items.size());
+			continue;
+		}
 		if (CanBatchTrees(Group.TreeSlot))
 		{
 			constexpr u32 Stride = sizeof(u32);
@@ -386,7 +436,16 @@ void CameraStaticDraws::Draw(bool UsePreparedLod, CameraStaticRecording* Recordi
 		u32 Lod = Group.FirstLod;
 		for (const auto& Item : Items)
 		{
-			DrawStaticItem(Item, UsePreparedLod ? Lods[Lod++] : calcLOD(Item.ssa, Item.R));
+			const float ItemLod = UsePreparedLod ? Lods[Lod++] : calcLOD(Item.ssa, Item.R);
+			if (IsTreeItem(Item))
+			{
+				RCache.LOD.set_LOD(ItemLod);
+				static_cast<FTreeVisual*>(Item.pVisual)->RenderWithInstanceSlot(ItemLod, Group.TreeSlot);
+			}
+			else
+			{
+				DrawStaticItem(Item, ItemLod);
+			}
 		}
 	}
 }
