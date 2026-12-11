@@ -31,6 +31,8 @@ public:
     virtual void reload_shader() override;
     virtual void restore_shader() override;
     virtual void restore_texture() override;
+	ref_shader CompileSurfaceShader(const shared_str& Name);
+	void UseSurfaceShader(const shared_str& Name, const ref_shader& Compiled);
 
 public:
 	// Common data for rendering

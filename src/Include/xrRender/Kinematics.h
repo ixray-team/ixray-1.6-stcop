@@ -125,6 +125,19 @@ virtual	const IBoneData&		_BCL	GetBoneData(u16 bone_id) const = 0;
 	// Model-space transform for drawing one bone and its descendants this frame.
 	// BI_NONE clears it. The animation, collision and bone queries keep their original pose.
 	virtual bool SetRenderSubtreeTransform(u16 Root, const Fmatrix& Transform) { return false; }
+
+	enum class ShaderSwitchResult
+	{
+		Bound,
+		NoSurface,
+		MissingSource,
+		MissingTarget,
+		Unsupported
+	};
+	// One optional material switch per skeleton instance. A pooled visual always returns to its source shader.
+	virtual ShaderSwitchResult BindSurfaceShaderSwitch(const shared_str& Source, const shared_str& Target) { return ShaderSwitchResult::Unsupported; }
+	virtual void SetSurfaceShaderSwitch(bool Enabled) {}
+	virtual void ClearSurfaceShaderSwitch() {}
 };
 
 IC IKinematics* PKinematics (IRenderVisual* V) { return V?V->dcast_PKinematics():0;}

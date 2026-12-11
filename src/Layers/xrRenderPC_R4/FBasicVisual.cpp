@@ -130,20 +130,35 @@ ICF int RenderMode_to_SkinningMode(u32 rm)
 {
 	return (rm == CSkeletonX::RM_SKINNING_SOFT) ? -1 : int(rm) - 1;
 }
-void dxRender_Visual::reload_shader()
+
+ref_shader dxRender_Visual::CompileSurfaceShader(const shared_str& Name)
 {
-	int old_mode = Engine.External.GetSkinningMode();
-	if (CSkeletonX* S = smart_cast<CSkeletonX*>(this))
+	const int OldMode = Engine.External.GetSkinningMode();
+	if (CSkeletonX* Skeleton = smart_cast<CSkeletonX*>(this))
 	{
-		Engine.External.SetSkinningMode(RenderMode_to_SkinningMode(S->RenderMode));
+		Engine.External.SetSkinningMode(RenderMode_to_SkinningMode(Skeleton->RenderMode));
 	}
-	shader.create(*shader_name, *texture_name);
-	Engine.External.SetSkinningMode(old_mode);
+	ref_shader Compiled;
+	Compiled.create(*Name, *texture_name);
+	Engine.External.SetSkinningMode(OldMode);
+	return Compiled;
+}
+
+void dxRender_Visual::UseSurfaceShader(const shared_str& Name, const ref_shader& Compiled)
+{
+	shader_name = Name;
+	shader = Compiled;
 	if (IsSpotShadowCacheReferenced.load(std::memory_order_relaxed) && RImplementation.Target)
 	{
 		RImplementation.Target->InvalidateSpotShadowCache();
 	}
 }
+
+void dxRender_Visual::reload_shader()
+{
+	UseSurfaceShader(shader_name, CompileSurfaceShader(shader_name));
+}
+
 void dxRender_Visual::restore_shader()
 {
 	int old_mode = Engine.External.GetSkinningMode();

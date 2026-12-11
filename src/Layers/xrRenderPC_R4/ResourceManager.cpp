@@ -150,6 +150,22 @@ IBlender* CResourceManager::_FindBlender		(const char* Name)
 	else						return I->second;
 }
 
+static const char* ResolveShaderAlias(const char* Name)
+{
+	// Keep the authored name on the visual, but share the normal model material and its cache.
+	return Name && xr_strcmp(Name, "models\\dashboard_needle") == 0 ? "models\\model" : Name;
+}
+
+bool CResourceManager::HasShader(const char* Name)
+{
+	Name = ResolveShaderAlias(Name);
+	if (!Name || !*Name || xr_strlen(Name) > sizeof(string256) - sizeof(".xml"))
+	{
+		return false;
+	}
+	return _FindBlender(Name) != nullptr || CXMLBlend::Check(Name);
+}
+
 void	CResourceManager::ED_UpdateBlender	(const char* Name, IBlender* data)
 {
 	char* N = (char*)(Name);
@@ -380,6 +396,7 @@ ref_shader CResourceManager::Create(const char* s_shader, const char* s_textures
 	if (g_dedicated_server)
 		return nullptr;
 
+	s_shader = ResolveShaderAlias(s_shader);
 	ref_shader pShader;
 	if (!IsForceBlenderShader(s_shader) && CXMLBlend::Check(s_shader))
 	{

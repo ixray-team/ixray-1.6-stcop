@@ -222,6 +222,7 @@ public:
 	void			reset_end				();
 
 	// Creation/Destroying
+	bool HasShader(const char* Name);
 	ref_shader Create(const char* s_shader = nullptr, const char* s_textures = nullptr, const char* s_constants = nullptr, const char* s_matrices = nullptr);
 	ref_shader Create(IBlender* B, const char* s_shader = nullptr, const char* s_textures = nullptr, const char* s_constants = nullptr, const char* s_matrices = nullptr);
 	void			Delete					(const Shader*		S	);

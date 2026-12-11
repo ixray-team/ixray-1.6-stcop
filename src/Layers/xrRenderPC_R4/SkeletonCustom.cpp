@@ -2,6 +2,7 @@
 #include 	"stdafx.h"
 
 #include	"SkeletonX.h"
+#include "dxRenderDeviceRender.h"
 #include "../../xrEngine/Fmesh.h"
 
 #include "../../xrEngine/Render.h"
@@ -449,6 +450,7 @@ void CKinematics::Spawn			()
 
 void CKinematics::Depart		()
 {
+	ClearSurfaceShaderSwitch();
 	inherited::Depart			();
 	RenderSubtree.reset();
 	// wallmarks
@@ -784,6 +786,85 @@ void CKinematics::StoreVisualMatrix(Fmatrix& world_matrix, const CBoneInstance* 
 void CKinematics::BonesHistory_Invalidate()
 {
 	dwFirstRenderFrame = 0;
+}
+
+IKinematics::ShaderSwitchResult CKinematics::BindSurfaceShaderSwitch(const shared_str& Source, const shared_str& Target)
+{
+	ClearSurfaceShaderSwitch();
+	SurfaceShaderSwitch Binding;
+	auto Collect = [&](const xr_vector<dxRender_Visual*>& Parts)
+	{
+		for (dxRender_Visual* Surface : Parts)
+		{
+			if (Surface->getOrigShaderName() == Source)
+			{
+				Binding.Surfaces.push_back({Surface, {}, {}});
+			}
+		}
+	};
+	{
+		// Visibility updates move children between the two lists during bone calculation.
+		xrCriticalSectionGuard Guard(UCalc_Mutex);
+		Collect(children);
+		Collect(children_invisible);
+	}
+	if (Binding.Surfaces.empty())
+	{
+		return ShaderSwitchResult::NoSurface;
+	}
+	// An unknown name would otherwise compile to the renderer's fallback material.
+	if (!DEV->HasShader(*Source))
+	{
+		return ShaderSwitchResult::MissingSource;
+	}
+	if (!DEV->HasShader(*Target))
+	{
+		return ShaderSwitchResult::MissingTarget;
+	}
+	for (auto& Entry : Binding.Surfaces)
+	{
+		auto* Surface = Entry.Surface;
+		Entry.SourceShader = Surface->getShaderName() == Source && Surface->shader ? Surface->shader : Surface->CompileSurfaceShader(Source);
+		if (!Entry.SourceShader)
+		{
+			return ShaderSwitchResult::MissingSource;
+		}
+		Entry.TargetShader = Source == Target ? Entry.SourceShader : Surface->CompileSurfaceShader(Target);
+		if (!Entry.TargetShader)
+		{
+			return ShaderSwitchResult::MissingTarget;
+		}
+	}
+	Binding.Source = Source;
+	Binding.Target = Target;
+	ShaderSwitch = xr_make_unique<SurfaceShaderSwitch>(std::move(Binding));
+	for (const auto& Entry : ShaderSwitch->Surfaces)
+	{
+		if (Entry.Surface->getShaderName() != Source || Entry.Surface->shader != Entry.SourceShader)
+		{
+			Entry.Surface->UseSurfaceShader(Source, Entry.SourceShader);
+		}
+	}
+	return ShaderSwitchResult::Bound;
+}
+
+void CKinematics::SetSurfaceShaderSwitch(bool Enabled)
+{
+	if (!ShaderSwitch || ShaderSwitch->Enabled == Enabled || ShaderSwitch->Source == ShaderSwitch->Target)
+	{
+		return;
+	}
+	for (const auto& Entry : ShaderSwitch->Surfaces)
+	{
+		Entry.Surface->UseSurfaceShader(Enabled ? ShaderSwitch->Target : ShaderSwitch->Source, Enabled ? Entry.TargetShader : Entry.SourceShader);
+	}
+	ShaderSwitch->Enabled = Enabled;
+}
+
+void CKinematics::ClearSurfaceShaderSwitch()
+{
+	SetSurfaceShaderSwitch(false);
+	ShaderSwitch.reset();
 }
 
 void CKinematics::LL_SetShader(LPCSTR shader_name)
