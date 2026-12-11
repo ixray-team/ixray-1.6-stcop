@@ -606,10 +606,7 @@ bool CCarDashboard::UpdateGear(CBoneInstance& Bone, Fmatrix& Result)
 			// The automatic lever moves only along X; keep its gate at the
 			// current position so the H-pattern does not delay the shift.
 			AngleZ = GearLever.CurrentAngleZ;
-			if (Telemetry.EngineOn || Telemetry.SpeedKmh > 1.f)
-			{
-				AngleX = (Gear == 0) ? GearLever.ReverseAngleX : GearLever.DriveAngleX;
-			}
+			AngleX = (Gear == 0) ? GearLever.ReverseAngleX : GearLever.DriveAngleX;
 		}
 		else
 		{

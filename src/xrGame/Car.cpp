@@ -1921,7 +1921,7 @@ void CCar::UpdateDashboardTelemetry()
 	// AWD car, where no non-driven wheel can lock. Require the actual brake
 	// state cached by the physics step, as the stop lights do.
 	Telemetry.Brakes = b_breaks && m_brake_effects_active;
-	Telemetry.HasDriver = Owner() != nullptr;
+	Telemetry.HasDriver = Owner() != nullptr && IsDriverSeat();
 	Dashboard.SetTelemetry(Telemetry);
 }
 
