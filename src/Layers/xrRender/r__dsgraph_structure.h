@@ -8,6 +8,9 @@
 
 namespace R_dsgraph
 {
+#if RENDER == R_R4
+	struct CameraStaticDraws;
+#endif
 	struct StaticGraphCapture : StaticGraphQueues
 	{
 		struct VisibilityResult
@@ -196,6 +199,15 @@ public:
 	static void CaptureStaticRoot(dxRender_Visual* Visual, const CFrustum& Frustum, R_dsgraph::StaticGraphCapture& Capture);
 	bool CanAdoptStaticGraph();
 	void AdoptStaticGraph(R_dsgraph::StaticGraphCapture& Capture);
+	void DrawCameraOpaque();
+	void DrawCameraOpaqueStatic();
+	void SetCameraStaticDraws(const R_dsgraph::CameraStaticDraws& Draws) { CameraDraws = &Draws; }
+	void DiscardCameraStaticDraws() { CameraDraws = nullptr; }
+
+private:
+	const R_dsgraph::CameraStaticDraws* CameraDraws = nullptr;
+
+public:
 #endif
 	const R_dsgraph::StaticGraphOptions* GetSubspaceCaptureOptions() const
 	{

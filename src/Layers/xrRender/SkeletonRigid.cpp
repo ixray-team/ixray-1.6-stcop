@@ -4,6 +4,9 @@
 
 #include 	"SkeletonCustom.h"
 #include <algorithm>
+#if RENDER == R_R4
+#include "SkeletonX.h"
+#endif
 
 extern int	psSkeletonUpdate;
 
@@ -11,10 +14,116 @@ extern int	psSkeletonUpdate;
 void check_kinematics(CKinematics* _k, const char* s);
 #endif
 
+#if RENDER == R_R4
+extern ENGINE_API xr_atomic_bool g_bRendering;
+
+thread_local bool CKinematics::ReadWorldRenderPose = false;
+thread_local CKinematics::PoseUsage CKinematics::WorldPoseUsage{};
+
+void CKinematics::CaptureWorldRenderPose(u8 Index)
+{
+	auto& Storage = RenderPoses[Index];
+	if (!Storage || Storage.use_count() != 1)
+	{
+		Storage = xr_make_shared<RenderPose>();
+	}
+	auto& Pose = *Storage;
+	Pose.Bounds = vis;
+	Pose.Visibility = visimask;
+	const u16 Count = LL_BoneCount();
+	Pose.Instances.assign(bone_instances, bone_instances + Count);
+	Pose.Skin.resize(Count);
+	for (u16 Bone = 0; Bone < Count; ++Bone)
+	{
+		Pose.Skin[Bone] = bone_instances[Bone].mRenderTransform;
+	}
+	Pose.Children.clear();
+	Pose.ChildVisibility.assign(children.size() + children_invisible.size(), 0);
+	for (auto* Child : children)
+	{
+		auto* Mesh = static_cast<CSkeletonX*>(Child);
+		if (Mesh->get_simple_visible())
+		{
+			Pose.Children.push_back(Mesh);
+			Pose.ChildVisibility[Mesh->get_child_id()] = 1;
+		}
+	}
+}
+
+bool CKinematics::QueueWorldRenderPose()
+{
+	if (WorldPoseFrame == Device.dwFrame)
+	{
+		return false;
+	}
+	if (WorldPoseReady.exchange(false, std::memory_order_acquire))
+	{
+		PreviousWorldPose = 1 - PreviousWorldPose;
+	}
+	if (!RenderPoses[PreviousWorldPose])
+	{
+		CalculateBones(true);
+		CaptureWorldRenderPose(PreviousWorldPose);
+	}
+	else if (Device.dwFrame - WorldPoseFrame > 1)
+	{
+		CaptureWorldRenderPose(PreviousWorldPose);
+	}
+	SelectedRenderPose = nullptr;
+	WorldPoseFrame = Device.dwFrame;
+	return true;
+}
+
+void CKinematics::PublishWorldRenderPose()
+{
+	// The game thread owns the live skeleton. The render thread can only see the previous bank until publication.
+	xrCriticalSectionGuard Guard(UCalc_Mutex);
+	CalculateBones(true);
+	CaptureWorldRenderPose(1 - PreviousWorldPose);
+	WorldPoseReady.store(true, std::memory_order_release);
+}
+
+CKinematics::RenderPose* CKinematics::GetWorldRenderPose() const
+{
+	if (!ReadWorldRenderPose || WorldPoseFrame != Device.dwFrame || !g_bRendering.load(std::memory_order_relaxed))
+	{
+		return nullptr;
+	}
+	if (!SelectedRenderPose)
+	{
+		const bool Ready = WorldPoseReady.load(std::memory_order_acquire);
+		SelectedRenderPose = RenderPoses[Ready ? 1 - PreviousWorldPose : PreviousWorldPose].get();
+		WorldPoseUsage.Fresh += Ready ? 1 : 0;
+		WorldPoseUsage.Reused += Ready ? 0 : 1;
+	}
+	return SelectedRenderPose;
+}
+
+xr_shared_ptr<const xr_vector<Fmatrix>> CKinematics::ShareWorldRenderPalette() const
+{
+	if (const auto* Pose = GetWorldRenderPose())
+	{
+		const auto& Owner = RenderPoses[Pose == RenderPoses[PreviousWorldPose].get() ? PreviousWorldPose : 1 - PreviousWorldPose];
+		return {Owner, &Pose->Skin};
+	}
+	return {};
+}
+
+bool CKinematics::HasCurrentPose()
+{
+	xrCriticalSectionGuard Guard(UCalc_Mutex);
+	return UCalc_Time == RDEVICE.dwTimeGlobal;
+}
+#endif
+
 void CKinematics::CalculateBones(bool bForceExact)
 {
 	PROF_EVENT("CKinematics::CalculateBones");
 #if RENDER == R_R4
+	if (GetWorldRenderPose())
+	{
+		return;
+	}
 	xrCriticalSectionGuard guard(&UCalc_Mutex);
 #endif
 	// early out.

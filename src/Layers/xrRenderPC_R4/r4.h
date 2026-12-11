@@ -134,13 +134,32 @@ private:
 	void PrepareNormalLightPages(bool DrawSun);
 	xrCriticalSection GamePreparationLock;
 	u32 GamePreparationFrame = u32(-1);
+	bool PrepareGameSubspaces = false;
+	bool PublishWorldPoses = false;
+	enum class WorldBoneState : u8
+	{
+		Idle,
+		Pending,
+		Running,
+		Ready,
+	};
+	std::atomic<WorldBoneState> WorldBones{WorldBoneState::Idle};
+	u32 WorldBoneFrame = u32(-1);
+	Fmatrix WorldBoneView;
+	xr_vector<ISpatialShared> WorldRenderables;
+	xr_vector<ISpatialShared> WorldBoneInputs;
+	void QueueWorldBones();
+	void CalculateWorldBones();
+	void WaitForWorldBones();
+	void UpdateWorldSkeleton(IRenderable& Renderable);
+	void UpdateMainLightTracking();
 	bool AdoptStaticScene(bool Deferred, bool ZFill, bool SingleSector);
 	void OnCameraUpdated() override;
 	void OnRenderTasksFinished() override;
 	xr_delegate<void()> GetGameRenderPreparation() override;
 	void ResetSceneCapture();
 	friend class StaticSceneCapture;
-	void CaptureSubspaceDynamics();
+	void PrepareGameRendering();
 	SubspaceCapture::Graph* QueueSubspace(SubspaceCapture::ViewType Type, u32 Index, IRender_Sector* Sector,
 		const Fmatrix& Transform, const Fvector& Origin, const R_dsgraph::StaticGraphOptions& Options, ISpatialShared Spot = {});
 	void SealSubspace(SubspaceCapture::Graph* Graph);
@@ -180,7 +199,7 @@ private:
 	void							Load3DFluid					();
 
 public:
-	void							render_main					(bool deffered, bool zfill = false);
+	bool render_main(bool deffered, bool zfill = false, bool DrawStaticBeforeBones = false);
 	const SubspaceCapture::Graph* GetSpotShadowGraph(const light& Light);
 	void							render_forward				();
 	void							render_lights				(light_Package& LP	);

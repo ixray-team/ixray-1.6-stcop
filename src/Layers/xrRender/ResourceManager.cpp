@@ -166,6 +166,12 @@ ShaderElement* CResourceManager::_CreateElement			(ShaderElement& S)
 
 	N->dwFlags				|=	xr_resource_flagged::RF_REGISTERED;
 	v_elements.push_back	(N);
+#if RENDER == R_R4
+	if (N->flags.bScopeMask)
+	{
+		ScopeMaskElements.fetch_add(1, std::memory_order_release);
+	}
+#endif
 	return N;
 }
 
@@ -173,7 +179,16 @@ void CResourceManager::_DeleteElement(const ShaderElement* S)
 {
 	if (0==(S->dwFlags&xr_resource_flagged::RF_REGISTERED))	return;
 	xrCriticalSectionGuard guard(creationGuard);
-	if (reclaim(v_elements,S))						return;
+	if (reclaim(v_elements, S))
+	{
+#if RENDER == R_R4
+		if (S->flags.bScopeMask)
+		{
+			ScopeMaskElements.fetch_sub(1, std::memory_order_release);
+		}
+#endif
+		return;
+	}
 	Msg	("! ERROR: Failed to find compiled 'shader-element'");
 }
 

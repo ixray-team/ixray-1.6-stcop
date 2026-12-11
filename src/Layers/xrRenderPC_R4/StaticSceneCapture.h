@@ -6,7 +6,75 @@
 #include <thread>
 
 class CRender;
+class CSkeletonX;
 class light;
+class FTreeVisual;
+class FTreeVisual_PM;
+
+namespace R_dsgraph
+{
+	struct CameraStaticDraws
+	{
+		enum Binding : u8
+		{
+			BindVertexShader = 1 << 0,
+			BindGeometryShader = 1 << 1,
+			BindPixelShaders = 1 << 2,
+			BindConstants = 1 << 3,
+			BindState = 1 << 4,
+		};
+
+		struct Group
+		{
+			SVS* VertexShader;
+			gs_type GeometryShader;
+			ps_type PixelShader;
+			hs_type HullShader;
+			ds_type DomainShader;
+			R_constant_table* Constants;
+			ID3DState* State;
+			STextureList* Textures;
+			const mapNormalItems* Items;
+			u32 FirstLod;
+			u8 Bindings;
+			int TreeSlot;
+			u32 FirstTreeBatch = 0;
+			u32 TreeBatchCount = 0;
+			u32 TreeInstanceCount = 0;
+			u32 FirstTreeLod = 0;
+			u32 TreeLodCount = 0;
+		};
+
+		struct TreeBatch
+		{
+			FTreeVisual* Tree;
+			u32 FirstIndex;
+			u32 PrimitiveCount;
+			u32 VertexCount;
+			u32 FirstInstance;
+			u32 InstanceCount;
+		};
+
+		struct TreeLod
+		{
+			FTreeVisual_PM* Tree;
+			u32 Index;
+		};
+
+		void Build(StaticGraphCapture& Graph, float Start, float End);
+		void BuildTreeBatches(Group& DrawGroup);
+		void Draw(bool UsePreparedLod) const;
+
+		StaticGraphCapture* Source = nullptr;
+		float LodStart = 0.f;
+		float LodEnd = 0.f;
+		xr_vector<Group> Groups;
+		xr_vector<float> Lods;
+		xr_vector<TreeBatch> TreeBatches;
+		xr_vector<TreeLod> TreeLods;
+		xr_vector<u32> InstanceIndices;
+	};
+}
 
 class SubspaceCapture
 {
@@ -93,6 +161,7 @@ public:
 			Fmatrix World;
 			xr_shared_ptr<const xr_vector<Fmatrix>> Bones;
 			u16 BoneCount;
+			const CSkeletonX* Mesh;
 		};
 
 		struct Lifetime
@@ -281,6 +350,8 @@ private:
 		Fmatrix Transform;
 		Fmatrix ZFillTransform;
 		float NearPlane;
+		float LodStart;
+		float LodEnd;
 		u32 Frame;
 		CSector* Sector;
 		CDB::MODEL* StaticModel;
@@ -289,6 +360,7 @@ private:
 		bool DrawPortals;
 		bool ZFill;
 		bool Distortion;
+		bool PrepareDraws;
 
 		bool Matches(const CameraInput& Other) const;
 	};
@@ -313,6 +385,7 @@ private:
 	};
 
 	Pass Frames[2][3];
+	R_dsgraph::CameraStaticDraws OpaqueDraws[2];
 	CPortalTraverser Traverser;
 	u32 ReadIndex = 0;
 	CameraInput PendingInput{};

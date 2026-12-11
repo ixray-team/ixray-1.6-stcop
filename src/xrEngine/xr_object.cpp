@@ -104,6 +104,7 @@ void CObject::cNameVisual_set	(shared_str N)
 			{
 				new_k->SetUpdateCallback(old_k->GetUpdateCallback());
 				new_k->SetUpdateCallbackParam(old_k->GetUpdateCallbackParam());
+				new_k->SetPoseOnlyUpdateCallback(old_k->GetPoseOnlyUpdateCallback());
 				old_k->SetParentObjectId(ALife::_OBJECT_ID(-1));
 			}
 		}

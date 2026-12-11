@@ -156,15 +156,16 @@ ICF bool IsValuableToRender(dxRender_Visual* pVisual, bool isStatic, bool sm, co
 		return true;
 	}
 
-	Fvector pos = pVisual->vis.sphere.P;
+	const auto& Sphere = pVisual->getVisData().sphere;
+	Fvector pos = Sphere.P;
 	if (!isStatic)
 	{
-		transform_matrix.transform_tiny(pos, pVisual->vis.sphere.P);
+		transform_matrix.transform_tiny(pos, Sphere.P);
 	}
 
 	const float adjusted_distance = Options ? Options->Camera.distance_to(pos) * (Options->Fov / BASE_FOV) : GetDistFromCamera(pos);
 	const bool OptimizeShadows = sm && (Options ? Options->OptimizeShadows : ps_r__common_flags.test(RFLAG_OPT_SHAD_GEOM));
-	return IsValuableToRender(pVisual->getVisData().sphere.volume(), adjusted_distance, isStatic, OptimizeShadows, opt_level);
+	return IsValuableToRender(Sphere.volume(), adjusted_distance, isStatic, OptimizeShadows, opt_level);
 }
 
 #if RENDER == R_R4
@@ -528,6 +529,12 @@ static void InsertStatic(dxRender_Visual* pVisual, StaticGraphCapture* Capture)
 			continue;
 		}
 
+#if RENDER == R_R4
+		if (!Capture && iPriority / 2 == 0)
+		{
+			RI.DiscardCameraStaticDraws();
+		}
+#endif
 		mapNormal_T& map = Graph.mapNormalPasses[iPriority / 2][iPass];
 
 #ifdef USE_DX11
@@ -612,8 +619,9 @@ void R_dsgraph_structure::add_leafs_Dynamic(dxRender_Visual *pVisual, bool Ignor
 			if (pV->m_lod)				
 			{
 				Fvector Tpos; float D;
-				val_pTransform->transform_tiny(Tpos, pV->vis.sphere.P);
-				float ssa =	CalcSSA(D,Tpos,pV->vis.sphere.R/2.f);// assume dynamics never consume full sphere
+				const auto& Sphere = pV->getVisData().sphere;
+				val_pTransform->transform_tiny(Tpos, Sphere.P);
+				float ssa =	CalcSSA(D,Tpos,Sphere.R/2.f);// assume dynamics never consume full sphere
 				const auto* Options = GetSubspaceCaptureOptions();
 				if (ssa < (Options ? Options->LodA : r_ssaLOD_A))
 					_use_lod= true;
@@ -626,8 +634,15 @@ void R_dsgraph_structure::add_leafs_Dynamic(dxRender_Visual *pVisual, bool Ignor
 				pV->CalculateBones			(true);
 				pV->CalculateWallmarks		();		//. bug?
 #endif
-				for (dxRender_Visual* V : pV->children)
-					add_leafs_Dynamic(V, IgnoreObject);
+#if RENDER == R_R4
+				const auto* Pose = pV->GetWorldRenderPose();
+				for (auto* Child : Pose ? Pose->Children : pV->children)
+#else
+				for (auto* Child : pV->children)
+#endif
+				{
+					add_leafs_Dynamic(Child, IgnoreObject);
+				}
 			}
 		}
 		return;

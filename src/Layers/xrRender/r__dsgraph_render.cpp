@@ -15,7 +15,10 @@
 
 #if defined(USE_DX11) && RENDER == R_R4
 #include "FTreeVisual.h"
+#include "../xrRenderPC_R4/StaticSceneCapture.h"
+#include <span>
 #include <tuple>
+#include <utility>
 #if defined(IXRAY_PROFILER)
 #include <optional>
 #endif
@@ -28,9 +31,31 @@ extern float		r_ssaDONTSORT;
 extern float		r_ssaHZBvsTEX;
 extern float		r_ssaGLOD_start,	r_ssaGLOD_end;
 
+static ICF float CalcGeometryLod(float Ssa, float Start, float End)
+{
+	return _sqrt(clampr((Ssa - End) / (Start - End), 0.f, 1.f));
+}
+
 ICF float calcLOD	(float ssa/*fDistSq*/, float R)
 {
-	return _sqrt(clampr((ssa - r_ssaGLOD_end)/(r_ssaGLOD_start-r_ssaGLOD_end),0.f,1.f));
+	return CalcGeometryLod(ssa, r_ssaGLOD_start, r_ssaGLOD_end);
+}
+
+static void DrawStaticItem(const _NormalItem& Item, float Lod)
+{
+#ifdef USE_DX11
+	RCache.LOD.set_LOD(Lod);
+#endif
+	if (Item.geom)
+	{
+		RCache.set_Geometry(Item.geom);
+		RCache.Render(ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST, Item.vBase, 0, Item.vCount, Item.iBase, Item.pCount);
+		RCache.stat.r.s_static.add(Item.vCount);
+	}
+	else
+	{
+		Item.pVisual->Render(Lod);
+	}
 }
 
 #if defined(USE_DX11) && RENDER == R_R4
@@ -159,6 +184,227 @@ static void RenderTreeBatches(const mapNormalItems& Items, u32 Slot, [[maybe_unu
 		Trees.front()->RenderInstances(Trees.data(), u32(Trees.size()), {FirstIndex, PrimitiveCount, VertexCount}, Slot);
 	}
 }
+
+static bool IsTreeItem(const _NormalItem& Item)
+{
+	return !Item.geom && (Item.pVisual->Type == MT_TREE_ST || Item.pVisual->Type == MT_TREE_PM);
+}
+
+void CameraStaticDraws::BuildTreeBatches(Group& DrawGroup)
+{
+	const auto& Items = *DrawGroup.Items;
+	if (Items.empty() || !std::ranges::all_of(Items, IsTreeItem))
+	{
+		return;
+	}
+
+	using Key = std::tuple<const SGeometry*, u32, u32, u32, u32, const IRHIShaderResourceView*>;
+	xr_map<Key, xr_vector<FTreeVisual*>> Batches;
+	DrawGroup.FirstTreeLod = u32(TreeLods.size());
+	u32 Lod = DrawGroup.FirstLod;
+	for (const auto& Item : Items)
+	{
+		auto* Tree = static_cast<FTreeVisual*>(Item.pVisual);
+		const auto Range = Tree->GetDrawRangeForLod(Lods[Lod++]);
+		if (!Range.VertexCount || !Tree->GetInstanceData())
+		{
+			TreeLods.resize(DrawGroup.FirstTreeLod);
+			return;
+		}
+		if (Tree->Type == MT_TREE_PM)
+		{
+			TreeLods.push_back({static_cast<FTreeVisual_PM*>(Tree), Range.LodIndex});
+		}
+		Batches[{Tree->rm_geom._get(), Tree->vBase, Range.FirstIndex, Range.PrimitiveCount,
+			Range.VertexCount, Tree->GetInstanceData()}].push_back(Tree);
+	}
+	DrawGroup.TreeLodCount = u32(TreeLods.size()) - DrawGroup.FirstTreeLod;
+	DrawGroup.FirstTreeBatch = u32(TreeBatches.size());
+	for (const auto& [BatchKey, Trees] : Batches)
+	{
+		const auto& [Geometry, BaseVertex, FirstIndex, PrimitiveCount, VertexCount, Data] = BatchKey;
+		TreeBatches.push_back({Trees.front(), FirstIndex, PrimitiveCount, VertexCount, u32(InstanceIndices.size()), u32(Trees.size())});
+		for (const auto* Tree : Trees)
+		{
+			InstanceIndices.push_back(Tree->GetInstanceIndex());
+		}
+	}
+	DrawGroup.TreeBatchCount = u32(TreeBatches.size()) - DrawGroup.FirstTreeBatch;
+	DrawGroup.TreeInstanceCount = u32(Items.size());
+}
+
+void CameraStaticDraws::Build(StaticGraphCapture& Graph, float Start, float End)
+{
+	PROF_EVENT("Render.StaticScene.PrepareDraws");
+	Source = &Graph;
+	LodStart = Start;
+	LodEnd = End;
+	Groups.clear();
+	Lods.clear();
+	TreeBatches.clear();
+	TreeLods.clear();
+	InstanceIndices.clear();
+
+	for (auto& Pass : Graph.mapNormalPasses[0])
+	{
+		for (auto& Vs : Pass)
+		{
+			const int TreeSlot = FTreeVisual::GetInstanceSlot(&Vs.key->constants);
+			u8 Bindings = BindVertexShader;
+			for (auto& Gs : Vs.val)
+			{
+				Bindings |= BindGeometryShader;
+				for (auto& Ps : Gs.val)
+				{
+					Bindings |= BindPixelShaders;
+					for (auto& Cs : Ps.val.mapCS)
+					{
+						Bindings |= BindConstants;
+						for (auto& State : Cs.val)
+						{
+							Bindings |= BindState;
+							for (auto& Textures : State.val)
+							{
+								const auto& Items = Textures.val;
+								Groups.push_back({Vs.key, Gs.key, Ps.key, Ps.val.hs, Ps.val.ds, Cs.key,
+									State.key, Textures.key, &Items, u32(Lods.size()), Bindings, TreeSlot});
+								Bindings = 0;
+								for (const auto& Item : Items)
+								{
+									Lods.push_back(CalcGeometryLod(Item.ssa, Start, End));
+								}
+								if (TreeSlot >= 0)
+								{
+									BuildTreeBatches(Groups.back());
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+#ifdef IXRAY_PROFILER
+	OPTICK_TAG("Groups", u32(Groups.size()));
+	OPTICK_TAG("Visuals", u32(Lods.size()));
+	OPTICK_TAG("Tree batches", u32(TreeBatches.size()));
+#endif
+}
+
+static bool CanBatchTrees(int Slot)
+{
+	// A later shader stage can still consume per-object constants.
+	return Slot >= 0 && !RCache.LOD.c_LOD &&
+		!RCache.tree.c_m_xform && !RCache.tree.c_m_xform_v &&
+		!RCache.tree.c_c_scale && !RCache.tree.c_c_bias && !RCache.tree.c_c_sun;
+}
+
+void CameraStaticDraws::Draw(bool UsePreparedLod) const
+{
+	PROF_EVENT("Render.StaticScene.DrawPrepared");
+#ifdef IXRAY_PROFILER
+	OPTICK_TAG("Prepared geometry LOD", int(UsePreparedLod));
+#endif
+	RCache.set_xform_world(Fidentity);
+	for (const auto& Group : Groups)
+	{
+		if (Group.Bindings & BindVertexShader)
+		{
+			RCache.set_VS(Group.VertexShader);
+		}
+		if (Group.Bindings & BindGeometryShader)
+		{
+			GRHI->SetShader(Group.GeometryShader, ERHI_SHADER_TYPE::GS);
+		}
+		if (Group.Bindings & BindPixelShaders)
+		{
+			GRHI->SetShader(Group.PixelShader, ERHI_SHADER_TYPE::PS);
+			GRHI->SetShader(Group.HullShader, ERHI_SHADER_TYPE::HS);
+			GRHI->SetShader(Group.DomainShader, ERHI_SHADER_TYPE::DS);
+		}
+		if (Group.Bindings & BindConstants)
+		{
+			RCache.set_Constants(Group.Constants);
+		}
+		if (Group.Bindings & BindState)
+		{
+			RCache.set_States(Group.State);
+		}
+		RCache.set_Textures(Group.Textures);
+		RImplementation.apply_lmaterial();
+
+		const auto& Items = *Group.Items;
+		if (CanBatchTrees(Group.TreeSlot))
+		{
+			constexpr u32 Stride = sizeof(u32);
+			if (UsePreparedLod && Group.TreeBatchCount && Group.TreeInstanceCount <= RCache.Vertex.GetSize() / Stride)
+			{
+				for (const auto& Lod : std::span{TreeLods}.subspan(Group.FirstTreeLod, Group.TreeLodCount))
+				{
+					Lod.Tree->SetLastLod(Lod.Index);
+				}
+				const auto Batches = std::span{TreeBatches}.subspan(Group.FirstTreeBatch, Group.TreeBatchCount);
+				const u32 FirstInstance = Batches.front().FirstInstance;
+				u32 Offset;
+				auto* Data = static_cast<u32*>(RCache.Vertex.Lock(Group.TreeInstanceCount, Stride, Offset));
+				std::copy_n(InstanceIndices.data() + FirstInstance, Group.TreeInstanceCount, Data);
+				RCache.Vertex.Unlock(Group.TreeInstanceCount, Stride);
+				for (const auto& Batch : Batches)
+				{
+					Batch.Tree->RenderPreparedInstances({Batch.FirstIndex, Batch.PrimitiveCount, Batch.VertexCount},
+						Group.TreeSlot, Batch.InstanceCount, Offset + (Batch.FirstInstance - FirstInstance));
+				}
+				continue;
+			}
+			if (std::ranges::all_of(Items, IsTreeItem))
+			{
+				RenderTreeBatches(Items, Group.TreeSlot, nullptr);
+				continue;
+			}
+		}
+		u32 Lod = Group.FirstLod;
+		for (const auto& Item : Items)
+		{
+			DrawStaticItem(Item, UsePreparedLod ? Lods[Lod++] : calcLOD(Item.ssa, Item.R));
+		}
+	}
+}
+
+void R_dsgraph_structure::DrawCameraOpaque()
+{
+	PROF_EVENT("r_dsgraph_render_graph");
+	CScopeTimer Timer(Device.Statistic->RenderDUMP);
+	DrawCameraOpaqueStatic();
+	DrawMatrixPasses(0, true, nullptr, false);
+}
+
+void R_dsgraph_structure::DrawCameraOpaqueStatic()
+{
+	const auto* Draws = std::exchange(CameraDraws, nullptr);
+#ifdef IXRAY_PROFILER
+	OPTICK_TAG("Static draw preparation mode", g_CameraStaticDrawPrepare);
+#endif
+	if (!Draws || Draws->Groups.empty())
+	{
+		DrawStaticPasses(mapNormalPasses[0], true);
+		return;
+	}
+
+	{
+		PROF_EVENT("Render.StaticScene.Draw");
+		Draws->Draw(Draws->LodStart == r_ssaGLOD_start && Draws->LodEnd == r_ssaGLOD_end);
+	}
+
+	// Return the populated queues to the capture bank for recycling by the static worker.
+	for (u32 Pass = 0; Pass < SHADER_PASSES_MAX; ++Pass)
+	{
+		auto& Queue = mapNormalPasses[0][Pass];
+		if (Queue.size() != 0)
+		{
+			Queue.swap(Draws->Source->mapNormalPasses[0][Pass]);
+		}
+	}
+}
 #endif
 
 void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear,
@@ -170,6 +416,10 @@ void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear,
 #if RENDER == R_R4
 	// Subspace queues stay valid across frames while a replacement is in flight.
 	_clear = _clear && !SubspaceCapture::IsDrawing();
+	if (_priority == 0 && _clear)
+	{
+		DiscardCameraStaticDraws();
+	}
 #endif
 	if (!Recorded || !Recorded->StaticComplete)
 	{
@@ -252,14 +502,7 @@ void R_dsgraph_structure::DrawStaticPasses(mapNormalPasses_T& Passes, bool Clear
 	
 										mapNormalItems&				items	= Ntex.val;
 #if defined(USE_DX11) && RENDER == R_R4
-										// A later shader stage can still consume per-object constants.
-										if (TreeSlot >= 0 && !RCache.LOD.c_LOD &&
-											!RCache.tree.c_m_xform && !RCache.tree.c_m_xform_v &&
-											!RCache.tree.c_c_scale && !RCache.tree.c_c_bias && !RCache.tree.c_c_sun &&
-											std::all_of(items.begin(), items.end(), [](const _NormalItem& Item)
-											{
-												return !Item.geom && (Item.pVisual->Type == MT_TREE_ST || Item.pVisual->Type == MT_TREE_PM);
-											}))
+										if (CanBatchTrees(TreeSlot) && std::ranges::all_of(items, IsTreeItem))
 										{
 											RenderTreeBatches(items, TreeSlot, Profile);
 											if (Clear)
@@ -275,20 +518,7 @@ void R_dsgraph_structure::DrawStaticPasses(mapNormalPasses_T& Passes, bool Clear
 											const u32 Type = Profile && !Ni.geom ? Ni.pVisual->Type : MT_NORMAL;
 											const SpotShadowGeometryProfile GeometryProfile(Profile, Type);
 #endif
-											float LOD = calcLOD(Ni.ssa, Ni.R);
-	#ifdef USE_DX11
-											RCache.LOD.set_LOD(LOD);
-	#endif
-											if (Ni.geom)
-											{
-												RCache.set_Geometry(Ni.geom);
-												RCache.Render(ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST, Ni.vBase, 0, Ni.vCount, Ni.iBase, Ni.pCount);
-												RCache.stat.r.s_static.add(Ni.vCount);
-											}
-											else
-											{
-												Ni.pVisual->Render(LOD);
-											}
+											DrawStaticItem(Ni, calcLOD(Ni.ssa, Ni.R));
 										}
 										if(Clear)items.clear();
 									}if(Clear) tex.clear();

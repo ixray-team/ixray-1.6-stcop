@@ -839,7 +839,7 @@ bool StaticSceneCapture::CameraInput::Matches(const CameraInput& Other) const
 	{
 		const auto& Options = Input.Options;
 		return std::tie(Input.Frame, Input.Sector, Input.StaticModel, Input.DetectSector, Input.SingleSector, Input.DrawPortals,
-			Input.NearPlane, Input.ZFill, Input.Distortion, Options.Fov, Options.FarPlane,
+			Input.NearPlane, Input.LodStart, Input.LodEnd, Input.ZFill, Input.Distortion, Input.PrepareDraws, Options.Fov, Options.FarPlane,
 			Options.FogDistance, Options.FullDetailScale, Options.OptimizationLevel, Options.OptimizeShadows,
 			Options.Discard, Options.LodA, Options.LodB, Options.DetailRange);
 	};
@@ -856,6 +856,9 @@ void StaticSceneCapture::Queue(CRender& Renderer)
 	Input.Options = Renderer.GetStaticGraphOptions();
 	Input.Transform = Device.mFullTransform;
 	Input.NearPlane = Device.fViewportNear;
+	// The captured graph can be drawn the following frame. Use the last live LOD values and verify them at draw time.
+	Input.LodStart = r_ssaGLOD_start;
+	Input.LodEnd = r_ssaGLOD_end;
 	Input.Frame = Device.dwFrame;
 	Input.Sector = Renderer.pLastSector;
 	Input.StaticModel = g_pGameLevel->ObjectSpace.GetStaticModel();
@@ -864,6 +867,7 @@ void StaticSceneCapture::Queue(CRender& Renderer)
 	Input.DrawPortals = psGameFlags.test(rsDrawPortals);
 	Input.ZFill = ps_r2_ls_flags.test(R2FLAG_ZFILL);
 	Input.Distortion = Renderer.o.distortion_enabled;
+	Input.PrepareDraws = g_CameraStaticDrawPrepare != 0;
 	if (Input.ZFill)
 	{
 		Fmatrix Projection;
@@ -989,6 +993,7 @@ void StaticSceneCapture::Build(CRender& Renderer, CameraInput Input, u32 Version
 	OPTICK_TAG("Device frame", Input.Frame);
 #endif
 	auto& Output = Frames[1 - ReadIndex];
+	OpaqueDraws[1 - ReadIndex].Source = nullptr;
 	for (auto& Pass : Output)
 	{
 		Pass.Ready = false;
@@ -1073,6 +1078,10 @@ void StaticSceneCapture::Build(CRender& Renderer, CameraInput Input, u32 Version
 				R_dsgraph_structure::CaptureStaticRoot(Root.Sector->root(), Root.Frustum, Graph);
 			}
 		}
+		if (Index == 1 && Input.PrepareDraws && !Graph.Cancelled())
+		{
+			OpaqueDraws[1 - ReadIndex].Build(Graph, Input.LodStart, Input.LodEnd);
+		}
 		Pass.Ready = !Graph.Cancelled();
 	}
 }
@@ -1124,6 +1133,10 @@ bool StaticSceneCapture::Adopt(CRender& Renderer, bool Deferred, bool ZFill, boo
 		Renderer.set_Frustum(&Frustums.back());
 	}
 	Renderer.AdoptStaticGraph(Input.Graph);
+	if (Deferred && !ZFill && g_CameraStaticDrawPrepare && OpaqueDraws[ReadIndex].Source)
+	{
+		Renderer.SetCameraStaticDraws(OpaqueDraws[ReadIndex]);
+	}
 	Input.Consumed = true;
 	return true;
 }
@@ -1207,6 +1220,11 @@ void CRender::ResetSceneCapture()
 {
 	xrCriticalSectionGuard Guard(GamePreparationLock);
 	GamePreparationFrame = u32(-1);
+	WorldBoneFrame = u32(-1);
+	WorldBones.store(WorldBoneState::Idle, std::memory_order_relaxed);
+	WorldRenderables.clear();
+	WorldBoneInputs.clear();
+	DiscardCameraStaticDraws();
 	SpotShadowRecorder.reset();
 	StaticCapture.reset();
 	Subspaces.Reset();
@@ -1214,21 +1232,45 @@ void CRender::ResetSceneCapture()
 
 xr_delegate<void()> CRender::GetGameRenderPreparation()
 {
-	if (!StaticCapture || Subspaces.CanQueueViews() || !StaticCapture->CanCaptureSubspaces() ||
-		Device.dwPrecacheFrame || !g_pGameLevel || !g_pGameLevel->bReady)
+	WorldBoneFrame = u32(-1);
+	WorldBones.store(WorldBoneState::Idle, std::memory_order_relaxed);
+	WorldBoneInputs.clear();
+	PrepareGameSubspaces = false;
+	PublishWorldPoses = g_PrepareWorldBones == 2;
+	CKinematics::ReadWorldRenderPose = false;
+	CKinematics::WorldPoseUsage = {};
+	if (Device.dwPrecacheFrame || !g_pGameLevel || !g_pGameLevel->bReady)
 	{
 		return {};
 	}
-	if (!Subspaces.PrepareDynamicInputs())
+	if (g_PrepareWorldBones && !m_bFirstFrameAfterReset && !Sectors.empty() && psDeviceFlags.test(rsDrawDynamic) &&
+		g_pGamePersistent && g_pGamePersistent->Environment().CurrentEnv &&
+		(!g_pGamePersistent->m_pMainMenu || !g_pGamePersistent->m_pMainMenu->CanSkipSceneRendering()))
 	{
-		StaticCapture->FinishSubspaces();
+		QueueWorldBones();
+		if (!WorldBoneInputs.empty())
+		{
+			WorldBones.store(WorldBoneState::Pending, std::memory_order_release);
+		}
+	}
+	if (StaticCapture && !Subspaces.CanQueueViews() && StaticCapture->CanCaptureSubspaces())
+	{
+		PrepareGameSubspaces = Subspaces.PrepareDynamicInputs();
+		if (!PrepareGameSubspaces)
+		{
+			StaticCapture->FinishSubspaces();
+		}
+	}
+	if (WorldBoneInputs.empty() && !PrepareGameSubspaces)
+	{
 		return {};
 	}
+	CKinematics::ReadWorldRenderPose = PublishWorldPoses && !WorldBoneInputs.empty();
 	GamePreparationFrame = Device.dwFrame;
-	return xr_make_delegate(this, &CRender::CaptureSubspaceDynamics);
+	return xr_make_delegate(this, &CRender::PrepareGameRendering);
 }
 
-void CRender::CaptureSubspaceDynamics()
+void CRender::PrepareGameRendering()
 {
 	if (g_AppInfo.IsPrimaryThread())
 	{
@@ -1236,7 +1278,21 @@ void CRender::CaptureSubspaceDynamics()
 		return;
 	}
 	xrCriticalSectionGuard Guard(GamePreparationLock);
-	if (GamePreparationFrame == Device.dwFrame && StaticCapture)
+	if (GamePreparationFrame != Device.dwFrame)
+	{
+		return;
+	}
+	auto State = WorldBoneState::Pending;
+	if (WorldBones.compare_exchange_strong(State, WorldBoneState::Running, std::memory_order_acq_rel))
+	{
+		xr_scope_exit Ready([this]
+		{
+			WorldBones.store(WorldBoneState::Ready, std::memory_order_release);
+			WorldBones.notify_one();
+		});
+		Device.RunRenderPreparation(xr_make_delegate(this, &CRender::CalculateWorldBones));
+	}
+	if (PrepareGameSubspaces && StaticCapture)
 	{
 		Device.RunRenderPreparation(xr_make_delegate(&Subspaces, &SubspaceCapture::CaptureDynamics));
 		StaticCapture->FinishSubspaces();
@@ -1245,6 +1301,11 @@ void CRender::CaptureSubspaceDynamics()
 
 void CRender::OnRenderTasksFinished()
 {
+#if defined(IXRAY_PROFILER)
+	OPTICK_TAG("World render poses fresh", CKinematics::WorldPoseUsage.Fresh);
+	OPTICK_TAG("World render poses reused", CKinematics::WorldPoseUsage.Reused);
+#endif
+	CKinematics::ReadWorldRenderPose = false;
 	if (StaticCapture && Subspaces.HasQueuedViews())
 	{
 		Subspaces.Seal();
@@ -1257,6 +1318,6 @@ void CRender::FinishStaticSceneFrame()
 	if (StaticCapture)
 	{
 		StaticCapture->TryPublish();
-		Device.FlushRenderPreparationCallbacks();
 	}
+	Device.FlushRenderPreparationCallbacks();
 }

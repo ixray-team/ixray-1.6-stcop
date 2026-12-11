@@ -154,19 +154,20 @@ FTreeVisual::ShadowWind FTreeVisual::CaptureShadowWind()
 	return {{Setup.scale, Setup.scale, 0.f, 0.f}, Setup.wind, Setup.wave};
 }
 
-FTreeVisual::DrawRange FTreeVisual::GetShadowDrawRange(float) const
+FTreeVisual::DrawRange FTreeVisual::GetDrawRangeForLod(float) const
 {
 	return {iBase, dwPrimitives, vCount};
 }
 
-FTreeVisual::DrawRange FTreeVisual_PM::GetShadowDrawRange(float Lod) const
+FTreeVisual::DrawRange FTreeVisual_PM::GetDrawRangeForLod(float Lod) const
 {
 	if (!(Lod >= 0.f) || !pSWI || !pSWI->count)
 	{
 		return {};
 	}
-	const auto& Window = pSWI->sw[iFloor((1.f - Lod) * float(pSWI->count - 1) + 0.5f)];
-	return {iBase + Window.offset, Window.num_tris, Window.num_verts};
+	const auto Index = u32(iFloor((1.f - Lod) * float(pSWI->count - 1) + 0.5f));
+	const auto& Window = pSWI->sw[Index];
+	return {iBase + Window.offset, Window.num_tris, Window.num_verts, Index};
 }
 #endif
 
@@ -387,42 +388,63 @@ int FTreeVisual::GetInstanceSlot(R_constant_table* Constants)
 	return -1;
 }
 
-void FTreeVisual::RenderInstances(FTreeVisual* const* Trees, u32 Count, const DrawRange& Range, u32 Slot)
+void FTreeVisual::BindInstances(u32 Slot)
 {
-	if (Range.PrimitiveCount == 0)
-	{
-		return;
-	}
-
+	VERIFY(InstanceData && InstanceDeclaration);
 	SetTreeConstants();
 	RCache.set_c("TreeInstanceScale", ps_r__Tree_SBC * 1.3333f);
 
 	GRHI->ShaderResourceCache->SetVSResource(Slot, InstanceData.get());
 	RCache.set_Geometry(rm_geom);
 	RCache.set_Format(InstanceDeclaration._get());
+}
+
+void FTreeVisual::DrawInstances(const DrawRange& Range, u32 Count, u32 Offset)
+{
+	constexpr u32 Stride = sizeof(u32);
+	RCache.Vertex.Buffer()->SetVertexBuffer(1, Stride, Offset * Stride);
+	RCache.RenderInstancedIndexed(ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST, vBase, 0, Range.VertexCount,
+		Range.FirstIndex, Range.PrimitiveCount, Count, 0);
+	RCache.stat.verts += Range.VertexCount * (Count - 1);
+	RCache.stat.polys += Range.PrimitiveCount * (Count - 1);
+	RCache.stat.r.s_flora.add(Range.VertexCount * Count);
+}
+
+void FTreeVisual::RenderPreparedInstances(const DrawRange& Range, u32 Slot, u32 Count, u32 Offset)
+{
+	if (Range.PrimitiveCount == 0)
+	{
+		return;
+	}
+	BindInstances(Slot);
+	DrawInstances(Range, Count, Offset);
+	GRHI->ShaderResourceCache->SetVSResource(Slot, nullptr);
+}
+
+void FTreeVisual::RenderInstances(FTreeVisual* const* Trees, u32 Count, const DrawRange& Range, u32 Slot)
+{
+	if (Range.PrimitiveCount == 0)
+	{
+		return;
+	}
+	BindInstances(Slot);
 
 	constexpr u32 Stride = sizeof(u32);
 	const u32 Capacity = RCache.Vertex.GetSize() / Stride;
 	VERIFY(Capacity > 0);
-	VERIFY(InstanceData && InstanceDeclaration);
 	for (u32 Start = 0; Start < Count;)
 	{
 		const u32 Batch = std::min(Count - Start, Capacity);
 		u32 Offset;
-		auto* Indices = static_cast<u32*>(RCache.Vertex.Lock(Batch, Stride, Offset));
+		auto* Data = static_cast<u32*>(RCache.Vertex.Lock(Batch, Stride, Offset));
 		for (u32 Index = 0; Index < Batch; ++Index)
 		{
 			const auto& Tree = *Trees[Start + Index];
 			VERIFY(Tree.InstanceData == InstanceData && Tree.rm_geom._get() == rm_geom._get() && Tree.vBase == vBase);
-			Indices[Index] = Tree.InstanceIndex;
+			Data[Index] = Tree.InstanceIndex;
 		}
 		RCache.Vertex.Unlock(Batch, Stride);
-		RCache.Vertex.Buffer()->SetVertexBuffer(1, Stride, Offset * Stride);
-		RCache.RenderInstancedIndexed(ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST, vBase, 0, Range.VertexCount,
-			Range.FirstIndex, Range.PrimitiveCount, Batch, 0);
-		RCache.stat.verts += Range.VertexCount * (Batch - 1);
-		RCache.stat.polys += Range.PrimitiveCount * (Batch - 1);
-		RCache.stat.r.s_flora.add(Range.VertexCount * Batch);
+		DrawInstances(Range, Batch, Offset);
 		Start += Batch;
 	}
 	GRHI->ShaderResourceCache->SetVSResource(Slot, nullptr);

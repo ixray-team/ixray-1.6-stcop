@@ -14,6 +14,9 @@
 #include "../xrRender/SkeletonCustom.h"
 #include "../../xrEngine/IGame_Actor.h"
 #include "../xrRender/FullDetailDistance.h"
+#include "../xrRender/dxRenderDeviceRender.h"
+#include "../../xrCore/FTimerScope.h"
+#include <cstring>
 
 ICF	float	CalcSSADynamic				(const Fvector& C, float R)
 {
@@ -34,8 +37,145 @@ ICF float GetDistFromCamera(const Fvector& from_position)
 	return adjusted_distane;
 }
 
-void CRender::render_main	(bool deffered, bool zfill)
+static void QueryMainRenderables(xr_vector<ISpatialShared>& Renderables, const CFrustum& Frustum)
 {
+	g_SpatialSpace->q_frustum(Renderables, ISpatial_DB::O_ORDERED,
+		ESPATIAL_TYPE::RENDERABLE | ESPATIAL_TYPE::RENDERABLESHADOW | ESPATIAL_TYPE::PARTICLE | ESPATIAL_TYPE::LIGHTSOURCE, Frustum);
+}
+
+void CRender::QueueWorldBones()
+{
+	PROF_EVENT("Render.WorldBones.Queue");
+	WorldBoneFrame = Device.dwFrame;
+	WorldBoneView = Device.mFullTransform;
+	CFrustum Frustum;
+	Frustum.CreateFromMatrix(WorldBoneView, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
+	QueryMainRenderables(WorldRenderables, Frustum);
+
+	const auto* ViewObject = g_pGameLevel->CurrentViewEntity();
+	const auto* ViewRoot = ViewObject ? ViewObject->H_Root() : nullptr;
+	const auto* ActorObject = g_pGameLevel->CurrentEntity();
+	const auto* ActorRoot = ActorObject ? ActorObject->H_Root() : nullptr;
+	const float FogDistanceSquared = _sqr(g_pGamePersistent->Environment().CurrentEnv->fog_distance);
+	const float FullDetail = FullDetailDistance::Get();
+	for (const auto& Spatial : WorldRenderables)
+	{
+		if ((Spatial->type & ESPATIAL_TYPE::RENDERABLE) == ESPATIAL_TYPE::NONE ||
+			Device.vCameraPosition.distance_to_sqr(Spatial->sphere.P) >= FogDistanceSquared ||
+			FullDetailDistance::IsBeyond(*Spatial, FullDetail) ||
+			CalcSSADynamic(Spatial->sphere.P, Spatial->sphere.R) <= Spatial->ssa_dyn_factor ||
+			GetDistFromCamera(Spatial->sphere.P) >= Spatial->ssa_d_cam)
+		{
+			continue;
+		}
+		const auto* Object = Spatial->dcast_CObject();
+		if (!Object || Object->getDestroy())
+		{
+			continue;
+		}
+		const auto* Root = Object->H_Root();
+		if (Root != ViewRoot && Root != ActorRoot)
+		{
+			if (PublishWorldPoses)
+			{
+				auto* Renderable = Spatial->dcast_Renderable();
+				auto* Bones = Renderable ? static_cast<CKinematics*>(PKinematics(Renderable->renderable.visual)) : nullptr;
+				// Visual callbacks can update attached game objects while the primary thread submits them.
+				if (!Bones || !Bones->CanPublishWorldRenderPose() || !Bones->QueueWorldRenderPose())
+				{
+					continue;
+				}
+			}
+			WorldBoneInputs.push_back(Spatial);
+		}
+	}
+}
+
+void CRender::CalculateWorldBones()
+{
+	PROF_EVENT("Render.WorldBones.Prepare");
+	u32 Calculated = 0;
+	for (const auto& Spatial : WorldBoneInputs)
+	{
+		auto* Renderable = Spatial->dcast_Renderable();
+		auto* Bones = Renderable ? static_cast<CKinematics*>(PKinematics(Renderable->renderable.visual)) : nullptr;
+		if (PublishWorldPoses && Bones)
+		{
+			Bones->PublishWorldRenderPose();
+			++Calculated;
+		}
+		else if (Bones && !Bones->HasCurrentPose())
+		{
+			Bones->CalculateBones(true);
+			++Calculated;
+		}
+	}
+#if defined(IXRAY_PROFILER)
+	OPTICK_TAG("World skeletons calculated", Calculated);
+#endif
+}
+
+void CRender::WaitForWorldBones()
+{
+	if (PublishWorldPoses)
+	{
+		return;
+	}
+	auto State = WorldBones.load(std::memory_order_acquire);
+	if (State == WorldBoneState::Pending &&
+		WorldBones.compare_exchange_strong(State, WorldBoneState::Idle, std::memory_order_acq_rel))
+	{
+		// A queued game task can still be picked up by the primary thread at the end of the frame.
+		PROF_EVENT("Render.WorldBones.GameTaskLate");
+		return;
+	}
+	if (State == WorldBoneState::Running)
+	{
+		PROF_EVENT("Render.WorldBones.Wait");
+		WorldBones.wait(State, std::memory_order_acquire);
+	}
+}
+
+void CRender::UpdateWorldSkeleton(IRenderable& Renderable)
+{
+	if (auto* Bones = static_cast<CKinematics*>(PKinematics(Renderable.renderable.visual)))
+	{
+		if (!Bones->GetWorldRenderPose() && (!g_PrepareWorldBones || !Bones->HasCurrentPose()))
+		{
+			PROF_EVENT("Render.WorldBones.Immediate");
+			Bones->CalculateBones(true);
+		}
+		Bones->CalculateWallmarks();
+	}
+}
+
+void CRender::UpdateMainLightTracking()
+{
+	if (auto* Object = g_pGameLevel->CurrentViewEntity(); Object && !Object->getDestroy())
+	{
+		if (auto* Tracker = static_cast<CROS_impl*>(Object->ROS()))
+		{
+			Tracker->update(Object);
+		}
+	}
+	if (!lstRenderablesMain.empty())
+	{
+		++uLastLTRACK;
+		const auto Index = uLastLTRACK % lstRenderablesMain.size();
+		if (auto* Renderable = lstRenderablesMain[Index]->dcast_Renderable())
+		{
+			if (auto* Tracker = static_cast<CROS_impl*>(Renderable->renderable_ROS()))
+			{
+				Tracker->update(Renderable);
+			}
+		}
+	}
+}
+
+bool CRender::render_main(bool deffered, bool zfill, bool DrawStaticBeforeBones)
+{
+	DiscardCameraStaticDraws();
+	bool StaticDrawn = false;
 	const auto SubmitRenderable = [&](IRenderable& Renderable)
 	{
 		if (deffered && phase == PHASE_NORMAL && StaticCapture && Subspaces.CanQueueViews())
@@ -58,42 +198,20 @@ void CRender::render_main	(bool deffered, bool zfill)
 	{
 		if(deffered)
 		{
-			// Traverse object database
-			g_SpatialSpace->q_frustum
-			(
-			lstRenderablesMain,
-			ISpatial_DB::O_ORDERED,
-			ESPATIAL_TYPE::RENDERABLE | ESPATIAL_TYPE::RENDERABLESHADOW | ESPATIAL_TYPE::PARTICLE | ESPATIAL_TYPE::LIGHTSOURCE,
-			ViewBase);//nearest sorting
-
-			// Determine visibility for dynamic part of scene
-			set_Object							(0);
-			u32 uID_LTRACK						= 0xffffffff;
-			if (phase==CRender::PHASE_NORMAL)
+			const bool UsePreparedFrustum = WorldBoneFrame == Device.dwFrame &&
+				std::memcmp(&WorldBoneView, &Device.mFullTransform, sizeof(Fmatrix)) == 0;
+			if (UsePreparedFrustum)
 			{
-				// update light-vis for current entity / actor
-				if (CObject* O = g_pGameLevel->CurrentViewEntity())
-				{
-					if(!O->getDestroy())
-					{
-						if (CROS_impl*	R = (CROS_impl*)O->ROS())
-							R->update(O);
-					}
-				}
-
-				if (lstRenderablesMain.size())
-				{
-					uLastLTRACK	++;
-					uID_LTRACK = uLastLTRACK%lstRenderablesMain.size();
-
-					// update light-vis for selected entity
-					// track lighting environment
-					if (IRenderable* renderable = (IRenderable*)lstRenderablesMain[uID_LTRACK]->dcast_Renderable())
-					{
-						if (CROS_impl* T = (CROS_impl*)renderable->renderable_ROS())
-							T->update(renderable);
-					}
-				}
+				lstRenderablesMain.swap(WorldRenderables);
+			}
+			else
+			{
+				QueryMainRenderables(lstRenderablesMain, ViewBase);
+			}
+			set_Object(nullptr);
+			if (phase == PHASE_NORMAL && WorldBoneFrame != Device.dwFrame)
+			{
+				UpdateMainLightTracking();
 			}
 		}
 		Fmatrix mftrans;
@@ -157,7 +275,29 @@ void CRender::render_main	(bool deffered, bool zfill)
 				}
 			}
 		}
+		if (DrawStaticBeforeBones && mapHUDScopeMask.size() == 0 && !DEV->HasScopeMaskElements())
+		{
+			// Scope masks require the HUD-first order of the unsplit path.
+			Device.Statistic->RenderCALC.End();
+			{
+				PROF_EVENT("Render.GBuffer.EarlyStatic");
+				CScopeTimer Timer(Device.Statistic->RenderDUMP);
+				rmNormal();
+				Target->phase_scene_begin();
+				DrawCameraOpaqueStatic();
+			}
+			Device.Statistic->RenderCALC.Begin();
+			StaticDrawn = true;
+		}
+		if (deffered && phase == PHASE_NORMAL && WorldBoneFrame == Device.dwFrame)
+		{
+			WaitForWorldBones();
+			UpdateMainLightTracking();
+		}
 		PROF_EVENT("add_dynamic")
+#if defined(IXRAY_PROFILER)
+		OPTICK_TAG("World bones preparation mode", g_PrepareWorldBones);
+#endif
 		const float full_detail_distance = FullDetailDistance::Get();
 		// Traverse frustums
 		for (u32 o_it=0; o_it<lstRenderablesMain.size(); o_it++)
@@ -215,13 +355,7 @@ void CRender::render_main	(bool deffered, bool zfill)
 							{
 								if (deffered)
 								{
-									CKinematics* pKin = (CKinematics*)renderable->renderable.visual;
-									if (pKin)
-									{
-										pKin->CalculateBones(true);
-										pKin->CalculateWallmarks();
-										//dbg_text_renderer(spatial->sphere.P);
-									}
+									UpdateWorldSkeleton(*renderable);
 								}
 								if (spatial->sphere.R > 1.f)
 								{
@@ -273,12 +407,7 @@ void CRender::render_main	(bool deffered, bool zfill)
 								{
 									if(deffered)
 									{
-										CKinematics* pKin = (CKinematics*)renderable->renderable.visual;
-										if(pKin)
-										{
-											pKin->CalculateBones(true);
-											pKin->CalculateWallmarks();
-										}
+										UpdateWorldSkeleton(*renderable);
 									}
 									if(spatial->sphere.R>1.f)
 									{
@@ -328,6 +457,7 @@ void CRender::render_main	(bool deffered, bool zfill)
 			g_hud->Render_Last();		// HUD
 		}
 	}
+	return StaticDrawn;
 }
 
 void CRender::render_menu() {
@@ -480,6 +610,7 @@ void CRender::Render()
 
 	if (DrawReflections)
 	{
+		WaitForWorldBones();
 		ps_r_taa_jitter.set(0, 0, -1);
 		ps_r_taa_jitter_full.set(ps_r_taa_jitter);
 
@@ -535,6 +666,7 @@ void CRender::Render()
 		GPU_EVENT(DEFER_ZPREFILL);
 		if (ps_r2_ls_flags.test(R2FLAG_ZFILL))
 		{
+			WaitForWorldBones();
 			Device.Statistic->RenderCALC.Begin();
 			r_pmask(true, false);	// enable priority "0"
 			phase = PHASE_SMAP;
@@ -560,7 +692,13 @@ void CRender::Render()
 	r_pmask										(true,false,true);	// enable priority "0",+ capture wmarks
 	phase										= PHASE_NORMAL;
 
-	render_main									(true);
+	const bool SplitScene = ps_r2_ls_flags.test(R2FLAG_EXP_SPLIT_SCENE);
+	const bool StaticDrawn = render_main(true, false,
+		g_DrawStaticBeforeWorldBones && SplitScene && WorldBoneFrame == Device.dwFrame);
+#if defined(IXRAY_PROFILER)
+	OPTICK_TAG("Early static G-buffer mode", g_DrawStaticBeforeWorldBones);
+	OPTICK_TAG("Early static G-buffer used", int(StaticDrawn));
+#endif
 	r_pmask										(true,false);	// disable priority "1"
 	Device.Statistic->RenderCALC.End			();
 	QueueLightShadows(Lights.package);
@@ -577,17 +715,12 @@ void CRender::Render()
 		SpotShadowRecorder.reset();
 	}
 
-	bool	split_the_scene_to_minimize_wait		= false;
-	if (ps_r2_ls_flags.test(R2FLAG_EXP_SPLIT_SCENE))	split_the_scene_to_minimize_wait=true;
-
-	if (mapHUDScopeMask.size() > 0) 
-	{
-		split_the_scene_to_minimize_wait = FALSE;
-	}
-
+	const bool split_the_scene_to_minimize_wait = SplitScene && mapHUDScopeMask.size() == 0;
 	rmNormal();
-
-	Target->u_setrt((u32)RCache.get_width(), (u32)RCache.get_height(), nullptr, nullptr, nullptr, RDepth);
+	if (!StaticDrawn)
+	{
+		Target->u_setrt((u32)RCache.get_width(), (u32)RCache.get_height(), nullptr, nullptr, nullptr, RDepth);
+	}
 
 	//******* Main render :: PART-0	-- first
 	if (!split_the_scene_to_minimize_wait)
@@ -598,7 +731,7 @@ void CRender::Render()
 		r_dsgraph_render_hud					();
 		r_dsgraph_render_scope					();
 		Target->phase_scene_begin				();
-		r_dsgraph_render_graph(0);
+		DrawCameraOpaque();
 		r_dsgraph_render_lods					(true,true);
 		if(Details)	Details->Render				();
 		Target->phase_scene_end					();
@@ -606,9 +739,21 @@ void CRender::Render()
 	else 
 	{
 		GPU_EVENT(DEFER_PART0_SPLIT);
-		// level, SPLIT
-		Target->phase_scene_begin				();
-		r_dsgraph_render_graph(0);
+		if (StaticDrawn)
+		{
+			PROF_EVENT("Render.GBuffer.Dynamic");
+			CScopeTimer Timer(Device.Statistic->RenderDUMP);
+			if (std::ranges::any_of(mapNormalPasses[0], [](auto& Pass) { return Pass.size() != 0; }))
+			{
+				DrawStaticPasses(mapNormalPasses[0], true);
+			}
+			DrawMatrixPasses(0, true, nullptr, false);
+		}
+		else
+		{
+			Target->phase_scene_begin();
+			DrawCameraOpaque();
+		}
 		Target->disable_aniso					();
 	}
 

@@ -25,12 +25,17 @@ protected:
 		u32 FirstIndex;
 		u32 PrimitiveCount;
 		u32 VertexCount;
+#if defined(USE_DX11) && RENDER == R_R4
+		u32 LodIndex = 0;
+#endif
 	};
 
 #if defined(USE_DX11) && RENDER == R_R4
 	ref_declaration InstanceDeclaration;
 	xr_shared_ptr<IRHIShaderResourceView> InstanceData;
 	u32 InstanceIndex = 0;
+	void BindInstances(u32 Slot);
+	void DrawInstances(const DrawRange& Range, u32 Count, u32 Offset);
 #endif
 public:
 	virtual DrawRange GetDrawRange(float Lod);
@@ -44,13 +49,15 @@ public:
 
 	static ShadowWind CaptureShadowWind();
 	const Fmatrix& GetShadowTransform() const { return xform; }
-	virtual DrawRange GetShadowDrawRange(float Lod) const;
+	virtual DrawRange GetDrawRangeForLod(float Lod) const;
 
 	static constexpr u32 DeferInstanceUpload = 1u << 1;
 	static void UploadInstances(FTreeVisual* const* Trees, u32 Count);
 	static int GetInstanceSlot(R_constant_table* Constants = nullptr);
 	IRHIShaderResourceView* GetInstanceData() const { return InstanceData.get(); }
+	u32 GetInstanceIndex() const { return InstanceIndex; }
 	void RenderInstances(FTreeVisual* const* Trees, u32 Count, const DrawRange& Range, u32 Slot);
+	void RenderPreparedInstances(const DrawRange& Range, u32 Slot, u32 Count, u32 Offset);
 #endif
 	virtual void Render			(float LOD		);									// LOD - Level Of Detail  [0.0f - min, 1.0f - max], Ignored
 	virtual void Load			(const char* N, IReader *data, u32 dwFlags);
@@ -85,7 +92,8 @@ private:
 public:
 	DrawRange GetDrawRange(float Lod) override;
 #if defined(USE_DX11) && RENDER == R_R4
-	DrawRange GetShadowDrawRange(float Lod) const override;
+	DrawRange GetDrawRangeForLod(float Lod) const override;
+	void SetLastLod(u32 Index) { last_lod = Index; }
 #endif
 					FTreeVisual_PM	(void);
 	virtual			~FTreeVisual_PM	(void);
