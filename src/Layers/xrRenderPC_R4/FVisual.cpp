@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "WindowLighting.h"
 #include "../../xrEngine/Fmesh.h"
 #include "FVisual.h"
 #include "../../xrEngine/EngineAPI.h"
@@ -208,6 +209,10 @@ void Fvisual::Render(float)
 {
 	if (dwPrimitives == 0)
 		return;
+	if (RCache.hemi.WindowLightData)
+	{
+		WindowLighting::ApplyRigid(vis.box, RCache.xforms.m_w);
+	}
 	if (m_fast && RImplementation.phase == CRender::PHASE_SMAP && fast_usable())
 	{
 		RCache.set_Geometry(m_fast->rm_geom);

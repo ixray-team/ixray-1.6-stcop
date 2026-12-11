@@ -12,6 +12,7 @@ public:
 
 	RHIShaderConstant*		c_lit_color;
 	RHIShaderConstant*		c_lit_dir;
+	RHIShaderConstant* WindowLightData;
 
 	RHIShaderConstant*		c_tfactor;
 	RHIShaderConstant*		c_selection;

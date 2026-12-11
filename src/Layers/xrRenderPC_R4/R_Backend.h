@@ -150,6 +150,16 @@ public:
 	}
 
 	IC	void						get_ConstantDirect	(shared_str& n, u32 DataSize, void** pVData, void** pGData, void** pPData);
+	void SetPixelConstantBlock(const RHIShaderConstant& Constant, const void* Data, u32 Size)
+	{
+		VERIFY((Constant.destination & RC_dest_pixel) && Constant.fixed_id <= 0);
+		const u32 Slot = (Constant.destination & RC_dest_pixel_cb_index_mask) >> RC_dest_pixel_cb_index_shift;
+		auto& Buffer = m_aPixelConstants[Slot];
+		if (Buffer && Buffer->WriteIfChanged(Constant.ps.index, Data, Size))
+		{
+			constants.MarkDirty(*Buffer);
+		}
+	}
 
 	IC  float							get_width();
 	IC  float							get_height();	

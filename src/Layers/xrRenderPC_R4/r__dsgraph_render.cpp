@@ -10,6 +10,7 @@
 #include "FBasicVisual.h"
 #include "CHudInitializer.h"
 #include "SkeletonCustom.h"
+#include "WindowLighting.h"
 #include "SVGStorage.h"
 
 using namespace		R_dsgraph;
@@ -85,6 +86,10 @@ void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear)
 											RCache.LOD.set_LOD(LOD);
 											if (Ni.geom)
 											{
+												if (RCache.hemi.WindowLightData)
+												{
+													WindowLighting::ApplyRigid(Ni.pVisual->vis.box, Fidentity);
+												}
 												RCache.set_Geometry(Ni.geom);
 												RCache.Render(ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST, Ni.vBase, 0, Ni.vCount, Ni.iBase, Ni.pCount);
 												RCache.stat.r.s_static.add(Ni.vCount);

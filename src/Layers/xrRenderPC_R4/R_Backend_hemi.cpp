@@ -15,6 +15,7 @@ void R_hemi::unmap()
 	c_material	= 0;
 	c_lit_color = 0;
 	c_lit_dir = 0;
+	WindowLightData = nullptr;
 	c_selection = 0;
 	c_tfactor = 0;
 }

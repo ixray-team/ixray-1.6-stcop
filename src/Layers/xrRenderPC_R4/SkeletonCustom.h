@@ -4,6 +4,7 @@
 
 #include "FHierrarhyVisual.h"
 #include "HairDynamics.h"
+#include "WindowLighting.h"
 #include "../../xrEngine/bone.h"
 #include "../../Include/xrRender/Kinematics.h"
 #include "../../xrEngine/VisMask.h"
@@ -101,6 +102,8 @@ private:
 		bool Enabled = false;
 	};
 	xr_unique_ptr<SurfaceShaderSwitch> ShaderSwitch;
+	xr_unique_ptr<WindowLighting::Instance> WindowLights;
+	void ApplyWindowLights(CSkeletonX& Drawn, const Fmatrix& World, const CBoneInstance* Pose);
 	CBoneInstance* SkinningBones();
 
 public:

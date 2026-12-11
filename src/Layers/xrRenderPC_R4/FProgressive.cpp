@@ -3,6 +3,7 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "WindowLighting.h"
 
 
 #include "../../xrEngine/Fmesh.h"
@@ -68,6 +69,10 @@ void FProgressive::Load		(const char* N, IReader *data, u32 dwFlags)
 
 void FProgressive::Render	(float LOD)
 {
+	if (RCache.hemi.WindowLightData)
+	{
+		WindowLighting::ApplyRigid(vis.box, RCache.xforms.m_w);
+	}
 	//PROF_EVENT("FProgressive::Render");
 	if (m_fast && RImplementation.phase==CRender::PHASE_SMAP && fast_usable())
 	{

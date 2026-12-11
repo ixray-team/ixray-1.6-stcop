@@ -116,6 +116,12 @@ class cl_lit_dir : public RHIShaderConstant::Setup {
 
 static cl_lit_dir binder_lit_dir;
 
+class WindowLightBinding final : public RHIShaderConstant::Setup
+{
+	void setup(RHIShaderConstant* Constant) override { RCache.hemi.WindowLightData = Constant; }
+};
+static WindowLightBinding WindowLights;
+
 class cl_hemi_cube_pos_faces: public RHIShaderConstant::Setup
 {
 	virtual void setup(RHIShaderConstant* C) override {RCache.hemi.set_c_pos_faces(C);}
@@ -752,6 +758,7 @@ void	CBlender_Compile::SetMapping()
 
 	r_Constant("L_model_light_color", &binder_lit_color);
 	r_Constant("L_model_light_dir", &binder_lit_dir);
+	r_Constant("WindowLightData", &WindowLights);
 
 	r_Constant("m_texgen", &binder_texgen);
 	r_Constant("mVPTexgen", &binder_VPtexgen);

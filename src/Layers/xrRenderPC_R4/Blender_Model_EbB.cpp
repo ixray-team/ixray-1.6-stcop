@@ -8,6 +8,7 @@
 
 
 #include "Blender_Model_EbB.h"
+#include "WindowLighting.h"
 #include "uber_deffer.h"
 
 //////////////////////////////////////////////////////////////////////
@@ -135,6 +136,12 @@ void CBlender_Model_EbB::Compile(CBlender_Compile& C)
 			uber_deffer_editor_end(C);
 		}
 		return;
+	}
+
+	const bool WorldPass = C.iElement == SE_R2_NORMAL_HQ || C.iElement == SE_R2_NORMAL_LQ || C.iElement == SE_R2_REFLECTIONS;
+	if (WorldPass && oBlend.value && xr_strcmp(getName(), WindowLighting::Material) == 0)
+	{
+		RImplementation.addShaderOption("WINDOW_LIGHT_LIMIT", xr_string::ToString(WindowLighting::MaxLights).c_str());
 	}
 
 	if (C.iElement == SE_R2_UI)
