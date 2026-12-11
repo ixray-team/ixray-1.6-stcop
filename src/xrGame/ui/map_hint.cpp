@@ -37,6 +37,7 @@ void CUIMapLocationHint::Init(CUIXml& uiXml, const char* path)
 		S = init_static_field(xml_new, "hint_item", "description");
 		AttachChild(S);
 		m_info["simple_text"] = S;
+		SimpleTextWidth = S->GetWidth();
 		return;
 	}
 
@@ -47,6 +48,7 @@ void CUIMapLocationHint::Init(CUIXml& uiXml, const char* path)
 	S = init_static_field			(uiXml, path, "simple_text");
 	AttachChild						(S);
 	m_info["simple_text"]			= S;
+	SimpleTextWidth = S->GetWidth();
 
 	S = init_static_field			(uiXml, path, "t_icon");
 	AttachChild						(S);
@@ -95,7 +97,9 @@ void CUIMapLocationHint::Draw_()
 void CUIMapLocationHint::SetInfoStr(const char* Text)
 {
 	SetInfoMode(1);
-	m_info["simple_text"]->TextItemControl()->SetTextST(Text);
+	CUIStatic* SimpleText = m_info["simple_text"];
+	SimpleText->SetWidth(SimpleTextWidth);
+	SimpleText->TextItemControl()->SetTextST(Text);
 }
 
 void CUIMapLocationHint::SetInfoMSpot(CMapSpot* spot)
@@ -155,7 +159,7 @@ void CUIMapLocationHint::SetInfoTask(CGameTask* task)
 	TimeRemaining->SetWndPos(Fvector2().set(TextX, TimeRemaining->GetWndPos().y));
 }
 
-void CUIMapLocationHint::UpdateLayout()
+void CUIMapLocationHint::UpdateLayout(const Frect& Bounds)
 {
 	CUIStatic* SimpleText = m_info["simple_text"];
 	const bool IsSimple = SimpleText->IsShown();
@@ -177,10 +181,26 @@ void CUIMapLocationHint::UpdateLayout()
 
 	if (IsSimple)
 	{
+		constexpr float Padding = 20.f;
+		const Fvector2 TextPos = SimpleText->GetWndPos();
+		const Fvector2 BoundsSize = {Bounds.width(), Bounds.height()};
+		const float MaxWidth = std::max(1.f, BoundsSize.x - TextPos.x - Padding);
+		const float MaxHeight = BoundsSize.y - TextPos.y - Padding;
+		if (MetricsChanged || !SimpleTextBoundsSize.similar(BoundsSize))
+		{
+			SimpleText->SetWidth(SimpleTextWidth);
+			SimpleTextBoundsSize = BoundsSize;
+		}
+		SimpleText->SetWidth(std::clamp(SimpleText->GetWidth(), 1.f, MaxWidth));
 		MeasureText(*SimpleText);
+		while (SimpleText->GetHeight() > MaxHeight && SimpleText->GetWidth() < MaxWidth)
+		{
+			SimpleText->SetWidth(std::min(MaxWidth, SimpleText->GetWidth() * 1.5f));
+			SimpleText->AdjustHeightToText();
+		}
 		SetWndSize(Fvector2().set(
-			SimpleText->GetWndPos().x + SimpleText->GetWidth() + 20.f,
-			std::max(64.f, SimpleText->GetWndPos().y + SimpleText->GetHeight() + 20.f)));
+			TextPos.x + SimpleText->GetWidth() + Padding,
+			std::max(64.f, TextPos.y + SimpleText->GetHeight() + Padding)));
 		return;
 	}
 
