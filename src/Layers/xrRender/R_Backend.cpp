@@ -45,6 +45,9 @@ void CBackend::OnDeviceCreate	()
 
 void CBackend::OnDeviceDestroy()
 {
+#ifdef USE_DX11
+	InputLayoutCache.fill({});
+#endif
 	// streams
 	Index.Destroy		();
 	Vertex.Destroy		();

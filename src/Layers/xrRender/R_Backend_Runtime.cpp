@@ -67,31 +67,23 @@ void CBackend::OnFrameBegin	()
 void CBackend::ReportInputLayoutFailure(HRESULT Result)
 {
 	const auto* Draw = InputLayoutDraw;
-	const auto [Entry, First] = decl->ReportedInputLayouts.try_emplace(InputLayoutShader, Draw != nullptr);
-	if (First || (Draw && !Entry->second))
+	if ((Draw || Result != E_INVALIDARG) && decl->MarkInputLayoutReported(*InputLayoutShader, Draw != nullptr))
 	{
-		Entry->second = Draw != nullptr;
-		const shared_str Visual = Draw ? Draw->pVisual->getDebugName() : shared_str{};
-		Msg("! [input layout] HRESULT=0x%08X VS='%s' declaration=%p stride=%u elements=%u",
-			u32(Result), InputLayoutShader->cName.c_str(), static_cast<const void*>(decl), vb_stride, u32(decl->dx10_dcl_code.size()));
-
-		for (const auto& Element : decl->dx10_dcl_code)
+		if (Result != E_INVALIDARG)
 		{
-			Msg("! [input layout]   %s%u format=%u slot=%u offset=%u class=%u step=%u",
-				Element.SemanticName, Element.SemanticIndex, u32(Element.Format), Element.InputSlot,
-				Element.AlignedByteOffset, u32(Element.InputSlotClass), Element.InstanceDataStepRate);
+			decl->LogInputLayoutFailure(*InputLayoutShader, vb_stride, Result);
 		}
-
 		if (Draw)
 		{
 			const auto* Object = Draw->pObject ? Draw->pObject->dcast_CObject() : nullptr;
 			const shared_str Name = Object ? Object->cName() : shared_str{};
 			const shared_str Section = Object ? Object->cNameSect() : shared_str{};
 			const shared_str Model = Object ? Object->cNameVisual() : shared_str{};
-			Msg("! [input layout] object='%s' id=%d section='%s' model='%s' mesh='%s' type=%u position=(%.3f, %.3f, %.3f)",
+			const shared_str Visual = Draw->pVisual->getDebugName();
+			Msg("! [input layout] object='%s' id=%d section='%s' model='%s' mesh='%s' type=%u position=(%.3f, %.3f, %.3f) VS='%s' declaration=%p",
 				Name ? Name.c_str() : "-", Object ? int(Object->ID()) : -1, Section ? Section.c_str() : "-",
 				Model ? Model.c_str() : "-", Visual ? Visual.c_str() : "-", Draw->pVisual->Type,
-				Draw->Matrix.c.x, Draw->Matrix.c.y, Draw->Matrix.c.z);
+				Draw->Matrix.c.x, Draw->Matrix.c.y, Draw->Matrix.c.z, InputLayoutShader->cName.c_str(), static_cast<const void*>(decl));
 		}
 	}
 
@@ -169,6 +161,7 @@ void CBackend::Invalidate	()
 	m_PrimitiveTopology			= D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;
 	m_bChangedRTorZB			= false;
 	InputLayoutShader = nullptr;
+	InputLayoutCache.fill({});
 	for (int i=0; i<MaxCBuffers; ++i)
 	{
 		m_aPixelConstants[i] = 0;

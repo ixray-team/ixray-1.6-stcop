@@ -243,7 +243,7 @@ bool CapturePass(Pass& Output, const SPass& Material, const SGeometry& Geometry,
 		return false;
 	}
 	ID3D11InputLayout* InputLayout = nullptr;
-	if (FAILED(Geometry.dcl->GetOrCreateInputLayout(Material.vs->signature->signature, InputLayout)) || !InputLayout)
+	if (FAILED(Geometry.dcl->GetOrCreateInputLayout(*Material.vs, Geometry.vb_stride, InputLayout)) || !InputLayout)
 	{
 		return false;
 	}
