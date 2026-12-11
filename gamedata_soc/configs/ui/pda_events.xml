@@ -147,12 +147,12 @@
 						<texture>ui_string_03</texture>
 
 						<tool_bar>
-							<global_map_btn x="0" y="1" width="21" height="15" check_mode="0"  hint="global_map_btn_hint">
+							<global_map_btn x="0" y="1" width="15" height="15" keep_aspect="1" check_mode="0"  hint="global_map_btn_hint">
 							<window_name>global_map_btn</window_name>
 								<texture>ui_icons_newPDA_compas</texture>
 							</global_map_btn>
 
-							<actor_btn x="22" y="1" width="21" height="15" check_mode="0" hint="actor_btn_hint">
+							<actor_btn x="22" y="1" width="15" height="15" keep_aspect="1" check_mode="0" hint="actor_btn_hint">
 							<window_name>actor_btn</window_name>
 							<texture>ui_icons_newPDA_showpers</texture>
 							</actor_btn>								

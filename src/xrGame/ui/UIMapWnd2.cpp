@@ -5,6 +5,7 @@
 #include "../../xrEngine/xr_input.h"
 #include "../../xrUI/Widgets/UI3tButton.h"
 #include "../../xrUI/UIHelper.h"
+#include "../HudPdaAnimator.h"
 #include "UITaskWnd.h"
 #include "PdaConstants.h"
 #include "../../xrEngine/string_table.h"
@@ -174,9 +175,15 @@ void CUIMapWnd::init_xml_nav(CUIXml& xml, const char* start_from)
 		string512 temp;
 		auto registerToolbarButtonLambda = [this, &xml, &pth, &temp](u8 navIndex, const char* buttonName)
 		{
-			m_btn_nav[navIndex] = UIHelper::Create3tButton(xml, xr_strconcat(temp, pth, buttonName), UIMainMapHeader);
-			Register(m_btn_nav[navIndex]);
-			RegisterNavButtonByName(m_btn_nav[navIndex]);
+			const char* ButtonPath = xr_strconcat(temp, pth, buttonName);
+			CUI3tButton* const Button = UIHelper::Create3tButton(xml, ButtonPath, UIMainMapHeader);
+			if (xml.ReadAttribInt(ButtonPath, 0, "keep_aspect", 0) != 0)
+			{
+				Button->SetWidth(Button->GetWidth() * CHudPdaAnimator::GetPDAScreen_kx());
+			}
+			m_btn_nav[navIndex] = Button;
+			Register(Button);
+			RegisterNavButtonByName(Button);
 		};
 
 		registerToolbarButtonLambda(btn_zoom_reset, ":global_map_btn");
