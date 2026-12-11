@@ -1006,12 +1006,6 @@ public:
 			return false;
 		}
 		PROF_EVENT("Render.SpotShadow.CaptureDetails");
-		DetailFog = Manager->GetFogView();
-		if (DetailFog.Distance <= 0.f)
-		{
-			return false;
-		}
-		FilterFog = Manager->NeedsFogRecheck(DetailFog);
 		auto& Target = *Renderer.Target;
 		auto* RTV = static_cast<ID3D11RenderTargetView*>(Target.rt_smap_surf->pRT->GetRawRTV());
 		auto* DSV = static_cast<ID3D11DepthStencilView*>(Target.rt_smap_depth->pZRT->GetRawDSV());
@@ -1107,7 +1101,7 @@ public:
 		bool Bound = false;
 		for (const auto& Item : Items)
 		{
-			if (View.Position.distance_to_sqr(Item.pos) >= View.RangeSquared || (FilterFog && !DetailFog.Contains(Item.pos)))
+			if (View.Position.distance_to_sqr(Item.pos) >= View.RangeSquared)
 			{
 				continue;
 			}
@@ -1186,8 +1180,6 @@ private:
 	xr_array<Fvector4, 2> DetailWaves;
 	xr_array<Fvector4, 2> DetailWinds;
 	float DetailAlphaReference = 0.f;
-	CDetailManager::FogView DetailFog;
-	bool FilterFog = false;
 	CommandBindings Bindings;
 };
 
