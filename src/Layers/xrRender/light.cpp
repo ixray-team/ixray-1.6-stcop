@@ -351,7 +351,12 @@ static Fmatrix LightBasis(const Fvector& position, const Fvector& direction, con
 static void ShadowMatrices(const Fmatrix& Basis, float Cone, float Near, float Range, Fmatrix& View, Fmatrix& Projection)
 {
 	View.build_camera_dir(Basis.c, Basis.k, Basis.j);
-	Projection.build_projection(std::min(Cone + deg2rad(5.f), PI * 0.98f), 1.f, Near, Range + EPS_S);
+
+	// Short lights can have a range smaller than their requested near plane.
+	constexpr float MaxNearPlaneRatio = 0.9f;
+	const float FarPlane = std::max(Range + EPS_S, 2.f * EPS);
+	const float NearPlane = std::clamp(Near, EPS, FarPlane * MaxNearPlaneRatio);
+	Projection.build_projection(std::min(Cone + deg2rad(5.f), PI * 0.98f), 1.f, NearPlane, FarPlane);
 }
 
 void light::xform_calc()
