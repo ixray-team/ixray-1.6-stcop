@@ -4385,13 +4385,7 @@ bool CCar::Use(const Fvector& pos,const Fvector& dir,const Fvector& foot_pos)
 			m_pending_seat = SelectEntrySeat(Fvector().add(pos, foot_pos).mul(0.5f));
 
 			if(active_camera->tag != EctFirstCam)
-			{
-				if(SDoor* LastDoor = GNearestDoor(this, m_doors))
-				{
-					if(LastDoor->state!=CCar::SDoor::closed)
-						LastDoor->Close();
-				}
-			}
+				CloseEnterableDoors();
 			return true;
 		}
 	}

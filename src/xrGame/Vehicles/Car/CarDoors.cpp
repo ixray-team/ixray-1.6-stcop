@@ -1835,6 +1835,34 @@ bool CCar::HasOpenNormalDoor() const
 	return false;
 }
 
+void CCar::CloseEnterableDoors()
+{
+	// Entering a car in third person closes every door the actor could use to
+	// get in, not only the one he aimed at: several open leaves around the
+	// cabin look broken once the actor is already inside. non_exitable only
+	// hides a door from the exit search, so such a door is closed as well.
+	const u16 TrunkBone = GetTrunkBone();
+
+	for (auto& DoorEntry : m_doors)
+	{
+		SDoor& Door = DoorEntry.second;
+
+		// A rigid door has no leaf to animate and always stays closed.
+		if (!Door.joint)
+			continue;
+		if (Door.bone_id == BI_NONE || Door.bone_id == TrunkBone)
+			continue;
+		if (Door.non_enterable)
+			continue;
+		// Close() has no broken branch: a destroyed leaf is already out of the
+		// way and must not be driven by a dead motor.
+		if (Door.state == SDoor::closed || Door.state == SDoor::closing || Door.state == SDoor::broken)
+			continue;
+
+		Door.Close();
+	}
+}
+
 u16 CCar::GetDoorBone(u16 id)
 {
 	IKinematics* K = PKinematics(Visual());
