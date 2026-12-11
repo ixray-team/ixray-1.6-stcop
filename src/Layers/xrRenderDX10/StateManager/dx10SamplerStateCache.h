@@ -27,12 +27,13 @@ public:
 
 	SHandle	GetState(RHISampleDesc& desc );
 
-	void	VSApplySamplers(HArray &samplers);
-	void	PSApplySamplers(HArray &samplers);
-	void	GSApplySamplers(HArray &samplers);
-	void	HSApplySamplers(HArray &samplers);
-	void	DSApplySamplers(HArray &samplers);
-	void	CSApplySamplers(HArray &samplers);
+	void	VSApplySamplers(const HArray& Samplers);
+	void	PSApplySamplers(const HArray& Samplers);
+	void	GSApplySamplers(const HArray& Samplers);
+	void	HSApplySamplers(const HArray& Samplers);
+	void	DSApplySamplers(const HArray& Samplers);
+	void	CSApplySamplers(const HArray& Samplers);
+	void	InvalidateComputeBindings();
 
 	void	SetMaxAnisotropy( UINT uiMaxAniso);
 	void SetMipLodBias(float mipMapLODBias);
@@ -53,25 +54,29 @@ private:
 	void	CreateState(RHISampleDesc desc, IDeviceState** ppIState );
 	SHandle	FindState( const RHISampleDesc& desc, u32 StateCRC );
 
-	void	PrepareSamplerStates(
-		HArray &samplers, 
-		ID3DSamplerState	*pSS[D3D_COMMONSHADER_SAMPLER_SLOT_COUNT],
-		SHandle pCurrentState[D3D_COMMONSHADER_SAMPLER_SLOT_COUNT],
-		u32	&uiMin,
-		u32	&uiMax
-	) const;
+	static constexpr u32 SamplerSlots = D3D_COMMONSHADER_SAMPLER_SLOT_COUNT;
+	static constexpr u32 UnknownCount = SamplerSlots + 1;
+
+	struct Bindings
+	{
+		xr_array<SHandle, SamplerSlots> Handles{};
+		u32 Count = UnknownCount;
+	};
+
+	template <typename Setter>
+	void ApplySamplers(const HArray& Samplers, Bindings& Current, Setter SetSamplers) const;
 
 	//	Private data
 private:
 	//	This must be cleared on device destroy
 	xr_vector<StateRecord>	m_StateArray;
 
-	SHandle					m_aPSSamplers[D3D_COMMONSHADER_SAMPLER_SLOT_COUNT];
-	SHandle					m_aVSSamplers[D3D_COMMONSHADER_SAMPLER_SLOT_COUNT];
-	SHandle					m_aGSSamplers[D3D_COMMONSHADER_SAMPLER_SLOT_COUNT];
-	SHandle					m_aHSSamplers[D3D_COMMONSHADER_SAMPLER_SLOT_COUNT];
-	SHandle					m_aDSSamplers[D3D_COMMONSHADER_SAMPLER_SLOT_COUNT];
-	SHandle					m_aCSSamplers[D3D_COMMONSHADER_SAMPLER_SLOT_COUNT];
+	Bindings PixelBindings;
+	Bindings VertexBindings;
+	Bindings GeometryBindings;
+	Bindings HullBindings;
+	Bindings DomainBindings;
+	Bindings ComputeBindings;
 
 	u32						m_uiMaxAnisotropy;
 	float m_mipLodBias;

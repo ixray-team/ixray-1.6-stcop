@@ -73,7 +73,7 @@ ref_constant R_constant_table::get(shared_str& S)
 	c_table::iterator I = table.begin();
 	c_table::iterator E = table.end();
 	for (; I != E; ++I) {
-		ref_constant	C = *I;
+		const ref_constant& C = *I;
 		if (C->name.equal(S))	return C;
 	}
 	return	nullptr;

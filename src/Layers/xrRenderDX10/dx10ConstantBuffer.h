@@ -30,7 +30,8 @@ public:
 	void*			AccessDirect(RHIShaderConstant::Loader& L, u32 DataSize);
 
 private:
-	Fvector4*		Access(u16	offset);
+	void Write(u32 Offset, const void* Data, u32 Size);
+	void WriteMatrix(RHIShaderConstant* Constant, const RHIShaderConstant::Loader& Layout, u32 Element, const Fmatrix& Matrix);
 
 private:
 	shared_str							m_strBufferName;
