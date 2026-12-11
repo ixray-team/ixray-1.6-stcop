@@ -22,6 +22,14 @@ Fmatrix CRenderTarget::GetSpotShadowTexelAdjust(const light& Light)
 	};
 }
 
+Fvector4 CRenderTarget::GetSpotShadowUvBounds(const Fmatrix& TexelAdjust)
+{
+	// The inner viewport leaves enough room for PCF taps on the tile border.
+	const float HalfExtent = TexelAdjust._11;
+	return {TexelAdjust._41 - HalfExtent, TexelAdjust._42 - HalfExtent,
+		TexelAdjust._41 + HalfExtent, TexelAdjust._42 + HalfExtent};
+}
+
 void CRenderTarget::accum_spot(light* L, bool UseShadow)
 {
 	if (L == nullptr)
@@ -99,8 +107,8 @@ void CRenderTarget::accum_spot(light* L, bool UseShadow)
 
 	// Shadow xform (+texture adjustment matrix)
 	Fmatrix			m_Shadow, m_Lmap;
+	const Fmatrix ShadowTexelAdjust = GetSpotShadowTexelAdjust(*L);
 	{
-		const Fmatrix ShadowTexelAdjust = GetSpotShadowTexelAdjust(*L);
 		const auto* Shadow = UseShadow && L->flags.bShadow ? RImplementation.GetSpotShadowGraph(*L) : nullptr;
 
 		// compute xforms
@@ -164,9 +172,14 @@ void CRenderTarget::accum_spot(light* L, bool UseShadow)
 		RCache.set_c("m_texgen", m_Texgen);
 		RCache.set_c("m_texgen_J", m_Texgen_J);
 		RCache.set_c("m_shadow", m_Shadow);
+		if (UseShadow && L->flags.bShadow)
+		{
+			RCache.set_c("m_shadow_tile", GetSpotShadowUvBounds(ShadowTexelAdjust));
+		}
 		RCache.set_c("Ldynamic_hud", (int)L->flags.bHudMode);
 		RCache.set_ca("m_lmap", 0, m_Lmap._11, m_Lmap._21, m_Lmap._31, m_Lmap._41);
 		RCache.set_ca("m_lmap", 1, m_Lmap._12, m_Lmap._22, m_Lmap._32, m_Lmap._42);
+		RCache.set_c("m_lmap_w", m_Lmap._14, m_Lmap._24, m_Lmap._34, m_Lmap._44);
 
 		RCache.set_Stencil(true, D3DCMP_LESSEQUAL, dwLightMarkerID, 0xff, 0x00);
 		draw_volume(L);

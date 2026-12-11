@@ -46,7 +46,9 @@ struct Constants
 	Fmatrix Texgen;
 	Fmatrix TexgenJitter;
 	Fmatrix Shadow;
+	Fvector4 ShadowTile;
 	xr_array<Fvector4, 2> Lightmap;
+	Fvector4 LightmapW;
 	Fvector4 Position;
 	Fvector4 Color;
 	s32 Hud = 0;
@@ -75,7 +77,9 @@ constexpr ConstantDesc ConstantFields[]{
 	{"m_texgen", offsetof(Constants, Texgen), sizeof(Fmatrix), D3D_SVC_MATRIX_ROWS, 0},
 	{"m_texgen_J", offsetof(Constants, TexgenJitter), sizeof(Fmatrix), D3D_SVC_MATRIX_ROWS, 0},
 	{"m_shadow", offsetof(Constants, Shadow), sizeof(Fmatrix), D3D_SVC_MATRIX_ROWS, 0},
+	{"m_shadow_tile", offsetof(Constants, ShadowTile), sizeof(Fvector4), D3D_SVC_VECTOR, 0},
 	{"m_lmap", offsetof(Constants, Lightmap), 2 * sizeof(Fvector4), D3D_SVC_VECTOR, 2},
+	{"m_lmap_w", offsetof(Constants, LightmapW), sizeof(Fvector4), D3D_SVC_VECTOR, 0},
 	{"Ldynamic_pos", offsetof(Constants, Position), sizeof(Fvector4), D3D_SVC_VECTOR, 0},
 	{"Ldynamic_color", offsetof(Constants, Color), sizeof(Fvector4), D3D_SVC_VECTOR, 0},
 	{"Ldynamic_hud", offsetof(Constants, Hud), sizeof(s32), D3D_SVC_SCALAR, 0},
@@ -712,7 +716,8 @@ private:
 			{
 				const auto Member = ConstantFields[Index].Member;
 				if (Layout.Fields[Index].Slot != u8(-1) &&
-					(Member == offsetof(Constants, Shadow) || Member == offsetof(Constants, Lightmap)))
+					(Member == offsetof(Constants, Shadow) || Member == offsetof(Constants, ShadowTile) ||
+						Member == offsetof(Constants, Lightmap) || Member == offsetof(Constants, LightmapW)))
 				{
 					return false;
 				}
@@ -848,8 +853,10 @@ private:
 				Cookie.mulA_44(Project);
 				Values.Lightmap[0] = {Cookie._11, Cookie._21, Cookie._31, Cookie._41};
 				Values.Lightmap[1] = {Cookie._12, Cookie._22, Cookie._32, Cookie._42};
+				Values.LightmapW = {Cookie._14, Cookie._24, Cookie._34, Cookie._44};
 				if (Draw.Shadowed)
 				{
+					Values.ShadowTile = CRenderTarget::GetSpotShadowUvBounds(Draw.ShadowAdjust);
 					Project.mul(Draw.ShadowAdjust, Draw.ShadowProjection);
 					Values.Shadow.mul(Draw.ShadowView, InverseView);
 					Values.Shadow.mulA_44(Project);
