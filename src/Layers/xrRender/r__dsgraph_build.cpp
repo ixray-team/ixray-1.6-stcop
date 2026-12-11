@@ -223,6 +223,7 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(dxRender_Visual* pVisual, Fve
 	float distSQ;
 	float SSA = CalcSSA(distSQ, Center, pVisual);
 	const auto* Options = GetSubspaceCaptureOptions();
+	IRenderable* Object = Options ? nullptr : RI.val_pObject;
 	if (SSA <= (Options ? Options->Discard : r_ssaDISCARD)) return;
 
 	// Distortive geometry should be marked and R2 special-cases it
@@ -230,6 +231,12 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(dxRender_Visual* pVisual, Fve
 	// b) Should be rendered to special distort buffer in another pass
 
 	if (!pVisual->shader._get()) return;
+#if RENDER == R_R4
+	if (Options)
+	{
+		SubspaceCapture::TrackVisual(pVisual);
+	}
+#endif
 
 	bool bHUD = !!RI.val_bHUD;
 
@@ -249,7 +256,7 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(dxRender_Visual* pVisual, Fve
 		mapSorted_Node* N = test.insertInAnyWay(distSQ);
 
 		N->val.ssa = SSA;
-		N->val.pObject = RI.val_pObject;
+		N->val.pObject = Object;
 		N->val.pVisual = pVisual;
 		N->val.Matrix = *RI.val_pTransform;
 		N->val.se = sh_d;		// 4=L_special
@@ -257,7 +264,7 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(dxRender_Visual* pVisual, Fve
 
 	if (sh_d && sh_d->flags.bScopeMask && pmask[0]) 
 	{
-		mapHUDScopeMask.insertInAnyWay(distSQ, { SSA, RI.val_pObject, pVisual, *RI.val_pTransform, sh_d });
+		mapHUDScopeMask.insertInAnyWay(distSQ, { SSA, Object, pVisual, *RI.val_pTransform, sh_d });
 	}
 
 	ShaderElement* sh = RImplementation.rimp_select_sh_dynamic(pVisual, distSQ, bHUD);
@@ -272,15 +279,15 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(dxRender_Visual* pVisual, Fve
 	{
 		if (sh->flags.bStrictB2F || sh->flags.iPriority > 1)
 		{
-			mapUISorted.insertInAnyWay(distSQ, { SSA, RI.val_pObject, pVisual, *RI.val_pTransform, sh });
+			mapUISorted.insertInAnyWay(distSQ, { SSA, Object, pVisual, *RI.val_pTransform, sh });
 		}
 		else
 		{
-			mapUI.insertInAnyWay(distSQ, { SSA, RI.val_pObject, pVisual, *RI.val_pTransform, sh });
+			mapUI.insertInAnyWay(distSQ, { SSA, Object, pVisual, *RI.val_pTransform, sh });
 #ifdef USE_DX11
 			if (sh->flags.bEmissive && sh != sh_d)
 			{
-				mapUIEmissive.insertInAnyWay(distSQ, { SSA, RI.val_pObject, pVisual, *RI.val_pTransform, sh_d });
+				mapUIEmissive.insertInAnyWay(distSQ, { SSA, Object, pVisual, *RI.val_pTransform, sh_d });
 			}
 #endif
 		}
@@ -295,15 +302,15 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(dxRender_Visual* pVisual, Fve
 		{
 			if (sh->flags.bStrictB2F || sh->flags.iPriority > 1)
 			{
-				mapHUDSorted.insertInAnyWay(distSQ, { SSA, RI.val_pObject, pVisual, *RI.val_pTransform, sh });
+				mapHUDSorted.insertInAnyWay(distSQ, { SSA, Object, pVisual, *RI.val_pTransform, sh });
 			}
 			else
 			{
-				mapHUD.insertInAnyWay(distSQ, { SSA, RI.val_pObject, pVisual, *RI.val_pTransform, sh });
+				mapHUD.insertInAnyWay(distSQ, { SSA, Object, pVisual, *RI.val_pTransform, sh });
 #if RENDER!=R_R1
 				if (sh->flags.bEmissive)
 				{
-					mapHUDEmissive.insertInAnyWay(distSQ, { SSA, RI.val_pObject, pVisual, *RI.val_pTransform, sh_d });
+					mapHUDEmissive.insertInAnyWay(distSQ, { SSA, Object, pVisual, *RI.val_pTransform, sh_d });
 				}
 #endif	//	RENDER!=R_R1
 			}
@@ -312,26 +319,26 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(dxRender_Visual* pVisual, Fve
 
 		// Shadows registering
 #if RENDER==R_R1
-		_MatrixItem item = { SSA,RI.val_pObject,pVisual,*RI.val_pTransform };
+		_MatrixItem item = { SSA,Object,pVisual,*RI.val_pTransform };
 		RI.L_Shadows->add_element(item);
 #endif
 
 		// strict-sorting selection
 		if (sh->flags.bStrictB2F || pVisual->dcast_ParticleCustom())
 		{
-			mapSorted.insertInAnyWay(distSQ, { SSA, RI.val_pObject, pVisual, *RI.val_pTransform, sh });
+			mapSorted.insertInAnyWay(distSQ, { SSA, Object, pVisual, *RI.val_pTransform, sh });
 			return;
 		}
 
 #if RENDER!=R_R1
 		if (sh->flags.bEmissive)
 		{
-			mapEmissive.insertInAnyWay(distSQ, { SSA, RI.val_pObject, pVisual, *RI.val_pTransform, sh_d });
+			mapEmissive.insertInAnyWay(distSQ, { SSA, Object, pVisual, *RI.val_pTransform, sh_d });
 		}
 
 		if (sh->flags.bWmark && pmask[2])
 		{
-			mapWmark.insertInAnyWay(distSQ, { SSA, RI.val_pObject, pVisual, *RI.val_pTransform, sh });
+			mapWmark.insertInAnyWay(distSQ, { SSA, Object, pVisual, *RI.val_pTransform, sh });
 			return;
 		}
 #endif
@@ -391,7 +398,7 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(dxRender_Visual* pVisual, Fve
 		mapMatrixStates::TNode*		Nstate	= Ncs->val.insert	(pass.state->state);
 		mapMatrixTextures::TNode*	Ntex	= Nstate->val.insert(pass.T._get());
 
-		Ntex->val.visuals.push_back({ SSA, RI.val_pObject, pVisual, *RI.val_pTransform });
+		Ntex->val.visuals.push_back({ SSA, Object, pVisual, *RI.val_pTransform });
 	}
 }
 

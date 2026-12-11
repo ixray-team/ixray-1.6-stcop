@@ -152,9 +152,6 @@ void CRender::render_reflections()
 
 		static Fmatrix EnvProject;
 
-		Fmatrix EnvViews[6];
-		SubspaceCapture::Graph* ReflectionGraphs[6];
-
 		static Fvector cmNorm[6];
 		static Fvector cmDir[6];
 
@@ -197,23 +194,29 @@ void CRender::render_reflections()
 		r_pmask(true, false);
 
 		const auto Options = GetSubspaceOptions();
-		for (u32 Face = 0; Face < std::size(EnvViews); ++Face)
+		for (u32 Face = 0; Face < std::size(cmDir); ++Face)
 		{
-			EnvViews[Face].build_camera_dir(Device.vCameraPosition, cmDir[Face], cmNorm[Face]);
+			Fmatrix View;
+			View.build_camera_dir(Device.vCameraPosition, cmDir[Face], cmNorm[Face]);
 			Fmatrix Transform;
-			Transform.mul(EnvProject, EnvViews[Face]);
-			ReflectionGraphs[Face] = Subspaces.QueueView(pLastSector, Transform, Device.vCameraPosition, Options);
+			Transform.mul(EnvProject, View);
+			auto* Graph = QueueSubspace(SubspaceCapture::ViewType::Reflection, Face, pLastSector,
+				Transform, Device.vCameraPosition, Options);
+			Graph->View = View;
+			Graph->Projection = EnvProject;
+			SealSubspace(Graph);
 		}
-		Subspaces.Start(*this);
-		RCache.set_xform_project(EnvProject);
-		Subspaces.Wait();
 
-		for (u32 i = 0; i < std::size(EnvViews); ++i)
+		for (u32 i = 0; i < std::size(cmDir); ++i)
 		{
-			SubspaceCapture::GraphScope Scope(*this, ReflectionGraphs[i]);
-			SubspaceCapture::ApplyPortals(ReflectionGraphs[i]);
-
 			GRHI->ClearTarget(Target->rt_Reflection_temp->pRT[i], (const float*)&fog_color4);
+			auto* Graph = Subspaces.GetView(SubspaceCapture::ViewType::Reflection, i);
+			if (!Graph)
+			{
+				continue;
+			}
+			SubspaceCapture::GraphScope Scope(*this, Graph);
+			SubspaceCapture::ApplyPortals(Graph);
 
 			bool bRender = mapNormalPasses[0][0].size() || mapMatrixPasses[0][0].size();
 			bRender |= mapNormalPasses[1][0].size() || mapMatrixPasses[1][0].size() || mapSorted.size();
@@ -231,7 +234,8 @@ void CRender::render_reflections()
 			RCache.set_Stencil(FALSE);
 			RCache.set_ColorWriteEnable();
 
-			RCache.set_xform_view(EnvViews[i]);
+			RCache.set_xform_project(Graph->Projection);
+			RCache.set_xform_view(Graph->View);
 
 			r_dsgraph_render_graph(0);
 		}

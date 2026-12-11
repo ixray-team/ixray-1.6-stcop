@@ -223,6 +223,12 @@ void R_dsgraph_structure::DrawMatrixPasses(u32 Priority, bool Clear)
 									{
 										for (_MatrixItem& Ni : visuals)
 										{
+#if RENDER == R_R4
+											if (!SubspaceCapture::HasLiveVisual(Ni.pVisual))
+											{
+												continue;
+											}
+#endif
 											if (Ni.pVisual->shader == nullptr)
 											{
 												continue;
@@ -242,7 +248,15 @@ void R_dsgraph_structure::DrawMatrixPasses(u32 Priority, bool Clear)
 	
 									auto& particles = items.particles;
 									for (dxRender_Visual* pVisual : particles)
+									{
+#if RENDER == R_R4
+										if (!SubspaceCapture::HasLiveVisual(pVisual))
+										{
+											continue;
+										}
+#endif
 										pVisual->Render(0);
+									}
 									if (Clear)items.particles.clear();
 	
 								}if(Clear) tex.clear();
@@ -261,6 +275,12 @@ ICF void RenderNode(mapSorted_Node& N, bool emissive = false)
 {
 	dxRender_Visual* V = N.val.pVisual;
 
+#if RENDER == R_R4
+	if (!SubspaceCapture::HasLiveVisual(V))
+	{
+		return;
+	}
+#endif
 	VERIFY(V && V->shader._get());
 	RCache.set_Element(N.val.se);
 

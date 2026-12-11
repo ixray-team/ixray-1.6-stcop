@@ -362,8 +362,8 @@ void CRender::create()
 
 void CRender::destroy() 
 {
-	Subspaces.Reset();
 	StaticCapture.reset();
+	Subspaces.Reset();
 	ResetSunShadowCache();
 	m_bMakeAsyncSS = false;
 	FluidManager.Destroy();
@@ -381,8 +381,8 @@ void CRender::destroy()
 }
 
 void CRender::reset_begin() {
-	Subspaces.Reset();
 	StaticCapture.reset();
+	Subspaces.Reset();
 	ResetSunShadowCache();
 	// Update incremental shadowmap-visibility solver
 	// BUG-ID: 10646
@@ -598,8 +598,8 @@ CRender::CRender() : m_bFirstFrameAfterReset(false)
 
 CRender::~CRender()
 {
-	Subspaces.Reset();
 	StaticCapture.reset();
+	Subspaces.Reset();
 	for(auto& it : SWIs) {
 		xr_free(it.sw);
 		it.sw = nullptr;

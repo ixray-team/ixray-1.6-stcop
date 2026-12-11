@@ -423,35 +423,6 @@ void CRender::RenderUI(Fcolor* color)
 	++marker;
 }
 
-void CRender::DrawMainSceneGraph()
-{
-	PROF_EVENT("r_dsgraph_render_graph");
-	for (u32 Pass = 0; Pass < SHADER_PASSES_MAX; ++Pass)
-	{
-		SceneStaticPasses[Pass].swap(mapNormalPasses[0][Pass]);
-	}
-
-	// The pre-render batch can build shadows while the primary thread submits level geometry.
-	const bool Collecting = Subspaces.Start(*this);
-	if (!Collecting)
-	{
-		Device.StartGameThread();
-	}
-	{
-		CScopeTimer Timer(Device.Statistic->RenderDUMP);
-		DrawStaticPasses(SceneStaticPasses, true);
-	}
-	Subspaces.Wait();
-	Device.StartGameThread();
-
-	for (u32 Pass = 0; Pass < SHADER_PASSES_MAX; ++Pass)
-	{
-		SceneStaticPasses[Pass].swap(mapNormalPasses[0][Pass]);
-	}
-	CScopeTimer Timer(Device.Statistic->RenderDUMP);
-	DrawMatrixPasses(0, true);
-}
-
 void CRender::Render()
 {
 	GPU_EVENT(CRender_Render);
@@ -461,7 +432,6 @@ void CRender::Render()
 
 	if (_menu_pp)
 	{
-		Device.StartGameThread();
 		render_menu();
 		return;
 	};
@@ -472,14 +442,12 @@ void CRender::Render()
 
 	if (bMenu)
 	{
-		Device.StartGameThread();
 		Target->u_setrt((u32)RCache.get_target_width(), (u32)RCache.get_target_height(), RImplementation.Target->rt_BackbufferLUT->pRT, nullptr, nullptr, nullptr);
 		return;
 	}
 
 	if(m_bFirstFrameAfterReset)
 	{
-		Device.StartGameThread();
 		xrRender_apply_tf();
 		m_bFirstFrameAfterReset = false;
 		return;
@@ -492,10 +460,6 @@ void CRender::Render()
 
 	ViewBase.CreateFromMatrix(Device.mFullTransform, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
 	const bool DrawReflections = o.offscreen_reflecitons && !o.dx11_use_legacy_light;
-	if (!DrawReflections)
-	{
-		Subspaces.Start(*this);
-	}
 	HOM.PrepareStaticView(ViewBase, StaticCapture ? StaticCapture->GetReadyOcclusion() : nullptr);
 
 	if (DrawReflections)
@@ -504,9 +468,7 @@ void CRender::Render()
 		ps_r_taa_jitter_full.set(ps_r_taa_jitter);
 
 		render_reflections();
-		Subspaces.Start(*this);
 	}
-	Subspaces.Wait();
 
 	if(ps_r_scale_mode > 1 || ps_r2_aa_type == 3)
 	{
@@ -608,7 +570,7 @@ void CRender::Render()
 		r_dsgraph_render_hud					();
 		r_dsgraph_render_scope					();
 		Target->phase_scene_begin				();
-		DrawMainSceneGraph();
+		r_dsgraph_render_graph(0);
 		r_dsgraph_render_lods					(true,true);
 		if(Details)	Details->Render				();
 		Target->phase_scene_end					();
@@ -618,7 +580,7 @@ void CRender::Render()
 		GPU_EVENT(DEFER_PART0_SPLIT);
 		// level, SPLIT
 		Target->phase_scene_begin				();
-		DrawMainSceneGraph();
+		r_dsgraph_render_graph(0);
 		Target->disable_aniso					();
 	}
 

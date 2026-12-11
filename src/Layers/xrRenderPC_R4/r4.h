@@ -127,23 +127,18 @@ private:
 	xr_unique_ptr<StaticSceneCapture> StaticCapture;
 	bool AdoptStaticScene(bool Deferred, bool ZFill, bool SingleSector);
 	void OnCameraUpdated() override;
-	bool DefersGameThread() const override { return true; }
+	void OnRenderTasksFinished() override;
+	friend class StaticSceneCapture;
+	void FinishSubspaceDynamics();
+	SubspaceCapture::Graph* QueueSubspace(SubspaceCapture::ViewType Type, u32 Index, IRender_Sector* Sector,
+		const Fmatrix& Transform, const Fvector& Origin, const R_dsgraph::StaticGraphOptions& Options, ISpatialShared Spot = {});
+	void SealSubspace(SubspaceCapture::Graph* Graph);
 	bool PrepareSunShadows();
 	SubspaceCapture::Graph* PrepareRainShadow();
 	void QueueLightShadows(const light_Package& Package);
-	void DrawMainSceneGraph();
 	void FinishStaticSceneFrame() override;
 
-	struct SpotShadowGraph
-	{
-		SubspaceCapture::Graph* Geometry;
-		Fmatrix View;
-		Fmatrix Projection;
-		u32 TileSize;
-	};
-	xr_hash_map<const light*, SpotShadowGraph> SpotShadowGraphs;
 	xr_array<SubspaceCapture::Graph*, 3> SunShadowGraphs{};
-	R_dsgraph::mapNormalPasses_T SceneStaticPasses;
 	xr_array<sun::CascadePreparation, 3> PreparedSunCascades;
 	STextureList SunShadowEmptyTextures;
 	Fvector LastSunCameraPosition;
@@ -174,6 +169,7 @@ private:
 
 public:
 	void							render_main					(bool deffered, bool zfill = false);
+	const SubspaceCapture::Graph* GetSpotShadowGraph(const light& Light);
 	void							render_forward				();
 	void							render_lights				(light_Package& LP	);
 	void							render_menu					();

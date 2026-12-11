@@ -413,7 +413,7 @@ public:
 	void						accum_direct_cascade	();
 	void						accum_direct_volumetric	();
 	void						accum_point				(light* L);
-	void						accum_spot				(light* L);
+	void						accum_spot				(light* L, bool UseShadow = true);
 	void						accum_reflected			(light* L);
 	//	Igor: for volumetric lights
 	void						accum_volumetric		(light* L);

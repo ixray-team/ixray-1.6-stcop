@@ -270,7 +270,6 @@ public:
 
 	// Multi-threading
 	xr_task_group secondary_tasks, details_task;
-	void StartGameThread();
 	void RunRenderPreparation(const xr_delegate<void()>& Work);
 	bool IsRenderPreparationThread() const;
 	bool DeferRenderPreparationCallback(const xr_delegate<void()>& Callback);
@@ -332,7 +331,6 @@ public:
 			bool 		on_event			(SDL_Event& Event);
 
 private:
-	bool GameThreadPending = false;
 	xr_vector<xr_delegate<void()>> RenderPreparationCallbacks;
 			void					message_loop		();
 virtual		void			_BCL	AddSeqFrame			( pureFrame* f, bool mt );

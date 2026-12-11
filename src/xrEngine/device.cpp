@@ -25,15 +25,6 @@ ref_light precache_light = 0;
 
 static thread_local bool g_RenderPreparationActive = false;
 
-void CRenderDevice::StartGameThread()
-{
-	if (GameThreadPending)
-	{
-		GameThreadPending = false;
-		secondary_tasks.run(&XRay::Engine::GameThread);
-	}
-}
-
 void CRenderDevice::RunRenderPreparation(const xr_delegate<void()>& Work)
 {
 	g_RenderPreparationActive = true;
@@ -267,12 +258,7 @@ void CRenderDevice::on_idle		()
 		::Render->OnCameraUpdated();
 	}
 	
-	GameThreadPending = true;
-	// Deferred render preparation updates the same objects as the game task.
-	if (!::Render || !::Render->DefersGameThread())
-	{
-		StartGameThread();
-	}
+	secondary_tasks.run(&XRay::Engine::GameThread);
 
 	if (!g_dedicated_server)
 	{
@@ -300,8 +286,11 @@ void CRenderDevice::on_idle		()
 			}
 		}
 	}
-	StartGameThread();
 	secondary_tasks.wait();
+	if (::Render)
+	{
+		::Render->OnRenderTasksFinished();
+	}
 
 	Device.EndRender();
 	if (::Render)

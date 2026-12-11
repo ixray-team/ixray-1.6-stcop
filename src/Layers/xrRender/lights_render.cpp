@@ -10,10 +10,14 @@ bool light::HasDecorativeCasters() const
 }
 
 #if RENDER == R_R4
+const SubspaceCapture::Graph* CRender::GetSpotShadowGraph(const light& Light)
+{
+	return Light.flags.bHudMode ? nullptr : Subspaces.GetSpot(Light.SpatialComponent.get());
+}
+
 void CRender::QueueLightShadows(const light_Package& Package)
 {
 	PROF_EVENT("Render.LightShadows.Queue");
-	SpotShadowGraphs.clear();
 	const auto Options = GetShadowSubspaceOptions(ps_r2_ls_flags_ext.test(R4FLAG_TSHDOWS));
 	for (const auto* Light : Package.v_shadowed)
 	{
@@ -26,10 +30,13 @@ void CRender::QueueLightShadows(const light_Package& Package)
 		const Fmatrix Projection = Target->GetSpotShadowRasterProjection(Light->X.S.project, Size);
 		Fmatrix Transform;
 		Transform.mul(Projection, Light->X.S.view);
-		const auto* Decorative = Light->HasDecorativeCasters() ? Light : nullptr;
-		auto* Geometry = Subspaces.QueueView(Light->SpatialComponent->sector, Transform, Light->position, Options,
-			true, Light->ignore_object, Decorative);
-		SpotShadowGraphs.emplace(Light, SpotShadowGraph{Geometry, Light->X.S.view, Projection, Size});
+		auto* Graph = QueueSubspace(SubspaceCapture::ViewType::Spot, 0, Light->SpatialComponent->sector,
+			Transform, Light->position, Options, Light->SpatialComponent);
+		Graph->Decorative = Light->HasDecorativeCasters();
+		Graph->View = Light->X.S.view;
+		Graph->Projection = Light->X.S.project;
+		Graph->TileSize = Size;
+		SealSubspace(Graph);
 	}
 }
 #endif
@@ -59,10 +66,10 @@ void	CRender::render_lights	(light_Package& LP)
 			if (!L->flags.bHudMode)
 			{
 #if RENDER == R_R4
-				const auto Prepared = SpotShadowGraphs.find(L);
-				if (Prepared != SpotShadowGraphs.end())
+				const auto* Prepared = GetSpotShadowGraph(*L);
+				if (Prepared)
 				{
-					L->SetShadowMapSize(Prepared->second.TileSize);
+					L->SetShadowMapSize(Prepared->TileSize);
 					continue;
 				}
 #endif
@@ -123,6 +130,9 @@ void	CRender::render_lights	(light_Package& LP)
 			// if (has_spot_shadowed)
 			xr_vector<light*>	L_spot_s;
 			L_spot_s.reserve(LP.v_shadowed.size());
+#if RENDER == R_R4
+			xr_vector<light*> UnpreparedSpots;
+#endif
 			stats.s_used++;
 
 			// generate spot shadowmap
@@ -138,6 +148,14 @@ void	CRender::render_lights	(light_Package& LP)
 					break;
 
 				source.pop_back();
+#if RENDER == R_R4
+				auto* Geometry = L->flags.bHudMode ? nullptr : Subspaces.GetSpot(L->SpatialComponent.get());
+				if (!Geometry && !L->flags.bHudMode)
+				{
+					UnpreparedSpots.push_back(L);
+					continue;
+				}
+#endif
 				if (L->flags.bOccq && !L->flags.bHudMode)
 					Lights_LastFrame.push_back(L);
 
@@ -146,14 +164,12 @@ void	CRender::render_lights	(light_Package& LP)
 				r_pmask(true, /*!!RImplementation.o.Tshadows*/ps_r2_ls_flags_ext.test(R4FLAG_TSHDOWS));
 
 #if RENDER == R_R4
-				const auto Prepared = SpotShadowGraphs.find(L);
-				const auto* Capture = Prepared != SpotShadowGraphs.end() ? &Prepared->second : nullptr;
-				auto* Geometry = Capture ? Capture->Geometry : nullptr;
 				SubspaceCapture::GraphScope Scope(*this, Geometry);
 				SubspaceCapture::ApplyPortals(Geometry);
-				const Fmatrix ShadowProjection = Capture ? Capture->Projection : Target->GetSpotShadowRasterProjection(*L);
-				const Fmatrix& ShadowView = Capture ? Capture->View : L->X.S.view;
-				const bool decorative_light = L->flags.bHudMode || (Geometry && Geometry->DecorativeLight);
+				const Fmatrix ShadowProjection = Geometry ? Target->GetSpotShadowRasterProjection(Geometry->Projection, L->X.S.size)
+					: Target->GetSpotShadowRasterProjection(*L);
+				const Fmatrix& ShadowView = Geometry ? Geometry->View : L->X.S.view;
+				const bool decorative_light = L->flags.bHudMode || (Geometry && Geometry->Decorative);
 				if (L->flags.bHudMode)
 				{
 					L_spot_s.push_back(L);
@@ -286,6 +302,12 @@ void	CRender::render_lights	(light_Package& LP)
 				}
 			}
 
+#if RENDER == R_R4
+			for (auto* Light : UnpreparedSpots)
+			{
+				Target->accum_spot(Light, false);
+			}
+#endif
 			if (!L_spot_s.empty())
 			{
 				PROF_EVENT("ACCUM_SPOT");

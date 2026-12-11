@@ -295,6 +295,9 @@ extern  xr_atomic_bool ENGINE_API g_bRendering;
 void	CModelPool::DeleteInternal	(dxRender_Visual* &V, bool bDiscard)
 {
 	VERIFY					(!g_bRendering);
+#if RENDER == R_R4
+	V->InvalidateShadowLifetime();
+#endif
     if (!V)					return;
 	V->Depart				();
 	if (bDiscard||bForceDiscard){
@@ -320,6 +323,9 @@ void CModelPool::DeleteDeffered(dxRender_Visual* &V)
 		return;
 
 	xrCriticalSectionGuard guard(&deffered_del_lock);
+#if RENDER == R_R4
+	V->InvalidateShadowLifetime();
+#endif
 
 	ModelsToDeleteDeffer.insert(V);
 	V = nullptr;
@@ -333,6 +339,9 @@ void CModelPool::Delete(dxRender_Visual* &V, bool bDiscard)
 	if (g_bRendering)
 	{
 		VERIFY(!bDiscard);
+#if RENDER == R_R4
+		V->InvalidateShadowLifetime();
+#endif
 		ModelsToDelete.push_back(V);
 	} 
 	else

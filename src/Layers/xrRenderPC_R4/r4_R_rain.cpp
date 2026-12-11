@@ -194,13 +194,18 @@ SubspaceCapture::Graph* CRender::PrepareRainShadow()
 		RainLight.X.D.maxY = limit;
 	}
 
-	return Subspaces.QueueView(pOutdoorSector, Transform, Origin, GetShadowSubspaceOptions(false));
+	auto* Pending = QueueSubspace(SubspaceCapture::ViewType::Rain, 0, pOutdoorSector,
+		Transform, Origin, GetShadowSubspaceOptions(false));
+	Pending->TileSize = Lights.rain_light->X.D.maxX;
+	SealSubspace(Pending);
+	return Subspaces.GetView(SubspaceCapture::ViewType::Rain);
 }
 
 void CRender::render_rain(SubspaceCapture::Graph& Graph)
 {
 	GPU_EVENT(render_rain);
 	light& RainLight = *Lights.rain_light;
+	RainLight.X.D.maxX = RainLight.X.D.maxY = Graph.TileSize;
 	SubspaceCapture::GraphScope Scope(*this, &Graph);
 	SubspaceCapture::ApplyPortals(&Graph);
 

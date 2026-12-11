@@ -189,8 +189,8 @@ void CRender::LoadPuddles()
 
 void CRender::level_Unload()
 {
-	Subspaces.Reset();
 	StaticCapture.reset();
+	Subspaces.Reset();
 	ResetSunShadowCache();
 	if (0==g_pGameLevel)		return;
 	if (!b_loaded)				return;

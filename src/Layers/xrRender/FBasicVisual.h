@@ -54,6 +54,22 @@ public:
 	vis_data					vis			;				// visibility-data
 	ref_shader					shader		;				// pipe state, shared
 
+#if RENDER == R_R4
+	xr_shared_ptr<u8> GetShadowLifetime()
+	{
+		if (!ShadowLifetime)
+		{
+			ShadowLifetime = xr_make_shared<u8>(0);
+		}
+		return ShadowLifetime;
+	}
+	void InvalidateShadowLifetime() { ShadowLifetime.reset(); }
+
+private:
+	xr_shared_ptr<u8> ShadowLifetime;
+
+public:
+#endif
 	virtual void				Render						(float LOD)		{};		// LOD - Level Of Detail  [0..1], Ignored
 	virtual void				Load						(const char* N, IReader *data, u32 dwFlags);
 	virtual void				Release						();						// Shared memory release

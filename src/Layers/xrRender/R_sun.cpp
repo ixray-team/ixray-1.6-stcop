@@ -300,6 +300,16 @@ bool CRender::PrepareSunShadows()
 	}
 
 	SunUpdatedMask = 0;
+	for (u32 Index = 0; Index < m_sun_cascades.size(); ++Index)
+	{
+		auto* Graph = Subspaces.GetView(SubspaceCapture::ViewType::Sun, Index);
+		SunShadowGraphs[Index] = Graph;
+		if (Graph && (ShouldRenderAll || !m_sun_cascades[Index].IsValid || Index == NextSunCascade))
+		{
+			SunUpdatedMask |= 1u << Index;
+		}
+	}
+	const u32 NextCapture = SunUpdatedMask ? (NextSunCascade + 1) % static_cast<u32>(m_sun_cascades.size()) : NextSunCascade;
 	const auto Options = GetShadowSubspaceOptions(false);
 	for (u32 Index = 0; Index < m_sun_cascades.size(); ++Index)
 	{
@@ -307,10 +317,14 @@ bool CRender::PrepareSunShadows()
 		Prepared.RenderMilliseconds = 0.f;
 		// Placement rays are chained even when a depth slice is reused.
 		PrepareSunCascade(Index, Prepared);
-		if (ShouldRenderAll || !m_sun_cascades[Index].IsValid || Index == NextSunCascade)
+		if (ShouldRenderAll || Index == NextCapture || (!m_sun_cascades[Index].IsValid && !(SunUpdatedMask & (1u << Index))))
 		{
-			SunUpdatedMask |= 1u << Index;
-			SunShadowGraphs[Index] = Subspaces.QueueView(pOutdoorSector, Prepared.Transform, Prepared.CullPosition, Options, true);
+			auto* Graph = QueueSubspace(SubspaceCapture::ViewType::Sun, Index, pOutdoorSector,
+				Prepared.Transform, Prepared.CullPosition, Options);
+			Graph->Direction = Sun->direction;
+			Graph->DepthRange = Prepared.DepthRange;
+			Graph->CoverageSize = m_sun_cascades[Index].size;
+			SealSubspace(Graph);
 		}
 	}
 	FarCascade.size = FarSize;
@@ -357,7 +371,7 @@ void CRender::render_sun_cascades()
 	};
 
 	const bool ShouldRenderAll = GetSunShadowCacheMode() == 0 || !IsSunCacheInitialized;
-	if (ShouldRenderAll || LastSunUpdateFrame != Device.dwFrame)
+	if (SunUpdatedMask && (ShouldRenderAll || LastSunUpdateFrame != Device.dwFrame))
 	{
 		GRHI->SetViewport(viewport);
 		for (u32 Index = 0; Index < m_sun_cascades.size(); ++Index)
@@ -615,10 +629,7 @@ void CRender::render_sun_cascade(u32 cascade_ind)
 #ifdef USE_DX11
 	CTimer RenderTimer;
 	RenderTimer.Start();
-	const sun::CascadePreparation& Prepared = PreparedSunCascades[cascade_ind];
 	auto* Graph = SunShadowGraphs[cascade_ind];
-	SubspaceCapture::GraphScope Scope(*this, Graph);
-	SubspaceCapture::ApplyPortals(Graph);
 #else
 	sun::CascadePreparation Prepared;
 	PrepareSunCascade(cascade_ind, Prepared);
@@ -626,7 +637,11 @@ void CRender::render_sun_cascade(u32 cascade_ind)
 	Fvector CullOrigin = Prepared.CullPosition;
 #endif
 	auto* fuckingsun = static_cast<light*>(Lights.sun_adapted._get());
+#ifdef USE_DX11
+	Fmatrix cull_xform = Graph->Transform;
+#else
 	Fmatrix cull_xform = Prepared.Transform;
+#endif
 	fuckingsun->X.D.minX = fuckingsun->X.D.minY = 0;
 	fuckingsun->X.D.maxX = fuckingsun->X.D.maxY = o.smapsize - 1;
 
@@ -641,7 +656,10 @@ void CRender::render_sun_cascade(u32 cascade_ind)
 			r_pmask(true, /*!!RImplementation.o.Tshadows &&*/ false);
 		}
 
-#ifndef USE_DX11
+#ifdef USE_DX11
+		SubspaceCapture::GraphScope Scope(*this, Graph);
+		SubspaceCapture::ApplyPortals(Graph);
+#else
 		r_dsgraph_render_subspace(pOutdoorSector, cull_xform, CullOrigin, true);
 #endif
 
@@ -701,12 +719,12 @@ void CRender::render_sun_cascade(u32 cascade_ind)
 
 #ifdef USE_DX11
 	sun::cascade& Cascade = m_sun_cascades[cascade_ind];
-	Cascade.xform = Prepared.Transform;
-	Cascade.CaptureDirection = fuckingsun->direction;
+	Cascade.xform = cull_xform;
+	Cascade.CaptureDirection = Graph->Direction;
 	Cascade.CaptureDirection.normalize_safe();
-	Cascade.CaptureDepthRange = Prepared.DepthRange;
+	Cascade.CaptureDepthRange = Graph->DepthRange;
 	Cascade.CaptureBias = Cascade.bias;
-	Cascade.CaptureSize = cascade_ind == 2 && psDeviceFlags.test(rsClearBB) ? SunShadowScreenshotSize : Cascade.size;
+	Cascade.CaptureSize = Graph->CoverageSize;
 	Cascade.CaptureMapSize = o.smapsize;
 	Cascade.CapturePlacement = GetSunCascadePlacement(cascade_ind);
 	Cascade.CaptureFrame = Device.dwFrame;
