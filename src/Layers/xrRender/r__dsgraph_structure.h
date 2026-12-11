@@ -218,10 +218,11 @@ public:
 	void		r_dsgraph_insert_static							(dxRender_Visual	*pVisual);
 
 	void		r_dsgraph_render_graph							(u32 _priority, bool _clear = true,
-		const R_dsgraph::RecordedDrawGroups* Recorded = nullptr);
+		const R_dsgraph::RecordedDrawGroups* Recorded = nullptr, bool ProfileSpotOpaque = false);
 	void DrawStaticPasses(R_dsgraph::mapNormalPasses_T& Passes, bool Clear,
-		const xr_hash_set<const R_dsgraph::mapNormalItems*>* Recorded = nullptr);
-	void DrawMatrixPasses(u32 Priority, bool Clear, const xr_hash_set<const R_dsgraph::mapMatrixItems*>* Recorded);
+		const xr_hash_set<const R_dsgraph::mapNormalItems*>* Recorded = nullptr, bool ProfileSpotOpaque = false);
+	void DrawMatrixPasses(u32 Priority, bool Clear, const xr_hash_set<const R_dsgraph::mapMatrixItems*>* Recorded,
+		bool ProfileSpotOpaque);
 	void		r_dsgraph_render_ui								();
 	void		r_dsgraph_render_sorted_ui						();
 	void		r_dsgraph_render_hud							();

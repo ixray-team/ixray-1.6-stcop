@@ -18,6 +18,8 @@
 
 using namespace R_dsgraph;
 
+extern float r_ssaGLOD_start, r_ssaGLOD_end;
+
 template <class Queue>
 static void ClearStaticQueue(Queue& Value)
 {
@@ -205,6 +207,14 @@ bool SubspaceCapture::IsDrawing()
 	return g_DrawingSubspace != nullptr;
 }
 
+void SubspaceCapture::InvalidateDrawnSpotList()
+{
+	if (g_DrawingSubspace && g_DrawingSubspace->Type == ViewType::Spot)
+	{
+		g_DrawingSubspace->SpotStaticDraws.reset();
+	}
+}
+
 void SubspaceCapture::RecordVisual(dxRender_Visual* Visual, const Fmatrix* Transform, bool Ignore)
 {
 	if (Recording && Visual)
@@ -248,6 +258,12 @@ SubspaceCapture::Graph* SubspaceCapture::QueueView(ViewType Type, u32 Index, IRe
 	Input.NearPlane = Device.fViewportNear;
 	Input.DrawPortals = psGameFlags.test(rsDrawPortals);
 	Input.DrawStatic = psDeviceFlags.test(rsDrawStatic);
+	Input.BuildSpotDraws = Type == ViewType::Spot && Input.DrawStatic && g_SpotShadowRecordingMode != 0;
+	if (Input.BuildSpotDraws)
+	{
+		Input.SpotLodStart = r_ssaGLOD_start;
+		Input.SpotLodEnd = r_ssaGLOD_end;
+	}
 	Input.DrawDynamic = Type == ViewType::Sun || Type == ViewType::Spot;
 	Input.DrawDynamic &= psDeviceFlags.test(rsDrawDynamic);
 	Input.CameraFrustum.CreateFromMatrix(Device.mFullTransform, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
@@ -297,6 +313,10 @@ void SubspaceCapture::BuildStatic(Graph& Input)
 	Input.CasterFrustums.clear();
 	Input.Visuals.clear();
 	Input.DynamicCasters.clear();
+	if (!Input.BuildSpotDraws || !Input.Sector || Input.Decorative)
+	{
+		Input.SpotStaticDraws.reset();
+	}
 	Input.Frustum.CreateFromMatrix(Input.Transform, FRUSTUM_P_ALL & ~FRUSTUM_P_NEAR);
 	if (!Input.Sector || Input.Decorative)
 	{
@@ -312,6 +332,10 @@ void SubspaceCapture::BuildStatic(Graph& Input)
 		for (auto& Root : Input.Roots)
 		{
 			R_dsgraph_structure::CaptureStaticRoot(Root.Sector->root(), Root.Frustum, Input);
+		}
+		if (Input.BuildSpotDraws)
+		{
+			BuildSpotStaticDraws(Input);
 		}
 	}
 	if (Input.DrawDynamic)

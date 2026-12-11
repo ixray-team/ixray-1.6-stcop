@@ -145,6 +145,7 @@ struct ShadowBatch
 	const ShadowMaterial* Material = nullptr;
 	u32 FirstDraw = 0;
 	u32 DrawCount = 0;
+	u32 FirstStaticBinding = NoBinding;
 	u32 Vertices = 0;
 	u32 Primitives = 0;
 	xr_vector<ShadowPose> Poses;
@@ -155,6 +156,7 @@ struct ShadowDrawStats
 	u32 Draws = 0;
 	u32 Vertices = 0;
 	u32 Primitives = 0;
+	u32 PreparedStaticDraws = 0;
 	u32 MatrixDraws = 0;
 	u32 SkinnedDraws = 0;
 	u32 SkinnedVertices = 0;
@@ -164,6 +166,7 @@ struct ShadowDrawStats
 		Draws += Other.Draws;
 		Vertices += Other.Vertices;
 		Primitives += Other.Primitives;
+		PreparedStaticDraws += Other.PreparedStaticDraws;
 		MatrixDraws += Other.MatrixDraws;
 		SkinnedDraws += Other.SkinnedDraws;
 		SkinnedVertices += Other.SkinnedVertices;
@@ -187,6 +190,7 @@ struct ShadowTile
 	u32 FirstBatch = 0;
 	u32 BatchCount = 0;
 	R_dsgraph::RecordedDrawGroups Recorded;
+	xr_shared_ptr<const SubspaceCapture::StaticShadowDrawList> StaticDraws;
 	xr_vector<ShadowVisualLifetime> DynamicVisuals;
 	ShadowDrawStats Stats;
 };
@@ -274,9 +278,36 @@ BatchRejection CaptureMaterial(ShadowMaterial& Material, const SVS& Shader, ID3D
 	return BatchRejection::None;
 }
 
+BatchRejection BindGeometry(const SVS& Shader, GeometryBindingMap& Bindings, const SGeometry* Geometry, const ShadowGeometryBinding*& Binding)
+{
+	auto Entry = Bindings.find(Geometry);
+	if (Entry == Bindings.end())
+	{
+		if (!Geometry || !Geometry->dcl)
+		{
+			return BatchRejection::Geometry;
+		}
+		ID3D11InputLayout* Layout = nullptr;
+		if (FAILED(Geometry->dcl->GetOrCreateInputLayout(Shader.signature->signature, Layout)) || !Layout)
+		{
+			return BatchRejection::InputLayout;
+		}
+
+		auto* Vertex = static_cast<ID3D11Buffer*>(GRHI->GetNativeD3D11Buffer(Geometry->vb));
+		auto* Index = static_cast<ID3D11Buffer*>(GRHI->GetNativeD3D11Buffer(Geometry->ib));
+		if (!Vertex || !Index)
+		{
+			return BatchRejection::Geometry;
+		}
+		Entry = Bindings.emplace(Geometry, ShadowGeometryBinding{Geometry, &Shader, Retain(Layout), Retain(Vertex), Retain(Index), Geometry->vb_stride}).first;
+	}
+	Binding = &Entry->second;
+	return BatchRejection::None;
+}
+
 BatchRejection CollectDraw(ShadowBatch& Batch, const SVS& Shader, GeometryBindingMap& Bindings, xr_vector<ShadowDraw>& Draws, const SGeometry* Geometry, u32 BaseVertex, u32 VertexCount, u32 FirstIndex, u32 PrimitiveCount)
 {
-	if (!Geometry || !Geometry->dcl || !PrimitiveCount)
+	if (!PrimitiveCount)
 	{
 		return BatchRejection::Geometry;
 	}
@@ -288,30 +319,42 @@ BatchRejection CollectDraw(ShadowBatch& Batch, const SVS& Shader, GeometryBindin
 	}
 	else
 	{
-		auto Entry = Bindings.find(Geometry);
-		if (Entry == Bindings.end())
+		const auto Rejection = BindGeometry(Shader, Bindings, Geometry, Binding);
+		if (Rejection != BatchRejection::None)
 		{
-			ID3D11InputLayout* Layout = nullptr;
-			if (FAILED(Geometry->dcl->GetOrCreateInputLayout(Shader.signature->signature, Layout)) || !Layout)
-			{
-				return BatchRejection::InputLayout;
-			}
-
-			auto* Vertex = static_cast<ID3D11Buffer*>(GRHI->GetNativeD3D11Buffer(Geometry->vb));
-			auto* Index = static_cast<ID3D11Buffer*>(GRHI->GetNativeD3D11Buffer(Geometry->ib));
-			if (!Vertex || !Index)
-			{
-				return BatchRejection::Geometry;
-			}
-			Entry = Bindings.emplace(Geometry, ShadowGeometryBinding{Geometry, &Shader, Retain(Layout), Retain(Vertex), Retain(Index), Geometry->vb_stride}).first;
+			return Rejection;
 		}
-		Binding = &Entry->second;
 	}
 
 	Draws.push_back({Binding, FirstIndex, PrimitiveCount, BaseVertex});
 	Batch.Vertices += VertexCount;
 	Batch.Primitives += PrimitiveCount;
 	return BatchRejection::None;
+}
+
+struct StaticDrawRange
+{
+	SGeometry* Geometry;
+	u32 BaseVertex;
+	u32 VertexCount;
+	u32 FirstIndex;
+	u32 PrimitiveCount;
+};
+
+bool UsesProgressiveLod(const R_dsgraph::_NormalItem& Item)
+{
+	return !Item.geom && Item.pVisual && Item.pVisual->Type == MT_PROGRESSIVE;
+}
+
+StaticDrawRange GetStaticDrawRange(const R_dsgraph::_NormalItem& Item, bool Progressive, float LodStart, float LodEnd)
+{
+	StaticDrawRange Range{Item.geom, Item.vBase, Item.vCount, Item.iBase, Item.pCount};
+	if (Progressive)
+	{
+		const float Lod = _sqrt(clampr((Item.ssa - LodEnd) / (LodStart - LodEnd), 0.f, 1.f));
+		static_cast<const FProgressive*>(Item.pVisual)->GetFastShadowDraw(Lod, Range.Geometry, Range.BaseVertex, Range.VertexCount, Range.FirstIndex, Range.PrimitiveCount);
+	}
+	return Range;
 }
 
 BatchRejection CollectStaticDraws(ShadowBatch& Batch, const SVS& Shader, GeometryBindingMap& Bindings, xr_vector<ShadowDraw>& Draws, const R_dsgraph::mapNormalItems& Items)
@@ -322,17 +365,8 @@ BatchRejection CollectStaticDraws(ShadowBatch& Batch, const SVS& Shader, Geometr
 	}
 	for (const auto& Item : Items)
 	{
-		auto* Geometry = Item.geom;
-		u32 BaseVertex = Item.vBase;
-		u32 VertexCount = Item.vCount;
-		u32 FirstIndex = Item.iBase;
-		u32 PrimitiveCount = Item.pCount;
-		if (!Geometry && Item.pVisual && Item.pVisual->Type == MT_PROGRESSIVE)
-		{
-			const float Lod = _sqrt(clampr((Item.ssa - r_ssaGLOD_end) / (r_ssaGLOD_start - r_ssaGLOD_end), 0.f, 1.f));
-			static_cast<const FProgressive*>(Item.pVisual)->GetFastShadowDraw(Lod, Geometry, BaseVertex, VertexCount, FirstIndex, PrimitiveCount);
-		}
-		const auto Rejection = CollectDraw(Batch, Shader, Bindings, Draws, Geometry, BaseVertex, VertexCount, FirstIndex, PrimitiveCount);
+		const auto Range = GetStaticDrawRange(Item, UsesProgressiveLod(Item), r_ssaGLOD_start, r_ssaGLOD_end);
+		const auto Rejection = CollectDraw(Batch, Shader, Bindings, Draws, Range.Geometry, Range.BaseVertex, Range.VertexCount, Range.FirstIndex, Range.PrimitiveCount);
 		if (Rejection != BatchRejection::None)
 		{
 			return Rejection;
@@ -385,8 +419,8 @@ bool IsEmpty(const R_dsgraph::mapMatrixItems& Items)
 	return Items.visuals.empty() && Items.particles.empty();
 }
 
-template <class Passes, class Groups, class CollectGeometry>
-BatchRejection CollectPasses(Passes& GraphPasses, Groups& Recorded, ShadowTile& Tile, ShaderGeometryBindings& Bindings, ShadowMaterials& Materials, xr_vector<ShadowDraw>& Draws, xr_vector<ShadowBatch>& Batches, CollectGeometry Collect)
+template <class Passes, class Visitor>
+BatchRejection VisitShadowGroups(Passes& GraphPasses, Visitor Visit)
 {
 	for (auto& Pass : GraphPasses)
 	{
@@ -406,54 +440,13 @@ BatchRejection CollectPasses(Passes& GraphPasses, Groups& Recorded, ShadowTile& 
 								{
 									continue;
 								}
-								if (Gs.key || Ps.val.hs || Ps.val.ds)
-								{
-									return BatchRejection::ShaderStages;
-								}
-								if (!Vs.key || Vs.key->SpotShadowMatrixOffset == u16(-1))
-								{
-									return BatchRejection::VertexShader;
-								}
-								if (!State.key)
-								{
-									return BatchRejection::PipelineState;
-								}
-								const ShadowMaterialKey Key{Vs.key, Ps.key, State.key, Textures.key};
-								auto Material = Materials.find(Key);
-								if (Material == Materials.end())
-								{
-									ShadowMaterial Captured;
-									const auto Rejection = CaptureMaterial(Captured, *Vs.key, Ps.key, *State.key, Textures.key);
-									if (Rejection != BatchRejection::None)
-									{
-										return Rejection;
-									}
-									Material = Materials.emplace(Key, std::move(Captured)).first;
-								}
-
-								ShadowBatch Batch;
-								Batch.Material = &Material->second;
-								Batch.FirstDraw = u32(Draws.size());
-								const auto FirstVisual = Tile.DynamicVisuals.size();
-								const auto Rejection = Collect(Batch, *Vs.key, Bindings[Vs.key], Draws, Textures.val);
+								const SubspaceCapture::ShadowGroupMaterial Material{
+									Vs.key, Ps.key, State.key, Textures.key, Gs.key || Ps.val.hs || Ps.val.ds};
+								const auto Rejection = Visit(Material, Textures.val);
 								if (Rejection != BatchRejection::None)
 								{
-									Draws.resize(Batch.FirstDraw);
-									Tile.DynamicVisuals.resize(FirstVisual);
 									return Rejection;
 								}
-								Batch.DrawCount = u32(Draws.size()) - Batch.FirstDraw;
-								Tile.Stats.Draws += Batch.DrawCount;
-								Tile.Stats.MatrixDraws += u32(Batch.Poses.size());
-								if (Batch.Material->BoneSize)
-								{
-									Tile.Stats.SkinnedDraws += u32(Batch.Poses.size());
-									Tile.Stats.SkinnedVertices += Batch.Vertices;
-								}
-								Tile.Stats.Vertices += Batch.Vertices;
-								Tile.Stats.Primitives += Batch.Primitives;
-								Recorded.insert(&Textures.val);
-								Batches.push_back(std::move(Batch));
 							}
 						}
 					}
@@ -464,11 +457,149 @@ BatchRejection CollectPasses(Passes& GraphPasses, Groups& Recorded, ShadowTile& 
 	return BatchRejection::None;
 }
 
-BatchRejection CollectTile(ShadowTile& Tile, SubspaceCapture::Graph& Graph, ShaderGeometryBindings& Bindings, ShadowMaterials& Materials, xr_vector<ShadowDraw>& Draws, xr_vector<ShadowBatch>& Batches)
+BatchRejection CheckGroupMaterial(const SubspaceCapture::ShadowGroupMaterial& Material)
+{
+	if (Material.AdditionalStages)
+	{
+		return BatchRejection::ShaderStages;
+	}
+	if (!Material.VertexShader || Material.VertexShader->SpotShadowMatrixOffset == u16(-1))
+	{
+		return BatchRejection::VertexShader;
+	}
+	return Material.State ? BatchRejection::None : BatchRejection::PipelineState;
+}
+
+BatchRejection BindMaterial(ShadowBatch& Batch, ShadowMaterials& Materials, const SubspaceCapture::ShadowGroupMaterial& Group)
+{
+	const auto Rejection = CheckGroupMaterial(Group);
+	if (Rejection != BatchRejection::None)
+	{
+		return Rejection;
+	}
+
+	const ShadowMaterialKey Key{Group.VertexShader, Group.PixelShader, Group.State, Group.Textures};
+	auto Material = Materials.find(Key);
+	if (Material == Materials.end())
+	{
+		ShadowMaterial Captured;
+		const auto MaterialRejection = CaptureMaterial(Captured, *Group.VertexShader, Group.PixelShader, *Group.State, Group.Textures);
+		if (MaterialRejection != BatchRejection::None)
+		{
+			return MaterialRejection;
+		}
+		Material = Materials.emplace(Key, std::move(Captured)).first;
+	}
+	Batch.Material = &Material->second;
+	return BatchRejection::None;
+}
+
+template <class Items, class Groups>
+void CommitBatch(ShadowTile& Tile, const Items& Source, Groups& Recorded, ShadowBatch&& Batch, xr_vector<ShadowBatch>& Batches)
+{
+	Tile.Stats.Draws += Batch.DrawCount;
+	if (Batch.FirstStaticBinding != NoBinding)
+	{
+		Tile.Stats.PreparedStaticDraws += Batch.DrawCount;
+	}
+	Tile.Stats.MatrixDraws += u32(Batch.Poses.size());
+	if (Batch.Material->BoneSize)
+	{
+		Tile.Stats.SkinnedDraws += u32(Batch.Poses.size());
+		Tile.Stats.SkinnedVertices += Batch.Vertices;
+	}
+	Tile.Stats.Vertices += Batch.Vertices;
+	Tile.Stats.Primitives += Batch.Primitives;
+	Recorded.insert(&Source);
+	Batches.push_back(std::move(Batch));
+}
+
+template <class Items, class Groups, class CollectGeometry>
+BatchRejection CollectLiveGroup(const SubspaceCapture::ShadowGroupMaterial& Material, const Items& Source, Groups& Recorded, ShadowTile& Tile, ShaderGeometryBindings& Bindings, ShadowMaterials& Materials, xr_vector<ShadowDraw>& Draws, xr_vector<ShadowBatch>& Batches, CollectGeometry Collect)
+{
+	ShadowBatch Batch;
+	const auto MaterialRejection = BindMaterial(Batch, Materials, Material);
+	if (MaterialRejection != BatchRejection::None)
+	{
+		return MaterialRejection;
+	}
+
+	Batch.FirstDraw = u32(Draws.size());
+	const auto FirstVisual = Tile.DynamicVisuals.size();
+	const auto Rejection = Collect(Batch, *Material.VertexShader, Bindings[Material.VertexShader], Draws, Source);
+	if (Rejection != BatchRejection::None)
+	{
+		Draws.resize(Batch.FirstDraw);
+		Tile.DynamicVisuals.resize(FirstVisual);
+		return Rejection;
+	}
+	Batch.DrawCount = u32(Draws.size()) - Batch.FirstDraw;
+	CommitBatch(Tile, Source, Recorded, std::move(Batch), Batches);
+	return BatchRejection::None;
+}
+
+BatchRejection CollectPreparedStaticDraws(ShadowTile& Tile, const SubspaceCapture::Graph& Graph, ShaderGeometryBindings& Bindings, ShadowMaterials& Materials, xr_vector<ShadowDraw>& Draws, xr_vector<ShadowBatch>& Batches, xr_vector<const ShadowGeometryBinding*>& StaticBindings)
+{
+	Tile.StaticDraws = Graph.SpotStaticDraws;
+	const auto& List = *Tile.StaticDraws;
+	const bool LodMatches = Graph.SpotLodStart == r_ssaGLOD_start && Graph.SpotLodEnd == r_ssaGLOD_end;
+	for (const auto& Group : List.Groups)
+	{
+		if (Group.HasProgressive && !LodMatches)
+		{
+			const auto Rejection = CollectLiveGroup(Group.Material, *Group.Items, Tile.Recorded.Static, Tile, Bindings, Materials, Draws, Batches, CollectStaticDraws);
+			if (Rejection != BatchRejection::None)
+			{
+				return Rejection;
+			}
+			continue;
+		}
+
+		ShadowBatch Batch;
+		const auto Rejection = BindMaterial(Batch, Materials, Group.Material);
+		if (Rejection != BatchRejection::None)
+		{
+			return Rejection;
+		}
+		const auto& Shader = *Group.Material.VertexShader;
+		if (Shader.SpotShadowBoneCapacity)
+		{
+			return BatchRejection::VertexShader;
+		}
+		if (!Group.DrawCount)
+		{
+			return BatchRejection::Geometry;
+		}
+
+		Batch.FirstStaticBinding = u32(StaticBindings.size());
+		auto& ShaderBindings = Bindings[&Shader];
+		for (u32 Index = Group.FirstBinding; Index < Group.FirstBinding + Group.BindingCount; ++Index)
+		{
+			const ShadowGeometryBinding* Binding;
+			const auto GeometryRejection = BindGeometry(Shader, ShaderBindings, List.Geometry[Index], Binding);
+			if (GeometryRejection != BatchRejection::None)
+			{
+				StaticBindings.resize(Batch.FirstStaticBinding);
+				return GeometryRejection;
+			}
+			StaticBindings.push_back(Binding);
+		}
+		Batch.FirstDraw = Group.FirstDraw;
+		Batch.DrawCount = Group.DrawCount;
+		Batch.Vertices = Group.Vertices;
+		Batch.Primitives = Group.Primitives;
+		CommitBatch(Tile, *Group.Items, Tile.Recorded.Static, std::move(Batch), Batches);
+	}
+	return BatchRejection::None;
+}
+
+BatchRejection CollectTile(ShadowTile& Tile, SubspaceCapture::Graph& Graph, ShaderGeometryBindings& Bindings, ShadowMaterials& Materials, xr_vector<ShadowDraw>& Draws, xr_vector<ShadowBatch>& Batches, xr_vector<const ShadowGeometryBinding*>& StaticBindings)
 {
 	// The immediate renderer resumes at the first unsupported group in the tile.
 	// Keep static and matrix draw order ahead of details and the translucent pass.
-	auto Rejection = CollectPasses(Graph.mapNormalPasses[0], Tile.Recorded.Static, Tile, Bindings, Materials, Draws, Batches, CollectStaticDraws);
+	const auto Rejection = Graph.SpotStaticDraws ? CollectPreparedStaticDraws(Tile, Graph, Bindings, Materials, Draws, Batches, StaticBindings) : VisitShadowGroups(Graph.mapNormalPasses[0], [&](const auto& Material, const auto& Source) {
+		return CollectLiveGroup(Material, Source, Tile.Recorded.Static, Tile, Bindings, Materials, Draws, Batches, CollectStaticDraws);
+	});
 	if (Rejection != BatchRejection::None)
 	{
 		return Rejection;
@@ -478,14 +609,75 @@ BatchRejection CollectTile(ShadowTile& Tile, SubspaceCapture::Graph& Graph, Shad
 	const auto Collect = [&](ShadowBatch& Batch, const SVS& Shader, GeometryBindingMap& Geometry, xr_vector<ShadowDraw>& CapturedDraws, const R_dsgraph::mapMatrixItems& Items) {
 		return CollectMatrixDraws(Batch, Shader, Geometry, CapturedDraws, Items, Graph, Tile);
 	};
-	Rejection = CollectPasses(Graph.MatrixPasses[0], Tile.Recorded.Matrix, Tile, Bindings, Materials, Draws, Batches, Collect);
-	Tile.Recorded.MatrixComplete = Rejection == BatchRejection::None;
-	return Rejection;
+	const auto MatrixRejection = VisitShadowGroups(Graph.MatrixPasses[0], [&](const auto& Material, const auto& Source) {
+		return CollectLiveGroup(Material, Source, Tile.Recorded.Matrix, Tile, Bindings, Materials, Draws, Batches, Collect);
+	});
+	Tile.Recorded.MatrixComplete = MatrixRejection == BatchRejection::None;
+	return MatrixRejection;
 }
 
 } // namespace SpotShadowCommands
 
 using namespace SpotShadowCommands;
+
+void SubspaceCapture::BuildSpotStaticDraws(Graph& Input)
+{
+	PROF_EVENT("Render.Subspace.BuildSpotStaticDraws");
+	// The recording worker can still hold a list from this graph bank after it has been retired.
+	if (!Input.SpotStaticDraws || Input.SpotStaticDraws.use_count() != 1)
+	{
+		Input.SpotStaticDraws = xr_make_shared<StaticShadowDrawList>();
+	}
+	auto& List = *Input.SpotStaticDraws;
+	List.Groups.clear();
+	List.Draws.clear();
+	List.Geometry.clear();
+
+	VisitShadowGroups(Input.mapNormalPasses[0], [&](const ShadowGroupMaterial& Material, const R_dsgraph::mapNormalItems& Items) {
+		auto& Group = List.Groups.emplace_back();
+		Group.Material = Material;
+		Group.Items = &Items;
+		const auto Rejection = CheckGroupMaterial(Material);
+		if (Rejection != BatchRejection::None)
+		{
+			return Rejection;
+		}
+		if (Material.VertexShader->SpotShadowBoneCapacity)
+		{
+			return BatchRejection::VertexShader;
+		}
+
+		Group.FirstDraw = u32(List.Draws.size());
+		Group.FirstBinding = u32(List.Geometry.size());
+		for (const auto& Item : Items)
+		{
+			const bool Progressive = UsesProgressiveLod(Item);
+			Group.HasProgressive |= Progressive;
+			const auto Range = GetStaticDrawRange(Item, Progressive, Input.SpotLodStart, Input.SpotLodEnd);
+			if (!Range.Geometry || !Range.Geometry->dcl || !Range.PrimitiveCount)
+			{
+				List.Draws.resize(Group.FirstDraw);
+				List.Geometry.resize(Group.FirstBinding);
+				// A different LOD may make this group drawable when the list is consumed.
+				return Progressive ? BatchRejection::None : BatchRejection::Geometry;
+			}
+
+			const auto First = List.Geometry.begin() + Group.FirstBinding;
+			const auto Binding = std::find(First, List.Geometry.end(), Range.Geometry);
+			const auto Index = u32(Binding - First);
+			if (Binding == List.Geometry.end())
+			{
+				List.Geometry.push_back(Range.Geometry);
+			}
+			List.Draws.push_back({Index, Range.BaseVertex, Range.FirstIndex, Range.PrimitiveCount});
+			Group.Vertices += Range.VertexCount;
+			Group.Primitives += Range.PrimitiveCount;
+		}
+		Group.DrawCount = u32(List.Draws.size()) - Group.FirstDraw;
+		Group.BindingCount = u32(List.Geometry.size()) - Group.FirstBinding;
+		return BatchRejection::None;
+	});
+}
 
 class SpotShadowRecording::Frame
 {
@@ -535,6 +727,7 @@ public:
 			Placements.clear();
 			Tiles.clear();
 			Draws.clear();
+			StaticBindings.clear();
 			Batches.clear();
 			Materials.clear();
 			Bindings.clear();
@@ -639,6 +832,7 @@ public:
 #if defined(IXRAY_PROFILER)
 		OPTICK_TAG("Atlas page", PageIndex);
 		OPTICK_TAG("Draws", Page.Stats.Draws);
+		OPTICK_TAG("Prepared static draws", Page.Stats.PreparedStaticDraws);
 		OPTICK_TAG("Matrix draws", Page.Stats.MatrixDraws);
 		OPTICK_TAG("Hardware skinned draws", Page.Stats.SkinnedDraws);
 #endif
@@ -716,7 +910,7 @@ private:
 			Tile.View = Graph->View;
 			Tile.Projection = Graph->Projection;
 			Tile.FirstBatch = u32(Batches.size());
-			const auto Rejection = CollectTile(Tile, *Graph, Bindings, Materials, Draws, Batches);
+			const auto Rejection = CollectTile(Tile, *Graph, Bindings, Materials, Draws, Batches, StaticBindings);
 			Tile.BatchCount = u32(Batches.size()) - Tile.FirstBatch;
 			++Coverage.Rejections[size_t(Rejection)];
 			if (Tile.Stats.Draws)
@@ -786,6 +980,7 @@ private:
 #if defined(IXRAY_PROFILER)
 		const auto& Rejections = Coverage.Rejections;
 		OPTICK_TAG("Draws", Coverage.Draws.Draws);
+		OPTICK_TAG("Prepared static draws", Coverage.Draws.PreparedStaticDraws);
 		OPTICK_TAG("Material bindings", u32(Materials.size()));
 		OPTICK_TAG("Tiles", Coverage.RecordedTiles);
 		OPTICK_TAG("Packed tiles", u32(Placements.size()));
@@ -1029,7 +1224,17 @@ private:
 
 				for (u32 Index = 0; Index < Batch.DrawCount; ++Index)
 				{
-					const auto& Draw = Draws[Batch.FirstDraw + Index];
+					ShadowDraw Draw;
+					if (Batch.FirstStaticBinding != NoBinding)
+					{
+						// The draw range and binding index are independent of the graph and its visuals.
+						const auto& StaticDraw = Tile.StaticDraws->Draws[Batch.FirstDraw + Index];
+						Draw = {StaticBindings[Batch.FirstStaticBinding + StaticDraw.Binding], StaticDraw.FirstIndex, StaticDraw.PrimitiveCount, StaticDraw.BaseVertex};
+					}
+					else
+					{
+						Draw = Draws[Batch.FirstDraw + Index];
+					}
 					const auto& Binding = *Draw.Binding;
 					if (!Batch.Poses.empty())
 					{
@@ -1080,6 +1285,7 @@ private:
 	ShaderGeometryBindings Bindings;
 	ShadowMaterials Materials;
 	xr_vector<ShadowDraw> Draws;
+	xr_vector<const ShadowGeometryBinding*> StaticBindings;
 	xr_vector<ShadowBatch> Batches;
 	xr_vector<ShadowTile> Tiles;
 	xr_vector<u32> TileOrder;

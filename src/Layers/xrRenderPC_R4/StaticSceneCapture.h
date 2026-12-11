@@ -30,6 +30,43 @@ public:
 		u16 BoneCount = 0;
 	};
 
+	struct ShadowGroupMaterial
+	{
+		const SVS* VertexShader;
+		ID3DPixelShader* PixelShader;
+		const dx10State* State;
+		STextureList* Textures;
+		bool AdditionalStages;
+	};
+
+	struct StaticShadowDrawList
+	{
+		struct Draw
+		{
+			u32 Binding;
+			u32 BaseVertex;
+			u32 FirstIndex;
+			u32 PrimitiveCount;
+		};
+
+		struct Group
+		{
+			ShadowGroupMaterial Material;
+			const R_dsgraph::mapNormalItems* Items;
+			u32 FirstDraw = 0;
+			u32 DrawCount = 0;
+			u32 FirstBinding = 0;
+			u32 BindingCount = 0;
+			u32 Vertices = 0;
+			u32 Primitives = 0;
+			bool HasProgressive = false;
+		};
+
+		xr_vector<Group> Groups;
+		xr_vector<Draw> Draws;
+		xr_vector<const SGeometry*> Geometry;
+	};
+
 	struct Graph : R_dsgraph::StaticGraphCapture
 	{
 		struct VisualLifetime
@@ -50,6 +87,10 @@ public:
 		xr_hash_map<IRender_Sector*, xr_vector<CFrustum*>> CasterFrustums;
 		xr_hash_map<const dxRender_Visual*, VisualLifetime> Visuals;
 		xr_vector<CasterSnapshot*> DynamicCasters;
+		xr_shared_ptr<StaticShadowDrawList> SpotStaticDraws;
+		float SpotLodStart = 0.0f;
+		float SpotLodEnd = 0.0f;
+		bool BuildSpotDraws = false;
 		ISpatialShared Spot;
 		CSector* Sector = nullptr;
 		CFrustum Frustum;
@@ -104,6 +145,7 @@ public:
 	static const xr_vector<Fmatrix>* GetDrawPose(const dxRender_Visual* Visual);
 	static float GetDrawRadius(const dxRender_Visual& Visual);
 	static bool IsDrawing();
+	static void InvalidateDrawnSpotList();
 	static void RecordVisual(dxRender_Visual* Visual, const Fmatrix* Transform, bool Ignore);
 
 private:
@@ -161,6 +203,7 @@ private:
 		int DynamicOptimization = 0;
 	};
 
+	static void BuildSpotStaticDraws(Graph& Input);
 	static thread_local Submissions* Recording;
 	xr_shared_ptr<const VisualSnapshot> SnapshotVisual(Batch& Write, dxRender_Visual& Visual);
 	static void CollectVisual(Graph& Graph, const VisualSnapshot& Visual, const CasterSnapshot::Draw& Draw,

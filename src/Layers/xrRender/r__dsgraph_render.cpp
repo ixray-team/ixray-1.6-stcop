@@ -16,6 +16,9 @@
 #if defined(USE_DX11) && RENDER == R_R4
 #include "FTreeVisual.h"
 #include <tuple>
+#if defined(IXRAY_PROFILER)
+#include <optional>
+#endif
 #endif
 
 using namespace		R_dsgraph;
@@ -31,20 +34,127 @@ ICF float calcLOD	(float ssa/*fDistSq*/, float R)
 }
 
 #if defined(USE_DX11) && RENDER == R_R4
-static void RenderTreeBatches(const mapNormalItems& Items, u32 Slot)
+namespace
+{
+	class SpotShadowVertexProfile;
+
+#if defined(IXRAY_PROFILER)
+	enum : u32
+	{
+		TreeBatchSetup = MT_MESH_LODS + 1,
+		TreeInstances,
+		UnknownGeometry,
+		GeometryProfileCount
+	};
+
+	class SpotShadowVertexProfile
+	{
+	public:
+		SpotShadowVertexProfile(const SVS& Shader, bool MatrixPass)
+		{
+			const char* Name = Shader.cName ? *Shader.cName : "<unnamed VS>";
+			Event = Optick::Event::Start(*Optick::EventDescription::CreateShared(Name, __FILE__, __LINE__));
+			if (Event)
+			{
+				OPTICK_TAG("Spot opaque matrix pass", u32(MatrixPass));
+			}
+		}
+
+		SpotShadowVertexProfile(const SpotShadowVertexProfile&) = delete;
+		SpotShadowVertexProfile& operator=(const SpotShadowVertexProfile&) = delete;
+
+		~SpotShadowVertexProfile()
+		{
+			if (!Event)
+			{
+				return;
+			}
+
+			static const double MicrosecondsPerTick = 1'000'000.0 / double(Optick::GetHighPrecisionFrequency());
+			const auto Elapsed = Optick::GetHighPrecisionTime() - Event->start;
+			OPTICK_TAG("Spot opaque VS us", float(Elapsed * MicrosecondsPerTick));
+			for (u32 Type = 0; Type < GeometryProfileCount; ++Type)
+			{
+				const auto& Entry = Geometry[Type];
+				if (Entry.Ticks)
+				{
+					OPTICK_TAG("Spot opaque geometry (type, us, draws)", float(Type),
+						float(Entry.Ticks * MicrosecondsPerTick), float(Entry.DrawCalls));
+				}
+			}
+			Optick::Event::Stop(*Event);
+		}
+
+		void Add(u32 Type, u64 Ticks, u32 Calls)
+		{
+			auto& Entry = Geometry[Type < GeometryProfileCount ? Type : UnknownGeometry];
+			Entry.Ticks += Ticks;
+			Entry.DrawCalls += Calls;
+		}
+
+	private:
+		struct GeometrySample
+		{
+			u64 Ticks = 0;
+			u32 DrawCalls = 0;
+		};
+
+		xr_array<GeometrySample, GeometryProfileCount> Geometry{};
+		Optick::EventData* Event = nullptr;
+	};
+
+	class SpotShadowGeometryProfile
+	{
+	public:
+		SpotShadowGeometryProfile(SpotShadowVertexProfile* Owner, u32 Type) : Owner(Owner), Type(Type)
+		{
+			if (Owner)
+			{
+				CallsBefore = RCache.stat.calls;
+				Start = Optick::GetHighPrecisionTime();
+			}
+		}
+
+		~SpotShadowGeometryProfile()
+		{
+			if (Owner)
+			{
+				const auto End = Optick::GetHighPrecisionTime();
+				Owner->Add(Type, u64(End - Start), RCache.stat.calls - CallsBefore);
+			}
+		}
+
+	private:
+		SpotShadowVertexProfile* Owner;
+		u32 Type;
+		u32 CallsBefore = 0;
+		int64_t Start = 0;
+	};
+#endif
+}
+
+static void RenderTreeBatches(const mapNormalItems& Items, u32 Slot, [[maybe_unused]] SpotShadowVertexProfile* Profile)
 {
 	using Key = std::tuple<const SGeometry*, u32, u32, u32, u32, const IRHIShaderResourceView*>;
 	xr_map<Key, xr_vector<FTreeVisual*>> Batches;
-	for (const auto& Item : Items)
 	{
-		auto* Tree = static_cast<FTreeVisual*>(Item.pVisual);
-		const auto Range = Tree->GetDrawRange(calcLOD(Item.ssa, Item.R));
-		Batches[{Tree->rm_geom._get(), Tree->vBase, Range.FirstIndex, Range.PrimitiveCount,
-			Range.VertexCount, Tree->GetInstanceData()}].push_back(Tree);
+#if defined(IXRAY_PROFILER)
+		const SpotShadowGeometryProfile GeometryProfile(Profile, TreeBatchSetup);
+#endif
+		for (const auto& Item : Items)
+		{
+			auto* Tree = static_cast<FTreeVisual*>(Item.pVisual);
+			const auto Range = Tree->GetDrawRange(calcLOD(Item.ssa, Item.R));
+			Batches[{Tree->rm_geom._get(), Tree->vBase, Range.FirstIndex, Range.PrimitiveCount,
+				Range.VertexCount, Tree->GetInstanceData()}].push_back(Tree);
+		}
 	}
 
 	for (const auto& [BatchKey, Trees] : Batches)
 	{
+#if defined(IXRAY_PROFILER)
+		const SpotShadowGeometryProfile GeometryProfile(Profile, TreeInstances);
+#endif
 		const auto& [Geometry, BaseVertex, FirstIndex, PrimitiveCount, VertexCount, Data] = BatchKey;
 		Trees.front()->RenderInstances(Trees.data(), u32(Trees.size()), {FirstIndex, PrimitiveCount, VertexCount}, Slot);
 	}
@@ -52,7 +162,7 @@ static void RenderTreeBatches(const mapNormalItems& Items, u32 Slot)
 #endif
 
 void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear,
-	const RecordedDrawGroups* Recorded)
+	const RecordedDrawGroups* Recorded, bool ProfileSpotOpaque)
 {
 	PROF_EVENT("r_dsgraph_render_graph");
 	//GPU_EVENT(r_dsgraph_render_graph);
@@ -63,16 +173,16 @@ void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear,
 #endif
 	if (!Recorded || !Recorded->StaticComplete)
 	{
-		DrawStaticPasses(mapNormalPasses[_priority], _clear, Recorded ? &Recorded->Static : nullptr);
+		DrawStaticPasses(mapNormalPasses[_priority], _clear, Recorded ? &Recorded->Static : nullptr, ProfileSpotOpaque);
 	}
 	if (!Recorded || !Recorded->MatrixComplete)
 	{
-		DrawMatrixPasses(_priority, _clear, Recorded ? &Recorded->Matrix : nullptr);
+		DrawMatrixPasses(_priority, _clear, Recorded ? &Recorded->Matrix : nullptr, ProfileSpotOpaque);
 	}
 }
 
 void R_dsgraph_structure::DrawStaticPasses(mapNormalPasses_T& Passes, bool Clear,
-	const xr_hash_set<const mapNormalItems*>* Recorded)
+	const xr_hash_set<const mapNormalItems*>* Recorded, [[maybe_unused]] bool ProfileSpotOpaque)
 {
 	// **************************************************** NORMAL
 	// Perform sorting based on ScreenSpaceArea
@@ -89,6 +199,14 @@ void R_dsgraph_structure::DrawStaticPasses(mapNormalPasses_T& Passes, bool Clear
 				{
 	#ifdef USE_DX11
 #if RENDER == R_R4
+					SpotShadowVertexProfile* Profile = nullptr;
+#if defined(IXRAY_PROFILER)
+					std::optional<SpotShadowVertexProfile> VertexProfile;
+					if (ProfileSpotOpaque)
+					{
+						Profile = &VertexProfile.emplace(*Nvs.key, false);
+					}
+#endif
 					const int TreeSlot = FTreeVisual::GetInstanceSlot(&Nvs.key->constants);
 #endif
 					RCache.set_VS					(Nvs.key);
@@ -143,7 +261,7 @@ void R_dsgraph_structure::DrawStaticPasses(mapNormalPasses_T& Passes, bool Clear
 												return !Item.geom && (Item.pVisual->Type == MT_TREE_ST || Item.pVisual->Type == MT_TREE_PM);
 											}))
 										{
-											RenderTreeBatches(items, TreeSlot);
+											RenderTreeBatches(items, TreeSlot, Profile);
 											if (Clear)
 											{
 												items.clear();
@@ -153,6 +271,10 @@ void R_dsgraph_structure::DrawStaticPasses(mapNormalPasses_T& Passes, bool Clear
 #endif
 										for (_NormalItem& Ni : items)
 										{
+#if defined(USE_DX11) && RENDER == R_R4 && defined(IXRAY_PROFILER)
+											const u32 Type = Profile && !Ni.geom ? Ni.pVisual->Type : MT_NORMAL;
+											const SpotShadowGeometryProfile GeometryProfile(Profile, Type);
+#endif
 											float LOD = calcLOD(Ni.ssa, Ni.R);
 	#ifdef USE_DX11
 											RCache.LOD.set_LOD(LOD);
@@ -183,7 +305,8 @@ void R_dsgraph_structure::DrawStaticPasses(mapNormalPasses_T& Passes, bool Clear
 	}
 }
 
-void R_dsgraph_structure::DrawMatrixPasses(u32 Priority, bool Clear, const xr_hash_set<const mapMatrixItems*>* Recorded)
+void R_dsgraph_structure::DrawMatrixPasses(u32 Priority, bool Clear, const xr_hash_set<const mapMatrixItems*>* Recorded,
+	[[maybe_unused]] bool ProfileSpotOpaque)
 {
 	{
 		// **************************************************** MATRIX
@@ -197,6 +320,14 @@ void R_dsgraph_structure::DrawMatrixPasses(u32 Priority, bool Clear, const xr_ha
 			mapMatrixVS&	vs				= mapMatrixPasses[Priority][iPass];
 			for (mapMatrixVS::TNode& Nvs : vs)
 			{
+#if defined(USE_DX11) && RENDER == R_R4 && defined(IXRAY_PROFILER)
+				std::optional<SpotShadowVertexProfile> VertexProfile;
+				SpotShadowVertexProfile* Profile = nullptr;
+				if (ProfileSpotOpaque)
+				{
+					Profile = &VertexProfile.emplace(*Nvs.key, true);
+				}
+#endif
 	#ifdef USE_DX11
 				RCache.set_VS					(Nvs.key);	
 				mapMatrixGS&		gs			= Nvs.val;
@@ -255,6 +386,9 @@ void R_dsgraph_structure::DrawMatrixPasses(u32 Priority, bool Clear, const xr_ha
 											{
 												continue;
 											}
+#if defined(USE_DX11) && RENDER == R_R4 && defined(IXRAY_PROFILER)
+											const SpotShadowGeometryProfile GeometryProfile(Profile, Profile ? Ni.pVisual->Type : UnknownGeometry);
+#endif
 											RCache.set_xform_world(Ni.Matrix);
 											RImplementation.apply_object(Ni.pObject);
 											RImplementation.apply_lmaterial();
@@ -280,6 +414,9 @@ void R_dsgraph_structure::DrawMatrixPasses(u32 Priority, bool Clear, const xr_ha
 										{
 											continue;
 										}
+#endif
+#if defined(USE_DX11) && RENDER == R_R4 && defined(IXRAY_PROFILER)
+										const SpotShadowGeometryProfile GeometryProfile(Profile, Profile ? pVisual->Type : UnknownGeometry);
 #endif
 										pVisual->Render(0);
 									}
