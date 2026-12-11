@@ -2381,8 +2381,7 @@ void CCar::RenderDriverHands()
 
 void CCar::UpdateDriverFirstPersonEscape()
 {
-	// Body and separate hands use the same seat-local yaw, even when the legs
-	// stay in their seated pose or the wrists keep their grip on the controls.
+	// The hands model follows the torso's seat-local yaw while the feet and grips stay anchored.
 	float EscapeRotation = 0.f;
 	CActor* Driver = OwnerActor();
 	if (Driver != nullptr &&
@@ -5065,14 +5064,13 @@ void CCar::LoadHandlingAndCameraDefinitions(CInifile* ini)
 	m_wheels_spin_factor_stop = pSettings->read_if_exists<float>(cNameSect_str(), "wheels_spin_factor_stop", m_wheels_spin_factor_stop);
 	m_wheels_sound_delay = pSettings->read_if_exists<float>(cNameSect_str(), "wheels_sound_delay", m_wheels_sound_delay);
 	m_firsteye_panel = pSettings->read_if_exists<bool>(cNameSect_str(), "firsteye_panel", m_firsteye_panel);
-	m_hide_driver_first_person = pSettings->read_if_exists<bool>(cNameSect_str(), "hide_driver_first_person", m_hide_driver_first_person);
-	m_hide_driver_head_arms_first_person = pSettings->read_if_exists<bool>(cNameSect_str(), "hide_driver_head_arms_first_person", m_hide_driver_head_arms_first_person);
+	DriverHideFirstPerson = pSettings->read_if_exists<bool>(cNameSect_str(), "driver_hide_first_person", DriverHideFirstPerson);
+	DriverHideHeadArmsFirstPerson = pSettings->read_if_exists<bool>(cNameSect_str(), "driver_hide_head_arms_first_person", DriverHideHeadArmsFirstPerson);
 	m_driver_first_person_animations = pSettings->read_if_exists<bool>(cNameSect_str(), "driver_first_person_animations", m_driver_first_person_animations);
 	// Camera yaw at which the visible first-person model starts turning with
 	// the view. 0 keeps the feature off; 179 is the largest meaningful yaw.
 	m_driver_first_person_escape_angle = pSettings->read_if_exists<float>(cNameSect_str(), "driver_first_person_escape_angle", 0.f);
 	clamp(m_driver_first_person_escape_angle, 0.f, 179.f);
-	DriverEscapeKeepLegs = pSettings->read_if_exists<bool>(cNameSect_str(), "driver_first_person_escape_keep_legs", false);
 	// SoC and CoP/CS use different actor skeletons, so their car animation
 	// OMFs are not interchangeable. SoC reads the dedicated key.
 	m_driver_car_animation = pSettings->read_if_exists<str_c>(

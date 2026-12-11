@@ -53,7 +53,11 @@ Entry: if the car was left in first person, the player takes the seat nearest to
 
 A passenger cannot drive the car: engine, transmission, throttle, brake, steering, nitro, horn and lights are unavailable. Cameras, night vision and the turret still work. The player returns to their own seat after leaving the turret.
 
-Passenger animation: legs come from the car's driver set, torso and head from the regular actor idle. The old single full-body idle set is used as is. Visibility: `hide_driver_first_person` hides the whole model; with `hide_driver_head_arms_first_person` a passenger hides only the head and keeps the arms visible.
+Passenger animation: legs come from the car's driver set, torso and head from the regular actor idle. The old single full-body idle set is used as is.
+
+In the vehicle section of `vehicles.ltx`, `driver_hide_first_person` hides the whole player model in first person (default: `true`). Set it to `false` to show the model. `driver_hide_head_arms_first_person` can then hide the driver's head and arms or just the passenger's head; it defaults to `false`.
+
+`driver_first_person_escape_angle` sets the sideways look threshold in degrees. Beyond it, the torso turns while the legs stay seated and the separate driver hands keep their grip on the wheel or gear lever. A zero or omitted angle disables the turn.
 
 The occupied seat is saved; old saves open on the driver seat. In multiplayer the seat is shared between clients: other players see a passenger on that seat, and changing seats updates it for everyone. If a client has no matching bone or `passenger_place_*` key, the player is shown on the driver seat.
 

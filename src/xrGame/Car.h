@@ -439,16 +439,14 @@ public:
 	bool	m_firsteye_panel;
 	// Hide the actor model in the first-person car view. Third-person views
 	// always show it.
-	bool	m_hide_driver_first_person = true;
+	bool	DriverHideFirstPerson = true;
 	// Hide the head and arms of a visible first-person driver model. The neck
 	// and shoulders stay visible.
-	bool	m_hide_driver_head_arms_first_person = false;
+	bool	DriverHideHeadArmsFirstPerson = false;
 	// Keep the first-person driver model visible but freeze its animations.
 	bool	m_driver_first_person_animations = true;
-	// Camera yaw, in degrees, after which the visible first-person driver model
-	// and the hand model start turning with the camera. 0 disables it.
+	// Camera yaw threshold in degrees for turning the seated torso and shoulders. 0 disables it.
 	float	m_driver_first_person_escape_angle = 0.f;
-	bool	DriverEscapeKeepLegs = false;
 	// Signed local yaw applied to the first-person model for this frame.
 	float	m_driver_first_person_escape_rotation = 0.f;
 	// Additional OMF with car-specific driver animations. Empty means use the
@@ -1767,7 +1765,6 @@ public:
 	bool					HasFirstCam() const { return active_camera != nullptr && active_camera->tag == EctFirstCam; }
 	bool					HasPassengerSeats() const { return !m_passenger_seats.empty(); }
 	bool					IsDriverSeat() const { return m_current_seat == DriverSeat; }
-	bool					KeepDriverLegsOnSeat() const { return DriverEscapeKeepLegs; }
 	const Fmatrix&			CurrentSeatTransform() const;
 	Fvector					CurrentFirstPersonCameraPosition() const;
 	s16						SelectEntrySeat(const Fvector& enter_pos);

@@ -456,7 +456,6 @@ void CCarDriverHands::ReadConfig(const char* Section)
 	}
 	StretchShare = pSettings->read_if_exists<float>(Section, "driver_hands_stretch", 0.f);
 	clamp(StretchShare, 0.f, 1.f);
-	EscapeKeepGrip = pSettings->read_if_exists<bool>(Section, "driver_first_person_escape_keep_grip", false);
 	RegripEnabled = pSettings->read_if_exists<bool>(Section, "driver_hands_regrip", false);
 	RegripTrigger = pSettings->read_if_exists<float>(Section, "driver_hands_regrip_trigger", 15.f);
 	clamp(RegripTrigger, 0.f, 179.f);
@@ -1539,7 +1538,7 @@ void CCarDriverHands::UpdateGearState(const char* CarSection, bool Switching, bo
 	}
 }
 
-void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWorld, float WheelAngle, const Fmatrix& GripXform, bool PinGrips)
+void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWorld, float WheelAngle, const Fmatrix& GripXform, bool ShouldersTurned)
 {
 	Fmatrix GripInverse;
 	GripInverse.invert(GripXform);
@@ -1725,10 +1724,10 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 		GearWheelTarget.c.mad(LiftDir, RegripLift * LiftScale);
 	}
 
-	// Legacy escape turns the already-solved pose at render time. Pinned grips
-	// instead reach the same cabin targets from the turned shoulders.
+	// Reach the same cabin targets from the turned shoulders. When looking
+	// straight ahead, the shoulders and grips already share a frame.
 	Fmatrix HandsInverse = GripInverse;
-	if (PinGrips)
+	if (ShouldersTurned)
 	{
 		HandsInverse.invert(Xform);
 	}
@@ -1910,7 +1909,7 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 	// target: if the arm could not reach the target, the next gear blend must
 	// start from where the hand really is.
 	LastGearLocal = Kinematics->LL_GetTransform(GearLeftHand ? LeftIK[2] : RightIK[2]);
-	if (PinGrips)
+	if (ShouldersTurned)
 	{
 		Fmatrix ModelToGrip;
 		ModelToGrip.mul_43(GripInverse, Xform);
@@ -2007,7 +2006,7 @@ void CCarDriverHands::Update(const SFrameParams& Params)
 	UpdateRegrip(WheelAngle, Params.CarSection);
 	UpdateFingerStates(Dt, WheelAngle);
 	ApplyFingerBend();
-	SolveArms(WheelWorld, GearWorld, WheelAngle, GripXform, Turned && EscapeKeepGrip);
+	SolveArms(WheelWorld, GearWorld, WheelAngle, GripXform, Turned);
 
 	if (GearActive && GearReturning && GearBlend <= 0.f)
 	{
