@@ -1,7 +1,7 @@
 #include "stdafx.h"
 #include "StaticSceneCapture.h"
+#include "../../xrEngine/Environment.h"
 #include "../xrRender/FBasicVisual.h"
-#include "../../xrEngine/Rain.h"
 #include <algorithm>
 #include <cstring>
 #include <tuple>
@@ -26,6 +26,25 @@ static void ClearStaticQueue(Queue& Value)
 		}
 		Value.clear();
 	}
+}
+
+static void ClearStaticGraph(StaticGraphCapture& Graph)
+{
+	for (auto& Priority : Graph.mapNormalPasses)
+	{
+		for (auto& PassGraph : Priority)
+		{
+			ClearStaticQueue(PassGraph);
+		}
+	}
+	Graph.mapSorted.clear();
+	Graph.mapLOD.clear();
+	Graph.mapDistort.clear();
+	Graph.mapWmark.clear();
+	Graph.mapEmissive.clear();
+	Graph.Seen.clear();
+	Graph.Visibility.clear();
+	Graph.StaticCount = 0;
 }
 
 template <class Queue>
@@ -85,6 +104,217 @@ void R_dsgraph_structure::AdoptStaticGraph(StaticGraphCapture& Capture)
 	counter_S += Capture.StaticCount;
 }
 
+ShadowSubspaceCapture::~ShadowSubspaceCapture()
+{
+	Reset();
+}
+
+bool ShadowSubspaceCapture::BeginCamera()
+{
+	if (CameraFrame == Device.dwFrame && std::memcmp(&CameraTransform, &Device.mFullTransform, sizeof(Fmatrix)) == 0)
+	{
+		return false;
+	}
+	CameraFrame = Device.dwFrame;
+	CameraTransform = Device.mFullTransform;
+	return true;
+}
+
+void ShadowSubspaceCapture::FinishFrame()
+{
+	for (u32 Index = 0; Index < Dispatched; ++Index)
+	{
+		Passes[Index]->Revision.fetch_add(1, std::memory_order_relaxed);
+	}
+	for (u32 Index = 0; Index < Dispatched; ++Index)
+	{
+		Passes[Index]->Ready.wait(false, std::memory_order_acquire);
+	}
+	Count = 0;
+	Dispatched = 0;
+	ByProjection.clear();
+	CameraFrame = u32(-1);
+}
+
+void ShadowSubspaceCapture::Reset()
+{
+	FinishFrame();
+	if (Worker.joinable())
+	{
+		{
+			xrCriticalSectionGuard Guard(&QueueLock);
+			Queue.push_back(nullptr);
+		}
+		Signal.release();
+		Worker.join();
+	}
+	Passes.clear();
+}
+
+bool ShadowSubspaceCapture::Pass::Matches(IRender_Sector* Start, const Fmatrix& Matrix, const Fvector& Position,
+	const StaticGraphOptions& Options) const
+{
+	const auto& Saved = Graph.Options;
+	return !Consumed && Sector == Start && Graph.Frame == Device.dwFrame &&
+		std::memcmp(&Transform, &Matrix, sizeof(Matrix)) == 0 && std::memcmp(&Origin, &Position, sizeof(Position)) == 0 &&
+		NearPlane == Device.fViewportNear && DrawPortals == bool(psGameFlags.test(rsDrawPortals)) &&
+		std::memcmp(&Saved.Camera, &Options.Camera, sizeof(Fvector)) == 0 &&
+		Saved.Fov == Options.Fov && Saved.FogDistance == Options.FogDistance &&
+		Saved.Discard == Options.Discard && Saved.LodA == Options.LodA && Saved.LodB == Options.LodB &&
+		Saved.OptimizationLevel == Options.OptimizationLevel && Saved.OptimizeShadows == Options.OptimizeShadows &&
+		Saved.Distortion == Options.Distortion && Saved.ClearBB == Options.ClearBB &&
+		std::ranges::equal(Saved.PassMask, Options.PassMask);
+}
+
+ShadowSubspaceCapture::Pass* ShadowSubspaceCapture::Find(IRender_Sector* Sector, const Fmatrix& Transform,
+	const Fvector& Origin, const StaticGraphOptions& Options) const
+{
+	const auto [Begin, End] = ByProjection.equal_range(crc32(&Transform, sizeof(Transform)));
+	for (auto It = Begin; It != End; ++It)
+	{
+		if (It->second->Matches(Sector, Transform, Origin, Options))
+		{
+			return It->second;
+		}
+	}
+	return nullptr;
+}
+
+void ShadowSubspaceCapture::Add(CRender& Renderer, IRender_Sector* Sector, const Fmatrix& Transform, const Fvector& Origin, bool Translucent, bool BeforeCalculate)
+{
+	if (!Sector || !psDeviceFlags.test(rsDrawStatic))
+	{
+		return;
+	}
+	const auto Options = Renderer.GetShadowSubspaceOptions(Translucent, BeforeCalculate);
+	if (Find(Sector, Transform, Origin, Options))
+	{
+		return;
+	}
+	if (Count == Passes.size())
+	{
+		Passes.push_back(xr_make_unique<Pass>());
+	}
+	auto& View = *Passes[Count++];
+	View.Sector = static_cast<CSector*>(Sector);
+	View.Transform = Transform;
+	View.Origin = Origin;
+	View.NearPlane = Device.fViewportNear;
+	View.DrawPortals = psGameFlags.test(rsDrawPortals);
+	View.Graph.Frame = Device.dwFrame;
+	View.Graph.Revision = &View.Revision;
+	View.Graph.ExpectedRevision = View.Revision.load(std::memory_order_relaxed);
+	View.Graph.Options = Options;
+	View.Consumed = false;
+	View.FromCamera = BeforeCalculate;
+	View.Ready.store(false, std::memory_order_relaxed);
+	ByProjection.emplace(crc32(&Transform, sizeof(Transform)), &View);
+	if (BeforeCalculate && Dispatched == 0)
+	{
+		Dispatch();
+	}
+}
+
+void ShadowSubspaceCapture::Dispatch()
+{
+	if (Count == Dispatched)
+	{
+		return;
+	}
+	if (!Worker.joinable())
+	{
+		Worker = std::jthread([this] { Run(); });
+	}
+	const u32 Added = Count - Dispatched;
+	{
+		xrCriticalSectionGuard Guard(&QueueLock);
+		while (Dispatched < Count)
+		{
+			Queue.push_back(Passes[Dispatched++].get());
+		}
+	}
+	Signal.release(Added);
+}
+
+void ShadowSubspaceCapture::Run()
+{
+	Platform::SetThreadName("X-Ray Shadow Geometry");
+	PROF_THREAD("X-Ray Shadow Geometry");
+	CPortalTraverser Traverser;
+	for (;;)
+	{
+		Signal.acquire();
+		Pass* Item;
+		{
+			xrCriticalSectionGuard Guard(&QueueLock);
+			VERIFY(!Queue.empty());
+			Item = Queue.front();
+			Queue.pop_front();
+		}
+		if (!Item)
+		{
+			return;
+		}
+		auto& View = *Item;
+		if (!View.Graph.Cancelled())
+		{
+			PROF_EVENT("Render.ShadowSubspace.add_static");
+#ifdef IXRAY_PROFILER
+			OPTICK_TAG("Device frame", View.Graph.Frame);
+			OPTICK_TAG("Camera dispatch", u32(View.FromCamera));
+#endif
+			ClearStaticGraph(View.Graph);
+			CFrustum Frustum;
+			Frustum.CreateFromMatrix(View.Transform, FRUSTUM_P_ALL & ~FRUSTUM_P_NEAR);
+			Traverser.TraverseStatic(View.Sector, Frustum, View.Transform, View.NearPlane, View.DrawPortals, View.Graph, View.Origin, 0);
+			for (const auto& Root : Traverser.StaticRoots)
+			{
+				if (View.Graph.Cancelled())
+				{
+					break;
+				}
+				R_dsgraph_structure::CaptureStaticRoot(Root.Visual, Root.Frustum, View.Graph);
+			}
+		}
+		View.Ready.store(true, std::memory_order_release);
+		View.Ready.notify_one();
+	}
+}
+
+bool ShadowSubspaceCapture::TryAdopt(CRender& Renderer, IRender_Sector* Sector, const Fmatrix& Transform, const Fvector& Origin, bool FinalAttempt)
+{
+	const auto Options = Renderer.GetShadowSubspaceOptions(Renderer.pmask[1]);
+	Pass* Found = Find(Sector, Transform, Origin, Options);
+	if (!Found)
+	{
+		return false;
+	}
+	auto& View = *Found;
+	if (!View.Ready.load(std::memory_order_acquire))
+	{
+		if (FinalAttempt)
+		{
+			View.Consumed = true;
+			View.Revision.fetch_add(1, std::memory_order_relaxed);
+		}
+		return false;
+	}
+	View.Consumed = true;
+	if (Renderer.val_feedback || !Renderer.CanAdoptStaticGraph() ||
+		View.Graph.Options.Distortion != bool(Renderer.o.distortion) ||
+		!std::ranges::equal(View.Graph.Options.PassMask, Renderer.pmask))
+	{
+		return false;
+	}
+	// A light visibility query can premark static casters for this pass.
+	if (std::ranges::any_of(View.Graph.Seen, [&](const auto* Visual) { return Visual->vis.marker == Renderer.marker; }))
+	{
+		return false;
+	}
+	Renderer.AdoptStaticGraph(View.Graph);
+	return true;
+}
+
 StaticSceneCapture::StaticSceneCapture(CRender& Renderer) : Worker([this, &Renderer] { Run(Renderer); })
 {
 }
@@ -106,7 +336,7 @@ bool StaticSceneCapture::CameraInput::Matches(const CameraInput& Other) const
 	{
 		const auto& Options = Input.Options;
 		return std::tie(Input.Frame, Input.Sector, Input.StaticModel, Input.DetectSector, Input.SingleSector, Input.DrawPortals,
-			Input.NearPlane, Input.ZFill, Input.Distortion, Input.ForwardHom, Options.Fov, Options.FarPlane,
+			Input.NearPlane, Input.ZFill, Input.Distortion, Options.Fov, Options.FarPlane,
 			Options.FogDistance, Options.FullDetailScale, Options.OptimizationLevel, Options.OptimizeShadows,
 			Options.Discard, Options.LodA, Options.LodB, Options.DetailRange);
 	};
@@ -131,9 +361,6 @@ void StaticSceneCapture::Queue(CRender& Renderer)
 	Input.DrawPortals = psGameFlags.test(rsDrawPortals);
 	Input.ZFill = ps_r2_ls_flags.test(R2FLAG_ZFILL);
 	Input.Distortion = Renderer.o.distortion_enabled;
-	const auto& Environment = g_pGamePersistent->Environment();
-	Input.ForwardHom = !ps_r2_ls_flags.test(R3FLAG_DYN_WET_SURF) ||
-		std::max(Environment.wetness_factor, Environment.eff_Rain->GetDensity()) < EPS_L;
 	if (Input.ZFill)
 	{
 		Fmatrix Projection;
@@ -242,7 +469,7 @@ void StaticSceneCapture::Build(CRender& Renderer, CameraInput Input, u32 Version
 		Graph.Options.Distortion = Index == 2 && Input.Distortion;
 		if (Index != 1)
 		{
-			if (Occlusion.Enabled && (Index != 2 || Input.ForwardHom))
+			if (Occlusion.Enabled)
 			{
 				Graph.Occlusion = Occlusion;
 			}
@@ -257,21 +484,7 @@ void StaticSceneCapture::Build(CRender& Renderer, CameraInput Input, u32 Version
 		Graph.Previous = Previous.Ready && Previous.Graph.Frame == Input.Frame - 1 &&
 			Previous.Sector == Pass.Sector ? &Previous.Graph : nullptr;
 		VERIFY(Graph.Previous != &Graph);
-		for (auto& Priority : Graph.mapNormalPasses)
-		{
-			for (auto& PassGraph : Priority)
-			{
-				ClearStaticQueue(PassGraph);
-			}
-		}
-		Graph.mapSorted.clear();
-		Graph.mapLOD.clear();
-		Graph.mapDistort.clear();
-		Graph.mapWmark.clear();
-		Graph.mapEmissive.clear();
-		Graph.Seen.clear();
-		Graph.Visibility.clear();
-		Graph.StaticCount = 0;
+		ClearStaticGraph(Graph);
 
 		if (Input.SingleSector)
 		{
@@ -279,10 +492,11 @@ void StaticSceneCapture::Build(CRender& Renderer, CameraInput Input, u32 Version
 		}
 		else
 		{
-			if (Index != 2 || Graph.Occlusion.Enabled != Occlusion.Enabled)
+			if (Index != 2)
 			{
 				auto& Transform = Index == 0 ? Input.ZFillTransform : Input.Transform;
-				Traverser.TraverseStatic(Input.Sector, Frustum, Transform, Input.NearPlane, Input.DrawPortals, Graph);
+				Traverser.TraverseStatic(Input.Sector, Frustum, Transform, Input.NearPlane, Input.DrawPortals, Graph,
+					Input.Options.Camera, CPortalTraverser::VQ_SSA | CPortalTraverser::VQ_FADE | CPortalTraverser::VQ_HOM);
 			}
 			for (const auto& Root : Traverser.StaticRoots)
 			{
@@ -388,6 +602,14 @@ void CRender::OnCameraUpdated()
 		StaticCapture = xr_make_unique<StaticSceneCapture>(*this);
 	}
 	StaticCapture->Queue(*this);
+	if (ShadowSubspaces.BeginCamera())
+	{
+		PROF_EVENT("Render.ShadowSubspace.QueueCamera");
+		QueueCameraSunShadows();
+		ShadowSubspaces.Dispatch();
+		QueueCameraLightShadows();
+		ShadowSubspaces.Dispatch();
+	}
 }
 
 bool CRender::AdoptStaticScene(bool Deferred, bool ZFill, bool SingleSector)
@@ -399,6 +621,7 @@ bool CRender::AdoptStaticScene(bool Deferred, bool ZFill, bool SingleSector)
 
 void CRender::FinishStaticSceneFrame()
 {
+	ShadowSubspaces.FinishFrame();
 	if (StaticCapture)
 	{
 		StaticCapture->FinishFrame(Device.dwFrame);

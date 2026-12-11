@@ -743,6 +743,26 @@ StaticGraphOptions R_dsgraph_structure::GetStaticGraphOptions() const
 		RImplementation.phase, opt_static, ps_r__common_flags.test(RFLAG_OPT_SHAD_GEOM) != 0,
 		RImplementation.o.distortion != 0, psDeviceFlags.test(rsClearBB) != 0, {pmask[0], pmask[1], pmask[2]}};
 }
+
+StaticGraphOptions R_dsgraph_structure::GetShadowSubspaceOptions(bool Translucent, bool BeforeCalculate) const
+{
+	auto Options = GetStaticGraphOptions();
+	if (BeforeCalculate)
+	{
+		Options.Distortion = false;
+	}
+	else
+	{
+		Options.Discard = r_ssaDISCARD;
+		Options.LodA = r_ssaLOD_A;
+		Options.LodB = r_ssaLOD_B;
+	}
+	Options.Phase = CRender::PHASE_SMAP;
+	Options.PassMask[0] = true;
+	Options.PassMask[1] = Translucent;
+	Options.PassMask[2] = false;
+	return Options;
+}
 #endif
 
 

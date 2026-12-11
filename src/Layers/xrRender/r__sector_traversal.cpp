@@ -62,13 +62,13 @@ void CPortalTraverser::traverse			(IRender_Sector* start, CFrustum& F, Fvector& 
 }
 
 void CPortalTraverser::TraverseStatic(CSector* Sector, CFrustum& Frustum, Fmatrix& Transform, float NearPlane,
-	bool DrawPortals, const R_dsgraph::StaticGraphCapture& Graph)
+	bool DrawPortals, const R_dsgraph::StaticGraphCapture& Graph, const Fvector& Origin, u32 Options)
 {
 	PROF_EVENT("Render.StaticScene.TraversePortals");
 	Capture = &Graph;
 	DrawStaticPortals = DrawPortals;
-	i_options = VQ_SSA | VQ_FADE | VQ_HOM;
-	i_vBase = Graph.Options.Camera;
+	i_options = Options;
+	i_vBase = Origin;
 	i_mXFORM = Transform;
 	i_start = Sector;
 	NearDistance = NearPlane + EPS_L;

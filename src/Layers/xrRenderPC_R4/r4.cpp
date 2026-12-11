@@ -361,6 +361,7 @@ void CRender::create()
 
 void CRender::destroy() 
 {
+	ShadowSubspaces.Reset();
 	StaticCapture.reset();
 	ResetSunShadowCache();
 	m_bMakeAsyncSS = false;
@@ -379,6 +380,7 @@ void CRender::destroy()
 }
 
 void CRender::reset_begin() {
+	ShadowSubspaces.Reset();
 	StaticCapture.reset();
 	ResetSunShadowCache();
 	// Update incremental shadowmap-visibility solver
@@ -595,6 +597,7 @@ CRender::CRender() : m_bFirstFrameAfterReset(false)
 
 CRender::~CRender()
 {
+	ShadowSubspaces.Reset();
 	StaticCapture.reset();
 	for(auto& it : SWIs) {
 		xr_free(it.sw);

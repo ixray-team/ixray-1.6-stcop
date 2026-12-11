@@ -15,11 +15,15 @@ RHIViewport CRenderTarget::GetSpotShadowSamplingViewport(const light& Light)
 
 Fmatrix CRenderTarget::GetSpotShadowRasterProjection(const light& Light)
 {
-	const float TileSize = float(Light.X.S.size);
+	return GetSpotShadowRasterProjection(Light.X.S.project, Light.X.S.size);
+}
+
+Fmatrix CRenderTarget::GetSpotShadowRasterProjection(Fmatrix Projection, u32 Size)
+{
+	const float TileSize = float(Size);
 	const float Scale = (TileSize - 2.0f * SpotShadowBorder) / TileSize;
 
 	// Render geometry into the PCF border. The original light frustum still maps to the inner viewport.
-	Fmatrix Projection = Light.X.S.project;
 	Projection._11 *= Scale;
 	Projection._22 *= Scale;
 	return Projection;

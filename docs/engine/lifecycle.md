@@ -88,6 +88,7 @@ while !quiting:
 | `PreRenderThread` | Discord update, `seqParallelRender`, rain items, `UpdateParticles` (menu closed) |
 | `GameThread` | HUD `OnFrameMT`, level sound events, `Sheduler.Update`, `seqParallel` (including `CLevel::script_gc`), `seqFrameMT` (sound if `mtSound`, physics if `mtPhysics`), persistent `OnFrameMT` (framework callback) |
 | `X-Ray Static Geometry` | Prepare HOM depth, traverse portals into private frustums, cull static world visuals, and populate CPU draw queues |
+| `X-Ray Shadow Geometry` | Build current-frame static caster queues for local lights and sun cascades selected for refresh |
 
 `seqFrame`: `CEngineApp` handles deferred events before starting `PreRenderThread`. It skips the task when those events queue loading work or request shutdown. `CGamePersistent` updates weather, DOF, and intros. `CLevel` handles networking and bullets and queues scripts and GC for `GameThread`. Physics and sound use `seqFrameMT` when `mtPhysics` / `mtSound` are enabled, otherwise `seqFrame`. Order within each list is registrator priority.
 
@@ -96,6 +97,8 @@ R4 queues static capture from `CCameraManager::ApplyDevice` after the world and 
 The worker keeps separate portal traversal and HOM rasterization state. The render thread uses the current camera for dynamic objects, lighting, and portal fades. It takes the worker's HOM depth if it is ready for that camera and rasterizes its own depth otherwise. It recomputes distance keys for sorted static items before merging them into the active queues.
 
 The worker registers its thread with the profiler. `Render.StaticScene.BuildGraph` marks graph construction on the worker and carries the device frame number in Optick. `Render.StaticScene.Adopt` carries the adopted graph's frame number. `Render.StaticScene.Draw` marks static draw submission on the primary thread. `Render.StaticScene.Wait` measures the wait after Present and before publication.
+
+R4 starts shadow collection from the same camera update as the world graph. It queues sun cascades first, followed by local shadow views. At drawing time the renderer matches the actual projection, sector, origin and culling settings. New or changed views join the running queue. In Optick, `Render.ShadowSubspace.add_static` carries a `Camera dispatch` tag of 1 for early work and 0 for late additions. If a static graph is pending, the primary thread collects the dynamic casters immediately and checks readiness again afterwards. A missed deadline cancels that job and uses synchronous collection for the current shadow map. After Present, the renderer drains outstanding jobs before reusing their storage.
 
 The first frame, a skipped frame, a sector change, and incompatible pass settings use synchronous static collection. After rendering, the main thread waits for the tasks, publishes HOM visibility updates, and swaps the queue buffers. Reset, unload, and destruction wait before releasing level data. A sudden camera move within the same sector can delay visible static geometry by one frame.
 

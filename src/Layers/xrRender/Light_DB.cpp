@@ -232,6 +232,20 @@ void CLight_DB::add_light(light* L)
 }
 #endif // (RENDER==R_R2) || (RENDER==R_R4)
 
+void CLight_DB::GetSunPoses(Fvector& OriginalDirection, Fvector& OriginalPosition, Fvector& AdaptedDirection, Fvector& AdaptedPosition)
+{
+	const Fvector& Direction = g_pGamePersistent->Environment().CurrentEnv->sun_dir;
+	OriginalDirection.set(Direction).normalize();
+	OriginalPosition.mad(Device.vCameraPosition, OriginalDirection, -500.f);
+	AdaptedDirection.set(0, -.75f, 0).add(Direction);
+	for (int Retry = 0; AdaptedDirection.magnitude() < 0.001f && Retry < 10; ++Retry)
+	{
+		AdaptedDirection.add(Direction);
+	}
+	AdaptedDirection.normalize();
+	AdaptedPosition.mad(Device.vCameraPosition, AdaptedDirection, -500.f);
+}
+
 void			CLight_DB::Update			()
 {
 	// set sun params
@@ -262,17 +276,7 @@ void			CLight_DB::Update			()
 
 		VERIFY2						(E.sun_dir.y<0,"Invalid sun direction settings in evironment-config");
 		Fvector						OD,OP,AD,AP;
-		OD.set						(E.sun_dir).normalize			();
-		OP.mad						(Device.vCameraPosition,OD,-500.f);
-		AD.set(0,-.75f,0).add		(E.sun_dir);
-
-		// for some reason E.sun_dir can point-up
-		int		counter = 0;
-		while	(AD.magnitude()<0.001 && counter<10)	{
-			AD.add(E.sun_dir); counter++;
-		}
-		AD.normalize				();
-		AP.mad						(Device.vCameraPosition,AD,-500.f);
+		GetSunPoses(OD, OP, AD, AP);
 		sun_original->set_rotation	(OD,_sun_original->right	);
 		sun_original->set_position	(OP);
 		sun_original->set_color		(E.sun_color.x,E.sun_color.y,E.sun_color.z);

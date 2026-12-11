@@ -485,37 +485,38 @@ void	R_dsgraph_structure::r_dsgraph_render_subspace	(IRender_Sector* _sector, CF
 
 	// Traverse sector/portal structure
 	PortalTraverser.traverse		( _sector, ViewBase, _cop, mCombined, 0 );
+	auto GatherStatic = [&]
 	{
 		PROF_EVENT("add_static");
-	// Determine visibility for static geometry hierrarhy
-		if(psDeviceFlags.test(rsDrawStatic))
+		for (auto* VisibleSector : PortalTraverser.r_sectors)
 		{
-			for (u32 s_it = 0; s_it < PortalTraverser.r_sectors.size(); s_it++)
+			auto* Sector = static_cast<CSector*>(VisibleSector);
+			for (auto& Frustum : Sector->r_frustums)
 			{
-				CSector* sector = (CSector*)PortalTraverser.r_sectors[s_it];
-				dxRender_Visual* root = sector->root();
-				for (u32 v_it = 0; v_it < sector->r_frustums.size(); v_it++)
-				{
-					set_Frustum(&(sector->r_frustums[v_it]));
-					add_Geometry(root);
-				}
+				set_Frustum(&Frustum);
+				add_Geometry(Sector->root());
 			}
 		}
-	}
+	};
 
+	const bool DrawStatic = psDeviceFlags.test(rsDrawStatic);
+#if RENDER == R_R4
+	const bool CaptureShadow = DrawStatic && _dynamic && phase == CRender::PHASE_SMAP && !val_feedback;
+	const bool PendingStatic = CaptureShadow && !RImplementation.ShadowSubspaces.TryAdopt(RImplementation, _sector, mCombined, _cop, false);
+	if (DrawStatic && !CaptureShadow)
+#else
+	if (DrawStatic)
+#endif
+	{
+		GatherStatic();
+	}
 	if (_dynamic && psDeviceFlags.test(rsDrawDynamic))
 	{
 		PROF_EVENT("add_dynamic")
 		set_Object(0);
 
-		// Traverse object database
-		g_SpatialSpace->q_frustum
-		(
-			lstRenderables,
-			ISpatial_DB::O_ORDERED,
-			ESPATIAL_TYPE::RENDERABLE | ESPATIAL_TYPE::RENDERABLESHADOW,
-			ViewBase
-		);
+		g_SpatialSpace->q_frustum(lstRenderables, ISpatial_DB::O_ORDERED,
+			ESPATIAL_TYPE::RENDERABLE | ESPATIAL_TYPE::RENDERABLESHADOW, ViewBase);
 
 		// Determine visibility for dynamic part of scene
 		for (u32 o_it=0; o_it<lstRenderables.size(); o_it++)
@@ -565,6 +566,13 @@ void	R_dsgraph_structure::r_dsgraph_render_subspace	(IRender_Sector* _sector, CF
 
 		set_Object(0);
 	}
+#if RENDER == R_R4
+	if (PendingStatic && !RImplementation.ShadowSubspaces.TryAdopt(RImplementation, _sector, mCombined, _cop, true))
+	{
+		PROF_EVENT("Render.ShadowSubspace.Fallback");
+		GatherStatic();
+	}
+#endif
 
 	// Restore
 	ViewBase = ViewSave;

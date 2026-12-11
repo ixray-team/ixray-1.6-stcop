@@ -2,6 +2,12 @@
 #include "../../xrEngine/xr_object.h"
 #include "FBasicVisual.h"
 #include "SkeletonCustom.h"
+#include <algorithm>
+
+bool light::HasDecorativeCasters() const
+{
+	return std::ranges::any_of(decor_object, [](CObject* Object) { return Object && !Object->getDestroy(); });
+}
 
 void	CRender::render_lights	(light_Package& LP)
 {
@@ -68,6 +74,19 @@ void	CRender::render_lights	(light_Package& LP)
 		std::reverse	(refactored.begin(),refactored.end());
 		LP.v_shadowed	= refactored;
 	}
+#if RENDER == R_R4
+	for (auto It = LP.v_shadowed.rbegin(); It != LP.v_shadowed.rend(); ++It)
+	{
+		const auto& Light = **It;
+		if (!Light.flags.bHudMode && !Light.HasDecorativeCasters())
+		{
+			Fmatrix Transform;
+			Transform.mul(Target->GetSpotShadowRasterProjection(Light), Light.X.S.view);
+			ShadowSubspaces.Add(*this, Light.SpatialComponent->sector, Transform, Light.position, ps_r2_ls_flags_ext.test(R4FLAG_TSHDOWS));
+		}
+	}
+	ShadowSubspaces.Dispatch();
+#endif
 	{
 		PROF_EVENT("SHADOWED_LIGHTS");
 		//////////////////////////////////////////////////////////////////////////
@@ -122,12 +141,7 @@ void	CRender::render_lights	(light_Package& LP)
 					L_spot_s.push_back(L);
 					decorative_light = true;
 				}
-				else if ((L->decor_object[0] && !L->decor_object[0]->getDestroy()) ||
-					     (L->decor_object[1] && !L->decor_object[1]->getDestroy()) ||
-						 (L->decor_object[2] && !L->decor_object[2]->getDestroy()) ||
-						 (L->decor_object[3] && !L->decor_object[3]->getDestroy()) ||
-						 (L->decor_object[4] && !L->decor_object[4]->getDestroy()) ||
-						 (L->decor_object[5] && !L->decor_object[5]->getDestroy()))
+				else if (L->HasDecorativeCasters())
 				{
 					RImplementation.marker++;			// !!! critical here
 					RImplementation.set_Object(0);
