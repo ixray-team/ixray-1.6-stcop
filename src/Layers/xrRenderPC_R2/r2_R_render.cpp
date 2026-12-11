@@ -24,7 +24,7 @@ static float GetDistFromCamera(const Fvector& from_position)
 	return adjusted_distane;
 }
 
-void CRender::render_main	(bool deffered, bool zfill)
+void CRender::render_main	(bool deffered)
 {
 //	Msg						("---begin");
 	marker					++;
@@ -74,18 +74,6 @@ void CRender::render_main	(bool deffered, bool zfill)
 				}
 			}
 		}
-		Fmatrix mftrans;
-		if(zfill)
-		{
-			Fmatrix m_project;
-			m_project.build_projection(
-				deg2rad(Device.fFOV/* *Device.fASPECT*/), 
-				Device.fASPECT, Device.fViewportNear,
-				ps_r2_zfill * g_pGamePersistent->Environment().CurrentEnv->far_plane);
-			mftrans.mul(m_project,Device.mView);
-		}
-		else
-			mftrans = Device.mFullTransform;
 		// Traverse sector/portal structure
 		if (!dont_test_sectors)
 		{
@@ -94,7 +82,7 @@ void CRender::render_main	(bool deffered, bool zfill)
 				pLastSector,
 				ViewBase,
 				Device.vCameraPosition,
-				mftrans,
+				Device.mFullTransform,
 				CPortalTraverser::VQ_HOM + CPortalTraverser::VQ_SSA + CPortalTraverser::VQ_FADE
 				//. disabled scissoring (HW.Caps.bScissor?CPortalTraverser::VQ_SCISSOR:0)	// generate scissoring info
 				);
@@ -416,23 +404,7 @@ void CRender::Render()
 		HOM.Render									(ViewBase);
 	}
 
-	//******* Z-prefill calc - DEFERRER RENDERER
-	if (ps_r2_ls_flags.test(R2FLAG_ZFILL))		{
-		Device.Statistic->RenderCALC.Begin			();
-		r_pmask										(true,false);	// enable priority "0"
-		phase										= PHASE_SMAP;
-		render_main									(false,true)	;
-		r_pmask										(true,false);	// disable priority "1"
-		Device.Statistic->RenderCALC.End				( )			;
-
-		// flush
-		Target->phase_scene_prepare					();
-		RCache.set_ColorWriteEnable					(false);
-		r_dsgraph_render_graph						(0);
-		RCache.set_ColorWriteEnable					( );
-	} else {
-		Target->phase_scene_prepare					();
-	}
+	Target->phase_scene_prepare();
 
 	//******* Main calc - DEFERRER RENDERER
 	// Main calc

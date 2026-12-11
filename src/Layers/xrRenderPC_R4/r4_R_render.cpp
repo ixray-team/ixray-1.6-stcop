@@ -215,7 +215,7 @@ CRender::SpotDetailPreparation CRender::PrepareSpotShadowRecording()
 	return DetailsPrepared ? SpotDetailPreparation::Prepared : SpotDetailPreparation::Unavailable;
 }
 
-bool CRender::render_main(bool deffered, bool zfill, bool DrawStaticBeforeBones, SpotDetailPreparation* EarlySpotDetails)
+bool CRender::render_main(bool deffered, bool DrawStaticBeforeBones, SpotDetailPreparation* EarlySpotDetails)
 {
 	DiscardCameraStaticDraws();
 	bool StaticDrawn = false;
@@ -258,18 +258,6 @@ bool CRender::render_main(bool deffered, bool zfill, bool DrawStaticBeforeBones,
 			}
 		}
 		const bool DrawStaticEarly = DrawStaticBeforeBones && mapHUDScopeMask.size() == 0 && !DEV->HasScopeMaskElements();
-		Fmatrix mftrans;
-		if(zfill)
-		{
-			Fmatrix m_project;
-			m_project.build_projection(
-				deg2rad(Device.fFOV/* *Device.fASPECT*/), 
-				Device.fASPECT, Device.fViewportNear,
-				ps_r2_zfill * g_pGamePersistent->Environment().CurrentEnv->far_plane);
-			mftrans.mul(m_project,Device.mView);
-		}
-		else
-			mftrans = Device.mFullTransform;
 		// Traverse sector/portal structure
 		if (!dont_test_sectors)
 		{
@@ -278,7 +266,7 @@ bool CRender::render_main(bool deffered, bool zfill, bool DrawStaticBeforeBones,
 				pLastSector,
 				ViewBase,
 				vLastCameraPos,
-				mftrans,
+				Device.mFullTransform,
 				CPortalTraverser::VQ_HOM + CPortalTraverser::VQ_SSA + CPortalTraverser::VQ_FADE,
 				StaticCapture && psDeviceFlags.test(rsDrawStatic)
 				//. disabled scissoring (HW.Caps.bScissor?CPortalTraverser::VQ_SCISSOR:0)	// generate scissoring info
@@ -308,7 +296,7 @@ bool CRender::render_main(bool deffered, bool zfill, bool DrawStaticBeforeBones,
 			*EarlySpotDetails = PrepareSpotShadowRecording();
 		}
 		// Determine visibility for static geometry hierrarhy
-		if (psDeviceFlags.test(rsDrawStatic) && !AdoptStaticScene(deffered, zfill, dont_test_sectors))
+		if (psDeviceFlags.test(rsDrawStatic) && !AdoptStaticScene(deffered, dont_test_sectors))
 		{
 			PROF_EVENT("add_static")
 
@@ -712,30 +700,7 @@ void CRender::Render()
 	ViewBase.CreateFromMatrix(Device.mFullTransform, FRUSTUM_P_LRTB + FRUSTUM_P_FAR);
 	View = 0;
 
-	//******* Z-prefill calc - DEFERRER RENDERER
-	{
-		GPU_EVENT(DEFER_ZPREFILL);
-		if (ps_r2_ls_flags.test(R2FLAG_ZFILL))
-		{
-			WaitForWorldBones();
-			Device.Statistic->RenderCALC.Begin();
-			r_pmask(true, false);	// enable priority "0"
-			phase = PHASE_SMAP;
-			render_main(false, true);
-			r_pmask(true, false);	// disable priority "1"
-			Device.Statistic->RenderCALC.End();
-
-			// flush
-			Target->phase_scene_prepare();
-			RCache.set_ColorWriteEnable(false);
-			r_dsgraph_render_graph(0);
-			RCache.set_ColorWriteEnable();
-		}
-		else
-		{
-			Target->phase_scene_prepare();
-		}
-	}
+	Target->phase_scene_prepare();
 
 	//******* Main calc - DEFERRER RENDERER
 	// Main calc
@@ -745,7 +710,7 @@ void CRender::Render()
 
 	const bool SplitScene = ps_r2_ls_flags.test(R2FLAG_EXP_SPLIT_SCENE);
 	SpotDetailPreparation SpotDetails = SpotDetailPreparation::NotQueued;
-	const bool StaticDrawn = render_main(true, false,
+	const bool StaticDrawn = render_main(true,
 		g_DrawStaticBeforeWorldBones && SplitScene && WorldBoneFrame == Device.dwFrame,
 		g_SpotShadowRecordingMode == 2 ? &SpotDetails : nullptr);
 #if defined(IXRAY_PROFILER)

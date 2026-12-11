@@ -858,14 +858,13 @@ bool StaticSceneCapture::CameraInput::Matches(const CameraInput& Other) const
 	{
 		const auto& Options = Input.Options;
 		return std::tie(Input.Frame, Input.Sector, Input.StaticModel, Input.DetectSector, Input.SingleSector, Input.DrawPortals,
-			Input.NearPlane, Input.LodStart, Input.LodEnd, Input.ZFill, Input.Distortion, Input.PrepareDraws, Options.Fov, Options.FarPlane,
+			Input.NearPlane, Input.LodStart, Input.LodEnd, Input.Distortion, Input.PrepareDraws, Options.Fov, Options.FarPlane,
 			Options.FogDistance, Options.FullDetailScale, Options.OptimizationLevel, Options.OptimizeShadows,
 			Options.Discard, Options.LodA, Options.LodB, Options.DetailRange);
 	};
 	return Settings(*this) == Settings(Other) &&
 		Options.Camera.similar(Other.Options.Camera, EPS_S) &&
-		std::memcmp(&Transform, &Other.Transform, sizeof(Transform)) == 0 &&
-		(!ZFill || std::memcmp(&ZFillTransform, &Other.ZFillTransform, sizeof(ZFillTransform)) == 0);
+		std::memcmp(&Transform, &Other.Transform, sizeof(Transform)) == 0;
 }
 
 void StaticSceneCapture::Queue(CRender& Renderer)
@@ -878,7 +877,6 @@ void StaticSceneCapture::Queue(CRender& Renderer)
 	Input.Up = Device.vCameraTop;
 	Input.Aspect = Device.fASPECT;
 	Input.NearPlane = Device.fViewportNear;
-	Input.ZFillFactor = ps_r2_zfill;
 	// The captured graph can be drawn the following frame. Use the last live LOD values and verify them at draw time.
 	Input.LodStart = r_ssaGLOD_start;
 	Input.LodEnd = r_ssaGLOD_end;
@@ -888,16 +886,8 @@ void StaticSceneCapture::Queue(CRender& Renderer)
 	Input.DetectSector = !Input.Sector || !Renderer.vLastCameraPos.similar(Input.Options.Camera, EPS_S);
 	Input.SingleSector = Renderer.Sectors.size() == 1;
 	Input.DrawPortals = psGameFlags.test(rsDrawPortals);
-	Input.ZFill = ps_r2_ls_flags.test(R2FLAG_ZFILL);
 	Input.Distortion = Renderer.o.distortion_enabled;
 	Input.PrepareDraws = g_CameraStaticDrawPrepare != 0;
-	if (Input.ZFill)
-	{
-		Fmatrix Projection;
-		Projection.build_projection(deg2rad(Input.Options.Fov), Device.fASPECT, Input.NearPlane,
-			Input.ZFillFactor * Input.Options.FarPlane);
-		Input.ZFillTransform.mul(Projection, Device.mView);
-	}
 
 	xrCriticalSectionGuard Guard(&InputLock);
 	if ((CameraQueued && PendingInput.Matches(Input)) || ActiveInput.Matches(Input))
@@ -1037,14 +1027,15 @@ void StaticSceneCapture::Build(CRender& Renderer, CameraInput Input, u32 Version
 
 	CFrustum Frustum;
 	Frustum.CreateFromMatrix(Input.Transform, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
-	auto& Occlusion = Output[1].Graph.Occlusion;
+	auto& Occlusion = Output[DeferredPass].Graph.Occlusion;
 	{
 		PROF_EVENT("Render.StaticScene.HOM");
 		Renderer.HOM.CaptureStaticView(Occlusion, Frustum, Input.Transform, Input.Options.Camera, Input.Frame);
 	}
 	OcclusionRevision.store(Version, std::memory_order_release);
-	for (u32 Index = Input.ZFill ? 0u : 1u; Index < 3; ++Index)
+	for (u32 Index = DeferredPass; Index < PassCount; ++Index)
 	{
+		const bool Deferred = Index == DeferredPass;
 		auto& Pass = Output[Index];
 		auto& Graph = Pass.Graph;
 		Graph.Revision = &Revision;
@@ -1056,12 +1047,12 @@ void StaticSceneCapture::Build(CRender& Renderer, CameraInput Input, u32 Version
 
 		Graph.Frame = Input.Frame;
 		Graph.Options = Input.Options;
-		Graph.Options.Phase = Index == 0 ? CRender::PHASE_SMAP : CRender::PHASE_NORMAL;
-		Graph.Options.PassMask[0] = Index != 2;
-		Graph.Options.PassMask[1] = Index == 2;
-		Graph.Options.PassMask[2] = Index == 1;
-		Graph.Options.Distortion = Index == 2 && Input.Distortion;
-		if (Index != 1)
+		Graph.Options.Phase = CRender::PHASE_NORMAL;
+		Graph.Options.PassMask[0] = Deferred;
+		Graph.Options.PassMask[1] = !Deferred;
+		Graph.Options.PassMask[2] = Deferred;
+		Graph.Options.Distortion = !Deferred && Input.Distortion;
+		if (!Deferred)
 		{
 			if (Occlusion.Enabled)
 			{
@@ -1087,10 +1078,9 @@ void StaticSceneCapture::Build(CRender& Renderer, CameraInput Input, u32 Version
 		}
 		else
 		{
-			if (Index != 2)
+			if (Deferred)
 			{
-				auto& Transform = Index == 0 ? Input.ZFillTransform : Input.Transform;
-				Traverser.TraverseStatic(Input.Sector, Frustum, Transform, Input.NearPlane, Input.DrawPortals, Graph,
+				Traverser.TraverseStatic(Input.Sector, Frustum, Input.Transform, Input.NearPlane, Input.DrawPortals, Graph,
 					Input.Options.Camera, CPortalTraverser::VQ_SSA | CPortalTraverser::VQ_FADE | CPortalTraverser::VQ_HOM, true);
 			}
 			Pass.PortalPath = Traverser.CrossedPortals;
@@ -1103,7 +1093,7 @@ void StaticSceneCapture::Build(CRender& Renderer, CameraInput Input, u32 Version
 				R_dsgraph_structure::CaptureStaticRoot(Root.Sector->root(), Root.Frustum, Graph);
 			}
 		}
-		if (Index == 1 && Input.PrepareDraws && !Graph.Cancelled())
+		if (Deferred && Input.PrepareDraws && !Graph.Cancelled())
 		{
 			OpaqueDraws[1 - ReadIndex].Build(Graph, Input.LodStart, Input.LodEnd);
 		}
@@ -1127,13 +1117,13 @@ const CHOM::StaticView* StaticSceneCapture::GetReadyOcclusion()
 		return nullptr;
 	}
 	// The worker cannot reuse this bank before publication at the end of the frame.
-	return &Frames[1 - ReadIndex][1].Graph.Occlusion;
+	return &Frames[1 - ReadIndex][DeferredPass].Graph.Occlusion;
 }
 
-bool StaticSceneCapture::Adopt(CRender& Renderer, bool Deferred, bool ZFill, bool SingleSector)
+bool StaticSceneCapture::Adopt(CRender& Renderer, bool Deferred, bool SingleSector)
 {
 	PROF_EVENT("Render.StaticScene.Adopt");
-	auto& Input = Frames[ReadIndex][ZFill ? 0 : Deferred ? 1 : 2];
+	auto& Input = Frames[ReadIndex][Deferred ? DeferredPass : ForwardPass];
 	const auto& Options = Input.Graph.Options;
 	if (!Input.Ready || Input.Consumed || Input.Graph.Frame != Device.dwFrame - 1 ||
 		Input.Sector != Renderer.pLastSector || PublishedInput.SingleSector != SingleSector || Options.Phase != Renderer.phase ||
@@ -1157,7 +1147,6 @@ bool StaticSceneCapture::Adopt(CRender& Renderer, bool Deferred, bool ZFill, boo
 		(PublishedInput.Direction.dotproduct(Device.vCameraDirection) < MinCameraAlignment ||
 		 PublishedInput.Up.dotproduct(Device.vCameraTop) < MinCameraAlignment ||
 		 Options.Camera.distance_to_sqr(Device.vCameraPosition) > MaxCameraDisplacementSquared ||
-		 (ZFill && PublishedInput.ZFillFactor != ps_r2_zfill) ||
 		 std::abs(Options.Fov - Device.fFOV) > 1.f ||
 		 !fsimilar(PublishedInput.Aspect, Device.fASPECT, EPS_S)))
 	{
@@ -1178,7 +1167,7 @@ bool StaticSceneCapture::Adopt(CRender& Renderer, bool Deferred, bool ZFill, boo
 		Renderer.set_Frustum(&Frustums.back());
 	}
 	Renderer.AdoptStaticGraph(Input.Graph);
-	if (Deferred && !ZFill && g_CameraStaticDrawPrepare && OpaqueDraws[ReadIndex].Source)
+	if (Deferred && g_CameraStaticDrawPrepare && OpaqueDraws[ReadIndex].Source)
 	{
 		Renderer.SetCameraStaticDraws(OpaqueDraws[ReadIndex]);
 	}
@@ -1240,10 +1229,10 @@ void CRender::OnCameraUpdated()
 	StaticCapture->Queue(*this);
 }
 
-bool CRender::AdoptStaticScene(bool Deferred, bool ZFill, bool SingleSector)
+bool CRender::AdoptStaticScene(bool Deferred, bool SingleSector)
 {
 	return StaticCapture && !Device.dwPrecacheFrame && !val_feedback && !psDeviceFlags.test(rsClearBB) &&
-		StaticCapture->Adopt(*this, Deferred, ZFill, SingleSector);
+		StaticCapture->Adopt(*this, Deferred, SingleSector);
 }
 
 

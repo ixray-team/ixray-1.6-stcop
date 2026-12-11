@@ -131,7 +131,7 @@ private:
 	void							LoadSWIs					(IReaderBase& fs);
 
 public:
-	void							render_main					(bool deffered, bool zfill = false);
+	void							render_main					(bool deffered);
 	void							render_forward				();
 	void							render_lights				(light_Package& LP	);
 	void							render_menu					();

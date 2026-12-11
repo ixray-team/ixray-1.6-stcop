@@ -39,7 +39,7 @@ Main order:
 3. Clear `rt_ui_pda` to transparent, then render actor item UI and the active 3D scope detector once into it.
 4. Clear `rt_Generic_0` and `rt_Velocity`, then render sky.
 5. Build `ViewBase`; run `HOM.Render` here unless `R2FLAG_EXP_MT_CALC` is set.
-6. Optional `R2FLAG_ZFILL` depth pass through `render_main(false, true)`.
+6. Clear normals, depth and stencil through `phase_scene_prepare`.
 7. `render_main(true)` collects visible geometry; `r_dsgraph_render_graph` submits it.
 8. G-buffer: `phase_scene_begin`, HUD, scope, graph 0, LODs, details, `phase_scene_end`. `R2FLAG_EXP_SPLIT_SCENE` draws graph 0 early; a scope mask disables splitting.
 9. `phase_occq` for lights, wallmarks, sun cascades (`render_sun_cascades`), light accumulation, and `phase_combine`.

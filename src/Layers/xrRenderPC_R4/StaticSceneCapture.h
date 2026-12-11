@@ -348,7 +348,7 @@ public:
 	bool TakeReadySubspaces();
 	bool CanCaptureSubspaces() const { return PendingStaticJobs.load(std::memory_order_acquire) == 0 && !SubspacesSubmitted; }
 	const CHOM::StaticView* GetReadyOcclusion();
-	bool Adopt(CRender& Renderer, bool Deferred, bool ZFill, bool SingleSector);
+	bool Adopt(CRender& Renderer, bool Deferred, bool SingleSector);
 	void TryPublish();
 
 private:
@@ -356,12 +356,10 @@ private:
 	{
 		R_dsgraph::StaticGraphOptions Options;
 		Fmatrix Transform;
-		Fmatrix ZFillTransform;
 		Fvector Direction;
 		Fvector Up;
 		float Aspect;
 		float NearPlane;
-		float ZFillFactor;
 		float LodStart;
 		float LodEnd;
 		u32 Frame;
@@ -370,7 +368,6 @@ private:
 		bool DetectSector;
 		bool SingleSector;
 		bool DrawPortals;
-		bool ZFill;
 		bool Distortion;
 		bool PrepareDraws;
 
@@ -397,7 +394,14 @@ private:
 		Stopped
 	};
 
-	Pass Frames[2][3];
+	enum PassIndex : u32
+	{
+		DeferredPass,
+		ForwardPass,
+		PassCount
+	};
+
+	Pass Frames[2][PassCount];
 	R_dsgraph::CameraStaticDraws OpaqueDraws[2];
 	CPortalTraverser Traverser;
 	u32 ReadIndex = 0;
