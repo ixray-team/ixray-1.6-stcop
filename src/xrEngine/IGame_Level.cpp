@@ -442,16 +442,22 @@ void	IGame_Level::SoundEvent_Dispatch	( )
 // Lain: added
 void   IGame_Level::SoundEvent_OnDestDestroy (Feel::Sound* obj)
 {
+	if (!HasPendingSoundEvents())
+	{
+		return;
+	}
 	PROF_EVENT("IGame_Level::SoundEvent_OnDestDestroy");
-	if(!snd_Events.empty())
-		snd_Events.erase(std::remove_if(snd_Events.begin(), snd_Events.end(), [obj](const _esound_delegate& d) {return d.dest == obj; }), snd_Events.end() );
+	std::erase_if(snd_Events, [obj](const _esound_delegate& Event) { return Event.dest == obj; });
 }
 
 void   IGame_Level::SoundEvent_net_Relcase(CObject* obj)
 {
+	if (!HasPendingSoundEvents())
+	{
+		return;
+	}
 	PROF_EVENT("IGame_Level::SoundEvent_net_Relcase");
-	if (!snd_Events.empty())
-		snd_Events.erase(std::remove_if(snd_Events.begin(), snd_Events.end(), [obj](const _esound_delegate& d) {return d.source->g_object == obj; }), snd_Events.end());
+	std::erase_if(snd_Events, [obj](const _esound_delegate& Event) { return Event.source->g_object == obj; });
 }
 
 
