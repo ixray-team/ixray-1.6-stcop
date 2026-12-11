@@ -1,5 +1,7 @@
 #include "StdAfx.h"
 #include "Weapon.h"
+#include "WeaponKnife.h"
+#include "WeaponMagazinedWGrenade.h"
 
 static float normalize(float val, float min, float max)
 {
@@ -15,50 +17,123 @@ float CWeapon::GetRPM() const
 
 float CWeapon::GetDamage() const
 {
-	float hit_power = fvHitPower[g_SingleGameDifficulty];
-
-	int cnt = 0;
-	int cnt_ap = 0;
-	float k = 0.0f;
-	float ap = 0.0f;
-
-	for (const auto& ammo : m_ammoTypes)
+	if (EngineExternal().UseAmmoAwareWeaponStats())
 	{
-		if (pSettings->line_exist(ammo, "k_hit"))
-		{
-			cnt++;
-			k += pSettings->r_float(ammo, "k_hit");
-		}
-
-		if (pSettings->line_exist(ammo, "k_ap"))
-		{
-			cnt_ap++;
-			ap += pSettings->r_float(ammo, "k_ap");
-		}
+		return GetUIStats().Damage;
 	}
 
-	if (cnt > 0)
+	float HitPower = fvHitPower[g_SingleGameDifficulty];
+	int HitPowerCount = 0;
+	float HitPowerCoefficient = 0.0f;
+	float ArmorPiercing = 0.0f;
+	bool HasArmorPiercing = false;
+	for (const shared_str& Ammo : m_ammoTypes)
 	{
-		k /= cnt;
+		if (pSettings->line_exist(Ammo, "k_hit"))
+		{
+			++HitPowerCount;
+			HitPowerCoefficient += pSettings->r_float(Ammo, "k_hit");
+		}
+		if (pSettings->line_exist(Ammo, "k_ap"))
+		{
+			HasArmorPiercing = true;
+			ArmorPiercing += pSettings->r_float(Ammo, "k_ap");
+		}
+	}
+	if (HitPowerCount > 0)
+	{
+		HitPowerCoefficient /= HitPowerCount;
+	}
+	if (HasArmorPiercing && HitPowerCount > 0)
+	{
+		// Preserve the historical AP normalization and divisor in legacy mode.
+		ArmorPiercing /= HitPowerCount;
+		ArmorPiercing = normalize(ArmorPiercing, -0.3f, 0.75f) / 100.0f;
 	}
 	else
 	{
-		k = 0.0f;
+		ArmorPiercing = 1.0f;
 	}
+	HitPower = HitPower * HitPowerCoefficient * ArmorPiercing;
+	return normalize(HitPower, 0.1f, 1.5f);
+}
 
-	if (cnt_ap > 0)
+CWeapon::UIStats CWeapon::GetUIStats(const shared_str& PreviewAmmo, const WeaponAmmo::UIParams* PreviewParams) const
+{
+	// Fixed UI calibration, shared by every weapon: D50 maps to 50 percent.
+	constexpr double DamageHalfScale = 1.75;
+	constexpr double DamageExponent = 1.25;
+
+	UIStats Stats;
+	double Damage = fvHitPower[g_SingleGameDifficulty];
+	// Knife hits do not use firearm ammunition or the owner's weapon modifiers.
+	if (!smart_cast<const CWeaponKnife*>(this))
 	{
-		ap /= cnt;
-		ap = normalize(ap, -0.3f, 0.75f) / 100.0f;
+		// Keep the rifle cartridge when the underbarrel launcher swaps magazines.
+		const auto* GrenadeWeapon = IsGrenadeMode() ? smart_cast<const CWeaponMagazinedWGrenade*>(this) : nullptr;
+		const auto& Magazine = GrenadeWeapon ? GrenadeWeapon->m_magazine2 : m_magazine;
+		const CCartridge* Cartridge = nullptr;
+		if (m_bAmmoInChamber && !m_chamber.empty())
+		{
+			Cartridge = &m_chamber.back();
+		}
+		else if (!Magazine.empty())
+		{
+			Cartridge = &Magazine.back();
+		}
+
+		const auto& AmmoTypes = getAmmoTypes(false);
+		const bool HasPreview = PreviewAmmo.size() && pSettings->section_exist(PreviewAmmo) && std::find(AmmoTypes.begin(), AmmoTypes.end(), PreviewAmmo) != AmmoTypes.end();
+		if (HasPreview)
+		{
+			Stats.AmmoSection = PreviewAmmo;
+		}
+		else if (Cartridge)
+		{
+			Stats.AmmoSection = Cartridge->m_ammoSect;
+		}
+		else if (!AmmoTypes.empty())
+		{
+			// Empty weapons use the selected primary ammo type, never an ammo average.
+			const u8 AmmoIndex = GetAmmoType(false);
+			Stats.AmmoSection = AmmoTypes[AmmoIndex < AmmoTypes.size() ? AmmoIndex : 0];
+			if (!Stats.AmmoSection.size() || !pSettings->section_exist(Stats.AmmoSection))
+			{
+				Stats.AmmoSection = nullptr;
+				for (const auto& AmmoSection : AmmoTypes)
+				{
+					if (AmmoSection.size() && pSettings->section_exist(AmmoSection))
+					{
+						Stats.AmmoSection = AmmoSection;
+						break;
+					}
+				}
+			}
+		}
+
+		WeaponAmmo::UIParams Params;
+		if (Cartridge && (!HasPreview || Stats.AmmoSection == Cartridge->m_ammoSect))
+		{
+			Params.HitPower = Cartridge->param_s.kHit;
+			Params.ProjectileCount = Cartridge->param_s.buckShot;
+			Params.ArmorPiercing = Cartridge->param_s.kAP;
+		}
+		else if (Stats.AmmoSection.size())
+		{
+			Params = HasPreview && PreviewParams ? *PreviewParams : WeaponAmmo::ReadUIParams(Stats.AmmoSection);
+		}
+
+		Stats.ArmorPiercing = Params.ArmorPiercing;
+		// Potential damage of one cartridge, before distance, accuracy and target armor.
+		Damage *= static_cast<double>(cur_silencer_koef.hit_power) * Params.HitPower * std::max(Params.ProjectileCount, 0);
 	}
-	else
+
+	if (Damage > 0.0)
 	{
-		ap = 1.0f;
+		// Equivalent to 100 * D^gamma / (D^gamma + D50^gamma), without large powers.
+		Stats.Damage = static_cast<float>(100.0 / (1.0 + std::pow(DamageHalfScale / Damage, DamageExponent)));
 	}
-
-	hit_power = hit_power * k * ap;
-
-	return normalize(hit_power, 0.1f, 1.5f);
+	return Stats;
 }
 
 float CWeapon::GetDamageMP() const
