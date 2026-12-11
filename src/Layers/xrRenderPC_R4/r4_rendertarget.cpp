@@ -1074,6 +1074,7 @@ void CRenderTarget::CreateFSTriangle()
 
 CRenderTarget::~CRenderTarget	()
 {
+	SpotLightRecorder.reset();
 	ReleaseSunHOM();
 	_RELEASE					(t_ss_async);
 
