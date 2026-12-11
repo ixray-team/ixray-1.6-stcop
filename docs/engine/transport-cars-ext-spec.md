@@ -302,6 +302,7 @@ MP-слой работает как **owner-authoritative + server validation**:
 - Турели/оружие/ракеты, несколько слотов `mounted_weapon_definition_N`.
 - Модель стрелка на турели (`gunner_place_bone`) с отдельной анимацией стрелка.
 - Пять групп света: headlights, stoplights, indoorlights, reverselights, enginelights.
+  - За рулём кнопка света на клавиатуре и геймпаде работает одинаково с `g_no_clip` и без него: по умолчанию переключаются только фары. Если в секции `[lights]` модели задано `torchlight = true`, нажатие на клавиатуре также переключает фонарик водителя.
 - Выхлоп, nitro/pop-частицы, damage-частицы.
 - Взрыв, destroyed-состояние, отложенный fuse, `CPHDestroyable`.
 - Звук двигателя/КПП/тормозов/дверей/сигнала; OpenAL/`ref_sound`.
