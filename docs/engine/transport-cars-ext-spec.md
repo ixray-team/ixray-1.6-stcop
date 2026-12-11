@@ -28,18 +28,18 @@
 
 | Файл/группа | Действие | Примечание |
 | --- | --- | --- |
-| `src/xrGame/Car.h`, `Car.cpp` | Заменить ядром Cars-Ext, вернуть IXRAY-специфику | 13 базовых классов, `XREFLECT`, MP-методы, `cast_car()` |
-| `src/xrGame/CarWheels.cpp` | Заменить | Hinge2, подвеска, ABS, дифференциал, slip |
-| `src/xrGame/CarDoors.cpp` | Заменить | `SDoor` вместо `CCarDoor`; рекурсивные двери, багажник |
+| `src/xrGame/Vehicals/Car/Car.h`, `Car.cpp` | Заменить ядром Cars-Ext, вернуть IXRAY-специфику | 13 базовых классов, `XREFLECT`, MP-методы, `cast_car()` |
+| `src/xrGame/Vehicals/Car/CarWheels.cpp` | Заменить | Hinge2, подвеска, ABS, дифференциал, slip |
+| `src/xrGame/Vehicals/Car/CarDoors.cpp` | Заменить | `SDoor` вместо `CCarDoor`; рекурсивные двери, багажник |
 | `src/xrGame/CarDoors.h` | Удалить или оставить пустой shim | Внешних пользователей `CCarDoor` нет; проверить CMake |
-| `src/xrGame/CarLights.h`, `CarLights.cpp` | Заменить | Пять групп света; flare-эффекты упрощаются |
-| `src/xrGame/CarWeapon.h`, `CarWeapon.cpp` | Заменить | `CCarTurret` + `CCarWeapon`, ракеты, слоты |
-| `src/xrGame/CarSound.cpp` | Заменить | `SCarSound` state-machine; OpenAL/`ref_sound` |
-| `src/xrGame/CarInput.cpp` | Заменить, сохранить MP-отправку | `GAME_EVENT_MP_CAR_INPUT`, текущие биндинги |
-| `src/xrGame/CarExhaust.cpp` | Заменить | Частицы выхлопа, nitro/pop |
-| `src/xrGame/CarDamageParticles.h`, `.cpp` | Заменить | Партиклы повреждений |
-| `src/xrGame/CarCameras.cpp` | Заменить | Пять камер, FOV-эффекты, инерция |
-| `src/xrGame/car_memory.h`, `.cpp` | Добавить | AI-видимость для турелей и `isObjectVisible` |
+| `src/xrGame/Vehicals/Car/CarLights.h`, `CarLights.cpp` | Заменить | Пять групп света; flare-эффекты упрощаются |
+| `src/xrGame/Vehicals/Car/CarWeapon.h`, `CarWeapon.cpp` | Заменить | `CCarTurret` + `CCarWeapon`, ракеты, слоты |
+| `src/xrGame/Vehicals/Car/CarSound.cpp` | Заменить | `SCarSound` state-machine; OpenAL/`ref_sound` |
+| `src/xrGame/Vehicals/Car/CarInput.cpp` | Заменить, сохранить MP-отправку | `GAME_EVENT_MP_CAR_INPUT`, текущие биндинги |
+| `src/xrGame/Vehicals/Car/CarExhaust.cpp` | Заменить | Частицы выхлопа, nitro/pop |
+| `src/xrGame/Vehicals/Car/CarDamageParticles.h`, `.cpp` | Заменить | Партиклы повреждений |
+| `src/xrGame/Vehicals/Car/CarCameras.cpp` | Заменить | Пять камер, FOV-эффекты, инерция |
+| `src/xrGame/Vehicals/Car/car_memory.h`, `.cpp` | Добавить | AI-видимость для турелей и `isObjectVisible` |
 | `src/xrGame/CarScript.cpp` | Не переносить | Lua-контракт реализуется через `XREFLECT` в `Car.h` |
 | `src/xrGame/DBG_Car.cpp` | Опционально | Только DEBUG; не влияет на приёмку |
 | `src/xrGame/ActorVehicle.cpp`, `ActorInput.cpp`, `ActorAnimation.*` | Адаптировать | Вход/выход, анимации, ввод, `use_Holder` |

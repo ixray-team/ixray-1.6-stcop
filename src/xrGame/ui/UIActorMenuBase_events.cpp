@@ -16,7 +16,7 @@
 #include "../medkit.h"
 #include "../antirad.h"
 #include "../BottleItem.h"
-#include "../Car.h"
+#include "Vehicals/Car/Car.h"
 #include "../../xrUI/UICursor.h"
 #include "InventoryBox.h"
 

@@ -14,7 +14,7 @@
 #include "../xrScripts/script_engine.h"
 #include "script_entity.h"
 #include "PhysicsShellHolder.h"
-#include "helicopter.h"
+#include "Vehicals/Helicopter/helicopter.h"
 #include "holder_custom.h"
 #include "InventoryOwner.h"
 #include "movement_manager.h"

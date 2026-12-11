@@ -4,17 +4,17 @@
 #include "../xrPhysics/PhysicsShell.h"
 #include "../xrPhysics/PHUpdateObject.h"
 #include "script_entity.h"
-#include "CarLights.h"
-#include "CarDriverHands.h"
-#include "CarDashboard.h"
+#include "Vehicals/Car/CarLights.h"
+#include "Vehicals/Car/CarDriverHands.h"
+#include "Vehicals/Car/CarDashboard.h"
 #include "../xrPhysics/ODE/PHObject.h"
 #include "holder_custom.h"
 #include "PHSkeleton.h"
 #include "DamagableItem.h"
 #include "PHCollisionDamageReceiver.h"
-#include "CarDamageParticles.h"
+#include "Vehicals/Car/CarDamageParticles.h"
 #include "xrServer_Objects_ALife.h"
-#include "CarDamageParticles.h"
+#include "Vehicals/Car/CarDamageParticles.h"
 #include "hit_immunity.h"
 #include "Explosive.h"
 #include "PHDestroyable.h"
@@ -31,12 +31,6 @@
 #include "ui_base.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "../xrEngine/CameraBase.h"
-
-template <typename T>
-IC T _abs(T x)
-{
-	return x < 0 ? -x : x;
-}
 
 // Cars-Ext normalizes several direction vectors that can legitimately be zero
 // (stationary car, coincident bones, closed doors), which asserts in Debug.
@@ -233,7 +227,7 @@ static	const u16				cAsCallsnum						= 3;
 	virtual bool						CanRemoveObject				();
 	void								DropTrunkContents			();
 ////////////////////////////////////////////////////////////////////////
-	CPhysicsShell*						characters_scraper_shell;
+	CPhysicsShell*						characters_scraper_shell = nullptr;
 	BONE_P_MAP							bone_map;					//interface for PhysicsShell
 	static	void 						ActorObstacleCallback		(bool& do_colide,bool bo1,CPHContact& cphc,SGameMtl* material_1,SGameMtl* material_2);
 	static	void 						CollisionDetectionCallback		(bool& do_colide,bool bo1,CPHContact& cphc,SGameMtl* material_1,SGameMtl* material_2);
@@ -334,7 +328,7 @@ public:
 		EctFiveCam,
 		EctMaxCam
 	};
-	ECarCamType saved_camera;
+	ECarCamType saved_camera = EctFirstCam;
 
 	// Keyboard zoom is continuous and follows rot_speed.z * dt. The mouse
 	// wheel uses a fixed slice of rot_speed.z, so one notch does not depend on
@@ -360,7 +354,7 @@ public:
 		return (FifthCameraEnabled || View != EctFiveCam) ? View : EctFourthCam;
 	}
 
-	bool rsp,lsp,fwp,bkp,brp,fwpbkp;
+	bool rsp = false, lsp = false, fwp = false, bkp = false, brp = false, fwpbkp = false;
 	Fmatrix m_root_transform;
 	Fvector m_exit_position;
 	Fvector m_last_enter_position;
@@ -370,7 +364,7 @@ public:
 		neutral
 	};
 
-	eStateDrive e_state_drive;
+	eStateDrive e_state_drive = neutral;
 
 	enum eStateSteer
 	{
@@ -379,14 +373,14 @@ public:
 		left
 	};
 
-	eStateSteer e_state_steer;
+	eStateSteer e_state_steer = idle;
 
-	bool b_wheels_limited;
-	bool b_engine_on;
+	bool b_wheels_limited = false;
+	bool b_engine_on = false;
 	bool b_clutch;
-	bool b_starting;
+	bool b_starting = false;
 // 	bool b_stalling;
-	bool b_breaks;
+	bool b_breaks = false;
 
 	// Engine and headlight state are loaded from the client object chunk before
 	// the car finishes net_Spawn; keep them pending until the physics shell,
@@ -404,11 +398,11 @@ public:
 	// few reports per second instead of one per frame.
 	u32 m_next_mp_state_time = 0;
 
-	u32	 m_dwStartTime;
+	u32	 m_dwStartTime = 0;
 	u32	 m_dwAttachTime;
-	Fvector m_grass_trample_position;
-	Fvector m_grass_trample_forward;
-	u32 m_grass_trample_time;
+	Fvector m_grass_trample_position = {};
+	Fvector m_grass_trample_forward = {0.f, 0.f, 1.f};
+	u32 m_grass_trample_time = 0;
 	XPROPERTY(LuaReadWrite, Name = "fuel")
 	float m_fuel;
 	XPROPERTY(LuaReadWrite, Name = "fuel_tank")
@@ -419,24 +413,24 @@ public:
 	float m_fuel_speed_optimal;
 	float m_fuel_rpm_factor;
 	float m_fuel_gas_factor;
-	u16	  m_driver_anim_type;
-	u16	  m_passenger_anim_type;
-	u16	  m_passenger_anim_variant;
-	bool  m_passenger_anim_missing_reported;
-	bool  m_driver_anim_old;
+	u16	  m_driver_anim_type = 0;
+	u16	  m_passenger_anim_type = 0;
+	u16	  m_passenger_anim_variant = 0;
+	bool  m_passenger_anim_missing_reported = false;
+	bool  m_driver_anim_old = false;
 
-	float   m_break_start;
-	float	m_handbreak_start;
-	float	m_break_time;
+	float   m_break_start = 0.f;
+	float	m_handbreak_start = 0.f;
+	float	m_break_time = 1.f;
 // 	float	m_breaks_to_back_rate;
-	float	m_power_neutral_factor;//multiplier for power when accelerator is not pressed (0-1,0.25)
-	bool	b_exploded;
-	bool	b_event_exit_car;
-	u32		m_exit_car_time;
-	u16		m_exit_door_bone;
-	bool	b_event_drag_activated;
-	bool	b_awd;
-	bool	m_firsteye_panel;
+	float	m_power_neutral_factor = 0.25f;//multiplier for power when accelerator is not pressed (0-1,0.25)
+	bool	b_exploded = false;
+	bool	b_event_exit_car = false;
+	u32		m_exit_car_time = 0;
+	u16		m_exit_door_bone = BI_NONE;
+	bool	b_event_drag_activated = false;
+	bool	b_awd = true;
+	bool	m_firsteye_panel = false;
 	// Hide the actor model in the first-person car view. Third-person views
 	// always show it.
 	bool	DriverHideFirstPerson = true;
@@ -452,39 +446,39 @@ public:
 	// Additional OMF with car-specific driver animations. Empty means use the
 	// model's standard animation set only.
 	shared_str	m_driver_car_animation;
-	bool	m_allow_inventory_control;
-	bool	m_allow_mutant_bite_in_car;
-	bool	m_poltergeist_can_lift;
-	float	m_interior_volume;
-	float	m_hit_stall_threshold;
-	float	m_start_probability;
-	float	m_hit_anomaly_scale;
-	float	m_hit_actor_scale;
-	float	m_trampoline_impulse_factor;
-	float	m_mutant_hit_impulse_factor;
-	float	m_burer_gravi_impulse_factor;
-	float	m_burer_gravi_damage_factor;
-	float	m_push_impulse_factor;
-	float	m_ram_crash_speed_min_lower;
-	float	m_ram_crash_speed_min_override;
-	float	m_ram_crash_speed_max_lower;
-	float	m_ram_crash_speed_max_override;
-	float	m_ram_push_scale;
-	float	m_ram_max_push_speed;
-	float	m_ram_contact_memory;
-	float	m_ram_min_speed;
-	float	m_ram_separation_bias;
-	float	m_ram_mutant_push_speed;
-	float	m_ram_mutant_slide_scale;
-	float	m_ram_mutant_slide_lock;
-	float	m_ram_mutant_slide_flip;
-	float	m_ram_mutant_slide_confirm;
-	float	m_ram_mutant_slide_memory;
-	float	m_ram_start_push_speed;
+	bool	m_allow_inventory_control = false;
+	bool	m_allow_mutant_bite_in_car = false;
+	bool	m_poltergeist_can_lift = false;
+	float	m_interior_volume = 0.7f;
+	float	m_hit_stall_threshold = 1.f;
+	float	m_start_probability = 1.f;
+	float	m_hit_anomaly_scale = 1.f;
+	float	m_hit_actor_scale = 1.f;
+	float	m_trampoline_impulse_factor = 1.f;
+	float	m_mutant_hit_impulse_factor = 1.f;
+	float	m_burer_gravi_impulse_factor = 1.f;
+	float	m_burer_gravi_damage_factor = 1.f;
+	float	m_push_impulse_factor = 1.f;
+	float	m_ram_crash_speed_min_lower = -1.f;
+	float	m_ram_crash_speed_min_override = -1.f;
+	float	m_ram_crash_speed_max_lower = -1.f;
+	float	m_ram_crash_speed_max_override = -1.f;
+	float	m_ram_push_scale = 1.5f;
+	float	m_ram_max_push_speed = 25.f;
+	float	m_ram_contact_memory = 150.f;
+	float	m_ram_min_speed = 1.f;
+	float	m_ram_separation_bias = 3.f;
+	float	m_ram_mutant_push_speed = 0.5f;
+	float	m_ram_mutant_slide_scale = 1.f;
+	float	m_ram_mutant_slide_lock = 400.f;
+	float	m_ram_mutant_slide_flip = 0.5f;
+	float	m_ram_mutant_slide_confirm = 150.f;
+	float	m_ram_mutant_slide_memory = 600.f;
+	float	m_ram_start_push_speed = 0.5f;
 	float	RamCorpseTeleportFactor = 1.f;
 	// Multiplier of the chassis speed at contact. Zero keeps the native ragdoll velocity.
-	float	m_ram_corpse_speed_factor;
-	float	m_gigant_kick_impulse;
+	float	m_ram_corpse_speed_factor = 1.f;
+	float	m_gigant_kick_impulse = -1.f;
 
 	// Car body geometry used by the mutant/NPC slide contact. The box is
 	// local to the car and the inverse transform is refreshed once per physics
@@ -494,8 +488,8 @@ public:
 	Fmatrix	m_slide_inv_xform;
 	Fvector	m_slide_axis_x;
 	Fvector	m_slide_axis_z;
-	u64		m_slide_geometry_step;
-	bool	m_slide_geometry_valid;
+	u64		m_slide_geometry_step = u64(-1);
+	bool	m_slide_geometry_valid = false;
 	void	PrepareSlideGeometry();
 
 	struct SSlideGeomBox
@@ -1072,8 +1066,6 @@ virtual void ApplyDamage(u16 level);
 		ref_sound					snd_engine							;
 		ref_sound					snd_engine_start					;
 		ref_sound					snd_engine_stop						;
-		// transmission_switch accepts one path or a comma-separated list of
-		// variants; one variant is picked at random on every gear change.
 		xr_vector<ref_sound>		snd_transmission					;
 		ref_sound					snd_gas								;
 		ref_sound					snd_brake_release					;
@@ -1092,10 +1084,6 @@ virtual void ApplyDamage(u16 level);
 		ref_sound					snd_horn							;
 		ref_sound					snd_pop								;
 		ref_sound					snd_fire							;
-		//ref_sound					snd_idle_exhaust					;
-		//ref_sound					snd_engine_exhaust					;
-		//ref_sound					snd_engine_decel_exhaust			;
-		//ref_sound					snd_limiter_exhaust					;
 
 		enum ESoundState
 		{
@@ -1112,7 +1100,6 @@ virtual void ApplyDamage(u16 level);
 		void	SwitchState			(ESoundState new_state)		;
 		void	SetSoundPosition	(ref_sound	&snd)			;
 		void	SetEngineSoundPosition	(ref_sound &snd)		;
-		//void	SetEngineExhaustSoundPosition (ref_sound& snd)	;
 		void	SwitchOff			()							;
 		void	SwitchOn			()							;
 		void	Init				()							;
@@ -1163,35 +1150,29 @@ private:
 	}
 
 private:
-// 	CCarTurret*				m_car_weapon_active;
-	int						m_car_weapon_slots;
+	int						m_car_weapon_slots = 99;
 	xr_vector<CCarTurret*>	m_car_weapons;
-	// Turret that currently carries the driver model. Null when the driver is
-	// on the normal seat.
 	CCarTurret*				m_gunner_turret = nullptr;
-	// Turret index restored from a save. It is consumed on the first update
-	// after the driver attaches, because the turret active state is not part
-	// of the spawn data.
 	u16						m_pending_turret_index = u16(-1);
 	// The saved camera view has to be re-applied when the car data is loaded
 	// after the driver is already attached.
 	bool					m_pending_camera_view = false;
-	float					m_steer_angle;
-	float					m_wheel_angle;
+	float					m_steer_angle = 0.f;
+	float					m_wheel_angle = 0.f;
 	s8						m_steer_anim_state = 0;
 	float					m_steer_factor;
-	bool					m_repairing;
+	bool					m_repairing = false;
 	float					RepairAmount = 0.2f;
 	shared_str				RepairItem;
 	shared_str				RefuelItem;
 	float					RefuelAmount = -1.f;
-	u16						m_bone_trunk;
+	u16						m_bone_trunk = BI_NONE;
 	CCameraBase*			camera[EctMaxCam];
-	CCameraBase*			active_camera;
-	float					m_camera_inertion_n;
-	float					m_camera_inertion_k;
-	float					m_camera_angle_factor;
-	float					break_start_dt;
+	CCameraBase*			active_camera = nullptr;
+	float					m_camera_inertion_n = 0.9f;
+	float					m_camera_inertion_k = 0.9f;
+	float					m_camera_angle_factor = 1.f;
+	float					break_start_dt = 0.0f;
 	// Brake state sampled after the handbrake has been applied. A key release
 	// can clear the per-wheel torque before the next physics step re-applies
 	// it, so render-side readers use this cache instead of polling the wheels
@@ -1199,10 +1180,10 @@ private:
 	bool					m_brake_effects_active = false;
 	Fvector					m_camera_position[EctMaxCam];
 	xr_optional<Fvector>	FirstPersonSeatOffset;
-	Fvector					CarCameraDirection;
+	Fvector					CarCameraDirection = {};
 // 	Fvector					carCameraNormal;
-	float					m_camera_inert_x;
-	float					m_camera_inert_z;
+	float					m_camera_inert_x = 0.f;
+	float					m_camera_inert_z = 0.f;
 	u32						m_camera_last_mmove_time;
 
 	////////////////////////////////////////////////////
@@ -1243,9 +1224,9 @@ private:
 
 	CCarDriverHands			DriverHands;
 	shared_str				m_exhaust_particles;
-	shared_str				m_exhaust_particles_damaged;
-	shared_str				m_nitro_particles;
-	shared_str				m_pop_particles;
+	shared_str				m_exhaust_particles_damaged = "";
+	shared_str				m_nitro_particles = "";
+	shared_str				m_pop_particles = "";
 	xr_map	  <u16,SDoor>	m_doors;
 	xr_map <int, SDoor*>	m_doors_recurs;
 	xr_vector <SDoor*>		m_doors_update;
@@ -1266,17 +1247,17 @@ private:
 	s16						m_pending_seat = DriverSeat;
 
 	Fmatrix					m_sits_transforms; // driver_place
-	float					m_current_gear_ratio;
+	float					m_current_gear_ratio = dInfinity;
 
 	/////////////////////////////////////////////////////////////
-	bool					b_auto_transmission_stop;
-	bool					b_cvt_transmission;
-	bool					b_nitro_engage;
+	bool					b_auto_transmission_stop = false;
+	bool					b_cvt_transmission = false;
+	bool					b_nitro_engage = false;
 	/////////////////////////////////////////////////////////////
-	float					m_doors_torque_factor;
-	float					m_doors_hold_factor;
-	bool					m_doors_hold_at_speed;
-	float					m_doors_vel_factor;
+	float					m_doors_torque_factor = 2.f;
+	float					m_doors_hold_factor = 1.f;
+	bool					m_doors_hold_at_speed = false;
+	float					m_doors_vel_factor = 1.f;
 	/////////////////////////////////////////////////////////////
 	// Cars-Ext tire trails use dedicated wallmark arrays because the stock
 	// IXRAY material library has no collide marks for objects\car_wheel.
@@ -1320,203 +1301,196 @@ private:
 	/////////////////////////////////////////////////////////////
 
 	float					m_max_power					;//best rpm
-	float					m_power_reverse_factor		;
-	float					m_power_increment_factor	;
-	float					m_power_decrement_factor	;
-	float					m_rpm_increment_factor		;
-	float					m_rpm_decrement_factor		;
-	float					m_rpm_start_factor			;
-	float					m_rpm_brp_increment_factor	;
-	float					m_rpm_brp_decrement_factor	;
-	float					m_wheels_spin_factor_start;
-	float					m_wheels_spin_factor_stop;
-	float					m_wheels_sound_delay;
-	float					m_wheels_sound_timer;
-	u32						m_collision_sound_time;
+	float					m_power_reverse_factor		 = 0.f;
+	float					m_power_increment_factor	 = 0.5f;
+	float					m_power_decrement_factor	 = 0.5f;
+	float					m_rpm_increment_factor		 = 0.5f;
+	float					m_rpm_decrement_factor		 = 0.5f;
+	float					m_rpm_start_factor			 = 1.5f;
+	float					m_rpm_brp_increment_factor	 = 1.f;
+	float					m_rpm_brp_decrement_factor	 = 1.f;
+	float					m_wheels_spin_factor_start = 0.75f;
+	float					m_wheels_spin_factor_stop = 0.8f;
+	float					m_wheels_sound_delay = 0.1f;
+	float					m_wheels_sound_timer = 0.f;
+	u32						m_collision_sound_time = 0;
 	/////////////////////porabola
 	float m_a,m_b,m_c;
 
-	float					m_current_engine_power;
-	float					m_current_rpm;
-	float					m_current_rpm_brp_n;
-	float					m_current_rpm_brp_n_max;
-	float					m_current_rpm_brp_decrease;
-	float					m_current_slip_sliding;
-	float					m_slip_sliding_threshold;
-	float					m_vel_sliding_threshold; // km/h
+	float					m_current_engine_power = 0.f;
+	float					m_current_rpm = 0.f;
+	float					m_current_rpm_brp_n = 1.f;
+	float					m_current_rpm_brp_n_max = 2.f;
+	float					m_current_rpm_brp_decrease = 1.f;
+	float					m_current_slip_sliding = 0.0f;
+	float					m_slip_sliding_threshold = 0.6f;
+	float					m_vel_sliding_threshold = 5.0f; // km/h // km/h
 	float					m_axle_friction;
 	u32						m_last_contact_time = 0;
-	u32						m_hit_engine_time;
-	float					m_slip_start_time;
-	float					m_steer_boost;
-	u32						m_steer_boost_frame;
-	// The car physics coefficients were tuned for the original 0.01 s fixed
-	// step. Keep the compensation explicit when fixed_step is used directly.
+	u32						m_hit_engine_time = 0;
+	float					m_slip_start_time = 0.f;
+	float					m_steer_boost = 0.f;
+	u32						m_steer_boost_frame = 0;
+	// The car physics coefficients were tuned for the original 0.01 s fixed step. Keep the compensation explicit when fixed_step is used directly.
 	static constexpr float	FixedStepCompensation = 100.f;
-	float					m_steer_turn_factor;
-	float					m_steer_counter_turn_factor;
-	float					m_steer_turn_compensation;
-	float					m_steer_turn_compensation_max;
-	float					m_steer_turn_delta;
+	float					m_steer_turn_factor = 1.f;
+	float					m_steer_counter_turn_factor = 0.5f;
+	float					m_steer_turn_compensation = 0.5f;
+	float					m_steer_turn_compensation_max = 0.3f;
+	float					m_steer_turn_delta = 0.2f;
 
-	float					m_transmission_switch_rpm;
+	float					m_transmission_switch_rpm = 0.f;
 	enum class ETransmissionStage : u8
 	{
 		Drive,
 		SwitchUp,
 		SwitchDown
 	};
-	ETransmissionStage		m_transmission_stage;
-	bool					m_gear_switch_reverse;
-	float					m_transmission_switch_delay;
-	float					m_transmission_switch_power_factor;
-	float					m_transmission_switch_volume;
-	bool					b_transmission_switch_drive;
-	//float					m_transmission_switch_exhaust_volume;
+	ETransmissionStage		m_transmission_stage = ETransmissionStage::Drive;
+	bool					m_gear_switch_reverse = false;
+	float					m_transmission_switch_delay = 0.4f;
+	float					m_transmission_switch_power_factor = 0.5f;
+	float					m_transmission_switch_volume = 1.f;
+	bool					b_transmission_switch_drive = false;
 
-	float					m_limiter_volume;
-	//float					m_limiter_exhaust_volume;
-// 	float					m_limiter_engine_volume;
-	float					m_transmission_switch_time;
-// 	float					m_transmission_switch_end_time;
-	float					m_transmission_switch_sound_time;
-// 	bool					m_transmission_switched;
-	bool					m_transmission_sound_played;
-	// Time of the last gear-shift click. The next click is not started until
-	// transmission_switch_delay has passed since this one.
-	float					m_transmission_sound_last_time;
-	float					m_sound_state_after_switch;
-	u32						m_engine_valve;
-	bool					m_engine_valve_switch;
-	float					m_turbo_scale;
-	float					m_turbo_volume_scale;
-	float					m_turbo_scale_min;
-	float					m_turbo_scale_max;
-	float					m_turbo_scale_speed;
-	float					m_blower_scale_min;
-	float					m_blower_volume_min;
-	float					m_blower_rpm_scale; 
-	float					m_blower_rpm_current;
-	float					m_blower_inertia;
-	float					m_blower_sound_forward;
-	float					m_engine_idle_volume;
-	float					m_sound_state_change_up;
-	float					m_sound_state_change_down;
-	float					m_sound_idle_change_up;
-	float					m_sound_idle_change_down;
-	float					m_sound_state_switch_factor;
-	float					m_sound_effect;
-	u32						m_sound_switch_effect_type;
-	float					m_sound_switch_effect_power;
-	float					m_sound_switch_effect_speed;
-	float					m_sound_switch_effect_duration;
-	//float					m_engine_exhaust_idle_volume_scale;
-	float					m_engine_idle_volume_scale;
-// 	float					m_engine_idle_volume_scale_current;
-// 	float					m_engine_idle_volume_scale_current_drive;
-	float					m_engine_rpm_scale;
-	float					m_idle_state_scale;
-	float					m_idle_state_scale_last;
-	float					m_decel_sound_boost;
-	float					m_heavy_sound_boost;
-	float					m_engine_state_scale;
-	float					m_engine_state_scale_last;
-	float					m_engine_state_scale_min;
-	float					m_engine_sound_scale;
-	float					m_engine_sound_scale_absolute;
-	//float					m_engine_exhaust_sound_scale;
-	float					m_engine_sound_scale_max;
-	float					m_engine_sound_scale_min;
-	float					m_engine_sound_scale_factor;
-	float					m_engine_volume_scale;
-	//float					m_engine_exhaust_volume_scale;
-	float					m_engine_decel_volume_scale;
-	//float					m_engine_decel_exhaust_volume_scale;
-// 	float					m_engine_gas_sound_scale;
-	bool					m_sound;
-	//bool					m_exhaust_sound;
-	float					m_engine_drive;
-	float					m_engine_drive_time;
-	float					m_engine_idle_time;
-	float					m_engine_heavy;
-	float					m_engine_heavy_constant;
-	float					m_engine_heavy_rpm;
-	float					m_engine_heavy_switch;
-	float					m_valve_volume_scale;
-	float					m_valve_switch_volume;
-	float					m_valve_time;
-	float					m_gas_volume_scale;
+	float					m_limiter_volume = 0.f;
+	float					m_transmission_switch_time = 0.f;
+	float					m_transmission_switch_sound_time = 0.f;
+	bool					m_transmission_sound_played = true;
+	enum : u8
+	{
+		SoundEventGas = 1 << 0,
+		SoundEventNitroStart = 1 << 1,
+		SoundEventNitroStop = 1 << 2,
+		SoundEventBrakeRelease = 1 << 3,
+	};
+	u8						m_pending_sound_events = 0;
+	void					PlaySoundEvent(u8 Events);
+	void					RunSoundEvents(u8 Events);
+	// Time of the last gear-shift click. The next click is not started until transmission_switch_delay has passed since this one.
+	float					m_transmission_sound_last_time = -1000.f;
+	float					m_sound_state_after_switch = 0.f;
+	u32						m_engine_valve = 0;
+	bool					m_engine_valve_switch = true;
+	float					m_turbo_scale = 0.f;
+	float					m_turbo_volume_scale = 1.f;
+	float					m_turbo_scale_min = 0.2f;
+	float					m_turbo_scale_max = 1.f;
+	float					m_turbo_scale_speed = 1.5f;
+	float					m_blower_scale_min = 0.3f;
+	float					m_blower_volume_min = 0.3f;
+	float					m_blower_rpm_scale = 0.9f; 
+	float					m_blower_rpm_current = 0.f;
+	float					m_blower_inertia = 0.1f;
+	float					m_blower_sound_forward = 0.5f;
+	float					m_engine_idle_volume = 0.8f;
+	float					m_sound_state_change_up = 3.f;
+	float					m_sound_state_change_down = 2.5f;
+	float					m_sound_idle_change_up = 25.f;
+	float					m_sound_idle_change_down = 0.6f;
+	float					m_sound_state_switch_factor = 3.f;
+	float					m_sound_effect = 0.f;
+	u32						m_sound_switch_effect_type = 0;
+	float					m_sound_switch_effect_power = 1.f;
+	float					m_sound_switch_effect_speed = 1.f;
+	float					m_sound_switch_effect_duration = 20.f;
+	float					m_engine_idle_volume_scale = 1.f;
+	float					m_engine_rpm_scale = 0.f;
+	float					m_idle_state_scale = 0.f;
+	float					m_idle_state_scale_last = 0.f;
+	float					m_decel_sound_boost = 1.f;
+	float					m_heavy_sound_boost = 1.f;
+	float					m_engine_state_scale = 0.f;
+	float					m_engine_state_scale_last = 0.f;
+	float					m_engine_state_scale_min = 0.8f;
+	float					m_engine_sound_scale = 1.0f;
+	float					m_engine_sound_scale_absolute = 1.0f;
+	float					m_engine_sound_scale_max = 1.5f;
+	float					m_engine_sound_scale_min = 0.5f;
+	float					m_engine_sound_scale_factor = 1.0f;
+	float					m_engine_volume_scale = 1.0f;
+	float					m_engine_decel_volume_scale = 0.f;
+	bool					m_sound = false;
+	float					m_engine_drive = 0.f;
+	float					m_engine_drive_time = 0.f;
+	float					m_engine_idle_time = 0.f;
+	float					m_engine_heavy = 0.f;
+	float					m_engine_heavy_constant = 0.2f;
+	float					m_engine_heavy_rpm = 0.2f;
+	float					m_engine_heavy_switch = 0.f;
+	float					m_valve_volume_scale = 0.f;
+	float					m_valve_switch_volume = 0.8f;
+	float					m_valve_time = 0.f;
+	float					m_gas_volume_scale = 0.f;
 	float					RainFrictionLossScale = 1.f;
-	float					m_friction_spin_factor;
-	float					m_friction2_spin_factor;
-	float					m_friction_slip_factor;
-	float					m_friction2_slip_factor;
-	float					m_friction_slip_speed;
-	float					m_friction2_steering_wheels;
-	float					m_friction2_nonsteering_wheels;
-	float					m_friction2_brp_boost;
-	bool					b_drift_boost;
-	float					m_drift_start_boost;
-	float					m_drift_boost_time;
-	float					m_steer_spin_boost;
-	float					m_steer_speed_boost;
-	float					m_brake_boost;
-	float					m_switch_shake_boost;
-	float					m_engine_shake_boost;
-	bool					m_shake_stage;
-	bool					m_nitro;
-	float					m_nitro_power_factor;
-	float					m_nitro_particle_scale;
-	bool					b_nitro_particles_enabled;
-	bool					m_nitro_engage;
-	float					m_nitro_engage_time;
-	float					m_nitro_fuel_factor;
-	float					m_nitro_friction_factor;
-	float					m_nitro_wheelie_boost;
-	float					m_wheelie_boost;
-	float					m_nitro_wheelie_friction_brp_factor;
-	float					m_nitro_switch_boost;
-	float					m_whine_sound_scale;
-	float					m_whine_speed;
-	float					m_whine_reverse_speed;
-	float					m_whine_exterior_volume;
-	bool					m_whine_volume_decrease;
-	bool					m_pop;
-	float					m_pop_time;
-	float					m_pop_probability;
-	bool					m_pop_single;
-	bool					m_pop_played;
-	float					m_steer_start_time;
-	bool					m_break_abs;
-	float					m_break_abs_power;
-	bool					m_break_abs_individual;
-	float					m_break_abs_threshold;
-	bool					b_burnout;
-	bool					m_steer_invert;
-	bool					m_steer_nonlinear;
-	float					m_steer_threshold;
-	float					m_last_velocity;
-	float					m_last_avelocity;
-	float					m_acceleration;
-	float					m_camera_acceleration;
-	bool					b_diff_lock;
-	float					m_diff_lock_power;
-	float					m_diff_lock_power_min;
-	float					m_diff_lock_speed;
-	float					m_diff_lock_overpower;
-	float					m_downforce;
-	float					m_current_downforce;
-	//bool					b_downforce_compensation;
+	float					m_friction_spin_factor = 1.f;
+	float					m_friction2_spin_factor = 1.f;
+	float					m_friction_slip_factor = 1.f;
+	float					m_friction2_slip_factor = 1.f;
+	float					m_friction_slip_speed = 0.005f;
+	float					m_friction2_steering_wheels = 1.f;
+	float					m_friction2_nonsteering_wheels = 1.f;
+	float					m_friction2_brp_boost = 1.f;
+	bool					b_drift_boost = false;
+	float					m_drift_start_boost = 0.f;
+	float					m_drift_boost_time = 0.25f;
+	float					m_steer_spin_boost = 0.f;
+	float					m_steer_speed_boost = 0.f;
+	float					m_brake_boost = 0.f;
+	float					m_switch_shake_boost = 0.f;
+	float					m_engine_shake_boost = 0.f;
+	bool					m_shake_stage = false;
+	bool					m_nitro = false;
+	float					m_nitro_power_factor = 2.f;
+	float					m_nitro_particle_scale = 1.f;
+	bool					b_nitro_particles_enabled = false;
+	bool					m_nitro_engage = false;
+	float					m_nitro_engage_time = 0.f;
+	float					m_nitro_fuel_factor = 2.f;
+	float					m_nitro_friction_factor = 1.f;
+	float					m_nitro_wheelie_boost = 0.f;
+	float					m_wheelie_boost = 0.f;
+	float					m_nitro_wheelie_friction_brp_factor = 1.f;
+	float					m_nitro_switch_boost = 0.7f;
+	float					m_whine_sound_scale = 0.f;
+	float					m_whine_speed = 50.f;
+	float					m_whine_reverse_speed = 50.f;
+	float					m_whine_exterior_volume = 0.9f;
+	bool					m_whine_volume_decrease = true;
+	bool					m_pop = false;
+	float					m_pop_time = 0.f;
+	float					m_pop_probability = 0.5f;
+	bool					m_pop_single = false;
+	bool					m_pop_played = false;
+	float					m_steer_start_time = 0.f;
+	bool					m_break_abs = false;
+	float					m_break_abs_power = 1.f;
+	bool					m_break_abs_individual = true;
+	float					m_break_abs_threshold = 0.85f;
+	bool					b_burnout = false;
+	bool					m_steer_invert = false;
+	bool					m_steer_nonlinear = true;
+	float					m_steer_threshold = 0.0002f;
+	float					m_last_velocity = 0.f;
+	float					m_last_avelocity = 0.f;
+	float					m_acceleration = 0.f;
+	float					m_camera_acceleration = 1.f;
+	bool					b_diff_lock = true;
+	float					m_diff_lock_power = 1.f;
+	float					m_diff_lock_power_min = 0.01f;
+	float					m_diff_lock_speed = 10.f;
+	float					m_diff_lock_overpower = 0.f;
+	float					m_downforce = 0.f;
+	float					m_current_downforce = 0.f;
 
-	bool					m_torch_usage;
+	bool					m_torch_usage = false;
 
-// 	float					m_fSaveMaxRPM;
 	float					m_max_rpm;
 	float					m_min_rpm;
 	float					m_power_rpm;//max power
 	float					m_torque_rpm;//max torque
-	float					m_sound_rpm;
-	bool					mb_traction;
+	float					m_sound_rpm = 0.0f;
+	bool					mb_traction = false;
 	xr_vector<Fmatrix>		bones_bind_forms;
 	Fvector					bind_center;
 
@@ -1545,7 +1519,6 @@ private:
 	/////////////////////////////////////////////////
 	void				InitParabola();
 	float	_stdcall	Parabola(float rpm);
-	//float GetSteerAngle();
 	void				 LimitWheels						()	;
 	// True when at least one wheel is fully broken (punctured). Steering
 	// yaw assists are disabled in that state.
@@ -1553,6 +1526,7 @@ private:
 	void				 Drive								()	;
 	void				 Starter							()	;
 	void				 StartEngine						()	;
+	void ApplySavedRuntimeState();
 	void				 RestoreEngineAndLights				(bool EngineOn, bool LightsOn);
 	void				 SyncServerRuntimeState				();
 	float				 EngineStartSuccessChance			() const;
@@ -1564,6 +1538,8 @@ private:
 	void				 SwitchEngineDoors					()  ;
 	void				 NeutralDrive						()	;
 	void				 UpdatePower						()	;
+	void UpdateStarterWatchdog();
+	void UpdateEngineSoundState();
 // 	void				 ReleasePedals						()	;
 	void				 ResetKeys							()	;
 	XPROPERTY(LuaCallable)
@@ -1610,6 +1586,11 @@ IC	size_t				CurrentTransmission					(){return m_current_transmission_num;}
 	void StartBreaking									();
 	void StopBreaking									();
 	bool HasBrakingWheels								() const;
+	void UpdateLightsState();
+	void TurnOffAllLights();
+	void StopTireSounds();
+	Fbox GetActiveElementBounds(const Fmatrix& ToLocal);
+	Fvector ActivateShapeIgnoringSelf(const Fmatrix& Form, Fvector Size, Fvector Center);
 	void RefreshStopLights								();
 	void UpdateBackForward								();
 	void Burnout										();
@@ -1618,6 +1599,10 @@ IC	size_t				CurrentTransmission					(){return m_current_transmission_num;}
 	void DriveForward									();
 	void DriveBack										();
 	void LoadBoneMap									();
+	void LoadTireEffects									();
+	bool AreWheelsSpinningForSplash							();
+	void UpdateWheelWaterSplash							(SWheel& Wheel, CPhysicsElement* Element, const Fvector& Center, float Radius,
+		float WaterY, u16 WaterMaterialIdx, float Immersion, float Speed, IKinematics* Kinematics);
 	ETireSurface GetTireSurface							(u16 m1_id, u16 m2_id);
 	IWallMarkArray* GetTireWallmarks						(u16 m1_id, u16 m2_id);
 	const char* GetTireParticle							(u16 m1_id, u16 m2_id);
@@ -1634,6 +1619,7 @@ IC	size_t				CurrentTransmission					(){return m_current_transmission_num;}
 	bool IsDamagedExhaust								() const;
 	void UpdateExhausts									();
 	void ClearExhausts									();
+	void LoadFuelDefinitions								(const char* section);
 	void UpdateFuel										(float time_delta);
 	XPROPERTY(LuaCallable, Name = "add_fuel")
 	float AddFuel										(float ammount); //ammount - fuel to load, ret - fuel loaded
@@ -1769,9 +1755,9 @@ public:
 	Fvector					GetNearestPoint				(const Fvector& Point) const;
 	Fvector					GetBindCenter				(){return bind_center;}
 
-	bool					b_start_open_recursive;
-	bool					b_start_close_recursive;
-	bool					b_all_recurs_opened;
+	bool					b_start_open_recursive = false;
+	bool					b_start_close_recursive = false;
+	bool					b_all_recurs_opened = false;
 	bool					AreRecursiveDoorsOpened		() const;
 	bool					AreRecursiveDoorsClosed		() const;
 	void					UpdateRecursiveDoors		();
@@ -1821,7 +1807,6 @@ public:
 	XPROPERTY(LuaCallable)
 	Fvector					TrunkBoneWorldPos			();
 	void					StopEngine					();
-	// stop engine due to external forces
 	void					KillEngine					();
 	void					HitEngine					(CObject *obj, float scale);
 	float					HitStallThreshold			() const		{ return m_hit_stall_threshold; }
@@ -1854,20 +1839,19 @@ public:
 	void					PlayDynamicCollisionSound	(SGameMtl* CarMaterial, SGameMtl* OtherMaterial, const Fvector& Position, float RelativeSpeed);
 	const SSurfaceParams*	FindSurfaceParams			(const SGameMtl* Material) const;
 	static void				ApplyBindPositionAdd		(IKinematics* K, const xr_vector<Fmatrix>& BindGlobals, u16 BoneID, const Fvector& Offset);
+	static void				ApplyBoneBindOverrides		(IKinematics* K, CInifile* Ini);
 	static void				ApplyBindDirectionAdd		(IKinematics* K, u16 BoneID, const Fvector& Angles);
 	virtual bool			net_Spawn					( CSE_Abstract* DC ) override;
 	virtual void			net_Destroy					();
 	virtual void			UpdateCL					( ); 
 	// Lights are render state and do not survive the loss of UpdateCL: store
-	// the final stop light state before the physics shell puts the car to
-	// sleep, and refresh it when the handbrake changes while already asleep.
+	// the final stop light state before the physics shell puts the car to sleep, and refresh it when the handbrake changes while already asleep.
 	virtual void			ObjectProcessingDeactivate	() override;
 	virtual	void			UpdateEx					(float fov); //called by owner
 			void			UpdateGunnerState			();
 			void			ApplyPendingTurret			();
 			CCarTurret*		FindActiveGunner			();
-			// Active turret that defines a third-person look pivot. Unlike
-			// FindActiveGunner() it does not require a gunner model.
+			// Active turret that defines a third-person look pivot. Unlike FindActiveGunner() it does not require a gunner model.
 			CCarTurret*		FindActiveLookTurret		();
 			IC bool			IsGunnerActive				() const { return m_gunner_turret != nullptr; }
 
@@ -1939,6 +1923,7 @@ public:
 
 	CInventory*				GetInventory				() override { return &inventory(); }
 		  void				VisualUpdate				(float fov=90.0f);
+		  void				UpdateCarPanel			();
 		  void				DrawCarInfo				();
 		  bool				HasOpenNormalDoor			() const;
 		  void				UpdateInteriorSoundFactor	(bool FirstPersonView);
@@ -1948,20 +1933,10 @@ public:
 		  void				UpdateDriverHands		();
 		  void				RenderDriverHands		();
 		  void				UpdateDriverFirstPersonEscape();
-// 	Fvector					GetTorqAxes					(u16 elem_id);
-// 	Fvector					GetForcAxes					(u16 elem_id);
 	Fvector					GetAvelAxes					(u16 elem_id);
 	Fvector					GetLvelAxes					(u16 elem_id);
-// 	void					SetTorqAxes					(u16 elem_id, Fvector trq);
-// 	void					SetForcAxes					(u16 elem_id, Fvector frc);
 	void					SetAvelAxes					(u16 elem_id, Fvector avel);
 	void					SetLvelAxes					(u16 elem_id, Fvector lvel);
-
-// 	void					WheelsSetSpring(float spring = 0.f);
-// 	void					WheelsSetDamping(float damping = 0.f);
-
-// 	float					WheelsGetSpring();
-// 	float					WheelsGetDamping();
 
 protected:
 	virtual void					SpawnInitPhysics					(CSE_Abstract	*D)																;
@@ -1992,7 +1967,8 @@ public:
 private:
 	template <class T> IC void fill_wheel_vector(const char* S, xr_vector<T>& type_wheels);
 	IC void fill_exhaust_vector(const char* S, xr_vector<SExhaust>& exhausts);
-	IC void fill_doors_map(const char* S, xr_map<u16, SDoor>& doors);
+	void fill_doors_map(const char* S, xr_map<u16, SDoor>& doors);
+	void LoadDoorDefinitions(CInifile* ini, IKinematics* pKinematics);
 	void ClearCarWeapons();
 
 public:
@@ -2044,5 +2020,7 @@ private:
 	bool						m_roll_lock_second = false;
 
 private:
-	car_memory	*m_memory;
+	car_memory	*m_memory = nullptr;
 };
+
+CCar::SDoor* GNearestDoor(CCar* pcar, xr_map<u16, CCar::SDoor>& doors, bool SkipBusyGroups = false);

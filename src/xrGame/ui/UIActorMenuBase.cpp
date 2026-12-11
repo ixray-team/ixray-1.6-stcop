@@ -11,7 +11,7 @@
 #include "../inventory_item.h"
 #include "../Actor.h"
 #include "../holder_custom.h"
-#include "../Car.h"
+#include "Vehicals/Car/Car.h"
 #include "../Level.h"
 #include "../eatable_item.h"
 #include "../Weapon.h"

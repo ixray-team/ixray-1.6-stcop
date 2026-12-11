@@ -7,8 +7,8 @@
 ////////////////////////////////////////////////////////////////////////////
 
 #include "StdAfx.h"
-#include "car_memory.h"
-#include "Car.h"
+#include "Vehicals/Car/car_memory.h"
+#include "Vehicals/Car/Car.h"
 
 car_memory::car_memory					(CCar *object) :
 	inherited		(
