@@ -136,7 +136,7 @@ public:
 	bool testSphere_dirty(const Fvector& c, float r) const;
 	EFC_Visible testAABB(const float* mM, u32& test_mask) const;
 
-	EFC_Visible testSAABB(Fvector& c, float r, const float* mM, u32& test_mask) const;
+	EFC_Visible testSAABB(const Fvector& c, float r, const float* mM, u32& test_mask) const;
 
 	bool testPoint(const Fvector& pt) const;
 

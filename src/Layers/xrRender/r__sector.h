@@ -5,6 +5,8 @@
 
 class CPortal;
 class CSector;
+class CPortalTraverser;
+namespace R_dsgraph { struct StaticGraphCapture; }
 
 struct _scissor :
 	public Fbox2
@@ -65,7 +67,7 @@ public:
 public:
 	// Main interface
 	dxRender_Visual*					root			()				{ return m_root; }
-	void							traverse		(CFrustum& F,	_scissor& R);
+	void							traverse		(CFrustum& F, _scissor& R, CPortalTraverser& Traverser);
 	void							load			(IReader& fs);
 
 	CSector							()				{ m_root = NULL;	}
@@ -104,6 +106,27 @@ public:
 	void							fade_portal			(CPortal* _p, float ssa);
 	void							fade_render			();
 	bool							IsNearPortal		(const CPortal& Portal) const;
+
+	struct StaticRoot
+	{
+		dxRender_Visual* Visual;
+		CFrustum Frustum;
+	};
+
+	void TraverseStatic(CSector* Sector, CFrustum& Frustum, Fmatrix& Transform, float NearPlane, bool DrawPortals,
+		const R_dsgraph::StaticGraphCapture& Graph);
+	xr_vector<StaticRoot> StaticRoots;
+
+private:
+	friend class CSector;
+	struct PortalVisit
+	{
+		u32 Visits = 0;
+		bool OnPath = false;
+	};
+	xr_hash_map<const CPortal*, PortalVisit> StaticVisits;
+	const R_dsgraph::StaticGraphCapture* Capture = nullptr;
+	bool DrawStaticPortals = false;
 };
 
 extern	CPortalTraverser PortalTraverser	;

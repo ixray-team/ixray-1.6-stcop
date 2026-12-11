@@ -172,4 +172,35 @@ namespace R_dsgraph
 
 	using mapLOD_T = FixedMAP<float,_LodItem,render_allocator>;
 	using mapLOD_Node = mapLOD_T::TNode;
+
+	struct StaticGraphOptions
+	{
+		Fvector Camera;
+		float Fov;
+		float FarPlane;
+		float FogDistance;
+		float FullDetailScale;
+		float Discard;
+		float LodA;
+		float LodB;
+		float DetailRange;
+		u32 Phase;
+		int OptimizationLevel;
+		bool OptimizeShadows;
+		bool Distortion;
+		bool ClearBB;
+		bool PassMask[3];
+	};
+
+	struct StaticGraphQueues
+	{
+		mapNormalPasses_T mapNormalPasses[2];
+		mapSorted_T mapSorted;
+		mapLOD_T mapLOD;
+		mapSorted_T mapDistort;
+#if RENDER != R_R1
+		mapSorted_T mapWmark;
+		mapSorted_T mapEmissive;
+#endif
+	};
 };

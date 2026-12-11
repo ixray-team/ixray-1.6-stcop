@@ -19,17 +19,41 @@ private:
 	xr_vector<u32> invaltids;
 	xr_vector<occTri> m_pTris;
 	bool bEnabled;
-	Fmatrix m_xform;
 	Fmatrix m_xform_01;
 #ifdef DEBUG
 	u32 tris_in_frame_visible;
 	u32 tris_in_frame;
 #endif
 
-	volatile u32 MT_frame_rendered;
+	u32 MT_frame_rendered = u32(-1);
+	xrCriticalSection RasterLock;
+	Fmatrix RasterTransform;
+#if RENDER == R_R4
+	CDB::COLLIDER CaptureCollider;
+	xr_vector<occTri> CaptureTriangles;
+#endif
 
-	void Render_DB(CFrustum& base);
+	void Render_DB(CFrustum& Base, Fmatrix& Transform, const Fvector& Camera, u32 Frame,
+		occRasterizer& Buffer, Fmatrix& Projection, CDB::COLLIDER& Collider, xr_vector<occTri>& Triangles, bool TrackHistory);
+	void RenderLocked(CFrustum& Base);
 public:
+	struct StaticView
+	{
+		Fmatrix Projection;
+		occD Depth[occ_dim_0 * occ_dim_0];
+		bool Enabled = false;
+
+		bool Visible(const Fbox& Box) const
+		{
+			return !Enabled || TestBox(Box, Projection, Depth);
+		}
+
+		bool Visible(sPoly& Polygon) const
+		{
+			return !Enabled || TestPolygon(Polygon, Projection, Depth);
+		}
+	};
+
 	void Load();
 	void Unload();
 	void Render(CFrustum& base);
@@ -37,15 +61,20 @@ public:
 	void occlude(Fbox2& space) {}
 	void Disable();
 	void Enable();
+	bool IsEnabled() const { return bEnabled; }
 
 	void MT_RENDER();
+#if RENDER == R_R4
+	void PrepareStaticView(CFrustum& Base, const StaticView* ReadyView);
+	void CaptureStaticView(StaticView& View, CFrustum& Base, Fmatrix& Transform, const Fvector& Camera, u32 Frame);
+#endif
 
 	CDB::MODEL* GetHOMModel() { return m_pModel; }
 	xr_span<const Fvector> GetOccluderVertices() const { return CL.verts; }
 	xr_span<const CDB::TRI> GetOccluderTriangles() const { return CL.faces; }
 	xr_vector<u32>* get_invaltids() { return &invaltids; }
 
-	ICF	bool xform_b0(Fvector2& min, Fvector2& max, float& minz, Fmatrix& X, float _x, float _y, float _z)
+	static ICF bool xform_b0(Fvector2& min, Fvector2& max, float& minz, const Fmatrix& X, float _x, float _y, float _z)
 	{
 		float z = _x * X._13 + _y * X._23 + _z * X._33 + X._43;
 		if (z < EPS)
@@ -60,7 +89,7 @@ public:
 		return false;
 	}
 
-	ICF	bool xform_b1(Fvector2& min, Fvector2& max, float& minz, Fmatrix& X, float _x, float _y, float _z)
+	static ICF bool xform_b1(Fvector2& min, Fvector2& max, float& minz, const Fmatrix& X, float _x, float _y, float _z)
 	{
 		float t;
 		float z = _x * X._13 + _y * X._23 + _z * X._33 + X._43;
@@ -81,7 +110,7 @@ public:
 		return false;
 	}
 
-	ICF bool _visible(Fbox& B, Fmatrix& m_xform_01)
+	static ICF bool TestBox(const Fbox& B, const Fmatrix& m_xform_01, const occD* Depth)
 	{
 		// Find min/max points of xformed-box
 		Fvector2	min, max;
@@ -94,7 +123,7 @@ public:
 		if (xform_b1(min, max, z, m_xform_01, B.min.x, B.max.y, B.max.z)) return true;
 		if (xform_b1(min, max, z, m_xform_01, B.max.x, B.max.y, B.max.z)) return true;
 		if (xform_b1(min, max, z, m_xform_01, B.max.x, B.max.y, B.min.z)) return true;
-		return !!Raster.test(min.x, min.y, max.x, max.y, z);
+		return occRasterizer::TestDepth(Depth, min.x, min.y, max.x, max.y, z);
 	}
 
 	ICF bool visible(Fbox3& B)
@@ -105,7 +134,7 @@ public:
 		if (B.contains(Device.vCameraPosition))
 			return true;
 
-		return _visible(B, m_xform_01);
+		return TestBox(B, m_xform_01, Raster.get_depth_level(0));
 	}
 
 	ICF bool visible(Fsphere& S)
@@ -137,7 +166,7 @@ public:
 #ifdef DEBUG
 		Device.Statistic->RenderCALC_HOM.Begin();
 #endif
-		bool result = _visible(vis.box, m_xform_01);
+		bool result = TestBox(vis.box, m_xform_01, Raster.get_depth_level(0));
 		u32  delay = 1;
 		if (result)
 		{
@@ -158,29 +187,29 @@ public:
 
 	ICF bool visible(sPoly& P)
 	{
-		if (!bEnabled)
-		{
-			return true;
-		}
+		return !bEnabled || TestPolygon(P, m_xform_01, Raster.get_depth_level(0));
+	}
 
+	static ICF bool TestPolygon(sPoly& P, const Fmatrix& Projection, const occD* Depth)
+	{
 		// Find min/max points of xformed-box
 		Fvector2 min, max;
 		float z;
 
-		if (xform_b0(min, max, z, m_xform_01, P.front().x, P.front().y, P.front().z))
+		if (xform_b0(min, max, z, Projection, P.front().x, P.front().y, P.front().z))
 		{
 			return true;
 		}
 
 		for (u32 it = 1; it < P.size(); it++)
 		{
-			if (xform_b1(min, max, z, m_xform_01, P[it].x, P[it].y, P[it].z))
+			if (xform_b1(min, max, z, Projection, P[it].x, P[it].y, P[it].z))
 			{
 				return true;
 			}
 		}
 
-		return Raster.test(min.x, min.y, max.x, max.y, z);
+		return occRasterizer::TestDepth(Depth, min.x, min.y, max.x, max.y, z);
 	}
 
 	CHOM();

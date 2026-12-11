@@ -14,6 +14,7 @@
 #include "../xrRender/WallmarksEngine.h"
 
 #include "SMAP_Allocator.h"
+#include "StaticSceneCapture.h"
 #include "../xrRender/Light_DB.h"
 #include "../xrRender/LightTrack.h"
 #include "../xrRender/r_sun_cascades.h"
@@ -122,6 +123,11 @@ public:
 	xrCriticalSection											LightsDequeLock;
 
 private:
+	xr_unique_ptr<StaticSceneCapture> StaticCapture;
+	bool AdoptStaticScene(bool Deferred, bool ZFill, bool SingleSector);
+	void OnCameraUpdated() override;
+	void FinishStaticSceneFrame() override;
+
 	xr_array<sun::CascadePreparation, 3> PreparedSunCascades;
 	STextureList SunShadowEmptyTextures;
 	Fvector LastSunCameraPosition;
@@ -167,7 +173,7 @@ public:
 	bool is_render_cubemap = false;
 
 public:
-	ShaderElement*					rimp_select_sh_static		(dxRender_Visual	*pVisual, float cdist_sq);
+	ShaderElement*					rimp_select_sh_static		(dxRender_Visual	*pVisual, float cdist_sq, const R_dsgraph::StaticGraphOptions* Options = nullptr);
 	ShaderElement*					rimp_select_sh_dynamic		(dxRender_Visual	*pVisual, float cdist_sq, bool is_hud = false);
 	RHIInputElementDesc*			getVB_Format				(int id, size_t* Count, bool	_alt=false);
 	IRHIBuffer*			getVB						(int id, bool	_alt=false);
@@ -177,7 +183,7 @@ public:
 	IRender_Sector*					getSectorActive				();
 	IRenderVisual*					model_CreatePE				(const char* name);
 	IRender_Sector*					detectSector				(const Fvector& P, Fvector& D);
-	IRender_Sector*					detectLastSector			(const Fvector& P);
+	IRender_Sector*					detectLastSector			(const Fvector& P, CDB::MODEL* StaticModel);
 	int								translateSector				(IRender_Sector* pSector);
 	
 	virtual SurfaceParams getSurface(const char* nameTexture) override;

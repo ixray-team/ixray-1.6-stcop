@@ -41,7 +41,7 @@ void CPortalTraverser::traverse			(IRender_Sector* start, CFrustum& F, Fvector& 
 	_scissor			scissor;
 	scissor.set			(0,0,1,1);
 	scissor.depth		= 0;
-	i_start->traverse	(F,scissor);
+	i_start->traverse	(F,scissor,*this);
 
 	if (options & VQ_SCISSOR)		{
 		// dbg_sectors					= r_sectors;
@@ -59,6 +59,24 @@ void CPortalTraverser::traverse			(IRender_Sector* start, CFrustum& F, Fvector& 
 			}
 		}
 	}
+}
+
+void CPortalTraverser::TraverseStatic(CSector* Sector, CFrustum& Frustum, Fmatrix& Transform, float NearPlane,
+	bool DrawPortals, const R_dsgraph::StaticGraphCapture& Graph)
+{
+	PROF_EVENT("Render.StaticScene.TraversePortals");
+	Capture = &Graph;
+	DrawStaticPortals = DrawPortals;
+	i_options = VQ_SSA | VQ_FADE | VQ_HOM;
+	i_vBase = Graph.Options.Camera;
+	i_mXFORM = Transform;
+	i_start = Sector;
+	NearDistance = NearPlane + EPS_L;
+	StaticRoots.clear();
+	StaticVisits.clear();
+	_scissor Scissor{};
+	Sector->traverse(Frustum, Scissor, *this);
+	Capture = nullptr;
 }
 
 bool CPortalTraverser::IsNearPortal(const CPortal& Portal) const

@@ -25,12 +25,12 @@ float r_ssaGLOD_start;
 float r_ssaGLOD_end;
 float r_ssaHZBvsTEX;
 
-ICF bool FullDetailRejectStatic(dxRender_Visual* pVisual)
+ICF bool FullDetailRejectStatic(dxRender_Visual* pVisual, const StaticGraphOptions* Options)
 {
-	if (ps_r1_full_detail_distance_scale >= 1.f ||
-		RImplementation.phase != CRender::PHASE_NORMAL ||
-		pVisual->IsIgnoreOptimize || !g_pGamePersistent ||
-		!g_pGamePersistent->Environment().CurrentEnv)
+	const float FullDetailScale = Options ? Options->FullDetailScale : ps_r1_full_detail_distance_scale;
+	const u32 Phase = Options ? Options->Phase : RImplementation.phase;
+	if (FullDetailScale >= 1.f || Phase != CRender::PHASE_NORMAL || pVisual->IsIgnoreOptimize ||
+		(!Options && (!g_pGamePersistent || !g_pGamePersistent->Environment().CurrentEnv)))
 		return false;
 
 	switch (pVisual->Type)
@@ -44,9 +44,10 @@ ICF bool FullDetailRejectStatic(dxRender_Visual* pVisual)
 		return false;
 	}
 
-	const float far_plane = g_pGamePersistent->Environment().CurrentEnv->far_plane;
-	const float full_detail_distance = std::max(100.f, far_plane * ps_r1_full_detail_distance_scale);
-	const float dist_sq = Device.vCameraPosition.distance_to_sqr(pVisual->vis.sphere.P) + EPS;
+	const float far_plane = Options ? Options->FarPlane : g_pGamePersistent->Environment().CurrentEnv->far_plane;
+	const float full_detail_distance = std::max(100.f, far_plane * FullDetailScale);
+	const auto& Camera = Options ? Options->Camera : Device.vCameraPosition;
+	const float dist_sq = Camera.distance_to_sqr(pVisual->vis.sphere.P) + EPS;
 	const float nearest_distance = _sqrt(dist_sq) - pVisual->vis.sphere.R;
 	if (nearest_distance <= full_detail_distance)
 		return false;
@@ -54,7 +55,7 @@ ICF bool FullDetailRejectStatic(dxRender_Visual* pVisual)
 	const float transition_range = std::max(1.f, far_plane - full_detail_distance);
 	const float transition = clampr((nearest_distance - full_detail_distance) / transition_range, 0.f, 1.f);
 	const float ssa = pVisual->vis.sphere.R / dist_sq;
-	return ssa <= r_ssaDISCARD * (1.f + transition * 11.f);
+	return ssa <= (Options ? Options->Discard : r_ssaDISCARD) * (1.f + transition * 11.f);
 }
 
 // Aproximate, adjusted by fov, distance from camera to position (For right work when looking though binoculars and scopes)
@@ -67,12 +68,13 @@ ICF float GetDistFromCamera(const Fvector& from_position)
 	return adjusted_distane;
 }
 
-ICF bool IsValuableToRender(dxRender_Visual* pVisual, bool isStatic, bool sm, Fmatrix& transform_matrix, bool ignore_optimize = false)
+ICF bool IsValuableToRender(dxRender_Visual* pVisual, bool isStatic, bool sm, const Fmatrix& transform_matrix,
+	bool ignore_optimize = false, const StaticGraphOptions* Options = nullptr)
 {
 	if (ignore_optimize)
 		return true;
 
-	int opt_level = isStatic ? opt_static : opt_dynamic;
+	int opt_level = Options ? Options->OptimizationLevel : isStatic ? opt_static : opt_dynamic;
 	if (opt_level < 1)
 	{
 		return true;
@@ -86,7 +88,7 @@ ICF bool IsValuableToRender(dxRender_Visual* pVisual, bool isStatic, bool sm, Fm
 		transform_matrix.transform_tiny(pos, pVisual->vis.sphere.P);
 	}
 
-	float adjusted_distance = GetDistFromCamera(pos);
+	float adjusted_distance = Options ? Options->Camera.distance_to(pos) * (Options->Fov / BASE_FOV) : GetDistFromCamera(pos);
 
 	// Настройки для статических и динамических объектов
 	static Fvector4 static_sizes[12] =
@@ -140,7 +142,7 @@ ICF bool IsValuableToRender(dxRender_Visual* pVisual, bool isStatic, bool sm, Fm
 		return true;
 	};
 
-	if (sm && ps_r__common_flags.test(RFLAG_OPT_SHAD_GEOM))
+	if (sm && (Options ? Options->OptimizeShadows : ps_r__common_flags.test(RFLAG_OPT_SHAD_GEOM)))
 	{
 		if (sphere_volume < 50000.f && adjusted_distance > 160.f)
 		{
@@ -161,7 +163,7 @@ ICF bool IsValuableToRender(dxRender_Visual* pVisual, bool isStatic, bool sm, Fm
 	return CheckLevelLabmda(dynamic_sizes, dynamic_dists, std::size(dynamic_sizes), opt_level, sphere_volume, adjusted_distance);
 }
 
-ICF R_dsgraph::_NormalItem MakeNormalItem(float ssa, dxRender_Visual* pVisual)
+ICF R_dsgraph::_NormalItem MakeNormalItem(float ssa, dxRender_Visual* pVisual, u32 Phase)
 {
 	R_dsgraph::_NormalItem I = { ssa, pVisual->vis.sphere.R, pVisual, nullptr, 0, 0, 0, 0 };
 
@@ -172,7 +174,7 @@ ICF R_dsgraph::_NormalItem MakeNormalItem(float ssa, dxRender_Visual* pVisual)
 	IRender_Mesh* M = V;
 
 #if (RENDER==R_R2) || (RENDER==R_R4)
-	if (V->m_fast && RImplementation.phase == CRender::PHASE_SMAP)
+	if (V->m_fast && Phase == CRender::PHASE_SMAP)
 		M = V->m_fast;
 #endif
 
@@ -388,16 +390,28 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(dxRender_Visual* pVisual, Fve
 	}
 }
 
-void R_dsgraph_structure::r_dsgraph_insert_static(dxRender_Visual* pVisual)
+static void InsertStatic(dxRender_Visual* pVisual, StaticGraphCapture* Capture)
 {
 	CRender& RI = RImplementation;
+	const auto* Options = Capture ? &Capture->Options : nullptr;
+	auto& Graph = Capture ? static_cast<StaticGraphQueues&>(*Capture) : static_cast<StaticGraphQueues&>(RI);
+	const auto* PassMask = Options ? Options->PassMask : RI.pmask;
 
-	if (pVisual->vis.marker == RI.marker)	
+	if (Capture)
 	{
-		return;
+		if (!Capture->Seen.insert(pVisual).second)
+		{
+			return;
+		}
 	}
-
-	pVisual->vis.marker = RI.marker;
+	else
+	{
+		if (pVisual->vis.marker == RI.marker)
+		{
+			return;
+		}
+		pVisual->vis.marker = RI.marker;
+	}
 
 #if RENDER==R_R1
 	if (RI.o.vis_intersect && (pVisual->vis.accept_frame != Device.dwFrame))
@@ -408,10 +422,10 @@ void R_dsgraph_structure::r_dsgraph_insert_static(dxRender_Visual* pVisual)
 	pVisual->vis.accept_frame = Device.dwFrame;
 #endif
 
-	float distSQ;
-
-	float SSA = CalcSSA(distSQ, pVisual->vis.sphere.P, pVisual);
-	if (SSA <= r_ssaDISCARD)
+	const auto& Camera = Options ? Options->Camera : Device.vCameraPosition;
+	const float distSQ = Camera.distance_to_sqr(pVisual->vis.sphere.P) + EPS;
+	const float SSA = pVisual->vis.sphere.R / distSQ;
+	if (SSA <= (Options ? Options->Discard : r_ssaDISCARD))
 	{
 		return;
 	}
@@ -422,46 +436,58 @@ void R_dsgraph_structure::r_dsgraph_insert_static(dxRender_Visual* pVisual)
 	if (!pVisual->shader._get()) return;
 	ShaderElement* sh_d = pVisual->shader->E[4] ? &*pVisual->shader->E[4] : nullptr;
 
-	if (RImplementation.o.distortion && sh_d && sh_d->flags.bDistort && pmask[sh_d->flags.iPriority/2] && !psDeviceFlags.test(rsClearBB))
+	const bool Distortion = Options ? Options->Distortion : RI.o.distortion;
+	const bool ClearBB = Options ? Options->ClearBB : psDeviceFlags.test(rsClearBB);
+	if (Distortion && sh_d && sh_d->flags.bDistort && PassMask[sh_d->flags.iPriority/2] && !ClearBB)
 	{
-		mapDistort.insertInAnyWay(distSQ, { SSA, nullptr, pVisual, Fidentity, sh_d });
+		Graph.mapDistort.insertInAnyWay(distSQ, { SSA, nullptr, pVisual, Fidentity, sh_d });
 	}
 
 	// Select shader
+#if RENDER == R_R4
+	ShaderElement* sh = RI.rimp_select_sh_static(pVisual, distSQ, Options);
+#else
 	ShaderElement* sh = RImplementation.rimp_select_sh_static(pVisual, distSQ);
+#endif
 	if (!sh) 
 	{
 		return;
 	}
 
-	if (pmask[sh->flags.iPriority / 2])
+	if (PassMask[sh->flags.iPriority / 2])
 	{
 		// strict-sorting selection
 		if (sh->flags.bStrictB2F)
 		{
-			mapSorted.insertInAnyWay(distSQ, { SSA, nullptr, pVisual, Fidentity, sh });
+			Graph.mapSorted.insertInAnyWay(distSQ, { SSA, nullptr, pVisual, Fidentity, sh });
 			return;
 		}
 
 #if RENDER!=R_R1
 		if (sh->flags.bEmissive)
 		{
-			mapEmissive.insertInAnyWay(distSQ, { SSA, nullptr, pVisual, Fidentity, sh_d });
+			Graph.mapEmissive.insertInAnyWay(distSQ, { SSA, nullptr, pVisual, Fidentity, sh_d });
 		}
 
-		if (sh->flags.bWmark && pmask[2])
+		if (sh->flags.bWmark && PassMask[2])
 		{
-			mapWmark.insertInAnyWay(distSQ, { SSA, nullptr, pVisual, Fidentity, sh });
+			Graph.mapWmark.insertInAnyWay(distSQ, { SSA, nullptr, pVisual, Fidentity, sh });
 			return;
 		}
 #endif
 
-		if (val_feedback && counter_S == val_feedback_breakp)
+		if (Capture)
 		{
-			val_feedback->rfeedback_static(pVisual);
+			++Capture->StaticCount;
 		}
-
-		counter_S++;
+		else
+		{
+			if (RI.val_feedback && RI.counter_S == RI.val_feedback_breakp)
+			{
+				RI.val_feedback->rfeedback_static(pVisual);
+			}
+			++RI.counter_S;
+		}
 	}
 
 	for (u32 iPass = 0; iPass < sh->passes.size(); ++iPass)
@@ -474,12 +500,12 @@ void R_dsgraph_structure::r_dsgraph_insert_static(dxRender_Visual* pVisual)
 		SPass& pass = *sh->passes[iPass];
 		u32 iPriority = pass.iPriority != u8(-1) ? pass.iPriority : sh->flags.iPriority;
 
-		if (!pmask[iPriority / 2])
+		if (!PassMask[iPriority / 2])
 		{
 			continue;
 		}
 
-		mapNormal_T& map = mapNormalPasses[iPriority / 2][iPass];
+		mapNormal_T& map = Graph.mapNormalPasses[iPriority / 2][iPass];
 
 #ifdef USE_DX11
 		mapNormalVS::TNode*			Nvs		= map.insert		(&*pass.vs);
@@ -500,8 +526,13 @@ void R_dsgraph_structure::r_dsgraph_insert_static(dxRender_Visual* pVisual)
 		mapNormalStates::TNode*		Nstate	= Ncs->val.insert	(pass.state->state);
 		mapNormalTextures::TNode*	Ntex	= Nstate->val.insert(pass.T._get());
 
-		Ntex->val.push_back(MakeNormalItem(SSA, pVisual));
+		Ntex->val.push_back(MakeNormalItem(SSA, pVisual, Options ? Options->Phase : RI.phase));
 	}
+}
+
+void R_dsgraph_structure::r_dsgraph_insert_static(dxRender_Visual* pVisual)
+{
+	InsertStatic(pVisual, nullptr);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -584,141 +615,136 @@ void R_dsgraph_structure::add_leafs_Dynamic(dxRender_Visual *pVisual, bool Ignor
 	}
 }
 
-void add_leafs_Static(xr_vector<dxRender_Visual*>& children);
-ICF void r_dsgraph_insert_static_lod(dxRender_Visual* pVisual)
+static void CollectStatic(dxRender_Visual* Visual, const CFrustum* Frustum, u32 Planes, StaticGraphCapture* Capture);
+
+static void InsertStaticLod(FLOD* Visual, StaticGraphCapture* Capture)
 {
 	CRender& RI = RImplementation;
-	FLOD* pV = (FLOD*)pVisual;
-	float D; float ssa = CalcSSA(D, pV->vis.sphere.P, pV);
-	ssa *= pV->lod_factor;
-	if (ssa < r_ssaLOD_A)
+	const auto* Options = Capture ? &Capture->Options : nullptr;
+	auto& Graph = Capture ? static_cast<StaticGraphQueues&>(*Capture) : static_cast<StaticGraphQueues&>(RI);
+	const auto& Camera = Options ? Options->Camera : Device.vCameraPosition;
+	const float Distance = Camera.distance_to_sqr(Visual->vis.sphere.P) + EPS;
+	const float Ssa = Visual->vis.sphere.R / Distance * Visual->lod_factor;
+	if (Ssa < (Options ? Options->LodA : r_ssaLOD_A))
 	{
-		if (ssa < r_ssaDISCARD)	return;
-		mapLOD_Node* N = RI.mapLOD.insertInAnyWay(D);
-		N->val.ssa = ssa;
-		N->val.pVisual = pVisual;
+		if (Ssa < (Options ? Options->Discard : r_ssaDISCARD))
+		{
+			return;
+		}
+		Graph.mapLOD.insertInAnyWay(Distance, {Ssa, Visual});
 	}
-#if RENDER!=R_R1
-	if (ssa > r_ssaLOD_B || RI.phase == CRender::PHASE_SMAP)
-#else
-	if (ssa > r_ssaLOD_B)
+
+	bool DrawChildren = Ssa > (Options ? Options->LodB : r_ssaLOD_B);
+#if RENDER != R_R1
+	DrawChildren |= (Options ? Options->Phase : RI.phase) == CRender::PHASE_SMAP;
 #endif
+	if (DrawChildren)
 	{
-		// Add all children, doesn't perform any tests
-		add_leafs_Static(pV->children);
-	}
-}
-
-void add_leafs_Static(xr_vector<dxRender_Visual*>& children)
-{
-	//PROF_EVENT("add_leafs_Static")
-	CRender& RI = RImplementation;
-	float fog_distance = g_pGamePersistent->Environment().CurrentEnv->fog_distance;
-	for(dxRender_Visual* pVisual : children)
-	{
-		vis_data& vis = pVisual->vis;
-		if (FullDetailRejectStatic(pVisual))
-			continue;
-
-#if RENDER!=R_R1
-		if (RI.phase == CRender::PHASE_NORMAL)
-#endif
-		if (!RI.HOM.visible(vis))
-			continue;
-
-		if (!pVisual->IsIgnoreOptimize && !IsValuableToRender(pVisual, true, RI.phase == CRender::PHASE_SMAP, *RI.val_pTransform))
-			continue;
-
-		if (Device.vCameraPosition.distance_to_sqr(vis.sphere.P) > _sqr(fog_distance + vis.sphere.R))
-			continue;
-
-		// Visual is 100% visible - simply add it
-		switch (pVisual->Type)
+		for (auto* Child : Visual->children)
 		{
-		case MT_HIERRARHY:
-		{
-			// Add all children, doesn't perform any tests
-			add_leafs_Static(static_cast<FHierrarhyVisual*>(pVisual)->children);
-		}continue;
-		case MT_LOD:
-		{
-			r_dsgraph_insert_static_lod(pVisual);
-		}continue;
-		case MT_TREE_PM:
-		case MT_TREE_ST:
-		{
-			// General type of visual
-			RI.r_dsgraph_insert_static(pVisual);
-		}continue;
-		default:
-		{
-			// General type of visual
-			RI.r_dsgraph_insert_static(pVisual);
-		}continue;
+			CollectStatic(Child, nullptr, 0, Capture);
 		}
 	}
 }
 
-void R_dsgraph_structure::add_Static(dxRender_Visual *pVisual, u32 planes)
+static void CollectStatic(dxRender_Visual* Visual, const CFrustum* Frustum, u32 Planes, StaticGraphCapture* Capture)
 {
-	//PROF_EVENT("add_Static")
-	if (!pVisual->IsIgnoreOptimize && !IsValuableToRender(pVisual, true, phase == CRender::PHASE_SMAP, *val_pTransform))
+	if (Capture && Capture->Cancelled())
 	{
 		return;
 	}
 
-	// Check frustum visibility and calculate distance to visual's center
-	EFC_Visible	VIS;
-	vis_data& vis = pVisual->vis;
-	VIS = View->testSAABB(vis.sphere.P,vis.sphere.R,vis.box.data(),planes);
-	if (fcvNone==VIS)		
-		return;
+	CRender& RI = RImplementation;
+	const auto* Options = Capture ? &Capture->Options : nullptr;
+	const u32 Phase = Options ? Options->Phase : RI.phase;
+	auto& Vis = Visual->vis;
+	auto CullBySize = [&]
+	{
+		return !Visual->IsIgnoreOptimize && !IsValuableToRender(Visual, true,
+			Phase == CRender::PHASE_SMAP, Fidentity, false, Options);
+	};
 
-	if (FullDetailRejectStatic(pVisual))
+	EFC_Visible Visibility = fcvFully;
+	if (Frustum)
+	{
+		if (CullBySize())
+		{
+			return;
+		}
+		Visibility = Frustum->testSAABB(Vis.sphere.P, Vis.sphere.R, Vis.box.data(), Planes);
+		if (Visibility == fcvNone)
+		{
+			return;
+		}
+	}
+
+	if (FullDetailRejectStatic(Visual, Options))
+	{
 		return;
-#if RENDER!=R_R1
-	if(phase==CRender::PHASE_NORMAL)
+	}
+#if RENDER != R_R1
+	if (Phase == CRender::PHASE_NORMAL)
 #endif
-	if (!RImplementation.HOM.visible(vis))
+	{
+		if (!(Capture ? Capture->Visible(Vis) : RI.HOM.visible(Vis)))
+		{
+			return;
+		}
+	}
+	if (!Frustum && CullBySize())
+	{
 		return;
-
-	if (Device.vCameraPosition.distance_to_sqr(vis.sphere.P) > _sqr(g_pGamePersistent->Environment().CurrentEnv->fog_distance + vis.sphere.R))
+	}
+	const auto& Camera = Options ? Options->Camera : Device.vCameraPosition;
+	const float FogDistance = Options ? Options->FogDistance : g_pGamePersistent->Environment().CurrentEnv->fog_distance;
+	if (Camera.distance_to_sqr(Vis.sphere.P) > _sqr(FogDistance + Vis.sphere.R))
+	{
 		return;
+	}
 
-	// If we get here visual is visible or partially visible
-	switch (pVisual->Type)
+	switch (Visual->Type)
 	{
 	case MT_HIERRARHY:
-	{
-		// Add all children
-		FHierrarhyVisual* pV = (FHierrarhyVisual*)pVisual;
-		if (fcvPartial == VIS)
+		for (auto* Child : static_cast<FHierrarhyVisual*>(Visual)->children)
 		{
-			for (dxRender_Visual* V : pV->children)
-				add_Static(V, planes);
+			CollectStatic(Child, Visibility == fcvPartial ? Frustum : nullptr, Planes, Capture);
 		}
-		else
-		{
-			add_leafs_Static(pV->children);
-		}
-	}return;
+		break;
 	case MT_LOD:
-	{
-		r_dsgraph_insert_static_lod(pVisual);
-	}return;
-	case MT_TREE_ST:
-	case MT_TREE_PM:
-	{
-		// General type of visual
-		r_dsgraph_insert_static(pVisual);
-	}return;
+		InsertStaticLod(static_cast<FLOD*>(Visual), Capture);
+		break;
 	default:
-	{
-		// General type of visual
-		r_dsgraph_insert_static(pVisual);
-	}return;
+		InsertStatic(Visual, Capture);
+		break;
 	}
 }
+
+void R_dsgraph_structure::add_Static(dxRender_Visual* Visual, u32 Planes)
+{
+	CollectStatic(Visual, RImplementation.View, Planes, nullptr);
+}
+
+#if RENDER == R_R4
+void R_dsgraph_structure::CaptureStaticRoot(dxRender_Visual* Visual, const CFrustum& Frustum, StaticGraphCapture& Capture)
+{
+	CollectStatic(Visual, &Frustum, Frustum.getMask(), &Capture);
+}
+
+StaticGraphOptions R_dsgraph_structure::GetStaticGraphOptions() const
+{
+	const auto& Environment = *g_pGamePersistent->Environment().CurrentEnv;
+	auto* Target = RImplementation.Target;
+	const float Screen = float(Target->get_width() * Target->get_height()) *
+		_sqr(90.f / Device.fFOV) * (EPS_S + ps_r__LOD);
+	return {Device.vCameraPosition, Device.fFOV, Environment.far_plane, Environment.fog_distance,
+		ps_r1_full_detail_distance_scale, _sqr(ps_r__ssaDISCARD) / Screen,
+		_sqr(ps_r2_ssaLOD_A / 3.f) / Screen, _sqr(ps_r2_ssaLOD_B / 3.f) / Screen,
+		ps_r2_df_parallax_range * Screen / (1024.f * 768.f),
+		RImplementation.phase, opt_static, ps_r__common_flags.test(RFLAG_OPT_SHAD_GEOM) != 0,
+		RImplementation.o.distortion != 0, psDeviceFlags.test(rsClearBB) != 0, {pmask[0], pmask[1], pmask[2]}};
+}
+#endif
+
 
 CDB::MODEL* R_dsgraph_structure::GetHOMModel()
 {
