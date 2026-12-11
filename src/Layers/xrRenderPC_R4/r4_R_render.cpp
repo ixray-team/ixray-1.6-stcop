@@ -36,6 +36,18 @@ ICF float GetDistFromCamera(const Fvector& from_position)
 
 void CRender::render_main	(bool deffered, bool zfill)
 {
+	const auto SubmitRenderable = [&](IRenderable& Renderable)
+	{
+		if (deffered && phase == PHASE_NORMAL && StaticCapture)
+		{
+			Subspaces.RecordCaster(Renderable);
+		}
+		else
+		{
+			Renderable.renderable_Render();
+		}
+	};
+
 	GPU_EVENT(render_main);
 //	Msg						("---begin");
 	marker					++;
@@ -215,7 +227,7 @@ void CRender::render_main	(bool deffered, bool zfill)
 								{
 									// Rendering
 									set_Object(renderable);
-									renderable->renderable_Render();
+									SubmitRenderable(*renderable);
 									set_Object(0);
 								}
 							}
@@ -223,7 +235,7 @@ void CRender::render_main	(bool deffered, bool zfill)
 							{
 								// Rendering
 								set_Object(renderable);
-								renderable->renderable_Render();
+								SubmitRenderable(*renderable);
 								set_Object(0);
 							}
 						}
@@ -237,7 +249,7 @@ void CRender::render_main	(bool deffered, bool zfill)
 					{
 						// Rendering
 						set_Object						(renderable);
-						renderable->renderable_Render();
+						SubmitRenderable(*renderable);
 						set_Object						(0);
 					}
 				}
@@ -272,7 +284,7 @@ void CRender::render_main	(bool deffered, bool zfill)
 									{
 										// Rendering
 										set_Object						(renderable);
-										renderable->renderable_Render();
+										SubmitRenderable(*renderable);
 										set_Object						(0);
 									}
 								}
@@ -280,7 +292,7 @@ void CRender::render_main	(bool deffered, bool zfill)
 								{
 									// Rendering
 									set_Object						(renderable);
-									renderable->renderable_Render();
+									SubmitRenderable(*renderable);
 									set_Object						(0);
 								}
 							}
@@ -294,7 +306,7 @@ void CRender::render_main	(bool deffered, bool zfill)
 						{
 							// Rendering
 							set_Object						(renderable);
-							renderable->renderable_Render();
+							SubmitRenderable(*renderable);
 							set_Object						(0);
 						}
 					}
@@ -454,6 +466,10 @@ void CRender::Render()
 	}
 
 	RImplementation.o.distortion = false;
+	if (StaticCapture && StaticCapture->TakeReadySubspaces())
+	{
+		Subspaces.Publish();
+	}
 	BeginSunShadowFrame();
 	const bool DrawSun = PrepareSunShadows();
 	auto* RainShadowGraph = ps_r2_ls_flags.test(R3FLAG_DYN_WET_SURF) ? PrepareRainShadow() : nullptr;

@@ -140,6 +140,7 @@ void CRender::ResetSunShadowCache()
 	}
 	NextSunCascade = 0;
 	LastSunUpdateFrame = u32(-1);
+	LastSunRenderFrame = u32(-1);
 	SunUpdateCount = 0;
 	SunUpdatedMask = 0;
 	IsSunCacheInitialized = false;
@@ -167,7 +168,7 @@ u32 CRender::GetSunCascadePlacement(u32 Index) const
 
 u32 CRender::StaleSunCascadeMask(const Fvector& Direction) const
 {
-	const bool HasGap = LastSunUpdateFrame != u32(-1) && Device.dwFrame - LastSunUpdateFrame > 1;
+	const bool HasGap = LastSunRenderFrame != u32(-1) && Device.dwFrame - LastSunRenderFrame > 1;
 	const bool CameraChanged = IsSunCacheInitialized && (
 		LastSunCameraPosition.distance_to_sqr(Device.vCameraPosition) > _sqr(5.f) ||
 		LastSunCameraDirection.dotproduct(Device.vCameraDirection) < 0.5f ||
@@ -282,6 +283,7 @@ bool CRender::PrepareSunShadows()
 		return false;
 	}
 
+	LastSunRenderFrame = Device.dwFrame;
 	const bool ShouldRenderAll = GetSunShadowCacheMode() == 0 || !IsSunCacheInitialized;
 	if (!ShouldRenderAll && LastSunUpdateFrame == Device.dwFrame)
 	{
@@ -304,10 +306,18 @@ bool CRender::PrepareSunShadows()
 	{
 		auto* Graph = Subspaces.GetView(SubspaceCapture::ViewType::Sun, Index);
 		SunShadowGraphs[Index] = Graph;
-		if (Graph && (ShouldRenderAll || !m_sun_cascades[Index].IsValid || Index == NextSunCascade))
+		const auto& Cascade = m_sun_cascades[Index];
+		if (Graph && (!Cascade.IsValid || (Graph->Frame != Cascade.CaptureFrame &&
+			(ShouldRenderAll || Index == NextSunCascade))))
 		{
 			SunUpdatedMask |= 1u << Index;
 		}
+	}
+	if (!Subspaces.CanQueueViews())
+	{
+		FarCascade.size = FarSize;
+		FarCascade.reset_chain = ResetChain;
+		return true;
 	}
 	const u32 NextCapture = SunUpdatedMask ? (NextSunCascade + 1) % static_cast<u32>(m_sun_cascades.size()) : NextSunCascade;
 	const auto Options = GetShadowSubspaceOptions(false);
@@ -727,7 +737,7 @@ void CRender::render_sun_cascade(u32 cascade_ind)
 	Cascade.CaptureSize = Graph->CoverageSize;
 	Cascade.CaptureMapSize = o.smapsize;
 	Cascade.CapturePlacement = GetSunCascadePlacement(cascade_ind);
-	Cascade.CaptureFrame = Device.dwFrame;
+	Cascade.CaptureFrame = Graph->Frame;
 	Cascade.IsValid = true;
 	PreparedSunCascades[cascade_ind].RenderMilliseconds = RenderTimer.GetElapsed_sec() * 1000.f;
 #else

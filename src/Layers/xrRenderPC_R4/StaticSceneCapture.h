@@ -2,7 +2,6 @@
 
 #include "../xrRender/r__dsgraph_structure.h"
 #include "../../xrCore/_thread_types.h"
-#include <exception>
 #include <thread>
 
 class CRender;
@@ -28,12 +27,22 @@ public:
 			ref_shader Shader;
 		};
 
+		struct DynamicItem
+		{
+			R_dsgraph::_MatrixItemS Item;
+			ShaderElement* Special;
+			float Distance;
+			bool Sorted;
+		};
+
 		R_dsgraph::mapMatrixPasses_T MatrixPasses[2];
 		R_dsgraph::mapHUD_T ScopeMask;
 		xr_vector<CPortalTraverser::StaticRoot> Roots;
 		xr_vector<CPortal*> DebugPortals;
 		xr_vector<ISpatialShared> Casters;
+		xr_hash_map<IRender_Sector*, xr_vector<CFrustum*>> CasterFrustums;
 		xr_hash_map<const dxRender_Visual*, VisualLifetime> Visuals;
+		xr_vector<DynamicItem> DynamicItems;
 		ISpatialShared Spot;
 		CSector* Sector = nullptr;
 		CFrustum Frustum;
@@ -73,13 +82,19 @@ public:
 	Graph* GetView(ViewType Type, u32 Index = 0);
 	Graph* GetSpot(const ISpatial* Spatial);
 	bool HasQueuedViews() const { return Batches[1 - ReadIndex].Count != 0; }
+	bool CanQueueViews() const { return !Sealed; }
+	void Seal() { Sealed = true; }
 	void BuildStatic(Graph& Input);
-	void FinishDynamic(CRender& Render);
+	void RecordCaster(IRenderable& Renderable);
+	void CaptureDynamics(CRender& Render);
+	void BuildDynamic();
+	void ClearRecordedCasters() { RecordedCasters.clear(); }
 	void Publish();
 	void Reset();
 	static void ApplyPortals(Graph* Input);
 	static bool HasLiveVisual(const dxRender_Visual* Visual);
-	static void TrackVisual(dxRender_Visual* Visual);
+	static bool IsDrawing();
+	static void CaptureDynamic(dxRender_Visual* Visual, const Fmatrix& Transform, const Fvector& Center, bool Hidden);
 	static void SetVisualRoot(dxRender_Visual* Root);
 	static bool RecordVisual(dxRender_Visual* Visual, const Fmatrix* Transform, bool Ignore);
 
@@ -99,13 +114,16 @@ private:
 		bool Ignore;
 	};
 	using Submissions = xr_vector<DynamicSubmission>;
-	using CasterCache = xr_hash_map<IRenderable*, Submissions>;
+	using CasterCache = xr_hash_map<ISpatialShared, Submissions>;
 	static thread_local Submissions* Recording;
+	static thread_local bool RecordingOnly;
 	static void SubmitCaster(CRender& Render, IRenderable* Renderable, CasterCache& Cache);
-	void BuildDynamic(CRender& Render, Graph& Input, CasterCache& Cache);
+	void CaptureViewDynamics(CRender& Render, Graph& Input, CasterCache& Cache);
 	CPortalTraverser Traverser;
 	Batch Batches[2];
+	CasterCache RecordedCasters;
 	u32 ReadIndex = 0;
+	bool Sealed = false;
 };
 
 class StaticSceneCapture
@@ -116,9 +134,11 @@ public:
 	void Queue(CRender& Renderer);
 	void QueueSubspace(SubspaceCapture::Graph* Graph);
 	void FinishSubspaces();
-	const CHOM::StaticView* GetReadyOcclusion() const;
+	bool TakeReadySubspaces();
+	bool CanCaptureSubspaces() const { return PendingStaticJobs.load(std::memory_order_acquire) == 0 && !SubspacesSubmitted; }
+	const CHOM::StaticView* GetReadyOcclusion();
 	bool Adopt(CRender& Renderer, bool Deferred, bool ZFill, bool SingleSector);
-	void FinishFrame(u32 Frame);
+	void TryPublish();
 
 private:
 	struct CameraInput
@@ -162,14 +182,17 @@ private:
 	CPortalTraverser Traverser;
 	u32 ReadIndex = 0;
 	CameraInput PendingInput{};
+	CameraInput ActiveInput{};
 	xrCriticalSection InputLock;
 	xr_atomic_u32 Revision{0};
 	xr_atomic_u32 OcclusionRevision{0};
-	bool HasInput = false;
 	bool CameraQueued = false;
+	bool WorldReady = false;
 	bool FinalizeSubspaces = false;
+	bool SubspacesSubmitted = false;
+	std::atomic_bool SubspacesReady{false};
+	xr_atomic_u32 PendingStaticJobs{0};
 	xr_vector<SubspaceCapture::Graph*> StaticJobs;
-	std::exception_ptr SubspaceError;
 	std::atomic<WorkState> State{WorkState::Idle};
 	std::jthread Worker;
 };

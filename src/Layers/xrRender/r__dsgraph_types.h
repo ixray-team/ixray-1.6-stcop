@@ -162,6 +162,7 @@ namespace R_dsgraph
 #endif
 	using mapMatrix_T = mapMatrixVS;
 	using mapMatrixPasses_T = mapMatrix_T[SHADER_PASSES_MAX];
+	void InsertMatrixPasses(mapMatrixPasses_T (&Passes)[2], ShaderElement& Element, const bool* Mask, const _MatrixItem& Item);
 
 	// Top level
 	using mapSorted_T = FixedMAP<float,_MatrixItemS,render_allocator>;

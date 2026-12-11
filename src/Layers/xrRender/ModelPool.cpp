@@ -248,6 +248,9 @@ dxRender_Visual* CModelPool::Create(const char* name, IReader* data)
 	{
 		// 1. Instance found
         dxRender_Visual*		Model	= it->second;
+#if RENDER == R_R4
+		Model->RestoreShadowLifetime();
+#endif
 		Model->Spawn		();
 		Pool.erase			(it);
 		return				Model;
@@ -295,10 +298,10 @@ extern  xr_atomic_bool ENGINE_API g_bRendering;
 void	CModelPool::DeleteInternal	(dxRender_Visual* &V, bool bDiscard)
 {
 	VERIFY					(!g_bRendering);
+    if (!V)					return;
 #if RENDER == R_R4
 	V->InvalidateShadowLifetime();
 #endif
-    if (!V)					return;
 	V->Depart				();
 	if (bDiscard||bForceDiscard){
     	Discard	(V, true); 

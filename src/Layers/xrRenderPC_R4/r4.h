@@ -129,7 +129,7 @@ private:
 	void OnCameraUpdated() override;
 	void OnRenderTasksFinished() override;
 	friend class StaticSceneCapture;
-	void FinishSubspaceDynamics();
+	void CaptureSubspaceDynamics();
 	SubspaceCapture::Graph* QueueSubspace(SubspaceCapture::ViewType Type, u32 Index, IRender_Sector* Sector,
 		const Fmatrix& Transform, const Fvector& Origin, const R_dsgraph::StaticGraphOptions& Options, ISpatialShared Spot = {});
 	void SealSubspace(SubspaceCapture::Graph* Graph);
@@ -147,6 +147,7 @@ private:
 	float LastSunCameraAspect = 0.f;
 	u32 NextSunCascade = 0;
 	u32 LastSunUpdateFrame = u32(-1);
+	u32 LastSunRenderFrame = u32(-1);
 	u32 SunUpdateCount = 0;
 	u32 SunUpdatedMask = 0;
 	int LastSunCacheMode = 0;

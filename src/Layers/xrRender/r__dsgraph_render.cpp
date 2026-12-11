@@ -56,6 +56,10 @@ void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear)
 	PROF_EVENT("r_dsgraph_render_graph");
 	//GPU_EVENT(r_dsgraph_render_graph);
 	CScopeTimer Timer(Device.Statistic->RenderDUMP);
+#if RENDER == R_R4
+	// Subspace queues stay valid across frames while a replacement is in flight.
+	_clear = _clear && !SubspaceCapture::IsDrawing();
+#endif
 	DrawStaticPasses(mapNormalPasses[_priority], _clear);
 	DrawMatrixPasses(_priority, _clear);
 }
@@ -397,7 +401,12 @@ void R_dsgraph_structure::r_dsgraph_render_sorted(bool render_hud)
 	PROF_EVENT("r_dsgraph_render_sorted");
 
 	mapSorted.traverseRL(sorted_L1);
-	mapSorted.clear();
+#if RENDER == R_R4
+	if (!SubspaceCapture::IsDrawing())
+#endif
+	{
+		mapSorted.clear();
+	}
 
 	if (render_hud)
 	{

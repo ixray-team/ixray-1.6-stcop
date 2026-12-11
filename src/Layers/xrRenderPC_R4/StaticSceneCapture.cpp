@@ -4,6 +4,7 @@
 #include "../../xrEngine/Environment.h"
 #include "../../xrEngine/xr_object.h"
 #include "../xrRender/FBasicVisual.h"
+#include "../../Include/xrRender/ParticleCustom.h"
 #include <algorithm>
 #include <cstring>
 #include <tuple>
@@ -137,19 +138,17 @@ static void SwapSubspaceQueues(R_dsgraph_structure& Renderer, SubspaceCapture::G
 }
 
 static thread_local SubspaceCapture::Graph* g_DrawingSubspace = nullptr;
-static thread_local SubspaceCapture::Graph* g_BuildingSubspace = nullptr;
+static thread_local SubspaceCapture::Graph* g_CapturingSubspace = nullptr;
 static thread_local dxRender_Visual* g_SubspaceVisualRoot = nullptr;
 thread_local SubspaceCapture::Submissions* SubspaceCapture::Recording = nullptr;
+thread_local bool SubspaceCapture::RecordingOnly = false;
 
 SubspaceCapture::GraphScope::GraphScope(R_dsgraph_structure& Renderer, Graph* Input) : Renderer(Renderer), Input(Input)
 {
 	if (Input)
 	{
 		SwapSubspaceQueues(Renderer, *Input);
-		if (!g_BuildingSubspace)
-		{
-			g_DrawingSubspace = Input;
-		}
+		g_DrawingSubspace = Input;
 	}
 }
 
@@ -172,19 +171,52 @@ bool SubspaceCapture::HasLiveVisual(const dxRender_Visual* Visual)
 	return Entry == g_DrawingSubspace->Visuals.end() || (!Entry->second.Visual.expired() && !Entry->second.Root.expired());
 }
 
-void SubspaceCapture::TrackVisual(dxRender_Visual* Visual)
+bool SubspaceCapture::IsDrawing()
 {
-	if (g_BuildingSubspace)
+	return g_DrawingSubspace != nullptr;
+}
+
+void SubspaceCapture::CaptureDynamic(dxRender_Visual* Visual, const Fmatrix& Transform, const Fvector& Center, bool Hidden)
+{
+	auto& Graph = *g_CapturingSubspace;
+	if (Graph.Visuals.contains(Visual) || !Visual->shader._get())
 	{
-		auto* Root = g_SubspaceVisualRoot ? g_SubspaceVisualRoot : Visual;
-		g_BuildingSubspace->Visuals.try_emplace(Visual, Graph::VisualLifetime{
-			Visual->GetShadowLifetime(), Root->GetShadowLifetime(), Visual->shader});
+		return;
 	}
+	const float Distance = Graph.Options.Camera.distance_to_sqr(Center) + EPS;
+	const float SSA = Visual->vis.sphere.R / Distance;
+	if (SSA <= Graph.Options.Discard)
+	{
+		return;
+	}
+
+	auto* Particle = Visual->dcast_ParticleCustom();
+	if (Particle && Particle->GetHudMode())
+	{
+		return;
+	}
+
+	auto* Element = Hidden ? nullptr : Visual->shader->E[SE_R2_SHADOW]._get();
+	auto* Special = Visual->shader->E[4]._get();
+	if (!Element && (!Special || !Special->flags.bScopeMask))
+	{
+		return;
+	}
+	auto* Root = g_SubspaceVisualRoot ? g_SubspaceVisualRoot : Visual;
+	auto Lifetime = Visual->GetShadowLifetime();
+	auto RootLifetime = Root->GetShadowLifetime();
+	if (!Lifetime || !RootLifetime)
+	{
+		return;
+	}
+	Graph.Visuals.try_emplace(Visual, Graph::VisualLifetime{
+		Lifetime, RootLifetime, Visual->shader});
+	Graph.DynamicItems.push_back({{{SSA, nullptr, Visual, Transform}, Element}, Special, Distance, Particle != nullptr});
 }
 
 void SubspaceCapture::SetVisualRoot(dxRender_Visual* Root)
 {
-	if (g_BuildingSubspace)
+	if (g_CapturingSubspace)
 	{
 		g_SubspaceVisualRoot = Root;
 	}
@@ -200,12 +232,26 @@ bool SubspaceCapture::RecordVisual(dxRender_Visual* Visual, const Fmatrix* Trans
 	{
 		Recording->push_back({Visual, Visual->GetShadowLifetime(), *Transform, Ignore});
 	}
-	return true;
+	return RecordingOnly;
+}
+
+void SubspaceCapture::RecordCaster(IRenderable& Renderable)
+{
+	auto [It, Inserted] = RecordedCasters.try_emplace(Renderable.SpatialComponent);
+	if (!Inserted)
+	{
+		Renderable.renderable_Render();
+		return;
+	}
+	auto* Previous = std::exchange(Recording, &It->second);
+	xr_scope_exit EndRecording([Previous] { Recording = Previous; });
+	Renderable.renderable_Render();
 }
 
 SubspaceCapture::Graph* SubspaceCapture::QueueView(ViewType Type, u32 Index, IRender_Sector* Sector,
 	const Fmatrix& Transform, const Fvector& Origin, const StaticGraphOptions& Options, ISpatialShared Spot)
 {
+	VERIFY(!Sealed);
 	auto& Write = Batches[1 - ReadIndex];
 	if (Write.Count == Write.Graphs.size())
 	{
@@ -270,7 +316,9 @@ void SubspaceCapture::BuildStatic(Graph& Input)
 	Input.Roots.clear();
 	Input.DebugPortals.clear();
 	Input.Casters.clear();
+	Input.CasterFrustums.clear();
 	Input.Visuals.clear();
+	Input.DynamicItems.clear();
 	Input.Frustum.CreateFromMatrix(Input.Transform, FRUSTUM_P_ALL & ~FRUSTUM_P_NEAR);
 	if (!Input.Sector || Input.Decorative)
 	{
@@ -290,12 +338,16 @@ void SubspaceCapture::BuildStatic(Graph& Input)
 	}
 	if (Input.DrawDynamic)
 	{
+		for (auto& Root : Input.Roots)
+		{
+			Input.CasterFrustums[Root.Sector].push_back(&Root.Frustum);
+		}
 		g_SpatialSpace->q_frustum(Input.Casters, ISpatial_DB::O_ORDERED,
 			ESPATIAL_TYPE::RENDERABLE | ESPATIAL_TYPE::RENDERABLESHADOW, Input.Frustum);
 	}
 }
 
-void SubspaceCapture::FinishDynamic(CRender& Render)
+void SubspaceCapture::CaptureDynamics(CRender& Render)
 {
 	auto& Write = Batches[1 - ReadIndex];
 	if (!Write.Count)
@@ -303,7 +355,7 @@ void SubspaceCapture::FinishDynamic(CRender& Render)
 		return;
 	}
 
-	PROF_EVENT("Render.Subspace.CollectDynamics");
+	PROF_EVENT("Render.Subspace.SnapshotDynamics");
 	const bool OriginalMask[] = {Render.pmask[0], Render.pmask[1], Render.pmask[2]};
 	auto* OriginalFrustum = Render.View;
 	auto* OriginalObject = Render.val_pObject;
@@ -316,7 +368,7 @@ void SubspaceCapture::FinishDynamic(CRender& Render)
 	xr_scope_exit Restore([&]
 	{
 		g_SubspaceVisualRoot = nullptr;
-		g_BuildingSubspace = nullptr;
+		g_CapturingSubspace = nullptr;
 		R_dsgraph_structure::SubspaceOptions = nullptr;
 		Render.r_pmask(OriginalMask[0], OriginalMask[1], OriginalMask[2]);
 		Render.View = OriginalFrustum;
@@ -330,7 +382,6 @@ void SubspaceCapture::FinishDynamic(CRender& Render)
 	});
 
 	Render.o.distortion = false;
-	CasterCache Cache;
 	for (u32 Pass = 0; Pass < Write.Count; ++Pass)
 	{
 		auto& Input = *Write.Graphs[Pass];
@@ -339,7 +390,7 @@ void SubspaceCapture::FinishDynamic(CRender& Render)
 			continue;
 		}
 
-		g_BuildingSubspace = &Input;
+		g_CapturingSubspace = &Input;
 		R_dsgraph_structure::SubspaceOptions = &Input.Options;
 		Render.r_pmask(Input.Options.PassMask[0], Input.Options.PassMask[1], Input.Options.PassMask[2]);
 		Render.View = &Input.Frustum;
@@ -348,19 +399,22 @@ void SubspaceCapture::FinishDynamic(CRender& Render)
 		Render.set_HUD(false);
 		Render.set_UI(false);
 		Render.set_Invisible(false);
-		++Render.marker;
-		GraphScope Scope(Render, &Input);
-		BuildDynamic(Render, Input, Cache);
+		CaptureViewDynamics(Render, Input, RecordedCasters);
 	}
 }
 
 void SubspaceCapture::SubmitCaster(CRender& Render, IRenderable* Renderable, CasterCache& Cache)
 {
-	auto [It, Inserted] = Cache.try_emplace(Renderable);
+	auto [It, Inserted] = Cache.try_emplace(Renderable->SpatialComponent);
 	if (Inserted)
 	{
 		Recording = &It->second;
-		xr_scope_exit EndRecording([] { Recording = nullptr; });
+		RecordingOnly = true;
+		xr_scope_exit EndRecording([]
+		{
+			Recording = nullptr;
+			RecordingOnly = false;
+		});
 		Render.set_Transform(&Fidentity);
 		Renderable->renderable_Render();
 	}
@@ -375,9 +429,8 @@ void SubspaceCapture::SubmitCaster(CRender& Render, IRenderable* Renderable, Cas
 	}
 }
 
-void SubspaceCapture::BuildDynamic(CRender& Render, Graph& Input, CasterCache& Cache)
+void SubspaceCapture::CaptureViewDynamics(CRender& Render, Graph& Input, CasterCache& Cache)
 {
-	PROF_EVENT("Render.Subspace.CollectDynamic");
 	auto* Light = Input.Spot ? static_cast<light*>(Input.Spot->dcast_Light()) : nullptr;
 	if (Input.Decorative)
 	{
@@ -398,11 +451,6 @@ void SubspaceCapture::BuildDynamic(CRender& Render, Graph& Input, CasterCache& C
 		return;
 	}
 
-	xr_hash_map<IRender_Sector*, xr_vector<CFrustum*>> SectorFrustums;
-	for (auto& Root : Input.Roots)
-	{
-		SectorFrustums[Root.Sector].push_back(&Root.Frustum);
-	}
 	auto* IgnoredRenderable = Light && Light->ignore_object ? Light->ignore_object->dcast_Renderable() : nullptr;
 	for (const auto& Spatial : Input.Casters)
 	{
@@ -411,8 +459,8 @@ void SubspaceCapture::BuildDynamic(CRender& Render, Graph& Input, CasterCache& C
 		{
 			continue;
 		}
-		const auto Sector = SectorFrustums.find(Spatial->sector);
-		if (Sector == SectorFrustums.end())
+		const auto Sector = Input.CasterFrustums.find(Spatial->sector);
+		if (Sector == Input.CasterFrustums.end())
 		{
 			continue;
 		}
@@ -424,7 +472,7 @@ void SubspaceCapture::BuildDynamic(CRender& Render, Graph& Input, CasterCache& C
 			}
 
 			Render.set_Frustum(Frustum);
-			if (!Cache.contains(Renderable) && Input.Options.Camera.distance_to_sqr(Renderable->renderable.xform.c) <= 10000.f)
+			if (!Cache.contains(Spatial) && Input.Options.Camera.distance_to_sqr(Renderable->renderable.xform.c) <= 10000.f)
 			{
 				if (auto* Kinematics = PKinematics(Renderable->renderable.visual))
 				{
@@ -441,7 +489,55 @@ void SubspaceCapture::BuildDynamic(CRender& Render, Graph& Input, CasterCache& C
 			break;
 		}
 	}
-	Input.Casters.clear();
+}
+
+void SubspaceCapture::BuildDynamic()
+{
+	PROF_EVENT("Render.Subspace.BuildDynamics");
+	auto& Write = Batches[1 - ReadIndex];
+	for (u32 Index = 0; Index < Write.Count; ++Index)
+	{
+		auto& Graph = *Write.Graphs[Index];
+		const auto& Mask = Graph.Options.PassMask;
+		for (const auto& Draw : Graph.DynamicItems)
+		{
+			const auto& Item = Draw.Item;
+			auto* Element = Item.se;
+			if (Draw.Special && Draw.Special->flags.bScopeMask && Mask[0])
+			{
+				auto ScopeItem = Item;
+				ScopeItem.se = Draw.Special;
+				Graph.ScopeMask.insertInAnyWay(Draw.Distance, ScopeItem);
+			}
+			if (!Element)
+			{
+				continue;
+			}
+			if (Mask[Element->flags.iPriority / 2])
+			{
+				if (Draw.Sorted || Element->flags.bStrictB2F)
+				{
+					Graph.mapSorted.insertInAnyWay(Draw.Distance, Item);
+					continue;
+				}
+				if (Element->flags.bEmissive)
+				{
+					auto Emissive = Item;
+					Emissive.se = Draw.Special;
+					Graph.mapEmissive.insertInAnyWay(Draw.Distance, Emissive);
+				}
+				if (Element->flags.bWmark && Mask[2])
+				{
+					Graph.mapWmark.insertInAnyWay(Draw.Distance, Item);
+					continue;
+				}
+			}
+			InsertMatrixPasses(Graph.MatrixPasses, *Element, Mask, Item);
+		}
+		Graph.DynamicItems.clear();
+		Graph.Casters.clear();
+		Graph.CasterFrustums.clear();
+	}
 }
 
 void SubspaceCapture::Publish()
@@ -455,6 +551,7 @@ void SubspaceCapture::Publish()
 	Retired.Count = 0;
 	Retired.SpotGraphs.clear();
 	ReadIndex = 1 - ReadIndex;
+	Sealed = false;
 }
 
 void SubspaceCapture::Reset()
@@ -466,6 +563,8 @@ void SubspaceCapture::Reset()
 		Batch.Count = 0;
 	}
 	ReadIndex = 0;
+	Sealed = false;
+	RecordedCasters.clear();
 }
 
 void SubspaceCapture::ApplyPortals(Graph* Input)
@@ -536,13 +635,11 @@ void StaticSceneCapture::Queue(CRender& Renderer)
 	}
 
 	xrCriticalSectionGuard Guard(&InputLock);
-	if (HasInput && PendingInput.Matches(Input))
+	if ((CameraQueued && PendingInput.Matches(Input)) || ActiveInput.Matches(Input))
 	{
 		return;
 	}
 	PendingInput = Input;
-	HasInput = true;
-	Revision.fetch_add(1, std::memory_order_relaxed);
 	CameraQueued = true;
 	WakeWorker();
 }
@@ -551,14 +648,26 @@ void StaticSceneCapture::QueueSubspace(SubspaceCapture::Graph* Graph)
 {
 	xrCriticalSectionGuard Guard(&InputLock);
 	StaticJobs.push_back(Graph);
+	PendingStaticJobs.fetch_add(1, std::memory_order_relaxed);
 	WakeWorker();
 }
 
 void StaticSceneCapture::FinishSubspaces()
 {
 	xrCriticalSectionGuard Guard(&InputLock);
+	SubspacesSubmitted = true;
 	FinalizeSubspaces = true;
 	WakeWorker();
+}
+
+bool StaticSceneCapture::TakeReadySubspaces()
+{
+	if (!SubspacesReady.exchange(false, std::memory_order_acq_rel))
+	{
+		return false;
+	}
+	SubspacesSubmitted = false;
+	return true;
 }
 
 void StaticSceneCapture::WakeWorker()
@@ -588,26 +697,26 @@ void StaticSceneCapture::Run(CRender& Renderer)
 			{
 				return;
 			}
-			if (CameraQueued)
+			if (FinalizeSubspaces)
 			{
+				Finalize = true;
+				FinalizeSubspaces = false;
+			}
+			else if (CameraQueued && !WorldReady)
+			{
+				// A completed world bank stays pinned until the primary thread publishes it.
 				BuildCamera = true;
 				CameraQueued = false;
-				Input = PendingInput;
-				Version = Revision.load(std::memory_order_relaxed);
+				Input = ActiveInput = PendingInput;
+				Version = Revision.fetch_add(1, std::memory_order_relaxed) + 1;
 			}
 			else if (!StaticJobs.empty())
 			{
 				Jobs.swap(StaticJobs);
 			}
-			else if (FinalizeSubspaces)
-			{
-				Finalize = true;
-				FinalizeSubspaces = false;
-			}
 			else
 			{
 				State.store(WorkState::Idle, std::memory_order_release);
-				State.notify_one();
 				continue;
 			}
 		}
@@ -615,22 +724,22 @@ void StaticSceneCapture::Run(CRender& Renderer)
 		if (BuildCamera)
 		{
 			Build(Renderer, Input, Version);
+			xrCriticalSectionGuard Guard(&InputLock);
+			WorldReady = true;
 		}
 		for (auto* Graph : Jobs)
 		{
 			Renderer.Subspaces.BuildStatic(*Graph);
 		}
-		Jobs.clear();
+		if (!Jobs.empty())
+		{
+			PendingStaticJobs.fetch_sub(static_cast<u32>(Jobs.size()), std::memory_order_release);
+			Jobs.clear();
+		}
 		if (Finalize)
 		{
-			try
-			{
-				Device.RunRenderPreparation(xr_make_delegate(&Renderer, &CRender::FinishSubspaceDynamics));
-			}
-			catch (...)
-			{
-				SubspaceError = std::current_exception();
-			}
+			Renderer.Subspaces.BuildDynamic();
+			SubspacesReady.store(true, std::memory_order_release);
 		}
 	}
 }
@@ -730,17 +839,22 @@ void StaticSceneCapture::Build(CRender& Renderer, CameraInput Input, u32 Version
 	}
 }
 
-const CHOM::StaticView* StaticSceneCapture::GetReadyOcclusion() const
+const CHOM::StaticView* StaticSceneCapture::GetReadyOcclusion()
 {
 	VERIFY(g_AppInfo.IsPrimaryThread());
-	if (!HasInput || PendingInput.Frame != Device.dwFrame ||
-		std::memcmp(&PendingInput.Transform, &Device.mFullTransform, sizeof(Fmatrix)) != 0 ||
-		!PendingInput.Options.Camera.similar(Device.vCameraPosition, EPS_S) ||
+	if (!InputLock.TryEnter())
+	{
+		return nullptr;
+	}
+	xr_scope_exit Unlock([this] { InputLock.Leave(); });
+	if (ActiveInput.Frame != Device.dwFrame ||
+		std::memcmp(&ActiveInput.Transform, &Device.mFullTransform, sizeof(Fmatrix)) != 0 ||
+		!ActiveInput.Options.Camera.similar(Device.vCameraPosition, EPS_S) ||
 		OcclusionRevision.load(std::memory_order_acquire) != Revision.load(std::memory_order_relaxed))
 	{
 		return nullptr;
 	}
-	// The primary thread has queued the final camera for this frame. Its revision pins the completed HOM view.
+	// The worker cannot reuse this bank before publication at the end of the frame.
 	return &Frames[1 - ReadIndex][1].Graph.Occlusion;
 }
 
@@ -776,22 +890,20 @@ bool StaticSceneCapture::Adopt(CRender& Renderer, bool Deferred, bool ZFill, boo
 	return true;
 }
 
-void StaticSceneCapture::FinishFrame(u32 Frame)
+void StaticSceneCapture::TryPublish()
 {
 	PROF_EVENT("Render.StaticScene.Publish");
+	if (!InputLock.TryEnter())
 	{
-		PROF_EVENT("Render.StaticScene.Wait");
-		State.wait(WorkState::Pending, std::memory_order_acquire);
+		return;
 	}
-	if (auto Error = std::exchange(SubspaceError, std::exception_ptr{}))
-	{
-		std::rethrow_exception(Error);
-	}
-	if (!HasInput)
+	xr_scope_exit Unlock([this] { InputLock.Leave(); });
+	if (!WorldReady)
 	{
 		return;
 	}
 
+	const u32 Frame = ActiveInput.Frame;
 	for (auto& Pass : Frames[1 - ReadIndex])
 	{
 		Pass.Graph.Previous = nullptr;
@@ -808,7 +920,11 @@ void StaticSceneCapture::FinishFrame(u32 Frame)
 		}
 	}
 	ReadIndex = 1 - ReadIndex;
-	HasInput = false;
+	WorldReady = false;
+	if (CameraQueued)
+	{
+		WakeWorker();
+	}
 }
 
 void CRender::OnCameraUpdated()
@@ -849,25 +965,31 @@ void CRender::SealSubspace(SubspaceCapture::Graph* Graph)
 	StaticCapture->QueueSubspace(Graph);
 }
 
-void CRender::FinishSubspaceDynamics()
+void CRender::CaptureSubspaceDynamics()
 {
-	Subspaces.FinishDynamic(*this);
+	Subspaces.CaptureDynamics(*this);
 }
 
 void CRender::OnRenderTasksFinished()
 {
 	if (StaticCapture && Subspaces.HasQueuedViews())
 	{
-		StaticCapture->FinishSubspaces();
+		Subspaces.Seal();
+		if (StaticCapture->CanCaptureSubspaces())
+		{
+			// Model poses and renderable callbacks belong to the frame owner.
+			Device.RunRenderPreparation(xr_make_delegate(this, &CRender::CaptureSubspaceDynamics));
+			StaticCapture->FinishSubspaces();
+		}
 	}
+	Subspaces.ClearRecordedCasters();
 }
 
 void CRender::FinishStaticSceneFrame()
 {
 	if (StaticCapture)
 	{
-		StaticCapture->FinishFrame(Device.dwFrame);
+		StaticCapture->TryPublish();
 		Device.FlushRenderPreparationCallbacks();
-		Subspaces.Publish();
 	}
 }

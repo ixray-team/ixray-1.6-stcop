@@ -17,6 +17,10 @@ const SubspaceCapture::Graph* CRender::GetSpotShadowGraph(const light& Light)
 
 void CRender::QueueLightShadows(const light_Package& Package)
 {
+	if (!Subspaces.CanQueueViews())
+	{
+		return;
+	}
 	PROF_EVENT("Render.LightShadows.Queue");
 	const auto Options = GetShadowSubspaceOptions(ps_r2_ls_flags_ext.test(R4FLAG_TSHDOWS));
 	for (const auto* Light : Package.v_shadowed)

@@ -194,7 +194,7 @@ void CRender::render_reflections()
 		r_pmask(true, false);
 
 		const auto Options = GetSubspaceOptions();
-		for (u32 Face = 0; Face < std::size(cmDir); ++Face)
+		for (u32 Face = 0; Subspaces.CanQueueViews() && Face < std::size(cmDir); ++Face)
 		{
 			Fmatrix View;
 			View.build_camera_dir(Device.vCameraPosition, cmDir[Face], cmNorm[Face]);

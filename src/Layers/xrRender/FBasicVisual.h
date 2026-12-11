@@ -57,16 +57,27 @@ public:
 #if RENDER == R_R4
 	xr_shared_ptr<u8> GetShadowLifetime()
 	{
-		if (!ShadowLifetime)
+		auto Lifetime = ShadowLifetime.load(std::memory_order_acquire);
+		if (!Lifetime)
 		{
-			ShadowLifetime = xr_make_shared<u8>(0);
+			auto NewLifetime = xr_make_shared<u8>(0);
+			if (ShadowLifetime.compare_exchange_strong(Lifetime, NewLifetime))
+			{
+				Lifetime = std::move(NewLifetime);
+			}
 		}
-		return ShadowLifetime;
+		return Lifetime.get() == &InvalidShadowLifetime ? xr_shared_ptr<u8>{} : Lifetime;
 	}
-	void InvalidateShadowLifetime() { ShadowLifetime.reset(); }
+	void InvalidateShadowLifetime()
+	{
+		// Keep a pending deletion from acquiring a new lifetime during scene collection.
+		ShadowLifetime.store(xr_shared_ptr<u8>(xr_shared_ptr<u8>{}, &InvalidShadowLifetime), std::memory_order_release);
+	}
+	void RestoreShadowLifetime() { ShadowLifetime.store({}, std::memory_order_release); }
 
 private:
-	xr_shared_ptr<u8> ShadowLifetime;
+	static inline u8 InvalidShadowLifetime = 0;
+	std::atomic<xr_shared_ptr<u8>> ShadowLifetime;
 
 public:
 #endif

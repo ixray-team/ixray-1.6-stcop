@@ -204,9 +204,77 @@ ICF	float CalcSSA(float& distSQ, Fvector& C, float R)
 	return	R / distSQ;
 }
 
+void R_dsgraph::InsertMatrixPasses(mapMatrixPasses_T (&Passes)[2], ShaderElement& Element, const bool* Mask, const _MatrixItem& Item)
+{
+	for (u32 iPass = 0; iPass < Element.passes.size(); ++iPass)
+	{
+		// the most common node
+		if (Element.passes[iPass] == nullptr)
+		{
+			continue;
+		}
+
+		SPass& pass = *Element.passes[iPass];
+		u32 iPriority = pass.iPriority != u8(-1) ? pass.iPriority : Element.flags.iPriority;
+
+		if (!Mask[iPriority / 2])
+		{
+			continue;
+		}
+
+		mapMatrix_T& map = Passes[iPriority / 2][iPass];
+
+#ifdef USE_RESOURCE_DEBUGGER
+	#ifdef USE_DX11
+		mapMatrixVS::TNode*			Nvs		= map.insert		(pass.vs);
+		mapMatrixGS::TNode*			Ngs		= Nvs->val.insert	(pass.gs);
+		mapMatrixPS::TNode*			Nps		= Ngs->val.insert	(pass.ps);
+	#else //USE_DX11
+		mapMatrixVS::TNode*			Nvs		= map.insert		(pass.vs);
+		mapMatrixPS::TNode*			Nps		= Nvs->val.insert	(pass.ps);
+	#endif
+#else
+	#ifdef USE_DX11
+		mapMatrixVS::TNode*			Nvs		= map.insert		(&*pass.vs);
+		mapMatrixGS::TNode*			Ngs		= Nvs->val.insert	(pass.gs->gs);
+		mapMatrixPS::TNode*			Nps		= Ngs->val.insert	(pass.ps->ps);
+	#else //USE_DX11
+		mapMatrixVS::TNode*			Nvs		= map.insert		(pass.vs->vs);
+		mapMatrixPS::TNode*			Nps		= Nvs->val.insert	(pass.ps->ps);
+	#endif
+#endif
+
+#ifdef USE_DX11
+#	ifdef USE_RESOURCE_DEBUGGER
+		Nps->val.hs = pass.hs;
+		Nps->val.ds = pass.ds;
+		mapMatrixCS::TNode*			Ncs		= Nps->val.mapCS.insert	(pass.constants._get());
+#	else
+		Nps->val.hs = pass.hs->sh;
+		Nps->val.ds = pass.ds->sh;
+		mapMatrixCS::TNode*			Ncs		= Nps->val.mapCS.insert	(pass.constants._get());
+#	endif
+#else
+		mapMatrixCS::TNode*			Ncs		= Nps->val.insert	(pass.constants._get());
+#endif
+		mapMatrixStates::TNode*		Nstate	= Ncs->val.insert	(pass.state->state);
+		mapMatrixTextures::TNode*	Ntex	= Nstate->val.insert(pass.T._get());
+
+		Ntex->val.visuals.push_back(Item);
+	}
+}
+
 void R_dsgraph_structure::r_dsgraph_insert_dynamic(dxRender_Visual* pVisual, Fvector& Center)
 {
 	CRender& RI = RImplementation;
+
+#if RENDER == R_R4
+	if (GetSubspaceCaptureOptions())
+	{
+		SubspaceCapture::CaptureDynamic(pVisual, *RI.val_pTransform, Center, RI.val_bInvisible);
+		return;
+	}
+#endif
 
 	if (pVisual->vis.marker == RI.marker)	
 	{
@@ -222,21 +290,14 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(dxRender_Visual* pVisual, Fve
 
 	float distSQ;
 	float SSA = CalcSSA(distSQ, Center, pVisual);
-	const auto* Options = GetSubspaceCaptureOptions();
-	IRenderable* Object = Options ? nullptr : RI.val_pObject;
-	if (SSA <= (Options ? Options->Discard : r_ssaDISCARD)) return;
+	IRenderable* Object = RI.val_pObject;
+	if (SSA <= r_ssaDISCARD) return;
 
 	// Distortive geometry should be marked and R2 special-cases it
 	// a) Allow to optimize RT order
 	// b) Should be rendered to special distort buffer in another pass
 
 	if (!pVisual->shader._get()) return;
-#if RENDER == R_R4
-	if (Options)
-	{
-		SubspaceCapture::TrackVisual(pVisual);
-	}
-#endif
 
 	bool bHUD = !!RI.val_bHUD;
 
@@ -344,62 +405,7 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(dxRender_Visual* pVisual, Fve
 #endif
 	}
 
-	for (u32 iPass = 0; iPass < sh->passes.size(); ++iPass)
-	{
-		// the most common node
-		if (sh->passes[iPass] == nullptr)
-		{
-			continue;
-		}
-
-		SPass& pass = *sh->passes[iPass];
-		u32 iPriority = pass.iPriority != u8(-1) ? pass.iPriority : sh->flags.iPriority;
-
-		if (!pmask[iPriority / 2])
-		{
-			continue;
-		}
-
-		mapMatrix_T& map = mapMatrixPasses[iPriority / 2][iPass];
-		
-#ifdef USE_RESOURCE_DEBUGGER
-	#ifdef USE_DX11
-		mapMatrixVS::TNode*			Nvs		= map.insert		(pass.vs);
-		mapMatrixGS::TNode*			Ngs		= Nvs->val.insert	(pass.gs);
-		mapMatrixPS::TNode*			Nps		= Ngs->val.insert	(pass.ps);
-	#else //USE_DX11
-		mapMatrixVS::TNode*			Nvs		= map.insert		(pass.vs);
-		mapMatrixPS::TNode*			Nps		= Nvs->val.insert	(pass.ps);
-	#endif
-#else
-	#ifdef USE_DX11
-		mapMatrixVS::TNode*			Nvs		= map.insert		(&*pass.vs);
-		mapMatrixGS::TNode*			Ngs		= Nvs->val.insert	(pass.gs->gs);
-		mapMatrixPS::TNode*			Nps		= Ngs->val.insert	(pass.ps->ps);
-	#else //USE_DX11
-		mapMatrixVS::TNode*			Nvs		= map.insert		(pass.vs->vs);
-		mapMatrixPS::TNode*			Nps		= Nvs->val.insert	(pass.ps->ps);
-	#endif
-#endif
-
-#ifdef USE_DX11
-#	ifdef USE_RESOURCE_DEBUGGER
-		Nps->val.hs = pass.hs;
-		Nps->val.ds = pass.ds;
-		mapMatrixCS::TNode*			Ncs		= Nps->val.mapCS.insert	(pass.constants._get());
-#	else
-		Nps->val.hs = pass.hs->sh;
-		Nps->val.ds = pass.ds->sh;
-		mapMatrixCS::TNode*			Ncs		= Nps->val.mapCS.insert	(pass.constants._get());
-#	endif
-#else
-		mapMatrixCS::TNode*			Ncs		= Nps->val.insert	(pass.constants._get());
-#endif
-		mapMatrixStates::TNode*		Nstate	= Ncs->val.insert	(pass.state->state);
-		mapMatrixTextures::TNode*	Ntex	= Nstate->val.insert(pass.T._get());
-
-		Ntex->val.visuals.push_back({ SSA, Object, pVisual, *RI.val_pTransform });
-	}
+	InsertMatrixPasses(mapMatrixPasses, *sh, pmask, { SSA, Object, pVisual, *RI.val_pTransform });
 }
 
 static void InsertStatic(dxRender_Visual* pVisual, StaticGraphCapture* Capture)
