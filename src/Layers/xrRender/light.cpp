@@ -4,6 +4,13 @@
 static const float	SQRT2		=	1.4142135623730950488016887242097f;
 static const float	RSQRTDIV2	=	0.70710678118654752440084436210485f;
 
+#if RENDER == R_R4
+bool light::IsBeamEnabled() const
+{
+	return Beam.Enabled && flags.type == SPOT && ps_r2_ls_flags_ext.test(R4FLAG_FLASHLIGHT_BEAM);
+}
+#endif
+
 light::light()
 {
 	ISpatialOwner::spatial_create(g_SpatialSpace, this, ESPATIAL_TYPE::LIGHTSOURCE);

@@ -30,6 +30,12 @@
 	<string id="ui_mm_r2_details_shadows">
 		<text>Тень от травы</text>
 	</string>
+	<string id="ui_mm_flashlight_beam">
+		<text>Процедурный луч фонаря</text>
+	</string>
+	<string id="ui_mm_flashlight_beam_brightness">
+		<text>Яркость луча фонаря</text>
+	</string>
 	<string id="ui_mm_r4_hud_shadows">
 		<text>Тени на руках</text>
 	</string>

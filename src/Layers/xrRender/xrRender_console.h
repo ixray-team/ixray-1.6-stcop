@@ -123,6 +123,7 @@ extern ECORE_API float			ps_r3_dyn_wet_surf_near;	// 10.0f
 extern ECORE_API float			ps_r3_dyn_wet_surf_far;		// 30.0f
 extern ECORE_API int			ps_r3_dyn_wet_surf_sm_res;	// 256
 
+extern ECORE_API float g_FlashlightBeamBrightness;
 extern ECORE_API float			ps_r4_cas_sharpening;
 
 // Test float exported to shaders for development
@@ -231,6 +232,7 @@ enum
 	RFLAG_DD_TEX_LOAD = (1<<19),
 	R4FLAG_TSHDOWS = (1<<20),
 	RFLAG_SUN_HOM = (1<<21),
+	R4FLAG_FLASHLIGHT_BEAM = (1<<22),
 };
 
 #if RENDER == R_R4

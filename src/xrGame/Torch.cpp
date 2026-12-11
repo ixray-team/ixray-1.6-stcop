@@ -81,6 +81,8 @@ inline bool CTorch::can_use_dynamic_lights()
 void CTorch::Load(const char* section)
 {
 	inherited::Load(section);
+	FlashlightBeam::ConfigureLight(*light_render._get(), section);
+	Beam.LoadSway(section);
 	light_trace_bone = pSettings->r_string(section, "light_trace_bone");
 
 	if (pSettings->line_exist(section, "sound_activate"))
@@ -128,6 +130,10 @@ void CTorch::Switch()
 
 void CTorch::Switch(bool light_on)
 {
+	if (light_on && !m_switched_on)
+	{
+		Beam.Reset();
+	}
 	m_switched_on = light_on;
 
 	if (can_use_dynamic_lights())
@@ -294,7 +300,16 @@ void CTorch::UpdateCL()
 			}
 
 			Fvector	dir = zero_vel, right = zero_vel, up = zero_vel;
-			dir.setHP(m_prev_hp.x + m_delta_h, m_prev_hp.y);
+			Fvector2 Angles = m_prev_hp;
+			if (actor->HUDview() && light_render->IsBeamEnabled() && Beam.IsSwayEnabled())
+			{
+				Angles = Beam.UpdateDirection(actor, Device.fTimeDelta);
+			}
+			else
+			{
+				Beam.Reset();
+			}
+			dir.setHP(Angles.x + m_delta_h, Angles.y);
 			Fvector::generate_orthonormal_basis_normalized(dir, up, right);
 
 			Fvector offset = M.c;
