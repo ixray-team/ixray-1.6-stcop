@@ -34,6 +34,7 @@ private:
 	static constexpr float SpotShadowBorder = 2.0f;
 	static RHIViewport GetSpotShadowSamplingViewport(const light& Light);
 	static Fmatrix GetSpotShadowTexelAdjust(const light& Light);
+	static Fvector4 GetSpotShadowUvBounds(const Fmatrix& TexelAdjust);
 public:
 	bool BeginSpotLightPages(CRender& Renderer);
 	u32 FirstNormalLightMarker(bool DrawSun) const;
