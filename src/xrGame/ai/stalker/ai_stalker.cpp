@@ -920,6 +920,10 @@ CPHDestroyable*		CAI_Stalker::		ph_destroyable	()
 void CAI_Stalker::shedule_Update(u32 DT)
 {
 	PROF_EVENT("CAI_Stalker::shedule_Update")
+#ifdef IXRAY_PROFILER_TRACY
+	const shared_str StalkerName = cName();
+	ZoneText(*StalkerName, StalkerName.size());
+#endif
 		VERIFY2(getEnabled() || PPhysicsShell(), *cName());
 
 #if USE_OLD_OBJECT_PLANNER

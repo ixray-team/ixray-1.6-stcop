@@ -90,6 +90,9 @@ dxRender_Visual*	CModelPool::Instance_Duplicate	(dxRender_Visual* V)
 dxRender_Visual*	CModelPool::Instance_Load		(const char* InputName, bool allow_register)
 {
 	PROF_EVENT(__FUNCTION__);
+#ifdef IXRAY_PROFILER_TRACY
+	ZoneText(InputName, xr_strlen(InputName));
+#endif
 	dxRender_Visual	*V;
 	string_path		fn;
 	string_path		name;
@@ -129,13 +132,26 @@ dxRender_Visual*	CModelPool::Instance_Load		(const char* InputName, bool allow_r
 	}
 	
 	// Actual loading
-	IReader* data = FS.r_open(fn);
-	ogf_header H;
-	data->r_chunk_safe(OGF_HEADER,&H,sizeof(H));
-	V = Instance_Create(H.type);
-	V->Load(N,data,0);
-	FS.r_close(data);
-	g_pGamePersistent->RegisterModel(V);
+	IReader* data;
+	{
+		PROF_EVENT("ModelPool: Open OGF");
+		data = FS.r_open(fn);
+	}
+	{
+		PROF_EVENT("ModelPool: Load visual");
+		ogf_header H;
+		data->r_chunk_safe(OGF_HEADER,&H,sizeof(H));
+		V = Instance_Create(H.type);
+		V->Load(N,data,0);
+	}
+	{
+		PROF_EVENT("ModelPool: Close OGF");
+		FS.r_close(data);
+	}
+	{
+		PROF_EVENT("ModelPool: Register materials");
+		g_pGamePersistent->RegisterModel(V);
+	}
 
 	// Registration
 	if (allow_register)
@@ -149,12 +165,18 @@ dxRender_Visual*	CModelPool::Instance_Load		(const char* InputName, bool allow_r
 dxRender_Visual* CModelPool::Instance_Load(const char* name, IReader* data, bool allow_register)
 {
 	PROF_EVENT(__FUNCTION__);
+#ifdef IXRAY_PROFILER_TRACY
+	ZoneText(name, xr_strlen(name));
+#endif
 	dxRender_Visual	*V;
-	
-	ogf_header			H;
-	data->r_chunk_safe	(OGF_HEADER,&H,sizeof(H));
-	V = Instance_Create (H.type);
-	V->Load				(name,data,0);
+
+	{
+		PROF_EVENT("ModelPool: Load visual");
+		ogf_header			H;
+		data->r_chunk_safe	(OGF_HEADER,&H,sizeof(H));
+		V = Instance_Create (H.type);
+		V->Load				(name,data,0);
+	}
 
 	// Registration
 	if (allow_register) Instance_Register(name,V);

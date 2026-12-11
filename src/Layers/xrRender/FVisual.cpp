@@ -123,6 +123,7 @@ void Fvisual::Load		(const char* N, IReader *data, u32 dwFlags)
 			u32 vStride = (u32)RHIUtils::Shader::ComputeVertexStride(dcl);
 
 			VERIFY(nullptr == p_rm_Vertices);
+			PROF_EVENT("Visual: Create vertex buffer");
 			R_ASSERT(RHIUtils::CreateVertexBuffer(&p_rm_Vertices, data->pointer(), vCount * vStride));
 		}
 	}
@@ -154,6 +155,7 @@ void Fvisual::Load		(const char* N, IReader *data, u32 dwFlags)
 			dwPrimitives		= iCount/3;
 
 			VERIFY(nullptr == p_rm_Indices);
+			PROF_EVENT("Visual: Create index buffer");
 			R_ASSERT(RHIUtils::CreateIndexBuffer(&p_rm_Indices, data->pointer(), iCount * 2, false, false));
 		}
 	}
