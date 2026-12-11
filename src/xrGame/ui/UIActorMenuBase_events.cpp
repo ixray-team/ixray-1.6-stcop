@@ -184,6 +184,7 @@ void CUIActorMenuBase::SendEvent_Item_Drop(PIItem pItem, u16 recipient)
 
 void CUIActorMenuBase::OnInventoryAction(PIItem pItem, u16 action_type)
 {
+	RequestSortRefresh();
 	if (m_bIgnoreInventoryAction)
 	{
 		return;
@@ -358,6 +359,7 @@ void CUIActorMenuBase::UnloadWeaponItem(CWeaponMagazined* pWpn)
 
 void CUIActorMenuBase::AppendMissingActorBagItems()
 {
+	RequestSortRefresh();
 	CUIDragDropListEx* bagList = GetActorList();
 	if (!bagList || !GetInventoryOwner())
 	{
@@ -867,6 +869,7 @@ void CUIActorMenuBase::DonateCurrentItem(CUICellItem* cell_item)
 
 bool CUIActorMenuBase::ToSlot(CUICellItem* itm, bool force_place, u16 slot_id)
 {
+	RequestSortRefresh();
 	CUIDragDropListEx*	old_owner			= itm->OwnerList();
 	PIItem	iitem							= (PIItem)itm->m_pData;
 
@@ -1003,6 +1006,7 @@ bool CUIActorMenuBase::ToSlot(CUICellItem* itm, bool force_place, u16 slot_id)
 
 bool CUIActorMenuBase::ToBag(CUICellItem* itm, bool b_use_cursor_pos)
 {
+	RequestSortRefresh();
 	// FFx0001
 	if (!IsAllowTakeFromInvBox(itm)) 
 	{
@@ -1096,6 +1100,7 @@ bool CUIActorMenuBase::IsAllowTakeFromInvBox(CUICellItem* itm)
 
 bool CUIActorMenuBase::ToBelt(CUICellItem* itm, bool b_use_cursor_pos)
 {
+	RequestSortRefresh();
 	if (b_use_cursor_pos && GetBeltList() == nullptr)
 	{
 		return false;
@@ -1187,85 +1192,70 @@ void CUIActorMenuBase::MoveArtefactsToBag()
 
 void CUIActorMenuBase::ToBagAll(u32 item_amount)
 {
-	CUICellItem* itm = CurrentItem();
-	u32 const childCount = CurrentItem()->ChildsCount();
-	u32 const totalCount = 1 + childCount;
-	u32 const toMove = (item_amount > totalCount) ? totalCount : item_amount;
-	// Move children first: min(toMove, childCount)
-	u32 const childrenToMove = (toMove < childCount) ? toMove : childCount;
-	for (int i = 0; i < childrenToMove; ++i)
+	CUICellItem* root = CurrentItem();
+	for (PIItem item : UIItemStack::CollectItems(root, item_amount))
 	{
-		CUICellItem* childItem = itm->Child(0);
-		if (!ToBag(childItem, false))
+		CUICellItem* cell = UIItemStack::FindCell(root, item);
+		if (cell == nullptr || !ToBag(cell, false))
+		{
 			return;
+		}
 	}
-
-	// Move parent only when moving entire stack (toMove > childCount)
-	if (toMove > childCount)
-		ToBag(itm, false);
 }
 
 void CUIActorMenuBase::DropAllCurrentItem(u32 item_amount)
 {
-	if ( CurrentIItem() && !CurrentIItem()->IsQuestItem() )
+	PIItem root_item = CurrentIItem();
+	if (root_item && !root_item->IsQuestItem())
 	{
-		u32 childCount = CurrentItem()->ChildsCount();
-		u32 toPop = (item_amount < childCount) ? item_amount : childCount;
-		for ( u32 i = 0; i < toPop; ++i )
+		for (PIItem item : UIItemStack::CollectItems(CurrentItem(), item_amount))
 		{
-			CUICellItem*	itm  = CurrentItem()->PopChild(nullptr);
-			PIItem			iitm = (PIItem)itm->m_pData;
-			SendEvent_Item_Drop( iitm, GetInventoryOwner()->object_id());
+			SendEvent_Item_Drop(item, GetInventoryOwner()->object_id());
 		}
-
-		if ( item_amount > childCount )
-			SendEvent_Item_Drop( CurrentIItem(), GetInventoryOwner()->object_id());
 	}
-	SetCurrentItem								(nullptr);
+	SetCurrentItem(nullptr);
 }
 
 void CUIActorMenuBase::TakeAllCurrentItem(u32 item_amount)
 {
-	CUIDragDropListEx* deadBodyList = GetListByType(iDeadBodyBag);
-	u32 const childCount = CurrentItem()->ChildsCount();
-	u32 const totalCount = 1 + childCount;
-	u32 const toTake = (item_amount > totalCount) ? totalCount : item_amount;
-	u32 const childrenToTake = (toTake < childCount) ? toTake : childCount;
-
-	for (u32 i = 0; i < childrenToTake; ++i)
+	CUICellItem* root = CurrentItem();
+	if (root == nullptr)
 	{
-		CUICellItem* child_itm = CurrentItem()->Child(0);
-		PIItem child_iitm = (PIItem)child_itm->m_pData;
-		if (!GetInventoryOwner()->inventory().CanTakeItem(child_iitm))
+		return;
+	}
+
+	CUIDragDropListEx* deadBodyList = GetListByType(iDeadBodyBag);
+	for (PIItem item : UIItemStack::CollectItems(root, item_amount))
+	{
+		if (!GetInventoryOwner()->inventory().CanTakeItem(item))
 		{
 			break;
 		}
 
-		child_itm = CurrentItem()->PopChild(nullptr);
-		child_iitm = (PIItem)child_itm->m_pData;
-		move_item_from_to(child_iitm->parent_id(), GetInventoryOwner()->object_id(), child_iitm->object_id());
-		GetActorList()->SetItem(child_itm);
-		if (GetPartner() || GetInvBox())
+		CUICellItem* taken_cell = nullptr;
+		if (root->m_pData == item)
 		{
-			ColorizeItem(child_itm, m_currMenuMode == mmTrade ? !CanMoveToPartner(child_iitm) : false);
+			move_item_from_to(item->parent_id(), GetInventoryOwner()->object_id(), item->object_id());
+			taken_cell = deadBodyList->RemoveItem(root, true);
 		}
-	}
-
-	if (toTake > childCount)
-	{
-		CUICellItem* parent_itm = CurrentItem();
-		PIItem parent_iitm = CurrentIItem();
-		if (GetInventoryOwner()->inventory().CanTakeItem(parent_iitm))
+		else
 		{
-			move_item_from_to(parent_iitm->parent_id(), GetInventoryOwner()->object_id(), parent_iitm->object_id());
-			parent_itm = deadBodyList->RemoveItem(parent_itm, true);
-			if (parent_itm)
+			CUICellItem* child_cell = UIItemStack::FindCell(root, item);
+			if (child_cell == nullptr)
 			{
-				GetActorList()->SetItem(parent_itm);
-				if (GetPartner() || GetInvBox())
-				{
-					ColorizeItem(parent_itm, m_currMenuMode == mmTrade ? !CanMoveToPartner(parent_iitm) : false);
-				}
+				break;
+			}
+
+			taken_cell = root->PopChild(child_cell);
+			move_item_from_to(item->parent_id(), GetInventoryOwner()->object_id(), item->object_id());
+		}
+
+		if (taken_cell)
+		{
+			GetActorList()->SetItem(taken_cell);
+			if (GetPartner() || GetInvBox())
+			{
+				ColorizeItem(taken_cell, m_currMenuMode == mmTrade ? !CanMoveToPartner(item) : false);
 			}
 		}
 	}
@@ -1275,21 +1265,18 @@ void CUIActorMenuBase::TakeAllCurrentItem(u32 item_amount)
 
 void CUIActorMenuBase::MoveAllCurrentItem(u32 item_amount)
 {
-	auto ownerID = GetPartner() ? GetPartner()->object_id() : GetInvBox()->ID();
-	u32 const childCount = CurrentItem()->ChildsCount();
-	u32 const totalCount = 1 + childCount;
-	u32 const toMove = (item_amount > totalCount) ? totalCount : item_amount;
-	// Move children first: min(toMove, childCount)
-	u32 const childrenToMove = (toMove < childCount) ? toMove : childCount;
-	for (u32 i = 0; i < childrenToMove; ++i)
+	PIItem root_item = CurrentIItem();
+	if (root_item == nullptr)
 	{
-		CUICellItem* child_itm = CurrentItem()->Child(i);
-		PIItem child_iitm = (PIItem)child_itm->m_pData;
-		move_item_from_to(CurrentIItem()->parent_id(), ownerID, child_iitm->object_id());
+		return;
 	}
-	// Move parent only when moving entire stack (toMove > childCount)
-	if (toMove > childCount)
-		move_item_from_to(CurrentIItem()->parent_id(), ownerID, CurrentIItem()->object_id());
+
+	auto ownerID = GetPartner() ? GetPartner()->object_id() : GetInvBox()->ID();
+	u16 const parentID = root_item->parent_id();
+	for (PIItem item : UIItemStack::CollectItems(CurrentItem(), item_amount))
+	{
+		move_item_from_to(parentID, ownerID, item->object_id());
+	}
 }
 
 // FFx0001
@@ -1316,6 +1303,7 @@ bool CUIActorMenuBase::IsAllowPlaceToInvBox(CUICellItem* itm)
 
 bool CUIActorMenuBase::ToActorTrade(CUICellItem* itm, bool b_use_cursor_pos)
 {
+	RequestSortRefresh();
 	PIItem	iitem						= (PIItem)itm->m_pData;
 	if ( !CanMoveToPartner( iitem ) )
 	{
@@ -1367,26 +1355,21 @@ bool CUIActorMenuBase::ToActorTrade(CUICellItem* itm, bool b_use_cursor_pos)
 
 void CUIActorMenuBase::ToActorTradeAll(u32 item_amount)
 {
-	CUICellItem* itm = CurrentItem();
-	u32 const childCount = CurrentItem()->ChildsCount();
-	u32 const totalCount = 1 + childCount;
-	u32 const toMove = (item_amount > totalCount) ? totalCount : item_amount;
-	// Move children first: min(toMove, childCount)
-	u32 const childrenToMove = (toMove < childCount) ? toMove : childCount;
-	for (int i = 0; i < childrenToMove; ++i)
+	CUICellItem* root = CurrentItem();
+	for (PIItem item : UIItemStack::CollectItems(root, item_amount))
 	{
-		if (!ToActorTrade(itm->Child(0), false))
-			return;
+		CUICellItem* cell = UIItemStack::FindCell(root, item);
+		if (cell == nullptr || !ToActorTrade(cell, false))
+		{
+			break;
+		}
 	}
-
-	// Move parent only when moving entire stack (toMove > childCount)
-	if (toMove > childCount)
-		ToActorTrade(itm, false);
 	UpdatePrices();
 }
 
 bool CUIActorMenuBase::ToPartnerTrade(CUICellItem* itm, bool b_use_cursor_pos)
 {
+	RequestSortRefresh();
 	//Перенос в список для покупки.
 	PIItem iitem						= (PIItem)itm->m_pData;
 	SInvItemPlace	pl;
@@ -1423,26 +1406,21 @@ bool CUIActorMenuBase::ToPartnerTrade(CUICellItem* itm, bool b_use_cursor_pos)
 
 void CUIActorMenuBase::ToPartnerTradeAll(u32 item_amount)
 {
-	CUICellItem* itm = CurrentItem();
-	u32 const childCount = CurrentItem()->ChildsCount();
-	u32 const totalCount = 1 + childCount;
-	u32 const toMove = (item_amount > totalCount) ? totalCount : item_amount;
-	// Move children first: min(toMove, childCount)
-	u32 const childrenToMove = (toMove < childCount) ? toMove : childCount;
-	for (int i = 0; i < childrenToMove; ++i)
+	CUICellItem* root = CurrentItem();
+	for (PIItem item : UIItemStack::CollectItems(root, item_amount))
 	{
-		if (!ToPartnerTrade(itm->Child(0), false))
-			return;
+		CUICellItem* cell = UIItemStack::FindCell(root, item);
+		if (cell == nullptr || !ToPartnerTrade(cell, false))
+		{
+			break;
+		}
 	}
-	// Move parent only when moving entire stack (toMove > childCount)
-	if (toMove > childCount)
-		ToPartnerTrade(itm, false);
-
 	UpdatePrices();
 }
 
 bool CUIActorMenuBase::ToPartnerTradeBag(CUICellItem* itm, bool b_use_cursor_pos)
 {
+	RequestSortRefresh();
 	// Перенос назад в список предметов NPC
 	CUIDragDropListEx* old_owner = itm->OwnerList();
 	CUIDragDropListEx* new_owner = nullptr;
@@ -1466,25 +1444,21 @@ bool CUIActorMenuBase::ToPartnerTradeBag(CUICellItem* itm, bool b_use_cursor_pos
 
 void CUIActorMenuBase::ToPartnerTradeBagAll(u32 item_amount)
 {
-	CUICellItem* itm = CurrentItem();
-	u32 const childCount = CurrentItem()->ChildsCount();
-	u32 const totalCount = 1 + childCount;
-	u32 const toMove = (item_amount > totalCount) ? totalCount : item_amount;
-	// Move children first: min(toMove, childCount)
-	u32 const childrenToMove = (toMove < childCount) ? toMove : childCount;
-	for (int i = 0; i < childrenToMove; ++i)
+	CUICellItem* root = CurrentItem();
+	for (PIItem item : UIItemStack::CollectItems(root, item_amount))
 	{
-		if (!ToPartnerTradeBag(itm->Child(0), false))
-			return;
+		CUICellItem* cell = UIItemStack::FindCell(root, item);
+		if (cell == nullptr || !ToPartnerTradeBag(cell, false))
+		{
+			break;
+		}
 	}
-	// Move parent only when moving entire stack (toMove > childCount)
-	if (toMove > childCount)
-		ToPartnerTradeBag(itm, false);
 	UpdatePrices();
 }
 
 bool CUIActorMenuBase::ToDeadBodyBag(CUICellItem* itm, bool b_use_cursor_pos)
 {
+	RequestSortRefresh();
 	PIItem quest_item = (PIItem)itm->m_pData;
 	if (quest_item->IsQuestItem())
 		return false;

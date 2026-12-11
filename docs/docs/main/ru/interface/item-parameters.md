@@ -127,6 +127,8 @@ item_custom_mark_size = 10, 10
 item_custom_mark_texture = ui_item_count_back
 item_custom_mark_clr = 100,250,100
 ```
+
+У патронов метку может задавать класс через `hud_ammo_class`, без отдельных ключей у каждого патрона. Ключи `item_custom_mark*` у предмета главнее значений класса. Подробнее: [Патроны, оружие, режим огня](hud-weapon-ammo-fire-mode.md#классы-патронов).
 ## Расширенная подсветка предметов
 
 ### Обзор

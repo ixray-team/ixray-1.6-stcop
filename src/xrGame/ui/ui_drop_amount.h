@@ -19,77 +19,81 @@ class CInventoryItem;
 class CUIGamepadLegend;
 class CUICellItem;
 
+namespace UIItemStack
+{
+	xr_vector<CInventoryItem*> CollectItems(CUICellItem* Root, u32 Amount);
+	CUICellItem* FindCell(CUICellItem* Root, const CInventoryItem* Item);
+}
+
 class CUIItemDropAmountWnd final :
-    public CUIDialogWnd,
-    public CUIWndCallback
+	public CUIDialogWnd,
+	public CUIWndCallback
 {
 public:
-    enum EDropMode
-    {
-        eModeDrop,
-        eModeMove,
-        eModeTake,
-        eModeToOffer,
-        eModeFromOffer,
-        eModeToCart,
-        eModeFromCart,
-    };
+	using AcceptCallback = std::function<void(u32)>;
 
-    CUIItemDropAmountWnd();
-    ~CUIItemDropAmountWnd();
+	CUIItemDropAmountWnd();
+	~CUIItemDropAmountWnd() override;
 
-    bool HasInitializedLayout() const { return _trackBar != nullptr; }
+	void InitDropAmount(CUIXml& UiXml);
+	bool HasInitializedLayout() const { return TrackBar != nullptr; }
+	bool Open(CUICellItem* CellItem, const char* TitleId, CUIWindow* OwnerWnd, AcceptCallback Callback);
+	CUIGamepadLegend* GetGamepadLegend() const { return GamepadLegend; }
 
-    void InitDropAmount(CUIXml& uiXml);
-    void ShowDropAmount(u32 max, EDropMode mode, CInventoryItem* pItem, CUICellItem* pCellItem);
-	void Show(CInventoryItem* pItem, CUICellItem* pCellItem, int maxAmount, std::function<void(int)> callback);
-
-    void SendMessage(CUIWindow* pWnd, s16 msg, void* pData = nullptr) override;
-    bool OnKeyboardAction(int dik, EUIMessages keyboardAction) override;
-    CUIWindow* ui_cast_window() override { return this; }
-    bool OnGamepadKeyAction(int id, EUIMessages gamepadAction) override;
-    bool OnGamepadKeyHold(int id) override;
-    void Update() override;
-    CUIGamepadLegend* _gamepadLegend = nullptr;
+	void SendMessage(CUIWindow* Wnd, s16 Msg, void* Data = nullptr) override;
+	bool OnKeyboardAction(int Dik, EUIMessages KeyboardAction) override;
+	bool OnGamepadKeyAction(int Id, EUIMessages GamepadAction) override;
+	bool OnGamepadKeyHold(int Id) override;
+	void Update() override;
+	CUIWindow* ui_cast_window() override { return this; }
 
 private:
-    CUIStatic* _background = nullptr;
-    CUITrackBar* _trackBar = nullptr;
-    CUIStatic* _staticValueMin = nullptr;
-    CUIStatic* _staticValueMax = nullptr;
+	CUIStatic* Background = nullptr;
+	CUIStatic* TitleText = nullptr;
+	CUIStatic* ItemNameText = nullptr;
+	CUIStatic* WeightText = nullptr;
+	CUIStatic* ValueMinText = nullptr;
+	CUIStatic* ValueMaxText = nullptr;
+	CUIEditBox* EditAmount = nullptr;
+	CUITrackBar* TrackBar = nullptr;
+	CUI3tButton* BtnDec = nullptr;
+	CUI3tButton* BtnInc = nullptr;
+	CUI3tButton* BtnHalf = nullptr;
+	CUI3tButton* BtnAll = nullptr;
+	CUI3tButton* BtnCancel = nullptr;
+	CUI3tButton* BtnAccept = nullptr;
+	CUIGamepadLegend* GamepadLegend = nullptr;
 
-    CUIStatic* _titleText = nullptr;
-    CUIStatic* _itemNameText = nullptr;
-    CUIStatic* _weightText = nullptr;
-    CUIEditBox* _editAmount = nullptr;
-    CUI3tButton* _btnDec = nullptr;
-    CUI3tButton* _btnInc = nullptr;
-    CUI3tButton* _btnHalf = nullptr;
-    CUI3tButton* _btnAll = nullptr;
-    CUI3tButton* _btnCancel = nullptr;
-    CUI3tButton* _btnAccept = nullptr;
+	CUIWindow* Owner = nullptr;
+	AcceptCallback OnAccept;
+	shared_str ItemName;
+	xr_vector<float> WeightPrefix;
+	xr_vector<u32> AmmoPrefix;
+	xr_string LastEditText;
+	u32 TotalCount = 1;
+	u32 Amount = 1;
+	bool ControllerMode = false;
+	bool ApplyingAmount = false;
+	float ThumbValue = 1.0f;
 
-    EDropMode _dropMode = eModeDrop;
-    bool _simpleDropMode = false;
-    int _currentAmount = 1;
-    int _maxAmount = 1;
-    CInventoryItem* _pItem = nullptr;
-	CUICellItem* _pCellItem = nullptr;
-	std::function<void(int)> _callback;
+	void BuildPreview(CUICellItem* CellItem);
+	void SetAmount(s64 Value, bool UpdateEdit, bool MoveThumb = true);
+	void SetThumbValue(float Value);
+	void SetAmountFromThumb(float Value);
+	void SetHalfAmount();
+	void UpdateThumbText();
+	void ApplyEditText();
+	void UpdateTexts();
+	void UpdateControllerMode(bool Force);
+	void Accept();
+	void Cancel();
 
-    void PerformDrop();
-    void RecalculateLayout(CInventoryItem* pItem);
-    void SyncValueToEdit();
-    void SyncEditToValue();
-    void UpdateWeightText();
-    void OnBtnYesClicked(CUIWindow* w, void* d);
-    void OnBtnNoClicked(CUIWindow* w, void* d);
-    void OnBtnAcceptClicked(CUIWindow* w, void* d);
-    void OnBtnCancelClicked(CUIWindow* w, void* d);
-    void OnBtnDecClicked(CUIWindow* w, void* d);
-    void OnBtnIncClicked(CUIWindow* w, void* d);
-    void OnBtnHalfClicked(CUIWindow* w, void* d);
-    void OnBtnAllClicked(CUIWindow* w, void* d);
-    void OnEditCommit(CUIWindow* w, void* d);
-    void OnTrackChanged(CUIWindow* w, void* d);
+	void OnBtnAcceptClicked(CUIWindow* Wnd, void* Data);
+	void OnBtnCancelClicked(CUIWindow* Wnd, void* Data);
+	void OnBtnDecClicked(CUIWindow* Wnd, void* Data);
+	void OnBtnIncClicked(CUIWindow* Wnd, void* Data);
+	void OnBtnHalfClicked(CUIWindow* Wnd, void* Data);
+	void OnBtnAllClicked(CUIWindow* Wnd, void* Data);
+	void OnEditCommit(CUIWindow* Wnd, void* Data);
+	void OnTrackChanged(CUIWindow* Wnd, void* Data);
 };

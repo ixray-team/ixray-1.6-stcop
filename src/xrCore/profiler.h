@@ -3,9 +3,10 @@
 #ifdef DEBUG_DRAW
 #	ifdef IXRAY_PROFILER
 #		include <optick.h>
+		XRCORE_API void RegisterProfilerTaskThread();
 #		define PROF_THREAD(Name) OPTICK_THREAD(Name);
-#		define PROF_START_THREAD(Name) OPTICK_START_THREAD(Name) OPTICK_EVENT(Name);
-#		define PROF_STOP_THREAD() OPTICK_STOP_THREAD();
+#		define PROF_START_THREAD(Name) RegisterProfilerTaskThread(); OPTICK_EVENT(Name);
+#		define PROF_STOP_THREAD()
 #		define PROF_START_CAPTURE() OPTICK_START_CAPTURE();
 #		define PROF_STOP_CAPTURE() OPTICK_STOP_CAPTURE();
 #		define PROF_SAVE_CAPTURE(Name) OPTICK_SAVE_CAPTURE(Name);

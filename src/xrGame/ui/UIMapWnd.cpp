@@ -543,16 +543,23 @@ void CUIMapWnd::DrawHint()
 	}
 
 	// Measure and place the hint in the same font context used to draw it.
+	const Frect Bounds = GetHintBounds();
 	const Fvector2 PreviousSize = m_map_location_hint->GetWndSize();
-	m_map_location_hint->UpdateLayout();
+	m_map_location_hint->UpdateLayout(Bounds);
 	const Fvector2 Size = m_map_location_hint->GetWndSize();
 	if (HintNeedsPlacement || !fsimilar(PreviousSize.x, Size.x) || !fsimilar(PreviousSize.y, Size.y))
 	{
-		if (!fit_in_rect(m_map_location_hint, GetHintBounds()))
+		if (!fit_in_rect(m_map_location_hint, Bounds))
 		{
 			HideCurHint();
 			return;
 		}
+
+		// A tall hint may fit inside the map without fitting in any quadrant around the cursor.
+		const Fvector2 Position = m_map_location_hint->GetWndPos();
+		m_map_location_hint->SetWndPos(Fvector2().set(
+			std::clamp(Position.x, Bounds.left, std::max(Bounds.left, Bounds.right - Size.x)),
+			std::clamp(Position.y, Bounds.top, std::max(Bounds.top, Bounds.bottom - Size.y))));
 		HintNeedsPlacement = false;
 	}
 	m_map_location_hint->Draw_();

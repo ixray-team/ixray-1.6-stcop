@@ -82,11 +82,71 @@ bool CUIStatic::InitTexture(const char* raster_texture_name, const char* svg_tex
 {
 	(void)raster_texture_name;
 	bool result = CUITextureMaster::InitTexture(svg_texture_name, &m_UIStaticItem, GetWidth(), GetHeight(), _svgBinding.GetTint());
+	if (result)
+	{
+		BindSvgRaster(svg_texture_name, _svgBinding.GetTint());
+	}
 
 	Fvector2 p = GetWndPos();
 	m_UIStaticItem.SetPos(p.x, p.y);
 
 	return result;
+}
+
+void CUIStatic::BindSvgRaster(const char* FileName, SVGTintRGBA Tint)
+{
+	if (FileName == nullptr || FileName[0] == 0)
+	{
+		SvgRasterFile = nullptr;
+		return;
+	}
+	SvgRasterFile = FileName;
+	SvgRasterTint = Tint;
+	SvgRasterRect = GetTextureRect();
+	float Width = 0.0f;
+	float Height = 0.0f;
+	GetSvgRasterWidgetSize(Width, Height);
+	UI().ClientToScreenScaled(SvgRasterSize, Width, Height);
+}
+
+void CUIStatic::GetSvgRasterWidgetSize(float& Width, float& Height)
+{
+	Width = GetWidth();
+	Height = GetHeight();
+	if (Heading() && m_UIStaticItem.GetFixedLTWhileHeading())
+	{
+		std::swap(Width, Height);
+	}
+}
+
+void CUIStatic::UpdateSvgRaster()
+{
+	if (SvgRasterFile.size() == 0 || !m_bStretchTexture)
+	{
+		return;
+	}
+	Frect CurrentRect = GetTextureRect();
+	if (!CurrentRect.cmp(SvgRasterRect))
+	{
+		SvgRasterFile = nullptr;
+		return;
+	}
+	float Width = 0.0f;
+	float Height = 0.0f;
+	GetSvgRasterWidgetSize(Width, Height);
+	if (Width < 1.0f || Height < 1.0f)
+	{
+		return;
+	}
+	Fvector2 Target;
+	UI().ClientToScreenScaled(Target, Width, Height);
+	if (std::abs(Target.x - SvgRasterSize.x) < 0.5f && std::abs(Target.y - SvgRasterSize.y) < 0.5f)
+	{
+		return;
+	}
+	CUIVectorBinding::ApplyVectorPathToStatic(*this, SvgRasterFile.c_str(), Width, Height, SvgRasterTint);
+	SvgRasterRect = GetTextureRect();
+	SvgRasterSize = Target;
 }
 
 void CUIStatic::InitSVG(CUIXml& xml_doc, const char* path, int index)
@@ -110,6 +170,7 @@ const char* CUIStatic::getSVGFilename(CUIXml& xml_doc, const char* path, int ind
 
 void CUIStatic::CreateShader(const char* tex, const char* sh)
 {
+    SvgRasterFile = nullptr;
     m_UIStaticItem.CreateShader(tex, sh);
 }
 
@@ -120,6 +181,7 @@ bool CUIStatic::InitTextureEx(const char* texture, const char* shader, bool fata
 		return false;
 	}
 
+	SvgRasterFile = nullptr;
 	const char* res_shname = UIRender->UpdateShaderName(texture, shader);
     bool result = CUITextureMaster::InitTexture(texture, &m_UIStaticItem, res_shname, fatal);
 
@@ -217,6 +279,8 @@ void CUIStatic::DrawTexture()
 {
 	if (!m_bTextureEnable || !GetShader() || !GetShader()->inited())
 		return;
+
+	UpdateSvgRaster();
 
 	const u32 textureColor = GetTextureColor();
 	if (m_textureShadow.enabled)
@@ -322,6 +386,7 @@ void CUIStatic::ResetXformAnimation()
 
 void  CUIStatic::SetShader(const ui_shader& sh)
 {
+	SvgRasterFile = nullptr;
 	m_UIStaticItem.SetShader(sh);
 }
 

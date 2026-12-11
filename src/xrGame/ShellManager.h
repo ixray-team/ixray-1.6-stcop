@@ -4,42 +4,26 @@
 
 struct SShellManager
 {
-	static constexpr int MAX_SHELLS = 128;
+	static constexpr size_t MAX_SHELLS = 128;
 
-	int head, tail, count;
-	xr_vector<CShell*> managed_shells;
-
-	SShellManager(): head(0), tail(0), count(0)
-	{
-		managed_shells.resize(MAX_SHELLS);
-	}
+	xr_deque<CShell*> managed_shells;
 
 	void Push(CShell* shell)
 	{
-		if (count == MAX_SHELLS)
+		Remove(shell);
+
+		while (managed_shells.size() >= MAX_SHELLS)
 		{
-			managed_shells[head]->DestroyObject();
-			managed_shells[head] = nullptr;
-			head = (head + 1) % MAX_SHELLS;
-			--count;
+			CShell* oldest = managed_shells.front();
+			managed_shells.pop_front();
+			oldest->DestroyObject();
 		}
 
-		managed_shells[tail] = shell;
-		tail = (tail + 1) % MAX_SHELLS;
-		++count;
+		managed_shells.push_back(shell);
 	}
-	
-	void net_Relcase(const CObject* to_remove)
+
+	void Remove(const CShell* shell)
 	{
-		for (auto& managed_shell : managed_shells)
-		{
-			if (managed_shell == to_remove)
-			{
-				managed_shell = nullptr;
-				clamp(--head, 0, MAX_SHELLS);
-				clamp(--tail, 0, MAX_SHELLS);
-				clamp(--count, 0, MAX_SHELLS);
-			}
-		}
+		std::erase(managed_shells, shell);
 	}
 };

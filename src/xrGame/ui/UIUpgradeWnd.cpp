@@ -102,13 +102,6 @@ void CUIUpgradeWnd::Init()
 		m_upgrade_info->init_from_xml		("actor_menu_item.xml");
 	}
 
-	CUIXml uiDropAmountXml;
-	if (uiDropAmountXml.Load(CONFIG_PATH, UI_PATH, "custom_drop_amount.xml"))
-	{
-		m_pItemDropAmountWnd = new CUIItemDropAmountWnd();
-		m_pItemDropAmountWnd->SetAutoDelete(true);
-		m_pItemDropAmountWnd->InitDropAmount(uiDropAmountXml);
-	}
 	m_gamepad_legend = UIHelper::CreateGamepadLegend(uiXml, "gamepad_legend", this, false);
 
 	clear_highlight_lists();

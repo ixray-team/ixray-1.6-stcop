@@ -127,6 +127,8 @@ item_custom_mark_size = 10, 10
 item_custom_mark_texture = ui_item_count_back
 item_custom_mark_clr = 100,250,100
 ```
+
+For ammo, the mark can come from the ammo class via `hud_ammo_class` instead of per-ammo keys. The item's own `item_custom_mark*` keys win over class values. See [Ammo, weapon, fire mode](hud-weapon-ammo-fire-mode.md#ammo-classes).
 ## Extended Item Highlighting
 
 ### Overview

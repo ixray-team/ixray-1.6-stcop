@@ -12,7 +12,7 @@
 #include "ai_object_location.h"
 #include "level_graph.h"
 
-#ifdef DEBUG
+#ifndef MASTER_GOLD
 #	include "Creature.h"
 #endif
 
@@ -30,6 +30,7 @@ void CDetailPathManager::reinit			()
 {
 	m_actuality				= false;
 	m_failed				= false;
+	LastFailureLogTime.reset();
 	m_start_position		= Fvector().set(0,0,0);
 	m_dest_position			= Fvector().set(0,0,0);
 	m_current_travel_point	= u32(-1);
@@ -94,47 +95,63 @@ bool CDetailPathManager::try_get_direction(Fvector& direction) const
 	return					true;
 }
 
-void CDetailPathManager::build_path(const xr_vector<u32> &level_path, u32 intermediate_index)
+void CDetailPathManager::build_path(const xr_vector<u32>& LevelPath, u32 IntermediateIndex)
 {
-	if (valid(m_start_position) && valid(m_dest_position)) {
-		switch (m_path_type) {
-			case eDetailPathTypeSmooth : {
-				build_smooth_path(level_path,intermediate_index);
-				break;
-			}
-			case eDetailPathTypeSmoothDodge : {
-				build_smooth_path(level_path,intermediate_index);
-				break;
-			}
-			case eDetailPathTypeSmoothCriteria : {
-				build_smooth_path(level_path,intermediate_index);
-				break;
-			}
-			default : NODEFAULT;
-		}
-		if (failed()) {
-#ifndef MASTER_GOLD
-			Msg						("! DetailPathManager has failed : from [%f,%f,%f] to [%f,%f,%f]", VPUSH(ai().level_graph().vertex_position(level_path.front())), VPUSH(ai().level_graph().vertex_position(level_path.back())));
-#endif // #ifndef MASTER_GOLD
-#ifdef DEBUG
-			Msg						("! DetailPathManager has failed for object %s : from [%f,%f,%f] to [%f,%f,%f]", m_restricted_object ? *m_restricted_object->object().cName() : "unknown", VPUSH(ai().level_graph().vertex_position(level_path.front())), VPUSH(ai().level_graph().vertex_position(level_path.back())));
-			Msg						("List of available velocities :");
-			xr_vector<STravelParamsIndex>::const_iterator	I = m_start_params.begin();
-			xr_vector<STravelParamsIndex>::const_iterator	E = m_start_params.end();
-			for ( ; I != E; ++I)
-				Msg					("[%d] : [%f][%f]",(*I).index,(*I).linear_velocity,(*I).angular_velocity);
+	m_actuality = false;
+	m_failed = true;
+	m_distance_to_target_actual = false;
+	m_path.clear();
+	m_start_params.clear();
 
-//			for (;;)
-//				build_smooth_path(level_path,intermediate_index);
-#endif
-		}
+	if (LevelPath.empty() || IntermediateIndex >= LevelPath.size())
+	{
+		return;
+	}
 
-		if (valid()) {
-			m_actuality				= true;
-			m_current_travel_point	= 0;
-			m_time_path_built		= Device.dwTimeGlobal;
+	const char* FailureReason = "invalid start or destination position";
+	if (valid(m_start_position) && valid(m_dest_position))
+	{
+		switch (m_path_type)
+		{
+			case eDetailPathTypeSmooth:
+			case eDetailPathTypeSmoothDodge:
+			case eDetailPathTypeSmoothCriteria:
+			{
+				FailureReason = build_smooth_path(LevelPath, IntermediateIndex);
+				break;
+			}
+			default: NODEFAULT;
 		}
 	}
+
+	if (!FailureReason)
+	{
+		m_failed = false;
+		m_actuality = true;
+		m_current_travel_point = 0;
+		m_time_path_built = Device.dwTimeGlobal;
+		return;
+	}
+
+	m_path.clear();
+
+#ifndef MASTER_GOLD
+	constexpr u32 FailureLogInterval = 1000;
+	const u32 Now = Device.dwTimeGlobal;
+	if (!LastFailureLogTime || Now - *LastFailureLogTime >= FailureLogInterval)
+	{
+		LastFailureLogTime = Now;
+		Msg("! DetailPathManager has failed for object %s: %s, level vertices [%u -> %u], velocity mask [%u], desirable mask [%u], from [%f,%f,%f] to [%f,%f,%f]",
+			m_restricted_object ? *m_restricted_object->object().cName() : "unknown", FailureReason,
+			LevelPath.front(), LevelPath.back(), m_velocity_mask, m_desirable_mask, VPUSH(m_start_position), VPUSH(m_dest_position));
+#ifdef DEBUG
+		for (const auto& Params : m_start_params)
+		{
+			Msg("! Detail path velocity [%u]: linear [%f], angular [%f]", Params.index, Params.linear_velocity, Params.angular_velocity);
+		}
+#endif
+	}
+#endif
 }
 
 void CDetailPathManager::update_distance_to_target	()
@@ -191,3 +208,4 @@ u32 CDetailPathManager::location_on_path		(const CGameObject *object, float dist
 	result						= path().back().position;
 	return						(path().back().vertex_id);
 }
+

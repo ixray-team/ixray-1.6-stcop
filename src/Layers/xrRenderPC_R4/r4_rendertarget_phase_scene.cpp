@@ -6,7 +6,7 @@ void CRenderTarget::phase_scene_forward()
 	{
 		if (RImplementation.o.dx11_allow_wboit_transparency)
 		{
-			u_setrt(rt_Forward, rt_Revealage, RDepth);
+			u_setrt(rt_Forward, nullptr, rt_Revealage, RDepth);
 		}
 		else
 		{

@@ -41,6 +41,7 @@ public:
 	
 	void				Stop					();
 	void				StopTalk				();
+	void ReleaseParticipant(const CInventoryOwner& Participant);
 
 	void				UpdateQuestions			();
 	void				NeedUpdateQuestions		();

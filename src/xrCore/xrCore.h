@@ -1,6 +1,5 @@
 #pragma once
 #include <SDL3/SDL.h>
-#include "profiler.h"
 #include "Platform/Platform.h"
 
 // Our headers
@@ -9,6 +8,8 @@
 #else
 #	define XRCORE_API __declspec(dllimport)
 #endif
+
+#include "profiler.h"
 
 #define IC inline
 

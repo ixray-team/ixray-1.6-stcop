@@ -20,6 +20,7 @@
 #include "../xrEngine/string_table.h"
 #include "ai_object_location.h"
 #include "object_broker.h"
+#include "HudAmmoClass.h"
 
 #ifdef DEBUG_DRAW
 #	include "debug_renderer.h"
@@ -336,13 +337,20 @@ void CInventoryItem::ReadCustomTextAndMarks(const char* section)
 		m_custom_text_clr_inv = 0;
 	}
 
-	m_custom_mark_texture = READ_IF_EXISTS(pSettings, r_string, section, "item_custom_mark_texture", nullptr);
-	m_custom_mark = READ_IF_EXISTS(pSettings, r_bool, section, "item_custom_mark", false);
-	m_custom_mark_offset = READ_IF_EXISTS(pSettings, r_fvector2, section, "item_custom_mark_offset", Fvector2().set(0.f, 0.f));
-	m_custom_mark_size = READ_IF_EXISTS(pSettings, r_fvector2, section, "item_custom_mark_size", Fvector2().set(0.f, 0.f));
-	m_custom_mark_clr = READ_IF_EXISTS(pSettings, r_color, section, "item_custom_mark_clr", 0);
-	m_custom_mark_anchor = ParseInvCellAnchor(
-		READ_IF_EXISTS(pSettings, r_string, section, "item_custom_mark_anchor", "bottom_right"));
+	const char* AmmoClassSection = HudAmmoClass::FindClassSection(section);
+	const auto MarkTexture = HudAmmoClass::FindLine(section, AmmoClassSection, "item_custom_mark_texture", "mark_texture");
+	const auto MarkEnabled = HudAmmoClass::FindLine(section, nullptr, "item_custom_mark", "");
+	const auto MarkOffset = HudAmmoClass::FindLine(section, AmmoClassSection, "item_custom_mark_offset", "mark_offset");
+	const auto MarkSize = HudAmmoClass::FindLine(section, AmmoClassSection, "item_custom_mark_size", "mark_size");
+	const auto MarkColor = HudAmmoClass::FindLine(section, AmmoClassSection, "item_custom_mark_clr", "mark_clr");
+	const auto MarkAnchor = HudAmmoClass::FindLine(section, AmmoClassSection, "item_custom_mark_anchor", "mark_anchor");
+
+	m_custom_mark_texture = MarkTexture ? pSettings->r_string(MarkTexture.Section, MarkTexture.Key) : nullptr;
+	m_custom_mark = MarkEnabled ? pSettings->r_bool(MarkEnabled.Section, MarkEnabled.Key) : HudAmmoClass::HasClassMark(AmmoClassSection);
+	m_custom_mark_offset = MarkOffset ? pSettings->r_fvector2(MarkOffset.Section, MarkOffset.Key) : Fvector2().set(0.f, 0.f);
+	m_custom_mark_size = MarkSize ? pSettings->r_fvector2(MarkSize.Section, MarkSize.Key) : Fvector2().set(0.f, 0.f);
+	m_custom_mark_clr = MarkColor ? pSettings->r_color(MarkColor.Section, MarkColor.Key) : 0;
+	m_custom_mark_anchor = ParseInvCellAnchor(MarkAnchor ? pSettings->r_string(MarkAnchor.Section, MarkAnchor.Key) : "bottom_right");
 }
 
 void CInventoryItem::Read3dStaticsData(const char* section)

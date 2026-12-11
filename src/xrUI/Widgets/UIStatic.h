@@ -38,7 +38,14 @@ private:
 	lanim_cont_xf			m_lanim_xform;
 	void					EnableHeading_int		(bool b)				{m_bHeading = b;}
 	CUIVectorBinding _svgBinding;
+	shared_str SvgRasterFile;
+	SVGTintRGBA SvgRasterTint;
+	Frect SvgRasterRect{};
+	Fvector2 SvgRasterSize{};
+	void GetSvgRasterWidgetSize(float& Width, float& Height);
+	void UpdateSvgRaster();
 public:
+	void BindSvgRaster(const char* FileName, SVGTintRGBA Tint);
 
 							CUIStatic				();
 	virtual					~CUIStatic				();

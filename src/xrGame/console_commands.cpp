@@ -69,6 +69,7 @@ extern	u64		g_qwEStartGameTime;
 ENGINE_API extern  float psHUD_FOV_def;
 ENGINE_API extern  bool  ui_3d_cursor;
 ENGINE_API extern  bool  g_3d_scopes;
+extern	bool	g_HudPda3D;
 extern	float	psSqueezeVelocity;
 extern	int		psLUA_GCSTEP;
 
@@ -112,6 +113,36 @@ xr_token quicksave_count_token[] =
 	{ "10",	10 },
 	{ "20",	20 },
 	{ nullptr,	 0 }
+};
+
+extern u32 g_HudWeaponBadgeMode;
+extern u32 g_HudWeaponFireModeView;
+extern u32 g_HudWeaponAmmoReserve;
+
+xr_token hud_weapon_badge_token[] =
+{
+	{ "auto",		0 },
+	{ "icon",		1 },
+	{ "ammo_text",	2 },
+	{ "caliber",	3 },
+	{ nullptr,		0 }
+};
+
+xr_token hud_weapon_fire_mode_token[] =
+{
+	{ "auto",	0 },
+	{ "raw",	1 },
+	{ "label",	2 },
+	{ "icon",	3 },
+	{ nullptr,	0 }
+};
+
+xr_token hud_weapon_ammo_reserve_token[] =
+{
+	{ "auto",	0 },
+	{ "rounds",	1 },
+	{ "mags",	2 },
+	{ nullptr,	0 }
 };
 
 extern float	_delta_pos;
@@ -407,8 +438,6 @@ public:
 		FS.update_path(fn, "$game_saves$", fn_);
 
 		g_pGameLevel->Cameras().AddCamEffector(new CDemoRecord(fn));
-		if(g_actor)
-			g_pGameLevel->Cameras().UpdateFromCamera(g_actor->cam_Active());
 	}
 };
 
@@ -453,8 +482,6 @@ public:
 			xr_strconcat(fn, args, ".xrdemo");
 			FS.update_path(fn, "$game_saves$", fn);
 			g_pGameLevel->Cameras().AddCamEffector(new CDemoPlay(fn, 1.0f, loops));
-			if (g_actor)
-				g_pGameLevel->Cameras().UpdateFromCamera(g_actor->cam_Active());
 		}
 	}
 };
@@ -1302,6 +1329,51 @@ public:
 		{
 			HUD().OnScreenResolutionChanged();
 		}
+	}
+};
+
+class CCC_HudReloadLayout : public IConsole_Command
+{
+public:
+	CCC_HudReloadLayout(const char* N) : IConsole_Command(N) { bEmptyArgsHandled = true; };
+	virtual void Execute(const char* args) override
+	{
+		ReloadSystemSettings();
+		Console->Execute("ui_reload");
+	}
+};
+
+class CCC_HudWeaponPreset : public IConsole_Command
+{
+public:
+	CCC_HudWeaponPreset(const char* N) : IConsole_Command(N) {};
+	virtual void Execute(const char* args) override
+	{
+		string256 section;
+		xr_sprintf(section, "hud_wpn_preset_%s", args);
+		if (!args || !args[0] || !pSettings->section_exist(section))
+		{
+			Msg("! hud_wpn_preset: section [%s] not found", section);
+			return;
+		}
+
+		const CInifile::Sect& preset = pSettings->r_section(section);
+		for (const CInifile::Item& item : preset.Data)
+		{
+			if (!item.first.size() || strncmp(item.first.c_str(), "hud_", 4) != 0 ||
+				xr_strcmp(item.first.c_str(), "hud_wpn_preset") == 0 || xr_strcmp(item.first.c_str(), "hud_reload_layout") == 0)
+			{
+				Msg("! hud_wpn_preset [%s]: skipped [%s], only hud_* commands are allowed", section, item.first.c_str());
+				continue;
+			}
+			string512 command;
+			xr_sprintf(command, "%s %s", item.first.c_str(), item.second.size() ? item.second.c_str() : "");
+			Console->Execute(command);
+		}
+	}
+	virtual void Info(TInfo& I) override
+	{
+		xr_strcpy(I, "apply [hud_wpn_preset_<name>] section from system.ltx");
 	}
 };
 
@@ -2589,6 +2661,11 @@ void CCC_RegisterCommands()
 	CMD3(CCC_Mask32, "hud_minimap", &psHUD_Flags, HUD_MINIMAP);
 	CMD3(CCC_Mask32, "hud_hide_quick_slots", &psHUD_Flags, HUD_HIDE_QUICK_SLOTS);
 	CMD3(CCC_Mask32, "hud_contextual_status", &psHUD_Flags, HUD_CONTEXTUAL_STATUS);
+	CMD3(CCC_Token, "hud_wpn_badge", &g_HudWeaponBadgeMode, hud_weapon_badge_token);
+	CMD3(CCC_Token, "hud_wpn_firemode", &g_HudWeaponFireModeView, hud_weapon_fire_mode_token);
+	CMD3(CCC_Token, "hud_wpn_ammo_reserve", &g_HudWeaponAmmoReserve, hud_weapon_ammo_reserve_token);
+	CMD1(CCC_HudWeaponPreset, "hud_wpn_preset");
+	CMD1(CCC_HudReloadLayout, "hud_reload_layout");
 
     // Cursor
     CMD2(CCC_Boolean, "ui_3d_cursor", &ui_3d_cursor);
@@ -2607,6 +2684,7 @@ void CCC_RegisterCommands()
 	CMD4(CCC_Float, "hud_fov", &psHUD_FOV_def, 5.0f, 120.0f);
 	CMD4(CCC_Float, "fov", &g_base_fov, 5.0f, 120.0f);
 	CMD2(CCC_Boolean, "g_3d_scopes", &g_3d_scopes);
+	CMD2(CCC_Boolean, "hud_pda_3d", &g_HudPda3D);
 
 	// Demo
 	CMD1(CCC_DemoPlay, "demo_play");

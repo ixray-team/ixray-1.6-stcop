@@ -888,7 +888,6 @@ void CUILogsWnd::AddNewsItem(GAME_NEWS_DATA& news_data)
 {
 	CUIWindow* news_itm_w		= ItemFromCache(news_data.m_type == GAME_NEWS_DATA::eNews);
 	CUINewsItemWnd*	news_itm	= smart_cast<CUINewsItemWnd*>(news_itm_w);
-	CFontScaleScope FontScale(CHudPdaAnimator::GetPDAFontScale());
 	news_itm->Setup				(news_data);
 
 	if (m_use_split_lists)

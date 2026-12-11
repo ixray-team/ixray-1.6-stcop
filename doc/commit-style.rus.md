@@ -13,6 +13,7 @@
 - Сообщения к коммитам должны быть написаны на английском языке
 - Каждое сообщение должно отвечать на вопрос: __"Если этот коммит будет применён, он..."__
 - Сообщение должно начинаться с глагола в инфинитиве без частицы `to`
+- Не используйте английские артикли (`a`, `an`, `the`) в заголовках и описаниях коммитов
 - Никаких флагов, таких как `[Fix]`, `[UPDATE]` и т.п., использовать не нужно. Глагол должен чётко описывать выполненное действие
 - Сообщение должно быть кратким, но информативным. При необходимости можно добавить дополнительное описание
 - Первая буква сообщения должна быть заглавной
@@ -80,13 +81,14 @@ Initial commit
 ```text
 Fix rendering issue in graphics pipeline
 
-The rendering pipeline had a bug causing frame drops on low-end GPUs. This fix optimizes shader execution and resolves the issue.
+Optimize shader execution to prevent frame drops on low-end GPUs.
 ```
 
 ```text
 Add unit tests for input validation
 
-Unit tests cover edge cases for user input to ensure stability and prevent crashes during unexpected inputs.
+Unit tests cover input edge cases to prevent crashes on unexpected
+values.
 ```
 
 ## Типичные ошибки

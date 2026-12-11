@@ -14,11 +14,24 @@
 #include "stack_string.h"
 #include "ECS/EntityManager.h"
 #include "IniCache.h"
+#include "appinfo.h"
 
 XRCORE_API xrCore	Core;
 XRCORE_API u32		build_id;
 XRCORE_API const char*	build_date;
 XRCORE_API bool ignore_error_window = false;
+
+#if defined(IXRAY_PROFILER)
+void RegisterProfilerTaskThread()
+{
+	if (!g_AppInfo.IsPrimaryThread())
+	{
+		// Task groups reuse OS threads. Keep their Optick storage alive across task and capture boundaries.
+		static thread_local Optick::ThreadScope Thread("X-Ray Task Worker");
+	}
+}
+#endif
+
 namespace CPU
 {
 	extern void Detect();

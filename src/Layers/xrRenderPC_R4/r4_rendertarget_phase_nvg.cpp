@@ -22,8 +22,9 @@ void CRenderTarget::phase_nvg()
 	RCache.set_Stencil(false);
 	RCache.set_Element(s_nvg->E[0]);
 	RCache.set_c("NightVisionPostprocess", g_pGamePersistent->ShaderParams.NightVisionPostprocess);
-	RCache.set_c("NightVisionInterference", NightVisionInterference, 0.0f, 0.0f, 0.0f);
+	RCache.set_c("NightVisionInterference", NightVisionInterference);
 	RCache.set_Geometry(FSTriangleGeom);
 	RCache.Render(ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST, 0, 0, 3, 0, 1);
 	GRHI->CopySurface(rt_Back_Buffer->pSurface, rt_Back_Buffer_AA->pSurface);
 }
+

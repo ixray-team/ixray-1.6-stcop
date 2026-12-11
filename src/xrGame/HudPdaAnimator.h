@@ -35,6 +35,13 @@ public:
 	virtual CHudPdaAnimator* cast_pda_animator() { return this; }
 	static float GetPDAScreen_kx();
 	static float GetPDAFontScale();
+	static const char* GetConfiguredSection();
+	static void SelectMode();
+	static bool Is3DMode() { return Selected3DMode; }
+
+private:
+	static inline bool Selected3DMode = false;
+	static inline float SelectedScreenKx = 1.0f;
 
 protected:
 	//void OnMotionMark(const motion_marks& mark);

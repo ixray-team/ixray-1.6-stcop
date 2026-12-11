@@ -439,6 +439,7 @@ void CUIMainIngameWnd::Init()
 	{
 		m_artefactPanel = new CUIArtefactPanel();
 		m_artefactPanel->InitFromXML(uiXml, "artefact_panel", 0);
+		m_artefactPanel->SetAutoDelete(true);
 		this->AttachChild(m_artefactPanel);
 	}
 
@@ -579,24 +580,56 @@ void CUIMainIngameWnd::Init()
 	initSvgForStaticLambda(m_ind_radiation, uiXml, m_ind_radiation_svg_inited);
 	initSvgForStaticLambda(m_ind_starvation, uiXml, m_ind_starvation_svg_inited);
 
-	for (int i = 0; i < 4; i++)
+	const bool isQuickSlotTemplate = uiXml.NavigateToNode("quick_slots", 0) != nullptr;
+	const int quickSlotCount = isQuickSlotTemplate ? clampr(uiXml.ReadAttribInt("quick_slots", 0, "count", 4), 0, 4) : 4;
+	const float quickSlotSpacing = isQuickSlotTemplate ? uiXml.ReadAttribFlt("quick_slots", 0, "spacing", 34.0f) : 0.0f;
+	const bool isQuickSlotVertical = isQuickSlotTemplate && uiXml.ReadAttribInt("quick_slots", 0, "vertical", 0) != 0;
+	QuickSlotFx.clear();
+	QuickSlotFx.reserve(4);
+	for (int i = 0; i < quickSlotCount; i++)
 	{
 		string32 path;
-		xr_sprintf(path, "quick_slot%d", i);
+		if (isQuickSlotTemplate)
+		{
+			xr_strcpy(path, "quick_slots");
+		}
+		else
+		{
+			xr_sprintf(path, "quick_slot%d", i);
+		}
 		if (uiXml.NavigateToNode(path))
 		{
-			m_quick_slots_icons.push_back(new CUI3dStatic());
-			m_quick_slots_icons.back()->SetAutoDelete(true);
-			AttachChild(m_quick_slots_icons.back());
-			CUIXmlInit::InitStatic(uiXml, path, 0, m_quick_slots_icons.back());
-			xr_sprintf(path, "%s:counter", path);
-			CUIStatic* counter = UIHelper::CreateStatic(uiXml, path, m_quick_slots_icons.back());
+			CUI3dStatic* slot = new CUI3dStatic();
+			m_quick_slots_icons.push_back(slot);
+			slot->SetAutoDelete(true);
+			AttachChild(slot);
+			CUIXmlInit::InitStatic(uiXml, path, 0, slot);
+			if (isQuickSlotTemplate)
+			{
+				Fvector2 pos = slot->GetWndPos();
+				const float offset = quickSlotSpacing * float(i);
+				if (isQuickSlotVertical)
+				{
+					pos.y += offset;
+				}
+				else
+				{
+					pos.x += offset;
+				}
+				slot->SetWndPos(pos);
+			}
+			QuickSlotFx.emplace_back();
+			QuickSlotFx.back().LoadBackFromXml(uiXml, path, slot);
+			string64 counterPath;
+			xr_sprintf(counterPath, "%s:counter", path);
+			CUIStatic* counter = UIHelper::CreateStatic(uiXml, counterPath, slot);
 			u32 counterColor = color_rgba(255, 255, 255, 255);
 			if (counter && counter->TextItemControl())
 			{
 				counterColor = counter->TextItemControl()->GetTextColor();
 			}
 			m_quick_slots_counter_base_color.push_back(counterColor);
+			QuickSlotFx.back().LoadFromXml(uiXml, path, i, slot, counter);
 		}
 	}
 	if (uiXml.NavigateToNode("quick_slot0_text", 0))
@@ -855,6 +888,7 @@ void CUIMainIngameWnd::Update()
 	UpdatePickUpItem			();
 
 	TickQuickSlotsPanelFade();
+	TickQuickSlotsFx();
 	
 	if( Device.dwFrame % 10 )
 		return;
@@ -1890,59 +1924,73 @@ void CUIMainIngameWnd::UpdateQuickSlots()
 		if (CUIStatic* wnd = finded_child != nullptr ? finded_child->ui_cast_static() : nullptr)
 		{
 			shared_str item_name = g_quick_use_slots[i];
+			CUIHudQuickSlotFx* fx = i < (int)QuickSlotFx.size() ? &QuickSlotFx[i] : nullptr;
 			if (item_name.size())
 			{
-				InventoryIconParams icons_struct = GetInventoryIconParams(item_name.c_str());
-				static const bool enable3DIcons = EngineExternal()[EEngineExternalGame::Enable3DIcons];
-				if (enable3DIcons)
+				if (!fx || !fx->IsIconCached(item_name))
 				{
-					slot->SetIconVisual(icons_struct._3d_static_visual);
-					slot->SetXYZ(icons_struct._3d_static_rotate);
-					slot->SetScaleFactor(icons_struct._3d_static_scale);
-					slot->SetIconOffset(icons_struct.IconOffset);
-				}
-				else
-				{
-					slot->SetVisual(nullptr);
+					InventoryIconParams icons_struct = GetInventoryIconParams(item_name.c_str());
+					static const bool enable3DIcons = EngineExternal()[EEngineExternalGame::Enable3DIcons];
+					if (enable3DIcons)
+					{
+						slot->SetIconVisual(icons_struct._3d_static_visual);
+						slot->SetXYZ(icons_struct._3d_static_rotate);
+						slot->SetScaleFactor(icons_struct._3d_static_scale);
+						slot->SetIconOffset(icons_struct.IconOffset);
+					}
+					else
+					{
+						slot->SetVisual(nullptr);
+					}
+
+					bool isRaster = !(pSettings->line_exist(item_name, kUIConfigField_InventoryVectorIcon));
+				
+					if (isRaster)
+					{
+						slot->SetShader(GetEquipmentIconsShader(icons_struct.icons_texture));
+					}
+
+					float scaleIcon = icons_struct.scaleIcon;
+
+					Frect texture_rect;
+					texture_rect.x1 = icons_struct.inv_grid_x * INV_GRID_WIDTH(scaleIcon);
+					texture_rect.y1 = icons_struct.inv_grid_y * INV_GRID_HEIGHT(scaleIcon);
+					texture_rect.x2 = icons_struct.inv_grid_width * INV_GRID_WIDTH(scaleIcon);
+					texture_rect.y2 = icons_struct.inv_grid_height * INV_GRID_HEIGHT(scaleIcon);
+					texture_rect.rb.add(texture_rect.lt);
+
+					if (isRaster)
+					{
+						slot->SetTextureRect(texture_rect);
+					}
+					else
+					{
+						const float fWidth = texture_rect.width();
+						const float fHeight = texture_rect.height();
+						const xr_string_view svgIconName = pSettings->r_string(item_name, kUIConfigField_InventoryVectorIcon);
+						CUIVectorBinding::ApplyVectorPathToStatic(*slot, svgIconName, fWidth, fHeight, {});
+					}
+
+					slot->TextureOn();
+					slot->SetStretchTexture(true);
+					if (fx)
+					{
+						fx->SetIconCached(item_name);
+					}
 				}
 
 				const u32 count = pActor->inventory().dwfGetSameItemCount(item_name.c_str(), true);
-				string32 str;
-				xr_sprintf(str, "%s%d", EngineExternal().GetInventoryItemCountPrefix().c_str(), count);
-				wnd->TextItemControl()->SetText(str);
-
-				wnd->Show(should_show_panel);
-
-				bool isRaster = !(pSettings->line_exist(item_name, kUIConfigField_InventoryVectorIcon));
-				
-				if (isRaster)
+				string64 str;
+				if (fx)
 				{
-					slot->SetShader(GetEquipmentIconsShader(icons_struct.icons_texture));
-				}
-
-				float scaleIcon = icons_struct.scaleIcon;
-
-				Frect texture_rect;
-				texture_rect.x1 = icons_struct.inv_grid_x * INV_GRID_WIDTH(scaleIcon);
-				texture_rect.y1 = icons_struct.inv_grid_y * INV_GRID_HEIGHT(scaleIcon);
-				texture_rect.x2 = icons_struct.inv_grid_width * INV_GRID_WIDTH(scaleIcon);
-				texture_rect.y2 = icons_struct.inv_grid_height * INV_GRID_HEIGHT(scaleIcon);
-				texture_rect.rb.add(texture_rect.lt);
-
-				if (isRaster)
-				{
-					slot->SetTextureRect(texture_rect);
+					fx->FormatCounter(count, str);
 				}
 				else
 				{
-					const float fWidth = texture_rect.width();
-					const float fHeight = texture_rect.height();
-					const xr_string_view svgIconName = pSettings->r_string(item_name, kUIConfigField_InventoryVectorIcon);
-					CUIVectorBinding::ApplyVectorPathToStatic(*slot, svgIconName, fWidth, fHeight, {});
+					xr_sprintf(str, "%s%d", EngineExternal().GetInventoryItemCountPrefix().c_str(), count);
 				}
-
-				slot->TextureOn();
-				slot->SetStretchTexture(true);
+				wnd->TextItemControl()->SetText(str);
+				wnd->Show(should_show_panel && (!fx || fx->IsCounterVisible(count)));
 
 				slot->Show(should_show_panel);
 
@@ -1965,6 +2013,10 @@ void CUIMainIngameWnd::UpdateQuickSlots()
 					}
 
 					slot->SetTextureColor(iconColor);
+					if (fx)
+					{
+						fx->Update(*pActor, item_name, count, iconColor);
+					}
 
 					if (isEmpty && m_quick_slots_empty_red_glow_counter)
 					{
@@ -1977,7 +2029,7 @@ void CUIMainIngameWnd::UpdateQuickSlots()
 						const u32 baseColor = (i < (int)m_quick_slots_counter_base_color.size())
 							? m_quick_slots_counter_base_color[i]
 							: color_rgba(255, 255, 255, 255);
-						wnd->TextItemControl()->SetTextColor(baseColor);
+						wnd->TextItemControl()->SetTextColor(fx ? fx->PickCounterColor(count, baseColor) : baseColor);
 					}
 				}
 			}
@@ -1986,6 +2038,10 @@ void CUIMainIngameWnd::UpdateQuickSlots()
 				wnd->Show(false);
 				slot->Show(false);
 				slot->SetTextureColor(color_rgba(255, 255, 255, 0));
+				if (fx)
+				{
+					fx->Reset();
+				}
 			}
 		}
 	}
@@ -2058,6 +2114,14 @@ void CUIMainIngameWnd::DrawInventoryNeeds()
 	}
 }
 
+void CUIMainIngameWnd::TickQuickSlotsFx()
+{
+	for (CUIHudQuickSlotFx& fx : QuickSlotFx)
+	{
+		fx.Tick(m_quick_slots_alpha);
+	}
+}
+
 void CUIMainIngameWnd::DrawMainIndicatorsForInventory()
 {
 	CActor* pActor = Level().CurrentViewEntity() ? Level().CurrentViewEntity()->cast_actor() : nullptr;
@@ -2067,6 +2131,7 @@ void CUIMainIngameWnd::DrawMainIndicatorsForInventory()
 	}
 
 	UpdateQuickSlots();
+	TickQuickSlotsFx();
 
 	// Проверяем, должна ли панель быть видимой
 	// If hide quick slots option is disabled, panel is always visible

@@ -1,6 +1,7 @@
 #include "StdAfx.h"
 #include "pch_script.h"
 #include "GameObject.h"
+#include "InventoryOwner.h"
 #include "../Include/xrRender/RenderVisual.h"
 #include "../xrPhysics/PhysicsShell.h"
 #include "ai_space.h"
@@ -934,6 +935,12 @@ u32	CGameObject::ef_detector_type		() const
 
 void CGameObject::net_Relcase(CObject* O)
 {
+	CInventoryOwner* Owner = cast_inventory_owner();
+	if (Owner && Owner->GetTalkPartner() && Owner->GetTalkPartner() == O->cast_inventory_owner())
+	{
+		Owner->SetTalkPartner(nullptr);
+		Owner->SetTalking(false);
+	}
 	inherited::net_Relcase(O);
 	CScriptBinder::net_Relcase(O);
 }

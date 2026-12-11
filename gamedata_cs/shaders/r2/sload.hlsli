@@ -111,7 +111,9 @@ void SloadNew(inout p_bumped_new I, inout XrayMaterial M)
 
     //	#ifndef USE_PBR
     M.Normal = Bump.wzy + BumpX.xyz - 1.0f;
+    #ifndef USE_TRUE_NORMAL_MAP
     M.Normal.z *= 0.5f;
+    #endif
 
     M.Roughness = Bump.x * Bump.x;
     M.Metalness = 0.0f;

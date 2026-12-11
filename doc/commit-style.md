@@ -13,6 +13,7 @@ The project accepts commit standard for transparency and comprehension of the ch
 - Commit messages must be written in English.
 - Each commit message should be structured to answer the question: __"If this commit is applied, it will..."__
 - The message must start with a verb in the infinitive form without the `to` particle
+- Omit English articles (`a`, `an`, `the`) from commit headers and descriptions.
 - No flags like `[Fix]`, `[UPDATE]`, or other tags should be included. The verb should directly describe the action performed
 - Commit messages should be brief but descriptive, with additional details added in a long description if needed
 - Capitalize the first letter of the commit message
@@ -80,13 +81,14 @@ It is recommended to place the main noun after any qualifiers when possible for 
 ```text
 Fix rendering issue in graphics pipeline
 
-The rendering pipeline had a bug causing frame drops on low-end GPUs. This fix optimizes shader execution and resolves the issue.
+Optimize shader execution to prevent frame drops on low-end GPUs.
 ```
 
 ```text
 Add unit tests for input validation
 
-Unit tests cover edge cases for user input to ensure stability and prevent crashes during unexpected inputs.
+Unit tests cover input edge cases to prevent crashes on unexpected
+values.
 ```
 
 ## Common mistakes to avoid

@@ -810,6 +810,9 @@ if (!g_pGameLevel)
 	}
 	if(!g_pGameLevel->bReady)	return;
 
+	// Activate queued demo effectors before selecting the camera for this frame.
+	Level().Cameras().UpdateDeffered();
+
 	if(Device.Paused())
 	{
 		if (Level().IsDemoPlay())
@@ -1218,3 +1221,4 @@ void CGamePersistent::ChangeCursorPosition(Fvector2 value)
 	}
 	UI().GetUICursor().UpdateCursorPosition(value.x, value.y);
 }
+

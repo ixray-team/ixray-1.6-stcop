@@ -24,6 +24,7 @@
 #include "../../Include/xrRender/UIShader.h"
 #include "../Weapons/WeaponBoneVisibility.h"
 #include "../SquadSpawn.h"
+#include "../HudAmmoClass.h"
 
 class SpawnManagerIconViews final
 {
@@ -615,11 +616,13 @@ void InitSections()
 	}
 }
 
-void RenderSpawnManagerWindow() {
+void RenderSpawnManagerWindow()
+{
 	const bool IsOpen = Engine.External.EditorStates[static_cast<u8>(EditorUI::Game_SpawnManager)];
-	const bool IsActive = IsOpen && g_pGameLevel && ai().get_alife() && g_pClsidManager;
+	const bool IsActive = IsOpen && g_pGameLevel && g_pGameLevel->bReady && g_pGameLevel->CurrentEntity()
+		&& Level().game_configured && (!IsGameTypeSingle() || g_actor) && g_pClsidManager && ai().get_alife();
 	imgui_spawn_manager.WeaponHover.Read(IsActive, imgui_spawn_manager.HighlightedSections);
-	imgui_spawn_manager.IconCache.BeginFrame(imgui_spawn_manager.Use3DIcons && IsOpen && g_pGameLevel);
+	imgui_spawn_manager.IconCache.BeginFrame(imgui_spawn_manager.Use3DIcons && IsActive);
 	if (!IsActive)
 	{
 		return;
@@ -1716,18 +1719,26 @@ namespace SpawnManagerMarks
 			DrawTexture("ui_upgrade_arrow2", ImVec2(Min.x + Padding.x, Min.y + Padding.y), ImVec2(MarkSize, MarkSize), color_rgba(255, 255, 255, 180));
 		}
 
-		if (READ_IF_EXISTS(pSettings, r_bool, SectionName, "item_custom_mark", false))
+		const char* AmmoClassSection = HudAmmoClass::FindClassSection(SectionName);
+		const auto MarkEnabled = HudAmmoClass::FindLine(SectionName, nullptr, "item_custom_mark", "");
+		const bool HasMark = MarkEnabled ? pSettings->r_bool(MarkEnabled.Section, MarkEnabled.Key) : HudAmmoClass::HasClassMark(AmmoClassSection);
+		if (HasMark)
 		{
-			const char* Texture = READ_IF_EXISTS(pSettings, r_string, SectionName, "item_custom_mark_texture", nullptr);
-			Fvector2 Size = READ_IF_EXISTS(pSettings, r_fvector2, SectionName, "item_custom_mark_size", Fvector2().set(MarkSize, MarkSize));
+			const auto TextureLine = HudAmmoClass::FindLine(SectionName, AmmoClassSection, "item_custom_mark_texture", "mark_texture");
+			const auto SizeLine = HudAmmoClass::FindLine(SectionName, AmmoClassSection, "item_custom_mark_size", "mark_size");
+			const auto ColorLine = HudAmmoClass::FindLine(SectionName, AmmoClassSection, "item_custom_mark_clr", "mark_clr");
+			const auto AnchorLine = HudAmmoClass::FindLine(SectionName, AmmoClassSection, "item_custom_mark_anchor", "mark_anchor");
+			const auto OffsetLine = HudAmmoClass::FindLine(SectionName, AmmoClassSection, "item_custom_mark_offset", "mark_offset");
+
+			const char* Texture = TextureLine ? pSettings->r_string(TextureLine.Section, TextureLine.Key) : nullptr;
+			Fvector2 Size = SizeLine ? pSettings->r_fvector2(SizeLine.Section, SizeLine.Key) : Fvector2().set(MarkSize, MarkSize);
 			if (Size.x <= 0.0f || Size.y <= 0.0f)
 			{
 				Size.set(MarkSize, MarkSize);
 			}
-			const u32 Color = READ_IF_EXISTS(pSettings, r_color, SectionName, "item_custom_mark_clr", 0);
-			const auto Anchor = CInventoryItem::ParseInvCellAnchor(
-				READ_IF_EXISTS(pSettings, r_string, SectionName, "item_custom_mark_anchor", nullptr));
-			const Fvector2 Inset = READ_IF_EXISTS(pSettings, r_fvector2, SectionName, "item_custom_mark_offset", Fvector2().set(0.0f, 0.0f));
+			const u32 Color = ColorLine ? pSettings->r_color(ColorLine.Section, ColorLine.Key) : 0;
+			const auto Anchor = CInventoryItem::ParseInvCellAnchor(AnchorLine ? pSettings->r_string(AnchorLine.Section, AnchorLine.Key) : nullptr);
+			const Fvector2 Inset = OffsetLine ? pSettings->r_fvector2(OffsetLine.Section, OffsetLine.Key) : Fvector2().set(0.0f, 0.0f);
 			const Fvector2 ContentSize = Fvector2().set(Max.x - Min.x - 2.0f * Padding.x, Max.y - Min.y - 2.0f * Padding.y);
 			const Fvector2 Position = InventoryUtilities::CalcInvCellAnchorPos(ContentSize, Size, Anchor, Inset);
 			DrawTexture(Texture, ImVec2(Min.x + Padding.x + Position.x, Min.y + Padding.y + Position.y), ImVec2(Size.x, Size.y), Color);
@@ -2273,3 +2284,4 @@ void SpawnManager_OnPressed(int key)
 void SpawnManager_OnReleased(int key)
 {
 }
+

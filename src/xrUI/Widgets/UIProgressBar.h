@@ -70,6 +70,7 @@ public:
 	virtual void SetMiddleColor(u32 color) { m_middleColor.set(color); }
 	virtual void SetMaxColor(u32 color) { m_maxColor.set(color); }
 	CUIStatic& GetProgressStatic() { return m_UIProgressItem; }
+	u32 GetFillColor() const;
 	void SnapProgressPos() { m_ProgressPos.x = m_ProgressPos.y; }
 
 	virtual void		Draw						();

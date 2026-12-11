@@ -11,6 +11,7 @@
 #include "restricted_object.h"
 #include "detail_path_manager_space.h"
 #include "../xrCore/Containers/associative_vector.h"
+#include <optional>
 
 using namespace DetailPathManager;
 
@@ -94,6 +95,8 @@ private:
 private:
 	bool										m_actuality;
 	bool										m_failed;
+	bool CanRetryKeyPoints = true;
+	std::optional<u32> LastFailureLogTime;
 	EDetailPathType								m_path_type;
 
 private:
@@ -146,8 +149,9 @@ private:
 			bool	fill_key_points				(const xr_vector<u32>	&level_path,	  u32							intermediate_index,   STrajectoryPoint				&start,					  STrajectoryPoint				&dest);
 			void	add_patrol_point			();
 			void	postprocess_key_points		(const xr_vector<u32>	&level_path,	  u32							intermediate_index,   STrajectoryPoint				&start,					  STrajectoryPoint				&dest,xr_vector<STravelParamsIndex> &finish_params,		const u32							straight_line_index,const u32							straight_line_index_negative);
-			void	build_path_via_key_points	(STrajectoryPoint		&start,			  STrajectoryPoint				&dest,				  xr_vector<STravelParamsIndex> &finish_params,		const u32							straight_line_index,const u32							straight_line_index_negative);
-			void	build_smooth_path			(const xr_vector<u32>	&level_path,	  u32							intermediate_index);
+	bool build_path_via_key_points(STrajectoryPoint& Start, STrajectoryPoint& Dest,
+		const xr_vector<STravelParamsIndex>& FinishParams, u32 StraightLineIndex, u32 ReverseStraightLineIndex);
+	const char* build_smooth_path(const xr_vector<u32>& LevelPath, u32 IntermediateIndex);
 
 private:
 			void	update_distance_to_target	();
@@ -201,6 +205,7 @@ public:
 	IC		void								set_dest_position		(const Fvector &dest_position);
 	IC		void								set_dest_direction		(const Fvector &dest_direction);
 	IC		void								set_path_type			(const EDetailPathType path_type);
+	void SetKeyPointRetryEnabled(bool IsEnabled) { CanRetryKeyPoints = IsEnabled; }
 	IC		void								set_velocity_mask		(const u32 mask);
 	IC		void								set_desirable_mask		(const u32 mask);
 	IC		void								set_try_min_time		(const bool try_min_time);
@@ -221,3 +226,4 @@ public:
 };
 
 #include "detail_path_manager_inline.h"
+

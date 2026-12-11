@@ -24,7 +24,7 @@ public:
 	void			SetInfoMSpot(CMapSpot* spot);
 	void			SetInfoTask	(CGameTask* task);
 
-	void			UpdateLayout();
+	void			UpdateLayout(const Frect& Bounds);
 
 	virtual void	Draw		(){return;};
 			void	Draw_		();
@@ -34,6 +34,8 @@ public:
 private:
 	Fvector2 SimpleTextMetrics = {};
 	Fvector2 TaskTextMetrics = {};
+	Fvector2 SimpleTextBoundsSize = {};
+	float SimpleTextWidth = 0.f;
 	float			m_posx_icon;
 	float			m_posx_caption;
 };

@@ -13,6 +13,8 @@
 
 extern bool m_AnimatorForceHideItems;
 
+bool g_HudPda3D = true;
+
 CHudPdaAnimator::CHudPdaAnimator(CHudAnimatorManager* manager, const shared_str& section) : CHudStateAnimator(manager)
 {
 	m_section = section;
@@ -648,17 +650,25 @@ float CHudPdaAnimator::GetPDAFontScale()
 
 float CHudPdaAnimator::GetPDAScreen_kx()
 {
-	static const bool Use3DPDA = EngineExternal()[EEngineExternalGame::Enable3DPDA];
-	if (Use3DPDA)
+	return Selected3DMode ? SelectedScreenKx : UI().get_current_kx();
+}
+
+const char* CHudPdaAnimator::GetConfiguredSection()
+{
+	if (!EngineExternal()[EEngineExternalGame::Enable3DPDA] || pGameGlobals == nullptr || !pGameGlobals->line_exist("pda", "pda_animator"))
 	{
-		if (pGameGlobals->line_exist("pda", "pda_animator"))
-		{
-			const char* pda_animator = pGameGlobals->r_string("pda", "pda_animator");
-			if (pSettings->section_exist(pda_animator))
-			{
-				return READ_IF_EXISTS(pSettings, r_float, pda_animator, "screen_kx", 1.0f);
-			}
-		}
+		return nullptr;
 	}
-	return UI().get_current_kx();
+
+	const char* Section = pGameGlobals->r_string("pda", "pda_animator");
+	return pSettings->section_exist(Section) ? Section : nullptr;
+}
+
+void CHudPdaAnimator::SelectMode()
+{
+	const char* Section = g_HudPda3D ? GetConfiguredSection() : nullptr;
+
+	Selected3DMode = Section != nullptr;
+	SelectedScreenKx = Selected3DMode ? READ_IF_EXISTS(pSettings, r_float, Section, "screen_kx", 1.0f) : 1.0f;
+	ui_core::SetXmlVariant(Selected3DMode ? READ_IF_EXISTS(pSettings, r_string, Section, "ui_xml_variant", nullptr) : nullptr);
 }

@@ -1,6 +1,8 @@
 #include "StdAfx.h"
 #include "UIHudStatesWnd.h"
 #include "UIHudGroupCatalog.h"
+#include "../HudAmmoClass.h"
+#include "../../xrUI/UIVectorBinding.h"
 
 #include "../Actor.h"
 #include "../ActorStateEffects/ActorStateEffects.h"
@@ -35,6 +37,12 @@
 namespace
 {
 
+bool IsWpnIconModeAttrib(CUIXml& xml, XML_NODE* root, int index, const char* value)
+{
+    const char* mode = xml.ReadAttrib(root, "static_wpn_icon", index, "mode", nullptr);
+    return mode && xr_strcmp(mode, value) == 0;
+}
+
 int PickStaticWpnIconXmlIndex(CUIXml& xml)
 {
     XML_NODE* root = xml.GetLocalRoot() ? xml.GetLocalRoot() : xml.GetRoot();
@@ -45,7 +53,7 @@ int PickStaticWpnIconXmlIndex(CUIXml& xml)
     }
     for (int i = count - 1; i >= 0; --i)
     {
-        if (xml.ReadAttribInt(root, "static_wpn_icon", i, "caliber", 0) == 1)
+        if (xml.ReadAttribInt(root, "static_wpn_icon", i, "caliber", 0) == 1 || IsWpnIconModeAttrib(xml, root, i, "caliber"))
         {
             return i;
         }
@@ -53,7 +61,15 @@ int PickStaticWpnIconXmlIndex(CUIXml& xml)
     for (int i = count - 1; i >= 0; --i)
     {
         const char* dm = xml.ReadAttrib(root, "static_wpn_icon", i, "display_mode", nullptr);
-        if (dm && xr_strcmp(dm, "text") == 0)
+        if ((dm && xr_strcmp(dm, "text") == 0) || IsWpnIconModeAttrib(xml, root, i, "ammo_text"))
+        {
+            return i;
+        }
+    }
+    for (int i = count - 1; i >= 0; --i)
+    {
+        const char* mode = xml.ReadAttrib(root, "static_wpn_icon", i, "mode", nullptr);
+        if (mode && mode[0])
         {
             return i;
         }
@@ -81,20 +97,37 @@ bool HudApplyCatalogIconTexture(CUIStatic& wnd, const shared_str& textureId)
     return true;
 }
 
-static bool ApplyCaliberCatalogWeaponRow(
-    const CUIHudGroupCatalog& catalog,
-    u32 groupIndex,
-    const shared_str& sectionLabel,
+bool HudApplyCatalogGroupIcon(CUIStatic& wnd, const SHudGroupDesc& group)
+{
+    if (group.IconSvg.size())
+    {
+        wnd.TextureOn();
+        wnd.SetTextureColor(color_rgba(255, 255, 255, 255));
+        SVGTintRGBA tint;
+        tint.SetFromColourDword(group.Tint);
+        CUIVectorBinding::ApplyVectorPathToStatic(wnd, xr_string_view(group.IconSvg.c_str()), wnd.GetWidth(), wnd.GetHeight(), tint);
+        wnd.SetStretchTexture(true);
+        return true;
+    }
+    if (!HudApplyCatalogIconTexture(wnd, group._iconTexture))
+    {
+        return false;
+    }
+    wnd.SetTextureColor(group.Tint);
+    return true;
+}
+
+bool ApplyCaliberCatalogWeaponRow(
+    const SHudItemBadge& badge,
     CUIStatic* uiCaliberText,
     CUIStatic* uiWeaponIcon,
     CUIStatic* uiCaliberIcon)
 {
-    const SHudGroupDesc* groupDesc = catalog.GetGroup(groupIndex);
-    if (!groupDesc)
+    if (!badge.Group && !badge.Label.size())
     {
         return false;
     }
-    const shared_str labelId = sectionLabel.size() ? sectionLabel : groupDesc->_shortLabel;
+    const shared_str labelId = (badge.Label.size() || !badge.Group) ? badge.Label : badge.Group->_shortLabel;
     const STRING_VALUE labelText = g_pStringTable->translate(labelId);
     CUIStatic* const textWnd = uiCaliberText ? uiCaliberText : uiWeaponIcon;
     if (textWnd)
@@ -104,19 +137,12 @@ static bool ApplyCaliberCatalogWeaponRow(
     }
     if (uiCaliberIcon)
     {
-        if (HudApplyCatalogIconTexture(*uiCaliberIcon, groupDesc->_iconTexture))
-        {
-            uiCaliberIcon->Show(true);
-        }
-        else
-        {
-            uiCaliberIcon->Show(false);
-        }
+        uiCaliberIcon->Show(badge.Group && HudApplyCatalogGroupIcon(*uiCaliberIcon, *badge.Group));
     }
     return true;
 }
 
-static void ApplyCaliberCatalogGadgetLine(
+void ApplyCaliberCatalogGadgetLine(
     const CUIHudGroupCatalog& catalog,
     const shared_str& sectionId,
     CUIStatic* uiCaliberText,
@@ -147,6 +173,10 @@ static void ApplyCaliberCatalogGadgetLine(
 }
 } // namespace
 
+u32 g_HudWeaponBadgeMode = 0;
+u32 g_HudWeaponFireModeView = 0;
+u32 g_HudWeaponAmmoReserve = 0;
+
 CUIHudStatesWnd::CUIHudStatesWnd()
     : m_b_force_update(true),
     m_timer_1sec(0),
@@ -161,6 +191,7 @@ CUIHudStatesWnd::CUIHudStatesWnd()
         m_zone_cur_power[i] = 0.0f;
 //--        m_zone_max_power[i] = 1.0f;
         m_zone_feel_radius[i] = 1.0f;
+        m_zone_threshold[i] = 0.0f;
     }
     m_zone_hit_type[ALife::infl_rad ] = ALife::eHitTypeRadiation;
     m_zone_hit_type[ALife::infl_fire] = ALife::eHitTypeBurn;
@@ -220,6 +251,7 @@ ALife::EInfluenceType CUIHudStatesWnd::get_indik_type( ALife::EHitType hit_type 
 
 void CUIHudStatesWnd::InitFromXml( CUIXml& xml, const char* path )
 {
+	GroupAmmoReserves = xml.ReadAttribInt(path, 0, "group_ammo_reserves", 0) != 0;
     XML_NODE* stored_root = xml.GetLocalRoot();
     if (xml.NavigateToNode(path))
     {
@@ -239,11 +271,13 @@ void CUIHudStatesWnd::InitFromXml( CUIXml& xml, const char* path )
 		healthBarParent = m_static_health;
 	}
 
+    HealthTrail.Load(xml, "progress_bar_health_trail", healthBarParent);
     m_ui_health_bar   = UIHelper::CreateProgressBar( xml, "progress_bar_health", healthBarParent, false);
 	if (m_ui_health_bar)
 	{
 		m_ui_health_bar->IsExpressionSystem = xml.ReadAttrib("progress_bar_health", 0, "expression", nullptr) != nullptr;
 	}
+    HealthSteps.Load(xml, "progress_bar_health");
 
     m_back_v = UIHelper::CreateStatic(xml, "back_v", this, false);
     m_static_armor = UIHelper::CreateStatic(xml, "static_armor", this, false);
@@ -294,40 +328,20 @@ void CUIHudStatesWnd::InitFromXml( CUIXml& xml, const char* path )
     m_ui_weapon_third_ammo = UIHelper::CreateStatic(xml, "static_third_ammo", this, false);
     //-Alundaio
 
+    m_use_adaptive_ammo_widget = false;
     if (xml.NavigateToNode("static_ammo_adaptive", 0))
     {
         m_use_adaptive_ammo_widget = true;
         xr_strcpy(m_adaptive_total_separator, xml.ReadAttrib("static_ammo_adaptive", 0, "separator", "/"));
+        XmlAmmoReserve = xr_strcmp(xml.ReadAttrib("static_ammo_adaptive", 0, "reserve", "rounds"), "mags") == 0 ? EAmmoReserveView::Mags : EAmmoReserveView::Rounds;
+        MagsSuffix = xml.ReadAttrib("static_ammo_adaptive", 0, "mags_suffix", "");
         CUIWindow* adaptiveContainer = new CUIWindow();
         adaptiveContainer->SetAutoDelete(true);
         CUIXmlInit::InitWindow(xml, "static_ammo_adaptive", 0, adaptiveContainer);
         AttachChild(adaptiveContainer);
         m_ui_adaptive_clip = UIHelper::CreateStatic(xml, "static_ammo_adaptive:clip_text", adaptiveContainer);
         m_ui_adaptive_total = UIHelper::CreateStatic(xml, "static_ammo_adaptive:total_text", adaptiveContainer);
-        if (m_ui_weapon_cur_ammo)
-        {
-            m_ui_weapon_cur_ammo->Show(false);
-        }
-        if (m_ui_weapon_fmj_ammo)
-        {
-            m_ui_weapon_fmj_ammo->Show(false);
-        }
-        if (m_ui_weapon_ap_ammo)
-        {
-            m_ui_weapon_ap_ammo->Show(false);
-        }
-        if (m_ui_weapon_third_ammo)
-        {
-            m_ui_weapon_third_ammo->Show(false);
-        }
-        if (m_ui_grenade)
-        {
-            m_ui_grenade->Show(false);
-        }
-    }
-    else
-    {
-        m_use_adaptive_ammo_widget = false;
+        HideLegacyAmmoWidgets(false);
     }
 
     m_ui_weapon_ammo_color_active = CUIXmlInit::GetColor(xml, "active_ammo_color", 0, color_rgba(238, 155, 23, 255));
@@ -338,187 +352,20 @@ void CUIHudStatesWnd::InitFromXml( CUIXml& xml, const char* path )
         m_ui_weapon_ammo_color_inactive = CUIXmlInit::GetColor(xml, "inactive_ammo_color", 0, DefaultInactiveAmmoColor);
     }
 
-    // Fire mode HUD: optional icon mode or localized text labels (explicit XML flags).
-    if (xml.NavigateToNode("static_fire_mode", 0))
-    {
-        m_fire_mode = UIHelper::CreateStatic( xml, "static_fire_mode", this );
-        const int use_icon = xml.ReadAttribInt("static_fire_mode", 0, "use_icon", 0);
-        const int use_text_labels = xml.ReadAttribInt("static_fire_mode", 0, "use_text_labels", 0);
-        m_use_fire_mode_text_labels = (use_text_labels == 1);
-
-        XML_NODE* fire_mode_node = xml.NavigateToNode("static_fire_mode", 0);
-
-        if (m_use_fire_mode_text_labels)
-        {
-            m_use_fire_mode_icons = false;
-            if (fire_mode_node)
-            {
-                const int label_count = xml.GetNodesNum(fire_mode_node, "mode_label");
-                for (int i = 0; i < label_count; ++i)
-                {
-                    XML_NODE* label_node = xml.NavigateToNode(fire_mode_node, "mode_label", i);
-                    if (!label_node)
-                    {
-                        continue;
-                    }
-                    const shared_str mode_text = xml.ReadAttrib(label_node, "text", "");
-                    const shared_str st_id = xml.ReadAttrib(label_node, "st", "");
-                    if (mode_text.size() && st_id.size())
-                    {
-                        m_fire_mode_label_map[mode_text] = st_id;
-                    }
-                }
-
-                // Optional: reuse mode_mapping nodes with st="..." when migrating from icons.
-                const int mapping_count = xml.GetNodesNum(fire_mode_node, "mode_mapping");
-                for (int i = 0; i < mapping_count; ++i)
-                {
-                    XML_NODE* mapping_node = xml.NavigateToNode(fire_mode_node, "mode_mapping", i);
-                    if (!mapping_node)
-                    {
-                        continue;
-                    }
-                    const shared_str mode_text = xml.ReadAttrib(mapping_node, "text", "");
-                    const shared_str st_id = xml.ReadAttrib(mapping_node, "st", "");
-                    if (mode_text.size() && st_id.size() && m_fire_mode_label_map.find(mode_text) == m_fire_mode_label_map.end())
-                    {
-                        m_fire_mode_label_map[mode_text] = st_id;
-                    }
-                }
-            }
-
-            if (m_fire_mode_label_map.empty())
-            {
-                m_fire_mode_label_map["1"] = "ui_fire_mode_single";
-                m_fire_mode_label_map["a"] = "ui_fire_mode_auto";
-                m_fire_mode_label_map["A"] = "ui_fire_mode_auto";
-                m_fire_mode_label_map["2"] = "ui_fire_mode_burst_2";
-                m_fire_mode_label_map["3"] = "ui_fire_mode_burst_3";
-            }
-        }
-        else if (use_icon == 1)
-        {
-            m_use_fire_mode_icons = true;
-
-            // Create icon widget using same position as text widget
-            m_ui_fire_mode_icon = UIHelper::CreateStatic(xml, "static_fire_mode", this);
-            m_ui_fire_mode_icon->SetShader(InventoryUtilities::GetEquipmentIconsShader());
-            m_ui_fire_mode_icon->Show(false);
-
-            // Hide text widget in icon mode
-            m_fire_mode->Show(false);
-
-            // Initialize fire mode icon mapping
-            // Check for custom mappings in XML
-            if (fire_mode_node)
-            {
-                int mapping_count = xml.GetNodesNum(fire_mode_node, "mode_mapping");
-                for (int i = 0; i < mapping_count; ++i)
-                {
-                    XML_NODE* mapping_node = xml.NavigateToNode(fire_mode_node, "mode_mapping", i);
-                    if (mapping_node)
-                    {
-                        shared_str mode_text = xml.ReadAttrib(mapping_node, "text", "");
-                        shared_str icon_name = xml.ReadAttrib(mapping_node, "icon", "");
-                        if (mode_text.size() && icon_name.size())
-                        {
-                            m_fire_mode_icon_map[mode_text] = icon_name;
-                        }
-                    }
-                }
-            }
-
-            // Set default mappings if not specified in XML
-            if (m_fire_mode_icon_map.empty())
-            {
-                m_fire_mode_icon_map["1"] = "icon_fmode_single";
-                m_fire_mode_icon_map["a"] = "icon_fmode_auto";
-                m_fire_mode_icon_map["A"] = "icon_fmode_auto";
-                m_fire_mode_icon_map["2"] = "icon_fmode_2burst";
-                m_fire_mode_icon_map["3"] = "icon_fmode_3burst";
-            }
-        }
-    }
+    InitFireModeFromXml(xml);
 
     m_ui_grenade = UIHelper::CreateStatic(xml, "static_grenade", this, false);
+    if (m_use_adaptive_ammo_widget && m_ui_grenade)
+    {
+        m_ui_grenade->Show(false);
+    }
 
     CUIWindow* wpnIconParent = this;
     if (m_static_weapon)
     {
         wpnIconParent = m_static_weapon;
     }
-
-    const int wpnIconXmlIdx = PickStaticWpnIconXmlIndex(xml);
-    m_ui_weapon_icon = UIHelper::Create3dStatic(xml, "static_wpn_icon", wpnIconParent, false, wpnIconXmlIdx);
-	if (m_ui_weapon_icon)
-	{
-		m_ui_weapon_icon->SetShader(InventoryUtilities::GetEquipmentIconsShader());
-		// Apply text style from ammo_text:text if present (AmmoText / addon layouts)
-		if (xml.NavigateToNode("static_wpn_icon:ammo_text:text", wpnIconXmlIdx))
-		{
-			CUIXmlInit::InitText(xml, "static_wpn_icon:ammo_text:text", wpnIconXmlIdx, m_ui_weapon_icon);
-		}
-		//  m_ui_weapon_icon->Enable    ( false );
-		m_ui_weapon_icon_rect = m_ui_weapon_icon->GetWndRect();
-	}
-
-    m_weapon_icon_show_weapon_name = (xml.ReadAttribInt("static_wpn_icon", wpnIconXmlIdx, "show_weapon_name", 0) != 0);
-    m_wpnIconHudMode = EWpnIconHudMode::Legacy;
-
-    // Caliber HUD and hud_group_catalog load only when static_wpn_icon has caliber="1" on the node
-    // selected by PickStaticWpnIconXmlIndex. Layouts without that attribute (e.g. maingame_16.xml) stay Legacy;
-    // never enable the catalog from file presence alone.
-    const int caliberHud = xml.ReadAttribInt("static_wpn_icon", wpnIconXmlIdx, "caliber", 0);
-    const bool isCaliberHudEnabled = (caliberHud == 1 && m_ui_weapon_icon);
-
-    shared_str catalogFile;
-    if (isCaliberHudEnabled)
-    {
-        const char* explicitCat = xml.ReadAttrib("static_wpn_icon", wpnIconXmlIdx, "hud_group_catalog", "");
-        if (explicitCat && explicitCat[0])
-        {
-            catalogFile = explicitCat;
-        }
-        else
-        {
-            catalogFile = xml.ReadAttrib("static_wpn_icon", wpnIconXmlIdx, "caliber_config", "hud_group_catalog.xml");
-        }
-    }
-
-    if (isCaliberHudEnabled && catalogFile.size())
-    {
-        m_hud_group_catalog = new CUIHudGroupCatalog();
-        if (m_hud_group_catalog->Load(catalogFile.c_str()))
-        {
-            m_wpnIconHudMode = EWpnIconHudMode::Caliber;
-            m_ui_caliber_text = UIHelper::CreateStatic(xml, "static_wpn_icon:caliber_text", m_ui_weapon_icon, false, wpnIconXmlIdx);
-            m_ui_caliber_icon = UIHelper::CreateStatic(xml, "static_wpn_icon:caliber_icon", m_ui_weapon_icon, false, wpnIconXmlIdx);
-            if (m_ui_caliber_text)
-            {
-                m_ui_caliber_text->Show(false);
-            }
-            if (m_ui_caliber_icon)
-            {
-                m_ui_caliber_icon->Show(false);
-            }
-        }
-        else
-        {
-            xr_delete(m_hud_group_catalog);
-            Msg("! Caliber HUD: cannot load [%s] (configs\\ui\\); falling back to ammo name text on weapon icon",
-                catalogFile.c_str());
-            m_wpnIconHudMode = EWpnIconHudMode::AmmoText;
-        }
-    }
-
-    if (m_wpnIconHudMode != EWpnIconHudMode::Caliber)
-    {
-        const char* displayMode = xml.ReadAttrib("static_wpn_icon", wpnIconXmlIdx, "display_mode", nullptr);
-        if (displayMode && xr_strcmp(displayMode, "text") == 0)
-        {
-            m_wpnIconHudMode = EWpnIconHudMode::AmmoText;
-        }
-    }
+    InitWeaponBadgeFromXml(xml, wpnIconParent);
 
     CUIWindow* armorBarParent = this;
     if (xml.GetLocalRoot() == stored_root)
@@ -531,6 +378,7 @@ void CUIHudStatesWnd::InitFromXml( CUIXml& xml, const char* path )
     {
         m_ui_armor_bar->IsExpressionSystem = xml.ReadAttrib("progress_bar_armor", 0, "expression", nullptr) != nullptr;
     }
+    ArmorSteps.Load(xml, "progress_bar_armor");
 
     if (xml.NavigateToNode("progress", 0))
     {
@@ -559,12 +407,21 @@ void CUIHudStatesWnd::InitFromXml( CUIXml& xml, const char* path )
 	{
 		m_ui_stamina_bar->IsExpressionSystem = xml.ReadAttrib("progress_bar_stamina", 0, "expression", nullptr) != nullptr;
 	}
+    StaminaSteps.Load(xml, "progress_bar_stamina");
+    StaminaVisibility.Load(xml, "progress_bar_stamina");
 
     if (xml.NavigateToNode("bleeding", 0))
     {
         m_bleeding = UIHelper::CreateStatic(xml, "bleeding", this);
         m_bleeding->Show(false);
     }
+
+    ThreatLadder.Load(xml, "threat_ladder", this);
+    if (ThreatLadder.IsLoaded())
+    {
+        BleedingFull = std::max(xml.ReadAttribFlt("threat_ladder", 0, "bleeding_full", BleedingFull), EPS);
+    }
+    EventCaption.Load(xml, "event_caption", this);
     for (int i = 0; i < it_max; ++i)
     {
         m_cur_state_LA[i] = true;
@@ -572,6 +429,19 @@ void CUIHudStatesWnd::InitFromXml( CUIXml& xml, const char* path )
     }
 
     LoadContextualDisplaySettings(xml, path);
+    BuildWeaponContextStatics(xml);
+
+    SHudWeaponWidgets extrasWidgets;
+    extrasWidgets.Owner = this;
+    extrasWidgets.CounterContainer = m_ui_adaptive_clip ? m_ui_adaptive_clip->GetParent() : nullptr;
+    extrasWidgets.ClipText = m_ui_adaptive_clip;
+    extrasWidgets.Badge = m_ui_weapon_icon;
+    extrasWidgets.BadgeText = m_ui_weapon_icon;
+    extrasWidgets.CaliberText = m_ui_caliber_text;
+    extrasWidgets.BadgeXmlIndex = WpnIconXmlIndex;
+    extrasWidgets.FireModes = &FireModeTable;
+    WeaponExtras.LoadFromXml(xml, extrasWidgets);
+    LastScriptFlash = HudWeaponScript::Get().FlashRequest;
 
     if (m_back)
     {
@@ -646,9 +516,28 @@ void CUIHudStatesWnd::Update()
 
     UpdateContextualTriggers(actor);
 
+    if (IsScriptHidden && HudWeaponScript::Get().Visible)
+    {
+        IsScriptHidden = false;
+        for (CUIWindow* wnd : ScriptHiddenWindows)
+        {
+            wnd->Show(true);
+        }
+        ScriptHiddenWindows.clear();
+    }
+
+    const u32 flashRequest = HudWeaponScript::Get().FlashRequest;
+    if (flashRequest != LastScriptFlash)
+    {
+        LastScriptFlash = flashRequest;
+        TriggerWeaponContext();
+        WeaponExtras.TriggerPunch();
+    }
+
     UpdateHealth( actor );
     UpdateActiveItemInfo( actor );
     UpdateIndicators( actor );
+    UpdateThreats( actor );
 
     UpdateZones();
 
@@ -657,6 +546,10 @@ void CUIHudStatesWnd::Update()
     inherited::Update();
 
     ApplyContextualAlpha();
+    UpdateWeaponExtras(actor);
+    UpdateWeaponCaptions();
+    ApplyVitalsAlpha();
+    ApplyScriptVisibility();
 }
 
 void CUIHudStatesWnd::UpdateHealth( CActor* actor )
@@ -664,7 +557,8 @@ void CUIHudStatesWnd::UpdateHealth( CActor* actor )
 	if (m_ui_health_bar && !m_ui_health_bar->IsExpressionSystem)
     {
         float cur_health = actor->GetfHealth();
-        m_ui_health_bar->SetProgressPos(iCeil(cur_health * 100.0f * 35.f) / 35.f);
+        m_ui_health_bar->SetProgressPos(HealthSteps.Pos(*m_ui_health_bar, cur_health));
+        HealthTrail.Update(cur_health, HealthSteps);
         if (std::abs(cur_health - m_last_health) > m_health_blink)
         {
             m_last_health = cur_health;
@@ -675,7 +569,8 @@ void CUIHudStatesWnd::UpdateHealth( CActor* actor )
     if (m_ui_stamina_bar && !m_ui_stamina_bar->IsExpressionSystem)
     {
         float cur_stamina = actor->conditions().GetPower();
-        m_ui_stamina_bar->SetProgressPos(iCeil(cur_stamina * 100.0f * 35.f) / 35.f);
+        m_ui_stamina_bar->SetProgressPos(StaminaSteps.Pos(*m_ui_stamina_bar, cur_stamina));
+        StaminaAlpha = StaminaVisibility.Update(cur_stamina);
         if (!actor->conditions().IsCantSprint())
         {
             m_ui_stamina_bar->m_UIProgressItem.ResetColorAnimation();
@@ -698,7 +593,7 @@ void CUIHudStatesWnd::UpdateHealth( CActor* actor )
             cur_armor = actor->GetHelmet()->GetCondition();
         }
 
-        m_ui_armor_bar->SetProgressPos(iCeil(cur_armor * 100.0f * 35.f) / 35.f);
+        m_ui_armor_bar->SetProgressPos(ArmorSteps.Pos(*m_ui_armor_bar, cur_armor));
     }
 
     CCustomOutfit* outfit = actor->GetOutfit();
@@ -728,6 +623,225 @@ void CUIHudStatesWnd::UpdateHealth( CActor* actor )
     }
 }
 
+void CUIHudStatesWnd::InitFireModeFromXml(CUIXml& xml)
+{
+    XML_NODE* fireModeNode = xml.NavigateToNode("static_fire_mode", 0);
+    if (!fireModeNode)
+    {
+        return;
+    }
+
+    m_fire_mode = UIHelper::CreateStatic(xml, "static_fire_mode", this);
+    m_ui_fire_mode_icon = UIHelper::CreateStatic(xml, "static_fire_mode", this);
+    m_ui_fire_mode_icon->SetShader(InventoryUtilities::GetEquipmentIconsShader());
+    m_ui_fire_mode_icon->Show(false);
+
+    const char* mode = xml.ReadAttrib("static_fire_mode", 0, "mode", nullptr);
+    if (mode && mode[0])
+    {
+        if (xr_strcmp(mode, "label") == 0)
+        {
+            XmlFireModeView = EFireModeView::Label;
+        }
+        else if (xr_strcmp(mode, "icon") == 0)
+        {
+            XmlFireModeView = EFireModeView::Icon;
+        }
+        else
+        {
+            XmlFireModeView = EFireModeView::Raw;
+        }
+    }
+    else if (xml.ReadAttribInt("static_fire_mode", 0, "use_text_labels", 0) == 1)
+    {
+        XmlFireModeView = EFireModeView::Label;
+    }
+    else if (xml.ReadAttribInt("static_fire_mode", 0, "use_icon", 0) == 1)
+    {
+        XmlFireModeView = EFireModeView::Icon;
+    }
+    else
+    {
+        XmlFireModeView = EFireModeView::Raw;
+    }
+
+    if (XmlFireModeView == EFireModeView::Icon)
+    {
+        m_fire_mode->Show(false);
+    }
+
+    FireModeTable.LoadFromXml(xml, fireModeNode);
+}
+
+void CUIHudStatesWnd::InitWeaponBadgeFromXml(CUIXml& xml, CUIWindow* parent)
+{
+    const int wpnIconXmlIdx = PickStaticWpnIconXmlIndex(xml);
+    WpnIconXmlIndex = wpnIconXmlIdx;
+    m_ui_weapon_icon = UIHelper::Create3dStatic(xml, "static_wpn_icon", parent, false, wpnIconXmlIdx);
+    if (m_ui_weapon_icon)
+    {
+        m_ui_weapon_icon->SetShader(InventoryUtilities::GetEquipmentIconsShader());
+        if (xml.NavigateToNode("static_wpn_icon:ammo_text:text", wpnIconXmlIdx))
+        {
+            CUIXmlInit::InitText(xml, "static_wpn_icon:ammo_text:text", wpnIconXmlIdx, m_ui_weapon_icon);
+        }
+        m_ui_weapon_icon_rect = m_ui_weapon_icon->GetWndRect();
+    }
+
+    m_weapon_icon_show_weapon_name = (xml.ReadAttribInt("static_wpn_icon", wpnIconXmlIdx, "show_weapon_name", 0) != 0);
+
+    const char* displayMode = xml.ReadAttrib("static_wpn_icon", wpnIconXmlIdx, "display_mode", nullptr);
+    const bool isTextDisplay = displayMode && xr_strcmp(displayMode, "text") == 0;
+    const char* mode = xml.ReadAttrib("static_wpn_icon", wpnIconXmlIdx, "mode", nullptr);
+    if (mode && mode[0])
+    {
+        if (xr_strcmp(mode, "caliber") == 0)
+        {
+            XmlBadgeMode = EWpnIconHudMode::Caliber;
+        }
+        else if (xr_strcmp(mode, "ammo_text") == 0)
+        {
+            XmlBadgeMode = EWpnIconHudMode::AmmoText;
+        }
+        else
+        {
+            XmlBadgeMode = EWpnIconHudMode::Legacy;
+        }
+    }
+    else if (xml.ReadAttribInt("static_wpn_icon", wpnIconXmlIdx, "caliber", 0) == 1)
+    {
+        XmlBadgeMode = EWpnIconHudMode::Caliber;
+    }
+    else
+    {
+        XmlBadgeMode = isTextDisplay ? EWpnIconHudMode::AmmoText : EWpnIconHudMode::Legacy;
+    }
+
+    const char* explicitCatalog = xml.ReadAttrib("static_wpn_icon", wpnIconXmlIdx, "hud_group_catalog", nullptr);
+    if (!explicitCatalog || !explicitCatalog[0])
+    {
+        explicitCatalog = xml.ReadAttrib("static_wpn_icon", wpnIconXmlIdx, "caliber_config", nullptr);
+    }
+    if (explicitCatalog && explicitCatalog[0])
+    {
+        HudGroupCatalogFile = explicitCatalog;
+    }
+    else if (!HudAmmoClass::IsDefined())
+    {
+        HudGroupCatalogFile = "hud_group_catalog.xml";
+    }
+
+    if (m_ui_weapon_icon)
+    {
+        m_ui_caliber_text = UIHelper::CreateStatic(xml, "static_wpn_icon:caliber_text", m_ui_weapon_icon, false, wpnIconXmlIdx);
+        m_ui_caliber_icon = UIHelper::CreateStatic(xml, "static_wpn_icon:caliber_icon", m_ui_weapon_icon, false, wpnIconXmlIdx);
+        if (m_ui_caliber_text)
+        {
+            m_ui_caliber_text->Show(false);
+        }
+        if (m_ui_caliber_icon)
+        {
+            m_ui_caliber_icon->Show(false);
+        }
+    }
+
+    if (XmlBadgeMode == EWpnIconHudMode::Caliber)
+    {
+        if (!m_ui_weapon_icon)
+        {
+            XmlBadgeMode = isTextDisplay ? EWpnIconHudMode::AmmoText : EWpnIconHudMode::Legacy;
+        }
+        else if (!EnsureHudGroupCatalog())
+        {
+            Msg("! Caliber HUD: cannot load [%s] (configs\\ui\\); falling back to ammo name text on weapon icon",
+                HudGroupCatalogFile.c_str());
+            XmlBadgeMode = EWpnIconHudMode::AmmoText;
+        }
+    }
+
+    m_wpnIconHudMode = XmlBadgeMode;
+}
+
+bool CUIHudStatesWnd::EnsureHudGroupCatalog()
+{
+    if (m_hud_group_catalog)
+    {
+        return true;
+    }
+    if (IsHudGroupCatalogFailed)
+    {
+        return false;
+    }
+
+    CUIHudGroupCatalog* catalog = new CUIHudGroupCatalog();
+    if (HudGroupCatalogFile.size())
+    {
+        catalog->Load(HudGroupCatalogFile.c_str());
+    }
+    if (!catalog->IsUsable())
+    {
+        xr_delete(catalog);
+        IsHudGroupCatalogFailed = true;
+        return false;
+    }
+
+    m_hud_group_catalog = catalog;
+    return true;
+}
+
+CUIHudStatesWnd::EWpnIconHudMode CUIHudStatesWnd::ResolveBadgeMode() const
+{
+    switch (g_HudWeaponBadgeMode)
+    {
+    case 1:
+        return EWpnIconHudMode::Legacy;
+    case 2:
+        return EWpnIconHudMode::AmmoText;
+    case 3:
+        return EWpnIconHudMode::Caliber;
+    default:
+        return XmlBadgeMode;
+    }
+}
+
+CUIHudStatesWnd::EFireModeView CUIHudStatesWnd::ResolveFireModeView() const
+{
+    switch (g_HudWeaponFireModeView)
+    {
+    case 1:
+        return EFireModeView::Raw;
+    case 2:
+        return EFireModeView::Label;
+    case 3:
+        return m_ui_fire_mode_icon ? EFireModeView::Icon : XmlFireModeView;
+    default:
+        return XmlFireModeView;
+    }
+}
+
+void CUIHudStatesWnd::ApplyBadgeModeTransition()
+{
+    EWpnIconHudMode mode = ResolveBadgeMode();
+    if (mode == EWpnIconHudMode::Caliber && (!m_ui_weapon_icon || !EnsureHudGroupCatalog()))
+    {
+        mode = XmlBadgeMode;
+    }
+    if (mode == m_wpnIconHudMode)
+    {
+        return;
+    }
+
+    HideCaliberHudWidgets();
+    m_wpnIconHudMode = mode;
+    if (m_ui_weapon_icon)
+    {
+        m_ui_weapon_icon->SetText("");
+        m_ui_weapon_icon->SetVisual(nullptr);
+        m_ui_weapon_icon->TextureOn();
+        m_ui_weapon_icon->SetTextureColor(color_rgba(255, 255, 255, 255));
+    }
+}
+
 void CUIHudStatesWnd::HideCaliberHudWidgets()
 {
     if (m_ui_caliber_text)
@@ -738,49 +852,60 @@ void CUIHudStatesWnd::HideCaliberHudWidgets()
     {
         m_ui_caliber_icon->Show(false);
     }
-    // XML may omit caliber_text: group label is drawn on m_ui_weapon_icon
     if (!m_ui_caliber_text && m_ui_weapon_icon && m_wpnIconHudMode == EWpnIconHudMode::Caliber)
     {
         m_ui_weapon_icon->SetText("");
     }
 }
 
-shared_str CUIHudStatesWnd::ResolveFireModeDisplayText(const shared_str& fireModeCode) const
+void CUIHudStatesWnd::HideFireModeWidgets()
 {
-    if (!m_use_fire_mode_text_labels || !fireModeCode.size() || !g_pStringTable)
+    if (m_fire_mode)
     {
-        return fireModeCode;
+        m_fire_mode->Show(false);
     }
-
-    const auto it = m_fire_mode_label_map.find(fireModeCode);
-    if (it == m_fire_mode_label_map.end() || !it->second.size())
+    if (m_ui_fire_mode_icon)
     {
-        return fireModeCode;
+        m_ui_fire_mode_icon->Show(false);
     }
+}
 
-    return g_pStringTable->translate(it->second);
+void CUIHudStatesWnd::HideLegacyAmmoWidgets(bool includeSign)
+{
+    for (CUIStatic* wnd : {m_ui_weapon_cur_ammo, m_ui_weapon_fmj_ammo, m_ui_weapon_ap_ammo, m_ui_weapon_third_ammo, m_ui_grenade})
+    {
+        if (wnd)
+        {
+            wnd->Show(false);
+        }
+    }
+    if (includeSign && m_ui_weapon_sign_ammo)
+    {
+        m_ui_weapon_sign_ammo->Show(false);
+    }
+}
+
+void CUIHudStatesWnd::HideAdaptiveAmmoWidgets()
+{
+    for (CUIStatic* wnd : {m_ui_adaptive_clip, m_ui_adaptive_total})
+    {
+        if (wnd)
+        {
+            wnd->SetText("");
+            wnd->Show(false);
+        }
+    }
 }
 
 void CUIHudStatesWnd::UpdateCaliberHudForItem(CInventoryItem* item)
 {
-    if (m_wpnIconHudMode != EWpnIconHudMode::Caliber || !m_hud_group_catalog || !m_hud_group_catalog->IsLoaded())
+    if (m_wpnIconHudMode != EWpnIconHudMode::Caliber || !m_hud_group_catalog)
     {
-        return;
-    }
-    if (!item)
-    {
-        HideCaliberHudWidgets();
         return;
     }
 
-    CWeapon* wpn = item->cast_weapon();
-    if (!wpn || wpn->cast_weapon_knife() || wpn->cast_weapon_binoculars())
-    {
-        HideCaliberHudWidgets();
-        return;
-    }
-
-    if (wpn->m_ammoTypes.empty())
+    CWeapon* wpn = item ? item->cast_weapon() : nullptr;
+    if (!wpn || wpn->cast_weapon_knife() || wpn->cast_weapon_binoculars() || wpn->m_ammoTypes.empty())
     {
         HideCaliberHudWidgets();
         return;
@@ -793,720 +918,549 @@ void CUIHudStatesWnd::UpdateCaliberHudForItem(CInventoryItem* item)
         return;
     }
 
-    const shared_str ammoSect = wpn->m_ammoTypes[ammoType];
-    shared_str sectionLabel;
-    u32 groupIdx = 0;
-    if (!m_hud_group_catalog->TryGetSection(ammoSect, groupIdx, sectionLabel))
+    SHudItemBadge badge;
+    if (!m_hud_group_catalog->Resolve(wpn->m_ammoTypes[ammoType], badge) ||
+        !ApplyCaliberCatalogWeaponRow(badge, m_ui_caliber_text, m_ui_weapon_icon, m_ui_caliber_icon))
     {
         HideCaliberHudWidgets();
         return;
     }
 
-    if (!ApplyCaliberCatalogWeaponRow(
-            *m_hud_group_catalog, groupIdx, sectionLabel, m_ui_caliber_text, m_ui_weapon_icon, m_ui_caliber_icon))
+    if (badge.Group && m_ui_caliber_icon)
     {
-        HideCaliberHudWidgets();
-        return;
+        SetWeaponContextTexture(m_ui_caliber_icon, badge.Group->IconSvg.size() ? color_rgba(255, 255, 255, 255) : badge.Group->Tint);
     }
+}
+
+CUIHudStatesWnd::EHudItemKind CUIHudStatesWnd::ClassifyHudItem(CInventoryItem* item) const
+{
+    if (!item)
+    {
+        return EHudItemKind::None;
+    }
+    if (item->cast_bolt() || item->cast_custom_detector() ||
+        (m_use_adaptive_ammo_widget && (item->cast_weapon_knife() || item->cast_weapon_binoculars())))
+    {
+        return EHudItemKind::Gadget;
+    }
+    if (item->cast_weapon_knife())
+    {
+        return EHudItemKind::Knife;
+    }
+    if (item->cast_grenade())
+    {
+        return EHudItemKind::Grenade;
+    }
+    CWeapon* weapon = item->cast_weapon();
+    if (weapon && !weapon->cast_weapon_binoculars())
+    {
+        return EHudItemKind::Firearm;
+    }
+    return EHudItemKind::Other;
+}
+
+void CUIHudStatesWnd::UpdateAmmoReserveCounters(const CWeaponMagazined* Weapon)
+{
+	const u8 ActiveAmmoType = Weapon ? Weapon->AmmoType.MagazineType : u8(CWeapon::undefined_ammo_type);
+	const bool ShowPrimaryCounters = m_wpnIconHudMode != EWpnIconHudMode::Caliber;
+	const bool GroupReserves = GroupAmmoReserves && ShowPrimaryCounters && Weapon;
+	const char* FirstReserve = m_item_info.fmj_ammo.c_str();
+	const char* SecondReserve = m_item_info.ap_ammo.c_str();
+	string32 ActiveReserveText = {};
+	string32 AlternativeReserveText = {};
+
+	if (GroupReserves && xr_strcmp(m_item_info.total_ammo.c_str(), "∞") != 0)
+	{
+		// The reserve counters track the primary weapon in both firing modes.
+		const auto& AmmoTypes = Weapon->getAmmoTypes(false);
+		const u8 PrimaryAmmoType = Weapon->GetAmmoType(false);
+		if (PrimaryAmmoType < AmmoTypes.size())
+		{
+			xr_sprintf(ActiveReserveText, "%d", Weapon->GetAmmoCount_forType(AmmoTypes[PrimaryAmmoType]));
+			int AlternativeReserve = 0;
+			for (u32 Index = 0; Index < AmmoTypes.size(); ++Index)
+			{
+				if (Index != PrimaryAmmoType)
+				{
+					AlternativeReserve += Weapon->GetAmmoCount_forType(AmmoTypes[Index]);
+				}
+			}
+			if (AmmoTypes.size() > 1)
+			{
+				xr_sprintf(AlternativeReserveText, "%d", AlternativeReserve);
+			}
+			FirstReserve = ActiveReserveText;
+			SecondReserve = AlternativeReserveText;
+		}
+	}
+
+	const auto SetCounter = [this](CUIStatic* Counter, bool Visible, const char* Text, bool Active)
+	{
+		if (Counter)
+		{
+			Counter->Show(Visible);
+			if (Visible)
+			{
+				Counter->SetText(Text);
+				Counter->SetTextColor(Active ? m_ui_weapon_ammo_color_active : m_ui_weapon_ammo_color_inactive);
+			}
+		}
+	};
+
+	const bool HighlightFirstReserve = GroupReserves ? !Weapon->IsGrenadeMode() : ActiveAmmoType == 0;
+	SetCounter(m_ui_weapon_fmj_ammo, ShowPrimaryCounters, FirstReserve, HighlightFirstReserve);
+	SetCounter(m_ui_weapon_ap_ammo, ShowPrimaryCounters, SecondReserve, !GroupReserves && ActiveAmmoType == 1);
+	SetCounter(m_ui_weapon_third_ammo, !GroupReserves, m_item_info.third_ammo.c_str(), ActiveAmmoType == 2);
 }
 
 void CUIHudStatesWnd::UpdateActiveItemInfo(CActor* actor)
 {
+    ApplyBadgeModeTransition();
+
     PIItem item = actor->inventory().ActiveItem();
-    if (item)
+    const EHudItemKind kind = ClassifyHudItem(item);
+    switch (kind)
     {
-        if (item->cast_bolt() || item->cast_custom_detector() || (m_use_adaptive_ammo_widget && (item->cast_weapon_knife() || item->cast_weapon_binoculars())))
+    case EHudItemKind::None:
+        ShowNoActiveItem();
+        break;
+    case EHudItemKind::Gadget:
+        ShowGadgetItem(*item);
+        break;
+    case EHudItemKind::Knife:
+        ShowKnifeItem(*item);
+        break;
+    default:
+        ShowEquippedItem(*item, kind);
+        break;
+    }
+}
+
+void CUIHudStatesWnd::ShowNoActiveItem()
+{
+    if (m_ui_weapon_icon)
+    {
+        m_ui_weapon_icon->Show(false);
+    }
+    HideCaliberHudWidgets();
+    HideLegacyAmmoWidgets(true);
+    HideAdaptiveAmmoWidgets();
+    HideFireModeWidgets();
+    if (m_static_weapon)
+    {
+        m_static_weapon->SetText("");
+    }
+}
+
+void CUIHudStatesWnd::ShowGadgetItem(CInventoryItem& item)
+{
+    if (m_ui_weapon_icon)
+    {
+        m_ui_weapon_icon->SetText("");
+        m_ui_weapon_icon->SetVisual(nullptr);
+        m_ui_weapon_icon->TextureOff();
+        m_ui_weapon_icon->SetTextureColor(color_rgba(255, 255, 255, 0));
+        m_ui_weapon_icon->Show(true);
+    }
+
+    HideFireModeWidgets();
+    HideLegacyAmmoWidgets(true);
+    HideAdaptiveAmmoWidgets();
+    HideCaliberHudWidgets();
+
+    if (m_wpnIconHudMode == EWpnIconHudMode::Caliber && m_hud_group_catalog && m_ui_weapon_icon)
+    {
+        ApplyCaliberCatalogGadgetLine(*m_hud_group_catalog,
+            item.m_section_id,
+            m_ui_caliber_text,
+            m_ui_weapon_icon,
+            m_ui_caliber_icon,
+            item.NameShort());
+    }
+
+    if (m_static_weapon)
+    {
+        m_static_weapon->SetText(item.NameShort());
+    }
+}
+
+void CUIHudStatesWnd::ShowKnifeItem(CInventoryItem& item)
+{
+    m_item_info.clear();
+    if (m_ui_weapon_icon)
+    {
+        m_ui_weapon_icon->TextureOn();
+        m_ui_weapon_icon->SetText("");
+        m_ui_weapon_icon->SetTextureColor(color_rgba(255, 255, 255, 255));
+        SetAmmoIcon(item.m_section_id);
+    }
+    if (m_static_weapon)
+    {
+        m_static_weapon->SetText(item.NameShort());
+    }
+
+    HideFireModeWidgets();
+    HideLegacyAmmoWidgets(true);
+    HideAdaptiveAmmoWidgets();
+    HideCaliberHudWidgets();
+}
+
+void CUIHudStatesWnd::ShowEquippedItem(CInventoryItem& item, EHudItemKind kind)
+{
+    if (m_b_force_update)
+    {
+        if (item.cast_weapon())
         {
-            if (m_ui_weapon_icon)
-            {
-                m_ui_weapon_icon->SetText("");
-                m_ui_weapon_icon->SetVisual(nullptr);
-                m_ui_weapon_icon->TextureOff();
-                m_ui_weapon_icon->SetTextureColor(color_rgba(255, 255, 255, 0));
-                m_ui_weapon_icon->Show(true);
-            }
-
-            if (m_fire_mode)
-            {
-                m_fire_mode->Show(false);
-            }
-            if (m_ui_fire_mode_icon)
-            {
-                m_ui_fire_mode_icon->Show(false);
-            }
-            if (m_ui_weapon_cur_ammo)
-            {
-                m_ui_weapon_cur_ammo->Show(false);
-            }
-            if (m_ui_weapon_fmj_ammo)
-            {
-                m_ui_weapon_fmj_ammo->Show(false);
-            }
-            if (m_ui_weapon_ap_ammo)
-            {
-                m_ui_weapon_ap_ammo->Show(false);
-            }
-            if (m_ui_weapon_third_ammo)
-            {
-                m_ui_weapon_third_ammo->Show(false);
-            }
-            if (m_ui_weapon_sign_ammo)
-            {
-                m_ui_weapon_sign_ammo->Show(false);
-            }
-            if (m_ui_grenade)
-            {
-                m_ui_grenade->Show(false);
-            }
-            if (m_ui_adaptive_clip)
-            {
-                m_ui_adaptive_clip->SetText("");
-                m_ui_adaptive_clip->Show(false);
-            }
-            if (m_ui_adaptive_total)
-            {
-                m_ui_adaptive_total->SetText("");
-                m_ui_adaptive_total->Show(false);
-            }
-            HideCaliberHudWidgets();
-
-            if (m_wpnIconHudMode == EWpnIconHudMode::Caliber && m_hud_group_catalog && m_hud_group_catalog->IsLoaded() && m_ui_weapon_icon)
-            {
-                ApplyCaliberCatalogGadgetLine(*m_hud_group_catalog,
-                    item->m_section_id,
-                    m_ui_caliber_text,
-                    m_ui_weapon_icon,
-                    m_ui_caliber_icon,
-                    item->NameShort());
-            }
-
-            if (m_static_weapon)
-            {
-                m_static_weapon->SetText(item->NameShort());
-            }
-            return;
+            item.cast_weapon()->ForceUpdateAmmo();
         }
+        m_b_force_update = false;
+    }
 
-        if (item->cast_weapon_knife())
+    item.GetBriefInfo(m_item_info);
+
+    if (m_static_weapon)
+    {
+        string256 ammoName;
+        if (m_item_info.fire_mode.size())
         {
-            m_item_info.clear();
-            if (m_use_adaptive_ammo_widget)
-            {
-                if (m_wpnIconHudMode == EWpnIconHudMode::AmmoText && m_ui_weapon_icon)
-                {
-                    m_ui_weapon_icon->SetTextureColor(color_rgba(255, 255, 255, 0));
-                    m_ui_weapon_icon->SetText(item->NameShort());
-                    m_ui_weapon_icon->Show(true);
-                }
-                else if (m_ui_weapon_icon)
-                {
-                    m_ui_weapon_icon->Show(false);
-                    m_ui_weapon_icon->SetText("");
-                }
-            }
-            else
-            {
-                if (m_ui_weapon_icon)
-                {
-					m_ui_weapon_icon->TextureOn();
-					m_ui_weapon_icon->SetText("");
-					m_ui_weapon_icon->SetTextureColor(color_rgba(255, 255, 255, 255));
-					SetAmmoIcon(item->m_section_id);
-                }
-            }
-            if (m_static_weapon)
-            {
-                m_static_weapon->SetText(item->NameShort());
-            }
-            if (m_fire_mode)
-            {
-                m_fire_mode->Show(false);
-            }
-            if (m_ui_fire_mode_icon)
-            {
-                m_ui_fire_mode_icon->Show(false);
-            }
-            if (m_ui_weapon_cur_ammo)
-            {
-                m_ui_weapon_cur_ammo->Show(false);
-            }
-            if (m_ui_weapon_fmj_ammo)
-            {
-                m_ui_weapon_fmj_ammo->Show(false);
-            }
-            if (m_ui_weapon_ap_ammo)
-            {
-                m_ui_weapon_ap_ammo->Show(false);
-            }
-            if (m_ui_weapon_third_ammo)
-            {
-                m_ui_weapon_third_ammo->Show(false);
-            }
-            if (m_ui_weapon_sign_ammo)
-            {
-                m_ui_weapon_sign_ammo->Show(false);
-            }
-            if (m_ui_grenade)
-            {
-                m_ui_grenade->Show(false);
-            }
-            if (m_ui_adaptive_clip)
-            {
-                m_ui_adaptive_clip->SetText("");
-                m_ui_adaptive_clip->Show(false);
-            }
-            if (m_ui_adaptive_total)
-            {
-                m_ui_adaptive_total->SetText("");
-                m_ui_adaptive_total->Show(false);
-            }
-            HideCaliberHudWidgets();
-            return;
-        }
-
-        if (m_b_force_update)
-        {
-            if (item->cast_weapon())
-            {
-                item->cast_weapon()->ForceUpdateAmmo();
-            }
-            m_b_force_update = false;
-        }
-
-        item->GetBriefInfo(m_item_info);
-
-        if (m_static_weapon)
-        {
-            string256 ammoName;
-            if (m_item_info.fire_mode.size())
-            {
-                xr_sprintf(ammoName, sizeof(ammoName), "%s (%s)", m_item_info.name.c_str(), m_item_info.fire_mode.c_str());
-            }
-            else
-            {
-                xr_sprintf(ammoName, "%s", m_item_info.name.c_str());
-            }
-
-            m_static_weapon->SetText(ammoName);
-        }
-
-        // Fire mode display: localized labels, icons, or raw queue code
-        if (m_fire_mode)
-        {
-            if (m_use_fire_mode_text_labels)
-            {
-                m_fire_mode->SetText(ResolveFireModeDisplayText(m_item_info.fire_mode).c_str());
-                m_fire_mode->Show(true);
-                if (m_ui_fire_mode_icon)
-                {
-                    m_ui_fire_mode_icon->Show(false);
-                }
-            }
-            else if (m_use_fire_mode_icons && m_ui_fire_mode_icon)
-            {
-                // Icon mode
-                shared_str fire_mode_str = m_item_info.fire_mode.c_str();
-                auto it = m_fire_mode_icon_map.find(fire_mode_str);
-
-                if (it != m_fire_mode_icon_map.end())
-                {
-                    shared_str icon_name = it->second;
-
-                    // Try to load texture from ui_textures_descr
-                    if (CUITextureMaster::ItemExist(icon_name.c_str()))
-                    {
-                        m_ui_fire_mode_icon->InitTexture(icon_name.c_str());
-                        m_ui_fire_mode_icon->SetStretchTexture(true);
-                        m_ui_fire_mode_icon->Show(true);
-                        m_fire_mode->Show(false);
-                    }
-                    else
-                    {
-                        // Fallback to text if icon not found
-                        m_fire_mode->SetText(ResolveFireModeDisplayText(m_item_info.fire_mode).c_str());
-                        m_fire_mode->Show(true);
-                        m_ui_fire_mode_icon->Show(false);
-                    }
-                }
-                else
-                {
-                    // No mapping found, use text
-                    m_fire_mode->SetText(ResolveFireModeDisplayText(m_item_info.fire_mode).c_str());
-                    m_fire_mode->Show(true);
-                    m_ui_fire_mode_icon->Show(false);
-                }
-            }
-            else
-            {
-                // Text mode (default raw codes: 1 / A / 2 / 3)
-                m_fire_mode->SetText(m_item_info.fire_mode.c_str());
-                m_fire_mode->Show(true);
-                if (m_ui_fire_mode_icon)
-                {
-                    m_ui_fire_mode_icon->Show(false);
-                }
-            }
-        }
-
-        // Weapon icon: mode is chosen from static_wpn_icon XML (Caliber > AmmoText > Legacy)
-        if (m_wpnIconHudMode == EWpnIconHudMode::AmmoText)
-        {
-            shared_str displayText;
-
-            if (item->cast_weapon_binoculars())
-            {
-                displayText._set(item->NameShort());
-            }
-            else if (item->cast_grenade())
-            {
-                displayText._set(item->NameShort());
-            }
-            else if (item->cast_bolt())
-            {
-                displayText._set(item->NameShort());
-            }
-            else
-            {
-                CWeapon* weapon = item->cast_weapon();
-                if (weapon)
-                {
-                    if (m_weapon_icon_show_weapon_name)
-                    {
-                        displayText._set(item->NameShort());
-                    }
-                    else if (weapon->m_ammoTypes.size() > 0)
-                    {
-                        u8 currAmmoType = weapon->GetAmmoType();
-                        if (currAmmoType < weapon->m_ammoTypes.size())
-                        {
-                            const char* ammoSection = weapon->m_ammoTypes[currAmmoType].c_str();
-                            if (pSettings->section_exist(ammoSection))
-                            {
-                                shared_str invNameShortId = pSettings->r_string(ammoSection, "inv_name_short");
-                                displayText._set(g_pStringTable->translate(invNameShortId));
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (m_ui_weapon_icon)
-			{
-				if (displayText.size())
-				{
-					m_ui_weapon_icon->SetTextureColor(color_rgba(255, 255, 255, 0));
-					m_ui_weapon_icon->SetText(displayText.c_str());
-					m_ui_weapon_icon->Show(true);
-				}
-				else
-				{
-					m_ui_weapon_icon->Show(false);
-				}
-			}
-        }
-		else if (m_ui_weapon_icon && m_wpnIconHudMode == EWpnIconHudMode::Caliber)
-        {
-            // Labels are on caliber_text / caliber_icon; parent must not draw SetAmmoIcon (would cover children visually)
-            m_ui_weapon_icon->SetText("");
-            m_ui_weapon_icon->SetVisual(nullptr);
-            m_ui_weapon_icon->TextureOff();
-            m_ui_weapon_icon->SetTextureColor(color_rgba(255, 255, 255, 0));
-            m_ui_weapon_icon->Show(true);
-        }
-		else if (m_ui_weapon_icon)
-        {
-            m_ui_weapon_icon->TextureOn();
-            m_ui_weapon_icon->SetText("");
-            m_ui_weapon_icon->SetTextureColor(color_rgba(255, 255, 255, 255));
-            SetAmmoIcon(m_item_info.icon.c_str());
-        }
-
-        if (m_use_adaptive_ammo_widget && m_ui_adaptive_clip && m_ui_adaptive_total)
-        {
-            CGrenade* grenade = item->cast_grenade();
-            if (grenade)
-            {
-                const int clipCount = 1;
-                int totalCount = m_item_info.cur_ammo.size() ? atoi(m_item_info.cur_ammo.c_str()) : 0;
-                const bool isTotalInfinity = (xr_strcmp(m_item_info.cur_ammo.c_str(), "∞") == 0);
-                totalCount = (totalCount >= 0) ? totalCount : 0;
-
-                string64 clipBuf;
-                string64 totalBuf;
-                const bool hasSeparator = m_adaptive_total_separator[0] != 0;
-                xr_sprintf(clipBuf, "%d", clipCount);
-                if (isTotalInfinity)
-                {
-                    if (hasSeparator)
-                    {
-                        xr_sprintf(totalBuf, "%s %s", m_adaptive_total_separator, "∞");
-                    }
-                    else
-                    {
-                        xr_strcpy(totalBuf, "∞");
-                    }
-                }
-                else
-                {
-                    if (hasSeparator)
-                    {
-                        xr_sprintf(totalBuf, "%s %d", m_adaptive_total_separator, totalCount);
-                    }
-                    else
-                    {
-                        xr_sprintf(totalBuf, "%d", totalCount);
-                    }
-                }
-
-                m_ui_adaptive_clip->SetText(clipBuf);
-                m_ui_adaptive_clip->Show(true);
-                m_ui_adaptive_total->SetText(totalBuf);
-                m_ui_adaptive_total->Show(true);
-
-                if (m_ui_weapon_cur_ammo)
-                {
-                    m_ui_weapon_cur_ammo->Show(false);
-                }
-                if (m_ui_weapon_fmj_ammo)
-                {
-                    m_ui_weapon_fmj_ammo->Show(false);
-                }
-                if (m_ui_weapon_ap_ammo)
-                {
-                    m_ui_weapon_ap_ammo->Show(false);
-                }
-                if (m_ui_weapon_third_ammo)
-                {
-                    m_ui_weapon_third_ammo->Show(false);
-                }
-                if (m_ui_grenade)
-                {
-                    m_ui_grenade->Show(false);
-                }
-                HideCaliberHudWidgets();
-                return;
-            }
-
-            CWeapon* weapon = item->cast_weapon();
-            if (weapon && !weapon->cast_weapon_binoculars())
-            {
-                int clipCount = 0;
-                int totalCount = 0;
-                bool isClipInfinity = false;
-                bool isTotalInfinity = false;
-
-                CWeaponMagazinedWGrenade* wpnGL = item->cast_weapon_magazined_w_grenade();
-                if (wpnGL && wpnGL->m_bGrenadeMode)
-                {
-                    isClipInfinity = (xr_strcmp(m_item_info.cur_ammo.c_str(), "∞") == 0);
-                    isTotalInfinity = (xr_strcmp(m_item_info.grenade.c_str(), "∞") == 0);
-                    if (!isClipInfinity)
-                    {
-                        clipCount = m_item_info.cur_ammo.size() ? atoi(m_item_info.cur_ammo.c_str()) : 0;
-                    }
-                    if (!isTotalInfinity)
-                    {
-                        totalCount = m_item_info.grenade.size() ? atoi(m_item_info.grenade.c_str()) : 0;
-                    }
-                }
-                else
-                {
-                    CWeaponMagazined* wpnM = item->cast_weapon_magazined();
-                    if (wpnM)
-                    {
-                        isClipInfinity = (xr_strcmp(m_item_info.cur_ammo.c_str(), "∞") == 0);
-                        if (!isClipInfinity)
-                        {
-                            if (m_item_info.cur_ammo.size())
-                            {
-                                clipCount = atoi(m_item_info.cur_ammo.c_str());
-                            }
-                            else
-                            {
-                                clipCount = wpnM->GetAmmoElapsed() + wpnM->GetAmmoChamberElapsed();
-                            }
-                        }
-                        const char* ammoStr = nullptr;
-                        if (wpnM->AmmoType.MagazineType == 0 && m_item_info.fmj_ammo.size())
-                        {
-                            ammoStr = m_item_info.fmj_ammo.c_str();
-                        }
-                        else if (wpnM->AmmoType.MagazineType == 1 && m_item_info.ap_ammo.size())
-                        {
-                            ammoStr = m_item_info.ap_ammo.c_str();
-                        }
-                        else if (wpnM->AmmoType.MagazineType == 2 && m_item_info.third_ammo.size())
-                        {
-                            ammoStr = m_item_info.third_ammo.c_str();
-                        }
-                        if (ammoStr)
-                        {
-                            isTotalInfinity = (xr_strcmp(ammoStr, "∞") == 0);
-                            if (!isTotalInfinity)
-                            {
-                                totalCount = atoi(ammoStr);
-                            }
-                        }
-                    }
-                }
-
-                clipCount = (clipCount >= 0) ? clipCount : 0;
-                totalCount = (totalCount >= 0) ? totalCount : 0;
-
-                string64 clipBuf;
-                string64 totalBuf;
-                const bool hasSeparator = m_adaptive_total_separator[0] != 0;
-                if (isClipInfinity)
-                {
-                    xr_strcpy(clipBuf, "∞");
-                }
-                else
-                {
-                    xr_sprintf(clipBuf, "%d", clipCount);
-                }
-                if (isTotalInfinity)
-                {
-                    if (hasSeparator)
-                    {
-                        xr_sprintf(totalBuf, "%s %s", m_adaptive_total_separator, "∞");
-                    }
-                    else
-                    {
-                        xr_strcpy(totalBuf, "∞");
-                    }
-                }
-                else
-                {
-                    if (hasSeparator)
-                    {
-                        xr_sprintf(totalBuf, "%s %d", m_adaptive_total_separator, totalCount);
-                    }
-                    else
-                    {
-                        xr_sprintf(totalBuf, "%d", totalCount);
-                    }
-                }
-
-                m_ui_adaptive_clip->SetText(clipBuf);
-                m_ui_adaptive_clip->Show(true);
-                m_ui_adaptive_total->SetText(totalBuf);
-                m_ui_adaptive_total->Show(true);
-
-                if (m_ui_weapon_cur_ammo)
-                {
-                    m_ui_weapon_cur_ammo->Show(false);
-                }
-                if (m_ui_weapon_fmj_ammo)
-                {
-                    m_ui_weapon_fmj_ammo->Show(false);
-                }
-                if (m_ui_weapon_ap_ammo)
-                {
-                    m_ui_weapon_ap_ammo->Show(false);
-                }
-                if (m_ui_weapon_third_ammo)
-                {
-                    m_ui_weapon_third_ammo->Show(false);
-                }
-                if (m_ui_grenade)
-                {
-                    m_ui_grenade->Show(false);
-                }
-                UpdateCaliberHudForItem(item);
-                return;
-            }
-            else
-            {
-                m_ui_adaptive_clip->SetText("");
-                m_ui_adaptive_clip->Show(false);
-                m_ui_adaptive_total->SetText("");
-                m_ui_adaptive_total->Show(false);
-                HideCaliberHudWidgets();
-                return;
-            }
-        }
-
-        if (m_ui_weapon_cur_ammo)
-        {
-            m_ui_weapon_cur_ammo->Show(true);
-            m_ui_weapon_cur_ammo->SetText(m_item_info.cur_ammo.c_str());
-        }
-
-        if (m_wpnIconHudMode == EWpnIconHudMode::Caliber)
-        {
-            if (m_ui_weapon_fmj_ammo)
-            {
-                m_ui_weapon_fmj_ammo->Show(false);
-            }
-            if (m_ui_weapon_ap_ammo)
-            {
-                m_ui_weapon_ap_ammo->Show(false);
-            }
+            xr_sprintf(ammoName, sizeof(ammoName), "%s (%s)", m_item_info.name.c_str(), m_item_info.fire_mode.c_str());
         }
         else
         {
-            if (m_ui_weapon_fmj_ammo)
-            {
-                m_ui_weapon_fmj_ammo->Show(true);
-                m_ui_weapon_fmj_ammo->SetText(m_item_info.fmj_ammo.c_str());
-                m_ui_weapon_fmj_ammo->SetTextColor(m_ui_weapon_ammo_color_inactive);
-            }
-
-            if (m_ui_weapon_ap_ammo)
-            {
-                m_ui_weapon_ap_ammo->Show(true);
-                m_ui_weapon_ap_ammo->SetText(m_item_info.ap_ammo.c_str());
-                m_ui_weapon_ap_ammo->SetTextColor(m_ui_weapon_ammo_color_inactive);
-            }
+            xr_sprintf(ammoName, "%s", m_item_info.name.c_str());
         }
+        m_static_weapon->SetText(ammoName);
+    }
 
-        if (m_ui_weapon_third_ammo)
+    UpdateFireModeWidgets(item);
+    UpdateWeaponBadge(item);
+
+    if (m_use_adaptive_ammo_widget && m_ui_adaptive_clip && m_ui_adaptive_total)
+    {
+        UpdateAdaptiveAmmo(item, kind);
+        return;
+    }
+
+    UpdateLegacyAmmo(item);
+    UpdateCaliberHudForItem(&item);
+}
+
+shared_str CUIHudStatesWnd::ResolveFireModeCode(CInventoryItem& item) const
+{
+    CWeaponMagazinedWGrenade* wpnGL = item.cast_weapon_magazined_w_grenade();
+    if (wpnGL && wpnGL->m_bGrenadeMode && FireModeTable.HasGrenadeLauncher())
+    {
+        return HudFireMode::GrenadeLauncherCode;
+    }
+    return m_item_info.fire_mode;
+}
+
+void CUIHudStatesWnd::UpdateFireModeWidgets(CInventoryItem& item)
+{
+    if (!m_fire_mode)
+    {
+        return;
+    }
+
+    const shared_str code = ResolveFireModeCode(item);
+    const EFireModeView view = ResolveFireModeView();
+    if (view == EFireModeView::Icon && m_ui_fire_mode_icon)
+    {
+        shared_str iconName;
+        if (FireModeTable.FindIcon(code, iconName) && CUITextureMaster::ItemExist(iconName.c_str()))
         {
-            m_ui_weapon_third_ammo->Show(true);
-            m_ui_weapon_third_ammo->SetText(m_item_info.third_ammo.c_str());
-            m_ui_weapon_third_ammo->SetTextColor(m_ui_weapon_ammo_color_inactive);
+            m_ui_fire_mode_icon->InitTexture(iconName.c_str());
+            m_ui_fire_mode_icon->SetStretchTexture(true);
+            m_ui_fire_mode_icon->Show(true);
+            m_fire_mode->Show(false);
+            return;
         }
+    }
 
-        CWeaponMagazined* wpnm = item->cast_weapon_magazined();
-        if (m_wpnIconHudMode != EWpnIconHudMode::Caliber)
-        {
-            if (wpnm)
-            {
-                if (wpnm->AmmoType.MagazineType == 0 && m_ui_weapon_fmj_ammo)
-                {
-                    m_ui_weapon_fmj_ammo->SetTextColor(m_ui_weapon_ammo_color_active);
-                }
-                else if (wpnm->AmmoType.MagazineType == 1 && m_ui_weapon_ap_ammo)
-                {
-                    m_ui_weapon_ap_ammo->SetTextColor(m_ui_weapon_ammo_color_active);
-                }
-                else if (wpnm->AmmoType.MagazineType == 2 && m_ui_weapon_third_ammo)
-                {
-                    m_ui_weapon_third_ammo->SetTextColor(m_ui_weapon_ammo_color_active);
-                }
-            }
-        }
-        else if (wpnm && m_ui_weapon_third_ammo)
-        {
-            if (wpnm->AmmoType.MagazineType == 2)
-            {
-                m_ui_weapon_third_ammo->SetTextColor(m_ui_weapon_ammo_color_active);
-            }
-            else
-            {
-                m_ui_weapon_third_ammo->SetTextColor(m_ui_weapon_ammo_color_inactive);
-            }
-        }
-
-        if (m_ui_weapon_sign_ammo)
-        {
-            if (m_item_info.cur_ammo.size())
-            {
-                string64 temp;
-                if (item->cast_missile() && item->cast_missile()->cast_grenade())
-                {
-                    xr_sprintf(temp, "%s", m_item_info.cur_ammo.c_str());
-                }
-                else
-                {
-                    xr_sprintf(temp, "%s/%s", m_item_info.cur_ammo.c_str(), m_item_info.total_ammo.c_str());
-                }
-
-                m_ui_weapon_sign_ammo->Show(true);
-                m_ui_weapon_sign_ammo->SetText(temp);
-            }
-            else
-            {
-                m_ui_weapon_sign_ammo->Show(false);
-            }
-        }
-
-        if (m_fire_mode)
-        {
-            m_fire_mode->Show(true);
-        }
-
-        if (m_ui_grenade)
-        {
-            m_ui_grenade->Show(true);
-            m_ui_grenade->SetText(m_item_info.grenade.c_str());
-
-            CWeaponMagazinedWGrenade* wpn = item->cast_weapon_magazined_w_grenade();
-            if (wpn && wpn->m_bGrenadeMode)
-            {
-                m_ui_grenade->SetTextColor(m_ui_weapon_ammo_color_active);
-            }
-            else
-            {
-                m_ui_grenade->SetTextColor(m_ui_weapon_ammo_color_inactive);
-            }
-        }
-
-        UpdateCaliberHudForItem(item);
+    shared_str labelId;
+    if (view == EFireModeView::Label && code.size() && g_pStringTable && FireModeTable.FindLabel(code, labelId))
+    {
+        m_fire_mode->SetText(g_pStringTable->translate(labelId).c_str());
     }
     else
     {
-		if (m_ui_weapon_icon)
-		{
-			m_ui_weapon_icon->Show(false);
-		}
+        m_fire_mode->SetText(code.c_str());
+    }
+    m_fire_mode->Show(true);
+    if (m_ui_fire_mode_icon)
+    {
+        m_ui_fire_mode_icon->Show(false);
+    }
+}
+
+void CUIHudStatesWnd::UpdateWeaponBadge(CInventoryItem& item)
+{
+    if (!m_ui_weapon_icon)
+    {
+        return;
+    }
+
+    if (m_wpnIconHudMode == EWpnIconHudMode::AmmoText)
+    {
+        shared_str displayText;
+        CWeapon* weapon = item.cast_weapon();
+        if (item.cast_weapon_binoculars() || item.cast_grenade() || item.cast_bolt())
+        {
+            displayText._set(item.NameShort());
+        }
+        else if (weapon)
+        {
+            if (m_weapon_icon_show_weapon_name)
+            {
+                displayText._set(item.NameShort());
+            }
+            else if (weapon->m_ammoTypes.size() > 0)
+            {
+                const u8 currAmmoType = weapon->GetAmmoType();
+                if (currAmmoType < weapon->m_ammoTypes.size())
+                {
+                    const char* ammoSection = weapon->m_ammoTypes[currAmmoType].c_str();
+                    if (pSettings->section_exist(ammoSection))
+                    {
+                        const shared_str invNameShortId = pSettings->r_string(ammoSection, "inv_name_short");
+                        displayText._set(g_pStringTable->translate(invNameShortId));
+                    }
+                }
+            }
+        }
+
+        if (displayText.size())
+        {
+            m_ui_weapon_icon->SetTextureColor(color_rgba(255, 255, 255, 0));
+            m_ui_weapon_icon->SetText(displayText.c_str());
+            m_ui_weapon_icon->Show(true);
+        }
+        else
+        {
+            m_ui_weapon_icon->Show(false);
+        }
+        return;
+    }
+
+    if (m_wpnIconHudMode == EWpnIconHudMode::Caliber)
+    {
+        m_ui_weapon_icon->SetText("");
+        m_ui_weapon_icon->SetVisual(nullptr);
+        m_ui_weapon_icon->TextureOff();
+        m_ui_weapon_icon->SetTextureColor(color_rgba(255, 255, 255, 0));
+        m_ui_weapon_icon->Show(true);
+        return;
+    }
+
+    m_ui_weapon_icon->TextureOn();
+    m_ui_weapon_icon->SetText("");
+    m_ui_weapon_icon->SetTextureColor(color_rgba(255, 255, 255, 255));
+    SetAmmoIcon(m_item_info.icon.c_str());
+}
+
+void CUIHudStatesWnd::UpdateAdaptiveAmmo(CInventoryItem& item, EHudItemKind kind)
+{
+    if (kind == EHudItemKind::Grenade)
+    {
+        SHudAmmoCount count;
+        count.Clip = 1;
+        count.TotalInfinity = (xr_strcmp(m_item_info.cur_ammo.c_str(), "∞") == 0);
+        count.Total = m_item_info.cur_ammo.size() ? std::max(atoi(m_item_info.cur_ammo.c_str()), 0) : 0;
+        SetAdaptiveAmmoText(count);
+        HideLegacyAmmoWidgets(false);
         HideCaliberHudWidgets();
+        return;
+    }
 
-        if (m_ui_weapon_cur_ammo)
+    if (kind == EHudItemKind::Firearm)
+    {
+        SHudAmmoCount count;
+        ComputeFirearmAmmo(item, count);
+        SetAdaptiveAmmoText(count);
+        HideLegacyAmmoWidgets(false);
+        UpdateCaliberHudForItem(&item);
+        return;
+    }
+
+    HideAdaptiveAmmoWidgets();
+    HideCaliberHudWidgets();
+}
+
+void CUIHudStatesWnd::ComputeFirearmAmmo(CInventoryItem& item, SHudAmmoCount& outCount) const
+{
+    bool isMagazineReserve = false;
+    int magazineSize = 0;
+
+    CWeaponMagazinedWGrenade* wpnGL = item.cast_weapon_magazined_w_grenade();
+    if (wpnGL && wpnGL->m_bGrenadeMode)
+    {
+        outCount.ClipInfinity = (xr_strcmp(m_item_info.cur_ammo.c_str(), "∞") == 0);
+        outCount.TotalInfinity = (xr_strcmp(m_item_info.grenade.c_str(), "∞") == 0);
+        if (!outCount.ClipInfinity)
         {
-            m_ui_weapon_cur_ammo->Show(false);
+            outCount.Clip = m_item_info.cur_ammo.size() ? atoi(m_item_info.cur_ammo.c_str()) : 0;
+        }
+        if (!outCount.TotalInfinity)
+        {
+            outCount.Total = m_item_info.grenade.size() ? atoi(m_item_info.grenade.c_str()) : 0;
+        }
+    }
+    else if (CWeaponMagazined* wpnM = item.cast_weapon_magazined())
+    {
+        outCount.ClipInfinity = (xr_strcmp(m_item_info.cur_ammo.c_str(), "∞") == 0);
+        if (!outCount.ClipInfinity)
+        {
+            if (m_item_info.cur_ammo.size())
+            {
+                outCount.Clip = atoi(m_item_info.cur_ammo.c_str());
+            }
+            else
+            {
+                outCount.Clip = wpnM->GetAmmoElapsed() + wpnM->GetAmmoChamberElapsed();
+            }
         }
 
-        if (m_ui_adaptive_clip)
+        const char* ammoStr = nullptr;
+        if (wpnM->AmmoType.MagazineType == 0 && m_item_info.fmj_ammo.size())
         {
-            m_ui_adaptive_clip->SetText("");
-            m_ui_adaptive_clip->Show(false);
+            ammoStr = m_item_info.fmj_ammo.c_str();
         }
-        if (m_ui_adaptive_total)
+        else if (wpnM->AmmoType.MagazineType == 1 && m_item_info.ap_ammo.size())
         {
-            m_ui_adaptive_total->SetText("");
-            m_ui_adaptive_total->Show(false);
+            ammoStr = m_item_info.ap_ammo.c_str();
+        }
+        else if (wpnM->AmmoType.MagazineType == 2 && m_item_info.third_ammo.size())
+        {
+            ammoStr = m_item_info.third_ammo.c_str();
+        }
+        if (ammoStr)
+        {
+            outCount.TotalInfinity = (xr_strcmp(ammoStr, "∞") == 0);
+            if (!outCount.TotalInfinity)
+            {
+                outCount.Total = atoi(ammoStr);
+            }
         }
 
-        if (m_ui_weapon_fmj_ammo)
-        {
-            m_ui_weapon_fmj_ammo->Show(false);
-        }
+        isMagazineReserve = IsMagazineReserve();
+        magazineSize = wpnM->GetAmmoMagSize();
+        outCount.Chamber = wpnM->GetAmmoChamberElapsed();
+    }
 
-        if (m_ui_weapon_ap_ammo)
-        {
-            m_ui_weapon_ap_ammo->Show(false);
-        }
+    if (CWeapon* weapon = item.cast_weapon())
+    {
+        outCount.MagSize = weapon->GetAmmoMagSize();
+    }
 
-        if (m_ui_weapon_sign_ammo)
+    outCount.Clip = std::max(outCount.Clip, 0);
+    outCount.Total = std::max(outCount.Total, 0);
+
+    if (isMagazineReserve && !outCount.TotalInfinity && magazineSize > 0)
+    {
+        outCount.Total = (outCount.Total + magazineSize - 1) / magazineSize;
+        outCount.IsMags = true;
+    }
+}
+
+bool CUIHudStatesWnd::IsMagazineReserve() const
+{
+    if (g_HudWeaponAmmoReserve == 1)
+    {
+        return false;
+    }
+    if (g_HudWeaponAmmoReserve == 2)
+    {
+        return true;
+    }
+    return XmlAmmoReserve == EAmmoReserveView::Mags;
+}
+
+void CUIHudStatesWnd::SetAdaptiveAmmoText(const SHudAmmoCount& count)
+{
+    string64 clipBuf;
+    string64 totalBuf;
+    const bool hasSeparator = m_adaptive_total_separator[0] != 0;
+
+    if (count.ClipInfinity)
+    {
+        xr_strcpy(clipBuf, "∞");
+    }
+    else
+    {
+        xr_sprintf(clipBuf, "%d", count.Clip);
+    }
+
+    if (count.TotalInfinity)
+    {
+        if (hasSeparator)
+        {
+            xr_sprintf(totalBuf, "%s %s", m_adaptive_total_separator, "∞");
+        }
+        else
+        {
+            xr_strcpy(totalBuf, "∞");
+        }
+    }
+    else if (hasSeparator)
+    {
+        xr_sprintf(totalBuf, "%s %d", m_adaptive_total_separator, count.Total);
+    }
+    else
+    {
+        xr_sprintf(totalBuf, "%d", count.Total);
+    }
+
+    if (count.IsMags && MagsSuffix.size())
+    {
+        xr_strcat(totalBuf, " ");
+        xr_strcat(totalBuf, g_pStringTable->translate(MagsSuffix).c_str());
+    }
+
+    m_ui_adaptive_clip->SetText(clipBuf);
+    m_ui_adaptive_clip->Show(true);
+    m_ui_adaptive_total->SetText(totalBuf);
+    m_ui_adaptive_total->Show(true);
+}
+
+void CUIHudStatesWnd::UpdateLegacyAmmo(CInventoryItem& item)
+{
+    if (m_ui_weapon_cur_ammo)
+    {
+        m_ui_weapon_cur_ammo->Show(true);
+        m_ui_weapon_cur_ammo->SetText(m_item_info.cur_ammo.c_str());
+    }
+
+	UpdateAmmoReserveCounters(item.cast_weapon_magazined());
+
+    if (m_ui_weapon_sign_ammo)
+    {
+        if (m_item_info.cur_ammo.size())
+        {
+            string64 temp;
+            if (item.cast_missile() && item.cast_missile()->cast_grenade())
+            {
+                xr_sprintf(temp, "%s", m_item_info.cur_ammo.c_str());
+            }
+            else
+            {
+                xr_sprintf(temp, "%s/%s", m_item_info.cur_ammo.c_str(), m_item_info.total_ammo.c_str());
+            }
+            m_ui_weapon_sign_ammo->Show(true);
+            m_ui_weapon_sign_ammo->SetText(temp);
+        }
+        else
         {
             m_ui_weapon_sign_ammo->Show(false);
         }
+    }
 
-        if (m_ui_weapon_third_ammo)
-        {
-            m_ui_weapon_third_ammo->Show(false); // Alundaio: Third Ammo
-        }
+    if (m_ui_grenade)
+    {
+        m_ui_grenade->Show(true);
+        m_ui_grenade->SetText(m_item_info.grenade.c_str());
 
-        if (m_static_weapon)
-        {
-            m_static_weapon->SetText("");
-        }
-
-        if (m_fire_mode)
-        {
-            m_fire_mode->Show(false);
-        }
-
-        if (m_ui_fire_mode_icon)
-        {
-            m_ui_fire_mode_icon->Show(false);
-        }
-
-        if (m_ui_grenade)
-        {
-            m_ui_grenade->Show(false);
-        }
+        CWeaponMagazinedWGrenade* wpn = item.cast_weapon_magazined_w_grenade();
+        m_ui_grenade->SetTextColor((wpn && wpn->m_bGrenadeMode) ? m_ui_weapon_ammo_color_active : m_ui_weapon_ammo_color_inactive);
     }
 }
 
@@ -1920,39 +1874,7 @@ void CUIHudStatesWnd::UpdateIndicatorType( CActor* actor, ALife::EInfluenceType 
     }
     float           hit_power = m_zone_cur_power[type];
     ALife::EHitType hit_type  = m_zone_hit_type[type];
-
-    CCustomOutfit* outfit = actor->GetOutfit();
-    CHelmet* helmet = actor->GetHelmet();
-    float protect = (outfit) ? outfit->GetDefHitTypeProtection( hit_type ) : 0.0f;
-    protect += (helmet) ? helmet->GetDefHitTypeProtection(hit_type) : 0.0f;
-    protect += actor->GetProtection_ArtefactsOnBelt( hit_type );
-
-    CEntityCondition::BOOSTER_MAP& cur_booster_influences = actor->conditions().GetCurBoosterInfluences();
-    CEntityCondition::BOOSTER_MAP::const_iterator it;
-    if (hit_type == ALife::eHitTypeChemicalBurn)
-    {
-        it = cur_booster_influences.find(eBoostChemicalBurnProtection);
-        if (it != cur_booster_influences.end())
-        {
-            protect += it->second.fBoostValue;
-        }
-    }
-    else if (hit_type == ALife::eHitTypeRadiation)
-    {
-        it = cur_booster_influences.find(eBoostRadiationProtection);
-        if (it != cur_booster_influences.end())
-        {
-            protect += it->second.fBoostValue;
-        }
-    }
-    else if (hit_type == ALife::eHitTypeTelepatic)
-    {
-        it = cur_booster_influences.find(eBoostTelepaticProtection);
-        if (it != cur_booster_influences.end())
-        {
-            protect += it->second.fBoostValue;
-        }
-    }
+    const float     protect   = GetZoneProtection(actor, hit_type);
 
 //  float max_power = actor->conditions().GetZoneMaxPower( hit_type );
 //  protect = protect / max_power; // = 0..1
@@ -2036,6 +1958,35 @@ void CUIHudStatesWnd::UpdateIndicatorType( CActor* actor, ALife::EInfluenceType 
 
     VERIFY(actor->conditions().GetZoneMaxPower(hit_type));
     actor->conditions().SetZoneDanger((hit_power-protect)/actor->conditions().GetZoneMaxPower(hit_type), type);
+}
+
+float CUIHudStatesWnd::GetZoneProtection(CActor* actor, ALife::EHitType hit_type) const
+{
+    CCustomOutfit* outfit = actor->GetOutfit();
+    CHelmet* helmet = actor->GetHelmet();
+    float protect = (outfit) ? outfit->GetDefHitTypeProtection( hit_type ) : 0.0f;
+    protect += (helmet) ? helmet->GetDefHitTypeProtection(hit_type) : 0.0f;
+    protect += actor->GetProtection_ArtefactsOnBelt( hit_type );
+
+    EBoostParams boost = eBoostMaxCount;
+    switch (hit_type)
+    {
+    case ALife::eHitTypeChemicalBurn:   boost = eBoostChemicalBurnProtection;   break;
+    case ALife::eHitTypeRadiation:      boost = eBoostRadiationProtection;      break;
+    case ALife::eHitTypeTelepatic:      boost = eBoostTelepaticProtection;      break;
+    default:                                                                    break;
+    }
+
+    if (boost != eBoostMaxCount)
+    {
+        const CEntityCondition::BOOSTER_MAP& cur_booster_influences = actor->conditions().GetCurBoosterInfluences();
+        CEntityCondition::BOOSTER_MAP::const_iterator it = cur_booster_influences.find(boost);
+        if (it != cur_booster_influences.end())
+        {
+            protect += it->second.fBoostValue;
+        }
+    }
+    return protect;
 }
 
 void CUIHudStatesWnd::SwitchLA( bool state, ALife::EInfluenceType type )
@@ -2203,6 +2154,8 @@ void CUIHudStatesWnd::LoadContextualDisplaySettings(CUIXml& xml, const char* pat
     m_context_hide_speed = std::max(xml.ReadAttribFlt(contextualPath, 0, "hide_speed", m_context_hide_speed), 0.1f);
     m_context_hide_delay = std::max(xml.ReadAttribFlt(contextualPath, 0, "hide_delay", m_context_hide_delay), 0.1f);
     m_context_health_threshold = std::max(xml.ReadAttribFlt(contextualPath, 0, "health_threshold", m_context_health_threshold), EPS);
+    ContextIdleAlpha = clampr(xml.ReadAttribFlt(contextualPath, 0, "idle_alpha", ContextIdleAlpha), 0.f, 1.f);
+    ContextWeaponIdleAlpha = clampr(xml.ReadAttribFlt(contextualPath, 0, "weapon_idle_alpha", ContextIdleAlpha), 0.f, 1.f);
 }
 
 void CUIHudStatesWnd::TriggerHealthContext()
@@ -2385,8 +2338,8 @@ void CUIHudStatesWnd::TickContextualDisplay()
         m_weapon_context_active = false;
     }
 
-    const float healthTarget = m_health_context_active ? 1.f : 0.f;
-    const float weaponTarget = m_weapon_context_active ? 1.f : 0.f;
+    const float healthTarget = m_health_context_active ? 1.f : ContextIdleAlpha;
+    const float weaponTarget = m_weapon_context_active ? 1.f : ContextWeaponIdleAlpha;
     const float healthSpeed = m_health_context_active ? m_context_show_speed : m_context_hide_speed;
     const float weaponSpeed = m_weapon_context_active ? m_context_show_speed : m_context_hide_speed;
 
@@ -2454,20 +2407,129 @@ void CUIHudStatesWnd::CaptureContextualBaseColors()
     CaptureProgressColorCache(m_ui_armor_bar, m_cache_armor_progress, m_cache_armor_background);
     CaptureStaticColorCache(m_static_health, m_cache_static_health);
     CaptureStaticColorCache(m_static_armor, m_cache_static_armor);
-    CaptureStaticColorCache(m_static_weapon, m_cache_static_weapon);
-    CaptureStaticColorCache(m_ui_weapon_cur_ammo, m_cache_cur_ammo);
-    CaptureStaticColorCache(m_ui_weapon_fmj_ammo, m_cache_fmj_ammo);
-    CaptureStaticColorCache(m_ui_weapon_ap_ammo, m_cache_ap_ammo);
-    CaptureStaticColorCache(m_ui_weapon_third_ammo, m_cache_third_ammo);
-    CaptureStaticColorCache(m_ui_weapon_sign_ammo, m_cache_sign_ammo);
-    CaptureStaticColorCache(m_ui_adaptive_clip, m_cache_adaptive_clip);
-    CaptureStaticColorCache(m_ui_adaptive_total, m_cache_adaptive_total);
-    CaptureStaticColorCache(m_fire_mode, m_cache_fire_mode);
-    CaptureStaticColorCache(m_ui_fire_mode_icon, m_cache_fire_mode_icon);
-    CaptureStaticColorCache(m_ui_caliber_text, m_cache_caliber_text);
-    CaptureStaticColorCache(m_ui_caliber_icon, m_cache_caliber_icon);
-    CaptureStaticColorCache(m_ui_weapon_icon, m_cache_weapon_icon);
-    CaptureStaticColorCache(m_ui_grenade, m_cache_grenade);
+    for (SContextualStatic& entry : WeaponContextStatics)
+    {
+        CaptureStaticColorCache(entry.Wnd, entry.Cache);
+    }
+}
+
+void CUIHudStatesWnd::BuildWeaponContextStatics(CUIXml& xml)
+{
+    WeaponContextStatics.clear();
+    const auto addStatic = [this, &xml](CUIStatic* wnd, bool isDynamic, const char* node, int index = 0)
+    {
+        if (!wnd)
+        {
+            return;
+        }
+        const char* contextual = xml.NavigateToNode(node, index) ? xml.ReadAttrib(node, index, "contextual", nullptr) : nullptr;
+        SContextualStatic entry;
+        entry.Wnd = wnd;
+        entry.IsDynamic = isDynamic;
+        entry.IsAlwaysVisible = contextual && xr_strcmp(contextual, "always") == 0;
+        WeaponContextStatics.push_back(entry);
+    };
+
+    addStatic(m_static_weapon, false, "static_weapon");
+    addStatic(m_ui_weapon_cur_ammo, true, "static_cur_ammo");
+    addStatic(m_ui_weapon_fmj_ammo, true, "static_fmj_ammo");
+    addStatic(m_ui_weapon_ap_ammo, true, "static_ap_ammo");
+    addStatic(m_ui_weapon_third_ammo, true, "static_third_ammo");
+    addStatic(m_ui_weapon_sign_ammo, true, "static_ammo");
+    addStatic(m_ui_adaptive_clip, false, "static_ammo_adaptive");
+    addStatic(m_ui_adaptive_total, false, "static_ammo_adaptive");
+    addStatic(m_ui_grenade, true, "static_grenade");
+    addStatic(m_fire_mode, false, "static_fire_mode");
+    addStatic(m_ui_fire_mode_icon, false, "static_fire_mode");
+    addStatic(m_ui_caliber_text, false, "static_wpn_icon", WpnIconXmlIndex);
+    addStatic(m_ui_caliber_icon, false, "static_wpn_icon", WpnIconXmlIndex);
+    addStatic(m_ui_weapon_icon, false, "static_wpn_icon", WpnIconXmlIndex);
+}
+
+float CUIHudStatesWnd::GetWeaponWidgetAlpha(CUIStatic* wnd) const
+{
+    if (!IsContextualDisplayEnabled())
+    {
+        return 1.f;
+    }
+    for (const SContextualStatic& entry : WeaponContextStatics)
+    {
+        if (entry.Wnd == wnd)
+        {
+            return entry.IsAlwaysVisible ? 1.f : m_weapon_block_alpha;
+        }
+    }
+    return m_weapon_block_alpha;
+}
+
+void CUIHudStatesWnd::SetWeaponContextTexture(CUIStatic* wnd, u32 color)
+{
+    for (SContextualStatic& entry : WeaponContextStatics)
+    {
+        if (entry.Wnd == wnd)
+        {
+            entry.Cache.texture = color;
+            return;
+        }
+    }
+}
+
+void CUIHudStatesWnd::UpdateWeaponExtras(CActor* actor)
+{
+    SHudWeaponFrame frame;
+    frame.Actor = actor;
+
+    PIItem item = actor->inventory().ActiveItem();
+    if (item && ClassifyHudItem(item) == EHudItemKind::Firearm)
+    {
+        SHudAmmoCount count;
+        ComputeFirearmAmmo(*item, count);
+        CWeaponMagazinedWGrenade* wpnGL = item->cast_weapon_magazined_w_grenade();
+
+        frame.Item = item;
+        frame.ItemId = item->object_id();
+        frame.Weapon = item->cast_weapon();
+        frame.Magazined = item->cast_weapon_magazined();
+        frame.IsFirearm = frame.Weapon != nullptr;
+        frame.IsGrenadeMode = wpnGL && wpnGL->m_bGrenadeMode;
+        frame.ClipInfinity = count.ClipInfinity;
+        frame.Clip = count.Clip;
+        frame.Chamber = count.Chamber;
+        frame.MagSize = count.MagSize;
+        frame.FireMode = ResolveFireModeCode(*item);
+    }
+
+    frame.BlockAlpha = IsContextualDisplayEnabled() ? m_weapon_block_alpha : 1.f;
+    frame.CounterAlpha = GetWeaponWidgetAlpha(m_ui_adaptive_clip);
+    frame.BadgeAlpha = GetWeaponWidgetAlpha(m_ui_weapon_icon);
+    WeaponExtras.Update(frame);
+}
+
+void CUIHudStatesWnd::ApplyScriptVisibility()
+{
+    if (HudWeaponScript::Get().Visible)
+    {
+        return;
+    }
+
+    if (!IsScriptHidden)
+    {
+        IsScriptHidden = true;
+        ScriptHiddenWindows.clear();
+        for (const SContextualStatic& entry : WeaponContextStatics)
+        {
+            if (entry.Wnd->IsShown())
+            {
+                ScriptHiddenWindows.push_back(entry.Wnd);
+            }
+        }
+    }
+
+    for (const SContextualStatic& entry : WeaponContextStatics)
+    {
+        entry.Wnd->Show(false);
+    }
+    WeaponExtras.Hide();
 }
 
 void CUIHudStatesWnd::SyncDynamicWeaponColorCaches()
@@ -2477,12 +2539,13 @@ void CUIHudStatesWnd::SyncDynamicWeaponColorCaches()
         return;
     }
 
-    CaptureStaticColorCache(m_ui_weapon_cur_ammo, m_cache_cur_ammo);
-    CaptureStaticColorCache(m_ui_weapon_fmj_ammo, m_cache_fmj_ammo);
-    CaptureStaticColorCache(m_ui_weapon_ap_ammo, m_cache_ap_ammo);
-    CaptureStaticColorCache(m_ui_weapon_third_ammo, m_cache_third_ammo);
-    CaptureStaticColorCache(m_ui_weapon_sign_ammo, m_cache_sign_ammo);
-    CaptureStaticColorCache(m_ui_grenade, m_cache_grenade);
+    for (SContextualStatic& entry : WeaponContextStatics)
+    {
+        if (entry.IsDynamic)
+        {
+            CaptureStaticColorCache(entry.Wnd, entry.Cache);
+        }
+    }
 }
 
 void CUIHudStatesWnd::ApplyStaticFromColorCache(CUIStatic* wnd, const SContextualColorCache& cache, float blockAlpha) const
@@ -2529,8 +2592,9 @@ void CUIHudStatesWnd::ApplyProgressFromColorCache(
 
     bar->Show(true);
 
-    const u32 progressAlpha = (u32)clampr(iFloor(color_get_A(progress.texture) * blockAlpha), 0, 255);
-    bar->m_UIProgressItem.SetTextureColor(subst_alpha(progress.texture, progressAlpha));
+    const u32 progressColor = bar->m_bUseColor ? bar->GetFillColor() : progress.texture;
+    const u32 progressAlpha = (u32)clampr(iFloor(color_get_A(progressColor) * blockAlpha), 0, 255);
+    bar->m_UIProgressItem.SetTextureColor(subst_alpha(progressColor, progressAlpha));
 
     if (bar->IsShownBackground())
     {
@@ -2550,7 +2614,7 @@ void CUIHudStatesWnd::RestoreContextualColorsFromCache()
     if (m_ui_health_bar)
     {
         m_ui_health_bar->Show(true);
-        m_ui_health_bar->m_UIProgressItem.SetTextureColor(m_cache_health_progress.texture);
+        m_ui_health_bar->m_UIProgressItem.SetTextureColor(m_ui_health_bar->m_bUseColor ? m_ui_health_bar->GetFillColor() : m_cache_health_progress.texture);
         if (m_ui_health_bar->IsShownBackground())
         {
             m_ui_health_bar->m_UIBackgroundItem.SetTextureColor(m_cache_health_background.texture);
@@ -2560,7 +2624,7 @@ void CUIHudStatesWnd::RestoreContextualColorsFromCache()
     if (m_ui_stamina_bar)
     {
         m_ui_stamina_bar->Show(true);
-        m_ui_stamina_bar->m_UIProgressItem.SetTextureColor(m_cache_stamina_progress.texture);
+        m_ui_stamina_bar->m_UIProgressItem.SetTextureColor(m_ui_stamina_bar->m_bUseColor ? m_ui_stamina_bar->GetFillColor() : m_cache_stamina_progress.texture);
         if (m_ui_stamina_bar->IsShownBackground())
         {
             m_ui_stamina_bar->m_UIBackgroundItem.SetTextureColor(m_cache_stamina_background.texture);
@@ -2583,7 +2647,7 @@ void CUIHudStatesWnd::RestoreContextualColorsFromCache()
 
     if (m_ui_armor_bar)
     {
-        m_ui_armor_bar->m_UIProgressItem.SetTextureColor(m_cache_armor_progress.texture);
+        m_ui_armor_bar->m_UIProgressItem.SetTextureColor(m_ui_armor_bar->m_bUseColor ? m_ui_armor_bar->GetFillColor() : m_cache_armor_progress.texture);
         if (m_ui_armor_bar->IsShownBackground())
         {
             m_ui_armor_bar->m_UIBackgroundItem.SetTextureColor(m_cache_armor_background.texture);
@@ -2595,20 +2659,10 @@ void CUIHudStatesWnd::RestoreContextualColorsFromCache()
         m_bleeding->SetTextureColor(m_bleeding_base_color);
     }
 
-    restoreStatic(m_static_weapon, m_cache_static_weapon);
-    restoreStatic(m_ui_weapon_cur_ammo, m_cache_cur_ammo);
-    restoreStatic(m_ui_weapon_fmj_ammo, m_cache_fmj_ammo);
-    restoreStatic(m_ui_weapon_ap_ammo, m_cache_ap_ammo);
-    restoreStatic(m_ui_weapon_third_ammo, m_cache_third_ammo);
-    restoreStatic(m_ui_weapon_sign_ammo, m_cache_sign_ammo);
-    restoreStatic(m_ui_adaptive_clip, m_cache_adaptive_clip);
-    restoreStatic(m_ui_adaptive_total, m_cache_adaptive_total);
-    restoreStatic(m_ui_grenade, m_cache_grenade);
-    restoreStatic(m_fire_mode, m_cache_fire_mode);
-    restoreStatic(m_ui_fire_mode_icon, m_cache_fire_mode_icon);
-    restoreStatic(m_ui_caliber_text, m_cache_caliber_text);
-    restoreStatic(m_ui_caliber_icon, m_cache_caliber_icon);
-    restoreStatic(m_ui_weapon_icon, m_cache_weapon_icon);
+    for (const SContextualStatic& entry : WeaponContextStatics)
+    {
+        restoreStatic(entry.Wnd, entry.Cache);
+    }
 }
 
 void CUIHudStatesWnd::ApplyContextualAlpha()
@@ -2636,7 +2690,7 @@ void CUIHudStatesWnd::ApplyContextualAlpha()
     }
 
     ApplyProgressFromColorCache(m_ui_health_bar, m_cache_health_progress, m_cache_health_background, m_health_block_alpha);
-    ApplyProgressFromColorCache(m_ui_stamina_bar, m_cache_stamina_progress, m_cache_stamina_background, m_health_block_alpha);
+    ApplyProgressFromColorCache(m_ui_stamina_bar, m_cache_stamina_progress, m_cache_stamina_background, m_health_block_alpha * StaminaAlpha);
     ApplyStaticFromColorCache(m_static_health, m_cache_static_health, m_health_block_alpha);
     ApplyStaticFromColorCache(m_static_armor, m_cache_static_armor, m_health_block_alpha);
     ApplyProgressFromColorCache(m_ui_armor_bar, m_cache_armor_progress, m_cache_armor_background, m_health_block_alpha);
@@ -2654,18 +2708,169 @@ void CUIHudStatesWnd::ApplyContextualAlpha()
         }
     }
 
-    ApplyStaticFromColorCache(m_static_weapon, m_cache_static_weapon, m_weapon_block_alpha);
-    ApplyStaticFromColorCache(m_ui_weapon_cur_ammo, m_cache_cur_ammo, m_weapon_block_alpha);
-    ApplyStaticFromColorCache(m_ui_weapon_fmj_ammo, m_cache_fmj_ammo, m_weapon_block_alpha);
-    ApplyStaticFromColorCache(m_ui_weapon_ap_ammo, m_cache_ap_ammo, m_weapon_block_alpha);
-    ApplyStaticFromColorCache(m_ui_weapon_third_ammo, m_cache_third_ammo, m_weapon_block_alpha);
-    ApplyStaticFromColorCache(m_ui_weapon_sign_ammo, m_cache_sign_ammo, m_weapon_block_alpha);
-    ApplyStaticFromColorCache(m_ui_adaptive_clip, m_cache_adaptive_clip, m_weapon_block_alpha);
-    ApplyStaticFromColorCache(m_ui_adaptive_total, m_cache_adaptive_total, m_weapon_block_alpha);
-    ApplyStaticFromColorCache(m_ui_grenade, m_cache_grenade, m_weapon_block_alpha);
-    ApplyStaticFromColorCache(m_fire_mode, m_cache_fire_mode, m_weapon_block_alpha);
-    ApplyStaticFromColorCache(m_ui_fire_mode_icon, m_cache_fire_mode_icon, m_weapon_block_alpha);
-    ApplyStaticFromColorCache(m_ui_caliber_text, m_cache_caliber_text, m_weapon_block_alpha);
-    ApplyStaticFromColorCache(m_ui_caliber_icon, m_cache_caliber_icon, m_weapon_block_alpha);
-    ApplyStaticFromColorCache(m_ui_weapon_icon, m_cache_weapon_icon, m_weapon_block_alpha);
+    for (const SContextualStatic& entry : WeaponContextStatics)
+    {
+        ApplyStaticFromColorCache(entry.Wnd, entry.Cache, entry.IsAlwaysVisible ? 1.f : m_weapon_block_alpha);
+    }
 }
+
+void CUIHudStatesWnd::UpdateThreats(CActor* actor)
+{
+    if (!ThreatLadder.IsLoaded() && !EventCaption.IsLoaded())
+    {
+        return;
+    }
+
+    constexpr EHudCaptionEvent zoneEvents[it_max] =
+    {
+        EHudCaptionEvent::Radiation,
+        EHudCaptionEvent::Fire,
+        EHudCaptionEvent::Acid,
+        EHudCaptionEvent::Psi,
+    };
+
+    float danger = 0.f;
+    bool isCritical = false;
+    bool isCaptionPushed = false;
+    for (int type = 0; type < it_max; ++type)
+    {
+        u8 state = 0;
+        float typeDanger = 0.f;
+        const float hitPower = m_zone_cur_power[type];
+        if (hitPower >= EPS)
+        {
+            const ALife::EHitType hitType = m_zone_hit_type[type];
+            const float excess = hitPower - GetZoneProtection(actor, hitType);
+            const float threshold = m_zone_threshold[type];
+            if (excess > 0.f)
+            {
+                if (threshold > EPS && excess < threshold)
+                {
+                    state = 1;
+                    typeDanger = 0.2f * excess / threshold;
+                }
+                else
+                {
+                    state = 2;
+                    const float range = actor->conditions().GetZoneMaxPower(hitType) - threshold;
+                    typeDanger = 0.2f + 0.8f * (range > EPS ? clampr((excess - threshold) / range, 0.f, 1.f) : 1.f);
+                }
+            }
+        }
+
+        danger = std::max(danger, typeDanger);
+        isCritical = isCritical || state == 2;
+        if (state > ThreatStates[type])
+        {
+            const EHudCaptionPriority priority = state == 2 ? EHudCaptionPriority::Critical : EHudCaptionPriority::Warning;
+            if (EventCaption.Push(zoneEvents[type], priority))
+            {
+                isCaptionPushed = true;
+            }
+        }
+        ThreatStates[type] = state;
+    }
+
+    const float bleeding = actor->conditions().BleedingSpeed();
+    const bool isBleeding = bleeding > 0.01f;
+    if (isBleeding)
+    {
+        danger = std::max(danger, clampr(bleeding / BleedingFull, 0.01f, 1.f));
+        isCritical = true;
+        if (!WasBleeding && EventCaption.Push(EHudCaptionEvent::Bleeding, EHudCaptionPriority::Critical))
+        {
+            isCaptionPushed = true;
+        }
+    }
+    WasBleeding = isBleeding;
+
+    const float radiation = actor->conditions().GetRadiation();
+    if (radiation > 0.05f)
+    {
+        danger = std::max(danger, clampr(radiation, 0.f, 1.f));
+    }
+
+    const float health = actor->GetfHealth();
+    const float healthLow = EventCaption.GetHealthLow();
+    if (health < healthLow && !WasHealthLow)
+    {
+        WasHealthLow = true;
+        if (EventCaption.Push(EHudCaptionEvent::HealthLow, EHudCaptionPriority::Critical))
+        {
+            isCaptionPushed = true;
+        }
+    }
+    else if (health > healthLow + 0.02f)
+    {
+        WasHealthLow = false;
+    }
+
+    ThreatLadder.SetDanger(danger, isCritical);
+
+    if (isCaptionPushed || (isCritical && danger > EPS))
+    {
+        TriggerHealthContext();
+    }
+}
+
+void CUIHudStatesWnd::UpdateWeaponCaptions()
+{
+    if (!EventCaption.IsLoaded())
+    {
+        return;
+    }
+
+    const SHudWeaponEvents& events = WeaponExtras.GetEvents();
+    bool isCaptionPushed = false;
+    if (events.IsAmmoEmpty)
+    {
+        isCaptionPushed = EventCaption.Push(EHudCaptionEvent::AmmoEmpty, EHudCaptionPriority::Warning) || isCaptionPushed;
+    }
+    else if (events.IsAmmoLow)
+    {
+        isCaptionPushed = EventCaption.Push(EHudCaptionEvent::AmmoLow, EHudCaptionPriority::Warning) || isCaptionPushed;
+    }
+    if (events.IsMisfire)
+    {
+        isCaptionPushed = EventCaption.Push(EHudCaptionEvent::Misfire, EHudCaptionPriority::Warning) || isCaptionPushed;
+    }
+    if (events.IsFireModeChanged)
+    {
+        isCaptionPushed = EventCaption.Push(EHudCaptionEvent::FireMode, EHudCaptionPriority::Info, events.FireModeText.c_str()) || isCaptionPushed;
+    }
+
+    if (isCaptionPushed)
+    {
+        TriggerWeaponContext();
+    }
+}
+
+void CUIHudStatesWnd::ApplyVitalsAlpha()
+{
+    const bool isContextual = IsContextualDisplayEnabled();
+    const float healthAlpha = isContextual ? m_health_block_alpha : 1.f;
+    HealthTrail.ApplyAlpha(healthAlpha);
+    ThreatLadder.ApplyAlpha(healthAlpha);
+
+    if (!isContextual && StaminaVisibility.IsEnabled() && m_ui_stamina_bar)
+    {
+        const bool isShown = StaminaAlpha > 0.001f;
+        m_ui_stamina_bar->Show(isShown);
+        if (isShown)
+        {
+            const auto scaleAlpha = [this](CUIStatic& item, u32 baseColor)
+            {
+                const u32 channelAlpha = (u32)clampr(iFloor(color_get_A(baseColor) * StaminaAlpha), 0, 255);
+                item.SetTextureColor(subst_alpha(baseColor, channelAlpha));
+            };
+            scaleAlpha(m_ui_stamina_bar->m_UIProgressItem, m_ui_stamina_bar->m_bUseColor ? m_ui_stamina_bar->GetFillColor() : m_cache_stamina_progress.texture);
+            if (m_ui_stamina_bar->IsShownBackground())
+            {
+                scaleAlpha(m_ui_stamina_bar->m_UIBackgroundItem, m_cache_stamina_background.texture);
+            }
+        }
+    }
+
+    EventCaption.Update();
+}
+

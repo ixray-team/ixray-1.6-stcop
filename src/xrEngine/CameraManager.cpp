@@ -223,6 +223,10 @@ CCameraManager::~CCameraManager()
 {
 	for (EffectorCamIt it=m_EffectorsCam.begin(); it!=m_EffectorsCam.end(); it++ )
 		xr_delete(*it);
+	for (CEffectorCam* Effector : m_EffectorsCam_added_deffered)
+	{
+		xr_delete(Effector);
+	}
 	for (EffectorPPIt it=m_EffectorsPP.begin(); it!=m_EffectorsPP.end(); it++ )
 		xr_delete(*it);
 
@@ -557,3 +561,4 @@ void CCameraManager::Dump()
 	Log("CCameraManager::Dump::vNormal    = ",_U);
 	Log("CCameraManager::Dump::vRight     = ",_R);
 }
+

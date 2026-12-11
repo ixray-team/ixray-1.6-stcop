@@ -116,7 +116,8 @@ struct IXRayForward
 	
 #ifndef DISABLE_MOTION_VECTORS
     float4 Velocity : SV_Target1;
-	
+#endif
+#if !defined(DISABLE_MOTION_VECTORS) || defined(ALLOW_WBOIT_TRANSPARENCY)
     float Reactive : SV_Target2;
 #else
     float Reactive : SV_Target1;

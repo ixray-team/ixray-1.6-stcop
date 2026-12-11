@@ -3,6 +3,7 @@
 
 #include "../../xrUI/xrUIXmlParser.h"
 #include "../../xrCore/FormatParsers/XML/xrXMLParser.h"
+#include "../HudAmmoClass.h"
 
 namespace
 {
@@ -105,7 +106,10 @@ bool InsertSectionFromNode(
 }
 } // namespace
 
-CUIHudGroupCatalog::CUIHudGroupCatalog() = default;
+CUIHudGroupCatalog::CUIHudGroupCatalog()
+    : UseSettings(HudAmmoClass::IsDefined())
+{
+}
 
 CUIHudGroupCatalog::~CUIHudGroupCatalog() = default;
 
@@ -154,6 +158,7 @@ bool CUIHudGroupCatalog::Load(const char* fileName)
         SHudGroupDesc desc;
         desc._shortLabel = ReadGroupShortLabel(xml, groupNode);
         desc._iconTexture = xml.ReadAttrib(groupNode, "icon", "");
+        desc.IconSvg = xml.ReadAttrib(groupNode, "svg", "");
         const u32 newGroupIndex = (u32)_groups.size();
         _groups.push_back(desc);
 
@@ -184,35 +189,86 @@ bool CUIHudGroupCatalog::Load(const char* fileName)
     return true;
 }
 
-bool CUIHudGroupCatalog::TryGetSection(const shared_str& sectionName, u32& outGroupIndex, shared_str& outSectionLabel) const
+bool CUIHudGroupCatalog::Resolve(const shared_str& sectionName, SHudItemBadge& outBadge) const
 {
+    outBadge = {};
+    if (ResolveFromSettings(sectionName, outBadge))
+    {
+        return true;
+    }
+
     const auto sectionIt = _sectionToDesc.find(sectionName);
     if (sectionIt == _sectionToDesc.end())
     {
         return false;
     }
-    outGroupIndex = sectionIt->second._groupIndex;
-    outSectionLabel = sectionIt->second._label;
-    return true;
-}
 
-bool CUIHudGroupCatalog::FindGroupIndex(const shared_str& sectionName, u32& outGroupIndex) const
-{
-    shared_str unusedLabel;
-    return TryGetSection(sectionName, outGroupIndex, unusedLabel);
+    const u32 groupIndex = sectionIt->second._groupIndex;
+    if (groupIndex >= _groups.size())
+    {
+        return false;
+    }
+
+    outBadge.Group = &_groups[groupIndex];
+    outBadge.Label = sectionIt->second._label;
+    return true;
 }
 
 bool CUIHudGroupCatalog::FindSectionLabel(const shared_str& sectionName, shared_str& outLabel) const
 {
-    u32 unusedGroup = 0;
-    return TryGetSection(sectionName, unusedGroup, outLabel);
+    SHudItemBadge badge;
+    if (!Resolve(sectionName, badge))
+    {
+        return false;
+    }
+
+    outLabel = badge.Label;
+    return true;
 }
 
-const SHudGroupDesc* CUIHudGroupCatalog::GetGroup(u32 index) const
+bool CUIHudGroupCatalog::ResolveFromSettings(const shared_str& sectionName, SHudItemBadge& outBadge) const
 {
-    if (index >= _groups.size())
+    if (!UseSettings || !sectionName.size() || !pSettings->section_exist(sectionName.c_str()))
     {
-        return nullptr;
+        return false;
     }
-    return &_groups[index];
+
+    const char* const classSection = HudAmmoClass::FindClassSection(sectionName.c_str());
+    const bool hasLabel = pSettings->line_exist(sectionName.c_str(), "hud_label");
+    if (!classSection && !hasLabel)
+    {
+        return false;
+    }
+
+    outBadge.Group = classSection ? FindSettingsGroup(classSection) : nullptr;
+    if (hasLabel)
+    {
+        outBadge.Label = pSettings->r_string(sectionName.c_str(), "hud_label");
+    }
+    return true;
+}
+
+const SHudGroupDesc* CUIHudGroupCatalog::FindSettingsGroup(const char* classSection) const
+{
+    const shared_str key = classSection;
+    const auto groupIt = SettingsGroups.find(key);
+    if (groupIt != SettingsGroups.end())
+    {
+        return &groupIt->second;
+    }
+
+    SHudGroupDesc& desc = SettingsGroups[key];
+    desc._shortLabel = READ_IF_EXISTS(pSettings, r_string, classSection, "short", "");
+    desc._iconTexture = READ_IF_EXISTS(pSettings, r_string, classSection, "icon", "");
+    desc.IconSvg = READ_IF_EXISTS(pSettings, r_string, classSection, "svg", "");
+    if (pSettings->line_exist(classSection, "tint"))
+    {
+        int r = 255;
+        int g = 255;
+        int b = 255;
+        int a = 255;
+        sscanf(pSettings->r_string(classSection, "tint"), "%d,%d,%d,%d", &r, &g, &b, &a);
+        desc.Tint = color_rgba(clampr(r, 0, 255), clampr(g, 0, 255), clampr(b, 0, 255), clampr(a, 0, 255));
+    }
+    return &desc;
 }

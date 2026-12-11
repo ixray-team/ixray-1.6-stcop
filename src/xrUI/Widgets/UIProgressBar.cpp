@@ -57,21 +57,29 @@ void CUIProgressBar::UpdateProgressBar()
 
 	if(m_bUseColor)
 	{
-		if (m_bUseGradient)
-		{
-			const float ColorPosition = GradientPosition >= 0.0f ? GradientPosition : fCurrentLength;
-			Fcolor curr;
-			if (m_bUseMidColor)
-				curr.lerp(m_minColor, m_middleColor, m_maxColor, ColorPosition);
-			else
-				curr.lerp(m_minColor, m_maxColor, ColorPosition);
-			m_UIProgressItem.SetTextureColor	(curr.get());
-		}
-		else
-		{
-			m_UIProgressItem.SetTextureColor(m_maxColor.get());
-		}
+		m_UIProgressItem.SetTextureColor(GetFillColor());
 	}
+}
+
+u32 CUIProgressBar::GetFillColor() const
+{
+	if (!m_bUseGradient)
+	{
+		return m_maxColor.get();
+	}
+
+	const float FillLength = m_ProgressPos.x / (m_MaxPos - m_MinPos);
+	const float ColorPosition = GradientPosition >= 0.0f ? GradientPosition : FillLength;
+	Fcolor Current;
+	if (m_bUseMidColor)
+	{
+		Current.lerp(m_minColor, m_middleColor, m_maxColor, ColorPosition);
+	}
+	else
+	{
+		Current.lerp(m_minColor, m_maxColor, ColorPosition);
+	}
+	return Current.get();
 }
 
 void CUIProgressBar::SetProgressPos(float _Pos)				

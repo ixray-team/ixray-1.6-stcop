@@ -89,7 +89,6 @@ protected:
 	bool					m_bAutoApply;
 	bool					m_bAbsolutePositioning;
 	SPPInfo					pp_affected;
-	void					UpdateDeffered();
 
 	virtual void			UpdateCamEffectors		();
 	virtual void			UpdatePPEffectors		();
@@ -105,6 +104,7 @@ public:
 	CEffectorCam*			AddCamEffector			(CEffectorCam*		ef);
 	CEffectorCam*			GetCamEffector			(ECamEffectorType	type);
 	void					RemoveCamEffector		(ECamEffectorType	type);
+	void					UpdateDeffered();
 
 	ECamEffectorType		RequestCamEffectorId	();
 	EEffectorPPType			RequestPPEffectorId		();
@@ -140,3 +140,4 @@ ENGINE_API extern float psCamInert;
 ENGINE_API extern float psCamFovInert;
 ENGINE_API extern float psCamFarInert;
 ENGINE_API extern float psCamAspectInert;
+

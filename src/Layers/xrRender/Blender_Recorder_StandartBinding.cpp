@@ -18,7 +18,12 @@ class ScopePostprocessBinding final : public RHIShaderConstant::Setup
 public:
 	void setup(RHIShaderConstant* Constant) override
 	{
-		RCache.set_c(Constant, Device.ScopePostprocessActive ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
+		const float Active = Device.ScopePostprocessActive ? 1.0f : 0.0f;
+#ifdef USE_DX11
+		RCache.set_c(Constant, Active);
+#else
+		RCache.set_c(Constant, Active, 0.0f, 0.0f, 0.0f);
+#endif
 	}
 };
 
@@ -912,3 +917,4 @@ void	CBlender_Compile::SetMapping()
 		r_Constant(*Name, Setup);
 	}
 }
+
