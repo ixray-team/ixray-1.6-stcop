@@ -57,6 +57,18 @@ Stalkers: `CActionPlanner` + `stalker_*` (movement, combat, objects, sound memor
 
 ALife: offline = `CSE_*` only, online = client entity. `CALifeUpdateManager` spends a per-frame budget. Switch distance is on the simulator, not `CLevel::OnFrame`.
 
+### ALife online transitions during play
+
+After loading in local single-player, the ALife switch manager admits one queued unit per device frame. For ordinary squads, the first member switches on the squad's admission frame and the remaining members follow in order. Each admitted creature spawns its entire inventory in native parent-before-child order. `CGamePersistent::OnFrameMT` services the queue after the Framework hook. [Switch manager](../../src/xrGame/alife_switch_manager.cpp) · [Game thread hook](../../src/xrGame/GamePersistent.cpp) · [Inventory transition](../../src/xrGame/alife_trader_abstract.cpp)
+
+The squad goes online as a server entity before all members go online. Server membership and IDs are available synchronously. Server callers can inspect each member's `online` flag. Client code requires a successful client object lookup. Native position updates follow a materialized living member and preserve the squad's last position if none is available. The logical commander ID still follows native roster order. [Online/offline group](../../src/xrGame/alife_online_offline_group.cpp) · [Legacy group](../../src/xrGame/alife_group_abstract.cpp)
+
+The default classifier keeps story-linked and scripted squads together. A supported local SGM session can enable the quest-readiness contract through `alife():set_quest_squad_staging_enabled(true)`. Once enabled, Lua story aliases and plain route lists allow member pacing. Native story identities, executable routes, death effects, forced transitions, direct member registration, startup and precaching retain their synchronous paths. [Switch manager](../../src/xrGame/alife_switch_manager.cpp) · [Forced transition](../../src/xrGame/alife_dynamic_object.cpp) · [Level startup](../../src/xrGame/Level_start.cpp)
+
+The object registry keeps an indexed runtime queue. Each grouped admission checks current membership and the squad's native offline conditions. Switching offline or removing a group cancels its pending members. Saving preserves the native squad roster and member state. A fresh registry after loading allows the next ALife scan to reconstruct eligible transitions. [Object registry](../../src/xrGame/alife_object_registry_inline.h) · [Save loading](../../src/xrGame/alife_storage_manager.cpp)
+
+`alife():squad_client_state(id)` reports `ready`, `pending`, `offline` or `missing`. Only the outer client packet drain confirms readiness. A queued group, a member still in flight, and a failed expected client spawn remain pending. Quest scripts may use the member query and packet progress signal to deliver effects to available clients. Runtime readiness is rebuilt from ALife after loading. [Switch manager](../../src/xrGame/alife_switch_manager.cpp) · [Client packet drain](../../src/xrGame/Level.cpp)
+
 ## Damage compatibility
 
 `[gameplay] BalanceMode` in `engine_external.ltx` selects `auto`, `soc`, `cs`, or `cop` at startup. In `auto`, condition and artifact formulas follow `Platform`, actor armor retains configuration-based detection, and NPC armor retains the `hit_fraction_npc` / `game_materials` selection. An explicit mode selects the corresponding actor and NPC armor formula as well. The mode does not convert config values; changing it can require rebalancing item, weapon and immunity settings.

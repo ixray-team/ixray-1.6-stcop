@@ -520,22 +520,9 @@ void CMainMenu::OnFrame()
 	CDialogHolder::OnFrame		();
 
 
-	//screenshot stuff
-	if (m_Flags.test(flGameSaveScreenshot) && Device.dwFrame == m_screenshotFrame)
+	if (IsGameSaveScreenshotActive() && !HasPendingGameSaveScreenshots() && Device.dwFrame > m_screenshotFrame)
 	{
-		::Render->Screenshot(IRender_interface::SM_FOR_GAMESAVE, m_screenshot_name);
-	}
-	if(m_Flags.test(flGameSaveScreenshot) && Device.dwFrame > m_screenshotFrame  )
-	{
-		m_Flags.set					(flGameSaveScreenshot,false);
-		if(g_pGameLevel && m_Flags.test(flActive))
-		{
-			Device.seqFrame.Remove	(g_pGameLevel);
-			Device.seqRender.Remove	(g_pGameLevel);
-		};
-
-		if(m_Flags.test(flRestoreConsole))
-			Console->Show			();
+		CancelPendingGameSaveScreenshots();
 	}
 
 	if(IsActive() || m_sPDProgress.IsInProgress)
@@ -560,21 +547,72 @@ void CMainMenu::OnDeviceCreate()
 }
 
 
-void CMainMenu::Screenshot(IRender_interface::ScreenshotMode mode, const char* name)
+void CMainMenu::Screenshot(IRender_interface::ScreenshotMode Mode, const char* Name)
 {
-	if(mode != IRender_interface::SM_FOR_GAMESAVE)
+	if (Mode != IRender_interface::SM_FOR_GAMESAVE)
 	{
-		::Render->Screenshot		(mode,name);
-	}else{
-		m_Flags.set					(flGameSaveScreenshot, true);
-		xr_strcpy(m_screenshot_name,name);
-		if(g_pGameLevel && m_Flags.test(flActive)){
-			Device.seqFrame.Add		(g_pGameLevel);
-			Device.seqRender.Add	(g_pGameLevel);
-		};
-		m_screenshotFrame			= Device.dwFrame+1;
-		m_Flags.set					(flRestoreConsole,		Console->bVisible);
-		Console->Hide				();
+		::Render->Screenshot(Mode, Name);
+		return;
+	}
+
+	if (!Name || !*Name)
+	{
+		return;
+	}
+
+	const bool NeedsFrame = PendingGameSaveScreenshots.empty();
+	PendingGameSaveScreenshots.emplace_back(Name);
+	if (!m_Flags.test(flGameSaveScreenshot))
+	{
+		m_Flags.set(flGameSaveScreenshot, true);
+		if (g_pGameLevel && m_Flags.test(flActive))
+		{
+			Device.seqFrame.Add(g_pGameLevel);
+			Device.seqRender.Add(g_pGameLevel);
+		}
+		m_Flags.set(flRestoreConsole, Console->bVisible);
+		Console->Hide();
+	}
+	if (NeedsFrame)
+	{
+		m_screenshotFrame = Device.dwFrame + 1;
+	}
+}
+
+void CMainMenu::SubmitGameSaveScreenshots()
+{
+	if (!HasPendingGameSaveScreenshots() || Device.dwFrame < m_screenshotFrame)
+	{
+		return;
+	}
+
+	// The renderer stages the old world's pixels at the end of this render phase.
+	for (const auto& Name : PendingGameSaveScreenshots)
+	{
+		::Render->Screenshot(IRender_interface::SM_FOR_GAMESAVE, Name.c_str());
+	}
+	PendingGameSaveScreenshots.clear();
+	m_screenshotFrame = Device.dwFrame;
+}
+
+void CMainMenu::CancelPendingGameSaveScreenshots()
+{
+	if (!m_Flags.test(flGameSaveScreenshot))
+	{
+		return;
+	}
+
+	m_Flags.set(flGameSaveScreenshot, false);
+	m_screenshotFrame = u32(-1);
+	PendingGameSaveScreenshots.clear();
+	if (g_pGameLevel && m_Flags.test(flActive))
+	{
+		Device.seqFrame.Remove(g_pGameLevel);
+		Device.seqRender.Remove(g_pGameLevel);
+	}
+	if (m_Flags.test(flRestoreConsole))
+	{
+		Console->Show();
 	}
 }
 

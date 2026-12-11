@@ -1839,7 +1839,7 @@ static void QueueSpawnCommand(const char* SectionName, bool OnLevel, bool IsSqua
 
 struct SpawnManagerWeaponAddons
 {
-	WeaponSpawnAddons Equipped;
+	WeaponSpawnOptions Equipped;
 	xr_vector<shared_str> Loose;
 };
 
@@ -1997,7 +1997,7 @@ static SpawnManagerWeaponAddons ReadSpawnManagerWeaponAddons(const char* Section
 
 extern CSE_Abstract* reprocess_spawn(CALifeSimulator* Simulator, CSE_Abstract* Object);
 
-static void QueueWeaponWithAddons(const shared_str& Section, bool OnLevel, int Count, WeaponSpawnAddons Equipped, xr_vector<shared_str> Loose = {})
+static void QueueWeaponWithAddons(const shared_str& Section, bool OnLevel, int Count, WeaponSpawnOptions Equipped, xr_vector<shared_str> Loose = {})
 {
 	const auto* SpawnLevel = g_pGameLevel;
 	Device.callback(0, [Section, OnLevel, Count, Equipped, Loose = std::move(Loose), SpawnLevel]()
@@ -2027,7 +2027,7 @@ static void QueueWeaponWithAddons(const shared_str& Section, bool OnLevel, int C
 		}
 		else
 		{
-			const auto SpawnInInventory = [&](const shared_str& Name, WeaponSpawnAddons Addons = {})
+			const auto SpawnInInventory = [&](const shared_str& Name, WeaponSpawnOptions Addons = {})
 			{
 				auto* Item = Simulator.spawn_item(Name.c_str(), Player->Position(), Location.level_vertex_id(), Location.game_vertex_id(), Player->ID(), false, Addons);
 				return reprocess_spawn(&Simulator, Item);

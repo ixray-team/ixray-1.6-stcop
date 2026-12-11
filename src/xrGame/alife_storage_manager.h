@@ -21,6 +21,7 @@ protected:
 	string_path		m_save_name;
 	const char*			m_section;
 private:
+	xr_string m_last_written_save;
 			void	prepare_objects_for_save();
 			void	load					(void *buffer, const u32 &buffer_size, const char* file_name);
 
@@ -29,8 +30,10 @@ public:
 	IC				CALifeStorageManager	(xrServer *server, const char* section);
 	virtual			~CALifeStorageManager	();
 			bool	load					(const char*	save_name = 0);
-			void	save					(const char*	save_name = 0, bool update_name = true);
-			void	save					(NET_Packet &net_packet);
+			xr_string save(const char* save_name = nullptr, bool update_name = true);
+			xr_string save(NET_Packet& net_packet);
+	const xr_string& last_written_save() const { return m_last_written_save; }
+	void clear_last_written_save() { m_last_written_save.clear(); }
 };
 
 #include "alife_storage_manager_inline.h"

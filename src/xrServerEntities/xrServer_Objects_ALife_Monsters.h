@@ -465,6 +465,7 @@ SERVER_ENTITY_DECLARE_BEGIN2(CSE_ALifeMonsterBase,CSE_ALifeMonsterAbstract,CSE_P
 	virtual void SyncWrite(NET_Packet& Packet) override;
 
 #ifdef XRGAME_EXPORTS
+	void SpawnInventoryItems();
 	virtual void					on_spawn				();
 	virtual	void					add_online				(const bool &update_registries);
 	virtual	void					add_offline				(const xr_vector<ALife::_OBJECT_ID> &saved_children, const bool &update_registries);

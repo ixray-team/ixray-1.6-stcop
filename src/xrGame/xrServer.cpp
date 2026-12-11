@@ -1080,6 +1080,23 @@ CSE_Abstract* xrServer::entity_Create(const char* name)
 	return F_entity_Create(name);
 }
 
+void xrServer::HoldOfflineRemovalId(u16 Id)
+{
+	OfflineRemovalIds.try_emplace(Id);
+}
+
+void xrServer::ReleaseOfflineRemovalIds()
+{
+	for (const auto& [Id, ReleaseTime] : OfflineRemovalIds)
+	{
+		if (ReleaseTime)
+		{
+			m_tID_Generator.vfFreeID(Id, *ReleaseTime);
+		}
+	}
+	OfflineRemovalIds.clear();
+}
+
 void xrServer::entity_Destroy(CSE_Abstract*& P)
 {
 #ifdef DEBUG
@@ -1090,7 +1107,7 @@ void xrServer::entity_Destroy(CSE_Abstract*& P)
 #endif
 	R_ASSERT(P);
 	entities.erase(P->ID);
-	m_tID_Generator.vfFreeID(P->ID, Device.TimerAsync());
+	FreeID(P->ID, Device.TimerAsync());
 
 	if (P->owner && P->owner->owner == P)
 	{
@@ -1988,7 +2005,16 @@ void xrServer::Perform_connect_spawn(CSE_Abstract* E, xrClientData* CL, NET_Pack
 	}
 	//-----------------------------------------------------
 	E->s_flags = save;
-	SendTo(CL->ID, P, net_flags(true, true));
+	auto* Alife = psNET_direct_connect ? ai().get_alife() : nullptr;
+	const auto Token = Alife ? Alife->RecordSquadClientSpawnPacket(*E) : 0;
+	if (Token)
+	{
+		Level().OnTrackedSquadSpawnMessage(P.B.data, P.B.count, Token);
+	}
+	else
+	{
+		SendTo(CL->ID, P, net_flags(true, true));
+	}
 	E->net_Processed = true;
 }
 
@@ -2001,6 +2027,11 @@ void xrServer::SendConfigFinished(ClientID const& clientId)
 
 void xrServer::SendConnectionData(IClient* _CL)
 {
+	auto* Alife = psNET_direct_connect && IsGameTypeSingle() ? ai().get_alife() : nullptr;
+	if (Alife)
+	{
+		Alife->BeginConnectedSquadClientSpawns();
+	}
 	conn_spawned_ids.clear();
 	xrClientData* CL = (xrClientData*)_CL;
 	NET_Packet P;
@@ -2013,6 +2044,10 @@ void xrServer::SendConnectionData(IClient* _CL)
 	for (I = entities.begin(); I != E; ++I)
 	{
 		Perform_connect_spawn(I->second, CL, P);
+	}
+	if (Alife)
+	{
+		Alife->EndConnectedSquadClientSpawns();
 	}
 
 	// Start to send server logo and rules
@@ -3477,7 +3512,16 @@ CSE_Abstract* xrServer::Process_spawn(NET_Packet& P, ClientID sender, bool bSpaw
 		{
 			E->UPDATE_Write(Packet);
 		}
-		SendTo(CL->ID, Packet, net_flags(true, true));
+		auto* Alife = tpExistedEntity && psNET_direct_connect ? ai().get_alife() : nullptr;
+		const auto Token = Alife ? Alife->RecordSquadClientSpawnPacket(*E) : 0;
+		if (Token)
+		{
+			Level().OnTrackedSquadSpawnMessage(Packet.B.data, Packet.B.count, Token);
+		}
+		else if (tpExistedEntity || !psNET_direct_connect || !Level().QueueClientGeneratedSquadChild(*E, Packet))
+		{
+			SendTo(CL->ID, Packet, net_flags(true, true));
+		}
 
 		// For everybody, except client, which contains authorative copy
 		E->Spawn_Write(Packet, false);

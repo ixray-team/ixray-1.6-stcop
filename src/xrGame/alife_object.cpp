@@ -135,7 +135,7 @@ CSE_Abstract* CSE_ALifeObject::setAddonFlagsIsWeapon(CSE_Abstract* E, const char
 
 void CSE_ALifeObject::SpawnLoadoutItem(const char* ItemSection, const char* SpawnArgs)
 {
-	std::optional<u8> MagazineAmmoType;
+	WeaponSpawnOptions Options;
 	string128 AmmoSection = {};
 	if (const char* AmmoClasses = READ_IF_EXISTS(pSettings, r_string, ItemSection, "ammo_class", nullptr))
 	{
@@ -157,9 +157,9 @@ void CSE_ALifeObject::SpawnLoadoutItem(const char* ItemSection, const char* Spaw
 		// CWeapon::Load omits missing ammo sections when it builds its ammo type list.
 		constexpr int MaxMagazineAmmoType = 15;
 		const int AmmoClassCount = _GetItemCount(AmmoClasses);
-		int MagazineIndex = 0;
+		int MagazineAmmoType = 0;
 		bool FoundRequestedType = false;
-		for (int Index = 0; Index < AmmoClassCount && MagazineIndex <= MaxMagazineAmmoType; ++Index)
+		for (int Index = 0; Index < AmmoClassCount && MagazineAmmoType <= MaxMagazineAmmoType; ++Index)
 		{
 			string128 Candidate;
 			_GetItem(AmmoClasses, Index, Candidate);
@@ -169,16 +169,16 @@ void CSE_ALifeObject::SpawnLoadoutItem(const char* ItemSection, const char* Spaw
 			}
 
 			FoundRequestedType = Index == RequestedType;
-			if (MagazineIndex == 0 || FoundRequestedType)
+			if (MagazineAmmoType == 0 || FoundRequestedType)
 			{
 				xr_strcpy(AmmoSection, Candidate);
-				MagazineAmmoType = static_cast<u8>(MagazineIndex);
+				Options.MagazineAmmoType = static_cast<u8>(MagazineAmmoType);
 			}
 			if (FoundRequestedType)
 			{
 				break;
 			}
-			++MagazineIndex;
+			++MagazineAmmoType;
 		}
 
 		if (AmmoTypeArgument && !FoundRequestedType)
@@ -188,8 +188,8 @@ void CSE_ALifeObject::SpawnLoadoutItem(const char* ItemSection, const char* Spaw
 	}
 
 	CSE_Abstract* Item = setAddonFlagsIsWeapon(
-		alife().spawn_item(ItemSection, o_Position, m_tNodeID, m_tGraphID, ID, true, {}, MagazineAmmoType), SpawnArgs);
-	if (Item && Item->cast_item_weapon() && MagazineAmmoType)
+		alife().spawn_item(ItemSection, o_Position, m_tNodeID, m_tGraphID, ID, true, Options), SpawnArgs);
+	if (Item && Item->cast_item_weapon() && Options.MagazineAmmoType)
 	{
 		const u32 AmmoBoxCount = getCountValueToSpawn(SpawnArgs);
 		for (u32 Index = 0; Index < AmmoBoxCount; ++Index)

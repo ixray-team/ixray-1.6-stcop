@@ -52,7 +52,7 @@ class CMainMenu :
 		flNeedVidRestart	= (1<<7),
 	};
 	Flags16			m_Flags;
-	string_path		m_screenshot_name;
+	xr_vector<xr_string> PendingGameSaveScreenshots;
 	u32				m_screenshotFrame;
 	void						ReadTextureInfo		();
 
@@ -151,6 +151,10 @@ public:
 	void			OnDeviceCreate					();
 
 	void			Screenshot						(IRender_interface::ScreenshotMode mode=IRender_interface::SM_NORMAL, const char* name = 0);
+	bool IsGameSaveScreenshotActive() const { return m_Flags.test(flGameSaveScreenshot); }
+	bool HasPendingGameSaveScreenshots() const { return !PendingGameSaveScreenshots.empty(); }
+	void SubmitGameSaveScreenshots();
+	void CancelPendingGameSaveScreenshots();
 	virtual void	RegisterPPDraw					(CUIWindow* w) override;
 	virtual void	UnregisterPPDraw				(CUIWindow* w) override;
 

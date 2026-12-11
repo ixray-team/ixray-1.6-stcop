@@ -110,6 +110,15 @@ void CALifeUpdateManager::update()
 	update_scheduled(false);
 }
 
+void CALifeUpdateManager::ProcessDeferredOnline()
+{
+	if (initialized() && !m_changing_level)
+	{
+		DrainDeferredOffline();
+		DrainDeferredOnline();
+	}
+}
+
 void CALifeUpdateManager::new_game_for_editor()
 {
 	Msg("* Creating new game...");
@@ -228,12 +237,7 @@ bool CALifeUpdateManager::change_level	(NET_Packet &net_packet)
 
 	string256						autosave_name;
 	xr_strconcat(autosave_name,Core.UserName," - ", g_pStringTable->translate("autosave").c_str());
-	const char*							temp0 = strstr(**m_server_command_line,"/");
-	VERIFY							(temp0);
-	string256						temp;
-	*m_server_command_line			= xr_strconcat(temp,autosave_name,temp0);
-	
-	save							(autosave_name);
+	const auto Written = save(autosave_name);
 
 	graph().actor()->m_tGraphID		= safe_graph_vertex_id;
 	graph().actor()->m_tNodeID		= safe_level_vertex_id;
@@ -249,7 +253,17 @@ bool CALifeUpdateManager::change_level	(NET_Packet &net_packet)
 		holder->o_Angle				= holder_safe_angles;
 	}
 
-	return							(true);
+	if (Written.empty())
+	{
+		m_changing_level = false;
+		return false;
+	}
+
+	const char* Options = strstr(**m_server_command_line, "/");
+	VERIFY(Options);
+	string256 ServerOptions;
+	*m_server_command_line = xr_strconcat(ServerOptions, Written.c_str(), Options);
+	return true;
 }
 
 #include "../xrEngine/IGame_Persistent.h"
@@ -322,6 +336,7 @@ void CALifeUpdateManager::load			(const char* game_name, bool no_assert, bool ne
 
 void CALifeUpdateManager::reload		(const char* section)
 {
+	ResetDeferredOfflineTransitions();
 	CALifeSimulatorBase::reload			(section);
 	set_process_time					((int)m_max_process_time);
 	objects_per_update					(m_objects_per_update);
@@ -442,10 +457,10 @@ void CALifeUpdateManager::teleport_object	(ALife::_OBJECT_ID id, GameGraph::_GRA
 #endif
 
 	CSE_ALifeMonsterAbstract				*monster_abstract = smart_cast<CSE_ALifeMonsterAbstract*>(object);
-	if (object->m_bOnline && monster_abstract && monster_abstract->m_group_id != ALife::INVALID_OBJECT_ID)
+	if (monster_abstract && monster_abstract->m_group_id != ALife::INVALID_OBJECT_ID)
 	{
 		CSE_ALifeOnlineOfflineGroup			*group = smart_cast<CSE_ALifeOnlineOfflineGroup*>(objects().object(monster_abstract->m_group_id, true));
-		if (group && group->m_bOnline)
+		if (group && group->m_bOnline && group->member(id, true) == monster_abstract)
 		{
 			xr_vector<ALife::_OBJECT_ID>	members;
 			for (const auto& it : group->squad_members())

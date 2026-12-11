@@ -509,6 +509,44 @@ void set_marshalized_data(lua_State* L)
 	std::memcpy(buf.data(), data, len);
 }
 
+namespace
+{
+const char* SquadClientStateName(ESquadClientState State)
+{
+	switch (State)
+	{
+	case ESquadClientState::Pending:
+		return "pending";
+	case ESquadClientState::Ready:
+		return "ready";
+	case ESquadClientState::Offline:
+		return "offline";
+	default:
+		return "missing";
+	}
+}
+
+const char* GetSquadClientStateForScript(const CALifeSimulator* Simulator, ALife::_OBJECT_ID SquadId)
+{
+	return SquadClientStateName(Simulator->GetSquadClientState(SquadId));
+}
+
+const char* GetSquadClientMemberStateForScript(const CALifeSimulator* Simulator, ALife::_OBJECT_ID SquadId, ALife::_OBJECT_ID MemberId)
+{
+	return SquadClientStateName(Simulator->GetSquadClientMemberState(SquadId, MemberId));
+}
+
+bool SetQuestSquadStagingForScript(CALifeSimulator* Simulator, bool Enabled)
+{
+	return Simulator->SetQuestSquadStagingEnabled(Enabled);
+}
+
+bool SetQuestSquadOfflineStagingForScript(CALifeSimulator* Simulator, bool Enabled)
+{
+	return Simulator->SetQuestSquadOfflineStagingEnabled(Enabled);
+}
+}
+
 #pragma optimize("s",on)
 void CALifeSimulator::script_register			(lua_State *L)
 {
@@ -557,7 +595,18 @@ void CALifeSimulator::script_register			(lua_State *L)
 			.def("register", &reprocess_spawn)
 			.def("set_objects_per_update", &set_objects_per_update)
 			.def("set_process_time", &CALifeSimulator::set_process_time)
-			.def("get_children", &get_children, return_stl_iterator),
+			.def("get_children", &get_children, return_stl_iterator)
+			.def("begin_smart_squad", &CALifeSimulatorBase::BeginSmartSquad)
+			.def("smart_squad_draft", &CALifeSimulatorBase::SmartSquadDraftGroup)
+			.def("smart_squad_member_id", &CALifeSimulatorBase::SmartSquadMemberId)
+			.def("prepare_smart_member", &CALifeSimulatorBase::PrepareSmartMember)
+			.def("publish_smart_squad", &CALifeSimulatorBase::PublishSmartSquad)
+			.def("cancel_smart_squad", &CALifeSimulatorBase::CancelSmartSquad)
+			.def("reading_smart_squad", &CALifeSimulatorBase::IsReadingSmartSquad)
+			.def("squad_client_state", &GetSquadClientStateForScript)
+			.def("squad_client_member_state", &GetSquadClientMemberStateForScript)
+			.def("set_quest_squad_staging_enabled", &SetQuestSquadStagingForScript)
+			.def("set_quest_squad_offline_staging_enabled", &SetQuestSquadOfflineStagingForScript),
 
         def("alife", &alife),
         def("set_start_position_from_smart", &set_start_position_from_smart),
