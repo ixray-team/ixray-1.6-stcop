@@ -243,7 +243,6 @@ float		ps_r2_sun_lumscale_hemi		= 0.95f;				// 1.0f
 float		ps_r2_sun_lumscale_amb		= 0.6f;
 float		ps_r2_sun_lumscale_sky		= 1.2f;
 float		ps_r2_gmaterial				= 2.2f;				// 
-float		ps_r2_zfill					= 0.25f;				// .1f
 
 float		ps_r2_dhemi_sky_scale		= 0.08f;				// 1.5f
 float		ps_r2_dhemi_light_scale     = 0.2f	;
@@ -815,8 +814,6 @@ void		xrRender_initconsole	()
 	CMD3(CCC_Mask32,		"r2_ls_bloom_fast",		&ps_r2_ls_flags,			R2FLAG_FASTBLOOM);
 	CMD4(CCC_Float,		"r2_ls_squality",		&ps_r2_ls_squality,			.5f,	5.f		);
 
-	CMD3(CCC_Mask32,		"r2_zfill",				&ps_r2_ls_flags,			R2FLAG_ZFILL	);
-	CMD4(CCC_Float,		"r2_zfill_depth",		&ps_r2_zfill,				.001f,	.5f		);
 	CMD3(CCC_Mask32,		"r2_allow_r1_lights",	&ps_r2_ls_flags,			R2FLAG_R1LIGHTS	);
 
 	CMD4(CCC_Float,		"r2_gloss_factor",		&ps_r2_gloss_factor,		.0f,	10.f	);

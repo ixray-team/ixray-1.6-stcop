@@ -103,7 +103,6 @@ extern ECORE_API float			ps_r2_sun_lumscale;			// 0.5f
 extern ECORE_API float			ps_r2_sun_lumscale_hemi;	// 1.0f
 extern ECORE_API float			ps_r2_sun_lumscale_amb;		// 1.0f
 extern ECORE_API float			ps_r2_sun_lumscale_sky;		// 1.0f
-extern ECORE_API float			ps_r2_zfill;				// .1f
 
 extern ECORE_API float			ps_r2_dhemi_sky_scale;		// 1.5f
 extern ECORE_API float			ps_r2_dhemi_light_scale;	// 1.f
@@ -179,7 +178,6 @@ enum
 	R2FLAG_TONEMAP				= (1<<4),
 	R2FLAG_FASTBLOOM			= (1<<7),
 	R2FLAG_GLOBALMATERIAL		= (1<<8),
-	R2FLAG_ZFILL				= (1<<9),
 	R2FLAG_R1LIGHTS				= (1<<10),
 	
 	R2FLAG_EXP_SPLIT_SCENE					= (1<<13),

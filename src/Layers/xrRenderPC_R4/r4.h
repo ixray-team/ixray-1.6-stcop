@@ -155,7 +155,7 @@ private:
 	void WaitForWorldBones();
 	void UpdateWorldSkeleton(IRenderable& Renderable);
 	void UpdateMainLightTracking();
-	bool AdoptStaticScene(bool Deferred, bool ZFill, bool SingleSector);
+	bool AdoptStaticScene(bool Deferred, bool SingleSector);
 	void OnCameraUpdated() override;
 	void OnRenderTasksFinished() override;
 	xr_delegate<void()> GetGameRenderPreparation() override;
@@ -171,7 +171,7 @@ private:
 	enum class SpotDetailPreparation { NotQueued, DrawNormally, Unavailable, Prepared };
 	SpotDetailPreparation PrepareSpotShadowRecording();
 	void CollectMainLight(ISpatial& Spatial, float FullDetailDistance);
-	bool render_main(bool Deferred, bool ZFill = false, bool DrawStaticBeforeBones = false, SpotDetailPreparation* EarlySpotDetails = nullptr);
+	bool render_main(bool Deferred, bool DrawStaticBeforeBones = false, SpotDetailPreparation* EarlySpotDetails = nullptr);
 	void FinishStaticSceneFrame() override;
 
 	xr_array<xr_optional<SubspaceCapture::Graph>, 6> ReflectionGraphs{};
