@@ -459,12 +459,11 @@ void CParticleEffect::UpdateCache()
 	}
 }
 
-void CParticleEffect::Render(float)
+bool CParticleEffect::GetVisibleSprites(Particle*& Particles, u32& Count)
 {
-	xrCriticalSectionGuard Guard(onframe_lock);
 	if (!m_Def || !m_Def->m_Flags.test(CPEDef::dfSprite))
 	{
-		return;
+		return false;
 	}
 
 	Fvector c = vis.sphere.P;
@@ -472,15 +471,28 @@ void CParticleEffect::Render(float)
 
 	if (Device.vCameraPosition.distance_to_sqr(c) > _sqr(g_pGamePersistent->Environment().CurrentEnv->fog_distance + vis.sphere.R))
 	{
-		return;
+		return false;
 	}
 
 	UpdateCache();
+	Pholder.GetParticles(Particles, Count);
+	return Particles && Count;
+}
 
+ERHI_CULLMODE CParticleEffect::GetSpriteCullMode() const
+{
+	if (!m_Def->m_Flags.test(CPEDef::dfCulling))
+	{
+		return ERHI_CULLMODE::NONE;
+	}
+	return m_Def->m_Flags.test(CPEDef::dfCullCCW) ? ERHI_CULLMODE::BACK : ERHI_CULLMODE::FRONT;
+}
+
+void CParticleEffect::Render(float)
+{
+	xrCriticalSectionGuard Guard(onframe_lock);
 	PAPI::Particle* particles = nullptr; u32 total_sprites = 0u;
-	Pholder.GetParticles(particles, total_sprites);
-
-	if (total_sprites == 0u || particles == nullptr)
+	if (!GetVisibleSprites(particles, total_sprites))
 	{
 		return;
 	}
@@ -488,7 +500,7 @@ void CParticleEffect::Render(float)
 	RCache.set_xform_world(Fidentity);
 	RCache.set_Geometry(geom);
 
-	GRHI->StateManager->SetCullMode(m_Def->m_Flags.test(CPEDef::dfCulling) ? (m_Def->m_Flags.test(CPEDef::dfCullCCW) ? ERHI_CULLMODE::BACK : ERHI_CULLMODE::FRONT) : ERHI_CULLMODE::NONE);
+	GRHI->StateManager->SetCullMode(GetSpriteCullMode());
 
 	u32 MAX_SPRITES = RCache.Vertex.GetSize() / u32(sizeof(PAPI::Particle::LITBUFF));
 	for (u32 start_idx = 0u; start_idx < total_sprites; start_idx += MAX_SPRITES)

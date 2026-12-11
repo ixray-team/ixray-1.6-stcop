@@ -15,6 +15,7 @@
 
 #if defined(USE_DX11) && RENDER == R_R4
 #include "FTreeVisual.h"
+#include "ParticleEffect.h"
 #include "../xrRenderPC_R4/StaticSceneCapture.h"
 #include <span>
 #include <tuple>
@@ -728,14 +729,14 @@ void R_dsgraph_structure::DrawMatrixPasses(u32 Priority, bool Clear, const xr_ha
 	}
 }
 
-ICF void RenderNode(mapSorted_Node& N, bool emissive = false)
+ICF dxRender_Visual* BindSortedNode(mapSorted_Node& N, bool emissive)
 {
 	dxRender_Visual* V = N.val.pVisual;
 
 #if RENDER == R_R4
 	if (!SubspaceCapture::HasLiveVisual(V))
 	{
-		return;
+		return nullptr;
 	}
 	VERIFY(V && (SubspaceCapture::IsDrawing() || V->shader._get()));
 #else
@@ -777,6 +778,16 @@ ICF void RenderNode(mapSorted_Node& N, bool emissive = false)
 	}
 #endif
 
+	return V;
+}
+
+ICF void RenderNode(mapSorted_Node& N, bool emissive = false)
+{
+	dxRender_Visual* V = BindSortedNode(N, emissive);
+	if (!V)
+	{
+		return;
+	}
 	if (V->dcast_ParticleCustom())
 	{
 		V->Render(0);
@@ -796,6 +807,128 @@ ICF void RenderNode(mapSorted_Node& N, bool emissive = false)
 #endif
 	V->Render(RImplementation.val_bUI ? 1.0f : calcLOD(N.val.ssa, Radius));
 }
+
+#if RENDER == R_R4 && !defined(_EDITOR)
+namespace
+{
+	class SortedParticleBatch
+	{
+		static constexpr u32 SpriteCapacity = 512;
+		static_assert(sizeof(PAPI::Particle::LITBUFF) == 4 * sizeof(FVF::LIT));
+
+		struct Draw
+		{
+			mapSorted_Node* Node;
+			u32 FirstSprite;
+			u32 SpriteCount;
+			ERHI_CULLMODE CullMode;
+		};
+
+		xr_array<Draw, 64> Draws;
+		ref_geom Geometry;
+		PAPI::Particle::LITBUFF* MappedSprites = nullptr;
+		u32 DrawCount = 0;
+		u32 SpriteCount = 0;
+		u32 VertexOffset = 0;
+
+		bool Append(mapSorted_Node& Node, PS::CParticleEffect& Effect)
+		{
+			xrCriticalSectionGuard Guard(Effect.onframe_lock);
+			PAPI::Particle* Particles = nullptr;
+			u32 Count = 0;
+			if (!Effect.GetVisibleSprites(Particles, Count))
+			{
+				Count = 0;
+			}
+
+			const auto& EffectGeometry = Effect.geom;
+			if (Count && (Count > SpriteCapacity || !EffectGeometry ||
+				EffectGeometry->vb != RCache.Vertex.Buffer() || EffectGeometry->vb_stride != sizeof(FVF::LIT)))
+			{
+				return false;
+			}
+
+			if (DrawCount == Draws.size() || Count > SpriteCapacity - SpriteCount ||
+				(Count && MappedSprites && Geometry._get() != EffectGeometry._get()))
+			{
+				Flush();
+			}
+
+			if (Count && !MappedSprites)
+			{
+				Geometry = EffectGeometry;
+				MappedSprites = static_cast<PAPI::Particle::LITBUFF*>(
+					RCache.Vertex.Lock(SpriteCapacity * 4, sizeof(FVF::LIT), VertexOffset));
+			}
+
+			Draws[DrawCount++] = { &Node, SpriteCount, Count, Count ? Effect.GetSpriteCullMode() : ERHI_CULLMODE::BACK };
+			for (u32 Index = 0; Index < Count; ++Index)
+			{
+				MappedSprites[SpriteCount + Index] = Particles[Index].buff;
+			}
+			SpriteCount += Count;
+			return true;
+		}
+
+	public:
+		SortedParticleBatch() = default;
+		SortedParticleBatch(const SortedParticleBatch&) = delete;
+		SortedParticleBatch& operator=(const SortedParticleBatch&) = delete;
+
+		~SortedParticleBatch()
+		{
+			Flush();
+		}
+
+		void Render(mapSorted_Node& Node)
+		{
+			dxRender_Visual* Visual = Node.val.pVisual;
+			if (!SubspaceCapture::HasLiveVisual(Visual))
+			{
+				return;
+			}
+
+			if (Visual->Type == MT_PARTICLE_EFFECT && Append(Node, static_cast<PS::CParticleEffect&>(*Visual)))
+			{
+				return;
+			}
+
+			Flush();
+			RenderNode(Node);
+		}
+
+	private:
+		void Flush()
+		{
+			// Submit the whole range before another visual can discard the shared stream.
+			if (MappedSprites)
+			{
+				RCache.Vertex.Unlock(SpriteCount * 4, sizeof(FVF::LIT));
+				MappedSprites = nullptr;
+			}
+
+			for (u32 Index = 0; Index < DrawCount; ++Index)
+			{
+				const auto& DrawRange = Draws[Index];
+				if (!BindSortedNode(*DrawRange.Node, false) || !DrawRange.SpriteCount)
+				{
+					continue;
+				}
+
+				RCache.set_xform_world(Fidentity);
+				RCache.set_Geometry(Geometry);
+				GRHI->StateManager->SetCullMode(DrawRange.CullMode);
+				const u32 VertexCount = DrawRange.SpriteCount * 4;
+				RCache.Render(ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST, VertexOffset + DrawRange.FirstSprite * 4, 0, VertexCount, 0, VertexCount / 2);
+				GRHI->StateManager->SetCullMode(ERHI_CULLMODE::BACK);
+			}
+			DrawCount = 0;
+			SpriteCount = 0;
+			Geometry = nullptr;
+		}
+	};
+}
+#endif
 
 ICF void sorted_L1(mapSorted_Node* N)
 {
@@ -860,7 +993,23 @@ void R_dsgraph_structure::r_dsgraph_render_sorted(bool render_hud)
 {
 	PROF_EVENT("r_dsgraph_render_sorted");
 
-	mapSorted.traverseRL(sorted_L1);
+#if RENDER == R_R4 && !defined(_EDITOR)
+	if (!render_hud && !SubspaceCapture::IsDrawing() && !RImplementation.val_bUI)
+	{
+		xr_vector<mapSorted_Node*, render_allocator::helper<mapSorted_Node*>::result> Sorted;
+		Sorted.reserve(mapSorted.size());
+		mapSorted.getRL_P(Sorted);
+		SortedParticleBatch Particles;
+		for (auto* Node : Sorted)
+		{
+			Particles.Render(*Node);
+		}
+	}
+	else
+#endif
+	{
+		mapSorted.traverseRL(sorted_L1);
+	}
 #if RENDER == R_R4
 	if (!SubspaceCapture::IsDrawing())
 #endif
