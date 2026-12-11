@@ -44,6 +44,18 @@ class light;
 class CDetailManager
 {
 public:
+#ifdef USE_DX11
+	struct FogView
+	{
+		Fvector Camera{};
+		float Distance = 0.f;
+
+		bool Contains(const Fvector& Position) const { return Camera.distance_to_sqr(Position) < _sqr(Distance); }
+		float FarthestDistanceSquared(const Fbox& Box) const;
+		EFC_Visible Classify(const Fbox& Box) const;
+	};
+#endif
+
 #if RENDER != R_R4 || defined(_EDITOR)
 	poolSS<CDetail::SlotItem, 4096> items_pool;
 #endif
@@ -53,6 +65,7 @@ public:
 		u32 id; // ID модельки
 #if RENDER == R_R4 && !defined(_EDITOR)
 		xr_vector<CDetail::SlotItem> items[3];
+		CDetail::BatchBounds Bounds;
 #else
 		xr_vector<CDetail::SlotItem*> items[3]; // список кустиков
 #endif
@@ -141,14 +154,12 @@ public:
 
 	void							hw_Load			();
 	void							hw_Unload		();
-	void							hw_Render		(light*L=NULL);
-
 #ifdef USE_DX11
+	void							hw_Render		(light* L = nullptr, const CFrustum* ShadowView = nullptr);
 	xr_map<u32, std::pair<IRHIBuffer*, IRHIShaderResourceView*>> DetailInstanceBuffers;
-
-	template<typename T>
-	void							hw_Render_dump	(const Fvector4 &wave, const Fvector4 &wind, const Fvector4& wave_old, const Fvector4& wind_old, u32 var_id, u32 lod_id, light*L=NULL);
+	void							hw_Render_dump	(const Fvector4 &wave, const Fvector4 &wind, const Fvector4& wave_old, const Fvector4& wind_old, u32 var_id, u32 lod_id, light* L, const CFrustum* ShadowView, const FogView* Fog);
 #else //USE_DX11
+	void							hw_Render		(light* L = nullptr);
 	ref_geom						hw_Geom;
 	IRHIBuffer*						hw_VB;
 	IRHIBuffer*						hw_IB;
@@ -193,6 +204,8 @@ public:
 #if RENDER == R_R4 && !defined(_EDITOR)
 	CDetailManager();
 	bool HasPreparedBuffers() const { return FastDetailsReady[render_key]; }
+	FogView GetFogView() const;
+	bool NeedsFogRecheck(const FogView& Fog) const;
 #endif
 
 private:
@@ -202,6 +215,13 @@ private:
 	class UpdateWorker;
 	std::unique_ptr<UpdateWorker> Worker;
 	bool FastDetailsReady[2]{};
+	FogView PreparedFog[2];
+	struct VisibleBatch
+	{
+		u32 Index;
+		bool FilterFog;
+	};
+	xr_vector<VisibleBatch> VisibleBatches;
 	float DetailScaleMin = 1.0f;
 	float DetailScaleMax = 1.0f;
 #endif

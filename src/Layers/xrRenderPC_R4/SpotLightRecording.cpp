@@ -1006,15 +1006,16 @@ public:
 			return false;
 		}
 		PROF_EVENT("Render.SpotShadow.CaptureDetails");
-		auto& Target = *Renderer.Target;
-		auto* RTV = static_cast<ID3D11RenderTargetView*>(Target.rt_smap_surf->pRT->GetRawRTV());
-		auto* DSV = static_cast<ID3D11DepthStencilView*>(Target.rt_smap_depth->pZRT->GetRawDSV());
-		if (!RTV || !DSV || !Manager->objects[0].shader)
+		DetailFog = Manager->GetFogView();
+		if (DetailFog.Distance <= 0.f)
 		{
 			return false;
 		}
-		const auto& Element = Manager->objects[0].shader->E[SE_R2_DETAIL_SHADOW_HQ];
-		if (!Element || Element->passes.size() != 1 || !Element->passes[0])
+		FilterFog = Manager->NeedsFogRecheck(DetailFog);
+		auto& Target = *Renderer.Target;
+		auto* RTV = static_cast<ID3D11RenderTargetView*>(Target.rt_smap_surf->pRT->GetRawRTV());
+		auto* DSV = static_cast<ID3D11DepthStencilView*>(Target.rt_smap_depth->pZRT->GetRawDSV());
+		if (!RTV || !DSV)
 		{
 			return false;
 		}
@@ -1031,7 +1032,9 @@ public:
 			Model.Instances[1] = Object.m_items[Manager->render_key][2];
 			if (!Model.Instances[0].empty() || !Model.Instances[1].empty())
 			{
-				if (!Object.hw_Geom || !CapturePass(Model.Material, *Element->passes[0], *Object.hw_Geom, Atlas.get(), false, false, true))
+				const auto* Element = Object.shader ? Object.shader->E[SE_R2_DETAIL_SHADOW_HQ]._get() : nullptr;
+				if (!Element || Element->passes.size() != 1 || !Element->passes[0] || !Object.hw_Geom ||
+					!CapturePass(Model.Material, *Element->passes[0], *Object.hw_Geom, Atlas.get(), false, false, true))
 				{
 					PROF_EVENT("Render.SpotShadow.UnsupportedDetailMaterial");
 					return false;
@@ -1079,7 +1082,8 @@ public:
 		return SUCCEEDED(Result);
 	}
 
-	bool RecordDetailModel(ID3D11DeviceContext* Deferred, DrawStats& Stats, const SpotShadowDetails::View& View, const DetailModel& Model, u32 Wave)
+	bool RecordDetailModel(ID3D11DeviceContext* Deferred, DrawStats& Stats, const SpotShadowDetails::View& View,
+		const DetailModel& Model, u32 Wave, const Constants& Values, const SPass*& BoundPass)
 	{
 		const auto& Items = Model.Instances[Wave];
 		if (Items.empty())
@@ -1103,12 +1107,23 @@ public:
 		bool Bound = false;
 		for (const auto& Item : Items)
 		{
-			if (View.Position.distance_to_sqr(Item.pos) >= View.RangeSquared)
+			if (View.Position.distance_to_sqr(Item.pos) >= View.RangeSquared || (FilterFog && !DetailFog.Contains(Item.pos)))
 			{
 				continue;
 			}
 			if (!Bound)
 			{
+				const auto& Material = Model.Material;
+				if (BoundPass != Material.Source)
+				{
+					if (!Bindings.BindPass(NativeDevice.get(), Deferred, Material, Values))
+					{
+						return false;
+					}
+					Deferred->RSSetState(Material.FrontCull.get());
+					Deferred->OMSetDepthStencilState(Material.FrontStencil.get(), 0);
+					BoundPass = Material.Source;
+				}
 				if (!EnsureDetailBuffer(Buffer, Capacity))
 				{
 					return false;
@@ -1138,11 +1153,6 @@ public:
 
 	bool Record(ID3D11DeviceContext* Deferred, const SpotShadowDetails::View& View, DrawStats& Stats)
 	{
-		const auto Common = std::ranges::find_if(DetailModels, [](const DetailModel& Model) { return Model.Material.VertexShader != nullptr; });
-		if (Common == DetailModels.end())
-		{
-			return true;
-		}
 		Deferred->ClearState();
 		auto* RTV = DetailColor.get();
 		Deferred->OMSetRenderTargets(1, &RTV, DetailDepth.get());
@@ -1155,15 +1165,10 @@ public:
 		{
 			Values.DetailWave = DetailWaves[Wave];
 			Values.DetailWind = DetailWinds[Wave];
-			if (!Bindings.BindPass(NativeDevice.get(), Deferred, Common->Material, Values))
-			{
-				return false;
-			}
-			Deferred->RSSetState(Common->Material.FrontCull.get());
-			Deferred->OMSetDepthStencilState(Common->Material.FrontStencil.get(), 0);
+			const SPass* BoundPass = nullptr;
 			for (const auto& Model : DetailModels)
 			{
-				if (!RecordDetailModel(Deferred, Stats, View, Model, Wave))
+				if (!RecordDetailModel(Deferred, Stats, View, Model, Wave, Values, BoundPass))
 				{
 					return false;
 				}
@@ -1181,6 +1186,8 @@ private:
 	xr_array<Fvector4, 2> DetailWaves;
 	xr_array<Fvector4, 2> DetailWinds;
 	float DetailAlphaReference = 0.f;
+	CDetailManager::FogView DetailFog;
+	bool FilterFog = false;
 	CommandBindings Bindings;
 };
 

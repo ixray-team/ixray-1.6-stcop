@@ -21,6 +21,13 @@ CDetail::~CDetail()
 {
 }
 
+#if defined(USE_DX11) && RENDER == R_R4 && !defined(_EDITOR)
+void CDetail::ReleaseView::operator()(IRHIShaderResourceView* View) const
+{
+	View->Release();
+}
+#endif
+
 void CDetail::Unload	()
 {
 	if (vertices) 
@@ -45,6 +52,12 @@ void CDetail::Unload	()
 
 	for (u32 i = 0; i < 2; i++)
 	{
+#if RENDER == R_R4 && !defined(_EDITOR)
+		for (auto& Views : InstanceBatchViews[i])
+		{
+			Views.clear();
+		}
+#endif
 		for (u32 j = 0; j < 3; j++)
 		{
 			_RELEASE(DetailGPUBoundBuffers[i][j].first);
@@ -219,13 +232,24 @@ void CDetail::Load(IReader* S)
 
 		xr_vector<vertHW> pV;
 		vertHW V;
+	const float Height = bv_bb.max.y - bv_bb.min.y;
+#if RENDER == R_R4 && !defined(_EDITOR)
+	const Fvector Extent{
+		std::max(std::abs(bv_bb.min.x), std::abs(bv_bb.max.x)),
+		std::max(std::abs(bv_bb.min.y), std::abs(bv_bb.max.y)),
+		std::max(std::abs(bv_bb.min.z), std::abs(bv_bb.max.z))
+	};
+	ShadowRadius = Extent.magnitude();
+	// deffer_detail multiplies the vertex height by its height fraction for wind.
+	ShadowWindScale = Height > 0.f ? _sqr(Extent.y) / Height : 0.f;
+#endif
 
 		for (u32 v = 0; v < number_vertices; v++)
 		{
 			V.pos_frac.x = vertices[v].P.x;
 			V.pos_frac.y = vertices[v].P.y;
 			V.pos_frac.z = vertices[v].P.z;
-			V.pos_frac.w = vertices[v].P.y / (bv_bb.max.y - bv_bb.min.y);
+		V.pos_frac.w = Height > 0.f ? vertices[v].P.y / Height : 0.f;
 
 			auto& vNormal = vNormals[v].normalize_safe();
 			V.normal = color_rgba(q_N(vNormal.x), q_N(vNormal.y), q_N(vNormal.z), 0);

@@ -6,6 +6,46 @@
 #include <bit>
 #include <thread>
 
+float CDetailManager::FogView::FarthestDistanceSquared(const Fbox& Box) const
+{
+	const Fvector Offset{
+		std::max(std::abs(Camera.x - Box.min.x), std::abs(Camera.x - Box.max.x)),
+		std::max(std::abs(Camera.y - Box.min.y), std::abs(Camera.y - Box.max.y)),
+		std::max(std::abs(Camera.z - Box.min.z), std::abs(Camera.z - Box.max.z))
+	};
+	return Offset.square_magnitude();
+}
+
+EFC_Visible CDetailManager::FogView::Classify(const Fbox& Box) const
+{
+	if (!Box.is_valid())
+	{
+		return fcvPartial;
+	}
+	if (FarthestDistanceSquared(Box) < _sqr(Distance))
+	{
+		return fcvFully;
+	}
+	const Fvector Nearest{
+		std::clamp(Camera.x, Box.min.x, Box.max.x),
+		std::clamp(Camera.y, Box.min.y, Box.max.y),
+		std::clamp(Camera.z, Box.min.z, Box.max.z)
+	};
+	return Contains(Nearest) ? fcvPartial : fcvNone;
+}
+
+CDetailManager::FogView CDetailManager::GetFogView() const
+{
+	return {RDEVICE.vCameraPosition, std::max(0.f, g_pGamePersistent->Environment().CurrentEnv->fog_far)};
+}
+
+bool CDetailManager::NeedsFogRecheck(const FogView& Fog) const
+{
+	const auto& Prepared = PreparedFog[render_key];
+	const float Available = Fog.Distance - Prepared.Distance;
+	return Available < 0.f || Prepared.Camera.distance_to_sqr(Fog.Camera) > _sqr(Available);
+}
+
 class CDetailManager::UpdateWorker
 {
 	enum class State : u8
@@ -26,7 +66,7 @@ class CDetailManager::UpdateWorker
 	CHOM::StaticView Occlusion;
 	CRandom VisibilityRandom;
 	u32 Frame = u32(-1);
-	Fvector Camera;
+	FogView Fog;
 	CFrustum Frustum;
 	float SsaDiscard = 0.0f;
 	bool FastDetails = false;
@@ -63,7 +103,7 @@ public:
 		return Frame != Device.dwFrame;
 	}
 
-	void Submit(CDetailManager& Details, const Fvector& Position, const CFrustum& View, bool Fast, float Ssa)
+	void Submit(CDetailManager& Details, const FogView& FogInput, const CFrustum& View, bool Fast, float Ssa)
 	{
 		extern float ps_r__detail_rnd_scale_min;
 		extern float ps_r__detail_rnd_scale_max;
@@ -72,13 +112,15 @@ public:
 		RImplementation.HOM.CopyStaticView(Occlusion);
 		Manager = &Details;
 		Frame = Device.dwFrame;
-		Camera = Position;
+		Fog = FogInput;
 		Frustum = View;
 		FastDetails = Fast;
 		SsaDiscard = Ssa;
 		Work.store(State::Pending, std::memory_order_release);
 		Work.notify_one();
 	}
+
+	const FogView& GetFog() const { return Fog; }
 
 	bool Visible(vis_data& Visibility)
 	{
@@ -99,6 +141,7 @@ public:
 			return false;
 		}
 		PROF_EVENT("Render.Details.ExecuteUpload");
+		GPU_EVENT(DETAILS_UPLOAD_EXECUTE);
 		RContext->ExecuteCommandList(Commands.get(), TRUE);
 		Commands.reset();
 		return true;
@@ -121,7 +164,20 @@ public:
 				const auto& Items = Model.m_items[Key][Variant];
 				if (!Items.empty())
 				{
-					Complete = UploadBuffer(Items, Model.DetailGPUBoundBuffers[Key][Variant], Model.DetailBufferCapacity[Key][Variant]);
+					auto& Storage = Model.DetailGPUBoundBuffers[Key][Variant];
+					auto& Capacity = Model.DetailBufferCapacity[Key][Variant];
+					const u32 PreviousCapacity = Capacity;
+					Complete = UploadBuffer(Items, Storage, Capacity);
+					auto& Views = Model.InstanceBatchViews[Key][Variant];
+					if (Capacity != PreviousCapacity)
+					{
+						Views.clear();
+					}
+					const size_t Batches = Model.InstanceBatches[Key][Variant].size();
+					if (Complete && Batches > 1 && Views.size() < Batches)
+					{
+						PrepareBatchViews(*Storage.first, Batches, Views);
+					}
 				}
 			}
 			if (!Complete)
@@ -143,6 +199,23 @@ public:
 	}
 
 private:
+	void PrepareBatchViews(IRHIBuffer& Buffer, size_t Count, xr_vector<CDetail::InstanceBatchView>& Views)
+	{
+		PROF_EVENT("Render.Details.CreateBatchViews");
+		RHIShaderResourceViewDesc Desc{};
+		Desc.ElementWidth = CDetail::InstanceBatchSize;
+		while (Views.size() < Count)
+		{
+			Desc.FirstElement = u32(Views.size()) * CDetail::InstanceBatchSize;
+			auto* View = GRHI->CreateShaderResourceView(&Buffer, &Desc);
+			if (!View)
+			{
+				break;
+			}
+			Views.emplace_back(View);
+		}
+	}
+
 	void Run()
 	{
 		_initialize_cpu_thread();
@@ -162,7 +235,7 @@ private:
 			}
 			{
 				PROF_EVENT("Render.Details.Update");
-				Manager->UpdateDetails(Camera, Frustum, FastDetails, SsaDiscard);
+				Manager->UpdateDetails(Fog.Camera, Frustum, FastDetails, SsaDiscard);
 			}
 			Work.store(State::Ready, std::memory_order_release);
 			Work.notify_all();
@@ -314,15 +387,15 @@ void CDetailManager::Load()
 	// Header
 	dtFS->r_chunk_safe(0,&dtH,sizeof(dtH));
 	R_ASSERT(dtH.version == DETAIL_VERSION);
-	u32 m_count = dtH.object_count;
+	const u32 ModelCount = dtH.object_count;
 
 	// Models
+	xr_vector<CDetail>(ModelCount).swap(objects);
 	IReader* m_fs = dtFS->open_chunk(1);
-	for (u32 m_id = 0; m_id < m_count; m_id++)
+	for (u32 m_id = 0; m_id < ModelCount; m_id++)
 	{
 		IReader* S = m_fs->open_chunk(m_id);
-		CDetail& dt	= objects.emplace_back();
-		dt.Load(S);
+		objects[m_id].Load(S);
 		S->close();
 	}
 	m_fs->close();
@@ -411,12 +484,16 @@ bool CDetailManager::PrepareRender()
 	{
 #if RENDER == R_R4 && !defined(_EDITOR)
 		FastDetailsReady[calc_key] = Worker->ExecuteUploads();
+		const FogView Fog = GetFogView();
+		const float Far = std::max(Device.fViewportNear + EPS_L, std::min(Fog.Distance, dm_fade));
+#else
+		const float Far = std::min(g_pGamePersistent->Environment().CurrentEnv->fog_distance, dm_fade);
+		const Fvector cam_pos = RDEVICE.vCameraPosition;
 #endif
 		std::swap(render_key, calc_key);
-		Fvector cam_pos = RDEVICE.vCameraPosition;
 
 		Fmatrix mProject, mFullTransform;
-		mProject.build_projection(deg2rad(Device.fFOV), Device.fASPECT, Device.fViewportNear, std::min(g_pGamePersistent->Environment().CurrentEnv->fog_distance, dm_fade));
+		mProject.build_projection(deg2rad(Device.fFOV), Device.fASPECT, Device.fViewportNear, Far);
 		mFullTransform.mul(mProject, Device.mView);
 		CFrustum View; View.CreateFromMatrix(mFullTransform, FRUSTUM_P_LRTB + FRUSTUM_P_FAR);
 
@@ -424,7 +501,7 @@ bool CDetailManager::PrepareRender()
 		const float SsaDiscard = r_ssaDISCARD;
 		const bool FastDetails = ps_r2_ls_flags.test(R2FLAG_FAST_DETAILS_UPDATE);
 #if RENDER == R_R4 && !defined(_EDITOR)
-		Worker->Submit(*this, cam_pos, View, FastDetails, SsaDiscard);
+		Worker->Submit(*this, Fog, View, FastDetails, SsaDiscard);
 #else
 		task_finished.store(false);
 		Device.details_task.run([this, cam_pos, View, FastDetails, SsaDiscard]
@@ -466,6 +543,11 @@ bool CDetailManager::PrepareRender()
 void CDetailManager::UpdateDetails(const Fvector& Camera, const CFrustum& View, bool FastDetails, float SsaDiscard)
 {
 	cache_Update(Camera, FastDetails);
+#if RENDER == R_R4 && !defined(_EDITOR)
+	const FogView& Fog = Worker->GetFog();
+	Fbox PreparedBounds;
+	PreparedBounds.invalidate();
+#endif
 
 	{
 		PROF_EVENT("UpdateVisible");
@@ -479,6 +561,12 @@ void CDetailManager::UpdateDetails(const Fvector& Camera, const CFrustum& View, 
 #endif
 			for (u32 i = 0; i < 3; ++i)
 				Objectl.m_items[calc_key][i].clear();
+#if RENDER == R_R4 && !defined(_EDITOR)
+			for (auto& Batches : Objectl.InstanceBatches[calc_key])
+			{
+				Batches.clear();
+			}
+#endif
 		}
 #if RENDER != R_R4 && !defined(_EDITOR)
 		CHOM& HOM = RImplementation.HOM;
@@ -523,6 +611,13 @@ void CDetailManager::UpdateDetails(const Fvector& Camera, const CFrustum& View, 
 					if (fcvNone == _res)
 						continue;
 				}
+#if RENDER == R_R4 && !defined(_EDITOR)
+				const EFC_Visible SlotFog = Fog.Classify(S->vis.box);
+				if (SlotFog == fcvNone)
+				{
+					continue;
+				}
+#endif
 #ifndef _EDITOR
 #if RENDER == R_R4
 				if (!Worker->Visible(S->vis))
@@ -530,6 +625,9 @@ void CDetailManager::UpdateDetails(const Fvector& Camera, const CFrustum& View, 
 				if (!HOM.visible(S->vis))
 #endif
 					continue;
+#endif
+#if RENDER == R_R4 && !defined(_EDITOR)
+				PreparedBounds.merge(S->vis.box);
 #endif
 				float dist_sq = Camera.distance_to_sqr(S->vis.sphere.P);
 				float alpha = (dist_sq < fade_start) ? 0.f : (dist_sq - fade_start) / fade_range;
@@ -562,9 +660,44 @@ void CDetailManager::UpdateDetails(const Fvector& Camera, const CFrustum& View, 
 					auto& items = sp.items;
 					for (u32 i = 0; i < 3; ++i)
 					{
-						auto& Destination = ditems[ssa_vis_id == 0 ? 0 : i];
+						const u32 Variant = ssa_vis_id == 0 ? 0 : i;
+						auto& Destination = ditems[Variant];
 #if RENDER == R_R4 && !defined(_EDITOR)
-						Destination.insert(Destination.end(), items[i].begin(), items[i].end());
+						const size_t Begin = Destination.size();
+						if (SlotFog == fcvFully)
+						{
+							Destination.insert(Destination.end(), items[i].begin(), items[i].end());
+						}
+						else
+						{
+							for (const auto& Item : items[i])
+							{
+								if (Fog.Contains(Item.pos))
+								{
+									Destination.push_back(Item);
+								}
+							}
+						}
+						if (Begin == Destination.size())
+						{
+							continue;
+						}
+						auto& Batches = D.InstanceBatches[calc_key][Variant];
+						const size_t First = Begin / CDetail::InstanceBatchSize;
+						const size_t Last = (Destination.size() - 1) / CDetail::InstanceBatchSize;
+						for (size_t Index = First; Index <= Last; ++Index)
+						{
+							if (Index == Batches.size())
+							{
+								Batches.push_back(sp.Bounds);
+							}
+							else
+							{
+								auto& Bounds = Batches[Index];
+								Bounds.Box.merge(sp.Bounds.Box);
+								Bounds.WindScale = std::max(Bounds.WindScale, sp.Bounds.WindScale);
+							}
+						}
 #else
 						for (const auto* Item : items[i])
 						{
@@ -577,6 +710,10 @@ void CDetailManager::UpdateDetails(const Fvector& Camera, const CFrustum& View, 
 		}
 	}
 #if RENDER == R_R4 && !defined(_EDITOR)
+	// Bound the published instance positions so a moving camera can reuse the
+	// previous list while it still fits inside the current fog distance.
+	const float PreparedDistance = PreparedBounds.is_valid() ? std::sqrt(Fog.FarthestDistanceSquared(PreparedBounds)) + EPS_L : 0.f;
+	PreparedFog[calc_key] = {Fog.Camera, std::min(Fog.Distance, PreparedDistance)};
 	if (FastDetails)
 	{
 		Worker->Upload(*this);
@@ -628,6 +765,9 @@ void CDetailManager::UpdateDetails(const Fvector& Camera, const CFrustum& View, 
 
 void CDetailManager::RenderPrepared()
 {
+#if RENDER == R_R4 && !defined(_EDITOR)
+	GPU_EVENT(GBUFFER_DETAILS);
+#endif
 	hw_Render();
 
 	if (m_frame_render != Device.dwFrame) {

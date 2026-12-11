@@ -384,11 +384,15 @@ IRHIShaderResourceView* CRHI::CreateShaderResourceView(IRHIBuffer* Buffer, const
 		D3D11_SHADER_RESOURCE_VIEW_DESC Desc = {};
 
 		Desc.Format = (DXGI_FORMAT)desc->Format;
-		Desc.Buffer.ElementWidth = desc->ElementWidth;
+		Desc.Buffer.FirstElement = desc->FirstElement;
+		Desc.Buffer.NumElements = desc->ElementWidth;
 		Desc.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
 
 		ID3D11ShaderResourceView* srv = nullptr;
-		R_CHK(DxDevice->CreateShaderResourceView(((CD3D11Buffer*)Buffer)->GetD3DObject(), &Desc, &srv));
+		if (FAILED(DxDevice->CreateShaderResourceView(static_cast<CD3D11Buffer*>(Buffer)->GetD3DObject(), &Desc, &srv)))
+		{
+			return nullptr;
+		}
 
 		return new DX11ShaderResourceView(srv, nullptr);
 	}

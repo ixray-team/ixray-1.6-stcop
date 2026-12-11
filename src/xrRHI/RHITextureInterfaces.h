@@ -19,6 +19,7 @@ struct RHIShaderResourceViewDesc
 	u32 FirstArraySlice = 0;  // For texture arrays
 	u32 ArraySize = 1;        // For texture arrays
 	u32 ElementWidth = 0;
+	u32 FirstElement = 0;   // For buffer views
 };
 
 // Render Target View Descriptor

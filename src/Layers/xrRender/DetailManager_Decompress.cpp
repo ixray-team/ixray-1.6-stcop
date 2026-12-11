@@ -51,6 +51,13 @@ void CDetailManager::UnpackSlotItems(Slot* S)
 	VERIFY(S);
 	Slot& D = *S;
 	D.type = stReady;
+#if RENDER == R_R4 && !defined(_EDITOR)
+	for (auto& Part : D.G)
+	{
+		Part.Bounds.Box.invalidate();
+		Part.Bounds.WindScale = 0.f;
+	}
+#endif
 	if (D.empty)
 		return;
 
@@ -247,6 +254,13 @@ void CDetailManager::UnpackSlotItems(Slot* S)
 			SlotPart& SP = D.G[index];
 			SP.id = obj_id;
 #if RENDER == R_R4 && !defined(_EDITOR)
+		const float ShadowRadius = std::abs(scale) * Dobj.ShadowRadius;
+		ItemBB.setb(Item_P, {ShadowRadius, ShadowRadius, ShadowRadius});
+		SP.Bounds.Box.merge(ItemBB);
+		if (vis_ID != 0)
+		{
+			SP.Bounds.WindScale = std::max(SP.Bounds.WindScale, std::abs(scale) * Dobj.ShadowWindScale);
+		}
 			auto& Item = SP.items[vis_ID].emplace_back();
 #else
 			auto* ItemPtr = items_pool.create();

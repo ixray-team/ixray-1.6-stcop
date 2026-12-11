@@ -151,7 +151,7 @@ int CRender::GetSunShadowCacheMode() const
 
 u32 CRender::GetSunCascadePlacement(u32 Index) const
 {
-	u32 Placement = ps_r2_ls_flags.test(R2FLAG_SUN_DETAILS) ? 1 : 0;
+	u32 Placement = ps_r2_ls_flags.test(R2FLAG_SUN_DETAILS) && psDeviceFlags.is(rsDetails) ? 1 : 0;
 	Placement |= ps_r2_ls_flags_ext.test(RFLAG_SUN_HOM) ? 16 : 0;
 	Placement |= psDeviceFlags.test(rsDrawStatic) ? 64 : 0;
 	Placement |= psDeviceFlags.test(rsDrawDynamic) ? 128 : 0;
@@ -277,7 +277,7 @@ bool CRender::PrepareSunShadows()
 			Graph->SunPlacement == GetSunCascadePlacement(Index) && Graph->CoverageSize == m_sun_cascades[Index].size;
 	}
 	SunUpdatedMask = Complete ? (1u << m_sun_cascades.size()) - 1 : 0;
-	if (Complete && g_SunShadowRecording && !Device.IsEditorMode() && !ps_r2_ls_flags_ext.test(RFLAG_SUN_HOM))
+	if (Complete && g_SunShadowRecording && !Device.IsEditorMode())
 	{
 		if (!SunShadowRecorder)
 		{
@@ -372,6 +372,7 @@ void CRender::render_sun_cascades()
 		xr_array<const R_dsgraph::RecordedDrawGroups*, 3> Recorded{};
 		if (g_SunShadowRecording && SunShadowRecorder)
 		{
+			GPU_EVENT(SUN_RECORDED_SHADOW_MAPS);
 			SunShadowRecorder->TryExecuteDirectional(Recorded);
 		}
 		GRHI->SetViewport(viewport);
@@ -398,7 +399,10 @@ void CRender::render_sun_cascades()
 	// The lighting passes can bind the depth array as an SRV.
 	Target->phase_accumulator();
 	GRHI->ApplyRenderTargetChange();
-	Target->accum_direct_cascade();
+	{
+		GPU_EVENT(SUN_ACCUMULATE);
+		Target->accum_direct_cascade();
+	}
 #endif
 }
 
@@ -673,6 +677,8 @@ void CRender::render_sun_cascade(u32 cascade_ind)
 			bool bSpecial = mapNormalPasses[1][0].size() || mapMatrixPasses[1][0].size() || mapSorted.size();
 
 			const bool RenderHOM = ps_r2_ls_flags_ext.test(RFLAG_SUN_HOM) && Target->PrepareSunHOM();
+			const bool RenderGrass = Details && Details->dtFS && psDeviceFlags.is(rsDetails) &&
+				ps_r2_ls_flags.test(R2FLAG_SUN_DETAILS);
 
 			// Empty cascades must also discard depth written in previous frames.
 #ifdef USE_DX11
@@ -688,7 +694,7 @@ void CRender::render_sun_cascade(u32 cascade_ind)
 			Target->phase_smap_direct(fuckingsun, SE_SUN_FAR);
 #endif
 			fuckingsun->X.D.transluent = false;
-			if (bNormal || bSpecial || RenderHOM)
+			if (bNormal || bSpecial || RenderHOM || RenderGrass)
 			{
 				RCache.set_xform_world(Fidentity);
 				RCache.set_xform_view(Fidentity);
@@ -697,13 +703,23 @@ void CRender::render_sun_cascade(u32 cascade_ind)
 
 				if (RenderHOM)
 				{
+					// Both passes write depth. Add the HOM occluders over the recorded
+					// static geometry without clearing the slice again.
 					Target->RenderSunHOM();
 				}
 				r_dsgraph_render_graph(0, true, Recorded);
 
-				if (Details && Details->dtFS && ps_r2_ls_flags.test(R2FLAG_SUN_DETAILS))
+			if (RenderGrass)
 				{
+					GPU_EVENT(SUN_CASCADE_DETAILS);
+#ifdef USE_DX11
+					// Keep casters along the light ray. Cull only the map's four sides.
+					CFrustum ShadowView;
+					ShadowView.CreateFromMatrix(cull_xform, FRUSTUM_P_LRTB);
+					Details->hw_Render(nullptr, &ShadowView);
+#else
 					Details->hw_Render();
+#endif
 				}
 
 				if (bSpecial)

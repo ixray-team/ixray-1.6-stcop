@@ -43,7 +43,7 @@ public:
 	template<typename U, typename V, typename W, typename X, typename Y>
 	ICF _box3(U, V, W, X, Y) = delete;
 
-	ICF	bool	is_valid	()											{return (x2>=x1)&&(y2>=y1)&&(z2>=z1);}
+	ICF	bool	is_valid	() const										{return (x2>=x1)&&(y2>=y1)&&(z2>=z1);}
 
 	ICF	const T* data		()	const									{ return &min.x;	}	
 
