@@ -1,7 +1,7 @@
 #include "stdafx.h"
 #include "dxUIShader.h"
 #ifdef USE_DX11
-#	include "TextureAtlas.h"
+#	include "SVGStorage.h"
 #endif
 
 void dxUIShader::Copy(IUIShader&_in)
@@ -22,7 +22,7 @@ void dxUIShader::destroy()
 IUIShader::TextureSurface dxUIShader::GetTextureSurface() const
 {
 #ifdef USE_DX11
-	CTextureAtlas::FlushPendingUploads();
+	CSVGStorage::FlushRenderThreadUploads();
 #endif
 	const auto* Element = hShader ? hShader->E[0]._get() : nullptr;
 	const auto* Pass = Element && !Element->passes.empty() ? Element->passes[0]._get() : nullptr;
