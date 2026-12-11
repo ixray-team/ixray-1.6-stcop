@@ -177,6 +177,24 @@ void CRenderTarget::accum_spot(light* L, bool UseShadow)
 			RCache.set_c("m_shadow_tile", GetSpotShadowUvBounds(ShadowTexelAdjust));
 		}
 		RCache.set_c("Ldynamic_hud", (int)L->flags.bHudMode);
+		if (L->IsBeamEnabled())
+		{
+			const LightBeamParams& Beam = L->Beam;
+			const float CoreSize = std::max(Beam.CoreSize, 1e-3f);
+			const float BeamSize = std::max(Beam.BeamSize, 1e-3f);
+			const float BeamInner = BeamSize * (1.0f - clampr(Beam.EdgeSoftness, 0.0f, 1.0f));
+			const float InvRingWidth = 1.0f / std::max(BeamSize * 0.07f, 1e-3f);
+			RCache.set_c("Ldynamic_beam_shape", CoreSize, BeamSize, BeamInner, Beam.SpillLevel);
+			RCache.set_c("Ldynamic_beam_tone", Beam.CoreGain, Beam.RingLevel, Beam.Intensity * g_FlashlightBeamBrightness, clampr(Beam.EdgeWarmth, 0.0f, 1.0f));
+			const float BeamHalfCone = L->cone * 0.5f;
+			const float BeamHalfProjection = std::min(L->cone + deg2rad(5.0f), PI * 0.98f) * 0.5f;
+			const float BeamEdgeRadius = std::tan(BeamHalfCone) / std::tan(BeamHalfProjection) * std::cos(PI / 16.0f) * 0.97f;
+			RCache.set_c("Ldynamic_beam_range", Beam.ReferenceDistance * Beam.ReferenceDistance, Beam.NearBoostMax, InvRingWidth, 1.0f / std::max(BeamEdgeRadius, 1e-3f));
+		}
+		else
+		{
+			RCache.set_c("Ldynamic_beam_range", 0.0f, 0.0f, 0.0f, 0.0f);
+		}
 		RCache.set_ca("m_lmap", 0, m_Lmap._11, m_Lmap._21, m_Lmap._31, m_Lmap._41);
 		RCache.set_ca("m_lmap", 1, m_Lmap._12, m_Lmap._22, m_Lmap._32, m_Lmap._42);
 		RCache.set_c("m_lmap_w", m_Lmap._14, m_Lmap._24, m_Lmap._34, m_Lmap._44);

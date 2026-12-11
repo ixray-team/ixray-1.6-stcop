@@ -115,6 +115,11 @@ public:
 	bool has_light_visible_from_sectors();
 	xrCriticalSection sectors_lc;
 #endif	//	RENDER!=R_R1
+#if RENDER == R_R4
+	LightBeamParams Beam;
+	void SetBeam(const LightBeamParams& Params) override { Beam = Params; }
+	bool IsBeamEnabled() const override;
+#endif
 	virtual void	set_type				(LT type)						{ flags.type = type;		}
 	virtual void	set_active				(bool b);
 	virtual bool	get_active				()								{ return flags.bActive;		}

@@ -271,6 +271,7 @@ int			ps_r3_dyn_wet_surf_sm_res	= 512;				// 512
 float		ps_r2_gloss_factor = 3.14f;
 
 int			ps_r__detail_radius = 120;
+float g_FlashlightBeamBrightness = 1.0f;
 float		ps_r4_cas_sharpening = 0.0f;
 
 float		ps_r__detail_rnd_scale_min = 0.5f;
@@ -927,6 +928,8 @@ void		xrRender_initconsole	()
 	CMD3(CCC_Token, "r2_smap_size", &ps_r2_smapsize, qsmapsize_token);
 	CMD3(CCC_Mask32, "r2_cloud_shadows", &ps_r2_ls_flags_ext, RFLAG_CLOUD_SHADOWS);	//Need restart
 
+	CMD3(CCC_Mask32, "r4_flashlight_beam", &ps_r2_ls_flags_ext, R4FLAG_FLASHLIGHT_BEAM);
+	CMD4(CCC_Float, "r4_flashlight_beam_brightness", &g_FlashlightBeamBrightness, 0.0f, 1.0f);
 	CMD3(CCC_Mask32, "r4_hud_shadows", &ps_r2_ls_flags_ext, R4FLAG_SCREEN_SPACE_HUD_SHADOWS);
 	CMD3(CCC_Mask32, "r4_hashed_alpha_test", &ps_r2_ls_flags_ext, R4FLAG_HASHED_ALPHA_TEST);
 	CMD3(CCC_Mask32, "r4_sslr_water", &ps_r2_ls_flags_ext, R4FLAG_SSLR_ON_WATER);
