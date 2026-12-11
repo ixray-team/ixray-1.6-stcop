@@ -787,6 +787,7 @@ void CCC_Register()
 
 
 	CMD3(CCC_Mask32,		"rs_v_sync",			&psDeviceFlags,		rsVSync				);
+	CMD2(CCC_Boolean, "rs_amd_antilag2", &g_AMDAntiLag2Enabled);
 	
 #ifdef MASTER_GOLD
 	CMD3(CCC_Mask32, "rs_fullscreen", &psDeviceFlags, rsFullscreen);
