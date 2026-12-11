@@ -27,7 +27,7 @@
 #include "Actor.h"
 #include "game_cl_single.h"
 #include "../xrEngine/CameraBase.h"
-#include "Vehicals/Car/Car.h"
+#include "Vehicles/Car/Car.h"
 
 u32 C_ON_ENEMY = color_rgba(0xff,0,0,0x80);
 u32 C_ON_NEUTRAL = color_rgba(0xff,0xff,0x80,0x80);

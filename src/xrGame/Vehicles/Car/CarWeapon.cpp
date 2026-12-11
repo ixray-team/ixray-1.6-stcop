@@ -1,7 +1,7 @@
 #include "StdAfx.h"
 collide::rq_result GetPickResult(Fvector pos, Fvector dir, float range, CObject* ignore);
-#include "Vehicals/Car/CarWeapon.h"
-#include "Vehicals/Car/Car.h"
+#include "Vehicles/Car/CarWeapon.h"
+#include "Vehicles/Car/Car.h"
 #include "Inventory.h"
 #include "../xrPhysics/PhysicsShell.h"
 #include "../xrPhysics/ODE/ode_include.h"

@@ -35,7 +35,7 @@
 #include "../Include/xrRender/Kinematics.h"
 #include "../xrEngine/CameraBase.h"
 #include "ai/stalker/ai_stalker.h"
-#include "Vehicals/Car/Car.h"
+#include "Vehicles/Car/Car.h"
 #include "movement_manager.h"
 #include "detail_path_manager.h"
 #include "CharacterPhysicsSupport.h"

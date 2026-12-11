@@ -485,7 +485,7 @@ stall escape (4.15).
 
 ## 6. Связанные файлы
 
-- `src/xrGame/Vehicals/Car/Car.cpp`, `src/xrGame/Vehicals/Car/Car.h`, `src/xrGame/Vehicals/Car/CarCorpsePlacement.cpp`
+- `src/xrGame/Vehicles/Car/Car.cpp`, `src/xrGame/Vehicles/Car/Car.h`, `src/xrGame/Vehicles/Car/CarCorpsePlacement.cpp`
 - `src/xrGame/CharacterPhysicsSupport.cpp`, `src/xrGame/imotion_position.cpp`
 - `src/xrGame/PHMovementControl.cpp`, `src/xrGame/PHMovementControl.h`
 - `src/xrGame/Creature.cpp`

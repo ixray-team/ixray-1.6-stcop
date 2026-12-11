@@ -1,7 +1,7 @@
 #pragma once
 #include "ShootingObject.h"
 #include "HudSound.h"
-#include "Vehicals/Car/Car.h"
+#include "Vehicles/Car/Car.h"
 #include "WeaponAmmo.h"
 #include "CameraRecoil.h"
 

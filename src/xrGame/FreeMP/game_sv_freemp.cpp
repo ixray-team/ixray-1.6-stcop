@@ -16,7 +16,7 @@
 #include <Inventory.h>
 #include <Weapon.h>
 #include <WeaponMagazined.h>
-#include "Vehicals/Car/Car.h"
+#include "Vehicles/Car/Car.h"
 
 game_sv_freemp::game_sv_freemp()
 	:pure_relcase(&game_sv_freemp::net_Relcase)

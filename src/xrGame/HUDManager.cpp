@@ -8,7 +8,7 @@
 #include "MainMenu.h"
 #include "Grenade.h"
 #include "Spectator.h"
-#include "Vehicals/Car/Car.h"
+#include "Vehicles/Car/Car.h"
 #include "UIGameCustom.h"
 #include "../../xrUI/UICursor.h"
 #include "../xrEngine/string_table.h"

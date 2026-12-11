@@ -1,6 +1,6 @@
 #include "StdAfx.h"
-#include "Vehicals/Car/Car.h"
-#include "Vehicals/Car/CarWeapon.h"
+#include "Vehicles/Car/Car.h"
+#include "Vehicles/Car/CarWeapon.h"
 #include "../xrUI/ui_base.h"
 #include "../xrEngine/GameFont.h"
 #include "../xrEngine/GameMtlLib.h"

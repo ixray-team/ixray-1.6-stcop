@@ -13,7 +13,7 @@
 
 #include "Hit.h"
 #include "PHDestroyable.h"
-#include "Vehicals/Car/Car.h"
+#include "Vehicles/Car/Car.h"
 #include "UIGameSP.h"
 #include "Inventory.h"
 #include "InventoryWeaponSlotLayout.h"

@@ -1,6 +1,6 @@
 #include "StdAfx.h"
 #include "pch_script.h"
-#include "Vehicals/Helicopter/helicopter.h"
+#include "Vehicles/Helicopter/helicopter.h"
 #include "Level.h"
 #include "patrol_path.h"
 #include "patrol_path_storage.h"

@@ -10,7 +10,7 @@ collide::rq_result GetPickResult(Fvector pos, Fvector dir, float range, CObject*
 #include "alife_space.h"
 #include "Hit.h"
 #include "PHDestroyable.h"
-#include "Vehicals/Car/Car.h"
+#include "Vehicles/Car/Car.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "ExtendedGeom.h"
 #include "MathUtilsOde.h"

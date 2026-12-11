@@ -1,7 +1,7 @@
 #include "StdAfx.h"
 
 #include "imotion_position.h"
-#include "Vehicals/Car/CarCorpsePlacement.h"
+#include "Vehicles/Car/CarCorpsePlacement.h"
 
 #include "../xrPhysics/PhysicsShell.h"
 #include "../xrPhysics/MathUtils.h"

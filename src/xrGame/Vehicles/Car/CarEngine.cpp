@@ -1,5 +1,5 @@
 #include "StdAfx.h"
-#include "Vehicals/Car/Car.h"
+#include "Vehicles/Car/Car.h"
 #include "../xrPhysics/IPHWorld.h"
 
 extern bool rs_car_god;
