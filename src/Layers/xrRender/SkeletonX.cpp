@@ -256,6 +256,9 @@ void CSkeletonX::Copy(dxRender_Visual* V)
 	RMS_bonecount = B->RMS_bonecount;
 
 	m_Indices = B->m_Indices;
+#if RENDER == R_R4
+	ShadowLodWindows = B->ShadowLodWindows;
+#endif
 }
 
 void CSkeletonX::Release()
@@ -279,8 +282,7 @@ void CSkeletonX::Render(float LOD)
 		int lod_id = FProgressive::last_lod;
 		if (LOD >= 0.f)
 		{
-			clamp(LOD, 0.f, 1.f);
-			lod_id = iFloor((1.f - LOD) * float(nSWI.count - 1) + 0.5f);
+			lod_id = SelectLodWindow(LOD, nSWI.count);
 			FProgressive::last_lod = lod_id;
 		}
 		VERIFY(lod_id >= 0 && lod_id<int(nSWI.count));
@@ -472,9 +474,19 @@ void CSkeletonX::Load(const char* N, IReader* data, u32 dwFlags)
 	_Load(N, data, vCount);
 	void* _verts_ = data->pointer();
 	if (progressive_mesh)
+	{
 		FProgressive::Load(N, data, dwFlags | VLOAD_NOVERTICES);
+#if RENDER == R_R4
+		if (nSWI.count && GetHardwareShadowBoneCount())
+		{
+			ShadowLodWindows = xr_make_shared<xr_vector<FSlideWindow>>(nSWI.sw, nSWI.sw + nSWI.count);
+		}
+#endif
+	}
 	else
+	{
 		Fvisual::Load(N, data, dwFlags | VLOAD_NOVERTICES);
+	}
 	Engine.External.SetSkinningMode();
 	_DuplicateIndices(data);
 

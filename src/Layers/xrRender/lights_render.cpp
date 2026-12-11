@@ -237,7 +237,7 @@ void	CRender::render_lights	(light_Package& LP)
 					RCache.set_xform_view(ShadowView);
 					RCache.set_xform_project(ShadowProjection);
 #if RENDER == R_R4
-					const R_dsgraph::RecordedDrawGroups* Recorded = nullptr;
+					const SpotShadowRecording::TilePlayback* Recorded = nullptr;
 					if (Playback)
 					{
 						const auto Entry = Playback->find(L);
@@ -246,16 +246,29 @@ void	CRender::render_lights	(light_Package& LP)
 							Recorded = &Entry->second;
 						}
 					}
-					if (!Recorded || !Recorded->StaticComplete || !Recorded->MatrixComplete)
+					const auto* Groups = Recorded ? &Recorded->Groups : nullptr;
+					bool Profile = false;
+#if defined(IXRAY_PROFILER)
+					Profile = &LP == &LP_normal && g_SpotShadowOpaqueProfile && Optick::IsActive(Optick::Mode::TAGS);
+#endif
+					if (Recorded && Recorded->HasDeferredMatrix())
+					{
+						CScopeTimer Timer(Device.Statistic->RenderDUMP);
+						{
+							PROF_EVENT("Render.SpotShadow.ImmediateOpaque");
+							DrawStaticPasses(mapNormalPasses[0], false, &Groups->Static, Profile);
+						}
+						const bool Executed = SpotShadowRecorder->TryExecuteMatrix(*Recorded);
+						if (!Executed || !Groups->MatrixComplete)
+						{
+							PROF_EVENT("Render.SpotShadow.ImmediateOpaque");
+							DrawMatrixPasses(0, false, Executed ? &Groups->Matrix : nullptr, Profile);
+						}
+					}
+					else if (!Groups || !Groups->StaticComplete || !Groups->MatrixComplete)
 					{
 						PROF_EVENT("Render.SpotShadow.ImmediateOpaque");
-#if defined(IXRAY_PROFILER)
-						const bool Profile = &LP == &LP_normal && g_SpotShadowOpaqueProfile &&
-							Optick::IsActive(Optick::Mode::TAGS);
-						r_dsgraph_render_graph(0, true, Recorded, Profile);
-#else
-						r_dsgraph_render_graph(0, true, Recorded);
-#endif
+						r_dsgraph_render_graph(0, true, Groups, Profile);
 					}
 #else
 					r_dsgraph_render_graph(0);

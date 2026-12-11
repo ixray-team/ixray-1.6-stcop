@@ -1,6 +1,6 @@
 #include "stdafx.h"
 #include "SpotShadowRecording.h"
-#include "../xrRender/FProgressive.h"
+#include "../xrRender/SkeletonX.h"
 
 #include "../../xrCore/Platform/PlatformAPI.h"
 #include <algorithm>
@@ -9,6 +9,7 @@
 #include <iterator>
 #include <memory>
 #include <numeric>
+#include <span>
 #include <thread>
 #include <tuple>
 
@@ -148,6 +149,7 @@ struct ShadowBatch
 	u32 FirstStaticBinding = NoBinding;
 	u32 Vertices = 0;
 	u32 Primitives = 0;
+	u32 ProgressiveSkinnedDraws = 0;
 	xr_vector<ShadowPose> Poses;
 };
 
@@ -160,6 +162,7 @@ struct ShadowDrawStats
 	u32 MatrixDraws = 0;
 	u32 SkinnedDraws = 0;
 	u32 SkinnedVertices = 0;
+	u32 ProgressiveSkinnedDraws = 0;
 
 	void Add(const ShadowDrawStats& Other)
 	{
@@ -170,6 +173,7 @@ struct ShadowDrawStats
 		MatrixDraws += Other.MatrixDraws;
 		SkinnedDraws += Other.SkinnedDraws;
 		SkinnedVertices += Other.SkinnedVertices;
+		ProgressiveSkinnedDraws += Other.ProgressiveSkinnedDraws;
 	}
 };
 
@@ -178,6 +182,13 @@ struct ShadowVisualLifetime
 	xr_weak_ptr<u8> Visual;
 	xr_weak_ptr<u8> Root;
 };
+
+bool HasExpiredVisuals(const xr_vector<ShadowVisualLifetime>& Visuals)
+{
+	return std::ranges::any_of(Visuals, [](const ShadowVisualLifetime& Visual) {
+		return Visual.Visual.expired() || Visual.Root.expired();
+	});
+}
 
 struct ShadowTile
 {
@@ -189,10 +200,13 @@ struct ShadowTile
 	D3D11_VIEWPORT Viewport;
 	u32 FirstBatch = 0;
 	u32 BatchCount = 0;
+	u32 MatrixBatchCount = 0;
 	R_dsgraph::RecordedDrawGroups Recorded;
 	xr_shared_ptr<const SubspaceCapture::StaticShadowDrawList> StaticDraws;
 	xr_vector<ShadowVisualLifetime> DynamicVisuals;
 	ShadowDrawStats Stats;
+	ShadowDrawStats MatrixStats;
+	ComOwner<ID3D11CommandList> MatrixCommands;
 };
 
 struct ShadowPage
@@ -398,7 +412,24 @@ BatchRejection CollectMatrixDraws(ShadowBatch& Batch, const SVS& Shader, Geometr
 			return BatchRejection::DynamicGeometry;
 		}
 
-		const auto Rejection = CollectDraw(Batch, Shader, Bindings, Draws, Mesh.Geometry._get(), Mesh.BaseVertex, Mesh.VertexCount, Mesh.FirstIndex, Mesh.PrimitiveCount);
+		u32 VertexCount = Mesh.VertexCount;
+		u32 FirstIndex = Mesh.FirstIndex;
+		u32 PrimitiveCount = Mesh.PrimitiveCount;
+		if (Mesh.LodWindows)
+		{
+			const float Lod = _sqrt(clampr((Item.ssa - r_ssaGLOD_end) / (r_ssaGLOD_start - r_ssaGLOD_end), 0.f, 1.f));
+			if (!(Lod >= 0.f))
+			{
+				return BatchRejection::DynamicGeometry;
+			}
+			const auto& Windows = *Mesh.LodWindows;
+			const auto& Window = Windows[CSkeletonX::SelectLodWindow(Lod, u32(Windows.size()))];
+			VertexCount = Window.num_verts;
+			FirstIndex = Window.offset;
+			PrimitiveCount = Window.num_tris;
+			++Batch.ProgressiveSkinnedDraws;
+		}
+		const auto Rejection = CollectDraw(Batch, Shader, Bindings, Draws, Mesh.Geometry._get(), Mesh.BaseVertex, VertexCount, FirstIndex, PrimitiveCount);
 		if (Rejection != BatchRejection::None)
 		{
 			return Rejection;
@@ -503,6 +534,7 @@ void CommitBatch(ShadowTile& Tile, const Items& Source, Groups& Recorded, Shadow
 		Tile.Stats.PreparedStaticDraws += Batch.DrawCount;
 	}
 	Tile.Stats.MatrixDraws += u32(Batch.Poses.size());
+	Tile.Stats.ProgressiveSkinnedDraws += Batch.ProgressiveSkinnedDraws;
 	if (Batch.Material->BoneSize)
 	{
 		Tile.Stats.SkinnedDraws += u32(Batch.Poses.size());
@@ -595,16 +627,16 @@ BatchRejection CollectPreparedStaticDraws(ShadowTile& Tile, const SubspaceCaptur
 
 BatchRejection CollectTile(ShadowTile& Tile, SubspaceCapture::Graph& Graph, ShaderGeometryBindings& Bindings, ShadowMaterials& Materials, xr_vector<ShadowDraw>& Draws, xr_vector<ShadowBatch>& Batches, xr_vector<const ShadowGeometryBinding*>& StaticBindings)
 {
-	// The immediate renderer resumes at the first unsupported group in the tile.
-	// Keep static and matrix draw order ahead of details and the translucent pass.
-	const auto Rejection = Graph.SpotStaticDraws ? CollectPreparedStaticDraws(Tile, Graph, Bindings, Materials, Draws, Batches, StaticBindings) : VisitShadowGroups(Graph.mapNormalPasses[0], [&](const auto& Material, const auto& Source) {
+	const auto StaticRejection = Graph.SpotStaticDraws ? CollectPreparedStaticDraws(Tile, Graph, Bindings, Materials, Draws, Batches, StaticBindings) : VisitShadowGroups(Graph.mapNormalPasses[0], [&](const auto& Material, const auto& Source) {
 		return CollectLiveGroup(Material, Source, Tile.Recorded.Static, Tile, Bindings, Materials, Draws, Batches, CollectStaticDraws);
 	});
-	if (Rejection != BatchRejection::None)
+	Tile.Recorded.StaticComplete = StaticRejection == BatchRejection::None;
+	const u32 FirstMatrixBatch = u32(Batches.size());
+	const auto StaticStats = Tile.Stats;
+	if (!Tile.Recorded.StaticComplete)
 	{
-		return Rejection;
+		Tile.Stats = {};
 	}
-	Tile.Recorded.StaticComplete = true;
 
 	const auto Collect = [&](ShadowBatch& Batch, const SVS& Shader, GeometryBindingMap& Geometry, xr_vector<ShadowDraw>& CapturedDraws, const R_dsgraph::mapMatrixItems& Items) {
 		return CollectMatrixDraws(Batch, Shader, Geometry, CapturedDraws, Items, Graph, Tile);
@@ -613,7 +645,15 @@ BatchRejection CollectTile(ShadowTile& Tile, SubspaceCapture::Graph& Graph, Shad
 		return CollectLiveGroup(Material, Source, Tile.Recorded.Matrix, Tile, Bindings, Materials, Draws, Batches, Collect);
 	});
 	Tile.Recorded.MatrixComplete = MatrixRejection == BatchRejection::None;
-	return MatrixRejection;
+	if (!Tile.Recorded.StaticComplete)
+	{
+		// Replay this matrix prefix after the immediate static draws in the same tile.
+		Tile.MatrixStats = Tile.Stats;
+		Tile.Stats = StaticStats;
+		Tile.MatrixBatchCount = u32(Batches.size()) - FirstMatrixBatch;
+	}
+	Tile.BatchCount = u32(Batches.size()) - Tile.FirstBatch - Tile.MatrixBatchCount;
+	return Tile.Recorded.StaticComplete ? MatrixRejection : StaticRejection;
 }
 
 } // namespace SpotShadowCommands
@@ -807,17 +847,14 @@ public:
 			return nullptr;
 		}
 		auto& Page = Pages[PageIndex];
-		if (Page.Stats.Draws == 0)
+		if (Page.Playback.empty())
 		{
 			return nullptr;
 		}
-		for (const auto& Visual : Page.DynamicVisuals)
+		if (HasExpiredVisuals(Page.DynamicVisuals))
 		{
-			if (Visual.Visual.expired() || Visual.Root.expired())
-			{
-				PROF_EVENT("Render.SpotShadow.ExpiredVisual");
-				return nullptr;
-			}
+			PROF_EVENT("Render.SpotShadow.ExpiredVisual");
+			return nullptr;
 		}
 		if (!Async && BuffersReady)
 		{
@@ -831,23 +868,48 @@ public:
 		PROF_EVENT("Render.SpotShadow.Execute");
 #if defined(IXRAY_PROFILER)
 		OPTICK_TAG("Atlas page", PageIndex);
-		OPTICK_TAG("Draws", Page.Stats.Draws);
-		OPTICK_TAG("Prepared static draws", Page.Stats.PreparedStaticDraws);
-		OPTICK_TAG("Matrix draws", Page.Stats.MatrixDraws);
-		OPTICK_TAG("Hardware skinned draws", Page.Stats.SkinnedDraws);
 #endif
-		// Restore the native bindings so the immediate backend's caches stay coherent.
-		RContext->ExecuteCommandList(Page.CommandList.get(), TRUE);
-		Page.CommandList.reset();
-		RCache.stat.calls += Page.Stats.Draws;
-		RCache.stat.verts += Page.Stats.Vertices;
-		RCache.stat.polys += Page.Stats.Primitives;
-		RCache.stat.r.s_static.dips += Page.Stats.Draws - Page.Stats.SkinnedDraws;
-		RCache.stat.r.s_static.verts += Page.Stats.Vertices - Page.Stats.SkinnedVertices;
+		Execute(Page.CommandList, Page.Stats);
 		return &Page.Playback;
 	}
 
+	bool TryExecuteMatrix(const TilePlayback& Playback)
+	{
+		auto& Tile = Tiles[Playback.DeferredMatrixTile];
+		if (!Tile.MatrixCommands)
+		{
+			return false;
+		}
+		if (HasExpiredVisuals(Tile.DynamicVisuals))
+		{
+			PROF_EVENT("Render.SpotShadow.ExpiredVisual");
+			return false;
+		}
+		PROF_EVENT("Render.SpotShadow.ExecuteMatrix");
+		Execute(Tile.MatrixCommands, Tile.MatrixStats);
+		return true;
+	}
+
 private:
+	static void Execute(ComOwner<ID3D11CommandList>& Commands, const ShadowDrawStats& Stats)
+	{
+#if defined(IXRAY_PROFILER)
+		OPTICK_TAG("Draws", Stats.Draws);
+		OPTICK_TAG("Prepared static draws", Stats.PreparedStaticDraws);
+		OPTICK_TAG("Matrix draws", Stats.MatrixDraws);
+		OPTICK_TAG("Hardware skinned draws", Stats.SkinnedDraws);
+		OPTICK_TAG("Progressive skinned draws", Stats.ProgressiveSkinnedDraws);
+#endif
+		// Keep the native bindings coherent with the immediate backend's caches.
+		RContext->ExecuteCommandList(Commands.get(), TRUE);
+		Commands.reset();
+		RCache.stat.calls += Stats.Draws;
+		RCache.stat.verts += Stats.Vertices;
+		RCache.stat.polys += Stats.Primitives;
+		RCache.stat.r.s_static.dips += Stats.Draws - Stats.SkinnedDraws;
+		RCache.stat.r.s_static.verts += Stats.Vertices - Stats.SkinnedVertices;
+	}
+
 	enum class WorkState : u32
 	{
 		Idle,
@@ -911,13 +973,13 @@ private:
 			Tile.Projection = Graph->Projection;
 			Tile.FirstBatch = u32(Batches.size());
 			const auto Rejection = CollectTile(Tile, *Graph, Bindings, Materials, Draws, Batches, StaticBindings);
-			Tile.BatchCount = u32(Batches.size()) - Tile.FirstBatch;
 			++Coverage.Rejections[size_t(Rejection)];
-			if (Tile.Stats.Draws)
+			if (Tile.Stats.Draws || Tile.MatrixStats.Draws)
 			{
 				++Coverage.RecordedTiles;
 				Coverage.CompleteOpaqueTiles += Tile.Recorded.StaticComplete && Tile.Recorded.MatrixComplete;
 				Coverage.Draws.Add(Tile.Stats);
+				Coverage.Draws.Add(Tile.MatrixStats);
 			}
 		}
 		return true;
@@ -957,13 +1019,16 @@ private:
 					continue;
 				}
 				Placements.push_back({Tile.Light, PageIndex, u32(Rect.min.x), u32(Rect.min.y)});
-				if (Tile.Stats.Draws)
+				if (Tile.Stats.Draws || Tile.MatrixStats.Draws)
 				{
 					const float Size = float(Tile.Size);
 					Tile.Viewport = {float(Rect.min.x), float(Rect.min.y), Size, Size, 0.0f, 1.0f};
-					Page.Playback.emplace(Tile.Light, std::move(Tile.Recorded));
+					Page.Playback.emplace(Tile.Light, TilePlayback{std::move(Tile.Recorded), Tile.MatrixBatchCount ? *It : NoBinding});
 					Page.Tiles.push_back(*It);
-					Page.DynamicVisuals.insert(Page.DynamicVisuals.end(), std::make_move_iterator(Tile.DynamicVisuals.begin()), std::make_move_iterator(Tile.DynamicVisuals.end()));
+					if (!Tile.MatrixBatchCount)
+					{
+						Page.DynamicVisuals.insert(Page.DynamicVisuals.end(), std::make_move_iterator(Tile.DynamicVisuals.begin()), std::make_move_iterator(Tile.DynamicVisuals.end()));
+					}
 					Page.Stats.Add(Tile.Stats);
 				}
 				It = TileOrder.erase(It);
@@ -989,6 +1054,7 @@ private:
 		OPTICK_TAG("Complete opaque tiles", Coverage.CompleteOpaqueTiles);
 		OPTICK_TAG("Matrix draws", Coverage.Draws.MatrixDraws);
 		OPTICK_TAG("Hardware skinned draws", Coverage.Draws.SkinnedDraws);
+		OPTICK_TAG("Progressive skinned draws", Coverage.Draws.ProgressiveSkinnedDraws);
 		OPTICK_TAG("Rejected dynamic geometry", Rejections[size_t(BatchRejection::DynamicGeometry)]);
 		OPTICK_TAG("Rejected shader stages", Rejections[size_t(BatchRejection::ShaderStages)]);
 		OPTICK_TAG("Rejected vertex shader", Rejections[size_t(BatchRejection::VertexShader)]);
@@ -1076,7 +1142,7 @@ private:
 				for (u32 Index = 0; Index < Pages.size(); ++Index)
 				{
 					auto& Page = Pages[Index];
-					if (Page.Stats.Draws)
+					if (!Page.Playback.empty())
 					{
 						Record(Page, Index);
 					}
@@ -1098,18 +1164,35 @@ private:
 #if defined(IXRAY_PROFILER)
 		OPTICK_TAG("Atlas page", PageIndex);
 #endif
-		const bool Complete = RecordDraws(Page);
+		Page.CommandList = RecordCommands(Page.Tiles, false);
+		if (!Page.CommandList)
+		{
+			return;
+		}
+		for (const u32 TileIndex : Page.Tiles)
+		{
+			auto& Tile = Tiles[TileIndex];
+			if (Tile.MatrixBatchCount)
+			{
+				Tile.MatrixCommands = RecordCommands(std::span(&TileIndex, 1), true);
+			}
+		}
+	}
+
+	ComOwner<ID3D11CommandList> RecordCommands(std::span<const u32> TileIndices, bool MatrixOnly)
+	{
+		const bool Complete = RecordDraws(TileIndices, MatrixOnly);
 		ID3D11CommandList* List = nullptr;
 		{
 			PROF_EVENT("Render.SpotShadow.Finish");
 			if (SUCCEEDED(Deferred->FinishCommandList(FALSE, &List)) && Complete)
 			{
-				Page.CommandList.reset(List);
-				return;
+				return ComOwner<ID3D11CommandList>(List);
 			}
 			PROF_EVENT("Render.SpotShadow.RecordFailed");
 		}
 		ComOwner<ID3D11CommandList> Discard(List);
+		return {};
 	}
 
 	bool WriteConstant(ID3D11Buffer* Buffer, u32 Offset, const void* Data, size_t Size)
@@ -1143,17 +1226,20 @@ private:
 		return true;
 	}
 
-	bool RecordDraws(const ShadowPage& Page)
+	bool RecordDraws(std::span<const u32> TileIndices, bool MatrixOnly)
 	{
 		auto* ColorTarget = Color.get();
 		auto* Matrix = MatrixBuffer.get();
 		auto* Alpha = AlphaBuffer.get();
 		auto* Bones = BoneBuffer.get();
 		Deferred->ClearState();
-		// White is the neutral multiplier for the translucent shadow pass.
-		const float ClearColor[4]{1.0f, 1.0f, 1.0f, 1.0f};
-		Deferred->ClearRenderTargetView(ColorTarget, ClearColor);
-		Deferred->ClearDepthStencilView(Depth.get(), D3D11_CLEAR_DEPTH, 1.0f, 0);
+		if (!MatrixOnly)
+		{
+			// White is the neutral multiplier for the translucent shadow pass.
+			const float ClearColor[4]{1.0f, 1.0f, 1.0f, 1.0f};
+			Deferred->ClearRenderTargetView(ColorTarget, ClearColor);
+			Deferred->ClearDepthStencilView(Depth.get(), D3D11_CLEAR_DEPTH, 1.0f, 0);
+		}
 		Deferred->OMSetRenderTargets(1, &ColorTarget, Depth.get());
 		Deferred->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 		Deferred->VSSetConstantBuffers(0, 1, &Matrix);
@@ -1169,7 +1255,7 @@ private:
 
 		Fmatrix Identity;
 		Identity.identity();
-		for (const auto TileIndex : Page.Tiles)
+		for (const auto TileIndex : TileIndices)
 		{
 			const auto& Tile = Tiles[TileIndex];
 			const auto Projection = CRenderTarget::GetSpotShadowRasterProjection(Tile.Projection, Tile.Size);
@@ -1181,9 +1267,11 @@ private:
 
 			Deferred->RSSetViewports(1, &Tile.Viewport);
 			u16 Offset = u16(-1);
-			for (u32 BatchIndex = 0; BatchIndex < Tile.BatchCount; ++BatchIndex)
+			const u32 FirstBatch = Tile.FirstBatch + (MatrixOnly ? Tile.BatchCount : 0);
+			const u32 BatchCount = MatrixOnly ? Tile.MatrixBatchCount : Tile.BatchCount;
+			for (u32 BatchIndex = 0; BatchIndex < BatchCount; ++BatchIndex)
 			{
-				const auto& Batch = Batches[Tile.FirstBatch + BatchIndex];
+				const auto& Batch = Batches[FirstBatch + BatchIndex];
 				const auto& Material = *Batch.Material;
 				if (Batch.Poses.empty() && Offset != Material.MatrixOffset)
 				{
@@ -1378,4 +1466,9 @@ bool SpotShadowRecording::TryApplyLayout(xr_vector<light*>& Lights)
 const SpotShadowRecording::PagePlayback* SpotShadowRecording::TryExecute(u32 PageIndex)
 {
 	return Data->TryExecute(PageIndex);
+}
+
+bool SpotShadowRecording::TryExecuteMatrix(const TilePlayback& Playback)
+{
+	return Data->TryExecuteMatrix(Playback);
 }
