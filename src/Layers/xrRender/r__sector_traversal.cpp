@@ -52,14 +52,17 @@ void CPortalTraverser::AddSectorFrustum(CSector* Sector, const CFrustum& Frustum
 	Sector->r_scissors.push_back(Scissor);
 }
 
-void CPortalTraverser::traverse			(IRender_Sector* start, CFrustum& F, Fvector& vBase, Fmatrix& mXFORM, u32 options)
+void CPortalTraverser::traverse			(IRender_Sector* start, CFrustum& F, Fvector& vBase, Fmatrix& mXFORM, u32 options, bool RecordPortals)
 {
 	PROF_EVENT("CPortalTraverser::traverse")
 	BeginTraversal(static_cast<CSector*>(start), mXFORM, vBase, options);
 	_scissor			scissor;
 	scissor.set			(0,0,1,1);
 	scissor.depth		= 0;
+	RecordCrossedPortals = RecordPortals;
+	CrossedPortals.clear();
 	i_start->traverse	(F,scissor,*this);
+	RecordCrossedPortals = false;
 
 	if (options & VQ_SCISSOR)		{
 		// dbg_sectors					= r_sectors;
@@ -94,7 +97,7 @@ void CPortalTraverser::AdoptSubspace(CSector* Sector, const Fmatrix& Transform, 
 }
 
 void CPortalTraverser::TraverseStatic(CSector* Sector, CFrustum& Frustum, Fmatrix& Transform, float NearPlane,
-	bool DrawPortals, const R_dsgraph::StaticGraphCapture& Graph, const Fvector& Origin, u32 Options)
+	bool DrawPortals, const R_dsgraph::StaticGraphCapture& Graph, const Fvector& Origin, u32 Options, bool RecordPortals)
 {
 	PROF_EVENT("Render.StaticScene.TraversePortals");
 	Capture = &Graph;
@@ -107,8 +110,11 @@ void CPortalTraverser::TraverseStatic(CSector* Sector, CFrustum& Frustum, Fmatri
 	StaticRoots.clear();
 	DebugPortals.clear();
 	StaticVisits.clear();
+	RecordCrossedPortals = RecordPortals;
+	CrossedPortals.clear();
 	_scissor Scissor{};
 	Sector->traverse(Frustum, Scissor, *this);
+	RecordCrossedPortals = false;
 	Capture = nullptr;
 }
 

@@ -869,7 +869,11 @@ void StaticSceneCapture::Queue(CRender& Renderer)
 	CameraInput Input{};
 	Input.Options = Renderer.GetStaticGraphOptions();
 	Input.Transform = Device.mFullTransform;
+	Input.Direction = Device.vCameraDirection;
+	Input.Up = Device.vCameraTop;
+	Input.Aspect = Device.fASPECT;
 	Input.NearPlane = Device.fViewportNear;
+	Input.ZFillFactor = ps_r2_zfill;
 	// The captured graph can be drawn the following frame. Use the last live LOD values and verify them at draw time.
 	Input.LodStart = r_ssaGLOD_start;
 	Input.LodEnd = r_ssaGLOD_end;
@@ -886,7 +890,7 @@ void StaticSceneCapture::Queue(CRender& Renderer)
 	{
 		Fmatrix Projection;
 		Projection.build_projection(deg2rad(Input.Options.Fov), Device.fASPECT, Input.NearPlane,
-			ps_r2_zfill * Input.Options.FarPlane);
+			Input.ZFillFactor * Input.Options.FarPlane);
 		Input.ZFillTransform.mul(Projection, Device.mView);
 	}
 
@@ -1073,6 +1077,7 @@ void StaticSceneCapture::Build(CRender& Renderer, CameraInput Input, u32 Version
 
 		if (Input.SingleSector)
 		{
+			Pass.PortalPath.clear();
 			R_dsgraph_structure::CaptureStaticRoot(Input.Sector->root(), Frustum, Graph);
 		}
 		else
@@ -1081,8 +1086,9 @@ void StaticSceneCapture::Build(CRender& Renderer, CameraInput Input, u32 Version
 			{
 				auto& Transform = Index == 0 ? Input.ZFillTransform : Input.Transform;
 				Traverser.TraverseStatic(Input.Sector, Frustum, Transform, Input.NearPlane, Input.DrawPortals, Graph,
-					Input.Options.Camera, CPortalTraverser::VQ_SSA | CPortalTraverser::VQ_FADE | CPortalTraverser::VQ_HOM);
+					Input.Options.Camera, CPortalTraverser::VQ_SSA | CPortalTraverser::VQ_FADE | CPortalTraverser::VQ_HOM, true);
 			}
+			Pass.PortalPath = Traverser.CrossedPortals;
 			for (const auto& Root : Traverser.StaticRoots)
 			{
 				if (Graph.Cancelled())
@@ -1125,12 +1131,32 @@ bool StaticSceneCapture::Adopt(CRender& Renderer, bool Deferred, bool ZFill, boo
 	auto& Input = Frames[ReadIndex][ZFill ? 0 : Deferred ? 1 : 2];
 	const auto& Options = Input.Graph.Options;
 	if (!Input.Ready || Input.Consumed || Input.Graph.Frame != Device.dwFrame - 1 ||
-		Input.Sector != Renderer.pLastSector || Options.Phase != Renderer.phase ||
+		Input.Sector != Renderer.pLastSector || PublishedInput.SingleSector != SingleSector || Options.Phase != Renderer.phase ||
 		Options.Distortion != bool(Renderer.o.distortion) || Input.Graph.Occlusion.Enabled != Renderer.HOM.IsEnabled() ||
 		Options.OptimizationLevel != opt_static || Options.OptimizeShadows != bool(ps_r__common_flags.test(RFLAG_OPT_SHAD_GEOM)) ||
 		Options.FullDetailScale != ps_r1_full_detail_distance_scale ||
 		!std::ranges::equal(Options.PassMask, Renderer.pmask) || !Renderer.CanAdoptStaticGraph())
 	{
+		return false;
+	}
+	// A sector can stay visible while the opening through which it was captured changes.
+	if (!SingleSector && !std::ranges::equal(Input.PortalPath, PortalTraverser.CrossedPortals))
+	{
+		PROF_EVENT("Render.StaticScene.PortalFallback");
+		return false;
+	}
+
+	constexpr float MinCameraAlignment = 0.9961947f; // cos(5 degrees)
+	constexpr float MaxCameraDisplacementSquared = .25f * .25f;
+	if (!SingleSector &&
+		(PublishedInput.Direction.dotproduct(Device.vCameraDirection) < MinCameraAlignment ||
+		 PublishedInput.Up.dotproduct(Device.vCameraTop) < MinCameraAlignment ||
+		 Options.Camera.distance_to_sqr(Device.vCameraPosition) > MaxCameraDisplacementSquared ||
+		 (ZFill && PublishedInput.ZFillFactor != ps_r2_zfill) ||
+		 std::abs(Options.Fov - Device.fFOV) > 1.f ||
+		 !fsimilar(PublishedInput.Aspect, Device.fASPECT, EPS_S)))
+	{
+		PROF_EVENT("Render.StaticScene.ViewFallback");
 		return false;
 	}
 #ifdef IXRAY_PROFILER
@@ -1184,6 +1210,7 @@ void StaticSceneCapture::TryPublish()
 			}
 		}
 	}
+	PublishedInput = ActiveInput;
 	ReadIndex = 1 - ReadIndex;
 	WorldReady = false;
 	if (CameraQueued)

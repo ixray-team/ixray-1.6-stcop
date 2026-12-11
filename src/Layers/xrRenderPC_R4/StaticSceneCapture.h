@@ -356,7 +356,11 @@ private:
 		R_dsgraph::StaticGraphOptions Options;
 		Fmatrix Transform;
 		Fmatrix ZFillTransform;
+		Fvector Direction;
+		Fvector Up;
+		float Aspect;
 		float NearPlane;
+		float ZFillFactor;
 		float LodStart;
 		float LodEnd;
 		u32 Frame;
@@ -376,6 +380,7 @@ private:
 	{
 		R_dsgraph::StaticGraphCapture Graph;
 		const CSector* Sector = nullptr;
+		xr_vector<const CPortal*> PortalPath;
 		bool Ready = false;
 		bool Consumed = false;
 	};
@@ -397,6 +402,7 @@ private:
 	u32 ReadIndex = 0;
 	CameraInput PendingInput{};
 	CameraInput ActiveInput{};
+	CameraInput PublishedInput{};
 	xrCriticalSection InputLock;
 	xr_atomic_u32 Revision{0};
 	xr_atomic_u32 OcclusionRevision{0};
