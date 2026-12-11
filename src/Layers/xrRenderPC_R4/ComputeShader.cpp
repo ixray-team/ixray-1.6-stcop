@@ -6,6 +6,7 @@
 
 #include "stdafx.h"
 #include "ComputeShader.h"
+#include "../xrRenderDX10/StateManager/dx10SamplerStateCache.h"
 
 void ComputeShader::Construct(
 	ID3D11ComputeShader*	cs,
@@ -86,7 +87,10 @@ void ComputeShader::Dispatch(u32 dimx, u32 dimy, u32 dimz)
 		RContext->CSSetShaderResources(0, (u32)m_Textures.size(), &m_Textures[0]);
 
 	if (!m_Samplers.empty())
+	{
 		RContext->CSSetSamplers(0, (u32)m_Samplers.size(), &m_Samplers[0]);
+		SSManager.InvalidateComputeBindings();
+	}
 
 	if (!m_Outputs.empty())
 	{
