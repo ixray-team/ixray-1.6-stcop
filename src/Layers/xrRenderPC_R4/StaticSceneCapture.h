@@ -203,6 +203,7 @@ public:
 		float SpotLodStart = 0.0f;
 		float SpotLodEnd = 0.0f;
 		bool BuildSpotDraws = false;
+		bool BuildStaticShadowDraws = false;
 		ISpatialShared Spot;
 		CSector* Sector = nullptr;
 		CFrustum Frustum;

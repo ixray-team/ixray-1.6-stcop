@@ -277,6 +277,14 @@ bool CRender::PrepareSunShadows()
 			Graph->SunPlacement == GetSunCascadePlacement(Index) && Graph->CoverageSize == m_sun_cascades[Index].size;
 	}
 	SunUpdatedMask = Complete ? (1u << m_sun_cascades.size()) - 1 : 0;
+	if (Complete && g_SunShadowRecording && !Device.IsEditorMode() && !ps_r2_ls_flags_ext.test(RFLAG_SUN_HOM))
+	{
+		if (!SunShadowRecorder)
+		{
+			SunShadowRecorder = xr_make_unique<SpotShadowRecording>(SpotShadowRecording::Kind::Sun);
+		}
+		SunShadowRecorder->PrepareSun(*this, SunShadowGraphs);
+	}
 	if (!Subspaces.CanQueueViews())
 	{
 		return true;
@@ -361,12 +369,17 @@ void CRender::render_sun_cascades()
 
 	if (SunUpdatedMask)
 	{
+		xr_array<const R_dsgraph::RecordedDrawGroups*, 3> Recorded{};
+		if (g_SunShadowRecording && SunShadowRecorder)
+		{
+			SunShadowRecorder->TryExecuteSun(Recorded);
+		}
 		GRHI->SetViewport(viewport);
 		for (u32 Index = 0; Index < m_sun_cascades.size(); ++Index)
 		{
 			if (SunUpdatedMask & (1u << Index))
 			{
-				render_sun_cascade(Index);
+				render_sun_cascade(Index, Recorded[Index]);
 			}
 		}
 		LastSunUpdateFrame = Device.dwFrame;
@@ -605,7 +618,11 @@ static void PrepareSunCascadeView(u32 Index, sun::CascadePreparation& Prepared, 
 	Prepared.PrepareMilliseconds = PrepareTimer.GetElapsed_sec() * 1000.f;
 }
 
+#ifdef USE_DX11
+void CRender::render_sun_cascade(u32 cascade_ind, const R_dsgraph::RecordedDrawGroups* Recorded)
+#else
 void CRender::render_sun_cascade(u32 cascade_ind)
+#endif
 {
 	PROF_EVENT("Render Cascade");
 #ifdef USE_DX11
@@ -617,6 +634,7 @@ void CRender::render_sun_cascade(u32 cascade_ind)
 	PrepareSunCascade(cascade_ind, Prepared);
 	m_sun_cascades[cascade_ind].xform = Prepared.Transform;
 	Fvector CullOrigin = Prepared.CullPosition;
+	const R_dsgraph::RecordedDrawGroups* Recorded = nullptr;
 #endif
 	auto* fuckingsun = static_cast<light*>(Lights.sun_adapted._get());
 #ifdef USE_DX11
@@ -662,7 +680,10 @@ void CRender::render_sun_cascade(u32 cascade_ind)
 			GRHI->ShaderResourceCache->Apply();
 			Target->u_setrt(Target->rt_smap_surf, nullptr, nullptr, Target->rt_smap_depth_sun_dsv[cascade_ind]);
 			GRHI->ApplyRenderTargetChange();
-			GRHI->ClearDepthStencil(Target->rt_smap_depth_sun_dsv[cascade_ind], ERHI_CLEAR_TARGET::DEPTH, 1.f, 0);
+			if (!Recorded)
+			{
+				GRHI->ClearDepthStencil(Target->rt_smap_depth_sun_dsv[cascade_ind], ERHI_CLEAR_TARGET::DEPTH, 1.f, 0);
+			}
 #else
 			Target->phase_smap_direct(fuckingsun, SE_SUN_FAR);
 #endif
@@ -678,7 +699,7 @@ void CRender::render_sun_cascade(u32 cascade_ind)
 				{
 					Target->RenderSunHOM();
 				}
-				r_dsgraph_render_graph(0);
+				r_dsgraph_render_graph(0, true, Recorded);
 
 				if (Details && Details->dtFS && ps_r2_ls_flags.test(R2FLAG_SUN_DETAILS))
 				{

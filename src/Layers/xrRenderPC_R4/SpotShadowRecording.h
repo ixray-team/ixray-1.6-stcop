@@ -1,7 +1,9 @@
 #pragma once
 
 #include "../xrRender/r__dsgraph_types.h"
+#include "StaticSceneCapture.h"
 #include <memory>
+#include <span>
 
 class CRender;
 class light;
@@ -19,12 +21,20 @@ public:
 	};
 	using PagePlayback = xr_hash_map<const light*, TilePlayback>;
 
-	SpotShadowRecording();
+	enum class Kind
+	{
+		Spot,
+		Sun
+	};
+
+	explicit SpotShadowRecording(Kind Type = Kind::Spot);
 	~SpotShadowRecording();
 
 	static void DescribePixelShader(ID3D11PixelShader& Shader, ID3D11ShaderReflection& Reflection);
 
 	void Prepare(CRender& Renderer, const light_Package& Lights, int Mode, bool DetailsPrepared);
+	void PrepareSun(CRender& Renderer, std::span<SubspaceCapture::Graph* const> Graphs);
+	void TryExecuteSun(std::span<const R_dsgraph::RecordedDrawGroups*> Recorded);
 	bool IsLayoutReady() const;
 	bool TryApplyLayout(xr_vector<light*>& Lights);
 	const PagePlayback* TryExecute(u32 PageIndex);

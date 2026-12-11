@@ -267,7 +267,9 @@ SubspaceCapture::Graph* SubspaceCapture::QueueView(ViewType Type, u32 Index, IRe
 	Input.DrawPortals = psGameFlags.test(rsDrawPortals);
 	Input.DrawStatic = psDeviceFlags.test(rsDrawStatic);
 	Input.BuildSpotDraws = Type == ViewType::Spot && g_SpotShadowRecordingMode != 0;
-	if (Input.BuildSpotDraws)
+	Input.BuildStaticShadowDraws = Input.BuildSpotDraws || (Type == ViewType::Sun && g_SunShadowRecording &&
+		!ps_r2_ls_flags_ext.test(RFLAG_SUN_HOM));
+	if (Input.BuildStaticShadowDraws)
 	{
 		Input.SpotLodStart = r_ssaGLOD_start;
 		Input.SpotLodEnd = r_ssaGLOD_end;
@@ -321,7 +323,7 @@ void SubspaceCapture::BuildStatic(Graph& Input)
 	Input.CasterFrustums.clear();
 	Input.Visuals.clear();
 	Input.DynamicCasters.clear();
-	if (!Input.BuildSpotDraws || !Input.DrawStatic || !Input.Sector || Input.Decorative)
+	if (!Input.BuildStaticShadowDraws || !Input.DrawStatic || !Input.Sector || Input.Decorative)
 	{
 		Input.SpotStaticDraws.reset();
 	}
@@ -341,7 +343,7 @@ void SubspaceCapture::BuildStatic(Graph& Input)
 		{
 			R_dsgraph_structure::CaptureStaticRoot(Root.Sector->root(), Root.Frustum, Input);
 		}
-		if (Input.BuildSpotDraws)
+		if (Input.BuildStaticShadowDraws)
 		{
 			BuildSpotStaticDraws(Input);
 		}
@@ -1238,6 +1240,7 @@ void CRender::ResetSceneCapture()
 	WorldBoneInputs.clear();
 	DiscardCameraStaticDraws();
 	SpotShadowRecorder.reset();
+	SunShadowRecorder.reset();
 	StaticCapture.reset();
 	Subspaces.Reset();
 }
