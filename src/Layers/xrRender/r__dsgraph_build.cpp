@@ -552,6 +552,10 @@ static void InsertStatic(dxRender_Visual* pVisual, StaticGraphCapture* Capture)
 
 void R_dsgraph_structure::r_dsgraph_insert_static(dxRender_Visual* pVisual)
 {
+#if RENDER == R_R4
+	// Shadow visibility can append a caster while the published queues are borrowed.
+	SubspaceCapture::InvalidateDrawnSpotList();
+#endif
 	InsertStatic(pVisual, nullptr);
 }
 

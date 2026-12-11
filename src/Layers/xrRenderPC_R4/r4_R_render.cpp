@@ -790,6 +790,7 @@ void CRender::Render()
 		PROF_EVENT("Render.Lights.Normal");
 #if defined(IXRAY_PROFILER)
 		OPTICK_TAG("Spot shadow recording mode", g_SpotShadowRecordingMode);
+		OPTICK_TAG("Spot shadow opaque profile", g_SpotShadowOpaqueProfile);
 #endif
 		Target->phase_accumulator();
 		render_lights(LP_normal);

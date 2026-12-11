@@ -236,6 +236,9 @@ enum
 #if RENDER == R_R4
 extern int g_SunShadowCacheMode;
 extern int g_SpotShadowRecordingMode;
+#if defined(IXRAY_PROFILER)
+extern int g_SpotShadowOpaqueProfile;
+#endif
 #endif
 
 extern void						xrRender_initconsole	();

@@ -249,7 +249,13 @@ void	CRender::render_lights	(light_Package& LP)
 					if (!Recorded || !Recorded->StaticComplete || !Recorded->MatrixComplete)
 					{
 						PROF_EVENT("Render.SpotShadow.ImmediateOpaque");
+#if defined(IXRAY_PROFILER)
+						const bool Profile = &LP == &LP_normal && g_SpotShadowOpaqueProfile &&
+							Optick::IsActive(Optick::Mode::TAGS);
+						r_dsgraph_render_graph(0, true, Recorded, Profile);
+#else
 						r_dsgraph_render_graph(0, true, Recorded);
+#endif
 					}
 #else
 					r_dsgraph_render_graph(0);
