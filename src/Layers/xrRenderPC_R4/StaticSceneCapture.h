@@ -218,6 +218,10 @@ public:
 		float NearPlane;
 		float DepthRange = 0.f;
 		float CoverageSize = 0.f;
+		Fvector SunViewDirection;
+		float SunViewAspect = 0.f;
+		u32 SunPlacement = 0;
+		u32 SunCaptureTime = 0;
 		bool DrawPortals;
 		bool DrawStatic;
 		bool DrawDynamic;
