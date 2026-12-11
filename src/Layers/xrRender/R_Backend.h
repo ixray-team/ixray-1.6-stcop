@@ -14,6 +14,13 @@
 
 #include "FVF.h"
 
+#if RENDER == R_R4
+namespace R_dsgraph
+{
+	struct _MatrixItem;
+}
+#endif
+
 /// detailed statistic
 struct R_statistics_element
 {
@@ -335,9 +342,26 @@ public:
 private:
 	//	DirectX 10 internal functionality
 	void	ApplyVertexLayout();
+#if RENDER == R_R4
+	void ReportInputLayoutFailure(HRESULT Result);
+
+public:
+	const R_dsgraph::_MatrixItem* SetInputLayoutDraw(const R_dsgraph::_MatrixItem* Item)
+	{
+		const auto* Previous = InputLayoutDraw;
+		InputLayoutDraw = Item;
+		return Previous;
+	}
+#endif
 
 private:
-	ID3DBlob*				m_pInputSignature;
+	const SVS* InputLayoutShader;
+#if RENDER == R_R4
+	const R_dsgraph::_MatrixItem* InputLayoutDraw = nullptr;
+#ifdef DEBUG_DRAW
+	xr_vector<const void*> InputLayoutMarkers;
+#endif
+#endif
 
 	bool					m_bChangedRTorZB;
 #endif //USE_DX11

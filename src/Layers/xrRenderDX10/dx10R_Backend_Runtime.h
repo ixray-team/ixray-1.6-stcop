@@ -146,10 +146,17 @@ IC void CBackend::set_Geometry(SGeometry* _geom)
 IC void CBackend::ApplyVertexLayout()
 {
 	VERIFY(decl);
-	VERIFY(m_pInputSignature);
+	VERIFY(InputLayoutShader);
 
 	ID3DInputLayout* Layout = nullptr;
-	CHK_DX(decl->GetOrCreateInputLayout(m_pInputSignature, Layout));
+	const HRESULT Result = decl->GetOrCreateInputLayout(InputLayoutShader->signature->signature, Layout);
+#if RENDER == R_R4
+	if (FAILED(Result))
+	{
+		ReportInputLayoutFailure(Result);
+	}
+#endif
+	CHK_DX(Result);
 
 	if (m_pInputLayout != Layout)
 	{
@@ -160,13 +167,13 @@ IC void CBackend::ApplyVertexLayout()
 
 ICF void CBackend::set_VS(ref_vs& _vs)
 {
-	m_pInputSignature = _vs->signature->signature;
+	InputLayoutShader = _vs._get();
 	GRHI->SetShader(_vs->vs, ERHI_SHADER_TYPE::VS);
 }
 
 ICF void CBackend::set_VS(SVS* _vs)
 {
-	m_pInputSignature = _vs->signature->signature;
+	InputLayoutShader = _vs;
 	GRHI->SetShader(_vs->vs, ERHI_SHADER_TYPE::VS);
 }
 

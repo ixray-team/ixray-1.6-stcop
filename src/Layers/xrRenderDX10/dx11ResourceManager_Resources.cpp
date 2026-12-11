@@ -242,6 +242,9 @@ void	CResourceManager::_DeleteVS			(const SVS* vs)
 		{
 			xr_map<ID3DBlob*, ID3DInputLayout*>::iterator iLayout;
 			iLayout = (*iDecl)->vs_to_layout.find(vs->signature->signature);
+#if RENDER == R_R4
+			(*iDecl)->ReportedInputLayouts.erase(vs);
+#endif
 			if (iLayout!=(*iDecl)->vs_to_layout.end())
 			{
 				//	Release vertex layout

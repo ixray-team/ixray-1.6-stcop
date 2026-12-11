@@ -132,6 +132,9 @@ struct ECORE_API SDeclaration : public xr_resource_flagged
 	xr_map<ID3DBlob*, ID3DInputLayout*> vs_to_layout;
 	xr_vector<RHIInputElementDesc> dx10_dcl_code;
 	HRESULT GetOrCreateInputLayout(ID3DBlob* Signature, ID3DInputLayout*& Layout);
+#if RENDER == R_R4
+	xr_map<const SVS*, bool> ReportedInputLayouts;
+#endif
 #else //USE_DX11	//	Don't need it: use ID3DInputLayout instead
 					//	which is per ( declaration, VS input layout) pair
 	IDirect3DVertexDeclaration9*		dcl;

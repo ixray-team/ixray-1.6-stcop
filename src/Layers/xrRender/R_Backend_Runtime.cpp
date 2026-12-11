@@ -4,6 +4,12 @@ using namespace DirectX;
 
 #include "../../xrCore/Collision/Frustum.h"
 
+#if defined(USE_DX11) && RENDER == R_R4
+#include "../../xrEngine/xr_object.h"
+#include "FBasicVisual.h"
+#include "r__dsgraph_types.h"
+#endif
+
 void CBackend::OnFrameEnd	()
 {
 	if (!g_dedicated_server)
@@ -42,6 +48,9 @@ void CBackend::OnFrameBegin	()
 	{
 #ifdef USE_DX11
 		Invalidate();
+#if RENDER == R_R4 && defined(DEBUG_DRAW)
+		InputLayoutMarkers.clear();
+#endif
 		//	DX9 sets base rt nd base zb by default
 		RImplementation.rmNormal();
 		set_RT				(RImplementation.Target->rt_BackbufferLUT->pRT);
@@ -53,6 +62,77 @@ void CBackend::OnFrameBegin	()
 	}
 //#endif
 }
+
+#if defined(USE_DX11) && RENDER == R_R4
+void CBackend::ReportInputLayoutFailure(HRESULT Result)
+{
+	const auto* Draw = InputLayoutDraw;
+	const auto [Entry, First] = decl->ReportedInputLayouts.try_emplace(InputLayoutShader, Draw != nullptr);
+	if (First || (Draw && !Entry->second))
+	{
+		Entry->second = Draw != nullptr;
+		const shared_str Visual = Draw ? Draw->pVisual->getDebugName() : shared_str{};
+		Msg("! [input layout] HRESULT=0x%08X VS='%s' declaration=%p stride=%u elements=%u",
+			u32(Result), InputLayoutShader->cName.c_str(), static_cast<const void*>(decl), vb_stride, u32(decl->dx10_dcl_code.size()));
+
+		for (const auto& Element : decl->dx10_dcl_code)
+		{
+			Msg("! [input layout]   %s%u format=%u slot=%u offset=%u class=%u step=%u",
+				Element.SemanticName, Element.SemanticIndex, u32(Element.Format), Element.InputSlot,
+				Element.AlignedByteOffset, u32(Element.InputSlotClass), Element.InstanceDataStepRate);
+		}
+
+		if (Draw)
+		{
+			const auto* Object = Draw->pObject ? Draw->pObject->dcast_CObject() : nullptr;
+			const shared_str Name = Object ? Object->cName() : shared_str{};
+			const shared_str Section = Object ? Object->cNameSect() : shared_str{};
+			const shared_str Model = Object ? Object->cNameVisual() : shared_str{};
+			Msg("! [input layout] object='%s' id=%d section='%s' model='%s' mesh='%s' type=%u position=(%.3f, %.3f, %.3f)",
+				Name ? Name.c_str() : "-", Object ? int(Object->ID()) : -1, Section ? Section.c_str() : "-",
+				Model ? Model.c_str() : "-", Visual ? Visual.c_str() : "-", Draw->pVisual->Type,
+				Draw->Matrix.c.x, Draw->Matrix.c.y, Draw->Matrix.c.z);
+		}
+	}
+
+#ifdef DEBUG_DRAW
+	if (!g_InputLayoutMarkers || !Draw)
+	{
+		return;
+	}
+	if (g_InputLayoutMarkerId >= 0)
+	{
+		const auto* Object = Draw->pObject ? Draw->pObject->dcast_CObject() : nullptr;
+		if (!Object || Object->ID() != g_InputLayoutMarkerId)
+		{
+			return;
+		}
+	}
+	const void* Key = Draw->pObject ? static_cast<const void*>(Draw->pObject) : static_cast<const void*>(Draw->pVisual);
+	if (InputLayoutMarkers.size() >= 64 || std::ranges::find(InputLayoutMarkers, Key) != InputLayoutMarkers.end())
+	{
+		return;
+	}
+	InputLayoutMarkers.push_back(Key);
+
+	auto* Owner = Draw->pObject ? Draw->pObject->renderable.visual : nullptr;
+	const auto& Box = Owner ? Owner->getVisData().box : Draw->pVisual->vis.box;
+	const Fmatrix& World = Owner ? Draw->pObject->renderable.xform : Draw->Matrix;
+	Fvector Center, HalfSize;
+	Box.get_CD(Center, HalfSize);
+	if (!_valid(Center) || !_valid(HalfSize) || HalfSize.x < 0.f || HalfSize.y < 0.f || HalfSize.z < 0.f)
+	{
+		return;
+	}
+	HalfSize.x = std::max(HalfSize.x, 0.08f);
+	HalfSize.y = std::max(HalfSize.y, 0.08f);
+	HalfSize.z = std::max(HalfSize.z, 0.08f);
+	Fmatrix Marker = World;
+	World.transform_tiny(Marker.c, Center);
+	dbg_DrawOBB(Marker, HalfSize, bgr2rgb(color_xrgb(255, 48, 48)));
+#endif
+}
+#endif
 
 void CBackend::Invalidate	()
 {
@@ -88,7 +168,7 @@ void CBackend::Invalidate	()
 	m_pInputLayout				= nullptr;
 	m_PrimitiveTopology			= D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;
 	m_bChangedRTorZB			= false;
-	m_pInputSignature			= nullptr;
+	InputLayoutShader = nullptr;
 	for (int i=0; i<MaxCBuffers; ++i)
 	{
 		m_aPixelConstants[i] = 0;

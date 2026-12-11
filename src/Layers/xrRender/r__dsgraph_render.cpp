@@ -631,6 +631,11 @@ void R_dsgraph_structure::DrawMatrixPasses(u32 Priority, bool Clear, const xr_ha
 	#ifdef USE_DX11
 											RCache.LOD.set_LOD(LOD);
 	#endif
+#if defined(USE_DX11) && RENDER == R_R4
+											const auto* PreviousLayoutDraw = RCache.SetInputLayoutDraw(
+												!SubspaceCapture::IsDrawing() ? &Ni : nullptr);
+											xr_scope_exit RestoreLayoutDraw([&] { RCache.SetInputLayoutDraw(PreviousLayoutDraw); });
+#endif
 											Ni.pVisual->Render(LOD);
 										}if (Clear)items.visuals.clear();
 										continue;
