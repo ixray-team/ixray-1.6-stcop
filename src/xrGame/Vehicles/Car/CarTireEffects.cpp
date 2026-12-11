@@ -117,15 +117,15 @@ CCar::ETireSurface CCar::GetTireSurface(u16 m1_id, u16 m2_id)
 			return TireSurfaceDirt;
 	}
 
-	return TireSurfaceRoad;
+	return RoadIsWet ? TireSurfaceWetRoad : TireSurfaceRoad;
 }
 
-IWallMarkArray* CCar::GetTireWallmarks(u16 m1_id, u16 m2_id)
+IWallMarkArray* CCar::GetTireWallmarks(ETireSurface Surface)
 {
 	if (m_tire_wallmarks_ground->empty())
 		return nullptr;
 
-	switch (GetTireSurface(m1_id, m2_id))
+	switch (Surface)
 	{
 		case TireSurfaceGrass:	return &*m_tire_wallmarks_grass;
 		case TireSurfaceDirt:	return &*m_tire_wallmarks_dirt;
@@ -134,9 +134,9 @@ IWallMarkArray* CCar::GetTireWallmarks(u16 m1_id, u16 m2_id)
 	}
 }
 
-const char* CCar::GetTireParticle(u16 m1_id, u16 m2_id)
+const char* CCar::GetTireParticle(ETireSurface Surface)
 {
-	switch (GetTireSurface(m1_id, m2_id))
+	switch (Surface)
 	{
 		case TireSurfaceGrass:	return m_tire_particle_grass.c_str();
 		case TireSurfaceDirt:	return m_tire_particle_dirt.c_str();
@@ -145,27 +145,27 @@ const char* CCar::GetTireParticle(u16 m1_id, u16 m2_id)
 	}
 }
 
-ref_sound* CCar::GetTireSound(u16 m1_id, u16 m2_id)
+ref_sound* CCar::GetTireSound(ETireSurface Surface)
 {
-	switch (GetTireSurface(m1_id, m2_id))
+	switch (Surface)
 	{
 		case TireSurfaceDirt:	return &m_tire_sound_dirt;
 		case TireSurfaceGrass:	return &m_tire_sound_grass;
 		case TireSurfaceWater:	return &m_tire_sound_water;
-		default:
-			return UseWetRoadTireSounds && TireSoundRoadWet._p ? &TireSoundRoadWet : &m_tire_sound_road;
+		case TireSurfaceWetRoad: return TireSoundRoadWet._p ? &TireSoundRoadWet : &m_tire_sound_road;
+		default:				return &m_tire_sound_road;
 	}
 }
 
-ref_sound* CCar::GetTireSkidSound(u16 m1_id, u16 m2_id)
+ref_sound* CCar::GetTireSkidSound(ETireSurface Surface)
 {
-	switch (GetTireSurface(m1_id, m2_id))
+	switch (Surface)
 	{
 		case TireSurfaceDirt:	return &m_tire_skid_sound_dirt;
 		case TireSurfaceGrass:	return &m_tire_skid_sound_grass;
 		case TireSurfaceWater:	return &m_tire_skid_sound_water;
-		default:
-			return UseWetRoadTireSounds && TireSkidSoundRoadWet._p ? &TireSkidSoundRoadWet : &m_tire_skid_sound_road;
+		case TireSurfaceWetRoad: return TireSkidSoundRoadWet._p ? &TireSkidSoundRoadWet : &m_tire_skid_sound_road;
+		default:				return &m_tire_skid_sound_road;
 	}
 }
 
