@@ -54,7 +54,7 @@
 #include "player_hud.h"
 #include "CustomOutfit.h"
 #include "ActorBackpack.h"
-#include "Car.h"
+#include "Vehicals/Car/Car.h"
 
 bool CScriptGameObject::GiveInfoPortion(const char* info_id)
 {

@@ -50,42 +50,42 @@
 **Риск:** высокий; это самый крупный этап. Промежуточные коммиты могут не линковаться.
 
 ### B1. Новый заголовок класса
-- `src/xrGame/Car.h` — заменить объявлением `CCar` из Cars-Ext.
+- `src/xrGame/Vehicals/Car/Car.h` — заменить объявлением `CCar` из Cars-Ext.
 - Сохранить `XREFLECT(LuaExport, Bases = "CGameObject,CHolderCustom")`, `XGENERATED_BODY()`, `final`.
 - Добавить `CRocketLauncher` в базовые классы.
 - Сохранить текущие MP-объявления: `SyncRead/SyncWrite`, `net_Relevant`, `IsMyCar`, `m_CarNetUpdates`, `Interpolate`, `net_Export/net_Import`.
 - Сохранить `cast_car()`, `GetInventory()`, `TryTrunk()`, `StartCarBody()`, `usable_bones`.
 - Оставить `CCar.eWpn*`-константы через `CarWeapon.h`.
 - `src/xrGame/CarDoors.h` — удалить или оставить пустой shim; `CCarDoor` заменяется на `SDoor`.
-- `src/xrGame/car_memory.h` — добавить из Cars-Ext.
+- `src/xrGame/Vehicals/Car/car_memory.h` — добавить из Cars-Ext.
 
 **Проверка:** `clang -fsyntax-only` для `Car.h` через тестовый TU, если возможно; иначе визуальная проверка зависимостей.
 
 ### B2. Колёса и подвеска
-- `src/xrGame/CarWheels.cpp` — заменить реализацией Cars-Ext.
+- `src/xrGame/Vehicals/Car/CarWheels.cpp` — заменить реализацией Cars-Ext.
 - Гироскопический режим и множитель инерции колёс проверены и удалены: на руление они не влияют.
 - Проверить `BuildWheelJoint`/`P_build_Shell` в текущем `xrPhysics`.
 
 **Проверка:** `clang -fsyntax-only` для `CarWheels.cpp`.
 
 ### B3. Двери и багажник
-- `src/xrGame/CarDoors.cpp` — заменить; `SDoor` вместо `CCarDoor`.
+- `src/xrGame/Vehicals/Car/CarDoors.cpp` — заменить; `SDoor` вместо `CCarDoor`.
 - Удалить/адаптировать `CarDoors.h`; обновить включения в `Car.h` и CMake.
 - Сохранить текущий контракт багажника: `m_bone_trunk`, `TryTrunk`, `StartCarBody`.
 
 **Проверка:** `clang -fsyntax-only`; поиск оставшихся `CCarDoor`.
 
 ### B4. Свет, выхлоп, damage-частицы
-- `src/xrGame/CarLights.h/.cpp` — заменить.
-- `src/xrGame/CarExhaust.cpp` — заменить.
-- `src/xrGame/CarDamageParticles.h/.cpp` — заменить.
+- `src/xrGame/Vehicals/Car/CarLights.h/.cpp` — заменить.
+- `src/xrGame/Vehicals/Car/CarExhaust.cpp` — заменить.
+- `src/xrGame/Vehicals/Car/CarDamageParticles.h/.cpp` — заменить.
 - Убрать `m_detcollslots`/grass collision; `flare*` читать, но lens flare не создавать.
 - `CCar::UpdateCL`/`VisualUpdate` — точки вызова света/частиц.
 
 **Проверка:** `clang -fsyntax-only` для трёх модулей.
 
 ### B5. Турели и оружие
-- `src/xrGame/CarWeapon.h/.cpp` — заменить; добавить `CCarTurret`.
+- `src/xrGame/Vehicals/Car/CarWeapon.h/.cpp` — заменить; добавить `CCarTurret`.
 - Сохранить `CCar.eWpn*`-константы и текущие имена методов `Action`/`SetParam`/`HasWeapon`/`CanHit`/`FireDirDiff`.
 - Проверить `CRocketLauncher`, `GE_LAUNCH_ROCKET`, `CShootingObject`, `CCartridge` в текущем `xrGame`.
 - `[mounted_weapon_definition_N]` — поддержать; при отсутствии секции турель не создаётся.
@@ -93,14 +93,14 @@
 **Проверка:** `clang -fsyntax-only` для `CarWeapon.cpp`.
 
 ### B6. Звук
-- `src/xrGame/CarSound.cpp` — заменить `SCarSound`.
+- `src/xrGame/Vehicals/Car/CarSound.cpp` — заменить `SCarSound`.
 - Заменить глобальный `psSoundCarFactor` на локальный фактор `CCar`/`SCarSound`; применить к двигателю, дверям, сигналу.
 - Убедиться, что звук не вызывается из `PhDataUpdate`.
 
 **Проверка:** `clang -fsyntax-only`; поиск `psSoundCarFactor` (не должно остаться внешних ссылок).
 
 ### B7. Камеры
-- `src/xrGame/CarCameras.cpp` — заменить; пять камер.
+- `src/xrGame/Vehicals/Car/CarCameras.cpp` — заменить; пять камер.
 - `roll_lock` реализовать в `CCar`/`CCameraLook2` (xrGame), без правок `CCameraBase`.
 - `apply_inert`, `rot_speed`, `lim_zoom` — читать из модельных секций и применять в `CCar`.
 - `cam_Update` вызывать только из `UpdateEx`.
@@ -108,7 +108,7 @@
 **Проверка:** `clang -fsyntax-only`; поиск `EctFiveCam`/`roll_lock`.
 
 ### B8. Ввод
-- `src/xrGame/CarInput.cpp` — заменить обработчики Cars-Ext.
+- `src/xrGame/Vehicals/Car/CarInput.cpp` — заменить обработчики Cars-Ext.
 - Сохранить текущую отправку `GAME_EVENT_MP_CAR_INPUT` при `OnClient()` для клавиатуры и геймпада.
 - Сохранить текущие биндинги `kCAM_1..3`, `kFWD/kBACK`, `kL_STRAFE/kR_STRAFE`, `kTORCH`, `kDETECTOR`, `kTRANSMISSION_UP/DOWN`, `kBRAKE`, `kENGINE`; добавить новые действия Cars-Ext.
 - `OnKeyboardHold` — свободная камера.
@@ -116,7 +116,7 @@
 **Проверка:** `clang -fsyntax-only`; сравнить блоки MP-отправки с текущими.
 
 ### B9. Основная реализация
-- `src/xrGame/Car.cpp` — заменить реализацией Cars-Ext.
+- `src/xrGame/Vehicals/Car/Car.cpp` — заменить реализацией Cars-Ext.
 - Перенести/адаптировать:
   - `ParseDefinitions`, `Init`, `CreateSkeleton`, `SpawnInitPhysics`;
   - `net_Spawn`, `net_Destroy`, `net_Save`, `SaveNetState`, `RestoreNetState`, `SetDefaultNetState`;
@@ -142,7 +142,7 @@
 **Проверка:** `clang -fsyntax-only` для `Car.cpp`; поиск оставшихся LA-специфичных символов.
 
 ### B10. `car_memory`
-- `src/xrGame/car_memory.cpp` — добавить.
+- `src/xrGame/Vehicals/Car/car_memory.cpp` — добавить.
 - Использовать для `isObjectVisible` и турелей.
 - CMake: убедиться, что файл включён в `xrGame` (глоб или явный список).
 
@@ -214,7 +214,7 @@
 **Цель:** стрелки/индикаторы на костях работают.
 
 ### E1. Парсинг и отрисовка
-- `src/xrGame/Car.h/.cpp`:
+- `src/xrGame/Vehicals/Car/Car.h/.cpp`:
   - парсинг секций `[speedometer]`, `[tachometer]`, `[fuel]`, `[temp]`, `[gear]`, `[fan]`, `[clock_*]`;
   - `CCar::Draw_3D_UI`;
   - обновление углов/текста в `VisualUpdate`.
@@ -234,7 +234,7 @@
 **Цель:** текущие скрипты работают, LA-алиасы доступны.
 
 ### F1. API
-- `src/xrGame/Car.h`:
+- `src/xrGame/Vehicals/Car/Car.h`:
   - `XPROPERTY(LuaCallable)` для `GetFuel`, `Refuel`, `ShowTrunk`, `OpenTrunkBone`, `CloseTrunkBone`, `TrunkBoneWorldPos`;
   - `engaged` — через `CHolderCustom`/`holder`; проверить `holder_custom_script.cpp`.
 - Сохранить `wpn_action`-константы и текущие имена.
@@ -254,13 +254,13 @@
 **Цель:** текущий FreeMP-слой компилируется и работает в прежнем объёме.
 
 ### G1. Клиентские методы
-- `src/xrGame/Car.cpp`:
+- `src/xrGame/Vehicals/Car/Car.cpp`:
   - `SyncRead` — текущий формат: engine/light flags, owner, transmission, state count + positions/quaternions;
   - `SyncWrite` — тот же формат;
   - `IsMyCar`, `m_CarNetUpdates`, `Interpolate`;
   - `net_Relevant` = `IsMyCar() || OnServer()`;
   - `net_Export/net_Import` — пустые.
-- `src/xrGame/CarInput.cpp`:
+- `src/xrGame/Vehicals/Car/CarInput.cpp`:
   - сохранить отправку `GAME_EVENT_MP_CAR_INPUT` для клавиатуры и геймпада;
   - не менять формат события.
 - `src/xrServerEntities` — не менять.
@@ -280,7 +280,7 @@
 **Цель:** новые сейвы работают, старые отклоняются, краевые конфиги не крашат.
 
 ### H1. Формат сохранения
-- `src/xrGame/Car.cpp`:
+- `src/xrGame/Vehicals/Car/Car.cpp`:
   - версия формата CCar (если нужно) или `SPAWN_VERSION`;
   - сохранять: позицию/угол, здоровье, топливо, состояние/здоровье дверей, здоровье колёс;
   - не сохранять: двигатель, RPM, передачу, свет, турели, боезапас, камеру, nitro, частицы;

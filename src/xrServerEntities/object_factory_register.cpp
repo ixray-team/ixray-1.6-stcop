@@ -60,9 +60,9 @@
 
 #	include "Hit.h"
 #	include "PHDestroyable.h"
-#	include "Car.h"
+#	include "Vehicals/Car/Car.h"
 
-#	include "helicopter.h"
+#	include "Vehicals/Helicopter/helicopter.h"
 
 #	include "MercuryBall.h"
 #	include "BlackGraviArtifact.h"

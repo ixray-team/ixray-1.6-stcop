@@ -53,7 +53,7 @@
 #	include "patrol_path_params.h"
 #	include "particle_params.h"
 #	include "script_entity_action.h"
-#	include "helicopter.h"
+#	include "Vehicals/Helicopter/helicopter.h"
 #	include "game_base.h"
 #	include "DemoInfo.h"
 #	include "script_ui_registrator.h"
@@ -93,7 +93,7 @@
 #	endif
 #	include "Hit.h"
 #	include "PHDestroyable.h"
-#	include "Car.h"
+#	include "Vehicals/Car/Car.h"
 #	include "script_lanim.h"
 #	include "Artefact.h"
 #	include "game_cl_single.h"

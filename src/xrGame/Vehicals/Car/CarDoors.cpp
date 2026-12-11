@@ -7,7 +7,7 @@
 #include "alife_space.h"
 #include "Hit.h"
 #include "PHDestroyable.h"
-#include "Car.h"
+#include "Vehicals/Car/Car.h"
 #include "Level.h"
 #include "../xrCore/net_utils.h"
 #include "../Include/xrRender/Kinematics.h"
@@ -634,7 +634,7 @@ void CCar::SDoor::Update()
 		}
 		if (!spring_loaded_door &&
 			Device.dwTimeGlobal - real_open_time > 1000 &&
-			_abs(GetAngleRate()) > 2.0f)
+			std::abs(GetAngleRate()) > 2.0f)
 		{
 			if (pos_open * closed_angle > pos_open * door_angle)
 				ClosingToClosed();
@@ -838,7 +838,7 @@ void CCar::SDoor::RebuildFromSavedOrientation()
 	Fvector Axis = hinge_axis_in_object;
 	Axis.normalize();
 
-	Fvector Helper = _abs(Axis.x) < 0.9f ? Fvector().set(1.f, 0.f, 0.f) : Fvector().set(0.f, 1.f, 0.f);
+	Fvector Helper = std::abs(Axis.x) < 0.9f ? Fvector().set(1.f, 0.f, 0.f) : Fvector().set(0.f, 1.f, 0.f);
 	Fvector Probe;
 	Probe.crossproduct(Axis, Helper);
 	if (!safe_normalize(Probe))
@@ -2626,7 +2626,7 @@ Fmatrix CCar::SEngineDoor::BuildLocalTarget(bool engine_on, int depth)
 	const float TargetODE = WantsOpen(engine_on) ? opened_angle : closed_angle;
 	const float VisualAngle = -(TargetODE - bind_angle);
 
-	if (_abs(VisualAngle) > EPS)
+	if (std::abs(VisualAngle) > EPS)
 	{
 		Fmatrix Rot;
 		Rot.rotation(Axis, VisualAngle);
@@ -2690,10 +2690,10 @@ void CCar::SEngineDoor::Switch(bool open, bool ForceMotion)
 
 	const float Target = open ? opened_angle : closed_angle;
 	const float Delta = Target - dJointGetHingeAngle(joint->GetDJoint());
-	const float Speed = _abs(velocity);
+	const float Speed = std::abs(velocity);
 
 	joint->SetForce(force, axis_num);
-	if (_abs(Delta) >= 0.001f)
+	if (std::abs(Delta) >= 0.001f)
 	{
 		joint->SetVelocity(Delta > 0.f ? Speed : -Speed, axis_num);
 		return;
@@ -2707,4 +2707,172 @@ void CCar::SEngineDoor::Switch(bool open, bool ForceMotion)
 
 	const float OpenDirection = opened_angle >= closed_angle ? 1.f : -1.f;
 	joint->SetVelocity(open ? OpenDirection * Speed : -OpenDirection * Speed, axis_num);
+}
+
+CCar::SDoor* CCar::GetFallbackExitDoor()
+{
+	if (m_doors.empty())
+		return nullptr;
+
+	SDoor* Jointed = nullptr;
+	SDoor* Rigid = nullptr;
+
+	for (auto& DoorEntry : m_doors)
+	{
+		SDoor& Door = DoorEntry.second;
+		if (DoorEntry.first == m_bone_trunk)
+			continue;
+		if (Door.non_exitable)
+			continue;
+
+		if (Door.joint != nullptr)
+		{
+			if (!Door.recursive_door)
+				return &Door;
+			if (Jointed == nullptr)
+				Jointed = &Door;
+		}
+		else if (Rigid == nullptr)
+		{
+			Rigid = &Door;
+		}
+	}
+
+	if (Jointed != nullptr)
+		return Jointed;
+	if (Rigid != nullptr)
+		return Rigid;
+
+	return &m_doors.begin()->second;
+}
+
+void CCar::RecalculateExitPosition()
+{
+	if (m_doors.empty() || bones_bind_forms.empty())
+	{
+		m_exit_position.set(Position());
+		return;
+	}
+
+	auto door = m_doors.find(m_exit_door_bone);
+	if (door != m_doors.end())
+	{
+		door->second.GetExitPosition(m_exit_position);
+		return;
+	}
+
+	if (SDoor* Fallback = GetFallbackExitDoor())
+		Fallback->GetExitPosition(m_exit_position);
+	else
+		m_exit_position.set(Position());
+}
+
+CCar::SDoor* GNearestDoor(CCar* pcar, xr_map<u16,CCar::SDoor> &doors, bool SkipBusyGroups)
+{
+	if (!pcar || !g_actor)
+		return nullptr;
+
+	Fvector center;
+	Actor()->Center(center);
+
+	const u16 TrunkBone = pcar->GetTrunkBone();
+
+	auto FindNearest = [&](bool Jointed) -> CCar::SDoor*
+	{
+		xr_map<float, CCar::SDoor*> Candidates;
+		for (auto I = doors.begin(); I != doors.end(); ++I)
+		{
+			CCar::SDoor& Door = I->second;
+			if (Door.bone_id == BI_NONE) continue;
+			if (Door.bone_id == TrunkBone) continue;
+			if (Door.non_enterable) continue;
+			if (Door.non_exitable) continue;
+			if ((Door.joint != nullptr) != Jointed) continue;
+			if (Jointed && SkipBusyGroups &&
+				(Door.state == CCar::SDoor::closed || Door.state == CCar::SDoor::closing) &&
+				!Door.CanStartOpening())
+				continue;
+			Candidates.insert(std::make_pair(Door.GetClosedWorldPosition().distance_to(center), &Door));
+		}
+
+		if (Candidates.empty())
+			return nullptr;
+		return std::min_element(Candidates.begin(), Candidates.end())->second;
+	};
+
+	if (CCar::SDoor* Door = FindNearest(true))
+		return Door;
+	return FindNearest(false);
+}
+
+void CCar::fill_doors_map(const char* S,xr_map<u16,SDoor>& doors)
+{
+	IKinematics* pKinematics	=smart_cast<IKinematics*>(Visual());
+	if (pKinematics == nullptr)
+		return;
+
+	string64					S1;
+	int count =					_GetItemCount(S);
+	for (int i=0 ;i<count; ++i) 
+	{
+		_GetItem					(S,i,S1);
+
+		u16 bone_id	=				pKinematics->LL_BoneID(S1);
+		if (bone_id == BI_NONE)
+		{
+			Msg("! CCar [%s]: door bone '%s' was not found in the visual", cNameSect_str(), S1);
+			continue;
+		}
+
+		SDoor						door(this);
+		door.bone_id=				bone_id;
+		doors.insert				(std::make_pair(bone_id,door));
+		if (bone_map.find(bone_id) == bone_map.end())
+			bone_map.insert(std::make_pair(bone_id,physicsBone()));
+	}
+}
+
+void CCar::LoadDoorDefinitions(CInifile* ini, IKinematics* pKinematics)
+{
+	if (ini->line_exist("car_definition", "doors"))
+		fill_doors_map(ini->r_string("car_definition", "doors"), m_doors);
+
+	if (ini->line_exist("car_definition", "trunk_bone"))
+	{
+		const char* TrunkBoneName = ini->r_string("car_definition", "trunk_bone");
+		u16 bone_id = pKinematics->LL_BoneID(TrunkBoneName);
+		// A config may reference a bone that is absent from the visual.
+		// Never insert BI_NONE into m_doors: GNearestDoor would try to
+		// read its visual box and crash on exit.
+		if (bone_id != BI_NONE)
+		{
+			m_bone_trunk = bone_id;
+			SDoor					door(this);
+			door.bone_id = bone_id;
+			m_doors.insert(std::make_pair(bone_id, door));
+			if (bone_map.find(bone_id) == bone_map.end())
+				bone_map.insert(std::make_pair(bone_id, physicsBone()));
+		}
+		else
+		{
+			m_bone_trunk = BI_NONE;
+			Msg("! CCar [%s]: trunk bone '%s' was not found in the visual", cNameSect_str(), TrunkBoneName);
+		}
+	}
+
+	if (ini->line_exist("car_definition", "doors_use_recursive"))
+	{
+		string128					S1;
+		const char*						S_ = ini->r_string("car_definition", "doors_use_recursive");
+		int count = _GetItemCount(S_);
+		for (int i = 0; i < count; ++i)
+		{
+			_GetItem(S_, i, S1);
+			if(SDoor* door = Get_Door(pKinematics->LL_BoneID(S1), true))
+			{
+				m_doors_recurs.insert(std::make_pair(i, door));
+				door->recursive_door = true;
+			}
+		}
+	}
 }

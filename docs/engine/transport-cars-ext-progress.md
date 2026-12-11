@@ -24,7 +24,7 @@
 
 `xrGame` Debug собирается. Перенесены:
 
-- `Car.h`, `Car.cpp`, `CarWheels.cpp`, `CarDoors.cpp`, `CarLights.*`, `CarWeapon.*`, `CarSound.cpp`, `CarInput.cpp`, `CarExhaust.cpp`, `CarDamageParticles.*`, `CarCameras.cpp`;
+- `Car.h`, `Car.cpp`, `CarWheels.cpp`, `CarDoors.cpp`, `CarLights.*`, `CarWeapon.*`, `CarSound.cpp`, `CarInput.cpp`, `CarExhaust.cpp`, `CarTireEffects.cpp`, `CarDebugInfo.cpp`, `CarNetwork.cpp`, `CarFuel.cpp`, `CarEngine.cpp`, `CarDamageParticles.*`, `CarCameras.cpp`;
 - `car_memory.*`;
 - интеграционные правки `holder_custom.h`, `cameralook.h`, `RocketLauncher.h`, `UICarPanel.h`, `CMakeLists.txt`.
 

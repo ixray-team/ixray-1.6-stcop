@@ -41,7 +41,7 @@
 #include "../../xrUI/Widgets/UIPropertiesBox.h"
 #include "UIMainIngameWnd.h"
 #include "../trade.h"
-#include "Car.h"
+#include "Vehicals/Car/Car.h"
 #include "../../xrEngine/string_table.h"
 #include "InventorySorter.h"
 #include "../../xrEngine/xr_input.h"

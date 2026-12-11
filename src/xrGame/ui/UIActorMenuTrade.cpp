@@ -26,7 +26,7 @@
 #include "../../xrScripts/script_engine.h"
 #include "UIGameSP.h"
 #include "UITalkWnd.h"
-#include "Car.h"
+#include "Vehicals/Car/Car.h"
 #include "../../xrUI/Widgets/UIProgressBar.h"
 #include "../InventoryVolumeSystem.h"
 

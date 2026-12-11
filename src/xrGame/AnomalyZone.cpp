@@ -28,7 +28,7 @@
 #include "AnomalyRainCollide.h"
 #include "AnomalyGravity.h"
 #include "AnomalyRandomHudVertexParticles.h"
-#include "Car.h"
+#include "Vehicals/Car/Car.h"
 #include "../xrEngine/Rain.h"
 
 #define WIND_RADIUS (4*Radius())	//расстояние до актера, когда появляется ветер 
