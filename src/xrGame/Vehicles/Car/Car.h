@@ -1930,6 +1930,7 @@ public:
 		  void				UpdateCarPanel			();
 		  void				DrawCarInfo				();
 		  bool				HasOpenNormalDoor			() const;
+		  void				CloseEnterableDoors			();
 		  void				UpdateInteriorSoundFactor	(bool FirstPersonView);
 		  void				ResetCabinSound			();
 		  void				LoadDriverHands			();
