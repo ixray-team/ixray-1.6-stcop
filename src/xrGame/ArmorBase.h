@@ -29,7 +29,7 @@ public:
 	virtual void			save(NET_Packet& packet) override;
 	virtual void			load(IReader& packet) override;
 	virtual float			HitThroughArmor			(float hit_power, u16 element, float ap, bool& add_wound, ALife::EHitType hit_type, bool ApplyCondition = true);
-	EEngineExternalBalance GetArmorBalance() const;
+	EEngineExternalBalance GetArmorBalance(ALife::EHitType HitType) const;
 	virtual float			GetDefHitTypeProtection	(ALife::EHitType hit_type);
 	virtual float			GetHitTypeProtection	(ALife::EHitType hit_type, u16 element);
 	virtual float			GetBoneArmor			(u16 element);

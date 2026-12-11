@@ -200,7 +200,7 @@ u32	CCustomOutfit::ef_equipment_type() const
 
 float CCustomOutfit::GetPowerLoss()
 {
-	const EEngineExternalBalance Balance = EngineExternal().GetBalanceMode();
+	const EEngineExternalBalance Balance = EngineBalance::ResolveHybrid(EngineExternal().GetBalanceMode(), false);
 	const bool IsLegacyBalance = Balance == EEngineExternalBalance::Auto ?
 		m_boneProtection->m_hitFracType != SBoneProtections::HitFractionActorCOP :
 		Balance != EEngineExternalBalance::CallOfPripyat;

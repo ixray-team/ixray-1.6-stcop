@@ -6,7 +6,8 @@ enum class EEngineExternalBalance
 	ShadowOfChernobyl,
 	ClearSky,
 	CallOfPripyat,
-	Unknown
+	Unknown,
+	Hybrid
 };
 
 namespace EngineBalance
@@ -43,11 +44,24 @@ namespace EngineBalance
 		{
 			return EEngineExternalBalance::CallOfPripyat;
 		}
+		if (NameEquals(Name, "hybrid"))
+		{
+			return EEngineExternalBalance::Hybrid;
+		}
 		return EEngineExternalBalance::Unknown;
+	}
+
+	constexpr EEngineExternalBalance ResolveHybrid(EEngineExternalBalance Balance, bool IsBulletHit)
+	{
+		if (Balance == EEngineExternalBalance::Hybrid)
+		{
+			return IsBulletHit ? EEngineExternalBalance::ClearSky : EEngineExternalBalance::CallOfPripyat;
+		}
+		return Balance;
 	}
 
 	constexpr EEngineExternalBalance Resolve(EEngineExternalBalance Balance, EEngineExternalBalance Fallback)
 	{
-		return Balance == EEngineExternalBalance::Auto ? Fallback : Balance;
+		return Balance == EEngineExternalBalance::Auto ? Fallback : ResolveHybrid(Balance, false);
 	}
 }
