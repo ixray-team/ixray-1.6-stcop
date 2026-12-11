@@ -176,6 +176,8 @@ public:
 	void							Load			();
 	void							Unload			();
 	void							Render			();
+	bool PrepareRender();
+	void RenderPrepared();
 
 	void							cache_Alloc();
 	void							cache_Free();

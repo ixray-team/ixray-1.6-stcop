@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "SpotLightRecording.h"
+#include "SpotShadowDetails.h"
 #include "../xrRender/DetailManager.h"
 #include "../xrRender/du_cone.h"
 #include "../xrRender/du_sphere.h"
@@ -197,23 +198,9 @@ struct LightDraw
 
 struct PageJob
 {
-	struct DetailView
-	{
-		D3D11_VIEWPORT Viewport;
-		Fmatrix ViewProjection;
-		Fvector Position;
-		float RangeSquared;
-	};
-
 	xr_vector<Pass> Passes;
 	xr_vector<LightDraw> Draws;
 	Native<ID3D11CommandList> Commands;
-	xr_vector<const light*> DetailLights;
-	xr_vector<DetailView> DetailViews;
-	Native<ID3D11CommandList> DetailCommands;
-	u32 DetailCalls = 0;
-	u32 DetailVertices = 0;
-	u32 DetailPrimitives = 0;
 	u32 FirstMarker = 0;
 };
 
@@ -356,6 +343,102 @@ bool CreateVolumeStates(ID3D11Device& NativeDevice, Pass& Material)
 	return CreateCull(D3D11_CULL_FRONT, Material.FrontCull) &&
 		CreateStencil(0xff, 0x00, D3D11_STENCIL_OP_KEEP, Material.FrontStencil);
 }
+void BindGeometry(ID3D11DeviceContext* Deferred, const Pass& Material)
+{
+	const u32 Offset = 0;
+	auto* Vertices = Material.Vertices.get();
+	Deferred->IASetInputLayout(Material.InputLayout.get());
+	Deferred->IASetVertexBuffers(0, 1, &Vertices, &Material.Stride, &Offset);
+	Deferred->IASetIndexBuffer(Material.Indices.get(), DXGI_FORMAT_R16_UINT, 0);
+}
+
+
+class CommandBindings
+{
+	using ConstantBuffers = xr_array<Native<ID3D11Buffer>, BufferSlots>;
+
+	bool BindConstants(ID3D11Device* NativeDevice, ID3D11DeviceContext* Deferred, const Layout& Layout, const Constants& Values, ConstantBuffers& Buffers, bool Vertex)
+	{
+		for (u32 Slot = 0; Slot < BufferSlots; ++Slot)
+		{
+			const u32 Bytes = Layout.Sizes[Slot];
+			if (!Bytes)
+			{
+				continue;
+			}
+			auto& Buffer = Buffers[Slot];
+			if (!Buffer)
+			{
+				D3D11_BUFFER_DESC Desc{};
+				Desc.ByteWidth = BufferBytes;
+				Desc.Usage = D3D11_USAGE_DYNAMIC;
+				Desc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+				Desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+				ID3D11Buffer* Result = nullptr;
+				if (FAILED(NativeDevice->CreateBuffer(&Desc, nullptr, &Result)))
+				{
+					return false;
+				}
+				Buffer.reset(Result);
+			}
+			D3D11_MAPPED_SUBRESOURCE Mapped{};
+			if (FAILED(Deferred->Map(Buffer.get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &Mapped)))
+			{
+				return false;
+			}
+			auto* Target = static_cast<u8*>(Mapped.pData);
+			std::memset(Target, 0, Bytes);
+			for (u32 Index = 0; Index < std::size(ConstantFields); ++Index)
+			{
+				const auto& Field = ConstantFields[Index];
+				const auto& Binding = Layout.Fields[Index];
+				if (Binding.Slot == Slot)
+				{
+					std::memcpy(Target + Binding.Offset, reinterpret_cast<const u8*>(&Values) + Field.Member, Field.Size);
+				}
+			}
+			Deferred->Unmap(Buffer.get(), 0);
+			auto* Binding = Buffer.get();
+			if (Vertex)
+			{
+				Deferred->VSSetConstantBuffers(Slot, 1, &Binding);
+			}
+			else
+			{
+				Deferred->PSSetConstantBuffers(Slot, 1, &Binding);
+			}
+		}
+		return true;
+	}
+
+public:
+	bool BindPass(ID3D11Device* NativeDevice, ID3D11DeviceContext* Deferred, const Pass& Material, const Constants& Values)
+	{
+		if (!BindConstants(NativeDevice, Deferred, Material.VertexLayout, Values, VertexConstants, true) ||
+			!BindConstants(NativeDevice, Deferred, Material.PixelLayout, Values, PixelConstants, false))
+		{
+			return false;
+		}
+		xr_array<ID3D11ShaderResourceView*, ResourceSlots> Views;
+		xr_array<ID3D11SamplerState*, ResourceSlots> Samplers;
+		for (u32 Slot = 0; Slot < ResourceSlots; ++Slot)
+		{
+			Views[Slot] = Material.Textures[Slot].get();
+			Samplers[Slot] = Material.Samplers[Slot].get();
+		}
+		const float BlendFactor[4]{};
+		Deferred->VSSetShader(Material.VertexShader.get(), nullptr, 0);
+		Deferred->PSSetShader(Material.PixelShader.get(), nullptr, 0);
+		Deferred->PSSetShaderResources(0, ResourceSlots, Views.data());
+		Deferred->PSSetSamplers(0, ResourceSlots, Samplers.data());
+		Deferred->OMSetBlendState(Material.Blend.get(), BlendFactor, u32(-1));
+		return true;
+	}
+
+private:
+	ConstantBuffers VertexConstants;
+	ConstantBuffers PixelConstants;
+};
 } // namespace SpotLightCommands
 
 using namespace SpotLightCommands;
@@ -431,7 +514,7 @@ public:
 		}
 	}
 
-	bool Begin(CRender& Renderer, bool AllowDetails)
+	bool Begin(CRender& Renderer)
 	{
 		PROF_EVENT("Render.SpotLight.Prepare");
 		auto& Target = *Renderer.Target;
@@ -444,7 +527,6 @@ public:
 		}
 		Pages.clear();
 		ReadyPages.store(0, std::memory_order_relaxed);
-		ReadyDetailPages.store(0, std::memory_order_relaxed);
 		FrameNumber = Device.dwFrame;
 		Viewport = {0.f, 0.f, float(Target.get_width()), float(Target.get_height()), 0.f, 1.f};
 		View = Device.mView;
@@ -464,11 +546,6 @@ public:
 		if (!Color || !Depth)
 		{
 			return false;
-		}
-		DetailReady = false;
-		if (AllowDetails)
-		{
-			CaptureDetails(Renderer);
 		}
 		return true;
 	}
@@ -513,23 +590,6 @@ public:
 			if (!Opaque && !Translucent)
 			{
 				continue;
-			}
-			if (DetailReady && !Graph->Decorative && Renderer.HasRecordedSpotOpaque(Light) &&
-				Light.SpatialComponent->sphere.P.distance_to_sqr(RDEVICE.vCameraPosition) < _sqr(40.f) &&
-				(Renderer.SectorsCount() <= 1 || std::ranges::any_of(Graph->Roots, [&](const auto& Root) {
-					return Root.Sector == Renderer.pOutdoorSector;
-				})))
-			{
-				const auto& Shadow = Light.X.S;
-				auto& Detail = Job.DetailViews.emplace_back();
-				const float Size = float(Shadow.size);
-				Detail.Viewport = {float(Shadow.posX), float(Shadow.posY), Size, Size, 0.f, 1.f};
-				const auto Projection = Target.GetSpotShadowRasterProjection(Graph->Projection, Shadow.size);
-				Detail.ViewProjection.mul(Projection, Graph->View);
-				Detail.ViewProjection.transpose();
-				Detail.Position = Light.SpatialComponent->sphere.P;
-				Detail.RangeSquared = _sqr(Light.SpatialComponent->sphere.R);
-				Job.DetailLights.push_back(&Light);
 			}
 			if (Light.flags.bVolumetric && ps_r2_ls_flags.is(R2FLAG_VOLUMETRIC_LIGHTS))
 			{
@@ -616,85 +676,8 @@ public:
 		return u32(Job.Draws.size());
 	}
 
-	std::span<const light* const> ReadyDetailLights(const PagePlan& Plan) const
-	{
-		if (FrameNumber != Device.dwFrame || Plan.Job >= ReadyDetailPages.load(std::memory_order_acquire))
-		{
-			return {};
-		}
-		const auto& Job = Pages[Plan.Job];
-		return Job.DetailCommands ? std::span(Job.DetailLights) : std::span<const light* const>{};
-	}
-
-	void ExecuteDetails(const PagePlan& Plan)
-	{
-		PROF_EVENT("Render.SpotShadow.ExecuteDetails");
-		auto& Job = Pages[Plan.Job];
-#if defined(IXRAY_PROFILER)
-		OPTICK_TAG("Details lights", u32(Job.DetailLights.size()));
-		OPTICK_TAG("Draws", Job.DetailCalls);
-#endif
-		RContext->ExecuteCommandList(Job.DetailCommands.get(), TRUE);
-		Job.DetailCommands.reset();
-		RCache.stat.calls += Job.DetailCalls;
-		RCache.stat.verts += Job.DetailVertices;
-		RCache.stat.polys += Job.DetailPrimitives;
-	}
-
 private:
 	enum class Work : u32 { Idle, Pending, Ready, Stopped };
-
-	void CaptureDetails(CRender& Renderer)
-	{
-		auto* Manager = Renderer.Details;
-		if (!Manager || !Manager->dtFS || Manager->objects.empty() || !ps_r2_ls_flags.test(R2FLAG_LIGHTS_DETAILS) ||
-			!psDeviceFlags.is(rsDetails))
-		{
-			return;
-		}
-		PROF_EVENT("Render.SpotShadow.CaptureDetails");
-		auto& Target = *Renderer.Target;
-		auto* RTV = static_cast<ID3D11RenderTargetView*>(Target.rt_smap_surf->pRT->GetRawRTV());
-		auto* DSV = static_cast<ID3D11DepthStencilView*>(Target.rt_smap_depth->pZRT->GetRawDSV());
-		if (!RTV || !DSV || !Manager->objects[0].shader)
-		{
-			return;
-		}
-		const auto& Element = Manager->objects[0].shader->E[SE_R2_DETAIL_SHADOW_HQ];
-		if (!Element || Element->passes.size() != 1 || !Element->passes[0])
-		{
-			return;
-		}
-		ID3D11Resource* Resource = nullptr;
-		RTV->GetResource(&Resource);
-		const Native<ID3D11Resource> Atlas(Resource);
-		DetailModels.resize(Manager->objects.size());
-		for (u32 Index = 0; Index < Manager->objects.size(); ++Index)
-		{
-			const auto& Object = Manager->objects[Index];
-			auto& Model = DetailModels[Index];
-			Model.Material = {};
-			Model.Instances[0] = Object.m_items[Manager->render_key][1];
-			Model.Instances[1] = Object.m_items[Manager->render_key][2];
-			if (!Model.Instances[0].empty() || !Model.Instances[1].empty())
-			{
-				if (!Object.hw_Geom || !CapturePass(Model.Material, *Element->passes[0], *Object.hw_Geom, Atlas.get(), false, false, true))
-				{
-					PROF_EVENT("Render.SpotShadow.UnsupportedDetailMaterial");
-					return;
-				}
-				Model.Vertices = Object.number_vertices;
-				Model.Primitives = Object.number_indices / 3;
-			}
-		}
-		DetailColor = Retain(RTV);
-		DetailDepth = Retain(DSV);
-		DetailWaves[0].set(1.f / 5.f, 1.f / 7.f, 1.f / 3.f, Manager->m_time_pos).div(PI_MUL_2);
-		DetailWaves[1].set(1.f / 3.f, 1.f / 7.f, 1.f / 5.f, Manager->m_time_pos).div(PI_MUL_2);
-		DetailWinds = {Manager->wave_dir1, Manager->wave_dir2};
-		DetailAlphaReference = ps_r2_def_aref_quality / 255.0f;
-		DetailReady = true;
-	}
 
 	bool CaptureLight(PageJob& Job, CRenderTarget& Target, light& Light, const SubspaceCapture::Graph* Graph, bool Translucent, ID3D11Resource* Accumulator)
 	{
@@ -809,239 +792,9 @@ private:
 				}
 				ReadyPages.store(Index + 1, std::memory_order_release);
 			}
-			for (u32 Index = 0; Index < Pages.size(); ++Index)
-			{
-				auto& Job = Pages[Index];
-				if (!Job.DetailViews.empty())
-				{
-					PROF_EVENT("Render.SpotShadow.RecordDetails");
-					const bool Complete = RecordDetails(Job);
-					ID3D11CommandList* List = nullptr;
-					const auto Result = Deferred->FinishCommandList(FALSE, &List);
-					Native<ID3D11CommandList> Recorded(List);
-					if (Complete && SUCCEEDED(Result))
-					{
-						Job.DetailCommands = std::move(Recorded);
-					}
-				}
-				ReadyDetailPages.store(Index + 1, std::memory_order_release);
-			}
 			State.store(Work::Ready, std::memory_order_release);
 			State.notify_all();
 		}
-	}
-
-	using ConstantBuffers = xr_array<Native<ID3D11Buffer>, BufferSlots>;
-
-	bool BindConstants(const Layout& Layout, const Constants& Values, ConstantBuffers& Buffers, bool Vertex)
-	{
-		for (u32 Slot = 0; Slot < BufferSlots; ++Slot)
-		{
-			const u32 Bytes = Layout.Sizes[Slot];
-			if (!Bytes)
-			{
-				continue;
-			}
-			auto& Buffer = Buffers[Slot];
-			if (!Buffer)
-			{
-				D3D11_BUFFER_DESC Desc{};
-				Desc.ByteWidth = BufferBytes;
-				Desc.Usage = D3D11_USAGE_DYNAMIC;
-				Desc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-				Desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-				ID3D11Buffer* Result = nullptr;
-				if (FAILED(DeviceOwner->CreateBuffer(&Desc, nullptr, &Result)))
-				{
-					return false;
-				}
-				Buffer.reset(Result);
-			}
-			D3D11_MAPPED_SUBRESOURCE Mapped{};
-			if (FAILED(Deferred->Map(Buffer.get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &Mapped)))
-			{
-				return false;
-			}
-			auto* Target = static_cast<u8*>(Mapped.pData);
-			std::memset(Target, 0, Bytes);
-			for (u32 Index = 0; Index < std::size(ConstantFields); ++Index)
-			{
-				const auto& Field = ConstantFields[Index];
-				const auto& Binding = Layout.Fields[Index];
-				if (Binding.Slot == Slot)
-				{
-					std::memcpy(Target + Binding.Offset, reinterpret_cast<const u8*>(&Values) + Field.Member, Field.Size);
-				}
-			}
-			Deferred->Unmap(Buffer.get(), 0);
-			auto* Binding = Buffer.get();
-			if (Vertex)
-			{
-				Deferred->VSSetConstantBuffers(Slot, 1, &Binding);
-			}
-			else
-			{
-				Deferred->PSSetConstantBuffers(Slot, 1, &Binding);
-			}
-		}
-		return true;
-	}
-
-	bool BindPass(const Pass& Material, const Constants& Values)
-	{
-		if (!BindConstants(Material.VertexLayout, Values, VertexConstants, true) ||
-			!BindConstants(Material.PixelLayout, Values, PixelConstants, false))
-		{
-			return false;
-		}
-		xr_array<ID3D11ShaderResourceView*, ResourceSlots> Views;
-		xr_array<ID3D11SamplerState*, ResourceSlots> Samplers;
-		for (u32 Slot = 0; Slot < ResourceSlots; ++Slot)
-		{
-			Views[Slot] = Material.Textures[Slot].get();
-			Samplers[Slot] = Material.Samplers[Slot].get();
-		}
-		const float BlendFactor[4]{};
-		Deferred->VSSetShader(Material.VertexShader.get(), nullptr, 0);
-		Deferred->PSSetShader(Material.PixelShader.get(), nullptr, 0);
-		Deferred->PSSetShaderResources(0, ResourceSlots, Views.data());
-		Deferred->PSSetSamplers(0, ResourceSlots, Samplers.data());
-		Deferred->OMSetBlendState(Material.Blend.get(), BlendFactor, u32(-1));
-		return true;
-	}
-
-	void BindGeometry(const Pass& Material)
-	{
-		const u32 Offset = 0;
-		auto* Vertices = Material.Vertices.get();
-		Deferred->IASetInputLayout(Material.InputLayout.get());
-		Deferred->IASetVertexBuffers(0, 1, &Vertices, &Material.Stride, &Offset);
-		Deferred->IASetIndexBuffer(Material.Indices.get(), DXGI_FORMAT_R16_UINT, 0);
-	}
-
-	bool EnsureDetailBuffer(DetailBuffer& Output, u32 Capacity)
-	{
-		if (Output.Instances && Output.Resource)
-		{
-			return true;
-		}
-		D3D11_BUFFER_DESC Desc{};
-		Desc.ByteWidth = Capacity * sizeof(CDetail::SlotItem);
-		Desc.Usage = D3D11_USAGE_DYNAMIC;
-		Desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-		Desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-		Desc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-		Desc.StructureByteStride = sizeof(CDetail::SlotItem);
-		ID3D11Buffer* Buffer = nullptr;
-		if (FAILED(DeviceOwner->CreateBuffer(&Desc, nullptr, &Buffer)))
-		{
-			return false;
-		}
-		Output.Instances.reset(Buffer);
-		D3D11_SHADER_RESOURCE_VIEW_DESC View{};
-		View.Format = DXGI_FORMAT_UNKNOWN;
-		View.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
-		View.Buffer.NumElements = Capacity;
-		ID3D11ShaderResourceView* Resource = nullptr;
-		const auto Result = DeviceOwner->CreateShaderResourceView(Buffer, &View, &Resource);
-		Output.Resource.reset(Resource);
-		return SUCCEEDED(Result);
-	}
-
-	bool RecordDetailModel(PageJob& Job, const PageJob::DetailView& View, const DetailModel& Model, u32 Wave)
-	{
-		const auto& Items = Model.Instances[Wave];
-		if (Items.empty())
-		{
-			return true;
-		}
-		const auto Matching = std::ranges::lower_bound(DetailCapacities, Items.size());
-		const auto Index = u32(std::min(Matching - std::begin(DetailCapacities), std::ssize(DetailCapacities) - 1));
-		const u32 Capacity = DetailCapacities[Index];
-		auto& Buffer = DetailBuffers[Index];
-		const auto Draw = [&](u32 Count)
-		{
-			Deferred->Unmap(Buffer.Instances.get(), 0);
-			Deferred->DrawIndexedInstanced(Model.Primitives * 3, Count, 0, 0, 0);
-			++Job.DetailCalls;
-			Job.DetailVertices += Model.Vertices;
-			Job.DetailPrimitives += Model.Primitives;
-		};
-		D3D11_MAPPED_SUBRESOURCE Mapped{};
-		u32 Count = 0;
-		bool Bound = false;
-		for (const auto& Item : Items)
-		{
-			if (View.Position.distance_to_sqr(Item.pos) >= View.RangeSquared)
-			{
-				continue;
-			}
-			if (!Bound)
-			{
-				if (!EnsureDetailBuffer(Buffer, Capacity))
-				{
-					return false;
-				}
-				auto* Resource = Buffer.Resource.get();
-				Deferred->VSSetShaderResources(0, 1, &Resource);
-				BindGeometry(Model.Material);
-				Bound = true;
-			}
-			if (Count == 0 && FAILED(Deferred->Map(Buffer.Instances.get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &Mapped)))
-			{
-				return false;
-			}
-			std::memcpy(static_cast<u8*>(Mapped.pData) + Count * sizeof(Item), &Item, sizeof(Item));
-			if (++Count == Capacity)
-			{
-				Draw(Count);
-				Count = 0;
-			}
-		}
-		if (Count)
-		{
-			Draw(Count);
-		}
-		return true;
-	}
-
-	bool RecordDetails(PageJob& Job)
-	{
-		const auto Common = std::ranges::find_if(DetailModels, [](const DetailModel& Model) { return Model.Material.VertexShader != nullptr; });
-		if (Common == DetailModels.end())
-		{
-			return true;
-		}
-		Deferred->ClearState();
-		auto* RTV = DetailColor.get();
-		Deferred->OMSetRenderTargets(1, &RTV, DetailDepth.get());
-		Deferred->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-		Constants Values{};
-		Values.AlphaReference = DetailAlphaReference;
-		for (const auto& View : Job.DetailViews)
-		{
-			Deferred->RSSetViewports(1, &View.Viewport);
-			Values.ViewProjection = View.ViewProjection;
-			for (u32 Wave = 0; Wave < DetailWaves.size(); ++Wave)
-			{
-				Values.DetailWave = DetailWaves[Wave];
-				Values.DetailWind = DetailWinds[Wave];
-				if (!BindPass(Common->Material, Values))
-				{
-					return false;
-				}
-				Deferred->RSSetState(Common->Material.FrontCull.get());
-				Deferred->OMSetDepthStencilState(Common->Material.FrontStencil.get(), 0);
-				for (const auto& Model : DetailModels)
-				{
-					if (!RecordDetailModel(Job, View, Model, Wave))
-					{
-						return false;
-					}
-				}
-			}
-		}
-		return true;
 	}
 
 	bool Record(PageJob& Job)
@@ -1113,11 +866,11 @@ private:
 			Values.Position = {Position.x, Position.y, Position.z, Draw.InverseRangeSquared};
 			Values.Color = {Draw.Color.x, Draw.Color.y, Draw.Color.z, u_diffuse2s(Draw.Color.x, Draw.Color.y, Draw.Color.z)};
 			const auto& Mask = Job.Passes[Draw.Mask];
-			if (!BindPass(Mask, Values))
+			if (!Bindings.BindPass(DeviceOwner.get(), Deferred.get(), Mask, Values))
 			{
 				return false;
 			}
-			BindGeometry(Mask);
+			BindGeometry(Deferred.get(), Mask);
 			Deferred->RSSetState(Mask.FrontCull.get());
 			Deferred->OMSetDepthStencilState(Mask.FrontStencil.get(), Marker);
 			Deferred->DrawIndexed(Draw.FaceCount * 3, 0, 0);
@@ -1126,11 +879,11 @@ private:
 			Deferred->DrawIndexed(Draw.FaceCount * 3, 0, 0);
 
 			const auto& Shade = Job.Passes[Draw.Shade];
-			if (!BindPass(Shade, Values))
+			if (!Bindings.BindPass(DeviceOwner.get(), Deferred.get(), Shade, Values))
 			{
 				return false;
 			}
-			BindGeometry(Shade);
+			BindGeometry(Deferred.get(), Shade);
 			Deferred->RSSetState(Shade.FrontCull.get());
 			Deferred->OMSetDepthStencilState(Shade.FrontStencil.get(), Marker);
 			Deferred->DrawIndexed(Draw.FaceCount * 3, 0, 0);
@@ -1143,19 +896,9 @@ private:
 	Native<ID3D11DeviceContext> Deferred;
 	Native<ID3D11RenderTargetView> Color;
 	Native<ID3D11DepthStencilView> Depth;
-	Native<ID3D11RenderTargetView> DetailColor;
-	Native<ID3D11DepthStencilView> DetailDepth;
-	xr_array<DetailBuffer, std::size(DetailCapacities)> DetailBuffers;
-	xr_vector<DetailModel> DetailModels;
-	xr_array<Fvector4, 2> DetailWaves;
-	xr_array<Fvector4, 2> DetailWinds;
-	float DetailAlphaReference = 0.f;
-	bool DetailReady = false;
-	ConstantBuffers VertexConstants;
-	ConstantBuffers PixelConstants;
+	CommandBindings Bindings;
 	xr_vector<PageJob> Pages;
 	std::atomic<u32> ReadyPages{0};
-	std::atomic<u32> ReadyDetailPages{0};
 	D3D11_VIEWPORT Viewport{};
 	Fmatrix View;
 	Fmatrix Projection;
@@ -1179,9 +922,9 @@ SpotLightRecording::SpotLightRecording() : Data(xr_make_unique<Frame>().release(
 
 SpotLightRecording::~SpotLightRecording() = default;
 
-bool SpotLightRecording::Begin(CRender& Renderer, bool AllowDetails)
+bool SpotLightRecording::Begin(CRender& Renderer)
 {
-	return Data->Begin(Renderer, AllowDetails);
+	return Data->Begin(Renderer);
 }
 
 std::optional<SpotLightRecording::PagePlan> SpotLightRecording::AddPage(CRender& Renderer, std::span<light* const> Page,
@@ -1200,23 +943,13 @@ u32 SpotLightRecording::TryExecute(CRender& Renderer, const PagePlan& Plan, std:
 	return Data->TryExecute(Renderer, Plan, Lights, Leading);
 }
 
-std::span<const light* const> SpotLightRecording::ReadyDetailLights(const PagePlan& Plan) const
-{
-	return Data->ReadyDetailLights(Plan);
-}
-
-void SpotLightRecording::ExecuteDetails(const PagePlan& Plan)
-{
-	Data->ExecuteDetails(Plan);
-}
-
-bool CRenderTarget::BeginSpotLightPages(CRender& Renderer, bool AllowDetails)
+bool CRenderTarget::BeginSpotLightPages(CRender& Renderer)
 {
 	if (!SpotLightRecorder)
 	{
 		SpotLightRecorder = xr_make_unique<SpotLightRecording>();
 	}
-	return SpotLightRecorder->Begin(Renderer, AllowDetails);
+	return SpotLightRecorder->Begin(Renderer);
 }
 
 u32 CRenderTarget::FirstNormalLightMarker(bool DrawSun) const
@@ -1239,7 +972,7 @@ void CRenderTarget::SubmitSpotLightPages()
 std::optional<SpotLightRecording::PagePlan> CRenderTarget::PrepareSpotLightPage(CRender& Renderer, std::span<light* const> Page,
 	u32 FirstMarker, std::span<light* const> Leading)
 {
-	if (!BeginSpotLightPages(Renderer, false))
+	if (!BeginSpotLightPages(Renderer))
 	{
 		return std::nullopt;
 	}
@@ -1254,12 +987,214 @@ u32 CRenderTarget::TryExecuteSpotLightPage(CRender& Renderer, const SpotLightRec
 	return SpotLightRecorder ? SpotLightRecorder->TryExecute(Renderer, Plan, Lights, Leading) : 0;
 }
 
-std::span<const light* const> CRenderTarget::ReadySpotDetailLights(const SpotLightRecording::PagePlan& Plan) const
+class SpotShadowDetails::Frame
 {
-	return SpotLightRecorder ? SpotLightRecorder->ReadyDetailLights(Plan) : std::span<const light* const>{};
+public:
+	bool Capture(CRender& Renderer)
+	{
+		auto* Manager = Renderer.Details;
+		if (!Manager || !Manager->dtFS || Manager->objects.empty() || !ps_r2_ls_flags.test(R2FLAG_LIGHTS_DETAILS) ||
+			!psDeviceFlags.is(rsDetails))
+		{
+			return false;
+		}
+		PROF_EVENT("Render.SpotShadow.CaptureDetails");
+		auto& Target = *Renderer.Target;
+		auto* RTV = static_cast<ID3D11RenderTargetView*>(Target.rt_smap_surf->pRT->GetRawRTV());
+		auto* DSV = static_cast<ID3D11DepthStencilView*>(Target.rt_smap_depth->pZRT->GetRawDSV());
+		if (!RTV || !DSV || !Manager->objects[0].shader)
+		{
+			return false;
+		}
+		const auto& Element = Manager->objects[0].shader->E[SE_R2_DETAIL_SHADOW_HQ];
+		if (!Element || Element->passes.size() != 1 || !Element->passes[0])
+		{
+			return false;
+		}
+		ID3D11Resource* Resource = nullptr;
+		RTV->GetResource(&Resource);
+		const Native<ID3D11Resource> Atlas(Resource);
+		DetailModels.resize(Manager->objects.size());
+		for (u32 Index = 0; Index < Manager->objects.size(); ++Index)
+		{
+			const auto& Object = Manager->objects[Index];
+			auto& Model = DetailModels[Index];
+			Model.Material = {};
+			Model.Instances[0] = Object.m_items[Manager->render_key][1];
+			Model.Instances[1] = Object.m_items[Manager->render_key][2];
+			if (!Model.Instances[0].empty() || !Model.Instances[1].empty())
+			{
+				if (!Object.hw_Geom || !CapturePass(Model.Material, *Element->passes[0], *Object.hw_Geom, Atlas.get(), false, false, true))
+				{
+					PROF_EVENT("Render.SpotShadow.UnsupportedDetailMaterial");
+					return false;
+				}
+				Model.Vertices = Object.number_vertices;
+				Model.Primitives = Object.number_indices / 3;
+			}
+		}
+		NativeDevice = Retain(RDevice);
+		DetailColor = Retain(RTV);
+		DetailDepth = Retain(DSV);
+		DetailWaves[0].set(1.f / 5.f, 1.f / 7.f, 1.f / 3.f, Manager->m_time_pos).div(PI_MUL_2);
+		DetailWaves[1].set(1.f / 3.f, 1.f / 7.f, 1.f / 5.f, Manager->m_time_pos).div(PI_MUL_2);
+		DetailWinds = {Manager->wave_dir1, Manager->wave_dir2};
+		DetailAlphaReference = ps_r2_def_aref_quality / 255.0f;
+		return true;
+	}
+
+	bool EnsureDetailBuffer(DetailBuffer& Output, u32 Capacity)
+	{
+		if (Output.Instances && Output.Resource)
+		{
+			return true;
+		}
+		D3D11_BUFFER_DESC Desc{};
+		Desc.ByteWidth = Capacity * sizeof(CDetail::SlotItem);
+		Desc.Usage = D3D11_USAGE_DYNAMIC;
+		Desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+		Desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+		Desc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
+		Desc.StructureByteStride = sizeof(CDetail::SlotItem);
+		ID3D11Buffer* Buffer = nullptr;
+		if (FAILED(NativeDevice->CreateBuffer(&Desc, nullptr, &Buffer)))
+		{
+			return false;
+		}
+		Output.Instances.reset(Buffer);
+		D3D11_SHADER_RESOURCE_VIEW_DESC View{};
+		View.Format = DXGI_FORMAT_UNKNOWN;
+		View.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
+		View.Buffer.NumElements = Capacity;
+		ID3D11ShaderResourceView* Resource = nullptr;
+		const auto Result = NativeDevice->CreateShaderResourceView(Buffer, &View, &Resource);
+		Output.Resource.reset(Resource);
+		return SUCCEEDED(Result);
+	}
+
+	bool RecordDetailModel(ID3D11DeviceContext* Deferred, DrawStats& Stats, const SpotShadowDetails::View& View, const DetailModel& Model, u32 Wave)
+	{
+		const auto& Items = Model.Instances[Wave];
+		if (Items.empty())
+		{
+			return true;
+		}
+		const auto Matching = std::ranges::lower_bound(DetailCapacities, Items.size());
+		const auto Index = u32(std::min(Matching - std::begin(DetailCapacities), std::ssize(DetailCapacities) - 1));
+		const u32 Capacity = DetailCapacities[Index];
+		auto& Buffer = DetailBuffers[Index];
+		const auto Draw = [&](u32 Count)
+		{
+			Deferred->Unmap(Buffer.Instances.get(), 0);
+			Deferred->DrawIndexedInstanced(Model.Primitives * 3, Count, 0, 0, 0);
+			++Stats.Calls;
+			Stats.Vertices += Model.Vertices;
+			Stats.Primitives += Model.Primitives;
+		};
+		D3D11_MAPPED_SUBRESOURCE Mapped{};
+		u32 Count = 0;
+		bool Bound = false;
+		for (const auto& Item : Items)
+		{
+			if (View.Position.distance_to_sqr(Item.pos) >= View.RangeSquared)
+			{
+				continue;
+			}
+			if (!Bound)
+			{
+				if (!EnsureDetailBuffer(Buffer, Capacity))
+				{
+					return false;
+				}
+				auto* Resource = Buffer.Resource.get();
+				Deferred->VSSetShaderResources(0, 1, &Resource);
+				BindGeometry(Deferred, Model.Material);
+				Bound = true;
+			}
+			if (Count == 0 && FAILED(Deferred->Map(Buffer.Instances.get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &Mapped)))
+			{
+				return false;
+			}
+			std::memcpy(static_cast<u8*>(Mapped.pData) + Count * sizeof(Item), &Item, sizeof(Item));
+			if (++Count == Capacity)
+			{
+				Draw(Count);
+				Count = 0;
+			}
+		}
+		if (Count)
+		{
+			Draw(Count);
+		}
+		return true;
+	}
+
+	bool Record(ID3D11DeviceContext* Deferred, const SpotShadowDetails::View& View, DrawStats& Stats)
+	{
+		const auto Common = std::ranges::find_if(DetailModels, [](const DetailModel& Model) { return Model.Material.VertexShader != nullptr; });
+		if (Common == DetailModels.end())
+		{
+			return true;
+		}
+		Deferred->ClearState();
+		auto* RTV = DetailColor.get();
+		Deferred->OMSetRenderTargets(1, &RTV, DetailDepth.get());
+		Deferred->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+		Constants Values{};
+		Values.AlphaReference = DetailAlphaReference;
+		Deferred->RSSetViewports(1, &View.Viewport);
+		Values.ViewProjection = View.ViewProjection;
+		for (u32 Wave = 0; Wave < DetailWaves.size(); ++Wave)
+		{
+			Values.DetailWave = DetailWaves[Wave];
+			Values.DetailWind = DetailWinds[Wave];
+			if (!Bindings.BindPass(NativeDevice.get(), Deferred, Common->Material, Values))
+			{
+				return false;
+			}
+			Deferred->RSSetState(Common->Material.FrontCull.get());
+			Deferred->OMSetDepthStencilState(Common->Material.FrontStencil.get(), 0);
+			for (const auto& Model : DetailModels)
+			{
+				if (!RecordDetailModel(Deferred, Stats, View, Model, Wave))
+				{
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
+private:
+	Native<ID3D11Device> NativeDevice;
+	Native<ID3D11RenderTargetView> DetailColor;
+	Native<ID3D11DepthStencilView> DetailDepth;
+	xr_array<DetailBuffer, std::size(DetailCapacities)> DetailBuffers;
+	xr_vector<DetailModel> DetailModels;
+	xr_array<Fvector4, 2> DetailWaves;
+	xr_array<Fvector4, 2> DetailWinds;
+	float DetailAlphaReference = 0.f;
+	CommandBindings Bindings;
+};
+
+void SpotShadowDetails::FrameDeleter::operator()(Frame* Value) const noexcept
+{
+	xr_delete(Value);
 }
 
-void CRenderTarget::ExecuteSpotDetails(const SpotLightRecording::PagePlan& Plan)
+SpotShadowDetails::SpotShadowDetails()
+	: Data(xr_make_unique<Frame>().release())
 {
-	SpotLightRecorder->ExecuteDetails(Plan);
+}
+
+SpotShadowDetails::~SpotShadowDetails() = default;
+
+bool SpotShadowDetails::Capture(CRender& Renderer)
+{
+	return Data->Capture(Renderer);
+}
+
+bool SpotShadowDetails::Record(ID3D11DeviceContext* Context, const View& Input, DrawStats& Stats)
+{
+	return Data->Record(Context, Input, Stats);
 }

@@ -14,11 +14,6 @@ bool light::HasDecorativeCasters() const
 }
 
 #if RENDER == R_R4
-bool CRender::HasRecordedSpotOpaque(const light& Light) const
-{
-	return SpotShadowRecorder && SpotShadowRecorder->HasCompleteOpaqueTile(Light);
-}
-
 static std::optional<u32> CountUnshadowedLight(const light* Candidate)
 {
 	if (!Candidate)
@@ -333,24 +328,6 @@ void	CRender::render_lights	(light_Package& LP)
 			}
 			const auto* Playback = &LP == &LP_normal && SpotShadowRecorder ?
 				SpotShadowRecorder->TryExecute(sid) : nullptr;
-			std::span<const light* const> RecordedDetails;
-			if (Playback && SpotPlan)
-			{
-				RecordedDetails = Target->ReadySpotDetailLights(*SpotPlan);
-				// The detail list follows the complete opaque draws for every tile it covers.
-				if (!RecordedDetails.empty() && std::ranges::all_of(RecordedDetails, [&](const light* Light) {
-					const auto Entry = Playback->find(Light);
-					return Entry != Playback->end() && Entry->second.Groups.StaticComplete &&
-						Entry->second.Groups.MatrixComplete && !Entry->second.HasDeferredMatrix();
-				}))
-				{
-					Target->ExecuteSpotDetails(*SpotPlan);
-				}
-				else
-				{
-					RecordedDetails = {};
-				}
-			}
 			if (!Playback)
 #endif
 			{
@@ -471,16 +448,18 @@ void	CRender::render_lights	(light_Package& LP)
 					r_dsgraph_render_graph(0);
 #endif
 
-					if (ps_r2_ls_flags.test(R2FLAG_LIGHTS_DETAILS) &&
-#if RENDER == R_R4
-						std::ranges::find(RecordedDetails, L) == RecordedDetails.end() &&
-#endif
-						psDeviceFlags.is(rsDetails) &&
+					if (ps_r2_ls_flags.test(R2FLAG_LIGHTS_DETAILS) && psDeviceFlags.is(rsDetails) &&
+						Details &&
 						Details->dtFS &&
 						L->flags.bShadow && !decorative_light && L->SpatialComponent->sphere.P.distance_to_sqr(RDEVICE.vCameraPosition) < _sqr(40.f))
 					{
-						PROF_EVENT("Render.SpotShadow.Details");
-						Details->hw_Render(L);
+#if RENDER == R_R4
+						if (&LP != &LP_normal || !SpotShadowRecorder || !SpotShadowRecorder->TryExecuteDetails(*L))
+#endif
+						{
+							PROF_EVENT("Render.SpotShadow.Details");
+							Details->hw_Render(L);
+						}
 					}
 
 					L->X.S.transluent = false;

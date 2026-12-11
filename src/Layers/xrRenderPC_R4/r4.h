@@ -108,7 +108,6 @@ public:
 	light_Package												LP_normal;
 	light_Package												LP_pending;
 	SubspaceCapture Subspaces;
-	bool HasRecordedSpotOpaque(const light& Light) const;
 
 
 	shared_str													c_sbase			;
