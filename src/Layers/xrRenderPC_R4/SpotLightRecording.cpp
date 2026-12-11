@@ -1,17 +1,24 @@
 #include "stdafx.h"
 #include "SpotLightRecording.h"
 #include "SpotShadowDetails.h"
+#include "StaticSceneCapture.h"
 #include "../xrRender/DetailManager.h"
+#include "../xrRender/dxRenderDeviceRender.h"
 #include "../xrRender/du_cone.h"
 #include "../xrRender/du_sphere.h"
 #include "../xrRender/du_sphere_part.h"
 #include "../../xrCore/Platform/PlatformAPI.h"
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cstddef>
 #include <cstring>
 #include <iterator>
 #include <thread>
+#include <tuple>
+
+extern float r_dtex_range;
+extern float r__dtex_range;
 
 namespace SpotLightCommands
 {
@@ -61,6 +68,11 @@ struct Constants
 	Fvector4 DetailWave;
 	Fvector4 DetailWind;
 	float AlphaReference;
+	Fmatrix WorldView;
+	Fmatrix OldWorldViewProjection;
+	Fvector4 SurfaceMaterial;
+	Fvector4 Parallax;
+	Fvector4 DetailParameters;
 };
 
 struct ConstantDesc
@@ -70,6 +82,7 @@ struct ConstantDesc
 	u32 Size;
 	D3D_SHADER_VARIABLE_CLASS Class;
 	u32 Elements;
+	u32 Rows = 4;
 };
 
 constexpr ConstantDesc ConstantFields[]{
@@ -92,6 +105,11 @@ constexpr ConstantDesc ConstantFields[]{
 	{"wave", offsetof(Constants, DetailWave), sizeof(Fvector4), D3D_SVC_VECTOR, 0},
 	{"dir2D", offsetof(Constants, DetailWind), sizeof(Fvector4), D3D_SVC_VECTOR, 0},
 	{"def_aref", offsetof(Constants, AlphaReference), sizeof(float), D3D_SVC_SCALAR, 0},
+	{"m_WV", offsetof(Constants, WorldView), 3 * sizeof(Fvector4), D3D_SVC_MATRIX_ROWS, 0, 3},
+	{"m_WVP_old", offsetof(Constants, OldWorldViewProjection), sizeof(Fmatrix), D3D_SVC_MATRIX_ROWS, 0},
+	{"L_material", offsetof(Constants, SurfaceMaterial), sizeof(Fvector4), D3D_SVC_VECTOR, 0},
+	{"parallax", offsetof(Constants, Parallax), sizeof(Fvector4), D3D_SVC_VECTOR, 0},
+	{"dt_params", offsetof(Constants, DetailParameters), sizeof(Fvector4), D3D_SVC_VECTOR, 0},
 };
 
 struct Layout
@@ -106,6 +124,7 @@ struct Layout
 	u32 Textures = 0;
 	u32 Samplers = 0;
 	u32 Structured = 0;
+	bool CameraOnly = false;
 };
 
 bool ReflectBuffer(ID3D11ShaderReflection& Reflection, const D3D11_SHADER_INPUT_BIND_DESC& Binding, Layout& Output)
@@ -135,12 +154,13 @@ bool ReflectBuffer(ID3D11ShaderReflection& Reflection, const D3D11_SHADER_INPUT_
 		if (Field == std::end(ConstantFields) || FAILED(Variable->GetType()->GetDesc(&Type)) ||
 			Type.Class != Field->Class || Type.Elements != Field->Elements ||
 			Type.Type != (Field->Member == offsetof(Constants, Hud) ? D3D_SVT_INT : D3D_SVT_FLOAT) ||
-			(Field->Class == D3D_SVC_MATRIX_ROWS && (Type.Rows != 4 || Type.Columns != 4)) ||
+			(Field->Class == D3D_SVC_MATRIX_ROWS && (Type.Rows != Field->Rows || Type.Columns != 4)) ||
 			Desc.Size != Field->Size || Desc.StartOffset + Desc.Size > BufferDesc.Size)
 		{
 			return false;
 		}
 		Output.Fields[Field - std::begin(ConstantFields)] = {u16(Desc.StartOffset), u8(Binding.BindPoint)};
+		Output.CameraOnly |= Field->Member >= offsetof(Constants, WorldView);
 	}
 	return true;
 }
@@ -228,6 +248,7 @@ bool CapturePass(Pass& Output, const SPass& Material, const SGeometry& Geometry,
 		(Material.gs && Material.gs->gs) || (Material.hs && Material.hs->sh) || (Material.ds && Material.ds->sh) ||
 		(Material.cs && Material.cs->sh) || !Material.state || !Material.state->state || !Geometry.dcl ||
 		!ReadLayout(*Material.vs->vs, Output.VertexLayout) || !ReadLayout(*Material.ps->ps, Output.PixelLayout) ||
+		Output.VertexLayout.CameraOnly || Output.PixelLayout.CameraOnly ||
 		Output.VertexLayout.Textures || Output.VertexLayout.Samplers || Output.PixelLayout.Structured ||
 		Output.VertexLayout.Structured != u32(Detail))
 	{
@@ -487,6 +508,489 @@ void SpotLightRecording::DescribeShader(ID3D11DeviceChild& Shader, ID3D11ShaderR
 		}
 	}
 	Shader.SetPrivateData(LayoutTag, sizeof(Result), &Result);
+}
+
+namespace
+{
+using CameraDraws = R_dsgraph::CameraStaticDraws;
+
+struct CameraMaterial
+{
+	Pass Material;
+	ref_vs VertexShader;
+	ref_ctable Constants;
+	ref_texture_list TextureList;
+	xr_array<const CTexture*, ResourceSlots> Textures{};
+	const CTexture* BaseTexture = nullptr;
+	Fvector4 DetailParameters{};
+	u32 StencilRef = u32(-1);
+
+	bool Matches(const dx10State& State) const
+	{
+		ID3D11RasterizerState* Rasterizer;
+		ID3D11DepthStencilState* Depth;
+		ID3D11BlendState* Blend;
+		if (State.GetStencilRef() != StencilRef || !State.GetNativePassStates(Rasterizer, Depth, Blend) || Rasterizer != Material.FrontCull.get() ||
+			Depth != Material.FrontStencil.get() || Blend != Material.Blend.get())
+		{
+			return false;
+		}
+		for (u32 Slots = Material.PixelLayout.Textures; Slots; Slots &= Slots - 1)
+		{
+			const u32 Slot = std::countr_zero(Slots);
+			auto* View = Textures[Slot]->GetLoadedStaticView();
+			if (!View || View->GetRawSRV() != Material.Textures[Slot].get())
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+};
+
+struct CameraBatch
+{
+	xr_shared_ptr<const CameraMaterial> Material;
+	xr_shared_ptr<const xr_vector<CameraDraws::Mesh>> Meshes;
+	float MaterialCoefficient = 0.f;
+};
+
+using CameraMaterialKey = std::tuple<const SVS*, ID3D11PixelShader*, const dx10State*, const R_constant_table*, const STextureList*>;
+
+bool SupportsCameraLayout(const Layout& Shader)
+{
+	if (Shader.Structured)
+	{
+		return false;
+	}
+	for (u32 Index = 0; Index < std::size(ConstantFields); ++Index)
+	{
+		const auto Member = ConstantFields[Index].Member;
+		if (Shader.Fields[Index].Slot != u8(-1) && Member != offsetof(Constants, WorldViewProjection) &&
+			Member != offsetof(Constants, Jitter) && Member != offsetof(Constants, AlphaReference) &&
+			Member < offsetof(Constants, WorldView))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+bool CaptureCameraMaterial(CameraMaterial& Capture, const CameraDraws::Group& Group)
+{
+	if (!Group.VertexShader || !Group.VertexShader->vs || !Group.VertexShader->signature ||
+		!Group.VertexShader->signature->signature || !Group.PixelShader)
+	{
+		return false;
+	}
+	auto& Material = Capture.Material;
+	if (!ReadLayout(*Group.VertexShader->vs, Material.VertexLayout) || !ReadLayout(*Group.PixelShader, Material.PixelLayout) ||
+		Material.VertexLayout.Textures || Material.VertexLayout.Samplers ||
+		!SupportsCameraLayout(Material.VertexLayout) || !SupportsCameraLayout(Material.PixelLayout))
+	{
+		return false;
+	}
+	ID3D11RasterizerState* Rasterizer;
+	ID3D11DepthStencilState* Depth;
+	ID3D11BlendState* Blend;
+	if (!Group.State->GetNativePassStates(Rasterizer, Depth, Blend))
+	{
+		return false;
+	}
+	D3D11_RASTERIZER_DESC RasterizerDesc{};
+	D3D11_DEPTH_STENCIL_DESC DepthDesc{};
+	Rasterizer->GetDesc(&RasterizerDesc);
+	Depth->GetDesc(&DepthDesc);
+	const auto StencilRef = Group.State->GetStencilRef();
+	if (RasterizerDesc.ScissorEnable || (StencilRef != u32(-1) && StencilRef != 1) ||
+		(DepthDesc.StencilEnable && StencilRef != 1))
+	{
+		return false;
+	}
+	const auto Base = Group.Constants ? Group.Constants->get("s_base") : ref_constant{};
+	const CTexture* BaseTexture = nullptr;
+	if (Group.Textures)
+	{
+		for (const auto& [Register, Texture] : *Group.Textures)
+		{
+			if (!Texture || Register >= ResourceSlots || !(Material.PixelLayout.Textures & (1u << Register)))
+			{
+				continue;
+			}
+			auto* View = Texture->GetLoadedStaticView();
+			if (!View)
+			{
+				return false;
+			}
+			Material.Textures[Register] = Retain(static_cast<ID3D11ShaderResourceView*>(View->GetRawSRV()));
+			Capture.Textures[Register] = Texture._get();
+			if (Base && Register == Base->samp.index)
+			{
+				BaseTexture = Texture._get();
+			}
+		}
+	}
+	for (u32 Slot = 0; Slot < ResourceSlots; ++Slot)
+	{
+		if (Material.PixelLayout.Textures & (1u << Slot) && !Material.Textures[Slot])
+		{
+			return false;
+		}
+		if (Material.PixelLayout.Samplers & (1u << Slot))
+		{
+			Material.Samplers[Slot] = Retain(Group.State->GetPixelSampler(Slot));
+			if (!Material.Samplers[Slot])
+			{
+				return false;
+			}
+		}
+	}
+	for (u32 Index = 0; Index < std::size(ConstantFields); ++Index)
+	{
+		if (Material.VertexLayout.Fields[Index].Slot == u8(-1) && Material.PixelLayout.Fields[Index].Slot == u8(-1))
+		{
+			continue;
+		}
+		if (ConstantFields[Index].Member == offsetof(Constants, SurfaceMaterial))
+		{
+			if (!BaseTexture)
+			{
+				return false;
+			}
+			Capture.BaseTexture = BaseTexture;
+		}
+		if (ConstantFields[Index].Member == offsetof(Constants, DetailParameters))
+		{
+			const auto Constant = Group.Constants ? Group.Constants->get("dt_params") : ref_constant{};
+			if (!BaseTexture || !Constant || !dxRenderDeviceRender::Instance().Resources->m_textures_description.GetDetailParameters(
+				BaseTexture->cName, Constant->handler, Capture.DetailParameters))
+			{
+				return false;
+			}
+		}
+	}
+	Capture.VertexShader = Group.VertexShader;
+	Capture.Constants = Group.Constants;
+	Capture.TextureList = Group.Textures;
+	Capture.StencilRef = StencilRef;
+	Material.VertexShader = Retain(Group.VertexShader->vs);
+	Material.PixelShader = Retain(Group.PixelShader);
+	Material.FrontCull = Retain(Rasterizer);
+	Material.FrontStencil = Retain(Depth);
+	Material.Blend = Retain(Blend);
+	return true;
+}
+
+Constants CameraConstants(const CRender& Renderer)
+{
+	Constants Values{};
+	const auto& Transforms = RCache.xforms;
+	Values.WorldViewProjection.transpose(Transforms.m_vp);
+	Values.WorldView.transpose(Transforms.m_v);
+	Fmatrix OldWorldViewProjection;
+	OldWorldViewProjection.mul(Transforms.m_p_old, Transforms.m_wv_old);
+	Values.OldWorldViewProjection.transpose(OldWorldViewProjection);
+	Values.Jitter.set(ps_r_taa_jitter.x, ps_r_taa_jitter.y, ps_r_taa_jitter.z, float(Device.dwFrame));
+	Values.AlphaReference = ps_r2_def_aref_quality / 255.f;
+	Values.SurfaceMaterial.set(Renderer.o_hemi, Renderer.o_sun, 0.f, 0.f);
+	const float DetailScale = 1.f / r_dtex_range;
+	Values.Parallax.set(ps_r2_df_parallax_h, -ps_r2_df_parallax_h / 2.f, DetailScale, DetailScale);
+	return Values;
+}
+} // namespace
+
+class CameraStaticRecording::Frame
+{
+public:
+	Frame()
+	{
+		ID3D11DeviceContext* Context = nullptr;
+		if (!(RDevice->GetCreationFlags() & D3D11_CREATE_DEVICE_SINGLETHREADED) &&
+			SUCCEEDED(RDevice->CreateDeferredContext(0, &Context)))
+		{
+			DeviceOwner = Retain(RDevice);
+			Deferred.reset(Context);
+			Worker = std::jthread([this] { Run(); });
+		}
+	}
+
+	~Frame()
+	{
+		if (Worker.joinable())
+		{
+			State.wait(Work::Pending, std::memory_order_acquire);
+			State.store(Work::Stop, std::memory_order_release);
+			State.notify_one();
+			Worker.join();
+		}
+	}
+
+	void Prepare(const CRender& Renderer, const CameraDraws& Draws)
+	{
+		PROF_EVENT("Render.StaticScene.GBuffer.Prepare");
+		if (!Deferred || State.load(std::memory_order_acquire) == Work::Pending)
+		{
+			return;
+		}
+		const auto& Target = *Renderer.Target;
+		if (!Target.rt_Color || !Target.rt_Color->pRT || !Target.rt_Normal || !Target.rt_Normal->pRT ||
+			!Target.rt_Surface || !Target.rt_Surface->pRT || !RDepth ||
+			(!Renderer.o.dx11_disable_motion_vectors && (!Target.rt_Velocity || !Target.rt_Velocity->pRT)))
+		{
+			return;
+		}
+		Source = &Draws;
+		FrameId = Device.dwFrame;
+		JobRange = {};
+		Batches.clear();
+		Commands.reset();
+		const auto CurrentMaterialSettings = std::tuple(ps_r__tf_Anisotropic, SSManager.GetMipLodBias(), r__dtex_range);
+		if (MaterialSettings != CurrentMaterialSettings)
+		{
+			Materials.clear();
+			MaterialSettings = CurrentMaterialSettings;
+		}
+		u32 CurrentFirst = 0;
+		u32 CurrentDraws = 0;
+		u32 BestDraws = 0;
+		for (u32 Index = 0; Index < Draws.Groups.size(); ++Index)
+		{
+			CameraBatch Batch;
+			const auto& Group = Draws.Groups[Index];
+			if (Group.RecordingMeshes && Group.State)
+			{
+				const CameraMaterialKey Key{Group.VertexShader, Group.PixelShader, Group.State, Group.Constants, Group.Textures};
+				auto Entry = Materials.find(Key);
+				if (Entry != Materials.end() && !Entry->second->Matches(*Group.State))
+				{
+					Materials.erase(Entry);
+					Entry = Materials.end();
+				}
+				if (Entry == Materials.end())
+				{
+					auto Capture = xr_make_shared<CameraMaterial>();
+					SSManager.SetMaxAnisotropy(ps_r__tf_Anisotropic);
+					if (CaptureCameraMaterial(*Capture, Group))
+					{
+						Entry = Materials.emplace(Key, std::move(Capture)).first;
+					}
+				}
+				if (Entry != Materials.end())
+				{
+					Batch.Material = Entry->second;
+					Batch.Meshes = Group.RecordingMeshes;
+					if (const auto* Texture = Batch.Material->BaseTexture)
+					{
+						Batch.MaterialCoefficient = Renderer.GetMaterialCoefficient(Texture->m_material);
+					}
+				}
+			}
+			if (!Batch.Material)
+			{
+				CurrentFirst = Index + 1;
+				CurrentDraws = 0;
+			}
+			else
+			{
+				CurrentDraws += u32(Batch.Meshes->size());
+				if (CurrentDraws > BestDraws)
+				{
+					BestDraws = CurrentDraws;
+					JobRange = {CurrentFirst, Index + 1};
+				}
+			}
+			Batches.push_back(std::move(Batch));
+		}
+		if (!BestDraws)
+		{
+			PROF_EVENT("Render.StaticScene.GBuffer.NoEligibleGroups");
+			return;
+		}
+		Values = CameraConstants(Renderer);
+		Colors = {Retain(static_cast<ID3D11RenderTargetView*>(Target.rt_Color->pRT->GetRawRTV())),
+			Retain(static_cast<ID3D11RenderTargetView*>(Target.rt_Normal->pRT->GetRawRTV())),
+			Retain(static_cast<ID3D11RenderTargetView*>(Target.rt_Surface->pRT->GetRawRTV())),
+			Renderer.o.dx11_disable_motion_vectors ? Native<ID3D11RenderTargetView>{} :
+				Retain(static_cast<ID3D11RenderTargetView*>(Target.rt_Velocity->pRT->GetRawRTV()))};
+		Depth = Retain(static_cast<ID3D11DepthStencilView*>(RDepth->GetRawDSV()));
+		Viewport = {0.f, 0.f, float(Target.rt_Color->dwWidth), float(Target.rt_Color->dwHeight), 0.f, 1.f};
+		State.store(Work::Pending, std::memory_order_release);
+		State.notify_one();
+	}
+
+	std::optional<Range> GetReadyRange(const CRender& Renderer, const CameraDraws& Draws) const
+	{
+		if (Source != &Draws || Device.dwFrame != FrameId || JobRange.First == JobRange.End)
+		{
+			return std::nullopt;
+		}
+		if (State.load(std::memory_order_acquire) != Work::Ready)
+		{
+			PROF_EVENT("Render.StaticScene.GBuffer.Late");
+			return std::nullopt;
+		}
+		const auto Current = CameraConstants(Renderer);
+		if (!Commands || std::memcmp(&Values.WorldViewProjection, &Current.WorldViewProjection, sizeof(Fmatrix)) != 0 ||
+			std::memcmp(&Values.WorldView, &Current.WorldView, sizeof(Fmatrix)) != 0 ||
+			std::memcmp(&Values.OldWorldViewProjection, &Current.OldWorldViewProjection, sizeof(Fmatrix)) != 0 ||
+			std::memcmp(&Values.Jitter, &Current.Jitter, sizeof(Fvector4)) != 0 ||
+			std::memcmp(&Values.Parallax, &Current.Parallax, sizeof(Fvector4)) != 0 ||
+			Values.SurfaceMaterial.x != Current.SurfaceMaterial.x || Values.SurfaceMaterial.y != Current.SurfaceMaterial.y ||
+			Values.AlphaReference != Current.AlphaReference)
+		{
+			PROF_EVENT("Render.StaticScene.GBuffer.Fallback");
+			return std::nullopt;
+		}
+		for (u32 Index = JobRange.First; Index < JobRange.End; ++Index)
+		{
+			if (Draws.Groups[Index].Items->size() != Batches[Index].Meshes->size())
+			{
+				return std::nullopt;
+			}
+		}
+		return JobRange;
+	}
+
+	void Execute(CRender& Renderer)
+	{
+		PROF_EVENT("Render.StaticScene.GBuffer.Execute");
+#if defined(IXRAY_PROFILER)
+		OPTICK_TAG("Draws", Calls);
+		OPTICK_TAG("Static groups", JobRange.End - JobRange.First);
+#endif
+		RContext->ExecuteCommandList(Commands.get(), TRUE);
+		Commands.reset();
+		Renderer.avg_lit_color = Renderer.avg_lit_dir = {0, 0, 0};
+		RCache.stat.calls += Calls;
+		RCache.stat.verts += Vertices;
+		RCache.stat.polys += Primitives;
+		RCache.stat.r.s_static.verts += Vertices;
+		RCache.stat.r.s_static.dips += Calls;
+	}
+
+private:
+	enum class Work : u8 { Ready, Pending, Stop };
+
+	void Run()
+	{
+		Platform::SetThreadName("X-Ray G-buffer Recording");
+		PROF_THREAD("X-Ray G-buffer Recording");
+		for (;;)
+		{
+			State.wait(Work::Ready, std::memory_order_acquire);
+			if (State.load(std::memory_order_acquire) == Work::Stop)
+			{
+				return;
+			}
+			{
+				PROF_EVENT("Render.StaticScene.GBuffer.Record");
+				const bool Complete = Record();
+				ID3D11CommandList* List = nullptr;
+				const HRESULT Result = Deferred->FinishCommandList(FALSE, &List);
+				Commands.reset(List);
+				if (!Complete || FAILED(Result))
+				{
+					Commands.reset();
+				}
+			}
+			State.store(Work::Ready, std::memory_order_release);
+			State.notify_all();
+		}
+	}
+
+	bool Record()
+	{
+		Calls = Vertices = Primitives = 0;
+		Deferred->ClearState();
+		ID3D11RenderTargetView* Targets[]{Colors[0].get(), Colors[1].get(), Colors[2].get(), Colors[3].get()};
+		Deferred->OMSetRenderTargets(Colors[3] ? 4 : 3, Targets, Depth.get());
+		Deferred->RSSetViewports(1, &Viewport);
+		Deferred->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+		Constants BatchValues = Values;
+		for (u32 Index = JobRange.First; Index < JobRange.End; ++Index)
+		{
+			const auto& Batch = Batches[Index];
+			const auto& Material = Batch.Material->Material;
+			BatchValues.SurfaceMaterial.w = Batch.MaterialCoefficient;
+			BatchValues.DetailParameters = Batch.Material->DetailParameters;
+			if (!Bindings.BindPass(DeviceOwner.get(), Deferred.get(), Material, BatchValues))
+			{
+				return false;
+			}
+			Deferred->RSSetState(Material.FrontCull.get());
+			Deferred->OMSetDepthStencilState(Material.FrontStencil.get(), 1);
+			const SGeometry* Bound = nullptr;
+			for (const auto& Mesh : *Batch.Meshes)
+			{
+				const auto* Geometry = Mesh.Geometry._get();
+				if (Geometry != Bound)
+				{
+					ID3D11InputLayout* Layout = nullptr;
+					if (!Geometry->dcl || FAILED(Geometry->dcl->GetOrCreateInputLayout(*Batch.Material->VertexShader, Geometry->vb_stride, Layout)) || !Layout)
+					{
+						return false;
+					}
+					auto* Vertex = static_cast<ID3D11Buffer*>(GRHI->GetNativeD3D11Buffer(Geometry->vb));
+					auto* IndexBuffer = static_cast<ID3D11Buffer*>(GRHI->GetNativeD3D11Buffer(Geometry->ib));
+					if (!Vertex || !IndexBuffer)
+					{
+						return false;
+					}
+					const u32 Offset = 0;
+					Deferred->IASetInputLayout(Layout);
+					Deferred->IASetVertexBuffers(0, 1, &Vertex, &Geometry->vb_stride, &Offset);
+					Deferred->IASetIndexBuffer(IndexBuffer, DXGI_FORMAT_R16_UINT, 0);
+					Bound = Geometry;
+				}
+				if (Mesh.PrimitiveCount)
+				{
+					Deferred->DrawIndexed(Mesh.PrimitiveCount * 3, Mesh.FirstIndex, Mesh.BaseVertex);
+					++Calls;
+					Vertices += Mesh.VertexCount;
+					Primitives += Mesh.PrimitiveCount;
+				}
+			}
+		}
+		return true;
+	}
+
+	Native<ID3D11Device> DeviceOwner;
+	Native<ID3D11DeviceContext> Deferred;
+	Native<ID3D11CommandList> Commands;
+	xr_array<Native<ID3D11RenderTargetView>, 4> Colors;
+	Native<ID3D11DepthStencilView> Depth;
+	D3D11_VIEWPORT Viewport{};
+	CommandBindings Bindings;
+	const CameraDraws* Source = nullptr;
+	u32 FrameId = u32(-1);
+	Range JobRange{};
+	Constants Values{};
+	std::tuple<int, float, float> MaterialSettings{};
+	xr_map<CameraMaterialKey, xr_shared_ptr<const CameraMaterial>> Materials;
+	xr_vector<CameraBatch> Batches;
+	u32 Calls = 0;
+	u32 Vertices = 0;
+	u32 Primitives = 0;
+	std::atomic<Work> State{Work::Ready};
+	std::jthread Worker;
+};
+
+CameraStaticRecording::CameraStaticRecording() : Data(std::make_unique<Frame>()) {}
+CameraStaticRecording::~CameraStaticRecording() = default;
+
+void CameraStaticRecording::Prepare(const CRender& Renderer, const CameraDraws& Draws)
+{
+	Data->Prepare(Renderer, Draws);
+}
+
+std::optional<CameraStaticRecording::Range> CameraStaticRecording::GetReadyRange(const CRender& Renderer, const CameraDraws& Draws) const
+{
+	return Data->GetReadyRange(Renderer, Draws);
+}
+
+void CameraStaticRecording::Execute(CRender& Renderer)
+{
+	Data->Execute(Renderer);
 }
 
 class SpotLightRecording::Frame

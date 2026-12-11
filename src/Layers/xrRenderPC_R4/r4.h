@@ -126,6 +126,7 @@ public:
 
 private:
 	xr_unique_ptr<StaticSceneCapture> StaticCapture;
+	xr_unique_ptr<CameraStaticRecording> CameraStaticRecorder;
 	xr_unique_ptr<SpotShadowRecording> SpotShadowRecorder;
 	xr_unique_ptr<SpotShadowRecording> SunShadowRecorder;
 	xr_unique_ptr<SpotShadowRecording> RainShadowRecorder;
@@ -161,6 +162,7 @@ private:
 	xr_delegate<void()> GetGameRenderPreparation() override;
 	void ResetSceneCapture();
 	friend class StaticSceneCapture;
+	friend class R_dsgraph_structure;
 	void PrepareGameRendering();
 	SubspaceCapture::Graph* QueueSubspace(SubspaceCapture::ViewType Type, u32 Index, IRender_Sector* Sector,
 		const Fmatrix& Transform, const Fvector& Origin, const R_dsgraph::StaticGraphOptions& Options, ISpatialShared Spot = {});
@@ -263,6 +265,24 @@ public:
 		avg_lit_color = LT.get_avg_color();
 		avg_lit_dir = LT.get_avg_dir();
 	}
+	float GetMaterialCoefficient(float Material) const
+	{
+#ifdef DEBUG_DRAW
+		if (ps_r2_ls_flags.test(R2FLAG_GLOBALMATERIAL))
+		{
+			Material = ps_r2_gmaterial;
+		}
+#endif
+		Material = (Material + .50f) * .25f;
+		if (!o.dx11_use_legacy_light)
+		{
+			Material -= std::floor(Material);
+			Material = std::max(1.0f - 4.0f * Material, (Material - 0.25f) / 0.75f);
+			Material = Material * Material * (3.0f - 2.0f * Material);
+		}
+		return Material;
+	}
+
 	IC void							apply_lmaterial				()
 	{
 		ref_constant constant = RCache.get_c(c_sbase);		
@@ -277,29 +297,7 @@ public:
 		CTexture* T = RCache.get_ActiveTexture(u32(C->samp.index));
 		VERIFY(T);
 
-		float mtl = T->m_material;
-
-#ifdef	DEBUG_DRAW
-		if (ps_r2_ls_flags.test(R2FLAG_GLOBALMATERIAL))	
-		{
-			mtl = ps_r2_gmaterial;
-		}
-#endif
-
-		mtl += 0.50f;
-		mtl *= 0.25f;
-
-		if (!o.dx11_use_legacy_light)
-		{
-			mtl = mtl - std::floor(mtl);
-
-			//mtl = (((17.77777778f * mtl - 32.0f) * mtl + 20.22222222f) * mtl - 6.0f) * mtl + 1.0f;
-			mtl = std::max(1.0f - 4.0f * mtl, (mtl - 0.25f) / 0.75f);
-
-			mtl = mtl * mtl * (3.0f - 2.0f * mtl);
-		}
-
-		RCache.hemi.set_material (o_hemi,o_sun,0, mtl);
+		RCache.hemi.set_material(o_hemi, o_sun, 0, GetMaterialCoefficient(T->m_material));
 		RCache.hemi.set_pos_faces(o_hemi_cube[CROS_impl::CUBE_FACE_POS_X],
 			o_hemi_cube[CROS_impl::CUBE_FACE_POS_Y],
 			o_hemi_cube[CROS_impl::CUBE_FACE_POS_Z]);

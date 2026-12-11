@@ -853,7 +853,8 @@ bool StaticSceneCapture::CameraInput::Matches(const CameraInput& Other) const
 	{
 		const auto& Options = Input.Options;
 		return std::tie(Input.Frame, Input.Sector, Input.StaticModel, Input.DetectSector, Input.SingleSector, Input.DrawPortals,
-			Input.NearPlane, Input.LodStart, Input.LodEnd, Input.ZFill, Input.Distortion, Input.PrepareDraws, Options.Fov, Options.FarPlane,
+			Input.NearPlane, Input.LodStart, Input.LodEnd, Input.ZFill, Input.Distortion, Input.PrepareDraws, Input.PrepareRecording,
+			Options.Fov, Options.FarPlane,
 			Options.FogDistance, Options.FullDetailScale, Options.OptimizationLevel, Options.OptimizeShadows,
 			Options.Discard, Options.LodA, Options.LodB, Options.DetailRange);
 	};
@@ -882,6 +883,7 @@ void StaticSceneCapture::Queue(CRender& Renderer)
 	Input.ZFill = ps_r2_ls_flags.test(R2FLAG_ZFILL);
 	Input.Distortion = Renderer.o.distortion_enabled;
 	Input.PrepareDraws = g_CameraStaticDrawPrepare != 0;
+	Input.PrepareRecording = g_CameraStaticRecording != 0;
 	if (Input.ZFill)
 	{
 		Fmatrix Projection;
@@ -1094,7 +1096,7 @@ void StaticSceneCapture::Build(CRender& Renderer, CameraInput Input, u32 Version
 		}
 		if (Index == 1 && Input.PrepareDraws && !Graph.Cancelled())
 		{
-			OpaqueDraws[1 - ReadIndex].Build(Graph, Input.LodStart, Input.LodEnd);
+			OpaqueDraws[1 - ReadIndex].Build(Graph, Input.LodStart, Input.LodEnd, Input.PrepareRecording);
 		}
 		Pass.Ready = !Graph.Cancelled();
 	}
@@ -1117,6 +1119,19 @@ const CHOM::StaticView* StaticSceneCapture::GetReadyOcclusion()
 	}
 	// The worker cannot reuse this bank before publication at the end of the frame.
 	return &Frames[1 - ReadIndex][1].Graph.Occlusion;
+}
+
+const R_dsgraph::CameraStaticDraws* StaticSceneCapture::GetCameraRecordingDraws(const CRender& Renderer) const
+{
+	const auto& Input = Frames[ReadIndex][1];
+	const auto& Draws = OpaqueDraws[ReadIndex];
+	if (!Input.Ready || Input.Consumed || Input.Graph.Frame != Device.dwFrame - 1 ||
+		Input.Sector != Renderer.pLastSector || !Draws.Source)
+	{
+		return nullptr;
+	}
+	// The primary thread consumes the same bank through Adopt before the worker can recycle it.
+	return &Draws;
 }
 
 bool StaticSceneCapture::Adopt(CRender& Renderer, bool Deferred, bool ZFill, bool SingleSector)
@@ -1240,6 +1255,7 @@ void CRender::ResetSceneCapture()
 	WorldLights.clear();
 	WorldBoneInputs.clear();
 	DiscardCameraStaticDraws();
+	CameraStaticRecorder.reset();
 	SpotShadowRecorder.reset();
 	SunShadowRecorder.reset();
 	RainShadowRecorder.reset();

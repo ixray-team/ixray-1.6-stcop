@@ -9,9 +9,15 @@ public:
 	float				scale;
 
 	cl_dt_scaler		(float s) : scale(s)	{};
+	void GetParameters(Fvector4& Parameters) const
+	{
+		Parameters.set(scale, scale, scale, 1.f / r__dtex_range);
+	}
 	virtual void setup	(RHIShaderConstant* C)
 	{
-		RCache.set_c	(C,scale,scale,scale,1/r__dtex_range);
+		Fvector4 Parameters;
+		GetParameters(Parameters);
+		RCache.set_c(C, Parameters);
 	}
 };
 
@@ -428,5 +434,16 @@ bool CTextureDescrMngr::GetDetailTexture(const shared_str& tex_name, const char*
 		}
 	}
 	return false;
+}
+
+bool CTextureDescrMngr::GetDetailParameters(const shared_str& Texture, const RHIShaderConstant::Setup* Setup, Fvector4& Parameters) const
+{
+	const auto Entry = m_detail_scalers.find(Texture);
+	if (Entry == m_detail_scalers.end() || !Entry->second || Entry->second != Setup)
+	{
+		return false;
+	}
+	Entry->second->GetParameters(Parameters);
+	return true;
 }
 

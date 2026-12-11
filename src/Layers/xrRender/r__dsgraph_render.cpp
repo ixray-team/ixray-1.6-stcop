@@ -233,7 +233,7 @@ void CameraStaticDraws::BuildTreeBatches(Group& DrawGroup)
 	DrawGroup.TreeInstanceCount = u32(Items.size());
 }
 
-void CameraStaticDraws::Build(StaticGraphCapture& Graph, float Start, float End)
+void CameraStaticDraws::Build(StaticGraphCapture& Graph, float Start, float End, bool PrepareRecording)
 {
 	PROF_EVENT("Render.StaticScene.PrepareDraws");
 	Source = &Graph;
@@ -273,6 +273,17 @@ void CameraStaticDraws::Build(StaticGraphCapture& Graph, float Start, float End)
 								{
 									Lods.push_back(CalcGeometryLod(Item.ssa, Start, End));
 								}
+								if (PrepareRecording && !Gs.key && !Ps.val.hs && !Ps.val.ds &&
+									!Items.empty() && std::ranges::all_of(Items, [](const auto& Item) { return Item.geom != nullptr; }))
+								{
+									auto Meshes = xr_make_shared<xr_vector<Mesh>>();
+									Meshes->reserve(Items.size());
+									for (const auto& Item : Items)
+									{
+										Meshes->push_back({Item.geom, Item.vBase, Item.vCount, Item.iBase, Item.pCount});
+									}
+									Groups.back().RecordingMeshes = std::move(Meshes);
+								}
 								if (TreeSlot >= 0)
 								{
 									BuildTreeBatches(Groups.back());
@@ -299,34 +310,44 @@ static bool CanBatchTrees(int Slot)
 		!RCache.tree.c_c_scale && !RCache.tree.c_c_bias && !RCache.tree.c_c_sun;
 }
 
-void CameraStaticDraws::Draw(bool UsePreparedLod) const
+void CameraStaticDraws::Draw(bool UsePreparedLod, CameraStaticRecording* Recording) const
 {
 	PROF_EVENT("Render.StaticScene.DrawPrepared");
 #ifdef IXRAY_PROFILER
 	OPTICK_TAG("Prepared geometry LOD", int(UsePreparedLod));
 #endif
 	RCache.set_xform_world(Fidentity);
-	for (const auto& Group : Groups)
+	const auto Recorded = Recording ? Recording->GetReadyRange(RImplementation, *this) : std::nullopt;
+	for (u32 Index = 0; Index < Groups.size(); ++Index)
 	{
-		if (Group.Bindings & BindVertexShader)
+		if (Recorded && Index == Recorded->First)
+		{
+			Recording->Execute(RImplementation);
+			Index = Recorded->End - 1;
+			continue;
+		}
+		const auto& Group = Groups[Index];
+		// ExecuteCommandList restores the state from before the recorded range.
+		const u8 Bindings = Recorded && Index == Recorded->End ? u8(BindAll) : Group.Bindings;
+		if (Bindings & BindVertexShader)
 		{
 			RCache.set_VS(Group.VertexShader);
 		}
-		if (Group.Bindings & BindGeometryShader)
+		if (Bindings & BindGeometryShader)
 		{
 			GRHI->SetShader(Group.GeometryShader, ERHI_SHADER_TYPE::GS);
 		}
-		if (Group.Bindings & BindPixelShaders)
+		if (Bindings & BindPixelShaders)
 		{
 			GRHI->SetShader(Group.PixelShader, ERHI_SHADER_TYPE::PS);
 			GRHI->SetShader(Group.HullShader, ERHI_SHADER_TYPE::HS);
 			GRHI->SetShader(Group.DomainShader, ERHI_SHADER_TYPE::DS);
 		}
-		if (Group.Bindings & BindConstants)
+		if (Bindings & BindConstants)
 		{
 			RCache.set_Constants(Group.Constants);
 		}
-		if (Group.Bindings & BindState)
+		if (Bindings & BindState)
 		{
 			RCache.set_States(Group.State);
 		}
@@ -370,15 +391,15 @@ void CameraStaticDraws::Draw(bool UsePreparedLod) const
 	}
 }
 
-void R_dsgraph_structure::DrawCameraOpaque()
+void R_dsgraph_structure::DrawCameraOpaque(bool UseRecording)
 {
 	PROF_EVENT("r_dsgraph_render_graph");
 	CScopeTimer Timer(Device.Statistic->RenderDUMP);
-	DrawCameraOpaqueStatic();
+	DrawCameraOpaqueStatic(UseRecording);
 	DrawMatrixPasses(0, true, nullptr, false);
 }
 
-void R_dsgraph_structure::DrawCameraOpaqueStatic()
+void R_dsgraph_structure::DrawCameraOpaqueStatic(bool UseRecording)
 {
 	const auto* Draws = std::exchange(CameraDraws, nullptr);
 #ifdef IXRAY_PROFILER
@@ -392,7 +413,8 @@ void R_dsgraph_structure::DrawCameraOpaqueStatic()
 
 	{
 		PROF_EVENT("Render.StaticScene.Draw");
-		Draws->Draw(Draws->LodStart == r_ssaGLOD_start && Draws->LodEnd == r_ssaGLOD_end);
+		Draws->Draw(Draws->LodStart == r_ssaGLOD_start && Draws->LodEnd == r_ssaGLOD_end,
+			UseRecording && g_CameraStaticRecording ? RImplementation.CameraStaticRecorder.get() : nullptr);
 	}
 
 	// Return the populated queues to the capture bank for recycling by the static worker.

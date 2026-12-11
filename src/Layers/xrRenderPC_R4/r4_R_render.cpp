@@ -258,6 +258,19 @@ bool CRender::render_main(bool deffered, bool zfill, bool DrawStaticBeforeBones,
 			}
 		}
 		const bool DrawStaticEarly = DrawStaticBeforeBones && mapHUDScopeMask.size() == 0 && !DEV->HasScopeMaskElements();
+		if (deffered && !zfill && !DrawStaticEarly && StaticCapture && g_CameraStaticRecording &&
+			g_CameraStaticDrawPrepare && psDeviceFlags.test(rsDrawStatic) && ps_r2_ls_flags.test(R2FLAG_EXP_SPLIT_SCENE) &&
+			!o.nvstencil && !Device.dwPrecacheFrame && !val_feedback && !psDeviceFlags.test(rsClearBB))
+		{
+			if (const auto* Draws = StaticCapture->GetCameraRecordingDraws(*this))
+			{
+				if (!CameraStaticRecorder)
+				{
+					CameraStaticRecorder = xr_make_unique<CameraStaticRecording>();
+				}
+				CameraStaticRecorder->Prepare(*this, *Draws);
+			}
+		}
 		Fmatrix mftrans;
 		if(zfill)
 		{
@@ -808,7 +821,7 @@ void CRender::Render()
 		else
 		{
 			Target->phase_scene_begin();
-			DrawCameraOpaque();
+			DrawCameraOpaque(true);
 		}
 		Target->disable_aniso					();
 	}
