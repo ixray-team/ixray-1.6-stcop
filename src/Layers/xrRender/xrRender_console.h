@@ -237,6 +237,7 @@ enum
 extern int g_SunShadowCacheMode;
 extern int g_SpotShadowRecordingMode;
 extern int g_SpotLightRecording;
+extern int g_AsyncLightOcclusion;
 #if defined(IXRAY_PROFILER)
 extern int g_SpotShadowOpaqueProfile;
 #endif

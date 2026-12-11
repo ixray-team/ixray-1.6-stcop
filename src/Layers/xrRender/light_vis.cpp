@@ -98,7 +98,11 @@ void	light::vis_update			()
 
 	u32	frame			= Device.dwFrame;
 
-	R_occlusion::occq_result fragments = RImplementation.occq_get(vis.query_id);
+#if RENDER == R_R4
+	const auto fragments = RImplementation.HWOCC.GetLightResult(vis.query_id);
+#else
+	const auto fragments = RImplementation.occq_get(vis.query_id);
+#endif
 
 	//Log					("",fragments);
 	vis.visible			= (fragments > cullfragments);

@@ -25,6 +25,13 @@ void	R_occlusion::occq_create	(u32	limit	)
 }
 void	R_occlusion::occq_destroy	(				)
 {
+#if RENDER == R_R4
+	for (auto& Query : DeferredQueries)
+	{
+		_RELEASE(Query.Q);
+	}
+	DeferredQueries.clear();
+#endif
 	while	(!used.empty())	{
 		_RELEASE(used.back().Q);
 		used.pop_back	();
@@ -63,7 +70,11 @@ void	R_occlusion::occq_stats()
 
 u32		R_occlusion::occq_begin		(u32&	ID		)
 {
-	if (!enabled)		return 0;
+	if (!enabled)
+	{
+		ID = iInvalidHandle;
+		return 0;
+	}
 	PROF_EVENT("R_occlusion::occq_begin");
 	//	Igor: prevent release crash if we issue too many queries
 	if (pool.empty())
@@ -72,6 +83,13 @@ u32		R_occlusion::occq_begin		(u32&	ID		)
 			Msg(" RENDER [Warning]: Too many occlusion queries were issued(>1536)!!!");
 		ID = iInvalidHandle;
 
+#if RENDER == R_R4
+		if (g_AsyncLightOcclusion || !DeferredQueries.empty())
+		{
+			// Skip this test while the GPU finishes the outstanding queries.
+			return 0;
+		}
+#endif
 		//HACK: recreate HWOCC
 		occq_destroy();
 		occq_create(occq_size);
@@ -154,18 +172,78 @@ R_occlusion::occq_result R_occlusion::occq_get		(u32&	ID		)
 
 	if (0==fragments)	RImplementation.stats.o_culled	++;
 
-	// insert into pool (sorting in decreasing order)
-	_Q&		Q			= used[ID];
-	if (pool.empty())	pool.push_back(Q);
-	else	{
-		int		it		= int(pool.size())-1;
-		while	((it>=0) && (pool[it].order < Q.order))	it--;
-		pool.insert		(pool.begin()+it+1,Q);
+	RecycleQuery(DetachQuery(ID));
+	return fragments;
+}
+
+R_occlusion::_Q R_occlusion::DetachQuery(u32& Id)
+{
+	const auto Query = used[Id];
+	used[Id].Q = nullptr;
+	fids.push_back(Id);
+	Id = iInvalidHandle;
+	return Query;
+}
+
+void R_occlusion::RecycleQuery(const _Q& Query)
+{
+	auto Position = pool.end();
+	while (Position != pool.begin() && (Position - 1)->order < Query.order)
+	{
+		--Position;
+	}
+	pool.insert(Position, Query);
+}
+
+#if RENDER == R_R4
+R_occlusion::occq_result R_occlusion::GetLightResult(u32& Id)
+{
+	if (!g_AsyncLightOcclusion)
+	{
+		return occq_get(Id);
 	}
 
-	// remove from used and shrink as nesessary
-	used[ID].Q			= 0;
-	fids.push_back		(ID);
-	ID					= 0;
-	return	fragments;
+	constexpr occq_result AssumeVisible = 0xffffffff;
+	if (!enabled || Id >= used.size() || !used[Id].Q)
+	{
+		Id = iInvalidHandle;
+		return AssumeVisible;
+	}
+
+	PROF_EVENT("Render.LightOcclusion.TryRead");
+	occq_result Samples = 0;
+	const HRESULT Status = GetData(used[Id].Q, &Samples, sizeof(Samples), D3D11_ASYNC_GETDATA_DONOTFLUSH);
+	const auto Query = DetachQuery(Id);
+	if (Status == S_FALSE)
+	{
+		// Use conservative visibility, as for the legacy timeout, and keep the live query out of the pool.
+		DeferredQueries.push_back(Query);
+		PROF_EVENT("Render.LightOcclusion.NotReady");
+		return AssumeVisible;
+	}
+	RecycleQuery(Query);
+	if (Status == S_OK && Samples == 0)
+	{
+		++RImplementation.stats.o_culled;
+	}
+	return Status == S_OK ? Samples : AssumeVisible;
 }
+
+void R_occlusion::RecycleDeferredQueries()
+{
+	if (DeferredQueries.empty())
+	{
+		return;
+	}
+	PROF_EVENT("Render.LightOcclusion.Recycle");
+	DeferredQueries.erase(std::remove_if(DeferredQueries.begin(), DeferredQueries.end(), [this](const _Q& Query)
+	{
+		if (GetData(Query.Q, nullptr, 0, D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_FALSE)
+		{
+			return false;
+		}
+		RecycleQuery(Query);
+		return true;
+	}), DeferredQueries.end());
+}
+#endif

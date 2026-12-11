@@ -614,6 +614,7 @@ void CRender::Render()
 
 	{
 		GPU_EVENT(DEFER_TEST_LIGHT_VIS);
+		HWOCC.RecycleDeferredQueries();
 		if(Lights.package.v_point.empty()&&Lights.package.v_spot.empty()&&Lights.package.v_shadowed.empty())
 			HWOCC.occq_refresh();
 		else
@@ -801,6 +802,9 @@ void CRender::Render()
 	// Lighting, dependant on OCCQ
 	{
 		GPU_EVENT(DEFER_LIGHT_OCCQ);
+#if defined(IXRAY_PROFILER)
+		OPTICK_TAG("Light occlusion async mode", g_AsyncLightOcclusion);
+#endif
 		render_lights(LP_pending);
 	}
 
