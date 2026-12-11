@@ -21,9 +21,11 @@ CTorch::CTorch()
 	light_render = ::Render->light_create();
 	light_render->set_type(IRender_Light::SPOT);
 	light_render->set_shadow(true);
+	light_render->set_shadow_screen_lod(false);
 	light_omni = ::Render->light_create();
 	light_omni->set_type(IRender_Light::POINT);
 	light_omni->set_shadow(!!psDeviceFlags.test(rsR4));
+	light_omni->set_shadow_screen_lod(false);
 
 	glow_render = ::Render->glow_create();
 
