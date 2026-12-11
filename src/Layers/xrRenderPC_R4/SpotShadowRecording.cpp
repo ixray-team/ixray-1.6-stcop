@@ -1019,14 +1019,21 @@ public:
 
 	bool TryExecuteDetails(const light& Light)
 	{
-		if (PreparedFrame != Device.dwFrame || !CaptureDetailInputs || !LayoutMatches || Light.vis.smap_ID >= Pages.size())
+		if (PreparedFrame != Device.dwFrame || !CaptureDetailInputs)
 		{
+			PROF_EVENT("Render.SpotShadow.DetailsNoInputs");
+			return false;
+		}
+		if (!LayoutMatches || Light.vis.smap_ID >= Pages.size())
+		{
+			PROF_EVENT("Render.SpotShadow.DetailsNoLayout");
 			return false;
 		}
 		const auto& Indices = Pages[Light.vis.smap_ID].DetailIndices;
 		const auto Entry = Indices.find(&Light);
 		if (Entry == Indices.end())
 		{
+			PROF_EVENT("Render.SpotShadow.DetailsNoTile");
 			return false;
 		}
 		if (Entry->second >= ReadyDetails.load(std::memory_order_acquire))
@@ -1037,6 +1044,7 @@ public:
 		auto& Detail = DetailTiles[Entry->second];
 		if (!Detail.Commands)
 		{
+			PROF_EVENT("Render.SpotShadow.DetailsRecordFailed");
 			return false;
 		}
 
