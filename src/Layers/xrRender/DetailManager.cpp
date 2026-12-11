@@ -1,28 +1,33 @@
 #include "stdafx.h"
 #include "DetailManager.h"
 
+static CFrustum CreateDetailFrustum(const Fmatrix& CameraView, float Fov, float Aspect, float Near, float Far)
+{
+	Fmatrix Projection, FullTransform;
+	Projection.build_projection(deg2rad(Fov), Aspect, Near, Far);
+	FullTransform.mul(Projection, CameraView);
+	CFrustum View;
+	View.CreateFromMatrix(FullTransform, FRUSTUM_P_LRTB + FRUSTUM_P_FAR);
+	return View;
+}
+
 #if RENDER == R_R4 && !defined(_EDITOR)
 #include "../../xrCore/Platform/PlatformAPI.h"
 #include <bit>
 #include <thread>
 
-float CDetailManager::FogView::FarthestDistanceSquared(const Fbox& Box) const
-{
-	const Fvector Offset{
-		std::max(std::abs(Camera.x - Box.min.x), std::abs(Camera.x - Box.max.x)),
-		std::max(std::abs(Camera.y - Box.min.y), std::abs(Camera.y - Box.max.y)),
-		std::max(std::abs(Camera.z - Box.min.z), std::abs(Camera.z - Box.max.z))
-	};
-	return Offset.square_magnitude();
-}
-
-EFC_Visible CDetailManager::FogView::Classify(const Fbox& Box) const
+static EFC_Visible ClassifyDetailFog(const Fvector& Camera, const Fbox& Box, float DistanceSquared)
 {
 	if (!Box.is_valid())
 	{
 		return fcvPartial;
 	}
-	if (FarthestDistanceSquared(Box) < _sqr(Distance))
+	const Fvector FarthestOffset{
+		std::max(std::abs(Camera.x - Box.min.x), std::abs(Camera.x - Box.max.x)),
+		std::max(std::abs(Camera.y - Box.min.y), std::abs(Camera.y - Box.max.y)),
+		std::max(std::abs(Camera.z - Box.min.z), std::abs(Camera.z - Box.max.z))
+	};
+	if (FarthestOffset.square_magnitude() < DistanceSquared)
 	{
 		return fcvFully;
 	}
@@ -31,19 +36,7 @@ EFC_Visible CDetailManager::FogView::Classify(const Fbox& Box) const
 		std::clamp(Camera.y, Box.min.y, Box.max.y),
 		std::clamp(Camera.z, Box.min.z, Box.max.z)
 	};
-	return Contains(Nearest) ? fcvPartial : fcvNone;
-}
-
-CDetailManager::FogView CDetailManager::GetFogView() const
-{
-	return {RDEVICE.vCameraPosition, std::max(0.f, g_pGamePersistent->Environment().CurrentEnv->fog_far)};
-}
-
-bool CDetailManager::NeedsFogRecheck(const FogView& Fog) const
-{
-	const auto& Prepared = PreparedFog[render_key];
-	const float Available = Fog.Distance - Prepared.Distance;
-	return Available < 0.f || Prepared.Camera.distance_to_sqr(Fog.Camera) > _sqr(Available);
+	return Camera.distance_to_sqr(Nearest) < DistanceSquared ? fcvPartial : fcvNone;
 }
 
 class CDetailManager::UpdateWorker
@@ -66,8 +59,13 @@ class CDetailManager::UpdateWorker
 	CHOM::StaticView Occlusion;
 	CRandom VisibilityRandom;
 	u32 Frame = u32(-1);
-	FogView Fog;
-	CFrustum Frustum;
+	Fvector Camera;
+	Fmatrix CameraView;
+	float Fov = 0.f;
+	float Aspect = 0.f;
+	float Near = 0.f;
+	float FogFar = 0.f;
+	float FogDistanceSquared = 0.f;
 	float SsaDiscard = 0.0f;
 	bool FastDetails = false;
 	CDetailManager* Manager = nullptr;
@@ -103,7 +101,7 @@ public:
 		return Frame != Device.dwFrame;
 	}
 
-	void Submit(CDetailManager& Details, const FogView& FogInput, const CFrustum& View, bool Fast, float Ssa)
+	void Submit(CDetailManager& Details, bool Fast, float Ssa)
 	{
 		extern float ps_r__detail_rnd_scale_min;
 		extern float ps_r__detail_rnd_scale_max;
@@ -112,15 +110,19 @@ public:
 		RImplementation.HOM.CopyStaticView(Occlusion);
 		Manager = &Details;
 		Frame = Device.dwFrame;
-		Fog = FogInput;
-		Frustum = View;
+		Camera = RDEVICE.vCameraPosition;
+		CameraView = Device.mView;
+		Fov = Device.fFOV;
+		Aspect = Device.fASPECT;
+		Near = Device.fViewportNear;
+		FogFar = g_pGamePersistent->Environment().CurrentEnv->fog_far;
 		FastDetails = Fast;
 		SsaDiscard = Ssa;
 		Work.store(State::Pending, std::memory_order_release);
 		Work.notify_one();
 	}
 
-	const FogView& GetFog() const { return Fog; }
+	float GetFogDistanceSquared() const { return FogDistanceSquared; }
 
 	bool Visible(vis_data& Visibility)
 	{
@@ -235,7 +237,11 @@ private:
 			}
 			{
 				PROF_EVENT("Render.Details.Update");
-				Manager->UpdateDetails(Fog.Camera, Frustum, FastDetails, SsaDiscard);
+				const float FogDistance = std::max(0.f, FogFar);
+				FogDistanceSquared = _sqr(FogDistance);
+				const float Far = std::max(Near + EPS_L, std::min(FogDistance, dm_fade));
+				const auto Frustum = CreateDetailFrustum(CameraView, Fov, Aspect, Near, Far);
+				Manager->UpdateDetails(Camera, Frustum, FastDetails, SsaDiscard);
 			}
 			Work.store(State::Ready, std::memory_order_release);
 			Work.notify_all();
@@ -484,25 +490,18 @@ bool CDetailManager::PrepareRender()
 	{
 #if RENDER == R_R4 && !defined(_EDITOR)
 		FastDetailsReady[calc_key] = Worker->ExecuteUploads();
-		const FogView Fog = GetFogView();
-		const float Far = std::max(Device.fViewportNear + EPS_L, std::min(Fog.Distance, dm_fade));
-#else
-		const float Far = std::min(g_pGamePersistent->Environment().CurrentEnv->fog_distance, dm_fade);
-		const Fvector cam_pos = RDEVICE.vCameraPosition;
 #endif
 		std::swap(render_key, calc_key);
-
-		Fmatrix mProject, mFullTransform;
-		mProject.build_projection(deg2rad(Device.fFOV), Device.fASPECT, Device.fViewportNear, Far);
-		mFullTransform.mul(mProject, Device.mView);
-		CFrustum View; View.CreateFromMatrix(mFullTransform, FRUSTUM_P_LRTB + FRUSTUM_P_FAR);
 
 		extern ECORE_API float r_ssaDISCARD;
 		const float SsaDiscard = r_ssaDISCARD;
 		const bool FastDetails = ps_r2_ls_flags.test(R2FLAG_FAST_DETAILS_UPDATE);
 #if RENDER == R_R4 && !defined(_EDITOR)
-		Worker->Submit(*this, Fog, View, FastDetails, SsaDiscard);
+		Worker->Submit(*this, FastDetails, SsaDiscard);
 #else
+		const float Far = std::min(g_pGamePersistent->Environment().CurrentEnv->fog_distance, dm_fade);
+		const Fvector cam_pos = RDEVICE.vCameraPosition;
+		const auto View = CreateDetailFrustum(Device.mView, Device.fFOV, Device.fASPECT, Device.fViewportNear, Far);
 		task_finished.store(false);
 		Device.details_task.run([this, cam_pos, View, FastDetails, SsaDiscard]
 		{
@@ -544,9 +543,7 @@ void CDetailManager::UpdateDetails(const Fvector& Camera, const CFrustum& View, 
 {
 	cache_Update(Camera, FastDetails);
 #if RENDER == R_R4 && !defined(_EDITOR)
-	const FogView& Fog = Worker->GetFog();
-	Fbox PreparedBounds;
-	PreparedBounds.invalidate();
+	const float FogDistanceSquared = Worker->GetFogDistanceSquared();
 #endif
 
 	{
@@ -612,7 +609,7 @@ void CDetailManager::UpdateDetails(const Fvector& Camera, const CFrustum& View, 
 						continue;
 				}
 #if RENDER == R_R4 && !defined(_EDITOR)
-				const EFC_Visible SlotFog = Fog.Classify(S->vis.box);
+				const EFC_Visible SlotFog = ClassifyDetailFog(Camera, S->vis.box, FogDistanceSquared);
 				if (SlotFog == fcvNone)
 				{
 					continue;
@@ -625,9 +622,6 @@ void CDetailManager::UpdateDetails(const Fvector& Camera, const CFrustum& View, 
 				if (!HOM.visible(S->vis))
 #endif
 					continue;
-#endif
-#if RENDER == R_R4 && !defined(_EDITOR)
-				PreparedBounds.merge(S->vis.box);
 #endif
 				float dist_sq = Camera.distance_to_sqr(S->vis.sphere.P);
 				float alpha = (dist_sq < fade_start) ? 0.f : (dist_sq - fade_start) / fade_range;
@@ -672,7 +666,7 @@ void CDetailManager::UpdateDetails(const Fvector& Camera, const CFrustum& View, 
 						{
 							for (const auto& Item : items[i])
 							{
-								if (Fog.Contains(Item.pos))
+								if (Camera.distance_to_sqr(Item.pos) < FogDistanceSquared)
 								{
 									Destination.push_back(Item);
 								}
@@ -710,10 +704,6 @@ void CDetailManager::UpdateDetails(const Fvector& Camera, const CFrustum& View, 
 		}
 	}
 #if RENDER == R_R4 && !defined(_EDITOR)
-	// Bound the published instance positions so a moving camera can reuse the
-	// previous list while it still fits inside the current fog distance.
-	const float PreparedDistance = PreparedBounds.is_valid() ? std::sqrt(Fog.FarthestDistanceSquared(PreparedBounds)) + EPS_L : 0.f;
-	PreparedFog[calc_key] = {Fog.Camera, std::min(Fog.Distance, PreparedDistance)};
 	if (FastDetails)
 	{
 		Worker->Upload(*this);

@@ -58,17 +58,6 @@ void CDetailManager::hw_Render(light* Light, const CFrustum* ShadowView)
 		return;
 	}
 
-#if RENDER == R_R4 && !defined(_EDITOR)
-	const FogView CurrentFog = GetFogView();
-	if (CurrentFog.Distance <= 0.f)
-	{
-		return;
-	}
-	const FogView* Fog = NeedsFogRecheck(CurrentFog) ? &CurrentFog : nullptr;
-#else
-	const FogView* Fog = nullptr;
-#endif
-
 	GRHI->StateManager->SetCullMode(ERHI_CULLMODE::NONE);
 	RCache.set_xform_world(Fidentity);
 
@@ -79,25 +68,25 @@ void CDetailManager::hw_Render(light* Light, const CFrustum* ShadowView)
 		PROF_EVENT("Wave0");
 		Wave.set(1.f / 5.f, 1.f / 7.f, 1.f / 3.f, m_time_pos);
 		PreviousWave.set(1.f / 5.f, 1.f / 7.f, 1.f / 3.f, m_time_pos_old);
-		hw_Render_dump(Wave.div(PI_MUL_2), wave_dir1, PreviousWave.div(PI_MUL_2), wave_dir1_old, 1, LodHQ, Light, ShadowView, Fog);
+		hw_Render_dump(Wave.div(PI_MUL_2), wave_dir1, PreviousWave.div(PI_MUL_2), wave_dir1_old, 1, LodHQ, Light, ShadowView);
 	}
 	{
 		PROF_EVENT("Wave1");
 		Wave.set(1.f / 3.f, 1.f / 7.f, 1.f / 5.f, m_time_pos);
 		PreviousWave.set(1.f / 3.f, 1.f / 7.f, 1.f / 5.f, m_time_pos_old);
-		hw_Render_dump(Wave.div(PI_MUL_2), wave_dir2, PreviousWave.div(PI_MUL_2), wave_dir2_old, 2, LodHQ, Light, ShadowView, Fog);
+		hw_Render_dump(Wave.div(PI_MUL_2), wave_dir2, PreviousWave.div(PI_MUL_2), wave_dir2_old, 2, LodHQ, Light, ShadowView);
 	}
 	if (!ShadowPass)
 	{
 		PROF_EVENT("Still");
-		hw_Render_dump(Wave, wave_dir2, PreviousWave, wave_dir2_old, 0, SE_R2_NORMAL_LQ, nullptr, nullptr, Fog);
+		hw_Render_dump(Wave, wave_dir2, PreviousWave, wave_dir2_old, 0, SE_R2_NORMAL_LQ, nullptr, nullptr);
 	}
 
 	GRHI->StateManager->SetCullMode(ERHI_CULLMODE::BACK);
 }
 
 void CDetailManager::hw_Render_dump(const Fvector4& Wave, const Fvector4& Wind, const Fvector4& PreviousWave,
-	const Fvector4& PreviousWind, u32 Variant, u32 Lod, light* Light, const CFrustum* ShadowView, const FogView* Fog)
+	const Fvector4& PreviousWind, u32 Variant, u32 Lod, light* Light, const CFrustum* ShadowView)
 {
 	const bool ShadowPass = RImplementation.phase == CRender::PHASE_SMAP;
 	const bool FilterLight = ShadowPass && Light;
@@ -134,39 +123,28 @@ void CDetailManager::hw_Render_dump(const Fvector4& Wave, const Fvector4& Wind, 
 			Candidates += Count;
 		}
 #endif
-		if (!FilterLight && (ShadowView || Fog))
+		if (!FilterLight && ShadowView)
 		{
 			const auto& Batches = Model.InstanceBatches[render_key][Variant];
 			VisibleBatches.clear();
 			for (u32 Index = 0; Index < Batches.size(); ++Index)
 			{
 				const auto& Batch = Batches[Index];
-				const EFC_Visible FogVisibility = Fog ? Fog->Classify(Batch.Box) : fcvFully;
-				if (FogVisibility == fcvNone)
+				Fbox Bounds = Batch.Box;
+				// The wind term in deffer_detail moves positions only along world X and Z.
+				Bounds.grow(Fvector{EPS_L + std::abs(Wind.x) * Batch.WindScale, EPS_L,
+					EPS_L + std::abs(Wind.z) * Batch.WindScale});
+				u32 Planes = FRUSTUM_P_LRTB;
+				if (ShadowView->testAABB(Bounds.data(), Planes) != fcvNone)
 				{
-					continue;
+					VisibleBatches.push_back(Index);
 				}
-				if (ShadowView)
-				{
-					Fbox Bounds = Batch.Box;
-					// The wind term in deffer_detail moves positions only along world X and Z.
-					Bounds.grow(Fvector{EPS_L + std::abs(Wind.x) * Batch.WindScale, EPS_L,
-						EPS_L + std::abs(Wind.z) * Batch.WindScale});
-					u32 Planes = FRUSTUM_P_LRTB;
-					if (ShadowView->testAABB(Bounds.data(), Planes) == fcvNone)
-					{
-						continue;
-					}
-				}
-				const bool FilterFog = FogVisibility == fcvPartial;
-				VisibleBatches.push_back({Index, FilterFog});
-				Partial |= FilterFog;
 			}
 			if (VisibleBatches.empty())
 			{
 				continue;
 			}
-			Partial |= VisibleBatches.size() != Batches.size();
+			Partial = VisibleBatches.size() != Batches.size();
 		}
 #endif
 
@@ -275,16 +253,12 @@ void CDetailManager::hw_Render_dump(const Fvector4& Wave, const Fvector4& Wind, 
 		if (Partial)
 		{
 			const auto& Views = Model.InstanceBatchViews[render_key][Variant];
-			for (const auto& [Index, FilterFog] : VisibleBatches)
+			for (u32 Index : VisibleBatches)
 			{
 				const u32 Start = Index * CDetail::InstanceBatchSize;
 				const u32 BatchCount = std::min(CDetail::InstanceBatchSize, Count - Start);
 				const auto Batch = std::span(Items).subspan(Start, BatchCount);
-				if (FilterFog)
-				{
-					DrawFiltered(Batch, [&](const Fvector& Position) { return Fog->Contains(Position); });
-				}
-				else if (Prepared && Index < Views.size())
+				if (Prepared && Index < Views.size())
 				{
 					GRHI->ShaderResourceCache->SetVSResource(0, Views[Index].get());
 					Draw(BatchCount);
@@ -308,7 +282,7 @@ void CDetailManager::hw_Render_dump(const Fvector4& Wave, const Fvector4& Wind, 
 		const float RangeSquared = _sqr(Sphere.R);
 		DrawFiltered(Items, [&](const Fvector& Position)
 		{
-			return Sphere.P.distance_to_sqr(Position) < RangeSquared && (!Fog || Fog->Contains(Position));
+			return Sphere.P.distance_to_sqr(Position) < RangeSquared;
 		});
 	}
 
