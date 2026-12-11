@@ -388,9 +388,21 @@ bool SubspaceCapture::PrepareDynamicInputs()
 			Caster.Sphere = Spatial->sphere;
 			const auto* Object = Spatial->dcast_CObject();
 			const auto* Root = Object ? Object->H_Root() : nullptr;
+			const bool ViewOwned = Root && (Root == ViewRoot || Root == ActorRoot);
 			// The primary renderer can still reference the view entity and its attachments outside the frustum.
-			Caster.GameOwned = (!Root || (Root != ViewRoot && Root != ActorRoot)) &&
-				!MainView.testSphere_dirty(Caster.Sphere.P, Caster.Sphere.R);
+			Caster.GameOwned = !ViewOwned && !MainView.testSphere_dirty(Caster.Sphere.P, Caster.Sphere.R);
+			constexpr auto RenderableFlags = ESPATIAL_TYPE::RENDERABLE | ESPATIAL_TYPE::RENDERABLESHADOW;
+			if (ViewOwned && !Object->getDestroy() &&
+				(Spatial->type & RenderableFlags) == ESPATIAL_TYPE::RENDERABLESHADOW)
+			{
+				// Shadow-only view models skip the camera pass. Update them before the game thread starts the capture.
+				auto* Renderable = Spatial->dcast_Renderable();
+				if (auto* Bones = Renderable ? PKinematics(Renderable->renderable.visual) : nullptr)
+				{
+					PROF_EVENT("Render.Subspace.ViewShadowPose");
+					Bones->CalculateBones(true);
+				}
+			}
 			if (!Caster.GameOwned && !Write.RecordedCasters.contains(Spatial))
 			{
 				if (auto* Renderable = Spatial->dcast_Renderable())
