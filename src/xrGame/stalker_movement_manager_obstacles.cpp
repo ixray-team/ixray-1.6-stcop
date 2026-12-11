@@ -303,97 +303,142 @@ void stalker_movement_manager_obstacles::remove_links				(CObject *object)
 	m_dynamic_obstacles.remove_links(object);
 }
 
-static float get_distance											(
-		Fvector const& a_first,
-		Fvector const& a_second,
-		Fvector const& b_first,
-		Fvector const& b_second,
-		float const safe_distance
-	)
+namespace DoorPath
 {
-	Fvector2					intersection;
-	switch (
-			ai().level_graph().intersect(
-					a_first.x,  a_first.z,
-					a_second.x, a_second.z,
-					b_first.x,  b_first.z,
-					b_second.x, b_second.z,
-					&intersection.x, &intersection.y
-			)
-		)
-	{
-		case LevelGraph::eLineIntersectionEqual :
-			return						0.f;
-
-		case LevelGraph::eLineIntersectionCollinear : {
-			Fvector2 const as_af		= Fvector2().sub( Fvector2().set(a_second.x, a_second.z), Fvector2().set(a_first.x, a_first.z) );
-			Fvector2 const bf_af		= Fvector2().sub( Fvector2().set(b_first.x, b_first.z), Fvector2().set(a_first.x, a_first.z) );
-			float const as_af_magnitude	= as_af.magnitude();
-			float const bf_af_magnitude	= bf_af.magnitude();
-			Fvector2 const as_af_dir	= Fvector2( as_af ).div( as_af_magnitude );
-			float const signed_distance	= as_af_dir.dotproduct(bf_af);
-			float const distance		= _sqrt( _sqr(bf_af_magnitude) + _sqr(signed_distance) );
-			if ( distance >= safe_distance )
-				return					-1.f;
-
-			return						0.f;
-		}
-
-		case LevelGraph::eLineIntersectionIntersect :
-		{
-			const Fvector2 PathOffset{intersection.x - a_first.x, intersection.y - a_first.z};
-			const Fvector2 PathDirection{a_second.x - a_first.x, a_second.z - a_first.z};
-			const Fvector2 DoorOffset{intersection.x - b_first.x, intersection.y - b_first.z};
-			const Fvector2 DoorDirection{b_second.x - b_first.x, b_second.z - b_first.z};
-			const float PathProgress = std::clamp(PathOffset.dot(PathDirection) / PathDirection.square_magnitude(), 0.f, 1.f);
-			const float DoorProgress = std::clamp(DoorOffset.dot(DoorDirection) / DoorDirection.square_magnitude(), 0.f, 1.f);
-			const float PathHeight = std::lerp(a_first.y, a_second.y, PathProgress);
-			const float DoorHeight = std::lerp(b_first.y, b_second.y, DoorProgress);
-			if (std::abs(PathHeight - DoorHeight) > 1.f)
-			{
-				return -1.f;
-			}
-			return PathOffset.magnitude();
-		}
-
-		default :						NODEFAULT;
-	}
-
-#ifdef DEBUG
-	return								-1.f;
-#endif // #ifdef DEBUG
+static Dvector2 HorizontalOffset(const Fvector& From, const Fvector& To)
+{
+	return {static_cast<double>(To.x) - From.x, static_cast<double>(To.z) - From.z};
 }
 
-float stalker_movement_manager_obstacles::is_going_through			( Fmatrix const& matrix, Fvector const& vector, float const max_distance ) const
+static double CrossXZ(const Dvector2& A, const Dvector2& B)
 {
-	if (!actual())
-		return							-1.f;
+	return A.x * B.y - A.y * B.x;
+}
 
-	if (path().empty())
-		return							-1.f;
-
-	if (detail().curr_travel_point_index() >= detail().path().size() - 1)
-		return							-1.f;
-
-	Fvector start_position				= matrix.c;
-	Fvector stop_position;
-	matrix.transform_tiny				( stop_position, vector );
-
-	float current_distance				= 0.f;
-	float min_distance					= flt_max;
-	typedef xr_vector<STravelPathPoint>	detail_path_type;
-	detail_path_type::const_iterator	i = detail().path().begin() + detail().curr_travel_point_index() + 1;
-	detail_path_type::const_iterator	e = detail().path().end();
-	for ( ; i != e; ++i) {
-		float const distance			= get_distance((*(i - 1)).position,(*i).position,start_position,stop_position, .35f);
-		min_distance					= distance > -1.f ? std::min( min_distance, distance ) : min_distance;
-
-		current_distance				+= (*(i - 1)).position.distance_to((*i).position);
-		if ( current_distance > max_distance )
-			return						min_distance == flt_max ? -1.f : min_distance;
+// Clip the path parameter to the part where the interpolated value lies in [Min, Max].
+static bool ClipInterval(double Start, double End, double Min, double Max, double& Enter, double& Leave)
+{
+	if (Start == End)
+	{
+		return Start >= Min && Start <= Max;
 	}
 
-	return								min_distance == flt_max ? -1.f : min_distance;
+	const double AtMin = (Min - Start) / (End - Start);
+	const double AtMax = (Max - Start) / (End - Start);
+	Enter = std::max(Enter, std::min(AtMin, AtMax));
+	Leave = std::min(Leave, std::max(AtMin, AtMax));
+	return Enter <= Leave;
+}
+
+// The caller has already established that the path meets the infinite line through the door.
+static float CrossingDistance(const Fvector& PathStart, const Fvector& PathEnd, const Fvector& DoorStart,
+	const Dvector2& DoorDirection, double DoorRise, double StartSide, double EndSide)
+{
+	constexpr double HeightTolerance = 1.0;
+	const Dvector2 ToDoor = HorizontalOffset(PathStart, DoorStart);
+	double PathProgress = 0.0;
+
+	if (StartSide != EndSide)
+	{
+		const double Determinant = StartSide - EndSide;
+		const double AlongDoor = CrossXZ(ToDoor, HorizontalOffset(PathStart, PathEnd));
+		if (AlongDoor < std::min(0.0, Determinant) || AlongDoor > std::max(0.0, Determinant))
+		{
+			return -1.f;
+		}
+
+		PathProgress = StartSide / Determinant;
+		const double DoorProgress = AlongDoor / Determinant;
+		const double PathRise = static_cast<double>(PathEnd.y) - PathStart.y;
+		const double HeightGap = (static_cast<double>(PathStart.y) - DoorStart.y) + PathProgress * PathRise - DoorProgress * DoorRise;
+		if (std::abs(HeightGap) > HeightTolerance)
+		{
+			return -1.f;
+		}
+	}
+	else
+	{
+		// Collinear: find the first point shared by both segments at a reachable height.
+		const double DoorLengthSquared = DoorDirection.square_magnitude();
+		const double StartOnDoor = -ToDoor.dot(DoorDirection) / DoorLengthSquared;
+		const double EndOnDoor = HorizontalOffset(DoorStart, PathEnd).dot(DoorDirection) / DoorLengthSquared;
+		double Leave = 1.0;
+		if (!ClipInterval(StartOnDoor, EndOnDoor, 0.0, 1.0, PathProgress, Leave))
+		{
+			return -1.f;
+		}
+
+		const double StartHeight = static_cast<double>(PathStart.y) - DoorStart.y - StartOnDoor * DoorRise;
+		const double EndHeight = static_cast<double>(PathEnd.y) - DoorStart.y - EndOnDoor * DoorRise;
+		if (!ClipInterval(StartHeight, EndHeight, -HeightTolerance, HeightTolerance, PathProgress, Leave))
+		{
+			return -1.f;
+		}
+	}
+
+	return static_cast<float>(PathProgress) * PathStart.distance_to_xz(PathEnd);
+}
+}
+
+float stalker_movement_manager_obstacles::is_going_through(const Fmatrix& Matrix, const Fvector& Vector, const float MaxDistance) const
+{
+	if (!actual())
+	{
+		return -1.f;
+	}
+
+	const auto& TravelPath = detail().path();
+	if (TravelPath.size() < 2)
+	{
+		return -1.f;
+	}
+	const size_t First = detail().curr_travel_point_index();
+	if (First >= TravelPath.size() - 1)
+	{
+		return -1.f;
+	}
+
+	const Fvector& DoorStart = Matrix.c;
+	Fvector DoorEnd;
+	Matrix.transform_tiny(DoorEnd, Vector);
+	const Dvector2 DoorDirection = DoorPath::HorizontalOffset(DoorStart, DoorEnd);
+	if (DoorDirection.x == 0.0 && DoorDirection.y == 0.0)
+	{
+		return -1.f;
+	}
+	const double DoorRise = static_cast<double>(DoorEnd.y) - DoorStart.y;
+	const auto DoorSide = [&](const Fvector& Point)
+	{
+		return DoorPath::CrossXZ(DoorDirection, DoorPath::HorizontalOffset(DoorStart, Point));
+	};
+
+	float CurrentDistance = 0.f;
+	float MinDistance = flt_max;
+	// Adjacent segments share a vertex, so classify each path point only once.
+	double StartSide = DoorSide(TravelPath[First].position);
+	for (size_t Index = First + 1; Index < TravelPath.size(); ++Index)
+	{
+		const Fvector& PathStart = TravelPath[Index - 1].position;
+		const Fvector& PathEnd = TravelPath[Index].position;
+		const double EndSide = DoorSide(PathEnd);
+		if (StartSide * EndSide <= 0.0)
+		{
+			const float Distance = DoorPath::CrossingDistance(PathStart, PathEnd, DoorStart, DoorDirection, DoorRise, StartSide, EndSide);
+			if (Distance >= 0.f)
+			{
+				MinDistance = std::min(MinDistance, Distance);
+			}
+		}
+		StartSide = EndSide;
+
+		CurrentDistance += PathStart.distance_to(PathEnd);
+		if (CurrentDistance > MaxDistance)
+		{
+			break;
+		}
+	}
+
+	return MinDistance == flt_max ? -1.f : MinDistance;
 }
 
 void stalker_movement_manager_obstacles::on_death	( )
