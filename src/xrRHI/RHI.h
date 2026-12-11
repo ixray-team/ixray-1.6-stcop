@@ -67,6 +67,10 @@ extern RHI_API u32 psCurrentVidMode[2];
 extern RHI_API Flags32 psDeviceFlags;
 extern RHI_API Ivector2 HalfTarget;
 
+#ifdef IXR_WINDOWS
+RHI_API void SetD3D11FrameLatency(u32 Limit);
+#endif
+
 class RHI_API CRHI final
 {
 public:

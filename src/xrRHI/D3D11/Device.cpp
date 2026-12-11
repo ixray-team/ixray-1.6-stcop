@@ -3,6 +3,8 @@
 
 #ifdef IXR_WINDOWS
 #	include "../Drivers/AMDGPUTransferee.h"
+#	include <atomic>
+#	include <wrl/client.h>
 #endif
 
 #ifndef _countof
@@ -10,6 +12,49 @@
 #endif
 
 #define DX11Device ((ID3D11Device*)RawDevice)
+
+#ifdef IXR_WINDOWS
+namespace
+{
+	std::atomic<u32> g_RequestedFrameLatency{0};
+}
+
+void SetD3D11FrameLatency(u32 Limit)
+{
+	g_RequestedFrameLatency.store(Limit, std::memory_order_relaxed);
+}
+
+void InternalDevice11::UpdateFrameLatency()
+{
+	const u32 Limit = g_RequestedFrameLatency.load(std::memory_order_relaxed);
+	if (Limit == LastFrameLatencyRequest)
+	{
+		return;
+	}
+	LastFrameLatencyRequest = Limit;
+
+	Microsoft::WRL::ComPtr<IDXGIDevice1> DxgiDevice;
+	HRESULT Result = HWSwapchain->GetDevice(IID_PPV_ARGS(DxgiDevice.GetAddressOf()));
+	if (SUCCEEDED(Result) && !DefaultFrameLatency)
+	{
+		UINT InitialLimit = 0;
+		Result = DxgiDevice->GetMaximumFrameLatency(&InitialLimit);
+		if (SUCCEEDED(Result))
+		{
+			DefaultFrameLatency = InitialLimit;
+		}
+	}
+	if (SUCCEEDED(Result))
+	{
+		// Restore the device's initial limit explicitly when the override is disabled.
+		Result = DxgiDevice->SetMaximumFrameLatency(Limit == 0 ? *DefaultFrameLatency : Limit);
+	}
+	if (FAILED(Result))
+	{
+		Msg("! Could not set DXGI frame latency to %u (0x%08X)", Limit, u32(Result));
+	}
+}
+#endif
 
 namespace SwapChainSetup
 {
@@ -484,6 +529,10 @@ bool InternalDevice11::CreateD3D11()
 		return false;
 	}
 
+#ifdef IXR_WINDOWS
+	UpdateFrameLatency();
+#endif
+
 	// Initialize texture factory
 	if (!TextureFactory)
 	{
@@ -655,6 +704,10 @@ void InternalDevice11::DestroyD3D11()
 
 void InternalDevice11::Present()
 {
+#ifdef IXR_WINDOWS
+	UpdateFrameLatency();
+#endif
+
 	const bool VSync = psDeviceFlags.test(rsVSync);
 
 	UINT PresentFlags = 0;
