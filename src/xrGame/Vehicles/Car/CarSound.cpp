@@ -16,6 +16,46 @@
 
 constexpr float CarDeferredStopFade = 0.1f;
 constexpr float MaxEngineStartDelayMs = 10000.f;
+// After a suspension sound starts, no wheel may start another one for this
+// long, so left and right hitting the limit together still sound like one knock.
+constexpr float SuspensionSoundTimeout = 0.3f;
+constexpr float SuspensionBaseGain = 0.5f;
+
+// Loads a [car_sound] key holding either one path or a comma-separated list
+// of variants. Later entries may omit the folder, e.g. "car\gear1, gear2":
+// they inherit the folder of the first entry.
+static void LoadCarSoundList(CInifile* ini, const char* Key, xr_vector<ref_sound>& Sounds, bool IgnoreBusShaders)
+{
+	if (!ini->line_exist("car_sound", Key) || !Sounds.empty())
+		return;
+
+	const xr_vector<xr_string> Names = xr_string(ini->r_string("car_sound", Key)).Split(',');
+	Sounds.reserve(Names.size());
+
+	xr_string Folder;
+	for (const xr_string& RawName : Names)
+	{
+		xr_string Name = RawName.Trim();
+		if (Name.empty())
+			continue;
+
+		const size_t Separator = Name.find_last_of("\\/");
+		if (Folder.empty())
+		{
+			if (Separator != xr_string::npos)
+				Folder = Name.substr(0, Separator + 1);
+		}
+		else if (Separator == xr_string::npos)
+		{
+			Name.insert(0, Folder.c_str());
+		}
+
+		ref_sound& Sound = Sounds.emplace_back();
+		Sound.create(Name.c_str(), st_Effect, sg_SourceType);
+		if (IgnoreBusShaders)
+			Sound.set_ignore_bus_shaders(true);
+	}
+}
 
 CCar::SCarSound::SCarSound(CCar* car)
 {
@@ -97,37 +137,13 @@ void CCar::SCarSound::Init()
 		//else
 		//	relative_engine_exhaust_pos.set(ini->r_fvector3("car_sound", "relative_pos"));
 
-		if (snd_transmission.empty() && ini->line_exist("car_sound", "transmission_switch"))
-		{
-			// Accept either one path or a comma-separated list of variants.
-			// Later entries may omit the folder, e.g. "car\gear1, gear2":
-			// they inherit the folder of the first entry.
-			const xr_vector<xr_string> Names = xr_string(ini->r_string("car_sound", "transmission_switch")).Split(',');
-			snd_transmission.reserve(Names.size());
-			xr_string Folder;
-			for (const xr_string& RawName : Names)
-			{
-				xr_string Name = RawName.Trim();
-				if (Name.empty())
-					continue;
-
-				const size_t Separator = Name.find_last_of("\\/");
-				if (Folder.empty())
-				{
-					if (Separator != xr_string::npos)
-						Folder = Name.substr(0, Separator + 1);
-				}
-				else if (Separator == xr_string::npos)
-				{
-					Name.insert(0, Folder.c_str());
-				}
-
-				ref_sound& Sound = snd_transmission.emplace_back();
-				Sound.create(Name.c_str(), st_Effect, sg_SourceType);
-				// Not muffled in the cabin
-				Sound.set_ignore_bus_shaders(true);
-			}
-		}
+		// Gearbox clicks and the light switch lever are not muffled in the cabin;
+		// the suspension knock is heard through the body and follows the usual
+		// car sound bus.
+		LoadCarSoundList(ini, "transmission_switch", snd_transmission, true);
+		LoadCarSoundList(ini, "suspension_sound", snd_suspension, false);
+		SuspensionImpacts.resize(snd_suspension.size());
+		LoadCarSoundList(ini, "lights_sound", snd_lights, true);
 
 		if (!snd_gas._p && ini->line_exist("car_sound", "gas_sound"))
 		{
@@ -264,6 +280,85 @@ void CCar::SCarSound::SetEngineSoundPosition(ref_sound& snd)
 		Fvector pos;
 		pcar->XFORM().transform_tiny(pos, relative_engine_pos);
 		snd.set_position(pos);
+	}
+}
+
+void CCar::SCarSound::RecordSuspensionTravel(SWheel& Wheel, float Distance, const Fvector& LocalPos)
+{
+	if (snd_suspension.empty())
+	{
+		return;
+	}
+
+	const float Limit = Wheel.suspension_distance;
+	const float Excess = Limit > EPS_L ? clampr((Distance - Limit) / Limit, 0.f, 1.f) : 0.f;
+	const float Gain = SuspensionBaseGain + (1.f - SuspensionBaseGain) * Excess;
+	const bool Entered = Wheel.SuspensionImpactId == 0;
+	if (Entered)
+	{
+		Wheel.SuspensionImpactId = PendingSuspensionImpact.Id;
+		if (Device.fTimeGlobal < LastSuspensionSoundTime + SuspensionSoundTimeout)
+		{
+			// Wheels loading together can deepen the same knock. Once they all rebound,
+			// an unrelated hit during the cooldown must not raise its tail.
+			const u64 ActiveId = SuspensionImpacts[LastSuspensionVariant].Id;
+			const auto& Wheels = pcar->m_wheels_map;
+			if (ActiveId != 0 && std::any_of(Wheels.begin(), Wheels.end(),
+				[ActiveId](const auto& Entry) { return Entry.second.SuspensionImpactId == ActiveId; }))
+			{
+				Wheel.SuspensionImpactId = ActiveId;
+			}
+		}
+	}
+
+	// Keep peaks across physics substeps, even if a wheel rebounds before the sound update.
+	if (Wheel.SuspensionImpactId == PendingSuspensionImpact.Id)
+	{
+		if (Gain > PendingSuspensionImpact.Peak)
+		{
+			PendingSuspensionImpact.Peak = Gain;
+			PendingSuspensionImpact.LocalPos.set(0.f, LocalPos.y, LocalPos.z);
+		}
+		if (Entered)
+		{
+			pcar->PlaySoundEvent(SoundEventSuspension);
+		}
+		return;
+	}
+	for (auto& Impact : SuspensionImpacts)
+	{
+		if (Impact.Id == Wheel.SuspensionImpactId)
+		{
+			Impact.Peak = std::max(Impact.Peak, Gain);
+			break;
+		}
+	}
+}
+
+void CCar::SCarSound::UpdateSuspensionSounds()
+{
+	for (size_t Index = 0; Index < SuspensionImpacts.size(); ++Index)
+	{
+		auto& Impact = SuspensionImpacts[Index];
+		if (Impact.Id == 0)
+		{
+			continue;
+		}
+		ref_sound& Sound = snd_suspension[Index];
+		if (!Sound.is_playing())
+		{
+			Impact.Id = 0;
+			continue;
+		}
+		Fvector Pos;
+		pcar->XFORM().transform_tiny(Pos, Impact.LocalPos);
+		Sound.set_position(Pos);
+		const float Volume = volume * Impact.Peak;
+		if (Volume != Impact.AppliedVolume)
+		{
+			Sound.set_volume(Volume);
+			Impact.AppliedVolume = Volume;
+		}
 	}
 }
 
@@ -753,6 +848,13 @@ void CCar::SCarSound::Update()
 
 	SetSoundPosition(snd_fire);
 
+	UpdateSuspensionSounds();
+
+	// The light switch click is a short one-shot, but keep it attached to the
+	// car for the frames it is still playing.
+	for (ref_sound& Sound : snd_lights)
+		SetSoundPosition(Sound);
+
 	// A running engine must not stay in a stop/stall sound state. This can
 	// happen after loading when the restored engine state arrives after an
 	// older Stop()/Stall(), leaving the stop sound fading over the idle loop.
@@ -797,6 +899,16 @@ void CCar::SCarSound::Destroy()
 	for (ref_sound& Sound : snd_transmission)
 		Sound.destroy();
 	snd_transmission.clear();
+	for (ref_sound& Sound : snd_suspension)
+		Sound.destroy();
+	snd_suspension.clear();
+	SuspensionImpacts.clear();
+	++PendingSuspensionImpact.Id;
+	PendingSuspensionImpact.Peak = 0.f;
+	LastSuspensionSoundTime = -1000.f;
+	for (ref_sound& Sound : snd_lights)
+		Sound.destroy();
+	snd_lights.clear();
 	snd_engine_stop.destroy();
 	snd_engine_start.destroy();
 	snd_gas.destroy();
@@ -940,6 +1052,67 @@ void CCar::SCarSound::TransmissionSwitch()
 		Sound.set_frequency(Random.randF(0.93f, 1.07f));
 		pcar->m_transmission_sound_last_time = Device.fTimeGlobal;
 	}
+	SetSoundPosition(Sound);
+}
+
+void CCar::SCarSound::Suspension()
+{
+	VERIFY(!physics_world()->Processing());
+	if (snd_suspension.empty() || PendingSuspensionImpact.Peak == 0.f)
+	{
+		return;
+	}
+	const SSuspensionImpact Hit = PendingSuspensionImpact;
+	++PendingSuspensionImpact.Id;
+	PendingSuspensionImpact.Peak = 0.f;
+
+	if (Device.fTimeGlobal < LastSuspensionSoundTime + SuspensionSoundTimeout)
+	{
+		return;
+	}
+
+	const size_t First = size_t(Random.randI(snd_suspension.size()));
+	for (size_t Offset = 0; Offset < snd_suspension.size(); ++Offset)
+	{
+		const size_t Index = (First + Offset) % snd_suspension.size();
+		ref_sound& Sound = snd_suspension[Index];
+		if (!Sound._p || Sound.is_playing())
+		{
+			continue;
+		}
+
+		Fvector Pos;
+		pcar->XFORM().transform_tiny(Pos, Hit.LocalPos);
+		auto& Impact = SuspensionImpacts[Index];
+		Impact = Hit;
+		Impact.AppliedVolume = volume * SuspensionBaseGain;
+		Sound.play_at_pos(pcar, Pos, sm_NoOCC);
+		Sound.set_volume(Impact.AppliedVolume);
+		Sound.set_frequency(Random.randF(0.93f, 1.07f));
+		LastSuspensionVariant = Index;
+		LastSuspensionSoundTime = Device.fTimeGlobal;
+		break;
+	}
+}
+
+void CCar::SCarSound::LightsSwitch()
+{
+	VERIFY(!physics_world()->Processing());
+	if (snd_lights.empty())
+		return;
+
+	// Every toggle produces its own click, so replay the chosen variant even
+	// when the previous click is still fading. A quick on/off/on sequence stays
+	// responsive instead of swallowing the later presses.
+	ref_sound& Sound = snd_lights[size_t(Random.randI(snd_lights.size()))];
+	if (!Sound._p)
+		return;
+
+	// The switch lever is inside the cabin: it must not be damped by the
+	// interior volume or the cabin low-pass meant for the outside world.
+	Sound.play(pcar, sm_NoCarFactor | sm_NoOCC);
+	Sound.set_volume(volume);
+	Sound.set_frequency(Random.randF(0.95f, 1.05f));
 	SetSoundPosition(Sound);
 }
 

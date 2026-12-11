@@ -234,6 +234,18 @@ void CCarLights::TurnOffLights()
 	for(;i!=e;++i) (*i)->TurnOff();
 }
 
+void CCar::ToggleLights()
+{
+	const bool HasLights = m_lights.IsAvailable();
+
+	m_lights.SwitchLights();
+
+	// A car without a light group still runs SwitchLights for the hideaway
+	// animation, but there is no actual switch to click.
+	if (HasLights && m_car_sound != nullptr)
+		m_car_sound->LightsSwitch();
+}
+
 // UNUSED: IsLight
 // bool CCarLights::IsLight(u16 bone_id)
 // {

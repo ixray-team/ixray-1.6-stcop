@@ -332,7 +332,7 @@ void CCar::SyncRead(NET_Packet& P)
 		bool l = !!light;
 
 		if (l != m_lights.IsOn())
-			m_lights.SwitchHeadLights();
+			ToggleLights();
 
 		if (std::abs(GetfHealth() - RemoteHealth) > 0.001f)
 			SetfHealth(RemoteHealth);

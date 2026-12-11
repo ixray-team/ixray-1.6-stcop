@@ -159,6 +159,20 @@ void CCar::DrawCarInfo()
 			xr_sprintf(Name, "snd_transmission[%u]", Index);
 			DumpPlayingSound(Name, m_car_sound->snd_transmission[Index]);
 		}
+
+		for (u32 Index = 0; Index < (u32)m_car_sound->snd_suspension.size(); ++Index)
+		{
+			string64 Name;
+			xr_sprintf(Name, "snd_suspension[%u]", Index);
+			DumpPlayingSound(Name, m_car_sound->snd_suspension[Index]);
+		}
+
+		for (u32 Index = 0; Index < (u32)m_car_sound->snd_lights.size(); ++Index)
+		{
+			string64 Name;
+			xr_sprintf(Name, "snd_lights[%u]", Index);
+			DumpPlayingSound(Name, m_car_sound->snd_lights[Index]);
+		}
 	}
 
 	for (auto& DoorPair : m_doors)
