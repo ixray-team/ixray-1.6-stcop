@@ -10,7 +10,14 @@ class light_Package;
 class SpotShadowRecording
 {
 public:
-	using PagePlayback = xr_hash_map<const light*, R_dsgraph::RecordedDrawGroups>;
+	struct TilePlayback
+	{
+		R_dsgraph::RecordedDrawGroups Groups;
+		u32 DeferredMatrixTile = u32(-1);
+
+		bool HasDeferredMatrix() const { return DeferredMatrixTile != u32(-1); }
+	};
+	using PagePlayback = xr_hash_map<const light*, TilePlayback>;
 
 	SpotShadowRecording();
 	~SpotShadowRecording();
@@ -20,6 +27,7 @@ public:
 	void Prepare(CRender& Renderer, const light_Package& Lights, int Mode);
 	bool TryApplyLayout(xr_vector<light*>& Lights);
 	const PagePlayback* TryExecute(u32 PageIndex);
+	bool TryExecuteMatrix(const TilePlayback& Playback);
 
 private:
 	class Frame;

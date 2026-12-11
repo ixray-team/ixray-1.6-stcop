@@ -639,12 +639,14 @@ xr_shared_ptr<const SubspaceCapture::VisualSnapshot> SubspaceCapture::SnapshotVi
 				const IRender_Mesh* Mesh = MeshVisual.m_fast ? MeshVisual.m_fast : static_cast<const IRender_Mesh*>(&MeshVisual);
 				Snapshot.ShadowMesh = {Mesh->rm_geom, Mesh->vBase, Mesh->vCount, Mesh->iBase, Mesh->dwPrimitives};
 			}
-			else if (Visual.Type == MT_SKELETON_GEOMDEF_ST)
+			else if (Visual.Type == MT_SKELETON_GEOMDEF_ST || Visual.Type == MT_SKELETON_GEOMDEF_PM)
 			{
 				const auto& Mesh = static_cast<const CSkeletonX&>(Visual);
-				if (const auto BoneCount = Mesh.GetHardwareShadowBoneCount())
+				const auto& Windows = Mesh.GetShadowLodWindows();
+				const auto BoneCount = Mesh.GetHardwareShadowBoneCount();
+				if (BoneCount && (Visual.Type == MT_SKELETON_GEOMDEF_ST || Windows))
 				{
-					Snapshot.ShadowMesh = {Mesh.rm_geom, 0, Mesh.vCount, 0, Mesh.dwPrimitives, BoneCount};
+					Snapshot.ShadowMesh = {Mesh.rm_geom, 0, Mesh.vCount, 0, Mesh.dwPrimitives, BoneCount, Windows};
 				}
 			}
 		}

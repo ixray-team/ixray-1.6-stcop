@@ -2,6 +2,7 @@
 
 #include "../xrRender/r__dsgraph_structure.h"
 #include "../../xrCore/_thread_types.h"
+#include "../../xrEngine/Fmesh.h"
 #include <thread>
 
 class CRender;
@@ -28,6 +29,7 @@ public:
 		u32 FirstIndex = 0;
 		u32 PrimitiveCount = 0;
 		u16 BoneCount = 0;
+		xr_shared_ptr<const xr_vector<FSlideWindow>> LodWindows;
 	};
 
 	struct ShadowGroupMaterial
