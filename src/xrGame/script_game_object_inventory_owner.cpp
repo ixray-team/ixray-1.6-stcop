@@ -2445,6 +2445,18 @@ void CScriptGameObject::SetWeight(float w)
 	}
 }
 
+void CScriptGameObject::SetCost(u32 Value)
+{
+	if (CInventoryItem* InventoryItem = object().cast_inventory_item())
+	{
+		InventoryItem->setCost(Value);
+	}
+	else
+	{
+		ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError, "CSciptEntity : cannot access class member SetCost!");
+	}
+}
+
 float CScriptGameObject::GetActorJumpSpeed() const
 {
 	if (CActor* pActor = object().cast_actor())
