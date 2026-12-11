@@ -279,9 +279,9 @@ void CArmorBase::load(IReader& packet)
 	IAntigas::UpdateState();
 }
 
-EEngineExternalBalance CArmorBase::GetArmorBalance() const
+EEngineExternalBalance CArmorBase::GetArmorBalance(ALife::EHitType HitType) const
 {
-	const EEngineExternalBalance Balance = EngineExternal().GetBalanceMode();
+	const EEngineExternalBalance Balance = EngineBalance::ResolveHybrid(EngineExternal().GetBalanceMode(), HitType == ALife::eHitTypeFireWound);
 	if (Balance != EEngineExternalBalance::Auto)
 	{
 		return Balance;
@@ -302,7 +302,7 @@ float CArmorBase::HitThroughArmor(float hit_power, u16 element, float ap, bool& 
 {
 	float NewHitPower = hit_power;
 
-	switch (GetArmorBalance())
+	switch (GetArmorBalance(hit_type))
 	{
 	default:
 	case EEngineExternalBalance::CallOfPripyat:
@@ -364,16 +364,22 @@ float CArmorBase::HitThroughArmor(float hit_power, u16 element, float ap, bool& 
 	{
 		if (hit_type == ALife::eHitTypeFireWound)
 		{
-			const float BoneArmor = m_boneProtection->getBoneArmor(element) * GetCondition();
+			const float ba = m_boneProtection->getBoneArmor(element);
+			// Negative armor means this item does not cover the hit bone.
+			if (ba < 0.0f)
+				return NewHitPower;
+
+			const float BoneArmor = ba * GetCondition();
 
 			if (ap > EPS && ap > BoneArmor)
 			{
 				//пуля пробила бронь
-				const float d_ap = ap - BoneArmor;
-				NewHitPower *= (d_ap / ap);
+				float hit_fraction = (ap - BoneArmor) / ap;
+				// Like COP, hit_fraction_actor is a fraction of the incoming hit power.
+				if (hit_fraction < m_boneProtection->m_fHitFrac)
+					hit_fraction = m_boneProtection->m_fHitFrac;
 
-				if (NewHitPower < m_boneProtection->m_fHitFrac)
-					NewHitPower = m_boneProtection->m_fHitFrac;
+				NewHitPower *= hit_fraction;
 
 				if (!IsGameTypeSingle())
 				{
@@ -449,7 +455,7 @@ float CArmorBase::GetHitTypeProtection(ALife::EHitType hit_type, u16 element)
 	float base = m_HitTypeProtection[hit_type] * GetCondition();
 	float bone = element == u16(-1) ? 1.0f : m_boneProtection->getBoneProtection(element);
 
-	if (GetArmorBalance() == EEngineExternalBalance::ShadowOfChernobyl)
+	if (GetArmorBalance(hit_type) == EEngineExternalBalance::ShadowOfChernobyl)
 		return 1.0f - base * bone; // SOC
 
 	return base * bone; // CS/COP

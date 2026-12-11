@@ -278,7 +278,7 @@ void CAI_Stalker::Hit(SHit* pHDS)
     if (m_boneHitProtection && HDS.hit_type == ALife::eHitTypeFireWound)
     {
         const float BoneArmor = m_boneHitProtection->getBoneArmor(HDS.bone());
-		const EEngineExternalBalance Balance = EngineExternal().GetBalanceMode();
+		const EEngineExternalBalance Balance = EngineBalance::ResolveHybrid(EngineExternal().GetBalanceMode(), true);
 
         if (wounded()) // уже лежит => добивание
         {

@@ -58,7 +58,7 @@ BalanceMode = auto
 
 | Key | Fallback | Effect |
 | --- | --- | --- |
-| `BalanceMode` | `auto` | Selects balance formulas. Values are `auto`, `soc`, `cs`, and `cop`. |
+| `BalanceMode` | `auto` | Selects balance formulas. Values are `auto`, `soc`, `cs`, `cop`, and `hybrid`. |
 | `EnableThirst` |  | Enables thirst. |
 | `EnableSleepiness` |  | Enables sleepiness. |
 | `EnableMedIntoxication` |  | Enables medication intoxication. |
@@ -165,7 +165,7 @@ Platform = cs
 BalanceMode = cop
 ```
 
-`auto` uses the platform formulas and retains the existing compatibility rules for actor and NPC protection. Explicit `soc`, `cs`, or `cop` also selects that game's actor and NPC armor formulas. Item, ammunition, immunity, and armor data retain their configured values. An unknown value is logged and falls back to `auto`.
+`auto` uses the platform formulas and retains the existing compatibility rules for actor and NPC protection. Explicit `soc`, `cs`, or `cop` also selects that game's actor and NPC armor formulas. `hybrid` uses the CS armor formula for bullet hits on actors and NPCs and the CoP balance for other damage, condition, and artifact effects. Item, ammunition, immunity, and armor data retain their configured values. An unknown value is logged and falls back to `auto`.
 
 ## Reading the file from Lua
 
