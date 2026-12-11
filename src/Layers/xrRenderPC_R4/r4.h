@@ -148,6 +148,7 @@ private:
 	u32 WorldBoneFrame = u32(-1);
 	Fmatrix WorldBoneView;
 	xr_vector<ISpatialShared> WorldRenderables;
+	xr_vector<ISpatial*> WorldLights;
 	xr_vector<ISpatialShared> WorldBoneInputs;
 	void QueueWorldBones();
 	void CalculateWorldBones();
@@ -167,6 +168,10 @@ private:
 	bool PrepareSunShadows();
 	SubspaceCapture::Graph* PrepareRainShadow();
 	void QueueLightShadows(const light_Package& Package);
+	enum class SpotDetailPreparation { NotQueued, DrawNormally, Unavailable, Prepared };
+	SpotDetailPreparation PrepareSpotShadowRecording();
+	void CollectMainLight(ISpatial& Spatial, float FullDetailDistance);
+	bool render_main(bool Deferred, bool ZFill = false, bool DrawStaticBeforeBones = false, SpotDetailPreparation* EarlySpotDetails = nullptr);
 	void FinishStaticSceneFrame() override;
 
 	xr_array<SubspaceCapture::Graph*, 3> SunShadowGraphs{};
@@ -193,7 +198,6 @@ private:
 	void							Load3DFluid					();
 
 public:
-	bool render_main(bool deffered, bool zfill = false, bool DrawStaticBeforeBones = false);
 	const SubspaceCapture::Graph* GetSpotShadowGraph(const light& Light);
 	void							render_forward				();
 	void							render_lights				(light_Package& LP	);
