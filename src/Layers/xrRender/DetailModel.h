@@ -20,6 +20,28 @@ public:
 	IRHIBuffer* hw_IB;
 	std::pair<IRHIBuffer*, IRHIShaderResourceView*> DetailGPUBoundBuffers[2][3];
 #if RENDER == R_R4 && !defined(_EDITOR)
+	CDetail() = default;
+	CDetail(const CDetail&) = delete;
+	CDetail& operator=(const CDetail&) = delete;
+
+	static constexpr u32 InstanceBatchSize = 512;
+
+	struct BatchBounds
+	{
+		Fbox Box;
+		float WindScale = 0.f;
+	};
+
+	struct ReleaseView
+	{
+		void operator()(IRHIShaderResourceView* View) const;
+	};
+
+	using InstanceBatchView = std::unique_ptr<IRHIShaderResourceView, ReleaseView>;
+	xr_vector<BatchBounds> InstanceBatches[2][3];
+	xr_vector<InstanceBatchView> InstanceBatchViews[2][3];
+	float ShadowRadius = 0.f;
+	float ShadowWindScale = 0.f;
 	u32 DetailBufferCapacity[2][3]{};
 #endif
 #endif
