@@ -1,5 +1,7 @@
 # Build
 
+[Обновление форка из `default` и сборка в Visual Studio](build-after-upstream-ru.md)
+
 CMake ≥ 3.26, C++23. Compiler settings: `cmake/msvc.cmake` for MSVC, `cmake/clang.cmake` for Clang or Apple, `cmake/gcc.cmake` otherwise. Generate into `build/`. Startup project: `xrEngine` (`xrCompress` if `IXRAY_COMPRESSOR_ONLY`). Output: `build/bin/<Config>/`. Edit `src/` and `cmake/`. `build/` is generated.
 
 Default Windows targets (`src/CMakeLists.txt`). Compressor-only builds retain `xrCore` and omit the other listed engine targets:
@@ -24,16 +26,18 @@ R1/R2 are controlled by `IXRAY_USE_R1` / `IXRAY_USE_R2`. R4, `xrGame`, and `xrPl
 
 ## Options
 
+Full reference with release recommendations: [CMake flags and release settings (Russian)](cmake-flags.md).
+
 Root `CMakeLists.txt`.
 
 | Option | Default | Effect |
 | --- | --- | --- |
 | `IXRAY_USE_R1` | ON | D3D9 static renderer |
 | `IXRAY_USE_R2` | ON | D3D9 dynamic renderer |
-| `IXRAY_UTILS` | OFF | `xrAI`, `xrLC`, `xrCompress`, other tools |
+| `IXRAY_UTILS` | OFF | `xrLevelBuilder` (combined xrAI/xrLC), `xrCompress`, other tools |
 | `IXRAY_UTILS_OPTIX` | OFF | Require CUDA/OptiX lighting in Windows x64 MSVC `xrLevelBuilder` |
 | `IXRAY_EDITORS` | OFF | `src/Editors` |
-| `IXRAY_PLUGINS` | OFF | Max / Maya |
+| `IXRAY_PLUGINS` | OFF | Maya 2024–2027 plugins on x64; Max is commented out |
 | `IXRAY_TESTS` | OFF | `src/test` |
 | `IXRAY_MP` | OFF | `xrRender_DS0`; `xrServer`, `xrServerCLI`, `xrGameSpy` also require `IXR_TEST_CI` |
 | `IXRAY_MP_SQL` | OFF | FreeMP SQL |
@@ -50,7 +54,7 @@ Defines: Debug = `DEBUG` + `DEBUG_DRAW`. RelWithDebInfo = `DEBUG_DRAW`. Release 
 
 Unity errors point at the batch, not the `.cpp`. Set `IXRAY_UNITYBUILD=OFF` to map them.
 
-Deps: `src/3rd-party`, `cmake/modules.cmake` (LuaJIT, luabind, ODE, Ogg/Vorbis, FreeType, ImGui, Theora, OpenAL). Windows packages via NuGet, except DLSS 310.9.1: CMake downloads the official NVIDIA release tag archive, verifies SHA-256, and extracts it into `build/dep/DLSS-310.9.1`. Offline builds require the extracted SDK or the cached `build/dep/DLSS-310.9.1.zip` archive. The release DLL and `DLSS-LICENSE.txt` are copied to the output directory. SDL: window and input. Audio playback uses OpenAL.
+Dependencies are configured in `src/3rd-party` and `cmake/modules.cmake`. Windows builds use NuGet, FetchContent and separately downloaded SDKs. For DLSS, CMake verifies the NVIDIA release archive against the pinned SHA-256 before extraction into `build/dep/DLSS-<version>`. Offline configuration of DLSS requires the extracted SDK or its cached archive. The release DLL and `DLSS-LICENSE.txt` are copied to the output directory. SDL handles windowing and input. OpenAL handles audio playback. [DLSS version and SHA-256](../../cmake/modules/NGX.cmake)
 
 ## xrLevelBuilder CUDA/OptiX
 
