@@ -407,6 +407,9 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(dxRender_Visual* pVisual, Fve
 #endif
 	}
 
+#if RENDER == R_R4
+	SubspaceCapture::InvalidateDrawnSpotMatrixList();
+#endif
 	InsertMatrixPasses(mapMatrixPasses, *sh, pmask, { SSA, Object, pVisual, *RI.val_pTransform });
 }
 

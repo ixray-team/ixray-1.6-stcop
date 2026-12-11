@@ -41,16 +41,16 @@ public:
 		bool AdditionalStages;
 	};
 
+	struct ShadowDraw
+	{
+		u32 Binding;
+		u32 BaseVertex;
+		u32 FirstIndex;
+		u32 PrimitiveCount;
+	};
+
 	struct StaticShadowDrawList
 	{
-		struct Draw
-		{
-			u32 Binding;
-			u32 BaseVertex;
-			u32 FirstIndex;
-			u32 PrimitiveCount;
-		};
-
 		struct Group
 		{
 			ShadowGroupMaterial Material;
@@ -61,12 +61,52 @@ public:
 			u32 BindingCount = 0;
 			u32 Vertices = 0;
 			u32 Primitives = 0;
+			u32 FirstTree = u32(-1);
 			bool HasProgressive = false;
 		};
 
 		xr_vector<Group> Groups;
-		xr_vector<Draw> Draws;
+		xr_vector<ShadowDraw> Draws;
 		xr_vector<const SGeometry*> Geometry;
+		xr_vector<Fmatrix> TreeTransforms;
+		bool HasProgressive = false;
+	};
+
+	struct MatrixShadowDrawList
+	{
+		struct Group
+		{
+			ShadowGroupMaterial Material;
+			const R_dsgraph::mapMatrixItems* Items;
+			u32 FirstDraw = 0;
+			u32 DrawCount = 0;
+			u32 FirstBinding = 0;
+			u32 BindingCount = 0;
+			u32 Vertices = 0;
+			u32 Primitives = 0;
+			u32 ProgressiveDraws = 0;
+			bool InvalidRange = false;
+		};
+
+		struct Pose
+		{
+			Fmatrix World;
+			xr_shared_ptr<const xr_vector<Fmatrix>> Bones;
+			u16 BoneCount;
+		};
+
+		struct Lifetime
+		{
+			xr_weak_ptr<u8> Visual;
+			xr_weak_ptr<u8> Root;
+		};
+
+		xr_vector<Group> Groups;
+		xr_vector<ShadowDraw> Draws;
+		xr_vector<Pose> Poses;
+		xr_vector<Lifetime> Visuals;
+		xr_vector<const SGeometry*> Geometry;
+		bool HasProgressive = false;
 	};
 
 	struct Graph : R_dsgraph::StaticGraphCapture
@@ -90,6 +130,7 @@ public:
 		xr_hash_map<const dxRender_Visual*, VisualLifetime> Visuals;
 		xr_vector<CasterSnapshot*> DynamicCasters;
 		xr_shared_ptr<StaticShadowDrawList> SpotStaticDraws;
+		xr_shared_ptr<MatrixShadowDrawList> SpotMatrixDraws;
 		float SpotLodStart = 0.0f;
 		float SpotLodEnd = 0.0f;
 		bool BuildSpotDraws = false;
@@ -148,6 +189,7 @@ public:
 	static float GetDrawRadius(const dxRender_Visual& Visual);
 	static bool IsDrawing();
 	static void InvalidateDrawnSpotList();
+	static void InvalidateDrawnSpotMatrixList();
 	static void RecordVisual(dxRender_Visual* Visual, const Fmatrix* Transform, bool Ignore);
 
 private:
@@ -206,6 +248,7 @@ private:
 	};
 
 	static void BuildSpotStaticDraws(Graph& Input);
+	static void BuildSpotMatrixDraws(Graph& Input);
 	static thread_local Submissions* Recording;
 	xr_shared_ptr<const VisualSnapshot> SnapshotVisual(Batch& Write, dxRender_Visual& Visual);
 	static void CollectVisual(Graph& Graph, const VisualSnapshot& Visual, const CasterSnapshot::Draw& Draw,

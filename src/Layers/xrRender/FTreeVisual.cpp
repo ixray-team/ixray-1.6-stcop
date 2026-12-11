@@ -135,14 +135,46 @@ struct	FTreeVisual_setup
 	}
 };
 
+static FTreeVisual_setup g_TreeWindCurrent, g_TreeWindPrevious;
+
+static FTreeVisual_setup& UpdateTreeWind()
+{
+	if (g_TreeWindCurrent.dwFrame != Device.dwFrame)
+	{
+		g_TreeWindPrevious = g_TreeWindCurrent;
+		g_TreeWindCurrent.calculate();
+	}
+	return g_TreeWindCurrent;
+}
+
+#if defined(USE_DX11) && RENDER == R_R4
+FTreeVisual::ShadowWind FTreeVisual::CaptureShadowWind()
+{
+	const auto& Setup = UpdateTreeWind();
+	return {{Setup.scale, Setup.scale, 0.f, 0.f}, Setup.wind, Setup.wave};
+}
+
+FTreeVisual::DrawRange FTreeVisual::GetShadowDrawRange(float) const
+{
+	return {iBase, dwPrimitives, vCount};
+}
+
+FTreeVisual::DrawRange FTreeVisual_PM::GetShadowDrawRange(float Lod) const
+{
+	if (!(Lod >= 0.f) || !pSWI || !pSWI->count)
+	{
+		return {};
+	}
+	const auto& Window = pSWI->sw[iFloor((1.f - Lod) * float(pSWI->count - 1) + 0.5f)];
+	return {iBase + Window.offset, Window.num_tris, Window.num_verts};
+}
+#endif
+
 void FTreeVisual::SetTreeConstants()
 {
 	//PROF_EVENT("FTreeVisual::Render");
-	static FTreeVisual_setup tvs, tvs_old;
-	if (tvs.dwFrame != Device.dwFrame) {
-		tvs_old = tvs;
-		tvs.calculate();
-	}
+	auto& tvs = UpdateTreeWind();
+	auto& tvs_old = g_TreeWindPrevious;
 
 	// setup constants
 #if RENDER!=R_R1

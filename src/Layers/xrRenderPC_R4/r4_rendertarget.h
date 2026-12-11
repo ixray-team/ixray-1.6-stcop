@@ -35,8 +35,17 @@ private:
 	static RHIViewport GetSpotShadowSamplingViewport(const light& Light);
 	static Fmatrix GetSpotShadowTexelAdjust(const light& Light);
 public:
-	std::optional<u32> PrepareSpotLightPage(CRender& Renderer, std::span<light* const> Page, u32 FirstMarker);
-	u32 TryExecuteSpotLightPage(CRender& Renderer, std::span<light* const> Lights);
+	bool BeginSpotLightPages(CRender& Renderer, bool AllowDetails = true);
+	u32 FirstNormalLightMarker(bool DrawSun) const;
+	std::optional<SpotLightRecording::PagePlan> AddSpotLightPage(CRender& Renderer, std::span<light* const> Page,
+		u32 FirstMarker, std::span<light* const> Leading);
+	void SubmitSpotLightPages();
+	std::optional<SpotLightRecording::PagePlan> PrepareSpotLightPage(CRender& Renderer, std::span<light* const> Page,
+		u32 FirstMarker, std::span<light* const> Leading);
+	u32 TryExecuteSpotLightPage(CRender& Renderer, const SpotLightRecording::PagePlan& Plan,
+		std::span<light* const> Lights, std::span<light* const> Leading = {});
+	std::span<const light* const> ReadySpotDetailLights(const SpotLightRecording::PagePlan& Plan) const;
+	void ExecuteSpotDetails(const SpotLightRecording::PagePlan& Plan);
 
 	enum	eStencilOptimizeMode
 	{

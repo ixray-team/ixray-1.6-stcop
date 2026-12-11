@@ -108,6 +108,7 @@ public:
 	light_Package												LP_normal;
 	light_Package												LP_pending;
 	SubspaceCapture Subspaces;
+	bool HasRecordedSpotOpaque(const light& Light) const;
 
 
 	shared_str													c_sbase			;
@@ -127,6 +128,10 @@ public:
 private:
 	xr_unique_ptr<StaticSceneCapture> StaticCapture;
 	xr_unique_ptr<SpotShadowRecording> SpotShadowRecorder;
+	u32 PreparedNormalShadowFrame = u32(-1);
+	xr_vector<std::optional<SpotLightRecording::PagePlan>> NormalSpotPlans;
+	std::optional<SpotLightRecording::PagePlan> NormalTailPlan;
+	void PrepareNormalLightPages(bool DrawSun);
 	xrCriticalSection GamePreparationLock;
 	u32 GamePreparationFrame = u32(-1);
 	bool AdoptStaticScene(bool Deferred, bool ZFill, bool SingleSector);

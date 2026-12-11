@@ -677,7 +677,6 @@ void CRender::Render()
 			LP_pending.sort							();
 		}
 	}
-
    //******* Main render :: PART-1 (second)
 	if (split_the_scene_to_minimize_wait)	
 	{
@@ -690,6 +689,7 @@ void CRender::Render()
 		if(Details)	Details->Render				();
 		Target->phase_scene_end					();
 	}
+	PrepareNormalLightPages(DrawSun);
 
 	Target->copy_position();
 
@@ -758,6 +758,7 @@ void CRender::Render()
 
 	rmNormal();
 
+	PrepareNormalLightPages(DrawSun);
 	if (DrawSun)
 	{
 		GPU_EVENT(DEFER_SUN);

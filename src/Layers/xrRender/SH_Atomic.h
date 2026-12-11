@@ -26,6 +26,32 @@ struct ECORE_API SInputSignature : public xr_resource_flagged
 typedef	resptr_core<SInputSignature,resptr_base<SInputSignature> >	ref_input_sign;
 #endif //USE_DX11
 
+#ifdef USE_DX11
+struct SpotShadowTreeBindings
+{
+	struct Constant
+	{
+		u16 Offset = 0;
+		u8 Buffer = u8(-1);
+	};
+
+	struct Buffer
+	{
+		u32 Size = 0;
+		u32 Slot = 0;
+	};
+
+	xr_array<Buffer, 2> Buffers{};
+	Constant ViewProjection;
+	Constant Transform;
+	Constant Quantization;
+	Constant Wind;
+	Constant Wave;
+
+	bool IsValid() const { return ViewProjection.Buffer != u8(-1); }
+};
+#endif
+
 struct ECORE_API SVS : public xr_resource_uniq
 {
 	ID3DVertexShader*					vs;
@@ -37,6 +63,7 @@ struct ECORE_API SVS : public xr_resource_uniq
 	u16 SpotShadowBoneOffset = 0;
 	u16 SpotShadowBoneCapacity = 0;
 	u32 SpotShadowBoneBufferSize = 0;
+	SpotShadowTreeBindings SpotShadowTree;
 #endif //USE_DX11
 	SVS				();
 	~SVS			();
