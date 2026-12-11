@@ -12,7 +12,7 @@
 #include "alife_space.h"
 #include "Hit.h"
 #include "PHDestroyable.h"
-#include "Vehicals/Car/Car.h"
+#include "Vehicles/Car/Car.h"
 #include "CustomDevice.h"
 #include "Torch.h"
 #include "../Include/xrRender/Kinematics.h"

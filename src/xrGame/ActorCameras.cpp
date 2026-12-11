@@ -11,7 +11,7 @@
 #include "CameraFirstEye.h"
 #include "Hit.h"
 #include "PHDestroyable.h"
-#include "Vehicals/Car/Car.h"
+#include "Vehicles/Car/Car.h"
 #include "Weapon.h"
 #include "Inventory.h"
 #include "player_hud.h"

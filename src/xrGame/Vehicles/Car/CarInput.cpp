@@ -8,7 +8,7 @@
 #include "alife_space.h"
 #include "Hit.h"
 #include "PHDestroyable.h"
-#include "Vehicals/Car/Car.h"
+#include "Vehicles/Car/Car.h"
 #include "Actor.h"
 #include "cameralook.h"
 #include "CameraFirstEye.h"
@@ -16,7 +16,7 @@
 #include "../xrEngine/xr_level_controller.h"
 #include "../../Include/xrRender/Kinematics.h"
 #include "Level.h"
-#include "Vehicals/Car/CarWeapon.h"
+#include "Vehicles/Car/CarWeapon.h"
 #include "../xrEngine/xr_input.h"
 
 // Transport actions form their own group and take precedence over pedestrian
@@ -692,7 +692,7 @@ float CCar::FireDirDiff()
 	return 0.0f;
 }
 #include "script_game_object.h"
-#include "Vehicals/Car/car_memory.h"
+#include "Vehicles/Car/car_memory.h"
 #include "visual_memory_manager.h"
 
 bool CCar::isObjectVisible			(CScriptGameObject* O_)

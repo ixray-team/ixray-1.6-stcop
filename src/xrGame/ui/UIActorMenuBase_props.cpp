@@ -20,7 +20,7 @@
 #include "../ai_object_location.h"
 #include "../game_sv_single.h"
 #include "../InventoryWeaponSlotLayout.h"
-#include "Vehicals/Car/Car.h"
+#include "Vehicles/Car/Car.h"
 #include "../Actor.h"
 #include "../WeaponCustomizeScript.h"
 

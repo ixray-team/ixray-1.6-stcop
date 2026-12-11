@@ -22,7 +22,7 @@
 #include "../../../ActorCondition.h"
 #include "../../../../xrEngine/xr_level_controller.h"
 #include "../../../Weapon.h"
-#include "Vehicals/Car/Car.h"
+#include "Vehicles/Car/Car.h"
 
 #include "../../../../xrCore/math/_vector3d_ext.h"
 #include "../control_direction_base.h"

@@ -83,8 +83,8 @@ file(GLOB_RECURSE XGM_SOURCE_INV_FILES
 	"inventory*.*"
 	"Inventory*.*"
 )
-file(GLOB_RECURSE XGM_SOURCE_CAR_FILES "Vehicals/Car/*.*")
-file(GLOB_RECURSE XGM_SOURCE_HELICOPTER_FILES "Vehicals/Helicopter/*.*")
+file(GLOB_RECURSE XGM_SOURCE_CAR_FILES "Vehicles/Car/*.*")
+file(GLOB_RECURSE XGM_SOURCE_HELICOPTER_FILES "Vehicles/Helicopter/*.*")
 file(GLOB XGM_SOURCE_ALIFE_FILES
 	"../xrServerEntities/alife_*.*"
 	"alife_*.*"
@@ -139,8 +139,8 @@ file(GLOB_RECURSE XGM_SOURCE_ANIM_NOTIFY_FILES "AnimNotify/*.*")
 source_group("core" FILES ${XGM_SOURCE_ALL_FILES})
 source_group("ui" FILES ${XGM_SOURCE_UI_FILES})
 #source_group("ai" FILES ${XGM_SOURCE_AI_FILES})
-source_group("Vehicals/Car" FILES ${XGM_SOURCE_CAR_FILES})
-source_group("Vehicals/Helicopter" FILES ${XGM_SOURCE_HELICOPTER_FILES})
+source_group("Vehicles/Car" FILES ${XGM_SOURCE_CAR_FILES})
+source_group("Vehicles/Helicopter" FILES ${XGM_SOURCE_HELICOPTER_FILES})
 source_group("ai/trader" FILES ${XGM_SOURCE_AI_TRADER_FILES})
 source_group("ai/stalker" FILES ${XGM_SOURCE_AI_STALKER_FILES})
 source_group("ai/smart_cover" FILES ${XGM_SOURCE_SC_FILES})

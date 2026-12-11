@@ -25,7 +25,7 @@
 #include "../xrEngine/GameMtlLib.h"
 #include "CharacterPhysicsSupport.h"
 #include "RadioactiveZone.h"
-#include "Vehicals/Car/Car.h"
+#include "Vehicles/Car/Car.h"
 
 #define MAX_SATIETY					1.0f
 #define START_SATIETY				0.5f

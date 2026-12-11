@@ -25,8 +25,8 @@
 #include "Artefact.h"
 #include "stalker_sound_data.h"
 #include "WeaponMagazinedWGrenade.h"
-#include "Vehicals/Helicopter/helicopter.h"
-#include "Vehicals/Car/Car.h"
+#include "Vehicles/Helicopter/helicopter.h"
+#include "Vehicles/Car/Car.h"
 #include "level_changer.h"
 #include "Weapon.h"
 

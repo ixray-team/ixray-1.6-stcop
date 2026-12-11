@@ -13,7 +13,7 @@
 #endif
 #include "Hit.h"
 #include "PHDestroyable.h"
-#include "Vehicals/Car/Car.h"
+#include "Vehicles/Car/Car.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "ai_object_location.h"
 #include "game_cl_base.h"

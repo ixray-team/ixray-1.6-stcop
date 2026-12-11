@@ -17,7 +17,7 @@
 #include "../InventoryBox.h"
 #include "../../xrEngine/string_table.h"
 #include "../ai/monsters/basemonster/base_monster.h"
-#include "Vehicals/Car/Car.h"
+#include "Vehicles/Car/Car.h"
 
 // -------------------------------------------------------------------------------------------------
 

@@ -1,5 +1,5 @@
 #include "StdAfx.h"
-#include "Vehicals/Car/CarLights.h"
+#include "Vehicles/Car/CarLights.h"
 #ifdef DEBUG
 #include "ode_include.h"
 #include "../xrEngine/StatGraph.h"
@@ -8,7 +8,7 @@
 #include "alife_space.h"
 #include "Hit.h"
 #include "PHDestroyable.h"
-#include "Vehicals/Car/Car.h"
+#include "Vehicles/Car/Car.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "PHWorld.h"
 #include "HUDManager.h"

@@ -1,5 +1,5 @@
 #include "StdAfx.h"
-#include "Vehicals/Car/CarDashboard.h"
+#include "Vehicles/Car/CarDashboard.h"
 #include "Level.h"
 #include "../Include/xrRender/Kinematics.h"
 

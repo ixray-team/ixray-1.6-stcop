@@ -3,7 +3,7 @@
 #include "pseudo_gigant_step_effector.h"
 #include "../../../Actor.h"
 #include "../../../ActorEffector.h"
-#include "Vehicals/Car/Car.h"
+#include "Vehicles/Car/Car.h"
 #include "../../../Level.h"
 #include "pseudogigant_state_manager.h"
 #include "../monster_velocity_space.h"

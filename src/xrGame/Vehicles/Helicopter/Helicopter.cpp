@@ -1,6 +1,6 @@
 #include "StdAfx.h"
 #include "pch_script.h"
-#include "Vehicals/Helicopter/helicopter.h"
+#include "Vehicles/Helicopter/helicopter.h"
 #include "xrServer_Objects_ALife.h"
 #include "../xrPhysics/PhysicsShell.h"
 #include "Level.h"

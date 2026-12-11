@@ -1,5 +1,5 @@
 #include "StdAfx.h"
-#include "Vehicals/Helicopter/helicopter.h"
+#include "Vehicles/Helicopter/helicopter.h"
 #include "ExplosiveRocket.h"
 #include "xrMessages.h"
 #include "../Include/xrRender/Kinematics.h"

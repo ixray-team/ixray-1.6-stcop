@@ -28,8 +28,8 @@
 #include "../WeaponKnife.h"
 #include "../WeaponBinoculars.h"
 #include "../Bolt.h"
-#include "Vehicals/Car/Car.h"
-#include "Vehicals/Car/CarWeapon.h"
+#include "Vehicles/Car/Car.h"
+#include "Vehicles/Car/CarWeapon.h"
 #include "../../xrEngine/string_table.h"
 #include "../../xrEngine/CustomHUD.h"
 

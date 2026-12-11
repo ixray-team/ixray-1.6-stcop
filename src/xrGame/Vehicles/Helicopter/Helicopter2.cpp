@@ -1,6 +1,6 @@
 #include "StdAfx.h"
 #include "pch_script.h"
-#include "Vehicals/Helicopter/helicopter.h"
+#include "Vehicles/Helicopter/helicopter.h"
 #include "script_game_object.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "../xrEngine/LightAnimLibrary.h"

@@ -21,7 +21,7 @@
 #include "Explosive.h"
 #include "Actor.h"
 #include "Actor_Flags.h"
-#include "Vehicals/Car/Car.h"
+#include "Vehicles/Car/Car.h"
 #include "game_sv_single.h"
 #include "ExplosiveRocket.h"
 #include "AnomalyZone.h"
