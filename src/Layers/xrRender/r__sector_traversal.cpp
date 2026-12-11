@@ -14,9 +14,8 @@ CPortalTraverser::CPortalTraverser	()
 xr_vector<IRender_Sector*>				dbg_sectors;
 #endif
 
-void CPortalTraverser::traverse			(IRender_Sector* start, CFrustum& F, Fvector& vBase, Fmatrix& mXFORM, u32 options)
+void CPortalTraverser::BeginTraversal(CSector* Sector, const Fmatrix& Transform, const Fvector& Origin, u32 Options)
 {
-	PROF_EVENT("CPortalTraverser::traverse")
 	Fmatrix			m_viewport_01	= {
 		1.f/2.f,			0.0f,				0.0f,		0.0f,
 		0.0f,				-1.f/2.f,			0.0f,		0.0f,
@@ -24,20 +23,39 @@ void CPortalTraverser::traverse			(IRender_Sector* start, CFrustum& F, Fvector& 
 		1.f/2.f + 0 + 0,	1.f/2.f + 0 + 0,	0.0f,		1.0f
 	};
 
-	if (options & VQ_FADE)			{
+	if (Options & VQ_FADE)			{
 		f_portals.clear		();
 		f_portals.reserve	(16);
 	}
 
-	VERIFY				(start);
+	VERIFY				(Sector);
 	i_marker			++;
-	i_options			= options;
-	i_vBase				= vBase;
-	i_mXFORM			= mXFORM;
-	i_mXFORM_01.mul		(m_viewport_01,mXFORM);
-	i_start				= (CSector*)start;
+	i_options			= Options;
+	i_vBase				= Origin;
+	i_mXFORM			= Transform;
+	i_mXFORM_01.mul		(m_viewport_01,Transform);
+	i_start				= Sector;
 	NearDistance		= Device.fViewportNear + EPS_L;
 	r_sectors.clear		();
+}
+
+void CPortalTraverser::AddSectorFrustum(CSector* Sector, const CFrustum& Frustum, const _scissor& Scissor)
+{
+	if (Sector->r_marker != i_marker)
+	{
+		Sector->r_marker = i_marker;
+		r_sectors.push_back(Sector);
+		Sector->r_frustums.clear();
+		Sector->r_scissors.clear();
+	}
+	Sector->r_frustums.push_back(Frustum);
+	Sector->r_scissors.push_back(Scissor);
+}
+
+void CPortalTraverser::traverse			(IRender_Sector* start, CFrustum& F, Fvector& vBase, Fmatrix& mXFORM, u32 options)
+{
+	PROF_EVENT("CPortalTraverser::traverse")
+	BeginTraversal(static_cast<CSector*>(start), mXFORM, vBase, options);
 	_scissor			scissor;
 	scissor.set			(0,0,1,1);
 	scissor.depth		= 0;
@@ -61,6 +79,20 @@ void CPortalTraverser::traverse			(IRender_Sector* start, CFrustum& F, Fvector& 
 	}
 }
 
+void CPortalTraverser::AdoptSubspace(CSector* Sector, const Fmatrix& Transform, const Fvector& Origin,
+	const xr_vector<StaticRoot>& Roots)
+{
+	PROF_EVENT("Render.Subspace.AdoptPortals");
+	BeginTraversal(Sector, Transform, Origin, 0);
+	_scissor Scissor;
+	Scissor.set(0, 0, 1, 1);
+	Scissor.depth = 0;
+	for (const auto& Root : Roots)
+	{
+		AddSectorFrustum(Root.Sector, Root.Frustum, Scissor);
+	}
+}
+
 void CPortalTraverser::TraverseStatic(CSector* Sector, CFrustum& Frustum, Fmatrix& Transform, float NearPlane,
 	bool DrawPortals, const R_dsgraph::StaticGraphCapture& Graph, const Fvector& Origin, u32 Options)
 {
@@ -73,6 +105,7 @@ void CPortalTraverser::TraverseStatic(CSector* Sector, CFrustum& Frustum, Fmatri
 	i_start = Sector;
 	NearDistance = NearPlane + EPS_L;
 	StaticRoots.clear();
+	DebugPortals.clear();
 	StaticVisits.clear();
 	_scissor Scissor{};
 	Sector->traverse(Frustum, Scissor, *this);

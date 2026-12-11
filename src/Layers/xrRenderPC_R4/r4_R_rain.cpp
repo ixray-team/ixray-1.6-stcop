@@ -27,7 +27,7 @@ static int			facetable[6][4] = {
 	{ 3, 2, 4, 5 },		{ 1, 0, 7, 6 },
 };
 
-void CRender::render_rain()
+SubspaceCapture::Graph* CRender::PrepareRainShadow()
 {
 	const float fRainFactor = g_pGamePersistent->Environment().eff_Rain->GetDensity();
 	static float fRainFov = Device.fFOV;
@@ -38,10 +38,10 @@ void CRender::render_rain()
 	if (std::max(fWetnessFactor, fRainFactor) < EPS_L)
 	{
 		fRainFov = Device.fFOV;
-		return;
+		return nullptr;
 	}
 
-	GPU_EVENT(render_rain);
+	PROF_EVENT("Render.RainShadow.Prepare");
 
 	//	Use light as placeholder for rain data.
 	// нет необходимости создавать каждый кадр структуру размером почти в киллобайт на стеке.
@@ -78,9 +78,8 @@ void CRender::render_rain()
 	// Also compute virtual light position and sector it is inside
 	CFrustum					cull_frustum;
 	xr_vector<Fplane>			cull_planes;
-	Fvector3					cull_COP;
-	CSector* cull_sector;
-	Fmatrix						cull_xform;
+	Fmatrix Transform;
+	Fvector Origin;
 
 	{
 		// Lets begin from base frustum
@@ -112,9 +111,9 @@ void CRender::render_rain()
 #endif
 
 		// COP - 100 km away
-		cull_COP.mad(Device.vCameraPosition, RainLight.direction, -tweak_rain_COP_initial_offs);
-		cull_COP.x += fBoundingSphereRadius * Device.vCameraDirection.x;
-		cull_COP.z += fBoundingSphereRadius * Device.vCameraDirection.z;
+		Origin.mad(Device.vCameraPosition, RainLight.direction, -tweak_rain_COP_initial_offs);
+		Origin.x += fBoundingSphereRadius * Device.vCameraDirection.x;
+		Origin.z += fBoundingSphereRadius * Device.vCameraDirection.z;
 
 		// Create frustum for query
 		cull_frustum._clear();
@@ -162,7 +161,7 @@ void CRender::render_rain()
 		mdir_Project.OrthographicOffCenterLH(bb.min.x, bb.max.x, bb.min.y, bb.max.y,
 			bb.min.z - tweak_rain_ortho_xform_initial_offs,
 			bb.min.z + 2 * tweak_rain_ortho_xform_initial_offs);
-		cull_xform.mul(mdir_Project, mdir_View);
+		Transform.mul(mdir_Project, mdir_View);
 
 		s32		limit = std::min((int)RImplementation.o.smapsize, ps_r3_dyn_wet_surf_sm_res);
 
@@ -180,20 +179,30 @@ void CRender::render_rain()
 
 		// snap view-position to pixel
 		//	snap zero point to pixel
-		Fvector cam_proj = wform(cull_xform, Fvector().set(0, 0, 0));
+		Fvector cam_proj = wform(Transform, Fvector().set(0, 0, 0));
 		Fvector	cam_pixel = wform(m_viewport, cam_proj);
 		cam_pixel.x = floorf(cam_pixel.x);
 		cam_pixel.y = floorf(cam_pixel.y);
 		Fvector cam_snapped = wform(m_viewport_inv, cam_pixel);
 		Fvector diff;		diff.sub(cam_snapped, cam_proj);
 		Fmatrix adjust;		adjust.translate(diff);
-		cull_xform.mulA_44(adjust);
+		Transform.mulA_44(adjust);
 
 		RainLight.X.D.minX = 0;
 		RainLight.X.D.maxX = limit;
 		RainLight.X.D.minY = 0;
 		RainLight.X.D.maxY = limit;
 	}
+
+	return Subspaces.QueueView(pOutdoorSector, Transform, Origin, GetShadowSubspaceOptions(false));
+}
+
+void CRender::render_rain(SubspaceCapture::Graph& Graph)
+{
+	GPU_EVENT(render_rain);
+	light& RainLight = *Lights.rain_light;
+	SubspaceCapture::GraphScope Scope(*this, &Graph);
+	SubspaceCapture::ApplyPortals(&Graph);
 
 	// Begin SMAP-render
 	bool bSpecialFull = mapNormalPasses[1][0].size() || mapMatrixPasses[1][0].size() || mapSorted.size();
@@ -202,11 +211,7 @@ void CRender::render_rain()
 	phase = PHASE_SMAP;
 	r_pmask(true, false);
 
-	// Fill the database
-	r_dsgraph_render_subspace(pOutdoorSector, cull_xform, cull_COP, false);
-
-	// Finalize & Cleanup
-	RainLight.X.D.combine = cull_xform;
+	RainLight.X.D.combine = Graph.Transform;
 
 	// Render shadow-map
 	//. !!! We should clip based on shrinked frustum (again)

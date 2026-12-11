@@ -14,6 +14,10 @@
 
 using namespace R_dsgraph;
 
+#if RENDER == R_R4
+thread_local const StaticGraphOptions* R_dsgraph_structure::SubspaceOptions = nullptr;
+#endif
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // Scene graph actual insertion and sorting ////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -218,7 +222,8 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(dxRender_Visual* pVisual, Fve
 
 	float distSQ;
 	float SSA = CalcSSA(distSQ, Center, pVisual);
-	if (SSA <= r_ssaDISCARD) return;
+	const auto* Options = GetSubspaceCaptureOptions();
+	if (SSA <= (Options ? Options->Discard : r_ssaDISCARD)) return;
 
 	// Distortive geometry should be marked and R2 special-cases it
 	// a) Allow to optimize RT order
@@ -393,7 +398,7 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(dxRender_Visual* pVisual, Fve
 static void InsertStatic(dxRender_Visual* pVisual, StaticGraphCapture* Capture)
 {
 	CRender& RI = RImplementation;
-	const auto* Options = Capture ? &Capture->Options : nullptr;
+	const auto* Options = Capture ? &Capture->Options : RI.GetSubspaceCaptureOptions();
 	auto& Graph = Capture ? static_cast<StaticGraphQueues&>(*Capture) : static_cast<StaticGraphQueues&>(RI);
 	const auto* PassMask = Options ? Options->PassMask : RI.pmask;
 
@@ -542,7 +547,7 @@ void R_dsgraph_structure::add_leafs_Dynamic(dxRender_Visual *pVisual, bool Ignor
 {
 	if (0 == pVisual) return;
 
-	if (!IsValuableToRender(pVisual, false, phase == CRender::PHASE_SMAP, *val_pTransform, IgnoreObject))
+	if (!IsValuableToRender(pVisual, false, GetCollectionPhase() == CRender::PHASE_SMAP, *val_pTransform, IgnoreObject))
 	{
 		return;
 	}
@@ -587,7 +592,8 @@ void R_dsgraph_structure::add_leafs_Dynamic(dxRender_Visual *pVisual, bool Ignor
 				Fvector Tpos; float D;
 				val_pTransform->transform_tiny(Tpos, pV->vis.sphere.P);
 				float ssa =	CalcSSA(D,Tpos,pV->vis.sphere.R/2.f);// assume dynamics never consume full sphere
-				if (ssa<r_ssaLOD_A)
+				const auto* Options = GetSubspaceCaptureOptions();
+				if (ssa < (Options ? Options->LodA : r_ssaLOD_A))
 					_use_lod= true;
 			}
 			if (_use_lod)				
@@ -620,7 +626,7 @@ static void CollectStatic(dxRender_Visual* Visual, const CFrustum* Frustum, u32 
 static void InsertStaticLod(FLOD* Visual, StaticGraphCapture* Capture)
 {
 	CRender& RI = RImplementation;
-	const auto* Options = Capture ? &Capture->Options : nullptr;
+	const auto* Options = Capture ? &Capture->Options : RI.GetSubspaceCaptureOptions();
 	auto& Graph = Capture ? static_cast<StaticGraphQueues&>(*Capture) : static_cast<StaticGraphQueues&>(RI);
 	const auto& Camera = Options ? Options->Camera : Device.vCameraPosition;
 	const float Distance = Camera.distance_to_sqr(Visual->vis.sphere.P) + EPS;
@@ -655,7 +661,7 @@ static void CollectStatic(dxRender_Visual* Visual, const CFrustum* Frustum, u32 
 	}
 
 	CRender& RI = RImplementation;
-	const auto* Options = Capture ? &Capture->Options : nullptr;
+	const auto* Options = Capture ? &Capture->Options : RI.GetSubspaceCaptureOptions();
 	const u32 Phase = Options ? Options->Phase : RI.phase;
 	auto& Vis = Visual->vis;
 	auto CullBySize = [&]
@@ -744,19 +750,20 @@ StaticGraphOptions R_dsgraph_structure::GetStaticGraphOptions() const
 		RImplementation.o.distortion != 0, psDeviceFlags.test(rsClearBB) != 0, {pmask[0], pmask[1], pmask[2]}};
 }
 
-StaticGraphOptions R_dsgraph_structure::GetShadowSubspaceOptions(bool Translucent, bool BeforeCalculate) const
+StaticGraphOptions R_dsgraph_structure::GetSubspaceOptions() const
 {
+	extern float r_dtex_range;
 	auto Options = GetStaticGraphOptions();
-	if (BeforeCalculate)
-	{
-		Options.Distortion = false;
-	}
-	else
-	{
-		Options.Discard = r_ssaDISCARD;
-		Options.LodA = r_ssaLOD_A;
-		Options.LodB = r_ssaLOD_B;
-	}
+	Options.Discard = r_ssaDISCARD;
+	Options.LodA = r_ssaLOD_A;
+	Options.LodB = r_ssaLOD_B;
+	Options.DetailRange = r_dtex_range;
+	return Options;
+}
+
+StaticGraphOptions R_dsgraph_structure::GetShadowSubspaceOptions(bool Translucent) const
+{
+	auto Options = GetSubspaceOptions();
 	Options.Phase = CRender::PHASE_SMAP;
 	Options.PassMask[0] = true;
 	Options.PassMask[1] = Translucent;

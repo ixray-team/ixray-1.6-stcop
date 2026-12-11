@@ -57,8 +57,9 @@ ShaderElement* CRender::rimp_select_sh_dynamic(dxRender_Visual* pVisual, float c
 	}
 
 	int id = SE_R2_SHADOW;
+	const u32 Phase = GetCollectionPhase();
 
-	if (CRender::PHASE_NORMAL == RImplementation.phase)
+	if (CRender::PHASE_NORMAL == Phase)
 	{
 		if (is_hud)
 		{
@@ -70,7 +71,7 @@ ShaderElement* CRender::rimp_select_sh_dynamic(dxRender_Visual* pVisual, float c
 
 		id = ((_sqrt(cdist_sq) - pVisual->vis.sphere.R) < r_dtex_range || psDeviceFlags.test(rsClearBB)) ? SE_R2_NORMAL_HQ : SE_R2_NORMAL_LQ;
 	}
-	else if (CRender::PHASE_REFLECT == RImplementation.phase) 
+	else if (CRender::PHASE_REFLECT == Phase)
 	{
 		id = SE_R2_REFLECTIONS;
 	}
@@ -361,7 +362,7 @@ void CRender::create()
 
 void CRender::destroy() 
 {
-	ShadowSubspaces.Reset();
+	Subspaces.Reset();
 	StaticCapture.reset();
 	ResetSunShadowCache();
 	m_bMakeAsyncSS = false;
@@ -380,7 +381,7 @@ void CRender::destroy()
 }
 
 void CRender::reset_begin() {
-	ShadowSubspaces.Reset();
+	Subspaces.Reset();
 	StaticCapture.reset();
 	ResetSunShadowCache();
 	// Update incremental shadowmap-visibility solver
@@ -597,7 +598,7 @@ CRender::CRender() : m_bFirstFrameAfterReset(false)
 
 CRender::~CRender()
 {
-	ShadowSubspaces.Reset();
+	Subspaces.Reset();
 	StaticCapture.reset();
 	for(auto& it : SWIs) {
 		xr_free(it.sw);

@@ -109,16 +109,20 @@ public:
 
 	struct StaticRoot
 	{
-		dxRender_Visual* Visual;
+		CSector* Sector;
 		CFrustum Frustum;
 	};
 
 	void TraverseStatic(CSector* Sector, CFrustum& Frustum, Fmatrix& Transform, float NearPlane, bool DrawPortals,
 		const R_dsgraph::StaticGraphCapture& Graph, const Fvector& Origin, u32 Options);
+	void AdoptSubspace(CSector* Sector, const Fmatrix& Transform, const Fvector& Origin, const xr_vector<StaticRoot>& Roots);
 	xr_vector<StaticRoot> StaticRoots;
+	xr_vector<CPortal*> DebugPortals;
 
 private:
 	friend class CSector;
+	void BeginTraversal(CSector* Sector, const Fmatrix& Transform, const Fvector& Origin, u32 Options);
+	void AddSectorFrustum(CSector* Sector, const CFrustum& Frustum, const _scissor& Scissor);
 	struct PortalVisit
 	{
 		u32 Visits = 0;

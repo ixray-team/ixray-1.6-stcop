@@ -56,7 +56,12 @@ void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear)
 	PROF_EVENT("r_dsgraph_render_graph");
 	//GPU_EVENT(r_dsgraph_render_graph);
 	CScopeTimer Timer(Device.Statistic->RenderDUMP);
+	DrawStaticPasses(mapNormalPasses[_priority], _clear);
+	DrawMatrixPasses(_priority, _clear);
+}
 
+void R_dsgraph_structure::DrawStaticPasses(mapNormalPasses_T& Passes, bool Clear)
+{
 	// **************************************************** NORMAL
 	// Perform sorting based on ScreenSpaceArea
 	// Sorting by SSA and changes minimizations
@@ -67,8 +72,7 @@ void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear)
 			PROF_EVENT("Render.StaticScene.Draw");
 			for ( u32 iPass = 0; iPass<SHADER_PASSES_MAX; ++iPass)
 			{
-				//mapNormalVS&	vs				= mapNormal	[_priority];
-				mapNormalVS&	vs				= mapNormalPasses[_priority][iPass];
+				mapNormalVS&	vs				= Passes[iPass];
 				for (mapNormalVS::TNode& Nvs : vs)
 				{
 	#ifdef USE_DX11
@@ -124,7 +128,7 @@ void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear)
 											}))
 										{
 											RenderTreeBatches(items, TreeSlot);
-											if (_clear)
+											if (Clear)
 											{
 												items.clear();
 											}
@@ -148,20 +152,23 @@ void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear)
 												Ni.pVisual->Render(LOD);
 											}
 										}
-										if(_clear)items.clear();
-									}if(_clear) tex.clear();
-								}if(_clear) states.clear();
-							}if(_clear) cs.clear();
+										if(Clear)items.clear();
+									}if(Clear) tex.clear();
+								}if(Clear) states.clear();
+							}if(Clear) cs.clear();
 	
-						}if(_clear) ps.clear();
+						}if(Clear) ps.clear();
 	#ifdef USE_DX11
-					}if(_clear) gs.clear();
+					}if(Clear) gs.clear();
 	#endif //USE_DX11
-				}if(_clear) vs.clear();
+				}if(Clear) vs.clear();
 			}
 		}
 	}
+}
 
+void R_dsgraph_structure::DrawMatrixPasses(u32 Priority, bool Clear)
+{
 	{
 		// **************************************************** MATRIX
 		// Perform sorting based on ScreenSpaceArea
@@ -170,8 +177,8 @@ void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear)
 		PROF_EVENT("MATRIX_SHADER_PASSES");
 		for ( u32 iPass = 0; iPass<SHADER_PASSES_MAX; ++iPass)
 		{
-			//mapMatrixVS&	vs				= mapMatrix	[_priority];
-			mapMatrixVS&	vs				= mapMatrixPasses[_priority][iPass];
+			//mapMatrixVS&	vs				= mapMatrix	[Priority];
+			mapMatrixVS&	vs				= mapMatrixPasses[Priority][iPass];
 			for (mapMatrixVS::TNode& Nvs : vs)
 			{
 	#ifdef USE_DX11
@@ -229,23 +236,23 @@ void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear)
 											RCache.LOD.set_LOD(LOD);
 	#endif
 											Ni.pVisual->Render(LOD);
-										}if (_clear)items.visuals.clear();
+										}if (Clear)items.visuals.clear();
 										continue;
 									}
 	
 									auto& particles = items.particles;
 									for (dxRender_Visual* pVisual : particles)
 										pVisual->Render(0);
-									if (_clear)items.particles.clear();
+									if (Clear)items.particles.clear();
 	
-								}if(_clear) tex.clear();
-							}if(_clear) states.clear();
-						}if(_clear) cs.clear();
-					}if(_clear) ps.clear();
+								}if(Clear) tex.clear();
+							}if(Clear) states.clear();
+						}if(Clear) cs.clear();
+					}if(Clear) ps.clear();
 	#ifdef USE_DX11
-				}if(_clear) gs.clear();
+				}if(Clear) gs.clear();
 	#endif //USE_DX11
-			}if(_clear) vs.clear();
+			}if(Clear) vs.clear();
 		}
 	}
 }
@@ -461,6 +468,7 @@ void R_dsgraph_structure::r_dsgraph_render_distort()
 	RenderMap(mapHUDDistort);
 }
 
+#if RENDER != R_R4
 //////////////////////////////////////////////////////////////////////////
 // sub-space rendering - shortcut to render with frustum extracted from matrix
 void	R_dsgraph_structure::r_dsgraph_render_subspace	(IRender_Sector* _sector, Fmatrix& mCombined, Fvector& _cop, bool _dynamic, bool _precise_portals, CObject* O)
@@ -483,9 +491,8 @@ void	R_dsgraph_structure::r_dsgraph_render_subspace	(IRender_Sector* _sector, CF
 	ViewBase						= *_frustum;
 	View							= &ViewBase;
 
-	// Traverse sector/portal structure
-	PortalTraverser.traverse		( _sector, ViewBase, _cop, mCombined, 0 );
-	auto GatherStatic = [&]
+	PortalTraverser.traverse(_sector, ViewBase, _cop, mCombined, 0);
+	if (psDeviceFlags.test(rsDrawStatic))
 	{
 		PROF_EVENT("add_static");
 		for (auto* VisibleSector : PortalTraverser.r_sectors)
@@ -497,19 +504,8 @@ void	R_dsgraph_structure::r_dsgraph_render_subspace	(IRender_Sector* _sector, CF
 				add_Geometry(Sector->root());
 			}
 		}
-	};
-
-	const bool DrawStatic = psDeviceFlags.test(rsDrawStatic);
-#if RENDER == R_R4
-	const bool CaptureShadow = DrawStatic && _dynamic && phase == CRender::PHASE_SMAP && !val_feedback;
-	const bool PendingStatic = CaptureShadow && !RImplementation.ShadowSubspaces.TryAdopt(RImplementation, _sector, mCombined, _cop, false);
-	if (DrawStatic && !CaptureShadow)
-#else
-	if (DrawStatic)
-#endif
-	{
-		GatherStatic();
 	}
+
 	if (_dynamic && psDeviceFlags.test(rsDrawDynamic))
 	{
 		PROF_EVENT("add_dynamic")
@@ -536,19 +532,13 @@ void	R_dsgraph_structure::r_dsgraph_render_subspace	(IRender_Sector* _sector, CF
 #if RENDER!=R_R1
 				if(Device.vCameraPosition.distance_to_sqr(renderable->renderable.xform.c)<=10000.f)
 				{
-					CKinematics* pKin = (CKinematics*)renderable->renderable.visual;
-					if(pKin)
+					if (auto* Kinematics = PKinematics(renderable->renderable.visual))
 					{
-						if ((spatial->type & ESPATIAL_TYPE::RENDERABLESHADOW) != ESPATIAL_TYPE::NONE)
+						const bool ShadowCaster = (spatial->type & ESPATIAL_TYPE::RENDERABLESHADOW) != ESPATIAL_TYPE::NONE;
+						if (ShadowCaster || ((spatial->type & ESPATIAL_TYPE::RENDERABLE) != ESPATIAL_TYPE::NONE &&
+							!ViewSave.testSphere_dirty(spatial->sphere.P, spatial->sphere.R)))
 						{
-							pKin->CalculateBones(true);
-						}
-						if ((spatial->type & ESPATIAL_TYPE::RENDERABLE) != ESPATIAL_TYPE::NONE)
-						{
-							if(0==ViewSave.testSphere_dirty(spatial->sphere.P, spatial->sphere.R))
-							{
-								pKin->CalculateBones(true);
-							}
+							Kinematics->CalculateBones(true);
 						}
 					}
 				}
@@ -566,18 +556,12 @@ void	R_dsgraph_structure::r_dsgraph_render_subspace	(IRender_Sector* _sector, CF
 
 		set_Object(0);
 	}
-#if RENDER == R_R4
-	if (PendingStatic && !RImplementation.ShadowSubspaces.TryAdopt(RImplementation, _sector, mCombined, _cop, true))
-	{
-		PROF_EVENT("Render.ShadowSubspace.Fallback");
-		GatherStatic();
-	}
-#endif
 
 	// Restore
 	ViewBase = ViewSave;
 	View = 0;
 }
+#endif
 
 #include "FHierrarhyVisual.h"
 #include "SkeletonCustom.h"

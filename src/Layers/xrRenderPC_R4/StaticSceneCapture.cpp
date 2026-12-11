@@ -1,6 +1,8 @@
 #include "stdafx.h"
 #include "StaticSceneCapture.h"
+#include "../../Include/xrRender/Kinematics.h"
 #include "../../xrEngine/Environment.h"
+#include "../../xrEngine/xr_object.h"
 #include "../xrRender/FBasicVisual.h"
 #include <algorithm>
 #include <cstring>
@@ -15,6 +17,11 @@ static void ClearStaticQueue(Queue& Value)
 	{
 		ClearStaticQueue(Value.mapCS);
 	}
+	else if constexpr (requires { Value.visuals; Value.particles; })
+	{
+		Value.visuals.clear();
+		Value.particles.clear();
+	}
 	else
 	{
 		if constexpr (requires { typename Queue::TNode; })
@@ -28,7 +35,7 @@ static void ClearStaticQueue(Queue& Value)
 	}
 }
 
-static void ClearStaticGraph(StaticGraphCapture& Graph)
+static void ClearStaticQueues(StaticGraphQueues& Graph)
 {
 	for (auto& Priority : Graph.mapNormalPasses)
 	{
@@ -42,6 +49,11 @@ static void ClearStaticGraph(StaticGraphCapture& Graph)
 	Graph.mapDistort.clear();
 	Graph.mapWmark.clear();
 	Graph.mapEmissive.clear();
+}
+
+static void ClearStaticGraph(StaticGraphCapture& Graph)
+{
+	ClearStaticQueues(Graph);
 	Graph.Seen.clear();
 	Graph.Visibility.clear();
 	Graph.StaticCount = 0;
@@ -104,215 +116,300 @@ void R_dsgraph_structure::AdoptStaticGraph(StaticGraphCapture& Capture)
 	counter_S += Capture.StaticCount;
 }
 
-ShadowSubspaceCapture::~ShadowSubspaceCapture()
+
+static void SwapSubspaceQueues(R_dsgraph_structure& Renderer, SubspaceCapture::Graph& Graph)
+{
+	for (u32 Priority = 0; Priority < 2; ++Priority)
+	{
+		for (u32 Pass = 0; Pass < SHADER_PASSES_MAX; ++Pass)
+		{
+			Renderer.mapNormalPasses[Priority][Pass].swap(Graph.mapNormalPasses[Priority][Pass]);
+			Renderer.mapMatrixPasses[Priority][Pass].swap(Graph.MatrixPasses[Priority][Pass]);
+		}
+	}
+	Renderer.mapSorted.swap(Graph.mapSorted);
+	Renderer.mapLOD.swap(Graph.mapLOD);
+	Renderer.mapDistort.swap(Graph.mapDistort);
+	Renderer.mapWmark.swap(Graph.mapWmark);
+	Renderer.mapEmissive.swap(Graph.mapEmissive);
+	Renderer.mapHUDScopeMask.swap(Graph.ScopeMask);
+}
+
+SubspaceCapture::GraphScope::GraphScope(R_dsgraph_structure& Renderer, Graph* Input) : Renderer(Renderer), Input(Input)
+{
+	if (Input)
+	{
+		SwapSubspaceQueues(Renderer, *Input);
+	}
+}
+
+SubspaceCapture::GraphScope::~GraphScope()
+{
+	if (Input)
+	{
+		SwapSubspaceQueues(Renderer, *Input);
+	}
+}
+
+SubspaceCapture::~SubspaceCapture()
 {
 	Reset();
 }
 
-bool ShadowSubspaceCapture::BeginCamera()
+SubspaceCapture::Graph* SubspaceCapture::QueueView(IRender_Sector* Sector, const Fmatrix& Transform,
+	const Fvector& Origin, const StaticGraphOptions& Options, bool Dynamic, CObject* Ignore, const light* DecorativeLight)
 {
-	if (CameraFrame == Device.dwFrame && std::memcmp(&CameraTransform, &Device.mFullTransform, sizeof(Fmatrix)) == 0)
+	if (Count == Graphs.size())
+	{
+		Graphs.push_back(xr_make_unique<Graph>());
+	}
+
+	auto& Input = *Graphs[Count++];
+	Input.Options = Options;
+	Input.Sector = static_cast<CSector*>(Sector);
+	Input.Transform = Transform;
+	Input.Origin = Origin;
+	Input.Dynamic = Dynamic;
+	Input.Ignore = Ignore;
+	Input.DecorativeLight = DecorativeLight;
+	return &Input;
+}
+
+bool SubspaceCapture::Start(CRender& Render)
+{
+	VERIFY(!Pending);
+	if (Collected == Count)
 	{
 		return false;
 	}
-	CameraFrame = Device.dwFrame;
-	CameraTransform = Device.mFullTransform;
-	return true;
-}
-
-void ShadowSubspaceCapture::FinishFrame()
-{
-	for (u32 Index = 0; Index < Dispatched; ++Index)
-	{
-		Passes[Index]->Revision.fetch_add(1, std::memory_order_relaxed);
-	}
-	for (u32 Index = 0; Index < Dispatched; ++Index)
-	{
-		Passes[Index]->Ready.wait(false, std::memory_order_acquire);
-	}
-	Count = 0;
-	Dispatched = 0;
-	ByProjection.clear();
-	CameraFrame = u32(-1);
-}
-
-void ShadowSubspaceCapture::Reset()
-{
-	FinishFrame();
-	if (Worker.joinable())
-	{
-		{
-			xrCriticalSectionGuard Guard(&QueueLock);
-			Queue.push_back(nullptr);
-		}
-		Signal.release();
-		Worker.join();
-	}
-	Passes.clear();
-}
-
-bool ShadowSubspaceCapture::Pass::Matches(IRender_Sector* Start, const Fmatrix& Matrix, const Fvector& Position,
-	const StaticGraphOptions& Options) const
-{
-	const auto& Saved = Graph.Options;
-	return !Consumed && Sector == Start && Graph.Frame == Device.dwFrame &&
-		std::memcmp(&Transform, &Matrix, sizeof(Matrix)) == 0 && std::memcmp(&Origin, &Position, sizeof(Position)) == 0 &&
-		NearPlane == Device.fViewportNear && DrawPortals == bool(psGameFlags.test(rsDrawPortals)) &&
-		std::memcmp(&Saved.Camera, &Options.Camera, sizeof(Fvector)) == 0 &&
-		Saved.Fov == Options.Fov && Saved.FogDistance == Options.FogDistance &&
-		Saved.Discard == Options.Discard && Saved.LodA == Options.LodA && Saved.LodB == Options.LodB &&
-		Saved.OptimizationLevel == Options.OptimizationLevel && Saved.OptimizeShadows == Options.OptimizeShadows &&
-		Saved.Distortion == Options.Distortion && Saved.ClearBB == Options.ClearBB &&
-		std::ranges::equal(Saved.PassMask, Options.PassMask);
-}
-
-ShadowSubspaceCapture::Pass* ShadowSubspaceCapture::Find(IRender_Sector* Sector, const Fmatrix& Transform,
-	const Fvector& Origin, const StaticGraphOptions& Options) const
-{
-	const auto [Begin, End] = ByProjection.equal_range(crc32(&Transform, sizeof(Transform)));
-	for (auto It = Begin; It != End; ++It)
-	{
-		if (It->second->Matches(Sector, Transform, Origin, Options))
-		{
-			return It->second;
-		}
-	}
-	return nullptr;
-}
-
-void ShadowSubspaceCapture::Add(CRender& Renderer, IRender_Sector* Sector, const Fmatrix& Transform, const Fvector& Origin, bool Translucent, bool BeforeCalculate)
-{
-	if (!Sector || !psDeviceFlags.test(rsDrawStatic))
-	{
-		return;
-	}
-	const auto Options = Renderer.GetShadowSubspaceOptions(Translucent, BeforeCalculate);
-	if (Find(Sector, Transform, Origin, Options))
-	{
-		return;
-	}
-	if (Count == Passes.size())
-	{
-		Passes.push_back(xr_make_unique<Pass>());
-	}
-	auto& View = *Passes[Count++];
-	View.Sector = static_cast<CSector*>(Sector);
-	View.Transform = Transform;
-	View.Origin = Origin;
-	View.NearPlane = Device.fViewportNear;
-	View.DrawPortals = psGameFlags.test(rsDrawPortals);
-	View.Graph.Frame = Device.dwFrame;
-	View.Graph.Revision = &View.Revision;
-	View.Graph.ExpectedRevision = View.Revision.load(std::memory_order_relaxed);
-	View.Graph.Options = Options;
-	View.Consumed = false;
-	View.FromCamera = BeforeCalculate;
-	View.Ready.store(false, std::memory_order_relaxed);
-	ByProjection.emplace(crc32(&Transform, sizeof(Transform)), &View);
-	if (BeforeCalculate && Dispatched == 0)
-	{
-		Dispatch();
-	}
-}
-
-void ShadowSubspaceCapture::Dispatch()
-{
-	if (Count == Dispatched)
-	{
-		return;
-	}
+	Renderer = &Render;
+	CameraFrustum = Render.ViewBase;
+	BuildError = nullptr;
 	if (!Worker.joinable())
 	{
 		Worker = std::jthread([this] { Run(); });
 	}
-	const u32 Added = Count - Dispatched;
-	{
-		xrCriticalSectionGuard Guard(&QueueLock);
-		while (Dispatched < Count)
-		{
-			Queue.push_back(Passes[Dispatched++].get());
-		}
-	}
-	Signal.release(Added);
+	Pending = true;
+	Begin.release();
+	return true;
 }
 
-void ShadowSubspaceCapture::Run()
+void SubspaceCapture::Wait()
 {
-	Platform::SetThreadName("X-Ray Shadow Geometry");
-	PROF_THREAD("X-Ray Shadow Geometry");
-	CPortalTraverser Traverser;
+	if (!Pending)
+	{
+		return;
+	}
+	PROF_EVENT("Render.Subspace.WaitForBatch");
+	Done.acquire();
+	Pending = false;
+	Device.FlushRenderPreparationCallbacks();
+	if (BuildError)
+	{
+		std::rethrow_exception(BuildError);
+	}
+}
+
+void SubspaceCapture::FinishFrame()
+{
+	VERIFY(!Pending);
+	Count = 0;
+	Collected = 0;
+}
+
+void SubspaceCapture::Reset()
+{
+	if (Pending)
+	{
+		Done.acquire();
+		Pending = false;
+		Device.FlushRenderPreparationCallbacks();
+	}
+	if (Worker.joinable())
+	{
+		Renderer = nullptr;
+		Begin.release();
+		Worker.join();
+	}
+	FinishFrame();
+	Graphs.clear();
+}
+
+void SubspaceCapture::Run()
+{
+	Platform::SetThreadName("X-Ray Pre-Render Graphs");
+	PROF_THREAD("X-Ray Pre-Render Graphs");
 	for (;;)
 	{
-		Signal.acquire();
-		Pass* Item;
-		{
-			xrCriticalSectionGuard Guard(&QueueLock);
-			VERIFY(!Queue.empty());
-			Item = Queue.front();
-			Queue.pop_front();
-		}
-		if (!Item)
+		Begin.acquire();
+		if (!Renderer)
 		{
 			return;
 		}
-		auto& View = *Item;
-		if (!View.Graph.Cancelled())
+		try
 		{
-			PROF_EVENT("Render.ShadowSubspace.add_static");
-#ifdef IXRAY_PROFILER
-			OPTICK_TAG("Device frame", View.Graph.Frame);
-			OPTICK_TAG("Camera dispatch", u32(View.FromCamera));
-#endif
-			ClearStaticGraph(View.Graph);
-			CFrustum Frustum;
-			Frustum.CreateFromMatrix(View.Transform, FRUSTUM_P_ALL & ~FRUSTUM_P_NEAR);
-			Traverser.TraverseStatic(View.Sector, Frustum, View.Transform, View.NearPlane, View.DrawPortals, View.Graph, View.Origin, 0);
-			for (const auto& Root : Traverser.StaticRoots)
-			{
-				if (View.Graph.Cancelled())
-				{
-					break;
-				}
-				R_dsgraph_structure::CaptureStaticRoot(Root.Visual, Root.Frustum, View.Graph);
-			}
+			Device.RunRenderPreparation(xr_make_delegate(this, &SubspaceCapture::CollectQueued));
 		}
-		View.Ready.store(true, std::memory_order_release);
-		View.Ready.notify_one();
+		catch (...)
+		{
+			BuildError = std::current_exception();
+		}
+		Done.release();
 	}
 }
 
-bool ShadowSubspaceCapture::TryAdopt(CRender& Renderer, IRender_Sector* Sector, const Fmatrix& Transform, const Fvector& Origin, bool FinalAttempt)
+void SubspaceCapture::CollectQueued()
 {
-	const auto Options = Renderer.GetShadowSubspaceOptions(Renderer.pmask[1]);
-	Pass* Found = Find(Sector, Transform, Origin, Options);
-	if (!Found)
+	PROF_EVENT("Render.Subspace.CollectBatch");
+	auto& Render = *Renderer;
+	const bool OriginalMask[] = {Render.pmask[0], Render.pmask[1], Render.pmask[2]};
+	auto* OriginalFrustum = Render.View;
+	auto* OriginalObject = Render.val_pObject;
+	auto* OriginalTransform = Render.val_pTransform;
+	auto* OriginalLocalTransform = Render.val_pLocalTransform;
+	const bool OriginalHUD = Render.val_bHUD;
+	const bool OriginalUI = Render.val_bUI;
+	const bool OriginalInvisible = Render.val_bInvisible;
+	xr_scope_exit Restore([&]
 	{
-		return false;
-	}
-	auto& View = *Found;
-	if (!View.Ready.load(std::memory_order_acquire))
+		R_dsgraph_structure::SubspaceOptions = nullptr;
+		Render.r_pmask(OriginalMask[0], OriginalMask[1], OriginalMask[2]);
+		Render.View = OriginalFrustum;
+		Render.val_pObject = OriginalObject;
+		Render.val_pTransform = OriginalTransform;
+		Render.val_pLocalTransform = OriginalLocalTransform;
+		Render.val_bHUD = OriginalHUD;
+		Render.val_bUI = OriginalUI;
+		Render.val_bInvisible = OriginalInvisible;
+	});
+
+	while (Collected < Count)
 	{
-		if (FinalAttempt)
+		auto& Input = *Graphs[Collected++];
+		ClearStaticQueues(Input);
+		for (auto& Priority : Input.MatrixPasses)
 		{
-			View.Consumed = true;
-			View.Revision.fetch_add(1, std::memory_order_relaxed);
+			for (auto& Pass : Priority)
+			{
+				ClearStaticQueue(Pass);
+			}
 		}
-		return false;
+		Input.ScopeMask.clear();
+		Input.Roots.clear();
+		Input.DebugPortals.clear();
+		Input.Frustum.CreateFromMatrix(Input.Transform, FRUSTUM_P_ALL & ~FRUSTUM_P_NEAR);
+		R_dsgraph_structure::SubspaceOptions = &Input.Options;
+		Render.r_pmask(Input.Options.PassMask[0], Input.Options.PassMask[1], Input.Options.PassMask[2]);
+		Render.View = &Input.Frustum;
+		Render.set_Object(nullptr);
+		Render.set_Transform(&Fidentity);
+		Render.set_HUD(false);
+		Render.set_UI(false);
+		Render.set_Invisible(false);
+		++Render.marker;
+		GraphScope Scope(Render, &Input);
+		Build(Input);
 	}
-	View.Consumed = true;
-	if (Renderer.val_feedback || !Renderer.CanAdoptStaticGraph() ||
-		View.Graph.Options.Distortion != bool(Renderer.o.distortion) ||
-		!std::ranges::equal(View.Graph.Options.PassMask, Renderer.pmask))
+}
+
+void SubspaceCapture::Build(Graph& Input)
+{
+	PROF_EVENT("Render.Subspace.Collect");
+	auto& Render = *Renderer;
+	if (Input.DecorativeLight)
 	{
-		return false;
+		for (auto* Object : Input.DecorativeLight->decor_object)
+		{
+			if (Object && !Object->getDestroy())
+			{
+				Object->renderable_Render();
+			}
+		}
+		return;
 	}
-	// A light visibility query can premark static casters for this pass.
-	if (std::ranges::any_of(View.Graph.Seen, [&](const auto* Visual) { return Visual->vis.marker == Renderer.marker; }))
+	if (!Input.Sector)
 	{
-		return false;
+		return;
 	}
-	Renderer.AdoptStaticGraph(View.Graph);
-	return true;
+
+	Traverser.TraverseStatic(Input.Sector, Input.Frustum, Input.Transform, Device.fViewportNear,
+		psGameFlags.test(rsDrawPortals), PortalCapture, Input.Origin, 0);
+	Input.Roots.swap(Traverser.StaticRoots);
+	Input.DebugPortals.swap(Traverser.DebugPortals);
+	if (psDeviceFlags.test(rsDrawStatic))
+	{
+		PROF_EVENT("Render.Subspace.CollectStatic");
+		for (auto& Root : Input.Roots)
+		{
+			Render.set_Frustum(&Root.Frustum);
+			Render.add_Geometry(Root.Sector->root());
+		}
+	}
+
+	if (!Input.Dynamic || !psDeviceFlags.test(rsDrawDynamic))
+	{
+		return;
+	}
+
+	PROF_EVENT("Render.Subspace.CollectDynamic");
+	xr_hash_map<IRender_Sector*, xr_vector<CFrustum*>> SectorFrustums;
+	for (auto& Root : Input.Roots)
+	{
+		SectorFrustums[Root.Sector].push_back(&Root.Frustum);
+	}
+	g_SpatialSpace->q_frustum(Render.lstRenderables, ISpatial_DB::O_ORDERED,
+		ESPATIAL_TYPE::RENDERABLE | ESPATIAL_TYPE::RENDERABLESHADOW, Input.Frustum);
+	auto* IgnoredRenderable = Input.Ignore ? Input.Ignore->dcast_Renderable() : nullptr;
+	for (const auto& Spatial : Render.lstRenderables)
+	{
+		auto* Renderable = Spatial->dcast_Renderable();
+		if (!Renderable || Renderable == IgnoredRenderable)
+		{
+			continue;
+		}
+		const auto Sector = SectorFrustums.find(Spatial->sector);
+		if (Sector == SectorFrustums.end())
+		{
+			continue;
+		}
+		for (auto* Frustum : Sector->second)
+		{
+			if (!Frustum->testSphere_dirty(Spatial->sphere.P, Spatial->sphere.R))
+			{
+				continue;
+			}
+
+			Render.set_Frustum(Frustum);
+			if (Device.vCameraPosition.distance_to_sqr(Renderable->renderable.xform.c) <= 10000.f)
+			{
+				if (auto* Kinematics = PKinematics(Renderable->renderable.visual))
+				{
+					const bool ShadowCaster = (Spatial->type & ESPATIAL_TYPE::RENDERABLESHADOW) != ESPATIAL_TYPE::NONE;
+					const bool OutsideMainView = (Spatial->type & ESPATIAL_TYPE::RENDERABLE) != ESPATIAL_TYPE::NONE &&
+						!CameraFrustum.testSphere_dirty(Spatial->sphere.P, Spatial->sphere.R);
+					if (ShadowCaster || OutsideMainView)
+					{
+						Kinematics->CalculateBones(true);
+					}
+				}
+			}
+			Renderable->renderable_Render();
+		}
+	}
+	Render.lstRenderables.clear();
+}
+
+void SubspaceCapture::ApplyPortals(Graph* Input)
+{
+	if (!Input || !Input->Sector)
+	{
+		return;
+	}
+	PortalTraverser.AdoptSubspace(Input->Sector, Input->Transform, Input->Origin, Input->Roots);
+	for (auto* Portal : Input->DebugPortals)
+	{
+		PortalTraverser.fade_portal(Portal, 1.f);
+	}
 }
 
 StaticSceneCapture::StaticSceneCapture(CRender& Renderer) : Worker([this, &Renderer] { Run(Renderer); })
@@ -504,7 +601,7 @@ void StaticSceneCapture::Build(CRender& Renderer, CameraInput Input, u32 Version
 				{
 					return;
 				}
-				R_dsgraph_structure::CaptureStaticRoot(Root.Visual, Root.Frustum, Graph);
+				R_dsgraph_structure::CaptureStaticRoot(Root.Sector->root(), Root.Frustum, Graph);
 			}
 		}
 		Pass.Ready = !Graph.Cancelled();
@@ -602,14 +699,6 @@ void CRender::OnCameraUpdated()
 		StaticCapture = xr_make_unique<StaticSceneCapture>(*this);
 	}
 	StaticCapture->Queue(*this);
-	if (ShadowSubspaces.BeginCamera())
-	{
-		PROF_EVENT("Render.ShadowSubspace.QueueCamera");
-		QueueCameraSunShadows();
-		ShadowSubspaces.Dispatch();
-		QueueCameraLightShadows();
-		ShadowSubspaces.Dispatch();
-	}
 }
 
 bool CRender::AdoptStaticScene(bool Deferred, bool ZFill, bool SingleSector)
@@ -621,7 +710,8 @@ bool CRender::AdoptStaticScene(bool Deferred, bool ZFill, bool SingleSector)
 
 void CRender::FinishStaticSceneFrame()
 {
-	ShadowSubspaces.FinishFrame();
+	SpotShadowGraphs.clear();
+	Subspaces.FinishFrame();
 	if (StaticCapture)
 	{
 		StaticCapture->FinishFrame(Device.dwFrame);

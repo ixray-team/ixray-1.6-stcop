@@ -14,6 +14,12 @@
 
 #include "xr_collide_form.h"
 
+CObjectList::Objects& CObjectList::get_crows()
+{
+	const bool RenderOwner = std::this_thread::get_id() == m_owner_thread_id || Device.IsRenderPreparationThread();
+	return m_crows[RenderOwner ? 0 : 1];
+}
+
 inline void CObjectList::o_crow		(CObject*	O)
 {
 	Objects& crows				= get_crows();

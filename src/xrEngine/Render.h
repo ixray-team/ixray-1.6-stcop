@@ -308,6 +308,7 @@ public:
 	virtual void					Render					()											= 0;
 	virtual void OnCameraUpdated() {}
 	virtual void FinishStaticSceneFrame() {}
+	virtual bool DefersGameThread() const { return false; }
 	virtual void					RenderUI				(Fcolor* = nullptr)							= 0;
 	
 	virtual void					Screenshot				(ScreenshotMode mode=SM_NORMAL, const char* name = 0) {};

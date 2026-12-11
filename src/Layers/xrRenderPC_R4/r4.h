@@ -106,7 +106,7 @@ public:
 	SMAP_Allocator												LP_smap_pool;
 	light_Package												LP_normal;
 	light_Package												LP_pending;
-	ShadowSubspaceCapture ShadowSubspaces;
+	SubspaceCapture Subspaces;
 
 
 	shared_str													c_sbase			;
@@ -127,10 +127,23 @@ private:
 	xr_unique_ptr<StaticSceneCapture> StaticCapture;
 	bool AdoptStaticScene(bool Deferred, bool ZFill, bool SingleSector);
 	void OnCameraUpdated() override;
-	void QueueCameraSunShadows();
-	void QueueCameraLightShadows();
+	bool DefersGameThread() const override { return true; }
+	bool PrepareSunShadows();
+	SubspaceCapture::Graph* PrepareRainShadow();
+	void QueueLightShadows(const light_Package& Package);
+	void DrawMainSceneGraph();
 	void FinishStaticSceneFrame() override;
 
+	struct SpotShadowGraph
+	{
+		SubspaceCapture::Graph* Geometry;
+		Fmatrix View;
+		Fmatrix Projection;
+		u32 TileSize;
+	};
+	xr_hash_map<const light*, SpotShadowGraph> SpotShadowGraphs;
+	xr_array<SubspaceCapture::Graph*, 3> SunShadowGraphs{};
+	R_dsgraph::mapNormalPasses_T SceneStaticPasses;
 	xr_array<sun::CascadePreparation, 3> PreparedSunCascades;
 	STextureList SunShadowEmptyTextures;
 	Fvector LastSunCameraPosition;
@@ -164,7 +177,7 @@ public:
 	void							render_forward				();
 	void							render_lights				(light_Package& LP	);
 	void							render_menu					();
-	void							render_rain					();
+	void							render_rain					(SubspaceCapture::Graph& Graph);
 
 	void							render_sun_cascade			(u32 cascade_ind);
 	void							init_cacades				();

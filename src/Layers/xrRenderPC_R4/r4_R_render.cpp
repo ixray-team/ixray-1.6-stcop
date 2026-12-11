@@ -423,6 +423,35 @@ void CRender::RenderUI(Fcolor* color)
 	++marker;
 }
 
+void CRender::DrawMainSceneGraph()
+{
+	PROF_EVENT("r_dsgraph_render_graph");
+	for (u32 Pass = 0; Pass < SHADER_PASSES_MAX; ++Pass)
+	{
+		SceneStaticPasses[Pass].swap(mapNormalPasses[0][Pass]);
+	}
+
+	// The pre-render batch can build shadows while the primary thread submits level geometry.
+	const bool Collecting = Subspaces.Start(*this);
+	if (!Collecting)
+	{
+		Device.StartGameThread();
+	}
+	{
+		CScopeTimer Timer(Device.Statistic->RenderDUMP);
+		DrawStaticPasses(SceneStaticPasses, true);
+	}
+	Subspaces.Wait();
+	Device.StartGameThread();
+
+	for (u32 Pass = 0; Pass < SHADER_PASSES_MAX; ++Pass)
+	{
+		SceneStaticPasses[Pass].swap(mapNormalPasses[0][Pass]);
+	}
+	CScopeTimer Timer(Device.Statistic->RenderDUMP);
+	DrawMatrixPasses(0, true);
+}
+
 void CRender::Render()
 {
 	GPU_EVENT(CRender_Render);
@@ -432,6 +461,7 @@ void CRender::Render()
 
 	if (_menu_pp)
 	{
+		Device.StartGameThread();
 		render_menu();
 		return;
 	};
@@ -442,12 +472,14 @@ void CRender::Render()
 
 	if (bMenu)
 	{
+		Device.StartGameThread();
 		Target->u_setrt((u32)RCache.get_target_width(), (u32)RCache.get_target_height(), RImplementation.Target->rt_BackbufferLUT->pRT, nullptr, nullptr, nullptr);
 		return;
 	}
 
 	if(m_bFirstFrameAfterReset)
 	{
+		Device.StartGameThread();
 		xrRender_apply_tf();
 		m_bFirstFrameAfterReset = false;
 		return;
@@ -455,17 +487,26 @@ void CRender::Render()
 
 	RImplementation.o.distortion = false;
 	BeginSunShadowFrame();
+	const bool DrawSun = PrepareSunShadows();
+	auto* RainShadowGraph = ps_r2_ls_flags.test(R3FLAG_DYN_WET_SURF) ? PrepareRainShadow() : nullptr;
 
 	ViewBase.CreateFromMatrix(Device.mFullTransform, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
+	const bool DrawReflections = o.offscreen_reflecitons && !o.dx11_use_legacy_light;
+	if (!DrawReflections)
+	{
+		Subspaces.Start(*this);
+	}
 	HOM.PrepareStaticView(ViewBase, StaticCapture ? StaticCapture->GetReadyOcclusion() : nullptr);
 
-	if (o.offscreen_reflecitons && !o.dx11_use_legacy_light)
+	if (DrawReflections)
 	{
 		ps_r_taa_jitter.set(0, 0, -1);
 		ps_r_taa_jitter_full.set(ps_r_taa_jitter);
 
 		render_reflections();
+		Subspaces.Start(*this);
 	}
+	Subspaces.Wait();
 
 	if(ps_r_scale_mode > 1 || ps_r2_aa_type == 3)
 	{
@@ -544,6 +585,7 @@ void CRender::Render()
 	render_main									(true);
 	r_pmask										(true,false);	// disable priority "1"
 	Device.Statistic->RenderCALC.End			();
+	QueueLightShadows(Lights.package);
 
 	bool	split_the_scene_to_minimize_wait		= false;
 	if (ps_r2_ls_flags.test(R2FLAG_EXP_SPLIT_SCENE))	split_the_scene_to_minimize_wait=true;
@@ -566,7 +608,7 @@ void CRender::Render()
 		r_dsgraph_render_hud					();
 		r_dsgraph_render_scope					();
 		Target->phase_scene_begin				();
-		r_dsgraph_render_graph					(0);
+		DrawMainSceneGraph();
 		r_dsgraph_render_lods					(true,true);
 		if(Details)	Details->Render				();
 		Target->phase_scene_end					();
@@ -576,7 +618,7 @@ void CRender::Render()
 		GPU_EVENT(DEFER_PART0_SPLIT);
 		// level, SPLIT
 		Target->phase_scene_begin				();
-		r_dsgraph_render_graph					(0);
+		DrawMainSceneGraph();
 		Target->disable_aniso					();
 	}
 
@@ -718,18 +760,15 @@ void CRender::Render()
 	}
 
 	//	TODO: DX10: Implement DX10 rain.
-	if (ps_r2_ls_flags.test(R3FLAG_DYN_WET_SURF))
+	if (RainShadowGraph)
 	{
 		GPU_EVENT(DEFER_RAIN);
-		render_rain();
+		render_rain(*RainShadowGraph);
 	}
 
 	rmNormal();
 
-	Fcolor sun_color = ((light*)Lights.sun_adapted._get())->color;
-	bool bSUN = !o.sunstatic && u_diffuse2s(sun_color) > EPS;
-
-	if (bSUN)	
+	if (DrawSun)
 	{
 		GPU_EVENT(DEFER_SUN);
 

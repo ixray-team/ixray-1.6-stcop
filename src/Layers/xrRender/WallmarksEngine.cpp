@@ -359,7 +359,7 @@ CWallmarksEngine::static_wallmark* CWallmarksEngine::AddStaticWallmark(CDB::TRI*
 extern bool ps_r__WallmarkDyn;
 void CWallmarksEngine::AddSkeletonWallmark	(const Fmatrix* xf, CKinematics* obj, ref_shader& sh, const Fvector& start, const Fvector& dir, float size)
 {	
-	if(!ps_r__WallmarkDyn || ::RImplementation.phase != CRender::PHASE_NORMAL)				return;
+	if(!ps_r__WallmarkDyn || ::RImplementation.GetCollectionPhase() != CRender::PHASE_NORMAL)	return;
 	// optimization cheat: don't allow wallmarks more than 50 m from viewer/actor
 	if (xf->c.distance_to_sqr(Device.vCameraPosition) > _sqr(50.f))				return;
 
@@ -371,7 +371,7 @@ void CWallmarksEngine::AddSkeletonWallmark	(const Fmatrix* xf, CKinematics* obj,
 
 void CWallmarksEngine::AddSkeletonWallmark(intrusive_ptr<CSkeletonWallmark> wm)
 {
-	if(!ps_r__WallmarkDyn || ::RImplementation.phase != CRender::PHASE_NORMAL) return;
+	if(!ps_r__WallmarkDyn || ::RImplementation.GetCollectionPhase() != CRender::PHASE_NORMAL) return;
 
 	if (!::RImplementation.val_bHUD)
 	{

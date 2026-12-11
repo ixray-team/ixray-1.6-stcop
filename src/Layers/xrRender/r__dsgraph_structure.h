@@ -189,12 +189,27 @@ public:
 
 	void		add_Static(dxRender_Visual* pVisual, u32 planes);
 #if RENDER == R_R4
+	static thread_local const R_dsgraph::StaticGraphOptions* SubspaceOptions;
 	R_dsgraph::StaticGraphOptions GetStaticGraphOptions() const;
-	R_dsgraph::StaticGraphOptions GetShadowSubspaceOptions(bool Translucent, bool BeforeCalculate = false) const;
+	R_dsgraph::StaticGraphOptions GetSubspaceOptions() const;
+	R_dsgraph::StaticGraphOptions GetShadowSubspaceOptions(bool Translucent) const;
 	static void CaptureStaticRoot(dxRender_Visual* Visual, const CFrustum& Frustum, R_dsgraph::StaticGraphCapture& Capture);
 	bool CanAdoptStaticGraph();
 	void AdoptStaticGraph(R_dsgraph::StaticGraphCapture& Capture);
 #endif
+	const R_dsgraph::StaticGraphOptions* GetSubspaceCaptureOptions() const
+	{
+#if RENDER == R_R4
+		return SubspaceOptions;
+#else
+		return nullptr;
+#endif
+	}
+	u32 GetCollectionPhase() const
+	{
+		const auto* Options = GetSubspaceCaptureOptions();
+		return Options ? Options->Phase : phase;
+	}
 	void		add_leafs_Dynamic(dxRender_Visual* pVisual, bool IgnoreObject = false); // if detected node's full visibility
 
 	void		r_pmask											(bool deffered = false, bool forward = false, bool wallmarks = false) { pmask[0] = deffered; pmask[1] = forward; pmask[2] = wallmarks; }
@@ -203,6 +218,8 @@ public:
 	void		r_dsgraph_insert_static							(dxRender_Visual	*pVisual);
 
 	void		r_dsgraph_render_graph							(u32	_priority,	bool _clear=true);
+	void DrawStaticPasses(R_dsgraph::mapNormalPasses_T& Passes, bool Clear);
+	void DrawMatrixPasses(u32 Priority, bool Clear);
 	void		r_dsgraph_render_ui								();
 	void		r_dsgraph_render_sorted_ui						();
 	void		r_dsgraph_render_hud							();
@@ -214,8 +231,10 @@ public:
 	void		r_dsgraph_render_scope							();
 	void		r_dsgraph_render_wmarks							();
 	void		r_dsgraph_render_distort						();
+#if RENDER != R_R4
 	void		r_dsgraph_render_subspace						(IRender_Sector* _sector, CFrustum* _frustum, Fmatrix& mCombined, Fvector& _cop, bool _dynamic, bool _precise_portals=false, CObject*O=nullptr );
 	void		r_dsgraph_render_subspace						(IRender_Sector* _sector, Fmatrix& mCombined, Fvector& _cop, bool _dynamic, bool _precise_portals=false, CObject*O=nullptr );
+#endif
 	void		r_dsgraph_render_R1_box							(IRender_Sector* _sector, Fbox& _bb, int _element);
 	void renderImGuiDebugWindow_SVGStorage() override;
 

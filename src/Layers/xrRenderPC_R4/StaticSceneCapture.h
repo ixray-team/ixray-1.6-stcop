@@ -2,51 +2,70 @@
 
 #include "../xrRender/r__dsgraph_structure.h"
 #include "../../xrCore/_thread_types.h"
+#include <exception>
 #include <thread>
 #include <semaphore>
 
 class CRender;
+class light;
 
-class ShadowSubspaceCapture
+class SubspaceCapture
 {
 public:
-	~ShadowSubspaceCapture();
-	bool BeginCamera();
-	void FinishFrame();
-	void Add(CRender& Renderer, IRender_Sector* Sector, const Fmatrix& Transform, const Fvector& Origin, bool Translucent, bool BeforeCalculate = false);
-	void Dispatch();
-	bool TryAdopt(CRender& Renderer, IRender_Sector* Sector, const Fmatrix& Transform, const Fvector& Origin, bool FinalAttempt);
-	void Reset();
-
-private:
-	struct Pass
+	struct Graph : R_dsgraph::StaticGraphQueues
 	{
-		R_dsgraph::StaticGraphCapture Graph;
-		CSector* Sector;
+		R_dsgraph::mapMatrixPasses_T MatrixPasses[2];
+		R_dsgraph::mapHUD_T ScopeMask;
+		xr_vector<CPortalTraverser::StaticRoot> Roots;
+		xr_vector<CPortal*> DebugPortals;
+		R_dsgraph::StaticGraphOptions Options;
+		CSector* Sector = nullptr;
+		CFrustum Frustum;
 		Fmatrix Transform;
 		Fvector Origin;
-		float NearPlane;
-		bool DrawPortals;
-		bool Consumed;
-		bool FromCamera;
-		xr_atomic_bool Ready{false};
-		xr_atomic_u32 Revision{0};
-		bool Matches(IRender_Sector* Start, const Fmatrix& Matrix, const Fvector& Position,
-			const R_dsgraph::StaticGraphOptions& Options) const;
+		CObject* Ignore = nullptr;
+		const light* DecorativeLight = nullptr;
+		bool Dynamic = false;
 	};
 
+	class GraphScope
+	{
+	public:
+		GraphScope(R_dsgraph_structure& Renderer, Graph* Input);
+		~GraphScope();
+		GraphScope(const GraphScope&) = delete;
+		GraphScope& operator=(const GraphScope&) = delete;
+
+	private:
+		R_dsgraph_structure& Renderer;
+		Graph* Input;
+	};
+
+	~SubspaceCapture();
+	Graph* QueueView(IRender_Sector* Sector, const Fmatrix& Transform, const Fvector& Origin,
+		const R_dsgraph::StaticGraphOptions& Options, bool Dynamic = false, CObject* Ignore = nullptr,
+		const light* DecorativeLight = nullptr);
+	bool Start(CRender& Renderer);
+	void Wait();
+	void FinishFrame();
+	void Reset();
+	static void ApplyPortals(Graph* Input);
+
+private:
 	void Run();
-	Pass* Find(IRender_Sector* Sector, const Fmatrix& Transform, const Fvector& Origin,
-		const R_dsgraph::StaticGraphOptions& Options) const;
-	xr_vector<xr_unique_ptr<Pass>> Passes;
-	xr_multimap<u32, Pass*> ByProjection;
+	void CollectQueued();
+	void Build(Graph& Input);
+	CPortalTraverser Traverser;
+	R_dsgraph::StaticGraphCapture PortalCapture;
+	xr_vector<xr_unique_ptr<Graph>> Graphs;
 	u32 Count = 0;
-	u32 Dispatched = 0;
-	u32 CameraFrame = u32(-1);
-	Fmatrix CameraTransform{};
-	xrCriticalSection QueueLock;
-	xr_deque<Pass*> Queue;
-	std::counting_semaphore<> Signal{0};
+	u32 Collected = 0;
+	CFrustum CameraFrustum;
+	CRender* Renderer = nullptr;
+	bool Pending = false;
+	std::exception_ptr BuildError;
+	std::binary_semaphore Begin{0};
+	std::binary_semaphore Done{0};
 	std::jthread Worker;
 };
 

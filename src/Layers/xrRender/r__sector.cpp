@@ -91,19 +91,11 @@ void CSector::traverse(CFrustum& F, _scissor& R_scissor, CPortalTraverser& Trave
 		{
 			return;
 		}
-		Traverser.StaticRoots.push_back({m_root, F});
+		Traverser.StaticRoots.push_back({this, F});
 	}
 	else
 	{
-		if (r_marker != Traverser.i_marker)
-		{
-			r_marker = Traverser.i_marker;
-			Traverser.r_sectors.push_back(this);
-			r_frustums.clear();
-			r_scissors.clear();
-		}
-		r_frustums.push_back(F);
-		r_scissors.push_back(R_scissor);
+		Traverser.AddSectorFrustum(this, F, R_scissor);
 	}
 
 	const bool DrawPortals = Capture ? Traverser.DrawStaticPortals : psGameFlags.test(rsDrawPortals) != 0;
@@ -169,7 +161,11 @@ void CSector::traverse(CFrustum& F, _scissor& R_scissor, CPortalTraverser& Trave
 
 		if (DrawPortals)
 		{
-			if (!Capture)
+			if (Capture)
+			{
+				Traverser.DebugPortals.push_back(PORTAL);
+			}
+			else
 			{
 				Traverser.fade_portal(PORTAL, 1.f);
 			}

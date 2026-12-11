@@ -9,6 +9,31 @@ bool light::HasDecorativeCasters() const
 	return std::ranges::any_of(decor_object, [](CObject* Object) { return Object && !Object->getDestroy(); });
 }
 
+#if RENDER == R_R4
+void CRender::QueueLightShadows(const light_Package& Package)
+{
+	PROF_EVENT("Render.LightShadows.Queue");
+	SpotShadowGraphs.clear();
+	const auto Options = GetShadowSubspaceOptions(ps_r2_ls_flags_ext.test(R4FLAG_TSHDOWS));
+	for (const auto* Light : Package.v_shadowed)
+	{
+		if (Light->flags.bHudMode ||
+			(Light->flags.bOccq && !Light->vis.pending && !Light->vis.visible && Device.dwFrame < Light->vis.frame2test))
+		{
+			continue;
+		}
+		const u32 Size = Light->GetShadowMapSize();
+		const Fmatrix Projection = Target->GetSpotShadowRasterProjection(Light->X.S.project, Size);
+		Fmatrix Transform;
+		Transform.mul(Projection, Light->X.S.view);
+		const auto* Decorative = Light->HasDecorativeCasters() ? Light : nullptr;
+		auto* Geometry = Subspaces.QueueView(Light->SpatialComponent->sector, Transform, Light->position, Options,
+			true, Light->ignore_object, Decorative);
+		SpotShadowGraphs.emplace(Light, SpotShadowGraph{Geometry, Light->X.S.view, Projection, Size});
+	}
+}
+#endif
+
 void	CRender::render_lights	(light_Package& LP)
 {
 	//////////////////////////////////////////////////////////////////////////
@@ -21,23 +46,27 @@ void	CRender::render_lights	(light_Package& LP)
 		for (u32 it=0; it<source.size(); it++)
 		{
 			light*	L		= source[it];
-			if(L->flags.bOccq)
+			if (L->flags.bOccq)
 			{
-				L->vis_update	();
-				if	(!L->vis.visible)	{
-					source.erase		(source.begin()+it);
-					it--;
-				}
-				else
+				L->vis_update();
+				if (!L->vis.visible)
 				{
-					if(!L->flags.bHudMode)
-						L->optimize_smap_size();
+					source.erase(source.begin() + it);
+					--it;
+					continue;
 				}
 			}
-			else
+			if (!L->flags.bHudMode)
 			{
-				if(!L->flags.bHudMode)
-					L->optimize_smap_size();
+#if RENDER == R_R4
+				const auto Prepared = SpotShadowGraphs.find(L);
+				if (Prepared != SpotShadowGraphs.end())
+				{
+					L->SetShadowMapSize(Prepared->second.TileSize);
+					continue;
+				}
+#endif
+				L->optimize_smap_size();
 			}
 		}
 	}
@@ -74,19 +103,6 @@ void	CRender::render_lights	(light_Package& LP)
 		std::reverse	(refactored.begin(),refactored.end());
 		LP.v_shadowed	= refactored;
 	}
-#if RENDER == R_R4
-	for (auto It = LP.v_shadowed.rbegin(); It != LP.v_shadowed.rend(); ++It)
-	{
-		const auto& Light = **It;
-		if (!Light.flags.bHudMode && !Light.HasDecorativeCasters())
-		{
-			Fmatrix Transform;
-			Transform.mul(Target->GetSpotShadowRasterProjection(Light), Light.X.S.view);
-			ShadowSubspaces.Add(*this, Light.SpatialComponent->sector, Transform, Light.position, ps_r2_ls_flags_ext.test(R4FLAG_TSHDOWS));
-		}
-	}
-	ShadowSubspaces.Dispatch();
-#endif
 	{
 		PROF_EVENT("SHADOWED_LIGHTS");
 		//////////////////////////////////////////////////////////////////////////
@@ -129,11 +145,22 @@ void	CRender::render_lights	(light_Package& LP)
 				phase = PHASE_SMAP;
 				r_pmask(true, /*!!RImplementation.o.Tshadows*/ps_r2_ls_flags_ext.test(R4FLAG_TSHDOWS));
 
-#ifdef USE_DX11
-				const Fmatrix ShadowProjection = Target->GetSpotShadowRasterProjection(*L);
+#if RENDER == R_R4
+				const auto Prepared = SpotShadowGraphs.find(L);
+				const auto* Capture = Prepared != SpotShadowGraphs.end() ? &Prepared->second : nullptr;
+				auto* Geometry = Capture ? Capture->Geometry : nullptr;
+				SubspaceCapture::GraphScope Scope(*this, Geometry);
+				SubspaceCapture::ApplyPortals(Geometry);
+				const Fmatrix ShadowProjection = Capture ? Capture->Projection : Target->GetSpotShadowRasterProjection(*L);
+				const Fmatrix& ShadowView = Capture ? Capture->View : L->X.S.view;
+				const bool decorative_light = L->flags.bHudMode || (Geometry && Geometry->DecorativeLight);
+				if (L->flags.bHudMode)
+				{
+					L_spot_s.push_back(L);
+				}
 #else
 				const Fmatrix& ShadowProjection = L->X.S.project;
-#endif
+				const Fmatrix& ShadowView = L->X.S.view;
 				PROF_EVENT("SHADOWED_LIGHTS_RENDER_SUBSPACE");
 				bool decorative_light = false;
 				if (L->flags.bHudMode)
@@ -156,15 +183,10 @@ void	CRender::render_lights	(light_Package& LP)
 				}
 				else
 				{
-					PROF_EVENT("r_dsgraph_render_subspace");
-#ifdef USE_DX11
-					Fmatrix ShadowFrustum;
-					ShadowFrustum.mul(ShadowProjection, L->X.S.view);
-#else
 					Fmatrix& ShadowFrustum = L->X.S.combine;
-#endif
 					r_dsgraph_render_subspace(L->SpatialComponent->sector, ShadowFrustum, L->position, true, false, L->ignore_object);
 				}
+#endif
 
 				if (L->flags.bOccq && !L->flags.bHudMode)
 					L->svis.begin();
@@ -177,7 +199,7 @@ void	CRender::render_lights	(light_Package& LP)
 					L_spot_s.push_back(L);
 					Target->phase_smap_spot(L);
 					RCache.set_xform_world(Fidentity);
-					RCache.set_xform_view(L->X.S.view);
+					RCache.set_xform_view(ShadowView);
 					RCache.set_xform_project(ShadowProjection);
 					r_dsgraph_render_graph(0);
 

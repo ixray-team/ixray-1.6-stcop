@@ -23,6 +23,48 @@ bool IsFpsShow = false;
 bool g_bLoaded = false;
 ref_light precache_light = 0;
 
+static thread_local bool g_RenderPreparationActive = false;
+
+void CRenderDevice::StartGameThread()
+{
+	if (GameThreadPending)
+	{
+		GameThreadPending = false;
+		secondary_tasks.run(&XRay::Engine::GameThread);
+	}
+}
+
+void CRenderDevice::RunRenderPreparation(const xr_delegate<void()>& Work)
+{
+	g_RenderPreparationActive = true;
+	xr_scope_exit Restore([] { g_RenderPreparationActive = false; });
+	Work();
+}
+
+bool CRenderDevice::DeferRenderPreparationCallback(const xr_delegate<void()>& Callback)
+{
+	if (!IsRenderPreparationThread())
+	{
+		return false;
+	}
+	RenderPreparationCallbacks.push_back(Callback);
+	return true;
+}
+
+bool CRenderDevice::IsRenderPreparationThread() const
+{
+	return g_RenderPreparationActive;
+}
+
+void CRenderDevice::FlushRenderPreparationCallbacks()
+{
+	xr_scope_exit Clear([this] { RenderPreparationCallbacks.clear(); });
+	for (const auto& Callback : RenderPreparationCallbacks)
+	{
+		Callback();
+	}
+}
+
 bool CRenderDevice::Begin()
 {
 	PROF_EVENT("Render: Begin");
@@ -225,7 +267,12 @@ void CRenderDevice::on_idle		()
 		::Render->OnCameraUpdated();
 	}
 	
-	secondary_tasks.run(&XRay::Engine::GameThread);
+	GameThreadPending = true;
+	// Deferred render preparation updates the same objects as the game task.
+	if (!::Render || !::Render->DefersGameThread())
+	{
+		StartGameThread();
+	}
 
 	if (!g_dedicated_server)
 	{
@@ -253,6 +300,7 @@ void CRenderDevice::on_idle		()
 			}
 		}
 	}
+	StartGameThread();
 	secondary_tasks.wait();
 
 	Device.EndRender();

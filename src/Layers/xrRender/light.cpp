@@ -1,8 +1,5 @@
 #include "stdafx.h"
 #include "light.h"
-#if RENDER == R_R4
-#include "FullDetailDistance.h"
-#endif
 
 static const float	SQRT2		=	1.4142135623730950488016887242097f;
 static const float	RSQRTDIV2	=	0.70710678118654752440084436210485f;
@@ -506,9 +503,19 @@ static u32 ShadowTileSize(u32 Type, const Fsphere& Bounds, const Fvector& direct
 	return new_size;
 }
 
+u32 light::GetShadowMapSize() const
+{
+	return ShadowTileSize(flags.type, SpatialComponent->sphere, direction, range, cone, X.S.size, X.S.CachedQuality);
+}
+
 void light::optimize_smap_size()
 {
-	X.S.size = ShadowTileSize(flags.type, SpatialComponent->sphere, direction, range, cone, X.S.size, X.S.CachedQuality);
+	SetShadowMapSize(GetShadowMapSize());
+}
+
+void light::SetShadowMapSize(u32 Size)
+{
+	X.S.size = Size;
 	X.S.CachedQuality = ps_r2_ls_squality;
 	X.S.posX = 0;
 	X.S.posY = 0;
@@ -569,78 +576,6 @@ void light::optimize_smap_size()
 //								+X,				-X,				+Y,				-Y,			+Z,				-Z
 static	Fvector cmNorm[6]	= {{0.f,1.f,0.f}, {0.f,1.f,0.f}, {0.f,0.f,-1.f},{0.f,0.f,1.f}, {0.f,1.f,0.f}, {0.f,1.f,0.f}};
 static	Fvector cmDir[6]	= {{1.f,0.f,0.f}, {-1.f,0.f,0.f},{0.f,1.f,0.f}, {0.f,-1.f,0.f},{0.f,0.f,1.f}, {0.f,0.f,-1.f}};
-
-#if RENDER == R_R4
-void CRender::QueueCameraLightShadows()
-{
-	if (o.noshadows || !g_SpatialSpace)
-	{
-		return;
-	}
-	CFrustum Frustum;
-	Frustum.CreateFromMatrix(Device.mFullTransform, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
-	xr_vector<ISpatialShared> Candidates;
-	g_SpatialSpace->q_frustum(Candidates, ISpatial_DB::O_ORDERED, ESPATIAL_TYPE::LIGHTSOURCE, Frustum);
-	const float FogDistance = g_pGamePersistent->Environment().CurrentEnv->fog_distance;
-	const float DetailDistance = FullDetailDistance::Get();
-	const bool Translucent = ps_r2_ls_flags_ext.test(R4FLAG_TSHDOWS);
-	for (const auto& Spatial : Candidates)
-	{
-		auto* Light = static_cast<light*>(Spatial->dcast_Light());
-		if (!Light || !Light->flags.bShadow || Light->flags.bHudMode || Light->HasDecorativeCasters() ||
-			(Light->flags.bStatic && !ps_r2_ls_flags.test(R2FLAG_R1LIGHTS)) ||
-			Device.vCameraPosition.distance_to_sqr(Spatial->sphere.P) > _sqr(FogDistance) ||
-			FullDetailDistance::IsBeyond(*Spatial, DetailDistance))
-		{
-			continue;
-		}
-		auto* Sector = Spatial->sector;
-		if (!Sector && Sectors.size() == 1)
-		{
-			Sector = Sectors.front();
-		}
-		if (!Sector)
-		{
-			continue;
-		}
-		auto QueueFace = [&](const light& Face, u32 Type, const Fsphere& Bounds, const Fvector& Position, const Fvector& Direction,
-			const Fvector& Right, float Cone, float Range)
-		{
-			if (Face.flags.bOccq && !Face.vis.visible && Device.dwFrame < Face.vis.frame2test)
-			{
-				return;
-			}
-			const u32 Size = ShadowTileSize(Type, Bounds, Direction, Range, Cone, Face.X.S.size, Face.X.S.CachedQuality);
-			Fmatrix View, Projection, Transform;
-			ShadowMatrices(LightBasis(Position, Direction, Right), Cone, Light->virtual_size, Range, View, Projection);
-			Transform.mul(Target->GetSpotShadowRasterProjection(Projection, Size), View);
-			ShadowSubspaces.Add(*this, Sector, Transform, Position, Translucent, true);
-		};
-		if (Light->flags.type == IRender_Light::SPOT)
-		{
-			QueueFace(*Light, IRender_Light::SPOT, Spatial->sphere, Light->position, Light->direction, Light->right, Light->cone, Light->range);
-		}
-		else if (Light->flags.type == IRender_Light::POINT)
-		{
-			for (u32 Index = 0; Index < 6; ++Index)
-			{
-				const auto* Face = Light->omnipart[Index];
-				if (Face)
-				{
-					Fvector Right;
-					Right.crossproduct(cmNorm[Index], cmDir[Index]);
-					const float Range = fsimilar(Face->range, Light->range, std::max(Face->range * 0.1f, EPS)) ? Face->range : Light->range;
-					const Fvector& Position = Face->position.similar(Light->position, EPS) ? Face->position : Light->position;
-					Fsphere Bounds;
-					Bounds.R = Range * RSQRTDIV2;
-					Bounds.P.mad(Position, cmDir[Index], Bounds.R);
-					QueueFace(*Face, IRender_Light::OMNIPART, Bounds, Position, cmDir[Index], Right, PI_DIV_2, Range);
-				}
-			}
-		}
-	}
-}
-#endif
 
 void light::export_(light_Package& package)
 {

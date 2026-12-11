@@ -157,6 +157,8 @@ public:
 #if (RENDER==R_R2) || (RENDER==R_R4) || defined(_EDITOR)
 	void			xform_calc				();
 #ifndef _EDITOR
+	u32 GetShadowMapSize() const;
+	void SetShadowMapSize(u32 Size);
 	void			optimize_smap_size		();
 	bool HasDecorativeCasters() const;
 	void			vis_prepare				();

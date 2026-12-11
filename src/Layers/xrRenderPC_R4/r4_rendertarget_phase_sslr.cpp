@@ -152,8 +152,8 @@ void CRender::render_reflections()
 
 		static Fmatrix EnvProject;
 
-		static Fmatrix EnvView;
-		static Fmatrix EnvFullTransform;
+		Fmatrix EnvViews[6];
+		SubspaceCapture::Graph* ReflectionGraphs[6];
 
 		static Fvector cmNorm[6];
 		static Fvector cmDir[6];
@@ -185,8 +185,6 @@ void CRender::render_reflections()
 			CurrentEnv->far_plane * 0.4f
 		);
 
-		RCache.set_xform_project(EnvProject);
-
 		Fvector4 fog_color4 = 
 		{
 			CurrentEnv->fog_far,
@@ -198,12 +196,22 @@ void CRender::render_reflections()
 		phase = PHASE_REFLECT;
 		r_pmask(true, false);
 
-		for (u32 i = 0; i < 6; ++i)
+		const auto Options = GetSubspaceOptions();
+		for (u32 Face = 0; Face < std::size(EnvViews); ++Face)
 		{
-			EnvView.build_camera_dir(Device.vCameraPosition, cmDir[i], cmNorm[i]);
-			EnvFullTransform.mul(EnvProject, EnvView);
+			EnvViews[Face].build_camera_dir(Device.vCameraPosition, cmDir[Face], cmNorm[Face]);
+			Fmatrix Transform;
+			Transform.mul(EnvProject, EnvViews[Face]);
+			ReflectionGraphs[Face] = Subspaces.QueueView(pLastSector, Transform, Device.vCameraPosition, Options);
+		}
+		Subspaces.Start(*this);
+		RCache.set_xform_project(EnvProject);
+		Subspaces.Wait();
 
-			r_dsgraph_render_subspace(pLastSector, EnvFullTransform, Device.vCameraPosition, false, false);
+		for (u32 i = 0; i < std::size(EnvViews); ++i)
+		{
+			SubspaceCapture::GraphScope Scope(*this, ReflectionGraphs[i]);
+			SubspaceCapture::ApplyPortals(ReflectionGraphs[i]);
 
 			GRHI->ClearTarget(Target->rt_Reflection_temp->pRT[i], (const float*)&fog_color4);
 
@@ -223,7 +231,7 @@ void CRender::render_reflections()
 			RCache.set_Stencil(FALSE);
 			RCache.set_ColorWriteEnable();
 
-			RCache.set_xform_view(EnvView);
+			RCache.set_xform_view(EnvViews[i]);
 
 			r_dsgraph_render_graph(0);
 		}
