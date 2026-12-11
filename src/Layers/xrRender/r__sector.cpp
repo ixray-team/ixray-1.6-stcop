@@ -150,12 +150,20 @@ void CSector::traverse(CFrustum& F, _scissor& R_scissor, CPortalTraverser& Trave
 		// Early-out sphere
 		if (!F.testSphere_dirty(PORTAL->S.P,PORTAL->S.R))	continue;
 
-		if (NearPortal)
+		const auto CrossPortal = [&](CFrustum& Frustum, _scissor& Scissor)
 		{
+			if (Traverser.RecordCrossedPortals)
+			{
+				Traverser.CrossedPortals.push_back(PORTAL);
+			}
 			++*Visits;
 			*OnPath = true;
-			pSector->traverse(F, R_scissor, Traverser);
+			pSector->traverse(Frustum, Scissor, Traverser);
 			*OnPath = false;
+		};
+		if (NearPortal)
+		{
+			CrossPortal(F, R_scissor);
 			continue;
 		}
 
@@ -261,10 +269,7 @@ void CSector::traverse(CFrustum& F, _scissor& R_scissor, CPortalTraverser& Trave
 		// Create _new_ frustum and recurse
 		CFrustum				Clip;
 		Clip.CreateFromPortal(P, PORTAL->P.n, Traverser.i_vBase, Traverser.i_mXFORM);
-		++*Visits;
-		*OnPath = true;
-		pSector->traverse(Clip, scissor, Traverser);
-		*OnPath = false;
+		CrossPortal(Clip, scissor);
 	}
 }
 

@@ -279,7 +279,8 @@ bool CRender::render_main(bool deffered, bool zfill, bool DrawStaticBeforeBones,
 				ViewBase,
 				vLastCameraPos,
 				mftrans,
-				CPortalTraverser::VQ_HOM + CPortalTraverser::VQ_SSA + CPortalTraverser::VQ_FADE
+				CPortalTraverser::VQ_HOM + CPortalTraverser::VQ_SSA + CPortalTraverser::VQ_FADE,
+				StaticCapture && psDeviceFlags.test(rsDrawStatic)
 				//. disabled scissoring (HW.Caps.bScissor?CPortalTraverser::VQ_SCISSOR:0)	// generate scissoring info
 				);
 		}

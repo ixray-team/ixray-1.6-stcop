@@ -102,7 +102,7 @@ public:
 									CPortalTraverser	();
 	void							initialize			();
 	void							destroy				();
-	void							traverse			(IRender_Sector* start, CFrustum& F, Fvector& vBase, Fmatrix& mXFORM, u32 options);
+	void							traverse			(IRender_Sector* start, CFrustum& F, Fvector& vBase, Fmatrix& mXFORM, u32 options, bool RecordPortals = false);
 	void							fade_portal			(CPortal* _p, float ssa);
 	void							fade_render			();
 	bool							IsNearPortal		(const CPortal& Portal) const;
@@ -114,10 +114,11 @@ public:
 	};
 
 	void TraverseStatic(CSector* Sector, CFrustum& Frustum, Fmatrix& Transform, float NearPlane, bool DrawPortals,
-		const R_dsgraph::StaticGraphCapture& Graph, const Fvector& Origin, u32 Options);
+		const R_dsgraph::StaticGraphCapture& Graph, const Fvector& Origin, u32 Options, bool RecordPortals = false);
 	void AdoptSubspace(CSector* Sector, const Fmatrix& Transform, const Fvector& Origin, const xr_vector<StaticRoot>& Roots);
 	xr_vector<StaticRoot> StaticRoots;
 	xr_vector<CPortal*> DebugPortals;
+	xr_vector<const CPortal*> CrossedPortals;
 
 private:
 	friend class CSector;
@@ -131,6 +132,7 @@ private:
 	xr_hash_map<const CPortal*, PortalVisit> StaticVisits;
 	const R_dsgraph::StaticGraphCapture* Capture = nullptr;
 	bool DrawStaticPortals = false;
+	bool RecordCrossedPortals = false;
 };
 
 extern	CPortalTraverser PortalTraverser	;
