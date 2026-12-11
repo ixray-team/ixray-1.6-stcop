@@ -683,6 +683,10 @@ extern float fps_smoothing_alpha;
 
 extern bool use_smoothed_delta;
 
+#ifdef IXR_WINDOWS
+bool g_BorderlessWindow = false;
+#endif
+
 #ifdef IXRAY_PROFILER
 class CCC_Profiler : public IConsole_Command
 {
@@ -788,6 +792,9 @@ void CCC_Register()
 
 	CMD3(CCC_Mask32,		"rs_v_sync",			&psDeviceFlags,		rsVSync				);
 	
+#ifdef IXR_WINDOWS
+	CMD2(CCC_Boolean, "rs_borderless", &g_BorderlessWindow);
+#endif
 #ifdef MASTER_GOLD
 	CMD3(CCC_Mask32, "rs_fullscreen", &psDeviceFlags, rsFullscreen);
 #endif // MASTER_GOLD
