@@ -1237,6 +1237,7 @@ void CRender::ResetSceneCapture()
 	WorldBoneFrame = u32(-1);
 	WorldBones.store(WorldBoneState::Idle, std::memory_order_relaxed);
 	WorldRenderables.clear();
+	WorldLights.clear();
 	WorldBoneInputs.clear();
 	DiscardCameraStaticDraws();
 	SpotShadowRecorder.reset();

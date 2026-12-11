@@ -51,6 +51,7 @@ void CRender::QueueWorldBones()
 	CFrustum Frustum;
 	Frustum.CreateFromMatrix(WorldBoneView, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
 	QueryMainRenderables(WorldRenderables, Frustum);
+	WorldLights.clear();
 
 	const auto* ViewObject = g_pGameLevel->CurrentViewEntity();
 	const auto* ViewRoot = ViewObject ? ViewObject->H_Root() : nullptr;
@@ -60,6 +61,10 @@ void CRender::QueueWorldBones()
 	const float FullDetail = FullDetailDistance::Get();
 	for (const auto& Spatial : WorldRenderables)
 	{
+		if ((Spatial->type & ESPATIAL_TYPE::LIGHTSOURCE) != ESPATIAL_TYPE::NONE)
+		{
+			WorldLights.push_back(Spatial.get());
+		}
 		if ((Spatial->type & ESPATIAL_TYPE::RENDERABLE) == ESPATIAL_TYPE::NONE ||
 			Device.vCameraPosition.distance_to_sqr(Spatial->sphere.P) >= FogDistanceSquared ||
 			FullDetailDistance::IsBeyond(*Spatial, FullDetail) ||
@@ -172,7 +177,45 @@ void CRender::UpdateMainLightTracking()
 	}
 }
 
-bool CRender::render_main(bool deffered, bool zfill, bool DrawStaticBeforeBones)
+void CRender::CollectMainLight(ISpatial& Spatial, float DetailDistance)
+{
+	auto* Light = static_cast<light*>(Spatial.dcast_Light());
+	if (!Light || (FullDetailDistance::IsBeyond(Spatial, DetailDistance) && !Light->flags.bHudMode))
+	{
+		return;
+	}
+	Spatial.spatial_updatesector();
+	if (Spatial.sector && (Light->flags.bHudMode || (HOM.visible(Spatial.sphere) && Light->get_LOD() > EPS_L)))
+	{
+		Lights.add_light(Light);
+	}
+}
+
+CRender::SpotDetailPreparation CRender::PrepareSpotShadowRecording()
+{
+	const bool PrepareDetails = Details && g_SpotShadowRecordingMode == 2 && g_SpotShadowDetailsWorker &&
+		ps_r2_ls_flags.test(R2FLAG_LIGHTS_DETAILS) && !Lights.package.v_shadowed.empty();
+	const bool DetailsPrepared = PrepareDetails && Details->PrepareRender();
+	if (g_SpotShadowRecordingMode)
+	{
+		if (!SpotShadowRecorder)
+		{
+			SpotShadowRecorder = xr_make_unique<SpotShadowRecording>();
+		}
+		SpotShadowRecorder->Prepare(*this, Lights.package, g_SpotShadowRecordingMode, DetailsPrepared);
+	}
+	else if (SpotShadowRecorder)
+	{
+		SpotShadowRecorder.reset();
+	}
+	if (!PrepareDetails)
+	{
+		return SpotDetailPreparation::DrawNormally;
+	}
+	return DetailsPrepared ? SpotDetailPreparation::Prepared : SpotDetailPreparation::Unavailable;
+}
+
+bool CRender::render_main(bool deffered, bool zfill, bool DrawStaticBeforeBones, SpotDetailPreparation* EarlySpotDetails)
 {
 	DiscardCameraStaticDraws();
 	bool StaticDrawn = false;
@@ -196,10 +239,10 @@ bool CRender::render_main(bool deffered, bool zfill, bool DrawStaticBeforeBones)
 	// Calculate sector(s) and their objects
 	if (pLastSector)		
 	{
+		const bool UsePreparedFrustum = deffered && WorldBoneFrame == Device.dwFrame &&
+			std::memcmp(&WorldBoneView, &Device.mFullTransform, sizeof(Fmatrix)) == 0;
 		if(deffered)
 		{
-			const bool UsePreparedFrustum = WorldBoneFrame == Device.dwFrame &&
-				std::memcmp(&WorldBoneView, &Device.mFullTransform, sizeof(Fmatrix)) == 0;
 			if (UsePreparedFrustum)
 			{
 				lstRenderablesMain.swap(WorldRenderables);
@@ -214,6 +257,7 @@ bool CRender::render_main(bool deffered, bool zfill, bool DrawStaticBeforeBones)
 				UpdateMainLightTracking();
 			}
 		}
+		const bool DrawStaticEarly = DrawStaticBeforeBones && mapHUDScopeMask.size() == 0 && !DEV->HasScopeMaskElements();
 		Fmatrix mftrans;
 		if(zfill)
 		{
@@ -238,6 +282,29 @@ bool CRender::render_main(bool deffered, bool zfill, bool DrawStaticBeforeBones)
 				CPortalTraverser::VQ_HOM + CPortalTraverser::VQ_SSA + CPortalTraverser::VQ_FADE
 				//. disabled scissoring (HW.Caps.bScissor?CPortalTraverser::VQ_SCISSOR:0)	// generate scissoring info
 				);
+		}
+		const float full_detail_distance = FullDetailDistance::Get();
+		if (EarlySpotDetails)
+		{
+			PROF_EVENT("Render.SpotShadow.QueueEarly");
+			if (UsePreparedFrustum)
+			{
+				for (auto* Spatial : WorldLights)
+				{
+					CollectMainLight(*Spatial, full_detail_distance);
+				}
+			}
+			else
+			{
+				for (const auto& Spatial : lstRenderablesMain)
+				{
+					if (Spatial && (Spatial->type & ESPATIAL_TYPE::LIGHTSOURCE) != ESPATIAL_TYPE::NONE)
+					{
+						CollectMainLight(*Spatial, full_detail_distance);
+					}
+				}
+			}
+			*EarlySpotDetails = PrepareSpotShadowRecording();
 		}
 		// Determine visibility for static geometry hierrarhy
 		if (psDeviceFlags.test(rsDrawStatic) && !AdoptStaticScene(deffered, zfill, dont_test_sectors))
@@ -275,7 +342,7 @@ bool CRender::render_main(bool deffered, bool zfill, bool DrawStaticBeforeBones)
 				}
 			}
 		}
-		if (DrawStaticBeforeBones && mapHUDScopeMask.size() == 0 && !DEV->HasScopeMaskElements())
+		if (DrawStaticEarly)
 		{
 			// Scope masks require the HUD-first order of the unsplit path.
 			Device.Statistic->RenderCALC.End();
@@ -298,17 +365,24 @@ bool CRender::render_main(bool deffered, bool zfill, bool DrawStaticBeforeBones)
 #if defined(IXRAY_PROFILER)
 		OPTICK_TAG("World bones preparation mode", g_PrepareWorldBones);
 #endif
-		const float full_detail_distance = FullDetailDistance::Get();
 		// Traverse frustums
 		for (u32 o_it=0; o_it<lstRenderablesMain.size(); o_it++)
 		{
 			ISpatial*	spatial	= lstRenderablesMain[o_it].get();
 			if	(0==spatial) continue;
 
+			const bool IsLight = (spatial->type & ESPATIAL_TYPE::LIGHTSOURCE) != ESPATIAL_TYPE::NONE;
+			if (deffered && IsLight)
+			{
+				if (!EarlySpotDetails)
+				{
+					CollectMainLight(*spatial, full_detail_distance);
+				}
+				continue;
+			}
 			if (FullDetailDistance::IsBeyond(*spatial, full_detail_distance))
 			{
-				light* L = (spatial->type & ESPATIAL_TYPE::LIGHTSOURCE) != ESPATIAL_TYPE::NONE ?
-					(light*)spatial->dcast_Light() : nullptr;
+				const auto* L = IsLight ? static_cast<light*>(spatial->dcast_Light()) : nullptr;
 				if (!L || !L->flags.bHudMode)
 					continue;
 			}
@@ -317,31 +391,8 @@ bool CRender::render_main(bool deffered, bool zfill, bool DrawStaticBeforeBones)
 			CSector* sector = (CSector*)spatial->sector;
 			if	(0==sector) continue;
 
-			if ((spatial->type & ESPATIAL_TYPE::LIGHTSOURCE) != ESPATIAL_TYPE::NONE && deffered)
-			{
-				// hud lightsource
-				if(light* L = (light*)(spatial->dcast_Light()))
-				{
-					if(L->flags.bHudMode)
-					{
-						Lights.add_light(L);
-						continue;
-					}
-				}
-			}
-
 			if(!HOM.visible(spatial->sphere)) continue;
 
-			if ((spatial->type & ESPATIAL_TYPE::LIGHTSOURCE) != ESPATIAL_TYPE::NONE && deffered)
-			{
-				// lightsource
-				if(light* L = (light*)(spatial->dcast_Light()))
-				{
-					if (L->get_LOD()>EPS_L&&!L->flags.bHudMode)
-						Lights.add_light(L);
-				}
-				continue;
-			}
 			if (dont_test_sectors)
 			{
 				if ((spatial->type & ESPATIAL_TYPE::RENDERABLE) != ESPATIAL_TYPE::NONE && psDeviceFlags.test(rsDrawDynamic))
@@ -693,8 +744,10 @@ void CRender::Render()
 	phase										= PHASE_NORMAL;
 
 	const bool SplitScene = ps_r2_ls_flags.test(R2FLAG_EXP_SPLIT_SCENE);
+	SpotDetailPreparation SpotDetails = SpotDetailPreparation::NotQueued;
 	const bool StaticDrawn = render_main(true, false,
-		g_DrawStaticBeforeWorldBones && SplitScene && WorldBoneFrame == Device.dwFrame);
+		g_DrawStaticBeforeWorldBones && SplitScene && WorldBoneFrame == Device.dwFrame,
+		g_SpotShadowRecordingMode == 2 ? &SpotDetails : nullptr);
 #if defined(IXRAY_PROFILER)
 	OPTICK_TAG("Early static G-buffer mode", g_DrawStaticBeforeWorldBones);
 	OPTICK_TAG("Early static G-buffer used", int(StaticDrawn));
@@ -702,32 +755,21 @@ void CRender::Render()
 	r_pmask										(true,false);	// disable priority "1"
 	Device.Statistic->RenderCALC.End			();
 	QueueLightShadows(Lights.package);
-	const bool PrepareSpotDetails = Details && g_SpotShadowRecordingMode == 2 && g_SpotShadowDetailsWorker &&
-		ps_r2_ls_flags.test(R2FLAG_LIGHTS_DETAILS) && !Lights.package.v_shadowed.empty();
-	const bool DetailsPrepared = PrepareSpotDetails && Details->PrepareRender();
+	if (SpotDetails == SpotDetailPreparation::NotQueued)
+	{
+		SpotDetails = PrepareSpotShadowRecording();
+	}
 	const auto DrawDetails = [&]
 	{
-		if (DetailsPrepared)
+		if (SpotDetails == SpotDetailPreparation::Prepared)
 		{
 			Details->RenderPrepared();
 		}
-		else if (Details && !PrepareSpotDetails)
+		else if (Details && SpotDetails == SpotDetailPreparation::DrawNormally)
 		{
 			Details->Render();
 		}
 	};
-	if (g_SpotShadowRecordingMode)
-	{
-		if (!SpotShadowRecorder)
-		{
-			SpotShadowRecorder = xr_make_unique<SpotShadowRecording>();
-		}
-		SpotShadowRecorder->Prepare(*this, Lights.package, g_SpotShadowRecordingMode, DetailsPrepared);
-	}
-	else if (SpotShadowRecorder)
-	{
-		SpotShadowRecorder.reset();
-	}
 
 	const bool split_the_scene_to_minimize_wait = SplitScene && mapHUDScopeMask.size() == 0;
 	rmNormal();
