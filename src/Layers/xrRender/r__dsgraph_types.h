@@ -199,6 +199,8 @@ namespace R_dsgraph
 		bool Distortion;
 		bool ClearBB;
 		bool PassMask[3];
+
+		bool operator==(const StaticGraphOptions&) const = default;
 	};
 
 #if RENDER == R_R4

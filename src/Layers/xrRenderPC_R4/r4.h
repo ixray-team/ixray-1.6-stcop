@@ -174,6 +174,8 @@ private:
 	bool render_main(bool Deferred, bool ZFill = false, bool DrawStaticBeforeBones = false, SpotDetailPreparation* EarlySpotDetails = nullptr);
 	void FinishStaticSceneFrame() override;
 
+	xr_array<xr_optional<SubspaceCapture::Graph>, 6> ReflectionGraphs{};
+	CPortalTraverser ReflectionTraverser;
 	xr_array<SubspaceCapture::Graph*, 3> SunShadowGraphs{};
 	xr_array<sun::CascadePreparation, 3> PreparedSunCascades;
 	STextureList SunShadowEmptyTextures;

@@ -252,6 +252,7 @@ public:
 	bool CanQueueViews() const { return !Sealed; }
 	void Seal();
 	void BuildStatic(Graph& Input);
+	static void BuildStatic(Graph& Input, CPortalTraverser& Traverser);
 	void RecordCaster(IRenderable& Renderable);
 	bool PrepareDynamicInputs();
 	void CaptureDynamics();
