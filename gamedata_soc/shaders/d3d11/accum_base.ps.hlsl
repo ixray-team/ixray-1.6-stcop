@@ -5,7 +5,18 @@
 #include "ScreenSpaceContactShadows.hlsl"
 
 uniform float4 m_lmap[2];
+uniform float4 m_lmap_w;
 uniform int Ldynamic_hud;
+
+#if defined(USE_LMAP) && (defined(USE_SHADOW) || defined(USE_SMAP))
+uniform float4 m_shadow_tile;
+
+bool IsInsideSpotShadow(float4 Projected)
+{
+    return Projected.w > EPS_S && Projected.z >= 0.0f && Projected.z <= Projected.w &&
+        all(Projected.xy >= m_shadow_tile.xy * Projected.w) && all(Projected.xy <= m_shadow_tile.zw * Projected.w);
+}
+#endif
 
 [earlydepthstencil] //LVutner: Force early-z
 float4 main(p_volume I, float4 pos2d : SV_POSITION) : SV_Target
@@ -33,7 +44,16 @@ float4 main(p_volume I, float4 pos2d : SV_POSITION) : SV_Target
     PS = mul(m_shadow, Point);
 
 #ifdef USE_SHADOW
-    Lightmap *= max(Ldynamic_hud, shadow_local(PS.xyz / PS.w));
+    #ifdef USE_LMAP
+        // The captured shadow frustum can lag behind a moving light.
+        [branch]
+        if (IsInsideSpotShadow(PS))
+        {
+            Lightmap *= max(Ldynamic_hud, shadow_local(PS.xyz / PS.w));
+        }
+    #else
+        Lightmap *= max(Ldynamic_hud, shadow_local(PS.xyz / PS.w));
+    #endif
 
     #ifdef USE_HUD_SHADOWS
 		[branch]
@@ -44,22 +64,24 @@ float4 main(p_volume I, float4 pos2d : SV_POSITION) : SV_Target
     #endif
 #endif
 
-#if defined(USE_LMAP) || defined(USE_SMAP)
-	Point = float4(O.Point.xyz, 1.0f);
-	PS = mul(m_shadow, Point);
-#endif
-
 #ifdef USE_SMAP
-	Lightmap *= O.Depth > 0.02f ? s_mask.SampleLevel(smp_rtlinear, PS.xy / PS.w, 0.0f).xyz : 1.0f;
+    PS = mul(m_shadow, float4(O.Point.xyz, 1.0f));
+    #ifdef USE_LMAP
+        if (O.Depth > 0.02f && IsInsideSpotShadow(PS))
+        {
+            Lightmap *= s_mask.SampleLevel(smp_rtlinear, PS.xy / PS.w, 0.0f).xyz;
+        }
+    #else
+        Lightmap *= O.Depth > 0.02f ? s_mask.SampleLevel(smp_rtlinear, PS.xy / PS.w, 0.0f).xyz : 1.0f;
+    #endif
 #endif
 
 #ifdef USE_LMAP
-    #ifdef USE_LMAPXFORM
-		PS.x = dot(Point, m_lmap[0]);
-		PS.y = dot(Point, m_lmap[1]);
-    #endif
-	
-    Lightmap *= GammaToLinear(s_lmap.SampleLevel(smp_rtlinear, PS.xy / PS.w, 0.0f).xyz);
+    float4 CookiePoint = float4(O.Point.xyz, 1.0f);
+    float2 CookieXY = float2(dot(CookiePoint, m_lmap[0]), dot(CookiePoint, m_lmap[1]));
+    float CookieW = dot(CookiePoint, m_lmap_w);
+    float2 CookieUV = CookieXY / max(CookieW, EPS_S);
+    Lightmap *= CookieW > EPS_S ? GammaToLinear(s_lmap.SampleLevel(smp_rtlinear, CookieUV, 0.0f).xyz) : 0.0f;
 #endif
 	
     return float4(Lightmap * Light, 0.0f);
