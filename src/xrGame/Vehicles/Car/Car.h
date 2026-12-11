@@ -630,6 +630,8 @@ public:
 		float								wheel_diff_power	;
 		float								suspension_distance ;
 		float SuspensionFreeDroop = 0.f;
+		// One stroke contributes to one knock until the wheel returns inside its limit.
+		u64 SuspensionImpactId = 0;
 		xr_optional<bool> WheelGravityOverride;
 		float								suspension_force_inc;
 		float								suspension_spring_factor;
@@ -1070,6 +1072,19 @@ virtual void ApplyDamage(u16 level);
 		ref_sound					snd_engine_start					;
 		ref_sound					snd_engine_stop						;
 		xr_vector<ref_sound>		snd_transmission					;
+		xr_vector<ref_sound>		snd_suspension						;
+		struct SSuspensionImpact
+		{
+			u64 Id = 0;
+			float Peak = 0.f;
+			float AppliedVolume = 0.f;
+			Fvector LocalPos{};
+		};
+		SSuspensionImpact PendingSuspensionImpact{1};
+		xr_vector<SSuspensionImpact> SuspensionImpacts; // Indexed by sound variant; tails can overlap.
+		size_t LastSuspensionVariant = 0;
+		float LastSuspensionSoundTime = -1000.f;
+		xr_vector<ref_sound>		snd_lights							;
 		ref_sound					snd_gas								;
 		ref_sound					snd_brake_release					;
 		ref_sound					snd_valve							;
@@ -1103,6 +1118,8 @@ virtual void ApplyDamage(u16 level);
 		void	SwitchState			(ESoundState new_state)		;
 		void	SetSoundPosition	(ref_sound	&snd)			;
 		void	SetEngineSoundPosition	(ref_sound &snd)		;
+		void RecordSuspensionTravel(SWheel& Wheel, float Distance, const Fvector& LocalPos);
+		void UpdateSuspensionSounds();
 		void	SwitchOff			()							;
 		void	SwitchOn			()							;
 		void	Init				()							;
@@ -1113,6 +1130,8 @@ virtual void ApplyDamage(u16 level);
 		void	StopSounds			(ESoundState new_state)		;
 		void	Drive				()							;
 		void	TransmissionSwitch	()							;
+		void	Suspension			()							;
+		void	LightsSwitch		()							;
 		void	Gas					()							;
 		void	BrakeRelease		()							;
 		void	Valve				()							;
@@ -1366,6 +1385,7 @@ private:
 		SoundEventNitroStart = 1 << 1,
 		SoundEventNitroStop = 1 << 2,
 		SoundEventBrakeRelease = 1 << 3,
+		SoundEventSuspension = 1 << 4,
 	};
 	u8						m_pending_sound_events = 0;
 	void					PlaySoundEvent(u8 Events);
@@ -1539,6 +1559,7 @@ private:
 	void				 Unclutch							()	;
 	void				 SwitchEngine						()	;
 	void				 SwitchEngineDoors					()  ;
+	void				 ToggleLights						()	;
 	void				 NeutralDrive						()	;
 	void				 UpdatePower						()	;
 	void UpdateStarterWatchdog();

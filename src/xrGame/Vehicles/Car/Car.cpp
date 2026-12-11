@@ -5086,6 +5086,10 @@ bool CCar::UpdateWheelPhysics()
 			UpdateWheelSuspension(Wheel);
 			UpdateWheelDownforce(Wheel);
 		}
+		else
+		{
+			Wheel.SuspensionImpactId = 0;
+		}
 
 		UpdateWheelTireSound(Wheel);
 
@@ -5425,6 +5429,11 @@ void CCar::UpdateWheelSuspension(SWheel& Wheel)
 
 		if (Distance > Wheel.suspension_distance)
 		{
+			if (m_car_sound != nullptr)
+			{
+				m_car_sound->RecordSuspensionTravel(Wheel, Distance, BoneForm.c);
+			}
+
 			float spring_req = spring_ + (Distance - Wheel.suspension_distance) * (spring_ / median) * Wheel.suspension_spring_factor * Wheel.suspension_force_inc;
 			float damping_req = damping_;
 			if (!AutoDamping)
@@ -5450,11 +5459,16 @@ void CCar::UpdateWheelSuspension(SWheel& Wheel)
 				damping_ = Wheel.damping_factor_default * sqrtf(spring_ / Wheel.spring_factor_default);
 			}
 		}
+		else
+		{
+			Wheel.SuspensionImpactId = 0;
+		}
 		Wheel.spring_last = spring_;
 		Wheel.damping_last = damping_;
 	}
 	else
 	{
+		Wheel.SuspensionImpactId = 0;
 		Wheel.spring_last = Wheel.spring_factor_default;
 		Wheel.damping_last = Wheel.damping_factor_default;
 	}

@@ -740,4 +740,6 @@ void CCar::RunSoundEvents(u8 Events)
 	}
 	if (Events & SoundEventBrakeRelease)
 		m_car_sound->BrakeRelease();
+	if (Events & SoundEventSuspension)
+		m_car_sound->Suspension();
 }

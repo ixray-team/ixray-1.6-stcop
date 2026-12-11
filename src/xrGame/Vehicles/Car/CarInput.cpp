@@ -262,7 +262,7 @@ void CCar::OnKeyboardPress(int cmd)
 		case kDROP:				m_car_sound->Horn(true);				break;
 		case kTORCH:
 		{
-			m_lights.SwitchLights();
+			ToggleLights();
 
 			if(OwnerActor() && m_torch_usage)
 				OwnerActor()->UseTorch();
@@ -865,7 +865,7 @@ void CCar::OnGamepadKeyPress(int id)
 		else
 			OnCameraChange(EctFirstCam);
 		break;
-	case kTORCH:	m_lights.SwitchLights();	break;
+	case kTORCH:	ToggleLights();	break;
 	case kUSE:		break;
 	};
 
