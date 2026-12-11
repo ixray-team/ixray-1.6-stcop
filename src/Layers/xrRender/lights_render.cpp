@@ -454,10 +454,19 @@ void	CRender::render_lights	(light_Package& LP)
 						L->flags.bShadow && !decorative_light && L->SpatialComponent->sphere.P.distance_to_sqr(RDEVICE.vCameraPosition) < _sqr(40.f))
 					{
 #if RENDER == R_R4
-						if (&LP != &LP_normal || !SpotShadowRecorder || !SpotShadowRecorder->TryExecuteDetails(*L))
+						// Match the visibility test in hw_Render_dump before binding either wave.
+						if (SectorsCount() > 1 && (!pOutdoorSector || PortalTraverser.i_marker != pOutdoorSector->r_marker))
+						{
+							PROF_EVENT("Render.SpotShadow.DetailsIndoor");
+							GRHI->StateManager->SetCullMode(ERHI_CULLMODE::BACK);
+						}
+						else if (&LP != &LP_normal || !SpotShadowRecorder || !SpotShadowRecorder->TryExecuteDetails(*L))
 #endif
 						{
 							PROF_EVENT("Render.SpotShadow.Details");
+#if RENDER == R_R4 && defined(IXRAY_PROFILER)
+							OPTICK_TAG("LP_normal", int(&LP == &LP_normal));
+#endif
 							Details->hw_Render(L);
 						}
 					}
