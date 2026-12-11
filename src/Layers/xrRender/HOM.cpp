@@ -360,6 +360,16 @@ void CHOM::PrepareStaticView(CFrustum& Base, const StaticView* ReadyView)
 	RenderLocked(Base);
 }
 
+void CHOM::CopyStaticView(StaticView& View)
+{
+	View.Enabled = bEnabled;
+	if (View.Enabled)
+	{
+		View.Projection = m_xform_01;
+		std::memcpy(View.Depth, Raster.get_depth_level(0), sizeof(View.Depth));
+	}
+}
+
 void CHOM::CaptureStaticView(StaticView& View, CFrustum& Base, Fmatrix& Transform, const Fvector& Camera, u32 Frame)
 {
 	View.Enabled = m_pModel != nullptr;

@@ -85,8 +85,13 @@ void CDetailManager::UnpackSlotItems(Slot* S)
 #ifndef _EDITOR 
 	extern float ps_r__detail_rnd_scale_min;
 	extern float ps_r__detail_rnd_scale_max;
+#if RENDER == R_R4 && !defined(_EDITOR)
+	float rnd_scale_min = DetailScaleMin;
+	float rnd_scale_max = DetailScaleMax;
+#else
 	float rnd_scale_min = ps_r__detail_rnd_scale_min;
 	float rnd_scale_max = ps_r__detail_rnd_scale_max;
+#endif
 #else
 	float rnd_scale_min = 0.5f;
 	float rnd_scale_max = 0.9f;
@@ -101,6 +106,9 @@ void CDetailManager::UnpackSlotItems(Slot* S)
 	CRandom r_jitter(p_rnd);
 	CRandom r_yaw(p_rnd);
 	CRandom r_scale(p_rnd);
+#if RENDER == R_R4 && !defined(_EDITOR)
+	CRandom WaveRandom(p_rnd);
+#endif
 
 	// Prepare to actual-bounds-calculations
 	Fbox Bounds, ItemBB; Bounds.invalidate();
@@ -110,7 +118,9 @@ void CDetailManager::UnpackSlotItems(Slot* S)
 	Fquaternion q;
 	Fmatrix mResult;
 	// Decompressing itself
+#if RENDER != R_R4 || defined(_EDITOR)
 	u32 max_items_in_slot = (d_size + 1) * (d_size + 1);
+#endif
 	bool empty_slot = true;
 	for (u32 z=0; z<=d_size; z++)
 	{
@@ -216,7 +226,11 @@ void CDetailManager::UnpackSlotItems(Slot* S)
 			mResult.k.x = r_yaw.randF(-0.99, 0.99);
 			mResult.k.z = r_yaw.randF(-0.99, 0.99);
 
+#if RENDER == R_R4 && !defined(_EDITOR)
+			u8 vis_ID = Dobj.m_Flags.is(DO_NO_WAVING) ? 0 : WaveRandom.randI(1, 3);
+#else
 			u8 vis_ID = Dobj.m_Flags.is(DO_NO_WAVING) ? 0 : Random.randI(1, 3);
+#endif
 			//чтобы (только) листики травы ложились на поверхность террейна
 			//	if (vis_ID == 0)
 			ground_correction(mResult, normal);
@@ -230,16 +244,20 @@ void CDetailManager::UnpackSlotItems(Slot* S)
 			float hemi = DS.r_qclr(DS.c_hemi, 15) + EPS;
 			hemi = DS.r_qclr(DS.c_dir, 15) > 0.07f ? hemi : -hemi;
 
-			CDetail::SlotItem* ItemP = items_pool.create();
-			ItemP->quat = { q.x, q.y, q.z };
-			ItemP->scale = scale;
-			ItemP->pos = Item_P;
-			ItemP->c_hemi = hemi;
-
 			SlotPart& SP = D.G[index];
 			SP.id = obj_id;
+#if RENDER == R_R4 && !defined(_EDITOR)
+			auto& Item = SP.items[vis_ID].emplace_back();
+#else
+			auto* ItemPtr = items_pool.create();
+			auto& Item = *ItemPtr;
 			SP.items[vis_ID].reserve(max_items_in_slot);
-			SP.items[vis_ID].push_back(ItemP);
+			SP.items[vis_ID].push_back(ItemPtr);
+#endif
+			Item.quat = {q.x, q.y, q.z};
+			Item.scale = scale;
+			Item.pos = Item_P;
+			Item.c_hemi = hemi;
 		}
 	}
 	if(empty_slot)

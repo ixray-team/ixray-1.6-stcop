@@ -44,12 +44,18 @@ class light;
 class CDetailManager
 {
 public:
+#if RENDER != R_R4 || defined(_EDITOR)
 	poolSS<CDetail::SlotItem, 4096> items_pool;
+#endif
 
 	struct SlotPart
 	{
 		u32 id; // ID модельки
+#if RENDER == R_R4 && !defined(_EDITOR)
+		xr_vector<CDetail::SlotItem> items[3];
+#else
 		xr_vector<CDetail::SlotItem*> items[3]; // список кустиков
+#endif
 
 		ICF SlotPart() : id(DetailSlot::ID_Empty){}
 	};
@@ -162,7 +168,7 @@ public:
 	DetailSlot&						QueryDB			(int sx, int sz);
     
 	void							cache_ReInitialize();
-	void							cache_Update	(const Fvector& view);
+	void							cache_Update	(const Fvector& view, bool FastDetails);
 	void							UnpackSlot		(int gx, int gz, Slot* D);
 	void							UnpackSlotItems	(Slot* D);
 
@@ -182,5 +188,21 @@ public:
 	void							cache_Alloc();
 	void							cache_Free();
 
-	virtual ~CDetailManager() {};
+	virtual ~CDetailManager();
+
+#if RENDER == R_R4 && !defined(_EDITOR)
+	CDetailManager();
+	bool HasPreparedBuffers() const { return FastDetailsReady[render_key]; }
+#endif
+
+private:
+	void WaitForUpdate();
+	void UpdateDetails(const Fvector& Camera, const CFrustum& View, bool FastDetails, float SsaDiscard);
+#if RENDER == R_R4 && !defined(_EDITOR)
+	class UpdateWorker;
+	std::unique_ptr<UpdateWorker> Worker;
+	bool FastDetailsReady[2]{};
+	float DetailScaleMin = 1.0f;
+	float DetailScaleMax = 1.0f;
+#endif
 };

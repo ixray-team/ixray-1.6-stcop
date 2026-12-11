@@ -19,6 +19,9 @@ public:
 	IRHIBuffer* hw_VB;
 	IRHIBuffer* hw_IB;
 	std::pair<IRHIBuffer*, IRHIShaderResourceView*> DetailGPUBoundBuffers[2][3];
+#if RENDER == R_R4 && !defined(_EDITOR)
+	u32 DetailBufferCapacity[2][3]{};
+#endif
 #endif
 	
 	xr_vector<SlotItem> m_items[2][3];
