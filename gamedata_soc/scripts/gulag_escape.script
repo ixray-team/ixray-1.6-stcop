@@ -347,6 +347,10 @@ if type == "esc_specnaz" then
 		table.insert(sj, t)
 		-- Шустрый
 		t = { section = "logic@esc_lager_shustryi",
+			Relocation = {
+				Info = "tutorial_wounded_give_info",
+				Section = "sleeper4@esc_lager"
+			},
 			idle = 0,
 			prior = 16, state = {0,1},
             online = true,
@@ -2388,3 +2392,4 @@ function checkMonster(npc_community, gulag_type)
 	
 	return false
 end
+
