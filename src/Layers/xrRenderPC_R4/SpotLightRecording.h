@@ -6,6 +6,7 @@
 
 class CRender;
 class light;
+namespace R_dsgraph { struct CameraStaticDraws; }
 
 class SpotLightRecording
 {
@@ -34,4 +35,24 @@ private:
 		void operator()(Frame* Value) const noexcept;
 	};
 	std::unique_ptr<Frame, FrameDeleter> Data;
+};
+
+class CameraStaticRecording
+{
+public:
+	struct Range
+	{
+		u32 First;
+		u32 End;
+	};
+
+	CameraStaticRecording();
+	~CameraStaticRecording();
+	void Prepare(const CRender& Renderer, const R_dsgraph::CameraStaticDraws& Draws);
+	std::optional<Range> GetReadyRange(const CRender& Renderer, const R_dsgraph::CameraStaticDraws& Draws) const;
+	void Execute(CRender& Renderer);
+
+private:
+	class Frame;
+	std::unique_ptr<Frame> Data;
 };

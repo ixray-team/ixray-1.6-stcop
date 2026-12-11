@@ -6,6 +6,7 @@
 class dx10SamplerStateCache
 {
 public:
+	float GetMipLodBias() const { return m_mipLodBias; }
 	enum
 	{
 		hInvalidHandle = 0xFFFFFFFF

@@ -35,6 +35,7 @@ public:
 		return Rasterizer && Depth && Blend;
 	}
 	ID3DSamplerState* GetPixelSampler(u32 Slot) const;
+	u32 GetStencilRef() const { return m_uiStencilRef; }
 	void	Release();
 
 	//	DX10 specific
