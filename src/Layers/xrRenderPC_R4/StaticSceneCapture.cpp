@@ -307,6 +307,11 @@ SubspaceCapture::Graph* SubspaceCapture::GetSpot(const ISpatial* Spatial)
 
 void SubspaceCapture::BuildStatic(Graph& Input)
 {
+	BuildStatic(Input, Traverser);
+}
+
+void SubspaceCapture::BuildStatic(Graph& Input, CPortalTraverser& Traverser)
+{
 	PROF_EVENT("Render.Subspace.CollectStatic");
 	ClearStaticGraph(Input);
 	for (auto& Priority : Input.MatrixPasses)
@@ -1270,6 +1275,10 @@ void CRender::ResetSceneCapture()
 	SpotShadowRecorder.reset();
 	SunShadowRecorder.reset();
 	RainShadowRecorder.reset();
+	for (auto& Graph : ReflectionGraphs)
+	{
+		Graph.reset();
+	}
 	StaticCapture.reset();
 	Subspaces.Reset();
 }

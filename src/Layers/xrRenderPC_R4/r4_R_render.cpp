@@ -662,7 +662,6 @@ void CRender::Render()
 
 	if (DrawReflections)
 	{
-		WaitForWorldBones();
 		ps_r_taa_jitter.set(0, 0, -1);
 		ps_r_taa_jitter_full.set(ps_r_taa_jitter);
 
