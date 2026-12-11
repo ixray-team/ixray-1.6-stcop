@@ -102,7 +102,7 @@ private:
 	void ApplyShoulderWidth();
 	void CalibrateHandOffsets(const Fmatrix& WheelNeutralInGrip, const char* CarSection);
 	void UpdateRegrip(float WheelAngle, const char* CarSection);
-	void SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWorld, float WheelAngle, const Fmatrix& GripXform, bool PinGrips);
+	void SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWorld, float WheelAngle, const Fmatrix& GripXform, bool ShouldersTurned);
 
 	IRenderVisual* Visual = nullptr;
 	IKinematics* Kinematics = nullptr;
@@ -144,7 +144,6 @@ private:
 	float Scale = 1.f;
 	float ShoulderWidth = -1.f;
 	float StretchShare = 0.f;
-	bool EscapeKeepGrip = false;
 	float RegripTrigger = 15.f;
 	float RegripEnd = 165.f;
 	float RegripTravel = 90.f;

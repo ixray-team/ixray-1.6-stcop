@@ -3071,7 +3071,7 @@ void CActor::renderable_Render()
 	// Turn the spine around the current seat's local up axis. On the driver
 	// seat this also keeps the shoulders aligned with the separate hands.
 	IKinematics* Model = PKinematics(Visual());
-	const u16 Torso = Turned && Car->KeepDriverLegsOnSeat() ? m_spine : BI_NONE;
+	const u16 Torso = Turned ? m_spine : BI_NONE;
 	const bool TorsoTurned = Model && Model->SetRenderSubtreeTransform(Torso, EscapeRotation);
 	const bool TurnWholeModel = Turned && !TorsoTurned;
 	const Fmatrix SavedXform = XFORM();

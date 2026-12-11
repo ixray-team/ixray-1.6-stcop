@@ -158,10 +158,10 @@ void CCar::ApplyDriverModelVisibility(bool FirstPerson, bool FreshPose)
 	}
 	FirstPerson = FirstPerson && IsLocalDriver(Driver);
 	const bool Gunner = IsGunnerActive();
-	const bool HideWholeModel = FirstPerson && (m_hide_driver_first_person || Gunner);
+	const bool HideWholeModel = FirstPerson && (DriverHideFirstPerson || Gunner);
 	const bool VisibleInCabin = FirstPerson && !HideWholeModel;
 	Driver->SetVehicleAnimationsEnabled(!VisibleInCabin || m_driver_first_person_animations, FreshPose);
-	const bool HideBones = VisibleInCabin && m_hide_driver_head_arms_first_person;
+	const bool HideBones = VisibleInCabin && DriverHideHeadArmsFirstPerson;
 	SetDriverBonesVisible(Driver, !HideBones, IsDriverSeat());
 	Driver->setVisible(!HideWholeModel && Driver->VehiclePoseReady);
 }
@@ -185,7 +185,7 @@ void CCar::UpdateDriverBoneHidePositions()
 	if (IsGunnerActive())
 		return;
 
-	if (!HasFirstCam() || m_hide_driver_first_person || !m_hide_driver_head_arms_first_person)
+	if (!HasFirstCam() || DriverHideFirstPerson || !DriverHideHeadArmsFirstPerson)
 		return;
 
 	CActor* Driver = OwnerActor();
