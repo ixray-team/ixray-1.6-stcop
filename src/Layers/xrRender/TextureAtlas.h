@@ -24,7 +24,7 @@ struct smol_atlas_item_t;
 class ECORE_API CTextureAtlas
 {
 public:
-	using element_lookupid_type = char;
+	using element_lookupid_type = s32;
 
 	struct ECORE_API CTextureAtlasElement
 	{

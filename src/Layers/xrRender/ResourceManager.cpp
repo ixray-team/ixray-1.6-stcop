@@ -542,7 +542,8 @@ void CResourceManager::Initialize_SVGStorage()
 	// we don't use storage svg if rendering ui is raster because there's no need in such creation
 	if (m_pStorageSVG == nullptr)
 	{
-		m_pStorageSVG = new CSVGStorage(static_cast<u32>(eSVGStorageFlags::kFeatureSVGStorage_Static_Allocation));
+		// Raster size variants can fill the preallocated atlases.
+		m_pStorageSVG = new CSVGStorage(static_cast<u32>(eSVGStorageFlags::kFeatureSVGStorage_Dynamic_Allocation));
 		m_pStorageSVG->init();
 	}
 }

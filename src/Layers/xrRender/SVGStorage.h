@@ -7,6 +7,7 @@
 
 #include <lunasvg.h>
 
+#include <algorithm>
 #include <memory>
 
 enum class eSVGStorageFlags : u32
@@ -23,6 +24,7 @@ constexpr const char* _kSVGStorage_DefaultAtlasName = "svgdefaultatlas_";
 constexpr u32 _kSVGStorage_DefaultAtlasID = 10;
 constexpr unsigned char _kSVGStorage_MaxAtlasPlacement = 4;
 constexpr unsigned char _kSVGStorage_MaxElementsPerAtlas = 8;
+constexpr u32 InvalidSvgAtlasIndex = u32(-1);
 constexpr u32 _kSVGStorage_DocumentLruCapacity = 16;
 constexpr u32 _kSVGStorage_DefaultMaxRasterPixels = 1024;
 constexpr u32 _kSVGStorage_MaxRasterVariantsPerKey = 8;
@@ -42,15 +44,23 @@ public:
 
 	struct AtlasConnection
 	{
-		char atlas_ids[_kSVGStorage_MaxAtlasPlacement]{ -1,-1,-1,-1 };
-		char elements_per_atlas[_kSVGStorage_MaxElementsPerAtlas * _kSVGStorage_MaxAtlasPlacement]{ -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1 };
+		u32 atlas_ids[_kSVGStorage_MaxAtlasPlacement];
+		CTextureAtlas::element_lookupid_type elements_per_atlas[_kSVGStorage_MaxElementsPerAtlas * _kSVGStorage_MaxAtlasPlacement];
+
+		AtlasConnection()
+		{
+			std::ranges::fill(atlas_ids, InvalidSvgAtlasIndex);
+			std::ranges::fill(elements_per_atlas, CTextureAtlas::element_lookupid_type(-1));
+		}
 
 		bool isValid(void) const
 		{
 			for (int i = 0; i < _kSVGStorage_MaxAtlasPlacement; ++i)
 			{
-				if (atlas_ids[i] != char(-1))
+				if (atlas_ids[i] != InvalidSvgAtlasIndex)
+				{
 					return true;
+				}
 			}
 			return false;
 		}
@@ -157,7 +167,7 @@ private:
 
 	bool add_data(const xr_string& atlasTableKey, const std::string_view& filesystemSubpath, float requested_width, float requested_height, CTextureAtlas& atlas, AtlasConnection& connection, SVGTintRGBA tint);
 
-	bool try_add_data(const xr_string& atlasTableKey, const std::string_view& filesystemSubpath, float requested_width, float requested_height, const CTextureAtlas::element_lookupid_type atlas_lookup_id, CTextureAtlas& atlas, AtlasConnection& connection, SVGTintRGBA tint);
+	bool try_add_data(const xr_string& atlasTableKey, const std::string_view& filesystemSubpath, float requested_width, float requested_height, u32 atlas_lookup_id, CTextureAtlas& atlas, AtlasConnection& connection, SVGTintRGBA tint);
 
 	ESVGLoadResult get_bitmap(const std::string_view& filesystemSubpath, float requested_width, float requested_height, lunasvg::Bitmap* bmp, SVGTintRGBA tint);
 
