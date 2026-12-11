@@ -1,5 +1,8 @@
 #include "stdafx.h"
 #include "light.h"
+#if RENDER == R_R4
+#include "du_cone.h"
+#endif
 
 static const float	SQRT2		=	1.4142135623730950488016887242097f;
 static const float	RSQRTDIV2	=	0.70710678118654752440084436210485f;
@@ -14,6 +17,7 @@ light::light()
 	flags.bVolumetric = false;
 	flags.bHudMode	= false;
 	flags.bOccq		= true;
+	flags.bShadowScreenLod = true;
 
 	position.set	(0,-1000,0);
 	direction.set	(0,-1,0);
@@ -503,9 +507,127 @@ static u32 ShadowTileSize(u32 Type, const Fsphere& Bounds, const Fvector& direct
 	return new_size;
 }
 
+#if RENDER == R_R4
+static float SpotScreenDiameter(const Fvector& Position, const Fvector& Direction, const Fvector& Right,
+	float Range, float Cone, float Width, float Height)
+{
+	Fmatrix ConeToView;
+	ConeToView.mul_43(Device.mView, LightBasis(Position, Direction, Right));
+	const Fvector Apex = ConeToView.c;
+	Fvector Base;
+	Base.mad(Apex, ConeToView.k, Range);
+	const float Diameter = 2.f * Range * std::tan(Cone * .5f);
+
+	const auto& Projection = Device.mProject;
+	const float Near = Device.fViewportNear;
+	Fvector2 Minimum{1.f, 1.f};
+	Fvector2 Maximum{-1.f, -1.f};
+	const auto Include = [&](const Fvector& Point)
+	{
+		const float InverseDepth = 1.f / Point.z;
+		const float X = std::clamp(Point.x * InverseDepth * Projection._11 + Projection._31, -1.f, 1.f);
+		const float Y = std::clamp(Point.y * InverseDepth * Projection._22 + Projection._32, -1.f, 1.f);
+		Minimum.x = std::min(Minimum.x, X);
+		Minimum.y = std::min(Minimum.y, Y);
+		Maximum.x = std::max(Maximum.x, X);
+		Maximum.y = std::max(Maximum.y, Y);
+	};
+	const auto IncludeNearIntersection = [&](const Fvector& First, const Fvector& Second)
+	{
+		if ((First.z < Near) != (Second.z < Near))
+		{
+			Fvector Intersection;
+			Intersection.lerp(First, Second, (Near - First.z) / (Second.z - First.z));
+			Intersection.z = Near;
+			Include(Intersection);
+		}
+	};
+	if (Apex.z >= Near)
+	{
+		Include(Apex);
+	}
+
+	// The stencil cone stores the apex, the base ring, and the base center in that order.
+	const auto BaseVertex = [&](u32 Index)
+	{
+		Fvector Vertex;
+		Vertex.mad(Base, ConeToView.i, du_cone_vertices[Index].x * Diameter);
+		Vertex.mad(ConeToView.j, du_cone_vertices[Index].y * Diameter);
+		return Vertex;
+	};
+	Fvector Previous = BaseVertex(DU_CONE_NUMVERTEX - 2);
+	for (u32 Index = 1; Index < DU_CONE_NUMVERTEX - 1; ++Index)
+	{
+		const Fvector Vertex = BaseVertex(Index);
+		if (Vertex.z >= Near)
+		{
+			Include(Vertex);
+		}
+		IncludeNearIntersection(Apex, Vertex);
+		IncludeNearIntersection(Previous, Vertex);
+		Previous = Vertex;
+	}
+
+	const float SpanX = std::max(0.f, Maximum.x - Minimum.x) * Width * .5f;
+	const float SpanY = std::max(0.f, Maximum.y - Minimum.y) * Height * .5f;
+	return std::sqrt(SpanX * SpanY);
+}
+
+static u32 SpotScreenTileSize(float Pixels, u32 AtlasLimit, u32 PreviousSize)
+{
+	constexpr u32 Sizes[]{64, 128, 256, 512};
+	constexpr float Boundaries[]{96.f, 192.f, 384.f};
+	constexpr float Hysteresis = .15f;
+	const auto* Last = std::upper_bound(std::begin(Sizes), std::end(Sizes), AtlasLimit) - 1;
+	const auto* Current = std::lower_bound(Sizes, Last + 1, PreviousSize);
+	Current = std::min(Current, Last);
+	const float Margin = PreviousSize ? Hysteresis : 0.f;
+	while (Current < Last && Pixels >= Boundaries[Current - Sizes] * (1.f + Margin))
+	{
+		++Current;
+	}
+	while (Current > Sizes && Pixels < Boundaries[Current - Sizes - 1] * (1.f - Margin))
+	{
+		--Current;
+	}
+	return *Current;
+}
+#endif
+
 u32 light::GetShadowMapSize() const
 {
-	return ShadowTileSize(flags.type, SpatialComponent->sphere, direction, range, cone, X.S.size, X.S.CachedQuality);
+#if RENDER == R_R4
+	const u32 AtlasLimit = RImplementation.o.smapsize / 2;
+	if (g_SpotShadowScreenLod && flags.type == SPOT && flags.bShadowScreenLod && !flags.bHudMode && AtlasLimit >= 64)
+	{
+		// Keep the LOD history independent of the atlas layout being replayed.
+		if (ShadowScreenFrame != Device.dwFrame || !ShadowScreenTile)
+		{
+			const u32 Previous = ShadowScreenTile;
+			const float Pixels = SpotScreenDiameter(position, direction, right, range, cone,
+				float(RImplementation.Target->get_width()), float(RImplementation.Target->get_height()));
+			ShadowScreenTile = SpotScreenTileSize(Pixels, AtlasLimit, Previous);
+			ShadowScreenFrame = Device.dwFrame;
+#if defined(IXRAY_PROFILER)
+			static const bool TraceLod = std::strstr(Core.Params, "-optick_spot_lod") != nullptr;
+			if (TraceLod && Optick::IsActive(Optick::Mode::TAGS))
+			{
+				PROF_EVENT("Render.SpotShadow.ScreenLod");
+				OPTICK_TAG("Spot LOD light", u64(reinterpret_cast<std::uintptr_t>(this)));
+				OPTICK_TAG("Spot LOD pixels", Pixels);
+				OPTICK_TAG("Spot LOD previous tile", Previous);
+				OPTICK_TAG("Spot LOD tile", ShadowScreenTile);
+			}
+#endif
+		}
+		return ShadowScreenTile;
+	}
+	const u32 PreviousSize = ShadowScreenTile ? 0 : X.S.size;
+	ShadowScreenTile = 0;
+#else
+	const u32 PreviousSize = X.S.size;
+#endif
+	return ShadowTileSize(flags.type, SpatialComponent->sphere, direction, range, cone, PreviousSize, X.S.CachedQuality);
 }
 
 void light::optimize_smap_size()
@@ -659,3 +781,4 @@ float	light::get_LOD					()
 	return 1.0f;
 #endif
 }
+

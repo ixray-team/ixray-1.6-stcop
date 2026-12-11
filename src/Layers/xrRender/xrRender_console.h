@@ -240,6 +240,7 @@ extern int g_RainShadowRecording;
 extern int g_InputLayoutMarkers;
 extern int g_InputLayoutMarkerId;
 extern int g_SpotShadowRecordingMode;
+extern int g_SpotShadowScreenLod;
 extern int g_SpotShadowDetailsWorker;
 extern int g_SpotLightRecording;
 extern int g_CameraStaticDrawPrepare;

@@ -1128,6 +1128,7 @@ public:
 		}
 
 		PROF_EVENT("Render.SpotShadow.Execute");
+		GPU_EVENT(SpotShadowRecordedPage);
 #if defined(IXRAY_PROFILER)
 		OPTICK_TAG("Atlas page", PageIndex);
 #endif

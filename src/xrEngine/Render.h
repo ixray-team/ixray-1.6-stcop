@@ -76,6 +76,7 @@ public:
 
 	virtual ~IRender_Light()		;
 	virtual void					destroy(bool deffered = true)							= 0;
+	virtual void set_shadow_screen_lod(bool) {}
 };
 
 struct ENGINE_API resptrcode_light : public resptr_base<IRender_Light>

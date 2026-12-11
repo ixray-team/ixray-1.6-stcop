@@ -21,6 +21,7 @@ public:
 		u32 bVolumetric:1;
 		u32 bHudMode:	1;
 		u32 bOccq:		1;
+		u32 bShadowScreenLod : 1;
 	} flags;
 
 	Fvector			position	;
@@ -118,6 +119,7 @@ public:
 	virtual void	set_active				(bool b);
 	virtual bool	get_active				()								{ return flags.bActive;		}
 	virtual void	set_shadow				(bool b);
+	void set_shadow_screen_lod(bool Enabled) override { flags.bShadowScreenLod = Enabled; }
 	virtual void	set_volumetric			(bool b)						
 	{ 
 		flags.bVolumetric=b;			
@@ -161,6 +163,8 @@ public:
 	void SetShadowMapSize(u32 Size);
 #if RENDER == R_R4
 	bool IsVisibleWithoutQuery() const;
+	mutable u32 ShadowScreenTile = 0;
+	mutable u32 ShadowScreenFrame = u32(-1);
 #endif
 	bool SkipVisibilityQuery(float Distance) const;
 	void			optimize_smap_size		();

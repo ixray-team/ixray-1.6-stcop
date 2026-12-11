@@ -159,6 +159,23 @@ void CRender::QueueLightShadows(const light_Package& Package)
 		return;
 	}
 	PROF_EVENT("Render.LightShadows.Queue");
+#if defined(IXRAY_PROFILER)
+	static const bool TraceLod = std::strstr(Core.Params, "-optick_spot_lod") != nullptr;
+	if (TraceLod && Optick::IsActive(Optick::Mode::TAGS))
+	{
+		static bool CameraLogged = false;
+		if (!CameraLogged)
+		{
+			CameraLogged = true;
+			const auto& P = Device.vCameraPosition;
+			const auto& D = Device.vCameraDirection;
+			const auto& N = Device.vCameraTop;
+			Msg("~ [spot-lod] camera %.6f %.6f %.6f direction %.6f %.6f %.6f up %.6f %.6f %.6f",
+				P.x, P.y, P.z, D.x, D.y, D.z, N.x, N.y, N.z);
+			xrLogger::FlushLog();
+		}
+	}
+#endif
 	const auto Options = GetShadowSubspaceOptions(ps_r2_ls_flags_ext.test(R4FLAG_TSHDOWS));
 	for (const auto* Light : Package.v_shadowed)
 	{
@@ -331,6 +348,7 @@ void	CRender::render_lights	(light_Package& LP)
 			if (!Playback)
 #endif
 			{
+				GPU_EVENT(SpotShadowAtlasClear);
 				Target->phase_smap_spot_clear();
 			}
 
@@ -404,6 +422,7 @@ void	CRender::render_lights	(light_Package& LP)
 				bool bSpecial = mapNormalPasses[1][0].size() || mapMatrixPasses[1][0].size() || mapSorted.size();
 				if (bNormal || bSpecial)
 				{
+					GPU_EVENT(SpotShadowTile);
 					stats.s_merged++;
 					L_spot_s.push_back(L);
 					Target->phase_smap_spot(L);
