@@ -2,6 +2,10 @@
 #include "xrRender_console.h"
 #include "dxRenderDeviceRender.h"
 
+#if RENDER == R_R4 && defined(IXR_WINDOWS)
+#	include "../../xrRHI/RHI.h"
+#endif
+
 bool UseWeaponRainDrops = true;
 
 u32 g_RainDropsMode = 0;
@@ -290,6 +294,30 @@ int			r_debug_render_depth		= 0;
 #ifdef USE_DX11
 #include "../xrRenderDX10/StateManager/dx10SamplerStateCache.h"
 #endif //USE_DX11
+
+#if RENDER == R_R4 && defined(IXR_WINDOWS)
+class CCC_DxgiFrameLatency final : public CCC_Integer
+{
+public:
+	explicit CCC_DxgiFrameLatency(const char* Name) : CCC_Integer(Name, &Limit, 0, 2)
+	{
+	}
+
+	void Execute(const char* Args) override
+	{
+		CCC_Integer::Execute(Args);
+		SetD3D11FrameLatency(u32(Limit));
+	}
+
+	void Info(TInfo& Description) override
+	{
+		xr_strcpy(Description, "DXGI frame queue limit (0 = system default, 1 or 2 frames)");
+	}
+
+private:
+	int Limit = 0;
+};
+#endif
 
 //-----------------------------------------------------------------------
 class CCC_tf_Aniso		: public CCC_Integer
@@ -717,6 +745,9 @@ void		xrRender_initconsole	()
 	CMD4(CCC_Float,		"r__geometry_lod",		&ps_r__LOD,					0.1f,	1.2f		);
 
 #if RENDER == R_R4
+#ifdef IXR_WINDOWS
+	CMD1(CCC_DxgiFrameLatency, "r4_dxgi_frame_latency");
+#endif
 	CMD4(CCC_Integer, "r4_sun_shadow_cache", &g_SunShadowCacheMode, 0, 2);
 	CMD1(SunShadowCacheStats, "r4_sun_shadow_cache_stats");
 	CMD4(CCC_Integer, "r4_spot_shadow_recording", &g_SpotShadowRecordingMode, 0, 2);
