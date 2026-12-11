@@ -372,9 +372,11 @@ void CRenderTarget::accum_volumetric_lv(light* L)
 
 	//Shadow xform (+texture adjustment matrix)
 	Fmatrix m_Shadow, m_Lmap;
+	Fvector4 ShadowTile;
 	{
 		const Fmatrix ShadowTexelAdjust = GetSpotShadowTexelAdjust(*L);
 		const auto* Shadow = RImplementation.GetSpotShadowGraph(*L);
+		ShadowTile = GetSpotShadowUvBounds(ShadowTexelAdjust);
 
 		//Compute xforms
 		Fmatrix xf_world;
@@ -414,6 +416,7 @@ void CRenderTarget::accum_volumetric_lv(light* L)
 	RCache.set_c("Ldynamic_color", L_clr.x, L_clr.y, L_clr.z, L->get_LOD());
 
 	RCache.set_c("m_shadow", m_Shadow);
+	RCache.set_c("m_shadow_tile", ShadowTile);
 
 	//Render, no IB/VB - geometry in VS
 	draw_volume(L);

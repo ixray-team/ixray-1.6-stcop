@@ -8,6 +8,8 @@
 #include"common.hlsli"
 #include"shadow.hlsli"
 
+uniform float4 m_shadow_tile;
+
 struct PSInput
 {
 	float4 hpos : SV_Position;
@@ -37,9 +39,14 @@ float4 main(PSInput s) : SV_Target
 	[unroll]
 	for (uint c = 0; c < x; ++c)
 	{
-		float4 G = mul(m_shadow,float4(p,1.));
-		G /= G.w;
-		float t = s_smap.SampleCmpLevelZero(smp_smap,G.xy,G.z + 1e-4).x;
+		float4 G = mul(m_shadow, float4(p, 1.0f));
+		float t = 1.0f;
+		if (G.w > EPS_S && G.z >= 0.0f && G.z <= G.w &&
+			all(G.xy >= m_shadow_tile.xy * G.w) && all(G.xy <= m_shadow_tile.zw * G.w))
+		{
+			G.xyz /= G.w;
+			t = s_smap.SampleCmpLevelZero(smp_smap, G.xy, G.z + 1e-4).x;
+		}
 		float3 V = Ldynamic_pos.xyz - p.xyz;
 		float o = dot(V,V), a = saturate(-o * Ldynamic_pos.w + 1.);
 
