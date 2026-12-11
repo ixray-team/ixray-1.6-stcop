@@ -14,6 +14,7 @@
 #include "MathUtils.h"
 #include "game_object_space.h"
 #include "Actor.h"
+#include "CharacterPhysicsSupport.h"
 #include "Inventory.h"
 #include "xrServer_Objects_ALife_Items.h"
 #include "ai_space.h"
@@ -108,6 +109,41 @@ void CCar::SDoor::Init()
 
 	auto BoneIt = pcar->bone_map.find(bone_id);
 	joint = BoneIt != pcar->bone_map.end() ? BoneIt->second.joint : nullptr;
+	ExitCollisionBounds.invalidate();
+	CPhysicsElement* Element = BoneIt != pcar->bone_map.end() ? BoneIt->second.element : nullptr;
+	if (pKinematics && Element && Element->isActive() && Element->numberOfGeoms())
+	{
+		// A rigid door can share the chassis element. Only a hinged leaf owns
+		// the whole element when its collision is authored on child bones.
+		const IPhysicsGeometry* Shape = pcar->PPhysicsShell()->get_GeomByID(bone_id);
+		const bool OwnsElement = joint && joint->PSecond_element() == Element;
+		if (Shape || OwnsElement)
+		{
+			Fmatrix BoneWorld;
+			if (OwnsElement)
+			{
+				Element->GetGlobalTransformDynamic(&BoneWorld);
+			}
+			else
+			{
+				BoneWorld.mul_43(pcar->XFORM(), pKinematics->LL_GetTransform(bone_id));
+			}
+			Fmatrix ShapeWorld = BoneWorld;
+			Fvector Size;
+			if (Shape)
+			{
+				Shape->get_Box(ShapeWorld, Size);
+			}
+			else
+			{
+				get_box(Element, BoneWorld, Size, ShapeWorld.c);
+			}
+			Fmatrix WorldToBone;
+			WorldToBone.invert(BoneWorld);
+			ExitCollisionBounds.xform_set(WorldToBone.mulB_43(ShapeWorld));
+			ExitCollisionBounds.m_halfsize.mul(Size, 0.5f);
+		}
+	}
 	if (joint == nullptr || joint->PSecond_element() == nullptr)
 	{
 		// A door bone without a usable hinge can still be damaged and broken;
@@ -875,6 +911,16 @@ float CCar::SDoor::GetAngle()
 	if(!joint||!joint->bActive) return 0.f;
 	return dJointGetHingeAngle(joint->GetDJoint());
 }
+
+namespace CarDoorExit
+{
+	static bool HasFace(const Fvector& Half)
+	{
+		// A flat panel has a normal; a single vertex or a line does not.
+		return (Half.x > EPS_L) + (Half.y > EPS_L) + (Half.z > EPS_L) >= 2;
+	}
+}
+
 bool CCar::SDoor::GetLocalDoorBounds(Fobb& OutBounds) const
 {
 	if (pcar == nullptr || bone_id == BI_NONE)
@@ -889,10 +935,13 @@ bool CCar::SDoor::GetLocalDoorBounds(Fobb& OutBounds) const
 		Fvector Half;
 		ExitArea.get_CD(Center, Half);
 
-		OutBounds.m_rotate.identity();
-		OutBounds.m_translate = Center;
-		OutBounds.m_halfsize = Half;
-		return true;
+		if (CarDoorExit::HasFace(Half))
+		{
+			OutBounds.m_rotate.identity();
+			OutBounds.m_translate = Center;
+			OutBounds.m_halfsize = Half;
+			return true;
+		}
 	}
 
 	IKinematics* K = PKinematics(pcar->Visual());
@@ -900,9 +949,7 @@ bool CCar::SDoor::GetLocalDoorBounds(Fobb& OutBounds) const
 		return false;
 
 	OutBounds = K->LL_GetData(bone_id).obb;
-	return OutBounds.m_halfsize.x > EPS ||
-		OutBounds.m_halfsize.y > EPS ||
-		OutBounds.m_halfsize.z > EPS;
+	return CarDoorExit::HasFace(OutBounds.m_halfsize);
 }
 
 Fvector CCar::SDoor::GetWorldPosition()
@@ -1178,6 +1225,184 @@ bool CCar::SDoor::IsExitThroughDoor(const Fvector& pos, const Fvector& dir)
 	return false;
 }
 
+namespace CarDoorExit
+{
+	enum class Blocker
+	{
+		None,
+		Leaf,
+		Other
+	};
+
+	class Clearance
+	{
+		struct Wall
+		{
+			Fvector Points[3];
+		};
+		xr_vector<Fobb> Chassis, Leaf, ExternalObjects;
+		xr_vector<Wall> Walls;
+
+		void AddShell(CPhysicsShell* Shell, const Fmatrix& WorldToExit, const Fbox& Search, bool External, const CPhysicsElement* OpenLeaf = nullptr)
+		{
+			if (!Shell || !Shell->isActive() || Shell->IsCollisionDisabled())
+			{
+				return;
+			}
+			for (u16 I = 0; I < Shell->get_ElementsNumber(); ++I)
+			{
+				const CPhysicsElement* Element = Shell->get_ElementByStoreOrder(I);
+				if (!Element || !Element->isActive())
+				{
+					continue;
+				}
+				auto& Parts = External ? ExternalObjects : (Element == OpenLeaf ? Leaf : Chassis);
+				for (u16 J = 0; J < Element->numberOfGeoms(); ++J)
+				{
+					Fmatrix World, Local;
+					Fvector Size;
+					Element->geometry(J)->get_Box(World, Size);
+					Local.mul_43(WorldToExit, World);
+					Fobb Bounds;
+					Bounds.xform_set(Local);
+					Bounds.m_halfsize.mul(Size, 0.5f);
+					if (Bounds.intersectAABB(Search))
+					{
+						Parts.push_back(Bounds);
+					}
+				}
+			}
+		}
+
+		static bool IntersectsActor(const xr_vector<Fobb>& Parts, const Fbox& Sweep, float Radius)
+		{
+			Fvector Center, Half;
+			Sweep.get_CD(Center, Half);
+			// Test the swept capsule spine against each box expanded by the radius.
+			// A square corner alone should not catch on an angled leaf.
+			const Fvector Spine(std::max(0.f, Half.x - Radius), std::max(0.f, Half.y - Radius), std::max(0.f, Half.z - Radius));
+			for (const Fobb& Part : Parts)
+			{
+				if (Part.intersectAABB(Center, Half))
+				{
+					Fobb Expanded = Part;
+					Expanded.m_halfsize.add(Radius);
+					if (Expanded.intersectAABB(Center, Spine))
+					{
+						return true;
+					}
+				}
+			}
+			return false;
+		}
+
+	public:
+		Clearance(CCar& Car, const CPhysicsElement* OpenLeaf, const Fmatrix& ExitToWorld, const Fbox& Search)
+		{
+			Fmatrix WorldToExit;
+			WorldToExit.invert(ExitToWorld);
+			AddShell(Car.PPhysicsShell(), WorldToExit, Search, false, OpenLeaf);
+			Fbox WorldBounds;
+			WorldBounds.xform(Search, ExitToWorld);
+			CDB::COLLIDER Collider;
+			Collider.box_query(Car.OwningLevel().ObjectSpace, WorldBounds);
+			for (const CDB::RESULT& Hit : Collider.r_vec())
+			{
+				const auto& Tri = Hit.model->get_tris()[Hit.tris_id];
+				const auto& Flags = GMLib.GetMaterialByIdx(Tri.material)->Flags;
+				if (Flags.test(SGameMtl::flPassable) && !Flags.test(SGameMtl::flActorObstacle))
+				{
+					continue;
+				}
+				Fmatrix ToExit;
+				ToExit.mul_43(WorldToExit, Hit.ModelWorldTransform);
+				auto& Points = Walls.emplace_back().Points;
+				for (int I = 0; I < 3; ++I)
+				{
+					ToExit.transform_tiny(Points[I], Hit.model->get_verts()[Tri.verts[I]]);
+				}
+			}
+
+			xr_vector<ISpatialShared> Nearby;
+			if (Car.SpatialComponent && Car.SpatialComponent->space)
+			{
+				Car.SpatialComponent->space->q_box(Nearby, 0, ESPATIAL_TYPE::COLLIDEABLE, WorldBounds);
+			}
+			for (const auto& Spatial : Nearby)
+			{
+				CObject* Object = Spatial->dcast_CObject();
+				if (!Object || Object == &Car || Object == Car.OwnerActor() || Object->H_Parent() || Object->getDestroy())
+				{
+					continue;
+				}
+				if (auto* Holder = Object->cast_physics_shell_holder())
+				{
+					AddShell(Holder->PPhysicsShell(), WorldToExit, Search, true);
+				}
+			}
+		}
+
+		Blocker Check(const Fbox& Body, float Radius, float SillOffset) const
+		{
+			Fbox Passage = Body;
+			Passage.min.z = -Radius; // Sweep outwards from the sill (z = 0).
+			if (IntersectsActor(Leaf, Passage, Radius))
+			{
+				return Blocker::Leaf;
+			}
+			// The chassis can fill the cab up to the sill; it must clear the destination.
+			if (IntersectsActor(Chassis, Body, Radius))
+			{
+				return Blocker::Other;
+			}
+			// Beyond the jamb, include the strip back to the actual doorway. A clear
+			// landing past the end of a wall does not make the doorway passable.
+			Passage.min.x = std::min(Passage.min.x, SillOffset - Radius);
+			Passage.max.x = std::max(Passage.max.x, SillOffset + Radius);
+			for (const auto& Triangle : Walls)
+			{
+				if (Passage.intersectTri(Triangle.Points))
+				{
+					return Blocker::Other;
+				}
+			}
+			return IntersectsActor(ExternalObjects, Passage, Radius) ? Blocker::Other : Blocker::None;
+		}
+	};
+
+	static Fvector AboveDoor(CCar& Car, Fvector Center)
+	{
+		float Top = -flt_max;
+		if (CPhysicsShell* Shell = Car.PPhysicsShell(); Shell && Shell->isActive())
+		{
+			for (u16 I = 0; I < Shell->get_ElementsNumber(); ++I)
+			{
+				const CPhysicsElement* Element = Shell->get_ElementByStoreOrder(I);
+				if (Element && Element->isActive() && Element->numberOfGeoms())
+				{
+					float Lo, Hi;
+					Element->get_Extensions(Fvector(0.f, 1.f, 0.f), 0.f, Lo, Hi);
+					Top = std::max(Top, Hi);
+				}
+			}
+		}
+		if (Top == -flt_max && Car.Visual())
+		{
+			Fbox Bounds = Car.BoundingBox();
+			if (Bounds.is_valid())
+			{
+				Top = Bounds.xform(Car.XFORM()).max.y;
+			}
+		}
+		if (Top == -flt_max)
+		{
+			Top = Car.Position().y + Car.Radius();
+		}
+		Center.y = std::max(Center.y, Top) + 1.f;
+		return Center;
+	}
+}
+
 void CCar::SDoor::GetExitPosition(Fvector& pos)
 {
 	if (pcar == nullptr)
@@ -1185,216 +1410,172 @@ void CCar::SDoor::GetExitPosition(Fvector& pos)
 		pos.set(0.f, 0.f, 0.f);
 		return;
 	}
-	if (pcar->bones_bind_forms.empty() || bone_id == BI_NONE || bone_id >= pcar->bones_bind_forms.size())
-	{
-		pos.set(pcar->XFORM().c);
-		return;
-	}
-
 	IKinematics* K = PKinematics(pcar->Visual());
-	if (K == nullptr || bone_id >= K->LL_BoneCount())
+	if (!K || bone_id == BI_NONE || bone_id >= K->LL_BoneCount() || bone_id >= pcar->bones_bind_forms.size())
 	{
-		pos.set(pcar->XFORM().c);
+		pos = CarDoorExit::AboveDoor(*pcar, pcar->Position());
 		return;
 	}
-	{
-		Fmatrix pf;
-		pf.mul(pcar->XFORM(),pcar->bones_bind_forms[bone_id]);
 
-		Fobb LocalBounds;
-		bool HasBounds = false;
-		if (joint == nullptr)
-			HasBounds = GetLocalDoorBounds(LocalBounds);
+	// Follow the cab, not the open leaf. Use the physics pose at which the
+	// character will be created, even if the closed door has no live geometry.
+	Fmatrix DoorWorld;
+	CPhysicsElement* Parent = joint ? joint->PFirst_element() : nullptr;
+	if (CPhysicsShell* Shell = pcar->PPhysicsShell(); !joint && Shell && Shell->isActive() && Shell->PKinematics() == K)
+	{
+		Parent = Shell->get_PhysicsParrentElement(bone_id);
+	}
+	if (Parent && Parent->isActive() && Parent->m_SelfID < pcar->bones_bind_forms.size())
+	{
+		Parent->GetGlobalTransformDynamic(&DoorWorld);
+		if (joint)
+		{
+			DoorWorld.mulB_43(closed_door_form_in_parent);
+		}
 		else
 		{
-			LocalBounds = K->LL_GetData(bone_id).obb;
-			HasBounds = true;
+			// A rigid door may be welded to a moving cab; it has no element of its own.
+			Fmatrix InParent;
+			InParent.invert(pcar->bones_bind_forms[Parent->m_SelfID]);
+			DoorWorld.mulB_43(InParent.mulB_43(pcar->bones_bind_forms[bone_id]));
 		}
+	}
+	else
+	{
+		DoorWorld.mul_43(pcar->XFORM(), joint ? closed_door_form_in_object : K->LL_GetTransform(bone_id));
+	}
 
-		if (!HasBounds)
-		{
-			// No visual vertices and no usable bone OBB. Build a thin box at
-			// the bone origin whose thickness axis points away from the car.
-			Fvector OutWorld;
-			OutWorld.sub(pf.c, pcar->Position());
-			OutWorld.y = 0.f;
-			if (!safe_normalize(OutWorld))
-				OutWorld.set(pcar->XFORM().i);
-
-			Fmatrix InvDoorForm = pf;
-			InvDoorForm.invert();
-
-			Fvector OutLocal;
-			InvDoorForm.transform_dir(OutLocal, OutWorld);
-			if (!safe_normalize(OutLocal))
-				OutLocal.set(0.f, 0.f, 1.f);
-
-			Fvector Helper = _abs(OutLocal.y) < 0.9f
-				? Fvector().set(0.f, 1.f, 0.f)
-				: Fvector().set(1.f, 0.f, 0.f);
-			Fvector Side;
-			Side.crossproduct(OutLocal, Helper);
-			if (!safe_normalize(Side))
-				Side.set(0.f, 0.f, 1.f);
-			Fvector Up;
-			Up.crossproduct(Side, OutLocal);
-			if (!safe_normalize(Up))
-				Up.set(0.f, 1.f, 0.f);
-
-			LocalBounds.m_rotate.i = OutLocal;
-			LocalBounds.m_rotate.j = Up;
-			LocalBounds.m_rotate.k = Side;
-			LocalBounds.m_translate.set(0.f, 0.f, 0.f);
-			LocalBounds.m_halfsize.set(0.2f, 0.5f, 0.5f);
-		}
-
-		Fobb bb;
-		bb.transform(LocalBounds, pf);
-		bb.xform_get(pf);
-		pos.set(pf.c);
-		Fvector add,add1;
-		MAX_OF(abs(pf.i.y),add.set(pf.i);add.mul(bb.m_halfsize.x*fsignum(pf.i.y)),abs(pf.j.y),add.set(pf.j);add.mul(bb.m_halfsize.y*fsignum(pf.j.y)),abs(pf.k.y),add.set(pf.k);add.mul(bb.m_halfsize.z*fsignum(pf.k.y)));
-		pos.sub(add);
-
-		MIN_OF(bb.m_halfsize.x,add1.set(pf.i);add1.mul(bb.m_halfsize.x),
-			   bb.m_halfsize.y,add1.set(pf.j);add1.mul(bb.m_halfsize.y),
-			  bb.m_halfsize.z,add1.set(pf.k);add1.mul(bb.m_halfsize.z))
-		// The smallest half-size is the door thickness. For a top hatch this
-		// axis points up/down, and the horizontal dir_from_car sign test below
-		// cannot decide which way the player should leave. Detect it here and
-		// use the roof-safe fallback instead of pushing the actor through the
-		// hull.
-		const Fvector DoorThinAxis = add1;
-		const float DoorThinAxisLength = DoorThinAxis.magnitude();
-		const bool TopExit = DoorThinAxisLength > EPS &&
-			fabsf(DoorThinAxis.y) / DoorThinAxisLength >= CarDoorTopExitNormalY;
-		Fvector dir_from_car;dir_from_car.sub(pf.c,pcar->Position());
-		dir_from_car.y=0.f;
-		if(add1.dotproduct(dir_from_car)<0.f)add1.invert();	
-		add1.mul(3.f);
-
-		// A smaller clearance than before: enough for the actor capsule, but not
-		// so far that the player is moved away from the door unnecessarily.
-		Fvector exit_dir = add1;
-		const bool has_exit_dir = safe_normalize(exit_dir);
-		if (has_exit_dir)
-			add1.mad(exit_dir, 0.30f);
-
-		pos.add(add1);
-
-		bool exit_blocked = false;
-		if (has_exit_dir)
-		{
-			Fvector side;
-			side.crossproduct(exit_dir, Fvector().set(0.f, 1.f, 0.f));
-			safe_normalize(side);
-
-			const float check_distance =
-				Fvector(pos.x - pf.c.x, 0.f, pos.z - pf.c.z).magnitude() + 0.45f;
-			const float side_offsets[] = { -0.30f, 0.f, 0.30f };
-			const float height_offsets[] = { 0.60f, 1.25f };
-			for (float side_offset : side_offsets)
-			{
-				for (float height_offset : height_offsets)
-				{
-					Fvector from = pf.c;
-					from.y = pos.y + height_offset;
-					from.mad(side, side_offset);
-					collide::rq_result result;
-					if (Level().ObjectSpace.RayPick(from, exit_dir, check_distance, collide::rqtStatic, result, pcar))
-					{
-						exit_blocked = true;
-						break;
-					}
-				}
-				if (exit_blocked)
-					break;
-			}
-		}
-
-		// A car lying on its side or upside down cannot use its doors even if
-		// the horizontal exit ray happens to be clear. A top hatch also needs
-		// a point above the hull: its horizontal offset is a thin vertical
-		// axis and would leave the actor with his feet inside the vehicle.
-		// Force the world-space point above the car in all these cases.
-		const bool CarRolled = pcar->XFORM().j.y < 0.5f;
-		if (exit_blocked || CarRolled || TopExit)
-		{
-			Fbox LocalBox = pcar->BoundingBox();
-			if (LocalBox.is_valid())
-			{
-				Fbox WorldBox;
-				WorldBox.invalidate();
-
-				const Fmatrix& CarXForm = pcar->XFORM();
-				for (int ix = 0; ix < 2; ++ix)
-				{
-					for (int iy = 0; iy < 2; ++iy)
-					{
-						for (int iz = 0; iz < 2; ++iz)
-						{
-							Fvector Corner;
-							Corner.set(ix ? LocalBox.max.x : LocalBox.min.x,
-								iy ? LocalBox.max.y : LocalBox.min.y,
-								iz ? LocalBox.max.z : LocalBox.min.z);
-
-							Fvector WorldCorner;
-							CarXForm.transform_tiny(WorldCorner, Corner);
-							WorldBox.modify(WorldCorner);
-						}
-					}
-				}
-
-				// Place the actor above the blocked door, not above the car
-				// center: use the door's world X/Z and the current car pose top.
-				pos.set(
-					pf.c.x,
-					WorldBox.max.y + 1.0f,
-					pf.c.z);
-			}
-			else
-			{
-				pos.set(pf.c.x, pcar->Position().y + pcar->Radius() + 1.0f, pf.c.z);
-			}
-		}
+	Fobb Local = ExitCollisionBounds;
+	if (!CarDoorExit::HasFace(Local.m_halfsize) && !GetLocalDoorBounds(Local))
+	{
+		pos = CarDoorExit::AboveDoor(*pcar, DoorWorld.c);
 		return;
 	}
-	//float lo_ext,hi_ext;
-	//Fvector door_axis,door_pos,door_dir,closed_door_dir,add;
-	//joint->GetAxisDirDynamic(0,door_axis);
-	//joint->GetAnchorDynamic(door_pos);
+	Fobb Opening, Bind;
+	Opening.transform(Local, DoorWorld);
+	Bind.transform(Local, pcar->bones_bind_forms[bone_id]);
+	const Fvector FromSeat = Bind.m_translate - pcar->CurrentSeatTransform().c;
+	const Fvector& Half = Local.m_halfsize;
+	int Thin = 0;
+	for (int I = 1; I < 3; ++I)
+	{
+		if (Half[I] < Half[Thin] - EPS_L || (std::abs(Half[I] - Half[Thin]) <= EPS_L &&
+			std::abs(Bind.m_rotate.row[I].dotproduct(FromSeat)) > std::abs(Bind.m_rotate.row[Thin].dotproduct(FromSeat))))
+		{
+			Thin = I;
+		}
+	}
+	Fmatrix ExitToWorld = Fidentity;
+	ExitToWorld.k = Opening.m_rotate.row[Thin];
+	if (pcar->XFORM().j.y < 0.5f || std::abs(ExitToWorld.k.y) >= CarDoorTopExitNormalY)
+	{
+		pos = CarDoorExit::AboveDoor(*pcar, Opening.m_translate);
+		return;
+	}
 
-	//Fmatrix door_form,root_form;
-	//root_form.mul(pcar->m_root_transform,pcar->XFORM());
-	//joint->PSecond_element()->InterpolateGlobalTransform(&door_form);
-	//door_form.transform_dir(door_dir,door_dir_in_door);
+	// Sign the plane in the closed bind pose: a moving cab carries its inside
+	// with it. The front hinge of a cab-over truck says nothing about this side.
+	float Side = Bind.m_rotate.row[Thin].dotproduct(FromSeat);
+	if (fis_zero(Side, EPS_L))
+	{
+		Side = Bind.m_rotate.row[Thin].dotproduct(Bind.m_translate - pcar->bind_center);
+	}
+	ExitToWorld.k.y = 0.f;
+	const float Horizontal = ExitToWorld.k.magnitude();
+	if (Horizontal < EPS)
+	{
+		pos = CarDoorExit::AboveDoor(*pcar, Opening.m_translate);
+		return;
+	}
+	ExitToWorld.k.div(Side < 0.f ? -Horizontal : Horizontal);
+	ExitToWorld.i.crossproduct(ExitToWorld.j, ExitToWorld.k);
+	int Up = (Thin + 1) % 3, Width = (Thin + 2) % 3;
+	if (std::abs(Opening.m_rotate.row[Up].y) < std::abs(Opening.m_rotate.row[Width].y))
+	{
+		std::swap(Up, Width);
+	}
+	const Fvector& Vertical = Opening.m_rotate.row[Up];
+	ExitToWorld.c.mad(Opening.m_translate, Vertical, Vertical.y > 0.f ? -Half[Up] : Half[Up]);
+	Fvector ActorHalf(0.35f, 0.9f, 0.35f);
+	if (CActor* Actor = pcar->OwnerActor())
+	{
+		Actor->character_physics_support()->movement()->Boxes()[0].getradius(ActorHalf);
+	}
+	const float Radius = std::min(ActorHalf.x, ActorHalf.z);
+	constexpr float ExitSkin = 0.05f;
+	const float First = Half[Thin] / Horizontal + Radius + ExitSkin;
+	const float SillHalfWidth = Half[Width] * std::abs(Opening.m_rotate.row[Width].dotproduct(ExitToWorld.i));
+	const float Along = std::min(SillHalfWidth, 1.5f * Radius);
+	const CPhysicsElement* OpenLeaf = joint && state != closed ? joint->PSecond_element() : nullptr;
+	float LatchOffset = 0.f;
+	if (OpenLeaf && joint->bActive && OpenLeaf->isActive() && OpenLeaf->numberOfGeoms())
+	{
+		Fvector Anchor, Axis;
+		joint->GetAnchorDynamic(Anchor);
+		joint->GetAxisDirDynamic(0, Axis);
+		Fvector FromHinge = Opening.m_translate - Anchor;
+		FromHinge.mad(Axis, -FromHinge.dotproduct(Axis));
+		const float TowardLatch = FromHinge.dotproduct(ExitToWorld.i);
+		if (!fis_zero(TowardLatch, EPS_L))
+		{
+			// Use the selected leaf's free end, even for a rear-hinged or oblique door.
+			float Lo, Hi;
+			OpenLeaf->get_Extensions(ExitToWorld.i, ExitToWorld.c.dotproduct(ExitToWorld.i), Lo, Hi);
+			const float Tip = TowardLatch < 0.f ? -Lo : Hi;
+			LatchOffset = std::copysign(std::max(SillHalfWidth, Tip) + Radius + ExitSkin, TowardLatch);
+		}
+	}
 
-	//
-	//closed_door_form_in_object.transform_dir(closed_door_dir,door_dir_in_door);
-	//pcar->XFORM().transform_dir(closed_door_dir);
-
-
-	//pos.set(door_pos);
-	//door_axis.normalize();
-	//float center_prg=door_axis.dotproduct(door_pos);
-	//joint->PSecond_element()->get_Extensions(door_axis,center_prg,lo_ext,hi_ext);
-	//add.set(door_axis);
-	//if(door_axis.dotproduct(root_form.j)>0.f) add.mul(lo_ext);
-	//else									  add.mul(hi_ext);
-	//pos.add(add);
-
-	//door_dir.normalize();
-	//center_prg=door_pos.dotproduct(door_dir);
-	//joint->PSecond_element()->get_Extensions(door_dir,center_prg,lo_ext,hi_ext);
-	//closed_door_dir.normalize();
-	//add.add(closed_door_dir,door_dir);
-	//add.normalize();
-	//if(hi_ext>-lo_ext)add.mul(hi_ext);
-	//else			  add.mul(lo_ext);
-	//pos.add(add);
+	constexpr float FloorSkin = 0.01f;
+	Fbox Search;
+	Search.set(std::min(-Along, LatchOffset) - Radius, FloorSkin, -Radius, std::max(Along, LatchOffset) + Radius, 2.f * ActorHalf.y, First + 3.f * Radius);
+	const CarDoorExit::Clearance Clearance(*pcar, OpenLeaf, ExitToWorld, Search);
+	using CarDoorExit::Blocker;
+	for (float Distance : {First, First + Radius, First + 2.f * Radius})
+	{
+		auto TryAt = [&](float Offset)
+		{
+			// Ignore mere floor contact at the sill. SetPosition takes the feet.
+			Fbox Body;
+			Body.set(Offset - Radius, FloorSkin, Distance - Radius, Offset + Radius, 2.f * ActorHalf.y, Distance + Radius);
+			const Blocker Hit = Clearance.Check(Body, Radius, std::clamp(Offset, -SillHalfWidth, SillHalfWidth));
+			if (Hit == Blocker::None)
+			{
+				ExitToWorld.transform_tiny(pos, Fvector(Offset, 0.f, Distance));
+			}
+			return Hit;
+		};
+		const Blocker Center = TryAt(0.f);
+		if (Center == Blocker::None)
+		{
+			return;
+		}
+		if (Center == Blocker::Leaf && LatchOffset != 0.f)
+		{
+			// Walk along the sill away from the hinge until the actor fits past the
+			// leaf. Bound the sample count for unusually wide openings.
+			const float Reach = std::abs(LatchOffset);
+			const float Step = std::max(0.5f * Radius, Reach / 8.f);
+			for (float Travel = 0.f; Travel < Reach;)
+			{
+				Travel = std::min(Travel + Step, Reach);
+				if (TryAt(std::copysign(Travel, LatchOffset)) == Blocker::None)
+				{
+					return;
+				}
+			}
+			continue;
+		}
+		for (float Offset : {-0.5f * Along, 0.5f * Along, -Along, Along})
+		{
+			if (TryAt(Offset) == Blocker::None)
+			{
+				return;
+			}
+		}
+	}
+	pos = CarDoorExit::AboveDoor(*pcar, Opening.m_translate);
 }
-
-
 
 bool CCar::SDoor::TestPass(const Fvector& pos,const Fvector& dir)
 {

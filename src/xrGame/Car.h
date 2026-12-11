@@ -946,6 +946,7 @@ public:
 		float			spring_opened_angle;
 		Fbox			ExitArea;
 		bool			ExitAreaValid;
+		Fobb			ExitCollisionBounds{}; // Door collision in bone space, also available while the leaf is deactivated.
 
 		float			default_opened_angle;
 		float			default_closed_angle;
