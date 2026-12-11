@@ -10,7 +10,7 @@ class CParticlesObject :
 public:
 	bool				m_destroy_on_game_load = false;
 	bool				m_bLooped = false;
-	bool				m_bPlaying = false;
+	xr_atomic_bool		m_bPlaying = false;
 	bool				m_bAutoStop = false;
 	bool				m_bAutoRemove = false;
 	xr_atomic_bool		m_NeedDestroy = false;
@@ -21,6 +21,7 @@ public:
 	virtual				~CParticlesObject	();
 
 	virtual void		renderable_Render	();
+	void CollectShadowVisuals(const ShadowVisualSink& Submit) override;
 	virtual void		Update				(u32 dt, CFrustum* viewbase = nullptr);
 	void				UpdateWorld			(u32 Time, CFrustum* ViewBase);
 	void				UpdateHud			(u32 Time);

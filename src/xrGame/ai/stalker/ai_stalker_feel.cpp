@@ -45,6 +45,15 @@ void CAI_Stalker::renderable_Render	()
 #endif // DEBUG
 }
 
+void CAI_Stalker::CollectShadowVisuals(const ShadowVisualSink& Submit)
+{
+	inherited::CollectShadowVisuals(Submit);
+	if (!already_dead())
+	{
+		CollectInventoryShadowVisuals(Submit, false);
+	}
+}
+
 void CAI_Stalker::Exec_Look			(float dt)
 {
 	sight().Exec_Look				(dt);

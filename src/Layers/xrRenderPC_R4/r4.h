@@ -125,9 +125,13 @@ public:
 
 private:
 	xr_unique_ptr<StaticSceneCapture> StaticCapture;
+	xrCriticalSection GamePreparationLock;
+	u32 GamePreparationFrame = u32(-1);
 	bool AdoptStaticScene(bool Deferred, bool ZFill, bool SingleSector);
 	void OnCameraUpdated() override;
 	void OnRenderTasksFinished() override;
+	xr_delegate<void()> GetGameRenderPreparation() override;
+	void ResetSceneCapture();
 	friend class StaticSceneCapture;
 	void CaptureSubspaceDynamics();
 	SubspaceCapture::Graph* QueueSubspace(SubspaceCapture::ViewType Type, u32 Index, IRender_Sector* Sector,

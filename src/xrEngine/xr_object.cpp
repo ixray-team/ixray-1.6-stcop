@@ -16,7 +16,7 @@
 
 CObjectList::Objects& CObjectList::get_crows()
 {
-	const bool RenderOwner = std::this_thread::get_id() == m_owner_thread_id || Device.IsRenderPreparationThread();
+	const bool RenderOwner = std::this_thread::get_id() == m_owner_thread_id;
 	return m_crows[RenderOwner ? 0 : 1];
 }
 

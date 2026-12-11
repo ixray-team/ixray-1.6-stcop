@@ -27,6 +27,8 @@ public:
 			xr_weak_ptr<u8> Visual;
 			xr_weak_ptr<u8> Root;
 			ref_shader Shader;
+			xr_shared_ptr<const xr_vector<Fmatrix>> Pose;
+			float Radius;
 		};
 
 		R_dsgraph::mapMatrixPasses_T MatrixPasses[2];
@@ -36,7 +38,7 @@ public:
 		xr_vector<ISpatialShared> Casters;
 		xr_hash_map<IRender_Sector*, xr_vector<CFrustum*>> CasterFrustums;
 		xr_hash_map<const dxRender_Visual*, VisualLifetime> Visuals;
-		xr_vector<const CasterSnapshot*> DynamicCasters;
+		xr_vector<CasterSnapshot*> DynamicCasters;
 		ISpatialShared Spot;
 		CSector* Sector = nullptr;
 		CFrustum Frustum;
@@ -77,18 +79,21 @@ public:
 	Graph* GetSpot(const ISpatial* Spatial);
 	bool HasQueuedViews() const { return Batches[1 - ReadIndex].Count != 0; }
 	bool CanQueueViews() const { return !Sealed; }
-	void Seal() { Sealed = true; }
+	void Seal();
 	void BuildStatic(Graph& Input);
 	void RecordCaster(IRenderable& Renderable);
-	void CaptureDynamics(CRender& Render);
+	bool PrepareDynamicInputs();
+	void CaptureDynamics();
 	void BuildDynamic();
 	void ClearRecordedCasters() { RecordedCasters.clear(); }
 	void Publish();
 	void Reset();
 	static void ApplyPortals(Graph* Input);
 	static bool HasLiveVisual(const dxRender_Visual* Visual);
+	static const xr_vector<Fmatrix>* GetDrawPose(const dxRender_Visual* Visual);
+	static float GetDrawRadius(const dxRender_Visual& Visual);
 	static bool IsDrawing();
-	static bool RecordVisual(dxRender_Visual* Visual, const Fmatrix* Transform, bool Ignore, bool Invisible);
+	static void RecordVisual(dxRender_Visual* Visual, const Fmatrix* Transform, bool Ignore);
 
 private:
 	struct VisualSnapshot
@@ -97,36 +102,12 @@ private:
 		xr_weak_ptr<u8> Lifetime;
 		Fsphere Sphere;
 		ref_shader Shader;
-		xr_vector<const VisualSnapshot*> Children;
-		const VisualSnapshot* Lod = nullptr;
+		xr_shared_ptr<const xr_vector<Fmatrix>> Pose;
+		xr_vector<xr_shared_ptr<const VisualSnapshot>> Children;
+		xr_shared_ptr<const VisualSnapshot> Lod;
 		bool Particle = false;
 		bool HudParticle = false;
 		bool ParticleGroup = false;
-	};
-
-	struct CasterSnapshot
-	{
-		struct Draw
-		{
-			const VisualSnapshot* Visual;
-			Fmatrix Transform;
-			bool IgnoreOptimization;
-			bool Invisible;
-		};
-
-		IRender_Sector* Sector;
-		Fsphere Sphere;
-		xr_vector<Draw> Draws;
-	};
-
-	struct Batch
-	{
-		xr_vector<xr_unique_ptr<Graph>> Graphs;
-		xr_hash_map<const ISpatial*, Graph*> SpotGraphs;
-		xr_hash_map<ISpatialShared, CasterSnapshot> CasterSnapshots;
-		xr_hash_map<dxRender_Visual*, VisualSnapshot> VisualSnapshots;
-		u32 Count = 0;
-		int DynamicOptimization = 0;
 	};
 
 	struct DynamicSubmission
@@ -135,16 +116,43 @@ private:
 		xr_weak_ptr<u8> Lifetime;
 		Fmatrix Transform;
 		bool IgnoreOptimization;
-		bool Invisible;
+	};
+
+	struct CasterSnapshot
+	{
+		struct Draw
+		{
+			xr_shared_ptr<const VisualSnapshot> Visual;
+			Fmatrix Transform;
+			bool IgnoreOptimization;
+		};
+
+		IRender_Sector* Sector;
+		Fsphere Sphere;
+		DynamicSubmission Fallback{};
+		xr_vector<Draw> Draws;
+		bool GameOwned = false;
+		bool RefreshPose = false;
+		bool Used = false;
 	};
 	using Submissions = xr_vector<DynamicSubmission>;
 	using CasterCache = xr_hash_map<ISpatialShared, Submissions>;
+
+	struct Batch
+	{
+		xr_vector<xr_unique_ptr<Graph>> Graphs;
+		xr_hash_map<const ISpatial*, Graph*> SpotGraphs;
+		xr_hash_map<ISpatialShared, CasterSnapshot> CasterSnapshots;
+		xr_hash_map<dxRender_Visual*, xr_shared_ptr<const VisualSnapshot>> VisualSnapshots;
+		CasterCache RecordedCasters;
+		u32 Count = 0;
+		int DynamicOptimization = 0;
+	};
+
 	static thread_local Submissions* Recording;
-	static thread_local bool RecordingOnly;
-	const VisualSnapshot* SnapshotVisual(Batch& Write, dxRender_Visual& Visual);
-	const CasterSnapshot* SnapshotCaster(CRender& Render, Batch& Write, IRenderable& Renderable, const Graph& Input);
+	xr_shared_ptr<const VisualSnapshot> SnapshotVisual(Batch& Write, dxRender_Visual& Visual);
 	static void CollectVisual(Graph& Graph, const VisualSnapshot& Visual, const CasterSnapshot::Draw& Draw,
-		int DynamicOptimization, bool IgnoreOptimization);
+		int DynamicOptimization, bool IgnoreOptimization, const xr_shared_ptr<const xr_vector<Fmatrix>>& Pose);
 	CPortalTraverser Traverser;
 	Batch Batches[2];
 	CasterCache RecordedCasters;

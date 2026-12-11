@@ -38,7 +38,7 @@ void CRender::render_main	(bool deffered, bool zfill)
 {
 	const auto SubmitRenderable = [&](IRenderable& Renderable)
 	{
-		if (deffered && phase == PHASE_NORMAL && StaticCapture)
+		if (deffered && phase == PHASE_NORMAL && StaticCapture && Subspaces.CanQueueViews())
 		{
 			Subspaces.RecordCaster(Renderable);
 		}

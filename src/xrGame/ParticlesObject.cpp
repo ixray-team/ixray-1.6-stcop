@@ -297,6 +297,14 @@ void CParticlesObject::renderable_Render()
 	::Render->add_Visual	(renderable.visual);
 }
 
+void CParticlesObject::CollectShadowVisuals(const ShadowVisualSink& Submit)
+{
+	if (!g_dedicated_server && !m_NeedDestroy && m_bPlaying)
+	{
+		IRenderable::CollectShadowVisuals(Submit);
+	}
+}
+
 //играются ли партиклы, отличается от IsAlive, тем что после
 //остановки Stop партиклы могут еще доигрывать анимацию IsPlaying = true
 bool CParticlesObject::IsPlaying()

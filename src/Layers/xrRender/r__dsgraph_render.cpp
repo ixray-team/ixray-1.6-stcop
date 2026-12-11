@@ -232,8 +232,10 @@ void R_dsgraph_structure::DrawMatrixPasses(u32 Priority, bool Clear)
 											{
 												continue;
 											}
-#endif
+											if (!SubspaceCapture::IsDrawing() && Ni.pVisual->shader == nullptr)
+#else
 											if (Ni.pVisual->shader == nullptr)
+#endif
 											{
 												continue;
 											}
@@ -241,7 +243,11 @@ void R_dsgraph_structure::DrawMatrixPasses(u32 Priority, bool Clear)
 											RImplementation.apply_object(Ni.pObject);
 											RImplementation.apply_lmaterial();
 	
+#if RENDER == R_R4
+											float LOD = calcLOD(Ni.ssa, SubspaceCapture::GetDrawRadius(*Ni.pVisual));
+#else
 											float LOD = calcLOD(Ni.ssa, Ni.pVisual->vis.sphere.R);
+#endif
 	#ifdef USE_DX11
 											RCache.LOD.set_LOD(LOD);
 	#endif
@@ -284,8 +290,10 @@ ICF void RenderNode(mapSorted_Node& N, bool emissive = false)
 	{
 		return;
 	}
-#endif
+	VERIFY(V && (SubspaceCapture::IsDrawing() || V->shader._get()));
+#else
 	VERIFY(V && V->shader._get());
+#endif
 	RCache.set_Element(N.val.se);
 
 	if (auto* Constant = RCache.get_c("ui_emissive_tint")._get())
@@ -334,7 +342,12 @@ ICF void RenderNode(mapSorted_Node& N, bool emissive = false)
 	RImplementation.apply_lmaterial();
 
 	// Icons are close-ups: always draw progressive meshes at full detail.
-	V->Render(RImplementation.val_bUI ? 1.0f : calcLOD(N.val.ssa, V->vis.sphere.R));
+#if RENDER == R_R4
+	const float Radius = SubspaceCapture::GetDrawRadius(*V);
+#else
+	const float Radius = V->vis.sphere.R;
+#endif
+	V->Render(RImplementation.val_bUI ? 1.0f : calcLOD(N.val.ssa, Radius));
 }
 
 ICF void sorted_L1(mapSorted_Node* N)

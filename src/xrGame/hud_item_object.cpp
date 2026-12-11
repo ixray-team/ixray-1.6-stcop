@@ -1,5 +1,6 @@
 #include "StdAfx.h"
 #include "hud_item_object.h"
+#include "InventoryOwner.h"
 
 DLL_Pure *CHudItemObject::_construct	()
 {
@@ -100,6 +101,18 @@ void CHudItemObject::UpdateCL			()
 void CHudItemObject::renderable_Render	()
 {
 	CHudItem::renderable_Render	();
+}
+
+void CHudItemObject::CollectShadowVisuals(const ShadowVisualSink& Submit)
+{
+	static_cast<CHudItem&>(*this).UpdateXForm();
+	auto* Parent = H_Parent();
+	if (!Parent || !IsHidden() ||
+		(Parent->cast_inventory_owner() && Parent->cast_inventory_owner()->attached(this)) ||
+		BaseSlot() == INV_SLOT_3)
+	{
+		CInventoryItemObject::CollectShadowVisuals(Submit);
+	}
 }
 
 void CHudItemObject::on_renderable_Render()

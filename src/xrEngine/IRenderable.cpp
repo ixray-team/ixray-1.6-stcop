@@ -23,6 +23,14 @@ IRenderable::~IRenderable()
 	renderable.pROS						= nullptr;
 }
 
+void IRenderable::CollectShadowVisuals(const ShadowVisualSink& Submit)
+{
+	if (renderable.visual)
+	{
+		Submit(renderable.visual, renderable.xform);
+	}
+}
+
 IRender_ObjectSpecific*				IRenderable::renderable_ROS				()	
 {
 	if (0==renderable.pROS && renderable.pROS_Allowed)		renderable.pROS	= Render->ros_create(this);

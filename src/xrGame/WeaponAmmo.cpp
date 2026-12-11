@@ -202,6 +202,14 @@ void CWeaponAmmo::renderable_Render()
 		inherited::renderable_Render();
 }
 
+void CWeaponAmmo::CollectShadowVisuals(const ShadowVisualSink& Submit)
+{
+	if (!m_ready_to_destroy)
+	{
+		inherited::CollectShadowVisuals(Submit);
+	}
+}
+
 void CWeaponAmmo::UpdateCL() 
 {
 	PROF_EVENT("CWeaponAmmo::UpdateCL")

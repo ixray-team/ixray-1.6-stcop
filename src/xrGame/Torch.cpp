@@ -468,6 +468,15 @@ void CTorch::renderable_Render()
 	}
 }
 
+void CTorch::CollectShadowVisuals(const ShadowVisualSink& Submit)
+{
+	auto* Parent = H_Parent();
+	if (IsGameTypeSingle() || (m_switched_on && Parent && Parent->cast_actor()))
+	{
+		inherited::CollectShadowVisuals(Submit);
+	}
+}
+
 void CTorch::enable(bool value)
 {
 	inherited::enable(value);

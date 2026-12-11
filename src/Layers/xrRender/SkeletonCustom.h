@@ -69,6 +69,9 @@ private:
 	typedef FHierrarhyVisual	inherited;
 	friend class				CBoneData;
 	friend class				CSkeletonX;
+#if RENDER == R_R4
+	friend class SubspaceCapture;
+#endif
 
 
 	xr_vector<shared_str>		L_parents;

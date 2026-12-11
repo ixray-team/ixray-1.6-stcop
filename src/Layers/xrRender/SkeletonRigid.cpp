@@ -3,6 +3,7 @@
 
 
 #include 	"SkeletonCustom.h"
+#include <algorithm>
 
 extern int	psSkeletonUpdate;
 
@@ -13,13 +14,18 @@ void check_kinematics(CKinematics* _k, const char* s);
 void CKinematics::CalculateBones(bool bForceExact)
 {
 	PROF_EVENT("CKinematics::CalculateBones");
+#if RENDER == R_R4
+	xrCriticalSectionGuard guard(&UCalc_Mutex);
+#endif
 	// early out.
 	// check if the info is still relevant
 	// skip all the computations - assume nothing changes in a small period of time :)
 	if (RDEVICE.dwTimeGlobal == UCalc_Time)
 		return;	// early out for "fast" update
 
+#if RENDER != R_R4
 	xrCriticalSectionGuard guard(&UCalc_Mutex);
+#endif
 	OnCalculateBones();
 
 	if (!bForceExact && (RDEVICE.dwTimeGlobal < (UCalc_Time + UCalc_Interval)))	
@@ -37,13 +43,20 @@ void CKinematics::CalculateBones(bool bForceExact)
 	// exact computation
 	// Calculate bones
 #ifdef DEBUG
-	RDEVICE.Statistic->Animation.Begin();
+	const bool CountRenderAnimation = !RDEVICE.IsRenderPreparationThread();
+	if (CountRenderAnimation)
+	{
+		RDEVICE.Statistic->Animation.Begin();
+	}
 #endif
 
 	Bone_Calculate(bones->at(iRoot),&Fidentity);
 #ifdef DEBUG
 	check_kinematics				(this, dbg_name.c_str() );
-	RDEVICE.Statistic->Animation.End	();
+	if (CountRenderAnimation)
+	{
+		RDEVICE.Statistic->Animation.End();
+	}
 #endif
 	VERIFY( LL_GetBonesVisible()._visimask.flags !=0 );
 	// Calculate BOXes/Spheres if needed
@@ -51,7 +64,13 @@ void CKinematics::CalculateBones(bool bForceExact)
 	if (UCalc_Visibox>=psSkeletonUpdate) 
 	{
 		// mark
+#if RENDER == R_R4
+		UCalc_Visibox = RDEVICE.IsRenderPreparationThread()
+			? -static_cast<s32>((RDEVICE.dwFrame + iRoot) % std::max(1, psSkeletonUpdate - 1))
+			: -(::Random.randI(psSkeletonUpdate - 1));
+#else
 		UCalc_Visibox = -(::Random.randI(psSkeletonUpdate-1));
+#endif
 
 		CalculateBBox();
 

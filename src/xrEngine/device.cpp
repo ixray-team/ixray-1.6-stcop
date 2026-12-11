@@ -258,7 +258,12 @@ void CRenderDevice::on_idle		()
 		::Render->OnCameraUpdated();
 	}
 	
-	secondary_tasks.run(&XRay::Engine::GameThread);
+	bool GameThreadStarted = false;
+	const auto StartGameThread = [&](xr_delegate<void()> RenderPreparation)
+	{
+		GameThreadStarted = true;
+		secondary_tasks.run([RenderPreparation] { XRay::Engine::GameThread(RenderPreparation); });
+	};
 
 	if (!g_dedicated_server)
 	{
@@ -268,6 +273,7 @@ void CRenderDevice::on_idle		()
 		{
 			if (Begin())
 			{
+				StartGameThread(::Render ? ::Render->GetGameRenderPreparation() : xr_delegate<void()>{});
 				{
 					PROF_EVENT("------ [OnRender phase] ------")
 					seqRender.Process<&pureRender::OnRender>();
@@ -285,6 +291,10 @@ void CRenderDevice::on_idle		()
 				End();
 			}
 		}
+	}
+	if (!GameThreadStarted)
+	{
+		StartGameThread({});
 	}
 	secondary_tasks.wait();
 	if (::Render)
@@ -401,7 +411,7 @@ void CRenderDevice::Run()
 		Timer_MM_Delta = time_system - time_local;
 	}
 
-	g_AppInfo.MainThread = Platform::GetCurrentThread();
+	g_AppInfo.MainThread = std::this_thread::get_id();
 	// Message cycle
 	seqAppStart.Process<&pureAppStart::OnAppStart>();
 

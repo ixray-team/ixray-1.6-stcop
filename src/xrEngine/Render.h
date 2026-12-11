@@ -309,6 +309,7 @@ public:
 	virtual void OnCameraUpdated() {}
 	virtual void FinishStaticSceneFrame() {}
 	virtual void OnRenderTasksFinished() {}
+	virtual xr_delegate<void()> GetGameRenderPreparation() { return {}; }
 	virtual void					RenderUI				(Fcolor* = nullptr)							= 0;
 	
 	virtual void					Screenshot				(ScreenshotMode mode=SM_NORMAL, const char* name = 0) {};

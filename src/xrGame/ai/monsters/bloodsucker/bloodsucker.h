@@ -203,6 +203,7 @@ public:
 			virtual	char* get_monster_class_name () { return (char*) "bloodsucker"; }
 
 			virtual void  renderable_Render		 ();
+	void CollectShadowVisuals(const ShadowVisualSink& Submit) override;
 
 #ifdef DEBUG
 	virtual CBaseMonster::SDebugInfo show_debug_info();

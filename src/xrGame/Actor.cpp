@@ -2904,6 +2904,12 @@ void CActor::renderable_Render()
 	VERIFY(_valid(XFORM()));
 }
 
+void CActor::CollectShadowVisuals(const ShadowVisualSink& Submit)
+{
+	inherited::CollectShadowVisuals(Submit);
+	CollectInventoryShadowVisuals(Submit, this == Actor());
+}
+
 extern CUISequencer* g_tutorial;
 
 void CActor::RenderItemUI()

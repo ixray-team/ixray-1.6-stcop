@@ -65,6 +65,7 @@ public:
 	virtual void		DeactivateItem	();
 	virtual void		UpdateCL			();
 	virtual void		renderable_Render	();
+	void CollectShadowVisuals(const ShadowVisualSink& Submit) override;
 	virtual void		on_renderable_Render();
 	virtual void		OnMoveToRuck		(const SInvItemPlace& prev);
 

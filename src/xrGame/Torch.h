@@ -80,6 +80,7 @@ public:
 
 	virtual void afterDetach() override;
 	virtual void renderable_Render() override;
+	void CollectShadowVisuals(const ShadowVisualSink& Submit) override;
 
 	virtual CTorch* cast_torch() { return this; }
 
