@@ -14,13 +14,18 @@ bool light::HasDecorativeCasters() const
 }
 
 #if RENDER == R_R4
-static std::optional<u32> CountUnshadowedLight(const xr_vector<light*>& Lights)
+bool CRender::HasRecordedSpotOpaque(const light& Light) const
 {
-	if (Lights.empty())
+	return SpotShadowRecorder && SpotShadowRecorder->HasCompleteOpaqueTile(Light);
+}
+
+static std::optional<u32> CountUnshadowedLight(const light* Candidate)
+{
+	if (!Candidate)
 	{
 		return 0u;
 	}
-	const auto& Light = *Lights.back();
+	const auto& Light = *Candidate;
 	if (!Light.flags.bOccq || Light.flags.bHudMode)
 	{
 		return 1u;
@@ -30,6 +35,121 @@ static std::optional<u32> CountUnshadowedLight(const xr_vector<light*>& Lights)
 		return std::nullopt;
 	}
 	return u32(Light.vis.visible);
+}
+
+static bool CollectVisibleUnshadowed(std::span<light* const> Source, xr_vector<light*>& Visible)
+{
+	for (auto* Light : Source)
+	{
+		const auto Count = CountUnshadowedLight(Light);
+		if (!Count)
+		{
+			return false;
+		}
+		if (*Count)
+		{
+			Visible.push_back(Light);
+		}
+	}
+	return true;
+}
+
+void CRender::PrepareNormalLightPages(bool DrawSun)
+{
+	const bool HasShadows = !LP_normal.v_shadowed.empty();
+	if (PreparedNormalShadowFrame == Device.dwFrame || !g_SpotLightRecording ||
+		(HasShadows && (g_SpotShadowRecordingMode != 2 || !SpotShadowRecorder || !SpotShadowRecorder->IsLayoutReady())) ||
+		(!HasShadows && LP_normal.v_point.empty() && LP_normal.v_spot.empty()))
+	{
+		return;
+	}
+	PROF_EVENT("Render.SpotLight.PrepareNormal");
+	xr_vector<light*> Ordered = LP_normal.v_shadowed;
+	for (const auto* Light : Ordered)
+	{
+		if (Light->flags.bHudMode || (Light->flags.bOccq && Light->vis.pending))
+		{
+			return;
+		}
+	}
+	std::erase_if(Ordered, [](const light* Light) { return Light->flags.bOccq && !Light->vis.visible; });
+	for (auto* Light : Ordered)
+	{
+		auto* Graph = Subspaces.GetSpot(Light->SpatialComponent.get());
+		if (!Graph)
+		{
+			return;
+		}
+		Light->SetShadowMapSize(Graph->TileSize);
+	}
+	if (HasShadows && !SpotShadowRecorder->TryApplyLayout(Ordered))
+	{
+		return;
+	}
+	LP_normal.v_shadowed = std::move(Ordered);
+	PreparedNormalShadowFrame = Device.dwFrame;
+	NormalSpotPlans.clear();
+	NormalTailPlan.reset();
+	if (!Target->BeginSpotLightPages(*this))
+	{
+		return;
+	}
+	auto Source = std::span(LP_normal.v_shadowed);
+	auto Points = std::span(LP_normal.v_point);
+	auto Spots = std::span(LP_normal.v_spot);
+	u32 Marker = Target->FirstNormalLightMarker(DrawSun);
+	while (!Source.empty())
+	{
+		const u32 PageId = Source.back()->vis.smap_ID;
+		auto End = std::find_if(Source.rbegin(), Source.rend(), [PageId](const light* Light) { return Light->vis.smap_ID != PageId; });
+		const auto Page = Source.last(End - Source.rbegin());
+		auto* Point = Points.empty() ? nullptr : Points.back();
+		auto* Spot = Spots.empty() ? nullptr : Spots.back();
+		const auto PointCount = CountUnshadowedLight(Point);
+		const auto SpotCount = CountUnshadowedLight(Spot);
+		if (!PointCount || !SpotCount)
+		{
+			break;
+		}
+		xr_array<light*, 2> Leading{};
+		u32 Count = 0;
+		if (*PointCount)
+		{
+			Leading[Count++] = Point;
+		}
+		if (*SpotCount)
+		{
+			Leading[Count++] = Spot;
+		}
+		if (PageId >= NormalSpotPlans.size())
+		{
+			NormalSpotPlans.resize(PageId + 1);
+		}
+		NormalSpotPlans[PageId] = Target->AddSpotLightPage(*this, Page, Marker, std::span(Leading).first(Count));
+		for (const auto* Light : Page)
+		{
+			auto* Graph = Subspaces.GetSpot(Light->SpatialComponent.get());
+			Count += Graph->mapNormalPasses[0][0].size() || Graph->MatrixPasses[0][0].size() ||
+				Graph->mapNormalPasses[1][0].size() || Graph->MatrixPasses[1][0].size() || Graph->mapSorted.size();
+		}
+		for (u32 Index = 0; Index < Count; ++Index)
+		{
+			Marker = Marker + 2 > 255 ? 5 : Marker + 2;
+		}
+		Source = Source.first(Source.size() - Page.size());
+		Points = Points.first(Points.size() - u32(Point != nullptr));
+		Spots = Spots.first(Spots.size() - u32(Spot != nullptr));
+	}
+	if (Source.empty() && (!Points.empty() || !Spots.empty()))
+	{
+		xr_vector<light*> Visible;
+		Visible.reserve(Points.size() + Spots.size());
+		if (CollectVisibleUnshadowed(Points, Visible) && CollectVisibleUnshadowed(Spots, Visible))
+		{
+			NormalTailPlan = Target->AddSpotLightPage(*this, {}, Marker, Visible);
+		}
+	}
+	Target->SubmitSpotLightPages();
 }
 
 const SubspaceCapture::Graph* CRender::GetSpotShadowGraph(const light& Light)
@@ -69,6 +189,10 @@ void CRender::QueueLightShadows(const light_Package& Package)
 
 void	CRender::render_lights	(light_Package& LP)
 {
+#if RENDER == R_R4
+	const bool ShadowLayoutReady = &LP == &LP_normal && PreparedNormalShadowFrame == Device.dwFrame;
+	if (!ShadowLayoutReady)
+#endif
 	//////////////////////////////////////////////////////////////////////////
 	// Refactor order based on ability to pack shadow-maps
 	// 1. calculate area + sort in descending order
@@ -106,7 +230,7 @@ void	CRender::render_lights	(light_Package& LP)
 
 	// 2. refactor - infact we could go from the backside and sort in ascending order
 #if RENDER == R_R4
-	if (&LP != &LP_normal || !SpotShadowRecorder || !SpotShadowRecorder->TryApplyLayout(LP.v_shadowed))
+	if (!ShadowLayoutReady && (&LP != &LP_normal || !SpotShadowRecorder || !SpotShadowRecorder->TryApplyLayout(LP.v_shadowed)))
 #endif
 	{
 		PROF_EVENT("PHASE_SORT");
@@ -174,21 +298,59 @@ void	CRender::render_lights	(light_Package& LP)
 			light* L = source.back();
 			u16 sid = L->vis.smap_ID;
 #if RENDER == R_R4
-			std::optional<u32> RecordedSpotOffset;
+			std::optional<SpotLightRecording::PagePlan> SpotPlan;
+			xr_array<light*, 2> LeadingLights{};
+			u32 LeadingCount = 0;
 			if (&LP == &LP_normal && g_SpotLightRecording)
 			{
-				const auto PointCount = CountUnshadowedLight(LP.v_point);
-				const auto SpotCount = CountUnshadowedLight(LP.v_spot);
+				const auto PointCount = CountUnshadowedLight(LP.v_point.empty() ? nullptr : LP.v_point.back());
+				const auto SpotCount = CountUnshadowedLight(LP.v_spot.empty() ? nullptr : LP.v_spot.back());
 				if (PointCount && SpotCount)
 				{
-					const auto PageEnd = std::find_if(source.rbegin(), source.rend(), [sid](const light* Light) { return Light->vis.smap_ID != sid; });
-					const auto Page = std::span(source).last(PageEnd - source.rbegin());
-					const u32 FirstMarker = Target->dwLightMarkerID + 2 * (*PointCount + *SpotCount);
-					RecordedSpotOffset = Target->PrepareSpotLightPage(*this, Page, FirstMarker);
+					if (*PointCount)
+					{
+						LeadingLights[LeadingCount++] = LP.v_point.back();
+					}
+					if (*SpotCount)
+					{
+						LeadingLights[LeadingCount++] = LP.v_spot.back();
+					}
+					if (ShadowLayoutReady && (!NormalSpotPlans.empty() || NormalTailPlan))
+					{
+						if (sid < NormalSpotPlans.size())
+						{
+							SpotPlan = NormalSpotPlans[sid];
+						}
+					}
+					else
+					{
+						const auto PageEnd = std::find_if(source.rbegin(), source.rend(), [sid](const light* Light) { return Light->vis.smap_ID != sid; });
+						const auto Page = std::span(source).last(PageEnd - source.rbegin());
+						SpotPlan = Target->PrepareSpotLightPage(*this, Page, Target->dwLightMarkerID,
+							std::span(LeadingLights).first(LeadingCount));
+					}
 				}
 			}
 			const auto* Playback = &LP == &LP_normal && SpotShadowRecorder ?
 				SpotShadowRecorder->TryExecute(sid) : nullptr;
+			std::span<const light* const> RecordedDetails;
+			if (Playback && SpotPlan)
+			{
+				RecordedDetails = Target->ReadySpotDetailLights(*SpotPlan);
+				// The detail list follows the complete opaque draws for every tile it covers.
+				if (!RecordedDetails.empty() && std::ranges::all_of(RecordedDetails, [&](const light* Light) {
+					const auto Entry = Playback->find(Light);
+					return Entry != Playback->end() && Entry->second.Groups.StaticComplete &&
+						Entry->second.Groups.MatrixComplete && !Entry->second.HasDeferredMatrix();
+				}))
+				{
+					Target->ExecuteSpotDetails(*SpotPlan);
+				}
+				else
+				{
+					RecordedDetails = {};
+				}
+			}
 			if (!Playback)
 #endif
 			{
@@ -310,10 +472,14 @@ void	CRender::render_lights	(light_Package& LP)
 #endif
 
 					if (ps_r2_ls_flags.test(R2FLAG_LIGHTS_DETAILS) &&
+#if RENDER == R_R4
+						std::ranges::find(RecordedDetails, L) == RecordedDetails.end() &&
+#endif
 						psDeviceFlags.is(rsDetails) &&
 						Details->dtFS &&
 						L->flags.bShadow && !decorative_light && L->SpatialComponent->sphere.P.distance_to_sqr(RDEVICE.vCameraPosition) < _sqr(40.f))
 					{
+						PROF_EVENT("Render.SpotShadow.Details");
 						Details->hw_Render(L);
 					}
 
@@ -348,50 +514,81 @@ void	CRender::render_lights	(light_Package& LP)
 			OPTICK_TAG("Draws", RCache.stat.calls - CallsBefore);
 			OPTICK_POP();
 #endif
+			u32 FirstImmediateSpot = 0;
 			{
 				PROF_EVENT("UNSHADOWED_LIGHTS");
 				Target->phase_accumulator();
+#if RENDER == R_R4
+				bool ExecutedLeading = false;
+				if (SpotPlan && SpotPlan->LeadingLights && UnpreparedSpots.empty())
 				{
-					PROF_EVENT("POINT_LIGHTS");
-
-					if (!LP.v_point.empty())
+					const auto PointCount = CountUnshadowedLight(LP.v_point.empty() ? nullptr : LP.v_point.back());
+					const auto SpotCount = CountUnshadowedLight(LP.v_spot.empty() ? nullptr : LP.v_spot.back());
+					if (PointCount && SpotCount && *PointCount + *SpotCount == LeadingCount &&
+						(!*PointCount || LP.v_point.back() == LeadingLights[0]) &&
+						(!*SpotCount || LP.v_spot.back() == LeadingLights[*PointCount]))
 					{
-						light* L_ = LP.v_point.back();
-						LP.v_point.pop_back();
-
-						if (L_->flags.bOccq && !L_->flags.bHudMode)
+						const u32 Executed = Target->TryExecuteSpotLightPage(*this, *SpotPlan, L_spot_s, std::span(LeadingLights).first(LeadingCount));
+						if (Executed)
 						{
-							L_->vis_update();
-							if (L_->vis.visible)
+							if (!LP.v_point.empty())
+							{
+								LP.v_point.pop_back();
+							}
+							if (!LP.v_spot.empty())
+							{
+								LP.v_spot.pop_back();
+							}
+							FirstImmediateSpot = Executed - LeadingCount;
+							ExecutedLeading = true;
+						}
+					}
+				}
+				if (!ExecutedLeading)
+#endif
+				{
+					{
+						PROF_EVENT("POINT_LIGHTS");
+
+						if (!LP.v_point.empty())
+						{
+							light* L_ = LP.v_point.back();
+							LP.v_point.pop_back();
+
+							if (L_->flags.bOccq && !L_->flags.bHudMode)
+							{
+								L_->vis_update();
+								if (L_->vis.visible)
+								{
+									Target->accum_point(L_);
+								}
+							}
+							else
 							{
 								Target->accum_point(L_);
 							}
 						}
-						else
-						{
-							Target->accum_point(L_);
-						}
 					}
-				}
 
-				{
-					PROF_EVENT("SPOT_LIGHTS");
-
-					if (!LP.v_spot.empty())
 					{
-						light* L_ = LP.v_spot.back();
-						LP.v_spot.pop_back();
-						if (L_->flags.bOccq && !L_->flags.bHudMode)
+						PROF_EVENT("SPOT_LIGHTS");
+
+						if (!LP.v_spot.empty())
 						{
-							L_->vis_update();
-							if (L_->vis.visible)
+							light* L_ = LP.v_spot.back();
+							LP.v_spot.pop_back();
+							if (L_->flags.bOccq && !L_->flags.bHudMode)
+							{
+								L_->vis_update();
+								if (L_->vis.visible)
+								{
+									Target->accum_spot(L_);
+								}
+							}
+							else
 							{
 								Target->accum_spot(L_);
 							}
-						}
-						else
-						{
-							Target->accum_spot(L_);
 						}
 					}
 				}
@@ -406,12 +603,12 @@ void	CRender::render_lights	(light_Package& LP)
 			if (!L_spot_s.empty())
 			{
 				PROF_EVENT("ACCUM_SPOT");
-				for (u32 it = 0; it < L_spot_s.size(); it++)
+				for (u32 it = FirstImmediateSpot; it < L_spot_s.size(); it++)
 				{
 #if RENDER == R_R4
-					if (RecordedSpotOffset == it)
+					if (SpotPlan && !SpotPlan->LeadingLights && SpotPlan->ShadowOffset == it)
 					{
-						if (const u32 Executed = Target->TryExecuteSpotLightPage(*this, std::span(L_spot_s).subspan(it)))
+						if (const u32 Executed = Target->TryExecuteSpotLightPage(*this, *SpotPlan, std::span(L_spot_s).subspan(it)))
 						{
 							it += Executed - 1;
 							continue;
@@ -433,6 +630,20 @@ void	CRender::render_lights	(light_Package& LP)
 			}
 		}
 	}
+#if RENDER == R_R4
+	if (ShadowLayoutReady && NormalTailPlan)
+	{
+		PROF_EVENT("Render.SpotLight.Tail");
+		xr_vector<light*> Visible;
+		Visible.reserve(LP.v_point.size() + LP.v_spot.size());
+		if (CollectVisibleUnshadowed(LP.v_point, Visible) && CollectVisibleUnshadowed(LP.v_spot, Visible) &&
+			Target->TryExecuteSpotLightPage(*this, *NormalTailPlan, {}, Visible))
+		{
+			LP.v_point.clear();
+			LP.v_spot.clear();
+		}
+	}
+#endif
 	{
 		PROF_EVENT("POINT_LIGHTS_ACCUM");
 		if (!LP.v_point.empty())

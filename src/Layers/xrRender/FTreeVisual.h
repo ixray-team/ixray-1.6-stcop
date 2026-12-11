@@ -35,6 +35,17 @@ protected:
 public:
 	virtual DrawRange GetDrawRange(float Lod);
 #if defined(USE_DX11) && RENDER == R_R4
+	struct ShadowWind
+	{
+		Fvector4 Quantization;
+		Fvector4 Wind;
+		Fvector4 Wave;
+	};
+
+	static ShadowWind CaptureShadowWind();
+	const Fmatrix& GetShadowTransform() const { return xform; }
+	virtual DrawRange GetShadowDrawRange(float Lod) const;
+
 	static constexpr u32 DeferInstanceUpload = 1u << 1;
 	static void UploadInstances(FTreeVisual* const* Trees, u32 Count);
 	static int GetInstanceSlot(R_constant_table* Constants = nullptr);
@@ -73,6 +84,9 @@ private:
 	u32					last_lod;
 public:
 	DrawRange GetDrawRange(float Lod) override;
+#if defined(USE_DX11) && RENDER == R_R4
+	DrawRange GetShadowDrawRange(float Lod) const override;
+#endif
 					FTreeVisual_PM	(void);
 	virtual			~FTreeVisual_PM	(void);
 
