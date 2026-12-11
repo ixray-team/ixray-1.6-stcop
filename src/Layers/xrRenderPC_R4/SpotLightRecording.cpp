@@ -602,6 +602,9 @@ public:
 #endif
 		RContext->ExecuteCommandList(Job.Commands.get(), TRUE);
 		Job.Commands.reset();
+		// Immediate light accumulation returns from the shadow view to the camera view.
+		RCache.set_xform_view(Device.mView);
+		RCache.set_xform_project(Device.mProject);
 		Target.dwLightMarkerID += 2 * u32(Job.Draws.size());
 		Renderer.stats.l_visible += u32(Job.Draws.size());
 		for (const auto& Draw : Job.Draws)
