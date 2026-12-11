@@ -22,6 +22,7 @@ public:
 	shared_str					dbg_name	;
     virtual shared_str getDebugName() override { return dbg_name; }
     virtual shared_str getShaderName() override { return shader_name; }
+    shared_str getCompiledShaderName() const { return shader_name.size() != 0 ? shader_name : orig_shader_name; }
     virtual shared_str getTextureName() override { return texture_name; }
     virtual shared_str getOrigShaderName() override { return orig_shader_name; }
     virtual shared_str getOrigTextureName() override { return orig_texture_name; }
@@ -30,6 +31,8 @@ public:
     virtual void reload_shader() override;
     virtual void restore_shader() override;
     virtual void restore_texture() override;
+	ref_shader CompileSurfaceShader(const shared_str& Name);
+	void UseSurfaceShader(const shared_str& Name, const ref_shader& Compiled);
 
 public:
 	// Common data for rendering

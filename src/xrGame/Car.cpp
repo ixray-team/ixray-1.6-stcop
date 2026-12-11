@@ -1940,6 +1940,9 @@ void CCar::BindSuspension(const char* Section, u16 BoneId, IKinematics* K, CInif
 
 void	CCar::net_Destroy()
 {
+	VisualLightsReady = false;
+	DashboardNeedleState = NeedleLight::Unbound;
+
 	if (CActor* Driver = OwnerActor(); Driver != nullptr && !Driver->getDestroy())
 	{
 		// Destroying the local player's car must restore the hidden or frozen
@@ -3354,6 +3357,14 @@ void CCar::DrawCarInfo()
 
 void CCar::renderable_Render()
 {
+	const NeedleLight State = DashboardNeedleState.load(std::memory_order_acquire);
+	if (State != NeedleLight::Unbound)
+	{
+		if (IKinematics* Model = PKinematics(Visual()))
+		{
+			Model->SetSurfaceShaderSwitch(State == NeedleLight::Lit);
+		}
+	}
 	inherited::renderable_Render();
 	for (CCarTurret* CWPB : m_car_weapons)
 	{
@@ -5344,12 +5355,96 @@ void CCar::LoadTransmissionDefinitions(CInifile* ini)
 	m_car_sound->Init();
 }
 
+void CCar::OnChangeVisual()
+{
+	// The model pool owns cleanup of the previous visual, which has already been released.
+	DashboardNeedleState = NeedleLight::Unbound;
+	inherited::OnChangeVisual();
+	if (VisualLightsReady)
+	{
+		BindDashboardNeedleShader();
+	}
+}
+
+void CCar::BindDashboardNeedleShader()
+{
+	if (g_dedicated_server)
+	{
+		return;
+	}
+	IKinematics* Model = PKinematics(Visual());
+	if (!Model)
+	{
+		return;
+	}
+	if (DashboardNeedleState.exchange(NeedleLight::Unbound) != NeedleLight::Unbound)
+	{
+		Model->ClearSurfaceShaderSwitch();
+	}
+
+	constexpr const char* Key = "dashboard_needle_shader";
+	const CInifile* Ini = Model->LL_UserData();
+	const char* Value = Ini ? Ini->r_string_nullable("lights", Key) : nullptr;
+	// Reject a third field even if it is empty.
+	if (!Value || !*Value || _SetPos(Value, 2, ','))
+	{
+		return;
+	}
+	xr_string Source, Target;
+	_GetItem(Value, 0, Source);
+	if (Source.empty())
+	{
+		return;
+	}
+	_GetItem(Value, 1, Target);
+	if (Target.empty())
+	{
+		Target = "models\\selflightl";
+	}
+
+	using Result = IKinematics::ShaderSwitchResult;
+	switch (Model->BindSurfaceShaderSwitch(Source.c_str(), Target.c_str()))
+	{
+		case Result::Bound:
+			PublishDashboardNeedleLight();
+			break;
+#ifndef MASTER_GOLD
+		case Result::NoSurface:
+			Msg("~ CCar [%s] %s: no OGF surface uses '%s'", cNameVisual().c_str(), Key, Source.c_str());
+			break;
+		case Result::MissingSource:
+			Msg("~ CCar [%s] %s: daytime shader '%s' unavailable", cNameVisual().c_str(), Key, Source.c_str());
+			break;
+		case Result::MissingTarget:
+			Msg("~ CCar [%s] %s: headlights-on shader '%s' unavailable", cNameVisual().c_str(), Key, Target.c_str());
+			break;
+#endif
+		default:
+			break;
+	}
+}
+
+void CCar::PublishDashboardNeedleLight()
+{
+	DashboardNeedleState.store(m_lights.IsOn() ? NeedleLight::Lit : NeedleLight::Day, std::memory_order_release);
+}
+
+void CCar::SyncDashboardNeedleLight(const CCarLights& Group)
+{
+	if (&Group == &m_lights && DashboardNeedleState.load(std::memory_order_relaxed) != NeedleLight::Unbound)
+	{
+		PublishDashboardNeedleLight();
+	}
+}
+
 void CCar::LoadVisualDefinitions(CInifile* ini)
 {
 	m_torch_usage = ini->read_if_exists<bool>("lights", "torchlight", m_torch_usage);
 
 	m_lights.Init(this);
 	m_lights.ParseDefinitions("headlights", CCarLights::flHeadLights);
+	VisualLightsReady = true;
+	BindDashboardNeedleShader();
 	m_stoplights.Init(this);
 	m_stoplights.ParseDefinitions("stoplights", CCarLights::flStopLights);
 	m_indoorlights.Init(this);

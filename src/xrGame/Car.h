@@ -1208,6 +1208,7 @@ private:
 	////////////////////////////////////////////////////
 	friend struct SWheel;
 	friend struct SDoor;
+	friend struct SCarLight;
 
 	struct SSurfaceParams
 	{
@@ -1528,6 +1529,18 @@ private:
 	CCarLights				m_indoorlights;
 	CCarLights				m_reverselights;
 	CCarLights				m_enginelights;
+	enum class NeedleLight : u8
+	{
+		Unbound,
+		Day,
+		Lit
+	};
+	// Render consumes the last published state; querying car lights requires idle physics.
+	std::atomic<NeedleLight> DashboardNeedleState = NeedleLight::Unbound;
+	bool VisualLightsReady = false;
+	void BindDashboardNeedleShader();
+	void PublishDashboardNeedleLight();
+	void SyncDashboardNeedleLight(const CCarLights& Group);
 	////////////////////////////////////////////////////
 	/////////////////////////////////////////////////
 	void				InitParabola();
@@ -1835,6 +1848,7 @@ public:
 	void					LoadExhaustDefinitions	(CInifile* ini);
 	void					LoadTransmissionDefinitions	(CInifile* ini);
 	void					LoadVisualDefinitions	(CInifile* ini);
+	void OnChangeVisual() override;
 	void					LoadSurfaceParams			();
 	void					LoadCollisionSounds		();
 	void					PlayDynamicCollisionSound	(SGameMtl* CarMaterial, SGameMtl* OtherMaterial, const Fvector& Position, float RelativeSpeed);

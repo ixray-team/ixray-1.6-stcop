@@ -87,6 +87,20 @@ private:
 		xr_vector<CBoneInstance> Bones;
 	};
 	xr_unique_ptr<SRenderSubtree> RenderSubtree;
+	struct SurfaceShaderSwitch
+	{
+		struct Entry
+		{
+			dxRender_Visual* Surface;
+			ref_shader SourceShader;
+			ref_shader TargetShader;
+		};
+		shared_str Source;
+		shared_str Target;
+		xr_vector<Entry> Surfaces;
+		bool Enabled = false;
+	};
+	xr_unique_ptr<SurfaceShaderSwitch> ShaderSwitch;
 	CBoneInstance* SkinningBones();
 
 public:
@@ -115,6 +129,9 @@ public:
 	HairDynamics				Hair;
 
 	bool SetRenderSubtreeTransform(u16 Root, const Fmatrix& Transform) override;
+	ShaderSwitchResult BindSurfaceShaderSwitch(const shared_str& Source, const shared_str& Target) override;
+	void SetSurfaceShaderSwitch(bool Enabled) override;
+	void ClearSurfaceShaderSwitch() override;
 	void StoreVisualMatrix(Fmatrix& world_matrix, const CBoneInstance* SkinningPose);
 protected:
 	SkeletonWMVec				wallmarks;

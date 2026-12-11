@@ -108,6 +108,7 @@ void SCarLight::TurnOn()
 	}
 	glow_render ->set_active(true);
 	light_render->set_active(true);
+	m_holder->PCar()->SyncDashboardNeedleLight(*m_holder);
 	// if(eff_LensFlare) {}
 
 	m_holder->PCar()->calc_bones_at_once = true;
@@ -118,6 +119,7 @@ void SCarLight::TurnOff()
 	if(!isOn()) return;
  	glow_render ->set_active(false);
 	light_render->set_active(false);
+	m_holder->PCar()->SyncDashboardNeedleLight(*m_holder);
 	IKinematics* K=PKinematics(m_holder->PCar()->Visual());
 	if(bone_id != BI_NONE && bone_id < K->LL_BoneCount())
 	{
