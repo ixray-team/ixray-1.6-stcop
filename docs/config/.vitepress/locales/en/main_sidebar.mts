@@ -174,6 +174,7 @@ export const mainSidebar: DefaultTheme.Sidebar = [
     collapsed: true,
     items: [
       { text: "General information", link: "/en/weapon-system/weapon-classes" },
+      { text: "Actor weapon modifiers", link: "/en/weapon-system/actor-weapon-modifiers" },
       { text: "Animation and sound alias renames", link: "/en/weapon-system/porting-hud-animations" },
       { text: "Weapons and attachments in Lua", link: "/en/weapon-system/lua-weapon-api" },
       { text: "Firing rate, camera effects, and vibration", link: "/en/weapon-system/weapon-config-options" },
