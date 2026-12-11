@@ -152,9 +152,6 @@ void CRender::render_reflections()
 
 		static Fmatrix EnvProject;
 
-		static Fmatrix EnvView;
-		static Fmatrix EnvFullTransform;
-
 		static Fvector cmNorm[6];
 		static Fvector cmDir[6];
 
@@ -185,8 +182,6 @@ void CRender::render_reflections()
 			CurrentEnv->far_plane * 0.4f
 		);
 
-		RCache.set_xform_project(EnvProject);
-
 		Fvector4 fog_color4 = 
 		{
 			CurrentEnv->fog_far,
@@ -198,14 +193,30 @@ void CRender::render_reflections()
 		phase = PHASE_REFLECT;
 		r_pmask(true, false);
 
-		for (u32 i = 0; i < 6; ++i)
+		const auto Options = GetSubspaceOptions();
+		for (u32 Face = 0; Subspaces.CanQueueViews() && Face < std::size(cmDir); ++Face)
 		{
-			EnvView.build_camera_dir(Device.vCameraPosition, cmDir[i], cmNorm[i]);
-			EnvFullTransform.mul(EnvProject, EnvView);
+			Fmatrix View;
+			View.build_camera_dir(Device.vCameraPosition, cmDir[Face], cmNorm[Face]);
+			Fmatrix Transform;
+			Transform.mul(EnvProject, View);
+			auto* Graph = QueueSubspace(SubspaceCapture::ViewType::Reflection, Face, pLastSector,
+				Transform, Device.vCameraPosition, Options);
+			Graph->View = View;
+			Graph->Projection = EnvProject;
+			SealSubspace(Graph);
+		}
 
-			r_dsgraph_render_subspace(pLastSector, EnvFullTransform, Device.vCameraPosition, false, false);
-
+		for (u32 i = 0; i < std::size(cmDir); ++i)
+		{
 			GRHI->ClearTarget(Target->rt_Reflection_temp->pRT[i], (const float*)&fog_color4);
+			auto* Graph = Subspaces.GetView(SubspaceCapture::ViewType::Reflection, i);
+			if (!Graph)
+			{
+				continue;
+			}
+			SubspaceCapture::GraphScope Scope(*this, Graph);
+			SubspaceCapture::ApplyPortals(Graph);
 
 			bool bRender = mapNormalPasses[0][0].size() || mapMatrixPasses[0][0].size();
 			bRender |= mapNormalPasses[1][0].size() || mapMatrixPasses[1][0].size() || mapSorted.size();
@@ -223,7 +234,8 @@ void CRender::render_reflections()
 			RCache.set_Stencil(FALSE);
 			RCache.set_ColorWriteEnable();
 
-			RCache.set_xform_view(EnvView);
+			RCache.set_xform_project(Graph->Projection);
+			RCache.set_xform_view(Graph->View);
 
 			r_dsgraph_render_graph(0);
 		}

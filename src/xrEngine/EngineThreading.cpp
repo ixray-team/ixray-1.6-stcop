@@ -36,11 +36,15 @@ void XRay::Engine::PreRenderThread()
 	Platform::SetThreadName("X-Ray Empty Task");
 }
 
-void XRay::Engine::GameThread()
+void XRay::Engine::GameThread(xr_delegate<void()> RenderPreparation)
 {
 	const Platform::ScopedEngineFloatingPointMode FloatingPointMode;
 	Platform::SetThreadName("X-Ray Game Thread");
 	PROF_START_THREAD("X-Ray Game Thread");
+	if (RenderPreparation)
+	{
+		RenderPreparation();
+	}
 	{
 		PROF_EVENT("g_hud OnFrameMT");
 		if (g_hud != nullptr)

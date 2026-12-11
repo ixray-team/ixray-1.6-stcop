@@ -8,20 +8,22 @@
 #include "../../xrEngine/GameFont.h"
 
 #include "dxRenderDeviceRender.h"
+#include <cstring>
  
 float	psOSSR		= .001f;
 
 void CHOM::MT_RENDER()
 {
 	PROF_EVENT("Render HOM");
+	xrCriticalSectionGuard Guard(&RasterLock);
 
 	bool b_main_menu_is_active = (g_pGamePersistent->m_pMainMenu && g_pGamePersistent->m_pMainMenu->IsActive());
 	if (MT_frame_rendered != Device.dwFrame && !b_main_menu_is_active)
 	{
 		CFrustum ViewBase;
 		ViewBase.CreateFromMatrix(Device.mFullTransform, FRUSTUM_P_LRTB + FRUSTUM_P_FAR);
-		Enable();
-		Render(ViewBase);
+		bEnabled = m_pModel != nullptr;
+		RenderLocked(ViewBase);
 	}
 }
 
@@ -89,6 +91,9 @@ void CHOM::Load()
 	Fvector* verts = CL.getV();
 	size_t tris_size = CL.getTS();
 	m_pTris.resize(tris_size);
+#if RENDER == R_R4
+	CaptureTriangles.resize(tris_size);
+#endif
 	occTri* data = m_pTris.data();
 	for (size_t it = 0; it < tris_size; it++)
 	{
@@ -121,6 +126,18 @@ void CHOM::Load()
 		rT.plane.build(v0, v1, v2);
 		rT.skip = 0;
 		rT.center.set(v0 + v1 + v2).div(3.f);
+#if RENDER == R_R4
+		auto& CaptureTriangle = CaptureTriangles[it];
+		CaptureTriangle.flags = rT.flags;
+		CaptureTriangle.area = rT.area;
+		CaptureTriangle.plane = rT.plane;
+		CaptureTriangle.center = rT.center;
+		for (u32 Edge = 0; Edge < 3; ++Edge)
+		{
+			const u32 Neighbor = adjacency[3 * it + Edge];
+			CaptureTriangle.adjacent[Edge] = Neighbor == u32(-1) ? rT.adjacent[Edge] : &CaptureTriangles[Neighbor];
+		}
+#endif
 	}
 
 	// Make cache
@@ -148,6 +165,7 @@ void CHOM::Load()
 	S->close();
 	FS.r_close(fs);
 
+#if RENDER != R_R4
 	if (ps_r2_ls_flags.test(R2FLAG_EXP_MT_CALC))
 	{
 		// MT-details (@front)
@@ -156,16 +174,22 @@ void CHOM::Load()
 		// MT-HOM (@front)
 		Device.seqParallelRender.push_back(xr_make_delegate(this, &CHOM::MT_RENDER));
 	}
+#endif
 }
 
 void CHOM::Unload()
 {
+	xrCriticalSectionGuard Guard(&RasterLock);
 	xr_delete(m_pModel);
 	CL.clear();
 	adjacency.clear();
 	m_pTris.clear();
 	invaltids.clear();
 	bEnabled = false;
+	MT_frame_rendered = u32(-1);
+#if RENDER == R_R4
+	CaptureTriangles.clear();
+#endif
 
 	auto I = std::find(Device.seqParallelRender.begin(), Device.seqParallelRender.end(), xr_make_delegate(this, &CHOM::MT_RENDER));
 
@@ -178,20 +202,16 @@ public:
 	xr_vector<occTri>&		m_pTris	;
 	Fvector		camera	;
 public:
-	pred_fb(xr_vector<occTri>& _t) : m_pTris(_t) {}
-	pred_fb(xr_vector<occTri>& _t, Fvector& _c) : m_pTris(_t), camera(_c) {}
+	pred_fb(xr_vector<occTri>& _t, const Fvector& _c) : m_pTris(_t), camera(_c) {}
 	ICF bool	operator()		(const CDB::RESULT& _1, const CDB::RESULT& _2) const {
 		occTri&	t0	= m_pTris	[_1.id];
 		occTri&	t1	= m_pTris	[_2.id];
 		return	camera.distance_to_sqr(t0.center) < camera.distance_to_sqr(t1.center);
 	}
-	ICF bool	operator()		(const CDB::RESULT& _1)	const {
-		occTri&	T	= m_pTris	[_1.id];
-		return	T.skip>Device.dwFrame;
-	}
 };
 
-void CHOM::Render_DB			(CFrustum& base)
+void CHOM::Render_DB(CFrustum& Base, Fmatrix& Transform, const Fvector& Camera, u32 Frame,
+	occRasterizer& Buffer, Fmatrix& Projection, CDB::COLLIDER& Collider, xr_vector<occTri>& Triangles, bool TrackHistory)
 {
 	//Update projection matrices on every frame to ensure valid HOM culling
 	float			view_dim	= occ_dim_0;
@@ -207,70 +227,103 @@ void CHOM::Render_DB			(CFrustum& base)
 		0.0f,				0.0f,				1.0f,		0.0f,
 		1.f/2.f + 0 + 0,	1.f/2.f + 0 + 0,	0.0f,		1.0f
 	};
-	m_xform.mul					(m_viewport,	Device.mFullTransform);
-	m_xform_01.mul				(m_viewport_01,	Device.mFullTransform);
+	Fmatrix RasterProjection;
+	RasterProjection.mul(m_viewport, Transform);
+	Projection.mul(m_viewport_01, Transform);
 
 	// Query DB
-	xrc.frustum_options			(0);
-	xrc.frustum_query			(m_pModel,base);
-	if (0==xrc.r_count())		return;
+	Collider.frustum_options(0);
+	Collider.frustum_query(m_pModel, Base);
+	if (Collider.r_count() == 0)
+	{
+		return;
+	}
 
 	// Prepare
-	CDB::RESULT*	it			= xrc.r_begin	();
-	CDB::RESULT*	end			= xrc.r_end		();
+	CDB::RESULT* it = Collider.r_begin();
+	CDB::RESULT* end = Collider.r_end();
 	
-	Fvector			COP			= Device.vCameraPosition;
-	end				= std::remove_if	(it,end,pred_fb(m_pTris));
-	std::sort		(it,end,pred_fb(m_pTris,COP));
+	if (TrackHistory)
+	{
+		end = std::remove_if(it, end, [&](const CDB::RESULT& Result) { return Triangles[Result.id].skip > Frame; });
+	}
+	std::sort(it, end, pred_fb(Triangles, Camera));
 
 	// Build frustum with near plane only
 	CFrustum					clip;
-	clip.CreateFromMatrix		(Device.mFullTransform,FRUSTUM_P_NEAR);
+	clip.CreateFromMatrix		(Transform,FRUSTUM_P_NEAR);
 	sPoly						src,dst;
-	u32		_frame				= Device.dwFrame	;
 #ifdef DEBUG
-	tris_in_frame				= xrc.r_count();
-	tris_in_frame_visible		= 0;
+	if (TrackHistory)
+	{
+		tris_in_frame = Collider.r_count();
+		tris_in_frame_visible = 0;
+	}
 #endif
 
 	// Perfrom selection, sorting, culling
 	for (; it!=end; it++)
 	{
 		// Control skipping
-		occTri& T			= m_pTris	[it->id];
-		u32	next			= _frame + ::Random.randI(3,10);
+		occTri& T = Triangles[it->id];
+		const u32 Next = TrackHistory ? Frame + ::Random.randI(3, 10) : 0;
 
 		// Test for good occluder - should be improved :)
-		if (!(T.flags || (T.plane.classify(COP)>0)))	
-		{ T.skip=next; continue; }
+		if (!(T.flags || T.plane.classify(Camera) > 0))
+		{
+			if (TrackHistory)
+			{
+				T.skip = Next;
+			}
+			continue;
+		}
 
 		// Access to triangle vertices
-		CDB::TRI& t		= m_pModel->get_tris()[it->id];
-		xr_vector<Fvector>& v = m_pModel->get_verts();
+		const CDB::TRI& t = m_pModel->get_tris()[it->id];
+		const auto& v = m_pModel->get_verts();
 		src.clear		();	dst.clear	();
 		src.push_back	(v[t.verts[0]]);
 		src.push_back	(v[t.verts[1]]);
 		src.push_back	(v[t.verts[2]]);
 		sPoly* P =		clip.ClipPoly	(src,dst);
-		if (0==P)		{ T.skip=next; continue; }
+		if (!P)
+		{
+			if (TrackHistory)
+			{
+				T.skip = Next;
+			}
+			continue;
+		}
 
 		// XForm and Rasterize
 #ifdef DEBUG
-		tris_in_frame_visible	++;
+		if (TrackHistory)
+		{
+			++tris_in_frame_visible;
+		}
 #endif
 		u32		pixels			= 0;
 		int		limit			= int(P->size())-1;
 		for (int v_=1; v_<limit; v_++)	{
-			m_xform.transform	(T.raster[0],(*P)[0]);
-			m_xform.transform	(T.raster[1],(*P)[v_+0]);
-			m_xform.transform	(T.raster[2],(*P)[v_+1]);
-			pixels	+=			Raster.rasterize(&T);
+			RasterProjection.transform(T.raster[0], (*P)[0]);
+			RasterProjection.transform(T.raster[1], (*P)[v_]);
+			RasterProjection.transform(T.raster[2], (*P)[v_ + 1]);
+			pixels += Buffer.rasterize(&T);
 		}
-		if (0==pixels)	{ T.skip=next; continue; }
+		if (TrackHistory && pixels == 0)
+		{
+			T.skip = Next;
+		}
 	}
 }
 
 void CHOM::Render(CFrustum& base)
+{
+	xrCriticalSectionGuard Guard(&RasterLock);
+	RenderLocked(base);
+}
+
+void CHOM::RenderLocked(CFrustum& Base)
 {
 	if (!bEnabled)
 	{
@@ -279,19 +332,60 @@ void CHOM::Render(CFrustum& base)
 
 	Device.Statistic->RenderCALC_HOM.Begin();
 	Raster.clear();
-	Render_DB(base);
+	RasterTransform = Device.mFullTransform;
+	Render_DB(Base, RasterTransform, Device.vCameraPosition, Device.dwFrame, Raster, m_xform_01, xrc, m_pTris, true);
 	Raster.propagade();
 	MT_frame_rendered = Device.dwFrame;
 	Device.Statistic->RenderCALC_HOM.End();
 }
 
+#if RENDER == R_R4
+void CHOM::PrepareStaticView(CFrustum& Base, const StaticView* ReadyView)
+{
+	xrCriticalSectionGuard Guard(&RasterLock);
+	bEnabled = m_pModel != nullptr;
+	if (!bEnabled || (MT_frame_rendered == Device.dwFrame &&
+		std::memcmp(&RasterTransform, &Device.mFullTransform, sizeof(Fmatrix)) == 0))
+	{
+		return;
+	}
+	if (ReadyView && ReadyView->Enabled)
+	{
+		m_xform_01 = ReadyView->Projection;
+		std::memcpy(Raster.get_depth_level(0), ReadyView->Depth, sizeof(ReadyView->Depth));
+		RasterTransform = Device.mFullTransform;
+		MT_frame_rendered = Device.dwFrame;
+		return;
+	}
+	RenderLocked(Base);
+}
+
+void CHOM::CaptureStaticView(StaticView& View, CFrustum& Base, Fmatrix& Transform, const Fvector& Camera, u32 Frame)
+{
+	View.Enabled = m_pModel != nullptr;
+	if (!View.Enabled)
+	{
+		return;
+	}
+
+	// Render and capture share the model; projected triangles and query results belong to each thread.
+	occRasterizer SnapshotRaster;
+	SnapshotRaster.clear();
+	Render_DB(Base, Transform, Camera, Frame, SnapshotRaster, View.Projection, CaptureCollider, CaptureTriangles, false);
+	SnapshotRaster.propagade();
+	std::memcpy(View.Depth, SnapshotRaster.get_depth_level(0), sizeof(View.Depth));
+}
+#endif
+
 void CHOM::Disable()
 {
+	xrCriticalSectionGuard Guard(&RasterLock);
 	bEnabled = false;
 }
 
 void CHOM::Enable()
 {
+	xrCriticalSectionGuard Guard(&RasterLock);
 	bEnabled = m_pModel != nullptr;
 }
 

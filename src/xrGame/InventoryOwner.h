@@ -7,6 +7,7 @@
 #include "InfoPortionDefs.h"
 #include "pda_space.h"
 #include "attachment_owner.h"
+#include "../xrEngine/IRenderable.h"
 #include "../xrScripts/script_space_forward.h"
 #include "character_info.h"
 #include "inventory_space.h"
@@ -221,6 +222,8 @@ protected:
 
 public:
 	virtual void renderable_Render();
+	void CollectInventoryShadowVisuals(const IRenderable::ShadowVisualSink& Submit, bool ActorInventory);
+	xr_array<CInventoryItem*, 4> GetRenderedItems(bool ActorInventory) const;
 	virtual void OnItemTake(CInventoryItem* inventory_item);
 
 	virtual void OnItemBelt(CInventoryItem* inventory_item, const SInvItemPlace& previous_place);

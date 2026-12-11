@@ -86,13 +86,7 @@ public:
 #endif // #ifdef DEBUG
 
 private:
-	IC		Objects&			get_crows			()
-	{
-		if (std::this_thread::get_id() == m_owner_thread_id)
-			return				(m_crows[0]);
-
-		return					(m_crows[1]);
-	}
+	Objects& get_crows();
 
 	static	void				clear_crow_vec		(Objects& o);
 	static	void				dump_list			(Objects& v, const char* reason);

@@ -388,6 +388,7 @@ public:
 	void						phase_smap_direct		(light* L,	u32 sub_phase);
 	void						phase_smap_direct_tsh	(light* L,	u32 sub_phase);
 	static Fmatrix GetSpotShadowRasterProjection(const light& Light);
+	static Fmatrix GetSpotShadowRasterProjection(Fmatrix Projection, u32 Size);
 	void						phase_smap_spot_clear	();
 	void						phase_smap_spot			(light* L);
 	void						phase_smap_spot_tsh		(light* L);
@@ -412,7 +413,7 @@ public:
 	void						accum_direct_cascade	();
 	void						accum_direct_volumetric	();
 	void						accum_point				(light* L);
-	void						accum_spot				(light* L);
+	void						accum_spot				(light* L, bool UseShadow = true);
 	void						accum_reflected			(light* L);
 	//	Igor: for volumetric lights
 	void						accum_volumetric		(light* L);

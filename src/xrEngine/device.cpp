@@ -23,6 +23,39 @@ bool IsFpsShow = false;
 bool g_bLoaded = false;
 ref_light precache_light = 0;
 
+static thread_local bool g_RenderPreparationActive = false;
+
+void CRenderDevice::RunRenderPreparation(const xr_delegate<void()>& Work)
+{
+	g_RenderPreparationActive = true;
+	xr_scope_exit Restore([] { g_RenderPreparationActive = false; });
+	Work();
+}
+
+bool CRenderDevice::DeferRenderPreparationCallback(const xr_delegate<void()>& Callback)
+{
+	if (!IsRenderPreparationThread())
+	{
+		return false;
+	}
+	RenderPreparationCallbacks.push_back(Callback);
+	return true;
+}
+
+bool CRenderDevice::IsRenderPreparationThread() const
+{
+	return g_RenderPreparationActive;
+}
+
+void CRenderDevice::FlushRenderPreparationCallbacks()
+{
+	xr_scope_exit Clear([this] { RenderPreparationCallbacks.clear(); });
+	for (const auto& Callback : RenderPreparationCallbacks)
+	{
+		Callback();
+	}
+}
+
 bool CRenderDevice::Begin()
 {
 	PROF_EVENT("Render: Begin");
@@ -220,7 +253,17 @@ void CRenderDevice::on_idle		()
 		CalculateTransforms();
 	}
 
-	secondary_tasks.run(&XRay::Engine::GameThread);
+	if (::Render && !dwPrecacheFrame)
+	{
+		::Render->OnCameraUpdated();
+	}
+	
+	bool GameThreadStarted = false;
+	const auto StartGameThread = [&](xr_delegate<void()> RenderPreparation)
+	{
+		GameThreadStarted = true;
+		secondary_tasks.run([RenderPreparation] { XRay::Engine::GameThread(RenderPreparation); });
+	};
 
 	if (!g_dedicated_server)
 	{
@@ -230,6 +273,7 @@ void CRenderDevice::on_idle		()
 		{
 			if (Begin())
 			{
+				StartGameThread(::Render ? ::Render->GetGameRenderPreparation() : xr_delegate<void()>{});
 				{
 					PROF_EVENT("------ [OnRender phase] ------")
 					seqRender.Process<&pureRender::OnRender>();
@@ -248,9 +292,21 @@ void CRenderDevice::on_idle		()
 			}
 		}
 	}
+	if (!GameThreadStarted)
+	{
+		StartGameThread({});
+	}
 	secondary_tasks.wait();
+	if (::Render)
+	{
+		::Render->OnRenderTasksFinished();
+	}
 
 	Device.EndRender();
+	if (::Render)
+	{
+		::Render->FinishStaticSceneFrame();
+	}
 	
 #ifdef IXRAY_PROFILER_TRACY
 	PROF_FRAME("idle");
@@ -355,7 +411,7 @@ void CRenderDevice::Run()
 		Timer_MM_Delta = time_system - time_local;
 	}
 
-	g_AppInfo.MainThread = Platform::GetCurrentThread();
+	g_AppInfo.MainThread = std::this_thread::get_id();
 	// Message cycle
 	seqAppStart.Process<&pureAppStart::OnAppStart>();
 

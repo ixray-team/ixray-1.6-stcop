@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "../../xrEngine/IGame_Persistent.h"
+#include "../../xrEngine/Environment.h"
 #include "../../xrEngine/IRenderable.h"
 
 #include "FBasicVisual.h"
@@ -10,6 +11,7 @@
 using namespace DirectX;
 
 constexpr float tweak_COP_initial_offs = 1200.0f;
+constexpr float SunShadowScreenshotSize = 1000.0f;
  
 //////////////////////////////////////////////////////////////////////////
 // tables to calculate view-frustum bounds in world space
@@ -138,6 +140,7 @@ void CRender::ResetSunShadowCache()
 	}
 	NextSunCascade = 0;
 	LastSunUpdateFrame = u32(-1);
+	LastSunRenderFrame = u32(-1);
 	SunUpdateCount = 0;
 	SunUpdatedMask = 0;
 	IsSunCacheInitialized = false;
@@ -163,6 +166,27 @@ u32 CRender::GetSunCascadePlacement(u32 Index) const
 	return Placement;
 }
 
+u32 CRender::StaleSunCascadeMask(const Fvector& Direction) const
+{
+	const bool HasGap = LastSunRenderFrame != u32(-1) && Device.dwFrame - LastSunRenderFrame > 1;
+	const bool CameraChanged = IsSunCacheInitialized && (
+		LastSunCameraPosition.distance_to_sqr(Device.vCameraPosition) > _sqr(5.f) ||
+		LastSunCameraDirection.dotproduct(Device.vCameraDirection) < 0.5f ||
+		!fsimilar(LastSunCameraFov, Device.fFOV) || !fsimilar(LastSunCameraAspect, Device.fASPECT));
+	u32 Mask = 0;
+	for (u32 Index = 0; Index < m_sun_cascades.size(); ++Index)
+	{
+		const auto& Cascade = m_sun_cascades[Index];
+			const float Size = Index == 2 && psDeviceFlags.test(rsClearBB) ? SunShadowScreenshotSize : Cascade.size;
+		if (!Cascade.IsValid || HasGap || CameraChanged || Cascade.CaptureMapSize != o.smapsize || Cascade.CaptureSize != Size ||
+			Cascade.CapturePlacement != GetSunCascadePlacement(Index) || !(Cascade.CaptureDirection.dotproduct(Direction) >= 0.994f))
+		{
+			Mask |= 1u << Index;
+		}
+	}
+	return Mask;
+}
+
 void CRender::BeginSunShadowFrame()
 {
 	const int Mode = GetSunShadowCacheMode();
@@ -177,20 +201,12 @@ void CRender::BeginSunShadowFrame()
 	{
 		Fvector Direction = Sun->direction;
 		Direction.normalize_safe();
-		const bool HasGap = LastSunUpdateFrame != u32(-1) && Device.dwFrame - LastSunUpdateFrame > 1;
-		const bool CameraChanged = IsSunCacheInitialized && (
-			LastSunCameraPosition.distance_to_sqr(Device.vCameraPosition) > _sqr(5.f) ||
-			LastSunCameraDirection.dotproduct(Device.vCameraDirection) < 0.5f ||
-			!fsimilar(LastSunCameraFov, Device.fFOV) || !fsimilar(LastSunCameraAspect, Device.fASPECT));
-
+		const u32 Stale = StaleSunCascadeMask(Direction);
 		for (u32 Index = 0; Index < m_sun_cascades.size(); ++Index)
 		{
-			sun::cascade& Cascade = m_sun_cascades[Index];
-			const float Size = Index == 2 && psDeviceFlags.test(rsClearBB) ? 1000.f : Cascade.size;
-			if (HasGap || CameraChanged || Cascade.CaptureMapSize != o.smapsize || Cascade.CaptureSize != Size ||
-				Cascade.CapturePlacement != GetSunCascadePlacement(Index) || !(Cascade.CaptureDirection.dotproduct(Direction) >= 0.994f))
+			if (Stale & (1u << Index))
 			{
-				Cascade.IsValid = false;
+				m_sun_cascades[Index].IsValid = false;
 			}
 		}
 
@@ -243,42 +259,120 @@ void CRender::DumpSunShadowCache() const
 
 #endif
 
-static void PrepareSunCascade(u32 Index, sun::CascadePreparation& Prepared);
+static void PrepareSunCascadeView(u32 Index, sun::CascadePreparation& Prepared, xr_vector<sun::cascade>& Cascades,
+	const Fvector& SunPosition, const Fvector& SunDirection);
 
-void CRender::render_sun_cascades()
+static void PrepareSunCascade(u32 Index, sun::CascadePreparation& Prepared)
 {
-#ifdef USE_DX11
+	const auto* Sun = static_cast<const light*>(RImplementation.Lights.sun_adapted._get());
+	PrepareSunCascadeView(Index, Prepared, RImplementation.m_sun_cascades, Sun->position, Sun->direction);
+}
+
+#if RENDER == R_R4
+bool CRender::PrepareSunShadows()
+{
 	const auto* Sun = static_cast<const light*>(Lights.sun_adapted._get());
-	if (!Sun || !_valid(Sun->direction) || Sun->direction.square_magnitude() < 1e-6f ||
+	if (!Sun || o.sunstatic || !(u_diffuse2s(Sun->color.r, Sun->color.g, Sun->color.b) > EPS))
+	{
+		return false;
+	}
+	if (!_valid(Sun->direction) || Sun->direction.square_magnitude() < 1e-6f ||
 		!_valid(Device.mView) || !_valid(Device.mProject) || !_valid(Device.vCameraPosition) || !_valid(Device.vCameraDirection))
 	{
 		ResetSunShadowCache();
-		return;
+		return false;
 	}
+
+	LastSunRenderFrame = Device.dwFrame;
+	const bool ShouldRenderAll = GetSunShadowCacheMode() == 0 || !IsSunCacheInitialized;
+	if (!ShouldRenderAll && LastSunUpdateFrame == Device.dwFrame)
+	{
+		return true;
+	}
+
+	PROF_EVENT("Render.SunShadow.Prepare");
+	auto& FarCascade = m_sun_cascades.back();
+	const bool ResetChain = FarCascade.reset_chain;
+	const float FarSize = FarCascade.size;
+	const bool ClearBB = psDeviceFlags.test(rsClearBB);
+	FarCascade.reset_chain |= ClearBB || Target->need_to_render_sunshafts();
+	if (ClearBB)
+	{
+		FarCascade.size = SunShadowScreenshotSize;
+	}
+
+	SunUpdatedMask = 0;
+	for (u32 Index = 0; Index < m_sun_cascades.size(); ++Index)
+	{
+		auto* Graph = Subspaces.GetView(SubspaceCapture::ViewType::Sun, Index);
+		SunShadowGraphs[Index] = Graph;
+		const auto& Cascade = m_sun_cascades[Index];
+		if (Graph && (!Cascade.IsValid || (Graph->Frame != Cascade.CaptureFrame &&
+			(ShouldRenderAll || Index == NextSunCascade))))
+		{
+			SunUpdatedMask |= 1u << Index;
+		}
+	}
+	if (!Subspaces.CanQueueViews())
+	{
+		FarCascade.size = FarSize;
+		FarCascade.reset_chain = ResetChain;
+		return true;
+	}
+	const u32 NextCapture = SunUpdatedMask ? (NextSunCascade + 1) % static_cast<u32>(m_sun_cascades.size()) : NextSunCascade;
+	const auto Options = GetShadowSubspaceOptions(false);
+	for (u32 Index = 0; Index < m_sun_cascades.size(); ++Index)
+	{
+		auto& Prepared = PreparedSunCascades[Index];
+		Prepared.RenderMilliseconds = 0.f;
+		// Placement rays are chained even when a depth slice is reused.
+		PrepareSunCascade(Index, Prepared);
+		if (ShouldRenderAll || Index == NextCapture || (!m_sun_cascades[Index].IsValid && !(SunUpdatedMask & (1u << Index))))
+		{
+			auto* Graph = QueueSubspace(SubspaceCapture::ViewType::Sun, Index, pOutdoorSector,
+				Prepared.Transform, Prepared.CullPosition, Options);
+			Graph->Direction = Sun->direction;
+			Graph->DepthRange = Prepared.DepthRange;
+			Graph->CoverageSize = m_sun_cascades[Index].size;
+			SealSubspace(Graph);
+		}
+	}
+	FarCascade.size = FarSize;
+	FarCascade.reset_chain = ResetChain;
+	return true;
+}
 #endif
 
+void CRender::render_sun_cascades()
+{
+#ifndef USE_DX11
 	bool b_need_to_render_sunshafts = RImplementation.Target->need_to_render_sunshafts();
 	bool last_cascade_chain_mode = m_sun_cascades.back().reset_chain;
 
 	if (psDeviceFlags.test(rsClearBB))
 	{
-		m_sun_cascades[2].size = 1000.0f;
+		m_sun_cascades[2].size = SunShadowScreenshotSize;
 		b_need_to_render_sunshafts = true;
 	}
-
-#ifdef USE_DX11
-//	b_need_to_render_sunshafts |= !!RImplementation.o.offscreen_reflecitons;
-#endif
 
 	if (b_need_to_render_sunshafts)
 	{
 		m_sun_cascades[m_sun_cascades.size() - 1].reset_chain = true;
 	}
 
-#ifndef USE_DX11
 	for (u32 i = 0; i < m_sun_cascades.size(); ++i)
 	{
 		render_sun_cascade(i);
+	}
+
+	if (b_need_to_render_sunshafts)
+	{
+		m_sun_cascades.back().reset_chain = last_cascade_chain_mode;
+	}
+
+	if (psDeviceFlags.test(rsClearBB))
+	{
+		m_sun_cascades[2].size = 160.0f;
 	}
 #else
 	RHIViewport viewport =
@@ -286,25 +380,15 @@ void CRender::render_sun_cascades()
 		0.f, 0.f, (float)RImplementation.o.smapsize, (float)RImplementation.o.smapsize, 0.f, 1.f
 	};
 
-	const bool IsCached = GetSunShadowCacheMode() > 0;
-	if (!IsCached || !IsSunCacheInitialized || LastSunUpdateFrame != Device.dwFrame)
+	const bool ShouldRenderAll = GetSunShadowCacheMode() == 0 || !IsSunCacheInitialized;
+	if (SunUpdatedMask && (ShouldRenderAll || LastSunUpdateFrame != Device.dwFrame))
 	{
 		GRHI->SetViewport(viewport);
 		for (u32 Index = 0; Index < m_sun_cascades.size(); ++Index)
 		{
-			PreparedSunCascades[Index].RenderMilliseconds = 0.f;
-			// Placement rays are chained even when a depth slice is reused.
-			PrepareSunCascade(Index, PreparedSunCascades[Index]);
-		}
-
-		const bool ShouldRenderAll = !IsCached || !IsSunCacheInitialized;
-		SunUpdatedMask = 0;
-		for (u32 Index = 0; Index < m_sun_cascades.size(); ++Index)
-		{
-			if (ShouldRenderAll || !m_sun_cascades[Index].IsValid || Index == NextSunCascade)
+			if (SunUpdatedMask & (1u << Index))
 			{
 				render_sun_cascade(Index);
-				SunUpdatedMask |= 1u << Index;
 			}
 		}
 		NextSunCascade = ShouldRenderAll ? 0 : (NextSunCascade + 1) % static_cast<u32>(m_sun_cascades.size());
@@ -331,32 +415,20 @@ void CRender::render_sun_cascades()
 	GRHI->ApplyRenderTargetChange();
 	Target->accum_direct_cascade();
 #endif
-
-	if (b_need_to_render_sunshafts)
-	{
-		m_sun_cascades[m_sun_cascades.size() - 1].reset_chain = last_cascade_chain_mode;
-	}
-
-	if (psDeviceFlags.test(rsClearBB))
-	{
-		m_sun_cascades[2].size = 160.0f;
-		b_need_to_render_sunshafts = true;
-	}
 }
 
-static void PrepareSunCascade(u32 Index, sun::CascadePreparation& Prepared)
+static void PrepareSunCascadeView(u32 Index, sun::CascadePreparation& Prepared, xr_vector<sun::cascade>& Cascades,
+	const Fvector& SunPosition, const Fvector& SunDirection)
 {
 	CTimer PrepareTimer;
 	PrepareTimer.Start();
-	auto& Cascades = RImplementation.m_sun_cascades;
-	auto* fuckingsun = static_cast<light*>(RImplementation.Lights.sun_adapted._get());
 
 	Fvector cam_dir = Device.vCameraDirection;
 
 #ifdef USE_DX11
 	if (Index == (Cascades.size() - 1) && !!RImplementation.o.offscreen_reflecitons && !psDeviceFlags.test(rsClearBB))
 	{
-		cam_dir.mad(Fidentity.c, fuckingsun->direction, -1.0f);
+		cam_dir.mad(Fidentity.c, SunDirection, -1.0f);
 	}
 #endif
 
@@ -389,14 +461,14 @@ static void PrepareSunCascade(u32 Index, sun::CascadePreparation& Prepared)
 			//******************************* Need to be placed after cuboid built **************************
 
 			// COP - 100 km away
-			cull_COP.mad(Device.vCameraPosition, fuckingsun->direction, -tweak_COP_initial_offs);
+			cull_COP.mad(Device.vCameraPosition, SunDirection, -tweak_COP_initial_offs);
 
 			// Create approximate ortho-xform
 			// view: auto find 'up' and 'right' vectors
 			Fmatrix						mdir_View, mdir_Project;
 			Fvector						L_dir, L_up, L_right, L_pos;
-			L_pos.set(fuckingsun->position);
-			L_dir.set(fuckingsun->direction).normalize();
+			L_pos.set(SunPosition);
+			L_dir.set(SunDirection).normalize();
 			L_right.set(1, 0, 0);					if (std::abs(L_right.dotproduct(L_dir)) > .99f)	L_right.set(0, 0, 1);
 			L_up.crossproduct(L_dir, L_right).normalize();
 			L_right.crossproduct(L_up, L_dir).normalize();
@@ -567,15 +639,19 @@ void CRender::render_sun_cascade(u32 cascade_ind)
 #ifdef USE_DX11
 	CTimer RenderTimer;
 	RenderTimer.Start();
-	const sun::CascadePreparation& Prepared = PreparedSunCascades[cascade_ind];
+	auto* Graph = SunShadowGraphs[cascade_ind];
 #else
 	sun::CascadePreparation Prepared;
 	PrepareSunCascade(cascade_ind, Prepared);
 	m_sun_cascades[cascade_ind].xform = Prepared.Transform;
+	Fvector CullOrigin = Prepared.CullPosition;
 #endif
 	auto* fuckingsun = static_cast<light*>(Lights.sun_adapted._get());
+#ifdef USE_DX11
+	Fmatrix cull_xform = Graph->Transform;
+#else
 	Fmatrix cull_xform = Prepared.Transform;
-	Fvector cull_COP = Prepared.CullPosition;
+#endif
 	fuckingsun->X.D.minX = fuckingsun->X.D.minY = 0;
 	fuckingsun->X.D.maxX = fuckingsun->X.D.maxY = o.smapsize - 1;
 
@@ -590,8 +666,12 @@ void CRender::render_sun_cascade(u32 cascade_ind)
 			r_pmask(true, /*!!RImplementation.o.Tshadows &&*/ false);
 		}
 
-		// Fill the database
-		r_dsgraph_render_subspace(pOutdoorSector, cull_xform, cull_COP, true);
+#ifdef USE_DX11
+		SubspaceCapture::GraphScope Scope(*this, Graph);
+		SubspaceCapture::ApplyPortals(Graph);
+#else
+		r_dsgraph_render_subspace(pOutdoorSector, cull_xform, CullOrigin, true);
+#endif
 
 		// Finalize & Cleanup
 		fuckingsun->X.D.combine = cull_xform;
@@ -649,15 +729,15 @@ void CRender::render_sun_cascade(u32 cascade_ind)
 
 #ifdef USE_DX11
 	sun::cascade& Cascade = m_sun_cascades[cascade_ind];
-	Cascade.xform = Prepared.Transform;
-	Cascade.CaptureDirection = fuckingsun->direction;
+	Cascade.xform = cull_xform;
+	Cascade.CaptureDirection = Graph->Direction;
 	Cascade.CaptureDirection.normalize_safe();
-	Cascade.CaptureDepthRange = Prepared.DepthRange;
+	Cascade.CaptureDepthRange = Graph->DepthRange;
 	Cascade.CaptureBias = Cascade.bias;
-	Cascade.CaptureSize = Cascade.size;
+	Cascade.CaptureSize = Graph->CoverageSize;
 	Cascade.CaptureMapSize = o.smapsize;
 	Cascade.CapturePlacement = GetSunCascadePlacement(cascade_ind);
-	Cascade.CaptureFrame = Device.dwFrame;
+	Cascade.CaptureFrame = Graph->Frame;
 	Cascade.IsValid = true;
 	PreparedSunCascades[cascade_ind].RenderMilliseconds = RenderTimer.GetElapsed_sec() * 1000.f;
 #else

@@ -1,0 +1,1200 @@
+#include "stdafx.h"
+#include "StaticSceneCapture.h"
+#include "../../Include/xrRender/Kinematics.h"
+#include "../../xrEngine/Environment.h"
+#include "../../xrEngine/xr_object.h"
+#include "../xrRender/FBasicVisual.h"
+#include "../xrRender/FHierrarhyVisual.h"
+#include "../xrRender/ParticleEffect.h"
+#include "../xrRender/ParticleGroup.h"
+#include "../xrRender/SkeletonCustom.h"
+#include "../xrRender/SkeletonX.h"
+#include "../../Include/xrRender/ParticleCustom.h"
+#include <algorithm>
+#include <cstring>
+#include <tuple>
+#include <utility>
+
+using namespace R_dsgraph;
+
+template <class Queue>
+static void ClearStaticQueue(Queue& Value)
+{
+	if constexpr (requires { Value.mapCS; })
+	{
+		ClearStaticQueue(Value.mapCS);
+	}
+	else if constexpr (requires { Value.visuals; Value.particles; })
+	{
+		Value.visuals.clear();
+		Value.particles.clear();
+	}
+	else
+	{
+		if constexpr (requires { typename Queue::TNode; })
+		{
+			for (auto& Node : Value)
+			{
+				ClearStaticQueue(Node.val);
+			}
+		}
+		Value.clear();
+	}
+}
+
+static void ClearStaticQueues(StaticGraphQueues& Graph)
+{
+	for (auto& Priority : Graph.mapNormalPasses)
+	{
+		for (auto& PassGraph : Priority)
+		{
+			ClearStaticQueue(PassGraph);
+		}
+	}
+	Graph.mapSorted.clear();
+	Graph.mapLOD.clear();
+	Graph.mapDistort.clear();
+	Graph.mapWmark.clear();
+	Graph.mapEmissive.clear();
+}
+
+static void ClearStaticGraph(StaticGraphCapture& Graph)
+{
+	ClearStaticQueues(Graph);
+	Graph.Seen.clear();
+	Graph.Visibility.clear();
+	Graph.StaticCount = 0;
+}
+
+template <class Queue>
+static void AdoptSortedStaticQueue(Queue& Destination, Queue& Source)
+{
+	for (const auto& Node : Source)
+	{
+		auto Item = Node.val;
+		const float Distance = Device.vCameraPosition.distance_to_sqr(Item.pVisual->vis.sphere.P) + EPS;
+		Item.ssa *= Node.key / Distance;
+		Destination.insertInAnyWay(Distance, Item);
+	}
+	Source.clear();
+}
+
+bool R_dsgraph_structure::CanAdoptStaticGraph()
+{
+	for (u32 Priority = 0; Priority < 2; ++Priority)
+	{
+		if (pmask[Priority])
+		{
+			for (auto& Pass : mapNormalPasses[Priority])
+			{
+				if (Pass.size() != 0)
+				{
+					return false;
+				}
+			}
+		}
+	}
+	return true;
+}
+
+void R_dsgraph_structure::AdoptStaticGraph(StaticGraphCapture& Capture)
+{
+	VERIFY(CanAdoptStaticGraph());
+	for (u32 Priority = 0; Priority < 2; ++Priority)
+	{
+		for (u32 Pass = 0; Pass < SHADER_PASSES_MAX; ++Pass)
+		{
+			if (Capture.mapNormalPasses[Priority][Pass].size() != 0)
+			{
+				mapNormalPasses[Priority][Pass].swap(Capture.mapNormalPasses[Priority][Pass]);
+			}
+		}
+	}
+
+	AdoptSortedStaticQueue(mapSorted, Capture.mapSorted);
+	AdoptSortedStaticQueue(mapLOD, Capture.mapLOD);
+	AdoptSortedStaticQueue(mapDistort, Capture.mapDistort);
+	AdoptSortedStaticQueue(mapWmark, Capture.mapWmark);
+	AdoptSortedStaticQueue(mapEmissive, Capture.mapEmissive);
+	for (auto* Visual : Capture.Seen)
+	{
+		Visual->vis.marker = marker;
+	}
+	counter_S += Capture.StaticCount;
+}
+
+
+static void SwapSubspaceQueues(R_dsgraph_structure& Renderer, SubspaceCapture::Graph& Graph)
+{
+	for (u32 Priority = 0; Priority < 2; ++Priority)
+	{
+		for (u32 Pass = 0; Pass < SHADER_PASSES_MAX; ++Pass)
+		{
+			Renderer.mapNormalPasses[Priority][Pass].swap(Graph.mapNormalPasses[Priority][Pass]);
+			Renderer.mapMatrixPasses[Priority][Pass].swap(Graph.MatrixPasses[Priority][Pass]);
+		}
+	}
+	Renderer.mapSorted.swap(Graph.mapSorted);
+	Renderer.mapLOD.swap(Graph.mapLOD);
+	Renderer.mapDistort.swap(Graph.mapDistort);
+	Renderer.mapWmark.swap(Graph.mapWmark);
+	Renderer.mapEmissive.swap(Graph.mapEmissive);
+	Renderer.mapHUDScopeMask.swap(Graph.ScopeMask);
+}
+
+static thread_local SubspaceCapture::Graph* g_DrawingSubspace = nullptr;
+thread_local SubspaceCapture::Submissions* SubspaceCapture::Recording = nullptr;
+
+SubspaceCapture::GraphScope::GraphScope(R_dsgraph_structure& Renderer, Graph* Input) : Renderer(Renderer), Input(Input)
+{
+	if (Input)
+	{
+		SwapSubspaceQueues(Renderer, *Input);
+		g_DrawingSubspace = Input;
+	}
+}
+
+SubspaceCapture::GraphScope::~GraphScope()
+{
+	if (Input)
+	{
+		SwapSubspaceQueues(Renderer, *Input);
+		g_DrawingSubspace = nullptr;
+	}
+}
+
+bool SubspaceCapture::HasLiveVisual(const dxRender_Visual* Visual)
+{
+	if (!g_DrawingSubspace)
+	{
+		return true;
+	}
+	const auto Entry = g_DrawingSubspace->Visuals.find(Visual);
+	return Entry == g_DrawingSubspace->Visuals.end() || (!Entry->second.Visual.expired() && !Entry->second.Root.expired());
+}
+
+const xr_vector<Fmatrix>* SubspaceCapture::GetDrawPose(const dxRender_Visual* Visual)
+{
+	if (g_DrawingSubspace)
+	{
+		const auto Entry = g_DrawingSubspace->Visuals.find(Visual);
+		if (Entry != g_DrawingSubspace->Visuals.end())
+		{
+			return Entry->second.Pose.get();
+		}
+	}
+	return nullptr;
+}
+
+float SubspaceCapture::GetDrawRadius(const dxRender_Visual& Visual)
+{
+	if (g_DrawingSubspace)
+	{
+		const auto Entry = g_DrawingSubspace->Visuals.find(&Visual);
+		if (Entry != g_DrawingSubspace->Visuals.end())
+		{
+			return Entry->second.Radius;
+		}
+	}
+	return Visual.vis.sphere.R;
+}
+
+bool SubspaceCapture::IsDrawing()
+{
+	return g_DrawingSubspace != nullptr;
+}
+
+void SubspaceCapture::RecordVisual(dxRender_Visual* Visual, const Fmatrix* Transform, bool Ignore)
+{
+	if (Recording && Visual)
+	{
+		Recording->push_back({Visual, Visual->GetShadowLifetime(), *Transform, Ignore});
+	}
+}
+
+void SubspaceCapture::RecordCaster(IRenderable& Renderable)
+{
+	auto [It, Inserted] = RecordedCasters.try_emplace(Renderable.SpatialComponent);
+	if (!Inserted)
+	{
+		Renderable.renderable_Render();
+		return;
+	}
+	auto* Previous = std::exchange(Recording, &It->second);
+	xr_scope_exit EndRecording([Previous] { Recording = Previous; });
+	Renderable.renderable_Render();
+}
+
+SubspaceCapture::Graph* SubspaceCapture::QueueView(ViewType Type, u32 Index, IRender_Sector* Sector,
+	const Fmatrix& Transform, const Fvector& Origin, const StaticGraphOptions& Options, ISpatialShared Spot)
+{
+	VERIFY(!Sealed);
+	auto& Write = Batches[1 - ReadIndex];
+	if (Write.Count == Write.Graphs.size())
+	{
+		Write.Graphs.push_back(xr_make_unique<Graph>());
+	}
+
+	auto& Input = *Write.Graphs[Write.Count++];
+	Input.Type = Type;
+	Input.Index = Index;
+	Input.Frame = Device.dwFrame;
+	Input.Options = Options;
+	Input.Sector = static_cast<CSector*>(Sector);
+	Input.Transform = Transform;
+	Input.Origin = Origin;
+	Input.Spot = std::move(Spot);
+	Input.NearPlane = Device.fViewportNear;
+	Input.DrawPortals = psGameFlags.test(rsDrawPortals);
+	Input.DrawStatic = psDeviceFlags.test(rsDrawStatic);
+	Input.DrawDynamic = Type == ViewType::Sun || Type == ViewType::Spot;
+	Input.DrawDynamic &= psDeviceFlags.test(rsDrawDynamic);
+	Input.CameraFrustum.CreateFromMatrix(Device.mFullTransform, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
+	if (Input.Spot)
+	{
+		Write.SpotGraphs.emplace(Input.Spot.get(), &Input);
+	}
+	return &Input;
+}
+
+SubspaceCapture::Graph* SubspaceCapture::GetView(ViewType Type, u32 Index)
+{
+	const auto& Read = Batches[ReadIndex];
+	for (u32 Pass = 0; Pass < Read.Count; ++Pass)
+	{
+		auto* Input = Read.Graphs[Pass].get();
+		if (Input->Type == Type && Input->Index == Index)
+		{
+			return Input;
+		}
+	}
+	return nullptr;
+}
+
+SubspaceCapture::Graph* SubspaceCapture::GetSpot(const ISpatial* Spatial)
+{
+	const auto& Read = Batches[ReadIndex];
+	const auto It = Read.SpotGraphs.find(Spatial);
+	return It == Read.SpotGraphs.end() ? nullptr : It->second;
+}
+
+void SubspaceCapture::BuildStatic(Graph& Input)
+{
+	PROF_EVENT("Render.Subspace.CollectStatic");
+	ClearStaticGraph(Input);
+	for (auto& Priority : Input.MatrixPasses)
+	{
+		for (auto& Pass : Priority)
+		{
+			ClearStaticQueue(Pass);
+		}
+	}
+	Input.ScopeMask.clear();
+	Input.Roots.clear();
+	Input.DebugPortals.clear();
+	Input.Casters.clear();
+	Input.CasterFrustums.clear();
+	Input.Visuals.clear();
+	Input.DynamicCasters.clear();
+	Input.Frustum.CreateFromMatrix(Input.Transform, FRUSTUM_P_ALL & ~FRUSTUM_P_NEAR);
+	if (!Input.Sector || Input.Decorative)
+	{
+		return;
+	}
+
+	Traverser.TraverseStatic(Input.Sector, Input.Frustum, Input.Transform, Input.NearPlane,
+		Input.DrawPortals, Input, Input.Origin, 0);
+	Input.Roots.swap(Traverser.StaticRoots);
+	Input.DebugPortals.swap(Traverser.DebugPortals);
+	if (Input.DrawStatic)
+	{
+		for (auto& Root : Input.Roots)
+		{
+			R_dsgraph_structure::CaptureStaticRoot(Root.Sector->root(), Root.Frustum, Input);
+		}
+	}
+	if (Input.DrawDynamic)
+	{
+		for (auto& Root : Input.Roots)
+		{
+			Input.CasterFrustums[Root.Sector].push_back(&Root.Frustum);
+		}
+		g_SpatialSpace->q_frustum(Input.Casters, ISpatial_DB::O_ORDERED,
+			ESPATIAL_TYPE::RENDERABLE | ESPATIAL_TYPE::RENDERABLESHADOW, Input.Frustum);
+	}
+}
+
+void SubspaceCapture::Seal()
+{
+	if (!Sealed)
+	{
+		Batches[1 - ReadIndex].RecordedCasters.swap(RecordedCasters);
+		Sealed = true;
+	}
+}
+
+bool SubspaceCapture::PrepareDynamicInputs()
+{
+	PROF_EVENT("Render.Subspace.SealInputs");
+	auto& Write = Batches[1 - ReadIndex];
+	Write.CasterSnapshots.clear();
+	Write.DynamicOptimization = opt_dynamic;
+	CFrustum MainView;
+	MainView.CreateFromMatrix(Device.mFullTransform, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
+	auto* ViewObject = g_pGameLevel ? g_pGameLevel->CurrentViewEntity() : nullptr;
+	const auto* ViewRoot = ViewObject ? ViewObject->H_Root() : nullptr;
+	const auto* ActorObject = g_pGameLevel ? g_pGameLevel->CurrentEntity() : nullptr;
+	const auto* ActorRoot = ActorObject ? ActorObject->H_Root() : nullptr;
+	const auto Queue = [&](const ISpatialShared& Spatial, bool Decorative)
+	{
+		auto [It, Inserted] = Write.CasterSnapshots.try_emplace(Spatial);
+		auto& Caster = It->second;
+		if (Inserted)
+		{
+			Caster.Sector = Spatial->sector;
+			Caster.Sphere = Spatial->sphere;
+			const auto* Object = Spatial->dcast_CObject();
+			const auto* Root = Object ? Object->H_Root() : nullptr;
+			// The primary renderer can still reference the view entity and its attachments outside the frustum.
+			Caster.GameOwned = (!Root || (Root != ViewRoot && Root != ActorRoot)) &&
+				!MainView.testSphere_dirty(Caster.Sphere.P, Caster.Sphere.R);
+			if (!Caster.GameOwned && !Write.RecordedCasters.contains(Spatial))
+			{
+				if (auto* Renderable = Spatial->dcast_Renderable())
+				{
+					if (auto* Visual = static_cast<dxRender_Visual*>(Renderable->renderable.visual))
+					{
+						Caster.Fallback = {Visual, Visual->GetShadowLifetime(), Renderable->renderable.xform, false};
+					}
+				}
+			}
+		}
+		Caster.RefreshPose |= !Decorative && Caster.GameOwned && Spatial->dcast_CObject() &&
+			Device.vCameraPosition.distance_to_sqr(Caster.Sphere.P) <= 10000.f;
+		return &Caster;
+	};
+
+	for (u32 Pass = 0; Pass < Write.Count; ++Pass)
+	{
+		auto& Input = *Write.Graphs[Pass];
+		Input.DynamicCasters.clear();
+		if (!Input.DrawDynamic && !Input.Decorative)
+		{
+			continue;
+		}
+		auto* Light = Input.Spot ? static_cast<light*>(Input.Spot->dcast_Light()) : nullptr;
+		if (Input.Decorative)
+		{
+			if (Light)
+			{
+				for (auto* Object : Light->decor_object)
+				{
+					if (Object && !Object->getDestroy())
+					{
+						Input.DynamicCasters.push_back(Queue(Object->SpatialComponent, true));
+					}
+				}
+			}
+			continue;
+		}
+
+		const auto* Ignored = Light && Light->ignore_object ? Light->ignore_object->SpatialComponent.get() : nullptr;
+		for (const auto& Spatial : Input.Casters)
+		{
+			if (Spatial.get() == Ignored || !Spatial->dcast_Renderable() || !Input.CasterFrustums.contains(Spatial->sector))
+			{
+				continue;
+			}
+			Input.DynamicCasters.push_back(Queue(Spatial, false));
+		}
+	}
+	return !Write.CasterSnapshots.empty();
+}
+
+void SubspaceCapture::CaptureDynamics()
+{
+	PROF_EVENT("Render.Subspace.SnapshotModels");
+	StaticGraphOptions CaptureOptions{};
+	CaptureOptions.Phase = CRender::PHASE_SMAP;
+	R_dsgraph_structure::SubspaceOptions = &CaptureOptions;
+	xr_scope_exit Restore([] { R_dsgraph_structure::SubspaceOptions = nullptr; });
+
+	auto& Write = Batches[1 - ReadIndex];
+	for (u32 Pass = 0; Pass < Write.Count; ++Pass)
+	{
+		auto& Graph = *Write.Graphs[Pass];
+		std::erase_if(Graph.DynamicCasters, [&](CasterSnapshot* Caster)
+		{
+			if (!Graph.Decorative)
+			{
+				const auto Sector = Graph.CasterFrustums.find(Caster->Sector);
+				if (Sector == Graph.CasterFrustums.end() ||
+					std::ranges::none_of(Sector->second, [&](const CFrustum* Frustum)
+					{
+						return Frustum->testSphere_dirty(Caster->Sphere.P, Caster->Sphere.R);
+					}))
+				{
+					return true;
+				}
+			}
+			Caster->Used = true;
+			return false;
+		});
+	}
+	for (auto& [Spatial, Caster] : Write.CasterSnapshots)
+	{
+		if (!Caster.Used)
+		{
+			continue;
+		}
+		auto* Renderable = Spatial->dcast_Renderable();
+		const auto* Object = Spatial->dcast_CObject();
+		if (!Renderable || (Object && Object->getDestroy()))
+		{
+			continue;
+		}
+
+		// Only the game-owned, offscreen model may advance a live pose here.
+		if (Caster.RefreshPose)
+		{
+			if (auto* Kinematics = PKinematics(Renderable->renderable.visual))
+			{
+				Kinematics->CalculateBones(true);
+			}
+		}
+
+		struct SubmissionWriter
+		{
+			SubspaceCapture& Owner;
+			Batch& Write;
+			CasterSnapshot& Caster;
+
+			void Append(dxRender_Visual* Visual, const Fmatrix& Transform, bool Ignore)
+			{
+				if (Visual)
+				{
+					if (auto Snapshot = Owner.SnapshotVisual(Write, *Visual))
+					{
+						Caster.Draws.push_back({std::move(Snapshot), Transform, Ignore});
+					}
+				}
+			}
+
+			void Submit(IRenderVisual* Visual, const Fmatrix& Transform)
+			{
+				Append(static_cast<dxRender_Visual*>(Visual), Transform, false);
+			}
+		} Writer{*this, Write, Caster};
+
+		const auto Recorded = Write.RecordedCasters.find(Spatial);
+		if (!Caster.GameOwned)
+		{
+			if (Recorded == Write.RecordedCasters.end())
+			{
+				if (!Caster.Fallback.Lifetime.expired())
+				{
+					Writer.Append(Caster.Fallback.Visual, Caster.Fallback.Transform, false);
+				}
+				continue;
+			}
+			Caster.Draws.reserve(Recorded->second.size());
+			for (const auto& Submission : Recorded->second)
+			{
+				if (!Submission.Lifetime.expired())
+				{
+					Writer.Append(Submission.Visual, Submission.Transform, Submission.IgnoreOptimization);
+				}
+			}
+		}
+		else
+		{
+			Renderable->CollectShadowVisuals(xr_make_delegate(&Writer, &SubmissionWriter::Submit));
+		}
+	}
+}
+
+xr_shared_ptr<const SubspaceCapture::VisualSnapshot> SubspaceCapture::SnapshotVisual(Batch& Write, dxRender_Visual& Visual)
+{
+	if (const auto It = Write.VisualSnapshots.find(&Visual); It != Write.VisualSnapshots.end())
+	{
+		return It->second;
+	}
+	auto* Kinematics = (Visual.Type == MT_SKELETON_ANIM || Visual.Type == MT_SKELETON_RIGID)
+		? static_cast<CKinematics*>(&Visual) : nullptr;
+	if (Kinematics && !Kinematics->UCalc_Mutex.TryEnter())
+	{
+		const auto& Previous = Batches[ReadIndex].VisualSnapshots;
+		const auto It = Previous.find(&Visual);
+		if (It != Previous.end() && !It->second->Lifetime.expired())
+		{
+			Write.VisualSnapshots.emplace(&Visual, It->second);
+			return It->second;
+		}
+		return {};
+	}
+	xr_scope_exit Unlock([Kinematics]
+	{
+		if (Kinematics)
+		{
+			Kinematics->UCalc_Mutex.Leave();
+		}
+	});
+
+	auto Result = xr_make_shared<VisualSnapshot>();
+	auto& Snapshot = *Result;
+	Snapshot.Visual = &Visual;
+	Snapshot.Lifetime = Visual.GetShadowLifetime();
+	Snapshot.Sphere = Visual.vis.sphere;
+	auto AddChild = [&](dxRender_Visual* Child)
+	{
+		if (Child)
+		{
+			if (auto ChildSnapshot = SnapshotVisual(Write, *Child))
+			{
+				Snapshot.Children.push_back(std::move(ChildSnapshot));
+			}
+		}
+	};
+
+	switch (Visual.Type)
+	{
+	case MT_PARTICLE_GROUP:
+		{
+			Snapshot.ParticleGroup = true;
+			auto& Group = static_cast<PS::CParticleGroup&>(Visual);
+			xrCriticalSectionGuard Guard(Group.onframe_lock);
+			for (const auto& Item : Group.items)
+			{
+				AddChild(Item.root_effect);
+				for (auto* Child : Item.children_related)
+				{
+					AddChild(Child);
+				}
+				for (auto* Child : Item.children_free)
+				{
+					AddChild(Child);
+				}
+			}
+		}
+		break;
+	case MT_SKELETON_ANIM:
+	case MT_SKELETON_RIGID:
+		{
+			auto Pose = xr_make_shared<xr_vector<Fmatrix>>();
+			Pose->reserve(Kinematics->LL_BoneCount());
+			for (u16 Bone = 0; Bone < Kinematics->LL_BoneCount(); ++Bone)
+			{
+				Pose->push_back(Kinematics->bone_instances[Bone].mRenderTransform);
+			}
+			Snapshot.Pose = std::move(Pose);
+			auto* Lod = Kinematics->m_lod;
+			if (Lod)
+			{
+				Snapshot.Lod = SnapshotVisual(Write, *Lod);
+			}
+		}
+		[[fallthrough]];
+	case MT_HIERRARHY:
+		for (auto* Child : static_cast<FHierrarhyVisual&>(Visual).children)
+		{
+			AddChild(Child);
+		}
+		break;
+	default:
+		if ((Visual.Type != MT_SKELETON_GEOMDEF_PM && Visual.Type != MT_SKELETON_GEOMDEF_ST) ||
+			static_cast<CSkeletonX&>(Visual).get_simple_visible())
+		{
+			Snapshot.Shader = Visual.shader;
+		}
+		if (auto* Particle = Visual.dcast_ParticleCustom())
+		{
+			Snapshot.Particle = true;
+			Snapshot.HudParticle = Particle->GetHudMode();
+		}
+		break;
+	}
+	Write.VisualSnapshots.emplace(&Visual, Result);
+	return Result;
+}
+
+void SubspaceCapture::CollectVisual(Graph& Graph, const VisualSnapshot& Visual, const CasterSnapshot::Draw& Draw,
+	int DynamicOptimization, bool IgnoreOptimization, const xr_shared_ptr<const xr_vector<Fmatrix>>& Pose)
+{
+	if (Visual.Lifetime.expired())
+	{
+		return;
+	}
+	Fvector Center;
+	Draw.Transform.transform_tiny(Center, Visual.Sphere.P);
+	if (!IsDynamicShadowVisualValuable(Visual.Sphere, Center, Graph.Options, DynamicOptimization, IgnoreOptimization))
+	{
+		return;
+	}
+
+	const float Distance = Graph.Options.Camera.distance_to_sqr(Center) + EPS;
+	const float SSA = Visual.Sphere.R / Distance;
+	if (Visual.Lod && SSA * 0.5f < Graph.Options.LodA)
+	{
+		CollectVisual(Graph, *Visual.Lod, Draw, DynamicOptimization, IgnoreOptimization, Pose);
+		return;
+	}
+	if (!Visual.Children.empty())
+	{
+		for (const auto& Child : Visual.Children)
+		{
+			CollectVisual(Graph, *Child, Draw, DynamicOptimization, IgnoreOptimization && !Visual.ParticleGroup,
+				Visual.Pose ? Visual.Pose : Pose);
+		}
+		return;
+	}
+	if (SSA <= Graph.Options.Discard || !Visual.Shader._get() || Visual.HudParticle)
+	{
+		return;
+	}
+
+	auto* Element = Visual.Shader->E[SE_R2_SHADOW]._get();
+	auto* Special = Visual.Shader->E[4]._get();
+	const auto& Mask = Graph.Options.PassMask;
+	const bool HasScope = Special && Special->flags.bScopeMask && Mask[0];
+	if ((!Element && !HasScope) || !Graph.Visuals.try_emplace(Visual.Visual, Graph::VisualLifetime{
+		Visual.Lifetime, Draw.Visual->Lifetime, Visual.Shader, Pose, Visual.Sphere.R}).second)
+	{
+		return;
+	}
+	const _MatrixItem Item{SSA, nullptr, Visual.Visual, Draw.Transform};
+	if (HasScope)
+	{
+		Graph.ScopeMask.insertInAnyWay(Distance, {Item, Special});
+	}
+	if (!Element)
+	{
+		return;
+	}
+	if (Mask[Element->flags.iPriority / 2])
+	{
+		if (Visual.Particle || Element->flags.bStrictB2F)
+		{
+			Graph.mapSorted.insertInAnyWay(Distance, {Item, Element});
+			return;
+		}
+		if (Element->flags.bEmissive && Special)
+		{
+			Graph.mapEmissive.insertInAnyWay(Distance, {Item, Special});
+		}
+		if (Element->flags.bWmark && Mask[2])
+		{
+			Graph.mapWmark.insertInAnyWay(Distance, {Item, Element});
+			return;
+		}
+	}
+	InsertMatrixPasses(Graph.MatrixPasses, *Element, Mask, Item);
+}
+
+void SubspaceCapture::BuildDynamic()
+{
+	PROF_EVENT("Render.Subspace.BuildDynamics");
+	// The worker only traverses model data copied by the frame owner.
+	auto& Write = Batches[1 - ReadIndex];
+	for (u32 Index = 0; Index < Write.Count; ++Index)
+	{
+		auto& Graph = *Write.Graphs[Index];
+		for (const auto* Caster : Graph.DynamicCasters)
+		{
+			for (const auto& Draw : Caster->Draws)
+			{
+				CollectVisual(Graph, *Draw.Visual, Draw, Write.DynamicOptimization, Draw.IgnoreOptimization, {});
+			}
+		}
+		Graph.DynamicCasters.clear();
+		Graph.Casters.clear();
+		Graph.CasterFrustums.clear();
+	}
+}
+
+void SubspaceCapture::Publish()
+{
+	auto& Retired = Batches[ReadIndex];
+	for (u32 Pass = 0; Pass < Retired.Count; ++Pass)
+	{
+		Retired.Graphs[Pass]->Spot.reset();
+		Retired.Graphs[Pass]->Visuals.clear();
+	}
+	Retired.RecordedCasters.clear();
+	Retired.CasterSnapshots.clear();
+	Retired.VisualSnapshots.clear();
+	Retired.Count = 0;
+	Retired.SpotGraphs.clear();
+	ReadIndex = 1 - ReadIndex;
+	Sealed = false;
+}
+
+void SubspaceCapture::Reset()
+{
+	for (auto& Batch : Batches)
+	{
+		Batch.Graphs.clear();
+		Batch.SpotGraphs.clear();
+		Batch.RecordedCasters.clear();
+		Batch.CasterSnapshots.clear();
+		Batch.VisualSnapshots.clear();
+		Batch.Count = 0;
+	}
+	ReadIndex = 0;
+	Sealed = false;
+	RecordedCasters.clear();
+}
+
+void SubspaceCapture::ApplyPortals(Graph* Input)
+{
+	if (!Input || !Input->Sector || Input->Decorative)
+	{
+		return;
+	}
+	PortalTraverser.AdoptSubspace(Input->Sector, Input->Transform, Input->Origin, Input->Roots);
+	for (auto* Portal : Input->DebugPortals)
+	{
+		PortalTraverser.fade_portal(Portal, 1.f);
+	}
+}
+
+StaticSceneCapture::StaticSceneCapture(CRender& Renderer) : Worker([this, &Renderer] { Run(Renderer); })
+{
+}
+
+StaticSceneCapture::~StaticSceneCapture()
+{
+	{
+		xrCriticalSectionGuard Guard(&InputLock);
+		Revision.fetch_add(1, std::memory_order_relaxed);
+		State.store(WorkState::Stopped, std::memory_order_release);
+	}
+	State.notify_one();
+	Worker.join();
+}
+
+bool StaticSceneCapture::CameraInput::Matches(const CameraInput& Other) const
+{
+	const auto Settings = [](const CameraInput& Input)
+	{
+		const auto& Options = Input.Options;
+		return std::tie(Input.Frame, Input.Sector, Input.StaticModel, Input.DetectSector, Input.SingleSector, Input.DrawPortals,
+			Input.NearPlane, Input.ZFill, Input.Distortion, Options.Fov, Options.FarPlane,
+			Options.FogDistance, Options.FullDetailScale, Options.OptimizationLevel, Options.OptimizeShadows,
+			Options.Discard, Options.LodA, Options.LodB, Options.DetailRange);
+	};
+	return Settings(*this) == Settings(Other) &&
+		Options.Camera.similar(Other.Options.Camera, EPS_S) &&
+		std::memcmp(&Transform, &Other.Transform, sizeof(Transform)) == 0 &&
+		(!ZFill || std::memcmp(&ZFillTransform, &Other.ZFillTransform, sizeof(ZFillTransform)) == 0);
+}
+
+void StaticSceneCapture::Queue(CRender& Renderer)
+{
+	PROF_EVENT("Render.StaticScene.Queue");
+	CameraInput Input{};
+	Input.Options = Renderer.GetStaticGraphOptions();
+	Input.Transform = Device.mFullTransform;
+	Input.NearPlane = Device.fViewportNear;
+	Input.Frame = Device.dwFrame;
+	Input.Sector = Renderer.pLastSector;
+	Input.StaticModel = g_pGameLevel->ObjectSpace.GetStaticModel();
+	Input.DetectSector = !Input.Sector || !Renderer.vLastCameraPos.similar(Input.Options.Camera, EPS_S);
+	Input.SingleSector = Renderer.Sectors.size() == 1;
+	Input.DrawPortals = psGameFlags.test(rsDrawPortals);
+	Input.ZFill = ps_r2_ls_flags.test(R2FLAG_ZFILL);
+	Input.Distortion = Renderer.o.distortion_enabled;
+	if (Input.ZFill)
+	{
+		Fmatrix Projection;
+		Projection.build_projection(deg2rad(Input.Options.Fov), Device.fASPECT, Input.NearPlane,
+			ps_r2_zfill * Input.Options.FarPlane);
+		Input.ZFillTransform.mul(Projection, Device.mView);
+	}
+
+	xrCriticalSectionGuard Guard(&InputLock);
+	if ((CameraQueued && PendingInput.Matches(Input)) || ActiveInput.Matches(Input))
+	{
+		return;
+	}
+	PendingInput = Input;
+	CameraQueued = true;
+	WakeWorker();
+}
+
+void StaticSceneCapture::QueueSubspace(SubspaceCapture::Graph* Graph)
+{
+	xrCriticalSectionGuard Guard(&InputLock);
+	StaticJobs.push_back(Graph);
+	PendingStaticJobs.fetch_add(1, std::memory_order_relaxed);
+	WakeWorker();
+}
+
+void StaticSceneCapture::FinishSubspaces()
+{
+	xrCriticalSectionGuard Guard(&InputLock);
+	SubspacesSubmitted = true;
+	FinalizeSubspaces = true;
+	WakeWorker();
+}
+
+bool StaticSceneCapture::TakeReadySubspaces()
+{
+	if (!SubspacesReady.exchange(false, std::memory_order_acq_rel))
+	{
+		return false;
+	}
+	SubspacesSubmitted = false;
+	return true;
+}
+
+void StaticSceneCapture::WakeWorker()
+{
+	if (State.load(std::memory_order_relaxed) == WorkState::Idle)
+	{
+		State.store(WorkState::Pending, std::memory_order_release);
+		State.notify_one();
+	}
+}
+
+void StaticSceneCapture::Run(CRender& Renderer)
+{
+	Platform::SetThreadName("X-Ray Static Geometry");
+	PROF_THREAD("X-Ray Static Geometry");
+	xr_vector<SubspaceCapture::Graph*> Jobs;
+	for (;;)
+	{
+		State.wait(WorkState::Idle, std::memory_order_acquire);
+		CameraInput Input;
+		u32 Version = 0;
+		bool BuildCamera = false;
+		bool Finalize = false;
+		{
+			xrCriticalSectionGuard Guard(&InputLock);
+			if (State.load(std::memory_order_relaxed) == WorkState::Stopped)
+			{
+				return;
+			}
+			if (FinalizeSubspaces)
+			{
+				Finalize = true;
+				FinalizeSubspaces = false;
+			}
+			else if (CameraQueued && !WorldReady)
+			{
+				// A completed world bank stays pinned until the primary thread publishes it.
+				BuildCamera = true;
+				CameraQueued = false;
+				Input = ActiveInput = PendingInput;
+				Version = Revision.fetch_add(1, std::memory_order_relaxed) + 1;
+			}
+			else if (!StaticJobs.empty())
+			{
+				Jobs.swap(StaticJobs);
+			}
+			else
+			{
+				State.store(WorkState::Idle, std::memory_order_release);
+				continue;
+			}
+		}
+
+		if (BuildCamera)
+		{
+			Build(Renderer, Input, Version);
+			xrCriticalSectionGuard Guard(&InputLock);
+			WorldReady = true;
+		}
+		for (auto* Graph : Jobs)
+		{
+			Renderer.Subspaces.BuildStatic(*Graph);
+		}
+		if (!Jobs.empty())
+		{
+			PendingStaticJobs.fetch_sub(static_cast<u32>(Jobs.size()), std::memory_order_release);
+			Jobs.clear();
+		}
+		if (Finalize)
+		{
+			Renderer.Subspaces.BuildDynamic();
+			SubspacesReady.store(true, std::memory_order_release);
+		}
+	}
+}
+
+void StaticSceneCapture::Build(CRender& Renderer, CameraInput Input, u32 Version)
+{
+	PROF_EVENT("Render.StaticScene.BuildGraph");
+#ifdef IXRAY_PROFILER
+	OPTICK_TAG("Device frame", Input.Frame);
+#endif
+	auto& Output = Frames[1 - ReadIndex];
+	for (auto& Pass : Output)
+	{
+		Pass.Ready = false;
+		Pass.Consumed = false;
+	}
+
+	if (Input.DetectSector && Input.StaticModel)
+	{
+		if (auto* Sector = static_cast<CSector*>(Renderer.detectLastSector(Input.Options.Camera, Input.StaticModel)))
+		{
+			Input.Sector = Sector;
+		}
+	}
+	if (!Input.Sector || Version != Revision.load(std::memory_order_relaxed))
+	{
+		return;
+	}
+
+	CFrustum Frustum;
+	Frustum.CreateFromMatrix(Input.Transform, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
+	auto& Occlusion = Output[1].Graph.Occlusion;
+	{
+		PROF_EVENT("Render.StaticScene.HOM");
+		Renderer.HOM.CaptureStaticView(Occlusion, Frustum, Input.Transform, Input.Options.Camera, Input.Frame);
+	}
+	OcclusionRevision.store(Version, std::memory_order_release);
+	for (u32 Index = Input.ZFill ? 0u : 1u; Index < 3; ++Index)
+	{
+		auto& Pass = Output[Index];
+		auto& Graph = Pass.Graph;
+		Graph.Revision = &Revision;
+		Graph.ExpectedRevision = Version;
+		if (Graph.Cancelled())
+		{
+			return;
+		}
+
+		Graph.Frame = Input.Frame;
+		Graph.Options = Input.Options;
+		Graph.Options.Phase = Index == 0 ? CRender::PHASE_SMAP : CRender::PHASE_NORMAL;
+		Graph.Options.PassMask[0] = Index != 2;
+		Graph.Options.PassMask[1] = Index == 2;
+		Graph.Options.PassMask[2] = Index == 1;
+		Graph.Options.Distortion = Index == 2 && Input.Distortion;
+		if (Index != 1)
+		{
+			if (Occlusion.Enabled)
+			{
+				Graph.Occlusion = Occlusion;
+			}
+			else
+			{
+				Graph.Occlusion.Enabled = false;
+			}
+		}
+
+		Pass.Sector = Input.Sector;
+		const auto& Previous = Frames[ReadIndex][Index];
+		Graph.Previous = Previous.Ready && Previous.Graph.Frame == Input.Frame - 1 &&
+			Previous.Sector == Pass.Sector ? &Previous.Graph : nullptr;
+		VERIFY(Graph.Previous != &Graph);
+		ClearStaticGraph(Graph);
+
+		if (Input.SingleSector)
+		{
+			R_dsgraph_structure::CaptureStaticRoot(Input.Sector->root(), Frustum, Graph);
+		}
+		else
+		{
+			if (Index != 2)
+			{
+				auto& Transform = Index == 0 ? Input.ZFillTransform : Input.Transform;
+				Traverser.TraverseStatic(Input.Sector, Frustum, Transform, Input.NearPlane, Input.DrawPortals, Graph,
+					Input.Options.Camera, CPortalTraverser::VQ_SSA | CPortalTraverser::VQ_FADE | CPortalTraverser::VQ_HOM);
+			}
+			for (const auto& Root : Traverser.StaticRoots)
+			{
+				if (Graph.Cancelled())
+				{
+					return;
+				}
+				R_dsgraph_structure::CaptureStaticRoot(Root.Sector->root(), Root.Frustum, Graph);
+			}
+		}
+		Pass.Ready = !Graph.Cancelled();
+	}
+}
+
+const CHOM::StaticView* StaticSceneCapture::GetReadyOcclusion()
+{
+	VERIFY(g_AppInfo.IsPrimaryThread());
+	if (!InputLock.TryEnter())
+	{
+		return nullptr;
+	}
+	xr_scope_exit Unlock([this] { InputLock.Leave(); });
+	if (ActiveInput.Frame != Device.dwFrame ||
+		std::memcmp(&ActiveInput.Transform, &Device.mFullTransform, sizeof(Fmatrix)) != 0 ||
+		!ActiveInput.Options.Camera.similar(Device.vCameraPosition, EPS_S) ||
+		OcclusionRevision.load(std::memory_order_acquire) != Revision.load(std::memory_order_relaxed))
+	{
+		return nullptr;
+	}
+	// The worker cannot reuse this bank before publication at the end of the frame.
+	return &Frames[1 - ReadIndex][1].Graph.Occlusion;
+}
+
+bool StaticSceneCapture::Adopt(CRender& Renderer, bool Deferred, bool ZFill, bool SingleSector)
+{
+	PROF_EVENT("Render.StaticScene.Adopt");
+	auto& Input = Frames[ReadIndex][ZFill ? 0 : Deferred ? 1 : 2];
+	const auto& Options = Input.Graph.Options;
+	if (!Input.Ready || Input.Consumed || Input.Graph.Frame != Device.dwFrame - 1 ||
+		Input.Sector != Renderer.pLastSector || Options.Phase != Renderer.phase ||
+		Options.Distortion != bool(Renderer.o.distortion) || Input.Graph.Occlusion.Enabled != Renderer.HOM.IsEnabled() ||
+		Options.OptimizationLevel != opt_static || Options.OptimizeShadows != bool(ps_r__common_flags.test(RFLAG_OPT_SHAD_GEOM)) ||
+		Options.FullDetailScale != ps_r1_full_detail_distance_scale ||
+		!std::ranges::equal(Options.PassMask, Renderer.pmask) || !Renderer.CanAdoptStaticGraph())
+	{
+		return false;
+	}
+#ifdef IXRAY_PROFILER
+	OPTICK_TAG("Graph frame", Input.Graph.Frame);
+#endif
+
+	if (SingleSector)
+	{
+		Renderer.set_Frustum(&Renderer.ViewBase);
+	}
+	else if (!PortalTraverser.r_sectors.empty())
+	{
+		auto& Frustums = static_cast<CSector*>(PortalTraverser.r_sectors.back())->r_frustums;
+		Renderer.set_Frustum(&Frustums.back());
+	}
+	Renderer.AdoptStaticGraph(Input.Graph);
+	Input.Consumed = true;
+	return true;
+}
+
+void StaticSceneCapture::TryPublish()
+{
+	PROF_EVENT("Render.StaticScene.Publish");
+	if (!InputLock.TryEnter())
+	{
+		return;
+	}
+	xr_scope_exit Unlock([this] { InputLock.Leave(); });
+	if (!WorldReady)
+	{
+		return;
+	}
+
+	const u32 Frame = ActiveInput.Frame;
+	for (auto& Pass : Frames[1 - ReadIndex])
+	{
+		Pass.Graph.Previous = nullptr;
+		if (Pass.Ready && Pass.Graph.Frame == Frame)
+		{
+			for (const auto& [Visual, Result] : Pass.Graph.Visibility)
+			{
+				if (Result.TestedFrame == Frame && Visual->hom_tested < Frame)
+				{
+					Visual->hom_tested = Result.TestedFrame;
+					Visual->hom_frame = Result.NextFrame;
+				}
+			}
+		}
+	}
+	ReadIndex = 1 - ReadIndex;
+	WorldReady = false;
+	if (CameraQueued)
+	{
+		WakeWorker();
+	}
+}
+
+void CRender::OnCameraUpdated()
+{
+	if (!Device.b_is_Active || Device.dwPrecacheFrame || !b_loaded || Sectors.empty() ||
+		!g_pGameLevel || !g_pGameLevel->bReady || !g_pGamePersistent || !g_pGamePersistent->Environment().CurrentEnv ||
+		!psDeviceFlags.test(rsDrawStatic) || psDeviceFlags.test(rsClearBB) || val_feedback ||
+		(g_pGamePersistent->m_pMainMenu && g_pGamePersistent->m_pMainMenu->CanSkipSceneRendering()))
+	{
+		return;
+	}
+	if (!StaticCapture)
+	{
+		StaticCapture = xr_make_unique<StaticSceneCapture>(*this);
+	}
+	StaticCapture->Queue(*this);
+}
+
+bool CRender::AdoptStaticScene(bool Deferred, bool ZFill, bool SingleSector)
+{
+	return StaticCapture && !Device.dwPrecacheFrame && !val_feedback && !psDeviceFlags.test(rsClearBB) &&
+		StaticCapture->Adopt(*this, Deferred, ZFill, SingleSector);
+}
+
+
+SubspaceCapture::Graph* CRender::QueueSubspace(SubspaceCapture::ViewType Type, u32 Index, IRender_Sector* Sector,
+	const Fmatrix& Transform, const Fvector& Origin, const StaticGraphOptions& Options, ISpatialShared Spot)
+{
+	if (!StaticCapture)
+	{
+		StaticCapture = xr_make_unique<StaticSceneCapture>(*this);
+	}
+	return Subspaces.QueueView(Type, Index, Sector, Transform, Origin, Options, std::move(Spot));
+}
+
+void CRender::SealSubspace(SubspaceCapture::Graph* Graph)
+{
+	StaticCapture->QueueSubspace(Graph);
+}
+
+void CRender::ResetSceneCapture()
+{
+	xrCriticalSectionGuard Guard(GamePreparationLock);
+	GamePreparationFrame = u32(-1);
+	StaticCapture.reset();
+	Subspaces.Reset();
+}
+
+xr_delegate<void()> CRender::GetGameRenderPreparation()
+{
+	if (!StaticCapture || Subspaces.CanQueueViews() || !StaticCapture->CanCaptureSubspaces() ||
+		Device.dwPrecacheFrame || !g_pGameLevel || !g_pGameLevel->bReady)
+	{
+		return {};
+	}
+	if (!Subspaces.PrepareDynamicInputs())
+	{
+		StaticCapture->FinishSubspaces();
+		return {};
+	}
+	GamePreparationFrame = Device.dwFrame;
+	return xr_make_delegate(this, &CRender::CaptureSubspaceDynamics);
+}
+
+void CRender::CaptureSubspaceDynamics()
+{
+	if (g_AppInfo.IsPrimaryThread())
+	{
+		// The task scheduler can run pending work on the thread joining the game tasks.
+		return;
+	}
+	xrCriticalSectionGuard Guard(GamePreparationLock);
+	if (GamePreparationFrame == Device.dwFrame && StaticCapture)
+	{
+		Device.RunRenderPreparation(xr_make_delegate(&Subspaces, &SubspaceCapture::CaptureDynamics));
+		StaticCapture->FinishSubspaces();
+	}
+}
+
+void CRender::OnRenderTasksFinished()
+{
+	if (StaticCapture && Subspaces.HasQueuedViews())
+	{
+		Subspaces.Seal();
+	}
+	Subspaces.ClearRecordedCasters();
+}
+
+void CRender::FinishStaticSceneFrame()
+{
+	if (StaticCapture)
+	{
+		StaticCapture->TryPublish();
+		Device.FlushRenderPreparationCallbacks();
+	}
+}

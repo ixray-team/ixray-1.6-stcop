@@ -994,6 +994,14 @@ void   CAI_Bloodsucker::renderable_Render ()
 	}
 }
 
+void CAI_Bloodsucker::CollectShadowVisuals(const ShadowVisualSink& Submit)
+{
+	if (m_visibility_state != no_visibility)
+	{
+		inherited::CollectShadowVisuals(Submit);
+	}
+}
+
 bool   CAI_Bloodsucker::done_enough_hits_before_vampire ()
 {
 	return (int)m_hits_before_vampire >= (int)m_sufficient_hits_before_vampire + m_sufficient_hits_before_vampire_random;

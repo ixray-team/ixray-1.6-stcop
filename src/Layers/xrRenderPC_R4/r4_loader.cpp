@@ -189,6 +189,7 @@ void CRender::LoadPuddles()
 
 void CRender::level_Unload()
 {
+	ResetSceneCapture();
 	ResetSunShadowCache();
 	if (0==g_pGameLevel)		return;
 	if (!b_loaded)				return;

@@ -311,11 +311,8 @@ Fvector	light::spatial_sector_point()
 //////////////////////////////////////////////////////////////////////////
 #if (RENDER==R_R2) || (RENDER==R_R4)
 // Xforms
-void	light::xform_calc			()
+static Fmatrix LightBasis(const Fvector& position, const Fvector& direction, const Fvector& right)
 {
-	if	(Device.dwFrame == m_xform_frame)	return;
-	m_xform_frame	= Device.dwFrame;
-
 	// build final rotation / translation
 	Fvector					L_dir,L_up,L_right;
 
@@ -344,6 +341,23 @@ void	light::xform_calc			()
 	mR.j					= L_up;		mR._24	= 0;
 	mR.k					= L_dir;	mR._34	= 0;
 	mR.c					= position;	mR._44	= 1;
+	return mR;
+}
+
+static void ShadowMatrices(const Fmatrix& Basis, float Cone, float Near, float Range, Fmatrix& View, Fmatrix& Projection)
+{
+	View.build_camera_dir(Basis.c, Basis.k, Basis.j);
+	Projection.build_projection(std::min(Cone + deg2rad(5.f), PI * 0.98f), 1.f, Near, Range + EPS_S);
+}
+
+void light::xform_calc()
+{
+	if (Device.dwFrame == m_xform_frame)
+	{
+		return;
+	}
+	m_xform_frame = Device.dwFrame;
+	const Fmatrix mR = LightBasis(position, direction, right);
 
 	// switch
 	switch(flags.type)	{
@@ -378,13 +392,7 @@ void	light::xform_calc			()
 
 	if(flags.type==IRender_Light::SPOT||flags.type==IRender_Light::OMNIPART)
 	{
-		// make N pixel border
-		X.S.view.build_camera_dir	(position,L_dir,L_up);
-
-		// _min(L->cone + deg2rad(4.5f), PI*0.98f) - Here, it is needed to enlarge the shadow map frustum to include also 
-		// displaced pixels and the pixels neighbor to the examining one.
-		X.S.project.build_projection		(std::min(cone + deg2rad(5.f), PI*0.98f), 1.f,virtual_size,range+EPS_S);
-
+		ShadowMatrices(mR, cone, virtual_size, range, X.S.view, X.S.project);
 		X.S.combine.mul(X.S.project,X.S.view);
 	}
 }
@@ -424,21 +432,16 @@ static u32 quantize_smap_size_nearest(u32 raw, u32 atlas_size, u32 min_size)
 	return result;
 }
 
-void light::optimize_smap_size()
+static u32 ShadowTileSize(u32 Type, const Fsphere& Bounds, const Fvector& direction, float range, float cone, u32 PreviousSize, float PreviousQuality)
 {
 	const float Quality = ps_r2_ls_squality;
 	// Hysteresis filters camera movement. A new quality setting starts in its own bucket.
-	const u32 cached_size = X.S.CachedQuality == Quality ? X.S.size : 0;
-	X.S.CachedQuality = Quality;
-
-	X.S.posX = 0;
-	X.S.posY = 0;
-	X.S.transluent = false;
+	const u32 cached_size = PreviousQuality == Quality ? PreviousSize : 0;
 
 	// Compute approximate screen area (treating it as an point light) - R*R/dist_sq
 	// Note: we clamp screen space area to ONE, although it is not correct at all
 
-	float dist = Device.vCameraPosition.distance_to(SpatialComponent->sphere.P) - SpatialComponent->sphere.R;
+	float dist = Device.vCameraPosition.distance_to(Bounds.P) - Bounds.R;
 
 	if (dist < 0)	
 	{
@@ -458,7 +461,7 @@ void light::optimize_smap_size()
 	float factor1 = powf(sizefactor, 1.f / 4.f); // this shouldn't make much difference
 	float factor2 = powf(widefactor, 1.f / 2.f); // make it linear ???
 
-	if (flags.type == IRender_Light::SPOT)
+	if (Type == IRender_Light::SPOT)
 	{
 		float duel_dot = 1.f - 0.5f * Device.vCameraDirection.dotproduct(direction);
 		factor0 *= powf(duel_dot, 1.f / 4.f);
@@ -497,7 +500,26 @@ void light::optimize_smap_size()
 		}
 	}
 
-	X.S.size = new_size;
+	return new_size;
+}
+
+u32 light::GetShadowMapSize() const
+{
+	return ShadowTileSize(flags.type, SpatialComponent->sphere, direction, range, cone, X.S.size, X.S.CachedQuality);
+}
+
+void light::optimize_smap_size()
+{
+	SetShadowMapSize(GetShadowMapSize());
+}
+
+void light::SetShadowMapSize(u32 Size)
+{
+	X.S.size = Size;
+	X.S.CachedQuality = ps_r2_ls_squality;
+	X.S.posX = 0;
+	X.S.posY = 0;
+	X.S.transluent = false;
 }
 
 

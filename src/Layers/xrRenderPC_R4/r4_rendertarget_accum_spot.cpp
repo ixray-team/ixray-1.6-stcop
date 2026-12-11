@@ -22,7 +22,7 @@ Fmatrix CRenderTarget::GetSpotShadowTexelAdjust(const light& Light)
 	};
 }
 
-void CRenderTarget::accum_spot(light* L)
+void CRenderTarget::accum_spot(light* L, bool UseShadow)
 {
 	if (L == nullptr)
 	{
@@ -101,12 +101,13 @@ void CRenderTarget::accum_spot(light* L)
 	Fmatrix			m_Shadow, m_Lmap;
 	{
 		const Fmatrix ShadowTexelAdjust = GetSpotShadowTexelAdjust(*L);
+		const auto* Shadow = UseShadow && L->flags.bShadow ? RImplementation.GetSpotShadowGraph(*L) : nullptr;
 
 		// compute xforms
 		Fmatrix			xf_world;		xf_world.invert(Device.mView);
 		Fmatrix			xf_view = L->X.S.view;
-		Fmatrix			xf_project;		xf_project.mul(ShadowTexelAdjust, L->X.S.project);
-		m_Shadow.mul(xf_view, xf_world);
+		Fmatrix			xf_project;		xf_project.mul(ShadowTexelAdjust, Shadow ? Shadow->Projection : L->X.S.project);
+		m_Shadow.mul(Shadow ? Shadow->View : xf_view, xf_world);
 		m_Shadow.mulA_44(xf_project);
 
 		// Keep the light cookie in its own texture space.
@@ -138,7 +139,7 @@ void CRenderTarget::accum_spot(light* L)
 		// Select shader
 		u32 _id = 0;
 
-		if(L->flags.bShadow) 
+		if (UseShadow && L->flags.bShadow)
 		{
 			bool bFullSize = (L->X.S.size == RImplementation.o.smapsize);
 			if (L->X.S.transluent)	_id = SE_L_TRANSLUENT;
@@ -224,12 +225,13 @@ void CRenderTarget::accum_volumetric(light* L)
 	CFrustum		ClipFrustum;
 	{
 		const Fmatrix ShadowTexelAdjust = GetSpotShadowTexelAdjust(*L);
+		const auto* Shadow = RImplementation.GetSpotShadowGraph(*L);
 
 		// compute xforms
 		Fmatrix			xf_world;		xf_world.invert(Device.mView);
 		Fmatrix			xf_view = L->X.S.view;
-		Fmatrix			xf_project;		xf_project.mul(ShadowTexelAdjust, L->X.S.project);
-		m_Shadow.mul(xf_view, xf_world);
+		Fmatrix			xf_project;		xf_project.mul(ShadowTexelAdjust, Shadow ? Shadow->Projection : L->X.S.project);
+		m_Shadow.mul(Shadow ? Shadow->View : xf_view, xf_world);
 		m_Shadow.mulA_44(xf_project);
 
 		// Keep the light cookie in its own texture space.
@@ -359,15 +361,16 @@ void CRenderTarget::accum_volumetric_lv(light* L)
 	Fmatrix m_Shadow, m_Lmap;
 	{
 		const Fmatrix ShadowTexelAdjust = GetSpotShadowTexelAdjust(*L);
+		const auto* Shadow = RImplementation.GetSpotShadowGraph(*L);
 
 		//Compute xforms
 		Fmatrix xf_world;
 		xf_world.invert(Device.mView);
 		Fmatrix xf_view = L->X.S.view;
 		Fmatrix xf_project;
-		xf_project.mul(ShadowTexelAdjust, L->X.S.project);
+		xf_project.mul(ShadowTexelAdjust, Shadow ? Shadow->Projection : L->X.S.project);
 
-		m_Shadow.set(xf_view);
+		m_Shadow.set(Shadow ? Shadow->View : xf_view);
 		m_Shadow.mulA_44(xf_project);
 	}
 

@@ -150,7 +150,7 @@ public:
 	IRender_Sector*					getSectorActive				();
 	IRenderVisual*					model_CreatePE				(const char* name);
 	IRender_Sector*					detectSector				(const Fvector& P, Fvector& D);
-	IRender_Sector*					detectLastSector			(const Fvector& P);
+	IRender_Sector*					detectLastSector			(const Fvector& P, CDB::MODEL* StaticModel);
 	int								translateSector				(IRender_Sector* pSector);
 	virtual SurfaceParams getSurface(const char* nameTexture) override;
 

@@ -162,6 +162,7 @@ namespace R_dsgraph
 #endif
 	using mapMatrix_T = mapMatrixVS;
 	using mapMatrixPasses_T = mapMatrix_T[SHADER_PASSES_MAX];
+	void InsertMatrixPasses(mapMatrixPasses_T (&Passes)[2], ShaderElement& Element, const bool* Mask, const _MatrixItem& Item);
 
 	// Top level
 	using mapSorted_T = FixedMAP<float,_MatrixItemS,render_allocator>;
@@ -172,4 +173,40 @@ namespace R_dsgraph
 
 	using mapLOD_T = FixedMAP<float,_LodItem,render_allocator>;
 	using mapLOD_Node = mapLOD_T::TNode;
+
+	struct StaticGraphOptions
+	{
+		Fvector Camera;
+		float Fov;
+		float FarPlane;
+		float FogDistance;
+		float FullDetailScale;
+		float Discard;
+		float LodA;
+		float LodB;
+		float DetailRange;
+		u32 Phase;
+		int OptimizationLevel;
+		bool OptimizeShadows;
+		bool Distortion;
+		bool ClearBB;
+		bool PassMask[3];
+	};
+
+#if RENDER == R_R4
+	bool IsDynamicShadowVisualValuable(const Fsphere& Sphere, const Fvector& Center, const StaticGraphOptions& Options,
+		int Optimization, bool IgnoreOptimization);
+#endif
+
+	struct StaticGraphQueues
+	{
+		mapNormalPasses_T mapNormalPasses[2];
+		mapSorted_T mapSorted;
+		mapLOD_T mapLOD;
+		mapSorted_T mapDistort;
+#if RENDER != R_R1
+		mapSorted_T mapWmark;
+		mapSorted_T mapEmissive;
+#endif
+	};
 };

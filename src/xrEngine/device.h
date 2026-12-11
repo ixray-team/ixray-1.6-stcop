@@ -270,6 +270,10 @@ public:
 
 	// Multi-threading
 	xr_task_group secondary_tasks, details_task;
+	void RunRenderPreparation(const xr_delegate<void()>& Work);
+	bool IsRenderPreparationThread() const;
+	bool DeferRenderPreparationCallback(const xr_delegate<void()>& Callback);
+	void FlushRenderPreparationCallbacks();
 
 	ICF		void			remove_from_seq_parallel	(const xr_delegate<void()> &delegate)
 	{
@@ -327,6 +331,7 @@ public:
 			bool 		on_event			(SDL_Event& Event);
 
 private:
+	xr_vector<xr_delegate<void()>> RenderPreparationCallbacks;
 			void					message_loop		();
 virtual		void			_BCL	AddSeqFrame			( pureFrame* f, bool mt );
 virtual		void			_BCL	RemoveSeqFrame		( pureFrame* f );

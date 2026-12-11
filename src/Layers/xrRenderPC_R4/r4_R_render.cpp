@@ -36,6 +36,18 @@ ICF float GetDistFromCamera(const Fvector& from_position)
 
 void CRender::render_main	(bool deffered, bool zfill)
 {
+	const auto SubmitRenderable = [&](IRenderable& Renderable)
+	{
+		if (deffered && phase == PHASE_NORMAL && StaticCapture && Subspaces.CanQueueViews())
+		{
+			Subspaces.RecordCaster(Renderable);
+		}
+		else
+		{
+			Renderable.renderable_Render();
+		}
+	};
+
 	GPU_EVENT(render_main);
 //	Msg						("---begin");
 	marker					++;
@@ -44,9 +56,6 @@ void CRender::render_main	(bool deffered, bool zfill)
 	// Calculate sector(s) and their objects
 	if (pLastSector)		
 	{
-		//!!!
-		//!!! BECAUSE OF PARALLEL HOM RENDERING TRY TO DELAY ACCESS TO HOM AS MUCH AS POSSIBLE
-		//!!!
 		if(deffered)
 		{
 			// Traverse object database
@@ -113,7 +122,7 @@ void CRender::render_main	(bool deffered, bool zfill)
 				);
 		}
 		// Determine visibility for static geometry hierrarhy
-		if(psDeviceFlags.test(rsDrawStatic))
+		if (psDeviceFlags.test(rsDrawStatic) && !AdoptStaticScene(deffered, zfill, dont_test_sectors))
 		{
 			PROF_EVENT("add_static")
 
@@ -218,7 +227,7 @@ void CRender::render_main	(bool deffered, bool zfill)
 								{
 									// Rendering
 									set_Object(renderable);
-									renderable->renderable_Render();
+									SubmitRenderable(*renderable);
 									set_Object(0);
 								}
 							}
@@ -226,7 +235,7 @@ void CRender::render_main	(bool deffered, bool zfill)
 							{
 								// Rendering
 								set_Object(renderable);
-								renderable->renderable_Render();
+								SubmitRenderable(*renderable);
 								set_Object(0);
 							}
 						}
@@ -240,7 +249,7 @@ void CRender::render_main	(bool deffered, bool zfill)
 					{
 						// Rendering
 						set_Object						(renderable);
-						renderable->renderable_Render();
+						SubmitRenderable(*renderable);
 						set_Object						(0);
 					}
 				}
@@ -275,7 +284,7 @@ void CRender::render_main	(bool deffered, bool zfill)
 									{
 										// Rendering
 										set_Object						(renderable);
-										renderable->renderable_Render();
+										SubmitRenderable(*renderable);
 										set_Object						(0);
 									}
 								}
@@ -283,7 +292,7 @@ void CRender::render_main	(bool deffered, bool zfill)
 								{
 									// Rendering
 									set_Object						(renderable);
-									renderable->renderable_Render();
+									SubmitRenderable(*renderable);
 									set_Object						(0);
 								}
 							}
@@ -297,7 +306,7 @@ void CRender::render_main	(bool deffered, bool zfill)
 						{
 							// Rendering
 							set_Object						(renderable);
-							renderable->renderable_Render();
+							SubmitRenderable(*renderable);
 							set_Object						(0);
 						}
 					}
@@ -457,9 +466,19 @@ void CRender::Render()
 	}
 
 	RImplementation.o.distortion = false;
+	if (StaticCapture && StaticCapture->TakeReadySubspaces())
+	{
+		Subspaces.Publish();
+	}
 	BeginSunShadowFrame();
+	const bool DrawSun = PrepareSunShadows();
+	auto* RainShadowGraph = ps_r2_ls_flags.test(R3FLAG_DYN_WET_SURF) ? PrepareRainShadow() : nullptr;
 
-	if (o.offscreen_reflecitons && !o.dx11_use_legacy_light)
+	ViewBase.CreateFromMatrix(Device.mFullTransform, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
+	const bool DrawReflections = o.offscreen_reflecitons && !o.dx11_use_legacy_light;
+	HOM.PrepareStaticView(ViewBase, StaticCapture ? StaticCapture->GetReadyOcclusion() : nullptr);
+
+	if (DrawReflections)
 	{
 		ps_r_taa_jitter.set(0, 0, -1);
 		ps_r_taa_jitter_full.set(ps_r_taa_jitter);
@@ -511,12 +530,6 @@ void CRender::Render()
 	ViewBase.CreateFromMatrix(Device.mFullTransform, FRUSTUM_P_LRTB + FRUSTUM_P_FAR);
 	View = 0;
 
-	if(!ps_r2_ls_flags.test(R2FLAG_EXP_MT_CALC))
-	{
-		HOM.Enable();
-		HOM.Render(ViewBase);
-	}
-	
 	//******* Z-prefill calc - DEFERRER RENDERER
 	{
 		GPU_EVENT(DEFER_ZPREFILL);
@@ -550,6 +563,7 @@ void CRender::Render()
 	render_main									(true);
 	r_pmask										(true,false);	// disable priority "1"
 	Device.Statistic->RenderCALC.End			();
+	QueueLightShadows(Lights.package);
 
 	bool	split_the_scene_to_minimize_wait		= false;
 	if (ps_r2_ls_flags.test(R2FLAG_EXP_SPLIT_SCENE))	split_the_scene_to_minimize_wait=true;
@@ -572,7 +586,7 @@ void CRender::Render()
 		r_dsgraph_render_hud					();
 		r_dsgraph_render_scope					();
 		Target->phase_scene_begin				();
-		r_dsgraph_render_graph					(0);
+		r_dsgraph_render_graph(0);
 		r_dsgraph_render_lods					(true,true);
 		if(Details)	Details->Render				();
 		Target->phase_scene_end					();
@@ -582,7 +596,7 @@ void CRender::Render()
 		GPU_EVENT(DEFER_PART0_SPLIT);
 		// level, SPLIT
 		Target->phase_scene_begin				();
-		r_dsgraph_render_graph					(0);
+		r_dsgraph_render_graph(0);
 		Target->disable_aniso					();
 	}
 
@@ -724,18 +738,15 @@ void CRender::Render()
 	}
 
 	//	TODO: DX10: Implement DX10 rain.
-	if (ps_r2_ls_flags.test(R3FLAG_DYN_WET_SURF))
+	if (RainShadowGraph)
 	{
 		GPU_EVENT(DEFER_RAIN);
-		render_rain();
+		render_rain(*RainShadowGraph);
 	}
 
 	rmNormal();
 
-	Fcolor sun_color = ((light*)Lights.sun_adapted._get())->color;
-	bool bSUN = !o.sunstatic && u_diffuse2s(sun_color) > EPS;
-
-	if (bSUN)	
+	if (DrawSun)
 	{
 		GPU_EVENT(DEFER_SUN);
 

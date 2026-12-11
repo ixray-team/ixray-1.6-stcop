@@ -397,6 +397,9 @@ void CKinematics::Copy(dxRender_Visual *P)
 
 void CKinematics::CalculateBones_Invalidate	()
 {	
+#if RENDER == R_R4
+	xrCriticalSectionGuard Guard(UCalc_Mutex);
+#endif
 	UCalc_Time		= 0x0; 
 	UCalc_Visibox	= psSkeletonUpdate;		
 }
@@ -458,6 +461,9 @@ void CKinematics::Release		()
 
 void CKinematics::LL_SetBoneVisible(u16 bone_id, bool val, bool bRecursive)
 {
+#if RENDER == R_R4
+	xrCriticalSectionGuard Guard(UCalc_Mutex);
+#endif
 	VERIFY2(bone_id < LL_BoneCount(), make_string<const char*>("visual_name: %s, bone: %s, bone_id: %d", dbg_name.c_str(), LL_BoneName_dbg(bone_id), bone_id));
 
 	if (bone_id == BI_NONE || bone_id >= LL_BoneCount())
@@ -492,6 +498,9 @@ void CKinematics::LL_SetBoneVisible(u16 bone_id, bool val, bool bRecursive)
 
 void CKinematics::LL_SetBonesVisible(VisMask mask)
 {
+#if RENDER == R_R4
+	xrCriticalSectionGuard Guard(UCalc_Mutex);
+#endif
 	visimask.zero();
 	for(u32 b = 0; b < bones->size(); b++)
 	{
@@ -546,6 +555,9 @@ void CKinematics::Visibility_Update()
 
 void CKinematics::LL_SetSimpleBoneVisible(u16 bone_id, bool val)
 {
+#if RENDER == R_R4
+	xrCriticalSectionGuard Guard(UCalc_Mutex);
+#endif
 	for (u32 c_it = 0; c_it < children.size(); c_it++)
 	{
 		CSkeletonX* _c = static_cast<CSkeletonX*>(children[c_it]);

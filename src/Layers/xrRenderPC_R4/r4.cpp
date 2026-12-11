@@ -57,8 +57,9 @@ ShaderElement* CRender::rimp_select_sh_dynamic(dxRender_Visual* pVisual, float c
 	}
 
 	int id = SE_R2_SHADOW;
+	const u32 Phase = GetCollectionPhase();
 
-	if (CRender::PHASE_NORMAL == RImplementation.phase)
+	if (CRender::PHASE_NORMAL == Phase)
 	{
 		if (is_hud)
 		{
@@ -70,7 +71,7 @@ ShaderElement* CRender::rimp_select_sh_dynamic(dxRender_Visual* pVisual, float c
 
 		id = ((_sqrt(cdist_sq) - pVisual->vis.sphere.R) < r_dtex_range || psDeviceFlags.test(rsClearBB)) ? SE_R2_NORMAL_HQ : SE_R2_NORMAL_LQ;
 	}
-	else if (CRender::PHASE_REFLECT == RImplementation.phase) 
+	else if (CRender::PHASE_REFLECT == Phase)
 	{
 		id = SE_R2_REFLECTIONS;
 	}
@@ -78,15 +79,18 @@ ShaderElement* CRender::rimp_select_sh_dynamic(dxRender_Visual* pVisual, float c
 	return pVisual->shader->E[id]._get();
 }
 
-ShaderElement* CRender::rimp_select_sh_static(dxRender_Visual* pVisual, float cdist_sq)
+ShaderElement* CRender::rimp_select_sh_static(dxRender_Visual* pVisual, float cdist_sq, const R_dsgraph::StaticGraphOptions* Options)
 {
 	int id = SE_R2_SHADOW;
+	const u32 Phase = Options ? Options->Phase : phase;
 
-	if (CRender::PHASE_NORMAL == RImplementation.phase)
+	if (CRender::PHASE_NORMAL == Phase)
 	{
-		id = ((_sqrt(cdist_sq) - pVisual->vis.sphere.R) < r_dtex_range || psDeviceFlags.test(rsClearBB)) ? SE_R2_NORMAL_HQ : SE_R2_NORMAL_LQ;
+		const float DetailRange = Options ? Options->DetailRange : r_dtex_range;
+		const bool ForceHighQuality = Options ? Options->ClearBB : psDeviceFlags.test(rsClearBB);
+		id = ((_sqrt(cdist_sq) - pVisual->vis.sphere.R) < DetailRange || ForceHighQuality) ? SE_R2_NORMAL_HQ : SE_R2_NORMAL_LQ;
 	}
-	else if (CRender::PHASE_REFLECT == RImplementation.phase)
+	else if (CRender::PHASE_REFLECT == Phase)
 	{
 		id = SE_R2_REFLECTIONS;
 	}
@@ -358,6 +362,7 @@ void CRender::create()
 
 void CRender::destroy() 
 {
+	ResetSceneCapture();
 	ResetSunShadowCache();
 	m_bMakeAsyncSS = false;
 	FluidManager.Destroy();
@@ -375,6 +380,7 @@ void CRender::destroy()
 }
 
 void CRender::reset_begin() {
+	ResetSceneCapture();
 	ResetSunShadowCache();
 	// Update incremental shadowmap-visibility solver
 	// BUG-ID: 10646
@@ -590,6 +596,7 @@ CRender::CRender() : m_bFirstFrameAfterReset(false)
 
 CRender::~CRender()
 {
+	ResetSceneCapture();
 	for(auto& it : SWIs) {
 		xr_free(it.sw);
 		it.sw = nullptr;

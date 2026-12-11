@@ -14,6 +14,7 @@
 #include "../xrRender/WallmarksEngine.h"
 
 #include "SMAP_Allocator.h"
+#include "StaticSceneCapture.h"
 #include "../xrRender/Light_DB.h"
 #include "../xrRender/LightTrack.h"
 #include "../xrRender/r_sun_cascades.h"
@@ -105,6 +106,7 @@ public:
 	SMAP_Allocator												LP_smap_pool;
 	light_Package												LP_normal;
 	light_Package												LP_pending;
+	SubspaceCapture Subspaces;
 
 
 	shared_str													c_sbase			;
@@ -122,6 +124,25 @@ public:
 	xrCriticalSection											LightsDequeLock;
 
 private:
+	xr_unique_ptr<StaticSceneCapture> StaticCapture;
+	xrCriticalSection GamePreparationLock;
+	u32 GamePreparationFrame = u32(-1);
+	bool AdoptStaticScene(bool Deferred, bool ZFill, bool SingleSector);
+	void OnCameraUpdated() override;
+	void OnRenderTasksFinished() override;
+	xr_delegate<void()> GetGameRenderPreparation() override;
+	void ResetSceneCapture();
+	friend class StaticSceneCapture;
+	void CaptureSubspaceDynamics();
+	SubspaceCapture::Graph* QueueSubspace(SubspaceCapture::ViewType Type, u32 Index, IRender_Sector* Sector,
+		const Fmatrix& Transform, const Fvector& Origin, const R_dsgraph::StaticGraphOptions& Options, ISpatialShared Spot = {});
+	void SealSubspace(SubspaceCapture::Graph* Graph);
+	bool PrepareSunShadows();
+	SubspaceCapture::Graph* PrepareRainShadow();
+	void QueueLightShadows(const light_Package& Package);
+	void FinishStaticSceneFrame() override;
+
+	xr_array<SubspaceCapture::Graph*, 3> SunShadowGraphs{};
 	xr_array<sun::CascadePreparation, 3> PreparedSunCascades;
 	STextureList SunShadowEmptyTextures;
 	Fvector LastSunCameraPosition;
@@ -130,12 +151,14 @@ private:
 	float LastSunCameraAspect = 0.f;
 	u32 NextSunCascade = 0;
 	u32 LastSunUpdateFrame = u32(-1);
+	u32 LastSunRenderFrame = u32(-1);
 	u32 SunUpdateCount = 0;
 	u32 SunUpdatedMask = 0;
 	int LastSunCacheMode = 0;
 	bool IsSunCacheInitialized = false;
 
 	u32 GetSunCascadePlacement(u32 Index) const;
+	u32 StaleSunCascadeMask(const Fvector& Direction) const;
 	void ResetSunShadowCache();
 	void BeginSunShadowFrame();
 
@@ -151,10 +174,11 @@ private:
 
 public:
 	void							render_main					(bool deffered, bool zfill = false);
+	const SubspaceCapture::Graph* GetSpotShadowGraph(const light& Light);
 	void							render_forward				();
 	void							render_lights				(light_Package& LP	);
 	void							render_menu					();
-	void							render_rain					();
+	void							render_rain					(SubspaceCapture::Graph& Graph);
 
 	void							render_sun_cascade			(u32 cascade_ind);
 	void							init_cacades				();
@@ -167,7 +191,7 @@ public:
 	bool is_render_cubemap = false;
 
 public:
-	ShaderElement*					rimp_select_sh_static		(dxRender_Visual	*pVisual, float cdist_sq);
+	ShaderElement*					rimp_select_sh_static		(dxRender_Visual	*pVisual, float cdist_sq, const R_dsgraph::StaticGraphOptions* Options = nullptr);
 	ShaderElement*					rimp_select_sh_dynamic		(dxRender_Visual	*pVisual, float cdist_sq, bool is_hud = false);
 	RHIInputElementDesc*			getVB_Format				(int id, size_t* Count, bool	_alt=false);
 	IRHIBuffer*			getVB						(int id, bool	_alt=false);
@@ -177,7 +201,7 @@ public:
 	IRender_Sector*					getSectorActive				();
 	IRenderVisual*					model_CreatePE				(const char* name);
 	IRender_Sector*					detectSector				(const Fvector& P, Fvector& D);
-	IRender_Sector*					detectLastSector			(const Fvector& P);
+	IRender_Sector*					detectLastSector			(const Fvector& P, CDB::MODEL* StaticModel);
 	int								translateSector				(IRender_Sector* pSector);
 	
 	virtual SurfaceParams getSurface(const char* nameTexture) override;
