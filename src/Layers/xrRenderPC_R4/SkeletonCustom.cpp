@@ -453,6 +453,7 @@ void CKinematics::Depart		()
 	ClearSurfaceShaderSwitch();
 	inherited::Depart			();
 	RenderSubtree.reset();
+	WindowLights.reset();
 	// wallmarks
 	ClearWallmarks				();
 

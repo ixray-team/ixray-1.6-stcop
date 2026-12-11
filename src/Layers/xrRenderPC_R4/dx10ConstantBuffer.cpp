@@ -82,44 +82,37 @@ bool dx10ConstantBuffer::Similar(dx10ConstantBuffer &_in)
 	return true;
 }
 
+bool dx10ConstantBuffer::WriteIfChanged(u32 Offset, const void* Data, u32 Size)
+{
+	if (Offset > m_uiBufferSize || Size > m_uiBufferSize - Offset)
+	{
+		VERIFY(false);
+		return false;
+	}
+	auto* Destination = static_cast<u8*>(m_pBufferData) + Offset;
+	if (!m_bChanged && std::memcmp(Destination, Data, Size) == 0)
+	{
+		return false;
+	}
+	std::memcpy(Destination, Data, Size);
+	m_bChanged = true;
+	return true;
+}
+
 void dx10ConstantBuffer::Flush()
 {
-	if (m_bChanged)
+	if (!m_bChanged || !m_pBuffer)
 	{
-		if (!m_pBuffer)
-			return;
-
-		RHIMappedSubresource pSubRes = {};
-		R_ASSERT(m_pBuffer->Map(ERHI_BUFFER_MAP::WRITE_DISCARD, 0, &pSubRes));
-
-		void* dst = pSubRes.pData;
-		void* src = m_pBufferData;
-
-		VERIFY(dst);
-		VERIFY(src);
-
-		u32 buff_size = m_uiBufferSize >> 4u; // m_uiBufferSize / sizeof(Fvector4)
-#ifndef IXR_CLANG_BUILD
-		if (CPU::ID().hasFeature(CPUFeature::AVX))
-		{
-			for (u32 i = 0u; i < (buff_size>>1u); ++i) // buff_size / 2
-				((__m256*)dst)[i] = ((__m256*)src)[i];
-			if (buff_size&1u)
-				((__m128*)dst)[buff_size-1u] = ((__m128*)src)[buff_size-1u];
-		}
-		else if (CPU::ID().hasFeature(CPUFeature::SSE))
-		{
-			for (u32 i = 0u; i < buff_size; ++i)
-				((__m128*)dst)[i] = ((__m128*)src)[i];
-		}
-		else
-#endif
-		{
-			for (u32 i = 0u; i < buff_size; ++i)
-				((Fvector4*)dst)[i] = ((Fvector4*)src)[i];
-		}
-
-		m_pBuffer->Unmap();
-		m_bChanged = false;
+		return;
 	}
+	RHIMappedSubresource Mapped{};
+	if (!m_pBuffer->Map(ERHI_BUFFER_MAP::WRITE_DISCARD, 0, &Mapped))
+	{
+		R_ASSERT2(false, "Failed to map shader constant buffer");
+		return;
+	}
+	// The mapped buffer and its CPU mirror are not guaranteed to be 32-byte aligned.
+	std::memcpy(Mapped.pData, m_pBufferData, m_uiBufferSize);
+	m_pBuffer->Unmap();
+	m_bChanged = false;
 }

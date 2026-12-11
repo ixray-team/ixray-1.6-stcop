@@ -10,6 +10,13 @@
 #include "metalic_roughness_light.hlsli"
 #include "metalic_roughness_ambient.hlsli"
 
+#ifdef WINDOW_LIGHT_LIMIT
+cbuffer cb_window_lights : register(b6)
+{
+	float4 WindowLightData[1 + 3 * WINDOW_LIGHT_LIMIT]; // count, then position/invRange², color/specular, axis/cosOuter
+};
+#endif
+
 	
 #ifndef USE_LENGTH_BUFFER
 	#define OutStructure IXRayForward
@@ -134,7 +141,37 @@ void main(p_bumped_new I, out OutStructure O)
 		float3 Ambient = AmbientLightingLegcay(View, M.Normal, M.Color.xyz, M.Material, M.Gloss, M.Hemi);
 	#endif
 	
-#ifdef FORWARD_LIGHT
+#ifdef WINDOW_LIGHT_LIMIT
+	[loop]
+	for (int Index = 0; Index < (int)WindowLightData[0].x; ++Index)
+	{
+		float4 PosRange = WindowLightData[1 + 3 * Index];
+		float3 Ray = M.Point - PosRange.xyz;
+		float Attenuation = GetLightAttention(Ray, PosRange.w, 2.0f);
+		if (Attenuation <= 0.0f)
+		{
+			continue;
+		}
+
+		float3 LocalLightDir = Ray * rsqrt(max(dot(Ray, Ray), 1e-12f));
+		float4 Spot = WindowLightData[3 + 3 * Index];
+		if (Spot.w >= 0.0f)
+		{
+			float Edge = dot(Spot.xyz, LocalLightDir) - Spot.w;
+			if (Edge <= 0.0f)
+			{
+				continue;
+			}
+			Attenuation *= saturate(Edge / max(0.2f * (1.0f - Spot.w), 1e-5f));
+		}
+		float4 Color = WindowLightData[2 + 3 * Index];
+	#ifndef USE_LEGACY_LIGHT
+		Light += Attenuation * DirectLight(Color, LocalLightDir, M.Normal, View, Diffuse, Specular, M.Roughness);
+	#else
+		Light += Attenuation * DirectLightLegacy(Color, LocalLightDir, M.Normal, View, M.Color.xyz, M.Material, M.Gloss);
+	#endif
+	}
+#elif defined(FORWARD_LIGHT)
 	float3 LocalLightDir = normalize(M.Point - L_model_light_dir.xyz);
 	
 	#ifndef USE_LEGACY_LIGHT

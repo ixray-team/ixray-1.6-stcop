@@ -30,6 +30,7 @@ public:
 	void			seta(RHIShaderConstant* C, RHIShaderConstant::Loader& L, u32 e, const Fvector4& A);
 
 	void*			AccessDirect(RHIShaderConstant::Loader& L, u32 DataSize);
+	bool WriteIfChanged(u32 Offset, const void* Data, u32 Size);
 
 private:
 	Fvector4*		Access(u16	offset);

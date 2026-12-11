@@ -202,6 +202,8 @@ public:
 	ref_smem<vertBoned4W> Vertices4W; // shared
 	ref_smem<u16> BonesUsed; // actual bones which have influence on vertices
 	ref_smem<u16> m_Indices; //	Index buffer replica
+	ref_smem<WindowLighting::BoneBounds> WindowBounds;
+	void BuildWindowBounds();
 
 	u16 RenderMode = RM_SKINNING_SOFT;
 	u16 ChildIDX = u16(-1);

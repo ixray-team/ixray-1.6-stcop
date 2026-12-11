@@ -226,6 +226,7 @@ void CSkeletonX::Copy(dxRender_Visual* V)
 	Vertices3W = B->Vertices3W;
 	Vertices4W = B->Vertices4W;
 	BonesUsed = B->BonesUsed;
+	WindowBounds = B->WindowBounds;
 
 	// caution - overlapped (union)
 	cache_DiscardID = B->cache_DiscardID;
@@ -339,6 +340,10 @@ void CSkeletonX::_Render(ref_geom& hGeom, u32 vCount, u32 iOffset, u32 pCount)
 	//PROF_EVENT("CSkeletonX::_Render");
 	bool phase_normal = RImplementation.phase == RImplementation.PHASE_NORMAL;
 	CBoneInstance* SkinningPose = Parent->SkinningBones();
+	if (RCache.hemi.WindowLightData)
+	{
+		Parent->ApplyWindowLights(*this, RCache.xforms.m_w, SkinningPose);
+	}
 
 	if(phase_normal)
 	{
@@ -456,6 +461,11 @@ void CSkeletonX::Load(const char* N, IReader* data, u32 dwFlags)
 
 	vBase = 0;
 	_Load_hw(_verts_);
+	static const shared_str WindowMaterial = WindowLighting::Material;
+	if (LightingModeIsDynamicRender() && getCompiledShaderName() == WindowMaterial)
+	{
+		BuildWindowBounds();
+	}
 }
 
 void CSkeletonX::_Load(const char* N, IReader *data, u32& dwVertCount) 
