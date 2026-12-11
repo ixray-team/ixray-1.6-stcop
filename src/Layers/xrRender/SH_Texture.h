@@ -52,6 +52,11 @@ public:
 	virtual ~CTexture					();
 
 	IRHIShaderResourceView* get_SRView() { return m_pSRView; }
+	IRHIShaderResourceView* GetLoadedStaticView() const
+	{
+		return flags.bLoaded && !flags.bLoadedAsStaging && !flags.bUser && !pAVI && !pTheora && seqDATA.empty() ?
+			m_pSRView : nullptr;
+	}
 
 private:
 	void								Apply(u32 dwStage);

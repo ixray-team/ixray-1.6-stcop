@@ -5,6 +5,7 @@
 #include "../../xrEngine/xr_object.h"
 #include "../xrRender/FBasicVisual.h"
 #include "../xrRender/FHierrarhyVisual.h"
+#include "../xrRender/FVisual.h"
 #include "../xrRender/ParticleEffect.h"
 #include "../xrRender/ParticleGroup.h"
 #include "../xrRender/SkeletonCustom.h"
@@ -606,6 +607,23 @@ xr_shared_ptr<const SubspaceCapture::VisualSnapshot> SubspaceCapture::SnapshotVi
 		{
 			Snapshot.Shader = Visual.shader;
 		}
+		if (g_SpotShadowRecordingMode && Snapshot.Shader)
+		{
+			if (Visual.Type == MT_NORMAL)
+			{
+				const auto& MeshVisual = static_cast<const Fvisual&>(Visual);
+				const IRender_Mesh* Mesh = MeshVisual.m_fast ? MeshVisual.m_fast : static_cast<const IRender_Mesh*>(&MeshVisual);
+				Snapshot.ShadowMesh = {Mesh->rm_geom, Mesh->vBase, Mesh->vCount, Mesh->iBase, Mesh->dwPrimitives};
+			}
+			else if (Visual.Type == MT_SKELETON_GEOMDEF_ST)
+			{
+				const auto& Mesh = static_cast<const CSkeletonX&>(Visual);
+				if (const auto BoneCount = Mesh.GetHardwareShadowBoneCount())
+				{
+					Snapshot.ShadowMesh = {Mesh.rm_geom, 0, Mesh.vCount, 0, Mesh.dwPrimitives, BoneCount};
+				}
+			}
+		}
 		if (auto* Particle = Visual.dcast_ParticleCustom())
 		{
 			Snapshot.Particle = true;
@@ -657,7 +675,8 @@ void SubspaceCapture::CollectVisual(Graph& Graph, const VisualSnapshot& Visual, 
 	const auto& Mask = Graph.Options.PassMask;
 	const bool HasScope = Special && Special->flags.bScopeMask && Mask[0];
 	if ((!Element && !HasScope) || !Graph.Visuals.try_emplace(Visual.Visual, Graph::VisualLifetime{
-		Visual.Lifetime, Draw.Visual->Lifetime, Visual.Shader, Pose, Visual.Sphere.R}).second)
+		Visual.Lifetime, Draw.Visual->Lifetime, Visual.Shader, Pose, Visual.Sphere.R,
+		Graph.Type == ViewType::Spot ? Visual.ShadowMesh : ShadowMeshSnapshot{}}).second)
 	{
 		return;
 	}
@@ -1146,6 +1165,7 @@ void CRender::ResetSceneCapture()
 {
 	xrCriticalSectionGuard Guard(GamePreparationLock);
 	GamePreparationFrame = u32(-1);
+	SpotShadowRecorder.reset();
 	StaticCapture.reset();
 	Subspaces.Reset();
 }

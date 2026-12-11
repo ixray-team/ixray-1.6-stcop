@@ -235,6 +235,7 @@ enum
 
 #if RENDER == R_R4
 extern int g_SunShadowCacheMode;
+extern int g_SpotShadowRecordingMode;
 #endif
 
 extern void						xrRender_initconsole	();

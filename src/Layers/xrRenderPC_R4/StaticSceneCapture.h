@@ -20,6 +20,16 @@ public:
 		Spot
 	};
 
+	struct ShadowMeshSnapshot
+	{
+		ref_geom Geometry;
+		u32 BaseVertex = 0;
+		u32 VertexCount = 0;
+		u32 FirstIndex = 0;
+		u32 PrimitiveCount = 0;
+		u16 BoneCount = 0;
+	};
+
 	struct Graph : R_dsgraph::StaticGraphCapture
 	{
 		struct VisualLifetime
@@ -29,6 +39,7 @@ public:
 			ref_shader Shader;
 			xr_shared_ptr<const xr_vector<Fmatrix>> Pose;
 			float Radius;
+			ShadowMeshSnapshot ShadowMesh;
 		};
 
 		R_dsgraph::mapMatrixPasses_T MatrixPasses[2];
@@ -105,6 +116,7 @@ private:
 		xr_shared_ptr<const xr_vector<Fmatrix>> Pose;
 		xr_vector<xr_shared_ptr<const VisualSnapshot>> Children;
 		xr_shared_ptr<const VisualSnapshot> Lod;
+		ShadowMeshSnapshot ShadowMesh;
 		bool Particle = false;
 		bool HudParticle = false;
 		bool ParticleGroup = false;

@@ -217,9 +217,11 @@ public:
 	void		r_dsgraph_insert_dynamic						(dxRender_Visual	*pVisual, Fvector& Center);
 	void		r_dsgraph_insert_static							(dxRender_Visual	*pVisual);
 
-	void		r_dsgraph_render_graph							(u32	_priority,	bool _clear=true);
-	void DrawStaticPasses(R_dsgraph::mapNormalPasses_T& Passes, bool Clear);
-	void DrawMatrixPasses(u32 Priority, bool Clear);
+	void		r_dsgraph_render_graph							(u32 _priority, bool _clear = true,
+		const R_dsgraph::RecordedDrawGroups* Recorded = nullptr);
+	void DrawStaticPasses(R_dsgraph::mapNormalPasses_T& Passes, bool Clear,
+		const xr_hash_set<const R_dsgraph::mapNormalItems*>* Recorded = nullptr);
+	void DrawMatrixPasses(u32 Priority, bool Clear, const xr_hash_set<const R_dsgraph::mapMatrixItems*>* Recorded);
 	void		r_dsgraph_render_ui								();
 	void		r_dsgraph_render_sorted_ui						();
 	void		r_dsgraph_render_hud							();

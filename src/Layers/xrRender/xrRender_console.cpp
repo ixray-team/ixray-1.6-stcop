@@ -678,6 +678,7 @@ extern Fvector3 ps_ssfx_volumetric;
 //-----------------------------------------------------------------------
 #if RENDER == R_R4
 int g_SunShadowCacheMode = 1;
+int g_SpotShadowRecordingMode = 2;
 
 class SunShadowCacheStats final : public IConsole_Command
 {
@@ -710,6 +711,7 @@ void		xrRender_initconsole	()
 #if RENDER == R_R4
 	CMD4(CCC_Integer, "r4_sun_shadow_cache", &g_SunShadowCacheMode, 0, 2);
 	CMD1(SunShadowCacheStats, "r4_sun_shadow_cache_stats");
+	CMD4(CCC_Integer, "r4_spot_shadow_recording", &g_SpotShadowRecordingMode, 0, 2);
 	CMD2(CCC_Vector3, "r4_ssfx_volumetric", &ps_ssfx_volumetric);
 #endif
 

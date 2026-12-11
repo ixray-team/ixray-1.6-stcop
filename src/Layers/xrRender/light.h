@@ -159,6 +159,10 @@ public:
 #ifndef _EDITOR
 	u32 GetShadowMapSize() const;
 	void SetShadowMapSize(u32 Size);
+#if RENDER == R_R4
+	bool IsVisibleWithoutQuery() const;
+#endif
+	bool SkipVisibilityQuery(float Distance) const;
 	void			optimize_smap_size		();
 	bool HasDecorativeCasters() const;
 	void			vis_prepare				();

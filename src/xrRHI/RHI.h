@@ -90,6 +90,7 @@ public:
 	// D3D11 multicontext helpers (immediate/deferred)
 	void* GetImmediateContext();
 	void* CreateDeferredContext();
+	void* GetNativeD3D11Buffer(IRHIBuffer* Buffer) const;
 	void  ReleaseDeferredContext(void* context);
 
 	void ClearRawTarget(void* Target, ERTColor Transparent = ERTColor::Transparent);

@@ -39,6 +39,26 @@ SState::~SState							()			{	_RELEASE(state);	DEV->_DeleteState		(this);	}
 
 ///////////////////////////////////////////////////////////////////////
 //	SDeclaration
+#ifdef USE_DX11
+HRESULT SDeclaration::GetOrCreateInputLayout(ID3DBlob* Signature, ID3DInputLayout*& Layout)
+{
+	const auto Existing = vs_to_layout.find(Signature);
+	if (Existing != vs_to_layout.end())
+	{
+		Layout = Existing->second;
+		return S_OK;
+	}
+
+	const HRESULT Result = RDevice->CreateInputLayout(reinterpret_cast<const D3D11_INPUT_ELEMENT_DESC*>(dx10_dcl_code.data()),
+		u32(dx10_dcl_code.size()), Signature->GetBufferPointer(), Signature->GetBufferSize(), &Layout);
+	if (SUCCEEDED(Result))
+	{
+		vs_to_layout.emplace(Signature, Layout);
+	}
+	return Result;
+}
+#endif
+
 SDeclaration::~SDeclaration()
 {	
 	DEV->_DeleteDecl(this);	

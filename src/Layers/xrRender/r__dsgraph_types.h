@@ -162,6 +162,14 @@ namespace R_dsgraph
 #endif
 	using mapMatrix_T = mapMatrixVS;
 	using mapMatrixPasses_T = mapMatrix_T[SHADER_PASSES_MAX];
+	struct RecordedDrawGroups
+	{
+		xr_hash_set<const mapNormalItems*> Static;
+		xr_hash_set<const mapMatrixItems*> Matrix;
+		bool StaticComplete = false;
+		bool MatrixComplete = false;
+	};
+
 	void InsertMatrixPasses(mapMatrixPasses_T (&Passes)[2], ShaderElement& Element, const bool* Mask, const _MatrixItem& Item);
 
 	// Top level

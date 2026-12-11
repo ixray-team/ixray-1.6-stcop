@@ -1,0 +1,1175 @@
+#include "stdafx.h"
+#include "SpotShadowRecording.h"
+#include "../xrRender/FProgressive.h"
+
+#include "../../xrCore/Platform/PlatformAPI.h"
+#include <algorithm>
+#include <atomic>
+#include <cstring>
+#include <iterator>
+#include <memory>
+#include <numeric>
+#include <thread>
+#include <tuple>
+
+extern float r_ssaGLOD_start, r_ssaGLOD_end;
+
+namespace SpotShadowCommands
+{
+// The graph stores native shader pointers, including multiple variants of the same source.
+constexpr GUID PixelShaderTag{0x90fb6227, 0x42ea, 0x40ae, {0x80, 0x5c, 0x0a, 0x87, 0xb3, 0xfb, 0xbf, 0x52}};
+constexpr u32 NoBinding = u32(-1);
+
+struct PixelBindings
+{
+	u32 Texture = NoBinding;
+	u32 Sampler = NoBinding;
+	u32 AlphaOffset = NoBinding;
+	u32 BufferSize = 0;
+};
+
+bool ReadPixelBindings(ID3D11PixelShader* Shader, PixelBindings& Bindings)
+{
+	if (!Shader)
+	{
+		return true;
+	}
+	UINT Size = sizeof(Bindings);
+	return SUCCEEDED(Shader->GetPrivateData(PixelShaderTag, &Size, &Bindings));
+}
+
+bool ReadAlphaReference(ID3D11ShaderReflection& Reflection, const char* Name, PixelBindings& Bindings)
+{
+	auto* Buffer = Reflection.GetConstantBufferByName(Name);
+	D3D11_SHADER_BUFFER_DESC BufferDesc{};
+	if (!Buffer || FAILED(Buffer->GetDesc(&BufferDesc)) || BufferDesc.Size > D3D11_REQ_CONSTANT_BUFFER_ELEMENT_COUNT * 16)
+	{
+		return false;
+	}
+
+	for (u32 Index = 0; Index < BufferDesc.Variables; ++Index)
+	{
+		auto* Variable = Buffer->GetVariableByIndex(Index);
+		D3D11_SHADER_VARIABLE_DESC Desc{};
+		if (!Variable || FAILED(Variable->GetDesc(&Desc)))
+		{
+			return false;
+		}
+		if (!(Desc.uFlags & D3D_SVF_USED))
+		{
+			continue;
+		}
+
+		D3D11_SHADER_TYPE_DESC Type{};
+		if (Bindings.AlphaOffset != NoBinding || xr_strcmp(Desc.Name, "def_aref") != 0 ||
+			FAILED(Variable->GetType()->GetDesc(&Type)) || Type.Class != D3D_SVC_SCALAR ||
+			Type.Type != D3D_SVT_FLOAT || Type.Elements || Desc.Size != sizeof(float) ||
+			Desc.StartOffset + sizeof(float) > BufferDesc.Size)
+		{
+			return false;
+		}
+		Bindings.AlphaOffset = Desc.StartOffset;
+	}
+	Bindings.BufferSize = BufferDesc.Size;
+	return Bindings.AlphaOffset != NoBinding;
+}
+
+template <class T>
+struct ComRelease
+{
+	void operator()(T* Object) const { Object->Release(); }
+};
+
+template <class T>
+using ComOwner = std::unique_ptr<T, ComRelease<T>>;
+
+template <class T>
+ComOwner<T> Retain(T* Object)
+{
+	if (Object)
+	{
+		Object->AddRef();
+	}
+	return ComOwner<T>(Object);
+}
+
+struct ShadowGeometryBinding
+{
+	const SGeometry* Geometry;
+	const SVS* Shader;
+	ComOwner<ID3D11InputLayout> Layout;
+	ComOwner<ID3D11Buffer> Vertex;
+	ComOwner<ID3D11Buffer> Index;
+	u32 Stride;
+};
+
+using GeometryBindingMap = xr_hash_map<const SGeometry*, ShadowGeometryBinding>;
+using ShaderGeometryBindings = xr_hash_map<const SVS*, GeometryBindingMap>;
+
+struct ShadowDraw
+{
+	const ShadowGeometryBinding* Binding;
+	u32 FirstIndex;
+	u32 PrimitiveCount;
+	u32 BaseVertex;
+};
+
+struct ShadowPose
+{
+	Fmatrix World;
+	xr_shared_ptr<const xr_vector<Fmatrix>> Bones;
+	u16 BoneCount;
+};
+
+struct ShadowMaterial
+{
+	ComOwner<ID3D11VertexShader> VertexShader;
+	ComOwner<ID3D11PixelShader> PixelShader;
+	ComOwner<ID3D11ShaderResourceView> Texture;
+	ComOwner<ID3D11SamplerState> Sampler;
+	PixelBindings Pixel;
+	ComOwner<ID3D11RasterizerState> Rasterizer;
+	ComOwner<ID3D11DepthStencilState> Depth;
+	ComOwner<ID3D11BlendState> Blend;
+	u16 MatrixOffset = 0;
+	u32 BufferSize = 0;
+	u16 BoneOffset = 0;
+	u32 BoneSize = 0;
+};
+
+using ShadowMaterialKey = std::tuple<const SVS*, ID3DPixelShader*, const dx10State*, const STextureList*>;
+using ShadowMaterials = xr_map<ShadowMaterialKey, ShadowMaterial>;
+
+struct ShadowBatch
+{
+	const ShadowMaterial* Material = nullptr;
+	u32 FirstDraw = 0;
+	u32 DrawCount = 0;
+	u32 Vertices = 0;
+	u32 Primitives = 0;
+	xr_vector<ShadowPose> Poses;
+};
+
+struct ShadowDrawStats
+{
+	u32 Draws = 0;
+	u32 Vertices = 0;
+	u32 Primitives = 0;
+	u32 MatrixDraws = 0;
+	u32 SkinnedDraws = 0;
+	u32 SkinnedVertices = 0;
+
+	void Add(const ShadowDrawStats& Other)
+	{
+		Draws += Other.Draws;
+		Vertices += Other.Vertices;
+		Primitives += Other.Primitives;
+		MatrixDraws += Other.MatrixDraws;
+		SkinnedDraws += Other.SkinnedDraws;
+		SkinnedVertices += Other.SkinnedVertices;
+	}
+};
+
+struct ShadowVisualLifetime
+{
+	xr_weak_ptr<u8> Visual;
+	xr_weak_ptr<u8> Root;
+};
+
+struct ShadowTile
+{
+	light* Light;
+	float Range;
+	u32 Size;
+	Fmatrix View;
+	Fmatrix Projection;
+	D3D11_VIEWPORT Viewport;
+	u32 FirstBatch = 0;
+	u32 BatchCount = 0;
+	R_dsgraph::RecordedDrawGroups Recorded;
+	xr_vector<ShadowVisualLifetime> DynamicVisuals;
+	ShadowDrawStats Stats;
+};
+
+struct ShadowPage
+{
+	xr_vector<u32> Tiles;
+	SpotShadowRecording::PagePlayback Playback;
+	xr_vector<ShadowVisualLifetime> DynamicVisuals;
+	ShadowDrawStats Stats;
+	ComOwner<ID3D11CommandList> CommandList;
+};
+
+enum class BatchRejection
+{
+	None,
+	ShaderStages,
+	VertexShader,
+	PixelShader,
+	PipelineState,
+	Texture,
+	Scissor,
+	Stencil,
+	Blend,
+	Geometry,
+	InputLayout,
+	DynamicGeometry,
+	Count
+};
+
+BatchRejection CaptureMaterial(ShadowMaterial& Material, const SVS& Shader, ID3DPixelShader* Pixel, const dx10State& State, STextureList* Textures)
+{
+	ID3D11RasterizerState* Rasterizer;
+	ID3D11DepthStencilState* Depth;
+	ID3D11BlendState* Blend;
+	if (!Shader.vs || !Shader.signature || !Shader.signature->signature)
+	{
+		return BatchRejection::VertexShader;
+	}
+	switch (State.GetDepthOnlyStates(Rasterizer, Depth, Blend))
+	{
+		case dx10State::DepthOnlyState::Missing:
+			return BatchRejection::PipelineState;
+		case dx10State::DepthOnlyState::Scissor:
+			return BatchRejection::Scissor;
+		case dx10State::DepthOnlyState::Stencil:
+			return BatchRejection::Stencil;
+		case dx10State::DepthOnlyState::Blend:
+			return BatchRejection::Blend;
+		case dx10State::DepthOnlyState::Compatible:
+			break;
+	}
+
+	if (!ReadPixelBindings(Pixel, Material.Pixel))
+	{
+		return BatchRejection::PixelShader;
+	}
+	if (Material.Pixel.Texture != NoBinding)
+	{
+		if (!Textures)
+		{
+			return BatchRejection::Texture;
+		}
+		const auto Entry = std::find_if(Textures->begin(), Textures->end(), [&](const auto& Binding) {
+			return Binding.first == CTexture::rstPixel + Material.Pixel.Texture;
+		});
+		auto* Source = Entry != Textures->end() && Entry->second ? Entry->second._get()->GetLoadedStaticView() : nullptr;
+		Material.Texture = Retain(Source ? static_cast<ID3D11ShaderResourceView*>(Source->GetRawSRV()) : nullptr);
+		Material.Sampler = Retain(State.GetPixelSampler(Material.Pixel.Sampler));
+		if (!Material.Texture || !Material.Sampler)
+		{
+			return BatchRejection::Texture;
+		}
+	}
+
+	Material.VertexShader = Retain(Shader.vs);
+	Material.PixelShader = Retain(Pixel);
+	Material.Rasterizer = Retain(Rasterizer);
+	Material.Depth = Retain(Depth);
+	Material.Blend = Retain(Blend);
+	Material.MatrixOffset = Shader.SpotShadowMatrixOffset;
+	Material.BufferSize = Shader.SpotShadowBufferSize;
+	Material.BoneOffset = Shader.SpotShadowBoneOffset;
+	Material.BoneSize = Shader.SpotShadowBoneBufferSize;
+	return BatchRejection::None;
+}
+
+BatchRejection CollectDraw(ShadowBatch& Batch, const SVS& Shader, GeometryBindingMap& Bindings, xr_vector<ShadowDraw>& Draws, const SGeometry* Geometry, u32 BaseVertex, u32 VertexCount, u32 FirstIndex, u32 PrimitiveCount)
+{
+	if (!Geometry || !Geometry->dcl || !PrimitiveCount)
+	{
+		return BatchRejection::Geometry;
+	}
+
+	const ShadowGeometryBinding* Binding;
+	if (!Draws.empty() && Draws.back().Binding->Geometry == Geometry && Draws.back().Binding->Shader == &Shader)
+	{
+		Binding = Draws.back().Binding;
+	}
+	else
+	{
+		auto Entry = Bindings.find(Geometry);
+		if (Entry == Bindings.end())
+		{
+			ID3D11InputLayout* Layout = nullptr;
+			if (FAILED(Geometry->dcl->GetOrCreateInputLayout(Shader.signature->signature, Layout)) || !Layout)
+			{
+				return BatchRejection::InputLayout;
+			}
+
+			auto* Vertex = static_cast<ID3D11Buffer*>(GRHI->GetNativeD3D11Buffer(Geometry->vb));
+			auto* Index = static_cast<ID3D11Buffer*>(GRHI->GetNativeD3D11Buffer(Geometry->ib));
+			if (!Vertex || !Index)
+			{
+				return BatchRejection::Geometry;
+			}
+			Entry = Bindings.emplace(Geometry, ShadowGeometryBinding{Geometry, &Shader, Retain(Layout), Retain(Vertex), Retain(Index), Geometry->vb_stride}).first;
+		}
+		Binding = &Entry->second;
+	}
+
+	Draws.push_back({Binding, FirstIndex, PrimitiveCount, BaseVertex});
+	Batch.Vertices += VertexCount;
+	Batch.Primitives += PrimitiveCount;
+	return BatchRejection::None;
+}
+
+BatchRejection CollectStaticDraws(ShadowBatch& Batch, const SVS& Shader, GeometryBindingMap& Bindings, xr_vector<ShadowDraw>& Draws, const R_dsgraph::mapNormalItems& Items)
+{
+	if (Shader.SpotShadowBoneCapacity)
+	{
+		return BatchRejection::VertexShader;
+	}
+	for (const auto& Item : Items)
+	{
+		auto* Geometry = Item.geom;
+		u32 BaseVertex = Item.vBase;
+		u32 VertexCount = Item.vCount;
+		u32 FirstIndex = Item.iBase;
+		u32 PrimitiveCount = Item.pCount;
+		if (!Geometry && Item.pVisual && Item.pVisual->Type == MT_PROGRESSIVE)
+		{
+			const float Lod = _sqrt(clampr((Item.ssa - r_ssaGLOD_end) / (r_ssaGLOD_start - r_ssaGLOD_end), 0.f, 1.f));
+			static_cast<const FProgressive*>(Item.pVisual)->GetFastShadowDraw(Lod, Geometry, BaseVertex, VertexCount, FirstIndex, PrimitiveCount);
+		}
+		const auto Rejection = CollectDraw(Batch, Shader, Bindings, Draws, Geometry, BaseVertex, VertexCount, FirstIndex, PrimitiveCount);
+		if (Rejection != BatchRejection::None)
+		{
+			return Rejection;
+		}
+	}
+	return BatchRejection::None;
+}
+
+BatchRejection CollectMatrixDraws(ShadowBatch& Batch, const SVS& Shader, GeometryBindingMap& Bindings, xr_vector<ShadowDraw>& Draws, const R_dsgraph::mapMatrixItems& Items, const SubspaceCapture::Graph& Graph, ShadowTile& Tile)
+{
+	if (!Items.particles.empty())
+	{
+		return BatchRejection::DynamicGeometry;
+	}
+	Batch.Poses.reserve(Items.visuals.size());
+	for (const auto& Item : Items.visuals)
+	{
+		const auto Entry = Graph.Visuals.find(Item.pVisual);
+		if (Entry == Graph.Visuals.end() || Entry->second.Visual.expired() || Entry->second.Root.expired() ||
+			!Entry->second.ShadowMesh.Geometry || Item.pObject)
+		{
+			return BatchRejection::DynamicGeometry;
+		}
+		const auto& Snapshot = Entry->second;
+		const auto& Mesh = Snapshot.ShadowMesh;
+		if ((Mesh.BoneCount != 0) != (Shader.SpotShadowBoneCapacity != 0) ||
+			(Mesh.BoneCount && (!Snapshot.Pose || Mesh.BoneCount > Snapshot.Pose->size() || Mesh.BoneCount > Shader.SpotShadowBoneCapacity)))
+		{
+			return BatchRejection::DynamicGeometry;
+		}
+
+		const auto Rejection = CollectDraw(Batch, Shader, Bindings, Draws, Mesh.Geometry._get(), Mesh.BaseVertex, Mesh.VertexCount, Mesh.FirstIndex, Mesh.PrimitiveCount);
+		if (Rejection != BatchRejection::None)
+		{
+			return Rejection;
+		}
+		Batch.Poses.push_back({Item.Matrix, Mesh.BoneCount ? Snapshot.Pose : nullptr, Mesh.BoneCount});
+		Tile.DynamicVisuals.push_back({Snapshot.Visual, Snapshot.Root});
+	}
+	return BatchRejection::None;
+}
+
+bool IsEmpty(const R_dsgraph::mapNormalItems& Items)
+{
+	return Items.empty();
+}
+
+bool IsEmpty(const R_dsgraph::mapMatrixItems& Items)
+{
+	return Items.visuals.empty() && Items.particles.empty();
+}
+
+template <class Passes, class Groups, class CollectGeometry>
+BatchRejection CollectPasses(Passes& GraphPasses, Groups& Recorded, ShadowTile& Tile, ShaderGeometryBindings& Bindings, ShadowMaterials& Materials, xr_vector<ShadowDraw>& Draws, xr_vector<ShadowBatch>& Batches, CollectGeometry Collect)
+{
+	for (auto& Pass : GraphPasses)
+	{
+		for (auto& Vs : Pass)
+		{
+			for (auto& Gs : Vs.val)
+			{
+				for (auto& Ps : Gs.val)
+				{
+					for (auto& Constants : Ps.val.mapCS)
+					{
+						for (auto& State : Constants.val)
+						{
+							for (auto& Textures : State.val)
+							{
+								if (IsEmpty(Textures.val))
+								{
+									continue;
+								}
+								if (Gs.key || Ps.val.hs || Ps.val.ds)
+								{
+									return BatchRejection::ShaderStages;
+								}
+								if (!Vs.key || Vs.key->SpotShadowMatrixOffset == u16(-1))
+								{
+									return BatchRejection::VertexShader;
+								}
+								if (!State.key)
+								{
+									return BatchRejection::PipelineState;
+								}
+								const ShadowMaterialKey Key{Vs.key, Ps.key, State.key, Textures.key};
+								auto Material = Materials.find(Key);
+								if (Material == Materials.end())
+								{
+									ShadowMaterial Captured;
+									const auto Rejection = CaptureMaterial(Captured, *Vs.key, Ps.key, *State.key, Textures.key);
+									if (Rejection != BatchRejection::None)
+									{
+										return Rejection;
+									}
+									Material = Materials.emplace(Key, std::move(Captured)).first;
+								}
+
+								ShadowBatch Batch;
+								Batch.Material = &Material->second;
+								Batch.FirstDraw = u32(Draws.size());
+								const auto FirstVisual = Tile.DynamicVisuals.size();
+								const auto Rejection = Collect(Batch, *Vs.key, Bindings[Vs.key], Draws, Textures.val);
+								if (Rejection != BatchRejection::None)
+								{
+									Draws.resize(Batch.FirstDraw);
+									Tile.DynamicVisuals.resize(FirstVisual);
+									return Rejection;
+								}
+								Batch.DrawCount = u32(Draws.size()) - Batch.FirstDraw;
+								Tile.Stats.Draws += Batch.DrawCount;
+								Tile.Stats.MatrixDraws += u32(Batch.Poses.size());
+								if (Batch.Material->BoneSize)
+								{
+									Tile.Stats.SkinnedDraws += u32(Batch.Poses.size());
+									Tile.Stats.SkinnedVertices += Batch.Vertices;
+								}
+								Tile.Stats.Vertices += Batch.Vertices;
+								Tile.Stats.Primitives += Batch.Primitives;
+								Recorded.insert(&Textures.val);
+								Batches.push_back(std::move(Batch));
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	return BatchRejection::None;
+}
+
+BatchRejection CollectTile(ShadowTile& Tile, SubspaceCapture::Graph& Graph, ShaderGeometryBindings& Bindings, ShadowMaterials& Materials, xr_vector<ShadowDraw>& Draws, xr_vector<ShadowBatch>& Batches)
+{
+	// The immediate renderer resumes at the first unsupported group in the tile.
+	// Keep static and matrix draw order ahead of details and the translucent pass.
+	auto Rejection = CollectPasses(Graph.mapNormalPasses[0], Tile.Recorded.Static, Tile, Bindings, Materials, Draws, Batches, CollectStaticDraws);
+	if (Rejection != BatchRejection::None)
+	{
+		return Rejection;
+	}
+	Tile.Recorded.StaticComplete = true;
+
+	const auto Collect = [&](ShadowBatch& Batch, const SVS& Shader, GeometryBindingMap& Geometry, xr_vector<ShadowDraw>& CapturedDraws, const R_dsgraph::mapMatrixItems& Items) {
+		return CollectMatrixDraws(Batch, Shader, Geometry, CapturedDraws, Items, Graph, Tile);
+	};
+	Rejection = CollectPasses(Graph.MatrixPasses[0], Tile.Recorded.Matrix, Tile, Bindings, Materials, Draws, Batches, Collect);
+	Tile.Recorded.MatrixComplete = Rejection == BatchRejection::None;
+	return Rejection;
+}
+
+} // namespace SpotShadowCommands
+
+using namespace SpotShadowCommands;
+
+class SpotShadowRecording::Frame
+{
+public:
+	Frame()
+	{
+		ID3D11DeviceContext* Context = nullptr;
+		if (FAILED(RDevice->CreateDeferredContext(0, &Context)))
+		{
+			Msg("! R4 spot shadow recording: cannot create a deferred context");
+			return;
+		}
+		Deferred.reset(Context);
+		NativeDevice = Retain(RDevice);
+
+		Worker = std::jthread([this] { Run(); });
+	}
+
+	~Frame()
+	{
+		if (Worker.joinable())
+		{
+			State.wait(WorkState::Pending, std::memory_order_acquire);
+			State.store(WorkState::Stopped, std::memory_order_release);
+			State.notify_one();
+			Worker.join();
+		}
+	}
+
+	void Prepare(CRender& Renderer, const light_Package& Lights, int Mode)
+	{
+		PROF_EVENT("Render.SpotShadow.Prepare");
+		if (!Deferred || State.load(std::memory_order_acquire) == WorkState::Pending)
+		{
+			return;
+		}
+
+		PreparedFrame = Device.dwFrame;
+		Async = Mode == 2;
+		LayoutMatches = false;
+		LayoutReady.store(false, std::memory_order_relaxed);
+		ReadyPages.store(0, std::memory_order_relaxed);
+		{
+			PROF_EVENT("Render.SpotShadow.Recycle");
+			Pages.clear();
+			Predicted.clear();
+			Placements.clear();
+			Tiles.clear();
+			Draws.clear();
+			Batches.clear();
+			Materials.clear();
+			Bindings.clear();
+		}
+		Coverage = {};
+		AtlasSize = Renderer.o.smapsize;
+#ifdef _EDITOR
+		AlphaReference = 100 / 255.0f;
+#else
+		AlphaReference = ps_r2_def_aref_quality / 255.0f;
+#endif
+
+		if (!CaptureInputs(Renderer, Lights) || Tiles.empty())
+		{
+			return;
+		}
+
+		Color = Retain(static_cast<ID3D11RenderTargetView*>(Renderer.Target->rt_smap_surf->pRT->GetRawRTV()));
+		Depth = Retain(static_cast<ID3D11DepthStencilView*>(Renderer.Target->rt_smap_depth->pZRT->GetRawDSV()));
+		if (Async)
+		{
+			State.store(WorkState::Pending, std::memory_order_release);
+			State.notify_one();
+		}
+		else
+		{
+			BuildAtlas();
+			BuffersReady = PrepareBuffers();
+		}
+	}
+
+	bool TryApplyLayout(xr_vector<light*>& Lights)
+	{
+		PROF_EVENT("Render.SpotShadow.ApplyLayout");
+		if (PreparedFrame != Device.dwFrame || Tiles.empty())
+		{
+			return false;
+		}
+		if (!LayoutReady.load(std::memory_order_acquire))
+		{
+			PROF_EVENT("Render.SpotShadow.LayoutLate");
+			return false;
+		}
+		ReportCoverage();
+		if (Lights.size() != Predicted.size() || !std::equal(Lights.begin(), Lights.end(), Predicted.begin(), [](const light* Light, const AtlasInput& Input) {
+				return Light == Input.Light && Light->X.S.size == Input.Size;
+			}))
+		{
+			PROF_EVENT("Render.SpotShadow.LayoutMismatch");
+			return false;
+		}
+
+		auto Output = Lights.rbegin();
+		for (const auto& Entry : Placements)
+		{
+			auto& Light = *Entry.Light;
+			Light.vis.smap_ID = Entry.Page;
+			Light.X.S.posX = Entry.X;
+			Light.X.S.posY = Entry.Y;
+			*Output++ = Entry.Light;
+		}
+		LayoutMatches = true;
+		return true;
+	}
+
+	const PagePlayback* TryExecute(u32 PageIndex)
+	{
+		PROF_EVENT("Render.SpotShadow.Consume");
+		if (PreparedFrame != Device.dwFrame || !LayoutMatches || PageIndex >= Pages.size())
+		{
+			return nullptr;
+		}
+
+		if (Async && ReadyPages.load(std::memory_order_acquire) <= PageIndex)
+		{
+			PROF_EVENT("Render.SpotShadow.Late");
+			return nullptr;
+		}
+		auto& Page = Pages[PageIndex];
+		if (Page.Stats.Draws == 0)
+		{
+			return nullptr;
+		}
+		for (const auto& Visual : Page.DynamicVisuals)
+		{
+			if (Visual.Visual.expired() || Visual.Root.expired())
+			{
+				PROF_EVENT("Render.SpotShadow.ExpiredVisual");
+				return nullptr;
+			}
+		}
+		if (!Async && BuffersReady)
+		{
+			Record(Page, PageIndex);
+		}
+		if (!Page.CommandList)
+		{
+			return nullptr;
+		}
+
+		PROF_EVENT("Render.SpotShadow.Execute");
+#if defined(IXRAY_PROFILER)
+		OPTICK_TAG("Atlas page", PageIndex);
+		OPTICK_TAG("Draws", Page.Stats.Draws);
+		OPTICK_TAG("Matrix draws", Page.Stats.MatrixDraws);
+		OPTICK_TAG("Hardware skinned draws", Page.Stats.SkinnedDraws);
+#endif
+		// Restore the native bindings so the immediate backend's caches stay coherent.
+		RContext->ExecuteCommandList(Page.CommandList.get(), TRUE);
+		Page.CommandList.reset();
+		RCache.stat.calls += Page.Stats.Draws;
+		RCache.stat.verts += Page.Stats.Vertices;
+		RCache.stat.polys += Page.Stats.Primitives;
+		RCache.stat.r.s_static.dips += Page.Stats.Draws - Page.Stats.SkinnedDraws;
+		RCache.stat.r.s_static.verts += Page.Stats.Vertices - Page.Stats.SkinnedVertices;
+		return &Page.Playback;
+	}
+
+private:
+	enum class WorkState : u32
+	{
+		Idle,
+		Pending,
+		Ready,
+		Stopped
+	};
+
+	struct AtlasInput
+	{
+		const light* Light;
+		u32 Size;
+	};
+
+	struct AtlasPlacement
+	{
+		light* Light;
+		u16 Page;
+		u32 X;
+		u32 Y;
+	};
+
+	struct CoverageStats
+	{
+		ShadowDrawStats Draws;
+		u32 GraphTiles = 0;
+		u32 RecordedTiles = 0;
+		u32 CompleteOpaqueTiles = 0;
+		xr_array<u32, size_t(BatchRejection::Count)> Rejections{};
+	};
+
+	bool CaptureInputs(CRender& Renderer, const light_Package& Lights)
+	{
+		PROF_EVENT("Render.SpotShadow.CaptureInputs");
+		Tiles.reserve(Lights.v_shadowed.size());
+		for (auto* Light : Lights.v_shadowed)
+		{
+			if (!Light->IsVisibleWithoutQuery())
+			{
+				continue;
+			}
+			auto* Graph = Light->flags.bHudMode ? nullptr : Renderer.Subspaces.GetSpot(Light->SpatialComponent.get());
+			const u32 Size = Graph ? Graph->TileSize : (Light->flags.bHudMode ? Light->X.S.size : Light->GetShadowMapSize());
+			if (Size <= 4 || Size > AtlasSize)
+			{
+				Tiles.clear();
+				return false;
+			}
+
+			auto& Tile = Tiles.emplace_back();
+			Tile.Light = Light;
+			Tile.Range = Light->range;
+			Tile.Size = Size;
+			if (!Graph || (!Graph->mapNormalPasses[0][0].size() && !Graph->MatrixPasses[0][0].size()))
+			{
+				continue;
+			}
+
+			++Coverage.GraphTiles;
+			Tile.View = Graph->View;
+			Tile.Projection = Graph->Projection;
+			Tile.FirstBatch = u32(Batches.size());
+			const auto Rejection = CollectTile(Tile, *Graph, Bindings, Materials, Draws, Batches);
+			Tile.BatchCount = u32(Batches.size()) - Tile.FirstBatch;
+			++Coverage.Rejections[size_t(Rejection)];
+			if (Tile.Stats.Draws)
+			{
+				++Coverage.RecordedTiles;
+				Coverage.CompleteOpaqueTiles += Tile.Recorded.StaticComplete && Tile.Recorded.MatrixComplete;
+				Coverage.Draws.Add(Tile.Stats);
+			}
+		}
+		return true;
+	}
+
+	void BuildAtlas()
+	{
+		PROF_EVENT("Render.SpotShadow.PackAtlas");
+		TileOrder.resize(Tiles.size());
+		std::iota(TileOrder.begin(), TileOrder.end(), 0u);
+		std::stable_sort(TileOrder.begin(), TileOrder.end(), [this](u32 Left, u32 Right) {
+			return Tiles[Left].Range > Tiles[Right].Range;
+		});
+		Predicted.reserve(Tiles.size());
+		Placements.reserve(Tiles.size());
+		for (const u32 TileIndex : TileOrder)
+		{
+			const auto& Tile = Tiles[TileIndex];
+			Predicted.push_back({Tile.Light, Tile.Size});
+		}
+
+		while (!TileOrder.empty())
+		{
+			const auto PageIndex = u16(Pages.size());
+			auto& Page = Pages.emplace_back();
+			Allocator.initialize(AtlasSize);
+			std::sort(TileOrder.begin(), TileOrder.end(), [this](u32 Left, u32 Right) {
+				return Tiles[Left].Size > Tiles[Right].Size;
+			});
+			for (auto It = TileOrder.begin(); It != TileOrder.end();)
+			{
+				auto& Tile = Tiles[*It];
+				SMAP_Rect Rect;
+				if (!Allocator.push(Rect, Tile.Size))
+				{
+					++It;
+					continue;
+				}
+				Placements.push_back({Tile.Light, PageIndex, u32(Rect.min.x), u32(Rect.min.y)});
+				if (Tile.Stats.Draws)
+				{
+					const float Size = float(Tile.Size);
+					Tile.Viewport = {float(Rect.min.x), float(Rect.min.y), Size, Size, 0.0f, 1.0f};
+					Page.Playback.emplace(Tile.Light, std::move(Tile.Recorded));
+					Page.Tiles.push_back(*It);
+					Page.DynamicVisuals.insert(Page.DynamicVisuals.end(), std::make_move_iterator(Tile.DynamicVisuals.begin()), std::make_move_iterator(Tile.DynamicVisuals.end()));
+					Page.Stats.Add(Tile.Stats);
+				}
+				It = TileOrder.erase(It);
+			}
+		}
+
+		// Page membership and layout become immutable before command lists are recorded.
+		LayoutReady.store(true, std::memory_order_release);
+	}
+
+	void ReportCoverage() const
+	{
+		PROF_EVENT("Render.SpotShadow.Coverage");
+#if defined(IXRAY_PROFILER)
+		const auto& Rejections = Coverage.Rejections;
+		OPTICK_TAG("Draws", Coverage.Draws.Draws);
+		OPTICK_TAG("Material bindings", u32(Materials.size()));
+		OPTICK_TAG("Tiles", Coverage.RecordedTiles);
+		OPTICK_TAG("Packed tiles", u32(Placements.size()));
+		OPTICK_TAG("Atlas pages", u32(Pages.size()));
+		OPTICK_TAG("Tiles with opaque graphs", Coverage.GraphTiles);
+		OPTICK_TAG("Complete opaque tiles", Coverage.CompleteOpaqueTiles);
+		OPTICK_TAG("Matrix draws", Coverage.Draws.MatrixDraws);
+		OPTICK_TAG("Hardware skinned draws", Coverage.Draws.SkinnedDraws);
+		OPTICK_TAG("Rejected dynamic geometry", Rejections[size_t(BatchRejection::DynamicGeometry)]);
+		OPTICK_TAG("Rejected shader stages", Rejections[size_t(BatchRejection::ShaderStages)]);
+		OPTICK_TAG("Rejected vertex shader", Rejections[size_t(BatchRejection::VertexShader)]);
+		OPTICK_TAG("Rejected pixel shader", Rejections[size_t(BatchRejection::PixelShader)]);
+		OPTICK_TAG("Unavailable alpha textures", Rejections[size_t(BatchRejection::Texture)]);
+		OPTICK_TAG("Missing pipeline state", Rejections[size_t(BatchRejection::PipelineState)]);
+		OPTICK_TAG("Rejected scissor state", Rejections[size_t(BatchRejection::Scissor)]);
+		OPTICK_TAG("Rejected stencil state", Rejections[size_t(BatchRejection::Stencil)]);
+		OPTICK_TAG("Rejected blend state", Rejections[size_t(BatchRejection::Blend)]);
+		OPTICK_TAG("Rejected geometry", Rejections[size_t(BatchRejection::Geometry)]);
+		OPTICK_TAG("Missing input layout", Rejections[size_t(BatchRejection::InputLayout)]);
+#endif
+	}
+
+	bool PrepareBuffers()
+	{
+		PROF_EVENT("Render.SpotShadow.PrepareBuffers");
+		if (!Coverage.Draws.Draws || !Color || !Depth)
+		{
+			return false;
+		}
+
+		u32 MatrixSize = 0;
+		u32 AlphaSize = 0;
+		u32 BoneSize = 0;
+		for (const auto& Batch : Batches)
+		{
+			const auto& Material = *Batch.Material;
+			MatrixSize = std::max(MatrixSize, Material.BufferSize);
+			AlphaSize = std::max(AlphaSize, Material.Pixel.BufferSize);
+			BoneSize = std::max(BoneSize, Material.BoneSize);
+		}
+		if (!EnsureConstantBuffer(MatrixBuffer, MatrixBufferSize, MatrixSize) ||
+			!EnsureConstantBuffer(AlphaBuffer, AlphaBufferSize, AlphaSize) ||
+			!EnsureConstantBuffer(BoneBuffer, BoneBufferSize, BoneSize))
+		{
+			PROF_EVENT("Render.SpotShadow.BufferFailed");
+			return false;
+		}
+		return true;
+	}
+
+	bool EnsureConstantBuffer(ComOwner<ID3D11Buffer>& Target, u32& Capacity, u32 Size)
+	{
+		if (Capacity >= Size)
+		{
+			return true;
+		}
+
+		D3D11_BUFFER_DESC Desc{};
+		Desc.ByteWidth = (Size + 15u) & ~15u;
+		Desc.Usage = D3D11_USAGE_DYNAMIC;
+		Desc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+		Desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+		ID3D11Buffer* Buffer = nullptr;
+		if (FAILED(NativeDevice->CreateBuffer(&Desc, nullptr, &Buffer)))
+		{
+			return false;
+		}
+		Target.reset(Buffer);
+		Capacity = Desc.ByteWidth;
+		return true;
+	}
+
+	void Run()
+	{
+		Platform::SetThreadName("X-Ray Shadow Recording");
+		PROF_THREAD("X-Ray Shadow Recording");
+		for (;;)
+		{
+			const auto Work = State.load(std::memory_order_acquire);
+			if (Work == WorkState::Stopped)
+			{
+				return;
+			}
+			if (Work != WorkState::Pending)
+			{
+				State.wait(Work, std::memory_order_acquire);
+				continue;
+			}
+			PROF_EVENT("Render.SpotShadow.Worker");
+			BuildAtlas();
+			if (PrepareBuffers())
+			{
+				for (u32 Index = 0; Index < Pages.size(); ++Index)
+				{
+					auto& Page = Pages[Index];
+					if (Page.Stats.Draws)
+					{
+						Record(Page, Index);
+					}
+					ReadyPages.store(Index + 1, std::memory_order_release);
+				}
+			}
+			else
+			{
+				ReadyPages.store(u32(Pages.size()), std::memory_order_release);
+			}
+			State.store(WorkState::Ready, std::memory_order_release);
+			State.notify_all();
+		}
+	}
+
+	void Record(ShadowPage& Page, [[maybe_unused]] u32 PageIndex)
+	{
+		PROF_EVENT("Render.SpotShadow.Record");
+#if defined(IXRAY_PROFILER)
+		OPTICK_TAG("Atlas page", PageIndex);
+#endif
+		const bool Complete = RecordDraws(Page);
+		ID3D11CommandList* List = nullptr;
+		{
+			PROF_EVENT("Render.SpotShadow.Finish");
+			if (SUCCEEDED(Deferred->FinishCommandList(FALSE, &List)) && Complete)
+			{
+				Page.CommandList.reset(List);
+				return;
+			}
+			PROF_EVENT("Render.SpotShadow.RecordFailed");
+		}
+		ComOwner<ID3D11CommandList> Discard(List);
+	}
+
+	bool WriteConstant(ID3D11Buffer* Buffer, u32 Offset, const void* Data, size_t Size)
+	{
+		D3D11_MAPPED_SUBRESOURCE Mapped{};
+		if (FAILED(Deferred->Map(Buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &Mapped)))
+		{
+			return false;
+		}
+		memcpy(static_cast<u8*>(Mapped.pData) + Offset, Data, Size);
+		Deferred->Unmap(Buffer, 0);
+		return true;
+	}
+
+	bool WriteBones(ID3D11Buffer* Buffer, u32 Offset, const ShadowPose& Pose)
+	{
+		D3D11_MAPPED_SUBRESOURCE Mapped{};
+		if (FAILED(Deferred->Map(Buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &Mapped)))
+		{
+			return false;
+		}
+		auto* Rows = reinterpret_cast<Fvector4*>(static_cast<u8*>(Mapped.pData) + Offset);
+		for (u32 Index = 0; Index < Pose.BoneCount; ++Index)
+		{
+			const auto& Bone = (*Pose.Bones)[Index];
+			Rows[Index * 3 + 0].set(Bone.i.x, Bone.j.x, Bone.k.x, Bone.c.x);
+			Rows[Index * 3 + 1].set(Bone.i.y, Bone.j.y, Bone.k.y, Bone.c.y);
+			Rows[Index * 3 + 2].set(Bone.i.z, Bone.j.z, Bone.k.z, Bone.c.z);
+		}
+		Deferred->Unmap(Buffer, 0);
+		return true;
+	}
+
+	bool RecordDraws(const ShadowPage& Page)
+	{
+		auto* ColorTarget = Color.get();
+		auto* Matrix = MatrixBuffer.get();
+		auto* Alpha = AlphaBuffer.get();
+		auto* Bones = BoneBuffer.get();
+		Deferred->ClearState();
+		// White is the neutral multiplier for the translucent shadow pass.
+		const float ClearColor[4]{1.0f, 1.0f, 1.0f, 1.0f};
+		Deferred->ClearRenderTargetView(ColorTarget, ClearColor);
+		Deferred->ClearDepthStencilView(Depth.get(), D3D11_CLEAR_DEPTH, 1.0f, 0);
+		Deferred->OMSetRenderTargets(1, &ColorTarget, Depth.get());
+		Deferred->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+		Deferred->VSSetConstantBuffers(0, 1, &Matrix);
+		if (Alpha)
+		{
+			Deferred->PSSetConstantBuffers(0, 1, &Alpha);
+		}
+		u32 AlphaOffset = NoBinding;
+		ID3D11InputLayout* Layout = nullptr;
+		ID3D11Buffer* VertexBuffer = nullptr;
+		ID3D11Buffer* IndexBuffer = nullptr;
+		u32 Stride = 0;
+
+		Fmatrix Identity;
+		Identity.identity();
+		for (const auto TileIndex : Page.Tiles)
+		{
+			const auto& Tile = Tiles[TileIndex];
+			const auto Projection = CRenderTarget::GetSpotShadowRasterProjection(Tile.Projection, Tile.Size);
+			Fmatrix WorldView;
+			WorldView.mul_43(Tile.View, Identity);
+			Fmatrix TileMatrix;
+			TileMatrix.mul(Projection, WorldView);
+			TileMatrix.transpose();
+
+			Deferred->RSSetViewports(1, &Tile.Viewport);
+			u16 Offset = u16(-1);
+			for (u32 BatchIndex = 0; BatchIndex < Tile.BatchCount; ++BatchIndex)
+			{
+				const auto& Batch = Batches[Tile.FirstBatch + BatchIndex];
+				const auto& Material = *Batch.Material;
+				if (Batch.Poses.empty() && Offset != Material.MatrixOffset)
+				{
+					Offset = Material.MatrixOffset;
+					if (!WriteConstant(Matrix, Offset, &TileMatrix, sizeof(TileMatrix)))
+					{
+						return false;
+					}
+				}
+
+				if (Material.Pixel.AlphaOffset != NoBinding && AlphaOffset != Material.Pixel.AlphaOffset)
+				{
+					AlphaOffset = Material.Pixel.AlphaOffset;
+					if (!WriteConstant(Alpha, AlphaOffset, &AlphaReference, sizeof(AlphaReference)))
+					{
+						return false;
+					}
+				}
+				if (Material.Texture)
+				{
+					auto* Texture = Material.Texture.get();
+					auto* Sampler = Material.Sampler.get();
+					Deferred->PSSetShaderResources(Material.Pixel.Texture, 1, &Texture);
+					Deferred->PSSetSamplers(Material.Pixel.Sampler, 1, &Sampler);
+				}
+
+				if (Material.BoneSize)
+				{
+					Deferred->VSSetConstantBuffers(1, 1, &Bones);
+				}
+
+				const float BlendFactors[4]{};
+				Deferred->VSSetShader(Material.VertexShader.get(), nullptr, 0);
+				Deferred->PSSetShader(Material.PixelShader.get(), nullptr, 0);
+				Deferred->RSSetState(Material.Rasterizer.get());
+				Deferred->OMSetDepthStencilState(Material.Depth.get(), 0);
+				Deferred->OMSetBlendState(Material.Blend.get(), BlendFactors, u32(-1));
+
+				for (u32 Index = 0; Index < Batch.DrawCount; ++Index)
+				{
+					const auto& Draw = Draws[Batch.FirstDraw + Index];
+					const auto& Binding = *Draw.Binding;
+					if (!Batch.Poses.empty())
+					{
+						const auto& Pose = Batch.Poses[Index];
+						WorldView.mul_43(Tile.View, Pose.World);
+						Fmatrix WorldMatrix;
+						WorldMatrix.mul(Projection, WorldView);
+						WorldMatrix.transpose();
+						if (!WriteConstant(Matrix, Material.MatrixOffset, &WorldMatrix, sizeof(WorldMatrix)) ||
+							(Pose.Bones && !WriteBones(Bones, Material.BoneOffset, Pose)))
+						{
+							return false;
+						}
+						Offset = u16(-1);
+					}
+					if (Layout != Binding.Layout.get())
+					{
+						Layout = Binding.Layout.get();
+						Deferred->IASetInputLayout(Layout);
+					}
+					if (VertexBuffer != Binding.Vertex.get() || Stride != Binding.Stride)
+					{
+						VertexBuffer = Binding.Vertex.get();
+						Stride = Binding.Stride;
+						const u32 VertexOffset = 0;
+						Deferred->IASetVertexBuffers(0, 1, &VertexBuffer, &Stride, &VertexOffset);
+					}
+					if (IndexBuffer != Binding.Index.get())
+					{
+						IndexBuffer = Binding.Index.get();
+						Deferred->IASetIndexBuffer(IndexBuffer, DXGI_FORMAT_R16_UINT, 0);
+					}
+					Deferred->DrawIndexed(Draw.PrimitiveCount * 3u, Draw.FirstIndex, int(Draw.BaseVertex));
+				}
+			}
+		}
+		return true;
+	}
+
+	ComOwner<ID3D11Device> NativeDevice;
+	ComOwner<ID3D11DeviceContext> Deferred;
+	ComOwner<ID3D11Buffer> MatrixBuffer;
+	ComOwner<ID3D11Buffer> AlphaBuffer;
+	ComOwner<ID3D11Buffer> BoneBuffer;
+	ComOwner<ID3D11RenderTargetView> Color;
+	ComOwner<ID3D11DepthStencilView> Depth;
+	// The worker consumes captured native resources and never traverses a live subspace graph.
+	ShaderGeometryBindings Bindings;
+	ShadowMaterials Materials;
+	xr_vector<ShadowDraw> Draws;
+	xr_vector<ShadowBatch> Batches;
+	xr_vector<ShadowTile> Tiles;
+	xr_vector<u32> TileOrder;
+	xr_vector<ShadowPage> Pages;
+	xr_vector<AtlasInput> Predicted;
+	xr_vector<AtlasPlacement> Placements;
+	SMAP_Allocator Allocator;
+	CoverageStats Coverage;
+	u32 AtlasSize = 0;
+	u32 PreparedFrame = u32(-1);
+	u32 MatrixBufferSize = 0;
+	u32 AlphaBufferSize = 0;
+	u32 BoneBufferSize = 0;
+	float AlphaReference = 0.0f;
+	bool Async = false;
+	bool BuffersReady = false;
+	bool LayoutMatches = false;
+	std::atomic<bool> LayoutReady{false};
+	xr_atomic_u32 ReadyPages{0};
+	std::atomic<WorkState> State{WorkState::Idle};
+	std::jthread Worker;
+};
+
+void SpotShadowRecording::FrameDeleter::operator()(Frame* Value) const noexcept
+{
+	xr_delete(Value);
+}
+
+SpotShadowRecording::SpotShadowRecording()
+	: Data(xr_make_unique<Frame>().release())
+{
+}
+
+SpotShadowRecording::~SpotShadowRecording() = default;
+
+void SpotShadowRecording::DescribePixelShader(ID3D11PixelShader& Shader, ID3D11ShaderReflection& Reflection)
+{
+	D3D11_SHADER_DESC Desc{};
+	if (FAILED(Reflection.GetDesc(&Desc)))
+	{
+		return;
+	}
+
+	PixelBindings Bindings;
+	for (u32 Index = 0; Index < Desc.BoundResources; ++Index)
+	{
+		D3D11_SHADER_INPUT_BIND_DESC Binding{};
+		if (FAILED(Reflection.GetResourceBindingDesc(Index, &Binding)) || Binding.BindCount != 1)
+		{
+			return;
+		}
+		if (Binding.Type == D3D_SIT_TEXTURE && Bindings.Texture == NoBinding &&
+			Binding.Dimension == D3D_SRV_DIMENSION_TEXTURE2D && xr_strcmp(Binding.Name, "s_base") == 0)
+		{
+			Bindings.Texture = Binding.BindPoint;
+		}
+		else if (Binding.Type == D3D_SIT_SAMPLER && Bindings.Sampler == NoBinding && xr_strcmp(Binding.Name, "smp_linear") == 0)
+		{
+			Bindings.Sampler = Binding.BindPoint;
+		}
+		else if (Binding.Type == D3D_SIT_CBUFFER && Binding.BindPoint == 0 && Bindings.AlphaOffset == NoBinding)
+		{
+			if (!ReadAlphaReference(Reflection, Binding.Name, Bindings))
+			{
+				return;
+			}
+		}
+		else
+		{
+			return;
+		}
+	}
+
+	if (Desc.BoundResources == 0 || (Bindings.Texture != NoBinding && Bindings.Sampler != NoBinding && Bindings.AlphaOffset != NoBinding))
+	{
+		Shader.SetPrivateData(PixelShaderTag, sizeof(Bindings), &Bindings);
+	}
+}
+
+void SpotShadowRecording::Prepare(CRender& Renderer, const light_Package& Lights, int Mode)
+{
+	Data->Prepare(Renderer, Lights, Mode);
+}
+
+bool SpotShadowRecording::TryApplyLayout(xr_vector<light*>& Lights)
+{
+	return Data->TryApplyLayout(Lights);
+}
+
+const SpotShadowRecording::PagePlayback* SpotShadowRecording::TryExecute(u32 PageIndex)
+{
+	return Data->TryExecute(PageIndex);
+}

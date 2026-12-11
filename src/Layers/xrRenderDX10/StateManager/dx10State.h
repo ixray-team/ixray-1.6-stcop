@@ -17,6 +17,17 @@ public:
 
 	//	DX9 unified interface
 	HRESULT Apply();
+	enum class DepthOnlyState
+	{
+		Compatible,
+		Missing,
+		Scissor,
+		Stencil,
+		Blend
+	};
+
+	DepthOnlyState GetDepthOnlyStates(ID3DRasterizerState*& Rasterizer, ID3DDepthStencilState*& Depth, ID3DBlendState*& Blend) const;
+	ID3DSamplerState* GetPixelSampler(u32 Slot) const;
 	void	Release();
 
 	//	DX10 specific

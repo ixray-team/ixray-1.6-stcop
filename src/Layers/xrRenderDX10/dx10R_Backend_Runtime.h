@@ -148,33 +148,14 @@ IC void CBackend::ApplyVertexLayout()
 	VERIFY(decl);
 	VERIFY(m_pInputSignature);
 
-	xr_map<ID3DBlob*, ID3DInputLayout*>::iterator	it;
+	ID3DInputLayout* Layout = nullptr;
+	CHK_DX(decl->GetOrCreateInputLayout(m_pInputSignature, Layout));
 
-	it = decl->vs_to_layout.find(m_pInputSignature);
-
-	if (it==decl->vs_to_layout.end())
+	if (m_pInputLayout != Layout)
 	{
-		ID3DInputLayout* pLayout;
-
-		CHK_DX(RDevice->CreateInputLayout
-		(
-			(D3D11_INPUT_ELEMENT_DESC*)decl->dx10_dcl_code.data(),
-			decl->dx10_dcl_code.size(),
-			m_pInputSignature->GetBufferPointer(),
-			m_pInputSignature->GetBufferSize(),
-			&pLayout
-			)
-		);
-
-		it = decl->vs_to_layout.insert(
-			std::pair<ID3DBlob*, ID3DInputLayout*>(m_pInputSignature, pLayout)).first;
-	}
-
-	if ( m_pInputLayout != it->second)
-	{
-		m_pInputLayout = it->second;
+		m_pInputLayout = Layout;
 		RContext->IASetInputLayout(m_pInputLayout);
-	}	
+	}
 }
 
 ICF void CBackend::set_VS(ref_vs& _vs)
