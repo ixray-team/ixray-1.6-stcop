@@ -138,7 +138,8 @@ void CActor::IR_OnKeyboardPress(int dik)
 	}
 
 #ifndef MASTER_GOLD
-	if (psActorFlags.test(AF_NO_CLIP))
+	// The car owns the light key, including whether it also switches the driver's torch.
+	if (psActorFlags.test(AF_NO_CLIP) && (bind != kTORCH || GetCar() == nullptr))
 	{
 		NoClipFly(bind);
 		if (m_holder && kUSE != bind)
@@ -1104,7 +1105,7 @@ void CActor::IR_GamepadKeyPress(int id)
 	}
 
 #ifndef MASTER_GOLD
-	if (psActorFlags.test(AF_NO_CLIP))
+	if (psActorFlags.test(AF_NO_CLIP) && (bind != kTORCH || GetCar() == nullptr))
 	{
 		NoClipFlyGamepad(bind);
 		if (m_holder && kUSE != bind)
