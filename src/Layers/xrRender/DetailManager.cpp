@@ -139,9 +139,20 @@ void CDetailManager::Unload		()
 void CDetailManager::Render()
 {
 	PROF_EVENT("Render details");
+	if (PrepareRender())
+	{
+		RenderPrepared();
+	}
+}
+
+bool CDetailManager::PrepareRender()
+{
+	PROF_EVENT("Render.Details.Prepare");
 #ifndef _EDITOR
-	if (!dtFS) return;
-	if (!psDeviceFlags.is(rsDetails)) return;
+	if (!dtFS || !psDeviceFlags.is(rsDetails))
+	{
+		return false;
+	}
 	bool in_outdoor = RImplementation.SectorsCount() <= 1 || (RImplementation.pOutdoorSector && PortalTraverser.i_marker == RImplementation.pOutdoorSector->r_marker);
 	if(in_outdoor && task_finished.load())
 #else
@@ -348,7 +359,11 @@ void CDetailManager::Render()
 	m_time_rot_1 += (PI_MUL_2 * fDelta / swing_current.rot1);
 	m_time_rot_2 += (PI_MUL_2 * fDelta / swing_current.rot2);
 	m_time_pos += fDelta * swing_current.speed;
+	return true;
+}
 
+void CDetailManager::RenderPrepared()
+{
 	hw_Render();
 
 	if (m_frame_render != Device.dwFrame) {

@@ -702,13 +702,27 @@ void CRender::Render()
 	r_pmask										(true,false);	// disable priority "1"
 	Device.Statistic->RenderCALC.End			();
 	QueueLightShadows(Lights.package);
+	const bool PrepareSpotDetails = Details && g_SpotShadowRecordingMode == 2 && g_SpotShadowDetailsWorker &&
+		ps_r2_ls_flags.test(R2FLAG_LIGHTS_DETAILS) && !Lights.package.v_shadowed.empty();
+	const bool DetailsPrepared = PrepareSpotDetails && Details->PrepareRender();
+	const auto DrawDetails = [&]
+	{
+		if (DetailsPrepared)
+		{
+			Details->RenderPrepared();
+		}
+		else if (Details && !PrepareSpotDetails)
+		{
+			Details->Render();
+		}
+	};
 	if (g_SpotShadowRecordingMode)
 	{
 		if (!SpotShadowRecorder)
 		{
 			SpotShadowRecorder = xr_make_unique<SpotShadowRecording>();
 		}
-		SpotShadowRecorder->Prepare(*this, Lights.package, g_SpotShadowRecordingMode);
+		SpotShadowRecorder->Prepare(*this, Lights.package, g_SpotShadowRecordingMode, DetailsPrepared);
 	}
 	else if (SpotShadowRecorder)
 	{
@@ -733,7 +747,7 @@ void CRender::Render()
 		Target->phase_scene_begin				();
 		DrawCameraOpaque();
 		r_dsgraph_render_lods					(true,true);
-		if(Details)	Details->Render				();
+		DrawDetails();
 		Target->phase_scene_end					();
 	} 
 	else 
@@ -832,7 +846,7 @@ void CRender::Render()
 		Target->phase_scene_begin				();
 		r_dsgraph_render_hud					();
 		r_dsgraph_render_lods					(true,true);
-		if(Details)	Details->Render				();
+		DrawDetails();
 		Target->phase_scene_end					();
 	}
 	PrepareNormalLightPages(DrawSun);

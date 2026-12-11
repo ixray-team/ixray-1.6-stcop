@@ -24,12 +24,12 @@ public:
 
 	static void DescribePixelShader(ID3D11PixelShader& Shader, ID3D11ShaderReflection& Reflection);
 
-	void Prepare(CRender& Renderer, const light_Package& Lights, int Mode);
+	void Prepare(CRender& Renderer, const light_Package& Lights, int Mode, bool DetailsPrepared);
 	bool IsLayoutReady() const;
 	bool TryApplyLayout(xr_vector<light*>& Lights);
-	bool HasCompleteOpaqueTile(const light& Light) const;
 	const PagePlayback* TryExecute(u32 PageIndex);
 	bool TryExecuteMatrix(const TilePlayback& Playback);
+	bool TryExecuteDetails(const light& Light);
 
 private:
 	class Frame;

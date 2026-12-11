@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "SpotShadowRecording.h"
+#include "SpotShadowDetails.h"
 #include "../xrRender/SkeletonX.h"
 #include "../xrRender/FTreeVisual.h"
 
@@ -178,6 +179,9 @@ struct ShadowTile
 	light* Light;
 	float Range;
 	u32 Size;
+	bool DrawDetails = false;
+	Fvector DetailPosition;
+	float DetailRangeSquared = 0.f;
 	Fmatrix View;
 	Fmatrix Projection;
 	D3D11_VIEWPORT Viewport;
@@ -201,8 +205,16 @@ struct ShadowTile
 	ComOwner<ID3D11CommandList> MatrixCommands;
 };
 
+struct ShadowDetailTile
+{
+	u32 TileIndex;
+	SpotShadowDetails::DrawStats Stats;
+	ComOwner<ID3D11CommandList> Commands;
+};
+
 struct ShadowPage
 {
+	xr_hash_map<const light*, u32> DetailIndices;
 	xr_vector<u32> Tiles;
 	SpotShadowRecording::PagePlayback Playback;
 	xr_vector<u32> MatrixTiles;
@@ -845,7 +857,7 @@ public:
 		}
 	}
 
-	void Prepare(CRender& Renderer, const light_Package& Lights, int Mode)
+	void Prepare(CRender& Renderer, const light_Package& Lights, int Mode, bool DetailsPrepared)
 	{
 		PROF_EVENT("Render.SpotShadow.Prepare");
 		if (!Deferred || State.load(std::memory_order_acquire) == WorkState::Pending)
@@ -858,6 +870,9 @@ public:
 		LayoutMatches = false;
 		LayoutReady.store(false, std::memory_order_relaxed);
 		ReadyPages.store(0, std::memory_order_relaxed);
+		ReadyDetails.store(0, std::memory_order_relaxed);
+		DetailTiles.clear();
+		CaptureDetailInputs = Async && DetailsPrepared;
 		{
 			PROF_EVENT("Render.SpotShadow.Recycle");
 			Pages.clear();
@@ -880,6 +895,18 @@ public:
 		if (!CaptureInputs(Renderer, Lights) || Tiles.empty())
 		{
 			return;
+		}
+		if (CaptureDetailInputs && std::ranges::any_of(Tiles, &ShadowTile::DrawDetails))
+		{
+			if (!Details)
+			{
+				Details = xr_make_unique<SpotShadowDetails>();
+			}
+			CaptureDetailInputs = Details->Capture(Renderer);
+		}
+		else
+		{
+			CaptureDetailInputs = false;
 		}
 		if (Coverage.Draws.TreeDraws)
 		{
@@ -905,16 +932,42 @@ public:
 		return PreparedFrame == Device.dwFrame && LayoutReady.load(std::memory_order_acquire);
 	}
 
-	bool HasCompleteOpaqueTile(const light& Light) const
+
+	bool TryExecuteDetails(const light& Light)
 	{
-		if (!IsLayoutReady() || !LayoutMatches || Light.vis.smap_ID >= Pages.size())
+		if (PreparedFrame != Device.dwFrame || !CaptureDetailInputs || !LayoutMatches || Light.vis.smap_ID >= Pages.size())
 		{
 			return false;
 		}
-		const auto& Playback = Pages[Light.vis.smap_ID].Playback;
-		const auto It = Playback.find(&Light);
-		return It != Playback.end() && It->second.Groups.StaticComplete && It->second.Groups.MatrixComplete &&
-			!It->second.HasDeferredMatrix();
+		const auto& Indices = Pages[Light.vis.smap_ID].DetailIndices;
+		const auto Entry = Indices.find(&Light);
+		if (Entry == Indices.end())
+		{
+			return false;
+		}
+		if (Entry->second >= ReadyDetails.load(std::memory_order_acquire))
+		{
+			PROF_EVENT("Render.SpotShadow.DetailsLate");
+			return false;
+		}
+		auto& Detail = DetailTiles[Entry->second];
+		if (!Detail.Commands)
+		{
+			return false;
+		}
+
+		PROF_EVENT("Render.SpotShadow.ExecuteDetails");
+#if defined(IXRAY_PROFILER)
+		OPTICK_TAG("Draws", Detail.Stats.Calls);
+#endif
+		RContext->ExecuteCommandList(Detail.Commands.get(), TRUE);
+		Detail.Commands.reset();
+		RCache.set_xform_world(Fidentity);
+		GRHI->StateManager->SetCullMode(ERHI_CULLMODE::BACK);
+		RCache.stat.calls += Detail.Stats.Calls;
+		RCache.stat.verts += Detail.Stats.Vertices;
+		RCache.stat.polys += Detail.Stats.Primitives;
+		return true;
 	}
 
 	bool TryApplyLayout(xr_vector<light*>& Lights)
@@ -1085,14 +1138,33 @@ private:
 			Tile.Light = Light;
 			Tile.Range = Light->range;
 			Tile.Size = Size;
-			if (!Graph || (!Graph->mapNormalPasses[0][0].size() && !Graph->MatrixPasses[0][0].size()))
+
+			if (!Graph)
 			{
 				continue;
 			}
 
-			++Coverage.GraphTiles;
+			const bool Opaque = Graph->mapNormalPasses[0][0].size() || Graph->MatrixPasses[0][0].size();
+			const bool HasGeometry = Opaque || Graph->mapNormalPasses[1][0].size() ||
+				Graph->MatrixPasses[1][0].size() || Graph->mapSorted.size();
 			Tile.View = Graph->View;
 			Tile.Projection = Graph->Projection;
+			if (CaptureDetailInputs && HasGeometry && !Graph->Decorative)
+			{
+				const auto& Bounds = Light->SpatialComponent->sphere;
+				Tile.DrawDetails = Bounds.P.distance_to_sqr(Device.vCameraPosition) < _sqr(40.f) &&
+					(Renderer.SectorsCount() <= 1 || std::ranges::any_of(Graph->Roots, [&](const auto& Root) {
+						return Root.Sector == Renderer.pOutdoorSector;
+					}));
+				Tile.DetailPosition = Bounds.P;
+				Tile.DetailRangeSquared = _sqr(Bounds.R);
+			}
+
+			if (!Opaque)
+			{
+				continue;
+			}
+			++Coverage.GraphTiles;
 			Tile.FirstBatch = u32(Batches.size());
 			const auto Rejection = CollectTile(Tile, *Graph, Bindings, Materials, Batches, PreparedBindings);
 			++Coverage.Rejections[size_t(Rejection)];
@@ -1140,11 +1212,17 @@ private:
 					++It;
 					continue;
 				}
+
 				Placements.push_back({Tile.Light, PageIndex, u32(Rect.min.x), u32(Rect.min.y)});
+				const float Size = float(Tile.Size);
+				Tile.Viewport = {float(Rect.min.x), float(Rect.min.y), Size, Size, 0.0f, 1.0f};
+				if (CaptureDetailInputs && Tile.DrawDetails)
+				{
+					Page.DetailIndices.emplace(Tile.Light, u32(DetailTiles.size()));
+					DetailTiles.push_back({*It});
+				}
 				if (Tile.Stats.Draws || Tile.MatrixStats.Draws)
 				{
-					const float Size = float(Tile.Size);
-					Tile.Viewport = {float(Rect.min.x), float(Rect.min.y), Size, Size, 0.0f, 1.0f};
 					Page.Playback.emplace(Tile.Light, TilePlayback{std::move(Tile.Recorded), Tile.MatrixBatchCount ? *It : NoBinding});
 					Page.Tiles.push_back(*It);
 					if (!Tile.MatrixBatchCount && Tile.MatrixDrawCount)
@@ -1273,25 +1351,45 @@ private:
 				continue;
 			}
 			PROF_EVENT("Render.SpotShadow.Worker");
+
 			BuildAtlas();
-			if (PrepareBuffers())
+			const bool OpaqueReady = PrepareBuffers();
+			for (u32 Index = 0; Index < Pages.size(); ++Index)
 			{
-				for (u32 Index = 0; Index < Pages.size(); ++Index)
+				auto& Page = Pages[Index];
+				if (OpaqueReady && !Page.Playback.empty())
 				{
-					auto& Page = Pages[Index];
-					if (!Page.Playback.empty())
-					{
-						Record(Page, Index);
-					}
-					ReadyPages.store(Index + 1, std::memory_order_release);
+					Record(Page, Index);
 				}
+				ReadyPages.store(Index + 1, std::memory_order_release);
 			}
-			else
+			// Publish every opaque page before recording optional detail draws. A late detail list
+			// should only fall back for its own tile, while the opaque lists remain usable.
+			for (u32 Index = 0; Index < DetailTiles.size(); ++Index)
 			{
-				ReadyPages.store(u32(Pages.size()), std::memory_order_release);
+				RecordDetails(DetailTiles[Index]);
+				ReadyDetails.store(Index + 1, std::memory_order_release);
 			}
 			State.store(WorkState::Ready, std::memory_order_release);
 			State.notify_all();
+		}
+	}
+
+	void RecordDetails(ShadowDetailTile& Detail)
+	{
+		PROF_EVENT("Render.SpotShadow.RecordDetails");
+		const auto& Tile = Tiles[Detail.TileIndex];
+		SpotShadowDetails::View Input{Tile.Viewport, {}, Tile.DetailPosition, Tile.DetailRangeSquared};
+		const Fmatrix Projection = CRenderTarget::GetSpotShadowRasterProjection(Tile.Projection, Tile.Size);
+		Input.ViewProjection.mul(Projection, Tile.View);
+		Input.ViewProjection.transpose();
+		const bool Complete = Details->Record(Deferred.get(), Input, Detail.Stats);
+		ID3D11CommandList* List = nullptr;
+		const auto Result = Deferred->FinishCommandList(FALSE, &List);
+		ComOwner<ID3D11CommandList> Commands(List);
+		if (Complete && SUCCEEDED(Result))
+		{
+			Detail.Commands = std::move(Commands);
 		}
 	}
 
@@ -1573,6 +1671,10 @@ private:
 	xr_vector<ShadowTile> Tiles;
 	xr_vector<u32> TileOrder;
 	xr_vector<ShadowPage> Pages;
+	xr_unique_ptr<SpotShadowDetails> Details;
+	xr_vector<ShadowDetailTile> DetailTiles;
+	bool CaptureDetailInputs = false;
+	xr_atomic_u32 ReadyDetails{0};
 	xr_vector<AtlasInput> Predicted;
 	xr_vector<AtlasPlacement> Placements;
 	SMAP_Allocator Allocator;
@@ -1650,9 +1752,9 @@ void SpotShadowRecording::DescribePixelShader(ID3D11PixelShader& Shader, ID3D11S
 	}
 }
 
-void SpotShadowRecording::Prepare(CRender& Renderer, const light_Package& Lights, int Mode)
+void SpotShadowRecording::Prepare(CRender& Renderer, const light_Package& Lights, int Mode, bool DetailsPrepared)
 {
-	Data->Prepare(Renderer, Lights, Mode);
+	Data->Prepare(Renderer, Lights, Mode, DetailsPrepared);
 }
 
 bool SpotShadowRecording::TryApplyLayout(xr_vector<light*>& Lights)
@@ -1665,11 +1767,6 @@ bool SpotShadowRecording::IsLayoutReady() const
 	return Data->IsLayoutReady();
 }
 
-bool SpotShadowRecording::HasCompleteOpaqueTile(const light& Light) const
-{
-	return Data->HasCompleteOpaqueTile(Light);
-}
-
 const SpotShadowRecording::PagePlayback* SpotShadowRecording::TryExecute(u32 PageIndex)
 {
 	return Data->TryExecute(PageIndex);
@@ -1678,4 +1775,9 @@ const SpotShadowRecording::PagePlayback* SpotShadowRecording::TryExecute(u32 Pag
 bool SpotShadowRecording::TryExecuteMatrix(const TilePlayback& Playback)
 {
 	return Data->TryExecuteMatrix(Playback);
+}
+
+bool SpotShadowRecording::TryExecuteDetails(const light& Light)
+{
+	return Data->TryExecuteDetails(Light);
 }
