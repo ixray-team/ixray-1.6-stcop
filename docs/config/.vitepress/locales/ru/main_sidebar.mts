@@ -143,6 +143,7 @@ export const mainSidebar: DefaultTheme.Sidebar = [
           { text: "Диалоги", link: "/gameplay/general/dialogues" },
           { text: "Мутанты", link: "/gameplay/general/mutants" },
           { text: "Персонажи", link: "/gameplay/general/characters" },
+          { text: "Меткость НПС", link: "/gameplay/general/npc-accuracy" },
           { text: "Статистика ПДА", link: "/gameplay/general/pda-statistics" },
           { text: "Вид от 3-го лица", link: "/gameplay/general/3rd-person-view" },
           { text: "Ноги от 1-го лица", link: "/gameplay/general/legs-from-the-first-person" },
