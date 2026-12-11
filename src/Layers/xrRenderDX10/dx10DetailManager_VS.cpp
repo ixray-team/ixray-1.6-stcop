@@ -185,7 +185,11 @@ void CDetailManager::hw_Render_dump(const Fvector4& wave, const Fvector4& wind, 
 	}
 	else
 	{
-		if (ps_r2_ls_flags.test(R2FLAG_FAST_DETAILS_UPDATE))//experimental
+		if (ps_r2_ls_flags.test(R2FLAG_FAST_DETAILS_UPDATE)
+#if RENDER == R_R4 && !defined(_EDITOR)
+			&& HasPreparedBuffers()
+#endif
+		)
 		{
 			for (CDetail& D : objects)
 			{

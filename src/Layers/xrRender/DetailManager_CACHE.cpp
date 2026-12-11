@@ -38,6 +38,7 @@ void bwdithermap	(int levels, int magic[16][16])
 
 void CDetailManager::cache_ReInitialize()
 {
+	WaitForUpdate();
 	// Centroid
 	cache_Free();
 	cache_Alloc();
@@ -98,8 +99,12 @@ void CDetailManager::UnpackSlot(int gx, int gz, Slot* D)
 		auto& items = D->G[i].items;
 		for (u32 i = 0; i < 3; i++)
 		{
+#if RENDER != R_R4 || defined(_EDITOR)
 			for (CDetail::SlotItem* item : items[i])
+			{
 				items_pool.destroy(item);
+			}
+#endif
 
 			items[i].clear();
 		}
@@ -112,7 +117,7 @@ void CDetailManager::UnpackSlot(int gx, int gz, Slot* D)
 	}
 }
 
-void CDetailManager::cache_Update(const Fvector& view)
+void CDetailManager::cache_Update(const Fvector& view, bool FastDetails)
 {
 	PROF_EVENT("cache_Update");
 	int v_x = iFloor(view.x / dm_slot_size + .5f);
@@ -185,7 +190,7 @@ void CDetailManager::cache_Update(const Fvector& view)
 	// Task performer
 	{
 		PROF_EVENT("cache_Decompress");
-		if (!ps_r2_ls_flags.test(R2FLAG_FAST_DETAILS_UPDATE))
+		if (!FastDetails)
 		{
 			bool bFullUnpack = false;
 			int limit = dm_max_decompress;
