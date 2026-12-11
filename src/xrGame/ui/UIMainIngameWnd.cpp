@@ -439,6 +439,7 @@ void CUIMainIngameWnd::Init()
 	{
 		m_artefactPanel = new CUIArtefactPanel();
 		m_artefactPanel->InitFromXML(uiXml, "artefact_panel", 0);
+		m_artefactPanel->SetAutoDelete(true);
 		this->AttachChild(m_artefactPanel);
 	}
 
