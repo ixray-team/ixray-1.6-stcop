@@ -646,6 +646,7 @@ void CCar::SWheel::Play(Fvector c_pos, u16 m1_id, u16 m2_id, bool tire_fulleffec
 
 		SGameMtlPair* mtl_pair = GMLib.GetMaterialPair(GMLib.GetMaterialIdx(m2_id), GMLib.GetMaterialIdx(m1_id));
 		const bool SkidSoundActive = tire_fulleffects && tire_sounds && mtl_pair != nullptr;
+		const bool SkidMarksActive = tire_fulleffects && tire_trail_wallmark_avlbl;
 		if (!SkidSoundActive)
 		{
 			SkidSoundStartTime = -1.f;
@@ -655,8 +656,11 @@ void CCar::SWheel::Play(Fvector c_pos, u16 m1_id, u16 m2_id, bool tire_fulleffec
 			// Start on the first qualifying contact, before the shared one-shot cooldown.
 			SkidSoundStartTime = Device.fTimeGlobal;
 		}
-		if (mtl_pair)
+		if (mtl_pair && (tire_sounds || SkidMarksActive))
 		{
+			const ETireSurface ContactSurface = car->GetTireSurface(m1_id, m2_id);
+			// A submerged tire uses water sounds even when its contact is with the road below.
+			const ETireSurface Surface = InWater ? TireSurfaceWater : ContactSurface;
 			collide::rq_result	result;
 			bool reach_ground = false;
 			Fvector end_point = zero_vel;
@@ -665,8 +669,7 @@ void CCar::SWheel::Play(Fvector c_pos, u16 m1_id, u16 m2_id, bool tire_fulleffec
 			// blocks. It depends on the wheel collision centre, not on the
 			// individual contact point, so one probe per wheel per physics
 			// step is enough.
-			const bool NeedGroundProbe = tire_fulleffects && (tire_sounds || tire_trail_wallmark_avlbl);
-			if (NeedGroundProbe)
+			if (SkidSoundActive || SkidMarksActive)
 			{
 				const u64 Step = physics_world()->StepsNum();
 				if (GroundProbeStep != Step)
@@ -687,12 +690,7 @@ void CCar::SWheel::Play(Fvector c_pos, u16 m1_id, u16 m2_id, bool tire_fulleffec
 
 				if (car->m_wheels_sound_timer <= Device.fTimeGlobal + (car->m_wheels_sound_delay * 0.5f))
 				{
-					// The contact material under a submerged wheel is the ground
-					// under the water, so the surface choice from the material
-					// pair would be wrong. InWater comes from the immersion probe
-					// in UpdateWaterDrag() (or a liquid contact), the same state
-					// the water drag and flotation use.
-					ref_sound* pSound = InWater ? &car->m_tire_skid_sound_water : car->GetTireSkidSound(m1_id, m2_id);
+					ref_sound* pSound = car->GetTireSkidSound(Surface);
 					if (pSound && pSound->_p)
 					{
 						Fvector ang_vel;
@@ -712,7 +710,12 @@ void CCar::SWheel::Play(Fvector c_pos, u16 m1_id, u16 m2_id, bool tire_fulleffec
 					}
 					car->m_wheels_sound_timer = Device.fTimeGlobal - car->m_wheels_sound_delay;
 				}
-				if (reach_ground)
+			}
+			if (SkidSoundActive && reach_ground)
+			{
+				SkidContactStep = GroundProbeStep;
+				// Contacts precede the wheel update; include this step's time in the smoke check.
+				if (Surface != TireSurfaceWetRoad || TireHeatSeconds + fixed_step >= WetRoadSmokeHeatSeconds - EPS_S)
 				{
 					Fmatrix particle_xform = Fmatrix(Wheel_Mtx);
 					Fvector particle_c = end_point;
@@ -721,7 +724,7 @@ void CCar::SWheel::Play(Fvector c_pos, u16 m1_id, u16 m2_id, bool tire_fulleffec
 					particle_xform.i.mul(tire_particle_scale);//тут можно немного увеличить или уменьшить партиклы скольжения колеса
 					particle_xform.c = particle_c;
 
-					const char* ParticleName = car->GetTireParticle(m1_id, m2_id);
+					const char* ParticleName = car->GetTireParticle(ContactSurface);
 					if (ParticleName && *ParticleName)
 						Level().ph_commander().add_call(new CPHOnesCondition(), new CCarParticlesPlayCall(particle_xform, velocity, ParticleName));
 					else if (!mtl_pair->CollideParticles.empty())
@@ -750,11 +753,7 @@ void CCar::SWheel::Play(Fvector c_pos, u16 m1_id, u16 m2_id, bool tire_fulleffec
 				// damaged loop on top of it instead of replacing it; when the
 				// key is absent the damaged sound is silent and the surface
 				// loop is unaffected.
-				// A submerged wheel is surrounded by water even though its
-				// contact material is the ground below, so the water loop wins
-				// over the contact surface. InWater is the same per-wheel state
-				// UpdateWaterDrag() uses for drag and flotation.
-				const ref_sound* SurfaceSound = InWater ? &car->m_tire_sound_water : car->GetTireSound(m1_id, m2_id);
+				const ref_sound* SurfaceSound = car->GetTireSound(Surface);
 				UpdateTireDriveLoop(tire_drive, tire_drive_source,
 					tire_drive_frequency_factor, SurfaceSound,
 					wheel_center, wheelspeedvol, wheelspeedfreq, WheelStopped);
@@ -763,11 +762,11 @@ void CCar::SWheel::Play(Fvector c_pos, u16 m1_id, u16 m2_id, bool tire_fulleffec
 					IsBroken() ? &car->m_tire_sound_damaged : nullptr,
 					wheel_center, wheelspeedvol, wheelspeedfreq, WheelStopped);
 			}
-			if (tire_trail_wallmark_avlbl && tire_fulleffects)
+			if (SkidMarksActive)
 			{
 				IWallMarkArray* marks = &*mtl_pair->m_pCollideMarks;
 				if (marks->empty())
-					marks = car->GetTireWallmarks(m1_id, m2_id);
+					marks = car->GetTireWallmarks(ContactSurface);
 
 				// Tire tracks belong to the static ground. Do not create
 				// skeleton wallmarks on another car or dynamic object: the

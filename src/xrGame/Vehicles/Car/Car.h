@@ -246,7 +246,7 @@ static	const u16				cAsCallsnum						= 3;
 	void						UpdateSteeringWheels		();
 	void						StabilizeWheelAxes			();
 	void						UpdateSteerAnimation		();
-	bool						UpdateWheelPhysics		();
+	bool						UpdateWheelPhysics		(float StepSeconds);
 public:
 	struct SWheel;
 private:
@@ -674,6 +674,11 @@ public:
 		float								tire_particle_scale;
 		float								tire_particle_scale_min;
 		float								tire_particle_scale_max;
+		// Accumulated skid time per tire: 0 s cold, 2 s working heat, 4 s fully hot.
+		static constexpr double WetRoadSmokeHeatSeconds = 2.0;
+		static constexpr double MaxTireHeatSeconds = 2.0 * WetRoadSmokeHeatSeconds;
+		double TireHeatSeconds = 0.0;
+		u64 SkidContactStep = u64(-1);
 		u32									WaterParticleTime;
 		// Cached down-ray for Play(). It depends only on the wheel centre, so
 		// multiple contacts of the same wheel in one physics step reuse it.
@@ -1298,13 +1303,14 @@ private:
 	enum ETireSurface
 	{
 		TireSurfaceRoad,
+		TireSurfaceWetRoad,
 		TireSurfaceDirt,
 		TireSurfaceGrass,
 		TireSurfaceWater,
 	};
 
+	bool RoadIsWet = false;
 	// Dedicated wheel sounds, loaded from vehicles.ltx with LA defaults.
-	bool					UseWetRoadTireSounds = false;
 	ref_sound				m_tire_sound_road;
 	ref_sound				TireSoundRoadWet;
 	ref_sound				m_tire_sound_dirt;
@@ -1628,10 +1634,10 @@ IC	size_t				CurrentTransmission					(){return m_current_transmission_num;}
 	void UpdateWheelWaterSplash							(SWheel& Wheel, CPhysicsElement* Element, const Fvector& Center, float Radius,
 		float WaterY, u16 WaterMaterialIdx, float Immersion, float Speed, IKinematics* Kinematics);
 	ETireSurface GetTireSurface							(u16 m1_id, u16 m2_id);
-	IWallMarkArray* GetTireWallmarks						(u16 m1_id, u16 m2_id);
-	const char* GetTireParticle							(u16 m1_id, u16 m2_id);
-	ref_sound* GetTireSound								(u16 m1_id, u16 m2_id);
-	ref_sound* GetTireSkidSound							(u16 m1_id, u16 m2_id);
+	IWallMarkArray* GetTireWallmarks						(ETireSurface Surface);
+	const char* GetTireParticle							(ETireSurface Surface);
+	ref_sound* GetTireSound								(ETireSurface Surface);
+	ref_sound* GetTireSkidSound							(ETireSurface Surface);
 	void CreateSkeleton									(CSE_Abstract	*po);//creates m_pPhysicsShell
 	void Init											();
 

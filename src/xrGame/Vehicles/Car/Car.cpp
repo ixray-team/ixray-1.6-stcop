@@ -79,7 +79,7 @@ namespace
 	}
 
 	constexpr const char* DefaultExhaustParticles = "vehiclefx\\exhaust_1";
-	constexpr float WetRoadSoundMinFrictionLoss = 0.02f;
+	constexpr float WetRoadMinFrictionLoss = 0.02f;
 	constexpr float ReturnBoneAngleEpsilon = 0.001f;
 	// Minimum wheel-over-car speed difference for the low-speed slip state. Solver noise alone must not set buxe while the wheel rolls with the car.
 	constexpr float MinWheelSpinSpeed = 0.5f;
@@ -4645,7 +4645,7 @@ void CCar::PhDataUpdate(float step)
 	UpdateSteeringWheels();
 	StabilizeWheelAxes();
 
-	const bool Slip = UpdateWheelPhysics();
+	const bool Slip = UpdateWheelPhysics(step);
 	UpdateTraction(Slip);
 	UpdateWaterDrag(step);
 	UpdateReturnBones(step);
@@ -5066,7 +5066,7 @@ void CCar::UpdateSteerAnimation()
 	Driver->steer_Vehicle(float(NewState));
 }
 
-bool CCar::UpdateWheelPhysics()
+bool CCar::UpdateWheelPhysics(float StepSeconds)
 {
 	bool Slip = false;
 
@@ -5075,11 +5075,14 @@ bool CCar::UpdateWheelPhysics()
 
 	const float BaseRainFrictionLoss = m_wheels_map.empty() ? 0.f : CalculateRainFrictionLoss();
 	const float RainFrictionFactor = 1.f - clampr(BaseRainFrictionLoss * RainFrictionLossScale, 0.f, 1.f);
-	UseWetRoadTireSounds = BaseRainFrictionLoss > WetRoadSoundMinFrictionLoss;
+	RoadIsWet = BaseRainFrictionLoss > WetRoadMinFrictionLoss;
+	const u64 PhysicsStep = physics_world()->StepsNum();
 
 	for (auto& WheelEntry : m_wheels_map)
 	{
 		SWheel& Wheel = WheelEntry.second;
+		const double HeatDelta = Wheel.SkidContactStep == PhysicsStep ? StepSeconds : -StepSeconds;
+		Wheel.TireHeatSeconds = clampr(Wheel.TireHeatSeconds + HeatDelta, 0.0, SWheel::MaxTireHeatSeconds);
 
 		if (Wheel.joint && Wheel.joint->bActive)
 		{
