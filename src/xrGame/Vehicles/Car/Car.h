@@ -458,6 +458,9 @@ public:
 	float	m_mutant_hit_impulse_factor = 1.f;
 	float	m_burer_gravi_impulse_factor = 1.f;
 	float	m_burer_gravi_damage_factor = 1.f;
+	// Maximum speed (m/s) the Mincer may add to this car towards its center.
+	// Zero keeps the original behaviour without a limit.
+	float	MincerPullSpeedLimit = 0.f;
 	float	m_push_impulse_factor = 1.f;
 	float	m_ram_crash_speed_min_lower = -1.f;
 	float	m_ram_crash_speed_min_override = -1.f;
@@ -1687,6 +1690,7 @@ public:
 	void					PushByActor					(const Fvector& dir, const Fvector& world_point);
 	bool					CollisionHitStartsCooldown	(u16 bone_id, float power) override;
 	float					GetRamCorpseSpeedFactor		() const { return m_ram_corpse_speed_factor; }
+	float					GetMincerPullSpeedLimit		() const { return MincerPullSpeedLimit; }
 	virtual float			GetRamCrashSpeedMinLower		() const override { return m_ram_crash_speed_min_lower; }
 	virtual float			GetRamCrashSpeedMinOverride	() const override { return m_ram_crash_speed_min_override; }
 	virtual float			GetRamCrashSpeedMaxLower		() const override { return m_ram_crash_speed_max_lower; }

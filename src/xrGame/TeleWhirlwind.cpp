@@ -8,6 +8,7 @@
 #include "xrMessages.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "../Include/xrRender/KinematicsAnimated.h"
+#include "Vehicles/Car/Car.h"
 
 CTeleWhirlwind ::CTeleWhirlwind () 
 {
@@ -75,6 +76,11 @@ CTeleWhirlwindObject::CTeleWhirlwindObject(const STelekineticObjectParams& tele_
 	}
 	
 	set_throw_power(params.telekinesis->cast_telekinesis_telewhirlwind()->get_throw_power());
+
+	if (CCar* Car = smart_cast<CCar*>(tele_object_params.object))
+	{
+		PullSpeedLimit = Car->GetMincerPullSpeedLimit();
+	}
 }
 
 void CTeleWhirlwindObject::raise_update()
@@ -216,8 +222,21 @@ void CTeleWhirlwindObject::raise(float step)
 			{
 				force.mul(accel*E->getMass());
 			}
-			
-			
+
+			if (PullSpeedLimit > 0.f)
+			{
+				// The Mincer may add at most PullSpeedLimit m/s towards its
+				// center. The car's own velocity is never braked: if it already
+				// moves faster, the pull just stops accelerating it.
+				const float SpeedTowards = vel.dotproduct(dir);
+				const float AllowedDelta = std::max(PullSpeedLimit - SpeedTowards, 0.f) / fixed_step;
+				const float MaxForceAlong = AllowedDelta * E->getMass();
+				const float ForceAlong = force.dotproduct(dir);
+
+				if (ForceAlong > MaxForceAlong)
+					force.mad(dir, MaxForceAlong - ForceAlong);
+			}
+
 			E->applyForce(force.x,force.y+get_object()->EffectiveGravity()*E->getMass(),force.z);
 		}
 		Fvector dist;dist.sub(center,maxE->mass_Center());

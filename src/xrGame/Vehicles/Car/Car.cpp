@@ -3283,6 +3283,8 @@ void CCar::LoadHandlingAndCameraDefinitions(CInifile* ini)
 	clamp(m_burer_gravi_impulse_factor, 0.f, 5.f);
 	m_burer_gravi_damage_factor = pSettings->read_if_exists<float>(cNameSect_str(), "burer_gravi_damage_factor", m_burer_gravi_damage_factor);
 	clamp(m_burer_gravi_damage_factor, 0.f, 100.f);
+	MincerPullSpeedLimit = pSettings->read_if_exists<float>(cNameSect_str(), "mincer_pull_speed_limit", MincerPullSpeedLimit);
+	clamp(MincerPullSpeedLimit, 0.f, 100.f);
 	m_push_impulse_factor = pSettings->read_if_exists<float>(cNameSect_str(), "push_impulse_factor", m_push_impulse_factor);
 	clamp(m_push_impulse_factor, 0.f, 10.f);
 	auto ReadCrashSpeed = [&](const char* key, float& value)

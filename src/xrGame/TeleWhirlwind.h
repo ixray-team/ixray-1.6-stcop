@@ -12,6 +12,7 @@ struct CTeleWhirlwindObject : STelekineticObject
 	using inherited = STelekineticObject;
 	bool b_destroyable;
 	float throw_power;
+	float PullSpeedLimit = 0.f;
 
 	CTeleWhirlwindObject(const STelekineticObjectParams& tele_object_params);
 	void set_throw_power(float throw_pow);
