@@ -703,18 +703,18 @@ extern Fvector3 ps_ssfx_volumetric;
 //-----------------------------------------------------------------------
 #if RENDER == R_R4
 int g_SunShadowCacheMode = 1;
-int g_SunShadowRecording = 0;
+int g_SunShadowRecording = 1;
 int g_RainShadowRecording = 0;
 int g_InputLayoutMarkers = 0;
 int g_InputLayoutMarkerId = -1;
 int g_SpotShadowRecordingMode = 2;
 int g_SpotShadowDetailsWorker = 1;
 int g_SpotLightRecording = 1;
-int g_CameraStaticDrawPrepare = 0;
+int g_CameraStaticDrawPrepare = 1;
 int g_CameraStaticRecording = 0;
 int g_AsyncLightOcclusion = 1;
 int g_PrepareWorldBones = 2;
-int g_DrawStaticBeforeWorldBones = 0;
+int g_DrawStaticBeforeWorldBones = 1;
 #if defined(IXRAY_PROFILER)
 int g_SpotShadowOpaqueProfile = 0;
 #endif
