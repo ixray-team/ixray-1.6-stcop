@@ -153,6 +153,8 @@ private:
 
 private:
 	id_generator_type					m_tID_Generator;
+	// Keep released IDs unavailable to ordinary allocations until the local client has retired the old objects.
+	xr_hash_map<u16, std::optional<u32>> OfflineRemovalIds;
 	secure_messaging::seed_generator	m_seed_generator;
 
 protected:
@@ -166,16 +168,39 @@ public:
 	
 	IC void					clear_ids				()
 	{
+		OfflineRemovalIds.clear();
 		m_tID_Generator		= id_generator_type();
 	}
 	IC u16					PerformIDgen			(u16 ID)
 	{
+		if (!OfflineRemovalIds.empty())
+		{
+			if (const auto Entry = OfflineRemovalIds.find(ID);
+				Entry != OfflineRemovalIds.end() && Entry->second.has_value())
+			{
+				// The stock ALife transition reclaims this exact ID for a saved server entity.
+				Entry->second.reset();
+				return ID;
+			}
+		}
 		return				(m_tID_Generator.tfGetID(ID));
 	}
 	IC void					FreeID					(u16 ID, u32 time)
 	{
-		return				(m_tID_Generator.vfFreeID(ID, time));
+		if (!OfflineRemovalIds.empty())
+		{
+			if (const auto Entry = OfflineRemovalIds.find(ID); Entry != OfflineRemovalIds.end())
+			{
+				VERIFY(!Entry->second.has_value());
+				Entry->second = time;
+				return;
+			}
+		}
+		m_tID_Generator.vfFreeID(ID, time);
 	}
+	void HoldOfflineRemovalId(u16 Id);
+	bool HasOfflineRemovalId(u16 Id) const { return OfflineRemovalIds.contains(Id); }
+	void ReleaseOfflineRemovalIds();
 
 	void					Perform_connect_spawn	(CSE_Abstract* E, xrClientData* to, NET_Packet& P);
 	void					Perform_transfer		(NET_Packet &PR, NET_Packet &PT, CSE_Abstract* what, CSE_Abstract* from, CSE_Abstract* to);

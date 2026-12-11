@@ -567,6 +567,15 @@ public:
 			return;
 		}
 
+		if (Level().DeferOfflineSave(args))
+		{
+			return;
+		}
+		if (auto* Alife = ai().get_alife())
+		{
+			Alife->clear_last_written_save();
+		}
+
 		luabind::functor<bool> savesFunctor;
 		if (m_isSaveStatus)
 		{
@@ -584,32 +593,27 @@ public:
 		CTimer					timer;
 		timer.Start();
 #endif
-		if (!xr_strlen(S)) {
-
-			++m_iQuickSave;
-			xr_sprintf(S, "%s - %s [%i]", Core.UserName, g_pStringTable->translate("quicksave").c_str(), m_iQuickSave);
-			if (m_iQuickSave >= m_iQuickSavesCount)
-			{
-				m_iQuickSave = 0;
-			}
-
-			NET_Packet			net_packet;
-			net_packet.w_begin(M_SAVE_GAME);
-			net_packet.w_stringZ(S);
-			net_packet.w_u8(0);
-			Level().Send(net_packet, net_flags(true));
+		const bool IsQuickSave = !xr_strlen(S);
+		const int QuickSlot = m_iQuickSave + 1;
+		if (IsQuickSave)
+		{
+			xr_sprintf(S, "%s - %s [%i]", Core.UserName, g_pStringTable->translate("quicksave").c_str(), QuickSlot);
 		}
-		else {
-			if (!valid_saved_game_name(S)) {
-				Msg("! Save failed: invalid file name - %s", S);
-				return;
-			}
+		else if (!valid_saved_game_name(S))
+		{
+			Msg("! Save failed: invalid file name - %s", S);
+			return;
+		}
 
-			NET_Packet			net_packet;
-			net_packet.w_begin(M_SAVE_GAME);
-			net_packet.w_stringZ(S);
-			net_packet.w_u8(1);
-			Level().Send(net_packet, net_flags(true));
+		const auto Written = Level().SaveLocalGame(S, !IsQuickSave);
+		if (Written.empty())
+		{
+			Msg("! Could not save game '%s'", S);
+			return;
+		}
+		if (IsQuickSave)
+		{
+			m_iQuickSave = QuickSlot >= m_iQuickSavesCount ? 0 : QuickSlot;
 		}
 #ifdef DEBUG
 		Msg("Game save overhead  : %f milliseconds", timer.GetElapsed_sec() * 1000.f);
@@ -619,11 +623,11 @@ public:
 		{
 			SDrawStaticStruct* _s = CurrentGameUI()->AddCustomStatic("game_saved", true, 3.0f);
 			string256 save_name;
-			xr_strconcat(save_name, g_pStringTable->translate("st_game_saved").c_str(), ": ", S);
+			xr_strconcat(save_name, g_pStringTable->translate("st_game_saved").c_str(), ": ", Written.c_str());
 			_s->wnd()->TextItemControl()->SetText(save_name);
 		}
 
-		xr_strcat(S, ".dds");
+		xr_strconcat(S, Written.c_str(), ".dds");
 		FS.update_path(S1, "$game_saves$", S);
 
 #ifdef DEBUG
@@ -679,6 +683,11 @@ public:
 			return;
 		}
 
+		if (Level().DeferOfflineNamedLoad(saved_game))
+		{
+			return;
+		}
+		MainMenu()->CancelPendingGameSaveScreenshots();
 		if (MainMenu()->IsActive())
 			MainMenu()->Activate(false);
 
@@ -715,7 +724,13 @@ public:
 			return;
 		}
 
-		const xr_string SavedGame = CSavedGameWrapper::FindLatest();
+		if (g_pGameLevel && Level().DeferOfflineLoadLatest())
+		{
+			return;
+		}
+
+		const auto* Alife = ai().get_alife();
+		const xr_string SavedGame = CSavedGameWrapper::FindLatest(Alife ? Alife->last_written_save().c_str() : nullptr);
 		if (SavedGame.empty())
 		{
 			Msg("! Cannot load last saved game: no valid saved games found");
@@ -723,7 +738,7 @@ public:
 		}
 
 		string_path Command;
-		if (ai().get_alife())
+		if (Alife)
 		{
 			xr_strconcat(Command, "load ", SavedGame.c_str());
 		}

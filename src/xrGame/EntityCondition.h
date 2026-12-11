@@ -1,5 +1,6 @@
 #pragma once
 #include "PlayerAddiction.h"
+#include <luabind/functor.hpp>
 
 class CWound;
 class NET_Packet;
@@ -100,6 +101,14 @@ public:
 class CEntityCondition: public CEntityConditionSimple, public CHitImmunity
 {
 private:
+	struct ScriptHealthChange
+	{
+		u32 Token;
+		float Delta;
+		luabind::functor<void> Confirm;
+	};
+
+	xr_vector<ScriptHealthChange> ScriptHealthChanges;
 	bool					m_use_limping_state;
 	CEntityAlive			*m_object;
 
@@ -132,6 +141,7 @@ public:
 	virtual bool 			IsLimping				() const;
 
 	void 					ChangeHealth			(const float value);
+	bool QueueScriptHealthChange(u32 Token, float Delta, const luabind::functor<void>& Confirm);
 	void 					ChangePower				(const float value);
 	void 					ChangeRadiation			(const float value);
 	void 					ChangePsyHealth			(const float value);

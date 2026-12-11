@@ -156,6 +156,16 @@ void CScriptBinder::shedule_Update(u32 time_delta)
 	PROF_EVENT("CScriptBinder::shedule_Update");
 	if (m_object)
 	{
+#ifdef IXRAY_PROFILER_TRACY
+		if (ZoneIsActive && m_object->m_object)
+		{
+			const shared_str ObjectName = m_object->m_object->cName();
+			if (ObjectName.size() != 0)
+			{
+				ZoneText(*ObjectName, ObjectName.size());
+			}
+		}
+#endif
 		try {
 			m_object->shedule_Update(time_delta);
 		}
@@ -208,14 +218,20 @@ bool CScriptBinder::net_SaveRelevant()
 
 void CScriptBinder::net_Relcase		(CObject *object)
 {
-	PROF_EVENT("CScriptBinder::net_Relcase")
-	CGameObject						*game_object = object->cast_game_object();
-	if (m_object && game_object) {
-		try {
-			m_object->net_Relcase	(game_object->lua_game_object());
+	if (!m_object)
+	{
+		return;
+	}
+	if (auto* GameObject = object->cast_game_object())
+	{
+		PROF_EVENT("CScriptBinder::net_Relcase");
+		try
+		{
+			m_object->net_Relcase(GameObject->lua_game_object());
 		}
-		catch(...) {
-			clear			();
+		catch (...)
+		{
+			clear();
 		}
 	}
 }

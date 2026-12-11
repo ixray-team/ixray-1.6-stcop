@@ -209,8 +209,7 @@ function sim_squad_scripted:update()
         	if script_target == nil then
         		self:generic_update()
         		if self.need_to_reset_location_masks then
-        			self:set_location_types()
-        			self.need_to_reset_location_masks = false
+                    self.need_to_reset_location_masks = not self:set_location_types()
         		end
         		return
         	end
@@ -274,8 +273,7 @@ function sim_squad_scripted:update()
         		self:get_next_action(false)
         	end
         	if self.need_to_reset_location_masks then
-        		self:set_location_types()
-        		self.need_to_reset_location_masks = false
+                self.need_to_reset_location_masks = not self:set_location_types()
         	end
         
         	local cur_lvl = alife():level_name(gg_vertex_level_id(self.m_game_vertex_id))
@@ -556,8 +554,49 @@ function sim_squad_scripted:set_location_types_section (section)
     end)
 end
 
+local function IsLocationType(Value)
+    return type(Value) == "number" and Value >= 0 and Value <= 255 and Value % 1 == 0
+end
+
+local function ReadLocationMask(Squad)
+    local Graph = game_graph()
+    local VertexId = Squad.m_game_vertex_id
+    if type(VertexId) ~= "number" or VertexId < 0 or VertexId % 1 ~= 0 or not Graph:valid_vertex_id(VertexId) then
+        return nil
+    end
+
+    local Vertex = Graph:vertex(VertexId)
+    local Type0 = Vertex:LocationType(0)
+    local Type1 = Vertex:LocationType(1)
+    local Type2 = Vertex:LocationType(2)
+    local Type3 = Vertex:LocationType(3)
+    if not (IsLocationType(Type0) and IsLocationType(Type1) and IsLocationType(Type2) and IsLocationType(Type3)) then
+        return nil
+    end
+    return string.format("%d,%d,%d,%d", Type0, Type1, Type2, Type3)
+end
+
 function sim_squad_scripted:set_location_types(new_smart_name)
 	return PROF_EVENT_CLOSURE("set_location_types", function()
+        local Simulator = self.assigned_target_id and alife()
+        local Target = Simulator and Simulator:object(self.assigned_target_id)
+        if not Target then
+            self.need_to_reset_location_masks = true
+            return false
+        end
+
+        -- Capture the physical departure region before clearing the current masks.
+        local Success, LocationMask = pcall(ReadLocationMask, self)
+        if not Success or not LocationMask then
+            self.need_to_reset_location_masks = true
+            if not self.LocationMaskErrorReported then
+                log1(string.format("! [sim_squad_scripted] cannot rebuild location masks for [%s], game vertex [%s]", self:name(), tostring(self.m_game_vertex_id)))
+                self.LocationMaskErrorReported = true
+            end
+            return false
+        end
+        self.LocationMaskErrorReported = nil
+
         local default_location = "stalker_terrain"
         printf("set_location_types for squad [%s]", self:name())
         self:clear_location_types()
@@ -567,22 +606,24 @@ function sim_squad_scripted:set_location_types(new_smart_name)
             end
         end]]--
     
-        if alife():object(self.assigned_target_id):clsid() == clsid.smart_terrain then
+        if Target:clsid() == clsid.smart_terrain then
             self:set_location_types_section(default_location)
-            local old_smart_name = self.smart_id and alife():object(self.smart_id) and alife():object(self.smart_id):name()
+            local OldSmart = self.smart_id and Simulator:object(self.smart_id)
+            local old_smart_name = OldSmart and OldSmart:name()
             --printf("old_smart_name = [%s]!", tostring(old_smart_name))
             if old_smart_name then
                 self:set_location_types_section(old_smart_name)
             end
             --printf("new_smart_name = [%s]!", tostring(new_smart_name))
-            if new_smart_name then
+            new_smart_name = new_smart_name or Target:name()
+            if new_smart_name ~= old_smart_name then
                 self:set_location_types_section(new_smart_name)
             end
         else
             --printf("target is squad or actor setting [squad_terrain]!")
             self:set_location_types_section("squad_terrain")
             for k,v in pairs(simulation_objects.get_sim_obj_registry().objects) do
-                local sim_obj = alife():object(k)
+                local sim_obj = Simulator:object(k)
                 if sim_obj and sim_obj.id then
                     if sim_obj:clsid() == clsid.smart_terrain then
                         local props_base = sim_obj.props and sim_obj.props["base"]
@@ -593,6 +634,9 @@ function sim_squad_scripted:set_location_types(new_smart_name)
                 end
             end
         end
+        self:add_location_type(LocationMask)
+        self.need_to_reset_location_masks = false
+        return true
     end)
 end
 

@@ -23,41 +23,112 @@
 #include "autosave_manager.h"
 #include "../xrEngine/string_table.h"
 
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+
 XRCORE_API string_path g_bug_report_file;
+extern bool valid_saved_game_name(const char* FileName);
 
 using namespace ALife;
+
+namespace
+{
+bool WriteGameSave(const char* FileName, u32 SourceSize, const void* Data, u32 DataSize)
+{
+	namespace fs = std::filesystem;
+	const fs::path Destination(Platform::ANSI_TO_TCHAR_U8(Platform::ValidPath(FileName)));
+	std::error_code Error;
+	fs::create_directories(Destination.parent_path(), Error);
+	if (Error)
+	{
+		Msg("! Cannot create save directory for '%s': %s", FileName, Error.message().c_str());
+		return false;
+	}
+
+	// Exclusive creation keeps a concurrent writer or an abandoned temporary save intact.
+	const auto Stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+	const fs::path Temporary = Destination.parent_path() / ("ixray-saving-" + std::to_string(Stamp) + ".tmp");
+	std::ofstream Writer(Temporary, std::ios::binary | std::ios::noreplace);
+	if (!Writer.is_open())
+	{
+		Msg("! Cannot open temporary save for '%s'", FileName);
+		return false;
+	}
+
+	const u32 Header[] = {u32(-1), ALIFE_VERSION, SourceSize};
+	Writer.write(reinterpret_cast<const char*>(Header), sizeof(Header));
+	Writer.write(static_cast<const char*>(Data), DataSize);
+	Writer.flush();
+	Writer.close();
+	if (Writer)
+	{
+		// Standard filesystem rename replaces the destination atomically on the same filesystem.
+		fs::rename(Temporary, Destination, Error);
+		if (!Error)
+		{
+			return true;
+		}
+		Msg("! Cannot replace save '%s': %s", FileName, Error.message().c_str());
+	}
+	else
+	{
+		Msg("! Cannot write save '%s'", FileName);
+	}
+
+	fs::remove(Temporary, Error);
+	return false;
+}
+}
 
 CALifeStorageManager::~CALifeStorageManager()
 {
 }
 
-void CALifeStorageManager::save(const char* save_name_no_check, bool update_name)
+xr_string CALifeStorageManager::save(const char* save_name_no_check, bool update_name)
 {
-	const char* game_saves_path		= FS.get_path("$game_saves$")->m_Path;
-
-	string_path					save_name;
-	strncpy_s					(save_name, sizeof(save_name), save_name_no_check, sizeof(save_name)-5-xr_strlen(IXRAY_DEF_SAVE_EXTENSION)-xr_strlen(game_saves_path));
-
-	string_path					saveBackup;
-	xr_strcpy					(saveBackup,m_save_name);
-	if (save_name[0])
+	clear_last_written_save();
+	const auto* SavesPath = FS.get_path("$game_saves$");
+	string_path SaveName = {};
+	const auto NameLimit = sizeof(SaveName) - 5 - xr_strlen(IXRAY_DEF_SAVE_EXTENSION);
+	const auto DirectoryLength = xr_strlen(SavesPath->m_Path);
+	if (DirectoryLength >= NameLimit)
 	{
-		xr_strconcat(m_save_name, save_name, IXRAY_DEF_SAVE_EXTENSION);
+		Log("! Save directory leaves no space for a save name");
+		return {};
 	}
-	else
+	if (save_name_no_check)
 	{
-		if (!xr_strlen(m_save_name))
+		strncpy_s(SaveName, sizeof(SaveName), save_name_no_check, NameLimit - DirectoryLength);
+	}
+
+	string_path PreviousName;
+	xr_strcpy(PreviousName, m_save_name);
+	if (SaveName[0])
+	{
+		if (!valid_saved_game_name(SaveName))
 		{
-			Log("There is no file name specified!");
-			return;
+			Msg("! Save failed: invalid file name - %s", SaveName);
+			return {};
 		}
+		xr_strconcat(m_save_name, SaveName, IXRAY_DEF_SAVE_EXTENSION);
+	}
+	else if (!m_save_name[0])
+	{
+		Log("! There is no file name specified!");
+		return {};
 	}
 
+	string_path SaveFile;
+	xr_strcpy(SaveFile, m_save_name);
+	string_path FullPath;
+	FS.update_path(FullPath, "$game_saves$", SaveFile);
+	xr_strlwr(FullPath);
 	// To get the savegame fname to make our own custom save state
 	luabind::functor<void> funct1;
 	if (ai().script_engine().functor("alife_storage_manager.CALifeStorageManager_before_save", funct1))
 	{
-		funct1((const char*)m_save_name);
+		funct1((const char*)SaveFile);
 	}
 
 	u32 source_count;
@@ -75,6 +146,7 @@ void CALifeStorageManager::save(const char* save_name_no_check, bool update_name
 		time_manager().save(stream);
 		spawns().save(stream);
 		objects().save(stream);
+		SaveSmartSquads(stream);
 		registry().save(stream);
 
 		source_count = stream.tell();
@@ -84,35 +156,40 @@ void CALifeStorageManager::save(const char* save_name_no_check, bool update_name
 		dest_count = (u32)rtc_compress(dest_data, dest_count, source_data, source_count);
 	}
 
-	string_path temp;
-	FS.update_path(temp, "$game_saves$", m_save_name);
-	IWriter* writer = FS.w_open(temp);
-	writer->w_u32(u32(-1));
-	writer->w_u32(ALIFE_VERSION);
-
-	writer->w_u32(source_count);
-	writer->w(dest_data, dest_count);
+	const bool Written = WriteGameSave(FullPath, source_count, dest_data, dest_count);
 	xr_free(dest_data);
-	FS.w_close(writer);
-#ifdef DEBUG
-	Msg("* Game %s is successfully saved to file '%s' (%d bytes compressed to %d)", m_save_name, temp, source_count, dest_count + 4);
-#else // DEBUG
-	Msg("* Game %s is successfully saved to file '%s'", m_save_name, temp);
-#endif // DEBUG
-
-	// To get the savegame fname to make our own custom save states
-	luabind::functor<void> funct3;
-	if (ai().script_engine().functor("alife_storage_manager.CALifeStorageManager_after_save", funct3))
+	if (!Written)
 	{
-		funct3((const char*)m_save_name);
+		xr_strcpy(m_save_name, PreviousName);
+		return {};
+	}
+
+	// Update the virtual filesystem before any save-complete callback or immediate load.
+	FS.rescan_path(SavesPath->m_Path, false, false);
+	xr_strcpy(m_save_name, SaveFile);
+#ifdef DEBUG
+	Msg("* Game %s is successfully saved to file '%s' (%d bytes compressed to %d)", SaveFile, FullPath, source_count, dest_count + 4);
+#else
+	Msg("* Game %s is successfully saved to file '%s'", SaveFile, FullPath);
+#endif
+
+	luabind::functor<void> AfterSave;
+	if (ai().script_engine().functor("alife_storage_manager.CALifeStorageManager_after_save", AfterSave))
+	{
+		AfterSave((const char*)SaveFile);
 	}
 
 	if (!update_name)
-		xr_strcpy					(m_save_name,saveBackup);
+	{
+		xr_strcpy(m_save_name, PreviousName);
+	}
+	m_last_written_save.assign(SaveFile, xr_strlen(SaveFile) - xr_strlen(IXRAY_DEF_SAVE_EXTENSION));
+	return m_last_written_save;
 }
 
 void CALifeStorageManager::load(void* buffer, const u32& buffer_size, const char* file_name)
 {
+	clear_last_written_save();
 	IReader source(buffer, buffer_size);
 	header().load(source);
 	
@@ -134,6 +211,7 @@ void CALifeStorageManager::load(void* buffer, const u32& buffer_size, const char
 	spawns().load(source, file_name);
 	graph().on_load();
 	objects().load(source);
+	LoadSmartSquads(source);
 
 	VERIFY(can_register_objects());
 	can_register_objects(false);
@@ -233,13 +311,13 @@ bool CALifeStorageManager::load(const char* save_name_no_check)
 	return true;
 }
 
-void CALifeStorageManager::save(NET_Packet& net_packet)
+xr_string CALifeStorageManager::save(NET_Packet& net_packet)
 {
 	prepare_objects_for_save();
 
 	shared_str game_name;
 	net_packet.r_stringZ(game_name);
-	save(*game_name, !!net_packet.r_u8());
+	return save(*game_name, !!net_packet.r_u8());
 }
 
 void CALifeStorageManager::prepare_objects_for_save()

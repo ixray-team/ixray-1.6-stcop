@@ -10,6 +10,8 @@
 #include "MainMenu.h"
 #include "space_restriction_manager.h"
 #include "ai_space.h"
+#include "alife_simulator.h"
+#include "../xrEngine/XR_IOConsole.h"
 #include "../xrScripts/script_engine.h"
 #include "stalker_animation_data_storage.h"
 #include "client_spawn_manager.h"
@@ -22,6 +24,30 @@
 #include "../xrNetServer/NET_AuthCheck.h"
 #include "Actor.h"
 #include "holder_custom.h"
+#include <cstring>
+
+namespace
+{
+bool HasPendingGameSaveScreenshots()
+{
+	const auto* Menu = MainMenu();
+	return Menu && Menu->HasPendingGameSaveScreenshots();
+}
+
+bool IsGameSaveScreenshotActive()
+{
+	const auto* Menu = MainMenu();
+	return Menu && Menu->IsGameSaveScreenshotActive();
+}
+
+void CancelPendingGameSaveScreenshots()
+{
+	if (auto* Menu = MainMenu())
+	{
+		Menu->CancelPendingGameSaveScreenshots();
+	}
+}
+}
 
 #include "../xrPhysics/PhysicsCommon.h"
 
@@ -113,6 +139,14 @@ void CLevel::remove_objects	()
 
 	g_pGamePersistent->destroy_particles		(false);
 	::Sound->stop_emitters();
+
+	CancelPendingGameSaveScreenshots();
+	DeferredOfflineWorldCommands.clear();
+	if (auto* Alife = ai().get_alife())
+	{
+		Alife->ResetDeferredOfflineTransitions();
+		Alife->clear_last_written_save();
+	}
 
 //.	xr_delete									(m_seniority_hierarchy_holder);
 //.	m_seniority_hierarchy_holder				= new CSeniorityHierarchyHolder();
@@ -303,6 +337,173 @@ void CLevel::ClientSave()
 
 extern bool g_SV_Disable_Auth_Check;
 
+bool CLevel::ShouldDeferOfflineWorldCommand() const
+{
+	const auto* Alife = ai().get_alife();
+	return psNET_direct_connect && Alife &&
+		(Alife->HasDeferredOfflineClientRemoval() || Alife->IsPublishingSmartSquad() || !DeferredOfflineWorldCommands.empty());
+}
+
+bool CLevel::DeferOfflineSave(const char* Arguments)
+{
+	if (ReplayingOfflineConsoleCommand == DeferredOfflineCommandKind::Save)
+	{
+		ReplayingOfflineConsoleCommand = DeferredOfflineCommandKind::None;
+		return false;
+	}
+	if (!ShouldDeferOfflineWorldCommand())
+	{
+		return false;
+	}
+
+	DeferredOfflineWorldCommands.push_back({DeferredOfflineCommandKind::Save, Arguments});
+	return true;
+}
+
+bool CLevel::DeferOfflineLoadLatest()
+{
+	if (ReplayingOfflineConsoleCommand == DeferredOfflineCommandKind::LoadLatest)
+	{
+		ReplayingOfflineConsoleCommand = DeferredOfflineCommandKind::None;
+		return false;
+	}
+
+	const auto* Alife = ai().get_alife();
+	if (!psNET_direct_connect || !Alife)
+	{
+		return false;
+	}
+
+	const bool SaveQueued = std::any_of(DeferredOfflineWorldCommands.begin(), DeferredOfflineWorldCommands.end(),
+		[](const DeferredOfflineWorldCommand& Request)
+		{
+			return Request.Kind == DeferredOfflineCommandKind::Save || Request.PacketType == M_SAVE_GAME;
+		});
+	const bool PreviewActive = IsGameSaveScreenshotActive();
+	if (!Alife->IsPublishingSmartSquad() && !SaveQueued && !PreviewActive)
+	{
+		return false;
+	}
+	DeferredOfflineWorldCommands.push_back({DeferredOfflineCommandKind::LoadLatest});
+	return true;
+}
+
+bool CLevel::DeferOfflineNamedLoad(const char* Name)
+{
+	const auto* Alife = ai().get_alife();
+	if (!psNET_direct_connect || !Alife || (!HasPendingGameSaveScreenshots() && !Alife->IsPublishingSmartSquad()))
+	{
+		return false;
+	}
+
+	DeferredOfflineWorldCommands.clear();
+	DeferredOfflineWorldCommands.push_back({DeferredOfflineCommandKind::LoadNamed, Name});
+	return true;
+}
+
+xr_string CLevel::SaveLocalGame(const char* Name, bool UpdateName)
+{
+	auto* Alife = ai().get_alife();
+	if (!psNET_direct_connect || !Server || !Alife || Alife->IsChangingLevel())
+	{
+		return {};
+	}
+
+	NET_Packet Packet;
+	Packet.w_begin(M_SAVE_GAME);
+	Packet.w_stringZ(Name);
+	Packet.w_u8(UpdateName);
+	u16 Message;
+	Packet.r_begin(Message);
+	return Alife->save(Packet);
+}
+
+void CLevel::DispatchDeferredOfflineWorldCommands()
+{
+	if (DeferredOfflineWorldCommands.empty())
+	{
+		return;
+	}
+
+	PROF_EVENT("ALife/DispatchDeferredOfflineWorldCommands");
+	const xr_scope_exit ClearReplay([this]
+	{
+		ReplayingOfflineConsoleCommand = DeferredOfflineCommandKind::None;
+	});
+	while (!DeferredOfflineWorldCommands.empty())
+	{
+		auto* Alife = ai().get_alife();
+		if (!bReady || !game_configured || !Server || !Alife || Alife->IsChangingLevel())
+		{
+			DeferredOfflineWorldCommands.clear();
+			return;
+		}
+		const auto& Pending = DeferredOfflineWorldCommands.front();
+		const bool IsReset = Pending.Kind == DeferredOfflineCommandKind::LoadNamed ||
+			Pending.PacketType == M_LOAD_GAME || Pending.PacketType == M_RELOAD_GAME;
+		if (Alife->IsPublishingSmartSquad() || (!IsReset && Alife->HasDeferredOfflineClientRemoval()))
+		{
+			return;
+		}
+		if ((IsReset || Pending.Kind == DeferredOfflineCommandKind::LoadLatest || Pending.PacketType == M_CHANGE_LEVEL) &&
+			HasPendingGameSaveScreenshots())
+		{
+			// A following render phase submits the existing world's thumbnails.
+			return;
+		}
+
+		auto Request = std::move(DeferredOfflineWorldCommands.front());
+		DeferredOfflineWorldCommands.pop_front();
+		if (Request.Kind == DeferredOfflineCommandKind::Save)
+		{
+			xr_string Command = "save";
+			if (!Request.SaveArguments.empty())
+			{
+				Command += ' ';
+				Command += Request.SaveArguments;
+			}
+			ReplayingOfflineConsoleCommand = DeferredOfflineCommandKind::Save;
+			Console->Execute(Command.c_str());
+			ReplayingOfflineConsoleCommand = DeferredOfflineCommandKind::None;
+		}
+		else if (Request.Kind == DeferredOfflineCommandKind::LoadNamed)
+		{
+			const auto Command = "load " + Request.SaveArguments;
+			Console->Execute(Command.c_str());
+		}
+		else if (Request.Kind == DeferredOfflineCommandKind::LoadLatest)
+		{
+			ReplayingOfflineConsoleCommand = DeferredOfflineCommandKind::LoadLatest;
+			Console->Execute("load_last_save");
+			ReplayingOfflineConsoleCommand = DeferredOfflineCommandKind::None;
+		}
+		else if (Request.PacketType == M_SAVE_GAME)
+		{
+			u16 Message;
+			Request.Packet->r_begin(Message);
+			Alife->save(*Request.Packet);
+		}
+		else
+		{
+			if (IsReset)
+			{
+				DeferredOfflineWorldCommands.clear();
+				CancelPendingGameSaveScreenshots();
+			}
+			ClientID LocalClient;
+			LocalClient.set(1);
+			Server->OnMessage(*Request.Packet, LocalClient);
+			const auto* CurrentAlife = ai().get_alife();
+			if (!CurrentAlife || CurrentAlife->IsChangingLevel())
+			{
+				DeferredOfflineWorldCommands.clear();
+				CancelPendingGameSaveScreenshots();
+				return;
+			}
+		}
+	}
+}
+
 void CLevel::Send(NET_Packet& P, u32 dwFlags, u32 dwTimeout)
 {
 	if (IsDemoPlayStarted() || IsDemoPlayFinished()) return;
@@ -310,9 +511,59 @@ void CLevel::Send(NET_Packet& P, u32 dwFlags, u32 dwTimeout)
 
 	if (psNET_direct_connect)
 	{
+		u16 Message = u16(-1);
+		if (game_configured && !P.inistream && P.B.count >= sizeof(u16))
+		{
+			CopyMemory(&Message, P.B.data, sizeof(Message));
+			const bool IsReset = Message == M_LOAD_GAME || Message == M_RELOAD_GAME;
+			const bool IsLevelChange = Message == M_CHANGE_LEVEL;
+			const auto* Alife = IsReset ? ai().get_alife() : nullptr;
+			if (((Message == M_SAVE_GAME || IsLevelChange) && ShouldDeferOfflineWorldCommand()) ||
+				((IsReset || IsLevelChange) && HasPendingGameSaveScreenshots()) ||
+				(IsReset && Alife && Alife->IsPublishingSmartSquad()))
+			{
+				if (IsReset)
+				{
+					DeferredOfflineWorldCommands.clear();
+				}
+				if (IsLevelChange)
+				{
+					for (const auto& Request : DeferredOfflineWorldCommands)
+					{
+						const auto* QueuedPacket = Request.Packet.get();
+						if (Request.PacketType == Message && QueuedPacket->B.count == P.B.count &&
+							std::memcmp(QueuedPacket->B.data, P.B.data, P.B.count) == 0)
+						{
+							return;
+						}
+					}
+				}
+
+				DeferredOfflineWorldCommand Request{DeferredOfflineCommandKind::Packet};
+				Request.Packet = xr_make_unique<NET_Packet>();
+				Request.Packet->construct(P.B.data, P.B.count);
+				Request.PacketType = Message;
+				DeferredOfflineWorldCommands.push_back(std::move(Request));
+				return;
+			}
+			if (IsReset)
+			{
+				DeferredOfflineWorldCommands.clear();
+				CancelPendingGameSaveScreenshots();
+			}
+		}
+
 		ClientID	_clid;
 		_clid.set(1);
 		Server->OnMessage(P, _clid);
+		if (Message == M_CHANGE_LEVEL)
+		{
+			if (const auto* Alife = ai().get_alife(); Alife && Alife->IsChangingLevel())
+			{
+				DeferredOfflineWorldCommands.clear();
+				CancelPendingGameSaveScreenshots();
+			}
+		}
 	}
 	else if (Server && game_configured && OnServer())
 	{

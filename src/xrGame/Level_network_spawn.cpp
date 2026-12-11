@@ -5,6 +5,7 @@
 #include "game_cl_base.h"
 #include "NET_Queue.h"
 #include "ai_space.h"
+#include "alife_simulator.h"
 #include "game_level_cross_table.h"
 #include "level_graph.h"
 #include "client_spawn_manager.h"
@@ -12,7 +13,37 @@
 #include "../xrEngine/IGame_Persistent.h"
 #include "patrol_path_params.h"
 
-void CLevel::cl_Process_Spawn(NET_Packet& P)
+struct CLevel::LocalSquadSpawnContext
+{
+	u64 ParentToken;
+	xr_vector<NET_Event> Children;
+};
+
+bool CLevel::QueueClientGeneratedSquadChild(const CSE_Abstract& Child, NET_Packet& Packet)
+{
+	if (!ActiveLocalSquadSpawn || Child.ID_Parent == ALife::INVALID_OBJECT_ID)
+	{
+		return false;
+	}
+	auto* Alife = ai().get_alife();
+	const auto Token = Alife ? Alife->RecordSquadClientSpawnChild(ActiveLocalSquadSpawn->ParentToken, Child) : 0;
+	if (!Token)
+	{
+		return false;
+	}
+
+	PROF_EVENT("Spawn: Queue local squad child");
+#ifdef IXRAY_PROFILER_TRACY
+	ZoneValue((u64(Child.ID_Parent) << 16) | Child.ID);
+#endif
+	NET_Event Event{};
+	Event.import(Packet);
+	Event.SquadSpawnToken = Token;
+	ActiveLocalSquadSpawn->Children.push_back(std::move(Event));
+	return true;
+}
+
+void CLevel::cl_Process_Spawn(NET_Packet& P, u64 Token)
 {
 	// Begin analysis
 	shared_str			s_name;
@@ -26,6 +57,24 @@ void CLevel::cl_Process_Spawn(NET_Packet& P)
 	E->Spawn_Read		(P);
 	if (E->s_flags.is(M_SPAWN_UPDATE))
 		E->UPDATE_Read	(P);
+
+#ifdef IXRAY_PROFILER_TRACY
+	if (s_name.size() != 0)
+	{
+		ZoneText(*s_name, s_name.size());
+	}
+	ZoneValue(E->ID);
+#endif
+
+	auto* Alife = Token ? ai().get_alife() : nullptr;
+	auto Result = ESquadClientSpawnResult::ConfigurationRejected;
+	const xr_scope_exit AckSquadPacket([&]
+	{
+		if (Alife && ai().get_alife() == Alife)
+		{
+			Alife->OnSquadClientSpawnPacket(Token, Result);
+		}
+	});
 
 	if (!E->match_configuration())
 	{
@@ -44,8 +93,11 @@ void CLevel::cl_Process_Spawn(NET_Packet& P)
 	game_spawn_queue.push_back(E);
 	if (g_bDebugEvents)		ProcessGameSpawns();
 	/*/
-	g_sv_Spawn					(E);
-
+	const bool TrackAttachment = Alife && E->ID_Parent != ALife::INVALID_OBJECT_ID;
+	bool Attached = false;
+	const bool Spawned = g_sv_Spawn(E, TrackAttachment ? &Attached : nullptr, Alife ? Token : 0);
+	Result = !Spawned ? ESquadClientSpawnResult::SpawnFailed :
+		(TrackAttachment && !Attached ? ESquadClientSpawnResult::AttachmentRejected : ESquadClientSpawnResult::Success);
 	F_entity_Destroy			(E);
 	//*/
 };
@@ -83,8 +135,9 @@ void CLevel::g_cl_Spawn		(const char* name, u8 rp, u16 flags, Fvector pos)
 #	include "ai_debug.h"
 #endif // DEBUG
 
-void CLevel::g_sv_Spawn		(CSE_Abstract* E)
+bool CLevel::g_sv_Spawn		(CSE_Abstract* E, bool* Attached, u64 SquadSpawnToken)
 {
+	PROF_EVENT("CLevel::g_sv_Spawn");
 	//-----------------------------------------------------------------
 //	CTimer		T(false);
 
@@ -98,15 +151,55 @@ void CLevel::g_sv_Spawn		(CSE_Abstract* E)
 
 	// Client spawn
 //	T.Start		();
-	CObject*	O		= Objects.Create	(*E->s_name);
-
-	if (0==O || (!O->net_Spawn	(E))) 
+	CObject* O;
 	{
-		O->net_Destroy			( );
-		if(!g_dedicated_server)
-			client_spawn_manager().clear(O->ID());
-		Objects.Destroy			(O);
-		Msg						("! Failed to spawn entity '%s'",*E->s_name);
+		PROF_EVENT("Spawn: Create client object");
+		O = Objects.Create(*E->s_name);
+	}
+
+	LocalSquadSpawnContext LocalSpawn{SquadSpawnToken, {}};
+	const xr_scope_exit QueueChildren([&]
+	{
+		if (LocalSpawn.Children.empty())
+		{
+			return;
+		}
+		// Hand the children back to the existing drain after the owner has finished.
+		// A synchronous world reset invalidates the receipt, even on ID/address reuse.
+		auto* Alife = ai().get_alife();
+		if (!Alife)
+			return;
+		const bool Current = Alife->IsCurrentSquadClientSpawnPacket(SquadSpawnToken);
+		for (auto& Event : LocalSpawn.Children)
+		{
+			if (Current)
+				game_events->queue.push_back(std::move(Event));
+			else
+				Alife->OnSquadClientSpawnPacket(Event.SquadSpawnToken, ESquadClientSpawnResult::Discarded);
+		}
+	});
+
+	bool Spawned;
+	{
+		auto* Previous = ActiveLocalSquadSpawn;
+		ActiveLocalSquadSpawn = SquadSpawnToken && psNET_direct_connect && !IsDemoPlay() && !IsDemoSaveStarted() ?
+			&LocalSpawn : nullptr;
+		const xr_scope_exit RestoreParent([&] { ActiveLocalSquadSpawn = Previous; });
+		Spawned = O && O->net_Spawn(E);
+	}
+	if (!Spawned)
+	{
+		if (O)
+		{
+			O->net_Destroy();
+			if (!g_dedicated_server)
+			{
+				client_spawn_manager().clear(O->ID());
+			}
+			Objects.Destroy(O);
+		}
+		Msg("! Failed to spawn entity '%s'", *E->s_name);
+		return false;
 	} else {
 		if(!g_dedicated_server)
 			client_spawn_manager().callback(O);
@@ -140,6 +233,7 @@ void CLevel::g_sv_Spawn		(CSE_Abstract* E)
 
 		if (0xffff != E->ID_Parent)	
 		{
+			PROF_EVENT("Spawn: Attach to parent");
 			/*
 			// Generate ownership-event
 			NET_Packet			GEN;
@@ -155,6 +249,12 @@ void CLevel::g_sv_Spawn		(CSE_Abstract* E)
 			GEN.read_start();
 			GEN.w_u16			(u16(O->ID()));
 			cl_Process_Event(E->ID_Parent, GE_OWNERSHIP_TAKE, GEN);
+			if (Attached)
+			{
+				const auto* Child = Objects.net_Find(E->ID);
+				const auto* Parent = Objects.net_Find(E->ID_Parent);
+				*Attached = Child && Parent && !Child->getDestroy() && !Parent->getDestroy() && Child->H_Parent() == Parent;
+			}
 			//*/
 		}
 	}
@@ -172,6 +272,7 @@ void CLevel::g_sv_Spawn		(CSE_Abstract* E)
 
 	//---------------------------------------------------------
 	Game().OnSpawn(O);
+	return true;
 }
 
 CSE_Abstract *CLevel::spawn_item		(const char* section, const Fvector &position, u32 level_vertex_id, u16 parent_id, bool return_item)

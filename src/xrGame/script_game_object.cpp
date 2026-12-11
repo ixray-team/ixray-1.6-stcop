@@ -86,6 +86,13 @@ BIND_FUNCTION10	(&object(),	CScriptGameObject::GetSleepiness,		CEntityAlive,	con
 BIND_FUNCTION10	(&object(),	CScriptGameObject::GetThirst,			CEntityAlive,	conditions().GetThirst,			float,							-1);
 BIND_FUNCTION10	(&object(),	CScriptGameObject::GetIntoxication,		CEntityAlive,	conditions().GetIntoxication,	float,							-1);
 BIND_FUNCTION01	(&object(),	CScriptGameObject::SetHealth,			CEntityAlive,	conditions().ChangeHealth,		float,							float);
+
+bool CScriptGameObject::QueueScriptHealthChange(u32 Token, float Delta, const luabind::functor<void>& Confirm)
+{
+	auto* Entity = smart_cast<CEntityAlive*>(&object());
+	return Entity && !Entity->getDestroy() && Entity->conditions().QueueScriptHealthChange(Token, Delta, Confirm);
+}
+
 BIND_FUNCTION01	(&object(),	CScriptGameObject::SetPsyHealth,		CEntityAlive,	conditions().ChangePsyHealth,	float,							float);
 BIND_FUNCTION01	(&object(),	CScriptGameObject::SetPower,			CEntityAlive,	conditions().ChangePower,		float,							float);
 BIND_FUNCTION01	(&object(),	CScriptGameObject::ChangeSatiety,		CEntityAlive,	conditions().ChangeSatiety,		float,							float);

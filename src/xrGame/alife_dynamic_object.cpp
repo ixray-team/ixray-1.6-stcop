@@ -165,7 +165,7 @@ void CSE_ALifeDynamicObject::try_switch_online		()
 	}
 	
 	if (!can_switch_offline()) {
-		alife().switch_online	(this);
+		alife().switch_online(this, true);
 		return;
 	}
 

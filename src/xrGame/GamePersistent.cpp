@@ -22,6 +22,7 @@
 #include "../xrUI/UITextureMaster.h"
 
 #include "ai_space.h"
+#include "alife_simulator.h"
 #include "../xrScripts/script_engine.h"
 
 #include "holder_custom.h"
@@ -942,6 +943,23 @@ if (!g_pGameLevel)
 #endif
 	
 	UpdateDof();
+}
+
+void CGamePersistent::OnFrameMT()
+{
+	inherited::OnFrameMT();
+
+	if (!g_pGameLevel || !g_pGameLevel->bReady || !Level().game_configured ||
+		!IsGameTypeSingle() || Device.Paused() || Device.dwPrecacheFrame ||
+		!g_loading_events.empty() || load_screen_renderer.IsActive())
+	{
+		return;
+	}
+
+	if (auto* Alife = ai().get_alife())
+	{
+		Alife->ProcessDeferredOnline();
+	}
 }
 
 void CGamePersistent::OnEvent(EVENT E, u64 P1, u64 P2)

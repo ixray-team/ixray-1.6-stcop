@@ -25,6 +25,7 @@ void CSE_ALifeGroupAbstract::switch_online	()
 	R_ASSERT					(!object->m_bOnline);
 	object->m_bOnline			= true;
 
+	const bool DeferMembers = object->alife().ShouldDeferGroupMembers(*object);
 	ALife::OBJECT_IT			I = m_tpMembers.begin(), B = I;
 	ALife::OBJECT_IT			E = m_tpMembers.end();
 	u32							N = (u32)(E - I);
@@ -37,7 +38,14 @@ void CSE_ALifeGroupAbstract::switch_online	()
 			if (l_tpALifeMonsterAbstract)
 				l_tpALifeMonsterAbstract->o_torso.yaw = angle_normalize_signed((I - B)/N*PI_MUL_2);
 		}
-		object->alife().add_online	(J, false);
+		if (DeferMembers)
+		{
+			object->alife().objects().QueueDeferredOnline(J->ID, object->ID);
+		}
+		else
+		{
+			object->alife().add_online(J, false, object->ID);
+		}
 	}
 	m_bCreateSpawnPositions		= false;
 	object->alife().scheduled().remove	(object);
@@ -51,9 +59,15 @@ void CSE_ALifeGroupAbstract::switch_offline	()
 
 	R_ASSERT					(object->m_bOnline);
 	object->m_bOnline			= false;
+	object->alife().objects().CancelDeferredGroupMembers(object->ID);
 
 	ALife::OBJECT_IT			I = m_tpMembers.begin();
 	ALife::OBJECT_IT			E = m_tpMembers.end();
+	I = std::find_if(I, E, [object](ALife::_OBJECT_ID Id)
+	{
+		const auto* Member = object->alife().objects().object(Id);
+		return Member->m_bOnline;
+	});
 	if (I != E) {
 		CSE_ALifeMonsterAbstract		*tpGroupMember	= smart_cast<CSE_ALifeMonsterAbstract*>(ai().alife().objects().object(*I));
 		CSE_ALifeMonsterAbstract		*tpGroup		= smart_cast<CSE_ALifeMonsterAbstract*>(this);
@@ -73,7 +87,13 @@ void CSE_ALifeGroupAbstract::switch_offline	()
 		++I;
 	}
 	for ( ; I != E; ++I)
-		object->alife().remove_online	(ai().alife().objects().object(*I),false);
+	{
+		auto* Member = object->alife().objects().object(*I);
+		if (Member->m_bOnline)
+		{
+			object->alife().remove_online(Member, false);
+		}
+	}
 	object->alife().scheduled().add		(object);
 	object->alife().graph().add			(object,object->m_tGraphID,false);
 }
@@ -86,12 +106,28 @@ bool CSE_ALifeGroupAbstract::synchronize_location	()
 	CSE_ALifeDynamicObject		*object = smart_cast<CSE_ALifeDynamicObject*>(base());
 	VERIFY						(object);
 	
-	ALife::OBJECT_VECTOR::iterator	I = m_tpMembers.begin();
-	ALife::OBJECT_VECTOR::iterator	E = m_tpMembers.end();
-	for ( ; I != E; ++I)
-		ai().alife().objects().object(*I)->synchronize_location	();
+	CSE_ALifeDynamicObject* Leader = nullptr;
+	for (auto Id : m_tpMembers)
+	{
+		auto* Member = object->alife().objects().object(Id);
+		if (object->m_bOnline && !Member->m_bOnline)
+		{
+			continue;
+		}
 
-	CSE_ALifeDynamicObject		&member = *ai().alife().objects().object(*I);
+		Member->synchronize_location();
+		const auto* Creature = Member->cast_monster_abstract();
+		if (!Leader && (!Creature || Creature->g_Alive()))
+		{
+			Leader = Member;
+		}
+	}
+	if (!Leader)
+	{
+		return true;
+	}
+
+	CSE_ALifeDynamicObject& member = *Leader;
 	object->o_Position			= member.o_Position;
 	object->m_tNodeID			= member.m_tNodeID;
 
@@ -115,7 +151,7 @@ void CSE_ALifeGroupAbstract::try_switch_online		()
 	if (m_tpMembers.empty())
 		return;
 
-	I->try_switch_online				();
+	I->CSE_ALifeDynamicObject::try_switch_online();
 }
 
 void CSE_ALifeGroupAbstract::try_switch_offline		()
@@ -162,6 +198,8 @@ void CSE_ALifeGroupAbstract::try_switch_offline		()
 		}
 
 		// detach object from the group
+		const bool WasOnline = tpGroupMember->m_bOnline;
+		I->alife().objects().CancelDeferredGroupMember(I->ID, tpGroupMember->ID);
 		tpGroupMember->set_health			( 0.f );
 		tpGroupMember->m_bDirectControl		= true;
 		m_tpMembers.erase					(m_tpMembers.begin() + i);
@@ -177,10 +215,10 @@ void CSE_ALifeGroupAbstract::try_switch_offline		()
 
 		// and remove it from the graph point but do not remove it from the current level map
 		CSE_ALifeInventoryItem				*l_tpALifeInventoryItem = smart_cast<CSE_ALifeInventoryItem*>(tpGroupMember);
-		if (!l_tpALifeInventoryItem || !l_tpALifeInventoryItem->attached())
+		if (WasOnline && (!l_tpALifeInventoryItem || !l_tpALifeInventoryItem->attached()))
 			I->alife().graph().remove		(tpGroupMember,tpGroupMember->m_tGraphID,false);
 
-		tpGroupMember->m_bOnline			= true;
+		tpGroupMember->m_bOnline			= WasOnline;
 		--m_wCount;
 		--i;
 		--N;
@@ -193,7 +231,7 @@ void CSE_ALifeGroupAbstract::try_switch_offline		()
 	if (!I->can_switch_offline())
 		return;
 	
-	if (I->can_switch_online() || (i == N))
+	if (!I->can_switch_online() || (i == N))
 		I->alife().switch_offline			(I);
 }
 
