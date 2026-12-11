@@ -187,6 +187,12 @@ struct ShadowTile
 	R_dsgraph::RecordedDrawGroups Recorded;
 	xr_shared_ptr<const SubspaceCapture::StaticShadowDrawList> StaticDraws;
 	xr_shared_ptr<const MatrixShadowDrawList> MatrixDraws;
+	struct WorldPose
+	{
+		xr_shared_ptr<const xr_vector<Fmatrix>> Palette;
+		bool Visible = true;
+	};
+	xr_vector<WorldPose> WorldPoses;
 	u32 MatrixDrawCount = 0;
 	bool PreparedMatrix = false;
 	bool PreparedStatic = false;
@@ -382,7 +388,8 @@ BatchRejection BuildMatrixGroup(MatrixShadowDrawList& List, MatrixShadowDrawList
 		}
 		const u32 Binding = AddGeometryBinding(List.Geometry, Group.FirstBinding, Mesh.Geometry._get());
 		List.Draws.push_back({Binding, Mesh.BaseVertex, FirstIndex, PrimitiveCount});
-		List.Poses.push_back({Item.Matrix, Mesh.BoneCount ? Snapshot.Pose : nullptr, Mesh.BoneCount});
+		List.Poses.push_back({Item.Matrix, Mesh.BoneCount ? Snapshot.Pose : nullptr, Mesh.BoneCount,
+			Mesh.BoneCount ? static_cast<const CSkeletonX*>(Item.pVisual) : nullptr});
 		List.Visuals.push_back({Snapshot.Visual, Snapshot.Root});
 		Group.Vertices += VertexCount;
 		Group.Primitives += PrimitiveCount;
@@ -489,7 +496,7 @@ void BuildStaticDrawList(StaticShadowDrawList& List, SubspaceCapture::Graph& Gra
 				if (Type == MT_TREE_ST || Type == MT_TREE_PM)
 				{
 					const auto& Tree = static_cast<const FTreeVisual&>(*Item.pVisual);
-					const auto TreeRange = Tree.GetShadowDrawRange(Lod);
+					const auto TreeRange = Tree.GetDrawRangeForLod(Lod);
 					Range = {Tree.rm_geom._get(), Tree.vBase, TreeRange.VertexCount, TreeRange.FirstIndex, TreeRange.PrimitiveCount};
 					List.TreeTransforms.emplace_back().transpose(Tree.GetShadowTransform());
 				}
@@ -710,6 +717,25 @@ BatchRejection CollectPreparedMatrixDraws(ShadowTile& Tile, SubspaceCapture::Gra
 	}
 
 	const auto& List = *Tile.MatrixDraws;
+	if (CKinematics::ReadWorldRenderPose)
+	{
+		Tile.WorldPoses.resize(List.Poses.size());
+		for (size_t Index = 0; Index < List.Poses.size(); ++Index)
+		{
+			const auto& Pose = List.Poses[Index];
+			const auto& Lifetime = List.Visuals[Index];
+			if (Pose.Mesh && !Lifetime.Visual.expired() && !Lifetime.Root.expired())
+			{
+				const auto* Skeleton = Pose.Mesh->GetSkeleton();
+				if (const auto* Selected = Skeleton ? Skeleton->GetWorldRenderPose() : nullptr)
+				{
+					auto& Override = Tile.WorldPoses[Index];
+					Override.Palette = Skeleton->ShareWorldRenderPalette();
+					Override.Visible = Pose.Mesh->IsVisibleInWorldPose(*Selected);
+				}
+			}
+		}
+	}
 	for (const auto& Group : List.Groups)
 	{
 		ShadowBatch Batch;
@@ -1318,7 +1344,7 @@ private:
 		return true;
 	}
 
-	bool WriteBones(ID3D11Buffer* Buffer, u32 Offset, const MatrixShadowDrawList::Pose& Pose)
+	bool WriteBones(ID3D11Buffer* Buffer, u32 Offset, const xr_vector<Fmatrix>& Palette, u16 BoneCount)
 	{
 		D3D11_MAPPED_SUBRESOURCE Mapped{};
 		if (FAILED(Deferred->Map(Buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &Mapped)))
@@ -1326,9 +1352,9 @@ private:
 			return false;
 		}
 		auto* Rows = reinterpret_cast<Fvector4*>(static_cast<u8*>(Mapped.pData) + Offset);
-		for (u32 Index = 0; Index < Pose.BoneCount; ++Index)
+		for (u32 Index = 0; Index < BoneCount; ++Index)
 		{
-			const auto& Bone = (*Pose.Bones)[Index];
+			const auto& Bone = Palette[Index];
 			Rows[Index * 3 + 0].set(Bone.i.x, Bone.j.x, Bone.k.x, Bone.c.x);
 			Rows[Index * 3 + 1].set(Bone.i.y, Bone.j.y, Bone.k.y, Bone.c.y);
 			Rows[Index * 3 + 2].set(Bone.i.z, Bone.j.z, Bone.k.z, Bone.c.z);
@@ -1487,13 +1513,21 @@ private:
 					}
 					if (Batch.Matrix)
 					{
-						const auto& Pose = Tile.MatrixDraws->Poses[Batch.FirstDraw + Index];
+						const u32 DrawIndex = Batch.FirstDraw + Index;
+						const auto& Pose = Tile.MatrixDraws->Poses[DrawIndex];
+						const auto* Override = Tile.WorldPoses.empty() ? nullptr : &Tile.WorldPoses[DrawIndex];
+						if (Override && !Override->Visible)
+						{
+							continue;
+						}
+						const auto* Palette = Override && Override->Palette && Pose.BoneCount <= Override->Palette->size()
+							? Override->Palette.get() : Pose.Bones.get();
 						WorldView.mul_43(Tile.View, Pose.World);
 						Fmatrix WorldMatrix;
 						WorldMatrix.mul(Projection, WorldView);
 						WorldMatrix.transpose();
 						if (!WriteConstant(Matrix, Material.MatrixOffset, &WorldMatrix, sizeof(WorldMatrix)) ||
-							(Pose.Bones && !WriteBones(Bones, Material.BoneOffset, Pose)))
+							(Palette && !WriteBones(Bones, Material.BoneOffset, *Palette, Pose.BoneCount)))
 						{
 							return false;
 						}

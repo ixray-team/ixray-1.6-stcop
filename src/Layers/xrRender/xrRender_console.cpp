@@ -680,7 +680,10 @@ extern Fvector3 ps_ssfx_volumetric;
 int g_SunShadowCacheMode = 1;
 int g_SpotShadowRecordingMode = 2;
 int g_SpotLightRecording = 1;
+int g_CameraStaticDrawPrepare = 0;
 int g_AsyncLightOcclusion = 1;
+int g_PrepareWorldBones = 2;
+int g_DrawStaticBeforeWorldBones = 0;
 #if defined(IXRAY_PROFILER)
 int g_SpotShadowOpaqueProfile = 0;
 #endif
@@ -718,7 +721,10 @@ void		xrRender_initconsole	()
 	CMD1(SunShadowCacheStats, "r4_sun_shadow_cache_stats");
 	CMD4(CCC_Integer, "r4_spot_shadow_recording", &g_SpotShadowRecordingMode, 0, 2);
 	CMD4(CCC_Integer, "r4_spot_light_recording", &g_SpotLightRecording, 0, 1);
+	CMD4(CCC_Integer, "r4_static_draw_prepare", &g_CameraStaticDrawPrepare, 0, 1);
 	CMD4(CCC_Integer, "r4_light_occq_async", &g_AsyncLightOcclusion, 0, 1);
+	CMD4(CCC_Integer, "r4_world_bones_prepare", &g_PrepareWorldBones, 0, 2);
+	CMD4(CCC_Integer, "r4_static_before_bones_wait", &g_DrawStaticBeforeWorldBones, 0, 1);
 #if defined(IXRAY_PROFILER)
 	CMD4(CCC_Integer, "r4_spot_shadow_profile_opaque", &g_SpotShadowOpaqueProfile, 0, 1);
 #endif

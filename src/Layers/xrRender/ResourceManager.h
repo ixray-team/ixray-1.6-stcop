@@ -113,7 +113,13 @@ private:
 
 	// misc
 	xrCriticalSection creationGuard;
+#if RENDER == R_R4
+	xr_atomic_u32 ScopeMaskElements{0};
+#endif
 public:
+#if RENDER == R_R4
+	bool HasScopeMaskElements() const { return ScopeMaskElements.load(std::memory_order_acquire) != 0; }
+#endif
 	CTextureDescrMngr									m_textures_description;
 	xr_vector<std::pair<shared_str,RHIShaderConstant::Setup*> >	v_constant_setup;
 	lua_State*											LSVM;

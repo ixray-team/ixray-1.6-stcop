@@ -111,6 +111,9 @@ virtual	const IBoneData&		_BCL	GetBoneData(u16 bone_id) const = 0;
 #endif
 
 	virtual shared_str					getDebugName		() = 0;
+
+	virtual void SetPoseOnlyUpdateCallback(UpdateCallback) {}
+	virtual UpdateCallback GetPoseOnlyUpdateCallback() const { return nullptr; }
 };
 
 IC IKinematics* PKinematics (IRenderVisual* V) { return V?V->dcast_PKinematics():0;}

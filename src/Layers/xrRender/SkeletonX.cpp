@@ -273,7 +273,17 @@ void CSkeletonX::Render(float LOD)
 {
 	//PROF_EVENT("CSkeletonX_PM::Render");
 #if RENDER == R_R4
-	if (!SubspaceCapture::GetDrawPose(this) && !visible) return;
+	if (const auto* Pose = Parent ? Parent->GetWorldRenderPose() : nullptr)
+	{
+		if (!IsVisibleInWorldPose(*Pose))
+		{
+			return;
+		}
+	}
+	else if (!SubspaceCapture::GetDrawPose(this) && !visible)
+	{
+		return;
+	}
 #else
 	if (!visible) return;
 #endif
@@ -293,7 +303,7 @@ void CSkeletonX::Render(float LOD)
 		_Render(rm_geom, vCount, 0, dwPrimitives);
 }
 
-ICF void transfer_matrices(const SkinMatrices& BI, u16 bonecount, bool phase_normal)
+ICF void transfer_matrices(const SkinMatrices& BI, u16 bonecount, bool phase_normal, [[maybe_unused]] const Fmatrix* Previous)
 {
 #ifdef USE_DX11
 	struct arraybuff{Fvector4 buff[3];};
@@ -321,7 +331,7 @@ ICF void transfer_matrices(const SkinMatrices& BI, u16 bonecount, bool phase_nor
 				M.i.z, M.j.z, M.k.z, M.c.z
 			};
 
-			const Fmatrix& O = BI.Live[bid].mRenderTransform_old;
+			const Fmatrix& O = Previous ? Previous[bid] : BI.Live[bid].mRenderTransform_old;
 			array_old[bid] =
 			{
 				O.i.x, O.j.x, O.k.x, O.c.x,
@@ -362,19 +372,30 @@ void CSkeletonX::_Render(ref_geom& hGeom, u32 vCount, u32 iOffset, u32 pCount)
 {
 	//PROF_EVENT("CSkeletonX::_Render");
 	const Fmatrix* Pose = nullptr;
+	const Fmatrix* Previous = nullptr;
 #if RENDER == R_R4
-	if (const auto* Snapshot = SubspaceCapture::GetDrawPose(this))
+	const auto* ShadowPose = SubspaceCapture::GetDrawPose(this);
+	if (const auto* WorldPose = Parent->GetWorldRenderPose())
 	{
-		Pose = Snapshot->data();
+		Pose = WorldPose->Skin.data();
 	}
+	else if (ShadowPose)
+	{
+		Pose = ShadowPose->data();
+	}
+	const bool phase_normal = !ShadowPose && RImplementation.phase == RImplementation.PHASE_NORMAL;
+#else
+	const bool phase_normal = RImplementation.phase == RImplementation.PHASE_NORMAL;
 #endif
 	const SkinMatrices Matrices{Parent->bone_instances, Pose};
-	const bool phase_normal = !Pose && RImplementation.phase == RImplementation.PHASE_NORMAL;
 
 #ifdef USE_DX11
 	if(phase_normal)
 	{
 		Parent->StoreVisualMatrix(RCache.xforms.m_w);
+#if RENDER == R_R4
+		Previous = Parent->GetPreviousRenderPalette();
+#endif
 
 		if(RenderMode != RM_SINGLE)
 			RCache.set_xform_world_old(Parent->mOldWorldMartrix);
@@ -398,7 +419,9 @@ void CSkeletonX::_Render(ref_geom& hGeom, u32 vCount, u32 iOffset, u32 pCount)
 #ifdef USE_DX11
 			if(phase_normal)
 			{
-				Fmatrix	O; O.mul_43(Parent->mOldWorldMartrix, Parent->bone_instances[u16(RMS_boneid)].mRenderTransform_old);
+				const u16 Bone = u16(RMS_boneid);
+				Fmatrix O;
+				O.mul_43(Parent->mOldWorldMartrix, Previous ? Previous[Bone] : Parent->bone_instances[Bone].mRenderTransform_old);
 				RCache.set_xform_world_old(O);
 			}
 #endif
@@ -414,7 +437,7 @@ void CSkeletonX::_Render(ref_geom& hGeom, u32 vCount, u32 iOffset, u32 pCount)
 	case RM_SKINNING_4B:
 		{
 			//PROF_EVENT("RM_SKINNING")
-			transfer_matrices(Matrices, u16(RMS_bonecount), phase_normal);
+			transfer_matrices(Matrices, u16(RMS_bonecount), phase_normal, Previous);
 			RCache.set_Geometry(hGeom);
 			RCache.Render(ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST,0,0,vCount,iOffset,pCount);
 			//if (RM_SKINNING_1B==RenderMode)	

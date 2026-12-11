@@ -228,6 +228,13 @@ protected:
 	void _CollectBoneFaces();
 	void _DuplicateIndices(IReader* data);
 public:
+	#if RENDER == R_R4
+	CKinematics* GetSkeleton() const { return Parent; }
+	bool IsVisibleInWorldPose(const CKinematics::RenderPose& Pose) const
+	{
+		return ChildIDX < Pose.ChildVisibility.size() && Pose.ChildVisibility[ChildIDX] != 0;
+	}
+#endif
 	ICF u16 get_child_id() { return ChildIDX; };
 	ICF void set_simple_visible(bool val) { visible = val; };
 	ICF bool get_simple_visible() { return visible; };

@@ -296,7 +296,10 @@ void CRenderDevice::on_idle		()
 	{
 		StartGameThread({});
 	}
-	secondary_tasks.wait();
+	{
+		PROF_EVENT("Frame.WaitForSecondaryTasks");
+		secondary_tasks.wait();
+	}
 	if (::Render)
 	{
 		::Render->OnRenderTasksFinished();
