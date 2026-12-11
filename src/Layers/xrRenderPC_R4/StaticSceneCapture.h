@@ -6,7 +6,6 @@
 #include <thread>
 
 class CRender;
-class CameraStaticRecording;
 class CSkeletonX;
 class light;
 class FTreeVisual;
@@ -23,16 +22,6 @@ namespace R_dsgraph
 			BindPixelShaders = 1 << 2,
 			BindConstants = 1 << 3,
 			BindState = 1 << 4,
-			BindAll = BindVertexShader | BindGeometryShader | BindPixelShaders | BindConstants | BindState,
-		};
-
-		struct Mesh
-		{
-			ref_geom Geometry;
-			u32 BaseVertex;
-			u32 VertexCount;
-			u32 FirstIndex;
-			u32 PrimitiveCount;
 		};
 
 		struct Group
@@ -56,7 +45,6 @@ namespace R_dsgraph
 			u32 TreeInstanceCount = 0;
 			u32 FirstTreeLod = 0;
 			u32 TreeLodCount = 0;
-			xr_shared_ptr<const xr_vector<Mesh>> RecordingMeshes;
 		};
 
 		struct TreeBatch
@@ -75,9 +63,9 @@ namespace R_dsgraph
 			u32 Index;
 		};
 
-		void Build(StaticGraphCapture& Graph, float Start, float End, bool PrepareRecording);
+		void Build(StaticGraphCapture& Graph, float Start, float End);
 		void BuildTreeBatches(Group& DrawGroup);
-		void Draw(bool UsePreparedLod, CameraStaticRecording* Recording) const;
+		void Draw(bool UsePreparedLod) const;
 
 		StaticGraphCapture* Source = nullptr;
 		float LodStart = 0.f;
@@ -359,7 +347,6 @@ public:
 	bool TakeReadySubspaces();
 	bool CanCaptureSubspaces() const { return PendingStaticJobs.load(std::memory_order_acquire) == 0 && !SubspacesSubmitted; }
 	const CHOM::StaticView* GetReadyOcclusion();
-	const R_dsgraph::CameraStaticDraws* GetCameraRecordingDraws(const CRender& Renderer) const;
 	bool Adopt(CRender& Renderer, bool Deferred, bool ZFill, bool SingleSector);
 	void TryPublish();
 
@@ -381,7 +368,6 @@ private:
 		bool ZFill;
 		bool Distortion;
 		bool PrepareDraws;
-		bool PrepareRecording;
 
 		bool Matches(const CameraInput& Other) const;
 	};
