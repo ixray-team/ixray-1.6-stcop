@@ -82,7 +82,6 @@
 	</button>
 
 	<ui_c_navi_upgrade>
-		<wnd_selector_info wnd="BagList" 				wnd_l=""				wnd_r=""/>
 	</ui_c_navi_upgrade>
 
 </window>

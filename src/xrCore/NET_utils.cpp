@@ -185,7 +185,8 @@ void NET_Packet::w_seek	(u32 pos, const void* p, u32 count)
 void NET_Packet::r_seek	(u32 pos)
 {
 	INI_ASSERT		(r_seek)
-	VERIFY			(pos < B.data.size());
+	// Seeking to the end is valid: scripts rewind empty packets with r_seek(0).
+	VERIFY			(pos <= B.data.size());
 	r_pos			= pos;
 }
 

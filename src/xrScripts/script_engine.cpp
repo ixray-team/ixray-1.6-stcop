@@ -446,7 +446,8 @@ void CScriptEngine::process_file_if_exists(const char* file_name, bool warn_if_n
 	if (!*file_name)
 		return;
 
-	if (!m_reload_modules && namespace_loaded(file_name))
+	const bool IsGlobalScript = xr_strcmp(file_name, "_g") == 0;
+	if (!m_reload_modules && (IsGlobalScript ? GlobalScriptLoaded : namespace_loaded(file_name)))
 		return;
 
 	script_list_type::iterator it = xray_scripts.find(xr_string(file_name));
@@ -455,7 +456,11 @@ void CScriptEngine::process_file_if_exists(const char* file_name, bool warn_if_n
 		Msg("* loading script %s.script", file_name);
 		m_reload_modules = false;
 
-		load_file_into_namespace(it->second.c_str(), strcmp(file_name, "_g") == 0 ? "_G" : file_name);
+		load_file_into_namespace(it->second.c_str(), IsGlobalScript ? "_G" : file_name);
+		if (IsGlobalScript)
+		{
+			GlobalScriptLoaded = true;
+		}
 		return;
 	}
 

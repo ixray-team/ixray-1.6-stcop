@@ -598,7 +598,9 @@ void CSE_ALifeObject::STATE_Read			(NET_Packet &tNetPacket, u16 size)
 	if (m_wVersion > 111)
 		tNetPacket.r_u32		(m_spawn_story_id);
 
-	if (m_wVersion > 134)
+	// Mirrors STATE_Write: the script story ID is present only for spawn flag B. Objects created at runtime
+	// do not have the flag, and scripts rewrite their state with STATE_Write/STATE_Read.
+	if (m_wVersion > 134 && s_flags.test(M_SPAWN_FLAG_B))
 		tNetPacket.r_stringZ(m_script_story_ID);
 }
 
