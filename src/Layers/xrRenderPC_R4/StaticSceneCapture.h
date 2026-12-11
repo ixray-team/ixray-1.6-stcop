@@ -49,6 +49,8 @@ namespace R_dsgraph
 			u32 FirstLod;
 			u8 Bindings;
 			int TreeSlot;
+			int BaseTextureStage;
+			bool PackedMeshes = true;
 			u32 FirstTreeBatch = 0;
 			u32 TreeBatchCount = 0;
 			u32 TreeInstanceCount = 0;

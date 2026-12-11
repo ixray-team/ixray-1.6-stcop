@@ -29,6 +29,7 @@ protected:
 		u32 LodIndex = 0;
 #endif
 	};
+	void RenderSingle(const DrawRange& Range);
 
 #if defined(USE_DX11) && RENDER == R_R4
 	ref_declaration InstanceDeclaration;
@@ -58,6 +59,7 @@ public:
 	u32 GetInstanceIndex() const { return InstanceIndex; }
 	void RenderInstances(FTreeVisual* const* Trees, u32 Count, const DrawRange& Range, u32 Slot);
 	void RenderPreparedInstances(const DrawRange& Range, u32 Slot, u32 Count, u32 Offset);
+	void RenderWithInstanceSlot(float Lod, int Slot);
 #endif
 	virtual void Render			(float LOD		);									// LOD - Level Of Detail  [0.0f - min, 1.0f - max], Ignored
 	virtual void Load			(const char* N, IReader *data, u32 dwFlags);

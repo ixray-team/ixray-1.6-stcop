@@ -88,15 +88,19 @@ IC void CBackend::Render(ERHI_PRIMITIVE_TOPOLOGY topology, u32 baseV, u32 startV
     stat.verts += countV;
     stat.polys += PC;
 
-    GRHI->SetPrimitiveTopology(topology);
-    GRHI->ShaderResourceCache->Apply();
-    GRHI->ApplyRenderTargetChange();
-    GRHI->StateManager->Apply();
-
-    // State manager may alter constants
-    constants.flush();
-
+    ApplyIndexedDrawState(topology);
     GRHI->DrawIndexed(baseV, startV, countV, startI, PC);
+}
+
+ICF void CBackend::ApplyIndexedDrawState(ERHI_PRIMITIVE_TOPOLOGY Topology)
+{
+	GRHI->SetPrimitiveTopology(Topology);
+	GRHI->ShaderResourceCache->Apply();
+	GRHI->ApplyRenderTargetChange();
+	GRHI->StateManager->Apply();
+
+	// The state manager can write constants.
+	constants.flush();
 }
 
 IC void CBackend::Render(ERHI_PRIMITIVE_TOPOLOGY topology, u32 startV, u32 PC)

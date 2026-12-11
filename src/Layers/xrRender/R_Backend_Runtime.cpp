@@ -5,6 +5,7 @@ using namespace DirectX;
 #include "../../xrCore/Collision/Frustum.h"
 
 #if defined(USE_DX11) && RENDER == R_R4
+#include <utility>
 #include "../../xrEngine/xr_object.h"
 #include "FBasicVisual.h"
 #include "r__dsgraph_types.h"
@@ -191,6 +192,9 @@ void CBackend::Invalidate	()
 	for (u32 hs_it =0; hs_it < mtMaxHullShaderTextures;)	textures_hs	[hs_it++]	= 0;
 	for (u32 ds_it =0; ds_it < mtMaxDomainShaderTextures;)	textures_ds	[ds_it++]	= 0;
 	for (u32 cs_it =0; cs_it < mtMaxComputeShaderTextures;)	textures_cs	[cs_it++]	= 0;
+#if RENDER == R_R4
+	TextureEnds.fill(0);
+#endif
 #endif //USE_DX11
 
 	for (u32 ps_it =0; ps_it < mtMaxPixelShaderTextures;)	textures_ps	[ps_it++]	= nullptr;
@@ -332,8 +336,19 @@ void CBackend::set_Textures(STextureList* _T)
 #endif
 	}
 
+	// Slots above the previous list's high-water marks are already clear.
+#if defined(USE_DX11) && RENDER == R_R4
+	const auto PreviousEnds = std::exchange(TextureEnds, xr_array<int, 6>{
+		_last_ps + 1, _last_vs + 1, _last_gs + 1, _last_hs + 1, _last_ds + 1, _last_cs + 1});
+#else
+	constexpr int PreviousEnds[] = {mtMaxPixelShaderTextures, mtMaxVertexShaderTextures
+#ifdef USE_DX11
+		, mtMaxGeometryShaderTextures, mtMaxHullShaderTextures, mtMaxDomainShaderTextures, mtMaxComputeShaderTextures
+#endif
+	};
+#endif
 	// clear remaining stages (PS)
-	for (++_last_ps; _last_ps < mtMaxPixelShaderTextures; _last_ps++)
+	for (++_last_ps; _last_ps < PreviousEnds[0]; _last_ps++)
 	{
 		if (!textures_ps[_last_ps])
 			continue;
@@ -342,7 +357,7 @@ void CBackend::set_Textures(STextureList* _T)
 		GRHI->ShaderResourceCache->SetPSResource(_last_ps, nullptr);
 	}
 	// clear remaining stages (VS)
-	for (++_last_vs; _last_vs < mtMaxVertexShaderTextures; _last_vs++)
+	for (++_last_vs; _last_vs < PreviousEnds[1]; _last_vs++)
 	{
 		if (!textures_vs[_last_vs])
 			continue;
@@ -353,7 +368,7 @@ void CBackend::set_Textures(STextureList* _T)
 
 #ifdef USE_DX11
 	// clear remaining stages (VS)
-	for (++_last_gs; _last_gs < mtMaxGeometryShaderTextures; _last_gs++)
+	for (++_last_gs; _last_gs < PreviousEnds[2]; _last_gs++)
 	{
 		if (!textures_gs[_last_gs])
 			continue;
@@ -362,7 +377,7 @@ void CBackend::set_Textures(STextureList* _T)
 		GRHI->ShaderResourceCache->SetGSResource(_last_gs, nullptr);
 	}
 
-	for (++_last_hs; _last_hs < mtMaxHullShaderTextures; _last_hs++)
+	for (++_last_hs; _last_hs < PreviousEnds[3]; _last_hs++)
 	{
 		if (!textures_hs[_last_hs])
 			continue;
@@ -370,7 +385,7 @@ void CBackend::set_Textures(STextureList* _T)
 		textures_hs[_last_hs] = 0;
 		GRHI->ShaderResourceCache->SetHSResource(_last_hs, nullptr);
 	}
-	for (++_last_ds; _last_ds < mtMaxDomainShaderTextures; _last_ds++)
+	for (++_last_ds; _last_ds < PreviousEnds[4]; _last_ds++)
 	{
 		if (!textures_ds[_last_ds])
 			continue;
@@ -378,7 +393,7 @@ void CBackend::set_Textures(STextureList* _T)
 		textures_ds[_last_ds] = 0;
 		GRHI->ShaderResourceCache->SetDSResource(_last_ds, nullptr);
 	}
-	for (++_last_cs; _last_cs < mtMaxComputeShaderTextures; _last_cs++)
+	for (++_last_cs; _last_cs < PreviousEnds[5]; _last_cs++)
 	{
 		if (!textures_cs[_last_cs])
 			continue;
