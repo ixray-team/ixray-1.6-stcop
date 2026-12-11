@@ -127,6 +127,7 @@ public:
 private:
 	xr_unique_ptr<StaticSceneCapture> StaticCapture;
 	xr_unique_ptr<SpotShadowRecording> SpotShadowRecorder;
+	xr_unique_ptr<SpotShadowRecording> SunShadowRecorder;
 	u32 PreparedNormalShadowFrame = u32(-1);
 	xr_vector<std::optional<SpotLightRecording::PagePlan>> NormalSpotPlans;
 	std::optional<SpotLightRecording::PagePlan> NormalTailPlan;
@@ -198,7 +199,7 @@ public:
 	void							render_menu					();
 	void							render_rain					(SubspaceCapture::Graph& Graph);
 
-	void							render_sun_cascade			(u32 cascade_ind);
+	void render_sun_cascade(u32 cascade_ind, const R_dsgraph::RecordedDrawGroups* Recorded);
 	void							init_cacades				();
 	void							render_sun_cascades			();
 	int GetSunShadowCacheMode() const;

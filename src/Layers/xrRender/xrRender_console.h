@@ -235,6 +235,7 @@ enum
 
 #if RENDER == R_R4
 extern int g_SunShadowCacheMode;
+extern int g_SunShadowRecording;
 extern int g_InputLayoutMarkers;
 extern int g_InputLayoutMarkerId;
 extern int g_SpotShadowRecordingMode;

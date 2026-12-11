@@ -832,12 +832,12 @@ void SubspaceCapture::BuildSpotMatrixDraws(Graph& Input)
 class SpotShadowRecording::Frame
 {
 public:
-	Frame()
+	explicit Frame(bool Sun) : Sun(Sun)
 	{
 		ID3D11DeviceContext* Context = nullptr;
 		if (FAILED(RDevice->CreateDeferredContext(0, &Context)))
 		{
-			Msg("! R4 spot shadow recording: cannot create a deferred context");
+			Msg("! R4 %s shadow recording: cannot create a deferred context", Sun ? "sun" : "spot");
 			return;
 		}
 		Deferred.reset(Context);
@@ -924,6 +924,90 @@ public:
 		{
 			BuildAtlas();
 			BuffersReady = PrepareBuffers();
+		}
+	}
+
+	void PrepareSun(CRender& Renderer, std::span<SubspaceCapture::Graph* const> Graphs)
+	{
+		PROF_EVENT("Render.SunShadow.PrepareRecording");
+		if (!Deferred || State.load(std::memory_order_acquire) == WorkState::Pending)
+		{
+			return;
+		}
+
+		PreparedFrame = u32(-1);
+		SunCommands.reset();
+		Tiles.clear();
+		PreparedBindings.clear();
+		Batches.clear();
+		Materials.clear();
+		Bindings.clear();
+		SunStats = {};
+		AlphaReference = ps_r2_def_aref_quality / 255.0f;
+		const float Size = float(Renderer.o.smapsize);
+		const D3D11_VIEWPORT Viewport{0.0f, 0.0f, Size, Size, 0.0f, 1.0f};
+		for (u32 Index = 0; Index < Graphs.size(); ++Index)
+		{
+			auto& Graph = *Graphs[Index];
+			auto& Tile = Tiles.emplace_back();
+			Tile.View = Fidentity;
+			Tile.Projection = Graph.Transform;
+			Tile.Viewport = Viewport;
+			Tile.FirstBatch = u32(Batches.size());
+
+			auto* View = Renderer.Target->rt_smap_depth_sun_dsv[Index];
+			SunDepth[Index] = Retain(static_cast<ID3D11DepthStencilView*>(View->GetRawDSV()));
+			if (!SunDepth[Index])
+			{
+				return;
+			}
+			// Subspace capture prepares the draw ranges. Let the immediate path handle any
+			// graphs captured before recording was enabled or with different LOD settings.
+			if (Graph.SpotStaticDraws && (!Graph.SpotStaticDraws->HasProgressive ||
+				(Graph.SpotLodStart == r_ssaGLOD_start && Graph.SpotLodEnd == r_ssaGLOD_end)))
+			{
+				const auto Rejection = CollectPreparedStaticDraws(Tile, Graph, Bindings, Materials, Batches, PreparedBindings);
+				Tile.Recorded.StaticComplete = Rejection == BatchRejection::None;
+			}
+			Tile.BatchCount = u32(Batches.size()) - Tile.FirstBatch;
+			SunStats.Add(Tile.Stats);
+		}
+
+		if (Batches.empty())
+		{
+			return;
+		}
+		if (SunStats.TreeDraws)
+		{
+			TreeWind = FTreeVisual::CaptureShadowWind();
+		}
+		Color = Retain(static_cast<ID3D11RenderTargetView*>(Renderer.Target->rt_smap_surf->pRT->GetRawRTV()));
+		PreparedFrame = Device.dwFrame;
+		State.store(WorkState::Pending, std::memory_order_release);
+		State.notify_one();
+	}
+
+	void TryExecuteSun(std::span<const R_dsgraph::RecordedDrawGroups*> Recorded)
+	{
+		if (PreparedFrame != Device.dwFrame)
+		{
+			return;
+		}
+		if (State.load(std::memory_order_acquire) != WorkState::Ready)
+		{
+			PROF_EVENT("Render.SunShadow.RecordingLate");
+			return;
+		}
+		if (!SunCommands)
+		{
+			return;
+		}
+
+		PROF_EVENT("Render.SunShadow.Execute");
+		Execute(SunCommands, SunStats);
+		for (u32 Index = 0; Index < Recorded.size(); ++Index)
+		{
+			Recorded[Index] = &Tiles[Index].Recorded;
 		}
 	}
 
@@ -1274,7 +1358,7 @@ private:
 	bool PrepareBuffers()
 	{
 		PROF_EVENT("Render.SpotShadow.PrepareBuffers");
-		if (!Coverage.Draws.Draws || !Color || !Depth)
+		if (!(Sun ? SunStats.Draws : Coverage.Draws.Draws) || !Color || (!Sun && !Depth))
 		{
 			return false;
 		}
@@ -1336,8 +1420,9 @@ private:
 
 	void Run()
 	{
-		Platform::SetThreadName("X-Ray Shadow Recording");
-		PROF_THREAD("X-Ray Shadow Recording");
+		const char* Name = Sun ? "X-Ray Sun Shadow Recording" : "X-Ray Shadow Recording";
+		Platform::SetThreadName(Name);
+		PROF_THREAD(Name);
 		for (;;)
 		{
 			const auto Work = State.load(std::memory_order_acquire);
@@ -1348,6 +1433,18 @@ private:
 			if (Work != WorkState::Pending)
 			{
 				State.wait(Work, std::memory_order_acquire);
+				continue;
+			}
+			if (Sun)
+			{
+				PROF_EVENT("Render.SunShadow.Record");
+				if (PrepareBuffers())
+				{
+					constexpr xr_array<u32, 3> Cascades{0, 1, 2};
+					SunCommands = RecordCommands(Cascades, false);
+				}
+				State.store(WorkState::Ready, std::memory_order_release);
+				State.notify_all();
 				continue;
 			}
 			PROF_EVENT("Render.SpotShadow.Worker");
@@ -1419,12 +1516,12 @@ private:
 		const bool Complete = RecordDraws(TileIndices, MatrixOnly);
 		ID3D11CommandList* List = nullptr;
 		{
-			PROF_EVENT("Render.SpotShadow.Finish");
+			PROF_EVENT("Render.ShadowMap.Finish");
 			if (SUCCEEDED(Deferred->FinishCommandList(FALSE, &List)) && Complete)
 			{
 				return ComOwner<ID3D11CommandList>(List);
 			}
-			PROF_EVENT("Render.SpotShadow.RecordFailed");
+			PROF_EVENT("Render.ShadowMap.RecordFailed");
 		}
 		ComOwner<ID3D11CommandList> Discard(List);
 		return {};
@@ -1511,14 +1608,17 @@ private:
 		auto* Alpha = AlphaBuffer.get();
 		auto* Bones = BoneBuffer.get();
 		Deferred->ClearState();
-		if (!MatrixOnly)
+		if (!Sun && !MatrixOnly)
 		{
 			// White is the neutral multiplier for the translucent shadow pass.
 			const float ClearColor[4]{1.0f, 1.0f, 1.0f, 1.0f};
 			Deferred->ClearRenderTargetView(ColorTarget, ClearColor);
 			Deferred->ClearDepthStencilView(Depth.get(), D3D11_CLEAR_DEPTH, 1.0f, 0);
 		}
-		Deferred->OMSetRenderTargets(1, &ColorTarget, Depth.get());
+		if (!Sun)
+		{
+			Deferred->OMSetRenderTargets(1, &ColorTarget, Depth.get());
+		}
 		Deferred->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 		Deferred->VSSetConstantBuffers(0, 1, &Matrix);
 		if (Alpha)
@@ -1536,7 +1636,13 @@ private:
 		for (const auto TileIndex : TileIndices)
 		{
 			const auto& Tile = Tiles[TileIndex];
-			const auto Projection = CRenderTarget::GetSpotShadowRasterProjection(Tile.Projection, Tile.Size);
+			if (Sun)
+			{
+				auto* Slice = SunDepth[TileIndex].get();
+				Deferred->OMSetRenderTargets(1, &ColorTarget, Slice);
+				Deferred->ClearDepthStencilView(Slice, D3D11_CLEAR_DEPTH, 1.0f, 0);
+			}
+			const auto Projection = Sun ? Tile.Projection : CRenderTarget::GetSpotShadowRasterProjection(Tile.Projection, Tile.Size);
 			Fmatrix WorldView;
 			WorldView.mul_43(Tile.View, Identity);
 			Fmatrix TileMatrix;
@@ -1663,6 +1769,10 @@ private:
 	xr_array<ComOwner<ID3D11Buffer>, 2> TreeBuffers;
 	ComOwner<ID3D11RenderTargetView> Color;
 	ComOwner<ID3D11DepthStencilView> Depth;
+	xr_array<ComOwner<ID3D11DepthStencilView>, 3> SunDepth;
+	ComOwner<ID3D11CommandList> SunCommands;
+	ShadowDrawStats SunStats;
+	const bool Sun;
 	// The worker consumes captured native resources and never traverses a live subspace graph.
 	ShaderGeometryBindings Bindings;
 	ShadowMaterials Materials;
@@ -1701,8 +1811,8 @@ void SpotShadowRecording::FrameDeleter::operator()(Frame* Value) const noexcept
 	xr_delete(Value);
 }
 
-SpotShadowRecording::SpotShadowRecording()
-	: Data(xr_make_unique<Frame>().release())
+SpotShadowRecording::SpotShadowRecording(Kind Type)
+	: Data(xr_make_unique<Frame>(Type == Kind::Sun).release())
 {
 }
 
@@ -1755,6 +1865,16 @@ void SpotShadowRecording::DescribePixelShader(ID3D11PixelShader& Shader, ID3D11S
 void SpotShadowRecording::Prepare(CRender& Renderer, const light_Package& Lights, int Mode, bool DetailsPrepared)
 {
 	Data->Prepare(Renderer, Lights, Mode, DetailsPrepared);
+}
+
+void SpotShadowRecording::PrepareSun(CRender& Renderer, std::span<SubspaceCapture::Graph* const> Graphs)
+{
+	Data->PrepareSun(Renderer, Graphs);
+}
+
+void SpotShadowRecording::TryExecuteSun(std::span<const R_dsgraph::RecordedDrawGroups*> Recorded)
+{
+	Data->TryExecuteSun(Recorded);
 }
 
 bool SpotShadowRecording::TryApplyLayout(xr_vector<light*>& Lights)
