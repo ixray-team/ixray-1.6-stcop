@@ -26,6 +26,11 @@ private:
 	xr_vector<_Q>			pool;		// sorted (max ... min), insertions are usually at the end
 	xr_vector<_Q>			used;		// id's are generated from this and it is cleared from back only
 	xr_vector<u32>			fids;		// free id's
+	_Q DetachQuery(u32& Id);
+	void RecycleQuery(const _Q& Query);
+#if RENDER == R_R4
+	xr_vector<_Q> DeferredQueries;
+#endif
 public:
 #ifdef USE_DX11
 	typedef	u64		occq_result;
@@ -43,4 +48,8 @@ public:
 	occq_result		occq_get		(u32&	ID		);
 	void			occq_refresh		();
 	void			occq_stats		();
+#if RENDER == R_R4
+	occq_result GetLightResult(u32& Id);
+	void RecycleDeferredQueries();
+#endif
 };
