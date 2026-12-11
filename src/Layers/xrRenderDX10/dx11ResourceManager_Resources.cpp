@@ -237,20 +237,9 @@ void	CResourceManager::_DeleteVS			(const SVS* vs)
 	if (I!=m_vs.end())	
 	{
 		m_vs.erase(I);
-		xr_vector<SDeclaration*>::iterator iDecl;
-		for (iDecl = v_declarations.begin(); iDecl!=v_declarations.end(); ++iDecl)
+		for (auto* Declaration : v_declarations)
 		{
-			xr_map<ID3DBlob*, ID3DInputLayout*>::iterator iLayout;
-			iLayout = (*iDecl)->vs_to_layout.find(vs->signature->signature);
-#if RENDER == R_R4
-			(*iDecl)->ReportedInputLayouts.erase(vs);
-#endif
-			if (iLayout!=(*iDecl)->vs_to_layout.end())
-			{
-				//	Release vertex layout
-				_RELEASE(iLayout->second);
-				(*iDecl)->vs_to_layout.erase(iLayout);
-			}
+			Declaration->RemoveInputLayoutReport(vs);
 		}
 		return;
 	}
@@ -962,6 +951,13 @@ void CResourceManager::_DeleteInputSignature(const SInputSignature* pSignature)
 {
 	if (0==(pSignature->dwFlags&xr_resource_flagged::RF_REGISTERED))	return;
 	xrCriticalSectionGuard guard(creationGuard);
-	if (reclaim(v_input_signature, pSignature))						return;
-	Msg	("! ERROR: Failed to find compiled constant buffer");
+	if (reclaim(v_input_signature, pSignature))
+	{
+		for (auto* Declaration : v_declarations)
+		{
+			Declaration->RemoveInputLayout(pSignature);
+		}
+		return;
+	}
+	Msg("! ERROR: Failed to find compiled input signature");
 }

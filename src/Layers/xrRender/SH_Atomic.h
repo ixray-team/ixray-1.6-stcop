@@ -5,6 +5,7 @@
 #include "tss_def.h"
 
 #ifdef USE_DX11
+#	include "../../xrCore/xrSyncronize.h"
 #	include "../xrRenderDX10/StateManager/dx10State.h"
 #else
 #	include "../xrRenderDX9/xrD3DDefs.h"
@@ -125,16 +126,27 @@ struct ECORE_API SState : public xr_resource_flagged
 typedef	resptr_core<SState,resptr_base<SState> >	ref_state;
 
 //////////////////////////////////////////////////////////////////////////
+#ifdef USE_DX11
+#pragma pack(pop)
+#endif
+
 struct ECORE_API SDeclaration : public xr_resource_flagged
 {
 #ifdef USE_DX11
-	//	Maps input signature to input layout
-	xr_map<ID3DBlob*, ID3DInputLayout*> vs_to_layout;
 	xr_vector<RHIInputElementDesc> dx10_dcl_code;
-	HRESULT GetOrCreateInputLayout(ID3DBlob* Signature, ID3DInputLayout*& Layout);
-#if RENDER == R_R4
+	HRESULT GetOrCreateInputLayout(const SVS& Shader, u32 Stride, ID3DInputLayout*& Layout);
+	void RemoveInputLayout(const SInputSignature* Signature);
+	void LogInputLayoutFailure(const SVS& Shader, u32 Stride, HRESULT Result) const;
+	bool MarkInputLayoutReported(const SVS& Shader, bool HasDraw);
+	void RemoveInputLayoutReport(const SVS* Shader);
+
+private:
+	xrSRWLock InputLayoutLock;
+	// A null layout represents E_INVALIDARG for this signature.
+	xr_map<const SInputSignature*, ID3DInputLayout*> InputLayouts;
 	xr_map<const SVS*, bool> ReportedInputLayouts;
-#endif
+
+public:
 #else //USE_DX11	//	Don't need it: use ID3DInputLayout instead
 					//	which is per ( declaration, VS input layout) pair
 	IDirect3DVertexDeclaration9*		dcl;
@@ -146,5 +158,7 @@ struct ECORE_API SDeclaration : public xr_resource_flagged
 };
 typedef	resptr_core<SDeclaration,resptr_base<SDeclaration> >	ref_declaration;
 
+#ifndef USE_DX11
 #pragma pack(pop)
+#endif
 #endif //sh_atomicH

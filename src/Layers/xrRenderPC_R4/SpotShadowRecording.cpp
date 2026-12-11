@@ -303,7 +303,7 @@ BatchRejection BindGeometry(const SVS& Shader, GeometryBindingMap& Bindings, con
 			return BatchRejection::Geometry;
 		}
 		ID3D11InputLayout* Layout = nullptr;
-		if (FAILED(Geometry->dcl->GetOrCreateInputLayout(Shader.signature->signature, Layout)) || !Layout)
+		if (FAILED(Geometry->dcl->GetOrCreateInputLayout(Shader, Geometry->vb_stride, Layout)) || !Layout)
 		{
 			return BatchRejection::InputLayout;
 		}

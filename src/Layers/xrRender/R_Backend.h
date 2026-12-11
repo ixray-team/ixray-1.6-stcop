@@ -341,7 +341,7 @@ public:
 #ifdef USE_DX11
 private:
 	//	DirectX 10 internal functionality
-	void	ApplyVertexLayout();
+	bool ApplyVertexLayout();
 #if RENDER == R_R4
 	void ReportInputLayoutFailure(HRESULT Result);
 
@@ -356,6 +356,13 @@ public:
 
 private:
 	const SVS* InputLayoutShader;
+	struct CachedInputLayout
+	{
+		ref_declaration Declaration;
+		ref_input_sign Signature;
+		ID3DInputLayout* Layout = nullptr;
+	};
+	xr_array<CachedInputLayout, 64> InputLayoutCache;
 #if RENDER == R_R4
 	const R_dsgraph::_MatrixItem* InputLayoutDraw = nullptr;
 #ifdef DEBUG_DRAW

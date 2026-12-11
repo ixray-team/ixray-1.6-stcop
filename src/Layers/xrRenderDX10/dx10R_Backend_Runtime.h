@@ -41,6 +41,11 @@ IC void CBackend::RenderInstancedIndexed(ERHI_PRIMITIVE_TOPOLOGY topology, u32 b
 		topology = ERHI_PRIMITIVE_TOPOLOGY::CONTROL_POINT_3_PATCH;
 	}
 
+	if (!ApplyVertexLayout())
+	{
+		return;
+	}
+
 	stat.calls++;
 	stat.verts += countV;
 	stat.polys += PC;
@@ -49,7 +54,6 @@ IC void CBackend::RenderInstancedIndexed(ERHI_PRIMITIVE_TOPOLOGY topology, u32 b
 
 	GRHI->ShaderResourceCache->Apply();
 	GRHI->ApplyRenderTargetChange();
-	ApplyVertexLayout();
 	GRHI->StateManager->Apply();
 	
 	//	State manager may alter constants
@@ -75,6 +79,11 @@ IC void CBackend::Render(ERHI_PRIMITIVE_TOPOLOGY topology, u32 baseV, u32 startV
         topology = ERHI_PRIMITIVE_TOPOLOGY::CONTROL_POINT_3_PATCH;
     }
 
+	if (!ApplyVertexLayout())
+	{
+		return;
+	}
+
     stat.calls++;
     stat.verts += countV;
     stat.polys += PC;
@@ -82,7 +91,6 @@ IC void CBackend::Render(ERHI_PRIMITIVE_TOPOLOGY topology, u32 baseV, u32 startV
     GRHI->SetPrimitiveTopology(topology);
     GRHI->ShaderResourceCache->Apply();
     GRHI->ApplyRenderTargetChange();
-    ApplyVertexLayout();
     GRHI->StateManager->Apply();
 
     // State manager may alter constants
@@ -101,6 +109,11 @@ IC void CBackend::Render(ERHI_PRIMITIVE_TOPOLOGY topology, u32 startV, u32 PC)
     if (topology == ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_FAN)
         return;
 
+	if (!ApplyVertexLayout())
+	{
+		return;
+	}
+
     stat.calls++;
     stat.verts += 3*PC;
     stat.polys += PC;
@@ -108,7 +121,6 @@ IC void CBackend::Render(ERHI_PRIMITIVE_TOPOLOGY topology, u32 startV, u32 PC)
     GRHI->SetPrimitiveTopology(topology);
     GRHI->ShaderResourceCache->Apply();
 	GRHI->ApplyRenderTargetChange();
-    ApplyVertexLayout();
     GRHI->StateManager->Apply();
     
     // State manager may alter constants
@@ -133,6 +145,7 @@ IC void CBackend::Render_noIA(u32 iVertexCount)
     constants.flush();
     
     GRHI->DrawNoInputAssembly(iVertexCount);
+	m_pInputLayout = nullptr;
 }
 
 IC void CBackend::set_Geometry(SGeometry* _geom)
@@ -143,26 +156,45 @@ IC void CBackend::set_Geometry(SGeometry* _geom)
 	set_Indices(_geom->ib);
 }
 
-IC void CBackend::ApplyVertexLayout()
+IC bool CBackend::ApplyVertexLayout()
 {
 	VERIFY(decl);
 	VERIFY(InputLayoutShader);
 
-	ID3DInputLayout* Layout = nullptr;
-	const HRESULT Result = decl->GetOrCreateInputLayout(InputLayoutShader->signature->signature, Layout);
+	auto* Signature = InputLayoutShader->signature._get();
+	const size_t Hash = (reinterpret_cast<uintptr_t>(decl) >> 4) ^ (reinterpret_cast<uintptr_t>(Signature) >> 5);
+	auto& Cached = InputLayoutCache[Hash % InputLayoutCache.size()];
+	if (Cached.Declaration._get() != decl || Cached.Signature._get() != Signature)
+	{
+		ID3DInputLayout* Layout = nullptr;
+		const HRESULT Result = decl->GetOrCreateInputLayout(*InputLayoutShader, vb_stride, Layout);
+		if (FAILED(Result))
+		{
 #if RENDER == R_R4
-	if (FAILED(Result))
-	{
-		ReportInputLayoutFailure(Result);
-	}
+			ReportInputLayoutFailure(Result);
 #endif
-	CHK_DX(Result);
+			if (Result != E_INVALIDARG)
+			{
+				CHK_DX(Result);
+			}
+			return false;
+		}
+		if (!Layout)
+		{
+			return false;
+		}
 
-	if (m_pInputLayout != Layout)
+		Cached.Declaration = decl;
+		Cached.Signature = Signature;
+		Cached.Layout = Layout;
+	}
+
+	if (m_pInputLayout != Cached.Layout)
 	{
-		m_pInputLayout = Layout;
+		m_pInputLayout = Cached.Layout;
 		RContext->IASetInputLayout(m_pInputLayout);
 	}
+	return true;
 }
 
 ICF void CBackend::set_VS(ref_vs& _vs)
