@@ -295,9 +295,6 @@ void	CRender::render_lights	(light_Package& LP)
 			// if (has_spot_shadowed)
 			xr_vector<light*>	L_spot_s;
 			L_spot_s.reserve(LP.v_shadowed.size());
-#if RENDER == R_R4
-			xr_vector<light*> UnpreparedSpots;
-#endif
 			stats.s_used++;
 
 			// generate spot shadowmap
@@ -361,11 +358,6 @@ void	CRender::render_lights	(light_Package& LP)
 				source.pop_back();
 #if RENDER == R_R4
 				auto* Geometry = L->flags.bHudMode ? nullptr : Subspaces.GetSpot(L->SpatialComponent.get());
-				if (!Geometry && !L->flags.bHudMode)
-				{
-					UnpreparedSpots.push_back(L);
-					continue;
-				}
 #endif
 				if (L->flags.bOccq && !L->flags.bHudMode)
 					Lights_LastFrame.push_back(L);
@@ -375,43 +367,54 @@ void	CRender::render_lights	(light_Package& LP)
 				r_pmask(true, /*!!RImplementation.o.Tshadows*/ps_r2_ls_flags_ext.test(R4FLAG_TSHDOWS));
 
 #if RENDER == R_R4
-				SubspaceCapture::GraphScope Scope(*this, Geometry);
+				std::optional<SubspaceCapture::Graph> ImmediateGraph;
+				if (!Geometry && !L->flags.bHudMode)
+				{
+					ImmediateGraph.emplace();
+					ImmediateGraph->Type = SubspaceCapture::ViewType::Spot;
+				}
+				SubspaceCapture::GraphScope Scope(*this, ImmediateGraph ? &*ImmediateGraph : Geometry);
 				SubspaceCapture::ApplyPortals(Geometry);
 				const Fmatrix ShadowProjection = Geometry ? Target->GetSpotShadowRasterProjection(Geometry->Projection, L->X.S.size)
 					: Target->GetSpotShadowRasterProjection(*L);
 				const Fmatrix& ShadowView = Geometry ? Geometry->View : L->X.S.view;
-				const bool decorative_light = L->flags.bHudMode || (Geometry && Geometry->Decorative);
-				if (L->flags.bHudMode)
-				{
-					L_spot_s.push_back(L);
-				}
 #else
 				const Fmatrix& ShadowProjection = L->X.S.project;
 				const Fmatrix& ShadowView = L->X.S.view;
 				PROF_EVENT("SHADOWED_LIGHTS_RENDER_SUBSPACE");
-				bool decorative_light = false;
+#endif
+				bool decorative_light = L->flags.bHudMode || L->HasDecorativeCasters();
+#if RENDER == R_R4
+				if (Geometry)
+				{
+					decorative_light = Geometry->Decorative;
+				}
+				else if (!L->flags.bHudMode)
+#else
+				if (!L->flags.bHudMode)
+#endif
+				{
+					if (decorative_light)
+					{
+						RImplementation.marker++;
+						RImplementation.set_Object(nullptr);
+						for (auto* Object : L->decor_object)
+						{
+							if (Object && !Object->getDestroy())
+							{
+								Object->renderable_Render();
+							}
+						}
+					}
+					else
+					{
+						r_dsgraph_render_subspace(L->SpatialComponent->sector, L->X.S.combine, L->position, true, false, L->ignore_object);
+					}
+				}
+#if RENDER != R_R4
 				if (L->flags.bHudMode)
 				{
 					L_spot_s.push_back(L);
-					decorative_light = true;
-				}
-				else if (L->HasDecorativeCasters())
-				{
-					RImplementation.marker++;			// !!! critical here
-					RImplementation.set_Object(0);
-					for (int f = 0; f < 6; f++)
-					{
-						if (L->decor_object[f] && !L->decor_object[f]->getDestroy())
-						{
-							L->decor_object[f]->renderable_Render();
-							decorative_light = true;
-						}
-					}
-				}
-				else
-				{
-					Fmatrix& ShadowFrustum = L->X.S.combine;
-					r_dsgraph_render_subspace(L->SpatialComponent->sector, ShadowFrustum, L->position, true, false, L->ignore_object);
 				}
 #endif
 
@@ -509,7 +512,13 @@ void	CRender::render_lights	(light_Package& LP)
 				}
 				else
 				{
+#if RENDER == R_R4
+					// An empty tile contains clear depth. The light still illuminates its volume.
+					L->X.S.transluent = false;
+					L_spot_s.push_back(L);
+#else
 					stats.s_finalclip++;
+#endif
 				}
 
 				if (L->flags.bOccq && !L->flags.bHudMode)
@@ -527,7 +536,7 @@ void	CRender::render_lights	(light_Package& LP)
 				Target->phase_accumulator();
 #if RENDER == R_R4
 				bool ExecutedLeading = false;
-				if (SpotPlan && SpotPlan->LeadingLights && UnpreparedSpots.empty())
+				if (SpotPlan && SpotPlan->LeadingLights)
 				{
 					const auto PointCount = CountUnshadowedLight(LP.v_point.empty() ? nullptr : LP.v_point.back());
 					const auto SpotCount = CountUnshadowedLight(LP.v_spot.empty() ? nullptr : LP.v_spot.back());
@@ -601,12 +610,6 @@ void	CRender::render_lights	(light_Package& LP)
 				}
 			}
 
-#if RENDER == R_R4
-			for (auto* Light : UnpreparedSpots)
-			{
-				Target->accum_spot(Light, false);
-			}
-#endif
 			if (!L_spot_s.empty())
 			{
 				PROF_EVENT("ACCUM_SPOT");
