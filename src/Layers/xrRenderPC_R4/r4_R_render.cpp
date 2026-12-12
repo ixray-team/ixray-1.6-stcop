@@ -145,7 +145,11 @@ void CRender::UpdateWorldSkeleton(IRenderable& Renderable)
 {
 	if (auto* Bones = static_cast<CKinematics*>(PKinematics(Renderable.renderable.visual)))
 	{
-		if (!Bones->GetWorldRenderPose() && (!g_PrepareWorldBones || !Bones->HasCurrentPose()))
+		if (CKinematics::ReadWorldRenderPose)
+		{
+			Bones->PrepareWorldRenderPose();
+		}
+		else if (!g_PrepareWorldBones || !Bones->HasCurrentPose())
 		{
 			PROF_EVENT("Render.WorldBones.Immediate");
 			Bones->CalculateBones(true);

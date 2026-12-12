@@ -615,6 +615,13 @@ void R_dsgraph_structure::add_leafs_Dynamic(dxRender_Visual *pVisual, bool Ignor
 		{
 			// Add all children, doesn't perform any tests
 			CKinematics * pV = (CKinematics*)pVisual;
+#if RENDER == R_R4
+			if (CKinematics::ReadWorldRenderPose && !val_bHUD && !val_bUI && GetCollectionPhase() == CRender::PHASE_NORMAL &&
+				!SubspaceCapture::IsDrawing())
+			{
+				pV->PrepareWorldRenderPose();
+			}
+#endif
 			bool _use_lod = false;
 			if (pV->m_lod)				
 			{

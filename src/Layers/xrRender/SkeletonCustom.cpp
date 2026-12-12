@@ -408,7 +408,8 @@ void CKinematics::Spawn			()
 {
 #if RENDER == R_R4
 	WorldPoseFrame = u32(-1);
-	SelectedRenderPose = nullptr;
+	WorldPoseProfileFrame = u32(-1);
+	PreviousWorldPose = 0;
 	PoseOnlyUpdateCallback = nullptr;
 	WorldPoseReady.store(false, std::memory_order_relaxed);
 	RenderPoses[0].reset();

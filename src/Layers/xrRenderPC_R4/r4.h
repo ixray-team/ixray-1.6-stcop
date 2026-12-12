@@ -183,6 +183,7 @@ private:
 	u32 SunUpdateCount = 0;
 	u32 SunReuseCount = 0;
 	u32 SunUpdatedMask = 0;
+	u32 SunActorDrawnMask = 0;
 	int LastSunCacheMode = 0;
 
 	u32 GetSunCascadePlacement(u32 Index) const;

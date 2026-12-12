@@ -4,6 +4,7 @@
 
 #include 	"SkeletonCustom.h"
 #include <algorithm>
+#include <utility>
 #if RENDER == R_R4
 #include "SkeletonX.h"
 #endif
@@ -28,6 +29,7 @@ void CKinematics::CaptureWorldRenderPose(u8 Index)
 		Storage = xr_make_shared<RenderPose>();
 	}
 	auto& Pose = *Storage;
+	Pose.Frame = Device.dwFrame;
 	Pose.Bounds = vis;
 	Pose.Visibility = visimask;
 	const u16 Count = LL_BoneCount();
@@ -60,43 +62,67 @@ bool CKinematics::QueueWorldRenderPose()
 	{
 		PreviousWorldPose = 1 - PreviousWorldPose;
 	}
-	if (!RenderPoses[PreviousWorldPose])
+	const bool Resume = Device.dwFrame - WorldPoseFrame > 1;
+	WorldPoseFrame = Device.dwFrame;
+	if (Resume || !RenderPoses[PreviousWorldPose])
 	{
+		// Seed from live bones after a visibility gap or a mode switch.
+		const bool ReadPose = std::exchange(ReadWorldRenderPose, false);
+		xr_scope_exit RestoreReadPose([ReadPose] { ReadWorldRenderPose = ReadPose; });
+		xrCriticalSectionGuard Guard(UCalc_Mutex);
 		CalculateBones(true);
 		CaptureWorldRenderPose(PreviousWorldPose);
 	}
-	else if (Device.dwFrame - WorldPoseFrame > 1)
-	{
-		CaptureWorldRenderPose(PreviousWorldPose);
-	}
-	SelectedRenderPose = nullptr;
-	WorldPoseFrame = Device.dwFrame;
 	return true;
 }
 
 void CKinematics::PublishWorldRenderPose()
 {
-	// The game thread owns the live skeleton. The render thread can only see the previous bank until publication.
+	if (WorldPoseFrame != Device.dwFrame)
+	{
+		return;
+	}
+
+	// The read bank is fixed for this frame. Publish into the other bank for the next frame.
+	const bool ReadPose = std::exchange(ReadWorldRenderPose, false);
+	xr_scope_exit RestoreReadPose([ReadPose] { ReadWorldRenderPose = ReadPose; });
 	xrCriticalSectionGuard Guard(UCalc_Mutex);
 	CalculateBones(true);
 	CaptureWorldRenderPose(1 - PreviousWorldPose);
 	WorldPoseReady.store(true, std::memory_order_release);
 }
 
+void CKinematics::PrepareWorldRenderPose()
+{
+	if (QueueWorldRenderPose())
+	{
+		PublishWorldRenderPose();
+	}
+}
+
 CKinematics::RenderPose* CKinematics::GetWorldRenderPose() const
 {
-	if (!ReadWorldRenderPose || WorldPoseFrame != Device.dwFrame || !g_bRendering.load(std::memory_order_relaxed))
+	if (!ReadWorldRenderPose || !g_bRendering.load(std::memory_order_relaxed) || Device.dwFrame - WorldPoseFrame > 1)
 	{
 		return nullptr;
 	}
-	if (!SelectedRenderPose)
+
+	// Shadow playback can encounter a skeleton before it is queued for this frame.
+	const bool PublishedEarlier = WorldPoseFrame != Device.dwFrame && WorldPoseReady.load(std::memory_order_acquire);
+	auto* Pose = RenderPoses[PublishedEarlier ? 1 - PreviousWorldPose : PreviousWorldPose].get();
+	if (Pose && WorldPoseProfileFrame != Device.dwFrame)
 	{
-		const bool Ready = WorldPoseReady.load(std::memory_order_acquire);
-		SelectedRenderPose = RenderPoses[Ready ? 1 - PreviousWorldPose : PreviousWorldPose].get();
-		WorldPoseUsage.Fresh += Ready ? 1 : 0;
-		WorldPoseUsage.Reused += Ready ? 0 : 1;
+		WorldPoseProfileFrame = Device.dwFrame;
+		if (Device.dwFrame - Pose->Frame == 1)
+		{
+			++WorldPoseUsage.PreviousFrame;
+		}
+		else if (Pose->Frame != Device.dwFrame)
+		{
+			++WorldPoseUsage.Reused;
+		}
 	}
-	return SelectedRenderPose;
+	return Pose;
 }
 
 xr_shared_ptr<const xr_vector<Fmatrix>> CKinematics::ShareWorldRenderPalette() const
@@ -270,6 +296,17 @@ void CKinematics::CLBone( const CBoneData* bd, CBoneInstance &bi, const Fmatrix 
 
 void CKinematics::Bone_GetAnimPos(Fmatrix& pos,u16 id,u8 mask_channel, bool ignore_callbacks)
 {
+#if RENDER == R_R4
+	if (mask_channel == u8(-1) && !ignore_callbacks)
+	{
+		if (const auto* Pose = GetWorldRenderPose())
+		{
+			R_ASSERT(id < Pose->Instances.size());
+			pos.set(Pose->Instances[id].mTransform);
+			return;
+		}
+	}
+#endif
 	xrCriticalSectionGuard Guard(UCalc_Mutex);
 	R_ASSERT(id<LL_BoneCount());
 	CBoneInstance bi = bone_instances[id];

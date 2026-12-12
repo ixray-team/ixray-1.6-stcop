@@ -366,16 +366,18 @@ public:
 		xr_vector<u8> ChildVisibility;
 		VisMask Visibility;
 		vis_data Bounds;
+		u32 Frame = u32(-1);
 	};
 	struct PoseUsage
 	{
-		u32 Fresh = 0;
+		u32 PreviousFrame = 0;
 		u32 Reused = 0;
 	};
 	static thread_local bool ReadWorldRenderPose;
 	static thread_local PoseUsage WorldPoseUsage;
 	bool QueueWorldRenderPose();
 	void PublishWorldRenderPose();
+	void PrepareWorldRenderPose();
 	RenderPose* GetWorldRenderPose() const;
 	xr_shared_ptr<const xr_vector<Fmatrix>> ShareWorldRenderPalette() const;
 	const Fmatrix* GetPreviousRenderPalette() const { return RenderHistory[1 - RenderHistoryIndex].data(); }
@@ -391,7 +393,7 @@ private:
 	void CaptureWorldRenderPose(u8 Index);
 	UpdateCallback PoseOnlyUpdateCallback = nullptr;
 	xr_shared_ptr<RenderPose> RenderPoses[2];
-	mutable RenderPose* SelectedRenderPose = nullptr;
+	mutable u32 WorldPoseProfileFrame = u32(-1);
 	xr_atomic_bool WorldPoseReady{false};
 	u32 WorldPoseFrame = u32(-1);
 	u8 PreviousWorldPose = 0;

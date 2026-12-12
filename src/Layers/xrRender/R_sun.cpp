@@ -142,6 +142,7 @@ void CRender::ResetSunShadowCache()
 	SunUpdateCount = 0;
 	SunReuseCount = 0;
 	SunUpdatedMask = 0;
+	SunActorDrawnMask = 0;
 }
 
 int CRender::GetSunShadowCacheMode() const
@@ -277,13 +278,28 @@ bool CRender::PrepareSunShadows()
 			Graph->SunPlacement == GetSunCascadePlacement(Index) && Graph->CoverageSize == m_sun_cascades[Index].size;
 	}
 	SunUpdatedMask = Complete ? (1u << m_sun_cascades.size()) - 1 : 0;
-	if (Complete && g_SunShadowRecording && !Device.IsEditorMode())
+	if (!Complete)
+	{
+		for (u32 Index = 0; Index < m_sun_cascades.size(); ++Index)
+		{
+			const auto* Graph = SunShadowGraphs[Index];
+			const auto& Cascade = m_sun_cascades[Index];
+			const u32 Mask = 1u << Index;
+			// Redraw a cached slice when it needs the current actor or must erase the old one.
+			if (Graph && Cascade.IsValid && Graph->Frame == Cascade.CaptureFrame &&
+				((SunActorDrawnMask & Mask) || Subspaces.HasSunActor(*Graph)))
+			{
+				SunUpdatedMask |= Mask;
+			}
+		}
+	}
+	if (SunUpdatedMask && g_SunShadowRecording && !Device.IsEditorMode())
 	{
 		if (!SunShadowRecorder)
 		{
 			SunShadowRecorder = xr_make_unique<SpotShadowRecording>(SpotShadowRecording::Kind::Sun);
 		}
-		SunShadowRecorder->PrepareDirectional(*this, SunShadowGraphs);
+		SunShadowRecorder->PrepareDirectional(*this, SunShadowGraphs, SunUpdatedMask);
 	}
 	if (!Subspaces.CanQueueViews())
 	{
@@ -633,6 +649,13 @@ void CRender::render_sun_cascade(u32 cascade_ind)
 	CTimer RenderTimer;
 	RenderTimer.Start();
 	auto* Graph = SunShadowGraphs[cascade_ind];
+	const bool DrawActor = Subspaces.HasSunActor(*Graph);
+	const u32 ActorMask = 1u << cascade_ind;
+	SunActorDrawnMask &= ~ActorMask;
+	if (DrawActor)
+	{
+		SunActorDrawnMask |= ActorMask;
+	}
 #else
 	sun::CascadePreparation Prepared;
 	PrepareSunCascade(cascade_ind, Prepared);
@@ -674,6 +697,9 @@ void CRender::render_sun_cascade(u32 cascade_ind)
 		//. !!! We should clip based on shrinked frustum (again)
 		{
 			bool bNormal = mapNormalPasses[0][0].size() || mapMatrixPasses[0][0].size();
+#ifdef USE_DX11
+			bNormal |= DrawActor;
+#endif
 			bool bSpecial = mapNormalPasses[1][0].size() || mapMatrixPasses[1][0].size() || mapSorted.size();
 
 			const bool RenderHOM = ps_r2_ls_flags_ext.test(RFLAG_SUN_HOM) && Target->PrepareSunHOM();
@@ -708,8 +734,12 @@ void CRender::render_sun_cascade(u32 cascade_ind)
 					Target->RenderSunHOM();
 				}
 				r_dsgraph_render_graph(0, true, Recorded);
+#ifdef USE_DX11
+				const bool DrawActorSorted = DrawActor && Subspaces.DrawSunActor(*this, *Graph);
+				bSpecial |= DrawActorSorted;
+#endif
 
-			if (RenderGrass)
+				if (RenderGrass)
 				{
 					GPU_EVENT(SUN_CASCADE_DETAILS);
 #ifdef USE_DX11
@@ -728,6 +758,12 @@ void CRender::render_sun_cascade(u32 cascade_ind)
 					Target->phase_smap_direct_tsh(fuckingsun, SE_SUN_FAR);
 					r_dsgraph_render_graph(1); // normal level, secondary priority
 					r_dsgraph_render_sorted(); // strict-sorted geoms
+#ifdef USE_DX11
+					if (DrawActorSorted)
+					{
+						Subspaces.DrawSunActorSorted(*this);
+					}
+#endif
 				}
 			}
 		}
