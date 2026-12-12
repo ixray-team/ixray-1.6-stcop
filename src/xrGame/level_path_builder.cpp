@@ -86,13 +86,13 @@ void CLevelPathBuilder::TrySubmitSearch()
 	Request->StartVertex = StartVertex;
 	Request->DestinationVertex = DestinationVertex;
 	Request->MaxRange = Limits.max_range;
-	Request->MaxIterations = Limits.max_iteration_count;
 	Request->MaxVisitedNodes = Limits.max_visited_node_count;
 	Request->OnReady = xr_make_delegate(this, &CLevelPathBuilder::PollSearch);
 	// Capture the same restrictions used by the synchronous search on the simulation thread.
 	{
 		Path.before_search(StartVertex, DestinationVertex);
 		const xr_scope_exit RestoreBorder([&Path] { Path.after_search(); });
+		Request->MaxIterations = m_object->restrictions().LevelPathIterationLimit(Limits.max_iteration_count);
 		Request->AccessMask = RequestedGraph->SnapshotAccessMask();
 	}
 	if (Service.Submit(Request))
@@ -203,9 +203,9 @@ void CLevelPathBuilder::ApplyResult(xr_shared_ptr<CLevelPathSearch::Request> Com
 
 	if (g_LogStalkerBehavior.load(std::memory_order_relaxed))
 	{
-		Msg("[ai_path] async npc=%s frame=%u start=%u dest=%u result=%s queue_ms=%.3f search_ms=%.3f latency_ms=%.3f",
+		Msg("[ai_path] async npc=%s frame=%u start=%u dest=%u result=%s queue_ms=%.3f search_ms=%.3f latency_ms=%.3f iteration_limit=%u",
 			*m_object->object().cName(), Device.dwFrame, Result.StartVertex, Result.DestinationVertex,
-			Result.Found ? "ok" : "failed", Result.QueueMilliseconds, Result.SearchMilliseconds, Result.Submitted.GetElapsed_ms_f());
+			Result.Found ? "ok" : "failed", Result.QueueMilliseconds, Result.SearchMilliseconds, Result.Submitted.GetElapsed_ms_f(), Result.MaxIterations);
 	}
 
 	if (Path.failed() && !RetriedWithoutObstacles && m_object->PrepareLevelPathRetry())

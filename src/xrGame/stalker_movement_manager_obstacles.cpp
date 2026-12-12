@@ -138,7 +138,9 @@ bool stalker_movement_manager_obstacles::can_build_restricted_path	(const obstac
 	}
 
 
-	m_failed_to_build_path			= !ai().level_graph().Search(object().ai_location().level_vertex_id(),level_path().dest_vertex_id(),m_temp_path,type_max(float),0xFFFFFFFF,4096);
+	const u32 Limit = CRestrictedObjectObstacle::ObstacleSearchLimit;
+	m_failed_to_build_path = !ai().level_graph().Search(object().ai_location().level_vertex_id(), level_path().dest_vertex_id(),
+		m_temp_path, type_max(float), Limit, Limit);
 
 
 	remove_border					(query);

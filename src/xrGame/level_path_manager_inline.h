@@ -57,9 +57,10 @@ IC	void CLevelManagerTemplate::build_path	(const _vertex_id_type start_vertex_id
 		const float SearchMilliseconds = SearchTimer.GetElapsed_ms_f();
 		if (this->failed() || SearchMilliseconds >= 5.f)
 		{
-			Msg("[ai_path] level npc=%s frame=%u start=%u dest=%u result=%s ms=%.3f",
+			const u32 IterationLimit = this->m_object->LevelPathIterationLimit(this->evaluator()->max_iteration_count);
+			Msg("[ai_path] level npc=%s frame=%u start=%u dest=%u result=%s ms=%.3f iteration_limit=%u",
 				*this->m_object->object().cName(), Device.dwFrame, start_vertex_id, dest_vertex_id,
-				this->failed() ? "failed" : "ok", SearchMilliseconds);
+				this->failed() ? "failed" : "ok", SearchMilliseconds, IterationLimit);
 		}
 	}
 
