@@ -99,12 +99,21 @@ void	CBlender_Model::Compile	(CBlender_Compile& C)
 		const char*	vsname		= nullptr;
 		const char*	psname		= nullptr;
 		const bool WriteBlendedDepth = !oStrictSorting.value;
+		if (oBlend.value && C.iElement <= SE_R1_LSPOT)
+		{
+			ApplyR1DXT1Correction(C);
+		}
+
 		switch (C.iElement)
 		{
 		case SE_R1_UI:
 			if (!UIIconShadersAvailable())
 			{
 				break;
+			}
+			if (oBlend.value)
+			{
+				ApplyR1DXT1Correction(C);
 			}
 			if (oBlend.value)	C.r_Pass	("model_ui","ui_base",false,true,true,true,D3DBLEND_SRCALPHA,	D3DBLEND_INVSRCALPHA,	true,oAREF.value);
 			else				C.r_Pass	("model_ui","ui_base",false);

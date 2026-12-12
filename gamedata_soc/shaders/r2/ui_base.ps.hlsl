@@ -1,4 +1,5 @@
 #include "common.hlsli"
+#include "shared\dxt1.hlsli"
 #include "sload.hlsli"
 #include "shared\ui_icon.hlsli"
 
@@ -24,6 +25,7 @@ f_ui main(p_bumped_new I)
 
 #ifdef USE_AREF
     clip(M.Color.w - def_aref);
+    M.Color = CorrectDXT1Alpha(M.Color);
 #endif
 
     M.Normal = normalize(mul(float3x3(I.M1, I.M2, I.M3), M.Normal));

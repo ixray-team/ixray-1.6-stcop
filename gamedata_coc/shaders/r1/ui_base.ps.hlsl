@@ -1,4 +1,5 @@
 #include "common.hlsli"
+#include "shared\dxt1.hlsli"
 #include "shared\ui_icon.hlsli"
 
 uniform samplerCUBE env_s0;
@@ -11,7 +12,7 @@ struct v2p
 
 float4 main(v2p I) : COLOR
 {
-    float4 Base = tex2D(s_base, I.tc0);
+    float4 Base = CorrectDXT1Alpha(tex2D(s_base, I.tc0));
     float3 Normal = normalize(I.normal);
 
     float3 View = float3(0.0f, 0.0f, 1.0f);

@@ -93,6 +93,11 @@ void	CBlender_Tree::Compile	(CBlender_Compile& C)
 		u32							tree_aref		= 200;
 		if (oNotAnTree.value)		tree_aref		= 0;
 
+		if (C.iElement <= SE_R1_LSPOT)
+		{
+			ApplyR1DXT1Correction(C);
+		}
+
 		switch (C.iElement)
 		{
 		case SE_R1_NORMAL_HQ:
