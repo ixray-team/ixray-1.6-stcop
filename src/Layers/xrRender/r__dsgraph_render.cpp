@@ -1106,7 +1106,6 @@ void R_dsgraph_structure::r_dsgraph_render_distort()
 	RenderMap(mapHUDDistort);
 }
 
-#if RENDER != R_R4
 //////////////////////////////////////////////////////////////////////////
 // sub-space rendering - shortcut to render with frustum extracted from matrix
 void	R_dsgraph_structure::r_dsgraph_render_subspace	(IRender_Sector* _sector, Fmatrix& mCombined, Fvector& _cop, bool _dynamic, bool _precise_portals, CObject* O)
@@ -1199,7 +1198,6 @@ void	R_dsgraph_structure::r_dsgraph_render_subspace	(IRender_Sector* _sector, CF
 	ViewBase = ViewSave;
 	View = 0;
 }
-#endif
 
 #include "FHierrarhyVisual.h"
 #include "SkeletonCustom.h"
