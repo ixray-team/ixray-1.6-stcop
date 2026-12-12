@@ -42,6 +42,12 @@ void	CBlender_Tree::Load		(IReader& fs, u16 version )
 }
 
 #if RENDER == R_R1 || RENDER == R_R2
+#ifdef _EDITOR
+static constexpr bool EnableMuInstancing()
+{
+	return false;
+}
+#else
 extern int g_MuInstancing;
 
 static bool EnableMuInstancing()
@@ -59,6 +65,7 @@ static bool EnableMuInstancing()
 	RImplementation.addShaderOption("MU_INSTANCING", "1");
 	return true;
 }
+#endif
 #endif
 
 #if RENDER==R_R1
@@ -89,6 +96,7 @@ void	CBlender_Tree::Compile	(CBlender_Compile& C)
 		uber_deffer(C, true, "deffer_base", "deffer_base", oBlend.value, nullptr, true);
 		C.r_End();
 	} else {
+		const bool Instanced = (C.iElement == SE_R1_NORMAL_HQ || C.iElement == SE_R1_NORMAL_LQ) && EnableMuInstancing();
 		u32							tree_aref		= 200;
 		if (oNotAnTree.value)		tree_aref		= 0;
 
@@ -156,6 +164,10 @@ void	CBlender_Tree::Compile	(CBlender_Compile& C)
 			C.r_End			();
 			*/
 			break;
+		}
+		if (Instanced)
+		{
+			RImplementation.clearAllShaderOptions();
 		}
 	}
 }

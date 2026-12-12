@@ -17,6 +17,18 @@ struct vf
     float fog : FOG;
 };
 
+#ifdef MU_INSTANCING
+#include "shared\mu_instance.hlsli"
+uniform float4 wave;
+uniform float4 wind;
+vf main(in MuInstance Instance, av v)
+{
+    float3x4 m_xform = float3x4(Instance.Row0, Instance.Row1, Instance.Row2);
+    float4 consts = MuQuant;
+    float4 c_scale = Instance.Scale;
+    float4 c_bias = Instance.Bias;
+    float2 c_sun = Instance.Sun;
+#else
 uniform float3x4 m_xform;
 uniform float4 consts; // {1/quant,1/quant,???,???}
 uniform float4 wave; // cx,cy,cz,tm
@@ -27,6 +39,7 @@ uniform float2 c_sun; // x=*, y=+
 
 vf main(av v)
 {
+#endif
     vf o;
 
     // Transform to world coords
