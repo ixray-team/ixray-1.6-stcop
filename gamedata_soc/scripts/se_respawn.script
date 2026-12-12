@@ -46,6 +46,7 @@ local idle_spawn_preset = {
 -- Список респавнеров, для сбора статистики
 local respawners = {}
 local respawners_by_parent = {}
+local last_periodic_spawn_frame
 ----------------------------------------------------------------------------------------------------------------------
 -- Разные полезные функции
 ----------------------------------------------------------------------------------------------------------------------
@@ -381,9 +382,13 @@ function se_respawn:create(prob)
 end
 -- Попытка спаунить объекты. Анализируется сколько уже заспавнено и выбирается один из механизмов - либо 
 -- мы доспавниваем до минимального количества, либо спавним с заданной вероятностью
-function se_respawn:spawn()
---	printf("RESPAWN: [%s] spawn execute", tostring(self:name()))
-	
+local function spawn_enabled(respawner)
+	local enabled = xr_logic.pick_section_from_condlist(db.actor_proxy, respawner, respawner.conditions) ~= "0"
+	sim_statistic.respawn_enabled(respawner, enabled)
+	return enabled
+end
+
+local function prepare_spawn(self)
 	-- Пробегаемся по списку уже заспавненных объектов и удаляем из них мертвые либо уничтоженные.
 	for k,v in pairs(self.spawned_obj) do
 		local obj = level.object_by_id(v)
@@ -398,35 +403,42 @@ function se_respawn:spawn()
 		else
 			table.remove(self.spawned_obj, k)
 		end
-	end	
+	end
 
-	if xr_logic.pick_section_from_condlist(db.actor_proxy, self, self.conditions) == "0" then
---		printf("SPAWNING [%s], CANT SPAWN. PROBABILITY ZERO!!!", tostring(self:name()))
-		sim_statistic.respawn_enabled(self, false)
-		return
+	if not spawn_enabled(self) then
+		return nil
 	end
-	sim_statistic.respawn_enabled(self, true)
-	
-	-- экстренный спаун минимального количества объектов
-	if table.getn(self.spawned_obj) < self.min_count then	
-		while table.getn(self.spawned_obj) < self.min_count do
-			if self:create(100) == false then
-				return
-			end
-		end
-		return
+
+	if #self.spawned_obj < self.min_count then
+		return { minimum = true }
 	end
-	
-	-- делаем несколько попыток заспаунить объект.
-	for i=1,self.max_spawn do		
-		if self.max_count ~= -1 and table.getn(self.spawned_obj) >= self.max_count then
---			printf("SPAWNING [%s], CANT SPAWN. MAX COUNT REACHED!!!", tostring(self:name()))
-			return
-		end		
-		if self:create(xr_logic.pick_section_from_condlist(db.actor_proxy, self, self.conditions)) == false then
+	return { attempts = self.max_spawn }
+end
+
+local function can_spawn(self, batch)
+	local count = #self.spawned_obj
+	if batch.minimum then
+		return count < self.min_count
+	end
+	return batch.attempts > 0 and (self.max_count == -1 or count < self.max_count)
+end
+
+local function spawn_one(self, batch)
+	if batch.minimum then
+		return self:create(100) ~= false
+	end
+
+	batch.attempts = batch.attempts - 1
+	return self:create(xr_logic.pick_section_from_condlist(db.actor_proxy, self, self.conditions)) ~= false
+end
+
+function se_respawn:spawn()
+	local batch = prepare_spawn(self)
+	while batch and can_spawn(self, batch) do
+		if not spawn_one(self, batch) then
 			return
 		end
-	end		
+	end
 end
 --' Удаляем уже заспавненный объект из списка заспавненных
 --' Используется только  для ящиком со шмотками в смарттеррейнах
@@ -439,26 +451,43 @@ function se_respawn:remove_spawned(id)
 end
 -- Обновление респавнера. В зависимости от настроек обновляется либо только в офлайне, либо и там и там.
 function se_respawn:execute()
---	printf("RESPAWN: [%s] se_respawn execute", tostring(self:name()))
-	
-	--' Выходим, если у нас установлен событийный спавн.
 	if self.idle_spawn_min == -1 then
 		return
 	end
-	
-	if self.respawn_time < game.get_game_time() then
---		if not self.proxy_initialized then
---			db.actor_proxy:init()
---			self.proxy_initialized = true
---		end
+
+	local frame = device().frame
+	if last_periodic_spawn_frame == frame then
+		return
+	end
+
+	local batch = self.periodic_spawn
+	if batch then
+		if not spawn_enabled(self) then
+			self.periodic_spawn = nil
+			return
+		end
+	else
+		local now = game.get_game_time()
+		if not (self.respawn_time < now) then
+			return
+		end
 
 		local idle_time = game.CTime()
-		idle_time:setHMSms( 0, 0, 0, math.random(self.idle_spawn_min, self.idle_spawn_max)*1000)
-		self.respawn_time = game.get_game_time() + idle_time
-		-- Производим попытку заспаунить объекты		
-		self:spawn()
-		
---		printf("spawn_count = %s", table.getn(self.spawned_obj))
+		idle_time:setHMSms(0, 0, 0, math.random(self.idle_spawn_min, self.idle_spawn_max) * 1000)
+		self.respawn_time = now + idle_time
+		batch = prepare_spawn(self)
+		self.periodic_spawn = batch
+	end
+
+	if not batch or not can_spawn(self, batch) then
+		self.periodic_spawn = nil
+		return
+	end
+
+	-- A single create can search smart terrains for the new NPC.
+	last_periodic_spawn_frame = frame
+	if not spawn_one(self, batch) or not can_spawn(self, batch) then
+		self.periodic_spawn = nil
 	end
 end
 -- Обновление в офлайне
