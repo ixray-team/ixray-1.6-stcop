@@ -146,6 +146,8 @@ bool CRender::get_texture_metadata(const char* absolute_path, RHITextureMetadata
 
 IRHISurface* CRender::texture_load(const char* fRName, u32& ret_msize, bool bStaging)
 {
+	PROF_EVENT("D3D11: Load DDS texture");
+
 	// Moved here just to avoid warning
 	TexMetadata imageInfo{};
 
@@ -271,7 +273,11 @@ _DDS:
 	}
 _DDS_CUBE:
 	{
-		HRESULT hr = LoadFromDDSMemory(reader->pointer(), reader->length(), textureFlag, &imageInfo, scratchImage);
+		HRESULT hr;
+		{
+			PROF_EVENT("D3D11: Load DDS image into memory");
+			hr = LoadFromDDSMemory(reader->pointer(), reader->length(), textureFlag, &imageInfo, scratchImage);
+		}
 		if (FAILED(hr))
 		{
 			const char* formatName = magic_enum::enum_name(imageInfo.format).data();
@@ -297,8 +303,11 @@ _DDS_CUBE:
 
 			return nullptr;
 		}
-		hr = CreateTextureEx(RDevice, scratchImage.GetImages(), scratchImage.GetImageCount(), imageInfo, usage,
-			bindFlags, cpuAccessFlags, miscFlags, CREATETEX_FLAGS::CREATETEX_DEFAULT, &pTexture2D);
+		{
+			PROF_EVENT("D3D11: Create DDS resource");
+			hr = CreateTextureEx(RDevice, scratchImage.GetImages(), scratchImage.GetImageCount(), imageInfo, usage,
+				bindFlags, cpuAccessFlags, miscFlags, CREATETEX_FLAGS::CREATETEX_DEFAULT, &pTexture2D);
+		}
 		scratchImage.Release();
 
 		if (FAILED(hr) || pTexture2D == nullptr)
@@ -306,7 +315,10 @@ _DDS_CUBE:
 			PrintLoadTextureError(hr, imageInfo, fname, img_loaded_lod, usage);
 		}
 
-		FS.r_close(reader);
+		{
+			PROF_EVENT("D3D11: Close DDS reader");
+			FS.r_close(reader);
+		}
 		mip_cnt = static_cast<int>(imageInfo.mipLevels);
 		ret_msize = calc_texture_size(img_loaded_lod, mip_cnt, img_size);
 
@@ -332,7 +344,11 @@ _DDS_2D:
 
 		img_loaded_lod = get_texture_load_lod(fn, imageInfo.width, imageInfo.height);
 
-		HRESULT hr = LoadFromDDSMemory(reader->pointer(), reader->length(), textureFlag, &imageInfo, scratchImage);
+		HRESULT hr;
+		{
+			PROF_EVENT("D3D11: Load DDS image into memory");
+			hr = LoadFromDDSMemory(reader->pointer(), reader->length(), textureFlag, &imageInfo, scratchImage);
+		}
 		if (FAILED(hr))
 		{
 			const char* formatName = magic_enum::enum_name(imageInfo.format).data();
@@ -366,9 +382,15 @@ _DDS_2D:
 			mip_lod = oldMipmapCnt - imageInfo.mipLevels;
 		}
 
-		hr = CreateTextureEx(RDevice, scratchImage.GetImages() + mip_lod, scratchImage.GetImageCount() - mip_lod, imageInfo,
-			usage, bindFlags, cpuAccessFlags, miscFlags, CREATETEX_FLAGS::CREATETEX_DEFAULT, &pTexture2D);
-		FS.r_close(reader);
+		{
+			PROF_EVENT("D3D11: Create DDS resource");
+			hr = CreateTextureEx(RDevice, scratchImage.GetImages() + mip_lod, scratchImage.GetImageCount() - mip_lod, imageInfo,
+				usage, bindFlags, cpuAccessFlags, miscFlags, CREATETEX_FLAGS::CREATETEX_DEFAULT, &pTexture2D);
+		}
+		{
+			PROF_EVENT("D3D11: Close DDS reader");
+			FS.r_close(reader);
+		}
 		scratchImage.Release();
 
 		if (FAILED(hr) || pTexture2D == nullptr)
