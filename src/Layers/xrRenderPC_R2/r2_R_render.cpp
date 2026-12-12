@@ -172,7 +172,7 @@ void CRender::render_main	(bool deffered)
 							{
 								if(deffered)
 								{
-									CKinematics* pKin = (CKinematics*)renderable->renderable.visual;
+									CKinematics* pKin = static_cast<CKinematics*>(PKinematics(renderable->renderable.visual));
 									if(pKin)
 									{
 										pKin->CalculateBones(true);
@@ -230,7 +230,7 @@ void CRender::render_main	(bool deffered)
 								{
 									if(deffered)
 									{
-										CKinematics* pKin = (CKinematics*)renderable->renderable.visual;
+										CKinematics* pKin = static_cast<CKinematics*>(PKinematics(renderable->renderable.visual));
 										if(pKin)
 										{
 											pKin->CalculateBones(true);
