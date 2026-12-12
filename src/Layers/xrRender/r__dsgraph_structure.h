@@ -192,6 +192,7 @@ public:
 
 	void		add_Static(dxRender_Visual* pVisual, u32 planes);
 #if RENDER == R_R4
+	bool CollectingHud = false;
 	static thread_local const R_dsgraph::StaticGraphOptions* SubspaceOptions;
 	R_dsgraph::StaticGraphOptions GetStaticGraphOptions() const;
 	R_dsgraph::StaticGraphOptions GetSubspaceOptions() const;

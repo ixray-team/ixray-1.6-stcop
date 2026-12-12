@@ -242,6 +242,7 @@ public:
 	private:
 		R_dsgraph_structure& Renderer;
 		Graph* Input;
+		Graph* Previous = nullptr;
 	};
 
 	Graph* QueueView(ViewType Type, u32 Index, IRender_Sector* Sector, const Fmatrix& Transform, const Fvector& Origin,
@@ -257,6 +258,10 @@ public:
 	bool PrepareDynamicInputs();
 	void CaptureDynamics();
 	void BuildDynamic();
+	void CaptureSunActor(bool Enabled);
+	bool HasSunActor(const Graph& View) const;
+	bool DrawSunActor(R_dsgraph_structure& Renderer, const Graph& View);
+	void DrawSunActorSorted(R_dsgraph_structure& Renderer);
 	void ClearRecordedCasters() { RecordedCasters.clear(); }
 	void Publish();
 	void Reset();
@@ -312,13 +317,14 @@ private:
 	};
 	using Submissions = xr_vector<DynamicSubmission>;
 	using CasterCache = xr_hash_map<ISpatialShared, Submissions>;
+	using VisualCache = xr_hash_map<dxRender_Visual*, xr_shared_ptr<const VisualSnapshot>>;
 
 	struct Batch
 	{
 		xr_vector<xr_unique_ptr<Graph>> Graphs;
 		xr_hash_map<const ISpatial*, Graph*> SpotGraphs;
 		xr_hash_map<ISpatialShared, CasterSnapshot> CasterSnapshots;
-		xr_hash_map<dxRender_Visual*, xr_shared_ptr<const VisualSnapshot>> VisualSnapshots;
+		VisualCache VisualSnapshots;
 		CasterCache RecordedCasters;
 		u32 Count = 0;
 		int DynamicOptimization = 0;
@@ -326,13 +332,17 @@ private:
 
 	static void BuildSpotStaticDraws(Graph& Input);
 	static void BuildSpotMatrixDraws(Graph& Input);
+	void ClearSunActorGraph();
 	static thread_local Submissions* Recording;
-	xr_shared_ptr<const VisualSnapshot> SnapshotVisual(Batch& Write, dxRender_Visual& Visual);
+	xr_shared_ptr<const VisualSnapshot> SnapshotVisual(VisualCache& Write, dxRender_Visual& Visual, bool UseFramePose = false);
 	static void CollectVisual(Graph& Graph, const VisualSnapshot& Visual, const CasterSnapshot::Draw& Draw,
 		int DynamicOptimization, bool IgnoreOptimization, const xr_shared_ptr<const xr_vector<Fmatrix>>& Pose);
 	CPortalTraverser Traverser;
 	Batch Batches[2];
 	CasterCache RecordedCasters;
+	CasterSnapshot SunActor{};
+	VisualCache SunActorVisuals;
+	Graph SunActorGraph;
 	u32 ReadIndex = 0;
 	bool Sealed = false;
 };

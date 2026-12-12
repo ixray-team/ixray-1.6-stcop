@@ -145,7 +145,11 @@ void CRender::UpdateWorldSkeleton(IRenderable& Renderable)
 {
 	if (auto* Bones = static_cast<CKinematics*>(PKinematics(Renderable.renderable.visual)))
 	{
-		if (!Bones->GetWorldRenderPose() && (!g_PrepareWorldBones || !Bones->HasCurrentPose()))
+		if (CKinematics::ReadWorldRenderPose)
+		{
+			Bones->PrepareWorldRenderPose();
+		}
+		else if (!g_PrepareWorldBones || !Bones->HasCurrentPose())
 		{
 			PROF_EVENT("Render.WorldBones.Immediate");
 			Bones->CalculateBones(true);
@@ -482,20 +486,19 @@ bool CRender::render_main(bool deffered, bool DrawStaticBeforeBones, SpotDetailP
 				}
 			}
 		}
-		if (g_pGameLevel && psDeviceFlags.test(rsDrawDynamic) && (phase==PHASE_NORMAL))	
-		{
-			PROF_EVENT("Render HUD");
-			g_hud->Render_Last();		// HUD
-		}
 	}
 	else
 	{
 		set_Object(0);
-		if (g_pGameLevel && psDeviceFlags.test(rsDrawDynamic) && (phase == PHASE_NORMAL))
-		{
-			PROF_EVENT("Render HUD");
-			g_hud->Render_Last();		// HUD
-		}
+	}
+	if (g_pGameLevel && psDeviceFlags.test(rsDrawDynamic) && phase == PHASE_NORMAL)
+	{
+		PROF_EVENT("Render HUD");
+		// First-person legs use world projection but keep the pose copied by player_hud.
+		const bool Previous = CollectingHud;
+		CollectingHud = true;
+		xr_scope_exit RestoreHud([this, Previous] { CollectingHud = Previous; });
+		g_hud->Render_Last();
 	}
 	return StaticDrawn;
 }

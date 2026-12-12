@@ -927,7 +927,7 @@ public:
 		}
 	}
 
-	void PrepareDirectional(CRender& Renderer, std::span<SubspaceCapture::Graph* const> Graphs)
+	void PrepareDirectional(CRender& Renderer, std::span<SubspaceCapture::Graph* const> Graphs, u32 UpdateMask)
 	{
 		PROF_EVENT("Render.DirectionalShadow.Prepare");
 		if (!Deferred || State.load(std::memory_order_acquire) == WorkState::Pending)
@@ -938,6 +938,8 @@ public:
 		PreparedFrame = u32(-1);
 		DirectionalCommands.reset();
 		Tiles.clear();
+		Tiles.resize(Graphs.size());
+		TileOrder.clear();
 		PreparedBindings.clear();
 		Batches.clear();
 		Materials.clear();
@@ -946,8 +948,13 @@ public:
 		AlphaReference = ps_r2_def_aref_quality / 255.0f;
 		for (u32 Index = 0; Index < Graphs.size(); ++Index)
 		{
+			if (!(UpdateMask & (1u << Index)))
+			{
+				continue;
+			}
 			auto& Graph = *Graphs[Index];
-			auto& Tile = Tiles.emplace_back();
+			auto& Tile = Tiles[Index];
+			TileOrder.push_back(Index);
 			Tile.View = Fidentity;
 			Tile.Projection = Graph.Transform;
 			const float Size = float(Type == Kind::Rain ? Graph.TileSize : Renderer.o.smapsize);
@@ -1004,7 +1011,7 @@ public:
 
 		PROF_EVENT("Render.DirectionalShadow.Execute");
 		Execute(DirectionalCommands, DirectionalStats);
-		for (u32 Index = 0; Index < Recorded.size(); ++Index)
+		for (const u32 Index : TileOrder)
 		{
 			Recorded[Index] = &Tiles[Index].Recorded;
 		}
@@ -1450,8 +1457,7 @@ private:
 				PROF_EVENT("Render.DirectionalShadow.Record");
 				if (PrepareBuffers())
 				{
-					constexpr xr_array<u32, 3> Cascades{0, 1, 2};
-					DirectionalCommands = RecordCommands(std::span(Cascades).first(Tiles.size()), false);
+					DirectionalCommands = RecordCommands(TileOrder, false);
 				}
 				State.store(WorkState::Ready, std::memory_order_release);
 				State.notify_all();
@@ -1878,9 +1884,9 @@ void SpotShadowRecording::Prepare(CRender& Renderer, const light_Package& Lights
 	Data->Prepare(Renderer, Lights, Mode, DetailsPrepared);
 }
 
-void SpotShadowRecording::PrepareDirectional(CRender& Renderer, std::span<SubspaceCapture::Graph* const> Graphs)
+void SpotShadowRecording::PrepareDirectional(CRender& Renderer, std::span<SubspaceCapture::Graph* const> Graphs, u32 UpdateMask)
 {
-	Data->PrepareDirectional(Renderer, Graphs);
+	Data->PrepareDirectional(Renderer, Graphs, UpdateMask);
 }
 
 void SpotShadowRecording::TryExecuteDirectional(std::span<const R_dsgraph::RecordedDrawGroups*> Recorded)
