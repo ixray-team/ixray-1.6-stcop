@@ -72,6 +72,9 @@ bool CKinematics::QueueWorldRenderPose()
 		xrCriticalSectionGuard Guard(UCalc_Mutex);
 		CalculateBones(true);
 		CaptureWorldRenderPose(PreviousWorldPose);
+		// The read bank already holds this frame. Keep it selected next frame
+		// instead of scheduling a second calculation and copy into the other bank.
+		return false;
 	}
 	return true;
 }
