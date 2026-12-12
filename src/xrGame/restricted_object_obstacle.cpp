@@ -93,6 +93,16 @@ void CRestrictedObjectObstacle::add_border			(u32 start_vertex_id, u32 dest_vert
 	apply					(m_dynamic_query,start_vertex_id,dest_vertex_id);
 }
 
+u32 CRestrictedObjectObstacle::LevelPathIterationLimit(u32 Limit) const
+{
+	// Temporary obstacles can close a passage and leave A* exploring the rest of the map.
+	if (!m_static_query.area().empty() || !m_dynamic_query.area().empty())
+	{
+		return std::min(Limit, ObstacleSearchLimit);
+	}
+	return Limit;
+}
+
 void CRestrictedObjectObstacle::remove_border		() const
 {
 	inherited::remove_border();
