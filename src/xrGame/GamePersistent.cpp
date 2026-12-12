@@ -655,6 +655,12 @@ void CGamePersistent::destroy_particles(bool all_particles)
 
 void CGamePersistent::start_logo_intro()
 {
+	if (g_pGameLevel || g_pEventManager->Event.Peek("KERNEL:start"))
+	{
+		m_intro_event.clear();
+		return;
+	}
+
 	if (!g_keypress_on_start)
 	{
 		m_intro_event.clear();
