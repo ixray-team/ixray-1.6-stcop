@@ -193,6 +193,7 @@ class_<CScriptGameObject> script_register_game_object1(class_<CScriptGameObject>
 		.def("has_ammo_type",				&CScriptGameObject::HasAmmoType)
 		.def("get_weapon_substate",			&CScriptGameObject::GetWeaponSubstate)
 		.def("set_weight",					&CScriptGameObject::SetWeight)
+		.def("set_cost",					&CScriptGameObject::SetCost)
 		//-Alundaio			
 		.def("set_queue_size",				&CScriptGameObject::SetQueueSize)
 //		.def("best_hit",					&CScriptGameObject::GetBestHit)

@@ -5459,6 +5459,7 @@ C++ class game_object
 	function has_ammo_type(unsigned char);
 	function get_weapon_substate();
 	function set_weight(float);
+	function set_cost(unsigned int);
 	function set_queue_size(unsigned int);
 	function best_danger();
 	function best_enemy();
