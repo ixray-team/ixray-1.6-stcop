@@ -414,21 +414,14 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(dxRender_Visual* pVisual, Fve
 	InsertMatrixPasses(mapMatrixPasses, *sh, pmask, { SSA, Object, pVisual, *RI.val_pTransform });
 }
 
-static void InsertStatic(dxRender_Visual* pVisual, StaticGraphCapture* Capture)
+static void InsertStatic(dxRender_Visual* pVisual, StaticGraphCapture* Capture, bool AlreadyMarked = false)
 {
 	CRender& RI = RImplementation;
 	const auto* Options = Capture ? &Capture->Options : RI.GetSubspaceCaptureOptions();
 	auto& Graph = Capture ? static_cast<StaticGraphQueues&>(*Capture) : static_cast<StaticGraphQueues&>(RI);
 	const auto* PassMask = Options ? Options->PassMask : RI.pmask;
 
-	if (Capture)
-	{
-		if (!Capture->Seen.insert(pVisual).second)
-		{
-			return;
-		}
-	}
-	else
+	if (!AlreadyMarked)
 	{
 		if (pVisual->vis.marker == RI.marker)
 		{
@@ -665,9 +658,9 @@ void R_dsgraph_structure::add_leafs_Dynamic(dxRender_Visual *pVisual, bool Ignor
 	}
 }
 
-static void CollectStatic(dxRender_Visual* Visual, const CFrustum* Frustum, u32 Planes, StaticGraphCapture* Capture);
+static void CollectStatic(dxRender_Visual* Visual, const CFrustum* Frustum, u32 Planes, StaticGraphCapture* Capture, StaticGraphCapture* Forward);
 
-static void InsertStaticLod(FLOD* Visual, StaticGraphCapture* Capture)
+static void InsertStaticLod(FLOD* Visual, StaticGraphCapture* Capture, StaticGraphCapture* Forward)
 {
 	CRender& RI = RImplementation;
 	const auto* Options = Capture ? &Capture->Options : RI.GetSubspaceCaptureOptions();
@@ -682,6 +675,10 @@ static void InsertStaticLod(FLOD* Visual, StaticGraphCapture* Capture)
 			return;
 		}
 		Graph.mapLOD.insertInAnyWay(Distance, {Ssa, Visual});
+		if (Forward)
+		{
+			Forward->mapLOD.insertInAnyWay(Distance, {Ssa, Visual});
+		}
 	}
 
 	bool DrawChildren = Ssa > (Options ? Options->LodB : r_ssaLOD_B);
@@ -692,12 +689,12 @@ static void InsertStaticLod(FLOD* Visual, StaticGraphCapture* Capture)
 	{
 		for (auto* Child : Visual->children)
 		{
-			CollectStatic(Child, nullptr, 0, Capture);
+			CollectStatic(Child, nullptr, 0, Capture, Forward);
 		}
 	}
 }
 
-static void CollectStatic(dxRender_Visual* Visual, const CFrustum* Frustum, u32 Planes, StaticGraphCapture* Capture)
+static void CollectStatic(dxRender_Visual* Visual, const CFrustum* Frustum, u32 Planes, StaticGraphCapture* Capture, StaticGraphCapture* Forward)
 {
 	if (Capture && Capture->Cancelled())
 	{
@@ -757,29 +754,49 @@ static void CollectStatic(dxRender_Visual* Visual, const CFrustum* Frustum, u32 
 	case MT_HIERRARHY:
 		for (auto* Child : static_cast<FHierrarhyVisual*>(Visual)->children)
 		{
-			CollectStatic(Child, Visibility == fcvPartial ? Frustum : nullptr, Planes, Capture);
+			CollectStatic(Child, Visibility == fcvPartial ? Frustum : nullptr, Planes, Capture, Forward);
 		}
 		break;
 	case MT_LOD:
-		InsertStaticLod(static_cast<FLOD*>(Visual), Capture);
+		InsertStaticLod(static_cast<FLOD*>(Visual), Capture, Forward);
 		break;
 	default:
-		InsertStatic(Visual, Capture);
+		if (Capture)
+		{
+#if RENDER == R_R4
+			if (!Capture->Seen.insert(Visual).second)
+			{
+				return;
+			}
+#else
+			if (Visual->vis.marker == RI.marker)
+			{
+				return;
+			}
+			Visual->vis.marker = RI.marker;
+#endif
+		}
+		InsertStatic(Visual, Capture, Capture != nullptr);
+		if (Forward)
+		{
+			InsertStatic(Visual, Forward, true);
+		}
 		break;
 	}
 }
 
 void R_dsgraph_structure::add_Static(dxRender_Visual* Visual, u32 Planes)
 {
-	CollectStatic(Visual, RImplementation.View, Planes, nullptr);
+	CollectStatic(Visual, RImplementation.View, Planes, nullptr, nullptr);
 }
+
+void R_dsgraph_structure::CaptureStaticRoot(dxRender_Visual* Visual, const CFrustum& Frustum, StaticGraphCapture& Capture, StaticGraphCapture* Forward)
+{
+	CollectStatic(Visual, &Frustum, Frustum.getMask(), &Capture, Forward);
+}
+
 
 #if RENDER == R_R4
-void R_dsgraph_structure::CaptureStaticRoot(dxRender_Visual* Visual, const CFrustum& Frustum, StaticGraphCapture& Capture)
-{
-	CollectStatic(Visual, &Frustum, Frustum.getMask(), &Capture);
-}
-
 StaticGraphOptions R_dsgraph_structure::GetStaticGraphOptions() const
 {
 	const auto& Environment = *g_pGamePersistent->Environment().CurrentEnv;

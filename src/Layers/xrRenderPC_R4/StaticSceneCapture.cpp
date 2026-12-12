@@ -120,10 +120,6 @@ void R_dsgraph_structure::AdoptStaticGraph(StaticGraphCapture& Capture)
 	AdoptSortedStaticQueue(mapDistort, Capture.mapDistort);
 	AdoptSortedStaticQueue(mapWmark, Capture.mapWmark);
 	AdoptSortedStaticQueue(mapEmissive, Capture.mapEmissive);
-	for (auto* Visual : Capture.Seen)
-	{
-		Visual->vis.marker = marker;
-	}
 	counter_S += Capture.StaticCount;
 }
 
@@ -1209,51 +1205,44 @@ void StaticSceneCapture::Build(CRender& Renderer, CameraInput Input, u32 Version
 		Graph.Options.Distortion = !Deferred && Input.Distortion;
 		if (!Deferred)
 		{
-			if (Occlusion.Enabled)
-			{
-				Graph.Occlusion = Occlusion;
-			}
-			else
-			{
-				Graph.Occlusion.Enabled = false;
-			}
+			Graph.Occlusion.Enabled = Occlusion.Enabled;
 		}
-
 		Pass.Sector = Input.Sector;
-		const auto& Previous = Frames[ReadIndex][Index];
-		Graph.Previous = Previous.Ready && Previous.Graph.Frame == Input.Frame - 1 &&
-			Previous.Sector == Pass.Sector ? &Previous.Graph : nullptr;
-		VERIFY(Graph.Previous != &Graph);
 		ClearStaticGraph(Graph);
-
-		if (Input.SingleSector)
-		{
-			Pass.PortalPath.clear();
-			R_dsgraph_structure::CaptureStaticRoot(Input.Sector->root(), Frustum, Graph);
-		}
-		else
-		{
-			if (Deferred)
-			{
-				Traverser.TraverseStatic(Input.Sector, Frustum, Input.Transform, Input.NearPlane, Input.DrawPortals, Graph,
-					Input.Options.Camera, CPortalTraverser::VQ_SSA | CPortalTraverser::VQ_FADE | CPortalTraverser::VQ_HOM, true);
-			}
-			Pass.PortalPath = Traverser.CrossedPortals;
-			for (const auto& Root : Traverser.StaticRoots)
-			{
-				if (Graph.Cancelled())
-				{
-					return;
-				}
-				R_dsgraph_structure::CaptureStaticRoot(Root.Sector->root(), Root.Frustum, Graph);
-			}
-		}
-		if (Deferred && Input.PrepareDraws && !Graph.Cancelled())
-		{
-			OpaqueDraws[1 - ReadIndex].Build(Graph, Input.LodStart, Input.LodEnd);
-		}
-		Pass.Ready = !Graph.Cancelled();
 	}
+
+	// Both camera passes see the same roots, LOD thresholds and HOM. Only material routing differs.
+	auto& Main = Output[DeferredPass];
+	auto& Forward = Output[ForwardPass];
+	auto& Graph = Main.Graph;
+	const auto& Previous = Frames[ReadIndex][DeferredPass];
+	Graph.Previous = Previous.Ready && Previous.Graph.Frame == Input.Frame - 1 &&
+		Previous.Sector == Main.Sector ? &Previous.Graph : nullptr;
+	if (Input.SingleSector)
+	{
+		Main.PortalPath.clear();
+		R_dsgraph_structure::CaptureStaticRoot(Input.Sector->root(), Frustum, Graph, &Forward.Graph);
+	}
+	else
+	{
+		Traverser.TraverseStatic(Input.Sector, Frustum, Input.Transform, Input.NearPlane, Input.DrawPortals, Graph,
+			Input.Options.Camera, CPortalTraverser::VQ_SSA | CPortalTraverser::VQ_FADE | CPortalTraverser::VQ_HOM, true);
+		Main.PortalPath = Traverser.CrossedPortals;
+		for (const auto& Root : Traverser.StaticRoots)
+		{
+			if (Graph.Cancelled())
+			{
+				return;
+			}
+			R_dsgraph_structure::CaptureStaticRoot(Root.Sector->root(), Root.Frustum, Graph, &Forward.Graph);
+		}
+	}
+	Forward.PortalPath = Main.PortalPath;
+	if (Input.PrepareDraws && !Graph.Cancelled())
+	{
+		OpaqueDraws[1 - ReadIndex].Build(Graph, Input.LodStart, Input.LodEnd);
+	}
+	Main.Ready = Forward.Ready = !Graph.Cancelled();
 }
 
 const CHOM::StaticView* StaticSceneCapture::GetReadyOcclusion()
@@ -1321,6 +1310,11 @@ bool StaticSceneCapture::Adopt(CRender& Renderer, bool Deferred, bool SingleSect
 		Renderer.set_Frustum(&Frustums.back());
 	}
 	Renderer.AdoptStaticGraph(Input.Graph);
+	// Both passes share the same set of visible level meshes.
+	for (auto* Visual : Frames[ReadIndex][DeferredPass].Graph.Seen)
+	{
+		Visual->vis.marker = Renderer.marker;
+	}
 	if (Deferred && g_CameraStaticDrawPrepare && OpaqueDraws[ReadIndex].Source)
 	{
 		Renderer.SetCameraStaticDraws(OpaqueDraws[ReadIndex]);
