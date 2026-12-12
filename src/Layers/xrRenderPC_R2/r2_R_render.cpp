@@ -414,14 +414,20 @@ void CRender::Render()
 			r_dsgraph_render_scope();
 			Target->phase_scene_begin();
 		}
-		r_dsgraph_render_graph					(0);
+		{
+			PROF_EVENT("Render.GBuffer.Graph");
+			r_dsgraph_render_graph(0);
+		}
 		r_dsgraph_render_lods					(true,true);
 		if(Details)	Details->Render				();
 		Target->phase_scene_end					();
 	} else {
 		// level, SPLIT
 		Target->phase_scene_begin				();
-		r_dsgraph_render_graph					(0);
+		{
+			PROF_EVENT("Render.GBuffer.Graph");
+			r_dsgraph_render_graph(0);
+		}
 		Target->disable_aniso					();
 	}
 
