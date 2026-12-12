@@ -1298,12 +1298,11 @@ bool StaticSceneCapture::Adopt(CRender& Renderer, bool Deferred, bool SingleSect
 
 	constexpr float MinCameraAlignment = 0.9961947f; // cos(5 degrees)
 	constexpr float MaxCameraDisplacementSquared = .25f * .25f;
-	if (!SingleSector &&
-		(PublishedInput.Direction.dotproduct(Device.vCameraDirection) < MinCameraAlignment ||
+	if (PublishedInput.Direction.dotproduct(Device.vCameraDirection) < MinCameraAlignment ||
 		 PublishedInput.Up.dotproduct(Device.vCameraTop) < MinCameraAlignment ||
 		 Options.Camera.distance_to_sqr(Device.vCameraPosition) > MaxCameraDisplacementSquared ||
 		 std::abs(Options.Fov - Device.fFOV) > 1.f ||
-		 !fsimilar(PublishedInput.Aspect, Device.fASPECT, EPS_S)))
+		 !fsimilar(PublishedInput.Aspect, Device.fASPECT, EPS_S))
 	{
 		PROF_EVENT("Render.StaticScene.ViewFallback");
 		return false;
