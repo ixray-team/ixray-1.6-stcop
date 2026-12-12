@@ -191,12 +191,12 @@ public:
 	}
 
 	void		add_Static(dxRender_Visual* pVisual, u32 planes);
+	static void CaptureStaticRoot(dxRender_Visual* Visual, const CFrustum& Frustum, R_dsgraph::StaticGraphCapture& Capture, R_dsgraph::StaticGraphCapture* Forward = nullptr);
 #if RENDER == R_R4
 	static thread_local const R_dsgraph::StaticGraphOptions* SubspaceOptions;
 	R_dsgraph::StaticGraphOptions GetStaticGraphOptions() const;
 	R_dsgraph::StaticGraphOptions GetSubspaceOptions() const;
 	R_dsgraph::StaticGraphOptions GetShadowSubspaceOptions(bool Translucent) const;
-	static void CaptureStaticRoot(dxRender_Visual* Visual, const CFrustum& Frustum, R_dsgraph::StaticGraphCapture& Capture);
 	bool CanAdoptStaticGraph();
 	void AdoptStaticGraph(R_dsgraph::StaticGraphCapture& Capture);
 	void DrawCameraOpaque();
