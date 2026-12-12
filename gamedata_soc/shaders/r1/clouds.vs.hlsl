@@ -21,7 +21,11 @@ vf main(vi v)
     vf o;
 
     o.hpos = mul(m_WVP, v.p); // xform, input in world coords
+#ifdef USE_BGRA_SKYCOLOR
+    o.color = v.color.bgra;
+#else
     o.color = v.color; // copy color
+#endif
 
     o.color.w *= pow(v.p.y, 25);
 

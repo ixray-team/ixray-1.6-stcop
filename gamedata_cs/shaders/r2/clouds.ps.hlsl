@@ -16,5 +16,8 @@ float4 main(v2p I) : COLOR
     float4 s1 = tex2D(s_clouds1, I.tc1);
     float4 mix = I.color * (s0 + s1);
 
+#ifdef USE_LEGACY_SKY_TONEMAP
+    mix.rgb = InverseSkyTonemap(mix.rgb);
+#endif
     return mix;
 }
