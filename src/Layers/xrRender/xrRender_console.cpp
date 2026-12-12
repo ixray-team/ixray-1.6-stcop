@@ -700,6 +700,9 @@ public:
 extern Fvector3 ps_ssfx_volumetric;
 #endif
 //-----------------------------------------------------------------------
+#if RENDER == R_R1 || RENDER == R_R2
+int g_Dx9ParallelGraph = 1;
+#endif
 #if RENDER == R_R4
 int g_SunShadowCacheMode = 1;
 int g_SunShadowRecording = 1;
@@ -896,6 +899,9 @@ void		xrRender_initconsole	()
 
 
 	CMD3(CCC_Mask32, "r__no_ram_textures", &ps_r__common_flags, RFLAG_NO_RAM_TEXTURES);
+#if RENDER == R_R1 || RENDER == R_R2
+	CMD4(CCC_Integer, "r__mt_static_graph", &g_Dx9ParallelGraph, 0, 1);
+#endif
 	CMD3(CCC_Mask32, "r__mt_texture_load", &ps_r__common_flags, RFLAG_MT_TEX_LOAD);
 	CMD3(CCC_Mask32, "r__deferred_texture_load", &ps_r__common_flags, RFLAG_DD_TEX_LOAD);
 	CMD3(CCC_Token, "r_aa", &ps_r2_aa_type, aa_type_token);

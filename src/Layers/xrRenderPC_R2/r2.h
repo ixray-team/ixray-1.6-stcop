@@ -21,6 +21,7 @@
 #include "../../xrEngine/IRenderable.h"
 #include "../../xrEngine/Fmesh.h"
 #include <d3dcommon.h>
+#include <optional>
 
 
 class dxRender_Visual;
@@ -72,6 +73,16 @@ public:
 		u32		ic_total,	ic_culled;
 	} stats;
 public:
+	struct ForwardCameraPass
+	{
+		R_dsgraph::StaticGraphCapture Graph;
+		xr_vector<const CPortal*> Portals;
+		CSector* Sector = nullptr;
+		Fmatrix Transform;
+		bool Ready = false;
+	};
+	std::optional<ForwardCameraPass> ForwardCamera;
+
 	// Sector detection and visibility
 	CSector*													pLastSector;
 	CSector*													pOutdoorSector;

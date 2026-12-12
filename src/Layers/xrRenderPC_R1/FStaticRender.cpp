@@ -23,6 +23,7 @@
 #include "../xrRender/ShaderCache.h"
 #include "../xrRender/dxUIRender.h"
 #include "../xrRender/FullDetailDistance.h"
+#include "../xrRender/CameraGraphDX9.h"
 using namespace R_dsgraph;
 
 CRender RImplementation;
@@ -346,7 +347,13 @@ void CRender::Calculate				()
 	// Frustum & HOM rendering
 	ViewBase.CreateFromMatrix		(Device.mFullTransform,FRUSTUM_P_LRTB|FRUSTUM_P_FAR);
 	View							= 0;
-	if (!ps_r2_ls_flags.test(R2FLAG_EXP_MT_CALC))	{
+	if (ps_r2_ls_flags.test(R2FLAG_EXP_MT_CALC))
+	{
+		// Synchronize the current HOM raster before portal and static visibility reads.
+		HOM.MT_RENDER();
+	}
+	else
+	{
 		HOM.Enable									();
 		HOM.Render									(ViewBase);
 	}
@@ -382,29 +389,13 @@ void CRender::Calculate				()
 			CPortalTraverser::VQ_HOM + CPortalTraverser::VQ_SSA + CPortalTraverser::VQ_FADE
 			);
 
-		// Determine visibility for static geometry hierrarhy
-		if  (psDeviceFlags.test(rsDrawStatic))	{
-			for (u32 s_it=0; s_it<PortalTraverser.r_sectors.size(); s_it++)
-			{
-				CSector*	sector		= (CSector*)PortalTraverser.r_sectors[s_it];
-				dxRender_Visual*	root	= sector->root();
-				for (u32 v_it=0; v_it<sector->r_frustums.size(); v_it++)
-				{
-					set_Frustum			(&(sector->r_frustums[v_it]));
-					add_Geometry		(root);
-				}
-			}
-		}
+		const bool QueryObjects = psDeviceFlags.test(rsDrawDynamic);
+		CameraGraphDX9 Graph(*this, nullptr, QueryObjects);
 
-		// Traverse object database
-		if  (psDeviceFlags.test(rsDrawDynamic))	{
-			g_SpatialSpace->q_frustum
-			(
-			lstRenderables,
-			ISpatial_DB::O_ORDERED,
-				ESPATIAL_TYPE::RENDERABLE | ESPATIAL_TYPE::PARTICLE | ESPATIAL_TYPE::LIGHTSOURCE,
-			ViewBase);//nearest sorting
-
+		if (QueryObjects)
+		{
+			g_SpatialSpace->q_frustum(lstRenderables, ISpatial_DB::O_ORDERED,
+				ESPATIAL_TYPE::RENDERABLE | ESPATIAL_TYPE::PARTICLE | ESPATIAL_TYPE::LIGHTSOURCE, ViewBase);
 			// Determine visibility for dynamic part of scene
 			set_Object							(0);
 
@@ -513,6 +504,7 @@ void CRender::Calculate				()
 			}
 		}
 
+		Graph.Finish();
 		// Calculate miscelaneous stuff
 		L_Shadows->calculate								();
 		L_Projector->calculate								();

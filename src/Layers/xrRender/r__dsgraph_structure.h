@@ -25,6 +25,9 @@ namespace R_dsgraph
 		xr_hash_set<dxRender_Visual*> Seen;
 		xr_hash_map<vis_data*, VisibilityResult> Visibility;
 		const StaticGraphCapture* Previous = nullptr;
+#if RENDER == R_R1 || RENDER == R_R2
+		CRandom VisibilityRandom;
+#endif
 		const xr_atomic_u32* Revision = nullptr;
 		u32 ExpectedRevision = 0;
 		u32 Frame = 0;
@@ -41,6 +44,17 @@ namespace R_dsgraph
 			{
 				return true;
 			}
+#if RENDER == R_R1 || RENDER == R_R2
+			// Only level geometry is visited here. Keep the worker off the gameplay RNG.
+			if (Frame < Visual.hom_frame)
+			{
+				return true;
+			}
+			const bool Result = Occlusion.Visible(Visual.box);
+			Visual.hom_frame = Frame + (Result ? VisibilityRandom.randI(10, 25) : 1);
+			Visual.hom_tested = Frame;
+			return Result;
+#else
 			const auto [Entry, Inserted] = Visibility.try_emplace(&Visual);
 			if (Inserted)
 			{
@@ -58,6 +72,7 @@ namespace R_dsgraph
 				Entry->second = {Frame, Frame + (IsVisible ? 10u : 1u), IsVisible};
 			}
 			return Entry->second.Visible;
+#endif
 		}
 	};
 }
@@ -192,6 +207,10 @@ public:
 
 	void		add_Static(dxRender_Visual* pVisual, u32 planes);
 	static void CaptureStaticRoot(dxRender_Visual* Visual, const CFrustum& Frustum, R_dsgraph::StaticGraphCapture& Capture, R_dsgraph::StaticGraphCapture* Forward = nullptr);
+#if RENDER == R_R1 || RENDER == R_R2
+	R_dsgraph::StaticGraphCapture CameraGraph;
+	void PrepareCameraGraph();
+#endif
 #if RENDER == R_R4
 	static thread_local const R_dsgraph::StaticGraphOptions* SubspaceOptions;
 	R_dsgraph::StaticGraphOptions GetStaticGraphOptions() const;

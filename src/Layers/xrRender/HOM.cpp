@@ -360,8 +360,11 @@ void CHOM::PrepareStaticView(CFrustum& Base, const StaticView* ReadyView)
 	RenderLocked(Base);
 }
 
+#endif
+
 void CHOM::CopyStaticView(StaticView& View)
 {
+	xrCriticalSectionGuard Guard(&RasterLock);
 	View.Enabled = bEnabled;
 	if (View.Enabled)
 	{
@@ -370,6 +373,7 @@ void CHOM::CopyStaticView(StaticView& View)
 	}
 }
 
+#if RENDER == R_R4
 void CHOM::CaptureStaticView(StaticView& View, CFrustum& Base, Fmatrix& Transform, const Fvector& Camera, u32 Frame)
 {
 	View.Enabled = m_pModel != nullptr;
