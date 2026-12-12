@@ -60,6 +60,8 @@
 	using render_allocator = xr_allocator;
 #endif // USE_DOUG_LEA_ALLOCATOR_FOR_RENDER
 
+#include "MuDraw.h"
+
 class dxRender_Visual;
 
 namespace R_dsgraph
@@ -107,7 +109,20 @@ namespace R_dsgraph
 
 	// NORMAL
 	using mapNormalDirect = xr_vector<_NormalItem,render_allocator::helper<_NormalItem>::result>;
+#if RENDER == R_R1 || RENDER == R_R2
+	struct mapNormalItems : mapNormalDirect
+	{
+		xr_vector<MuItem> MuDraws;
+
+		void clear()
+		{
+			MuDraws.clear();
+			mapNormalDirect::clear();
+		}
+	};
+#else
 	using mapNormalItems = mapNormalDirect;
+#endif
 	using mapNormalTextures = FixedMAP<STextureList*,mapNormalItems,render_allocator>;
 	using mapNormalStates = FixedMAP<ID3DState*,mapNormalTextures,render_allocator>;
 	using mapNormalCS = FixedMAP<R_constant_table*,mapNormalStates,render_allocator>;
@@ -211,6 +226,9 @@ namespace R_dsgraph
 	struct StaticGraphQueues
 	{
 		mapNormalPasses_T mapNormalPasses[2];
+#if RENDER == R_R1 || RENDER == R_R2
+		void PrepareMuBatches(float Start, float End);
+#endif
 		mapSorted_T mapSorted;
 		mapLOD_T mapLOD;
 		mapSorted_T mapDistort;

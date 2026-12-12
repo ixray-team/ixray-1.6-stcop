@@ -7,11 +7,10 @@
 #include "../../xrEngine/Fmesh.h"
 
 #include "FTreeVisual.h"
+#include <tuple>
 
-#if defined(USE_DX11) && RENDER == R_R4
 #include "ResourceManager.h"
 #include "dxRenderDeviceRender.h"
-#endif
 
 shared_str					m_xform		;
 shared_str					m_xform_v	;
@@ -154,6 +153,8 @@ FTreeVisual::ShadowWind FTreeVisual::CaptureShadowWind()
 	return {{Setup.scale, Setup.scale, 0.f, 0.f}, Setup.wind, Setup.wave};
 }
 
+#endif
+
 FTreeVisual::DrawRange FTreeVisual::GetDrawRangeForLod(float) const
 {
 	return {iBase, dwPrimitives, vCount};
@@ -169,7 +170,6 @@ FTreeVisual::DrawRange FTreeVisual_PM::GetDrawRangeForLod(float Lod) const
 	const auto& Window = pSWI->sw[Index];
 	return {iBase + Window.offset, Window.num_tris, Window.num_verts, Index};
 }
-#endif
 
 void FTreeVisual::SetTreeConstants()
 {
@@ -228,8 +228,8 @@ void	FTreeVisual::Copy	(dxRender_Visual *pSrc)
 	PCOPY(iCount);
 	PCOPY(dwPrimitives);
 
-#if defined(USE_DX11) && RENDER == R_R4
 	PCOPY(InstanceDeclaration);
+#if defined(USE_DX11) && RENDER == R_R4
 	PCOPY(InstanceData);
 	PCOPY(InstanceIndex);
 #endif
@@ -307,7 +307,7 @@ FTreeVisual::DrawRange FTreeVisual_PM::GetDrawRange(float Lod)
 	}
 	VERIFY(last_lod < pSWI->count);
 	const auto& Window = pSWI->sw[last_lod];
-	return {iBase + Window.offset, Window.num_tris, Window.num_verts};
+	return {iBase + Window.offset, Window.num_tris, Window.num_verts, last_lod};
 }
 
 void FTreeVisual::Render(float Lod)
@@ -315,6 +315,14 @@ void FTreeVisual::Render(float Lod)
 #if defined(USE_DX11) && RENDER == R_R4
 	RenderWithInstanceSlot(Lod, GetInstanceSlot());
 #else
+#if RENDER == R_R1 || RENDER == R_R2
+	if (RCache.get_c(MuConstant))
+	{
+		MuItem Item{this, GetDrawRange(Lod)};
+		RenderMu(&Item, 1);
+		return;
+	}
+#endif
 	RenderSingle(GetDrawRange(Lod));
 #endif
 }
@@ -330,6 +338,188 @@ void FTreeVisual::RenderWithInstanceSlot(float Lod, int Slot)
 		return;
 	}
 	RenderSingle(Range);
+}
+#endif
+
+#if RENDER == R_R1 || RENDER == R_R2
+void CBackend::RenderMu(u32 Base, u32 Vertices, u32 First, u32 Primitives, u32 Count)
+{
+	stat.calls++;
+	stat.verts += Vertices * Count;
+	stat.polys += Primitives * Count;
+	stat.r.s_flora.add(Vertices * Count);
+	constants.flush();
+	GRHI->ApplyRenderTargetChange();
+	GRHI->SetPrimitiveTopology(ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST);
+	GRHI->DrawIndexedInstanced(Base, 0, Vertices, First, Primitives, Count, 0);
+}
+
+void FTreeVisual::PrepareMuDeclaration()
+{
+	auto Declaration = rm_geom->dcl->dcl_code;
+	Declaration.pop_back();
+	for (u8 Row = 0; Row < MuRows; ++Row)
+	{
+		Declaration.push_back({1, u16(Row * 16), D3DDECLTYPE_FLOAT4, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, u8(2 + Row)});
+	}
+	Declaration.push_back(D3DDECL_END());
+	InstanceDeclaration = DEV->_CreateDecl(Declaration.data());
+}
+
+void FTreeVisual::SortMu(MuItem* Items, u32 Count)
+{
+	PROF_EVENT("Render.MU.Sort");
+	const auto Key = [](const MuItem& Item)
+	{
+		return std::tuple{Item.Tree->rm_geom._get(), Item.Tree->vBase, Item.Range.FirstIndex,
+			Item.Range.PrimitiveCount, Item.Range.VertexCount};
+	};
+	std::sort(Items, Items + Count, [&](const MuItem& A, const MuItem& B)
+	{
+		const auto Left = Key(A);
+		const auto Right = Key(B);
+		return Left == Right ? std::less<FTreeVisual*>{}(A.Tree, B.Tree) : Left < Right;
+	});
+	for (u32 First = 0; First < Count;)
+	{
+		u32 End = First + 1;
+		while (End < Count && Key(Items[First]) == Key(Items[End]))
+		{
+			++End;
+		}
+		Items[First].Run = End - First;
+		First = End;
+	}
+}
+
+void FTreeVisual::RenderMu(MuItem* Items, u32 Count)
+{
+	auto& Wind = UpdateTreeWind();
+	RCache.tree.set_wave(Wind.wave);
+	RCache.tree.set_wind(Wind.wind);
+	RCache.set_c(MuConstant, Wind.scale, Wind.scale, 0.f, 0.f);
+
+#if RENDER == R_R1
+	const float Scale = ps_r__Tree_SBC;
+	const auto& Ambient = g_pGamePersistent->Environment().CurrentEnv->ambient;
+#endif
+	const u32 Stride = MuRows * sizeof(Fvector4);
+	auto& Stream = RCache.Vertex;
+	const u32 Capacity = Stream.GetSize() / Stride;
+	CHECK_OR_EXIT(Capacity > 0, "MU vertex stream is too small");
+	for (u32 Start = 0; Start < Count;)
+	{
+		const u32 Batch = std::min(Count - Start, Capacity);
+		auto* Draws = Items + Start;
+#if RENDER == R_R2
+		const auto Discard = Stream.DiscardID();
+#endif
+		u32 Needed = 0;
+		for (u32 First = 0; First < Batch;)
+		{
+			auto& Item = Draws[First];
+			const u32 Run = std::min(Item.Run, Batch - First);
+			if (Item.Run > Run)
+			{
+				Draws[Batch].Run = Item.Run - Run;
+				Item.Run = Run;
+			}
+			bool Reuse = false;
+#if RENDER == R_R2
+			const u32 Base = Item.Tree->Upload.Offset;
+			Reuse = true;
+#endif
+			for (u32 I = 0; I < Run; ++I)
+			{
+				auto& Entry = Draws[First + I];
+				if (Entry.Tree->Type == MT_TREE_PM)
+				{
+					static_cast<FTreeVisual_PM*>(Entry.Tree)->SetLastLod(Entry.Range.LodIndex);
+				}
+#if RENDER == R_R2
+				const auto& Cached = Entry.Tree->Upload;
+				Reuse = Reuse && Cached.Frame == Device.dwFrame && Cached.Buffer == Stream.Buffer() &&
+					Cached.Discard == Discard && Cached.Offset == Base + I;
+#endif
+			}
+#if RENDER == R_R2
+			Item.Offset = Reuse ? Base : u32(-1);
+#endif
+			Needed += Reuse ? 0 : Run;
+			First += Run;
+		}
+
+		if (Needed < Batch)
+		{
+			PROF_EVENT("Render.MU.Reuse");
+		}
+		if (Needed)
+		{
+			u32 Offset;
+			Fvector4* Rows;
+			{
+				PROF_EVENT("Render.MU.Lock");
+				// Reserve enough for every run. DISCARD may invalidate all cached offsets.
+				Rows = static_cast<Fvector4*>(Stream.Lock(Batch, Stride, Offset));
+			}
+			u32 Written = 0;
+			{
+				PROF_EVENT("Render.MU.Fill");
+				for (u32 First = 0; First < Batch; First += Draws[First].Run)
+				{
+					auto& Item = Draws[First];
+#if RENDER == R_R2
+					if (Item.Offset != u32(-1) && Stream.DiscardID() == Discard)
+					{
+						continue;
+					}
+#endif
+					Item.Offset = Offset + Written;
+					for (u32 I = 0; I < Item.Run; ++I, ++Written)
+					{
+						auto& Tree = *Draws[First + I].Tree;
+						const auto& M = Tree.xform;
+						Rows[0].set(M._11, M._21, M._31, M._41);
+						Rows[1].set(M._12, M._22, M._32, M._42);
+						Rows[2].set(M._13, M._23, M._33, M._43);
+#if RENDER == R_R2
+						Tree.Upload = {Device.dwFrame, Stream.DiscardID(), Offset + Written, Stream.Buffer()};
+#else
+						const auto& A = Tree.c_scale;
+						const auto& B = Tree.c_bias;
+						Rows[3].set(A.rgb.x * Scale, A.rgb.y * Scale, A.rgb.z * Scale, A.hemi * Scale);
+						Rows[4].set(B.rgb.x * Scale + Ambient.x, B.rgb.y * Scale + Ambient.y, B.rgb.z * Scale + Ambient.z, B.hemi * Scale);
+						Rows[5].set(A.sun * Scale, B.sun * Scale, 0.f, 0.f);
+#endif
+						Rows += MuRows;
+					}
+				}
+			}
+			{
+				PROF_EVENT("Render.MU.Unlock");
+				Stream.Unlock(Written, Stride);
+			}
+		}
+		{
+			PROF_EVENT("Render.MU.Draw");
+			for (u32 First = 0; First < Batch; First += Draws[First].Run)
+			{
+				const auto& Item = Draws[First];
+				auto& Tree = *Item.Tree;
+				auto& Declaration = Tree.InstanceDeclaration;
+				if (!Declaration)
+				{
+					Tree.PrepareMuDeclaration();
+				}
+				RCache.set_Format(Declaration->dcl);
+				RCache.set_Vertices(Tree.rm_geom->vb, Tree.rm_geom->vb_stride);
+				RCache.set_Indices(Tree.rm_geom->ib);
+				Stream.Buffer()->SetVertexBuffer(1, Stride, Item.Offset * Stride);
+				RCache.RenderMu(Tree.vBase, Item.Range.VertexCount, Item.Range.FirstIndex, Item.Range.PrimitiveCount, Item.Run);
+			}
+		}
+		Start += Batch;
+	}
 }
 #endif
 

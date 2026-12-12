@@ -41,6 +41,26 @@ void	CBlender_Tree::Load		(IReader& fs, u16 version )
 	}
 }
 
+#if RENDER == R_R1 || RENDER == R_R2
+extern int g_MuInstancing;
+
+static bool EnableMuInstancing()
+{
+	if (!g_MuInstancing)
+	{
+		return false;
+	}
+	D3DCAPS9 Caps{};
+	if (FAILED(RDevice->GetDeviceCaps(&Caps)) || Caps.VertexShaderVersion < D3DVS_VERSION(3, 0) ||
+		!(Caps.DevCaps2 & D3DDEVCAPS2_STREAMOFFSET) || Caps.MaxStreams < 2 || Caps.MaxStreamStride < 96)
+	{
+		return false;
+	}
+	RImplementation.addShaderOption("MU_INSTANCING", "1");
+	return true;
+}
+#endif
+
 #if RENDER==R_R1
 //////////////////////////////////////////////////////////////////////////
 // R1

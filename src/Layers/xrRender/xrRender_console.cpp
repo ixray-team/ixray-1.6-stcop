@@ -700,6 +700,7 @@ public:
 extern Fvector3 ps_ssfx_volumetric;
 #endif
 //-----------------------------------------------------------------------
+int g_MuInstancing = 1;
 #if RENDER == R_R1 || RENDER == R_R2
 int g_Dx9ParallelGraph = 1;
 #endif
@@ -898,6 +899,7 @@ void		xrRender_initconsole	()
 	CMD4(CCC_DetailReloadDetails, "r__detail_rnd_scale_max", &ps_r__detail_rnd_scale_max, 0.0f, 100.0f);
 
 
+	CMD4(CCC_Integer, "r__mu_instancing", &g_MuInstancing, 0, 1);
 	CMD3(CCC_Mask32, "r__no_ram_textures", &ps_r__common_flags, RFLAG_NO_RAM_TEXTURES);
 #if RENDER == R_R1 || RENDER == R_R2
 	CMD4(CCC_Integer, "r__mt_static_graph", &g_Dx9ParallelGraph, 0, 1);
