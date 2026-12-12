@@ -67,8 +67,8 @@ public:
 #if RENDER == R_R4
 	void PrepareStaticView(CFrustum& Base, const StaticView* ReadyView);
 	void CaptureStaticView(StaticView& View, CFrustum& Base, Fmatrix& Transform, const Fvector& Camera, u32 Frame);
-	void CopyStaticView(StaticView& View);
 #endif
+	void CopyStaticView(StaticView& View);
 
 	CDB::MODEL* GetHOMModel() { return m_pModel; }
 	xr_span<const Fvector> GetOccluderVertices() const { return CL.verts; }

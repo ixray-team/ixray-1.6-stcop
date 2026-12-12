@@ -795,6 +795,21 @@ void R_dsgraph_structure::CaptureStaticRoot(dxRender_Visual* Visual, const CFrus
 	CollectStatic(Visual, &Frustum, Frustum.getMask(), &Capture, Forward);
 }
 
+#if RENDER == R_R1 || RENDER == R_R2
+void R_dsgraph_structure::PrepareCameraGraph()
+{
+	auto& Graph = CameraGraph;
+	auto& Renderer = RImplementation;
+	const auto& Environment = *g_pGamePersistent->Environment().CurrentEnv;
+	Graph.Frame = Device.dwFrame;
+	Graph.StaticCount = 0;
+	Graph.Options = {Device.vCameraPosition, Device.fFOV, Environment.far_plane, Environment.fog_distance,
+		ps_r1_full_detail_distance_scale, r_ssaDISCARD, r_ssaLOD_A, r_ssaLOD_B, 0.f,
+		Renderer.phase, opt_static, false, Renderer.o.distortion != 0, psDeviceFlags.test(rsClearBB) != 0,
+		{pmask[0], pmask[1], pmask[2]}};
+	Renderer.HOM.CopyStaticView(Graph.Occlusion);
+}
+#endif
 
 #if RENDER == R_R4
 StaticGraphOptions R_dsgraph_structure::GetStaticGraphOptions() const

@@ -6,6 +6,7 @@
 #include "../../xrEngine/xr_object.h"
 #include "../xrRender/SkeletonCustom.h"
 #include "../xrRender/FullDetailDistance.h"
+#include "../xrRender/CameraGraphDX9.h"
 static	float	CalcSSADynamic				(const Fvector& C, float R)
 {
     Fvector4 v_res1, v_res2;
@@ -31,19 +32,26 @@ void CRender::render_main	(bool deffered)
 	bool dont_test_sectors = Sectors.size() <= 1;
 	// Calculate sector(s) and their objects
 	if (pLastSector)		{
-		//!!!
-		//!!! BECAUSE OF PARALLEL HOM RENDERING TRY TO DELAY ACCESS TO HOM AS MUCH AS POSSIBLE
-		//!!!
-		if(deffered)
+		// Traverse sector/portal structure
+		if (!dont_test_sectors)
 		{
-			// Traverse object database
-			g_SpatialSpace->q_frustum
-			(
-			lstRenderablesMain,
-			ISpatial_DB::O_ORDERED,
-			ESPATIAL_TYPE::RENDERABLE | ESPATIAL_TYPE::RENDERABLESHADOW | ESPATIAL_TYPE::PARTICLE | ESPATIAL_TYPE::LIGHTSOURCE,
-			ViewBase);//nearest sorting
+			PortalTraverser.traverse
+				(
+				pLastSector,
+				ViewBase,
+				Device.vCameraPosition,
+				Device.mFullTransform,
+				CPortalTraverser::VQ_HOM + CPortalTraverser::VQ_SSA + CPortalTraverser::VQ_FADE, true
+				//. disabled scissoring (HW.Caps.bScissor?CPortalTraverser::VQ_SCISSOR:0)	// generate scissoring info
+				);
+		}
+		auto* SingleSector = dont_test_sectors ? static_cast<CSector*>(Sectors[0]) : nullptr;
+		CameraGraphDX9 Graph(*this, SingleSector, deffered);
 
+		if (deffered)
+		{
+			g_SpatialSpace->q_frustum(lstRenderablesMain, ISpatial_DB::O_ORDERED,
+				ESPATIAL_TYPE::RENDERABLE | ESPATIAL_TYPE::RENDERABLESHADOW | ESPATIAL_TYPE::PARTICLE | ESPATIAL_TYPE::LIGHTSOURCE, ViewBase);
 			// Determine visibility for dynamic part of scene
 			set_Object							(0);
 			u32 uID_LTRACK						= 0xffffffff;
@@ -74,42 +82,6 @@ void CRender::render_main	(bool deffered)
 				}
 			}
 		}
-		// Traverse sector/portal structure
-		if (!dont_test_sectors)
-		{
-			PortalTraverser.traverse	
-				(
-				pLastSector,
-				ViewBase,
-				Device.vCameraPosition,
-				Device.mFullTransform,
-				CPortalTraverser::VQ_HOM + CPortalTraverser::VQ_SSA + CPortalTraverser::VQ_FADE
-				//. disabled scissoring (HW.Caps.bScissor?CPortalTraverser::VQ_SCISSOR:0)	// generate scissoring info
-				);
-		}
-		// Determine visibility for static geometry hierrarhy
-		if(psDeviceFlags.test(rsDrawStatic))
-		{
-			if (dont_test_sectors)
-			{
-				CSector*	sector		= (CSector*)Sectors[0];
-				set_Frustum			(&ViewBase);
-				add_Geometry		(sector->root());
-			}
-			else
-			{
-				for (u32 s_it=0; s_it<PortalTraverser.r_sectors.size(); s_it++)
-				{
-					CSector*	sector		= (CSector*)PortalTraverser.r_sectors[s_it];
-					dxRender_Visual*	root	= sector->root();
-					for (u32 v_it=0; v_it<sector->r_frustums.size(); v_it++)	{
-						set_Frustum			(&(sector->r_frustums[v_it]));
-						add_Geometry		(root);
-					}
-				}
-			}
-		}
-
 		const float full_detail_distance = FullDetailDistance::Get();
 		// Traverse frustums
 		for (u32 o_it=0; o_it<lstRenderablesMain.size(); o_it++)
@@ -172,7 +144,7 @@ void CRender::render_main	(bool deffered)
 							{
 								if(deffered)
 								{
-									CKinematics* pKin = static_cast<CKinematics*>(PKinematics(renderable->renderable.visual));
+									auto* pKin = static_cast<CKinematics*>(PKinematics(renderable->renderable.visual));
 									if(pKin)
 									{
 										pKin->CalculateBones(true);
@@ -230,7 +202,7 @@ void CRender::render_main	(bool deffered)
 								{
 									if(deffered)
 									{
-										CKinematics* pKin = static_cast<CKinematics*>(PKinematics(renderable->renderable.visual));
+										auto* pKin = static_cast<CKinematics*>(PKinematics(renderable->renderable.visual));
 										if(pKin)
 										{
 											pKin->CalculateBones(true);
@@ -399,7 +371,13 @@ void CRender::Render()
 	// HOM
 	ViewBase.CreateFromMatrix					(Device.mFullTransform, FRUSTUM_P_LRTB + FRUSTUM_P_FAR);
 	View										= 0;
-	if (!ps_r2_ls_flags.test(R2FLAG_EXP_MT_CALC))	{
+	if (ps_r2_ls_flags.test(R2FLAG_EXP_MT_CALC))
+	{
+		// Synchronize the current HOM raster before portal and static visibility reads.
+		HOM.MT_RENDER();
+	}
+	else
+	{
 		HOM.Enable									();
 		HOM.Render									(ViewBase);
 	}
