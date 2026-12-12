@@ -208,12 +208,14 @@ struct ShadowTile
 struct ShadowDetailTile
 {
 	u32 TileIndex;
+	bool Expired = false;
 	SpotShadowDetails::DrawStats Stats;
 	ComOwner<ID3D11CommandList> Commands;
 };
 
 struct ShadowPage
 {
+	bool Expired = false;
 	xr_hash_map<const light*, u32> DetailIndices;
 	xr_vector<u32> Tiles;
 	SpotShadowRecording::PagePlayback Playback;
@@ -936,6 +938,7 @@ public:
 		}
 
 		PreparedFrame = u32(-1);
+		DirectionalExpired = false;
 		DirectionalCommands.reset();
 		Tiles.clear();
 		Tiles.resize(Graphs.size());
@@ -1002,6 +1005,7 @@ public:
 		if (State.load(std::memory_order_acquire) != WorkState::Ready)
 		{
 			PROF_EVENT("Render.DirectionalShadow.Late");
+			std::atomic_ref(DirectionalExpired).store(true, std::memory_order_relaxed);
 			return;
 		}
 		if (!DirectionalCommands)
@@ -1045,6 +1049,7 @@ public:
 		if (Entry->second >= ReadyDetails.load(std::memory_order_acquire))
 		{
 			PROF_EVENT("Render.SpotShadow.DetailsLate");
+			std::atomic_ref(DetailTiles[Entry->second].Expired).store(true, std::memory_order_relaxed);
 			return false;
 		}
 		auto& Detail = DetailTiles[Entry->second];
@@ -1113,6 +1118,7 @@ public:
 		if (Async && ReadyPages.load(std::memory_order_acquire) <= PageIndex)
 		{
 			PROF_EVENT("Render.SpotShadow.Late");
+			std::atomic_ref(Pages[PageIndex].Expired).store(true, std::memory_order_relaxed);
 			return nullptr;
 		}
 		auto& Page = Pages[PageIndex];
@@ -1455,9 +1461,9 @@ private:
 			if (Type != Kind::Spot)
 			{
 				PROF_EVENT("Render.DirectionalShadow.Record");
-				if (PrepareBuffers())
+				if (!std::atomic_ref(DirectionalExpired).load(std::memory_order_relaxed) && PrepareBuffers())
 				{
-					DirectionalCommands = RecordCommands(TileOrder, false);
+					DirectionalCommands = RecordCommands(TileOrder, false, DirectionalExpired);
 				}
 				State.store(WorkState::Ready, std::memory_order_release);
 				State.notify_all();
@@ -1480,7 +1486,11 @@ private:
 			// should only fall back for its own tile, while the opaque lists remain usable.
 			for (u32 Index = 0; Index < DetailTiles.size(); ++Index)
 			{
-				RecordDetails(DetailTiles[Index]);
+				auto& Detail = DetailTiles[Index];
+				if (!std::atomic_ref(Detail.Expired).load(std::memory_order_relaxed))
+				{
+					RecordDetails(Detail);
+				}
 				ReadyDetails.store(Index + 1, std::memory_order_release);
 			}
 			State.store(WorkState::Ready, std::memory_order_release);
@@ -1512,7 +1522,7 @@ private:
 #if defined(IXRAY_PROFILER)
 		OPTICK_TAG("Atlas page", PageIndex);
 #endif
-		Page.CommandList = RecordCommands(Page.Tiles, false);
+		Page.CommandList = RecordCommands(Page.Tiles, false, Page.Expired);
 		if (!Page.CommandList)
 		{
 			return;
@@ -1522,14 +1532,21 @@ private:
 			auto& Tile = Tiles[TileIndex];
 			if (Tile.MatrixBatchCount)
 			{
-				Tile.MatrixCommands = RecordCommands(std::span(&TileIndex, 1), true);
+				Tile.MatrixCommands = RecordCommands(std::span(&TileIndex, 1), true, Page.Expired);
 			}
 		}
 	}
 
-	ComOwner<ID3D11CommandList> RecordCommands(std::span<const u32> TileIndices, bool MatrixOnly)
+	ComOwner<ID3D11CommandList> RecordCommands(std::span<const u32> TileIndices, bool MatrixOnly, bool& Expired)
 	{
-		const bool Complete = RecordDraws(TileIndices, MatrixOnly);
+		// The main thread has committed to immediate playback. Finish any partial list
+		// before reusing the deferred context, but never publish it.
+		const std::atomic_ref Cancelled(Expired);
+		if (Cancelled.load(std::memory_order_relaxed))
+		{
+			return {};
+		}
+		const bool Complete = RecordDraws(TileIndices, MatrixOnly, Cancelled);
 		ID3D11CommandList* List = nullptr;
 		{
 			PROF_EVENT("Render.ShadowMap.Finish");
@@ -1537,7 +1554,10 @@ private:
 			{
 				return ComOwner<ID3D11CommandList>(List);
 			}
-			PROF_EVENT("Render.ShadowMap.RecordFailed");
+			if (Complete || !Cancelled.load(std::memory_order_relaxed))
+			{
+				PROF_EVENT("Render.ShadowMap.RecordFailed");
+			}
 		}
 		ComOwner<ID3D11CommandList> Discard(List);
 		return {};
@@ -1617,7 +1637,7 @@ private:
 		return true;
 	}
 
-	bool RecordDraws(std::span<const u32> TileIndices, bool MatrixOnly)
+	bool RecordDraws(std::span<const u32> TileIndices, bool MatrixOnly, std::atomic_ref<bool> Cancelled)
 	{
 		auto* ColorTarget = Color.get();
 		auto* Matrix = MatrixBuffer.get();
@@ -1675,6 +1695,11 @@ private:
 			const u32 BatchCount = MatrixOnly ? Tile.MatrixBatchCount : Tile.BatchCount;
 			for (u32 BatchIndex = 0; BatchIndex < BatchCount; ++BatchIndex)
 			{
+				if (Cancelled.load(std::memory_order_relaxed))
+				{
+					PROF_EVENT("Render.ShadowMap.Cancelled");
+					return false;
+				}
 				const auto& Batch = Batches[FirstBatch + BatchIndex];
 				const auto& Material = *Batch.Material;
 				if (Material.Tree.IsValid())
@@ -1787,6 +1812,7 @@ private:
 	ComOwner<ID3D11RenderTargetView> Color;
 	ComOwner<ID3D11DepthStencilView> Depth;
 	xr_array<ComOwner<ID3D11DepthStencilView>, 3> DirectionalDepth;
+	bool DirectionalExpired = false;
 	ComOwner<ID3D11CommandList> DirectionalCommands;
 	ShadowDrawStats DirectionalStats;
 	const Kind Type;
