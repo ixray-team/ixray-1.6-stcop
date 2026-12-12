@@ -1,5 +1,20 @@
 #include "common.hlsli"
 
+#ifdef MU_INSTANCING
+uniform float4 MuShadowQuant;
+struct MuInstance
+{
+    float4 Row0 : TEXCOORD2;
+    float4 Row1 : TEXCOORD3;
+    float4 Row2 : TEXCOORD4;
+};
+uniform float4 wave;
+uniform float4 wind;
+void main(in MuInstance Instance, in v_tree I, out p_shadow O)
+{
+    float3x4 m_xform = float3x4(Instance.Row0, Instance.Row1, Instance.Row2);
+    float4 consts = MuShadowQuant;
+#else
 uniform float3x4 m_xform;
 uniform float3x4 m_xform_v;
 uniform float4 consts;
@@ -8,6 +23,7 @@ uniform float4 c_scale, c_bias, wind, wave;
 // Vertex
 void main(in v_tree I, out p_shadow O)
 {
+#endif
     float4 pos = float4(mul(m_xform, I.P).xyz, 1.0f);
 
 #ifdef USE_TREEWAVE
