@@ -202,6 +202,7 @@ struct LightDraw
 
 struct PageJob
 {
+	bool Expired = false;
 	xr_vector<Pass> Passes;
 	xr_vector<LightDraw> Draws;
 	Native<ID3D11CommandList> Commands;
@@ -634,9 +635,14 @@ public:
 
 	u32 TryExecute(CRender& Renderer, const PagePlan& Plan, std::span<light* const> Lights, std::span<light* const> Leading)
 	{
+		if (FrameNumber != Device.dwFrame || Plan.Job >= Pages.size())
+		{
+			return 0;
+		}
 		if (Plan.Job >= ReadyPages.load(std::memory_order_acquire))
 		{
 			PROF_EVENT("Render.SpotLight.Late");
+			std::atomic_ref(Pages[Plan.Job].Expired).store(true, std::memory_order_relaxed);
 			return 0;
 		}
 		auto& Job = Pages[Plan.Job];
@@ -647,7 +653,7 @@ public:
 		auto& Target = *Renderer.Target;
 		const auto Recorded = std::span(Job.Draws);
 		const auto Shadowed = Recorded.subspan(Plan.LeadingLights);
-		if (FrameNumber != Device.dwFrame || Target.dwAccumulatorClearMark != Device.dwFrame || Job.FirstMarker != Target.dwLightMarkerID ||
+		if (Target.dwAccumulatorClearMark != Device.dwFrame || Job.FirstMarker != Target.dwLightMarkerID ||
 			!std::ranges::equal(Recorded.first(Plan.LeadingLights), Leading, [](const LightDraw& Draw, const light* Light) {
 				return Draw.Source == Light && !Light->flags.bShadow && !Light->flags.bHudMode;
 			}) ||
@@ -782,6 +788,12 @@ private:
 			for (u32 Index = 0; Index < Pages.size(); ++Index)
 			{
 				auto& Job = Pages[Index];
+				if (std::atomic_ref(Job.Expired).load(std::memory_order_relaxed))
+				{
+					PROF_EVENT("Render.SpotLight.Skipped");
+					ReadyPages.store(Index + 1, std::memory_order_release);
+					continue;
+				}
 				PROF_EVENT("Render.SpotLight.Record");
 				const bool Complete = Record(Job);
 				ID3D11CommandList* List = nullptr;
@@ -791,7 +803,7 @@ private:
 				{
 					Job.Commands = std::move(Recorded);
 				}
-				else
+				else if (!std::atomic_ref(Job.Expired).load(std::memory_order_relaxed))
 				{
 					PROF_EVENT("Render.SpotLight.RecordFailed");
 				}
@@ -833,6 +845,11 @@ private:
 		u32 Marker = Job.FirstMarker;
 		for (const auto& Draw : Job.Draws)
 		{
+			if (std::atomic_ref(Job.Expired).load(std::memory_order_relaxed))
+			{
+				PROF_EVENT("Render.SpotLight.Cancelled");
+				return false;
+			}
 			Fmatrix WorldView;
 			WorldView.mul_43(View, Draw.World);
 			Fmatrix WorldViewProjection;
