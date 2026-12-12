@@ -264,6 +264,7 @@ SubspaceCapture::Graph* SubspaceCapture::QueueView(ViewType Type, u32 Index, IRe
 	Input.Transform = Transform;
 	Input.Origin = Origin;
 	Input.Spot = std::move(Spot);
+	Input.Decorative = false;
 	Input.NearPlane = Device.fViewportNear;
 	Input.DrawPortals = psGameFlags.test(rsDrawPortals);
 	Input.DrawStatic = psDeviceFlags.test(rsDrawStatic);
