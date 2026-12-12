@@ -6,10 +6,12 @@
 #include "Rain.h"
 #include "../Include/xrRender/RenderVisual.h"
 #include "../Include/xrRender/ParticleCustom.h"
+#include "../xrCore/Platform/FloatingPointMode.h"
 #include "../xrCore/discord/discord.h"
 
 void XRay::Engine::PreRenderThread()
 {
+	const Platform::ScopedEngineFloatingPointMode FloatingPointMode;
 	Platform::SetThreadName("X-Ray Pre-Render");
 	PROF_START_THREAD("X-Ray Pre-Render");
 	{
@@ -36,6 +38,7 @@ void XRay::Engine::PreRenderThread()
 
 void XRay::Engine::GameThread()
 {
+	const Platform::ScopedEngineFloatingPointMode FloatingPointMode;
 	Platform::SetThreadName("X-Ray Game Thread");
 	PROF_START_THREAD("X-Ray Game Thread");
 	{
@@ -77,3 +80,4 @@ void XRay::Engine::GameThread()
 		g_pGamePersistent->OnFrameMT();
 	}
 }
+
