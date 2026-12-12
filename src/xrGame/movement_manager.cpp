@@ -160,8 +160,10 @@ void CMovementManager::update_path				()
 {
 	PROF_EVENT("Build Path::update")
 
-	if (level_path_builder().PollSearch() || !enabled() || wait_for_distributed_computation())
+	if (level_path_builder().PollSearch() || object().getDestroy() || !enabled() || wait_for_distributed_computation())
+	{
 		return;
+	}
 
 	if (!game_path().evaluator())
 		game_path().set_evaluator	(base_game_params());
