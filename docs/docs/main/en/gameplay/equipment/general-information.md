@@ -94,6 +94,12 @@ physic_strike_protection = 0.7; physic strike hit protection
 snd_click = device\torch_click; Optional sound for turning the flashlight on/off
 ```
 
+## Automatic removal of depleted power cells
+
+Set `EnableEmptyPowerCellRemoval = true` under `[gameplay]` in `engine_external.ltx`. In the section of a device with `use_power_cells = true`, set `destroy_empty_power_cell = true`. Both removal settings default to `false`.
+
+When the internal cell runs out, the device frees the slot without returning the cell to the backpack. The engine also checks the charge on installation and when loading a save. Manual removal already in progress finishes normally. Cells in power banks and backpacks are unaffected.
+
 ## Backpacks (CBackpack)
 
 > [!IMPORTANT]
