@@ -195,7 +195,10 @@ void CApplication::EnumerateDisplayModes()
 void CApplication::MigrateToGameWindow()
 {
 	PROF_EVENT("MigrateToGameWindow");
-	SDL_ShowWindow(g_AppInfo.Window);
+	if (!Autotest::Active())
+	{
+		SDL_ShowWindow(g_AppInfo.Window);
+	}
 	SDL_SetWindowTitle(g_AppInfo.Window, "IX-Ray Engine");
 
 	Console->Execute("vid_restart");
