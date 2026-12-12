@@ -1523,6 +1523,11 @@ use = true
 use_wpn = true
 precond			= visibility
 
+[meet@ecolog_kruglov_reply]
+use = true
+use_wpn = true
+precond = usability
+
 [meet@ecolog_kruglov_1]
 meet_state =  6|wait
 meet_state_wpn =  6|wait
@@ -1690,7 +1695,7 @@ wounded = wounded@ignore_kruglov
 snd = rostok_kruglov_help_2
 anim = guard_na
 target = actor
-meet = meet@ecolog_kruglov
+meet = meet@ecolog_kruglov_reply
 combat_ignore_cond = {!actor_enemy}
 on_signal = sound_end | walker@bar_ecolog_professor_companion 
 danger = danger_condition@2
@@ -1899,7 +1904,7 @@ wounded = wounded@ignore_kruglov
 snd = rostok_kruglov_help_4
 anim = guard
 target = actor
-meet = meet@ecolog_kruglov
+meet = meet@ecolog_kruglov_reply
 combat_ignore_cond = {!actor_enemy}
 on_signal = sound_end | walker@bar_ecolog_professor_exit
 danger = danger_condition@2
