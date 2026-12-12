@@ -42,19 +42,10 @@ bool ILevelGraph::Search(u32 start_vertex_id, u32 dest_vertex_id, xr_vector<u32>
 
 	thread_local std::priority_queue<std::pair<float, u32>, xr_vector<std::pair<float, u32>>, ComparePriority> PriorityQueue;
 
-	thread_local std::pmr::unordered_map<u32, u32> CameFrom;
-	thread_local std::pmr::unordered_map<u32, float> CostFar;
-	thread_local std::pmr::unordered_set<u32> ClosedPath;
-	thread_local std::pmr::unsynchronized_pool_resource ResPool;
-	thread_local bool IsInitialized = false;
-
-	if (!IsInitialized)
-	{
-		CameFrom = std::pmr::unordered_map<u32, u32>{&ResPool};
-		CostFar = std::pmr::unordered_map<u32, float>{&ResPool};
-		ClosedPath = std::pmr::unordered_set<u32>{&ResPool};
-		IsInitialized = true;
-	}
+	thread_local std::pmr::unsynchronized_pool_resource SearchPool;
+	thread_local std::pmr::unordered_map<u32, u32> CameFrom{&SearchPool};
+	thread_local std::pmr::unordered_map<u32, float> CostFar{&SearchPool};
+	thread_local std::pmr::unordered_set<u32> ClosedPath{&SearchPool};
 
 	const float Cell = header().cell_size();
 
@@ -552,3 +543,4 @@ u32 ILevelGraph::guess_vertex_id(u32 const& current_vertex_id, Fvector const& po
 
 	return					(result_vertex_id);
 }
+
