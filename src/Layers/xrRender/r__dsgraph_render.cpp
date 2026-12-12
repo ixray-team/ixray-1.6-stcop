@@ -13,12 +13,14 @@
 #include "dxRenderDeviceRender.h"
 #include "SVGStorage.h"
 
-#if defined(USE_DX11) && RENDER == R_R4
 #include "FTreeVisual.h"
+#include <tuple>
+extern int g_MuInstancing;
+
+#if defined(USE_DX11) && RENDER == R_R4
 #include "ParticleEffect.h"
 #include "../xrRenderPC_R4/StaticSceneCapture.h"
 #include <span>
-#include <tuple>
 #include <utility>
 #if defined(IXRAY_PROFILER)
 #include <optional>
@@ -299,7 +301,7 @@ void CameraStaticDraws::Build(StaticGraphCapture& Graph, float Start, float End)
 static bool CanBatchTrees(int Slot)
 {
 	// A later shader stage can still consume per-object constants.
-	return Slot >= 0 && !RCache.LOD.c_LOD &&
+	return g_MuInstancing && Slot >= 0 && !RCache.LOD.c_LOD &&
 		!RCache.tree.c_m_xform && !RCache.tree.c_m_xform_v &&
 		!RCache.tree.c_c_scale && !RCache.tree.c_c_bias && !RCache.tree.c_c_sun;
 }
@@ -491,9 +493,86 @@ void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear,
 	}
 }
 
+#if RENDER == R_R1 || RENDER == R_R2
+static bool PrepareMuGroup(mapNormalItems& Items, float Start, float End)
+{
+	if (Items.size() < 2 || !std::ranges::all_of(Items, [](const auto& Item)
+	{
+		return !Item.geom && (Item.pVisual->Type == MT_TREE_ST || Item.pVisual->Type == MT_TREE_PM);
+	}))
+	{
+		return false;
+	}
+	auto& Draws = Items.MuDraws;
+	Draws.clear();
+	Draws.reserve(Items.size());
+	for (const auto& Item : Items)
+	{
+		auto* Tree = static_cast<FTreeVisual*>(Item.pVisual);
+		const auto Range = Tree->GetDrawRangeForLod(CalcGeometryLod(Item.ssa, Start, End));
+		if (!Range.VertexCount)
+		{
+			Draws.clear();
+			return false;
+		}
+		Draws.push_back({Tree, Range});
+	}
+	FTreeVisual::SortMu(Draws.data(), u32(Draws.size()));
+	return true;
+}
+
+void StaticGraphQueues::PrepareMuBatches(float Start, float End)
+{
+	PROF_EVENT("Render.MU.Prepare");
+	for (auto& Priority : mapNormalPasses)
+	{
+		for (auto& Pass : Priority)
+		{
+			for (auto& Vs : Pass)
+			{
+				for (auto& Ps : Vs.val)
+				{
+					for (auto& Constants : Ps.val)
+					{
+						for (auto& State : Constants.val)
+						{
+							for (auto& Textures : State.val)
+							{
+								PrepareMuGroup(Textures.val, Start, End);
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+static bool DrawMuBatches(mapNormalItems& Items)
+{
+	if (!RCache.get_c(FTreeVisual::MuConstant))
+	{
+		return false;
+	}
+	PROF_EVENT("Render.MU.Batches");
+	auto& Draws = Items.MuDraws;
+	if (Draws.size() != Items.size() && !PrepareMuGroup(Items, r_ssaGLOD_start, r_ssaGLOD_end))
+	{
+		return false;
+	}
+	FTreeVisual::RenderMu(Draws.data(), u32(Draws.size()));
+	return true;
+}
+#endif
+
 void R_dsgraph_structure::DrawStaticPasses(mapNormalPasses_T& Passes, bool Clear,
 	const xr_hash_set<const mapNormalItems*>* Recorded, [[maybe_unused]] bool ProfileSpotOpaque)
 {
+#if RENDER == R_R2
+	const bool BatchMu = g_MuInstancing && RImplementation.phase == CRender::PHASE_SMAP;
+#elif RENDER == R_R1
+	const bool BatchMu = g_MuInstancing != 0;
+#endif
 	// **************************************************** NORMAL
 	// Perform sorting based on ScreenSpaceArea
 	// Sorting by SSA and changes minimizations
@@ -561,7 +640,16 @@ void R_dsgraph_structure::DrawStaticPasses(mapNormalPasses_T& Passes, bool Clear
 										RImplementation.apply_lmaterial		();
 	
 										mapNormalItems&				items	= Ntex.val;
-#if defined(USE_DX11) && RENDER == R_R4
+#if RENDER == R_R1 || RENDER == R_R2
+										if (BatchMu && items.size() > 1 && DrawMuBatches(items))
+										{
+											if (Clear)
+											{
+												items.clear();
+											}
+											continue;
+										}
+#elif defined(USE_DX11) && RENDER == R_R4
 										if (CanBatchTrees(TreeSlot) && std::ranges::all_of(items, IsTreeItem))
 										{
 											RenderTreeBatches(items, TreeSlot, Profile);
@@ -1143,6 +1231,19 @@ void	R_dsgraph_structure::r_dsgraph_render_subspace	(IRender_Sector* _sector, CF
 		}
 	}
 
+#if RENDER == R_R2
+	extern int g_Dx9ParallelGraph;
+	xr_task_group MuTasks;
+	const bool PrepareMu = g_Dx9ParallelGraph && g_MuInstancing && phase == CRender::PHASE_SMAP && mapNormalPasses[0][0].size();
+	if (PrepareMu)
+	{
+		// Dynamic submissions populate matrix queues. Only read immutable static LOD data here.
+		MuTasks.run([this, Start = r_ssaGLOD_start, End = r_ssaGLOD_end]
+		{
+			PrepareMuBatches(Start, End);
+		});
+	}
+#endif
 	if (_dynamic && psDeviceFlags.test(rsDrawDynamic))
 	{
 		PROF_EVENT("add_dynamic")
@@ -1194,6 +1295,13 @@ void	R_dsgraph_structure::r_dsgraph_render_subspace	(IRender_Sector* _sector, CF
 		set_Object(0);
 	}
 
+#if RENDER == R_R2
+	if (PrepareMu)
+	{
+		PROF_EVENT("Render.MU.Join");
+		MuTasks.wait();
+	}
+#endif
 	// Restore
 	ViewBase = ViewSave;
 	View = 0;

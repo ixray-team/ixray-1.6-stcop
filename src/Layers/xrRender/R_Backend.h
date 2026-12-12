@@ -309,6 +309,8 @@ public:
 	ICF void						Render_noIA			(u32 iVertexCount);
 	ICF	void						RenderInstancedIndexed(ERHI_PRIMITIVE_TOPOLOGY T, u32 baseV, u32 startV, u32 countV, u32 startI, u32 PC, u32 instanceCount, u32 startInstanceLocation, bool flush_constants = true);
 	ICF void						FlushConstants() { constants.flush(); }
+#else
+	void RenderMu(u32 Base, u32 Vertices, u32 First, u32 Primitives, u32 Count);
 #endif //USE_DX11
 
 	// Device create / destroy / frame signaling

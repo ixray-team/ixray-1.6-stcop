@@ -496,7 +496,18 @@ void InternalDevice9::Draw(u32 startVertex, u32 primitiveCount)
 
 void InternalDevice9::DrawIndexedInstanced(u32 baseVertex, u32 startVertex, u32 vertexCount, u32 startIndex, u32 primitiveCount, u32 instanceCount, u32 startInstanceLocation)
 {
-	VERIFY(!"DrawIndexedInstanced not supported in DX9");
+	// Stream 1 is already bound at its byte offset by caller.
+	VERIFY(startInstanceLocation == 0);
+	if (!primitiveCount || !instanceCount)
+	{
+		return;
+	}
+	CHK_DX(DX9Device->SetStreamSourceFreq(0, D3DSTREAMSOURCE_INDEXEDDATA | instanceCount));
+	CHK_DX(DX9Device->SetStreamSourceFreq(1, D3DSTREAMSOURCE_INSTANCEDATA | 1));
+	DrawIndexed(baseVertex, startVertex, vertexCount, startIndex, primitiveCount);
+	CHK_DX(DX9Device->SetStreamSourceFreq(1, 1));
+	CHK_DX(DX9Device->SetStreamSourceFreq(0, 1));
+	CHK_DX(DX9Device->SetStreamSource(1, nullptr, 0, 0));
 }
 
 void InternalDevice9::EvictManagedResources()
