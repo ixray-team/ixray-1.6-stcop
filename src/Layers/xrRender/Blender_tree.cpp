@@ -89,6 +89,7 @@ void	CBlender_Tree::Compile	(CBlender_Compile& C)
 		uber_deffer(C, true, "deffer_base", "deffer_base", oBlend.value, nullptr, true);
 		C.r_End();
 	} else {
+		const bool Instanced = (C.iElement == SE_R1_NORMAL_HQ || C.iElement == SE_R1_NORMAL_LQ) && EnableMuInstancing();
 		u32							tree_aref		= 200;
 		if (oNotAnTree.value)		tree_aref		= 0;
 
@@ -151,6 +152,10 @@ void	CBlender_Tree::Compile	(CBlender_Compile& C)
 			C.r_End			();
 			*/
 			break;
+		}
+		if (Instanced)
+		{
+			RImplementation.clearAllShaderOptions();
 		}
 	}
 }

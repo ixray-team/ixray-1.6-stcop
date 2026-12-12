@@ -1,6 +1,8 @@
 #pragma once
 
 extern int g_Dx9ParallelGraph;
+extern int g_MuInstancing;
+extern float r_ssaGLOD_start, r_ssaGLOD_end;
 
 // The worker owns the static queues until the primary thread has submitted the dynamic graph.
 // No D3D9 state, projector or model lighting callbacks run on the worker.
@@ -147,8 +149,17 @@ public:
 		Forward->Options.PassMask[1] = true;
 		Forward->Options.PassMask[2] = false;
 		Forward->Options.Distortion = Renderer.o.distortion_enabled;
-#endif
 		Tasks.run(Collect);
+#else
+		Tasks.run([this, Collect, Mu = g_MuInstancing, Start = r_ssaGLOD_start, End = r_ssaGLOD_end]
+		{
+			Collect();
+			if (Mu)
+			{
+				Renderer.CameraGraph.PrepareMuBatches(Start, End);
+			}
+		});
+#endif
 	}
 
 	void Finish()
