@@ -17,6 +17,7 @@ class CLevelPathBuilder : public CDetailPathBuilder
 {
 public:
 	explicit CLevelPathBuilder(CMovementManager* Object);
+	~CLevelPathBuilder();
 
 	const u32& dest_vertex_id() const { return DestinationVertex; }
 	void use_delay_after_fail(bool Value) { UseDelayAfterFailure = Value; }
@@ -34,6 +35,7 @@ private:
 
 	void Process();
 	void TrySubmitSearch();
+	void CancelSearch();
 	bool IsRequestCurrent() const;
 	bool HasCachedFailure() const;
 	void ApplyResult(xr_shared_ptr<CLevelPathSearch::Request> Result);

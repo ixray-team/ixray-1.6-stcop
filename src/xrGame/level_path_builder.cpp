@@ -11,6 +11,11 @@ CLevelPathBuilder::CLevelPathBuilder(CMovementManager* Object) : CDetailPathBuil
 {
 }
 
+CLevelPathBuilder::~CLevelPathBuilder()
+{
+	CancelSearch();
+}
+
 void CLevelPathBuilder::setup(const u32& Start, const u32& Destination, bool Extrapolate, const Fvector* PrecisePosition)
 {
 	VERIFY(ai().level_graph().valid_vertex_id(Start));
@@ -83,6 +88,7 @@ void CLevelPathBuilder::TrySubmitSearch()
 	Request->MaxRange = Limits.max_range;
 	Request->MaxIterations = Limits.max_iteration_count;
 	Request->MaxVisitedNodes = Limits.max_visited_node_count;
+	Request->OnReady = xr_make_delegate(this, &CLevelPathBuilder::PollSearch);
 	// Capture the same restrictions used by the synchronous search on the simulation thread.
 	{
 		Path.before_search(StartVertex, DestinationVertex);
@@ -93,6 +99,16 @@ void CLevelPathBuilder::TrySubmitSearch()
 	{
 		Search = std::move(Request);
 	}
+}
+
+void CLevelPathBuilder::CancelSearch()
+{
+	if (Search)
+	{
+		Search->OnReady.clear();
+		Search.reset();
+	}
+	AsyncPending = false;
 }
 
 bool CLevelPathBuilder::IsRequestCurrent() const
@@ -164,8 +180,7 @@ bool CLevelPathBuilder::PollSearch()
 	}
 
 	// A new destination, restriction, or starting vertex needs a fresh request.
-	Search.reset();
-	AsyncPending = false;
+	CancelSearch();
 	m_object->m_path_actuality = false;
 	return false;
 }
@@ -173,6 +188,7 @@ bool CLevelPathBuilder::PollSearch()
 void CLevelPathBuilder::ApplyResult(xr_shared_ptr<CLevelPathSearch::Request> Completed)
 {
 	auto& Result = *Completed;
+	Result.OnReady.clear();
 	auto& Path = m_object->level_path();
 	Path.m_failed = !Result.Found;
 	Path.m_actuality = Result.Found;
@@ -245,8 +261,7 @@ void CLevelPathBuilder::FinishPath()
 
 void CLevelPathBuilder::remove()
 {
-	Search.reset();
-	AsyncPending = false;
+	CancelSearch();
 	m_object->m_wait_for_distributed_computation = false;
 	Device.remove_from_seq_parallel(xr_make_delegate(this, &CLevelPathBuilder::Process));
 }

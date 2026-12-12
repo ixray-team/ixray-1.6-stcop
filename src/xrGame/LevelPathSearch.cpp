@@ -8,10 +8,12 @@ int g_AsyncLevelPaths = 1;
 CLevelPathSearch::CLevelPathSearch(const ILevelGraph& Graph)
 	: Graph(Graph), Worker([this](std::stop_token Stop) { Run(Stop); })
 {
+	Device.seqFrameMT.Add(this);
 }
 
 CLevelPathSearch::~CLevelPathSearch()
 {
+	Device.seqFrameMT.Remove(this);
 	Worker.request_stop();
 	Available.release();
 	Worker.join();
@@ -31,11 +33,38 @@ bool CLevelPathSearch::Submit(const xr_shared_ptr<Request>& Search)
 	}
 
 	const u32 Write = WriteIndex.load(std::memory_order_relaxed);
+	Completions.emplace_back(Search);
 	Search->Submitted.Start();
 	Queue[Write % QueueCapacity] = Search;
 	WriteIndex.store(Write + 1, std::memory_order_release);
 	Available.release();
 	return true;
+}
+
+void CLevelPathSearch::OnFrame()
+{
+	// Distant NPCs can go several hundred milliseconds between updates.
+	for (size_t Index = Completions.size(); Index != 0;)
+	{
+		--Index;
+		const auto Search = Completions[Index].lock();
+		const auto OnReady = Search ? Search->OnReady : xr_delegate<bool()>{};
+		if (OnReady && !Search->Ready.load(std::memory_order_acquire))
+		{
+			continue;
+		}
+
+		// A callback may submit a retry. Remove this entry before invoking it.
+		if (Index + 1 != Completions.size())
+		{
+			Completions[Index] = std::move(Completions.back());
+		}
+		Completions.pop_back();
+		if (OnReady)
+		{
+			OnReady();
+		}
+	}
 }
 
 void CLevelPathSearch::Run(std::stop_token Stop)
