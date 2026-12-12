@@ -219,7 +219,7 @@ on_info2            = {+val_escort_guard1_dead +val_escort_guard2_dead} remark@v
 meet                = no_meet
 danger              = danger@val_escort_nap1_small
 wounded             = wounded@val_escort_nap1
-combat_ignore_cond  = {=check_fighting(407:408) -val_escort_combat}, {=check_fighting(424)} ;always
+combat_ignore_cond  = {-val_escort_combat}, {=check_fighting(424)}
 
 ;--------------------------------------------------------------------------
 ; Ждем, чтоб актер подошел поближе
@@ -235,7 +235,7 @@ on_info4                = {+val_escort_guard1_dead +val_escort_guard2_dead} rema
 meet                    = no_meet
 danger                  = danger@val_escort_nap1_small
 wounded                 = wounded@val_escort_nap1
-combat_ignore_cond      = {=check_fighting(407:408) -val_escort_combat}
+combat_ignore_cond      = {-val_escort_combat}
 
 ;--------------------------------------------------------------------------
 ; фраза: Прячься за укрытием на той стороне дороги. Они скоро появятся. Открывай огонь ТОЛЬКО после меня.
@@ -250,7 +250,7 @@ on_info3            = {+val_escort_captive_dead} remark@val_escort_nap1_fail
 meet                = no_meet
 danger              = danger@val_escort_nap1_small
 wounded             = wounded@val_escort_nap1
-combat_ignore_cond  = {=check_fighting(407:408) -val_escort_combat}
+combat_ignore_cond  = {-val_escort_combat}
 
 ;--------------------------------------------------------------------------
 ; фраза: Идут. Сейчас мы их.
@@ -266,7 +266,7 @@ on_info3            = {+val_escort_guard1_dead +val_escort_guard2_dead} remark@v
 meet                = no_meet
 danger              = danger@val_escort_nap1_small
 wounded             = wounded@val_escort_nap1
-combat_ignore_cond  = {=check_fighting(407:408) -val_escort_combat}
+combat_ignore_cond  = {-val_escort_combat}
 
 ;--------------------------------------------------------------------------
 ; если пленный мертв, то ждем 20 сек и уходим

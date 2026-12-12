@@ -27,6 +27,24 @@ idle_none = -2
 
 local path_fields = { "path_walk", "path_main", "path_home", "center_point" }
 
+local function ReadJobLocation(Location, PathName)
+	local Path = patrol(PathName)
+	Location.path_name = PathName
+	Location.game_vertex_id = Path:game_vertex_id(0)
+	Location.level_id = gg_vertex_level_id(Location.game_vertex_id)
+	Location.position = Path:point(0)
+end
+
+local function GetJobLocation(Job)
+	-- The story flag can change while the NPC holds the same job.
+	local Relocation = Job.Relocation
+	if Relocation and has_alife_info(Relocation.Info) then
+		return Relocation
+	end
+
+	return Job
+end
+
 -----------------------------------------------------------------------
 class "gulag"
 
@@ -122,7 +140,6 @@ end
 
 -- подготовка гулага к работе
 function gulag:initialize()
-	self.ObjectJobPathName = {} --' по id. имя патрульного пути места работы персонажа
 	self.restrictors       = {} --' по id. назначенные гулагом рестрикторы для каждого персонажа
 
 	self:prepare_jobs()
@@ -145,20 +162,17 @@ end
 -- подготовить данные о местоположении каждой работы; о объекте, который на ней занят.
 -- подсчитать ёмкость = min(кол-во работ в 0 состоянии, поле capacity в custom data)
 function gulag:prepare_jobs()
-	local ptrl, path_name
 	local job_loaded
 	local empty_table = {}
 
 	for i, job in ipairs( self.Job ) do
 		job.num              = i
 
-		path_name            = self:get_job_path_name( job )
-		ptrl                 = patrol( path_name )
-
-		job.path_name        = path_name
-		job.game_vertex_id   = ptrl:game_vertex_id( 0 )
-		job.level_id		 = gg_vertex_level_id(job.game_vertex_id)
-		job.position         = ptrl:point( 0 )
+		ReadJobLocation(job, self:get_job_path_name(job))
+		local Relocation = job.Relocation
+		if Relocation then
+			ReadJobLocation(Relocation, self:get_job_path_name(job, Relocation.Section))
+		end
 
 		job_loaded           = self.JobLoaded[i] or empty_table
 
@@ -172,7 +186,6 @@ function gulag:prepare_jobs()
 	for obj_id, jobN in pairs( self.ObjectJob ) do
 		job        = self.Job[jobN]
 		job.object = obj_id
-		self.ObjectJobPathName[obj_id] = job.path_name
 	end
 end
 
@@ -224,29 +237,29 @@ function gulag:init_ltx(name, type)
 end
 
 -- получить имя пути места работы
-function gulag:get_job_path_name( job )
-	local section = job.section
+function gulag:get_job_path_name( job, ActiveSection )
+	if not ActiveSection then
+		if not self.ltx:line_exist( job.section, "active" ) then
+			abort( "gulag: ltx=%s  no 'active' in section %s", self.ltx_name, job.section )
+		end
 
-	if not self.ltx:line_exist( section, "active" ) then
-		abort( "gulag: ltx=%s  no 'active' in section %s", self.ltx_name, section )
+		ActiveSection = self.ltx:r_string( job.section, "active" )
 	end
-
-	local active_section = self.ltx:r_string( section, "active" )
 	local path_field
 
 	for i, v in ipairs( path_fields ) do
-		if self.ltx:line_exist( active_section, v ) then
+		if self.ltx:line_exist( ActiveSection, v ) then
 			path_field = v
 			break
 		end
 	end
 
 	if not path_field then
-		abort( "gulag: ltx=%s, there is no path in section %s", self.ltx_name, active_section )
+		abort( "gulag: ltx=%s, there is no path in section %s", self.ltx_name, ActiveSection )
 	end
 
 	if path_field == "center_point" then --' TODO убрать затык
-		local path_name = self.name .. "_" .. self.ltx:r_string( active_section, path_field )
+		local path_name = self.name .. "_" .. self.ltx:r_string( ActiveSection, path_field )
 
 		if level.patrol_path_exists( path_name .. "_task" ) then
 			return path_name .. "_task"
@@ -254,7 +267,7 @@ function gulag:get_job_path_name( job )
 			return path_name
 		end
 	else
-		return self.name .. "_" .. self.ltx:r_string( active_section, path_field )
+		return self.name .. "_" .. self.ltx:r_string( ActiveSection, path_field )
 	end
 end
 
@@ -490,7 +503,7 @@ function gulag:can_obj_begin_job( obj_id, obj )
 				obj_idx, obj_pos = obj:game_vertex_id(), obj:position()
 			end
 
-			if gg_level_vertex_id(obj_idx) == gg_level_vertex_id(job.game_vertex_id) then
+			if gg_level_vertex_id(obj_idx) == gg_level_vertex_id(GetJobLocation(job).game_vertex_id) then
 				return true
 			end
 			return false
@@ -637,8 +650,9 @@ function gulag:distance_to_job_location( obj_id, job )
 		obj_idx, obj_pos = obj:game_vertex_id(), obj:position()
 	end
 
-	if gg_vertex_level_id(obj_idx) == gg_vertex_level_id(job.game_vertex_id) then
-		return obj_pos:distance_to( job.position )
+	local Location = GetJobLocation(job)
+	if gg_vertex_level_id(obj_idx) == Location.level_id then
+		return obj_pos:distance_to( Location.position )
 	else
 		--'return obj_gv:game_point():distance_to( job_gv:game_point() )
 		return 10000
@@ -904,7 +918,6 @@ function gulag:setJob(obj_id, job)
 
 	self.Object_begin_job [obj_id] = false
 	self.ObjectJob        [obj_id] = job.num
-	self.ObjectJobPathName[obj_id] = job.path_name
 
 	self:setup_squad_and_group( obj_id, job )
 end
@@ -1040,7 +1053,10 @@ end
 
 -- возвращает имя пути места работы персонажа
 function gulag:get_obj_job_path_name( obj_id )
-	return self.ObjectJobPathName[obj_id]
+	local job = self:getJob(obj_id)
+	if job then
+		return GetJobLocation(job).path_name
+	end
 end
 
 -- освободить объект от работы
@@ -1049,8 +1065,6 @@ function gulag:free_obj( obj_id )
 	if jobN then
 		self.ObjectJob[obj_id] = nil
 		self.Job[jobN].object  = nil
-
-		self.ObjectJobPathName[obj_id] = nil
 
 		self:setup_job_online( self.npc_info[obj_id].se_obj, nil )
 
@@ -1412,3 +1426,4 @@ function checkNpc(npc_community, is_stalker, gulag_type, npc_rank, se_obj)
 		return checkMonster(npc_community, gulag_type, npc_rank, se_obj)
 	end
 end
+
