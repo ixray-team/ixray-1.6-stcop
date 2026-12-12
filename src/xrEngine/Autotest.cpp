@@ -3,6 +3,7 @@
 #include "Render.h"
 #include "IGame_Level.h"
 #include "Stats.h"
+#include "../xrCore/FullCommandLine.h"
 
 #include "IGame_Persistent.h"
 #include "IGame_Menu.h"
@@ -27,8 +28,8 @@ namespace
 	u32					s_timeout	= 300;
 	bool				s_hash		= false;
 	string_path			s_out		= { 0 };
-	string_path			s_cmd		= { 0 };
-	string_path			s_post_cmd	= { 0 };
+	xr_string			s_cmd;
+	xr_string			s_post_cmd;
 	bool				s_post_pending = false;
 	string_path			s_shot		= { 0 };
 	u32					s_shot_every = 0;
@@ -49,7 +50,7 @@ namespace
 
 	u32 ReadParam(const char* key, u32 def)
 	{
-		const char* p = strstr(Core.Params, key);
+		const char* p = strstr(FullCommandLine(), key);
 		if (!p)
 			return def;
 
@@ -202,8 +203,8 @@ namespace Autotest
 		if (s_post_pending)
 		{
 			s_post_pending = false;
-			Msg("~ [autotest] post: %s", s_post_cmd);
-			Console->Execute(s_post_cmd);
+			Msg("~ [autotest] post: %s", s_post_cmd.c_str());
+			Console->Execute(s_post_cmd.c_str());
 		}
 
 		if (!s_started)
@@ -212,27 +213,29 @@ namespace Autotest
 			s_target	= ReadParam("-autotest_frames ", 120);
 			s_warmup	= ReadParam("-autotest_warmup ", 150);
 			s_timeout	= ReadParam("-autotest_timeout ", 300);
-			s_hash		= !!strstr(Core.Params, "-autotest_hash");
+			s_hash		= !!strstr(FullCommandLine(), "-autotest_hash");
 
 			string_path leaf;
-			const char* name = strstr(Core.Params, "-autotest_out ");
+			const char* name = strstr(FullCommandLine(), "-autotest_out ");
 			if (name && 1 == sscanf(name + xr_strlen("-autotest_out "), "%259[^ ]", leaf))
 				xr_strcpy(s_out, leaf);
 			else
 				FS.update_path(s_out, "$logs$", "autotest.csv");
 
-			s_shot_every = ReadParam("-autotest_shot ", strstr(Core.Params, "-autotest_shot") ? 1 : 0);
+			s_shot_every = ReadParam("-autotest_shot ", strstr(FullCommandLine(), "-autotest_shot") ? 1 : 0);
 			if (s_shot_every)
 				FS.update_path(s_shot, "$logs$", "autotest");
 
-			if (const char* cmd = strstr(Core.Params, "-autotest_cmd "))
-				xr_strcpy(s_cmd, cmd + xr_strlen("-autotest_cmd "));
+			if (const char* cmd = strstr(FullCommandLine(), "-autotest_cmd "))
+				s_cmd = cmd + xr_strlen("-autotest_cmd ");
 
-			if (const char* pc = strstr(Core.Params, "-autotest_post_cmd "))
-				xr_strcpy(s_post_cmd, pc + xr_strlen("-autotest_post_cmd "));
+			if (const char* pc = strstr(FullCommandLine(), "-autotest_post_cmd "))
+				s_post_cmd = pc + xr_strlen("-autotest_post_cmd ");
 
-			if (char* tail = strstr(s_post_cmd, " -autotest"))
-				*tail = 0;
+			if (const auto Tail = s_post_cmd.find(" -autotest"); Tail != xr_string::npos)
+			{
+				s_post_cmd.resize(Tail);
+			}
 
 			ignore_error_window = true;
 
@@ -258,13 +261,13 @@ namespace Autotest
 		if (Device.Statistic)
 			Device.Statistic->errors.clear();
 
-		if (s_cmd[0] && g_pGamePersistent && g_pGamePersistent->m_pMainMenu &&
+		if (!s_cmd.empty() && g_pGamePersistent && g_pGamePersistent->m_pMainMenu &&
 			g_pGamePersistent->m_pMainMenu->IsActive() && g_loading_events.empty())
 		{
 			Console->Execute("keypress_on_start 0");
 
 			// ';' separates commands so a run can toggle settings before starting the level
-			for (char* p = s_cmd; *p; )
+			for (char* p = s_cmd.data(); *p; )
 			{
 				char* sep = strchr(p, ';');
 				if (sep)
@@ -279,7 +282,7 @@ namespace Autotest
 				p = sep ? sep + 1 : p + xr_strlen(p);
 			}
 
-			s_cmd[0] = 0;
+			s_cmd.clear();
 		}
 	}
 
@@ -308,7 +311,7 @@ namespace Autotest
 		if (!g_pGameLevel || Device.dwPrecacheFrame || !g_loading_events.empty())
 			return;
 
-		if (s_seen == s_warmup && s_post_cmd[0])
+		if (s_seen == s_warmup && !s_post_cmd.empty())
 		{
 			s_post_pending = true;
 		}
@@ -353,3 +356,4 @@ namespace Autotest
 		return 0;
 	}
 }
+
