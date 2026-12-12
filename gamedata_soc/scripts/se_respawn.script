@@ -461,12 +461,7 @@ function se_respawn:execute()
 	end
 
 	local batch = self.periodic_spawn
-	if batch then
-		if not spawn_enabled(self) then
-			self.periodic_spawn = nil
-			return
-		end
-	else
+	if not batch then
 		local now = game.get_game_time()
 		if not (self.respawn_time < now) then
 			return
