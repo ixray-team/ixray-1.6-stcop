@@ -18,9 +18,10 @@ namespace
 {
 	struct Sample
 	{
-		float	calc, dump, total;
+		float	calc, dump, total, FrameMilliseconds;
 		u32		calls, verts, polys, dips;
 		u32		hash;
+		u32 DeviceFrame;
 	};
 
 	u32					s_target	= 120;
@@ -39,6 +40,8 @@ namespace
 	u32					s_seen		= 0;
 	u32					s_errors	= 0;
 	CTimer				s_clock;
+	CTimer FrameIntervalTimer;
+	float FrameMilliseconds = 0.f;
 	xr_vector<Sample>	s_samples;
 	xr_vector<u8>		s_pixels;
 
@@ -150,13 +153,13 @@ namespace
 
 		if (IWriter* W = FS.w_open(s_out))
 		{
-			W->w_string("frame,calc_ms,dump_ms,total_ms,calls,verts,polys,static_dips,hash");
+			W->w_string("frame,calc_ms,dump_ms,total_ms,calls,verts,polys,static_dips,hash,frame_ms,device_frame");
 			for (u32 i = 0; i < s_samples.size(); ++i)
 			{
 				const Sample& S = s_samples[i];
 				string512 line;
-				xr_sprintf(line, "%u,%.4f,%.4f,%.4f,%u,%u,%u,%u,%08x",
-					i, S.calc, S.dump, S.total, S.calls, S.verts, S.polys, S.dips, S.hash);
+				xr_sprintf(line, "%u,%.4f,%.4f,%.4f,%u,%u,%u,%u,%08x,%.4f,%u",
+					i, S.calc, S.dump, S.total, S.calls, S.verts, S.polys, S.dips, S.hash, S.FrameMilliseconds, S.DeviceFrame);
 				W->w_string(line);
 			}
 			FS.w_close(W);
@@ -198,6 +201,13 @@ namespace Autotest
 
 	void FrameBegin()
 	{
+		// Frame-to-frame time includes the preceding frame's wait for game tasks.
+		if (s_started)
+		{
+			FrameMilliseconds = FrameIntervalTimer.GetElapsed_ms_f();
+		}
+		FrameIntervalTimer.Start();
+
 		// FrameEnd runs inside Device.End(), before the game thread of that frame is waited for.
 		// Commands such as save call scripts and must not overlap with it.
 		if (s_post_pending)
@@ -297,6 +307,8 @@ namespace Autotest
 		S.calc	= TakeTimer(St.RenderCALC);
 		S.dump	= TakeTimer(St.RenderDUMP);
 		S.total	= TakeTimer(St.RenderTOTAL_Real);
+		S.FrameMilliseconds = FrameMilliseconds;
+		S.DeviceFrame = Device.dwFrame;
 
 		if (s_done)
 			return;
