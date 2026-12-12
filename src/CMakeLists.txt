@@ -6,6 +6,9 @@ set(IXRAY_FOLDER_GAME FOLDER "Engine/Game")
 
 # Engine libraries
 add_subdirectory("xrCore")
+if(WIN32)
+    add_subdirectory("xrCrashDumpHelper")
+endif()
 
 if(NOT IXRAY_COMPRESSOR_ONLY)
     add_subdirectory("xrSound")
