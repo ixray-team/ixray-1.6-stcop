@@ -28,6 +28,7 @@
 #endif // MASTER_GOLD
 
 static const u32 fail_check_time	= 1000;
+static constexpr u32 ObstacleRetryDelay = 1000;
 
 stalker_movement_manager_obstacles::stalker_movement_manager_obstacles	(CAI_Stalker *object) :
 	inherited						(object),
@@ -89,6 +90,8 @@ void stalker_movement_manager_obstacles::build_level_path()
 
 	// An occupied passage can disconnect the route in the obstacle mask. Preserve
 	// level restrictions and let local avoidance handle the passage on approach.
+	ObstacleFallbackDestination = level_path_builder().dest_vertex_id();
+	ObstacleFallbackTime = Device.dwTimeGlobal;
 	m_static_obstacles.clear();
 	m_dynamic_obstacles.clear();
 	level_path().invalidate_failed_info();
@@ -167,13 +170,18 @@ void stalker_movement_manager_obstacles::move_along_path_impl				(CPHMovementCon
 
 	m_static_obstacles.update		();
 
-	if (
+	// Rebuilding for the same obstacles on consecutive frames repeats the
+	// failed masked search even though the fallback route is still usable.
+	const bool WaitingToRetryObstacles = ObstacleFallbackDestination == level_path().dest_vertex_id() &&
+		Device.dwTimeGlobal - ObstacleFallbackTime < ObstacleRetryDelay &&
+		level_path().actual() && detail().actual();
+	if (!WaitingToRetryObstacles && (
 #ifndef MASTER_GOLD
 		(!psAI_Flags.test(aiObstaclesAvoidingStatic) &&
 			m_dynamic_obstacles.need_path_to_rebuild()
 		) ||
 #endif // MASTER_GOLD
-		m_static_obstacles.need_path_to_rebuild())
+		m_static_obstacles.need_path_to_rebuild()))
 		rebuild_path				();
 
 	if (!wait_for_distributed_computation() && move_along_path())
