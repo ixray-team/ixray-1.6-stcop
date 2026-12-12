@@ -249,6 +249,7 @@ protected:
 
 public:
 	virtual	void					build_level_path			();
+	virtual bool PrepareLevelPathRetry() { return false; }
 
 private:
 			void					show_game_path_info			();
@@ -261,3 +262,4 @@ public:
 };
 
 #include "movement_manager_inline.h"
+

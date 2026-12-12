@@ -59,6 +59,8 @@
 #include "ai_object_location.h"
 #include "xrServer_Objects_ALife_Monsters.h"
 
+extern int g_AsyncLevelPaths;
+
 #ifdef DEBUG
 extern float air_resistance_epsilon;
 #endif // #ifdef DEBUG
@@ -2628,6 +2630,8 @@ void CCC_RegisterCommands()
 
 	CMD4(CCC_Integer, "g_cam_fp_zoom", &m_look_cam_fp_zoom, 0, 1);
 	CMD4(CCC_Integer, "g_actor_fx", &g_ActorFx, 0, 1);
+
+	CMD4(CCC_Integer, "ai_async_level_paths", &g_AsyncLevelPaths, 0, 1);
 
 	// alife
 #ifdef DEBUG
