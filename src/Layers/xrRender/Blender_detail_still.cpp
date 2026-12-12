@@ -63,6 +63,11 @@ void	CBlender_Detail_Still::Compile	(CBlender_Compile& C)
 	} 
 	else 
 	{
+		if (oBlend.value && (C.iElement == SE_R1_NORMAL_HQ || C.iElement == SE_R1_NORMAL_LQ))
+		{
+			ApplyR1DXT1Correction(C);
+		}
+
 		switch (C.iElement)
 		{
 		case SE_R1_NORMAL_HQ:

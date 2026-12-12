@@ -4,6 +4,31 @@
 #include "dxRenderDeviceRender.h"
 void fix_texture_name(LPSTR fn);
 
+namespace
+{
+void ApplyDXT1Correction(ref_texture& Texture)
+{
+	Texture->Load();
+	const ERHI_FORMAT Format = Texture->get_Format();
+	if (Format >= ERHI_FORMAT::BC1_TYPELESS && Format < ERHI_FORMAT::BC2_TYPELESS)
+	{
+		RImplementation.addShaderOption("USE_DXT1_HACK", "1");
+	}
+}
+} // namespace
+
+#if RENDER == R_R1
+void ApplyR1DXT1Correction(CBlender_Compile& C)
+{
+	string256 Name;
+	xr_strcpy(Name, *C.L_textures[0]);
+	fix_texture_name(Name);
+	ref_texture Texture;
+	Texture.create(Name);
+	ApplyDXT1Correction(Texture);
+}
+#endif
+
 void uber_deffer(CBlender_Compile& C, bool hq, const char* vs, const char* ps, bool aref, const char* detail_replace, bool DO_NOT_FINISH, bool DO_NOT_START)
 {
 	string256 fname, fnameA, fnameB;
@@ -73,16 +98,7 @@ void uber_deffer(CBlender_Compile& C, bool hq, const char* vs, const char* ps, b
 	{
 		RImplementation.addShaderOption("USE_AREF", "1");
 
-#ifdef USE_DX11
-		pTexture->Load();
-
-		ERHI_FORMAT Format = pTexture->get_Format();
-
-		if(Format >= ERHI_FORMAT::BC1_TYPELESS && Format < ERHI_FORMAT::BC2_TYPELESS)
-		{
-			RImplementation.addShaderOption("USE_DXT1_HACK", "1");
-		}
-#endif
+		ApplyDXT1Correction(pTexture);
 	}
 
 	if(!!DEV->m_textures_description.UsePBRTexures(fname))

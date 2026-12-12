@@ -1,4 +1,5 @@
 #include "common.hlsli"
+#include "shared\dxt1.hlsli"
 
 struct v2p
 {
@@ -12,7 +13,7 @@ struct v2p
 // Pixel
 float4 main(v2p I) : COLOR
 {
-    float4 t_base = tex2D(s_base, I.tc0);
+    float4 t_base = CorrectDXT1Alpha(tex2D(s_base, I.tc0));
     float4 t_dt = tex2D(s_detail, I.tc1);
 
     float3 detail = t_dt * I.c0.a + I.c1.a;

@@ -1,9 +1,10 @@
 #include "common.hlsli"
+#include "shared\dxt1.hlsli"
 
 // Pixel
 float4 main(vf_spot I) : COLOR
 {
-    float4 t_base = tex2D(s_base, I.tc0);
+    float4 t_base = CorrectDXT1Alpha(tex2D(s_base, I.tc0));
     float4 t_lmap = tex2Dproj(s_lmap, I.tc1); // spot-projector
     float4 t_att = tex2D(s_att, I.tc2); // spot-att
 
