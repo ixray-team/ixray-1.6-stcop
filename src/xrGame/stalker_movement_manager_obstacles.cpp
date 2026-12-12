@@ -66,6 +66,7 @@ CRestrictedObject *stalker_movement_manager_obstacles::create_restricted_object	
 
 void stalker_movement_manager_obstacles::rebuild_path				()
 {
+	level_path().invalidate_failed_info();
 	level_path().make_inactual		();
 	
 	// building level path
@@ -75,6 +76,23 @@ void stalker_movement_manager_obstacles::rebuild_path				()
 	// building detail path
 	set_build_path_at_once			();
 	update_path						();
+}
+
+void stalker_movement_manager_obstacles::build_level_path()
+{
+	inherited::build_level_path();
+	if (BuildingDetour || !level_path().failed() ||
+		(m_static_obstacles.active_query().area().empty() && m_dynamic_obstacles.active_query().area().empty()))
+	{
+		return;
+	}
+
+	// An occupied passage can disconnect the route in the obstacle mask. Preserve
+	// level restrictions and let local avoidance handle the passage on approach.
+	m_static_obstacles.clear();
+	m_dynamic_obstacles.clear();
+	level_path().invalidate_failed_info();
+	inherited::build_level_path();
 }
 
 bool stalker_movement_manager_obstacles::apply_border				(const obstacles_query &query)
@@ -226,7 +244,12 @@ bool stalker_movement_manager_obstacles::TryBuildDetour(const CAI_Stalker& Block
 	// Keep this moving NPC in the obstacle mask only for the synchronous rebuild.
 	{
 		DetourQuery.swap(DynamicQuery);
-		const xr_scope_exit RestoreQuery([&] { DetourQuery.swap(DynamicQuery); });
+		BuildingDetour = true;
+		const xr_scope_exit RestoreQuery([&]
+		{
+			BuildingDetour = false;
+			DetourQuery.swap(DynamicQuery);
+		});
 		rebuild_path();
 	}
 	if (!level_path().failed() && !detail().failed() && detail().actual())
@@ -401,3 +424,4 @@ void stalker_movement_manager_obstacles::on_death	( )
 	VERIFY								( m_doors_actor );
 	xr_delete							( m_doors_actor );
 }
+
