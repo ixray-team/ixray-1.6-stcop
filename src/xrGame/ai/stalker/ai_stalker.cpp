@@ -33,6 +33,9 @@
 #include "../../stalker_animation_manager.h"
 #include "../../script_game_object.h"
 #include "../../detail_path_manager.h"
+#include "../../level_path_manager.h"
+#include "../../cover_point.h"
+#include "../../../xrPhysics/PHCharacterAvoidance.h"
 #include "../../agent_manager.h"
 #include "../../agent_corpse_manager.h"
 #include "../../ObjectHandlerSpace.h"
@@ -75,6 +78,7 @@
 using namespace StalkerSpace;
 
 extern int g_AI_inactive_time;
+xr_atomic_bool g_LogStalkerBehavior{false};
 
 CAI_Stalker::CAI_Stalker			():
 #if !USE_OLD_OBJECT_PLANNER
@@ -115,6 +119,7 @@ CAI_Stalker::~CAI_Stalker			()
 
 void CAI_Stalker::reinit			()
 {
+	LastBehaviorLogTime = 0;
 	CObjectHandler::reinit			(this);
 	sight().reinit					();
 	CCreature::reinit			();
@@ -1022,6 +1027,11 @@ void CAI_Stalker::shedule_Update(u32 DT)
 	}
 	VERIFY(_valid(Position()));
 
+	if (g_LogStalkerBehavior.load(std::memory_order_relaxed))
+	{
+		LogBehavior();
+	}
+
 	UpdateInventoryOwner(DT);
 
 	{
@@ -1030,6 +1040,57 @@ void CAI_Stalker::shedule_Update(u32 DT)
 		m_pPhysics_support->in_shedule_Update(DT);
 		VERIFY(_valid(Position()));
 	}
+}
+
+void CAI_Stalker::LogBehavior()
+{
+	constexpr u32 SampleInterval = 1000;
+	constexpr float LogRadius = 100.f;
+	const u32 Now = Device.dwTimeGlobal;
+	if (Now - LastBehaviorLogTime < SampleInterval || !g_Alive() || Remote() || getDestroy())
+	{
+		return;
+	}
+
+	const auto* Observer = Level().CurrentControlEntity();
+	if (!Observer || Position().distance_to_sqr(Observer->Position()) > _sqr(LogRadius))
+	{
+		return;
+	}
+	LastBehaviorLogTime = Now;
+
+	constexpr u32 NoVertex = u32(-1);
+	constexpr u16 NoObject = u16(-1);
+	const bool HasScriptControl = GetScriptControl();
+	const char* Script = HasScriptControl ? GetScriptControlName() : nullptr;
+	const bool HasAction = !HasScriptControl && brain().initialized();
+	const u32 Action = HasAction ? brain().current_action_id() : u32(-1);
+	const auto* SubPlanner = HasAction ? smart_cast<CScriptActionPlannerAction*>(&brain().current_action()) : nullptr;
+	const u32 SubAction = SubPlanner && SubPlanner->initialized() ? SubPlanner->current_action_id() : u32(-1);
+
+	const auto* Enemy = memory().enemy().selected();
+	auto* ServerObject = Level().Server ? Level().Server->ID_to_entity(ID()) : nullptr;
+	const auto* ServerStalker = ServerObject ? ServerObject->cast_monster_abstract() : nullptr;
+	const auto& Movement = movement();
+	const auto& Detail = Movement.detail();
+	auto* PhysicsMovement = character_physics_support()->movement();
+	const u16 Contact = PhysicsMovement ? RecentAICharacterContact(PhysicsMovement->character()) : NoObject;
+
+	Msg("[stalker_ai] t=%u map=%s npc=%s id=%u pos=(%.2f,%.2f,%.2f) team=%d squad=%d group=%d smart=%u "
+		"action=%u subaction=%u script_control=%d script=%s last_ai_ms=%u enemy=%u visible=%d aim_enemy=%d aim_ally=%d "
+		"cover=%u cover_actual=%d move=%u requested_move=%u speed=%.2f requested_speed=%.2f anim_control=%d contact=%u "
+		"path_type=%u vertex=%u dest_vertex=%u dest_game_vertex=%u detail_dest=(%.2f,%.2f,%.2f) "
+		"path_complete=%d path_pending=%d level_failed=%d detail_failed=%d detail_actual=%d detail_points=%zu",
+		Now, Level().name().c_str(), cName().c_str(), static_cast<u32>(ID()), VPUSH(Position()), g_Team(), g_Squad(), g_Group(),
+		static_cast<u32>(ServerStalker ? ServerStalker->m_smart_terrain_id : NoObject),
+		Action, SubAction, HasScriptControl, Script ? Script : "-", Now - m_dwLastUpdateTime,
+		static_cast<u32>(Enemy ? Enemy->ID() : NoObject), Enemy && memory().visual().visible_now(Enemy),
+		m_can_kill_enemy, m_can_kill_member, m_best_cover ? m_best_cover->level_vertex_id() : NoVertex, m_best_cover_actual,
+		static_cast<u32>(Movement.movement_type()), static_cast<u32>(Movement.target_movement_type()),
+		Movement.speed(), Movement.old_desirable_speed(), animation_movement_controlled(), static_cast<u32>(Contact),
+		static_cast<u32>(Movement.path_type()), ai_location().level_vertex_id(), Movement.level_dest_vertex_id(),
+		static_cast<u32>(Movement.game_dest_vertex_id()), VPUSH(Detail.dest_position()), Movement.path_completed(),
+		Movement.wait_for_distributed_computation(), Movement.level_path().failed(), Detail.failed(), Detail.actual(), Detail.path().size());
 }
 
 bool CAI_Stalker::is_ai_obstacle() const
@@ -1349,3 +1410,4 @@ void CAI_Stalker::ChangeVisual(shared_str NewVisual)
 	Visual()->dcast_PKinematics()->CalculateBones_Invalidate();
 	Visual()->dcast_PKinematics()->CalculateBones(true);
 };
+

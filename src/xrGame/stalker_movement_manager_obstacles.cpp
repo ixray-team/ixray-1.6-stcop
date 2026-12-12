@@ -79,13 +79,12 @@ void stalker_movement_manager_obstacles::rebuild_path				()
 	update_path						();
 }
 
-void stalker_movement_manager_obstacles::build_level_path()
+bool stalker_movement_manager_obstacles::PrepareLevelPathRetry()
 {
-	inherited::build_level_path();
-	if (BuildingDetour || !level_path().failed() ||
+	if (BuildingDetour ||
 		(m_static_obstacles.active_query().area().empty() && m_dynamic_obstacles.active_query().area().empty()))
 	{
-		return;
+		return false;
 	}
 
 	// An occupied passage can disconnect the route in the obstacle mask. Preserve
@@ -95,7 +94,7 @@ void stalker_movement_manager_obstacles::build_level_path()
 	m_static_obstacles.clear();
 	m_dynamic_obstacles.clear();
 	level_path().invalidate_failed_info();
-	inherited::build_level_path();
+	return true;
 }
 
 bool stalker_movement_manager_obstacles::apply_border				(const obstacles_query &query)
@@ -182,7 +181,18 @@ void stalker_movement_manager_obstacles::move_along_path_impl				(CPHMovementCon
 		) ||
 #endif // MASTER_GOLD
 		m_static_obstacles.need_path_to_rebuild()))
-		rebuild_path				();
+	{
+		if (!g_AsyncLevelPaths)
+		{
+			rebuild_path();
+		}
+		else if (!wait_for_distributed_computation() && !level_path_builder().HasAsyncSearch())
+		{
+			level_path().invalidate_failed_info();
+			level_path().make_inactual();
+			update_path();
+		}
+	}
 
 	if (!wait_for_distributed_computation() && move_along_path())
 	{
@@ -306,7 +316,7 @@ void stalker_movement_manager_obstacles::RecoverBlockedPath(CPHMovementControl& 
 		return;
 	}
 
-	if (LastDetourBlockerId != BlockerId)
+	if (LastDetourBlockerId != BlockerId && !level_path_builder().HasAsyncSearch())
 	{
 		LastDetourBlockerId = BlockerId;
 		if (TryBuildDetour(*Blocker))

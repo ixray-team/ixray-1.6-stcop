@@ -13,6 +13,39 @@ local SQUAD_WAIT_ATTACK_OFFLINE = 50 -- время указано в  игров
 
 local SQUAD_IN_ACTOR_ATTACK_TIME = 500 -- время указано в  игровых секундах
 
+local function log_squad_behavior(combat, squad, data)
+	if not squad.squad_online or db.actor == nil then
+		return
+	end
+	local now = time_global()
+	local last_check = data.last_behavior_check
+	if last_check ~= nil and now >= last_check and now - last_check < 1000 then
+		return
+	end
+	data.last_behavior_check = now
+	local console = get_console()
+	if console == nil or console:get_string("ai_log_stalker") ~= "on" then
+		return
+	end
+	local commander_storage = db.storage[squad.commander_id]
+	local commander = commander_storage and commander_storage.object
+	if commander == nil or commander:position():distance_to_sqr(db.actor:position()) > 100 * 100 then
+		return
+	end
+	local members = {}
+	for npc_id in pairs(squad.squad_npc) do
+		table.insert(members, tostring(npc_id))
+	end
+	local action = squad.current_action
+	local message = string.format("[squad_ai] t=%d smart=%s id=%d squad=%s commander=%s members=%s stage=%s action=%s dest_smart=%s " ..
+		"attacker=%s combat_quest=%s defend_task=%s attack_task=%s queued_for_signal=%s actor_combat=%s",
+		now, combat.smart:name(), combat.smart.id, tostring(squad.squad_id), tostring(squad.commander_id), table.concat(members, ","),
+		tostring(data._stage), tostring(action and action.name), tostring(action and action.dest_smrt_id), tostring(data._attack_squad),
+		tostring(combat.combat_quest), tostring(combat.task), tostring(squad.attacking_by_quest),
+		tostring(wait_for_combat[combat.smart.id] == squad.squad_id), tostring(combat.actor_combat))
+	-- SemiLog passes its argument to Msg as a format string.
+	SemiLog((message:gsub("%%", "%%%%")))
+end
 
 --' Класс, описывающий отдельно взятый бой.
 class "CCombat_manager"
@@ -466,9 +499,8 @@ function CCombat_manager:update_squad(id, data)
 		end
 	end
 
-	--if self.smart:name() == "esc_smart_terrain_4_10" then
-	--	printf("Sim_Combat[%s]: squad [%s] quest [%s] stage [%s] squad_online [%s]", self.smart:name(), id, tostring(self.combat_quest), data._stage, tostring(squad.squad_online))
-	--end
+	log_squad_behavior(self, squad, data)
+
 	local function is_same_level(obj1, obj2)
 		return (gg_vertex_level_id(obj1.m_game_vertex_id) == gg_vertex_level_id(obj2.m_game_vertex_id))
 	end
@@ -1041,3 +1073,4 @@ function start_attack()
 	end
 	wait_for_combat = {}
 end
+

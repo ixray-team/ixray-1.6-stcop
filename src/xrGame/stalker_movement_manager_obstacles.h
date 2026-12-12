@@ -40,7 +40,7 @@ private:
 
 private:
 	virtual	CRestrictedObject	*create_restricted_object	();
-	void build_level_path() override;
+	bool PrepareLevelPathRetry() override;
 
 public:
 	IC	CRestrictedObjectObstacle	&restricted_object		() const;

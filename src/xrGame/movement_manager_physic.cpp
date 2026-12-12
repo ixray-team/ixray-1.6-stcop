@@ -10,6 +10,7 @@
 #include "movement_manager.h"
 #include "PHMovementControl.h"
 #include "detail_path_manager.h"
+#include "level_path_builder.h"
 #include "Level.h"
 #include "Creature.h"
 #include "../xrPhysics/IColisiondamageInfo.h"
@@ -91,8 +92,11 @@ bool CMovementManager::move_along_path		() const
 	if (!enabled())
 		return			(false);
 
-	if (!actual())
-		return			(false);
+	const auto& Builder = level_path_builder();
+	if (!actual() && (!Builder.HasAsyncSearch() || !Builder.CanFollowPreviousPath()))
+	{
+		return false;
+	}
 
 //	if (path_completed())
 //		return			(true);

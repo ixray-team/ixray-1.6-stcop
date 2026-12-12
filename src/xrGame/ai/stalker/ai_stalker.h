@@ -115,6 +115,9 @@ private:
 	CSightManager					*m_sight_manager;
 	stalker_movement_manager_smart_cover			*m_movement_manager;
 
+	u32 LastBehaviorLogTime = 0;
+	void LogBehavior();
+
 #ifdef DEBUG
 	const script_planner			*m_debug_planner;
 #endif
@@ -923,3 +926,4 @@ public:
 };
 
 #include "ai_stalker_inline.h"
+

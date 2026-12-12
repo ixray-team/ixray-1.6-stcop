@@ -9,6 +9,7 @@
 #include "StdAfx.h"
 #include "game_graph.h"
 #include "level_graph.h"
+#include "LevelPathSearch.h"
 #include "graph_engine.h"
 #include "ef_storage.h"
 #include "ai_space.h"
@@ -133,12 +134,22 @@ void CAI_Space::load				(const char* level_name)
 #endif
 }
 
+CLevelPathSearch& CAI_Space::GetLevelPathSearch()
+{
+	if (!LevelPathSearch)
+	{
+		LevelPathSearch = new CLevelPathSearch(level_graph());
+	}
+	return *LevelPathSearch;
+}
+
 void CAI_Space::unload				(bool reload)
 {
 	script_engine().unload	();
 
 	xr_delete				(m_doors_manager);
 
+	xr_delete(LevelPathSearch);
 	if(!Device.IsEditorMode()) xr_delete(m_level_graph);
 
 	m_cover_manager->clear();
@@ -241,3 +252,4 @@ const IGameLevelCrossTable *CAI_Space::get_cross_table	() const
 {
 	return					(&game_graph().cross_table());
 }
+

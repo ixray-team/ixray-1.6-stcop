@@ -59,6 +59,9 @@
 #include "ai_object_location.h"
 #include "xrServer_Objects_ALife_Monsters.h"
 
+extern int g_AsyncLevelPaths;
+extern xr_atomic_bool g_LogStalkerBehavior;
+
 #ifdef DEBUG
 extern float air_resistance_epsilon;
 #endif // #ifdef DEBUG
@@ -2585,6 +2588,35 @@ public:
 };
 #endif
 
+class StalkerBehaviorLogCommand final : public IConsole_Command
+{
+public:
+	explicit StalkerBehaviorLogCommand(const char* Name) : IConsole_Command(Name) {}
+
+	void Execute(const char* Args) override
+	{
+		const bool IsEnabled = EQ(Args, "on");
+		if (!IsEnabled && !EQ(Args, "off"))
+		{
+			InvalidSyntax();
+			return;
+		}
+		g_LogStalkerBehavior.store(IsEnabled, std::memory_order_relaxed);
+	}
+
+	void Status(TStatus& StatusText) override
+	{
+		xr_strcpy(StatusText, g_LogStalkerBehavior.load(std::memory_order_relaxed) ? "on" : "off");
+	}
+
+	void Info(TInfo& InfoText) override
+	{
+		xr_strcpy(InfoText, "on/off (log nearby stalker AI once per second)");
+	}
+
+	void Save(IWriter*) override {}
+};
+
 void CCC_RegisterCommands()
 {
 	// options
@@ -2628,6 +2660,9 @@ void CCC_RegisterCommands()
 
 	CMD4(CCC_Integer, "g_cam_fp_zoom", &m_look_cam_fp_zoom, 0, 1);
 	CMD4(CCC_Integer, "g_actor_fx", &g_ActorFx, 0, 1);
+
+	CMD4(CCC_Integer, "ai_async_level_paths", &g_AsyncLevelPaths, 0, 1);
+	CMD1(StalkerBehaviorLogCommand, "ai_log_stalker");
 
 	// alife
 #ifdef DEBUG
@@ -3049,3 +3084,4 @@ void CCC_RegisterCommands()
 	register_mp_console_commands();
 #endif // XR_MP_BUILD
 }
+

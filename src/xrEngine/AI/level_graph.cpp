@@ -15,10 +15,23 @@ ILevelGraph::~ILevelGraph()
 
 bool ILevelGraph::Search(u32 start_vertex_id, u32 dest_vertex_id, xr_vector<u32>& OutPath, float MaxRange, u32 MaxIterationCount, u32 MaxVisitedNodeCount) const
 {
+	return SearchWithMask(start_vertex_id, dest_vertex_id, OutPath, MaxRange, MaxIterationCount, MaxVisitedNodeCount, m_access_mask);
+}
+
+xr_vector<bool> ILevelGraph::SnapshotAccessMask() const
+{
+	return m_access_mask;
+}
+
+bool ILevelGraph::SearchWithMask(u32 start_vertex_id, u32 dest_vertex_id, xr_vector<u32>& OutPath,
+	float MaxRange, u32 MaxIterationCount, u32 MaxVisitedNodeCount, const xr_vector<bool>& AccessMask) const
+{
 	PROF_EVENT("AStar Search");
 
-	CTimer timer;
-	timer.Start();
+	const auto Accessible = [&AccessMask](u32 Vertex)
+	{
+		return Vertex < AccessMask.size() && AccessMask[Vertex];
+	};
 
 	if (start_vertex_id == dest_vertex_id)
 	{
@@ -27,7 +40,7 @@ bool ILevelGraph::Search(u32 start_vertex_id, u32 dest_vertex_id, xr_vector<u32>
 		return true;
 	}
 
-	if (!is_accessible(start_vertex_id) || !is_accessible(dest_vertex_id))
+	if (!Accessible(start_vertex_id) || !Accessible(dest_vertex_id))
 	{
 		return false;
 	}
@@ -109,7 +122,7 @@ bool ILevelGraph::Search(u32 start_vertex_id, u32 dest_vertex_id, xr_vector<u32>
 		for (int Iter = 0; Iter < 4; ++Iter)
 		{
 			const u32 NodeLink = Node->link(Iter);
-			if (!is_accessible(NodeLink))
+			if (!Accessible(NodeLink))
 			{
 				continue;
 			}
