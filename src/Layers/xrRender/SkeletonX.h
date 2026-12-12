@@ -47,6 +47,16 @@ struct vertBoned4W //76 bytes
 	float	w[3];
 	float	u, v;
 };
+struct vertBoned8W //100 bytes
+{
+	u16		m[8];
+	Fvector	P;
+	Fvector	N;
+	Fvector	T;
+	Fvector	B;
+	float	w[7];
+	float	u, v;
+};
 #pragma pack(pop)
 
 template<typename T_vertex>
@@ -81,6 +91,22 @@ ICF void get_pos_bones(T_vertex& vert, Fvector& p, CBoneInstance* BI)
 		BI[vert.m[3]].mRenderTransform.transform_tiny(P3, vert.P);
 
 		p = (P0 * vert.w[0]) + (P1 * vert.w[1]) + (P2 * vert.w[2]) + (P3 * (1.0f - vert.w[0] - vert.w[1] - vert.w[2]));
+	}
+	else if constexpr (std::is_same_v<T_vertex, vertBoned8W>)
+	{
+		Fvector	P0, P1, P2, P3, P4, P5, P6, P7;
+		BI[vert.m[0]].mRenderTransform.transform_tiny(P0, vert.P);
+		BI[vert.m[1]].mRenderTransform.transform_tiny(P1, vert.P);
+		BI[vert.m[2]].mRenderTransform.transform_tiny(P2, vert.P);
+		BI[vert.m[3]].mRenderTransform.transform_tiny(P3, vert.P);
+		BI[vert.m[4]].mRenderTransform.transform_tiny(P4, vert.P);
+		BI[vert.m[5]].mRenderTransform.transform_tiny(P5, vert.P);
+		BI[vert.m[6]].mRenderTransform.transform_tiny(P6, vert.P);
+		BI[vert.m[7]].mRenderTransform.transform_tiny(P7, vert.P);
+
+		float w7 = 1.0f - vert.w[0] - vert.w[1] - vert.w[2] - vert.w[3] - vert.w[4] - vert.w[5] - vert.w[6];
+
+		p = (P0 * vert.w[0]) + (P1 * vert.w[1]) + (P2 * vert.w[2]) + (P3 * vert.w[3]) + (P4 * vert.w[4]) + (P5 * vert.w[5]) + (P6 * vert.w[6]) + (P7 * w7);
 	}
 }
 
@@ -156,6 +182,11 @@ ICF void fill_wm_verts(const Fmatrix& view, CSkeletonWallmark& wm, const Fvector
 					F.weight[k][1] = vert.w[1];
 					F.weight[k][2] = vert.w[2];
 				}
+				else if constexpr (std::is_same_v<T_vertex, vertBoned8W>)
+				{
+					for (int i = 0; i < 8; i++) F.bone_id[k][i] = vert.m[i];
+					for (int i = 0; i < 7; i++) F.weight[k][i] = vert.w[i];
+				}
 
 				Fvector2& uv = F.uv[k];
 				view.transform_tiny(UV, p[k]);
@@ -193,13 +224,14 @@ class CSkeletonX : public FProgressive
 {
 protected:
 	enum { vertRenderFVF = D3DFVF_XYZ | D3DFVF_NORMAL | D3DFVF_TEX1 };
-	enum { RM_SKINNING_SOFT, RM_SINGLE, RM_SKINNING_1B, RM_SKINNING_2B, RM_SKINNING_3B, RM_SKINNING_4B};
+	enum { RM_SKINNING_SOFT, RM_SINGLE, RM_SKINNING_1B, RM_SKINNING_2B, RM_SKINNING_3B, RM_SKINNING_4B, RM_SKINNING_8B};
 
 	CKinematics* Parent = nullptr; // setted up by parent
 	ref_smem<vertBoned1W> Vertices1W; // shared
 	ref_smem<vertBoned2W> Vertices2W; // shared
 	ref_smem<vertBoned3W> Vertices3W; // shared
 	ref_smem<vertBoned4W> Vertices4W; // shared
+	ref_smem<vertBoned8W> Vertices8W; // shared
 	ref_smem<u16> BonesUsed; // actual bones which have influence on vertices
 	ref_smem<u16> m_Indices; //	Index buffer replica
 
@@ -277,6 +309,8 @@ public:
 			return pick_bone(r, dist, start, dir, indices, faces, Vertices3W, Parent->bone_instances);
 		else if (*Vertices4W)
 			return pick_bone(r, dist, start, dir, indices, faces, Vertices4W, Parent->bone_instances);
+		else if (*Vertices8W)
+			return pick_bone(r, dist, start, dir, indices, faces, Vertices8W, Parent->bone_instances);
 
 		return false;
 	}
@@ -298,6 +332,7 @@ public:
 		else if (*Vertices2W) fill_wm_verts(view, wm, normal, size, indices, faces, Vertices2W, Parent->bone_instances);
 		else if (*Vertices3W) fill_wm_verts(view, wm, normal, size, indices, faces, Vertices3W, Parent->bone_instances);
 		else if (*Vertices4W) fill_wm_verts(view, wm, normal, size, indices, faces, Vertices4W, Parent->bone_instances);
+		else if (*Vertices8W) fill_wm_verts(view, wm, normal, size, indices, faces, Vertices8W, Parent->bone_instances);
 	}
 
 	template <typename T_output>
@@ -317,6 +352,7 @@ public:
 		else if (*Vertices2W) enum_verts(m_verts, indices, faces, Vertices2W, Parent->bone_instances);
 		else if (*Vertices3W) enum_verts(m_verts, indices, faces, Vertices3W, Parent->bone_instances);
 		else if (*Vertices4W) enum_verts(m_verts, indices, faces, Vertices4W, Parent->bone_instances);
+		else if (*Vertices8W) enum_verts(m_verts, indices, faces, Vertices8W, Parent->bone_instances);
 	}
 
 	u32 FacesCount(u16 bone_id)
