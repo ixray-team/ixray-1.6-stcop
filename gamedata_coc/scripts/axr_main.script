@@ -1,11 +1,4 @@
---[[
-Callback and module manager for easy plug-in based script management
-by Alundaio
-
-1/31/2016
-axr_main now auto-executes any script that has on_game_load method. To create a new module, simply
-add a on_game_start function
---]]
+-- IXR invokes this module once per script engine.
 
 -- axr_options.ini
 config = ini_file_ex("axr_options.ltx",true)
