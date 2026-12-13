@@ -107,6 +107,7 @@ public:
 	static xr_optional<float> SightAimBoneZOffset(PIItem Sight);
 	bool					SightLocal(attachable_hud_item* Item, PIItem Sight, Fmatrix& Local);
 	bool					CanSwitchSight() const;
+	bool					IsAlterZoomBlocked() const;
 	void					UpdateAimRestMotion(attachable_hud_item* Item);
 	float					AimLayerProgress(const shared_str& Name, const Fmatrix& Layer) const;
 	bool					AimLayer(const shared_str& Name) const;
