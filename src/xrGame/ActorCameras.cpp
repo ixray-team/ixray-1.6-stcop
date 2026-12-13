@@ -425,7 +425,7 @@ void CActor::BeforeCamUpdate()
 	const float ZoomFactor = Weapon->IsZoomed() ? Weapon->GetZoomFactor() : Weapon->GetRTZoomFactor();
 	static const bool AltFovCalc = EngineExternal()[EEngineExternalGame::EnableAlternateZoomFovCalc];
 	m_CurrentFov = lerp(g_fov, AltFovCalc ? 2.0f * atan(tan(g_fov * 0.5f * PI / 180.0f) / ZoomFactor) * 180.f / PI : ZoomFactor * 0.75f + g_fov - g_base_fov,
-		Aim * Aim * (3.0f - 2.0f * Aim) * (1.0f - Weapon->AimReloadFovOut));
+		Aim * Aim * (3.0f - 2.0f * Aim) * (1.0f - Weapon->AimReloadFovOut)) + Weapon->AimReloadFovAdd;
 }
 
 void CActor::AfterCamUpdate()

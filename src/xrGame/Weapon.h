@@ -516,6 +516,7 @@ public:
 	float m_fSafeModeRotateTime = 0.25f;
 	SHudSafemode Safemode;
 	float AimReloadFovOut = 0.f;
+	float AimReloadFovAdd = 0.f;
 	float AimReloadLensOut = 0.f;
 
 

@@ -52,7 +52,7 @@ struct SCameraRigParams
 	Fvector	aim_reload_hud_offset_rot = { 0.f, 0.f, 0.f };
 	Fvector	aim_reload_hud_push_pos = { 0.f, 0.f, 0.f };
 	Fvector	aim_left_elbow_offset = { 0.f, 0.f, 0.f };
-	float	aim_reload_zoom_out	= 0.f, aim_reload_pose_inertia = 0.15f, aim_reload_pose_inertia_out = 0.05f;
+	float	aim_reload_zoom_out	= 0.f, aim_reload_fov_add = 0.f, aim_reload_pose_inertia = 0.15f, aim_reload_pose_inertia_out = 0.05f;
 	Fvector	crouch_hud_offset_pos = { 0.f, 0.f, 0.f };
 	Fvector	crouch_hud_offset_rot = { 0.f, 0.f, 0.f };
 	Fvector	walk_hud_offset_pos = { 0.f, 0.f, 0.f };
