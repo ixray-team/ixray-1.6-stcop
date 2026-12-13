@@ -146,6 +146,9 @@ public:
 			CHolderCustom*				Holder						() const {return m_holder;}
 			CCar*						GetCar						() const;
 			bool						IsInCar						() const;
+			// A car may forbid weapon aiming. The weapon asks this before it
+			// zooms, so every input path (keys, gamepad, scripts) obeys it.
+			bool						IsCarAimBlocked				() const;
 			void						UpdateCarActionHint			();
 			CObject*					GetCarObject				() const;
 			Fvector						GetCarNearestPoint			(const Fvector& Point) const;
@@ -399,6 +402,9 @@ private:
 	bool HasIdleCameraAnim = false;
 
 	void UpdateCameraIdleAnimation();
+	// Refresh psHUD_FOV from the attached weapon/device/animator. With
+	// FirstPersonView false it resets to the default HUD FOV.
+	void UpdateHudFov(bool FirstPersonView);
 
  public:
 	bool					m_bAllowDeathRemove;
@@ -454,6 +460,9 @@ public:
 	void					detach_Vehicle			();
 	void					steer_Vehicle			(float angle, bool MixIn = true);
 	bool					PlayVehicleSeatIdle		(CCar& Car);
+	// Overlay the standing weapon torso on top of the seated vehicle pose.
+	// Called with the seat idle already playing.
+	void					UpdateVehicleWeaponTorso	(CCar& Car);
 	void					EnterGunnerPose			(LPCSTR AnimName);
 	void					LeaveGunnerPose			();
 	void					ApplyGunnerPose			();
@@ -464,6 +473,11 @@ public:
 	void					SetVehicleAnimationsEnabled(bool Enabled, bool FreshPose = false);
 	void					RestoreFootPose			();
 	void					SetVehicleVisualRotation(float Rotation) { m_vehicle_visual_rotation = Rotation; }
+	void					SetVehicleLookAngles(float BodyYaw, float HeadYaw)
+	{
+		VehicleLookBodyYaw = BodyYaw;
+		VehicleLookHeadYaw = HeadYaw;
+	}
 	void					LoadVehicleAnimationSet(LPCSTR Path);
 	bool					use_HolderEx			(CHolderCustom* object, bool bForce);
 
@@ -504,6 +518,20 @@ public:
 	// Render-only yaw of the actor visuals. Car first-person views use it to
 	// turn the driver model with a camera that turned too far sideways.
 	float					m_vehicle_visual_rotation = 0.f;
+	// A passenger with a drawn personal weapon turns the upper body toward the
+	// aiming camera. The body yaw twists the spine, and the head yaw adds the
+	// part of the angle that the body cannot reach. Both angles are relative to
+	// the seat, in the same local space as the car camera.
+	float					VehicleLookBodyYaw = 0.f;
+	float					VehicleLookHeadYaw = 0.f;
+	// Headings the weapon torso clip gives the chest and the head before the aim
+	// twist, measured on the skeleton while it is built. The standing aim clip
+	// does not face forward on the seated hips, so the correction compares the
+	// camera with these rest headings instead of assuming zero. They differ per
+	// clip and frame, so every skeleton build refreshes them.
+	float					VehicleLookChestRest = 0.f;
+	float					VehicleLookHeadRest = 0.f;
+	bool					VehicleLookRestReady = false;
 	// True while the driver model is placed on a turret and plays the gunner
 	// pose instead of the steering idles.
 	bool					m_gunner_pose = false;
@@ -515,6 +543,10 @@ public:
 	MotionID				m_current_legs;
 	MotionID				m_current_torso;
 	MotionID				m_current_head;
+	// Torso layer currently overlaid on the seated vehicle pose for a drawn
+	// personal weapon, and the blend that owns the torso partition.
+	MotionID				m_current_vehicle_torso;
+	CBlend*					m_current_vehicle_torso_blend = nullptr;
 	bool					m_bAnimOverride = false;
 
 	// callback на анимации модели актера
@@ -525,6 +557,8 @@ public:
 	static void		_BCL	ShoulderCallback	(CBoneInstance*);
 	static void		_BCL	HeadCallback		(CBoneInstance*);
 	static void		_BCL	VehicleHeadCallback	(CBoneInstance*);
+	static void		_BCL	VehicleSpineCallback	(CBoneInstance*);
+	static void		_BCL	VehicleChestCallback	(CBoneInstance*);
 
 	const SRotation	Orientation			()	const override { return r_torso; };
 	SRotation				&Orientation		()			 { return r_torso; };

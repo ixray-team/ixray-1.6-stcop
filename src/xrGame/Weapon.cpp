@@ -3702,6 +3702,11 @@ bool CWeapon::CanAimNow()
 		return true;
 	}
 
+	if (pActor->IsCarAimBlocked())
+	{
+		return false;
+	}
+
 	if (pActor->SuicideNow || pActor->PlanningSuicide || pActor->IsControllerPreparing())
 	{
 		return false;

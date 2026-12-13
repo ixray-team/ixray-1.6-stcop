@@ -22,7 +22,7 @@ public:
 	virtual	void			UpdateEx			(float fov){}; //called by owner
 
 	CGameObject*			Owner				(){return m_owner;}
-	CActor*					OwnerActor			(){return m_ownerActor;}
+	CActor*					OwnerActor			() const { return m_ownerActor; }
 
 	virtual CHolderCustom*	cast_holder_custom	()				{ return this; }
 	virtual CCar*			cast_car			()				{ return nullptr; }
@@ -51,6 +51,10 @@ public:
 	virtual bool			attach_Actor		(CGameObject* actor);
 	virtual void			detach_Actor		();
 	virtual bool			allowWeapon			()	const		= 0;
+	// Whether inventory actions (weapon slots, fire, reload) may reach the
+	// actor's inventory while this holder is engaged. A holder can allow the
+	// weapon HUD yet still deny inventory control.
+	virtual bool			allowsInventoryActions() const { return allowWeapon(); }
 	virtual bool			HUDView				() const		= 0;
 	virtual Fvector			ExitPosition		()				= 0;
 	virtual Fvector			ExitVelocity		()				{return Fvector().set(0,0,0);}

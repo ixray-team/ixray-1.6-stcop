@@ -13,6 +13,7 @@
 #include "xrMessages.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "Actor.h"
+#include "Vehicles/Car/Car.h"
 #include "ai/stalker/ai_stalker.h"
 #include "character_info.h"
 #include "game_cl_base_weapon_usage_statistic.h"
@@ -41,9 +42,25 @@ bool CBulletManager::test_callback(const collide::ray_defs& rd, CObject* object,
 
 	// A car turret passes the carrier car as weapon_id. Its muzzle is usually
 	// inside the car, so the bullet must not collide with its own launcher.
-	if (object->ID() == bullet->weapon_id && object->cast_car() != nullptr)
+	if (CCar* car = object->cast_car())
 	{
-		return false;
+		if (object->ID() == bullet->weapon_id)
+		{
+			return false;
+		}
+
+		// A personal weapon fired from a seat has its muzzle inside the cabin
+		// too. Cars that opt in let the occupant's bullets leave without
+		// damaging the car body, while bullets from other shooters still hit
+		// the car normally.
+		if (car->IgnoresPersonalWeaponCarCollision())
+		{
+			CGameObject* Occupant = car->Owner();
+			if (Occupant != nullptr && Occupant->ID() == bullet->parent_id)
+			{
+				return false;
+			}
+		}
 	}
 
 	if ((object->SpatialComponent->type & ESPATIAL_TYPE::SHAPE) != ESPATIAL_TYPE::NONE)

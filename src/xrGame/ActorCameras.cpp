@@ -396,10 +396,52 @@ static const float	ik_cam_shift_tolerance = 0.2f;
 static const float	ik_cam_shift_speed = 0.01f;
 #endif
 
+void CActor::UpdateHudFov(bool FirstPersonView)
+{
+	if (this != Level().CurrentControlEntity())
+	{
+		return;
+	}
+
+	if (!FirstPersonView)
+	{
+		psHUD_FOV = psHUD_FOV_def;
+		return;
+	}
+
+	CCustomDevice* pDevice = GetDevice(true);
+	attachable_hud_item* HudItem = g_player_hud != nullptr ? g_player_hud->attached_item(0) : nullptr;
+
+	if (HudItem && pDevice && pDevice->HudItemData())
+	{
+		psHUD_FOV = fminf(HudItem->m_parent_hud_item->GetHudFov(), pDevice->GetHudFov());
+	}
+	else if (HudItem)
+	{
+		psHUD_FOV = HudItem->m_parent_hud_item->GetHudFov();
+	}
+	else if (pDevice && pDevice->HudItemData())
+	{
+		psHUD_FOV = pDevice->GetHudFov();
+	}
+	else if (HudAnimator() != nullptr)
+	{
+		psHUD_FOV = HudAnimator()->GetHudFov();
+	}
+	else
+	{
+		psHUD_FOV = psHUD_FOV_def;
+	}
+}
+
 void CActor::cam_Update(float dt, float fFOV)
 {
 	if(m_holder)
 	{
+		// The vehicle owns the camera, but a personal-weapon HUD still renders
+		// with the standard HUD FOV. Refresh it here so entering a car right
+		// after aiming does not leave the weapon zoomed.
+		UpdateHudFov(m_holder->HUDView());
 		ResetCameraFocus();
 		return;
 	}
@@ -408,39 +450,7 @@ void CActor::cam_Update(float dt, float fFOV)
 	CHudItem* pItem = active_item != nullptr ? active_item->cast_hud_item() : nullptr;
 
 	// HUD FOV Update
-	if (this == Level().CurrentControlEntity())
-	{
-		if (eacFirstEye == cam_active)
-		{
-			CCustomDevice* pDevice = GetDevice(true);
-			attachable_hud_item* HudItem = g_player_hud->attached_item(0);
-
-			if (HudItem && pDevice && pDevice->HudItemData())
-			{
-				psHUD_FOV = fminf(HudItem->m_parent_hud_item->GetHudFov(), pDevice->GetHudFov());
-			}
-			else if (HudItem)
-			{
-				psHUD_FOV = HudItem->m_parent_hud_item->GetHudFov();
-			}
-			else if (pDevice && pDevice->HudItemData())
-			{
-				psHUD_FOV = pDevice->GetHudFov();
-			}
-			else if (HudAnimator() != nullptr)
-			{
-				psHUD_FOV = HudAnimator()->GetHudFov();
-			}
-			else
-			{
-				psHUD_FOV = psHUD_FOV_def;
-			}
-		}
-		else
-		{
-			psHUD_FOV = psHUD_FOV_def;
-		}
-	}
+	UpdateHudFov(eacFirstEye == cam_active);
 
 
 	if((mstate_real & mcClimb) && (cam_active!=eacFreeLook))

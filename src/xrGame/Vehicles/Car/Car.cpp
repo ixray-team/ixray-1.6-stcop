@@ -28,6 +28,8 @@
 #include "math.h"
 #include "script_entity_action.h"
 #include "Inventory.h"
+#include "InventoryWeaponSlotLayout.h"
+#include "Weapon.h"
 #include "xrServer_Objects_ALife_Items.h"
 #include "Level.h"
 #include "xrMessages.h"
@@ -108,6 +110,22 @@ namespace
 	{
 		{ "new", 0 },
 		{ "old", 1 },
+		{ nullptr, 0 }
+	};
+
+	xr_token PersonalWeaponPolicyToken[] =
+	{
+		{ "none", int(CCar::EPersonalWeaponPolicy::None) },
+		{ "passenger", int(CCar::EPersonalWeaponPolicy::Passenger) },
+		{ "passenger_and_driver", int(CCar::EPersonalWeaponPolicy::PassengerAndDriver) },
+		{ nullptr, 0 }
+	};
+
+	xr_token PersonalWeaponClassToken[] =
+	{
+		{ "pistol", int(CCar::EPersonalWeaponClass::Pistol) },
+		{ "firearm", int(CCar::EPersonalWeaponClass::Firearm) },
+		{ "all", int(CCar::EPersonalWeaponClass::All) },
 		{ nullptr, 0 }
 	};
 
@@ -1750,7 +1768,8 @@ void CCar::DestroyDriverHands()
 void CCar::UpdateDriverHands()
 {
 	CActor* Driver = OwnerActor();
-	if (Driver == nullptr || !IsDriverSeat() || !Driver->IsMyCamera() || !HUDView() || IsGunnerActive())
+	if (Driver == nullptr || !IsDriverSeat() || !Driver->IsMyCamera() || !HUDView() || IsGunnerActive() ||
+		PersonalWeaponActive())
 	{
 		DriverHands.Hide();
 		return;
@@ -1820,6 +1839,98 @@ void CCar::UpdateDriverFirstPersonEscape()
 	}
 }
 
+void CCar::UpdatePassengerLook()
+{
+	CActor* Actor = OwnerActor();
+	if (Actor == nullptr)
+	{
+		return;
+	}
+
+	// A passenger with a drawn personal weapon aims with the car camera, and
+	// the crosshair sits at the screen centre. Turn the upper body to the
+	// camera direction measured in the seat's local frame. The seated legs and
+	// the pelvis stay in place: the chest can twist about 60 degrees, and the
+	// head adds the rest up to 90.
+	constexpr float BodyLimit = PI / 3.f;
+	constexpr float HeadLimit = PI / 6.f;
+	constexpr float TurnSpeed = 10.f;
+
+	float AimYaw = 0.f;
+	float ChestRest = 0.f;
+	float HeadRest = 0.f;
+	const bool Turn = Actor->IsMyCamera() && Actor->g_Alive() && active_camera != nullptr &&
+		active_camera->tag != EctFiveCam && !IsGunnerActive() && !IsDriverSeat() && !HUDView() &&
+		PersonalWeaponPoseWanted();
+	if (Turn)
+	{
+		// The car places the model through the seat transform, so the model's
+		// own inverse gives the camera angle relative to the seat, not the
+		// world heading.
+		Fmatrix ModelInverse = Actor->XFORM();
+		ModelInverse.invert();
+
+		Fvector LocalLook;
+		ModelInverse.transform_dir(LocalLook, active_camera->vDirection);
+		AimYaw = angle_normalize_signed(atan2f(LocalLook.x, LocalLook.z));
+
+		// The seated weapon torso does not face forward: the standing aim clip
+		// turns the chest about 36 degrees left once it is put on the seated
+		// hips. Measure the look from that rest heading instead of from zero,
+		// otherwise the correction looks for a turn the clip already has and the
+		// passenger keeps looking left. The rest is read off the skeleton, so it
+		// follows the active weapon clip through firing and reloading. Other
+		// seats keep their zero baseline: the driver steering cycles turn the
+		// torso on purpose and must not be cancelled.
+		if (Actor->VehicleLookRestReady)
+		{
+			ChestRest = Actor->VehicleLookChestRest;
+			HeadRest = Actor->VehicleLookHeadRest;
+		}
+	}
+
+	float TargetBody = AimYaw;
+	if (TargetBody > BodyLimit)
+	{
+		TargetBody = BodyLimit;
+	}
+	else if (TargetBody < -BodyLimit)
+	{
+		TargetBody = -BodyLimit;
+	}
+	TargetBody = angle_normalize_signed(TargetBody - ChestRest);
+
+	float BodyYaw = Actor->VehicleLookBodyYaw;
+	angle_lerp(BodyYaw, TargetBody, TurnSpeed, Device.fTimeDelta);
+	BodyYaw = angle_normalize_signed(BodyYaw);
+	if (fabsf(BodyYaw - TargetBody) < EPS)
+	{
+		BodyYaw = TargetBody;
+	}
+
+	// The head takes the part of the aim angle the chest has not reached, and
+	// lands on the camera from its own rest heading rather than from the chest.
+	float TargetHead = angle_normalize_signed(AimYaw - BodyYaw - HeadRest);
+	if (TargetHead > HeadLimit)
+	{
+		TargetHead = HeadLimit;
+	}
+	else if (TargetHead < -HeadLimit)
+	{
+		TargetHead = -HeadLimit;
+	}
+
+	float HeadYaw = Actor->VehicleLookHeadYaw;
+	angle_lerp(HeadYaw, TargetHead, TurnSpeed, Device.fTimeDelta);
+	HeadYaw = angle_normalize_signed(HeadYaw);
+	if (fabsf(HeadYaw - TargetHead) < EPS)
+	{
+		HeadYaw = TargetHead;
+	}
+
+	Actor->SetVehicleLookAngles(BodyYaw, HeadYaw);
+}
+
 void CCar::UpdateEx			(float fov) 
 {
 	#ifdef DEBUG
@@ -1838,9 +1949,27 @@ void CCar::UpdateEx			(float fov)
 		Turret->UpdateCL();
 	}
 	UpdateGunnerState();
+	ApplyWeaponPolicy();
+
+	// The seated full-body pose changes when a personal weapon is drawn or
+	// holstered. Rebuild the seat animation only on that transition.
+	const bool WeaponPose = PersonalWeaponPoseWanted();
+	if (WeaponPose != LastWeaponPose)
+	{
+		LastWeaponPose = WeaponPose;
+		if (OwnerActor() != nullptr && !IsGunnerActive())
+		{
+			OwnerActor()->ReapplyVehicleVisual();
+		}
+	}
+
 	UpdateDriverFirstPersonEscape();
 	if (!IsGunnerActive())
 		UpdateSteerAnimation();
+	if (OwnerActor() != nullptr && !IsGunnerActive())
+	{
+		OwnerActor()->UpdateVehicleWeaponTorso(*this);
+	}
 	UpdateDriverHands();
 	for (CCarTurret* CWPB : m_car_weapons)
 	{
@@ -1879,6 +2008,10 @@ void CCar::UpdateEx			(float fov)
 			cam_Update(Device.fTimeDelta, fov);
 		}
 	}
+
+	// Run after the camera update: the passenger turns toward the direction the
+	// camera has this frame, not the one from the previous frame.
+	UpdatePassengerLook();
 }
 
 CCameraBase* CCar::Camera()
@@ -2027,8 +2160,24 @@ void CCar::UpdateCL()
 			calc_bones_at_once = false;
 		}
 	}
-	if (OwnerActor() && OwnerActor()->inventory().GetActiveSlot() != NO_ACTIVE_SLOT)
+	// A car used to holster any active item every frame. A personal weapon is
+	// the one exception: it is meant to stay drawn while the seat allows it.
+	if (OwnerActor() && OwnerActor()->inventory().GetActiveSlot() != NO_ACTIVE_SLOT && !PersonalWeaponActive())
 		OwnerActor()->inventory().Activate(NO_ACTIVE_SLOT);
+
+	// Aiming is off by default. Leaving a zoomed weapon active would make the
+	// seat feel stuck, because the car camera is not the weapon camera; drop
+	// the aim state as soon as the actor sits in a car that forbids it.
+	if (!AllowsPersonalWeaponAim())
+	{
+		if (CActor* Actor = OwnerActor())
+		{
+			PIItem Item = Actor->inventory().ActiveItem();
+			CWeapon* Weapon = Item != nullptr ? Item->cast_weapon() : nullptr;
+			if (Weapon != nullptr && Weapon->IsZoomed())
+				Weapon->OnZoomOut();
+		}
+	}
 	if (b_exploded)DoExit();
 	if(Owner()) return;
 	VisualUpdate(90);
@@ -2657,10 +2806,9 @@ void CCar::detach_Actor()
 
 	DestroyDriverHands();
 	ResetCabinSound();
-	if (OwnerActor())
-	{
-		OwnerActor()->SetWeaponHideState(INV_STATE_BLOCK_ALL, false);
-		}
+	ReleaseWeaponPolicy();
+	LastWeaponPose = false;
+	LastTurretIndex = u16(-1);
 	CHolderCustom::detach_Actor();
 	PPhysicsShell()->remove_ObjectContactCallback(ActorObstacleCallback);
 	NeutralDrive();
@@ -2694,6 +2842,9 @@ bool CCar::attach_Actor(CGameObject* actor)
 	m_dwAttachTime = Device.dwTimeGlobal;
 	m_steer_anim_state = 0;
 	m_gunner_turret = nullptr;
+	AppliedWeaponMask = 0;
+	LastWeaponPose = false;
+	LastTurretIndex = u16(-1);
 	if(CPHDestroyable::Destroyed()) return false;
 	CHolderCustom::attach_Actor(actor);
 	// A shift button released on foot never reaches the car. A new driver
@@ -2715,7 +2866,7 @@ bool CCar::attach_Actor(CGameObject* actor)
 	processing_activate();
 	ReleaseBreaks();
 	StopBreaking();
-	OwnerActor()->SetWeaponHideState(INV_STATE_BLOCK_ALL, true);
+	ApplyWeaponPolicy(true);
 
 	if (IsDriverSeat())
 		LoadDriverHands();
@@ -3209,6 +3360,7 @@ void CCar::ApplySeat(s16 seat)
 	m_steer_anim_state = 0;
 	m_driver_first_person_escape_rotation = 0.f;
 	Driver->SetVehicleVisualRotation(0.f);
+	Driver->SetVehicleLookAngles(0.f, 0.f);
 
 	if (IsGunnerActive())
 		return;
@@ -3269,6 +3421,32 @@ void CCar::LoadHandlingAndCameraDefinitions(CInifile* ini)
 		"");
 	m_allow_inventory_control = pSettings->read_if_exists<bool>(cNameSect_str(), "allow_inventory_control", m_allow_inventory_control);
 	m_allow_mutant_bite_in_car = pSettings->read_if_exists<bool>(cNameSect_str(), "allow_mutant_bite_in_car", m_allow_mutant_bite_in_car);
+	if (pSettings->line_exist(cNameSect_str(), "personal_weapon_policy"))
+	{
+		const char* Value = pSettings->r_string(cNameSect_str(), "personal_weapon_policy");
+		PersonalWeaponPolicy = CCar::EPersonalWeaponPolicy(
+			pSettings->r_token(cNameSect_str(), "personal_weapon_policy", PersonalWeaponPolicyToken));
+		if (xr_strcmp(Value, "none") != 0 && xr_strcmp(Value, "passenger") != 0 &&
+			xr_strcmp(Value, "passenger_and_driver") != 0)
+		{
+			Msg("! CCar [%s]: personal_weapon_policy = \"%s\" is unknown, using none", cNameSect_str(), Value);
+			PersonalWeaponPolicy = CCar::EPersonalWeaponPolicy::None;
+		}
+	}
+	if (pSettings->line_exist(cNameSect_str(), "personal_weapon_class"))
+	{
+		const char* Value = pSettings->r_string(cNameSect_str(), "personal_weapon_class");
+		PersonalWeaponClass = CCar::EPersonalWeaponClass(
+			pSettings->r_token(cNameSect_str(), "personal_weapon_class", PersonalWeaponClassToken));
+		if (xr_strcmp(Value, "pistol") != 0 && xr_strcmp(Value, "firearm") != 0 &&
+			xr_strcmp(Value, "all") != 0)
+		{
+			Msg("! CCar [%s]: personal_weapon_class = \"%s\" is unknown, using pistol", cNameSect_str(), Value);
+			PersonalWeaponClass = CCar::EPersonalWeaponClass::Pistol;
+		}
+	}
+	PersonalWeaponAim = pSettings->read_if_exists<bool>(cNameSect_str(), "personal_weapon_aim", PersonalWeaponAim);
+	PersonalWeaponIgnoreCarCollision = pSettings->read_if_exists<bool>(cNameSect_str(), "personal_weapon_ignore_car_collision", PersonalWeaponIgnoreCarCollision);
 	m_poltergeist_can_lift = pSettings->read_if_exists<bool>(cNameSect_str(), "poltergeist_can_lift", m_poltergeist_can_lift);
 	m_interior_volume = pSettings->read_if_exists<float>(cNameSect_str(), "interior_volume", m_interior_volume);
 	m_hit_stall_threshold = pSettings->read_if_exists<float>(cNameSect_str(), "hit_stall_threshold", m_hit_stall_threshold);
@@ -3568,6 +3746,20 @@ void CCar::LoadVisualDefinitions(CInifile* ini)
 		{
 			m_driver_anim_type = 0;
 			Msg("! CCar [%s]: driver_animation_type = %u does not exist, using default 0", cNameSect().c_str(), u32(DriverAnimType));
+		}
+	}
+
+	if (ini->section_exist("animations") && ini->line_exist("animations", "driver_gun_animation_type"))
+	{
+		const u16 DriverGunAnimType = ini->r_u16("animations", "driver_gun_animation_type");
+		if (DriverGunAnimType < SActorVehicleAnims::TYPES_NUMBER)
+		{
+			ArmedDriverAnimType = DriverGunAnimType;
+		}
+		else
+		{
+			ArmedDriverAnimType = u16(-1);
+			Msg("! CCar [%s]: driver_gun_animation_type = %u does not exist, inheriting driver_animation_type", cNameSect().c_str(), u32(DriverGunAnimType));
 		}
 	}
 
@@ -5913,6 +6105,266 @@ void CCar::UpdateWaterDrag(float step)
 bool CCar::UsedAI_Locations()
 {
 	return false;
+}
+
+bool CCar::AnyTurretActive() const
+{
+	for (CCarTurret* Turret : m_car_weapons)
+	{
+		if (Turret != nullptr && Turret->IsActive())
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool CCar::PersonalWeaponAllowed() const
+{
+	if (OwnerActor() == nullptr || AnyTurretActive())
+	{
+		return false;
+	}
+
+	switch (PersonalWeaponPolicy)
+	{
+	case EPersonalWeaponPolicy::Passenger:
+		return !IsDriverSeat();
+	case EPersonalWeaponPolicy::PassengerAndDriver:
+		return true;
+	default:
+		return false;
+	}
+}
+
+bool CCar::IsPersonalWeaponItem(CInventoryItem* Item) const
+{
+	if (Item == nullptr)
+	{
+		return false;
+	}
+
+	CWeapon* Weapon = Item->cast_weapon();
+	if (Weapon == nullptr)
+	{
+		return false;
+	}
+
+	// "all" is a weapon of any kind, so the special-purpose exclusions below
+	// do not apply to it. A repeated handgun class is handled further down.
+	if (PersonalWeaponClass == EPersonalWeaponClass::All)
+	{
+		return true;
+	}
+
+	if (Weapon->cast_weapon_knife() != nullptr || Weapon->cast_weapon_binoculars() != nullptr ||
+		Weapon->cast_weapon_rpg7() != nullptr || Weapon->cast_weapon_rg6() != nullptr ||
+		Weapon->cast_flamethrower() != nullptr)
+	{
+		return false;
+	}
+
+	const u16 Slot = Item->BaseSlot();
+	if (PersonalWeaponClass == EPersonalWeaponClass::Pistol)
+	{
+		return IsSidearmPhysicalSlot(Slot);
+	}
+
+	return IsSidearmPhysicalSlot(Slot) || IsPrimaryPhysicalSlot(Slot);
+}
+
+u16 CCar::AllowedWeaponSlots() const
+{
+	if (!PersonalWeaponAllowed())
+	{
+		return 0;
+	}
+
+	// CCar inherits CInventoryOwner for its trunk, so inventory() here is the
+	// car's own storage. The slots that matter belong to the seated actor.
+	CActor* Actor = OwnerActor();
+	if (Actor == nullptr)
+	{
+		return 0;
+	}
+
+	CInventory& ActorInventory = Actor->inventory();
+	u16 Mask = 0;
+	for (u16 SlotId = ActorInventory.FirstSlot(); SlotId <= ActorInventory.LastSlot(); ++SlotId)
+	{
+		PIItem Item = ActorInventory.ItemFromSlot(SlotId);
+		if (!IsPersonalWeaponItem(Item))
+		{
+			continue;
+		}
+
+		// SetSlotsBlocked() addresses slots through a u16 bit mask, so slots
+		// at 16 and above cannot be blocked or unblocked directly. Their item
+		// is still reached through BaseSlot(), which is below that limit.
+		const u16 BaseSlot = Item->BaseSlot();
+		if (BaseSlot > NO_ACTIVE_SLOT && BaseSlot < 16)
+		{
+			Mask |= u16(1u << BaseSlot);
+		}
+	}
+
+	return Mask;
+}
+
+bool CCar::PersonalWeaponActive() const
+{
+	CActor* Actor = OwnerActor();
+	if (Actor == nullptr || !PersonalWeaponAllowed())
+	{
+		return false;
+	}
+
+	return IsPersonalWeaponItem(Actor->inventory().ActiveItem());
+}
+
+bool CCar::PersonalWeaponPoseWanted() const
+{
+	return PersonalWeaponActive() && !AnyTurretActive();
+}
+
+bool CCar::HasPersonalWeaponHud() const
+{
+	CActor* Actor = OwnerActor();
+	return Actor != nullptr && PersonalWeaponActive() && !AnyTurretActive() && HUDView() &&
+		Actor->IsMyCamera();
+}
+
+void CCar::ApplyWeaponPolicy(bool ForceBlockAll)
+{
+	CActor* Actor = OwnerActor();
+	if (Actor == nullptr)
+	{
+		AppliedWeaponMask = 0;
+		return;
+	}
+
+	if (ForceBlockAll)
+	{
+		Actor->SetWeaponHideState(INV_STATE_BLOCK_ALL, true);
+		AppliedWeaponMask = INV_STATE_BLOCK_ALL;
+	}
+
+	const u16 DesiredMask = WeaponBlockMask();
+	const u16 Added = u16(DesiredMask & ~AppliedWeaponMask);
+	const u16 Removed = u16(AppliedWeaponMask & ~DesiredMask);
+	if (Added != 0)
+	{
+		Actor->SetWeaponHideState(Added, true);
+	}
+	if (ForceBlockAll || Added != 0 || Removed != 0)
+	{
+		// Blocking stores the active slot as the previous one. Clearing it
+		// stops SetSlotsBlocked() from drawing that weapon again when a slot
+		// becomes allowed.
+		Actor->inventory().SetPrevActiveSlot(NO_ACTIVE_SLOT);
+	}
+	if (Removed != 0)
+	{
+		Actor->SetWeaponHideState(Removed, false);
+	}
+
+	AppliedWeaponMask = DesiredMask;
+}
+
+void CCar::ReleaseWeaponPolicy()
+{
+	if (CActor* Actor = OwnerActor())
+	{
+		if (AppliedWeaponMask != 0)
+		{
+			Actor->inventory().SetPrevActiveSlot(NO_ACTIVE_SLOT);
+			Actor->SetWeaponHideState(AppliedWeaponMask, false);
+		}
+	}
+
+	AppliedWeaponMask = 0;
+}
+
+bool CCar::SelectPersonalWeaponTurret()
+{
+	const int Count = int(m_car_weapons.size());
+	if (Count == 0)
+	{
+		return false;
+	}
+
+	// A turret without a current gun cannot be entered even if its slot exists.
+	const auto IsUsable = [this](int TurretIndex)
+	{
+		return TurretIndex >= 0 && TurretIndex < int(m_car_weapons.size()) &&
+			m_car_weapons[TurretIndex] != nullptr && m_car_weapons[TurretIndex]->GetCurrGun() != nullptr;
+	};
+
+	int Index = -1;
+	if (LastTurretIndex < u16(Count) && IsUsable(int(LastTurretIndex)))
+	{
+		Index = int(LastTurretIndex);
+	}
+	else
+	{
+		for (int i = 0; i < Count; ++i)
+		{
+			if (IsUsable(i))
+			{
+				Index = i;
+				break;
+			}
+		}
+	}
+
+	if (Index < 0)
+	{
+		return false;
+	}
+
+	SelectTurret(Index);
+	return true;
+}
+
+bool CCar::HandlePersonalWeaponHotkey(int Action)
+{
+	const u16 Slot = InventoryWeaponHotkeyToInventorySlot(u16(Action));
+	if (Slot == NO_ACTIVE_SLOT)
+	{
+		return false;
+	}
+
+	CActor* Actor = OwnerActor();
+	if (Actor == nullptr || !PersonalWeaponAllowed())
+	{
+		return false;
+	}
+
+	PIItem Requested = Actor->inventory().ItemFromSlot(Slot);
+	if (!IsPersonalWeaponItem(Requested))
+	{
+		return false;
+	}
+
+	if (PersonalWeaponActive())
+	{
+		PIItem Active = Actor->inventory().ActiveItem();
+		if (Active != nullptr && Active == Requested)
+		{
+			// A repeated weapon hotkey leaves the seat and selects the last
+			// used turret. With no usable turret the inventory toggles the
+			// weapon off through its normal action.
+			return SelectPersonalWeaponTurret();
+		}
+	}
+
+	return true;
+}
+
+u16 CCar::DriverGunAnimationType() const
+{
+	return ArmedDriverAnimType < SActorVehicleAnims::TYPES_NUMBER ? ArmedDriverAnimType : m_driver_anim_type;
 }
 
 u16 CCar::DriverAnimationType()

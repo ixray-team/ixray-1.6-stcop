@@ -87,7 +87,7 @@ namespace
 		return Driver != nullptr && (Driver == g_actor || Driver->IsMyCamera());
 	}
 
-	void SetDriverBonesVisible(CActor* Driver, bool Visible, bool HideArms)
+	void SetDriverBonesVisible(CActor* Driver, bool Visible, bool HideArms, bool HideTorso)
 	{
 		if (Driver == nullptr || Driver->Visual() == nullptr)
 			return;
@@ -107,6 +107,19 @@ namespace
 		{
 			Kinematics->CalculateBones_Invalidate();
 			Kinematics->CalculateBones(true);
+		}
+
+		// The first-person weapon HUD is drawn at the camera, so in the seat
+		// the actor's own upper body would be visible when looking down. Hide
+		// the whole torso subtree at the waist while the HUD weapon is up;
+		// the legs and the seat stay visible. The torso goes first on the
+		// restore path: showing it recursively also shows the head and the
+		// arms, which the rules below may hide again.
+		const u16 TorsoBone = Kinematics->LL_BoneID("bip01_spine");
+		const bool TorsoVisible = Visible || !HideTorso;
+		if (TorsoBone != BI_NONE && TorsoVisible)
+		{
+			Kinematics->LL_SetBoneVisible(TorsoBone, true, true);
 		}
 
 		for (u32 Index = 0; Index < 3; ++Index)
@@ -132,6 +145,17 @@ namespace
 			}
 
 			Kinematics->LL_SetBoneVisible(Bone, Visible, true);
+		}
+
+		// Hiding the torso last keeps the head and arm collapses above based on
+		// their real neck/shoulder positions. The whole upper body is moved to
+		// the waist point first, so a single skinned mesh does not stretch its
+		// torso vertices when the spine is scaled down.
+		if (TorsoBone != BI_NONE && !TorsoVisible)
+		{
+			const Fvector Position = Kinematics->LL_GetBoneInstance(TorsoBone).mTransform.c;
+			SetDriverBoneHidePositions(Kinematics, TorsoBone, Position);
+			Kinematics->LL_SetBoneVisible(TorsoBone, false, true);
 		}
 
 		// Apply the visibility mask and the hidden-bone matrices in this
@@ -160,9 +184,16 @@ void CCar::ApplyDriverModelVisibility(bool FirstPerson, bool FreshPose)
 	const bool Gunner = IsGunnerActive();
 	const bool HideWholeModel = FirstPerson && (DriverHideFirstPerson || Gunner);
 	const bool VisibleInCabin = FirstPerson && !HideWholeModel;
+	// A drawn personal weapon is rendered as a first-person HUD item. Hide the
+	// head, arms and torso like the weapon HUD does on foot, including on the
+	// passenger seat, so the seated model does not peek through the weapon or
+	// show its own chest when the player looks down.
+	// Use the target view passed by the caller: active_camera still points at
+	// the previous view while this runs during a camera switch.
+	const bool WeaponHud = FirstPerson && PersonalWeaponPoseWanted() && Driver->IsMyCamera();
 	Driver->SetVehicleAnimationsEnabled(!VisibleInCabin || m_driver_first_person_animations, FreshPose);
-	const bool HideBones = VisibleInCabin && DriverHideHeadArmsFirstPerson;
-	SetDriverBonesVisible(Driver, !HideBones, IsDriverSeat());
+	const bool HideBones = VisibleInCabin && (DriverHideHeadArmsFirstPerson || WeaponHud);
+	SetDriverBonesVisible(Driver, !HideBones, IsDriverSeat() || WeaponHud, HideBones && WeaponHud);
 	Driver->setVisible(!HideWholeModel && Driver->VehiclePoseReady);
 }
 
@@ -175,7 +206,7 @@ void CCar::RestoreDriverOnExit()
 		// last seat or rotating turret transform.
 		Driver->Position().set(m_exit_position);
 		Driver->RestoreFootPose();
-		SetDriverBonesVisible(Driver, true, true);
+		SetDriverBonesVisible(Driver, true, true, false);
 		Driver->setVisible(true);
 	}
 }
@@ -185,7 +216,8 @@ void CCar::UpdateDriverBoneHidePositions()
 	if (IsGunnerActive())
 		return;
 
-	if (!HasFirstCam() || DriverHideFirstPerson || !DriverHideHeadArmsFirstPerson)
+	const bool WeaponHud = HasPersonalWeaponHud();
+	if (!HasFirstCam() || DriverHideFirstPerson || (!DriverHideHeadArmsFirstPerson && !WeaponHud))
 		return;
 
 	CActor* Driver = OwnerActor();

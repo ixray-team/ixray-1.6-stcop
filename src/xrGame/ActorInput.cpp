@@ -77,6 +77,28 @@ static bool IsActorItemUseAction(int bind)
 	}
 }
 
+// A personal weapon inside a car has no zoom unless the car enables it: the
+// wheel and the aim keys stay with the vehicle camera. Entry is suppressed
+// here; leaving the aim state is always forwarded so it cannot get stuck.
+static bool IsCarSuppressedWeaponAction(int bind, const CCar* Car)
+{
+	if (Car == nullptr || Car->AllowsPersonalWeaponAim())
+	{
+		return false;
+	}
+
+	switch (bind)
+	{
+	case kWPN_ZOOM:
+	case kWPN_ZOOM_INC:
+	case kWPN_ZOOM_DEC:
+	case kWPN_ZOOM_ALTER:
+		return true;
+	default:
+		return false;
+	}
+}
+
 void CActor::IR_OnKeyboardPress(int dik)
 {
 	if (IsCameraFocusInputLocked())
@@ -155,13 +177,20 @@ void CActor::IR_OnKeyboardPress(int dik)
 	if(m_holder && kUSE != bind && !IsActorItemUseAction(bind))
 	{
 		m_holder->OnKeyboardPress			(dik);
-		if(m_holder->allowWeapon())
+		if(m_holder->allowsInventoryActions())
 		{
-			if (IsZoomAimingMode() && bindAim != kNOTBINDED && inventory().Action((u16)bindAim, CMD_START))
+			CCar* Car = m_holder->cast_car();
+			const bool InCar = Car != nullptr;
+			if (!InCar && IsZoomAimingMode() && bindAim != kNOTBINDED && inventory().Action((u16)bindAim, CMD_START))
 				return;
-			if (inventory().Action(bindRadial == kNOTBINDED ? (u16)bind : (u16)bindRadial, CMD_START))
+			if (InCar)
+			{
+				if (!IsCarSuppressedWeaponAction(bind, Car) && inventory().Action((u16)bind, CMD_START))
+					return;
+			}
+			else if (inventory().Action(bindRadial == kNOTBINDED ? (u16)bind : (u16)bindRadial, CMD_START))
 				return;
-			if (bindAim != kNOTBINDED && inventory().Action((u16)bindAim, CMD_START))
+			if (!InCar && bindAim != kNOTBINDED && inventory().Action((u16)bindAim, CMD_START))
 				return;
 		}
 		return;
@@ -454,13 +483,22 @@ void CActor::IR_OnKeyboardRelease(int dik)
 		{
 			m_holder->OnKeyboardRelease(dik);
 			
-			if(m_holder->allowWeapon())
+			if(m_holder->allowsInventoryActions())
 			{
-				if (IsZoomAimingMode() && bindAim != kNOTBINDED && inventory().Action((u16)bindAim, CMD_STOP))
+				CCar* Car = m_holder->cast_car();
+				const bool InCar = Car != nullptr;
+				if (!InCar && IsZoomAimingMode() && bindAim != kNOTBINDED && inventory().Action((u16)bindAim, CMD_STOP))
 					return;
-				if (inventory().Action(bindRadial == kNOTBINDED ? (u16)bind : (u16)bindRadial, CMD_STOP))
+				if (InCar)
+				{
+					// Releasing the aim key always reaches the inventory, even
+					// when the car forbids aiming. A zoom that began before the
+					// actor sat down would otherwise never be left inside the car.
+					inventory().Action((u16)bind, CMD_STOP);
+				}
+				else if (inventory().Action(bindRadial == kNOTBINDED ? (u16)bind : (u16)bindRadial, CMD_STOP))
 					return;
-				if (bindAim != kNOTBINDED && inventory().Action((u16)bindAim, CMD_STOP))
+				if (!InCar && bindAim != kNOTBINDED && inventory().Action((u16)bindAim, CMD_STOP))
 					return;
 			}
 			return;
@@ -1119,7 +1157,16 @@ void CActor::IR_GamepadKeyPress(int id)
 	if(m_holder && kUSE != bind && !IsActorItemUseAction(bind))
 	{
 		m_holder->OnGamepadKeyPress		(id);
-		if(m_holder->allowWeapon() && inventory().Action((u16)bind, CMD_START))		return;
+		if(m_holder->allowsInventoryActions())
+		{
+			if (CCar* Car = m_holder->cast_car())
+			{
+				if (!IsCarSuppressedWeaponAction(bind, Car) && inventory().Action((u16)bind, CMD_START))
+					return;
+			}
+			else if (inventory().Action((u16)bind, CMD_START))
+				return;
+		}
 		return;
 	}
 	else if(inventory().Action((u16)bind, CMD_START))	
@@ -1333,13 +1380,20 @@ void CActor::IR_GamepadKeyRelease(int id)
 		{
 			m_holder->OnGamepadKeyRelease(id);
 			
-			if(m_holder->allowWeapon())
+			if(m_holder->allowsInventoryActions())
 			{
-				if (IsZoomAimingMode() && bindAim != kNOTBINDED && inventory().Action((u16)bindAim, CMD_STOP))
+				CCar* Car = m_holder->cast_car();
+				const bool InCar = Car != nullptr;
+				if (!InCar && IsZoomAimingMode() && bindAim != kNOTBINDED && inventory().Action((u16)bindAim, CMD_STOP))
 					return;
-				if (inventory().Action((u16)bind, CMD_STOP))
+				if (InCar)
+				{
+					// Symmetric with the key release: aiming always leaves.
+					inventory().Action((u16)bind, CMD_STOP);
+				}
+				else if (inventory().Action((u16)bind, CMD_STOP))
 					return;
-				if (bindAim != kNOTBINDED && inventory().Action((u16)bindAim, CMD_STOP))
+				if (!InCar && bindAim != kNOTBINDED && inventory().Action((u16)bindAim, CMD_STOP))
 					return;
 			}
 			return;
