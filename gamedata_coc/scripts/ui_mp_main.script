@@ -174,7 +174,7 @@ end
 function mp_main:OnBtn_DirectIP()
 
 	self.message_box:InitMessageBox("message_box_direct_ip")
-	self.message_box:ShowDialog(true)
+	run_gui(self.message_box)
 end
 
 function mp_main:OnDirectIP_yes()
@@ -304,7 +304,7 @@ function mp_main:OnBtn_Calncel()
 	opt:UndoGroup("mm_mp_server")
 	opt:UndoGroup("mm_mp_srv_filter")
 
-	self.owner:ShowDialog(true)
+	run_gui(self.owner)
 	self:HideDialog()
 	self.owner:Show						(true)
 end
@@ -312,7 +312,7 @@ end
 function mp_main:OnBtn_Create()
 	if self.map_list:IsEmpty() then
 		self.message_box:InitMessageBox("select_map")
-		self.message_box:ShowDialog(true)
+		run_gui(self.message_box)
 		return
 	end
 	
@@ -566,7 +566,7 @@ function mp_main:OnConnectError(err_code, descr)
 	--if	((err_code == CServerList.ece_unique_nick_not_registred) or
 	--	(err_code == CServerList.ece_unique_nick_expired)) then
 	self:GoToProfileTab()
-	self.message_box:ShowDialog(true)
+	run_gui(self.message_box)
 	
 end
 
@@ -588,7 +588,7 @@ function mp_main:OnKeyboard(dik, keyboard_action)
 
 	if keyboard_action == ui_events.WINDOW_KEY_PRESSED then
 		if dik == DIK_keys.DIK_ESCAPE then
-			self.owner:ShowDialog(true) --new(show main window)
+			run_gui(self.owner) --new(show main window)
 			self:HideDialog()
 			self.owner:Show(true)
 		end

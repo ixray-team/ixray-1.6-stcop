@@ -682,7 +682,7 @@ function printf(msg,...)
 		end
 		fmt = string.gsub(fmt,"%%s",sr)
 	end
-	get_console():execute("load ~#debug msg:"..fmt)
+	exec_command("load ~#debug msg:"..fmt)
 	--get_console():execute("flush")
 	--debug_write(fmt,true)
 end

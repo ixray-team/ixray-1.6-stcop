@@ -435,7 +435,7 @@ function printf(fmt,...)
 		log(fmt)
 		--get_console():execute("flush")
 	else
-		get_console():execute("load ~#debug msg:"..fmt)
+		exec_command("load ~#debug msg:"..fmt)
 	end	
 end
 
@@ -1450,7 +1450,7 @@ function _G_on_before_level_changing(packet)
 	local gg = game_graph()
 	if (gg:valid_vertex_id(gvid) and alife():level_name(gg_vertex_level_id(gvid)) == "k02_trucks_cemetery") then
 		log("k02_trucks_cemetery hack r__clear_models_on_unload 1")
-		get_console():execute("r__clear_models_on_unload 1")
+		exec_command("r__clear_models_on_unload 1")
 	end
 	--printf("CALifeUpdateManager__on_before_change_level pos=%s gvid=%s lvid=%s angle=%s",pos,gvid,lvid,angle)
 	-- fix for car in 1.6 (TODO*kinda For some reason after loading a game ALL physic objects will not be teleported by TeleportObject need to investigate as to why, possibly something to do with object flags)
@@ -1481,19 +1481,15 @@ end
 
 -- 'Запуск динамического окна.
 function run_dynamic_element(folder,close_inv)
-   if close_inv==false then
-      folder:ShowDialog(true)
-   elseif close_inv==true then
-		folder:ShowDialog(true)
+	run_gui(folder)
+	if close_inv == true then
 		local hud = get_hud()
-		if (hud) then
+		if hud then
 			hud:HideActorMenu()
 			hud:HidePdaMenu()
 		end
 		level.show_weapon(false)
-   else
-      folder:ShowDialog(true)
-   end
+	end
 end
 
 -- 'Создание предмета в рюкзаке ГГ.

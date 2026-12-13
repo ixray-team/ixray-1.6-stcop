@@ -323,8 +323,8 @@ end
 
 function anabiotic_callback2()
 	xr_effects.enable_ui(db.actor, nil)
-    get_console():execute("snd_volume_music "..tostring(_G.mus_vol))
-	get_console():execute("snd_volume_eff "..tostring(_G.amb_vol))
+    exec_command("snd_volume_music "..tostring(_G.mus_vol))
+	exec_command("snd_volume_eff "..tostring(_G.amb_vol))
 	_G.amb_vol = 0
 	_G.mus_vol = 0
 	disable_info("anabiotic_in_process")

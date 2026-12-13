@@ -177,5 +177,5 @@ function main()
 	if _G.scenes_dlg==nil then
 		_G.scenes_dlg = scenes_item_dialog()
 	end
-	_G.scenes_dlg:ShowDialog(true)
+	run_gui(_G.scenes_dlg)
 end

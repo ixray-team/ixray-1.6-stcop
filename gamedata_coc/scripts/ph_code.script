@@ -24,7 +24,7 @@ end
 
 function codepad:use_callback(obj, who)
     local numpad = ui_numpad.numpad(self)
-    numpad:ShowDialog(true)
+    run_gui(numpad)
 end
 
 function codepad:OnNumberReceive(text)

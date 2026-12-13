@@ -132,11 +132,11 @@ function actor_binder:net_destroy()
 	end
 
 	if(_G.amb_vol~=0) then
-		get_console():execute("snd_volume_eff "..tostring(_G.amb_vol))
+		exec_command("snd_volume_eff "..tostring(_G.amb_vol))
 		_G.amb_vol = 0
 	end
 	if(_G.mus_vol~=0) then
-	    get_console():execute("snd_volume_music "..tostring(_G.mus_vol))
+	    exec_command("snd_volume_music "..tostring(_G.mus_vol))
 		_G.mus_vol = 0
 	end
 	if sr_psy_antenna.psy_antenna then
@@ -352,7 +352,7 @@ function actor_binder:load(reader)
 		abort("actor_binder:load save corrupted!")
 		return 
 	end
-	get_console():execute("g_game_difficulty "..dif)
+	exec_command("g_game_difficulty "..dif)
 	self.st.disable_input_time = utils.r_CTime(reader,"bind_stalker")
 
 	xr_logic.pstor_load_all(self.object, reader)
@@ -432,7 +432,7 @@ function actor_binder:load_state(m_data)
 				[2] = "gd_veteran",
 				[3] = "gd_master"
 				}
-	get_console():execute("g_game_difficulty "..game_difficulty_by_num[state.actor_binder.game_difficulty or 3])
+	exec_command("g_game_difficulty "..game_difficulty_by_num[state.actor_binder.game_difficulty or 3])
 	self.st.disable_input_time = state.actor_binder.disable_input_time
 	SIMBOARD.simulation_started = state.actor_binder.simulation_started
 	--self.last_level_name = state.actor_binder.last_level_name

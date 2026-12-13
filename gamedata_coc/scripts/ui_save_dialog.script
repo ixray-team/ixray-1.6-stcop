@@ -143,7 +143,7 @@ function save_dialog:OnMsgYes()
 	if self.mbox_mode == 1 then
 		self:SaveFile(self.new_save)
 
-		self.owner:ShowDialog(true)
+		run_gui(self.owner)
 		self:HideDialog()
 		self.owner:Show(true)
 
@@ -163,7 +163,7 @@ function save_dialog:OnButton_del_clicked()
 	end
 	self.mbox_mode = 2
 	self.message_box:InitMessageBox("message_box_delete_file_name")
-	self.message_box:ShowDialog(true)
+	run_gui(self.message_box)
 end
 
 function save_dialog:delete_selected_file()
@@ -192,7 +192,7 @@ function save_dialog:OnButton_ok_clicked()
 	if string.len(self.new_save) == 0 then
 		self.mbox_mode = 0
 		self.message_box:InitMessageBox("message_box_empty_file_name")
-		self.message_box:ShowDialog(true)
+		run_gui(self.message_box)
 		return
 	end
 
@@ -204,7 +204,7 @@ function save_dialog:OnButton_ok_clicked()
 	if file_struct ~= nil then
 		self.mbox_mode = 1
 		self.message_box:InitMessageBox("message_box_file_already_exist")
-		self.message_box:ShowDialog(true)
+		run_gui(self.message_box)
 
 		flist:Free()
 		return
@@ -212,13 +212,13 @@ function save_dialog:OnButton_ok_clicked()
 	flist:Free()
 	self:SaveFile(self.new_save)
 
-	self.owner:ShowDialog(true)
+	run_gui(self.owner)
 	self:HideDialog()
 	self.owner:Show(true)
 end
 
 function save_dialog:OnButton_cancel_clicked()
-	self.owner:ShowDialog(true)
+	run_gui(self.owner)
 	self:HideDialog()
 	self.owner:Show(true)
 end

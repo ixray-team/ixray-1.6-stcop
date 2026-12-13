@@ -143,7 +143,7 @@ function msg_box_ui:InitControls()
 	end
 
 	self.message_box:InitMessageBox("message_box_yes_no")
-	self.message_box:ShowDialog(true)
+	run_gui(self.message_box)
 	local str = game.translate_string(ini:r_string_ex(self.name,"text") or "")
 	self.message_box:SetText(str)
 end

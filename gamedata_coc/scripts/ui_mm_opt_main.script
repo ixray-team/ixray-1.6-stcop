@@ -232,7 +232,7 @@ function options_dialog:OnBtnAccept()
 		SetRegistryValue("main_menu", "b_discard_settings_shown", true)
 		self.message_box:InitMessageBox("message_box_yes_no")
 		self.message_box:SetText(string.format("%s %d% s", game.translate_string("ui_mm_confirm_changes"), 15, game.translate_string("mp_si_sec")))
-		self.message_box:ShowDialog(true)
+		run_gui(self.message_box)
 	else
 		self:OnApplyChanges()
 	end
@@ -249,7 +249,7 @@ function options_dialog:OnBtnCancel()
 	opt:UndoGroup			("mm_opt_sound")
 	opt:OptionsPostAccept	()
 
-	self.owner:ShowDialog(true)
+	run_gui(self.owner)
 	self:HideDialog()
 	self.owner:Show(true)
 end
@@ -329,7 +329,7 @@ function options_dialog:OnKeyboard(dik, keyboard_action)
 					self.dlg_video_adv:Show	(false)
 					self.dlg_video:Show		(true)
 				else
-					self.owner:ShowDialog(true)
+					run_gui(self.owner)
 					self:HideDialog()
 					self.owner:Show(true)
 				end
@@ -537,7 +537,7 @@ function options_dialog:OnApplyChanges()
     self.timer = nil
 	SetRegistryValue("main_menu", "b_discard_settings_shown", false)
 
-	self.owner:ShowDialog(true)
+	run_gui(self.owner)
 	self:HideDialog()
 	self.owner:Show(true)
 
@@ -546,7 +546,7 @@ function options_dialog:OnApplyChanges()
 		if opt:NeedSystemRestart() then
 			self.b_restart_system_shown = true
 			self.message_box:InitMessageBox("message_box_restart_game")
-			self.message_box:ShowDialog(true)
+			run_gui(self.message_box)
 		end
 	end
 end
@@ -568,7 +568,7 @@ function options_dialog:OnMenuReloaded()
 	if(GetRegistryValue("main_menu", "b_discard_settings_shown", false)) then
 	    self.message_box:InitMessageBox("message_box_yes_no")
 	    self.message_box:SetText(string.format("%s %d% s", game.translate_string("ui_mm_confirm_changes"), 15, game.translate_string("mp_si_sec")))
-	    self.message_box:ShowDialog(true)
+	    run_gui(self.message_box)
 	end
 end
 

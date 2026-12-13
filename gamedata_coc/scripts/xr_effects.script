@@ -1791,11 +1791,11 @@ function game_over(actor, npc)
 end
 
 function after_credits(actor, npc)
-	get_console():execute	("main_menu on")
+	exec_command("main_menu on")
 end
 
 function before_credits(actor, npc)
-	get_console():execute	("main_menu off")
+	exec_command("main_menu off")
 end
 
 function on_tutor_gameover_stop()
@@ -3017,7 +3017,7 @@ function scenario_autosave(actor, npc, p)
 		local prefix = axr_misery and axr_misery.ActorClass or user_name()
 		local save_param = prefix.." - "..game.translate_string(save_name)
 
-		get_console():execute("save "..save_param)
+		exec_command("save "..save_param)
 	end
 end
 

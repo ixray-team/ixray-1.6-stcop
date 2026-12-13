@@ -14,7 +14,7 @@ end
 function freeplay_dialog:Show(mb_type, text)
 	self.freeplay_mb:InitMessageBox(mb_type)
 	self.freeplay_mb:SetText(text)
-    self.freeplay_mb:ShowDialog(true)
+    run_gui(self.freeplay_mb)
 end
 
 function freeplay_dialog:OnMsgOk()
