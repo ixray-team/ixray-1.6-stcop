@@ -98,7 +98,7 @@ function cfg_get_bool(char_ini, section, field, object, mandatory, default_val)
 	end
 	
 	--printf("DEBUG: conf_get_bool: section='%s', field='%s'", section, field)
-	if section and char_ini:section_exist(section) and char_ini:line_exist(section, field) then
+	if ffx_ltx_utils.ini_has_line_in_section(char_ini, section, field) then
 		local ret = char_ini:r_bool_ex(section,field,default_val) 
 		return ret
 	end
@@ -128,7 +128,7 @@ function cfg_get_string(char_ini, section, field, object, mandatory, gulag_name,
 	end
 
 	--printf("DEBUG: conf_get_string: section='%s', field='%s'", section, field)
-	if section and char_ini:section_exist(section) and char_ini:line_exist(section, field) then
+	if ffx_ltx_utils.ini_has_line_in_section(char_ini, section, field) then
 		if gulag_name and gulag_name ~= "" and gulag_name ~= "nil" then
 			return gulag_name .. "_" .. char_ini:r_string_ex(section, field)
 		else
@@ -155,7 +155,7 @@ function cfg_get_number(char_ini, section, field, object, mandatory, default_val
 	end
 
 	--printf("DEBUG: conf_get_number: section='%s', field='%s'", section, field)
-	if section and char_ini:section_exist(section) and char_ini:line_exist(section, field) then
+	if ffx_ltx_utils.ini_has_line_in_section(char_ini, section, field) then
 		return char_ini:r_float_ex(section, field)
 	end
 	if not mandatory then

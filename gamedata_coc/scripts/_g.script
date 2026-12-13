@@ -21,8 +21,6 @@ if string.find(command_line(), "-dbg") then
 	end
 end
 
-USE_INI_MEMOIZE = true
-
 -- Improves performance if true, by disabling update methods for squads and smart terrains on levels not linked in configs\ai_tweaks\simulation_objects.ltx
 -- But this means simulation will only be active on actor level and linked levels everything else will remain in an idle state
 DEACTIVATE_SIM_ON_NON_LINKED_LEVELS = true
@@ -1507,107 +1505,28 @@ function give_object_to_actor(obj,count)
 end
 
 -- INI Extensions
-local ini_cache = { [system_ini()] = {} }
+-- Kept for addons. Reads now use the live INI, including after reload.
 function clear_ini_cache(ini)
-	ini_cache[ini] = empty_table(ini_cache[ini])
 end
-if (USE_INI_MEMOIZE) then
-	-- memoize ini results
-	local function r_memoize(ini,s,k,def,typ)
-		if not (s) then
-			callstack()
-		end
-		
-		if (ini_cache[ini]) then
-			local key = s.."&"..k
-			if (ini_cache[ini][key]) then
-				return ini_cache[ini][key]
-			end
-		end
-		
-		if not (ini:section_exist(s) and ini:line_exist(s,k)) then
-			return def
-		end
-		
-		local result = ini:r_string(s,k)
-		if (result) then
-			if (typ == 0) then
-				result = result == "true" or result == "1" or false
-			elseif (typ == 1) then
-				result = tonumber(result)
-			end
-			
-			if (result ~= nil) then
-				if (ini_cache[ini]) then
-					local key = s.."&"..k
-					if (ini_cache[ini][key]) then
-						ini_cache[ini][key] = result
-					end
-				end
-			end
-		end
-		
-		return result == nil and def or result
-	end
 
-	function ini_file.r_string_ex(ini,s,k,def)
-		return r_memoize(ini,s,k,def)
-	end
+function ini_file.r_string_ex(ini,s,k,def)
+	return ffx_ltx_utils.ini_get_string(ini,s,k,def)
+end
 
-	-- It is wise to use the def with r_bool_ex, because false and nil are consider 'not'. def is only returned on nil
-	function ini_file.r_bool_ex(ini,s,k,def)
-		return r_memoize(ini,s,k,def,0)
-	end
-	function ini_file.r_float_ex(ini,s,k,def)
-		return r_memoize(ini,s,k,def,1)
-	end
-	function ini_file.r_line_ex(ini,s,k)
-		if not (ini_cache[ini]) then
-			ini_cache[ini] = {}
-		end
-		
-		if (ini_cache[ini]) then
-			local key = s .. "&" .. k
-			if (ini_cache[ini][key]) then
-				return unpack(ini_cache[ini][key])
-			end
-		end
-		
-		local a,b,c = ini:r_line(s,k,"","")
-		
-		if (ini_cache[ini]) then
-			local key = s.."&"..k
-			if (ini_cache[ini][key]) then
-				ini_cache[ini][key] = {a,b,c}
-			end
-		end
-		
-		return a,b,c
-	end
-else
-	function ini_file.r_string_ex(ini,s,k)
-		--callstack()
-		--printf("r_string_ex(%s,%s)",s,k)
-		return ini:section_exist(s) and ini:line_exist(s,k) and ini:r_string(s,k) or nil
-	end
-		function ini_file.r_float_ex(ini,s,k)
-		--callstack()
-		--printf("r_float_ex(%s,%s)",s,k)
-		return ini:section_exist(s) and ini:line_exist(s,k) and ini:r_float(s,k) or nil
-	end
-		function ini_file.r_bool_ex(ini,s,k,def)
-		--callstack()
-		if not (ini:section_exist(s) and ini:line_exist(s,k)) then
-			return def
-		end
-		--printf("r_bool_ex(%s,%s)",s,k)
-		local v = ini:r_string(s,k)
-		return v == nil and def or v == "true" or v == "1" or false
-	end
-		function ini_file.r_line_ex(ini,s,k)
-		--callstack()
-		return ini:r_line(s,k,"","")
-	end
+function ini_file.r_bool_ex(ini,s,k,def)
+	local value = ffx_ltx_utils.ini_get_string(ini,s,k)
+	if value == nil then return def end
+	return value == "true" or value == "1"
+end
+
+function ini_file.r_float_ex(ini,s,k,def)
+	local value = tonumber(ffx_ltx_utils.ini_get_string(ini,s,k))
+	if value == nil then return def end
+	return value
+end
+
+function ini_file.r_line_ex(ini,s,k)
+	return ini:r_line(s,k,"","")
 end
 
 -----------------------------------------
@@ -1616,7 +1535,6 @@ class "ini_file_ex"
 function ini_file_ex:__init(fname,advanced_mode)
 	self.fname = getFS():update_path('$game_config$', '')..fname
 	self.ini = ini_file(fname)
-	self.cache = {}
 	if (advanced_mode) then
 		self.ini:set_override_names(true)
 		self.ini:set_readonly(false)
@@ -1628,27 +1546,18 @@ function ini_file_ex:save()
 	self.ini:save_as(self.fname)
 end
 
--- r_value and w_value cache results
 function ini_file_ex:r_value(s,k,typ,def)
-	local cache_result = self.cache[s.."&"..k]
-	if (cache_result) then
-		return cache_result
+	if typ == 2 then
+		return self.ini:r_float_ex(s,k,def)
 	end
-	if not (self.ini:section_exist(s) and self.ini:line_exist(s,k)) then
-		return def
-	end
-	local v = self.ini:r_string(s,k)
-	if (typ == 1) then
-		v = v == nil and def or v == "true" or false
-	elseif (typ == 2) then
-		v = tonumber(v) or def
-	end
-	self.cache[s.."&"..k] = v
-	return v == nil and def or v
+	local value = self.ini:r_string_ex(s,k)
+	if value == nil then return def end
+	-- Unlike r_bool_ex, this legacy format only accepts the literal "true".
+	if typ == 1 then return value == "true" end
+	return value
 end
 
 function ini_file_ex:w_value(s,k,val,comment)
-	self.cache[s.."&"..k] = val
 	self.ini:w_string(s,k,val ~= nil and tostring(val) or "",comment ~= nil and tostring(comment) or "")
 end
 
@@ -1694,17 +1603,13 @@ function ini_file_ex:line_exist(section,key)
 end
 
 function ini_file_ex:r_string_ex(s,k)
-	return self.ini:section_exist(s) and self.ini:line_exist(s,k) and self.ini:r_string(s,k) or nil
+	return self.ini:r_string_ex(s,k)
 end
 
 function ini_file_ex:r_bool_ex(s,k,def)
-	if not(self.ini:section_exist(s) and self.ini:line_exist(s,k)) then
-		return def
-	end
-	local v = self.ini:r_string(s,k)
-	return v == nil and def or v == "true" or v == "1" or false
+	return self.ini:r_bool_ex(s,k,def)
 end
 
 function ini_file_ex:r_float_ex(s,k)
-	return self.ini:section_exist(s) and self.ini:line_exist(s,k) and tonumber(self.ini:r_string(s,k)) or nil
+	return self.ini:r_float_ex(s,k)
 end
