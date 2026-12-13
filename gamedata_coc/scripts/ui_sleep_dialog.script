@@ -133,7 +133,7 @@ function sleep_dialog:TestAndShow()
 	end	
 
 	self:Initialize()
-	self:ShowDialog(true)
+	run_gui(self)
 end
 
 function sleep_dialog:Update()
@@ -164,14 +164,14 @@ function sleep_dialog:OnButtonSleep()
 	level.add_pp_effector("sleep_fade.ppe", 11, false)
 	_G.mus_vol = get_console():get_float("snd_volume_music")
 	_G.amb_vol = get_console():get_float("snd_volume_eff")
-	get_console():execute("snd_volume_music 0")
-	get_console():execute("snd_volume_eff 0")
+	exec_command("snd_volume_music 0")
+	exec_command("snd_volume_eff 0")
 	if self.forced then
 		level.add_cam_effector("camera_effects\\surge_02.anm", 10, false, "ui_sleep_dialog.dream_callback")
 	else
 		level.add_cam_effector("camera_effects\\sleep.anm", 10, false, "ui_sleep_dialog.dream_callback")
-		get_console():execute("snd_volume_music 0")
-		get_console():execute("snd_volume_eff 0")
+		exec_command("snd_volume_music 0")
+		exec_command("snd_volume_eff 0")
 	end
 	level.add_pp_effector("surge_fade.ppe", 11, false) --sleep_fade.ppe
 	db.actor:give_info_portion("actor_is_sleeping")
@@ -272,8 +272,8 @@ end
 
 function dream_callback2()
 	xr_effects.enable_ui(db.actor, nil)
-	get_console():execute("snd_volume_music "..tostring(_G.mus_vol))
-	get_console():execute("snd_volume_eff "..tostring(_G.amb_vol))
+	exec_command("snd_volume_music "..tostring(_G.mus_vol))
+	exec_command("snd_volume_eff "..tostring(_G.amb_vol))
 	_G.amb_vol = 0
 	_G.mus_vol = 0
 	disable_info("tutorial_sleep")

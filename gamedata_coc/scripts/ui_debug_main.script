@@ -1341,7 +1341,7 @@ end
 
 function debug_ui:OnStartHudAnim()
 	self:OnQuit()
-	anim_ui(get_hud()):ShowDialog(true)
+	run_gui(anim_ui(get_hud()))
 end
 
 -- SPAWNER UI

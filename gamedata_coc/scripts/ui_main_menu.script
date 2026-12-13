@@ -149,8 +149,7 @@ function main_menu:InitCallBacks()
 end
 function main_menu:OnMsgOk()
 	if (self.mbox_mode == 2) then
-		local console = get_console()
-		console:execute("quit")
+		exec_command("quit")
 	end
 	self.mbox_mode = 0
 end
@@ -173,9 +172,8 @@ function main_menu:OnMsgNo()
 end
 
 function main_menu:LoadLastSave()
-	local					console = get_console()
-	console:execute			("main_menu off")
-	console:execute			("load_last_save")
+	exec_command("main_menu off")
+	exec_command("load_last_save")
 end
 
 function main_menu:OnButton_last_save()
@@ -191,7 +189,7 @@ function main_menu:OnButton_last_save()
 
 	self.mbox_mode			= 1
 	self.message_box:InitMessageBox	("message_box_confirm_load_save")
-	self.message_box:ShowDialog(true)
+	run_gui(self.message_box)
 end
 
 function main_menu:OnButton_credits_clicked()
@@ -202,7 +200,7 @@ end
 
 function main_menu:OnButton_quit_clicked()
 	self.message_box:InitMessageBox("message_box_quit_windows")
-	self.message_box:ShowDialog(true)
+	run_gui(self.message_box)
 end
 
 
@@ -214,46 +212,39 @@ function main_menu:OnButton_disconnect_clicked()
 	else
 		self.message_box:SetText("ui_mm_quit_game_message")		-- SinglePlayer
 	end
-	self.message_box:ShowDialog(true)
+	run_gui(self.message_box)
 end
 
 function main_menu:OnMessageQuitGame()
-	local console = get_console()
-	console:execute("disconnect")
+	exec_command("disconnect")
 end
 
 function main_menu:OnMessageQuitWin()
-	local console = get_console()
-	console:execute("quit")
+	exec_command("quit")
 end
 
 function main_menu:OnButton_return_game()
-	local console = get_console()
-	console:execute("main_menu off")
+	exec_command("main_menu off")
 	SendScriptCallback("main_menu_on_quit", self)
 end
 
 function main_menu:OnButton_new_novice_game()
-	local console = get_console()
-	console:execute("g_game_difficulty gd_novice")
+	exec_command("g_game_difficulty gd_novice")
 	self:ShowFactionUI()
 end
 
 function main_menu:OnButton_new_stalker_game()
-	local console = get_console()
-	console:execute("g_game_difficulty gd_stalker")
+	exec_command("g_game_difficulty gd_stalker")
 	self:ShowFactionUI()
 end
 
 function main_menu:OnButton_new_veteran_game()
-	local console = get_console()
-	console:execute("g_game_difficulty gd_veteran")
+	exec_command("g_game_difficulty gd_veteran")
 	self:ShowFactionUI()
 end
 
 function main_menu:OnButton_new_master_game()
-	local console = get_console()
-	console:execute("g_game_difficulty gd_master")
+	exec_command("g_game_difficulty gd_master")
 	self:ShowFactionUI()
 end
 
@@ -268,21 +259,20 @@ function main_menu:ShowFactionUI()
 	end
 
 	if (faction_ui) then
-		faction_ui:ShowDialog(true)
+		run_gui(faction_ui)
 		self:HideDialog()
 		self:Show(false)
 	end
 end 
 
 function main_menu:StartGame()
-	local console = get_console()
 
 	if (alife() ~= nil) then
-		console:execute	("disconnect")
+		exec_command("disconnect")
 	end
 	device():pause(false)
-	console:execute("start server(all/single/alife/new) client(localhost)")
-	console:execute("main_menu off")
+	exec_command("start server(all/single/alife/new) client(localhost)")
+	exec_command("main_menu off")
 end
 
 function main_menu:OnButton_load_spawn()
@@ -291,7 +281,7 @@ function main_menu:OnButton_load_spawn()
 		self.spawn_dlg.owner = self
 	end
 
-	self.spawn_dlg:ShowDialog(true)
+	run_gui(self.spawn_dlg)
 	self:HideDialog()
 	self:Show(false)
 end
@@ -303,7 +293,7 @@ function main_menu:OnButton_save_clicked()
 	end
 
 	self.save_dlg:FillList()
-	self.save_dlg:ShowDialog(true)
+	run_gui(self.save_dlg)
 	self:HideDialog()
 	self:Show(false)
 end
@@ -315,7 +305,7 @@ function main_menu:OnButton_options_clicked()
 	end
 
 	self.opt_dlg:SetCurrentValues()
-	self.opt_dlg:ShowDialog(true)
+	run_gui(self.opt_dlg)
 	self:HideDialog()
 	self:Show(false)
 end
@@ -330,13 +320,11 @@ end
 
 -- IX-Ray start
 function main_menu:OnBtnEnglish()
-	local console = get_console()
-	console:execute("language eng")
+	exec_command("language eng")
 end
 
 function main_menu:OnBtnRussian()
-	local console = get_console()
-	console:execute("language rus")
+	exec_command("language rus")
 end
 -- IX-Ray end
 
@@ -347,7 +335,7 @@ function main_menu:OnButton_load_clicked()
 	end
 
 	self.load_dlg:FillList()
-	self.load_dlg:ShowDialog(true)
+	run_gui(self.load_dlg)
 	self:HideDialog()
 	self:Show(false)
 end
@@ -359,7 +347,7 @@ function main_menu:OnButton_multiplayer_clicked()
 		self.mp_dlg:OnRadio_NetChanged()
     end
     self.mp_dlg:UpdateControls()
-    self.mp_dlg:ShowDialog(true)
+    run_gui(self.mp_dlg)
 
     self:HideDialog()
 	self:Show(false)
@@ -383,7 +371,6 @@ function main_menu:OnKeyboard(dik, keyboard_action)  --virtual function
 	end
 	
 	local bind = dik_to_bind(dik)
-	local console = get_console()
 	
 	SendScriptCallback("main_menu_on_keyboard", dik, keyboard_action, self, level.present())
 
@@ -428,7 +415,6 @@ function main_menu:OnGamepadKey(dik, gamepad_action)  --virtual function
 	
 	local bind = dik_to_bind(dik)
 	local bindUI = dik_to_bind(dik, action_groups.agUIGeneral)
-	local console = get_console()
 	
 	if gamepad_action == ui_events.WINDOW_KEY_PRESSED then
 		if bind == key_bindings.kQUIT or bindUI == key_bindings.kUI_BACK then

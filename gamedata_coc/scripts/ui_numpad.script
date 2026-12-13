@@ -8,7 +8,7 @@
 
 function main()
 	super_dlg = ui_numpad.numpad()
-	super_dlg:ShowDialog(true)
+	run_gui(super_dlg)
 end
 
 class "numpad" (CUIScriptWnd)

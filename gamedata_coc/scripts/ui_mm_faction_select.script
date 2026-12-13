@@ -686,7 +686,7 @@ function faction_ui:OnKeyboard(dik, keyboard_action)
 end
 
 function faction_ui:OnQuit()
-	self.owner:ShowDialog(true)
+	run_gui(self.owner)
 	self.owner:Show(true)
 	if (self:IsShown()) then
 		self:HideDialog()

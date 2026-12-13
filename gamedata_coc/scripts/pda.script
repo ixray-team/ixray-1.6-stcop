@@ -344,7 +344,7 @@ end
 function add_quick_slot_items_on_game_start()
 	local ini = system_ini()
 	for i=0,3 do
-		get_console():execute( strformat("slot_%s %s",i, ini:r_string_ex("actor","quick_item_"..tostring(i+1)) or "") )
+		exec_command( strformat("slot_%s %s",i, ini:r_string_ex("actor","quick_item_"..tostring(i+1)) or "") )
 	end
 end
 

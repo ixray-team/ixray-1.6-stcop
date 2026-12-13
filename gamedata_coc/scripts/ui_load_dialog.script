@@ -306,7 +306,7 @@ function load_dialog:OnButton_load_clicked()
 	if ( not valid_saved_game(fname) ) then
 		self.msgbox_id						= 0
 		self.message_box:InitMessageBox		("message_box_invalid_saved_game")
-		self.message_box:ShowDialog(true)
+		run_gui(self.message_box)
 		return
 	end
 
@@ -322,11 +322,11 @@ function load_dialog:OnButton_load_clicked()
 
 	self.msgbox_id							= 2
 	self.message_box:InitMessageBox			("message_box_confirm_load_save")
-	self.message_box:ShowDialog(true)
+	run_gui(self.message_box)
 end
 
 function load_dialog:OnButton_back_clicked()
-	self.owner:ShowDialog(true)
+	run_gui(self.owner)
 	self:HideDialog()
 	self.owner:Show						(true)
 end
@@ -347,7 +347,7 @@ function load_dialog:OnButton_del_clicked()
 	self.msgbox_id = 1
 
 	self.message_box:InitMessageBox("message_box_delete_file_name")
-	self.message_box:ShowDialog(true)
+	run_gui(self.message_box)
 
 end
 

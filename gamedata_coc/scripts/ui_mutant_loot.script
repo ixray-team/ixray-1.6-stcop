@@ -144,7 +144,7 @@ function loot_ui:FillList()
 	end
 
 	if (is_there_loot) then
-		self:ShowDialog(true)
+		run_gui(self)
 	else
 		local hud = get_hud()
 		if (hud) then

@@ -146,11 +146,11 @@ function on_actor_destroy()
 	if (theme) and (theme:playing()) then
 		theme:stop()
 	end
-	get_console():execute("snd_volume_music "..ambient_vol)
+	exec_command("snd_volume_music "..ambient_vol)
 end
 
 function main_menu_on()
-	get_console():execute("snd_volume_music "..ambient_vol)
+	exec_command("snd_volume_music "..ambient_vol)
 end
 
 function main_menu_off()
@@ -158,7 +158,7 @@ function main_menu_off()
 	
 	if (IsDynamicMusic()) then
 		activate_feature()
-		get_console():execute("snd_volume_music "..m_ambient_vol)
+		exec_command("snd_volume_music "..m_ambient_vol)
 	else 
 		deactivate_feature()
 	end 
@@ -175,7 +175,7 @@ function get_theme_state()
 			if(theme_is_fading() or ambient_is_fading()) then
 				return "idle"
 			else
-				get_console():execute("snd_volume_music "..ambient_vol)
+				exec_command("snd_volume_music "..ambient_vol)
 				return "finish"
 			end
 		end
@@ -213,7 +213,7 @@ function get_theme_state()
 			if(theme_is_fading() or ambient_is_fading()) then
 				return "idle"
 			else
-				get_console():execute("snd_volume_music "..ambient_vol)
+				exec_command("snd_volume_music "..ambient_vol)
 				return "finish"
 			end
 		end
@@ -268,7 +268,7 @@ end
 function start_theme()
 	--alun_utils.debug_write("xrs_dyn_music:start_theme start")
 	m_ambient_vol = 0
-	get_console():execute("snd_volume_music "..m_ambient_vol)
+	exec_command("snd_volume_music "..m_ambient_vol)
 
 	m_theme_volume = ambient_vol
 
@@ -333,7 +333,7 @@ function fade_ambient()
 		end
 		m_ambient_vol = utils.clamp(m_ambient_vol, m_ambient_vol, FadeTo_ambient)
 	end
-	get_console():execute("snd_volume_music "..m_ambient_vol)
+	exec_command("snd_volume_music "..m_ambient_vol)
 end
 
 function select_next_track()

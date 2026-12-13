@@ -66,7 +66,7 @@ function on_game_load()
 		local actor_itm_backpack_id= utils.load_var(db.actor,"actor_itm_backpack_id",nil)
 		local actor_inv_backpack_id = utils.load_var(db.actor,"actor_inv_backpack_id",nil)
 		if (not actor_itm_backpack_id and not actor_inv_backpack_id) then
-			get_console():execute(ActorBackPackSlot.." itm_actor_backpack")
+			exec_command(ActorBackPackSlot.." itm_actor_backpack")
 			local se_obj = alife():create("itm_actor_backpack",db.actor:position(),db.actor:level_vertex_id(),db.actor:game_vertex_id(),0)
 			if (se_obj) then
 				utils.save_var(db.actor,"actor_itm_backpack_id",se_obj.id)
@@ -349,7 +349,7 @@ function actor_on_item_use(obj)
 					hud:HideActorMenu()
 					local ui = ui_itm_backpack and ui_itm_backpack.backpack_ui(hud,se_obj.id,BackPackStashSpot)
 					if (ui) then
-						ui:ShowDialog(true)
+						run_gui(ui)
 					end
 				end
 			end
@@ -404,7 +404,7 @@ function actor_on_item_use(obj)
 				--hud:HideActorMenu()
 				local ui = ui_itm_repair and ui_itm_repair.repair_ui(hud,obj,obj:section())
 				if (ui) then
-					ui:ShowDialog(true)
+					run_gui(ui)
 					ui:FillList()
 				end
 			end

@@ -79,7 +79,7 @@ function action.pda_map(p)
 	end
 	local pda_menu = ActorMenu.get_pda_menu()
 	if not (pda_menu:IsShown()) then 
-		pda_menu:ShowDialog(true)
+		run_gui(pda_menu)
 		pda_menu:SetActiveSubdialog("eptTasks")
 	end
 end 
@@ -90,7 +90,7 @@ function action.pda_relations(p)
 	end
 	local pda_menu = ActorMenu.get_pda_menu()
 	if not (pda_menu:IsShown()) then 
-		pda_menu:ShowDialog(true)
+		run_gui(pda_menu)
 		pda_menu:SetActiveSubdialog("eptRelations")
 	end
 end 
@@ -101,7 +101,7 @@ function action.pda_contacts(p)
 	end
 	local pda_menu = ActorMenu.get_pda_menu()
 	if not (pda_menu:IsShown()) then 
-		pda_menu:ShowDialog(true)
+		run_gui(pda_menu)
 		pda_menu:SetActiveSubdialog("eptContacts")
 	end
 end 
@@ -112,7 +112,7 @@ function action.pda_stats(p)
 	end
 	local pda_menu = ActorMenu.get_pda_menu()
 	if not (pda_menu:IsShown()) then 
-		pda_menu:ShowDialog(true)
+		run_gui(pda_menu)
 		pda_menu:SetActiveSubdialog("eptRanking")
 	end
 end
@@ -123,7 +123,7 @@ function action.pda_logs(p)
 	end
 	local pda_menu = ActorMenu.get_pda_menu()
 	if not (pda_menu:IsShown()) then 
-		pda_menu:ShowDialog(true)
+		run_gui(pda_menu)
 		pda_menu:SetActiveSubdialog("eptLogs")
 	end
 end
@@ -133,7 +133,7 @@ function action.debug_demo_record(p)
 		return 
 	end
 	if (p==1) then
-		get_console():execute("demo_record t")
+		exec_command("demo_record t")
 	end
 end
 
@@ -148,7 +148,7 @@ function action.debug_attachment_ui(p)
 		
 		if (this.debug_ui_attach) then 
 			if not (this.debug_ui_attach:IsShown()) then 
-				this.debug_ui_attach:ShowDialog(true)
+				run_gui(this.debug_ui_attach)
 			else
 				this.debug_ui_attach:HideDialog()
 			end

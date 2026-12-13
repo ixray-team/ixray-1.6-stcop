@@ -268,7 +268,7 @@ local function main_menu_on_keyboard(dik,keyboard_action,main_menu,level_present
 					return
 				end
 
-				get_console():execute("load ~#I#:"..output)
+				exec_command("load ~#I#:"..output)
 			end
 			write_file("position 		= %s,%s,%s",pos.x,pos.y,pos.z)
 			write_file("level_vertex_id = %s",lvid)
@@ -316,7 +316,7 @@ local function main_menu_on_keyboard(dik,keyboard_action,main_menu,level_present
 
 		if (debug_ui) then
 			debug_ui:Reinit(level_present)
-			debug_ui:ShowDialog(true)
+			run_gui(debug_ui)
 			if (main_menu:IsShown()) then
 				main_menu:HideDialog()
 				main_menu:Show(false)
