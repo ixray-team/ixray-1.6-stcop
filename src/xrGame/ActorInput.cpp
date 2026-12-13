@@ -1707,9 +1707,20 @@ void CActor::ProcessKeys(CHudItem* itm)
 
 bool CActor::use_Holder(CHolderCustom* holder)
 {
+	// Forcing the active item to finish its animation is only needed when the
+	// actor really changes a holder: a take or put animation started on foot,
+	// and the holder replaces that pose. The same entry point also opens and
+	// closes car doors, opens the trunk, switches seats and calls script bones,
+	// and those keep the actor in the same place. Completing the item there
+	// cancels a reload in flight, because CWeaponMagazined::OnAnimationEnd()
+	// reloads the magazine and returns to idle for eReload. The return value
+	// cannot separate the cases: from a seat, use_Vehicle() reports success for
+	// every use of the car, a door included. The holder itself can.
+	CHolderCustom* const OldHolder = m_holder;
+	bool b = false;
+
 	if (CHolderCustom* get_holder = m_holder)
 	{
-		bool b = false;
 		CGameObject* holderGO = get_holder->cast_game_object();
 		
 		if (holderGO->cast_car())
@@ -1720,20 +1731,9 @@ bool CActor::use_Holder(CHolderCustom* holder)
 		{
 			b = use_HolderEx(0, false);
 		}
-
-		if (inventory().ActiveItem())
-		{
-			if (CHudItem* hi = inventory().ActiveItem()->cast_hud_item())
-			{
-				hi->OnAnimationEnd(hi->GetState());
-			}
-		}
-
-		return b;
 	}
 	else
 	{
-		bool b = false;
 		CGameObject* holderGO = holder->cast_game_object();
 		if (holder->cast_car())
 		{
@@ -1758,17 +1758,17 @@ bool CActor::use_Holder(CHolderCustom* holder)
 				}
 			}
 		}
-
-		if (inventory().ActiveItem())
-		{
-			if (CHudItem* hi = inventory().ActiveItem()->cast_hud_item())
-			{
-				hi->OnAnimationEnd(hi->GetState());
-			}
-		}
-
-		return b;
 	}
+
+	if (m_holder != OldHolder && inventory().ActiveItem())
+	{
+		if (CHudItem* hi = inventory().ActiveItem()->cast_hud_item())
+		{
+			hi->OnAnimationEnd(hi->GetState());
+		}
+	}
+
+	return b;
 }
 
 void CActor::ActorUse()
