@@ -24,6 +24,8 @@ public:
 
 	IC void					hud_camera_Matrix		(Fmatrix& M){M.set(m_cam_info_hud.r, m_cam_info_hud.n, m_cam_info_hud.d, m_cam_info_hud.p);}
 	IC CCameraRig&			Rig						(){return m_rig;}
+
+	Fvector2				FreeLook				= {};
 };
 
 using GET_KOEFF_FUNC = xr_delegate<float()>;
