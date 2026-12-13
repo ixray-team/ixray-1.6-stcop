@@ -209,9 +209,9 @@ function cmd.print(me,txt,owner,p)
 			msg = msg .. list.unknown[i] .. "\n"
 		end
 		
-		local file = io.open("debug_print.txt","w")
-		file:write(msg)
-		file:close()
+		if not ffx_io_utils.write_string_file(msg, "debug_print.txt", "w") then
+			return "print:= failed to write debug_print.txt"
+		end
 		return "print:= output sent to debug_print.txt"
 	end 
 	

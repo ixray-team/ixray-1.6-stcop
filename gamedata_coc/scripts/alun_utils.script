@@ -80,10 +80,11 @@ function print_table(tbl,header,format_only)
 		return txt 
 	end
 	
-	local file = io.open("print_table.txt","a+")
-	file:write(txt.."\n\n")
-	file:close()
-	printf("Table written to print_table.txt")
+	if ffx_io_utils.write_string_file(txt.."\n\n", "print_table.txt", "a+") then
+		printf("Table written to print_table.txt")
+	else
+		printf("Failed to write print_table.txt")
+	end
 end
 
 function valid_vertex(npc,vid)

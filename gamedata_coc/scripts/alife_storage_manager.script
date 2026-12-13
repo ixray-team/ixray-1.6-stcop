@@ -128,13 +128,7 @@ function CALifeStorageManager_save(fname)
 end 
 
 function load_legacy_state(path)
-	local savegame = io.open(path,"rb")
-	if not (io.type(savegame) == "file") then
-		return
-	end
-
-	local data = savegame:read("*all")
-	savegame:close()
+	local data = ffx_io_utils.read_binary_file(path)
 
 	if not (data and data ~= "") then
 		return

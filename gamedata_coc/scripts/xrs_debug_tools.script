@@ -255,13 +255,6 @@ local function main_menu_on_keyboard(dik,keyboard_action,main_menu,level_present
 			local valid = pos2:distance_to(pos) <= 0.7
 			local function write_file(text,...)
 				if not text then return end
-				local debug_file = io.open(position_file,"a+")
-
-				if ( debug_file == nil ) then
-					debug_mode = false
-					return
-				end
-
 				local i = 0
 				local p = {...}
 				local function sr(a)
@@ -270,9 +263,10 @@ local function main_menu_on_keyboard(dik,keyboard_action,main_menu,level_present
 				end
 				local output = string.gsub(text,"%%s",sr)
 
-				debug_file:write(output.."\n")
-
-				debug_file:close()
+				if not ffx_io_utils.write_string_file(output.."\n", position_file, "a+") then
+					debug_mode = false
+					return
+				end
 
 				get_console():execute("load ~#I#:"..output)
 			end
