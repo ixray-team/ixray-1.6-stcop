@@ -1279,11 +1279,11 @@ static void HudAdjustDrawItemSettings(attachable_hud_item* item)
 				}
 				if (Save)
 				{
-					const bool Saved = Desc.SaveHudAimZOffset(WeaponSection, Path, Offset);
+					const shared_str Saved = Desc.SaveHudAimZOffset(WeaponSection, Path, Offset);
 					GAME_NEWS_DATA News;
 					News.m_type = GAME_NEWS_DATA::ENewsKind::eNews;
-					News.news_caption = Saved ? "Offset Z saved to JSON." : "Could not save Offset Z. See log.";
-					News.news_text = WeaponSection;
+					News.news_caption = Saved.size() ? "Offset Z saved to JSON." : "Could not save Offset Z. See log.";
+					News.news_text = Saved.size() ? Saved : WeaponSection;
 					News.show_time = DEFAULT_NEWS_SHOW_TIME;
 					News.texture_name = "ui_iconsTotal_bar_darklab_documents2";
 					Actor()->AddGameNews(News);
