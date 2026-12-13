@@ -556,6 +556,55 @@ void CCar::Load(const char* section)
 	CInventoryOwner::Load(section);
 }
 
+namespace
+{
+	// The ini can shift a bone without editing the OGF. CBoneData is shared by
+	// the base model and every instance of it, so the offsets must always be
+	// applied to the values stored in the OGF: adding them to the live data
+	// would accumulate once per spawn and once per rs_car_reload respawn.
+	struct SBoneBindDefault
+	{
+		Fmatrix		BindTransform;
+		SBoneShape	Shape;
+		Fvector		CenterOfMass;
+		float		Mass = 0.f;
+
+		void Capture(const CBoneData& Data)
+		{
+			BindTransform = Data.bind_transform;
+			Shape = Data.shape;
+			CenterOfMass.set(Data.center_of_mass);
+			Mass = Data.mass;
+		}
+
+		void ApplyTo(CBoneData& Data) const
+		{
+			Data.bind_transform = BindTransform;
+			Data.shape = Shape;
+			Data.center_of_mass.set(CenterOfMass);
+			Data.mass = Mass;
+		}
+	};
+
+	// Keyed by the visual name: all clones of one OGF share the same bone data.
+	const xr_vector<SBoneBindDefault>& GetBoneBindDefaults(IKinematics* K)
+	{
+		// Filled on the first spawn, while the bone data is still pristine.
+		static xr_hash_map<shared_str, xr_vector<SBoneBindDefault>> Cache;
+		xr_vector<SBoneBindDefault>& Defaults = Cache[K->getDebugName()];
+		const u16 Count = K->LL_BoneCount();
+		if (Defaults.size() != Count)
+		{
+			Defaults.resize(Count);
+			for (u16 BoneID = 0; BoneID < Count; ++BoneID)
+			{
+				Defaults[BoneID].Capture(K->LL_GetData(BoneID));
+			}
+		}
+		return Defaults;
+	}
+}
+
 void CCar::ApplyBindPositionAdd(IKinematics* K, const xr_vector<Fmatrix>& BindGlobals, u16 BoneID, const Fvector& Offset)
 {
 	if (!K || BoneID == BI_NONE)
@@ -601,6 +650,15 @@ void CCar::ApplyBoneBindOverrides(IKinematics* K, CInifile* Ini)
 {
 	if (Ini == nullptr)
 		return;
+
+	// Restore the bind pose from the OGF before applying this car's overrides.
+	// The live data was already shifted by the previous spawn of the shared
+	// model, and the offsets are additive.
+	const xr_vector<SBoneBindDefault>& Defaults = GetBoneBindDefaults(K);
+	for (u16 BoneID = 0; BoneID < K->LL_BoneCount(); ++BoneID)
+	{
+		Defaults[BoneID].ApplyTo(K->LL_GetData(BoneID));
+	}
 
 	xr_vector<Fmatrix> BindGlobals;
 	K->LL_GetBindTransform(BindGlobals);
@@ -718,24 +776,38 @@ bool CCar::net_Spawn(CSE_Abstract* DC)
 	CSE_ALifeCar					*co=smart_cast<CSE_ALifeCar*>(e);
 	bool							R = inherited::net_Spawn(DC);
 
+	// The console reload re-reads the model user data for this instance only.
+	// It may also change the bind overrides, so the wheels must be placed at
+	// the freshly built spawn pose instead of the copied saved wheel states.
+	bool							ReloadedUserData = false;
 	if (co != nullptr && co->ID == s_PendingUserDataReload)
 	{
 		s_PendingUserDataReload = ALife::INVALID_OBJECT_ID;
+		ReloadedUserData = true;
 		if (IKinematics* pUserDataKinematics = smart_cast<IKinematics*>(Visual()))
 		{
 			pUserDataKinematics->ReloadUserData();
 		}
 	}
 
-	PKinematics(Visual())->CalculateBones_Invalidate();
-	PKinematics(Visual())->CalculateBones(TRUE);
-
 	IKinematics* pKinematics = smart_cast<IKinematics*>(Visual());
 	CInifile* ini = pKinematics->LL_UserData();
 
 	ApplyBoneBindOverrides(pKinematics, ini);
 
+	// SpawnInitPhysics reads the driver and passenger seat transforms from the
+	// bone instances before it recalculates them, and the instances of a fresh
+	// instance start as identity. Calculate the hierarchy here, after the bind
+	// overrides: the seats must describe the same pose as the physics shell.
+	PKinematics(Visual())->CalculateBones_Invalidate();
+	PKinematics(Visual())->CalculateBones(TRUE);
+
+	// Only the console reload can change the bind overrides of a live model.
+	// In that case the saved wheel element transforms describe the old mount,
+	// so they must not be trusted; every other spawn keeps the saved pose.
+	ForceSpawnWheelPose = ReloadedUserData;
 	CPHSkeleton::Spawn(e);
+	ForceSpawnWheelPose = false;
 
 	// The scraper is a separate shell that follows the car. Put it into the
 	// same collision group as the car body, otherwise the two shells collide

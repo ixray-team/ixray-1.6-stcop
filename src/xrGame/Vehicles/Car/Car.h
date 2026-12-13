@@ -285,6 +285,10 @@ private:
 	float								m_saved_explosion_time = 0.f;
 	bool								m_saved_explosion_pending = false;
 	bool								m_has_saved_explosion_state = false;
+	// A console user-data reload can change the bind overrides of the shared
+	// model. The respawned instance must then seat the wheels at the freshly
+	// built spawn pose instead of the saved wheel states of the old instance.
+	bool								ForceSpawnWheelPose = false;
 ///////////////////////////////////////////////////////////////////////
 public:
 	bool								calc_bones_at_once = false;
