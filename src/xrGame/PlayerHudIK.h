@@ -161,6 +161,7 @@ namespace PlayerHudIK
 	struct SHudAimReload
 	{
 		Fmatrix Ref = Fidentity;
+		bool RefValid = false;
 		float Weight = 0.f;
 		float Release = 1.f;
 		float PoseValue = 0.f;
@@ -187,6 +188,7 @@ namespace PlayerHudIK
 		void Reset()
 		{
 			Weight = 0.f;
+			RefValid = false;
 			Release = 1.f;
 			ResetPose();
 		}

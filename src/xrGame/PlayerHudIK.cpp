@@ -1472,17 +1472,19 @@ void player_hud::HandsIkWeaponPose(SHandsIkFrame& F, CActor* actor)
 	if (F.State == CHUDState::eIdle && AimReload.Weight <= 0.f && ShotWeight <= 0.f)
 	{
 		AimReload.Ref.mul_43(Fmatrix().invert(sprint_layer_ancor), F.Model->LL_GetTransform(F.Ancor));
+		AimReload.RefValid = true;
 	}
 
 	const bool aim_reload = reload_state && F.Weapon->IsZoomed() && SHudAimReload::Wanted(item);
 	const bool aim_reload_offset = F.State != CHUDState::eDeviceSwitch;
-	if (aim_reload && !aim_reload_offset && AimReload.Weight <= 0.f)
+	if (aim_reload && AimReload.Weight <= 0.f && (!aim_reload_offset || !AimReload.RefValid))
 	{
 		F.Weapon->UpdateAimRestMotion(item);
 		Fmatrix rest;
 		if (RestAncor(item, F.Weapon->AimAlign.RestMotion, rest))
 		{
 			AimReload.Ref = rest;
+			AimReload.RefValid = true;
 		}
 	}
 
