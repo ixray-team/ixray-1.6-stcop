@@ -4393,6 +4393,7 @@ void CWeapon::UpdateHudAdditonal(Fmatrix& trans)
 	if (hi == nullptr)
 	{
 		AimReloadFovOut = 0.f;
+		AimReloadFovAdd = 0.f;
 		AimReloadLensOut = 0.f;
 		return;
 	}
@@ -4401,6 +4402,7 @@ void CWeapon::UpdateHudAdditonal(Fmatrix& trans)
 	const float aim_reload_push = g_player_hud != nullptr && g_player_hud->attached_item(0) == hi ? g_player_hud->AimReloadPush() : 0.f;
 	const float aim_reload_drop = g_player_hud != nullptr && g_player_hud->attached_item(0) == hi ? g_player_hud->AimReloadDrop() : 0.f;
 	AimReloadFovOut = hi->Rig.aim_reload_zoom_out * aim_reload_pose;
+	AimReloadFovAdd = hi->Rig.aim_reload_fov_add * aim_reload_pose;
 	AimReloadLensOut = aim_reload_pose;
 
 	const EHudOffsetType idx = GetCurrentHudOffsetIdx();
