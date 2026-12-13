@@ -4209,7 +4209,7 @@ function make_a_wish(actor,npc,p)
 			end
 		end
 
-		local function remove_backpack(id)
+		local function remove_backpack()
 			local function itr(npc,itm)
 				if (itm:section() == "itm_actor_backpack" or itm:section() == "itm_backpack") then
 					local se_itm = alife_object(itm:id())
@@ -4220,9 +4220,10 @@ function make_a_wish(actor,npc,p)
 				end 
 			end
 			db.actor:iterate_inventory(itr,db.actor)
+			return true
 		end
-		
-		CreateTimeEvent(0,"remove_backpack",1,remove_backpack,0)
+
+		CreateTimeEvent(0,"remove_backpack",1,remove_backpack)
 		
 		give_info("actor_made_wish_for_riches")
 		give_info("actor_made_wish")
