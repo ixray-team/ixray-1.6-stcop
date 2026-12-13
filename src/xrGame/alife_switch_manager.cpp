@@ -75,12 +75,20 @@ void CALifeSwitchManager::add_online(CSE_ALifeDynamicObject *object, bool update
 
 void CALifeSwitchManager::CollectChildrenTree(CSE_ALifeDynamicObject* Object)
 {
-	SavedChildrenTreeData[Object->ID] = Object->children;
+	auto& children = SavedChildrenTreeData[Object->ID];
+	children.clear();
+	children.reserve(Object->children.size());
 	for (const ALife::_OBJECT_ID ChildID : Object->children)
 	{
-		if (CSE_ALifeDynamicObject* Child = ai().get_alife()->objects().object(ChildID))
+		CSE_ALifeDynamicObject* child = ai().get_alife()->objects().object(ChildID, true);
+		if (child == nullptr)
 		{
 			CSE_Abstract* ServerChild = server().ID_to_entity(ChildID);
+
+			if (ServerChild && smart_cast<CSE_Temporary*>(ServerChild))
+			{
+				continue;
+			}
 			if (CSE_ALifeDynamicObject* DynamicChild = ServerChild ? ServerChild->cast_alife_dynamic_object() : nullptr; DynamicChild && !DynamicChild->can_save())
 			{
 				continue;
@@ -89,6 +97,8 @@ void CALifeSwitchManager::CollectChildrenTree(CSE_ALifeDynamicObject* Object)
 			xr_sprintf(Info, "child [%u][%s][%s] (on server: %s), parent [%u][%s][%s]", ChildID, ServerChild ? ServerChild->name_replace() : "-", ServerChild ? ServerChild->s_name.c_str() : "-", ServerChild ? "yes" : "no", Object->ID, Object->name_replace(), Object->s_name.c_str());
 			R_ASSERT3(false, "ALife: missing child while taking object offline", Info);
 		}
+		children.push_back(ChildID);
+		CollectChildrenTree(child);
 	}
 }
 
@@ -103,9 +113,9 @@ void CALifeSwitchManager::remove_online(CSE_ALifeDynamicObject *object, bool upd
 	PROF_EVENT("ALife/remove_online");
 	object->m_bOnline			= false;
 	
-	m_saved_chidren				= object->children;
 	SavedChildrenTreeData.clear();
 	CollectChildrenTree			(object);
+	m_saved_chidren = SavedChildrenTreeData.at(object->ID); 
 	CSE_ALifeTraderAbstract		*inventory_owner = object->cast_trader_abstract();
 	if (inventory_owner) {
 		m_saved_chidren.erase	(
