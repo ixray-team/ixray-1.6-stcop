@@ -25,19 +25,12 @@ local themes_inited = false
 local prev_fade_time = 0
 local force_fade = false
 local was_in_silence = false
-local _tmr
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
 feature_is_active = nil
 local function main_loop()
-	local tg = time_global()
-	if (_tmr and tg < _tmr) then 
-		return false 
-	end
-	_tmr = tg + 1000
-	
-	if not (db.actor) then
+	if not db.actor or IsActionThrottled("coc.music",1000) then
 		return false
 	end
 	

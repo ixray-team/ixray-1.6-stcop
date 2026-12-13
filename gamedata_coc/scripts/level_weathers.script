@@ -279,12 +279,10 @@ end
 
 -- Обновляем погоду раз в час.
 function WeatherManager:update()
-	--alun_utils.debug_write("WeatherManager:update start")
-	if (self.___timer and time_global() < self.___timer) then 
-		return --alun_utils.debug_write("WeatherManager:update end 1")
+	if IsActionThrottled("coc.weather",3000) then
+		return
 	end
-	self.___timer = time_global() + 3000
-	
+
 	if self.last_hour~=level.get_time_hours() then
 		self.last_hour=level.get_time_hours()
 		self.next_hour=self.last_hour+1
@@ -308,7 +306,6 @@ function WeatherManager:update()
 		end
 	end
 	
-	--alun_utils.debug_write("WeatherManager:update end 2")
 end
 
 function WeatherManager:get_moon_phase()

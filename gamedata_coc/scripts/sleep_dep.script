@@ -5,17 +5,11 @@
 --// last edit:	4-24-2016
 --//------------------------------------------------------------------------------
 last_sleep, no_sleep, caff_chk 	= nil,nil,nil -- to change defaults, edit below in 'activate_feature' function
-local items,force,start_blur,itn_mul,pwr_rate,rng_factor,caff_max,last_warning,die_chance,last_chk,pwr_chk, _tmr
+local items,force,start_blur,itn_mul,pwr_rate,rng_factor,caff_max,last_warning,die_chance,last_chk
 
 feature_is_active = nil
 local function main_loop()
-	local tg = time_global()
-	if (_tmr and tg < _tmr) then 
-		return false 
-	end
-	_tmr = tg + 2000
-	
-	if not (db.actor) then
+	if not db.actor or IsActionThrottled("coc.sleep",2000) then
 		return false
 	end 
 	
@@ -26,14 +20,8 @@ local function main_loop()
 	end
 	
 	--//	drain power when exhausted
-	if last_sleep > start_blur then
-		local tg = time_global()
-		if (pwr_chk == nil or tg > pwr_chk) then 
-			if (db.actor.power > 0) then
-				db.actor.power = pwr_rate*(1+((last_sleep-start_blur)*rng_factor))
-			end
-			pwr_chk = tg+100
-		end
+	if last_sleep > start_blur and db.actor.power > 0 then
+		db.actor.power = pwr_rate*(1+((last_sleep-start_blur)*rng_factor))
 	end
 
 	if (last_chk and game.get_game_time():diffSec(last_chk) < 3600) then 
@@ -66,7 +54,6 @@ function activate_feature()
 	caff_max				= 3					--// max energy drinks per hr
 	last_warning 			= 3					--// # of hourly warnings before passing out
 	die_chance 				= 0.01				--// chance of dying if actor passes out
-	--last_chk, pwr_chk		= 0, 0				--// hourly and power update counters
 
 	items = {
 	--	Vanilla.
