@@ -382,7 +382,7 @@ function get_squad_data(sobj)
 	sobj:STATE_Write(stpk)
 	stpk:r_seek(2)
 	local t = {}
-	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk)
+	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk,sobj)
 	stpk_utils.parse_cse_alife_online_offline_group_properties_packet(t,stpk)
 	return t
 end 
@@ -390,7 +390,7 @@ end
 function set_squad_data(t,sobj)
 	if sobj then
 		stpk:w_begin(0)
-		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk)
+		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk,sobj)
 		stpk_utils.fill_cse_alife_online_offline_group_properties_packet(t,stpk)
 		local size = stpk:w_tell()
 		stpk:r_seek(2)
@@ -408,7 +408,7 @@ function get_weapon_data(sobj)
 	stpk:r_seek(2)
 	
 	local t = {}
-	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk)
+	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk,sobj)
 	stpk_utils.parse_cse_visual_properties_packet(t,stpk)
 	stpk_utils.parse_cse_alife_item_properties_packet(t,stpk)
 	stpk_utils.parse_cse_alife_item_weapon_properties_packet(t,stpk)
@@ -418,7 +418,7 @@ end
 function set_weapon_data(t,sobj)
 	if sobj then
 		stpk:w_begin(0)
-		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk)
+		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk,sobj)
 		stpk_utils.fill_cse_visual_properties_packet(t,stpk)
 		stpk_utils.fill_cse_alife_item_properties_packet(t,stpk)
 		stpk_utils.fill_cse_alife_item_weapon_properties_packet(t,stpk)
@@ -438,7 +438,7 @@ function get_item_data(sobj)
 	stpk:r_seek(2)
 
 	local t = {}
-	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk)
+	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk,sobj)
 	stpk_utils.parse_cse_visual_properties_packet(t,stpk)
 	stpk_utils.parse_cse_alife_item_properties_packet(t,stpk)
 	return t
@@ -447,7 +447,7 @@ end
 function set_item_data(t,sobj)
 	if sobj then
 		stpk:w_begin(0)
-		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk)
+		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk,sobj)
 		stpk_utils.fill_cse_visual_properties_packet(t,stpk)
 		stpk_utils.fill_cse_alife_item_properties_packet(t,stpk)
 		local size = stpk:w_tell()
@@ -466,7 +466,7 @@ function get_ammo_data(sobj)
 	stpk:r_seek(2)
 
 	local t = {}
-	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk)
+	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk,sobj)
 	stpk_utils.parse_cse_visual_properties_packet(t,stpk)
 	stpk_utils.parse_cse_alife_item_properties_packet(t,stpk)
 	t.ammo_left = stpk:r_u16()
@@ -476,7 +476,7 @@ end
 function set_ammo_data(t,sobj)
 	if sobj then
 		stpk:w_begin(0)
-		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk)
+		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk,sobj)
 		stpk_utils.fill_cse_visual_properties_packet(t,stpk)
 		stpk_utils.fill_cse_alife_item_properties_packet(t,stpk)
 		stpk:w_u16(t.ammo_left)
@@ -497,7 +497,7 @@ function get_inv_box_data(sobj)
 	stpk:r_seek(2)
 	
 	local t = {}
-	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk)
+	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk,sobj)
 	stpk_utils.parse_cse_visual_properties_packet(t,stpk)
 	stpk_utils.parse_cse_alife_inventory_box_properties_packet(t,stpk)
 	return t
@@ -506,7 +506,7 @@ end
 function set_inv_box_data(t,sobj)
 	if sobj then
 		stpk:w_begin(0)
-		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk)
+		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk,sobj)
 		stpk_utils.fill_cse_visual_properties_packet(t,stpk)
 		stpk_utils.fill_cse_alife_inventory_box_properties_packet(t,stpk)
 		local size = stpk:w_tell()
@@ -525,7 +525,7 @@ function get_item_document_data(sobj)
 	stpk:r_seek(2)
 	
 	local t = {}
-	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk)
+	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk,sobj)
 	stpk_utils.parse_cse_visual_properties_packet(t,stpk)
 	stpk_utils.parse_cse_alife_item_properties_packet(t,stpk)
 	t.info_portion = stpk:r_stringZ()
@@ -535,7 +535,7 @@ end
 function set_item_document_data(t,sobj)
 	if sobj then
 		stpk:w_begin(0)
-		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk)
+		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk,sobj)
 		stpk_utils.fill_cse_visual_properties_packet(t,stpk)
 		stpk_utils.fill_cse_alife_item_properties_packet(t,stpk)
 		stpk:w_stringZ(t.info_portion)
@@ -556,7 +556,7 @@ function get_item_pda_data(sobj)
 	stpk:r_seek(2)
 	
 	local t = {}
-	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk)
+	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk,sobj)
 	stpk_utils.parse_cse_visual_properties_packet(t,stpk)
 	stpk_utils.parse_cse_alife_item_properties_packet(t,stpk)
 	t.original_owner = stpk:r_u32()
@@ -568,7 +568,7 @@ end
 function set_item_pda_data(t,sobj)
 	if sobj then
 		stpk:w_begin(0)
-		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk)
+		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk,sobj)
 		stpk_utils.fill_cse_visual_properties_packet(t,stpk)
 		stpk_utils.fill_cse_alife_item_properties_packet(t,stpk)
 		stpk:w_u32(t.original_owner)
@@ -589,11 +589,11 @@ function get_actor_data(sobj)
 	stpk:r_seek(2)
 	
 	local t = {}
-	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk)
+	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk,sobj)
 	stpk_utils.parse_cse_visual_properties_packet(t,stpk)
 	stpk_utils.parse_cse_alife_creature_abstract_properties_packet(t,stpk)
 	stpk_utils.parse_cse_alife_trader_abstract_properties_packet(t,stpk)
-	stpk_utils.parse_cse_ph_skeleton_properties_packet(t,stpk)
+	stpk_utils.parse_cse_ph_skeleton_properties_packet(t,stpk,sobj)
 	stpk_utils.parse_cse_alife_creature_actor_properties_packet(t,stpk)
 	stpk_utils.parse_se_actor_properties_packet(t,stpk)
 	return t
@@ -602,11 +602,11 @@ end
 function set_actor_data(t,sobj)
 	if sobj then
 		stpk:w_begin(0)
-		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk)
+		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk,sobj)
 		stpk_utils.fill_cse_visual_properties_packet(t,stpk)
 		stpk_utils.fill_cse_alife_creature_abstract_properties_packet(t,stpk)
 		stpk_utils.fill_cse_alife_trader_abstract_properties_packet(t,stpk)
-		stpk_utils.fill_cse_ph_skeleton_properties_packet(t,stpk)
+		stpk_utils.fill_cse_ph_skeleton_properties_packet(t,stpk,sobj)
 		stpk_utils.fill_cse_alife_creature_actor_properties_packet(t,stpk)
 		stpk_utils.fill_se_actor_properties_packet(t,stpk)
 		local size = stpk:w_tell()
@@ -625,12 +625,12 @@ function get_stalker_data(sobj)
 	
 	local t = {}
 	stpk_utils.parse_cse_alife_trader_abstract_properties_packet(t,stpk)
-	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk)
+	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk,sobj)
 	stpk_utils.parse_cse_visual_properties_packet(t,stpk)
 	stpk_utils.parse_cse_alife_creature_abstract_properties_packet(t,stpk)
 	stpk_utils.parse_cse_alife_monster_abstract_properties_packet(t,stpk)
 	stpk_utils.parse_cse_alife_human_abstract_properties_packet(t,stpk)
-	stpk_utils.parse_cse_ph_skeleton_properties_packet(t,stpk)
+	stpk_utils.parse_cse_ph_skeleton_properties_packet(t,stpk,sobj)
 	stpk_utils.parse_se_stalker_properties_packet(t,stpk)
 	return t
 end
@@ -639,12 +639,12 @@ function set_stalker_data(t,sobj)
 	if sobj then
 		stpk:w_begin(0)
 		stpk_utils.fill_cse_alife_trader_abstract_properties_packet(t,stpk)
-		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk)
+		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk,sobj)
 		stpk_utils.fill_cse_visual_properties_packet(t,stpk)
 		stpk_utils.fill_cse_alife_creature_abstract_properties_packet(t,stpk)
 		stpk_utils.fill_cse_alife_monster_abstract_properties_packet(t,stpk)
 		stpk_utils.fill_cse_alife_human_abstract_properties_packet(t,stpk)
-		stpk_utils.fill_cse_ph_skeleton_properties_packet(t,stpk)
+		stpk_utils.fill_cse_ph_skeleton_properties_packet(t,stpk,sobj)
 		stpk_utils.fill_se_stalker_properties_packet(t,stpk)
 		local size = stpk:w_tell()
 		stpk:r_seek(2)
@@ -661,11 +661,11 @@ function get_monster_data(sobj)
 	stpk:r_seek(2)
 	
 	local t = {}
-	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk)
+	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk,sobj)
 	stpk_utils.parse_cse_visual_properties_packet(t,stpk)
 	stpk_utils.parse_cse_alife_creature_abstract_properties_packet(t,stpk)
 	stpk_utils.parse_cse_alife_monster_abstract_properties_packet(t,stpk)
-	stpk_utils.parse_cse_ph_skeleton_properties_packet(t,stpk)
+	stpk_utils.parse_cse_ph_skeleton_properties_packet(t,stpk,sobj)
 	stpk_utils.parse_cse_alife_monster_base_properties_packet(t,stpk)
 	stpk_utils.parse_se_monster_properties_packet(t,stpk)
 	return t
@@ -674,11 +674,11 @@ end
 function set_monster_data(t,sobj)
 	if sobj then
 		stpk:w_begin(0)
-		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk)
+		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk,sobj)
 		stpk_utils.fill_cse_visual_properties_packet(t,stpk)
 		stpk_utils.fill_cse_alife_creature_abstract_properties_packet(t,stpk)
 		stpk_utils.fill_cse_alife_monster_abstract_properties_packet(t,stpk)
-		stpk_utils.fill_cse_ph_skeleton_properties_packet(t,stpk)
+		stpk_utils.fill_cse_ph_skeleton_properties_packet(t,stpk,sobj)
 		stpk_utils.fill_cse_alife_monster_base_properties_packet(t,stpk)
 		stpk_utils.fill_se_monster_properties_packet(t,stpk)
 		local size = stpk:w_tell()
@@ -698,7 +698,7 @@ function get_smart_cover_data(sobj)
 	stpk:r_seek(2)
 
 	local t = {}
-	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk)
+	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk,sobj)
 	stpk_utils.parse_cse_shape_properties_packet(t,stpk)
 	stpk_utils.parse_cse_smart_cover_properties_packet(t,stpk)
 	stpk_utils.parse_se_smart_cover_properties_packet(t,stpk)
@@ -708,7 +708,7 @@ end
 function set_smart_cover_data(t,sobj)
 	if sobj then
 		stpk:w_begin(0)
-		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk)
+		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk,sobj)
 		stpk_utils.fill_cse_shape_properties_packet(t,stpk)
 		stpk_utils.fill_cse_smart_cover_properties_packet(t,stpk)
 		stpk_utils.fill_se_smart_cover_properties_packet(t,stpk)
@@ -741,7 +741,7 @@ function get_climable_data(sobj)
 	stpk:r_seek(2)
 	
 	local t = {}
-	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk)
+	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk,sobj)
 	stpk_utils.parse_cse_shape_properties_packet(t,stpk)
 	stpk_utils.parse_cse_alife_object_climable_properties_packet(t,stpk)
 	return t
@@ -750,7 +750,7 @@ end
 function set_climable_data(t,sobj)
 	if sobj then
 		stpk:w_begin(0)
-		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk)
+		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk,sobj)
 		stpk_utils.fill_cse_shape_properties_packet(t,stpk)
 		stpk_utils.fill_cse_alife_object_climable_properties_packet(t,stpk)
 		local size = stpk:w_tell()
@@ -770,10 +770,10 @@ function get_heli_data(sobj)
 	stpk:r_seek(2)
 	
 	local t = {}
-	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk)
+	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk,sobj)
 	stpk_utils.parse_cse_visual_properties_packet(t,stpk)
 	stpk_utils.parse_cse_motion_properties_packet(t,stpk)
-	stpk_utils.parse_cse_ph_skeleton_properties_packet(t,stpk)
+	stpk_utils.parse_cse_ph_skeleton_properties_packet(t,stpk,sobj)
 	stpk_utils.parse_cse_alife_helicopter_properties_packet(t,stpk)
 	return t
 end
@@ -781,10 +781,10 @@ end
 function set_heli_data(t,sobj)
 	if sobj then
 		stpk:w_begin(0)
-		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk)
+		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk,sobj)
 		stpk_utils.fill_cse_visual_properties_packet(t,stpk)
 		stpk_utils.fill_cse_motion_properties_packet(t,stpk)
-		stpk_utils.fill_cse_ph_skeleton_properties_packet(t,stpk)
+		stpk_utils.fill_cse_ph_skeleton_properties_packet(t,stpk,sobj)
 		stpk_utils.fill_cse_alife_helicopter_properties_packet(t,stpk)
 		local size = stpk:w_tell()
 		stpk:r_seek(2)
@@ -822,9 +822,9 @@ function get_lamp_data(sobj)
 	stpk:r_seek(2)
 	
 	local t = {}
-	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk)
+	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk,sobj)
 	stpk_utils.parse_cse_visual_properties_packet(t,stpk)
-	stpk_utils.parse_cse_ph_skeleton_properties_packet(t,stpk)
+	stpk_utils.parse_cse_ph_skeleton_properties_packet(t,stpk,sobj)
 	stpk_utils.parse_cse_alife_object_hanging_lamp_properties_packet(t,stpk)
 	return t
 end
@@ -832,9 +832,9 @@ end
 function set_lamp_data(t,sobj)
 	if sobj then
 		stpk:w_begin(0)
-		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk)
+		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk,sobj)
 		stpk_utils.fill_cse_visual_properties_packet(t,stpk)
-		stpk_utils.fill_cse_ph_skeleton_properties_packet(t,stpk)
+		stpk_utils.fill_cse_ph_skeleton_properties_packet(t,stpk,sobj)
 		stpk_utils.fill_cse_alife_object_hanging_lamp_properties_packet(t,stpk)
 		local size = stpk:w_tell()
 		stpk:r_seek(2)
@@ -853,9 +853,9 @@ function get_physic_data(sobj)
 	stpk:r_seek(2)
 	
 	local t = {}
-	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk)
+	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk,sobj)
 	stpk_utils.parse_cse_visual_properties_packet(t,stpk)
-	stpk_utils.parse_cse_ph_skeleton_properties_packet(t,stpk)
+	stpk_utils.parse_cse_ph_skeleton_properties_packet(t,stpk,sobj)
 	stpk_utils.parse_cse_alife_object_physic_properties_packet(t,stpk)
 	return t
 end
@@ -863,9 +863,9 @@ end
 function set_physic_data(t,sobj)
 	if sobj then
 		stpk:w_begin(0)
-		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk)
+		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk,sobj)
 		stpk_utils.fill_cse_visual_properties_packet(t,stpk)
-		stpk_utils.fill_cse_ph_skeleton_properties_packet(t,stpk)
+		stpk_utils.fill_cse_ph_skeleton_properties_packet(t,stpk,sobj)
 		stpk_utils.fill_cse_alife_object_physic_properties_packet(t,stpk)
 		local size = stpk:w_tell()
 		stpk:r_seek(2)
@@ -884,7 +884,7 @@ function get_space_restrictor_data(sobj)
 	stpk:r_seek(2)
 	
 	local t = {}
-	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk)
+	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk,sobj)
 	stpk_utils.parse_cse_shape_properties_packet(t,stpk)
 	stpk_utils.parse_cse_alife_space_restrictor_properties_packet(t,stpk)
 	return t
@@ -893,7 +893,7 @@ end
 function set_space_restrictor_data(t,sobj)
 	if sobj then
 		stpk:w_begin(0)
-		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk)
+		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk,sobj)
 		stpk_utils.fill_cse_shape_properties_packet(t,stpk)
 		stpk_utils.fill_cse_alife_space_restrictor_properties_packet(t,stpk)
 		local size = stpk:w_tell()
@@ -915,7 +915,7 @@ end
 function set_eatable_data(t,sobj)
 	if sobj then
 		stpk:w_begin(0)
-		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk)
+		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk,sobj)
 		stpk_utils.fill_cse_visual_properties_packet(t,stpk)
 		stpk_utils.fill_cse_alife_item_properties_packet(t,stpk)
 		stpk:w_u8(t.remaining_uses or 0)
@@ -935,7 +935,7 @@ function get_torrid_zone_data(sobj)
 	stpk:r_seek(2)
 
 	local t = {}
-	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk)
+	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk,sobj)
 	stpk_utils.parse_cse_shape_properties_packet(t,stpk)
 	stpk_utils.parse_cse_alife_space_restrictor_properties_packet(t,stpk)
 	stpk_utils.parse_cse_alife_custom_zone_properties_packet(t,stpk)
@@ -946,7 +946,7 @@ end
 function set_torrid_zone_data(t,sobj)
 	if sobj then
 		stpk:w_begin(0)
-		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk)
+		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk,sobj)
 		stpk_utils.fill_cse_shape_properties_packet(t,stpk)
 		stpk_utils.fill_cse_alife_space_restrictor_properties_packet(t,stpk)
 		stpk_utils.fill_cse_alife_custom_zone_properties_packet(t,stpk)
@@ -968,7 +968,7 @@ function get_anom_zone_data(sobj)
 	stpk:r_seek(2)
 	
 	local t = {}
-	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk)
+	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk,sobj)
 	stpk_utils.parse_cse_shape_properties_packet(t,stpk)
 	stpk_utils.parse_cse_alife_space_restrictor_properties_packet(t,stpk)
 	stpk_utils.parse_cse_alife_custom_zone_properties_packet(t,stpk)
@@ -980,7 +980,7 @@ end
 function set_anom_zone_data(t,sobj)
 	if sobj then
 		stpk:w_begin(0)
-		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk)
+		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk,sobj)
 		stpk_utils.fill_cse_shape_properties_packet(t,stpk)
 		stpk_utils.fill_cse_alife_space_restrictor_properties_packet(t,stpk)
 		stpk_utils.fill_cse_alife_custom_zone_properties_packet(t,stpk)
@@ -1004,7 +1004,7 @@ function get_visual_zone_data(sobj)
 	stpk:r_seek(2)
 	
 	local t = {}
-	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk)
+	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk,sobj)
 	stpk_utils.parse_cse_shape_properties_packet(t,stpk)
 	stpk_utils.parse_cse_alife_space_restrictor_properties_packet(t,stpk)
 	stpk_utils.parse_cse_alife_custom_zone_properties_packet(t,stpk)
@@ -1018,7 +1018,7 @@ end
 function set_visual_zone_data(t,sobj)
 	if sobj then
 		stpk:w_begin(0)
-		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk)
+		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk,sobj)
 		stpk_utils.fill_cse_shape_properties_packet(t,stpk)
 		stpk_utils.fill_cse_alife_space_restrictor_properties_packet(t,stpk)
 		stpk_utils.fill_cse_alife_custom_zone_properties_packet(t,stpk)
@@ -1043,7 +1043,7 @@ function get_level_changer_data(sobj)
 	stpk:r_seek(2)
 
 	local t = {}
-	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk)
+	stpk_utils.parse_cse_alife_object_properties_packet(t,stpk,sobj)
 	stpk_utils.parse_cse_shape_properties_packet(t,stpk)
 	stpk_utils.parse_cse_alife_space_restrictor_properties_packet(t,stpk)
 	stpk_utils.parse_cse_alife_level_changer_properties_packet(t,stpk)
@@ -1054,7 +1054,7 @@ end
 function set_level_changer_data(t,sobj)
 	if sobj then
 		stpk:w_begin(0)
-		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk)
+		stpk_utils.fill_cse_alife_object_properties_packet(t,stpk,sobj)
 		stpk_utils.fill_cse_shape_properties_packet(t,stpk)
 		stpk_utils.fill_cse_alife_space_restrictor_properties_packet(t,stpk)
 		stpk_utils.fill_cse_alife_level_changer_properties_packet(t,stpk)
@@ -1288,10 +1288,10 @@ function fill_cse_motion_properties_packet(ret,stpk)
 end
 
 -- cse_ph_skeleton_properties
-function parse_cse_ph_skeleton_properties_packet(ret,stpk)
+function parse_cse_ph_skeleton_properties_packet(ret,stpk,sobj)
 	ret.skeleton_name = stpk:r_stringZ()
 	ret.skeleton_flags = stpk:r_u8()
-	ret.source_id = stpk:r_u32()
+	ret.source_id = sobj:state_object_id_size() == 2 and stpk:r_u16() or stpk:r_u32()
 	if (bit.band(ret.skeleton_flags, 4) ~= 0) then
 		ret.skeleton_saved_header = read_chunk(stpk, 34, "u8")
 		ret.skeleton_saved_bones = stpk:r_u16()
@@ -1304,14 +1304,18 @@ function parse_cse_ph_skeleton_properties_packet(ret,stpk)
 	return ret
 end
 
-function fill_cse_ph_skeleton_properties_packet(ret,stpk)
+function fill_cse_ph_skeleton_properties_packet(ret,stpk,sobj)
 	stpk:w_stringZ(ret.skeleton_name)
 	local flags = ret.skeleton_flags
 	if not (ret.skeleton_saved_header) then
 		flags = bit.band(flags, bit.bnot(4))
 	end
 	stpk:w_u8(flags)
-	stpk:w_u32(ret.source_id)
+	if sobj:state_object_id_size() == 2 then
+		stpk:w_u16(ret.source_id)
+	else
+		stpk:w_u32(ret.source_id)
+	end
 	if (bit.band(flags, 4) ~= 0) then
 		write_chunk(stpk, ret.skeleton_saved_header, "u8")
 		stpk:w_u16(ret.skeleton_saved_bones)
@@ -1339,7 +1343,7 @@ local object_flags = {
 --]]
 
 -- cse_alife_object_properties
-function parse_cse_alife_object_properties_packet(ret,stpk)
+function parse_cse_alife_object_properties_packet(ret,stpk,sobj)
 	ret.game_vertex_id = stpk:r_u16()
 	ret.distance = stpk:r_float()
 	ret.direct_control = stpk:r_s32()
@@ -1348,11 +1352,12 @@ function parse_cse_alife_object_properties_packet(ret,stpk)
 	ret.custom_data = stpk:r_stringZ()
 	ret.story_id = stpk:r_s32()
 	ret.spawn_story_id = stpk:r_s32()
-	ret.script_story_id = stpk:r_stringZ()
+	-- Runtime spawns can omit this field even on the current spawn version.
+	ret.script_story_id = sobj:state_has_script_story_id() and stpk:r_stringZ() or nil
 	return ret
 end
 
-function fill_cse_alife_object_properties_packet(ret,stpk)
+function fill_cse_alife_object_properties_packet(ret,stpk,sobj)
 	stpk:w_u16(ret.game_vertex_id)
 	stpk:w_float(ret.distance)
 	stpk:w_s32(ret.direct_control)
@@ -1361,7 +1366,9 @@ function fill_cse_alife_object_properties_packet(ret,stpk)
 	stpk:w_stringZ(ret.custom_data)
 	stpk:w_s32(ret.story_id)
 	stpk:w_s32(ret.spawn_story_id)
-	stpk:w_stringZ(ret.script_story_id or "")
+	if sobj:state_has_script_story_id() then
+		stpk:w_stringZ(ret.script_story_id or "")
+	end
 end
 
 -- cse_alife_object_climable_properties
