@@ -512,7 +512,9 @@ void CCameraManager::ApplyDevice (float _viewport_near)
 	// projection
 	Device.fFOV					= m_cam_info.fFov;
 	Device.fASPECT				= m_cam_info.fAspect;
-	Device.mProject.build_projection(deg2rad(m_cam_info.fFov), m_cam_info.fAspect, _viewport_near, m_cam_info.fFar);
+	// Callers pass the near plane read before this frame's override; an override only lowers it.
+	Device.UpdateViewportNear();
+	Device.mProject.build_projection(deg2rad(m_cam_info.fFov), m_cam_info.fAspect, std::min(_viewport_near, Device.fViewportNear), m_cam_info.fFar);
 
 	if(Device.dwPrecacheFrame==0u)
 		Device.CalculateTransforms();

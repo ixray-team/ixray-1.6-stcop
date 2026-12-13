@@ -296,7 +296,8 @@ void uber_deffer(CBlender_Compile& C, bool hq, const char* vs, const char* ps, b
 
 	C.r_dx10Texture("s_base", C.L_textures[0]);
 
-	if (C.bHudElement && strstr(vs, "deffer_model") != nullptr)
+	// HUD models and car glass (WINDOW_LIGHT_LIMIT) sample the drop texture; other shaders skip the unknown name.
+	if (strstr(vs, "deffer_model") != nullptr)
 	{
 		C.r_dx10Texture("s_hud_rain", "fx\\hud_rain");
 	}

@@ -153,7 +153,10 @@ public:
 
 	float									fFOV;
 	float									fASPECT;
-	float									fViewportNear = 0.2f;
+	float									fViewportNear = 0.2f; // Effective near plane, see UpdateViewportNear
+	float									ViewportNearSetting = 0.2f; // cam_viewport_near
+	float									ViewportNearOverride = 0.f; // Lower near plane requested by the view (vehicle cabin), 0 for none
+	void									UpdateViewportNear() { fViewportNear = ViewportNearOverride > 0.f ? std::min(ViewportNearSetting, ViewportNearOverride) : ViewportNearSetting; }
 	float									fHUDViewportNear = 0.05f;
 protected:
 

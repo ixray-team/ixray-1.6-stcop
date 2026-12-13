@@ -1,6 +1,9 @@
 #include "stdafx.h"
 #include "WindowLighting.h"
 #include "SkeletonX.h"
+#include "../../xrEngine/IGame_Persistent.h"
+#include "../../xrEngine/Environment.h"
+#include "../../xrEngine/Rain.h"
 
 namespace WindowLighting
 {
@@ -117,12 +120,87 @@ void LightList::Select(std::span<const Fbox> Bounds)
 	Candidates.clear(); // Retain scratch capacity, never a reference into a level or viewer.
 }
 
-void LightList::Upload() const
+static float GlobalRainDensity()
 {
-	// WindowLightData in forward_base.ps: count, then three float4 rows per source.
+	if (!UseCarGlassRainDrops || !g_pGamePersistent)
+	{
+		return 0.f;
+	}
+	const CEnvironment& Environment = g_pGamePersistent->Environment();
+	if (!Environment.CurrentEnv || !Environment.eff_Rain || !Environment.eff_Rain->IsEnabled)
+	{
+		return 0.f;
+	}
+
+	return clampr(Environment.CurrentEnv->rain_density, 0.f, 1.f);
+}
+
+void GlassRain::Update(const Fbox& WorldBox)
+{
+	if (LastFrame == RDEVICE.dwFrame)
+	{
+		return;
+	}
+	LastFrame = RDEVICE.dwFrame;
+
+	// Weather blends rain out gradually; a trace of density is not rain on the glass.
+	const float Density = GlobalRainDensity();
+	const bool IsRaining = Density > 0.05f && g_pGameLevel;
+	if (IsRaining)
+	{
+		// Start the probe just above the whole model, so the vehicle's own roof does not count as cover.
+		Fvector Probe;
+		WorldBox.getcenter(Probe);
+		Probe.y = WorldBox.max.y + 0.05f;
+		if (!HasRayPick || RDEVICE.dwTimeGlobal - LastRayPickTime >= 1000 || Probe.distance_to_sqr(LastProbe) > 1.f)
+		{
+			collide::rq_result Result;
+			IsUnderCover = g_pGameLevel->ObjectSpace.RayPick(Probe, Fvector().set(0.f, 1.f, 0.f), 50.f, collide::rqtStatic, Result, nullptr);
+			LastRayPickTime = RDEVICE.dwTimeGlobal;
+			LastProbe = Probe;
+			HasRayPick = true;
+		}
+	}
+	else
+	{
+		HasRayPick = false;
+	}
+
+	if (RDEVICE.Paused())
+	{
+		return;
+	}
+	const float Delta = clampr(RDEVICE.fTimeDelta, 0.f, 1.f);
+	const bool IsWetting = IsRaining && !IsUnderCover;
+	if (IsWetting && Amount < Density)
+	{
+		Amount = std::min(Amount + 0.1f * Delta, Density);
+	}
+	else if (!IsWetting || Amount > Density)
+	{
+		// Without fresh rain the drops stay where they are and dry slowly (about 50 s from full).
+		const float Target = IsWetting ? Density : 0.f;
+		Amount = std::max(Amount - 0.02f * Delta, Target);
+	}
+
+	if (IsWetting)
+	{
+		// New drops only arrive while it rains on the glass; heavier rain refreshes them faster.
+		Time += 2.f * Delta * Density / std::max(1.5f - Density, 0.1f);
+		if (Time > 99000.f)
+		{
+			Time = 0.f;
+		}
+	}
+}
+
+void LightList::Upload(float RainAmount, float RainTime) const
+{
+	// WindowLightData in forward_base.ps: count, rain amount, time and drop mode, then three float4 rows per source.
 	static_assert(sizeof(Fvector4) == 16);
 	Fvector4 Rows[1 + 3 * MaxLights]{};
-	Rows[0].x = float(Count);
+	// r2_rain_drops_mode procedural switches the glass to the same procedural drop layers as the visor.
+	Rows[0].set(float(Count), RainAmount, RainTime, g_RainDropsMode == 1 ? 1.f : 0.f);
 	const Fmatrix& View = RCache.xforms.m_v;
 	for (u32 I = 0; I < Count; ++I)
 	{
@@ -143,7 +221,9 @@ void ApplyRigid(const Fbox& LocalBox, const Fmatrix& World)
 	Box.xform(LocalBox, World);
 	LightList Lights;
 	Lights.Select({&Box, 1});
-	Lights.Upload();
+	// Rigid glass has no per-instance history: use the weather alone, without cover.
+	const float Density = GlobalRainDensity();
+	Lights.Upload(Density > 0.05f ? Density : 0.f, RDEVICE.fTimeGlobal);
 }
 }
 
@@ -238,6 +318,9 @@ void CKinematics::ApplyWindowLights(CSkeletonX& Drawn, const Fmatrix& World, con
 			}
 		}
 		Cache.Lights.Select(Cache.Bounds);
+		Fbox ModelBox;
+		ModelBox.xform(vis.box, World);
+		Cache.Rain.Update(ModelBox);
 	}
-	Cache.Lights.Upload();
+	Cache.Lights.Upload(Cache.Rain.GetAmount(), Cache.Rain.GetTime());
 }

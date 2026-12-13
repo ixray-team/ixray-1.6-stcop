@@ -70,7 +70,7 @@ void main(in HS_CONSTANT_DATA_OUTPUT input,
     output.hpos_old = bp[0].hpos_old * w + bp[1].hpos_old * v + bp[2].hpos_old * u;
 #endif
 
-#ifdef USE_HUD_RAINDROPS
+#ifdef USE_DROPS_BASIS
     output.drops_basis = bp[0].drops_basis * w + bp[1].drops_basis * v + bp[2].drops_basis * u;
 #endif
 

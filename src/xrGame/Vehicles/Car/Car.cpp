@@ -1676,6 +1676,10 @@ void	CCar::net_Destroy()
 		xr_delete(m_pPhysicsShell);
 	}
 	const bool WasOwned = Owner() != nullptr;
+	if (WasOwned)
+	{
+		Device.ViewportNearOverride = 0.f;
+	}
 	CHolderCustom::detach_Actor();
 	if (WasOwned)
 	{
@@ -2914,6 +2918,7 @@ bool CCar::IsSprintHeld() const
 void CCar::detach_Actor()
 {
 	if(!Owner()) return;
+	Device.ViewportNearOverride = 0.f;
 
 	// The occupying client reports the exit before the holder is cleared. A
 	// server-side detach (the listen host) drops its owner locally; exits of
@@ -3287,6 +3292,7 @@ void CCar::LoadExplosionAndDriverDefinitions(CInifile* ini, IKinematics* pKinema
 	m_camera_inertion_n = ini->read_if_exists<float>("car_definition", "camera_inertion_n", m_camera_inertion_n);
 	m_camera_inertion_k = ini->read_if_exists<float>("car_definition", "camera_inertion_k", m_camera_inertion_k);
 	m_camera_angle_factor = ini->read_if_exists<float>("car_definition", "camera_angle_factor", m_camera_angle_factor);
+	m_camera_near_firsteye = std::clamp(ini->read_if_exists<float>("car_definition", "camera_near_firsteye", m_camera_near_firsteye), 0.01f, 0.2f);
 	clamp(m_camera_angle_factor, 0.1f, 2.f);
 }
 
@@ -6721,6 +6727,7 @@ void CCar::net_Relcase(CObject* O)
 	CGameObject* Object = O != nullptr ? O->cast_game_object() : nullptr;
 	if (Object != nullptr && Object == Owner())
 	{
+		Device.ViewportNearOverride = 0.f;
 		CHolderCustom::detach_Actor();
 	}
 

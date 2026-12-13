@@ -1,6 +1,11 @@
 #ifndef common_iostructs_h_included
 #define common_iostructs_h_included
 
+// Model-space position and world up-facing for surface rain drops: HUD models and car glass.
+#if defined(USE_HUD_RAINDROPS) || defined(WINDOW_LIGHT_LIMIT)
+	#define USE_DROPS_BASIS
+#endif
+
 ////////////////////////////////////////////////////////////////
 //	This file contains io structs:
 //	v_name	:	input for vertex shader.
@@ -332,7 +337,7 @@ struct p_bumped_new
 	#endif
 #endif
 
-#ifdef USE_HUD_RAINDROPS
+#ifdef USE_DROPS_BASIS
     float4 drops_basis : TEXCOORD7;
 #endif
 };

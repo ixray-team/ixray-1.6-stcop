@@ -1115,7 +1115,7 @@ void CCC_Register()
 	CMD4(CCC_Float, "cam_far_inert", &psCamFarInert, 0.f, .999f);
 	CMD4(CCC_Float, "cam_aspect_inert", &psCamAspectInert, 0.f, .999f);
 
-	CMD4(CCC_Float, "cam_viewport_near", &Device.fViewportNear, 0.05f, 0.2f);
+	CMD4(CCC_Float, "cam_viewport_near", &Device.ViewportNearSetting, 0.05f, 0.2f);
 	CMD4(CCC_Float, "cam_hud_viewport_near", &Device.fHUDViewportNear, 0.001f, 0.1f);
 
 	if(!Device.IsEditorMode()) {

@@ -231,6 +231,7 @@ extern bool UseGasmak;
 extern bool UseRainDrops;
 extern u32 g_RainDropsMode;
 extern bool UseWeaponRainDrops;
+extern bool UseCarGlassRainDrops;
 
 extern RENDER_API int opt_static;
 extern RENDER_API int opt_dynamic;
