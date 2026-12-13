@@ -1500,7 +1500,7 @@ end
 function give_object_to_actor(obj,count)
   if count==nil then count=1 end
   for i=1, count do
-     alife():create(obj,db.actor:position(),db.actor:level_vertex_id(),db.actor:game_vertex_id(),db.actor:id())
+     alun_utils.spawn_in_inventory(obj, db.actor)
   end
 end
 

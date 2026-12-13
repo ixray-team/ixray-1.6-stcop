@@ -63,9 +63,9 @@ function backpack_ui:OnInput()
 end
 
 function backpack_ui:OnCancel()
+	if not alun_utils.spawn_in_inventory("itm_backpack", db.actor) then return end
 	level.map_remove_object_spot(self.box_id, self.box_spot)
-	alife():create("itm_backpack",db.actor:position(),db.actor:level_vertex_id(),db.actor:game_vertex_id(),db.actor:id())
-	alife():release( alife_object(self.box_id) ,true)
+	ffx_object_utils.release(alife_object(self.box_id))
 	self:HideDialog()
 end
 

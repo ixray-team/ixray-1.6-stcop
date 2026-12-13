@@ -1951,7 +1951,7 @@ function debug_ui_attach:OnAttach()
 		
 	local itm = npc:object(section)
 	if not (itm) then 
-		local se_itm = alife():create(section,npc:position(),npc:level_vertex_id(),npc:game_vertex_id(),npc:id())
+		local se_itm = alun_utils.spawn_in_inventory(section, npc)
 		if (se_itm) then
 			CreateTimeEvent(se_itm.id,"delayed_attach",1,delayed_attach,se_itm.id)
 		end

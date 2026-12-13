@@ -1658,7 +1658,7 @@ function se_smart_terrain:try_respawn()
 						se_heli.respawn_point_id = self.id
 						se_heli.respawn_point_prop_section = sect_to_spawn
 					else
-						alife():release(se_heli,true)
+						ffx_object_utils.release(se_heli)
 					end
 				else
 					return

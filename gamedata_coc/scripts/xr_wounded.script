@@ -198,13 +198,13 @@ function Cwound_manager:eat_medkit()
 		self.npc:set_health_ex(1)
 		
 		if self.npc:object("medkit_script") ~= nil then
-			alife():release(alife_object(self.npc:object("medkit_script"):id()), true)
+			ffx_object_utils.release(alife_object(self.npc:object("medkit_script"):id()))
 		elseif self.npc:object("medkit") ~= nil then
-			alife():release(alife_object(self.npc:object("medkit"):id()), true)
+			ffx_object_utils.release(alife_object(self.npc:object("medkit"):id()))
 		elseif self.npc:object("medkit_army") ~= nil then
-			alife():release(alife_object(self.npc:object("medkit_army"):id()), true)
+			ffx_object_utils.release(alife_object(self.npc:object("medkit_army"):id()))
 		elseif self.npc:object("medkit_scientic") ~= nil then
-			alife():release(alife_object(self.npc:object("medkit_scientic"):id()), true)
+			ffx_object_utils.release(alife_object(self.npc:object("medkit_scientic"):id()))
 		end
 
 		local begin_wounded = utils.load_var(self.npc, "begin_wounded")
