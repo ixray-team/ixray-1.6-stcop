@@ -100,10 +100,7 @@ function arena_zone_binder:save(packet)
 	object_binder.save(self, packet)
 	set_save_marker(packet, "save", false, "arena_zone_binder")
 	
-	local num = 0
-	for k,v in pairs(self.saved_obj) do
-		num = num + 1
-	end
+	local num = ffx_table_utils.get_size(self.saved_obj)
 	w_object_id_count(packet, num, true)
 	for k,v in pairs(self.saved_obj) do
 		packet:w_object_id(k)

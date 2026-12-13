@@ -145,26 +145,17 @@ function actor_save(stpk)
 	for k,v in pairs(sound_theme.theme) do
 		v:save(stpk)
 	end
-	local n = 0
-	for k,v in pairs(sound_table) do
-		n = n + 1
-	end
+	local n = ffx_table_utils.get_size(sound_table)
 	alun_utils.w_stpk(stpk,"u16",n,"sound table count")
 	for k,v in pairs(sound_table) do
 		alun_utils.w_stpk(stpk,"u16",k,"sound table:sound_id")
 		alun_utils.w_stpk(stpk,"stringZ",v.section,"sound table:sound section")
 	end
-	n = 0
-	for k,v in pairs(looped_sound) do
-		n = n + 1
-	end
+	n = ffx_table_utils.get_size(looped_sound)
 	alun_utils.w_stpk(stpk,"u16",n,"looped sound count")
 	for k,v in pairs(looped_sound) do
 		alun_utils.w_stpk(stpk,"u16",k,"sound table:looped sound_id")
-		n = 0
-		for kk,vv in pairs(looped_sound[k]) do
-			n = n + 1
-		end
+		n = ffx_table_utils.get_size(looped_sound[k])
 		alun_utils.w_stpk(stpk,"u16",n,"sound table:looped "..n)
 		for kk,vv in pairs(looped_sound[k]) do
 			alun_utils.w_stpk(stpk,"stringZ",kk,"sound table:looped "..n.." section")

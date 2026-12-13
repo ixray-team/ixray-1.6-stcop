@@ -24,10 +24,7 @@ local sr_camp_states = {
 							transitions = {"idle","guitar","story"},
 							precondition = function (camp)
 								if(#harmonica_table>0) then
-									local n = 0
-									for k,v in pairs(camp.npc) do
-										n = n + 1
-									end
+									local n = ffx_table_utils.get_size(camp.npc)
 									if(n>1) then
 										for k,v in pairs(camp.npc) do				
 											local scheme = db.storage[k] and db.storage[k].active_scheme and  db.storage[k][db.storage[k].active_scheme]
@@ -52,10 +49,7 @@ local sr_camp_states = {
 							transitions = {"idle","guitar","story"},
 							precondition = function (camp)
 								if(#guitar_table>0) then
-									local n = 0
-									for k,v in pairs(camp.npc) do
-										n = n + 1
-									end
+									local n = ffx_table_utils.get_size(camp.npc)
 									if(n>1) then
 										for k,v in pairs(camp.npc) do
 											local scheme = db.storage[k] and db.storage[k].active_scheme and db.storage[k][db.storage[k].active_scheme]

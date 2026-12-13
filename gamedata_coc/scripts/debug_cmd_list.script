@@ -5,11 +5,7 @@ function command_get_list()
 end
 
 function command_get_count()
-	local count = 0
-	for k,v in pairs(cmd) do
-		count = count + 1
-	end
-	return count
+	return ffx_table_utils.get_size(cmd)
 end
 
 function command_exists(name)
@@ -21,14 +17,10 @@ function command_give(name,...)
 end
 
 
-local function trim(s)
-	return string.gsub(s, "^%s*(.-)%s*$", "%1")
-end
-
 local function first_word(txt)
 	local _strt, _end = string.find(txt,".%S+")
 	if (_strt and _end) then
-		return trim(string.lower(string.sub(txt,_strt, _end))),trim(string.sub(txt,_end+1))
+		return ffx_string_utils.trim(string.lower(string.sub(txt,_strt, _end))),ffx_string_utils.trim(string.sub(txt,_end+1))
 	end
 	return "",""
 end 
@@ -1072,10 +1064,7 @@ function cmd.var(me,txt,owner,p)
 
 		if not (sz) or (sz == 0) then return "var:= error" end
 
-		local list_sz = 0
-		for k,v in pairs(var_list) do
-			list_sz = list_sz + 1
-		end
+		local list_sz = ffx_table_utils.get_size(var_list)
 
 		local page_count = math.ceil(list_sz/sz)
 
@@ -1425,10 +1414,7 @@ function cmd.weather(me,txt,owner,p)
 
 		if not (sz) or (sz == 0) then return "weather:= error" end
 
-		local list_sz = 0
-		for k,v in pairs(weather_list) do
-			list_sz = list_sz + 1
-		end
+		local list_sz = ffx_table_utils.get_size(weather_list)
 
 		local page_count = math.ceil(list_sz/sz)
 
@@ -1497,10 +1483,7 @@ function cmd.luabind(me,txt,owner,p)
 
 		if not (sz) or (sz == 0) then return "luabind:= error" end
 
-		local list_sz = 0
-		for k,v in pairs(class_names) do
-			list_sz = list_sz + 1
-		end
+		local list_sz = ffx_table_utils.get_size(class_names)
 
 		local page_count = math.ceil(list_sz/sz)
 
@@ -1540,10 +1523,7 @@ function cmd.luabind(me,txt,owner,p)
 
 			if not (sz) or (sz == 0) then return "luabind:= error" end
 
-			local list_sz = 0
-			for k,v in pairs(class_names) do
-				list_sz = list_sz + 1
-			end
+			local list_sz = ffx_table_utils.get_size(class_names)
 
 			local page_count = math.ceil(list_sz/sz)
 
@@ -1578,10 +1558,7 @@ function cmd.level(me,txt,owner,p)
 		local levels = alun_utils.collect_section(game_ini(),"level_maps_single")
 
 		local sz = owner.console_size
-		local list_sz = 0
-		for k,v in pairs(levels) do
-			list_sz = list_sz + 1
-		end
+		local list_sz = ffx_table_utils.get_size(levels)
 
 		local page_count = math.ceil(list_sz/sz)
 
@@ -1813,10 +1790,7 @@ function cmd.item(me,txt,owner,p)
 
 		if not (sz) or (sz == 0) then return "item:= error" end
 
-		local list_sz = 0
-		for k,v in pairs(se_item.registered_items) do
-			list_sz = list_sz + 1
-		end
+		local list_sz = ffx_table_utils.get_size(se_item.registered_items)
 
 		local page_count = math.ceil(list_sz/sz)
 
@@ -1918,10 +1892,7 @@ function cmd.info(me,txt,owner,p)
 
 		if not (sz) or (sz == 0) then return "info:= error" end
 
-		local list_sz = 0
-		for k,v in pairs(xrs_debug_tools.actor_info) do
-			list_sz = list_sz + 1
-		end
+		local list_sz = ffx_table_utils.get_size(xrs_debug_tools.actor_info)
 
 		local page_count = math.ceil(list_sz/sz)
 		if (page > page_count) then

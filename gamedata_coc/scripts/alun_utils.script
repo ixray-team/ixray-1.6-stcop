@@ -20,10 +20,7 @@ function print_table(tbl,header,format_only)
 	end
 
 	local function table_to_string(tbl)
-		local size = 0
-		for k,v in pairs(tbl) do
-			size = size + 1
-		end
+		local size = ffx_table_utils.get_size(tbl)
 
 		local key
 		local i = 1
@@ -134,7 +131,7 @@ function read_from_ini(ini,section,line,var_type,default,caller)
 end
 
 function trim(s)
-	return string.gsub(s, "^%s*(.-)%s*$", "%1")
+	return _G.trim(s)
 end
 
 --[[
