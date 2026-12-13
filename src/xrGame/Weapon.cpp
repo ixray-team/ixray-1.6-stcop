@@ -2467,6 +2467,7 @@ void CWeapon::UpdateBoneAiming(Fvector& HudOffset)
 			HudOffset.z = SightAimBoneZOffset(Sight).value_or(HudOffset.z);
 		}
 
+		AimAlign.AimZ = HudOffset.z;
 		UpdateAimRestMotion(Item);
 
 		const auto& Rest = Item->m_measures.m_hands_positions.hands_offsets_tune;
@@ -2521,6 +2522,11 @@ void CWeapon::UpdateBoneAiming(Fvector& HudOffset)
 			AimAlign.AimPoint.lerp(Fvector(AimAlign.AimPoint), Pose.c, Step);
 			AimAlign.Valid = true;
 		}
+	}
+
+	if (!Found)
+	{
+		HudOffset.z = _lerp(HudOffset.z, AimAlign.AimZ, AimAlign.Weight);
 	}
 
 	if (AtHip && IsZoomed())

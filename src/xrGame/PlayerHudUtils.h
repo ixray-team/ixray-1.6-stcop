@@ -220,6 +220,7 @@ struct SHudAimAlign
 	float PathWeight = 0.f;
 	float PathFrom = 0.f;
 	float PathPhase = 0.f;
+	float AimZ = 0.f;
 	bool Valid = false;
 	bool UseTurnProgress = false;
 
