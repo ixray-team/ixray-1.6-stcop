@@ -532,6 +532,7 @@ void CInventoryItem::OnEvent(NET_Packet& P, u16 type)
 		O->SetTmpPreDestroy(just_before_destroy);
 		AttachRoot()->NotifyAttachment(m_children[id], false);
 		m_children[id]->m_attach_parent = nullptr;
+		m_children[id]->UpdateAttachPlacement();
 		m_children[id]->m_attach_bone = nullptr;
 		m_children[id]->m_attach_bone_id = BI_NONE;
 		if (!just_before_destroy)
@@ -684,13 +685,10 @@ void CInventoryItem::AttachChild(PIItem child)
 
 		child->m_attach_bone = bone;
 		child->m_attach_bone_id = PKinematics(object().Visual())->LL_BoneID(bone);
-
-		const auto placement = ItemDesc().m_attach_placements.find(section);
-		child->m_attach_offset = placement != ItemDesc().m_attach_placements.end() ? placement->second.m_world : Fidentity;
-		child->m_attach_hud_offset = placement != ItemDesc().m_attach_placements.end() ? placement->second.m_hud : Fidentity;
 		break;
 	}
 
+	child->UpdateAttachPlacement();
 	child->SyncAttachBone();
 
 	if (!child->m_attach_bone.size())
@@ -986,6 +984,31 @@ bool CInventoryItem::AttachTransform(bool hud, IKinematics*& kin, Fmatrix& xform
 	xform.mulB_43(hud ? m_attach_hud_offset : m_attach_offset);
 	kin = hud ? HudModel() : PKinematics(object().Visual());
 	return true;
+}
+
+Fmatrix CInventoryItem::ChildPlacement(const shared_str& Section, bool Hud) const
+{
+	Fmatrix Result = Fidentity;
+	ForEachPlacementPath(Section, [&Result, Hud](const CInventoryItem& Parent, const shared_str& Path)
+	{
+		const auto& Placements = Parent.ItemDesc().m_attach_placements;
+		if (const auto It = Placements.find(Path); It != Placements.end())
+		{
+			Result = (Hud ? It->second.m_hud : It->second.m_world).value_or(Result);
+		}
+	});
+	return Result;
+}
+
+void CInventoryItem::UpdateAttachPlacement()
+{
+	m_attach_offset = m_attach_parent ? m_attach_parent->ChildPlacement(m_section_id, false) : Fidentity;
+	m_attach_hud_offset = m_attach_parent ? m_attach_parent->ChildPlacement(m_section_id, true) : Fidentity;
+
+	for (const auto& [Id, Child] : m_children)
+	{
+		Child->UpdateAttachPlacement();
+	}
 }
 
 CInventoryItem* CInventoryItem::AttachRoot()

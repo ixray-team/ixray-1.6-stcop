@@ -140,27 +140,38 @@ void SInventoryItemDesc::Load(const shared_str& Section)
 		return;
 	}
 
-	for (const auto& [Name, Value] : Json.items())
+	const auto ReadPlacements = [this](const auto& Self, const nlohmann::json& Node, const xr_string& Prefix) -> void
 	{
-		SAttachPlacement& Placement = m_attach_placements[Name.c_str()];
-		if (Value.contains("world"))
+		for (const auto& [Name, Value] : Node.items())
 		{
-			Placement.m_world = ReadAttachPlacement(Value["world"]);
-		}
-		if (Value.contains("hud"))
-		{
-			const auto& Hud = Value["hud"];
-			Placement.m_hud = ReadAttachPlacement(Hud);
-			if (const auto Offset = Hud.find("aim_bone_z_offset"); Offset != Hud.end() && Offset->is_number())
+			if (!Value.is_object() || Name == "world" || Name == "hud")
 			{
-				const float Depth = Offset->get<float>();
-				if (_valid(Depth))
+				continue;
+			}
+
+			const xr_string Path = Prefix + Name.c_str();
+			SAttachPlacement& Placement = m_attach_placements[Path.c_str()];
+			if (Value.contains("world"))
+			{
+				Placement.m_world = ReadAttachPlacement(Value["world"]);
+			}
+			if (Value.contains("hud"))
+			{
+				const auto& Hud = Value["hud"];
+				Placement.m_hud = ReadAttachPlacement(Hud);
+				if (const auto Offset = Hud.find("aim_bone_z_offset"); Offset != Hud.end() && Offset->is_number())
 				{
-					Placement.AimBoneZOffset = Depth;
+					const float Depth = Offset->get<float>();
+					if (_valid(Depth))
+					{
+						Placement.AimBoneZOffset = Depth;
+					}
 				}
 			}
+			Self(Self, Value, Path + "/");
 		}
-	}
+	};
+	ReadPlacements(ReadPlacements, Json, "");
 }
 
 xr_optional<float> SInventoryItemDesc::AttachAimBoneZOffset(const shared_str& Section) const
@@ -176,12 +187,13 @@ xr_optional<float> SInventoryItemDesc::AttachAimBoneZOffset(const shared_str& Se
 
 static bool UpdateAttachmentAimZ(nlohmann::ordered_json& Json, const char* Path, const char* Sight, xr_optional<float> Offset)
 {
-	if (!Offset && !Json.contains(Sight))
+	const nlohmann::ordered_json::json_pointer Pointer(std::string("/") + Sight);
+	if (!Offset && !Json.contains(Pointer))
 	{
 		return true;
 	}
 
-	auto& Placement = Json[Sight];
+	auto& Placement = Json[Pointer];
 	if ((!Placement.is_null() && !Placement.is_object()) || (Placement.contains("hud") && !Placement["hud"].is_object()))
 	{
 		Msg("! Invalid attachment placement in %s: %s", Path, Sight);

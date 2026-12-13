@@ -2425,14 +2425,18 @@ void CWeapon::AimLayerPath(const shared_str& Name, float Scale, Fmatrix& Layer) 
 
 xr_optional<float> CWeapon::SightAimBoneZOffset(PIItem Sight)
 {
-	if (const PIItem Parent = Sight->m_attach_parent)
+	xr_optional<float> Result = Sight->ItemDesc().AimBoneZOffset;
+	if (Sight->m_attach_parent)
 	{
-		if (const auto Offset = Parent->ItemDesc().AttachAimBoneZOffset(Sight->object().cNameSect()))
+		Sight->m_attach_parent->ForEachPlacementPath(Sight->m_section_id, [&Result](const CInventoryItem& Parent, const shared_str& Path)
 		{
-			return Offset;
-		}
+			if (const auto Offset = Parent.ItemDesc().AttachAimBoneZOffset(Path))
+			{
+				Result = Offset;
+			}
+		});
 	}
-	return Sight->ItemDesc().AimBoneZOffset;
+	return Result;
 }
 
 void CWeapon::UpdateBoneAiming(Fvector& HudOffset)

@@ -267,6 +267,19 @@ public:
 	CInventoryItem* FindGripArm(const shared_str* ArmBones, size_t Count) const;
 
 	CInventoryItem* AttachRoot();
+	void UpdateAttachPlacement();
+	Fmatrix ChildPlacement(const shared_str& Section, bool Hud) const;
+
+	template <typename TFunc>
+	void ForEachPlacementPath(const shared_str& Section, TFunc&& Func) const
+	{
+		xr_string Path = Section.c_str();
+		for (const CInventoryItem* Parent = this; Parent; Parent = Parent->m_attach_parent)
+		{
+			Func(*Parent, shared_str(Path.c_str()));
+			Path = Parent->m_section_id.c_str() + ("/" + Path);
+		}
+	}
 	void NotifyAttachment(PIItem item, bool attached);
 	virtual void OnAttachmentInc(PIItem item) {}
 	virtual void OnAttachmentDec(PIItem item) {}

@@ -331,15 +331,6 @@ static void HudAdjustDrawSaveButton()
 	file.set_override_names(true);
 
 	bool AimOffsetsSaved = true;
-	xr_hash_set<shared_str> AimOffsetOwners;
-	const auto ExportAimOffsets = [&](PIItem Mount)
-	{
-		const auto& Section = Mount->object().cNameSect();
-		if (AimOffsetOwners.insert(Section).second)
-		{
-			AimOffsetsSaved = Mount->ItemDesc().ExportHudAimZOffsets(Section) && AimOffsetsSaved;
-		}
-	};
 
 	auto writeParams = [&](attachable_hud_item* p_item, CInifile& file) -> void
 	{
@@ -464,14 +455,7 @@ static void HudAdjustDrawSaveButton()
 		if (CWeapon* wpn = p_item->m_parent_hud_item ? p_item->m_parent_hud_item->cast_weapon() : nullptr)
 		{
 			SaveWeaponAttachFirePoints(file, wpn, true);
-			ExportAimOffsets(wpn);
-			for (PIItem Sight : wpn->m_sights)
-			{
-				if (Sight->m_attach_parent)
-				{
-					ExportAimOffsets(Sight->m_attach_parent);
-				}
-			}
+			AimOffsetsSaved = wpn->ItemDesc().ExportHudAimZOffsets(wpn->cNameSect()) && AimOffsetsSaved;
 		}
 	};
 	
@@ -1265,40 +1249,41 @@ static void HudAdjustDrawItemSettings(attachable_hud_item* item)
 		if (wpn)
 		{
 			const float BaseZ = item->m_measures.m_hands_positions.hands_offsets[EHudOffsetAxis::eAxisPos][EHudOffsetType::eAim].z;
+			const shared_str& WeaponSection = wpn->cNameSect();
 			for (PIItem Sight : wpn->m_sights)
 			{
-				const PIItem Mount = Sight->m_attach_parent;
-				if (!Mount)
+				if (!Sight->m_attach_parent)
 				{
 					continue;
 				}
 
 				const shared_str& Section = Sight->object().cNameSect();
-				const shared_str& MountSection = Mount->object().cNameSect();
+				shared_str Path;
+				Sight->m_attach_parent->ForEachPlacementPath(Section, [&Path](const CInventoryItem&, const shared_str& Current) { Path = Current; });
 				ImGui::PushID(Sight->object_id());
 				ImGui::SeparatorText(Section.c_str());
 				const bool Reset = ImGui::Button("Reset");
 				ImGui::SameLine();
 				const bool Save = ImGui::Button("Save to JSON");
 
-				auto& Desc = SInventoryItemDesc::Registry::GetMutable(MountSection);
+				auto& Desc = SInventoryItemDesc::Registry::GetMutable(WeaponSection);
 				if (Reset)
 				{
-					Desc.HudAimZEdits.insert_or_assign(Section, xr_optional<float>{});
+					Desc.HudAimZEdits.insert_or_assign(Path, xr_optional<float>{});
 				}
 
 				float Offset = CWeapon::SightAimBoneZOffset(Sight).value_or(BaseZ);
 				if (ImGui::DragFloat("Offset Z", &Offset, _delta_pos, -1.0f, 1.0f, "%.6f") && _valid(Offset))
 				{
-					Desc.HudAimZEdits.insert_or_assign(Section, Offset);
+					Desc.HudAimZEdits.insert_or_assign(Path, Offset);
 				}
 				if (Save)
 				{
-					const bool Saved = Desc.SaveHudAimZOffset(MountSection, Section, Offset);
+					const bool Saved = Desc.SaveHudAimZOffset(WeaponSection, Path, Offset);
 					GAME_NEWS_DATA News;
 					News.m_type = GAME_NEWS_DATA::ENewsKind::eNews;
 					News.news_caption = Saved ? "Offset Z saved to JSON." : "Could not save Offset Z. See log.";
-					News.news_text = MountSection;
+					News.news_text = WeaponSection;
 					News.show_time = DEFAULT_NEWS_SHOW_TIME;
 					News.texture_name = "ui_iconsTotal_bar_darklab_documents2";
 					Actor()->AddGameNews(News);

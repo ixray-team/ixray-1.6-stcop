@@ -17,8 +17,8 @@ struct SInventoryParseItem
 
 struct SAttachPlacement
 {
-	Fmatrix m_world = Fidentity;
-	Fmatrix m_hud = Fidentity;
+	xr_optional<Fmatrix> m_world;
+	xr_optional<Fmatrix> m_hud;
 	xr_optional<float> AimBoneZOffset;
 };
 
