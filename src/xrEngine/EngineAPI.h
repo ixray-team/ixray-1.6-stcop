@@ -84,7 +84,7 @@ enum class EditorUI : u8
 	Tools_QuestEditor,
 	Audio_General,
 	UI_General,
-	ECSViewer,
+	ComponentsViewer,
 	Tools_AIGridEditor,
 	Game_CameraRig,
 	Game_CinemaEditor,

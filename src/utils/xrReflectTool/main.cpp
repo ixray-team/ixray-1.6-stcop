@@ -23,6 +23,7 @@
 //   <Module>.reflect.gen.cpp  header reflections and XReflectRegister(lua_State*)
 //   <stem>.reflect.inl        reflections declared in <stem>.cpp; that .cpp includes it at the end
 //   <Module>.ini.gen.cpp      XReflect::IniReader<T> for XREFLECT(IniRead) classes
+//   <Module>.component.gen.cpp  Components Viewer draw functions of XREFLECT(Component) / XREFLECT(Debug) classes
 //   SoundShaderType.gen.h     SoundShaderType enum of XREFLECT(SoundShader) classes (--targets sound)
 //   <Module>.sound.gen.cpp    sound shader class infos (--targets sound)
 
@@ -31,6 +32,7 @@
 #include "LuaGenerator.h"
 #include "IniGenerator.h"
 #include "SoundGenerator.h"
+#include "ComponentGenerator.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -44,7 +46,7 @@ namespace
 {
 	void PrintUsage()
 	{
-		std::fprintf(stderr, "usage: xrReflectTool --module <Name> --sources <list file> --output-dir <dir> [--pch <header>] [--stamp <file>] [--targets lua,ini,sound]\n");
+		std::fprintf(stderr, "usage: xrReflectTool --module <Name> --sources <list file> --output-dir <dir> [--pch <header>] [--stamp <file>] [--targets lua,ini,component,sound]\n");
 	}
 }
 
@@ -55,7 +57,7 @@ int main(int Argc, char** Argv)
 	std::string OutputDir;
 	std::string Pch;
 	std::string StampPath;
-	std::string Targets = "lua,ini";
+	std::string Targets = "lua,ini,component";
 
 	for (int Index = 1; Index + 1 < Argc; Index += 2)
 	{
@@ -172,6 +174,10 @@ int main(int Argc, char** Argv)
 			{
 				Errors.push_back({ Class->File, Class->Line, "XREFLECT(SoundShader) classes belong to xrSound, this module does not generate sound shaders" });
 			}
+			if (Class->DebugView && !HasTarget("component"))
+			{
+				Errors.push_back({ Class->File, Class->Line, "XREFLECT(Component) / XREFLECT(Debug) need the component target of xrReflectTool" });
+			}
 		}
 	}
 
@@ -185,6 +191,10 @@ int main(int Argc, char** Argv)
 		if (HasTarget("ini"))
 		{
 			GenerateIni(Module, Pch, OutputDir, Files, Classes, Paths, Errors);
+		}
+		if (HasTarget("component"))
+		{
+			GenerateComponents(Module, Pch, OutputDir, Files, Classes, Errors);
 		}
 		if (HasTarget("sound"))
 		{

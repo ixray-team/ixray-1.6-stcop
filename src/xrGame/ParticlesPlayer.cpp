@@ -514,14 +514,13 @@ u16 TParticlesPlayer::GetNearestBone	(IKinematics* K, u16 bone_id)
 	return play_bone;
 }
 
+void TParticlesPlayer::SetupOwner(IComponentOwner* Owner)
+{
+	ComponentOwner = smart_cast<CGameObject*>(Owner);
+	VERIFY(ComponentOwner);
+}
+
 CGameObject* TParticlesPlayer::GetComponentOwner() const
 {
-	if (ComponentOwner == nullptr)
-	{
-		TParticlesPlayer* This = const_cast<TParticlesPlayer*>(this);
-		ComponentOwner = smart_cast<CGameObject*>(GECSManager->GetComponentOwner(This));
-		VERIFY(ComponentOwner);
-	}
-
 	return ComponentOwner;
 }

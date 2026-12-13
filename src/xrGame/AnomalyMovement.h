@@ -6,6 +6,7 @@ class CAnomalyZone;
 class CGameObject;
 class CArtefact;
 
+XREFLECT(Component)
 struct TAnomalyMovement final
 {
 private:
@@ -33,7 +34,7 @@ private:
 
 
 public:
-	void BeginComponent(IECSOwner* O);
+	void BeginComponent(IComponentOwner* O);
 	void EndComponent();
 
 	void Load(const char* section);
@@ -48,6 +49,5 @@ public:
 	void Update(CGameObject* m_best_magnetic_target, bool isUpdateCL);
 
 private:
-	ECS_COMPONENT(TAnomalyMovement)
-		ECS_END
+	XCOMPONENT_BODY(TAnomalyMovement)
 };

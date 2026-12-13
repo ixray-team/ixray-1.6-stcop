@@ -5,6 +5,7 @@ class CWeapon;
 class IKinematics;
 class IRenderVisual;
 
+XREFLECT(Component)
 struct THudCartridges final
 {
 private:
@@ -33,13 +34,12 @@ private:
 	static void Apply(CInventoryItem& Item, u32 Count, u8 Type, bool Mirror);
 
 public:
-	void BeginComponent(IECSOwner* O);
+	void BeginComponent(IComponentOwner* O);
 	void EndComponent();
 	void Render(const Fmatrix& XForm, IKinematics* Model, u32 Mirror = 0);
 	void Update(u32 Count, u8 Type, bool Mirror = false);
 	static void Update(CWeapon* Weapon, u32 Count, u8 Type, bool Mirror = false);
 
 private:
-	ECS_COMPONENT(THudCartridges)
-	ECS_END
+	XCOMPONENT_BODY(THudCartridges)
 };

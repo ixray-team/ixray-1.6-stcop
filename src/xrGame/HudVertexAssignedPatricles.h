@@ -24,6 +24,7 @@ struct bind_particle_to_vertex
 	float left_before_play_ms = 0.f;
 };
 
+XREFLECT(Component)
 struct THudVertexAssignedPatricles final
 {
 private:
@@ -50,13 +51,12 @@ private:
 	void AddParticleToQueue(bool left_hand, bool right_hand, float play_time, float left_after_play_time, const char* particle_path, const char* identity_group_name, float left_before_play_ms);
 
 public:
-	void BeginComponent(IECSOwner* O);
+	void BeginComponent(IComponentOwner* O);
 	void EndComponent() {}
 	void OnFrame();
 	void ScheduleRenderParticles(bool use_r0, shared_str identity_group_name, xr_vector<shared_str>& r0_particles_paths, float r0_playing_time_ms, float r0_delay_time_ms, u32 r0_max_particles, bool use_r1, xr_vector<shared_str>& r1_particles_paths, float r1_playing_time_ms, float r1_delay_time_ms, u32 r1_max_particles, float delay_before_play_min, float delay_before_play_max);
 	
 
 private:
-	ECS_COMPONENT(THudVertexAssignedPatricles)
-	ECS_END
+	XCOMPONENT_BODY(THudVertexAssignedPatricles)
 };

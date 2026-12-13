@@ -8,6 +8,7 @@ class CAnomalyZone;
 class CArtefact;
 class CGameObject;
 
+XREFLECT(Component)
 struct TAnomalyElectricCurve final
 {
 private:
@@ -50,7 +51,7 @@ private:
 	Fvector RecalculateStartPosition(Fvector& anomalyCenter);
 
 public:
-	void BeginComponent(IECSOwner* O);
+	void BeginComponent(IComponentOwner* O);
 	void EndComponent();
 
 	void Load(const char* section);
@@ -66,6 +67,5 @@ public:
 	void Update(bool isUpdateCL);
 
 private:
-	ECS_COMPONENT(TAnomalyElectricCurve)
-		ECS_END
+	XCOMPONENT_BODY(TAnomalyElectricCurve)
 };

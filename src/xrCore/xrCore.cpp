@@ -12,7 +12,7 @@
 #include "xrCore.h"
 #include "discord/discord.h"
 #include "stack_string.h"
-#include "ECS/EntityManager.h"
+#include "Components/ComponentRegistry.h"
 #include "IniCache.h"
 
 #ifndef IXR_WINDOWS
@@ -61,7 +61,7 @@ void xrCore::_initialize	(const char* _ApplicationName, xrLogger::LogCallback cb
 	xr_strcpy					(ApplicationName,_ApplicationName);
 	if (0==init_counter) 
 	{
-		GECSManager = new CECSManager;
+		GComponentRegistry = new CComponentRegistry;
 		cached_ini_map = new xr_hash_map<xr_string, CInifile*>();
 
 		// Init COM so we can use CoCreateInstance
@@ -161,7 +161,7 @@ void xrCore::_destroy()
 		xr_delete(xr_FS);
 		xr_delete(xr_EFS);
 
-		xr_delete(GECSManager);
+		xr_delete(GComponentRegistry);
 		xr_delete(g_uiExpressionMgr);
 
 		if (trained_model) {

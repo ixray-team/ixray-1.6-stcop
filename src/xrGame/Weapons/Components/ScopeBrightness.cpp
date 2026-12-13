@@ -3,7 +3,7 @@
 #include "../../Weapon.h"
 #include "../../SaveObjectHelpers.h"
 
-void TScopeBrightness::BeginComponent(IECSOwner* O)
+void TScopeBrightness::BeginComponent(IComponentOwner* O)
 {
 	Load(smart_cast<CGameObject*>(O)->cNameSect(), {});
 }

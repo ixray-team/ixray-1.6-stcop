@@ -65,6 +65,8 @@ CGameObject::CGameObject		()
 
 CGameObject::~CGameObject		()
 {
+	// Components are destroyed while the CGameObject part of the owner is still alive.
+	DestroyAllComponents		();
 	VERIFY						( !animation_movement( ) );
 	VERIFY						(!m_ini_file);
 	VERIFY						(!m_lua_game_object);

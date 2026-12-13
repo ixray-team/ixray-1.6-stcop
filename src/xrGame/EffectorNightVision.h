@@ -46,10 +46,12 @@ public:
 	void UpdateMask(CUIGameCustom& GameUI);
 };
 
+XREFLECT(Component)
 struct TWeaponNightVision
 {
 private:
 	bool m_bNightVisionOn = false;
+	XPROPERTY(Debug, Name="NightVision Section")
 	shared_str m_section;
 	xr_unique_ptr<CPostprocessAnimator> ScopeAnimator;
 
@@ -63,7 +65,5 @@ public:
 	bool GetStatus() const { return m_bNightVisionOn; }
 
 private:
-	ECS_COMPONENT(TWeaponNightVision)
-		ECS_STRING(m_section.c_str(), "NightVision Section")
-	ECS_END
+	XCOMPONENT_BODY(TWeaponNightVision)
 };

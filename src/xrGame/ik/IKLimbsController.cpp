@@ -36,7 +36,7 @@ void TIKLimbsController::EndComponent()
 	_bone_chains.clear();
 }
 
-void TIKLimbsController::BeginComponent(IECSOwner* Owner)
+void TIKLimbsController::BeginComponent(IComponentOwner* Owner)
 {
 	m_legs_blend = 0;
 

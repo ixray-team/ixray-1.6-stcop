@@ -368,10 +368,10 @@ namespace XReflectTool
 			"int", "char", "float", "double", "long", "short", "unsigned", "signed", "bool", "void", "const", "volatile", "wchar_t", "auto"
 		};
 
-		const std::set<std::string> ClassSpecifiers = { "LuaExport", "IniRead", "Owner", "Name", "Constructible", "Bases", "LuaToString", "Condition", "SoundShader" };
+		const std::set<std::string> ClassSpecifiers = { "LuaExport", "IniRead", "Owner", "Name", "Constructible", "Bases", "LuaToString", "Condition", "SoundShader", "Component", "Debug" };
 		const std::set<std::string> EnumSpecifiers = { "LuaEnum", "Self", "Class", "Name", "Prefix", "Exclude", "Names", "Scope" };
 		const std::set<std::string> FunctionSpecifiers = { "LuaExport", "Name", "Condition", "Self", "Policies" };
-		const std::set<std::string> MemberSpecifiers = { "LuaCallable", "LuaProperty", "LuaReadOnly", "LuaReadWrite", "LuaConstructor", "LuaOperator", "LuaEnum", "Name", "Setter", "Policies", "Prefix", "Exclude", "Names", "IniRead", "IniReadExist", "If", "SoundParam", "Min", "Max" };
+		const std::set<std::string> MemberSpecifiers = { "LuaCallable", "LuaProperty", "LuaReadOnly", "LuaReadWrite", "LuaConstructor", "LuaOperator", "LuaEnum", "Name", "Setter", "Policies", "Prefix", "Exclude", "Names", "IniRead", "IniReadExist", "If", "SoundParam", "Min", "Max", "Debug" };
 
 		// Lua-bindable operators and the luabind expression operator for each.
 		const std::set<std::string> SupportedOperators = { "+", "-", "*", "/", "==", "<", "<=", ">", ">=" };
@@ -822,9 +822,14 @@ namespace XReflectTool
 					PendingClass = false;
 					if (CheckSpecifiers(PendingSpecs, ClassSpecifiers))
 					{
-						if (!PendingSpecs.Has("LuaExport") && !PendingSpecs.Has("IniRead") && !PendingSpecs.Has("SoundShader"))
+						if (!PendingSpecs.Has("LuaExport") && !PendingSpecs.Has("IniRead") && !PendingSpecs.Has("SoundShader") && !PendingSpecs.Has("Component") &&
+							!PendingSpecs.Has("Debug"))
 						{
-							Error(PendingSpecs.Line, "XREFLECT on a class requires LuaExport, IniRead or SoundShader");
+							Error(PendingSpecs.Line, "XREFLECT on a class requires LuaExport, IniRead, SoundShader, Component or Debug");
+						}
+						if (PendingSpecs.Has("Component") && PendingSpecs.Has("Debug"))
+						{
+							Error(PendingSpecs.Line, "use either Component or Debug: a component is already drawn in the viewer");
 						}
 
 						ClassInfo Class;
@@ -849,6 +854,8 @@ namespace XReflectTool
 						{
 							Error(PendingSpecs.Line, "XREFLECT(SoundShader) requires Name");
 						}
+						Class.Component = PendingSpecs.Has("Component");
+						Class.DebugView = Class.Component || PendingSpecs.Has("Debug");
 						Class.ExplicitBases = SplitList(PendingSpecs.Get("Bases"), ',');
 
 						if (Colon != std::string::npos)
@@ -895,6 +902,7 @@ namespace XReflectTool
 							}
 						}
 
+						Class.DeclaredBases = Class.PublicBases;
 						NewScope.ClassIndex = (int)File.Classes.size();
 						File.Classes.push_back(std::move(Class));
 					}
@@ -926,6 +934,11 @@ namespace XReflectTool
 				if (Specs.Has("SoundParam") || Specs.Has("Min") || Specs.Has("Max"))
 				{
 					return ParseSoundParam(Index, Next, DeclEnd, Specs, Class);
+				}
+
+				if (Specs.Has("Debug"))
+				{
+					return ParseDebugField(Index, Next, DeclEnd, Specs, Class);
 				}
 
 				if (Specs.Has("IniRead") && Specs.Has("IniReadExist"))
@@ -1125,6 +1138,62 @@ namespace XReflectTool
 						Error(Specs.Line, "If must name an IniRead field declared earlier in the class");
 						return Next;
 					}
+				}
+				Class.Members.push_back(std::move(Member));
+				return Next;
+			}
+
+			// XPROPERTY(Debug, Name="Label") Type Field;
+			size_t ParseDebugField(size_t Index, size_t Next, size_t DeclEnd, const Specifiers& Specs, ClassInfo& Class)
+			{
+				if (!Class.DebugView)
+				{
+					Error(Specs.Line, "XPROPERTY(Debug) requires XREFLECT(Component) or XREFLECT(Debug) on the class");
+					return Next;
+				}
+				for (const auto& [Key, Value] : Specs.Values)
+				{
+					if (Key != "Debug" && Key != "Name")
+					{
+						Error(Specs.Line, "specifier '" + Key + "' can not be combined with Debug");
+						return Next;
+					}
+				}
+
+				bool IsStatic = false;
+				std::vector<Token> Decl = CleanDeclaration(Index, DeclEnd, IsStatic);
+				size_t OperatorAt = std::string::npos;
+				if (IsStatic || FindFunctionParen(Decl, OperatorAt) != std::string::npos || Decl.size() < 2)
+				{
+					Error(Specs.Line, "XPROPERTY(Debug) applies to one non-static field");
+					return Next;
+				}
+				if (Decl.back().Text == "]")
+				{
+					Error(Specs.Line, "array fields can not be reflected");
+					return Next;
+				}
+				if (Decl.back().Kind != ETokenKind::Identifier || Decl[Decl.size() - 2].Text == ",")
+				{
+					Error(Specs.Line, "declare one reflected field per declaration");
+					return Next;
+				}
+
+				MemberInfo Member;
+				Member.Kind = EMemberKind::Field;
+				Member.Condition = Specs.Condition;
+				Member.Function.CppName = Decl.back().Text;
+				Member.LuaName = Member.Function.CppName;
+				Member.LuaExport = false;
+				Member.Debug = true;
+				Member.DebugLabel = Specs.Get("Name", Member.Function.CppName);
+				for (size_t Part = 0; Part + 1 < Decl.size(); ++Part)
+				{
+					if (Part > 0 && IsWordToken(Decl[Part]) && IsWordToken(Decl[Part - 1]))
+					{
+						Member.IniType += " ";
+					}
+					Member.IniType += Decl[Part].Text;
 				}
 				Class.Members.push_back(std::move(Member));
 				return Next;

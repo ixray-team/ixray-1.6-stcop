@@ -9,7 +9,7 @@
 #include "GameObject.h"
 #include "HUDManager.h"
 
-void TAnomalyElectricCurve::BeginComponent(IECSOwner* O)
+void TAnomalyElectricCurve::BeginComponent(IComponentOwner* O)
 {
 	m_currentAnomalyObject = smart_cast<CAnomalyZone*>(O);
 }

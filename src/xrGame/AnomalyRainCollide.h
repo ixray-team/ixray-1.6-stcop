@@ -5,6 +5,7 @@
 class CGameObject;
 class CArtefact;
 
+XREFLECT(Component)
 struct TAnomalyRainCollide final
 {
 private:
@@ -23,7 +24,7 @@ private:
 	CParticlesObject* PlayNewPG(shared_str path, Fvector position);
 
 public:
-	void BeginComponent(IECSOwner* O) { m_currentAnomalyObject = smart_cast<CAnomalyZone*>(O); }
+	void BeginComponent(IComponentOwner* O) { m_currentAnomalyObject = smart_cast<CAnomalyZone*>(O); }
 	void EndComponent() {}
 	void Load(const char* section);
 	void OnRainCollide(Fvector rainCollisionPosition);
@@ -32,6 +33,5 @@ public:
 	bool IsUseRainCollide() { return m_use_ground_rain_collide_particles || m_use_air_rain_collide_particles; };
 
 private:
-	ECS_COMPONENT(TAnomalyRainCollide)
-		ECS_END
+	XCOMPONENT_BODY(TAnomalyRainCollide)
 };

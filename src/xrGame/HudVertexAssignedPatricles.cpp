@@ -4,7 +4,7 @@
 
 #include "../xrEngine/xr_ioc_cmd.h"
 
-void THudVertexAssignedPatricles::BeginComponent(IECSOwner* O)
+void THudVertexAssignedPatricles::BeginComponent(IComponentOwner* O)
 {
 	m_actor = smart_cast<CActor*>(O);
 }

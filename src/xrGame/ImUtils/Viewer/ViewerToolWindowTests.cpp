@@ -49,7 +49,7 @@ namespace ViewerLifecycleDetail
 		{ EditorUI::UI_General, "UI Debugger", "UI Debugger" },
 		{ EditorUI::Shaders, "Shader Debug", "GraphicDebug" },
 		{ EditorUI::DebugDraw, "Render Debug", nullptr },
-		{ EditorUI::ECSViewer, "ECS Viewer", "ECS Debugger" },
+		{ EditorUI::ComponentsViewer, "Components Viewer", "Components Debugger" },
 		{ EditorUI::Tools_RenderDebug_SVGStorageViewer, "SVG Storage Viewer", "Render Debug - SVG Storage" },
 		{ EditorUI::Profiler, "Profiler", "##Profiler" },
 		{ EditorUI::LuaCodespace, "Lua Coder", "Lua Coder" },

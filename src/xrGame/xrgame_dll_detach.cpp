@@ -63,7 +63,7 @@ extern CUIXml*	pWpnScopeXml;
 
 void clean_game_globals()
 {
-	GECSManager->DestroyAll();
+	GComponentRegistry->DestroyAll();
 
 	Msg("* [cleanup] factory %p ai-space %p", g_object_factory, g_ai_space);
 	xr_delete(g_object_factory);

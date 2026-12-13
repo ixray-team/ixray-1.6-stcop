@@ -114,13 +114,17 @@ public:
 	virtual bool		Valid							() override;
 };
 
+XREFLECT(Component)
 struct TSndShockEffector:
 	public CEffectorController
 {
 	typedef CEffectorController inherited;
 
+	XPROPERTY(Debug, Name="Sound Length")
 	float m_snd_length = 0.f;
+	XPROPERTY(Debug, Name="Current Length")
 	float m_cur_length = 0.f;
+	XPROPERTY(Debug, Name="Stored Volume")
 	float m_stored_volume = -1.f;
 
 	float m_end_time;
@@ -139,11 +143,7 @@ struct TSndShockEffector:
 	virtual float GetFactor() override;
 
 private:
-	ECS_COMPONENT(TSndShockEffector)
-		ECS_VALUE(m_snd_length, "Sound Lenght")
-		ECS_VALUE(m_cur_length, "Current Lenght")
-		ECS_VALUE(m_stored_volume, "Stored Volume")
-	ECS_END
+	XCOMPONENT_BODY(TSndShockEffector)
 };
 
 

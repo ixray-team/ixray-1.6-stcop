@@ -4,7 +4,7 @@
 #include "../../Magazine.h"
 #include "../../../Include/xrRender/Kinematics.h"
 
-void THudCartridges::BeginComponent(IECSOwner* O)
+void THudCartridges::BeginComponent(IComponentOwner* O)
 {
 	const shared_str& Section = smart_cast<CGameObject*>(O)->cNameSect();
 

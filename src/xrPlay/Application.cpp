@@ -176,7 +176,7 @@ void CApplication::InitDebugTools()
 #ifdef DEBUG_DRAW
 	RenderUI();
 	EditorLuaInit();
-	ECSViewDraw();
+	ComponentsViewDraw();
 #endif
 }
 
