@@ -168,9 +168,7 @@ public:
 	void						UpdateWoundedSounds();
 	void						UpdateCL			( ) override;
 	void draw_electrical_fur();
-			void						UpdateLensFOV		(CWeapon* wpn, float value);
-	float LensFovBlend = 0.f;
-	float LensFovValue = 0.f;
+			void						UpdateLensFOV		(CWeapon* wpn);
 	void CheckFlyhack();
 			void						UpdatePlayerView	( );
 
@@ -594,14 +592,18 @@ public:
 	bool IsCameraFocusInputLocked() const { return Focus.IsInputLocked(); }
 	u32 GetCameraFocusState() const { return (u32)Focus.GetPhase(); }
 
-	float					currentFOV();
+	float					currentFOV() const { return m_CurrentFov; }
 protected:
+	void BeforeCamUpdate();
+	void AfterCamUpdate();
 	void					cam_Update				(float dt, float fFOV);
 	void					cam_Lookout				( const Fmatrix &xform, float camera_height );
 	void					camUpdateLadder			(float dt);
 	void					cam_SetLadder			();
 	void					cam_UnsetLadder			();
 	void					CorrectActorCameraHeight(float& h);
+
+	float					m_CurrentFov = 0.f;
 
 	// Cameras
 	CCameraBase*			cameras[eacMaxCam];
