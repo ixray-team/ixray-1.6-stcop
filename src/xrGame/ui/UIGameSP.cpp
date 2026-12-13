@@ -42,8 +42,6 @@ void CUIGameSP::SetClGame (game_cl_GameState* g)
 #ifndef MASTER_GOLD
 	void attach_adjust_mode_keyb(int dik);
 	void attach_draw_adjust_mode();
-	void hud_adjust_mode_keyb(int dik);
-	void hud_draw_adjust_mode();
 #endif
 
 void CUIGameSP::OnFrame()
@@ -72,7 +70,6 @@ void CUIGameSP::OnFrame()
 	}
 
 #ifndef MASTER_GOLD
-	hud_draw_adjust_mode();
 	attach_draw_adjust_mode();
 #endif
 }
@@ -120,7 +117,6 @@ bool CUIGameSP::IR_UIOnKeyboardPress(int dik)
 	if( Device.Paused()		) return false;
 
 #ifndef MASTER_GOLD
-	hud_adjust_mode_keyb	(dik);
 	attach_adjust_mode_keyb	(dik);
 #endif
 
