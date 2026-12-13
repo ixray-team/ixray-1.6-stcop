@@ -129,6 +129,7 @@ void CActor::attach_Vehicle(CHolderCustom* vehicle)
 	// with a visual rotation from the previous car.
 	m_vehicle_visual_rotation = 0.f;
 	SetVehicleLookAngles(0.f, 0.f);
+	SetVehicleLookArmYaw(0.f);
 	LeaveGunnerPose();
 
 	if (!m_holder->attach_Actor(this))
@@ -239,6 +240,21 @@ void CActor::ReapplyVehicleVisual()
 		pK->LL_GetBoneInstance(SpineBone).set_callback(bctCustom, VehicleSpineCallback, this);
 	}
 
+	// The arms turn on their own so the barrel can reach the crosshair while
+	// the chest stays where the clip puts it. The clavicles carry the arms, so
+	// the hands and the weapon move together instead of the weapon sliding
+	// between still hands.
+	const u16 LeftClavicle = pK->LL_BoneID("bip01_l_clavicle");
+	if (LeftClavicle != BI_NONE)
+	{
+		pK->LL_GetBoneInstance(LeftClavicle).set_callback(bctCustom, VehicleArmCallback, this);
+	}
+	const u16 RightClavicle = pK->LL_BoneID("bip01_r_clavicle");
+	if (RightClavicle != BI_NONE)
+	{
+		pK->LL_GetBoneInstance(RightClavicle).set_callback(bctCustom, VehicleArmCallback, this);
+	}
+
 	LoadVehicleAnimationSet(car->DriverCarAnimation());
 
 	m_current_head.invalidate();
@@ -320,6 +336,7 @@ void CActor::RestoreFootPose()
 	LeaveGunnerPose();
 	m_vehicle_visual_rotation = 0.f;
 	SetVehicleLookAngles(0.f, 0.f);
+	SetVehicleLookArmYaw(0.f);
 	SetVehicleAnimationsEnabled(true);
 	TIKLimbsController* IK = GetComponent<TIKLimbsController>();
 	if (IK)

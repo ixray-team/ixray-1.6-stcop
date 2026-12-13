@@ -913,6 +913,15 @@ void	CActor::SetCallbacks()
 	V->LL_GetBoneInstance(u16(shoulder_bone)).set_callback	(bctCustom,ShoulderCallback,this);
 	V->LL_GetBoneInstance(u16(head_bone)).set_callback		(bctCustom,HeadCallback,this);
 
+	// The car seat turns the arms on the clavicles for a passenger aiming
+	// through a sight. On foot they keep the orientation the clip gives them.
+	const u16 LeftClavicle = V->LL_BoneID("bip01_l_clavicle");
+	if (LeftClavicle != BI_NONE)
+		V->LL_GetBoneInstance(LeftClavicle).reset_callback();
+	const u16 RightClavicle = V->LL_BoneID("bip01_r_clavicle");
+	if (RightClavicle != BI_NONE)
+		V->LL_GetBoneInstance(RightClavicle).reset_callback();
+
 	//������� ��� ���
 	V->LL_GetBoneInstance(V->LL_GetBoneRoot()).set_callback(bctCustom,
 		[](CBoneInstance* B)
@@ -948,6 +957,12 @@ void CActor::ResetCallbacks()
 	V->LL_GetBoneInstance(u16(spine1_bone)).reset_callback();
 	V->LL_GetBoneInstance(u16(shoulder_bone)).reset_callback();
 	V->LL_GetBoneInstance(u16(head_bone)).reset_callback();
+	const u16 LeftClavicle = V->LL_BoneID("bip01_l_clavicle");
+	if (LeftClavicle != BI_NONE)
+		V->LL_GetBoneInstance(LeftClavicle).reset_callback();
+	const u16 RightClavicle = V->LL_BoneID("bip01_r_clavicle");
+	if (RightClavicle != BI_NONE)
+		V->LL_GetBoneInstance(RightClavicle).reset_callback();
 
 	//������� ��� ���
 	V->LL_GetBoneInstance(V->LL_GetBoneRoot()).reset_callback();

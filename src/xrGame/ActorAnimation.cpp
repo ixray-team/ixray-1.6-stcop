@@ -151,6 +151,31 @@ void  CActor::VehicleHeadCallback(CBoneInstance* B)
 	}
 }
 
+void  CActor::VehicleArmCallback(CBoneInstance* B)
+{
+	CActor*	A			= static_cast<CActor*>(B->callback_param());	VERIFY	(A);
+	if (A->m_vehicle_anim_pause.Paused)
+		return;
+
+	// The seated aim clip holds the weapon slightly inboard of the chest, so
+	// the chest can face the crosshair while the barrel does not. Turning the
+	// body further would lean the whole passenger sideways, and turning the
+	// weapon alone would leave it floating between unmoved hands. Both arms
+	// turn around the shoulders instead: the hand bones move with them and the
+	// weapon, whose transform is built from those hands, stays gripped.
+	const float			LookYaw	= angle_normalize_signed(A->VehicleLookArmYaw);
+	A->VehicleLookArmYawApplied = LookYaw;
+	if (fabsf(LookYaw) < EPS_S)
+		return;
+
+	Fmatrix				Spin;
+	Spin.identity();
+	Spin.rotateY(LookYaw);
+	Fvector c			= B->mTransform.c;
+	B->mTransform.mulA_43(Spin);
+	B->mTransform.c		= c;
+}
+
 void  CActor::VehicleSpineCallback(CBoneInstance* B)
 {
 	CActor*	A			= static_cast<CActor*>(B->callback_param());	VERIFY	(A);
@@ -605,8 +630,22 @@ void CActor::UpdateVehicleWeaponTorso(CCar& Car)
 		break;
 	case CWeapon::eIdle:
 	case CWeapon::eSafemodeSwitch:
-		Torso = IsSafemode() && TorsoSet->moving_safemode[MovingIdx].valid() ?
-			TorsoSet->moving_safemode[MovingIdx] : TorsoSet->moving[MovingIdx];
+		if (IsSafemode())
+		{
+			Torso = TorsoSet->moving_safemode[MovingIdx].valid() ?
+				TorsoSet->moving_safemode[MovingIdx] : TorsoSet->moving[MovingIdx];
+		}
+		else if (Weapon->IsZoomed() && TorsoSet->zoom.valid())
+		{
+			// The passenger keeps the outside camera while zoomed, so the aim
+			// clip replaces the plain seat idle for the same reason it does on
+			// foot: the crosshair stays on and the body has to match it.
+			Torso = TorsoSet->zoom;
+		}
+		else
+		{
+			Torso = TorsoSet->moving[MovingIdx];
+		}
 		break;
 	default:
 		Torso = TorsoSet->moving[MovingIdx];
@@ -756,6 +795,7 @@ void CActor::EnterGunnerPose(LPCSTR AnimName)
 	m_gunner_pose = true;
 	m_gunner_anim = AnimName != nullptr ? AnimName : "";
 	SetVehicleLookAngles(0.f, 0.f);
+	SetVehicleLookArmYaw(0.f);
 	ReapplyVehicleVisual();
 }
 

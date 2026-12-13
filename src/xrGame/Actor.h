@@ -149,6 +149,9 @@ public:
 			// A car may forbid weapon aiming. The weapon asks this before it
 			// zooms, so every input path (keys, gamepad, scripts) obeys it.
 			bool						IsCarAimBlocked				() const;
+			// True when the current view aims in third person: the look-at
+			// camera on foot, or a passenger car view outside the first person.
+			bool						IsThirdPersonAimView		() const;
 			void						UpdateCarActionHint			();
 			CObject*					GetCarObject				() const;
 			Fvector						GetCarNearestPoint			(const Fvector& Point) const;
@@ -476,6 +479,7 @@ public:
 		VehicleLookBodyYaw = BodyYaw;
 		VehicleLookHeadYaw = HeadYaw;
 	}
+	void					SetVehicleLookArmYaw(float Yaw) { VehicleLookArmYaw = Yaw; }
 	void					LoadVehicleAnimationSet(LPCSTR Path);
 	bool					use_HolderEx			(CHolderCustom* object, bool bForce);
 
@@ -530,6 +534,15 @@ public:
 	float					VehicleLookChestRest = 0.f;
 	float					VehicleLookHeadRest = 0.f;
 	bool					VehicleLookRestReady = false;
+	// A passenger aiming through a sight turns the arms a few degrees around
+	// the shoulders, on top of the body twist, so the barrel meets the
+	// crosshair. Rotating the clavicles keeps the weapon in the hands: its
+	// transform is built from the hand bones, which move with the arms.
+	float					VehicleLookArmYaw = 0.f;
+	// Angle the last built skeleton actually gave the arms. The clavicle
+	// callback writes it, so the car can subtract it from the measured barrel
+	// heading and compare clip offsets even when the weapon was not redrawn.
+	float					VehicleLookArmYawApplied = 0.f;
 	// True while the driver model is placed on a turret and plays the gunner
 	// pose instead of the steering idles.
 	bool					m_gunner_pose = false;
@@ -557,6 +570,7 @@ public:
 	static void		_BCL	VehicleHeadCallback	(CBoneInstance*);
 	static void		_BCL	VehicleSpineCallback	(CBoneInstance*);
 	static void		_BCL	VehicleChestCallback	(CBoneInstance*);
+	static void		_BCL	VehicleArmCallback		(CBoneInstance*);
 
 	const SRotation	Orientation			()	const override { return r_torso; };
 	SRotation				&Orientation		()			 { return r_torso; };

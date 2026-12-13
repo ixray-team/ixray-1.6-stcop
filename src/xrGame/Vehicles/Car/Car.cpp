@@ -1934,8 +1934,9 @@ void CCar::UpdatePassengerLook()
 	constexpr float TurnSpeed = 10.f;
 
 	float AimYaw = 0.f;
-	float ChestRest = 0.f;
+	float BodyRest = 0.f;
 	float HeadRest = 0.f;
+	float ArmYaw = Actor->VehicleLookArmYaw;
 	const bool Turn = Actor->IsMyCamera() && Actor->g_Alive() && active_camera != nullptr &&
 		active_camera->tag != EctFiveCam && !IsGunnerActive() && !IsDriverSeat() && !HUDView() &&
 		PersonalWeaponPoseWanted();
@@ -1961,10 +1962,60 @@ void CCar::UpdatePassengerLook()
 		// torso on purpose and must not be cancelled.
 		if (Actor->VehicleLookRestReady)
 		{
-			ChestRest = Actor->VehicleLookChestRest;
+			BodyRest = Actor->VehicleLookChestRest;
 			HeadRest = Actor->VehicleLookHeadRest;
 		}
+
+		// Zooming turns the crosshair into a sight, and the aim clip holds the
+		// weapon a few degrees inboard of the chest line, so a chest-based turn
+		// leaves the barrel beside the crosshair. Turning the body after the
+		// barrel would swing the whole passenger sideways to correct a hand
+		// pose, and turning the weapon alone would leave it sliding between
+		// still hands. The arms turn around the shoulders instead: the hand
+		// bones move with them, so the weapon stays gripped and the barrel
+		// meets the sight while the chest and head keep their heading. The
+		// heading comes from the weapon transform, which is the barrel axis the
+		// engine draws and fires along in third person, and is compared with the
+		// line the chest stands on in the same seat frame.
+		float TargetArm = 0.f;
+		PIItem Item = Actor->inventory().ActiveItem();
+		CWeapon* Weapon = Item != nullptr ? Item->cast_weapon() : nullptr;
+		if (Actor->VehicleLookRestReady && Weapon != nullptr && Weapon->IsZoomed())
+		{
+			// Strip the twists the last built skeleton already carries, so this
+			// is the heading the clip alone gives the barrel, exactly like the
+			// chest reading. The angle is absolute: a frame in which the weapon
+			// was not redrawn repeats the same target instead of adding the
+			// offset again.
+			Fvector LocalBarrel;
+			ModelInverse.transform_dir(LocalBarrel, Weapon->XFORM().k);
+			const float BarrelHeading = angle_normalize_signed(atan2f(LocalBarrel.x, LocalBarrel.z));
+			const float BarrelRest = angle_normalize_signed(BarrelHeading - Actor->VehicleLookBodyYaw -
+				Actor->VehicleLookArmYawApplied);
+			TargetArm = angle_normalize_signed(BodyRest - BarrelRest);
+		}
+
+		angle_lerp(ArmYaw, TargetArm, TurnSpeed, Device.fTimeDelta);
 	}
+	else
+	{
+		angle_lerp(ArmYaw, 0.f, TurnSpeed, Device.fTimeDelta);
+	}
+
+	// The clip offset is a few degrees. A larger reading means the weapon
+	// transform was read before the seat pose was rebuilt, and the arms must not
+	// be turned that far away from the clip.
+	constexpr float ArmLimit = PI / 9.f;
+	ArmYaw = angle_normalize_signed(ArmYaw);
+	if (ArmYaw > ArmLimit)
+	{
+		ArmYaw = ArmLimit;
+	}
+	else if (ArmYaw < -ArmLimit)
+	{
+		ArmYaw = -ArmLimit;
+	}
+	Actor->SetVehicleLookArmYaw(ArmYaw);
 
 	float TargetBody = AimYaw;
 	if (TargetBody > BodyLimit)
@@ -1975,7 +2026,7 @@ void CCar::UpdatePassengerLook()
 	{
 		TargetBody = -BodyLimit;
 	}
-	TargetBody = angle_normalize_signed(TargetBody - ChestRest);
+	TargetBody = angle_normalize_signed(TargetBody - BodyRest);
 
 	float BodyYaw = Actor->VehicleLookBodyYaw;
 	angle_lerp(BodyYaw, TargetBody, TurnSpeed, Device.fTimeDelta);

@@ -534,6 +534,18 @@ bool CActor::IsCarAimBlocked() const
 	return Car != nullptr && !Car->AllowsPersonalWeaponAim();
 }
 
+bool CActor::IsThirdPersonAimView() const
+{
+	// Seated in a car the view belongs to the car camera, not to the actor.
+	// The passenger seats use the outside cameras, so the weapon keeps the
+	// crosshair while zoomed exactly as it does with the look-at camera. The
+	// driver is excluded: the full-body steering pose has no aim variant.
+	if (const CCar* Car = GetCar())
+		return !Car->HUDView() && !Car->IsDriverSeat();
+
+	return active_cam() == eacLookAt;
+}
+
 void CActor::UpdateCarActionHint()
 {
 	m_sDefaultObjAction = nullptr;
