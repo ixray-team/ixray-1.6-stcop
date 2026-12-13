@@ -205,6 +205,8 @@ ENGINE_API _action  actions[ActionSlotsCount + 1]		= {
 	{ "pda_records_track",				kPDA_RECORDS_TRACK,					_both, agUIRecords},
 	{ "pda_records_action",				kPDA_RECORDS_ACTION,				_both, agUIRecords},
 
+	{ "free_look",			kFREE_LOOK				,_both,			agDefault},
+
 	{ nullptr, 				kLASTACTION				,_both,			agDefault}
 };															
 

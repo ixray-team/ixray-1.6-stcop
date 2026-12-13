@@ -447,6 +447,11 @@ void CActor::IR_OnMouseWheel(int direction)
 void CActor::IR_OnKeyboardRelease(int dik)
 {
 	auto bind = get_binded_action(dik);
+	if (bind == kFREE_LOOK)
+	{
+		FreeLookActive = false;
+	}
+
 	if (hud_adj_mode && pInput->iGetAsyncKeyState(SDL_SCANCODE_LSHIFT))
 	{
 		return;
@@ -676,6 +681,11 @@ void CActor::IR_OnKeyboardHold(int dik)
 	case kLEFT:
 	case kRIGHT:
 		if (eacFreeLook!=cam_active) cam_Active()->Move(bind, 0, LookFactor);	break;
+	case kFREE_LOOK:
+	{
+		const CHudItem* HudItem = inventory().ActiveItem() != nullptr ? inventory().ActiveItem()->cast_hud_item() : nullptr;
+		FreeLookActive = cam_active == eacFirstEye && !(HudItem && (HudItem->IsPending() || HudItem->IsZoomed()));
+	}break;
 
 	case kACCEL:	mstate_wishful |= mcAccel;									break;
 	case kL_STRAFE:	
@@ -866,6 +876,14 @@ void CActor::IR_OnMouseMove(int dx, int dy)
 	float scale = GetLookFovScale(Weapon) * psMouseSens * psMouseSensScale / 50.0f / LookFactor;
 
 	IR_OnMouseMoveCorrectMouseSense(dx, dy, scale);
+
+	if (FreeLookActive)
+	{
+		Fvector2& FreeLook = Cameras().FreeLook;
+		FreeLook.x = std::clamp(FreeLook.x + float(dx) * scale, FreeLookYaw.x, FreeLookYaw.y);
+		FreeLook.y = std::clamp(FreeLook.y + (psMouseInvert ? -1 : 1) * float(dy) * scale * 3.0f / 4.0f, FreeLookPitch.x, FreeLookPitch.y);
+		return;
+	}
 
 	if (dx)
 	{

@@ -198,6 +198,7 @@ void key_binding_registrator::script_register(lua_State *L)
 				value("kWPN_CHAMBER_LOAD",	        int(kWPN_CHAMBER_LOAD)),
 				value("kWPN_CHAMBER_UNLOAD",        int(kWPN_CHAMBER_UNLOAD)),
 				value("kWPN_CHAMBER_CHECK",	        int(kWPN_CHAMBER_CHECK)),
+				value("kFREE_LOOK",	                int(kFREE_LOOK)),
                 
 				value("kUI_TAB_LEFT",	            int(kUI_TAB_LEFT)),
 				value("kUI_TAB_RIGHT",	            int(kUI_TAB_RIGHT)),

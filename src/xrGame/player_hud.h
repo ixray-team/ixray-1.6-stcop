@@ -254,6 +254,8 @@ struct hud_item_measures final
 		float dist_max = 0.8f;
 	} m_collision_params;
 
+	Fvector							m_free_look_pull = zero_vel;
+
 	inertion_params m_inertion_params; //--#SM+#--
 	weapon_inertion m_weapon_inertion;
 

@@ -192,6 +192,13 @@ void CActor::g_fireParams(const CHudItem* pHudItem, Fvector& fire_pos, Fvector& 
 				}
 			}
 		}
+
+		if (Cameras().FreeLook.magnitude() > EPS)
+		{
+			Fmatrix Hud;
+			Cameras().hud_camera_Matrix(Hud);
+			fire_dir = Hud.k;
+		}
 	}
 	else
 	{

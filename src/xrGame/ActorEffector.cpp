@@ -438,6 +438,16 @@ void CActorCameraManager::UpdateCamEffectors()
 {
 	m_cam_info_hud		= m_cam_info;
 	m_rig.Apply		(m_cam_info, m_cam_info_hud);
+
+	if (FreeLook.magnitude() > EPS)
+	{
+		const Fvector Direction = m_cam_info.d;
+		m_cam_info.d.mul(std::cos(FreeLook.y)).mad(m_cam_info.n, -std::sin(FreeLook.y));
+		m_cam_info.n.mul(std::cos(FreeLook.y)).mad(Direction, std::sin(FreeLook.y));
+		Fmatrix().rotateY(FreeLook.x).transform_dir(m_cam_info.d);
+		Fmatrix().rotateY(FreeLook.x).transform_dir(m_cam_info.n);
+	}
+
 	inherited::UpdateCamEffectors();
 
 	m_cam_info_hud.d.normalize			();

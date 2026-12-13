@@ -609,6 +609,8 @@ void CActor::Load	(const char* section )
 	m_location_manager->Load	(section);
 	pAutoaim->load				();
 	LightPerception.Load();
+	FreeLookYaw = pSettings->read_if_exists<Fvector2>("actor_free_look", "lim_yaw", Fvector2().set(-45.0f, 70.0f)).mul(PI / 180.0f);
+	FreeLookPitch = pSettings->read_if_exists<Fvector2>("actor_free_look", "lim_pitch", Fvector2().set(-50.0f, 24.0f)).mul(PI / 180.0f);
 
 	if (IsGameTypeSingle())
 		OnDifficultyChanged		();

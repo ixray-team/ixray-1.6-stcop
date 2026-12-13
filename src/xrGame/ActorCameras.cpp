@@ -515,6 +515,11 @@ void CActor::UpdateHudFov(bool FirstPersonView)
 
 void CActor::cam_Update(float dt, float fFOV)
 {
+	if (!FreeLookActive)
+	{
+		Cameras().FreeLook.mul(std::clamp(1.0f - 12.0f * dt, 0.0f, 1.0f));
+	}
+
 	if(m_holder)
 	{
 		// The vehicle owns the camera, but a personal-weapon HUD still renders

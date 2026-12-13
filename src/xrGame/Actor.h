@@ -596,6 +596,9 @@ public:
 	CCameraBase*	cam_Active			() override	{return cameras[cam_active];}
 	IC CCameraBase*			cam_FirstEye		() const {return cameras[eacFirstEye];}
 	IC EActorCameras active_cam() const { return cam_active; }
+	bool FreeLookActive = false;
+	Fvector2 FreeLookYaw = { deg2rad(-45.0f), deg2rad(70.0f) };
+	Fvector2 FreeLookPitch = { deg2rad(-50.0f), deg2rad(24.0f) };
 	virtual void cam_Set(EActorCameras style);
 
 	bool FocusCameraPoint(const Fvector& Point, const CameraFocusParams& Params);

@@ -614,6 +614,8 @@ void hud_item_measures::load(const shared_str& sect_name, IKinematics* K, bool c
 	// St4lker0k765: got to move this param from fire_bone2 because SoC don't have it in configs
 	m_fire_point2_offset = pSettings->read_if_exists<Fvector3>(sect_name, "fire_point2", zero_vel);
 
+	m_free_look_pull = pSettings->read_if_exists<Fvector3>(sect_name, "free_look_hud_pull", pSettings->read_if_exists<Fvector3>("actor_free_look", "hud_pull", Fvector().set(0.0f, -0.03f, -0.08f)));
+
 	m_prop_flags.set(e_shell_point, pSettings->line_exist(sect_name, "shell_point"));
 	if (m_prop_flags.test(e_shell_point))
 	{
@@ -2258,6 +2260,16 @@ void player_hud::update(const Fmatrix& world_cam_trans)
 	if (actor != nullptr)
 	{
 		actor->Cameras().Rig().ApplyHud(trans, m_attached_items[0] != nullptr ? m_attached_items[0] : m_attached_items[1]);
+
+		if (const attachable_hud_item* Item = m_attached_items[0] != nullptr ? m_attached_items[0] : m_attached_items[1])
+		{
+			const Fvector2& Look = actor->Cameras().FreeLook;
+			const float Down = std::clamp(Look.y / std::max(actor->FreeLookPitch.y, EPS), 0.0f, 1.0f);
+			const float Side = std::clamp(std::abs(Look.x) / std::max(Look.x < 0.0f ? -actor->FreeLookYaw.x : actor->FreeLookYaw.y, EPS), 0.0f, 1.0f);
+			Fvector Pull = Fvector(Item->m_measures.m_free_look_pull).mul(Fvector().set(Down, Down, std::max(Down, Side)));
+			trans.transform_dir(Pull);
+			trans.c.add(Pull);
+		}
 
 		CWeapon* weapon = m_attached_items[0] != nullptr && m_attached_items[0]->m_parent_hud_item != nullptr ? m_attached_items[0]->m_parent_hud_item->cast_weapon() : nullptr;
 		const u32 movement = actor->GetMovementState(ACTOR_DEFS::EMovementStates::eReal);
