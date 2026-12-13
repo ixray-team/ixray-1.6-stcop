@@ -2,6 +2,8 @@
 #include "Weapon.h"
 #include "../xrEngine/EngineAPI.h"
 #include "Weapons/Components/WeaponAmmoBones.h"
+#include "Weapons/Components/ScopeLensZoom.h"
+#include "Weapons/Components/ScopeBrightness.h"
 #include "WeaponBinocularsVision.h"
 
 bool CWeapon::install_upgrade_impl(const char* section, bool test)
@@ -677,75 +679,67 @@ bool CWeapon::install_upgrade_scope_zoom(const char* section, bool test)
 {
 	bool result = false;
 
-	float value = 0.0f;
-	bool result2 = process_if_exists_set(section, "lens_factor_levels_count", value, test);
-
-	if (result2 && !test && value != 0.0f)
+	if (TScopeLensZoom* Lens = GetComponent<TScopeLensZoom>())
 	{
-		m_lens_zoom_params.delta = 1.0f / value;
-	}
-	result |= result2;
-
-	result |= process_if_exists_set(section, "min_lens_factor", m_lens_zoom_params.factor_min, test);
-	result |= process_if_exists_set(section, "max_lens_factor", m_lens_zoom_params.factor_max, test);
-	result |= process_if_exists_set(section, "lens_speed", m_lens_zoom_params.speed, test);
-	result |= process_if_exists_set(section, "lens_gyro_sound_period", m_lens_zoom_params.gyro_period, test);
-	result |= process_if_exists_set(section, "lens_factor_levels_count", m_lens_zoom_params.lens_factor_levels_count, test);
-
-	if (result2 && !test)
-	{
-		m_lens_zoom_params.delta = 1.0f / m_lens_zoom_params.lens_factor_levels_count;
-	}
-	result |= result2;
-
-	result |= process_if_exists_set(section, "force_zoom_sound", m_lens_zoom_params.force_zoom_sound, test);
-
-	if (!test)
-	{
-		SetLensParams(m_lens_zoom_params);
-	}
-
-	stepped_params last = m_lens_night_brightness;
-
-	result2 = process_if_exists_set(section, "max_night_brightness", value, test);
-	if (result2 && !test)
-	{
-		m_lens_night_brightness.max_value = value / 3.0f;
-	}
-	result |= result2;
-
-	result2 = process_if_exists_set(section, "min_night_brightness", value, test);
-	if (result2 && !test)
-	{
-		m_lens_night_brightness.min_value = value / 3.0f;
-	}
-	result |= result2;
-
-	result |= process_if_exists_set(section, "steps_brightness", m_lens_night_brightness.steps, test);
-	result |= process_if_exists_set(section, "jitter_brightness", m_lens_night_brightness.jitter, test);
-	result |= process_if_exists_set(section, "scope_nightvision_min_factor", m_lens_night_brightness.min_factor, test);
-	result |= process_if_exists_set(section, "default_brightness_step", m_lens_night_brightness.cur_step, test);
-
-	bool b_r2 = LightingModeIsDynamic();
-
-	if (!test && !b_r2 && m_lens_night_brightness.max_value > 1.0f)
-	{
-		m_lens_night_brightness.max_value = 1.0f;
-	}
-
-	if (!test && (abs(m_lens_night_brightness.max_value - last.max_value) > EPS || fabs(m_lens_night_brightness.min_value - last.min_value) > EPS || m_lens_night_brightness.steps != last.steps))
-	{
-		if (m_lens_night_brightness.lens_night_brightness_saved_step >= 0)
+		const bool levels = process_if_exists_set(section, "lens_factor_levels_count", Lens->lens_factor_levels_count, test);
+		if (levels && !test && Lens->lens_factor_levels_count != 0.0f)
 		{
-			m_lens_night_brightness.cur_step = m_lens_night_brightness.lens_night_brightness_saved_step;
-			m_lens_night_brightness.lens_night_brightness_saved_step = -1;
-		}
-		else if (last.steps == 0 && m_lens_night_brightness.steps > 0)
-		{
-			m_lens_night_brightness.cur_step = pSettings->read_if_exists<u32>(section, "default_brightness_step", m_lens_night_brightness.steps);
+			Lens->delta = 1.0f / Lens->lens_factor_levels_count;
 		}
 
-		SetNightBrightness(m_lens_night_brightness.cur_step, false);
+		result |= levels;
+		result |= process_if_exists_set(section, "min_lens_factor", Lens->factor_min, test);
+		result |= process_if_exists_set(section, "max_lens_factor", Lens->factor_max, test);
+		result |= process_if_exists_set(section, "lens_speed", Lens->speed, test);
+		result |= process_if_exists_set(section, "lens_gyro_sound_period", Lens->gyro_period, test);
+		result |= process_if_exists_set(section, "force_zoom_sound", Lens->force_zoom_sound, test);
+
+		if (!test)
+		{
+			Lens->Clamp();
+		}
+	}
+
+	if (TScopeBrightness* Brightness = GetComponent<TScopeBrightness>())
+	{
+		const TScopeBrightness last = *Brightness;
+
+		float value = 0.0f;
+		if (process_if_exists_set(section, "max_night_brightness", value, test))
+		{
+			result = true;
+			Brightness->max_value = test ? Brightness->max_value : value / 3.0f;
+		}
+		if (process_if_exists_set(section, "min_night_brightness", value, test))
+		{
+			result = true;
+			Brightness->min_value = test ? Brightness->min_value : value / 3.0f;
+		}
+
+		result |= process_if_exists_set(section, "steps_brightness", Brightness->steps, test);
+		result |= process_if_exists_set(section, "jitter_brightness", Brightness->jitter, test);
+		result |= process_if_exists_set(section, "scope_nightvision_min_factor", Brightness->min_factor, test);
+		result |= process_if_exists_set(section, "default_brightness_step", Brightness->cur_step, test);
+
+		if (!test && !LightingModeIsDynamic() && Brightness->max_value > 1.0f)
+		{
+			Brightness->max_value = 1.0f;
+		}
+
+		if (!test && (abs(Brightness->max_value - last.max_value) > EPS || fabs(Brightness->min_value - last.min_value) > EPS || Brightness->steps != last.steps))
+		{
+			if (Brightness->saved_step >= 0)
+			{
+				Brightness->cur_step = Brightness->saved_step;
+				Brightness->saved_step = -1;
+			}
+			else if (last.steps == 0 && Brightness->steps > 0)
+			{
+				Brightness->cur_step = pSettings->read_if_exists<u32>(section, "default_brightness_step", Brightness->steps);
+			}
+
+			Brightness->SetStep(Brightness->cur_step);
+		}
 	}
 
 	return result;

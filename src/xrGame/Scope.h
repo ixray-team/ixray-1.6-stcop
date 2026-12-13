@@ -18,6 +18,11 @@ public:
 			CScope ();
 	virtual ~CScope() override;
 
+	virtual void Load(const char* section) override;
+	virtual void save(NET_Packet& output_packet) override;
+	virtual void load(IReader& input_packet) override;
+	virtual void Serialize(ISaveObject& Object) override;
+
 	virtual CScope* cast_addon_scope() override {return this;}
 	
 };
