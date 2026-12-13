@@ -226,21 +226,14 @@ static bool WriteAttachmentPlacements(const char* Path, const nlohmann::ordered_
 
 bool SInventoryItemDesc::SaveHudAimZOffset(const shared_str& Section, const shared_str& Sight, float Offset)
 {
-	string_path Name, Path;
+	string_path Name, Source, Output;
 	xr_strconcat(Name, "attachments\\", Section.c_str(), ".json");
-	FS.update_path(Path, "$game_config$", Name);
+	FS.update_path(Source, "$game_config$", Name);
+	xr_strconcat(Name, "hud_adjust\\attachments\\", Section.c_str(), ".json");
+	FS.update_path(Output, "$app_data_root$", Name);
 
-	const auto* File = FS.exist(Path);
-	if (!File || File->vfs != 0xffffffff)
-	{
-		Msg("! Cannot save Offset Z without a loose attachment JSON: %s", Path);
-		return false;
-	}
-
-	const shared_str Output = File->wrap ? File->wrap : Path;
-	auto Json = ReadAttachmentPlacements<nlohmann::ordered_json>(Path);
-	if (!_valid(Offset) || Json.is_null() || !UpdateAttachmentAimZ(Json, Output.c_str(), Sight.c_str(), Offset) ||
-		!WriteAttachmentPlacements(Output.c_str(), Json))
+	auto Json = ReadAttachmentPlacements<nlohmann::ordered_json>(FS.exist(Output) ? Output : Source);
+	if (!_valid(Offset) || Json.is_null() || !UpdateAttachmentAimZ(Json, Output, Sight.c_str(), Offset) || !WriteAttachmentPlacements(Output, Json))
 	{
 		return false;
 	}
@@ -260,8 +253,8 @@ bool SInventoryItemDesc::ExportHudAimZOffsets(const shared_str& Section) const
 	string_path Name, Source, Output;
 	xr_strconcat(Name, "attachments\\", Section.c_str(), ".json");
 	FS.update_path(Source, "$game_config$", Name);
-	xr_strconcat(Output, "hud_adjust\\", Name);
-	FS.update_path(Output, "$app_data_root$", Output);
+	xr_strconcat(Name, "hud_adjust\\attachments\\", Section.c_str(), ".json");
+	FS.update_path(Output, "$app_data_root$", Name);
 
 	auto Json = ReadAttachmentPlacements<nlohmann::ordered_json>(FS.exist(Output) ? Output : Source);
 	if (Json.is_null())
