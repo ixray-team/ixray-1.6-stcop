@@ -445,35 +445,7 @@ public:
 		float endprob = 0.0f;
 	} light_misfire;
 
-	struct lens_zoom_params
-	{
-		float delta = 0.0f;
-		float target_position = 0.0f;
-		float speed = 0.0f;
-		float factor_min = 0.0f;
-		float factor_max = 0.0f;
-		float gyro_period = 0.0f;
-		float real_position = 0.0f;
-		float lens_factor_levels_count = 5.0f;
-		u32   last_gyro_snd_time = 0;
-		bool  need_lens_frame = false;
-		bool  AffectsSensitivity = true;
-		bool  force_zoom_sound = false;
-	} m_lens_zoom_params;
-
 	float ScopeAberration = 0.0f;
-
-	struct stepped_params
-	{
-		float max_value = 1.0f;
-		float min_value = 0.0f;
-		float cur_value = 0.5f;
-		int cur_step = 1;
-		int steps = 2;
-		float jitter = 0.1f;
-		float min_factor = 0.0f;
-		s32 lens_night_brightness_saved_step = -1;
-	} m_lens_night_brightness;
 
 
 	struct fast_kick_params
@@ -495,18 +467,19 @@ public:
 		bool bBlockQKGLM = false;
 	} m_fast_kick_params;
 
-	bool IsLensedScopeInstalled() const { return m_lens_zoom_params.need_lens_frame; }
-	bool DoesLensFrameAffectSensitivity() const { return m_lens_zoom_params.AffectsSensitivity; }
+	template <typename T>
+	T* ScopeComponent() const
+	{
+		const PIItem Sight = ActiveSightAttachment();
+		const CInventoryItem* Self = this;
+		return Sight && Sight != Self ? Sight->object().GetComponent<T>() : const_cast<CWeapon*>(this)->GetComponent<T>();
+	}
+
+	bool IsLensedScopeInstalled() const;
+	bool DoesLensFrameAffectSensitivity() const;
 	float GetLensFOV() const;
-	void LoadLensParams(const shared_str& sect);
-	void LoadNightBrightnessParamsFromSection(shared_str sect);
-	void ChangeNightBrightness(int steps);
-	void SetNightBrightness(int steps, bool use_sound);
 	void UpdateZoomCrosshairUI();
-	void SetLensParams(lens_zoom_params& params);
-	void UpdateLensFactor(u32 timedelta);
 	void MakeWeaponKick(Fvector& pos, Fvector& dir);
-	float GetNightPPEFactor();
 
 
 	float m_fMisfireAfterProblemsLevel = 10.0f;

@@ -39,6 +39,8 @@
 #include "ai/crow/ai_crow.h"
 #include "ai/monsters/bloodsucker/bloodsucker.h"
 #include "Weapons/Components/WeaponAmmoBones.h"
+#include "Weapons/Components/ScopeLensZoom.h"
+#include "Weapons/Components/ScopeBrightness.h"
 #include "Weapons/Components/HudCartridges.h"
 #include "WeaponAmmo.h"
 #include "ParticlesObject.h"
@@ -302,6 +304,9 @@ void CWeapon::Load		(const char* section)
 	inherited::Load					(section);
 	CShootingObject::Load			(section);
 	LoadVfxScales(section);
+
+	GetOrCreateComponent<TScopeLensZoom>();
+	GetOrCreateComponent<TScopeBrightness>();
 
 	if (pSettings->line_exist(section, "laser_installed") && pSettings->r_bool(section, "laser_installed"))
 	{
@@ -611,11 +616,6 @@ void CWeapon::Load		(const char* section)
 	light_misfire.startprob = pSettings->read_if_exists<float>(section, "light_misfire_start_probability", 1.0f);
 	light_misfire.endprob = pSettings->read_if_exists<float>(section, "light_misfire_end_probability", 0.0f);
 
-	LoadLensParams(section);
-
-	m_lens_zoom_params.target_position = 1.0f;
-	m_lens_zoom_params.last_gyro_snd_time = Device.dwTimeGlobal;
-
 	if (SoundExist(section, "snd_scope_brightness_plus"))
 	{
 		m_sounds.LoadSound(section, "snd_scope_brightness_plus", "sndScopeBrightnessPlus", false, SOUND_TYPE_ITEM_TAKING);
@@ -657,7 +657,10 @@ void CWeapon::Load		(const char* section)
 		scope_sect = GetScopeName();
 	}
 
-	LoadNightBrightnessParamsFromSection(scope_sect);
+	if (TScopeBrightness* Brightness = GetComponent<TScopeBrightness>())
+	{
+		Brightness->Load(scope_sect, m_upgrades);
+	}
 
 	m_mags_capacity.clear();
 	for (int i = 0; i < m_ammoTypes.size(); i++)
@@ -1574,8 +1577,15 @@ void CWeapon::save(NET_Packet& output_packet)
 	save_data(m_bTacticalTorchStatus, output_packet);
 	save_data(m_bJustAfterReload, output_packet);
 	save_data(m_LastShotAmmoType, output_packet);
-	save_data(m_lens_zoom_params.target_position, output_packet);
-	save_data(m_lens_night_brightness.cur_step, output_packet);
+	if (TScopeLensZoom* Lens = GetComponent<TScopeLensZoom>())
+	{
+		save_data(Lens->target_position, output_packet);
+	}
+
+	if (TScopeBrightness* Brightness = GetComponent<TScopeBrightness>())
+	{
+		save_data(Brightness->cur_step, output_packet);
+	}
 
 	save_data(m_bHaveShell, output_packet);
 	save_data(m_bNeedPumpState, output_packet);
@@ -1596,8 +1606,16 @@ void CWeapon::load(IReader& input_packet)
 	load_data(m_bTacticalTorchStatus, input_packet);
 	load_data(m_bJustAfterReload, input_packet);
 	load_data(m_LastShotAmmoType, input_packet);
-	load_data(m_lens_zoom_params.target_position, input_packet);
-	load_data(m_lens_night_brightness.lens_night_brightness_saved_step, input_packet);
+	if (TScopeLensZoom* Lens = GetComponent<TScopeLensZoom>())
+	{
+		load_data(Lens->target_position, input_packet);
+	}
+
+	if (TScopeBrightness* Brightness = GetComponent<TScopeBrightness>())
+	{
+		load_data(Brightness->saved_step, input_packet);
+		Brightness->SetStep(Brightness->saved_step);
+	}
 
 	load_data(m_bHaveShell, input_packet);
 	load_data(m_bNeedPumpState, input_packet);
@@ -1624,6 +1642,15 @@ void CWeapon::Serialize(ISaveObject& Object)
 	{
 		inherited::Serialize(Object);
 		Object << AmmoElapsed.data << m_cur_scope << m_flagsAddOnState << AmmoType.data << m_zoom_params.m_bIsZoomModeNow;
+		if (TScopeLensZoom* Lens = GetComponent<TScopeLensZoom>())
+		{
+			Lens->Serialize(Object);
+		}
+
+		if (TScopeBrightness* Brightness = GetComponent<TScopeBrightness>())
+		{
+			Brightness->Serialize(Object);
+		}
 
 		if (!Object.IsSave()) {
 			UpdateAddonsVisibility();
@@ -1867,7 +1894,8 @@ void CWeapon::UpdateCL()
 	{
 		if (TWeaponNightVision* NightVision = GetComponent<TWeaponNightVision>())
 		{
-			const float Factor = GetNightPPEFactor();
+			const TScopeBrightness* Brightness = ScopeComponent<TScopeBrightness>();
+			const float Factor = Brightness ? Brightness->GetPPEFactor() : 1.0f;
 			if (!need_renderable() && Factor > EPS)
 			{
 				if (!NightVision->IsActive())
@@ -1925,7 +1953,10 @@ void CWeapon::UpdateCL()
 		}
 	}
 
-	UpdateLensFactor(delta);
+	if (TScopeLensZoom* Lens = ScopeComponent<TScopeLensZoom>(); Lens && Lens->Update(delta))
+	{
+		PlaySound("sndScopeZoomGyro", get_LastFP());
+	}
 
 	{
 		s32 autoaim_period = GetAutoAimPeriod();
@@ -2252,9 +2283,18 @@ void CWeapon::UpdateSight(PIItem PreviousSight)
 			const bool WeaponScopePip = pSettings->read_if_exists<bool>(cNameSect(), "scope_pip", false);
 			ScopePictureInPicture = pSettings->read_if_exists<bool>(sect, "scope_pip", WeaponScopePip);
 		}
-		LoadLensParams(sect);
-		LoadNightBrightnessParamsFromSection(sect);
+		if (TScopeLensZoom* Lens = GetComponent<TScopeLensZoom>(); Lens && m_sights.empty())
+		{
+			Lens->Load(sect);
+		}
+
+		if (TScopeBrightness* Brightness = GetComponent<TScopeBrightness>(); Brightness && m_sights.empty())
+		{
+			Brightness->Load(sect, m_upgrades);
+		}
 	}
+
+	UpdateZoomCrosshairUI();
 
 	if (PreviousSight != ActiveSightAttachment())
 	{
@@ -2275,19 +2315,6 @@ void CWeapon::RefreshSightZoom()
 	{
 		SetZoomFactor(m_fRTZoomFactor);
 	}
-}
-
-void CWeapon::LoadLensParams(const shared_str& sect)
-{
-	m_lens_zoom_params.factor_min = pSettings->read_if_exists<float>(sect, "min_lens_factor", 1.0f);
-	m_lens_zoom_params.factor_max = pSettings->read_if_exists<float>(sect, "max_lens_factor", 1.0f);
-	m_lens_zoom_params.need_lens_frame = pSettings->read_if_exists<bool>(sect, "need_lens_frame", false);
-	m_lens_zoom_params.AffectsSensitivity = pSettings->read_if_exists<bool>(sect, "lens_frame_affects_on_sensitivity", true);
-	m_lens_zoom_params.speed = pSettings->read_if_exists<float>(sect, "lens_speed", 0.0f);
-	m_lens_zoom_params.gyro_period = pSettings->read_if_exists<float>(sect, "lens_gyro_sound_period", 0.0f);
-	m_lens_zoom_params.lens_factor_levels_count = pSettings->read_if_exists<float>(sect, "lens_factor_levels_count", 5.0f);
-	m_lens_zoom_params.delta = 1.0f / m_lens_zoom_params.lens_factor_levels_count;
-	m_lens_zoom_params.force_zoom_sound = pSettings->read_if_exists<bool>(sect, "force_zoom_sound", false);
 }
 
 bool CWeapon::SightLocal(attachable_hud_item* Item, PIItem Sight, Fmatrix& Local)
@@ -2769,7 +2796,16 @@ bool CWeapon::Action(u16 cmd, u32 flags)
 		{
 			if ((flags & CMD_START) && !IsAltZoomed() && IsZoomEnabled() && IsZoomed() && GetState() == eIdle && !IsActionProcessing())
 			{
-				ChangeNightBrightness(cmd == kBRIGHTNESS_MINUS  ? -1 : 1);
+				if (TScopeBrightness* Brightness = ScopeComponent<TScopeBrightness>())
+				{
+					const int Last = Brightness->cur_step;
+					Brightness->SetStep(Last + (cmd == kBRIGHTNESS_MINUS ? -1 : 1));
+					if (Last != Brightness->cur_step)
+					{
+						PlaySound(Last > Brightness->cur_step ? "sndScopeBrightnessMinus" : "sndScopeBrightnessPlus", get_LastFP());
+						UpdateZoomCrosshairUI();
+					}
+				}
 				return true;
 			}
 		}break;
@@ -4671,7 +4707,8 @@ void CWeapon::RenderScopeUI()
 		if (TWeaponNightVision* NightVision = GetComponent<TWeaponNightVision>())
 		{
 			NightVision->SwitchNightVision(false);
-			NightVision->UpdateScopePostprocess(GetNightPPEFactor());
+			const TScopeBrightness* Brightness = ScopeComponent<TScopeBrightness>();
+			NightVision->UpdateScopePostprocess(Brightness ? Brightness->GetPPEFactor() : 1.0f);
 		}
 	}
 	if (ScopeUIQuery())
@@ -5001,14 +5038,7 @@ bool CWeapon::IsHudModeNow()
 
 void CWeapon::ZoomInc()
 {
-	float dt = m_lens_zoom_params.delta;
-	float oldpos = m_lens_zoom_params.target_position;
-
-	m_lens_zoom_params.target_position += dt;
-
-	SetLensParams(m_lens_zoom_params);
-
-	if ((m_lens_zoom_params.target_position != oldpos) && (m_lens_zoom_params.force_zoom_sound || (m_lens_zoom_params.factor_min != m_lens_zoom_params.factor_max)) && (abs(oldpos - m_lens_zoom_params.target_position) > 0.0001f))
+	if (TScopeLensZoom* Lens = ScopeComponent<TScopeLensZoom>(); Lens && Lens->Step(Lens->delta))
 	{
 		PlaySound("sndScopeZoomPlus", get_LastFP());
 	}
@@ -5035,14 +5065,7 @@ void CWeapon::ZoomInc()
 
 void CWeapon::ZoomDec()
 {
-	float dt = m_lens_zoom_params.delta;
-	float oldpos = m_lens_zoom_params.target_position;
-
-	m_lens_zoom_params.target_position -= dt;
-
-	SetLensParams(m_lens_zoom_params);
-
-	if ((m_lens_zoom_params.target_position != oldpos) && (m_lens_zoom_params.force_zoom_sound || (m_lens_zoom_params.factor_min != m_lens_zoom_params.factor_max)) && (abs(oldpos - m_lens_zoom_params.target_position) > 0.0001f))
+	if (TScopeLensZoom* Lens = ScopeComponent<TScopeLensZoom>(); Lens && Lens->Step(-Lens->delta))
 	{
 		PlaySound("sndScopeZoomMinus", get_LastFP());
 	}
@@ -5848,238 +5871,39 @@ bool CWeapon::IsActionProcessing() const
 	return is_suicide;
 }
 
+bool CWeapon::IsLensedScopeInstalled() const
+{
+	const TScopeLensZoom* Lens = ScopeComponent<TScopeLensZoom>();
+	return Lens && Lens->need_lens_frame;
+}
+
+bool CWeapon::DoesLensFrameAffectSensitivity() const
+{
+	const TScopeLensZoom* Lens = ScopeComponent<TScopeLensZoom>();
+	return !Lens || Lens->AffectsSensitivity;
+}
+
 float CWeapon::GetLensFOV() const
 {
-	float factor = m_lens_zoom_params.factor_min + (m_lens_zoom_params.factor_max - m_lens_zoom_params.factor_min) * m_lens_zoom_params.real_position;
-
-	float fov = (g_fov / 2.0f) * PI / 180.0f;
-	float result = 2.0f * atan(tan(fov) / factor) * 180.0f / PI;
-
-	return result;
-}
-
-void CWeapon::LoadNightBrightnessParamsFromSection(shared_str sect)
-{
-	stepped_params last = m_lens_night_brightness;
-
-	m_lens_night_brightness.max_value = pSettings->read_if_exists<float>(sect, "max_night_brightness", 1.0f) / 3.0f;
-	m_lens_night_brightness.min_value = pSettings->read_if_exists<float>(sect, "min_night_brightness", 1.0f) / 3.0f;
-	m_lens_night_brightness.steps = pSettings->read_if_exists<u32>(sect, "steps_brightness", 0);
-	m_lens_night_brightness.jitter = pSettings->read_if_exists<float>(sect, "jitter_brightness", 1.0f);
-	m_lens_night_brightness.min_factor = pSettings->read_if_exists<float>(sect, "scope_nightvision_min_factor", 0.0f);
-
-	u32 DefaultStep = pSettings->read_if_exists<u32>(sect, "default_brightness_step", m_lens_night_brightness.steps);
-	for (const shared_str& Upgrade : m_upgrades)
-	{
-		const shared_str Parameters = pSettings->r_string(Upgrade, "section");
-		float Value;
-		if (process_if_exists_set(Parameters.c_str(), "max_night_brightness", Value, false))
-		{
-			m_lens_night_brightness.max_value = Value / 3.0f;
-		}
-		if (process_if_exists_set(Parameters.c_str(), "min_night_brightness", Value, false))
-		{
-			m_lens_night_brightness.min_value = Value / 3.0f;
-		}
-		if (process_if_exists_set(Parameters.c_str(), "steps_brightness", m_lens_night_brightness.steps, false))
-		{
-			DefaultStep = m_lens_night_brightness.steps;
-		}
-		process_if_exists_set(Parameters.c_str(), "default_brightness_step", DefaultStep, false);
-		process_if_exists_set(Parameters.c_str(), "jitter_brightness", m_lens_night_brightness.jitter, false);
-		process_if_exists_set(Parameters.c_str(), "scope_nightvision_min_factor", m_lens_night_brightness.min_factor, false);
-	}
-
-	bool b_r2 = LightingModeIsDynamic();
-
-	if (!b_r2 && m_lens_night_brightness.max_value > 1.0f)
-	{
-		m_lens_night_brightness.max_value = 1.0f;
-	}
-
-	if (abs(m_lens_night_brightness.max_value - last.max_value) > EPS || fabs(m_lens_night_brightness.min_value - last.min_value) > EPS || m_lens_night_brightness.steps != last.steps)
-	{
-		if (m_lens_night_brightness.lens_night_brightness_saved_step >= 0 && m_lens_night_brightness.steps > 0)
-		{
-			m_lens_night_brightness.cur_step = m_lens_night_brightness.lens_night_brightness_saved_step;
-			m_lens_night_brightness.lens_night_brightness_saved_step = -1;
-		}
-		else
-		{
-			m_lens_night_brightness.cur_step = DefaultStep;
-		}
-
-		SetNightBrightness(m_lens_night_brightness.cur_step, false);
-	}
-}
-
-void CWeapon::ChangeNightBrightness(int steps)
-{
-	if (m_lens_night_brightness.steps == 0)
-	{
-		m_lens_night_brightness.cur_value = m_lens_night_brightness.min_value;
-		return;
-	}
-
-	SetNightBrightness(m_lens_night_brightness.cur_step + steps, true);
-}
-
-void CWeapon::SetNightBrightness(int steps, bool use_sound)
-{
-	int last_steps = m_lens_night_brightness.cur_step;
-
-	m_lens_night_brightness.cur_step = steps;
-	if (m_lens_night_brightness.cur_step <= 0)
-	{
-		m_lens_night_brightness.cur_step = 0;
-		m_lens_night_brightness.cur_value = m_lens_night_brightness.min_value;
-	}
-	else if (m_lens_night_brightness.cur_step >= m_lens_night_brightness.steps)
-	{
-		m_lens_night_brightness.cur_step = m_lens_night_brightness.steps;
-		m_lens_night_brightness.cur_value = m_lens_night_brightness.max_value;
-	}
-	else
-	{
-		float delta = (m_lens_night_brightness.max_value - m_lens_night_brightness.min_value) / m_lens_night_brightness.steps;
-		m_lens_night_brightness.cur_value = m_lens_night_brightness.min_value + delta * m_lens_night_brightness.cur_step;
-	}
-
-	if (use_sound)
-	{
-		if (last_steps > m_lens_night_brightness.cur_step)
-		{
-			PlaySound("sndScopeBrightnessMinus", get_LastFP());
-		}
-		else if (last_steps < m_lens_night_brightness.cur_step)
-		{
-			PlaySound("sndScopeBrightnessPlus", get_LastFP());
-		}
-	}
-
-	if (last_steps != m_lens_night_brightness.cur_step)
-	{
-		UpdateZoomCrosshairUI();
-	}
+	const TScopeLensZoom* Lens = ScopeComponent<TScopeLensZoom>();
+	return Lens ? Lens->GetFOV() : g_fov;
 }
 
 void CWeapon::UpdateZoomCrosshairUI()
 {
-	if (m_UIScope != nullptr)
+	const TScopeBrightness* Brightness = ScopeComponent<TScopeBrightness>();
+	if (m_UIScope != nullptr && Brightness && m_UIScope->WindowName() == "switchable_zoom_wnd")
 	{
-		if (m_UIScope->WindowName() == "switchable_zoom_wnd")
+		for (int i = 0; i <= Brightness->steps; ++i)
 		{
-			for (int i = 0; i <= m_lens_night_brightness.steps; ++i)
+			static shared_str child_name;
+			child_name.printf("auto_static_%d", i);
+			if (CUIWindow* child = m_UIScope->FindChild(child_name))
 			{
-				static shared_str child_name;
-				child_name.printf("auto_static_%d", i);
-				if (CUIWindow* child = m_UIScope->FindChild(child_name))
-				{
-					child->Show(i == m_lens_night_brightness.cur_step);
-				}
+				child->Show(i == Brightness->cur_step);
 			}
 		}
 	}
-}
-
-void CWeapon::SetLensParams(lens_zoom_params& params)
-{
-	if (params.factor_max < params.factor_min)
-	{
-		float t = params.factor_min;
-		params.factor_min = params.factor_max;
-		params.factor_max = t;
-	}
-
-	if (params.target_position < 0.0f)
-	{
-		params.target_position = 0.0f;
-	}
-	else if (params.target_position > 1.0f)
-	{
-		params.target_position = 1.0f;
-	}
-
-	if (params.real_position < 0.0f)
-	{
-		params.real_position = 0.0f;
-	}
-	else if (params.real_position > 1.0f)
-	{
-		params.real_position = 1.0f;
-	}
-
-	m_lens_zoom_params = params;
-}
-
-void CWeapon::UpdateLensFactor(u32 timedelta)
-{
-	lens_zoom_params lens_params_tmp = m_lens_zoom_params;
-	lens_zoom_params lens_params_final = lens_params_tmp;
-
-	float dt_needed = lens_params_tmp.target_position - lens_params_tmp.real_position;
-
-	if (lens_params_tmp.speed < EPS)
-	{
-		lens_params_final.real_position = lens_params_tmp.target_position;
-		SetLensParams(lens_params_final);
-	}
-	else if (abs(dt_needed) > EPS)
-	{
-		if (lens_params_tmp.gyro_period > EPS)
-		{
-			float zoom_remains = abs(dt_needed) / lens_params_tmp.speed;
-			float snd_remains = lens_params_tmp.gyro_period - Device.GetTimeDeltaSafe(lens_params_tmp.last_gyro_snd_time) / 1000.0f;
-
-			if (snd_remains > zoom_remains && snd_remains > 0.0f)
-			{
-				lens_params_tmp.speed = abs(dt_needed) / snd_remains;
-			}
-		}
-
-		float dt = timedelta * lens_params_tmp.speed / 1000.0f;
-
-		if (dt < abs(dt_needed))
-		{
-			if (lens_params_tmp.gyro_period > EPS)
-			{
-				if (Device.GetTimeDeltaSafe(lens_params_tmp.last_gyro_snd_time) / 1000.0f > lens_params_tmp.gyro_period)
-				{
-					PlaySound("sndScopeZoomGyro", get_LastFP());
-					lens_params_final.last_gyro_snd_time = Device.dwTimeGlobal;
-				}
-			}
-			lens_params_final.real_position += copysign(dt, dt_needed);
-		}
-		else
-		{
-			lens_params_final.real_position = lens_params_tmp.target_position;
-		}
-
-		SetLensParams(lens_params_final);
-	}
-}
-
-float CWeapon::GetNightPPEFactor()
-{
-	float val = -1.0f;
-	float min_factor = m_lens_night_brightness.min_factor;
-
-	if (min_factor < 0.0f)
-	{
-		min_factor = 0.0f;
-	}
-
-	if (min_factor > 1.0f)
-	{
-		min_factor = 1.0f;
-	}
-
-	float brightness = (m_lens_night_brightness.steps > 0) ? m_lens_night_brightness.cur_step / static_cast<float>(m_lens_night_brightness.steps) : 1.0f;
-
-	val = min_factor + (1.0f - min_factor) * brightness;
-
-	return val;
 }
 
 void CWeapon::MakeWeaponKick(Fvector& pos, Fvector& dir)

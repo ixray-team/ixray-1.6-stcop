@@ -3,6 +3,7 @@
 #include "Actor.h"
 #include "Torch.h"
 #include "EffectorNightVision.h"
+#include "Weapons/Components/ScopeBrightness.h"
 #include "ControllerAutoaim.h"
 #include "EncyclopediaCatalog.h"
 #include "HUDManager.h"
@@ -2355,8 +2356,9 @@ void CActor::UpdateCL()
 			Device.hudViewportData.renderZoomRotateFactor = pWeapon->GetAimFactor() * (1.0f - pWeapon->GetAltAimFactor());
 			Device.hudViewportData.isRenderActive = !pWeapon->IsGrenadeMode() && pWeapon->IsScopeAttached() && Device.hudViewportData.renderZoomRotateFactor > 0.0f && pWeapon->GetZoomFactor() > 0.0f;
 			Device.hudViewportData.ActorWeaponCondition = pWeapon->GetCondition();
-			Device.hudViewportData.renderScopeBrightnessValue = pWeapon->m_lens_night_brightness.cur_value;
-			Device.hudViewportData.renderScopeBrightnessJitterValue = pWeapon->m_lens_night_brightness.jitter;
+			const TScopeBrightness* Brightness = pWeapon->ScopeComponent<TScopeBrightness>();
+			Device.hudViewportData.renderScopeBrightnessValue = Brightness ? Brightness->cur_value : 0.0f;
+			Device.hudViewportData.renderScopeBrightnessJitterValue = Brightness ? Brightness->jitter : 0.0f;
 			Device.hudViewportData.ScopeAberration = pWeapon->ScopeAberration;
 		}
 	}

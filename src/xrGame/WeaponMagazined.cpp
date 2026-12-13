@@ -4,6 +4,8 @@
 #include <algorithm>
 
 #include "WeaponMagazined.h"
+#include "Weapons/Components/ScopeLensZoom.h"
+#include "Weapons/Components/ScopeBrightness.h"
 #include "Actor.h"
 #include "Scope.h"
 #include "Silencer.h"
@@ -3049,8 +3051,17 @@ void CWeaponMagazined::InitAddons()
 
 			m_scope_recoil.m_fScopeAttachedRecoilReduction = pSettings->read_if_exists<float>(get_scope_section, "scope_attached_recoil_reduction", 1.0f);
 
-			LoadLensParams(get_scope_section);
-			LoadNightBrightnessParamsFromSection(get_scope_section);
+			if (TScopeLensZoom* Lens = GetComponent<TScopeLensZoom>())
+			{
+				Lens->Load(get_scope_section);
+			}
+
+			if (TScopeBrightness* Brightness = GetComponent<TScopeBrightness>())
+			{
+				Brightness->Load(get_scope_section, m_upgrades);
+			}
+
+			UpdateZoomCrosshairUI();
 
 			get_scope_section = GetNameWithAttachmentScope();
 
@@ -3085,9 +3096,15 @@ void CWeaponMagazined::InitAddons()
 
 		LoadScopeEffects(get_scope_section.c_str());
 
-		const shared_str lens_section = m_sights.empty() ? get_scope_section : GetScopeName();
-		LoadLensParams(lens_section);
-		LoadNightBrightnessParamsFromSection(lens_section);
+		if (TScopeLensZoom* Lens = GetComponent<TScopeLensZoom>(); Lens && m_sights.empty())
+		{
+			Lens->Load(get_scope_section);
+		}
+
+		if (TScopeBrightness* Brightness = GetComponent<TScopeBrightness>(); Brightness && m_sights.empty())
+		{
+			Brightness->Load(get_scope_section, m_upgrades);
+		}
 
 		if (SoundExist(get_scope_section.c_str(), "snd_reload"))
 		{
