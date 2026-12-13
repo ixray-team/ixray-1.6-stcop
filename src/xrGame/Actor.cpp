@@ -1684,50 +1684,6 @@ void CActor::g_Physics			(Fvector& _accel, float jump, float dt)
 	}
 }
 
-float g_base_fov = 67.5f;
-float g_fov = g_base_fov;
-
-float CActor::currentFOV()
-{
-	if (IsTalking()) 
-	{
-		return g_fov;
-	}
-
-	const float SprintFov = m_SprintFovFactor * fSprintFactor;
-	g_fov = g_base_fov + SprintFov;
-
-	if (!psHUD_Flags.is(HUD_WEAPON | HUD_WEAPON_RT | HUD_WEAPON_RT2))
-	{
-		return g_fov;
-	}
-	
-	CWeapon* pWeapon = inventory().ActiveItem() ? inventory().ActiveItem()->cast_weapon() : nullptr;
-
-	const bool rig = pWeapon && !pWeapon->ZoomTexture() && CCameraRig::Enabled();
-	const float aim = rig ? pWeapon->GetAimFactor() : 1.f;
-
-	if (eacFreeLook != cam_active && pWeapon && (rig ? aim > 0.f : pWeapon->IsZoomed()) && (!pWeapon->ZoomTexture() || (!pWeapon->IsRotatingToZoom() && pWeapon->ZoomTexture())))
-	{
-		const float zoom_factor = pWeapon->IsZoomed() ? pWeapon->GetZoomFactor() : pWeapon->GetRTZoomFactor();
-		const float blend = aim * aim * (3.f - 2.f * aim) * (rig ? 1.f - pWeapon->AimReloadFovOut : 1.f);
-		static const bool isAltFovCalc = EngineExternal()[EEngineExternalGame::EnableAlternateZoomFovCalc];
-		if (isAltFovCalc)
-		{
-			float fov = (g_fov / 2.f) * PI / 180.f;
-			return lerp(g_fov, 2.f * atan(tan(fov) / zoom_factor) * 180.f / PI, blend);
-		}
-		else
-		{
-			return lerp(g_fov, zoom_factor * (0.75f) + SprintFov, blend);
-		}
-	}
-	else
-	{
-		return g_fov;
-	}
-}
-
 float	NET_Jump = 0;
 static bool bLook_cam_fp_zoom = false;
 extern ENGINE_API int m_look_cam_fp_zoom;
@@ -1836,39 +1792,6 @@ bool hovering_checker(CActor* who)
 	}
 
 	return false;
-}
-
-void CActor::UpdateLensFOV(CWeapon* wpn, float value)
-{
-	if (wpn == nullptr)
-	{
-		LensFovBlend = 0.0f;
-		return;
-	}
-
-	const float aim_factor = wpn->GetAimFactor();
-	bool use_smooth = wpn->Allow3DScopes() && aim_factor > 0.0f && aim_factor <= 1.0f;
-	const float alt_aim_factor = wpn->GetAltAimFactor();
-	float target = 0.0f;
-	if ((use_smooth || aim_factor > 0.999f && alt_aim_factor == 0.0f) && !wpn->IsGrenadeMode() && wpn->IsLensedScopeInstalled())
-	{
-		const float dec_factor = alt_aim_factor > 0.0f && alt_aim_factor <= 1.0f ? 1.0f - alt_aim_factor : (wpn->IsAltZoomed() ? 0.0f : 1.0f);
-		const float reload_out = CCameraRig::Enabled() ? 1.0f - std::clamp(wpn->AimReloadLensOut, 0.0f, 1.0f) : 1.0f;
-		target = (use_smooth ? aim_factor * dec_factor : 1.0f) * reload_out;
-
-		const float lens_fov = wpn->GetLensFOV();
-		const float fov_rate = 1.0f - expf(-12.0f * Device.fTimeDelta);
-		LensFovValue = LensFovBlend > 0.0f ? _lerp(LensFovValue, lens_fov, fov_rate) : lens_fov;
-	}
-
-	const float max_step = 6.0f * Device.fTimeDelta;
-	LensFovBlend += std::clamp(target - LensFovBlend, -max_step, max_step);
-	if (LensFovBlend > 0.0f)
-	{
-		value = _lerp(value, LensFovValue, LensFovBlend);
-	}
-
-	Cameras().SetCameraFov(value);
 }
 
 #include "game_sv_mp.h"
@@ -2050,13 +1973,13 @@ void CActor::UpdateCL()
 
 	UpdateInventoryOwner(Device.dwTimeDelta);
 
-	float current_fov = currentFOV();
+	const float CurrentFOV = g_fov;
 
 	if (m_holder)
 	{
 		if (CCar* car = m_holder->cast_car())
 		{
-			car->UpdateEx(current_fov);
+			car->UpdateEx(CurrentFOV);
 		}
 	}
 	else if (g_Alive())
@@ -2263,7 +2186,9 @@ void CActor::UpdateCL()
 
 	Check_for_AutoPickUp();
 
-	cam_Update(Device.fTimeDelta, current_fov);
+	BeforeCamUpdate();
+	cam_Update(Device.fTimeDelta, m_CurrentFov);
+	AfterCamUpdate();
 
 	if (Level().CurrentEntity() == this)
 	{
@@ -2413,8 +2338,8 @@ void CActor::UpdateCL()
 			psHUD_Flags.set( HUD_CROSSHAIR_RT2, B );
 			psHUD_Flags.set( HUD_DRAW_RT,		pWeapon->show_indicators() );
 			Device.hudViewportData.renderZoomFactor = pWeapon->GetZoomFactor();
-			Device.hudViewportData.renderZoomRotateFactor = pWeapon->GetAimFactor();
-			Device.hudViewportData.isRenderActive = !pWeapon->IsGrenadeMode() && pWeapon->IsScopeAttached() && (pWeapon->GetAimFactor() > 0.0f) && (pWeapon->GetZoomFactor() > 0.0f);
+			Device.hudViewportData.renderZoomRotateFactor = pWeapon->GetAimFactor() * (1.0f - pWeapon->GetAltAimFactor());
+			Device.hudViewportData.isRenderActive = !pWeapon->IsGrenadeMode() && pWeapon->IsScopeAttached() && Device.hudViewportData.renderZoomRotateFactor > 0.0f && pWeapon->GetZoomFactor() > 0.0f;
 			Device.hudViewportData.ActorWeaponCondition = pWeapon->GetCondition();
 			Device.hudViewportData.renderScopeBrightnessValue = pWeapon->m_lens_night_brightness.cur_value;
 			Device.hudViewportData.renderScopeBrightnessJitterValue = pWeapon->m_lens_night_brightness.jitter;

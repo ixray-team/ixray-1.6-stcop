@@ -29,6 +29,9 @@
 ENGINE_API extern float psHUD_FOV;
 ENGINE_API extern float psHUD_FOV_def;
 
+float g_base_fov = 67.5f;
+float g_fov = g_base_fov;
+
 void CActor::cam_Set	(EActorCameras style)
 {
 	if (style < 0 || style >= eacMaxCam || cameras[style] == nullptr)
@@ -396,6 +399,82 @@ static const float	ik_cam_shift_tolerance = 0.2f;
 static const float	ik_cam_shift_speed = 0.01f;
 #endif
 
+void CActor::BeforeCamUpdate()
+{
+	if (IsTalking())
+	{
+		m_CurrentFov = g_fov;
+		return;
+	}
+
+	g_fov = g_base_fov + m_SprintFovFactor * fSprintFactor;
+	m_CurrentFov = g_fov;
+
+	CWeapon* Weapon = inventory().ActiveItem() ? inventory().ActiveItem()->cast_weapon() : nullptr;
+	if (!Weapon || eacFreeLook == cam_active || !psHUD_Flags.is(HUD_WEAPON | HUD_WEAPON_RT | HUD_WEAPON_RT2) || (Weapon->ZoomTexture() && Weapon->IsRotatingToZoom()))
+	{
+		return;
+	}
+
+	const float Aim = Weapon->GetAimFactor();
+	if (!Weapon->IsZoomed() && Aim <= 0.0f)
+	{
+		return;
+	}
+
+	const float ZoomFactor = Weapon->IsZoomed() ? Weapon->GetZoomFactor() : Weapon->GetRTZoomFactor();
+	static const bool AltFovCalc = EngineExternal()[EEngineExternalGame::EnableAlternateZoomFovCalc];
+	m_CurrentFov = lerp(g_fov, AltFovCalc ? 2.0f * atan(tan(g_fov * 0.5f * PI / 180.0f) / ZoomFactor) * 180.f / PI : ZoomFactor * 0.75f + g_fov - g_base_fov,
+		Aim * Aim * (3.0f - 2.0f * Aim) * (1.0f - Weapon->AimReloadFovOut));
+}
+
+void CActor::AfterCamUpdate()
+{
+	if (m_holder || Level().CurrentEntity() != this)
+	{
+		return;
+	}
+
+	UpdateLensFOV(inventory().ActiveItem() ? inventory().ActiveItem()->cast_weapon() : nullptr);
+
+	if (Level().Cameras().GetCamEffector(cefDemo) || cam_active > eacLookAt)
+	{
+		Level().Cameras().UpdateFromCamera(cam_Active());
+	}
+	else
+	{
+		Cameras().ApplyDevice(Device.fViewportNear);
+	}
+}
+
+void CActor::UpdateLensFOV(CWeapon* wpn)
+{
+	if (!wpn || !wpn->IsLensedScopeInstalled() || wpn->IsGrenadeMode() || wpn->IsAltZoomed() || IsCameraFocusActive() || IsTalking() || (cam_active != eacFirstEye && cam_active != eacLookAt))
+	{
+		return;
+	}
+
+	const float ReloadOut = std::clamp(wpn->AimReloadLensOut, 0.0f, 1.0f);
+	if (!wpn->Allow3DScopes())
+	{
+		if (wpn->GetAimFactor() > 0.999f && wpn->GetAltAimFactor() == 0.0f)
+		{
+			Cameras().SetCameraFov(_lerp(wpn->GetLensFOV(), g_fov, ReloadOut));
+		}
+
+		return;
+	}
+
+	const float Weight = wpn->GetAimFactor() * (1.0f - wpn->GetAltAimFactor()) * (1.0f - ReloadOut);
+	const bool PiP = cam_active == eacFirstEye && wpn->UseScopePictureInPicture() && !Level().Cameras().GetCamEffector(cefDemo) &&
+					 wpn->HudItemData() != nullptr && psHUD_Flags.is(HUD_WEAPON | HUD_WEAPON_RT | HUD_WEAPON_RT2 | HUD_DRAW_RT2);
+	Cameras().SetCameraFov(PiP ? g_fov : _lerp(g_fov, wpn->GetLensFOV(), Weight));
+	if (PiP && Weight > EPS_S)
+	{
+		Device.ScopeView.RequestView(wpn->GetLensFOV(), Weight, Device.dwFrame);
+	}
+}
+
 void CActor::UpdateHudFov(bool FirstPersonView)
 {
 	if (this != Level().CurrentControlEntity())
@@ -445,9 +524,6 @@ void CActor::cam_Update(float dt, float fFOV)
 		ResetCameraFocus();
 		return;
 	}
-
-	PIItem active_item = inventory().ActiveItem();
-	CHudItem* pItem = active_item != nullptr ? active_item->cast_hud_item() : nullptr;
 
 	// HUD FOV Update
 	UpdateHudFov(eacFirstEye == cam_active);
@@ -550,32 +626,6 @@ void CActor::cam_Update(float dt, float fFOV)
 	xform.transform_tiny(CamPivot);
 	fFOV = UpdateCameraFocus(CamPivot, fFOV, dt);
 
-	CWeapon* Weapon = pItem ? pItem->cast_weapon() : nullptr;
-	const bool Has3DLens = Weapon && Weapon->Allow3DScopes() && Weapon->IsLensedScopeInstalled();
-	const bool UseLensFov = Has3DLens && (cam_active == eacFirstEye || cam_active == eacLookAt) &&
-		!Weapon->IsAltZoomed() && !Weapon->IsGrenadeMode() && !IsCameraFocusActive() && !IsTalking();
-	float TargetFov = fFOV;
-	if (UseLensFov)
-	{
-		const float ReloadOut = CCameraRig::Enabled() ? std::clamp(Weapon->AimReloadLensOut, 0.0f, 1.0f) : 0.0f;
-		const bool UsePiP = cam_active == eacFirstEye && Level().CurrentEntity() == this && Weapon->UseScopePictureInPicture() &&
-			!Level().Cameras().GetCamEffector(cefDemo) && Weapon->HudItemData() != nullptr &&
-			psHUD_Flags.is(HUD_WEAPON | HUD_WEAPON_RT | HUD_WEAPON_RT2 | HUD_DRAW_RT2);
-		if (UsePiP)
-		{
-			TargetFov = g_fov;
-			const float Visibility = Weapon->GetAimFactor() * (1.0f - Weapon->GetAltAimFactor()) * (1.0f - ReloadOut);
-			if (Visibility > EPS_S)
-			{
-				Device.ScopeView.RequestView(Weapon->GetLensFOV(), Visibility, Device.dwFrame);
-			}
-		}
-		else
-		{
-			TargetFov = Weapon->IsZoomed() ? _lerp(Weapon->GetLensFOV(), g_fov, ReloadOut) : g_fov;
-		}
-	}
-
 	if (Level().CurrentEntity() == this)
 	{
 		cam_Active()->f_fov = fFOV;
@@ -583,7 +633,7 @@ void CActor::cam_Update(float dt, float fFOV)
 		
 		if (cam_active == eacFirstEye)
 		{
-			Cameras().Rig().Update(this, TargetFov);
+			Cameras().Rig().Update(this, fFOV);
 		}
 
 		const static bool fp_die = EngineExternal()[EEngineExternalGame::EnableFirstPersonDie];
@@ -629,24 +679,10 @@ void CActor::cam_Update(float dt, float fFOV)
 	}
 #endif
 
-	CCameraBase* Camera = cameras[cam_active == eacLookAt ? eacLookAt : eacFirstEye];
-	const float BaseFov = Camera->f_fov;
-	Camera->f_fov = UseLensFov ? TargetFov : BaseFov;
-	Cameras().UpdateFromCamera(Camera);
-	Camera->f_fov = BaseFov;
-	UpdateLensFOV(Has3DLens ? nullptr : Weapon, Cameras().Fov());
+	Cameras().UpdateFromCamera(cameras[cam_active == eacLookAt ? eacLookAt : eacFirstEye]);
 
 	if (Level().CurrentEntity() == this)
 	{
-		if (Level().Cameras().GetCamEffector(cefDemo) || cam_active > eacLookAt)
-		{
-			Level().Cameras().UpdateFromCamera(cam_Active());
-		}
-		else
-		{
-			Cameras().ApplyDevice(Device.fViewportNear);
-		}
-
 		if (eacFirstEye == cam_active)
 		{
 			// Stop auto-aiming after a period of time

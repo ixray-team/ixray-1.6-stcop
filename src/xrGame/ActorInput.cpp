@@ -815,7 +815,7 @@ float CActor::GetLookFovScale(const CWeapon* Weapon) const
 		return _lerp(FovScale, LensScale, AimFactor);
 	}
 
-	const bool LensFovActive = LensFovBlend > 0.0f || (Weapon->Allow3DScopes() && AimFactor > 0.0f);
+	const bool LensFovActive = Weapon->Allow3DScopes() ? AimFactor > 0.0f : AimFactor > 0.999f && Weapon->GetAltAimFactor() == 0.0f;
 	return LensFovActive ? Cameras().Fov() / g_fov : FovScale;
 }
 
