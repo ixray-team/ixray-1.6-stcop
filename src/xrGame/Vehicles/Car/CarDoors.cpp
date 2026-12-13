@@ -1403,23 +1403,17 @@ namespace CarDoorExit
 	}
 }
 
-void CCar::SDoor::GetExitPosition(Fvector& pos)
+bool CCar::SDoor::GetClosedDoorWorld(Fmatrix& DoorWorld)
 {
-	if (pcar == nullptr)
-	{
-		pos.set(0.f, 0.f, 0.f);
-		return;
-	}
+	if (pcar == nullptr || bone_id == BI_NONE)
+		return false;
+
 	IKinematics* K = PKinematics(pcar->Visual());
-	if (!K || bone_id == BI_NONE || bone_id >= K->LL_BoneCount() || bone_id >= pcar->bones_bind_forms.size())
-	{
-		pos = CarDoorExit::AboveDoor(*pcar, pcar->Position());
-		return;
-	}
+	if (!K || bone_id >= K->LL_BoneCount() || bone_id >= pcar->bones_bind_forms.size())
+		return false;
 
 	// Follow the cab, not the open leaf. Use the physics pose at which the
 	// character will be created, even if the closed door has no live geometry.
-	Fmatrix DoorWorld;
 	CPhysicsElement* Parent = joint ? joint->PFirst_element() : nullptr;
 	if (CPhysicsShell* Shell = pcar->PPhysicsShell(); !joint && Shell && Shell->isActive() && Shell->PKinematics() == K)
 	{
@@ -1443,6 +1437,42 @@ void CCar::SDoor::GetExitPosition(Fvector& pos)
 	else
 	{
 		DoorWorld.mul_43(pcar->XFORM(), joint ? closed_door_form_in_object : K->LL_GetTransform(bone_id));
+	}
+
+	return true;
+}
+
+Fvector CCar::SDoor::GetCollisionCenter()
+{
+	if (pcar == nullptr)
+		return Fvector{ 0.f, 0.f, 0.f };
+
+	Fmatrix DoorWorld;
+	if (!GetClosedDoorWorld(DoorWorld))
+		return pcar->Position();
+
+	Fobb Local = ExitCollisionBounds;
+	if (!CarDoorExit::HasFace(Local.m_halfsize) && !GetLocalDoorBounds(Local))
+		return DoorWorld.c;
+
+	Fobb World;
+	World.transform(Local, DoorWorld);
+	return World.m_translate;
+}
+
+void CCar::SDoor::GetExitPosition(Fvector& pos)
+{
+	if (pcar == nullptr)
+	{
+		pos.set(0.f, 0.f, 0.f);
+		return;
+	}
+
+	Fmatrix DoorWorld;
+	if (!GetClosedDoorWorld(DoorWorld))
+	{
+		pos = CarDoorExit::AboveDoor(*pcar, pcar->Position());
+		return;
 	}
 
 	Fobb Local = ExitCollisionBounds;

@@ -1043,6 +1043,11 @@ virtual void ApplyDamage(u16 level);
 		bool IsExitThroughDoor(const Fvector& pos,const Fvector& dir);
 		void BuildExitArea();
 		bool GetLocalDoorBounds(Fobb& OutBounds) const;
+		// Closed-door world matrix: follows the cab rather than the swung leaf.
+		bool GetClosedDoorWorld(Fmatrix& DoorWorld);
+		// Centre of the closed-door collision volume in world space. Falls back
+		// to the visual leaf bounds and then to the hinge position.
+		Fvector GetCollisionCenter();
 		void GetExitPosition(Fvector& pos);
 		Fvector GetWorldPosition();
 		Fvector GetClosedWorldPosition();
@@ -1836,6 +1841,10 @@ public:
 	bool					GetOutsideDoorAction	(const Fvector& look_pos, const Fvector& look_dir, EDoorAction& action);
 // 	bool					All_Doors_closed			();
 	SDoor*					GetNearestDoor				(Fvector look_pos, Fvector look_dir, bool special = false);
+	// The door the actor is entering through: the aimed door when it accepts
+	// entry, otherwise the enterable door whose closed collision centre is
+	// nearest to the actor point. Returns nullptr when no door accepts entry.
+	SDoor*					GetEnterDoor				(const Fvector& pos, const Fvector& dir, const Fvector& foot_pos, SDoor* Preferred);
 	u16						GetNearestBone				(Fvector look_pos, Fvector look_dir, float &range, bool trunk_test = false);
 	Fvector					GetNearestPoint				(const Fvector& Point) const;
 	Fvector					GetBindCenter				(){return bind_center;}

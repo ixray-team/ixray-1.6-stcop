@@ -2940,6 +2940,36 @@ bool CCar::Enter(const Fvector& pos,const Fvector& dir,const Fvector& foot_pos)
 	return false;
 }
 
+CCar::SDoor* CCar::GetEnterDoor(const Fvector& pos, const Fvector& dir, const Fvector& foot_pos, SDoor* Preferred)
+{
+	// The seat is chosen by the collision centre of the door the actor enters
+	// through, not by where the actor stands. An opened front door must not
+	// yield to a rear door that merely happens to be closer to the actor.
+	if (Preferred != nullptr && Preferred->CanEnter(pos, dir, foot_pos) && Preferred->IsDistOfSight(pos))
+		return Preferred;
+
+	Fvector EnterPoint;
+	EnterPoint.add(pos, foot_pos).mul(0.5f);
+
+	SDoor* BestDoor = nullptr;
+	float BestDistance = flt_max;
+	for (auto I = m_doors.begin(); I != m_doors.end(); ++I)
+	{
+		SDoor& Door = I->second;
+		if (!Door.CanEnter(pos, dir, foot_pos) || !Door.IsDistOfSight(pos))
+			continue;
+
+		const float Distance = Door.GetCollisionCenter().distance_to(EnterPoint);
+		if (BestDoor == nullptr || Distance < BestDistance)
+		{
+			BestDoor = &Door;
+			BestDistance = Distance;
+		}
+	}
+
+	return BestDoor;
+}
+
 bool CCar::Exit(const Fvector& pos,const Fvector& dir)
 {
 	SDoor* BestDoor = nullptr;
@@ -4563,18 +4593,23 @@ bool CCar::Use(const Fvector& pos,const Fvector& dir,const Fvector& foot_pos)
 				}
 			}
 		}
-		if (SDoor* Door = GetNearestDoor(pos, dir))
+		SDoor* AimedDoor = GetNearestDoor(pos, dir);
+		if (AimedDoor != nullptr)
 		{
-			if (Door->IsDistOfSight(pos) && (!Door->non_exitable || Door->non_enterable))
+			if (AimedDoor->IsDistOfSight(pos) && (!AimedDoor->non_exitable || AimedDoor->non_enterable))
 			{
-				Door->Use();
-				if (Door->state != SDoor::broken)
+				AimedDoor->Use();
+				if (AimedDoor->state != SDoor::broken)
 					return false;
 			}
 		}
 		if(Enter(pos,dir,foot_pos))
 		{
-			m_pending_seat = SelectEntrySeat(Fvector().add(pos, foot_pos).mul(0.5f));
+			SDoor* EnterDoor = GetEnterDoor(pos, dir, foot_pos, AimedDoor);
+			if (EnterDoor != nullptr)
+				m_pending_seat = SelectEntrySeat(EnterDoor->GetCollisionCenter());
+			else
+				m_pending_seat = SelectEntrySeat(Fvector().add(pos, foot_pos).mul(0.5f));
 
 			if(active_camera->tag != EctFirstCam)
 				CloseEnterableDoors();
