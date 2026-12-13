@@ -31,16 +31,9 @@ local sleep_fade_pp_eff		= 4
 local prev_sec 				= -1
 local prev_game_sec 		= -1
 local currentPPEfactor 		= 0.001
-local _tmr
 
 local function main_loop()
-	local tg = time_global()
-	if (_tmr and tg < _tmr) then 
-		return false 
-	end
-	_tmr = tg + 1000
-	
-	if not (db.actor and db.actor.afterFirstUpdate) then 
+	if not (db.actor and db.actor.afterFirstUpdate) or IsActionThrottled("coc.surge",1000) then
 		return false
 	end
 	
