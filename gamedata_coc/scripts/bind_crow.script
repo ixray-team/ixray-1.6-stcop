@@ -25,7 +25,7 @@ function crow_binder:update(delta)
 	if not (self.object:alive()) then
 		if (self.body_timer<=time_global()-120000) and (self.body_timer~=0) then
 			printf("releasing object ["..self.object:name().."]")
-			alife():release(alife_object(self.object:id()), true)
+			ffx_object_utils.release(alife_object(self.object:id()))
 		end
 		--Alundaio
 		local looted = utils.load_var(self.object,"looted",nil)

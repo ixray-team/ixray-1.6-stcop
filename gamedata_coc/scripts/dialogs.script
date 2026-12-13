@@ -618,7 +618,7 @@ function transfer_medkit(first_speaker, second_speaker)
 	xr_wounded.unlock_medkit(npc)
 
 	if not (npc:object("medkit_script")) then
-		alife():create("medkit_script", npc:position(), npc:level_vertex_id(), npc:game_vertex_id(), npc:id())
+		alun_utils.spawn_in_inventory("medkit_script", npc)
 	end
 
 	local t = {"medkit","medkit_army","medkit_scientic"}
@@ -658,7 +658,7 @@ function relocate_item_section(victim, section, type, amount)
 				--if quest_section[section] == true and victim ~= nil and victim:object(section) ~= nil then
 				--	victim:transfer_item(victim:object(section), db.actor)
 				--else
-					alife():create(section,db.actor:position(),db.actor:level_vertex_id(),db.actor:game_vertex_id(),db.actor:id())
+					alun_utils.spawn_in_inventory(section, db.actor)
 				--end
 			elseif type == "out" then
 				if victim == nil then
@@ -903,21 +903,13 @@ function relocate_item_section_to_actor(first_speaker, second_speaker, section, 
 		if npc:object(section) ~= nil then
 			npc:transfer_item(npc:object(section), db.actor)
 		else
-			alife():create(section,
-					db.actor:position(),
-					db.actor:level_vertex_id(),
-					db.actor:game_vertex_id(),
-					db.actor:id())
+			alun_utils.spawn_in_inventory(section, db.actor)
 		end
 	end
 
 	if v ~= 0 then
 		for i = 1, v do
-			alife():create(section,
-					db.actor:position(),
-					db.actor:level_vertex_id(),
-					db.actor:game_vertex_id(),
-					db.actor:id())
+			alun_utils.spawn_in_inventory(section, db.actor)
 		end
 	end
 	if (utils.is_ammo(section)) then

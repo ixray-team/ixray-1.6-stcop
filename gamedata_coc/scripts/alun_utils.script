@@ -3,7 +3,7 @@
 --]]
 
 function get_inv_name(section)
-	return game.translate_string(system_ini():r_string_ex(section,"inv_name"))
+	return ffx_object_utils.get_inv_name(section)
 end 
 
 -- Prints a formated lua table to print_table.txt for debugging purposes
@@ -563,40 +563,29 @@ function get_squad_count(npc)
 	return c
 end
 
-function safe_release(p,force)
-	local sim = alife()
-	local se_obj = p[1] and sim:object(p[1])
-	if not (se_obj) then
-		return true
-	end
-	
-	if (force) then 
-		sim:release(se_obj,true)
-	end
-
-	-- wait for it to switch offline
-	if (se_obj.online) then
-		if (se_obj:can_switch_offline()) then
-			se_obj:switch_offline()
-		end
+function spawn_in_inventory(section, owner)
+	local id = owner and owner:id()
+	if not id or not is_valid_object_id(id) or not ffx_ltx_utils.ini_section_exists(system_ini(),section) then
 		return false
 	end
-	
-	sim:release(se_obj,true)
+	return alife():create(section,owner:position(),owner:level_vertex_id(),owner:game_vertex_id(),id)
+end
 
-	return true
+function safe_release(p,force)
+	if not p[1] or not is_valid_object_id(p[1]) then return true end
+	if force then
+		ffx_object_utils.release(alife_object(p[1]))
+		return true
+	end
+	return ffx_object_utils.safe_release(p)
 end
 
 function release(se_obj)
-	if (se_obj) then
-		local sim = alife()
-		sim:release(se_obj,true)
-	end
+	return ffx_object_utils.release(se_obj)
 end
 
 function create(p)
-	--printf("section=%s position=%s lvid=%s gvid=%s",p[1],vector_to_string(p[2]),p[3],p[4])
-	alife():create(p[1],p[2],p[3],p[4])
+	return ffx_object_utils.create(p)
 end
 
 function get_current_action_id(npc)
@@ -631,23 +620,7 @@ function get_sound(snd)
 end
 
 function safe_bone_pos(npc,bone)
-    if not (npc) then
-		printf("safe_bone_pos: npc is nil!")
-		return
-    end
-	
-	local pos
-	if (IsStalker(npc)) then
-		pos = npc:bone_position(bone or "bip01_spine")
-		pos = pos and vector():set(pos) or nil
-	end
-
-	if not (pos) then
-		pos = vector():set(npc:position())
-		pos.y = pos.y + 0.5
-	end
-
-	return pos
+	return ffx_object_utils.safe_bone_pos(npc,bone)
 end
 
 function is_level_changing()

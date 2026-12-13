@@ -10,7 +10,7 @@ function upgrade_player_bad_psi_helmet(a,b)
 		news_manager.relocate_item(db.actor, "out", "bad_psy_helmet")
 		local se_itm = alife_object(o:id())
 		if (se_itm) then
-			alife():release(se_itm,true)
+			ffx_object_utils.release(se_itm)
 		end
 	end
 	

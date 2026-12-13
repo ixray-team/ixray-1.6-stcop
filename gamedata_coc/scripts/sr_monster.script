@@ -53,7 +53,7 @@ function fake_monster:update( delta )
          if db.storage[self.monster.id] ~= nil then
 			xr_logic.mob_release(self.monster_obj)
 		 end
-         alife():release(self.monster,true)        
+         ffx_object_utils.release(self.monster)
          self.monster = nil
          self.monster_obj = nil
          self.final_action = false

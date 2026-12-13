@@ -32,10 +32,6 @@ end
 
 function create_items (npc, section, number)
 	for i=1,number do
-		alife():create(section,
-						npc:position(),
-						npc:level_vertex_id(),
-						npc:game_vertex_id(),
-						npc:id())
+		alun_utils.spawn_in_inventory(section, npc)
 	end
 end

@@ -96,7 +96,7 @@ function action_npc_vs_box:execute()
 	if (time_global() > self.st.__tmr) then 
 		local se_obj = alife_object(obj:id())
 		if (se_obj) then 
-			alife():release(se_obj,true)
+			ffx_object_utils.release(se_obj)
 		end
 		self.st.__tmr = nil
 	end

@@ -1884,7 +1884,7 @@ function jup_b219_save_pos()
 	end
 	sobj = alife_object(obj:id())
 	if sobj then
-		alife():release(sobj, true)
+		ffx_object_utils.release(sobj)
 	end
 end
 
@@ -1998,18 +1998,15 @@ function destroy_object(actor, obj, p)
 	if (cls == clsid.online_offline_group_s or IsStalker(nil,cls) or IsMonster(nil,cls)) then
 		safe_release_manager.release(sobj)
 	else
-		alife():release(sobj, true)
+		ffx_object_utils.release(sobj)
 	end
 end
 
 function give_actor(actor, npc, p)
 	for k,v in pairs(p) do
-		alife():create(v,
-				db.actor:position(),
-				db.actor:level_vertex_id(),
-				db.actor:game_vertex_id(),
-				db.actor:id())
-		news_manager.relocate_item(db.actor, "in", v)
+		if alun_utils.spawn_in_inventory(v, db.actor) then
+			news_manager.relocate_item(db.actor, "in", v)
+		end
 	end
 end
 
@@ -2864,11 +2861,7 @@ end
 function spawn_item_to_npc(actor, npc, p)
 	local new_item = p[1]
 	if p[1] then
-		alife():create(new_item,
-		npc:position(),
-		npc:level_vertex_id(),
-		npc:game_vertex_id(),
-		npc:id())
+		alun_utils.spawn_in_inventory(new_item, npc)
 	end
 end
 
@@ -3155,7 +3148,7 @@ function clear_box(actor, npc, p)
 	inv_box:iterate_inventory_box(add_items, inv_box)
 
 	for k,v in pairs(items_table) do
-		alife():release(alife_object(v:id()), true)
+		ffx_object_utils.release(alife_object(v:id()))
 	end
 end
 
@@ -3282,11 +3275,7 @@ function jup_b10_spawn_drunk_dead_items(actor, npc, p)
 	else
 		for k,v in pairs(items_all) do
 			for i = 1,v do
-				alife():create(k,
-					npc:position(),
-					npc:level_vertex_id(),
-					npc:game_vertex_id(),
-					npc:id())
+				alun_utils.spawn_in_inventory(k, npc)
 			end
 		end
 	end
@@ -3348,7 +3337,7 @@ function pick_artefact_from_anomaly(actor, npc, p)
 
 	anomal_zone:on_artefact_take(af_obj)
 
-	alife():release(af_obj, true)
+	ffx_object_utils.release(af_obj)
 	give_item(db.actor, se_obj, {af_name, p[1]})
 --	alife():create(af_name,
 --		npc.position,
@@ -4225,7 +4214,7 @@ function make_a_wish(actor,npc,p)
 				if (itm:section() == "itm_actor_backpack" or itm:section() == "itm_backpack") then
 					local se_itm = alife_object(itm:id())
 					if (se_itm) then 
-						alife():release(se_itm,true)
+						ffx_object_utils.release(se_itm)
 					end
 					return
 				end 
@@ -4769,11 +4758,7 @@ function bar_arena_teleport (actor, npc)
 	local k,v = 0,0
 	
 	for k,v in pairs(spawn_items) do
-		alife():create(v,	
-						db.actor:position(),
-						db.actor:level_vertex_id(),	
-						db.actor:game_vertex_id(), 
-						db.actor:id())
+		alun_utils.spawn_in_inventory(v, db.actor)
 	end	
 	
 end
