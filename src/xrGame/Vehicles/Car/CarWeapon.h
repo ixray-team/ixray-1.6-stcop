@@ -176,7 +176,7 @@ public:
 			void			SetParam			(int id, Fvector val);
 			bool			AllowFire			(){return m_cur_gun->m_allow_fire;};
 			float			FireDirDiff			();
-			IC bool			IsActive			() {return m_bActive;}
+			IC bool			IsActive			() const {return m_bActive;}
 			float			_height				() const {return m_weapon_h;};
 			const Fvector&	ViewCameraPos		(){return m_cam_xform.c;};
 			const Fvector&	ViewCameraDir		(){return m_cam_xform.k;};

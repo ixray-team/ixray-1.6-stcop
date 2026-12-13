@@ -19,6 +19,7 @@
 #include "game_base_space.h"
 #include "Artefact.h"
 #include "HUDManager.h"
+#include "Vehicles/Car/Car.h"
 
 static const float VEL_MAX		= 10.f;
 static const float VEL_A_MAX	= 10.f;
@@ -134,6 +135,15 @@ void CActor::g_fireParams(const CHudItem* pHudItem, Fvector& fire_pos, Fvector& 
 		Fmatrix AimTransform;
 		AimTransform.rotation(Aim).transpose();
 		fire_dir.set(AimTransform.k);
+		return;
+	}
+
+	if (CCar* Car = GetCar(); Car != nullptr && Car->HasPersonalWeaponHud() && Car->Camera() != nullptr)
+	{
+		// The actor camera is not updated while seated. Fire along the vehicle
+		// camera the HUD weapon is rendered against.
+		fire_pos = Car->Camera()->Position();
+		fire_dir = Car->Camera()->Direction();
 		return;
 	}
 

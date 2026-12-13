@@ -214,12 +214,24 @@ void CCar::OnKeyboardPress(int cmd)
 			if (GetWeaponActive() && GetWeaponActive()->GetCurrGun())
 				GetWeaponActive()->GetCurrGun()->OnNextFireMode();
 		}break;
-		case kWPN_1:	SelectTurret(0);	break;
-		case kWPN_2:	SelectTurret(1);	break;
-		case kWPN_3:	SelectTurret(2);	break;
-		case kWPN_4:	SelectTurret(3);	break;
-		case kWPN_5:	SelectTurret(4);	break;
-		case kWPN_6:	SelectTurret(5);	break;
+		case kWPN_1:
+		case kWPN_2:
+		case kWPN_3:
+		case kWPN_4:
+		case kWPN_5:
+		case kWPN_6:
+		case kWPN_7:
+		{
+			// A personal weapon claims its slot hotkey. Pressing the same key
+			// again leaves the seat for a turret; without a turret the normal
+			// inventory action holsters the weapon. With no personal weapon in
+			// that slot the key keeps selecting the mounted turret.
+			const int Action = CarInputAction(cmd);
+			if (!HandlePersonalWeaponHotkey(Action) && Action <= kWPN_6)
+			{
+				SelectTurret(Action - kWPN_1);
+			}
+		}break;
 		case kWPN_FIRE:
 			{
 				auto CWPB = m_car_weapons.begin();
@@ -567,6 +579,18 @@ void CCar::SelectTurret(int Index)
 		if (CWPB->IsActive())
 			IsOnTurret = true;
 	}
+
+	// Remember the last turret the actor actually used. It is the first choice
+	// when a weapon hotkey asks for the turret again.
+	if (IsOnTurret)
+	{
+		LastTurretIndex = u16(Index);
+	}
+
+	// Entering or leaving a turret changes whether personal weapons are
+	// allowed, so re-apply the slot block right away instead of waiting for
+	// the next update.
+	ApplyWeaponPolicy();
 
 	// Mirror leaving the car: going from the driver seat to a turret puts the
 	// car on the handbrake unless sprint is held. Returning to the driver seat

@@ -523,6 +523,12 @@ bool CActor::IsInCar() const
 	return GetCar() != nullptr;
 }
 
+bool CActor::IsCarAimBlocked() const
+{
+	const CCar* Car = GetCar();
+	return Car != nullptr && !Car->AllowsPersonalWeaponAim();
+}
+
 void CActor::UpdateCarActionHint()
 {
 	m_sDefaultObjAction = nullptr;
@@ -3088,6 +3094,19 @@ void CActor::renderable_Render()
 	{
 		CInventoryOwner::renderable_Render();
 	}
+	else if (CCar* Car = m_holder->cast_car())
+	{
+		// The only world weapon allowed in a car is the drawn personal weapon
+		// in the third-person views. The strapped slots stay hidden so the seat
+		// pose is not covered.
+		if (Car->PersonalWeaponPoseWanted() && !Car->HUDView())
+		{
+			if (PIItem ActiveItem = inventory().ActiveItem())
+			{
+				ActiveItem->renderable_Render();
+			}
+		}
+	}
 
 	VERIFY(_valid(XFORM()));
 }
@@ -3250,7 +3269,8 @@ void CActor::OnHUDDraw(CCustomHUD* Z)
 	// for a while, so both sets of hands overlap. Skip the first-person HUD for
 	// the whole time the actor is seated instead of waiting for the hide to end.
 	const bool InCar = Holder() != nullptr && Holder()->cast_car() != nullptr;
-	if (!InCar && !((mstate_real & mcLookout) && !IsGameTypeSingleCompatible()))
+	const bool CarWeaponHud = InCar && Holder()->cast_car()->HasPersonalWeaponHud();
+	if ((!InCar || CarWeaponHud) && !((mstate_real & mcLookout) && !IsGameTypeSingleCompatible()))
 		g_player_hud->render_hud();
 
 	if (CGameObject* pGameObject = Holder() != nullptr ? Holder()->cast_game_object() : nullptr)

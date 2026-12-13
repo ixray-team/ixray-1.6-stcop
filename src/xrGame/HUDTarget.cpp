@@ -307,12 +307,13 @@ void CHUDTarget::Render()
 	}
 
 	// A seated actor keeps the on-foot crosshair fallback even when no weapon
-	// is active. Hide only the crosshair in cars unless a turret is active.
+	// is active. Hide the crosshair in cars unless a turret or a personal
+	// weapon is active.
 	if (Actor->Holder() != nullptr)
 	{
 		if (CCar* Car = Actor->Holder()->cast_car())
 		{
-			if (!Car->HasWeaponActive())
+			if (!Car->HasWeaponActive() && !Car->PersonalWeaponActive())
 			{
 				return;
 			}

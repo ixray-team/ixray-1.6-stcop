@@ -448,6 +448,40 @@ public:
 	shared_str	m_driver_car_animation;
 	bool	m_allow_inventory_control = false;
 	bool	m_allow_mutant_bite_in_car = false;
+	// Personal weapons are disabled by default. This is independent of
+	// allow_inventory_control, which only governs the car trunk/inventory UI.
+	enum class EPersonalWeaponPolicy : u8
+	{
+		None,
+		Passenger,
+		PassengerAndDriver
+	};
+	enum class EPersonalWeaponClass : u8
+	{
+		Pistol,
+		Firearm,
+		// Any weapon the actor can hold, including the knife, binoculars,
+		// RPG7, RG6 and the flamethrower. Grenades are not weapons.
+		All
+	};
+	EPersonalWeaponPolicy PersonalWeaponPolicy = EPersonalWeaponPolicy::None;
+	EPersonalWeaponClass PersonalWeaponClass = EPersonalWeaponClass::Pistol;
+	// Weapon zoom/aim inside the seat. Off by default: the car camera keeps
+	// its own zoom, and the actor weapon never enters the aim state.
+	bool	PersonalWeaponAim = false;
+	// Bullets fired by the seated actor pass through this car instead of
+	// damaging it. The muzzle of a personal weapon is usually inside the
+	// cabin, so without this the car hits itself on every shot.
+	bool	PersonalWeaponIgnoreCarCollision = false;
+	// Full-body steering_idle_<type>_* set used while the driver holds a
+	// personal weapon. u16(-1) inherits driver_animation_type.
+	u16	ArmedDriverAnimType = u16(-1);
+	// Slot mask this car has blocked in the actor inventory. Only deltas are
+	// sent, because inventory block counters are reference counted.
+	u16	AppliedWeaponMask = 0;
+	bool	LastWeaponPose = false;
+	// Last turret selected by the weapon hotkey. u16(-1) means none yet.
+	u16	LastTurretIndex = u16(-1);
 	bool	m_poltergeist_can_lift = false;
 	float	m_interior_volume = 0.7f;
 	float	m_hit_stall_threshold = 1.f;
@@ -1735,7 +1769,27 @@ public:
 	float					AddFuelAmount			(float amount)	{ return AddFuel(amount); }
 	u16						GetWaterMaterialIdx		() const		{ return m_water_material_idx; }
 	float					GetWaterY				() const		{ return m_water_y; }
+	// Keep allowWeapon() true: the actor torch/night vision and HUD effects
+	// depend on it. Inventory actions get their own, narrower gate.
 	virtual bool			allowWeapon					() const		{return true;};
+	virtual bool			allowsInventoryActions		() const override { return PersonalWeaponAllowed(); }
+	bool					PersonalWeaponAllowed		() const;
+	bool					PersonalWeaponActive		() const;
+	bool					AllowsPersonalWeaponAim		() const { return PersonalWeaponAim; }
+	bool					IgnoresPersonalWeaponCarCollision() const { return PersonalWeaponIgnoreCarCollision; }
+	bool					PersonalWeaponPoseWanted	() const;
+	bool					HasPersonalWeaponHud		() const;
+	bool					AnyTurretActive				() const;
+	u16						AllowedWeaponSlots			() const;
+	u16						WeaponBlockMask				() const { return u16(INV_STATE_BLOCK_ALL & ~AllowedWeaponSlots()); }
+	void					ApplyWeaponPolicy			(bool ForceBlockAll = false);
+	void					ReleaseWeaponPolicy			();
+	bool					IsPersonalWeaponItem		(CInventoryItem* Item) const;
+	// Turn a weapon-slot hotkey into a personal-weapon action. Returns false
+	// when the key belongs to the turret selection instead.
+	bool					HandlePersonalWeaponHotkey	(int Action);
+	bool					SelectPersonalWeaponTurret	();
+	u16						DriverGunAnimationType		() const;
 	virtual bool			HUDView						() const;
 	virtual Fvector			ExitPosition				(){return m_exit_position;}
 	virtual Fvector			ExitVelocity				();
@@ -1965,6 +2019,7 @@ public:
 		  void				UpdateDriverHands		();
 		  void				RenderDriverHands		();
 		  void				UpdateDriverFirstPersonEscape();
+		  void				UpdatePassengerLook		();
 	Fvector					GetAvelAxes					(u16 elem_id);
 	Fvector					GetLvelAxes					(u16 elem_id);
 	void					SetAvelAxes					(u16 elem_id, Fvector avel);

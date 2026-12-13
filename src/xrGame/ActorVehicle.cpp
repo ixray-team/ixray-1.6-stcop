@@ -23,6 +23,7 @@
 #include "CharacterPhysicsSupport.h"
 #include "ik/IKLimbsController.h"
 #include "Inventory.h"
+#include "player_hud.h"
 
 #include "pch_script.h"
 #include "game_object_space.h"
@@ -127,6 +128,7 @@ void CActor::attach_Vehicle(CHolderCustom* vehicle)
 	// A fresh attachment starts on the seat, never in a leftover gunner pose or
 	// with a visual rotation from the previous car.
 	m_vehicle_visual_rotation = 0.f;
+	SetVehicleLookAngles(0.f, 0.f);
 	LeaveGunnerPose();
 
 	if (!m_holder->attach_Actor(this))
@@ -136,10 +138,19 @@ void CActor::attach_Vehicle(CHolderCustom* vehicle)
 	}
 
 	character_physics_support()->movement()->DestroyCharacter();
+	// The on-foot movement state is refreshed only by UpdatePlayerView(), which
+	// does not run while the actor sits in a holder. A stale run or sprint
+	// state would survive the boarding, and the HUD movement layers and the
+	// weapon idle animation read it, so a drawn personal weapon would keep
+	// bobbing inside the cabin. Clear the movement state and rebuild the HUD
+	// idle right away.
 	mstate_wishful = 0;
+	mstate_real = 0;
+	if (this == Level().CurrentViewEntity() && g_player_hud != nullptr)
+	{
+		g_player_hud->OnMovementChanged(ACTOR_DEFS::EMoveCommand(0));
+	}
 	m_holderID = car->ID();
-
-	SetWeaponHideState(INV_STATE_BLOCK_ALL, true);
 
 	if (CCustomDevice* device = GetDevice(true))
 	{
@@ -199,10 +210,33 @@ void CActor::ReapplyVehicleVisual()
 	IKinematics* pK = V->dcast_PKinematics();
 	ResetCallbacks();
 
+	// The rest headings belong to the previous skeleton and weapon clip; the
+	// callbacks below measure them again before the aim correction uses them.
+	VehicleLookChestRest = 0.f;
+	VehicleLookHeadRest = 0.f;
+	VehicleLookRestReady = false;
+
 	const u16 HeadBone = pK->LL_BoneID("bip01_head");
 	if (HeadBone != BI_NONE)
 	{
 		pK->LL_GetBoneInstance(HeadBone).set_callback(bctPhysics, VehicleHeadCallback, this);
+	}
+
+	// The aim correction is measured against the heading the clip actually
+	// gives the chest, so the chest needs its own reading callback.
+	const u16 ChestBone = pK->LL_BoneID("bip01_spine2");
+	if (ChestBone != BI_NONE)
+	{
+		pK->LL_GetBoneInstance(ChestBone).set_callback(bctCustom, VehicleChestCallback, this);
+	}
+
+	// The passenger aim twist needs its own spine callback: ResetCallbacks()
+	// removed the on-foot torso callbacks, and the head callback only covers
+	// the part the chest cannot reach.
+	const u16 SpineBone = pK->LL_BoneID("bip01_spine");
+	if (SpineBone != BI_NONE)
+	{
+		pK->LL_GetBoneInstance(SpineBone).set_callback(bctCustom, VehicleSpineCallback, this);
 	}
 
 	LoadVehicleAnimationSet(car->DriverCarAnimation());
@@ -210,6 +244,8 @@ void CActor::ReapplyVehicleVisual()
 	m_current_head.invalidate();
 	m_current_legs.invalidate();
 	m_current_torso.invalidate();
+	m_current_vehicle_torso.invalidate();
+	m_current_vehicle_torso_blend = nullptr;
 	m_current_legs_blend = nullptr;
 	m_current_torso_blend = nullptr;
 	m_current_jump_blend = nullptr;
@@ -239,7 +275,12 @@ void CActor::SetVehicleAnimationsEnabled(bool Enabled, bool FreshPose)
 	{
 		// On a camera switch, replace even a mid-turn blend with the neutral
 		// seat pose. A fresh attachment has already selected these exact tracks.
-		if (!FreshPose && !WasPaused && Car)
+		// Only the driver has steering cycles to reset; a passenger seat pose is
+		// static, and replaying it would overwrite the active weapon torso with
+		// the default passenger one.
+		const bool SkipPassengerRebuild =
+			VehiclePoseReady && Car != nullptr && !Car->IsDriverSeat() && Car->PersonalWeaponPoseWanted();
+		if (!FreshPose && !WasPaused && Car != nullptr && !SkipPassengerRebuild)
 		{
 			VehiclePoseReady = PlayVehicleSeatIdle(*Car);
 			K->LL_ResetInertialization();
@@ -278,6 +319,7 @@ void CActor::RestoreFootPose()
 	VehiclePoseReady = false;
 	LeaveGunnerPose();
 	m_vehicle_visual_rotation = 0.f;
+	SetVehicleLookAngles(0.f, 0.f);
 	SetVehicleAnimationsEnabled(true);
 	TIKLimbsController* IK = GetComponent<TIKLimbsController>();
 	if (IK)
@@ -338,7 +380,6 @@ void CActor::detach_Vehicle()
 	cam_Set(eacFirstEye);
 	m_holderID = ALife::INVALID_OBJECT_ID;
 
-	SetWeaponHideState(INV_STATE_BLOCK_ALL, false);
 	this->callback(GameObject::eDetachVehicle)(car->lua_game_object());
 }
 

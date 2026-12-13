@@ -88,11 +88,46 @@ void  CActor::HeadCallback(CBoneInstance* B)
 	B->mTransform.c		= c;
 }
 
+namespace
+{
+	float VehicleBoneHeading(const Fmatrix& Transform)
+	{
+		// The engine stores the basis in the matrix rows and points a bone's
+		// forward axis along +Z, so the heading is the angle of the third row in
+		// the model frame. It uses the same convention as the seat camera yaw.
+		return angle_normalize_signed(atan2f(Transform._31, Transform._33));
+	}
+}
+
+void  CActor::VehicleChestCallback(CBoneInstance* B)
+{
+	CActor*	A			= static_cast<CActor*>(B->callback_param());	VERIFY	(A);
+	if (A->m_vehicle_anim_pause.Paused)
+		return;
+
+	// The spine callback has already appended its twist to this accumulated
+	// matrix, so take the twist away to recover the heading the weapon clip
+	// itself gives the chest. The standing aim clip turns the chest about 36
+	// degrees left on the seated hips, and the aim correction must remove that
+	// instead of chasing its own rotation.
+	const float Heading = VehicleBoneHeading(B->mTransform) - angle_normalize_signed(A->VehicleLookBodyYaw);
+	A->VehicleLookChestRest = angle_normalize_signed(Heading);
+}
+
 void  CActor::VehicleHeadCallback(CBoneInstance* B)
 {
 	CActor*	A			= static_cast<CActor*>(B->callback_param());	VERIFY	(A);
 	if (A->m_vehicle_anim_pause.Paused)
 		return;
+
+	// Measured before the torso and head offsets below, and after the spine
+	// twist: this is the heading the clip gives the head on top of the already
+	// twisted chest. The chest is an ancestor, so one head pass also means both
+	// rest angles describe the same skeleton build.
+	const float RestHeading = VehicleBoneHeading(B->mTransform) - angle_normalize_signed(A->VehicleLookBodyYaw);
+	A->VehicleLookHeadRest = angle_normalize_signed(RestHeading);
+	A->VehicleLookRestReady = true;
+
 	Fmatrix				spin;
 	float				bone_yaw	= angle_normalize_signed(A->r_torso.yaw)*0.75f;
 	float				bone_pitch	= angle_normalize_signed(A->r_torso.pitch)*0.75f;
@@ -100,6 +135,41 @@ void  CActor::VehicleHeadCallback(CBoneInstance* B)
 	Fvector c			= B->mTransform.c;
 	spin.setHPB			(bone_yaw,bone_pitch,-bone_roll);
 	B->mTransform.mulA_43(spin);
+	B->mTransform.c		= c;
+
+	// The body twist covers the arc the seated chest can reach. The head adds
+	// the rest of the aim angle, so a passenger still looks at the crosshair
+	// when the camera turns further than the body can.
+	const float			LookYaw	= angle_normalize_signed(A->VehicleLookHeadYaw);
+	if (fabsf(LookYaw) > EPS_S)
+	{
+		Fmatrix			Look;
+		Look.identity();
+		Look.rotateY(LookYaw);
+		B->mTransform.mulA_43(Look);
+		B->mTransform.c	= c;
+	}
+}
+
+void  CActor::VehicleSpineCallback(CBoneInstance* B)
+{
+	CActor*	A			= static_cast<CActor*>(B->callback_param());	VERIFY	(A);
+	if (A->m_vehicle_anim_pause.Paused)
+		return;
+
+	// A passenger with a drawn personal weapon twists the upper body toward
+	// the aiming camera. The seat legs and the pelvis stay untouched: only the
+	// spine and everything above it turn. The weapon follows because its world
+	// transform is built from the hand bones, which inherit this rotation.
+	const float			LookYaw	= angle_normalize_signed(A->VehicleLookBodyYaw);
+	if (fabsf(LookYaw) < EPS_S)
+		return;
+
+	Fmatrix				Spin;
+	Spin.identity();
+	Spin.rotateY(LookYaw);
+	Fvector c			= B->mTransform.c;
+	B->mTransform.mulA_43(Spin);
 	B->mTransform.c		= c;
 }
 
@@ -393,12 +463,49 @@ bool SVehicleAnimCollection::PlayIdles(IKinematicsAnimated* K,bool mix_in) const
 bool CActor::PlayVehicleSeatIdle(CCar& Car)
 {
 	IKinematicsAnimated* V = Visual()->dcast_PKinematicsAnimated();
-	const u16 Type = Car.DriverAnimationType();
-	const bool Old = Car.UseOldDriverAnimations();
+	// A drawn personal weapon on the driver seat always uses the full-body
+	// steering set, including its own steering cycles: the legs and the arms
+	// stay seated, and no separate weapon torso is layered on top. The
+	// configured layered set would expose the standing legs from the actor
+	// animation set. The passenger keeps the layered seat legs and head; only
+	// its torso is overlaid with the weapon animation.
+	const bool Armed = Car.PersonalWeaponPoseWanted();
+	const bool DriverArmed = Car.IsDriverSeat() && Armed;
+	const u16 Type = DriverArmed ? Car.DriverGunAnimationType() : Car.DriverAnimationType();
+	const bool Old = DriverArmed || Car.UseOldDriverAnimations();
 	const SVehicleAnimCollection& Anims = m_vehicle_anims->GetCollection(Type, Old, !Car.IsDriverSeat());
 	if (Anims.idle_layers == 1 || Car.IsDriverSeat())
 	{
-		return Anims.PlayIdles(V, false);
+		if (Anims.PlayIdles(V, false))
+		{
+			return true;
+		}
+
+		// A weapon set without a usable full-body idle would leave the actor
+		// without a seat pose, and the mount fails. Fall back to the normal
+		// driver set so the car stays usable with a drawn weapon.
+		if (DriverArmed)
+		{
+			const SVehicleAnimCollection& Fallback =
+				m_vehicle_anims->GetCollection(Car.DriverAnimationType(), Car.UseOldDriverAnimations(), false);
+			return Fallback.PlayIdles(V, false);
+		}
+
+		return false;
+	}
+
+	const MotionID Head = m_anims->m_normal.m_head_idle;
+
+	// A passenger with a drawn personal weapon keeps the torso that
+	// UpdateVehicleWeaponTorso owns. Playing the passenger torso idle here
+	// would replace it on every seat rebuild (first/third person switch) and
+	// leave the default seat animation instead of the weapon one. Only the
+	// legs and the head are rebuilt; the weapon torso keeps playing.
+	if (Armed)
+	{
+		return Anims.idles[1].valid() && Head.valid() &&
+			PlayMotionByParts(V, Anims.idles[1], false, nullptr, nullptr) &&
+			PlayMotionByParts(V, Head, false, nullptr, nullptr);
 	}
 
 	// The torso idle is selected per car: "N" is norm_torso_<N>_idle_0 and
@@ -416,11 +523,123 @@ bool CActor::PlayVehicleSeatIdle(CCar& Car)
 		Car.ReportPassengerAnimMissing(PassengerType, PassengerVariant);
 		TorsoIdle = m_anims->m_normal.m_torso_idle;
 	}
-	const MotionID Head = m_anims->m_normal.m_head_idle;
 	return Anims.idles[1].valid() && TorsoIdle.valid() && Head.valid() &&
 		PlayMotionByParts(V, Anims.idles[1], false, nullptr, nullptr) &&
 		PlayMotionByParts(V, TorsoIdle, false, nullptr, nullptr) &&
 		PlayMotionByParts(V, Head, false, nullptr, nullptr);
+}
+
+void CActor::UpdateVehicleWeaponTorso(CCar& Car)
+{
+	IKinematicsAnimated* V = Visual() != nullptr ? Visual()->dcast_PKinematicsAnimated() : nullptr;
+	if (V == nullptr || m_anims == nullptr || m_gunner_pose)
+	{
+		return;
+	}
+
+	// The driver with a weapon owns the whole body: PlayVehicleSeatIdle() and
+	// steer_Vehicle() play a full-body steering set that already holds the
+	// weapon. Layering a standing weapon torso over it would hide the seated
+	// legs and make the driver switch away from steering.
+	if (Car.IsDriverSeat())
+	{
+		m_current_vehicle_torso.invalidate();
+		m_current_vehicle_torso_blend = nullptr;
+		return;
+	}
+
+	PIItem Item = inventory().ActiveItem();
+	CWeapon* Weapon = Item != nullptr ? Item->cast_weapon() : nullptr;
+	if (!Car.PersonalWeaponPoseWanted() || Weapon == nullptr)
+	{
+		m_current_vehicle_torso.invalidate();
+		m_current_vehicle_torso_blend = nullptr;
+		return;
+	}
+
+	SActorState* State = &m_anims->m_normal;
+	const u16 AnimationSlot = Weapon->animation_slot();
+	STorsoWpn* TorsoSet = AnimationSlot >= 1 && AnimationSlot <= _total_anim_slots_ ?
+		&State->m_torso[AnimationSlot - 1] : &State->m_torso[4];
+
+	// The actor does not walk while seated, so the idle variant is the only
+	// relevant moving state.
+	constexpr u16 MovingIdx = STorsoWpn::eIdle;
+
+	MotionID Torso;
+	switch (Weapon->GetState())
+	{
+	case CWeapon::eFire:
+	case CWeapon::eFire2:
+		Torso = Weapon->IsZoomed() ? TorsoSet->attack_zoom : TorsoSet->attack;
+		break;
+	case CWeapon::eReload:
+		if (Weapon->IsTriStateReload())
+		{
+			switch (Weapon->GetReloadState())
+			{
+			case CWeapon::eSubstateReloadBegin:
+				Torso = TorsoSet->reload;
+				break;
+			case CWeapon::eSubstateReloadInProcess:
+				Torso = TorsoSet->reload_1;
+				break;
+			case CWeapon::eSubstateReloadEnd:
+				Torso = TorsoSet->reload_2;
+				break;
+			default:
+				Torso = TorsoSet->reload;
+				break;
+			}
+		}
+		else
+		{
+			Torso = TorsoSet->reload;
+		}
+		break;
+	case CWeapon::eShowing:
+		Torso = TorsoSet->draw;
+		break;
+	case CWeapon::eHiding:
+		Torso = TorsoSet->holster;
+		break;
+	case CWeapon::eIdle:
+	case CWeapon::eSafemodeSwitch:
+		Torso = IsSafemode() && TorsoSet->moving_safemode[MovingIdx].valid() ?
+			TorsoSet->moving_safemode[MovingIdx] : TorsoSet->moving[MovingIdx];
+		break;
+	default:
+		Torso = TorsoSet->moving[MovingIdx];
+		break;
+	}
+
+	if (!Torso.valid())
+	{
+		Torso = State->m_torso[4].moving[MovingIdx].valid() ?
+			State->m_torso[4].moving[MovingIdx] : State->m_torso_idle;
+	}
+	if (!Torso.valid())
+	{
+		return;
+	}
+
+	// The full-body seat cycle may have replaced the torso partition since the
+	// last frame, so only skip when the tracked blend still owns this motion.
+	// A closed cycle keeps its playing flag, but its state goes back to free;
+	// without that check a stale blend would suppress the weapon torso after a
+	// seat rebuild.
+	if (Torso == m_current_vehicle_torso && m_current_vehicle_torso_blend != nullptr &&
+		m_current_vehicle_torso_blend->playing && m_current_vehicle_torso_blend->motionID == Torso &&
+		m_current_vehicle_torso_blend->blend_state() != CBlend::eFREE_SLOT)
+	{
+		return;
+	}
+
+	if (CBlend* Blend = PlayMotionByParts(V, Torso, true, nullptr, nullptr))
+	{
+		m_current_vehicle_torso = Torso;
+		m_current_vehicle_torso_blend = Blend;
+	}
 }
 
 void CActor::steer_Vehicle(float angle, bool MixIn)
@@ -443,9 +662,14 @@ void CActor::steer_Vehicle(float angle, bool MixIn)
 		return;
 	}
 
-	u16 anim_type = car->DriverAnimationType();
+	// With a personal weapon drawn the hands hold the weapon, not the wheel.
+	// The armed full-body set still has its own steering cycles, so the driver
+	// keeps turning with the weapon instead of freezing in the idle pose.
+	const bool WeaponPose = car->PersonalWeaponPoseWanted();
+	const u16 anim_type = WeaponPose ? car->DriverGunAnimationType() : car->DriverAnimationType();
 	IKinematicsAnimated* ka = Visual()->dcast_PKinematicsAnimated();
-	const SVehicleAnimCollection& anims = m_vehicle_anims->GetCollection(anim_type, car->UseOldDriverAnimations());
+	const SVehicleAnimCollection& anims =
+		m_vehicle_anims->GetCollection(anim_type, WeaponPose || car->UseOldDriverAnimations());
 
 	if (angle == 0.0f)
 	{
@@ -531,6 +755,7 @@ void CActor::EnterGunnerPose(LPCSTR AnimName)
 {
 	m_gunner_pose = true;
 	m_gunner_anim = AnimName != nullptr ? AnimName : "";
+	SetVehicleLookAngles(0.f, 0.f);
 	ReapplyVehicleVisual();
 }
 
