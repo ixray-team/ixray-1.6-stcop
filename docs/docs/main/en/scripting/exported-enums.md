@@ -24,6 +24,15 @@ eBoostFireWoundImmunity -- Reduce firearm damage to suit/helmet/actor durability
 eBoostWoundImmunity -- Reduce wound damage to suit/helmet/actor durability
 ```
 
+## EMenuMode
+```lua
+mmUndefined -- Menu is closed or the mode is not set yet
+mmInventory -- Actor inventory
+mmTrade -- Trade with a partner
+mmUpgrade -- Mechanic upgrade window
+mmDeadBodySearch -- Corpse or inventory box search
+```
+
 ## EMovementStates
 ```lua
 eOld -- Previous actor movement state

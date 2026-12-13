@@ -215,6 +215,8 @@ function ixr_signals.load_default_intercepts()
 
 	ixr_signals.add_intercept("on_actor_wnd_closed",          			{"wnd_mode_number"})
 	ixr_signals.add_intercept("on_actor_wnd_opened",          			{"wnd_mode_number"})	
+	ixr_signals.add_intercept("on_actor_menu_prop_box_fill",	{"prop_box_CUIPropertiesBox", "item_game_object", "menu_mode_number"})
+	ixr_signals.add_intercept("on_actor_menu_prop_box_click",	{"prop_box_CUIPropertiesBox", "item_game_object", "menu_mode_number", "tag_number"})
 	
 	ixr_signals.add_intercept("on_actor_inventory_wnd_opened",			{"wnd_mode_number"})
 	ixr_signals.add_intercept("on_actor_inventory_wnd_closed",     		{"wnd_mode_number"})

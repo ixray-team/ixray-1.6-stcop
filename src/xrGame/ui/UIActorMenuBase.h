@@ -334,6 +334,12 @@ protected:
 	const char* m_onDonateCurrentItem = {};
 	bool m_isDonateCurrentItem = false;
 
+	const char* m_onPropBoxAddItems = {};
+	bool m_isPropBoxAddItems = false;
+
+	const char* m_onPropBoxClicked = {};
+	bool m_isPropBoxClicked = false;
+
 	const char* m_onInvBoxCanTakeItem = {};	// FFx0001
 	bool m_isInvBoxCanTakeItem = false;		// FFx0001
 

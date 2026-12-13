@@ -127,3 +127,33 @@ function dialog_wnd_closed()
 	xr_meet_dialog_closed = true
 end
 
+-- Actor menu context menu (CUIPropertiesBox) extension.
+-- Engine callbacks: OnActorMenuPropBoxAddItems / OnActorMenuPropBoxClicked.
+-- CUIPropertiesBox:AddItem(text[, position]) returns the tag the engine assigned, so mods never share one.
+-- Position is an exact index, PropBoxPos.starting, PropBoxPos.center, PropBoxPos.ending, or omitted for the end.
+_G.PropBoxPos = {
+	starting = -2,
+	center = -3,
+	ending = -1,
+}
+
+function prop_box_add_items(prop_box, item, menu_mode)
+	if prop_box == nil then
+		return
+	end
+
+	SendScriptCallback("on_actor_menu_prop_box_fill", prop_box, item, menu_mode)
+end
+
+function prop_box_clicked(prop_box, item, menu_mode)
+	if prop_box == nil then
+		return
+	end
+
+	local selected_item = prop_box:GetSelectedItem()
+	if selected_item == nil then
+		return
+	end
+
+	SendScriptCallback("on_actor_menu_prop_box_click", prop_box, item, menu_mode, selected_item:GetTAG())
+end

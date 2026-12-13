@@ -81,6 +81,7 @@ export const mainSidebar: DefaultTheme.Sidebar = [
       { text: "Экспорт enum", link: "/scripting/exported-enums" },
       { text: "Lua: Callbacks", link: "/scripting/lua-callbacks" },
       { text: "Система callback", link: "/scripting/script-callback-system" },
+      { text: "Контекстное меню предмета", link: "/scripting/actor-menu-context-menu" },
       { text: "Окна, контролы и события UI", link: "/scripting/lua-ui-api" },
       { text: "Общие методы UI", link: "/scripting/lua-ui-common-methods" },
       { text: "UI без XML и Lua-класса", link: "/scripting/lua-ui-without-xml" },

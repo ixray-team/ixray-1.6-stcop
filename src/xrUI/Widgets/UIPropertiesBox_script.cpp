@@ -19,8 +19,12 @@ void CUIPropertiesBox::script_register(lua_State *L)
 		.def("Show",				(void(CUIPropertiesBox::*)(int,int))&CUIPropertiesBox::Show)
 		.def("Hide",				&CUIPropertiesBox::Hide)
 		.def("GetSelectedItem",		&CUIPropertiesBox::GetClickedItem)
+		.def("GetItemsCount",		&CUIPropertiesBox::GetItemsCount)
+		.def("GetItemTagByIdx",		&CUIPropertiesBox::GetItemTagByIdx)
 		.def("AutoUpdateSize",		&CUIPropertiesBox::AutoUpdateSize)
-		.def("AddItem",				&CUIPropertiesBox::AddItem_script)
+		// The single way to add an entry: an optional position, the engine returns the assigned tag.
+		.def("AddItem",				(u32(CUIPropertiesBox::*)(const char*))&CUIPropertiesBox::AddScriptItem)
+		.def("AddItem",				(u32(CUIPropertiesBox::*)(const char*, int))&CUIPropertiesBox::AddScriptItem)
 		.def("InitPropertiesBox", 	&CUIPropertiesBox::InitPropertiesBox)
 //		.def("",					&CUIPropertiesBox::)
 	];

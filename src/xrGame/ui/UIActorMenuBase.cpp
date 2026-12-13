@@ -85,6 +85,8 @@ CUIActorMenuBase::CUIActorMenuBase()
 	m_ArtefactSlotsHighlight.clear();
 	LoadCallbackGlobals(m_isCanMoveToPartner, m_onCanMoveToPartner, "OnCanMoveToPartner");
 	LoadCallbackGlobals(m_isDonateCurrentItem, m_onDonateCurrentItem, "OnDonateCurrentItem");
+	LoadCallbackGlobals(m_isPropBoxAddItems, m_onPropBoxAddItems, "OnActorMenuPropBoxAddItems");
+	LoadCallbackGlobals(m_isPropBoxClicked, m_onPropBoxClicked, "OnActorMenuPropBoxClicked");
 	LoadCallbackGlobals(m_isInvBoxCanTakeItem, m_onInvBoxCanTakeItem, "OnInvBoxCanTakeItem");		// FFx0001
 	LoadCallbackGlobals(m_isInvBoxCanPlaceItem, m_onInvBoxCanPlaceItem, "OnInvBoxCanPlaceItem");	// FFx0001
 	LoadCallbackGlobals(m_isCanTake, m_onCanTake, "OnCanTake");
