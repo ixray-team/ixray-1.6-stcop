@@ -544,6 +544,9 @@ bool InternalDevice11::CreateD3D11()
 
 void InternalDevice11::ResizeBuffers(u32 Width, u32 Height)
 {
+	currentTopology = static_cast<ERHI_PRIMITIVE_TOPOLOGY>(-1);
+	d3dTopology = D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;
+
 	if (RenderDSV != nullptr)
 	{
 		RenderDSV->Release();
@@ -641,7 +644,8 @@ void InternalDevice11::DestroyD3D11()
 
 	if (RenderDSV != nullptr)
 	{
-		R_ASSERT(!RenderDSV->Release());
+		[[maybe_unused]] const auto References = RenderDSV->Release();
+		R_ASSERT(!References);
 		RenderDSV = nullptr;
 	}
 

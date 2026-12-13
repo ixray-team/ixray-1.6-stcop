@@ -1,5 +1,9 @@
 #include "DX11Texture.h"
 #include <d3d11.h>
+#ifdef IXR_WINDOWS
+#include <d3d11_1.h>
+#include <wrl/client.h>
+#endif
 
 u32 GetFormatSize(DXGI_FORMAT format)
 {
@@ -298,6 +302,19 @@ bool DX11Surface::UpdateData(u32 mipLevel, u32 arrayLayer, const RHISubResource*
 	destBox.back = Box.back;
 
 	UINT dstSubresource = 0;
+
+#ifdef IXR_WINDOWS
+	// Avoid applying destination offsets to source data on deferred contexts.
+	if ((destBox.left || destBox.top || destBox.front) && context->GetType() == D3D11_DEVICE_CONTEXT_DEFERRED)
+	{
+		Microsoft::WRL::ComPtr<ID3D11DeviceContext1> Recorder;
+		if (SUCCEEDED(context->QueryInterface(IID_PPV_ARGS(Recorder.GetAddressOf()))))
+		{
+			Recorder->UpdateSubresource1(Resource, dstSubresource, &destBox, subResource->Data, subResource->RowPitch, subResource->DepthPitch, 0);
+			return true;
+		}
+	}
+#endif
 
 	context->UpdateSubresource
 	(
