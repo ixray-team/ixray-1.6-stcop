@@ -53,9 +53,7 @@ function on_hit(obj,power,dir,who,bi)
 	end
 	
 	if (bi == "from_death_callback") then
-		last_id = nil
-		progress = nil
-		hud:RemoveCustomStatic("cs_enemy_health")
+		cs_remove()
 		return
 	end
 	
@@ -78,17 +76,10 @@ function on_hit(obj,power,dir,who,bi)
 		end
 		cs:wnd():TextControl():SetText(text)
 		
-		-- Auto-remove Custom Static after 30s unless hit again
-		RemoveTimeEvent("ui_enemy_health","cs_remove")
-		local function remove_me()
-			cs_remove()
-		end
-		CreateTimeEvent("ui_enemy_health","cs_remove",10,remove_me)
+		cs.m_endTime = time_global() / 1000 + 10
 		last_id = obj:id()
 	else
-		last_id = nil
-		progress = nil
-		hud:RemoveCustomStatic("cs_enemy_health")
+		cs_remove()
 	end
 end
 

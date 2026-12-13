@@ -35,9 +35,22 @@ local function load_state(m_data)
 	end
 end
 
+local timer_name = "coc.release_item"
+local interval = 5
+
+-- IXR timers wait for the loading-screen key event, which automatic starts skip.
 local function on_game_load()
-	CreateTimeEvent(0,"release_item",5,clear)
+	if not IsTimerExists(timer_name) then
+		CreateTimeEvent(0,"release_item",interval,clear)
+	end
 end
+
+local function on_input_ready()
+	if TimerCreate(timer_name,true,true,interval * 1000,clear) then
+		RemoveTimeEvent(0,"release_item")
+	end
+end
+
 --------------------------------------------------------
 -- ON GAME START 
 --------------------------------------------------------
@@ -51,6 +64,7 @@ function on_game_start()
 	    RegisterScriptCallback("load_state",load_state)
     end
 	RegisterScriptCallback("on_game_load",on_game_load)
+	RegisterScriptCallback("on_load_screen_await_any_key_pressed",on_input_ready)
 end
 
 -----------------------------------------------------------
@@ -59,22 +73,17 @@ end
 function clear()
 	if GetRegistryValue("coc_core", "coc_release_dropped_items", true) then
 		local sim = alife()
-		for id,t in pairs(items_marked_for_removal) do 
+		for id,t in pairs(items_marked_for_removal) do
 			local se_obj = sim:object(id)
-			if (se_obj and se_obj.parent_id == alife_const.invalid_object_id and se_obj:name() == t[1] and game.get_game_time():diffSec(t[2]) >= 86400) then
-				if not (se_obj.online) then
-					--printf("release %s",t[1])
-					safe_release_manager.release(se_obj)
-					items_marked_for_removal[id] = nil
-				end
-			else 
-				--printf("fail %s",t[1])
+			if not se_obj or se_obj.parent_id ~= alife_const.invalid_object_id or se_obj:name() ~= t[1] then
+				items_marked_for_removal[id] = nil
+			elseif not se_obj.online and game.get_game_time():diffSec(t[2]) >= 86400 then
+				safe_release_manager.release(se_obj)
 				items_marked_for_removal[id] = nil
 			end
 		end
 	end
-	
-	ResetTimeEvent(0,"release",5)
-	
+
+	ResetTimeEvent(0,"release_item",interval)
 	return false
 end
