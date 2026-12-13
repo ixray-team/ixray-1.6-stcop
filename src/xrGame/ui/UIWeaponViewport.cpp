@@ -327,9 +327,8 @@ void CUIWeaponViewport::Collect(CInventoryItem* Item, const Fmatrix& Xform, int 
 
 		if (Preview.Visual && Preview.Owner == Item->object_id() && Preview.Bone == Bone)
 		{
-			const auto Placement = Item->ItemDesc().m_attach_placements.find(Preview.Section);
 			Fmatrix PreviewXform;
-			PreviewXform.mul_43(BoneXform, Placement != Item->ItemDesc().m_attach_placements.end() ? Placement->second.m_world : Fidentity);
+			PreviewXform.mul_43(BoneXform, Item->ChildPlacement(Preview.Section, false));
 			PKinematics(Preview.Visual)->CalculateBones(true);
 			Draws.push_back({ Preview.Visual, PreviewXform, Fidentity, true, ALife::INVALID_OBJECT_ID, SlotIndex });
 			continue;
