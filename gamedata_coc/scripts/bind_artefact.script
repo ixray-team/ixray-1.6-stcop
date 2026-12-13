@@ -29,6 +29,7 @@ function artefact_binder:net_spawn(server_object)
 
 	self.first_call = true
 	
+	-- Consume condition overrides from older saves once.
 	local m_data = alife_storage_manager.get_state()
 	if (m_data and m_data.artefact_condition and m_data.artefact_condition[self.object:id()]) then 
 		self.object:set_condition(tonumber(m_data.artefact_condition[self.object:id()]) or 1)
@@ -69,12 +70,4 @@ end
 function artefact_binder:net_destroy(server_object)
 	db.del_obj(self.object)
 	object_binder.net_destroy(self)
-	
-	if (self.object:condition() < 1) then
-		local m_data = alife_storage_manager.get_state()
-		if not (m_data.artefact_condition) then 
-			m_data.artefact_condition = {}
-		end
-		m_data.artefact_condition[self.object:id()] = self.object:condition()
-	end
 end
