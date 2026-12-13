@@ -246,10 +246,11 @@ void CCar::SyncRead(NET_Packet& P)
 	m_current_transmission_num = P.r_u32();
 
 	const s16 RemoteSeat = s16(P.r_u8()) - 1;
+	const u8 RemoteTurret = P.r_u8();
 
-	// State published by CSE_ALifeCar::SyncWrite(). The values are read on
-	// every client to keep the packet aligned, but only a remote car applies
-	// them: the occupying client keeps its own simulation.
+	// State published by CCar::SyncWrite(). The values are read on every
+	// client to keep the packet aligned, but only a remote car applies them:
+	// the occupying client keeps its own simulation.
 	const float RemoteHealth = P.r_float();
 	const float RemoteFuel = P.r_float();
 
@@ -324,6 +325,8 @@ void CCar::SyncRead(NET_Packet& P)
 
 	if (!IsMyCar())
 	{
+		ApplyRemoteTurret(RemoteTurret);
+
 		bool e = !!engine;
 
 		if (e != b_engine_on)
@@ -408,6 +411,51 @@ void CCar::SyncWrite(NET_Packet& P)
 
 	const s16 WireSeat = m_current_seat >= DriverSeat ? m_current_seat : DriverSeat;
 	P.w_u8(u8(WireSeat + 1));
+
+	// Keep this block byte-for-byte aligned with CCar::SyncRead(). The
+	// runtime packet used to omit these fields even though the reader already
+	// expected them, which shifted the physics count and produced BEER.
+	P.w_u8(IsMyCar() ? ActiveTurretWire() : m_net_turret);
+
+	// A server runtime car owned by a remote client does not simulate damage,
+	// so its own health/fuel/doors stay at the spawn values. Publish the last
+	// report instead; a car that has never been reported falls back to the
+	// live values, which are exactly its spawn state.
+	const bool Reported = !IsMyCar() && m_net_state_valid;
+
+	P.w_float(Reported ? m_net_state.Health : GetfHealth());
+	P.w_float(Reported ? m_net_state.Fuel : m_fuel);
+
+	if (Reported)
+	{
+		P.w_u16(u16(m_net_state.Doors.size()));
+		for (const CSE_ALifeCar::SDoorState& Door : m_net_state.Doors)
+		{
+			P.w_u8(Door.open_state);
+			P.w_float(Door.health);
+		}
+
+		P.w_u16(u16(m_net_state.Wheels.size()));
+		for (const CSE_ALifeCar::SWheelState& Wheel : m_net_state.Wheels)
+		{
+			P.w_float(Wheel.health);
+		}
+	}
+	else
+	{
+		P.w_u16(u16(m_doors.size()));
+		for (auto& Door : m_doors)
+		{
+			P.w_u8(u8(Door.second.state));
+			P.w_float(Door.second.GetHealth());
+		}
+
+		P.w_u16(u16(m_wheels_map.size()));
+		for (auto& Wheel : m_wheels_map)
+		{
+			P.w_float(Wheel.second.GetHealth());
+		}
+	}
 
 	if (OnClient() || m_CarNetUpdates.empty())
 	{
@@ -500,6 +548,7 @@ void CCar::ReportServerState()
 
 	const s16 WireSeat = m_current_seat >= DriverSeat ? m_current_seat : DriverSeat;
 	P.w_u8(u8(WireSeat + 1));
+	P.w_u8(ActiveTurretWire());
 	P.w_u8(b_engine_on ? 1 : 0);
 	P.w_u8(m_lights.IsOn() ? 1 : 0);
 	P.w_u32(u32(m_current_transmission_num));
@@ -525,6 +574,10 @@ void CCar::ReportServerState()
 void CCar::ApplyReportedSeat(u8 WireSeat, ALife::_OBJECT_ID Owner)
 {
 	m_net_owner = Owner;
+	// A seat report starts a new occupancy (or ends the old one). The turret
+	// belongs to the previous occupant and must not stay active for the next
+	// owner or for an empty car.
+	m_net_turret = 0;
 
 	// The server has no passenger bone list of its own, so the index is stored
 	// as reported and only the wire range is checked. Every client validates
@@ -551,6 +604,7 @@ void CCar::ApplyReportedSeat(u8 WireSeat, ALife::_OBJECT_ID Owner)
 			{
 				CarEntity->Owner = Owner;
 				CarEntity->Seat = WireSeat == 0xFF ? 0 : WireSeat;
+				CarEntity->Turret = 0;
 			}
 		}
 	}
@@ -575,8 +629,15 @@ void CCar::ApplyReportedState(ALife::_OBJECT_ID Owner, const SCarMpState& State)
 	CarEntity->health = State.Health;
 	CarEntity->fuel = State.Fuel;
 	CarEntity->Seat = State.Seat > CSE_ALifeCar::MaxSeatIndex ? 0 : State.Seat;
+	CarEntity->Turret = State.Turret;
 	CarEntity->door_states = State.Doors;
 	CarEntity->wheel_states = State.Wheels;
+
+	m_net_turret = State.Turret;
+	// SyncWrite() publishes this report because the runtime car itself does not
+	// simulate damage while a remote client owns it.
+	m_net_state = State;
+	m_net_state_valid = true;
 
 	// Keep the server runtime in step with the entity. The next shedule_Update()
 	// only writes the owner for a remote car, so the stored seat has to be

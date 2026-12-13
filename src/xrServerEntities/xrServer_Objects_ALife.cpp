@@ -2275,6 +2275,7 @@ CSE_ALifeCar::CSE_ALifeCar				(const char* caSection) : CSE_ALifeDynamicObjectVi
 	Owner						=ALife::INVALID_OBJECT_ID;
 	Transmission				=0;
 	Seat						=0;
+	Turret						=0;
 }
 
 CSE_ALifeCar::~CSE_ALifeCar				()
@@ -2319,6 +2320,36 @@ void CSE_ALifeCar::SyncRead(NET_Packet& P)
 	if (Seat > MaxSeatIndex)
 		Seat = 0;
 
+	// The client maps this wire value to its parsed turret list and treats an
+	// out-of-range index as "no turret". The server stores it as reported.
+	Turret = P.r_u8();
+
+	// Keep this reader aligned with CCar::SyncWrite(): health, fuel, doors,
+	// wheels and the physics snapshot follow the seat and turret bytes.
+	health = P.r_float();
+	fuel = P.r_float();
+
+	door_states.clear();
+	u16 door_count = P.r_u16();
+	door_states.reserve(door_count);
+	for (u16 i = 0; i < door_count; ++i)
+	{
+		SDoorState State;
+		State.open_state = P.r_u8();
+		State.health = P.r_float();
+		door_states.push_back(State);
+	}
+
+	wheel_states.clear();
+	u16 wheel_count = P.r_u16();
+	wheel_states.reserve(wheel_count);
+	for (u16 i = 0; i < wheel_count; ++i)
+	{
+		SWheelState State;
+		State.health = P.r_float();
+		wheel_states.push_back(State);
+	}
+
 	StateVec.clear();
 
 	u16 cnt;
@@ -2348,6 +2379,7 @@ void CSE_ALifeCar::SyncWrite(NET_Packet& P)
 	P << Owner;
 	P << Transmission;
 	P.w_u8(Seat > MaxSeatIndex ? 0 : Seat);
+	P.w_u8(Turret);
 
 	// State reported by the owning client and stored by the game server. The
 	// receiving CCar::SyncRead() applies it only to a remote car.

@@ -838,6 +838,7 @@ bool CCar::net_Spawn(CSE_Abstract* DC)
 	// A server runtime created after the owner event already knows the owner
 	// from the entity; adopt it so the next shedule_Update() does not clear it.
 	m_net_owner						= co->Owner;
+	m_net_turret					= co->Turret;
 	b_exploded						= co->Exploded != 0;
 	if (!m_has_saved_explosion_state)
 	{
@@ -1756,6 +1757,10 @@ void CCar::shedule_Update(u32 dt)
 					secar->Engine = b_engine_on ? 1 : 0;
 					secar->Light = m_lights.IsOn() ? 1 : 0;
 					secar->Transmission = u32(m_current_transmission_num);
+					// The listen host has no client-side state event, so its own
+					// turret has to be mirrored here; a remote owner's turret is
+					// written by ApplyReportedState().
+					secar->Turret = ActiveTurretWire();
 					secar->health = GetfHealth();
 					secar->fuel = m_fuel;
 
@@ -2045,7 +2050,10 @@ void CCar::UpdateEx			(float fov)
 	UpdateDriverHands();
 	for (CCarTurret* CWPB : m_car_weapons)
 	{
-		if(CWPB->IsActive() && OwnerActor())
+		// Only the occupying client aims its turret. A remote turret is
+		// activated to reproduce the owner's pose, but its barrel direction
+		// is not synced and must not follow the local viewer's camera.
+		if(CWPB->IsActive() && OwnerActor() && IsMyCar())
 		{
 			if(active_camera->tag == EctFirstCam && CWPB->CameraEnabled() && OwnerActor()->IsMyCamera())
 			{
@@ -2895,6 +2903,7 @@ void CCar::detach_Actor()
 	{
 		CWPB->Action(CCarTurret::eWpnActivate, 0);
 	}
+	m_net_turret = 0;
 
 	processing_deactivate();
 	saved_camera = ECarCamType(active_camera->tag);
@@ -6225,6 +6234,49 @@ bool CCar::AnyTurretActive() const
 	}
 
 	return false;
+}
+
+u8 CCar::ActiveTurretWire() const
+{
+	for (size_t i = 0; i < m_car_weapons.size(); ++i)
+	{
+		const CCarTurret* Turret = m_car_weapons[i];
+		if (Turret != nullptr && Turret->IsActive())
+		{
+			// The wire value is one byte and 0 means "no turret": keep the
+			// index inside 255 even if a modded section declares more slots.
+			return u8(std::min<size_t>(i + 1, u8(-1)));
+		}
+	}
+
+	return 0;
+}
+
+void CCar::ApplyRemoteTurret(u8 WireTurret)
+{
+	if (IsMyCar())
+	{
+		return;
+	}
+
+	// An out-of-range index clears every turret, which is also the safe
+	// fallback for a model whose turret list changed on the server.
+	const size_t Active = WireTurret == 0 ? size_t(-1) : size_t(WireTurret - 1);
+
+	for (size_t i = 0; i < m_car_weapons.size(); ++i)
+	{
+		CCarTurret* Turret = m_car_weapons[i];
+		if (Turret == nullptr)
+		{
+			continue;
+		}
+
+		const bool WantActive = i == Active;
+		if (Turret->IsActive() != WantActive)
+		{
+			Turret->Action(CCarTurret::eWpnActivate, WantActive ? 1 : 0);
+		}
+	}
 }
 
 bool CCar::PersonalWeaponAllowed() const

@@ -314,6 +314,10 @@ public:
 		bool	Light = false;
 		u32		Transmission = 0;
 		u8		Seat = 0;
+		// 0 is no turret, 1..N is the active turret index plus one. The
+		// remote client activates the same turret so AnyTurretActive() and
+		// the gunner/seat pose match the owner.
+		u8		Turret = 0;
 		float	Health = 1.f;
 		float	Fuel = 0.f;
 		xr_vector<CSE_ALifeCar::SDoorState> Doors;
@@ -398,6 +402,15 @@ public:
 	// runtime car when no local actor is attached and by CCar::SyncWrite()
 	// instead of dropping the owner on every server tick.
 	ALife::_OBJECT_ID m_net_owner = ALife::INVALID_OBJECT_ID;
+	// FreeMP: active turret reported by the owner, 0 = none, 1..N = index+1.
+	// The server runtime publishes it when no local actor is attached.
+	u8 m_net_turret = 0;
+	// FreeMP: last health/fuel/door/wheel state reported by the owner. The
+	// server runtime car has no actor and does not simulate damage, so its own
+	// values stay at the spawn state; publishing the report instead keeps the
+	// broadcast current for every observer.
+	SCarMpState m_net_state;
+	bool m_net_state_valid = false;
 	// FreeMP: next allowed state report time; keeps the event channel at a
 	// few reports per second instead of one per frame.
 	u32 m_next_mp_state_time = 0;
@@ -1789,6 +1802,11 @@ public:
 	bool					PersonalWeaponPoseWanted	() const;
 	bool					HasPersonalWeaponHud		() const;
 	bool					AnyTurretActive				() const;
+	// Wire value of the active turret: 0 for none, index + 1 otherwise.
+	u8						ActiveTurretWire			() const;
+	// Apply a turret index received from the owner. Only remote cars are
+	// changed; the occupying client keeps its local selection.
+	void					ApplyRemoteTurret			(u8 WireTurret);
 	u16						AllowedWeaponSlots			() const;
 	u16						WeaponBlockMask				() const { return u16(INV_STATE_BLOCK_ALL & ~AllowedWeaponSlots()); }
 	void					ApplyWeaponPolicy			(bool ForceBlockAll = false);

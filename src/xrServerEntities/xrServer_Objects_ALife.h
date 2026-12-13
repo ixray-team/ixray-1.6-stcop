@@ -593,6 +593,9 @@ SERVER_ENTITY_DECLARE_BEGIN2(CSE_ALifeCar,CSE_ALifeDynamicObjectVisual,CSE_PHSke
 	ALife::_OBJECT_ID Owner;
 	u32 Transmission;
 	u8 Seat;
+	// 0 = no active turret, 1..N = turret index + 1. The game client maps it
+	// to its own parsed turret list and never trusts the index blindly.
+	u8 Turret;
 	xr_vector<SPHNetState> StateVec;
 
 									CSE_ALifeCar		(const char* caSection);
