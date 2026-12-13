@@ -211,16 +211,12 @@ local function actor_on_before_death()
 		local file_name = string.sub(file:NameFull(), 0, (string.len(file:NameFull()) - string.len(".scoc")))
 
 		--printf("file_name = %s",file_name)
-		local f = io.open(fs:update_path('$game_saves$', '')..file_name..".scoc","rb")
-		if (f) then
-			local data = f:read("*all")
-			f:close()
-			if (data) then
-				local decoded = alife_storage_manager.decode(data)
-				if (decoded and decoded.uuid == uuid) then
-					printf("match found uuid = %s",uuid)
-					ui_load_dialog.delete_save_game(file_name)
-				end
+		local data = ffx_io_utils.read_binary_file(fs:update_path('$game_saves$', '')..file_name..".scoc")
+		if data then
+			local decoded = alife_storage_manager.decode(data)
+			if (decoded and decoded.uuid == uuid) then
+				printf("match found uuid = %s",uuid)
+				ui_load_dialog.delete_save_game(file_name)
 			end
 		end
 	end

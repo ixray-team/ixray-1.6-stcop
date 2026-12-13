@@ -1236,51 +1236,42 @@ function debug_ui:OnEditorSave()
 	
 	local search_sec = self._addons[addon_sec] == "scope" and self._scopes[addon_sec] or section
 	
-	local function file_exists(path)
-		return io.open(path) ~= nil
-	end
-	
 	local function on_execute(path,filename,quit)
 		local fullpath = path.."\\"..filename
-		local ltx = io.open(fullpath,"rb")
-		if (ltx) then
-			local data = ltx:read("*all")
-			ltx:close()
-			if (data) then
-				if (string.find(data,"["..section.."]",nil,true)) then
-					ltx = alun_utils.cfg_file(fullpath)
-					if (ltx) then
-						if (self.need_save_x) then
-							ltx:SetValue(section,"inv_grid_x",x1)
-						end 
-						if (self.need_save_y) then
-							ltx:SetValue(section,"inv_grid_y",y1)
-						end
-						if (self.need_save_w) then
-							ltx:SetValue(section,"inv_grid_width",w)
-						end
-						if (self.need_save_h) then
-							ltx:SetValue(section,"inv_grid_height",h)
-						end
-						ltx:SaveExt()
-					else 
-						printf("make sure your gamedata is unpacked from db!")
-					end
+		local data = ffx_io_utils.read_binary_file(fullpath)
+		if not data then return end
+		if (string.find(data,"["..section.."]",nil,true)) then
+			local ltx = alun_utils.cfg_file(fullpath)
+			if (ltx) then
+				if (self.need_save_x) then
+					ltx:SetValue(section,"inv_grid_x",x1)
 				end
-				if (self.need_save_offset_x or self.need_save_offset_y) and (string.find(data,"["..search_sec.."]",nil,true)) then
-					ltx = alun_utils.cfg_file(fullpath)
-					if (ltx) then
-						if (self.need_save_offset_x) then
-							ltx:SetValue(search_sec,self._addons[addon_sec].."_x",offset_x)
-						end 
-						if (self.need_save_offset_y) then
-							ltx:SetValue(search_sec,self._addons[addon_sec].."_y",offset_y)
-						end
-						ltx:SaveExt()
-					else 
-						printf("make sure your gamedata is unpacked from db!")
-					end
+				if (self.need_save_y) then
+					ltx:SetValue(section,"inv_grid_y",y1)
 				end
+				if (self.need_save_w) then
+					ltx:SetValue(section,"inv_grid_width",w)
+				end
+				if (self.need_save_h) then
+					ltx:SetValue(section,"inv_grid_height",h)
+				end
+				ltx:SaveExt()
+			else
+				printf("make sure your gamedata is unpacked from db!")
+			end
+		end
+		if (self.need_save_offset_x or self.need_save_offset_y) and (string.find(data,"["..search_sec.."]",nil,true)) then
+			local ltx = alun_utils.cfg_file(fullpath)
+			if (ltx) then
+				if (self.need_save_offset_x) then
+					ltx:SetValue(search_sec,self._addons[addon_sec].."_x",offset_x)
+				end
+				if (self.need_save_offset_y) then
+					ltx:SetValue(search_sec,self._addons[addon_sec].."_y",offset_y)
+				end
+				ltx:SaveExt()
+			else
+				printf("make sure your gamedata is unpacked from db!")
 			end
 		end
 	end
@@ -1833,42 +1824,33 @@ function debug_ui_attach:OnAttachSave(section)
 		return 
 	end
 
-	local function file_exists(path)
-		return io.open(path) ~= nil
-	end
-	
 	local function on_execute(path,filename,quit)
 		local fullpath = path.."\\"..filename
-		local ltx = io.open(fullpath,"rb")
-		if (ltx) then
-			local data = ltx:read("*all")
-			ltx:close()
-			if (data) then
-				if (string.find(data,"["..section.."]",nil,true)) then
-					ltx = alun_utils.cfg_file(fullpath)
-					if (ltx) then
-						if (self._last == "attach") then
-							if (self.need_save.x or self.need_save.y or self.need_save.z) then
-								ltx:SetValue(section,"attach_position_offset",vals.x .. ", " .. vals.y .. ", " .. vals.z)
-							end
-							
-							if (self.need_save.rot_x or self.need_save.rot_y or self.need_save.rot_z) then
-								ltx:SetValue(section,"attach_angle_offset",vals.rot_x .. ", " .. vals.rot_y .. ", " .. vals.rot_z)
-							end
-						elseif (self._last == "weapon") then
-							if (self.need_save.x or self.need_save.y or self.need_save.z) then
-								ltx:SetValue(section,"position",vals.x .. ", " .. vals.y .. ", " .. vals.z)
-							end
-							
-							if (self.need_save.rot_x or self.need_save.rot_y or self.need_save.rot_z) then
-								ltx:SetValue(section,"orientation",vals.rot_x .. ", " .. vals.rot_y .. ", " .. vals.rot_z)
-							end
-						end
-						
-						ltx:SaveExt()
-						return
+		local data = ffx_io_utils.read_binary_file(fullpath)
+		if not data then return end
+		if (string.find(data,"["..section.."]",nil,true)) then
+			local ltx = alun_utils.cfg_file(fullpath)
+			if (ltx) then
+				if (self._last == "attach") then
+					if (self.need_save.x or self.need_save.y or self.need_save.z) then
+						ltx:SetValue(section,"attach_position_offset",vals.x .. ", " .. vals.y .. ", " .. vals.z)
+					end
+
+					if (self.need_save.rot_x or self.need_save.rot_y or self.need_save.rot_z) then
+						ltx:SetValue(section,"attach_angle_offset",vals.rot_x .. ", " .. vals.rot_y .. ", " .. vals.rot_z)
+					end
+				elseif (self._last == "weapon") then
+					if (self.need_save.x or self.need_save.y or self.need_save.z) then
+						ltx:SetValue(section,"position",vals.x .. ", " .. vals.y .. ", " .. vals.z)
+					end
+
+					if (self.need_save.rot_x or self.need_save.rot_y or self.need_save.rot_z) then
+						ltx:SetValue(section,"orientation",vals.rot_x .. ", " .. vals.rot_y .. ", " .. vals.rot_z)
 					end
 				end
+
+				ltx:SaveExt()
+				return
 			end
 		end
 	end
