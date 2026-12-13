@@ -252,7 +252,7 @@ void ik_foot_collider::collide( SIKCollideData &cld, const ik_foot_geom &foot_ge
 {
 	VERIFY( foot_geom.is_valid() ); 
 	cld.collided = false;
-	cld.m_support_object = nullptr;
+	cld.m_support_id = ALife::INVALID_OBJECT_ID;
 	cld.m_support_bone = u16(-1);
 	
 	
@@ -293,7 +293,7 @@ void ik_foot_collider::collide( SIKCollideData &cld, const ik_foot_geom &foot_ge
 	cld.collided = Pick( r_toe, q_toe, O );
 	cld.m_plane = r_toe.p;
 	cld.m_collide_point = ik_foot_geom::toe;
-	cld.m_support_object = r_toe.object;
+	cld.m_support_id = r_toe.object ? r_toe.object->ID() : ALife::INVALID_OBJECT_ID;
 	cld.m_support_bone = r_toe.bone;
 //////////////////////////////////////////////////////////////////////////////////////
 	
@@ -345,7 +345,8 @@ void ik_foot_collider::collide( SIKCollideData &cld, const ik_foot_geom &foot_ge
 			}
 
 			 cld.m_plane  = plane;
-			cld.m_support_object = r_toe.object != nullptr ? r_toe.object : ( r_heel.object != nullptr ? r_heel.object : r_side.object );
+			CObject* support = r_toe.object != nullptr ? r_toe.object : ( r_heel.object != nullptr ? r_heel.object : r_side.object );
+			cld.m_support_id = support ? support->ID() : ALife::INVALID_OBJECT_ID;
 			cld.m_support_bone = r_toe.bone != u16(-1) ? r_toe.bone : ( r_heel.bone != u16(-1) ? r_heel.bone : r_side.bone );
 			stabilize_support_plane( cld.m_plane, previous_plane, previous_plane_valid );
 			previous_plane = cld.m_plane;
@@ -389,7 +390,7 @@ void ik_foot_collider::collide( SIKCollideData &cld, const ik_foot_geom &foot_ge
 	{
 		cld.m_plane = r.p;
 		cld.m_collide_point =r.point;
-		cld.m_support_object = r.object;
+		cld.m_support_id = r.object ? r.object->ID() : ALife::INVALID_OBJECT_ID;
 		cld.m_support_bone = r.bone;
 		stabilize_support_plane( cld.m_plane, previous_plane, previous_plane_valid );
 		previous_plane = cld.m_plane;

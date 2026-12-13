@@ -72,7 +72,7 @@ IC				void		AnimGoal			( Fmatrix &gl );
 	
 				float		SwivelAngle			( const Fmatrix &ihip, const SCalculateData& cd );
 				void		GetKnee				( Fvector &knee, const SCalculateData& cd ) const;
-				Fmatrix		GetSupportFrame		( CObject *object, u16 bone ) const;
+				Fmatrix		GetSupportFrame		( ALife::_OBJECT_ID id, u16 bone ) const;
 				void		GetPickDir			( Fvector &v,  SCalculateData& cd ) const;
 				void		ToeTimeDiff			( Fvector &v, const SCalculateData& cd ) const;
 				void		ToeTimeDiffPredict	( Fvector &v ) const;
@@ -97,7 +97,7 @@ private:
 	bool					m_collide;
 	SIKCollideData			collide_data;
 
-	CObject					*m_plant_object;
+	ALife::_OBJECT_ID		m_plant_id;
 	u16						m_plant_bone;
 	Fmatrix					m_plant_xform;
 	bool					m_plant_valid;
