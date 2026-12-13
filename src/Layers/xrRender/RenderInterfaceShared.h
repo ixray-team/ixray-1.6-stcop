@@ -159,9 +159,6 @@ IRender_Target* CRender::getTarget()
 
 void CRender::add_Visual(IRenderVisual* V, bool Ignore)
 {
-#if RENDER == R_R4
-	SubspaceCapture::RecordVisual(static_cast<dxRender_Visual*>(V), val_pTransform, Ignore);
-#endif
 	add_leafs_Dynamic((dxRender_Visual*)V, Ignore);
 }
 

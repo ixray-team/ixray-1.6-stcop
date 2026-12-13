@@ -80,8 +80,6 @@ namespace R_dsgraph
 
 class SubspaceCapture
 {
-	struct CasterSnapshot;
-
 public:
 	enum class ViewType
 	{
@@ -196,10 +194,11 @@ public:
 		R_dsgraph::mapHUD_T ScopeMask;
 		xr_vector<CPortalTraverser::StaticRoot> Roots;
 		xr_vector<CPortal*> DebugPortals;
-		xr_vector<ISpatialShared> Casters;
+		R_dsgraph::mapSorted_T StaticSorted;
+		R_dsgraph::mapSorted_T StaticEmissive;
+		R_dsgraph::mapSorted_T StaticWmark;
 		xr_hash_map<IRender_Sector*, xr_vector<CFrustum*>> CasterFrustums;
 		xr_hash_map<const dxRender_Visual*, VisualLifetime> Visuals;
-		xr_vector<CasterSnapshot*> DynamicCasters;
 		xr_shared_ptr<StaticShadowDrawList> SpotStaticDraws;
 		xr_shared_ptr<MatrixShadowDrawList> SpotMatrixDraws;
 		float SpotLodStart = 0.0f;
@@ -209,7 +208,6 @@ public:
 		ISpatialShared Spot;
 		CSector* Sector = nullptr;
 		CFrustum Frustum;
-		CFrustum CameraFrustum;
 		Fmatrix Transform;
 		Fmatrix View;
 		Fmatrix Projection;
@@ -251,18 +249,15 @@ public:
 	Graph* GetSpot(const ISpatial* Spatial);
 	bool HasQueuedViews() const { return Batches[1 - ReadIndex].Count != 0; }
 	bool CanQueueViews() const { return !Sealed; }
-	void Seal();
+	void ReuseSunViews() { KeepSun = true; }
+	void Seal() { Sealed = true; }
 	void BuildStatic(Graph& Input);
 	static void BuildStatic(Graph& Input, CPortalTraverser& Traverser);
-	void RecordCaster(IRenderable& Renderable);
-	bool PrepareDynamicInputs();
-	void CaptureDynamics();
-	void BuildDynamic();
+	void CaptureDynamics(bool Enabled);
 	void CaptureSunActor(bool Enabled);
 	bool HasSunActor(const Graph& View) const;
 	bool DrawSunActor(R_dsgraph_structure& Renderer, const Graph& View);
 	void DrawSunActorSorted(R_dsgraph_structure& Renderer);
-	void ClearRecordedCasters() { RecordedCasters.clear(); }
 	void Publish();
 	void Reset();
 	static void ApplyPortals(Graph* Input);
@@ -272,7 +267,6 @@ public:
 	static bool IsDrawing();
 	static void InvalidateDrawnSpotList();
 	static void InvalidateDrawnSpotMatrixList();
-	static void RecordVisual(dxRender_Visual* Visual, const Fmatrix* Transform, bool Ignore);
 
 private:
 	struct VisualSnapshot
@@ -287,15 +281,6 @@ private:
 		ShadowMeshSnapshot ShadowMesh;
 		bool Particle = false;
 		bool HudParticle = false;
-		bool ParticleGroup = false;
-	};
-
-	struct DynamicSubmission
-	{
-		dxRender_Visual* Visual;
-		xr_weak_ptr<u8> Lifetime;
-		Fmatrix Transform;
-		bool IgnoreOptimization;
 	};
 
 	struct CasterSnapshot
@@ -304,47 +289,44 @@ private:
 		{
 			xr_shared_ptr<const VisualSnapshot> Visual;
 			Fmatrix Transform;
-			bool IgnoreOptimization;
 		};
 
-		IRender_Sector* Sector;
 		Fsphere Sphere;
-		DynamicSubmission Fallback{};
 		xr_vector<Draw> Draws;
-		bool GameOwned = false;
-		bool RefreshPose = false;
-		bool Used = false;
 	};
-	using Submissions = xr_vector<DynamicSubmission>;
-	using CasterCache = xr_hash_map<ISpatialShared, Submissions>;
 	using VisualCache = xr_hash_map<dxRender_Visual*, xr_shared_ptr<const VisualSnapshot>>;
 
 	struct Batch
 	{
+		xr_unique_ptr<Graph>& Append()
+		{
+			if (Count == Graphs.size())
+			{
+				Graphs.push_back(xr_make_unique<Graph>());
+			}
+			return Graphs[Count++];
+		}
+
 		xr_vector<xr_unique_ptr<Graph>> Graphs;
 		xr_hash_map<const ISpatial*, Graph*> SpotGraphs;
-		xr_hash_map<ISpatialShared, CasterSnapshot> CasterSnapshots;
-		VisualCache VisualSnapshots;
-		CasterCache RecordedCasters;
 		u32 Count = 0;
-		int DynamicOptimization = 0;
 	};
 
 	static void BuildSpotStaticDraws(Graph& Input);
 	static void BuildSpotMatrixDraws(Graph& Input);
 	void ClearSunActorGraph();
-	static thread_local Submissions* Recording;
-	xr_shared_ptr<const VisualSnapshot> SnapshotVisual(VisualCache& Write, dxRender_Visual& Visual, bool UseFramePose = false);
+	void CaptureCaster(IRenderable& Renderable, CasterSnapshot& Caster, VisualCache& Visuals);
+	xr_shared_ptr<const VisualSnapshot> SnapshotVisual(VisualCache& Write, dxRender_Visual& Visual);
 	static void CollectVisual(Graph& Graph, const VisualSnapshot& Visual, const CasterSnapshot::Draw& Draw,
-		int DynamicOptimization, bool IgnoreOptimization, const xr_shared_ptr<const xr_vector<Fmatrix>>& Pose);
+		const R_dsgraph::StaticGraphOptions& Options, const xr_shared_ptr<const xr_vector<Fmatrix>>& Pose);
 	CPortalTraverser Traverser;
 	Batch Batches[2];
-	CasterCache RecordedCasters;
 	CasterSnapshot SunActor{};
 	VisualCache SunActorVisuals;
 	Graph SunActorGraph;
 	u32 ReadIndex = 0;
 	bool Sealed = false;
+	bool KeepSun = false;
 };
 
 class StaticSceneCapture
@@ -354,9 +336,7 @@ public:
 	~StaticSceneCapture();
 	void Queue(CRender& Renderer);
 	void QueueSubspace(SubspaceCapture::Graph* Graph);
-	void FinishSubspaces();
-	bool TakeReadySubspaces();
-	bool CanCaptureSubspaces() const { return PendingStaticJobs.load(std::memory_order_acquire) == 0 && !SubspacesSubmitted; }
+	bool StaticJobsReady() const { return PendingStaticJobs.load(std::memory_order_acquire) == 0; }
 	const CHOM::StaticView* GetReadyOcclusion();
 	bool Adopt(CRender& Renderer, bool Deferred, bool SingleSector);
 	void TryPublish();
@@ -423,9 +403,6 @@ private:
 	xr_atomic_u32 OcclusionRevision{0};
 	bool CameraQueued = false;
 	bool WorldReady = false;
-	bool FinalizeSubspaces = false;
-	bool SubspacesSubmitted = false;
-	std::atomic_bool SubspacesReady{false};
 	xr_atomic_u32 PendingStaticJobs{0};
 	xr_vector<SubspaceCapture::Graph*> StaticJobs;
 	std::atomic<WorkState> State{WorkState::Idle};

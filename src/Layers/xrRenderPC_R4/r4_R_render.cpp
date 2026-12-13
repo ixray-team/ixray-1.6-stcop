@@ -223,18 +223,6 @@ bool CRender::render_main(bool deffered, bool DrawStaticBeforeBones, SpotDetailP
 {
 	DiscardCameraStaticDraws();
 	bool StaticDrawn = false;
-	const auto SubmitRenderable = [&](IRenderable& Renderable)
-	{
-		if (deffered && phase == PHASE_NORMAL && StaticCapture && Subspaces.CanQueueViews())
-		{
-			Subspaces.RecordCaster(Renderable);
-		}
-		else
-		{
-			Renderable.renderable_Render();
-		}
-	};
-
 	GPU_EVENT(render_main);
 //	Msg						("---begin");
 	marker					++;
@@ -405,7 +393,7 @@ bool CRender::render_main(bool deffered, bool DrawStaticBeforeBones, SpotDetailP
 								{
 									// Rendering
 									set_Object(renderable);
-									SubmitRenderable(*renderable);
+									renderable->renderable_Render();
 									set_Object(0);
 								}
 							}
@@ -413,7 +401,7 @@ bool CRender::render_main(bool deffered, bool DrawStaticBeforeBones, SpotDetailP
 							{
 								// Rendering
 								set_Object(renderable);
-								SubmitRenderable(*renderable);
+								renderable->renderable_Render();
 								set_Object(0);
 							}
 						}
@@ -427,7 +415,7 @@ bool CRender::render_main(bool deffered, bool DrawStaticBeforeBones, SpotDetailP
 					{
 						// Rendering
 						set_Object						(renderable);
-						SubmitRenderable(*renderable);
+						renderable->renderable_Render();
 						set_Object						(0);
 					}
 				}
@@ -457,7 +445,7 @@ bool CRender::render_main(bool deffered, bool DrawStaticBeforeBones, SpotDetailP
 									{
 										// Rendering
 										set_Object						(renderable);
-										SubmitRenderable(*renderable);
+										renderable->renderable_Render();
 										set_Object						(0);
 									}
 								}
@@ -465,7 +453,7 @@ bool CRender::render_main(bool deffered, bool DrawStaticBeforeBones, SpotDetailP
 								{
 									// Rendering
 									set_Object						(renderable);
-									SubmitRenderable(*renderable);
+									renderable->renderable_Render();
 									set_Object						(0);
 								}
 							}
@@ -479,7 +467,7 @@ bool CRender::render_main(bool deffered, bool DrawStaticBeforeBones, SpotDetailP
 						{
 							// Rendering
 							set_Object						(renderable);
-							SubmitRenderable(*renderable);
+							renderable->renderable_Render();
 							set_Object						(0);
 						}
 					}
@@ -639,10 +627,6 @@ void CRender::Render()
 	}
 
 	RImplementation.o.distortion = false;
-	if (StaticCapture && StaticCapture->TakeReadySubspaces())
-	{
-		Subspaces.Publish();
-	}
 	BeginSunShadowFrame();
 	const bool DrawSun = PrepareSunShadows();
 	auto* RainShadowGraph = ps_r2_ls_flags.test(R3FLAG_DYN_WET_SURF) ? PrepareRainShadow() : nullptr;

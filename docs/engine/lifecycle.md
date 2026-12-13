@@ -72,7 +72,7 @@ while !quiting:
 | | `secondary_tasks.run(&XRay::Engine::GameThread)` |
 | | active client: `Begin`, `seqRender`, `End` |
 | | `secondary_tasks.wait()`, `EndRender` |
-| | R4 waits for the static geometry thread and publishes the completed queues |
+| | R4 publishes completed camera queues without waiting for static geometry |
 
 `FrameMove`: `dwFrame++`, smooth `fTimeDelta` (clamp `EPS_S`…`0.1`), `seqFrame`. Paused: `fTimeDelta = 0` then still clamped. Dedicated server ignores `Pause`.
 
@@ -88,7 +88,6 @@ while !quiting:
 | `PreRenderThread` | Discord update, `seqParallelRender`, rain items, `UpdateParticles` (menu closed) |
 | `GameThread` | HUD `OnFrameMT`, level sound events, `Sheduler.Update`, `seqParallel` (including `CLevel::script_gc`), `seqFrameMT` (sound if `mtSound`, physics if `mtPhysics`), persistent `OnFrameMT` (framework callback) |
 | `X-Ray Static Geometry` | Prepare HOM depth, traverse portals into private frustums, cull static world visuals, and populate CPU draw queues |
-| `X-Ray Shadow Geometry` | Build current-frame static caster queues for local lights and sun cascades selected for refresh |
 
 `seqFrame`: `CEngineApp` handles deferred events before starting `PreRenderThread`. It skips the task when those events queue loading work or request shutdown. `CGamePersistent` updates weather, DOF, and intros. `CLevel` handles networking and bullets and queues scripts and GC for `GameThread`. Physics and sound use `seqFrameMT` when `mtPhysics` / `mtSound` are enabled, otherwise `seqFrame`. Order within each list is registrator priority.
 
@@ -96,9 +95,11 @@ R4 queues static capture from `CCameraManager::ApplyDevice` after the world and 
 
 The worker keeps separate portal traversal and HOM rasterization state. The render thread uses the current camera for dynamic objects, lighting, and portal fades. It takes the worker's HOM depth if it is ready for that camera and rasterizes its own depth otherwise. It recomputes distance keys for sorted static items before merging them into the active queues.
 
-The worker registers its thread with the profiler. `Render.StaticScene.BuildGraph` marks graph construction on the worker and carries the device frame number in Optick. `Render.StaticScene.Adopt` carries the adopted graph's frame number. `Render.StaticScene.Draw` marks static draw submission on the primary thread. `Render.StaticScene.Wait` measures the wait after Present and before publication.
+The worker registers its thread with the profiler. `Render.StaticScene.BuildGraph` marks graph construction on the worker and carries the device frame number in Optick. `Render.StaticScene.Adopt` carries the adopted graph's frame number. `Render.StaticScene.Draw` marks static draw submission on the primary thread.
 
-R4 queues sun and rain views before the main scene draw. The main scene supplies the visible local lights. The static scene worker traverses portals, collects level geometry and queries potential dynamic casters in parallel with rendering. At the frame boundary, after game and render tasks have finished, the same worker records each caster's visual submissions once and builds the per-view dynamic queues. Script animation completion callbacks run on the primary thread after preparation. Shadow subspaces publish alongside the static scene and are drawn from the published buffer in the next frame. Each pass uses the view and projection that were used to collect it and skips visuals that have been retired or returned to the model pool. Local lights without a published graph contribute unshadowed lighting for that frame. In Optick, the worker records `Render.Subspace.CollectStatic` and `Render.Subspace.CollectDynamics` on `X-Ray Static Geometry`. Render passes consume published graphs without waiting for individual batches.
+R4 queues sun and rain views before drawing the main scene. The main scene supplies local lights. On `X-Ray Static Geometry`, `Render.Subspace.CollectStatic` traverses portals, saves sector frustums and builds static shadow queues. Before starting `GameThread`, the primary thread publishes a sealed batch only when all its static jobs have finished. Otherwise it keeps the previous static views.
+
+During `Render.Subspace.CurrentDynamics` the primary thread queries current spatial bounds against the published sun and spot views. It captures each caster and its attachments once across those views, using the same skeletal pose as the camera pass. Only dynamic queues are rebuilt each frame. The player retains a separate sun pass. A cached sun slice is redrawn if it contains dynamic casters or contained them on its last draw, so departing casters leave no residual depth. Rain and reflection views remain static.
 
 VSLR builds and draws its cubemap from the current camera. Each face reuses its static draw queues while the view, sector and culling settings match. Updates appear as `Render.VSLR.BuildGraph` on the primary thread in Optick.
 

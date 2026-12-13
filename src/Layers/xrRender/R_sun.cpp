@@ -142,7 +142,7 @@ void CRender::ResetSunShadowCache()
 	SunUpdateCount = 0;
 	SunReuseCount = 0;
 	SunUpdatedMask = 0;
-	SunActorDrawnMask = 0;
+	SunDynamicDrawnMask = 0;
 }
 
 int CRender::GetSunShadowCacheMode() const
@@ -285,9 +285,9 @@ bool CRender::PrepareSunShadows()
 			const auto* Graph = SunShadowGraphs[Index];
 			const auto& Cascade = m_sun_cascades[Index];
 			const u32 Mask = 1u << Index;
-			// Redraw a cached slice when it needs the current actor or must erase the old one.
+			// Refresh cached depth for current casters and erase shadows left by departing casters.
 			if (Graph && Cascade.IsValid && Graph->Frame == Cascade.CaptureFrame &&
-				((SunActorDrawnMask & Mask) || Subspaces.HasSunActor(*Graph)))
+				((SunDynamicDrawnMask & Mask) || !Graph->Visuals.empty() || Subspaces.HasSunActor(*Graph)))
 			{
 				SunUpdatedMask |= Mask;
 			}
@@ -321,6 +321,7 @@ bool CRender::PrepareSunShadows()
 		fsimilar(First->Options.Fov, Device.fFOV) && fsimilar(First->SunViewAspect, Device.fASPECT) &&
 		First->Direction.dotproduct(Direction) >= MinReuseSunDot)
 	{
+		Subspaces.ReuseSunViews();
 		++SunReuseCount;
 		return true;
 	}
@@ -650,11 +651,11 @@ void CRender::render_sun_cascade(u32 cascade_ind)
 	RenderTimer.Start();
 	auto* Graph = SunShadowGraphs[cascade_ind];
 	const bool DrawActor = Subspaces.HasSunActor(*Graph);
-	const u32 ActorMask = 1u << cascade_ind;
-	SunActorDrawnMask &= ~ActorMask;
-	if (DrawActor)
+	const u32 CascadeMask = 1u << cascade_ind;
+	SunDynamicDrawnMask &= ~CascadeMask;
+	if (DrawActor || !Graph->Visuals.empty())
 	{
-		SunActorDrawnMask |= ActorMask;
+		SunDynamicDrawnMask |= CascadeMask;
 	}
 #else
 	sun::CascadePreparation Prepared;
