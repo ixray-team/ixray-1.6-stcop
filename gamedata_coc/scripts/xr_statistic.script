@@ -348,39 +348,25 @@ function save(package)
 	package:w_stringZ(tostring(actor_statistic.best_monster))
 	package:w_stringZ(tostring(actor_statistic.favorite_weapon_sect))
 
-	local i = 0
--- add write for level visits
-	for k,v in pairs(actor_statistic.visited) do
-		i = i + 1
-	end
+	local i = ffx_table_utils.get_size(actor_statistic.visited)
 	package:w_u16(i)
 	for k,v in pairs(actor_statistic.visited) do
 		package:w_stringZ(tostring(k))
 		package:w_bool(v)
 	end
-	i = 0
---
-	for k,v in pairs(weapons_table) do
-		i = i + 1
-	end
+	i = ffx_table_utils.get_size(weapons_table)
 	package:w_u16(i)
 	for k,v in pairs(weapons_table) do
 		package:w_stringZ(tostring(k))
 		package:w_float(v)
 	end
-	i = 0
-	for k,v in pairs(artefacts_table) do
-		i = i + 1
-	end
+	i = ffx_table_utils.get_size(artefacts_table)
 	package:w_u16(i)
 	for k,v in pairs(artefacts_table) do
 		package:w_stringZ(tostring(k))
 		package:w_bool(v)
 	end
-	i = 0
-	for k,v in pairs(taken_artefacts) do
-		i = i + 1
-	end
+	i = ffx_table_utils.get_size(taken_artefacts)
 	package:w_u16(i)
 	for k,v in pairs(taken_artefacts) do
 		package:w_u32(k)

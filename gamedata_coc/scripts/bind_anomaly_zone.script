@@ -418,20 +418,14 @@ function anomaly_zone_binder:save(thread)
 	set_save_marker(thread, "save", false, "anomaly_zone_binder")
 	object_binder.save(self, thread)
 
-	local count = 0
-	for k,v in pairs(self.artefact_ways_by_id) do
-		count = count + 1
-	end
+	local count = ffx_table_utils.get_size(self.artefact_ways_by_id)
 	w_object_id_count(thread, count)
 	for k,v in pairs(self.artefact_ways_by_id) do
 		thread:w_object_id(k)
 		thread:w_stringZ(v)
 	end
 ----------------optimize this---------------------------------------------------
-	local count = 0
-	for k,v in pairs(self.artefact_points_by_id) do
-		count = count + 1
-	end
+	local count = ffx_table_utils.get_size(self.artefact_points_by_id)
 	w_object_id_count(thread, count)
 	for k,v in pairs(self.artefact_points_by_id) do
 		thread:w_object_id(k)

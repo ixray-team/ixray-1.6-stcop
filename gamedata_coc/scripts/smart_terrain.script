@@ -895,10 +895,7 @@ function se_smart_terrain:STATE_Write(packet)
 	--set_save_marker(packet, "save", false, "se_smart_terrain")
 
 	-- Информацию о НПС, идущих в смарт
-	local n = 0
-	for k,v in pairs(self.arriving_npc) do
-		n = n + 1
-	end
+	local n = ffx_table_utils.get_size(self.arriving_npc)
 
 	alun_utils.w_stpk(packet,"u8",n,"arriving_npc count")
 	for k,v in pairs(self.arriving_npc) do
@@ -907,10 +904,7 @@ function se_smart_terrain:STATE_Write(packet)
 
 
 	-- Информацию о НПС в смарте
-	n = 0
-	for k,v in pairs(self.npc_info) do
-		n = n + 1
-	end
+	n = ffx_table_utils.get_size(self.npc_info)
 
 	--printf("%s:STATE_Write   JobCount=%s",self:name(),n)
 	alun_utils.w_stpk(packet,"u8",n,"npc_info count")
@@ -922,10 +916,7 @@ function se_smart_terrain:STATE_Write(packet)
 	end
 
 	--[[
-	n = 0
-	for k,v in pairs(self.dead_time) do
-		n = n + 1
-	end
+	n = ffx_table_utils.get_size(self.dead_time)
 
 	alun_utils.w_stpk(packet,"u8",n,"dead_time count")
 	for k,v in pairs(self.dead_time) do
@@ -936,10 +927,7 @@ function se_smart_terrain:STATE_Write(packet)
 
 	if self.respawn_point then
 		alun_utils.w_stpk(packet,"bool",true,"respawn_point")
-		local n = 0
-		for k,v in pairs(self.already_spawned) do
-			n = n + 1
-		end
+		local n = ffx_table_utils.get_size(self.already_spawned)
 
 		alun_utils.w_stpk(packet,"u8",n,"already_spawned count")
 		for k,v in pairs(self.already_spawned) do

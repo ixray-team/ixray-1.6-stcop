@@ -76,10 +76,7 @@ function CCover_manager:save(packet)
 	packet:w_bool(self.is_valid)
 
 	-- сохранять регистренные сквады
-	local n = 0
-	for k,v in pairs(self.cover_table) do
-		n = n + 1
-	end
+	local n = ffx_table_utils.get_size(self.cover_table)
 	packet:w_u8(n)
 	for k,v in pairs(self.cover_table) do
 		packet:w_u16(k)

@@ -956,10 +956,7 @@ function pstor_save_all(obj, packet)
 		db.storage[npc_id].pstor = pstor
 	end
 
-	local ctr = 0
-	for k, v in pairs(pstor) do
-		ctr = ctr + 1
-	end
+	local ctr = ffx_table_utils.get_size(pstor)
 
 	packet:w_u32(ctr)
 
@@ -987,10 +984,7 @@ function pstor_save_all(obj, packet)
 		db.storage[npc_id].pstor_ctime = pstor
 	end
 	
-	ctr = 0
-	for k, v in pairs(pstor) do
-		ctr = ctr + 1
-	end
+	ctr = ffx_table_utils.get_size(pstor)
 
 	packet:w_u32(ctr)
 	
