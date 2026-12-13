@@ -224,7 +224,7 @@ static bool WriteAttachmentPlacements(const char* Path, const nlohmann::ordered_
 	return true;
 }
 
-bool SInventoryItemDesc::SaveHudAimZOffset(const shared_str& Section, const shared_str& Sight, float Offset)
+shared_str SInventoryItemDesc::SaveHudAimZOffset(const shared_str& Section, const shared_str& Sight, float Offset)
 {
 	string_path Name, Source, Output;
 	xr_strconcat(Name, "attachments\\", Section.c_str(), ".json");
@@ -235,12 +235,12 @@ bool SInventoryItemDesc::SaveHudAimZOffset(const shared_str& Section, const shar
 	auto Json = ReadAttachmentPlacements<nlohmann::ordered_json>(FS.exist(Output) ? Output : Source);
 	if (!_valid(Offset) || Json.is_null() || !UpdateAttachmentAimZ(Json, Output, Sight.c_str(), Offset) || !WriteAttachmentPlacements(Output, Json))
 	{
-		return false;
+		return nullptr;
 	}
 
 	m_attach_placements[Sight].AimBoneZOffset = Offset;
 	HudAimZEdits.erase(Sight);
-	return true;
+	return Output;
 }
 
 bool SInventoryItemDesc::ExportHudAimZOffsets(const shared_str& Section) const
