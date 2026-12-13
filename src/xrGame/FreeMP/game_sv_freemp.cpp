@@ -572,6 +572,9 @@ void game_sv_freemp::OnEvent(NET_Packet& P, u16 type, u32 time, ClientID sender)
 			// the next online tick publishes the same owner and seat.
 			CarEntity->Owner = WireSeat == 0xFF ? ALife::INVALID_OBJECT_ID : ActorID;
 			CarEntity->Seat = (WireSeat == 0xFF || WireSeat > CSE_ALifeCar::MaxSeatIndex) ? 0 : WireSeat;
+			// The turret belongs to the previous occupant: a new seat report
+			// must not leave it active for the next player or an empty car.
+			CarEntity->Turret = 0;
 		}
 
 		break;
@@ -583,6 +586,7 @@ void game_sv_freemp::OnEvent(NET_Packet& P, u16 type, u32 time, ClientID sender)
 
 		CCar::SCarMpState State;
 		State.Seat = P.r_u8();
+		State.Turret = P.r_u8();
 		State.Engine = P.r_u8() != 0;
 		State.Light = P.r_u8() != 0;
 		State.Transmission = P.r_u32();
@@ -640,6 +644,7 @@ void game_sv_freemp::OnEvent(NET_Packet& P, u16 type, u32 time, ClientID sender)
 			CarEntity->health = State.Health;
 			CarEntity->fuel = State.Fuel;
 			CarEntity->Seat = State.Seat;
+			CarEntity->Turret = State.Turret;
 			CarEntity->door_states = State.Doors;
 			CarEntity->wheel_states = State.Wheels;
 		}
