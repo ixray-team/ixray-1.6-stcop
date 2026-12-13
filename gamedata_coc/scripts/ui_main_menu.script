@@ -20,8 +20,6 @@ function main_menu:__init() super()
     self:InitControls()
 
     self:InitCallBacks()
-	
-	RegisterScriptCallback("on_localization_change", self)
 end
 
 function main_menu:Update()

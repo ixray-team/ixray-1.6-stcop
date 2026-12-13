@@ -1379,11 +1379,6 @@ end
 ------------------------------------------------------------------------------------------------------
 -- ENGINE EXPORTS!!!
 ------------------------------------------------------------------------------------------------------
-function on_game_start()
-	RegisterScriptCallback("actor_on_before_hit", _G_actor_on_before_hit)
-	RegisterScriptCallback("on_before_level_changing", _G_on_before_level_changing)
-end
-
 -- Called before actor hit callback
 -- returning false will ignore the hit completely
 function _G_actor_on_before_hit(shit, bone_id, flags)

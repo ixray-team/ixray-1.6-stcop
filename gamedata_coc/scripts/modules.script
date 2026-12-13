@@ -106,11 +106,8 @@ LoadScheme("xr_campfire_point",		"campfire_point",			stype_stalker)
 
 
 function on_game_start()
-	for scheme,filename in pairs(_G.schemes) do 
-		if (_G[filename] and _G[filename].on_game_start) then 
-			_G[filename].on_game_start()
-		end			
-	end
+	RegisterScriptCallback("actor_on_before_hit", _G_actor_on_before_hit)
+	RegisterScriptCallback("on_before_level_changing", _G_on_before_level_changing)
 end
 
 ----------------------------------------
