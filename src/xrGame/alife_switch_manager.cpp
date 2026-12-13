@@ -84,6 +84,11 @@ void CALifeSwitchManager::CollectChildrenTree(CSE_ALifeDynamicObject* Object)
 		if (child == nullptr)
 		{
 			CSE_Abstract* ServerChild = server().ID_to_entity(ChildID);
+
+			if (ServerChild && smart_cast<CSE_Temporary*>(ServerChild))
+			{
+				continue;
+			}
 			if (CSE_ALifeDynamicObject* DynamicChild = ServerChild ? ServerChild->cast_alife_dynamic_object() : nullptr; DynamicChild && !DynamicChild->can_save())
 			{
 				continue;
@@ -108,9 +113,9 @@ void CALifeSwitchManager::remove_online(CSE_ALifeDynamicObject *object, bool upd
 	PROF_EVENT("ALife/remove_online");
 	object->m_bOnline			= false;
 	
-	m_saved_chidren				= object->children;
 	SavedChildrenTreeData.clear();
 	CollectChildrenTree			(object);
+	m_saved_chidren = SavedChildrenTreeData.at(object->ID); 
 	CSE_ALifeTraderAbstract		*inventory_owner = object->cast_trader_abstract();
 	if (inventory_owner) {
 		m_saved_chidren.erase	(
