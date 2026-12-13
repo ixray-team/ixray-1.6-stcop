@@ -4,6 +4,7 @@
 #include "../../Include/xrRender/Kinematics.h"
 
 #include "GameObject.h"
+#include "../Level.h"
 
 #include "../game_object_space.h"
 #include "ik_anim_state.h"
@@ -80,7 +81,7 @@ CIKLimb::CIKLimb( const CIKLimb& l ):
 		m_id				( l.m_id )	,				
 		m_collide			( l.m_collide ),				
 		collide_data		( l.collide_data ),
-		m_plant_object		( l.m_plant_object ),
+		m_plant_id			( l.m_plant_id ),
 		m_plant_bone		( l.m_plant_bone ),
 		m_plant_xform		( l.m_plant_xform ),
 		m_plant_valid		( l.m_plant_valid ),
@@ -123,7 +124,7 @@ void CIKLimb::Invalidate()
 	m_bones[3]				=BI_NONE											;
 	m_K						=0													;
 	m_collide				= false												;
-	m_plant_object			= nullptr											;
+	m_plant_id				= ALife::INVALID_OBJECT_ID											;
 	m_plant_bone			= u16(-1)											;
 	m_plant_valid			= false												;
 	m_plant_resting			= false												;
@@ -134,7 +135,7 @@ void CIKLimb::Invalidate()
 }
 void CIKLimb::ResetContacts()
 {
-	m_plant_object = nullptr;
+	m_plant_id = ALife::INVALID_OBJECT_ID;
 	m_plant_bone = BI_NONE;
 	m_plant_valid = false;
 	m_plant_resting = false;
@@ -600,13 +601,13 @@ void CIKLimb::SetNewGoal(const SIKCollideData& cld, SCalculateData& cd)
 
 	if (!cd.state.foot_step)
 	{
-		CObject* support = cld.m_support_object;
+		const ALife::_OBJECT_ID support = cld.m_support_id;
 
-		if (foot_resting && !m_plant_rejected && cld.collided && support != nullptr)
+		if (foot_resting && !m_plant_rejected && cld.collided && support != ALife::INVALID_OBJECT_ID)
 		{
 			const Fmatrix frame = GetSupportFrame( support, cld.m_support_bone );
 
-			if (m_plant_valid && m_plant_object == support && m_plant_bone == cld.m_support_bone)
+			if (m_plant_valid && m_plant_id == support && m_plant_bone == cld.m_support_bone)
 			{
 				Fmatrix inv;	inv.invert(m_plant_xform);
 				Fmatrix local;	local.mul_43(inv, cd.state.goal.get());
@@ -637,7 +638,7 @@ void CIKLimb::SetNewGoal(const SIKCollideData& cld, SCalculateData& cd)
 			}
 			else
 			{
-				m_plant_object = support;
+				m_plant_id = support;
 				m_plant_bone = cld.m_support_bone;
 				m_plant_xform = frame;
 				m_plant_valid = true;
@@ -645,7 +646,7 @@ void CIKLimb::SetNewGoal(const SIKCollideData& cld, SCalculateData& cd)
 		}
 		else if (!foot_resting)
 		{
-			m_plant_object = nullptr;
+			m_plant_id = ALife::INVALID_OBJECT_ID;
 			m_plant_bone = u16(-1);
 			m_plant_valid = false;
 		}
@@ -757,35 +758,35 @@ void	CIKLimb::SetNewStepGoal	( const SIKCollideData &cld, SCalculateData& cd )
 
 	if( planted )
 	{
-		if( cld.m_support_object != nullptr )
+		if( cld.m_support_id != ALife::INVALID_OBJECT_ID )
 		{
-			const Fmatrix frame = GetSupportFrame( cld.m_support_object, cld.m_support_bone );
-			if( m_plant_valid && m_plant_object == cld.m_support_object && m_plant_bone == cld.m_support_bone )
+			const Fmatrix frame = GetSupportFrame( cld.m_support_id, cld.m_support_bone );
+			if( m_plant_valid && m_plant_id == cld.m_support_id && m_plant_bone == cld.m_support_bone )
 			{
 				Fmatrix inv;	inv.invert( m_plant_xform );
 				Fmatrix local;	local.mul_43( inv, cd.state.collide_pos.get() );
 				Fmatrix moved;	moved.mul_43( frame, local );
 				cd.state.collide_pos.set( moved, cd.state.collide_pos.collide_state() );
 			}
-			m_plant_object = cld.m_support_object;
+			m_plant_id = cld.m_support_id;
 			m_plant_bone = cld.m_support_bone;
 			m_plant_xform = frame;
 			m_plant_valid = true;
 		}
 		else
 		{
-			m_plant_object = nullptr;
+			m_plant_id = ALife::INVALID_OBJECT_ID;
 			m_plant_bone = u16(-1);
 			m_plant_valid = false;
 		}
 	}
 	else
 	{
-		m_plant_object = cld.m_support_object;
+		m_plant_id = cld.m_support_id;
 		m_plant_bone = cld.m_support_bone;
-		m_plant_valid = ( m_plant_object != nullptr );
+		m_plant_valid = ( m_plant_id != ALife::INVALID_OBJECT_ID );
 		if( m_plant_valid )
-			m_plant_xform = GetSupportFrame( m_plant_object, m_plant_bone );
+			m_plant_xform = GetSupportFrame( m_plant_id, m_plant_bone );
 	}
 
 	if( !state_valide( sv_state ) )
@@ -911,11 +912,12 @@ void	CIKLimb::ToeTimeDiffPredict	( Fvector &v ) const
 	v.set(0,-1,0);
 }
 
-Fmatrix CIKLimb::GetSupportFrame( CObject *object, u16 bone ) const
+Fmatrix CIKLimb::GetSupportFrame( ALife::_OBJECT_ID id, u16 bone ) const
 {
 	Fmatrix frame;
 	frame.identity();
 
+	CObject* object = id != ALife::INVALID_OBJECT_ID ? Level().Objects.net_Find( id ) : nullptr;
 	if( object == nullptr )
 		return frame;
 
