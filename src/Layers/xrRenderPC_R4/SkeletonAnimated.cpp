@@ -1063,49 +1063,40 @@ void CKinematicsAnimated::LL_BoneMatrixBuild(CBoneInstance& bi, const Fmatrix* p
 
 void CKinematicsAnimated::InertialSnapKeys(SKeyTable& keys)
 {
-	for (u16 j = 0; MAX_CHANNELS > j; ++j)
+	const int Count = keys.chanel_blend_conts[0];
+	if (Count <= 0)
 	{
-		const int Count = keys.chanel_blend_conts[j];
-		if (Count <= 0)
-		{
-			continue;
-		}
+		return;
+	}
 
-		int Pick = -1;
-		for (int i = Count - 1; i >= 0; --i)
+	int Pick = -1;
+	for (int i = Count - 1; i >= 0; --i)
+	{
+		if (keys.blends[0][i]->blend_state() != CBlend::eFalloff)
 		{
-			if (keys.blends[j][i]->blend_state() != CBlend::eFalloff)
+			Pick = i;
+			break;
+		}
+	}
+
+	if (Pick < 0)
+	{
+		Pick = 0;
+		for (int i = 1; i < Count; ++i)
+		{
+			if (keys.blends[0][i]->blendAmount > keys.blends[0][Pick]->blendAmount)
 			{
 				Pick = i;
-				break;
 			}
 		}
-
-		if (Pick < 0)
-		{
-			if (j != 0)
-			{
-				keys.chanel_blend_conts[j] = 0;
-				continue;
-			}
-
-			Pick = 0;
-			for (int i = 1; i < Count; ++i)
-			{
-				if (keys.blends[j][i]->blendAmount > keys.blends[j][Pick]->blendAmount)
-				{
-					Pick = i;
-				}
-			}
-		}
-
-		keys.keys[j][0] = keys.keys[j][Pick];
-		keys.blends[j][0] = keys.blends[j][Pick];
-		keys.chanel_blend_conts[j] = 1;
 	}
+
+	keys.keys[0][0] = keys.keys[0][Pick];
+	keys.blends[0][0] = keys.blends[0][Pick];
+	keys.chanel_blend_conts[0] = 1;
 }
 
-void CKinematicsAnimated::LL_BlendKeys(CKey& Result, const SKeyTable& keys, bool Snap)
+void CKinematicsAnimated::LL_BlendKeys(CKey& Result, const SKeyTable& keys)
 {
 	// Blend them together
 	CKey channel_keys[MAX_CHANNELS];
@@ -1123,7 +1114,7 @@ void CKinematicsAnimated::LL_BlendKeys(CKey& Result, const SKeyTable& keys, bool
 		channels.get_def(j, BC[ch_count]);
 		process_single_channel(channel_keys[ch_count], BC[ch_count], keys.keys[j], keys.blends[j], keys.chanel_blend_conts[j]);
 
-		if (BC[ch_count].rule.extern_ == animation::add_local && !Snap)
+		if (BC[ch_count].rule.extern_ == animation::add_local)
 		{
 			float weight = 0.f;
 			for (int i = 0; i < keys.chanel_blend_conts[j]; ++i)
@@ -1164,14 +1155,13 @@ void CKinematicsAnimated::BuildBoneMatrix(const CBoneData* bd, CBoneInstance& bi
 	}
 
 	const u16 SelfID = bd->GetSelfID();
-	const bool Snap = SelfID < m_InertialBones.size() && !m_InertialBones[SelfID].Enabled;
-	if (Snap)
+	if (SelfID < m_InertialBones.size() && !m_InertialBones[SelfID].Enabled)
 	{
 		InertialSnapKeys(keys);
 	}
 
 	CKey Result;
-	LL_BlendKeys(Result, keys, Snap);
+	LL_BlendKeys(Result, keys);
 
 	InertialApply(SelfID, Result, &bi == &bone_instances[SelfID], channel_mask);
 
@@ -1309,6 +1299,22 @@ void CKinematicsAnimated::LL_SetInertializationBone(u16 bone, bool enabled)
 		S.Enabled = enabled;
 		S.Base.Clear();
 		S.Layer.Clear();
+	}
+}
+
+void CKinematicsAnimated::LL_SetCyclePower(u8 channel, MotionID motion, float power)
+{
+	for (u16 Part = 0; Part < MAX_PARTS; ++Part)
+	{
+		for (CBlend* B : blend_cycles[Part])
+		{
+			if (B->channel == channel && B->motionID == motion && B->blend_state() == CBlend::eAccrue)
+			{
+				const float Fraction = B->blendPower > EPS ? B->blendAmount / B->blendPower : 1.f;
+				B->blendPower = power;
+				B->blendAmount = Fraction * power;
+			}
+		}
 	}
 }
 

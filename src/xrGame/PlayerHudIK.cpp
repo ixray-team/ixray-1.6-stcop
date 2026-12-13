@@ -21,6 +21,37 @@
 
 using namespace PlayerHudIK;
 
+namespace
+{
+	constexpr float AncorDeviationDistance = 0.1f;
+	constexpr float AncorDeviationAngle = PI / 6.f;
+	constexpr float NearPoseRange = 0.7f;
+	constexpr float TwistResyncAngle = PI * 0.75f;
+	constexpr float ReachSlack = 0.995f;
+	constexpr int ReachIterations = 4;
+	constexpr float ItemBoneDetachStart = 0.01f;
+	constexpr float ItemBoneDetachRange = 0.03f;
+	constexpr float FingerJumpAngle = 8.f * PI / 180.f;
+	constexpr float FingerJumpAngleSpeed = 400.f * PI / 180.f;
+	constexpr float FingerJumpDistance = 0.002f;
+	constexpr float FingerJumpSpeed = 0.1f;
+	constexpr float HandJumpImpulseTime = 0.15f;
+	constexpr float HandJumpLandingSpeed = 6.f;
+	constexpr float HandBobScale = 100.f;
+	constexpr float AttachHoldMin = 0.3f;
+	constexpr float AttachHoldPad = 0.05f;
+	constexpr float AttachReleaseMin = 0.2f;
+	constexpr float AttachShownWeight = 0.99f;
+	constexpr float MinFadeTime = 0.1f;
+	constexpr float MinBlendTime = 0.01f;
+	constexpr float DefaultSprintBlend = 0.2f;
+	constexpr float SprintPoseOvershoot = 0.25f;
+	constexpr float SprintCutStretch = 1.5f;
+	constexpr float SprintAimMaxFrom = 0.5f;
+	constexpr float SprintAimMaxEndFrom = 0.9f;
+	constexpr float SprintFadeEnd = 0.002f;
+}
+
 namespace PlayerHudIK
 {
 	void TransformBone(IKinematics* model, u16 bone, const Fmatrix& delta, u16 ExcludedSubtree)
@@ -41,6 +72,14 @@ namespace PlayerHudIK
 		}
 	}
 
+	static Fmatrix hud_rotation_about(Fmatrix Rotation, const Fvector& Pivot)
+	{
+		Fvector Rotated;
+		Rotation.transform_dir(Rotated, Pivot);
+		Rotation.c.sub(Pivot, Rotated);
+		return Rotation;
+	}
+
 	static void rig_rotate_bone(IKinematics* model, u16 bone, const Fvector& pivot, Fvector from, Fvector to)
 	{
 		from.normalize_safe();
@@ -49,17 +88,10 @@ namespace PlayerHudIK
 		Fvector axis;
 		axis.crossproduct(from, to);
 		const float sin = axis.magnitude();
-		if (sin <= EPS_S)
+		if (sin > EPS_S)
 		{
-			return;
+			TransformBone(model, bone, hud_rotation_about(Fmatrix().rotation(axis.div(sin), atan2f(sin, from.dotproduct(to))), pivot));
 		}
-
-		Fmatrix delta;
-		delta.rotation(axis.div(sin), atan2f(sin, from.dotproduct(to)));
-		Fvector rotated;
-		delta.transform_dir(rotated, pivot);
-		delta.c.sub(pivot, rotated);
-		TransformBone(model, bone, delta);
 	}
 
 	void SolveLimb(IKinematics* model, const u16* chain, const Fmatrix& target, float weight, const Fvector& PoleOffset, float ForearmTwistShare, float* ForearmTwistAngle)
@@ -111,9 +143,6 @@ namespace PlayerHudIK
 		rig_rotate_bone(model, chain[0], root, Fvector().sub(joint, root), Fvector().sub(new_joint, root));
 		rig_rotate_bone(model, chain[1], new_joint, Fvector().sub(model->LL_GetTransform(chain[2]).c, new_joint), Fvector().mad(root, dir, reach).sub(new_joint));
 
-		// Share the hand's twist with the forearm. The twist is the component of
-		// the hand's target rotation around the elbow-wrist axis. The forearm
-		// takes the configured share of it, and the hand slerp applies the rest.
 		const float Share = std::clamp(ForearmTwistShare, 0.f, 1.f);
 		const Fmatrix& hand = model->LL_GetTransform(chain[2]);
 		Fquaternion q_from, q_to, q_blend;
@@ -134,66 +163,22 @@ namespace PlayerHudIK
 			if (ForearmAxis.magnitude() > EPS_L)
 			{
 				ForearmAxis.normalize();
-
-				// The delta from the current hand to the desired orientation.
-				// Its projection on the forearm axis is the twist that the
-				// forearm can absorb without moving the wrist.
-				Fmatrix HandDelta;
-				HandDelta.mul_43(desired, Fmatrix().invert(hand));
-
-				Fquaternion DeltaQuat;
-				DeltaQuat.set(HandDelta);
-
-				// Fquaternion::set(Fmatrix) returns the quaternion of the
-				// transposed row-vector matrix, so its vector part points opposite
-				// to the matrix rotation axis. Negate it to roll the forearm in the
-				// same direction as the hand delta.
-				const float TwistSin = -(
-					DeltaQuat.x * ForearmAxis.x +
-					DeltaQuat.y * ForearmAxis.y +
-					DeltaQuat.z * ForearmAxis.z);
+				const Fquaternion DeltaQuat = Fquaternion().set(Fmatrix().mul_43(desired, Fmatrix().invert(hand)));
+				const float TwistSin = -(DeltaQuat.x * ForearmAxis.x + DeltaQuat.y * ForearmAxis.y + DeltaQuat.z * ForearmAxis.z);
 				if (fabsf(TwistSin) > EPS_L || fabsf(DeltaQuat.w) > EPS_L)
 				{
 					float TwistAngle = angle_normalize_signed(2.f * atan2f(TwistSin, DeltaQuat.w));
-
-					// The quaternion angle wraps at +/-pi. Keep the unwrapped
-					// angle so the forearm does not reverse direction when the
-					// hand twist crosses 180 degrees.
 					if (ForearmTwistAngle != nullptr)
 					{
 						const float Delta = angle_normalize_signed(TwistAngle - *ForearmTwistAngle);
-						constexpr float MaxContinuousStep = PI * 0.75f;
-						if (fabsf(Delta) > MaxContinuousStep)
-						{
-							*ForearmTwistAngle = TwistAngle;
-						}
-						else
-						{
-							*ForearmTwistAngle += Delta;
-						}
-
-						// The accumulator keeps the unwrapped angle so the forearm
-						// does not flip at +/-pi. It is not a turn counter, though:
-						// a hand that travels past half a turn and comes back could
-						// leave a whole extra revolution on it, and the forearm
-						// would stay rolled at a fixed offset forever. Keep it in
-						// the same range as the hand twist itself.
-						*ForearmTwistAngle = std::clamp(*ForearmTwistAngle, -PI, PI);
-						TwistAngle = *ForearmTwistAngle;
+						*ForearmTwistAngle = fabsf(Delta) > TwistResyncAngle ? TwistAngle : *ForearmTwistAngle + Delta;
+						TwistAngle = std::clamp(*ForearmTwistAngle, -PI, PI);
 					}
 
 					const float RollAngle = TwistAngle * Share;
 					if (fabsf(RollAngle) > EPS_L)
 					{
-						Fmatrix Roll;
-						Roll.rotation(ForearmAxis, RollAngle);
-
-						// Turn the origin-centred rotation into one around the elbow.
-						Fvector RotatedPivot;
-						Roll.transform_dir(RotatedPivot, ForearmStart);
-						Roll.c.sub(ForearmStart, RotatedPivot);
-
-						TransformBone(model, chain[1], Roll);
+						TransformBone(model, chain[1], hud_rotation_about(Fmatrix().rotation(ForearmAxis, RollAngle), ForearmStart));
 					}
 				}
 			}
@@ -258,20 +243,25 @@ xr_vector<u16> player_hud::left_arm_blend_bones() const
 	return bones;
 }
 
-u8 attachable_hud_item::LeftHandAttachMotionMode(const shared_str& motion) const
+EHudAttachMotion attachable_hud_item::LeftHandAttachMotionMode(const shared_str& motion) const
 {
 	shared_str reference;
 	if (RetargetMode(motion, reference))
 	{
-		return 0;
+		return EHudAttachMotion::None;
 	}
 
 	if (hud_motion_listed(LeftHandAttachAnimatedArmMotions, motion))
 	{
-		return 2;
+		return EHudAttachMotion::AnimatedArm;
 	}
 
-	return hud_motion_listed(LeftHandAttachMotions, motion) ? 1 : 0;
+	return hud_motion_listed(LeftHandAttachMotions, motion) ? EHudAttachMotion::Attach : EHudAttachMotion::None;
+}
+
+static bool hud_is_idle(const shared_str& Motion)
+{
+	return xr_string_view(Motion.c_str()).starts_with("anm_idle");
 }
 
 static float hud_motion_amount(IKinematicsAnimated* ka, MotionID motion)
@@ -326,7 +316,6 @@ struct SHudMarkSpan
 {
 	const motion_marks::interval*	First = nullptr;
 	const motion_marks::interval*	Active = nullptr;
-	int								ActiveIndex = -1;
 };
 
 static SHudMarkSpan hud_mark_span(const CMotionDef* def, const char* name, float time)
@@ -339,9 +328,8 @@ static SHudMarkSpan hud_mark_span(const CMotionDef* def, const char* name, float
 			continue;
 		}
 
-		for (int index = 0; index < int(marks.intervals.size()); ++index)
+		for (const motion_marks::interval& interval : marks.intervals)
 		{
-			const motion_marks::interval& interval = marks.intervals[index];
 			if (span.First == nullptr || interval.first < span.First->first)
 			{
 				span.First = &interval;
@@ -350,7 +338,6 @@ static SHudMarkSpan hud_mark_span(const CMotionDef* def, const char* name, float
 			if (interval.first <= time && (span.Active == nullptr || interval.first > span.Active->first))
 			{
 				span.Active = &interval;
-				span.ActiveIndex = index;
 			}
 		}
 	}
@@ -421,6 +408,58 @@ bool PlayerHudIK::FingerMarkWeight(const CMotionDef* Def, const char* Mark, floa
 	return true;
 }
 
+static void hud_blend_target(Fmatrix& target, const Fmatrix& held, float weight)
+{
+	Fquaternion q_blend;
+	q_blend.slerp(Fquaternion().set(target), Fquaternion().set(held), weight);
+	const Fvector position = Fvector().lerp(target.c, held.c, weight);
+	target.rotation(q_blend);
+	target.c = position;
+}
+
+static Fmatrix hud_weighted_transform(const Fmatrix& Transform, float Weight)
+{
+	Fmatrix Result = Transform;
+	Result.rotation(Fquaternion().slerp(Fquaternion().identity(), Fquaternion().set(Transform), Weight));
+	Result.c.mul(Transform.c, Weight);
+	return Result;
+}
+
+static Fmatrix hud_bone_local(IKinematics* model, u16 bone)
+{
+	return Fmatrix().mul_43(Fmatrix().invert(model->LL_GetTransform(model->LL_GetData(bone).GetParentID())), model->LL_GetTransform(bone));
+}
+
+static xr_vector<u16> hud_bone_descendants(IKinematics* kinematics, u16 bone, u16 exclude)
+{
+	xr_vector<u16> bones = { bone };
+	for (size_t i = 0; i < bones.size(); ++i)
+	{
+		for (CBoneData* child : kinematics->LL_GetData(bones[i]).children)
+		{
+			if (child->GetSelfID() != exclude)
+			{
+				bones.push_back(child->GetSelfID());
+			}
+		}
+	}
+
+	bones.erase(bones.begin());
+	return bones;
+}
+
+static bool hud_motion_relative(IKinematicsAnimated* Model, MotionID Motion, float Time, u16 From, u16 To, Fmatrix& Result)
+{
+	Fmatrix FromMs, ToMs;
+	if (!Model->LL_GetMotionBoneTransform(Motion, Time, From, FromMs) || !Model->LL_GetMotionBoneTransform(Motion, Time, To, ToMs))
+	{
+		return false;
+	}
+
+	Result.mul_43(Fmatrix().invert(FromMs), ToMs);
+	return true;
+}
+
 static bool hud_motion_local_pose(IKinematicsAnimated* ka, MotionID motion, float time, const xr_vector<u16>& bones, xr_vector<Fquaternion>& pose, xr_vector<Fvector>* positions = nullptr)
 {
 	pose.clear();
@@ -432,8 +471,8 @@ static bool hud_motion_local_pose(IKinematicsAnimated* ka, MotionID motion, floa
 	IKinematics* kinematics = ka->dcast_PKinematics();
 	for (u16 bone : bones)
 	{
-		Fmatrix bone_ms, parent_ms;
-		if (!ka->LL_GetMotionBoneTransform(motion, time, bone, bone_ms) || !ka->LL_GetMotionBoneTransform(motion, time, kinematics->LL_GetData(bone).GetParentID(), parent_ms))
+		Fmatrix local;
+		if (!hud_motion_relative(ka, motion, time, kinematics->LL_GetData(bone).GetParentID(), bone, local))
 		{
 			pose.clear();
 			if (positions != nullptr)
@@ -444,7 +483,6 @@ static bool hud_motion_local_pose(IKinematicsAnimated* ka, MotionID motion, floa
 			return false;
 		}
 
-		const Fmatrix local = Fmatrix().mul_43(Fmatrix().invert(parent_ms), bone_ms);
 		pose.push_back(Fquaternion().set(local));
 		if (positions != nullptr)
 		{
@@ -461,7 +499,12 @@ static float hud_ancor_deviation(const Fmatrix& current, const Fmatrix& referenc
 	q_current.set(current);
 	q_reference.set(reference);
 	const float dot = std::min(std::abs(q_current.x * q_reference.x + q_current.y * q_reference.y + q_current.z * q_reference.z + q_current.w * q_reference.w), 1.f);
-	return std::max(current.c.distance_to(reference.c) / 0.1f, 2.f * acosf(dot) / deg2rad(30.f));
+	return std::max(current.c.distance_to(reference.c) / AncorDeviationDistance, 2.f * acosf(dot) / AncorDeviationAngle);
+}
+
+static float hud_near_pose(float deviation)
+{
+	return std::clamp((1.f - deviation) / NearPoseRange, 0.f, 1.f);
 }
 
 static MotionID hud_dominant_motion(IKinematicsAnimated* ka, u8 channel = 0)
@@ -486,7 +529,7 @@ static float hud_motion_settle(IKinematicsAnimated* ka, const player_hud_motion_
 	xr_vector<MotionID> idles;
 	for (const player_hud_motion& motion : motions.m_anims)
 	{
-		if (strstr(motion.m_alias_name.c_str(), "anm_idle") == motion.m_alias_name.c_str())
+		if (hud_is_idle(motion.m_alias_name))
 		{
 			for (const motion_descr& descr : motion.m_animations)
 			{
@@ -525,8 +568,6 @@ struct SHudFingerHold
 {
 	MotionID	Motion;
 	float		Hold = 0.f;
-	float		StartHold = 0.f;
-	float		StartTime = 0.f;
 	float		Idle = 0.f;
 	float		Weight = 0.f;
 };
@@ -558,19 +599,13 @@ static SHudFingerHold hud_finger_hold(IKinematicsAnimated* ka, const shared_str&
 		}
 
 		const float time = hud_mark_time(def, B->timeCurrent);
-
-		const SHudMarkSpan span = hud_mark_span(def, mark.c_str(), time);
-		if (span.First == nullptr)
+		if (hud_mark_span(def, mark.c_str(), time).First == nullptr)
 		{
 			continue;
 		}
 
 		best = B->Weight();
 		result.Motion = B->motionID;
-		const float speed = def->Speed();
-		const motion_marks::interval* interval = span.Active != nullptr ? span.Active : span.First;
-		result.StartTime = speed <= EPS || fsimilar(speed, 1.f) ? interval->first : interval->first * speed;
-		result.StartHold = 0.f;
 		float grab = 0.f;
 		float release = 0.f;
 		if (!FingerMarkWeight(def, mark.c_str(), time, blend, grab, release))
@@ -588,7 +623,7 @@ static SHudFingerHold hud_finger_hold(IKinematicsAnimated* ka, const shared_str&
 	return result;
 }
 
-static const CBlend* hud_mark_blend(IKinematicsAnimated* ka, const shared_str& mark, CMotionDef*& best_def, bool skip_falloff = false)
+static const CBlend* hud_mark_blend(IKinematicsAnimated* ka, const shared_str& mark, bool skip_falloff, CMotionDef*& best_def, float& time, float& length)
 {
 	const CBlend* best = nullptr;
 	best_def = nullptr;
@@ -618,40 +653,20 @@ static const CBlend* hud_mark_blend(IKinematicsAnimated* ka, const shared_str& m
 		}
 	}
 
+	if (best != nullptr)
+	{
+		CMotion* root = ka->LL_GetRootMotion(best->motionID);
+		time = hud_mark_time(best_def, best->timeCurrent);
+		length = root != nullptr ? hud_mark_time(best_def, root->GetLength()) : 0.f;
+	}
+
 	return best;
 }
 
-static bool hud_grip_mark(IKinematicsAnimated* ka, const shared_str& mark, float blend, float& weight, bool& leaving)
+static MotionID hud_item_motion(IKinematicsAnimated* Weapon, const player_hud_motion* Motion, const shared_str& HandsName, bool Fallback)
 {
-	CMotionDef* def = nullptr;
-	const CBlend* best = hud_mark_blend(ka, mark, def, true);
-	if (best == nullptr)
-	{
-		return false;
-	}
-
-	const float time = hud_mark_time(def, best->timeCurrent);
-	CMotion* root = ka->LL_GetRootMotion(best->motionID);
-	const float length = root != nullptr ? hud_mark_time(def, root->GetLength()) : 0.f;
-	weight = GripMarkWeight(def, mark.c_str(), time, length, blend, leaving);
-	return true;
-}
-
-static bool hud_attach_mark(IKinematicsAnimated* ka, const shared_str& mark, float blend, float& weight, MotionID& motion, bool& pre_start)
-{
-	CMotionDef* best_def = nullptr;
-	const CBlend* best = hud_mark_blend(ka, mark, best_def);
-	if (best == nullptr)
-	{
-		return false;
-	}
-
-	motion = best->motionID;
-	const float time = hud_mark_time(best_def, best->timeCurrent);
-	CMotion* root = ka->LL_GetRootMotion(best->motionID);
-	const float length = root != nullptr ? hud_mark_time(best_def, root->GetLength()) : 0.f;
-	weight = AttachMarkWeight(best_def, mark.c_str(), time, length, blend, pre_start);
-	return true;
+	const MotionID Result = Weapon->ID_Cycle_Safe(Motion->m_base_name != Motion->m_additional_name ? Motion->m_additional_name : HandsName);
+	return Result.valid() || !Fallback ? Result : Weapon->ID_Cycle_Safe("idle");
 }
 
 bool player_hud::HandAttachRelative(attachable_hud_item* item, MotionID hands_motion, float hands_time, MotionID item_motion, float item_time, Fmatrix& relative, Fmatrix* ancor_ms)
@@ -691,12 +706,7 @@ bool player_hud::LeftHandAttachReference(attachable_hud_item* item)
 	}
 
 	const motion_descr& M = anm->m_animations[0];
-	const shared_str& item_anim = anm->m_base_name != anm->m_additional_name ? anm->m_additional_name : M.name;
-	MotionID item_motion = weapon->ID_Cycle_Safe(item_anim);
-	if (!item_motion.valid())
-	{
-		item_motion = weapon->ID_Cycle_Safe("idle");
-	}
+	const MotionID item_motion = hud_item_motion(weapon, anm, M.name, true);
 
 	const float hands_time = std::max(hud_motion_time(m_model, M.mid), 0.f);
 	const float item_time = std::max(hud_motion_time(weapon, item_motion), 0.f);
@@ -719,14 +729,7 @@ bool player_hud::RetargetHandTarget(u16 ancor, u16 wrist, MotionID motion, u8 ch
 
 	const auto relative = [&](MotionID sample, float at, Fmatrix& out)
 	{
-		Fmatrix ancor_ms, wrist_ms;
-		if (!m_model->LL_GetMotionBoneTransform(sample, at, ancor, ancor_ms) || !m_model->LL_GetMotionBoneTransform(sample, at, wrist, wrist_ms))
-		{
-			return false;
-		}
-
-		out.mul_43(Fmatrix().invert(ancor_ms), wrist_ms);
-		return true;
+		return hud_motion_relative(m_model, sample, at, ancor, wrist, out);
 	};
 
 	Fquaternion rotation;
@@ -786,12 +789,9 @@ bool player_hud::RetargetHandTarget(u16 ancor, u16 wrist, MotionID motion, u8 ch
 
 	if (strength < 1.f)
 	{
-		Fquaternion blended;
-		blended.slerp(Fquaternion().set(reference_relative), Fquaternion().set(source), std::max(strength, 0.f));
-		Fvector blended_pos;
-		blended_pos.lerp(reference_relative.c, source.c, std::max(strength, 0.f));
-		source.rotation(blended);
-		source.c = blended_pos;
+		Fmatrix blended = reference_relative;
+		hud_blend_target(blended, source, std::max(strength, 0.f));
+		source = blended;
 	}
 
 	if (deviation != nullptr)
@@ -823,14 +823,7 @@ static void HudOverlayHandRelative(IKinematicsAnimated* Model, u16 Ancor, u16 Wr
 {
 	const auto Relative = [&](MotionID Motion, float Time, Fmatrix& Out)
 	{
-		Fmatrix AncorMs, WristMs;
-		if (!Model->LL_GetMotionBoneTransform(Motion, Time, Ancor, AncorMs) || !Model->LL_GetMotionBoneTransform(Motion, Time, Wrist, WristMs))
-		{
-			return false;
-		}
-
-		Out.mul_43(Fmatrix().invert(AncorMs), WristMs);
-		return true;
+		return hud_motion_relative(Model, Motion, Time, Ancor, Wrist, Out);
 	};
 
 	Fquaternion Rotation;
@@ -887,7 +880,7 @@ static bool HudIdleLayerCorrection(IKinematicsAnimated* Model, const attachable_
 	{
 		for (const auto& [Alias, Layer] : Item->RetargetLayers)
 		{
-			if (strstr(Alias.c_str(), "anm_idle") == Alias.c_str() && Layer.Motion.size() != 0 && Model->ID_Cycle_Safe(Layer.Motion) == Motion)
+			if (hud_is_idle(Alias) && Layer.Motion.size() != 0 && Model->ID_Cycle_Safe(Layer.Motion) == Motion)
 			{
 				return true;
 			}
@@ -898,14 +891,7 @@ static bool HudIdleLayerCorrection(IKinematicsAnimated* Model, const attachable_
 
 	const auto Local = [&](MotionID Motion, float Time, Fmatrix& Out)
 	{
-		Fmatrix AncorMs, ParentMs;
-		if (!Model->LL_GetMotionBoneTransform(Motion, Time, Ancor, AncorMs) || !Model->LL_GetMotionBoneTransform(Motion, Time, Parent, ParentMs))
-		{
-			return false;
-		}
-
-		Out.mul_43(Fmatrix().invert(ParentMs), AncorMs);
-		return true;
+		return hud_motion_relative(Model, Motion, Time, Parent, Ancor, Out);
 	};
 
 	float Total = 0.f;
@@ -1027,17 +1013,15 @@ namespace PlayerHudIK
 		SHudFingerHold			Finger;
 		bool					FingerMark = false;
 		bool					FingerHold = false;
-		float					FingerStart = 0.f;
 		float					FingerSettle = 0.f;
 		Fmatrix					Delta = Fidentity;
 		Fmatrix					RightTarget = Fidentity;
 		Fmatrix					LeftTarget = Fidentity;
 		Fmatrix					AttachTarget = Fidentity;
 		float					AttachWeight = 0.f;
-		float					AttachTargetWeight = -1.f;
+		std::optional<float>	AttachTargetWeight;
 		float					TargetWeight = 0.f;
 		xr_vector<u16>			ArmBones;
-		bool					AttachPose = false;
 		bool					GripArm = false;
 		u16						GripRootBone = BI_NONE;
 		bool					GripSwitching = false;
@@ -1051,11 +1035,6 @@ namespace PlayerHudIK
 		Fmatrix					GripRetargetTarget = Fidentity;
 		float					GripFingerFree = 0.f;
 	};
-}
-
-static Fmatrix hud_bone_local(IKinematics* model, u16 bone)
-{
-	return Fmatrix().mul_43(Fmatrix().invert(model->LL_GetTransform(model->LL_GetData(bone).GetParentID())), model->LL_GetTransform(bone));
 }
 
 static bool HudMaskedBoneLocal(IKinematicsAnimated* Animated, IKinematics* Model, u16 Bone, u8 Mask, Fmatrix& Result)
@@ -1088,19 +1067,6 @@ static void hud_blend_local(IKinematics* model, u16 bone, const Fquaternion& tar
 	TransformBone(model, bone, Fmatrix().mul_43(new_ms, Fmatrix().invert(bone_ms)));
 }
 
-static void hud_blend_target(Fmatrix& target, const Fmatrix& held, float weight)
-{
-	Fquaternion q_anim, q_held, q_blend;
-	q_anim.set(target);
-	q_held.set(held);
-	q_blend.slerp(q_anim, q_held, weight);
-
-	Fvector position;
-	position.lerp(target.c, held.c, weight);
-	target.rotation(q_blend);
-	target.c = position;
-}
-
 static Fmatrix hud_wrist_relative(IKinematics* Model, u16 Ancor, u16 Wrist)
 {
 	return Fmatrix().mul_43(Fmatrix().invert(Model->LL_GetTransform(Ancor)), Model->LL_GetTransform(Wrist));
@@ -1120,7 +1086,7 @@ void player_hud::update_hands_ik(const Fmatrix& cam_trans, CActor* actor)
 	HandsIkWeaponPose(F, actor);
 	HandsIkFingerState(F);
 
-	if (!F.MoveWeapon && !F.RetargetRight && !F.RetargetLeft && !F.OverlayRight && !F.OverlayLeft && !F.SprintRight && !F.SprintLeft && !F.SprintLayerRight && !F.SprintLayerLeft && !(F.HasAttach && (Ik.LeftIkWeight > 0.f || F.Item->Rig.left_hand_attach_blend > 0.f)) && !F.FingerHold && F.FingerSettle <= 0.f && F.FingerStart <= 0.f && !F.GripArm && !HandsIkSwayNeeded(F) && !Sprint.HandsSettling())
+	if (!F.MoveWeapon && !F.RetargetRight && !F.RetargetLeft && !F.OverlayRight && !F.OverlayLeft && !F.SprintRight && !F.SprintLeft && !F.SprintLayerRight && !F.SprintLayerLeft && !(F.HasAttach && (Ik.LeftIkWeight > 0.f || F.Item->Rig.left_hand_attach_blend > 0.f)) && !F.FingerHold && F.FingerSettle <= 0.f && !F.GripArm && !HandsIkSwayNeeded(F) && !Sprint.HandsSettling())
 	{
 		HandsIkFingerInertia(F);
 		Sprint.LeftWristLast = AnimRelative;
@@ -1166,7 +1132,7 @@ bool player_hud::HandsIkBegin(SHandsIkFrame& F, CActor* actor)
 	{
 		Ik.LeftIkWeight = 0.f;
 		Ik.RetargetWeight = 0.f;
-		Ik.GripArmWeight = -1.f;
+		Ik.GripArmWeight.reset();
 		AimReload.ResetPose();
 		return false;
 	}
@@ -1178,7 +1144,7 @@ bool player_hud::HandsIkBegin(SHandsIkFrame& F, CActor* actor)
 		active = state == CHUDState::eIdle || item->m_parent_hud_item->WpnCanShoot() && (state == CWeapon::eFire || state == CWeapon::eFire2);
 	}
 
-	const char* SprintAlias = Sprint.Stage == EHudSprintStage::Start ? "anm_idle_sprint_start" : Sprint.Stage == EHudSprintStage::Loop ? "anm_idle_sprint" : Sprint.Stage == EHudSprintStage::End || Sprint.Stage == EHudSprintStage::Aim && Sprint.AimEnd ? "anm_idle_sprint_end" : nullptr;
+	const char* SprintAlias = Sprint.StageAlias();
 	Sprint.LeftFree = SprintAlias != nullptr ? hud_motion_listed(item->LeftHandFreeMotions, SprintAlias) : Sprint.LeftFree && hud_channel_weight(m_model, LAYER_ADDITIVE_CHANNEL) > 0.f;
 	active = active && !item->LeftHandFree && !Sprint.LeftFree && !PreviewGripBlocked;
 
@@ -1201,7 +1167,7 @@ bool player_hud::HandsIkBegin(SHandsIkFrame& F, CActor* actor)
 	const bool ancor_in_right_hand = ancor_parent != BI_NONE;
 
 	const float RetargetLimit = item->RetargetLayerPlaying ? 1.f - hud_channel_weight(m_model, LAYER_ADDITIVE_CHANNEL) : 1.f;
-	const float RetargetFade = std::max(item->Rig.idle_fade, 0.1f);
+	const float RetargetFade = std::max(item->Rig.idle_fade, MinFadeTime);
 	Ik.RetargetWeight = std::min(HudBlend::Ramp(Ik.RetargetWeight, item->RetargetPlaying, item->RetargetLayerPlaying ? RetargetFade : 0.f, RetargetFade, Device.fTimeDelta), RetargetLimit);
 	const bool retarget = Ik.RetargetWeight > 0.f && !ancor_in_right_hand;
 	if (retarget)
@@ -1291,11 +1257,7 @@ bool player_hud::GripIdleAttach(attachable_hud_item* Item, u16 RootBone, Fmatrix
 	}
 
 	const motion_descr& Hands = Idle->m_animations[0];
-	MotionID ItemMotion = Weapon->ID_Cycle_Safe(Idle->m_base_name != Idle->m_additional_name ? Idle->m_additional_name : Hands.name);
-	if (!ItemMotion.valid())
-	{
-		ItemMotion = Weapon->ID_Cycle_Safe("idle");
-	}
+	const MotionID ItemMotion = hud_item_motion(Weapon, Idle, Hands.name, true);
 
 	Fmatrix Bone;
 	if (!ItemMotion.valid() || !m_model->LL_GetMotionBoneTransform(Hands.mid, 0.f, m_ancors[Item->m_attach_place_idx], Ancor) || !Weapon->LL_GetMotionBoneTransform(ItemMotion, 0.f, Item->LeftIkBone, Bone)
@@ -1323,7 +1285,11 @@ void player_hud::HandsIkGripArm(SHandsIkFrame& F)
 	Fmatrix GripTransform;
 	if (Grip == nullptr || !Grip->AttachTransform(true, GripModel, GripTransform))
 	{
-		Ik.GripArmWeight = std::min(Ik.GripArmWeight, 0.f);
+		if (Ik.GripArmWeight)
+		{
+			Ik.GripArmWeight = 0.f;
+		}
+
 		return;
 	}
 
@@ -1345,7 +1311,7 @@ void player_hud::HandsIkGripArm(SHandsIkFrame& F)
 	Fmatrix IdleAttach, IdleRoot, IdleAncor;
 	if (GripIdleAttach(F.Item, F.GripRootBone, IdleAttach, IdleRoot, IdleAncor))
 	{
-		F.GripNearIdle = std::clamp((1.f - hud_ancor_deviation(F.Model->LL_GetTransform(F.Ancor), IdleAncor)) / 0.7f, 0.f, 1.f);
+		F.GripNearIdle = hud_near_pose(hud_ancor_deviation(F.Model->LL_GetTransform(F.Ancor), IdleAncor));
 		const Fmatrix Attach = Fmatrix().mul_43(Fmatrix().invert(m_transform), Fmatrix().mul_43(F.Item->m_item_transform, F.Item->m_model->LL_GetTransform(F.Item->LeftIkBone)));
 		F.GripRoot.mulA_43(Fmatrix().mul_43(IdleAttach, Fmatrix().invert(Attach)));
 
@@ -1397,21 +1363,16 @@ void player_hud::HandsIkGripArm(SHandsIkFrame& F)
 void player_hud::HandsIkSprint(SHandsIkFrame& F)
 {
 	attachable_hud_item* item = F.Item;
-	const u16 ancor = F.Ancor;
-	const bool has_right = F.HasRight;
-	const bool has_left = F.HasLeft;
-	const bool ancor_in_right_hand = F.AncorInRightHand;
-
 	const float sprint_layer = hud_channel_weight(m_model, LAYER_ADDITIVE_CHANNEL);
 	const bool sprint_action = sprint_layer > 0.f && F.State != CHUDState::eIdle && !item->RetargetPlaying && !item->AdditivePlaying;
 	Sprint.HandWeight = HudBlend::Ramp(Sprint.HandWeight, sprint_action, item->SprintLayerBlend(), Device.fTimeDelta);
 
-	const bool sprint_hands = Sprint.HandWeight > 0.f && sprint_layer > 0.f && SHudSprint::BoneDelta(m_model, ancor, F.SprintAncorDelta);
-	F.SprintRight = sprint_hands && has_right && !ancor_in_right_hand && SHudSprint::BaseTransform(m_model, Ik.RightIkChain[2], F.SprintRightBase);
-	F.SprintLeft = sprint_hands && has_left && !Sprint.LeftFree && SHudSprint::BaseTransform(m_model, Ik.LeftIkChain[2], F.SprintLeftBase);
+	const bool sprint_hands = Sprint.HandWeight > 0.f && sprint_layer > 0.f && SHudSprint::BoneDelta(m_model, F.Ancor, F.SprintAncorDelta);
+	F.SprintRight = sprint_hands && F.HasRight && !F.AncorInRightHand && SHudSprint::BaseTransform(m_model, Ik.RightIkChain[2], F.SprintRightBase);
+	F.SprintLeft = sprint_hands && F.HasLeft && !Sprint.LeftFree && SHudSprint::BaseTransform(m_model, Ik.LeftIkChain[2], F.SprintLeftBase);
 
 	const MotionID sprint_motion = sprint_layer > 0.f && Sprint.Enabled(m_model, m_attached_items[0]) ? hud_dominant_motion(m_model, LAYER_ADDITIVE_CHANNEL) : MotionID();
-	F.SprintLayerRight = sprint_motion.valid() && has_right && !ancor_in_right_hand && RetargetHandTarget(ancor, Ik.RightIkChain[2], sprint_motion, LAYER_ADDITIVE_CHANNEL, Sprint.ReferenceMotion, F.SprintRightLayer, hud_smooth(sprint_layer) * Sprint.Fade);
+	F.SprintLayerRight = sprint_motion.valid() && F.HasRight && !F.AncorInRightHand && RetargetHandTarget(F.Ancor, Ik.RightIkChain[2], sprint_motion, LAYER_ADDITIVE_CHANNEL, Sprint.ReferenceMotion, F.SprintRightLayer, hud_smooth(sprint_layer) * Sprint.Fade);
 	HandsIkSprintLeft(F, sprint_motion, sprint_layer);
 	F.SprintLayer = sprint_layer;
 	Sprint.SmoothLayer(F);
@@ -1493,47 +1454,33 @@ void player_hud::HandsIkSprintLeft(SHandsIkFrame& F, MotionID SprintMotion, floa
 	}
 }
 
-static void hud_decay_residual(Fmatrix& Residual, float Factor)
-{
-	Fquaternion Rotation;
-	Rotation.slerp(Fquaternion().set(Residual), Fquaternion().identity(), Factor);
-	const Fvector Position = Fvector().mul(Residual.c, 1.f - Factor);
-	Residual.rotation(Rotation);
-	Residual.c = Position;
-}
-
 void player_hud::HandsIkWeaponPose(SHandsIkFrame& F, CActor* actor)
 {
 	attachable_hud_item* item = F.Item;
-	IKinematics* model = F.Model;
-	CWeapon* weapon = F.Weapon;
-	const u32 state = F.State;
-	const u16 ancor = F.Ancor;
-
-	const bool reload_state = weapon != nullptr && (state == CWeapon::eReload || state == CWeapon::eMisfire || state == CWeapon::eLightMis || state == CWeapon::eMagCheck
-		|| state == CWeapon::eLoadChamber || state == CWeapon::eUnloadChamber || state == CWeapon::eChamberCheck || state == CHUDState::eDeviceSwitch);
+	const bool reload_state = F.Weapon != nullptr && (F.State == CWeapon::eReload || F.State == CWeapon::eMisfire || F.State == CWeapon::eLightMis || F.State == CWeapon::eMagCheck
+		|| F.State == CWeapon::eLoadChamber || F.State == CWeapon::eUnloadChamber || F.State == CWeapon::eChamberCheck || F.State == CHUDState::eDeviceSwitch);
 	Fmatrix sprint_layer_ancor = Fidentity;
 	if (F.SprintLayer > 0.f)
 	{
 		Fmatrix full, base;
-		if (m_model->LL_GetBoneTransformMasked(ancor, u8(-1), full) && m_model->LL_GetBoneTransformMasked(ancor, u8(~(1 << LAYER_ADDITIVE_CHANNEL)), base))
+		if (m_model->LL_GetBoneTransformMasked(F.Ancor, u8(-1), full) && m_model->LL_GetBoneTransformMasked(F.Ancor, u8(~(1 << LAYER_ADDITIVE_CHANNEL)), base))
 		{
 			sprint_layer_ancor.mul_43(full, Fmatrix().invert(base));
 		}
 	}
 
-	if (state == CHUDState::eIdle && AimReload.Weight <= 0.f && ShotWeight <= 0.f)
+	if (F.State == CHUDState::eIdle && AimReload.Weight <= 0.f && ShotWeight <= 0.f)
 	{
-		AimReload.Ref.mul_43(Fmatrix().invert(sprint_layer_ancor), model->LL_GetTransform(ancor));
+		AimReload.Ref.mul_43(Fmatrix().invert(sprint_layer_ancor), F.Model->LL_GetTransform(F.Ancor));
 	}
 
-	const bool aim_reload = reload_state && weapon->IsZoomed() && SHudAimReload::Wanted(item);
-	const bool aim_reload_offset = state != CHUDState::eDeviceSwitch;
+	const bool aim_reload = reload_state && F.Weapon->IsZoomed() && SHudAimReload::Wanted(item);
+	const bool aim_reload_offset = F.State != CHUDState::eDeviceSwitch;
 	if (aim_reload && !aim_reload_offset && AimReload.Weight <= 0.f)
 	{
-		weapon->UpdateAimRestMotion(item);
+		F.Weapon->UpdateAimRestMotion(item);
 		Fmatrix rest;
-		if (RestAncor(item, weapon->AimAlign.RestMotion, rest))
+		if (RestAncor(item, F.Weapon->AimAlign.RestMotion, rest))
 		{
 			AimReload.Ref = rest;
 		}
@@ -1541,14 +1488,14 @@ void player_hud::HandsIkWeaponPose(SHandsIkFrame& F, CActor* actor)
 
 	AimReload.Update(item, aim_reload, aim_reload_offset);
 
-	const bool firing = weapon != nullptr && (state == CWeapon::eFire || state == CWeapon::eFire2) && (item->Rig.shot_anim_variation > 0.f || item->Rig.shot_anim_twist > 0.f || item->Rig.aim_shot_motion < 1.f);
+	const bool firing = F.Weapon != nullptr && (F.State == CWeapon::eFire || F.State == CWeapon::eFire2) && (item->Rig.shot_anim_variation > 0.f || item->Rig.shot_anim_twist > 0.f || item->Rig.aim_shot_motion < 1.f);
 	if (F.Overlay || (firing && F.AdditiveBase))
 	{
 		ShotRef.mul_43(Fmatrix().invert(sprint_layer_ancor), F.AdditiveAncorBase);
 	}
 	else if (!firing && ShotWeight <= 0.f)
 	{
-		ShotRef.mul_43(Fmatrix().invert(sprint_layer_ancor), model->LL_GetTransform(ancor));
+		ShotRef.mul_43(Fmatrix().invert(sprint_layer_ancor), F.Model->LL_GetTransform(F.Ancor));
 	}
 
 	const float shot_blend = CCameraRig::Params().shot_anim_blend;
@@ -1557,232 +1504,175 @@ void player_hud::HandsIkWeaponPose(SHandsIkFrame& F, CActor* actor)
 	F.ReloadState = reload_state;
 	F.Firing = firing;
 	F.SprintLayerAncor = sprint_layer_ancor;
-	F.AimLayer = F.HasRight && weapon != nullptr && HudIdleLayerCorrection(m_model, item, ancor, weapon->AimAlign.Weight, F.AimLayerCorrection);
+	F.AimLayer = F.HasRight && F.Weapon != nullptr && HudIdleLayerCorrection(m_model, item, F.Ancor, F.Weapon->AimAlign.Weight, F.AimLayerCorrection);
 	F.MoveWeapon = F.HasRight && (Ik.LayersIk || AimReload.Weight > 0.f || ShotWeight > 0.f || F.AimLayer);
 }
 
 void player_hud::HandsIkFingerState(SHandsIkFrame& F)
 {
-	attachable_hud_item* item = F.Item;
-	const bool has_left = F.HasLeft;
-
-	const SHudFingerHold finger = has_left ? hud_finger_hold(m_model, item->FingersMark, FingerMarkBlend) : SHudFingerHold();
-	if (has_left && Ik.FingerGripBones.empty())
+	const attachable_hud_item* Item = F.Item;
+	if (F.HasLeft && Ik.FingerGripBones.empty())
 	{
-		Ik.FingerGripBones = left_hand_fingers();
+		Ik.FingerGripBones = hud_bone_descendants(F.Model, Ik.LeftIkChain[2], BI_NONE);
 	}
 
-	const bool finger_mark = finger.Motion.valid() && finger.Hold > 0.f;
-	const bool finger_hold = finger_mark && finger.Idle > 0.f && !Ik.FingerGripBones.empty();
-	float finger_settle = 0.f;
-	if (F.HasAttach && F.Weapon != nullptr && !Ik.FingerGripBones.empty() && !item->LeftHandFree && item->Rig.left_hand_attach_blend > 0.f)
+	F.Finger = F.HasLeft ? hud_finger_hold(m_model, Item->FingersMark, FingerMarkBlend) : SHudFingerHold();
+	F.FingerMark = F.Finger.Motion.valid() && F.Finger.Hold > 0.f;
+	F.FingerHold = F.FingerMark && F.Finger.Idle > 0.f && !Ik.FingerGripBones.empty() && !F.GripArm;
+	if (!F.GripArm && F.HasAttach && F.Weapon != nullptr && !Ik.FingerGripBones.empty() && !Item->LeftHandFree && Item->Rig.left_hand_attach_blend > 0.f)
 	{
-		const float settle_time = item->Rig.left_hand_attach_blend > 0.f ? item->Rig.left_hand_attach_blend : std::max(item->Rig.idle_fade, 0.1f);
-		finger_settle = hud_motion_settle(m_model, item->m_hand_motions, settle_time, !finger_mark && Ik.LeftHandAttachWeight <= 0.f);
+		F.FingerSettle = hud_motion_settle(m_model, Item->m_hand_motions, Item->Rig.left_hand_attach_blend, !F.FingerMark && Ik.LeftHandAttachWeight <= 0.f);
 	}
-
-	F.Finger = finger;
-	F.FingerMark = finger_mark;
-	F.FingerHold = finger_hold && !F.GripArm;
-	float finger_start = 0.f;
-	if (finger_mark && finger.StartHold > 0.f && !Ik.FingerGripBones.empty())
-	{
-		if (Ik.FingerStartMotion != finger.Motion || !fsimilar(Ik.FingerStartTime, finger.StartTime) || Ik.FingerStartPose.size() != Ik.FingerGripBones.size())
-		{
-			Ik.FingerStartMotion = finger.Motion;
-			Ik.FingerStartTime = finger.StartTime;
-			hud_motion_local_pose(m_model, finger.Motion, finger.StartTime, Ik.FingerGripBones, Ik.FingerStartPose, &Ik.FingerStartPos);
-		}
-
-		if (Ik.FingerStartPose.size() == Ik.FingerGripBones.size() && Ik.FingerStartPos.size() == Ik.FingerGripBones.size())
-		{
-			finger_start = hud_smooth(finger.StartHold) * finger.Hold;
-		}
-	}
-
-	F.FingerSettle = F.GripArm ? 0.f : finger_settle;
-	F.FingerStart = finger_start;
 }
 
 void player_hud::HandsIkWeaponDelta(SHandsIkFrame& F)
 {
-	attachable_hud_item* item = F.Item;
-	IKinematics* model = F.Model;
-	CWeapon* weapon = F.Weapon;
-	const u16 ancor = F.Ancor;
-	const bool move_weapon = F.MoveWeapon;
-	const Fmatrix& sprint_layer_ancor = F.SprintLayerAncor;
-
-	Fmatrix& delta = F.Delta;
-	delta = move_weapon && Ik.LayersIk ? Ik.LayersIkOffset : Fidentity;
-	if (move_weapon && AimReload.Weight > 0.f)
+	F.Delta = F.MoveWeapon && Ik.LayersIk ? Ik.LayersIkOffset : Fidentity;
+	if (!F.MoveWeapon)
 	{
-		const Fmatrix anim = Fmatrix().mul_43(Fmatrix().invert(sprint_layer_ancor), model->LL_GetTransform(ancor));
+		return;
+	}
 
+	const Fmatrix& Layer = F.SprintLayerAncor;
+	const Fmatrix Anim = Fmatrix().mul_43(Fmatrix().invert(Layer), F.Model->LL_GetTransform(F.Ancor));
+	const auto Correct = [&](const Fmatrix& Target)
+	{
+		F.Delta.mulB_43(Fmatrix().mul_43(Fmatrix().mul_43(Layer, Fmatrix().mul_43(Target, Fmatrix().invert(Anim))), Fmatrix().invert(Layer)));
+	};
+
+	if (AimReload.Weight > 0.f)
+	{
 		if (F.ReloadState)
 		{
 			AimReload.UpdateRelease(hud_cycle_progress(m_model));
 		}
 
-		const float release = AimReload.Release;
-		const float blend = AimReload.Weight * hud_smooth(release);
-		const float weight = hud_smooth(blend);
-		const Fmatrix motion = Fmatrix().mul_43(Fmatrix().invert(AimReload.Ref), anim);
-		const Fmatrix damped = Fmatrix().mul_43(AimReload.Ref, scale_layer_offset(motion, lerp(1.f, item->Rig.aim_reload_motion, weight)));
-		const Fmatrix correction = Fmatrix().mul_43(damped, Fmatrix().invert(anim));
-		delta.mulB_43(Fmatrix().mul_43(Fmatrix().mul_43(sprint_layer_ancor, correction), Fmatrix().invert(sprint_layer_ancor)));
+		const float Weight = hud_smooth(AimReload.Weight * hud_smooth(AimReload.Release));
+		Correct(Fmatrix().mul_43(AimReload.Ref, scale_layer_offset(Fmatrix().mul_43(Fmatrix().invert(AimReload.Ref), Anim), lerp(1.f, F.Item->Rig.aim_reload_motion, Weight))));
 	}
 
-	if (move_weapon && ShotWeight > 0.f)
+	if (ShotWeight > 0.f && !F.Firing && F.State != CHUDState::eIdle && ShotHoldWeight > 0.f)
 	{
-		const Fmatrix anim = Fmatrix().mul_43(Fmatrix().invert(sprint_layer_ancor), model->LL_GetTransform(ancor));
-		if (!F.Firing && F.State != CHUDState::eIdle && ShotHoldWeight > 0.f)
-		{
-			const float hold = hud_smooth(std::clamp(ShotWeight / ShotHoldWeight, 0.f, 1.f));
-			Fquaternion rot;
-			rot.slerp(Fquaternion().identity(), ShotHoldRot, hold);
-			Fmatrix local;
-			local.rotation(rot);
-			local.translate_over(Fvector().mul(ShotHoldPos, hold));
-			const Fmatrix correction = Fmatrix().mul_43(Fmatrix().mul_43(anim, local), Fmatrix().invert(anim));
-			delta.mulB_43(Fmatrix().mul_43(Fmatrix().mul_43(sprint_layer_ancor, correction), Fmatrix().invert(sprint_layer_ancor)));
-			if (F.AimLayer)
-			{
-				delta.mulB_43(F.AimLayerCorrection);
-			}
-
-			return;
-		}
-
+		const float Hold = hud_smooth(std::clamp(ShotWeight / ShotHoldWeight, 0.f, 1.f));
+		Fmatrix Local;
+		Local.rotation(Fquaternion().slerp(Fquaternion().identity(), ShotHoldRot, Hold));
+		Local.translate_over(Fvector().mul(ShotHoldPos, Hold));
+		Correct(Fmatrix().mul_43(Anim, Local));
+	}
+	else if (ShotWeight > 0.f)
+	{
 		if (F.Firing)
 		{
-			const float progress = hud_cycle_progress(m_model);
-			const float tail = CCameraRig::Params().shot_anim_tail;
-			ShotRelease = progress < 0.f || tail <= 0.f ? 1.f : std::clamp((1.f - progress) / tail, 0.f, 1.f);
+			const float Progress = hud_cycle_progress(m_model);
+			const float Tail = CCameraRig::Params().shot_anim_tail;
+			ShotRelease = Progress < 0.f || Tail <= 0.f ? 1.f : std::clamp((1.f - Progress) / Tail, 0.f, 1.f);
 		}
 
-		const float blend = ShotWeight * hud_smooth(ShotRelease);
-		const float weight = hud_smooth(blend);
-		const Fmatrix motion = Fmatrix().mul_43(Fmatrix().invert(ShotRef), anim);
+		const float Weight = hud_smooth(ShotWeight * hud_smooth(ShotRelease));
+		const float Aim = lerp(1.f, F.Item->Rig.aim_shot_motion, F.Weapon->GetAimFactor());
+		const Fmatrix Motion = Fmatrix().mul_43(Fmatrix().invert(ShotRef), Anim);
 
-		const float aim = lerp(1.f, item->Rig.aim_shot_motion, weapon->GetAimFactor());
+		Fvector Rot;
+		Motion.getXYZ(Rot);
+		const float Climb = Rot.x;
+		Rot.x *= lerp(1.f, ShotRotScale.x * Aim, Weight);
+		Rot.y = Rot.y * lerp(1.f, ShotRotScale.y * Aim, Weight) + Climb * ShotTwist.x * Aim * Weight;
+		Rot.z = Rot.z * lerp(1.f, ShotRotScale.z * Aim, Weight) + Climb * ShotTwist.y * Aim * Weight;
 
-		Fvector rot;
-		motion.getXYZ(rot);
-		const float climb = rot.x;
-		rot.x *= lerp(1.f, ShotRotScale.x * aim, weight);
-		rot.y = rot.y * lerp(1.f, ShotRotScale.y * aim, weight) + climb * ShotTwist.x * aim * weight;
-		rot.z = rot.z * lerp(1.f, ShotRotScale.z * aim, weight) + climb * ShotTwist.y * aim * weight;
+		Fvector Pos = Motion.c;
+		Pos.x *= lerp(1.f, ShotPosScale.x * Aim, Weight);
+		Pos.y *= lerp(1.f, ShotPosScale.y * Aim, Weight);
+		Pos.z *= lerp(1.f, ShotPosScale.z * Aim, Weight);
 
-		Fvector pos = motion.c;
-		pos.x *= lerp(1.f, ShotPosScale.x * aim, weight);
-		pos.y *= lerp(1.f, ShotPosScale.y * aim, weight);
-		pos.z *= lerp(1.f, ShotPosScale.z * aim, weight);
-
-		Fmatrix varied;
-		varied.setXYZ(rot);
-		varied.translate_over(pos);
-		const Fmatrix target = Fmatrix().mul_43(ShotRef, varied);
-		const Fmatrix hold = Fmatrix().mul_43(Fmatrix().invert(anim), target);
-		ShotHoldRot.set(hold);
-		ShotHoldPos = hold.c;
+		Fmatrix Varied;
+		Varied.setXYZ(Rot);
+		Varied.translate_over(Pos);
+		const Fmatrix Target = Fmatrix().mul_43(ShotRef, Varied);
+		const Fmatrix Held = Fmatrix().mul_43(Fmatrix().invert(Anim), Target);
+		ShotHoldRot.set(Held);
+		ShotHoldPos = Held.c;
 		ShotHoldWeight = ShotWeight;
-		const Fmatrix correction = Fmatrix().mul_43(target, Fmatrix().invert(anim));
-		delta.mulB_43(Fmatrix().mul_43(Fmatrix().mul_43(sprint_layer_ancor, correction), Fmatrix().invert(sprint_layer_ancor)));
+		Correct(Target);
 	}
 
 	if (F.AimLayer)
 	{
-		delta.mulB_43(F.AimLayerCorrection);
+		F.Delta.mulB_43(F.AimLayerCorrection);
 	}
 }
 
 void player_hud::HandsIkHandTargets(SHandsIkFrame& F)
 {
-	IKinematics* model = F.Model;
-	const u16 ancor = F.Ancor;
-	const Fmatrix& delta = F.Delta;
-
-	const float retarget_weight = hud_smooth(Ik.RetargetWeight);
-	const auto retarget_blend = [&](Fmatrix& target, const Fmatrix& local)
+	const Fmatrix AncorMs = Fmatrix().mul_43(F.Delta, F.Model->LL_GetTransform(F.Ancor));
+	const auto Blend = [&](Fmatrix& Target, const Fmatrix& Local, float Weight)
 	{
-		hud_blend_target(target, Fmatrix().mul_43(delta, Fmatrix().mul_43(model->LL_GetTransform(ancor), local)), retarget_weight);
+		hud_blend_target(Target, Fmatrix().mul_43(AncorMs, Local), Weight);
 	};
 
-	const float sprint_hand_weight = hud_smooth(Sprint.HandWeight);
-	const auto sprint_blend = [&](Fmatrix& target, const Fmatrix& base)
+	const float SprintWeight = hud_smooth(Sprint.HandWeight);
+	const auto SprintBlend = [&](Fmatrix& Target, const Fmatrix& Base)
 	{
-		hud_blend_target(target, Fmatrix().mul_43(delta, Fmatrix().mul_43(F.SprintAncorDelta, base)), sprint_hand_weight);
+		hud_blend_target(Target, Fmatrix().mul_43(F.Delta, Fmatrix().mul_43(F.SprintAncorDelta, Base)), SprintWeight);
 	};
 
-	const float sprint_layer_weight = F.SprintLayer > 0.f ? 1.f : 0.f;
-	const auto sprint_layer_blend = [&](Fmatrix& target, const Fmatrix& local, float weight)
-	{
-		hud_blend_target(target, Fmatrix().mul_43(delta, Fmatrix().mul_43(model->LL_GetTransform(ancor), local)), sprint_layer_weight * weight);
-	};
-
-	Fmatrix& right_target = F.RightTarget;
-	right_target = F.HasRight ? Fmatrix().mul_43(delta, model->LL_GetTransform(Ik.RightIkChain[2])) : Fidentity;
-	const auto sprint_cut_blend = [&](Fmatrix& target, const Fmatrix& local)
-	{
-		hud_blend_target(target, Fmatrix().mul_43(delta, Fmatrix().mul_43(model->LL_GetTransform(ancor), local)), F.SprintCutWeight);
-	};
-
+	const float RetargetWeight = hud_smooth(Ik.RetargetWeight);
+	Fmatrix& Right = F.RightTarget;
+	Right = F.HasRight ? Fmatrix().mul_43(F.Delta, F.Model->LL_GetTransform(Ik.RightIkChain[2])) : Fidentity;
 	if (F.SprintLayerRight)
 	{
-		sprint_layer_blend(right_target, F.SprintRightLayer, 1.f);
+		Blend(Right, F.SprintRightLayer, 1.f);
 	}
 
 	if (F.SprintCutRight)
 	{
-		sprint_cut_blend(right_target, F.SprintCutRightRelative);
+		Blend(Right, F.SprintCutRightRelative, F.SprintCutWeight);
 	}
 
 	if (F.SprintRight)
 	{
-		sprint_blend(right_target, F.SprintRightBase);
+		SprintBlend(Right, F.SprintRightBase);
 	}
 
 	if (F.OverlayRight)
 	{
-		right_target.mul_43(delta, Fmatrix().mul_43(F.OverlayAncorDelta, F.OverlayRightBase));
+		Right.mul_43(F.Delta, Fmatrix().mul_43(F.OverlayAncorDelta, F.OverlayRightBase));
 	}
 
 	if (F.RetargetRight)
 	{
-		retarget_blend(right_target, Ik.RetargetRightTarget);
+		Blend(Right, Ik.RetargetRightTarget, RetargetWeight);
 	}
 
-	Fmatrix& left_target = F.LeftTarget;
-	left_target = F.HasLeft ? Fmatrix().mul_43(delta, model->LL_GetTransform(Ik.LeftIkChain[2])) : Fidentity;
+	Fmatrix& Left = F.LeftTarget;
+	Left = F.HasLeft ? Fmatrix().mul_43(F.Delta, F.Model->LL_GetTransform(Ik.LeftIkChain[2])) : Fidentity;
 	if (F.SprintLayerLeft)
 	{
-		sprint_layer_blend(left_target, F.SprintLeftLayer, F.SprintLeftLayerWeight);
+		Blend(Left, F.SprintLeftLayer, F.SprintLeftLayerWeight);
 	}
 
 	if (F.SprintCutLeft)
 	{
-		sprint_cut_blend(left_target, F.SprintCutLeftRelative);
+		Blend(Left, F.SprintCutLeftRelative, F.SprintCutWeight);
 	}
 
 	if (F.SprintLeftPin)
 	{
-		sprint_layer_blend(left_target, F.SprintLeftPinTarget, F.SprintLeftPinWeight);
+		Blend(Left, F.SprintLeftPinTarget, F.SprintLeftPinWeight);
 	}
 
 	if (F.SprintLeft)
 	{
-		sprint_blend(left_target, F.SprintLeftBase);
+		SprintBlend(Left, F.SprintLeftBase);
 	}
 
 	if (F.OverlayLeft)
 	{
-		left_target.mul_43(delta, Fmatrix().mul_43(F.OverlayAncorDelta, F.OverlayLeftBase));
+		Left.mul_43(F.Delta, Fmatrix().mul_43(F.OverlayAncorDelta, F.OverlayLeftBase));
 	}
 
 	if (F.RetargetLeft)
 	{
-		retarget_blend(left_target, Ik.RetargetLeftTarget);
+		Blend(Left, Ik.RetargetLeftTarget, RetargetWeight);
 	}
 
 	Sprint.SmoothBase(m_model, F);
@@ -1791,18 +1681,9 @@ void player_hud::HandsIkHandTargets(SHandsIkFrame& F)
 void player_hud::HandsIkAttachTarget(SHandsIkFrame& F)
 {
 	attachable_hud_item* item = F.Item;
-	IKinematics* model = F.Model;
-	const u16 ancor = F.Ancor;
-	const bool active = F.Active;
-	const Fmatrix& delta = F.Delta;
-	const Fmatrix& left_target = F.LeftTarget;
-
-	Fmatrix& attach_target = F.AttachTarget;
-	float& attach_weight = F.AttachWeight;
-	float& attach_target_weight = F.AttachTargetWeight;
-	attach_target = left_target;
-	attach_weight = hud_smooth(Ik.LeftIkWeight);
-	attach_target_weight = -1.f;
+	F.AttachTarget = F.LeftTarget;
+	F.AttachWeight = hud_smooth(Ik.LeftIkWeight);
+	F.AttachTargetWeight.reset();
 	if (!F.HasAttach)
 	{
 		return;
@@ -1810,29 +1691,8 @@ void player_hud::HandsIkAttachTarget(SHandsIkFrame& F)
 
 	Fmatrix attach;
 	attach.mul_43(Fmatrix().invert(m_transform), Fmatrix().mul_43(item->m_item_transform, item->m_model->LL_GetTransform(item->LeftIkBone)));
-	attach.mulA_43(delta);
-	const Fmatrix animated = Fmatrix().mul_43(Fmatrix().invert(attach), left_target);
-
-	const auto follow_attach = [&](bool snap)
-	{
-		const float follow = CCameraRig::Params().left_hand_ik_follow;
-		if (snap || follow <= 0.f)
-		{
-			item->LeftIkOffset.set(animated);
-			return;
-		}
-
-		const float factor = HudBlend::Smooth(follow, Device.fTimeDelta);
-		Fquaternion q_from, q_to, q_blend;
-		q_from.set(item->LeftIkOffset);
-		q_to.set(animated);
-		q_blend.slerp(q_from, q_to, factor);
-
-		Fvector position;
-		position.lerp(item->LeftIkOffset.c, animated.c, factor);
-		item->LeftIkOffset.rotation(q_blend);
-		item->LeftIkOffset.c = position;
-	};
+	attach.mulA_43(F.Delta);
+	const Fmatrix animated = Fmatrix().mul_43(Fmatrix().invert(attach), F.LeftTarget);
 
 	if (F.GripArm)
 	{
@@ -1842,12 +1702,13 @@ void player_hud::HandsIkAttachTarget(SHandsIkFrame& F)
 
 	if (item->Rig.left_hand_attach_blend <= 0.f)
 	{
-		if (active && !item->LeftIkFixed)
+		if (F.Active && !item->LeftIkFixed)
 		{
-			follow_attach(Ik.LeftIkWeight < 1.f);
+			const float follow = CCameraRig::Params().left_hand_ik_follow;
+			hud_blend_target(item->LeftIkOffset, animated, Ik.LeftIkWeight < 1.f || follow <= 0.f ? 1.f : HudBlend::Smooth(follow, Device.fTimeDelta));
 		}
 
-		attach_target.mul_43(attach, item->LeftIkOffset);
+		F.AttachTarget.mul_43(attach, item->LeftIkOffset);
 		return;
 	}
 
@@ -1870,30 +1731,35 @@ void player_hud::HandsIkAttachTarget(SHandsIkFrame& F)
 	const bool hold = Ik.LeftHandAttachHold > 0.f && item->LeftHandAttachRefValid;
 	Ik.LeftHandAttachHold = std::max(Ik.LeftHandAttachHold - Device.fTimeDelta, 0.f);
 
-	const float release_time = std::max(CCameraRig::HudInertialization(), 0.2f);
+	const float release_time = std::max(CCameraRig::HudInertialization(), AttachReleaseMin);
 	Ik.LeftHandAttachWeight = HudBlend::Ramp(Ik.LeftHandAttachWeight, Ik.LeftHandAttachReaching || hold, item->Rig.left_hand_attach_blend, release_time, Device.fTimeDelta);
 
 	float mark_weight = 0.f;
-	MotionID mark_motion;
 	bool mark_pre_start = false;
-	const bool mark_attach = hud_attach_mark(m_model, item->IkMark, item->Rig.left_hand_attach_blend, mark_weight, mark_motion, mark_pre_start);
+	CMotionDef* mark_def = nullptr;
+	float mark_time = 0.f;
+	float mark_length = 0.f;
+	const CBlend* mark_blend = hud_mark_blend(m_model, item->IkMark, false, mark_def, mark_time, mark_length);
+	const bool mark_attach = mark_blend != nullptr;
+	const MotionID mark_motion = mark_attach ? mark_blend->motionID : MotionID();
 	if (mark_attach)
 	{
+		mark_weight = AttachMarkWeight(mark_def, item->IkMark.c_str(), mark_time, mark_length, item->Rig.left_hand_attach_blend, mark_pre_start);
 		Ik.LeftHandAttachWeight = mark_weight;
 	}
 
-	attach_weight = mark_attach ? (mark_pre_start ? hud_snap_out(Ik.LeftHandAttachWeight) : hud_snap(Ik.LeftHandAttachWeight)) : hud_smooth(Ik.LeftHandAttachWeight);
+	F.AttachWeight = mark_attach ? (mark_pre_start ? hud_snap_out(Ik.LeftHandAttachWeight) : hud_snap(Ik.LeftHandAttachWeight)) : hud_smooth(Ik.LeftHandAttachWeight);
 
 	float arm_target = 1.f;
 	if (Ik.LeftHandAttachAnimatedArm)
 	{
-		const float deviation = hud_ancor_deviation(model->LL_GetTransform(ancor), item->LeftHandAttachAncorRef);
-		arm_target = std::clamp((1.f - deviation) / 0.7f, 0.f, 1.f);
+		const float deviation = hud_ancor_deviation(F.Model->LL_GetTransform(F.Ancor), item->LeftHandAttachAncorRef);
+		arm_target = hud_near_pose(deviation);
 	}
 
 	Ik.LeftHandAttachArmWeight = Ik.LeftHandAttachWeight <= 0.f || mark_attach ? arm_target
 		: Ik.LeftHandAttachArmWeight + std::clamp(arm_target - Ik.LeftHandAttachArmWeight, -Device.fTimeDelta / item->Rig.left_hand_attach_blend, Device.fTimeDelta / item->Rig.left_hand_attach_blend);
-	attach_target.mul_43(attach, item->LeftHandAttachRef);
+	F.AttachTarget.mul_43(attach, item->LeftHandAttachRef);
 
 	if (!mark_attach || !mark_pre_start)
 	{
@@ -1941,8 +1807,8 @@ void player_hud::HandsIkAttachTarget(SHandsIkFrame& F)
 	Fmatrix shifted;
 	shifted.mul_43(Fmatrix().rotation(q_offset), source_rotation);
 	shifted.c.mad(source.c, Fvector().sub(item->LeftHandAttachRef.c, Ik.AttachOffsetRef.c), offset);
-	attach_target.mul_43(attach, shifted);
-	attach_target_weight = 1.f;
+	F.AttachTarget.mul_43(attach, shifted);
+	F.AttachTargetWeight = 1.f;
 }
 
 void player_hud::HandsIkGripTarget(SHandsIkFrame& F)
@@ -1954,25 +1820,35 @@ void player_hud::HandsIkGripTarget(SHandsIkFrame& F)
 
 	float MarkWeight = 0.f;
 	bool Leaving = false;
-	const bool Mark = !Free && hud_grip_mark(m_model, Item->IkMark, Blend, MarkWeight, Leaving);
+	CMotionDef* MarkDef = nullptr;
+	float MarkTime = 0.f;
+	float MarkLength = 0.f;
+	const bool Mark = !Free && hud_mark_blend(m_model, Item->IkMark, true, MarkDef, MarkTime, MarkLength) != nullptr;
+	if (Mark)
+	{
+		MarkWeight = GripMarkWeight(MarkDef, Item->IkMark.c_str(), MarkTime, MarkLength, Blend, Leaving);
+	}
 
-	const float Previous = Ik.GripArmWeight;
+	const std::optional<float> Previous = Ik.GripArmWeight;
+	float Weight;
 	if (Mark && PreviewGripBlocked)
 	{
-		Ik.GripArmWeight = MarkWeight;
+		Weight = MarkWeight;
 	}
-	else if (Previous < 0.f)
+	else if (!Previous)
 	{
-		Ik.GripArmWeight = Free ? 0.f : Mark ? MarkWeight : 1.f;
+		Weight = Free ? 0.f : Mark ? MarkWeight : 1.f;
 	}
 	else if (Mark)
 	{
-		Ik.GripArmWeight = std::min(MarkWeight, Leaving ? Previous : HudBlend::Ramp(Previous, true, Blend, Device.fTimeDelta));
+		Weight = std::min(MarkWeight, Leaving ? *Previous : HudBlend::Ramp(*Previous, true, Blend, Device.fTimeDelta));
 	}
 	else
 	{
-		Ik.GripArmWeight = HudBlend::Ramp(Previous, Hold, Blend, Device.fTimeDelta);
+		Weight = HudBlend::Ramp(*Previous, Hold, Blend, Device.fTimeDelta);
 	}
+
+	Ik.GripArmWeight = Weight;
 
 	Item->LeftHandAttachRefTried = false;
 	Ik.AttachOffsetMotion = MotionID();
@@ -1980,11 +1856,11 @@ void player_hud::HandsIkGripTarget(SHandsIkFrame& F)
 	Ik.LeftHandAttachHold = 0.f;
 
 	const float ArmTarget = F.GripSwitching ? F.GripNearIdle : F.State == CHUDState::eHidden ? 0.f : 1.f;
-	const float ArmStep = Device.fTimeDelta / (F.GripSwitching ? 0.1f : std::max(Blend, 0.1f));
-	Ik.LeftHandAttachArmWeight = Previous < 0.f ? ArmTarget : Ik.LeftHandAttachArmWeight + std::clamp(ArmTarget - Ik.LeftHandAttachArmWeight, -ArmStep, ArmStep);
+	const float ArmStep = Device.fTimeDelta / (F.GripSwitching ? MinFadeTime : std::max(Blend, MinFadeTime));
+	Ik.LeftHandAttachArmWeight = !Previous ? ArmTarget : Ik.LeftHandAttachArmWeight + std::clamp(ArmTarget - Ik.LeftHandAttachArmWeight, -ArmStep, ArmStep);
 
 	F.GripWrist.mulA_43(F.Delta);
-	F.AttachWeight = Mark ? (Leaving ? hud_snap_out(Ik.GripArmWeight) : hud_snap(Ik.GripArmWeight)) : hud_smooth(Ik.GripArmWeight);
+	F.AttachWeight = Mark ? (Leaving ? hud_snap_out(Weight) : hud_snap(Weight)) : hud_smooth(Weight);
 	F.GripPoseWeight = F.AttachWeight * hud_smooth(Ik.LeftHandAttachArmWeight);
 	F.AttachTarget = F.GripWrist;
 	if (F.GripRetarget)
@@ -1997,16 +1873,6 @@ void player_hud::HandsIkGripTarget(SHandsIkFrame& F)
 static bool hud_is_unit(const Fvector& Value)
 {
 	return Value.similar(Fvector().set(1.f, 1.f, 1.f));
-}
-
-static Fmatrix hud_weighted_transform(const Fmatrix& Transform, float Weight)
-{
-	Fquaternion Rotation;
-	Rotation.slerp(Fquaternion().identity(), Fquaternion().set(Transform), Weight);
-	Fmatrix Result;
-	Result.rotation(Rotation);
-	Result.c.mul(Transform.c, Weight);
-	return Result;
 }
 
 static bool hud_left_follow_custom(const attachable_hud_item* Item)
@@ -2146,30 +2012,20 @@ void player_hud::UpdateHandJump(CActor* actor, float HalfLife)
 	if ((State & LandingFlags) != 0 && (Ik.HandJump.StatePrev & LandingFlags) == 0)
 	{
 		Ik.HandJump.Time = 0.f;
-		Ik.HandJump.Power = -std::clamp(-Ik.HandJump.FallSpeed / 6.f, 0.f, 1.f);
+		Ik.HandJump.Power = -std::clamp(-Ik.HandJump.FallSpeed / HandJumpLandingSpeed, 0.f, 1.f);
 	}
 
 	Ik.HandJump.StatePrev = State;
 	Ik.HandJump.FallSpeed = Airborne ? std::min(VerticalSpeed, Ik.HandJump.FallSpeed) : 0.f;
 	Ik.HandJump.Time += Device.fTimeDelta;
-	if (!Airborne && Ik.HandJump.Time >= 0.15f)
+	if (!Airborne && Ik.HandJump.Time >= HandJumpImpulseTime)
 	{
 		Ik.HandJump.Power = 0.f;
 	}
 
 	const bool Rising = Airborne && VerticalSpeed > 0.f && Ik.HandJump.Power >= 1.f;
-	const float Target = Rising || Ik.HandJump.Time < 0.15f ? Ik.HandJump.Power : 0.f;
+	const float Target = Rising || Ik.HandJump.Time < HandJumpImpulseTime ? Ik.HandJump.Power : 0.f;
 	HudSpring::Step(Ik.HandJump.Weight, Ik.HandJump.Velocity, Target, std::abs(Target) > std::abs(Ik.HandJump.Weight) ? HalfLife * 0.5f : HalfLife, 1.f, Device.fTimeDelta);
-}
-
-static Fmatrix hud_pivot_rotation(const Fvector& Hpb, const Fvector& Pivot)
-{
-	Fmatrix Rotation;
-	Rotation.setHPB(Hpb.x, Hpb.y, Hpb.z);
-	Fvector Rotated;
-	Rotation.transform_dir(Rotated, Pivot);
-	Rotation.c.sub(Pivot, Rotated);
-	return Rotation;
 }
 
 static Fvector hud_look_sway(CActor* actor, const Fvector& Look)
@@ -2193,12 +2049,12 @@ void player_hud::HandsIkLeftSway(SHandsIkFrame& F, const Fmatrix& CamTrans, CAct
 		return;
 	}
 
-	const float AttachWeight = F.HasAttach ? std::clamp(F.AttachTargetWeight >= 0.f ? F.AttachTargetWeight : F.AttachWeight, 0.f, 1.f) : 0.f;
+	const float AttachWeight = F.HasAttach ? std::clamp(F.AttachTargetWeight.value_or(F.AttachWeight), 0.f, 1.f) : 0.f;
 	const float Free = 1.f - hud_smooth(AttachWeight);
 
 	HandsIkLeftFollow(F, CamTrans, Free, actor);
 
-	const Fvector Bob = Fvector().mul(MovementLayersOffset.c, 100.f);
+	const Fvector Bob = Fvector().mul(MovementLayersOffset.c, HandBobScale);
 	const Fvector& BobScale = Item->Rig.left_hand_sway_bob;
 	const Fvector Target = hud_look_sway(actor, Item->Rig.left_hand_sway_look).add(Fvector().set(-Bob.x * BobScale.y, Bob.y * BobScale.x, Bob.x * BobScale.z)).mul(Free * PI / 180.f);
 	HudSpring::Follow(Ik.LeftSway.Value, Ik.LeftSway.Velocity, Target, Item->Rig.hand_sway_inertia, Item->Rig.hand_sway_damping, Device.fTimeDelta);
@@ -2206,7 +2062,7 @@ void player_hud::HandsIkLeftSway(SHandsIkFrame& F, const Fmatrix& CamTrans, CAct
 	const Fvector Hpb = hud_jump_sway(Item->Rig.left_hand_sway_jump, Ik.HandJump.Weight * Free).add(Ik.LeftSway.Value);
 	if (Hpb.square_magnitude() > EPS_S)
 	{
-		F.LeftTarget.mulA_43(hud_pivot_rotation(Hpb, F.LeftTarget.c));
+		F.LeftTarget.mulA_43(hud_rotation_about(Fmatrix().setHPB(Hpb.x, Hpb.y, Hpb.z), F.LeftTarget.c));
 	}
 }
 
@@ -2228,7 +2084,7 @@ void player_hud::HandsIkRightSway(SHandsIkFrame& F, CActor* actor)
 		return;
 	}
 
-	const Fmatrix Rotation = hud_pivot_rotation(Hpb, F.RightTarget.c);
+	const Fmatrix Rotation = hud_rotation_about(Fmatrix().setHPB(Hpb.x, Hpb.y, Hpb.z), F.RightTarget.c);
 	F.RightTarget.mulA_43(Rotation);
 	if (!F.AncorInRightHand)
 	{
@@ -2243,15 +2099,6 @@ void player_hud::HandsIkRightSway(SHandsIkFrame& F, CActor* actor)
 static float hud_soft_limit(float Value, float Max)
 {
 	return Max > 0.f ? Max * tanhf(Value / Max) : Value;
-}
-
-static Fmatrix hud_rotation_about(const Fmatrix& Rotation, const Fvector& Pivot)
-{
-	Fmatrix Result = Rotation;
-	Fvector Rotated;
-	Result.transform_dir(Rotated, Pivot);
-	Result.c.sub(Pivot, Rotated);
-	return Result;
 }
 
 void player_hud::UpdateTurnPivot(const attachable_hud_item* Item, CActor* actor)
@@ -2374,7 +2221,7 @@ void player_hud::HandsIkItemBones(SHandsIkFrame& F, const Fmatrix* WristBefore, 
 		{
 			const float Rest = Fmatrix().invert(ItemModel->LL_GetData(Bone).m2b_transform).c.distance_to(RootBind);
 			const float Separation = ItemModel->LL_GetTransform(Bone).c.distance_to(RootPos) - Rest;
-			const float Weight = hud_smooth(std::clamp((Separation - 0.01f) / 0.03f, 0.f, 1.f));
+			const float Weight = hud_smooth(std::clamp((Separation - ItemBoneDetachStart) / ItemBoneDetachRange, 0.f, 1.f));
 			if (Weight <= 0.f)
 			{
 				continue;
@@ -2390,15 +2237,11 @@ void player_hud::HandsIkItemBones(SHandsIkFrame& F, const Fmatrix* WristBefore, 
 
 void player_hud::HandsIkReach(SHandsIkFrame& F)
 {
-	IKinematics* model = F.Model;
-	const bool has_right = F.HasRight;
-	const bool has_left = F.HasLeft;
-
 	Fvector shift = zero_vel;
 	const auto reach = [&](const u16* chain, const Fvector& target, float free)
 	{
-		const Fvector root = model->LL_GetTransform(chain[0]).c;
-		const float length = (root.distance_to(model->LL_GetTransform(chain[1]).c) + model->LL_GetTransform(chain[1]).c.distance_to(model->LL_GetTransform(chain[2]).c)) * 0.995f;
+		const Fvector root = F.Model->LL_GetTransform(chain[0]).c;
+		const float length = (root.distance_to(F.Model->LL_GetTransform(chain[1]).c) + F.Model->LL_GetTransform(chain[1]).c.distance_to(F.Model->LL_GetTransform(chain[2]).c)) * ReachSlack;
 		const Fvector dir = Fvector().sub(target, root).mad(shift, -free);
 		const float distance = dir.magnitude();
 		if (distance > length)
@@ -2407,17 +2250,17 @@ void player_hud::HandsIkReach(SHandsIkFrame& F)
 		}
 	};
 
-	F.TargetWeight = F.AttachTargetWeight >= 0.f ? F.AttachTargetWeight : F.AttachWeight;
+	F.TargetWeight = F.AttachTargetWeight.value_or(F.AttachWeight);
 	const Fvector left_goal = Fvector().lerp(F.LeftTarget.c, F.AttachTarget.c, F.HasAttach ? F.TargetWeight : 0.f);
 	const float left_free = F.GripArm ? 1.f - F.GripPoseWeight : 1.f;
-	for (int i = 0; i < 4; i++)
+	for (int i = 0; i < ReachIterations; i++)
 	{
-		if (has_right)
+		if (F.HasRight)
 		{
 			reach(Ik.RightIkChain, F.RightTarget.c, 1.f);
 		}
 
-		if (has_left)
+		if (F.HasLeft)
 		{
 			reach(Ik.LeftIkChain, left_goal, left_free);
 		}
@@ -2438,22 +2281,14 @@ void player_hud::HandsIkReach(SHandsIkFrame& F)
 void player_hud::HandsIkSolve(SHandsIkFrame& F)
 {
 	attachable_hud_item* item = F.Item;
-	IKinematics* model = F.Model;
-	const bool has_right = F.HasRight;
-	const bool has_attach = F.HasAttach;
-	const float attach_weight = F.AttachWeight;
-	const float target_weight = F.TargetWeight;
-	const Fmatrix& left_target = F.LeftTarget;
-	const Fmatrix& attach_target = F.AttachTarget;
-
-	if (!F.AncorInRightHand || !has_right)
+	if (!F.AncorInRightHand || !F.HasRight)
 	{
-		TransformBone(model, F.Ancor, F.Delta);
+		TransformBone(F.Model, F.Ancor, F.Delta);
 	}
 
-	if (has_right)
+	if (F.HasRight)
 	{
-		SolveLimb(model, Ik.RightIkChain, F.RightTarget, 1.f);
+		SolveLimb(F.Model, Ik.RightIkChain, F.RightTarget, 1.f);
 	}
 
 	if (!F.HasLeft)
@@ -2467,51 +2302,48 @@ void player_hud::HandsIkSolve(SHandsIkFrame& F)
 		return;
 	}
 
-	const bool attach_pose = has_attach && item->Rig.left_hand_attach_blend > 0.f && item->LeftHandAttachRefValid && attach_weight > 0.f;
+	const bool attach_pose = F.HasAttach && item->Rig.left_hand_attach_blend > 0.f && item->LeftHandAttachRefValid && F.AttachWeight > 0.f;
 	const Fvector ElbowOffset = Fvector().mul(item->Rig.aim_left_elbow_offset, item->m_parent_hud_item->GetAimFactor());
 
 	F.ArmBones = left_arm_subtree();
-	F.AttachPose = attach_pose;
 	const xr_vector<u16>& arm_bones = F.ArmBones;
 	if (attach_pose && !arm_bones.empty() && item->LeftHandAttachPoseRef.size() == arm_bones.size())
 	{
 		const xr_vector<u16> upper_bones = left_arm_blend_bones();
 		const float arm = hud_smooth(Ik.LeftHandAttachArmWeight);
 		const bool retarget_arm = Ik.LeftHandAttachAnimatedArm && ArmRetargetReference(item, arm_bones);
+		const Fmatrix current = F.Model->LL_GetTransform(arm_bones[0]);
+		Fmatrix attach_root = item->LeftHandAttachArmRootRef;
+		Fmatrix sprint_root_delta;
+		if (F.SprintLayer > 0.f && SHudSprint::BoneDelta(m_model, F.Model->LL_GetData(arm_bones[0]).GetParentID(), sprint_root_delta))
 		{
-			const Fmatrix current = model->LL_GetTransform(arm_bones[0]);
-			Fmatrix attach_root = item->LeftHandAttachArmRootRef;
-			Fmatrix sprint_root_delta;
-			if (F.SprintLayer > 0.f && SHudSprint::BoneDelta(m_model, model->LL_GetData(arm_bones[0]).GetParentID(), sprint_root_delta))
-			{
-				attach_root.mulA_43(sprint_root_delta);
-			}
-
-			Fquaternion q_current, q_attach, q_arm, q_result;
-			q_current.set(current);
-			q_attach.set(attach_root);
-			Fvector arm_pos = attach_root.c;
-			float root_weight = attach_weight * arm;
-			if (retarget_arm)
-			{
-				Fquaternion q_retarget;
-				q_retarget.set(Fmatrix().mul_43(Fmatrix().mul_43(Fmatrix().rotation(q_current), Fmatrix().invert(Fmatrix().rotation(Fquaternion().set(Ik.ArmRetargetRootRef)))), Fmatrix().rotation(q_attach)));
-				q_arm.slerp(q_retarget, q_attach, arm);
-				arm_pos.lerp(Fvector().add(attach_root.c, Fvector().sub(current.c, Ik.ArmRetargetRootRef.c)), attach_root.c, arm);
-				root_weight = attach_weight;
-			}
-			else
-			{
-				q_arm = q_attach;
-			}
-
-			q_result.slerp(q_current, q_arm, root_weight);
-
-			Fmatrix result;
-			result.rotation(q_result);
-			result.c.lerp(current.c, arm_pos, root_weight);
-			TransformBone(model, arm_bones[0], Fmatrix().mul_43(result, Fmatrix().invert(current)));
+			attach_root.mulA_43(sprint_root_delta);
 		}
+
+		Fquaternion q_current, q_attach, q_arm, q_result;
+		q_current.set(current);
+		q_attach.set(attach_root);
+		Fvector arm_pos = attach_root.c;
+		float root_weight = F.AttachWeight * arm;
+		if (retarget_arm)
+		{
+			Fquaternion q_retarget;
+			q_retarget.set(Fmatrix().mul_43(Fmatrix().mul_43(Fmatrix().rotation(q_current), Fmatrix().invert(Fmatrix().rotation(Fquaternion().set(Ik.ArmRetargetRootRef)))), Fmatrix().rotation(q_attach)));
+			q_arm.slerp(q_retarget, q_attach, arm);
+			arm_pos.lerp(Fvector().add(attach_root.c, Fvector().sub(current.c, Ik.ArmRetargetRootRef.c)), attach_root.c, arm);
+			root_weight = F.AttachWeight;
+		}
+		else
+		{
+			q_arm = q_attach;
+		}
+
+		q_result.slerp(q_current, q_arm, root_weight);
+
+		Fmatrix result;
+		result.rotation(q_result);
+		result.c.lerp(current.c, arm_pos, root_weight);
+		TransformBone(F.Model, arm_bones[0], Fmatrix().mul_43(result, Fmatrix().invert(current)));
 
 		for (size_t i = 1; i < arm_bones.size(); ++i)
 		{
@@ -2525,38 +2357,32 @@ void player_hud::HandsIkSolve(SHandsIkFrame& F)
 			const Fquaternion& target_pose = item->LeftHandAttachPoseRef[i];
 			if (std::find(upper_bones.begin(), upper_bones.end(), bone) == upper_bones.end())
 			{
-				hud_blend_local(model, bone, target_pose, attach_weight, item->LeftHandAttachPosRef.size() == arm_bones.size() ? &item->LeftHandAttachPosRef[i] : nullptr);
+				hud_blend_local(F.Model, bone, target_pose, F.AttachWeight, item->LeftHandAttachPosRef.size() == arm_bones.size() ? &item->LeftHandAttachPosRef[i] : nullptr);
 			}
 			else if (!retarget_arm)
 			{
-				hud_blend_local(model, bone, target_pose, attach_weight * arm);
+				hud_blend_local(F.Model, bone, target_pose, F.AttachWeight * arm);
 			}
 			else
 			{
-				const Fmatrix local = hud_bone_local(model, bone);
+				const Fmatrix local = hud_bone_local(F.Model, bone);
 				const Fmatrix offset = Fmatrix().mul_43(Fmatrix().rotation(target_pose), Fmatrix().invert(Fmatrix().rotation(Ik.ArmRetargetPose[i])));
 				Fquaternion animated;
 				animated.slerp(Fquaternion().set(Fmatrix().mul_43(offset, local)), target_pose, arm);
-				hud_blend_local(model, bone, animated, attach_weight);
+				hud_blend_local(F.Model, bone, animated, F.AttachWeight);
 			}
 		}
 
-		Fquaternion q_anim, q_attach, q_blend;
-		q_anim.set(left_target);
-		q_attach.set(attach_target);
-		q_blend.slerp(q_anim, q_attach, target_weight);
-
-		Fmatrix target;
-		target.rotation(q_blend);
-		target.c.lerp(left_target.c, attach_target.c, target_weight);
-		SolveLimb(model, Ik.LeftIkChain, target, 1.f, ElbowOffset);
+		Fmatrix target = F.LeftTarget;
+		hud_blend_target(target, F.AttachTarget, F.TargetWeight);
+		SolveLimb(F.Model, Ik.LeftIkChain, target, 1.f, ElbowOffset);
 	}
 	else
 	{
-		SolveLimb(model, Ik.LeftIkChain, left_target, 1.f, ElbowOffset);
-		if (has_attach && target_weight > 0.f)
+		SolveLimb(F.Model, Ik.LeftIkChain, F.LeftTarget, 1.f, ElbowOffset);
+		if (F.HasAttach && F.TargetWeight > 0.f)
 		{
-			SolveLimb(model, Ik.LeftIkChain, attach_target, target_weight, ElbowOffset);
+			SolveLimb(F.Model, Ik.LeftIkChain, F.AttachTarget, F.TargetWeight, ElbowOffset);
 		}
 	}
 }
@@ -2585,7 +2411,7 @@ void player_hud::HandsIkGripSolve(SHandsIkFrame& F)
 
 		const Fvector Shoulder = F.Model->LL_GetTransform(Ik.LeftIkChain[0]).c;
 		const Fvector Elbow = F.Model->LL_GetTransform(Ik.LeftIkChain[1]).c;
-		const float Length = (Shoulder.distance_to(Elbow) + Elbow.distance_to(F.Model->LL_GetTransform(Ik.LeftIkChain[2]).c)) * 0.995f;
+		const float Length = (Shoulder.distance_to(Elbow) + Elbow.distance_to(F.Model->LL_GetTransform(Ik.LeftIkChain[2]).c)) * ReachSlack;
 		const Fvector Direction = Fvector().sub(Target.c, Shoulder);
 		const float Distance = Direction.magnitude();
 		if (Distance > Length)
@@ -2599,11 +2425,6 @@ void player_hud::HandsIkGripSolve(SHandsIkFrame& F)
 
 void player_hud::HandsIkGripFingers(SHandsIkFrame& F)
 {
-	for (size_t i = 0; i < Ik.FingerGripBones.size() && F.FingerStart > 0.f; ++i)
-	{
-		hud_blend_local(F.Model, Ik.FingerGripBones[i], Ik.FingerStartPose[i], F.FingerStart, &Ik.FingerStartPos[i]);
-	}
-
 	const float Marked = F.FingerMark ? lerp(F.AttachWeight, F.Finger.Weight, F.Finger.Hold) : F.AttachWeight;
 	const float Weight = Marked * (1.f - F.GripFingerFree);
 	if (Weight <= 0.f)
@@ -2659,8 +2480,8 @@ void player_hud::HandsIkFingerInertia(SHandsIkFrame& F)
 		return 2.f * acosf(std::min(std::abs(q.w), 1.f));
 	};
 
-	const float jump_rot = std::max(deg2rad(8.f), deg2rad(400.f) * Device.fTimeDelta);
-	const float jump_pos = std::max(0.002f, 0.1f * Device.fTimeDelta);
+	const float jump_rot = std::max(FingerJumpAngle, FingerJumpAngleSpeed * Device.fTimeDelta);
+	const float jump_pos = std::max(FingerJumpDistance, FingerJumpSpeed * Device.fTimeDelta);
 	const float factor = HudBlend::Smooth(time / 3.f, Device.fTimeDelta);
 	for (size_t i = 0; i < count; ++i)
 	{
@@ -2707,83 +2528,41 @@ void player_hud::HandsIkFingers(SHandsIkFrame& F)
 		return;
 	}
 
-	attachable_hud_item* item = F.Item;
-	IKinematics* model = F.Model;
-	const xr_vector<u16>& arm_bones = F.ArmBones;
-	const bool finger_hold = F.FingerHold;
-	const float finger_settle = F.FingerSettle;
-
-	if (F.FingerStart > 0.f)
+	attachable_hud_item* Item = F.Item;
+	const xr_vector<u16>& ArmBones = F.ArmBones;
+	const bool AttachRef = Item->LeftHandAttachRefValid && Item->LeftHandAttachPoseRef.size() == ArmBones.size();
+	const bool IdleRef = (F.FingerHold || F.FingerSettle > 0.f) && !AttachRef && FingerGripReference(Item);
+	const auto Apply = [&](float Weight)
 	{
-		for (size_t i = 0; i < Ik.FingerGripBones.size(); ++i)
+		for (size_t i = 0; i < Ik.FingerGripBones.size() && Weight > 0.f; ++i)
 		{
-			hud_blend_local(model, Ik.FingerGripBones[i], Ik.FingerStartPose[i], F.FingerStart, &Ik.FingerStartPos[i]);
-		}
-	}
-
-	const bool attach_ref = item->LeftHandAttachRefValid && item->LeftHandAttachPoseRef.size() == arm_bones.size();
-	const bool idle_ref = (finger_hold || finger_settle > 0.f) && !attach_ref && FingerGripReference(item);
-	const auto finger_target = [&](size_t i, Fquaternion& target, const Fvector*& position)
-	{
-		position = nullptr;
-		if (attach_ref)
-		{
-			const auto it = std::find(arm_bones.begin(), arm_bones.end(), Ik.FingerGripBones[i]);
-			if (it == arm_bones.end())
+			const u16 Bone = Ik.FingerGripBones[i];
+			if (IdleRef)
 			{
-				return false;
+				hud_blend_local(F.Model, Bone, Item->FingerGripPose[i], Weight, Item->FingerGripPos.size() == Ik.FingerGripBones.size() ? &Item->FingerGripPos[i] : nullptr);
 			}
-
-			const size_t index = it - arm_bones.begin();
-			target = item->LeftHandAttachPoseRef[index];
-			position = item->LeftHandAttachPosRef.size() == arm_bones.size() ? &item->LeftHandAttachPosRef[index] : nullptr;
-			return true;
+			else if (const auto It = std::find(ArmBones.begin(), ArmBones.end(), Bone); AttachRef && It != ArmBones.end())
+			{
+				const size_t Index = It - ArmBones.begin();
+				hud_blend_local(F.Model, Bone, Item->LeftHandAttachPoseRef[Index], Weight, Item->LeftHandAttachPosRef.size() == ArmBones.size() ? &Item->LeftHandAttachPosRef[Index] : nullptr);
+			}
 		}
-
-		if (idle_ref)
-		{
-			target = item->FingerGripPose[i];
-			position = item->FingerGripPos.size() == Ik.FingerGripBones.size() ? &item->FingerGripPos[i] : nullptr;
-			return true;
-		}
-
-		return false;
 	};
 
-	if (finger_hold)
+	if (F.FingerHold)
 	{
-		const float weight = F.Finger.Weight * F.Finger.Hold * item->Rig.left_hand_finger_grip;
-		for (size_t i = 0; i < Ik.FingerGripBones.size() && weight > 0.f; ++i)
-		{
-			Fquaternion grip;
-			const Fvector* grip_position = nullptr;
-			if (!finger_target(i, grip, grip_position))
-			{
-				continue;
-			}
-
-			hud_blend_local(model, Ik.FingerGripBones[i], grip, weight, grip_position);
-		}
+		Apply(F.Finger.Weight * F.Finger.Hold * Item->Rig.left_hand_finger_grip);
 	}
 
-	if (finger_settle > 0.f)
+	if (F.FingerSettle > 0.f)
 	{
-		const float weight = hud_smooth(finger_settle);
-		for (size_t i = 0; i < Ik.FingerGripBones.size(); ++i)
-		{
-			Fquaternion target;
-			const Fvector* position = nullptr;
-			if (finger_target(i, target, position))
-			{
-				hud_blend_local(model, Ik.FingerGripBones[i], target, weight, position);
-			}
-		}
+		Apply(hud_smooth(F.FingerSettle));
 	}
 }
 
 void player_hud::OnHudMotionStarted(const shared_str& motion)
 {
-	if (Ik.LeftHandAttachWeight > 0.f && m_model != nullptr && strstr(motion.c_str(), "anm_idle") == motion.c_str())
+	if (Ik.LeftHandAttachWeight > 0.f && m_model != nullptr && hud_is_idle(motion))
 	{
 		for (u16 bone : left_arm_subtree())
 		{
@@ -2794,7 +2573,7 @@ void player_hud::OnHudMotionStarted(const shared_str& motion)
 
 		const attachable_hud_item* item = m_attached_items[0];
 		const float arm_return = item != nullptr ? (1.f - Ik.LeftHandAttachArmWeight) * item->Rig.left_hand_attach_blend : 0.f;
-		Ik.LeftHandAttachHold = CCameraRig::HudInertialization() > 0.f ? 0.f : std::max(std::max(item != nullptr ? item->Rig.idle_fade : 0.f, 0.3f), arm_return) + 0.05f;
+		Ik.LeftHandAttachHold = CCameraRig::HudInertialization() > 0.f ? 0.f : std::max(std::max(item != nullptr ? item->Rig.idle_fade : 0.f, AttachHoldMin), arm_return) + AttachHoldPad;
 	}
 	else
 	{
@@ -2802,9 +2581,9 @@ void player_hud::OnHudMotionStarted(const shared_str& motion)
 	}
 
 	attachable_hud_item* item = m_attached_items[0];
-	const u8 mode = item != nullptr && item->Rig.left_hand_attach_blend > 0.f && CCameraRig::Enabled() ? item->LeftHandAttachMotionMode(motion) : 0;
-	Ik.LeftHandAttachReaching = mode != 0;
-	Ik.LeftHandAttachAnimatedArm = mode == 2 || (mode == 0 && Ik.LeftHandAttachAnimatedArm && Ik.LeftHandAttachWeight > 0.f);
+	const EHudAttachMotion mode = item != nullptr && item->Rig.left_hand_attach_blend > 0.f && CCameraRig::Enabled() ? item->LeftHandAttachMotionMode(motion) : EHudAttachMotion::None;
+	Ik.LeftHandAttachReaching = mode != EHudAttachMotion::None;
+	Ik.LeftHandAttachAnimatedArm = mode == EHudAttachMotion::AnimatedArm || (mode == EHudAttachMotion::None && Ik.LeftHandAttachAnimatedArm && Ik.LeftHandAttachWeight > 0.f);
 
 	if (item == nullptr || item->Rig.left_hand_attach_blend <= 0.f || !CCameraRig::Enabled() || m_model == nullptr)
 	{
@@ -2815,7 +2594,7 @@ void player_hud::OnHudMotionStarted(const shared_str& motion)
 	if (!shown)
 	{
 		const player_hud_motion* anm = item->m_hand_motions.find_motion(item->LeftHandAttachTarget);
-		shown = anm != nullptr && !anm->m_animations.empty() && hud_motion_amount(m_model, anm->m_animations[0].mid) >= 0.99f;
+		shown = anm != nullptr && !anm->m_animations.empty() && hud_motion_amount(m_model, anm->m_animations[0].mid) >= AttachShownWeight;
 	}
 
 	if (Ik.LeftHandAttachReaching && shown)
@@ -2901,28 +2680,6 @@ bool player_hud::ArmRetargetReference(attachable_hud_item* item, const xr_vector
 	return hud_motion_local_pose(m_model, motion, best_time, bones, Ik.ArmRetargetPose) && Ik.ArmRetargetPose.size() == bones.size();
 }
 
-xr_vector<u16> player_hud::left_hand_fingers() const
-{
-	xr_vector<u16> bones;
-	if (m_model == nullptr || Ik.LeftIkChain[2] == BI_NONE)
-	{
-		return bones;
-	}
-
-	IKinematics* kinematics = m_model->dcast_PKinematics();
-	bones.push_back(Ik.LeftIkChain[2]);
-	for (size_t i = 0; i < bones.size(); ++i)
-	{
-		for (CBoneData* child : kinematics->LL_GetData(bones[i]).children)
-		{
-			bones.push_back(child->GetSelfID());
-		}
-	}
-
-	bones.erase(bones.begin());
-	return bones;
-}
-
 xr_vector<u16> player_hud::left_arm_subtree() const
 {
 	xr_vector<u16> bones = left_arm_blend_bones();
@@ -2931,16 +2688,9 @@ xr_vector<u16> player_hud::left_arm_subtree() const
 		return bones;
 	}
 
-	IKinematics* kinematics = m_model->dcast_PKinematics();
 	bones.resize(1);
-	for (size_t i = 0; i < bones.size(); ++i)
-	{
-		for (CBoneData* child : kinematics->LL_GetData(bones[i]).children)
-		{
-			bones.push_back(child->GetSelfID());
-		}
-	}
-
+	const xr_vector<u16> children = hud_bone_descendants(m_model->dcast_PKinematics(), bones[0], BI_NONE);
+	bones.insert(bones.end(), children.begin(), children.end());
 	return bones;
 }
 
@@ -2965,22 +2715,55 @@ void player_hud::OnShotAnimation(const attachable_hud_item* item)
 	Ik.ShotFingers.Stopping = Ik.ShotFingers.Active;
 }
 
-static xr_vector<u16> hud_bone_descendants(IKinematics* kinematics, u16 bone, u16 exclude)
+static float hud_pose_track(SHudPoseTrack& track, IKinematicsAnimated* model, MotionID motion, MotionID reference, xr_vector<u16> bones)
 {
-	xr_vector<u16> bones = { bone };
-	for (size_t i = 0; i < bones.size(); ++i)
+	track = {};
+	CMotion* root = motion.valid() ? model->LL_GetRootMotion(motion) : nullptr;
+	if (root == nullptr || bones.empty() || !hud_motion_local_pose(model, reference.valid() ? reference : motion, 0.f, bones, track.Reference, &track.ReferencePos))
 	{
-		for (CBoneData* child : kinematics->LL_GetData(bones[i]).children)
-		{
-			if (child->GetSelfID() != exclude)
-			{
-				bones.push_back(child->GetSelfID());
-			}
-		}
+		track = {};
+		return 0.f;
 	}
 
-	bones.erase(bones.begin());
-	return bones;
+	CMotionDef* def = model->LL_GetMotionDef(motion);
+	track.Model = model;
+	track.Motion = motion;
+	track.Speed = def == nullptr || def->Speed() <= EPS ? 1.f : def->Speed();
+	track.Bones = std::move(bones);
+	return root->GetLength() / track.Speed;
+}
+
+static void hud_pose_track_apply(const SHudPoseTrack& track, float time, float weight)
+{
+	CMotion* root = track.Model != nullptr ? track.Model->LL_GetRootMotion(track.Motion) : nullptr;
+	xr_vector<Fquaternion> pose;
+	xr_vector<Fvector> positions;
+	if (weight <= 0.f || root == nullptr)
+	{
+		return;
+	}
+
+	time = std::min(time * track.Speed, std::max(float(root->get_count()) - 1.f, 0.f) * SAMPLE_SPF);
+	if (!hud_motion_local_pose(track.Model, track.Motion, time, track.Bones, pose, &positions) || pose.size() != track.Reference.size() || positions.size() != track.ReferencePos.size())
+	{
+		return;
+	}
+
+	weight = std::min(weight, 1.f);
+	IKinematics* kinematics = track.Model->dcast_PKinematics();
+	for (size_t i = 0; i < track.Bones.size(); ++i)
+	{
+		const u16 bone = track.Bones[i];
+		const Fmatrix parent = kinematics->LL_GetTransform(kinematics->LL_GetData(bone).GetParentID());
+		const Fmatrix bone_ms = kinematics->LL_GetTransform(bone);
+		const Fmatrix local = Fmatrix().mul_43(Fmatrix().invert(parent), bone_ms);
+		Fmatrix reference, sample, moved_local;
+		reference.rotation(track.Reference[i]);
+		sample.rotation(pose[i]);
+		moved_local.mul_43(local, hud_weighted_transform(Fmatrix().mul_43(Fmatrix().invert(reference), sample), weight));
+		moved_local.c.mad(local.c, Fvector().sub(positions[i], track.ReferencePos[i]), weight);
+		TransformBone(kinematics, bone, Fmatrix().mul_43(Fmatrix().mul_43(parent, moved_local), Fmatrix().invert(bone_ms)));
+	}
 }
 
 static bool hud_item_zoomed(const attachable_hud_item* Item)
@@ -3001,7 +2784,7 @@ void player_hud::StartShotFingers(attachable_hud_item* item)
 			break;
 		}
 
-		if (layer == nullptr && strstr(alias.c_str(), "anm_idle") == alias.c_str())
+		if (layer == nullptr && hud_is_idle(alias))
 		{
 			layer = &it;
 		}
@@ -3051,28 +2834,29 @@ void player_hud::StartShotFingers(attachable_hud_item* item)
 	S.Full = !hud_item_zoomed(item) && ::Random.randF() < CCameraRig::Params().shot_fingers_full_chance;
 	if (S.Full)
 	{
-		S.Bones = hud_bone_descendants(kinematics, kinematics->LL_GetBoneRoot(), BI_NONE);
+		S.Track.Bones = hud_bone_descendants(kinematics, kinematics->LL_GetBoneRoot(), BI_NONE);
 	}
 	else
 	{
-		S.Bones.clear();
+		S.Track.Bones.clear();
 		const u16 ancor = m_ancors[item->m_attach_place_idx];
 		for (const u16 wrist : { Ik.RightIkChain[2], Ik.LeftIkChain[2] })
 		{
 			if (wrist != BI_NONE)
 			{
 				const xr_vector<u16> fingers = hud_bone_descendants(kinematics, wrist, ancor);
-				S.Bones.insert(S.Bones.end(), fingers.begin(), fingers.end());
+				S.Track.Bones.insert(S.Track.Bones.end(), fingers.begin(), fingers.end());
 			}
 		}
 	}
 
 	const std::pair<float, float>& interval = intervals[::Random.randI(intervals.size())];
-	S.Speed = speed;
+	S.Track.Model = m_model;
+	S.Track.Speed = speed;
 	S.First = interval.first;
 	S.Second = interval.second;
-	S.Motion = motion;
-	if (S.Bones.empty() || !hud_motion_local_pose(m_model, motion, S.First * S.Speed, S.Bones, S.Reference, &S.ReferencePos))
+	S.Track.Motion = motion;
+	if (S.Track.Bones.empty() || !hud_motion_local_pose(m_model, motion, S.First * S.Track.Speed, S.Track.Bones, S.Track.Reference, &S.Track.ReferencePos))
 	{
 		return;
 	}
@@ -3097,7 +2881,7 @@ void player_hud::UpdateShotFingers(bool BeforeIk)
 	{
 		if (S.Active && !S.Full)
 		{
-			ApplyShotFingers();
+			hud_pose_track_apply(S.Track, std::min(S.First + S.Time, S.Second), S.Weight);
 		}
 
 		return;
@@ -3161,89 +2945,7 @@ void player_hud::UpdateShotFingers(bool BeforeIk)
 	S.Weight = hud_smooth(hud_mark_ramp(time - S.First, edge) * hud_mark_ramp(S.Second + blend_out - time, blend_out) * std::clamp(S.Fade, 0.f, 1.f));
 	if (S.Full)
 	{
-		ApplyShotFingers();
-	}
-}
-
-void player_hud::ApplyShotFingers()
-{
-	SHudShotFingers& S = Ik.ShotFingers;
-	const float time = std::min(S.First + S.Time, S.Second);
-	const float weight = S.Weight;
-	xr_vector<Fquaternion> pose;
-	xr_vector<Fvector> positions;
-	if (weight <= 0.f || !hud_motion_local_pose(m_model, S.Motion, time * S.Speed, S.Bones, pose, &positions) || pose.size() != S.Reference.size() || positions.size() != S.ReferencePos.size())
-	{
-		return;
-	}
-
-	IKinematics* kinematics = m_model->dcast_PKinematics();
-	for (size_t i = 0; i < S.Bones.size(); ++i)
-	{
-		const u16 bone = S.Bones[i];
-		Fmatrix reference, sample;
-		reference.rotation(S.Reference[i]);
-		sample.rotation(pose[i]);
-		const Fmatrix parent = kinematics->LL_GetTransform(kinematics->LL_GetData(bone).GetParentID());
-		const Fmatrix bone_ms = kinematics->LL_GetTransform(bone);
-		const Fmatrix local = Fmatrix().mul_43(Fmatrix().invert(parent), bone_ms);
-		Fmatrix moved_local;
-		moved_local.mul_43(local, hud_weighted_transform(Fmatrix().mul_43(Fmatrix().invert(reference), sample), weight));
-
-		moved_local.c.mad(local.c, Fvector().sub(positions[i], S.ReferencePos[i]), weight);
-		const Fmatrix moved = Fmatrix().mul_43(parent, moved_local);
-		TransformBone(kinematics, bone, Fmatrix().mul_43(moved, Fmatrix().invert(bone_ms)));
-	}
-}
-
-static float hud_empty_shot_track(SHudEmptyShotTrack& track, IKinematicsAnimated* model, MotionID motion, MotionID reference, xr_vector<u16> bones)
-{
-	track = {};
-	CMotion* root = motion.valid() ? model->LL_GetRootMotion(motion) : nullptr;
-	if (root == nullptr || bones.empty() || !hud_motion_local_pose(model, reference.valid() ? reference : motion, 0.f, bones, track.Reference, &track.ReferencePos))
-	{
-		track = {};
-		return 0.f;
-	}
-
-	CMotionDef* def = model->LL_GetMotionDef(motion);
-	track.Model = model;
-	track.Motion = motion;
-	track.Speed = def == nullptr || def->Speed() <= EPS ? 1.f : def->Speed();
-	track.Bones = std::move(bones);
-	return root->GetLength() / track.Speed;
-}
-
-static void hud_empty_shot_apply(const SHudEmptyShotTrack& track, float time, float weight)
-{
-	CMotion* root = track.Model != nullptr ? track.Model->LL_GetRootMotion(track.Motion) : nullptr;
-	xr_vector<Fquaternion> pose;
-	xr_vector<Fvector> positions;
-	if (weight <= 0.f || root == nullptr)
-	{
-		return;
-	}
-
-	time = std::min(time * track.Speed, std::max(float(root->get_count()) - 1.f, 0.f) * SAMPLE_SPF);
-	if (!hud_motion_local_pose(track.Model, track.Motion, time, track.Bones, pose, &positions))
-	{
-		return;
-	}
-
-	weight = std::min(weight, 1.f);
-	IKinematics* kinematics = track.Model->dcast_PKinematics();
-	for (size_t i = 0; i < track.Bones.size(); ++i)
-	{
-		const u16 bone = track.Bones[i];
-		const Fmatrix parent = kinematics->LL_GetTransform(kinematics->LL_GetData(bone).GetParentID());
-		const Fmatrix bone_ms = kinematics->LL_GetTransform(bone);
-		const Fmatrix local = Fmatrix().mul_43(Fmatrix().invert(parent), bone_ms);
-		Fmatrix reference, sample, moved_local;
-		reference.rotation(track.Reference[i]);
-		sample.rotation(pose[i]);
-		moved_local.mul_43(local, hud_weighted_transform(Fmatrix().mul_43(Fmatrix().invert(reference), sample), weight));
-		moved_local.c.mad(local.c, Fvector().sub(positions[i], track.ReferencePos[i]), weight);
-		TransformBone(kinematics, bone, Fmatrix().mul_43(Fmatrix().mul_43(parent, moved_local), Fmatrix().invert(bone_ms)));
+		hud_pose_track_apply(S.Track, std::min(S.First + S.Time, S.Second), S.Weight);
 	}
 }
 
@@ -3275,15 +2977,11 @@ void player_hud::OnEmptyShot(attachable_hud_item* item)
 	S = {};
 	const motion_descr& hands = anm->m_animations[::Random.randI(anm->m_animations.size())];
 	const player_hud_motion* idle = item->OwnIdle();
-	const auto item_motion_name = [](const player_hud_motion* motion, const shared_str& hands_name)
-	{
-		return motion->m_base_name != motion->m_additional_name ? motion->m_additional_name : hands_name;
-	};
 
 	if (rig.empty_shot_fingers > 0.f && Ik.RightIkChain[2] != BI_NONE)
 	{
 		const shared_str reference = item->AdditiveReference.size() != 0 ? item->AdditiveReference : idle != nullptr ? idle->m_base_name : shared_str();
-		S.Length = hud_empty_shot_track(S.Hands, m_model, hands.mid, reference.size() != 0 ? m_model->ID_Cycle_Safe(reference) : MotionID(),
+		S.Length = hud_pose_track(S.Hands, m_model, hands.mid, reference.size() != 0 ? m_model->ID_Cycle_Safe(reference) : MotionID(),
 			hud_bone_descendants(m_model->dcast_PKinematics(), Ik.RightIkChain[2], m_ancors[item->m_attach_place_idx]));
 	}
 
@@ -3303,8 +3001,8 @@ void player_hud::OnEmptyShot(attachable_hud_item* item)
 			}
 		}
 
-		const MotionID reference = idle != nullptr ? weapon->ID_Cycle_Safe(item_motion_name(idle, idle->m_animations.front().name)) : MotionID();
-		S.Length = std::max(S.Length, hud_empty_shot_track(S.Item, weapon, weapon->ID_Cycle_Safe(item_motion_name(anm, hands.name)), reference, std::move(bones)));
+		const MotionID reference = idle != nullptr ? hud_item_motion(weapon, idle, idle->m_animations.front().name, false) : MotionID();
+		S.Length = std::max(S.Length, hud_pose_track(S.Item, weapon, hud_item_motion(weapon, anm, hands.name, false), reference, std::move(bones)));
 	}
 
 	S.Active = S.Length > EPS_L;
@@ -3319,7 +3017,7 @@ void player_hud::UpdateEmptyShotFingers(bool BeforeIk)
 		return;
 	}
 
-	if (item == nullptr || item->m_model_combined || m_model == nullptr || !CCameraRig::Enabled() || (S.Item.Model != nullptr && S.Item.Model->dcast_PKinematics() != item->m_model))
+	if (item == nullptr || item->m_model_combined || m_model == nullptr || !CCameraRig::Enabled())
 	{
 		S = {};
 		return;
@@ -3328,8 +3026,8 @@ void player_hud::UpdateEmptyShotFingers(bool BeforeIk)
 	const SCameraRigParams& rig = CCameraRig::Params();
 	if (!BeforeIk)
 	{
-		hud_empty_shot_apply(S.Hands, S.Time, S.Weight * rig.empty_shot_fingers);
-		hud_empty_shot_apply(S.Item, S.Time, S.Weight * rig.empty_shot_trigger);
+		hud_pose_track_apply(S.Hands, S.Time, S.Weight * rig.empty_shot_fingers);
+		hud_pose_track_apply(S.Item, S.Time, S.Weight * rig.empty_shot_trigger);
 		return;
 	}
 
@@ -3458,20 +3156,7 @@ void player_hud::UpdateRetargetLayerWeight()
 		return;
 	}
 
-	const float Power = std::max(1.f - hud_smooth(hud_channel_weight(m_model, LAYER_ADDITIVE_CHANNEL)) * Sprint.Fade, 0.001f);
-	for (u16 Part = 0, Count = m_model->partitions().count(); Part < Count; ++Part)
-	{
-		for (u32 i = 0, Blends = m_model->LL_PartBlendsCount(Part); i < Blends; i++)
-		{
-			CBlend* B = m_model->LL_PartBlend(Part, i);
-			if (B != nullptr && B->channel == ADDITIVE_CHANNEL && B->motionID == item->RetargetMotion && B->blend_state() != CBlend::eFalloff && B->blend_state() != CBlend::eFREE_SLOT)
-			{
-				const float Fraction = B->blendPower > EPS ? B->blendAmount / B->blendPower : 1.f;
-				B->blendPower = Power;
-				B->blendAmount = Fraction * Power;
-			}
-		}
-	}
+	m_model->LL_SetCyclePower(ADDITIVE_CHANNEL, item->RetargetMotion, std::max(1.f - hud_smooth(hud_channel_weight(m_model, LAYER_ADDITIVE_CHANNEL)) * Sprint.Fade, 0.001f));
 }
 
 void player_hud::ReloadRigParams()
@@ -3557,8 +3242,50 @@ void player_hud::ApplyLayersIk(const Fmatrix& Trans, const Fmatrix& TransRig, co
 	m_transformL.set(Rigid);
 }
 
+static CCameraRig* hud_actor_rig()
+{
+	CObject* Entity = Level().CurrentControlEntity();
+	CActor* Actor = Entity != nullptr ? Entity->cast_actor() : nullptr;
+	return Actor != nullptr ? &Actor->Cameras().Rig() : nullptr;
+}
+
+static void hud_sprint_camera(const attachable_hud_item* Item, const char* Alias, float Phase, float Power)
+{
+	CCameraRig* Rig = hud_actor_rig();
+	if (Rig == nullptr)
+	{
+		return;
+	}
+
+	const auto& Anims = Item->m_hand_motions.m_anims;
+	const auto It = std::find_if(Anims.begin(), Anims.end(), [Alias](const player_hud_motion& M) { return M.m_alias_name == Alias; });
+	const player_hud_motion* Motion = It != Anims.end() && It->m_base_name.size() != 0 ? &*It : nullptr;
+	string_path Camera;
+	xr_strconcat(Camera, "camera_effects\\weapon\\", Motion != nullptr ? Motion->m_base_name.c_str() : "", ".anm");
+	if (Motion != nullptr && Rig->PlayAnim(Camera, crcSprint, CalcMotionSpeed(Alias) * Motion->m_anim_speed, false, { Power, Power, Power }, { Power, Power, Power }))
+	{
+		Rig->SeekChannel(crcSprint, Phase);
+	}
+	else
+	{
+		Rig->StopChannel(crcSprint);
+	}
+}
+
 namespace PlayerHudIK
 {
+	const char* SHudSprint::StageAlias() const
+	{
+		switch (Stage)
+		{
+		case EHudSprintStage::Start:	return SprintStartAlias;
+		case EHudSprintStage::Loop:		return SprintLoopAlias;
+		case EHudSprintStage::End:		return SprintEndAlias;
+		case EHudSprintStage::Aim:		return AimEnd ? SprintEndAlias : nullptr;
+		default:						return nullptr;
+		}
+	}
+
 	bool SHudSprint::BaseTransform(IKinematicsAnimated* Model, u16 Bone, Fmatrix& Result)
 	{
 		return Bone != BI_NONE && Model->LL_GetBoneTransformMasked(Bone, u8(~(1 << LAYER_ADDITIVE_CHANNEL)), Result);
@@ -3603,9 +3330,9 @@ namespace PlayerHudIK
 			return;
 		}
 
-		StartMotion = Current->AliasMotion("anm_idle_sprint_start");
-		LoopMotion = Current->AliasMotion("anm_idle_sprint");
-		EndMotion = Current->AliasMotion("anm_idle_sprint_end");
+		StartMotion = Current->AliasMotion(SprintStartAlias);
+		LoopMotion = Current->AliasMotion(SprintLoopAlias);
+		EndMotion = Current->AliasMotion(SprintEndAlias);
 
 		const shared_str Reference = Current->SprintLayerReference();
 		if (Reference.size() != 0)
@@ -3633,7 +3360,7 @@ namespace PlayerHudIK
 				BlendIn = std::min(BlendIn, Root->GetLength() / Speed * (1.f - std::clamp(Phase, 0.f, 1.f)));
 			}
 
-			Accrue = 1.f / std::max(BlendIn, 0.01f);
+			Accrue = 1.f / std::max(BlendIn, MinBlendTime);
 		}
 
 		const bool Inertial = (Inertialize || Fade < 1.f) && CCameraRig::HudInertialization() > 0.f;
@@ -3661,34 +3388,9 @@ namespace PlayerHudIK
 			}
 		}
 
-		CObject* Entity = Level().CurrentControlEntity();
-		CActor* Actor = Entity != nullptr ? Entity->cast_actor() : nullptr;
-		const char* Alias = Motion == StartMotion ? "anm_idle_sprint_start" : Motion == EndMotion ? "anm_idle_sprint_end" : nullptr;
-		if (Actor != nullptr && Alias != nullptr)
+		if (Motion != LoopMotion)
 		{
-			shared_str Name;
-			float CameraSpeed = CalcMotionSpeed(Alias);
-			for (const player_hud_motion& It : Current->m_hand_motions.m_anims)
-			{
-				if (It.m_alias_name == Alias)
-				{
-					Name = It.m_base_name;
-					CameraSpeed *= It.m_anim_speed;
-					break;
-				}
-			}
-
-			string_path Camera;
-			xr_strconcat(Camera, "camera_effects\\weapon\\", Name.c_str(), ".anm");
-			CCameraRig& Rig = Actor->Cameras().Rig();
-			if (Name.size() != 0 && Rig.PlayAnim(Camera, crcSprint, CameraSpeed, false, { Power, Power, Power }, { Power, Power, Power }))
-			{
-				Rig.SeekChannel(crcSprint, Phase);
-			}
-			else
-			{
-				Rig.StopChannel(crcSprint);
-			}
+			hud_sprint_camera(Current, Motion == StartMotion ? SprintStartAlias : SprintEndAlias, Phase, Power);
 		}
 
 		return true;
@@ -3697,10 +3399,9 @@ namespace PlayerHudIK
 	void SHudSprint::Stop(IKinematicsAnimated* Model, float Blend)
 	{
 		Stage = EHudSprintStage::None;
-		CObject* Entity = Level().CurrentControlEntity();
-		if (CActor* Actor = Entity != nullptr ? Entity->cast_actor() : nullptr)
+		if (CCameraRig* Rig = hud_actor_rig())
 		{
-			Actor->Cameras().Rig().StopChannel(crcSprint);
+			Rig->StopChannel(crcSprint);
 		}
 
 		if (Model == nullptr)
@@ -3710,7 +3411,7 @@ namespace PlayerHudIK
 
 		for (u16 Part = 0, Count = Model->partitions().count(); Part < Count; ++Part)
 		{
-			Model->LL_FadeCycle(Part, 1.f / std::max(Blend, 0.01f), 1 << LAYER_ADDITIVE_CHANNEL);
+			Model->LL_FadeCycle(Part, 1.f / std::max(Blend, MinBlendTime), 1 << LAYER_ADDITIVE_CHANNEL);
 		}
 	}
 
@@ -3817,7 +3518,7 @@ namespace PlayerHudIK
 
 		Cancel.Active = true;
 		Cancel.Time = 0.f;
-		Cancel.Duration = std::max(Current->SprintLayerBlend(), 0.01f);
+		Cancel.Duration = std::max(Current->SprintLayerBlend(), MinBlendTime);
 		Cancel.Weight = Weight;
 		Cancel.Rate = Rate;
 		Cancel.Speed = Speed;
@@ -3902,7 +3603,7 @@ namespace PlayerHudIK
 		{
 			if (Stage != EHudSprintStage::None)
 			{
-				Stop(Model, Item != nullptr ? Item->SprintLayerBlend() : 0.2f);
+				Stop(Model, Item != nullptr ? Item->SprintLayerBlend() : DefaultSprintBlend);
 			}
 
 			Item = Current;
@@ -3913,7 +3614,7 @@ namespace PlayerHudIK
 		{
 			if (Stage != EHudSprintStage::None)
 			{
-				Stop(Model, Current != nullptr ? Current->SprintLayerBlend() : 0.2f);
+				Stop(Model, Current != nullptr ? Current->SprintLayerBlend() : DefaultSprintBlend);
 			}
 
 			return;
@@ -3993,8 +3694,6 @@ namespace PlayerHudIK
 
 	void SHudSprint::BeginAim(IKinematicsAnimated* Model, const attachable_hud_item* Current, CWeapon* Weapon)
 	{
-		constexpr float MaxFrom = 0.5f;
-		constexpr float MaxEndFrom = 0.9f;
 		const bool CancelStart = Stage == EHudSprintStage::Start;
 		AimEnd = Stage == EHudSprintStage::End;
 		if (!AimEnd)
@@ -4008,8 +3707,8 @@ namespace PlayerHudIK
 		}
 
 		Stage = EHudSprintStage::Aim;
-		AimEndFrom = AimEnd ? std::clamp(Progress(Model, EndMotion), 0.f, MaxEndFrom) : 0.f;
-		AimFrom = std::min(Weapon->AimAlign.TurnPhase, MaxFrom);
+		AimEndFrom = AimEnd ? std::clamp(Progress(Model, EndMotion), 0.f, SprintAimMaxEndFrom) : 0.f;
+		AimFrom = std::min(Weapon->AimAlign.TurnPhase, SprintAimMaxFrom);
 		Weapon->AimAlign.PathFrom = AimFrom;
 		Weapon->AimAlign.BeginPath(Pose);
 		if (AimEnd)
@@ -4017,16 +3716,14 @@ namespace PlayerHudIK
 			return;
 		}
 
-		CObject* Entity = Level().CurrentControlEntity();
-		if (CActor* Actor = Entity != nullptr ? Entity->cast_actor() : nullptr)
+		if (CCameraRig* Rig = hud_actor_rig())
 		{
-			Actor->Cameras().Rig().StopChannel(crcSprint);
+			Rig->StopChannel(crcSprint);
 		}
 	}
 
 	void SHudSprint::UpdateFade(IKinematicsAnimated* Model, const attachable_hud_item* Current)
 	{
-		constexpr float FadeEnd = 0.002f;
 		if (Model == nullptr)
 		{
 			return;
@@ -4046,10 +3743,10 @@ namespace PlayerHudIK
 			}
 			else
 			{
-				Fade = HudBlend::Ramp(Fade, false, Item != nullptr ? Item->SprintLayerBlend() : 0.2f, Device.fTimeDelta);
+				Fade = HudBlend::Ramp(Fade, false, Item != nullptr ? Item->SprintLayerBlend() : DefaultSprintBlend, Device.fTimeDelta);
 			}
 
-			if (Fade <= FadeEnd)
+			if (Fade <= SprintFadeEnd)
 			{
 				Stage = EHudSprintStage::None;
 				for (u16 Part = 0, Count = Model->partitions().count(); Part < Count; ++Part)
@@ -4078,11 +3775,10 @@ namespace PlayerHudIK
 		Stage = EHudSprintStage::None;
 		HandsCut = true;
 		CutGlue = 1.f;
-		CutTime = Blend * 1.5f;
-		CObject* Entity = Level().CurrentControlEntity();
-		if (CActor* Actor = Entity != nullptr ? Entity->cast_actor() : nullptr)
+		CutTime = Blend * SprintCutStretch;
+		if (CCameraRig* Rig = hud_actor_rig())
 		{
-			Actor->Cameras().Rig().StopChannel(crcSprint);
+			Rig->StopChannel(crcSprint);
 		}
 
 		for (u16 Part = 0, Count = Model->partitions().count(); Part < Count; ++Part)
@@ -4103,7 +3799,7 @@ namespace PlayerHudIK
 		const attachable_hud_item* Layered = Item;
 		if (Layered == nullptr || !Enabled(Model, Current))
 		{
-			Stop(Model, Layered != nullptr ? Layered->SprintLayerBlend() : 0.2f);
+			Stop(Model, Layered != nullptr ? Layered->SprintLayerBlend() : DefaultSprintBlend);
 			return;
 		}
 
@@ -4143,8 +3839,8 @@ namespace PlayerHudIK
 	{
 		Fquaternion Rotation;
 		Rotation.set(Delta);
-		const float Angle = 2.f * acosf(std::min(std::abs(Rotation.w), 1.f)) / deg2rad(30.f);
-		const float Distance = Delta.c.magnitude() / 0.1f;
+		const float Angle = 2.f * acosf(std::min(std::abs(Rotation.w), 1.f)) / AncorDeviationAngle;
+		const float Distance = Delta.c.magnitude() / AncorDeviationDistance;
 		return _sqrt(Angle * Angle + Distance * Distance);
 	}
 
@@ -4168,26 +3864,26 @@ namespace PlayerHudIK
 				PoseShape = 1.f;
 			}
 
-			ExitDeviation = -1.f;
+			ExitDeviation.reset();
 			return Weight * PoseShape;
 		}
 
 		if (Weight <= 0.f)
 		{
-			ExitDeviation = -1.f;
+			ExitDeviation.reset();
 			return 0.f;
 		}
 
 		const float Deviation = LayerDeviation(Model, Ancor);
-		if (ExitDeviation < 0.f)
+		if (!ExitDeviation)
 		{
 			ExitDeviation = Deviation;
 			ExitPose = Target;
 		}
 
-		if (ExitDeviation > 1e-3f)
+		if (*ExitDeviation > 1e-3f)
 		{
-			return ExitPose * std::clamp(Deviation / ExitDeviation, 0.f, 1.f);
+			return ExitPose * std::clamp(Deviation / *ExitDeviation, 0.f, 1.f);
 		}
 
 		if (Stage == EHudSprintStage::End)
@@ -4209,7 +3905,7 @@ namespace PlayerHudIK
 		const CWeapon* Weapon = Current != nullptr && Current->m_parent_hud_item != nullptr ? Current->m_parent_hud_item->cast_weapon() : nullptr;
 		const float Damping = Weapon != nullptr ? Weapon->Safemode.SpringDamping() : CCameraRig::Params().safemode_damping;
 		HudSpring::Step(Pose, PoseVelocity, Target, HalfLife, Damping, Device.fTimeDelta);
-		Pose = std::clamp(Pose, -0.25f, 1.25f);
+		Pose = std::clamp(Pose, -SprintPoseOvershoot, 1.f + SprintPoseOvershoot);
 
 		if (Target <= 0.f && std::abs(Pose) < 1e-3f && std::abs(PoseVelocity) < 1e-2f)
 		{
@@ -4250,7 +3946,7 @@ namespace PlayerHudIK
 			}
 			else
 			{
-				hud_decay_residual(LayerResidual[i], Factor);
+				LayerResidual[i] = hud_weighted_transform(LayerResidual[i], 1.f - Factor);
 			}
 
 			Layer.mulA_43(LayerResidual[i]);
@@ -4296,7 +3992,7 @@ namespace PlayerHudIK
 			}
 			else
 			{
-				hud_decay_residual(BaseResidual[i], Factor);
+				BaseResidual[i] = hud_weighted_transform(BaseResidual[i], 1.f - Factor);
 			}
 
 			BasePrev[i].mul_43(BaseResidual[i], Relative);

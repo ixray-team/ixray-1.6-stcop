@@ -31,6 +31,13 @@ enum class EHudCycleMode : u8
 	Additive
 };
 
+enum class EHudAttachMotion : u8
+{
+	None,
+	Attach,
+	AnimatedArm
+};
+
 struct SHudCycleMode
 {
 	EHudCycleMode	Type = EHudCycleMode::Replace;
@@ -365,7 +372,7 @@ struct attachable_hud_item final
 	void render_item_ui				();
 	bool render_item_ui_query		();
 	bool need_renderable			();
-	u8 LeftHandAttachMotionMode		(const shared_str& motion) const;
+	EHudAttachMotion LeftHandAttachMotionMode(const shared_str& motion) const;
 	bool RetargetMode				(const shared_str& motion, shared_str& reference) const;
 	bool RetargetLayer				(const shared_str& alias, MotionID& motion, shared_str& reference) const;
 	void LoadRetargetLayers			();
@@ -806,7 +813,6 @@ public:
 	void			UpdateWeaponOffset(u32 delta);
 	void			OnShotAnimation		(const attachable_hud_item* item);
 	void			UpdateShotFingers	(bool BeforeIk);
-	void			ApplyShotFingers	();
 	void			StartShotFingers	(attachable_hud_item* item);
 	void			OnEmptyShot			(attachable_hud_item* item);
 	void			UpdateEmptyShotFingers(bool BeforeIk);
@@ -891,7 +897,6 @@ private:
 	bool			HandAttachRelative	(attachable_hud_item* item, MotionID hands_motion, float hands_time, MotionID item_motion, float item_time, Fmatrix& relative, Fmatrix* ancor_ms = nullptr);
 	bool			RetargetHandTarget	(u16 ancor, u16 wrist, MotionID motion, u8 channel, MotionID reference, Fmatrix& result, float strength = 1.f, float* deviation = nullptr, const Fmatrix* base = nullptr);
 	xr_vector<u16>	left_arm_blend_bones() const;
-	xr_vector<u16>	left_hand_fingers() const;
 	bool			FingerGripReference	(attachable_hud_item* item);
 	bool			ArmRetargetReference(attachable_hud_item* item, const xr_vector<u16>& bones);
 	xr_vector<u16>	left_arm_subtree	() const;
