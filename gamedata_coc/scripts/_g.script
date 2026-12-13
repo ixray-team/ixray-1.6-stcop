@@ -225,25 +225,7 @@ function SetSwitchDistance(dist)
 end
 
 function ChangeLevel(pos,lvid,gvid,angle)
--- IMPORTANT: You must realize that when you send this event it will happen immediately
--- if done in lua code it will not execute the rest of the block, level changes immediately happen!
---[[
-		NET_Packet	p;
-		p.w_begin	(M_CHANGE_LEVEL); -- M_CHANGE_LEVEL == 13
-		p.w			(&m_game_vertex_id,sizeof(m_game_vertex_id));
-		p.w			(&m_level_vertex_id,sizeof(m_level_vertex_id));
-		p.w_vec3	(m_position);
-		p.w_vec3	(m_angles);
-		Level().Send(p,net_flags(TRUE));
---]]
-	-- requires OpenXRay
-	local p = net_packet()
-	p:w_begin(13)
-	p:w_u16(gvid)
-	p:w_u32(lvid)
-	p:w_vec3(pos)
-	p:w_vec3(angle)
-	level.send(p,true)
+	game.jump_level(pos,lvid,gvid,angle)
 end
 
 -- Wrapper for level.add_call 
