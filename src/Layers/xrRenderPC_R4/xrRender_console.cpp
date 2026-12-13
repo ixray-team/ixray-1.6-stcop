@@ -3,6 +3,7 @@
 #include "dxRenderDeviceRender.h"
 
 bool UseWeaponRainDrops = true;
+bool UseCarGlassRainDrops = true;
 
 u32 g_RainShading = 2;
 float g_RainDropsOpacity = 1.f;
@@ -1388,6 +1389,7 @@ RENDER_API void		xrRender_initconsole	()
 	CMD4(CCC_Float, "r_rain_drops_transmission", &g_RainDropsTransmission, 0.f, 1.f);
 	CMD4(CCC_Float, "r_rain_drops_feather", &g_RainDropsFeather, 0.f, 1.f);
 	CMD2(CCC_Boolean, "r2_use_weapon_raindrops", &UseWeaponRainDrops);
+	CMD2(CCC_Boolean, "r2_use_car_glass_raindrops", &UseCarGlassRainDrops);
 
 	// added by Papa Doenitz 2026-03-05
 	CMD2(CCC_Boolean, "r2_new_autoexposure", &ps_r2_new_autoexposure);

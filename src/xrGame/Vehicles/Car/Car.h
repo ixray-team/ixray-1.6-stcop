@@ -1255,6 +1255,7 @@ private:
 	float					m_camera_inertion_n = 0.9f;
 	float					m_camera_inertion_k = 0.9f;
 	float					m_camera_angle_factor = 1.f;
+	float					m_camera_near_firsteye = 0.05f; // Near plane in the cabin, so the roof and pillars next to the head are not clipped
 	float					break_start_dt = 0.0f;
 	// Brake state sampled after the handbrake has been applied. A key release
 	// can clear the per-wheel torque before the next physics step re-applies

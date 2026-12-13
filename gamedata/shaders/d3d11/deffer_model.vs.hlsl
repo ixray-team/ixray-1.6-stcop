@@ -10,7 +10,7 @@ void skinned_main(in v_model I, in float3 basis, out p_bumped_new O, in object_x
 {
     float3 Nw = mul((float3x3)X.W, (float3)I.N);
 
-#ifdef USE_HUD_RAINDROPS
+#ifdef USE_DROPS_BASIS
     O.drops_basis = float4(basis, Nw.y);
 #endif
     float3 hc_pos = (float3)hemi_cube_pos_faces;

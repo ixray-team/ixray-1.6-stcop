@@ -11,9 +11,14 @@
 #include "metalic_roughness_ambient.hlsli"
 
 #ifdef WINDOW_LIGHT_LIMIT
+#include "car_glass_raindrops.hlsli"
+
+// Drop size on vehicle glass: lower values give larger drops (weapons use kHudRainUvScale = 1.25).
+static const float kCarGlassRainUvScale = 0.4f;
+
 cbuffer cb_window_lights : register(b6)
 {
-	float4 WindowLightData[1 + 3 * WINDOW_LIGHT_LIMIT]; // count, then position/invRange², color/specular, axis/cosOuter
+	float4 WindowLightData[1 + 3 * WINDOW_LIGHT_LIMIT]; // count/rain amount/rain time/procedural drops, then position/invRange², color/specular, axis/cosOuter
 };
 #endif
 
@@ -38,6 +43,20 @@ void main(p_bumped_new I, out OutStructure O)
 #ifdef USE_HUD_RAINDROPS
     HudRainDrops hudRain = HudRain_Evaluate(I.drops_basis.xyz, I.drops_basis.w);
     HudRain_OffsetColorUv(I.tcdh.xy, hudRain);
+#elif defined(WINDOW_LIGHT_LIMIT)
+    // Drops stick to the glass in bind pose, so they follow opened doors. Side windows get
+    // them too, less densely than the windshield.
+    float glassFacing = abs(I.drops_basis.w) * 0.6f + 0.4f;
+    HudRainDrops glassRain;
+    [branch]
+    if (WindowLightData[0].w > 0.5f)
+    {
+        glassRain = CarGlassRain_EvaluateProcedural(I.drops_basis.xyz, glassFacing, WindowLightData[0].y, WindowLightData[0].z);
+    }
+    else
+    {
+        glassRain = CarGlassRain_EvaluateTexture(I.drops_basis.xyz, glassFacing, WindowLightData[0].y, WindowLightData[0].z, kCarGlassRainUvScale);
+    }
 #endif
 
     SloadNew(I, M);
@@ -65,6 +84,14 @@ void main(p_bumped_new I, out OutStructure O)
     HudRain_Perturb(M.Normal, hudRain, HudRain_NormalScale(false), M.Point);
 #endif
     HudRain_Wet(M, hudRain);
+#elif defined(WINDOW_LIGHT_LIMIT)
+    HudRain_Perturb(M.Normal, glassRain, 3.0f, M.Point);
+    HudRain_Wet(M, glassRain);
+    // A drop refracts the bright sky above it: lighten it instead of darkening the tinted glass,
+    // and add only a little opacity so the scene stays visible through it.
+    float dropMask = saturate(glassRain.coverage * 2.0f);
+    M.Color.xyz = lerp(M.Color.xyz, max(M.Color.xyz, 0.3f), dropMask);
+    M.Color.w = lerp(M.Color.w, max(M.Color.w, 0.2f), dropMask);
 #endif
 
 #ifdef USE_LM_HEMI

@@ -16,19 +16,18 @@ struct HudRainDrops
     float coverage;
 };
 
-float3 HudRain_Layer(float4 texel, float speed, float weight)
+float3 HudRain_Layer(float4 texel, float speed, float weight, float time)
 {
     float2 normal = texel.yz * 2.0f - 1.0f;
-    float phase = 1.0f - frac(texel.w + hud_rain.x * speed);
+    float phase = 1.0f - frac(texel.w + time * speed);
     float mask = saturate(phase * texel.x - kHudRainDensity) * weight;
     return float3(normal * mask, mask);
 }
 
-HudRainDrops HudRain_Evaluate(float3 position, float upFacing)
+HudRainDrops HudRain_Evaluate(float3 position, float upFacing, float amount, float time, float uvScale)
 {
     HudRainDrops result = (HudRainDrops)0;
 
-    float amount = hud_rain.y;
     float facing = saturate(upFacing);
     if (amount <= 0.0f || facing <= 0.0f)
         return result;
@@ -42,14 +41,14 @@ HudRainDrops HudRain_Evaluate(float3 position, float upFacing)
                 (axisWeight.y > axisWeight.z) ? int3(1, 2, 0) :
                                                 int3(2, 0, 1);
 
-    float2 uv = float2(position[axis.y], position[axis.z]) * kHudRainUvScale;
+    float2 uv = float2(position[axis.y], position[axis.z]) * uvScale;
     float4 grad = float4(dp1[axis.y], dp1[axis.z], dp2[axis.y], dp2[axis.z]);
     float weight = pow(axisWeight[axis.x], 5.0f);
 
     float4 coarse = s_hud_rain.SampleGrad(smp_base, uv * 15.0f, grad.xy, grad.zw);
     float4 fine = s_hud_rain.SampleGrad(smp_base, (uv + float2(0.23f, 0.46f)) * 8.0f, grad.xy, grad.zw);
 
-    float3 drops = HudRain_Layer(coarse, 0.2f, weight) + HudRain_Layer(fine, 0.1f, weight);
+    float3 drops = HudRain_Layer(coarse, 0.2f, weight, time) + HudRain_Layer(fine, 0.1f, weight, time);
     drops.xy = clamp(drops.xy, -1.0f, 1.0f);
     drops *= facing * amount;
 
@@ -77,6 +76,11 @@ HudRainDrops HudRain_Evaluate(float3 position, float upFacing)
     result.tilt = mul((float3x3)m_WV, axisU * drops.x + axisV * drops.y);
     result.coverage = drops.z;
     return result;
+}
+
+HudRainDrops HudRain_Evaluate(float3 position, float upFacing)
+{
+    return HudRain_Evaluate(position, upFacing, hud_rain.y, hud_rain.x, kHudRainUvScale);
 }
 
 void HudRain_OffsetColorUv(inout float2 uv, HudRainDrops drops)
