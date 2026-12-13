@@ -4,7 +4,7 @@
 #include "AnomalyZone.h"
 #include "Actor.h"
 
-void TAnomalyRandomHudVertexParticles::BeginComponent(IECSOwner* O)
+void TAnomalyRandomHudVertexParticles::BeginComponent(IComponentOwner* O)
 {
 	m_currentAnomalyObject = smart_cast<CAnomalyZone*>(O);
 }

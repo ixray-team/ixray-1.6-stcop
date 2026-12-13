@@ -15,6 +15,7 @@ using PARTICLES_PTR_VECTOR_IT = PARTICLES_PTR_VECTOR::iterator;
 class CObject;
 class IKinematics;
 
+XREFLECT(Component)
 class TParticlesPlayer 
 {
 public:
@@ -71,6 +72,7 @@ public:
 	Fvector					parent_vel;
 public:
 	TParticlesPlayer();
+	void SetupOwner(IComponentOwner* Owner);
 
 	void EndComponent();
 
@@ -111,18 +113,22 @@ public:
 
 private:
 	CGameObject* GetComponentOwner() const;
-	mutable CGameObject* ComponentOwner = nullptr;
+	CGameObject* ComponentOwner = nullptr;
 
-	ECS_COMPONENT(TParticlesPlayer)
+#ifdef DEBUG_DRAW
+	void DebugDraw() const
+	{
 		for (const SBoneInfo& Bone : m_Bones)
 		{
 			for (const SParticlesInfo& Particle : Bone.particles)
 			{
-				if (Particle.ps) 
+				if (Particle.ps)
 				{
-					ECS_STRING(Particle.ps->Name().c_str(), "Particle")
+					ImGui::Text("Particle: %s", Particle.ps->Name().c_str());
 				}
 			}
 		}
-	ECS_END
+	}
+#endif
+	XCOMPONENT_BODY(TParticlesPlayer)
 };

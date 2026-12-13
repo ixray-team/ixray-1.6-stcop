@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+XREFLECT(Component)
 class TBurningComponent
 {
 public:
@@ -14,15 +15,14 @@ private:
 	xr_vector<ref_sound> m_burning_sounds_variants;
 	CEntityAlive* LastInitiator = nullptr;
 	shared_str m_burning_fx = "damage_fx\\burn_creatures00";
+	XPROPERTY(Debug, Name="Current Tick Damage")
 	float CurrentTickDamage = 0.0f;
+	XPROPERTY(Debug, Name="Current Damage Decreasing")
 	float CurrentDamageDecreasing = FLT_MAX;
 	s32 TimeUntilUpdate = 0.0f;
 
 	//CGameObject* GetComponentOwner() const;
 	//mutable CGameObject* ComponentOwner = nullptr;
 
-	ECS_COMPONENT(TBurningComponent)
-		ECS_VALUE(CurrentTickDamage, "CurrentTickDamage");
-		ECS_VALUE(CurrentDamageDecreasing, "CurrentDamageDecreasing");
-	ECS_END
+	XCOMPONENT_BODY(TBurningComponent)
 };

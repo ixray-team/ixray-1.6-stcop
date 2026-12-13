@@ -53,8 +53,8 @@
 | `CPHActivationShape` в `RestoreNetState` не используется | Класс не экспортируется из `xrPhysics.dll`. Попытка использовать экспортируемый `ActivateShapePhysShellHolder` привела к вылету в `CODEGeom::geometry_bt()` (`m_geom_transform == nullptr`) при загрузке сейва с машиной, поэтому восстановление идёт без penetration-разрешения |
 | `default_l_scale`/`default_w_scale` заменены на `1.01f` | Символы не экспортируются из `xrPhysics.dll` |
 | `ph_world` заменён на `physics_world()` | Символ не экспортируется |
-| `TDamageManager` вместо `CDamageManager` | ECS-компонент IXRAY |
-| `TParticlesPlayer`-компонент вместо `StartParticles`/`StopParticles` | ECS-компонент IXRAY |
+| `TDamageManager` вместо `CDamageManager` | компонент IXRAY |
+| `TParticlesPlayer`-компонент вместо `StartParticles`/`StopParticles` | компонент IXRAY |
 | `CPHContact` вместо `dContact` в callbacks | IXRAY physics API |
 | `CarWeapon` адаптирован под `CShootingObject` IXRAY | Поля/методы LA (`fTime`, `Light_Create`, `StartShotParticles`, rocket-by-section) отсутствуют |
 | `m_transmission_stage` (`0/1/2/10/20`) заменён на `ETransmissionStage` (`Drive`/`SwitchUp`/`SwitchDown`) | Убраны магические числа. Промежуточные состояния 1/2 стали параметром `SwitchRequest` у `Transmission()`; проверки `< 10`, `>= 10`, `> 2` заменены на `IsTransmissionSwitching()`, а `rs_car_info` показывает имя состояния |

@@ -16,6 +16,7 @@ struct SWanderState
 	bool initialized = false;
 };
 
+XREFLECT(Component)
 struct TAnomalyGravity final
 {
 private:
@@ -35,7 +36,7 @@ private:
 	void SetForce(CGameObject* obj, Fvector dir, float value, float rotationSpeed, float rollSpeed);
 
 public:
-	void BeginComponent(IECSOwner* O) { m_current_anomaly = smart_cast<CAnomalyZone*>(O); }
+	void BeginComponent(IComponentOwner* O) { m_current_anomaly = smart_cast<CAnomalyZone*>(O); }
 	void EndComponent() {}
 	bool IsEnabled() { return m_use_gravity_effect && m_current_anomaly->IsEnabled(); }
 	void Load(const char* section);
@@ -55,6 +56,5 @@ public:
 	bool IsAllowPlayEntranceSmallParticles() { return false; }
 
 private:
-	ECS_COMPONENT(TAnomalyGravity)
-		ECS_END
+	XCOMPONENT_BODY(TAnomalyGravity)
 };

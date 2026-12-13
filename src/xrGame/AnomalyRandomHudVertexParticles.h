@@ -5,6 +5,7 @@
 class CGameObject;
 class CSE_Abstract;
 
+XREFLECT(Component)
 struct TAnomalyRandomHudVertexParticles final
 {
 private:
@@ -43,7 +44,7 @@ private:
 
 public:
 	void SetInitialSpawnPosition(Fvector vector) { m_initial_spawn_position = Fvector(vector.x, vector.y, vector.z); } // clone
-	void BeginComponent(IECSOwner* O);
+	void BeginComponent(IComponentOwner* O);
 	void EndComponent();
 
 	void Load(const char* section);
@@ -54,6 +55,5 @@ public:
 	void net_Spawn(CSE_Abstract* DC);
 
 private:
-	ECS_COMPONENT(TAnomalyRandomHudVertexParticles)
-		ECS_END
+	XCOMPONENT_BODY(TAnomalyRandomHudVertexParticles)
 };

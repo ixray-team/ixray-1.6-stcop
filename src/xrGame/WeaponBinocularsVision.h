@@ -28,6 +28,7 @@ struct SBinocVisibleObj
 	bool operator<(const SBinocVisibleObj& other) const { return m_flags.test(flVisObjNotValid) < other.m_flags.test(flVisObjNotValid); } //move non-actual to tail
 };
 
+XREFLECT(Component)
 struct TBinocularsVision final
 {
 	using VIS_OBJECTS = xr_vector<SBinocVisibleObj*>;
@@ -37,6 +38,7 @@ struct TBinocularsVision final
 	Fcolor m_frame_color;
 	float m_rotating_speed = 0.0f;
 	HUD_SOUND_COLLECTION m_sounds;
+	XPROPERTY(Debug, Name="Vision Section")
 	shared_str m_section;
 
 public:
@@ -54,7 +56,5 @@ private:
 	ui_shader ScopeShader;
 	u32 ScopeUIFrame = u32(-1);
 
-	ECS_COMPONENT(TBinocularsVision)
-		ECS_STRING(m_section.c_str(), "Vision Section");
-	ECS_END
+	XCOMPONENT_BODY(TBinocularsVision)
 };

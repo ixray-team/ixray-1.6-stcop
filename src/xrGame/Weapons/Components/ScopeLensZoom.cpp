@@ -3,7 +3,7 @@
 #include "../../Weapon.h"
 #include "../../SaveObjectHelpers.h"
 
-void TScopeLensZoom::BeginComponent(IECSOwner* O)
+void TScopeLensZoom::BeginComponent(IComponentOwner* O)
 {
 	Load(smart_cast<CGameObject*>(O)->cNameSect());
 	target_position = 1.0f;

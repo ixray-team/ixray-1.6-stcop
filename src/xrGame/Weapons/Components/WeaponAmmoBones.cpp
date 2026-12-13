@@ -3,7 +3,7 @@
 #include "../../Weapon.h"
 #include "../WeaponBoneVisibility.h"
 
-void TLiteAmmoBones::BeginComponent(IECSOwner* O)
+void TLiteAmmoBones::BeginComponent(IComponentOwner* O)
 {
 	CWeapon* pWeapon = smart_cast<CWeapon*>(O);
 	auto ReachInAllSections = [&](const char* param_name)
@@ -87,7 +87,7 @@ void TLiteAmmoBones::UpdateLiteAmmoBones(CWeapon* pWeapon, u32 idx)
 	}
 }
 
-void TMagAmmoBones::BeginComponent(IECSOwner* O)
+void TMagAmmoBones::BeginComponent(IComponentOwner* O)
 {
 	CWeapon* pWeapon = smart_cast<CWeapon*>(O);
 	auto ReachInAllSections = [&](const char* param_name)
@@ -168,7 +168,7 @@ void TMagAmmoBones::UpdateMagAmmoBones(CWeapon* pWeapon, u8 type)
 	}
 }
 
-void TGrenadeLauncherAmmoBones::BeginComponent(IECSOwner* O)
+void TGrenadeLauncherAmmoBones::BeginComponent(IComponentOwner* O)
 {
 	CWeapon* pWeapon = smart_cast<CWeapon*>(O);
 	auto ReachInAllSections = [&](const char* param_name)
@@ -254,7 +254,7 @@ void TGrenadeLauncherAmmoBones::UpdateGLAmmoBones(CWeapon* pWeapon, u8 type)
 	}
 }
 
-void TShellBones::BeginComponent(IECSOwner* O)
+void TShellBones::BeginComponent(IComponentOwner* O)
 {
 	CWeapon* pWeapon = smart_cast<CWeapon*>(O);
 	auto ReachInAllSections = [&](const char* param_name)

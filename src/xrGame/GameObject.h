@@ -3,7 +3,7 @@
 //////////////////////////////////////////////////////////////////////
 #pragma once
 #include "../xrEngine/xr_object.h"
-#include "../xrCore/ECS/EntityOwner.h"
+#include "../xrCore/Components/ComponentOwner.h"
 #include "../xrNetServer/NET_DeprecatedConstants.h"
 
 #include "xrServer_Space.h"
@@ -104,7 +104,7 @@ class CGameObject :
 	public CObject, 
 	public CUsableScriptObject,
 	public CScriptBinder,
-	public IECSOwner
+	public IComponentOwner
 {
 	typedef CObject inherited;
 protected:

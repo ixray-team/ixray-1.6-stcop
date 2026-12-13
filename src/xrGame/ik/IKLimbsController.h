@@ -6,13 +6,14 @@
 class CGameObject;
 class CBlend;
 
+XREFLECT(Component)
 class TIKLimbsController
 {
 private:
 	static constexpr u16 max_size = 4;
 
 public:
-	void BeginComponent(IECSOwner* O);
+	void BeginComponent(IComponentOwner* O);
 	void EndComponent();
 
 public:
@@ -44,15 +45,12 @@ private:
 	extrapolation::points _pose_extrapolation;
 
 #ifdef DEBUG
+	XPROPERTY(Debug, Name="Anim name")
 	const char* anim_name;
+	XPROPERTY(Debug, Name="Anim set name")
 	const char* anim_set_name;
 #endif
 
 private:
-	ECS_COMPONENT(TIKLimbsController)
-#ifdef DEBUG
-		ECS_STRING(anim_name, "Anim name")
-		ECS_STRING(anim_set_name, "Anim set name")
-#endif
-	ECS_END
+	XCOMPONENT_BODY(TIKLimbsController)
 };

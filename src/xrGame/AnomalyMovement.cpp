@@ -10,7 +10,7 @@
 #include "HUDManager.h"
 #include "ai_object_location.h"
 
-void TAnomalyMovement::BeginComponent(IECSOwner* O)
+void TAnomalyMovement::BeginComponent(IComponentOwner* O)
 {
 	m_currentAnomalyObject = smart_cast<CAnomalyZone*>(O);
 }

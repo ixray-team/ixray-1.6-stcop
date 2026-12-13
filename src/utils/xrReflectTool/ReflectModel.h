@@ -103,6 +103,9 @@ namespace XReflectTool
 		bool SoundParam = false;
 		std::string SoundMin;
 		std::string SoundMax;
+		// XPROPERTY(Debug): shown in the Components Viewer, Name is the label; IniType holds the C++ type
+		bool Debug = false;
+		std::string DebugLabel;
 	};
 
 	struct ClassInfo
@@ -122,6 +125,12 @@ namespace XReflectTool
 		// XREFLECT(SoundShader): sound shader class registered in SoundShaderType
 		bool SoundShader = false;
 		std::string SoundName;
+		// XREFLECT(Component): object component drawn in the Components Viewer.
+		// XREFLECT(Debug): plain struct drawn as a nested field of a component.
+		bool Component = false;
+		bool DebugView = false;
+		// Public bases as declared, before ResolveModel keeps only the Lua ones
+		std::vector<std::string> DeclaredBases;
 		std::vector<std::string> PublicBases;
 		std::vector<std::string> ExplicitBases;
 		std::vector<MemberInfo> Members;

@@ -12,7 +12,7 @@
 static constexpr float LIGHT_INERTION_SPEED_MAX = 7.5f;
 static constexpr float LIGHT_INERTION_SPEED_MIN = 0.5f;
 
-void THudLightTorch::BeginComponent(IECSOwner* O)
+void THudLightTorch::BeginComponent(IComponentOwner* O)
 {
 	SetInstalled(true);
 
@@ -403,7 +403,7 @@ void THudLightTorch::UpdateTorch(PIItem item, bool& saved_status)
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void THudLightLaser::BeginComponent(IECSOwner* O)
+void THudLightLaser::BeginComponent(IComponentOwner* O)
 {
 	THudLightTorch::BeginComponent(O);
 	IsLightDirByBone = false;

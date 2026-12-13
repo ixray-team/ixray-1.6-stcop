@@ -62,7 +62,7 @@ extern CUIXml*	pWpnScopeXml;
 
 void clean_game_globals()
 {
-	GECSManager->DestroyAll();
+	GComponentRegistry->DestroyAll();
 
 	// destroy object factory
 	xr_delete(g_object_factory);

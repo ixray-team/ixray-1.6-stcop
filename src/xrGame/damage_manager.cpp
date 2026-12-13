@@ -48,7 +48,7 @@ void TDamageManager::reload(const char* section, const char* line, CInifile cons
 		reload(section,0);
 }
 
-void TDamageManager::SetupOwner(IECSOwner* Owner)
+void TDamageManager::SetupOwner(IComponentOwner* Owner)
 {
 	m_object = smart_cast<CGameObject*>(Owner);
 }
