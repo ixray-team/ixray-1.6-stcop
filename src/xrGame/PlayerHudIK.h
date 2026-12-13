@@ -192,7 +192,7 @@ namespace PlayerHudIK
 		}
 
 		static bool Wanted(const attachable_hud_item* Item);
-		void Update(const attachable_hud_item* Item, bool Active, bool Offset);
+		void Update(const attachable_hud_item* Item, bool Active, bool Offset, bool Returning);
 		void UpdateRelease(float Progress);
 	};
 

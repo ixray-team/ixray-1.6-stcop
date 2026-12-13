@@ -1486,7 +1486,7 @@ void player_hud::HandsIkWeaponPose(SHandsIkFrame& F, CActor* actor)
 		}
 	}
 
-	AimReload.Update(item, aim_reload, aim_reload_offset);
+	AimReload.Update(item, aim_reload, aim_reload_offset, aim_reload && !F.Weapon->IsPending());
 
 	const bool firing = F.Weapon != nullptr && (F.State == CWeapon::eFire || F.State == CWeapon::eFire2) && (item->Rig.shot_anim_variation > 0.f || item->Rig.shot_anim_twist > 0.f || item->Rig.aim_shot_motion < 1.f);
 	if (F.Overlay || (firing && F.AdditiveBase))
@@ -4030,7 +4030,7 @@ namespace PlayerHudIK
 		return Item->Rig.aim_reload_motion < 1.f || Item->Rig.aim_reload_zoom_out > 0.f || !fis_zero(Item->Rig.aim_reload_hud_offset_pos.square_magnitude()) || !fis_zero(Item->Rig.aim_reload_hud_offset_rot.square_magnitude()) || !fis_zero(Item->Rig.aim_reload_hud_push_pos.square_magnitude());
 	}
 
-	void SHudAimReload::Update(const attachable_hud_item* Item, bool Active, bool Offset)
+	void SHudAimReload::Update(const attachable_hud_item* Item, bool Active, bool Offset, bool Returning)
 	{
 		if (Active && Weight <= 0.f)
 		{
@@ -4038,12 +4038,13 @@ namespace PlayerHudIK
 		}
 
 		Weight = HudBlend::Ramp(Weight, Active, CCameraRig::Params().aim_reload_blend, Device.fTimeDelta);
-		const float Target = Offset ? Weight * hud_smooth(Release) : 0.f;
+		const bool Hold = Offset && !Returning;
+		const float Target = Hold ? Weight * hud_smooth(Release) : 0.f;
 		const float HalfLife = Target < PoseValue ? Item->Rig.aim_reload_pose_inertia_out : Item->Rig.aim_reload_pose_inertia;
 		HudSpring::Step(PoseValue, PoseVelocity, Target, HalfLife, 1.f, Device.fTimeDelta);
-		const float PushTarget = Active && Offset && Release >= 1.f ? 1.f : 0.f;
+		const float PushTarget = Active && Hold && Release >= 1.f ? 1.f : 0.f;
 		HudSpring::Step(PushValue, PushVelocity, PushTarget, Item->Rig.aim_reload_pose_inertia_out, 1.f, Device.fTimeDelta);
-		const float DropTarget = Active && Offset && Release >= 1.f ? Weight : 0.f;
+		const float DropTarget = Active && Hold && Release >= 1.f ? Weight : 0.f;
 		HudSpring::Step(DropValue, DropVelocity, DropTarget, DropTarget < DropValue ? Item->Rig.aim_reload_pose_inertia_out : Item->Rig.aim_reload_pose_inertia, 1.f, Device.fTimeDelta);
 	}
 
