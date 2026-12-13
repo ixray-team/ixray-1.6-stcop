@@ -62,7 +62,7 @@ meet = meet@scientist
 path_walk = ucheniy_talk_walk
 path_look = ucheniy_talk_look
 combat_ignore_cond = always
-on_info = {+yantar_professor_phrase_2} walker@kruglov_talk, {+yantar_kruglov_phrase_1} remark@yan_scientist_talk_1
+on_info = {+yantar_kruglov_phrase_1} remark@yan_scientist_talk_1
 danger = danger_condition@1
 meet = no_meet
 wounded = wounded@ignore_scientist
@@ -228,6 +228,7 @@ wounded = wounded@ignore_scientist
 anim = probe_3
 target = actor
 on_signal = sound_end | walker@scientist_wounded_1 %+yan_spawn_ghost%
+on_timer = 6000 | %+yan_spawn_ghost%
 combat_ignore_cond = always
 danger = danger_condition@1
 wounded = wounded@ignore_scientist
@@ -284,7 +285,6 @@ wounded = wounded@ignore_scientist
 path_walk = door_1_walk
 combat_ignore_cond = always
 on_signal = door_2_open | %-yan_scientist_door_1_open +yan_scientist_door_2_open -yan_scientist_gulag_state_2 +yan_scientist_gulag_state_3%
-on_timer = 2000 | {+yan_scientist_door_1_open -yan_scientist_door_2_open} %=yan_recover_scientist_bunker_path%
 danger = danger_condition@1
 def_state_moving1 = walk
 def_state_moving2 = walk
@@ -294,14 +294,10 @@ meet = no_meet
 
 [logic@scientist_return_out_rest]
 active = walker@scientist_return_out_rest
-combat_ignore = combat_ignore@easy
-
-[combat_ignore@easy]
-combat_ignore_cond = always
 
 [walker@scientist_return_out_rest]
 path_walk = door_2_walk
-on_signal = doors_close | {-yan_find_scientist_done} walker@go_to_scientist %-yan_scientist_door_2_open%
+on_signal = doors_close | walker@go_to_scientist %-yan_scientist_door_2_open%
 combat_ignore_cond = always
 danger = danger_condition@1
 def_state_moving1 = walk
@@ -309,7 +305,6 @@ def_state_moving2 = walk
 def_state_moving3 = walk
 wounded = wounded@ignore_scientist
 meet = no_meet
-on_info = {+yan_find_scientist_done} walker@go_away
 
 [walker@go_to_scientist]
 path_walk = ucheniy_talk_walk
