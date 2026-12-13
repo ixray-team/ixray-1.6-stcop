@@ -28,21 +28,21 @@ function on_game_start()
 		_ref.combo_box_item("0.5", true, 0.5),
 		_ref.combo_box_item("1.0", true, 1.0),
 		_ref.combo_box_item("1.5", true, 1.5),
-	}), this.on_change_value)
+	}), this.on_change_option_value)
 
 	_ref.register_option(nil, "coc_alife_stalker_pop", "ui_mm_alife_stalker_pop", _ref.combo_box(2, {
 		_ref.combo_box_item("0.25", true, 0.25),
 		_ref.combo_box_item("0.5", true, 0.5),
 		_ref.combo_box_item("1.0", true, 1.0),
 		_ref.combo_box_item("1.5", true, 1.5),
-	}), this.on_change_value)
+	}), this.on_change_option_value)
 		
 	_ref.register_option(nil, "coc_excl_dist", "ui_mm_excl_dist", _ref.combo_box(2, {
 		_ref.combo_box_item("0", true, 0),
 		_ref.combo_box_item("25", true, 25),
 		_ref.combo_box_item("50", true, 50),
 		_ref.combo_box_item("100", true, 100),
-	}), this.on_change_value)
+	}), this.on_change_option_value)
 	end)
 end
 
@@ -61,6 +61,7 @@ function on_change_slot_hud(group, name, value, is_value_from_code)
 end
 
 function on_change_dynamic_news(group, name, value, is_value_from_code)
+	this.on_change_option_value(group, name, value, is_value_from_code)
 	if level.present() and dynamic_news_manager then 
 		if value then 
 			dynamic_news_manager.get_dynamic_news()
@@ -71,6 +72,7 @@ function on_change_dynamic_news(group, name, value, is_value_from_code)
 end
 
 function on_change_sleep_deprived(group, name, value, is_value_from_code)
+	this.on_change_option_value(group, name, value, is_value_from_code)
 	if level.present() and sleep_dep then
 		if value then
 			sleep_dep.activate_feature()
