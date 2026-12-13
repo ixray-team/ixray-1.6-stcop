@@ -284,7 +284,7 @@ enum class ESlotOcclusionResult
 	SOM
 };
 
-ICF ESlotOcclusionResult Snd_SlotOcclusion(u32 slot_idx, const SoundSourceState& source, float dt, float* occ_volume)
+ICF ESlotOcclusionResult Snd_SlotOcclusion(u32 slot_idx, float* occ_volume)
 {
 	PROF_EVENT("Sound: SlotOcclusion");
 	auto& slot = GMixer.slots[slot_idx - 1];
@@ -295,7 +295,7 @@ ICF ESlotOcclusionResult Snd_SlotOcclusion(u32 slot_idx, const SoundSourceState&
 
 	ESlotOcclusionResult Result = ESlotOcclusionResult::True;
 
-	if (source.Desc.channels_count == 1 && slot.flags & (u32)Mixer::Flags::Spatial)
+	if (slot.flags & (u32)Mixer::Flags::Spatial)
 	{
 		// Check range
 		Fvector& pos = slot.parameters[(u32)Mixer::ParameterId::Position];
@@ -535,7 +535,7 @@ ICF void Snd_PrecacheRenderCallback()
 			auto& slot = GMixer.slots[i];
 
 			SoundSourceState* source = Snd_FindSource(&slot.sound_name);
-			if (source != nullptr && Snd_SlotOcclusion(i + 1, *source, dt, nullptr) != ESlotOcclusionResult::False)
+			if (source != nullptr && Snd_SlotOcclusion(i + 1, nullptr) != ESlotOcclusionResult::False)
 			{
 				// Async decode of the current position and the read-ahead window.
 				// Whatever doesn't make it in time is decoded on the fly by the render thread.
@@ -674,7 +674,7 @@ static void Snd_DirectSend(sound_slot_state& Slot, const SoundBus* Bus, float** 
 	EndFactor *= Dry;
 }
 
-ICF void Snd_RenderSlot(u32 SlotIdx, SoundSourceState& Source, float** process_buffer, float dt)
+ICF void Snd_RenderSlot(u32 SlotIdx, SoundSourceState& Source, float** process_buffer)
 {
 	auto& Slot = GMixer.slots[SlotIdx - 1];
 
@@ -687,7 +687,7 @@ ICF void Snd_RenderSlot(u32 SlotIdx, SoundSourceState& Source, float** process_b
 	}
 
 	float OCCVolume = 1.0f;
-	ESlotOcclusionResult OCCResult = Snd_SlotOcclusion(SlotIdx, Source, dt, &OCCVolume);
+	ESlotOcclusionResult OCCResult = Snd_SlotOcclusion(SlotIdx, &OCCVolume);
 	if (OCCResult == ESlotOcclusionResult::False)
 	{
 		// TODO: hack for simulated sounds
@@ -791,12 +791,22 @@ ICF void Snd_RenderSlot(u32 SlotIdx, SoundSourceState& Source, float** process_b
 		Bus = Snd_GetBus(Slot.bus);
 	}
 
-	bool IsSpatial = (Slot.flags & (u32)Mixer::Flags::Spatial) != 0;
-	bool IsMono = !IsIntro && Source.Desc.channels_count == 1;
 	float Gain = Volume.x * Volume.y;
-	if (IsMono && IsSpatial)
+	if (IsSpatialVoice && !IsIntro)
 	{
 		PROF_EVENT("Slot Spatial");
+		if (Source.Desc.channels_count > 1 && Bus->VoiceEffectCount != 0)
+		{
+			// HRTF reads channel 0, while the panner scales both channels.
+			// Give both the same point source without changing the shared stereo cache.
+			for (u32 Frame = 0; Frame < SND_BLOCKSIZE; ++Frame)
+			{
+				const float Mono = 0.5f * (process_buffer[0][Frame] + process_buffer[1][Frame]);
+				process_buffer[0][Frame] = Mono;
+				process_buffer[1][Frame] = Mono;
+			}
+		}
+
 		SoundEffectVoice Voice = {Pos, Slot.velocity, Slot.parameters[(u32)Mixer::ParameterId::DistanceRange], Gain};
 		SoundEffectProcess Process = {process_buffer, nullptr, &GMixer.listener, &Voice, true};
 		Snd_ProcessVoiceEffects(Slot, Bus, &Process);
@@ -804,7 +814,7 @@ ICF void Snd_RenderSlot(u32 SlotIdx, SoundSourceState& Source, float** process_b
 	}
 
 	float VolumeFinal = OCCVolume * std::min(Gain, 1.0f) * Volume.z * Slot.fade_volume;
-	const bool UseCarFactor = IsSpatial && (Slot.flags & (u16)Mixer::Flags::NoCarFactor) == 0;
+	const bool UseCarFactor = IsSpatialVoice && (Slot.flags & (u16)Mixer::Flags::NoCarFactor) == 0;
 	if (UseCarFactor)
 	{
 		VolumeFinal *= psSoundCarFactor;
@@ -842,9 +852,7 @@ void Snd_MixerRenderCallback(float* buffer)
 
 	g_SoundStats.render_cache_miss = 0;
 
-	static u64 TimeStamp = Snd_GetTimestamp();
-	float dt = (float)((double)(Snd_GetTimestamp() - TimeStamp) / 1000000000.0);
-	TimeStamp = Snd_GetTimestamp();
+	const u64 TimeStamp = Snd_GetTimestamp();
 
 	static float _process_buffer[SND_CHANNEL_COUNT][SND_BLOCKSIZE] = {};
 
@@ -871,7 +879,7 @@ void Snd_MixerRenderCallback(float* buffer)
 			continue;
 		}
 
-		Snd_RenderSlot(i + 1, *Source, process_buffer, dt);
+		Snd_RenderSlot(i + 1, *Source, process_buffer);
 		Snd_ReleaseSource(&GMixer.slots[i].sound_name);
 	}
 
@@ -2141,7 +2149,7 @@ bool Mixer::SlotIsRelated(u32 slot)
 		return false;
 	}
 
-	bool Result = Snd_SlotOcclusion(slot, *Source, 0.0f, nullptr) != ESlotOcclusionResult::False;
+	bool Result = Snd_SlotOcclusion(slot, nullptr) != ESlotOcclusionResult::False;
 	Snd_ReleaseSource(&Name);
 	return Result;
 }
