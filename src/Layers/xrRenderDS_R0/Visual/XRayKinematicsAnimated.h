@@ -151,6 +151,7 @@ public:
 	virtual CBlend* PlayFX_Safe(LPCSTR N, float power_scale) override;
 	virtual void LL_SetInertialization(float) override {}
 	virtual void LL_SetInertializationBone(u16, bool) override {}
+	virtual void LL_SetCyclePower(u8, MotionID, float) override {}
 	virtual void LL_ResetInertialization() override {}
 	virtual void LL_SetSmoothBlend(bool) override {}
 	virtual void LL_SetCubicInterpolation(bool) override {}

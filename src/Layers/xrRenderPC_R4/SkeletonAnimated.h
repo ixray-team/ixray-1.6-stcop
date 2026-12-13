@@ -64,7 +64,7 @@ private:
 	
 	virtual void						LL_BuldBoneMatrixDequatize	( const CBoneData* bd, u8 channel_mask,  SKeyTable& keys ) override;
 	virtual void						LL_BoneMatrixBuild			( CBoneInstance &bi, const Fmatrix *parent, const SKeyTable& keys ) override;
-	void						LL_BlendKeys				( CKey& Result, const SKeyTable& keys, bool Snap = false );
+	void						LL_BlendKeys				( CKey& Result, const SKeyTable& keys );
 	void						InertialSnapKeys			( SKeyTable& keys );
 	virtual void					BuildBoneMatrix				( const CBoneData* bd, CBoneInstance &bi, const Fmatrix *parent, u8 mask_channel = (1<<0) ) override;
 
@@ -249,6 +249,7 @@ public:
 	virtual float				get_animation_length (MotionID motion_ID) override;
 	void						LL_SetInertialization	(float time) override;
 	void						LL_SetInertializationBone(u16 bone, bool enabled) override;
+	void						LL_SetCyclePower		(u8 channel, MotionID motion, float power) override;
 	void						LL_ResetInertialization	() override;
 	void						LL_SetSmoothBlend		(bool enabled) override { SmoothBlend = enabled; }
 	void						LL_SetCubicInterpolation(bool enabled) override { CubicInterpolation = enabled; }

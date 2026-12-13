@@ -109,6 +109,7 @@ public:
 
 	virtual void						LL_SetInertialization(float time) = 0;
 	virtual void						LL_SetInertializationBone(u16 bone, bool enabled) = 0;
+	virtual void						LL_SetCyclePower(u8 channel, MotionID motion, float power) = 0;
 	virtual void						LL_ResetInertialization() = 0;
 	virtual void						LL_SetSmoothBlend(bool enabled) = 0;
 	virtual void						LL_SetCubicInterpolation(bool enabled) = 0;

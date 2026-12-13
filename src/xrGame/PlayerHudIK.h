@@ -1,5 +1,6 @@
 #pragma once
 #include "PlayerHudUtils.h"
+#include <optional>
 #include "../Include/xrRender/Kinematics.h"
 #include "../Include/xrRender/KinematicsAnimated.h"
 
@@ -43,6 +44,16 @@ namespace PlayerHudIK
 		float TiltVelocity = 0.f;
 	};
 
+	struct SHudPoseTrack
+	{
+		IKinematicsAnimated* Model = nullptr;
+		MotionID Motion;
+		float Speed = 1.f;
+		xr_vector<u16> Bones;
+		xr_vector<Fquaternion> Reference;
+		xr_vector<Fvector> ReferencePos;
+	};
+
 	struct SHudShotFingers
 	{
 		bool Pending = false;
@@ -56,22 +67,8 @@ namespace PlayerHudIK
 		float Time = 0.f;
 		float First = 0.f;
 		float Second = 0.f;
-		float Speed = 1.f;
 		float Fade = 1.f;
-		MotionID Motion;
-		xr_vector<u16> Bones;
-		xr_vector<Fquaternion> Reference;
-		xr_vector<Fvector> ReferencePos;
-	};
-
-	struct SHudEmptyShotTrack
-	{
-		IKinematicsAnimated* Model = nullptr;
-		MotionID Motion;
-		float Speed = 1.f;
-		xr_vector<u16> Bones;
-		xr_vector<Fquaternion> Reference;
-		xr_vector<Fvector> ReferencePos;
+		SHudPoseTrack Track;
 	};
 
 	struct SHudEmptyShotFingers
@@ -82,8 +79,8 @@ namespace PlayerHudIK
 		float Time = 0.f;
 		float Length = 0.f;
 		float Weight = 0.f;
-		SHudEmptyShotTrack Hands;
-		SHudEmptyShotTrack Item;
+		SHudPoseTrack Hands;
+		SHudPoseTrack Item;
 	};
 
 	struct SHudHandJump
@@ -124,13 +121,9 @@ namespace PlayerHudIK
 		float LeftHandAttachArmWeight = 1.f;
 		bool LeftHandAttachAnimatedArm = false;
 		bool LeftGripActive = false;
-		float GripArmWeight = -1.f;
+		std::optional<float> GripArmWeight;
 
 		xr_vector<u16> FingerGripBones;
-		xr_vector<Fquaternion> FingerStartPose;
-		xr_vector<Fvector> FingerStartPos;
-		MotionID FingerStartMotion;
-		float FingerStartTime = 0.f;
 		xr_vector<Fquaternion> FingerPrevRot;
 		xr_vector<Fvector> FingerPrevPos;
 		xr_vector<Fquaternion> FingerResidualRot;
@@ -147,13 +140,15 @@ namespace PlayerHudIK
 
 		void ResetModel()
 		{
+			ShotFingers = {};
+			EmptyShotFingers = {};
 			FingerGripBones.clear();
 			ArmRetargetMotion = MotionID();
 		}
 
 		void ResetItem()
 		{
-			GripArmWeight = -1.f;
+			GripArmWeight.reset();
 			RetargetWeight = 0.f;
 			RetargetLeftValid = false;
 			RetargetRightValid = false;
@@ -210,15 +205,6 @@ namespace PlayerHudIK
 		Aim
 	};
 
-	struct SHudSprintLeftCancel
-	{
-		bool Active = false;
-		float Weight = 0.f;
-		float Hold = 1.f;
-		float Time = 0.f;
-		Fmatrix Relative = Fidentity;
-	};
-
 	struct SHudSprintCancel
 	{
 		bool Active = false;
@@ -228,6 +214,19 @@ namespace PlayerHudIK
 		float Rate = 0.f;
 		float Speed = 0.f;
 	};
+
+	struct SHudSprintLeftCancel
+	{
+		bool Active = false;
+		float Weight = 0.f;
+		float Hold = 1.f;
+		float Time = 0.f;
+		Fmatrix Relative = Fidentity;
+	};
+
+	constexpr const char* SprintStartAlias = "anm_idle_sprint_start";
+	constexpr const char* SprintLoopAlias = "anm_idle_sprint";
+	constexpr const char* SprintEndAlias = "anm_idle_sprint_end";
 
 	struct SHudSprint
 	{
@@ -257,7 +256,7 @@ namespace PlayerHudIK
 		float						EndPower = 1.f;
 		float						Pose = 0.f;
 		float						PoseShape = 0.f;
-		float						ExitDeviation = -1.f;
+		std::optional<float>		ExitDeviation;
 		float						ExitPose = 0.f;
 		float						Target = 0.f;
 		float						PoseVelocity = 0.f;
@@ -272,6 +271,7 @@ namespace PlayerHudIK
 		static bool		BoneDelta		(IKinematicsAnimated* Model, u16 Bone, Fmatrix& Result);
 
 		bool			Enabled			(IKinematicsAnimated* Model, const attachable_hud_item* Current) const;
+		const char*		StageAlias		() const;
 		void			Attach			(IKinematicsAnimated* Model, const attachable_hud_item* Current);
 		void			Update			(IKinematicsAnimated* Model, const attachable_hud_item* Current, bool Sprinting, bool Aiming);
 		void			BeginAim		(IKinematicsAnimated* Model, const attachable_hud_item* Current, CWeapon* Weapon);
@@ -289,11 +289,11 @@ namespace PlayerHudIK
 		float			Progress		(IKinematicsAnimated* Model, MotionID Motion) const;
 		bool			PlayEnd			(IKinematicsAnimated* Model, const attachable_hud_item* Current, bool CancelStart);
 		void			ApplyCancel		(IKinematicsAnimated* Model);
+		void			BeginLeftCancel	();
 		float			CancelPower		(IKinematicsAnimated* Model, float Blend) const;
 		float			PoseTarget		(IKinematicsAnimated* Model, u16 Ancor);
 		static float	LayerDeviation	(IKinematicsAnimated* Model, u16 Ancor);
 		static float	DeltaDeviation	(const Fmatrix& Delta);
-		void			BeginLeftCancel	();
 	};
 
 	constexpr float FingerMarkBlend = 0.3f;
