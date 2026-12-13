@@ -684,7 +684,7 @@ public:
 
 	IC bool ZoomHideCrosshair() {
 		CActor* pA = H_Parent() ? H_Parent()->cast_actor() : NULL;
-		if (pA && pA->active_cam() == eacLookAt && !ZoomTexture())
+		if (pA && pA->IsThirdPersonAimView() && !ZoomTexture())
 			return false;
 		return m_zoom_params.m_bHideCrosshairInZoom || ZoomTexture();
 	}
