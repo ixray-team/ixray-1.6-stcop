@@ -2095,6 +2095,12 @@ void CWeapon::OnAttachmentInc(PIItem item)
 	{
 		m_flash_lasers.push_back(Light);
 	}
+
+	if (IsAltZoomed() && IsAlterZoomBlocked())
+	{
+		m_zoom_params.m_bIsAltZoomModeNow = false;
+		RefreshSightZoom();
+	}
 }
 
 bool CWeapon::SwitchFlashLasers(bool Torch)
@@ -2201,6 +2207,22 @@ bool CWeapon::RemovesGrenadeLauncher(PIItem item) const
 bool CWeapon::CanSwitchSight() const
 {
 	return !IsGrenadeMode() && (GetState() == eFire || GetState() == eIdle && !IsPending());
+}
+
+bool CWeapon::IsAlterZoomBlocked() const
+{
+	const auto Blocked = [](auto& Self, const CInventoryItem* Item) -> bool
+	{
+		for (const auto& [Id, Child] : Item->m_children)
+		{
+			if (Child->ItemDesc().BlockAlterZoom && !Child->m_children.empty() || Self(Self, Child))
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+	return Blocked(Blocked, this);
 }
 
 PIItem CWeapon::ActiveSightAttachment() const
@@ -2665,7 +2687,7 @@ bool CWeapon::Action(u16 cmd, u32 flags)
 				{
 					++m_sight_idx;
 				}
-				else if (!IsAltZoomed() && m_AlterZoomAllowed)
+				else if (!IsAltZoomed() && m_AlterZoomAllowed && !IsAlterZoomBlocked())
 				{
 					m_zoom_params.m_bIsAltZoomModeNow = true;
 					RefreshSightZoom();
@@ -2681,7 +2703,7 @@ bool CWeapon::Action(u16 cmd, u32 flags)
 				return true;
 			}
 
-			if (flags & CMD_START && m_AlterZoomAllowed && CanSwitchSight())
+			if (flags & CMD_START && m_AlterZoomAllowed && !IsAlterZoomBlocked() && CanSwitchSight())
 			{
 				m_zoom_params.m_bIsAltZoomModeNow = !m_zoom_params.m_bIsAltZoomModeNow;
 				RefreshSightZoom();

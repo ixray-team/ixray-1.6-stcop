@@ -53,6 +53,8 @@ struct SInventoryItemDesc final
 	bool m_silencer = false;
 	XPROPERTY(IniReadExist, Name="is_grenade_launcher")
 	bool m_grenade_launcher = false;
+	XPROPERTY(IniReadExist, Name="block_alter_zoom")
+	bool BlockAlterZoom = false;
 	RStringVec m_conflicts;
 	xr_hash_map<shared_str, SAttachPlacement> m_attach_placements;
 	xr_hash_map<shared_str, xr_optional<float>> HudAimZEdits;
