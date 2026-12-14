@@ -568,7 +568,7 @@ function sim_squad_generic:get_next_action()
 			-- На точку выдано задание capture_smart от чужой группировки
 			self.current_action = sim_stay_point(self)
 		else
-			if player.brain.use_delay_attack == true and
+			if player.brain.use_delay_attack == true and self.use_delay_attack ~= false and
 				 next_smart.player_name ~= "none" and
 				 next_smart.player_name ~= self.player_id and
 				 exist_task_type == nil

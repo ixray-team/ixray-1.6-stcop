@@ -25,6 +25,9 @@ function sim_squad_scripted:init_squad(smart)
 	self.sympathy = utils.cfg_get_number(sim_board.squad_ltx, self.settings_id, "sympathy", self, false, nil)
 	self.show_spot = xr_logic.parse_condlist(self, "show_spot", "show_spot", utils.cfg_get_string(sim_board.squad_ltx, self.settings_id, "show_spot", self, false, "", "false"))
 
+	self.attack_home_min_radius = utils.cfg_get_number(sim_board.squad_ltx, self.settings_id, "attack_home_min_radius", self, false, nil)
+	self.attack_home_max_radius = utils.cfg_get_number(sim_board.squad_ltx, self.settings_id, "attack_home_max_radius", self, false, nil)
+	self.use_delay_attack = utils.cfg_get_bool(sim_board.squad_ltx, self.settings_id, "use_delay_attack", self, false, true)
 	self.always_walk = utils.cfg_get_bool(sim_board.squad_ltx, self.settings_id, "always_walk", self, false)
 end
 --' Создание чуваков в отряд
