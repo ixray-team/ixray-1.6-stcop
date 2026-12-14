@@ -1088,24 +1088,6 @@ function sim_squad_generic:switch_online(is_online, npc_id)
 		end
 	else
 		if self.online_object[npc_id] ~= nil then
-			if npc_id == self.commander_id then
-				if not db.goodwill.relations then
-					db.goodwill.relations = {}
-				end
-				local obj = db.storage[npc_id].object
-				if obj and db.actor then
-					--' Клиентский объект уже уничтожается и может остаться без группировки: general_goodwill на нем
-					--' прерывает игру. Берем отношение группировки отряда к актору.
-					local relation = db.actor:community_goodwill(self.player_id) + (game_relations.get_factions_community(self.player_id, alife():actor():community()) or 0)
-					if relation <= -1000 then
-						db.goodwill.relations[npc_id] = "enemy"
-					elseif relation >= 1000 then
-						db.goodwill.relations[npc_id] = "friend"
-					else
-						db.goodwill.relations[npc_id] = "neutral"
-					end
-				end
-			end
 			self.online_object[npc_id] = nil
 			self.online_counter = self.online_counter - 1
 		end
