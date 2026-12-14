@@ -379,17 +379,27 @@ void CRenderDevice::EndRender()
 	using tick = long long;
 	using clock = std::chrono::high_resolution_clock;
     
-	bool main_menu_active = g_pGamePersistent						   &&
-							g_pGamePersistent->m_pMainMenu			   &&
-							g_pGamePersistent->m_pMainMenu->IsActive();
+	int TargetFps = fps_limit;
+	if (g_pGamePersistent && g_pGamePersistent->m_pMainMenu && g_pGamePersistent->m_pMainMenu->IsActive())
+	{
+		TargetFps = main_menu_fps_limit;
+	}
+	else if (!g_dedicated_server && !g_pGameLevel && main_menu_fps_limit > 0)
+	{
+		// Startup videos play before the main menu opens. Respect both enabled limits.
+		if (TargetFps == 0 || main_menu_fps_limit < TargetFps)
+		{
+			TargetFps = main_menu_fps_limit;
+		}
+	}
 
-	if (int target_fps = main_menu_active ? main_menu_fps_limit : fps_limit; target_fps > 0)
+	if (TargetFps > 0)
 	{
 		static tick prev_ticks = clock::now().time_since_epoch().count();
 		tick curr_ticks = clock::now().time_since_epoch().count();
         
 		tick current_ticks = curr_ticks - prev_ticks;
-		tick target_ticks = 1'000'000'000 / target_fps;
+		tick target_ticks = 1'000'000'000 / TargetFps;
 		
 		if (current_ticks < target_ticks)
 		{
