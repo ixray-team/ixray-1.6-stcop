@@ -4,7 +4,6 @@
 CTheoraStream::CTheoraStream()                        
 {
 	// clear self
-	source				= 0;
 	fpms				= 0.f;
 	d_frame				= -1;
 	tm_total			= 0;
@@ -28,25 +27,30 @@ CTheoraStream::~CTheoraStream()
 	theora_clear		(&t_state);
 	theora_comment_clear(&t_comment);
 	theora_info_clear	(&t_info);
-	FS.r_close			(source);
 }
 
 void CTheoraStream::Reset()
 {
-	source->seek		(0);
+	ReadOffset = 0;
 	ogg_stream_reset	(&o_stream_state);
 	ogg_sync_reset		(&o_sync_state);
 	t_state.granulepos	= -1;
 	d_frame				= -1;
 }
 
-int	CTheoraStream::ReadData()
+int CTheoraStream::ReadData()
 {
-	char *buffer		= ogg_sync_buffer(&o_sync_state,4096);
-	long bytes			= 4096>(size_t)source->elapsed()?source->elapsed():4096;
-	source->r			(buffer, bytes);	
-	ogg_sync_wrote		(&o_sync_state,bytes);
-	return bytes;
+	const auto Bytes = static_cast<long>(std::min<size_t>(4096, EncodedData.size() - ReadOffset));
+	if (Bytes == 0)
+	{
+		return 0;
+	}
+
+	char* Buffer = ogg_sync_buffer(&o_sync_state, Bytes);
+	Memory.mem_copy(Buffer, EncodedData.data() + ReadOffset, Bytes);
+	ReadOffset += Bytes;
+	ogg_sync_wrote(&o_sync_state, Bytes);
+	return Bytes;
 }
 
 bool CTheoraStream::ParseHeaders		()
@@ -139,7 +143,7 @@ bool CTheoraStream::ParseHeaders		()
 			frame_count++;
 		}
 		// check eof
-		if (source->eof())	break;
+		if (ReadOffset == EncodedData.size())	break;
 		// no data yet for somebody.  Grab another page 
 		if (0==ReadData())	break;
 		while(ogg_sync_pageout(&o_sync_state,&o_page)>0)
@@ -184,13 +188,15 @@ bool CTheoraStream::Decode(u32 in_tm_play)
 					if (d_frame>=t_frame)	result = true;
 				}else						break;
 			}
-			// check eof
-			VERIFY(!(false==result&&source->eof()));
-			if(false==result){
-				// no data yet for somebody.  Grab another page 
-				if (ReadData()){
-					while(ogg_sync_pageout(&o_sync_state,&o_page)>0)
-						ogg_stream_pagein	(&o_stream_state,&o_page);
+			if (!result)
+			{
+				if (!ReadData())
+				{
+					return false;
+				}
+				while (ogg_sync_pageout(&o_sync_state, &o_page) > 0)
+				{
+					ogg_stream_pagein(&o_stream_state, &o_page);
 				}
 			}
 		}
@@ -206,15 +212,21 @@ bool CTheoraStream::Decode(u32 in_tm_play)
 
 bool CTheoraStream::Load(const char* fname)
 {
-	VERIFY				(0==source);
-	// open source
-	source				= FS.rs_open(0,fname);
-	VERIFY				(source);
+	if (!EncodedData.empty())
+	{
+		return false;
+	}
 
-	// parse headers
-	bool res			= ParseHeaders();
-	// seek to start
-	Reset				();
-	return				res;
+	// UI textures can outlive level teardown. Keep encoded bytes, not an open file reader.
+	{
+		auto Reader = FS.rg_open(fname);
+		if (!Reader || Reader->length() <= 0)
+		{
+			return false;
+		}
+		const auto* Begin = static_cast<const u8*>(Reader->pointer());
+		EncodedData.assign(Begin, Begin + Reader->length());
+	}
+
+	return ParseHeaders();
 }
-
