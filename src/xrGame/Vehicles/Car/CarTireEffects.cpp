@@ -16,7 +16,13 @@ namespace
 	constexpr float WaterParticleMaxDistance = 70.f;
 	// At this car speed the grass under the collision footprint is pressed
 	// immediately; below it the visible press blends in linearly.
-	constexpr float TrampleInstantSpeedKmH = 100.f;
+	constexpr float TrampleInstantSpeedKmH = 50.f;
+	// Extra press length beyond the wheel contact span, at the front and the rear.
+	constexpr float TrampleBoxLengthExtension = 0.4f;
+	// Extra press width beyond the wheel contact span, at each side.
+	constexpr float TrampleBoxWidthExtension = 0.1f;
+	// A wheel contact older than this no longer presses the grass.
+	constexpr u32 TrampleContactTimeout = 100;
 
 	bool TireSoundFileExists(const char* Name)
 	{
@@ -232,14 +238,177 @@ void CCar::UpdateWheelWaterSplash(SWheel& Wheel, CPhysicsElement* Element, const
 	}
 }
 
+bool CCar::BuildGrassTrampleBox(SGrassTrampleBox& Box, bool& ShouldCommit)
+{
+	ShouldCommit = false;
+	if (m_pPhysicsShell == nullptr)
+		return false;
+
+	if (m_pPhysicsShell->isEnabled() && Device.dwTimeGlobal - m_last_contact_time > TrampleContactTimeout)
+		return false;
+
+	const Fvector Position = XFORM().c;
+	Fvector Forward = XFORM().k;
+	Forward.y = 0.f;
+	const float ForwardLength = Forward.magnitude();
+	if (ForwardLength <= EPS)
+		return false;
+	Forward.mul(1.f / ForwardLength);
+
+	float Press = GetSpeedKmH() / TrampleInstantSpeedKmH;
+	clamp(Press, 0.f, 1.f);
+
+	// The trample box is tested along the horizontal car forward and its
+	// perpendicular, so the contacts are projected on those same two axes.
+	// XFORM().i zeroed in Y is not exactly perpendicular to the horizontal
+	// forward when the car pitches.
+	Fvector Lateral;
+	Lateral.set(Forward.z, 0.f, -Forward.x);
+
+	const u64 CurrentStep = physics_world()->StepsNum();
+	float MinAlong = flt_max;
+	float MaxAlong = -flt_max;
+	float MinAcross = flt_max;
+	float MaxAcross = -flt_max;
+	Fvector ContactSum;
+	ContactSum.set(0.f, 0.f, 0.f);
+	float WheelMargin = 0.f;
+	u32 Contacts = 0;
+
+	for (auto& WheelEntry : m_wheels_map)
+	{
+		SWheel& Wheel = WheelEntry.second;
+		if (!Wheel.inited || !Wheel.joint || !Wheel.joint->bActive)
+			continue;
+
+		const SWheel::SWheelCollisionParams& Params = Wheel.collision_params;
+		if (Device.dwTimeGlobal - Params.last_contact_time > TrampleContactTimeout)
+			continue;
+		if (Params.contact_count == 0 || Params.contact_step + 2 < CurrentStep)
+			continue;
+
+		Fvector Contact = Params.contact_position;
+		Contact.mul(1.f / float(Params.contact_count));
+		if (!std::isfinite(Contact.x) || !std::isfinite(Contact.y) || !std::isfinite(Contact.z))
+			continue;
+		if (Contact.distance_to_sqr(Position) > 10.f * 10.f)
+			continue;
+
+		const float Along = Contact.dotproduct(Forward);
+		const float Across = Contact.dotproduct(Lateral);
+		MinAlong = std::min(MinAlong, Along);
+		MaxAlong = std::max(MaxAlong, Along);
+		MinAcross = std::min(MinAcross, Across);
+		MaxAcross = std::max(MaxAcross, Across);
+		ContactSum.add(Contact);
+		WheelMargin = std::max(WheelMargin, Wheel.radius);
+		++Contacts;
+	}
+
+	if (Contacts > 0)
+	{
+		const float Margin = std::max(0.15f, WheelMargin * 0.35f);
+		const float HalfWidth = (MaxAcross - MinAcross) * 0.5f + Margin + TrampleBoxWidthExtension;
+		const float HalfLength = (MaxAlong - MinAlong) * 0.5f + Margin + TrampleBoxLengthExtension;
+		if (!std::isfinite(HalfWidth) || !std::isfinite(HalfLength) || HalfWidth <= EPS || HalfLength <= EPS)
+			return false;
+
+		Fvector ContactCenter = ContactSum;
+		ContactCenter.mul(1.f / float(Contacts));
+
+		// Centre the box on the middle of the contact span, not on the
+		// average contact. With an uneven set of wheels (six-wheel cars, or
+		// one wheel lifted off the ground) the average sits off centre and
+		// the far end of the footprint would fall outside the box.
+		const float CenterAlong = (MinAlong + MaxAlong) * 0.5f;
+		const float CenterAcross = (MinAcross + MaxAcross) * 0.5f;
+
+		Box.Center.mul(Forward, CenterAlong);
+		Box.Center.mad(Lateral, CenterAcross);
+		Box.Center.y = ContactCenter.y;
+		Box.Forward = Forward;
+		Box.HalfWidth = HalfWidth;
+		Box.HalfLength = HalfLength;
+		Box.Press = Press;
+		Box.FromContacts = true;
+
+		// Keep the footprint in car-local space: when the shell is switched off
+		// while the car stands, this box is still the real contact footprint,
+		// while the visual bounds would make it jump.
+		const Fmatrix& Xform = XFORM();
+		Fvector Delta;
+		Delta.sub(Box.Center, Xform.c);
+		GrassTrampleContactCenter.set(Delta.dotproduct(Xform.i), Delta.dotproduct(Xform.j), Delta.dotproduct(Xform.k));
+		GrassTrampleContactHalfWidth = HalfWidth;
+		GrassTrampleContactHalfLength = HalfLength;
+		GrassTrampleContactPosition = Position;
+		GrassTrampleContactAxisK = Xform.k;
+		GrassTrampleContactAxisJ = Xform.j;
+		GrassTrampleContactBoxValid = true;
+		return true;
+	}
+
+	if (m_pPhysicsShell->isEnabled())
+		return false;
+
+	// The shell was switched off while the car stood still, so the last contact
+	// footprint is still valid and the pressed shape must not jump to the body.
+	if (GrassTrampleContactBoxValid
+		&& Position.distance_to_sqr(GrassTrampleContactPosition) <= 0.5f * 0.5f
+		&& GrassTrampleContactAxisK.dotproduct(XFORM().k) >= 0.99f
+		&& GrassTrampleContactAxisJ.dotproduct(XFORM().j) >= 0.99f)
+	{
+		const Fmatrix& Xform = XFORM();
+		Box.Center.mul(Xform.i, GrassTrampleContactCenter.x);
+		Box.Center.mad(Xform.j, GrassTrampleContactCenter.y);
+		Box.Center.mad(Xform.k, GrassTrampleContactCenter.z);
+		Box.Center.add(Xform.c);
+		Box.Forward = Forward;
+		Box.HalfWidth = GrassTrampleContactHalfWidth;
+		Box.HalfLength = GrassTrampleContactHalfLength;
+		Box.Press = Press;
+		Box.FromContacts = true;
+		return true;
+	}
+
+	// The car was moved while its physics was off or has no contact history:
+	// fall back to the visual footprint, so a car parked in deep grass still
+	// presses it.
+	ShouldCommit = true;
+
+	Fbox Bounds = BoundingBox();
+	if (!Bounds.is_valid())
+		return false;
+
+	Fvector Size;
+	Fvector LocalCenter;
+	Bounds.getsize(Size);
+	Bounds.getcenter(LocalCenter);
+
+	Fvector Center;
+	XFORM().transform_tiny(Center, LocalCenter);
+
+	const float ProbeRange = std::max(1.f, Size.y * 0.5f + 0.5f);
+	const collide::rq_result Ground = GetPickResult(Center, Fvector().set(0.f, -1.f, 0.f), ProbeRange, this);
+	if (Ground.element < 0 || !Ground.IsStatic())
+		return false;
+
+	Center.y -= Ground.range;
+	if (Size.x <= EPS || Size.z <= EPS)
+		return false;
+
+	Box.Center = Center;
+	Box.Forward = Forward;
+	Box.HalfWidth = Size.x * 0.5f + TrampleBoxWidthExtension;
+	Box.HalfLength = Size.z * 0.5f + TrampleBoxLengthExtension;
+	Box.Press = Press;
+	Box.FromContacts = false;
+	return true;
+}
+
 void CCar::StampGrassTrample()
 {
 	if (m_pPhysicsShell == nullptr || !::Render->detail_trample_enabled())
-		return;
-
-	constexpr u32 ContactTimeout = 100;
-
-	if (m_pPhysicsShell->isEnabled() && Device.dwTimeGlobal - m_last_contact_time > ContactTimeout)
 		return;
 
 	const Fvector Position = XFORM().c;
@@ -260,7 +429,19 @@ void CCar::StampGrassTrample()
 	const bool Moved = m_grass_trample_position.distance_to_sqr(Position) >= MoveThreshold * MoveThreshold;
 	const bool Turned = m_grass_trample_forward.dotproduct(Forward) < TurnCosThreshold;
 	const bool Refresh = Device.dwTimeGlobal - m_grass_trample_time >= RefreshInterval;
-	if (!Moved && !Turned && !Refresh)
+	const bool StampDue = Moved || Turned || Refresh;
+
+	// While the car is simulated, build the footprint even when the stamp is
+	// throttled: this keeps the car-local copy current, so switching the physics
+	// shell off while the car stands reuses the exact shape instead of the
+	// visual bounds. A car whose shell is already off only builds when due.
+	SGrassTrampleBox Box;
+	bool ShouldCommit = false;
+	bool HasBox = false;
+	if (m_pPhysicsShell->isEnabled() || StampDue)
+		HasBox = BuildGrassTrampleBox(Box, ShouldCommit);
+
+	if (!StampDue)
 		return;
 
 	auto CommitTrample = [&]()
@@ -270,103 +451,16 @@ void CCar::StampGrassTrample()
 		m_grass_trample_time = Device.dwTimeGlobal;
 	};
 
-	Fvector Right = XFORM().i;
-	Right.y = 0.f;
-	const float RightLength = Right.magnitude();
-	if (RightLength <= EPS)
-		return;
-	Right.mul(1.f / RightLength);
-
-	const u64 CurrentStep = physics_world()->StepsNum();
-	float MinAlong = flt_max;
-	float MaxAlong = -flt_max;
-	float MinAcross = flt_max;
-	float MaxAcross = -flt_max;
-	Fvector ContactSum;
-	ContactSum.set(0.f, 0.f, 0.f);
-	float WheelMargin = 0.f;
-	u32 Contacts = 0;
-
-	for (auto& WheelEntry : m_wheels_map)
+	if (HasBox)
 	{
-		SWheel& Wheel = WheelEntry.second;
-		if (!Wheel.inited || !Wheel.joint || !Wheel.joint->bActive)
-			continue;
-
-		const SWheel::SWheelCollisionParams& Params = Wheel.collision_params;
-		if (Device.dwTimeGlobal - Params.last_contact_time > ContactTimeout)
-			continue;
-		if (Params.contact_count == 0 || Params.contact_step + 2 < CurrentStep)
-			continue;
-
-		Fvector Contact = Params.contact_position;
-		Contact.mul(1.f / float(Params.contact_count));
-		if (!std::isfinite(Contact.x) || !std::isfinite(Contact.y) || !std::isfinite(Contact.z))
-			continue;
-		if (Contact.distance_to_sqr(Position) > 10.f * 10.f)
-			continue;
-
-		const float Along = Contact.dotproduct(Forward);
-		const float Across = Contact.dotproduct(Right);
-		MinAlong = std::min(MinAlong, Along);
-		MaxAlong = std::max(MaxAlong, Along);
-		MinAcross = std::min(MinAcross, Across);
-		MaxAcross = std::max(MaxAcross, Across);
-		ContactSum.add(Contact);
-		WheelMargin = std::max(WheelMargin, Wheel.radius);
-		++Contacts;
+		::Render->detail_trample_mark_box(Box.Center.x, Box.Center.y, Box.Center.z,
+			Box.Forward.x, Box.Forward.z, Box.HalfWidth, Box.HalfLength, 1.f, Box.Press);
+		CommitTrample();
 	}
-
-	if (Contacts > 0)
-	{
-		Fvector Center = ContactSum;
-		Center.mul(1.f / float(Contacts));
-
-		const float Margin = std::max(0.15f, WheelMargin * 0.35f);
-		const float HalfWidth = (MaxAcross - MinAcross) * 0.5f + Margin;
-		const float HalfLength = (MaxAlong - MinAlong) * 0.5f + Margin;
-		if (std::isfinite(HalfWidth) && std::isfinite(HalfLength) && HalfWidth > EPS && HalfLength > EPS)
-		{
-			::Render->detail_trample_mark_box(Center.x, Center.y, Center.z,
-				Forward.x, Forward.z, HalfWidth, HalfLength, 1.f, InstantPress);
-			CommitTrample();
-		}
-		return;
-	}
-
-	if (m_pPhysicsShell->isEnabled())
-		return;
-
-	Fbox Bounds = BoundingBox();
-	if (!Bounds.is_valid())
+	else if (ShouldCommit)
 	{
 		CommitTrample();
-		return;
 	}
-
-	Fvector Size;
-	Fvector LocalCenter;
-	Bounds.getsize(Size);
-	Bounds.getcenter(LocalCenter);
-
-	Fvector Center;
-	XFORM().transform_tiny(Center, LocalCenter);
-
-	const float ProbeRange = std::max(1.f, Size.y * 0.5f + 0.5f);
-	const collide::rq_result Ground = GetPickResult(Center, Fvector().set(0.f, -1.f, 0.f), ProbeRange, this);
-	if (Ground.element < 0 || !Ground.IsStatic())
-	{
-		CommitTrample();
-		return;
-	}
-
-	Center.y -= Ground.range;
-	if (Size.x > EPS && Size.z > EPS)
-	{
-		::Render->detail_trample_mark_box(Center.x, Center.y, Center.z,
-			Forward.x, Forward.z, Size.x * 0.5f, Size.z * 0.5f, 1.f, InstantPress);
-	}
-	CommitTrample();
 }
 
 void CCar::StopTireSounds()
