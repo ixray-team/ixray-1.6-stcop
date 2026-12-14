@@ -322,6 +322,9 @@ void CTexture::Preload	()
 void CTexture::Load()
 {
 	PROF_EVENT("CTexture::Load");
+#ifdef IXRAY_PROFILER_TRACY
+	ZoneText(*cName, cName.size());
+#endif
 
 	flags.bLoaded = true;
 	if (pSurface)

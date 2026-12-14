@@ -477,12 +477,14 @@ void dxRenderDeviceRender::End()
 	if (Autotest::Active())
 		Autotest::FrameEnd();
 
-	PROF_EVENT("Present");
-
 #if defined(IXRAY_PROFILER_TRACY) && defined(USE_DX11)
-	PROF_GPU_CTX_COLLECT();
+	{
+		PROF_EVENT("D3D11: Collect Tracy GPU queries");
+		PROF_GPU_CTX_COLLECT();
+	}
 #endif
 
+	PROF_EVENT("Present");
 	GRHI->Present();
 #endif
 }

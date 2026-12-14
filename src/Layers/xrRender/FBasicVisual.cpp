@@ -63,6 +63,7 @@ void dxRender_Visual::Load		(const char* N, IReader *data, u32 )
 		string256		fnT,fnS;
 		data->r_stringZ	(fnT,sizeof(fnT));
 		data->r_stringZ	(fnS,sizeof(fnS));
+		PROF_EVENT("Visual: Create material shader");
 		shader.create	(fnS,fnT);
 	}
 

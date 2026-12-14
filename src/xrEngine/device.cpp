@@ -248,7 +248,10 @@ void CRenderDevice::on_idle		()
 			}
 		}
 	}
-	secondary_tasks.wait();
+	{
+		PROF_EVENT("Frame: Wait for secondary tasks");
+		secondary_tasks.wait();
+	}
 
 	Device.EndRender();
 	
@@ -313,15 +316,21 @@ void CRenderDevice::message_loop()
 {
 	while (!quiting)
 	{
-		GRHI->BeginFrame();
-
-		SDL_Event event;
-		while (SDL_PollEvent(&event))
 		{
-			if (!on_event(event))
+			PROF_EVENT("Frame: RHI BeginFrame");
+			GRHI->BeginFrame();
+		}
+
+		{
+			PROF_EVENT("Frame: SDL event pump");
+			SDL_Event event;
+			while (SDL_PollEvent(&event))
 			{
-				quiting = true;
-				break;
+				if (!on_event(event))
+				{
+					quiting = true;
+					break;
+				}
 			}
 		}
 
