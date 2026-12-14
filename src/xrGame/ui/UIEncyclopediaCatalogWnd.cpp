@@ -643,6 +643,7 @@ CUIWindow* CUIEncyclopediaCatalogWnd::AddSpacer(float Height)
 
 void CUIEncyclopediaCatalogWnd::AddEntryLines(const SEncyclopediaEntry& Entry)
 {
+	CFontScaleScope FontScale(CHudPdaAnimator::GetPDAFontScale());
 	const bool Anchored = IconAnchoredToStats && (Icon2dActive || Icon3dActive);
 	const bool HasStats = std::any_of(Entry.Lines.begin(), Entry.Lines.end(), EncyclopediaCatalogWndHelpers::IsStatsLine);
 	IconCentered = !HasStats;
