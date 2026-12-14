@@ -41,6 +41,7 @@ class CWeapon : public CHudItemObject,
 
 protected:
 	friend struct TAmmoBones;
+	void on_renderable_Render() override;
 
 public:
 							CWeapon				();

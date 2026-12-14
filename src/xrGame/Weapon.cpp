@@ -1673,6 +1673,17 @@ void CWeapon::renderable_Render		()
 	inherited::renderable_Render	();
 }
 
+void CWeapon::on_renderable_Render()
+{
+	static const bool HideNpcBackWeapons = READ_IF_EXISTS(EngineExternal().GetIniFile(), r_bool, "gameplay", "HideNpcBackWeapons", false);
+	if (HideNpcBackWeapons && (strapped_mode() || strapped_mode_rifle()) && H_Parent() && H_Parent()->cast_stalker())
+	{
+		return;
+	}
+
+	inherited::on_renderable_Render();
+}
+
 void CWeapon::signal_HideComplete()
 {
 	if(H_Parent()) 
