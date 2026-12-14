@@ -4530,8 +4530,17 @@ void LevelInspector::DrawSoundZones()
 
 void LevelInspector::DrawTrampleBoxes()
 {
+	// Without the grass pass there is no footprint to show.
+	if (!::Render->detail_trample_enabled())
+	{
+		return;
+	}
+
+	constexpr u32 MaxBoxAgeMs = 250;
 	constexpr u32 ContactLineColor = color_rgba(255, 220, 0, 255);
 	constexpr u32 ContactFillColor = color_rgba(255, 220, 0, 30);
+	constexpr u32 WheelLineColor = color_rgba(120, 230, 120, 255);
+	constexpr u32 WheelFillColor = color_rgba(120, 230, 120, 30);
 	constexpr u32 VisualLineColor = color_rgba(0, 190, 255, 255);
 	constexpr u32 VisualFillColor = color_rgba(0, 190, 255, 30);
 
@@ -4543,17 +4552,32 @@ void LevelInspector::DrawTrampleBoxes()
 			continue;
 		}
 
+		// Read the footprint the grass pass just built: rebuilding the wheel
+		// contacts here would repeat its work every frame and write its cache.
 		CCar::SGrassTrampleBox Box;
-		bool ShouldCommit = false;
-		if (!Car->BuildGrassTrampleBox(Box, ShouldCommit))
+		if (!Car->GetGrassTrampleBox(Box, MaxBoxAgeMs))
 		{
 			continue;
 		}
 
-		// Yellow is the footprint built from fresh wheel contacts, cyan is the
-		// visual footprint a parked car with the engine off falls back to.
-		const u32 LineColor = Box.FromContacts ? ContactLineColor : VisualLineColor;
-		const u32 FillColor = Box.FromContacts ? ContactFillColor : VisualFillColor;
+		// Yellow is the footprint built from fresh wheel contacts, green is
+		// rebuilt from the wheel bones of a parked car without contact history,
+		// cyan is the whole-body bounds a car without usable wheels falls back to.
+		u32 LineColor = ContactLineColor;
+		u32 FillColor = ContactFillColor;
+		const char* SourceSuffix = "";
+		if (Box.Source == CCar::SGrassTrampleBox::ESource::Wheels)
+		{
+			LineColor = WheelLineColor;
+			FillColor = WheelFillColor;
+			SourceSuffix = ", wheels";
+		}
+		else if (Box.Source == CCar::SGrassTrampleBox::ESource::Visual)
+		{
+			LineColor = VisualLineColor;
+			FillColor = VisualFillColor;
+			SourceSuffix = ", visual";
+		}
 
 		Fobb Obb;
 		Obb.m_rotate.i.set(Box.Forward.z, 0.f, -Box.Forward.x);
@@ -4565,8 +4589,7 @@ void LevelInspector::DrawTrampleBoxes()
 		append_obb(Obb, LineColor, FillColor);
 		append_lines_arrow(Box.Center, Box.Forward, Box.HalfLength + 0.5f, LineColor);
 		append_text3d(Box.Center, shared_str().printf("%.2f x %.2f m, press %.2f%s",
-			2.f * Box.HalfWidth, 2.f * Box.HalfLength, Box.Press,
-			Box.FromContacts ? "" : ", visual"), LineColor);
+			2.f * Box.HalfWidth, 2.f * Box.HalfLength, Box.Press, SourceSuffix), LineColor);
 	}
 }
 

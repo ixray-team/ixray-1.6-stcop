@@ -18,7 +18,7 @@ namespace
 	// immediately; below it the visible press blends in linearly.
 	constexpr float TrampleInstantSpeedKmH = 50.f;
 	// Extra press length beyond the wheel contact span, at the front and the rear.
-	constexpr float TrampleBoxLengthExtension = 0.4f;
+	constexpr float TrampleBoxLengthExtension = 0.5f;
 	// Extra press width beyond the wheel contact span, at each side.
 	constexpr float TrampleBoxWidthExtension = 0.1f;
 	// A wheel contact older than this no longer presses the grass.
@@ -244,9 +244,6 @@ bool CCar::BuildGrassTrampleBox(SGrassTrampleBox& Box, bool& ShouldCommit)
 	if (m_pPhysicsShell == nullptr)
 		return false;
 
-	if (m_pPhysicsShell->isEnabled() && Device.dwTimeGlobal - m_last_contact_time > TrampleContactTimeout)
-		return false;
-
 	const Fvector Position = XFORM().c;
 	Fvector Forward = XFORM().k;
 	Forward.y = 0.f;
@@ -330,11 +327,11 @@ bool CCar::BuildGrassTrampleBox(SGrassTrampleBox& Box, bool& ShouldCommit)
 		Box.HalfWidth = HalfWidth;
 		Box.HalfLength = HalfLength;
 		Box.Press = Press;
-		Box.FromContacts = true;
+		Box.Source = SGrassTrampleBox::ESource::Contacts;
 
-		// Keep the footprint in car-local space: when the shell is switched off
-		// while the car stands, this box is still the real contact footprint,
-		// while the visual bounds would make it jump.
+		// Keep the footprint in car-local space: when the wheels lose contact for
+		// a moment or the shell is switched off while the car stands, this box is
+		// still the real contact footprint.
 		const Fmatrix& Xform = XFORM();
 		Fvector Delta;
 		Delta.sub(Box.Center, Xform.c);
@@ -348,11 +345,11 @@ bool CCar::BuildGrassTrampleBox(SGrassTrampleBox& Box, bool& ShouldCommit)
 		return true;
 	}
 
-	if (m_pPhysicsShell->isEnabled())
-		return false;
-
-	// The shell was switched off while the car stood still, so the last contact
-	// footprint is still valid and the pressed shape must not jump to the body.
+	// The wheels have no fresh contact (a bump, the car resting on its body, a
+	// passable surface), but the car still stands where the last footprint was
+	// built. Reuse it: dropping the box would make the pressed trail flicker out
+	// from under a car that has not moved. The pose test is what keeps a car that
+	// has already left the footprint from reusing it.
 	if (GrassTrampleContactBoxValid
 		&& Position.distance_to_sqr(GrassTrampleContactPosition) <= 0.5f * 0.5f
 		&& GrassTrampleContactAxisK.dotproduct(XFORM().k) >= 0.99f
@@ -367,13 +364,83 @@ bool CCar::BuildGrassTrampleBox(SGrassTrampleBox& Box, bool& ShouldCommit)
 		Box.HalfWidth = GrassTrampleContactHalfWidth;
 		Box.HalfLength = GrassTrampleContactHalfLength;
 		Box.Press = Press;
-		Box.FromContacts = true;
+		Box.Source = SGrassTrampleBox::ESource::Contacts;
 		return true;
 	}
 
+	// A simulated car without contacts is in the air or lying on its body, so it
+	// has no ground footprint. Only a car whose physics shell is off gets a
+	// fallback footprint below.
+	if (m_pPhysicsShell->isEnabled())
+		return false;
+
 	// The car was moved while its physics was off or has no contact history:
-	// fall back to the visual footprint, so a car parked in deep grass still
-	// presses it.
+	// build the footprint from the wheels instead of the body bounds, so a parked
+	// car presses the trail under its wheels and not the full width of the model
+	// with its turret, mirrors or bumper overhang. The bind pose gives the wheel
+	// hub in model space, so the footprint follows the car transform even when
+	// the physics elements are stale, and the hub minus the tyre radius is the
+	// ground under that wheel.
+	float WheelMinAlong = flt_max;
+	float WheelMaxAlong = -flt_max;
+	float WheelMinAcross = flt_max;
+	float WheelMaxAcross = -flt_max;
+	float WheelGround = 0.f;
+	float WheelMaxRadius = 0.f;
+	u32 Wheels = 0;
+
+	const Fmatrix& Xform = XFORM();
+	for (auto& WheelEntry : m_wheels_map)
+	{
+		const SWheel& Wheel = WheelEntry.second;
+		if (!Wheel.inited || Wheel.bone_id == BI_NONE || size_t(Wheel.bone_id) >= bones_bind_forms.size())
+			continue;
+
+		Fvector Hub;
+		Xform.transform_tiny(Hub, bones_bind_forms[Wheel.bone_id].c);
+		if (!std::isfinite(Hub.x) || !std::isfinite(Hub.y) || !std::isfinite(Hub.z))
+			continue;
+
+		// The logical radius follows the damage stage together with the
+		// collision cylinder, so the hub minus it is the ground under the wheel
+		// for a sound and for a broken tyre alike.
+		float Radius = Wheel.radius;
+		if (!std::isfinite(Radius) || Radius <= 0.f)
+			Radius = 0.3f;
+
+		const float Along = Hub.dotproduct(Forward);
+		const float Across = Hub.dotproduct(Lateral);
+		WheelMinAlong = std::min(WheelMinAlong, Along);
+		WheelMaxAlong = std::max(WheelMaxAlong, Along);
+		WheelMinAcross = std::min(WheelMinAcross, Across);
+		WheelMaxAcross = std::max(WheelMaxAcross, Across);
+		WheelGround += Hub.y - Radius;
+		WheelMaxRadius = std::max(WheelMaxRadius, Radius);
+		++Wheels;
+	}
+
+	if (Wheels > 0)
+	{
+		const float Margin = std::max(0.15f, WheelMaxRadius * 0.35f);
+		const float HalfWidth = (WheelMaxAcross - WheelMinAcross) * 0.5f + Margin + TrampleBoxWidthExtension;
+		const float HalfLength = (WheelMaxAlong - WheelMinAlong) * 0.5f + Margin + TrampleBoxLengthExtension;
+		if (std::isfinite(HalfWidth) && std::isfinite(HalfLength) && HalfWidth > EPS && HalfLength > EPS)
+		{
+			Box.Center.mul(Forward, (WheelMinAlong + WheelMaxAlong) * 0.5f);
+			Box.Center.mad(Lateral, (WheelMinAcross + WheelMaxAcross) * 0.5f);
+			Box.Center.y = WheelGround / float(Wheels);
+			Box.Forward = Forward;
+			Box.HalfWidth = HalfWidth;
+			Box.HalfLength = HalfLength;
+			Box.Press = Press;
+			Box.Source = SGrassTrampleBox::ESource::Wheels;
+			return true;
+		}
+	}
+
+	// A car without usable wheel bones: fall back to the visual footprint, also
+	// extended by the same margins, and only when a downward probe finds ground
+	// close below.
 	ShouldCommit = true;
 
 	Fbox Bounds = BoundingBox();
@@ -402,7 +469,18 @@ bool CCar::BuildGrassTrampleBox(SGrassTrampleBox& Box, bool& ShouldCommit)
 	Box.HalfWidth = Size.x * 0.5f + TrampleBoxWidthExtension;
 	Box.HalfLength = Size.z * 0.5f + TrampleBoxLengthExtension;
 	Box.Press = Press;
-	Box.FromContacts = false;
+	Box.Source = SGrassTrampleBox::ESource::Visual;
+	return true;
+}
+
+bool CCar::GetGrassTrampleBox(SGrassTrampleBox& Box, u32 MaxAgeMs) const
+{
+	if (!LastGrassTrampleBoxValid || Device.dwTimeGlobal - LastGrassTrampleBoxTime > MaxAgeMs)
+	{
+		return false;
+	}
+
+	Box = LastGrassTrampleBox;
 	return true;
 }
 
@@ -432,14 +510,33 @@ void CCar::StampGrassTrample()
 	const bool StampDue = Moved || Turned || Refresh;
 
 	// While the car is simulated, build the footprint even when the stamp is
-	// throttled: this keeps the car-local copy current, so switching the physics
-	// shell off while the car stands reuses the exact shape instead of the
-	// visual bounds. A car whose shell is already off only builds when due.
+	// throttled: this keeps the car-local copy current, so a frame without wheel
+	// contacts reuses the exact shape instead of dropping the box or rebuilding
+	// it from the wheels. A car whose shell is already off only builds when due.
 	SGrassTrampleBox Box;
 	bool ShouldCommit = false;
 	bool HasBox = false;
-	if (m_pPhysicsShell->isEnabled() || StampDue)
+	const bool BuildAttempted = m_pPhysicsShell->isEnabled() || StampDue;
+	if (BuildAttempted)
+	{
 		HasBox = BuildGrassTrampleBox(Box, ShouldCommit);
+	}
+
+	// Publish the footprint for the level inspector: it reads the box the grass
+	// pass just built instead of rebuilding the contacts in its own pass. A
+	// throttled frame keeps the box the car still stands on; a failed build
+	// leaves it to age out, which is how a car outside the trample radius or in
+	// the air loses its box.
+	if (HasBox)
+	{
+		LastGrassTrampleBox = Box;
+		LastGrassTrampleBoxValid = true;
+		LastGrassTrampleBoxTime = Device.dwTimeGlobal;
+	}
+	else if (!BuildAttempted)
+	{
+		LastGrassTrampleBoxTime = Device.dwTimeGlobal;
+	}
 
 	if (!StampDue)
 		return;
