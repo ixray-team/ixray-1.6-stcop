@@ -1077,12 +1077,12 @@ void R_dsgraph_structure::r_dsgraph_render_hud_ui()
 	g_hud->RenderActiveItemUI();
 }
 
-void R_dsgraph_structure::r_dsgraph_render_sorted(bool render_hud)
+void R_dsgraph_structure::r_dsgraph_render_sorted()
 {
 	PROF_EVENT("r_dsgraph_render_sorted");
 
 #if RENDER == R_R4 && !defined(_EDITOR)
-	if (!render_hud && !SubspaceCapture::IsDrawing() && !RImplementation.val_bUI)
+	if (!SubspaceCapture::IsDrawing() && !RImplementation.val_bUI)
 	{
 		xr_vector<mapSorted_Node*, render_allocator::helper<mapSorted_Node*>::result> Sorted;
 		Sorted.reserve(mapSorted.size());
@@ -1103,11 +1103,6 @@ void R_dsgraph_structure::r_dsgraph_render_sorted(bool render_hud)
 #endif
 	{
 		mapSorted.clear();
-	}
-
-	if (render_hud)
-	{
-		r_dsgraph_render_sorted_hud();
 	}
 }
 

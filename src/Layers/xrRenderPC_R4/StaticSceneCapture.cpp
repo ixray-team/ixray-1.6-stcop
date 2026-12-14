@@ -784,7 +784,7 @@ bool SubspaceCapture::DrawSunActor(R_dsgraph_structure& Renderer, const Graph& V
 void SubspaceCapture::DrawSunActorSorted(R_dsgraph_structure& Renderer)
 {
 	GraphScope Scope(Renderer, &SunActorGraph);
-	Renderer.r_dsgraph_render_sorted(false);
+	Renderer.r_dsgraph_render_sorted();
 }
 
 void SubspaceCapture::Publish()

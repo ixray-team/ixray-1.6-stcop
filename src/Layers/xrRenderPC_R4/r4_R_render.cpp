@@ -1034,7 +1034,7 @@ void CRender::render_forward()
 	}
 
 	PortalTraverser.fade_render();
-	r_dsgraph_render_sorted(false);
+	r_dsgraph_render_sorted();
 
 	g_pGamePersistent->Environment().RenderLast();
 	Target->phase_combine_volumetric();

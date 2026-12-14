@@ -260,7 +260,7 @@ public:
 	void		r_dsgraph_render_hud							();
 	void		r_dsgraph_render_hud_ui							();
 	void		r_dsgraph_render_lods							(bool	_setup_zb,	bool _clear);
-	void		r_dsgraph_render_sorted							(bool hud_render = true);
+	void r_dsgraph_render_sorted();
 	void		r_dsgraph_render_sorted_hud						();
 	void		r_dsgraph_render_emissive						();
 	void		r_dsgraph_render_scope							();
