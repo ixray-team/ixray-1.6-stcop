@@ -210,7 +210,10 @@ public:
 			}
 		}
 
-		return occRasterizer::TestDepth(Depth, min.x, min.y, max.x, max.y, z);
+		// TestDepth rounds to the nearest sample. Include the samples on both sides
+		// of a clipped portal edge so a narrow opening cannot round down to one point.
+		constexpr float HalfCell = 0.5f / occ_dim_0;
+		return occRasterizer::TestDepth(Depth, min.x - HalfCell, min.y - HalfCell, max.x + HalfCell, max.y + HalfCell, z);
 	}
 
 	CHOM();
