@@ -848,6 +848,15 @@ void CAI_Stalker::UpdateCL()
 			if (m_planner->GoapPlanner.GetCurrentAction())
 #endif
 				update_object_handler();
+			// An equipped item can leave the client update list while its owner is still active.
+			if (PIItem Active = inventory().ActiveItem())
+			{
+				CHudItem* Item = Active->cast_hud_item();
+				if (Item && Item->GetState() != CHUDState::eIdle && Item->GetState() != CHUDState::eHidden)
+				{
+					Active->object().MakeMeCrow();
+				}
+			}
 		}
 
 
