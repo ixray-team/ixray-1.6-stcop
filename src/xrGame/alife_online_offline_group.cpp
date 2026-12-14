@@ -26,6 +26,20 @@
 
 extern void	setup_location_types_line	(GameGraph::TERRAIN_VECTOR &m_vertex_types, const char* string);
 
+static CSE_ALifeOnlineOfflineGroup::MEMBER* FindOnlineSquadMember(const CSE_ALifeOnlineOfflineGroup::MEMBERS& Members)
+{
+	for (const auto& Entry : Members)
+	{
+		auto* Member = Entry.second;
+		if (Member && Member->m_bOnline && Member->g_Alive())
+		{
+			return Member;
+		}
+	}
+
+	return nullptr;
+}
+
 CSE_ALifeItemWeapon *CSE_ALifeOnlineOfflineGroup::tpfGetBestWeapon		(ALife::EHitType &tHitType, float &fHitPower)
 {
 	return						(0);
@@ -53,12 +67,10 @@ bool CSE_ALifeOnlineOfflineGroup::need_update		(CSE_ALifeDynamicObject *object)
 
 void CSE_ALifeOnlineOfflineGroup::update	()
 {	
-	if (m_bOnline && !m_members.empty())
+	if (m_bOnline)
 	{
-		MEMBER* commander			= (*m_members.begin()).second;
-		o_Position					= commander->o_Position;
-		m_tNodeID					= commander->m_tNodeID;
-		m_tGraphID					= commander->m_tGraphID;
+		synchronize_location();
+		return;
 	}
 	if (!bfActive())
 		return;
@@ -91,9 +103,10 @@ void CSE_ALifeOnlineOfflineGroup::register_member						(ALife::_OBJECT_ID member
 	VERIFY						(monster->g_Alive());
 
 	bool						empty = m_members.empty();
+	const bool WaitForOldClient = alife().IsAwaitingOfflineRemoval(member_id);
 	if (!object->m_bOnline) {	
-		if (m_bOnline) {
-			object->switch_online();
+		if (m_bOnline && !WaitForOldClient) {
+			alife().add_online(object, true, ID);
 			VERIFY							(object->ID_Parent == 0xffff);
 			alife().graph().level().remove	(object);	
 		}
@@ -112,6 +125,11 @@ void CSE_ALifeOnlineOfflineGroup::register_member						(ALife::_OBJECT_ID member
 	VERIFY						((monster->m_group_id == 0xffff) || (monster->m_group_id == ID));
 	monster->m_group_id			= ID;
 	m_members.insert			(std::make_pair(member_id,monster));
+	alife().AdoptSquadClientSpawn(member_id, ID);
+	if (m_bOnline && WaitForOldClient)
+	{
+		alife().objects().QueueDeferredOnline(member_id, ID);
+	}
 
 	if (!empty)
 		return;
@@ -133,6 +151,8 @@ void CSE_ALifeOnlineOfflineGroup::unregister_member						(ALife::_OBJECT_ID memb
 	MEMBERS::iterator			I = m_members.find(member_id);
 	VERIFY						(I != m_members.end());
 	VERIFY						((*I).second->m_group_id == ID);
+	alife().objects().CancelDeferredGroupMember(ID, member_id);
+	alife().OnOfflineSquadMemberUnregistered(ID, member_id);
 	(*I).second->m_group_id		= 0xffff;
 
 	graph.update				((*I).second);
@@ -141,6 +161,10 @@ void CSE_ALifeOnlineOfflineGroup::unregister_member						(ALife::_OBJECT_ID memb
 	
 	if (m_members.empty()) {
 		m_flags.set				(flUsedAI_Locations,false);
+	}
+	else if (m_bOnline && !FindOnlineSquadMember(m_members))
+	{
+		alife().objects().PrioritizeDeferredGroupMember(ID);
 	}
 }
 
@@ -158,15 +182,18 @@ CSE_ALifeOnlineOfflineGroup::MEMBER *CSE_ALifeOnlineOfflineGroup::member(ALife::
 
 bool CSE_ALifeOnlineOfflineGroup::synchronize_location	()
 {	
-	if (m_bOnline && !m_members.empty()){
-		MEMBER					*member = (*m_members.begin()).second;
-		o_Position				= member->o_Position;
-		m_tNodeID				= member->m_tNodeID;
-		m_tGraphID				= member->m_tGraphID;
-		m_fDistance				= member->m_fDistance;
+	if (m_bOnline)
+	{
+		if (const auto* Member = FindOnlineSquadMember(m_members))
+		{
+			o_Position = Member->o_Position;
+			m_tNodeID = Member->m_tNodeID;
+			m_tGraphID = Member->m_tGraphID;
+			m_fDistance = Member->m_fDistance;
+		}
 	}
 
-	return						(true);
+	return true;
 }
 
 void CSE_ALifeOnlineOfflineGroup::try_switch_online		()
@@ -198,29 +225,7 @@ void CSE_ALifeOnlineOfflineGroup::try_switch_online		()
 
 void CSE_ALifeOnlineOfflineGroup::try_switch_offline	()
 {
-	if (m_members.empty())
-		return;
-
-	if (!can_switch_offline())
-		return;
-	
-	if (!can_switch_online()) {
-		alife().switch_offline	(this);
-		return;
-	}
-	
-	MEMBERS::iterator			I = m_members.begin();
-	MEMBERS::iterator			E = m_members.end();
-	for ( ; I != E; ++I) {
-		VERIFY3					((*I).second->g_Alive(),"Incorrect situation : some of the OnlineOffline group members is dead",(*I).second->name_replace());
-		VERIFY3					((*I).second->can_switch_offline(),"Incorrect situation : some of the OnlineOffline group members cannot be switched online due to their personal properties",(*I).second->name_replace());
-		VERIFY3					((*I).second->can_switch_online(),"Incorrect situation : some of the OnlineOffline group members cannot be switched online due to their personal properties",(*I).second->name_replace());
-	
-		if (alife().graph().actor()->o_Position.distance_to((*I).second->o_Position) <= alife().offline_distance())
-			return;
-	}
-
-	alife().switch_offline		(this);
+	alife().ConsiderSquadOffline(*this);
 }
 
 void CSE_ALifeOnlineOfflineGroup::switch_online			()
@@ -228,10 +233,17 @@ void CSE_ALifeOnlineOfflineGroup::switch_online			()
 	R_ASSERT					(!m_bOnline);
 	m_bOnline					= true;
 
-	MEMBERS::iterator			I = m_members.begin();
-	MEMBERS::iterator			E = m_members.end();
-	for ( ; I != E; ++I){
-		alife().add_online		((*I).second, false);
+	const bool DeferMembers = alife().ShouldDeferGroupMembers(*this);
+	for (const auto& Entry : m_members)
+	{
+		if (DeferMembers)
+		{
+			alife().objects().QueueDeferredOnline(Entry.first, ID);
+		}
+		else
+		{
+			alife().add_online(Entry.second, false, ID);
+		}
 	}
 
 	alife().scheduled().remove	(this);
@@ -242,25 +254,15 @@ void CSE_ALifeOnlineOfflineGroup::switch_offline		()
 {
 	R_ASSERT					(m_bOnline);
 	m_bOnline					= false;
+	alife().objects().CancelDeferredGroupMembers(ID);
 
-	if (!m_members.empty()) {
-		MEMBER					*member = (*m_members.begin()).second;
-		for (const auto& it : m_members)
-		{
-			if (it.second->m_bOnline)
-			{
-				member			= it.second;
-				break;
-			}
-		}
-
-		if (member->m_bOnline)
-			member->synchronize_location();
-
-		o_Position				= member->o_Position;
-		m_tNodeID				= member->m_tNodeID;
-		m_tGraphID				= member->m_tGraphID;
-		m_fDistance				= member->m_fDistance;
+	if (auto* Member = FindOnlineSquadMember(m_members))
+	{
+		Member->synchronize_location();
+		o_Position = Member->o_Position;
+		m_tNodeID = Member->m_tNodeID;
+		m_tGraphID = Member->m_tGraphID;
+		m_fDistance = Member->m_fDistance;
 	}
 
 	MEMBERS::iterator			I = m_members.begin();

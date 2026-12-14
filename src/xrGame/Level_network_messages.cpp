@@ -11,6 +11,7 @@
 #include "Artefact.h"
 #include "game_cl_base_weapon_usage_statistic.h"
 #include "ai_space.h"
+#include "alife_simulator.h"
 #include "saved_game_wrapper.h"
 #include "level_graph.h"
 #include "file_transfer.h"
@@ -92,15 +93,25 @@ void CLevel::ClientReceive()
 		{
 		case M_SPAWN:			
 			{
+				u64 SquadSpawnToken = 0;
+				if (!IncomingSquadSpawnTokens.empty() && IncomingSquadSpawnTokens.front().first == P)
+				{
+					SquadSpawnToken = IncomingSquadSpawnTokens.front().second;
+					IncomingSquadSpawnTokens.pop_front();
+				}
 				if (!bReady) //!m_bGameConfigStarted || 
 				{
 					Msg ("! Unconventional M_SPAWN received : map_data[%s] | bReady[%s] | deny_m_spawn[%s]",
 						(map_data.m_map_sync_received) ? "true" : "false",
 						(bReady) ? "true" : "false",
 						deny_m_spawn ? "true" : "false");
+					if (auto* Alife = SquadSpawnToken ? ai().get_alife() : nullptr)
+					{
+						Alife->OnSquadClientSpawnPacket(SquadSpawnToken, ESquadClientSpawnResult::Discarded);
+					}
 					break;
 				}
-				game_events->insert		(*P);
+				game_events->insert(*P, SquadSpawnToken);
 				if (g_bDebugEvents)		ProcessGameEvents();
 			}
 			break;
@@ -426,6 +437,17 @@ void CLevel::OnMessage(void* data, u32 size)
 	IPureClient::OnMessage(data, size);	
 }
 
+
+void CLevel::OnTrackedSquadSpawnMessage(void* Data, u32 Size, u64 Token)
+{
+	// The local server uses the same receive queue as ordinary M_SPAWN packets.
+	net_Queue.Lock();
+	const xr_scope_exit Unlock([this] { net_Queue.Unlock(); });
+	auto* Packet = net_Queue.Create();
+	Packet->construct(Data, Size);
+	Packet->timeReceive = timeServer_Async();
+	IncomingSquadSpawnTokens.emplace_back(Packet, Token);
+}
 
 NET_Packet* CLevel::GetLastClientScriptEvent()
 {

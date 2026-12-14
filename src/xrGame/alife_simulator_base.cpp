@@ -9,6 +9,7 @@
 #include "StdAfx.h"
 #include "pch_script.h"
 #include "alife_simulator_base.h"
+#include "xrServer_Objects_ALife_Monsters.h"
 #include "alife_simulator_header.h"
 #include "alife_time_manager.h"
 #include "alife_spawn_registry.h"
@@ -23,8 +24,11 @@
 #include "level_graph.h"
 #include "inventory_upgrade_manager.h"
 #include "Level.h"
+#include "../xrScripts/script_engine.h"
 
 using namespace ALife;
+
+#include "alife_smart_squad.inl"
 
 CALifeSimulatorBase::CALifeSimulatorBase	(xrServer *server, const char* section)
 {
@@ -57,6 +61,8 @@ void CALifeSimulatorBase::destroy			()
 
 void CALifeSimulatorBase::unload			()
 {
+	while (!smartSquads.empty())
+		CancelSmartSquad(smartSquads.begin()->first);
 	xr_delete					(m_objects);
 	xr_delete					(m_header);
 	xr_delete					(m_time_manager);
@@ -88,7 +94,15 @@ void CALifeSimulatorBase::reload			(const char* section)
 	m_initialized				= true;
 }
 
-CSE_Abstract *CALifeSimulatorBase::spawn_item	(const char* section, const Fvector &position, u32 level_vertex_id, GameGraph::_GRAPH_ID game_vertex_id, u16 parent_id, bool registration, WeaponSpawnAddons Addons, std::optional<u8> MagazineAmmoType)
+CSE_Abstract *CALifeSimulatorBase::spawn_item	(const char* section, const Fvector &position, u32 level_vertex_id, GameGraph::_GRAPH_ID game_vertex_id, u16 parent_id, bool registration, WeaponSpawnOptions Options)
+{
+	SmartSquadDraft* draft = preparingOwner && preparingOwner->ID == parent_id ? preparingSquad : nullptr;
+	return SpawnItemInternal(section, position, level_vertex_id, game_vertex_id, parent_id, registration, draft, Options);
+}
+
+CSE_Abstract* CALifeSimulatorBase::SpawnItemInternal(const char* section, const Fvector& position,
+	u32 level_vertex_id, GameGraph::_GRAPH_ID game_vertex_id, u16 parent_id, bool registration, SmartSquadDraft* draft,
+	WeaponSpawnOptions Options)
 {
 	CSE_Abstract				*abstract = F_entity_Create(section);
 	R_ASSERT3					(abstract,"Cannot find item with section",section);
@@ -121,17 +135,17 @@ CSE_Abstract *CALifeSimulatorBase::spawn_item	(const char* section, const Fvecto
 	if (weapon)
 	{
 		weapon->a_elapsed.MagazineElapsed = weapon->get_ammo_magsize();
-		if (MagazineAmmoType)
+		if (Options.MagazineAmmoType)
 		{
-			weapon->a_ammo_type.MagazinedType = *MagazineAmmoType;
-			weapon->chamber_ammo_type = *MagazineAmmoType;
+			weapon->a_ammo_type.MagazinedType = *Options.MagazineAmmoType;
+			weapon->chamber_ammo_type = *Options.MagazineAmmoType;
 		}
-		if (Addons.Flags)
+		if (Options.Flags)
 		{
-			weapon->m_addon_flags.set(Addons.Flags, true);
-			if (Addons.Flags & CSE_ALifeItemWeapon::eWeaponAddonScope)
+			weapon->m_addon_flags.set(Options.Flags, true);
+			if (Options.Flags & CSE_ALifeItemWeapon::eWeaponAddonScope)
 			{
-				weapon->cur_scope = Addons.ScopeIndex;
+				weapon->cur_scope = Options.ScopeIndex;
 			}
 		}
 	}
@@ -139,6 +153,26 @@ CSE_Abstract *CALifeSimulatorBase::spawn_item	(const char* section, const Fvecto
 	dynamic_object->m_tNodeID	= level_vertex_id;
 	dynamic_object->m_tGraphID	= game_vertex_id;
 	dynamic_object->m_tSpawnID	= u16(-1);
+
+	if (draft)
+	{
+		setup_simulator(dynamic_object);
+		draft->objects.push_back(dynamic_object);
+		if (parent_id != ALife::INVALID_OBJECT_ID)
+		{
+			VERIFY(preparingOwner && preparingOwner->ID == parent_id);
+			preparingOwner->children.push_back(dynamic_object->ID);
+		}
+		const auto previousOwner = preparingOwner;
+		const auto previousDraft = preparingSquad;
+		preparingSquad = draft;
+		preparingOwner = dynamic_object;
+		xr_scope_exit restore([&] { preparingOwner = previousOwner; preparingSquad = previousDraft; });
+		dynamic_object->spawn_supplies();
+		if (auto monster = smart_cast<CSE_ALifeMonsterBase*>(dynamic_object))
+			monster->SpawnInventoryItems();
+		return dynamic_object;
+	}
 
 	if (registration)
 		register_object				(dynamic_object,true);

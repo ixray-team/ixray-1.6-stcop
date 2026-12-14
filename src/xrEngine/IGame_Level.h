@@ -129,6 +129,7 @@ public:
 
 	void						SoundEvent_Register		( ref_sound_data_ptr S, float range );
 	void						SoundEvent_Dispatch		( );
+	bool						HasPendingSoundEvents() const { return !snd_Events.empty(); }
 	void                        SoundEvent_OnDestDestroy (Feel::Sound*);
 	void                        SoundEvent_net_Relcase	(CObject* obj);
 	// Loader interface

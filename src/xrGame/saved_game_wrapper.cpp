@@ -61,7 +61,7 @@ bool CSavedGameWrapper::valid_saved_game		(const char* saved_game_name)
 	return						(result);
 }
 
-xr_string CSavedGameWrapper::FindLatest()
+xr_string CSavedGameWrapper::FindLatest(const char* Preferred)
 {
 	// Saves can be copied or deleted outside the game, so refresh the folder first.
 	FS.get_path("$game_saves$")->m_Flags.set(FS_Path::flNeedRescan, true);
@@ -80,9 +80,14 @@ xr_string CSavedGameWrapper::FindLatest()
 		SortedFiles.push_back(&File);
 	}
 
-	std::sort(SortedFiles.begin(), SortedFiles.end(), [](const FS_File* Left, const FS_File* Right)
+	std::sort(SortedFiles.begin(), SortedFiles.end(), [Preferred](const FS_File* Left, const FS_File* Right)
 	{
-		return Left->time_write > Right->time_write;
+		if (Left->time_write != Right->time_write)
+		{
+			return Left->time_write > Right->time_write;
+		}
+		return Preferred && xr_stricmp(Left->name.c_str(), Preferred) == 0 &&
+			xr_stricmp(Right->name.c_str(), Preferred) != 0;
 	});
 
 	for (const FS_File* File : SortedFiles)

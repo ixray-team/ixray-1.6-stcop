@@ -74,6 +74,7 @@ class_<CScriptGameObject> script_register_game_object1(class_<CScriptGameObject>
 
 //		.def_readonly("health",				&CScriptGameObject::GetHealth,			&CScriptGameObject::SetHealth)
 		.property("health",					&CScriptGameObject::GetHealth,			&CScriptGameObject::SetHealth)
+		.def("queue_script_health_change", &CScriptGameObject::QueueScriptHealthChange)
 		.property("psy_health",				&CScriptGameObject::GetPsyHealth,		&CScriptGameObject::SetPsyHealth)
 		.property("power",					&CScriptGameObject::GetPower,			&CScriptGameObject::SetPower)
 		.property("satiety",				&CScriptGameObject::GetSatiety,			&CScriptGameObject::ChangeSatiety)

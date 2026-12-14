@@ -9,12 +9,20 @@
 #include "StdAfx.h"
 #include "xrServer_Objects_ALife_Monsters.h"
 #include "alife_simulator.h"
+#include "ai_space.h"
 #include "xrServer.h"
 #include "alife_monster_brain.h"
 
 void CSE_ALifeMonsterBase::on_spawn				()
 {
     inherited1::on_spawn();
+    const auto* simulator = ai().get_alife();
+    if (!simulator || !simulator->HasPreparedSupplies(this))
+        SpawnInventoryItems();
+}
+
+void CSE_ALifeMonsterBase::SpawnInventoryItems()
+{
 
     if (!pSettings->line_exist(s_name, "Spawn_Inventory_Item_Section"))
         return;

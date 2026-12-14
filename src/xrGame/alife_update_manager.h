@@ -31,6 +31,8 @@ protected:
 
 public:
 			void 	update				();
+	void ProcessDeferredOnline();
+	bool IsChangingLevel() const { return m_changing_level; }
 
 protected:
 			void		new_game_for_editor		();

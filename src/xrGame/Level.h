@@ -145,6 +145,22 @@ protected:
 
 	xr_deque<NET_Packet>		script_client_events;
 
+private:
+	enum class DeferredOfflineCommandKind { None, Save, LoadLatest, LoadNamed, Packet };
+
+	struct DeferredOfflineWorldCommand
+	{
+		DeferredOfflineCommandKind Kind;
+		xr_string SaveArguments;
+		xr_unique_ptr<NET_Packet> Packet;
+		u16 PacketType = 0;
+	};
+
+	xr_deque<DeferredOfflineWorldCommand> DeferredOfflineWorldCommands;
+	DeferredOfflineCommandKind ReplayingOfflineConsoleCommand = DeferredOfflineCommandKind::None;
+	bool ShouldDeferOfflineWorldCommand() const;
+	void DispatchDeferredOfflineWorldCommands();
+
 public:
 #ifdef DEBUG
 	// level debugger
@@ -163,6 +179,8 @@ public:
 	bool						In_NetCorrectionPrediction	() {return m_bIn_CrPr;};
 
 	virtual void				OnMessage				(void* data, u32 size);
+	void OnTrackedSquadSpawnMessage(void* Data, u32 Size, u64 Token);
+	bool QueueClientGeneratedSquadChild(const CSE_Abstract& Child, NET_Packet& Packet);
 	virtual void				OnInvalidHost			();
 	virtual void				OnInvalidPassword		();
 	virtual void				OnSessionFull			();
@@ -234,6 +252,9 @@ public:
 	bool						m_bGameConfigStarted;
 	bool						game_configured;
 	NET_Queue_Event				*game_events;
+	xr_deque<std::pair<const NET_Packet*, u64>> IncomingSquadSpawnTokens;
+	struct LocalSquadSpawnContext;
+	LocalSquadSpawnContext* ActiveLocalSquadSpawn = nullptr;
 	xr_deque<CSE_Abstract*>		game_spawn_queue;
 	xrServer*					Server;
 	GlobalFeelTouch				m_feel_deny;
@@ -314,7 +335,7 @@ public:
 	virtual void				net_StartPlayDemo		();
 
 	void						cl_Process_Event		(u16 dest, u16 type, NET_Packet& P);
-	void						cl_Process_Spawn		(NET_Packet& P);
+	void						cl_Process_Spawn		(NET_Packet& P, u64 Token);
 	void						ProcessGameEvents		( );
 	void						ProcessGameSpawns		( );
 	void						ProcessCompressedUpdate	(NET_Packet& P, u8 const compression_type);
@@ -347,10 +368,14 @@ public:
 	void						ClientSend				();
 	void						ClientSendProfileData	();
 	void						ClientSave				();
+	bool DeferOfflineSave(const char* Arguments);
+	bool DeferOfflineLoadLatest();
+	bool DeferOfflineNamedLoad(const char* Name);
+	xr_string SaveLocalGame(const char* Name, bool UpdateName);
 	virtual	void				Send					(NET_Packet& P, u32 dwFlags=DPNSEND_GUARANTEED, u32 dwTimeout=0);
 	
 	void						g_cl_Spawn				(const char* name, u8 rp, u16 flags, Fvector pos);	// only ask server
-	void						g_sv_Spawn				(CSE_Abstract* E);					// server reply/command spawning
+	bool						g_sv_Spawn				(CSE_Abstract* E, bool* Attached = nullptr, u64 SquadSpawnToken = 0);					// server reply/command spawning
 	
 	// Save/Load/State
 	void						SLS_Load				(const char* name);		// Game Load

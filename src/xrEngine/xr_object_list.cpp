@@ -265,57 +265,98 @@ void CObjectList::Update		(bool bForce)
 	// Destroy
 	if (!destroy_queue.empty()) 
 	{
-		// Info
-		for (Objects::iterator oit=objects_active.begin(); oit!=objects_active.end(); oit++)
+		PROF_EVENT("Objects: Process destroy queue");
+#ifdef IXRAY_PROFILER_TRACY
+		ZoneValue(destroy_queue.size());
+#endif
 		{
-			for (int it = (int)destroy_queue.size() - 1; it >= 0; it--)
+#ifdef IXRAY_PROFILER_TRACY
+			PROF_EVENT("Objects: Notify active destroy observers");
+			ZoneValue(objects_active.size());
+#endif
+			for (Objects::iterator oit=objects_active.begin(); oit!=objects_active.end(); oit++)
 			{
-				CObject* obj = destroy_queue[it];
-				(*oit)->net_Relcase(obj);
-				g_pGameLevel->SoundEvent_net_Relcase(obj);
-			}
-		}
-		for (Objects::iterator oit=objects_sleeping.begin(); oit!=objects_sleeping.end(); oit++)
-		{
-			for (int it = (int)destroy_queue.size() - 1; it >= 0; it--)
-			{
-				CObject* obj = destroy_queue[it];
-				(*oit)->net_Relcase(obj);
-				g_pGameLevel->SoundEvent_net_Relcase(obj);
-			}
-		}
-
-		for (int it = (int)destroy_queue.size()-1; it>=0; it--)	Sound->object_relcase	(destroy_queue[it]);
-		
-		RELCASE_CALLBACK_VEC::iterator It	= m_relcase_callbacks.begin();
-		RELCASE_CALLBACK_VEC::iterator Ite	= m_relcase_callbacks.end();
-		for(;It!=Ite; ++It)
-		{
-			VERIFY(*(*It).m_ID==(It-m_relcase_callbacks.begin()));
-			Objects::iterator dIt	= destroy_queue.begin();
-			Objects::iterator dIte	= destroy_queue.end();
-			for (;dIt!=dIte; ++dIt)
-			{
-				CObject* obj = *dIt;
-				(*It).m_Callback(obj);
-				g_hud->net_Relcase(obj);
-				g_pGameLevel->SoundEvent_net_Relcase(obj);
+				for (int it = (int)destroy_queue.size() - 1; it >= 0; it--)
+				{
+					CObject* obj = destroy_queue[it];
+					(*oit)->net_Relcase(obj);
+					if (g_pGameLevel->HasPendingSoundEvents())
+					{
+						g_pGameLevel->SoundEvent_net_Relcase(obj);
+					}
+				}
 			}
 		}
 
-		// Destroy
-		for (int it = (int)destroy_queue.size()-1; it>=0; it--)
 		{
-			CObject*		O	= destroy_queue[it];
-//			Msg				("Object [%x]", O);
+#ifdef IXRAY_PROFILER_TRACY
+			PROF_EVENT("Objects: Notify sleeping destroy observers");
+			ZoneValue(objects_sleeping.size());
+#endif
+			for (Objects::iterator oit=objects_sleeping.begin(); oit!=objects_sleeping.end(); oit++)
+			{
+				for (int it = (int)destroy_queue.size() - 1; it >= 0; it--)
+				{
+					CObject* obj = destroy_queue[it];
+					(*oit)->net_Relcase(obj);
+					if (g_pGameLevel->HasPendingSoundEvents())
+					{
+						g_pGameLevel->SoundEvent_net_Relcase(obj);
+					}
+				}
+			}
+		}
+
+		{
+#ifdef IXRAY_PROFILER_TRACY
+			PROF_EVENT("Objects: Release destroyed sound emitters");
+#endif
+			for (int it = (int)destroy_queue.size()-1; it>=0; it--)	Sound->object_relcase	(destroy_queue[it]);
+		}
+
+		{
+#ifdef IXRAY_PROFILER_TRACY
+			PROF_EVENT("Objects: Notify destroy callbacks and HUD");
+			ZoneValue(m_relcase_callbacks.size());
+#endif
+			RELCASE_CALLBACK_VEC::iterator It	= m_relcase_callbacks.begin();
+			RELCASE_CALLBACK_VEC::iterator Ite	= m_relcase_callbacks.end();
+			for(;It!=Ite; ++It)
+			{
+				VERIFY(*(*It).m_ID==(It-m_relcase_callbacks.begin()));
+				Objects::iterator dIt	= destroy_queue.begin();
+				Objects::iterator dIte	= destroy_queue.end();
+				for (;dIt!=dIte; ++dIt)
+				{
+					CObject* obj = *dIt;
+					(*It).m_Callback(obj);
+					g_hud->net_Relcase(obj);
+					if (g_pGameLevel->HasPendingSoundEvents())
+					{
+						g_pGameLevel->SoundEvent_net_Relcase(obj);
+					}
+				}
+			}
+		}
+
+		{
+#ifdef IXRAY_PROFILER_TRACY
+			PROF_EVENT("Objects: Finalize destroy queue");
+#endif
+			// Destroy
+			for (int it = (int)destroy_queue.size()-1; it>=0; it--)
+			{
+				CObject*		O	= destroy_queue[it];
+	//			Msg				("Object [%x]", O);
 #ifdef DEBUG
-			if( debug_destroy )
-				Msg			("Destroying object[%x][%x] [%d][%s] frame[%d]",dynamic_cast<void*>(O), O, O->ID(),*O->cName(), Device.dwFrame);
+				if( debug_destroy )
+					Msg			("Destroying object[%x][%x] [%d][%s] frame[%d]",dynamic_cast<void*>(O), O, O->ID(),*O->cName(), Device.dwFrame);
 #endif // DEBUG
-			O->net_Destroy	( );
-			Destroy			(O);
+				O->net_Destroy	( );
+				Destroy			(O);
+			}
+			destroy_queue.clear	();
 		}
-		destroy_queue.clear	();
 	}
 }
 

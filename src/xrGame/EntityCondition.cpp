@@ -13,6 +13,12 @@
 #include "object_broker.h"
 #include "ActorHelmet.h"
 #include "Hit.h"
+#include <cmath>
+#include "ai_space.h"
+#include "alife_simulator.h"
+#include "alife_object_registry.h"
+#include "xrServer.h"
+#include "xrServer_Objects_ALife_Monsters.h"
 
 #define MAX_HEALTH 1.0f
 #define MIN_HEALTH -0.01f
@@ -176,6 +182,7 @@ void CEntityCondition::LoadTwoHitsDeathParams(const char* section)
 
 void CEntityCondition::reinit	()
 {
+	ScriptHealthChanges.clear();
 	m_iLastTimeCalled		= 0;
 	m_bTimeValid			= false;
 
@@ -211,6 +218,22 @@ void CEntityCondition::ChangeHealth(const float value)
 {
 	VERIFY(_valid(value));	
 	m_fDeltaHealth += (CanBeHarmed() || (value > 0)) ? value : 0;
+}
+
+bool CEntityCondition::QueueScriptHealthChange(u32 Token, float Delta, const luabind::functor<void>& Confirm)
+{
+	if (Token == 0 || !std::isfinite(Delta) || !Confirm.is_valid() || GetHealth() <= 0.f)
+	{
+		return false;
+	}
+
+	const auto Existing = std::find_if(ScriptHealthChanges.begin(), ScriptHealthChanges.end(),
+		[Token](const ScriptHealthChange& Change) { return Change.Token == Token; });
+	if (Existing == ScriptHealthChanges.end())
+	{
+		ScriptHealthChanges.push_back({Token, Delta, Confirm});
+	}
+	return true;
 }
 
 void CEntityCondition::ChangePower(const float value)
@@ -324,6 +347,33 @@ void CEntityCondition::UpdateCondition()
 		return;
 	}
 
+	// A receipt commits both client and persistent server health in this update.
+	CSE_ALifeCreatureAbstract* healthOwner = nullptr;
+	if (!ScriptHealthChanges.empty())
+	{
+		auto* sim = ai().get_alife();
+		if (sim && sim->initialized() && IsGameTypeSingle() && psNET_direct_connect &&
+			g_pGameLevel && Level().Server && !m_object->getDestroy() &&
+			Level().Objects.net_Find(m_object->ID()) == m_object)
+		{
+			auto* entity = sim->objects().object(m_object->ID(), true);
+			if (entity && entity->m_bOnline && Level().Server->ID_to_entity(m_object->ID()) == entity)
+			{
+				healthOwner = entity->cast_creature_abstract();
+			}
+		}
+		if (!healthOwner || !healthOwner->g_Alive() || healthOwner->get_killer_id() != ALife::INVALID_OBJECT_ID)
+		{
+			// The storage-owned tokens can be submitted again for a valid client.
+			ScriptHealthChanges.clear();
+			healthOwner = nullptr;
+		}
+	}
+	for (const auto& Change : ScriptHealthChanges)
+	{
+		ChangeHealth(Change.Delta);
+	}
+
 	const float HealthAfterHit = PreviousHealth + m_fDeltaHealth;
 	UpdateHealth();
 	const float HealthAfterBleeding = PreviousHealth + m_fDeltaHealth;
@@ -366,6 +416,15 @@ void CEntityCondition::UpdateCondition()
 	clamp						(m_fRadiation,		0.0f,		m_fRadiationMax);
 	clamp						(m_fEntityMorale,	0.0f,		m_fEntityMoraleMax);
 	clamp						(m_fPsyHealth,		0.0f,		m_fPsyHealthMax);
+	if (healthOwner)
+	{
+		healthOwner->set_health(GetHealth());
+		const auto completed = std::exchange(ScriptHealthChanges, {});
+		for (const auto& change : completed)
+		{
+			change.Confirm(change.Token);
+		}
+	}
 	if (AppliedHealth <= 0.0f)
 	{
 		if (HealthAfterHit <= 0.0f)
@@ -385,6 +444,8 @@ void CEntityCondition::UpdateCondition()
 	{
 		m_object->OnHitHealthLoss(std::max(HealthAfterHit, AppliedHealth));
 	}
+
+
 }
 
 float CEntityCondition::HitOutfitEffect(float hit_power, ALife::EHitType hit_type, u16 element, float ap, bool& add_wound, bool ApplyCondition)

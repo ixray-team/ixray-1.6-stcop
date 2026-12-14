@@ -13,6 +13,7 @@ public:
 	u16					type;
 	u16					destination;
 	xr_vector<u8>		data;
+	u64 SquadSpawnToken = 0;
 public:
 	void				import		(NET_Packet& P)
 	{
@@ -78,10 +79,11 @@ public:
 //	xr_multiset<NET_Event>	queue;	
 	xr_deque<NET_Event>	queue;
 public:
-	IC void				insert		(NET_Packet& P)
+	IC void				insert		(NET_Packet& P, u64 SquadSpawnToken = 0)
 	{
 		NET_Event		E;
 		E.import		(P);
+		E.SquadSpawnToken = SquadSpawnToken;
 //		queue.insert	(E);
 		queue.push_back	(E);
 		/*
@@ -121,13 +123,14 @@ public:
 		/**/
 		return			true;
 	}
-	IC void				get			(u16& ID, u16& dest, u16& type, NET_Packet& P)
+	IC void				get			(u16& ID, u16& dest, u16& type, NET_Packet& P, u64& SquadSpawnToken)
 	{
 		const NET_Event& E	= *queue.begin();
 		ID					= E.ID;
 		dest				= E.destination;
 		type				= E.type;
 		E.implication		(P);
+		SquadSpawnToken = E.SquadSpawnToken;
 //		queue.erase			(queue.begin());
 		queue.pop_front();
 	}

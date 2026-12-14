@@ -487,6 +487,9 @@ void CLevel::cl_Process_Event				(u16 dest, u16 type, NET_Packet& P)
 void CLevel::ProcessGameEvents		()
 {
 	PROF_EVENT("CLevel::ProcessGameEvents");
+#ifdef IXRAY_PROFILER_TRACY
+	ZoneValue(game_events->queue.size());
+#endif
 	// Game events
 	{
 		NET_Packet			P;
@@ -500,7 +503,8 @@ void CLevel::ProcessGameEvents		()
 		while	(game_events->available(svT))
 		{
 			u16 ID,dest,type;
-			game_events->get	(ID,dest,type,P);
+			u64 SquadSpawnToken;
+			game_events->get	(ID,dest,type,P,SquadSpawnToken);
 
 			switch (ID)
 			{
@@ -509,7 +513,7 @@ void CLevel::ProcessGameEvents		()
 					PROF_EVENT("M_SPAWN");
 					u16 dummy16;
 					P.r_begin(dummy16);
-					cl_Process_Spawn(P);
+					cl_Process_Spawn(P, SquadSpawnToken);
 				}break;
 			case M_EVENT:
 				{
@@ -571,6 +575,11 @@ void CLevel::ProcessGameEvents		()
 
 void CLevel::MakeReconnect()
 {
+	DeferredOfflineWorldCommands.clear();
+	if (auto* Menu = MainMenu())
+	{
+		Menu->CancelPendingGameSaveScreenshots();
+	}
 	if (!g_pEventManager->Event.Peek("KERNEL:disconnect"))
 	{
 		g_pEventManager->Event.Defer	("KERNEL:disconnect");
@@ -634,7 +643,10 @@ void CLevel::OnFrame()
 	}
 
 	ProcessGameEvents();
-
+	if (auto* Alife = ai().get_alife())
+	{
+		Alife->CompleteSquadClientPacketDrain();
+	}
 
 	if (m_bNeed_CrPr)
 	{
@@ -647,6 +659,12 @@ void CLevel::OnFrame()
 	}
 	// Inherited update
 	inherited::OnFrame();
+	// Objects.Update has now processed the client destroy queue.
+	if (auto* Alife = ai().get_alife(); Alife && Alife->HasDeferredOfflineClientRemoval())
+	{
+		Alife->CompleteDeferredOfflineClientRemoval();
+	}
+	DispatchDeferredOfflineWorldCommands();
 
 	// Draw client/server stats
 	if (!g_dedicated_server && psDeviceFlags.test(rsStatistic))
@@ -792,6 +810,10 @@ void CLevel::OnRender()
 	if (!game)
 		return;
 
+	if (auto* Menu = MainMenu())
+	{
+		Menu->SubmitGameSaveScreenshots();
+	}
 	Game().OnRender();
 	//  
 	//Device.Statistic->TEST1.Begin();
@@ -1289,6 +1311,14 @@ void CLevel::OnAlifeSimulatorUnLoaded()
 
 void CLevel::OnAlifeSimulatorLoaded()
 {
+	DeferredOfflineWorldCommands.clear();
+	if (auto* Alife = ai().get_alife())
+	{
+		Alife->ResetDeferredOfflineTransitions();
+		Alife->clear_last_written_save();
+		Alife->PrepareSquadClientSpawnTracking();
+	}
+
 	MapManager().ResetStorage();
 	GameTaskManager()->ResetStorage();
 

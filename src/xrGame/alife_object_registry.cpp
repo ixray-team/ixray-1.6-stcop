@@ -28,10 +28,8 @@ CALifeObjectRegistry::~CALifeObjectRegistry	()
 	m_objects_as_vec.clear();
 }
 
-void CALifeObjectRegistry::save				(IWriter &memory_stream, CSE_ALifeDynamicObject *object, u32 &object_count)
+void CALifeObjectRegistry::WriteObjectRecord(IWriter& memory_stream, CSE_ALifeDynamicObject* object)
 {
-	++object_count;
-
 	NET_Packet					tNetPacket;
 	// Spawn
 	object->Spawn_Write			(tNetPacket,true);
@@ -44,6 +42,13 @@ void CALifeObjectRegistry::save				(IWriter &memory_stream, CSE_ALifeDynamicObje
 
 	memory_stream.w_u16			(u16(tNetPacket.B.count));
 	memory_stream.w				(tNetPacket.B.data,tNetPacket.B.count);
+}
+
+void CALifeObjectRegistry::save				(IWriter &memory_stream, CSE_ALifeDynamicObject *object, u32 &object_count)
+{
+	++object_count;
+
+	WriteObjectRecord(memory_stream, object);
 
 	ALife::OBJECT_VECTOR::const_iterator	I = object->children.begin();
 	ALife::OBJECT_VECTOR::const_iterator	E = object->children.end();

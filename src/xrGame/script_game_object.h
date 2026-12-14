@@ -186,6 +186,7 @@ public:
 	_DECLARE_FUNCTION10	(GetMorale			,			float);
 
 	_DECLARE_FUNCTION11	(SetHealth,			void, float);
+	bool QueueScriptHealthChange(u32 Token, float Delta, const luabind::functor<void>& Confirm);
 	_DECLARE_FUNCTION11	(SetPsyHealth,		void, float);
 	_DECLARE_FUNCTION11	(SetPower,			void, float);
 	_DECLARE_FUNCTION11	(ChangeSatiety,		void, float);
