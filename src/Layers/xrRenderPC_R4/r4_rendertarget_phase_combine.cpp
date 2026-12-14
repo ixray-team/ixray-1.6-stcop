@@ -215,12 +215,9 @@ void CRenderTarget::phase_combine()
 		CEnvDescriptorMixer& envdesc = *g_pGamePersistent->Environment().CurrentEnv;
 		dxEnvDescriptorMixerRender &envdescren = *(dxEnvDescriptorMixerRender*)(&*envdesc.m_pDescriptorMixer);
 
-		// Setup textures
-		IRHISurface* e0 = _menu_pp ? 0 : envdescren.sky_r_textures_env[0].second->surface_get();
-		IRHISurface* e1 = _menu_pp ? 0 : envdescren.sky_r_textures_env[1].second->surface_get();
-
-		t_envmap_0->surface_set		(e0);	_RELEASE(e0);
-		t_envmap_1->surface_set		(e1);	_RELEASE(e1);
+		const auto& SkyTextures = envdescren.sky_r_textures_env;
+		t_envmap_0->SetSurfaceFromTexture(!_menu_pp && !SkyTextures.empty() ? SkyTextures[0].second._get() : nullptr);
+		t_envmap_1->SetSurfaceFromTexture(!_menu_pp && SkyTextures.size() >= 2 ? SkyTextures[1].second._get() : nullptr);
 	
 		// Draw
 		RCache.set_Element (s_combine->E[0]);

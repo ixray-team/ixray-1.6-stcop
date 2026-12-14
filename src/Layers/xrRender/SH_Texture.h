@@ -36,6 +36,9 @@ public:
 
 	void								surface_set		(IRHISurface* surf );
 	IRHISurface*						surface_get 	();
+#ifdef USE_DX11
+	void SetSurfaceFromTexture(CTexture* Source);
+#endif
 
 	IC bool								isUser			()		{ return flags.bUser;					}
 	IC u32								get_Width		()		{ return pSurface->GetWidth();	}

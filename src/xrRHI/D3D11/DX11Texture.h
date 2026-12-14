@@ -54,6 +54,7 @@ class DX11ShaderResourceView :
     public IRHIShaderResourceView
 {
 private:
+	xr_atomic_u32 References{1};
     ID3D11ShaderResourceView* SRV = nullptr;
     IRHISurface* Surface = nullptr;
     

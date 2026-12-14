@@ -123,6 +123,37 @@ IRHISurface* CTexture::surface_get()
 	return pSurface;
 }
 
+#ifdef USE_DX11
+void CTexture::SetSurfaceFromTexture(CTexture* Source)
+{
+	if (Source && Source->flags.bLoadedAsStaging)
+	{
+		Source->ProcessStaging();
+	}
+
+	auto* Surface = Source ? Source->pSurface : nullptr;
+	auto* View = Surface ? Source->m_pSRView : nullptr;
+	if (pSurface == Surface && m_pSRView == View)
+	{
+		return;
+	}
+
+	// Retain the source's view instead of recreating one for the same texture each frame.
+	if (Surface)
+	{
+		Surface->AddRef();
+	}
+	if (View)
+	{
+		View->AddRef();
+	}
+	_RELEASE(m_pSRView);
+	_RELEASE(pSurface);
+	pSurface = Surface;
+	m_pSRView = View;
+}
+#endif
+
 void CTexture::PostLoad	()
 {
 	if (pTheora)				bind = xr_make_delegate(this,&CTexture::apply_theora);

@@ -364,24 +364,19 @@ void* DX11ShaderResourceView::GetRawSRV()
 
 void DX11ShaderResourceView::AddRef()
 {
-	if (SRV) SRV->AddRef();
+	References.fetch_add(1, std::memory_order_relaxed);
 }
 
 u32 DX11ShaderResourceView::Release()
 {
-	if (SRV)
+	// The wrapper owns one native reference independently of the context and other native owners.
+	const u32 Remaining = References.fetch_sub(1, std::memory_order_acq_rel) - 1;
+	if (Remaining == 0)
 	{
-		u32 Counter = SRV->Release();
-		if (Counter == 0)
-		{
-			SRV = nullptr;
-			xr_delete(this);
-		}
-
-		return Counter;
+		xr_delete(this);
 	}
 
-	return 0;
+	return Remaining;
 }
 
 IRHISurface* DX11ShaderResourceView::GetSurface()

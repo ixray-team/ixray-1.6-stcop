@@ -1107,8 +1107,8 @@ CRenderTarget::~CRenderTarget	()
 	//_SHOW_REF("t_envmap_0 - #small",t_envmap_0->pSurface);
 	//_SHOW_REF("t_envmap_1 - #small",t_envmap_1->pSurface);
 #endif // DEBUG
-	t_envmap_0->surface_set		(nullptr);
-	t_envmap_1->surface_set		(nullptr);
+	t_envmap_0->SetSurfaceFromTexture(nullptr);
+	t_envmap_1->SetSurfaceFromTexture(nullptr);
 	t_envmap_0.destroy			();
 	t_envmap_1.destroy			();
 
