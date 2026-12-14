@@ -329,7 +329,8 @@ void CUIInventoryUpgradeWnd::SetCurScheme(const shared_str& id)
 		}
 	}
 
-	R_ASSERT2(0, make_string<const char*>("Scheme <%s> does not loaded !", id.c_str()));
+	m_current_scheme = nullptr;
+	Msg("! Inventory upgrade scheme <%s> was not loaded", id.c_str());
 }
 
 bool CUIInventoryUpgradeWnd::CheckEnableDisassembleButton(CInventoryItem& inv_item)
@@ -339,9 +340,7 @@ bool CUIInventoryUpgradeWnd::CheckEnableDisassembleButton(CInventoryItem& inv_it
 
 	luabind::functor<bool> funct;
 
-	R_ASSERT2(ai().script_engine().functor("inventory_upgrades.gunsl_need_disassemble_button", funct), make_string<const char*>("Failed to get functor <inventory_upgrades.gunsl_need_disassemble_button>, item = %s", item_name));
-
-	return funct(item_name, condition);
+	return ai().script_engine().functor("inventory_upgrades.gunsl_need_disassemble_button", funct) && funct(item_name, condition);
 }
 
 bool CUIInventoryUpgradeWnd::install_item(CInventoryItem& inv_item, bool can_upgrade)
@@ -380,6 +379,10 @@ bool CUIInventoryUpgradeWnd::install_item(CInventoryItem& inv_item, bool can_upg
 	}
 
 	SetCurScheme(scheme_name);
+	if (m_current_scheme == nullptr)
+	{
+		return false;
+	}
 
 	for (const auto& ui_item : m_current_scheme->cells)
 	{
