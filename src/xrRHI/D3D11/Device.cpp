@@ -675,6 +675,17 @@ void InternalDevice11::DestroyD3D11()
 
 	if (DX11Device)
 	{
+#ifdef IXR_WINDOWS
+		if (Core.ParamsData.test(ECoreParams::dxdebug))
+		{
+			// ReportLiveObjects emits warnings. Release the queue before reporting live references.
+			Microsoft::WRL::ComPtr<ID3D11InfoQueue> InfoQueue;
+			if (SUCCEEDED(DX11Device->QueryInterface(IID_PPV_ARGS(InfoQueue.GetAddressOf()))))
+			{
+				InfoQueue->SetBreakOnSeverity(D3D11_MESSAGE_SEVERITY_WARNING, false);
+			}
+		}
+#endif
 		DX11Device->Release();
 		RawDevice = nullptr;
 	}
