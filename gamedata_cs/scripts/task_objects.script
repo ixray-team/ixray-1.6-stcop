@@ -848,6 +848,7 @@ end
 class "CDefendSmartTask" (task_objects.CGeneralTask)
 function CDefendSmartTask:__init(task_ini, id, type) super (task_ini, id, type)
 	--' Условие, что квест может быть выдан
+	self.credit_presence = utils.cfg_get_bool(task_ini, id, "credit_presence", nil, false, false)
 	self.target_cond	= xr_logic.parse_condlist(nil, "task_manager", "target_cond", utils.cfg_get_string(task_ini, id, "target_cond", nil, false, "", "true"))
 	local time = utils.cfg_get_number(task_ini, id, "wait_time", nil, false, 15) --' Время ожидания прихода игрока в минутах.
 	if time == -1 then
@@ -927,6 +928,14 @@ function CDefendSmartTask:check_task(tm)
 		return
 	end
 
+	if self.credit_presence and not self.actor_helped and sim_combat.actor_come_to_point(target_obj) then
+		for _, data in pairs(target_obj.combat_manager.squads) do
+			if data._attack_squad and data._stage == "combat" then
+				self.actor_helped = true
+				break
+			end
+		end
+	end
 	if self.actor_come ~= true then
 		if self.actor_helped then
 			self:actor_comed(target_obj.combat_manager)
