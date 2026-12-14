@@ -62,7 +62,7 @@ local function job_avail_to_npc(npc_info, job_info, smart)
 	if job_info._current_squad_action == nil and (job_info._prior or 0) > ATTACK_JOB_PRIOR then
 		local squad_id = npc_info.se_obj.squad_id
 		local squad = squad_id ~= nil and smart.board.squads[squad_id] or nil
-		if squad ~= nil and squad.current_action ~= nil and squad.current_action.name == "attack_point" then
+		if squad and not squad.allow_exclusive_on_attack and squad.current_action and squad.current_action.name == "attack_point" then
 			return false
 		end
 	end
