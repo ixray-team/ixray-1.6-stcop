@@ -119,7 +119,7 @@ void CRenderTarget::phase_bloom	()
 	}
 
 	// Capture luminance values
-	phase_luminance					( );
+	phase_luminance(true);
 
 	if (ps_r2_ls_flags.test(R2FLAG_FASTBLOOM))
 	{

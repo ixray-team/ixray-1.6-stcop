@@ -11,7 +11,7 @@ D3D_VIEWPORT VP_NL = {
 	1.0f
 };
 
-void CRenderTarget::phase_new_luminance()
+void CRenderTarget::phase_new_luminance(bool BloomEnabled)
 {
 	GPU_EVENT(phase_new_luminance);
 
@@ -21,7 +21,7 @@ void CRenderTarget::phase_new_luminance()
 	GRHI->StateManager->SetCullMode(ERHI_CULLMODE::NONE);
 	RCache.set_Stencil(false);
 
-	RCache.set_Element(s_lum_copy->E[0]);
+	RCache.set_Element(s_lum_copy->E[BloomEnabled ? 0 : 4]);
 	RCache.set_c("adapt_params", float(dwWidth), float(dwHeight), 1.0f / float(dwWidth), 1.0f / float(dwHeight));
 
 	RCache.set_Geometry(FSTriangleGeom);

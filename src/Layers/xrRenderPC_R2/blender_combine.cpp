@@ -29,13 +29,25 @@ void	CBlender_combine::Compile(CBlender_Compile& C) {
 		C.r_End();
 		break;
 	case 1:
-		RImplementation.addShaderOption("USE_DISTORT", "1");
 	case 2:
+	case 3:
+	case 4:
+		if (C.iElement == 1 || C.iElement == 3)
+		{
+			RImplementation.addShaderOption("USE_DISTORT", "1");
+		}
+		if (C.iElement >= 3)
+		{
+			RImplementation.addShaderOption("NO_BLOOM", "1");
+		}
 		C.r_Pass("null", "combine_2", false, false, false);
 		C.r_Sampler_rtf("s_position", r2_RT_P);
 		C.r_Sampler_rtf("s_normal", r2_RT_N);
 		C.r_Sampler_clf("s_image", r2_RT_generic0);
-		C.r_Sampler_clf("s_bloom", r2_RT_bloom1);
+		if (C.iElement < 3)
+		{
+			C.r_Sampler_clf("s_bloom", r2_RT_bloom1);
+		}
 		C.r_Sampler_clf("s_distort", r2_RT_generic1);
 		C.r_Sampler_rtf("s_tonemap", r2_RT_luminance_cur);
 		C.r_End();

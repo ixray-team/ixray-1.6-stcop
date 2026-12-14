@@ -187,7 +187,15 @@ void	CRenderTarget::phase_combine	()
 
 	// Perform blooming filter and distortion if needed
 	RCache.set_Stencil	(false);
-	phase_bloom			( );												// HDR RT invalidated here
+	const bool BloomEnabled = ps_r2_bloom_amount > 0.0f;
+	if (BloomEnabled)
+	{
+		phase_bloom();
+	}
+	else
+	{
+		phase_luminance(false);
+	}
 
 	if (ps_r2_aa_type == 1) {
 		u_setrt(rt_Accumulator, nullptr, nullptr, nullptr);
@@ -262,7 +270,8 @@ void	CRenderTarget::phase_combine	()
 		vDofKernel.mul(ps_r2_dof_kernel_size);
 
 		// Draw COLOR
-		RCache.set_Element(s_combine->E[bDistort ? 1 : 2]);	// look at blender_combine.cpp
+		const u32 CombineElement = BloomEnabled ? (bDistort ? 1 : 2) : (bDistort ? 3 : 4);
+		RCache.set_Element(s_combine->E[CombineElement]);	// look at blender_combine.cpp
 		Fvector3					dof;
 		g_pGamePersistent->GetCurrentDof(dof);
 		RCache.set_c				("dof_params",	dof.x, dof.y, dof.z, ps_r2_dof_sky);

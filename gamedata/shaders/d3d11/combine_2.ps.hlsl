@@ -66,10 +66,9 @@ float3 FlashlightFog(float2 UV, float3 SceneColor)
 float3 main(PSInputFullscreen I) : SV_Target
 {
     float3 Color = max(0.0f, dof(I.texcoord));
+#ifndef NO_BLOOM
     float4 Bloom = s_bloom.Sample(smp_rtlinear, I.texcoord);
-	
-    float Exposure = s_tonemap.Load(uint3(0, 0, 0)).x;
-      
+
 #ifndef USE_NEW_BLOOM // new bloom and tonemap will require using new adapt  
     #ifdef USE_CGIM_BLOOM_TWEAK 
 	    Bloom = BrokeBloom(Bloom);
@@ -87,7 +86,6 @@ float3 main(PSInputFullscreen I) : SV_Target
 #endif
 
 #else
-    Bloom = s_bloom.Sample(smp_rtlinear, I.texcoord);
 
     float Bloom_Luma = Luminance(Bloom.rgb);
     float3 Bloom_Desat = lerp(Bloom.rgb, Bloom_Luma.xxx, bloom_params.y);
@@ -99,6 +97,9 @@ float3 main(PSInputFullscreen I) : SV_Target
 	
     Color.rgb += bloom_params.x * Bloom.rgb;
 #endif
+#endif // NO_BLOOM
+
+    float Exposure = s_tonemap.Load(uint3(0, 0, 0)).x;
     
 #ifdef USE_NEW_ADAPT 
 	// new adapt should work fine with vanilla tonemapping operator

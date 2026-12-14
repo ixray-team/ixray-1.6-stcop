@@ -442,7 +442,7 @@ public:
 	//==========================================================
 	void						phase_bloom_downsample();
 	void						phase_bloom_upsample();
-	void						phase_new_luminance();
+	void						phase_new_luminance(bool BloomEnabled);
 	void						phase_new_dof();
 	//==========================================================
 
