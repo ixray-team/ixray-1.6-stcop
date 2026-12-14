@@ -92,8 +92,8 @@ function faction_brain_human:calculate_expansion_targets()
 
 	-- Сперва определяем нужно ли нам больше силы
 	local required_power = faction.expansion_level[faction.current_expansion_level].precondition_power
-	-- The Marshes still need power targets at a tie: advancing requires a strict advantage.
-	local tied = faction.war_level and relative_power == required_power and required_power > 0 and required_power < 1
+	-- Advancement requires a strict advantage. Preserve the endpoint rules for 0 and 1.
+	local tied = relative_power == required_power and required_power > 0 and required_power < 1
 	self:get_sim_targets_power(relative_power < required_power or tied)
 	
 	-- Потом определяем ключевые точки.
