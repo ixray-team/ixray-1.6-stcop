@@ -12,6 +12,7 @@
 #include "../xrEngine/CameraBase.h"
 #include "GamePersistent.h"
 #include "holder_custom.h"
+#include "Vehicles/Car/Car.h"
 
 CActorMemory::CActorMemory(CActor* actor) : inherited(actor, 100), m_actor(actor)
 {
@@ -21,7 +22,8 @@ CActorMemory::CActorMemory(CActor* actor) : inherited(actor, 100), m_actor(actor
 bool CActorMemory::feel_vision_isRelevant(CObject* O)
 {
 	CHolderCustom* holder = smart_cast<CHolderCustom*>(O);
-	if (holder && holder->Owner())
+	// Empty cars too: their cabins stay dry in the rain while the actor sees them
+	if (holder && (holder->Owner() || smart_cast<CCar*>(O) != nullptr))
 	{
 		return true;
 	}

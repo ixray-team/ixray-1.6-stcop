@@ -51,6 +51,24 @@ CEffect_Rain::~CEffect_Rain()
 	::Render->ros_destroy(Rain_ROS);
 }
 
+void CEffect_Rain::SetShelters(const xr_vector<Shelter>& Value)
+{
+	xrCriticalSectionGuard Guard(rainCS);
+	Shelters.assign(Value.begin(), Value.begin() + std::min<size_t>(Value.size(), MaxShelters));
+}
+
+void CEffect_Rain::GetShelters(xr_vector<Shelter>& Result)
+{
+	xrCriticalSectionGuard Guard(rainCS);
+	Result = Shelters;
+}
+
+void CEffect_Rain::RemoveShelter(const IRenderable* Renderable)
+{
+	xrCriticalSectionGuard Guard(rainCS);
+	std::erase_if(Shelters, [Renderable](const Shelter& Item) { return Item.Renderable == Renderable; });
+}
+
 void CEffect_Rain::AddRainCollidableObject(CObject* obj)
 {
 	xrCriticalSectionGuard Guard(rainCS);
@@ -281,7 +299,7 @@ void CEffect_Rain::UpdateHudDrops(float rain, float sky)
 	const float openSky = 0.15f;
 	rain = clampr(rain, 0.f, 1.f);
 
-	if (rain > EPS_L && sky > openSky)
+	if (rain > EPS_L && sky > openSky && !HudSheltered)
 	{
 		const float speed = (1.5f - rain) * 10.f;
 		m_hudDropsTime += 20.f * dt / std::max(speed, 0.01f);

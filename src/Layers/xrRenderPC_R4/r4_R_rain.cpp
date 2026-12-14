@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "../../xrEngine/IGame_Persistent.h"
 #include "../../xrEngine/IRenderable.h"
+#include "../../xrEngine/Rain.h"
 #include "FBasicVisual.h"
 
 #include "R_sun_support.h"
@@ -204,6 +205,18 @@ void CRender::render_rain()
 
 	// Fill the database
 	r_dsgraph_render_subspace(pOutdoorSector, cull_xform, cull_COP, false);
+
+	// Vehicles shelter their cabins; other dynamic objects stay out of the rain map.
+	if (CEffect_Rain* Rain = g_pGamePersistent->Environment().eff_Rain)
+	{
+		xr_vector<CEffect_Rain::Shelter> Shelters;
+		Rain->GetShelters(Shelters);
+		set_Object(nullptr);
+		for (const CEffect_Rain::Shelter& Shelter : Shelters)
+		{
+			Shelter.Renderable->renderable_Render();
+		}
+	}
 
 	// Finalize & Cleanup
 	RainLight.X.D.combine = cull_xform;

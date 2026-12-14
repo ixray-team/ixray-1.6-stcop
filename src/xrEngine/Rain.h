@@ -121,10 +121,26 @@ public:
 
 	float HudDropsTime() const { return m_hudDropsTime; }
 	float HudDropsAmount() const { return m_hudDropsAmount; }
+	// The view is inside a vehicle: the rain ROS cannot see its roof, so HUD surfaces dry out
+	bool HudSheltered = false;
+
+	// Dynamic shelters (vehicles) for R4: drawn into the rain shadow map, and surfaces inside
+	// their cabin volume (model space) stay dry. An owner removes itself before it is destroyed.
+	struct Shelter
+	{
+		class IRenderable* Renderable = nullptr;
+		Fbox Cabin{}; // Model space
+		Fvector Center{}; // Model space; cabin surfaces face it, the outer skin faces away
+	};
+	static constexpr u32 MaxShelters = 8;
+	void SetShelters(const xr_vector<Shelter>& Value);
+	void GetShelters(xr_vector<Shelter>& Result);
+	void RemoveShelter(const class IRenderable* Renderable);
 
 private:
 	void BuildInstances();
 	float m_hudDropsTime = 0.f;
 	float m_hudDropsAmount = 0.f;
 	void UpdateHudDrops(float rain, float sky);
+	xr_vector<Shelter> Shelters;
 };
