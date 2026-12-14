@@ -25,6 +25,7 @@ function sim_squad_scripted:init_squad(smart)
 	self.sympathy = utils.cfg_get_number(sim_board.squad_ltx, self.settings_id, "sympathy", self, false, nil)
 	self.show_spot = xr_logic.parse_condlist(self, "show_spot", "show_spot", utils.cfg_get_string(sim_board.squad_ltx, self.settings_id, "show_spot", self, false, "", "false"))
 
+
 	self.attack_home_path = utils.cfg_get_string(sim_board.squad_ltx, self.settings_id, "attack_home_path", self, false, "", nil)
 	self.attack_home_min_radius = utils.cfg_get_number(sim_board.squad_ltx, self.settings_id, "attack_home_min_radius", self, false, nil)
 	self.attack_home_max_radius = utils.cfg_get_number(sim_board.squad_ltx, self.settings_id, "attack_home_max_radius", self, false, nil)
@@ -63,13 +64,11 @@ function sim_squad_scripted:create_npc(spawn_smart)
 			abort("INCORRECT npc_spawn_section USED [%s]. You cannot use npc with custom_data in squads", v)
 		end
 
-		local position = base_spawn_position
-		position.x = position.x + math.random(-2,2)
-		position.z = position.z + math.random(-2,2)
+		local position, spawn_lvi = self:member_spawn_position(spawn_smart, base_spawn_position, base_lvi)
 
 		local obj =  alife():create(v,
 									position,
-									base_lvi,
+									spawn_lvi,
 									base_gvi)
 
         obj.squad_id = self.squad_id

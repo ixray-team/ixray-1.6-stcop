@@ -200,6 +200,22 @@ function sim_squad_generic:spawn_box_items(smart_id)
 	end
 end
 --' Создание чуваков в отряд
+-- Spread squad members only along reachable cells of the loaded level.
+function sim_squad_generic:member_spawn_position(smart, origin, vertex_id)
+	if not db.actor or smart.smart_level ~= level.name() then
+		return origin, vertex_id
+	end
+
+	local x, z = math.random(-2, 2), math.random(-2, 2)
+	if x ~= 0 or z ~= 0 then
+		local id = level.vertex_in_direction(vertex_id, vector():set(x, 0, z), math.sqrt(x*x + z*z))
+		if id ~= vertex_id and id ~= 4294967295 then
+			return level.vertex_position(id), id
+		end
+	end
+	return origin, vertex_id
+end
+
 function sim_squad_generic:create_npc(spawn_smart)
 	self.squad_power = 0
 
@@ -236,15 +252,13 @@ function sim_squad_generic:create_npc(spawn_smart)
 
 
 	for i=1,npc_in_squad do
-		local position = base_spawn_position
-		position.x = position.x + math.random(-2,2)
-		position.z = position.z + math.random(-2,2)
+		local position, spawn_lvi = self:member_spawn_position(spawn_smart, base_spawn_position, base_lvi)
 
 
 		local spawn_section = player:get_spawn_section(spawn_smart, custom_resource)
 		local obj =  alife():create(spawn_section,
 									position,
-									base_lvi,
+									spawn_lvi,
 									base_gvi)
 
 		obj.squad_id = self.squad_id
