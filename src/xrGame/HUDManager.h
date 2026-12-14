@@ -70,6 +70,11 @@ public:
 	virtual void			RenderActiveItemUI	() override;
 	virtual bool			RenderActiveItemUIQuery() override;
 
+	// World-space item UI (a detector bolted to a car). The renderer calls this
+	// after the world passes, with the normal camera matrices bound.
+	virtual void			RenderWorldItemUI	() override;
+	virtual bool			RenderWorldItemUIQuery() override;
+
 	//Lain: added
 				void		SetRenderable       (bool renderable) { psHUD_Flags.set(HUD_DRAW_RT2,renderable); }
 };

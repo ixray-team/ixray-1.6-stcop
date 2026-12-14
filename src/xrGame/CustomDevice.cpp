@@ -6,9 +6,17 @@
 #include "player_hud.h"
 #include "Weapon.h"
 #include "Missile.h"
+#include "Vehicles/Car/Car.h"
 
 CCustomDevice::~CCustomDevice()
 {
+	if (m_mount_car != nullptr)
+	{
+		CCar* Car = m_mount_car;
+		m_mount_car = nullptr;
+		Car->ForgetDetectorMount();
+	}
+
 	TurnDetectorInternal(false);
 }
 
@@ -96,6 +104,13 @@ bool CCustomDevice::CheckCompatibilityInt(CHudItem* itm, u16* slot_to_activate)
 
 bool CCustomDevice::CheckCompatibility(CHudItem* itm)
 {
+	// A detector mounted in a car is not a hand-held item: drawing a personal
+	// weapon or reloading must not hide it.
+	if (IsCarMounted())
+	{
+		return true;
+	}
+
 	if (!inherited::CheckCompatibility(itm))
 	{
 		return false;
@@ -121,6 +136,14 @@ void CCustomDevice::HideAndSetCallback(detector_fn_t fn)
 
 void CCustomDevice::HideDetector(bool bFastMode, bool force)
 {
+	// A car-mounted detector works without the first-person HUD. Other HUD
+	// actions (PDA, animators, weapon switches) must not dismount it; removal
+	// uses the detector key or leaving the seat.
+	if (IsCarMounted())
+	{
+		return;
+	}
+
 	if (force)
 	{
 		m_bNeedActivation = false;
@@ -327,6 +350,13 @@ void CCustomDevice::switch_device()
 
 bool CCustomDevice::need_renderable()
 {
+	// The car renders the detector model in the world; the HUD must not draw a
+	// second copy.
+	if (IsCarMounted())
+	{
+		return false;
+	}
+
 	return m_pInventory && (!m_pInventory->ActiveItem() || (m_pInventory->ActiveItem() && m_pInventory->ActiveItem()->cast_hud_item() && m_pInventory->ActiveItem()->cast_hud_item()->need_renderable()));
 }
 
@@ -540,6 +570,15 @@ shared_str CCustomDevice::SetCurrentAimAnimation()
 
 void CCustomDevice::PlayAnimIdle()
 {
+	// A mounted detector has no hand motions and no movement blend. Start it in
+	// its open idle pose directly: the draw animation belongs to the hands and
+	// would leave the model half-open on the dashboard.
+	if (IsCarMounted())
+	{
+		PlayHUDMotion("anm_idle", EHudMixType::eMixAll, eIdle);
+		return;
+	}
+
 	if (m_bIsZoomed)
 	{
 		PlayHUDMotion(SetCurrentAimAnimation(), EHudMixType::eMixAll, eIdle);
@@ -671,6 +710,12 @@ bool CCustomDevice::IsWorking()
 
 void CCustomDevice::UpdateHudAdditonal(Fmatrix& trans)
 {
+	// No hand inertia for a device that is bolted to the car.
+	if (IsCarMounted())
+	{
+		return;
+	}
+
 	if (m_pInventory)
 	{
 		PIItem active_item = m_pInventory->ActiveItem();
@@ -696,6 +741,11 @@ void CCustomDevice::UpdateVisibility()
 	}
 
 	if (!Actor())
+	{
+		return;
+	}
+
+	if (IsCarMounted())
 	{
 		return;
 	}
@@ -809,6 +859,11 @@ bool CCustomDevice::can_be_attached() const
 
 void CCustomDevice::OnH_B_Independent(bool just_before_destroy)
 {
+	if (IsCarMounted())
+	{
+		UnmountFromCar(true);
+	}
+
 	inherited::OnH_B_Independent(just_before_destroy);
 	SwitchState(eHidden);
 	m_bIsZoomed = false;
@@ -816,6 +871,11 @@ void CCustomDevice::OnH_B_Independent(bool just_before_destroy)
 
 void CCustomDevice::OnMoveToRuck(const SInvItemPlace& prev)
 {
+	if (IsCarMounted())
+	{
+		UnmountFromCar(true);
+	}
+
 	inherited::OnMoveToRuck(prev);
 
 	if (prev.type == eItemPlaceSlot)
@@ -862,8 +922,102 @@ void CCustomDevice::SwitchZoom(bool status)
 	}
 }
 
+bool CCustomDevice::MountInCar(CCar* Car)
+{
+	if (Car == nullptr || m_mount_car != nullptr || !Car->HasDetectorMount() || !HudSection().size())
+	{
+		return false;
+	}
+
+	// The seated actor has no hand animation for this transition, so leave the
+	// first-person HUD immediately.
+	if (GetState() != eHidden)
+	{
+		StopCurrentAnimWithoutCallback();
+
+		if (g_player_hud != nullptr)
+		{
+			g_player_hud->detach_item(this);
+		}
+
+		SetState(eHidden);
+		SetNextState(eHidden);
+		SetPending(false);
+		m_bIsZoomed = false;
+	}
+
+	m_mount_car = Car;
+	SetCarMountTransform(Car->CalcDetectorWorld());
+
+	if (g_player_hud != nullptr)
+	{
+		g_player_hud->attach_item(this);
+	}
+
+	SwitchState(eIdle);
+	TurnDetectorInternal(true);
+	m_sounds.PlaySound("sndShow", Fvector().set(0.f, 0.f, 0.f), this, true, false);
+	return true;
+}
+
+void CCustomDevice::UnmountFromCar(bool Silent)
+{
+	CCar* Car = m_mount_car;
+	if (Car == nullptr)
+	{
+		return;
+	}
+
+	m_mount_car = nullptr;
+	Car->ForgetDetectorMount();
+
+	TurnDetectorInternal(false);
+	StopCurrentAnimWithoutCallback();
+
+	if (!Silent)
+	{
+		m_sounds.PlaySound("sndHide", Fvector().set(0.f, 0.f, 0.f), this, true, false);
+	}
+
+	if (g_player_hud != nullptr)
+	{
+		g_player_hud->detach_item(this);
+	}
+
+	SetState(eHidden);
+	SetNextState(eHidden);
+	SetPending(false);
+	m_bIsZoomed = false;
+}
+
+void CCustomDevice::SetCarMountTransform(const Fmatrix& Transform)
+{
+	m_mount_world.set(Transform);
+}
+
+bool CCustomDevice::GetWorldHudTransform(Fmatrix& Transform)
+{
+	if (!IsCarMounted())
+	{
+		return false;
+	}
+
+	Transform.set(m_mount_world);
+	return true;
+}
+
+bool CCustomDevice::UsesWorldHudModel() const
+{
+	return IsCarMounted();
+}
+
 bool CCustomDevice::NeedMovementBlend() const
 {
+	if (IsCarMounted())
+	{
+		return false;
+	}
+
 	const EDeviceStates state = static_cast<EDeviceStates>(GetState());
 	if (m_bIsZoomed || state == EDeviceStates::eHandAimEnd || state == EDeviceStates::eHandAimStart)
 	{

@@ -6,6 +6,8 @@
 
 typedef std::function<void()> detector_fn_t;
 
+class CCar;
+
 class CCustomDevice : public CHudItemObject
 {
 	using inherited = CHudItemObject;
@@ -33,6 +35,12 @@ protected:
 	bool m_bNeedActivation = false;
 	bool m_bWorking = false;
 	bool m_bIsZoomed = false;
+
+	// Set while the detector is mounted in a car. The item stays in the HUD
+	// device slot for scanning and UI, but the car supplies the world transform
+	// and draws the model in the scene.
+	CCar* m_mount_car = nullptr;
+	Fmatrix m_mount_world = Fidentity;
 
 	detector_fn_t hide_callback = nullptr;
 public:
@@ -76,6 +84,16 @@ public:
 	void PlayWpnFinishDetector();
 	virtual void TurnDetectorInternal(bool b);
 	void SwitchZoom(bool status);
+
+	// Vehicle mount. A mounted device keeps working like a hand-held detector,
+	// but the car owns the model transform and the world rendering.
+	bool					MountInCar				(CCar* Car);
+	void					UnmountFromCar			(bool Silent = false);
+	bool					IsCarMounted			() const { return m_mount_car != nullptr; }
+	void					SetCarMountTransform	(const Fmatrix& Transform);
+	void					ForgetDetectorMount		() { m_mount_car = nullptr; }
+	virtual bool			GetWorldHudTransform	(Fmatrix& Transform) override;
+	virtual bool			UsesWorldHudModel		() const override;
 
 	bool NeedBlockSprint() const;
 	bool CanDrawHand() const;

@@ -190,7 +190,32 @@ void   CHUDManager::RenderActiveItemUI()
 	if (!psHUD_Flags.is(HUD_DRAW_RT2))	
 		return;
 
+	if (!g_player_hud)
+		return;
+
 	g_player_hud->render_item_ui		();
+}
+
+bool   CHUDManager::RenderWorldItemUIQuery()
+{
+	// A detector mounted in a car has a world-space panel. It is drawn by the
+	// renderer with the normal camera, not by the camera-relative HUD pass.
+	if (!ReadyForFrame())
+		return false;
+	if (!psHUD_Flags.is(HUD_DRAW_RT2))
+		return false;
+	if (!psHUD_Flags.is(HUD_WEAPON|HUD_WEAPON_RT|HUD_WEAPON_RT2))
+		return false;
+
+	return g_player_hud && g_player_hud->CarDetectorUiQuery();
+}
+
+void   CHUDManager::RenderWorldItemUI()
+{
+	if (g_player_hud)
+	{
+		g_player_hud->RenderCarDetectorUi();
+	}
 }
 
 extern ENGINE_API bool bShowPauseString;

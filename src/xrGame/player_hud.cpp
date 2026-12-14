@@ -317,6 +317,16 @@ void attachable_hud_item::update(bool bForce)
 	m_attach_offset.translate_over(m_measures.m_item_attach[EHudOffsetAxis::eAxisPos]);
 
 	m_parent->calc_transform		(m_attach_place_idx, m_attach_offset, m_item_transform, m_model_combined);
+
+	// A device mounted in a vehicle supplies the world transform of its anchor.
+	// The HUD keeps working in camera-relative space, so only the position is
+	// rebased here; the orientation stays in world axes.
+	Fmatrix WorldTransform;
+	if (m_parent_hud_item != nullptr && m_parent_hud_item->GetWorldHudTransform(WorldTransform))
+	{
+		m_item_transform = m_parent->ToHud(WorldTransform);
+	}
+
 	m_upd_firedeps_frame			= Device.dwFrame;
 
 	IKinematicsAnimated* ka			=	m_model->dcast_PKinematicsAnimated();
@@ -330,6 +340,12 @@ void attachable_hud_item::update(bool bForce)
 
 void attachable_hud_item::update_hud_additional(Fmatrix& trans)
 {
+	// A world-drawn item has no hand collision box; the car draws and places it.
+	if (m_parent_hud_item != nullptr && m_parent_hud_item->UsesWorldHudModel())
+	{
+		return;
+	}
+
 	if (m_parent_hud_item)
 	{
 		m_parent_hud_item->UpdateHudAdditonal(trans);
@@ -571,6 +587,13 @@ void attachable_hud_item::render()
 
 bool attachable_hud_item::render_item_ui_query()
 {
+	// A world-drawn item keeps its panel in the scene, so the HUD pass must not
+	// draw a camera-relative copy of the same UI.
+	if (m_parent_hud_item != nullptr && m_parent_hud_item->UsesWorldHudModel())
+	{
+		return false;
+	}
+
 	return m_parent_hud_item->render_item_3d_ui_query();
 }
 
@@ -2046,6 +2069,28 @@ void player_hud::render_item_ui()
 
 	if (m_watches_model && need_render_hands() && m_watch_device->RenderUIQuery())
 		m_watch_device->RenderUI(m_watches_transform);
+}
+
+bool player_hud::CarDetectorUiQuery()
+{
+	attachable_hud_item* Item = m_attached_items[1];
+	if (Item == nullptr || Item->m_parent_hud_item == nullptr || Item->m_model == nullptr)
+		return false;
+
+	if (!Item->m_parent_hud_item->UsesWorldHudModel())
+		return false;
+
+	// The HUD-side query is disabled for a world-drawn item; ask the item
+	// directly because the world pass owns this panel.
+	return Item->m_parent_hud_item->render_item_3d_ui_query();
+}
+
+void player_hud::RenderCarDetectorUi()
+{
+	if (!CarDetectorUiQuery())
+		return;
+
+	m_attached_items[1]->render_item_ui();
 }
 
 bool player_hud::need_render_hands()

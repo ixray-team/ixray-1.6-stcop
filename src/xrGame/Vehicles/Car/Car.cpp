@@ -212,6 +212,8 @@ CCar::CCar()
 
 CCar::~CCar(void)
 {
+	UnmountDetector(true);
+
 	for (int i = 0; i < EctMaxCam; ++i)
 	{
 		xr_delete(camera[i]);
@@ -1612,6 +1614,8 @@ void CCar::BindSuspension(const char* Section, u16 BoneId, IKinematics* K, CInif
 
 void	CCar::net_Destroy()
 {
+	UnmountDetector(true);
+
 	if (CEffect_Rain* Rain = g_pGamePersistent->Environment().eff_Rain)
 	{
 		Rain->RemoveShelter(this);
@@ -2111,6 +2115,7 @@ void CCar::UpdateEx			(float fov)
 		OwnerActor()->UpdateVehicleWeaponTorso(*this);
 	}
 	UpdateDriverHands();
+	UpdateDetectorTransform();
 	for (CCarTurret* CWPB : m_car_weapons)
 	{
 		// Only the occupying client aims its turret. A remote turret is
@@ -2398,6 +2403,7 @@ void CCar::renderable_Render()
 	}
 
 	RenderDriverHands();
+	RenderDetector();
 }
 
 void CCar::HitFrom(CObject* who, float value, float impulse, const Fvector& dir, ALife::EHitType hit_type)
@@ -2949,6 +2955,7 @@ void CCar::detach_Actor()
 	m_current_seat = DriverSeat;
 	m_pending_seat = DriverSeat;
 
+	UnmountDetector(true);
 	DestroyDriverHands();
 	ResetCabinSound();
 	ReleaseWeaponPolicy();
@@ -3208,6 +3215,7 @@ void CCar::ParseDefinitions()
 	{
 		LoadExplosionAndDriverDefinitions(ini, pKinematics);
 		LoadPassengerDefinitions(ini, pKinematics);
+		LoadDetectorDefinitions(ini, pKinematics);
 		LoadHandlingAndCameraDefinitions(ini);
 		LoadEngineDefinitions(ini);
 		LoadSoundDefinitions(ini);

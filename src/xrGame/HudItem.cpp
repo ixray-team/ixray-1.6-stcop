@@ -1537,7 +1537,13 @@ void CHudItem::render_item_3d_ui()
 
 		R_ASSERT2(BoneID != BI_NONE, "Invalid Script UI Bone");
 
-		LM.mul(hid->m_item_transform, kin->LL_GetTransform(BoneID)).mulB_43(ScriptUIMatrix);
+		Fmatrix ItemTransform;
+		if (!GetWorldHudTransform(ItemTransform))
+		{
+			ItemTransform = hid->m_item_transform;
+		}
+
+		LM.mul(ItemTransform, kin->LL_GetTransform(BoneID)).mulB_43(ScriptUIMatrix);
 
 		IUIRender::ePointType bk = UI().m_currentPointType;
 

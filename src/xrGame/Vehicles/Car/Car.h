@@ -165,6 +165,7 @@ class						CActor;
 class						CInventory;
 class						CSE_PHSkeleton;
 class						CCarTurret;
+class						CCustomDevice;
 struct						dxGeomUserData;
 struct						dSurfaceParameters;
 // defs
@@ -1315,6 +1316,15 @@ private:
 	xr_vector <u16>			m_indoor_l_available_doors;
 
 	CCarDriverHands			DriverHands;
+
+	// Detector mounted on a car bone, see CarDetector.cpp and the
+	// detector_bone / detector_offset / detector_rotation keys in car_definition.
+	CCustomDevice*			MountedDetector = nullptr;
+	u16						DetectorBone = BI_NONE;
+	Fvector					DetectorOffset = {0.f, 0.f, 0.f};
+	Fvector					DetectorRotation = {0.f, 0.f, 0.f};
+	Fmatrix					DetectorWorldXform = Fidentity;
+
 	shared_str				m_exhaust_particles;
 	shared_str				m_exhaust_particles_damaged = "";
 	shared_str				m_nitro_particles = "";
@@ -2059,6 +2069,14 @@ public:
 		  void				DestroyDriverHands		();
 		  void				UpdateDriverHands		();
 		  void				RenderDriverHands		();
+		  void				LoadDetectorDefinitions	(CInifile* ini, IKinematics* pKinematics);
+		  bool				HasDetectorMount		() const	{ return DetectorBone != BI_NONE; }
+		  Fmatrix				CalcDetectorWorld		() const;
+		  void				UpdateDetectorTransform	();
+		  void				RenderDetector			();
+		  void				ToggleDetectorInCar		();
+		  void				UnmountDetector			(bool Silent = true);
+		  void				ForgetDetectorMount		();
 		  void				UpdateDriverFirstPersonEscape();
 		  void				UpdatePassengerLook		();
 	Fvector					GetAvelAxes					(u16 elem_id);

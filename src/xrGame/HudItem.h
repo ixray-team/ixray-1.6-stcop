@@ -184,6 +184,10 @@ public:
 	virtual void				render_hud_mode			()					{};
 	virtual bool				need_renderable			()					{return true;};
 	virtual bool				IsHudHeld				() const			{return false;}
+	// A device mounted in a vehicle supplies its own world transform and is drawn
+	// by the holder instead of the first-person HUD.
+	virtual bool				GetWorldHudTransform	(Fmatrix&)			{return false;}
+	virtual bool				UsesWorldHudModel		() const			{return false;}
 	virtual void render_item_3d_ui();
 	virtual bool render_item_3d_ui_query();
 
