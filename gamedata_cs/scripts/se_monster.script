@@ -41,8 +41,16 @@ function se_monster:get_ini()
 end
 
 --------------------
+local function force_online_for_combat(monster)
+	if not monster.sim_forced_online or not monster.attack_position then
+		return monster.sim_forced_online
+	end
+	local range = alife():switch_distance()
+	return monster.position:distance_to_sqr(monster.attack_position) <= range * range
+end
+
 function se_monster:can_switch_offline()
-	if self.sim_forced_online == true then
+	if force_online_for_combat(self) then
 		return false
 	end
 
@@ -54,7 +62,7 @@ function se_monster:can_switch_offline()
 end
 --------------------
 function se_monster:can_switch_online()
-	if self.sim_forced_online == true then
+	if force_online_for_combat(self) then
 		return true
 	end
 
