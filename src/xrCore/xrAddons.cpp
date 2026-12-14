@@ -40,7 +40,7 @@ void CAddonManager::CollectAddons()
             continue;
         }
 
-        if (Entry.path().filename() == "addon.init")
+        if (Entry.path().filename() == "addon.init" && !FS.CheckSkip(Entry.path()))
         {
             ReadMetaInfo(Entry.path().string().c_str());
         }

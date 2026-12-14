@@ -143,9 +143,9 @@ private:
 	// IXR: .xrignore
 	xr_vector<xr_path> IgnoreData;
 	void ParseIgnoreList();
-	bool CheckSkip(const xr_path& Path) const;
 
 public:
+	bool CheckSkip(const xr_path& Path) const;
 								CLocatorAPI			();
 								~CLocatorAPI		();
 	void						_initialize			(u32 flags, const char* target_folder=nullptr, const char* fs_name=nullptr);
