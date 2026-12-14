@@ -19,8 +19,14 @@ CCustomDevice::~CCustomDevice()
 
 	if (CarHudItem != nullptr)
 	{
-		// The pooled HUD item may already be gone with the level. Do not touch
-		// it here; a later attach overwrites its owner pointer.
+		// The pooled HUD item may already be gone with the level, so only touch
+		// it while the player HUD still exists. Clearing the owner keeps the
+		// pooled item from pointing at a destroyed device until it is reused.
+		if (g_player_hud != nullptr)
+		{
+			CarHudItem->m_parent_hud_item = nullptr;
+		}
+
 		CarHudItem = nullptr;
 	}
 
