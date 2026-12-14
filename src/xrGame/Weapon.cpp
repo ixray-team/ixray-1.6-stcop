@@ -2787,6 +2787,12 @@ bool CWeapon::Action(u16 cmd, u32 flags)
 		case kBRIGHTNESS_PLUS:
 		case kBRIGHTNESS_MINUS:
 		{
+			if (CScope* Scope = ActiveSightAttachment() ? ActiveSightAttachment()->cast_addon_scope() : nullptr; Scope && !Scope->MarkTextures.empty() && IsZoomed() && (flags & CMD_START))
+			{
+				Scope->SetMark(Scope->MarkIndex + (cmd == kBRIGHTNESS_PLUS ? 1 : -1));
+				return true;
+			}
+
 			if ((flags & CMD_START) && !IsAltZoomed() && IsZoomEnabled() && IsZoomed() && GetState() == eIdle && !IsActionProcessing())
 			{
 				if (TScopeBrightness* Brightness = ScopeComponent<TScopeBrightness>())
@@ -2805,12 +2811,6 @@ bool CWeapon::Action(u16 cmd, u32 flags)
 		case kWPN_ZOOM_INC:
 		case kWPN_ZOOM_DEC:
 		{
-			if (CScope* Scope = ActiveSightAttachment() ? ActiveSightAttachment()->cast_addon_scope() : nullptr; Scope && !Scope->MarkTextures.empty() && IsZoomed() && (flags & CMD_START))
-			{
-				Scope->SetMark(Scope->MarkIndex + (cmd == kWPN_ZOOM_INC ? 1 : -1));
-				return true;
-			}
-
 			if (!IsAltZoomed() && IsZoomEnabled() && IsZoomed() && (flags & CMD_START))
 			{
 
