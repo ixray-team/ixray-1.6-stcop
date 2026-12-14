@@ -1521,7 +1521,20 @@ bool CHudItem::IsBlendAnmActive(const shared_str& name) { return g_player_hud->I
 
 bool CHudItem::render_item_3d_ui_query()
 {
-	return HudItemData() && GetHUDmode() && ScriptWindow;
+	if (HudItemData() == nullptr || ScriptWindow == nullptr)
+	{
+		return false;
+	}
+
+	// A world-drawn item (a device mounted in a car) keeps its panel in the
+	// scene pass, so the camera mode must not hide it: the panel is anchored to
+	// the mount and stays visible from the third-person camera as well.
+	if (UsesWorldHudModel())
+	{
+		return true;
+	}
+
+	return GetHUDmode();
 }
 
 void CHudItem::render_item_3d_ui()

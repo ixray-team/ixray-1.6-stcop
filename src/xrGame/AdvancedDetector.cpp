@@ -170,9 +170,18 @@ void CUIArtefactDetectorAdv::update()
 		return;
 	}
 
+	// The hand-held panel is camera-relative, so its arrow is turned in camera
+	// axes. A mounted panel is fixed in the world: use the mount transform, or
+	// the arrow would rotate when the camera orbits the car.
+	Fmatrix ItemTransform;
+	if (!m_parent->GetWorldHudTransform(ItemTransform))
+	{
+		ItemTransform = hid->m_item_transform;
+	}
+
 	Fvector dest;
 	Fmatrix Mi;
-	Mi.invert(hid->m_item_transform);
+	Mi.invert(ItemTransform);
 	Mi.transform_dir(dest, m_target_dir);
 
 	const float dest_y_rot = -dest.getH();
