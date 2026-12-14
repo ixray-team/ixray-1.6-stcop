@@ -20,6 +20,7 @@ private:
 
 	void InitDebugTools();
 	void EnumerateDisplayModes();
+	bool ReadStartupVideoMode();
 	void MigrateToGameWindow();
 	void LoadCustomSettings();
 	void ConfigureRenderer();

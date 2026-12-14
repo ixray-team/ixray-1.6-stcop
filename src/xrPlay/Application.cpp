@@ -122,19 +122,36 @@ int CApplication::BeginPlay()
 	CRenderDevice::SetStartupStatus(10, "Calculating display modes");
 	EnumerateDisplayModes();
 
+	if (DevicePtr == nullptr)
+	{
+		DevicePtr = new CRenderDevice();
+	}
+
+	CRenderDevice::SetStartupStatus(20, "Initializing xrCore");
+	EngineLoadStage1(CommandLine.data());
+
 	const bool headless = Autotest::Active() || CommandLine.find("-autotest") != xr_string::npos;
+	const bool Fullscreen = ReadStartupVideoMode() && !headless;
+
 	SDL_WindowFlags WndFlags = headless ? SDL_WINDOW_HIDDEN : 0;
+	if (Fullscreen)
+	{
+		WndFlags |= SDL_WINDOW_FULLSCREEN;
+	}
 #if defined(IXR_APPLE_SERIES)
 	// DXMT presents through its own CAMetalLayer (see MacMetalBridge.mm), no Vulkan surface.
 	WndFlags |= SDL_WINDOW_METAL;
 #elif !defined(IXR_WINDOWS)
-	WndFlags = SDL_WINDOW_VULKAN;
+	WndFlags = SDL_WINDOW_VULKAN | (Fullscreen ? SDL_WINDOW_FULLSCREEN : 0);
 #endif
 
-	g_AppInfo.Window = SDL_CreateWindow("IX-Ray Engine", psCurrentVidMode[0], psCurrentVidMode[1], WndFlags);
+	g_AppInfo.Window = SDL_CreateWindow("IX-Ray Engine", int(psCurrentVidMode[0]), int(psCurrentVidMode[1]), WndFlags);
 	if (!headless && g_AppInfo.Window)
 	{
-		SDL_SetWindowPosition(g_AppInfo.Window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+		if (!Fullscreen && !Core.ParamsData.test(ECoreParams::no_center_screen))
+		{
+			SDL_SetWindowPosition(g_AppInfo.Window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+		}
 		SDL_ShowWindow(g_AppInfo.Window);
 		SDL_RaiseWindow(g_AppInfo.Window);
 		SDL_PumpEvents();
@@ -145,15 +162,58 @@ int CApplication::BeginPlay()
 		CTaskbarProgress::Instance().Initialize(g_AppInfo.Window);
 	}
 
-	if (DevicePtr == nullptr)
+	return 1;
+}
+
+bool CApplication::ReadStartupVideoMode()
+{
+	PROF_EVENT("ReadStartupVideoMode");
+
+	string_path CfgName = "user";
+	if (const char* LtxParam = strstr(Core.Params, "-ltx "))
 	{
-		DevicePtr = new CRenderDevice();
+		sscanf(LtxParam + 5, "%519[^ ] ", CfgName);
+	}
+	if (char* Ext = strext(CfgName))
+	{
+		*Ext = 0;
+	}
+	xr_strcat(CfgName, ".ltx");
+
+	string_path CfgPath;
+	FS.update_path(CfgPath, _app_data_root_, CfgName);
+	if (!FS.exist(CfgPath))
+	{
+		xr_strcpy(CfgPath, CfgName);
 	}
 
-	CRenderDevice::SetStartupStatus(20, "Initializing xrCore");
-	EngineLoadStage1(CommandLine.data());
+	bool Fullscreen = psDeviceFlags.is(rsFullscreen);
+	IReader* F = FS.r_open(CfgPath);
+	if (F == nullptr)
+	{
+		return Fullscreen;
+	}
 
-	return 1;
+	string1024 Line;
+	while (!F->eof())
+	{
+		F->r_string(Line, sizeof(Line));
+		u32 Width = 0;
+		u32 Height = 0;
+		string32 Value = {};
+		if (sscanf(Line, "vid_mode %ux%u", &Width, &Height) == 2 && Width > 0 && Height > 0)
+		{
+			psCurrentVidMode[0] = Width;
+			psCurrentVidMode[1] = Height;
+		}
+		else if (sscanf(Line, "rs_fullscreen %31s", Value) == 1)
+		{
+			Fullscreen = !xr_strcmp(Value, "on") || !xr_strcmp(Value, "1") || !xr_strcmp(Value, "true");
+		}
+	}
+	FS.r_close(F);
+
+	return Fullscreen;
 }
 
 void CApplication::EndPlay()
