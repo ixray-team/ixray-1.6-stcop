@@ -1,4 +1,5 @@
 #include "common.hlsli"
+#include "vehicle_cabin.hlsli"
 
 #define dir2D wind
 #define dir2D_old wind_old
@@ -271,6 +272,12 @@ void main(in v_detail I, in uint instance_id : SV_InstanceID, out OutStructure O
     }
     
     O.hpos = mul(m_VP, pos);
+
+    // Grass growing inside a vehicle cabin: a degenerate triangle, every vertex lands on one clipped point
+    if (VehicleCabin_ContainsRoot(det.pos))
+    {
+        O.hpos = float4(0.0f, 0.0f, -1.0f, 1.0f);
+    }
 	
 #ifndef DETAIL_SHADOW_PASS
     float3 Pe = mul(m_WV, pos);

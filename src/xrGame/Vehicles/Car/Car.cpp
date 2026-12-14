@@ -3310,14 +3310,16 @@ void CCar::LoadExplosionAndDriverDefinitions(CInifile* ini, IKinematics* pKinema
 void CCar::LoadRainCabin(CInifile* ini, IKinematics* pKinematics)
 {
 	// The R4 rain pass keeps surfaces inside the volume that face the center dry. By default the volume
-	// spans the model width and height, from the back seats to the windshield; the center is the driver head.
+	// spans the model width, from above the ground under the car to the roof and from the back seats to the
+	// windshield; the center is the driver head. The ground must stay outside: it faces the head too.
 	constexpr float SideInset = 0.05f;
+	constexpr float GroundClearance = 0.25f;
 	constexpr float BehindEye = 1.4f;
 	constexpr float AheadOfEye = 0.7f;
 
 	const Fbox& Bounds = pKinematics->dcast_RenderVisual()->getVisData().box;
 	const Fvector& Eye = m_camera_position[EctFirstCam];
-	const Fvector DefaultMin{Bounds.min.x + SideInset, Bounds.min.y, Eye.z - BehindEye};
+	const Fvector DefaultMin{Bounds.min.x + SideInset, Bounds.min.y + GroundClearance, Eye.z - BehindEye};
 	const Fvector DefaultMax{Bounds.max.x - SideInset, Bounds.max.y, Eye.z + AheadOfEye};
 	RainCabin.min = ini->read_if_exists<Fvector3>("car_definition", "rain_cabin_min", DefaultMin);
 	RainCabin.max = ini->read_if_exists<Fvector3>("car_definition", "rain_cabin_max", DefaultMax);
@@ -6950,7 +6952,7 @@ void CCar::CollectRainShelters(CActor& Actor)
 		{
 			break;
 		}
-		Shelters.push_back({Car, Car->RainCabin, Car->RainCabinCenter});
+		Shelters.push_back({Car, Car->RainCabin, Car->RainCabinCenter, Car == Own});
 	}
 	Rain->SetShelters(Shelters);
 }

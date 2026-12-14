@@ -126,6 +126,7 @@ void	CBlender_Tree::Compile	(CBlender_Compile& C)
 	if (!oNotAnTree.value) {
 		RImplementation.addShaderOption("USE_TREEWAVE", "1");
 	}
+	RImplementation.addShaderOption("USE_VEHICLE_CABIN_CLIP", "1");
 
 	switch (C.iElement)	{
 		case SE_R2_NORMAL_HQ:

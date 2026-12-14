@@ -124,13 +124,14 @@ public:
 	// The view is inside a vehicle: the rain ROS cannot see its roof, so HUD surfaces dry out
 	bool HudSheltered = false;
 
-	// Dynamic shelters (vehicles) for R4: drawn into the rain shadow map, and surfaces inside
-	// their cabin volume (model space) stay dry. An owner removes itself before it is destroyed.
+	// Dynamic shelters (vehicles) for R4: surfaces inside their cabin volume that face its center stay dry,
+	// and grass does not grow there. An owner removes itself before it is destroyed.
 	struct Shelter
 	{
 		class IRenderable* Renderable = nullptr;
 		Fbox Cabin{}; // Model space
 		Fvector Center{}; // Model space; cabin surfaces face it, the outer skin faces away
+		bool Occupied = false; // The view is inside this vehicle
 	};
 	static constexpr u32 MaxShelters = 8;
 	void SetShelters(const xr_vector<Shelter>& Value);
