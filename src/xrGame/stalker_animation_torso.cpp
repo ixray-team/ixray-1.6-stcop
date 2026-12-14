@@ -40,12 +40,7 @@ const u32 need_look_back_time_interval = 2000;
 
 MotionID CStalkerAnimationManager::aim_animation(const u32& slot, const xr_vector<CAniVector>& animation, const u32& index) const
 {
-	if (!m_special_danger_move)
-	{
-		return (animation[6].A[index]);
-	}
-
-	if (slot != 2)
+	if (!m_special_danger_move || slot != 2 || body_state() != eBodyStateStand)
 	{
 		return (animation[6].A[index]);
 	}
