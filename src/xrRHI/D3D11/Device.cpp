@@ -5,6 +5,7 @@
 #	include "../Drivers/AMDGPUTransferee.h"
 #	include <atomic>
 #	include <wrl/client.h>
+#	include <dxgidebug.h>
 #endif
 
 #ifndef _countof
@@ -542,14 +543,13 @@ bool InternalDevice11::CreateD3D11()
 	return true;
 }
 
-void InternalDevice11::ResizeBuffers(u32 Width, u32 Height)
+u32 InternalDevice11::ReleaseBuffersD3D11()
 {
-	currentTopology = static_cast<ERHI_PRIMITIVE_TOPOLOGY>(-1);
-	d3dTopology = D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;
-
+	u32 DepthReferences = 0;
+	DepthStencilView = nullptr;
 	if (RenderDSV != nullptr)
 	{
-		RenderDSV->Release();
+		DepthReferences = RenderDSV->Release();
 		RenderDSV = nullptr;
 	}
 
@@ -576,6 +576,16 @@ void InternalDevice11::ResizeBuffers(u32 Width, u32 Height)
 		((ID3D11Texture2D*)RenderTexture)->Release();
 		RenderTexture = nullptr;
 	}
+
+	return DepthReferences;
+}
+
+void InternalDevice11::ResizeBuffers(u32 Width, u32 Height)
+{
+	currentTopology = static_cast<ERHI_PRIMITIVE_TOPOLOGY>(-1);
+	d3dTopology = D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;
+
+	ReleaseBuffersD3D11();
 
 	SDL_Window* Window = g_AppInfo.Window;
 	const bool BorderlessFullscreen = !psDeviceFlags.is(rsFullscreen) && (SDL_GetWindowFlags(Window) & SDL_WINDOW_FULLSCREEN) &&
@@ -635,75 +645,56 @@ void InternalDevice11::DestroyD3D11()
 	PROF_GPU_CTX_DESTROY();
 #endif
 
-	// Clean up texture factory
-	if (TextureFactory)
+	if (HWRenderContext)
 	{
-		xr_delete(TextureFactory);
-		TextureFactory = nullptr;
+		HWRenderContext->ClearState();
 	}
 
-	if (RenderDSV != nullptr)
+	xr_delete(TextureFactory);
+	[[maybe_unused]] const u32 DepthReferences = ReleaseBuffersD3D11();
+	R_ASSERT(!DepthReferences);
+
+	if (g_pAnnotation)
 	{
-		[[maybe_unused]] const auto References = RenderDSV->Release();
-		R_ASSERT(!References);
-		RenderDSV = nullptr;
+		static_cast<ID3DUserDefinedAnnotation*>(g_pAnnotation)->Release();
+		g_pAnnotation = nullptr;
 	}
 
-	if (RenderSRV != nullptr)
+	if (HWSwapchain)
 	{
-		((ID3D11ShaderResourceView*)RenderSRV)->Release();
-		RenderSRV = nullptr;
+		HWSwapchain->Release();
+		HWSwapchain = nullptr;
 	}
 
-	if (RenderRTV != nullptr)
+	if (HWRenderContext)
 	{
-		((ID3D11RenderTargetView*)RenderRTV)->Release();
-		RenderRTV = nullptr;
+		HWRenderContext->Flush();
+		HWRenderContext->Release();
+		HWRenderContext = nullptr;
 	}
 
-	if (SwapChainRTV != nullptr)
+	if (DX11Device)
 	{
-		((ID3D11RenderTargetView*)SwapChainRTV)->Release();
-		SwapChainRTV = nullptr;
+		DX11Device->Release();
+		RawDevice = nullptr;
 	}
 
-	if (RenderTexture != nullptr)
+#ifdef IXR_WINDOWS
+	if (Core.ParamsData.test(ECoreParams::dxdebug))
 	{
-		((ID3D11Texture2D*)RenderTexture)->Release();
-		RenderTexture = nullptr;
-	}
-
-	bool bHasDebugRender = Core.ParamsData.test(ECoreParams::dxdebug);
-	//if (!bHasDebugRender && g_pGPU != nullptr && !g_pGPU->IsAMD)
-	//{
-	//	g_pGPU->Destroy();
-	//}
-	//else
-	{
-		if (g_pAnnotation != nullptr)
+		// Resolve dynamically to keep compatibility with older DXGI runtimes.
+		if (HMODULE Dxgi = Platform::LoadLibrary("dxgi"))
 		{
-			((ID3DUserDefinedAnnotation*)g_pAnnotation)->Release();
-			g_pAnnotation = nullptr;
-		}
-
-		if (HWRenderContext != nullptr)
-		{
-			((ID3D11DeviceContext*)HWRenderContext)->Release();
-			HWRenderContext = nullptr;
-		}
-
-		if (DX11Device != nullptr)
-		{
-			DX11Device->Release();
-			RawDevice = nullptr;
-		}
-
-		if (HWSwapchain != nullptr)
-		{
-			((IDXGISwapChain*)HWSwapchain)->Release();
-			HWSwapchain = nullptr;
+			xr_scope_exit ReleaseDxgi([Dxgi] { Platform::FreeLibrary(Dxgi); });
+			auto GetDebugInterface = reinterpret_cast<decltype(&DXGIGetDebugInterface1)>(Platform::GetAddress(Dxgi, "DXGIGetDebugInterface1"));
+			Microsoft::WRL::ComPtr<IDXGIDebug> Debug;
+			if (GetDebugInterface && SUCCEEDED(GetDebugInterface(0, IID_PPV_ARGS(Debug.GetAddressOf()))))
+			{
+				Debug->ReportLiveObjects(DXGI_DEBUG_ALL, static_cast<DXGI_DEBUG_RLO_FLAGS>(DXGI_DEBUG_RLO_DETAIL | DXGI_DEBUG_RLO_IGNORE_INTERNAL));
+			}
 		}
 	}
+#endif
 }
 
 void InternalDevice11::Present()

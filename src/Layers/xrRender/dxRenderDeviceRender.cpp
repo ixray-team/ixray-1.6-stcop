@@ -21,6 +21,7 @@ dxRenderDeviceRender::dxRenderDeviceRender()
 #endif
 
 #ifdef USE_DX11
+#include "../xrRenderDX10/StateManager/dx10SamplerStateCache.h"
 #include "..\xrRenderPC_R4\OverlayAPI\DLSSWrapper.h"
 #include "..\xrRenderPC_R4\OverlayAPI\FSR3Wrapper.h"
 #endif
@@ -106,6 +107,9 @@ void dxRenderDeviceRender::DestroyHW()
 #ifndef _EDITOR
 	xr_delete(Resources);
 	CImGuiManager::Instance().Destroy(true);
+#ifdef USE_DX11
+	SSManager.ClearStateArray();
+#endif
 #endif
 }
 

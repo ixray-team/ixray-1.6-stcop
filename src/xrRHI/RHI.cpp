@@ -41,12 +41,18 @@ CRHI::~CRHI()
 {
 	GRHIRenderViewManager.Clear();
 
-	xr_delete(DevicePtr);
+#ifdef IXR_WINDOWS
+	if (APILevel == ERHI_API_LAYER::D3D11)
+	{
+		GPUEvents_Shutdown();
+	}
+#endif
 	xr_delete(ShaderResourceCache);
 	xr_delete(StateManager);
-	xr_delete(DriverExt);
 	xr_delete(ShaderCompiler);
 	xr_delete(DriverAntiLag);
+	xr_delete(DevicePtr);
+	xr_delete(DriverExt);
 }
 
 IRHIDevice* CRHI::CreateDevice(ERHI_API_LAYER NewAPILevel)
