@@ -29,26 +29,19 @@ void CKinematics::RenderPose::BuildPalette()
 	}
 }
 
-void CKinematics::CaptureWorldRenderPose(PaletteBatch* Deferred)
+void CKinematics::CaptureWorldRenderPose()
 {
-	if (!WorldPose || WorldPose.use_count() != 1)
+	if (!NextWorldPose || NextWorldPose.use_count() != 1)
 	{
-		WorldPose = xr_make_shared<RenderPose>();
+		NextWorldPose = xr_make_shared<RenderPose>();
 	}
-	auto& Pose = *WorldPose;
+	auto& Pose = *NextWorldPose;
 	Pose.Frame = Device.dwFrame;
 	Pose.Bounds = vis;
 	Pose.Visibility = visimask;
 	const u16 Count = LL_BoneCount();
 	Pose.Instances.assign(bone_instances, bone_instances + Count);
-	if (Deferred)
-	{
-		Deferred->push_back(WorldPose);
-	}
-	else
-	{
-		Pose.BuildPalette();
-	}
+	Pose.BuildPalette();
 	Pose.Children.clear();
 	Pose.ChildVisibility.assign(children.size() + children_invisible.size(), 0);
 	for (auto* Child : children)
@@ -69,26 +62,61 @@ bool CKinematics::QueueWorldRenderPose()
 		return false;
 	}
 	WorldPoseFrame = Device.dwFrame;
+	// A new or reactivated visual has no front buffer. Seed the back
+	// buffer without mutating the live skeleton while the camera reads it.
+	if (!WorldPose || WorldPose->Frame + 1 != Device.dwFrame)
+	{
+		CaptureWorldRenderPose();
+	}
 	return true;
+}
+
+bool CKinematics::HasPoseCallbacks() const
+{
+	if (Update_Callback)
+	{
+		return true;
+	}
+	for (u16 Index = 0; Index < LL_BoneCount(); ++Index)
+	{
+		if (bone_instances[Index].callback())
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 bool CKinematics::BeginPoseMatrices()
 {
 	xrCriticalSectionGuard Guard(UCalc_Mutex);
-	if (Type != MT_SKELETON_ANIM || UCalc_Time == RDEVICE.dwTimeGlobal)
+	if (UCalc_Time == RDEVICE.dwTimeGlobal || Type == MT_SKELETON_RIGID)
+	{
+		return !HasPoseCallbacks();
+	}
+	if (Type != MT_SKELETON_ANIM)
 	{
 		return false;
 	}
-	// Track advancement can dispatch game callbacks. Only sample animation
-	// channels in parallel, then apply the hierarchy and callbacks in order.
+	// Advancing tracks can dispatch game callbacks. Keep this on the producer.
 	OnCalculateBones();
 	return UCalc_Time != RDEVICE.dwTimeGlobal;
 }
 
-void CKinematics::CalculatePoseMatrices()
+bool CKinematics::PreparePoseMatrices()
 {
 	PROF_EVENT("Render.WorldBones.LocalMatrices");
 	xrCriticalSectionGuard Guard(UCalc_Mutex);
+	// Other track callbacks may have changed the hook list since BeginPoseMatrices.
+	if (!HasPoseCallbacks())
+	{
+		const bool ReadPose = std::exchange(ReadWorldRenderPose, false);
+		xr_scope_exit Restore([ReadPose] { ReadWorldRenderPose = ReadPose; });
+		PrimaryPending = false;
+		CalculateBonesImpl(true, true, nullptr, true);
+		CaptureWorldRenderPose();
+		return true;
+	}
 	LocalMatrices.resize(LL_BoneCount());
 	for (u16 Index = 0; Index < LL_BoneCount(); ++Index)
 	{
@@ -96,16 +124,17 @@ void CKinematics::CalculatePoseMatrices()
 		BuildBoneMatrix(bones->at(Index), Instance, &Fidentity, u8(-1));
 		LocalMatrices[Index] = Instance.mTransform;
 	}
+	return false;
 }
 
-void CKinematics::PublishWorldRenderPose(bool MatricesReady, PaletteBatch* Deferred)
+void CKinematics::PublishWorldRenderPose(bool MatricesReady)
 {
 	const bool ReadPose = std::exchange(ReadWorldRenderPose, false);
 	xr_scope_exit Restore([ReadPose] { ReadWorldRenderPose = ReadPose; });
 	xrCriticalSectionGuard Guard(UCalc_Mutex);
 	PrimaryPending = false;
 	CalculateBonesImpl(true, true, MatricesReady ? LocalMatrices.data() : nullptr);
-	CaptureWorldRenderPose(Deferred);
+	CaptureWorldRenderPose();
 }
 
 void CKinematics::FinishWorldRenderPose()
@@ -119,29 +148,33 @@ void CKinematics::FinishWorldRenderPose()
 	}
 }
 
-void CKinematics::PrepareWorldRenderPose()
+void CKinematics::CommitWorldRenderPose()
 {
-	if (QueueWorldRenderPose())
+	if (NextWorldPose && NextWorldPose->Frame == Device.dwFrame)
 	{
-		PublishWorldRenderPose();
-		FinishWorldRenderPose();
+		WorldPose.swap(NextWorldPose);
 	}
 }
 
 CKinematics::RenderPose* CKinematics::GetWorldRenderPose() const
 {
-	if (!ReadWorldRenderPose || !g_bRendering.load(std::memory_order_relaxed) || WorldPoseFrame != Device.dwFrame)
+	if (!ReadWorldRenderPose)
 	{
 		return nullptr;
 	}
-	return WorldPose && WorldPose->Frame == Device.dwFrame ? WorldPose.get() : nullptr;
+	if (Device.IsRenderPreparationThread())
+	{
+		return NextWorldPose && NextWorldPose->Frame == Device.dwFrame ? NextWorldPose.get() : nullptr;
+	}
+	return g_bRendering.load(std::memory_order_relaxed) && WorldPose && WorldPose->Frame + 1 == Device.dwFrame
+		? WorldPose.get() : nullptr;
 }
 
 xr_shared_ptr<const xr_vector<Fmatrix>> CKinematics::ShareWorldRenderPalette() const
 {
 	if (const auto* Pose = GetWorldRenderPose())
 	{
-		return {WorldPose, &Pose->Skin};
+		return {Device.IsRenderPreparationThread() ? NextWorldPose : WorldPose, &Pose->Skin};
 	}
 	return {};
 }
@@ -158,7 +191,7 @@ void CKinematics::CalculateBones(bool bForceExact)
 	CalculateBonesImpl(bForceExact, false);
 }
 
-void CKinematics::CalculateBonesImpl(bool bForceExact, [[maybe_unused]] bool PublishingPose, const Fmatrix* Local)
+void CKinematics::CalculateBonesImpl(bool bForceExact, [[maybe_unused]] bool PublishingPose, const Fmatrix* Local, bool TracksReady)
 {
 	PROF_EVENT("CKinematics::CalculateBones");
 #if RENDER == R_R4
@@ -177,7 +210,7 @@ void CKinematics::CalculateBonesImpl(bool bForceExact, [[maybe_unused]] bool Pub
 #if RENDER != R_R4
 	xrCriticalSectionGuard guard(&UCalc_Mutex);
 #endif
-	if (!Local)
+	if (!Local && !TracksReady)
 	{
 		OnCalculateBones();
 	}
@@ -197,7 +230,7 @@ void CKinematics::CalculateBonesImpl(bool bForceExact, [[maybe_unused]] bool Pub
 	// exact computation
 	// Calculate bones
 #ifdef DEBUG
-	const bool CountRenderAnimation = !RDEVICE.IsRenderPreparationThread();
+	const bool CountRenderAnimation = !TracksReady && !RDEVICE.IsRenderPreparationThread();
 	if (CountRenderAnimation)
 	{
 		RDEVICE.Statistic->Animation.Begin();
@@ -222,7 +255,7 @@ void CKinematics::CalculateBonesImpl(bool bForceExact, [[maybe_unused]] bool Pub
 	{
 		// mark
 #if RENDER == R_R4
-		UCalc_Visibox = RDEVICE.IsRenderPreparationThread()
+		UCalc_Visibox = TracksReady || RDEVICE.IsRenderPreparationThread()
 			? -static_cast<s32>((RDEVICE.dwFrame + iRoot) % std::max(1, psSkeletonUpdate - 1))
 			: -(::Random.randI(psSkeletonUpdate - 1));
 #else

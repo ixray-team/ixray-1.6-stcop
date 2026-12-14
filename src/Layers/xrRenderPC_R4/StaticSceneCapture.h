@@ -4,7 +4,6 @@
 #include "../../xrCore/_thread_types.h"
 #include "../../xrEngine/Fmesh.h"
 #include <thread>
-#include <semaphore>
 
 class CRender;
 class CSkeletonX;
@@ -249,17 +248,18 @@ public:
 		const R_dsgraph::StaticGraphOptions& Options, ISpatialShared Spot = {});
 	Graph* GetView(ViewType Type, u32 Index = 0);
 	Graph* GetSpot(const ISpatial* Spatial);
-	bool HasQueuedViews() const { return Batches[1 - ReadIndex].Count != 0; }
+	bool HasQueuedViews() const { return WriteBatch.Count != 0; }
 	bool CanQueueViews() const { return !Sealed; }
 	void ReuseSunViews() { KeepSun = true; }
 	void Seal() { Sealed = true; }
 	void BuildStatic(Graph& Input);
 	static void BuildStatic(Graph& Input, CPortalTraverser& Traverser);
-	~SubspaceCapture();
-	void StartFrame(xr_delegate<void()> Work);
 	void QueuePose(IRenderVisual* Visual);
-	bool HasPublishedViews() const { return Batches[ReadIndex].Count != 0; }
-	void CaptureCurrentDynamics(bool SunEnabled, const xr_vector<ISpatialShared>* Scene, xr_atomic_bool& GameInputsReady, xr_delegate<void()> PublishCamera);
+	void CalculatePoses();
+	void CommitPoses();
+	void StageViews();
+	void SubmitCasters(Fvector Camera, float Fov);
+	void PrepareDynamics(const xr_vector<ISpatialShared>& Scene, const xr_vector<ISpatialShared>& Camera, bool ActorShadow);
 	void CaptureDynamics(bool Enabled);
 	void CaptureSunActor(bool Enabled);
 	bool HasSunActor(const Graph& View) const;
@@ -328,23 +328,31 @@ private:
 	static void CollectVisual(Graph& Graph, const VisualSnapshot& Visual, const CasterSnapshot::Draw& Draw,
 		const R_dsgraph::StaticGraphOptions& Options, const xr_shared_ptr<const xr_vector<Fmatrix>>& Pose);
 	CPortalTraverser Traverser;
-	Batch Batches[2];
+	// Static traversal can fill WriteBatch while the game task prepares the
+	// sealed views and the renderer consumes the previous complete batch.
+	Batch ReadBatch;
+	Batch WriteBatch;
+	Batch StagedBatch;
+	bool Staged = false;
+	bool StagedKeepSun = false;
+	void PublishBatch(Batch& Next, bool ReuseSun);
+	void FreezeCasters(const xr_vector<ISpatialShared>& Scene, const xr_vector<ISpatialShared>& Camera, bool ActorShadow);
+	xr_vector<Graph*> Targets;
+	xr_vector<xr_unique_ptr<Graph>> DynamicBack;
 	CasterSnapshot SunActor{};
+	CasterSnapshot NextActor{};
+	xr_hash_map<IRenderable*, CasterSnapshot> FrozenCasters;
+	xr_vector<xr_vector<const CasterSnapshot*>> ViewCasters;
 	struct ShadowPose
 	{
 		CKinematics* Bones;
 		xr_weak_ptr<u8> Lifetime;
 		bool Matrices = false;
+		bool Published = false;
 	};
-	struct PoseBatch;
-	void CalculatePoses(PoseBatch& Batch);
-	void StopPoses();
 	xr_vector<ShadowPose> ShadowPoses;
-	std::binary_semaphore PoseWork{0};
-	std::jthread PoseWorker;
 	VisualCache SunActorVisuals;
 	Graph SunActorGraph;
-	u32 ReadIndex = 0;
 	bool Sealed = false;
 	bool KeepSun = false;
 };

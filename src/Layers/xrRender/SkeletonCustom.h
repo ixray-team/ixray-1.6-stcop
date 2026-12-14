@@ -349,7 +349,7 @@ public:
 
 	// Main functionality
 	virtual void					CalculateBones				(bool bForceExact	=	false);		// Recalculate skeleton
-	void CalculateBonesImpl(bool ForceExact, bool PublishingPose, const Fmatrix* Local = nullptr);
+	void CalculateBonesImpl(bool ForceExact, bool PublishingPose, const Fmatrix* Local = nullptr, bool TracksReady = false);
 	void							CalculateBones_Invalidate	();
 	void							Callback					(UpdateCallback C, void* Param)		{	Update_Callback	= C; Update_Callback_Param	= Param;	}
 
@@ -373,12 +373,12 @@ public:
 	};
 	static thread_local bool ReadWorldRenderPose;
 	bool QueueWorldRenderPose();
+	bool NextPoseReady() const { return NextWorldPose && NextWorldPose->Frame == Device.dwFrame; }
 	bool BeginPoseMatrices();
-	void CalculatePoseMatrices();
-	using PaletteBatch = xr_vector<xr_shared_ptr<RenderPose>>;
-	void PublishWorldRenderPose(bool MatricesReady = false, PaletteBatch* Deferred = nullptr);
+	bool PreparePoseMatrices();
+	void PublishWorldRenderPose(bool MatricesReady);
 	void FinishWorldRenderPose();
-	void PrepareWorldRenderPose();
+	void CommitWorldRenderPose();
 	RenderPose* GetWorldRenderPose() const;
 	xr_shared_ptr<const xr_vector<Fmatrix>> ShareWorldRenderPalette() const;
 	const Fmatrix* GetPreviousRenderPalette() const { return RenderHistory[1 - RenderHistoryIndex].data(); }
@@ -391,10 +391,12 @@ public:
 		return vis;
 	}
 private:
-	void CaptureWorldRenderPose(PaletteBatch* Deferred);
+	bool HasPoseCallbacks() const;
+	void CaptureWorldRenderPose();
 	WorldPoseCallbacks PoseCallbacks;
 	xr_vector<Fmatrix> LocalMatrices;
 	xr_shared_ptr<RenderPose> WorldPose;
+	xr_shared_ptr<RenderPose> NextWorldPose;
 	u32 WorldPoseFrame = u32(-1);
 	bool PrimaryPending = false;
 	xr_vector<Fmatrix> RenderHistory[2];

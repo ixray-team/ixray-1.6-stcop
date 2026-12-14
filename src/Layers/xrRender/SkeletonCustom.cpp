@@ -411,6 +411,7 @@ void CKinematics::Spawn			()
 	PrimaryPending = false;
 	PoseCallbacks = {};
 	WorldPose.reset();
+	NextWorldPose.reset();
 	BonesHistory_Invalidate();
 #endif
 	inherited::Spawn			();

@@ -294,12 +294,8 @@ bool CRender::PrepareSunShadows()
 		SunStaticDepthMask = 0;
 	}
 	SunUpdatedMask = Complete ? (1u << m_sun_cascades.size()) - 1 : 0;
-	// A new cascade set redraws all slices. Reused slices need current
-	// caster visibility, which mode 2 publishes during the static pass.
-	if (Complete || !PublishWorldPoses)
-	{
-		PrepareDynamicSunShadows();
-	}
+	// Caster visibility is fixed before the first pass, even on reused slices.
+	PrepareDynamicSunShadows();
 	KeepSunDepth = false;
 	if (!Subspaces.CanQueueViews())
 	{

@@ -43,6 +43,38 @@ static void QueryMainRenderables(xr_vector<ISpatialShared>& Renderables, const C
 		ESPATIAL_TYPE::RENDERABLE | ESPATIAL_TYPE::RENDERABLESHADOW | ESPATIAL_TYPE::PARTICLE | ESPATIAL_TYPE::LIGHTSOURCE, Frustum);
 }
 
+void CRender::QueryCameraObjects()
+{
+	PROF_EVENT("Render.Camera.QueryObjects");
+	// The camera uses current visibility. Resolve its mutable sector cache
+	// before shadow selection reads the same spatial nodes on the game task.
+	CFrustum Frustum;
+	Frustum.CreateFromMatrix(WorldBoneView, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
+	QueryMainRenderables(WorldRenderables, Frustum);
+	for (const auto& Spatial : WorldRenderables)
+	{
+		Spatial->spatial_updatesector();
+	}
+}
+
+void CRender::BuildNextDynamics()
+{
+	PROF_EVENT("Render.Subspace.PrepareNext");
+	xr_vector<ISpatialShared> Scene;
+	QueueWorldBones(&Scene);
+	Subspaces.PrepareDynamics(Scene, WorldBoneInputs, CaptureActorShadow);
+	// Only frozen inputs are needed from here. Let game updates run alongside
+	// queue construction and publish both buffers at the existing frame join.
+	Device.secondary_tasks.run([this, Frame = Device.dwFrame, Camera = Device.vCameraPosition, Fov = Device.fFOV]
+	{
+		xrCriticalSectionGuard Guard(GamePreparationLock);
+		if (GamePreparationFrame == Frame)
+		{
+			Subspaces.SubmitCasters(Camera, Fov);
+		}
+	});
+}
+
 void CRender::QueueWorldBones(xr_vector<ISpatialShared>* Scene)
 {
 	PROF_EVENT("Render.WorldBones.Queue");
@@ -54,12 +86,12 @@ void CRender::QueueWorldBones(xr_vector<ISpatialShared>* Scene)
 		CFrustum All;
 		All.CreateFromMatrix(WorldBoneView, 0);
 		QueryMainRenderables(*Scene, All);
-		WorldRenderables.clear();
+		WorldBoneInputs.clear();
 		for (const auto& Spatial : *Scene)
 		{
 			if (Frustum.testSphere_dirty(Spatial->sphere.P, Spatial->sphere.R))
 			{
-				WorldRenderables.push_back(Spatial);
+				WorldBoneInputs.push_back(Spatial);
 			}
 		}
 	}
@@ -67,7 +99,7 @@ void CRender::QueueWorldBones(xr_vector<ISpatialShared>* Scene)
 	{
 		QueryMainRenderables(WorldRenderables, Frustum);
 	}
-	const bool CollectEarlyLights = !PublishWorldPoses && g_SpotShadowRecordingMode == 2;
+	const bool CollectEarlyLights = !Scene && g_SpotShadowRecordingMode == 2;
 	WorldLights.clear();
 
 	const auto* ViewObject = g_pGameLevel->CurrentViewEntity();
@@ -76,7 +108,7 @@ void CRender::QueueWorldBones(xr_vector<ISpatialShared>* Scene)
 	const auto* ActorRoot = ActorObject ? ActorObject->H_Root() : nullptr;
 	const float FogDistanceSquared = _sqr(g_pGamePersistent->Environment().CurrentEnv->fog_distance);
 	const float FullDetail = FullDetailDistance::Get();
-	for (const auto& Spatial : WorldRenderables)
+	for (const auto& Spatial : (Scene ? WorldBoneInputs : WorldRenderables))
 	{
 		if (CollectEarlyLights && (Spatial->type & ESPATIAL_TYPE::LIGHTSOURCE) != ESPATIAL_TYPE::NONE)
 		{
@@ -95,17 +127,17 @@ void CRender::QueueWorldBones(xr_vector<ISpatialShared>* Scene)
 		{
 			continue;
 		}
+		if (PublishWorldPoses)
+		{
+			if (auto* Renderable = Spatial->dcast_Renderable())
+			{
+				Subspaces.QueuePose(Renderable->renderable.visual);
+			}
+			continue;
+		}
 		const auto* Root = Object->H_Root();
 		if (Root != ViewRoot && Root != ActorRoot)
 		{
-			if (PublishWorldPoses)
-			{
-				if (auto* Renderable = Spatial->dcast_Renderable())
-				{
-					Subspaces.QueuePose(Renderable->renderable.visual);
-				}
-				continue;
-			}
 			WorldBoneInputs.push_back(Spatial);
 		}
 	}
@@ -132,16 +164,6 @@ void CRender::CalculateWorldBones()
 
 void CRender::WaitForWorldBones()
 {
-	if (PublishWorldPoses)
-	{
-		if (WorldBones.load(std::memory_order_acquire) == WorldBoneState::Running)
-		{
-			PROF_EVENT("Render.Subspace.WaitForPoses");
-			WorldBones.wait(WorldBoneState::Running, std::memory_order_acquire);
-		}
-		CKinematics::ReadWorldRenderPose = true;
-		return;
-	}
 	auto State = WorldBones.load(std::memory_order_acquire);
 	if (State == WorldBoneState::Pending &&
 		WorldBones.compare_exchange_strong(State, WorldBoneState::Idle, std::memory_order_acq_rel))
@@ -161,11 +183,7 @@ void CRender::UpdateWorldSkeleton(IRenderable& Renderable)
 {
 	if (auto* Bones = static_cast<CKinematics*>(PKinematics(Renderable.renderable.visual)))
 	{
-		if (CKinematics::ReadWorldRenderPose)
-		{
-			Bones->PrepareWorldRenderPose();
-		}
-		else if (!g_PrepareWorldBones || !Bones->HasCurrentPose())
+		if (!PublishWorldPoses && (!g_PrepareWorldBones || !Bones->HasCurrentPose()))
 		{
 			PROF_EVENT("Render.WorldBones.Immediate");
 			Bones->CalculateBones(true);
@@ -268,7 +286,7 @@ bool CRender::render_main(bool deffered, bool DrawStaticBeforeBones, SpotDetailP
 				UpdateMainLightTracking();
 			}
 		}
-		const auto AcquireRenderables = [&]
+		if (deffered)
 		{
 			if (UsePreparedFrustum)
 			{
@@ -278,10 +296,6 @@ bool CRender::render_main(bool deffered, bool DrawStaticBeforeBones, SpotDetailP
 			{
 				QueryMainRenderables(lstRenderablesMain, ViewBase);
 			}
-		};
-		if (deffered && !PublishWorldPoses)
-		{
-			AcquireRenderables();
 		}
 		const bool HasScope = DrawStaticBeforeBones && (mapHUDScopeMask.size() != 0 || DEV->HasScopeMaskElements());
 		const bool CollectScopeEarly = HasScope && PublishWorldPoses && CaptureActorShadow;
@@ -304,7 +318,7 @@ bool CRender::render_main(bool deffered, bool DrawStaticBeforeBones, SpotDetailP
 		if (EarlySpotDetails)
 		{
 			PROF_EVENT("Render.SpotShadow.QueueEarly");
-			if (UsePreparedFrustum)
+			if (UsePreparedFrustum && !PublishWorldPoses)
 			{
 				for (auto* Spatial : WorldLights)
 				{
@@ -363,12 +377,6 @@ bool CRender::render_main(bool deffered, bool DrawStaticBeforeBones, SpotDetailP
 		{
 			if (CollectScopeEarly)
 			{
-				if (!ActorPoseReady.load(std::memory_order_acquire))
-				{
-					PROF_EVENT("Render.Subspace.WaitForActor");
-					ActorPoseReady.wait(false, std::memory_order_acquire);
-				}
-				CKinematics::ReadWorldRenderPose = true;
 				CollectHud();
 				set_Object(nullptr);
 			}
@@ -392,10 +400,9 @@ bool CRender::render_main(bool deffered, bool DrawStaticBeforeBones, SpotDetailP
 		}
 		if (deffered && phase == PHASE_NORMAL && WorldBoneFrame == Device.dwFrame)
 		{
-			WaitForWorldBones();
-			if (PublishWorldPoses)
+			if (!PublishWorldPoses)
 			{
-				AcquireRenderables();
+				WaitForWorldBones();
 			}
 			UpdateMainLightTracking();
 		}
@@ -535,11 +542,6 @@ bool CRender::render_main(bool deffered, bool DrawStaticBeforeBones, SpotDetailP
 	else
 	{
 		set_Object(0);
-		if (deffered && PublishWorldPoses)
-		{
-			// A missing camera sector skips the dynamic loop but not HUD or shadows.
-			WaitForWorldBones();
-		}
 	}
 	if (!HudCollected && g_pGameLevel && psDeviceFlags.test(rsDrawDynamic) && phase == PHASE_NORMAL)
 	{
@@ -756,21 +758,13 @@ void CRender::Render()
 	SpotDetailPreparation SpotDetails = SpotDetailPreparation::NotQueued;
 	const bool StaticDrawn = render_main(true,
 		g_DrawStaticBeforeWorldBones && SplitScene && WorldBoneFrame == Device.dwFrame,
-		g_SpotShadowRecordingMode == 2 && !PublishWorldPoses ? &SpotDetails : nullptr);
+		g_SpotShadowRecordingMode == 2 ? &SpotDetails : nullptr);
 #if defined(IXRAY_PROFILER)
 	OPTICK_TAG("Early static G-buffer mode", g_DrawStaticBeforeWorldBones);
 	OPTICK_TAG("Early static G-buffer used", int(StaticDrawn));
 #endif
 	r_pmask										(true,false);	// disable priority "1"
 	Device.Statistic->RenderCALC.End			();
-	if (PublishWorldPoses)
-	{
-		WaitForDynamics();
-		if (DrawSun && !SunUpdatedMask)
-		{
-			PrepareDynamicSunShadows();
-		}
-	}
 	QueueLightShadows(Lights.package);
 	if (SpotDetails == SpotDetailPreparation::NotQueued)
 	{

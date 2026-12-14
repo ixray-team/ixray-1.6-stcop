@@ -136,20 +136,15 @@ private:
 	xrCriticalSection GamePreparationLock;
 	u32 GamePreparationFrame = u32(-1);
 	bool PublishWorldPoses = false;
-	bool CaptureShadowViews = false;
 	bool CaptureActorShadow = false;
-	xr_atomic_bool GameInputsReady{false};
-	void WaitForGameInputs();
-	xr_atomic_bool ActorPoseReady{false};
-	void PrepareCurrentDynamics();
-	void PublishCameraPoses();
-	void WaitForDynamics();
+	void PrepareNextPoses();
+	void BuildNextDynamics();
+	void QueryCameraObjects();
 	enum class WorldBoneState : u8
 	{
 		Idle,
 		Pending,
 		Running,
-		Captured,
 		Ready,
 	};
 	std::atomic<WorldBoneState> WorldBones{WorldBoneState::Idle};
