@@ -1,5 +1,6 @@
 #pragma once
 #include "../../xrUI/ui_defs.h"
+#include "../../xrEngine/Rain.h"
 class CInventoryItem;
 
 struct LevelInspector final
@@ -104,6 +105,9 @@ struct LevelInspector final
 	xr_vector<ISpatialShared> m_objects;
 	xr_vector<lvertex> lines;
 	xr_vector<tvertex> tris;
+	// Reused by the rain box layer so the shelter copy does not allocate every
+	// frame.
+	xr_vector<CEffect_Rain::Shelter> RainShelters;
 	collide::rq_results RQR;
 	collide::rq_result RQ;
 	xr_string selected_info_str, script_info;
