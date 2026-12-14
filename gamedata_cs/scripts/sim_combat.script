@@ -494,6 +494,35 @@ function CCombat_manager:update_actor()
 		end
 	end
 end
+-- A squad crossing an empty point may be forced online by a battle far ahead
+-- of its route. Keep it registered, but let the first local squad occupy the point.
+local function only_distant_transit_enemies(combat, squad)
+	local action = squad.current_action
+	if not squad.squad_online or not action or action.name ~= "attack_point" or
+	   not action:commander_at_dest(squad, combat.smart) then
+		return false
+	end
+
+	local sim = alife()
+	local range = sim:switch_distance()
+	for id in pairs(combat.squads) do
+		local other = combat.board.squads[id]
+		if other and other.player_id ~= squad.player_id then
+			local target = other:get_attack_target_id()
+			if not other.squad_online or not target or target == combat.smart.id or other.smart_id == combat.smart.id then
+				return false
+			end
+			for npc_id in pairs(other.squad_npc) do
+				local npc = sim:object(npc_id)
+				if npc and npc.position:distance_to_sqr(combat.smart.position) <= range * range then
+					return false
+				end
+			end
+		end
+	end
+	return true
+end
+
 --' Проверяем переходы между стадиями одного отряда
 function CCombat_manager:update_squad(id, data)
 	local squad = self.board.squads[id]
@@ -697,7 +726,7 @@ function CCombat_manager:update_squad(id, data)
 				return false
 			else
 				--' Убили всех обороняющихся
-				if self.smart.player_name == "none" and num_attackers < 2 then
+				if self.smart.player_name == "none" and (num_attackers < 2 or only_distant_transit_enemies(self, squad)) then
 					data._stage = "post_combat"
 					return false
 				end
