@@ -51,6 +51,11 @@ public:
 	virtual		void		OnConnected				()=0;
 	virtual		void		RenderActiveItemUI		()=0;
 	virtual		bool		RenderActiveItemUIQuery	()=0;
+	// Item UI that belongs to the scene (for example, a detector mounted in a
+	// vehicle). The renderer draws it with the world camera after the world
+	// passes; HUD implementations without such items keep the no-op default.
+	virtual		void		RenderWorldItemUI		() {}
+	virtual		bool		RenderWorldItemUIQuery	() { return false; }
 	virtual		void		net_Relcase				(CObject *object) = 0;
 };
 

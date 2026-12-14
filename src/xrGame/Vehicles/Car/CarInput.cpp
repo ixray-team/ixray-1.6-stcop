@@ -280,6 +280,7 @@ void CCar::OnKeyboardPress(int cmd)
 				OwnerActor()->UseTorch();
 		}break;
 		case kNIGHT_VISION: Actor()->SwitchNightVision();break;
+		case kDETECTOR:			ToggleDetectorInCar();					break;
 		case kUSE:		            				 break;
 	};
 

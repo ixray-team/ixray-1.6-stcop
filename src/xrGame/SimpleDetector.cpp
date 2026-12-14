@@ -153,7 +153,7 @@ void CUIArtefactDetectorSimple::setup_internals()
 		m_flash_light->set_shadow(LightingModeIsDynamic());
 	m_flash_light->set_type(IRender_Light::POINT);
 	m_flash_light->set_range(m_fFlash_light_range);
-	m_flash_light->set_hud_mode(true);
+	m_flash_light->set_hud_mode(!m_parent->UsesWorldHudModel());
 	m_flash_light->set_occq_mode(false);
 
 	R_ASSERT(!m_on_off_light);
@@ -161,7 +161,7 @@ void CUIArtefactDetectorSimple::setup_internals()
 		m_on_off_light->set_shadow(LightingModeIsDynamic());
 	m_on_off_light->set_type(IRender_Light::POINT);
 	m_on_off_light->set_range(m_fOnOff_light_range);
-	m_on_off_light->set_hud_mode(true);
+	m_on_off_light->set_hud_mode(!m_parent->UsesWorldHudModel());
 	m_on_off_light->set_occq_mode(false);
 
 	IKinematics* K = m_parent->HudItemData()->m_model;
@@ -194,6 +194,15 @@ void CUIArtefactDetectorSimple::update()
 	if (m_flash_bone == BI_NONE)
 	{
 		setup_internals();
+	}
+
+	// The detector can move between the hands and a car mount, which decides
+	// whether its lights belong to the HUD pass or the scene pass.
+	const bool HudMode = !m_parent->UsesWorldHudModel();
+	if (m_flash_light->get_hud_mode() != HudMode)
+	{
+		m_flash_light->set_hud_mode(HudMode);
+		m_on_off_light->set_hud_mode(HudMode);
 	}
 
 	if (m_turn_off_flash_time && m_turn_off_flash_time < Device.dwTimeGlobal)

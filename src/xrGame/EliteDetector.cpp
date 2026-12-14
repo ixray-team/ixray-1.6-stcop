@@ -163,9 +163,25 @@ void CUIArtefactDetectorElite::Draw()
 	Fmatrix	M, Mc;
 	float h = 0.0f, p = 0.0f;
 
-	Device.vCameraDirection.getHP(h, p);
-	Mc.setHPB(h, 0.0f, 0.0f);
-	Mc.c.set(Device.vCameraPosition);
+	// The hand-held panel is camera-relative, so the radar is oriented by the
+	// camera. A mounted panel is fixed in the world: its radar must turn with
+	// the detector, otherwise the marks would rotate when the camera does.
+	Fmatrix MountWorld;
+	if (m_parent->GetWorldHudTransform(MountWorld))
+	{
+		Fvector Dir = MountWorld.k;
+		Dir.y = 0.0f;
+		Dir.normalize_safe();
+		Dir.getHP(h, p);
+		Mc.setHPB(h, 0.0f, 0.0f);
+		Mc.c.set(LM.c);
+	}
+	else
+	{
+		Device.vCameraDirection.getHP(h, p);
+		Mc.setHPB(h, 0.0f, 0.0f);
+		Mc.c.set(Device.vCameraPosition);
+	}
 	M.invert(Mc);
 
 	UI().ScreenFrustumLIT().CreateFromRect(Frect().set(rp.x, rp.y, wrk_sz.x, wrk_sz.y));
@@ -198,7 +214,14 @@ void CUIArtefactDetectorElite::GetUILocatorMatrix(Fmatrix& _m)
 	attachable_hud_item* hid = m_parent->HudItemData();
 	IKinematics* kin = hid->m_model;
 
-	Fmatrix	trans = hid->m_item_transform;
+	// A detector mounted in a car has a world transform, and its panel is drawn
+	// in the world pass. The hand-held panel stays camera-relative.
+	Fmatrix	trans;
+	if (!m_parent->GetWorldHudTransform(trans))
+	{
+		trans = hid->m_item_transform;
+	}
+
 	u16 bid = kin->LL_BoneID("cover");
 	Fmatrix cover_bone = kin->LL_GetTransform(bid);
 	_m.mul(trans, cover_bone);

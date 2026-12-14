@@ -774,6 +774,11 @@ public:
 	void			render_hud			();	
 	void			render_item_ui		();
 	bool			render_item_ui_query();
+	// A detector mounted in a car keeps the left-hand HUD slot, but the car draws
+	// its model and its panel in world space with the normal camera. The HUD
+	// pass must not draw a camera-relative copy of that panel.
+	bool			CarDetectorUiQuery	();
+	void			RenderCarDetectorUi	();
 
 	u32				anim_play			(u16 part, const MotionID& M, bool bMixIn, const CMotionDef*& md, float speed, IKinematicsAnimated* model);
 	bool			check_anim			(const shared_str& anim_name, u16 place_idx);
@@ -811,6 +816,7 @@ public:
 	Fvector			ToWorld(const Fvector& Position) const { return Fvector().add(Position, CameraOrigin); }
 	Fmatrix			ToWorld(const Fmatrix& Transform) const { Fmatrix Result = Transform; Result.c.add(CameraOrigin); return Result; }
 	Fvector			ToHud(const Fvector& Position) const { return Fvector().sub(Position, CameraOrigin); }
+	Fmatrix			ToHud(const Fmatrix& Transform) const { Fmatrix Result = Transform; Result.c.sub(CameraOrigin); return Result; }
 
 	void			UpdateWeaponOffset(u32 delta);
 	void			OnShotAnimation		(const attachable_hud_item* item);
