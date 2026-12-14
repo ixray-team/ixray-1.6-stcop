@@ -25,6 +25,7 @@
 #define OFFSET 0.05				// (default 0.05) Normal vector coordinate max absolute value which is considered 0
 #define PROJECT_DISTANCE 20.0	// (default 20.0) Distance to projected mark
 #define SIZE_FACTOR 4.0			// (default 4.0) Mark size factor
+#define REF_DISTANCE 0.2		// (default 0.2) Eye to lens distance at which the mark has its base size
 
 // Vertex to Pixel struct
 struct vf
@@ -72,7 +73,6 @@ float3 offset_normal(float3 N)
 
 void main(in vf I, out IXRayForward O)
 {
-    O = (IXRayForward)0;
     // Derive view direction from view space position
     float3 V = -I.v_pos;
     
@@ -85,7 +85,7 @@ void main(in vf I, out IXRayForward O)
 	
     // Calculate texture coordinates used to fetch the mark texture
     // Important: PROJECT_DISTANCE can be positive or negative, 0 = no projection at all
-    float2 parallax_tc = I.tc0 - V_tangent.xy * PROJECT_DISTANCE;
+    float2 parallax_tc = I.tc0 - V_tangent.xy * PROJECT_DISTANCE * length(I.v_pos) / REF_DISTANCE;
 	
 	// Upscaling the texture
 	parallax_tc.x = (parallax_tc.x + (SIZE_FACTOR - 1) / 2) / SIZE_FACTOR;
