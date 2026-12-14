@@ -1225,7 +1225,11 @@ void StaticSceneCapture::Queue(CRender& Renderer)
 	}
 	PendingInput = Input;
 	CameraQueued = true;
-	WakeWorker();
+	// TryPublish wakes the worker once the completed bank is available for reuse.
+	if (!WorldReady)
+	{
+		WakeWorker();
+	}
 }
 
 void StaticSceneCapture::QueueSubspace(SubspaceCapture::Graph* Graph)
