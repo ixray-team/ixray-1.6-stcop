@@ -136,11 +136,20 @@ private:
 	xrCriticalSection GamePreparationLock;
 	u32 GamePreparationFrame = u32(-1);
 	bool PublishWorldPoses = false;
+	bool CaptureShadowViews = false;
+	bool CaptureActorShadow = false;
+	xr_atomic_bool GameInputsReady{false};
+	void WaitForGameInputs();
+	xr_atomic_bool ActorPoseReady{false};
+	void PrepareCurrentDynamics();
+	void PublishCameraPoses();
+	void WaitForDynamics();
 	enum class WorldBoneState : u8
 	{
 		Idle,
 		Pending,
 		Running,
+		Captured,
 		Ready,
 	};
 	std::atomic<WorldBoneState> WorldBones{WorldBoneState::Idle};
@@ -149,7 +158,7 @@ private:
 	xr_vector<ISpatialShared> WorldRenderables;
 	xr_vector<ISpatial*> WorldLights;
 	xr_vector<ISpatialShared> WorldBoneInputs;
-	void QueueWorldBones();
+	void QueueWorldBones(xr_vector<ISpatialShared>* Scene = nullptr);
 	void CalculateWorldBones();
 	void WaitForWorldBones();
 	void UpdateWorldSkeleton(IRenderable& Renderable);
@@ -165,6 +174,7 @@ private:
 		const Fmatrix& Transform, const Fvector& Origin, const R_dsgraph::StaticGraphOptions& Options, ISpatialShared Spot = {});
 	void SealSubspace(SubspaceCapture::Graph* Graph);
 	bool PrepareSunShadows();
+	void PrepareDynamicSunShadows();
 	SubspaceCapture::Graph* PrepareRainShadow();
 	void QueueLightShadows(const light_Package& Package);
 	enum class SpotDetailPreparation { NotQueued, DrawNormally, Unavailable, Prepared };
@@ -183,6 +193,11 @@ private:
 	u32 SunReuseCount = 0;
 	u32 SunUpdatedMask = 0;
 	u32 SunDynamicDrawnMask = 0;
+	u32 SunStaticDepthMask = 0;
+	u32 SunRestoreMask = 0;
+	u32 SunStaticDrawCount = 0;
+	u32 SunRestoreCount = 0;
+	bool KeepSunDepth = false;
 	int LastSunCacheMode = 0;
 
 	u32 GetSunCascadePlacement(u32 Index) const;

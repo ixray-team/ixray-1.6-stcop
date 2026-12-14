@@ -19,25 +19,35 @@ void check_kinematics(CKinematics* _k, const char* s);
 extern ENGINE_API xr_atomic_bool g_bRendering;
 
 thread_local bool CKinematics::ReadWorldRenderPose = false;
-thread_local CKinematics::PoseUsage CKinematics::WorldPoseUsage{};
 
-void CKinematics::CaptureWorldRenderPose(u8 Index)
+void CKinematics::RenderPose::BuildPalette()
 {
-	auto& Storage = RenderPoses[Index];
-	if (!Storage || Storage.use_count() != 1)
+	Skin.resize(Instances.size());
+	for (size_t Bone = 0; Bone < Instances.size(); ++Bone)
 	{
-		Storage = xr_make_shared<RenderPose>();
+		Skin[Bone] = Instances[Bone].mRenderTransform;
 	}
-	auto& Pose = *Storage;
+}
+
+void CKinematics::CaptureWorldRenderPose(PaletteBatch* Deferred)
+{
+	if (!WorldPose || WorldPose.use_count() != 1)
+	{
+		WorldPose = xr_make_shared<RenderPose>();
+	}
+	auto& Pose = *WorldPose;
 	Pose.Frame = Device.dwFrame;
 	Pose.Bounds = vis;
 	Pose.Visibility = visimask;
 	const u16 Count = LL_BoneCount();
 	Pose.Instances.assign(bone_instances, bone_instances + Count);
-	Pose.Skin.resize(Count);
-	for (u16 Bone = 0; Bone < Count; ++Bone)
+	if (Deferred)
 	{
-		Pose.Skin[Bone] = bone_instances[Bone].mRenderTransform;
+		Deferred->push_back(WorldPose);
+	}
+	else
+	{
+		Pose.BuildPalette();
 	}
 	Pose.Children.clear();
 	Pose.ChildVisibility.assign(children.size() + children_invisible.size(), 0);
@@ -58,41 +68,55 @@ bool CKinematics::QueueWorldRenderPose()
 	{
 		return false;
 	}
-	if (WorldPoseReady.exchange(false, std::memory_order_acquire))
-	{
-		PreviousWorldPose = 1 - PreviousWorldPose;
-	}
-	const bool Resume = Device.dwFrame - WorldPoseFrame > 1;
 	WorldPoseFrame = Device.dwFrame;
-	if (Resume || !RenderPoses[PreviousWorldPose])
-	{
-		// Seed from live bones after a visibility gap or a mode switch.
-		const bool ReadPose = std::exchange(ReadWorldRenderPose, false);
-		xr_scope_exit RestoreReadPose([ReadPose] { ReadWorldRenderPose = ReadPose; });
-		xrCriticalSectionGuard Guard(UCalc_Mutex);
-		CalculateBones(true);
-		CaptureWorldRenderPose(PreviousWorldPose);
-		// The read bank already holds this frame. Keep it selected next frame
-		// instead of scheduling a second calculation and copy into the other bank.
-		return false;
-	}
 	return true;
 }
 
-void CKinematics::PublishWorldRenderPose()
+bool CKinematics::BeginPoseMatrices()
 {
-	if (WorldPoseFrame != Device.dwFrame)
-	{
-		return;
-	}
-
-	// The read bank is fixed for this frame. Publish into the other bank for the next frame.
-	const bool ReadPose = std::exchange(ReadWorldRenderPose, false);
-	xr_scope_exit RestoreReadPose([ReadPose] { ReadWorldRenderPose = ReadPose; });
 	xrCriticalSectionGuard Guard(UCalc_Mutex);
-	CalculateBones(true);
-	CaptureWorldRenderPose(1 - PreviousWorldPose);
-	WorldPoseReady.store(true, std::memory_order_release);
+	if (Type != MT_SKELETON_ANIM || UCalc_Time == RDEVICE.dwTimeGlobal)
+	{
+		return false;
+	}
+	// Track advancement can dispatch game callbacks. Only sample animation
+	// channels in parallel, then apply the hierarchy and callbacks in order.
+	OnCalculateBones();
+	return UCalc_Time != RDEVICE.dwTimeGlobal;
+}
+
+void CKinematics::CalculatePoseMatrices()
+{
+	PROF_EVENT("Render.WorldBones.LocalMatrices");
+	xrCriticalSectionGuard Guard(UCalc_Mutex);
+	LocalMatrices.resize(LL_BoneCount());
+	for (u16 Index = 0; Index < LL_BoneCount(); ++Index)
+	{
+		CBoneInstance Instance = bone_instances[Index];
+		BuildBoneMatrix(bones->at(Index), Instance, &Fidentity, u8(-1));
+		LocalMatrices[Index] = Instance.mTransform;
+	}
+}
+
+void CKinematics::PublishWorldRenderPose(bool MatricesReady, PaletteBatch* Deferred)
+{
+	const bool ReadPose = std::exchange(ReadWorldRenderPose, false);
+	xr_scope_exit Restore([ReadPose] { ReadWorldRenderPose = ReadPose; });
+	xrCriticalSectionGuard Guard(UCalc_Mutex);
+	PrimaryPending = false;
+	CalculateBonesImpl(true, true, MatricesReady ? LocalMatrices.data() : nullptr);
+	CaptureWorldRenderPose(Deferred);
+}
+
+void CKinematics::FinishWorldRenderPose()
+{
+	// Only a real animation update can produce side effects. A game update
+	// earlier in this frame may already have run the full callback.
+	if (std::exchange(PrimaryPending, false) && Update_Callback && Update_Callback == PoseCallbacks.Full && PoseCallbacks.Primary)
+	{
+		PROF_EVENT("Render.WorldBones.PostPoseCallbacks");
+		PoseCallbacks.Primary(this);
+	}
 }
 
 void CKinematics::PrepareWorldRenderPose()
@@ -100,40 +124,24 @@ void CKinematics::PrepareWorldRenderPose()
 	if (QueueWorldRenderPose())
 	{
 		PublishWorldRenderPose();
+		FinishWorldRenderPose();
 	}
 }
 
 CKinematics::RenderPose* CKinematics::GetWorldRenderPose() const
 {
-	if (!ReadWorldRenderPose || !g_bRendering.load(std::memory_order_relaxed) || Device.dwFrame - WorldPoseFrame > 1)
+	if (!ReadWorldRenderPose || !g_bRendering.load(std::memory_order_relaxed) || WorldPoseFrame != Device.dwFrame)
 	{
 		return nullptr;
 	}
-
-	// Shadow playback can encounter a skeleton before it is queued for this frame.
-	const bool PublishedEarlier = WorldPoseFrame != Device.dwFrame && WorldPoseReady.load(std::memory_order_acquire);
-	auto* Pose = RenderPoses[PublishedEarlier ? 1 - PreviousWorldPose : PreviousWorldPose].get();
-	if (Pose && WorldPoseProfileFrame != Device.dwFrame)
-	{
-		WorldPoseProfileFrame = Device.dwFrame;
-		if (Device.dwFrame - Pose->Frame == 1)
-		{
-			++WorldPoseUsage.PreviousFrame;
-		}
-		else if (Pose->Frame != Device.dwFrame)
-		{
-			++WorldPoseUsage.Reused;
-		}
-	}
-	return Pose;
+	return WorldPose && WorldPose->Frame == Device.dwFrame ? WorldPose.get() : nullptr;
 }
 
 xr_shared_ptr<const xr_vector<Fmatrix>> CKinematics::ShareWorldRenderPalette() const
 {
 	if (const auto* Pose = GetWorldRenderPose())
 	{
-		const auto& Owner = RenderPoses[Pose == RenderPoses[PreviousWorldPose].get() ? PreviousWorldPose : 1 - PreviousWorldPose];
-		return {Owner, &Pose->Skin};
+		return {WorldPose, &Pose->Skin};
 	}
 	return {};
 }
@@ -146,6 +154,11 @@ bool CKinematics::HasCurrentPose()
 #endif
 
 void CKinematics::CalculateBones(bool bForceExact)
+{
+	CalculateBonesImpl(bForceExact, false);
+}
+
+void CKinematics::CalculateBonesImpl(bool bForceExact, [[maybe_unused]] bool PublishingPose, const Fmatrix* Local)
 {
 	PROF_EVENT("CKinematics::CalculateBones");
 #if RENDER == R_R4
@@ -164,7 +177,10 @@ void CKinematics::CalculateBones(bool bForceExact)
 #if RENDER != R_R4
 	xrCriticalSectionGuard guard(&UCalc_Mutex);
 #endif
-	OnCalculateBones();
+	if (!Local)
+	{
+		OnCalculateBones();
+	}
 
 	if (!bForceExact && (RDEVICE.dwTimeGlobal < (UCalc_Time + UCalc_Interval)))	
 		return;	// early out for "slow" update
@@ -188,7 +204,10 @@ void CKinematics::CalculateBones(bool bForceExact)
 	}
 #endif
 
-	Bone_Calculate(bones->at(iRoot),&Fidentity);
+	{
+		xrCriticalSectionGuard HierarchyGuard(UCalc_Mutex2);
+		CalculateHierarchy(bones->at(iRoot), &Fidentity, Local);
+	}
 #ifdef DEBUG
 	check_kinematics				(this, dbg_name.c_str() );
 	if (CountRenderAnimation)
@@ -230,8 +249,18 @@ void CKinematics::CalculateBones(bool bForceExact)
 	}
 
 	//
-	if (Update_Callback)
-		Update_Callback(this);
+	auto Callback = Update_Callback;
+#if RENDER == R_R4
+	if (PublishingPose && Callback && Callback == PoseCallbacks.Full)
+	{
+		PrimaryPending = PoseCallbacks.Primary != nullptr;
+		Callback = PoseCallbacks.Pose;
+	}
+#endif
+	if (Callback)
+	{
+		Callback(this);
+	}
 }
 
 #ifdef DEBUG
@@ -261,7 +290,7 @@ void CKinematics::BuildBoneMatrix( const CBoneData* bd, CBoneInstance &bi, const
 	bi.mTransform.mul_43(*parent,bd->bind_transform);
 }
 
-void CKinematics::CLBone( const CBoneData* bd, CBoneInstance &bi, const Fmatrix *parent, u8 channel_mask /*= (1<<0)*/)
+void CKinematics::CLBone( const CBoneData* bd, CBoneInstance &bi, const Fmatrix *parent, u8 channel_mask, const Fmatrix* Local)
 {
 	u16 SelfID = bd->GetSelfID();
 
@@ -274,7 +303,14 @@ void CKinematics::CLBone( const CBoneData* bd, CBoneInstance &bi, const Fmatrix 
 		}
 		else
 		{
-			BuildBoneMatrix( bd, bi, parent, channel_mask );
+			if (Local)
+			{
+				bi.mTransform.mul_43(*parent, Local[SelfID]);
+			}
+			else
+			{
+				BuildBoneMatrix(bd, bi, parent, channel_mask);
+			}
 #ifndef MASTER_GOLD
 			R_ASSERT2( _valid( bi.mTransform ), "anim kils bone matrix" ); 
 #endif // #ifndef MASTER_GOLD
@@ -322,15 +358,20 @@ void CKinematics::Bone_GetAnimPos(Fmatrix& pos,u16 id,u8 mask_channel, bool igno
 	pos.c.set(last_c);
 }
 
-void CKinematics::Bone_Calculate(CBoneData* bd, Fmatrix *parent)
+void CKinematics::Bone_Calculate(CBoneData* bd, Fmatrix* parent)
 {
-	xrCriticalSectionGuard guard(&UCalc_Mutex2);
+	xrCriticalSectionGuard Guard(UCalc_Mutex2);
+	CalculateHierarchy(bd, parent, nullptr);
+}
+
+void CKinematics::CalculateHierarchy(CBoneData* bd, Fmatrix* parent, const Fmatrix* Local)
+{
 	u16 SelfID = bd->GetSelfID();
 	CBoneInstance &BONE_INST = bone_instances[SelfID];
-	CLBone( bd, BONE_INST, parent, u8(-1) );
+	CLBone(bd, BONE_INST, parent, u8(-1), Local);
 	// Calculate children
 	for (CBoneData* BD : bd->children)
-		Bone_Calculate(BD, &BONE_INST.mTransform);
+		CalculateHierarchy(BD, &BONE_INST.mTransform, Local);
 
 }
 

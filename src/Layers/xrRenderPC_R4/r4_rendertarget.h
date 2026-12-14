@@ -126,6 +126,10 @@ public:
 	IRHISurface*				rt_smap_depth_sun_tex;
 	IRHIDepthStencilView*		rt_smap_depth_sun_dsv[3];
 	ref_texture					rt_smap_depth_sun;
+	xr_array<ID3D11Texture2D*, 3> SunStaticDepth{};
+	bool SaveSunDepth(u32 Index);
+	void RestoreSunDepth(u32 Index);
+	void ReleaseSunDepth();
 
 	// 
 	ref_rt						rt_Accumulator;		// 64bit		(r,g,b,specular)

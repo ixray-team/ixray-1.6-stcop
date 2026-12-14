@@ -408,12 +408,9 @@ void CKinematics::Spawn			()
 {
 #if RENDER == R_R4
 	WorldPoseFrame = u32(-1);
-	WorldPoseProfileFrame = u32(-1);
-	PreviousWorldPose = 0;
-	PoseOnlyUpdateCallback = nullptr;
-	WorldPoseReady.store(false, std::memory_order_relaxed);
-	RenderPoses[0].reset();
-	RenderPoses[1].reset();
+	PrimaryPending = false;
+	PoseCallbacks = {};
+	WorldPose.reset();
 	BonesHistory_Invalidate();
 #endif
 	inherited::Spawn			();

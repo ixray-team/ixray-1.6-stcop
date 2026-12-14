@@ -781,13 +781,56 @@ bool CGameObject::TestServerFlag(u32 Flag) const
 	return					(m_server_flags.test(Flag));
 }
 
+void AttachmentCallback(IKinematics* Kinematics);
+void ActionCallback(IKinematics* Kinematics);
+
+namespace
+{
+	void ApplyPrimaryVisualCallbacks(IKinematics* Kinematics)
+	{
+		auto* Object = static_cast<CObject*>(Kinematics->GetUpdateCallbackParam());
+		if (!Object)
+		{
+			return;
+		}
+		for (auto Callback : static_cast<CGameObject*>(Object)->visual_callbacks())
+		{
+			if (Callback == AttachmentCallback || Callback == ActionCallback)
+			{
+				Callback(Kinematics);
+			}
+		}
+	}
+
+	IKinematics::WorldPoseCallbacks GetWorldPoseCallbacks(CGameObject& Object)
+	{
+		IKinematics::WorldPoseCallbacks Result;
+		for (auto Callback : Object.visual_callbacks())
+		{
+			if (TIKLimbsController::IsPoseOnlyCallback(Callback) && !Result.Pose)
+			{
+				Result.Pose = Callback;
+			}
+			else if (Callback == AttachmentCallback || Callback == ActionCallback)
+			{
+				Result.Primary = ApplyPrimaryVisualCallbacks;
+			}
+			else
+			{
+				// Unknown callbacks must keep the original synchronous ordering.
+				return {};
+			}
+			Result.Full = VisualCallback;
+		}
+		return Result;
+	}
+}
+
 static void UpdatePoseCallbackPolicy(CGameObject& Object)
 {
-	const auto& Callbacks = Object.visual_callbacks();
-	const bool PoseOnly = !Callbacks.empty() && std::ranges::all_of(Callbacks, TIKLimbsController::IsPoseOnlyCallback);
 	if (auto* Kinematics = PKinematics(Object.Visual()))
 	{
-		Kinematics->SetPoseOnlyUpdateCallback(PoseOnly ? VisualCallback : nullptr);
+		Kinematics->SetWorldPoseCallbacks(GetWorldPoseCallbacks(Object));
 	}
 }
 

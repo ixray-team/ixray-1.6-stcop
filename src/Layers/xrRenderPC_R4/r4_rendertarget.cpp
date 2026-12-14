@@ -1072,12 +1072,52 @@ void CRenderTarget::CreateFSTriangle()
 	FSTriangleGeom.create(FVF::F_TL, FSTriangleVB, FSTriangleIB);
 }
 
+bool CRenderTarget::SaveSunDepth(u32 Index)
+{
+	auto* Source = static_cast<ID3D11Texture2D*>(rt_smap_depth_sun_tex->GetRawTexture());
+	auto*& Depth = SunStaticDepth[Index];
+	if (!Depth)
+	{
+		D3D11_TEXTURE2D_DESC Desc{};
+		Source->GetDesc(&Desc);
+		Desc.ArraySize = 1;
+		Desc.BindFlags = D3D11_BIND_DEPTH_STENCIL;
+		if (FAILED(RDevice->CreateTexture2D(&Desc, nullptr, &Depth)))
+		{
+			return false;
+		}
+	}
+
+	// Copy the whole depth subresource before drawing any moving casters.
+	GRHI->SetDepthStencilView(nullptr);
+	GRHI->ApplyRenderTargetChange();
+	RContext->CopySubresourceRegion(Depth, 0, 0, 0, 0, Source, Index, nullptr);
+	GRHI->SetDepthStencilView(rt_smap_depth_sun_dsv[Index]);
+	GRHI->ApplyRenderTargetChange();
+	return true;
+}
+
+void CRenderTarget::RestoreSunDepth(u32 Index)
+{
+	auto* Destination = static_cast<ID3D11Texture2D*>(rt_smap_depth_sun_tex->GetRawTexture());
+	RContext->CopySubresourceRegion(Destination, Index, 0, 0, 0, SunStaticDepth[Index], 0, nullptr);
+}
+
+void CRenderTarget::ReleaseSunDepth()
+{
+	for (auto*& Depth : SunStaticDepth)
+	{
+		_RELEASE(Depth);
+	}
+}
+
 CRenderTarget::~CRenderTarget	()
 {
 	SpotLightRecorder.reset();
 	ReleaseSunHOM();
 	_RELEASE					(t_ss_async);
 
+	ReleaseSunDepth();
 	rt_smap_depth_sun->surface_set(nullptr);
 	_RELEASE(rt_smap_depth_sun_tex);
 

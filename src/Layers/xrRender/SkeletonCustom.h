@@ -81,8 +81,9 @@ public:
 #ifdef DEBUG
 	bool						dbg_single_use_marker;
 #endif
-			void				Bone_Calculate		(CBoneData* bd, Fmatrix* parent);
-			void				CLBone				(const CBoneData* bd, CBoneInstance &bi, const Fmatrix *parent, u8 mask_channel = (1<<0));
+	void Bone_Calculate(CBoneData* bd, Fmatrix* parent) override;
+	void CalculateHierarchy(CBoneData* bd, Fmatrix* parent, const Fmatrix* Local);
+	void CLBone(const CBoneData* bd, CBoneInstance& bi, const Fmatrix* parent, u8 mask_channel = (1 << 0), const Fmatrix* Local = nullptr);
 
 			void				BoneChain_Calculate	(const CBoneData* bd, CBoneInstance &bi,u8 channel_mask, bool ignore_callbacks);
 			void				Bone_GetAnimPos		(Fmatrix& pos,u16 id, u8 channel_mask, bool ignore_callbacks);
@@ -348,6 +349,7 @@ public:
 
 	// Main functionality
 	virtual void					CalculateBones				(bool bForceExact	=	false);		// Recalculate skeleton
+	void CalculateBonesImpl(bool ForceExact, bool PublishingPose, const Fmatrix* Local = nullptr);
 	void							CalculateBones_Invalidate	();
 	void							Callback					(UpdateCallback C, void* Param)		{	Update_Callback	= C; Update_Callback_Param	= Param;	}
 
@@ -355,11 +357,12 @@ public:
 	virtual void					SetUpdateCallback(UpdateCallback pCallback) {Update_Callback = pCallback;}
 #if RENDER == R_R4
 	bool HasCurrentPose();
-	void SetPoseOnlyUpdateCallback(UpdateCallback Callback) override { PoseOnlyUpdateCallback = Callback; }
-	UpdateCallback GetPoseOnlyUpdateCallback() const override { return PoseOnlyUpdateCallback; }
-	bool CanPublishWorldRenderPose() const { return !Update_Callback || Update_Callback == PoseOnlyUpdateCallback; }
+	void SetWorldPoseCallbacks(const WorldPoseCallbacks& Callbacks) override { PoseCallbacks = Callbacks; }
+	WorldPoseCallbacks GetWorldPoseCallbacks() const override { return PoseCallbacks; }
+	bool CanPublishWorldRenderPose() const { return !Update_Callback || Update_Callback == PoseCallbacks.Full; }
 	struct RenderPose
 	{
+		void BuildPalette();
 		xr_vector<CBoneInstance> Instances;
 		xr_vector<Fmatrix> Skin;
 		xr_vector<dxRender_Visual*> Children;
@@ -368,15 +371,13 @@ public:
 		vis_data Bounds;
 		u32 Frame = u32(-1);
 	};
-	struct PoseUsage
-	{
-		u32 PreviousFrame = 0;
-		u32 Reused = 0;
-	};
 	static thread_local bool ReadWorldRenderPose;
-	static thread_local PoseUsage WorldPoseUsage;
 	bool QueueWorldRenderPose();
-	void PublishWorldRenderPose();
+	bool BeginPoseMatrices();
+	void CalculatePoseMatrices();
+	using PaletteBatch = xr_vector<xr_shared_ptr<RenderPose>>;
+	void PublishWorldRenderPose(bool MatricesReady = false, PaletteBatch* Deferred = nullptr);
+	void FinishWorldRenderPose();
 	void PrepareWorldRenderPose();
 	RenderPose* GetWorldRenderPose() const;
 	xr_shared_ptr<const xr_vector<Fmatrix>> ShareWorldRenderPalette() const;
@@ -390,13 +391,12 @@ public:
 		return vis;
 	}
 private:
-	void CaptureWorldRenderPose(u8 Index);
-	UpdateCallback PoseOnlyUpdateCallback = nullptr;
-	xr_shared_ptr<RenderPose> RenderPoses[2];
-	mutable u32 WorldPoseProfileFrame = u32(-1);
-	xr_atomic_bool WorldPoseReady{false};
+	void CaptureWorldRenderPose(PaletteBatch* Deferred);
+	WorldPoseCallbacks PoseCallbacks;
+	xr_vector<Fmatrix> LocalMatrices;
+	xr_shared_ptr<RenderPose> WorldPose;
 	u32 WorldPoseFrame = u32(-1);
-	u8 PreviousWorldPose = 0;
+	bool PrimaryPending = false;
 	xr_vector<Fmatrix> RenderHistory[2];
 	u8 RenderHistoryIndex = 0;
 public:

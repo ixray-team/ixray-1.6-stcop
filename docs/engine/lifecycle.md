@@ -6,8 +6,8 @@ Entry: `CApplication::Run` in `src/xrPlay/Application.cpp`.
 BeginPlay
 InitEngine
 MigrateToGameWindow
-EngineLoopAndDestroy → Device.Run
-EndPlay → Core._destroy
+EngineLoopAndDestroy в†’ Device.Run
+EndPlay в†’ Core._destroy
 ```
 
 After `BeginPlay`, `Run` starts the splash thread unless `-autotest` is active, then calls `SteamWorks.BeginPlay()`. Non-`DEBUG_DRAW` Windows builds take a single-instance mutex.
@@ -16,13 +16,13 @@ After `BeginPlay`, `Run` starts the splash thread unless `-autotest` is active, 
 
 1. `SDL_Init` (audio, video, gamepad, events)
 2. `Debug._initialize`
-3. `EnumerateDisplayModes` (fallback 1024×768)
+3. `EnumerateDisplayModes` (fallback 1024Г—768)
 4. `g_AppInfo.Window`: `SDL_WINDOW_HIDDEN` on Windows; the flag is replaced by `SDL_WINDOW_VULKAN` off Windows
 5. `EngineLoadStage1(CommandLine)`
 
 ## InitEngine
 
-Stages 1–5 are in `src/xrEngine/x_ray.cpp`. Stages between them are in `CApplication::InitEngine`. `Device.Run` is `EngineLoopAndDestroy`, after stage 5 returns.
+Stages 1вЂ“5 are in `src/xrEngine/x_ray.cpp`. Stages between them are in `CApplication::InitEngine`. `Device.Run` is `EngineLoopAndDestroy`, after stage 5 returns.
 
 | Order | Call | Effect |
 | --- | --- | --- |
@@ -37,9 +37,9 @@ Stages 1–5 are in `src/xrEngine/x_ray.cpp`. Stages between them are in `CAppli
 | 4b | `LoadCustomSettings` | execute `ixray_settings/default_settings*.ltx` |
 | 5 | `EngineLoadStage5` | `pApp`, `g_pGamePersistent`, spatial DBs |
 
-`InitSettings`: `$game_config$/system.ltx` → `pSettings`, `game.ltx` → `pGameIni`. Missing file aborts. FS root: `-fsltx` or `fsgame.ltx`.
+`InitSettings`: `$game_config$/system.ltx` в†’ `pSettings`, `game.ltx` в†’ `pGameIni`. Missing file aborts. FS root: `-fsltx` or `fsgame.ltx`.
 
-Stage 4 order: `InitSound1` (`-nosound`) → `execUserScript` (`default_controls`, config file) → `InitSound2` → `-start` / `-load` → `CFontManager` → `Device.InitRenderDevice(Engine.External.GetAPI())` (creates `GRHI`; D3D11 for R4, D3D9 otherwise) → `Device.Create`.
+Stage 4 order: `InitSound1` (`-nosound`) в†’ `execUserScript` (`default_controls`, config file) в†’ `InitSound2` в†’ `-start` / `-load` в†’ `CFontManager` в†’ `Device.InitRenderDevice(Engine.External.GetAPI())` (creates `GRHI`; D3D11 for R4, D3D9 otherwise) в†’ `Device.Create`.
 
 Stage 5:
 
@@ -57,7 +57,7 @@ Device.m_pRender->PostCreate()
 ```text
 while !quiting:
     GRHI->BeginFrame()
-    SDL_PollEvent → on_event   # sets quiting on close
+    SDL_PollEvent в†’ on_event   # sets quiting on close
     on_idle()
 ```
 
@@ -74,9 +74,9 @@ while !quiting:
 | | `secondary_tasks.wait()`, `EndRender` |
 | | R4 publishes completed camera queues without waiting for static geometry |
 
-`FrameMove`: `dwFrame++`, smooth `fTimeDelta` (clamp `EPS_S`…`0.1`), `seqFrame`. Paused: `fTimeDelta = 0` then still clamped. Dedicated server ignores `Pause`.
+`FrameMove`: `dwFrame++`, smooth `fTimeDelta` (clamp `EPS_S`вЂ¦`0.1`), `seqFrame`. Paused: `fTimeDelta = 0` then still clamped. Dedicated server ignores `Pause`.
 
-`g_loading_events` consumers include `CLevel::net_start1`…`net_start6`. `net_start4` pops itself, `push_front`s `net_start_client1`…`6`, returns false so `on_idle` does not pop the new front that frame.
+`g_loading_events` consumers include `CLevel::net_start1`вЂ¦`net_start6`. `net_start4` pops itself, `push_front`s `net_start_client1`вЂ¦`6`, returns false so `on_idle` does not pop the new front that frame.
 
 ## Threads
 
@@ -99,7 +99,13 @@ The worker registers its thread with the profiler. `Render.StaticScene.BuildGrap
 
 R4 queues sun and rain views before drawing the main scene. The main scene supplies local lights. On `X-Ray Static Geometry`, `Render.Subspace.CollectStatic` traverses portals, saves sector frustums and builds static shadow queues. Before starting `GameThread`, the primary thread publishes a sealed batch only when all its static jobs have finished. Otherwise it keeps the previous static views.
 
-During `Render.Subspace.CurrentDynamics` the primary thread queries current spatial bounds against the published sun and spot views. It captures each caster and its attachments once across those views, using the same skeletal pose as the camera pass. Only dynamic queues are rebuilt each frame. The player retains a separate sun pass. A cached sun slice is redrawn if it contains dynamic casters or contained them on its last draw, so departing casters leave no residual depth. Rain and reflection views remain static.
+In R4 mode `r4_world_bones_prepare 2`, `GetGameRenderPreparation` starts the dedicated `X-Ray World Dynamics` thread and returns a wait callback to the game scheduler. Rendering starts immediately. The worker publishes the actor and attachments first so first-person legs can use the current pose while world preparation continues. When early static submission is enabled, the renderer can collect the HUD and draw its scope mask before writing world depth. Once the worker has frozen all caster transforms and palettes, the renderer submits camera dynamics while shadow tasks build their queues. Local shadow recording and the decision to refresh cached sun slices wait for those queues. Static capture writes to a separate batch.
+
+On the worker, `Render.WorldBones.Queue` walks the spatial tree once for the camera and published shadow views. `Render.Subspace.CurrentDynamics` snapshots bounds and sectors, then dispatches view culling and local matrix sampling to the task pool. The dynamics thread applies the hierarchy and IK, updates attachments and gathers each caster once. After the last live read, the worker releases the game thread. It packs the skinning palettes from captured bone instances while the game can update live objects. The actor palette is packed immediately for early HUD access. Camera and shadow passes share the current frame's palettes. Independent view tasks restore static items and rebuild dynamic queues from snapshots. At frame end, OnRenderTasksFinished joins the producer even if rendering skipped the shadow passes.
+
+In Optick, compare `Render.Subspace.PrepareFrame` with `Render.GBuffer.EarlyStatic` on the render thread. `Render.Subspace.WaitForActor`, `Render.Subspace.WaitForPoses` and `Render.Subspace.WaitForDynamics` measure waits for the player, the camera and the shadow queues respectively. The game thread reports `Render.Subspace.WaitForGameInputs` until live pose callbacks and caster capture finish. Compare `g_hud OnFrameMT` and `Sheduler` with `Render.WorldBones.BuildPalettes` and `Render.Subspace.BuildDynamicView` to measure actual overlap.
+
+With `r4_sun_shadow_cache` enabled, the renderer can reuse a matching set of three sun views while the camera and sun remain stable and the capture is at most 64 ms old. All three views refresh together. For slices with dynamic casters, R4 saves opaque static depth after the HOM and static passes. It restores that depth before drawing current casters, the player and grass, including one last refresh when a caster leaves. Each saved 2048 x 2048 D32 slice costs 16 MiB. If allocation fails, the slice falls back to a full redraw. In `r4_sun_shadow_cache_stats`, `reused` counts skipped view preparations. The slice counters `static` and `restored` distinguish full depth rebuilds from GPU copies. Rain and reflection views remain static.
 
 VSLR builds and draws its cubemap from the current camera. Each face reuses its static draw queues while the view, sector and culling settings match. Updates appear as `Render.VSLR.BuildGraph` on the primary thread in Optick.
 
@@ -117,15 +123,15 @@ xrEngine.exe -autotest -autotest_frames 120 -autotest_warmup 150 -autotest_timeo
 
 | Flag | Default | Effect |
 | --- | --- | --- |
-| `-autotest` | — | Hide the game window every frame, force windowed mode, suppress the error window, disable sound and mouse capture, set `rs_fps_limit` and `rs_main_menu_fps_limit` to 0, gather statistics and write the report |
+| `-autotest` | вЂ” | Hide the game window every frame, force windowed mode, suppress the error window, disable sound and mouse capture, set `rs_fps_limit` and `rs_main_menu_fps_limit` to 0, gather statistics and write the report |
 | `-autotest_frames N` | 120 | Measured frames |
 | `-autotest_warmup N` | 150 | Level frames skipped before measuring |
 | `-autotest_timeout S` | 300 | `exit` after this many seconds |
 | `-autotest_out <path>` | `$logs$\autotest.csv` | Timing report. One path token |
 | `-autotest_hash` | off | Per-frame CRC of the swapchain into the `hash` column |
 | `-autotest_shot [N]` | off | `$logs$\autotest_NNNN.tga` every N measured frames. Flag with no N means every frame |
-| `-autotest_post_cmd <cmd>` | — | One console command on the level when warmup ends, run at the start of the next frame before the game thread (for example `set_weather default_rain` or `save name`). Place it before `-autotest_cmd` |
-| `-autotest_cmd <cmds>` | — | Console commands once the main menu is up and `g_loading_events` is empty. Split on `;`. Also runs `keypress_on_start 0` |
+| `-autotest_post_cmd <cmd>` | вЂ” | One console command on the level when warmup ends, run at the start of the next frame before the game thread (for example `set_weather default_rain` or `save name`). Place it before `-autotest_cmd` |
+| `-autotest_cmd <cmds>` | вЂ” | Console commands once the main menu is up and `g_loading_events` is empty. Split on `;`. Also runs `keypress_on_start 0` |
 
 `-autotest_cmd` copies the rest of `Core.Params`. Put it last. `-autotest_post_cmd` stops at the next ` -autotest` flag.
 
@@ -134,8 +140,8 @@ CSV columns: `frame,calc_ms,dump_ms,total_ms,calls,verts,polys,static_dips,hash`
 Log tail:
 
 ```text
-~ [autotest] frames=… errors=… out=…
-~ [autotest] median calc=…ms dump=…ms total=…ms
+~ [autotest] frames=вЂ¦ errors=вЂ¦ out=вЂ¦
+~ [autotest] median calc=вЂ¦ms dump=вЂ¦ms total=вЂ¦ms
 ~ [autotest] RESULT: PASS|FAIL
 ```
 

@@ -143,6 +143,11 @@ void CRender::ResetSunShadowCache()
 	SunReuseCount = 0;
 	SunUpdatedMask = 0;
 	SunDynamicDrawnMask = 0;
+	SunStaticDepthMask = 0;
+	SunRestoreMask = 0;
+	SunStaticDrawCount = 0;
+	SunRestoreCount = 0;
+	KeepSunDepth = false;
 }
 
 int CRender::GetSunShadowCacheMode() const
@@ -171,6 +176,10 @@ void CRender::BeginSunShadowFrame()
 	if (Mode != LastSunCacheMode)
 	{
 		ResetSunShadowCache();
+		if (!Mode)
+		{
+			Target->ReleaseSunDepth();
+		}
 		LastSunCacheMode = Mode;
 	}
 
@@ -216,6 +225,8 @@ void CRender::DumpSunShadowCache() const
 {
 	Msg("* sun shadow cache: mode=%d updates=%u reused=%u last_frame=%u rendered_mask=%u",
 		GetSunShadowCacheMode(), SunUpdateCount, SunReuseCount, LastSunUpdateFrame, SunUpdatedMask);
+	Msg("* sun shadow slices: static=%u restored=%u restore_mask=%u cached_mask=%u",
+		SunStaticDrawCount, SunRestoreCount, SunRestoreMask, SunStaticDepthMask);
 	for (u32 Index = 0; Index < m_sun_cascades.size(); ++Index)
 	{
 		const sun::cascade& Cascade = m_sun_cascades[Index];
@@ -269,58 +280,46 @@ bool CRender::PrepareSunShadows()
 	// The cascade volumes are chained. Publishing a subset moves the seam against older maps.
 	const auto* First = Subspaces.GetView(SubspaceCapture::ViewType::Sun);
 	const auto& Cached = m_sun_cascades.front();
-	bool Complete = First && (!Cached.IsValid || Cached.CaptureFrame != First->Frame);
+	bool MatchingSet = First != nullptr;
 	for (u32 Index = 0; Index < m_sun_cascades.size(); ++Index)
 	{
 		auto* Graph = Subspaces.GetView(SubspaceCapture::ViewType::Sun, Index);
 		SunShadowGraphs[Index] = Graph;
-		Complete = Complete && Graph && Graph->Frame == First->Frame &&
+		MatchingSet = MatchingSet && Graph && Graph->Frame == First->Frame &&
 			Graph->SunPlacement == GetSunCascadePlacement(Index) && Graph->CoverageSize == m_sun_cascades[Index].size;
 	}
+	const bool Complete = MatchingSet && (!Cached.IsValid || Cached.CaptureFrame != First->Frame);
+	if (Complete || !MatchingSet)
+	{
+		SunStaticDepthMask = 0;
+	}
 	SunUpdatedMask = Complete ? (1u << m_sun_cascades.size()) - 1 : 0;
-	if (!Complete)
+	// A new cascade set redraws all slices. Reused slices need current
+	// caster visibility, which mode 2 publishes during the static pass.
+	if (Complete || !PublishWorldPoses)
 	{
-		for (u32 Index = 0; Index < m_sun_cascades.size(); ++Index)
-		{
-			const auto* Graph = SunShadowGraphs[Index];
-			const auto& Cascade = m_sun_cascades[Index];
-			const u32 Mask = 1u << Index;
-			// Refresh cached depth for current casters and erase shadows left by departing casters.
-			if (Graph && Cascade.IsValid && Graph->Frame == Cascade.CaptureFrame &&
-				((SunDynamicDrawnMask & Mask) || !Graph->Visuals.empty() || Subspaces.HasSunActor(*Graph)))
-			{
-				SunUpdatedMask |= Mask;
-			}
-		}
+		PrepareDynamicSunShadows();
 	}
-	if (SunUpdatedMask && g_SunShadowRecording && !Device.IsEditorMode())
-	{
-		if (!SunShadowRecorder)
-		{
-			SunShadowRecorder = xr_make_unique<SpotShadowRecording>(SpotShadowRecording::Kind::Sun);
-		}
-		SunShadowRecorder->PrepareDirectional(*this, SunShadowGraphs, SunUpdatedMask);
-	}
+	KeepSunDepth = false;
 	if (!Subspaces.CanQueueViews())
 	{
 		return true;
 	}
 
-	// Skip one capture only after a recent set arrives and the view is stable enough to reuse it.
-	constexpr u32 MaxFrameTimeForReuse = 12;
-	constexpr u32 MaxCaptureAgeForReuse = 20;
+	// Bound wind and lighting lag by elapsed time, independent of frame rate.
+	constexpr u32 MaxCaptureAgeForReuse = 64;
 	constexpr float MaxReuseCameraDistance = 0.15f;
 	constexpr float MinReuseViewDot = 0.99985f; // Approximately one degree.
 	constexpr float MinReuseSunDot = 0.99999f;
 	const Fvector Direction = Fvector(Sun->direction).normalize();
-	if (Complete && GetSunShadowCacheMode() > 0 && !ClearBB &&
-		Device.dwTimeDelta <= MaxFrameTimeForReuse &&
+	if (MatchingSet && GetSunShadowCacheMode() > 0 && !ClearBB &&
 		Device.dwTimeContinual - First->SunCaptureTime <= MaxCaptureAgeForReuse &&
 		First->Options.Camera.distance_to_sqr(Device.vCameraPosition) <= _sqr(MaxReuseCameraDistance) &&
 		First->SunViewDirection.dotproduct(Device.vCameraDirection) >= MinReuseViewDot &&
 		fsimilar(First->Options.Fov, Device.fFOV) && fsimilar(First->SunViewAspect, Device.fASPECT) &&
 		First->Direction.dotproduct(Direction) >= MinReuseSunDot)
 	{
+		KeepSunDepth = true;
 		Subspaces.ReuseSunViews();
 		++SunReuseCount;
 		return true;
@@ -344,6 +343,35 @@ bool CRender::PrepareSunShadows()
 		SealSubspace(Graph);
 	}
 	return true;
+}
+
+void CRender::PrepareDynamicSunShadows()
+{
+	if (!SunUpdatedMask)
+	{
+		for (u32 Index = 0; Index < m_sun_cascades.size(); ++Index)
+		{
+			const auto* Graph = SunShadowGraphs[Index];
+			const auto& Cascade = m_sun_cascades[Index];
+			const u32 Mask = 1u << Index;
+			// Refresh cached depth for current casters and erase shadows left by departing casters.
+			if (Graph && Cascade.IsValid && Graph->Frame == Cascade.CaptureFrame &&
+				((SunDynamicDrawnMask & Mask) || !Graph->Visuals.empty() || Subspaces.HasSunActor(*Graph)))
+			{
+				SunUpdatedMask |= Mask;
+			}
+		}
+	}
+	SunRestoreMask = SunUpdatedMask & SunStaticDepthMask;
+	const u32 StaticMask = SunUpdatedMask & ~SunRestoreMask;
+	if (StaticMask && g_SunShadowRecording && !Device.IsEditorMode())
+	{
+		if (!SunShadowRecorder)
+		{
+			SunShadowRecorder = xr_make_unique<SpotShadowRecording>(SpotShadowRecording::Kind::Sun);
+		}
+		SunShadowRecorder->PrepareDirectional(*this, SunShadowGraphs, StaticMask);
+	}
 }
 #endif
 
@@ -387,7 +415,7 @@ void CRender::render_sun_cascades()
 	if (SunUpdatedMask)
 	{
 		xr_array<const R_dsgraph::RecordedDrawGroups*, 3> Recorded{};
-		if (g_SunShadowRecording && SunShadowRecorder)
+		if ((SunUpdatedMask & ~SunRestoreMask) && g_SunShadowRecording && SunShadowRecorder)
 		{
 			GPU_EVENT(SUN_RECORDED_SHADOW_MAPS);
 			SunShadowRecorder->TryExecuteDirectional(Recorded);
@@ -711,9 +739,19 @@ void CRender::render_sun_cascade(u32 cascade_ind)
 #ifdef USE_DX11
 			RCache.set_Textures(&SunShadowEmptyTextures);
 			GRHI->ShaderResourceCache->Apply();
+			const bool RestoreDepth = (SunRestoreMask & CascadeMask) != 0;
+			if (RestoreDepth)
+			{
+				Target->RestoreSunDepth(cascade_ind);
+				++SunRestoreCount;
+			}
+			else
+			{
+				++SunStaticDrawCount;
+			}
 			Target->u_setrt(Target->rt_smap_surf, nullptr, nullptr, Target->rt_smap_depth_sun_dsv[cascade_ind]);
 			GRHI->ApplyRenderTargetChange();
-			if (!Recorded)
+			if (!RestoreDepth && !Recorded)
 			{
 				GRHI->ClearDepthStencil(Target->rt_smap_depth_sun_dsv[cascade_ind], ERHI_CLEAR_TARGET::DEPTH, 1.f, 0);
 			}
@@ -728,16 +766,31 @@ void CRender::render_sun_cascade(u32 cascade_ind)
 
 				RCache.set_xform_project(fuckingsun->X.D.combine);
 
+#ifdef USE_DX11
+				if (!RestoreDepth)
+				{
+					if (RenderHOM)
+					{
+						Target->RenderSunHOM();
+					}
+					if (!Recorded || !Recorded->StaticComplete)
+					{
+						DrawStaticPasses(mapNormalPasses[0], false, Recorded ? &Recorded->Static : nullptr);
+					}
+					if (KeepSunDepth && (SunDynamicDrawnMask & CascadeMask) && Target->SaveSunDepth(cascade_ind))
+					{
+						SunStaticDepthMask |= CascadeMask;
+					}
+				}
+				DrawMatrixPasses(0, false, nullptr, false);
+				const bool DrawActorSorted = DrawActor && Subspaces.DrawSunActor(*this, *Graph);
+				bSpecial |= DrawActorSorted;
+#else
 				if (RenderHOM)
 				{
-					// Both passes write depth. Add the HOM occluders over the recorded
-					// static geometry without clearing the slice again.
 					Target->RenderSunHOM();
 				}
 				r_dsgraph_render_graph(0, true, Recorded);
-#ifdef USE_DX11
-				const bool DrawActorSorted = DrawActor && Subspaces.DrawSunActor(*this, *Graph);
-				bSpecial |= DrawActorSorted;
 #endif
 
 				if (RenderGrass)

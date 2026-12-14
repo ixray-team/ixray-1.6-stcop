@@ -18,11 +18,11 @@
 #include "../../xrCore/FTimerScope.h"
 #include <cstring>
 
-ICF	float	CalcSSADynamic				(const Fvector& C, float R)
+ICF float CalcSSADynamic(const Fvector& C, float R, const Fmatrix& ViewProjection = Device.mFullTransform)
 {
-    Fvector4 v_res1, v_res2;
-    Device.mFullTransform.transform(v_res1, C);
-    Device.mFullTransform.transform(v_res2, Fvector(C).mad(Device.vCameraRight, R));
+	Fvector4 v_res1, v_res2;
+	ViewProjection.transform(v_res1, C);
+	ViewProjection.transform(v_res2, Fvector(C).mad(Device.vCameraRight, R));
 	return	v_res1.sub(v_res2).magnitude();
 }
 constexpr float base_fov = 67.f;
@@ -43,14 +43,31 @@ static void QueryMainRenderables(xr_vector<ISpatialShared>& Renderables, const C
 		ESPATIAL_TYPE::RENDERABLE | ESPATIAL_TYPE::RENDERABLESHADOW | ESPATIAL_TYPE::PARTICLE | ESPATIAL_TYPE::LIGHTSOURCE, Frustum);
 }
 
-void CRender::QueueWorldBones()
+void CRender::QueueWorldBones(xr_vector<ISpatialShared>* Scene)
 {
 	PROF_EVENT("Render.WorldBones.Queue");
-	WorldBoneFrame = Device.dwFrame;
-	WorldBoneView = Device.mFullTransform;
 	CFrustum Frustum;
 	Frustum.CreateFromMatrix(WorldBoneView, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
-	QueryMainRenderables(WorldRenderables, Frustum);
+	if (Scene)
+	{
+		// A zero plane mask includes off-camera casters in the same traversal.
+		CFrustum All;
+		All.CreateFromMatrix(WorldBoneView, 0);
+		QueryMainRenderables(*Scene, All);
+		WorldRenderables.clear();
+		for (const auto& Spatial : *Scene)
+		{
+			if (Frustum.testSphere_dirty(Spatial->sphere.P, Spatial->sphere.R))
+			{
+				WorldRenderables.push_back(Spatial);
+			}
+		}
+	}
+	else
+	{
+		QueryMainRenderables(WorldRenderables, Frustum);
+	}
+	const bool CollectEarlyLights = !PublishWorldPoses && g_SpotShadowRecordingMode == 2;
 	WorldLights.clear();
 
 	const auto* ViewObject = g_pGameLevel->CurrentViewEntity();
@@ -61,14 +78,14 @@ void CRender::QueueWorldBones()
 	const float FullDetail = FullDetailDistance::Get();
 	for (const auto& Spatial : WorldRenderables)
 	{
-		if ((Spatial->type & ESPATIAL_TYPE::LIGHTSOURCE) != ESPATIAL_TYPE::NONE)
+		if (CollectEarlyLights && (Spatial->type & ESPATIAL_TYPE::LIGHTSOURCE) != ESPATIAL_TYPE::NONE)
 		{
 			WorldLights.push_back(Spatial.get());
 		}
 		if ((Spatial->type & ESPATIAL_TYPE::RENDERABLE) == ESPATIAL_TYPE::NONE ||
 			Device.vCameraPosition.distance_to_sqr(Spatial->sphere.P) >= FogDistanceSquared ||
 			FullDetailDistance::IsBeyond(*Spatial, FullDetail) ||
-			CalcSSADynamic(Spatial->sphere.P, Spatial->sphere.R) <= Spatial->ssa_dyn_factor ||
+			CalcSSADynamic(Spatial->sphere.P, Spatial->sphere.R, WorldBoneView) <= Spatial->ssa_dyn_factor ||
 			GetDistFromCamera(Spatial->sphere.P) >= Spatial->ssa_d_cam)
 		{
 			continue;
@@ -83,13 +100,11 @@ void CRender::QueueWorldBones()
 		{
 			if (PublishWorldPoses)
 			{
-				auto* Renderable = Spatial->dcast_Renderable();
-				auto* Bones = Renderable ? static_cast<CKinematics*>(PKinematics(Renderable->renderable.visual)) : nullptr;
-				// Visual callbacks can update attached game objects while the primary thread submits them.
-				if (!Bones || !Bones->CanPublishWorldRenderPose() || !Bones->QueueWorldRenderPose())
+				if (auto* Renderable = Spatial->dcast_Renderable())
 				{
-					continue;
+					Subspaces.QueuePose(Renderable->renderable.visual);
 				}
+				continue;
 			}
 			WorldBoneInputs.push_back(Spatial);
 		}
@@ -104,12 +119,7 @@ void CRender::CalculateWorldBones()
 	{
 		auto* Renderable = Spatial->dcast_Renderable();
 		auto* Bones = Renderable ? static_cast<CKinematics*>(PKinematics(Renderable->renderable.visual)) : nullptr;
-		if (PublishWorldPoses && Bones)
-		{
-			Bones->PublishWorldRenderPose();
-			++Calculated;
-		}
-		else if (Bones && !Bones->HasCurrentPose())
+		if (Bones && !Bones->HasCurrentPose())
 		{
 			Bones->CalculateBones(true);
 			++Calculated;
@@ -124,6 +134,12 @@ void CRender::WaitForWorldBones()
 {
 	if (PublishWorldPoses)
 	{
+		if (WorldBones.load(std::memory_order_acquire) == WorldBoneState::Running)
+		{
+			PROF_EVENT("Render.Subspace.WaitForPoses");
+			WorldBones.wait(WorldBoneState::Running, std::memory_order_acquire);
+		}
+		CKinematics::ReadWorldRenderPose = true;
 		return;
 	}
 	auto State = WorldBones.load(std::memory_order_acquire);
@@ -223,6 +239,17 @@ bool CRender::render_main(bool deffered, bool DrawStaticBeforeBones, SpotDetailP
 {
 	DiscardCameraStaticDraws();
 	bool StaticDrawn = false;
+	bool HudCollected = false;
+	const auto CollectHud = [&]
+	{
+		PROF_EVENT("Render HUD");
+		// First-person legs use world projection but keep the pose copied by player_hud.
+		const bool Previous = CollectingHud;
+		CollectingHud = true;
+		xr_scope_exit RestoreHud([this, Previous] { CollectingHud = Previous; });
+		g_hud->Render_Last();
+		HudCollected = true;
+	};
 	GPU_EVENT(render_main);
 //	Msg						("---begin");
 	marker					++;
@@ -233,7 +260,15 @@ bool CRender::render_main(bool deffered, bool DrawStaticBeforeBones, SpotDetailP
 	{
 		const bool UsePreparedFrustum = deffered && WorldBoneFrame == Device.dwFrame &&
 			std::memcmp(&WorldBoneView, &Device.mFullTransform, sizeof(Fmatrix)) == 0;
-		if(deffered)
+		if (deffered)
+		{
+			set_Object(nullptr);
+			if (phase == PHASE_NORMAL && WorldBoneFrame != Device.dwFrame)
+			{
+				UpdateMainLightTracking();
+			}
+		}
+		const auto AcquireRenderables = [&]
 		{
 			if (UsePreparedFrustum)
 			{
@@ -243,13 +278,14 @@ bool CRender::render_main(bool deffered, bool DrawStaticBeforeBones, SpotDetailP
 			{
 				QueryMainRenderables(lstRenderablesMain, ViewBase);
 			}
-			set_Object(nullptr);
-			if (phase == PHASE_NORMAL && WorldBoneFrame != Device.dwFrame)
-			{
-				UpdateMainLightTracking();
-			}
+		};
+		if (deffered && !PublishWorldPoses)
+		{
+			AcquireRenderables();
 		}
-		const bool DrawStaticEarly = DrawStaticBeforeBones && mapHUDScopeMask.size() == 0 && !DEV->HasScopeMaskElements();
+		const bool HasScope = DrawStaticBeforeBones && (mapHUDScopeMask.size() != 0 || DEV->HasScopeMaskElements());
+		const bool CollectScopeEarly = HasScope && PublishWorldPoses && CaptureActorShadow;
+		const bool DrawStaticEarly = DrawStaticBeforeBones && (!HasScope || CollectScopeEarly);
 		// Traverse sector/portal structure
 		if (!dont_test_sectors)
 		{
@@ -325,13 +361,30 @@ bool CRender::render_main(bool deffered, bool DrawStaticBeforeBones, SpotDetailP
 		}
 		if (DrawStaticEarly)
 		{
-			// Scope masks require the HUD-first order of the unsplit path.
+			if (CollectScopeEarly)
+			{
+				if (!ActorPoseReady.load(std::memory_order_acquire))
+				{
+					PROF_EVENT("Render.Subspace.WaitForActor");
+					ActorPoseReady.wait(false, std::memory_order_acquire);
+				}
+				CKinematics::ReadWorldRenderPose = true;
+				CollectHud();
+				set_Object(nullptr);
+			}
 			Device.Statistic->RenderCALC.End();
 			{
 				PROF_EVENT("Render.GBuffer.EarlyStatic");
 				CScopeTimer Timer(Device.Statistic->RenderDUMP);
 				rmNormal();
 				Target->phase_scene_begin();
+				if (HudCollected && mapHUDScopeMask.size())
+				{
+					// The lens samples HUD depth before the world writes it.
+					r_dsgraph_render_hud();
+					r_dsgraph_render_scope();
+					Target->phase_scene_begin();
+				}
 				DrawCameraOpaqueStatic();
 			}
 			Device.Statistic->RenderCALC.Begin();
@@ -340,6 +393,10 @@ bool CRender::render_main(bool deffered, bool DrawStaticBeforeBones, SpotDetailP
 		if (deffered && phase == PHASE_NORMAL && WorldBoneFrame == Device.dwFrame)
 		{
 			WaitForWorldBones();
+			if (PublishWorldPoses)
+			{
+				AcquireRenderables();
+			}
 			UpdateMainLightTracking();
 		}
 		PROF_EVENT("add_dynamic")
@@ -478,15 +535,15 @@ bool CRender::render_main(bool deffered, bool DrawStaticBeforeBones, SpotDetailP
 	else
 	{
 		set_Object(0);
+		if (deffered && PublishWorldPoses)
+		{
+			// A missing camera sector skips the dynamic loop but not HUD or shadows.
+			WaitForWorldBones();
+		}
 	}
-	if (g_pGameLevel && psDeviceFlags.test(rsDrawDynamic) && phase == PHASE_NORMAL)
+	if (!HudCollected && g_pGameLevel && psDeviceFlags.test(rsDrawDynamic) && phase == PHASE_NORMAL)
 	{
-		PROF_EVENT("Render HUD");
-		// First-person legs use world projection but keep the pose copied by player_hud.
-		const bool Previous = CollectingHud;
-		CollectingHud = true;
-		xr_scope_exit RestoreHud([this, Previous] { CollectingHud = Previous; });
-		g_hud->Render_Last();
+		CollectHud();
 	}
 	return StaticDrawn;
 }
@@ -699,13 +756,21 @@ void CRender::Render()
 	SpotDetailPreparation SpotDetails = SpotDetailPreparation::NotQueued;
 	const bool StaticDrawn = render_main(true,
 		g_DrawStaticBeforeWorldBones && SplitScene && WorldBoneFrame == Device.dwFrame,
-		g_SpotShadowRecordingMode == 2 ? &SpotDetails : nullptr);
+		g_SpotShadowRecordingMode == 2 && !PublishWorldPoses ? &SpotDetails : nullptr);
 #if defined(IXRAY_PROFILER)
 	OPTICK_TAG("Early static G-buffer mode", g_DrawStaticBeforeWorldBones);
 	OPTICK_TAG("Early static G-buffer used", int(StaticDrawn));
 #endif
 	r_pmask										(true,false);	// disable priority "1"
 	Device.Statistic->RenderCALC.End			();
+	if (PublishWorldPoses)
+	{
+		WaitForDynamics();
+		if (DrawSun && !SunUpdatedMask)
+		{
+			PrepareDynamicSunShadows();
+		}
+	}
 	QueueLightShadows(Lights.package);
 	if (SpotDetails == SpotDetailPreparation::NotQueued)
 	{

@@ -4,9 +4,11 @@
 #include "../../xrCore/_thread_types.h"
 #include "../../xrEngine/Fmesh.h"
 #include <thread>
+#include <semaphore>
 
 class CRender;
 class CSkeletonX;
+class CKinematics;
 class light;
 class FTreeVisual;
 class FTreeVisual_PM;
@@ -253,6 +255,11 @@ public:
 	void Seal() { Sealed = true; }
 	void BuildStatic(Graph& Input);
 	static void BuildStatic(Graph& Input, CPortalTraverser& Traverser);
+	~SubspaceCapture();
+	void StartFrame(xr_delegate<void()> Work);
+	void QueuePose(IRenderVisual* Visual);
+	bool HasPublishedViews() const { return Batches[ReadIndex].Count != 0; }
+	void CaptureCurrentDynamics(bool SunEnabled, const xr_vector<ISpatialShared>* Scene, xr_atomic_bool& GameInputsReady, xr_delegate<void()> PublishCamera);
 	void CaptureDynamics(bool Enabled);
 	void CaptureSunActor(bool Enabled);
 	bool HasSunActor(const Graph& View) const;
@@ -314,6 +321,7 @@ private:
 
 	static void BuildSpotStaticDraws(Graph& Input);
 	static void BuildSpotMatrixDraws(Graph& Input);
+	static void FinishDynamicView(Graph& Input);
 	void ClearSunActorGraph();
 	void CaptureCaster(IRenderable& Renderable, CasterSnapshot& Caster, VisualCache& Visuals);
 	xr_shared_ptr<const VisualSnapshot> SnapshotVisual(VisualCache& Write, dxRender_Visual& Visual);
@@ -322,6 +330,18 @@ private:
 	CPortalTraverser Traverser;
 	Batch Batches[2];
 	CasterSnapshot SunActor{};
+	struct ShadowPose
+	{
+		CKinematics* Bones;
+		xr_weak_ptr<u8> Lifetime;
+		bool Matrices = false;
+	};
+	struct PoseBatch;
+	void CalculatePoses(PoseBatch& Batch);
+	void StopPoses();
+	xr_vector<ShadowPose> ShadowPoses;
+	std::binary_semaphore PoseWork{0};
+	std::jthread PoseWorker;
 	VisualCache SunActorVisuals;
 	Graph SunActorGraph;
 	u32 ReadIndex = 0;
