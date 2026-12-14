@@ -676,7 +676,7 @@ void CHudItem::UpdateCL()
 {
 	UpdateOverlay();
 
-	if (!m_bSwitchSprint && !cast_custom_device() && m_eAnimationsFlags.test(EAnimationsFlags::af_sprint_in_out) && GetState() == eIdle && GetNextState() == eIdle && HudItemData() && MovingAnimAllowedNow())
+	if (!m_bSwitchSprint && !cast_custom_device() && m_eAnimationsFlags.test(EAnimationsFlags::af_sprint_in_out) && !IsPending() && HudItemData() && MovingAnimAllowedNow())
 	{
 		if (CActor* Actor = object().H_Parent() ? object().H_Parent()->cast_actor() : nullptr; Actor && (Actor->GetMovementState(eReal) & ACTOR_DEFS::EMoveCommand::mcSprint))
 		{
@@ -1209,12 +1209,6 @@ void CHudItem::OnMovementChanged(ACTOR_DEFS::EMoveCommand cmd)
 
 bool CHudItem::TryStartSprint()
 {
-	auto Busy = [](const CHudItem* Item)
-	{
-		const u8 NextState = Item->GetNextState();
-		return NextState != eSprintEnd && (Item->IsPending() || NextState > eLastBaseState || Item->GetState() != NextState);
-	};
-
 	CHudItem* Partner = nullptr;
 	if (HudItemData() && GetHUDmode())
 	{
@@ -1230,33 +1224,41 @@ bool CHudItem::TryStartSprint()
 	CHudItem* PairedDevice = cast_custom_device() ? this : Partner && Partner->cast_custom_device() ? Partner : nullptr;
 	CHudItem* Main = PairedDevice == this ? Partner : this;
 
-	if (Main ? !Main->m_bSwitchSprint && (Busy(Main) || Main->SprintLayered()) : Busy(this) || SprintLayered())
+	if (!Main && IsPending())
 	{
 		return false;
 	}
 
-	const u8 PairedState = PairedDevice ? PairedDevice->GetNextState() : u8(eHidden);
-
-	if (PairedDevice && PairedDevice != this && PairedState == eShowing && PairedDevice->m_eAnimationsFlags.test(EAnimationsFlags::af_sprint_in_out))
+	const auto Start = [](CHudItem* Item)
 	{
-		return false;
+		const u8 NextState = Item->GetNextState();
+		if (!Item->m_bSwitchSprint && Item->m_eAnimationsFlags.test(EAnimationsFlags::af_sprint_in_out) && !Item->SprintLayered() && !Item->IsZoomed() && NextState != eHiding && NextState != eHidden)
+		{
+			Item->m_bSwitchSprint = true;
+			Item->SwitchState(eSprintStart);
+		}
+	};
+
+	if (Main && !Main->m_bSwitchSprint && Main->m_eAnimationsFlags.test(EAnimationsFlags::af_sprint_in_out) && !Main->SprintLayered() && !Main->IsZoomed())
+	{
+		if (Main->IsPending() || PairedDevice && PairedDevice->GetNextState() == eShowing)
+		{
+			return false;
+		}
+
+		if (PairedDevice)
+		{ 
+			PairedDevice->m_bSwitchSprint = false;
+		}
+		Start(Main);
 	}
 
-	const bool Started = !m_bSwitchSprint;
-
-	if (Main && !Main->m_bSwitchSprint && (Main == this || Main->m_eAnimationsFlags.test(EAnimationsFlags::af_sprint_in_out) && !Main->IsZoomed()))
+	if (PairedDevice)
 	{
-		Main->m_bSwitchSprint = true;
-		Main->SwitchState(eSprintStart);
+		Start(PairedDevice);
 	}
 
-	if (PairedDevice && !PairedDevice->m_bSwitchSprint && PairedDevice->m_eAnimationsFlags.test(EAnimationsFlags::af_sprint_in_out) && !PairedDevice->SprintLayered() && PairedState != eShowing && PairedState != eHiding && PairedState != eHidden)
-	{
-		PairedDevice->m_bSwitchSprint = true;
-		PairedDevice->SwitchState(eSprintStart);
-	}
-
-	return Started && m_bSwitchSprint;
+	return m_bSwitchSprint;
 }
 
 attachable_hud_item* CHudItem::HudItemData()
