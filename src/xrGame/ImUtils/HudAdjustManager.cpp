@@ -954,6 +954,8 @@ static void HudAdjustDrawItemSettings(attachable_hud_item* item)
 			}
 		}
 	}
+
+	ImGui::PopID();
 }
 
 void RenderHUDAdjustManager()
