@@ -40,6 +40,8 @@
 #include "ImUtils/ImUtils.h"
 #include "script_game_object.h"
 #include "../xrEngine/GameMtlLib.h"
+#include "../xrEngine/Rain.h"
+#include "Vehicles/Car/Car.h"
 #include "xrCore/Collision/override/Model.h"
 
 Fvector aabb_selection_vertices[32]
@@ -576,6 +578,13 @@ LevelInspector::LevelInspector(bool hm, bool editorUI) : hud_mode(hm), EditorUI(
 				if (ImGui::BeginTabItem("Objects Space"))
 				{
 					RenderSkeletonFlags(m_skeleton_flags, false);
+					ImGui::Separator();
+					// Object overlays: they follow the car and rain data, so they
+					// also follow the Render tab's Objects switch.
+					ImGui::BeginDisabled(!m_flags.test(ESCENE_FLAGS::ESF_DRAW_OBJECTS));
+					ImGui::CheckboxFlags("Grass trample boxes", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_TRAMPLE_BOXES);
+					ImGui::CheckboxFlags("Rain cabin boxes", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_RAIN_BOXES);
+					ImGui::EndDisabled();
 					ImGui::EndTabItem();
 				}
 				if (ImGui::BeginTabItem("HUD Space"))
@@ -913,6 +922,14 @@ void LevelInspector::OnRender()
 		if (m_flags.test(ESCENE_FLAGS::ESF_DRAW_SPATIAL_SPACE_ALL) || m_flags.test(ESCENE_FLAGS::ESF_DRAW_SPATIAL_SPACE))
 		{
 			DrawSpatials();
+		}
+		if (m_flags.test(ESCENE_FLAGS::ESF_DRAW_OBJECTS) && m_flags.test(ESCENE_FLAGS::ESF_DRAW_TRAMPLE_BOXES))
+		{
+			DrawTrampleBoxes();
+		}
+		if (m_flags.test(ESCENE_FLAGS::ESF_DRAW_OBJECTS) && m_flags.test(ESCENE_FLAGS::ESF_DRAW_RAIN_BOXES))
+		{
+			DrawRainBoxes();
 		}
 
 		if (m_flags.test(ESCENE_FLAGS::ESF_DRAW_LEVEL_BOUNDS))
@@ -4508,6 +4525,108 @@ void LevelInspector::DrawSoundZones()
 		append_line({A, B, LineColor});
 		append_line({B, C, LineColor});
 		append_line({C, A, LineColor});
+	}
+}
+
+void LevelInspector::DrawTrampleBoxes()
+{
+	constexpr u32 ContactLineColor = color_rgba(255, 220, 0, 255);
+	constexpr u32 ContactFillColor = color_rgba(255, 220, 0, 30);
+	constexpr u32 VisualLineColor = color_rgba(0, 190, 255, 255);
+	constexpr u32 VisualFillColor = color_rgba(0, 190, 255, 30);
+
+	for (u32 Index = 0; Index < Level().Objects.o_count(); ++Index)
+	{
+		CCar* Car = smart_cast<CCar*>(Level().Objects.o_get_by_iterator(Index));
+		if (Car == nullptr || Car->getDestroy())
+		{
+			continue;
+		}
+
+		CCar::SGrassTrampleBox Box;
+		bool ShouldCommit = false;
+		if (!Car->BuildGrassTrampleBox(Box, ShouldCommit))
+		{
+			continue;
+		}
+
+		// Yellow is the footprint built from fresh wheel contacts, cyan is the
+		// visual footprint a parked car with the engine off falls back to.
+		const u32 LineColor = Box.FromContacts ? ContactLineColor : VisualLineColor;
+		const u32 FillColor = Box.FromContacts ? ContactFillColor : VisualFillColor;
+
+		Fobb Obb;
+		Obb.m_rotate.i.set(Box.Forward.z, 0.f, -Box.Forward.x);
+		Obb.m_rotate.j.set(0.f, 1.f, 0.f);
+		Obb.m_rotate.k.set(Box.Forward.x, 0.f, Box.Forward.z);
+		Obb.m_translate = Box.Center;
+		Obb.m_halfsize.set(Box.HalfWidth, 0.02f, Box.HalfLength);
+
+		append_obb(Obb, LineColor, FillColor);
+		append_lines_arrow(Box.Center, Box.Forward, Box.HalfLength + 0.5f, LineColor);
+		append_text3d(Box.Center, shared_str().printf("%.2f x %.2f m, press %.2f%s",
+			2.f * Box.HalfWidth, 2.f * Box.HalfLength, Box.Press,
+			Box.FromContacts ? "" : ", visual"), LineColor);
+	}
+}
+
+void LevelInspector::DrawRainBoxes()
+{
+	if (g_pGamePersistent == nullptr || g_pGamePersistent->pEnvironment == nullptr)
+	{
+		return;
+	}
+
+	CEffect_Rain* Rain = g_pGamePersistent->Environment().eff_Rain;
+	if (Rain == nullptr)
+	{
+		return;
+	}
+
+	xr_vector<CEffect_Rain::Shelter> Shelters;
+	Rain->GetShelters(Shelters);
+
+	constexpr u32 OccupiedLineColor = color_rgba(60, 255, 90, 255);
+	constexpr u32 OccupiedFillColor = color_rgba(60, 255, 90, 30);
+	constexpr u32 IdleLineColor = color_rgba(255, 80, 200, 255);
+	constexpr u32 IdleFillColor = color_rgba(255, 80, 200, 30);
+
+	for (const CEffect_Rain::Shelter& Shelter : Shelters)
+	{
+		CObject* Object = Shelter.Renderable != nullptr ? static_cast<CObject*>(Shelter.Renderable) : nullptr;
+		if (Object == nullptr || Object->getDestroy())
+		{
+			continue;
+		}
+
+		Fbox Cabin = Shelter.Cabin;
+		if (!Cabin.is_valid())
+		{
+			continue;
+		}
+
+		const Fmatrix& Xform = Object->XFORM();
+
+		Fvector LocalCenter;
+		Cabin.getcenter(LocalCenter);
+
+		Fobb Obb;
+		Obb.m_rotate.i.set(Xform.i);
+		Obb.m_rotate.j.set(Xform.j);
+		Obb.m_rotate.k.set(Xform.k);
+		Xform.transform_tiny(Obb.m_translate, LocalCenter);
+		Cabin.getsize(Obb.m_halfsize);
+		Obb.m_halfsize.mul(0.5f);
+
+		append_obb(Obb, Shelter.Occupied ? OccupiedLineColor : IdleLineColor,
+			Shelter.Occupied ? OccupiedFillColor : IdleFillColor);
+
+		// Cabin surfaces facing this point stay dry, so it is drawn separately.
+		Fvector CenterPoint;
+		Xform.transform_tiny(CenterPoint, Shelter.Center);
+		append_sphere(CenterPoint, 0.06f, color_rgba(255, 255, 255, 255));
+		append_text3d(CenterPoint, shared_str().printf("cabin center%s",
+			Shelter.Occupied ? ", occupied" : ""), Shelter.Occupied ? OccupiedLineColor : IdleLineColor);
 	}
 }
 

@@ -26,6 +26,8 @@ struct LevelInspector final
 		ESF_DRAW_SOM				= (1 << 16),
 		ESF_DRAW_CDB_QUERY			= bit_lshift(17U),
 		ESF_DRAW_SOUND_ZONES		= bit_lshift(18U),
+		ESF_DRAW_TRAMPLE_BOXES		= bit_lshift(19U),
+		ESF_DRAW_RAIN_BOXES			= bit_lshift(20U),
 	};
 	
 	enum ESELECTION_FLAGS
@@ -593,6 +595,8 @@ struct LevelInspector final
 	void DrawCFORM();
 	void DrawSOM();
 	void DrawSoundZones();
+	void DrawTrampleBoxes();
+	void DrawRainBoxes();
 
 	void DrawLevelGraph();
 
