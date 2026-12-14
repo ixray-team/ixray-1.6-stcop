@@ -64,26 +64,37 @@ bool VehicleCabin_ContainsRoot(float3 WorldPoint)
 	return false;
 }
 
-// An interior surface: inside a cabin volume and facing its center (driver head).
-// The outer skin and roof face away from it.
-bool VehicleCabin_IsInterior(float3 WorldPoint, float3 WorldNormal)
+// How dry a surface is inside a cabin: 1 for an interior surface, 0 for a wet one, with a soft
+// transition over Fade meters outside the volume. The fade only expands the box outwards, so the
+// cabin itself stays completely dry, and the outer skin and roof, which face away from the center,
+// are not dried at all. Fade is in model space meters, so the fade stays below the ground clearance
+// of the box (see rain_cabin_min) and the ground under a car does not start drying.
+float VehicleCabin_Dryness(float3 WorldPoint, float3 WorldNormal, float Fade)
 {
+	float Dry = 0.0f;
+
 	[loop]
 	for (uint Cabin = 0; Cabin < (uint)vehicle_cabin_count.x; ++Cabin)
 	{
 		float3 Point = VehicleCabin_ToModel(Cabin, WorldPoint);
-		if (any(Point < vehicle_cabin_min[Cabin].xyz) || any(Point > vehicle_cabin_max[Cabin].xyz))
+		// Signed per-axis offset from the box: positive outside, negative inside
+		float3 Outside = max(vehicle_cabin_min[Cabin].xyz - Point, Point - vehicle_cabin_max[Cabin].xyz);
+		if (max(max(Outside.x, Outside.y), Outside.z) >= Fade)
 		{
 			continue;
 		}
 
+		// The facing test stays binary: a flat door has one normal, so only the distance fades
 		float3 Normal = VehicleCabin_DirToModel(Cabin, WorldNormal);
-		if (dot(Normal, vehicle_cabin_center[Cabin].xyz - Point) > 0.0f)
+		if (dot(Normal, vehicle_cabin_center[Cabin].xyz - Point) <= 0.0f)
 		{
-			return true;
+			continue;
 		}
+
+		float Distance = length(max(Outside, float3(0.0f, 0.0f, 0.0f))); // 0 inside, Euclidean outside
+		Dry = max(Dry, 1.0f - smoothstep(0.0f, Fade, Distance));
 	}
-	return false;
+	return Dry;
 }
 
 #endif
