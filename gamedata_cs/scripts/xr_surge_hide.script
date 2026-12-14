@@ -391,11 +391,12 @@ function activate_surge(time)
 
         local task = task_manager.get_task_manager():select_task("hide_from_surge", nearest_cover_id, db.actor:character_community())
         if task and task.status~="selected" then
-            task.wait_time = time*60
+            -- The task timer includes the 35-second final phase and five seconds of slack.
+            task.wait_time = math.ceil((time_before_surge + 40) * level.get_time_factor())
             task:give_task(db.actor:character_community())
             surge_finished = false
             surge_activated = true
-            news_manager.send_tip(db.actor, "#hide_from_surge_text1#".." "..time.." ".."#hide_from_surge_text2#") -- MTB_Jakub_Jurek [JUD-139]
+            news_manager.send_tip(db.actor, "#hide_from_surge_text1#".." "..time_before_surge.." ".."#hide_from_surge_text2#") -- MTB_Jakub_Jurek [JUD-139]
         end
     end
 end
