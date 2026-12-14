@@ -120,7 +120,7 @@ BIO *BIO_new_file(const char *filename, const char *mode)
 	{
 	BIO *ret;
 	FILE *file;
- 	fopen_s(&file, filename, mode);
+ 	file = fopen(filename, mode);
 	if (file == NULL)
 		{
 		SYSerr(SYS_F_FOPEN,get_last_sys_error());
@@ -350,7 +350,7 @@ static long MS_CALLBACK file_ctrl(BIO *b, int cmd, long num, void *ptr)
 		else
 			strcat(p,"t");
 #endif
-		fopen_s(&fp, ptr, p);
+		fp = fopen(ptr, p);
 		if (fp == NULL)
 			{
 			SYSerr(SYS_F_FOPEN,get_last_sys_error());
