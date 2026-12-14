@@ -32,6 +32,9 @@ constexpr const char* MP_CHAR_ICONS = "ui\\ui_models_multiplayer";
 namespace InventoryUtilities
 {
 
+inline constexpr char QuestMarkTexture[] = "quest_item.svg";
+inline constexpr u32 QuestMarkColor = color_rgba(255, 128, 0, 255);
+
 //сравнивает элементы по пространству занимаемому ими в рюкзаке
 //для сортировки
 bool GreaterRoomInRuck	(PIItem item1, PIItem item2);

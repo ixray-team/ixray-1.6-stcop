@@ -455,6 +455,35 @@ void CUICellItem::Update()
     }
 	UpdateItemTextAnchor();
 	UpdateCustomMarksAndText();
+
+	if (item && item->IsQuestItem())
+	{
+		constexpr float Size = 16.f;
+		constexpr float Inset = 2.f;
+		const float Kx = UI().get_current_kx();
+		const Fvector2 MarkSize = Fvector2().set(Size * Kx, Size);
+		if (!QuestMark)
+		{
+			QuestMark = new CUIStatic();
+			QuestMark->SetAutoDelete(true);
+			AttachChild(QuestMark);
+			QuestMark->SetWndSize(MarkSize);
+			QuestMark->SetStretchTexture(true);
+			QuestMark->InitTexture("", InventoryUtilities::QuestMarkTexture);
+			QuestMark->SetTextureColor(InventoryUtilities::QuestMarkColor);
+		}
+		else
+		{
+			QuestMark->SetWidth(MarkSize.x);
+		}
+		QuestMark->SetWndPos(InventoryUtilities::CalcInvCellAnchorPos(
+			GetWndSize(), MarkSize, CInventoryItem::EInvCellAnchor::TopRight, Fvector2().set(Inset * Kx, Inset)));
+		QuestMark->Show(true);
+	}
+	else if (QuestMark)
+	{
+		QuestMark->Show(false);
+	}
 }
 
 void CUICellItem::UpdateCustomMarksAndText()

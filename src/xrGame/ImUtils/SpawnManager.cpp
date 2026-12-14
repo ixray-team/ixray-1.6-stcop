@@ -1706,7 +1706,7 @@ namespace SpawnManagerMarks
 			ImVec2(Rect.x1 / Surface.Width, Rect.y1 / Surface.Height), ImVec2(Rect.x2 / Surface.Width, Rect.y2 / Surface.Height), Tint);
 	}
 
-	// Draws the inventory cell marks (upgrade arrow, custom mark) over the last item button.
+	// Draws the inventory cell marks over the last item button.
 	void DrawItemMarks(const char* SectionName)
 	{
 		const ImVec2 Min = ImGui::GetItemRectMin();
@@ -1742,6 +1742,12 @@ namespace SpawnManagerMarks
 			const Fvector2 ContentSize = Fvector2().set(Max.x - Min.x - 2.0f * Padding.x, Max.y - Min.y - 2.0f * Padding.y);
 			const Fvector2 Position = InventoryUtilities::CalcInvCellAnchorPos(ContentSize, Size, Anchor, Inset);
 			DrawTexture(Texture, ImVec2(Min.x + Padding.x + Position.x, Min.y + Padding.y + Position.y), ImVec2(Size.x, Size.y), Color);
+		}
+
+		if (READ_IF_EXISTS(pSettings, r_bool, SectionName, "quest_item", false))
+		{
+			const ImVec2 Position(Max.x - Padding.x - MarkSize, Min.y + Padding.y);
+			DrawTexture(InventoryUtilities::QuestMarkTexture, Position, ImVec2(MarkSize, MarkSize), InventoryUtilities::QuestMarkColor);
 		}
 	}
 }
