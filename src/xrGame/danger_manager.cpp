@@ -182,6 +182,11 @@ void CDangerManager::remove_links(const CObject* object)
 
 bool CDangerManager::useful			(const CDangerObject &object) const
 {
+	if (object.type() == CDangerObject::eDangerTypeEnemySound && object.object() && !object.object()->g_Alive())
+	{
+		return false;
+	}
+
 	if (object.object() && !object.dependent_object()) {
 		if (object.type() == CDangerObject::eDangerTypeGrenade && !m_object->is_relation_enemy(object.object()))
 		{
