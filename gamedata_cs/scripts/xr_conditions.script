@@ -1128,10 +1128,14 @@ function current_squad_stage(actor, obj, p)
 
 	local smrt = sim_board.get_sim_board().smarts[current_action.dest_smrt_id].smrt
 
+	local current_stage = smrt.combat_manager:get_squad_stage(squad)
+	if current_stage == nil and sim_board.is_neutral_owner(squad.player_id, smrt.player_name) then
+		current_stage = "move"
+	end
 	local i = 1
 	while p[i] ~= nil do
 		local stage = p[i]
-		if smrt.combat_manager:get_squad_stage(squad) == stage then
+		if current_stage == stage then
 			return true
 		end
 		i = i + 1

@@ -23,7 +23,7 @@ local function job_avail_to_npc(npc_info, job_info, smart)
 		job = job.section
 	end
 
-	if smart.dead_time[job_info.job_id] ~= nil then
+	if job_info.squad_occupants == nil and smart.dead_time[job_info.job_id] ~= nil then
 		return false
 	end
 
@@ -80,6 +80,14 @@ end
 -- Итерируемся по НПС, начинаем со свободных нпс, потом НПС на низкоприоритетных работах, потом на высокоприоритетных.
 -- Для каждого конкретного НПС ищем работу.
 -- Отсеиваем в поиске работы, приоритет которых ниже, чем у текущей.
+-- Generated attack patrols use the same routes independently for each squad.
+local function job_occupancy(job, npc_info)
+	if job.squad_occupants ~= nil then
+		return job.squad_occupants, npc_info.se_obj.squad_id or alife_const.invalid_object_id
+	end
+	return job, "npc_id"
+end
+
 local function job_iterator(jobs, npc_data, selected_job_prior, smart)
 	--printf("  iterate")
 	-- итерируемся по работам
@@ -100,9 +108,8 @@ local function job_iterator(jobs, npc_data, selected_job_prior, smart)
 			else
 				-- Если работа пустая или ее занимаем мы сами - выбираем ее.
 				--printf("    job %s section %s npc_id %s", v.job_id, self.job_data[v.job_id].section, tostring(v.npc_id))
-				if v.npc_id == nil then
-					return v.job_id, v._prior, v
-				elseif v.job_id == npc_data.job_id then
+				local occupants, key = job_occupancy(v, npc_data)
+				if occupants[key] == nil or occupants[key] == npc_data.se_obj.id then
 					return v.job_id, v._prior, v
 				end
 			end
@@ -260,7 +267,7 @@ end
 
 --' Найдутся ли работы всем НПС отряда, если зарегистрировать их сейчас (при текущем действии отряда).
 --' Ничего не меняет: занятые на время проверки работы освобождаются.
-function se_smart_terrain:can_accept_squad(squad)
+function se_smart_terrain:can_accept_squad(squad, needs_attack_jobs)
 	if self.b_registred == false or self.jobs == nil then
 		return true
 	end
@@ -269,19 +276,21 @@ function se_smart_terrain:can_accept_squad(squad)
 	for npc_id in pairs(squad.squad_npc) do
 		local obj = alife():object(npc_id)
 		if obj ~= nil and self.npc_info[npc_id] == nil then
-			local selected_job_id, selected_job_prior, selected_job_link = job_iterator(self.jobs, self:fill_npc_info(obj), 0, self)
-			if selected_job_id == nil or selected_job_link == nil then
+			local npc_info = self:fill_npc_info(obj)
+			local _, _, selected_job = job_iterator(self.jobs, npc_info, 0, self)
+			if selected_job == nil or (needs_attack_jobs and not selected_job._attack_job) then
 				result = false
 				break
 			end
-			if selected_job_link.npc_id == nil then
-				selected_job_link.npc_id = npc_id
-				table.insert(taken, selected_job_link)
+			local occupants, key = job_occupancy(selected_job, npc_info)
+			if occupants[key] == nil then
+				occupants[key] = npc_id
+				table.insert(taken, {occupants = occupants, key = key})
 			end
 		end
 	end
-	for k,link in pairs(taken) do
-		link.npc_id = nil
+	for _, slot in ipairs(taken) do
+		slot.occupants[slot.key] = nil
 	end
 	return result
 end
@@ -314,6 +323,23 @@ function se_smart_terrain:register_delayed_npc()
 	self.npc_to_register = {}
 end
 -- отпустить npc
+function se_smart_terrain:set_job_occupant(job, npc_info, npc_id)
+	if job == nil then
+		return
+	end
+	local occupants, key = job_occupancy(job, npc_info)
+	if npc_id == nil and occupants[key] ~= npc_info.se_obj.id then
+		return
+	end
+	occupants[key] = npc_id
+	if job.squad_occupants == nil then
+		local section = self.job_data[job.job_id].section
+		if npc_id ~= nil or self.npc_by_job_section[section] == npc_info.se_obj.id then
+			self.npc_by_job_section[section] = npc_id
+		end
+	end
+end
+
 function se_smart_terrain:unregister_npc(obj)
 	--callstack()
 	printf("smart [%s] unregister npc [%s]", self:name(), obj:name())
@@ -325,7 +351,7 @@ function se_smart_terrain:unregister_npc(obj)
 	end
 
 	-- TODO: Тут надо выгнать чувака с занимаемой им работы
-	self.npc_info[obj.id].job_link.npc_id = nil
+	self:set_job_occupant(n.job_link, n, nil)
 	self.npc_info[obj.id] = nil
 
 	obj:clear_smart_terrain()
@@ -339,9 +365,11 @@ function se_smart_terrain:clear_dead(obj)
 	end
 
 	-- Устанавливаем таймер смерти на работе
-	self.dead_time[self.npc_info[obj.id].job_id] = game.get_game_time()
+	if n.job_link and n.job_link.squad_occupants == nil then
+		self.dead_time[n.job_id] = game.get_game_time()
+	end
 
-	self.npc_info[obj.id].job_link.npc_id = nil
+	self:set_job_occupant(n.job_link, n, nil)
 	self.npc_info[obj.id] = nil
 
 	obj:clear_smart_terrain()
@@ -537,12 +565,10 @@ function se_smart_terrain:update_jobs(object)
 			--printf("NPC %s FOUND JOB %s SECTION %s", npc_info.se_obj:name(), selected_job_id, self.job_data[selected_job_link.job_id].section)
 			-- Если НПС был на работе - выгоняем его с нее.
 			if npc_info.job_link ~= nil then
-				self.npc_by_job_section[self.job_data[npc_info.job_link.job_id].section] = nil
-				npc_info.job_link.npc_id = nil
+				self:set_job_occupant(npc_info.job_link, npc_info, nil)
 			end
 
-			selected_job_link.npc_id = npc_info.se_obj.id
-			self.npc_by_job_section[self.job_data[selected_job_link.job_id].section] = selected_job_link.npc_id
+			self:set_job_occupant(selected_job_link, npc_info, npc_info.se_obj.id)
 
 			npc_info.job_id = selected_job_link.job_id
 			npc_info.job_prior = selected_job_link._prior
@@ -595,12 +621,10 @@ function se_smart_terrain:update_jobs(object)
 			--printf("NPC %s FOUND JOB %s SECTION %s", v.se_obj:name(), selected_job_id, self.job_data[selected_job_link.job_id].section)
 			-- Если НПС был на работе - выгоняем его с нее.
 			if v.job_link ~= nil then
-				self.npc_by_job_section[self.job_data[v.job_link.job_id].section] = nil
-				v.job_link.npc_id = nil
+				self:set_job_occupant(v.job_link, v, nil)
 			end
 
-			selected_job_link.npc_id = v.se_obj.id
-			self.npc_by_job_section[self.job_data[selected_job_link.job_id].section] = selected_job_link.npc_id
+			self:set_job_occupant(selected_job_link, v, v.se_obj.id)
 
 			v.job_id = selected_job_link.job_id
 			v.job_prior = selected_job_link._prior
@@ -693,6 +717,7 @@ function se_smart_terrain:switch_to_desired_job(npc)
 
 	if changing_npc_id == nil then
 		-- Мы не нашли с кем меняться, просто ресетим себя
+		self:set_job_occupant(npc_info.job_link, npc_info, nil)
 		self.npc_info[npc_id].job_link = nil
 		self.npc_info[npc_id].job_id = -1
 		self.npc_info[npc_id].job_prior = -1
@@ -705,6 +730,7 @@ function se_smart_terrain:switch_to_desired_job(npc)
 
 	if self.npc_info[changing_npc_id] == nil then
 		-- Мы не нашли с кем меняться, просто ресетим себя
+		self:set_job_occupant(npc_info.job_link, npc_info, nil)
 		self.npc_info[npc_id].job_link = nil
 		self.npc_info[npc_id].job_id = -1
 		self.npc_info[npc_id].job_prior = -1
@@ -719,15 +745,12 @@ function se_smart_terrain:switch_to_desired_job(npc)
 
 	-- Переключаем НПС на желаемую работу
 	if npc_info.job_link ~= nil then
-		self.npc_by_job_section[self.job_data[npc_info.job_link.job_id].section] = nil
-		npc_info.job_link.npc_id = nil
+		self:set_job_occupant(npc_info.job_link, npc_info, nil)
 	end
 
 	local selected_job_link = self.npc_info[changing_npc_id].job_link
 
-	selected_job_link.npc_id = npc_info.se_obj.id
-
-	self.npc_by_job_section[self.job_data[selected_job_link.job_id].section] = selected_job_link.npc_id
+	self:set_job_occupant(selected_job_link, npc_info, npc_info.se_obj.id)
 
 	npc_info.job_id = selected_job_link.job_id
 	npc_info.job_prior = selected_job_link._prior
@@ -858,7 +881,7 @@ function se_smart_terrain:init_npc_after_load()
 			else
 				if v.job_id == npc_info.job_id then
 					npc_info.job_link = v
-					v.npc_id = npc_info.se_obj.id
+					self:set_job_occupant(v, npc_info, npc_info.se_obj.id)
 					return
 				end
 			end
@@ -881,9 +904,6 @@ function se_smart_terrain:init_npc_after_load()
 			find_job(self.jobs, npc_info)
 
 			self.npc_info[k] = npc_info
-			if npc_info.job_link ~= nil then
-				self.npc_by_job_section[self.job_data[npc_info.job_link.job_id].section] = k
-			end
 		else
 			self.npc_info[k] = nil
 		end

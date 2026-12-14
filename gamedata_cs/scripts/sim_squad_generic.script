@@ -393,16 +393,10 @@ function sim_squad_generic:assign_smart(smart)
 	for k,v in pairs(self.squad_npc) do
 		local obj = alife():object(k)
 		if obj ~= nil then
-			--printf("    npc [%s] smart [%s]", obj:name(), tostring(obj.m_smart_terrain_id))
-			if obj.m_smart_terrain_id == self.smart_id then
-				return
-			end
-
-			if obj.m_smart_terrain_id ~= alife_const.invalid_object_id and obj.m_smart_terrain_id == old_smart then
-				self.board.smarts[old_smart].smrt:unregister_npc(obj)
-			end
-
-			if smart ~= nil then
+			if obj.m_smart_terrain_id ~= smart.id then
+				if obj.m_smart_terrain_id ~= alife_const.invalid_object_id and obj.m_smart_terrain_id == old_smart then
+					self.board.smarts[old_smart].smrt:unregister_npc(obj)
+				end
 				smart:register_npc(obj)
 			end
 		else
@@ -1358,47 +1352,25 @@ function sim_attack_point:update()
 
 	--' Проверяем что отряд дошел до смарта.
 	--' Будем проверять только по командиру отряда.
-	local commander = alife():object(squad.commander_id)
-
-	--if commander == nil then
-	--	printf("id %s for %s", tostring(squad.commander_id), squad.squad_id)
-	--	print_table(squad.squad_npc)
-	--end
-
-	local obj_pos = commander.position
-
-	if gg_vertex_level_id(commander.m_game_vertex_id) ~= gg_vertex_level_id(dest_smart.m_game_vertex_id) then
-		--' Стопудова еще не пришли.
-		--printf("    false level")
+	local commander = squad.commander_id and alife():object(squad.commander_id)
+	if commander == nil or gg_vertex_level_id(commander.m_game_vertex_id) ~= gg_vertex_level_id(dest_smart.m_game_vertex_id) then
 		return false
 	end
-
-	if self.squad_online then
-		--' Проверка для онлайна
-		if (dest_smart.def_restr ~= nil and not db.zone_by_name[dest_smart.def_restr]:inside(obj_pos)) or
-			 (dest_smart.def_restr == nil and obj_pos:distance_to_sqr(dest_smart.position) > 900)
-		then
-			--printf("    false online")
+	if squad.squad_online and not self:commander_at_dest(squad, dest_smart) then
+		return false
+	end
+	if passing_neutral and not squad.squad_online then
+		if commander.m_game_vertex_id ~= commander.attack_game_vertex_id and not self:commander_at_dest(squad, dest_smart) then
 			return false
 		end
---	else
-		--' Проверка для оффлайна
-		--if obj_pos:distance_to_sqr(dest_smart.position) > 1600 then
-		--if commander.m_game_vertex_id ~= self.dest_smrt.m_game_vertex_id then
-			--printf("    false offline")
-			--printf("    comm game[%s] level[%s]", commander.m_game_vertex_id, commander.m_level_vertex_id)
-			--printf("    smrt game[%s] level[%s]", self.dest_smrt.m_game_vertex_id, self.dest_smrt.m_level_vertex_id)
---			return false
-		--end
 	end
 
-	--' Заполненную транзитную точку проходим насквозь: НПС регистрируются в ней только для работ атаки
-	--' следующей точки (работы атаки есть лишь для соседних смартов), а сам отряд в точку не заходит.
-	--' Точку, где не хватает работ на весь отряд (их держат НПС ушедших или проходящих отрядов), тоже проходим.
+	-- Transit changes the route jobs without occupying a resident squad slot.
 	local target_smart_id = squad:get_attack_target_id()
 	if passing_neutral and (target_smart_id == nil or target_smart_id == self.dest_smrt_id) then
 		--' Цели больше нет, а зайти в чужую точку нельзя: остаемся при старом смарте и выбираем действие заново.
 		dest_smart.combat_manager:unregister_squad(squad)
+		self.board.smarts[squad.smart_id].squads[squad.squad_id] = squad
 		return true
 	end
 	local can_enter = dest_smart:can_accept_squad(squad)
@@ -1410,7 +1382,7 @@ function sim_attack_point:update()
 		next_action.target_power_value = next_point.value
 		--' Действие меняем до регистрации НПС, чтобы они сразу выбрали работы атаки.
 		squad.current_action = next_action
-		if not dest_smart:can_accept_squad(squad) then
+		if not dest_smart:can_accept_squad(squad, true) then
 			--' Работ атаки на всех тоже нет: ждем на подходе, пока они освободятся.
 			squad.current_action = self
 			return false

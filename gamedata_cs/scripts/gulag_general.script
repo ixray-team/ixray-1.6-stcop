@@ -659,6 +659,7 @@ function load_job(smart)
                     -- добавляем должность
                     t = {   _prior = 50,
                             _attack_job = true,
+                            squad_occupants = {},
                             job_id = {  section = "logic@"..sect_name,
                                         prefix_name = target_smart }
                         }
