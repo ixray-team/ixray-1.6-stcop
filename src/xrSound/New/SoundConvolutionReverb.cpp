@@ -362,7 +362,9 @@ bool Snd_ConvolutionProc(void* StatePtr, SoundEffectOp Op, void* Arg)
 	{
 		const char* Resource = ((SoundEffectCreate*)Arg)->Resource;
 		new (&State->Reverb) CConvolutionReverb();
-		(Resource != nullptr && Resource[0] != 0) ? State->Reverb.Initialize(Resource) : State->Reverb.InitializeIndoor();
+		if (Resource == nullptr || Resource[0] == 0 || !State->Reverb.Initialize(Resource)) {
+                        State->Reverb.InitializeIndoor();
+                }
 		return true;
 	}
 	case SoundEffectOp::Destroy:
