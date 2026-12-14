@@ -400,6 +400,10 @@ function se_sim_faction:calculate_total_squads()
 end
 --' Просчет мозгов группировки.
 function se_sim_faction:faction_brain_update(after_load)
+	if self.war_level and not after_load and self.board.pending_war_updates then
+		self.board.pending_war_updates[self.player_name] = self
+		return
+	end
 	if after_load ~= true then
 		self.brain:calculate_current_expansion()
 	else

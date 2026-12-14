@@ -355,11 +355,17 @@ function CCombat_manager:update()
 	end
 
 	-- Пересчитываем squad_power
+	-- Removing a squad can trigger an expansion change before the other side takes its losses.
+	local pending
 	for k,data in pairs(self.squads) do
 		local squad = self.board.squads[k]
 		-- Если разница больше, чем средняя сила одного члена отряда - грохаем одного НПС.
 		--printf("OCS: check power %s > %s", squad.squad_power, data._squad_power)
 		if squad.squad_power > data._squad_power then
+			if self.smart.smart_level == "marsh" and not self.board.pending_war_updates then
+				pending = {}
+				self.board.pending_war_updates = pending
+			end
 			for kk,vv in pairs(squad.squad_npc) do
 				--printf("OCS: remove npc from squad %s", squad.squad_id)
 				squad:remove_npc(kk)
@@ -375,6 +381,12 @@ function CCombat_manager:update()
 --		end
 	end
 
+	if pending then
+		self.board.pending_war_updates = nil
+		for _, faction in pairs(pending) do
+			faction:faction_brain_update()
+		end
+	end
 	self.smart:refresh()
 end
 --' Проверяем переходы между стадиями одного отряда
