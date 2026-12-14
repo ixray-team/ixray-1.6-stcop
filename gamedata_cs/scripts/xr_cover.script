@@ -17,6 +17,12 @@ end
 function action_cover:initialize()
 	action_base.initialize(self)
 	self.board = sim_board.get_sim_board()
+	-- The previous planner action can reset the destination after scheme activation.
+	if self.cover_vertex_id and self.object:accessible(self.cover_vertex_id) then
+		self.object:set_desired_position()
+		self.object:set_path_type(game_object.level_path)
+		self.object:set_dest_level_vertex_id(self.cover_vertex_id)
+	end
 end
 function action_cover:activate_scheme()
     self.st.signals = {}
