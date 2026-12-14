@@ -1,4 +1,6 @@
 #include "stdafx.h"
+#include "../../xrEngine/Rain.h"
+#include "../../xrEngine/IRenderable.h"
 
 void CRenderTarget::draw_rain(light& RainSetup)
 {
@@ -100,6 +102,28 @@ void CRenderTarget::draw_rain(light& RainSetup)
 		RCache.set_c("RainDensity", fRainFactor, AngleFactor, fWetnessFactor, 0);
 		RCache.set_c("RainFeatures", ps_r2_ls_flags.test(R3FLAG_DYN_WET_SURF) ? 1.0f : 0.0f, ps_r2_ls_flags_ext.test(R4FLAG_RAIN_PUDDLES) ? 1.0f : 0.0f, 0.0f, 0.0f);
 		RCache.set_c("RainFallof", ps_r3_dyn_wet_surf_near, ps_r3_dyn_wet_surf_far, 0, 0);
+
+		// View space to each sheltering vehicle's model space, with its cabin volume
+		u32 CabinCount = 0;
+		if (CEffect_Rain* Rain = g_pGamePersistent->Environment().eff_Rain)
+		{
+			xr_vector<CEffect_Rain::Shelter> Shelters;
+			Rain->GetShelters(Shelters);
+			Fmatrix InvView;
+			InvView.invert(Device.mView);
+			for (const CEffect_Rain::Shelter& Shelter : Shelters)
+			{
+				Fmatrix InvModel, CabinXform;
+				InvModel.invert(Shelter.Renderable->renderable.xform);
+				CabinXform.mul(InvModel, InvView);
+				RCache.set_ca("RainCabinXform", CabinCount, CabinXform);
+				RCache.set_ca("RainCabinMin", CabinCount, Shelter.Cabin.min.x, Shelter.Cabin.min.y, Shelter.Cabin.min.z, 0);
+				RCache.set_ca("RainCabinMax", CabinCount, Shelter.Cabin.max.x, Shelter.Cabin.max.y, Shelter.Cabin.max.z, 0);
+				RCache.set_ca("RainCabinCenter", CabinCount, Shelter.Center.x, Shelter.Center.y, Shelter.Center.z, 0);
+				++CabinCount;
+			}
+		}
+		RCache.set_c("RainCabinCount", float(CabinCount), 0, 0, 0);
 
 		RCache.set_c
 		(

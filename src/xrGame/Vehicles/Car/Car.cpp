@@ -1,6 +1,7 @@
 #include "StdAfx.h"
 #include "pch_script.h"
 #include "ParticlesObject.h"
+#include "../xrEngine/Rain.h"
 #include "../xrPhysics/ODE/Physics.h"
 
 #ifdef DEBUG
@@ -22,6 +23,7 @@
 #include "cameralook.h"
 #include "CameraFirstEye.h"
 #include "Actor.h"
+#include "actor_memory.h"
 #include "ActorEffector.h"
 #include "CustomOutfit.h"
 #include "player_hud.h"
@@ -1610,6 +1612,10 @@ void CCar::BindSuspension(const char* Section, u16 BoneId, IKinematics* K, CInif
 
 void	CCar::net_Destroy()
 {
+	if (CEffect_Rain* Rain = g_pGamePersistent->Environment().eff_Rain)
+	{
+		Rain->RemoveShelter(this);
+	}
 	VisualLightsReady = false;
 	DashboardNeedleState = NeedleLight::Unbound;
 
@@ -1680,6 +1686,7 @@ void	CCar::net_Destroy()
 	if (WasOwned)
 	{
 		Device.ViewportNearOverride = 0.f;
+		SetHudRainSheltered(false);
 	}
 	CHolderCustom::detach_Actor();
 	if (WasOwned)
@@ -2920,6 +2927,7 @@ void CCar::detach_Actor()
 {
 	if(!Owner()) return;
 	Device.ViewportNearOverride = 0.f;
+	SetHudRainSheltered(false);
 
 	// The occupying client reports the exit before the holder is cleared. A
 	// server-side detach (the listen host) drops its owner locally; exits of
@@ -3295,6 +3303,25 @@ void CCar::LoadExplosionAndDriverDefinitions(CInifile* ini, IKinematics* pKinema
 	m_camera_angle_factor = ini->read_if_exists<float>("car_definition", "camera_angle_factor", m_camera_angle_factor);
 	m_camera_near_firsteye = std::clamp(ini->read_if_exists<float>("car_definition", "camera_near_firsteye", m_camera_near_firsteye), 0.01f, 0.2f);
 	clamp(m_camera_angle_factor, 0.1f, 2.f);
+
+	LoadRainCabin(ini, pKinematics);
+}
+
+void CCar::LoadRainCabin(CInifile* ini, IKinematics* pKinematics)
+{
+	// The R4 rain pass keeps surfaces inside the volume that face the center dry. By default the volume
+	// spans the model width and height, from the back seats to the windshield; the center is the driver head.
+	constexpr float SideInset = 0.05f;
+	constexpr float BehindEye = 1.4f;
+	constexpr float AheadOfEye = 0.7f;
+
+	const Fbox& Bounds = pKinematics->dcast_RenderVisual()->getVisData().box;
+	const Fvector& Eye = m_camera_position[EctFirstCam];
+	const Fvector DefaultMin{Bounds.min.x + SideInset, Bounds.min.y, Eye.z - BehindEye};
+	const Fvector DefaultMax{Bounds.max.x - SideInset, Bounds.max.y, Eye.z + AheadOfEye};
+	RainCabin.min = ini->read_if_exists<Fvector3>("car_definition", "rain_cabin_min", DefaultMin);
+	RainCabin.max = ini->read_if_exists<Fvector3>("car_definition", "rain_cabin_max", DefaultMax);
+	RainCabinCenter = ini->read_if_exists<Fvector3>("car_definition", "rain_cabin_center", Eye);
 }
 
 void CCar::LoadPassengerDefinitions(CInifile* ini, IKinematics* pKinematics)
@@ -6729,6 +6756,7 @@ void CCar::net_Relcase(CObject* O)
 	if (Object != nullptr && Object == Owner())
 	{
 		Device.ViewportNearOverride = 0.f;
+		SetHudRainSheltered(false);
 		CHolderCustom::detach_Actor();
 	}
 
@@ -6876,4 +6904,53 @@ void CCar::SetLvelAxes(u16 elem_id, Fvector lvel)
 	dVector3 tmp;
 	dBodyVectorToWorld(elem->get_body(),lvel.x, lvel.y, lvel.z, tmp);
 	dBodySetLinearVel(elem->get_body(), tmp[0], tmp[1], tmp[2]);
+}
+
+void CCar::SetHudRainSheltered(bool Sheltered)
+{
+	if (CEffect_Rain* Rain = g_pGamePersistent->Environment().eff_Rain)
+	{
+		Rain->HudSheltered = Sheltered;
+	}
+}
+
+void CCar::CollectRainShelters(CActor& Actor)
+{
+	CEffect_Rain* Rain = g_pGamePersistent->Environment().eff_Rain;
+	if (Rain == nullptr)
+	{
+		return;
+	}
+
+	xr_vector<CObject*> Seen;
+	Actor.memory().feel_vision_get(Seen);
+
+	CCar* Own = smart_cast<CCar*>(Actor.Holder());
+	const Fvector& Eye = Device.vCameraPosition;
+	xr_vector<std::pair<float, CCar*>> Cars;
+	if (Own != nullptr && !Own->getDestroy())
+	{
+		Cars.emplace_back(-1.f, Own);
+	}
+	for (CObject* Object : Seen)
+	{
+		CCar* Car = smart_cast<CCar*>(Object);
+		if (Car == nullptr || Car == Own || Car->getDestroy())
+		{
+			continue;
+		}
+		Cars.emplace_back(Car->Position().distance_to_sqr(Eye), Car);
+	}
+	std::sort(Cars.begin(), Cars.end(), [](const auto& A, const auto& B) { return A.first < B.first; });
+
+	xr_vector<CEffect_Rain::Shelter> Shelters;
+	for (const auto& [Distance, Car] : Cars)
+	{
+		if (Shelters.size() >= CEffect_Rain::MaxShelters)
+		{
+			break;
+		}
+		Shelters.push_back({Car, Car->RainCabin, Car->RainCabinCenter});
+	}
+	Rain->SetShelters(Shelters);
 }

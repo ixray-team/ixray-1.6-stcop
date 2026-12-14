@@ -635,6 +635,7 @@ void	CCar::cam_Update			(float dt, float fov)
 		{
 			const bool CabinView = active_camera->tag == EctFirstCam && !Level().Cameras().GetCamEffector(cefDemo);
 			Device.ViewportNearOverride = CabinView ? m_camera_near_firsteye : 0.f;
+			SetHudRainSheltered(true);
 			if (Level().Cameras().GetCamEffector(cefDemo))
 			{
 				Level().Cameras().UpdateFromCamera(active_camera);

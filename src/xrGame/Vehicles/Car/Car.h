@@ -1255,6 +1255,14 @@ private:
 	float					m_camera_inertion_n = 0.9f;
 	float					m_camera_inertion_k = 0.9f;
 	float					m_camera_angle_factor = 1.f;
+	void					SetHudRainSheltered(bool Sheltered);
+	// R4 rain pass, model space: surfaces inside the cabin volume that face its center stay dry
+	Fbox					RainCabin{};
+	Fvector					RainCabinCenter{};
+public:
+	// Cars the actor sees (feel vision) and the one it drives keep their cabins dry in the rain
+	static void			CollectRainShelters(CActor& Actor);
+private:
 	float					m_camera_near_firsteye = 0.05f; // Near plane in the cabin, so the roof and pillars next to the head are not clipped
 	float					break_start_dt = 0.0f;
 	// Brake state sampled after the handbrake has been applied. A key release
@@ -1944,6 +1952,7 @@ public:
 	void					ParseDefinitions			();
 	void					LoadExplosionAndDriverDefinitions	(CInifile* ini, IKinematics* pKinematics);
 	void					LoadPassengerDefinitions	(CInifile* ini, IKinematics* pKinematics);
+	void					LoadRainCabin				(CInifile* ini, IKinematics* pKinematics);
 	void					LoadHandlingAndCameraDefinitions	(CInifile* ini);
 	void					LoadEngineDefinitions	(CInifile* ini);
 	void					LoadSoundDefinitions	(CInifile* ini);

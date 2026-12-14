@@ -1814,6 +1814,11 @@ void CActor::UpdateCL()
 {
 	PROF_EVENT("CActor UpdateCL");
 
+	if (this == Level().CurrentViewEntity())
+	{
+		CCar::CollectRainShelters(*this);
+	}
+
 	if (g_dedicated_server && g_Alive())
 	{
 		CheckFlyhack();
