@@ -2,9 +2,7 @@
 #include "dxUIRender.h"
 
 #include "dxUIShader.h"
-#ifdef USE_DX11
-#	include "TextureAtlas.h"
-#endif
+#include "SVGStorage.h"
 
 dxUIRender UIRenderImpl;
 
@@ -22,12 +20,12 @@ void dxUIRender::DestroyUIGeom()
 	hGeom_LIT = nullptr;
 }
 
-void dxUIRender::SetShader(IUIShader &shader)
+void dxUIRender::SetShader(IUIShader& shader)
 {
-#ifdef USE_DX11
-	CTextureAtlas::FlushPendingUploads();
-#endif
-	dxUIShader *pShader = (dxUIShader*) &shader;
+	// SVGs may be rasterized by game updates; upload them on the render thread before drawing.
+	CSVGStorage::FlushRenderThreadUploads();
+
+	dxUIShader* pShader = (dxUIShader*)&shader;
 	VERIFY(&pShader);
 	VERIFY(pShader->hShader);
 	RCache.set_Shader(pShader->hShader);
