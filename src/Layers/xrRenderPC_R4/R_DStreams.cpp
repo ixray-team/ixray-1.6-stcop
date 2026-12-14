@@ -48,7 +48,8 @@ void* _VertexStream::Lock	( u32 vl_Count, u32 Stride, u32& vOffset )
 	// +1 vertex: Lock() always skips one vertex slot (see vl_mPosition below)
 	if (bytes_need + Stride > mSize)
 	{
-		while (bytes_need + Stride > rsDVB_Size * 1024)
+		if (rsDVB_Size == 0) rsDVB_Size = 4096;
+        while (u64(bytes_need) + Stride > u64(rsDVB_Size) * 1024)
 			rsDVB_Size += rsDVB_Size;
 
 		Msg("! DVB too small (need %u bytes), growing to %uK", bytes_need, rsDVB_Size);

@@ -560,7 +560,7 @@ u32 CRHI::GetInputElementDescStride(const RHIInputElementDesc* Desc, u32 DescSiz
 		return Strides[0];
 	}
 	else
-#elif defined(IXR_APPLE_SERIES)
+#elif defined(IXR_APPLE_SERIES) || defined(__linux__)
 	if (APILevel == ERHI_API_LAYER::D3D11)
 	{
 		const D3D11_INPUT_ELEMENT_DESC* Decl = (const D3D11_INPUT_ELEMENT_DESC*)Desc;
