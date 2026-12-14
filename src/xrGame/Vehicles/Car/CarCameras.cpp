@@ -280,6 +280,13 @@ bool CCar::HUDView() const
 {
 	return active_camera->tag==EctFirstCam;
 }
+
+bool CCar::IsCabinView() const
+{
+	// First-person cabin camera without the cinematic camera: the only view where cabin volumes clip
+	// bushes and grass
+	return HasFirstCam() && !Level().Cameras().GetCamEffector(cefDemo);
+}
 #include "PHWorld.h"
 float rs_car_fov_effects = 1.f;
 float rs_car_cam_inert = 1.f;
@@ -633,7 +640,7 @@ void	CCar::cam_Update			(float dt, float fov)
 	//{
 		if (OwnerActor())
 		{
-			const bool CabinView = active_camera->tag == EctFirstCam && !Level().Cameras().GetCamEffector(cefDemo);
+			const bool CabinView = IsCabinView();
 			Device.ViewportNearOverride = CabinView ? m_camera_near_firsteye : 0.f;
 			SetHudRainSheltered(true);
 			if (Level().Cameras().GetCamEffector(cefDemo))

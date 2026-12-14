@@ -274,11 +274,15 @@ void main(in v_detail I, in uint instance_id : SV_InstanceID, out OutStructure O
     
     O.hpos = mul(m_VP, pos);
 
-    // Grass growing inside a vehicle cabin: a degenerate triangle, every vertex lands on one clipped point
+    // Grass growing inside a vehicle cabin: a degenerate triangle, every vertex lands on one clipped point.
+    // The shadow pass has no world position in its pixel shader, so it drops a whole clump; the visible
+    // pass clips grass per pixel in deffer_base.ps instead.
+#ifdef DETAIL_SHADOW_PASS
     if (VehicleCabin_ContainsRoot(det.pos))
     {
         O.hpos = float4(0.0f, 0.0f, -1.0f, 1.0f);
     }
+#endif
 	
 #ifndef DETAIL_SHADOW_PASS
     float3 Pe = mul(m_WV, pos);

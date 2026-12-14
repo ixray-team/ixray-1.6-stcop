@@ -93,6 +93,8 @@ void CBlender_Detail_Still::Compile	(CBlender_Compile& C)
 	else
 	{
 		RImplementation.addShaderOption("FIX_CULL_NORMAL", "1");
+		// Grass is clipped per pixel by the cabin volume in deffer_base.ps, not per clump in the VS.
+		RImplementation.addShaderOption("USE_VEHICLE_CABIN_ROOT_CLIP", "1");
 	}
 
 	if (C.iElement == SE_R2_NORMAL_HQ || C.iElement == SE_R2_DETAIL_SHADOW_HQ)

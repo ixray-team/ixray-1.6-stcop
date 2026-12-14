@@ -123,15 +123,19 @@ public:
 	float HudDropsAmount() const { return m_hudDropsAmount; }
 	// The view is inside a vehicle: the rain ROS cannot see its roof, so HUD surfaces dry out
 	bool HudSheltered = false;
+	// The view is the first-person cabin camera: cabin volumes clip bushes and grass there; rain dryness
+	// does not depend on the camera
+	bool CabinClip = false;
 
-	// Dynamic shelters (vehicles) for R4: surfaces inside their cabin volume that face its center stay dry,
-	// and grass does not grow there. An owner removes itself before it is destroyed.
+	// Dynamic shelters (vehicles) for R4: surfaces inside their cabin volume that face its center stay dry;
+	// from the first-person cabin camera the same volume also clips bushes and grass. An owner removes
+	// itself before it is destroyed.
 	struct Shelter
 	{
 		class IRenderable* Renderable = nullptr;
 		Fbox Cabin{}; // Model space
 		Fvector Center{}; // Model space; cabin surfaces face it, the outer skin faces away
-		bool Occupied = false; // The view is inside this vehicle
+		bool Occupied = false; // The actor sits in this vehicle
 	};
 	static constexpr u32 MaxShelters = 8;
 	void SetShelters(const xr_vector<Shelter>& Value);

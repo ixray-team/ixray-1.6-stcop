@@ -6936,6 +6936,9 @@ void CCar::CollectRainShelters(CActor& Actor)
 	Actor.memory().feel_vision_get(Seen);
 
 	CCar* Own = smart_cast<CCar*>(Actor.Holder());
+	// Cabin volumes clip bushes and grass only from the first-person cabin camera: in third person, on
+	// foot or in the demo camera the hole under a car would be visible, so growth stays in the world.
+	Rain->CabinClip = Own != nullptr && !Own->getDestroy() && Own->IsCabinView();
 	const Fvector& Eye = Device.vCameraPosition;
 	xr_vector<std::pair<float, CCar*>> Cars;
 	if (Own != nullptr && !Own->getDestroy())
