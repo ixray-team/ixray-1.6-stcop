@@ -9,6 +9,7 @@
 #include "../../xrEngine/EngineAPI.h"
 #include "../../xrEngine/date_time.h"
 #include "../../xrEngine/Rain.h"
+#include "../../xrEngine/IRenderable.h"
 
 static constexpr u32 chash(const char* s, u32 h = 2166136261u)
 {
@@ -39,6 +40,32 @@ static void store_Float3x4(Fvector4 dst[3], const Fmatrix& m)
 	dst[0].set(m._11, m._21, m._31, m._41);
 	dst[1].set(m._12, m._22, m._32, m._42);
 	dst[2].set(m._13, m._23, m._33, m._43);
+}
+static void UpdateVehicleCabins(CBFrame& Frame)
+{
+	static_assert(CBFrame::MaxVehicleCabins == CEffect_Rain::MaxShelters);
+
+	xr_vector<CEffect_Rain::Shelter> Shelters;
+	if (g_pGamePersistent && !Device.IsEditorMode())
+	{
+		if (CEffect_Rain* Rain = g_pGamePersistent->Environment().eff_Rain)
+		{
+			Rain->GetShelters(Shelters);
+		}
+	}
+
+	u32 Count = 0;
+	for (const CEffect_Rain::Shelter& Shelter : Shelters)
+	{
+		Fmatrix WorldToModel;
+		WorldToModel.invert(Shelter.Renderable->renderable.xform);
+		store_Float3x4(&Frame.VehicleCabinXform[Count * 3], WorldToModel);
+		Frame.VehicleCabinMin[Count].set(Shelter.Cabin.min.x, Shelter.Cabin.min.y, Shelter.Cabin.min.z, 0.f);
+		Frame.VehicleCabinMax[Count].set(Shelter.Cabin.max.x, Shelter.Cabin.max.y, Shelter.Cabin.max.z, 0.f);
+		Frame.VehicleCabinCenter[Count].set(Shelter.Center.x, Shelter.Center.y, Shelter.Center.z, Shelter.Occupied ? 1.f : 0.f);
+		++Count;
+	}
+	Frame.VehicleCabinCount.set(float(Count), 0.f, 0.f, 0.f);
 }
 static void store_Float4x4(Fvector4 dst[4], const Fmatrix& m)
 {
@@ -189,6 +216,7 @@ void FixedConstants::UpdateFrame()
 		const CEnvironment& E = g_pGamePersistent->Environment();
 		cpu_frame.env_wind.set(E.wind_blast_direction.x, E.wind_blast_direction.y, E.wind_blast_direction.z, E.wind_strength_factor);
 	}
+	UpdateVehicleCabins(cpu_frame);
 	dirty_frame = true;
 	BindFrame();
 }

@@ -1,5 +1,6 @@
 #include "common.hlsli"
 #include "shadow.hlsli"
+#include "vehicle_cabin.hlsli"
 
 #if defined(USE_RAIN_PUDDLES) && !defined(USE_LEGACY_LIGHT)
 #define RAIN_PUDDLE_COMPUTE
@@ -12,12 +13,6 @@ Texture2D s_waterFall;
 float4 RainDensity;
 float4 RainFeatures; // General wet surfaces, rain puddles.
 float4 RainFallof;
-#define RAIN_MAX_CABINS 8 // CEffect_Rain::MaxShelters
-float4x4 RainCabinXform[RAIN_MAX_CABINS]; // View space to the vehicle's model space
-float4 RainCabinMin[RAIN_MAX_CABINS];
-float4 RainCabinMax[RAIN_MAX_CABINS];
-float4 RainCabinCenter[RAIN_MAX_CABINS];
-float4 RainCabinCount;
 float4 WorldX;
 float4 WorldZ;
 float4 m_level_scale;
@@ -42,28 +37,6 @@ float3 GetWaterNMap(Texture2D s_texture, float2 tc)
     water.y = 0;
 
     return water.xyz;
-}
-
-// Vehicle cabins stay dry: the rain map cannot resolve their roof edges and pillars. Inside a cabin
-// volume only surfaces facing its center (driver head) are dry, the outer skin and roof still get wet.
-bool IsInsideVehicleCabin(float3 Point, float3 Normal)
-{
-	[loop]
-	for (uint Cabin = 0; Cabin < (uint)RainCabinCount.x; ++Cabin)
-	{
-		float3 CabinPoint = mul(RainCabinXform[Cabin], float4(Point, 1.0f)).xyz;
-		if (any(CabinPoint < RainCabinMin[Cabin].xyz) || any(CabinPoint > RainCabinMax[Cabin].xyz))
-		{
-			continue;
-		}
-
-		float3 CabinNormal = mul((float3x3)RainCabinXform[Cabin], Normal);
-		if (dot(CabinNormal, RainCabinCenter[Cabin].xyz - CabinPoint) > 0.0f)
-		{
-			return true;
-		}
-	}
-	return false;
 }
 
 RWTexture2D<unorm float4> u_color : register(u0);
@@ -156,7 +129,9 @@ void main(uint2 DTid : SV_DispatchThreadID, uint2 Gid : SV_GroupID, uint GI : SV
 	
 	GbufferUnpackMaterial(O, M);
 
-	if (IsInsideVehicleCabin(M.Point, M.Normal))
+	// Vehicle cabins stay dry: the rain map cannot resolve their roof edges and pillars.
+	// The ground under a car faces its cabin center too.
+	if (M.MaterialID != TERRAIN_ID && VehicleCabin_IsInterior(mul(m_invV, float4(M.Point, 1.0f)), mul((float3x3)m_invV, M.Normal)))
 	{
 		return;
 	}
