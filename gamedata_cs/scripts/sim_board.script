@@ -457,7 +457,7 @@ function sim_board:get_spawn_smart(player)
         --' Отсеиваем смарты, близко-распложенные к игроку.
         local smart = self.smarts[k].smrt
         --printf("  check smart %s", smart:name())
-        if is_point_avail(smart, player.player_name) then
+        if (not player.war_level or smart.smart_level == player.war_level) and is_point_avail(smart, player.player_name) then
         	--printf("    point avail")
         	--printf(" cap %s + %s < %s", tostring(self:get_smart_squad_quantity(smart, player)), tostring(self:get_smart_population(smart)), tostring(smart.squad_capacity))
             if self:get_smart_squad_quantity(smart, player) + self:get_smart_population(smart) + self:get_smart_departed_squad_quantity(smart) < smart.squad_capacity then

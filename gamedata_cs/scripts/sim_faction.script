@@ -1,6 +1,9 @@
 --'******************************************************
 --'*	Объект группировки.
 --'******************************************************
+-- Scripted squads in Limansk and Red Forest do not fight for the Marshes.
+local war_levels = {csky = "marsh", renegade = "marsh"}
+
 class "se_sim_faction"	(cse_alife_smart_zone)
 function se_sim_faction:__init (section) super (section)
 	self.sid = math.random(100000)
@@ -8,6 +11,7 @@ function se_sim_faction:__init (section) super (section)
 	--callstack()
 
 	--' Свойства группировки.
+	self.squad_population = 0
 	self.squad_population_max = 0 --'Максимальное количество отрядов, которая группировка может иметь.
 	self.resource_level = 0		--' Уровень обеспеченности группировки. Влияет на качество сталкеров.
 	self.glory_level = 0		--' Уровень известности группировки. Влияет на приток молодых бойцов.
@@ -90,6 +94,7 @@ function se_sim_faction:read_params()
 		self.board = sim_board.get_sim_board()
 
 	self.player_name = utils.cfg_get_string(ini, "faction", "name", self, true, "")
+	self.war_level = war_levels[self.player_name]
 
 
 	--' Вычитываем основные свойства группировки
@@ -243,12 +248,17 @@ function se_sim_faction:update()
 		 (last_spawn_time == nil or
 			current_game_time:diffSec(last_spawn_time) >= current_expansion_level.respawn_idle_time)
 	then
-		local squad_population = #self.squads
+		local squad_population = self.squad_population
 		local squad_population_max = self.squad_population_max
 		local is_spawned = false
 		--printf("TRY TO SPAWN %s, curr %s max %s", self.player_name, squad_population, squad_population_max)
 		if squad_population < squad_population_max then
-			for i=squad_population,squad_population_max do
+			-- Keep the original spawn batch size outside the Marshes.
+			local first_slot = self.war_level and squad_population + 1 or squad_population
+			for i = first_slot, squad_population_max do
+				if self.war_level and i > self.squad_population_max then
+					break
+				end
 				--' Ищем место для спауна.
 				local spawn_smart = self.board:get_spawn_smart(self)
 				if spawn_smart ~= nil then
@@ -680,27 +690,19 @@ function se_sim_faction:unregister_squad(squad)
 end
 --' Считает абсолютную силу группировки.
 function se_sim_faction:calculate_absolute_power()
-	--' Сила группировки состоит из трех слагаемых:
-
+	self.squad_population = 0
 	self.npc_count = 0
 	self.npc_power = 0
 	self.absolute_power = 0
 
-	for k,v in pairs(self.squads) do
-		--' Количество НПС(территориальные точки)
-		self.npc_count = self.npc_count + v.npc_count
-		--' Качество НПС(денежные точки)
-		--self.npc_power = self.npc_power + v.squad_power
-		self.absolute_power = self.absolute_power + v.squad_power
+	for _, squad in pairs(self.squads) do
+		local point = self.war_level and self.board.smarts[squad.smart_id]
+		if not self.war_level or (point and point.smrt.smart_level == self.war_level) then
+			self.squad_population = self.squad_population + 1
+			self.npc_count = self.npc_count + squad.npc_count
+			self.absolute_power = self.absolute_power + squad.squad_power
+		end
 	end
-
---	if self.npc_count ~= 0 then
---		self.npc_power = self.npc_power/self.npc_count
---	end
-
-	--' Количество ресерчей.
-
-	--self.absolute_power = self.npc_count * self.npc_power
 end
 
 
@@ -812,7 +814,7 @@ function se_sim_faction:get_player_props()
 									"power = " .. tostring(self:get_absolute_power()) .. "\\n" ..
 									"   npc = " .. tostring(self.npc_count) .. "\\n" ..
 					"expansion = " .. tostring(self.current_expansion_level) .. "\\n" ..
-									"max_pop = " .. tostring(self.squad_population_max) .. "("..tostring(#self.squads)..")\\n" ..
+									"max_pop = " .. tostring(self.squad_population_max) .. "("..tostring(self.squad_population)..")\\n" ..
 									"resource = " .. tostring(self.resource_level) .. "\\n" ..
 									"glory = " .. tostring(self.glory_level) .. "\\n"
 
