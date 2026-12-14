@@ -1943,6 +1943,7 @@ public:
 	bool					AreRecursiveDoorsClosed		() const;
 	void					UpdateRecursiveDoors		();
 	bool					HasFirstCam() const { return active_camera != nullptr && active_camera->tag == EctFirstCam; }
+	bool					IsCabinView() const;
 	bool					HasPassengerSeats() const { return !m_passenger_seats.empty(); }
 	bool					IsDriverSeat() const { return m_current_seat == DriverSeat; }
 	const Fmatrix&			CurrentSeatTransform() const;

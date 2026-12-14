@@ -19,6 +19,13 @@ float3 VehicleCabin_DirToModel(uint Cabin, float3 WorldDir)
 // Inside the cabin volume of the vehicle the view is inside (vehicle_cabin_center.w)
 bool VehicleCabin_ContainsOccupied(float3 WorldPoint)
 {
+	// The cabin volumes clip growth only from the first-person cabin camera: from outside, the hole in
+	// the grass and the bushes vanishing under a car are visible, so they stay in the world.
+	if (vehicle_cabin_clip.x < 0.5f)
+	{
+		return false;
+	}
+
 	[loop]
 	for (uint Cabin = 0; Cabin < (uint)vehicle_cabin_count.x; ++Cabin)
 	{
@@ -40,6 +47,11 @@ bool VehicleCabin_ContainsOccupied(float3 WorldPoint)
 // or below it on a slope
 bool VehicleCabin_ContainsRoot(float3 WorldPoint)
 {
+	if (vehicle_cabin_clip.x < 0.5f)
+	{
+		return false;
+	}
+
 	[loop]
 	for (uint Cabin = 0; Cabin < (uint)vehicle_cabin_count.x; ++Cabin)
 	{

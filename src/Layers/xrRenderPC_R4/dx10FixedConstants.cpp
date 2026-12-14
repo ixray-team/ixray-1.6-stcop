@@ -46,11 +46,13 @@ static void UpdateVehicleCabins(CBFrame& Frame)
 	static_assert(CBFrame::MaxVehicleCabins == CEffect_Rain::MaxShelters);
 
 	xr_vector<CEffect_Rain::Shelter> Shelters;
+	bool ClipCabin = false;
 	if (g_pGamePersistent && !Device.IsEditorMode())
 	{
 		if (CEffect_Rain* Rain = g_pGamePersistent->Environment().eff_Rain)
 		{
 			Rain->GetShelters(Shelters);
+			ClipCabin = Rain->CabinClip;
 		}
 	}
 
@@ -65,6 +67,7 @@ static void UpdateVehicleCabins(CBFrame& Frame)
 		Frame.VehicleCabinCenter[Count].set(Shelter.Center.x, Shelter.Center.y, Shelter.Center.z, Shelter.Occupied ? 1.f : 0.f);
 		++Count;
 	}
+	Frame.VehicleCabinClip.set(ClipCabin ? 1.f : 0.f, 0.f, 0.f, 0.f);
 	Frame.VehicleCabinCount.set(float(Count), 0.f, 0.f, 0.f);
 }
 static void store_Float4x4(Fvector4 dst[4], const Fmatrix& m)

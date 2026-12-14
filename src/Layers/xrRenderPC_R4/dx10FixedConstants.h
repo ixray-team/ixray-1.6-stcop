@@ -35,6 +35,7 @@ struct alignas(16) CBFrame
 	Fvector4 Digiclock;
 	// Vehicle cabins (CEffect_Rain shelters), see vehicle_cabin.hlsli
 	static constexpr u32 MaxVehicleCabins = 8;
+	Fvector4 VehicleCabinClip;
 	Fvector4 VehicleCabinCount;
 	Fvector4 VehicleCabinXform[MaxVehicleCabins * 3]; // World to model space, float3x4 rows
 	Fvector4 VehicleCabinMin[MaxVehicleCabins];
