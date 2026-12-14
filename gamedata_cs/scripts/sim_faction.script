@@ -253,10 +253,9 @@ function se_sim_faction:update()
 		local is_spawned = false
 		--printf("TRY TO SPAWN %s, curr %s max %s", self.player_name, squad_population, squad_population_max)
 		if squad_population < squad_population_max then
-			-- Keep the original spawn batch size outside the Marshes.
-			local first_slot = self.war_level and squad_population + 1 or squad_population
-			for i = first_slot, squad_population_max do
-				if self.war_level and i > self.squad_population_max then
+			for i = squad_population + 1, squad_population_max do
+				-- Spawning a squad may change the expansion stage and its population limit.
+				if i > self.squad_population_max then
 					break
 				end
 				--' Ищем место для спауна.
