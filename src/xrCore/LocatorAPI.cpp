@@ -230,8 +230,10 @@ void CLocatorAPI::Register(const char* name, u32 vfs, u32 crc, u32 ptr, u32 size
 			
 			xrSRWLockGuard g(m_files_lock);
 			std::pair<files_it,bool> I_ = m_files.insert(desc); 
-
-			R_ASSERT(I_.second);
+			if (!I_.second)
+			{
+				xr_free(desc.name);
+			}
 		}
 		xr_strcpy					(temp,sizeof(temp),folder);
 		if (xr_strlen(temp))		temp[xr_strlen(temp)-1]=0;
