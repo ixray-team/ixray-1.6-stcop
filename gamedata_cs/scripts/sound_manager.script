@@ -116,38 +116,20 @@ function sound_manager:update()
 		end
 		npc = self.storyteller
 
-	elseif next_phrase.who == "reaction" then
-		--' Фраза кого угодно, кроме рассказчика
-		local teller_id = 0
-		for k,v in pairs(self.npc) do
-			if v.npc_id == self.storyteller then
-				teller_id = k
-				break
+	elseif next_phrase.who == "reaction" or next_phrase.who == "reaction_all" then
+		-- A camp reaction has one speaker, so it finishes before the next line starts.
+		local listeners = {}
+		for _, entry in ipairs(self.npc) do
+			local id = entry.npc_id
+			if id ~= self.storyteller and db.storage[id] and db.storage[id].object then
+				table.insert(listeners, id)
 			end
 		end
-
-		if tn >= 2 then
-			local id = math.random(1,tn-1)
-			if id >= teller_id then
-				id = id + 1
-			end
-			npc = self.npc[id].npc_id
-		else
-			npc = self.npc[1].npc_id
+		if #listeners > 0 then
+			npc = listeners[math.random(#listeners)]
+		elseif next_phrase.who == "reaction" then
+			npc = self.storyteller
 		end
-	elseif next_phrase.who == "reaction_all" then
-		local npc_id = nil
-		for k,v in pairs(self.npc) do
-			if v.npc_id ~= self.storyteller then
-				xr_sound.set_sound_play(v.npc_id, next_phrase.theme)		
-				npc_id = v.npc_id
-			end
-		end
-	
-		self.last_playing_npc = npc_id
-		self.phrase_timeout = nil
-		self.phrase_idle = next_phrase.timeout * 1000		
-		return
 	else
 		--' Фраза кого угодно.
 		npc = self.npc[math.random(1,#self.npc)].npc_id

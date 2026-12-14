@@ -27,26 +27,20 @@ function set_sound_play(npc_id, sound, faction, point)
 		if snd_theme.class_id == "looped_sound" then
 			abort("You trying to play sound [%s] which type is looped", sound)
 		end
-	    if sound_table[npc_id] == nil or snd_theme.play_always == true then
-			if sound_table[npc_id] ~= nil then
-				--printf("sound table not nil")
-				if(sound_table[npc_id].reset~=nil) then
-					sound_table[npc_id]:reset(npc_id)
-				else
-					--printf("--------------"..type(sound_table[npc_id]))
-					--printf("npc_id="..npc_id)
-					--printf("sound="..sound)
-				end
+		local current = sound_table[npc_id]
+		if current ~= nil then
+			if rawequal(current, snd_theme) or not snd_theme.play_always or
+			   (snd_theme.can_start and not snd_theme:can_start(npc_id))
+			then
+				return current.snd_obj
 			end
-			--printf("PLAY. theme[%s] object[%s]", tostring(sound), npc_id)
-	        if snd_theme:play(npc_id, faction, point) then
-				--printf("PLAY2. theme[%s] object[%s]", tostring(sound), npc_id)
-			 	--' fill table
-				sound_table[npc_id] = snd_theme
+			if current.reset ~= nil then
+				current:reset(npc_id)
 			end
-	    else
-			--printf("xr_sound: cannot play sound [%s] because i'm [%s] already play snd [%s]",tostring(sound), npc_id, sound_table[npc_id].path)
-			return sound_table[npc_id].snd_obj
+			sound_table[npc_id] = nil
+		end
+		if snd_theme:play(npc_id, faction, point) then
+			sound_table[npc_id] = snd_theme
 		end
 	    return sound_table[npc_id] and sound_table[npc_id].snd_obj
     end)
@@ -219,8 +213,8 @@ function actor_load(thread)
         for i = 1,n do
             local id = thread:r_object_id()
             looped_sound[id] = {}
-            n = thread:r_u16()
-            for i = 1,n do
+            local count = thread:r_u16()
+            for j = 1,count do
                 local sound = thread:r_stringZ()
     --            looped_sound[id][sound] = thread:r_stringZ()
                             looped_sound[id][sound] = sound_theme.theme[sound]
@@ -259,14 +253,13 @@ function stop_all_sounds()
 	return PROF_EVENT_CLOSURE("stop_all_sounds", function()
         for k,v in pairs(sound_table) do
             if(type(v)~="string") then
-                v:stop()
+                v:stop(k)
             end
         end
-        for k,v in pairs(looped_sound) do
-            for k,v in pairs(looped_sound[k]) do
-                if v and v:is_playing(npc_id) then
-                    printf("looped sound ["..tostring(k).."] stopped ")
-                    v:stop()
+        for npc_id, themes in pairs(looped_sound) do
+            for _, theme in pairs(themes) do
+                if theme:is_playing(npc_id) then
+                    theme:stop(npc_id)
                 end
             end
         end
