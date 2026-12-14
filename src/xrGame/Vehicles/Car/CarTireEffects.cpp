@@ -16,7 +16,7 @@ namespace
 	constexpr float WaterParticleMaxDistance = 70.f;
 	// At this car speed the grass under the collision footprint is pressed
 	// immediately; below it the visible press blends in linearly.
-	constexpr float TrampleInstantSpeedKmH = 50.f;
+	constexpr float TrampleInstantSpeedKmH = 25.f;
 	// Extra press length beyond the wheel contact span, at the front and the rear.
 	constexpr float TrampleBoxLengthExtension = 0.5f;
 	// Extra press width beyond the wheel contact span, at each side.
