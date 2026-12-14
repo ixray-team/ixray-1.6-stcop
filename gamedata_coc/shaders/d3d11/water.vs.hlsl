@@ -75,14 +75,10 @@ void main(in v_vert v, out vf o)
     o.M2 = xform[1];
     o.M3 = xform[2];
 
-    float3 L_rgb = v.color.xyz; // precalculated RGB lighting
-    float3 L_sun = v_sun(N) * v.color.w; // sun
-    float3 L_final = L_rgb + L_sun + L_ambient.xyz;
-
     // xform, input in world coords
     o.hpos = mul(m_VP, P);
 
-    o.c0 = float4(L_final, v.N.w);
+    o.c0 = float4(v.color.xyz, v.N.w);
     o.hpos.xy += m_taa_jitter.xy * o.hpos.w;
 
     //	Igor: for additional depth dest
