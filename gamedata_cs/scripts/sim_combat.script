@@ -362,7 +362,7 @@ function CCombat_manager:update()
 		-- Если разница больше, чем средняя сила одного члена отряда - грохаем одного НПС.
 		--printf("OCS: check power %s > %s", squad.squad_power, data._squad_power)
 		if squad.squad_power > data._squad_power then
-			if self.smart.smart_level == "marsh" and not self.board.pending_war_updates then
+			if not self.board.pending_war_updates then
 				pending = {}
 				self.board.pending_war_updates = pending
 			end
