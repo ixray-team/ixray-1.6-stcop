@@ -150,6 +150,42 @@ public:
 	virtual bool obsolete() const override { return false; }
 };
 
+namespace XRay::Physics::CollideSound
+{
+	static constexpr u32 SlotCount = 32;
+	static constexpr u32 CooldownMs = 120;
+	static constexpr float SquareRadius = 1.f;
+
+	struct SSlot
+	{
+		Fvector Position;
+		u32 Time;
+	};
+
+	static SSlot g_CollideSoundSlots[SlotCount] = {};
+	static u32 g_CollideSoundNext = 0;
+	static xrCriticalSection g_CollideSoundLock;
+
+	bool TryAcquire(const Fvector& Position)
+	{
+		const u32 Now = Device.dwTimeGlobal;
+		xrCriticalSectionGuard Guard(g_CollideSoundLock);
+		for (const SSlot& Slot : g_CollideSoundSlots)
+		{
+			if (Slot.Time != 0 && Now - Slot.Time < CooldownMs && Slot.Position.distance_to_sqr(Position) < SquareRadius)
+			{
+				return false;
+			}
+		}
+
+		SSlot& Slot = g_CollideSoundSlots[g_CollideSoundNext];
+		g_CollideSoundNext = (g_CollideSoundNext + 1) % SlotCount;
+		Slot.Position = Position;
+		Slot.Time = Now ? Now : 1;
+		return true;
+	}
+}
+
 static bool is_vehicle_object(IPhysicsShellHolder* object)
 {
 	const char* section = object ? object->ObjectNameSect() : nullptr;
@@ -253,7 +289,7 @@ void TContactShotMark(const CDB::TRI& T, Fvector* verts, const SPHShotMarkContac
 				{
 					if (vel_cret > Pars::vel_cret_sound)
 					{
-						if (!mtl_pair->CollideSounds.empty())
+						if (!mtl_pair->CollideSounds.empty() && XRay::Physics::CollideSound::TryAcquire(c.Position))
 						{
 							float volume = collide_volume_min + vel_cret * (collide_volume_max - collide_volume_min) / (_sqrt(mass_limit) * default_l_limit - Pars::vel_cret_sound);
 							Fvector sound_pos = c.Position;

@@ -42,6 +42,7 @@
 #include "../xrPhysics/IActivationShape.h"
 #include "../xrPhysics/PHCollideValidator.h"
 #include "CharacterPhysicsSupport.h"
+#include "physics_game.h"
 #include "PHMovementControl.h"
 #include "../xrPhysics/PhysicsCommon.h"
 #include "ai/monsters/basemonster/base_monster.h"
@@ -2677,7 +2678,7 @@ void CCar::PHHit(float P,Fvector &dir, CObject *who,s16 element,Fvector p_in_obj
 					pos.k.set(dir);
 					Fvector::generate_orthonormal_basis(pos.k, pos.j, pos.i);
 					pos.c.set(collide_pos);
-					if (!mtl_pair->CollideSounds.empty())
+					if (!mtl_pair->CollideSounds.empty() && XRay::Physics::CollideSound::TryAcquire(pos.c))
 					{
 						ref_sound* pSound = &mtl_pair->CollideSounds[::Random.randI(0, mtl_pair->CollideSounds.size())];
 						if (pSound && pSound->_p)
