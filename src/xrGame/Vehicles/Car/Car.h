@@ -421,6 +421,16 @@ public:
 	Fvector m_grass_trample_position = {};
 	Fvector m_grass_trample_forward = {0.f, 0.f, 1.f};
 	u32 m_grass_trample_time = 0;
+	// The last footprint built from wheel contacts, in car-local space, with the
+	// pose it was built at. A car that switches its physics shell off while it
+	// stands reuses it instead of jumping to the visual bounds.
+	bool GrassTrampleContactBoxValid = false;
+	Fvector GrassTrampleContactCenter = {};
+	float GrassTrampleContactHalfWidth = 0.f;
+	float GrassTrampleContactHalfLength = 0.f;
+	Fvector GrassTrampleContactPosition = {};
+	Fvector GrassTrampleContactAxisK = {0.f, 0.f, 1.f};
+	Fvector GrassTrampleContactAxisJ = {0.f, 1.f, 0.f};
 	XPROPERTY(LuaReadWrite, Name = "fuel")
 	float m_fuel;
 	XPROPERTY(LuaReadWrite, Name = "fuel_tank")
@@ -1783,6 +1793,25 @@ public:
 	void					ApplyDriverModelVisibility	(bool FirstPerson, bool FreshPose = false);
 	void					RestoreDriverOnExit			();
 	void					UpdateDriverBoneHidePositions	();
+	// Footprint the grass trample presses: a box oriented by the horizontal car
+	// forward. Shared by the grass pass and the level inspector.
+	struct SGrassTrampleBox
+	{
+		Fvector Center{};
+		Fvector Forward{0.f, 0.f, 1.f};
+		float HalfWidth = 0.f;
+		float HalfLength = 0.f;
+		// 0..1: how much the grass is pressed right away, from the car speed.
+		float Press = 0.f;
+		// false: the car has no fresh wheel contacts and uses its visual footprint.
+		bool FromContacts = false;
+	};
+	// Fills the footprint the trample would press right now. ShouldCommit reports
+	// whether StampGrassTrample() must remember this attempt even without a box,
+	// which is how the visual footprint fallback throttles itself. With the
+	// physics shell off, a car that has not moved keeps its last contact
+	// footprint, so stopping the engine does not change the pressed shape.
+	bool					BuildGrassTrampleBox		(SGrassTrampleBox& Box, bool& ShouldCommit);
 	void					StampGrassTrample			();
 	void					HitFrom						(CObject* who, float value, float impulse, const Fvector& dir, ALife::EHitType hit_type);
 	void					HitFromCreature				(CObject* who, float value, float impulse, const Fvector& dir, ALife::EHitType hit_type);
