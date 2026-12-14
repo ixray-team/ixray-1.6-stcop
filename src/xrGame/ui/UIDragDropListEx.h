@@ -52,6 +52,8 @@ private:
 	bool					m_bConditionProgBarVisible;
 	u32						m_contentGeneration = 1;
 	bool TryResizeItem(CUICellItem* Item, const Ivector2& Size, bool ResizeIcon);
+	void RepackItems(int ScrollPosition);
+	bool IconLayoutDirty = false;
 protected:
 	CUICellItem*			m_selected_item;
 	CUICellContainer*		m_container;
@@ -212,6 +214,7 @@ protected:
 
 	void						GetTexUVLT			(Fvector2& uv, u32 col, u32 row, u8 select_mode);
 	void						ReinitSize			();
+	void PlaceItemInCells(CUICellItem* Item, const Ivector2& Position);
 	void UpdateItemBounds(CUICellItem* Item, const Ivector2& Position);
 	u32							GetCellsInRange		(const Irect& rect, UI_CELLS_VEC& res);
 
