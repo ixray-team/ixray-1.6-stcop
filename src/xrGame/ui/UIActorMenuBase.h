@@ -182,6 +182,7 @@ protected:
 	bool						OnItemFocusLost				(CUICellItem* itm);
 	bool						OnItemStartDrag				(CUICellItem* itm);
 	bool						OnItemRButtonClick			(CUICellItem* itm);
+	bool TransferStackAtCursor();
 	bool						OnItemSelected				(CUICellItem* itm);
 	bool						OnItemDrop					(CUICellItem* itm);
 	bool						OnItemFocusReceive			(CUICellItem* itm);
@@ -280,6 +281,8 @@ protected:
 	CUICellItem*				m_pCurrentCellItem = nullptr;
 
 	bool						m_highlight_clear = true;
+	u16 LastTransferItem = u16(-1);
+	bool LastTransferFromActor = false;
 	bool						m_item_info_view = false;
 	bool						m_bIgnoreInventoryAction = false;
 
