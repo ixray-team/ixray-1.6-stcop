@@ -849,7 +849,7 @@ void CKinematics::CalculateWallmarks()
 			}
 			else
 			{
-				// remove wallmark				
+				wm = nullptr;
 				need_remove = true;
 			}
 		}
@@ -862,7 +862,7 @@ void CKinematics::CalculateWallmarks()
 	}
 }
 
-void CKinematics::RenderWallmark(intrusive_ptr<CSkeletonWallmark> wm, FVF::LIT* &V)
+void CKinematics::RenderWallmark(const intrusive_ptr<CSkeletonWallmark>& wm, FVF::LIT* &V)
 {
 	PROF_EVENT("CKinematics::RenderWallmark");
 	VERIFY(wm);
@@ -881,11 +881,13 @@ void CKinematics::RenderWallmark(intrusive_ptr<CSkeletonWallmark> wm, FVF::LIT* 
 #endif
 	// skin vertices
 	Fvector P, P0, P1, P2, P3;
-	float w, w0, w1, w2, w3;
-	int aC;
-	for (CSkeletonWallmark::WMFace& F : wm->m_Faces)
+	float w0, w1, w2, w3;
+	const float Age = (RDEVICE.fTimeGlobal - wm->TimeStart()) / ps_r__WallmarkTTL;
+	int Alpha = iFloor(Age * 255.f);
+	clamp(Alpha, 0, 255);
+	const u32 Color = color_rgba(128, 128, 128, Alpha);
+	for (const CSkeletonWallmark::WMFace& F : wm->m_Faces)
 	{
-		w = (RDEVICE.fTimeGlobal - wm->TimeStart()) / ps_r__WallmarkTTL;
 		for (u32 k=0; k<3; k++)
 		{
 			auto& vert = F.vert[k];
@@ -921,9 +923,7 @@ void CKinematics::RenderWallmark(intrusive_ptr<CSkeletonWallmark> wm, FVF::LIT* 
 
 			wm->XFORM()->transform_tiny(V->p, P);
 			V->t.set(F.uv[k]);
-			aC = iFloor(w * 255.f);
-			clamp(aC, 0, 255);
-			V->color = color_rgba(128, 128, 128, aC);
+			V->color = Color;
 			V++;
 		}
 	}
