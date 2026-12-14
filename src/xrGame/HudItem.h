@@ -175,7 +175,7 @@ public:
 	virtual shared_str			SetCurrentIdleAnimation();
 	virtual shared_str			SetCurrentStateAnimation(const shared_str& first_name) { return first_name; }
 
-	attachable_hud_item*		HudItemData				();
+	virtual attachable_hud_item* HudItemData			();
 	bool						SprintLayered			() const { return CachedSprintLayered; }
 	virtual void				on_a_hud_attach			();
 	XPROPERTY(LuaCallable)

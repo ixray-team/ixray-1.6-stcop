@@ -17,6 +17,13 @@ CCustomDevice::~CCustomDevice()
 		Car->ForgetDetectorMount();
 	}
 
+	if (CarHudItem != nullptr)
+	{
+		// The pooled HUD item may already be gone with the level. Do not touch
+		// it here; a later attach overwrites its owner pointer.
+		CarHudItem = nullptr;
+	}
+
 	TurnDetectorInternal(false);
 }
 
@@ -848,6 +855,13 @@ void CCustomDevice::UpdateCL()
 
 bool CCustomDevice::can_be_attached() const
 {
+	// A car-mounted device lives in its own world HUD item. Attaching it to a
+	// hand slot would start the draw/idle hand animation over the held weapon.
+	if (IsCarMounted())
+	{
+		return false;
+	}
+
 	CObject* h_parent = const_cast<CObject*>(H_Parent());
 	if (h_parent != nullptr && h_parent->cast_actor() != nullptr && m_pInventory)
 	{
@@ -935,25 +949,46 @@ bool CCustomDevice::MountInCar(CCar* Car)
 	{
 		StopCurrentAnimWithoutCallback();
 
-		if (g_player_hud != nullptr)
-		{
-			g_player_hud->detach_item(this);
-		}
-
 		SetState(eHidden);
 		SetNextState(eHidden);
 		SetPending(false);
 		m_bIsZoomed = false;
 	}
 
-	m_mount_car = Car;
-	SetCarMountTransform(Car->CalcDetectorWorld());
+	if (g_player_hud != nullptr)
+	{
+		// Safe when the device is not in a hand slot. It must run before the
+		// mount flag is set, otherwise HudItemData() already points at the car.
+		g_player_hud->detach_item(this);
+	}
 
 	if (g_player_hud != nullptr)
 	{
-		g_player_hud->attach_item(this);
+		// Do not attach to the hand slots: that would run the hand draw/idle
+		// animation and disable the left-hand weapon IK. A detector bolted to
+		// the car only needs a world-space model and its own panel.
+		CarHudItem = g_player_hud->create_hud_item(HudSection());
+		if (CarHudItem != nullptr)
+		{
+			CarHudItem->m_parent_hud_item = this;
+		}
 	}
 
+	if (CarHudItem == nullptr || CarHudItem->m_model == nullptr)
+	{
+		if (CarHudItem != nullptr)
+		{
+			CarHudItem->m_parent_hud_item = nullptr;
+			CarHudItem = nullptr;
+		}
+
+		return false;
+	}
+
+	m_mount_car = Car;
+	SetCarMountTransform(Car->CalcDetectorWorld());
+
+	on_a_hud_attach();
 	SwitchState(eIdle);
 	TurnDetectorInternal(true);
 	m_sounds.PlaySound("sndShow", Fvector().set(0.f, 0.f, 0.f), this, true, false);
@@ -968,26 +1003,40 @@ void CCustomDevice::UnmountFromCar(bool Silent)
 		return;
 	}
 
-	m_mount_car = nullptr;
-	Car->ForgetDetectorMount();
-
 	TurnDetectorInternal(false);
 	StopCurrentAnimWithoutCallback();
+
+	// Release the world HUD item before the mount flags go away: the item reads
+	// UsesWorldHudModel() while it is being detached.
+	if (CarHudItem != nullptr)
+	{
+		on_b_hud_detach();
+		CarHudItem->m_parent_hud_item = nullptr;
+		CarHudItem = nullptr;
+	}
+
+	m_mount_car = nullptr;
+	Car->ForgetDetectorMount();
 
 	if (!Silent)
 	{
 		m_sounds.PlaySound("sndHide", Fvector().set(0.f, 0.f, 0.f), this, true, false);
 	}
 
-	if (g_player_hud != nullptr)
-	{
-		g_player_hud->detach_item(this);
-	}
-
 	SetState(eHidden);
 	SetNextState(eHidden);
 	SetPending(false);
 	m_bIsZoomed = false;
+}
+
+attachable_hud_item* CCustomDevice::HudItemData()
+{
+	if (IsCarMounted())
+	{
+		return CarHudItem;
+	}
+
+	return inherited::HudItemData();
 }
 
 void CCustomDevice::SetCarMountTransform(const Fmatrix& Transform)

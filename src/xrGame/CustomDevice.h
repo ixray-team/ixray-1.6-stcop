@@ -41,6 +41,10 @@ protected:
 	// and draws the model in the scene.
 	CCar* m_mount_car = nullptr;
 	Fmatrix m_mount_world = Fidentity;
+	// A mounted detector is not attached to the first-person HUD slots. It keeps
+	// a separate pooled HUD item so the model, its animation and its panel stay
+	// available without touching the held weapon or the hand animation layers.
+	attachable_hud_item* CarHudItem = nullptr;
 
 	detector_fn_t hide_callback = nullptr;
 public:
@@ -94,6 +98,7 @@ public:
 	void					ForgetDetectorMount		() { m_mount_car = nullptr; }
 	virtual bool			GetWorldHudTransform	(Fmatrix& Transform) override;
 	virtual bool			UsesWorldHudModel		() const override;
+	virtual attachable_hud_item* HudItemData		() override;
 
 	bool NeedBlockSprint() const;
 	bool CanDrawHand() const;

@@ -1122,6 +1122,10 @@ u32 attachable_hud_item::anim_play(const shared_str& anm_name_b, EHudMixType bMi
 
 	const bool idle = strstr(anm_name_b.c_str(), "anm_idle") == anm_name_b.c_str();
 	const bool rig = CCameraRig::Enabled();
+	// A model mounted in a vehicle is drawn and animated on its own. Playing the
+	// hand motion here would animate the held weapon or bare hands, and the
+	// camera-rig track would shake the first-person camera from the cabin.
+	const bool WorldHud = m_parent_hud_item != nullptr && m_parent_hud_item->UsesWorldHudModel();
 	shared_str retarget_reference;
 	MotionID HandsMotion = M.mid;
 	const bool Layer = RetargetLayer(anm_name_b, HandsMotion, retarget_reference);
@@ -1193,13 +1197,13 @@ u32 attachable_hud_item::anim_play(const shared_str& anm_name_b, EHudMixType bMi
 		bMixIn = EHudMixType::eMixAll;
 	}
 
-	if (retarget && KeepAdditive && AdditivePlaying)
+	if (!WorldHud && retarget && KeepAdditive && AdditivePlaying)
 	{
 		PlayRetargetBase(Layer ? anm_name_b : shared_str("anm_idle"));
 		return 0;
 	}
 
-	if (retarget && !overlay)
+	if (!WorldHud && retarget && !overlay)
 	{
 		PlayRetargetBase(Layer ? anm_name_b : shared_str("anm_idle"));
 	}
@@ -1256,7 +1260,17 @@ u32 attachable_hud_item::anim_play(const shared_str& anm_name_b, EHudMixType bMi
 		LeftHandFree = rig && hud_motion_listed(LeftHandFreeMotions, anm_name_b);
 	}
 
-	u32 ret = g_player_hud->anim_play(m_attach_place_idx, HandsMotion, need_mix_hands, md, speed, kaModel);
+	u32 ret = 0;
+	if (WorldHud)
+	{
+		// The item animation is not paired with a hand motion, so do not leave a
+		// stale motion definition on the item.
+		md = nullptr;
+	}
+	else
+	{
+		ret = g_player_hud->anim_play(m_attach_place_idx, HandsMotion, need_mix_hands, md, speed, kaModel);
+	}
 	if(ItemModel != nullptr)
 	{
 		shared_str item_anm_name;
@@ -1274,7 +1288,7 @@ u32 attachable_hud_item::anim_play(const shared_str& anm_name_b, EHudMixType bMi
 	R_ASSERT2		(m_parent_hud_item, "parent hud item is nullptr");
 	CPhysicItem&	parent_object = m_parent_hud_item->object();
 
-	if (IsGameTypeSingle() && parent_object.H_Parent() == Level().CurrentControlEntity())
+	if (!WorldHud && IsGameTypeSingle() && parent_object.H_Parent() == Level().CurrentControlEntity())
 	{
 		CActor* current_actor = static_cast<CActor*>(Level().CurrentControlEntity());
 		VERIFY(current_actor);
@@ -2071,13 +2085,28 @@ void player_hud::render_item_ui()
 		m_watch_device->RenderUI(m_watches_transform);
 }
 
+attachable_hud_item* player_hud::CarDetectorItem()
+{
+	CActor* Actor = Level().CurrentControlEntity() != nullptr ? Level().CurrentControlEntity()->cast_actor() : nullptr;
+	if (Actor == nullptr)
+	{
+		return nullptr;
+	}
+
+	PIItem Item = Actor->inventory().ItemFromSlot(DEVICE_SLOT);
+	CHudItem* HudItem = Item != nullptr ? Item->cast_hud_item() : nullptr;
+	if (HudItem == nullptr || !HudItem->UsesWorldHudModel())
+	{
+		return nullptr;
+	}
+
+	return HudItem->HudItemData();
+}
+
 bool player_hud::CarDetectorUiQuery()
 {
-	attachable_hud_item* Item = m_attached_items[1];
+	attachable_hud_item* Item = CarDetectorItem();
 	if (Item == nullptr || Item->m_parent_hud_item == nullptr || Item->m_model == nullptr)
-		return false;
-
-	if (!Item->m_parent_hud_item->UsesWorldHudModel())
 		return false;
 
 	// The HUD-side query is disabled for a world-drawn item; ask the item
@@ -2087,10 +2116,13 @@ bool player_hud::CarDetectorUiQuery()
 
 void player_hud::RenderCarDetectorUi()
 {
-	if (!CarDetectorUiQuery())
+	attachable_hud_item* Item = CarDetectorItem();
+	if (Item == nullptr || Item->m_parent_hud_item == nullptr || !Item->m_parent_hud_item->render_item_3d_ui_query())
+	{
 		return;
+	}
 
-	m_attached_items[1]->render_item_ui();
+	Item->render_item_ui();
 }
 
 bool player_hud::need_render_hands()
