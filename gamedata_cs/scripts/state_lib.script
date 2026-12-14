@@ -211,7 +211,6 @@ states = {
 				movement = move.stand,
 				mental = anim.danger,
 				bodystate = move.crouch,
-				direction = look.cur_dir,
 				animstate = "stand",
 				animation = "hide"
 			},
