@@ -682,6 +682,7 @@ void CDetailManager::UnpackSlotItems(Slot* S)
 			ItemP->trample_visual = 0.0f;
 			ItemP->trample_dirX = 0.0f;
 			ItemP->trample_dirZ = 0.0f;
+			ItemP->trample_linear = 0.0f;
 
 			SlotPart& SP = D.G[index];
 			SP.id = obj_id;

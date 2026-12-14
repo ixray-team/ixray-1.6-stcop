@@ -210,6 +210,10 @@ void CDetailManager::TrampleProcessMarks()
 								item->trample_dirX = bx;
 								item->trample_dirZ = bz;
 							}
+							// The last mark wins: a car footprint (mk.box) switches
+							// the item to the linear press, a round mark from the
+							// actor or an object switches it back.
+							item->trample_linear = mk.box ? 1.0f : 0.0f;
 							item->trample_strength = std::min(item->trample_strength + add, 1.0f);
 							if (mk.box && mk.instant > 0.0f)
 							{
@@ -267,6 +271,7 @@ void CDetailManager::TrampleAnimateItems()
 									item->trample_visual = 0.0f;
 									item->trample_dirX = 0.0f;
 									item->trample_dirZ = 0.0f;
+									item->trample_linear = 0.0f;
 								}
 							}
 						}
@@ -304,6 +309,7 @@ void CDetailManager::TrampleAnimateItems()
 
 		const float decay_rate = dt / std::max(ps_trample_cooltime, 0.5f);
 		const float anim_rate = std::min(1.0f, ps_trample_press_speed * dt);
+		const float press_step = ps_trample_press_speed * dt;
 
 		bool anyActive = false;
 		for (u32 sp = 0; sp < dm_obj_in_slot; ++sp)
@@ -317,7 +323,16 @@ void CDetailManager::TrampleAnimateItems()
 						continue;
 
 					item->trample_strength = std::max(0.0f, item->trample_strength - decay_rate);
-					item->trample_visual += (item->trample_strength - item->trample_visual) * anim_rate;
+					if (item->trample_linear > 0.5f && item->trample_visual < item->trample_strength)
+					{
+						// Cars press the grass at a constant rate, unlike the
+						// exponential blend used for the actor and objects.
+						item->trample_visual = std::min(item->trample_strength, item->trample_visual + press_step);
+					}
+					else
+					{
+						item->trample_visual += (item->trample_strength - item->trample_visual) * anim_rate;
+					}
 
 					if (item->trample_strength < 0.001f && item->trample_visual < 0.001f)
 					{

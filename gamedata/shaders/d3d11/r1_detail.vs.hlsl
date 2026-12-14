@@ -9,6 +9,7 @@ struct InstanceData
     float trample_strength;
     float trample_visual;
     float2 trample_dir;
+    float trample_linear;
 };
 StructuredBuffer<InstanceData> detail_buffer : register(t0);
 struct vf
