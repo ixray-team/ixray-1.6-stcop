@@ -128,21 +128,19 @@ function evaluator_danger:evaluate()
     end
 
 	-- инерция возврата. Только не для кемпера.
+	-- Saved events can predate the current session. Match the engine's u32 clock.
+	local passed_time = (time_global() - best_danger:time()) % 4294967296
+	if not check_danger_inertion_time(self.object, best_danger, passed_time) then
+		printf("DANGER [%s]: [%s] [FALSE] expiration time [%s]", self.object:name(), passed_time, bd_type)
+		return false
+	end
 	if self.danger_time then
 		self.danger_time = best_danger:time()
-		local passed_time = time_global() - self.danger_time
-		if check_danger_inertion_time(self.object, best_danger, passed_time) == true then
-			printf("DANGER [%s]: [%s] [TRUE] inertion time [%s]", self.object:name(), passed_time, bd_type)
-			return true
-		else
-			printf("DANGER [%s]: [%s] [FALSE] expiration time [%s]", self.object:name(), passed_time, bd_type)
-			return false
-		end		
+		printf("DANGER [%s]: [%s] [TRUE] inertion time [%s]", self.object:name(), passed_time, bd_type)
+		return true
 	end
 
-			
-	-- Отсеиваем по дистанции
-	if check_danger_distance(self.object, best_danger) == false then
+	if not check_danger_distance(self.object, best_danger) then
 		printf("DANGER [%s]->[%s] [FALSE] danger_distance", self.object:name(), best_danger_name)
 		return false
 	end
