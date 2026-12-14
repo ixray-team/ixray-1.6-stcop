@@ -173,7 +173,9 @@ function CCombat_manager:squad_go_offline(squad)
 			-- Инициаторов не осталось, убираем у всех отрядов
 			for k,v in pairs(self.squads)do
 				local sq = self.board.squads[k]
-				sq:force_online(false)
+				if sq ~= nil then
+					sq:force_online(false)
+				end
 			end
 		end
 	end
@@ -526,9 +528,9 @@ function CCombat_manager:update_squad(id, data)
 		end
 	end
 	if data._stage == "prepare" then
-		local player = self.board.players[squad.player_id]
 		if not self:point_under_attack() then
 			data._stage = "idle"
+			return
 		end
 		if squad.squad_online then
 			--printf("Sim_Combat[%s]: squad [%s] prepare_shouted %s", self.smart:name(), id, tostring(data._prepare_shouted))
@@ -587,49 +589,18 @@ function CCombat_manager:update_squad(id, data)
 			data._stage = "wait"
 		else
 			data._prepare_shouted = true
-			if self.combat_quest == "nil" then
-				if squad.attacking_by_quest ~= nil then
-					-- Проверяем возможность квеста на захват
-					self.combat_quest = "capture"
-					--' Если мы с квестом, Выдаем команду приготовиться.
-					add_wait_attack(self, id)
-					return false
-				else
-					-- Проверяем возможность квеста на оборону наших противников.
-					local defender_exist = false
-					local attacker_exist = false
-					local player = self.board.players[squad.player_id]
-					if player.brain.use_prepare_phase and game_relations.is_squad_enemy_to_actor(squad.squad_id) then
-						-- Есть кому атаковать
-						attacker_exist = true
-					end
-
-					for kk,kdata in pairs(self.squads) do
-						local ksquad = self.board.squads[kk]
-						-- Если отряд сидит в точке
-						if kdata._attack_squad == false then
-							local kplayer = self.board.players[ksquad.player_id]
-							if not game_relations.is_squad_enemy_to_actor(ksquad.squad_id) then
-								-- Есть кому обороняться
-								defender_exist = true
-								break
-							end
-						end
-					end
-
-					--printf("off attacker_exist %s, defenders_exist %s", tostring(attacker_exist), tostring(defender_exist))
-					if defender_exist and attacker_exist then
-						self.combat_quest = "defend"
-					end
-				end
+			if self.combat_quest == "nil" and squad.attacking_by_quest ~= nil then
+				self.combat_quest = "capture"
+				add_wait_attack(self, id)
+				return false
 			end
 			data._stage = "wait"
 		end
 	end
 	if data._stage == "wait" then
-		local player = self.board.players[squad.player_id]
 		if not self:point_under_attack() then
 			data._stage = "idle"
+			return
 		end
 		if squad.squad_online then
 			if self.combat_quest == "nil" then
@@ -651,13 +622,19 @@ function CCombat_manager:update_squad(id, data)
 					data._stage = "combat"
 				end
 			end
-		else
-			--ИДЕЯ: Если у нас квест с таймером и таймер не вышел (либо -1) то ждем, иначе атакуем.
-			if self.combat_quest ~= "defend" then
-				for kk,kdata in pairs(self.squads) do
-					--printf("Sim_Combat[%s]: squad [%s] combat4", self.smart:name(), id)
-					kdata._stage = "combat"
-					kdata._start_attack_wait = game.get_game_time()
+		elseif not self.force_online and (self.combat_quest ~= "defend" or self.task == nil) then
+			-- An unissued defence quest can only start online. Old saves may already be waiting for it.
+			if self.combat_quest == "defend" then
+				self.combat_quest = "nil"
+			end
+			wait_for_combat[self.smart.id] = nil
+			local now = game.get_game_time()
+			for _, other in pairs(self.squads) do
+				if other._stage == "wait" or
+				   (not other._attack_squad and (other._stage == "idle" or other._stage == "defence"))
+				then
+					other._stage = "combat"
+					other._start_attack_wait = now
 				end
 			end
 		end
@@ -681,6 +658,10 @@ function CCombat_manager:update_squad(id, data)
 							local player = self.board.players[squad.player_id]
 							local task = task_manager.get_task_manager():select_task("defend_smart", self.smart, player.player_name)
 
+							if task == nil then
+								self.combat_quest = "nil"
+								return
+							end
 							task.src_squad_id = attack_squad
 							self.task = task.entity_id
 							self.actor_defence_come = false
@@ -755,14 +736,13 @@ function CCombat_manager:update_squad(id, data)
 
 			-- бой в оффлайне.
 			-- Вычисляем, сколько урона мы нанесем противнику.
-			local casualities = math.random(data._squad_power/5,data._squad_power/3)
+			local damage = data._squad_power * (1 / 5 + math.random() * (1 / 3 - 1 / 5))
 			-- Теперь итерируемся по отрядам и уменьшаем их силу
 			for kk,vv in pairs(self.squads) do
 				if vv._stage == "combat" then
 					local enemy_squad = self.board.squads[kk]
-					if enemy_squad.player_id ~= squad.player_id then
-						--printf("OCS: squad %s hit %s by %s", squad.squad_id, enemy_squad.squad_id, casualities)
-						vv._squad_power = math.max(0, vv._squad_power - casualities)
+					if enemy_squad ~= nil and not enemy_squad.squad_online and enemy_squad.player_id ~= squad.player_id then
+						vv._squad_power = math.max(0, vv._squad_power - damage)
 					end
 				end
 			end
