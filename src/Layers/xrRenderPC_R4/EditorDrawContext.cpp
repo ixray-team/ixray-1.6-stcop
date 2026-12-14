@@ -60,7 +60,8 @@ void CEditorDrawContext::BindDetailInstance(ref_shader& Shader, u32 Pass)
 
 	if (!DetailInstanceSRV)
 	{
-		struct alignas(16) SInstance
+		// Must match CDetail::SlotItem and the shader InstanceData stride.
+		struct SInstance
 		{
 			Fvector quat;
 			float scale;
@@ -69,6 +70,7 @@ void CEditorDrawContext::BindDetailInstance(ref_shader& Shader, u32 Pass)
 			float trample_strength;
 			float trample_visual;
 			float trample_dir[2];
+			float trample_linear;
 		};
 
 		SInstance Inst{};
