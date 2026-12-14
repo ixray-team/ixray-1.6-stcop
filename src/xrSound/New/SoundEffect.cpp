@@ -208,8 +208,13 @@ void Snd_SpatialLocate(SoundEffectProcess* Process, SoundSpatialPosition* OutPos
 
 float Snd_DistanceAttenuation(const SoundSpatialPosition* Position, float Power)
 {
-	float Attenuation = powf(Position->MinDistance / (psSoundRolloff * Position->Distance), Power);
-	Attenuation *= 1.0f - (Position->Distance - Position->MinDistance) / (Position->MaxDistance - Position->MinDistance);
+	const float Denom = psSoundRolloff * Position->Distance;
+	float Attenuation = Denom > EPS_S ? powf(Position->MinDistance / Denom, Power) : 1.0f;
+	const float Span = Position->MaxDistance - Position->MinDistance;
+	if (Span > EPS_S)
+	{
+		Attenuation *= 1.0f - (Position->Distance - Position->MinDistance) / Span;
+	}
 	return std::clamp(std::min(Attenuation, 1.0f) * Position->Gain, 0.0f, 1.0f);
 }
 
