@@ -955,7 +955,7 @@ void	CActor::Hit(SHit* pHDS)
 		}
 		else
 		{
-			float hit_power = EngineExternal().GetEffectiveBalanceMode() == EEngineExternalBalance::ShadowOfChernobyl ? HitArtefactsOnBeltLegacy(HDS.damage(), HDS.hit_type) : HitArtefactsOnBelt(HDS.damage(), HDS.hit_type);
+			float hit_power = HitArtefactsOnBelt(HDS.damage(), HDS.hit_type);
 			HDS.power = hit_power;
 			HDS.add_wound = true;
 
@@ -1036,7 +1036,7 @@ void	CActor::Hit(SHit* pHDS)
 		if (m_bWasBackStabbed) 
 			hit_power				= (HDS.damage() == 0) ? 0 : 100000.0f;
 		else 
-			hit_power				= EngineExternal().GetEffectiveBalanceMode() == EEngineExternalBalance::ShadowOfChernobyl ? HitArtefactsOnBeltLegacy(HDS.damage(), HDS.hit_type) : HitArtefactsOnBelt(HDS.damage(), HDS.hit_type);
+			hit_power				= HitArtefactsOnBelt(HDS.damage(), HDS.hit_type);
 
 		HDS.power					= hit_power;
 		HDS.add_wound				= true;
@@ -3502,19 +3502,14 @@ void CActor::UpdateArtefactsOnBeltAndOutfit()
 
 float CActor::HitArtefactsOnBelt(float hit_power, ALife::EHitType hit_type)
 {
-	float sum = 0.0f;
-	const bool IsClearSkyBalance = EngineExternal().GetEffectiveBalanceMode() == EEngineExternalBalance::ClearSky;
-
-	for (const PIItem item : inventory().m_belt)
+	const EEngineExternalBalance Balance = EngineExternal().GetEffectiveBalanceMode();
+	if (Balance == EEngineExternalBalance::ShadowOfChernobyl)
 	{
-		if (CArtefact* artefact = item->cast_artefact())
-		{
-			const float protection = artefact->m_ArtefactHitImmunities.AffectHit(1.0f, hit_type);
-			sum += IsClearSkyBalance ? protection : protection * artefact->GetCondition();
-		}
+		return HitArtefactsOnBeltLegacy(hit_power, hit_type);
 	}
 
-	if (IsClearSkyBalance)
+	float sum = GetProtection_ArtefactsOnBelt(hit_type);
+	if (Balance == EEngineExternalBalance::ClearSky)
 	{
 		return LegacyHitBalance::ClearSkyArtefactDamage(hit_power, sum);
 	}
@@ -3558,18 +3553,25 @@ float CActor::HitArtefactsOnBeltLegacy(float hit_power, ALife::EHitType hit_type
 
 float CActor::GetProtection_ArtefactsOnBelt(ALife::EHitType hit_type)
 {
-	if (EngineExternal().GetEffectiveBalanceMode() == EEngineExternalBalance::ShadowOfChernobyl)
+	const CEngineExternal& External = EngineExternal();
+	const EEngineExternalBalance Balance = External.GetEffectiveBalanceMode();
+	if (Balance == EEngineExternalBalance::ShadowOfChernobyl)
+	{
 		return 1.0f - HitArtefactsOnBeltLegacy(1.0f, hit_type);
+	}
 
+	// SoC artefact configs store damage multipliers with 1.0 as the neutral value.
+	const bool UsesDamageMultipliers = External.ShadowOfChernobylMode() && Balance == EEngineExternalBalance::CallOfPripyat;
+	const bool IsClearSkyBalance = Balance == EEngineExternalBalance::ClearSky;
 	float sum = 0.0f;
-	const bool IsClearSkyBalance = EngineExternal().GetEffectiveBalanceMode() == EEngineExternalBalance::ClearSky;
 
 	for (const PIItem item : inventory().m_belt)
 	{
 		if (CArtefact* artefact = item->cast_artefact())
 		{
-			const float protection = artefact->m_ArtefactHitImmunities.AffectHit(1.0f, hit_type);
-			sum += IsClearSkyBalance ? protection : protection * artefact->GetCondition();
+			const float ConfiguredImmunity = artefact->m_ArtefactHitImmunities.GetHitImmunity(hit_type);
+			const float Protection = UsesDamageMultipliers ? 1.0f - ConfiguredImmunity : ConfiguredImmunity;
+			sum += IsClearSkyBalance ? Protection : Protection * artefact->GetCondition();
 		}
 	}
 
