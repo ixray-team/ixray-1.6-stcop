@@ -422,8 +422,9 @@ public:
 	Fvector m_grass_trample_forward = {0.f, 0.f, 1.f};
 	u32 m_grass_trample_time = 0;
 	// The last footprint built from wheel contacts, in car-local space, with the
-	// pose it was built at. A car that switches its physics shell off while it
-	// stands reuses it instead of jumping to the visual bounds.
+	// pose it was built at. A car that loses wheel contact for a moment or
+	// switches its physics shell off while it stands reuses it instead of
+	// dropping the pressed trail or rebuilding it from the wheels.
 	bool GrassTrampleContactBoxValid = false;
 	Fvector GrassTrampleContactCenter = {};
 	float GrassTrampleContactHalfWidth = 0.f;
@@ -1797,21 +1798,37 @@ public:
 	// forward. Shared by the grass pass and the level inspector.
 	struct SGrassTrampleBox
 	{
+		// Where the box comes from: the ground contacts collected this frame, the
+		// wheel bones of a car whose physics shell is off, or its body bounds.
+		enum class ESource : u8
+		{
+			Contacts,
+			Wheels,
+			Visual,
+		};
+
 		Fvector Center{};
 		Fvector Forward{0.f, 0.f, 1.f};
 		float HalfWidth = 0.f;
 		float HalfLength = 0.f;
 		// 0..1: how much the grass is pressed right away, from the car speed.
 		float Press = 0.f;
-		// false: the car has no fresh wheel contacts and uses its visual footprint.
-		bool FromContacts = false;
+		ESource Source = ESource::Contacts;
 	};
 	// Fills the footprint the trample would press right now. ShouldCommit reports
 	// whether StampGrassTrample() must remember this attempt even without a box,
-	// which is how the visual footprint fallback throttles itself. With the
-	// physics shell off, a car that has not moved keeps its last contact
-	// footprint, so stopping the engine does not change the pressed shape.
+	// which is how the body-bounds fallback throttles itself. A car that has not
+	// moved keeps its last contact footprint when the wheels lose contact, so
+	// stopping the engine or resting the body does not change the pressed shape.
 	bool					BuildGrassTrampleBox		(SGrassTrampleBox& Box, bool& ShouldCommit);
+	// The grass pass stores the footprint it built here; the level inspector
+	// reads this copy instead of rebuilding the wheel contacts in its own pass.
+	// A footprint older than MaxAgeMs is not reported, so a car outside the
+	// trample radius does not keep a stale box on screen.
+	bool					GetGrassTrampleBox			(SGrassTrampleBox& Box, u32 MaxAgeMs) const;
+	SGrassTrampleBox		LastGrassTrampleBox			= {};
+	u32						LastGrassTrampleBoxTime		= 0;
+	bool					LastGrassTrampleBoxValid	= false;
 	void					StampGrassTrample			();
 	void					HitFrom						(CObject* who, float value, float impulse, const Fvector& dir, ALife::EHitType hit_type);
 	void					HitFromCreature				(CObject* who, float value, float impulse, const Fvector& dir, ALife::EHitType hit_type);
