@@ -4606,15 +4606,16 @@ void LevelInspector::DrawRainBoxes()
 		return;
 	}
 
-	xr_vector<CEffect_Rain::Shelter> Shelters;
-	Rain->GetShelters(Shelters);
+	// The layer keeps its own copy of the shelter list; it is refilled here, so
+	// the panel does not allocate a vector on every frame.
+	Rain->GetShelters(RainShelters);
 
 	constexpr u32 OccupiedLineColor = color_rgba(60, 255, 90, 255);
 	constexpr u32 OccupiedFillColor = color_rgba(60, 255, 90, 30);
 	constexpr u32 IdleLineColor = color_rgba(255, 80, 200, 255);
 	constexpr u32 IdleFillColor = color_rgba(255, 80, 200, 30);
 
-	for (const CEffect_Rain::Shelter& Shelter : Shelters)
+	for (const CEffect_Rain::Shelter& Shelter : RainShelters)
 	{
 		CObject* Object = Shelter.Renderable != nullptr ? static_cast<CObject*>(Shelter.Renderable) : nullptr;
 		if (Object == nullptr || Object->getDestroy())
