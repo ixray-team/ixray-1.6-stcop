@@ -202,6 +202,9 @@ end
 
 -- Регистрит таргет смарт. При этом может изменить его капасити
 function faction_brain_human:register_target_point(smart_obj, advance_point, eliminate, no_task)
+	if not self.faction:in_war_cluster(smart_obj) then
+		return
+	end
 	--' Точку невраждебной группировки атаковать нельзя: отряды с такой целью встают перед ней навсегда,
 	--' а задание игроку на ее захват невыполнимо. Когда точка опустеет, она снова станет целью.
 	if sim_board.is_neutral_owner(self.faction.player_name, smart_obj.player_name) then
@@ -326,7 +329,7 @@ function faction_brain_human:init_player_task(target_data)
 		return
 	end
 
-	if sim_board.faction_cluster[self.faction.player_name] ~= sim_board.sim_level_cluster[smart.smart_level] then
+	if not self.faction:in_war_cluster(smart) then
 		--printf("  cluster")
 		return
 	end

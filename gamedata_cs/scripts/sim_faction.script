@@ -1,9 +1,6 @@
 --'******************************************************
 --'*	Объект группировки.
 --'******************************************************
--- Scripted squads in Limansk and Red Forest do not fight for the Marshes.
-local war_levels = {csky = "marsh", renegade = "marsh"}
-
 class "se_sim_faction"	(cse_alife_smart_zone)
 function se_sim_faction:__init (section) super (section)
 	self.sid = math.random(100000)
@@ -94,11 +91,11 @@ function se_sim_faction:read_params()
 		self.board = sim_board.get_sim_board()
 
 	self.player_name = utils.cfg_get_string(ini, "faction", "name", self, true, "")
-	self.war_level = war_levels[self.player_name]
-
 
 	--' Вычитываем основные свойства группировки
 	self.setting_ini = ini_file(utils.cfg_get_string(ini, "faction", "settings", self, true, ""))
+	sim_board.faction_cluster[self.player_name] = utils.cfg_get_number(self.setting_ini, "settings", "war_cluster", self, false)
+	sim_board.sim_fight[self.player_name] = utils.cfg_get_string(self.setting_ini, "settings", "war_enemy", self, false, "")
 	--' Заполняем спон секции в зависимости от техуровня группировки.
 	local i = 0
 	while self.setting_ini:line_exist("spawn_by_resource", tostring(i)) do
@@ -691,6 +688,12 @@ function se_sim_faction:unregister_squad(squad)
 --		printf("  %s: %s", k, v.squad_id)
 --	end
 end
+-- Factions without a configured war cluster use the entire simulation.
+function se_sim_faction:in_war_cluster(smart)
+	local cluster = sim_board.faction_cluster[self.player_name]
+	return cluster == nil or (smart ~= nil and sim_board.sim_level_cluster[smart.smart_level] == cluster)
+end
+
 --' Считает абсолютную силу группировки.
 function se_sim_faction:calculate_absolute_power()
 	self.squad_population = 0
@@ -699,8 +702,8 @@ function se_sim_faction:calculate_absolute_power()
 	self.absolute_power = 0
 
 	for _, squad in pairs(self.squads) do
-		local point = self.war_level and self.board.smarts[squad.smart_id]
-		if not self.war_level or (point and point.smrt.smart_level == self.war_level) then
+		local point = self.board.smarts[squad.smart_id]
+		if self:in_war_cluster(point and point.smrt) then
 			self.squad_population = self.squad_population + 1
 			self.npc_count = self.npc_count + squad.npc_count
 			self.absolute_power = self.absolute_power + squad.squad_power
@@ -717,11 +720,7 @@ end
 --' Возвращает относительную силу группировки.
 function se_sim_faction:get_relative_power()
 	self:calculate_absolute_power()
-	local rel_enemy = sim_board.sim_fight[self.player_name]
-	if rel_enemy == nil then
-		return self.absolute_power * 0.0001
-	end
-	rel_enemy = self.board.players[rel_enemy]
+	local rel_enemy = self.board.players[sim_board.sim_fight[self.player_name]]
 	if rel_enemy == nil then
 		return self.absolute_power * 0.0001
 	end

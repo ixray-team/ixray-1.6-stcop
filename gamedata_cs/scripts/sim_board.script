@@ -24,14 +24,9 @@ squad_by_level = {
         stancia_2    = 13
 }
 
-sim_fight = {
-        csky = "renegade",
-        renegade = "csky",
-        stalker = "bandit",
-        bandit = "stalker",
-        dolg = "freedom",
-        freedom = "duty"
-}
+-- Populated from faction settings when factions register.
+sim_fight = {}
+faction_cluster = {}
 
 sim_level_cluster = {
         marsh                                        = 1,
@@ -46,14 +41,6 @@ sim_level_cluster = {
         limansk                                        = 4,
         hospital                                = 5,
         stancia_2                                 = 6
-}
-
-faction_cluster	= {
-		csky = 1,
-		stalker = 2,
-		bandit = 2,
-		dolg = 2,
-		freedom = 2
 }
 
 local actor_communitites = {
@@ -457,7 +444,7 @@ function sim_board:get_spawn_smart(player)
         --' Отсеиваем смарты, близко-распложенные к игроку.
         local smart = self.smarts[k].smrt
         --printf("  check smart %s", smart:name())
-        if (not player.war_level or smart.smart_level == player.war_level) and is_point_avail(smart, player.player_name) then
+        if player:in_war_cluster(smart) and is_point_avail(smart, player.player_name) then
         	--printf("    point avail")
         	--printf(" cap %s + %s < %s", tostring(self:get_smart_squad_quantity(smart, player)), tostring(self:get_smart_population(smart)), tostring(smart.squad_capacity))
             if self:get_smart_squad_quantity(smart, player) + self:get_smart_population(smart) + self:get_smart_departed_squad_quantity(smart) < smart.squad_capacity then
