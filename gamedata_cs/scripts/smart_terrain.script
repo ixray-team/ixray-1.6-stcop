@@ -332,8 +332,12 @@ function se_smart_terrain:set_job_occupant(job, npc_info, npc_id)
 		return
 	end
 	occupants[key] = npc_id
+	-- Combat may check arrival before ALife requests the next movement task.
+	local job_data = self.job_data[job.job_id]
+	npc_info.se_obj.attack_position = npc_id and job_data.attack_position
+	npc_info.se_obj.attack_game_vertex_id = npc_id and job_data.attack_game_vertex_id
 	if job.squad_occupants == nil then
-		local section = self.job_data[job.job_id].section
+		local section = job_data.section
 		if npc_id ~= nil or self.npc_by_job_section[section] == npc_info.se_obj.id then
 			self.npc_by_job_section[section] = npc_id
 		end
@@ -383,9 +387,6 @@ function se_smart_terrain:task(obj)
 		self:unregister_npc(obj) --'Затычка против вылета.
 		return CALifeSmartTerrainTask("simulation_default_path", 0)
 	end
-
-	obj.attack_position = job_data.attack_position
-	obj.attack_game_vertex_id = job_data.attack_game_vertex_id
 
 	--printf("SEETING TASK PATH %s = %s(%s)", obj:name(), job_data.alife_path, job_data.alife_point)
 	return CALifeSmartTerrainTask(job_data.alife_path, job_data.alife_point)
