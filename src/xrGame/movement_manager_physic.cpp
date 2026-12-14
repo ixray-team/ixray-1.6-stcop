@@ -93,7 +93,7 @@ bool CMovementManager::move_along_path		() const
 		return			(false);
 
 	const auto& Builder = level_path_builder();
-	if (!actual() && (!Builder.HasAsyncSearch() || !Builder.CanFollowPreviousPath()))
+	if (Builder.HasAsyncSearch() ? !Builder.CanFollowPreviousPath() : !actual())
 	{
 		return false;
 	}

@@ -192,6 +192,7 @@ void stalker_movement_manager_obstacles::move_along_path_impl				(CPHMovementCon
 		{
 			level_path().invalidate_failed_info();
 			level_path().make_inactual();
+			detail().make_inactual();
 			update_path();
 		}
 	}
