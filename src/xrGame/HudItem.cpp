@@ -774,7 +774,7 @@ void CHudItem::on_a_hud_attach()
 	attachable_hud_item* hud_data = HudItemData();
 	CachedSprintLayered = hud_data != nullptr && hud_data->SprintLayered();
 
-	if (m_current_motion_def)
+	if (m_current_motion_def && !UsesWorldHudModel())
 	{
 		PlayHUDMotion_noCB(m_current_motion, EHudMixType::eNoMix, false);
 	}

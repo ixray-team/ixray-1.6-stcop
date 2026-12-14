@@ -774,11 +774,12 @@ public:
 	void			render_hud			();	
 	void			render_item_ui		();
 	bool			render_item_ui_query();
-	// A detector mounted in a car keeps the left-hand HUD slot, but the car draws
-	// its model and its panel in world space with the normal camera. The HUD
-	// pass must not draw a camera-relative copy of that panel.
+	// A detector mounted in a car keeps a separate world HUD item, but the car
+	// draws its model and its panel in world space with the normal camera. The
+	// HUD pass must not draw a camera-relative copy of that panel.
 	bool			CarDetectorUiQuery	();
 	void			RenderCarDetectorUi	();
+	attachable_hud_item* CarDetectorItem	();
 
 	u32				anim_play			(u16 part, const MotionID& M, bool bMixIn, const CMotionDef*& md, float speed, IKinematicsAnimated* model);
 	bool			check_anim			(const shared_str& anim_name, u16 place_idx);

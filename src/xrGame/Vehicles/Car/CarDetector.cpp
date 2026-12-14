@@ -8,10 +8,11 @@
 #include "../Include/xrRender/RenderVisual.h"
 #include "../xrEngine/Render.h"
 
-// An artefact detector mounted in a car keeps the normal HUD item slot, so the
+// An artefact detector mounted in a car keeps the normal inventory item, so the
 // scanning logic, battery, sounds and item UI stay shared with the hands. The
-// car only supplies a world transform for the HUD model and draws it in the
-// scene instead of the first-person HUD pass.
+// car supplies a world transform and draws the HUD model in the scene instead of
+// the first-person HUD pass; the model is kept in a separate pooled HUD item and
+// is not attached to the hand slots.
 
 void CCar::LoadDetectorDefinitions(CInifile* ini, IKinematics* pKinematics)
 {
@@ -81,6 +82,17 @@ void CCar::UpdateDetectorTransform()
 
 	DetectorWorldXform = CalcDetectorWorld();
 	MountedDetector->SetCarMountTransform(DetectorWorldXform);
+
+	// The mounted model is not in the hand slots, so the HUD update does not
+	// advance it. Drive its transform, tracks and bones from the car frame; this
+	// also keeps the world-space panel attached to the screen bone.
+	if (attachable_hud_item* Data = MountedDetector->HudItemData())
+	{
+		if (Data->m_model != nullptr)
+		{
+			Data->update(true);
+		}
+	}
 }
 
 void CCar::RenderDetector()
