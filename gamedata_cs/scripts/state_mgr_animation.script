@@ -165,6 +165,16 @@ function animation:__init(npc, mgr)
 	self.clb_settings = {}
 	self.clb_cnt = 0
 end
+local function stop_music(npc_id, a)
+	if a and a.into_music then
+		local current = xr_sound.sound_table[npc_id]
+		if current and rawequal(current, sound_theme.theme[a.into_music]) then
+			current:reset(npc_id)
+			xr_sound.sound_table[npc_id] = nil
+		end
+	end
+end
+
 --' установка нового состояния
 function animation:set_state(id, reset)
 	printf("[%s] set new animation [%s], current_state [%s]", self.npc:name(), tostring(id), tostring(self.states.target_state))
@@ -174,23 +184,21 @@ function animation:set_state(id, reset)
 	--' выход из старого состояния
 	self.npc:clear_animations()
 	self:clear_anim_callback()
-	if state_mgr_animation_list.animations[self.states.target_state] ~= nil then
-		if self.mgr.emerg.animation_nout == true or
-		   self.mgr.emerg.animation == true
-		then
-			--' обнулить озвучку (только если он задан в анимации)
-			if self.npc:active_sound_count() > 0 then
-				if self.mgr.subanim > 0 then
-					for key = self.mgr.subanim, 0 do
-						local a = state_mgr_animation_list.animations[self.states.target_state].subanim[key]
-						if a and a.into_music then
-							stop_play_sound(self.npc)
-							break
-						end
-					end
+	local previous = state_mgr_animation_list.animations[self.states.target_state]
+	if previous then
+		local emergency = self.mgr.emerg.animation_nout or self.mgr.emerg.animation
+		-- The manager already holds the requested level. Unwind the levels actually entered.
+		for key = self.states.anim_level, 1, -1 do
+			local a = previous.subanim and previous.subanim[key]
+			stop_music(self.npc:id(), a)
+			if not emergency and a and a.out then
+				anima = self:anim_for_slot(wpn_slot, a.out)
+				if anima then
+					add_anim(self.npc, anima, true, a.prop)
 				end
 			end
-						
+		end
+		if emergency then
 			--' (2) экстренный выход, необходимо дропнуть приатаченные предметы
 			if state_mgr_animation_list.animations[self.states.target_state].out ~= nil then
 				anima = self:anim_for_slot(wpn_slot,state_mgr_animation_list.animations[self.states.target_state].out)
@@ -211,26 +219,7 @@ function animation:set_state(id, reset)
 				end	
 			end		
 		else
-			--' выход из поданимаций	
-			if self.mgr.subanim > 0 then
-				for key = self.mgr.subanim, 0 do
-					local a = state_mgr_animation_list.animations[self.states.target_state].subanim[key]
-					if a then 
-						if a.out then
-							anima = self:anim_for_slot(wpn_slot,a.out)
-							if anima then
-								add_anim(self.npc, anima, true, a.prop)							
-							end
-						end
-						if a.into_music then
-							stop_play_sound(self.npc)
-						end
-					end
-				end
-			end			
-
-
-			local a = state_mgr_animation_list.animations[self.states.target_state]
+			local a = previous
 			if a.out ~= nil then
 				anima = self:anim_for_slot(wpn_slot,a.out)
 				if anima then
@@ -462,8 +451,9 @@ function animation:update()
 		-- если текущий уровень рекурсии выше, чем необходимый - отыграть набор выходных анимаций из него.
 		if self.states.anim_level > self.mgr.subanim then
 			self.npc:clear_animations()
-			for key = self.states.anim_level, self.mgr.subanim+1 do
+			for key = self.states.anim_level, self.mgr.subanim+1, -1 do
 				local a = state_mgr_animation_list.animations[self.states.current_state].subanim[key]
+				stop_music(self.npc:id(), a)
 				if a and a.out then
 					anima = self:anim_for_slot(wpn_slot,a.out)
 					if anima then
