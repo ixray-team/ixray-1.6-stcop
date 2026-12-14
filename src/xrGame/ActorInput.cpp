@@ -2687,7 +2687,7 @@ void CActor::ActorQuickSlotUse(int cmd)
 		{
 			IsGameTypeSingle() ? inventory().Eat(best_itm) : inventory().ClientEat(best_itm);
 
-			SDrawStaticStruct* _s = CurrentGameUI()->AddCustomStatic("item_used", true);
+			SDrawStaticStruct* _s = CurrentGameUI()->AddCustomStatic("item_used", true, 3.0f);
 			string1024 str = {};
 
 			xr_strconcat(str, *g_pStringTable->translate("st_item_used"), ": ", best_itm->NameItem());

@@ -84,7 +84,7 @@
                 <text font="graffiti22"  r="240" g="217" b="182" a="255" align="c">st_autosave</text>
         </autosave>
 
-        <item_used  x="100" y="700" width="800" height="30">
+        <item_used  x="100" y="700" width="800" height="30" ttl="3">
                 <text font="graffiti22"  r="240" g="217" b="182" a="255" align="c"/>
         </item_used>
 
