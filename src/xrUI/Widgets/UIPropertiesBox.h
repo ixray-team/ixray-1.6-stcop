@@ -2,6 +2,9 @@
 #include "UIFrameWindow.h"
 #include "UIListBox.h"
 
+// Script entries get tags from this value up; engine tags (INVENTORY_*_ACTION) stay below it.
+constexpr u32 PropertiesBoxScriptTagBegin = 10000;
+
 class UI_API CUIPropertiesBox:
 	public CUIFrameWindow,
 	public CUIWndCallback
@@ -20,8 +23,12 @@ public:
 	virtual bool		OnGamepadKeyAction							(int id, EUIMessages gamepad_action);
 	virtual bool		OnGamepadKeyHold							(int id);
 
-	bool				AddItem								(const char*  str, void* pData = NULL, u32 tag_value = 0);
-	bool				AddItem_script						(const char*  str){return AddItem(str);};
+	bool				AddItem								(const char* str, void* pData = nullptr, u32 tag_value = 0);
+	// The only way for a script to add an entry: the engine hands out a unique tag, so two mods can never
+	// clash over one. Position is an exact index, or -1 (append, the default), -2 (begin), -3 (center).
+	u32					AddScriptItem						(const char* Str) { return AddScriptItem(Str, -1); }
+	u32					AddScriptItem						(const char* Str, int Position);
+	u32					GetItemTagByIdx						(int Index);
 	u32					GetItemsCount						() {return m_UIListWnd.GetSize();};
 	void				RemoveItemByTAG						(u32 tag_value);
 	void				RemoveAll							();
@@ -41,8 +48,10 @@ public:
 protected:
 	bool				MoveSelectionDown					(bool bLoop);
 	bool				MoveSelectionUp						(bool bLoop);
+	CUIListBoxItem*		AddItemInternal						(const char* Str, void* Data, u32 TagValue);
 
 	CUIListBox			m_UIListWnd;
+	u32					m_script_tag_counter = PropertiesBoxScriptTagBegin;
 private:
 	//I must not hide this menu, and my child sub menu must hide me...
 	CUIPropertiesBox*	m_sub_property_box;

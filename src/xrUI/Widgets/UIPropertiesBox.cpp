@@ -118,25 +118,90 @@ void CUIPropertiesBox::OnItemReceivedFocus(CUIWindow* w, void* d)
 	}
 }
 
-bool CUIPropertiesBox::AddItem(const char*  str, void* pData, u32 tag_value)
+bool CUIPropertiesBox::AddItem(const char* str, void* pData, u32 tag_value)
 {
-	CUIListBoxItem* itm		= m_UIListWnd.AddTextItem(str);
-	itm->SetTAG				(tag_value);
-	itm->SetData			(pData);
+	return AddItemInternal(str, pData, tag_value) != nullptr;
+}
+
+u32 CUIPropertiesBox::AddScriptItem(const char* Str, int Position)
+{
+	if (Str == nullptr)
+	{
+		return 0;
+	}
+
+	// Resolve the semantic positions before the entry is added, so "center" counts the existing ones.
+	int Index = Position;
+	if (Index == -2)
+	{
+		Index = 0;
+	}
+	else if (Index == -3)
+	{
+		Index = static_cast<int>(m_UIListWnd.GetSize()) / 2;
+	}
+	else if (Index < 0)
+	{
+		Index = -1;
+	}
+
+	const u32 Tag = m_script_tag_counter++;
+	CUIListBoxItem* Item = AddItemInternal(Str, nullptr, Tag);
+	if (Item == nullptr)
+	{
+		return 0;
+	}
+
+	// A negative index appends the entry, so "end" needs no special case here.
+	m_UIListWnd.MoveItemToIndex(Item, Index);
+	return Tag;
+}
+
+u32 CUIPropertiesBox::GetItemTagByIdx(int Index)
+{
+	CUIListBoxItem* Item = m_UIListWnd.GetItemByIDX(Index);
+	if (Item == nullptr)
+	{
+		return u32(-1);
+	}
+
+	return Item->GetTAG();
+}
+
+CUIListBoxItem* CUIPropertiesBox::AddItemInternal(const char* Str, void* Data, u32 TagValue)
+{
+	if (Str == nullptr)
+	{
+		return nullptr;
+	}
+
+	CUIListBoxItem* Item = m_UIListWnd.AddTextItem(Str);
+	Item->SetTAG(TagValue);
+	Item->SetData(Data);
+
 	if (m_sub_property_box)
 	{
 		AddCallback(
-			itm,
+			Item,
 			WINDOW_FOCUS_RECEIVED,
-			CUIWndCallback::void_function( this, &CUIPropertiesBox::OnItemReceivedFocus )
-		);
-		Register(itm);
+			CUIWndCallback::void_function(this, &CUIPropertiesBox::OnItemReceivedFocus));
+		Register(Item);
 	}
-	return true;
+
+	return Item;
 }
+
 void CUIPropertiesBox::RemoveItemByTAG(u32 tag)
 {
-	m_UIListWnd.RemoveWindow(m_UIListWnd.GetItemByTAG(tag));
+	// Scripts remove tags that may be absent in the current menu, so a missing tag is a no-op:
+	// RemoveWindow(nullptr) would assert in CUIWindow::DetachChild.
+	CUIListBoxItem* Item = m_UIListWnd.GetItemByTAG(tag);
+	if (Item == nullptr)
+	{
+		return;
+	}
+
+	m_UIListWnd.RemoveWindow(Item);
 }
 
 void CUIPropertiesBox::RemoveAll()

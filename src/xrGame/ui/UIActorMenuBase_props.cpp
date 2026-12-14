@@ -76,6 +76,29 @@ void CUIActorMenuBase::ActivatePropertiesBox()
 
 	//-Alundaio
 
+	const u32 ItemsBefore = m_UIPropertiesBox->GetItemsCount();
+	if (m_isPropBoxAddItems)
+	{
+		luabind::functor<void> Funct;
+		R_ASSERT2(
+			ai().script_engine().functor(m_onPropBoxAddItems, Funct),
+			"failed to get OnActorMenuPropBoxAddItems functor");
+
+		Funct(m_UIPropertiesBox, item->object().lua_game_object(), (u8)m_currMenuMode);
+	}
+
+	const u32 ItemsAfter = m_UIPropertiesBox->GetItemsCount();
+	if (ItemsAfter > ItemsBefore)
+	{
+		b_show = true;
+	}
+
+	// A script may also remove engine entries, so the final content decides: an empty box is never shown.
+	if (ItemsAfter == 0)
+	{
+		b_show = false;
+	}
+
 	if(b_show) 
 	{
 		m_UIPropertiesBox->AutoUpdateSize();
@@ -734,7 +757,8 @@ void CUIActorMenuBase::ProcessPropertiesBoxClicked(CUIWindow* w, void* d)
 		}
 	}
 
-	switch ( m_UIPropertiesBox->GetClickedItem()->GetTAG() )
+	const u32 Tag = m_UIPropertiesBox->GetClickedItem()->GetTAG();
+	switch ( Tag )
 	{
 	case INVENTORY_TO_SLOT_ACTION:	ToSlot( cell_item, true, (u16)m_UIPropertiesBox->GetClickedItem()->GetData() );		break;
 	case INVENTORY_TO_BELT_ACTION:	
@@ -1104,6 +1128,20 @@ void CUIActorMenuBase::ProcessPropertiesBoxClicked(CUIWindow* w, void* d)
 	case INVENTORY_TO_QUICK_SLOT_4:
 		ToQuickSlotAt(cell_item, 3);
 		break;
+
+	default:
+	{
+		if (Tag >= PropertiesBoxScriptTagBegin && m_isPropBoxClicked)
+		{
+			luabind::functor<void> Funct;
+			R_ASSERT2(
+				ai().script_engine().functor(m_onPropBoxClicked, Funct),
+				"failed to get OnActorMenuPropBoxClicked functor");
+
+			Funct(m_UIPropertiesBox, item->object().lua_game_object(), (u8)m_currMenuMode);
+		}
+		break;
+	}
 
 	}
 

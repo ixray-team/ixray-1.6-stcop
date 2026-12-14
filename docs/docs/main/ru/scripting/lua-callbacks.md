@@ -166,6 +166,25 @@ end
 function property_box_add_properties(property_ui,id,level_name,hint)
 end
 ```
+* OnActorMenuPropBoxAddItems
+```lua
+-- Called after the engine filled the actor menu context menu and before it is shown.
+-- prop_box:AddItem(text[, position]) is the only way to add an entry; it returns the assigned tag.
+-- See scripting/actor-menu-context-menu for the positions and the rest of the item API.
+function prop_box_add_items(prop_box, item, menu_mode)
+	prop_box:AddItem("st_my_action", PropBoxPos.ending)
+end
+```
+* OnActorMenuPropBoxClicked
+```lua
+-- Called for entries with tag >= 10000 that the engine does not handle itself.
+function prop_box_clicked(prop_box, item, menu_mode)
+	local clicked = prop_box:GetSelectedItem()
+	if clicked ~= nil then
+		printf("tag %s", clicked:GetTAG())
+	end
+end
+```
 * OnSetActiveSubdialog
 ```lua
 -- You can use ActorMenu.get_pda_menu():GetActiveSection() to find out active pda tab
