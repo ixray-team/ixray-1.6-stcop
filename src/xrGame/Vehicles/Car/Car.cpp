@@ -3318,12 +3318,13 @@ void CCar::LoadExplosionAndDriverDefinitions(CInifile* ini, IKinematics* pKinema
 void CCar::LoadRainCabin(CInifile* ini, IKinematics* pKinematics)
 {
 	// The R4 rain pass keeps surfaces inside the volume that face the center dry. By default the volume
-	// spans the model width, from above the ground under the car to the roof and from the back seats to the
-	// windshield; the center is the driver head. The ground must stay outside: it faces the head too.
-	constexpr float SideInset = 0.05f;
+	// spans the model width less 0.15 m on each side, from above the ground under the car to the roof and
+	// from the back seats to the windshield; the center is the driver head. The ground must stay outside:
+	// it faces the head too.
+	constexpr float SideInset = 0.15f;
 	constexpr float GroundClearance = 0.25f;
 	constexpr float BehindEye = 1.4f;
-	constexpr float AheadOfEye = 0.7f;
+	constexpr float AheadOfEye = 0.8f;
 
 	const Fbox& Bounds = pKinematics->dcast_RenderVisual()->getVisData().box;
 	const Fvector& Eye = m_camera_position[EctFirstCam];
