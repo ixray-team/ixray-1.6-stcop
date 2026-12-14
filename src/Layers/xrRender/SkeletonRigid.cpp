@@ -41,7 +41,7 @@ void CKinematics::CaptureWorldRenderPose()
 	Pose.Visibility = visimask;
 	const u16 Count = LL_BoneCount();
 	Pose.Instances.assign(bone_instances, bone_instances + Count);
-	Pose.BuildPalette();
+	// Pack the frozen instances alongside game updates in SubmitCasters.
 	Pose.Children.clear();
 	Pose.ChildVisibility.assign(children.size() + children_invisible.size(), 0);
 	for (auto* Child : children)
@@ -73,7 +73,8 @@ bool CKinematics::QueueWorldRenderPose()
 
 bool CKinematics::HasPoseCallbacks() const
 {
-	if (Update_Callback)
+	// Attachment and action callbacks run in FinishWorldRenderPose after the batch.
+	if (Update_Callback && (Update_Callback != PoseCallbacks.Full || PoseCallbacks.Pose))
 	{
 		return true;
 	}
@@ -90,7 +91,11 @@ bool CKinematics::HasPoseCallbacks() const
 bool CKinematics::BeginPoseMatrices()
 {
 	xrCriticalSectionGuard Guard(UCalc_Mutex);
-	if (UCalc_Time == RDEVICE.dwTimeGlobal || Type == MT_SKELETON_RIGID)
+	if (UCalc_Time == RDEVICE.dwTimeGlobal)
+	{
+		return true;
+	}
+	if (Type == MT_SKELETON_RIGID)
 	{
 		return !HasPoseCallbacks();
 	}
@@ -108,7 +113,7 @@ bool CKinematics::PreparePoseMatrices()
 	PROF_EVENT("Render.WorldBones.LocalMatrices");
 	xrCriticalSectionGuard Guard(UCalc_Mutex);
 	// Other track callbacks may have changed the hook list since BeginPoseMatrices.
-	if (!HasPoseCallbacks())
+	if (UCalc_Time == RDEVICE.dwTimeGlobal || !HasPoseCallbacks())
 	{
 		const bool ReadPose = std::exchange(ReadWorldRenderPose, false);
 		xr_scope_exit Restore([ReadPose] { ReadWorldRenderPose = ReadPose; });

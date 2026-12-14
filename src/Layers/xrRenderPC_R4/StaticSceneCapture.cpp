@@ -3,7 +3,6 @@
 #include "../../xrCore/Platform/FloatingPointMode.h"
 #include "../../Include/xrRender/Kinematics.h"
 #include "../../xrEngine/Environment.h"
-#include "../../xrEngine/EngineThreading.h"
 #include "../../xrEngine/IGame_Actor.h"
 #include "../../xrEngine/xr_object.h"
 #include "../xrRender/FBasicVisual.h"
@@ -520,11 +519,30 @@ void SubspaceCapture::FreezeCasters(const xr_vector<ISpatialShared>& Scene, cons
 	{
 		CaptureCaster(*Renderable, FrozenCasters.at(Renderable), Visuals);
 	}
+	// Retain pose storage before game updates can retire the visual.
+	for (auto& Input : ShadowPoses)
+	{
+		if (!Input.Lifetime.expired())
+		{
+			Input.Pose = Input.Bones->GetNextRenderPose();
+		}
+	}
 }
 
 void SubspaceCapture::SubmitCasters(Fvector Camera, float Fov)
 {
 	PROF_EVENT("Render.Subspace.SubmitCasters");
+	{
+		PROF_EVENT("Render.WorldBones.PackPalettes");
+		for (auto& Input : ShadowPoses)
+		{
+			if (Input.Pose)
+			{
+				Input.Pose->BuildPalette();
+				Input.Pose.reset();
+			}
+		}
+	}
 	while (DynamicBack.size() < Targets.size())
 	{
 		DynamicBack.push_back(xr_make_unique<Graph>());
@@ -928,7 +946,7 @@ void SubspaceCapture::QueuePose(IRenderVisual* Visual)
 	auto* Bones = static_cast<CKinematics*>(PKinematics(Visual));
 	if (Bones && Bones->QueueWorldRenderPose())
 	{
-		ShadowPoses.push_back({Bones, Bones->GetShadowLifetime(), false, Bones->NextPoseReady()});
+		ShadowPoses.push_back({Bones, Bones->GetShadowLifetime(), false, Bones->NextPoseReady(), {}});
 	}
 }
 
@@ -945,16 +963,12 @@ void SubspaceCapture::CalculatePoses()
 		{
 			Input.Matrices = !Input.Published && !Input.Lifetime.expired() && Input.Bones->CanPublishWorldRenderPose() && Input.Bones->BeginPoseMatrices();
 		}
-		const size_t Tasks = std::min<size_t>(4, ShadowPoses.size());
-		xr_parallel_for(size_t(0), Tasks, [&](size_t First)
+		xr_parallel_for(size_t(0), ShadowPoses.size(), [&](size_t Index)
 		{
-			for (size_t Index = First; Index < ShadowPoses.size(); Index += Tasks)
+			auto& Input = ShadowPoses[Index];
+			if (Input.Matrices && !Input.Lifetime.expired())
 			{
-				auto& Input = ShadowPoses[Index];
-				if (Input.Matrices && !Input.Lifetime.expired())
-				{
-					Input.Published = Input.Bones->PreparePoseMatrices();
-				}
+				Input.Published = Input.Bones->PreparePoseMatrices();
 			}
 		});
 	}
@@ -967,7 +981,7 @@ void SubspaceCapture::CalculatePoses()
 	}
 	for (const auto& Input : ShadowPoses)
 	{
-		if (!Input.Published && !Input.Lifetime.expired())
+		if (!Input.Lifetime.expired())
 		{
 			Input.Bones->FinishWorldRenderPose();
 		}
@@ -1606,8 +1620,7 @@ xr_delegate<void()> CRender::GetGameRenderPreparation()
 		CaptureActorShadow = !o.sunstatic && Lights.sun_adapted._get();
 		QueryCameraObjects();
 		GamePreparationFrame = Device.dwFrame;
-		XRay::Engine::StartParallelRenderPreparation(xr_make_delegate(this, &CRender::PrepareNextPoses));
-		return {};
+		return xr_make_delegate(this, &CRender::PrepareNextPoses);
 	}
 	Subspaces.CaptureSunActor(PrepareDynamic && !o.sunstatic && Lights.sun_adapted._get());
 	if (g_PrepareWorldBones && PrepareDynamic)
@@ -1638,11 +1651,6 @@ void CRender::PrepareNextPoses()
 
 void CRender::PrepareGameRendering()
 {
-	if (g_AppInfo.IsPrimaryThread())
-	{
-		// The task scheduler can run pending work on the thread joining the game tasks.
-		return;
-	}
 	xrCriticalSectionGuard Guard(GamePreparationLock);
 	if (GamePreparationFrame != Device.dwFrame)
 	{

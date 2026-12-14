@@ -1,13 +1,13 @@
 #pragma once
 
 #include "../xrRender/r__dsgraph_structure.h"
+#include "../xrRender/SkeletonCustom.h"
 #include "../../xrCore/_thread_types.h"
 #include "../../xrEngine/Fmesh.h"
 #include <thread>
 
 class CRender;
 class CSkeletonX;
-class CKinematics;
 class light;
 class FTreeVisual;
 class FTreeVisual_PM;
@@ -349,6 +349,7 @@ private:
 		xr_weak_ptr<u8> Lifetime;
 		bool Matrices = false;
 		bool Published = false;
+		xr_shared_ptr<CKinematics::RenderPose> Pose;
 	};
 	xr_vector<ShadowPose> ShadowPoses;
 	VisualCache SunActorVisuals;

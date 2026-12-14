@@ -69,9 +69,8 @@ while !quiting:
 | `g_loading_events` non-empty | run front; pop if it returns true; `pApp->LoadDraw()`; return |
 | else | particles, `ModelDefferClear`, due `m_time_callbacks`, `UpdatePlayerHud` |
 | | primary `FrameMove()` processes `seqFrame`, starts `PreRenderThread` from `CEngineApp::OnFrame`, and queues R4 static capture when the camera is applied |
-| | Start the game task and, in R4 mode 2, a parallel world dynamics task in `secondary_tasks` |
-| | active client: `Begin`, `seqRender`, `End` |
-| | `secondary_tasks.wait()`, `EndRender` |
+| | active client: `Begin`, dispatch render preparation and game work independently, `seqRender`, `End` |
+| | join secondary tasks and any dispatched preparation, publish poses, `EndRender` |
 | | R4 publishes completed camera queues without waiting for static geometry |
 
 `FrameMove`: `dwFrame++`, smooth `fTimeDelta` (clamp `EPS_S`вЂ¦`0.1`), `seqFrame`. Paused: `fTimeDelta = 0` then still clamped. Dedicated server ignores `Pause`.
@@ -86,8 +85,8 @@ while !quiting:
 | --- | --- |
 | Primary | SDL, `FrameMove`, `seqRender`, swapchain |
 | `PreRenderThread` | Discord update, `seqParallelRender`, rain items, `UpdateParticles` (menu closed) |
-| `GameThread` | HUD `OnFrameMT` |
-| `UpdateGame` | Level sound events, `Sheduler.Update`, `seqParallel` (including `CLevel::script_gc`), `seqFrameMT` (sound if `mtSound`, physics if `mtPhysics`), persistent `OnFrameMT` (framework callback) |
+| `GameThread` | HUD `OnFrameMT`, level sound events, `Sheduler.Update`, `seqParallel` (including `CLevel::script_gc`), `seqFrameMT` (sound if `mtSound`, physics if `mtPhysics`), persistent `OnFrameMT` (framework callback) |
+| `X-Ray Render Preparation` | Run R4 bone preparation concurrently with game updates and primary rendering |
 | `X-Ray Static Geometry` | Prepare HOM depth, traverse portals into private frustums, cull static world visuals, and populate CPU draw queues |
 
 `seqFrame`: `CEngineApp` handles deferred events before starting `PreRenderThread`. It skips the task when those events queue loading work or request shutdown. `CGamePersistent` updates weather, DOF, and intros. `CLevel` handles networking and bullets and queues scripts and GC for `GameThread`. Physics and sound use `seqFrameMT` when `mtPhysics` / `mtSound` are enabled, otherwise `seqFrame`. Order within each list is registrator priority.
@@ -102,9 +101,11 @@ R4 queues sun and rain views before drawing the main scene. The main scene suppl
 
 In `r4_world_bones_prepare 2`, the primary thread resolves current camera visibility and sector caches in `Render.Camera.QueryObjects`. It stages a sealed static batch only if all its static jobs have finished. The renderer continues using the displayed batch. Static traversal can fill a third batch during this frame. Staging adds one frame before new static views become visible.
 
-The `X-Ray World Dynamics` task runs `Render.Subspace.PrepareNext` in parallel with `X-Ray Game HUD` on the worker pool. It selects camera and shadow candidates, culls against staged views and reused sun views, and prepares skeletons once per frame. Independent matrix calculations run on the task pool. The producer handles track callbacks and attachments, then freezes transforms and the new palettes in `Render.Subspace.FreezeCasters`. The last of the HUD and dynamics tasks to finish continues with `UpdateGame`. This keeps sound events, the scheduler and scripts after access to live objects without blocking either worker. A separate task builds the back queues in `Render.Subspace.SubmitCasters` alongside game updates. Each reused cascade also has a separate dynamic queue.
+The message loop owns one persistent `X-Ray Render Preparation` thread. After `Begin`, the primary thread signals it only when the renderer returns work. In mode 2 it runs `Render.Subspace.PrepareNext`, including animation tracks, IK and attachment callbacks. Independent matrix calculations use `xr_parallel_for` per skeleton. The preparation thread freezes caster transforms and retains bone snapshots in `Render.Subspace.FreezeCasters`.
 
-After the existing frame task join, `Render.Subspace.CommitDynamics` publishes the views, dynamic queues, actor and surviving poses together. Camera geometry and shadows share the last completed palette. Animation can trail by one frame. A new or reactivated visual seeds its back buffer from live matrices. Spawning clears both buffers. Mode 2 has no separate pose or shadow wait during rendering. Check `Frame.WaitForSecondaryTasks` for unfinished game or queue work. Mode 1 retains its same-frame pose join.
+On the same thread, `Render.Subspace.SubmitCasters` packs skinning matrices from retained snapshots in `Render.WorldBones.PackPalettes` and builds the back queues. Each reused cascade has its own dynamic queue.
+
+After the existing frame task join, `Render.Subspace.CommitDynamics` publishes the views, dynamic queues, actor and surviving poses together. Camera geometry and shadows share the last completed palette. Animation can trail by one frame. A new or reactivated visual seeds its back buffer from live matrices. Spawning clears both buffers. Mode 2 has no separate pose or shadow wait during rendering. Check `Frame.WaitForSecondaryTasks` for unfinished game work and `Frame.WaitForRenderPreparation` for remaining preparation time. Mode 1 retains its same-frame pose join.
 
 With `r4_sun_shadow_cache` enabled, the renderer can reuse a matching set of three sun views while the camera and sun remain stable and the capture is at most 64 ms old. All three views refresh together. For slices with dynamic casters, R4 saves opaque static depth after the HOM and static passes. It restores that depth before drawing current casters, the player and grass, including one last refresh when a caster leaves. Each saved 2048 x 2048 D32 slice costs 16 MiB. If allocation fails, the slice falls back to a full redraw. In `r4_sun_shadow_cache_stats`, `reused` counts skipped view preparations. The slice counters `static` and `restored` distinguish full depth rebuilds from GPU copies. Rain and reflection views remain static.
 

@@ -11,6 +11,9 @@
 #include "../xrCore/FS_impl.h"
 #include "IGame_Persistent.h"
 #include "IGame_Actor.h"
+#include "../xrCore/Platform/FloatingPointMode.h"
+#include <semaphore>
+#include <thread>
 
 ENGINE_API CRenderDevice* DevicePtr = nullptr;
 ENGINE_API CLoadScreenRenderer load_screen_renderer;
@@ -23,6 +26,9 @@ bool IsFpsShow = false;
 bool g_bLoaded = false;
 ref_light precache_light = 0;
 
+static std::binary_semaphore g_StartPreparation{0};
+static std::binary_semaphore g_PreparationFinished{0};
+static xr_delegate<void()> g_RenderPreparation;
 static thread_local bool g_RenderPreparationActive = false;
 
 void CRenderDevice::RunRenderPreparation(const xr_delegate<void()>& Work)
@@ -259,11 +265,6 @@ void CRenderDevice::on_idle		()
 	}
 	
 	bool GameThreadStarted = false;
-	const auto StartGameThread = [&](xr_delegate<void()> RenderPreparation)
-	{
-		GameThreadStarted = true;
-		secondary_tasks.run([RenderPreparation] { XRay::Engine::GameThread(RenderPreparation); });
-	};
 
 	if (!g_dedicated_server)
 	{
@@ -273,7 +274,16 @@ void CRenderDevice::on_idle		()
 		{
 			if (Begin())
 			{
-				StartGameThread(::Render ? ::Render->GetGameRenderPreparation() : xr_delegate<void()>{});
+				if (::Render)
+				{
+					g_RenderPreparation = ::Render->GetGameRenderPreparation();
+					if (g_RenderPreparation)
+					{
+						g_StartPreparation.release();
+					}
+				}
+				secondary_tasks.run(&XRay::Engine::GameThread);
+				GameThreadStarted = true;
 				{
 					PROF_EVENT("------ [OnRender phase] ------")
 					seqRender.Process<&pureRender::OnRender>();
@@ -294,11 +304,17 @@ void CRenderDevice::on_idle		()
 	}
 	if (!GameThreadStarted)
 	{
-		StartGameThread({});
+		secondary_tasks.run(&XRay::Engine::GameThread);
 	}
 	{
 		PROF_EVENT("Frame.WaitForSecondaryTasks");
 		secondary_tasks.wait();
+	}
+	if (g_RenderPreparation)
+	{
+		PROF_EVENT("Frame.WaitForRenderPreparation");
+		g_PreparationFinished.acquire();
+		g_RenderPreparation.clear();
 	}
 	if (::Render)
 	{
@@ -370,6 +386,29 @@ bool quiting = false;
 
 void CRenderDevice::message_loop()
 {
+	std::jthread PreparationThread([](std::stop_token Stop)
+	{
+		const Platform::ScopedEngineFloatingPointMode FloatingPointMode;
+		Platform::SetThreadName("X-Ray Render Preparation");
+		PROF_THREAD("X-Ray Render Preparation");
+		for (;;)
+		{
+			g_StartPreparation.acquire();
+			if (Stop.stop_requested())
+			{
+				return;
+			}
+			g_RenderPreparation();
+			g_PreparationFinished.release();
+		}
+	});
+
+	xr_scope_exit StopPreparation([&PreparationThread]
+	{
+		PreparationThread.request_stop();
+		g_StartPreparation.release();
+	});
+
 	while (!quiting)
 	{
 		GRHI->BeginFrame();

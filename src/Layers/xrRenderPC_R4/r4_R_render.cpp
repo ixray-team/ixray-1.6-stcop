@@ -63,16 +63,7 @@ void CRender::BuildNextDynamics()
 	xr_vector<ISpatialShared> Scene;
 	QueueWorldBones(&Scene);
 	Subspaces.PrepareDynamics(Scene, WorldBoneInputs, CaptureActorShadow);
-	// Only frozen inputs are needed from here. Let game updates run alongside
-	// queue construction and publish both buffers at the existing frame join.
-	Device.secondary_tasks.run([this, Frame = Device.dwFrame, Camera = Device.vCameraPosition, Fov = Device.fFOV]
-	{
-		xrCriticalSectionGuard Guard(GamePreparationLock);
-		if (GamePreparationFrame == Frame)
-		{
-			Subspaces.SubmitCasters(Camera, Fov);
-		}
-	});
+	Subspaces.SubmitCasters(Device.vCameraPosition, Device.fFOV);
 }
 
 void CRender::QueueWorldBones(xr_vector<ISpatialShared>* Scene)

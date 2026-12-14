@@ -374,6 +374,7 @@ public:
 	static thread_local bool ReadWorldRenderPose;
 	bool QueueWorldRenderPose();
 	bool NextPoseReady() const { return NextWorldPose && NextWorldPose->Frame == Device.dwFrame; }
+	xr_shared_ptr<RenderPose> GetNextRenderPose() const { return NextPoseReady() ? NextWorldPose : nullptr; }
 	bool BeginPoseMatrices();
 	bool PreparePoseMatrices();
 	void PublishWorldRenderPose(bool MatricesReady);
