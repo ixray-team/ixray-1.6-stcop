@@ -1,5 +1,6 @@
 #pragma once
 #include "firedeps.h"
+#include "../xrCore/Collision/xrCDB.h"
 
 #include "../Include/xrRender/Kinematics.h"
 #include "../Include/xrRender/KinematicsAnimated.h"
@@ -229,6 +230,7 @@ struct hud_item_measures final
 struct attachable_hud_item final
 {
 	Fobb							m_collision_box;
+	CDB::COLLIDER CollisionQuery;
 	Fvector							m_collision_inertia_pos = zero_vel;
 	Fvector							m_collision_inertia_pos_vel = zero_vel;
 	Fvector							m_collision_inertia_rot = zero_vel;

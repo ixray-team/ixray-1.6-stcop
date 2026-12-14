@@ -458,34 +458,29 @@ void attachable_hud_item::update_hud_additional(Fmatrix& trans)
 	trans.transform_tiny(m_collision_box.m_translate, m_measures.m_collision_params.obb_pos);
 	m_collision_box.m_rotate.set(trans);
 
-	CDB::COLLIDER xrc;
-	xrc.obb_options(CDB::OPT_FULL_TEST);
-	xrc.obb_query(Level().ObjectSpace.GetStaticModel(), m_collision_box);
+	CollisionQuery.r_clear();
+	CollisionQuery.obb_options(CDB::OPT_FULL_TEST);
+	CollisionQuery.obb_query(Level().ObjectSpace.GetStaticModel(), m_collision_box);
 
-	float nearest_obb_dist = 1000.0f;
-
-	for (CDB::RESULT& result : xrc.r_vec())
+	float NearestDistanceSquared = 1.f;
+	for (CDB::RESULT& Result : CollisionQuery.r_vec())
 	{
-		SGameMtl* pMtl = GMLib.GetMaterialByIdx(result.material);
-		if (pMtl && (pMtl->Flags.is(SGameMtl::flPassable) || pMtl->Flags.is(SGameMtl::flActorObstacle)))
+		SGameMtl* Material = GMLib.GetMaterialByIdx(Result.material);
+		if (Material && (Material->Flags.is(SGameMtl::flPassable) || Material->Flags.is(SGameMtl::flActorObstacle)))
 		{
 			continue;
 		}
 
-		m_collision_box.FindContactsClipping(result.verts, [](const Fvector& contact, void* user_data)
+		m_collision_box.FindContactsClipping(Result.verts, [](const Fvector& Contact, void* Data)
 		{
-			float& nearest_obb_dist = *(float*)user_data;
-			float to_cam_dist = Device.vCameraPosition.distance_to(contact);
-			if (to_cam_dist < nearest_obb_dist)
-			{
-				nearest_obb_dist = to_cam_dist;
-			}
-
-		}, &nearest_obb_dist);
+			float& DistanceSquared = *static_cast<float*>(Data);
+			DistanceSquared = std::min(DistanceSquared, Device.vCameraPosition.distance_to_sqr(Contact));
+		}, &NearestDistanceSquared);
 	}
-	clamp(nearest_obb_dist, 0.0f, 1.0f);
 
-	float fContactK = 1.0f - ((nearest_obb_dist - m_measures.m_collision_params.dist_min) / (m_measures.m_collision_params.dist_max - m_measures.m_collision_params.dist_min));
+	const float NearestDistance = _sqrt(NearestDistanceSquared);
+
+	float fContactK = 1.0f - ((NearestDistance - m_measures.m_collision_params.dist_min) / (m_measures.m_collision_params.dist_max - m_measures.m_collision_params.dist_min));
 
 	clamp(fContactK, 0.0f, 1.0f);
 
