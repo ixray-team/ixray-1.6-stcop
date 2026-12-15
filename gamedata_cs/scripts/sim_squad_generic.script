@@ -682,7 +682,6 @@ function sim_squad_generic:init_squad_task()
 	local tm = task_manager.get_task_manager()
 	local player = self.board.players[self.player_id]
 	--' Перед обнулением анрегистрим таск
-	local recover_task = self.random_tasks[3]
 	self.random_tasks = {}
 	--' Проверяем рандом таски
 	local enemy_quan = 0
@@ -707,28 +706,15 @@ function sim_squad_generic:init_squad_task()
 		end
 	end
 
---	if not self.recover_task_given then
-	local task = tm:select_task("recover_item", self.squad_id, player.player_name)
-	if(task~=nil) then
-        self.random_tasks[3] = task.entity_id
--- 		self.recover_task_given = true
---	end
-	elseif recover_task ~= nil then
-		self.random_tasks[3] = recover_task
+	local recover = tm:select_task("recover_item", self.squad_id, player.player_name)
+	if recover then
+		self.random_tasks[3] = recover.entity_id
 	end
 
-	local task = tm:select_task("bring_item", self.commander_id, player.player_name)
---  table.insert(self.random_tasks, task.entity_id)
-	if task ~= nil then
-		self.random_tasks[4] = task.entity_id
+	local bring = tm:select_task("bring_item", self.commander_id, player.player_name)
+	if bring then
+		self.random_tasks[4] = bring.entity_id
 	end
-
-
-		--' После того как мы сгенерили рандом таски - надо выбрать из них наиболее важный.
---    if #self.random_tasks > 0 then
---        table.sort(self.random_tasks, function (a,b) return a.prior > b.prior end)
---    end
-
 end
 --' Вызыввается при выдаче сквадом таска
 function sim_squad_generic:give_squad_task(target_smart)
@@ -1063,6 +1049,13 @@ function sim_squad_generic:load(packet, registred)
 end
 -- Инициализация отряда на загрузке
 function sim_squad_generic:init_squad_on_load()
+	-- Drop references to another squad's recovery task from older saves.
+	if self.random_tasks[3] then
+		local task = task_manager.get_task_manager():get_task_by_entity_id(self.random_tasks[3])
+		if not task or task.squad_id ~= self.squad_id then
+			self.random_tasks[3] = nil
+		end
+	end
 	-- Прописываем сквад в нужные смарты
 	--printf("Init squad %s on load", self.squad_id)
 	self.board:assign_squad_to_smart(self, self.smart_id)

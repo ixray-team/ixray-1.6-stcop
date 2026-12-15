@@ -216,11 +216,10 @@ function give_squad_capture_task(npc, actor, p1, p2)
 	end
 	local task = task_manager.get_task_manager():get_task_by_entity_id(squad.random_tasks[tonumber(p2)-20])
 	local player = sim_board.get_sim_board().players[squad.player_id]
-	if p2 == 23 then
+	if tonumber(p2) == 23 then
 		task:init_task(squad.squad_id)
 	end 
 	task:give_task(player.player_name)
-	task.squad = squad
 	if sr_recoveritem.target_sr then
 		if(squad.random_tasks[3]~=nil) then
 			local task = task_manager.get_task_manager():get_task_by_entity_id(squad.random_tasks[3])
@@ -312,7 +311,8 @@ function transfer_recovered_item(actor, npc)
 	end
 	local task = task_manager.get_task_manager():get_task_by_entity_id(squad.random_tasks[3])
 	task:transfer_items_looking_for(npc)
-	if sr_recoveritem.target_sr then
+	squad.random_tasks[3] = nil
+	if db.storage.remember_target_for_recoveritem and db.storage.remember_target_for_recoveritem[squad.squad_id] then
 		db.storage.recoveritem_table[db.storage.remember_target_for_recoveritem[squad.squad_id]] = db.storage[db.storage.remember_target_for_recoveritem[squad.squad_id]].object
 		db.storage.remember_target_for_recoveritem[squad.squad_id] = nil
 		sr_recoveritem.target_sr = nil

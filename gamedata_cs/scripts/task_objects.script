@@ -1984,37 +1984,43 @@ function CRecoverItemTask:check_task(tm)
 		return
 	end
 	self.check_time = time_global()
-	if self.squad then
-		local obj = alife():object(self.squad.commander_id)
-		if not obj or not obj:alive() then
-			self.last_check_task = "fail"
-			return
-		end
-		obj = db.storage[self.squad.commander_id] and db.storage[self.squad.commander_id].object
-		if obj and db.actor and obj:general_goodwill(db.actor)<-1000 then
-			self.last_check_task = "fail"
-			return
-		end
-	else
-        self.last_check_task = "reversed"
-        return
+	if self.state == "finished" then
+		self.last_check_task = "complete"
+		return
 	end
 
-	if (self:has_requested_item()) then
+	-- Squads register after the actor's tasks have been deserialized.
+	local squad = sim_board.get_sim_board().squads[self.squad_id]
+	if not squad then
+		self.last_check_task = "reversed"
+		return
+	end
+	local commander_id = squad.commander_id
+	local commander = alife():object(commander_id)
+	local npc = db.storage[commander_id] and db.storage[commander_id].object
+	if not commander or not commander:alive() or (npc and db.actor and npc:general_goodwill(db.actor) < -1000) then
+		self.last_check_task = "fail"
+		return
+	end
+
+	local has_item = self:has_requested_item()
+	if not self.t then
+		return
+	end
+	local target = self.target_obj_id
+	if has_item then
 		self.state = "have_item"
-		local commander_id = self.squad.commander_id
-		if self.target ~= commander_id then
---			self.commander_id = commander_id
-			self.target = commander_id
-			self.t:change_map_location(self.spot, self.target)
-		end
-	elseif(self.state=="have_item") and not(self:has_requested_item()) then
+		target = commander_id
+	else
 		self.state = "started"
-		self.target	= self.target_obj_id
---		self.commander_id = nil
-		self.t:change_map_location(self.spot, self.target)
-	elseif(self.state=="finished") then
-		self.last_check_task = "complete"
+		local item = alife():object(self.target_obj_id)
+		if item and item.parent_id ~= alife_const.invalid_object_id then
+			target = item.parent_id
+		end
+	end
+	if self.target ~= target then
+		self.target = target
+		self.t:change_map_location(self.spot, target)
 	end
 end
 
@@ -2035,7 +2041,9 @@ end
 function CRecoverItemTask:has_requested_item()
 	if(self.t==nil) then
 		self.t = db.actor and db.actor:get_task(tostring(self.entity_id), false) -- "true" used to search only for not finished tasks
-		return
+		if not self.t then
+			return false
+		end
 	end
 	self:set_task_text_for_recover_item()
 	if self.auto_faction then
@@ -2067,12 +2075,9 @@ end
 function CRecoverItemTask:deactivate_task(task)
 	task_objects.CGeneralTask.deactivate_task(self,task)
 	task_manager.get_task_manager():unregister_faction_task(self.community, self)
-	local board_squads = sim_board.get_sim_board().squads
-	for k,v in pairs(board_squads) do
-		if v.random_tasks[3] then
-			printf("task with id "..v.random_tasks[3].." deactivated")
-		end
-		v.random_tasks[3] = nil
+	local squad = sim_board.get_sim_board().squads[self.squad_id]
+	if squad and squad.random_tasks[3] == self.entity_id then
+		squad.random_tasks[3] = nil
 	end
 end
 
@@ -2118,10 +2123,6 @@ function CRecoverItemTask:load(reader)
 	if str~="nil" then
 		self.squad_id = str
 	end
-	self.squad = sim_board.get_sim_board().squads[self.squad_id]
---	if not self.squad then
---		self.last_check_task = "reversed"
---	end
 	self.spot = "secondary_task_location_complex_recover_item"
 	str = reader:r_object_id()
 	if str~=alife_const.invalid_object_id then
