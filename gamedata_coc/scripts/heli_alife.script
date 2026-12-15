@@ -270,7 +270,7 @@ function update(heli,se_obj,heliObject)
 		smart:unregister_npc(se_obj)
 	end
 	
-	heliObject:TurnEngineSound(GetRegistryValue("coc_core", "coc_heli_engine_sound", true))
+	heliObject:TurnEngineSound(ixray_options_coc.get_value("coc_heli_engine_sound", true))
 	
 	se_obj.help_id = nil
 	

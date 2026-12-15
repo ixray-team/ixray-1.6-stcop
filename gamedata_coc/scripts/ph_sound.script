@@ -45,7 +45,7 @@ end
 
 
 function snd_source:update(delta)
-	if GetRegistryValue("coc_core", "coc_radio_mod", true) ~= true then
+	if ixray_options_coc.get_value("coc_radio_mod", true) ~= true then
 		if self.played_sound ~= nil then
 		   self.played_sound:stop()
 		   self.played_sound = nil

@@ -47,7 +47,7 @@ function actor_on_net_spawn(binder)
 		end
 	end
 	
-	if GetRegistryValue("coc_core", "coc_heli_spawn", true) == false then 
+	if ixray_options_coc.get_value("coc_heli_spawn", true) == false then
 		for k,v in pairs(se_heli.se_helicopters) do 
 			ffx_object_utils.release(v)
 		end

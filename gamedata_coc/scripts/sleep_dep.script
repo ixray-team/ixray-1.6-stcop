@@ -157,7 +157,7 @@ function deactivate_feature()
 end 
 
 function on_game_start()
-	if not GetRegistryValue("coc_core", "coc_sleep_deprived", false) then
+	if not ixray_options_coc.get_value("coc_sleep_deprived", false) then
 		return 
 	end
 	local function actor_on_first_update()

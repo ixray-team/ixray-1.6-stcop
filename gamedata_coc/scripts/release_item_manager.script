@@ -74,7 +74,7 @@ end
 --
 -----------------------------------------------------------
 function clear()
-	if GetRegistryValue("coc_core", "coc_release_dropped_items", true) then
+	if ixray_options_coc.get_value("coc_release_dropped_items", true) then
 		local sim = alife()
 		for id,t in pairs(items_marked_for_removal) do
 			local se_obj = sim:object(id)
