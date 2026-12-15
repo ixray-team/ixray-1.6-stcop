@@ -58,12 +58,19 @@ local function squad_on_unregister(squad)
 end
 
 local function squad_on_update(squad)
-	if (companion_squads[squad.id]) then
+	local actor = db.actor
+	if (companion_squads[squad.id] and actor and actor:alive()) then
 		squad.scripted_target = "actor"
-		local heli_enemy = utils.load_var(db.actor,"heli_enemy_flag")
+		local heli_enemy = utils.load_var(actor,"heli_enemy_flag")
 		for k in squad:squad_members() do
-			if (db.storage[k.id]) then
-				db.storage[k.id].heli_enemy_flag = heli_enemy
+			local st = db.storage[k.id]
+			if st then
+				local member = st.object
+				if non_task_companions[k.id] and member and member:alive() and member:relation(actor) >= game_object.enemy then
+					dismiss_squad(squad)
+					return
+				end
+				st.heli_enemy_flag = heli_enemy
 			end
 		end
 	end
@@ -181,6 +188,8 @@ function list_actor_squad_by_id()
 	return t
 end
 
+local companion_ltx = "scripts\\beh_companion.ltx"
+
 function setup_companion_logic(npc,st,loaded,cannot_dismiss)
 	npc:give_info_portion("npcx_is_companion")
 
@@ -188,8 +197,7 @@ function setup_companion_logic(npc,st,loaded,cannot_dismiss)
 		npc:give_info_portion("npcx_beh_cannot_dismiss")
 	end
 
-	local ltx_name = "scripts\\beh_companion.ltx"
-	local ltx = ini_file(ltx_name)
+	local ltx = ini_file(companion_ltx)
 	if not (ltx) then
 		log("ERROR: do not have access to scripts\\beh_companion.ltx! Make sure you installed properly!")
 		return
@@ -206,7 +214,7 @@ function setup_companion_logic(npc,st,loaded,cannot_dismiss)
 		end
 	end
 
-	xr_logic.configure_schemes(npc, ltx, ltx_name, modules.stype_stalker, loaded and st.loaded_section_logic or "logic", "")
+	xr_logic.configure_schemes(npc, ltx, companion_ltx, modules.stype_stalker, loaded and st.loaded_section_logic or "logic", "")
 
 	local section = loaded and st.loaded_active_section or xr_logic.determine_section_to_activate(npc, ltx, "logic", db.actor)
 	xr_logic.activate_by_section(npc, ltx, section, "", loaded)
@@ -234,8 +242,12 @@ function dismiss_squad(squad)
 			utils.se_obj_save_var(id,se_obj:name(),"companion_cannot_dismiss",nil)
 			utils.se_obj_save_var(id,se_obj:name(),"companion_cannot_teleport",nil)
 		end
-		local member = db.storage[id] and db.storage[id].object or level.object_by_id(id)
+		local st = db.storage[id]
+		local member = st and st.object or level.object_by_id(id)
 		if member then
+			if st and st.ini_filename == companion_ltx then
+				st.overrides = nil
+			end
 			set_companion_to_follow_state(member)
 			member:disable_info_portion("npcx_is_companion")
 			member:disable_info_portion("npcx_beh_cannot_dismiss")
