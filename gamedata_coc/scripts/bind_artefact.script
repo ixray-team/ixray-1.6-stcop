@@ -40,6 +40,7 @@ function artefact_binder:net_spawn(server_object)
 end
 function artefact_binder:update(delta)
 	object_binder.update(self, delta)
+	SendScriptCallback("artefact_on_update", self, self.object)
 	printf("pl:art [%s] pos %s", self.object:name(), vec_to_str(self.object:position()))
 	
     if self.first_call == true then

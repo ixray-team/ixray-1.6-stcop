@@ -189,6 +189,7 @@ function simulation_board:create_squad(spawn_smart, sq_id)
 			-- Alundaio
 		end
     end
+	SendScriptCallback("squad_on_create", self, squad, squad_id, squad.id, spawn_smart, spawn_smart.m_game_vertex_id)
 	return squad
 end
 --' Удалить отряд

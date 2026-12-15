@@ -100,6 +100,7 @@ function actor_on_update(binder,delta)
 	end
 	--]]
 	SendScriptCallback("actor_on_update",binder,delta)
+	SendScriptCallback("update", delta)
 end
 
 -------------------
@@ -127,6 +128,7 @@ end
 -- actor_on_item_take(item)
 -------------------
 function actor_on_item_take(binder,item)
+	SendScriptCallback("on_item_take", item, db.actor ~= nil)
 	if not (db.actor) then 
 		return -- don't remove, for some reason this callback is triggered before actor is fully loaded
 	end
@@ -145,6 +147,7 @@ end
 -------------------
 function actor_on_item_drop(binder,item)
 	SendScriptCallback("actor_on_item_drop",item)
+	SendScriptCallback("on_item_drop", item, db.actor ~= nil)
 end 
 
 -------------------
@@ -194,6 +197,7 @@ function actor_on_save(binder,packet)
 	if (actor_gv and actor_gv:level_id() ~= sim:level_id()) then
 		--printf("DEBUG: actor changing level")
 		SendScriptCallback("on_level_changing")
+		SendScriptCallback("actor_on_level_changing")
 	end
 
 	if (coc_treasure_manager) then
@@ -317,6 +321,7 @@ function anabiotic_callback()
 		end
 	end
 	level.change_game_time(0,0,rnd)
+	SendScriptCallback("anabiotic_callback_before_change_weather")
 	level_weathers.get_weather_manager():forced_weather_change()
 	--printf("anabiotic_callback: time forwarded on [%d]", rnd)
 end

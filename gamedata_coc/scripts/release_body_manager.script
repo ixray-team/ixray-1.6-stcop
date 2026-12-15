@@ -11,6 +11,7 @@ local RB_manager = nil
 function get_release_body_manager()
 	if(RB_manager==nil) then
 		RB_manager = Crelease_body()
+		SendScriptCallback("release_body_manager_on_init", RB_manager)
 	end
 	return RB_manager
 end
@@ -97,6 +98,13 @@ end
 
 
 function Crelease_body:moving_dead_body(obj,net_spawn)
+	local flags = {allow_release = true}
+	SendScriptCallback("release_body_manager_can_moving_dead_body", self, obj, flags)
+
+	if not flags.allow_release then
+		return
+	end
+
 	--alun_utils.debug_write("moving_dead_body %s",obj and obj:name())
 	if (not net_spawn and self.size > BODY_MAX_COUNT) then
 		self:clear()

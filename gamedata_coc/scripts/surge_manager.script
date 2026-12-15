@@ -180,6 +180,13 @@ function CSurgeManager:start(manual)
 	if(diff_sec+6>self.surge_time)then
 		self:skip_surge()
 	else
+		local flags = {allow = true}
+		SendScriptCallback("on_before_surge", flags)
+
+		if not flags.allow then
+			self:skip_surge()
+			return
+		end
 	
 		-- heli_combat flag
 		utils.save_var(db.actor,"heli_enemy_flag",nil)

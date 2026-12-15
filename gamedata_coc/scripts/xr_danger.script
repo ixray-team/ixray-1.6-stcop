@@ -275,6 +275,13 @@ local function eval_danger(self)
 		return false
 	end
 
+	local flags = {ret_value = true}
+	SendScriptCallback("npc_on_eval_danger", npc, flags)
+
+	if not flags.ret_value then
+		return false
+	end
+
 	local id = npc:id()
 	local tg = time_global()
 	local bd_type = danger:type()

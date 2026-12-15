@@ -139,6 +139,7 @@ function anomaly_zone_binder:__init(obj) super(obj)
 	self.max_artefacts = self.max_artefacts_table[self.cur_layer]
 	self.applying_force_xz = self.forces_table[self.cur_layer].xz
 	self.applying_force_y = self.forces_table[self.cur_layer].y
+	SendScriptCallback("anomaly_zone_on_init", self, obj)
 end
 
 function anomaly_zone_binder:disable_anomaly_fields()
@@ -234,8 +235,11 @@ function anomaly_zone_binder:spawn_artefact_randomly()
 		rnd_artefact = self.start_artefacts_table[layer][#self.start_artefacts_table[layer]]
 		self.forced_spawn = false
 	else
-		local spawn_chance = has_alife_info("achieved_geologist") and 30 or 25
-		if math.random(1,100) > spawn_chance then
+		local flags = {spawn_chance = has_alife_info("achieved_geologist") and 30 or 25}
+		-- The registered name uses UTF-8 Cyrillic U+0441 in this legacy script.
+		SendScriptCallback("anomaly_zone_override_artefact_spawn_\209\129hance", self, self.object, flags)
+
+		if math.random(1,100) > flags.spawn_chance then
 			return
 		end
 
@@ -275,7 +279,7 @@ function anomaly_zone_binder:spawn_artefact_randomly()
 	self.artefact_points_by_id[artefact_obj.id] = rnd_path_point
 	parent_zones_by_artefact_id[artefact_obj.id] = self
 	self.spawned_count = self.spawned_count + 1
-
+	SendScriptCallback("anomaly_zone_on_spawn_artefact_randomly", self, self.object, artefact_obj)
 end
 
 function anomaly_zone_binder:get_artefact_path()
@@ -335,6 +339,7 @@ end
 
 function anomaly_zone_binder:update(delta)
 	object_binder.update(self, delta)
+	SendScriptCallback("anomaly_zone_on_update", self, self.object)
  	if (not self.turned_off) and (self.spawned_count < self.max_artefacts) and self.respawn_artefacts then
  		local cnt = self.respawn_tries
  		if cnt > self.max_artefacts - self.spawned_count then
@@ -398,6 +403,7 @@ function anomaly_zone_binder:on_artefact_take(obj)
 		id = obj:id()
 	end
 
+	SendScriptCallback("anomaly_zone_on_artefact_take", self, self.object, id, obj, parent_zones_by_artefact_id)
     parent_zones_by_artefact_id[id] = nil
 	artefact_ways_by_id[id] = nil
 	artefact_points_by_id[id] = nil
@@ -445,6 +451,7 @@ function anomaly_zone_binder:save(thread)
 	end
 	thread:w_bool(self.turned_off)
 	set_save_marker(thread, "save", true, "anomaly_zone_binder")
+	SendScriptCallback("anomaly_zone_on_save", self, self.object, thread, parent_zones_by_artefact_id)
 end
 -- Loading anomaly zone
 function anomaly_zone_binder:load(thread)
@@ -483,4 +490,5 @@ function anomaly_zone_binder:load(thread)
     if (self.spawned_count < 0 or self.spawned_count > 200) then
         self:cleanup()
     end
+	SendScriptCallback("anomaly_zone_on_load", self, self.object, thread, parent_zones_by_artefact_id)
 end
