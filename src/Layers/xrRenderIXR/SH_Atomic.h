@@ -112,6 +112,8 @@ struct RENDER_API SCS : public xr_resource_uniq
 	u64							BufferSlots = 0;
 	u32							WriteSlots = 0;
 	u32							StorageSlots = 0;
+	// Among StorageSlots, the volumes: a dispatch binds every one of them, as there is no empty volume to write
+	u32							VolumeStorageSlots = 0;
 	ESlotKind					Kinds[64] = {};
 	virtual ~SCS			() override;
 };

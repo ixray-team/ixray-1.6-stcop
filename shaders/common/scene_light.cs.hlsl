@@ -55,6 +55,10 @@ SamplerComparisonState smp_smap : register(s5);
 #include "common\mirror_cube.hlsli"
 #endif
 
+#ifdef USE_VFOG
+#include "common\vfog_common.hlsli"
+#endif
+
 // returns the highlight a light of unit colour leaves: GGX by the roughness, or the old power highlight by the gloss
 float3 light_highlight(scene_surface surface, float3 f0, float3 to_eye, float3 to_light)
 {
@@ -198,7 +202,7 @@ void main(uint3 group_id : SV_GroupID, uint3 inside : SV_GroupThreadID)
         float window = saturate(1.0f - reach);
         float cone = dot(-light_dir, light.direction.xyz);
         // A spot with an entry is shaped by the texture it projects: its cone only cuts
-        bool is_projected = light.color.w != 0.0f && light.direction.w >= -1.0f;
+        bool is_projected = light.color.w >= 1.0f && light.direction.w >= -1.0f;
         float falloff = window * window / (1.0f + 2.0f * reach) * (is_projected ? step(light.direction.w, cone) : smoothstep(light.direction.w, light.direction.w + 0.1f, cone));
 
         [branch] if (falloff > 0.0f) {
@@ -354,12 +358,20 @@ void main(uint3 group_id : SV_GroupID, uint3 inside : SV_GroupThreadID)
     shaded = is_gloss ? pow(max(surface.albedo * 2.0f * (around * 2.0f + direct) + glint, 0.0f), 2.2f) : shaded;
 #endif
     float3 colour = shaded * (1.0f - mirrored) + pow(max(mirror, 0.0f), 2.2f);
-    // The fog by how far the pixel is from the eye, and what is far goes into the sky behind it by the fog squared
-    float fog = pow(saturate(length(eye_position - position) * fog_params.w + fog_params.x), 2.2f);
-    colour = lerp(colour, pow(max(fog_color.xyz, 0.0f), 2.2f), fog);
+    // Where the frame draws the froxel fog (docs/engine/volumetric-fog.md) vfog_apply lays it over the opaque pixels
+    // after the marks on them; the pass leaves them clear
+#ifdef USE_VFOG
+    [branch] if (VFOG_DRAWN) {
+    } else
+#endif
+    {
+        // The fog by how far the pixel is from the eye, and what is far goes into the sky behind it by the fog squared
+        float fog = pow(saturate(length(eye_position - position) * fog_params.w + fog_params.x), 2.2f);
+        colour = lerp(colour, pow(max(fog_color.xyz, 0.0f), 2.2f), fog);
 
-    [branch] if (fog > 0.0f) {
-        colour = lerp(colour, g_sky_behind[pixel].rgb, fog * fog);
+        [branch] if (fog > 0.0f) {
+            colour = lerp(colour, g_sky_behind[pixel].rgb, fog * fog);
+        }
     }
 
     // A debug view in the place of the shading, as debug_surface of common\surface_forward_entry.hlsli shows it
@@ -385,6 +397,13 @@ void main(uint3 group_id : SV_GroupID, uint3 inside : SV_GroupThreadID)
             shown = pow(max(shine, 0.0f), 1.0f / 2.2f);
         } else if (mode == DebugView_Mirror) {
             shown = mirror;
+        }
+        else if (mode == DebugView_VFogTransmittance || mode == DebugView_VFogSlice) {
+            // Blue without the froxel fog, as debug_surface shows it
+            shown = float3(0.1f, 0.15f, 0.5f);
+#ifdef USE_VFOG
+            shown = vfog_debug_view(mode, float2(pixel) + 0.5f, position);
+#endif
         }
 
         colour = pow(max(shown, 0.0f), 2.2f);

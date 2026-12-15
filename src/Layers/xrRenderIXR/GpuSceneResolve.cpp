@@ -366,7 +366,7 @@ void GpuScene::Light(GfxCmdList& Cmd, IRHISurface* Surface, IRHISurface* Depth, 
 	CRenderTarget& Frame = *RImplementation.Target;
 	// The registers of the textures the frame's spots project (surface_light.hlsli)
 	static const u32 ProjectorSlots[8] = { 36, 38, 39, 41, 42, 43, 44, 45 };
-	NriBinding Reads[18 + std::size(ProjectorSlots)] = { { 0, Surface }, { 1, Depth }, { 2, nullptr, 0, TileViews[2] }, { 5, Thin }, { 50, Frame.rt_smap_depth_sun->pSurface }, { 51, Frame.rt_smap_depth_tex },
+	NriBinding Reads[19 + std::size(ProjectorSlots)] ={ { 0, Surface }, { 1, Depth }, { 2, nullptr, 0, TileViews[2] }, { 5, Thin }, { 50, Frame.rt_smap_depth_sun->pSurface }, { 51, Frame.rt_smap_depth_tex },
 		{ 56, nullptr, 0, ForwardLightsView() } };
 	u32 ReadCount = 7;
 
@@ -417,6 +417,12 @@ void GpuScene::Light(GfxCmdList& Cmd, IRHISurface* Surface, IRHISurface* Depth, 
 	if (IRHISurface* Heights = RImplementation.HeightfieldShadows.Shadow())
 	{
 		Reads[ReadCount++] = { 49, Heights };
+	}
+
+	// The froxel fog of the main view, the only one the pass shades (vfog_common.hlsli)
+	if (RImplementation.VFog.IsDrawn())
+	{
+		Reads[ReadCount++] = { 59, nullptr, 0, RImplementation.VFog.Integrated()->BoundView() };
 	}
 
 	SunMask->EnsureLoaded();

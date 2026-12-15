@@ -308,6 +308,8 @@ public:
 	// FaceSlice: the slice of the cube targets a face is drawn into, with the pipelines made for a face
 	// Parts 1024: the models' opaque bins alone, for a frame that lights its surfaces later: their depth pass keeps the
 	// surface in the last of Targets, their colour pass draws their HUD parts; 2048: every bin but those
+	// Parts 4096 with bit 6: the blended bins that multiply what is under them (the level's marks) alone; 8192 with
+	// bit 6: every blended bin but those
 	bool DrawForward(GfxCmdList& Cmd, IRHIRenderTargetView* const* Targets, u32 TargetCount, IRHIDepthStencilView* Depth, bool IsColour, u32 Parts = 1, const u32* FaceSlice = nullptr);
 	// The frame draws the level as ids and shades a pixel of it once: high shading and lighting quality, no
 	// multisampling

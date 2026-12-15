@@ -208,6 +208,42 @@ extern RENDER_API xr_token		sharpening_mode_token[];
 // Test float exported to shaders for development
 extern  float					ps_r__test_exp_to_shaders_1;
 extern u32 ps_r_debug_view; // DebugView_ of shaders/common/debug_view.hlsli
+// The froxel fog, VolumetricFog.cpp
+extern u32 g_VolumetricFog; // its grid by r_volumetric_quality: 0 none, 1 high, 2 ultra
+extern float g_VFogDistance; // the grid's far end in metres; 0: by the grid
+extern float g_VFogNear;
+extern float g_VFogDensityScale;
+extern float g_VFogAmbientScale;
+extern float g_VFogIblScale; // the light of the sky and of the cube around the eye in the air; 0: the fog colour alone
+extern float g_VFogLocalRadius; // how far the cube around the eye lights the air, in its mean distances; 0: not at all
+extern float g_VFogSunScale; // the sun's light in the air; 0: none
+extern float g_VFogLocalScale; // the lamps' light in the air; 0: none
+extern int g_VFogLocalUseOmni; // the light a torch sheds all around lights the air; 0: not
+extern int g_VFogJitter; // the fixed points of a froxel are shifted every frame
+extern float g_VFogAnisotropy; // how much more of the sun and the lamps the air scatters forward (Henyey-Greenstein g); 0: evenly
+extern int g_VFogPixelSize; // the pixels of the view a froxel is wide and high
+extern u32 g_VFogSlices; // the grid's layers of depth; 0: by r_volumetric_quality
+extern int g_VFogSunSamples; // the points of a froxel the sun's shadow is taken at
+extern int g_VFogLampSamples; // the points of a froxel the lamps are taken at
+extern float g_VFogSpread; // how many froxels to each side the points of a froxel spread
+extern int g_VFogCubic; // vfog_apply reads the grid by a cubic filter across the view
+extern float g_VFogSky; // how much of the froxel fog vfog_apply lays over the sky
+extern float g_VFogHaze; // the air in front of the weather's fog_near, as a share of the air past it; 0: none
+extern float g_VFogBeam; // the least extinction, per metre, the lamps' light is scattered by; 0: by the air's own
+extern float g_VFogBeamSun; // the same for the sun
+extern float g_VFogTop; // how high above the eye the air stands, m: what of it lies in front of the sky
+extern float g_VFogGroundDensity; // the low air's extinction at its base and under it, per metre; 0: no such air
+extern float g_VFogGroundBase; // the world's height of its base, m
+extern float g_VFogGroundHeight; // the height over which it thins by e, m
+extern float g_VFogScatter; // how much of a pixel the fog hides is replaced by the scene blurred around it; 0: no such pass
+extern float g_VFogScatterSky; // the share of that for the sky
+extern int g_VFogScatterRadius; // the levels of that blur, each twice as wide
+extern int g_VFogTemporal; // the fog keeps what of the sun reached each froxel over frames, a point a frame
+extern float g_VFogTemporalTime; // seconds over which that history settles
+extern u32 g_VFogShadowFilter; // the shadow maps in the air: 0 one tap, 1 3x3 texels, 2 5x5
+extern u32 g_VFogDebugSun; // what shadows the sun in the air: 0 as the frame has it, 1 the heightfield alone, 2 the cascades alone, 3 the air coloured by which of them answers
+extern int g_VFogDebugSlice; // -1: none
+extern u32 g_VFogDebugVolume; // 0 media, 1 integrated, 2 history
 extern xr_token debug_view_token[];
 extern  float					ps_r__test_exp_to_shaders_2;
 extern  float					ps_r__test_exp_to_shaders_3;

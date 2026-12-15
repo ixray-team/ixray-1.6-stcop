@@ -1189,6 +1189,19 @@ float3 surface_plain(float3 base, surface_data surface)
 // The sky and the clouds behind the pixel, as the scene holds them
 Texture2D s_sky_behind : register(t58);
 
+#if defined(USE_VFOG) && !defined(SURFACE_REFLECTION_FACE)
+#include "common\vfog_common.hlsli"
+
+// returns the colour of a pixel of the main view behind the froxel fog. What is opaque is drawn before vfog_apply,
+// which fogs it by the frame's depth, the marks on it included: it is returned as it is. What blends is drawn after
+// and fogged here at its own depth. Nothing goes into the sky behind: the air's own light is what a fogged point
+// turns to, and handed to the sky behind it a room's walls showed the sky through them
+float3 vfog_shade(float3 color, surface_vertex input)
+{
+    return vfog_blended(color, input.position_proj.xy, input.position_world);
+}
+#endif
+
 float4 default_shade(surface_vertex input, surface_data surface)
 {
 #ifdef USE_SURFACE_CLASSIC
@@ -1232,17 +1245,26 @@ float4 default_shade(surface_vertex input, surface_data surface)
 #endif
     // The fog as the frame that shades a pixel once lays it: over linear colour, its amount and its colour decoded.
     // Laid over the encoded colour it lifted a dark scene several times over
-    // By how far the pixel is from the eye, as ApplyFog of common\ambient.hlsli: a plane's distance set at the
-    // vertices fogs the sides of the view less and a large triangle wrongly
-    float fog = pow(saturate(length(eye_position - input.position_world) * fog_params.w + fog_params.x), 2.2f);
-    color = lerp(color, pow(max(fog_color.xyz, 0.0f), 2.2f), fog);
-    // What is far goes into the sky behind it by the fog squared, as ApplyFog hands it to that frame's blend over
-    // the sky: fogged to one colour alone, a far hill stood as a flat shape against the clouds
-#ifndef SURFACE_REFLECTION_FACE
-    [branch] if (fog > 0.0f) {
-        color = lerp(color, s_sky_behind.Load(int3(input.position_proj.xy, 0)).rgb, fog * fog);
-    }
+    // The froxel fog where the frame drew it (docs/engine/volumetric-fog.md): laid by vfog_apply on what is opaque, here
+    // on what blends; a reflection face and a frame without it keep the distance fog
+#if defined(USE_VFOG) && !defined(SURFACE_REFLECTION_FACE)
+    [branch] if (VFOG_DRAWN) {
+        color = vfog_shade(color, input);
+    } else
 #endif
+    {
+        // By how far the pixel is from the eye, as ApplyFog of common\ambient.hlsli: a plane's distance set at the
+        // vertices fogs the sides of the view less and a large triangle wrongly
+        float fog = pow(saturate(length(eye_position - input.position_world) * fog_params.w + fog_params.x), 2.2f);
+        color = lerp(color, pow(max(fog_color.xyz, 0.0f), 2.2f), fog);
+        // What is far goes into the sky behind it by the fog squared, as ApplyFog hands it to that frame's blend over
+        // the sky: fogged to one colour alone, a far hill stood as a flat shape against the clouds
+#ifndef SURFACE_REFLECTION_FACE
+        [branch] if (fog > 0.0f) {
+            color = lerp(color, s_sky_behind.Load(int3(input.position_proj.xy, 0)).rgb, fog * fog);
+        }
+#endif
+    }
     color = max(color, 0.0f);
 #endif
 #if SURFACE_LIGHT(FEATURE_SET) == SurfaceLight_Terrain

@@ -69,22 +69,46 @@ float3 surface_projector(uint slot, float2 uv)
 }
 
 // returns what of a local light reaches the point: its shadow map and, for a spot, the texture it projects, a gamma
-// value. light.color.w is the index of the record the light's shadow entries start at, zero for a light with none;
+// value. light.color.w is the index of the record the light's shadow entries start at, below one for a light with none,
+// plus a half for a light the frame wants a shadow of: under SURFACE_LAMP_NEEDS_MAP nothing of such a light reaches a
+// point it has no map for, where a surface takes it whole; and a quarter for one the froxel fog leaves out
+// (r_vfog_local_use_omni 0), which it alone reads. There the answer is below 0 for such a light with no map, which the fog leaves out of
+// what it sums, and 0 behind a spot or outside its place in the atlas. SURFACE_SHADOW_FILTER, a value known as the
+// shader runs, picks the map's filter in place of the shader's own: 0 one tap, 1 3x3 texels, 2 5x5 (the fog's
+// r_vfog_shadow_filter). Its taps stay inside the entry's place in the atlas, the lookup moved in from the place's
+// edge by as much as they reach; what the spot projects is read where the point is, not where the lookup was moved to:
+// read there, the edge of the picture was stretched over up to ten texels, more the wider the filter. The taps take
+// the depth as the air gave it, with no bias of their own: a share of the map's depth, it grew with the square of the
+// way from the lamp on top of the air's 2.5 cm, and only under a filter. The share of the texels that are lit
+// is returned as a gamma value of it: decoded by the caller it is that share, where a surface's is its power 2.2;
 // an entry is two records, the matrix from the world into the atlas and then color.x - whether the entry has a map,
 // .y - its page, .z - the scale from the atlas to the projected texture, .w - that texture's slot plus one,
-// direction.xy - the middle of the entry's place in the atlas. A light with no cone has an entry for each side of
-// a cube: +X, -X, +Y, -Y, +Z, -Z
-float3 surface_lamp_shape(surface_light light, float3 position_world, float3 normal, float3 to_light)
+// direction.xy - the middle of the entry's place in the atlas, .zw - the scale and the bias of the depth in the matrix.
+// A light with no cone has an entry for each side of a cube: +X, -X, +Y, -Y, +Z, -Z (surface_lamp_entry: the record
+// the entry for the point starts at, 0 for a light with none). SURFACE_SHADOW_WIDTH, metres: how wide what the lookup
+// stands for is; the filter's taps are spread over as much of the map, up to 4 texels apart, where at a texel apart
+// they covered 3 texels of the tens a froxel spans
+uint surface_lamp_entry(surface_light light, float3 to_light)
 {
     uint entry_idx = (uint)light.color.w;
-    [branch]
-    if (entry_idx == 0u) {
-        return 1.0f;
-    }
-    if (light.direction.w < -1.0f) {
+    if (entry_idx != 0u && light.direction.w < -1.0f) {
         float3 size = abs(to_light);
         uint axis = size.x >= size.y && size.x >= size.z ? 0u : (size.y >= size.z ? 1u : 2u);
         entry_idx += (axis * 2u + (to_light[axis] > 0.0f ? 1u : 0u)) * 2u;
+    }
+    return entry_idx;
+}
+
+float3 surface_lamp_shape(surface_light light, float3 position_world, float3 normal, float3 to_light)
+{
+    uint entry_idx = surface_lamp_entry(light, to_light);
+    [branch]
+    if (entry_idx == 0u) {
+#ifdef SURFACE_LAMP_NEEDS_MAP
+        return frac(light.color.w) < 0.5f ? 1.0f : -1.0f;
+#else
+        return 1.0f;
+#endif
     }
     surface_light head = g_surface_lights[entry_idx];
     surface_light tail = g_surface_lights[entry_idx + 1u];
@@ -99,10 +123,52 @@ float3 surface_lamp_shape(surface_light light, float3 position_world, float3 nor
     float lift = clamp(texel * (1.0f + 3.0f * (1.0f - saturate(dot(normal, normalize(to_light))))), 0.025f, 0.05f);
     float4 cast = mul(float4(position_world + normal * lift, 1.0f), to_atlas);
     float3 coord = cast.xyz / cast.w;
+#ifdef SURFACE_LAMP_NEEDS_MAP
+    // The matrix scales and shifts the depth towards the lamp (r2_ls_depth_scale, r2_ls_depth_bias; tail.direction.zw),
+    // which keeps a surface from shadowing itself: a share of the map's depth, so in metres it grows with the square
+    // of the way from the lamp, 10 cm at 10 m of it. A surface's far side is turned from the lamp and never shows that;
+    // the air behind a wall thinner than that was lit. The air takes the depth as it is, 2.5 cm nearer the lamp at
+    // any distance, enough for a point the frame's depth put on a lit wall. The depth is slope + offset / the way
+    // from the lamp (cast.w), both read back from the matrix
+    float3 along = float3(to_atlas[0].w, to_atlas[1].w, to_atlas[2].w);
+    float3 deep = (float3(to_atlas[0].z, to_atlas[1].z, to_atlas[2].z) - tail.direction.w * along) / tail.direction.z;
+    float slope = dot(deep, along) / dot(along, along);
+    float offset = (cast.z - tail.direction.w * cast.w) / tail.direction.z - slope * cast.w;
+    coord.z = slope + offset / max(cast.w - 0.025f, 1e-3f);
+
+    if (tail.color.x == 0.0f && frac(light.color.w) >= 0.5f) {
+        return -1.0f;
+    }
+
+    // A spot's matrix holds only what is in front of it and inside its place in the atlas: past that the lookup was
+    // another lamp's map
+    if (light.direction.w >= -1.0f && (cast.w <= 0.0f || any(abs((coord.xy - tail.direction.xy) * tail.color.z) > 0.5f))) {
+        return 0.0f;
+    }
+#endif
     float3 shape = 1.0f;
+    float2 projected = coord.xy;
     [branch]
     if (tail.color.x != 0.0f) {
-#ifdef SURFACE_REFLECTION_FACE
+#ifdef SURFACE_SHADOW_FILTER
+#ifdef SURFACE_SHADOW_WIDTH
+        float wide = clamp(SURFACE_SHADOW_WIDTH / (3.0f * texel), 1.0f, 4.0f);
+#else
+        float wide = 1.0f;
+#endif
+        float2 inside = 0.5f / tail.color.z - (SURFACE_SHADOW_FILTER + 0.5f) * wide / SMAP_size;
+        coord.xy = clamp(coord.xy, tail.direction.xy - inside, tail.direction.xy + inside);
+        float lit;
+        [branch]
+        if (SURFACE_SHADOW_FILTER > 1.5f) {
+            lit = pcf_5x5(s_smap, smp_smap, coord, float2(SMAP_size / wide, wide / SMAP_size), 0.0f, int(tail.color.y));
+        } else if (SURFACE_SHADOW_FILTER > 0.5f) {
+            lit = pcf_3x3(s_smap, smp_smap, coord, float2(SMAP_size / wide, wide / SMAP_size), 0.0f, int(tail.color.y));
+        } else {
+            lit = s_smap.SampleCmpLevelZero(smp_smap, float3(coord.xy, tail.color.y), coord.z);
+        }
+        shape = pow(lit, 1.0f / 2.2f);
+#elif defined(SURFACE_REFLECTION_FACE)
         // A face of the cube around the eye is 256 pixels a side: one tap
         shape = s_smap.SampleCmpLevelZero(smp_smap, float3(coord.xy, tail.color.y), coord.z);
 #elif SURFACE_SHADOW_QUALITY == 0
@@ -113,7 +179,7 @@ float3 surface_lamp_shape(surface_light light, float3 position_world, float3 nor
     }
     [branch]
     if (tail.color.w != 0.0f) {
-        shape *= surface_projector((uint)tail.color.w - 1u, (coord.xy - tail.direction.xy) * tail.color.z + 0.5f);
+        shape *= surface_projector((uint)tail.color.w - 1u, (projected - tail.direction.xy) * tail.color.z + 0.5f);
     }
     return shape;
 }
@@ -149,7 +215,19 @@ Texture2D s_sunmask : register(t23);
 // slice's depth of one spans in the world
 float surface_cascade_filter(float3 coord, float bias, float slice, float texel, float depth_range)
 {
-#ifdef SURFACE_REFLECTION_FACE
+#ifdef SURFACE_SHADOW_FILTER
+    // The share of the texels that are lit, as a gamma value of it (see surface_lamp_shape)
+    float lit;
+    [branch]
+    if (SURFACE_SHADOW_FILTER > 1.5f) {
+        lit = pcf_5x5(s_smap_sun, smp_smap, coord, float2(SMAP_size, 1.0f / SMAP_size), bias, int(slice));
+    } else if (SURFACE_SHADOW_FILTER > 0.5f) {
+        lit = pcf_3x3(s_smap_sun, smp_smap, coord, float2(SMAP_size, 1.0f / SMAP_size), bias, int(slice));
+    } else {
+        lit = s_smap_sun.SampleCmpLevelZero(smp_smap, float3(coord.xy, slice), coord.z - bias);
+    }
+    return pow(lit, 1.0f / 2.2f);
+#elif defined(SURFACE_REFLECTION_FACE)
     // A face of the cube around the eye is 256 pixels a side: one gather, its four texels weighed as a bilinear tap
     // weighs them
     float2 cells = coord.xy * SMAP_size - 0.5f;
@@ -345,12 +423,24 @@ float2 surface_sun_shadow(float3 position_world, float3 normal)
         found = float2(far.y > 0.0f ? lerp(far.x, found.x, found.y) : found.x, max(found.y, far.y));
     }
 
+#ifdef SURFACE_SUN_SOURCE
+    // The froxel fog's r_vfog_debug_sun, a value known as the shader runs: 1 the cascades are left out and the
+    // heightfield answers wherever it covers, 2 the heightfield is left out
+    if (SURFACE_SUN_SOURCE == 1) {
+        found = float2(1.0f, 0.0f);
+    }
+#endif
+
 #ifdef SURFACE_HEIGHTFIELD
     // The heightfield takes the place of what the cascades leave to the baked sun, as far as it covers the point: the
     // answer and its share are what the caller's lerp from the baked sun then gives. Its light is linear, the
     // cascades' a gamma value
     [branch]
-    if (surface_option(SURFACE_OPTION_DYNAMIC) && HeightfieldParams.x > 0.0f && found.y < 1.0f) {
+    if (surface_option(SURFACE_OPTION_DYNAMIC) && HeightfieldParams.x > 0.0f && found.y < 1.0f
+#ifdef SURFACE_SUN_SOURCE
+        && SURFACE_SUN_SOURCE != 2
+#endif
+    ) {
         float2 texel = heightfield_texel(position_world);
         float coverage = heightfield_coverage(texel);
         [branch]

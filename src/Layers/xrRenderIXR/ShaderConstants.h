@@ -87,9 +87,10 @@ namespace Hlsl
 #undef CBUFFER_END
 }
 
-using Hlsl::CBFrame, Hlsl::CBView, Hlsl::CBObject, Hlsl::CBMaterial, Hlsl::CBLight, Hlsl::CBPass, Hlsl::CBSkin;
+using Hlsl::CBFrame, Hlsl::CBView, Hlsl::CBObject, Hlsl::CBMaterial, Hlsl::CBLight, Hlsl::CBPass, Hlsl::CBVolumetricFog;
 using Hlsl::CBPost, Hlsl::CBFree, Hlsl::CBFluid, Hlsl::CBUIIcon, Hlsl::CBVisor, Hlsl::CBEditor, Hlsl::CBDraw;
 static_assert(sizeof(CBDraw) == 96);
+static_assert(sizeof(CBVolumetricFog) == 336 && offsetof(CBVolumetricFog, vfog_grid) == 48);
 static_assert(offsetof(CBMaterial, m_lmap) == 32);
 
 class RENDER_API CShaderConstants
@@ -130,7 +131,7 @@ public:
 	void UpdateScreen();
 
 private:
-	using Blocks = std::tuple<CBFrame, CBView, CBObject, CBMaterial, CBLight, CBPass, CBSkin, CBPost, CBFree, CBFluid, CBUIIcon, CBVisor, CBEditor, CBDraw>;
+	using Blocks = std::tuple<CBFrame, CBView, CBObject, CBMaterial, CBLight, CBPass, CBVolumetricFog, CBPost, CBFree, CBFluid, CBUIIcon, CBVisor, CBEditor, CBDraw>;
 	static constexpr u32 Count = std::tuple_size_v<Blocks>;
 
 	Blocks Shadow{};

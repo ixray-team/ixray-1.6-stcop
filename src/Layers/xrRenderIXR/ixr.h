@@ -25,6 +25,7 @@ class CGlowManager;
 #include "ixr_editor_hiz.h"
 #include "RainPuddleWaterMap.h"
 #include "HeightfieldShadowMap.h"
+#include "VolumetricFog.h"
 #include "PackedVertex.h"
 #include "SkinningPass.h"
 #include "NriPass.h"
@@ -49,6 +50,7 @@ public:
 	bool vis_intersect = false;
 	RainPuddleWaterMap RainPuddleWater;
 	HeightfieldShadowMap HeightfieldShadows;
+	VolumetricFog VFog;
 	void UpdateRainPuddleMode();
 	CGlowManager* L_Glows = nullptr;
 
@@ -253,6 +255,8 @@ public:
 	// The textures the frame's spots project, in the slots s_forward_projector0.. of the surface shaders
 	ref_texture SurfaceProjectorDefault;
 	xr_vector<CTexture*> SurfaceProjectors;
+	// The frame's lamps as NRI reads them (g_surface_lights), from UploadSurfaceLights on
+	nri::Descriptor* SurfaceLightRecords = nullptr;
 	// The frame's decals, as NRI reads them
 	nri::Descriptor* ForwardDecalRecords = nullptr;
 	u32 ForwardDecals = 0;

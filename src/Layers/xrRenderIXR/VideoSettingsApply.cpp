@@ -60,6 +60,13 @@ namespace
 	// three, as the frame of the old light model drew them by default
 	constexpr u32 SunShaftSteps[] = { 0, 1, 2, 2, 3 };
 
+	// The froxel fog's grid by r_volumetric_quality: none below high, then high and ultra (VolumetricFog)
+	u32 VolumetricFogTier()
+	{
+		const u32 Volumetric = Get(VolumetricQuality);
+		return g_RenderFeatures.Volumetrics && Volumetric >= 3 ? Volumetric - 2 : 0;
+	}
+
 	// The sun's filter: soft where asked for, else a square of five taps a side from ultra and of three below it
 	u32 ShadowFilter()
 	{
@@ -97,6 +104,7 @@ ShaderSettings CRender::WantedShaderSettings() const
 	Result.OcclusionMode = std::min(Get(OcclusionQuality), 2u);
 	Result.SunShafts = g_RenderFeatures.Volumetrics ? SunShaftSteps[Get(VolumetricQuality)] : 0;
 	Result.ShaftsAlternative = Get(VolumetricQuality) >= 2;
+	Result.VolumetricFog = VolumetricFogTier() != 0;
 	Result.SmapSize = ps_r2_smapsize;
 	Result.OffscreenQuality = Get(OffscreenReflectionQuality);
 	Result.IsMsaa = AntiAliasingMode == 4;
@@ -148,6 +156,7 @@ void CRender::ApplyVideoSettings()
 	ps_r_sun_shafts = SunShaftSteps[Volumetric];
 	g_SunShaftsAlternative = Volumetric >= 2;
 	ps_r2_ls_flags.set(R2FLAG_VOLUMETRIC_LIGHTS, Volumetric >= 1);
+	g_VolumetricFog = VolumetricFogTier();
 
 	ps_r_ssao_mode = Get(OcclusionQuality);
 	ps_r2_ls_flags_ext.set(R4FLAG_GTAO_HQ | R4FLAG_SSLR_HQ, On(ScreenSpaceQuality));

@@ -40,6 +40,7 @@ private:
 	ref_texture			clouds_texture	;
 public:
 	float AmbientLevel = 0.54f; // AmbientCubeLevel of sky_texture_env
+	Fvector3 AmbientColour = { 0.54f, 0.54f, 0.54f }; // AmbientCubeColour of sky_texture_env
 };
 
 class dxEnvDescriptorMixerRender : public IEnvDescriptorMixerRender

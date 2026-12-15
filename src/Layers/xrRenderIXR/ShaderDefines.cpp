@@ -85,6 +85,7 @@ ShaderExternalMap ShaderSettings::Defines(const ShaderExternalMap& Own) const
 		{ WaterReflections, "USE_SSLR_ON_WATER", "1" },
 		{ SunShafts > 0, "SUN_SHAFTS_QUALITY", Shafts },
 		{ true, "Volumetric_Alternative", ShaftsAlternative ? "1" : "0" },
+		{ VolumetricFog && ShadingQuality >= 1, "USE_VFOG", "1" },
 		{ Parallax, "ALLOW_STEEPPARALLAX", "1" },
 		{ IsMotionVectorless, "DISABLE_MOTION_VECTORS", "1" },
 		{ IsEditor, "EDITOR_MODE", "1" },
@@ -165,6 +166,7 @@ xr_vector<ShaderSettings> ShaderSettings::All(const ShaderSettings& Base)
 			Vary([Is](ShaderSettings& S) { S.Parallax = Is; });
 			Vary([Is](ShaderSettings& S) { S.CoarseAlpha = Is; });
 			Vary([Is](ShaderSettings& S) { S.Snow = true; S.SnowPbr = Is; });
+			Vary([Is](ShaderSettings& S) { S.VolumetricFog = Is && S.ShadingQuality >= 1; });
 		}
 
 		for (const auto& Shaft : Shafts)
@@ -180,7 +182,7 @@ xr_vector<ShaderSettings> ShaderSettings::All(const ShaderSettings& Base)
 
 	ShaderSettings Low = Base;
 	Low.ShadingQuality = Low.LightingQuality = Low.ShadowFilter = Low.OcclusionMode = Low.OffscreenQuality = Low.SunShafts = 0;
-	Low.Reflections = Low.Velocity = Low.Clouds = Low.GtaoHq = Low.SslrHq = Low.ShaftsAlternative = false;
+	Low.Reflections = Low.Velocity = Low.Clouds = Low.GtaoHq = Low.SslrHq = Low.ShaftsAlternative = Low.VolumetricFog = false;
 	Low.Puddles = Low.SoftWater = Low.WaterReflections = Low.SoftParticles = Low.Parallax = false;
 	Add(Low);
 
@@ -234,6 +236,7 @@ ShaderSettings CRender::GetShaderSettings() const
 	Result.Reflections = ForwardReflections();
 	Result.Velocity = ForwardVelocityPass();
 	Result.ShaftsAlternative = g_SunShaftsAlternative;
+	Result.VolumetricFog = g_VolumetricFog != 0;
 	Result.Puddles = o.ProceduralRainPuddles;
 	Result.GtaoHq = o.GtaoHq;
 	Result.SslrHq = o.SslrHq;

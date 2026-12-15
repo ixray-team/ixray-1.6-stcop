@@ -824,6 +824,8 @@ void CRender::RenderForwardLevel(GfxCmdList& Cmd)
 
 	RenderFarSunCascade(Cmd);
 	HeightfieldShadows.Render(Cmd);
+	// The froxel fog of the main view, after every map it is lit by and before the first surface that reads it
+	VFog.Render(Cmd);
 
 	// The cube of what is around the eye, drawn with this frame's lights and sun cascades and without the jitter.
 	// Its faces cull the scene's clusters into the buffers the main view's cull fills next
@@ -1139,14 +1141,37 @@ void CRender::RenderForwardLevel(GfxCmdList& Cmd)
 
 	Scene.CountGraphPasses(GraphMain);
 
+	// With the froxel fog the level's marks that multiply their wall are drawn before its pass over the opaque colour,
+	// which then fogs them with the wall: multiplied after it, a mark darkened the air's light in front of the wall.
+	// The cards' blended half writes no depth for that pass to fog it by and is drawn after it, fogged at its own
+	// depth as everything blended is (docs/engine/volumetric-fog.md). Without the fog the order is the old one
+	const bool IsFogged = VFog.IsDrawn();
+
+	if (IsFogged)
+	{
+		{
+			GPU_EVENT(ForwardMarks);
+			CEditorFillModeScope FillModeScope(Cmd, EditorMode);
+			Scene.DrawForward(Cmd, &Target->rt_Generic_0->pRT, 1, RDepth, true, 64 | 4096);
+		}
+
+		VFog.Apply(Cmd);
+	}
+
 	{
 		GPU_EVENT(ForwardOpaqueLate);
 		CEditorFillModeScope FillModeScope(Cmd, EditorMode);
+		// The cards where they fade in, blended
 		Scene.DrawForward(Cmd, &Target->rt_Generic_0->pRT, 1, RDepth, true, 16);
 		GraphMain.r_dsgraph_render_lods(false, true);
+	}
+
+	{
+		GPU_EVENT(ForwardBlendedStatics);
+		CEditorFillModeScope FillModeScope(Cmd, EditorMode);
 		// The scene's blended statics (water without WBOIT, wallmarks, light planes), then what the graph holds of the
 		// second priority: it drew those statics there by pass, never by distance
-		Scene.DrawForward(Cmd, &Target->rt_Generic_0->pRT, 1, RDepth, true, 64);
+		Scene.DrawForward(Cmd, &Target->rt_Generic_0->pRT, 1, RDepth, true, IsFogged ? 64 | 8192 : 64);
 		GraphMain.r_dsgraph_render_graph(1);
 		RenderForwardPuddles(Cmd);
 	}
@@ -1210,7 +1235,12 @@ void CRender::RenderForwardLevel(GfxCmdList& Cmd)
 
 	EndForwardMsaa(Cmd);
 	Target->ForwardVelocity(Cmd);
-	Target->ForwardVolumetrics(Cmd);
+
+	// The froxel fog scatters the sun and the lamps itself: the shafts and the lamps' volumes would add them twice
+	if (!VFog.IsDrawn())
+	{
+		Target->ForwardVolumetrics(Cmd);
+	}
 
 	// What the lens of a scope shows stays sharp under the depth of field: its mask over the plain depth, which it
 	// clears where the lens is; the mask reads the depth as it was

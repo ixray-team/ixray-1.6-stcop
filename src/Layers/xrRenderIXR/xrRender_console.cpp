@@ -181,7 +181,49 @@ bool ForwardVelocityPass()
 
 u32 ps_r_debug_view = 0;
 xr_token debug_view_token[] = { { "off", 0 }, { "overdraw_raster", 1 }, { "overdraw_shaded", 2 }, { "clusters", 3 }, { "triangles", 4 }, { "instances", 5 }, { "materials", 6 }, { "lights", 7 },
-	{ "base", 8 }, { "normal", 9 }, { "roughness", 10 }, { "hemi", 11 }, { "lmap", 12 }, { "streaming", 13 }, { "lit", 14 }, { "highlight", 15 }, { "mirror", 16 }, { "heightfield", 17 }, { "velocity", 18 }, { "metalness", 19 }, { "wind", 20 }, { nullptr, 0 } };
+	{ "base", 8 }, { "normal", 9 }, { "roughness", 10 }, { "hemi", 11 }, { "lmap", 12 }, { "streaming", 13 }, { "lit", 14 }, { "highlight", 15 }, { "mirror", 16 }, { "heightfield", 17 }, { "velocity", 18 }, { "metalness", 19 }, { "wind", 20 },
+	{ "vfog_transmittance", 21 }, { "vfog_slice", 22 }, { nullptr, 0 } };
+
+// The froxel fog (VolumetricFog.cpp): its grid by r_volumetric_quality (0 none, 1 high, 2 ultra) and the console's say
+u32 g_VolumetricFog = 0;
+float g_VFogDistance = 0.0f;
+float g_VFogNear = 0.5f;
+float g_VFogDensityScale = 1.0f;
+float g_VFogAmbientScale = 1.0f;
+float g_VFogIblScale = 1.0f;
+float g_VFogLocalRadius = 2.5f;
+float g_VFogSunScale = 1.0f;
+float g_VFogLocalScale = 1.0f;
+int g_VFogLocalUseOmni = 1;
+int g_VFogJitter = 0;
+float g_VFogAnisotropy = 0.5f;
+int g_VFogPixelSize = 10;
+u32 g_VFogSlices = 0;
+xr_token VFogSlicesTokens[] = { { "auto", 0 }, { "64", 64 }, { "80", 80 }, { "96", 96 }, { "128", 128 }, { "144", 144 }, { nullptr, 0 } };
+int g_VFogSunSamples = 4;
+int g_VFogLampSamples = 2;
+float g_VFogSpread = 0.5f;
+int g_VFogCubic = 1;
+float g_VFogSky = 1.0f;
+float g_VFogHaze = 0.05f;
+float g_VFogBeam = 0.005f;
+float g_VFogBeamSun = 0.001f;
+float g_VFogTop = 30.0f;
+float g_VFogGroundDensity = 0.0f;
+float g_VFogGroundBase = 0.0f;
+float g_VFogGroundHeight = 5.0f;
+int g_VFogTemporal = 1;
+float g_VFogScatter = 0.5f;
+float g_VFogScatterSky = 0.5f;
+int g_VFogScatterRadius = 4;
+float g_VFogTemporalTime = 0.1f;
+u32 g_VFogShadowFilter = 1;
+xr_token VFogShadowFilterTokens[] = { { "off", 0 }, { "3x3", 1 }, { "5x5", 2 }, { nullptr, 0 } };
+int g_VFogDebugSlice = -1;
+u32 g_VFogDebugSun = 0;
+xr_token VFogDebugSunTokens[] = { { "off", 0 }, { "heightfield", 1 }, { "cascades", 2 }, { "source", 3 }, { nullptr, 0 } };
+u32 g_VFogDebugVolume = 1;
+xr_token VFogDebugVolumeTokens[] = { { "media", 0 }, { "integrated", 1 }, { "history", 2 }, { nullptr, 0 } };
 
 u32			ps_r2_aa_type			= 0;			//	=	0;
 
@@ -936,6 +978,40 @@ RENDER_API void		xrRender_initconsole	()
 	CMD4(CCC_Integer, "r_rendering_path", &ps_r_rendering_path, 0, 3);
 	CMD4(CCC_Integer, "r_mesh_shaders", &ps_r_mesh_shaders, 0, 1);
 	CMD3(CCC_Token, "r_debug_view", &ps_r_debug_view, debug_view_token);
+	CMD4(CCC_Float, "r_vfog_distance", &g_VFogDistance, 0.0f, 2048.0f);
+	CMD4(CCC_Float, "r_vfog_near", &g_VFogNear, 0.1f, 4.0f);
+	CMD4(CCC_Float, "r_vfog_density_scale", &g_VFogDensityScale, 0.0f, 10.0f);
+	CMD4(CCC_Float, "r_vfog_ambient_scale", &g_VFogAmbientScale, 0.0f, 10.0f);
+	CMD4(CCC_Float, "r_vfog_ibl_scale", &g_VFogIblScale, 0.0f, 10.0f);
+	CMD4(CCC_Float, "r_vfog_local_radius", &g_VFogLocalRadius, 0.0f, 8.0f);
+	CMD4(CCC_Float, "r_vfog_sun_scale", &g_VFogSunScale, 0.0f, 10.0f);
+	CMD4(CCC_Float, "r_vfog_local_scale", &g_VFogLocalScale, 0.0f, 10.0f);
+	CMD4(CCC_Integer, "r_vfog_local_use_omni", &g_VFogLocalUseOmni, 0, 1);
+	CMD4(CCC_Integer, "r_vfog_jitter", &g_VFogJitter, 0, 1);
+	CMD4(CCC_Float, "r_vfog_anisotropy", &g_VFogAnisotropy, 0.0f, 0.9f);
+	CMD4(CCC_Integer, "r_vfog_pixel_size", &g_VFogPixelSize, 4, 32);
+	CMD3(CCC_Token, "r_vfog_slices", &g_VFogSlices, VFogSlicesTokens);
+	CMD4(CCC_Integer, "r_vfog_sun_samples", &g_VFogSunSamples, 1, 8);
+	CMD4(CCC_Integer, "r_vfog_lamp_samples", &g_VFogLampSamples, 1, 4);
+	CMD4(CCC_Float, "r_vfog_sample_spread", &g_VFogSpread, 0.0f, 1.0f);
+	CMD4(CCC_Integer, "r_vfog_cubic", &g_VFogCubic, 0, 1);
+	CMD4(CCC_Float, "r_vfog_sky", &g_VFogSky, 0.0f, 1.0f);
+	CMD4(CCC_Float, "r_vfog_haze", &g_VFogHaze, 0.0f, 1.0f);
+	CMD4(CCC_Float, "r_vfog_beam", &g_VFogBeam, 0.0f, 0.1f);
+	CMD4(CCC_Float, "r_vfog_beam_sun", &g_VFogBeamSun, 0.0f, 0.1f);
+	CMD4(CCC_Float, "r_vfog_top", &g_VFogTop, 1.0f, 1000.0f);
+	CMD4(CCC_Float, "r_vfog_ground_density", &g_VFogGroundDensity, 0.0f, 1.0f);
+	CMD4(CCC_Float, "r_vfog_ground_base", &g_VFogGroundBase, -1000.0f, 1000.0f);
+	CMD4(CCC_Float, "r_vfog_ground_height", &g_VFogGroundHeight, 0.1f, 500.0f);
+	CMD4(CCC_Integer, "r_vfog_temporal", &g_VFogTemporal, 0, 1);
+	CMD4(CCC_Float, "r_vfog_scatter", &g_VFogScatter, 0.0f, 1.0f);
+	CMD4(CCC_Float, "r_vfog_scatter_sky", &g_VFogScatterSky, 0.0f, 1.0f);
+	CMD4(CCC_Integer, "r_vfog_scatter_radius", &g_VFogScatterRadius, 2, 5);
+	CMD4(CCC_Float, "r_vfog_temporal_time", &g_VFogTemporalTime, 0.03f, 0.5f);
+	CMD3(CCC_Token, "r_vfog_shadow_filter", &g_VFogShadowFilter, VFogShadowFilterTokens);
+	CMD4(CCC_Integer, "r_vfog_debug_slice", &g_VFogDebugSlice, -1, 143);
+	CMD3(CCC_Token, "r_vfog_debug_sun", &g_VFogDebugSun, VFogDebugSunTokens);
+	CMD3(CCC_Token, "r_vfog_debug_volume", &g_VFogDebugVolume, VFogDebugVolumeTokens);
 	CMD4(CCC_Float, "r_lambert_factor", &ps_r_lambert_factor, 0.5f, 1.0f);
 	CMD3(CCC_Token, "r_reflections_update_rate", &ps_r_reflections_update_rate, reflections_update_rate_token);
 	CMD4(CCC_Float, "r_reflections_cull_reach", &ps_r_reflections_cull_reach, 0.0f, 4.0f);

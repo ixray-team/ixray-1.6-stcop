@@ -53,6 +53,8 @@ namespace
 		u64 Buffers = 0;
 		u32 Writes = 0;
 		u32 Storage = 0;
+		// Among Storage, the volumes
+		u32 VolumeStorage = 0;
 		ESlotKind Kinds[64] = {};
 	};
 
@@ -174,7 +176,8 @@ namespace
 			const bool IsRead = IsBuffer || Type == EType::TEXTURE || Type == EType::TBUFFER;
 			const bool IsWrite = Type == EType::UAV_RWTYPED || Type == EType::UAV_RWSTRUCTURED || Type == EType::UAV_RWBYTEADDRESS;
 			const bool IsFlat = Type == EType::TEXTURE && Resource.Dimension == ERHI_SRV_DIMENSION::TEXTURE2D;
-			const bool IsStorage = Type == EType::UAV_RWTYPED && (Resource.Dimension == ERHI_SRV_DIMENSION::TEXTURE2D || Resource.Dimension == ERHI_SRV_DIMENSION::TEXTURE2DARRAY);
+			const bool IsVolumeStorage = Type == EType::UAV_RWTYPED && Resource.Dimension == ERHI_SRV_DIMENSION::TEXTURE3D;
+			const bool IsStorage = IsVolumeStorage || (Type == EType::UAV_RWTYPED && (Resource.Dimension == ERHI_SRV_DIMENSION::TEXTURE2D || Resource.Dimension == ERHI_SRV_DIMENSION::TEXTURE2DARRAY));
 			const u32 Dimension = u32(Resource.Dimension);
 			const ESlotKind Kind = Type == EType::STRUCTURED ? Structured : Type == EType::TEXTURE && Dimension < std::size(TextureKinds) ? TextureKinds[Dimension] : Other;
 
@@ -187,6 +190,7 @@ namespace
 				Slots.Buffers |= IsBuffer ? Bit : 0;
 				Slots.Writes |= IsWrite ? u32(Bit) : 0;
 				Slots.Storage |= IsStorage ? u32(Bit) : 0;
+				Slots.VolumeStorage |= IsVolumeStorage ? u32(Bit) : 0;
 			}
 		}
 
@@ -508,6 +512,7 @@ bool CRender::MakeStage(xr_resource_uniq& Stage, const char* Source, const char*
 		Compute.BufferSlots = Made->Slots.Buffers;
 		Compute.WriteSlots = Made->Slots.Writes;
 		Compute.StorageSlots = Made->Slots.Storage;
+		Compute.VolumeStorageSlots = Made->Slots.VolumeStorage;
 		std::copy(std::begin(Made->Slots.Kinds), std::end(Made->Slots.Kinds), Compute.Kinds);
 		break;
 	}

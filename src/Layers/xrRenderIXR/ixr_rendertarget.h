@@ -289,6 +289,10 @@ public:
 	ref_rt						rt_Bloom_D2;			// 32bit, dim/8		(r,g,b,?)
 	ref_rt						rt_Bloom_E2;			// 32bit, dim/16	(r,g,b,?)
 	ref_rt						rt_Bloom_F2;			// 32bit, dim/32	(r,g,b,?)
+	// The froxel fog's scattered image: the picture by how much of it the fog hides, that share in alpha, dim/4 to dim/64
+	ref_rt rt_Scatter[5];
+	ref_shader s_vfog_scatter;
+	ref_shader s_vfog_scatter_up;
 
 	ref_rt						rt_LUM_A;			// 32bit, 1024x1024,log-average in all components
 	ref_rt						rt_LUM_B;			// 32bit, 128x128,	log-average in all components
@@ -527,6 +531,8 @@ public:
 	// The passes made by their blenders, which a recompile does not reach, with the settings of now
 	void						RemakeBlenderPasses();
 	void						phase_bloom_upsample(GfxCmdList& Cmd);
+	// The froxel fog's scattered image, from $user$bloomA; false when it is not drawn this frame
+	bool phase_vfog_scatter(GfxCmdList& Cmd);
 	void						phase_new_luminance(GfxCmdList& Cmd);
 	void CreateDofBlurTargets(GfxCmdList& Cmd);
 	void						phase_new_dof(GfxCmdList& Cmd);

@@ -138,7 +138,7 @@ constexpr u32 ForwardBoundRange = 13;
 // of the heap's pages; the vertices of the pages; the wind's four textures (WindReads). The textures bound as they are
 // come past the registers a pass binds
 constexpr ForwardRange ForwardRanges[] = { { 0, 8, true }, { 10, 3 + PageSlots, false }, { 64 - PageSlots, PageSlots, true }, { 18, 4, false }, { 0, 6, false }, { 6, SCENE_TEXTURE_BUCKETS, false },
-	{ 6 + SCENE_TEXTURE_BUCKETS, 1, true }, { 23, 29, false }, { 52, 1, true }, { 53, 3, false }, { 56, 1, true }, { 57, 1, true }, { 58, 1, false }, { 64, SCENE_TEXTURE_BOUND, false } };
+	{ 6 + SCENE_TEXTURE_BUCKETS, 1, true }, { 23, 29, false }, { 52, 1, true }, { 53, 3, false }, { 56, 1, true }, { 57, 1, true }, { 58, 2, false }, { 64, SCENE_TEXTURE_BOUND, false } };
 constexpr u32 ForwardSlots = 64 + SCENE_TEXTURE_BOUND;
 // No range of it is written by a pixel: one output buffer in a pass makes the D3D11 backend of NRI bind its outputs
 // again from slot 0, which takes the render targets away
@@ -1006,6 +1006,12 @@ bool GpuScene::DrawForward(GfxCmdList& Cmd, IRHIRenderTargetView* const* Targets
 		Read(ShaderBindings::Texture("s_sky_behind"), Frame.rt_SkyBehind->pSurface);
 	}
 
+	// The froxel fog of the main view; a reflection face keeps the distance fog
+	if (IsColour && !IsFace && RImplementation.VFog.IsDrawn())
+	{
+		ReadView(ShaderBindings::Texture("s_vfog"), RImplementation.VFog.Integrated());
+	}
+
 	// A material's map names one of these by its register; what is no single 2D surface shows the placeholder
 	for (u32 Index = 0; Index < BoundTextures.size(); ++Index)
 	{
@@ -1379,6 +1385,18 @@ bool GpuScene::DrawForward(GfxCmdList& Cmd, IRHIRenderTargetView* const* Targets
 			const bool IsLevelSurfaced = IsDeferred && IsLevelKept(Bin) && Bin.Depth && Bin.Depth->ps && Bin.Colour->ps;
 			const bool IsSurfaced = IsLevelSurfaced || (Index >= LevelBinCount && Bin.Order <= 2 && !Bin.IsEmissive && Bin.Depth && Bin.Depth->ps && Bin.Colour->ps);
 			const bool IsSurfaces = (Parts & 1024) != 0;
+
+			// A blended bin that multiplies what is under it is a mark on a wall (Parts 4096 alone, 8192 all but those):
+			// the froxel fog's pass over the opaque colour fogs a mark with its wall only when the mark is drawn first
+			if (IsBlended && (Parts & (4096 | 8192)) && Pass && Pass->state)
+			{
+				const bool IsMark = Pass->state->state->Blend.RenderTarget[0].SrcBlend == RHI_BLEND_DEST_COLOR;
+
+				if ((Parts & 4096) ? !IsMark : IsMark)
+				{
+					continue;
+				}
+			}
 
 			// The colour pass of Parts 1024 is of the HUD's parts: the level has none
 			if (!Bin.Count || !Pass || Bin.Order != Step || (IsIds ? !IsShadedById : (Parts & 512) && IsShadedById) || (IsSurfaces ? !IsSurfaced || (IsColour && IsLevelSurfaced) : (Parts & 2048) && IsSurfaced))

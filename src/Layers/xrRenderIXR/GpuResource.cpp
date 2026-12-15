@@ -413,6 +413,19 @@ nri::Descriptor* GpuResource::StorageView(u32 Mip, u32 Layer) const
 	return Api().CreateTextureView(Desc, Made) == nri::Result::SUCCESS ? Made : nullptr;
 }
 
+nri::Descriptor* GpuResource::VolumeStorageView(u32 Mip) const
+{
+	nri::TextureViewDesc Desc = {};
+	Desc.texture = Texture;
+	Desc.type = nri::TextureView::STORAGE_TEXTURE;
+	Desc.mipOffset = nri::Dim_t(Mip);
+	Desc.mipNum = 1;
+	Desc.layerNum = nri::REMAINING;
+	Desc.sliceNum = nri::REMAINING;
+	nri::Descriptor* Made = nullptr;
+	return Texture && Api().CreateTextureView(Desc, Made) == nri::Result::SUCCESS ? Made : nullptr;
+}
+
 // Every level of a new texture, none of it, or a rectangle of one that is read
 bool GpuResource::Record(const nri::TextureSubresourceUploadDesc* Levels, const nri::TextureRegionDesc* Only)
 {

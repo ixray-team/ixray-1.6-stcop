@@ -14,6 +14,7 @@
 
 #include "blender_bloom_downsample.h"
 #include "blender_bloom_upsample.h"
+#include "blender_vfog_scatter.h"
 #include "blender_new_adaptation.h"
 #include "blender_new_dof.h"
 
@@ -585,6 +586,15 @@ CRenderTarget::CRenderTarget()
 		rt_Bloom_D2.create(r2_RT_bloomD2, BW_D, BH_D, fmt);
 		rt_Bloom_E2.create(r2_RT_bloomE2, BW_E, BH_E, fmt);
 		rt_Bloom_F2.create(r2_RT_bloomF2, BW_F, BH_F, fmt);
+
+		// The froxel fog's scattered image, of the bloom's sizes from a quarter of the picture down
+		CreateEffectSQ<CBlender_vfog_scatter>(s_vfog_scatter);
+		CreateEffectSQ<CBlender_vfog_scatter_up>(s_vfog_scatter_up);
+		rt_Scatter[0].create(r2_RT_vfog_scatter0, BW_B, BH_B, ERHI_FORMAT::R16G16B16A16_FLOAT);
+		rt_Scatter[1].create(r2_RT_vfog_scatter1, BW_C, BH_C, ERHI_FORMAT::R16G16B16A16_FLOAT);
+		rt_Scatter[2].create(r2_RT_vfog_scatter2, BW_D, BH_D, ERHI_FORMAT::R16G16B16A16_FLOAT);
+		rt_Scatter[3].create(r2_RT_vfog_scatter3, BW_E, BH_E, ERHI_FORMAT::R16G16B16A16_FLOAT);
+		rt_Scatter[4].create(r2_RT_vfog_scatter4, BW_F, BH_F, ERHI_FORMAT::R16G16B16A16_FLOAT);
 
 		fmt = ERHI_FORMAT::R32_FLOAT;
 		u32 LW_A = 1024, LH_A = 1024;

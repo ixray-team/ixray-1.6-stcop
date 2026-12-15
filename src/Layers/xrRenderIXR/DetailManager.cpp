@@ -423,7 +423,7 @@ bool CDetailManager::Prepare()
 	}
 
 	// An authored heading wanders too, up to 16 degrees over a minute or two: no wind holds one way
-	if (Air.Level.IsOverride || HasWeatherWind)
+	if (Air.Level.IsOverride)
 	{
 		Heading += 0.18f * std::sin(RFrame.fTimeGlobal / 67.0f) + 0.1f * std::sin(RFrame.fTimeGlobal / 23.0f + 0.6f);
 	}

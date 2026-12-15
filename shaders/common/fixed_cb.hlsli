@@ -129,8 +129,25 @@ CBUFFER(CBPass, 5)
 	float4 trees_wind_grid;
 CBUFFER_END
 
-CBUFFER(CBSkin, 6)
-	float4 skin_reserved;
+// The froxel fog of the view (common\vfog_common.hlsli, VolumetricFog.cpp), written once a frame before any surface
+// and its w again by vfog_apply
+CBUFFER(CBVolumetricFog, 6)
+	float3x4 vfog_inv_view; // the grid's view space into the world: the frame's camera, without the jitter
+	float4 vfog_grid; // x, y, z: froxels across, down and in depth, w: 0 not drawn this frame, 1 drawn and laid over what is opaque by vfog_apply, 2 after vfog_apply: a surface lays it itself, 3 the same with no grid: the weather's air alone by a point's distance (no extinction, or a pass of the froxels turned down)
+	float4 vfog_depth; // x: the end of the first layer, y: of the grid, in metres of view depth, z: log(y / x), w: r_vfog_debug_sun (0 as the frame has it, 1 the heightfield alone shadows the sun in the air, 2 the cascades alone, 3 the air coloured by which of them answers)
+	float4 vfog_ray; // xy: a metre of view depth across and up at the edge of the view (1 / m_P._11, 1 / m_P._22), z: how much of the fog is laid over the sky (r_vfog_sky), w: the slice r_vfog_debug_slice shows
+	float4 vfog_screen; // xy: a pixel of the view in its uv, z: the volume the debug slice shows (0 media, 1 integrated, 2 history), w: how many froxels to each side the points of a froxel spread
+	float4 vfog_medium; // x: extinction of the air past the weather's fog_near, per metre, y: metres along the ray to there (in front of it the air is vfog_air.x of that), z, w: the points of a froxel the sun and the lamps are taken at
+	float4 vfog_scatter; // rgb: the light around a point of the air far from the eye, linear, one colour all over the view: the weather's fog colour times r_vfog_ambient_scale plus vfog_sky; w: how much of the closing at fog_far is laid (r_vfog_density_scale, no more than 1)
+	float4 vfog_tail_medium; // x: extinction past the grid, per metre, y: metres along the ray at which nothing is left (the weather's fog_far), z: 1 / the stretch before it over which the air closes, w: above 0 vfog_apply reads the grid by a cubic filter across the view
+	float4 vfog_sky; // rgb: the sky's light around a point of the air under an open sky, linear: the mean of the weather's ambient cubes over the sphere, the ground dark, times r_vfog_ibl_scale; w: r_vfog_local_radius
+	float4 vfog_local; // x: 1 when the lobes of the cube around the eye are read (vfog_lobes), y: the share of their history kept, z: r_vfog_ibl_scale, w: what of a lamp's light on a surface the air scatters evenly (a quarter times r_vfog_local_scale)
+	float4 vfog_sun; // rgb: what of the sun's light the air scatters evenly, linear (a quarter of its light on a surface times r_vfog_sun_scale), w: r_vfog_anisotropy, the g of the Henyey-Greenstein phase
+	float4x4 vfog_prev_view_project; // the world into the clip space of the frame before, without the jitter
+	float4 vfog_prev_depth; // xyz: vfog_depth of the frame before, w: its vfog_medium.y, where the air started
+	float4 vfog_temporal; // x: the share of the froxels' history kept, 0 in a frame that has none, y: the frame's turn of 16 in the points' sequence, z: the shadow maps' filter in the air (r_vfog_shadow_filter: 0 one tap, 1 3x3, 2 5x5), w: 1 with r_vfog_jitter on
+	float4 vfog_air; // x: the air in front of vfog_medium.y as a share of the air past it (r_vfog_haze), y: the least extinction, per metre, the lamps' light is scattered by (r_vfog_beam; 0 in a frame the air takes no lamps), z: how high above the eye the air stands, m (r_vfog_top): the sky is seen through that much of it, w: metres along the ray in front of which there is no air at all
+	float4 vfog_ground; // the low air: x: its extinction at its base and under it, per metre (0: none), y: the world's height of its base, z: 1 / the height over which it thins by e, w: the least extinction the sun's light is scattered by (r_vfog_beam_sun; 0 in a frame the air takes no sun)
 CBUFFER_END
 
 // Holds register 8 in the list of blocks: the level's frame binds its SceneForwardBlock there

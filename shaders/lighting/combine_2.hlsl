@@ -5,6 +5,9 @@
 Texture3D s_lut : register(t25);
 
 #include "common\post_cb.hlsli"
+#include "common\vfog_common.hlsli"
+
+Texture2D s_scatter : register(t49); // the froxel fog's scattered image (postfx\vfog_scatter_prefilter.hlsl)
 
 // The share of the tone curve's shoulder each channel takes by itself
 static const float TonemapChannelMix = 0.5f;
@@ -16,6 +19,25 @@ float3 ps_main(PSInputFullscreen I) : SV_Target
 #ifdef USE_SURFACE_CLASSIC
     Color = pow(Color, 2.2f);
 #else
+    // What the froxel fog hides of a pixel is seen through air that scatters it: by scatter_params.x of that share the
+    // pixel gives way to the scene blurred around it, of the pixels the fog hides alone (s_scatter over its alpha). A
+    // pixel the fog does not hide, the hands, a near wall, keeps its colour and is in no other pixel's blur. Before the
+    // bloom, which was built from the picture as it was
+    [branch]
+    if (scatter_params.x > 0.0f)
+    {
+        float Depth = s_position.SampleLevel(smp_nofilter, I.texcoord, 0.0f).x;
+        float4 Blur = s_scatter.SampleLevel(smp_rtlinear, min(I.texcoord, view_uv.zw), 0.0f);
+
+        [branch]
+        if (Depth >= 0.02f && Blur.a > 1e-4f)
+        {
+            bool IsSky = Depth >= 1.0f;
+            float Hidden = (1.0f - vfog_sample(I.texcoord / view_uv.xy, IsSky ? vfog_sky_depth(I.texcoord / view_uv.xy) : GbufferGetViewZ(Depth)).a) * (IsSky ? vfog_ray.z * scatter_params.y : 1.0f);
+            Color = lerp(Color, Blur.rgb / Blur.a, scatter_params.x * Hidden);
+        }
+    }
+
     // bloom_params.x: the bloom amount, zero without bloom. The bloom was built from this frame's own colours, which
     // already stand where the other frame's do after it makes room for its bloom: it is added, and nothing is taken
     // away for it

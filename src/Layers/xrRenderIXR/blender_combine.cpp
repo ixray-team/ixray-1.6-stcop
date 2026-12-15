@@ -33,6 +33,7 @@ void	CBlender_combine::Compile(CBlender_Compile& C)
 		C.r_dx10Texture("s_dof_scope_mask", r2_RT_dof_scope_mask);
 		C.r_dx10Texture("s_tonemap", r2_RT_luminance_cur);
 		C.r_dx10Texture("s_bloom", r2_RT_bloomA2);
+		C.r_dx10Texture("s_scatter", r2_RT_vfog_scatter0);
 
 		if (is_loot_present)
 		{

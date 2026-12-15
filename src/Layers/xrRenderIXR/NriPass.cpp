@@ -1887,13 +1887,14 @@ bool NriPass::MakeCompute(const SCS& Shader, ComputePipeline& Item)
 	return true;
 }
 
-void NriPass::Dispatch(GfxCmdList& Cmd, SCS* Shader, const NriBinding* Reads, u32 ReadCount, const NriBinding* Writes, u32 WriteCount, u32 GroupsX, u32 GroupsY, u32 GroupsZ, nri::Buffer* Arguments, u64 ArgumentsOffset)
+bool NriPass::Dispatch(GfxCmdList& Cmd, SCS* Shader, const NriBinding* Reads, u32 ReadCount, const NriBinding* Writes, u32 WriteCount, u32 GroupsX, u32 GroupsY, u32 GroupsZ, nri::Buffer* Arguments, u64 ArgumentsOffset)
 {
 	constexpr u32 Compute = CTexture::rstCompute / CTexture::rstVertex;
 	const auto Fail = [&Cmd, Shader](const char* Why)
 	{
 		TellOnce(Why, Shader ? *Shader->cName : "no shader");
 		Cmd.UnbindComputeTextures();
+		return false;
 	};
 
 	if (!Shader || !Shader->sh || (Shader->WriteSlots >> StorageSlots) || WriteCount > StorageSlots)
@@ -2039,6 +2040,13 @@ void NriPass::Dispatch(GfxCmdList& Cmd, SCS* Shader, const NriBinding* Reads, u3
 	{
 		const u32 Slot = u32(std::countr_zero(Left));
 		nri::Descriptor*& View = Views[TextureSlots + Slot];
+
+		// The dropped write is a flat texture: a volume the shader writes has to be given
+		if (!View && ((Shader->VolumeStorageSlots >> Slot) & 1))
+		{
+			return Fail("a dispatch that writes a volume it was not given");
+		}
+
 		View = View || !((Shader->StorageSlots >> Slot) & 1) ? View : DroppedView;
 
 		if (!View)
@@ -2130,6 +2138,7 @@ void NriPass::Dispatch(GfxCmdList& Cmd, SCS* Shader, const NriBinding* Reads, u3
 	EndNriCommands(&Commands);
 
 	Cmd.UnbindComputeTextures();
+	return true;
 }
 
 nri::Descriptor* NriPass::StreamRecords(const void* Data, u32 Bytes, u32 Stride)

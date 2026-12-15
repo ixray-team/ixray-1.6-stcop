@@ -211,6 +211,22 @@ void IconWind(ImDrawList& List, const ImVec2& At, ImU32 Colour)
 	}
 }
 
+void IconVFogTransmittance(ImDrawList& List, const ImVec2& At, ImU32 Colour)
+{
+	for (u32 Line = 0; Line < 3; ++Line)
+	{
+		const float Y = 0.3f + 0.2f * float(Line);
+		List.AddLine(IconPoint(At, 0.12f + 0.12f * float(Line), Y), IconPoint(At, 0.88f - 0.12f * float(Line), Y), Colour, 1.5f + float(Line));
+	}
+}
+
+void IconVFogSlice(ImDrawList& List, const ImVec2& At, ImU32 Colour)
+{
+	List.AddTriangle(IconPoint(At, 0.12f, 0.5f), IconPoint(At, 0.88f, 0.15f), IconPoint(At, 0.88f, 0.85f), Colour, 1.5f);
+	List.AddLine(IconPoint(At, 0.4f, 0.37f), IconPoint(At, 0.4f, 0.63f), Colour, 1.5f);
+	List.AddLine(IconPoint(At, 0.62f, 0.27f), IconPoint(At, 0.62f, 0.73f), Colour, 1.5f);
+}
+
 void IconTiles(ImDrawList& List, const ImVec2& At, ImU32 Colour)
 {
 	List.AddRect(IconPoint(At, 0.15f, 0.2f), IconPoint(At, 0.47f, 0.47f), Colour, 0.0f, 0, 1.5f);
@@ -220,7 +236,7 @@ void IconTiles(ImDrawList& List, const ImVec2& At, ImU32 Colour)
 }
 
 // The views past DebugView_None, in their order
-constexpr IconDraw ViewIcons[DebugView_Count - 1] = { IconOverdrawRaster, IconOverdrawShaded, IconClusters, IconTriangles, IconInstances, IconMaterials, IconLights, IconBase, IconNormal, IconRoughness, IconHemi, IconLmap, IconStreaming, IconLit, IconHighlight, IconMirror, IconHeightfield, IconVelocity, IconMetalness, IconWind };
+constexpr IconDraw ViewIcons[DebugView_Count - 1] = { IconOverdrawRaster, IconOverdrawShaded, IconClusters, IconTriangles, IconInstances, IconMaterials, IconLights, IconBase, IconNormal, IconRoughness, IconHemi, IconLmap, IconStreaming, IconLit, IconHighlight, IconMirror, IconHeightfield, IconVelocity, IconMetalness, IconWind, IconVFogTransmittance, IconVFogSlice };
 
 bool IconButton(const char* Id, IconDraw Draw, bool IsActive, const char* Tooltip)
 {
@@ -371,6 +387,8 @@ void CRenderTarget::DrawDebugWindow()
 
 	Show(rt_smap_depth);
 	Show(rt_smap_depth_sun);
+	// A layer of the froxel fog while r_vfog_debug_slice picks one
+	Show(RImplementation.VFog.DebugSlice());
 
 	// The shown targets over the game's picture, a grid of them in a window of their own behind the others
 	const CImGuiManager::GameViewRect Picture = CImGuiManager::Instance().GetGameViewRect();

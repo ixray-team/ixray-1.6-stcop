@@ -50,6 +50,7 @@ struct ShaderSettings
 	bool Reflections = false;
 	bool Velocity = false;
 	bool ShaftsAlternative = false;
+	bool VolumetricFog = false;
 	bool Puddles = false;
 	bool GtaoHq = false;
 	bool SslrHq = false;

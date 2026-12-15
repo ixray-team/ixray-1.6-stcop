@@ -131,6 +131,12 @@ void CRender::RenderSkyBehind(GfxCmdList& Cmd)
 
 	Target->u_setrt(Cmd, Target->rt_Generic_0, nullptr, RDepth);
 	Cmd.SetResource(ERHI_SHADER_TYPE::PS, ShaderBindings::Texture("s_sky_behind"), Target->rt_SkyBehind->pSurface);
+
+	// The froxel fog the blended surfaces lay at their own depth and the debug views show (VolumetricFog)
+	if (VFog.IsDrawn())
+	{
+		Cmd.SetTexture(ERHI_SHADER_TYPE::PS, ShaderBindings::Texture("s_vfog"), VFog.Integrated());
+	}
 }
 
 // The occlusion of the frame from the depth its opaque surfaces have just written, before their colour is drawn

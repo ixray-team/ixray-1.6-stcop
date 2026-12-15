@@ -10,6 +10,8 @@ Current branch uses separate `xrRender_R1`, `xrRender_R2`, and `xrRender_IXR` cl
 | [lifecycle.md](lifecycle.md) | Load stages, `on_idle`, threads |
 | [core.md](core.md) | Memory, `FS`, ltx, console, input, sound |
 | [rendering.md](rendering.md) | R1/R2/R4 selection, APIs, dynamic and static frames |
+| [volumetric-fog.md](volumetric-fog.md) | Froxel fog of the forward frame: passes, volumes, formulas, commands, debug views, stages and checks |
+| [volumetric-fog-backlog.ru.md](volumetric-fog-backlog.ru.md) | Froxel fog: the list of stages, the current one, notes and risks of the finished ones (Russian) |
 | [terrain.md](terrain.md) | Heightmap authoring, mesh export, implicit lighting bake, landscape shading |
 | [gameplay.md](gameplay.md) | Level, ALife, Lua, class files |
 | [actor-light-perception.md](actor-light-perception.md) | Gunslinger torch detection, AI memory integration, caching |

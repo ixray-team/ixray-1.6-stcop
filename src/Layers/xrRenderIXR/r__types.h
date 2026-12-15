@@ -84,6 +84,12 @@
 	#define r2_RT_bloomD2 "$user$bloomD2"
 	#define r2_RT_bloomE2 "$user$bloomE2"
 	#define r2_RT_bloomF2 "$user$bloomF2"
+	// The froxel fog's scattered image, a quarter of the picture and down (phase_vfog_scatter)
+	#define r2_RT_vfog_scatter0 "$user$vfog_scatter0"
+	#define r2_RT_vfog_scatter1 "$user$vfog_scatter1"
+	#define r2_RT_vfog_scatter2 "$user$vfog_scatter2"
+	#define r2_RT_vfog_scatter3 "$user$vfog_scatter3"
+	#define r2_RT_vfog_scatter4 "$user$vfog_scatter4"
 
 	#define r2_RT_lumA "$user$lum_A"
 	#define r2_RT_lumB "$user$lum_B"

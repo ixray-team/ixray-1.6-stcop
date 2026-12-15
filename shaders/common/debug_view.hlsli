@@ -38,7 +38,9 @@
 #define DebugView_Velocity 18             // How far the pixel moved since the frame before, over the finished frame
 #define DebugView_Metalness 19            // What the lighting takes for metal: white is metal, blue a surface shaded without PBR maps
 #define DebugView_Wind 20                 // The grass's wind at the pixel's place, over the finished frame: its way as hue, its speed as brightness
-#define DebugView_Count 21
+#define DebugView_VFogTransmittance 21    // The share of the surface's light the froxel fog lets through to the eye; blue where the fog is not drawn
+#define DebugView_VFogSlice 22            // The froxel fog's layer of depth the pixel lies in, a colour a layer; grey past the grid
+#define DebugView_Count 23
 
 #define DEBUG_LIGHT_BUDGET 8.0f             // Lights on a pixel that show as red
 #define DEBUG_TAG_SHIFT 16u                 // A cluster's vertices carry a tag above their material while a view is on

@@ -86,6 +86,9 @@ struct RenderFrame
 	float HudRainTime = 0.0f;
 	float HudRainAmount = 0.0f;
 	CEnvDescriptorMixer* Weather = nullptr;
+	// The mean colour of the weather's two ambient cubes by its weight, taken with the copy: the environment's own pair
+	// changes under the game's frame
+	Fvector3 AmbientCube = { 0.54f, 0.54f, 0.54f };
 
 	bool IsCameraCut() const { return IsCut; }
 	bool HasEnv() const;

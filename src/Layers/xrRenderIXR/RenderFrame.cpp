@@ -36,6 +36,7 @@
 #include "../../xrEngine/Environment.h"
 #include "../../xrEngine/IGame_Persistent.h"
 #include "../../xrEngine/Rain.h"
+#include "dxEnvironmentRender.h"
 
 RenderFrame RFrame;
 
@@ -108,6 +109,14 @@ void RenderFrame::SyncWeather()
 
 	*Weather = *Live;
 	const CEnvironment& Environment = *g_pGamePersistent->pEnvironment;
+
+	if (Environment.Current[0] && Environment.Current[1])
+	{
+		const Fvector3& From = static_cast<const dxEnvDescriptorRender*>(&*Environment.Current[0]->m_pDescriptor)->AmbientColour;
+		const Fvector3& To = static_cast<const dxEnvDescriptorRender*>(&*Environment.Current[1]->m_pDescriptor)->AmbientColour;
+		AmbientCube.lerp(From, To, Live->weight);
+	}
+
 	Wetness = Environment.wetness_factor;
 	WindStrength = Environment.wind_strength_factor;
 	WindBlast = Environment.wind_blast_direction;

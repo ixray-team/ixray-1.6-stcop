@@ -156,6 +156,7 @@ void dxEnvDescriptorRender::OnDeviceCreate(CEnvDescriptor& owner) {
 	{
 		sky_texture_env.create(owner.sky_texture_env_name.c_str());
 		AmbientLevel = AmbientCubeLevel(owner.sky_texture_env_name.c_str());
+		AmbientColour = AmbientCubeColour(owner.sky_texture_env_name.c_str());
 	}
 
 	if(owner.clouds_texture_name.size())

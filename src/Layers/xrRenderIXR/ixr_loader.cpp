@@ -182,6 +182,7 @@ void CRender::level_Load(IReader* fs)
 	PROF_EVENT(__FUNCTION__);
 	ResetSunShadowCache();
 	HeightfieldShadows.Destroy();
+	VFog.Destroy();
 
 	if (Target)
 	{
@@ -524,6 +525,7 @@ void CRender::level_Unload()
 	Device.PreRenderThread.Wait();
 	ResetSunShadowCache();
 	HeightfieldShadows.Destroy();
+	VFog.Destroy();
 	if (0==g_pGameLevel)		return;
 	if (!GraphMain.b_loaded)
 	{

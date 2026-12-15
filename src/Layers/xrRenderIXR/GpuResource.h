@@ -77,6 +77,8 @@ public:
 	bool Update(u32 X, u32 Y, u32 Width, u32 Height, const void* Data, u32 RowPitch);
 	// A level of a layer as a compute pass writes it; the caller retires it
 	nri::Descriptor* StorageView(u32 Mip, u32 Layer) const;
+	// A level of a volume, all its slices, as a compute pass writes it; the caller retires it
+	nri::Descriptor* VolumeStorageView(u32 Mip) const;
 	// A texture filled elsewhere and left read by shaders
 	void Take(nri::Texture& Made);
 	void Reset();

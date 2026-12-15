@@ -507,7 +507,7 @@ float4 shade_surface(surface_vertex input)
         float cone = dot(-light_dir, light.direction.xyz);
         // A spot with an entry is shaped by the texture it projects: its cone only cuts, as the frame that shades a
         // pixel once has it
-        bool is_projected = light.color.w != 0.0f && light.direction.w >= -1.0f;
+        bool is_projected = light.color.w >= 1.0f && light.direction.w >= -1.0f;
         float falloff = window * window / (1.0f + 2.0f * reach) * (is_projected ? step(light.direction.w, cone) : smoothstep(light.direction.w, light.direction.w + 0.1f, cone));
         if (falloff > 0.0f) {
             float3 shape = 1.0f;
@@ -645,6 +645,12 @@ float4 debug_surface(surface_vertex input)
         color = float3(0.7f, 0.2f, 0.8f);
 #endif
         color *= 0.4f + 0.6f * dot(surface.base.rgb, 0.333f) * 2.0f;
+    } else if (mode == DebugView_VFogTransmittance || mode == DebugView_VFogSlice) {
+        // Blue without the froxel fog: compiled without it, or not drawn this frame
+        color = float3(0.1f, 0.15f, 0.5f);
+#if defined(USE_VFOG) && !defined(SURFACE_REFLECTION_FACE)
+        color = vfog_debug_view(mode, input.position_proj.xy, input.position_world);
+#endif
     }
 
 #ifdef EDITOR_MODE

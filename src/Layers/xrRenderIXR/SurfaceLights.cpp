@@ -48,8 +48,8 @@ namespace
 	constexpr u32 SurfaceLightLimit = 63;
 	// A shadow entry is two records after the lights: the matrix from the world into the atlas, then .x - whether
 	// the entry has a map, .y - its page, .z and .w - what a spot projects: the scale from the atlas to its texture
-	// and the texture's slot plus one, with the middle of its place in the atlas in the next two numbers. A spot
-	// has an entry for its texture alone as well. GpuScene's copy of the buffer is as large
+	// and the texture's slot plus one, with the middle of its place in the atlas in the next two numbers and the
+	// depth's scale and bias after them. A spot has an entry for its texture alone as well. GpuScene's copy of the buffer is as large
 	constexpr u32 SurfaceShadowLimit = 64;
 	constexpr u32 SurfaceProjectorLimit = 8;
 	constexpr u32 SurfaceRecordLimit = SurfaceLightLimit + 1 + SurfaceShadowLimit * 2;
@@ -78,7 +78,8 @@ namespace
 		static_assert(sizeof(ToAtlas) == sizeof(SurfaceLightRecord) + sizeof(Fvector4));
 		std::memcpy(Entry, &ToAtlas, sizeof(ToAtlas));
 		Entry[1].Colour.set(IsMapped ? 1.0f : 0.0f, float(Part.vis.smap_ID), 0.5f / Extent, float(Projector));
-		Entry[1].Direction.set(Extent + Left, Extent + Top, 0.0f, 0.0f);
+		// The depth's scale and bias the matrix holds, for what takes them back out: the air (surface_lamp_shape)
+		Entry[1].Direction.set(Extent + Left, Extent + Top, ps_r2_ls_depth_scale, ps_r2_ls_depth_bias);
 	}
 }
 
@@ -110,7 +111,14 @@ void CRender::UploadSurfaceLights(GfxCmdList& Cmd)
 		TileLights.emplace_back().position.set(Seen.x, Seen.y, Seen.z, Record.Position.w);
 		// A shadowed light fades out with distance, as in the frame that shades a pixel once
 		const float Fade = Light->get_LOD();
-		Record.Colour.set(Light->color.r * Fade, Light->color.g * Fade, Light->color.b * Fade, 0.0f);
+		// Half in .w: a light the frame wants a shadow of. The air takes none of it where it has no map (vfog_inject):
+		// lit as a surface is then, whole, the air behind a wall glowed. A surface reads the whole part of .w alone
+		const bool IsCaster = Light->flags.bShadow && !Light->flags.bHudMode && g_RenderFeatures.LampShadows && !o.noshadows && ps_r_lamp_shadows && (IsSpot || Light->omnipart[0]);
+		// A quarter more: a light the froxel fog leaves out (r_vfog_local_use_omni 0). The light a torch sheds all around:
+		// the one light with no cone that casts its owner alone (a decor object) or, on the viewer in the first person,
+		// passes it by. Its maps hold no level, so in the air it shines through walls
+		const bool IsTorchGlow = !IsSpot && (Light->decor_object[0] || (Light->ignore_object && g_pGameLevel && Light->ignore_object == g_pGameLevel->CurrentViewEntity()));
+		Record.Colour.set(Light->color.r * Fade, Light->color.g * Fade, Light->color.b * Fade, (IsCaster ? 0.5f : 0.0f) + (IsTorchGlow && !g_VFogLocalUseOmni ? 0.25f : 0.0f));
 		Record.Direction.set(Light->direction.x, Light->direction.y, Light->direction.z, IsSpot ? std::cos(Light->cone * 0.5f) : -2.0f);
 
 		const light* Parts[6] = { Light };
@@ -130,8 +138,9 @@ void CRender::UploadSurfaceLights(GfxCmdList& Cmd)
 
 		const bool IsShadowed = std::any_of(Parts, Parts + PartCount, [](const light* Part) { return Part->ShadowFrame == RFrame.dwFrame; }) && PartCount != 0;
 		const bool IsProjecting = IsSpot && !Light->flags.bHudMode;
+		const bool HasEntry = (IsShadowed || IsProjecting) && Shadows + PartCount <= SurfaceShadowLimit;
 
-		if ((!IsShadowed && !IsProjecting) || Shadows + PartCount > SurfaceShadowLimit)
+		if (!HasEntry)
 		{
 			continue;
 		}
@@ -164,7 +173,7 @@ void CRender::UploadSurfaceLights(GfxCmdList& Cmd)
 		}
 
 		SurfaceLightRecord* Entries = Records + SurfaceLightLimit + 1 + Shadows * 2;
-		Record.Colour.w = float(Entries - Records);
+		Record.Colour.w += float(Entries - Records);
 
 		for (u32 Part = 0; Part < PartCount; ++Part)
 		{
@@ -180,6 +189,7 @@ void CRender::UploadSurfaceLights(GfxCmdList& Cmd)
 	Scene.SetForwardRecords(0, Records, Bytes);
 	nri::Descriptor* NriRecords = NriPasses.StreamRecords(Records, Bytes, sizeof(SurfaceLightRecord));
 	Cmd.SetResource(ERHI_SHADER_TYPE::PS, ShaderBindings::Texture("g_surface_lights"), NriRecords);
+	SurfaceLightRecords = NriRecords;
 
 	for (u32 Slot = 0; Slot < SurfaceProjectors.size(); ++Slot)
 	{

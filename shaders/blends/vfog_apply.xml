@@ -1,0 +1,7 @@
+<shader>
+	<normal>
+		<pass vs="stub_fullscreen_triangle" ps="vfog_apply" zfunc="always" zwrite="0" cull="none" blend="one,srcalpha" color="rgb">
+			<texture name="s_position" src="$user$position"/>
+		</pass>
+	</normal>
+</shader>

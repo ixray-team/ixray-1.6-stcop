@@ -298,6 +298,13 @@ float4 shade_entry(surface_vertex input, surface_data surface)
     colour = lerp(colour, foam.rgb * water_intensity.x * lit, foamed);
     alpha = max(alpha, foamed);
 #endif
+    // Under the froxel fog the water is drawn after vfog_apply has fogged what lies under it: it is fogged at its own
+    // depth, its colour dimmed and the air's light added, its share kept (docs/engine/volumetric-fog.md)
+#if defined(USE_VFOG) && !defined(SURFACE_REFLECTION_FACE)
+    [branch] if (VFOG_DRAWN) {
+        return float4(vfog_blended(surface_scene(colour), input.position_proj.xy, input.position_world), alpha);
+    }
+#endif
     float fog = saturate(length(to_water) * fog_params.w + fog_params.x);
     return float4(surface_scene(lerp(colour, fog_color.xyz, fog)), alpha * (1.0f - fog * fog));
 #endif

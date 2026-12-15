@@ -165,8 +165,8 @@ public:
 	// A draw that is not drawn, told once a reason; Register is the stage (0 pixel, 1 vertex) times 256 and the register
 	void Drop(const GfxCmdList& Cmd, ENriDecline Reason, u32 Register = ~0u);
 	// The compute twin of Draw: the shader with the compute textures and constants set on Cmd, and Reads and Writes. The
-	// compute textures are let go after it; the graphics shaders set on Cmd stay bound
-	RENDER_API void Dispatch(GfxCmdList& Cmd, SCS* Shader, const NriBinding* Reads, u32 ReadCount, const NriBinding* Writes, u32 WriteCount, u32 GroupsX, u32 GroupsY, u32 GroupsZ,
+	// compute textures are let go after it; the graphics shaders set on Cmd stay bound. False: not recorded, told once
+	RENDER_API bool Dispatch(GfxCmdList& Cmd, SCS* Shader, const NriBinding* Reads, u32 ReadCount, const NriBinding* Writes, u32 WriteCount, u32 GroupsX, u32 GroupsY, u32 GroupsZ,
 		nri::Buffer* Arguments = nullptr, u64 ArgumentsOffset = 0);
 	// Records the CPU wrote for this frame's passes, as a structured buffer that lives as long as the frame slot
 	RENDER_API nri::Descriptor* StreamRecords(const void* Data, u32 Bytes, u32 Stride);

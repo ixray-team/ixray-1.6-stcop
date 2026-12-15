@@ -41,3 +41,7 @@ float AmbientCubeLevel(const char* Name);
 
 // What the forward frame took every cube for before it measured them, and what an unreadable one counts as
 constexpr float AmbientCubeUnknown = 0.54f;
+
+// The colour of a weather's ambient cube, as it is stored (gamma): the mean of its texels by channel, the side that
+// faces the ground left out. The froxel fog takes the sky's light around a point of the air from it (VolumetricFog)
+Fvector3 AmbientCubeColour(const char* Name);

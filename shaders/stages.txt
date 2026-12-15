@@ -34,6 +34,11 @@ c skin
 c sslr_filter
 c sslr_hiz_reduce
 c sslr_render
+c vfog_debug
+c vfog_depth
+c vfog_inject
+c vfog_integrate
+c vfog_lobes
 p accum_volumetric_sun
 p bloom_downsample
 p bloom_downsample USE_GAMMA_FIX=
@@ -854,6 +859,10 @@ p vert_dt_bump USE_DEPTH_PREPASSED=1 USE_R1_ALPHA_TEST=1 USE_SURFACE_IBL=1
 p vert_dt_bump USE_DEPTH_PREPASSED=1 USE_R1_ALPHA_TEST=1 USE_SURFACE_IBL=1 USE_TDETAIL_BUMP=1
 p vert_dt_bump USE_R1_ALPHA_TEST=1 USE_SURFACE_IBL=1
 p vert_dt_bump USE_R1_ALPHA_TEST=1 USE_SURFACE_IBL=1 USE_TDETAIL_BUMP=1
+p vfog_apply
+p vfog_scatter_down
+p vfog_scatter_prefilter
+p vfog_scatter_up
 p yuv2rgb
 v clouds
 v common\scene_depth

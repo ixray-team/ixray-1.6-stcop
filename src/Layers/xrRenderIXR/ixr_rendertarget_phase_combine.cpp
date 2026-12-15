@@ -137,6 +137,9 @@ void CRenderTarget::phase_post(GfxCmdList& Cmd)
 		phase_bloom_downsample(Cmd, 1);
 	}
 
+	// The froxel fog's scattered image, from the bloom's first level, which both ways above draw
+	const bool IsScattered = !IsDebugView && !IsPlain && phase_vfog_scatter(Cmd);
+
 	if (!IsDebugView && !IsPlain)
 	{
 		phase_new_luminance(Cmd);
@@ -188,6 +191,13 @@ void CRenderTarget::phase_post(GfxCmdList& Cmd)
 				Cmd.Constants.Write<CBPost>().dof_combine_params.set(0.0f, 0.0f, 0.0f, 0.0f);
 			}
 			Cmd.Constants.Write<CBPost>().bloom_params.set(g_Bloom && !IsDebugView ? Device.Grade(1, ps_r2_bloom_amount) : 0.0f, 0.0f, 0.0f, Device.Grade(0, 0.f));
+			Cmd.Constants.Write<CBPost>().scatter_params.set(IsScattered ? g_VFogScatter : 0.0f, g_VFogScatterSky, 0.0f, 0.0f);
+
+			if (IsScattered)
+			{
+				Cmd.SetTexture(ERHI_SHADER_TYPE::PS, ShaderBindings::Texture("s_vfog"), RImplementation.VFog.Integrated());
+			}
+
 			Cmd.Constants.Write<CBPost>().tonemap_params.set(ps_r2_tonemap_compression, ps_r2_tonemap_desaturation, ps_r2_tonemap_white, ps_r2_autoexposure_bias);
 			Cmd.Constants.Write<CBPost>().spp_params.set(ps_r2_saturation, ps_r2_ls_flags_ext.test(R2FLAG_SPP_VIGNETTE) ? 1.0f : 0.0f, 0.0f, 0.0f);
 		});
