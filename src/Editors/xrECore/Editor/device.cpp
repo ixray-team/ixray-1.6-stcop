@@ -489,6 +489,15 @@ void CEditorRenderDevice::UpdateView()
 	if (!Tools->UpdateCamera())
 	{
 		EContext.UI->ActiveViewport().Camera.GetView(mView);
+
+		// HUD-mode renderables (hud particles, light volumes) switch to the camera-relative view:
+		// without a game camera keep it valid (invertible), matching the editor camera.
+		mView_hud_old = mView_hud;
+		mProject_hud_old = mProject_hud;
+		mView_hud.set(mView);
+		mView_hud.c.set(0.f, 0.f, 0.f);
+		mProject_hud.set(mProject);
+		mFullTransform_hud.mul(mProject_hud, mView_hud);
 	}
     RCache.set_xform_view(mView);
     RCache.set_xform_project(mProject);

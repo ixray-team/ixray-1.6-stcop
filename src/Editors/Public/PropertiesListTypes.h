@@ -454,12 +454,18 @@ public:
 
     xr_vector<ChooseValue*> Values;
 
+    // First value of the same property item (multi-selection). Sub-values are merged into its sub-items.
+    MultiChooseValue* Primary = nullptr;
+
+    // Sub-items created by this value; each one owns all of its merged ChooseValues.
+    xr_vector<PropItem*> OwnedItems;
+
     MultiChooseValue() = default;
     ~MultiChooseValue()
     {
-        for (ChooseValue* Val : Values)
+        for (PropItem* Item : OwnedItems)
         {
-            xr_delete(Val);
+            xr_delete(Item);
         }
     }
 
@@ -478,8 +484,25 @@ public:
 
     ChooseValue* CreateValue(shared_str Key, shared_str* Value, u32 cid)
     {
-        PropItem* Item = new PropItem(PROP_CHOOSE);
-        Item->SetName(Key);
+        PropItem* Item = nullptr;
+        if (Primary != nullptr)
+        {
+            for (ChooseValue* PrimaryValue : Primary->Values)
+            {
+                if (0 == xr_strcmp(PrimaryValue->Owner()->Key(), Key.c_str()) && PrimaryValue->m_ChooseID == cid)
+                {
+                    Item = PrimaryValue->Owner();
+                    break;
+                }
+            }
+        }
+
+        if (Item == nullptr)
+        {
+            Item = new PropItem(PROP_CHOOSE);
+            Item->SetName(Key);
+            OwnedItems.push_back(Item);
+        }
 
         ChooseValue* ItemValue = new ChooseValue(Value, cid, nullptr, nullptr, 1, cfAllowNone);
         Item->AppendValue(ItemValue);

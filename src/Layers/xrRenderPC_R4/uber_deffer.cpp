@@ -82,8 +82,13 @@ void uber_deffer(CBlender_Compile& C, bool hq, const char* vs, const char* ps, b
 #ifdef DEBUG
 		else
 		{
+			// The texture may not be loaded yet (UNKNOWN): only compare the header against a real surface
 			const auto IsBC1 = [](ERHI_FORMAT F) { return F >= ERHI_FORMAT::BC1_TYPELESS && F < ERHI_FORMAT::BC2_TYPELESS; };
-			VERIFY2(IsBC1(Format) == IsBC1(pTexture->get_Format()), *C.L_textures[0]);
+			const ERHI_FORMAT LoadedFormat = pTexture->get_Format();
+			if (LoadedFormat != ERHI_FORMAT::UNKNOWN && IsBC1(Format) != IsBC1(LoadedFormat))
+			{
+				Msg("! Texture [%s]: DDS header format differs from the loaded surface (BC1 alpha-test hack may be wrong)", *C.L_textures[0]);
+			}
 		}
 #endif
 

@@ -34,6 +34,10 @@ private:
 	ImVec2 CanvasMin;
 	ImVec2 CanvasSize;
 	bool NeedFit;
+	// Refit while the level bounds grow during loading, until the user pans or zooms
+	bool AutoFit = true;
+	Fbox LastFitBounds;
+	xr_string LastLevelName;
 
 	bool RectSelecting;
 	ImVec2 RectStart;
