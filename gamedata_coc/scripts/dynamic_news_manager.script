@@ -79,8 +79,8 @@ function DynamicNewsManager:__init()
 		["show_about_death_mutant"] = 0
 	}
 	
-	CreateTimeEvent("DynamicNewsManager","NewsTick",10,self.NewsTick,self)
-	CreateTimeEvent("DynamicNewsManager","TickSpecialEvent",10,self.TickSpecialEvent,self)
+	coc_deferred.schedule(self, "NewsTick", 10, self.NewsTick, self)
+	coc_deferred.schedule(self, "TickSpecialEvent", 10, self.TickSpecialEvent, self)
 
 	RegisterScriptCallback("monster_on_death_callback",self)
 	--RegisterScriptCallback("monster_on_net_spawn",self)	
@@ -89,8 +89,8 @@ function DynamicNewsManager:__init()
 end
 
 function DynamicNewsManager:destroy()
-	RemoveTimeEvent("DynamicNewsManager","NewsTick")
-	RemoveTimeEvent("DynamicNewsManager","TickSpecialEvent")
+	coc_deferred.cancel(self, "NewsTick")
+	coc_deferred.cancel(self, "TickSpecialEvent")
 	UnregisterScriptCallback("monster_on_death_callback",self)
 	--UnregisterScriptCallback("monster_on_net_spawn",self)	
 	UnregisterScriptCallback("npc_on_death_callback",self)
@@ -106,7 +106,7 @@ function DynamicNewsManager:NewsTick()
 		return true
 	end
 	
-	ResetTimeEvent("DynamicNewsManager","NewsTick",math.random(5,20))
+	coc_deferred.reschedule(self, "NewsTick", math.random(5,20))
 	
 	if (surge_manager.is_started()) then
 		return false
@@ -130,7 +130,7 @@ function DynamicNewsManager:TickSpecialEvent()
 		return true
 	end
 
-	ResetTimeEvent("DynamicNewsManager","TickSpecialEvent",math.random(120,240))
+	coc_deferred.reschedule(self, "TickSpecialEvent", math.random(120,240))
 	
 	self:GossipBounty()
 	

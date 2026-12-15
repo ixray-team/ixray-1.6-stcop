@@ -238,7 +238,7 @@ function actor_binder:update(delta)
 			alife():set_objects_per_update(20)
 			return true
 		end
-		CreateTimeEvent(0,"obj_per_upd",1,set_obj_per_upd)
+		coc_deferred.schedule(0, "obj_per_upd", 1, set_obj_per_upd)
 		
 		printf("collectgarbage before=%sKb",collectgarbage("count")*1024)
 		collectgarbage("collect")

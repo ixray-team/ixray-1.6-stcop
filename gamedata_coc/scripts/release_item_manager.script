@@ -39,9 +39,14 @@ local timer_name = "coc.release_item"
 local interval = 5
 
 -- IXR timers wait for the loading-screen key event, which automatic starts skip.
+local function clear_before_input()
+	clear()
+	coc_deferred.reschedule(0, "release_item", interval)
+end
+
 local function on_game_load()
 	if not IsTimerExists(timer_name) then
-		CreateTimeEvent(0,"release_item",interval,clear)
+		coc_deferred.schedule(0, "release_item", interval, clear_before_input)
 	end
 end
 
@@ -50,7 +55,7 @@ local function on_input_ready()
 	if TimerCreate(timer_name, true, true, interval * 1000, function()
 		release_item_manager.clear()
 	end) then
-		RemoveTimeEvent(0,"release_item")
+		coc_deferred.cancel(0, "release_item")
 	end
 end
 
@@ -87,6 +92,5 @@ function clear()
 		end
 	end
 
-	ResetTimeEvent(0,"release_item",interval)
 	return false
 end
