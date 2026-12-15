@@ -375,10 +375,7 @@ extern int main_menu_fps_limit, fps_limit;
 void CRenderDevice::EndRender()
 {
 	PROF_EVENT("CRenderDevice::EndRender")
-    
-	using tick = long long;
-	using clock = std::chrono::high_resolution_clock;
-    
+
 	int TargetFps = fps_limit;
 	if (g_pGamePersistent && g_pGamePersistent->m_pMainMenu && g_pGamePersistent->m_pMainMenu->IsActive())
 	{
@@ -395,34 +392,15 @@ void CRenderDevice::EndRender()
 
 	if (TargetFps > 0)
 	{
-		static tick prev_ticks = clock::now().time_since_epoch().count();
-		tick curr_ticks = clock::now().time_since_epoch().count();
-        
-		tick current_ticks = curr_ticks - prev_ticks;
-		tick target_ticks = 1'000'000'000 / TargetFps;
-		
-		if (current_ticks < target_ticks)
+		static u64 PreviousFrame = SDL_GetTicksNS();
+		const u64 Elapsed = SDL_GetTicksNS() - PreviousFrame;
+		const u64 Interval = SDL_NS_PER_SECOND / TargetFps;
+		if (Elapsed < Interval)
 		{
-#if false
-			auto ms_sleep = std::chrono::duration_cast<std::chrono::milliseconds>(
-				std::chrono::nanoseconds(
-						target_ticks - current_ticks
-					)
-				);
-
-			{
-				PROF_EVENT("FPS limiter - sleep")
-				std::this_thread::sleep_for(ms_sleep);
-			}
-#else // precise fps limiter
-			long long ticks_wait = curr_ticks + target_ticks - current_ticks;
-			{
-				PROF_EVENT("FPS limiter - spin wait")
-				while (clock::now().time_since_epoch().count() < ticks_wait);
-			}
-#endif
+			PROF_EVENT("FPS limiter")
+			SDL_DelayPrecise(Interval - Elapsed);
 		}
-		prev_ticks = clock::now().time_since_epoch().count();
+		PreviousFrame = SDL_GetTicksNS();
 	}
 }
 
