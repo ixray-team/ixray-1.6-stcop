@@ -53,7 +53,7 @@ function update_best_weapon(npc,cur_wpn)
 			prior[#prior+1] = _G.IsSniper
 			prior[#prior+1] = _G.IsLauncher
 		end
-	elseif (axr_npc_vs_heli.is_under_npc_vs_heli(npc)) then
+	elseif (coc_npc_vs_heli.is_under_npc_vs_heli(npc)) then
 		prior[#prior+1] = _G.IsLauncher 
 		prior[#prior+1] = _G.IsSniper 
 		prior[#prior+1] = _G.IsRifle
