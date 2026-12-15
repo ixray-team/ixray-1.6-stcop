@@ -115,38 +115,39 @@ end
 
 -------------------------------------------------------------------------------------------------------------------
 
-last_secret = nil
 function create_random_stash(no_spot,hint,bonus_items)
-	last_secret = nil
-
-	if (caches_count <= 0) then
+	if caches_count <= 0 then
 		return
 	end
 
-	local sim = alife()
-
-	-- create a temporary table to use math.random
-	local t = {}
-	for id,v in pairs(caches) do
-		-- false means box is available
-		if (v == false) then
-			table.insert(t,id)
+	local available = {}
+	for id, contents in pairs(caches) do
+		if contents == false then
+			table.insert(available, id)
 		end
 	end
 
-	local index = #t > 0 and math.random(#t)
-	if not (index) then
+	-- ALife can reuse the ID of a removed box for a different object.
+	local sim = alife()
+	local id
+	while #available > 0 do
+		local index = math.random(#available)
+		local candidate = available[index]
+		local box = sim:object(candidate)
+		if box and IsInvbox(nil, box:clsid()) then
+			id = candidate
+			break
+		end
+
+		caches[candidate] = nil
+		caches_count = caches_count - 1
+		available[index] = available[#available]
+		available[#available] = nil
+	end
+	if not id then
 		return
 	end
 
-	local id = t[index]
-	local se_box = id and sim:object(id)
-	if not (se_box) then 
-		caches[id] = nil
-		caches_count = caches_count - 1
-		return
-	end
-	
 	if not (valid_item_list) then 
 		valid_item_list = get_valid_item_sections()
 	end
@@ -264,7 +265,6 @@ function create_random_stash(no_spot,hint,bonus_items)
 			news_manager.send_treasure(0)
 		end
 		caches[id] = table.concat(spawned_item,",")
-		last_secret = true
 
 		return id
 	end

@@ -448,7 +448,7 @@ function surrender_victim_answers_1(a,b)
 
 	local r = math.random(1,5)
 
-	if r <= 2 and (coc_treasure_manager or axr_dynamic_spawn) then
+	if r <= 2 then
 
 		local function itr(npc,itm)
 			if (IsWeapon(itm)) then
@@ -458,27 +458,14 @@ function surrender_victim_answers_1(a,b)
 
 		npc:iterate_inventory(itr,npc)
 
-		local stash_id
-		local hint = ""
-
-		if coc_treasure_manager then
-			local label = strformat(game.translate_string("st_itm_stash_of_character"), npc:character_name())
-			stash_id = coc_treasure_manager.create_random_stash(nil, label)
-
-			if has_alife_info("achieved_silver_or_lead") and math.random(1,100) <= 33 then
-				stash_id = coc_treasure_manager.create_random_stash(nil, label) or stash_id
-			end
-		else
-			stash_id = axr_dynamic_spawn.random_secret()
-
-			if stash_id and axr_dynamic_spawn.ini then
-				local key = axr_dynamic_spawn.ini:r_string_ex(axr_dynamic_spawn.last_secret, "hint")
-				hint = key and " " .. game.translate_string(key) or ""
-			end
+		local label = strformat(game.translate_string("st_itm_stash_of_character"), npc:character_name())
+		local stash_id = coc_treasure_manager.create_random_stash(nil, label)
+		if has_alife_info("achieved_silver_or_lead") and math.random(1,100) <= 33 then
+			stash_id = coc_treasure_manager.create_random_stash(nil, label) or stash_id
 		end
 
 		if stash_id then
-			return game.translate_string("st_surrender_victim_answer_"..math.random(3)) .. hint
+			return game.translate_string("st_surrender_victim_answer_"..math.random(3))
 		end
 
 		return game.translate_string("st_surrender_victim_answer_5")
