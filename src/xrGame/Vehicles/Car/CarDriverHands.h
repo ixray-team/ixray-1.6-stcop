@@ -220,5 +220,5 @@ private:
 	bool ForearmTwistSeeded = false;
 	SFingerBend FingerState[2][FingerGroupCount];
 	float Progress = 0.f;
-	u32 CarBonesFrame = 0;
+	u32 CarBonesFrame = u32(-1);
 };

@@ -166,34 +166,48 @@ shared_str CCarDriverHands::ResolveSection(CActor* Actor)
 		return shared_str();
 	}
 
-	if (Actor != nullptr)
+	// The car asks for the section every frame while the first-person driver
+	// is in the seat. The answer depends only on the outfit's HUD section and
+	// on the player HUD section, both of which change on a loadout swap, so
+	// keep the last answer and skip the ini lookups while they stay the same.
+	static CInifile* CachedIni = nullptr;
+	static shared_str CachedOutfitSection;
+	static shared_str CachedHudSection;
+	static shared_str CachedSection;
+
+	CCustomOutfit* Outfit = Actor != nullptr ? Actor->GetOutfit() : nullptr;
+	const shared_str OutfitSection = Outfit != nullptr ? Outfit->OutfitDesc().PlayerHudSection : shared_str();
+	const shared_str HudSection = g_player_hud != nullptr ? g_player_hud->section_name() : shared_str();
+
+	if (CachedIni == pSettings && CachedOutfitSection == OutfitSection && CachedHudSection == HudSection)
 	{
-		if (CCustomOutfit* Outfit = Actor->GetOutfit())
-		{
-			const shared_str& Section = Outfit->OutfitDesc().PlayerHudSection;
-			if (Section.size() != 0 && pSettings->line_exist(Section, "visual"))
-			{
-				return Section;
-			}
-		}
+		return CachedSection;
 	}
 
-	if (g_player_hud != nullptr)
+	CachedIni = pSettings;
+	CachedOutfitSection = OutfitSection;
+	CachedHudSection = HudSection;
+	CachedSection = shared_str();
+
+	if (OutfitSection.size() != 0 && pSettings->line_exist(OutfitSection, "visual"))
 	{
-		const shared_str& Section = g_player_hud->section_name();
-		if (Section.size() != 0 && pSettings->line_exist(Section, "visual"))
-		{
-			return Section;
-		}
+		CachedSection = OutfitSection;
+		return CachedSection;
+	}
+
+	if (HudSection.size() != 0 && pSettings->line_exist(HudSection, "visual"))
+	{
+		CachedSection = HudSection;
+		return CachedSection;
 	}
 
 	const char* DefaultSection = pSettings->read_if_exists<str_c>("actor", "player_hud_default", "actor_hud");
 	if (DefaultSection != nullptr && pSettings->line_exist(DefaultSection, "visual"))
 	{
-		return shared_str(DefaultSection);
+		CachedSection = shared_str(DefaultSection);
 	}
 
-	return shared_str();
+	return CachedSection;
 }
 
 void CCarDriverHands::Load(const SLoadParams& Params, const shared_str& HandsSection)
@@ -240,18 +254,24 @@ void CCarDriverHands::Load(const SLoadParams& Params, const shared_str& HandsSec
 
 	// The wheel bone callback rotates the visual wheel by the steer angle times
 	// the per-bone factor. The hand-over-hand target must use exactly the same
-	// value, otherwise the grips drift against the visible rim.
+	// value, otherwise the grips drift against the visible rim. Key the factor
+	// by the resolved bone, not by the configured name: a name that is missing
+	// from the model falls back to the car's default steer bone above, and that
+	// bone is the one whose callback actually applies the factor.
 	SteerFactored = false;
 	SteerFactor = 1.f;
 	if (CInifile* CarIni = CarKinematics->LL_UserData())
 	{
-		const char* FactorBone = (BoneName != nullptr && BoneName[0] != '\0') ? BoneName : CarKinematics->LL_BoneName_dbg(WheelBone);
-		string128 FactorKey;
-		xr_sprintf(FactorKey, "%s_factor", FactorBone);
-		if (CarIni->line_exist("car_definition", FactorKey))
+		const char* FactorBone = CarKinematics->LL_BoneName_dbg(WheelBone);
+		if (FactorBone != nullptr)
 		{
-			SteerFactor = CarIni->r_float("car_definition", FactorKey);
-			SteerFactored = true;
+			string128 FactorKey;
+			xr_sprintf(FactorKey, "%s_factor", FactorBone);
+			if (CarIni->line_exist("car_definition", FactorKey))
+			{
+				SteerFactor = CarIni->r_float("car_definition", FactorKey);
+				SteerFactored = true;
+			}
 		}
 	}
 
@@ -334,7 +354,7 @@ void CCarDriverHands::Load(const SLoadParams& Params, const shared_str& HandsSec
 	RightHandOffset.identity();
 	Ready = false;
 	IKInitialized = false;
-	CarBonesFrame = 0;
+	CarBonesFrame = u32(-1);
 	Xform.identity();
 	ResetStates();
 
@@ -641,6 +661,8 @@ void CCarDriverHands::Destroy()
 	BindPose.clear();
 	BindRenderPose.clear();
 	FingerBoneAxis.clear();
+	FingerBoneGroup.clear();
+	FingerBoneRoot.clear();
 	SteerBone = BI_NONE;
 	GearBone = BI_NONE;
 	GearBoneName = shared_str();
@@ -661,13 +683,16 @@ void CCarDriverHands::Destroy()
 	IKReady = false;
 	Ready = false;
 	IKInitialized = false;
-	CarBonesFrame = 0;
+	CarBonesFrame = u32(-1);
 }
 
 void CCarDriverHands::Hide()
 {
+	// A hidden frame (another camera, a drawn personal weapon, the gunner
+	// seat) must only stop rendering. Resetting the pose here would drop the
+	// shift latches and restart a lever trip that was in progress, so keep the
+	// state until the next Load() or Destroy().
 	Ready = false;
-	ResetStates();
 }
 
 void CCarDriverHands::UpdateFingerStates(float Dt, float WheelAngle)
@@ -848,7 +873,13 @@ void CCarDriverHands::BuildFingerAxes()
 	// hinge as palm_normal x finger_direction.
 	for (u8 Hand = 0; Hand < 2; ++Hand)
 	{
-		u16 RootByGroup[FingerGroupCount] = {};
+		// BI_NONE is not zero: a hand model without a finger group must leave
+		// its slot empty instead of pointing at the skeleton root.
+		u16 RootByGroup[FingerGroupCount];
+		for (u16& Root : RootByGroup)
+		{
+			Root = BI_NONE;
+		}
 		for (u16 Bone = 0; Bone < BoneCount; ++Bone)
 		{
 			if (Bone >= FingerBoneGroup.size() || Bone >= FingerBoneRoot.size())
@@ -1549,7 +1580,16 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 
 
 	Fvector WheelNormal = WheelWorld.k;
-	WheelNormal.normalize();
+	if (WheelNormal.magnitude() <= EPS_L)
+	{
+		// A degenerate wheel matrix must not poison the lift direction with
+		// NaNs; the clearance arc is the only thing that uses it.
+		WheelNormal.set(0.f, 1.f, 0.f);
+	}
+	else
+	{
+		WheelNormal.normalize();
+	}
 
 	// Lift must always go towards the driver, not into the dashboard. The
 	// hands origin is behind the wheel, so its side of the wheel plane gives
@@ -1828,7 +1868,9 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 		BaseDir.mul(BaseVec, 1.f / Length);
 		Fvector DesiredDir = BaseDir;
 		Fvector Out = Outward;
-		Out.normalize();
+		// The callers pass an already unit outward axis, but keep the helper
+		// safe against a degenerate one instead of dividing by zero.
+		Out.normalize_safe();
 		const float Dot = std::clamp(BaseDir.dotproduct(Out), -1.f, 1.f);
 		Fvector Axis;
 		Axis.crossproduct(BaseDir, Out);
@@ -1907,15 +1949,19 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 
 	// Store the selected hand's actual solved transform, not only the requested
 	// target: if the arm could not reach the target, the next gear blend must
-	// start from where the hand really is.
-	LastGearLocal = Kinematics->LL_GetTransform(GearLeftHand ? LeftIK[2] : RightIK[2]);
-	if (ShouldersTurned)
+	// start from where the hand really is. A car without a lever never reads
+	// it, so skip the matrix work there.
+	if (GearBone != BI_NONE)
 	{
-		Fmatrix ModelToGrip;
-		ModelToGrip.mul_43(GripInverse, Xform);
-		LastGearLocal.mulA_43(ModelToGrip);
+		LastGearLocal = Kinematics->LL_GetTransform(GearLeftHand ? LeftIK[2] : RightIK[2]);
+		if (ShouldersTurned)
+		{
+			Fmatrix ModelToGrip;
+			ModelToGrip.mul_43(GripInverse, Xform);
+			LastGearLocal.mulA_43(ModelToGrip);
+		}
+		HasLastGearLocal = true;
 	}
-	HasLastGearLocal = true;
 }
 
 void CCarDriverHands::Update(const SFrameParams& Params)
@@ -1950,11 +1996,6 @@ void CCarDriverHands::Update(const SFrameParams& Params)
 		Xform.mul_43(SeatXform, Setup);
 	}
 
-	ApplyBindPose();
-	ApplyShoulderWidth();
-
-	const float Dt = std::clamp(Device.fTimeDelta, 0.f, 0.1f);
-
 	IKinematics* CarKinematics = Params.CarKinematics;
 	if (CarKinematics == nullptr || SteerBone >= CarKinematics->LL_BoneCount())
 	{
@@ -1962,9 +2003,18 @@ void CCarDriverHands::Update(const SFrameParams& Params)
 		return;
 	}
 
+	ApplyBindPose();
+	ApplyShoulderWidth();
+
+	const float Dt = std::clamp(Device.fTimeDelta, 0.f, 0.1f);
+
+	// The wheel and the gear lever are posed by bone callbacks, so the car
+	// skeleton has to be calculated before the grips read it: the render batch
+	// runs later in this frame. Do not invalidate here. The skeleton was last
+	// calculated in the previous frame, so the exact calculation still runs,
+	// and an invalidate would only force a bounding box rebuild every frame.
 	if (CarBonesFrame != Device.dwFrame)
 	{
-		CarKinematics->CalculateBones_Invalidate();
 		CarKinematics->CalculateBones(TRUE);
 		CarBonesFrame = Device.dwFrame;
 	}
