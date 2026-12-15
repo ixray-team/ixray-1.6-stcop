@@ -489,11 +489,14 @@ function add_to_binder(object, ini, scheme, section, storage)
 		action:add_precondition(world_property(xr_evaluators_id.stohe_camper_base + 1,true))
 	end
 	
-	if (_G.schemes["stalker_panic"]) then 
-		action = manager:action(axr_stalker_panic.actid)
-		action:add_precondition(world_property(xr_evaluators_id.stohe_camper_base + 1,true))
+	local panic = schemes.stalker_panic and _G[schemes.stalker_panic]
+	if panic and panic.actid then
+		action = manager:action(panic.actid)
+		if action then
+			action:add_precondition(world_property(xr_evaluators_id.stohe_camper_base + 1,true))
+		end
 	end
-	
+
 	if (_G.schemes["turn_on_campfire"]) then 
 		action = manager:action(coc_turn_on_campfire.actid)
 		action:add_precondition(world_property(xr_evaluators_id.stohe_camper_base + 1,true))

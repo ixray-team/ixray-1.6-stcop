@@ -21,7 +21,6 @@ LoadScheme("xr_abuse",				"abuse",					stype_stalker)
 LoadScheme("xr_gather_items",		"gather_items",				stype_stalker)
 LoadScheme("xr_help_wounded",		"help_wounded",				stype_stalker)
 LoadScheme("xr_corpse_detection",	"corpse_detection",			stype_stalker)
---LoadScheme("axr_stalker_panic",		"stalker_panic",			stype_stalker) -- working but not ideal behavior so it's disabled
 LoadScheme("coc_npc_vs_heli",		"npc_vs_heli",				stype_stalker)
 LoadScheme("coc_npc_vs_box",		"npc_vs_box",				stype_stalker)
 LoadScheme("coc_fight_from_cover",	"fight_from_cover",			stype_stalker)
@@ -31,7 +30,6 @@ LoadScheme("rx_ff",					"rx_ff",					stype_stalker)
 --LoadScheme("rx_gl",					"gl",						stype_stalker) --known to cause issues enable at your own risk
 LoadScheme("xrs_facer",				"facer",					stype_stalker)
 LoadScheme("xrs_kill_wounded", 		"kill_wounded",				stype_stalker)
---LoadScheme("axr_anomaly_planner",   "evade_anom",				stype_stalker)
 ----------------------------------------------------------------------
 -- Загрузка модулей сталкеров:
 ----------------------------------------------------------------------

@@ -65,6 +65,7 @@ function on_change_debug_hud(group, name, value, is_value_from_code)
 end
 
 function on_change_slot_hud(group, name, value, is_value_from_code)
+	this.on_change_option_value(group, name, value, is_value_from_code)
 	exec_command("g_artefacts_on_hud "..tostring(value))
 end
 
