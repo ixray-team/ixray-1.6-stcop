@@ -4009,10 +4009,32 @@ const CBlend* CWeapon::WorldReloadBlend() const
 	return Blend && Blend->motionID == WorldReloadMotion ? Blend : nullptr;
 }
 
+float CWeapon::WorldGestureWeight() const
+{
+	if (!WorldGestureMotion || !Visual())
+	{
+		return 0.f;
+	}
+	auto* Model = Visual()->dcast_PKinematicsAnimated();
+	if (!Model)
+	{
+		return 0.f;
+	}
+	Model->UpdateTracks();
+	const auto* Blend = Model->LL_PartBlend(0, 0);
+	if (!Blend || Blend->motionID != WorldGestureMotion)
+	{
+		return 0.f;
+	}
+	const float Phase = clampr(Blend->GetPhase(), 0.f, 1.f);
+	return 0.5f - 0.5f * std::cos(PI_MUL_2 * Phase);
+}
+
 void CWeapon::PlayWorldMotion(const char* Action, const char* Fallback)
 {
 	WorldTorsoAction = nullptr;
 	WorldReloadMotion.invalidate();
+	WorldGestureMotion.invalidate();
 	if (!WorldModelProfile.size() || !Visual())
 	{
 		return;
@@ -4037,6 +4059,10 @@ void CWeapon::PlayWorldMotion(const char* Action, const char* Fallback)
 			return false;
 		}
 		Model->PlayCycle(Id, false);
+		if (xr_string_view(Key).starts_with("anm_changefiremode_from_"))
+		{
+			WorldGestureMotion = Id;
+		}
 		if (IsTriStateReload() && GetState() == eReload)
 		{
 			// Use the resolved alias, including fallbacks, before the HUD advances its state.
@@ -4073,8 +4099,29 @@ void CWeapon::PlayWorldMotion(const char* Action, const char* Fallback)
 		return;
 	}
 
-	if (!xr_strcmp(Action, "reload_half") && IsWorldReloadCrouched(*this) && Play("reload_half_crouch"))
+	const char* Mode = "";
+	if (auto* Item = cast_weapon_magazined(); Item && Item->HasFireModes())
 	{
+		const int Index = Item->GetCurrentFireMode();
+		Mode = Index == -1 ? "_auto" : Index == 2 ? "_two" : Index == 3 ? "_triple" : "";
+	}
+
+	// Keep the selected pose on every reload variant, including crouch fallbacks.
+	if (GetState() == eReload && !IsTriStateReload() && !IsGrenadeMode())
+	{
+		const auto PlayReload = [&](const char* Name)
+		{
+			string128 Key;
+			return (*Mode && Play(xr_strconcat(Key, Name, Mode))) || Play(Name);
+		};
+		if (!xr_strcmp(Action, "reload_half") && IsWorldReloadCrouched(*this) && PlayReload("reload_half_crouch"))
+		{
+			return;
+		}
+		if (!PlayReload(Action) && Fallback)
+		{
+			PlayReload(Fallback);
+		}
 		return;
 	}
 
@@ -4082,12 +4129,6 @@ void CWeapon::PlayWorldMotion(const char* Action, const char* Fallback)
 	const bool Shot = !xr_strcmp(Action, "shoot");
 	if (Idle || Shot)
 	{
-		const char* Mode = "";
-		if (auto* Item = cast_weapon_magazined(); Item && Item->HasFireModes())
-		{
-			const int Index = Item->GetCurrentFireMode();
-			Mode = Index == -1 ? "_auto" : Index == 2 ? "_two" : "";
-		}
 		const char* Variant = "";
 		if (IsGrenadeLauncherAttached())
 		{
@@ -4135,9 +4176,21 @@ void CWeapon::PlayWorldMotion(const char* Action, const char* Fallback)
 		TryVariant("", "");
 		return;
 	}
+	string128 Key;
+	if (*Mode && Play(xr_strconcat(Key, Action, Mode)))
+	{
+		return;
+	}
 	if (!Play(Action) && Fallback)
 	{
-		Play(Fallback);
+		if (!xr_strcmp(Fallback, "idle"))
+		{
+			PlayWorldMotion("idle");
+		}
+		else if (!*Mode || !Play(xr_strconcat(Key, Fallback, Mode)))
+		{
+			Play(Fallback);
+		}
 	}
 }
 

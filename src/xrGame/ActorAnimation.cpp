@@ -1,6 +1,7 @@
 #include "StdAfx.h"
 #include "Actor.h"
 #include "ActorAnimation.h"
+#include "HudItemAnimator.h"
 #include "actor_anim_defs.h"
 #include "Weapon.h"
 #include "WeaponKnife.h"
@@ -63,6 +64,28 @@ void  CActor::Spin1Callback(CBoneInstance* B)
 	B->mTransform.mulA_43(spin);
 	B->mTransform.c		= c;
 }
+void CActor::WristCallback(CBoneInstance* Bone)
+{
+	const float Weight = static_cast<CActor*>(Bone->callback_param())->WorldGesture;
+	if (Weight > 0.f)
+	{
+		Fmatrix Rotation;
+		Rotation.setHPB(0.05f * Weight, -0.12f * Weight, 0.04f * Weight);
+		Bone->mTransform.mulB_43(Rotation);
+	}
+}
+
+void CActor::ThumbCallback(CBoneInstance* Bone)
+{
+	const float Weight = static_cast<CActor*>(Bone->callback_param())->WorldGesture;
+	if (Weight > 0.f)
+	{
+		Fmatrix Rotation;
+		Rotation.setHPB(-0.28f * Weight, 0.f, 0.42f * Weight);
+		Bone->mTransform.mulB_43(Rotation);
+	}
+}
+
 void  CActor::ShoulderCallback(CBoneInstance* B)
 {
 	CActor*	A			= static_cast<CActor*>(B->callback_param());	VERIFY	(A);
@@ -367,8 +390,11 @@ const char* mov_state[] ={
 };
 void CActor::g_SetAnimation( u32 mstate_rl )
 {
+	WorldGesture = 0.f;
 	if (m_bAnimOverride)
+	{
 		return;
+	}
 
 	if (!g_Alive()) {
 		if (m_current_legs||m_current_torso){
@@ -725,6 +751,14 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 		}
 	}
 	const WorldTorso& World = m_anims->World;
+	if (World.Enabled() && !(mstate_rl & mcClimb) && !m_bAnimTorsoPlayed && (!M_legs || M_torso != M_legs) && IsFocused())
+	{
+		auto* Animator = HudAnimator()->CurrentAnimator();
+		if (auto* Item = _i ? _i->cast_weapon() : nullptr; Item && !Animator)
+		{
+			WorldGesture = Item->WorldGestureWeight();
+		}
+	}
 
 	if (!M_legs)
 	{

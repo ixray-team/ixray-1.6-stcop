@@ -897,6 +897,19 @@ void	CActor::SetCallbacks()
 	u16 spine1_bone		= V->LL_BoneID("bip01_spine1");
 	u16 shoulder_bone	= V->LL_BoneID("bip01_spine2");
 	u16 head_bone		= V->LL_BoneID("bip01_head");
+	if (WorldTorso::IsConfigured())
+	{
+		const auto Bind = [&](const char* Name, BoneCallback Callback)
+		{
+			const u16 Id = V->LL_BoneID(Name);
+			if (Id != BI_NONE && !V->LL_GetBoneInstance(Id).callback())
+			{
+				V->LL_GetBoneInstance(Id).set_callback(bctCustom, Callback, this);
+			}
+		};
+		Bind("bip01_r_hand", WristCallback);
+		Bind("bip01_r_finger0", ThumbCallback);
+	}
 	V->LL_GetBoneInstance(u16(spine0_bone)).set_callback	(bctCustom,Spin0Callback,this);
 	V->LL_GetBoneInstance(u16(spine1_bone)).set_callback	(bctCustom,Spin1Callback,this);
 	V->LL_GetBoneInstance(u16(shoulder_bone)).set_callback	(bctCustom,ShoulderCallback,this);
@@ -937,6 +950,18 @@ void CActor::ResetCallbacks()
 	V->LL_GetBoneInstance(u16(spine1_bone)).reset_callback();
 	V->LL_GetBoneInstance(u16(shoulder_bone)).reset_callback();
 	V->LL_GetBoneInstance(u16(head_bone)).reset_callback();
+	for (const char* Name : {"bip01_r_hand", "bip01_r_finger0"})
+	{
+		const u16 Id = V->LL_BoneID(Name);
+		if (Id != BI_NONE)
+		{
+			auto& Bone = V->LL_GetBoneInstance(Id);
+			if (Bone.callback() == WristCallback || Bone.callback() == ThumbCallback)
+			{
+				Bone.reset_callback();
+			}
+		}
+	}
 
 	//������� ��� ���
 	V->LL_GetBoneInstance(V->LL_GetBoneRoot()).reset_callback();

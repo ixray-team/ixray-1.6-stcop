@@ -484,6 +484,9 @@ public:
 	// callback на анимации модели актера
 	void					SetCallbacks		();
 	void					ResetCallbacks		();
+	float WorldGesture = 0.f;
+	static void _BCL WristCallback(CBoneInstance* Bone);
+	static void _BCL ThumbCallback(CBoneInstance* Bone);
 	static void		_BCL	Spin0Callback		(CBoneInstance*);
 	static void		_BCL	Spin1Callback		(CBoneInstance*);
 	static void		_BCL	ShoulderCallback	(CBoneInstance*);

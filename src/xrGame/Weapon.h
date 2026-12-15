@@ -606,6 +606,7 @@ public:
 	bool IsWorldPartialReload() const { return WorldPartialReload; }
 	const char* WorldReloadAction() const { return WorldTorsoAction.c_str(); }
 	const CBlend* WorldReloadBlend() const;
+	float WorldGestureWeight() const;
 
 protected:
 	void PlayWorldMotion(const char* Action, const char* Fallback = nullptr);
@@ -620,6 +621,7 @@ private:
 	shared_str WorldModelProfile;
 	shared_str WorldTorsoAction;
 	MotionID WorldReloadMotion;
+	MotionID WorldGestureMotion;
 
 public:
 	struct SStrapParams

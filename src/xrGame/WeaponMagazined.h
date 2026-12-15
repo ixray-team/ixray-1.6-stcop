@@ -68,6 +68,7 @@ protected:
 	virtual void	switch2_Hidden	();
 	virtual void	switch2_Showing	();
 	virtual void	switch2_FireMode();
+	shared_str PlayWorldFireMode();
 	virtual void	switch2_LightMis();
 	virtual void	switch2_Kick	();
 	virtual void	switch2_MagCheck();
