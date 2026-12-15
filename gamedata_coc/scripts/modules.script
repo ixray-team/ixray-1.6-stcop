@@ -25,7 +25,7 @@ LoadScheme("xr_corpse_detection",	"corpse_detection",			stype_stalker)
 LoadScheme("coc_npc_vs_heli",		"npc_vs_heli",				stype_stalker)
 LoadScheme("coc_npc_vs_box",		"npc_vs_box",				stype_stalker)
 LoadScheme("coc_fight_from_cover",	"fight_from_cover",			stype_stalker)
-LoadScheme("axr_radio_in_heli",		"radio_in_heli",			stype_stalker)
+LoadScheme("coc_radio_in_heli",		"radio_in_heli",			stype_stalker)
 LoadScheme("coc_turn_on_campfire",	"turn_on_campfire",			stype_stalker)
 LoadScheme("rx_ff",					"rx_ff",					stype_stalker)
 --LoadScheme("rx_gl",					"gl",						stype_stalker) --known to cause issues enable at your own risk

@@ -27,6 +27,9 @@ local function release_npc(npc)
 		release_vertex(npc, state.npc_vs_heli)
 		state.npc_vs_heli.heli_id = nil
 	end
+	if state and state.radio_in_heli then
+		release_vertex(npc, state.radio_in_heli)
+	end
 end
 
 function on_game_start()
