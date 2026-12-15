@@ -267,6 +267,7 @@ void SActorMotions::Create(IKinematicsAnimated* V)
 {
 	m_dead_stop				= V->ID_Cycle("norm_dead_stop_0");
 
+	World.Load(V);
 	m_normal.Create	(V,"norm");
 	m_crouch.Create	(V,"cr");
 	//m_climb.Create	(V,"cr");
@@ -502,8 +503,8 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 		{
 			if (CHudItem* H = _i->cast_hud_item())
 			{
-				VERIFY(H->animation_slot() <= _total_anim_slots_);
-				STorsoWpn* TW = &ST->m_torso[H->animation_slot() - 1];
+				const u32 Slot = H->animation_slot();
+				STorsoWpn* TW = &ST->m_torso[Slot && Slot <= _total_anim_slots_ ? Slot - 1 : _total_anim_slots_ - 1];
 				if (!b_DropActivated && !fis_zero(f_DropPower))
 				{
 					M_torso = TW->drop;
@@ -617,6 +618,7 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 									break;
 								}
 							}
+							M_torso = m_anims->World.SelectWeapon(M_torso, *W, ST == &m_anims->m_crouch);
 							if (!M_torso)
 								M_torso = ST->m_torso[4].moving[moving_idx];
 
@@ -716,7 +718,7 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 				M_torso = TW->moving[moving_idx];
 		}
 	}
-	MotionID mid = Visual()->dcast_PKinematicsAnimated()->ID_Cycle("norm_idle_0");
+	const WorldTorso& World = m_anims->World;
 
 	if (!M_legs)
 	{
@@ -743,6 +745,7 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 	// есть анимация для всего - запустим / иначе запустим анимацию по частям
 	if (m_current_torso != M_torso)
 	{
+		World.TraceMotion("actor", M_torso);
 		if (m_bAnimTorsoPlayed)
 			m_current_torso_blend = Visual()->dcast_PKinematicsAnimated()->PlayCycle(M_torso, true, AnimTorsoPlayCallBack, this);
 		else

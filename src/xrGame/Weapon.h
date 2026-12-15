@@ -601,6 +601,23 @@ protected:
 	bool m_bIsSingleHanded = false;
 
 public:
+	u32 WorldAnimationSlot() const;
+	u32 BaseWorldAnimationSlot() const { return WorldSlot; }
+	bool IsWorldPartialReload() const { return WorldPartialReload; }
+
+protected:
+	void PlayWorldMotion(const char* Action, const char* Fallback = nullptr);
+
+private:
+	bool WorldPartialReload = false;
+	u32 WorldSlot = 0;
+	u32 WorldReloadSlot = 0;
+	u32 WorldSlotOff = 0;
+	u32 WorldSlotOn = 0;
+	bool WorldOffsets = false;
+	shared_str WorldModelProfile;
+
+public:
 	struct SStrapParams
 	{
 		Fmatrix StrapMatrix = Fidentity;

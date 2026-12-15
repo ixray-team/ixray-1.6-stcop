@@ -1,0 +1,161 @@
+#include "StdAfx.h"
+#include "WorldTorso.h"
+#include "Weapon.h"
+#include "../xrEngine/SkeletonMotions.h"
+
+bool WorldTorso::IsConfigured()
+{
+	return pSettings->section_exist("world_torso") && READ_IF_EXISTS(pSettings, r_bool, "world_torso", "enabled", true);
+}
+
+void WorldTorso::Load(IKinematicsAnimated* Skeleton)
+{
+	Profiles.clear();
+	Actions.clear();
+	TraceNames.clear();
+	if (!IsConfigured())
+	{
+		return;
+	}
+
+	static constexpr xr_string_view Names[] = {
+		"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "mine", "13",
+		"abakan", "bullpup", "8_mini", "ar", "machinegun", "p90", "bizon", "ar_mini", "groza", "svd",
+		"2_gloff", "2_glon", "bullpup_gloff", "bullpup_glon", "ar_gloff", "ar_glon", "groza_gloff",
+		"groza_glon", "sig550", "sig550_gloff", "sig550_glon", "abakan_gloff", "abakan_glon",
+		"0+detector", "knife+detector", "pistol+detector", "6+detector", "pda", "item"
+	};
+	static_assert(std::size(Names) == Count);
+	const bool Trace = READ_IF_EXISTS(pSettings, r_bool, "world_torso", "trace", false);
+	Profiles.resize(Count);
+	for (u16 Bank = 0; Bank < Skeleton->LL_MotionsSlotCount(); ++Bank)
+	{
+		shared_motions Motions = Skeleton->LL_MotionsSlot(Bank);
+		const auto* Cycles = Motions.cycle();
+		if (!Cycles)
+		{
+			continue;
+		}
+		for (const auto& [Name, Index] : *Cycles)
+		{
+			xr_string_view Suffix(*Name);
+			constexpr xr_string_view CrouchPrefix = "cr_torso_";
+			constexpr xr_string_view StandPrefix = "norm_torso_";
+			const bool Crouched = Suffix.starts_with(CrouchPrefix);
+			if (!Crouched && !Suffix.starts_with(StandPrefix))
+			{
+				continue;
+			}
+			Suffix.remove_prefix(Crouched ? CrouchPrefix.size() : StandPrefix.size());
+			// Pick longest prefix, e.g. 2_gloff before 2.
+			u32 Slot = Count;
+			size_t Length = 0;
+			for (u32 I = 0; I < Count; ++I)
+			{
+				// Crouched detector clips use numeric slot aliases.
+				auto Prefix = Names[I];
+				if (Crouched && I == KnifeDetector && Suffix.starts_with("5+"))
+				{
+					Prefix = "5+detector";
+				}
+				else if (Crouched && I == PistolDetector && Suffix.starts_with("1+"))
+				{
+					Prefix = "1+detector";
+				}
+				if (Prefix.size() > Length && Suffix.size() > Prefix.size() && Suffix[Prefix.size()] == '_' && Suffix.starts_with(Prefix))
+				{
+					Slot = I;
+					Length = Prefix.size();
+				}
+			}
+			if (Slot == Count)
+			{
+				continue;
+			}
+			const MotionID Id(Bank, Index);
+			const auto* Definition = Skeleton->LL_GetMotionDef(Id);
+			if (!Definition || Definition->bone_or_part == u16(-1))
+			{
+				continue;
+			}
+			const shared_str Action(Suffix.data() + Length + 1);
+			if (Trace)
+			{
+				TraceNames.emplace(Id.val, Name);
+			}
+			Actions.emplace(Id.val, Action);
+			Profiles[Slot].Clips[Crouched][Action] = Id;
+		}
+	}
+}
+
+void WorldTorso::TraceMotion(const char* Owner, MotionID Id) const
+{
+	if (!TraceNames.empty())
+	{
+		const auto Found = TraceNames.find(Id.val);
+		if (Found != TraceNames.end())
+		{
+			Msg("* [world_torso] %s %s", Owner, *Found->second);
+		}
+	}
+}
+
+MotionID WorldTorso::Select(MotionID Base, u32 Slot, bool Crouched, const char* Action) const
+{
+	if (Slot >= Profiles.size())
+	{
+		return Base;
+	}
+	const auto& Clips = Profiles[Slot].Clips[Crouched];
+	if (Action)
+	{
+		const auto Override = Clips.find(Action);
+		if (Override != Clips.end())
+		{
+			return Override->second;
+		}
+	}
+	const auto Source = Actions.find(Base.val);
+	if (Source != Actions.end())
+	{
+		const auto Target = Clips.find(Source->second);
+		if (Target != Clips.end())
+		{
+			return Target->second;
+		}
+	}
+	return Base;
+}
+
+MotionID WorldTorso::SelectWeapon(MotionID Base, const CWeapon& Weapon, bool Crouched) const
+{
+	u32 Slot = Weapon.WorldAnimationSlot();
+	if (!Slot || Slot > LastSlot || !Enabled())
+	{
+		return Base;
+	}
+	const char* Action = nullptr;
+	if (Weapon.GetState() == CWeapon::eSwitch)
+	{
+		Action = "switch_gl";
+	}
+	else if (Weapon.GetState() == CWeapon::eReload)
+	{
+		if (Weapon.IsWorldPartialReload())
+		{
+			Action = "reload_half_0";
+		}
+		// Some attachment profiles only have standing clips.
+		if (Crouched && !Weapon.IsGrenadeMode())
+		{
+			const auto& Clips = Profiles[Slot].Clips[true];
+			const u32 BaseSlot = Weapon.BaseWorldAnimationSlot();
+			if (BaseSlot && BaseSlot <= LastSlot && !Clips.contains("reload_0") && !(Action && Clips.contains(Action)))
+			{
+				Slot = BaseSlot;
+			}
+		}
+	}
+	return Select(Base, Slot, Crouched, Action);
+}

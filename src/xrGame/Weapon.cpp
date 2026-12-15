@@ -1,5 +1,7 @@
 #include "StdAfx.h"
 #include "Weapon.h"
+#include "WorldTorso.h"
+#include "WeaponMagazined.h"
 #include "Weapons/WeaponBoneVisibility.h"
 #include "entity_alive.h"
 #include "inventory_item_impl.h"
@@ -7,11 +9,14 @@
 #include "InventoryWeaponSlotLayout.h"
 #include "xrServer_Objects_ALife_Items.h"
 #include "Actor.h"
+#include "ai/stalker/ai_stalker.h"
+#include "stalker_movement_manager_smart_cover.h"
 #include "ActorEffector.h"
 #include "Level.h"
 #include "../xrEngine/xr_level_controller.h"
 #include "game_cl_base.h"
 #include "../Include/xrRender/Kinematics.h"
+#include "../Include/xrRender/KinematicsAnimated.h"
 #include "ai_object_location.h"
 #include "../xrPhysics/MathUtils.h"
 #include "object_broker.h"
@@ -212,10 +217,91 @@ void CWeapon::UpdateFireDependencies_internal(bool need_invalidate)
 	}
 }
 
+namespace
+{
+	const char* FindWorldModelTable()
+	{
+		if (pSettings->section_exist("world_models"))
+		{
+			return "world_models";
+		}
+
+		// Older add-ons prefix the table name with their own namespace.
+		for (const auto& Section : pSettings->sections())
+		{
+			if (xr_string_view(Section.Name.c_str()).ends_with("_world_models"))
+			{
+				return Section.Name.c_str();
+			}
+		}
+		return nullptr;
+	}
+
+	bool IsWorldReloadCrouched(CWeapon& Item)
+	{
+		auto* Parent = Item.H_Parent();
+		if (!Parent)
+		{
+			return false;
+		}
+		if (auto* Actor = Parent->cast_actor())
+		{
+			return (Actor->GetMovementState(eReal) & mcCrouch) != 0;
+		}
+		auto* Stalker = Parent->cast_stalker();
+		return Stalker && Stalker->movement().body_state() == MonsterSpace::eBodyStateCrouch;
+	}
+}
+
+u32 CWeapon::WorldAnimationSlot() const
+{
+	if (WorldReloadSlot && GetState() == eReload && !IsGrenadeMode())
+	{
+		return WorldReloadSlot;
+	}
+	if ((WorldSlotOff || WorldSlotOn) && IsGrenadeLauncherAttached())
+	{
+		const u32 Slot = IsGrenadeMode() ? WorldSlotOn : WorldSlotOff;
+		if (Slot)
+		{
+			return Slot;
+		}
+	}
+	return WorldSlot;
+}
+
 void CWeapon::Load		(const char* section)
 {
 	inherited::Load					(section);
 	CShootingObject::Load			(section);
+
+	WorldModelProfile = nullptr;
+	if (!WorldTorso::IsConfigured())
+	{
+		WorldSlot = WorldReloadSlot = WorldSlotOff = WorldSlotOn = 0;
+		WorldOffsets = false;
+	}
+	else
+	{
+		static const char* const ModelTable = FindWorldModelTable();
+		if (ModelTable && pSettings->line_exist(ModelTable, section))
+		{
+			const char* Profile = pSettings->r_string(ModelTable, section);
+			if (Profile && pSettings->section_exist(Profile))
+			{
+				WorldModelProfile = Profile;
+			}
+		}
+		WorldOffsets = READ_IF_EXISTS(pSettings, r_bool, section, "use_third_person_anims", false);
+		if (!WorldModelProfile.size() && WorldOffsets && READ_IF_EXISTS(pSettings, r_bool, section, "sync_world_reload", false))
+		{
+			WorldModelProfile = section;
+		}
+		WorldSlot = READ_IF_EXISTS(pSettings, r_u32, section, "actor_animation_slot", WorldOffsets ? animation_slot() : 0);
+		WorldReloadSlot = READ_IF_EXISTS(pSettings, r_u32, section, "actor_animation_slot_reload", 0);
+		WorldSlotOff = READ_IF_EXISTS(pSettings, r_u32, section, "actor_animation_slot_gl_off", 0);
+		WorldSlotOn = READ_IF_EXISTS(pSettings, r_u32, section, "actor_animation_slot_gl_on", 0);
+	}
 
 	if (pSettings->line_exist(section, "laser_installed") && pSettings->r_bool(section, "laser_installed"))
 	{
@@ -3323,6 +3409,12 @@ void CWeapon::reload(const char* section)
 		m_can_be_strapped_rifle = false;
 	}
 
+	if (WorldOffsets)
+	{
+		pSettings->read_if_exists(m_ActiveOffset.StrapPosition, section, "position_new_anm");
+		pSettings->read_if_exists(m_ActiveOffset.StrapRotation, section, "orientation_new_anm");
+	}
+
 	m_ef_main_weapon_type =
 		READ_IF_EXISTS(pSettings, r_u32, section, "ef_main_weapon_type", u32(-1));
 	m_ef_weapon_type =
@@ -3898,9 +3990,156 @@ const float &CWeapon::hit_probability	() const
 
 bool EnableDof = true;
 
+void CWeapon::PlayWorldMotion(const char* Action, const char* Fallback)
+{
+	if (!WorldModelProfile.size() || !Visual())
+	{
+		return;
+	}
+
+	auto* Model = Visual()->dcast_PKinematicsAnimated();
+	if (!Model)
+	{
+		return;
+	}
+
+	const auto Play = [&](const char* Key)
+	{
+		const char* Clip = READ_IF_EXISTS(pSettings, r_string, *WorldModelProfile, Key, nullptr);
+		if (!Clip || !*Clip)
+		{
+			return false;
+		}
+		const MotionID Id = Model->ID_Cycle_Safe(Clip);
+		if (!Id)
+		{
+			return false;
+		}
+		Model->PlayCycle(Id, false);
+		if (READ_IF_EXISTS(pSettings, r_bool, "world_torso", "trace", false))
+		{
+			Msg("* [world_torso] model %s %s", *cNameSect(), Clip);
+		}
+		return true;
+	};
+
+	// Older add-ons put only reload and idle aliases in the item section.
+	if (WorldModelProfile == cNameSect())
+	{
+		if (!xr_strcmp(Action, "reload_half"))
+		{
+			Play("wanm_reload");
+		}
+		else if (Fallback && !xr_strcmp(Fallback, "reload"))
+		{
+			Play("wanm_reload_empty");
+		}
+		else if (!xr_strcmp(Action, "idle"))
+		{
+			Play("wanm_idle");
+		}
+		return;
+	}
+
+	if (!xr_strcmp(Action, "reload_half") && IsWorldReloadCrouched(*this) && Play("reload_half_crouch"))
+	{
+		return;
+	}
+
+	const bool Idle = !xr_strcmp(Action, "idle");
+	const bool Shot = !xr_strcmp(Action, "shoot");
+	if (Idle || Shot)
+	{
+		const char* Mode = "";
+		if (auto* Item = cast_weapon_magazined(); Item && Item->HasFireModes())
+		{
+			const int Index = Item->GetCurrentFireMode();
+			Mode = Index == -1 ? "_auto" : Index == 2 ? "_two" : "";
+		}
+		const char* Variant = "";
+		if (IsGrenadeLauncherAttached())
+		{
+			Variant = IsGrenadeMode() ? "_gl_on" : "_gl_off";
+		}
+		const int Count = GetAmmoElapsed() + GetAmmoChamberElapsed();
+		const char* Pose = "";
+		if (Idle)
+		{
+			if (IsMisfire() || GetState() == eMisfire)
+			{
+				Pose = "_jammed";
+			}
+			else if (Count == 0)
+			{
+				Pose = "_empty";
+			}
+			else if (Count == 1)
+			{
+				Pose = "_first";
+			}
+		}
+		else if (Count <= 1)
+		{
+			Pose = "_last";
+		}
+		string128 Key;
+		// Prefer exact pose, then drop optional suffixes in order.
+		const auto TryVariant = [&](const char* State, const char* Posture)
+		{
+			if (*Mode && Play(xr_strconcat(Key, Action, State, Posture, Mode)))
+			{
+				return true;
+			}
+			return Play(xr_strconcat(Key, Action, State, Posture));
+		};
+		if (*Variant && ((*Pose && TryVariant(Variant, Pose)) || TryVariant(Variant, "")))
+		{
+			return;
+		}
+		if (*Pose && TryVariant("", Pose))
+		{
+			return;
+		}
+		TryVariant("", "");
+		return;
+	}
+	if (!Play(Action) && Fallback)
+	{
+		Play(Fallback);
+	}
+}
+
 void CWeapon::OnStateSwitch	(u8 S)
 {
+	const u8 Previous = GetState();
 	inherited::OnStateSwitch(S);
+	WorldPartialReload = S == eReload && !IsTriStateReload() && GetAmmoElapsed() > 0;
+	if (WorldModelProfile.size())
+	{
+		if (S == eReload && !IsTriStateReload() && Previous != eReload)
+		{
+			if (IsGrenadeMode())
+			{
+				PlayWorldMotion("reload_gl", "idle_gl_on");
+			}
+			else if (WorldPartialReload)
+			{
+				PlayWorldMotion("reload_half", "reload");
+			}
+			else
+			{
+				PlayWorldMotion(IsWorldReloadCrouched(*this) ? "reload_crouch" : "reload_empty", "reload");
+			}
+		}
+		else if (S == eSwitch)
+		{
+			PlayWorldMotion(IsGrenadeMode() ? "gl_activate" : "gl_deactivate");
+		}
+		else if (S == eIdle || S == eShowing || S == eHidden || S == eHiding || S == eMisfire)
+		{
+			PlayWorldMotion("idle");
+		}
+	}
 	m_BriefInfo_CalcFrame = 0;
 
 	switch (S)
@@ -5089,7 +5328,6 @@ void CWeapon::on_a_hud_attach()
 	ForceUpdateHUD();
 }
 
-#include "ai/stalker/ai_stalker.h"
 #include "memory_manager.h"
 #include "enemy_manager.h"
 // нормальный оптимизированный фикс 

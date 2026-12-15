@@ -1,5 +1,7 @@
 #pragma once
 
+#include "WorldTorso.h"
+
 #include "../Include/xrRender/KinematicsAnimated.h"
 
 struct SAnimState
@@ -73,6 +75,7 @@ struct SActorSprintState
 
 struct SActorMotions
 {
+	WorldTorso World;
 	MotionID			m_dead_stop;
 	SActorState			m_normal;
 	SActorState			m_crouch;
@@ -99,5 +102,3 @@ struct SActorVehicleAnims
 						SActorVehicleAnims				();
 	void				Create							(IKinematicsAnimated* K);
 };
-
-

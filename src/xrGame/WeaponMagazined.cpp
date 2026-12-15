@@ -1816,6 +1816,7 @@ void CWeaponMagazined::SelectShotSound()
 
 void CWeaponMagazined::OnShot()
 {
+	PlayWorldMotion("shoot");
 	SelectShotSound();
 
 	ApplyPattern();
