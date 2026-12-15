@@ -261,6 +261,7 @@ function sim_squad_scripted:update()
 		--' Если у нас нет текущей цели - просим выдать нам задание.
 		self:get_next_action()
 	end
+	self:refresh_relation()
 	if not self.items_spawned and self.smart_id ~= nil then
 		self:spawn_box_items(self.smart_id)
 	end

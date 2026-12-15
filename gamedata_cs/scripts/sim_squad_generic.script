@@ -459,6 +459,7 @@ function sim_squad_generic:update()
 		--printf("[%s] CURRENT ACTION [%s]", self.squad_id, self.current_action.name)
 		local is_finished =	self.current_action:update(self)
 		if not is_finished then
+			self:refresh_relation()
 			return
 		end
 		self.current_action:finalize()
@@ -1125,6 +1126,14 @@ function sim_squad_generic:switch_online(is_online, npc_id)
 	end
 end
 
+-- A commander can change sides while the squad keeps its current action.
+function sim_squad_generic:refresh_relation()
+	if self.player_id ~= "monster" and time_global() >= (self.next_relation_check or 0) then
+		self.next_relation_check = time_global() + 1000
+		self:refresh()
+	end
+end
+
 function sim_squad_generic:refresh()
 	if(self.commander_id==nil) then
 		self:hide()
@@ -1166,6 +1175,8 @@ function sim_squad_generic:show()
 		else
 			if self.relationship == "friend" then
 				relation = 1000
+			elseif db.actor and IsStalker(alife():object(self.commander_id)) then
+				relation = relation_registry.get_general_goodwill_between(self.commander_id, db.actor:id())
 			end
 			if relation == nil then
 				if db.actor then
