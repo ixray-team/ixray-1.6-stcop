@@ -139,29 +139,41 @@ MotionID WorldTorso::SelectWeapon(MotionID Base, const CWeapon& Weapon, bool Cro
 	{
 		return Base;
 	}
+	const u32 State = Weapon.GetState();
+	const bool Shooting = State == CWeapon::eFire || State == CWeapon::eFire2 || State == CWeapon::ePump;
+	if (State == CWeapon::eReload || (Shooting && ModelBlend && Weapon.HasWorldShotPair()))
+	{
+		const char* Name = Weapon.WorldPairedAction(Shooting);
+		if (Name)
+		{
+			const MotionID Paired = Select(MotionID(), Slot, Crouched, Name);
+			if (Paired)
+			{
+				if (ModelBlend)
+				{
+					*ModelBlend = Weapon.WorldPairedBlend();
+				}
+				return Paired;
+			}
+		}
+		else if (Shooting)
+		{
+			// State changes before OnShot starts the paired model cycle.
+			return Select(Base, Slot, Crouched, Weapon.IsZoomed() ? "aim_0" : "aim_1");
+		}
+	}
+
 	const char* Action = nullptr;
-	if (Weapon.GetState() == CWeapon::eSwitch)
+	if (State == CWeapon::eSwitch)
 	{
 		Action = "switch_gl";
 	}
-	else if (Weapon.GetState() == CWeapon::eReload)
+	else if (State == CWeapon::eReload)
 	{
 		if (Weapon.IsGrenadeMode() && Crouched && pSettings->section_exist("world_gl_props") &&
 			!Profiles[Slot].Clips[true].contains("reload_0"))
 		{
 			return Select(Base, Slot, false, "reload_0");
-		}
-		if (Weapon.IsTriStateReload() && Weapon.WorldReloadAction())
-		{
-			const MotionID Paired = Select(MotionID(), Slot, Crouched, Weapon.WorldReloadAction());
-			if (Paired)
-			{
-				if (ModelBlend)
-				{
-					*ModelBlend = Weapon.WorldReloadBlend();
-				}
-				return Paired;
-			}
 		}
 		if (Weapon.IsWorldPartialReload())
 		{

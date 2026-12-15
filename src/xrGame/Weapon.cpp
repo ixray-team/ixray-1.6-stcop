@@ -319,6 +319,8 @@ void CWeapon::Load		(const char* section)
 		WorldSlotOn = READ_IF_EXISTS(pSettings, r_u32, section, "actor_animation_slot_gl_on", 0);
 	}
 
+	WorldShotConfigured = WorldModelProfile.size() && pSettings->line_exist(*WorldModelProfile, "torso_shoot");
+
 	if (pSettings->line_exist(section, "laser_installed") && pSettings->r_bool(section, "laser_installed"))
 	{
 		THudLightLaser& LaserLight = CreateComponent<THudLightLaser>();
@@ -4006,9 +4008,9 @@ const float &CWeapon::hit_probability	() const
 
 bool EnableDof = true;
 
-const CBlend* CWeapon::WorldReloadBlend() const
+const CBlend* CWeapon::WorldPairedBlend() const
 {
-	if (!WorldReloadMotion || !Visual())
+	if (!WorldPairedMotion || !Visual())
 	{
 		return nullptr;
 	}
@@ -4022,7 +4024,7 @@ const CBlend* CWeapon::WorldReloadBlend() const
 
 	Model->UpdateTracks();
 	const auto* Blend = Model->LL_PartBlend(0, 0);
-	return Blend && Blend->motionID == WorldReloadMotion ? Blend : nullptr;
+	return Blend && Blend->motionID == WorldPairedMotion ? Blend : nullptr;
 }
 
 float CWeapon::WorldGestureWeight() const
@@ -4049,7 +4051,7 @@ float CWeapon::WorldGestureWeight() const
 void CWeapon::PlayWorldMotion(const char* Action, const char* Fallback)
 {
 	WorldTorsoAction = nullptr;
-	WorldReloadMotion.invalidate();
+	WorldPairedMotion.invalidate();
 	WorldGestureMotion.invalidate();
 	if (!WorldModelProfile.size() || !Visual())
 	{
@@ -4079,15 +4081,17 @@ void CWeapon::PlayWorldMotion(const char* Action, const char* Fallback)
 		{
 			WorldGestureMotion = Id;
 		}
-		if (IsTriStateReload() && GetState() == eReload)
+		const bool Shot = !xr_strcmp(Action, "shoot");
+		if (Shot ? WorldShotConfigured : IsTriStateReload() && GetState() == eReload)
 		{
-			// Use the resolved alias, including fallbacks, before the HUD advances its state.
+			// Resolve the paired pose before the HUD advances its state.
 			string128 TorsoKey;
-			xr_strconcat(TorsoKey, "torso_", Key);
+			xr_strconcat(TorsoKey, "torso_", Key, Shot && IsZoomed() ? "_zoom" : "");
 			WorldTorsoAction = READ_IF_EXISTS(pSettings, r_string, *WorldModelProfile, TorsoKey, nullptr);
 			if (WorldTorsoAction.size())
 			{
-				WorldReloadMotion = Id;
+				WorldPairIsShot = Shot;
+				WorldPairedMotion = Id;
 			}
 		}
 		if (READ_IF_EXISTS(pSettings, r_bool, "world_torso", "trace", false))

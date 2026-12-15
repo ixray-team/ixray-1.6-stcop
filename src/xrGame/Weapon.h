@@ -604,8 +604,9 @@ public:
 	u32 WorldAnimationSlot() const;
 	u32 BaseWorldAnimationSlot() const { return WorldSlot; }
 	bool IsWorldPartialReload() const { return WorldPartialReload; }
-	const char* WorldReloadAction() const { return WorldTorsoAction.c_str(); }
-	const CBlend* WorldReloadBlend() const;
+	bool HasWorldShotPair() const { return WorldShotConfigured; }
+	const char* WorldPairedAction(bool Shot) const { return Shot == WorldPairIsShot ? WorldTorsoAction.c_str() : nullptr; }
+	const CBlend* WorldPairedBlend() const;
 	float WorldGestureWeight() const;
 	bool UpdateWorldAimTransform();
 
@@ -619,9 +620,11 @@ private:
 	u32 WorldSlotOff = 0;
 	u32 WorldSlotOn = 0;
 	bool WorldOffsets = false;
+	bool WorldShotConfigured = false;
+	bool WorldPairIsShot = false;
 	shared_str WorldModelProfile;
 	shared_str WorldTorsoAction;
-	MotionID WorldReloadMotion;
+	MotionID WorldPairedMotion;
 	MotionID WorldGestureMotion;
 
 public:

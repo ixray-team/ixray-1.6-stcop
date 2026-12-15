@@ -542,6 +542,7 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 	MotionID 						M_legs;
 	MotionID 						M_torso;
 	MotionID PairedTorso;
+	bool PairedShot = false;
 	const CBlend* ModelBlend = nullptr;
 	MotionID 						M_head;
 
@@ -753,6 +754,7 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 							if (ModelBlend)
 							{
 								PairedTorso = M_torso;
+								PairedShot = W->GetState() != CWeapon::eReload;
 							}
 							if (!M_torso)
 								M_torso = ST->m_torso[4].moving[moving_idx];
@@ -978,7 +980,11 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 		if (m_bAnimTorsoPlayed)
 			m_current_torso_blend = Visual()->dcast_PKinematicsAnimated()->PlayCycle(M_torso, true, AnimTorsoPlayCallBack, this);
 		else
-			m_current_torso_blend = Visual()->dcast_PKinematicsAnimated()->PlayCycle(M_torso);
+		{
+			// Paired shots start in the aim pose. Mixing over it attenuates the hand travel.
+			const bool Mix = !PairedShot || PairedTorso != M_torso;
+			m_current_torso_blend = Visual()->dcast_PKinematicsAnimated()->PlayCycle(M_torso, Mix);
+		}
 
 		m_current_torso = M_torso;
 	}
@@ -1004,9 +1010,18 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 		if (m_current_torso_blend && m_current_torso_blend->motionID == M_torso)
 		{
 			auto& Torso = *m_current_torso_blend;
-			Torso.speed = ModelBlend->speed * Torso.GetEndTime() / ModelBlend->GetEndTime();
 			Torso.stop_at_end = ModelBlend->stop_at_end;
-			Torso.SetPhase(ModelBlend->GetPhase());
+			if (PairedShot && ModelBlend->speed > EPS)
+			{
+				// Shot keys match in seconds. Some poses have an extra terminal hold.
+				const float Elapsed = ModelBlend->GetPlaybackTime() / ModelBlend->speed;
+				Torso.timeCurrent = std::min(Torso.GetEndTime(), Elapsed * Torso.speed);
+			}
+			else
+			{
+				Torso.speed = ModelBlend->speed * Torso.GetEndTime() / ModelBlend->GetEndTime();
+				Torso.SetPhase(ModelBlend->GetPhase());
+			}
 		}
 	}
 	
