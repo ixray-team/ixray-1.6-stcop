@@ -240,16 +240,12 @@ function set_lchanger_mapspot(obj, spot, hint)
     if obj then
 		local obj_id = obj.id
         local ce_obj = level.object_by_id(obj_id)
+        local enabled = obj.enabled
         if ce_obj then
-            if ce_obj:is_level_changer_enabled() then
-	            if level.map_has_object_spot(obj_id, spot) == 0 then
-	                level.map_add_object_spot(obj_id, spot, hint)
-	            end
-            end
-        else
-            if level.map_has_object_spot(obj_id, spot) == 0 then
-                level.map_add_object_spot(obj_id, spot, hint)
-            end
+            enabled = ce_obj:is_level_changer_enabled()
+        end
+        if enabled and level.map_has_object_spot(obj_id, spot) == 0 then
+            level.map_add_object_spot(obj_id, spot, hint)
         end
     end
 end
