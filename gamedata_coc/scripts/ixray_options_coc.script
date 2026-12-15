@@ -1,6 +1,24 @@
 legacy_config = ini_file_ex("axr_options.ltx", true)
 legacy_config.ini:save_at_end(false)
 
+function get_custom_key(name, default_key)
+	return legacy_config:r_value("global_keybinds", name, 0, default_key)
+end
+
+function use_custom_loadout()
+	return legacy_config:r_value("character_creation", "custom_loadout", 1, false)
+end
+
+function consume_guide_unlock()
+	local unlocked = legacy_config:r_value("character_creation", "new_game_unlocked_guide", 1)
+	if unlocked then
+		legacy_config:w_value("character_creation", "new_game_unlocked_guide")
+		legacy_config:save()
+	end
+
+	return unlocked
+end
+
 function on_game_start()
 	if not legacy_config:section_exist("graphics") then
 		exec_command("cfg_load " .. getFS():update_path("$game_config$", "ixray_settings\\rspec_default.ltx"))
