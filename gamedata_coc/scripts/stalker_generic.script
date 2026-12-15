@@ -199,7 +199,7 @@ function is_need_invulnerability(npc)
 	local id = npc:id()
 	
 	-- remove invulnerability on bounties
-	for task_id,npc_id in pairs(axr_task_manager.bounties_by_id) do 
+	for task_id,npc_id in pairs(coc_task_manager.bounties_by_id) do
 		if (npc_id == id) then 
 			return false
 		end

@@ -38,24 +38,22 @@ end
 -- AVAILABLE TASKS
 function generate_available_tasks(a,b)
 	local npc = who_is_npc(a, b)
-	axr_task_manager.generate_available_tasks(npc,nil)
-	--printf("generate_available_tasks %s",axr_task_manager.available_tasks[npc:id()] and #axr_task_manager.available_tasks[npc:id()])
+	coc_task_manager.generate_available_tasks(npc,nil)
 end
 
 function sim_generate_available_tasks(a,b)
 	local npc = who_is_npc(a, b)
-	axr_task_manager.generate_available_tasks(npc,true)
-	--printf("sim_generate_available_tasks %s",axr_task_manager.available_tasks[npc:id()] and #axr_task_manager.available_tasks[npc:id()])
+	coc_task_manager.generate_available_tasks(npc,true)
 end
 
 function text_npc_has_task(a,b) 
 	local npc = who_is_npc(a, b)
-	local task_id = axr_task_manager.available_tasks[npc:id()] and axr_task_manager.available_tasks[npc:id()][1] 
+	local task_id = coc_task_manager.first_task(coc_task_manager.available_tasks, npc)
 	--printf("text_npc_has_task %s",task_id)
 	
 	local fetch = task_id and task_manager.task_ini:r_string_ex(task_id,"fetch_descr")
 	if (fetch) then
-		axr_task_manager.trigger_fetch_func(task_id)
+		coc_task_manager.trigger_fetch_func(task_id)
 		return strformat(game.translate_string(fetch),_FETCH_TEXT or "")
 	end	 
 	 
@@ -64,13 +62,13 @@ end
 
 function npc_has_task(a,b) 
 	local npc = who_is_npc(a, b)
-	--printf("npc_has_task %s",axr_task_manager.available_tasks[npc:id()] and axr_task_manager.available_tasks[npc:id()][1] ~= nil)
-	return axr_task_manager.available_tasks[npc:id()] and axr_task_manager.available_tasks[npc:id()][1] ~= nil
+
+	return coc_task_manager.first_task(coc_task_manager.available_tasks, npc) ~= nil
 end
 
 function npc_give_task(a,b)
 	local npc = who_is_npc(a, b)
-	local task_id = axr_task_manager.available_tasks[npc:id()] and axr_task_manager.available_tasks[npc:id()][1] 
+	local task_id = coc_task_manager.first_task(coc_task_manager.available_tasks, npc)
 	if (task_id) then
         task_manager.get_task_manager():give_task(task_id,npc:id())
 	end
@@ -79,48 +77,38 @@ end
 
 function npc_skip_task(a,b)
 	local npc = who_is_npc(a, b)
-	if (axr_task_manager.available_tasks[npc:id()]) then
-		table.remove(axr_task_manager.available_tasks[npc:id()],1)
+	if (coc_task_manager.available_tasks[npc:id()]) then
+		table.remove(coc_task_manager.available_tasks[npc:id()],1)
 	end
-	--printf("npc_skip_task %s",axr_task_manager.available_tasks[npc:id()] and #axr_task_manager.available_tasks[npc:id()])
 end
 
 -- FINISHED TASK TURN-IN DIALOG
 function actor_has_finished_task(a,b)
 	local npc = who_is_npc(a, b)
 	
-	axr_task_manager.generate_finished_tasks(npc,nil)
-	
-	--printf("actor_has_finished_task %s",axr_task_manager.finished_tasks[npc:id()] and axr_task_manager.finished_tasks[npc:id()][1] ~= nil)
-	return axr_task_manager.finished_tasks[npc:id()] and axr_task_manager.finished_tasks[npc:id()][1] ~= nil
+	coc_task_manager.generate_finished_tasks(npc,nil)
+
+	return coc_task_manager.first_task(coc_task_manager.finished_tasks, npc) ~= nil
 end
 
 function sim_actor_has_finished_task(a,b)
 	local npc = who_is_npc(a, b)
 	
-	axr_task_manager.generate_finished_tasks(npc,true)
-	
-	--printf("sim_actor_has_finished_task %s",axr_task_manager.finished_tasks[npc:id()] and axr_task_manager.finished_tasks[npc:id()][1] ~= nil)
-	return axr_task_manager.finished_tasks[npc:id()] and axr_task_manager.finished_tasks[npc:id()][1] ~= nil
+	coc_task_manager.generate_finished_tasks(npc,true)
+
+	return coc_task_manager.first_task(coc_task_manager.finished_tasks, npc) ~= nil
 end
 
 function text_npc_task_finish(a,b) 
 	local npc = who_is_npc(a, b)
-	local task_id = axr_task_manager.finished_tasks[npc:id()] and axr_task_manager.finished_tasks[npc:id()][1] 
-	--printf("text_npc_task_finish %s",task_id)
-	return game.translate_string(task_id and task_manager.task_ini:r_string_ex(task_id,"task_complete_descr") or "st_default_task_finished_"..math.random(1,3))
-end
-
-function text_npc_task_finish(a,b) 
-	local npc = who_is_npc(a, b)
-	local task_id = axr_task_manager.finished_tasks[npc:id()] and axr_task_manager.finished_tasks[npc:id()][1] 
+	local task_id = coc_task_manager.first_task(coc_task_manager.finished_tasks, npc)
 	--printf("text_npc_task_finish %s",task_id)
 	return game.translate_string(task_id and task_manager.task_ini:r_string_ex(task_id,"task_complete_descr") or "st_default_task_finished_"..math.random(1,3))
 end
 
 function npc_set_finished_task_complete(a,b)
 	local npc = who_is_npc(a, b)
-	local task_id = axr_task_manager.finished_tasks[npc:id()] and axr_task_manager.finished_tasks[npc:id()][1]
+	local task_id = coc_task_manager.first_task(coc_task_manager.finished_tasks, npc)
 	if (task_id) then 
 		task_manager.get_task_manager():set_task_completed(task_id)
 	end
@@ -130,19 +118,19 @@ end
 
 function actor_has_ongoing_task(a,b)
 	local npc = who_is_npc(a, b)
-	axr_task_manager.generate_ongoing_tasks(npc,nil)
-	return axr_task_manager.ongoing_tasks[npc:id()] and axr_task_manager.ongoing_tasks[npc:id()][1] ~= nil
+	coc_task_manager.generate_ongoing_tasks(npc,nil)
+	return coc_task_manager.first_task(coc_task_manager.ongoing_tasks, npc) ~= nil
 end 
 
 function sim_actor_has_ongoing_task(a,b)
 	local npc = who_is_npc(a, b)
-	axr_task_manager.generate_ongoing_tasks(npc,true)
-	return axr_task_manager.ongoing_tasks[npc:id()] and axr_task_manager.ongoing_tasks[npc:id()][1] ~= nil
+	coc_task_manager.generate_ongoing_tasks(npc,true)
+	return coc_task_manager.first_task(coc_task_manager.ongoing_tasks, npc) ~= nil
 end 
 
 function text_npc_has_cancel_task(a,b) 
 	local npc = who_is_npc(a, b)
-	local task_id = axr_task_manager.ongoing_tasks[npc:id()] and axr_task_manager.ongoing_tasks[npc:id()][1] 
+	local task_id = coc_task_manager.first_task(coc_task_manager.ongoing_tasks, npc)
 	--printf("text_npc_has_cancel_task %s",task_id)
 	
 	local text = task_id and game.translate_string(task_manager.task_ini:r_string_ex(task_id, "title"))
@@ -165,13 +153,13 @@ end
 
 function npc_has_cancel_task(a,b) 
 	local npc = who_is_npc(a, b)
-	--printf("npc_has_cancel_task %s",axr_task_manager.ongoing_tasks[npc:id()] and axr_task_manager.ongoing_tasks[npc:id()][1] ~= nil)
-	return axr_task_manager.ongoing_tasks[npc:id()] and axr_task_manager.ongoing_tasks[npc:id()][1] ~= nil
+
+	return coc_task_manager.first_task(coc_task_manager.ongoing_tasks, npc) ~= nil
 end
 
 function npc_cancel_task(a,b)
 	local npc = who_is_npc(a, b)
-	local task_id = axr_task_manager.ongoing_tasks[npc:id()] and axr_task_manager.ongoing_tasks[npc:id()][1]
+	local task_id = coc_task_manager.first_task(coc_task_manager.ongoing_tasks, npc)
 	if (task_id) then
         task_manager.get_task_manager():set_task_cancelled(task_id)
 	end
@@ -180,21 +168,20 @@ end
 
 function npc_skip_cancel_task(a,b)
 	local npc = who_is_npc(a, b)
-	if (axr_task_manager.ongoing_tasks[npc:id()]) then
-		table.remove(axr_task_manager.ongoing_tasks[npc:id()],1)
+	if (coc_task_manager.ongoing_tasks[npc:id()]) then
+		table.remove(coc_task_manager.ongoing_tasks[npc:id()],1)
 	end
-	--printf("npc_skip_cancel_task %s",axr_task_manager.ongoing_tasks[npc:id()] and #axr_task_manager.ongoing_tasks[npc:id()])
 end
 
 function text_actor_cancel_task(a,b)
     local npc = who_is_npc(a, b)
-	local task_id = axr_task_manager.ongoing_tasks[npc:id()] and axr_task_manager.ongoing_tasks[npc:id()][1]
+	local task_id = coc_task_manager.first_task(coc_task_manager.ongoing_tasks, npc)
     return game.translate_string(task_id and task_manager.task_ini:r_string_ex(task_id, "abandoned_reason") or "st_task_default_excuse_cancel_job")
 end
 
 function text_task_cancel(a,b)
     local npc = who_is_npc(a, b)
-    local task_id = axr_task_manager.ongoing_tasks[npc:id()] and axr_task_manager.ongoing_tasks[npc:id()][1]
+    local task_id = coc_task_manager.first_task(coc_task_manager.ongoing_tasks, npc)
     return game.translate_string(task_id and task_manager.task_ini:r_string_ex(task_id, "abandoned_reply") or "st_default_task_cancel_"..math.random(1,3))
 end
 
@@ -367,7 +354,7 @@ end
 function victim_is_bounty(a,b)
 	local npc = who_is_npc(a, b)
 	local id = npc:id()
-	for task_id,npc_id in pairs(axr_task_manager.bounties_by_id) do
+	for task_id,npc_id in pairs(coc_task_manager.bounties_by_id) do
 		if (id == npc_id) then
 			return true
 		end
@@ -416,7 +403,7 @@ function surrender_victim_answers_bounty(a,b)
 	local id = npc:id()
 
 	local prefix = "default"
-	for task_id,npc_id in pairs(axr_task_manager.bounties_by_id) do
+	for task_id,npc_id in pairs(coc_task_manager.bounties_by_id) do
 		if (npc_id == id) then
 			if (task_id == "esc_m_trader_task_2") then
 				prefix = "esc_m_trader"

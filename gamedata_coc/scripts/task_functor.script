@@ -80,7 +80,7 @@ function general_bounty_task(task_id,field,p,tsk)
 				return tsk.task_giver_id or nil
 			end
 
-			return axr_task_manager.bounties_by_id[task_id] or nil
+			return coc_task_manager.bounties_by_id[task_id] or nil
 		end
 	end
 end

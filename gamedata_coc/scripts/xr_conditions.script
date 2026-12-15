@@ -26,7 +26,7 @@ end
 
 function is_bounty(actor,npc,p)
 	local id = npc:id()
-	for task_id,npc_id in pairs(axr_task_manager.bounties_by_id) do 
+	for task_id,npc_id in pairs(coc_task_manager.bounties_by_id) do
 		if (npc_id == id) then 
 			return true 
 		end

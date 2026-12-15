@@ -319,7 +319,7 @@ function DynamicNewsManager:GossipBounty()
 	end
 
 	local bounty
-	for task_id,npc_id in pairs(axr_task_manager.bounties_by_id) do
+	for task_id,npc_id in pairs(coc_task_manager.bounties_by_id) do
 		bounty = db.storage[npc_id] and db.storage[npc_id].object
 		if (bounty and bounty:alive()) then 
 			break 
