@@ -456,7 +456,7 @@ function switch_to_section(npc, ini, section)
 	
 	db.storage[npc_id].overrides = cfg_get_overrides(ini, section, npc)
 	
-	if (axr_beh) then utils.save_var(npc,"path_index",1) end
+	utils.save_var(npc,"path_index",1)
 	
 	if active_section then
 		local st = db.storage[npc_id][db.storage[npc_id].active_scheme]

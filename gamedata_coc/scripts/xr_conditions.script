@@ -2346,7 +2346,7 @@ function job_on_point(actor,npc,p)
 
 	if (p[4] and index == tonumber(p[3])) then
 		if (st and st.active_scheme and st.active_scheme == "beh") then
-			if (axr_beh.am_i_reached(obj)) then
+			if (coc_beh.am_i_reached(obj, index)) then
 				return true
 			end
 			return false
@@ -2377,7 +2377,7 @@ function dist_to_point_le(actor,npc,p)
 end 
 
 function beh_reached(actor,npc,p)
-	return p[1] and axr_beh.am_i_reached(npc,tonumber(p[1])) or axr_beh.am_i_reached(npc)
+	return coc_beh.am_i_reached(npc,tonumber(p[1]))
 end
 
 -- Returns true if a NPC occupies a given job
