@@ -1,0 +1,277 @@
+-- Generic campfire jobs for stalkers, based on Alundaio's scheme.
+evaid = 188114
+actid = 188114
+already_selected = {}
+
+local search_interval = 5000
+local animation_timeout = 10000
+
+function clear_selection(st)
+	local id = st.selected_id
+	if id and already_selected[id] == st.npc:id() then
+		already_selected[id] = nil
+	end
+	st.selected_id = nil
+	st.smart_name = nil
+	st.vid = nil
+	st.pos = nil
+	st.state = nil
+	st.light_at = nil
+end
+
+function cancel_selection(st)
+	if st.selected_id then
+		clear_selection(st)
+		if st.npc:alive() and state_mgr.get_state(st.npc) == "light_campfire" then
+			state_mgr.set_state(st.npc, "guard")
+		end
+	end
+	return false
+end
+
+local function release_npc(npc)
+	local state = db.storage[npc:id()]
+	if state and state.turn_on_campfire then
+		clear_selection(state.turn_on_campfire)
+	end
+end
+
+local function save_state(m_data)
+	local lit = {}
+	for _, fires in pairs(db.campfire_table_by_smart_names) do
+		for id, binder in pairs(fires) do
+			if binder.campfire and binder.campfire:is_on() then
+				lit[id] = true
+			end
+		end
+	end
+	m_data.campfire_states = lit
+end
+
+function on_game_start()
+	RegisterScriptCallback("save_state", save_state)
+	RegisterScriptCallback("npc_on_net_destroy", release_npc)
+	RegisterScriptCallback("npc_on_death_callback", release_npc)
+end
+
+function selected_fire(st)
+	local id = st.selected_id
+	if not id or already_selected[id] ~= st.npc:id() then
+		return
+	end
+
+	local fires = db.campfire_table_by_smart_names[st.smart_name]
+	local binder = fires and fires[id]
+	if binder and binder.object and binder.campfire and not binder.campfire:is_on() then
+		return binder
+	end
+end
+
+function light_campfire(npc)
+	local state = db.storage[npc:id()]
+	local st = state and state.turn_on_campfire
+	if not st then
+		return false
+	end
+
+	local binder = selected_fire(st)
+	if not binder then
+		return cancel_selection(st)
+	end
+
+	if render_get_dx_level() == 655361 then
+		binder.object:enable_anomaly()
+	end
+	binder.campfire:turn_on()
+	cancel_selection(st)
+end
+
+function find_valid_target(npc, st)
+	local now = time_global()
+	if not st.selected_id then
+		st.search_at = st.search_at or now + search_interval
+		if now < st.search_at then
+			return false
+		end
+		st.search_at = now + search_interval
+	end
+
+	local smart = xr_gulag.get_npc_smart(npc)
+	local info = smart and smart.npc_info[npc:id()]
+	local job = info and info.job
+	if not job or (job.exclusive and xr_logic.pick_section_from_condlist(db.actor, npc, st.allow) == "false") then
+		return cancel_selection(st)
+	end
+
+	local name = smart:name()
+	if st.selected_id then
+		if st.smart_name == name and selected_fire(st) then
+			return true
+		end
+		return cancel_selection(st)
+	end
+
+	local fires = db.campfire_table_by_smart_names[name]
+	if not fires then
+		return false
+	end
+
+	for id, binder in pairs(fires) do
+		if not already_selected[id] and binder.object and binder.campfire and not binder.campfire:is_on() then
+			already_selected[id] = npc:id()
+			st.selected_id = id
+			st.smart_name = name
+			st.vid = binder.object:level_vertex_id()
+			st.pos = binder.object:position()
+			st.state = st.pos:distance_to_sqr(npc:position()) > 900 and "rush" or "patrol"
+			return true
+		end
+	end
+	return false
+end
+
+class "eva_turn_on_campfire" (property_evaluator)
+function eva_turn_on_campfire:__init(npc,name,storage) super (nil,name)
+	self.st = storage
+end
+
+function eva_turn_on_campfire:evaluate()
+	local npc = self.object
+	local state = db.storage[npc:id()]
+	if not state or state.active_scheme == "camper" or not npc:alive() or IsWounded(npc)
+		or xr_danger.has_danger(npc) or npc:best_enemy() or xr_conditions.surge_started() then
+		return cancel_selection(self.st)
+	end
+
+	return find_valid_target(npc, self.st)
+end
+
+class "act_turn_on_campfire" ( action_base )
+function act_turn_on_campfire:__init(npc,name,storage)  super (nil,name)
+	self.st = storage
+end
+function act_turn_on_campfire:initialize()
+	local npc = self.object
+	npc:set_desired_position()
+	npc:set_desired_direction()
+	npc:set_path_type(game_object.level_path)
+	self.st.vid = utils.send_to_nearest_accessible_vertex(npc,self.st.vid,"turn_on_campfire")
+	state_mgr.set_state(npc,self.st.state or "patrol")
+	action_base.initialize(self)
+end
+
+function act_turn_on_campfire:execute()
+	action_base.execute(self)
+
+	local npc = self.object
+	if not selected_fire(self.st) then
+		cancel_selection(self.st)
+		return
+	end
+
+	if state_mgr.get_state(npc) == "light_campfire" then
+		local now = time_global()
+		self.st.light_at = self.st.light_at or now + animation_timeout
+		if now >= self.st.light_at then
+			light_campfire(npc)
+		end
+		return
+	end
+
+	local pos = self.st.pos
+	local dist = pos:distance_to_sqr(npc:position())
+	if (npc:level_vertex_id() == self.st.vid or dist <= 1.5) then
+		state_mgr.set_state(npc, "light_campfire",nil,nil,{look_position = pos})
+	else
+		if (npc:path_type() ~= game_object.level_path) then
+			npc:set_path_type(game_object.level_path)
+		end
+		state_mgr.set_state(npc,self.st.state or "patrol")
+		self.st.vid = utils.send_to_nearest_accessible_vertex(npc, self.st.vid,"turn_on_campfire")
+	end
+end
+
+function act_turn_on_campfire:finalize()
+	action_base.finalize(self)
+	cancel_selection(self.st)
+end
+
+----------------------------------------------------------------------------------------------------------------------
+-- 													BINDER
+----------------------------------------------------------------------------------------------------------------------
+function setup_generic_scheme(npc,ini,scheme,section,stype,temp)
+	xr_logic.assign_storage_and_bind(npc,ini,scheme,section,temp)
+end
+
+function add_to_binder(npc,char_ini,scheme,section,st,temp)
+	local manager = npc:motivation_action_manager()
+
+	if (not npc:alive()) or (npc:character_community() == "zombied" or npc:section() == "actor_visual_stalker") then
+		manager:add_evaluator(evaid,property_evaluator_const(false))
+	else
+		manager:add_evaluator(evaid, eva_turn_on_campfire(npc,"eval_turn_on_campfire", st))
+	end
+
+	local wp = world_property
+
+	temp.action = act_turn_on_campfire(npc,"action_turn_on_campfire", st)
+	temp.action:add_precondition(wp(evaid, true))
+	temp.action:add_precondition(wp(stalker_ids.property_alive,true))
+	temp.action:add_precondition(wp(stalker_ids.property_enemy,false))
+	temp.action:add_precondition(wp(stalker_ids.property_danger,false))
+	temp.action:add_precondition(wp(stalker_ids.property_anomaly,false))
+
+	temp.action:add_effect(wp(evaid, false))
+	manager:add_action(actid,temp.action)
+end
+
+function configure_actions(npc,ini,scheme,section,stype,temp)
+	local wp = world_property
+
+	if (_G.schemes["gather_items"]) then
+		temp.action:add_precondition(wp(xr_gather_items.evaid, false))
+	end
+	temp.action:add_precondition(wp(xr_evaluators_id.wounded_exist,false))
+	if (_G.schemes["corpse_detection"]) then
+		temp.action:add_precondition(wp(xr_evaluators_id.corpse_exist,false))
+	end
+	temp.action:add_precondition(wp(xr_evaluators_id.stohe_meet_base + 1, false))
+	temp.action:add_precondition(wp(xr_evaluators_id.sidor_wounded_base, false))
+	temp.action:add_precondition(wp(xr_evaluators_id.abuse_base, false))
+
+	local manager = npc:motivation_action_manager()
+	local action
+	local p = {
+				xr_actions_id.state_mgr + 2,
+				xr_actions_id.alife
+	}
+	for i=1,#p do
+		action = manager:action(p[i])
+		if (action) then
+			action:add_precondition( wp(evaid,false) )
+		else
+			printf("coc_turn_on_campfire: no action id p[%s]",i)
+		end
+	end
+end
+
+function reset_generic_scheme(npc,scheme,section,stype,st)
+	if (st.turn_on_campfire) then
+		st.turn_on_campfire.allow = xr_logic.parse_condlist(npc, section, "turn_on_campfire", st.ini:r_string_ex(section,"turn_on_campfire") or "false")
+		cancel_selection(st.turn_on_campfire)
+	end
+end
+
+function npc_add_precondition(action)
+	action:add_precondition(world_property(evaid,false))
+end
+
+function is_under_turn_on_campfire(npc)
+	local mgr = npc:motivation_action_manager()
+
+	if not mgr:initialized() then
+		return false
+	end
+
+	return mgr:current_action_id() == actid
+end

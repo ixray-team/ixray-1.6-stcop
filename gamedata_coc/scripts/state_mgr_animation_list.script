@@ -799,7 +799,7 @@ animations = {
 		light_campfire	= {	prop	= { maxidle = 1,
 									sumidle = 1,
 									rnd = 100 },
-						into	= {	[0]	= {"cr_raciya_0_draw_0", "dinamit_1",{f=axr_turn_on_campfire.light_campfire}}},
+						into	= {	[0]	= {"cr_raciya_0_draw_0", "dinamit_1",{f=coc_turn_on_campfire.light_campfire}}},
 						out		= {	[0]	= {"cr_raciya_0_hide_0", "cr_raciya_0_hide_1"}},
 						idle	=  nil,
 						rnd		=  nil},
