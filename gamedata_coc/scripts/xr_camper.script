@@ -495,7 +495,7 @@ function add_to_binder(object, ini, scheme, section, storage)
 	end
 	
 	if (_G.schemes["turn_on_campfire"]) then 
-		action = manager:action(axr_turn_on_campfire.actid)
+		action = manager:action(coc_turn_on_campfire.actid)
 		action:add_precondition(world_property(xr_evaluators_id.stohe_camper_base + 1,true))
 	end
 	

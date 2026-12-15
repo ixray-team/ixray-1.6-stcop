@@ -4,26 +4,6 @@
 -- name your campfires in SDK <smart_name>_campfire_<number> if you want them to be lit by NPCs
 
 
--- For use with Marshal save state system
-local function save_state(m_data)
-	--alun_utils.debug_write("bind_campfire:save_state")
-	empty_table(m_data.campfire_states)
-	for smart,t in pairs(db.campfire_table_by_smart_names) do 
-		for id,binder in pairs(t) do 
-			if (binder and binder.campfire) then
-				if (binder.campfire:is_on()) then 
-					if not (m_data.campfire_states) then 
-						m_data.campfire_states = {}
-					end
-					m_data.campfire_states[id] = true
-				end
-			end
-		end
-	end
-end 
-
--------------------------------------------------------------------
--------------------------------------------------------------------
 function bind(obj)
 	obj:bind_object(campfire_binder(obj))
 end
@@ -33,9 +13,6 @@ end
 class "campfire_binder" (object_binder)
 function campfire_binder:__init(obj) super(obj)
 	self.campfire = obj:get_campfire()
-	if (USE_MARSHAL) then 
-		RegisterScriptCallback("save_state",save_state)
-	end
 end
 
 function campfire_binder:reload(section)
@@ -53,55 +30,34 @@ function campfire_binder:net_spawn(server_object)
 
 	local id = self.object:id()
 	local m_data = alife_storage_manager.get_state()
-	if (m_data and m_data.campfire_states and m_data.campfire_states[id]) then 
-		-- do not turn off campfire on game load
-		m_data.campfire_states[id] = nil
-	else
-		if (self.campfire and self.campfire:is_on()) then
-			self.campfire:turn_off()
+	local saved = m_data and m_data.campfire_states
+	if saved and saved[id] then
+		saved[id] = nil
+		if self.campfire and not self.campfire:is_on() then
+			self.campfire:turn_on()
 		end
-		
-		--if (render_get_dx_level() == 655361) then 
-		--	self.object:disable_anomaly()
-		--end
+	elseif self.campfire and self.campfire:is_on() then
+		self.campfire:turn_off()
 	end
-	
+
 	local smart_name = string.gsub(self.object:name(), "_campfire_%d*", "")
 	if SIMBOARD.smarts_by_names[smart_name] then
-		if db.campfire_table_by_smart_names[smart_name] == nil then
-			db.campfire_table_by_smart_names[smart_name] = {}
-		end
-		db.campfire_table_by_smart_names[smart_name][id] = self
+		local fires = db.campfire_table_by_smart_names
+		fires[smart_name] = fires[smart_name] or {}
+		fires[smart_name][id] = self
+		self.smart_name = smart_name
 	end
-	
-	--[[
-	self.object:set_callback(callback.use_object, self.use_campfire, self)
-	
-	if (self.campfire) then
-		if (self.campfire:is_on()) then
-			self.object:set_tip_text("st_ignite_fire")
-		else 
-			self.object:set_tip_text("st_extinguish_fire")
-		end
-	end
-	--]]
-	
+
 	return true
 end
 
 function campfire_binder:net_destroy(server_object)
-	local smart_name = string.gsub(self.object:name(), "_campfire_%d*", "")
-	if SIMBOARD.smarts_by_names[smart_name] then
-		if (db.campfire_table_by_smart_names[smart_name]) then 
-			db.campfire_table_by_smart_names[smart_name][self.object:id()] = nil
-		end
+	local fires = db.campfire_table_by_smart_names[self.smart_name]
+	local id = self.object:id()
+	if fires and rawequal(fires[id], self) then
+		fires[id] = nil
+		coc_turn_on_campfire.already_selected[id] = nil
 	end
-	
-	--[[
-	self.object:set_callback(callback.use_object, nil)
-	self.object:set_tip_text("")
-	--]]
-	
 	object_binder.net_destroy(self)
 end 
 
