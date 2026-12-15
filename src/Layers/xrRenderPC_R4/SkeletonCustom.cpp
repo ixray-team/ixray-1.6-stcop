@@ -947,6 +947,18 @@ void CKinematics::LL_RestoreTexture(u16 bone_id)
 	}
 }
 
+void CKinematics::LL_SetTexture(const shared_str& source_name, LPCSTR texture_name)
+{
+	for (dxRender_Visual* V : children)
+	{
+		if (V->orig_texture_name == source_name)
+		{
+			V->texture_name = texture_name;
+			V->reload_shader();
+		}
+	}
+}
+
 xr_vector<IRenderVisual*>& CKinematics::LL_GetChilds()
 {
 	return reinterpret_cast<xr_vector<IRenderVisual*>&>(children);

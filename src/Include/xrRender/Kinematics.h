@@ -98,6 +98,7 @@ virtual	const IBoneData&		_BCL	GetBoneData(u16 bone_id) const = 0;
 	virtual void						LL_RestoreTexture() {};
 	virtual void						LL_SetTexture(u16 bone_id, LPCSTR tex_name) {};
 	virtual void						LL_RestoreTexture(u16 bone_id) {};
+	virtual void						LL_SetTexture(const shared_str& source_name, LPCSTR tex_name) {};
 
 	virtual xr_vector<IRenderVisual*>& LL_GetChilds() { static xr_vector<IRenderVisual*>  childs; return childs; };
 	// Main functionality

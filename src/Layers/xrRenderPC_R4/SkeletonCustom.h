@@ -344,6 +344,7 @@ public:
 	virtual void					LL_RestoreTexture() override;
 	virtual void					LL_SetTexture(u16 bone_id, LPCSTR tex_name) override;
 	virtual void					LL_RestoreTexture(u16 bone_id) override;
+	virtual void					LL_SetTexture(const shared_str& source_name, LPCSTR tex_name) override;
 
 	virtual xr_vector<IRenderVisual*>& LL_GetChilds() override;
 
