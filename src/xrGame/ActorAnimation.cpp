@@ -97,6 +97,20 @@ void  CActor::ShoulderCallback(CBoneInstance* B)
 	spin.setXYZ			(-bone_pitch,bone_yaw,bone_roll);
 	B->mTransform.mulA_43(spin);
 	B->mTransform.c		= c;
+	if (A->WorldAimWeight > 0.f)
+	{
+		Fvector Forward, Axis;
+		B->mTransform.transform_dir(Forward, A->WorldAimLocal);
+		Axis.crossproduct(Forward, A->WorldAimDirection);
+		const float Sine = Axis.magnitude();
+		if (Sine > EPS && Forward.dotproduct(A->WorldAimDirection) > 0.f)
+		{
+			const float Angle = std::asin(std::min(Sine, 0.5f));
+			spin.rotation(Axis.div(Sine), Angle * A->WorldAimWeight);
+			B->mTransform.mulA_43(spin);
+			B->mTransform.c = c;
+		}
+	}
 }
 void  CActor::HeadCallback(CBoneInstance* B)
 {

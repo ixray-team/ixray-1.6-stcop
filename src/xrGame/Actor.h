@@ -485,6 +485,13 @@ public:
 	void					SetCallbacks		();
 	void					ResetCallbacks		();
 	float WorldGesture = 0.f;
+	void UpdateWorldAim();
+	Fvector WorldCameraTarget();
+	Fvector WorldAimLocal = zero_vel;
+	Fvector WorldAimDirection = zero_vel;
+	float WorldAimWeight = 0.f;
+	u16 WorldAimShoulder = BI_NONE;
+	u16 WorldAimItem = u16(-1);
 	static void _BCL WristCallback(CBoneInstance* Bone);
 	static void _BCL ThumbCallback(CBoneInstance* Bone);
 	static void		_BCL	Spin0Callback		(CBoneInstance*);

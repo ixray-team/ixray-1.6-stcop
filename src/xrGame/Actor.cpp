@@ -2148,6 +2148,7 @@ void CActor::UpdateCL()
 	Check_for_AutoPickUp();
 
 	cam_Update(Device.fTimeDelta, current_fov);
+	UpdateWorldAim();
 
 	if (Level().CurrentEntity() == this)
 	{

@@ -907,6 +907,8 @@ void	CActor::SetCallbacks()
 				V->LL_GetBoneInstance(Id).set_callback(bctCustom, Callback, this);
 			}
 		};
+		WorldAimShoulder = shoulder_bone;
+		WorldAimWeight = 0.f;
 		Bind("bip01_r_hand", WristCallback);
 		Bind("bip01_r_finger0", ThumbCallback);
 	}

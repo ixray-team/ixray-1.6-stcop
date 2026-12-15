@@ -133,7 +133,13 @@ void CWeapon::UpdateXForm	()
 		boneL				= boneR2;
 
 	Fmatrix mL, mR;
-	if (go->cast_actor()) {
+	if (WorldOffsets && go->cast_actor() && !go->cast_actor()->HUDview() && !m_strapped_mode_rifle)
+	{
+		// Sample both orientation and translation from the same completed skeleton pose.
+		V->LL_GetBoneLocalTransform(boneL, mL);
+		V->LL_GetBoneLocalTransform(boneR, mR);
+	}
+	else if (go->cast_actor()) {
 		V->Bone_GetAnimPos(mL, boneL, u8(-1), false);
 		V->Bone_GetAnimPos(mR, boneR, u8(-1), false);
 	}
@@ -169,6 +175,16 @@ void CWeapon::UpdateXForm	()
 		UpdatePosition_alt(mRes);
 	else
 		UpdatePosition(mRes);
+}
+
+bool CWeapon::UpdateWorldAimTransform()
+{
+	if (!WorldOffsets || !WorldSlot || !WorldModelProfile.size() || cast_weapon_knife() || render_item_ui_query())
+	{
+		return false;
+	}
+	UpdateXForm();
+	return !m_strapped_mode && !m_strapped_mode_rifle;
 }
 
 void CWeapon::UpdateFireDependencies_internal(bool need_invalidate)

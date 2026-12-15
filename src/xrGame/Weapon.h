@@ -607,6 +607,7 @@ public:
 	const char* WorldReloadAction() const { return WorldTorsoAction.c_str(); }
 	const CBlend* WorldReloadBlend() const;
 	float WorldGestureWeight() const;
+	bool UpdateWorldAimTransform();
 
 protected:
 	void PlayWorldMotion(const char* Action, const char* Fallback = nullptr);

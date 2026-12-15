@@ -5,6 +5,7 @@
 
 #include "Actor.h"
 #include "ActorEffector.h"
+#include "../Include/xrRender/Kinematics.h"
 #include "Missile.h"
 #include "Inventory.h"
 #include "InventoryVolumeSystem.h"
@@ -119,6 +120,88 @@ float CActor::GetAgility() const
 	return Agility;
 }
 
+Fvector CActor::WorldCameraTarget()
+{
+	const float Distance = clampr(HUD().GetCurrentRayQuery().range, 10.f, 1000.f);
+	return Fvector(Cameras().Position()).mad(Cameras().Direction(), Distance);
+}
+
+void CActor::UpdateWorldAim()
+{
+	if (WorldAimShoulder == BI_NONE || !IsGameTypeSingle() || !IsFocused() || HUDview() || !g_Alive() || !Visual() || Holder())
+	{
+		WorldAimWeight = 0.f;
+		return;
+	}
+
+	auto* Active = inventory().ActiveItem();
+	auto* Item = Active ? Active->cast_weapon() : nullptr;
+	if (!Item || WorldAimItem != Item->ID())
+	{
+		WorldAimWeight = 0.f;
+		WorldAimItem = Item ? Item->ID() : u16(-1);
+	}
+
+	const float Step = Device.fTimeDelta * 6.f;
+	if (!Item || m_bAnimOverride || m_bAnimTorsoPlayed || IsSafemode() || (mstate_real & (mcClimb | mcSprint)) ||
+		HudAnimator()->CurrentAnimator())
+	{
+		WorldAimWeight = std::max(0.f, WorldAimWeight - Step);
+		return;
+	}
+
+	const u32 State = Item->GetState();
+	const bool Idle = State == CWeapon::eIdle;
+	if ((!Idle && State != CWeapon::eFire && State != CWeapon::eFire2 && State != CWeapon::ePump) || !Item->UpdateWorldAimTransform())
+	{
+		WorldAimWeight = std::max(0.f, WorldAimWeight - Step);
+		return;
+	}
+
+	// Store a neutral direction relative to the shoulders. Keep it during the
+	// action so that the animated recoil and the left hand travel are preserved.
+	if (Idle)
+	{
+		Fmatrix Shoulder, Inverse;
+		Visual()->dcast_PKinematics()->LL_GetBoneWorldTransform(WorldAimShoulder, XFORM(), Shoulder);
+		Inverse.invert(Shoulder);
+		Fvector Local;
+		Inverse.transform_dir(Local, Item->XFORM().k);
+		if (Local.square_magnitude() < EPS || Item->XFORM().k.dotproduct(Cameras().Direction()) < 0.7f)
+		{
+			WorldAimWeight = std::max(0.f, WorldAimWeight - Step);
+			return;
+		}
+		Local.normalize();
+		if (WorldAimWeight == 0.f)
+		{
+			WorldAimLocal = Local;
+		}
+		else
+		{
+			WorldAimLocal.lerp(WorldAimLocal, Local, std::min(1.f, Step * 2.f));
+			WorldAimLocal.normalize_safe();
+		}
+	}
+	else if (WorldAimWeight == 0.f)
+	{
+		return;
+	}
+
+	Fvector Origin, Direction;
+	Item->XFORM().transform_tiny(Origin, Item->vLoadedFirePoint);
+	Direction.sub(WorldCameraTarget(), Origin).normalize_safe();
+	Fmatrix Inverse;
+	Inverse.invert(XFORM());
+	Inverse.transform_dir(WorldAimDirection, Direction);
+	WorldAimWeight = std::min(1.f, WorldAimWeight + Step);
+	if (READ_IF_EXISTS(pSettings, r_bool, "world_torso", "trace", false))
+	{
+		const float Cosine = clampr(Direction.dotproduct(Item->XFORM().k), -1.f, 1.f);
+		Msg("* [world_torso] aim %d %u %.3f", int(cam_active), State, rad2deg(std::acos(Cosine)));
+	}
+}
+
 void CActor::g_fireParams(const CHudItem* pHudItem, Fvector& fire_pos, Fvector& fire_dir)
 {
 	CHudItem* casted_hud_item = const_cast<CHudItem*>(pHudItem);
@@ -184,10 +267,7 @@ void CActor::g_fireParams(const CHudItem* pHudItem, Fvector& fire_pos, Fvector& 
 
 			if (pWeap->get_LastFD().dotproduct(Cameras().Direction()) >= 0.7f)
 			{
-				float pick_dist = HUD().GetCurrentRayQuery().range;
-				clamp(pick_dist, 10.f, 1000.f);
-				Fvector picked_pos = Fvector(Cameras().Position()).mad(Cameras().Direction(), pick_dist);
-				fire_dir = Fvector().sub(picked_pos, fire_pos).normalize_safe();
+				fire_dir = Fvector().sub(WorldCameraTarget(), fire_pos).normalize_safe();
 			}
 		}
 	}
