@@ -23,6 +23,10 @@ local function release_npc(npc)
 	if state and state.fight_from_cover then
 		release_vertex(npc, state.fight_from_cover)
 	end
+	if state and state.npc_vs_heli then
+		release_vertex(npc, state.npc_vs_heli)
+		state.npc_vs_heli.heli_id = nil
+	end
 end
 
 function on_game_start()
@@ -134,13 +138,13 @@ function action_fight_from_cover:try_go_cover(npc, ene_pos, point)
 	return reserve_vertex(npc, self.st, vid or point)
 end
 
-function action_fight_from_cover:try_to_strafe(npc)
+function try_to_strafe(npc, st)
 	local base = npc:level_vertex_id()
 	for side = -1, 1, 2 do
 		local dir = vector_rotate_y(utils.vector_copy_by_val(npc:direction()), side * math.random(87, 93))
 		for radius = 4, 2, -1 do
 			local vid = level.vertex_in_direction(base, dir, radius)
-			if reserve_vertex(npc, self.st, vid) then
+			if reserve_vertex(npc, st, vid) then
 				return vid
 			end
 		end
@@ -259,7 +263,7 @@ function action_fight_from_cover:execute()
 	end
 
 	if not self:try_go_cover(npc, ene_pos, point) then
-		self:try_to_strafe(npc)
+		try_to_strafe(npc, self.st)
 	end
 end
 

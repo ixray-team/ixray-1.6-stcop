@@ -480,7 +480,7 @@ function add_to_binder(object, ini, scheme, section, storage)
 	end
 	
 	if (_G.schemes["npc_vs_heli"]) then 
-		action = manager:action(axr_npc_vs_heli.actid)
+		action = manager:action(coc_npc_vs_heli.actid)
 		action:add_precondition(world_property(xr_evaluators_id.stohe_camper_base + 1,true))
 	end
 
