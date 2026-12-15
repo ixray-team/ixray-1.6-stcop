@@ -233,14 +233,13 @@ function music_select_section(number)
 end
 
 function stop_combat(object_id)
+	combat_table[object_id] = nil
+	suspence_table[object_id] = nil
 	if play_combat == 1 then
-		--printf("object_id = "..object_id)
-		combat_table[object_id] = nil
 		stop_combat_sound()
 	elseif play_combat == 2 then
-		suspence_table[object_id] = nil
 		stop_suspence()
-	end	
+	end
 end
 
 local function play_music(mode, object_id)
@@ -275,21 +274,19 @@ end
 
 local function play_local_combat(actor, object, actor_pos, object_id)
 	local best_enemy = object:best_enemy()
-	if best_enemy and best_enemy:id() == actor:id() then
-		-- local distance_to_enemy = actor_pos:distance_to_sqr(object:position())			
-		-- if distance_to_enemy < max_suspence_limit then
-		if object:see(actor) then			
-			play_consider_silence_zone(actor_pos, object_id, 1)
-			return true
-		else
-			if play_combat ~= 2 then
-				combat_table[object_id] = nil
-				stop_combat_sound()
-			end
-			return false
-		end	
+	if best_enemy and best_enemy:id() == actor:id() and object:see(actor) then
+		play_consider_silence_zone(actor_pos, object_id, 1)
+		return true
 	end
-end	
+
+	if combat_table[object_id] then
+		combat_table[object_id] = nil
+		if play_combat == 1 then
+			stop_combat_sound()
+		end
+	end
+	return false
+end
 
 local function play_local_suspence(actor, object, actor_pos, object_id)
 	local visibility = actor:see(object)
