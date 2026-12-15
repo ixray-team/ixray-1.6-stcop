@@ -65,12 +65,6 @@ function check_smart_under_faction_control(tsk,task_id)
 	--	return "fail"
 	--end
 
-	--[[
-	local last_target_id = utils.load_var(db.actor,task_id.."_target_id")
-	if (last_target_id and axr_task_manager.actor_tagged_squad_by_id[last_target_id] ~= true) then
-		return "fail"
-	end
-	--]]
 	
 	if (smart.faction_controlled) then
 		local a_to_f = {	["actor_stalker"] = "stalker",
@@ -144,12 +138,6 @@ function specific_check_smart_under_faction_control(tsk,task_id)
 	--	return "fail"
 	--end
 
-	--[[
-	local last_target_id = utils.load_var(db.actor,task_id.."_target_id")
-	if (last_target_id and axr_task_manager.actor_tagged_squad_by_id[last_target_id] ~= true) then
-		return "fail"
-	end
-	--]]
 
 	if (smart.faction_controlled) then
 		local a_to_f = {	["actor_stalker"] = "stalker",
@@ -216,7 +204,7 @@ function hostage_task(tsk,task_id)
 			tsk.stage = 1
 		end
 	elseif (tsk.stage == 1) then
-		if not (axr_task_manager.is_task_giver_valid(tsk)) then
+		if not (coc_task_manager.is_task_giver_valid(tsk)) then
 			local hud = get_hud()
 			if (hud) then
 				hud:HideActorMenu()
@@ -227,12 +215,12 @@ function hostage_task(tsk,task_id)
 end 
 
 function bounty_task(tsk,task_id)
-	if not (axr_task_manager.is_task_giver_valid(tsk)) then 
+	if not (coc_task_manager.is_task_giver_valid(tsk)) then
 		return "fail"
 	end 
 	
 	if (tsk.stage == 0) then
-		local id = axr_task_manager.bounties_by_id[task_id]
+		local id = coc_task_manager.bounties_by_id[task_id]
 		if not (id) then
 			return "fail"
 		end
@@ -256,7 +244,7 @@ function actor_has_fetch_item(tsk,task_id)
 	if not (db.actor) then 
 		return 
 	end
-	--if not (axr_task_manager.is_task_giver_valid(tsk)) then 
+	--if not (coc_task_manager.is_task_giver_valid(tsk)) then
 	--	return "fail"
 	--end
 	local section = db.actor and utils.load_var(db.actor,task_id.."_fetch")

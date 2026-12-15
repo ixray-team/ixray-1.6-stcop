@@ -1,0 +1,177 @@
+-- CoC dialogue tasks, based on Alundaio's task manager extension.
+bounties_by_id = {}
+available_tasks = {}
+ongoing_tasks = {}
+finished_tasks = {}
+
+local function npc_on_death_callback(npc)
+	local id = npc:id()
+	for task_id, target_id in pairs(bounties_by_id) do
+		if target_id == id then
+			local tsk = task_manager.get_task_manager().task_info[task_id]
+			if tsk and tsk.stage == 0 then
+				tsk.stage = 1
+			end
+		end
+	end
+end
+
+local function squad_on_npc_death(squad, se_npc)
+	local successor = squad:npc_count() > 0 and squad:commander_id() or nil
+	for task_id, tsk in pairs(task_manager.get_task_manager().task_info) do
+		if tsk.task_giver_id == se_npc.id then
+			tsk.task_giver_id = nil
+			if successor ~= se_npc.id and string.match(task_id, "^simulation_task_") then
+				tsk.task_giver_id = successor
+			end
+		end
+	end
+end
+
+local function save_state(m_data)
+	m_data.bounties_by_id = bounties_by_id
+end
+
+local function load_state(m_data)
+	bounties_by_id = m_data.bounties_by_id or {}
+	m_data.bounties_by_id = nil
+end
+
+function on_game_start()
+	RegisterScriptCallback("npc_on_death_callback", npc_on_death_callback)
+	RegisterScriptCallback("squad_on_npc_death", squad_on_npc_death)
+	RegisterScriptCallback("save_state", save_state)
+	RegisterScriptCallback("load_state", load_state)
+end
+
+function task_prefix(npc, is_sim)
+	local st = db.storage[npc:id()]
+	local section = st and st.ini and st.section_logic and st.ini:r_string_ex(st.section_logic, "task_section")
+	if section then
+		return section.."_task_"
+	end
+	if is_sim then
+		return "simulation_task_"
+	end
+
+	local name = npc:section()
+	if name == "m_trader" then
+		name = npc:name()
+	end
+	return name.."_task_"
+end
+
+function first_task(tasks, npc)
+	local list = tasks[npc:id()]
+	return list and list[1]
+end
+
+function generate_available_tasks(npc, is_sim)
+	local id = npc:id()
+	local offers = empty_table(available_tasks[id])
+	available_tasks[id] = offers
+
+	local st = db.storage[id]
+	if is_sim then
+		if not st or st.dyn_quest_rand == "nil" then
+			return
+		end
+		-- Keep the same offer (including no offer) until the NPC goes offline.
+		if not st.dyn_quest_rand and math.random(100) < 30 then
+			st.dyn_quest_rand = "nil"
+			return
+		end
+	end
+
+	local prefix = task_prefix(npc, is_sim)
+	local tasks = task_manager.get_task_manager().task_info
+	local community = is_sim and character_community(npc)
+	local ini = task_manager.task_ini
+	local index = 1
+	while ini:section_exist(prefix..index) do
+		local task_id = prefix..index
+		if not tasks[task_id] and xr_conditions.has_completed_task_prerequisites(nil, nil, {task_id}) then
+			if not is_sim then
+				table.insert(offers, task_id)
+			elseif alun_utils.parse_list(ini, task_id, "sim_communities", true)[community] then
+				if st.dyn_quest_rand == task_id then
+					offers[1] = task_id
+					return
+				elseif not st.dyn_quest_rand then
+					table.insert(offers, task_id)
+				end
+			end
+		end
+		index = index + 1
+	end
+
+	if is_sim and #offers > 0 then
+		st.dyn_quest_rand = offers[math.random(#offers)]
+		empty_table(offers)
+		offers[1] = st.dyn_quest_rand
+	end
+end
+
+function completion_stage(task_id)
+	return task_manager.task_ini:r_float_ex(task_id, "stage_complete") or 255
+end
+
+function collect_tasks(npc, is_sim, finished)
+	local id = npc:id()
+	local lists = finished and finished_tasks or ongoing_tasks
+	local list = empty_table(lists[id])
+	lists[id] = list
+
+	local tasks = task_manager.get_task_manager().task_info
+	local ini = task_manager.task_ini
+	local prefix = task_prefix(npc, is_sim)
+	local index = 1
+	while ini:section_exist(prefix..index) do
+		local task_id = prefix..index
+		local tsk = tasks[task_id]
+		if tsk and tsk.stage and tsk.status ~= "fail" and tsk.status ~= "completed"
+			and (not is_sim or tsk.task_giver_id == id) and db.actor:get_task(task_id, true) then
+			local stage = completion_stage(task_id)
+			if finished and tsk.stage == stage then
+				table.insert(list, task_id)
+			elseif not finished and tsk.stage < stage and ini:r_bool_ex(task_id, "can_cancel", true) then
+				table.insert(list, task_id)
+			end
+		end
+		index = index + 1
+	end
+end
+
+function generate_ongoing_tasks(npc, is_sim)
+	collect_tasks(npc, is_sim, false)
+end
+
+function generate_finished_tasks(npc, is_sim)
+	collect_tasks(npc, is_sim, true)
+end
+
+function trigger_fetch_func(task_id)
+	local fetch = task_manager.task_ini:r_string_ex(task_id, "fetch_func")
+	if fetch then
+		local condlist = xr_logic.parse_condlist(db.actor, "task_manager", "condlist", fetch)
+		if condlist then
+			xr_logic.pick_section_from_condlist(db.actor, db.actor, condlist)
+		end
+	end
+end
+
+function is_task_on_complete_stage(task_id)
+	local tsk = task_manager.get_task_manager().task_info[task_id]
+	return tsk ~= nil and tsk.stage == completion_stage(task_id)
+end
+
+function is_task_giver_valid(tsk)
+	local giver = tsk.task_giver_id and alife_object(tsk.task_giver_id)
+	if not giver then
+		return false
+	end
+
+	local class_id = giver:clsid()
+	return class_id == clsid.online_offline_group_s or class_id == clsid.script_trader
+		or (IsStalker(nil, class_id) and giver:alive()) or false
+end
