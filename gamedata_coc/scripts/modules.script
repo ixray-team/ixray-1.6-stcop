@@ -100,7 +100,7 @@ LoadScheme("sr_crow_spawner",					"sr_crow_spawner",	stype_restrictor)
 LoadScheme("sr_silence",						"sr_silence",		stype_restrictor)
 LoadScheme("sr_deimos",							"sr_deimos",		stype_restrictor)
 ----------
-LoadScheme("axr_beh",				"beh",						stype_stalker)
+LoadScheme("coc_beh",				"beh",						stype_stalker)
 LoadScheme("xr_campfire_point",		"campfire_point",			stype_stalker)
 
 

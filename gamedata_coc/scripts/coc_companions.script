@@ -341,6 +341,16 @@ end
 
 function companion_remove_waypoints(npc)
 	npc:disable_info_portion("npcx_beh_patrol_mode")
+	local state = db.storage[npc:id()]
+	local beh = state and state.beh
+	if beh then
+		beh.path_index = 1
+		beh.path_reverse = nil
+		beh.am_i_reached = nil
+		beh.wait_delay = nil
+	end
+	utils.save_var(npc,"path_index",1)
+
 	local i = 1
 	local p = utils.se_obj_load_var(npc:id(),npc:name(),"pathpoint"..i)--utils.load_var(npc,"pathpoint"..tostring(i))
 	while p do
