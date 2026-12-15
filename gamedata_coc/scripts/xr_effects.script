@@ -2998,7 +2998,8 @@ function scenario_autosave(actor, npc, p)
 	--release_body_manager.get_release_body_manager():clear()
 
 	if IsImportantSave() then
-		local prefix = axr_misery and axr_misery.ActorClass or user_name()
+		local options = xr_conditions.misery_options()
+		local prefix = options and options.ActorClass or user_name()
 		local save_param = prefix.." - "..game.translate_string(save_name)
 
 		exec_command("save "..save_param)

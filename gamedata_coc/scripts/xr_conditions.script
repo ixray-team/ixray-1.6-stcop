@@ -2144,12 +2144,23 @@ function npc_surrendered_any(actor,npc,p)
 	return st and st.victim_surrender >= 0 and st.victim_surrender < alife_const.invalid_object_id - 1 or false
 end
 
+-- Optional addon. Avoid asking the script loader for a missing namespace.
+function misery_options()
+	local options = rawget(_G, "axr_misery")
+	if not options and getFS():exist("$game_scripts$", "axr_misery.script") then
+		options = _G.axr_misery
+	end
+	return options
+end
+
 function actor_class(actor,npc,p)
-	return p and p[1] and axr_misery and axr_misery.ActorClass == p[1] or false
+	local options = misery_options()
+	return p and p[1] and options and options.ActorClass == p[1] or false
 end
 
 function black_road_enabled(actor,npc,p)
-	return axr_misery and axr_misery.MiseryBlackRoad or false
+	local options = misery_options()
+	return options and options.MiseryBlackRoad or false
 end
 
 -- Returns true if a squad behavior equals given
