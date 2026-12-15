@@ -11,6 +11,7 @@ UIWorldPartition::UIWorldPartition()
 	CanvasMin = ImVec2(0, 0);
 	CanvasSize = ImVec2(1, 1);
 	NeedFit = true;
+	LastFitBounds.invalidate();
 	RectSelecting = false;
 	RectStart = ImVec2(0, 0);
 	EditCellSize = GWorldPartition.GetCellSize();
@@ -89,7 +90,10 @@ void UIWorldPartition::DrawToolbar()
 
 	ImGui::SameLine();
 	if (ImGui::Button(ICON_FA_EXPAND " Fit"))
+	{
+		AutoFit = true;
 		FitView();
+	}
 
 	bool Enabled = GWorldPartition.IsEnabled();
 	if (ImGui::Checkbox("Enabled", &Enabled))
@@ -143,6 +147,7 @@ void UIWorldPartition::FitView()
 		return;
 	}
 
+	LastFitBounds = Bounds;
 	ViewX = (Bounds.min.x + Bounds.max.x) * 0.5f;
 	ViewZ = (Bounds.min.z + Bounds.max.z) * 0.5f;
 
@@ -181,10 +186,23 @@ void UIWorldPartition::DrawCanvas()
 	CanvasSize.x = std::max(CanvasSize.x, 50.0f);
 	CanvasSize.y = std::max(CanvasSize.y, 50.0f);
 
-	if (NeedFit && GWorldPartition.HasBounds())
+	// A new level, or a level that has no objects yet, fits again
+	const xr_string& LevelName = Tools->GetEditFileName();
+	if (LevelName != LastLevelName || !GWorldPartition.HasBounds())
 	{
-		FitView();
-		NeedFit = false;
+		LastLevelName = LevelName;
+		AutoFit = true;
+	}
+
+	if (GWorldPartition.HasBounds())
+	{
+		const Fbox& Bounds = GWorldPartition.GetBounds();
+		const bool BoundsChanged = !Bounds.min.similar(LastFitBounds.min) || !Bounds.max.similar(LastFitBounds.max);
+		if (NeedFit || (AutoFit && BoundsChanged))
+		{
+			FitView();
+			NeedFit = false;
+		}
 	}
 
 	ImGui::InvisibleButton("Canvas", CanvasSize, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight | ImGuiButtonFlags_MouseButtonMiddle);
@@ -198,9 +216,11 @@ void UIWorldPartition::DrawCanvas()
 		const ImVec2 Delta = ImGui::GetIO().MouseDelta;
 		ViewX -= Delta.x / Zoom;
 		ViewZ += Delta.y / Zoom;
+		AutoFit = false;
 	}
 	if (Hovered && ImGui::GetIO().MouseWheel != 0.0f)
 	{
+		AutoFit = false;
 		float BeforeX, BeforeZ;
 		ScreenToWorld(Mouse, BeforeX, BeforeZ);
 		Zoom = std::clamp(Zoom * powf(1.2f, ImGui::GetIO().MouseWheel), 0.0005f, 100.0f);

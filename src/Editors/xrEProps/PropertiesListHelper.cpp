@@ -85,6 +85,13 @@ MultiChooseValue* CPropHelper::CreateChooseTexture(PropItemVec& items, shared_st
 {
     MultiChooseValue* cv = Append(items, key, new MultiChooseValue(), PROP_CHOOSE_TEXTURE);
     cv->Owner()->IsTextureItem = true;
+
+    // Multi-selection: merge sub-values into the first value's sub-items so edits apply to all of them.
+    MultiChooseValue* Front = static_cast<MultiChooseValue*>(cv->Owner()->GetFrontValue());
+    if (Front != cv)
+    {
+        cv->Primary = Front;
+    }
     return cv;
 }
 //---------------------------------------------------------------------------
