@@ -553,12 +553,14 @@ void CSightManager::process_action					( float const time_delta )
 	VERIFY							(_valid(time_delta));
 	VERIFY							(_valid(s_factor_lerp_speed));
 
-//	if ( current_action().sight_type() == SightManager::eSightTypeAnimationDirection ) {
-//		m_current.m_spine.m_rotation			= Fidentity;
-//		m_current.m_shoulder.m_rotation			= Fidentity;
-//		m_current.m_head.m_rotation				= Fidentity;
-//		return;
-//	}
+	// The cover animation already turns the body. Do not add the previous look direction.
+	if (current_action().sight_type() == SightManager::eSightTypeAnimationDirection && object().movement().current_params().cover())
+	{
+		m_current.m_spine.m_rotation = Fidentity;
+		m_current.m_shoulder.m_rotation = Fidentity;
+		m_current.m_head.m_rotation = Fidentity;
+		return;
+	}
 
 	SBoneRotation const& head		= object().movement().m_head;
 	SBoneRotation const& body		= object().movement().m_body;
