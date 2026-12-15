@@ -1,0 +1,344 @@
+--[[
+	scheme_type: generic
+	author: Alundaio
+
+	Scripted combat scheme that forces npc to be cautious and fight from cover. If a home_point is set then they will try to cover near here.
+--]]
+
+--------------------------------------
+actid = 188118
+evaid = 188118
+--------------------------------------
+function release_vertex(npc, st)
+	if st.vid and db.used_level_vertex_ids[st.vid] == npc:id() then
+		db.used_level_vertex_ids[st.vid] = nil
+	end
+	st.vid = nil
+	st.__keep_point_until = nil
+	st.__keep_body_state_until = nil
+end
+
+local function release_npc(npc)
+	local state = db.storage[npc:id()]
+	if state and state.fight_from_cover then
+		release_vertex(npc, state.fight_from_cover)
+	end
+end
+
+function on_game_start()
+	RegisterScriptCallback("npc_on_net_destroy", release_npc)
+	RegisterScriptCallback("npc_on_death_callback", release_npc)
+end
+
+function get_fight_point(npc)
+	local point = utils.load_var(npc, "fight_from_point")
+	if type(point) == "number" and point >= 0 and point < 4294967295 then
+		return point
+	end
+end
+
+function set_fight_point(npc, vid)
+	if not vid or vid ~= utils.load_var(npc, "fight_from_point") then
+		release_npc(npc)
+	end
+	utils.save_var(npc, "fight_from_point", vid)
+end
+
+function reserve_vertex(npc, st, vid)
+	if not vid or vid < 0 or vid == npc:level_vertex_id() or not alun_utils.valid_vertex(npc, vid) then
+		return
+	end
+
+	local owner = db.used_level_vertex_ids[vid]
+	if owner and owner ~= npc:id() then
+		return
+	end
+
+	if st.vid ~= vid then
+		release_vertex(npc, st)
+		st.vid = vid
+	end
+	db.used_level_vertex_ids[vid] = npc:id()
+	npc:set_dest_level_vertex_id(vid)
+	return vid
+end
+
+class "evaluator_fight_from_cover" (property_evaluator)
+function evaluator_fight_from_cover:__init(npc,name,storage) super (nil, name)
+	self.st = storage
+end
+
+function evaluator_fight_from_cover:evaluate()
+	local npc = self.object
+	local st = db.storage[npc:id()]
+	if not st or not self.st.enabled or not npc:alive() or IsWounded(npc) then
+		return false
+	end
+	if st.active_scheme == "camper" or st.rx_dont_shoot or (st.help_wounded and st.help_wounded.selected_id) then
+		return false
+	end
+
+	if not get_fight_point(npc) then
+		return false
+	end
+
+	local bd = npc:best_danger()
+	if (bd) then
+		if (bd:type() == danger_object.grenade and st.danger_flag == true) then
+			return false
+		end
+	end
+
+	local be = npc:best_enemy()
+	if (be and be:alive() and not IsWounded(be)) then
+		return true
+	end
+
+	if (bd) then
+		if (bd:type() == danger_object.entity_corpse) then
+			return false
+		end
+		local bdo = bd:dependent_object() or bd:object()
+		if (IsStalker(bdo) or IsMonster(bdo)) and (npc:relation(bdo) >= game_object.enemy and xr_danger.danger_in_radius(npc,bd,bd:type()) and xr_combat_ignore.is_enemy(npc, bdo,true)) then
+			return true
+		end
+	end
+
+	return false
+end
+
+--------------------------------------------------------------------------------------
+--												ACTION FIGHT FROM COVER
+--------------------------------------------------------------------------------------
+
+class "action_fight_from_cover" (action_base)
+function action_fight_from_cover:__init (npc,name,storage) super (nil,name)
+	self.st = storage
+end
+function action_fight_from_cover:initialize()
+	action_base.initialize(self)
+	local npc = self.object
+	local st = db.storage[npc:id()].state_mgr
+	npc:clear_animations()
+	st:set_state("idle", nil, nil, nil, {fast_set = true})
+	st.animation:set_state(nil, true)
+	st.animation:set_control()
+	st.animstate:set_state(nil,true)
+	st.animstate:set_control()
+	npc:set_desired_position()
+	npc:set_desired_direction()
+end
+
+function action_fight_from_cover:try_go_cover(npc, ene_pos, point)
+	local vid = alun_utils.find_close_cover(npc, level.vertex_position(point), ene_pos, 1, 1, 3)
+	return reserve_vertex(npc, self.st, vid or point)
+end
+
+function action_fight_from_cover:try_to_strafe(npc)
+	local base = npc:level_vertex_id()
+	for side = -1, 1, 2 do
+		local dir = vector_rotate_y(utils.vector_copy_by_val(npc:direction()), side * math.random(87, 93))
+		for radius = 4, 2, -1 do
+			local vid = level.vertex_in_direction(base, dir, radius)
+			if reserve_vertex(npc, self.st, vid) then
+				return vid
+			end
+		end
+	end
+end
+
+function action_fight_from_cover:execute()
+	action_base.execute(self)
+
+	local npc = self.object
+	local point = get_fight_point(npc)
+	if not self.st.enabled or not point then
+		release_vertex(npc, self.st)
+		return
+	end
+
+	local vid = self.st.vid
+	if vid and (db.used_level_vertex_ids[vid] ~= npc:id() or not npc:accessible(vid)) then
+		release_vertex(npc, self.st)
+	end
+
+	local enemy = npc:best_enemy()
+
+	-- ensure and enforce path type
+	if (npc:path_type() ~= game_object.level_path) then
+		npc:set_path_type(game_object.level_path)
+	end
+
+	local see = enemy and npc:see(enemy)
+	local ene_pos = npc:position()
+	if (enemy) then
+		ene_pos = see and alun_utils.safe_bone_pos(enemy,"bip01_neck") or npc:memory_position(enemy) or enemy:position()
+	end
+
+	local bd = npc:best_danger()
+	if (bd) then
+		local bdo = bd:object()
+		if (bdo) then
+			ene_pos = bdo:position()
+		end
+	end
+
+	local tg = time_global()
+	if (self.st.vid) then
+		local bw = npc:active_item() and npc:best_weapon()
+
+		if (self.st.__keep_body_state_until==nil or tg > self.st.__keep_body_state_until) then
+			local dir = ene_pos and vector():sub(ene_pos,npc:position()) or npc:direction()
+			self.st.__keep_body_state_until = tg+5000
+			if (npc:body_state() ~= move.crouch) then
+				if (level.high_cover_in_direction(npc:level_vertex_id(),dir) < 0.2) then
+					self.stand = false
+				end
+			else
+				if (level.high_cover_in_direction(npc:level_vertex_id(),dir) >= 0.2) then
+					self.stand = true
+				end
+			end
+		end
+
+		local new_state
+
+		if (npc:level_vertex_id() == self.st.vid) then
+			if not (bw) then
+				new_state = "sneak_run_no_wpn"
+			else
+				local is_sniper = IsSniper(bw)
+				if (is_sniper == nil and self.stand) then
+					new_state = see and (is_sniper and "threat_sniper_fire" or "threat_fire") or "threat"
+				else
+					new_state = see and (is_sniper and "hide_sniper_fire" or "sneak_fire") or "sneak_run"
+				end
+			end
+
+			if (see) then
+				state_mgr.set_state(npc,new_state,nil,nil,{look_object = enemy},{fast_set = true})
+			else
+				state_mgr.set_state(npc,new_state,nil,nil,{look_position = ene_pos},{fast_set = true})
+			end
+
+			self.st.__keep_point_until = self.st.__keep_point_until or tg + math.random(3000,8000)
+			if (self.st.__keep_point_until and tg < self.st.__keep_point_until) then
+				return
+			end
+			release_vertex(npc, self.st)
+		else
+			if not (bw) then
+				new_state = "sneak_run_no_wpn"
+			else
+				local dist = npc:position():distance_to_sqr(ene_pos)
+				if (dist < 400) then
+					local is_sniper = IsSniper(bw)
+					if (self.stand) then
+						new_state = see and (is_sniper and "threat_sniper_fire" or "assault_fire") or "assault"
+					else
+						new_state = see and (is_sniper and "hide_sniper_fire" or "sneak_fire") or "sneak_run"
+					end
+				else
+					if (self.stand) then
+						new_state = "assault"
+					else
+						new_state = "sneak_run"
+					end
+				end
+			end
+
+			if (see) then
+				state_mgr.set_state(npc,new_state,nil,nil,{look_object = enemy},{fast_set = true})
+			else
+				state_mgr.set_state(npc,new_state,nil,nil,{look_position = ene_pos},{fast_set = true})
+			end
+
+			npc:set_dest_level_vertex_id(self.st.vid)
+			return
+		end
+	end
+
+	if not self:try_go_cover(npc, ene_pos, point) then
+		self:try_to_strafe(npc)
+	end
+end
+
+function action_fight_from_cover:finalize()
+	action_base.finalize(self)
+	release_vertex(self.object, self.st)
+	self.stand = nil
+end
+
+function setup_generic_scheme(npc,ini,scheme,section,stype,temp)
+	local st = xr_logic.assign_storage_and_bind(npc,ini,scheme,section,temp)
+	st.enabled = true
+end
+
+function add_to_binder(npc,ini,scheme,section,storage,temp)
+	local manager = npc:motivation_action_manager()
+
+	if (not npc:alive()) or (npc:character_community() == "zombied" or npc:section() == "actor_visual_stalker") then
+		manager:add_evaluator(evaid,property_evaluator_const(false))
+	else
+		manager:add_evaluator(evaid,evaluator_fight_from_cover(npc,"eva_fight_from_cover",storage))
+	end
+
+	temp.action = action_fight_from_cover(npc,"act_fight_from_cover",storage)
+	temp.action:add_precondition(world_property(stalker_ids.property_alive,true))
+	temp.action:add_precondition(world_property(stalker_ids.property_danger, false))
+	temp.action:add_precondition(world_property(stalker_ids.property_anomaly,false))
+	temp.action:add_precondition(world_property(evaid,true))
+	temp.action:add_effect(world_property(evaid,false))
+
+	manager:add_action(actid,temp.action)
+
+end
+
+function configure_actions(npc,ini,scheme,section,stype,temp)
+	temp.action:add_precondition(world_property(xr_evaluators_id.sidor_wounded_base,false))
+	temp.action:add_precondition(world_property(xr_evaluators_id.wounded_exist,false))
+
+	if (_G.schemes["rx_ff"]) then
+		temp.action:add_precondition(world_property(rx_ff.evaid,false))
+	end
+
+	if (_G.schemes["gl"]) then
+		temp.action:add_precondition(world_property(rx_gl.evid_gl_reload,false))
+	end
+
+	if (_G.schemes["facer"]) then
+		temp.action:add_precondition(world_property(xrs_facer.evid_facer,false))
+		temp.action:add_precondition(world_property(xrs_facer.evid_steal_up_facer,false))
+	end
+
+	local manager = npc:motivation_action_manager()
+	local action
+	local p = {
+				xr_danger.actid,
+				stalker_ids.action_combat_planner,
+				stalker_ids.action_danger_planner,
+				xr_actions_id.state_mgr + 2,
+				xr_actions_id.alife
+	}
+
+	for i=1,#p do
+		action = manager:action(p[i])
+		if (action) then
+			action:add_precondition(world_property(evaid,false))
+		else
+			printf("coc_fight_from_cover: no action id p[%s]",i)
+		end
+	end
+end
+
+function disable_generic_scheme(npc,scheme,stype)
+	local st = db.storage[npc:id()][scheme]
+	if st then
+		st.enabled = false
+		release_vertex(npc, st)
+	end
+end
+
+function npc_add_precondition(action)
+	action:add_precondition(world_property(evaid,false))
+end

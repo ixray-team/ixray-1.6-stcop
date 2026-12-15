@@ -485,7 +485,7 @@ function add_to_binder(object, ini, scheme, section, storage)
 	end
 
 	if (_G.schemes["fight_from_cover"]) then 
-		action = manager:action(axr_fight_from_cover.actid)
+		action = manager:action(coc_fight_from_cover.actid)
 		action:add_precondition(world_property(xr_evaluators_id.stohe_camper_base + 1,true))
 	end
 	
