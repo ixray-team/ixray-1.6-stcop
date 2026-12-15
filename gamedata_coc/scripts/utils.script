@@ -800,7 +800,12 @@ function load_var(obj,varname,defval)
 		return defval
 	end
 	
-	return db.storage[id].pstor and db.storage[id].pstor[varname] or defval
+	local values = db.storage[id].pstor
+	if values and values[varname] ~= nil then
+		return values[varname]
+	end
+
+	return defval
 end
 
 function save_ctime(obj,varname,val)

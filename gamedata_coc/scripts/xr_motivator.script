@@ -603,14 +603,6 @@ function motivator_binder:load_state()
 	state.xr_logic = nil
 	xr_sound.npc_load_state(id,state)
 	trade_manager.load_state(id,state)
-	if (state.pstor_all) then
-		db.storage[id].pstor = state.pstor_all
-		state.pstor_all = nil
-	end
-
-	if (state.pstor_ctime) then
-		db.storage[id].pstor_ctime = state.pstor_ctime
-		state.pstor_ctime = nil
-	end
+	alife_storage_manager.restore_pstor(st, state)
 	--alun_utils.debug_write(strformat("motivator_binder:load_state %s AFTER",id))
 end

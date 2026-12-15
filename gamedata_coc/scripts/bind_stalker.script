@@ -458,15 +458,7 @@ function actor_binder:load_state(m_data)
 	surge_manager.load_state(m_data)
 	psi_storm_manager.load_state(m_data)
 	
-	if (state.pstor_all) then 
-		db.storage[0].pstor = state.pstor_all
-		state.pstor_all = nil
-	end 
-
-	if (state.pstor_ctime) then
-		db.storage[0].pstor_ctime = state.pstor_ctime
-		state.pstor_ctime = nil
-	end
+	alife_storage_manager.restore_pstor(db.storage[0], state)
 	
 	state.actor_binder = nil
 	--alun_utils.debug_write("actor_binder:load_state after")

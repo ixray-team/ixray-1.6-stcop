@@ -1,53 +1,16 @@
---[[
-	This script handles the serialization of data using the marshal library and the saving of this data to disk depending
-	on save game name. What this means is that you can save entire tables to disk instead of saving to object packet.
-	This script was created to alleviate issues with using packets to save dynamic data (pstor) which lead to save corruption.
-	Also it removes some restrictions on what you can save.
+-- IXR Storage owns the save. CoC keeps server data offline and client data while online.
+local m_data = {se_object = {}, game_object = {}}
 
-	*only store valid lua types such as numbers, strings, boolean, functions or tables that contain these valid types. Userdata needs to have a special
-	__persist function defined in it's metatable. See how it is done for CTime in _G.script
-
-	*Supposedly you can save userdata if you write a proper __persist method for the metatable but I have failed to achieve proper results with serializing CTime.
-
-	*You must register for 'save_state' and 'load_state' and add your own table to m_data for it to be encoded then stored in *.scoc
-	*Although marshal is pretty fast, keep in mind that encoding/decoding a ton of data, saves will start to noticeablely take longer to save/load.
-	*For testing/debugging you can uncomment the print_table calls in save_state and load_state. It will save the before and after tables to print_table.txt in your main directory.
-
-
-	by: Alundaio
---]]
-local m_data = {}
-
--- store stuff that you want to persist even offline
-m_data.se_object = {}
-
--- store stuff only for online objects. When object goes offline this table is purged.
-m_data.game_object = {}
-
--- PDA known contacts
--- m_data.actor_contacts = {}
-
-local function on_pstor_load_all(obj,packet)
-	local id = obj:id()
-	local state = get_game_object_state(obj,false)
-	if (state and db.storage[id]) then
-		if (state.pstor_all) then
-			db.storage[id].pstor = state.pstor_all
-			state.pstor_all = nil
-		end 
-
-		if (state.pstor_ctime) then
-			db.storage[id].pstor_ctime = state.pstor_ctime
-			state.pstor_ctime = nil
-		end
+function restore_pstor(storage, state)
+	if state.pstor_all then
+		storage.pstor = state.pstor_all
+		state.pstor_all = nil
 	end
-end
 
-function on_game_start()
-	if not isMarshal then 
-		return 
+	if state.pstor_ctime then
+		storage.pstor_ctime = state.pstor_ctime
+		state.pstor_ctime = nil
 	end
-	--RegisterScriptCallback("on_pstor_load_all",on_pstor_load_all)
 end
 
 -- called from engine!
@@ -57,34 +20,15 @@ function CALifeStorageManager_before_save(fname)
 	end
 
 	m_data.GAME_VERSION = GAME_VERSION
-    if not m_data.se_object then
-        m_data.se_object = {}
-    end
-    if not m_data.game_object then
-        m_data.game_object = {}
-    end
-
+	m_data.se_object = m_data.se_object or {}
+	m_data.game_object = m_data.game_object or {}
 	SendScriptCallback("save_state", m_data)
 
-	-- save pstor
-	if m_data == nil then
-		m_data = {}
-	end
-
-	if m_data.game_object == nil then
-		m_data.game_object = {}
-	end
-
-	for id,t in pairs(db.storage) do
-		if (m_data.game_object[id]) then
-			if (t.pstor and not is_empty(t.pstor)) then
-				m_data.game_object[id].pstor_all = t.pstor
-			end
-
-			-- serialization with game.CTime.__persist
-			if (t.pstor_ctime and not is_empty(t.pstor_ctime)) then 
-				m_data.game_object[id].pstor_ctime = t.pstor_ctime
-			end
+	for id, storage in pairs(db.storage) do
+		local state = m_data.game_object[id]
+		if state then
+			state.pstor_all = storage.pstor
+			state.pstor_ctime = storage.pstor_ctime
 		end
 	end
 
@@ -96,7 +40,7 @@ function CALifeStorageManager_before_save(fname)
 		end
 	end
 
-   SetStorageVar("pstor", m_data or {})
+	SetStorageVar("pstor", m_data)
 
 	if ffx_path_utils then
 		fname = ffx_path_utils.get_file_name(fname, false)
