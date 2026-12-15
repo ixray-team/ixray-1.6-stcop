@@ -38,6 +38,14 @@ constexpr float CarDoorRigidAimCos = 0.70710678f;
 // motor drives at a constant force, so a blocked leaf would keep pressing
 // the obstacle (and wake the physics every step) forever.
 constexpr u32 CarDoorOpenTimeoutMs = 3000;
+// A no_deactivate door may only be pinned once its leaf has reached the
+// closed pose. This is the absolute angle (radians) between the current leaf
+// direction and the closed one, about 6.9 degrees.
+constexpr float CarDoorLatchAngle = 0.12f;
+// If the leaf cannot be pinned (it is still moving, or its bodies are not in a
+// world yet), the closing motor is kept for this long before the door falls
+// back to the old deactivation scheme.
+constexpr u32 CarDoorLatchGiveUpMs = 2500;
 
 bool CCar::DoorHit(float P,s16 element,ALife::EHitType hit_type)
 {
@@ -73,6 +81,16 @@ void CCar::SDoor::Init()
 	float HoldTorqueFactor = pcar->m_doors_hold_factor;
 	float OpenVelFactor = pcar->m_doors_vel_factor;
 	hold_at_speed = pcar->m_doors_hold_at_speed;
+	// The [doors] table (and the veh_base_doors section it inherits from) is
+	// the default for every leaf; a [bone_name] line below still overrides it.
+	no_deactivate = pcar->m_doors_no_deactivate;
+	dist_to_door_avlbl = pcar->m_doors_use_distance;
+	non_enterable = pcar->m_doors_non_enterable;
+	non_exitable = pcar->m_doors_non_exitable;
+	spring_loaded_door = pcar->m_doors_spring_loaded;
+	broken_door_handle = pcar->m_doors_broken_door_handle;
+	lamba_door = pcar->m_doors_lamba_door;
+	exclusive_group = pcar->m_doors_exclusive_group;
 
 	// A door bone without a usable hinge never opens, but its [bone_name]
 	// settings still control the use distance and the enter/exit flags.
@@ -540,7 +558,27 @@ void CCar::SDoor::Update()
 			case closing:
 			{
 				if (pos_open * closed_angle > pos_open * door_angle)
+				{
 					ClosingToClosed();
+
+					// A no_deactivate door is pinned as soon as the leaf reaches
+					// the stop instead of waiting the settle delay. Latch()
+					// checks the pose itself, so a leaf that is blocked or still
+					// swinging is left to the timer and the per-frame retry in
+					// the closed branch; a plain closure no longer has a window
+					// where the leaf can be pushed open.
+					if (no_deactivate)
+						Deactivate();
+				}
+				break;
+			}
+			case closed:
+			{
+				// A no_deactivate door that could not be pinned yet retries the
+				// latch every frame; until it succeeds Deactivate() keeps the
+				// closing motor so the leaf still finishes moving to the stop.
+				if (no_deactivate && LatchBlocked)
+					Deactivate();
 				break;
 			}
 			case opening:
@@ -637,7 +675,14 @@ void CCar::SDoor::Update()
 			std::abs(GetAngleRate()) > 2.0f)
 		{
 			if (pos_open * closed_angle > pos_open * door_angle)
+			{
 				ClosingToClosed();
+
+				// The same instant pin applies to a leaf that physics slammed
+				// shut from any state, not only to a motor-driven closing.
+				if (no_deactivate)
+					Deactivate();
+			}
 		}
 	}
 
@@ -726,6 +771,10 @@ void CCar::SDoor::ClosedToOpening(bool obuser)
 	// physics part of the opening must be skipped.
 	if (joint == nullptr || joint->PSecond_element() == nullptr)
 		return;
+
+	// A pinned no_deactivate leaf must be released before it can move: this
+	// recreates the hinge at the closed pose and enables the leaf again.
+	Unlatch();
 
 	IKinematics* pKinematics = PKinematics(pcar->Visual());
 	Fmatrix door_form; pKinematics->Bone_GetAnimPos(door_form, u16(bone_id), u8(-1), false);
@@ -883,21 +932,337 @@ void CCar::SDoor::RebuildFromSavedOrientation()
 	Element->set_AngularVel(Fvector().set(0.f, 0.f, 0.f));
 }
 
-void CCar::SDoor::Deactivate()
+bool CCar::SDoor::CanLatch() const
 {
-	if (state != closed) return;
-	if (!joint) return;
-	if(no_deactivate) return;
+	if (!no_deactivate || joint == nullptr || LatchJoint != nullptr)
+		return false;
 
-	if (joint->bActive)
+	CPhysicsElement* Leaf = joint->PSecond_element();
+	if (Leaf == nullptr || !Leaf->isActive())
+		return false;
+
+	dBodyID LeafBody = Leaf->get_body();
+	if (LeafBody == nullptr || LeafBody->world == nullptr)
+		return false;
+
+	// The fixed joint anchors the leaf to its parent element, or to the world
+	// when the door is welded to a rigid part of the shell.
+	if (CPhysicsElement* Parent = joint->PFirst_element())
 	{
-		joint->PSecond_element()->Deactivate();
+		if (!Parent->isActive())
+			return false;
+
+		if (!Parent->isFixed())
+		{
+			dBodyID ParentBody = Parent->get_body();
+			if (ParentBody != nullptr && ParentBody->world == nullptr)
+				return false;
+		}
+	}
+
+	return true;
+}
+
+bool CCar::SDoor::SnapLeafToClosedPose()
+{
+	if (joint == nullptr || joint->PSecond_element() == nullptr)
+		return false;
+
+	CPhysicsElement* Leaf = joint->PSecond_element();
+	if (!Leaf->isActive())
+		return false;
+
+	Fmatrix DoorWorld;
+	if (!GetClosedDoorWorld(DoorWorld))
+		return false;
+
+	Leaf->SetTransform(DoorWorld, mh_clear);
+	Leaf->ResetInterpolation();
+	Leaf->set_LinearVel(Fvector().set(0.f, 0.f, 0.f));
+	Leaf->set_AngularVel(Fvector().set(0.f, 0.f, 0.f));
+	return true;
+}
+
+bool CCar::SDoor::Latch()
+{
+	if (!CanLatch())
+		return false;
+
+	// Pinning a leaf that is still swinging would freeze it in mid-air, so wait
+	// until it is close enough to the closed pose.
+	if (!IsAtClosedPose(CarDoorLatchAngle))
+		return false;
+
+	CPhysicsElement* Leaf = joint->PSecond_element();
+	CPhysicsElement* Parent = joint->PFirst_element();
+
+	// Canonicalize the leaf at the closed pose and drop residual motion before
+	// the fixed joint captures the relative transform.
+	if (!SnapLeafToClosedPose())
+		return false;
+
+	// The hinge is no longer needed while the leaf is pinned, and it would
+	// otherwise fight the fixed joint.
+	joint->Deactivate();
+
+	const dBodyID ParentBody = (Parent != nullptr && !Parent->isFixed()) ? Parent->get_body() : nullptr;
+	const dBodyID LeafBody = Leaf->get_body();
+
+	LatchJoint = dJointCreateFixed(0, 0);
+	if (LatchJoint == nullptr)
+	{
+		// Put the door back on its hinge rather than leave it without a joint.
+		joint->Activate();
+		return false;
+	}
+
+	static_cast<CPHShell*>(pcar->m_pPhysicsShell)->Island().DActiveIsland()->AddJoint(LatchJoint);
+	dJointAttach(LatchJoint, ParentBody, LeafBody);
+	dJointSetFixed(LatchJoint);
+
+	LatchMode = LatchFixed;
+	LatchBlocked = false;
+	LatchBlockedStart = 0;
+
+	// The fixed joint holds the leaf; the body may sleep between contacts but
+	// keeps its collision.
+	static_cast<CPHElement*>(Leaf)->Disable();
+
+	RemoveFromUpdate();
+	real_close_time = 0;
+	return true;
+}
+
+void CCar::SDoor::Unlatch()
+{
+	if (LatchJoint == nullptr)
+	{
+		LatchMode = LatchNone;
+		LatchBlocked = false;
+		LatchBlockedStart = 0;
+		return;
+	}
+
+	if (LatchJoint->world)
+	{
+		static_cast<CPHShell*>(pcar->m_pPhysicsShell)->Island().RemoveJoint(LatchJoint);
+	}
+	dJointDestroy(LatchJoint);
+	LatchJoint = nullptr;
+	LatchMode = LatchNone;
+	LatchBlocked = false;
+	LatchBlockedStart = 0;
+
+	// Revive the hinge in the current (closed) pose so the leaf can move again.
+	if (joint != nullptr && !joint->bActive)
+	{
+		joint->Activate();
+		if (CPhysicsElement* Leaf = joint->PSecond_element())
+		{
+			Leaf->Enable();
+		}
+	}
+}
+
+void CCar::SDoor::ReleaseLatch()
+{
+	if (LatchJoint != nullptr)
+	{
+		if (LatchJoint->world)
+		{
+			static_cast<CPHShell*>(pcar->m_pPhysicsShell)->Island().RemoveJoint(LatchJoint);
+		}
+		dJointDestroy(LatchJoint);
+		LatchJoint = nullptr;
+	}
+
+	// The shell is being torn down: the hinge stays dead.
+	LatchMode = LatchNone;
+	LatchBlocked = false;
+	LatchBlockedStart = 0;
+}
+
+bool CCar::SDoor::IsAtClosedPose(float MaxAngle)
+{
+	if (joint == nullptr || joint->PSecond_element() == nullptr)
+		return false;
+
+	CPhysicsElement* Leaf = joint->PSecond_element();
+	if (!Leaf->isActive())
+		return false;
+
+	Fmatrix ClosedWorld;
+	if (!GetClosedDoorWorld(ClosedWorld))
+		return false;
+
+	Fmatrix DoorForm;
+	Leaf->GetGlobalTransformDynamic(&DoorForm);
+
+	Fvector DoorDir;
+	Fvector ClosedDir;
+	DoorForm.transform_dir(DoorDir, door_dir_in_door);
+	ClosedWorld.transform_dir(ClosedDir, door_dir_in_door);
+
+	if (!safe_normalize(DoorDir) || !safe_normalize(ClosedDir))
+		return false;
+
+	float Dot = DoorDir.dotproduct(ClosedDir);
+	clamp(Dot, -1.f, 1.f);
+	return acosf(Dot) <= MaxAngle;
+}
+
+void CCar::SDoor::SnapLatchedPose()
+{
+	if (!IsLatched() || joint == nullptr)
+		return;
+
+	CPhysicsElement* Leaf = joint->PSecond_element();
+	if (Leaf == nullptr || !Leaf->isActive())
+		return;
+
+	// Restore can move the leaf body; put the pinned leaf back exactly at the
+	// closed pose relative to its (current) parent so the fixed joint does not
+	// have to fight the stored transform.
+	Fmatrix DoorWorld;
+	if (!GetClosedDoorWorld(DoorWorld))
+		return;
+
+	Leaf->SetTransform(DoorWorld, mh_clear);
+	Leaf->ResetInterpolation();
+	Leaf->set_LinearVel(Fvector().set(0.f, 0.f, 0.f));
+	Leaf->set_AngularVel(Fvector().set(0.f, 0.f, 0.f));
+	static_cast<CPHElement*>(Leaf)->Disable();
+
+	RemoveFromUpdate();
+	real_close_time = 0;
+}
+
+void CCar::SDoor::DeactivateLegacy()
+{
+	// A latched child leaf is pinned to this element's body; its fixed joint
+	// would dangle once that body is destroyed.
+	if (CPhysicsElement* Leaf = joint ? joint->PSecond_element() : nullptr)
+	{
+		for (auto& DoorEntry : pcar->m_doors)
+		{
+			SDoor& Child = DoorEntry.second;
+			if (&Child == this || !Child.IsLatched())
+				continue;
+
+			if (Child.joint != nullptr && Child.joint->PFirst_element() == Leaf)
+			{
+				Child.ReleaseLatch();
+				Child.DeactivateLegacy();
+			}
+		}
+	}
+
+	// A caller may reach the legacy path while the leaf is still pinned; drop
+	// the fixed joint first so its bodies are not destroyed under it.
+	if (LatchJoint != nullptr)
+	{
+		ReleaseLatch();
+	}
+
+	LatchMode = LatchNone;
+	LatchBlocked = false;
+	LatchBlockedStart = 0;
+
+	if (joint != nullptr)
+	{
+		// A latch that was just released leaves the hinge dead while the leaf
+		// element is still alive; deactivate the element either way so its body
+		// does not fall out of the shell.
+		if (CPhysicsElement* Leaf = joint->PSecond_element())
+		{
+			if (Leaf->isActive())
+			{
+				Leaf->Deactivate();
+			}
+		}
 		joint->Deactivate();
 	}
 
 	RemoveFromUpdate();
 	real_close_time = 0;
 	PinClosedPose();
+}
+
+void CCar::SDoor::Deactivate()
+{
+	if (state != closed) return;
+	if (!joint) return;
+
+	if (no_deactivate)
+	{
+		if (IsLatched())
+		{
+			// Already pinned; drop any stale update entry and timer.
+			RemoveFromUpdate();
+			real_close_time = 0;
+			return;
+		}
+
+		// The latch was given up earlier and the leaf is already on the old
+		// scheme; do not start the retry cycle again.
+		if (CPhysicsElement* Leaf = joint->PSecond_element(); Leaf != nullptr && !Leaf->isActive())
+		{
+			RemoveFromUpdate();
+			real_close_time = 0;
+			return;
+		}
+
+		if (Latch())
+		{
+			RemoveFromUpdate();
+			real_close_time = 0;
+			return;
+		}
+
+		// A leaf that is far from the closed stop was pushed open, so this is
+		// an ordinary interrupted closing rather than a stuck latch. Return the
+		// door to closing and let the motor bring it back; the latch is tried
+		// again when the leaf reaches the closed pose. Falling back to the
+		// legacy scheme here would silently strip the collision from a door
+		// that the player merely nudged. The tolerance is wider than the latch
+		// angle so a leaf resting against the hinge stop with a little stop
+		// compliance still counts as "at the stop".
+		if (CanLatch() && joint->bActive &&
+			std::abs(GetAngle() - closed_angle) > 2.f * CarDoorLatchAngle)
+		{
+			LatchBlocked = false;
+			LatchBlockedStart = 0;
+			real_close_time = 0;
+			state = closing;
+			PlaceInUpdate();
+			ApplyTorque(torque, -a_vel);
+			return;
+		}
+
+		// The leaf is at the stop but cannot be pinned yet (its bodies are not
+		// in a world). Keep the closing motor and retry; after a while fall
+		// back to the old scheme so a stuck leaf cannot keep the physics awake
+		// forever.
+		const u32 Now = Device.dwTimeGlobal;
+		if (!LatchBlocked)
+		{
+			LatchBlocked = true;
+			LatchBlockedStart = Now;
+		}
+
+		if (Now - LatchBlockedStart >= CarDoorLatchGiveUpMs)
+		{
+			DeactivateLegacy();
+			return;
+		}
+
+		PlaceInUpdate();
+		real_close_time = Now;
+		ApplyTorque(torque, -a_vel);
+		return;
+	}
+
+	DeactivateLegacy();
 }
 
 
@@ -1726,8 +2091,29 @@ void CCar::SDoor::RestoreNetState(const CSE_ALifeCar::SDoorState& a_state, bool 
 	}
 
 	eState lstate=eState(a_state.open_state);
+
+	// A leaf that was pinned in this session must be released when the synced
+	// state says it is not closed any more.
+	if (IsLatched() && lstate != closed)
+	{
+		Unlatch();
+	}
+
 	if (lstate == closed)
 	{
+		// Old saves stored a deactivated closed leaf as a zero position and
+		// quaternion: get_State() leaves inactive elements at their defaults.
+		// In the latch scheme the leaf body is still alive, so applying that
+		// state teleports it away from the car. Put the leaf back on its stop
+		// before the load helpers build bounds from active elements and before
+		// the hinge or fixed joint can react to the bad pose.
+		if (fromSave && no_deactivate)
+		{
+			if (IsLatched())
+				SnapLatchedPose();
+			else
+				SnapLeafToClosedPose();
+		}
 		ClosingToClosed(false);
 		Deactivate();
 	}
@@ -1761,6 +2147,26 @@ void CCar::SDoor::SetDefaultNetState()
 {
 	ClosingToClosed(false);
 	Deactivate();
+}
+
+void CCar::LatchClosedDoors()
+{
+	for (auto& DoorEntry : m_doors)
+	{
+		SDoor& Door = DoorEntry.second;
+		if (Door.state != SDoor::closed || !Door.no_deactivate || Door.IsLatched())
+			continue;
+
+		Door.Latch();
+	}
+}
+
+void CCar::ReleaseDoorLatches()
+{
+	for (auto& DoorEntry : m_doors)
+	{
+		DoorEntry.second.ReleaseLatch();
+	}
 }
 
 void CCar::SDoor::Break()
