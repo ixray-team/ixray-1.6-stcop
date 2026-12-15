@@ -28,7 +28,6 @@ public:
 
 	void SetMark(int Index);
 
-	shared_str MarkBone;
 	xr_vector<shared_str> MarkTextures;
 	int MarkIndex = 0;
 	

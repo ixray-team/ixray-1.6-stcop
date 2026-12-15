@@ -30,13 +30,13 @@ void CScope::Load(const char* section)
 		GetOrCreateComponent<TScopeBrightness>();
 	}
 
-	if (pSettings->line_exist(section, "mark_bone") && pSettings->line_exist(section, "mark_textures"))
+	if (pSettings->line_exist(section, "mark_textures"))
 	{
-		MarkBone = pSettings->r_string(section, "mark_bone");
 		for (const auto& Texture : xr_string(pSettings->r_string(section, "mark_textures")).RemoveWhitespaces().Split(','))
 		{
 			MarkTextures.push_back(Texture.c_str());
 		}
+		MarkIndex = std::clamp(pSettings->read_if_exists<int>(section, "mark_default", 1), 1, static_cast<int>(MarkTextures.size())) - 1;
 	}
 }
 
@@ -54,14 +54,13 @@ void CScope::SetMark(int Index)
 		return;
 	}
 
-	const int Count = static_cast<int>(MarkTextures.size());
-	MarkIndex = (Index % Count + Count) % Count;
+	MarkIndex = std::clamp(Index, 0, static_cast<int>(MarkTextures.size()) - 1);
 
 	for (IKinematics* Model : { PKinematics(Visual()), HudModel() })
 	{
-		if (const u16 Bone = Model ? Model->LL_BoneID(MarkBone) : BI_NONE; Bone != BI_NONE)
+		if (Model)
 		{
-			Model->LL_SetTexture(Bone, MarkTextures[MarkIndex].c_str());
+			Model->LL_SetTexture(MarkTextures[0], MarkTextures[MarkIndex].c_str());
 		}
 	}
 }

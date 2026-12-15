@@ -2794,9 +2794,14 @@ bool CWeapon::Action(u16 cmd, u32 flags)
 		case kBRIGHTNESS_PLUS:
 		case kBRIGHTNESS_MINUS:
 		{
-			if (CScope* Scope = ActiveSightAttachment() ? ActiveSightAttachment()->cast_addon_scope() : nullptr; Scope && !Scope->MarkTextures.empty() && IsZoomed() && (flags & CMD_START))
+			if (CScope* Scope = ActiveSightAttachment() ? ActiveSightAttachment()->cast_addon_scope() : nullptr; Scope && !Scope->MarkTextures.empty() && (flags & CMD_START) && !IsAltZoomed() && IsZoomed() && GetState() == eIdle && !IsActionProcessing())
 			{
-				Scope->SetMark(Scope->MarkIndex + (cmd == kBRIGHTNESS_PLUS ? 1 : -1));
+				const int Last = Scope->MarkIndex;
+				Scope->SetMark(Last + (cmd == kBRIGHTNESS_MINUS ? -1 : 1));
+				if (Last != Scope->MarkIndex)
+				{
+					PlaySound(Last > Scope->MarkIndex ? "sndScopeBrightnessMinus" : "sndScopeBrightnessPlus", get_LastFP());
+				}
 				return true;
 			}
 
