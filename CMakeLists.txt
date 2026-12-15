@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.26)
 project(IXRay)
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 
 if(APPLE)
 	# Needed for src/xrRHI/D3D11/MacMetalBridge.mm (DXMT native host bridge).
