@@ -1,0 +1,135 @@
+<?xml version='1.0' encoding="UTF-8"?>
+<window x="0" y="0" w="640" h="480" r="227" g="121" b="222" texture="1">
+
+	<frag_wnd_tdm x="0" y="0" width="643.81" height="642">
+		<back_t x="0" y="0" width="643.81" height="98">
+			<texture>ui_statTwo_t</texture>
+		</back_t>
+		<back_c x="8.38" y="98" width="633.9" height="163" count="3">
+			<texture>ui_statTwo_back</texture>
+		</back_c>		
+		<back_b x="3.05" y="584" width="639.24" height="58">
+			<texture>ui_statTwo_b</texture>
+		</back_b>
+	</frag_wnd_tdm>
+	
+	<frag_wnd_dm x="0" y="0" width="335.24" height="642">
+		<back_t x="0" y="0" width="335.24" height="95">
+			<texture>ui_statOne_t</texture>
+		</back_t>
+		<back_c x="6.1" y="95" width="335.24" height="163" count="3">
+			<texture>ui_statOne_back</texture>
+		</back_c>		
+		<back_b x="0.76" y="584" width="335.24" height="58">
+			<texture>ui_statOne_b</texture>
+		</back_b>
+	</frag_wnd_dm>
+				
+	<stats_wnd x="19.05" x2="328" y="65" width="304.76" height="480">
+		<back_ground x="0" y="0" width="304.76" height="480">
+			<!--texture>ui_frame</texture-->
+		</back_ground>
+		<player_list x="0" y="0" width="304.76" height="0" spectator="0"> <!-- dinamic height -->
+			<team_header x="7.62" y="45" width="304.76" height="20">
+				<text_format font="letterica18" a="255" r="188" g="188" b="180" />
+				<logo x="0" y="0" width="18.29" height="32" stretch="1"/>
+				<header x="32" y="0" width="280.38" height="20">
+					<texture></texture>
+					<text></text>
+				</header>
+			</team_header>
+			
+			<list_header x="0" y="0" width="304.76" height="35">
+				<texture></texture>
+				<text_format font="letterica16" a="255" r="188" g="188" b="180" />
+			</list_header>
+			
+			<text_format font="letterica16" a="255" r="215" g="187" b="139" height="16"/>
+			<field name="name"		width="91.43" />
+			<field name="frags"		width="30.48" />
+			<field name="deaths"	width="38.1" />
+			<field name="ping"		width="26.67" />
+			<field name="artefacts"	width="49.52" />
+			<field name="rank"		width="11.43" />
+			<field name="death_atf"	width="11.43" />
+		</player_list>
+		
+		<spectator_list x="0" y="0" width="304.76" height="0" spectator="1">
+			<list_header x="0" y="0" width="304.76" height="25"> <!-- dimensions not using yet-->
+				<text_format font="letterica16" a="255" r="238" g="155" b="23" />
+				<texture>ui_statTwo_tabdiv_l</texture>
+			</list_header>
+			<text_format font="letterica16" a="255" r="215" g="187" b="139" height="16"/>
+			<field name="name"		width="160" />
+			<field name="ping"		width="22.86" />
+		</spectator_list>
+	</stats_wnd>
+	
+	<players_wnd x="19.05" x2="328" y="65" width="304.76" height="480">
+		<player_list x="0" y="0" width="304.76" height="0" status_mode="1"> <!-- dinamic height -->
+			<team_header x="7.62" y="45" width="304.76" height="20">
+				<text_format font="letterica18" a="255" r="188" g="188" b="180" />
+				<logo x="0" y="0" width="18.29" height="32" stretch="1"/>
+				<header x="32" y="0" width="280.38" height="20">
+					<texture></texture>
+					<text></text>
+				</header>
+			</team_header>
+			
+			<list_header x="0" y="0" width="304.76" height="35">
+				<texture></texture>
+				<text_format font="letterica16" a="255" r="188" g="188" b="180" />
+			</list_header>
+			
+			<text_format font="letterica16" a="255" r="215" g="187" b="139" height="16"/>
+			<field name="name"		width="91.43" />
+			<field name="frags"		width="60.95" />
+			<field name="status"	width="38.1" />			
+		</player_list>
+	</players_wnd>
+
+    <!-- BACKGROUND -->
+	<frame_window x="0" y="0" width="304.76" height="480">
+		<texture>ui_frame</texture>
+		<_left_top_texture x="11.43" y="20">ui\ui_inv_list_over_lt</_left_top_texture>
+		<_left_bottom_texture x="14.48" y="155">ui\ui_frame_over_lb</_left_bottom_texture>
+		<title x="15.24" y="0" width="182.86" height="60"><text font="graffiti22" r="255" g="255" b="255">Players</text></title>
+	</frame_window>
+
+	<!-- LOG LIST -->
+	<list x="7.62" y="65" width="297.14" height="400" item_height="18" active_bg="0">
+		<font font="letterica18" r="255" g="255" b="255"></font>
+		<!-- SUBITEMS IN LISTITEM -->
+		<static x="0" y="0" width="114.29" height="15">
+			<text font="letterica18" r="192" g="192" b="192"></text>
+		</static>
+		<static x="114.29" y="0" width="30.48" height="15">
+			<text font="letterica18" r="192" g="192" b="192"></text>
+		</static>
+		<static x="167.62" y="0" width="38.1" height="15">
+			<text font="letterica18" r="192" g="192" b="192"></text>
+		</static>
+		<static x="205.71" y="0" width="38.1" height="15">
+			<text font="letterica18" r="192" g="192" b="192"></text>
+		</static>
+		<static x="243.81" y="0" width="38.1" height="15">
+			<text font="letterica18" r="192" g="192" b="192"></text>
+		</static>
+
+	</list>
+	
+	<!-- BUTTON -->
+	<button x="76.19" y="340" width="119.62" height="48">
+		<texture>ui_button_main02</texture>
+		<text>JOIN</text>
+	</button>
+	
+	<!-- Column headers -->
+	<headers_mt_static x="7.62" y="40" width="220.95" height="25">
+		<phrase x="0" y="0" font="graffiti22" r="240" g="217" b="182" a="255"/>
+		<phrase x="114.29" y="0" font="graffiti22" r="240" g="217" b="182" a="255"/>
+		<phrase x="167.62" y="0" font="graffiti22" r="240" g="217" b="182" a="255"/>
+		<phrase x="205.71" y="0" font="graffiti22" r="240" g="217" b="182" a="255"/>
+		<phrase x="243.81" y="0" font="graffiti22" r="240" g="217" b="182" a="255"/>
+	</headers_mt_static>
+</window>

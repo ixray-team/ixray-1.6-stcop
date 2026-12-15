@@ -1,0 +1,74 @@
+<w>
+
+  <split_item x="313.9" y="250" width="323.81" height="206" stretch="1">
+    <texture>ui_frame_error</texture>
+
+	<gamepad_legend x="0" y="730" width="1024" height="30" spacing="4">
+		<auto_static x="0" y="0" width="16.76" height="30">
+			<text font="graffiti19" vert_align="c">st_options_save</text>
+		</auto_static>
+		<auto_static x="0" y="0" width="16.76" height="30">
+			<text font="graffiti19" vert_align="c">st_split_item_half_gp</text>
+		</auto_static>
+		<auto_static x="0" y="0" width="16.76" height="30">
+			<text font="graffiti19" vert_align="c">st_split_item_all_gp</text>
+		</auto_static>
+		<auto_static x="0" y="0" width="16.76" height="30">
+			<text font="graffiti19" vert_align="c">ui_mm_back_gp</text>
+		</auto_static>
+	</gamepad_legend>
+	
+    <item_title x="58.67" y="10" width="76.19" height="24" complex_mode="1">
+      <text font="graffiti19" r="216" g="186" b="140" a="192" align="l">st_drop_amount_title</text>
+    </item_title>
+
+    <item_name x="107.43" y="40" width="196.57" height="60" complex_mode="1">
+      <text r="216" g="186" b="140" font="letterica18" align="c">st_custom_drop_hint</text>
+    </item_name>
+
+    <weight_text x="107.43" y="60" width="196.57" height="60" complex_mode="1">
+      <text r="216" g="186" b="140" font="letterica18" align="c">st_custom_drop_hint</text>
+    </weight_text>
+
+    <edit_amount x="118.86" y="100" width="173.71" height="20" max_symb_count="8" num_only="1" placeholder_text="st_drop_amount_placeholder" placeholder_blink="1">
+      <text font="letterica16" r="255" g="255" b="255" a="255" align="c"></text>
+      <texture>ui_linetext_e</texture>
+    </edit_amount>
+
+    <button_decrement x="107.43" y="100" width="11.43" height="20" check_mode="0">
+      <texture>ui_beltbut_min</texture>
+    </button_decrement>
+
+    <button_increment x="292.57" y="100" width="11.43" height="20" check_mode="0">
+      <texture>ui_beltbut_plus</texture>
+    </button_increment>
+
+    <trackbar x="118.86" y="80" width="173.71" height="20" mode="integer" step="1" show_value="1"/>
+
+    <value_min x="96" y="80" width="22.86" height="20" complex_mode="1">
+      <text r="216" g="186" b="140" font="letterica18" align="r" vert_align="c">1</text>
+    </value_min>
+
+    <value_max x="292.57" y="80" width="22.86" height="20" complex_mode="1">
+      <text r="216" g="186" b="140" font="letterica18" align="l" vert_align="c">999</text>
+    </value_max>
+
+    <button_half x="6.1" y="154" width="74.67" height="29" check_mode="0">
+      <text font="letterica16"  r="216" g="186" b="140" >st_split_item_half</text>
+      <texture>ui_button_ordinary</texture>
+    </button_half>
+    <button_all x="82.29" y="154" width="74.67" height="29" check_mode="0">
+      <text font="letterica16"  r="216" g="186" b="140" >st_split_item_all</text>
+      <texture>ui_button_ordinary</texture>
+    </button_all>
+    <button_accept x="158.48" y="154" width="74.67" height="29" check_mode="0">
+      <text font="letterica16"  r="216" g="186" b="140" >st_split_item_accept</text>
+      <texture>ui_button_ordinary</texture>
+    </button_accept>
+    <button_cancel x="234.67" y="154" width="74.67" height="29" check_mode="0">
+      <text font="letterica16"  r="216" g="186" b="140" >st_split_item_cancel</text>
+      <texture>ui_button_ordinary</texture>
+    </button_cancel>
+  </split_item>
+  
+</w>

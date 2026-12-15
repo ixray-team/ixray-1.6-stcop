@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Center the original 16:9 layout. Align the panel edges at 3440 x 1440. -->
+<window>
+	<background x="0" y="0" width="1024" height="768">
+		<auto_static x="0" y="0" width="1024" height="768" stretch="1">
+			<texture>ui\ixr_options\black</texture>
+		</auto_static>
+		<auto_static x="241.11628" y="0" width="651.90698" height="400" stretch="1">
+			<texture x="0" y="0" width="876" height="400">ui\ui_mm_main_back_crop</texture>
+		</auto_static>
+	
+		<auto_static x="194.3814" y="0" width="635.23721" height="1024" stretch="1">
+			<texture>ui\ui_mainmenu_16</texture>
+		</auto_static>
+		
+		<auto_static x="130.97675" y="0" width="63.40465" height="768" stretch="1">
+			<texture x="0" y="0" width="128" height="768">ui\ui_inGame2_menu_l</texture>
+		</auto_static>
+
+		<auto_static x="829.61861" y="0" width="64" height="768" stretch="1">
+			<texture x="0" y="0" width="128" height="768">ui\ui_inGame2_menu_r</texture>
+		</auto_static>
+		
+		<auto_static x="520.18605" y="459" width="78.88372" height="256" stretch="1">
+			<texture>ui\ui_mm_fire</texture>
+		</auto_static>
+		<auto_static x="0" y="0" width="130.97674" height="768" stretch="1">
+			<texture>ui\ixr_options\black</texture>
+		</auto_static>
+		<auto_static x="893.02326" y="0" width="130.97674" height="768" stretch="1">
+			<texture>ui\ixr_options\black</texture>
+		</auto_static>
+		<auto_static x="130.97675" y="0" width="762.04651" height="768" stretch="1">
+			<texture>ui\ui_fade_21</texture>
+		</auto_static>
+	</background>
+	
+	<gamepad_legend x="130.97674" y="724" width="762.04651" height="30" spacing="4">
+		<auto_static x="0" y="0" width="16.37209" height="30">
+			<window_name>gp_select</window_name>
+			<text font="graffiti19" vert_align="c">ui_mm_select</text>
+		</auto_static>
+		<auto_static x="0" y="0" width="16.37209" height="30">
+			<text font="graffiti19" vert_align="c">st_ixray_framework_options</text>
+		</auto_static>
+		<auto_static x="0" y="0" width="16.37209" height="30">
+			<text font="graffiti19" vert_align="c">ui_mm_back_gp</text>
+			<window_name>gp_back</window_name>
+		</auto_static>
+	</gamepad_legend>
+	
+	<shniaga_wnd x="554.4186" y="419" width="291.72093" height="280" stretch="1">
+		<buttons_region	x="69.2093" y="0" width="114.60465" height="280" always_show_scroll="false"/>
+		
+		<shniaga x="3.72093" y="0" width="254.51163" height="73" stretch="1">
+			<texture>ui_menu_move</texture>			
+			<magnifire x="49.11628" y="22" width="150.32558" height="36" stretch="1">
+				<texture>ui\ui_magnifier</texture>
+
+        <y_offset>0</y_offset>
+			</magnifire>
+            <left_anim x="10.4186" y="10" width="40.93023" height="55" heading="1">
+                <texture>ui_menu_smallroll_l</texture>
+            </left_anim>
+            <right_anim x="199.44186" y="10" width="40.93023" height="55" heading="1">
+                <texture>ui_menu_smallroll_r</texture>
+            </right_anim>
+			<left_grating x="7.44186" y="4" width="26.04651" height="67" stretch="1">
+				<texture>ui_menu_grating_l</texture>
+			</left_grating>
+			<right_grating x="218.7907" y="4" width="26.04651" height="67" stretch="1">
+				<texture>ui_menu_grating_r</texture>
+			</right_grating>		
+		</shniaga>
+	</shniaga_wnd>
+	
+	<menu_main btn_height="30" font="graffiti22" a="255" r="0" g="0" b="0">
+		<btn name="btn_new_game"	caption="ui_mm_newgame" />
+		<btn name="btn_load"		caption="ui_mm_load_game" />
+		<btn name="btn_multiplayer"	caption="ui_mm_multiplayer_n" />
+		<btn name="btn_options"		caption="ui_mm_options_n" />
+		<btn name="btn_credits"		caption="ui_mm_credits" />
+		<btn name="btn_quit"		caption="ui_mm_quit2windows" />
+	</menu_main>
+	
+	<menu_main_last_save btn_height="30" font="graffiti22" a="255" r="0" g="0" b="0">
+		<btn name="btn_lastsave"	caption="ui_mm_last_save" />
+		<btn name="btn_new_game"	caption="ui_mm_newgame" />
+		<btn name="btn_load"		caption="ui_mm_load_game" />
+		<btn name="btn_multiplayer"	caption="ui_mm_multiplayer_n" />
+		<btn name="btn_options"		caption="ui_mm_options_n" />
+		<btn name="btn_credits"		caption="ui_mm_credits" />
+		<btn name="btn_quit"		caption="ui_mm_quit2windows" />
+	</menu_main_last_save>
+	
+	<menu_new_game btn_height="30" font="graffiti22" a="255" r="0" g="0" b="0">
+		<btn name="btn_novice"		caption="ui_mm_novice" />
+		<btn name="btn_stalker"		caption="ui_mm_stalker" />
+		<btn name="btn_veteran"		caption="ui_mm_veteran" />
+		<btn name="btn_master"		caption="ui_mm_master" />
+		<btn name="btn_new_back"	caption="ui_mm_back" />
+	</menu_new_game>
+	
+	<menu_main_single btn_height="30" font="graffiti22" a="255" r="0" g="0" b="0">
+		<btn name="btn_ret"			caption="ui_mm_return_game" />
+		<btn name="btn_lastsave"	caption="ui_mm_last_save" />
+		<btn name="btn_load"		caption="ui_mm_load_game" />
+		<btn name="btn_save"		caption="ui_mm_save_game" />
+		<btn name="btn_options"		caption="ui_mm_options_n" />
+		<btn name="btn_credits"		caption="ui_mm_credits" />
+		<btn name="btn_quit_to_mm"	caption="ui_mm_quit_game" />
+		<btn name="btn_quit"		caption="ui_mm_quit2windows" />
+	</menu_main_single>
+	
+	<menu_main_single_dead btn_height="30" font="graffiti22" a="255" r="0" g="0" b="0">
+		<btn name="btn_lastsave"	caption="ui_mm_last_save" />
+		<btn name="btn_load"		caption="ui_mm_load_game" />
+		<btn name="btn_options"		caption="ui_mm_options_n" />
+		<btn name="btn_credits"		caption="ui_mm_credits" />
+		<btn name="btn_quit_to_mm"	caption="ui_mm_quit_game" />
+		<btn name="btn_quit"		caption="ui_mm_quit2windows" />
+	</menu_main_single_dead>
+	
+	<menu_main_mm btn_height="30" font="graffiti22" a="255" r="0" g="0" b="0">
+		<btn name="btn_ret"			caption="ui_mm_return_game" />
+		<btn name="btn_options"		caption="ui_mm_options_n" />
+		<btn name="btn_multiplayer"	caption="ui_mm_multiplayer_n" />
+		<btn name="btn_credits"		caption="ui_mm_credits" />
+		<btn name="btn_quit_to_mm"	caption="ui_mm_disconnect" />
+		<btn name="btn_quit"		caption="ui_mm_quit2windows" />
+	</menu_main_mm>	
+	<menu_sound random="0" >	
+		<menu_music>music\wasteland2</menu_music>	
+	</menu_sound>
+
+	<english_lang x="141.39535" y="700" width="20.09302" height="32" stretch="1">
+		<texture>ui_flag_usa_soc</texture>
+	</english_lang>
+	
+	<russian_lang x="168.18605" y="700" width="20.09302" height="32" stretch="1">
+		<texture>ui_flag_russia_soc</texture>
+	</russian_lang>
+
+	<static_version x="142.13953" y="740" width="74.4186" height="30">
+		<text align="l" font="graffiti19" r="135" g="123" b="116" complex_mode="0"/>
+	</static_version>
+	
+</window>
+

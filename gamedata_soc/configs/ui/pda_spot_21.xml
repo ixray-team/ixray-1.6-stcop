@@ -1,0 +1,22 @@
+<w>
+	<background x="416.76" y="299" width="457.14" height="300">
+		<auto_static x="-3.81" y="0" width="182.86" height="85" stretch="1">
+			<texture x="5" y="2" width="343" height="210">ui\ui_trade_list_back</texture>
+		</auto_static>
+	</background>
+
+	<spot_name_edit x="428.19" y="319" width="152.38" height="24">
+		<text x="3.81" font="letterica16" vert_align="c" align="l"/>
+		<texture>ui_linetextSmall_e</texture>
+	</spot_name_edit>	
+
+	<btn_apply x="448.76" y="352" width="53.33" height="28" check_mode="0">
+		<text font="letterica18">ui_inv_ok</text>
+		<texture>ui_button_ordinary</texture>
+	</btn_apply>
+
+	<btn_cancel x="507.43" y="352" width="53.33" height="28" check_mode="0">
+		<text font="letterica18">ui_inv_cancel</text>
+		<texture>ui_button_ordinary</texture>
+	</btn_cancel>
+</w>

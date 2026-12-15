@@ -1,0 +1,154 @@
+	<tab_client>	
+		<rust_00 x="306.43" y="-30" width="196.57" height="99" stretch="1">
+			<texture>rusty_01</texture>
+		</rust_00>
+		<rust_01 x="491.57" y="300" width="128" height="134" stretch="1">		
+			<texture>rust_bot_client</texture>
+		</rust_01>
+		<server_list x="148.71" y="99" width="342.1" height="310">			
+			<sizes icon="27" server="98" map="82" game="35" players="34" ping="21" version="40"/>
+			<frame x="0" y="20" width="326.86" height="290">
+				<texture>ui_cb_listbox</texture>
+			</frame>
+			<list x="0" y="20" width="339.81" height="250" height2="140" item_height="18" always_show_scroll="1"/>
+			<list_item>
+				<text r="131" g="131" b="131" font="letterica16" complex_mode="0"/>
+			</list_item>
+			<header x="0" y="0" width="6.1" height="18">
+				<text font="arial_14" r="215" g="195" b="170" x="1.52" y="1" align="l" vert_align="c" complex_mode="0"/>
+				<text_color>
+					<e r="227" g="199" b="178"/>
+					<d r="215" g="195" b="170"/>					
+				</text_color>
+			</header>
+			
+			<header_frames x="0" y="0" width="12.19" height="19" stretch="1">
+				<texture>ui_table_button_o</texture>
+			</header_frames>
+			
+			<separator x="0" y="3" width="1" height="29" vertical="1">
+				<texture>ui_table_divider</texture>
+			</separator>
+			<filter>
+				<text font="letterica16" r="215" g="195" b="170" complex_mode="0"/>
+			</filter>
+			<edit_gs_filter x="41.9" y2="167" y="277" width="297.14" height="21">
+				<text font="letterica16" r="235" g="219" b="185" complex_mode="0"/>
+				<texture>ui_linetextSmall_e</texture>
+				<auto_static x="-45.71" y="0" width="38.1" height="21">
+					<text font="letterica16" r="188" g="153" b="123" complex_mode="0">st_mp_gsfilter</text>
+				</auto_static>
+			</edit_gs_filter>
+			<cap_server_properties x="0" y="191" width="208.76" height="17">
+				<text font="arial_14" r="215" g="195" b="170" x="1.52" y="1" vert_align="c" complex_mode="0">mm_mp_server_prop</text>
+				<texture>ui_table_button_e</texture>
+			</cap_server_properties>		
+			<cap_players_list x="214.1" y="191" width="61.71" height="17">
+				<text font="arial_14" r="215" g="195" b="170" x="1.52" y="1" vert_align="c" complex_mode="0">mm_mp_players</text>
+				<texture>ui_table_button_e</texture>
+			</cap_players_list>
+			<cap_frags x="275.81" y="191" width="28.19" height="17">
+				<text font="arial_14" r="215" g="195" b="170" x="1.52" y="1" vert_align="c" complex_mode="0">mm_mp_frags</text>
+				<texture>ui_table_button_e</texture>
+			</cap_frags>
+			<cap_death x="302.48" y="191" width="38.86" height="17">
+				<text font="arial_14" r="215" g="195" b="170" x="1.52" y="1" vert_align="c" complex_mode="0">mm_mp_deaths</text>
+				<texture>ui_table_button_e</texture>
+			</cap_death>
+			<list_server_properties x="0" y="210" width="208" height="96" item_height="18" always_show_scroll="1">
+				<texture>ui_cb_listbox</texture>
+				<font r="131" g="131" b="131" font="letterica16"/>
+				<frame x="0" y="210" width="196.57" height="96">
+					<texture>ui_cb_listbox</texture>
+				</frame>
+			</list_server_properties>
+			<list_players_list x="214.1" y="210" width="125.71" height="96" item_height="18" always_show_scroll="1">
+				<texture>ui_cb_listbox</texture>
+				<font r="131" g="131" b="131" font="letterica16"/>
+				<frame x="214.1" y="210" width="114.29" height="96">
+					<texture>ui_cb_listbox</texture>
+				</frame>
+			</list_players_list>
+		</server_list>	
+		
+		<vert_separator x="483.95" y="4" width="23.62" height="406" vertical="1">
+			<texture>ui_tablist_divider</texture>
+		</vert_separator>
+	
+		<cap_network_connection x="146.43" y="12" width="317.71" height="23">
+			<texture>ui_brokenline</texture>
+			<text font="letterica16" r="215" g="195" b="170" x="7.62" complex_mode="0">mm_mp_network_connection</text>
+		</cap_network_connection>
+		
+		<cap_server_list x="146.43" y="70" width="339.81" height="23">
+			<texture>ui_brokenline</texture>
+			<text font="letterica16" r="215" g="195" b="170" x="7.62" complex_mode="0">mm_mp_server_list</text>
+		</cap_server_list>
+		
+		<cap_filters x="504.52" y="12" width="98.29" height="23">
+			<texture>ui_brokenline</texture>
+			<text font="letterica16" r="215" g="195" b="170" x="7.62" complex_mode="0">mm_mp_filters</text>
+		</cap_filters>
+
+		<radio_tab_network_connection x="152.52" y="40" width="253.71" height="18" radio="1">
+			<button x="0" y="0" width="20.57" height="21" stretch="1">
+				<text font="letterica16" r="115" g="114" b="112"  complex_mode="0">mm_mp_internet</text>
+			</button>		
+			<button x="166.1" y="0" width="20.57" height="21" stretch="1">
+				<text font="letterica16" r="115" g="114" b="112" complex_mode="0">mm_mp_lan</text>
+			</button>		
+		</radio_tab_network_connection>
+		
+		<btn_direct_ip x="411.57" y="40" width="70.86" height="25" stretch="1">
+			<text align="c" font="letterica16" r="188" g="153" b="123" complex_mode="0">st_mp_direct_ip</text>
+			<texture>ui_button_ordinary</texture>
+			<texture_offset x="-2.29"/>
+		</btn_direct_ip>
+		
+		<check_empty x="504.52" y="40" width="20.57" height="21" stretch="1">
+			<text font="letterica16" r="115" g="114" b="112">mm_mp_empty</text>
+      <options_item entry="mm_net_filter_empty" group="mm_mp_srv_filter"/>
+    </check_empty>
+		<check_full x="504.52" y="65" width="20.57" height="21" stretch="1">
+			<text font="letterica16" r="115" g="114" b="112">mm_mp_full</text>
+      <options_item entry="mm_net_filter_full" group="mm_mp_srv_filter"/>
+    </check_full>
+    <check_with_pass x="504.52" y="90" width="20.57" height="21" stretch="1">
+      <text font="letterica16" r="115" g="114" b="112">mm_mp_withpassword</text>
+      <options_item entry="mm_net_filter_pass" group="mm_mp_srv_filter"/>
+    </check_with_pass>
+    <check_without_pass x="504.52" y="115" width="20.57" height="21" stretch="1">
+      <text font="letterica16" r="115" g="114" b="112">mm_mp_withoutpassword</text>
+      <options_item entry="mm_net_filter_wo_pass" group="mm_mp_srv_filter"/>
+    </check_without_pass>
+		<check_without_ff x="504.52" y="140" width="20.57" height="21" stretch="1">
+			<text font="letterica16" r="115" g="114" b="112">mm_mp_withoutfriendlyfire</text>
+      <options_item entry="mm_net_filter_wo_ff" group="mm_mp_srv_filter"/>
+    </check_without_ff>
+    <check_listen_servers x="504.52" y="165" width="20.57" height="21" stretch="1">
+      <text font="letterica16" r="115" g="114" b="112">mm_mp_listenservers</text>
+      <options_item entry="mm_net_filter_listen" group="mm_mp_srv_filter"/>
+    </check_listen_servers>		
+    <check_with_battleye x="504.52" y="190" width="20.57" height="21" stretch="1">
+      <text font="letterica16" r="115" g="114" b="112">BattlEye</text>
+      <options_item entry="mm_net_filter_battleye" group="mm_mp_srv_filter"/>
+    </check_with_battleye>
+
+		<btn_refresh x="521.29" y="225" width="70.86" height="25" stretch="1">
+			<text align="c" font="letterica16" r="188" g="153" b="123" complex_mode="0">mm_mp_refresh</text>	
+			<texture>ui_button_ordinary</texture>
+			<texture_offset x="-2.29"/>
+		</btn_refresh>
+		<btn_quick_refresh x="521.29" y="255" width="70.86" height="25" stretch="1">
+			<text align="c" font="letterica16" r="188" g="153" b="123" complex_mode="0">mm_mp_quickrefresh</text>
+			<texture>ui_button_ordinary</texture>
+			<texture_offset x="-2.29"/>
+		</btn_quick_refresh>
+		<btn_server_info x="521.29" y="285" width="70.86" height="25" stretch="1">
+			<text align="c" font="letterica16" r="188" g="153" b="123" complex_mode="0">mm_mp_serverinfo</text>
+			<texture>ui_button_ordinary</texture>
+			<texture_offset x="-2.29"/>
+		</btn_server_info>
+
+	</tab_client>
+	

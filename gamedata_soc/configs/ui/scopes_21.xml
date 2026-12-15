@@ -1,0 +1,108 @@
+<!-- Center the original 16:9 layout. Align the panel edges at 3440 x 1440. -->
+<w>
+  <wpn_crosshair x="0" y="0" width="1024" height="768">
+    <auto_static x="0" y="0" width="130.97674" height="768" stretch="1">
+      <texture>ui\ixr_options\black</texture>
+    </auto_static>
+    <auto_static x="893.02326" y="0" width="130.97674" height="768" stretch="1">
+      <texture>ui\ixr_options\black</texture>
+    </auto_static>
+    <auto_static x="194.3814" y="0" width="635.23721" height="768" stretch="1">
+      <texture>wpn_crosshair</texture>
+    </auto_static>
+    <auto_static x="130.97675" y="0" width="63.40465" height="768" stretch="1">
+      <texture x="0" y="0" width="100.81395" height="768">wpn_crosshair_add_l</texture>
+    </auto_static>
+    <auto_static x="829.61861" y="0" width="63.40465" height="768" stretch="1">
+      <texture>wpn_crosshair_add_r</texture>
+    </auto_static>
+    <auto_static x="130.97675" y="0" width="762.04651" height="768" stretch="1">
+      <texture>ui\ui_fade_21</texture>
+    </auto_static>
+  </wpn_crosshair>
+
+  <wpn_crosshair_l85 x="0" y="0" width="1024" height="768">
+    <auto_static x="0" y="0" width="130.97674" height="768" stretch="1">
+      <texture>ui\ixr_options\black</texture>
+    </auto_static>
+    <auto_static x="893.02326" y="0" width="130.97674" height="768" stretch="1">
+      <texture>ui\ixr_options\black</texture>
+    </auto_static>
+    <auto_static x="194.3814" y="0" width="635.23721" height="768" stretch="1">
+      <texture>wpn_crosshair_l85</texture>
+    </auto_static>
+    <auto_static x="130.97675" y="0" width="63.40465" height="768" stretch="1">
+      <texture x="0" y="0" width="100.81395" height="768">wpn_crosshair_add_l</texture>
+    </auto_static>
+    <auto_static x="829.61861" y="0" width="63.40465" height="768" stretch="1">
+      <texture>wpn_crosshair_add_r</texture>
+    </auto_static>
+    <auto_static x="130.97675" y="0" width="762.04651" height="768" stretch="1">
+      <texture>ui\ui_fade_21</texture>
+    </auto_static>
+  </wpn_crosshair_l85>
+
+  <wpn_crosshair_g36 x="0" y="0" width="1024" height="768">
+    <auto_static x="0" y="0" width="130.97674" height="768" stretch="1">
+      <texture>ui\ixr_options\black</texture>
+    </auto_static>
+    <auto_static x="893.02326" y="0" width="130.97674" height="768" stretch="1">
+      <texture>ui\ixr_options\black</texture>
+    </auto_static>
+    <auto_static x="194.3814" y="0" width="635.23721" height="768" stretch="1">
+      <texture>wpn_crosshair_g36</texture>
+    </auto_static>
+    <auto_static x="130.97675" y="0" width="63.40465" height="768" stretch="1">
+      <texture x="0" y="0" width="100.81395" height="768">wpn_crosshair_add_l</texture>
+    </auto_static>
+    <auto_static x="829.61861" y="0" width="63.40465" height="768" stretch="1">
+      <texture>wpn_crosshair_add_r</texture>
+    </auto_static>
+    <auto_static x="130.97675" y="0" width="762.04651" height="768" stretch="1">
+      <texture>ui\ui_fade_21</texture>
+    </auto_static>
+  </wpn_crosshair_g36>
+
+  <wpn_crosshair_rpg x="0" y="0" width="1024" height="768">
+    <auto_static x="0" y="0" width="130.97674" height="768" stretch="1">
+      <texture>ui\ixr_options\black</texture>
+    </auto_static>
+    <auto_static x="893.02326" y="0" width="130.97674" height="768" stretch="1">
+      <texture>ui\ixr_options\black</texture>
+    </auto_static>
+    <auto_static x="194.3814" y="0" width="635.23721" height="768" stretch="1">
+      <texture>wpn_crosshair_rpg</texture>
+    </auto_static>
+    <auto_static x="130.97675" y="0" width="63.40465" height="768" stretch="1">
+      <texture x="0" y="0" width="100.81395" height="768">wpn_crosshair_add_l</texture>
+    </auto_static>
+    <auto_static x="829.61861" y="0" width="63.40465" height="768" stretch="1">
+      <texture>wpn_crosshair_add_r</texture>
+    </auto_static>
+    <auto_static x="130.97675" y="0" width="762.04651" height="768" stretch="1">
+      <texture>ui\ui_fade_21</texture>
+    </auto_static>
+  </wpn_crosshair_rpg>
+
+  <wpn_crosshair_bino x="0" y="0" width="1024" height="768">
+    <auto_static x="0" y="0" width="130.97674" height="768" stretch="1">
+      <texture>ui\ixr_options\black</texture>
+    </auto_static>
+    <auto_static x="893.02326" y="0" width="130.97674" height="768" stretch="1">
+      <texture>ui\ixr_options\black</texture>
+    </auto_static>
+    <auto_static x="194.3814" y="0" width="635.23721" height="768" stretch="1">
+      <texture>wpn_crosshair_bino</texture>
+    </auto_static>
+    <auto_static x="130.97675" y="0" width="63.40465" height="768" stretch="1">
+      <texture x="0" y="0" width="100.81395" height="768">wpn_crosshair_add_l</texture>
+    </auto_static>
+    <auto_static x="829.61861" y="0" width="63.40465" height="768" stretch="1">
+      <texture>wpn_crosshair_add_r</texture>
+    </auto_static>
+    <auto_static x="130.97675" y="0" width="762.04651" height="768" stretch="1">
+      <texture>ui\ui_fade_21</texture>
+    </auto_static>
+  </wpn_crosshair_bino>
+</w>
+

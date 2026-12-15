@@ -1,0 +1,180 @@
+<?xml version='1.0' encoding="UTF-8"?>
+<window>
+
+	<gamepad_legend x="-284" y="614" width="1024" height="30" spacing="4">
+		<auto_static x="0" y="0" width="16.76" height="30">
+			<text font="graffiti19" vert_align="c">ui_pda_tabs</text>
+		</auto_static>
+		<auto_static x="0" y="0" width="16.76" height="30">
+			<window_name>show_on_map</window_name>
+			<text font="graffiti19" vert_align="c">ui_tasks_show_on_map_soc</text>
+		</auto_static>
+		<auto_static x="0" y="0" width="16.76" height="30">
+			<text font="graffiti19" vert_align="c">ui_tasks_filter_tasks</text>
+		</auto_static>
+		<auto_static x="0" y="0" width="16.76" height="30">
+			<window_name>action_accept</window_name>
+			<text font="graffiti19" vert_align="c">ui_tasks_set_active</text>
+		</auto_static>
+		<auto_static x="0" y="0" width="16.76" height="30">
+			<window_name>show_description</window_name>
+			<text font="graffiti19" vert_align="c">ui_tasks_show_description</text>
+		</auto_static>
+		<auto_static x="0" y="0" width="16.76" height="30">
+			<window_name>show_me</window_name>
+			<text font="graffiti19" vert_align="c">ui_tasks_map_show_me</text>
+		</auto_static>
+		<auto_static x="0" y="0" width="16.76" height="30">
+			<window_name>map_zoom</window_name>
+			<text font="graffiti19" vert_align="c">ui_tasks_map_zoom</text>
+		</auto_static>
+		<auto_static x="0" y="0" width="16.76" height="30">
+			<text font="graffiti19" vert_align="c">ui_mm_back_gp</text>
+		</auto_static>
+	</gamepad_legend>
+	
+	<main_wnd x="62.48" y="90" width="579.81" height="475"> 
+	
+		<left_frame x="0" y="0" width="194.29" height="475" a="90">
+			<texture>ui_pda_frame_sub</texture>
+
+			<auto_static x="4.57" y="48" width="2.29" height="417">
+				<texture>ui\ui_pda_vertical_line_r_l</texture>
+			</auto_static>
+			<auto_static x="176" y="48" width="2.29" height="417">
+				<texture>ui\ui_pda_vertical_line_r_r</texture>
+			</auto_static>
+			<auto_static x="4.57" y="430" width="172.95" height="2" stretch="1">
+				<texture>ui\ui_pda_horizontal_line</texture>
+			</auto_static>
+		
+			<primary_or_all x="13.71" y="430" width="205.71" height="19" check_mode="1" hint="pda_show_general_or_all_tasks">
+				<texture>ui_PDA_checker</texture>
+				<text align="l"  x="15.24" y="0" font="letterica16" r="255" g="255" b="255">show_only_general_tasks</text>
+				<text_color_>
+					<t r="231" g="168" b="12"/> <d r="181" g="170" b="148"/> <e r="127" g="127" b="127"/> <h r="255" g="255" b="255"/>
+				</text_color_>			
+			</primary_or_all>
+			
+			<filter_tab x="7.62" y="450" width="200.38" height="18">
+				<button x="3.81" y="0" width="53.33" height="18" hint="pda_btn_active_hint">
+					<text align="l"  x="0" y="0" font="letterica18" r="255" g="255" b="255" complex_mode="0">pda_btn_active</text>
+					<text_color>
+						<t r="231" g="168" b="12"/> <d r="181" g="170" b="148"/> <e r="127" g="127" b="127"/> <h r="255" g="255" b="255"/>
+					</text_color>			
+				</button>								
+				<button x="46.48" y="0" width="76.19" height="18" hint="pda_btn_accomplished_hint">
+					<text align="l"  x="0" y="0" font="letterica18" r="255" g="255" b="255" complex_mode="0">pda_btn_accomplished</text>
+					<text_color>
+						<t r="231" g="168" b="12"/> <d r="181" g="170" b="148"/> <e r="127" g="127" b="127"/> <h r="255" g="255" b="255"/>
+					</text_color>			
+				</button>								
+				<button x="106.67" y="0" width="45.71" height="18" hint="pda_btn_failed_hint">
+					<text align="l"  x="0" y="0" font="letterica18" r="255" g="255" b="255" complex_mode="0">pda_btn_failed</text>
+					<text_color>
+						<t r="231" g="168" b="12"/> <d r="181" g="170" b="148"/> <e r="127" g="127" b="127"/> <h r="255" g="255" b="255"/>
+					</text_color>			
+				</button>									
+			</filter_tab>						
+			
+			
+			<left_frame_header x="4.57" y="17" width="185.9" height="27">
+				<title x="9.14" y="1" width="213.33" height="27">
+					<text font="letterica25" r="225" g="225" b="250" complex_mode="0">Tasks</text>
+				</title>
+				<texture>ui_string_02</texture>
+				
+				<anim_static x="165.33" y="-6" width="19.05" height="32" frames = "16" duration = "1000" columns = "8" frame_width = "32" frame_height = "32" cyclic = "1" autoplay = "1" stretch="1">
+					<texture>ui\ui_pda_anims_01</texture>
+				</anim_static>
+
+			</left_frame_header>
+
+			<list x="-3.05" y="48" width="192" height="421" right_ident="8" bottom_indent="42" scroll_profile="pda"/>
+		</left_frame>
+	
+		<right_frame x="200.38" y="0" width="311.62" height="475">
+			<task_descr_view x="0" y="0" width="234.67" height="475">
+
+				<main_frame x="0" y="0" width="234.67" height="475" a="90">
+					<texture>ui_pda_frame_sub</texture>
+
+					<auto_static x="3.81" y="44" width="3.05" height="460">
+						<texture>ui\ui_pda_vertical_line_r_l</texture>
+					</auto_static>
+					<auto_static x="236.19" y="44" width="3.05" height="460">
+						<texture>ui\ui_pda_vertical_line_r_r</texture>
+					</auto_static>
+					<auto_static x="3.81" y="44" width="233.9" height="2" stretch="1">
+						<texture>ui\ui_pda_horizontal_line</texture>
+					</auto_static>
+
+					<header_frame_line x="3.81" y="17" width="226.29" height="17">
+						<texture>ui_string_03</texture>
+						<title x="7.62" y="1" width="331.43" height="18">
+							<text font="letterica16" r="255" g="255" b="255" complex_mode="0">st_pda_task_detail_information</text>
+						</title>
+					</header_frame_line>
+
+					<scroll_view  x="3.81" y="45" width="226.29" height="425" right_ident="8" scroll_profile="pda">
+						<objective_item x="0" y="0" width="241.52" height="10">
+							<image x="129.52" y="0" width="68.57" height="90" stretch="1"/>
+							
+							<text_cont x="3.81" y="90" width="241.52" height="10">
+								<text font="letterica18" r="255" g="255" b="255"/>
+							</text_cont>
+							
+						</objective_item>
+					</scroll_view>
+					
+				</main_frame>
+			</task_descr_view>
+			
+			<map_wnd>
+
+				<main_wnd x="0" y="0" width="230.86" height="475">
+
+					<text_hint x="533.33" y="450" width="53.33" height="22" complex_mode="1">
+						<text font="graffiti22"/>
+					</text_hint>
+					<map_header_frame_line x="4.57" y="17" width="226.29" height="17">
+						<texture>ui_string_03</texture>
+
+						<tool_bar>
+							<global_map_btn x="0" y="1" width="15" height="15" keep_aspect="1" check_mode="0"  hint="global_map_btn_hint">
+							<window_name>global_map_btn</window_name>
+								<texture>ui_icons_newPDA_compas</texture>
+							</global_map_btn>
+
+							<actor_btn x="12.19" y="1" width="15" height="15" keep_aspect="1" check_mode="0" hint="actor_btn_hint">
+							<window_name>actor_btn</window_name>
+							<texture>ui_icons_newPDA_showpers</texture>
+							</actor_btn>								
+							
+							<zoom_in_btn x="169.14" y="2" width="11.43" height="15" check_mode="1" hint="zoom_in_btn_hint">
+								<window_name>zoom_in_btn</window_name>
+								<texture>ui_icons_newPDA_zoom</texture>
+							</zoom_in_btn>								
+
+							<zoom_out_btn x="181.33" y="2" width="11.43" height="15" check_mode="1" hint="zoom_out_btn_hint">
+								<window_name>zoom_out_btn</window_name>
+								<texture>ui_icons_newPDA_ZoomMin</texture>
+							</zoom_out_btn>														
+						</tool_bar>					
+
+					</map_header_frame_line>
+
+					<main_map_frame x="0" y="0" width="224" height="475" a="90">
+						<texture>ui_pda_frame_sub</texture>
+						<level_frame x="4.57" y="41" width="214.86" height="406">
+						</level_frame>
+					</main_map_frame>
+				</main_wnd>
+
+			</map_wnd>		
+		</right_frame>
+
+	</main_wnd>
+
+</window>
+

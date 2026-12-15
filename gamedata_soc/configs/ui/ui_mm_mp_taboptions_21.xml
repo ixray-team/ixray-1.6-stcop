@@ -1,0 +1,224 @@
+<tab_options>
+	<vert_separator x="285.86" y="4" width="23.62" height="406" vertical="1">
+		<texture>ui_tablist_divider</texture>
+	</vert_separator>
+	<vert_separator_2 x="443.57" y="4" width="23.62" height="406" vertical="1">
+		<texture>ui_tablist_divider</texture>
+	</vert_separator_2>
+	
+	<cap_network_connection x="146.43" y="12" width="143.24" height="23">
+		<texture>ui_brokenline</texture>
+		<text font="letterica16" r="215" g="195" b="170" x="7.62">mm_mp_network_connection</text>
+	</cap_network_connection>
+	<cap_respawn_options x="146.43" y="157" width="143.24" height="23">
+		<texture>ui_brokenline</texture>
+		<text font="letterica16" r="215" g="195" b="170" x="7.62">mm_mp_respawnoptions</text>
+	</cap_respawn_options>
+	<cap_server_list x="305.67" y="12" width="143.24" height="23">
+		<texture>ui_brokenline</texture>
+		<text font="letterica16" r="215" g="195" b="170" x="7.62">mm_mp_serverlist</text>		
+	</cap_server_list>
+	<cap_weather_options x="461.86" y="12" width="143.24" height="23">
+		<texture>ui_brokenline</texture>
+		<text font="letterica16" r="215" g="195" b="170" x="7.62">mm_mp_weatheroptions</text>
+	</cap_weather_options>
+	<cap_spectator_options x="461.86" y="115" width="143.24" height="23">
+		<texture>ui_brokenline</texture>
+		<text font="letterica16" r="215" g="195" b="170" x="7.62">mm_mp_spectator_options</text>
+	</cap_spectator_options>
+<!-- 1st column-->	
+
+
+	<cap_damage_block x="156.33" y="295" width="108.95" height="23">
+		<text font="letterica16" r="215" g="195" b="170">mm_mp_damageblock</text>
+	</cap_damage_block>
+	
+	<check_public_server x="154.05" y="40" width="20.57" height="21" stretch="1">
+		<options_item entry="mm_net_con_publicserver" group="mm_mp_server"/>
+		<text font="letterica16" r="115" g="114" b="112">mm_mp_publicserver</text>
+	</check_public_server>
+
+  <check_use_battleye x="154.05" y="62" width="20.57" height="21" stretch="1">
+    <options_item entry="mm_net_use_battleye" group="mm_mp_server"/>
+    <text font="letterica16" r="115" g="114" b="112">BattlEye</text>
+  </check_use_battleye>
+  
+  <cap_max_ping x="154.05" y="85" width="108.95" height="23">
+    <text font="letterica16" r="115" g="114" b="112">Max ping</text>
+  </cap_max_ping>
+  <spin_max_ping x="253.86" y="85" width="35.05" height="23">
+    <options_item entry="sv_max_ping_limit" group="mm_mp_server"/>
+  </spin_max_ping>
+
+	<check_allow_voting x="154.05" y="135" width="20.57" height="21" stretch="1">
+		<options_item entry="sv_vote_enabled" group="mm_mp_server"/>
+		<text font="letterica16" r="115" g="114" b="112">mm_mp_allowvoting</text>
+	</check_allow_voting>
+
+	<check_damage_block x="154.05" y="325" width="20.57" height="21" stretch="1">
+		<options_item entry="sv_dmgblockindicator" group="mm_mp_server"/>
+		<text font="letterica16" r="115" g="114" b="112">mm_mp_damageblockindicator</text>
+	</check_damage_block>
+
+  <check_spectator x="154.05" y="110" width="20.57" height="21" stretch="1">
+    <options_item entry="mm_net_con_spectator_on" group="mm_mp_server"/>
+    <text font="letterica16" r="115" g="114" b="112">mm_mp_spectator</text>
+  </check_spectator>
+  <spin_spectator x="253.86" y="110" width="28.95" height="23">
+		<options_item entry="mm_net_con_spectator" group="mm_mp_server"/>
+	</spin_spectator>
+	<spin_force_respawn x="253.86" y="185" width="28.95" height="23">
+		<options_item entry="sv_forcerespawn" group="mm_mp_server"/>
+	</spin_force_respawn>
+	<spin_reinforcement x="253.86" y="210" width="28.95" height="23">
+		<options_item entry="sv_reinforcement_time" group="mm_mp_server"/>
+	</spin_reinforcement>
+
+	<spin_damage_block x="253.86" y="295" width="28.95" height="23">
+		<options_item entry="sv_dmgblocktime" group="mm_mp_server"/>
+	</spin_damage_block>
+
+	<radio_tab_respawn_options x="148.71" y="185" width="108.19" height="76" radio="1" stretch="1">
+		<options_item entry="mm_net_srv_reinforcement_type" group="mm_mp_server"/>
+		<button x="0" y="0" width="20.57" height="21" stretch="1">
+			<text font="letterica16" r="115" g="114" b="112">mm_mp_forcerespawn</text>
+		</button>		
+		<button x="0" y="25" width="20.57" height="21" stretch="1">
+			<text font="letterica16" r="115" g="114" b="112">mm_mp_reinforcement</text>
+		</button>		
+		<button x="0" y="50" width="20.57" height="21" stretch="1">
+			<text font="letterica16" r="115" g="114" b="112">mm_mp_artefactcapture</text>
+		</button>		
+	</radio_tab_respawn_options>		
+	
+<!-- 2nd column-->	
+	<cap_friendly_fire x="315.57" y="40" width="95.24" height="23">
+		<text font="letterica16" r="215" g="195" b="170">mm_mp_friendlyfire</text>
+	</cap_friendly_fire>
+	<spin_friendly_fire x="405.48" y="40" width="28.95" height="23">
+		<options_item entry="sv_friendlyfire" group="mm_mp_server"/>					
+	</spin_friendly_fire>
+
+	<cap_frag_limit x="315.57" y="65" width="95.24" height="23">
+		<text font="letterica16" r="215" g="195" b="170">mm_mp_fraglimit</text>
+	</cap_frag_limit>
+	<spin_frag_limit x="405.48" y="65" width="28.95" height="23">
+		<options_item entry="sv_fraglimit" group="mm_mp_server"/>
+	</spin_frag_limit>
+
+	<cap_time_limit x="315.57" y="90" width="95.24" height="23">
+		<text font="letterica16" r="215" g="195" b="170">mm_mp_timelimit</text>
+	</cap_time_limit>
+	<spin_time_limit x="405.48" y="90" width="28.95" height="23">
+		<options_item entry="sv_timelimit" group="mm_mp_server"/>
+	</spin_time_limit>
+
+	<cap_artefact_stay x="315.57" y="115" width="95.24" height="23">
+		<text font="letterica16" r="215" g="195" b="170">mm_mp_artefstay</text>
+	</cap_artefact_stay>
+	<spin_artefact_stay x="405.48" y="115" width="28.95" height="23">
+		<options_item entry="sv_artefact_stay_time" group="mm_mp_server"/>
+	</spin_artefact_stay>
+
+	<cap_artefact_num x="315.57" y="140" width="95.24" height="23">
+		<text font="letterica16" r="215" g="195" b="170">mm_mp_artefnum</text>
+	</cap_artefact_num>
+	<spin_artefacts_num x="405.48" y="140" width="28.95" height="23">
+		<options_item entry="sv_artefacts_count" group="mm_mp_server"/>		
+	</spin_artefacts_num>		
+
+	<cap_artefact_delay x="315.57" y="165" width="95.24" height="23">
+		<text font="letterica16" r="215" g="195" b="170">mm_mp_artefdelay</text>
+	</cap_artefact_delay>
+	<spin_artefact_delay x="405.48" y="165" width="28.95" height="23">
+		<options_item entry="sv_artefact_respawn_delta" group="mm_mp_server"/>
+	</spin_artefact_delay>
+
+	<check_pda_hunt x="315.57" y="200" width="20.57" height="21" stretch="1">
+		<options_item entry="sv_pda_hunt" group="mm_mp_server"/>
+		<text font="letterica16" r="115" g="114" b="112">mm_mp_pda_hunt</text>
+	</check_pda_hunt>
+
+	<check_auto_team_balance x="315.57" y="225" width="20.57" height="21" stretch="1">
+		<options_item entry="sv_auto_team_balance" group="mm_mp_server"/>
+		<text font="letterica16" r="115" g="114" b="112">mm_mp_autoteambalance</text>
+	</check_auto_team_balance>
+	<check_auto_team_swap x="315.57" y="250" width="20.57" height="21" stretch="1">
+		<options_item entry="sv_auto_team_swap" group="mm_mp_server"/>
+		<text font="letterica16" r="115" g="114" b="112">mm_mp_autoteamswap</text>
+	</check_auto_team_swap>
+	<check_friendly_indicators x="315.57" y="275" width="20.57" height="21" stretch="1">
+		<options_item entry="sv_friendly_indicators" group="mm_mp_server"/>
+		<text font="letterica16" r="115" g="114" b="112">mm_mp_friendlyindicators</text>
+	</check_friendly_indicators>
+	<check_friendly_names x="315.57" y="300" width="20.57" height="21" stretch="1">
+		<options_item entry="sv_friendly_names" group="mm_mp_server"/>
+		<text font="letterica16" r="115" g="114" b="112">mm_mp_friendlynames</text>
+	</check_friendly_names>
+	<check_no_anmalies x="315.57" y="325" width="20.57" height="21" stretch="1">
+		<options_item entry="sv_anomalies_enabled" group="mm_mp_server"/>
+		<text font="letterica16" r="115" g="114" b="112">mm_mp_noanomalies</text>
+	</check_no_anmalies>
+	
+	<cap_anomaly_time x="315.57" y="350" width="95.24" height="23">
+		<text font="letterica16" r="215" g="195" b="170">mm_mp_anomalytime</text>
+	</cap_anomaly_time>
+	<spin_anomaly_time x="405.48" y="350" width="34.29" height="23">
+		<options_item entry="sv_anomalies_length" group="mm_mp_server"/>
+	</spin_anomaly_time>
+
+	<cap_warm_up_time x="315.57" y="375" width="95.24" height="23">
+		<text font="letterica16" r="215" g="195" b="170">mm_mp_warmuptime</text>
+	</cap_warm_up_time>
+	<spin_warm_up_time x="405.48" y="375" width="34.29" height="23">
+		<options_item entry="sv_warm_up" group="mm_mp_server"/>
+	</spin_warm_up_time>
+
+
+<!-- 3rd column-->	
+	<cap_starting_weather x="472.52" y="40" width="70.86" height="23">
+		<text font="letterica16" r="215" g="195" b="170">mm_mp_startweather</text>
+	</cap_starting_weather>
+	<cap_rate_of_change x="472.52" y="65" width="70.86" height="23">
+		<text font="letterica16" r="215" g="195" b="170">mm_mp_rateofchange</text>
+	</cap_rate_of_change>
+
+	<spin_rate_of_change x="568.52" y="65" width="28.95" height="23">
+		<options_item entry="mm_net_weather_rateofchange" group="mm_mp_server"/>
+	</spin_rate_of_change>
+	
+	<spin_weather x="547.19" y="40" width="51.05" height="23">	
+		<text_color>
+			<e r="216" g="186" b="140"/>
+		</text_color>				
+	</spin_weather>
+	
+	<check_spec_teamonly x="472.52" y="140" width="20.57" height="21" stretch="1">
+		<text font="letterica16" r="115" g="114" b="112">mm_mp_spectator_teamonly</text>
+		<options_item entry="sv_spectr_teamcamera" group="mm_mp_server"/>
+	</check_spec_teamonly>
+	<check_spec_freefly x="472.52" y="165" width="20.57" height="21" stretch="1">
+		<text font="letterica16" r="115" g="114" b="112">mm_mp_spectator_freefly</text>
+		<options_item entry="sv_spectr_freefly" group="mm_mp_server"/>
+	</check_spec_freefly>
+	<check_spec_firsteye x="472.52" y="190" width="20.57" height="21" stretch="1">
+		<text font="letterica16" r="115" g="114" b="112">mm_mp_spectator_firsteye</text>
+		<options_item entry="sv_spectr_firsteye" group="mm_mp_server"/>
+	</check_spec_firsteye>
+	<check_spec_lookat x="472.52" y="215" width="20.57" height="21" stretch="1">
+		<text font="letterica16" r="115" g="114" b="112">mm_mp_spectator_lookat</text>
+		<options_item entry="sv_spectr_lookat" group="mm_mp_server"/>
+	</check_spec_lookat>
+	<check_spec_freelook x="472.52" y="240" width="20.57" height="21" stretch="1">
+		<text font="letterica16" r="115" g="114" b="112">mm_mp_spectator_freelook</text>
+		<options_item entry="sv_spectr_freelook" group="mm_mp_server"/>
+	</check_spec_freelook>
+
+<!--
+  <check_battleye_auto_update x="519" y="300" width="143" height="18">
+    <options_item entry="mm_net_battleye_auto_update" group="mm_mp_server"/>
+    <text font="letterica16" r="115" g="114" b="112">mm_mp_battleye_auto_update</text>
+  </check_battleye_auto_update>
+-->
+
+</tab_options>

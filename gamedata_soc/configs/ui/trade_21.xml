@@ -1,0 +1,128 @@
+<?xml version='1.0' encoding="UTF-8"?>
+<window x="0" y="0" w="640" h="480" r="227" g="121" b="222" texture="1">
+	<item_colors>
+		<default r="255" g="255" b="255"/>
+		<slot r="180" g="255" b="180"/>
+		<unavaliable r="255" g="100" b="100"/>
+	</item_colors>
+
+	<static_icon x="206.48" y="32" width="114.29" height="220"  stretch="1">
+		<texture>ui_charinfo_left</texture>
+		<texture_offset x="-3.05" y="0"/>
+	</static_icon>
+	<static_icon x="713.9" y="32" width="114.29" height="220" stretch="1">
+		<texture>ui_charinfo_right</texture>
+		<texture_offset x="3.05" y="0"/>
+	</static_icon>
+
+	<main x="0" y="0" width="1024" height="768"/>
+
+	<gamepad_legend x="0" y="730" width="1024" height="30" spacing="4">
+		<auto_static x="0" y="0" width="16.76" height="30">
+			<window_name>am_use</window_name>
+			<text font="graffiti19" vert_align="c">ui_am_use</text>
+		</auto_static>
+		<auto_static x="0" y="0" width="16.76" height="30">
+			<window_name>am_actions</window_name>
+			<text font="graffiti19" vert_align="c">ui_am_actions</text>
+		</auto_static>
+		<auto_static x="0" y="0" width="16.76" height="30">
+			<window_name>am_info</window_name>
+			<text font="graffiti19" vert_align="c">ui_am_info_soc</text>
+		</auto_static>
+		<auto_static x="0" y="0" width="16.76" height="30">
+			<window_name>am_action</window_name>
+			<text font="graffiti19" vert_align="c">ui_am_take_all</text>
+		</auto_static>
+		<auto_static x="0" y="0" width="16.76" height="30">
+			<text font="graffiti19" vert_align="c">ui_mm_back_gp</text>
+		</auto_static>
+	</gamepad_legend>
+	
+	<top_background x="186.67" y="0" width="650.67" height="32" stretch="1">
+		<texture>ui\ui_top_background</texture>
+	</top_background>
+
+	<bottom_background x="186.67" y="736" width="650.67" height="32" stretch="1">
+		<texture>ui\ui_bottom_background</texture>
+	</bottom_background>
+
+	<button x="412.19" y="705" width="99.81" height="48" stretch="1">
+		<texture>ui_button_main01</texture>
+		<text font="graffiti22" r="238" g="153" b="26" align="c">ui_st_trade</text>
+	</button>
+	<button x="519.62" y="705" width="99.81" height="48" stretch="1">
+		<texture>ui_button_main01</texture>
+		<text font="graffiti22" r="238" g="153" b="26" align="c">ui_st_leave</text>
+	</button>
+
+	<our_bag_static x="198.1" y="270" width="205.71" height="450" stretch="1">
+		<texture width="305" height="455">ui\ui_dg_inventory_exchange_trade</texture>
+	</our_bag_static>
+	
+	<our_money_static x="15.24" y="-17" width="76.19" height="46" stretch="1">
+		<texture>ui_hud_frame_moneyNumber</texture>
+		<text align="c" vert_align="c" y="3" font="graffiti22" r="238" g="155" b="23" complex_mode="0"/>
+	</our_money_static>
+
+	<dragdrop_list x="13.71" y="35" width="188.95" height="410"
+			cell_width = "22" cell_height="39" rows_num="10" cols_num="8" 
+			unlimited="1" group_similar="1" condition_progress_bar="1"/>
+
+
+	<others_bag_static x="613.33" y="270" width="205.71" height="455" stretch="1">
+		<texture mirror="h" width="305" height="455">ui\ui_dg_inventory_exchange_trade</texture>
+	</others_bag_static>
+
+	<other_money_static x="106.67" y="-17" width="76.19" height="46" stretch="1">
+	<texture>ui_hud_frame_moneyNumber</texture>
+		<text align="c" vert_align="c" y="3" font="graffiti22" r="238" g="155" b="23" complex_mode="0"/>
+	</other_money_static>
+
+	<dragdrop_list x="13.71" y="35" width="188.95" height="410"
+			cell_width="22" cell_height="39" rows_num="10" cols_num="8" 
+			unlimited="1" group_similar="1" condition_progress_bar="1"/>
+
+	<static x="403.81" y="260" width="213.33" height="212" stretch="1">
+		<texture width="350" height="210">ui\ui_trade_list_back</texture>
+	</static>
+
+	<dragdrop_list x="18.29" y="37" width="189.71" height="164"
+			cell_width = "24" cell_height="41"
+			rows_num="4" cols_num="7" 
+			group_similar="1" unlimited="1" condition_progress_bar="1"/>
+
+
+	<static x="403.81" y="480" width="213.33" height="212" stretch="1">
+		<texture width="350" height="210">ui\ui_trade_list_back</texture>
+	</static>
+
+	<dragdrop_list x="18.29" y="37" width="189.71" height="164"
+			cell_width = "24" cell_height="41"
+			rows_num="4" cols_num="7" 
+			group_similar="1" unlimited="1" condition_progress_bar="1"/>
+
+
+	<desc_frame_window x="388.57" y="22" width="243.81" height="230" stretch="1">
+		<texture>ui_frame_03</texture>		
+	</desc_frame_window>
+
+	<desc_static x="356.57" y="22" width="321.52" height="232" stretch="1">
+		<texture>ui_hud_frame_buyM</texture>		
+	</desc_static>
+
+	<price_mt_static x="19.05" y="10" width="264.38" height="40">
+		<phrase x="0" y="0" width="129.52" font="graffiti22" r="238" g="153" b="26">ui_st_your_items</phrase>
+		<phrase x="106.67" y="0" font="graffiti22" r="220" g="185" b="140">ui_st_price</phrase>
+		<phrase x="137.14" y="0" font="graffiti22" r="240" g="215" b="185"></phrase>
+	</price_mt_static>
+
+	<ui_c_navi_trade>
+		<wnd_selector_info wnd="OurBagList" 			wnd_l=""				wnd_r="OurTradeList"/>
+		<wnd_selector_info wnd="OthersBagList" 			wnd_l="OthersTradeList" wnd_r="" 				wnd_t="" 			wnd_b=""/>
+		<wnd_selector_info wnd="OurTradeList" 			wnd_l="OurBagList"		wnd_r="OthersBagList" 	wnd_t="" 			wnd_b="OthersTradeList"/>
+		<wnd_selector_info wnd="OthersTradeList" 		wnd_l="OurBagList"		wnd_r="OthersBagList" 	wnd_t="OurTradeList" 			wnd_b=""/>
+	</ui_c_navi_trade>
+
+</window>
+

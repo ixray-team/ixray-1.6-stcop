@@ -1,0 +1,25 @@
+<?xml version='1.0' encoding="UTF-8"?>
+<window>
+
+	<events_wnd>
+		<objective_item x="0" y="0" width="200.38" height="10">
+			<image x="129.52" y="32" width="3.81" height="5" stretch="1"/>
+			
+			<text_cont x="0" y="90" width="200.38" height="10" complex_mode="1">
+				<text font="letterica18" r="255" g="255" b="255"/>
+			</text_cont>
+		</objective_item>
+	</events_wnd>
+
+	<encyclopedia_wnd>
+		<objective_item x="0" y="0" width="222.48" height="10">
+			<image x="129.52" y="0" width="3.81" height="5" stretch="1"/>
+			<model x="129.52" y="0" width="156.19" height="205" stretch="1"/>
+			
+			<text_cont x="0" y="90" width="222.48" height="10" complex_mode="1">
+				<text font="letterica18" r="255" g="255" b="255"/>
+			</text_cont>
+		</objective_item>
+	</encyclopedia_wnd>
+
+</window>

@@ -1,0 +1,33 @@
+<?xml version='1.0' encoding="UTF-8"?>
+<window>
+	<!-- NEWS LIST -->
+	<list x="0" y="5" width="246.1" height="426" right_ident="8" scroll_profile="pda">
+        <font font="letterica18" r="225" g="225" b="250"/>
+    </list>
+    
+	<news_item  x="0" y="0" width="304.76" height="100">
+		<text_cont x="32.76" y="10" width="190.48" height="10" complex_mode="1">
+			<text align="l" font="letterica16" r="255" g="255" b="250"/>
+		</text_cont>
+		
+		<date_text_cont x="169.14" y="10" width="91.43" height="10">
+			<text align="l" font="letterica16" r="200" g="200" b="200"/>
+		</date_text_cont>
+		
+		<image x="0" y="11" width="30.48" height="29" stretch="1"/>
+	</news_item>	
+
+	<talk_item  x="0" y="0" width="304.76" height="100">
+		<text_cont x="44.19" y="30" width="185.9" height="10" complex_mode="1">
+			<text align="l" font="letterica18" r="255" g="255" b="250"/>
+		</text_cont>
+		
+		<date_text_cont x="41.9" y="10" width="121.9" height="10">
+			<text align="l" font="letterica16" r="200" g="200" b="200"/>
+		</date_text_cont>
+		
+		<image x="0" y="13" width="38.86" height="40" stretch="1"/>
+		
+	</talk_item>	
+	
+</window>

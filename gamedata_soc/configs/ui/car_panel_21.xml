@@ -1,0 +1,57 @@
+<?xml version='1.0' encoding="UTF-8"?>
+<w>
+	<car_panel x="0" y="0" width="1024" height="768">
+	    <car_static x="15.24" y="645" width="133.33" height="100" stretch="1">
+			<auto_frameline x="19.05" y="43" width="102.86" height="28">
+				<texture>ui_linetextSmall_e</texture>
+			</auto_frameline>	
+			<auto_static x="19.05" y="0" width="105.14" height="28" stretch="1">
+				<texture>ui_hud_shkala_armor</texture>
+			</auto_static>
+			<auto_static x="19.05" y="22" width="105.14" height="28" stretch="1">
+				<texture>ui_hud_shkala_armor</texture>
+			</auto_static>
+			<auto_static x="19.05" y="48" width="15.24" height="20" stretch="1">
+				<texture>ui_hud_button_voting_01_d</texture>
+			</auto_static>
+			<auto_static x="35.05" y="48" width="15.24" height="20" stretch="1">
+				<texture>ui_hud_button_voting_01_d</texture>
+			</auto_static>
+			<auto_static x="105.14" y="48" width="15.24" height="20" stretch="1">
+				<texture>ui_hud_button_voting_01_d</texture>
+			</auto_static>
+		</car_static>
+	     <car_health_progress_bar x="41.14" y="17" width="72.38" height="9" horz="1" min="0" max="1" pos="0">
+		    	    <progress stretch="1">
+		        		<texture>ui_hud_shk_health</texture>
+			        </progress>
+		</car_health_progress_bar>
+	     <car_fuel_progress_bar x="41.14" y="39" width="72.38" height="9" horz="1" min="0" max="100" pos="0">
+		    	    <progress stretch="1">
+		        		<texture>ui_hud_shk_armour</texture>
+			        </progress>
+		</car_fuel_progress_bar>
+
+		<car_engine_lamp>
+			<on x="20.57" y="50" width="12.19" height="16" stretch="1">
+				<texture r="122" g="122" b="8">ui_car_panel_engine</texture>
+			</on>
+			<off x="20.57" y="50" width="12.19" height="16" stretch="1">
+				<texture a="120">ui_car_panel_engine</texture>
+			</off>
+		</car_engine_lamp>
+		
+		<car_light_lamp>
+			<on x="37.33" y="50" width="10.67" height="12" stretch="1">
+				<texture r="122" g="122" b="8">ui_car_panel_light</texture>
+			</on>
+			<off x="37.33" y="50" width="10.67" height="12" stretch="1">
+				<texture>ui_car_panel_light</texture>
+			</off>
+		</car_light_lamp>
+
+		<car_speed_mode x="111.24" y="50" width="12.19" height="16" stretch="1">
+			<text font="letterica16" />
+		</car_speed_mode>
+	</car_panel>
+</w>

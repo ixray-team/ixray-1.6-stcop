@@ -1,0 +1,156 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Center the original 16:9 layout. Align the panel edges at 3440 x 1440. -->
+
+<window>
+	<back_video x="0" y="0" width="1024" height="768" stretch="1">
+		<texture>ui\ixr_options\black</texture>
+		<auto_static x="130.97674" y="0" width="762.04651" height="430" stretch="1">
+			<texture x="0" y="0" width="1024" height="430">ui\ui_mm_window_back_crop</texture>
+		</auto_static>
+	</back_video>
+	<_back_video x="130.97674" y="0" width="762.04651" height="512" stretch="1">
+		<texture>ui\ui_vid_back_03</texture>
+	</_back_video>
+	
+	<background x="0" y="0" width="1024" height="768">
+      <auto_static x="130.97675" y="0" width="63.40465" height="768" stretch="1">
+        <texture>ui_inGame2_back_03w10_l</texture>
+      </auto_static>
+      <auto_static x="829.61861" y="0" width="63.40465" height="768" stretch="1">
+        <texture>ui_inGame2_back_03w10_r</texture>
+      </auto_static>
+		<auto_static x="194.3814" y="0" width="635.23721" height="768" stretch="1">
+			<texture x="0" y="0" width="1024" height="768">ui\ui_mp_main</texture>
+		</auto_static>
+      <auto_static x="0" y="0" width="130.97674" height="768" stretch="1">
+        <texture>ui\ixr_options\black</texture>
+      </auto_static>
+      <auto_static x="893.02326" y="0" width="130.97674" height="768" stretch="1">
+        <texture>ui\ixr_options\black</texture>
+      </auto_static>
+      <auto_static x="130.97675" y="0" width="762.04651" height="768" stretch="1">
+        <texture>ui\ui_fade_21</texture>
+      </auto_static>
+	</background>
+	
+	<anim_00 x="261.95349" y="77" width="49.86047" height="60" stretch="1" x_offset="544" y_offset="784" frames="24" duration="2000" columns="6" frame_width="80" frame_height="60" cyclic="1" autoplay="1">
+		<texture>ui\ui_mp_main</texture>		
+	</anim_00>
+	
+	<cap_multiplayer x="361.67442" y="93" width="234.4186" height="33">
+		<text font="graffiti22" r="215" g="195" b="170" complex_mode="0">ui_mm_multiplayer</text>
+	</cap_multiplayer>
+	<static_player_name x="279.06977" y="143" width="61.76744" height="24">
+		<text font="letterica16" r="129" g="123" b="113" complex_mode="0">mm_mp_player_name</text>
+	</static_player_name>
+	<edit_player_name x="341.5814" y="143" width="145.86047" height="24" max_symb_count="17">
+		<options_item entry="mm_net_player_name" group="mm_mp_client"/>
+		<text font="letterica18" r="235" g="219" b="185"/>
+	</edit_player_name>
+
+	<edit_player_pass x="480.74419" y="143" width="74.4186" height="24" max_symb_count="17">
+		<text font="letterica18" r="235" g="219" b="185"/>
+	</edit_player_pass>
+	
+	<cap_cd_key x="542.51163" y="143" width="43.16279" height="24">
+		<text font="letterica16" r="129" g="123" b="113" complex_mode="0">mm_mp_cd_key</text>
+	</cap_cd_key>
+	<edit_cd_key x="581.2093" y="143" width="146.60465" height="24">		
+		<text font="letterica18" r="235" g="219" b="185" complex_mode="0"/>
+	</edit_cd_key>
+	<static_map_pic x="561.11628" y="242" width="190.51163" height="256">
+		<texture>ui\ui_noise</texture>
+	</static_map_pic>
+	<cap_map_info x="573.02326" y="440" width="151.81395" height="441"/>
+			
+	<tab x="273.86047" y="195" width="628.83721" height="26">
+		<!-- BUTTONS -->
+		<button x="0" y="-5" width="71.44186" height="44" stretch="1">
+			<texture>ui_button_tablist</texture>
+			<text font="graffiti19" align="c" complex_mode="0">mm_mp_client</text>
+			<text_color>
+				<e r="106" g="95" b="91"/>
+				<t r="227" g="199" b="178"/>
+				<h r="180" g="153" b="155"/>
+			</text_color>
+		</button>
+		<button x="71.44186" y="-5" width="71.44186" height="44" stretch="1">
+			<texture>ui_button_tablist</texture>
+			<text font="graffiti19" align="c" complex_mode="0">mm_mp_server</text>
+			<text_color>
+				<e r="106" g="95" b="91"/>				
+				<t r="227" g="199" b="178"/>				
+				<h r="180" g="153" b="155"/>
+			</text_color>
+		</button>
+		<button x="142.88372" y="-5" width="71.44186" height="44" stretch="1">			
+			<texture>ui_button_tablist</texture>
+			<text font="graffiti19" align="c" complex_mode="0">mm_mp_options</text>
+			<text_color>
+				<e r="106" g="95" b="91"/>				
+				<t r="227" g="199" b="178"/>				
+				<h r="180" g="153" b="155"/>
+			</text_color>
+		</button>
+	</tab>
+	
+#include "ui\ui_mm_mp_tabclient.xml"	
+#include "ui\ui_mm_mp_tabserver.xml"	
+#include "ui\ui_mm_mp_taboptions.xml"	
+
+	
+	<frame x="148.39535" y="0" width="457.67442" height="416">
+		<texture>ui_tablist_textbox</texture>		
+	</frame>
+	
+	<btn_create x="380.27907" y="646" width="97.48837" height="48" stretch="1">
+		<text font="graffiti19" align="c">mm_mp_create</text>
+		<texture>ui_button_main01</texture>
+		<text_color>
+			<e r="227" g="199" b="178"/> <t r="180" g="153" b="155"/> <d r="106" g="95" b="91"/> <h r="0" g="0" b="0"/>		
+		</text_color>
+	</btn_create>
+	
+	<btn_join x="478.51163" y="646" width="97.48837" height="48" stretch="1">
+		<text font="graffiti19" align="c">mm_mp_join</text>
+		<texture>ui_button_main02</texture>
+		<text_color>
+			<e r="227" g="199" b="178"/> <t r="180" g="153" b="155"/> <d r="106" g="95" b="91"/> <h r="0" g="0" b="0"/>		
+		</text_color>
+	</btn_join>
+	
+	<btn_cancel x="576" y="646" width="97.48837" height="48" stretch="1">
+		<text font="graffiti19" align="c">mm_mp_cancel</text>
+		<texture>ui_button_main03</texture>
+		<text_color>
+			<e r="227" g="199" b="178"/> <t r="180" g="153" b="155"/> <d r="106" g="95" b="91"/> <h r="0" g="0" b="0"/>		
+		</text_color>
+	</btn_cancel>
+
+	<download_static x="269.39535" y="717" width="448.74419" height="51">
+		<texture>ui_patch_back</texture>
+	</download_static>
+
+	<download_text x="279.81395" y="730" width="357.2093" height="30">
+		<text align="c" font="letterica16" r="135" g="123" b="116" complex_mode="0">mm_mp_progress</text>	
+	</download_text>
+	
+	<progress_download x="296.18605" y="754" width="299.90698" height="10" horz="1" min="0" max="100">
+		<progress>
+			<texture>ui_patch_progress</texture>
+		</progress>
+	</progress_download>
+	
+	<btn_cancel_download x="616.18605" y="732" width="82.60465" height="29">
+		<text align="c" font="letterica16" r="227" g="199" b="178">mm_mp_cancel</text>	
+		<texture>ui_button_ordinary</texture>			
+	</btn_cancel_download>
+	
+	<static_version x="142.13953" y="740" width="61.76744" height="30">
+		<text align="l" font="graffiti19" r="135" g="123" b="116" complex_mode="0"/>
+	</static_version>
+	
+#include "ui\ui_mm_mp_gs_ext.xml"
+
+</window>
+

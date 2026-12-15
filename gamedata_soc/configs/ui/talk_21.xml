@@ -1,0 +1,146 @@
+<?xml version='1.0' encoding="UTF-8"?>
+<window>
+
+	<gamepad_legend x="0" y="724" width="1024" height="30" spacing="4">
+		<auto_static x="0" y="0" width="16.76" height="30">
+			<text font="graffiti19" vert_align="c">ui_talk_reply</text>
+		</auto_static>
+		<auto_static x="0" y="0" width="16.76" height="30">
+			<window_name>log_hint</window_name>
+			<text font="graffiti19" vert_align="c">ui_talk_log</text>
+		</auto_static>
+		<auto_static x="0" y="0" width="16.76" height="30">
+			<window_name>trade_hint</window_name>
+			<text font="graffiti19" vert_align="c">ui_talk_open_trade</text>
+		</auto_static>
+		<auto_static x="0" y="0" width="16.76" height="30">
+			<window_name>back_hint</window_name>
+			<text font="graffiti19" vert_align="c">ui_mm_back_gp</text>
+		</auto_static>
+	</gamepad_legend>
+	
+	<left_character_icon x="206.48" y="32" width="114.29" height="220"  stretch="1">
+		<texture>ui_charinfo_left</texture>
+		<texture_offset x="-3.05" y="0"/>
+	</left_character_icon>
+	
+	<right_character_icon x="713.9" y="32" width="114.29" height="220" stretch="1">
+		<texture>ui_charinfo_right</texture>
+		<texture_offset x="3.05" y="0"/>
+	</right_character_icon>
+	
+	<top_background x="186.67" y="0" width="650.67" height="32" stretch="1">
+		<texture>ui\ui_top_background</texture>
+	</top_background>
+
+	<bottom_background x="186.67" y="736" width="650.67" height="32" stretch="1">
+		<texture>ui\ui_bottom_background</texture>
+	</bottom_background>
+	<!-- BUTTONS -->
+	<button x="462.48" y="726" width="99.81" height="48" hR="255" hB="83" hG="179" highlight_text="1" stretch="1">
+		<texture>ui_button_main01</texture>
+		<text align="c"	font="graffiti22" r="238" g="153" b="26">ui_st_trade</text>
+	</button>
+
+	<frame_top x="318.48" y="42" width="380.95" height="470" stretch="1">
+		<auto_static x="0" y="0" width="380.95" height="75" stretch="1">
+			<texture>ui_talk_dialogue_b</texture>	
+		</auto_static>
+		<auto_static x="0" y="75" width="380.95" height="96" stretch="1">
+			<texture>ui_talk_dialogue_back</texture>	
+		</auto_static>
+		<auto_static x="0" y="171" width="380.95" height="96" stretch="1">
+			<texture>ui_talk_dialogue_back</texture>	
+		</auto_static>
+		<auto_static x="0" y="267" width="380.95" height="96" stretch="1">
+			<texture>ui_talk_dialogue_back</texture>	
+		</auto_static>
+		<auto_static x="0" y="363" width="380.95" height="67" stretch="1">
+			<texture height="67">ui_talk_dialogue_back</texture>	
+		</auto_static>
+		<auto_static x="0" y="430" width="380.95" height="40" stretch="1">
+			<texture>ui_talk_dialogue_e</texture>	
+		</auto_static>
+		<text x="19.05" y="7" font="graffiti22" r="238" g="153" b="26" complex_mode="0"/>
+	</frame_top>
+
+	<frame_bottom x="318.48" y="485" width="380.95" height="250" stretch="1">
+		<auto_static x="0" y="0" width="380.95" height="98" stretch="1">
+			<texture>ui_talk_dialogue2_b</texture>	
+		</auto_static>
+		<auto_static x="0" y="98" width="380.95" height="96" stretch="1">
+			<texture>ui_talk_dialogue2_back</texture>	
+		</auto_static>
+		<auto_static x="0" y="194" width="380.95" height="16" stretch="1">
+			<texture height="16">ui_talk_dialogue2_back</texture>	
+		</auto_static>
+		<auto_static x="0" y="210" width="380.95" height="40" stretch="1">
+			<texture>ui_talk_dialogue2_e</texture>	
+		</auto_static>
+		<text x="19.05" y="60" font="graffiti22" r="238" g="153" b="26" complex_mode="0"/>
+	</frame_bottom>
+
+	<questions_list x="12.95" y="97" width="355.81" height="117" right_ident="4" always_show_scroll="0"/>
+
+	<answers_list x="12.95" y="46" width="355.81" height="377" right_ident="0" always_show_scroll="0"/>
+
+
+	<question_item x="0" y="0" width="355.81" height="20" min_height="13">
+	
+		<num_text x="0" y="0" width="6.1" height="20">
+			<text font="letterica18" r="255" g="232" b="208"/>
+		</num_text>
+
+		<content_text x="11.43" y="0" width="339.05" height="20">
+		<text font="letterica18" r="255" g="232" b="208" align="l" complex_mode="1"/>
+		<text_color>
+			<t r="231" g="168" b="12"/> 
+			<e r="255" g="232" b="208"/> 
+			<h r="238" g="155" b="23"/>
+		</text_color>
+		
+		</content_text>
+	</question_item>
+	
+	<other_answer_item x="0" y="0" width="355.81" height="0" min_height="13" bottom_footer="5">
+		<name_caption x="6.1" y="0" width="344.38" height="10">
+			<text font="graffiti22" r="238" g="153" b="26" complex_mode="0"/>
+		</name_caption>
+		
+		<content_text x="12.95" y="22" width="327.62" height="10" complex_mode="1">
+			<text font="letterica18" r="216" g="186" b="140"/>
+		</content_text>
+	</other_answer_item>
+
+	<actor_answer_item x="0" y="0" width="355.81" height="0" min_height="13" bottom_footer="10">
+		<name_caption x="6.1" y="0" width="344.38" height="10">
+			<text font="graffiti22" r="135" g="183" b="116" complex_mode="0"/>
+		</name_caption>
+		
+		<content_text x="12.95" y="22" width="327.62" height="10" complex_mode="1">
+			<text font="letterica18" r="255" g="232" b="208"/>
+		</content_text>
+	</actor_answer_item>
+
+	<iconed_answer_item x="0" y="0" width="355.81" height="0" min_height="30" bottom_footer="5">
+		<name_caption x="0" y="0" width="0" height="0"/>
+		
+		<content_text x="45.71" y="0" width="304.76" height="29" complex_mode="1">
+			<text font="letterica16" r="255" g="255" b="255"/>
+		</content_text>
+		
+    <msg_icon x="12.95" y="3" width="31.24" height="29" stretch="1"/>
+	</iconed_answer_item>
+
+
+	<iconed_trade_info x="0" y="0" width="355.81" height="0" min_height="20" bottom_footer="5">
+		<name_caption x="0" y="0" width="0" height="0"/>
+		
+		<content_text x="41.14" y="2" width="304.76" height="20" complex_mode="1">
+			<text font="letterica18" r="216" g="186" b="140"/>
+		</content_text>
+		
+		<msg_icon x="12.95" y="0" width="21.33" height="20" stretch="1"/>
+	</iconed_trade_info>
+	
+</window>

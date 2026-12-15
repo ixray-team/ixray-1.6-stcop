@@ -1,0 +1,125 @@
+<!-- Center the original 16:9 layout. Align the panel edges at 3440 x 1440. -->
+<w>
+  <background x="0" y="0" width="1024" height="768">
+    <auto_static x="0" y="0" width="1024" height="768" stretch="1">
+      <texture>ui\ixr_options\black</texture>
+    </auto_static>
+
+    <auto_static x="130.97674" y="0" width="762.04651" height="430" stretch="1">
+      <!-- fullscreen video -->
+      <texture x="0" y="0" width="1024" height="430">ui\ui_mm_window_back_crop</texture>
+    </auto_static>
+
+    <auto_static x="194.3814" y="0" width="635.23721" height="768" stretch="1">
+      <texture x="0" y="0" width="1024" height="768">ui\ui_static_mm_back_04</texture>
+    </auto_static>
+    <auto_static x="130.97675" y="0" width="63.40465" height="768" stretch="1">
+      <texture>ui_inGame2_back_02w10_l</texture>
+    </auto_static>
+    <auto_static x="829.61861" y="0" width="63.40465" height="768" stretch="1">
+      <texture>ui_inGame2_back_02w10_r</texture>
+    </auto_static>
+
+    <auto_static x="273.86047" y="512" width="158.51163" height="256" stretch="1">
+      <!-- newspaper video -->
+      <texture x="1" y="1" width="254" height="254">ui\ui_mm_newspaper</texture>
+    </auto_static>
+    <auto_static x="0" y="0" width="130.97674" height="768" stretch="1">
+      <texture>ui\ixr_options\black</texture>
+    </auto_static>
+    <auto_static x="893.02326" y="0" width="130.97674" height="768" stretch="1">
+      <texture>ui\ixr_options\black</texture>
+    </auto_static>
+    <auto_static x="130.97675" y="0" width="762.04651" height="768" stretch="1">
+      <texture>ui\ui_fade_21</texture>
+    </auto_static>
+  </background>
+	<gamepad_legend x="130.97674" y="724" width="762.04651" height="30" spacing="4">
+		<auto_static x="0" y="0" width="16.37209" height="30">
+			<text font="graffiti19" vert_align="c">ui_mm_load_gp</text>
+		</auto_static>
+		<auto_static x="0" y="0" width="16.37209" height="30">
+			<window_name>gp_delete_text</window_name>
+			<text font="graffiti19" vert_align="c">ui_mm_delete_gp</text>
+		</auto_static>
+		<auto_static x="0" y="0" width="16.37209" height="30">
+			<text font="graffiti19" vert_align="c">ui_mm_back_gp</text>
+		</auto_static>
+	</gamepad_legend>
+  <file_item>
+	<itm_color r="216" g="186" b="140"/>
+	<main width="266.4186" height="22"/>
+    <fn   width="175.62791" height="22"/>
+    <fd   width="68.46512" height="22"/>
+  </file_item>
+
+  <form x="451.72093" y="168" width="347.53488" height="460" stretch="1">
+    <texture>ui_menu_options_dlg</texture>
+
+    <caption x="40.18605" y="10" width="309.5814" height="25" complex_mode="0">
+      <text font="graffiti22" r="184" g="168" b="131">ui_mm_load_game</text>
+    </caption>
+
+    
+    
+    <picture x="65.48837" y="71" width="79.62791" height="128" stretch="1">
+      <texture width="128" height="128">ui\ui_noise</texture>
+    </picture>
+
+    <file_info	x="29.02326" y="55" width="311.06977" height="180">
+      <auto_static width="311.06977" height="171" stretch="1">
+		<texture x="0" y="768" width="497" height="171">ui\ui_static_mm_back_04</texture>
+      </auto_static>
+    </file_info>
+
+    <file_caption x="185.30233" y="109" width="141.39535" height="20" complex_mode="1">
+      <text font="letterica18" r="238" g="155" b="23"/>
+    </file_caption>
+
+    <file_data x="185.30233" y="129" width="141.39535" height="50" complex_mode="1">
+      <text font="letterica18" r="216" g="186" b="140"/>
+    </file_data>
+
+    <list_frame x="40.18605" y="221" width="278.32558" height="200">
+      <texture>ui_tablist_textbox</texture>
+    </list_frame>
+
+    <list x="46.88372" y="231" width="266.4186" height="180" item_height="18" can_select="1">
+      <font font="letterica16" r="216" g="186" b="140" />
+    </list>
+
+    <btn_load  x="40.18605" y="427" width="97.48837" height="48">
+      <texture>ui_button_main02</texture>
+      <text font="graffiti22">ui_mm_load</text>
+      <text_color>
+        <e r="227" g="199" b="178"/>
+        <t r="180" g="153" b="155"/>
+        <d r="106" g="95" b="91"/>
+        <h r="0" g="0" b="0"/>
+      </text_color>
+    </btn_load>
+
+    <btn_delete x="136.93023" y="427" width="97.48837" height="48">
+      <texture>ui_button_main02</texture>
+      <text font="graffiti22">ui_mm_delete</text>
+      <text_color>
+        <e r="227" g="199" b="178"/>
+        <t r="180" g="153" b="155"/>
+        <d r="106" g="95" b="91"/>
+        <h r="0" g="0" b="0"/>
+      </text_color>
+    </btn_delete>
+
+    <btn_cancel x="233.67442" y="427" width="97.48837" height="48">
+      <texture>ui_button_main02</texture>
+      <text font="graffiti22">ui_mm_cancel</text>
+      <text_color>
+        <e r="227" g="199" b="178"/>
+        <t r="180" g="153" b="155"/>
+        <d r="106" g="95" b="91"/>
+        <h r="0" g="0" b="0"/>
+      </text_color>
+    </btn_cancel>
+  </form>
+</w>
+
