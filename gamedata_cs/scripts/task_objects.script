@@ -1654,8 +1654,10 @@ function CBringItemTask:has_requested_items()
 	end
 
 	if(self.t==nil) then
-		self.t = db.actor and db.actor:get_task(tostring(self.entity_id), false) -- "true" used to search only for not finished tasks
-		return
+		self.t = db.actor and db.actor:get_task(tostring(self.entity_id), false)
+		if not self.t then
+			return false
+		end
 	end
 	if(c<self.ri_counter) then
 		self.t:set_title("#sim_bring_item".."# "..c.." ("..self.ri_counter..")") -- MTB_Jakub_Jurek [JUD-139]
@@ -1722,6 +1724,7 @@ function CBringItemTask:transfer_items_looking_for(npc)
 						if(v[ii]) then
 							db.actor:transfer_item(item_in_slot, self.npc)
 							v[ii] = false
+							break
 						end
 					end
 				end
