@@ -1037,6 +1037,21 @@ public:
 		bool			OpenForceReleased;
 // 		u32				switch_time;
 		bool			no_deactivate;
+		// A no_deactivate door keeps its collision while closed: instead of
+		// destroying the leaf element and the hinge, the closed leaf is pinned
+		// to its parent by a fixed joint. LatchNone means the leaf is free on
+		// its hinge (opened/opening/closing/broken) or the latch was given up.
+		enum ELatch
+		{
+			LatchNone,
+			LatchFixed
+		};
+		ELatch			LatchMode;
+		dJointID		LatchJoint;
+		// A closed no_deactivate leaf that could not be pinned yet keeps the
+		// closing motor alive; LatchBlockedStart bounds the retry.
+		bool			LatchBlocked;
+		u32				LatchBlockedStart;
 		Fvector2		door_plane_ext;
 		_vector2<int>	door_plane_axes;
 		Fvector			door_dir_in_door;
@@ -1086,7 +1101,25 @@ virtual void ApplyDamage(u16 level);
 		void ApplySpringTorque(float atorque,float aa_vel);
 		void NeutralTorque(float atorque);
 		void ClosingToClosed(bool obuser = true);
+		// Closed state of a no_deactivate door: the leaf keeps its collision and
+		// is pinned by a fixed joint instead of being deactivated. A door whose
+		// hinge cannot be pinned right now keeps the closing motor for a while
+		// and falls back to the old deactivation if it does not settle.
 		void Deactivate();
+		void DeactivateLegacy();
+		bool IsLatched() const { return LatchMode == LatchFixed && LatchJoint != nullptr; }
+		bool CanLatch() const;
+		bool Latch();
+		// Removes the latch and revives the hinge so the leaf can move again.
+		void Unlatch();
+		// Removes the latch without reviving the hinge; used while the shell is
+		// torn down, because a fixed joint must not outlive its bodies.
+		void ReleaseLatch();
+		// True when the leaf is close enough to the closed pose to be pinned.
+		bool IsAtClosedPose(float MaxAngle);
+		// Moves the live leaf to the closed pose and drops residual motion.
+		bool SnapLeafToClosedPose();
+		void SnapLatchedPose();
 		void ClosedToOpening(bool obuser = true);
 		void PlaceInUpdate();
 		void RemoveFromUpdate();
@@ -1131,6 +1164,10 @@ virtual void ApplyDamage(u16 level);
 			OpenForceReleased = false;
 			recursive_door = false;
 			no_deactivate = false;
+			LatchMode = LatchNone;
+			LatchJoint = nullptr;
+			LatchBlocked = false;
+			LatchBlockedStart = 0;
 			default_lin_resist =0.f;
 			default_ang_resist =0.f;
 			saved_mass = 0.f;
@@ -1371,6 +1408,16 @@ private:
 	float					m_doors_hold_factor = 1.f;
 	bool					m_doors_hold_at_speed = false;
 	float					m_doors_vel_factor = 1.f;
+	// Defaults for every door of the car; a door bone section may override
+	// each of them.
+	bool					m_doors_no_deactivate = false;
+	float					m_doors_use_distance = 3.f;
+	bool					m_doors_non_enterable = false;
+	bool					m_doors_non_exitable = false;
+	bool					m_doors_spring_loaded = false;
+	bool					m_doors_broken_door_handle = false;
+	bool					m_doors_lamba_door = false;
+	shared_str				m_doors_exclusive_group;
 	/////////////////////////////////////////////////////////////
 	// Cars-Ext tire trails use dedicated wallmark arrays because the stock
 	// IXRAY material library has no collide marks for objects\car_wheel.
@@ -2135,6 +2182,10 @@ protected:
 	virtual void					SpawnInitPhysics					(CSE_Abstract	*D)																;
 	void					CreateCharacterScraper			(IKinematics* K, CInifile* ini);
 	void					DestroyCharacterScraper			();
+	// Pins every closed no_deactivate door that is not latched yet.
+	void					LatchClosedDoors				();
+	// Drops every door latch before the shell is destroyed.
+	void					ReleaseDoorLatches				();
 	void					CreateCarTurrets				(CInifile* ini);
 	void					ApplyBonePhysicsParams			(IKinematics* K, CInifile* ini);
 	void					BindGaugeAndSuspensionCallbacks	(IKinematics* K, CInifile* ini);

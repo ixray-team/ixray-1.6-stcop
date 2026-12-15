@@ -1381,6 +1381,10 @@ void CCar::SpawnInitPhysics(CSE_Abstract* D)
 
 	m_pPhysicsShell->Activate(XFORM(), 0, XFORM());
 
+	// Doors that were configured closed before the shell was fully set up get
+	// another chance to pin their leaf now that bodies are registered.
+	LatchClosedDoors();
+
 	UpdateDashboardTelemetry();
 	smart_cast<IKinematics*>(Visual())->CalculateBones_Invalidate();
 	smart_cast<IKinematics*>(Visual())->CalculateBones(TRUE);
@@ -1407,10 +1411,37 @@ void CCar::CreateCharacterScraper(IKinematics* K, CInifile* ini)
 	CPhysicsElement* RootElement = P_create_Element();
 	bool HasGeometry = false;
 
+	// A no_deactivate door leaf keeps its own collision while closed. Adding
+	// it to the scraper as well would double the geometry and seal the
+	// doorway with two overlapping shells.
+	xr_vector<CPhysicsElement*> LatchLeaves;
+	for (auto& DoorEntry : m_doors)
+	{
+		SDoor& Door = DoorEntry.second;
+		if (Door.no_deactivate && Door.joint != nullptr && Door.joint->PSecond_element() != nullptr)
+		{
+			LatchLeaves.push_back(Door.joint->PSecond_element());
+		}
+	}
+
 	for (auto& Bone : bone_map)
 	{
 		const u16 BoneId = Bone.first;
 		if (BoneId >= bones_bind_forms.size())
+		{
+			continue;
+		}
+
+		bool IsLatchedDoorBone = false;
+		for (CPhysicsElement* Leaf : LatchLeaves)
+		{
+			if (Bone.second.element == Leaf)
+			{
+				IsLatchedDoorBone = true;
+				break;
+			}
+		}
+		if (IsLatchedDoorBone)
 		{
 			continue;
 		}
@@ -1676,6 +1707,14 @@ void	CCar::net_Destroy()
 	m_suspension_bones.clear();
 	return_bones.clear();
 	TurnOffAllLights();
+
+	// Fixed door latches reference shell bodies, and the base class destroys
+	// the shell below, so the latches must go first.
+	if (m_pPhysicsShell)
+	{
+		ReleaseDoorLatches();
+	}
+
 	CScriptEntity::net_Destroy();
 	inherited::net_Destroy();
 	CExplosive::net_Destroy();
@@ -4044,6 +4083,19 @@ void CCar::LoadVisualDefinitions(CInifile* ini)
 		m_doors_hold_factor = ini->read_if_exists<float>("doors", "hold_torque_factor", m_doors_hold_factor);
 		m_doors_hold_at_speed = ini->read_if_exists<bool>("doors", "hold_at_speed", m_doors_hold_at_speed);
 		m_doors_vel_factor = ini->read_if_exists<float>("doors", "open_vel_factor", m_doors_vel_factor);
+		// The doors table and its veh_base_doors parent are the defaults for
+		// every leaf; an individual [bone_name] section still overrides them.
+		m_doors_no_deactivate = ini->read_if_exists<bool>("doors", "no_deactivate", m_doors_no_deactivate);
+		m_doors_use_distance = ini->read_if_exists<float>("doors", "use_distance", m_doors_use_distance);
+		m_doors_non_enterable = ini->read_if_exists<bool>("doors", "non_enterable", m_doors_non_enterable);
+		m_doors_non_exitable = ini->read_if_exists<bool>("doors", "non_exitable", m_doors_non_exitable);
+		m_doors_spring_loaded = ini->read_if_exists<bool>("doors", "spring_loaded", m_doors_spring_loaded);
+		m_doors_broken_door_handle = ini->read_if_exists<bool>("doors", "broken_door_handle", m_doors_broken_door_handle);
+		m_doors_lamba_door = ini->read_if_exists<bool>("doors", "lamba_door", m_doors_lamba_door);
+		if (ini->line_exist("doors", "exclusive_group"))
+		{
+			m_doors_exclusive_group = ini->r_string("doors", "exclusive_group");
+		}
 	}
 
 	m_damage_particles.Init(this);
