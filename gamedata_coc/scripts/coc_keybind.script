@@ -1,0 +1,117 @@
+-- Phases from the actor binder: press 1, hold 2, release 0.
+keybinds = {
+	companion_cycle_combat_mode = "kCUSTOM1",
+	companion_cycle_move_mode = "kCUSTOM2",
+	companion_move_to_point = "kCUSTOM3",
+	companion_cycle_stealth = "kCUSTOM4",
+	companion_cycle_looting = "kCUSTOM5",
+	pda_map = "kCUSTOM6",
+	pda_relations = "kCUSTOM7",
+	pda_contacts = "kCUSTOM8",
+	pda_stats = "kCUSTOM9",
+	pda_logs = "kCUSTOM10"
+}
+
+action = {}
+
+function action.companion_cycle_combat_mode(phase)
+	if phase == 1 then
+		coc_companions.cycle_companions_combat_mode()
+	end
+end
+
+function action.companion_cycle_move_mode(phase)
+	if phase == 1 then
+		coc_companions.cycle_companions_move_mode()
+	end
+end
+
+function action.companion_move_to_point(phase)
+	coc_companions.move_to_point(phase)
+end
+
+function action.companion_cycle_stealth(phase)
+	if phase == 1 then
+		coc_companions.cycle_companions_stealth_mode()
+	end
+end
+
+function action.companion_cycle_looting(phase)
+	if phase == 1 then
+		coc_companions.for_each_companion(function(member)
+			coc_companions.switch_companion_gather_items(member)
+			coc_companions.switch_companion_loot_corpses(member)
+		end)
+	end
+end
+
+function open_pda_tab(phase, section)
+	if phase ~= 1 then
+		return
+	end
+
+	local menu = ActorMenu.get_pda_menu()
+
+	if menu and not menu:IsShown() then
+		if menu:GetActiveSection() ~= section then
+			menu:SetActiveSubdialog(section)
+		end
+		run_gui(menu)
+	end
+end
+
+function action.pda_map(phase)
+	open_pda_tab(phase, "eptTasks")
+end
+
+function action.pda_relations(phase)
+	open_pda_tab(phase, "eptRelations")
+end
+
+function action.pda_contacts(phase)
+	open_pda_tab(phase, "eptContacts")
+end
+
+function action.pda_stats(phase)
+	open_pda_tab(phase, "eptRanking")
+end
+
+function action.pda_logs(phase)
+	open_pda_tab(phase, "eptLogs")
+end
+
+function dispatch_key(key, phase)
+	local binding = dik_to_bind(key)
+	for name, default_key in pairs(keybinds) do
+		local handler = action[name]
+		if handler then
+			local command = key_bindings[default_key]
+			if command and command == binding then
+				handler(phase)
+			elseif not command and string.sub(default_key, 1, 4) == "DIK_" then
+				local configured = ixray_options_coc.legacy_config:r_value("global_keybinds", name, 0, default_key)
+				if key == DIK_keys[configured] then
+					handler(phase)
+				end
+			end
+		end
+	end
+end
+
+local function on_key_release(key)
+	dispatch_key(key, 0)
+end
+
+local function on_key_press(key)
+	dispatch_key(key, 1)
+end
+
+local function on_key_hold(key)
+	dispatch_key(key, 2)
+end
+
+function on_game_start()
+	RegisterScriptCallback("on_key_press", on_key_press)
+	RegisterScriptCallback("on_key_release", on_key_release)
+	RegisterScriptCallback("on_key_hold", on_key_hold)
+end

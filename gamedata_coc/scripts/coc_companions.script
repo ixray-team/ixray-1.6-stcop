@@ -457,7 +457,7 @@ end
 
 function get_test_member()
 	for _,squad in pairs(companion_squads) do
-		if (squad.online) then
+		if squad and squad.online then
 			local id = squad:commander_id()
 			local npc = db.storage[id] and db.storage[id].object
 			if (npc) then
@@ -467,82 +467,68 @@ function get_test_member()
 	end
 end
 
-function move_to_point(p)
-	if (p==1) then
-		SetHudMsg(game.translate_string("st_hold_then_release"),8)
-		_particle_valid = particles_object("_samples_particles_\\flash_light")
-		_particle_invalid = particles_object("_samples_particles_\\flash_light_red")
-	elseif (p==2) then
-		if (_particle_valid) then
-			local r = level.get_target_dist and level.get_target_dist()
-			if (r) then
-				local pos = vector():set(device().cam_pos)
-				pos:add(device().cam_dir:mul(r))
-
-				local lvid = level.vertex_id(pos)
-				local npc = lvid and lvid < 4294967295 and get_test_member()
-				if (npc and npc:accessible(pos)) then
-					if (_particle_invalid:playing()) then
-						_particle_invalid:stop()
-					end
-					_particle_valid:play_at_pos(vector():set(pos.x,pos.y-0.5,pos.z))
-				else
-					if (_particle_valid:playing()) then
-						_particle_valid:stop()
-					end
-					_particle_invalid:play_at_pos(vector():set(pos.x,pos.y-0.5,pos.z))
-				end
-			end
+local function move_member(member, vertex, commander)
+	set_companion_to_follow_state(member)
+	local st = db.storage[member:id()]
+	if member:id() == commander and st and st.beh then
+		if not member:accessible(vertex) then
+			vertex = member:accessible_nearest(level.vertex_position(vertex), vector())
 		end
-	else
-		if (_particle_valid:playing()) then
+		st.beh.rally_lvid = vertex
+	end
+	coc_fight_from_cover.set_fight_point(member, vertex)
+end
+
+function move_to_point(phase)
+	if phase == 1 then
+		if not _particle_valid then
+			SetHudMsg(game.translate_string("st_hold_then_release"), 8)
+			_particle_valid = particles_object("_samples_particles_\\flash_light")
+			_particle_invalid = particles_object("_samples_particles_\\flash_light_red")
+		end
+		return
+	end
+
+	-- A release can arrive without a press after a menu or binding change.
+	if not _particle_valid then
+		return
+	end
+
+	if phase == 0 then
+		if _particle_valid:playing() then
 			_particle_valid:stop()
 		end
-		_particle_valid = nil
-
-		if (_particle_invalid:playing()) then
+		if _particle_invalid:playing() then
 			_particle_invalid:stop()
 		end
+		_particle_valid = nil
 		_particle_invalid = nil
+	end
 
-		local r = level.get_target_dist and level.get_target_dist()
-		if (r) then
-			local pos = vector():set(device().cam_pos)
-			pos:add(device().cam_dir:mul(r))
+	local distance = level.get_target_dist and level.get_target_dist()
+	if not distance then
+		return
+	end
+	local pos = vector():set(device().cam_pos)
+	pos:add(vector():set(device().cam_dir):mul(distance))
+	local vertex = level.vertex_id(pos)
+	local valid = vertex and vertex < 4294967295
 
-			local lvid = level.vertex_id(pos)
-
-			_current_move_mode = 1
-			SetHudMsg(game.translate_string("st_move_to_point"),8)
-			for id,squad in pairs(companion_squads) do
-				if (squad and squad.commander_id) then
-					if not (xrs_kill_wounded.hostage_list[squad:commander_id()]) then
-						for k in squad:squad_members() do
-							local st = db.storage[k.id]
-							local member = st and st.object
-							if (member and member:alive()) then
-								set_companion_to_follow_state(member)
-								if (lvid and lvid >= 4294967295) then
-									lvid = nil
-								end
-								coc_fight_from_cover.set_fight_point(member, lvid)
-							end
-							if (k.id == squad:commander_id()) then
-								if (st and st.beh) then
-									if (lvid) then
-										if (lvid >= 4294967295) then
-											lvid = nil
-										end
-										if not (member:accessible(lvid)) then
-											lvid = member:accessible_nearest(level.vertex_position(lvid),vector())
-										end
-									end
-									st.beh.rally_lvid = lvid
-								end
-							end
-						end
-					end
-				end
+	if phase == 2 then
+		local npc = valid and get_test_member()
+		local accessible = npc and npc:accessible(pos)
+		local show = accessible and _particle_valid or _particle_invalid
+		local hide = accessible and _particle_invalid or _particle_valid
+		if hide:playing() then
+			hide:stop()
+		end
+		show:play_at_pos(vector():set(pos.x, pos.y - 0.5, pos.z))
+	elseif phase == 0 and valid then
+		_current_move_mode = 1
+		SetHudMsg(game.translate_string("st_move_to_point"), 8)
+		for _, squad in pairs(companion_squads) do
+			if squad and squad.commander_id then
+				apply_order(squad, move_member, vertex, squad:commander_id())
 			end
 		end
 	end

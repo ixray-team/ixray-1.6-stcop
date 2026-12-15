@@ -250,7 +250,7 @@
 		<text>Companion move-to-point</text>
 	</string>
 	<string id="kb_custom4">
-		<text>Companion toggle cover</text>
+		<text>Toggle companion stealth</text>
 	</string>
 	<string id="kb_custom5">
 		<text>Companion toggle looting</text>
@@ -266,6 +266,9 @@
 	</string>
 	<string id="kb_custom9">
 		<text>PDA Statistics</text>
+	</string>
+	<string id="kb_custom10">
+		<text>PDA Messages</text>
 	</string>
 	<string id="kb_grp_transport">
 		<text>Transport</text>
