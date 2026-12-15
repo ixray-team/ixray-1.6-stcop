@@ -40,6 +40,10 @@ function calculate_weight(se_inv_box,base)
 end
 
 local function use_container(id,pid)
+	if not containers[pid] or containers[pid].id ~= id then
+		return true
+	end
+
 	local box = id and level.object_by_id(id)
 	if (box) then
 		--level.map_add_object_spot(id, "ui_pda2_actor_box_location", "st_ui_pda_actor_box") -- debug
@@ -51,7 +55,7 @@ local function use_container(id,pid)
 		box:use(db.actor)
 		return true -- destroy timed event
 	end 
-	return false -- repeat timed event
+	return not alife_object(id)
 end 
 
 -- called from item section in items.ltx
@@ -80,7 +84,7 @@ function access_inventory(obj)
 		containers[id].id = se_inv_box.id
 		
 		-- Object will come online next update so wait
-		CreateTimeEvent(id,"container",0,use_container,se_inv_box.id,id)
+		coc_deferred.schedule(id,"container",0,use_container,se_inv_box.id,id)
 	end
 end
 --------------------------------------------------------------------------------

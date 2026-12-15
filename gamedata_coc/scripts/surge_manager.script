@@ -1368,11 +1368,11 @@ function CSurgeManager:explode(se_obj,squad)
 end
 
 function CSurgeManager:delay_kill(id)
-	CreateTimeEvent(id,"delay_kill",math_random(1,3),make_dead,id)
+	coc_deferred.schedule(id,"delay_kill",math_random(1,3),make_dead,id)
 end
 
 function CSurgeManager:delay_kill_crow(id,h)
-	CreateTimeEvent(id,"delay_kill_crow",math_random(1,3),make_dead_crow,id,h)
+	coc_deferred.schedule(id,"delay_kill_crow",math_random(1,3),make_dead_crow,id,h)
 end
 
 function CSurgeManager:kill_all_unhided()

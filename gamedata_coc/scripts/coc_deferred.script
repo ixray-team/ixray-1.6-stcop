@@ -1,0 +1,78 @@
+-- IXR Timers persist across levels and wait for input. These jobs belong to the current level.
+local pending = {}
+
+function schedule(owner, key, seconds, callback, ...)
+	local actions = pending[owner]
+	if not actions then
+		actions = {}
+		pending[owner] = actions
+	end
+	if not actions[key] then
+		actions[key] = {
+			owner = owner,
+			key = key,
+			due = time_global() + seconds * 1000,
+			callback = callback,
+			args = {...},
+			count = select("#", ...)
+		}
+	end
+end
+
+function cancel(owner, key)
+	local actions = pending[owner]
+	if actions then
+		actions[key] = nil
+		if not next(actions) then
+			pending[owner] = nil
+		end
+	end
+end
+
+function reschedule(owner, key, seconds)
+	local job = pending[owner] and pending[owner][key]
+	if job then
+		job.due = time_global() + seconds * 1000
+	end
+end
+
+function process(force)
+	local now = time_global()
+	local ready
+	for _, actions in pairs(pending) do
+		for _, job in pairs(actions) do
+			if force or now >= job.due then
+				ready = ready or {}
+				ready[#ready + 1] = job
+			end
+		end
+	end
+
+	-- A callback can cancel, replace or postpone another job during this update.
+	if ready then
+		for _, job in ipairs(ready) do
+			local owner, key = job.owner, job.key
+			local actions = pending[owner]
+			if actions and actions[key] == job and (force or now >= job.due) then
+				if job.callback(unpack(job.args, 1, job.count)) == true and pending[owner] == actions and actions[key] == job then
+					cancel(owner, key)
+				end
+			end
+		end
+	end
+
+	return false
+end
+
+local function on_update()
+	process(false)
+end
+
+local function on_net_destroy()
+	pending = {}
+end
+
+function on_game_start()
+	RegisterScriptCallback("actor_on_update", on_update)
+	RegisterScriptCallback("actor_on_net_destroy", on_net_destroy)
+end

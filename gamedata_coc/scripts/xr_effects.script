@@ -269,7 +269,6 @@ function setup_companion_task(actor,npc,p)
 	end
 
 	--utils.save_var(db.actor,p[3] or "task_companion_slot_1",squad.id)
-	--CreateTimeEvent(0,"add_special_task_squad",5,add_special_task_squad,squad.id,p[4] == "true")
 end
 
 -- setup for special escort to anomaly task
@@ -4208,7 +4207,7 @@ function make_a_wish(actor,npc,p)
 			return true
 		end
 
-		CreateTimeEvent(0,"remove_backpack",1,remove_backpack)
+		coc_deferred.schedule(0,"remove_backpack",1,remove_backpack)
 		
 		give_info("actor_made_wish_for_riches")
 		give_info("actor_made_wish")
@@ -4329,7 +4328,7 @@ function change_visual(actor,npc,p)
 	local sobj = npc and alife_object(npc:id())
 
 	if sobj then
-		CreateTimeEvent(sobj.id, "update_visual", 1, update_visual, sobj.id, p[1])
+		coc_deferred.schedule(sobj.id, "update_visual", 1, update_visual, sobj.id, p[1])
 	end
 end
 
