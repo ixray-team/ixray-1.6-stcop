@@ -89,7 +89,7 @@ function dispatch_key(key, phase)
 			if command and command == binding then
 				handler(phase)
 			elseif not command and string.sub(default_key, 1, 4) == "DIK_" then
-				local configured = ixray_options_coc.legacy_config:r_value("global_keybinds", name, 0, default_key)
+				local configured = ixray_options_coc.get_custom_key(name, default_key)
 				if key == DIK_keys[configured] then
 					handler(phase)
 				end

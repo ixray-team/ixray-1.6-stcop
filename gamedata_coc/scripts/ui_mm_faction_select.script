@@ -500,7 +500,7 @@ function faction_ui:OnFactionSelect(faction)
 	local sys_ini = system_ini()
 	
 	desc = desc .. "\\n \\n"
-	if ixray_options_coc.legacy_config:r_value("character_creation","custom_loadout",1) then
+	if ixray_options_coc.use_custom_loadout() then
 		self.default_loadout = alun_utils.collect_sections(self.ini,{"custom"})
 		local weapons = alun_utils.str_explode(self.default_loadout["weapons"],",")
 		for _, w in ipairs(weapons) do
@@ -668,7 +668,6 @@ function faction_ui:OnStartGame()
 --		self.start_list:SetText(game.translate_string("ui_st_"..self.start_table[index]))
 	end
 	
-	local config = ixray_options_coc.legacy_config
 	local character = {
 		name = character_name,
 		icon = self.icon_list:GetText(),
@@ -679,13 +678,8 @@ function faction_ui:OnStartGame()
 		story = self.ck_story and self.ck_story:GetCheck(),
 		azazel = self.ck_azazel_mode and self.ck_azazel_mode:GetCheck(),
 		survival = self.ck_survival and self.ck_survival:GetCheck(),
-		unlock_guide = config:r_value("character_creation", "new_game_unlocked_guide", 1)
+		unlock_guide = ixray_options_coc.consume_guide_unlock()
 	}
-
-	if character.unlock_guide then
-		config:w_value("character_creation", "new_game_unlocked_guide")
-		config:save()
-	end
 
 	set_start_position_from_smart(self.start_location)
 	level.set_named_stash_string_vector(CHARACTER_KEY, {ffx_json_lib.json_encode(character)})
