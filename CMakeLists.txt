@@ -6,6 +6,18 @@ if(APPLE)
 	enable_language(OBJCXX)
 endif()
 
+if(ANDROID)
+	# Android reuses the Linux code paths. Dependencies are built from sources:
+	# the NDK sysroot has no system packages, so find_* falls back to FetchContent.
+	set(LINUX TRUE)
+	set(IXRAY_PROFILER OFF)
+	set(IXRAY_DISCORD_RPC OFF)
+	set(IXRAY_EDITORS OFF)
+	set(IXRAY_UTILS OFF)
+	set(IXRAY_MP OFF)
+	message(STATUS "Target platform: Android ${ANDROID_ABI}, API ${ANDROID_PLATFORM}")
+endif()
+
 # CMake options
 option(IXRAY_UTILS "Apply utils to solution" OFF)
 option(IXRAY_TESTS "Apply tests to solution" OFF)
@@ -86,7 +98,7 @@ include("cmake/network.cmake")
 # Configure Package Manager
 if (WIN32)
 	include("cmake/packages/nuget/nuget.cmake")
-elseif (LINUX)
+elseif (LINUX AND NOT ANDROID)
 	include("cmake/packages/linux/manager.cmake")
 endif()
 
@@ -147,7 +159,7 @@ endif()
 # Utils
 add_subdirectory("src/utils")
 
-if (LINUX)
+if (LINUX AND NOT ANDROID)
 	include("cmake/linux_runtime.cmake")
 endif()
 

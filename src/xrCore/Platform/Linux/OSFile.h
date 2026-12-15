@@ -217,11 +217,14 @@ namespace Platform
 
     IC std::string GetUsrName()
     {
+        // Android has no login session, and getlogin_r needs API 28.
+#ifndef IXR_ANDROID
         char UserName[LOGIN_NAME_MAX];
         if (getlogin_r(UserName, sizeof(UserName)) == 0 && UserName[0])
         {
             return std::string(UserName);
         }
+#endif
         for (const char* Var : {"LOGNAME", "USER"})
         {
             const char* Value = getenv(Var);

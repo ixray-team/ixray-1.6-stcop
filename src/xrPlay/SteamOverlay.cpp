@@ -1,12 +1,19 @@
 #include "SteamOverlay.h"
 
-#include <steam/steam_api.h>
 #include "../xrEngine/stdafx.h"
+
+// Steamworks has no Android build: the overlay stays inactive there.
+#ifndef IXR_ANDROID
+#	include <steam/steam_api.h>
+#endif
 
 CSteamOverlay::CSteamOverlay() = default;
 
 void CSteamOverlay::BeginPlay()
 {
+#ifdef IXR_ANDROID
+	return;
+#else
 	bool HasEntryFile = std::filesystem::exists("steam_appid.txt");
 	if (!HasEntryFile)
 	{
@@ -23,15 +30,18 @@ void CSteamOverlay::BeginPlay()
 
 		CurrentAppID = (ESteamAppID)AppID;
 	}
+#endif
 }
 
 void CSteamOverlay::EndPlay()
 {
+#ifndef IXR_ANDROID
 	if (Created)
 	{
 		SteamAPI_Shutdown();
 		Created = false;
 	}
+#endif
 }
 
 CSteamOverlay::~CSteamOverlay()

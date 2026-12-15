@@ -8,8 +8,8 @@ if(NOT IXRAY_COMPRESSOR_ONLY)
     add_subdirectory("NvTriStrip")
     add_subdirectory("IKAN")
 
-    # Windows uses the prebuilt package from cmake/modules/Embree.cmake
-    if(NOT WIN32)
+    # Windows uses the prebuilt package from cmake/modules/Embree.cmake; Android has no level builder
+    if(NOT WIN32 AND NOT ANDROID)
         set(EMBREE_TUTORIALS OFF CACHE BOOL "" FORCE)
         set(EMBREE_TESTING OFF CACHE BOOL "" FORCE)
         set(EMBREE_ISPC_SUPPORT OFF CACHE BOOL "" FORCE)
@@ -71,7 +71,7 @@ endif()
 
 # Move 3rd
 if(NOT IXRAY_COMPRESSOR_ONLY)
-    if(NOT WIN32)
+    if(NOT WIN32 AND NOT ANDROID)
         set_target_properties(embree PROPERTIES ${IXRAY_FOLDER_3RD})
     endif()
     set_target_properties(ODE PROPERTIES ${IXRAY_FOLDER_3RD})

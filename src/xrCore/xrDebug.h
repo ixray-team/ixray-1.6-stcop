@@ -28,6 +28,8 @@ public:
 	using SendErrorPrototype = void(const char*);
 	SendErrorPrototype* SendErrorCallback = nullptr;
 	bool SilentErrorMode = false;
+	// An error dialog was already shown: the crash handler does not show its own.
+	bool ErrorAfterDialog = false;
 
 public:
 	void			_initialize			(bool dedicated);

@@ -32,10 +32,12 @@ else()
         )
         FetchContent_MakeAvailable(lzo2_fallback)
 
+        # lzo2 names its static target lzo_static_lib (file name lzo2); it is linked into shared engine modules.
+        set_target_properties(lzo_static_lib PROPERTIES POSITION_INDEPENDENT_CODE ON)
         add_library(LZO::lzo2 INTERFACE IMPORTED)
         set_target_properties(LZO::lzo2 PROPERTIES
             INTERFACE_INCLUDE_DIRECTORIES "${lzo2_fallback_SOURCE_DIR}/include"
-            INTERFACE_LINK_LIBRARIES lzo2
+            INTERFACE_LINK_LIBRARIES lzo_static_lib
         )
     endif()
 endif()

@@ -5,8 +5,6 @@
 #	include <rpc.h>
 #	include <rpcdce.h>
 #	pragma comment(lib, "Rpcrt4.lib")
-#else
-#	include <uuid/uuid.h>
 #endif
 
 

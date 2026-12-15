@@ -192,6 +192,10 @@ size_t dlmalloc_footprint();
   thus be inaccurate.
 */
 #if 1//ndef HAVE_USR_INCLUDE_MALLOC_H
+// bionic declares struct mallinfo in malloc.h (pulled in by stdlib.h) with the same size_t layout.
+#if defined(__ANDROID__)
+#include <malloc.h>
+#else /* __ANDROID__ */
 #if 1//ndef _MALLOC_H
 #ifndef MALLINFO_FIELD_TYPE
 #define MALLINFO_FIELD_TYPE size_t
@@ -209,6 +213,7 @@ struct mallinfo {
   MALLINFO_FIELD_TYPE keepcost; /* releasable (via malloc_trim) space */
 };
 #endif  /* _MALLOC_H */
+#endif  /* __ANDROID__ */
 #endif  /* HAVE_USR_INCLUDE_MALLOC_H */
 
 struct mallinfo dlmallinfo(void);
