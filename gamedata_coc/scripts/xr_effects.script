@@ -4391,7 +4391,7 @@ function update_weather(actor, npc, p)
 end
 
 function trade_job_sell_items(actor,npc,p)
-	axr_trade_manager.npc_trade_buy_sell(npc)
+	coc_trade_manager.npc_trade_buy_sell(npc)
 end
 
 function trade_job_give_id(actor,npc,p)

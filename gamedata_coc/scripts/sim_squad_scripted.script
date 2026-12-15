@@ -822,12 +822,8 @@ function sim_squad_scripted:has_items_to_sell()
 	if not (self.online) then
 		return false
 	end
-	local sim = alife()
-	local st
-	for MemberIndex = 0, self:npc_count() - 1 do
-		local MemberId = self:getSquadMemberId(MemberIndex)
-		st = db.storage[MemberId]
-		if (st and st.has_items_to_sell) then
+	for i = 0, self:npc_count() - 1 do
+		if coc_trade_manager.has_items_to_sell(self:getSquadMemberId(i)) then
 			return true
 		end
 	end

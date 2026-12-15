@@ -319,8 +319,7 @@ local function precond_trade_job(se_obj,smart,job)
 		return false
 	end
 
-	local st = db.storage[se_obj.id]
-	return st and st.has_items_to_sell or false
+	return coc_trade_manager.has_items_to_sell(se_obj.id)
 end
 
 -- lookup table for job info

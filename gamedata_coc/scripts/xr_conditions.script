@@ -2012,12 +2012,7 @@ function npc_has_items_to_sell(actor,npc,p)
 
 	local id = type(npc.id) == "function" and npc:id() or npc.id
 
-	local st = db.storage[id]
-	if not (st) then
-		return false
-	end
-
-	if not (st.has_items_to_sell) then
+	if not coc_trade_manager.has_items_to_sell(id) then
 		return false
 	end
 
