@@ -1,0 +1,199 @@
+-- CoC NPC trade jobs, based on Alundaio's trade manager.
+local rules = {}
+
+function is_equipped(npc, id)
+	local best = npc:best_weapon()
+	local active = npc:active_item()
+	if (best and best:id() == id) or (active and active:id() == id) then
+		return true
+	end
+
+	for slot = 1, 12 do
+		local item = npc:item_in_slot(slot)
+		if item and item:id() == id then
+			return true
+		end
+	end
+	return false
+end
+
+local function npc_on_item_take(npc, item)
+	local section = item:section()
+	local rule = rules[section]
+	local st = db.storage[npc:id()]
+	if not rule or not st or not npc:alive() then
+		return
+	end
+
+	local community = npc:character_community()
+	if community == "zombied" or community == "army" or community == "monolith" or is_equipped(npc, item:id()) then
+		return
+	end
+
+	st.trade_items = st.trade_items or {}
+	local items = st.trade_items[section] or {}
+	st.trade_items[section] = items
+	items[item:id()] = true
+	if ffx_table_utils.get_size(items) >= rule.threshold then
+		st.has_items_to_sell = true
+	end
+end
+
+local function npc_on_item_drop(npc, item)
+	local st = db.storage[npc:id()]
+	local items = st and st.trade_items and st.trade_items[item:section()]
+	if not items or not items[item:id()] then
+		return
+	end
+
+	items[item:id()] = nil
+end
+
+function has_items_to_sell(id)
+	local st = db.storage[id]
+	if not st or not st.has_items_to_sell or not st.trade_items then
+		return false
+	end
+
+	-- Direct transfers may skip npc_on_item_drop.
+	for section, ids in pairs(st.trade_items) do
+		local count = 0
+		for item_id in pairs(ids) do
+			local item = level.object_by_id(item_id)
+			local owner = item and item:parent()
+			if owner and owner:id() == id and item:section() == section then
+				count = count + 1
+				if count >= rules[section].threshold then
+					return true
+				end
+			else
+				ids[item_id] = nil
+			end
+		end
+	end
+
+	st.has_items_to_sell = false
+	return false
+end
+
+function on_game_start()
+	local ini = ini_file("misc\\trade\\gulag_job_trade_buy_sell.ltx")
+	local system = system_ini()
+	for section, value in pairs(alun_utils.collect_section(ini, "buy_sell", true)) do
+		if type(value) == "string" and system:section_exist(section) then
+			local fields = alun_utils.str_explode(value, ",")
+			local keep, threshold, restock = tonumber(fields[1]), tonumber(fields[2]), tonumber(fields[3])
+			if keep and keep >= 0 and threshold and threshold > keep and restock and restock >= 0 then
+				local cost = system:r_float_ex(section, "cost") or 30
+				rules[section] = {
+					keep = keep,
+					threshold = threshold,
+					restock = restock,
+					sell_price = math.floor(cost * (tonumber(fields[4]) or 1)),
+					buy_price = math.floor(cost * (tonumber(fields[5]) or 1))
+				}
+			end
+		end
+	end
+
+	RegisterScriptCallback("npc_on_item_take", npc_on_item_take)
+	RegisterScriptCallback("npc_on_item_drop", npc_on_item_drop)
+end
+
+function restock_items(npc, seller, stock)
+	local money = npc:money()
+	if not money or money <= 0 then
+		return
+	end
+
+	local best = npc:best_weapon()
+	local ammo = best and alun_utils.parse_list(system_ini(), best:section(), "ammo_class", true)
+	local bought = {}
+	local sim = alife()
+	for section, rule in pairs(rules) do
+		local missing = rule.restock - (stock[section] or 0)
+		if missing > 0 and (not utils.is_ammo(section) or (ammo and ammo[section])) then
+			for i = 1, missing do
+				if rule.buy_price <= 0 or money < rule.buy_price then
+					break
+				end
+				if not sim:create(section, npc:position(), npc:level_vertex_id(), npc:game_vertex_id(), npc:id()) then
+					break
+				end
+				npc:transfer_money(rule.buy_price, seller)
+				money = money - rule.buy_price
+				table.insert(bought, section)
+			end
+		end
+	end
+
+	if #bought > 0 and dynamic_news_manager and ixray_options_coc.get_value("coc_dynamic_news", true) then
+		dynamic_news_manager.get_dynamic_news():BoughtItems(npc, seller, bought)
+	end
+end
+
+function npc_trade_buy_sell(npc)
+	if not npc or not npc:alive() or not has_items_to_sell(npc:id()) then
+		return
+	end
+
+	local sim = alife()
+	local st = db.storage[npc:id()]
+	local owner = sim:object(npc:id())
+	if not owner then
+		return
+	end
+
+	-- Snapshot first. ALife release can change the inventory and trigger drop callbacks.
+	local stock = {}
+	local surplus = {}
+	local function collect(_, item)
+		local section = item:section()
+		if not rules[section] then
+			return
+		end
+		stock[section] = (stock[section] or 0) + 1
+		local ids = st.trade_items[section]
+		if ids and ids[item:id()] and not is_equipped(npc, item:id()) then
+			surplus[item:id()] = section
+		end
+	end
+	npc:iterate_inventory(collect, npc)
+
+	st.has_items_to_sell = false
+	local sold = 0
+	local income = 0
+	for id, section in pairs(surplus) do
+		local rule = rules[section]
+		local item = sim:object(id)
+		if item and stock[section] > rule.keep then
+			st.trade_items[section][id] = nil
+			sim:release(item, true)
+			stock[section] = stock[section] - 1
+			sold = sold + 1
+			income = income + rule.sell_price
+		end
+	end
+	if sold == 0 then
+		return
+	end
+
+	local stats = alife_storage_manager.get_se_obj_state(owner, true)
+	stats.items_sold = (stats.items_sold or 0) + sold
+	npc:give_money(income)
+	npc:set_character_rank(npc:character_rank() + math.random(20, 30))
+
+	local smart = xr_gulag.get_npc_smart(npc)
+	local info = smart and smart.npc_info[npc:id()]
+	local job = info and info.job
+	if not job then
+		return
+	end
+	job.idle = time_global() + 6000
+
+	local id = job.seller_id
+	local seller = id and (db.storage[id] and db.storage[id].object or level.object_by_id(id))
+	if seller and seller:id() ~= npc:id() and seller:alive() then
+		restock_items(npc, seller, stock)
+	end
+end
