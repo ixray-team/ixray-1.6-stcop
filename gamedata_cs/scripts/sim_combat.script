@@ -169,8 +169,12 @@ function CCombat_manager:hit_callback(squad, attacker_id, is_attack)
 		-- Смотрим, есть ли у нас квест на защиту
 		if self.combat_quest == "defend" and self.task ~= nil and self.actor_defence_come ~= true then
 			local task = tm:get_task_by_entity_id(self.task)
-			task:actor_comed(self)
-			self.actor_defence_come = true
+			if task ~= nil then
+				task:actor_comed(self)
+				self.actor_defence_come = true
+			else
+				self.task = nil
+			end
 		else
 			for k,data in pairs(self.squads) do
 				if data._stage ~= "combat" then
@@ -189,8 +193,12 @@ function CCombat_manager:hit_callback(squad, attacker_id, is_attack)
 		-- Если у нас есть квест на оборону - провалить его
 		if self.combat_quest == "defend" and self.task ~= nil then
 			local task = tm:get_task_by_entity_id(self.task)
-			task:actor_ignored(self)
-			task.last_check_task = "fail"
+			if task ~= nil then
+				task:actor_ignored(self)
+				task.last_check_task = "fail"
+			else
+				self.task = nil
+			end
 		end
 
 		--' Стрельнули в дефендера. Начинаем бой.
