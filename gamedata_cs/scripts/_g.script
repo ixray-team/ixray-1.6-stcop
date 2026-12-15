@@ -1076,7 +1076,7 @@ end
 function set_actor_rank(rank)
 	if rank == "novice" then
 		db.actor:set_character_rank(0)
-	elseif rank == "stalker" then
+	elseif rank == "experienced" or rank == "stalker" then
 		db.actor:set_character_rank(300)
 	elseif rank == "veteran" then
 		db.actor:set_character_rank(600)
