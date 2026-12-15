@@ -36,7 +36,7 @@ end
 -------------------
 -- actor_on_net_spawn
 -------------------
-function actor_on_net_spawn()
+function actor_on_net_spawn(binder)
 	local con = get_console()
 	local sim = alife()
 	for _,i in ipairs(alife_object_ids()) do

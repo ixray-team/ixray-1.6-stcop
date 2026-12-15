@@ -288,6 +288,7 @@ function actor_binder:save(packet)
 	set_save_marker(packet, "save", false, "actor_binder")
 	object_binder.save(self, packet)
 	set_save_marker(packet, "save", true, "actor_binder")
+	SendScriptCallback("actor_on_save", packet)
 	
 	if (USE_MARSHAL) then
 		if (utils.level_changing()) then
@@ -334,6 +335,7 @@ function actor_binder:load(reader)
 	set_save_marker(reader, "load", false, "actor_binder")
 	object_binder.load(self, reader)
 	set_save_marker(reader, "load", true, "actor_binder")
+	SendScriptCallback("actor_on_load", reader)
 	if (USE_MARSHAL) then
 		self:load_state(alife_storage_manager.get_state()) -- fake because binder not ready when load_state callback is really made
 		bind_stalker_ext.actor_on_load(self,reader)
