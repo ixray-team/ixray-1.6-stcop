@@ -13,7 +13,7 @@ function crowkiller:__init(obj, storage)
     self.spawn_points_idle = {}
     self.spawned_count = nil
     self.idle_time = 0
-    self.new_highscore_set = storage.new_highscore_time == 0
+    self.new_highscore_set = false
 end
 -- On scheme switch resets all self params
 function crowkiller:reset_scheme()
@@ -62,7 +62,7 @@ function crowkiller:update(delta)
 		if(self.idle_time==0) then
 	    	self.idle_time = time_global()
 	    else
-	    	if(self.idle_time<=time_global()-self.st.new_highscore_time) and not(self.new_highscore_set) then
+			if self.st.new_highscore_time > 0 and not self.new_highscore_set and time_global() - self.idle_time >= self.st.new_highscore_time then
 				MGM:set_minigame_param(self.st.game_name, "highscore", MGM:get_minigame_param(self.st.game_name, "highscore") + 1)
 				self.new_highscore_set = true
 	    	end
