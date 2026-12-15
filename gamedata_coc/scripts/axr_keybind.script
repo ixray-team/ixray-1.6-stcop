@@ -312,7 +312,7 @@ function dispatch_key(key, phase)
 			local matches = command == binding
 
 			if not command then
-				local configured_key = axr_main.config:r_value("global_keybinds", name, 0, default_key)
+				local configured_key = ixray_options_coc.legacy_config:r_value("global_keybinds", name, 0, default_key)
 				matches = key == DIK_keys[configured_key]
 			end
 

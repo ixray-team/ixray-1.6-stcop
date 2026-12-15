@@ -1,5 +1,13 @@
+legacy_config = ini_file_ex("axr_options.ltx", true)
+legacy_config.ini:save_at_end(false)
 
 function on_game_start()
+	if not legacy_config:section_exist("graphics") then
+		exec_command("cfg_load " .. getFS():update_path("$game_config$", "ixray_settings\\rspec_default.ltx"))
+		legacy_config:w_value("graphics", "rspec_default", true)
+		legacy_config:save()
+	end
+
 	SetOptionTitle("st_ixray_title_coc") -- Задаём заголовок для вкладки опций
 	SetOptionAddonName("st_ixray_title_coc") -- Задаём название аддона для вкладки опций
 	SetOptionScriptVersion("1.4.22") -- Задаём версию скрипта для вкладки опций

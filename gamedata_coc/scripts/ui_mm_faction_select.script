@@ -1,72 +1,53 @@
 -- Faction Select for Call of Chernobyl
 -- alundaio
 
-------------------
--- on_game_load()
-------------------
+local CHARACTER_KEY = "coc_new_character"
+local pending_character
 local spawn_path, start_pos
-local function on_game_load(binder)
-	local config = axr_main.config
-	if not (config) then
+
+local function new_game_created()
+	-- Menu and ALife use different Lua states. Consume the selection only on a new game.
+	if not level.is_exists_named_stash_string_vector(CHARACTER_KEY) then
 		return
 	end
 
-	local se_actor = alife():actor()
-	local need_save
-	
-	-- IRONMAN MODE
-	if (USE_MARSHAL) then
-		if (config:r_value("character_creation","new_game_hardcore_mode",1) == true) then
-			-- shitty way to make a uuid but should be good enough to track the same saves
-			alife_storage_manager.get_state().uuid = GAME_VERSION .. "_" .. tostring(math.random(100)) .. tostring(math.random()) .. tostring(math.random(1000))
-			config:w_value("character_creation","new_game_hardcore_mode")
-			need_save = true
-		end
-		if (config:r_value("character_creation","new_game_survival_mode",1) == true) then
-			alife_storage_manager.get_state().enable_survival_mode = true
-			config:w_value("character_creation","new_game_survival_mode")
-			need_save = true
-		end
-		if (config:r_value("character_creation","new_game_azazel_mode",1) == true) then
-			alife_storage_manager.get_state().enable_azazel_mode = true
-			config:w_value("character_creation","new_game_azazel_mode")
-			need_save = true
-		end
+	local data = level.get_named_stash_string_vector(CHARACTER_KEY)
+	if not data[1] then
+		return
 	end
-	
-	-- NEW CHARACTER NAME
-	local new_character_name = config:r_value("character_creation","new_game_character_name",3) or ""
-	if (new_character_name and new_character_name ~= "") then
-		config:w_value("character_creation","new_game_character_name")
-		need_save = true
-		
-		new_character_name = new_character_name:gsub("_"," ")
-		
-		se_actor:set_character_name(new_character_name)
-	end
-	
-	-- NEW CHARACTER ICON
-	local new_character_icon = config:r_value("character_creation","new_game_character_icon",3)
-	if (new_character_icon and new_character_icon ~= "") then
-		db.actor_binder.character_icon = new_character_icon
-		
-		config:w_value("character_creation","new_game_character_icon")
-		need_save = true
-	end
-	-- CUSTOM Start Equipment
-	-- local supplies = config:r_value("character_creation","custom_loadout",1)
-	-- if (supplies) then
-		-- config:w_value("character_creation","custom_loadout")
-		-- need_save = true
-	-- end
-	
-	-- NEW FACTION
-	local faction = config:r_value("character_creation","new_game_faction",3) or ""
-	
-	if (faction and faction ~= "") then
-		config:w_value("character_creation","new_game_faction")
-		need_save = true
 
+	level.set_named_stash_string_vector(CHARACTER_KEY, {})
+	pending_character = ffx_json_lib.json_decode(data[1])
+
+	local state = alife_storage_manager.get_state()
+
+	if pending_character.survival then
+		state.enable_survival_mode = true
+	end
+
+	if pending_character.azazel then
+		state.enable_azazel_mode = true
+	end
+
+	if pending_character.hardcore then
+		state.uuid = GAME_VERSION .. "_" .. tostring(math.random(100)) .. tostring(math.random()) .. tostring(math.random(1000))
+	end
+end
+
+local function on_game_load(binder)
+	local character = pending_character
+	if not character then
+		return
+	end
+
+	pending_character = nil
+	local se_actor = alife():actor()
+
+	se_actor:set_character_name(character.name)
+	binder.character_icon = character.icon
+
+	local faction = character.faction
+	if faction and faction ~= "" then
 		-- Only give the story quests to factions in this table.
 		local story_factions = {
 			["csky"] = true,
@@ -78,7 +59,7 @@ local function on_game_load(binder)
 		}
 		
 		-- Enable the story quests, or disable their components depending on player choice and faction.
-		if (config:r_value("character_creation","new_game_story_mode",1) == true and story_factions[faction] and not has_alife_info("story_mode_disabled")) then
+		if (character.story and story_factions[faction] and not has_alife_info("story_mode_disabled")) then
 			task_manager.get_task_manager():give_task("mar_find_doctor_task") -- main quest
 			task_manager.get_task_manager():give_task("turn_off_brain_scorcher") -- brain scorcher quest
 			task_manager.get_task_manager():give_task("turn_off_brain_machine") -- miracle machine quest
@@ -98,61 +79,40 @@ local function on_game_load(binder)
 			-- Turns off the Generators.
 			give_info("warlab_deactivate_generators_done")
 		end
-		config:w_value("character_creation","new_game_story_mode") -- clear value
-		
-		-- Unlock the encyclopedia at the beginning of the game if toggled.
-		if (config:r_value("character_creation", "new_game_unlocked_guide", 1) == true) then
+
+		if character.unlock_guide then
 			give_info("guide_cheated")
 		end
-		config:w_value("character_creation","new_game_unlocked_guide") -- clear value
-		
+
 		db.actor:set_character_community("actor_"..faction, 0, 0)
 		
 		-- set default goodwill for all factions vs. actor's new faction
 		game_relations.set_community_goodwill_for_faction("actor_"..faction)
 		
-		-- money and loadout
-		local money_max
-		local loadout = config:r_value("character_creation","new_game_loadout",3)
-		if (loadout and loadout ~= "") then
-			config:w_value("character_creation","new_game_loadout")
-			need_save = true
-			db.actor_binder.character_icon = new_character_icon
-			local ini = system_ini()
-			local sim = alife()
-			local t = alun_utils.str_explode(loadout,",")
-			for i=1,#t do
-				local kv_pair = alun_utils.str_explode(t[i],"=")
-				if (kv_pair[1]) then
-					kv_pair[2] = tonumber(kv_pair[2]) or 1
-					if (kv_pair[1] == "money") then
-						money_max = kv_pair[2]
-					elseif (ini:section_exist(kv_pair[1])) then
-						--if (utils.is_ammo(kv_pair[1])) then
-						--	create_ammo(kv_pair[1],db.actor:position(),db.actor:level_vertex_id(),db.actor:game_vertex_id(),0,kv_pair[2])
-						--else
-							for ii=1,kv_pair[2] do
-								sim:create(kv_pair[1],db.actor:position(),db.actor:level_vertex_id(),db.actor:game_vertex_id(),0)
-							end
-						--end
-					end
+		local ini = system_ini()
+		local sim = alife()
+
+		for section, count in pairs(character.items) do
+			if ini:section_exist(section) then
+				for i = 1, count do
+					sim:create(section, db.actor:position(), db.actor:level_vertex_id(), db.actor:game_vertex_id(), 0)
 				end
 			end
 		end
-		
+
 		se_actor:set_profile_name("actor_"..faction)
-		
-		if (money_max) then
-			db.actor:give_money(-db.actor:money()+money_max)
-		end 
-	end
-	
-	if (need_save) then
-		config:save()
+
+		binder.starting_money = character.money
 	end
 end
 
 local function actor_on_first_update(binder,delta)
+	-- The engine restores the actor's balance after net_spawn.
+	if binder.starting_money then
+		db.actor:give_money(binder.starting_money - db.actor:money())
+		binder.starting_money = nil
+	end
+
 	if (spawn_path) then
 		start_pos = {}
 		start_pos[1] = spawn_path:level_vertex_id(0)
@@ -226,6 +186,7 @@ end
 -- on_game_start()
 ------------------
 function on_game_start()
+	RegisterScriptCallback("new_game_created", new_game_created)
 	RegisterScriptCallback("on_game_load",on_game_load)
 	RegisterScriptCallback("actor_on_before_death",actor_on_before_death)
 	RegisterScriptCallback("actor_on_first_update",actor_on_first_update)
@@ -539,7 +500,7 @@ function faction_ui:OnFactionSelect(faction)
 	local sys_ini = system_ini()
 	
 	desc = desc .. "\\n \\n"
-	if axr_main.config:r_value("character_creation","custom_loadout",1) then
+	if ixray_options_coc.legacy_config:r_value("character_creation","custom_loadout",1) then
 		self.default_loadout = alun_utils.collect_sections(self.ini,{"custom"})
 		local weapons = alun_utils.str_explode(self.default_loadout["weapons"],",")
 		for _, w in ipairs(weapons) do
@@ -571,7 +532,7 @@ function faction_ui:OnFactionSelect(faction)
 	desc = desc .. "%c[0,245,245,220]st_mm_faction_money: %c[0,188,210,238]".. self.default_loadout["money"] .. " RU\\n \\n"
 	desc = desc .. "%c[0,245,245,220]st_mm_faction_equipment:\\n"
 	
-	self.loadout_str = strformat("money = %s,",self.default_loadout["money"])
+	self.start_items = {}
 	
 	for section, amt in pairs(self.default_loadout) do
 		if (section ~= "weapons" and section ~= "money" and sys_ini:section_exist(section)) then
@@ -579,6 +540,8 @@ function faction_ui:OnFactionSelect(faction)
 			amt = amt == "" and {1} or alun_utils.str_explode(amt,",")
 			amt = tonumber(amt[math.random(#amt)]) or 0
 			if (amt > 0) then
+				self.start_items[section] = amt
+
 				if (amt > 1) then
 					if (utils.is_ammo(section)) then
 						local box_size = (sys_ini:r_float_ex(section, "box_size") or 1) * amt
@@ -586,7 +549,6 @@ function faction_ui:OnFactionSelect(faction)
 					else
 						desc = desc .. "   %c[0,188,210,238]".. itm_name .. " %c[0,245,245,220]x"..tostring(amt).."\\n"
 					end
-					self.loadout_str = strformat("%s %s = %s,",self.loadout_str,section,amt)
 				else
 					if (utils.is_ammo(section)) then
 						local box_size = (sys_ini:r_float_ex(section, "box_size") or 1) * amt
@@ -594,7 +556,6 @@ function faction_ui:OnFactionSelect(faction)
 					else
 						desc = desc .. "   %c[0,188,210,238]".. itm_name .."\\n"
 					end						
-					self.loadout_str = strformat("%s %s = %s,",self.loadout_str,section,amt)
 				end
 			end
 		end
@@ -695,12 +656,6 @@ function faction_ui:OnQuit()
 end
 
 function faction_ui:OnStartGame()
-	-- start game anyway if no config or axr_main script
-	if not (axr_main and axr_main.config) then
-		self.owner:StartGame()
-		return
-	end
-	
 	local character_name = self.character_name:GetText()
 	if (character_name == "") then
 		-- Require a name to be entered.
@@ -713,22 +668,26 @@ function faction_ui:OnStartGame()
 --		self.start_list:SetText(game.translate_string("ui_st_"..self.start_table[index]))
 	end
 	
-	axr_main.config:w_value("character_creation","new_game_hardcore_mode",self.ck_hardcore and self.ck_hardcore:GetCheck() and true or nil)
-	axr_main.config:w_value("character_creation","new_game_story_mode",self.ck_story and self.ck_story:GetCheck() and true or nil)
-	axr_main.config:w_value("character_creation","new_game_azazel_mode",self.ck_azazel_mode and self.ck_azazel_mode:GetCheck() and true or nil)
-	axr_main.config:w_value("character_creation","new_game_survival_mode",self.ck_survival and self.ck_survival:GetCheck() and true or nil)
-	axr_main.config:w_value("character_creation","new_game_faction",self.selected_faction or nil)
-	axr_main.config:w_value("character_creation","new_game_faction_position",self.start_location or nil)
-	axr_main.config:w_value("character_creation","new_game_loadout",self.loadout_str or nil)
-	axr_main.config:w_value("character_creation","new_game_character_icon",self.icon_list:GetText())
-	
-	-- Store info in temp config so it can be read on next game load
-	axr_main.config:w_value("character_creation","new_game_character_name", character_name:gsub(" ","_") )
-	axr_main.config:save()
+	local config = ixray_options_coc.legacy_config
+	local character = {
+		name = character_name,
+		icon = self.icon_list:GetText(),
+		faction = self.selected_faction,
+		money = tonumber(self.default_loadout.money),
+		items = self.start_items,
+		hardcore = self.ck_hardcore and self.ck_hardcore:GetCheck(),
+		story = self.ck_story and self.ck_story:GetCheck(),
+		azazel = self.ck_azazel_mode and self.ck_azazel_mode:GetCheck(),
+		survival = self.ck_survival and self.ck_survival:GetCheck(),
+		unlock_guide = config:r_value("character_creation", "new_game_unlocked_guide", 1)
+	}
 
-    -- Faction Spawn Position
-    set_start_position_from_smart(self.start_location)
-	-- Start the game
+	if character.unlock_guide then
+		config:w_value("character_creation", "new_game_unlocked_guide")
+		config:save()
+	end
+
+	set_start_position_from_smart(self.start_location)
+	level.set_named_stash_string_vector(CHARACTER_KEY, {ffx_json_lib.json_encode(character)})
 	self.owner:StartGame()
 end
-

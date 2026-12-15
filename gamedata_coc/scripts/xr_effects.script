@@ -4347,15 +4347,10 @@ function obj_at_job_switch_section(actor,npc,p)
 end
 
 function change_visual(actor,npc,p)
-	if (not axr_main) then
-		return
-	end
-	local sobj = alife_object(npc:id())
-	if not (sobj) then
-		return
-	end
-	if (axr_main) then
-		CreateTimeEvent(sobj.id,"update_visual",1,update_visual,sobj.id,p[1])
+	local sobj = npc and alife_object(npc:id())
+
+	if sobj then
+		CreateTimeEvent(sobj.id, "update_visual", 1, update_visual, sobj.id, p[1])
 	end
 end
 

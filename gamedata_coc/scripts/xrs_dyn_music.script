@@ -97,6 +97,9 @@ function deactivate_feature()
 end
 
 function on_game_start()
+	RegisterScriptCallback("main_menu_on_init", this.main_menu_on)
+	RegisterScriptCallback("main_menu_on_quit", this.main_menu_off)
+
 	if (IsDynamicMusic()) then
 		activate_feature()
 	end
