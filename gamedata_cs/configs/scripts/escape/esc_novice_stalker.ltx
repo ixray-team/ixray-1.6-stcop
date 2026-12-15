@@ -10,7 +10,6 @@ path_walk = esc_novice_stalker_walk_1
 path_look = esc_novice_stalker_look_1
 on_info = {+esc_stalker_novice_defend} walker@wait
 on_info2 = {+esc_wolf_novice_2} walker@run
-on_info3 = {!squad_exist(esc_dogs_lair_guard_5_12)} walker@run %+esc_wolf_novice_2%
 meet = meet
 combat_ignore_cond = true
 combat_ignore_keep_when_attacked = true
@@ -31,7 +30,7 @@ wounded = wounded
 path_walk = esc_novice_stalker_walk_2
 path_look = esc_novice_stalker_look_2
 def_state_moving = run
-meet = no_meet
+meet = meet
 on_info = {-esc_novice_info_enemy_dogs =squad_exist(esc_dogs_lair_guard_5_12)} %=set_squad_goodwill_to_npc(esc_dogs_lair_guard_5_12:enemy) +esc_novice_info_enemy_dogs%
 on_npc_in_zone = 433 | esc_space_restrictors_2_12_sr_defense | walker@walk
 on_actor_dist_ge_nvis = 100 | {-esc_wolf_novice_3} walker@death %+esc_stalker_novice_fail =kill_npc%

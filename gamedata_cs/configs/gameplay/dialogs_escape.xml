@@ -820,6 +820,8 @@
         </phrase_list>
     </dialog>
     <dialog id="esc_wolf_stalker_novice">
+        <has_info>esc_wolf_novice_2</has_info>
+        <dont_has_info>esc_wolf_novice_4</dont_has_info>
         <phrase_list>
             <phrase id="0">
                 <text>esc_wolf_stalker_novice_0</text>
