@@ -236,6 +236,7 @@ function dismiss_squad(squad)
 		end
 		local member = db.storage[id] and db.storage[id].object or level.object_by_id(id)
 		if member then
+			set_companion_to_follow_state(member)
 			member:disable_info_portion("npcx_is_companion")
 			member:disable_info_portion("npcx_beh_cannot_dismiss")
 			xr_logic.reset_logic(member)
@@ -271,14 +272,14 @@ end
 
 function set_companion_to_wait_state(npc)
 	npc:give_info_portion("npcx_beh_wait")
-	utils.save_var(npc,"fight_from_point",npc:level_vertex_id())
+	coc_fight_from_cover.set_fight_point(npc, npc:level_vertex_id())
 end
 
 function set_companion_to_follow_state(npc)
 	npc:disable_info_portion("npcx_beh_wait")
 	npc:disable_info_portion("npcx_beh_hide_in_cover")
 	npc:disable_info_portion("npcx_beh_patrol_mode")
-	utils.save_var(npc,"fight_from_point",nil)
+	coc_fight_from_cover.set_fight_point(npc, nil)
 end
 
 function set_companion_to_attack_state(npc)
@@ -524,7 +525,7 @@ function move_to_point(p)
 								if (lvid and lvid >= 4294967295) then
 									lvid = nil
 								end
-								utils.save_var(member,"fight_from_point",lvid)
+								coc_fight_from_cover.set_fight_point(member, lvid)
 							end
 							if (k.id == squad:commander_id()) then
 								if (st and st.beh) then
