@@ -31,7 +31,6 @@ function actor_on_reinit(binder)
 		return false
 	end
 	AddUniqueCall(check_hud_msg)
-	AddUniqueCall(ProcessEventQueue)
 end
 -------------------
 -- actor_on_net_spawn

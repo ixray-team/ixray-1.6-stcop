@@ -133,86 +133,21 @@ function SetHudMsg(msg,n)
 	bind_stalker_ext.ShowMessageTime = time_global() + n*1000
 end
 
---------------------------------------------------------------------------------------------
--- 								Delayed Event Queue
---
--- Events must have a unique id. Such as object id or another identifier unique to the occasion.
--- Action id must be unique to the specific Event. This allows a single event to have many queued
--- actions waiting to happen.
---
--- Returning true will remove the queued action. Returning false will execute the action continuously.
--- This allows for events to wait for a specific occurrence, such as triggering after a certain amount of
--- time only when object is offline
---
--- param 1 - Event ID as type<any>
--- param 2 - Action ID as type<any>
--- param 3 - Timer in seconds as type<number>
--- param 4 - Function to execute as type<function>
--- extra params are passed to executing function as table as param 1
-
--- see on_game_load or state_mgr_animation.script for example uses
--- This does not persists through saves! So only use for non-important things.
--- For example, do not try to destroy npcs unless you do not care that it can fail before player saved then loaded.
-----------------------------------------------------------------------------------------------
-local ev_queue = {}
-function CreateTimeEvent(ev_id,act_id,timer,f,...)
-	if not (ev_queue[ev_id]) then
-		ev_queue[ev_id] = {}
-		ev_queue[ev_id].__size = 0
-	end
-
-	if not (ev_queue[ev_id][act_id]) then
-		ev_queue[ev_id][act_id] = {}
-		ev_queue[ev_id][act_id].timer = time_global() + timer*1000
-		ev_queue[ev_id][act_id].f = f
-		ev_queue[ev_id][act_id].p = {...}
-		ev_queue[ev_id].__size = ev_queue[ev_id].__size + 1
-	end
-end
-function RemoveTimeEvent(ev_id,act_id)
-	if (ev_queue[ev_id] and ev_queue[ev_id][act_id]) then
-		ev_queue[ev_id][act_id] = nil
-		ev_queue[ev_id].__size = ev_queue[ev_id].__size - 1
-	end
+-- Legacy entry points for external scripts and debug commands.
+function CreateTimeEvent(...)
+	coc_deferred.schedule(...)
 end
 
-function ResetTimeEvent(ev_id,act_id,timer)
-	if (ev_queue[ev_id] and ev_queue[ev_id][act_id]) then
-		ev_queue[ev_id][act_id].timer = time_global() + timer*1000
-	end
+function RemoveTimeEvent(...)
+	coc_deferred.cancel(...)
+end
+
+function ResetTimeEvent(...)
+	coc_deferred.reschedule(...)
 end
 
 function ProcessEventQueue(force)
-	-- if (has_alife_info("sleep_active")) then
-		-- return false
-	-- end
-	
-	for event_id,actions in pairs(ev_queue) do
-		for action_id,act in pairs(actions) do
-			--alun_utils.debug_write(strformat("event_queue: event_id=%s action_id=%s",event_id,action_id))
-			if (action_id ~= "__size") then
-				if (force) or (time_global() >= act.timer) then
-					if (act.f(unpack(act.p)) == true) then
-						ev_queue[event_id][action_id] = nil
-						ev_queue[event_id].__size = ev_queue[event_id].__size - 1
-					end
-				end
-			end
-		end
-
-		if (ev_queue[event_id].__size == 0) then
-			ev_queue[event_id] = nil
-		end
-	end
-	
-	return false
-end
-function ProcessEventQueueState(m_data,save)
-	if (save) then
-		m_data.event_queue = ev_queue
-	else
-		ev_queue = m_data.event_queue or ev_queue
-	end
+	return coc_deferred.process(force)
 end
 
 function SetSwitchDistance(dist)

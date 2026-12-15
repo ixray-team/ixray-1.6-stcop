@@ -268,7 +268,7 @@ function actor_on_before_death(whoID,flags)
 			ChangeLevel(pos,lvid,gvid,vector():set(0,0,0))
 			return true
 		end
-		CreateTimeEvent(0,"tele",0,tele_me_now,se_obj.id)
+		coc_deferred.schedule(0,"tele",0,tele_me_now,se_obj.id)
 	end
 	
 	flags.ret_value = false
