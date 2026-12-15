@@ -9,16 +9,12 @@ XRCORE_API CAddonManager* GAddonsManager = nullptr;
 
 void CAddonManager::Initialize()
 {
-    FS.IsAddonPhase = true;
-
     CEngineExternal engineExternal; // Hack
     currentPlatform = engineExternal.GetCurrentPlatformName();
 
     CollectAddons();
     ResolveDependencies();
     MountAddons();
-
-    FS.IsAddonPhase = false;
 }
 
 void CAddonManager::CollectAddons()
@@ -200,6 +196,11 @@ void CAddonManager::ResolveDependencies()
 
 void CAddonManager::MountAddons()
 {
+	// Rescans must project addon files into $game_data$ just like initial discovery.
+	const bool PreviousPhase = FS.IsAddonPhase;
+	FS.IsAddonPhase = true;
+	xr_scope_exit RestorePhase([PreviousPhase] { FS.IsAddonPhase = PreviousPhase; });
+
     for (auto& Addon : Addons)
     {
         Msg("Mounting addon: %s", Addon.AddonName.c_str());
