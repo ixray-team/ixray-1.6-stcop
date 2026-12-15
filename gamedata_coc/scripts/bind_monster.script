@@ -438,14 +438,6 @@ function generic_object_binder:load_state()
 	st.activation_game_time = state.xr_logic.activation_game_time or game.get_game_time()
 	state.xr_logic = nil
 	
-	if (state.pstor_all) then
-		db.storage[id].pstor = state.pstor_all
-		state.pstor_all = nil
-	end
-
-	if (state.pstor_ctime) then
-		db.storage[id].pstor_ctime = state.pstor_ctime
-		state.pstor_ctime = nil
-	end
+	alife_storage_manager.restore_pstor(st, state)
 	--alun_utils.debug_write(strformat("generic_object_binder:load_state %s AFTER",self.object:name()))
 end
