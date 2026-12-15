@@ -14,37 +14,9 @@ IC bool is_in( const motion_marks::interval &i, float v )
 		return i.first < v || i.second > v;
 }
 
-float blend_time( const CBlend &b )
-{
-	VERIFY(  b.timeTotal > 0.f );
-	VERIFY(  b.timeCurrent >= 0.f );
-	VERIFY( !fis_zero( b.timeTotal ) );
-
-	float t	= ( b.timeCurrent/b.timeTotal ) ;
-	t	-= floor( t );
-
-	VERIFY( t <= 1.f );
-	VERIFY( t >= 0.f );
-
-	return t * b.timeTotal;
-}
-
-float time_to_next_mark( const CBlend &b, const motion_marks& marks )
-{
-	VERIFY( !marks.is_empty() );
-	const float l_blend_time = blend_time( b );
-	float time = marks.time_to_next_mark( l_blend_time );
-	if( time < FLT_MAX )
-		return time;
-	time = marks.time_to_next_mark( EPS_S );
-	if( time < FLT_MAX )
-				return time + b.timeTotal - l_blend_time;
-	return b.timeTotal - l_blend_time;
-}
-
 bool blend_in( const CBlend &b, const motion_marks& marks )
 {
-	return nullptr!=marks.pick_mark( blend_time( b ) );
+	return nullptr!=marks.pick_mark( b.GetPlaybackTime() );
 }
 
 IC bool b_is_blending( const CBlend* current_blend, const CBlend* b )
@@ -103,18 +75,48 @@ void	ik_anim_state::update		( IKinematicsAnimated *K, const	CBlend *b, u16 i )
 
 }
 
-bool	ik_anim_state::time_step_begin	( IKinematicsAnimated *K, const CBlend& B, u16 limb_id, float &time )
+bool ik_anim_state::time_step_begin(IKinematicsAnimated* K, const CBlend& B, u16 limb_id, float& time)
 {
-	time = 0;
-	CMotionDef	&m_def_cur = *K->LL_GetMotionDef( B.motionID );
-	if( m_def_cur.marks.size() <= limb_id ||  !!( m_def_cur.flags & esmIdle ) )
+	time = 0.f;
+	const float End = B.GetEndTime();
+	if (!B.playing || End <= 0.f || B.speed <= EPS_S)
+	{
 		return false;
-	motion_marks& marks = m_def_cur.marks[ limb_id ];
-	if( marks.is_empty() )
+	}
+
+	const CMotionDef& Motion = *K->LL_GetMotionDef(B.motionID);
+	if (Motion.marks.size() <= limb_id || (Motion.flags & esmIdle))
+	{
 		return false;
-	//if( blend_in( *current_blend, marks ) )
-	//	time = 0;
-	time = time_to_next_mark( B, marks );
-	VERIFY( time < FLT_MAX );
+	}
+
+	const motion_marks& Marks = Motion.marks[limb_id];
+	if (Marks.is_empty())
+	{
+		return false;
+	}
+
+	const float Current = B.GetPlaybackTime();
+	const float Remaining = End - Current;
+	float Delta = Marks.time_to_next_mark(Current);
+	if (Delta > Remaining)
+	{
+		if (B.stop_at_end)
+		{
+			return false;
+		}
+
+		// A contact split across the loop boundary continues through time zero.
+		const bool StartsAtZero = Marks.pick_mark(0.f) && !Marks.pick_mark(End);
+		const float Next = StartsAtZero ? 0.f : Marks.time_to_next_mark(0.f);
+		if (Next > End)
+		{
+			return false;
+		}
+		Delta = Remaining + Next;
+	}
+
+	// The pose predictor advances blends by real time and applies speed itself.
+	time = Delta / B.speed;
 	return true;
 }

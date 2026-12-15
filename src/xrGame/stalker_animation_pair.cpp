@@ -24,23 +24,32 @@
 
 void CStalkerAnimationPair::synchronize		(IKinematicsAnimated *skeleton_animated, const CStalkerAnimationPair &stalker_animation) const
 {
-	if (!blend())
+	CBlend* Torso = blend();
+	const CBlend* Legs = stalker_animation.blend();
+	if (!Torso || !Legs)
+	{
 		return;
+	}
 
-	CMotionDef				*motion0 = skeleton_animated->LL_GetMotionDef(animation());
-	VERIFY					(motion0);
-	if (!(motion0->flags & esmSyncPart))
+	const CMotionDef* TorsoMotion = skeleton_animated->LL_GetMotionDef(animation());
+	if (!TorsoMotion || !(TorsoMotion->flags & esmSyncPart))
+	{
 		return;
+	}
 
-	if (!stalker_animation.blend())
+	const CMotionDef* LegsMotion = skeleton_animated->LL_GetMotionDef(stalker_animation.animation());
+	if (!LegsMotion || !(LegsMotion->flags & esmSyncPart))
+	{
 		return;
+	}
 
-	CMotionDef				*motion1 = skeleton_animated->LL_GetMotionDef(stalker_animation.animation());
-	VERIFY					(motion1);
-	if (!(motion1->flags & esmSyncPart))
+	if (Torso->timeTotal == Legs->timeTotal)
+	{
+		Torso->timeCurrent = Legs->GetPlaybackTime();
 		return;
+	}
 
-	blend()->timeCurrent	= stalker_animation.blend()->timeCurrent;
+	Torso->SetPhase(Legs->GetPhase());
 }
 
 void CStalkerAnimationPair::play_global_animation	(IKinematicsAnimated *skeleton_animated, PlayCallback callback, const u32 &bone_part, const bool &use_animation_movement_control, const bool &local_animation, bool mix_animations)
@@ -102,23 +111,15 @@ void CStalkerAnimationPair::play(IKinematicsAnimated *skeleton_animated, PlayCal
 		if (m_step_dependence && m_object->animation_movement())
 			m_object->animation_movement()->stop();
 
-		float				pos = 0.f;
-		if (m_step_dependence && continue_interrupted_animation) {
-			VERIFY			(!m_blend || !fis_zero(m_blend->timeTotal));
-			if (m_step_dependence && m_blend)
-				pos			= fmod(m_blend->timeCurrent,m_blend->timeTotal)/m_blend->timeTotal;
+		const bool ContinueStep = m_step_dependence && continue_interrupted_animation;
+		const float Phase = ContinueStep && m_blend ? m_blend->GetPhase() : 0.f;
+
+		m_blend = skeleton_animated->PlayCycle(animation(), true, callback, m_object);
+
+		if (ContinueStep && m_blend)
+		{
+			m_blend->SetPhase(m_object->animation().standing() ? 0.5f : Phase);
 		}
-
-		m_blend				= skeleton_animated->PlayCycle( animation(), true, callback, m_object );
-
-		if (m_step_dependence && continue_interrupted_animation) {
-			if (m_object->animation().standing()) 
-				pos			= 0.5f;
-
-			if (m_blend)
-				m_blend->timeCurrent = m_blend->timeTotal*pos;
-		}
-
 	}
 	else
 	{
