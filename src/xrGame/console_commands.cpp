@@ -2453,18 +2453,40 @@ public:
 	void Execute(const char* args) override
 	{
 		if (xr_strlen(args) > 0)
-			CCC_Mask32::Execute(args);
-		
-		if (!g_pGameLevel)
-			return;
-		
-		if (Actor() &&
-			Actor()->character_physics_support() &&
-			Actor()->character_physics_support()->movement()->CharacterExist() &&
-			!value->test(AF_NO_CLIP))
 		{
-			Actor()->character_physics_support()->movement()->EnableCharacter();
+			CCC_Mask32::Execute(args);
 		}
+
+		if (!g_pGameLevel || GetValue())
+		{
+			return;
+		}
+
+		CActor* CurrentActor = Actor();
+		if (!CurrentActor || !CurrentActor->character_physics_support())
+		{
+			return;
+		}
+
+		auto* Movement = CurrentActor->character_physics_support()->movement();
+		if (!Movement->CharacterExist())
+		{
+			return;
+		}
+
+		if (Movement->bNonInteractiveMode && IsGameTypeSingle() && CurrentActor->g_Alive() && !CurrentActor->animation_movement_controlled())
+		{
+			Movement->SetNonInteractive(false);
+
+			const u32 Box = Movement->BoxID();
+			CurrentActor->SetMovementState(ACTOR_DEFS::eReal, ACTOR_DEFS::mcCrouch, Box == 1 || Box == 2);
+
+			const Fmatrix Transform = CurrentActor->XFORM();
+			CurrentActor->ForceTransform(Transform);
+			return;
+		}
+
+		Movement->EnableCharacter();
 	}
 };
 
