@@ -39,14 +39,14 @@ function set_esc_2_12_stalker_fanat_as_companion(a,b)
 	if not (squad) then
 		return
 	end
-	axr_companions.companion_squads[squad.id] = squad
+	coc_companions.companion_squads[squad.id] = squad
 	for k in squad:squad_members() do
 		local npc = k.id and (db.storage[k.id] and db.storage[k.id].object or level.object_by_id(k.id))
 		if (npc) then
 			utils.se_obj_save_var(k.id,k.object:name(),"companion",true)
 			utils.se_obj_save_var(k.id,k.object:name(),"companion_cannot_dismiss",true)
 			utils.se_obj_save_var(k.id,k.object:name(),"companion_cannot_teleport",true)
-			axr_companions.setup_companion_logic(npc,db.storage[k.id],false,true)
+			coc_companions.setup_companion_logic(npc,db.storage[k.id],false,true)
 		end
 	end
 end

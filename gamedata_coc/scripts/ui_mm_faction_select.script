@@ -130,7 +130,7 @@ local function actor_on_first_update(binder,delta)
 			local sim = alife()
 			local squad = sim:create("survival_squad_"..faction,start_pos[3],start_pos[1],start_pos[2])
 			if (squad) then
-				axr_companions.companion_squads[squad.id] = squad
+				coc_companions.companion_squads[squad.id] = squad
 				squad:create_npc(nil,start_pos[3],start_pos[1],start_pos[2])
 				local as
 				for k in squad:squad_members() do

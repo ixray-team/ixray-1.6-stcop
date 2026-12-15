@@ -72,32 +72,16 @@ function remove_task_companion(actor,npc,p)
 		return 
 	end 
 	
-	squad.scripted_target = nil
 	squad.current_action = nil
-	axr_companions.companion_squads[squad.id] = nil
-	
-	for MemberIndex = 0, squad:npc_count() - 1 do
-		local MemberId = squad:getSquadMemberId(MemberIndex)
-		local MemberObject = squad:getSquadMember(MemberIndex)
-		local npc = MemberId and (db.storage[MemberId] and db.storage[MemberId].object or level.object_by_id(MemberId))
-		if (npc) then
-			xr_logic.reset_logic(npc)
-			npc:disable_info_portion("npcx_is_companion")
-			npc:disable_info_portion("npcx_beh_cannot_dismiss")
-			
-			utils.se_obj_save_var(MemberId,MemberObject:name(),"companion",nil)
-			utils.se_obj_save_var(MemberId,MemberObject:name(),"companion_cannot_dismiss",nil)
-			utils.se_obj_save_var(MemberId,MemberObject:name(),"companion_cannot_teleport",nil)
-		end
-	end
-end 
+	coc_companions.dismiss_squad(squad)
+end
 
 function add_task_companion(actor,npc,p)
 	local squad = p[1] and get_story_squad(p[1])
 	if not (squad) then 
 		return 
 	end
-	axr_companions.companion_squads[squad.id] = squad
+	coc_companions.companion_squads[squad.id] = squad
 	for MemberIndex = 0, squad:npc_count() - 1 do
 		local MemberId = squad:getSquadMemberId(MemberIndex)
 		local MemberObject = squad:getSquadMember(MemberIndex)
@@ -106,7 +90,7 @@ function add_task_companion(actor,npc,p)
 			utils.se_obj_save_var(MemberId,MemberObject:name(),"companion",true)
 			utils.se_obj_save_var(MemberId,MemberObject:name(),"companion_cannot_dismiss",true)
 			utils.se_obj_save_var(MemberId,MemberObject:name(),"companion_cannot_teleport",nil)
-			axr_companions.setup_companion_logic(npc,db.storage[MemberId],false,true)
+			coc_companions.setup_companion_logic(npc,db.storage[MemberId],false,true)
 		end
 	end
 end
@@ -268,7 +252,7 @@ function setup_companion_task(actor,npc,p)
 	squad:create_npc(smart)
 	squad:set_squad_relation()
 
-	axr_companions.companion_squads[squad.id] = squad
+	coc_companions.companion_squads[squad.id] = squad
 	for MemberIndex = 0, squad:npc_count() - 1 do
 		local MemberId = squad:getSquadMemberId(MemberIndex)
 		local MemberObject = squad:getSquadMember(MemberIndex)

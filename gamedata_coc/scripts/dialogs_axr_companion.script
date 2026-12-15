@@ -82,17 +82,9 @@ function dm_init_is_actor_companion(dialog)
 	add_dialog(1,20,"axr_phrase_actor_give_command_combat")
 	add_dialog(20,21,"axr_phrase_companion_acknowledge_3")
 		-- sub-menu
-		--[[
-		add_dialog(21,22,"axr_phrase_actor_give_command_combat_type_camper","dialogs_axr_companion.companion_combat_type_not_camper","dialogs_axr_companion.set_companion_combat_type_camper")
-		add_dialog(21,23,"axr_phrase_actor_give_command_combat_type_monolith","dialogs_axr_companion.companion_combat_type_not_monolith","dialogs_axr_companion.set_companion_combat_type_monolith")
-		add_dialog(21,24,"axr_phrase_actor_give_command_combat_type_default","dialogs_axr_companion.companion_combat_type_not_default","dialogs_axr_companion.set_companion_combat_type_default")
-		--]]
 		add_dialog(21,25,"axr_phrase_actor_give_command_ignore_combat","dialogs_axr_companion.companion_is_not_ignoring_combat","dialogs_axr_companion.set_companion_to_ignore_combat_state")
 		add_dialog(21,26,"axr_phrase_actor_give_command_dont_ignore_combat","dialogs_axr_companion.companion_is_ignoring_combat","dialogs_axr_companion.set_companion_to_attack_state")
 		add_dialog(21,27,"axr_phrase_actor_give_command_ignore_combat_but_help_actor","dialogs_axr_companion.companion_is_not_ignoring_combat","dialogs_axr_companion.set_companion_to_attack_only_actor_combat_enemy_state")
-
-------MAIN [ Find-Cover ] (30+)
-	--add_dialog(1,30,"axr_phrase_actor_give_command_hide_in_cover","dialogs_axr_companion.companion_not_hiding_in_cover","dialogs_axr_companion.set_companion_hide_in_cover")
 
 ------MAIN [ DISTANCE ] (40+)
 	add_dialog(1,40,"axr_phrase_actor_give_command_stay_close","dialogs_axr_companion.companion_distance_far","dialogs_axr_companion.switch_companion_distance")
@@ -160,8 +152,8 @@ end
 
 --[[
 function dm_actor_become_companion_guide_precond(actor, npc)
-	if not (axr_companions) then return false end
-	if not (axr_companions.Enabled) then return false end
+	if not (coc_companions) then return false end
+	if not (coc_companions.Enabled) then return false end
 
 	local squad = get_object_squad(npc)
 
@@ -233,15 +225,15 @@ function is_non_story(actor,npc)
 end 
 
 function is_room_in_actor_squad(actor,npc)
-	local max_size = axr_companions.max_actor_squad_size + (has_alife_info("achieved_patriarch") and 2 or 0)
-	if (axr_companions.get_companion_count() + alun_utils.get_squad_count(npc) <= max_size) then
+	local max_size = coc_companions.max_actor_squad_size + (has_alife_info("achieved_patriarch") and 2 or 0)
+	if (coc_companions.get_companion_count() + alun_utils.get_squad_count(npc) <= max_size) then
 		return true
 	end
 	return false
 end
 
 function is_module_enabled(actor,npc)
-	return 	axr_companions and axr_companions.Enabled or false
+	return 	coc_companions and coc_companions.Enabled or false
 end
 
 function is_actor_friend(actor,npc)
@@ -252,11 +244,11 @@ function is_actor_friend(actor,npc)
 		return false
 	end
 
-	if not (axr_companions.allow_simulation_squads_as_companions) then
+	if not (coc_companions.allow_simulation_squads_as_companions) then
 		return false
 	end
 
-	if not (axr_companions.allow_only_friends_as_companions) then
+	if not (coc_companions.allow_only_friends_as_companions) then
 		return true
 	end
 
@@ -295,7 +287,7 @@ function become_actor_companion(actor,npc)
 		return
 	end
 
-	axr_companions.companion_squads[squad.id] = squad
+	coc_companions.companion_squads[squad.id] = squad
 	
 	SIMBOARD:assign_squad_to_smart(squad, nil)
 
@@ -303,7 +295,7 @@ function become_actor_companion(actor,npc)
 		local member = db.storage[k.id] and db.storage[k.id].object
 
 		if ( member and member:alive() ) then
-			axr_companions.add_to_actor_squad(member)
+			coc_companions.add_to_actor_squad(member)
 		end
 	end
 end
@@ -396,23 +388,6 @@ function companion_not_using_cover(actor,npc)
 	return npc:has_info("npcx_beh_hide_in_cover") ~= true
 end
 
-function companion_combat_type_not_camper(actor,npc)
-	local npc = dialogs.who_is_npc(actor,npc)
-	return npc:has_info("npcx_beh_combat_tactics_camper") == false
-end
-
-function companion_combat_type_not_monolith(actor,npc)
-	local npc = dialogs.who_is_npc(actor,npc)
-	return npc:has_info("npcx_beh_combat_tactics_monolith") == false
-end
-
-function companion_combat_type_not_default(actor,npc)
-	local npc = dialogs.who_is_npc(actor,npc)
-	if ( npc:has_info("npcx_beh_combat_tactics_monolith") or npc:has_info("npcx_beh_combat_tactics_camper") ) then
-		return true
-	end
-end
-
 function companion_not_patrolling(actor,npc)
 	local npc = dialogs.who_is_npc(actor,npc)
 	return npc:has_info("npcx_beh_patrol_mode") == false
@@ -454,94 +429,74 @@ end
 
 function set_companion_to_stealth_substate(actor,npc)
 	local npc = dialogs.who_is_npc(actor,npc)
-	alun_utils.execute_script_on_squad(npc,axr_companions.set_companion_to_stealth_substate)
+	alun_utils.execute_script_on_squad(npc,coc_companions.set_companion_to_stealth_substate)
 end
 
 function set_companion_to_default_substate(actor,npc)
 	local npc = dialogs.who_is_npc(actor,npc)
-	alun_utils.execute_script_on_squad(npc,axr_companions.set_companion_to_default_substate)
+	alun_utils.execute_script_on_squad(npc,coc_companions.set_companion_to_default_substate)
 end
 
 function set_companion_to_wait_state(actor,npc)
 	local npc = dialogs.who_is_npc(actor,npc)
-	alun_utils.execute_script_on_squad(npc,axr_companions.set_companion_to_wait_state)
+	alun_utils.execute_script_on_squad(npc,coc_companions.set_companion_to_wait_state)
 end
 
 function set_companion_to_follow_state(actor,npc)
 	local npc = dialogs.who_is_npc(actor,npc)
-	alun_utils.execute_script_on_squad(npc,axr_companions.set_companion_to_follow_state)
+	alun_utils.execute_script_on_squad(npc,coc_companions.set_companion_to_follow_state)
 end
 
 function set_companion_to_attack_state(actor,npc)
 	local npc = dialogs.who_is_npc(actor,npc)
-	alun_utils.execute_script_on_squad(npc,axr_companions.set_companion_to_attack_state)
+	alun_utils.execute_script_on_squad(npc,coc_companions.set_companion_to_attack_state)
 end
 
 function set_companion_to_ignore_combat_state(actor,npc)
 	local npc = dialogs.who_is_npc(actor,npc)
-	alun_utils.execute_script_on_squad(npc,axr_companions.set_companion_to_ignore_combat_state)
+	alun_utils.execute_script_on_squad(npc,coc_companions.set_companion_to_ignore_combat_state)
 end
 
 function set_companion_to_attack_only_actor_combat_enemy_state(actor,npc)
 	local npc = dialogs.who_is_npc(actor,npc)
-	alun_utils.execute_script_on_squad(npc,axr_companions.set_companion_to_attack_only_actor_combat_enemy_state)
+	alun_utils.execute_script_on_squad(npc,coc_companions.set_companion_to_attack_only_actor_combat_enemy_state)
 end
 
 function switch_companion_distance(actor,npc)
 	local npc = dialogs.who_is_npc(actor,npc)
-	alun_utils.execute_script_on_squad(npc,axr_companions.switch_companion_distance)
+	alun_utils.execute_script_on_squad(npc,coc_companions.switch_companion_distance)
 end
 
 function remove_companions_from_squad(actor,npc)
 	local npc = dialogs.who_is_npc(actor,npc)
-	alun_utils.execute_script_on_squad(npc,axr_companions.remove_from_actor_squad)
-end
-
-function set_companion_hide_in_cover(actor,npc)
-	local npc = dialogs.who_is_npc(actor,npc)
-	alun_utils.execute_script_on_squad(npc,axr_companions.set_companion_hide_in_cover)
-end
-
-function set_companion_combat_type_camper(actor,npc)
-	local npc = dialogs.who_is_npc(actor,npc)
-	alun_utils.execute_script_on_squad(npc,axr_companions.set_companion_combat_type_camper)
-end
-
-function set_companion_combat_type_monolith(actor,npc)
-	local npc = dialogs.who_is_npc(actor,npc)
-	alun_utils.execute_script_on_squad(npc,axr_companions.set_companion_combat_type_monolith)
-end
-
-function set_companion_combat_type_default(actor,npc)
-	local npc = dialogs.who_is_npc(actor,npc)
-	alun_utils.execute_script_on_squad(npc,axr_companions.set_companion_combat_type_default)
+	coc_companions.dismiss_squad(get_object_squad(npc))
 end
 
 function switch_companion_patrol_mode(actor,npc)
 	local npc = dialogs.who_is_npc(actor,npc)
-	alun_utils.execute_script_on_squad(npc,axr_companions.switch_companion_patrol_mode)
-	--axr_companions.switch_companion_patrol_mode(npc)
+	alun_utils.execute_script_on_squad(npc,coc_companions.switch_companion_patrol_mode)
+	--coc_companions.switch_companion_patrol_mode(npc)
 end
 
 function companion_add_waypoints(actor,npc)
 	local npc = dialogs.who_is_npc(actor,npc)
-	--alun_utils.execute_script_on_squad(npc,axr_companions.companion_add_waypoints)
-	axr_companions.companion_add_waypoints(npc)
+	--alun_utils.execute_script_on_squad(npc,coc_companions.companion_add_waypoints)
+	coc_companions.companion_add_waypoints(npc)
 end
 
 function companion_remove_waypoints(actor,npc)
 	local npc = dialogs.who_is_npc(actor,npc)
-	--alun_utils.execute_script_on_squad(npc,axr_companions.companion_remove_waypoints)
-	axr_companions.companion_remove_waypoints(npc)
+	--alun_utils.execute_script_on_squad(npc,coc_companions.companion_remove_waypoints)
+	coc_companions.companion_remove_waypoints(npc)
 end
 
 function switch_companion_gather_items(actor,npc)
 	local npc = dialogs.who_is_npc(actor,npc)
-	alun_utils.execute_script_on_squad(npc,axr_companions.switch_companion_gather_items)
+	alun_utils.execute_script_on_squad(npc,coc_companions.switch_companion_gather_items)
 end
 
 function switch_companion_loot_corpses(actor,npc)
 	local npc = dialogs.who_is_npc(actor,npc)
-	alun_utils.execute_script_on_squad(npc,axr_companions.switch_companion_loot_corpses)
+	alun_utils.execute_script_on_squad(npc,coc_companions.switch_companion_loot_corpses)
 end
 

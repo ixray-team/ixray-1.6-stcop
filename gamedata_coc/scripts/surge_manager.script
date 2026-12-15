@@ -1756,7 +1756,7 @@ function can_destroy_squad(squad,immuned_to_surge_squads,sim,gg)
 	if not (simulation_objects.is_on_the_same_level(sim:actor(), squad)) then 
 		return false 
 	end
-	if (axr_companions.companion_squads[squad.id]) then
+	if (coc_companions.companion_squads[squad.id]) then
 		--[[
 		local commander = db.storage[squad:commander_id()] and db.storage[squad:commander_id()].object 
 		if (commander and commander:is_npc_indoors(0.05)) then 
