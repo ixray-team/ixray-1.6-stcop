@@ -498,12 +498,10 @@ function motivator_binder:update(delta)
 	elseif (self.st.combat) then
 		xr_combat.set_combat_type(object, db.actor, self.st.combat)
 	end
-	--alun_utils.debug_write(strformat("motivator_bind:update %s BEFORE AXR_MAIN",self.object and self.object:name()))
 
 	-- Start [Alundaio]
 	SendScriptCallback("npc_on_update",object,db.storage[id])
 	-- End [Alundaio]
-	--alun_utils.debug_write(strformat("motivator_bind:update %s END 3 AFTER AXR_MAIN",self.object and self.object:name()))
 end
 
 function motivator_binder:reload(section)
