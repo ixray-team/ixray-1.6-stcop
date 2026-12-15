@@ -418,6 +418,11 @@ public:
 	float						add_const_dist_coefficient_render;
 
 	int							multiplier_clouds_color;
+
+private:
+	bool StartWeatherEffect(shared_str Name, float Remaining);
+	float WeatherEffectStartAngle = 0.f;
+	float WeatherEffectAngleDuration = 0.f;
 };
 
 ENGINE_API extern Flags32	psEnvFlags;

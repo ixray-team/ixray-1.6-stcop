@@ -997,23 +997,11 @@ void CEnvironment::load_weather_effects()
 			if (IsWeatherTimeSection(sect.Name.c_str()))
 			{
 				EnvVec& Env = WeatherFXs[id.c_str()];
-				if (Env.empty())
-				{
-					Env.emplace_back(create_descriptor("00:00:00", nullptr));
-				}
 				Env.emplace_back(create_descriptor(sect.Name, config));
 			}
 		}
 
 		CInifile::Destroy(config);
-
-		const auto Effect = WeatherFXs.find(id.c_str());
-		if (Effect != WeatherFXs.end())
-		{
-			EnvVec& Env = Effect->second;
-			Env.emplace_back(create_descriptor("24:00:00", nullptr));
-			Env.back()->exec_time_loaded = DAY_LENGTH;
-		}
     }
 
     // SoC style weather effects config
@@ -1029,7 +1017,6 @@ void CEnvironment::load_weather_effects()
         if (pSettings->r_line("weather_effects", weatherIdx, &weatherName, &weatherSection))
         {
             EnvVec& env = WeatherFXs[weatherName];
-            env.emplace_back(create_descriptor("00:00:00", nullptr));
 
             const u32 envCount = pSettings->line_count(weatherSection);
             const char* executionTime;
@@ -1041,17 +1028,22 @@ void CEnvironment::load_weather_effects()
                     env.back()->old_style = true;
                 }
             }
-
-            env.emplace_back(create_descriptor("24:00:00", nullptr));
-            env.back()->exec_time_loaded = DAY_LENGTH;
         }
     }
-    // sorting weather envs
-    for (auto& fx : WeatherFXs)
-    {
-        R_ASSERT3(fx.second.size() > 1, "Environment in weather must >=2", fx.first.c_str());
-        std::sort(fx.second.begin(), fx.second.end(), sort_env_etl_pred);
-    }
+
+	// Reserve distinct transition keys outside the authored range, including 00:00:00.
+	for (auto& [Name, Frames] : WeatherFXs)
+	{
+		if (Frames.empty())
+		{
+			continue;
+		}
+
+		Frames.emplace_back(create_descriptor("00:00:00", nullptr))->exec_time_loaded = -2.f;
+		Frames.emplace_back(create_descriptor("00:00:00", nullptr))->exec_time_loaded = -1.f;
+		Frames.emplace_back(create_descriptor("24:00:00", nullptr))->exec_time_loaded = DAY_LENGTH + 1.f;
+		std::sort(Frames.begin(), Frames.end(), sort_env_etl_pred);
+	}
 }
 
 void CEnvironment::load		()

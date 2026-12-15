@@ -379,66 +379,82 @@ bool CEnvironment::RestoreWeatherCycle(shared_str Cycle, shared_str PastCycle, s
 
 bool CEnvironment::SetWeatherFX(shared_str name)
 {
-	if (bWFX)				return false;
-	if (name.size()){
-		EnvsMapIt it		= WeatherFXs.find(name);
-		R_ASSERT3			(it!=WeatherFXs.end(),"Invalid weather effect name.",*name);
-		EnvVec* PrevWeather = CurrentWeather; VERIFY(PrevWeather);
-		CurrentWeather		= &it->second;
-		CurrentWeatherName	= it->first;
-
-		float rewind_tm		= WFX_TRANS_TIME*fTimeFactor;
-		float start_tm		= fGameTime+rewind_tm;
-		float current_length;
-		float current_weight;
-		if (Current[0]->exec_time > Current[1]->exec_time){
-			float x			= fGameTime>Current[0]->exec_time?fGameTime-Current[0]->exec_time:(DAY_LENGTH-Current[0]->exec_time)+fGameTime;
-			current_length	= (DAY_LENGTH-Current[0]->exec_time)+Current[1]->exec_time;
-			current_weight	= x/current_length; 
-		}else{
-			current_length	= Current[1]->exec_time-Current[0]->exec_time;
-			current_weight	= (fGameTime-Current[0]->exec_time)/current_length; 
-		}
-		clamp				(current_weight,0.f,1.f);
-
-		std::sort			(CurrentWeather->begin(),CurrentWeather->end(),sort_env_etl_pred);
-		CEnvDescriptor* C0	= CurrentWeather->at(0);
-		CEnvDescriptor* C1	= CurrentWeather->at(1);
-		CEnvDescriptor* CE	= CurrentWeather->at(CurrentWeather->size()-2);
-		CEnvDescriptor* CT	= CurrentWeather->at(CurrentWeather->size()-1);
-		C0->copy			(*Current[0]);	C0->exec_time = NormalizeTime(fGameTime-((rewind_tm/(Current[1]->exec_time-fGameTime))*current_length-rewind_tm));
-		C1->copy			(*Current[1]);	C1->exec_time = NormalizeTime(start_tm);
-		for (EnvIt t_it=CurrentWeather->begin()+2; t_it!=CurrentWeather->end()-1; t_it++)
-			(*t_it)->exec_time= NormalizeTime(start_tm+(*t_it)->exec_time_loaded);
-		SelectEnv			(PrevWeather,WFX_end_desc[0],CE->exec_time);
-		SelectEnv			(PrevWeather,WFX_end_desc[1],WFX_end_desc[0]->exec_time+0.5f);
-		CT->copy			(*WFX_end_desc[0]);CT->exec_time = NormalizeTime(CE->exec_time+rewind_tm);
-		wfx_time			= TimeDiff(fGameTime,CT->exec_time);
-		bWFX				= true;
-
-		// sort wfx envs
-		std::sort			(CurrentWeather->begin(),CurrentWeather->end(),sort_env_pred);
-
-		Current[0]			= C0;
-		Current[1]			= C1;
-	}
-	else
-	{
-		FATAL				("! Empty weather effect name");
-	}
-	return true;
+	return StartWeatherEffect(name, -1.f);
 }
 
-bool CEnvironment::StartWeatherFXFromTime(shared_str name, float time) {
-	if (!SetWeatherFX(name)) {
+bool CEnvironment::StartWeatherFXFromTime(shared_str name, float time)
+{
+	return StartWeatherEffect(name, time);
+}
+
+bool CEnvironment::StartWeatherEffect(shared_str Name, float Remaining)
+{
+	if (bWFX || !Name.size() || !CurrentWeather || !Current[0] || !Current[1])
+	{
 		return false;
 	}
 
-	for (EnvIt it=CurrentWeather->begin(); it!=CurrentWeather->end(); it++) {
-		(*it)->exec_time = NormalizeTime((*it)->exec_time - wfx_time + time);
+	const auto Effect = WeatherFXs.find(Name);
+	if (Effect == WeatherFXs.end() || Effect->second.size() < 4)
+	{
+		Msg("! Invalid weather effect: %s", Name.c_str());
+		return false;
 	}
 
-	wfx_time = time;
+	auto& Frames = Effect->second;
+	std::sort(Frames.begin(), Frames.end(), sort_env_etl_pred);
+	auto* From = Frames[0];
+	auto* To = Frames[1];
+	auto* Last = Frames[Frames.size() - 2];
+	auto* Return = Frames.back();
+	const float Transition = WFX_TRANS_TIME * fTimeFactor;
+	const float Duration = 2.f * Transition + Last->exec_time_loaded;
+	wfx_time = Remaining < 0.f ? Duration : clampr(Remaining, 0.f, Duration);
+	const float Begin = NormalizeTime(fGameTime - (Duration - wfx_time));
+	const float Start = Begin + Transition;
+
+	// Restore the original timeline before choosing the entry and return skies.
+	CEnvDescriptor* Background[2] = { Current[0], Current[1] };
+	if (wfx_time < Duration)
+	{
+		SelectEnvs(CurrentWeather, Background[0], Background[1], Begin);
+	}
+
+	// Two sky textures can be blended at once. Fade out the weaker one first,
+	// then blend the dominant sky into the first authored effect frame.
+	const float Weight = TimeWeight(Begin, Background[0]->exec_time, Background[1]->exec_time);
+	const int Dominant = Weight >= 0.5f ? 1 : 0;
+	const float DominantWeight = Dominant ? Weight : 1.f - Weight;
+	const float Fade = Transition * (1.f - DominantWeight);
+	From->copy(*Background[1 - Dominant]);
+	To->copy(*Background[Dominant]);
+	From->exec_time = NormalizeTime(Begin - Transition * DominantWeight);
+	To->exec_time = NormalizeTime(Begin + Fade);
+
+	for (auto Frame = Frames.begin() + 2; Frame != Frames.end() - 1; ++Frame)
+	{
+		(*Frame)->exec_time = NormalizeTime(Start + (*Frame)->exec_time_loaded);
+	}
+
+	SelectEnv(CurrentWeather, WFX_end_desc[0], Last->exec_time);
+	SelectEnv(CurrentWeather, WFX_end_desc[1], NormalizeTime(WFX_end_desc[0]->exec_time + 0.5f));
+	Return->copy(*WFX_end_desc[0]);
+	Return->exec_time = NormalizeTime(Last->exec_time + Transition);
+
+	// Unrotated effects inherit the sky orientation. Spread any correction
+	// over the whole effect instead of turning the sky during the short fades.
+	WeatherEffectStartAngle = Background[0]->sky_rotation * (1.f - Weight) + Background[1]->sky_rotation * Weight;
+	const bool InheritAngle = std::all_of(Frames.begin() + 2, Frames.end() - 1, [](const CEnvDescriptor* Frame)
+	{
+		return fis_zero(Frame->sky_rotation);
+	});
+	WeatherEffectAngleDuration = InheritAngle ? Duration : 0.f;
+
+	std::sort(Frames.begin(), Frames.end(), sort_env_pred);
+	CurrentWeather = &Frames;
+	CurrentWeatherName = Effect->first;
+	bWFX = true;
+	SelectEnvs(fGameTime);
 	return true;
 }
 
@@ -505,6 +521,29 @@ void CEnvironment::SelectEnvs(float gt)
 		return;
 	}
 
+	// A time step can cross midnight or skip a short transition key.
+	if (bWFX)
+	{
+		CEnvDescriptor* Past;
+		CEnvDescriptor* Next;
+		SelectEnvs(CurrentWeather, Past, Next, gt);
+		if (Current[0] != Past || Current[1] != Next)
+		{
+			for (auto* Frame : Current)
+			{
+				if (Frame && Frame != Past && Frame != Next)
+				{
+					Frame->on_device_destroy();
+				}
+			}
+			Current[0] = Past;
+			Current[1] = Next;
+			Past->on_device_create();
+			Next->on_device_create();
+		}
+		return;
+	}
+
 	VERIFY				(CurrentWeather);
     if ((Current[0]==Current[1])&&(Current[0]==0)){
 		VERIFY			(!bWFX);
@@ -559,6 +598,16 @@ void CEnvironment::lerp		(float& current_weight)
 
 	// final lerp
 	CurrentEnv->lerp		(this,*Current[0],*Current[1],current_weight,EM,mpower);
+	if (bWFX && WeatherEffectAngleDuration > 0.f)
+	{
+		const float Progress = clampr(1.f - wfx_time / WeatherEffectAngleDuration, 0.f, 1.f);
+		CurrentEnv->sky_rotation = angle_lerp(angle_normalize(WeatherEffectStartAngle), angle_normalize(WFX_end_desc[0]->sky_rotation), Progress);
+	}
+	else if (bWFX && Current[1]->exec_time_loaded >= 0.f)
+	{
+		// Keep authored rotation keys, taking the shortest arc across north.
+		CurrentEnv->sky_rotation = angle_lerp(angle_normalize(Current[0]->sky_rotation), angle_normalize(Current[1]->sky_rotation), current_weight);
+	}
 }
 
 void CEnvironment::OnFrame()
