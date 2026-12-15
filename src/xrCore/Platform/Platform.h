@@ -16,6 +16,13 @@
 #	include "Windows/PlatformInit.h"
 #elif defined(__linux__)
 #	define IXR_LINUX
+#	if defined(__ANDROID__)
+#		define IXR_ANDROID
+#	endif
+#	if defined(__aarch64__)
+#		define IXR_ARM64
+#	endif
+// IXR_X64 marks a 64-bit build, as on Windows ARM64.
 #   define IXR_X64
 #	include "Linux/PlatformInit.h"
 #elif defined(__FreeBSD__)

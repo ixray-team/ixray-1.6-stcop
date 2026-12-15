@@ -13,6 +13,50 @@ else()
     endif()
 endif()
 
+if(NOT WIN32 AND CMAKE_CROSSCOMPILING AND NOT THEORA_FOUND)
+    # autotools cannot cross-build from every host (Windows among them): build the decoder with CMake.
+    # The engine plays video through the legacy theora.h decoder API only.
+    include(FetchContent)
+    FetchContent_Declare(
+        theora
+        URL
+            https://downloads.xiph.org/releases/theora/libtheora-1.1.1.tar.gz
+            https://ftp.osuosl.org/pub/xiph/releases/theora/libtheora-1.1.1.tar.gz
+        URL_HASH SHA256=40952956c47811928d1e7922cda3bc1f427eb75680c3c37249c91e949054916b
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    )
+    FetchContent_GetProperties(theora)
+    if(NOT theora_POPULATED)
+        FetchContent_Populate(theora)
+    endif()
+
+    set(THEORA_LIB_DIR ${theora_SOURCE_DIR}/lib)
+    add_library(theora STATIC
+        ${THEORA_LIB_DIR}/apiwrapper.c
+        ${THEORA_LIB_DIR}/bitpack.c
+        ${THEORA_LIB_DIR}/decapiwrapper.c
+        ${THEORA_LIB_DIR}/decinfo.c
+        ${THEORA_LIB_DIR}/decode.c
+        ${THEORA_LIB_DIR}/dequant.c
+        ${THEORA_LIB_DIR}/fragment.c
+        ${THEORA_LIB_DIR}/huffdec.c
+        ${THEORA_LIB_DIR}/idct.c
+        ${THEORA_LIB_DIR}/info.c
+        ${THEORA_LIB_DIR}/internal.c
+        ${THEORA_LIB_DIR}/quant.c
+        ${THEORA_LIB_DIR}/state.c
+        ${THEORA_LIB_DIR}/encoder_disabled.c
+    )
+    set_target_properties(theora PROPERTIES POSITION_INDEPENDENT_CODE ON FOLDER "3rd Party")
+    target_include_directories(theora PUBLIC ${theora_SOURCE_DIR}/include)
+    target_link_libraries(theora PUBLIC Ogg::ogg)
+    # 1.1.1 predates modern warnings defaults.
+    target_compile_options(theora PRIVATE -w)
+    add_library(Theora::theora ALIAS theora)
+    message(STATUS "Theora: decoder built from sources (cross build)")
+    return()
+endif()
+
 if(NOT WIN32 AND THEORA_FOUND)
     message(STATUS "Using system Theora from pkg-config")
     add_library(Theora::theora INTERFACE IMPORTED)

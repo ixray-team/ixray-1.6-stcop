@@ -1,23 +1,35 @@
 project(xrReflectTool)
 
 # Build-time code generator: standard library only, so it can run before any engine module is built.
-add_executable(xrReflectTool
-	"main.cpp"
-	"ReflectModel.h"
-	"ReflectModel.cpp"
-	"ReflectParser.h"
-	"ReflectParser.cpp"
-	"LuaGenerator.h"
-	"LuaGenerator.cpp"
-	"IniGenerator.h"
-	"IniGenerator.cpp"
-	"SoundGenerator.h"
-	"SoundGenerator.cpp"
-	"ComponentGenerator.h"
-	"ComponentGenerator.cpp"
-)
-set_target_properties(xrReflectTool PROPERTIES DISABLE_PRECOMPILE_HEADERS ON)
-target_compile_features(xrReflectTool PRIVATE cxx_std_23)
+if(CMAKE_CROSSCOMPILING)
+	# Generated sources are written on the build machine: a cross build runs a host build of the tool.
+	set(IXRAY_HOST_REFLECT_TOOL "" CACHE FILEPATH "Host build of xrReflectTool, required for cross-compilation")
+	if(NOT EXISTS "${IXRAY_HOST_REFLECT_TOOL}")
+		message(FATAL_ERROR "Cross-compilation needs a host xrReflectTool: build it for the build machine and pass -DIXRAY_HOST_REFLECT_TOOL=<path>")
+	endif()
+	add_executable(xrReflectTool IMPORTED GLOBAL)
+	set_target_properties(xrReflectTool PROPERTIES IMPORTED_LOCATION "${IXRAY_HOST_REFLECT_TOOL}")
+	set(IXRAY_REFLECT_TOOL_DEPENDS "${IXRAY_HOST_REFLECT_TOOL}" CACHE INTERNAL "")
+else()
+	add_executable(xrReflectTool
+		"main.cpp"
+		"ReflectModel.h"
+		"ReflectModel.cpp"
+		"ReflectParser.h"
+		"ReflectParser.cpp"
+		"LuaGenerator.h"
+		"LuaGenerator.cpp"
+		"IniGenerator.h"
+		"IniGenerator.cpp"
+		"SoundGenerator.h"
+		"SoundGenerator.cpp"
+		"ComponentGenerator.h"
+		"ComponentGenerator.cpp"
+	)
+	set_target_properties(xrReflectTool PROPERTIES DISABLE_PRECOMPILE_HEADERS ON)
+	target_compile_features(xrReflectTool PRIVATE cxx_std_23)
+	set(IXRAY_REFLECT_TOOL_DEPENDS xrReflectTool CACHE INTERNAL "")
+endif()
 
 # Generates luabind registration for sources that use XREFLECT / XPROPERTY.
 # ixray_reflect_lua(<target> <module> PCH <header> SOURCES <files...>)
@@ -45,8 +57,8 @@ function(ixray_reflect_lua TARGET MODULE)
 	add_custom_command(
 		OUTPUT "${STAMP_FILE}"
 		BYPRODUCTS "${OUTPUT_FILE}" "${INI_OUTPUT_FILE}" "${INI_OWNERS_FILE}" "${COMPONENT_OUTPUT_FILE}"
-		COMMAND xrReflectTool --module "${MODULE}" --sources "${LIST_FILE}" --output-dir "${GEN_DIR}" ${PCH_ARGS} --stamp "${STAMP_FILE}"
-		DEPENDS xrReflectTool ${ARG_SOURCES} "${LIST_FILE}"
+		COMMAND $<TARGET_FILE:xrReflectTool> --module "${MODULE}" --sources "${LIST_FILE}" --output-dir "${GEN_DIR}" ${PCH_ARGS} --stamp "${STAMP_FILE}"
+		DEPENDS ${IXRAY_REFLECT_TOOL_DEPENDS} ${ARG_SOURCES} "${LIST_FILE}"
 		COMMENT "xrReflectTool: ${MODULE}"
 		VERBATIM
 	)
@@ -83,8 +95,8 @@ function(ixray_reflect_sound TARGET MODULE)
 	add_custom_command(
 		OUTPUT "${STAMP_FILE}"
 		BYPRODUCTS "${HEADER_FILE}" "${OUTPUT_FILE}"
-		COMMAND xrReflectTool --module "${MODULE}" --sources "${LIST_FILE}" --output-dir "${GEN_DIR}" ${PCH_ARGS} --stamp "${STAMP_FILE}" --targets sound
-		DEPENDS xrReflectTool ${ARG_SOURCES} "${LIST_FILE}"
+		COMMAND $<TARGET_FILE:xrReflectTool> --module "${MODULE}" --sources "${LIST_FILE}" --output-dir "${GEN_DIR}" ${PCH_ARGS} --stamp "${STAMP_FILE}" --targets sound
+		DEPENDS ${IXRAY_REFLECT_TOOL_DEPENDS} ${ARG_SOURCES} "${LIST_FILE}"
 		COMMENT "xrReflectTool: ${MODULE} sound shaders"
 		VERBATIM
 	)

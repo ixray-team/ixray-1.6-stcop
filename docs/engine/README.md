@@ -32,6 +32,7 @@ Current branch uses separate `xrRender_R1`, `xrRender_R2`, and `xrRender_R4` cli
 | [dynamic-anomalies.md](dynamic-anomalies.md) | Динамические аномалии: кластеры по гейм-графу, смена после выброса, конфиг, консоль |
 | [dynamic-anomalies.en.md](dynamic-anomalies.en.md) | Dynamic anomalies (English): game graph clusters, surge relocation, config, console |
 | [build.md](build.md) | Targets and CMake options |
+| [android.md](android.md) | Android port: platform macros, NDK configuration, open work |
 | [style.md](style.md) | RAII, types, platform split |
 
 Agent entry: [AGENTS.md](../../AGENTS.md).

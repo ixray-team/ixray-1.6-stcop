@@ -15,10 +15,12 @@
 #include <sys/types.h>
 
 #include <linux/limits.h>
-#include <bits/local_lim.h>
+#ifndef IXR_ANDROID
+#	include <bits/local_lim.h>
+#endif
 
 #ifdef IXR_ARM64
-#	include <arm64_neon.h>
+#	include <arm_neon.h>
 #	include <sse2neon/sse2neon.h>
 #else
 #	include <xmmintrin.h>

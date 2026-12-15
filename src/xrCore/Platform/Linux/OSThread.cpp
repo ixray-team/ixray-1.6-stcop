@@ -29,7 +29,12 @@ void Platform::SetCurrentThreadAffinity(unsigned long long LogicalMask)
 			CPU_SET(Index, &Set);
 		}
 	}
+#ifdef IXR_ANDROID
+	// bionic has no pthread_setaffinity_np; tid 0 is the calling thread.
+	sched_setaffinity(0, sizeof(Set), &Set);
+#else
 	pthread_setaffinity_np(pthread_self(), sizeof(Set), &Set);
+#endif
 }
 
 u32 Platform::GetCoresCount()
