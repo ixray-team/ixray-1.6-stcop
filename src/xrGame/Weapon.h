@@ -604,6 +604,8 @@ public:
 	u32 WorldAnimationSlot() const;
 	u32 BaseWorldAnimationSlot() const { return WorldSlot; }
 	bool IsWorldPartialReload() const { return WorldPartialReload; }
+	const char* WorldReloadAction() const { return WorldTorsoAction.c_str(); }
+	const CBlend* WorldReloadBlend() const;
 
 protected:
 	void PlayWorldMotion(const char* Action, const char* Fallback = nullptr);
@@ -616,6 +618,8 @@ private:
 	u32 WorldSlotOn = 0;
 	bool WorldOffsets = false;
 	shared_str WorldModelProfile;
+	shared_str WorldTorsoAction;
+	MotionID WorldReloadMotion;
 
 public:
 	struct SStrapParams

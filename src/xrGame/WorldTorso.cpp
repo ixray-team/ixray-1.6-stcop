@@ -128,8 +128,12 @@ MotionID WorldTorso::Select(MotionID Base, u32 Slot, bool Crouched, const char* 
 	return Base;
 }
 
-MotionID WorldTorso::SelectWeapon(MotionID Base, const CWeapon& Weapon, bool Crouched) const
+MotionID WorldTorso::SelectWeapon(MotionID Base, const CWeapon& Weapon, bool Crouched, const CBlend** ModelBlend) const
 {
+	if (ModelBlend)
+	{
+		*ModelBlend = nullptr;
+	}
 	u32 Slot = Weapon.WorldAnimationSlot();
 	if (!Slot || Slot > LastSlot || !Enabled())
 	{
@@ -142,6 +146,18 @@ MotionID WorldTorso::SelectWeapon(MotionID Base, const CWeapon& Weapon, bool Cro
 	}
 	else if (Weapon.GetState() == CWeapon::eReload)
 	{
+		if (Weapon.IsTriStateReload() && Weapon.WorldReloadAction())
+		{
+			const MotionID Paired = Select(MotionID(), Slot, Crouched, Weapon.WorldReloadAction());
+			if (Paired)
+			{
+				if (ModelBlend)
+				{
+					*ModelBlend = Weapon.WorldReloadBlend();
+				}
+				return Paired;
+			}
+		}
 		if (Weapon.IsWorldPartialReload())
 		{
 			Action = "reload_half_0";

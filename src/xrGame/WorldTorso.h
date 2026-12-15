@@ -2,6 +2,7 @@
 
 #include "../Include/xrRender/animation_motion.h"
 
+class CBlend;
 class CWeapon;
 class IKinematicsAnimated;
 
@@ -24,7 +25,7 @@ public:
 	static bool IsConfigured();
 	void Load(IKinematicsAnimated* Skeleton);
 	MotionID Select(MotionID Base, u32 Slot, bool Crouched, const char* Action = nullptr) const;
-	MotionID SelectWeapon(MotionID Base, const CWeapon& Weapon, bool Crouched) const;
+	MotionID SelectWeapon(MotionID Base, const CWeapon& Weapon, bool Crouched, const CBlend** ModelBlend = nullptr) const;
 	bool Enabled() const { return !Profiles.empty(); }
 	void TraceMotion(const char* Owner, MotionID Id) const;
 

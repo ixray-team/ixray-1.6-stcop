@@ -3990,8 +3990,29 @@ const float &CWeapon::hit_probability	() const
 
 bool EnableDof = true;
 
+const CBlend* CWeapon::WorldReloadBlend() const
+{
+	if (!WorldReloadMotion || !Visual())
+	{
+		return nullptr;
+	}
+
+	// Whole-model cycles play on every part and PlayCycle returns no single blend.
+	auto* Model = Visual()->dcast_PKinematicsAnimated();
+	if (!Model)
+	{
+		return nullptr;
+	}
+
+	Model->UpdateTracks();
+	const auto* Blend = Model->LL_PartBlend(0, 0);
+	return Blend && Blend->motionID == WorldReloadMotion ? Blend : nullptr;
+}
+
 void CWeapon::PlayWorldMotion(const char* Action, const char* Fallback)
 {
+	WorldTorsoAction = nullptr;
+	WorldReloadMotion.invalidate();
 	if (!WorldModelProfile.size() || !Visual())
 	{
 		return;
@@ -4016,6 +4037,17 @@ void CWeapon::PlayWorldMotion(const char* Action, const char* Fallback)
 			return false;
 		}
 		Model->PlayCycle(Id, false);
+		if (IsTriStateReload() && GetState() == eReload)
+		{
+			// Use the resolved alias, including fallbacks, before the HUD advances its state.
+			string128 TorsoKey;
+			xr_strconcat(TorsoKey, "torso_", Key);
+			WorldTorsoAction = READ_IF_EXISTS(pSettings, r_string, *WorldModelProfile, TorsoKey, nullptr);
+			if (WorldTorsoAction.size())
+			{
+				WorldReloadMotion = Id;
+			}
+		}
 		if (READ_IF_EXISTS(pSettings, r_bool, "world_torso", "trace", false))
 		{
 			Msg("* [world_torso] model %s %s", *cNameSect(), Clip);

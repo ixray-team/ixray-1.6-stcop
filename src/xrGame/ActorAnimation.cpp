@@ -412,6 +412,8 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 	// анимации
 	MotionID 						M_legs;
 	MotionID 						M_torso;
+	MotionID PairedTorso;
+	const CBlend* ModelBlend = nullptr;
 	MotionID 						M_head;
 
 	//если мы просто стоим на месте
@@ -618,7 +620,11 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 									break;
 								}
 							}
-							M_torso = m_anims->World.SelectWeapon(M_torso, *W, ST == &m_anims->m_crouch);
+							M_torso = m_anims->World.SelectWeapon(M_torso, *W, ST == &m_anims->m_crouch, &ModelBlend);
+							if (ModelBlend)
+							{
+								PairedTorso = M_torso;
+							}
 							if (!M_torso)
 								M_torso = ST->m_torso[4].moving[moving_idx];
 
@@ -752,6 +758,20 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 			m_current_torso_blend = Visual()->dcast_PKinematicsAnimated()->PlayCycle(M_torso);
 
 		m_current_torso = M_torso;
+	}
+
+	// The model restarts each repetition even when the torso motion ID stays the same.
+	if (ModelBlend && PairedTorso == M_torso && ModelBlend->GetEndTime() > 0.f)
+	{
+		// Sample both skeletons at the same engine time, including off-screen frames.
+		Visual()->dcast_PKinematicsAnimated()->UpdateTracks();
+		if (m_current_torso_blend && m_current_torso_blend->motionID == M_torso)
+		{
+			auto& Torso = *m_current_torso_blend;
+			Torso.speed = ModelBlend->speed * Torso.GetEndTime() / ModelBlend->GetEndTime();
+			Torso.stop_at_end = ModelBlend->stop_at_end;
+			Torso.SetPhase(ModelBlend->GetPhase());
+		}
 	}
 	
 	if (m_current_head != M_head)
