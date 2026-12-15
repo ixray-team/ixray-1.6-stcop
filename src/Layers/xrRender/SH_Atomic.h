@@ -60,6 +60,7 @@ struct ECORE_API SVS : public xr_resource_uniq
 #ifdef USE_DX11
 	ref_input_sign						signature;
 	u16 SpotShadowMatrixOffset = u16(-1);
+	bool PositionOnly = false;
 	u32 SpotShadowBufferSize = 0;
 	u16 SpotShadowBoneOffset = 0;
 	u16 SpotShadowBoneCapacity = 0;

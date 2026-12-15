@@ -781,11 +781,19 @@ static void DescribeSpotShadowTreeShader(ID3DShaderReflection& Reflection, SVS& 
 	}
 }
 
-static void DescribeSpotShadowVertexShader(ID3DShaderReflection& Reflection, SVS& VertexShader)
+static void DescribeShadowVertexShader(ID3DShaderReflection& Reflection, SVS& VertexShader)
 {
 	D3D11_SHADER_DESC Shader{};
-	if (FAILED(Reflection.GetDesc(&Shader)) || Shader.BoundResources != Shader.ConstantBuffers ||
-		Shader.ConstantBuffers == 0 || Shader.ConstantBuffers > 2)
+	if (FAILED(Reflection.GetDesc(&Shader)))
+	{
+		return;
+	}
+
+	D3D11_SIGNATURE_PARAMETER_DESC Input{};
+	VertexShader.PositionOnly = Shader.InputParameters == 1 && SUCCEEDED(Reflection.GetInputParameterDesc(0, &Input)) &&
+		Input.SemanticIndex == 0 && xr_stricmp(Input.SemanticName, "POSITION") == 0;
+
+	if (Shader.BoundResources != Shader.ConstantBuffers || Shader.ConstantBuffers == 0 || Shader.ConstantBuffers > 2)
 	{
 		return;
 	}
@@ -925,7 +933,7 @@ static HRESULT create_shader(
 
 			//	Let constant table parse it's data
 			svs_result->constants.parse(pReflection, RC_dest_vertex);
-			DescribeSpotShadowVertexShader(*pReflection, *svs_result);
+			DescribeShadowVertexShader(*pReflection, *svs_result);
 			if (xr_string_view(file_name).contains("shadow_lod"))
 			{
 				DescribeSpotShadowTreeShader(*pReflection, *svs_result);
