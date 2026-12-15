@@ -17,7 +17,7 @@ on_info2 = {+lim_military_minigun_out} sr_idle@construction_task
 on_info3 = {=actor_in_zone(lim_military_minigun_reversed_restr)} sr_idle@construction_task %+lim_actor_skip_military_minigun_task% 
 
 [sr_idle@destroy_military_minigun]
-on_info = {+lim_military_minigun_task} sr_idle@construction_task %=give_inited_task(storyline:lim_destroy_military_minigun:csky)%
+on_info = {+lim_military_minigun_out} sr_idle@construction_task, {+lim_military_minigun_task} sr_idle@construction_task %=give_inited_task(storyline:lim_destroy_military_minigun:csky)%
 on_info2 = {=actor_in_zone(lim_military_minigun_reversed_restr)} sr_idle@construction_task %+lim_actor_skip_military_minigun_task% 
 
 [sr_idle@construction_task]
