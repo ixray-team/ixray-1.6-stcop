@@ -1144,6 +1144,20 @@ function get_customdata_or_ini_file(npc, filename)
 	end
 end
 
+function reset_logic(npc, state)
+	state = state or (npc and db.storage[npc:id()])
+
+	if not npc or not state then
+		return
+	end
+
+	state.ini_filename = "<customdata>"
+	state.ini = get_customdata_or_ini_file(npc, state.ini_filename)
+	state.active_section = nil
+	state.active_scheme = nil
+	state.section_logic = "logic"
+end
+
 function initialize_obj(obj, st, loaded, actor, stype)
 	if (IsStalker(obj)) then
 		if (obj:has_info("npcx_is_companion")) then 

@@ -3,28 +3,9 @@
 -- Alundaio
 -- Updated 3/10/2014: Now requires use of marshal library for encoding/decoding tables into blobs
 --]]
-dynamic_story_id = {}
+dynamic_story_id = story_objects.dynamic_story_id
 secret_stashes = {}
 ini = nil
-
---[[ Uncomment to load script as axr_main module
-function on_game_start()
-	if not (USE_MARSHAL) then
-		return
-	end
-	
-	ini = ini_file("dynamic_spawn.ltx")
-	
-	-- Disable features of dynamic spawn if USE_MARSHAL is disabled
-	RegisterScriptCallback("on_game_load",on_game_load)
-	RegisterScriptCallback("actor_on_item_take_from_box",actor_on_item_take_from_box)
-	RegisterScriptCallback("actor_on_item_take",actor_on_item_take)
-	RegisterScriptCallback("actor_on_update",actor_on_update)
-	RegisterScriptCallback("save_state",save_state)
-	RegisterScriptCallback("load_state",load_state)
-end
---]]
-
 
 local dynamic = {}
 local on_info_sections
@@ -154,7 +135,8 @@ function load_state(data)
 		return
 	end
 
-	dynamic_story_id = data.axr_dynamic_spawn.dynamic_story_id or dynamic_story_id or {}
+	dynamic_story_id = data.axr_dynamic_spawn.dynamic_story_id or story_objects.dynamic_story_id
+	story_objects.dynamic_story_id = dynamic_story_id
 	secret_stashes = data.axr_dynamic_spawn.secret_stashes or secret_stashes or {}
 
 	data.axr_dynamic_spawn.dynamic_story_id = nil
@@ -316,7 +298,7 @@ function interpret_spawn_data(sections)
 	}
 
 	if not (dynamic_story_id) then
-		dynamic_story_id = {}
+		dynamic_story_id = story_objects.dynamic_story_id
 	end
 
 	if not (secret_stashes) then

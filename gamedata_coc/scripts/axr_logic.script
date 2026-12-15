@@ -27,47 +27,9 @@ function set_new_scheme_and_logic(npc,scheme,section,logic,gulag,ini_filename)
 	db.storage[npc:id()].overrides = xr_logic.cfg_get_overrides(st.ini, new_section, npc)
 end
 
-function restore_scheme_and_logic(npc)
-	local st = db.storage[npc:id()]
-	st.ini_filename = "<customdata>"
-	st.ini = xr_logic.get_customdata_or_ini_file(npc, st.ini_filename)
-	st.active_section = nil
-	st.active_scheme = nil
-	st.section_logic = "logic"
-	xr_logic.switch_to_section(npc,nil,nil)
-	-- Load old logic
-	--[[
-	st.ini_filename = utils.load_var(npc,"old_ini_filename", st.loaded_ini_filename)
-	--st.ini = ini_file(st.ini_filename)
-	if (not st.ini_filename) or (string.find(st.ini_filename,"*")) or (string.find(st.ini_filename,"<customdata>")) then
-		st.ini_filename = "<customdata>"
-		st.ini = xr_logic.get_customdata_or_ini_file(npc, st.ini_filename)
-		st.active_section = nil
-		st.active_scheme = nil
-		st.section_logic = "logic"
-		xr_logic.switch_to_section(npc,nil,nil)
-	else
-		local active_section = utils.load_var(npc,"old_active_section", st.active_section)
-		local section_logic = utils.load_var(npc,"old_section_logic", st.section_logic)
-
-		st.ini = ini_file(st.ini_filename)
-		local section = st.ini:section_exist(active_section) and active_section or xr_logic.determine_section_to_activate(npc, st.ini, section_logic)
-		st.section = section
-
-		xr_logic.switch_to_section(npc,st.ini,section)
-		db.storage[npc:id()].overrides = xr_logic.cfg_get_overrides(st.ini, section, npc)
-	end
-	--]]
-end
-
-function reset_logic(npc,st)
-	st.ini_filename = "<customdata>"
-	st.ini = xr_logic.get_customdata_or_ini_file(npc, st.ini_filename)
-	st.active_section = nil
-	st.active_scheme = nil
-	st.section_logic = "logic"
-	xr_logic.switch_to_section(npc,nil,nil)
-end
+-- Keep the old entry points for external scripts.
+restore_scheme_and_logic = xr_logic.reset_logic
+reset_logic = xr_logic.reset_logic
 
 function str_from_condlist(obj,ini,section,field)
 	local str = section and ini and ini:section_exist(section) and ini:line_exist(section,field) and ini:r_string_ex(section,field) or "nil"
