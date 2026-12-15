@@ -46,7 +46,10 @@ local function on_game_load()
 end
 
 local function on_input_ready()
-	if TimerCreate(timer_name,true,true,interval * 1000,clear) then
+	-- A saved closure would keep a detached copy of items_marked_for_removal.
+	if TimerCreate(timer_name, true, true, interval * 1000, function()
+		release_item_manager.clear()
+	end) then
 		RemoveTimeEvent(0,"release_item")
 	end
 end
