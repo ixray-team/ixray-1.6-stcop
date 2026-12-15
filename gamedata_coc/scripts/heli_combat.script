@@ -6,7 +6,7 @@
 -- revamped by Alundaio
 
 Note: Heli Enemy Flag
-Is Set/Reset in axr_main, xr_combat_ignore, surge_manager, axr_radio_heli and heli_combat scripts
+Managed by coc_radio_in_heli, coc_companions, xr_combat_ignore, surge_manager and heli_combat
 Only flagged targets will be helicopter enemies during A-life heli simulation
 
 8/18/2015: removed retreat combat type

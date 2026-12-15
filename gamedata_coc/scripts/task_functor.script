@@ -261,7 +261,7 @@ end
 -- Zaton
 function zat_b7_bandit_boss_sultan_task_target(task_id,field,p)
 	if (task_id == "zat_b7_bandit_boss_sultan_task_1") then
-		return get_squad_id_by_task_var("zat_b7_bandit_boss_sultan_bounty_target_id") --add to axr_main remove_non_story_squads to ensure squad never removed
+		return get_squad_id_by_task_var("zat_b7_bandit_boss_sultan_bounty_target_id")
 	end
 end
 
