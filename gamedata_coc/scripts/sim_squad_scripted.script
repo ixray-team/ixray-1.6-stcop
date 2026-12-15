@@ -128,6 +128,7 @@ function sim_squad_scripted:update()
 	cse_alife_online_offline_group.update(self)
 	if not (self.first_update) then
 		self.first_update = true
+		SendScriptCallback("squad_on_first_update", self)
 		local skip = false
 		local sim = alife()
 		local se_actor = sim:actor()
@@ -500,6 +501,14 @@ function sim_squad_scripted:assign_smart(smart,old_smart_id)
 				smart:register_npc(se_obj)
 			end		
 		end
+	end
+
+	if old_smart and (not smart or smart.id ~= old_smart_id) then
+		SendScriptCallback("squad_on_leave_smart", self, old_smart)
+	end
+
+	if smart and smart.id ~= old_smart_id then
+		SendScriptCallback("squad_on_enter_smart", self, smart)
 	end
 end
 

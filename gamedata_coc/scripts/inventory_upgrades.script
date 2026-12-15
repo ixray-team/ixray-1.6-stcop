@@ -230,9 +230,10 @@ function precondition_functor_a( param1, section )
 		return ret 
 	end
 
-	local price = math.floor(char_ini:r_u32(section, "cost")*cur_price_percent)
-	local cash = db.actor:money()
-	if(cash<price) then
+	local flags = {new_price = math.floor(char_ini:r_u32(section, "cost") * cur_price_percent)}
+	SendScriptCallback("inv_upgrades_precondition_functor_a_override_price", param_ini, char_ini, cur_price_percent, param1, section, flags)
+
+	if db.actor:money() < flags.new_price then
 		ret = 2
 	end
 
@@ -241,16 +242,21 @@ end
 
 function effect_functor_a( param2, section, loading ) --( string, string, int )
 	if loading == 0 then
-		local money = char_ini:r_u32(section, "cost")
-		db.actor:give_money(math.floor(money*-1*cur_price_percent))
+		local flags = {new_money = char_ini:r_u32(section, "cost")}
+		SendScriptCallback("inv_upgrades_effect_functor_a_override_money", param_ini, char_ini, cur_price_percent, section, flags)
+
+		db.actor:give_money(math.floor(flags.new_money * -1 * cur_price_percent))
+		SendScriptCallback("inv_upgrades_effect_functor_a_after_give_money", param_ini, char_ini, param2, section, loading)
 		effect_funct = true
 	end
 end
 
 function get_upgrade_cost(section)
 	if db.actor then
-		local price = math.floor(char_ini:r_u32(section, "cost")*cur_price_percent)
-		return game.translate_string("st_upgr_cost")..": "..price
+		local flags = {new_price = math.floor(char_ini:r_u32(section, "cost") * cur_price_percent)}
+		SendScriptCallback("inv_upgrades_get_upgrade_cost_override_price", param_ini, char_ini, cur_price_percent, section, flags)
+
+		return game.translate_string("st_upgr_cost")..": "..flags.new_price
 	end
 	return " "
 end
@@ -292,10 +298,11 @@ function prereq_functor_a( param3, section )
 		end
 	end
 	if(db.actor) then
-		local price = math.floor(char_ini:r_u32(section, "cost")*cur_price_percent)
-		local cash = db.actor:money()
-		if(cash<price) then
-			return str.."\\n - "..game.translate_string("st_upgr_enough_money")--.." "..price-cash.." RU"
+		local flags = {new_price = math.floor(char_ini:r_u32(section, "cost") * cur_price_percent)}
+		SendScriptCallback("inv_upgrades_prereq_functor_a_override_price", param_ini, char_ini, cur_price_percent, param3, section, flags)
+
+		if db.actor:money() < flags.new_price then
+			return str.."\\n - "..game.translate_string("st_upgr_enough_money")
 		end
 	end
 	return str
@@ -516,7 +523,10 @@ local function how_much_repair( item_name, item_condition )
 	local class = ltx:r_string_ex(item_name, "class")
 	local factor = 1.35
 
-	return math.floor( cost * ((1 * (1-item_condition)) / (1 / (1-item_condition))) * factor * cur_price_percent )
+	local flags = {new_value = math.floor(cost * ((1 - item_condition) / (1 / (1 - item_condition))) * factor * cur_price_percent)}
+	SendScriptCallback("inv_upgrades_how_much_repair_override", param_ini, char_ini, item_name, item_condition, cost, factor, cur_price_percent, flags)
+
+	return flags.new_value
 end
 
 function can_repair_item( item_name, item_condition, mechanic ) --( string, float, string )
@@ -601,5 +611,8 @@ function can_upgrade_item( item_name, mechanic )
 end
 
 function mech_discount(perc)
-	cur_price_percent = perc
+	local flags = {new_perc = perc}
+	SendScriptCallback("inv_upgrades_override_mech_discount", param_ini, char_ini, perc, flags)
+
+	cur_price_percent = flags.new_perc
 end

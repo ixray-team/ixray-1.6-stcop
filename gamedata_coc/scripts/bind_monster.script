@@ -193,6 +193,7 @@ function generic_object_binder:death_callback(victim, who)
 		xr_logic.issue_event(victim, self.st[self.st.active_scheme], "death_callback", victim, who)
 	end
 
+	SendScriptCallback("monster_on_death", victim, who)
 	victim:set_callback(callback.death,nil)
 	victim:set_callback(callback.patrol_path_in_point,nil)
 	victim:set_callback(callback.hit,nil)
@@ -249,6 +250,7 @@ function generic_object_binder:use_callback(obj, who)
 		return
 	end
 	-- Alundaio
+	SendScriptCallback("monster_on_use", obj, who, obj:alive())
 	SendScriptCallback("monster_on_actor_use_callback",obj,who)
 	-- Alundaio
 end
@@ -313,6 +315,7 @@ function generic_object_binder:net_spawn(sobject)
 end
 
 function generic_object_binder:net_destroy()
+	SendScriptCallback("monster_on_net_destroy", self.object)
 	--alun_utils.debug_write("generic_object_binder:net_destroy START")
 	self.object:set_callback(callback.death,nil)
 	self.object:set_callback(callback.patrol_path_in_point,nil)

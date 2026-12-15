@@ -83,6 +83,14 @@ function CPsiStormManager:start(manual)
 	if(diff_sec+6>self.psi_storm_duration) then
 		self:skip_psi_storm()
 	else
+		local flags = {allow = true}
+		SendScriptCallback("on_before_psi_storm", flags)
+
+		if not flags.allow then
+			self:skip_psi_storm()
+			return
+		end
+
 		self.started = true
 		self.finished = false
 		self.hitFactor=0

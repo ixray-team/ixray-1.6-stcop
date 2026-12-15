@@ -22,6 +22,7 @@ end
 function crow_binder:update(delta)
 -- standart update
     object_binder.update(self, delta)
+	SendScriptCallback("crow_on_update", self.object, self.st)
 	if not (self.object:alive()) then
 		if (self.body_timer<=time_global()-120000) and (self.body_timer~=0) then
 			printf("releasing object ["..self.object:name().."]")
@@ -66,10 +67,12 @@ function crow_binder:net_spawn(sobject)
     bind_crow.crow_storage[self.object:id()] = self.object:id()
 	bind_crow.crow_counter = bind_crow.crow_counter + 1
     self.object:set_callback(callback.death, self.death_callback, self)
+	SendScriptCallback("crow_on_net_spawn", self.object, sobject)
     return true
 end
 -- Net destroy
 function crow_binder:net_destroy()
+	SendScriptCallback("crow_on_net_destroy", self.object)
     self.object:set_callback(callback.death, nil)
     if (bind_crow.crow_storage[self.object:id()] ~= nil) then --*Crow FIX*
         bind_crow.crow_storage[self.object:id()] = nil
@@ -84,6 +87,7 @@ end
 -- Crow death callback
 function crow_binder:death_callback(victim, who)
     self.body_timer = time_global()
+	SendScriptCallback("crow_on_death", victim, who)
     if (bind_crow.crow_storage[self.object:id()] ~= nil) then --*Crow FIX*
         bind_crow.crow_storage[self.object:id()] = nil
         bind_crow.crow_counter = bind_crow.crow_counter - 1

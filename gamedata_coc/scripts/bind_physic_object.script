@@ -30,6 +30,7 @@ function generic_physics_binder:__init(obj) super(obj)
 	self.initialized = false
 	self.loaded = false
 	db.storage[obj:id()] = {}
+	SendScriptCallback("physic_object_on_init", obj)
 end
 
 function generic_physics_binder:reload(section)
@@ -44,6 +45,7 @@ end
 
 function generic_physics_binder:update(delta)
 	object_binder.update(self, delta)
+	SendScriptCallback("physic_object_on_update", self, self.object, delta)
 
 	if not self.initialized and db.actor then
 		self.initialized = true
@@ -67,6 +69,7 @@ function generic_physics_binder:net_spawn(data)
 	end
 	
 	db.add_obj(self.object)
+	SendScriptCallback("physic_object_on_net_spawn", self, self.object, data)
 	
 	return true
 end
@@ -120,6 +123,7 @@ function generic_physics_binder:use_callback(obj, who)
 	end
 	-- Alundaio
 	SendScriptCallback("physic_object_on_use_callback",self.object,who)
+	SendScriptCallback("physic_object_on_use", self.object, who)
 	-- Alundaio
 end
 
@@ -133,10 +137,12 @@ function generic_physics_binder:hit_callback(obj, amount, local_direction, who, 
 
 	--Alundaio
 	SendScriptCallback("physic_object_on_hit_callback",obj, amount, local_direction, who, bone_index)
+	SendScriptCallback("physic_object_on_hit", obj, amount, local_direction, who, bone_index)
 	--Alundaio
 end
 
 function generic_physics_binder:death_callback(victim, who)
+	SendScriptCallback("physic_object_on_death", victim, who)
 	--alun_utils.debug_write(strformat("generic_physics_binder:death_callback %s BEGIN",victim:name()))
 	if (self.st.active_section and self.st.active_scheme) then
 		xr_logic.issue_event(victim, self.st[self.st.active_scheme], "death_callback", victim, who)

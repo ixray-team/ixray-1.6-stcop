@@ -1578,6 +1578,13 @@ function se_smart_terrain:try_respawn()
 	
 	if self.last_respawn_update == nil or curr_time:diffSec(self.last_respawn_update) > self.respawn_idle then
 		self.last_respawn_update = curr_time
+
+		local flags = {disabled = false}
+		SendScriptCallback("on_try_respawn", self, flags)
+
+		if flags.disabled then
+			return
+		end
 		
 		empty_table(available_sects)
 		

@@ -12,6 +12,13 @@ dialog_closed = false
 -- You can use ActorMenu.get_pda_menu():GetActiveSection() to find out active pda tab
 -- UI returned must be CUIScriptWnd
 function set_active_subdialog(section)
+	local result = {}
+	SendScriptCallback("on_pda_set_active_subdialog", this, section, result)
+
+	if result.ui ~= nil then
+		return result.ui
+	end
+
 	--printf("section=%s",section)
 	if (section == "eptTasks") then 
         return nil
