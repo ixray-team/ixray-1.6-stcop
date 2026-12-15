@@ -461,7 +461,7 @@ function surrender_victim_answers_1(a,b)
 
 	local r = math.random(1,5)
 
-	if (axr_dynamic_spawn or coc_treasure_manager) and (r <= 2) then
+	if r <= 2 and (coc_treasure_manager or axr_dynamic_spawn) then
 
 		local function itr(npc,itm)
 			if (IsWeapon(itm)) then
@@ -471,24 +471,30 @@ function surrender_victim_answers_1(a,b)
 
 		npc:iterate_inventory(itr,npc)
 
-		if (coc_treasure_manager) then
-			coc_treasure_manager.create_random_stash(nil, strformat(game.translate_string("st_itm_stash_of_character"),npc:character_name()) )
-			if (has_alife_info("achieved_silver_or_lead") and ((math.random(1,100)/100) <= 0.33)) then
-				coc_treasure_manager.create_random_stash(nil,strformat(game.translate_string("st_itm_stash_of_character"),npc:character_name()))
+		local stash_id
+		local hint = ""
+
+		if coc_treasure_manager then
+			local label = strformat(game.translate_string("st_itm_stash_of_character"), npc:character_name())
+			stash_id = coc_treasure_manager.create_random_stash(nil, label)
+
+			if has_alife_info("achieved_silver_or_lead") and math.random(1,100) <= 33 then
+				stash_id = coc_treasure_manager.create_random_stash(nil, label) or stash_id
 			end
 		else
-			axr_dynamic_spawn.random_secret()
+			stash_id = axr_dynamic_spawn.random_secret()
+
+			if stash_id and axr_dynamic_spawn.ini then
+				local key = axr_dynamic_spawn.ini:r_string_ex(axr_dynamic_spawn.last_secret, "hint")
+				hint = key and " " .. game.translate_string(key) or ""
+			end
 		end
 
-		if (axr_dynamic_spawn.last_secret) then
-			local hint = axr_dynamic_spawn.ini:r_string_ex(axr_dynamic_spawn.last_secret,"hint")
-			hint = hint and " " .. game.translate_string(hint) or ""
+		if stash_id then
 			return game.translate_string("st_surrender_victim_answer_"..math.random(3)) .. hint
-		elseif (coc_treasure_manager and coc_treasure_manager.last_secret) then
-			return game.translate_string("st_surrender_victim_answer_"..math.random(3))
-		else
-			return game.translate_string("st_surrender_victim_answer_5")
 		end
+
+		return game.translate_string("st_surrender_victim_answer_5")
 	elseif (r == 3) then
 		r = (math.random(1,100)/100)
 		local sec = "itm_pda_common"

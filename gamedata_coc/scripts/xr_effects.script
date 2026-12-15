@@ -81,7 +81,7 @@ function remove_task_companion(actor,npc,p)
 		local MemberObject = squad:getSquadMember(MemberIndex)
 		local npc = MemberId and (db.storage[MemberId] and db.storage[MemberId].object or level.object_by_id(MemberId))
 		if (npc) then
-			axr_logic.restore_scheme_and_logic(npc)
+			xr_logic.reset_logic(npc)
 			npc:disable_info_portion("npcx_is_companion")
 			npc:disable_info_portion("npcx_beh_cannot_dismiss")
 			
@@ -4272,13 +4272,7 @@ function make_a_wish(actor,npc,p)
 end
 
 function clear_logic(actor,npc,p)
-	local st = db.storage[npc:id()]
-	st.ini_filename = "<customdata>"
-	st.ini = xr_logic.get_customdata_or_ini_file(npc, st.ini_filename)
-	st.active_section = nil
-	st.active_scheme = nil
-	st.section_logic = "logic"
-	xr_logic.switch_to_section(npc,nil,nil)
+	xr_logic.reset_logic(npc)
 end
 
 function set_new_scheme_and_logic(actor,npc,p)

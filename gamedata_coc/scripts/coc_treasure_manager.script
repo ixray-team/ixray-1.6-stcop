@@ -54,14 +54,6 @@ local function on_game_load()
 		create_random_stash(true,"stash")
 	end
 	
-	-- remove all unused stashes from the list
-	--[[
-	for k,v in pairs(caches) do 
-		if (v == false) then 
-			caches[k] = nil
-		end
-	end
-	--]]
 end
 
 local function actor_on_item_take_from_box(box,itm)
@@ -131,8 +123,6 @@ function create_random_stash(no_spot,hint,bonus_items)
 		return
 	end
 
-	last_secret = true
-	
 	local sim = alife()
 
 	-- create a temporary table to use math.random
@@ -274,8 +264,9 @@ function create_random_stash(no_spot,hint,bonus_items)
 			news_manager.send_treasure(0)
 		end
 		caches[id] = table.concat(spawned_item,",")
-	else
-		caches[id] = false
+		last_secret = true
+
+		return id
 	end
 end
 

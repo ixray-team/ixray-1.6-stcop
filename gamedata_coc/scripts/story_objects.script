@@ -1,6 +1,16 @@
 -- Lua class for managing story_objects.
 -- edited Alundaio 12-1-2013
 
+dynamic_story_id = {}
+
+function get_dynamic_story_id(object_id)
+	for story_id, id in pairs(dynamic_story_id) do
+		if id == object_id then
+			return story_id
+		end
+	end
+end
+
 class "story_objects_registry"
 function story_objects_registry:__init ()
 	self.story_id = {}
@@ -32,7 +42,7 @@ function story_objects_registry:get(story_obj_id)
 		return self:get_story_id(story_obj_id)
 	end
 
-	return self.story_id[story_obj_id] or axr_dynamic_spawn and axr_dynamic_spawn.dynamic_story_id and axr_dynamic_spawn.dynamic_story_id[story_obj_id]
+	return self.story_id[story_obj_id] or dynamic_story_id[story_obj_id]
 end
 
 function story_objects_registry:get_story_id(obj_id)
@@ -46,13 +56,7 @@ function story_objects_registry:get_story_id(obj_id)
 		end
 	end
 
-	if (axr_dynamic_spawn and axr_dynamic_spawn.dynamic_story_id) then
-		for story_id,id in pairs(axr_dynamic_spawn.dynamic_story_id) do
-			if (id == obj_id) then
-				return story_id
-			end
-		end
-	end
+	return get_dynamic_story_id(obj_id)
 end
 
 function story_objects_registry:save(sstpk)
@@ -71,13 +75,11 @@ function get_story_objects_registry()
 end
 
 function check_spawn_ini_for_story_id(se_obj)
-	if (axr_dynamic_spawn and axr_dynamic_spawn.dynamic_story_id) then
-		for story_id,id in pairs(axr_dynamic_spawn.dynamic_story_id) do
-			if (se_obj.id == id) then
-				se_obj.dynamic_name = story_id
-				return
-			end
-		end
+	local dynamic_name = get_dynamic_story_id(se_obj.id)
+
+	if dynamic_name then
+		se_obj.dynamic_name = dynamic_name
+		return
 	end
 
 	local sor = get_story_objects_registry()
