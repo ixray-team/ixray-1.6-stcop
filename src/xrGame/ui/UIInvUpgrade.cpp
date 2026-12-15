@@ -511,6 +511,7 @@ void UIUpgrade::update_item(CInventoryItem* inv_item)
 			m_state_lock = false;
 			break;
 		}
+		case inventory::upgrade::ParentBlocked:
 		case inventory::upgrade::result_e_group:
 		{
 			m_item->SetTextureColor(color_rgba(255, 255, 255, 255));

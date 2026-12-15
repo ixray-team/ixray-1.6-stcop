@@ -150,6 +150,10 @@ bool UIInvUpgradeInfo::init_upgrade(Upgrade_type* upgr, CInventoryItem* inv_item
 				m_cost->Show(false);
 			break;
 
+		case inventory::upgrade::ParentBlocked:
+			set_result_string("st_upgr_parents");
+			break;
+
 		case inventory::upgrade::result_e_group:
 			set_result_string("st_upgr_group");
 			break;

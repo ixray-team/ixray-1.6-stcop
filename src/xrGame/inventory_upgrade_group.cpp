@@ -97,7 +97,7 @@ UpgradeStateResult Group::can_install(CInventoryItem& item, UpgradeBase& test_up
 
 			if (IsParentUnreachable(item, *parent))
 			{
-				return result_e_group;
+				return ParentBlocked;
 			}
 
 			return result_e_parents;
