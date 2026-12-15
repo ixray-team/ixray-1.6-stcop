@@ -425,8 +425,10 @@ class CCC_Disconnect : public IConsole_Command
 {
 public:
 	CCC_Disconnect(const char* N) : IConsole_Command(N) { bEmptyArgsHandled = true; }
-	virtual void Execute(const char* args) {
-		g_pEventManager->Event.Defer("KERNEL:disconnect");
+	virtual void Execute(const char* args)
+	{
+		const bool SkipMenu = args && xr_strcmp(args, "no_menu") == 0;
+		g_pEventManager->Event.Defer("KERNEL:disconnect", SkipMenu);
 	}
 };
 
