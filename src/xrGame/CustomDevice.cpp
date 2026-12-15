@@ -657,10 +657,12 @@ void CCustomDevice::shedule_Update(u32 dt)
 		return;
 	}
 
-	Position().set(H_Parent()->Position());
-
-	Fvector P;
-	P.set(H_Parent()->Position());
+	// The attachment callback owns the transform while the device is in hand.
+	auto* Owner = H_Parent()->cast_inventory_owner();
+	if (!Owner || !Owner->attached(this))
+	{
+		Position().set(H_Parent()->Position());
+	}
 }
 
 bool CCustomDevice::IsWorking()

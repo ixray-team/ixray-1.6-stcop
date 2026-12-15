@@ -753,10 +753,46 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 	const WorldTorso& World = m_anims->World;
 	if (World.Enabled() && !(mstate_rl & mcClimb) && !m_bAnimTorsoPlayed && (!M_legs || M_torso != M_legs) && IsFocused())
 	{
+		const bool Crouched = ST == &m_anims->m_crouch;
 		auto* Animator = HudAnimator()->CurrentAnimator();
 		if (auto* Item = _i ? _i->cast_weapon() : nullptr; Item && !Animator)
 		{
 			WorldGesture = Item->WorldGestureWeight();
+		}
+		if (auto* DeviceItem = GetDevice(true); DeviceItem && !DeviceItem->IsHidden())
+		{
+			u32 Profile = WorldTorso::Detector;
+			if (_i)
+			{
+				switch (inventory().GetActiveSlot())
+				{
+				case KNIFE_SLOT: Profile = WorldTorso::KnifeDetector; break;
+				case PISTOL_SLOT_NEW:
+				case INV_SLOT_2: Profile = WorldTorso::PistolDetector; break;
+				case BOLT_SLOT: Profile = WorldTorso::BoltDetector; break;
+				default: Profile = WorldTorso::Count; break;
+				}
+			}
+			const CHudItem* Active = _i ? _i->cast_hud_item() : nullptr;
+			const char* Action = nullptr;
+			if (DeviceItem->IsShowing() || DeviceItem->IsHiding())
+			{
+				// Keep the combined clip when one hand finishes before the other.
+				const bool Showing = DeviceItem->IsShowing();
+				const char* Combined = Showing ? "drawall_0" : "holsterall_0";
+				const MotionID Both = World.Select(MotionID(), Profile, Crouched, Combined);
+				const bool Together = Active && (Showing ? Active->IsShowing() : Active->IsHiding());
+				Action = Showing ? "drawdevice_0" : "holsterdevice_0";
+				if (Both && (Together || Both == m_current_torso))
+				{
+					Action = Combined;
+				}
+			}
+			M_torso = World.Select(M_torso, Profile, Crouched, Action);
+		}
+		else if (!Animator && !_i && Crouched && moving_idx == STorsoWpn::eIdle)
+		{
+			M_torso = World.Select(M_torso, 0, Crouched, "idle_1");
 		}
 	}
 
