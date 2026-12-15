@@ -177,7 +177,7 @@ function sim_squad_scripted:check_invulnerability()
 		local npc_st = db.storage[k]
 		if npc_st ~= nil then
 			local npc = npc_st.object
-			if npc:invulnerable() ~= invulnerabilty and utils.cfg_get_bool(npc_st.ini, npc_st.active_section, "invulnerable", npc, false, nil) == nil  then
+			if npc:invulnerable() ~= invulnerability and utils.cfg_get_bool(npc_st.ini, npc_st.active_section, "invulnerable", npc, false, nil) == nil  then
 --				printf("RESET INVULNERABILITY. npc[%s] = [%s]", npc:name(), tostring(invulnerability))
 				npc:invulnerable(invulnerability)
 			end

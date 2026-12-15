@@ -538,7 +538,7 @@ function sim_squad_scripted:check_invulnerability()
             local npc_st = db.storage[currentId]
             if npc_st ~= nil then
                 local npc = npc_st.object
-                if npc:invulnerable() ~= invulnerabilty and utils.cfg_get_string(npc_st.ini, npc_st.active_section, "invulnerable", npc, false, "", nil) == nil then
+                if npc:invulnerable() ~= invulnerability and utils.cfg_get_string(npc_st.ini, npc_st.active_section, "invulnerable", npc, false, "", nil) == nil then
                     npc:invulnerable(invulnerability)
                 end
             end
