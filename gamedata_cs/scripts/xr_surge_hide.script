@@ -7,7 +7,6 @@
 surge_finished = false
 surge_activated = false
 start_surge = false
-weather_surge = true
 time_before_surge = 0
 initialization_time = game.get_game_time()
 phase = 0
@@ -306,7 +305,6 @@ function save(package)
 	package:w_bool(surge_finished)
 	package:w_bool(surge_activated)
 	package:w_bool(start_surge)
---	package:w_bool(weather_surge)
 	package:w_u32(time_before_surge)
 	utils.w_CTime(package, initialization_time)
 	package:w_u8(phase)
@@ -319,14 +317,42 @@ function load(reader)
 	surge_finished = reader:r_bool()
 	surge_activated = reader:r_bool()
 	start_surge = reader:r_bool()
-	if(start_surge) then
-		weather_surge = false
-	end
 	time_before_surge = reader:r_u32()
 	initialization_time = utils.r_CTime(reader)
 	phase = reader:r_u8()
 	cur_prop = reader:r_u8()
 	set_save_marker(reader, "load", true, "SurgeHide")
+end
+
+-- Authored game seconds in fx_surge_hide.ltx, before engine fades.
+local overcast_end = 15 * 60
+local shelter_deadline = 17 * 60 + 30
+local last_surge_key = 22 * 60 + 20
+
+-- Both intros reach sky_9 after the five-second engine fade. Seek into
+-- the matching hold in fx_surge_hide before the intro can fade back out.
+function continue_surge_weather(seconds_left)
+	local factor = level.get_time_factor()
+	-- The engine adds five real seconds to fade back to local weather.
+	local fade = 5 * factor
+	local duration = last_surge_key + fade
+	local remaining = math.min(duration, duration - shelter_deadline + math.max(0, seconds_left) * factor)
+	if level.is_wfx_playing() then
+		local current = level.get_weather()
+		if current == "fx_surge_hide" then
+			-- Only extend exceptionally long warnings while still on sky_9.
+			local left = level.get_wfx_time()
+			local progress = duration - left
+			if remaining <= left + factor or progress < overcast_end / 2 or progress > overcast_end then
+				return
+			end
+		elseif current ~= "marsh_fx_surge_day_1" and current ~= "fx_surge_day_1" and current ~= "fx_surge_day_2" then
+			return
+		end
+		level.stop_weather_fx()
+	end
+
+	level.start_weather_fx_from_time("fx_surge_hide", remaining)
 end
 
 function activate_surge(time)
@@ -344,7 +370,6 @@ function activate_surge(time)
         start_surge = true
         phase = 1
     elseif phase == 1 then
-        weather_surge = false
         xr_sound.set_sound_play(db.actor:id(), "blowout_begin")
         level.add_cam_effector("camera_effects\\shell_shock.anm", 20080501, false, "")
         level.add_pp_effector("snd_shock.ppe", 20080401, false)

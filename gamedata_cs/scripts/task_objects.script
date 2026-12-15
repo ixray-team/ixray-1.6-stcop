@@ -2174,19 +2174,6 @@ function CHideFromSurgeTask:init_task(nearest_hide_zone_id)
 		end
 	end
 end
--- SetWeatherFX rejects a new effect while an earlier surge wave is playing.
-local function StartSurgeWeather(name)
-	if level.is_wfx_playing() then
-		local current = level.get_weather()
-		if current == "fx_surge_day_1" or current == "marsh_fx_surge_day_1" or (current == "fx_surge_day_2" and current ~= name) then
-			level.stop_weather_fx()
-		else
-			return
-		end
-	end
-	level.set_weather_fx(name)
-end
-
 -- Is quest complete?
 function CHideFromSurgeTask:check_task(tm)
 	if(self.check_time~=nil) and (time_global()-self.check_time<=250) then
@@ -2240,10 +2227,13 @@ function CHideFromSurgeTask:check_task(tm)
 	end
 	-- The warning stores real seconds independently of the task deadline, including in old saves.
 	local surge_time = xr_surge_hide.time_before_surge
+	-- Saves made during the old gap or second wave still need the continuous effect.
+	if self.effector_started_time == -1 then
+		xr_surge_hide.continue_surge_weather(surge_time - elapsed)
+	end
 	if elapsed >= surge_time then
 		local _delta = self.check_time-self.effector_started_time
 		if(self.effector_started_time==-1) then
-			StartSurgeWeather("fx_surge_day_3")
 			level.add_pp_effector("blink.ppe", 200210, false)
 			level.add_pp_effector("snd_shock.ppe", 200208, true)
 			level.set_pp_effector_factor(200208, 0, 10)
@@ -2254,8 +2244,6 @@ function CHideFromSurgeTask:check_task(tm)
 			level.add_cam_effector("camera_effects\\earthquake.anm", 200209, true, "")
 			xr_sound.play_sound_looped(db.actor:id(), "surge_earthquake_sound")
 		elseif not(self.disable_ui) and (_delta>=15000) then
-			level.set_weather("[default]", false)
-			xr_surge_hide.weather_surge = true
 			xr_surge_hide.start_surge = false
 			local sr = db.storage[self.target]
 			if not(sr and sr.object:inside(db.actor:position())) then
@@ -2294,7 +2282,6 @@ function CHideFromSurgeTask:check_task(tm)
 		blowout_hit_with_pp_and_cam_effectors("blowout_wave_2", 20080503, 20080403)
 	elseif(diff_sec==19) and (surge_time>31) then
 		blowout_hit_with_pp_and_cam_effectors("blowout_wave_3", 20080504, 20080404)
-		StartSurgeWeather("fx_surge_day_2")
 	elseif(diff_sec==31) and (surge_time>35) then
 		blowout_hit_with_pp_and_cam_effectors("blowout_hit_1", 20080505, 20080405)
 	elseif(diff_sec==35) and (surge_time>39) then
