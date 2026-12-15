@@ -917,6 +917,18 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 			}
 			M_torso = World.Select(M_torso, Profile, Crouched, Action);
 		}
+		else if (!Animator && _i && pSettings->section_exist("world_gl_props"))
+		{
+			if (auto* Item = _i->cast_weapon(); Item && Item->IsGrenadeMode() && Item->GetState() == CWeapon::eReload)
+			{
+				const auto& Types = Item->getAmmoTypes(true);
+				const u8 Index = Item->GetTargetAmmoType(true);
+				if (Index < Types.size())
+				{
+					Prop = READ_IF_EXISTS(pSettings, r_string, "world_gl_props", *Types[Index], nullptr);
+				}
+			}
+		}
 		else if (!Animator && !_i && Crouched && moving_idx == STorsoWpn::eIdle)
 		{
 			M_torso = World.Select(M_torso, 0, Crouched, "idle_1");

@@ -146,6 +146,11 @@ MotionID WorldTorso::SelectWeapon(MotionID Base, const CWeapon& Weapon, bool Cro
 	}
 	else if (Weapon.GetState() == CWeapon::eReload)
 	{
+		if (Weapon.IsGrenadeMode() && Crouched && pSettings->section_exist("world_gl_props") &&
+			!Profiles[Slot].Clips[true].contains("reload_0"))
+		{
+			return Select(Base, Slot, false, "reload_0");
+		}
 		if (Weapon.IsTriStateReload() && Weapon.WorldReloadAction())
 		{
 			const MotionID Paired = Select(MotionID(), Slot, Crouched, Weapon.WorldReloadAction());
