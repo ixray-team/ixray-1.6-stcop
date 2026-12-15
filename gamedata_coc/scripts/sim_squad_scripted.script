@@ -1045,7 +1045,7 @@ function sim_squad_scripted:can_switch_online()
 		end
 		
 		if (db.actor and db.spawned_vertex_by_id[self:commander_id()] == nil) then
-			local dist = GetRegistryValue("coc_core", "coc_excl_dist", 25)
+			local dist = ixray_options_coc.get_value("coc_excl_dist", 25)
 			if (dist > 0 and not db.actor:has_info("actor_is_sleeping")) then 
 				local actor = alife():actor()
 				if (self.position:distance_to(actor.position) <= dist) then

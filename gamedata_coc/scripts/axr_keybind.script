@@ -1,10 +1,5 @@
--- Handler for scripted keybinds
-
-
--- keybind_name = default
--- To add new keybinds, simplay add name here and default keypress. Then make an action.<name> function for it. Param passed is true if pressed or false if released
--- In engine there has been 15 custom dik binds made for script use (ie. kCUSTOM1 to kCUSTOM15)
--- This allows the ability to set the keybind through game options or console instead. Otherwise use DIK_keys and value will be stored in axr_options.ini
+-- Engine actions follow the current binding. DIK entries can be overridden in axr_options.ltx.
+-- Action phases: 1 = press, 2 = hold, 0 = release.
 keybinds = {
 					["companion_cycle_combat_mode"] = "kCUSTOM1",
 					["companion_cycle_move_mode"] 	= "kCUSTOM2",
@@ -73,59 +68,37 @@ function action.companion_cycle_looting(p)
 	end
 end
 
-function action.pda_map(p)
-	if not (p==1) then
-		return 
+function open_pda_tab(phase, section)
+	if phase ~= 1 then
+		return
 	end
-	local pda_menu = ActorMenu.get_pda_menu()
-	if not (pda_menu:IsShown()) then 
-		run_gui(pda_menu)
-		pda_menu:SetActiveSubdialog("eptTasks")
-	end
-end 
 
-function action.pda_relations(p)
-	if not (p==1) then
-		return 
-	end
-	local pda_menu = ActorMenu.get_pda_menu()
-	if not (pda_menu:IsShown()) then 
-		run_gui(pda_menu)
-		pda_menu:SetActiveSubdialog("eptRelations")
-	end
-end 
+	local menu = ActorMenu.get_pda_menu()
 
-function action.pda_contacts(p)
-	if not (p==1) then
-		return 
-	end
-	local pda_menu = ActorMenu.get_pda_menu()
-	if not (pda_menu:IsShown()) then 
-		run_gui(pda_menu)
-		pda_menu:SetActiveSubdialog("eptContacts")
-	end
-end 
-
-function action.pda_stats(p)
-	if not (p==1) then
-		return 
-	end
-	local pda_menu = ActorMenu.get_pda_menu()
-	if not (pda_menu:IsShown()) then 
-		run_gui(pda_menu)
-		pda_menu:SetActiveSubdialog("eptRanking")
+	if not menu:IsShown() then
+		run_gui(menu)
+		menu:SetActiveSubdialog(section)
 	end
 end
 
-function action.pda_logs(p)
-	if not (p==1) then
-		return 
-	end
-	local pda_menu = ActorMenu.get_pda_menu()
-	if not (pda_menu:IsShown()) then 
-		run_gui(pda_menu)
-		pda_menu:SetActiveSubdialog("eptLogs")
-	end
+function action.pda_map(phase)
+	open_pda_tab(phase, "eptTasks")
+end
+
+function action.pda_relations(phase)
+	open_pda_tab(phase, "eptRelations")
+end
+
+function action.pda_contacts(phase)
+	open_pda_tab(phase, "eptContacts")
+end
+
+function action.pda_stats(phase)
+	open_pda_tab(phase, "eptRanking")
+end
+
+function action.pda_logs(phase)
+	open_pda_tab(phase, "eptLogs")
 end
 
 function action.debug_demo_record(p)
@@ -327,63 +300,43 @@ end
 -------------------------------------------
 -- callbacks
 -------------------------------------------
-local function on_key_release(key)
-	for k,v in pairs(keybinds) do 
-		if (action[k]) then 
-			if (key_bindings[v]) then 
-				if (key_bindings[v] == dik_to_bind(key)) then 
-					action[k](0)
-				end
-			elseif (key == DIK_keys[axr_main.config:r_value("global_keybinds",k,0,"")]) then
-				action[k](0)
+function dispatch_key(key, phase)
+	local binding = dik_to_bind(key)
+
+	for name, default_key in pairs(keybinds) do
+		local handler = action[name]
+
+		if handler then
+			local command = key_bindings[default_key]
+
+			local matches = command == binding
+
+			if not command then
+				local configured_key = axr_main.config:r_value("global_keybinds", name, 0, default_key)
+				matches = key == DIK_keys[configured_key]
+			end
+
+			if matches then
+				handler(phase)
 			end
 		end
-	end 
+	end
+end
+
+local function on_key_release(key)
+	dispatch_key(key, 0)
 end
 
 local function on_key_press(key)
-	--printf("kCUSTOM1=%s key=%s dik_to_bind=%s",key_bindings.kCUSTOM1,key,dik_to_bind(key))
-	for k,v in pairs(keybinds) do 
-		if (action[k]) then 
-			if (key_bindings[v]) then 
-				if (key_bindings[v] == dik_to_bind(key)) then 
-					action[k](1)
-				end
-			elseif (key == DIK_keys[axr_main.config:r_value("global_keybinds",k,0,"")]) then
-				action[k](1)
-			end
-		end
-	end 
+	dispatch_key(key, 1)
 end
 
 local function on_key_hold(key)
-	for k,v in pairs(keybinds) do 
-		if (action[k]) then 
-			if (key_bindings[v]) then 
-				if (key_bindings[v] == dik_to_bind(key)) then 
-					action[k](2)
-				end
-			elseif (key == DIK_keys[axr_main.config:r_value("global_keybinds",k,0,"")]) then
-				action[k](2)
-			end
-		end
-	end 
+	dispatch_key(key, 2)
 end
 
 function on_game_start()
-	RegisterScriptCallback("on_key_press",on_key_press)
-	RegisterScriptCallback("on_key_release",on_key_release)
-	RegisterScriptCallback("on_key_hold",on_key_hold)
-	
-	local need_save
-	for k,v in pairs(keybinds) do 
-		if not (axr_main.config:line_exist("global_keybinds",k)) then 
-			axr_main.config:w_value("global_keybinds",k,v)
-			need_save = true
-		end
-	end 
-	
-	if (need_save) then
-		axr_main.config:save()
-	end
-end 
+	RegisterScriptCallback("on_key_press", on_key_press)
+	RegisterScriptCallback("on_key_release", on_key_release)
+	RegisterScriptCallback("on_key_hold", on_key_hold)
+end

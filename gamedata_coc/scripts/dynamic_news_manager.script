@@ -27,7 +27,7 @@ function on_game_start()
 	
 	destroy_dynamic_news()
 	
-	if not GetRegistryValue("coc_core", "coc_dynamic_news", true) then
+	if not ixray_options_coc.get_value("coc_dynamic_news", true) then
 		return 
 	end
 		
@@ -97,7 +97,7 @@ function DynamicNewsManager:destroy()
 end
 
 function DynamicNewsManager:NewsTick()
-	if not GetRegistryValue("coc_core", "coc_dynamic_news", true) then
+	if not ixray_options_coc.get_value("coc_dynamic_news", true) then
 		return true
 	end
 	
@@ -126,7 +126,7 @@ function DynamicNewsManager:NewsTick()
 end
 
 function DynamicNewsManager:TickSpecialEvent()
-	if not GetRegistryValue("coc_core", "coc_dynamic_news", true) then
+	if not ixray_options_coc.get_value("coc_dynamic_news", true) then
 		return true
 	end
 

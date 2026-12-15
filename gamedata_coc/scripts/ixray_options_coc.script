@@ -88,3 +88,14 @@ function on_change_option_value(group, name, value, is_value_from_code)
 	--SemiLog(tostring(script_name()) .. ".script [option change]: group:" .. tostring(group) .." name:".. tostring(name) .. " value:" .. tostring(ffx_json_lib.json_encode(value)))
 	SetRegistryValue("coc_core", tostring(name), value)
 end
+
+function get_value(name, default_value)
+	-- IXR's subkey lookup turns a stored false into nil.
+	local options = GetRegistryValue("coc_core")
+
+	if options and options[name] ~= nil then
+		return options[name]
+	end
+
+	return default_value
+end
