@@ -17,6 +17,37 @@ local alife, math_random, pairs, tostring = alife,  math.random, pairs, tostring
 -- class instance
 SurgeManager = nil
 
+-- Both managers run active events at this rate, even after a fast-forward.
+event_time_factor = 10
+
+function event_start_age(start)
+	return math.ceil(game.get_game_time():diffSec(start) / math.min(level.get_time_factor(), event_time_factor))
+end
+
+function defer_event(manager, duration)
+	local rate = level.get_time_factor()
+
+	-- One real second between polls. Wait if an entire interval fits in a tick.
+	if not manager.started then
+		return rate >= manager._delta
+	end
+
+	-- A loaded, already expired event must not resume the old fast-forward.
+	if not manager.first_update and manager.game_time_factor > event_time_factor
+		and event_start_age(manager.inited_time) > duration then
+		manager.game_time_factor = rate
+	end
+
+	return false
+end
+
+function restore_event_clock(previous)
+	-- A console change during the event takes precedence.
+	if previous and previous ~= event_time_factor and level.get_time_factor() == event_time_factor then
+		level.set_time_factor(previous)
+	end
+end
+
 function get_surge_manager()
 	SurgeManager = SurgeManager or CSurgeManager()
 	return SurgeManager
@@ -176,7 +207,7 @@ function CSurgeManager:start(manual)
 		return
 	end
 	
-	local diff_sec = math.ceil(game.get_game_time():diffSec(self.inited_time)/level.get_time_factor())
+	local diff_sec = surge_manager.event_start_age(self.inited_time)
 	if(diff_sec+6>self.surge_time)then
 		self:skip_surge()
 	else
@@ -200,7 +231,7 @@ function CSurgeManager:start(manual)
 		self.stages = empty_table(self.stages)
 		self.body_tears = empty_table(self.body_tears)
 		self.hitFactor=0
-		level.set_time_factor(10)
+		level.set_time_factor(surge_manager.event_time_factor)
 		self.zombie_count = 0
 	end
 end
@@ -220,6 +251,10 @@ function CSurgeManager:new_surge_time(reset)
 	local last_psi_storm_time = psi_manager and psi_manager.last_psi_storm_time or game.get_game_time()
 	local psi_storm_start = psi_manager and math.floor(psi_manager._delta - g_time:diffSec(last_psi_storm_time)) or 0
 	local psi_storm_end = psi_manager and math.floor(psi_manager._delta+3600 - g_time:diffSec(last_psi_storm_time)) or 0
+	-- A single jump can span many intervals. Never replay a backlog on subsequent updates.
+	if g_time:diffSec(self.last_surge_time) >= self._delta then
+		self.last_surge_time = g_time
+	end
 	local surge_start = math.floor(self._delta - g_time:diffSec(self.last_surge_time))
 	local surge_end = math.floor(self._delta+3600 - g_time:diffSec(self.last_surge_time))
 	if ((surge_end > psi_storm_start) and (surge_end < psi_storm_end)) then
@@ -233,6 +268,7 @@ function CSurgeManager:new_surge_time(reset)
 end
 
 function CSurgeManager:skip_surge()
+	local previous = self.started and self.game_time_factor
 	if not (self.inited_time) then 
 		self.inited_time = game.get_game_time()
 	end
@@ -278,7 +314,7 @@ function CSurgeManager:skip_surge()
 	-- hide indicators
 	self:displayIndicators(0)
 
-	level.set_time_factor(self.game_time_factor)
+	surge_manager.restore_event_clock(previous)
 end
 
 function CSurgeManager:end_surge(manual)
@@ -339,7 +375,7 @@ function CSurgeManager:end_surge(manual)
 	-- hide indicators
 	self:displayIndicators(0)
 
-	level.set_time_factor(self.game_time_factor)
+	surge_manager.restore_event_clock(self.game_time_factor)
 
 	for k,v in pairs(db.signal_light) do
 		v:stop_light()
@@ -435,6 +471,10 @@ function CSurgeManager:update()
 		return
 	end 
 	
+	if surge_manager.defer_event(self, self.surge_time) then
+		return
+	end
+
 	if not (self.first_update) then 
 		self.first_update = true
 		local level_name = level.name()
