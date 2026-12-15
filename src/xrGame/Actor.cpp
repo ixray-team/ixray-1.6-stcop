@@ -2896,11 +2896,31 @@ void CActor::shedule_Update	(u32 DT)
 }
 
 #include "debug_renderer.h"
+namespace
+{
+	IRenderVisual* GetActorPdaVisual(CActor& Owner, Fmatrix& Transform)
+	{
+		auto* Manager = Owner.HudAnimator();
+		auto* Pda = Manager ? Manager->PdaAnimator() : nullptr;
+		return Pda ? Pda->WorldVisual(Transform) : nullptr;
+	}
+}
+
 void CActor::renderable_Render()
 {
 	VERIFY(_valid(XFORM()));
 	inherited::renderable_Render();
 	CInventoryOwner::renderable_Render();
+	if (!HUDview())
+	{
+		Fmatrix Transform;
+		if (auto* Model = GetActorPdaVisual(*this, Transform))
+		{
+			::Render->set_Transform(&Transform);
+			::Render->add_Visual(Model);
+			::Render->set_Transform(&XFORM());
+		}
+	}
 	VERIFY(_valid(XFORM()));
 }
 
@@ -2908,6 +2928,11 @@ void CActor::CollectShadowVisuals(const ShadowVisualSink& Submit)
 {
 	inherited::CollectShadowVisuals(Submit);
 	CollectInventoryShadowVisuals(Submit, this == Actor());
+	Fmatrix Transform;
+	if (auto* Model = GetActorPdaVisual(*this, Transform))
+	{
+		Submit(Model, Transform);
+	}
 }
 
 extern CUISequencer* g_tutorial;

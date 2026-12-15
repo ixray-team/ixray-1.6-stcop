@@ -759,7 +759,21 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 		{
 			WorldGesture = Item->WorldGestureWeight();
 		}
-		if (auto* DeviceItem = GetDevice(true); DeviceItem && !DeviceItem->IsHidden())
+		if (Animator && Animator == HudAnimator()->PdaAnimator())
+		{
+			auto* Pda = HudAnimator()->PdaAnimator();
+			const char* Action = Pda->IsZoomed() ? "aim_0" : nullptr;
+			if (Pda->GetState() == CHudStateAnimator::eShowing)
+			{
+				Action = "draw_0";
+			}
+			else if (Pda->GetState() == CHudStateAnimator::eHiding)
+			{
+				Action = "holster_0";
+			}
+			M_torso = World.Select(M_torso, WorldTorso::Pda, Crouched, Action);
+		}
+		else if (auto* DeviceItem = GetDevice(true); DeviceItem && !DeviceItem->IsHidden())
 		{
 			u32 Profile = WorldTorso::Detector;
 			if (_i)
