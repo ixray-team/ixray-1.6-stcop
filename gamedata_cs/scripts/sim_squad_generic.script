@@ -693,7 +693,7 @@ function sim_squad_generic:init_squad_task()
 	if self.board:get_smart_population(smart) > 1 and self:get_script_target() == nil then
 		for k,v in pairs(self.board:get_nearest_smarts(smart)) do
 			--' Если в соседней точке есть враги - то самый раз выдать на него случайное задание!
-			if sim_board.is_point_avail(v, v.player_id) and v.player_name ~= "none" and v.player_name ~= self.player_id then
+			if sim_board.is_point_avail(v, v.player_id) and v.player_name ~= "none" and v.player_name ~= self.player_id and not sim_board.is_neutral_owner(self.player_id, v.player_name) then
 				enemy_quan = enemy_quan + 1
 				local task = tm:select_task("capture_smart", v, player.player_name)
 				task.src_obj = self.squad_id

@@ -605,9 +605,13 @@ function CCaptureSmartTask:get_inited_task(smart, faction, entity_id)
 end
 --' Проверка текущего выполнения квеста
 function CCaptureSmartTask:check_task(tm)
+	local target_obj = self.board.smarts[self.target].smrt
+	if sim_board.is_neutral_owner(self.community, target_obj.player_name) then
+		self:reverse_task()
+		return
+	end
 	self:check_title(self.state == "counter_attack")
 
-	local target_obj = self.board.smarts[self.target].smrt
 	if self.last_check_task == "fail" then
 		target_obj.combat_manager.combat_quest = "nil"
 		return

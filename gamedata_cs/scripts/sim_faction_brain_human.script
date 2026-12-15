@@ -325,7 +325,7 @@ function faction_brain_human:init_player_task(target_data)
 	local eliminate_point	= target_data.eliminate
 	local allies_exist 		= target_data.allies_exist == true
 	local smart 			= target_data.smart
-	if self.faction.random_tasks[smart.id] ~= nil or smart.player_name == self.faction.player_name then
+	if self.faction.random_tasks[smart.id] ~= nil or smart.player_name == self.faction.player_name or sim_board.is_neutral_owner(self.faction.player_name, smart.player_name) then
 		return
 	end
 
