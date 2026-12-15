@@ -1,0 +1,159 @@
+-- Mount as scripts/coc_clock_probe.script on base CoC. See docs/audit/event-clock.md.
+function managers()
+    assert(command_line():find("-overlaypath", 1, true) and command_line():find("-autotest", 1, true))
+    local surge = surge_manager.get_surge_manager()
+    local storm = psi_storm_manager.get_psi_storm_manager()
+    assert(surge.surge_time == 222 and storm.psi_storm_duration == 254, "expected base CoC")
+    assert(not surge.started and not storm.started, "need an idle outdoor save")
+    assert(surge._state_loaded and storm._state_loaded, "load a saved game")
+
+    return {surge=surge, storm=storm}
+end
+
+function check_clock(reload)
+    local events = managers()
+    local surge, storm = events.surge, events.storm
+    local stats = xr_statistic.actor_statistic
+    local surges, storms = stats.surges, stats.storms
+    local start = time_global()
+    local reset = reload
+    local first = true
+
+    local function report(stage)
+        local now = game.get_game_time()
+        local next_surge = surge._delta - now:diffSec(surge.last_surge_time)
+        local next_storm = storm._delta - now:diffSec(storm.last_psi_storm_time)
+        SemiLog(string.format("[clock] %s rate=%.0f counts=%d/%d next=%.0f/%.0f", stage,
+            level.get_time_factor(), stats.surges, stats.storms, next_surge, next_storm))
+
+        return next_surge > 0 and next_storm > 0
+    end
+
+    device():pause(false)
+    -- Avoid death from elapsed time while running the disposable test session.
+    get_console():execute("g_god on")
+    report("loaded")
+
+    local function tick()
+        if first then
+            if not (db.actor and db.actor.afterFirstUpdate and surge.first_update and storm.first_update) then
+                assert(time_global() - start < 6000, "managers did not initialize")
+                return false
+            end
+
+            if not reload then
+                get_console():execute("al_time_factor 43242434")
+            end
+
+            start = time_global()
+            report("first update")
+            first = false
+        end
+
+        local elapsed = time_global() - start
+        if not reset then
+            assert(level.get_time_factor() == 43242432, "clock hijacked")
+            assert(not surge.started and not storm.started, "event started during warp")
+            assert(stats.surges == surges and stats.storms == storms, "repeated events")
+            if elapsed < 3200 then
+                return false
+            end
+
+            report("warp")
+            get_console():execute("al_time_factor 10")
+            start = time_global()
+            reset = true
+            return false
+        end
+
+        assert(level.get_time_factor() == 10, "acceleration restored")
+        if elapsed < 3300 then
+            return false
+        end
+
+        assert(db.actor:alive() and report("settled") and not surge.started and not storm.started)
+        local expected = reload and 0 or 1
+        assert(stats.surges - surges == expected and stats.storms - storms == expected, "missed event or backlog")
+
+        if not reload then
+            get_console():execute("save coc_clock_reset")
+        end
+
+        SemiLog("[clock] PASS reload="..tostring(reload))
+        return true
+    end
+
+    level.add_call(tick, function() end)
+end
+
+function warp()
+    check_clock(false)
+end
+
+function reload()
+    check_clock(true)
+end
+
+-- Force only the event age, keeping CoC's real start, update and finish handlers.
+function normal(psi, override)
+    local events = managers()
+    local manager = psi and events.storm or events.surge
+    local duration = psi and manager.psi_storm_duration or manager.surge_time
+    local function once()
+        UnregisterScriptCallback("actor_on_update", once)
+        level.set_time_factor(30)
+        manager:start(true)
+        assert(manager.started and level.get_time_factor() == 10, "event rate")
+        local elapsed = game.CTime()
+        elapsed:setHMS(0, 0, (duration - 2) * 10)
+        manager.inited_time = game.get_game_time() - elapsed
+        manager:update()
+        assert(manager.started, "early finish")
+
+        local rate = override and 25 or 10
+        if override then
+            get_console():execute("al_time_factor 25")
+        end
+
+        elapsed:setHMS(0, 0, duration * rate)
+        manager.inited_time = game.get_game_time() - elapsed
+        manager:update()
+        assert(not manager.started and manager.finished)
+        assert(level.get_time_factor() == (override and 25 or 30), "wrong restored rate")
+        SemiLog("[clock] normal PASS duration="..duration.." rate="..level.get_time_factor())
+    end
+
+    RegisterScriptCallback("actor_on_update", once)
+end
+
+function surge()
+    normal(false, false)
+end
+
+function storm()
+    normal(true, true)
+end
+
+function expired()
+    local events = managers()
+    local function once()
+        UnregisterScriptCallback("actor_on_update", once)
+        local elapsed = game.CTime()
+        elapsed:setHMS(2, 0, 0)
+        level.set_time_factor(10)
+
+        for _, manager in ipairs({events.surge, events.storm}) do
+            manager.inited_time = game.get_game_time() - elapsed
+            manager.started = true
+            manager.finished = false
+            manager.first_update = false
+            manager.game_time_factor = 43242432
+            manager:update()
+            assert(not manager.started and level.get_time_factor() == 10)
+        end
+
+        SemiLog("[clock] expired PASS")
+    end
+
+    RegisterScriptCallback("actor_on_update", once)
+end
