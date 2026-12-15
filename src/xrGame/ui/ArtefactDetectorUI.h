@@ -79,6 +79,8 @@ class CUIArtefactDetectorElite final : public CUIArtefactDetectorBase, public CU
 public:
 	void update() override;
 	void Draw() override;
+	Fvector2 WorkAreaSize() const { return m_wrk_area->GetWndSize(); }
+	void DrawAt(const Fmatrix& Transform, const Fvector& Origin, const Fvector& Direction);
 
 	void construct(CEliteDetector* p);
 	void Clear();

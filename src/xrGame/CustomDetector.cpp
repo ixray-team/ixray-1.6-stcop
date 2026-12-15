@@ -1,5 +1,6 @@
 #include "StdAfx.h"
 #include "CustomDetector.h"
+#include "EliteDetector.h"
 #include "Inventory.h"
 #include "Actor.h"
 
@@ -72,9 +73,17 @@ void CCustomDetector::shedule_Update(u32 dt)
 
 void CCustomDetector::UpdateWork()
 {
-	if (!IsWorking() || !m_ui || !HudItemData() || GetState() == eHiding)
+	if (!IsWorking() || !m_ui || GetState() == eHiding)
 	{
 		return;
+	}
+	if (!HudItemData())
+	{
+		const auto* Elite = smart_cast<CEliteDetector*>(this);
+		if (!Elite || !Elite->CanDrawWorldScreen())
+		{
+			return;
+		}
 	}
 
 	UpdateAf();
