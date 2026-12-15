@@ -348,6 +348,91 @@ void CActor::steer_Vehicle(float angle)
 	}
 }
 
+WorldHandProp::~WorldHandProp()
+{
+	if (Model)
+	{
+		::Render->model_Delete(Model);
+	}
+}
+
+void WorldHandProp::Update(const char* Section, float Phase)
+{
+	Visible = false;
+	if (!Section || !*Section || g_dedicated_server)
+	{
+		return;
+	}
+	if (Profile != Section)
+	{
+		if (Model)
+		{
+			::Render->model_Delete(Model);
+		}
+		Profile = Section;
+		if (!pSettings->section_exist(Section))
+		{
+			return;
+		}
+		const char* Name = READ_IF_EXISTS(pSettings, r_string, Section, "visual", nullptr);
+		if (!Name || !*Name || !FS.exist("$game_meshes$", Name))
+		{
+			return;
+		}
+		Bone = pSettings->r_string(Section, "bone");
+		const Fvector Rotation = pSettings->r_fvector3(Section, "orientation");
+		Offset.setHPB(VPUSH(Fvector(Rotation).mul(PI / 180.f)));
+		Offset.translate_over(pSettings->r_fvector3(Section, "position"));
+		Window = pSettings->r_fvector2(Section, "window");
+		Model = ::Render->model_Create(Name);
+		if (READ_IF_EXISTS(pSettings, r_bool, "world_torso", "trace", false))
+		{
+			Msg("* [world_torso] prop %s %s", Section, Model ? Name : "missing");
+		}
+		if (Model && Model->dcast_PKinematicsAnimated())
+		{
+			auto* Animated = Model->dcast_PKinematicsAnimated();
+			const MotionID Clip = Animated->ID_Cycle_Safe("use");
+			if (Clip)
+			{
+				Animated->PlayCycle(Clip, false);
+			}
+		}
+	}
+	Visible = Model && Phase >= Window.x && Phase < Window.y;
+	if (Visible)
+	{
+		if (auto* Animated = Model->dcast_PKinematicsAnimated())
+		{
+			Animated->UpdateTracks();
+			if (auto* Blend = Animated->LL_PartBlend(0, 0))
+			{
+				Blend->speed = 0.f;
+				Blend->SetPhase(Phase);
+			}
+		}
+	}
+}
+
+IRenderVisual* WorldHandProp::Visual(CActor& Owner, Fmatrix& Transform) const
+{
+	if (!Visible || !Model || !Owner.g_Alive() || !Owner.Visual())
+	{
+		return nullptr;
+	}
+	auto* Skeleton = Owner.Visual()->dcast_PKinematics();
+	const u16 Id = Skeleton ? Skeleton->LL_BoneID(Bone.c_str()) : BI_NONE;
+	if (Id == BI_NONE)
+	{
+		return nullptr;
+	}
+	Fmatrix Hand;
+	Skeleton->Bone_GetAnimPos(Hand, Id, u8(-1), false);
+	Transform.mul_43(Hand, Offset);
+	Transform.mulA_43(Owner.XFORM());
+	return Model;
+}
+
 void legs_play_callback(CBlend* blend)
 {
 	CActor* object = (CActor*)blend->CallbackParam;
@@ -391,6 +476,10 @@ const char* mov_state[] ={
 void CActor::g_SetAnimation( u32 mstate_rl )
 {
 	WorldGesture = 0.f;
+	if (m_anims && (m_bAnimOverride || !g_Alive()))
+	{
+		m_anims->HandProp.Update(nullptr, 0.f);
+	}
 	if (m_bAnimOverride)
 	{
 		return;
@@ -750,6 +839,8 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 				M_torso = TW->moving[moving_idx];
 		}
 	}
+	const char* Prop = nullptr;
+	CHudItemAnimator* UsingItem = nullptr;
 	const WorldTorso& World = m_anims->World;
 	if (World.Enabled() && !(mstate_rl & mcClimb) && !m_bAnimTorsoPlayed && (!M_legs || M_torso != M_legs) && IsFocused())
 	{
@@ -772,6 +863,28 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 				Action = "holster_0";
 			}
 			M_torso = World.Select(M_torso, WorldTorso::Pda, Crouched, Action);
+		}
+		else if (Animator && Animator == HudAnimator()->ItemAnimator())
+		{
+			const auto Section = Animator->GetSection();
+			if (Section.size() && pSettings->section_exist("world_torso_items") && pSettings->line_exist("world_torso_items", *Section))
+			{
+				const char* Action = pSettings->r_string("world_torso_items", *Section);
+				MotionID ItemMotion = World.Select(MotionID(), WorldTorso::Item, Crouched, Action);
+				if (!ItemMotion && Crouched)
+				{
+					ItemMotion = World.Select(MotionID(), WorldTorso::Item, false, Action);
+				}
+				if (ItemMotion)
+				{
+					M_torso = ItemMotion;
+					UsingItem = HudAnimator()->ItemAnimator();
+					if (pSettings->section_exist("world_item_props"))
+					{
+						Prop = READ_IF_EXISTS(pSettings, r_string, "world_item_props", *Section, nullptr);
+					}
+				}
+			}
 		}
 		else if (auto* DeviceItem = GetDevice(true); DeviceItem && !DeviceItem->IsHidden())
 		{
@@ -842,6 +955,19 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 			m_current_torso_blend = Visual()->dcast_PKinematicsAnimated()->PlayCycle(M_torso);
 
 		m_current_torso = M_torso;
+	}
+
+	if (Prop && m_current_torso_blend && m_current_torso_blend->motionID == M_torso)
+	{
+		if (UsingItem)
+		{
+			m_current_torso_blend->SetPhase(UsingItem->WorldPhase());
+		}
+		m_anims->HandProp.Update(Prop, m_current_torso_blend->GetPhase());
+	}
+	else
+	{
+		m_anims->HandProp.Update(nullptr, 0.f);
 	}
 
 	// The model restarts each repetition even when the torso motion ID stays the same.

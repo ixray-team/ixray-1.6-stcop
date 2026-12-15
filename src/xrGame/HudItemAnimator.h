@@ -13,6 +13,14 @@ public:
 	virtual void Load() override;
 	void Update();
 	void StartAnimator(const shared_str& section);
+	float WorldPhase() const
+	{
+		if (!m_bIsPlaying || !m_bStopAtEndAnimIsRunning || m_dwMotionEndTm == m_dwMotionStartTm)
+		{
+			return 1.f;
+		}
+		return std::min(1.f, float(Device.dwTimeGlobal - m_dwMotionStartTm) / float(m_dwMotionEndTm - m_dwMotionStartTm));
+	}
 	virtual void StopAnimator() override;
 
 	virtual CHudItemAnimator* cast_item_animator() override { return this; }

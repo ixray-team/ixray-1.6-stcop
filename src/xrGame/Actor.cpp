@@ -2898,8 +2898,12 @@ void CActor::shedule_Update	(u32 DT)
 #include "debug_renderer.h"
 namespace
 {
-	IRenderVisual* GetActorPdaVisual(CActor& Owner, Fmatrix& Transform)
+	IRenderVisual* GetActorHandVisual(CActor& Owner, const SActorMotions& Motions, Fmatrix& Transform)
 	{
+		if (auto* Prop = Motions.HandProp.Visual(Owner, Transform))
+		{
+			return Prop;
+		}
 		auto* Manager = Owner.HudAnimator();
 		auto* Pda = Manager ? Manager->PdaAnimator() : nullptr;
 		return Pda ? Pda->WorldVisual(Transform) : nullptr;
@@ -2914,7 +2918,7 @@ void CActor::renderable_Render()
 	if (!HUDview())
 	{
 		Fmatrix Transform;
-		if (auto* Model = GetActorPdaVisual(*this, Transform))
+		if (auto* Model = GetActorHandVisual(*this, *m_anims, Transform))
 		{
 			::Render->set_Transform(&Transform);
 			::Render->add_Visual(Model);
@@ -2929,7 +2933,7 @@ void CActor::CollectShadowVisuals(const ShadowVisualSink& Submit)
 	inherited::CollectShadowVisuals(Submit);
 	CollectInventoryShadowVisuals(Submit, this == Actor());
 	Fmatrix Transform;
-	if (auto* Model = GetActorPdaVisual(*this, Transform))
+	if (auto* Model = GetActorHandVisual(*this, *m_anims, Transform))
 	{
 		Submit(Model, Transform);
 	}
