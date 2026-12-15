@@ -421,6 +421,8 @@ public:
 
 private:
 	bool StartWeatherEffect(shared_str Name, float Remaining);
+	void UpdateSunDirection();
+	CEnvDescriptor* WeatherEffectSun[2] = {};
 	float WeatherEffectStartAngle = 0.f;
 	float WeatherEffectAngleDuration = 0.f;
 };

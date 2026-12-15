@@ -237,6 +237,7 @@ CEnvironment::~CEnvironment	()
 
 void CEnvironment::Invalidate()
 {
+	WeatherEffectSun[0] = WeatherEffectSun[1] = nullptr;
 	bWFX					= false;
 	Current[0]				= 0;
 	Current[1]				= 0;
@@ -419,6 +420,10 @@ bool CEnvironment::StartWeatherEffect(shared_str Name, float Remaining)
 	{
 		SelectEnvs(CurrentWeather, Background[0], Background[1], Begin);
 	}
+
+	// Keep the original key times, including a transition between two cycles.
+	WeatherEffectSun[0] = Background[0];
+	WeatherEffectSun[1] = Background[1];
 
 	// Two sky textures can be blended at once. Fade out the weaker one first,
 	// then blend the dominant sky into the first authored effect frame.
@@ -638,10 +643,7 @@ void CEnvironment::OnFrame()
 	float					current_weight;
 	lerp					(current_weight);
 
-	// Igor. Dynamic sun position. 
-	const static bool isReadSunConfig = EngineExternal()[EEngineExternalEnvironment::ReadSunConfig];
-	if (!isReadSunConfig && !::Render->is_sun_static() && !CurrentEnv->old_style)
-		calculate_dynamic_sun_dir();
+	UpdateSunDirection();
 
 	VERIFY2(CurrentEnv->sun_dir.y < 0, "Invalid sun direction settings in lerp");
 
@@ -656,6 +658,48 @@ void CEnvironment::OnFrame()
 
 	// ******************** Environment params (setting)
 	m_pRender->OnFrame(*this);
+}
+
+void CEnvironment::UpdateSunDirection()
+{
+	// Keep the effect lighting while sampling the sun along its normal path.
+	auto* Past = bWFX ? WeatherEffectSun[0] : Current[0];
+	auto* Next = bWFX ? WeatherEffectSun[1] : Current[1];
+	if (!Past || !Next)
+	{
+		return;
+	}
+
+	static const bool ReadSunConfig = EngineExternal()[EEngineExternalEnvironment::ReadSunConfig];
+	if (!ReadSunConfig && !::Render->is_sun_static() && !Past->old_style)
+	{
+		calculate_dynamic_sun_dir();
+		return;
+	}
+
+	// StopWFX can return the sky to a future key. Follow the underlying
+	// cycle until the regular sky keys bracket game time again.
+	if (TimeDiff(Past->exec_time, fGameTime) > TimeDiff(Past->exec_time, Next->exec_time))
+	{
+		auto Cycle = WeatherCycles.find(CurrentCycleName);
+		if (Cycle == WeatherCycles.end() || Cycle->second.empty())
+		{
+			return;
+		}
+		SelectEnvs(&Cycle->second, Past, Next, fGameTime);
+		if (bWFX)
+		{
+			WeatherEffectSun[0] = Past;
+			WeatherEffectSun[1] = Next;
+		}
+	}
+	else if (!bWFX)
+	{
+		return;
+	}
+
+	const float Weight = TimeWeight(fGameTime, Past->exec_time, Next->exec_time);
+	CurrentEnv->sun_dir.lerp(Past->sun_dir, Next->sun_dir, Weight).normalize();
 }
 
 void CEnvironment::calculate_dynamic_sun_dir()
