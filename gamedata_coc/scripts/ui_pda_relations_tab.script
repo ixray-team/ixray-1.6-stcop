@@ -166,7 +166,7 @@ end
 
 function pda_relations_tab:autoupdate()
 	local id_to_code = {}
-	local clist = axr_companions.list_actor_squad_by_id()
+	local clist = coc_companions.list_actor_squad_by_id()
 	for i=1,24 do -- should be row*col from ui_companion_row
 		local se_obj = clist[i] and alife_object(clist[i])
 		if (se_obj and IsStalker(nil,se_obj:clsid()) and se_obj:alive()) then
@@ -474,7 +474,7 @@ function pda_relations_tab:CreateContextMenu(npc,id)
 	
 	action_1__2_5 = function()
 		local mode = npc:has_info("npcx_beh_substate_stealth") and 0 or 1
-		axr_companions.set_companion_squad_stealth_mode(mode,npc,squad)
+		coc_companions.set_companion_squad_stealth_mode(mode,npc,squad)
 		self:Reset()	
 	end
 	
@@ -484,13 +484,13 @@ function pda_relations_tab:CreateContextMenu(npc,id)
 	
 	action_1__2_2_2 = function()
 		local mode = npc:has_info("npcx_beh_wait") and 2 or 1
-		axr_companions.set_companion_squad_move_mode(mode,npc,squad)
+		coc_companions.set_companion_squad_move_mode(mode,npc,squad)
 		self:Reset()	
 	end
 	
 	action_1__2_2_3 = function()
 		local mode = npc:has_info("npcx_beh_distance_far") and 0 or 1
-		axr_companions.set_companion_squad_distance_mode(mode,npc,squad)
+		coc_companions.set_companion_squad_distance_mode(mode,npc,squad)
 		self:Reset()	
 	end
 	
@@ -499,17 +499,17 @@ function pda_relations_tab:CreateContextMenu(npc,id)
 	end
 	
 	action_1__2_3_2 = function()
-		axr_companions.set_companion_squad_combat_mode(2,npc,squad)
+		coc_companions.set_companion_squad_combat_mode(2,npc,squad)
 		self:Reset()
 	end
 
 	action_1__2_3_3 = function()
-		axr_companions.set_companion_squad_combat_mode(3,npc,squad)
+		coc_companions.set_companion_squad_combat_mode(3,npc,squad)
 		self:Reset()
 	end
 
 	action_1__2_3_4 = function()
-		axr_companions.set_companion_squad_combat_mode(1,npc,squad)
+		coc_companions.set_companion_squad_combat_mode(1,npc,squad)
 		self:Reset()
 	end
 	
@@ -519,13 +519,13 @@ function pda_relations_tab:CreateContextMenu(npc,id)
 	
 	action_1__2_4_2 = function()
 		local mode = npc:has_info("npcx_beh_gather_items") and 0 or 1
-		axr_companions.set_companion_squad_gather_mode(mode,npc,squad)
+		coc_companions.set_companion_squad_gather_mode(mode,npc,squad)
 		self:Reset()	
 	end
 
 	action_1__2_4_3 = function()
 		local mode = npc:has_info("npcx_beh_loot_corpses") and 0 or 1
-		axr_companions.set_companion_squad_loot_mode(mode,npc,squad)
+		coc_companions.set_companion_squad_loot_mode(mode,npc,squad)
 		self:Reset()	
 	end
 
@@ -600,15 +600,15 @@ function pda_relations_tab:CreateContextMenuAll()
 	end
 	
 	action_1__2_5 = function()
-		for k,squad in pairs(axr_companions.companion_squads) do
-			axr_companions.set_companion_squad_stealth_mode(1,nil,squad)
+		for k,squad in pairs(coc_companions.companion_squads) do
+			coc_companions.set_companion_squad_stealth_mode(1,nil,squad)
 		end
 		self:Reset()
 	end
 
 	action_1__2_6 = function()
-		for k,squad in pairs(axr_companions.companion_squads) do
-			axr_companions.set_companion_squad_stealth_mode(2,nil,squad)
+		for k,squad in pairs(coc_companions.companion_squads) do
+			coc_companions.set_companion_squad_stealth_mode(2,nil,squad)
 		end
 		self:Reset()
 	end
@@ -618,29 +618,29 @@ function pda_relations_tab:CreateContextMenuAll()
 	end
 	
 	action_1__2_2_2 = function()
-		for k,squad in pairs(axr_companions.companion_squads) do
-			axr_companions.set_companion_squad_move_mode(2,nil,squad)
+		for k,squad in pairs(coc_companions.companion_squads) do
+			coc_companions.set_companion_squad_move_mode(2,nil,squad)
 		end
 		self:Reset()
 	end
 	
 	action_1__2_2_3 = function()
-		for k,squad in pairs(axr_companions.companion_squads) do
-			axr_companions.set_companion_squad_move_mode(1,nil,squad)
+		for k,squad in pairs(coc_companions.companion_squads) do
+			coc_companions.set_companion_squad_move_mode(1,nil,squad)
 		end
 		self:Reset()
 	end
 
 	action_1__2_2_4 = function()
-		for k,squad in pairs(axr_companions.companion_squads) do
-			axr_companions.set_companion_squad_distance_mode(1,nil,squad)
+		for k,squad in pairs(coc_companions.companion_squads) do
+			coc_companions.set_companion_squad_distance_mode(1,nil,squad)
 		end
 		self:Reset()	
 	end
 	
 	action_1__2_2_5 = function()
-		for k,squad in pairs(axr_companions.companion_squads) do
-			axr_companions.set_companion_squad_distance_mode(2,nil,squad)
+		for k,squad in pairs(coc_companions.companion_squads) do
+			coc_companions.set_companion_squad_distance_mode(2,nil,squad)
 		end
 		self:Reset()	
 	end
@@ -650,22 +650,22 @@ function pda_relations_tab:CreateContextMenuAll()
 	end
 	
 	action_1__2_3_2 = function()
-		for k,squad in pairs(axr_companions.companion_squads) do
-			axr_companions.set_companion_squad_combat_mode(2,nil,squad)
+		for k,squad in pairs(coc_companions.companion_squads) do
+			coc_companions.set_companion_squad_combat_mode(2,nil,squad)
 		end
 		self:Reset()
 	end
 
 	action_1__2_3_3 = function()
-		for k,squad in pairs(axr_companions.companion_squads) do
-			axr_companions.set_companion_squad_combat_mode(3,nil,squad)
+		for k,squad in pairs(coc_companions.companion_squads) do
+			coc_companions.set_companion_squad_combat_mode(3,nil,squad)
 		end
 		self:Reset()
 	end
 
 	action_1__2_3_4 = function()
-		for k,squad in pairs(axr_companions.companion_squads) do
-			axr_companions.set_companion_squad_combat_mode(1,nil,squad)
+		for k,squad in pairs(coc_companions.companion_squads) do
+			coc_companions.set_companion_squad_combat_mode(1,nil,squad)
 		end
 		self:Reset()
 	end
@@ -675,29 +675,29 @@ function pda_relations_tab:CreateContextMenuAll()
 	end
 	
 	action_1__2_4_2 = function()
-		for k,squad in pairs(axr_companions.companion_squads) do
-			axr_companions.set_companion_squad_gather_mode(1,nil,squad)
+		for k,squad in pairs(coc_companions.companion_squads) do
+			coc_companions.set_companion_squad_gather_mode(1,nil,squad)
 		end
 		self:Reset()	
 	end
 
 	action_1__2_4_3 = function()
-		for k,squad in pairs(axr_companions.companion_squads) do
-			axr_companions.set_companion_squad_gather_mode(2,nil,squad)
+		for k,squad in pairs(coc_companions.companion_squads) do
+			coc_companions.set_companion_squad_gather_mode(2,nil,squad)
 		end
 		self:Reset()	
 	end
 	
 	action_1__2_4_4 = function()
-		for k,squad in pairs(axr_companions.companion_squads) do
-			axr_companions.set_companion_squad_loot_mode(1,nil,squad)
+		for k,squad in pairs(coc_companions.companion_squads) do
+			coc_companions.set_companion_squad_loot_mode(1,nil,squad)
 		end
 		self:Reset()	
 	end
 	
 	action_1__2_4_5 = function()
-		for k,squad in pairs(axr_companions.companion_squads) do
-			axr_companions.set_companion_squad_loot_mode(2,nil,squad)
+		for k,squad in pairs(coc_companions.companion_squads) do
+			coc_companions.set_companion_squad_loot_mode(2,nil,squad)
 		end
 		self:Reset()	
 	end

@@ -189,7 +189,7 @@ function action_beh:set_desired_target()
 		local se_obj = sim:object(self.object:id())
 		if (se_obj) then
 			local prev_squad_id = 0
-			for _id,squad in spairs(axr_companions.companion_squads, function(t,a,b) return a < b end) do
+			for _id,squad in spairs(coc_companions.companion_squads, function(t,a,b) return a < b end) do
 				if (squad and squad.commander_id) then
 					local cid = squad:commander_id()
 					if not (xrs_kill_wounded.hostage_list[cid]) then

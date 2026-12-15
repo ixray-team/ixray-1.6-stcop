@@ -105,7 +105,7 @@ function sim_squad_scripted:get_script_target()
 	end 
 	
 	-- prevent companions from moving to actor if they cannot teleport and actor is not on same level
-	if (axr_companions.companion_squads[self.id]) then
+	if (coc_companions.companion_squads[self.id]) then
 		local se_obj = alife_object(self:commander_id())
 		if (self.online ~= true) and (se_obj and utils.se_obj_load_var(se_obj.id,se_obj:name(),"companion_cannot_teleport")) then
 			return self.id
@@ -970,7 +970,7 @@ function sim_squad_scripted:can_switch_offline()
 	end
 	
 	-- companions
-	if (axr_companions.companion_squads[self.id]) then 
+	if (coc_companions.companion_squads[self.id]) then
 		return false 
 	end
 
@@ -995,7 +995,7 @@ function sim_squad_scripted:can_switch_online()
 	end
 	
 	-- companions
-	if (axr_companions.companion_squads[self.id]) then 
+	if (coc_companions.companion_squads[self.id]) then
 		return true 
 	end
 	

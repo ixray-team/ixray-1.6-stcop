@@ -1161,7 +1161,7 @@ end
 function initialize_obj(obj, st, loaded, actor, stype)
 	if (IsStalker(obj)) then
 		if (obj:has_info("npcx_is_companion")) then 
-			axr_companions.setup_companion_logic(obj,st,loaded)
+			coc_companions.setup_companion_logic(obj,st,loaded)
 			return
 		end
 	end

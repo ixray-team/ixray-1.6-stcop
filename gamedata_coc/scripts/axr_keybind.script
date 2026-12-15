@@ -27,44 +27,33 @@ action = {}
 ------------------------------------------------------------------
 function action.companion_cycle_combat_mode(p)
 	if (p==1) then 
-		axr_companions.cycle_companions_combat_mode()
+		coc_companions.cycle_companions_combat_mode()
 	end
 end
 
 function action.companion_cycle_move_mode(p)
 	if (p==1) then 
-		axr_companions.cycle_companions_move_mode()
+		coc_companions.cycle_companions_move_mode()
 	end
 end
 
 function action.companion_move_to_point(p)
-	axr_companions.move_to_point(p)
+	coc_companions.move_to_point(p)
 end
 
 function action.companion_cycle_stealth(p)
 	if not (p==1) then
 		return 
 	end
-	axr_companions.cycle_companions_stealth_mode()
+	coc_companions.cycle_companions_stealth_mode()
 end
 
 function action.companion_cycle_looting(p)
-	if not (p==1) then
-		return 
-	end
-	for id,squad in pairs(axr_companions.companion_squads) do 
-		if (squad and squad.commander_id) then
-			for k in squad:squad_members() do
-				if not (xrs_kill_wounded.hostage_list[k.id]) then
-					st = db.storage[k.id]
-					local member = st and st.object
-					if (member and member:alive()) then
-						axr_companions.switch_companion_gather_items(member)
-						axr_companions.switch_companion_loot_corpses(member)
-					end
-				end
-			end
-		end
+	if p == 1 then
+		coc_companions.for_each_companion(function(member)
+			coc_companions.switch_companion_gather_items(member)
+			coc_companions.switch_companion_loot_corpses(member)
+		end)
 	end
 end
 

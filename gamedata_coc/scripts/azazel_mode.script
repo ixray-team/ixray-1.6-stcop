@@ -41,7 +41,7 @@ function actor_on_before_death(whoID,flags)
 		local se_obj = sim:object(i)
 		if (se_obj and IsStalker(nil,se_obj:clsid()) and se_obj:alive() and se_obj:community() ~= "zombied" and se_obj.group_id ~= alife_const.invalid_object_id) then 
 			if (IsSurvivalMode() or get_object_story_id(se_obj.group_id) == nil) then
-				if (axr_companions.companion_squads[se_obj.group_id]) then 
+				if (coc_companions.companion_squads[se_obj.group_id]) then
 					table.insert(squad_mates,se_obj.id)
 				--elseif (se_obj:community() == character_community(db.actor):sub(7)) then 
 					--table.insert(faction_mates,se_obj.id)
@@ -90,7 +90,7 @@ function actor_on_before_death(whoID,flags)
 		-- ["main_story_7_mon_con_documents"] = true
 	}
 	
-	axr_companions.remove_all_from_actor_squad()
+	coc_companions.remove_all_from_actor_squad()
 	
 	local se_obj = sim:object(t[math.random(#t)])
 	
@@ -98,14 +98,14 @@ function actor_on_before_death(whoID,flags)
 	local squad = sim:object(se_obj.group_id)
 	if (squad) then
 		SIMBOARD:assign_squad_to_smart(squad, nil)
-		axr_companions.companion_squads[squad.id] = squad
+		coc_companions.companion_squads[squad.id] = squad
 		for k in squad:squad_members() do 
 			if (k.id ~= se_obj.id) then
-				axr_companions.non_task_companions[k.id] = true
+				coc_companions.non_task_companions[k.id] = true
 				utils.se_obj_save_var(k.id,k.object:name(),"companion",true)
 				local member = db.storage[k.id] and db.storage[k.id].object 
 				if (member) then
-					axr_companions.setup_companion_logic(member,db.storage[k.id],false)
+					coc_companions.setup_companion_logic(member,db.storage[k.id],false)
 				end
 			end
 		end
