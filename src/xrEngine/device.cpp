@@ -362,14 +362,14 @@ void CRenderDevice::CalculateTransforms()
 		m_pRender->SetCacheXformOld(mView_old, mProject_old);
 	}
 
-	mProject_hud.build_projection(deg2rad(psHUD_FOV), Device.fASPECT, 
-		Device.fHUDViewportNear, g_pGamePersistent->Environment().CurrentEnv->far_plane);
+	const float HudFov = deg2rad(psHUD_FOV * HudFovScale);
+	const float FarPlane = g_pGamePersistent->Environment().CurrentEnv->far_plane;
 
+	mProject_hud.build_projection(HudFov, fASPECT, fHUDViewportNear, FarPlane);
 	mView_hud.set(mView);
 	mFullTransform_hud.mul(mProject_hud, mView_hud);
 
-	mFullTransform_hud_special.mul(Fmatrix().build_projection(deg2rad(psHUD_FOV), Device.fASPECT,
-		Device.fViewportNear, g_pGamePersistent->Environment().CurrentEnv->far_plane), mView_hud);
+	mFullTransform_hud_special.mul(Fmatrix().build_projection(HudFov, fASPECT, fViewportNear, FarPlane), mView_hud);
 	mInv3x4FullTransform_hud_special.invert(mFullTransform_hud_special);
 
 	mView_saved = mView;
@@ -610,6 +610,15 @@ void CRenderDevice::FrameMove()
 	// don't touch! some hud & graphics artefacts can be without clamp.
 	clamp(fTimeDelta, EPS_S, .1f);
 	clamp(fTimeDeltaSmoothing, EPS_S, .1f);
+
+	if (HudFovScale != TargetHudFovScale)
+	{
+		HudFovScale = CCameraManager::ApplyFovInertia(HudFovScale, TargetHudFovScale);
+		if (fsimilar(HudFovScale, TargetHudFovScale))
+		{
+			HudFovScale = TargetHudFovScale;
+		}
+	}
 
 	fTimeGlobal = TimerGlobal.GetElapsed_sec();
 	u32 _old_global = dwTimeGlobal;

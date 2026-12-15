@@ -352,6 +352,7 @@ void CUITalkWnd::Show(bool status)
 			SavedFov = g_fov;
 			HasTalkFov = true;
 			g_fov = SavedFov * m_talkFovScale;
+			Device.SetHudFovScale(m_talkFovScale);
 		}
 	}
 	else
@@ -406,6 +407,7 @@ void CUITalkWnd::RestoreTalkEffects()
 	if (HasTalkFov)
 	{
 		g_fov = SavedFov;
+		Device.SetHudFovScale(1.f);
 		HasTalkFov = false;
 	}
 	if (HasTalkDof)

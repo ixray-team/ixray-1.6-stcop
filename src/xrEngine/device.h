@@ -241,6 +241,7 @@ public:
 	void End								();
 	void FrameMove							();
 	void CalculateTransforms				();
+	void SetHudFovScale(float Scale) { TargetHudFovScale = Scale; }
 	void overdrawBegin						();
 	void overdrawEnd						();
 
@@ -332,6 +333,8 @@ public:
 
 private:
 	xr_vector<xr_delegate<void()>> RenderPreparationCallbacks;
+	float HudFovScale = 1.f;
+	float TargetHudFovScale = 1.f;
 			void					message_loop		();
 virtual		void			_BCL	AddSeqFrame			( pureFrame* f, bool mt );
 virtual		void			_BCL	RemoveSeqFrame		( pureFrame* f );

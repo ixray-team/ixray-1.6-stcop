@@ -23,7 +23,7 @@ DialogFovScale = 0.75 ; FOV scaling coefficient. Lower value -> stronger "zoom" 
 TalkDof = 0.0, 0.5, 5.0, 0.0 ; Background blur parameters (Depth of Field)
 ```
 
-Here you can adjust the magnification strength and blur strength. If you set `DialogFovScale = 1`, the magnification will disappear
+`DialogFovScale` applies the same multiplier to the world and first-person HUD fields of view. At `0.75`, both fields of view smoothly narrow by 25%. The hands stay in place, so part of the held item may fall outside the frame. Set it to `1` to disable the zoom.
 <br><br>
 Besides, to disable focus for a specific NPC, just add `focus_on_npc = false` to the NPC spawn section
 <br>
