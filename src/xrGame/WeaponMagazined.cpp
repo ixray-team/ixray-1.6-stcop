@@ -1992,7 +1992,7 @@ void CWeaponMagazined::OnShot()
 			}
 		}
 	}
-	else
+	else if (!IsMisfire())
 	{
 		StartShellParticle(ParentLinearVelocity());
 	}
