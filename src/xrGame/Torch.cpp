@@ -1,5 +1,6 @@
 #include "StdAfx.h"
 #include "Torch.h"
+#include "Level.h"
 #include "Actor.h"
 #include "../xrEngine/LightAnimLibrary.h"
 #include "../xrEngine/CameraBase.h"
@@ -318,6 +319,23 @@ void CTorch::UpdateCL()
 			offset.mad(M.i, TORCH_OFFSET.x);
 			offset.mad(M.j, TORCH_OFFSET.y);
 			offset.mad(M.k, TORCH_OFFSET.z);
+			if (actor->HUDview())
+			{
+				// Keep the light on the camera side of walls without changing its normal offset.
+				const Fvector& Eye = actor->cam_Active()->vPosition;
+				Fvector Delta;
+				Delta.sub(offset, Eye);
+				const float Distance = Delta.magnitude();
+				if (Distance > EPS_L)
+				{
+					Delta.div(Distance);
+					collide::rq_result Hit;
+					if (Level().ObjectSpace.RayPick(Eye, Delta, Distance, collide::rqtStatic, Hit, actor))
+					{
+						offset.mad(Eye, Delta, std::max(0.f, Hit.range - 0.02f));
+					}
+				}
+			}
 			light_render->set_position(offset);
 
 			offset = M.c;
