@@ -1049,7 +1049,6 @@ public:
 		};
 		ELatch			LatchMode;
 		dJointID		LatchJoint;
-		bool			LatchJointInIsland;
 		// Start time of the pending latch retry; bounds the retry before the
 		// door falls back to the legacy deactivation scheme.
 		u32				LatchPendingStart;
@@ -1207,7 +1206,6 @@ virtual void ApplyDamage(u16 level);
 			no_deactivate = false;
 			LatchMode = LatchNone;
 			LatchJoint = nullptr;
-			LatchJointInIsland = false;
 			LatchPendingStart = 0;
 			DeferredUnlatch = false;
 			DeferredLatch = false;

@@ -1008,6 +1008,8 @@ bool CCar::SDoor::IsLatchPermanentlyImpossible() const
 	if (Parent == nullptr || Leaf == nullptr)
 		return true;
 
+	// Latching needs a dynamic parent; a fixed parent always uses the legacy
+	// deactivation path.
 	if (Parent->isFixed())
 		return true;
 
@@ -1016,16 +1018,13 @@ bool CCar::SDoor::IsLatchPermanentlyImpossible() const
 
 	const dBodyID ParentBody = Parent->get_body();
 	const dBodyID LeafBody = Leaf->get_body();
-	if (ParentBody == nullptr || LeafBody == nullptr)
-		return false;
-
-	if (ParentBody->world != nullptr && LeafBody->world != nullptr &&
-		ParentBody->world != LeafBody->world)
+	if (ParentBody == nullptr || LeafBody == nullptr ||
+		ParentBody->world == nullptr || LeafBody->world == nullptr)
 	{
-		return true;
+		return false;
 	}
 
-	return false;
+	return ParentBody->world != LeafBody->world;
 }
 
 bool CCar::SDoor::CanLatch() const
@@ -1033,32 +1032,33 @@ bool CCar::SDoor::CanLatch() const
 	if (!no_deactivate || joint == nullptr || LatchJoint != nullptr)
 		return false;
 
-	if (IsDoorPhysicsProcessing())
-		return false;
-
-	if (IsLatchPermanentlyImpossible())
+	if (IsDoorPhysicsProcessing() || IsLatchPermanentlyImpossible())
 		return false;
 
 	CPhysicsElement* Leaf = joint->PSecond_element();
 	CPhysicsElement* Parent = joint->PFirst_element();
-	if (Leaf == nullptr || !Leaf->isActive())
-		return false;
-
-	if (Parent == nullptr || !Parent->isActive() || Parent->isFixed())
+	if (Leaf == nullptr || Parent == nullptr || !Leaf->isActive() || !Parent->isActive())
 		return false;
 
 	const dBodyID LeafBody = Leaf->get_body();
 	const dBodyID ParentBody = Parent->get_body();
-	if (LeafBody == nullptr || LeafBody->world == nullptr)
+	if (LeafBody == nullptr || LeafBody->world == nullptr ||
+		ParentBody == nullptr || ParentBody->world == nullptr)
+	{
 		return false;
-
-	if (ParentBody == nullptr || ParentBody->world == nullptr)
-		return false;
+	}
 
 	if (LeafBody->world != ParentBody->world)
 		return false;
 
-	return true;
+	// The latch joint is owned by the door shell island; it can only be added
+	// while that island is active and holds the leaf body.
+	CPHShell* Shell = static_cast<CPHShell*>(GetDoorShell());
+	if (Shell == nullptr)
+		return false;
+
+	CPHIsland& Island = Shell->Island();
+	return Island.IsActive() && Island.DWorld() == LeafBody->world;
 }
 
 bool CCar::SDoor::SnapLeafToClosedPose()
@@ -1102,7 +1102,7 @@ bool CCar::SDoor::TryLatch()
 
 	CPhysicsElement* Leaf = joint->PSecond_element();
 	CPhysicsElement* Parent = joint->PFirst_element();
-	const dBodyID ParentBody = !Parent->isFixed() ? Parent->get_body() : nullptr;
+	const dBodyID ParentBody = Parent->get_body();
 	const dBodyID LeafBody = Leaf->get_body();
 	if (ParentBody == nullptr || LeafBody == nullptr || ParentBody->world == nullptr ||
 		LeafBody->world == nullptr || ParentBody->world != LeafBody->world)
@@ -1110,44 +1110,32 @@ bool CCar::SDoor::TryLatch()
 		return false;
 	}
 
+	CPHShell* Shell = static_cast<CPHShell*>(GetDoorShell());
+	if (Shell == nullptr)
+		return false;
+
+	CPHIsland& Island = Shell->Island();
+	if (!Island.IsActive() || Island.DWorld() != LeafBody->world)
+		return false;
+
 	dJointID NewJoint = dJointCreateFixed(0, 0);
 	if (NewJoint == nullptr)
 		return false;
 
 	dJointAttach(NewJoint, ParentBody, LeafBody);
 	dJointSetFixed(NewJoint);
-
-	bool InIsland = false;
-	if (CPHShell* Shell = static_cast<CPHShell*>(GetDoorShell()))
-	{
-		if (Shell->Island().IsActive() && Shell->Island().DWorld() == LeafBody->world)
-		{
-			Shell->Island().AddJoint(NewJoint);
-			InIsland = true;
-		}
-	}
-
-	if (!InIsland)
-	{
-		if (NewJoint->world != nullptr)
-		{
-			dJointDestroy(NewJoint);
-			return false;
-		}
-		dWorldAddJoint(LeafBody->world, NewJoint);
-	}
-
+	Island.AddJoint(NewJoint);
 	LatchJoint = NewJoint;
-	LatchJointInIsland = InIsland;
 
 	// The hinge is no longer needed while the leaf is pinned, and it would
 	// otherwise fight the fixed joint. Only deactivate it after the fixed joint
 	// has been registered so a failure leaves the door on its hinge.
 	joint->Deactivate();
 
-	// The fixed joint holds the leaf; the body stays enabled without waking the
-	// shell through CPHElement::Enable().
-	dBodyEnable(LeafBody);
+	// The fixed joint holds the leaf; keep it enabled only when its parent is
+	// simulated, so a loaded sleeping shell is not woken by a single door leaf.
+	if (dBodyIsEnabled(ParentBody))
+		dBodyEnable(LeafBody);
 
 	LatchMode = LatchFixed;
 	LatchPendingStart = 0;
@@ -1156,6 +1144,7 @@ bool CCar::SDoor::TryLatch()
 	DeferredActivate = false;
 	DeferredMotor = false;
 	DeferredMotorWake = MotorWakeNone;
+	DeferredAirResistance = false;
 
 	RemoveFromUpdate();
 	real_close_time = 0;
@@ -1235,25 +1224,20 @@ void CCar::SDoor::RetryLatch()
 void CCar::SDoor::RemoveLatchJoint()
 {
 	if (LatchJoint == nullptr)
-	{
-		LatchJointInIsland = false;
 		return;
-	}
 
-	CPHShell* Shell = static_cast<CPHShell*>(GetDoorShell());
-	if (LatchJointInIsland && Shell != nullptr && Shell->Island().IsActive() &&
-		LatchJoint->world != nullptr && Shell->Island().DWorld() == LatchJoint->world)
+	// The joint was added to the door shell island; remove it through that
+	// island so its joint list and counts stay in sync. Raw ODE removal would
+	// leave a dangling entry in the island.
+	if (CPHIsland* OwnerIsland = static_cast<CPHIsland*>(LatchJoint->world))
 	{
-		Shell->Island().RemoveJoint(LatchJoint);
-	}
-	else if (LatchJoint->world != nullptr)
-	{
-		dWorldRemoveJoint(LatchJoint->world, LatchJoint);
+		VERIFY2(OwnerIsland->IsActive(), "removing a door latch joint while its island is merged");
+		if (OwnerIsland->IsActive())
+			OwnerIsland->RemoveJoint(LatchJoint);
 	}
 
 	dJointDestroy(LatchJoint);
 	LatchJoint = nullptr;
-	LatchJointInIsland = false;
 }
 
 void CCar::SDoor::ClearDeferredPhysics()
