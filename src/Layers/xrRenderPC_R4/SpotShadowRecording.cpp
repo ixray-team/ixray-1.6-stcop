@@ -679,6 +679,10 @@ BatchRejection CollectPreparedStaticDraws(ShadowTile& Tile, SubspaceCapture::Gra
 	const auto& List = *Tile.StaticDraws;
 	for (const auto& Group : List.Groups)
 	{
+		if (Graph.SeparateTreeShadows && Group.Material.VertexShader && Group.Material.VertexShader->UsesTreeWind)
+		{
+			continue;
+		}
 		ShadowBatch Batch;
 		const auto Rejection = BindMaterial(Batch, Materials, Group.Material);
 		if (Rejection != BatchRejection::None)

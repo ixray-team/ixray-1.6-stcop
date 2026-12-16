@@ -251,8 +251,10 @@ public:
 
 	void		r_dsgraph_render_graph							(u32 _priority, bool _clear = true,
 		const R_dsgraph::RecordedDrawGroups* Recorded = nullptr, bool ProfileSpotOpaque = false);
+	enum class StaticPassFilter { All, ExcludeWind, OnlyWind };
 	void DrawStaticPasses(R_dsgraph::mapNormalPasses_T& Passes, bool Clear,
-		const xr_hash_set<const R_dsgraph::mapNormalItems*>* Recorded = nullptr, bool ProfileSpotOpaque = false);
+		const xr_hash_set<const R_dsgraph::mapNormalItems*>* Recorded = nullptr, bool ProfileSpotOpaque = false,
+		StaticPassFilter Filter = StaticPassFilter::All);
 	void DrawMatrixPasses(u32 Priority, bool Clear, const xr_hash_set<const R_dsgraph::mapMatrixItems*>* Recorded,
 		bool ProfileSpotOpaque);
 	void		r_dsgraph_render_ui								();

@@ -247,6 +247,21 @@ static void PrepareSunCascade(u32 Index, sun::CascadePreparation& Prepared)
 }
 
 #if RENDER == R_R4
+static bool HasWindCasters(SubspaceCapture::Graph& Graph)
+{
+	for (auto& Pass : Graph.mapNormalPasses[0])
+	{
+		for (auto& Entry : Pass)
+		{
+			if (Entry.key->UsesTreeWind)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 bool CRender::PrepareSunShadows()
 {
 	const auto* Sun = static_cast<const light*>(Lights.sun_adapted._get());
@@ -294,13 +309,7 @@ bool CRender::PrepareSunShadows()
 		SunStaticDepthMask = 0;
 	}
 	SunUpdatedMask = Complete ? (1u << m_sun_cascades.size()) - 1 : 0;
-	// Caster visibility is fixed before the first pass, even on reused slices.
-	PrepareDynamicSunShadows();
-	KeepSunDepth = false;
-	if (!Subspaces.CanQueueViews())
-	{
-		return true;
-	}
+	const bool CanQueue = Subspaces.CanQueueViews();
 
 	// Bound wind and lighting lag by elapsed time, independent of frame rate.
 	constexpr u32 MaxCaptureAgeForReuse = 64;
@@ -308,14 +317,31 @@ bool CRender::PrepareSunShadows()
 	constexpr float MinReuseViewDot = 0.99985f; // Approximately one degree.
 	constexpr float MinReuseSunDot = 0.99999f;
 	const Fvector Direction = Fvector(Sun->direction).normalize();
-	if (MatchingSet && GetSunShadowCacheMode() > 0 && !ClearBB &&
+	KeepSunDepth = CanQueue && MatchingSet && GetSunShadowCacheMode() > 0 && !ClearBB &&
 		Device.dwTimeContinual - First->SunCaptureTime <= MaxCaptureAgeForReuse &&
 		First->Options.Camera.distance_to_sqr(Device.vCameraPosition) <= _sqr(MaxReuseCameraDistance) &&
 		First->SunViewDirection.dotproduct(Device.vCameraDirection) >= MinReuseViewDot &&
 		fsimilar(First->Options.Fov, Device.fFOV) && fsimilar(First->SunViewAspect, Device.fASPECT) &&
-		First->Direction.dotproduct(Direction) >= MinReuseSunDot)
+		First->Direction.dotproduct(Direction) >= MinReuseSunDot;
+
+	// Keep the split fixed for the lifetime of the saved depth. Allow for
+	// rounding when interpolating two weather presets with default amplitude.
+	constexpr float DefaultTreeAmplitude = 0.005f;
+	if (KeepSunDepth && Complete && std::abs(g_pGamePersistent->Environment().CurrentEnv->trees_amplitude) > DefaultTreeAmplitude + EPS_S)
 	{
-		KeepSunDepth = true;
+		for (u32 Index = 0; Index < m_sun_cascades.size(); ++Index)
+		{
+			auto& Graph = *SunShadowGraphs[Index];
+			Graph.SeparateTreeShadows = HasWindCasters(Graph);
+		}
+	}
+	PrepareDynamicSunShadows();
+	if (!CanQueue)
+	{
+		return true;
+	}
+	if (KeepSunDepth)
+	{
 		Subspaces.ReuseSunViews();
 		++SunReuseCount;
 		return true;
@@ -352,7 +378,7 @@ void CRender::PrepareDynamicSunShadows()
 			const u32 Mask = 1u << Index;
 			// Refresh cached depth for current casters and erase shadows left by departing casters.
 			if (Graph && Cascade.IsValid && Graph->Frame == Cascade.CaptureFrame &&
-				((SunDynamicDrawnMask & Mask) || !Graph->Visuals.empty() || Subspaces.HasSunActor(*Graph)))
+				((SunDynamicDrawnMask & Mask) || Graph->SeparateTreeShadows || !Graph->Visuals.empty() || Subspaces.HasSunActor(*Graph)))
 			{
 				SunUpdatedMask |= Mask;
 			}
@@ -677,7 +703,7 @@ void CRender::render_sun_cascade(u32 cascade_ind)
 	const bool DrawActor = Subspaces.HasSunActor(*Graph);
 	const u32 CascadeMask = 1u << cascade_ind;
 	SunDynamicDrawnMask &= ~CascadeMask;
-	if (DrawActor || !Graph->Visuals.empty())
+	if (DrawActor || Graph->SeparateTreeShadows || !Graph->Visuals.empty())
 	{
 		SunDynamicDrawnMask |= CascadeMask;
 	}
@@ -771,12 +797,17 @@ void CRender::render_sun_cascade(u32 cascade_ind)
 					}
 					if (!Recorded || !Recorded->StaticComplete)
 					{
-						DrawStaticPasses(mapNormalPasses[0], false, Recorded ? &Recorded->Static : nullptr);
+						DrawStaticPasses(mapNormalPasses[0], false, Recorded ? &Recorded->Static : nullptr, false,
+							Graph->SeparateTreeShadows ? StaticPassFilter::ExcludeWind : StaticPassFilter::All);
 					}
 					if (KeepSunDepth && (SunDynamicDrawnMask & CascadeMask) && Target->SaveSunDepth(cascade_ind))
 					{
 						SunStaticDepthMask |= CascadeMask;
 					}
+				}
+				if (Graph->SeparateTreeShadows)
+				{
+					DrawStaticPasses(mapNormalPasses[0], false, nullptr, false, StaticPassFilter::OnlyWind);
 				}
 				DrawMatrixPasses(0, false, nullptr, false);
 				const bool DrawActorSorted = DrawActor && Subspaces.DrawSunActor(*this, *Graph);

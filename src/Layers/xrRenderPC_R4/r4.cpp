@@ -719,6 +719,11 @@ static HRESULT create_shader(
 static void DescribeSpotShadowTreeShader(ID3DShaderReflection& Reflection, SVS& VertexShader)
 {
 	D3D11_SHADER_DESC Shader{};
+	// Instanced shaders can use wind even when the recorder cannot bind their resources.
+	D3D11_SHADER_VARIABLE_DESC Wind{};
+	auto* WindVariable = Reflection.GetVariableByName("wind");
+	VertexShader.UsesTreeWind = WindVariable && SUCCEEDED(WindVariable->GetDesc(&Wind)) && (Wind.uFlags & D3D_SVF_USED);
+
 	SpotShadowTreeBindings Tree;
 	if (FAILED(Reflection.GetDesc(&Shader)) || Shader.BoundResources != Shader.ConstantBuffers ||
 		Shader.ConstantBuffers == 0 || Shader.ConstantBuffers > Tree.Buffers.size())

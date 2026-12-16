@@ -61,6 +61,7 @@ struct ECORE_API SVS : public xr_resource_uniq
 	ref_input_sign						signature;
 	u16 SpotShadowMatrixOffset = u16(-1);
 	bool PositionOnly = false;
+	bool UsesTreeWind = false;
 	u32 SpotShadowBufferSize = 0;
 	u16 SpotShadowBoneOffset = 0;
 	u16 SpotShadowBoneCapacity = 0;

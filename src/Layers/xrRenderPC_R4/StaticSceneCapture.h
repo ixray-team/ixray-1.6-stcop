@@ -224,6 +224,7 @@ public:
 		float SunViewAspect = 0.f;
 		u32 SunPlacement = 0;
 		u32 SunCaptureTime = 0;
+		bool SeparateTreeShadows = false;
 		bool DrawPortals;
 		bool DrawStatic;
 		bool DrawDynamic;

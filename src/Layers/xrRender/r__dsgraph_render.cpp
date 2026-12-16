@@ -566,7 +566,7 @@ static bool DrawMuBatches(mapNormalItems& Items)
 #endif
 
 void R_dsgraph_structure::DrawStaticPasses(mapNormalPasses_T& Passes, bool Clear,
-	const xr_hash_set<const mapNormalItems*>* Recorded, [[maybe_unused]] bool ProfileSpotOpaque)
+	const xr_hash_set<const mapNormalItems*>* Recorded, [[maybe_unused]] bool ProfileSpotOpaque, [[maybe_unused]] StaticPassFilter Filter)
 {
 #if RENDER == R_R2
 	const bool BatchMu = g_MuInstancing && RImplementation.phase == CRender::PHASE_SMAP;
@@ -588,6 +588,10 @@ void R_dsgraph_structure::DrawStaticPasses(mapNormalPasses_T& Passes, bool Clear
 				{
 	#ifdef USE_DX11
 #if RENDER == R_R4
+					if (Filter != StaticPassFilter::All && Nvs.key->UsesTreeWind != (Filter == StaticPassFilter::OnlyWind))
+					{
+						continue;
+					}
 					SpotShadowVertexProfile* Profile = nullptr;
 #if defined(IXRAY_PROFILER)
 					std::optional<SpotShadowVertexProfile> VertexProfile;
