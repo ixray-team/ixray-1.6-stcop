@@ -1355,6 +1355,12 @@ private:
 	u16						m_bone_trunk = BI_NONE;
 	CCameraBase*			camera[EctMaxCam];
 	CCameraBase*			active_camera = nullptr;
+	// FOV aim zoom while the seat is occupied without a personal weapon.
+	// Pressing the aim key arms a smooth transition; the current weapon state
+	// is checked in cam_Update so drawing a weapon cancels it immediately.
+	bool					m_camera_aim_held = false;
+	float					m_camera_aim_factor = 0.f;
+	float					m_camera_aim_zoom_factor = 55.f;
 	float					m_camera_inertion_n = 0.9f;
 	float					m_camera_inertion_k = 0.9f;
 	float					m_camera_angle_factor = 1.f;

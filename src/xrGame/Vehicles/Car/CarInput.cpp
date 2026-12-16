@@ -190,6 +190,13 @@ void CCar::OnKeyboardPress(int cmd)
 	{
 		case kCAM_1:	OnCameraChange(EctFirstCam);	break;
 		case kCAM_2:	OnCameraChange(EctSecondCam);	break;
+		case kWPN_ZOOM:
+		{
+			// A personal weapon owns the aim key whenever it is drawn. Without
+			// one in hand the key drives the seat camera FOV zoom instead.
+			if (!PersonalWeaponActive())
+				m_camera_aim_held = true;
+		}break;
 		case kCAM_3:
 		{
 			if (active_camera->tag == EctThridCam)
@@ -303,6 +310,7 @@ void	CCar::OnKeyboardRelease(int cmd)
 	{
 		case kTRANSMISSION_UP:
 		case kTRANSMISSION_DOWN:	b_auto_transmission_stop = false; break;
+		case kWPN_ZOOM:	m_camera_aim_held = false; break;
 		case kBOOST:	b_nitro_engage = false; break;
 		case kSIGNAL:	m_car_sound->Horn(false); break;
 		case kBRAKE:	ReleaseBreaks();			break;
@@ -890,6 +898,10 @@ void CCar::OnGamepadKeyPress(int id)
 		else
 			OnCameraChange(EctFirstCam);
 		break;
+	case kWPN_ZOOM:
+		if (!PersonalWeaponActive())
+			m_camera_aim_held = true;
+		break;
 	case kTORCH:	ToggleLights();	break;
 	case kUSE:		break;
 	};
@@ -915,6 +927,7 @@ void CCar::OnGamepadKeyRelease(int id)
 	{
 	case kTRANSMISSION_UP:
 	case kTRANSMISSION_DOWN:	b_auto_transmission_stop = false; break;
+	case kWPN_ZOOM:	m_camera_aim_held = false; break;
 	case kBOOST:	b_nitro_engage = false;	break;
 	case kSIGNAL:	m_car_sound->Horn(false);	break;
 	case kBRAKE:	ReleaseBreaks();	break;
