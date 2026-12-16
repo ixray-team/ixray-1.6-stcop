@@ -108,12 +108,15 @@ void CShell::Eject()
 			}
 		}
 
-		Fvector velocity;
-		velocity.random_dir(params.dir, deg2rad(params.dispersion));
-		velocity.mul(params.speed * Random.randF(.8f, 1.2f)).add(params.lin_vel);
+		Fvector velocity = params.lin_vel;
+		Fvector spin = zero_vel;
+		if (params.weapon_id != ALife::INVALID_OBJECT_ID || params.speed > 0.f)
+		{
+			velocity.random_dir(params.dir, deg2rad(params.dispersion));
+			velocity.mul(params.speed * Random.randF(.8f, 1.2f)).add(params.lin_vel);
+			spin.random_dir().mul(Random.randF(10.f, max_spin));
+		}
 
-		Fvector spin;
-		spin.random_dir().mul(Random.randF(10.f, max_spin));
 		physic_shell->Enable();
 		physic_shell->set_LinearVel(velocity);
 		physic_shell->set_AngularVel(spin);
