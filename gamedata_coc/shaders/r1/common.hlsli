@@ -13,7 +13,8 @@ uniform float4 m_plmap_clamp[2]; // 0.w = factor
 
 float calc_fogging(float4 w_pos)
 {
-    return saturate(dot(w_pos, fog_plane));
+    float viewDist = distance(w_pos.xyz, eye_position);
+    return 1.0f - saturate(viewDist * fog_params.w + fog_params.x);
 }
 float2 calc_detail(float3 w_pos)
 {
