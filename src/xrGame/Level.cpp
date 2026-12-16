@@ -6,6 +6,7 @@
 #include "../xrEngine/IGame_Persistent.h"
 #include "ParticlesObject.h"
 #include "Level.h"
+#include "attachable_item.h"
 #include "HUDManager.h"
 #include "xrServer.h"
 #include "NET_Queue.h"
@@ -594,8 +595,49 @@ void CLevel::MakeReconnect()
 	}
 }
 
+void CLevel::SetAttachmentEnabled(CGameObject& Item, bool Enabled)
+{
+	// Scheduled scripts run alongside rendering. Apply their changes before the next object update.
+	if (!g_AppInfo.IsPrimaryThread() && Item.H_Parent())
+	{
+		PendingAttachments.push_back({Item.ID(), Item.H_Parent()->ID(), Enabled});
+		return;
+	}
+
+	Item.cast_attachable_item()->enable(Enabled);
+}
+
+bool CLevel::AttachmentEnabled(CGameObject& Item) const
+{
+	if (Item.H_Parent())
+	{
+		for (auto It = PendingAttachments.rbegin(); It != PendingAttachments.rend(); ++It)
+		{
+			if (It->Item == Item.ID() && It->Parent == Item.H_Parent()->ID())
+			{
+				return It->Enabled;
+			}
+		}
+	}
+	return Item.cast_attachable_item()->enabled();
+}
+
 void CLevel::OnFrame()
 {
+	for (const auto& Change : PendingAttachments)
+	{
+		CObject* Object = Objects.net_Find(Change.Item);
+		if (Object && !Object->getDestroy() && Object->H_Parent() && Object->H_Parent()->ID() == Change.Parent)
+		{
+			CGameObject* Item = Object->cast_game_object();
+			if (Item && Item->cast_attachable_item())
+			{
+				Item->cast_attachable_item()->enable(Change.Enabled);
+			}
+		}
+	}
+	PendingAttachments.clear();
+
 #ifdef DEBUG
 	DBG_RenderUpdate();
 #endif // #ifdef DEBUG
