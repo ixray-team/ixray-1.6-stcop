@@ -18,9 +18,13 @@
 #include "cameralook.h"
 #include "CameraFirstEye.h"
 #include "Level.h"
+#include "../xrCore/Kernel/EngineExternal.h"
 #include "../xrEngine/CameraManager.h"
 #include "../xrEngine/CameraBase.h"
+#include "../xrEngine/CustomHUD.h"
 #include "../xrEngine/GameMtlLib.h"
+#include "Inventory.h"
+#include "Weapon.h"
 
 namespace
 {
@@ -298,6 +302,40 @@ namespace
 	constexpr float CarCameraGroundClearance = 0.3f;
 	constexpr float CarCameraWaterClearance = 0.3f;
 	constexpr float CarCameraWaterProbeHeight = 20.f;
+	// Weapon-style aim zoom factor from [car_definition]. The default 55
+	// matches the PM: without a scope and with zoom_enabled it uses
+	// scope_zoom_factor = 55, which the legacy linear 0.75 formula turns into
+	// 41.25 degrees at the 67.5 degrees base FOV (factor 90 is no zoom). Keep
+	// the ratio relative to the car's current FOV instead of subtracting a
+	// fixed angle, so custom FOV and speed/third-person FOV effects preserve
+	// the same zoom strength.
+	constexpr float CarAimZoomTime = 0.25f;
+
+	// Same weapon camera formula as CActor::BeforeCamUpdate. The car camera
+	// owns the view while the actor is seated, so the weapon zoom has to be
+	// applied here as well. BaseFov is the unzoomed actor FOV before the car's
+	// own speed and third-person effects.
+	float WeaponAimFov(float BaseFov, CWeapon* Weapon)
+	{
+		if (Weapon == nullptr)
+		{
+			return BaseFov;
+		}
+
+		const float Aim = Weapon->GetAimFactor();
+		if (!Weapon->IsZoomed() && Aim <= 0.f)
+		{
+			return BaseFov;
+		}
+
+		const float ZoomFactor = Weapon->IsZoomed() ? Weapon->GetZoomFactor() : Weapon->GetRTZoomFactor();
+		static const bool AltFovCalc = EngineExternal()[EEngineExternalGame::EnableAlternateZoomFovCalc];
+		const float ZoomedFov = AltFovCalc
+			? 2.f * atan(tan(BaseFov * 0.5f * PI / 180.f) / ZoomFactor) * 180.f / PI
+			: ZoomFactor * 0.75f + BaseFov - g_base_fov;
+		const float Blend = Aim * Aim * (3.f - 2.f * Aim) * (1.f - Weapon->AimReloadFovOut);
+		return lerp(BaseFov, ZoomedFov, Blend) + Weapon->AimReloadFovAdd;
+	}
 
 	float AngleInertionVarLimited(float Src, float Tgt, float MinSpeed, float MaxSpeed, float Clmp, float SpeedLimit, float Dt)
 	{
@@ -510,6 +548,43 @@ void	CCar::cam_Update			(float dt, float fov)
 	}
 	if (rs_car_fov_effects && active_camera->tag != EctFirstCam)
 		car_fov *= 0.93f;
+
+	if (PersonalWeaponActive())
+	{
+		m_camera_aim_held = false;
+		m_camera_aim_factor = 0.f;
+
+		// A personal weapon keeps its normal aim FOV inside the seat. On foot
+		// the actor camera applies it in CActor::BeforeCamUpdate; in a car this
+		// camera overrides the view, so scale the car FOV by the same ratio to
+		// keep the speed and third-person FOV effects intact.
+		CActor* Actor = OwnerActor();
+		PIItem Item = Actor != nullptr ? Actor->inventory().ActiveItem() : nullptr;
+		CWeapon* Weapon = Item != nullptr ? Item->cast_weapon() : nullptr;
+		if (Weapon != nullptr && fov > EPS &&
+			psHUD_Flags.is(HUD_WEAPON | HUD_WEAPON_RT | HUD_WEAPON_RT2) &&
+			!(Weapon->ZoomTexture() && Weapon->IsRotatingToZoom()))
+		{
+			car_fov *= WeaponAimFov(fov, Weapon) / fov;
+		}
+	}
+	else
+	{
+		const float AimStep = dt > 0.f ? dt / CarAimZoomTime : 0.f;
+		const float AimTarget = m_camera_aim_held ? 1.f : 0.f;
+		if (m_camera_aim_factor < AimTarget)
+			m_camera_aim_factor = std::min(AimTarget, m_camera_aim_factor + AimStep);
+		else if (m_camera_aim_factor > AimTarget)
+			m_camera_aim_factor = std::max(AimTarget, m_camera_aim_factor - AimStep);
+	}
+
+	if (m_camera_aim_factor > 0.f)
+	{
+		const float Aim = m_camera_aim_factor;
+		const float AimBlend = Aim * Aim * (3.f - 2.f * Aim);
+		const float AimZoomFovRatio = m_camera_aim_zoom_factor * 0.75f / 67.5f;
+		car_fov *= 1.f + (AimZoomFovRatio - 1.f) * AimBlend;
+	}
 
 	if (m_pPhysicsShell && Device.dwTimeGlobal - m_camera_last_mmove_time > 3000)
 	{

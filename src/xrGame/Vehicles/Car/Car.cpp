@@ -3224,8 +3224,12 @@ void CCar::LoadExplosionAndDriverDefinitions(CInifile* ini, IKinematics* pKinema
 	m_camera_inertion_n = ini->read_if_exists<float>("car_definition", "camera_inertion_n", m_camera_inertion_n);
 	m_camera_inertion_k = ini->read_if_exists<float>("car_definition", "camera_inertion_k", m_camera_inertion_k);
 	m_camera_angle_factor = ini->read_if_exists<float>("car_definition", "camera_angle_factor", m_camera_angle_factor);
-	m_camera_near_firsteye = std::clamp(ini->read_if_exists<float>("car_definition", "camera_near_firsteye", m_camera_near_firsteye), 0.01f, 0.2f);
 	clamp(m_camera_angle_factor, 0.1f, 2.f);
+	// Weapon-style zoom factor: 90 through the legacy linear 0.75 formula is
+	// the 67.5 degree base FOV, 55 matches the PM (41.25 degrees).
+	const float AimZoomFactor = ini->read_if_exists<float>("car_definition", "camera_aim_zoom_factor", m_camera_aim_zoom_factor);
+	m_camera_aim_zoom_factor = std::isfinite(AimZoomFactor) ? std::clamp(AimZoomFactor, 1.f, 90.f) : 55.f;
+	m_camera_near_firsteye = std::clamp(ini->read_if_exists<float>("car_definition", "camera_near_firsteye", m_camera_near_firsteye), 0.01f, 0.2f);
 
 	LoadRainCabin(ini, pKinematics);
 }
@@ -4800,6 +4804,8 @@ void CCar::ResetKeys()
 	lsp=false;
 	rsp=false;
 	fwpbkp=false;
+	m_camera_aim_held = false;
+	m_camera_aim_factor = 0.f;
 }
 
 #undef   _USE_MATH_DEFINES
