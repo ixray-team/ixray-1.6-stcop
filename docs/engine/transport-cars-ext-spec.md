@@ -332,7 +332,6 @@ MP-слой работает как **owner-authoritative + server validation**:
 - `SetPrefereExactIntegration`, `SetAirResistance`, `set_DynamicLimits`, `ApplySpawnIniToPhysicShell` для `[physics_common]`, `[collide]`, `[animated_object]`.
 - `EffectiveGravity`/`PhTune` сохраняют поведение Cars-Ext; двойная гравитация не допускается.
 - Гироскопический момент колёс не отключается: эксперимент с `dBodySetGyroscopicMode` удалён, ODE работает по умолчанию.
-- `character_scraper` — best-effort: если реализуется на существующих xrPhysics API, включается; иначе пропускается с предупреждением.
 
 ### 2.9. Сохранение и загрузка
 

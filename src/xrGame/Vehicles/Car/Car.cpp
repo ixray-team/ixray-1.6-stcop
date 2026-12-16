@@ -221,8 +221,6 @@ CCar::~CCar(void)
 
 	xr_delete(m_car_sound);
 
-	DestroyCharacterScraper();
-
 	ClearExhausts();
 	ClearCarWeapons();
 
@@ -814,26 +812,6 @@ bool CCar::net_Spawn(CSE_Abstract* DC)
 	CPHSkeleton::Spawn(e);
 	ForceSpawnWheelPose = false;
 
-	// The scraper is a separate shell that follows the car. Put it into the
-	// same collision group as the car body, otherwise the two shells collide
-	// with each other and the contact damage receiver treats every overlap as
-	// a strike against the car. Characters and ragdolls stay in other groups,
-	// so the scraper still pushes them away.
-	if (characters_scraper_shell != nullptr && m_pPhysicsShell != nullptr)
-	{
-		CGID ScraperGroup;
-		if (m_pPhysicsShell->IsGroupObject())
-		{
-			ScraperGroup = m_pPhysicsShell->GetCLGroup();
-		}
-		else
-		{
-			ScraperGroup = RegisterGroup();
-			m_pPhysicsShell->RegisterToCLGroup(ScraperGroup);
-		}
-		characters_scraper_shell->RegisterToCLGroup(ScraperGroup);
-	}
-
 	setEnabled						(TRUE);
 	setVisible						(TRUE);
 	PKinematics(Visual())->CalculateBones_Invalidate();
@@ -906,27 +884,6 @@ void CCar::ActorObstacleCallback					(bool& do_colide,bool bo1,CPHContact& cphc,
 	{
 		if(material_1&&material_1->Flags.test(SGameMtl::flActorObstacle))do_colide=true;
 		if(material_2&&material_2->Flags.test(SGameMtl::flActorObstacle))do_colide=true;
-	}
-}
-
-void CCar::CollisionDetectionCallback					(bool& do_colide,bool bo1,CPHContact& cphc,SGameMtl* material_1,SGameMtl* material_2)	
-{
-	dContact& c = cphc.Native();
-	dxGeomUserData *l_pUD1 = retrieveGeomUserData(c.geom.g1);
-	dxGeomUserData *l_pUD2 = retrieveGeomUserData(c.geom.g2);
-	
-	if(!l_pUD1) return;
-	if(!l_pUD2) return;
-
-	CPhysicsShellHolder *Collided_object = nullptr;
-	CPhysicsShellHolder *ME = smart_cast<CPhysicsShellHolder*>(l_pUD1->ph_ref_object);
-	CPhysicsShellHolder *WHO = smart_cast<CPhysicsShellHolder*>(l_pUD2->ph_ref_object);
-	Collided_object = ME ? ME : WHO ? WHO : nullptr;
-	CGameObject* Collided_gobject = smart_cast<CGameObject*>(Collided_object);
-	if(!Collided_object || !Collided_object->m_pPhysicsShell || !Collided_gobject || Collided_gobject->getDestroy() || Collided_gobject->cast_actor() || Collided_gobject->cast_car() || Collided_gobject->cast_inventory_item())
-	{
-		do_colide = false;
-		return;
 	}
 }
 
@@ -1356,7 +1313,6 @@ void CCar::SpawnInitPhysics(CSE_Abstract* D)
 
 	if (ini)
 	{
-		CreateCharacterScraper(K, ini);
 		CreateCarTurrets(ini);
 	}
 
@@ -1398,88 +1354,6 @@ void CCar::SpawnInitPhysics(CSE_Abstract* D)
 
 	m_pPhysicsShell->GetGlobalTransformDynamic(&XFORM());
 	StoreAllElementSpawnLocalTransforms();
-}
-
-void CCar::CreateCharacterScraper(IKinematics* K, CInifile* ini)
-{
-	if (!ini->line_exist("car_definition", "character_scraper"))
-	{
-		return;
-	}
-
-	characters_scraper_shell = P_create_Shell();
-	CPhysicsElement* RootElement = P_create_Element();
-	bool HasGeometry = false;
-
-	// A no_deactivate door leaf keeps its own collision while closed. Adding
-	// it to the scraper as well would double the geometry and seal the
-	// doorway with two overlapping shells.
-	xr_vector<CPhysicsElement*> LatchLeaves;
-	for (auto& DoorEntry : m_doors)
-	{
-		SDoor& Door = DoorEntry.second;
-		if (Door.no_deactivate && Door.joint != nullptr && Door.joint->PSecond_element() != nullptr)
-		{
-			LatchLeaves.push_back(Door.joint->PSecond_element());
-		}
-	}
-
-	for (auto& Bone : bone_map)
-	{
-		const u16 BoneId = Bone.first;
-		if (BoneId >= bones_bind_forms.size())
-		{
-			continue;
-		}
-
-		bool IsLatchedDoorBone = false;
-		for (CPhysicsElement* Leaf : LatchLeaves)
-		{
-			if (Bone.second.element == Leaf)
-			{
-				IsLatchedDoorBone = true;
-				break;
-			}
-		}
-		if (IsLatchedDoorBone)
-		{
-			continue;
-		}
-
-		Fobb BoneBox = K->LL_GetBox(BoneId);
-		if (BoneBox.m_halfsize.magnitude() < EPS_L)
-		{
-			continue;
-		}
-
-		Fobb LocalBox;
-		LocalBox.transform(BoneBox, bones_bind_forms[BoneId]);
-		LocalBox.m_halfsize.add(0.05f);
-
-		RootElement->add_Box(LocalBox);
-		HasGeometry = true;
-	}
-
-	if (!HasGeometry)
-	{
-		Fobb FallbackBox;
-		BoundingBox().get_CD(FallbackBox.m_translate, FallbackBox.m_halfsize);
-		FallbackBox.m_halfsize.add(0.15f);
-		FallbackBox.m_rotate.identity();
-		RootElement->add_Box(FallbackBox);
-	}
-
-	characters_scraper_shell->add_Element(RootElement);
-
-	characters_scraper_shell->SetIgnoreStatic();
-	characters_scraper_shell->set_ApplyByGravity(FALSE);
-	characters_scraper_shell->setMass(50.f);
-	characters_scraper_shell->SetMaterial(K->LL_GetData(K->LL_GetBoneRoot()).game_mtl_idx);
-	characters_scraper_shell->set_PhysicsRefObject(nullptr);
-	characters_scraper_shell->add_ObjectContactCallback(CollisionDetectionCallback);
-	characters_scraper_shell->SetPrefereExactIntegration();
-	characters_scraper_shell->mXFORM.set(XFORM());
-	characters_scraper_shell->Activate();
 }
 
 void CCar::ApplyBonePhysicsParams(IKinematics* K, CInifile* ini)
@@ -1771,17 +1645,6 @@ void	CCar::net_Destroy()
 	Engine.Sheduler.Unregister(this);
 }
 
-void CCar::DestroyCharacterScraper()
-{
-	if (!characters_scraper_shell)
-		return;
-
-	characters_scraper_shell->Deactivate();
-	characters_scraper_shell->ZeroCallbacks();
-	xr_delete(characters_scraper_shell);
-	characters_scraper_shell = nullptr;
-}
-
 void CCar::shedule_Update(u32 dt)
 {
 	if (OnClient())
@@ -1858,11 +1721,6 @@ void CCar::shedule_Update(u32 dt)
 	else
 	{
 		CPHSkeleton::Update(dt);
-	}
-
-	if (b_exploded)
-	{
-		DestroyCharacterScraper();
 	}
 
 	if (CDelayedActionFuse::isActive() && CDelayedActionFuse::Update(GetfHealth()))
@@ -3110,13 +2968,6 @@ void CCar::TeleportCarAndDriver(const Fvector& position)
 	spatial_move();
 
 	OwnerActor()->XFORM().mul_43(XFORM(), CurrentSeatTransform());
-
-	if (characters_scraper_shell != nullptr)
-	{
-		characters_scraper_shell->SetTransform(XFORM(), mh_clear);
-		characters_scraper_shell->set_LinearVel(zero_vel);
-		characters_scraper_shell->set_AngularVel(zero_vel);
-	}
 }
 
 bool CCar::Enter(const Fvector& pos,const Fvector& dir,const Fvector& foot_pos)
@@ -5151,16 +5002,6 @@ void CCar::UpdatePhDataObjects()
 		b_event_drag_activated = false;
 	}
 
-	if (characters_scraper_shell)
-	{
-		if (Owner() != nullptr && !characters_scraper_shell->isEnabled())
-			characters_scraper_shell->Enable();
-		characters_scraper_shell->SetTransform(XFORM(), mh_clear);
-		characters_scraper_shell->set_LinearVel(zero_vel);
-		characters_scraper_shell->set_AngularVel(zero_vel);
-		characters_scraper_shell->Update();
-	}
-
 	for (CCarTurret* CWPB : m_car_weapons)
 	{
 		CWPB->PhDataUpdate();
@@ -5751,20 +5592,11 @@ Fvector CCar::ActivateShapeIgnoringSelf(const Fmatrix& Form, Fvector Size, Fvect
 	const bool MainCollision = !m_pPhysicsShell->IsCollisionDisabled();
 	m_pPhysicsShell->DisableCollision();
 
-	bool ScraperCollision = false;
-	if (characters_scraper_shell != nullptr)
-	{
-		ScraperCollision = !characters_scraper_shell->IsCollisionDisabled();
-		characters_scraper_shell->DisableCollision();
-	}
-
 	Fvector Result;
 	ActivateShapePhysShellHolder(this, Form, Size, Center, Result);
 
 	if (MainCollision)
 		m_pPhysicsShell->EnableCollision();
-	if (ScraperCollision && characters_scraper_shell != nullptr)
-		characters_scraper_shell->EnableCollision();
 	return Result;
 }
 
