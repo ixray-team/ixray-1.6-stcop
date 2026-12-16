@@ -14,6 +14,7 @@ class IPowerManager:
 private:
 	bool use_power_cells = false;
 	bool use_power_bank = false;
+	bool DestroyEmptyPowerCell = false;
 	float power_drain_value = 0.f;
 	bool is_power_cell_installed = false;
 	CInventoryItem* selfObject = nullptr;
@@ -21,6 +22,9 @@ private:
 	u32 await_object_id = -1;
 	xr_vector<xr_string> m_allowed_power_cells_sections;
 	bool is_enabled = false;
+
+	void ReadPowerState(IReader& input_packet);
+	void DiscardEmptyPowerCell();
 
 public:
 	bool initialized = false;
