@@ -96,6 +96,7 @@ public:
 	virtual	void					SetBoneID					(u16 bone_id) override {m_bone_id=bone_id	;}
 IC				CPHElement				*PFirstElement  			()																																																{return pFirst_element	;}
 IC				CPHElement				*PSecondElement 			()																																																{return pSecond_element	;}
+IC				CPHShell				*GetShell					() const																																															{return pShell			;}
 	virtual	void 					Activate					() override;
 	virtual	void 					Create						() override;
 	virtual	void 					RunSimulation				() override;

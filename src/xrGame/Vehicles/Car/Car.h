@@ -1037,19 +1037,45 @@ public:
 		bool			no_deactivate;
 		// A no_deactivate door keeps its collision while closed: instead of
 		// destroying the leaf element and the hinge, the closed leaf is pinned
-		// to its parent by a fixed joint. LatchNone means the leaf is free on
-		// its hinge (opened/opening/closing/broken) or the latch was given up.
+		// to its parent by a fixed joint. LatchPending keeps the closing motor
+		// alive while the latch is retried; LatchLegacy is the old deactivation
+		// scheme used when the latch cannot be established.
 		enum ELatch
 		{
 			LatchNone,
-			LatchFixed
+			LatchPending,
+			LatchFixed,
+			LatchLegacy
 		};
 		ELatch			LatchMode;
 		dJointID		LatchJoint;
-		// A closed no_deactivate leaf that could not be pinned yet keeps the
-		// closing motor alive; LatchBlockedStart bounds the retry.
-		bool			LatchBlocked;
-		u32				LatchBlockedStart;
+		bool			LatchJointInIsland;
+		// Start time of the pending latch retry; bounds the retry before the
+		// door falls back to the legacy deactivation scheme.
+		u32				LatchPendingStart;
+		// Physics operations cannot run during the ODE step, so calls coming
+		// from Update() are recorded here and executed by FlushDeferredPhysics().
+		bool			DeferredUnlatch;
+		bool			DeferredLatch;
+		bool			DeferredLegacy;
+		bool			DeferredActivate;
+		bool			DeferredBreak;
+		bool			DeferredRepair;
+		bool			DeferredReleaseLatch;
+		bool			DeferredMotor;
+		float			DeferredMotorForce;
+		float			DeferredMotorVel;
+		bool			DeferredMotorHold;
+		enum EMotorWake : u8
+		{
+			MotorWakeNone,
+			MotorWakeAlways,
+			MotorWakeIfShellEnabled
+		};
+		EMotorWake		DeferredMotorWake;
+		bool			DeferredAirResistance;
+		float			DeferredAirResistanceLinear;
+		float			DeferredAirResistanceAngular;
 		Fvector2		door_plane_ext;
 		_vector2<int>	door_plane_axes;
 		Fvector			door_dir_in_door;
@@ -1098,6 +1124,10 @@ virtual void ApplyDamage(u16 level);
 		void ApplyTorque(float atorque,float aa_vel);
 		void ApplySpringTorque(float atorque,float aa_vel);
 		void NeutralTorque(float atorque);
+		void RequestMotor(float Force, float Vel, EMotorWake Wake, bool Hold);
+		void ApplyMotorNow(float Force, float Vel, EMotorWake Wake, bool Hold);
+		void RequestAirResistance(float Linear, float Angular);
+		void ApplyAirResistanceNow(float Linear, float Angular);
 		void ClosingToClosed(bool obuser = true);
 		// Closed state of a no_deactivate door: the leaf keeps its collision and
 		// is pinned by a fixed joint instead of being deactivated. A door whose
@@ -1105,24 +1135,37 @@ virtual void ApplyDamage(u16 level);
 		// and falls back to the old deactivation if it does not settle.
 		void Deactivate();
 		void DeactivateLegacy();
+		void DeactivateLegacyNow();
 		bool IsLatched() const { return LatchMode == LatchFixed && LatchJoint != nullptr; }
+		CPhysicsShell* GetDoorShell() const;
+		bool IsLatchPermanentlyImpossible() const;
 		bool CanLatch() const;
-		bool Latch();
+		bool TryLatch();
+		void RetryLatch();
 		// Removes the latch and revives the hinge so the leaf can move again.
 		void Unlatch();
+		void UnlatchNow();
 		// Removes the latch without reviving the hinge; used while the shell is
 		// torn down, because a fixed joint must not outlive its bodies.
 		void ReleaseLatch();
+		void ReleaseLatchNow();
+		void RemoveLatchJoint();
+		void EnsureHingeActive();
+		void ActivateHingeNow();
+		void ApplyBreakHingeNow();
+		void ApplyRepairHingeNow();
+		void FlushDeferredPhysics();
+		void ClearDeferredPhysics();
 		// True when the leaf is close enough to the closed pose to be pinned.
 		bool IsAtClosedPose(float MaxAngle);
 		// Moves the live leaf to the closed pose and drops residual motion.
 		bool SnapLeafToClosedPose();
-		void SnapLatchedPose();
 		void ClosedToOpening(bool obuser = true);
 		void PlaceInUpdate();
 		void RemoveFromUpdate();
 		void SaveNetState(NET_Packet& P);
 		void RestoreNetState(const CSE_ALifeCar::SDoorState& a_state, bool fromSave);
+		void FinalizeRestoreAfterLoad();
 		void SetDefaultNetState();
 		enum eState
 		{
@@ -1164,8 +1207,23 @@ virtual void ApplyDamage(u16 level);
 			no_deactivate = false;
 			LatchMode = LatchNone;
 			LatchJoint = nullptr;
-			LatchBlocked = false;
-			LatchBlockedStart = 0;
+			LatchJointInIsland = false;
+			LatchPendingStart = 0;
+			DeferredUnlatch = false;
+			DeferredLatch = false;
+			DeferredLegacy = false;
+			DeferredActivate = false;
+			DeferredBreak = false;
+			DeferredRepair = false;
+			DeferredReleaseLatch = false;
+			DeferredMotor = false;
+			DeferredMotorForce = 0.f;
+			DeferredMotorVel = 0.f;
+			DeferredMotorHold = false;
+			DeferredMotorWake = MotorWakeNone;
+			DeferredAirResistance = false;
+			DeferredAirResistanceLinear = 0.f;
+			DeferredAirResistanceAngular = 0.f;
 			default_lin_resist =0.f;
 			default_ang_resist =0.f;
 			saved_mass = 0.f;
@@ -2180,8 +2238,13 @@ protected:
 	virtual void					SpawnInitPhysics					(CSE_Abstract	*D)																;
 	// Pins every closed no_deactivate door that is not latched yet.
 	void					LatchClosedDoors				();
+	// Releases fixed or pending door latches before the shell is fractured or destroyed.
+	void					UnlatchDoorLatches				();
 	// Drops every door latch before the shell is destroyed.
 	void					ReleaseDoorLatches				();
+	// Flushes deferred door physics operations outside the ODE step.
+	void					FlushDoorPhysics				();
+	virtual void					NotificateDestroy				(CPHDestroyableNotificate* dn) override;
 	void					CreateCarTurrets				(CInifile* ini);
 	void					ApplyBonePhysicsParams			(IKinematics* K, CInifile* ini);
 	void					BindGaugeAndSuspensionCallbacks	(IKinematics* K, CInifile* ini);
