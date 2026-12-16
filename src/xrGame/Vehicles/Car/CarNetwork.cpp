@@ -151,18 +151,7 @@ void CCar::RestoreNetState(CSE_PHSkeleton* po)
 
 	for (auto& Door : m_doors)
 	{
-		// A pinned no_deactivate leaf may have been moved by the restore; put
-		// it back at the closed pose instead of rebuilding an open leaf.
-		if (Door.second.IsLatched())
-		{
-			Door.second.SnapLatchedPose();
-			continue;
-		}
-
-		if (Door.second.state != SDoor::closed && Door.second.state != SDoor::broken)
-		{
-			Door.second.RebuildFromSavedOrientation();
-		}
+		Door.second.FinalizeRestoreAfterLoad();
 	}
 
 	PKinematics(Visual())->CalculateBones_Invalidate();

@@ -323,12 +323,16 @@ MP-слой работает как **owner-authoritative + server validation**:
 - `CCar::Draw_3D_UI` вызывается из `CLevel::Render` (xrGame), использует `UIRender`; никаких правок `xrRender`.
 - `VisualUpdate` обновляет интерполяцию shell, посадку актёра, звук, HUD, выхлоп, свет, 3D-приборы.
 - `UpdateCL` без владельца выполняет `VisualUpdate(90)` и `CScriptEntity::ProcessScripts`; с владельцем — `UpdateEx`.
+- Дверные физические операции, вызванные из `UpdateDoorState()` внутри `CPHWorld::Step()`, откладываются до `FlushDoorPhysics()` в `UpdateCL()`/`shedule_Update()` вне фазы обработки ODE.
 
 ### 2.8. Физика
 
 - Машина — rigid-body shell, собранный из bone shapes: `P_build_Shell(this, false, &bone_map)`.
 - Колёса — Hinge2 (`jtWheel`), двери — Hinge (`jtJoint`).
 - Используются `CPHSkeleton`, `CPHUpdateObject`, `CPhysicsShell`, `CPhysicsElement`, `CPhysicsJoint`; изменения в `xrPhysics` не требуются.
+- Дверь с `no_deactivate` в закрытом состоянии сохраняет коллизию: створка остаётся активным телом и фиксируется к родительскому элементу fixed joint'ом в том же island, что и shell (hinge при этом деактивируется); при невозможности зафиксировать створку она получает закрывающий мотор на время повтора (до 2.5 с), затем откатывается на старую схему деактивации. Открытие снимает fixed joint и возвращает hinge. Совместимость и тестирование latch ограничены ODE-бэкендом; Box3D не поддерживается.
+- `EnsureHingeActive`/`TryLatch`/`Unlatch`/`ReleaseLatch` не вызывают `Disable()`/`Fix()` для створки; операции с joint/body выполняются только вне фазы обработки ODE, в том числе из `Update()`.
+- При разломе/разрушении shell и уничтожении дочерних частей вызванные latch'и снимаются до разрыва тел.
 - `SetPrefereExactIntegration`, `SetAirResistance`, `set_DynamicLimits`, `ApplySpawnIniToPhysicShell` для `[physics_common]`, `[collide]`, `[animated_object]`.
 - `EffectiveGravity`/`PhTune` сохраняют поведение Cars-Ext; двойная гравитация не допускается.
 - Гироскопический момент колёс не отключается: эксперимент с `dBodySetGyroscopicMode` удалён, ODE работает по умолчанию.
@@ -336,6 +340,8 @@ MP-слой работает как **owner-authoritative + server validation**:
 ### 2.9. Сохранение и загрузка
 
 Новый формат; старые сейвы не поддерживаются.
+
+- При загрузке закрытые двери `no_deactivate` после восстановления поз и элементов заново ставятся на закрытый упор и фиксируются; открытые/закрывающиеся — освобождаются от latch и восстанавливают ориентацию. Фиксация дверей при спавне выполняется только для свежего спавна, не для загруженного сохранения.
 
 Сохраняются:
 

@@ -1338,8 +1338,13 @@ void CCar::SpawnInitPhysics(CSE_Abstract* D)
 	m_pPhysicsShell->Activate(XFORM(), 0, XFORM());
 
 	// Doors that were configured closed before the shell was fully set up get
-	// another chance to pin their leaf now that bodies are registered.
-	LatchClosedDoors();
+	// another chance to pin their leaf now that bodies are registered. On a
+	// loaded save the doors are restored through RestoreNetState instead; their
+	// latch is deferred until the whole restore has finished.
+	if (!so->_flags.test(CSE_PHSkeleton::flSavedData))
+	{
+		LatchClosedDoors();
+	}
 
 	UpdateDashboardTelemetry();
 	smart_cast<IKinematics*>(Visual())->CalculateBones_Invalidate();
@@ -1713,6 +1718,7 @@ void CCar::shedule_Update(u32 dt)
 		CWPB->DropEmptyAmmoBoxes();
 	}
 
+	FlushDoorPhysics();
 	inherited::shedule_Update(dt);
 	if (CPHDestroyable::Destroyed())
 	{
@@ -1720,6 +1726,11 @@ void CCar::shedule_Update(u32 dt)
 	}
 	else
 	{
+		// A fractured shell splits its elements; a fixed latch joint attached
+		// to a door leaf must be released before the split tears the bodies
+		// apart.
+		if (m_pPhysicsShell != nullptr && m_pPhysicsShell->isFractured())
+			UnlatchDoorLatches();
 		CPHSkeleton::Update(dt);
 	}
 
@@ -2109,6 +2120,7 @@ void CCar::ApplySavedRuntimeState()
 
 void CCar::UpdateCL()
 {
+	FlushDoorPhysics();
 	UpdateDashboardTelemetry();
 	UpdateDriverBoneHidePositions();
 
@@ -6553,7 +6565,10 @@ void CCar::CarExplode()
 	b_event_drag_activated = false;
 	CExplosive::GenExplodeEvent(Position(),Fvector().set(0.f,1.f,0.f));
 	if(CPHDestroyable::CanDestroy())
+	{
+		UnlatchDoorLatches();
 		CPHDestroyable::Destroy(ID(),"physic_destroyable_object");
+	}
 
 	// The engine is gone. Clear its runtime state before the sound object is
 	// destroyed: SCarSound::Update() re-enters the drive state while
