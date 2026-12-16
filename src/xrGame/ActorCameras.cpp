@@ -6,6 +6,7 @@
 #include "../xrPhysics/ActorCameraCollision.h"
 
 #include "Actor.h"
+#include "player_hud.h"
 #include "GamePersistent.h"
 #include "Level.h"
 #include "CameraFirstEye.h"
@@ -412,6 +413,10 @@ void CActor::cam_Update(float dt, float fFOV)
 			else if (pDevice && pDevice->HudItemData())
 			{
 				psHUD_FOV = pDevice->GetHudFov();
+			}
+			else if (g_player_hud != nullptr && g_player_hud->GetBareHudFov() > 0.0f)
+			{
+				psHUD_FOV = g_player_hud->GetBareHudFov();
 			}
 			else if (HudAnimator() != nullptr)
 			{

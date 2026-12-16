@@ -695,6 +695,8 @@ public:
 	xr_vector<script_layer*> m_script_layers = {};
 
 	IKinematicsAnimated* GetModel() { return m_model; }
+	float GetBareHudFov() const { return BareVisible ? BareHudFov : 0.0f; }
+	bool IsBareVisible() const { return BareVisible; }
 	animator_item* create_animator_item(CHudAnimatorBase* animator, const shared_str& section);
 	void			delete_animator_item();
 	animator_item* GetAnimator() { return m_animator_item; }
@@ -707,6 +709,8 @@ public:
 
 private:
 	void UpdateHudViewportNear();
+	void UpdateBareSprint();
+	void PlayBareMotion(MotionID Motion, bool Mix);
 	void			update_inertion		(Fmatrix& trans);
 	const Fvector&	attach_rot			() const;
 	const Fvector&	attach_pos			() const;
@@ -719,6 +723,14 @@ private:
 	Fmatrix								m_transformL;
 
 	IKinematicsAnimated*				m_model = nullptr;
+	shared_str							BareSprintStart;
+	shared_str							BareSprintIdle;
+	shared_str							BareSprintEnd;
+	float								BareBlend = 0.3f;
+	float								BareHudFov = 0.0f;
+	u32									BareTime = 0;
+	bool								BareSprint = false;
+	bool								BareVisible = false;
 	xr_vector<u16>						m_ancors;
 	attachable_hud_item*				m_attached_items[2];
 	animator_item*						m_animator_item = nullptr;

@@ -1740,6 +1740,14 @@ void player_hud::load(const shared_str& player_hud_sect)
 	}
 
 	m_sect_name = player_hud_sect;
+	BareSprintStart = READ_IF_EXISTS(pSettings, r_string, player_hud_sect, "anm_sprint_bare_start", nullptr);
+	BareSprintIdle = READ_IF_EXISTS(pSettings, r_string, player_hud_sect, "anm_sprint_bare_idle", nullptr);
+	BareSprintEnd = READ_IF_EXISTS(pSettings, r_string, player_hud_sect, "anm_sprint_bare_end", nullptr);
+	BareBlend = pSettings->read_if_exists<float>(player_hud_sect, "anm_sprint_bare_blend", 0.3f);
+	BareHudFov = pSettings->read_if_exists<float>(player_hud_sect, "anm_sprint_bare_hud_fov", 0.0f);
+	BareSprint = false;
+	BareVisible = false;
+	BareTime = 0;
 
 	const shared_str& model_name = READ_IF_EXISTS(pSettings, r_string, player_hud_sect, "visual", nullptr);
 	
@@ -1894,7 +1902,7 @@ void player_hud::render_hud()
 	bool b_r1 = (m_attached_items[1] && m_attached_items[1]->need_renderable());
 	bool animatorPlaying = m_animator_item && m_animator_item->IsPlaying;
 
-	if ((b_r0 && !m_attached_items[0]->m_model_combined) || b_r1 || animatorPlaying || m_bhands_visible)
+	if ((b_r0 && !m_attached_items[0]->m_model_combined) || b_r1 || animatorPlaying || m_bhands_visible || BareVisible)
 	{
 		if (m_model || animatorPlaying)
 		{
@@ -2047,6 +2055,10 @@ const Fvector& player_hud::attach_rot() const
 		if (m_attached_items[1])
 			return m_last_rot=m_attached_items[1]->hands_attach_rot();
 	}
+	if (BareVisible)
+	{
+		m_last_rot = zero_vel;
+	}
 	return m_last_rot;
 }
 
@@ -2066,6 +2078,10 @@ const Fvector& player_hud::attach_pos() const
 		if (m_attached_items[1])
 			return m_last_pos=m_attached_items[1]->hands_attach_pos();
 	}
+	if (BareVisible)
+	{
+		m_last_pos = zero_vel;
+	}
 	return m_last_pos;
 }
 
@@ -2082,9 +2098,86 @@ void angle_inertion(Fvector& c_hpb, const Fvector& t_hpb, float speed)
 	c_hpb.x = angle_inertion(c_hpb.x, t_hpb.x, speed, PI, Device.fTimeDelta);
 }
 
+void player_hud::PlayBareMotion(MotionID Motion, bool Mix)
+{
+	if (!IsValid(m_model, Motion))
+	{
+		return;
+	}
+
+	CMotionDef* Def = m_model->LL_GetMotionDef(Motion);
+	for (u16 Part = 0, Count = m_model->partitions().count(); Part < Count; ++Part)
+	{
+		if (Part == m_blocked_part_idx)
+		{
+			continue;
+		}
+
+		if (Mix && BareBlend > 0.0f)
+		{
+			const float Rate = 1.0f / BareBlend;
+			m_model->LL_PlayCycle(Part, Motion, true, Rate, Rate, Def->Speed(), Def->StopAtEnd(), nullptr, nullptr);
+		}
+		else
+		{
+			m_model->PlayCycle(Part, Motion, Mix);
+		}
+	}
+}
+
+void player_hud::UpdateBareSprint()
+{
+	if (!m_model || !m_need_reload || !BareSprintIdle.size() || m_attached_items[0] || m_attached_items[1] || m_animator_item)
+	{
+		BareSprint = false;
+		BareVisible = false;
+		BareTime = 0;
+		return;
+	}
+
+	CActor* Player = Actor();
+	const bool Sprinting = Player && Player->inventory().GetNextActiveSlot() == NO_ACTIVE_SLOT &&
+		(!Player->HudAnimator() || !Player->HudAnimator()->TargetAnimator()) &&
+		(Player->GetMovementState(ACTOR_DEFS::EMovementStates::eReal) & ACTOR_DEFS::EMoveCommand::mcSprint);
+	const MotionID BareRun = Sprinting ? m_model->ID_Cycle_Safe(BareSprintIdle) : MotionID();
+	if (BareRun.valid() != BareSprint)
+	{
+		BareSprint = BareRun.valid();
+		const shared_str& TransitionName = BareSprint ? BareSprintStart : BareSprintEnd;
+		const MotionID Transition = TransitionName.size() ? m_model->ID_Cycle_Safe(TransitionName) : MotionID();
+		BareTime = 0;
+		if (Transition.valid())
+		{
+			PlayBareMotion(Transition, BareVisible);
+			BareTime = Device.dwTimeGlobal + iFloor(1000.0f * m_model->get_animation_length(Transition));
+		}
+		else
+		{
+			const MotionID Idle = m_model->ID_Cycle_Safe("hand_idle_doun");
+			if (Idle.valid() && !BareVisible)
+			{
+				PlayBareMotion(Idle, false);
+			}
+			PlayBareMotion(BareSprint ? BareRun : Idle, BareVisible || Idle.valid());
+			if (!BareSprint && Idle.valid() && BareBlend > 0.0f)
+			{
+				BareTime = Device.dwTimeGlobal + iFloor(BareBlend * 1000.0f);
+			}
+		}
+	}
+	else if (BareSprint && BareTime && Device.dwTimeGlobal >= BareTime)
+	{
+		BareTime = 0;
+		PlayBareMotion(BareRun, true);
+	}
+	BareVisible = BareSprint || Device.dwTimeGlobal < BareTime;
+}
+
 void player_hud::update(const Fmatrix& cam_trans)
 {
-	if(!m_attached_items[0] && !m_attached_items[1] && !m_animator_item)
+	UpdateBareSprint();
+
+	if(!m_attached_items[0] && !m_attached_items[1] && !m_animator_item && !BareVisible)
 	{
 		m_transform.set(cam_trans);
 		m_transformL.set(cam_trans);
@@ -2226,7 +2319,7 @@ void player_hud::update(const Fmatrix& cam_trans)
 		}
 	}
 
-	if ((m_model && (m_attached_items[0] && !m_attached_items[0]->m_model_combined || m_attached_items[1])) || (m_animator_item && m_animator_item->IsPlaying))
+	if ((m_model && (m_attached_items[0] && !m_attached_items[0]->m_model_combined || m_attached_items[1])) || (m_animator_item && m_animator_item->IsPlaying) || BareVisible)
 	{
 		m_model->UpdateTracks();
 		m_model->dcast_PKinematics()->CalculateBones_Invalidate();
@@ -2433,8 +2526,10 @@ void player_hud::RemoveHudItem(const shared_str& sect)
 
 bool player_hud::allow_activation(CHudItem* item)
 {
-	if (m_animator_item)
+	if (m_animator_item || BareVisible)
+	{
 		return false;
+	}
 
 	if(m_attached_items[1])
 		return m_attached_items[1]->m_parent_hud_item->CheckCompatibility(item);
