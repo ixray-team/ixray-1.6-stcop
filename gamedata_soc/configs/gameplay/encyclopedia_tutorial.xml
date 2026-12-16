@@ -17,6 +17,9 @@
    <article id="tutorial_overload" name="overload" group="tutorial">
         <text>overload_tutorial</text>
     </article>
+   <article id="tutorial_psy" name="psy_health_tutorial_title" group="tutorial">
+        <text>psy_tutorial</text>
+    </article>
    <article id="tutorial_radiation" name="radiation" group="tutorial">
         <text>radiation_tutorial</text>
     </article>

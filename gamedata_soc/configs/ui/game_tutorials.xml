@@ -136,10 +136,10 @@
 		</item>
 	</part_6_radiation>	
 
-	<part_7_psy><!--делаю новый туториал-->
+	<part_7_psy>
 		<global_wnd/>
 		
-		<item><!-- Радиация -->
+		<item>
 			<length_sec>10</length_sec>
 			<pause_state>off</pause_state>
 			<guard_key/>
@@ -151,7 +151,7 @@
 				<auto_static start_time="0" length_sec="10000" x="712" y="475" width="400" height="150" alignment="c" stretch="1"
 							light_anim="" la_cyclic="1" la_texture="1" la_alpha="1">
 					<window_name>w1</window_name>
-					<text font="graffiti22" r="225" g="225" b="250" a="255">radiation_tutorial</text>
+					<text font="graffiti22" r="225" g="225" b="250" a="255">psy_tutorial</text>
 				</auto_static>
 			</main_wnd>
 		</item>

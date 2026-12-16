@@ -392,6 +392,9 @@
 	<info_portion id="encyclopedy_tutorial_overload">
 		<article>tutorial_overload</article>
 	</info_portion>
+	<info_portion id="encyclopedy_tutorial_psy">
+		<article>tutorial_psy</article>
+	</info_portion>
 	<info_portion id="encyclopedy_tutorial_radiation">
 		<article>tutorial_radiation</article>
 	</info_portion>
