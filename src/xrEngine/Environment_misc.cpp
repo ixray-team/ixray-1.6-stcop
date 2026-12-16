@@ -849,12 +849,6 @@ void    CEnvironment::load_level_specific_ambients ()
 			true,
 			false);
 
-	if (level_ambients->section_count() == 0)
-	{
-		xr_delete(level_ambients);
-		return;
-	}
-
     for (const auto& ambient : Ambients)
     {
         shared_str section_name = ambient->name();
