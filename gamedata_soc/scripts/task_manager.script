@@ -281,19 +281,21 @@ function CRandomTask:active_parent_task(actor, npc)
 	return false
 end
 --' Есть ли игрока завершенные задания (которые осталось только сдать)
-function CRandomTask:have_completed_job(actor, npc)
-	print_table(self.active_task_by_type)
-	local parent = self:get_parent(npc)
-	for k,v in pairs(self.active_task_by_type) do
---		printf("have_completed_job: %s", tostring(v))
---		printf("have_completed_job: parent = %s", tostring(self.task_info[v].parent))
---		printf("have_completed_job: status = %s", tostring(self.task_info[v].status))
+local function RequiresItem(Task)
+	return Task.type == "artefact" or Task.type == "monster_part" or Task.type == "find_item"
+end
 
-		if self.task_info[v].parent == parent and
-		   self.task_info[v].status == "completed"
-		then
+local function CanReward(Task)
+	return Task.status == "completed" and (not RequiresItem(Task) or db.actor:object(Task.target) ~= nil)
+end
+
+function CRandomTask:have_completed_job(actor, npc)
+	local parent = self:get_parent(npc)
+	for _, Id in pairs(self.active_task_by_type) do
+		local Task = self.task_info[Id]
+		if Task.parent == parent and CanReward(Task) then
 			return true
-		end				
+		end
 	end
 	return false
 end
@@ -700,7 +702,8 @@ function CRandomTask:actor_update()
 end
 --' Проверяется является ли текущий таск выданным игроку
 function CRandomTask:active_task(actor, npc, p1, p2, p3)
-	return self.task_info[self.task_id_by_init_phrase_id[p3]].status == "selected"
+	local Task = self.task_info[self.task_id_by_init_phrase_id[p3]]
+	return Task.status == "selected" or (Task.status == "completed" and not CanReward(Task))
 end
 --' Создается диалог актера, в котором будут выдаваться задания.
 function CRandomTask:init_task_dialog(dlg, parent)
@@ -737,56 +740,35 @@ function CRandomTask:task_reward(npc, actor, p1, p2)
 	local parent = self:get_parent(npc)	
 	for k,v in pairs(self.active_task_by_type) do	
 		local task_desc = self.task_info[v]
-		if task_desc.status == "completed" and task_desc.parent == parent then
-			--' Забираем у игрока квестовый предмет.
-			local can_finish = true
-			if task_desc.type == "artefact" then
-				if db.actor:object(task_desc.target) == nil then
-					can_finish = false
-				else
-					dialogs.relocate_item_section(npc, task_desc.target, "out")
-				end
-			elseif task_desc.type == "monster_part" then
-				if db.actor:object(task_desc.target) == nil then
-					can_finish = false
-				else
-					dialogs.relocate_item_section(npc, task_desc.target, "out")
-				end
-			elseif task_desc.type == "find_item" then
-				if db.actor:object(task_desc.target) == nil then
-					can_finish = false
-				else
-					dialogs.relocate_item_section(npc, task_desc.target, "out")
+		if task_desc.parent == parent and CanReward(task_desc) then
+			if RequiresItem(task_desc) then
+				dialogs.relocate_item_section(npc, task_desc.target, "out")
+			end
+			self.task_info[v].status = "rewarded"
+
+			if task_desc.reward_money ~= nil then
+				dialogs.relocate_money(npc, task_desc.reward_money, "in")
+			end
+
+			if task_desc.reward_item ~= nil then
+				for kk,vv in pairs(task_desc.reward_item) do
+					dialogs.relocate_item_section(npc, vv, "in")
 				end
 			end
-	
-			if can_finish == true then
-				self.task_info[v].status = "rewarded"
-				
-				if task_desc.reward_money ~= nil then
-					dialogs.relocate_money(npc, task_desc.reward_money, "in")
-				end
-				
-				if task_desc.reward_item ~= nil then
-					for kk,vv in pairs(task_desc.reward_item) do
-						dialogs.relocate_item_section(npc, vv, "in")
-					end
-				end
 
-				if task_desc.reward_reputation ~= nil then
-					db.actor:change_character_reputation(task_desc.reward_reputation)
-				end
+			if task_desc.reward_reputation ~= nil then
+				db.actor:change_character_reputation(task_desc.reward_reputation)
+			end
 
-				if task_desc.reward_relation ~= nil then
-					for kk,vv in pairs(task_desc.reward_relation) do
-						relation_registry.change_community_goodwill (kk, db.actor:id(), tonumber(vv))
-					end
+			if task_desc.reward_relation ~= nil then
+				for kk,vv in pairs(task_desc.reward_relation) do
+					relation_registry.change_community_goodwill (kk, db.actor:id(), tonumber(vv))
 				end
+			end
 
-				if task_desc.reward_rank ~= nil then
-					actor_stats.add_points("quests", task_desc.name, 1, task_desc.reward_rank)
-					db.actor:set_character_rank(db.actor:character_rank() + task_desc.reward_rank)
-				end
+			if task_desc.reward_rank ~= nil then
+				actor_stats.add_points("quests", task_desc.name, 1, task_desc.reward_rank)
+				db.actor:set_character_rank(db.actor:character_rank() + task_desc.reward_rank)
 			end
 		end	
 	end
