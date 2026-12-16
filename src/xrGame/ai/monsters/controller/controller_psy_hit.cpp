@@ -685,7 +685,7 @@ void CControllerPsyHit::death_glide_start()
 		float h, p;
 		dir.getHP(h, p);
 		dir.setHP(h, p + PI_DIV_3);
-		pActor->character_physics_support()->movement()->ApplyImpulse(dir, pActor->GetMass() * 530.f);
+		pActor->character_physics_support()->movement()->ApplyImpulse(dir, pActor->GetMass() * 530.f * (EngineExternal().ShadowOfChernobylMode() ? actor_psy_immunity : 1.f));
 
 		set_sound_state(eStart);
 	}

@@ -828,7 +828,7 @@ void CController::OnEvent(NET_Packet& P, u16 type)
 				float h, p;
 				dir.getHP(h, p);
 				dir.setHP(h, p + PI_DIV_3);
-				Actor()->character_physics_support()->movement()->ApplyImpulse(dir, Actor()->GetMass() * 530.f);
+				Actor()->character_physics_support()->movement()->ApplyImpulse(dir, Actor()->GetMass() * 530.f * (EngineExternal().ShadowOfChernobylMode() ? actor_psy_immunity : 1.f));
 
 				if (m_sound_tube_prepare.is_playing())	m_sound_tube_prepare.stop();
 
@@ -977,6 +977,3 @@ void CController::debug_on_key(int key)
 	}
 }
 #endif
-
-
-
