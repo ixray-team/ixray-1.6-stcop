@@ -39,7 +39,7 @@ The shell section is chosen by the ammo type of the shot being fired: chamber fi
 
 ### Ejection Conditions
 
-A 3D shell appears only when all of the following hold:
+Shot ejection requires both conditions.
 - the weapon did not misfire;
 - at least one `shell_section`/`shell_section_N` section is set.
 
@@ -50,6 +50,46 @@ Particles from `shell_particles` play only within 5 m of the camera, while 3D sh
 - `shell_time` only affects 3D shells (when `shell_section`/`shell_section_N` is set): particles are always emitted at the moment of the shot
 - The delay is counted from the moment of the shot, not from the actual bolt movement — tune the value to match the length of the cycling animation
 - If, before the delay expires, the weapon stops belonging to its holder, the deferred ejection is cancelled (no shell appears)
+
+### Ejection on a reload motion mark
+
+In the HUD section, append the full `anm_*` alias to `shell_eject_`. Place a `shells_hud_out` or `shells_hud_out_*` mark in the hands clip. For a combined model, place it in the HUD model clip. Marks trigger during first-person reloads. Bind each animation variant separately, including `_last`.
+
+| Binding | Object | Ejection settings |
+|---|---|---|
+| `mark:bone` | Automatic casing | Defaults |
+| `mark:bone:object` | Explicit section | Defaults |
+| `mark:bone::params` | Automatic casing | Named settings section |
+| `mark:bone:object:params` | Explicit section | Named settings section |
+
+Automatic selection uses `shell_section` or `shell_section_N` for the current ammo type when the mark fires. An explicit object section needs class `SHELL_S_` and a `visual`. Separate multiple bindings with commas. Bones sharing a mark can have independent settings.
+
+```ini
+[wpn_example_hud]
+shell_eject_anm_reload_jammed = shells_hud_out_bullet:jam_eject
+shell_eject_anm_reload_2 = shells_hud_out_both:left::eject_left, shells_hud_out_both:right::eject_right
+
+[eject_left]
+shell_dir = -1, 0.3, 0
+shell_ejection_speed = 2
+shell_ejection_dispersion_angle = 5
+
+[eject_right]
+shell_dir = 1, 0.3, 0
+shell_ejection_speed = 3
+```
+
+The engine converts the bone matrix from HUD to world space for the spawn position and orientation (HPB). By default the object falls with zero initial velocity, spin and dispersion. It does not inherit the actor's velocity. The animation controls the visibility of the animated mesh.
+
+| Setting in the fourth field's section | Default | Effect |
+|---|---|---|
+| `shell_dir` | Bone's local +Z axis | A nonzero vector in weapon-local axes, as for shot ejection. Changes the impulse direction while preserving the object's orientation. |
+| `shell_ejection_speed` | `0` | Nonnegative speed in m/s. Positive values use the standard 0.8–1.2 multiplier. |
+| `shell_ejection_dispersion_angle` | `0` | Cone angle in degrees, clamped to 0–90. |
+
+Each setting is optional. Set a positive speed to launch an object. The mark sets the time and the bone sets the position, so `shell_time` and `shell_point` do not apply. Remove legacy `shell_drop_down` entries. Omit the settings section for free fall.
+
+Jam-clearing marks on `anm_reload_jammed*` and `anm_reload_misfire*` preserve shot ejection through `shell_point` or `shell_bone`. Explicit objects also preserve it. For other reloads, a valid automatic casing binding transfers first-person casing ejection from the shot to the reload mark, as on a double-barrelled shotgun.
 
 ---
 
