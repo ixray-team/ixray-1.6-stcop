@@ -924,6 +924,15 @@ void CWeapon::LoadReloadShellBindings()
 	}
 }
 
+static constexpr bool IsJamReload(xr_string_view Animation)
+{
+	return Animation.starts_with("anm_reload_jammed") || Animation.starts_with("anm_reload_misfire");
+}
+
+static_assert(IsJamReload("anm_reload_jammed_last_detector"));
+static_assert(IsJamReload("anm_reload_misfire"));
+static_assert(!IsJamReload("anm_reload_2"));
+
 bool CWeapon::HasReloadCasingMark(attachable_hud_item& Hud) const
 {
 	IKinematicsAnimated* Motions = Hud.m_model_combined ? Hud.m_model->dcast_PKinematicsAnimated() : g_player_hud->GetModel();
@@ -934,8 +943,8 @@ bool CWeapon::HasReloadCasingMark(attachable_hud_item& Hud) const
 
 	for (const ReloadShellBinding& Binding : ReloadShellBindings)
 	{
-		// Explicit reload objects do not replace casings ejected on a shot.
-		if (Binding.ShellSection.size())
+		// Jam clearing and explicit objects are independent of normal shot ejection.
+		if (Binding.ShellSection.size() || IsJamReload(Binding.Animation.c_str()))
 		{
 			continue;
 		}
@@ -5761,7 +5770,7 @@ void CWeapon::EjectReloadShells(const motion_marks& Mark)
 	}
 
 	const shared_str* CasingSection = nullptr;
-	if (ReloadShellMarksAvailable && !m_ShellMeshes.empty())
+	if (!m_ShellMeshes.empty())
 	{
 		const auto Section = m_ShellMeshes.find(GetAmmoType());
 		CasingSection = Section == m_ShellMeshes.end() ? &m_ShellMeshes.begin()->second : &Section->second;
