@@ -339,6 +339,9 @@ protected:
 		shared_str Mark;
 		shared_str Bone;
 		shared_str ShellSection;
+		Fvector Direction = zero_vel;
+		float Speed = 0.f;
+		float Dispersion = 0.f;
 	};
 
 	xr_vector<ReloadShellBinding> ReloadShellBindings;

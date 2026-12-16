@@ -174,6 +174,8 @@ public:
 protected:
 	void StartShellEjection(const Fvector& ParentVelocity, const shared_str& Section, const Fvector& Position,
 		ALife::_OBJECT_ID FollowWeapon, const Fvector& Direction, float Speed, float Dispersion);
+	void SpawnShell(const Fvector& ParentVelocity, const shared_str& Section, const Fmatrix& Pose,
+		ALife::_OBJECT_ID FollowWeapon, const Fvector& WorldDirection, float Speed, float Dispersion);
 	float VfxSmokeScale = 1.0f;
 	float VfxShootScale = 1.0f;
 

@@ -886,40 +886,57 @@ void CWeapon::LoadReloadShellBindings()
 		xr_string(Value.c_str()).Split(Pairs, ',');
 		for (const xr_string& Pair : Pairs)
 		{
-			const size_t Separator = Pair.find(':');
-			if (Separator == xr_string::npos)
+			const xr_string Entry = Pair.Trim();
+			const auto Fields = Entry.Split(':');
+			if (Fields.size() < 2 || Fields.size() > 4 || Entry.back() == ':')
+			{
+				Msg("! [%s]: invalid %s binding '%s'", ReloadShellHudSection.c_str(), Key.c_str(), Pair.c_str());
+				continue;
+			}
+
+			const xr_string MarkName = Fields[0].Trim();
+			const xr_string BoneName = Fields[1].Trim();
+			if ((MarkName != "shells_hud_out" && !MarkName.starts_with("shells_hud_out_")) || BoneName.empty())
 			{
 				continue;
 			}
 
-			const xr_string MarkName = xr_string(Pair.data(), static_cast<u32>(Separator)).Trim();
-			if (MarkName != "shells_hud_out" && !MarkName.starts_with("shells_hud_out_"))
+			ReloadShellBinding Binding{Animation, MarkName.c_str(), BoneName.c_str(), {}};
+			if (Fields.size() >= 3)
 			{
-				continue;
-			}
-
-			const size_t SectionSeparator = Pair.find(':', Separator + 1);
-			const size_t BoneEnd = SectionSeparator == xr_string::npos ? Pair.size() : SectionSeparator;
-			const xr_string BoneName = xr_string(Pair.data() + Separator + 1, static_cast<u32>(BoneEnd - Separator - 1)).Trim();
-			if (BoneName.empty())
-			{
-				continue;
-			}
-
-			shared_str ShellSection;
-			if (SectionSeparator != xr_string::npos)
-			{
-				ShellSection = xr_string(Pair.c_str() + SectionSeparator + 1).Trim().c_str();
+				Binding.ShellSection = Fields[2].Trim().c_str();
+				const shared_str& Section = Binding.ShellSection;
 				CLASS_ID Type;
-				if (!ShellSection.size() || !pSettings->section_exist(ShellSection)
-					|| !pSettings->r_clsid_nullable(ShellSection, "class", Type) || Type != TEXT2CLSID("SHELL_S_")
-					|| !pSettings->r_string_nullable(ShellSection, "visual"))
+				if (Section.size() && (!pSettings->section_exist(Section)
+					|| !pSettings->r_clsid_nullable(Section, "class", Type) || Type != TEXT2CLSID("SHELL_S_")
+					|| !pSettings->r_string_nullable(Section, "visual")))
 				{
 					Msg("! [%s]: %s must refer to a SHELL_S_ section with a visual", ReloadShellHudSection.c_str(), Key.c_str());
 					continue;
 				}
 			}
-			ReloadShellBindings.push_back({Animation, MarkName.c_str(), BoneName.c_str(), ShellSection});
+			if (Fields.size() == 4)
+			{
+				const xr_string Params = Fields[3].Trim();
+				const char* Section = Params.c_str();
+				if (Params.empty() || !pSettings->section_exist(Section))
+				{
+					Msg("! [%s]: missing %s parameters [%s]", ReloadShellHudSection.c_str(), Key.c_str(), Section);
+					continue;
+				}
+				Binding.Speed = pSettings->read_if_exists<float>(Section, "shell_ejection_speed", 0.f);
+				Binding.Dispersion = pSettings->read_if_exists<float>(Section, "shell_ejection_dispersion_angle", 0.f);
+				if (!_valid(Binding.Speed) || Binding.Speed < 0.f || !_valid(Binding.Dispersion)
+					|| (pSettings->line_exist(Section, "shell_dir")
+						&& (!pSettings->r_fvector3_nullable(Section, "shell_dir", Binding.Direction)
+							|| !_valid(Binding.Direction) || Binding.Direction.square_magnitude() <= EPS_S)))
+				{
+					Msg("! [%s]: invalid shell ejection parameters for %s", Section, Key.c_str());
+					continue;
+				}
+				clamp(Binding.Dispersion, 0.f, 90.f);
+			}
+			ReloadShellBindings.push_back(Binding);
 		}
 	}
 }
@@ -5790,10 +5807,21 @@ void CWeapon::EjectReloadShells(const motion_marks& Mark)
 		}
 
 		Hud->update(false);
-		Fvector Position;
-		Hud->m_model->LL_GetBoneWorldPosition(Bone, g_player_hud->ToWorld(Hud->m_item_transform), Position);
-		Device.transform_hud2world(Position);
-		StartShellEjection(ParentLinearVelocity(), *ShellSection, Position);
+		Fmatrix Pose;
+		Hud->m_model->LL_GetBoneWorldTransform(Bone, g_player_hud->ToWorld(Hud->m_item_transform), Pose);
+		Device.transform_hud2world(Pose);
+		// Remove projection scale before extracting the bone rotation.
+		Pose.k.normalize_safe();
+		Pose.i.crossproduct(Pose.j, Pose.k).normalize_safe();
+		Pose.j.crossproduct(Pose.k, Pose.i);
+
+		Fvector Direction = Pose.k;
+		if (Binding.Direction.square_magnitude() > 0.f)
+		{
+			get_ParticlesXFORM().transform_dir(Direction, Binding.Direction);
+			Direction.normalize_safe();
+		}
+		SpawnShell(zero_vel, *ShellSection, Pose, ALife::INVALID_OBJECT_ID, Direction, Binding.Speed, Binding.Dispersion);
 	}
 }
 
