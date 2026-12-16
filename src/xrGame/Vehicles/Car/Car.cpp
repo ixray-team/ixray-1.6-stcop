@@ -4722,7 +4722,11 @@ bool CCar::Use(const Fvector& pos,const Fvector& dir,const Fvector& foot_pos)
 			else
 				m_pending_seat = SelectEntrySeat(Fvector().add(pos, foot_pos).mul(0.5f));
 
-			if(active_camera->tag != EctFirstCam)
+			// Check the view attach_Actor() is about to apply, not active_camera:
+			// after a save load the car is back on the constructor's first-person
+			// object while saved_camera still holds the third-person view, so
+			// active_camera would skip the auto-close on the first entry.
+			if (saved_camera != EctFirstCam)
 				CloseEnterableDoors();
 			return true;
 		}
