@@ -203,6 +203,7 @@ function options_dialog:OnBtnKeybDefault()
 
 	local opt				= COptionsManager()
 	opt:SetCurrentValues	("mm_opt_controls")
+	opt:SetCurrentValues	("mm_opt_controls_gamepad")
 	opt:SetCurrentValues	("key_binding")
 end
 
