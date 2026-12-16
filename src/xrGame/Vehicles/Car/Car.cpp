@@ -3219,6 +3219,12 @@ void CCar::LoadExplosionAndDriverDefinitions(CInifile* ini, IKinematics* pKinema
 
 void CCar::LoadRainCabin(CInifile* ini, IKinematics* pKinematics)
 {
+	RainCabinEnabled = ini->read_if_exists<bool>("car_definition", "rain_cabin_enabled", true);
+	if (!RainCabinEnabled)
+	{
+		return;
+	}
+
 	// The R4 rain pass keeps surfaces inside the volume that face the center dry. By default the volume
 	// spans the model width less 0.15 m on each side, from above the ground under the car to the roof and
 	// from the back seats to the windshield; the center is the driver head. The ground must stay outside:
@@ -6820,7 +6826,7 @@ void CCar::SetHudRainSheltered(bool Sheltered)
 {
 	if (CEffect_Rain* Rain = g_pGamePersistent->Environment().eff_Rain)
 	{
-		Rain->HudSheltered = Sheltered;
+		Rain->HudSheltered = Sheltered && RainCabinEnabled;
 	}
 }
 
@@ -6838,17 +6844,17 @@ void CCar::CollectRainShelters(CActor& Actor)
 	CCar* Own = smart_cast<CCar*>(Actor.Holder());
 	// Cabin volumes clip bushes and grass only from the first-person cabin camera: in third person, on
 	// foot or in the demo camera the hole under a car would be visible, so growth stays in the world.
-	Rain->CabinClip = Own != nullptr && !Own->getDestroy() && Own->IsCabinView();
+	Rain->CabinClip = Own != nullptr && !Own->getDestroy() && Own->RainCabinEnabled && Own->IsCabinView();
 	const Fvector& Eye = Device.vCameraPosition;
 	xr_vector<std::pair<float, CCar*>> Cars;
-	if (Own != nullptr && !Own->getDestroy())
+	if (Own != nullptr && !Own->getDestroy() && Own->RainCabinEnabled)
 	{
 		Cars.emplace_back(-1.f, Own);
 	}
 	for (CObject* Object : Seen)
 	{
 		CCar* Car = smart_cast<CCar*>(Object);
-		if (Car == nullptr || Car == Own || Car->getDestroy())
+		if (Car == nullptr || Car == Own || Car->getDestroy() || !Car->RainCabinEnabled)
 		{
 			continue;
 		}
