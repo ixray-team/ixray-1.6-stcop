@@ -1470,6 +1470,7 @@
                 <text></text>
                 <dont_has_info>escape_lager_complete</dont_has_info>
                 <has_info>escape_lager_killers_die</has_info>
+                <precondition>escape_dialog.can_reward_killers</precondition>
                 <next>31</next>
             </phrase>
             <phrase id="111111111">
@@ -1512,7 +1513,7 @@
             </phrase>
             <phrase id="4">
                 <text></text>
-                <has_info>escape_lager_complete</has_info>
+                <precondition>escape_dialog.after_lager_defense</precondition>
                 <next>41</next>
             </phrase>
             <phrase id="41">

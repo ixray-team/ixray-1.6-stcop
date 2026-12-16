@@ -291,6 +291,14 @@ end
 
 
 --' Kill killers raid
+function can_reward_killers()
+	return db.actor:get_task_state("esc_defend_lager", 0) == task.in_progress
+end
+
+function after_lager_defense()
+	return has_alife_info("escape_lager_complete") or (has_alife_info("escape_lager_killers_die") and not can_reward_killers())
+end
+
 function give_reward_killers(first_speaker, second_speaker)
 	dialogs.relocate_money(first_speaker, 2500, "in")
 end
