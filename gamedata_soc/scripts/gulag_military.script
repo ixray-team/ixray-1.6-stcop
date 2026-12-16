@@ -1222,6 +1222,7 @@ function load_job_dolg (sj, gname, type, squad, groups)
 	table.insert(sj, t)	
 
     t = {section = "logic@mil_dolg_soldier2",
+		Relocation = { Info = "mil_patrol_dead", Section = "kamp1@mil_dolg_soldier2" },
 		idle = 0,
 		prior = 12, state = {0},
 		squad = squad, group = groups[0],
@@ -1234,6 +1235,7 @@ function load_job_dolg (sj, gname, type, squad, groups)
 	table.insert(sj, t)	
 	
     t = {section = "logic@mil_dolg_soldier3",
+		Relocation = { Info = "mil_patrol_dead", Section = "kamp1@mil_dolg_soldier3" },
 		idle = 0,
 		prior = 10, state = {0},
 		squad = squad, group = groups[0],
@@ -1246,6 +1248,7 @@ function load_job_dolg (sj, gname, type, squad, groups)
 	table.insert(sj, t)	
 	
     t = {section = "logic@mil_dolg_soldier4",
+		Relocation = { Info = "mil_patrol_dead", Section = "kamp1@mil_dolg_soldier4" },
 		idle = 0,
 		prior = 10, state = {0},
 		squad = squad, group = groups[0],
@@ -1258,6 +1261,7 @@ function load_job_dolg (sj, gname, type, squad, groups)
 	table.insert(sj, t)	
 	
     t = {section = "logic@mil_dolg_soldier5",
+		Relocation = { Info = "mil_patrol_dead", Section = "kamp1@mil_dolg_soldier5" },
 		idle = 0,
 		prior = 10, state = {0},
 		squad = squad, group = groups[0],
@@ -1270,6 +1274,7 @@ function load_job_dolg (sj, gname, type, squad, groups)
 	table.insert(sj, t)	
 	
     t = {section = "logic@mil_dolg_soldier6",
+		Relocation = { Info = "mil_patrol_dead", Section = "kamp1@mil_dolg_soldier6" },
 		idle = 0,
 		prior = 10, state = {0},
 		squad = squad, group = groups[0],

@@ -335,6 +335,10 @@ function is_dead_one(actor, npc, p)
 	return false
 end
 
+function mil_patrol_body_missing(actor, npc, p)
+	return alife():story_object(tonumber(p[1])) == nil
+end
+
 -- проверка (по story_id) того, что хотя бы один из проверяемых сталкеров мертв
 -- TODO: исправить ситуацию, когда выдается неправильный результат для обьектов, которые
 --       не успели проспавниться.
