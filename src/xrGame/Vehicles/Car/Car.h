@@ -228,10 +228,8 @@ static	const u16				cAsCallsnum						= 3;
 	virtual bool						CanRemoveObject				();
 	void								DropTrunkContents			();
 ////////////////////////////////////////////////////////////////////////
-	CPhysicsShell*						characters_scraper_shell = nullptr;
 	BONE_P_MAP							bone_map;					//interface for PhysicsShell
 	static	void 						ActorObstacleCallback		(bool& do_colide,bool bo1,CPHContact& cphc,SGameMtl* material_1,SGameMtl* material_2);
-	static	void 						CollisionDetectionCallback		(bool& do_colide,bool bo1,CPHContact& cphc,SGameMtl* material_1,SGameMtl* material_2);
 	static	void						CarBodySurfaceCallback		(bool& do_colide,bool bo1,CPHContact& cphc,SGameMtl* material_1,SGameMtl* material_2);
 	static	void						CarRamCallback					(bool& do_colide,bool bo1,CPHContact& cphc,SGameMtl* material_1,SGameMtl* material_2);
 	virtual void						PhDataUpdate				(float step)			;
@@ -2180,8 +2178,6 @@ public:
 
 protected:
 	virtual void					SpawnInitPhysics					(CSE_Abstract	*D)																;
-	void					CreateCharacterScraper			(IKinematics* K, CInifile* ini);
-	void					DestroyCharacterScraper			();
 	// Pins every closed no_deactivate door that is not latched yet.
 	void					LatchClosedDoors				();
 	// Drops every door latch before the shell is destroyed.

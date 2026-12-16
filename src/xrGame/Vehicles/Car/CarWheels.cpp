@@ -320,21 +320,10 @@ IC void CCar::SWheel::applywheelCollisionParams(const dxGeomUserData *ud,bool& d
 
 void  CCar::SWheel::WheellCollisionCallback(bool& do_colide,bool bo1,CPHContact& cphc,SGameMtl* material_1,SGameMtl* material_2)
 {
-	// The character scraper is a separate physics shell belonging to this car.
-	// It must not feed wheel contact, traction or tire-sound state: otherwise
-	// the scraper's contacts with the car itself keep the wheels "on ground"
-	// and retrigger tire loops (especially after it was enabled for corpses).
-	if (cphc.HasObjectCallback(bo1, &CCar::CollisionDetectionCallback)
-		|| cphc.HasObjectCallback(!bo1, &CCar::CollisionDetectionCallback))
-	{
-		return;
-	}
-
 	// HACK: living mutants/NPCs currently ignore the real rolling wheel because
 	// a character can otherwise grab it and drag the whole car through its
-	// joint. A static character-only wheel blocker in CreateCharacterScraper()
-	// was tried but did not cover the wheel reliably. TODO: replace this with a
-	// proper character wheel blocker later. Actor is kept unchanged.
+	// joint. TODO: replace this with a proper character wheel blocker later.
+	// Actor is kept unchanged.
 	CPhysicsShellHolder* Other = smart_cast<CPhysicsShellHolder*>(cphc.GetObject(!bo1));
 	if (Other != nullptr && Other->cast_actor() == nullptr)
 	{
