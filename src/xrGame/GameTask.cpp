@@ -516,7 +516,7 @@ void SGameTaskObjective::RemoveMapLocations(bool notify)
 {
 	if ( m_linked_map_location && !notify)
 	{
-		if (CGameTask* user = Level().GameTaskManager()->FindMapLocationUser(m_linked_map_location, m_parent))
+		if (CGameTask* user = Level().GameTaskManager()->FindMapLocationUser(m_linked_map_location, nullptr, this))
 			m_linked_map_location->m_owner_task_id = user->m_ID;
 		else
 			Level().MapManager().RemoveMapLocation( m_linked_map_location );
