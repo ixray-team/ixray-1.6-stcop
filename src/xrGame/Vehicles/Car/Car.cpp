@@ -2056,8 +2056,21 @@ void CCar::UpdateEx			(float fov)
 			active_camera->vDirection.set(DestDir);
 			active_camera->vNormal.set(0.f, 1.f, 0.f);
 
-			Level().Cameras().UpdateFromCamera(active_camera);
-			Level().Cameras().ApplyDevice(Device.fViewportNear);
+			// Keep the fifth camera on the actor camera manager like cam_Update:
+			// view effectors (the controller psi pull, hit shake, etc.) belong to
+			// the actor and must be applied to every car view. Updating only the
+			// level manager also left the actor manager at a stale pose, which
+			// the controller used as the source point for the pull.
+			if (Level().Cameras().GetCamEffector(cefDemo))
+			{
+				Level().Cameras().UpdateFromCamera(active_camera);
+				Level().Cameras().ApplyDevice(Device.fViewportNear);
+			}
+			else
+			{
+				OwnerActor()->Cameras().UpdateFromCamera(active_camera);
+				OwnerActor()->Cameras().ApplyDevice(Device.fViewportNear);
+			}
 		}
 		else
 		{

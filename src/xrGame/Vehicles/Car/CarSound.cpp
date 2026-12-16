@@ -811,9 +811,12 @@ void CCar::SCarSound::UpdateDrive()
 			else
 			{
 				if (snd_nitro.is_playing())
+				{
+					snd_nitro.set_volume(0.f);
 					snd_nitro.stop_deffered(CarDeferredStopFade);
+				}
 			}
-			if (snd_nitro.is_playing())
+			if (pcar->m_nitro_engage && snd_nitro.is_playing())
 			{
 				snd_nitro.set_frequency(0.7f + 0.3f * (pcar->m_engine_sound_scale_absolute));
 				if (!pcar->IsTransmissionSwitching())
