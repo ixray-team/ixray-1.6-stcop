@@ -503,6 +503,10 @@ void CActor::UpdateHudFov(bool FirstPersonView)
 	{
 		psHUD_FOV = pDevice->GetHudFov();
 	}
+	else if (g_player_hud != nullptr && g_player_hud->GetBareHudFov() > 0.0f)
+	{
+		psHUD_FOV = g_player_hud->GetBareHudFov();
+	}
 	else if (HudAnimator() != nullptr)
 	{
 		psHUD_FOV = HudAnimator()->GetHudFov();

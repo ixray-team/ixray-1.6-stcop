@@ -771,6 +771,7 @@ public:
 	void			FinishDefaultLoad	(bool IsEarly = false);
 	void			EnsureDefaultLoaded	() { if (PendingDefaultSect.size()) FinishDefaultLoad(true); }
 	void			update				(const Fmatrix& world_cam_trans);
+	void			UpdateBareSprint	();
 	void			render_hud			();	
 	void			render_item_ui		();
 	bool			render_item_ui_query();
@@ -854,6 +855,7 @@ public:
 	xr_vector<script_layer*> m_script_layers = {};
 
 	IKinematicsAnimated* GetModel() { return m_model; }
+	float GetBareHudFov() const { return BareVisible ? BareHudFov : 0.0f; }
 	bool			PreviewGripBlocked = false;
 	CInventoryItem*	GripArmItem			(const attachable_hud_item* Item) const;
 	animator_item* create_animator_item(CHudAnimatorBase* animator, const shared_str& section);
@@ -925,6 +927,14 @@ private:
 	Fvector								CameraOrigin = {};
 
 	IKinematicsAnimated*				m_model = nullptr;
+	shared_str							BareSprintStart;
+	shared_str							BareSprintIdle;
+	shared_str							BareSprintEnd;
+	float								BareBlend = 0.3f;
+	float								BareHudFov = 0.0f;
+	u32									BareTime = 0;
+	bool								BareSprint = false;
+	bool								BareVisible = false;
 	xr_vector<u16>						m_ancors;
 	Fmatrix								MovementLayersOffset = Fidentity;
 	Fvector								TurnOffset = zero_vel;
