@@ -1361,6 +1361,9 @@ private:
 	float					m_camera_inertion_k = 0.9f;
 	float					m_camera_angle_factor = 1.f;
 	void					SetHudRainSheltered(bool Sheltered);
+	// When false, all cabin rain handling is skipped for this car: no shader
+	// shelter for dryness or vegetation clipping and no HUD wetness shelter.
+	bool					RainCabinEnabled = true;
 	// R4 rain pass, model space: surfaces inside the cabin volume that face its center stay dry
 	Fbox					RainCabin{};
 	Fvector					RainCabinCenter{};
