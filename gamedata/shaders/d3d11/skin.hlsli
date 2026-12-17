@@ -362,7 +362,15 @@ v_model skinning_8(v_model_skinned_8 v)
     w[4] = v.w3_6.y;
     w[5] = v.w3_6.z;
     w[6] = v.w3_6.w;
-    w[7] = 1.0f - w[0] - w[1] - w[2] - w[3] - w[4] - w[5] - w[6];
+    
+    w[7] = max(0.0, 1.0f - w[0] - w[1] - w[2] - w[3] - w[4] - w[5] - w[6]);
+
+    float total_w = w[0] + w[1] + w[2] + w[3] + w[4] + w[5] + w[6] + w[7];
+    if (total_w > 0.0)
+    {
+        w[0] /= total_w; w[1] /= total_w; w[2] /= total_w; w[3] /= total_w;
+        w[4] /= total_w; w[5] /= total_w; w[6] /= total_w; w[7] /= total_w;
+    }
 
     float4 m0 = 0, m1 = 0, m2 = 0;
 #ifndef DISABLE_MOTION_VECTORS
@@ -373,15 +381,25 @@ v_model skinning_8(v_model_skinned_8 v)
     for (int i = 0; i < 8; ++i)
     {
         int idx = (int)id[i];
-        m0 += sbones_array[idx + 0] * w[i];
-        m1 += sbones_array[idx + 1] * w[i];
-        m2 += sbones_array[idx + 2] * w[i];
+        
+        if (idx >= 0 && idx < MAX_BONES_COUNT * 3) 
+        {
+            m0 += sbones_array[idx + 0] * w[i];
+            m1 += sbones_array[idx + 1] * w[i];
+            m2 += sbones_array[idx + 2] * w[i];
 
 #ifndef DISABLE_MOTION_VECTORS
-        m0_old += sbones_array_old[idx + 0] * w[i];
-        m1_old += sbones_array_old[idx + 1] * w[i];
-        m2_old += sbones_array_old[idx + 2] * w[i];
+            m0_old += sbones_array_old[idx + 0] * w[i];
+            m1_old += sbones_array_old[idx + 1] * w[i];
+            m2_old += sbones_array_old[idx + 2] * w[i];
 #endif
+        }
+        else
+        {
+            m0 += float4(1,0,0,0) * w[i];
+            m1 += float4(0,1,0,0) * w[i];
+            m2 += float4(0,0,1,0) * w[i];
+        }
     }
 
     v_model o;
