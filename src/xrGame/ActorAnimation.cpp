@@ -756,6 +756,11 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 								}
 							}
 							M_torso = m_anims->World.SelectWeapon(M_torso, *W, ST == &m_anims->m_crouch, &ModelBlend);
+							if (moving_idx == STorsoWpn::eRun && W->WorldAnimationSlot() && !IsSafemode())
+							{
+								M_legs = m_anims->World.WeaponRun(M_legs);
+								M_torso = m_anims->World.WeaponRun(M_torso);
+							}
 							if (ModelBlend)
 							{
 								PairedTorso = M_torso;

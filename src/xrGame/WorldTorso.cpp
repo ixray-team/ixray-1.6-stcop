@@ -11,6 +11,7 @@ bool WorldTorso::IsConfigured()
 void WorldTorso::Load(IKinematicsAnimated* Skeleton)
 {
 	Profiles.clear();
+	WeaponRuns.clear();
 	Actions.clear();
 	TraceNames.clear();
 	if (!IsConfigured())
@@ -35,6 +36,28 @@ void WorldTorso::Load(IKinematicsAnimated* Skeleton)
 		if (!Cycles)
 		{
 			continue;
+		}
+		// An outfit may replace only the run cycle. Use the complete bank for
+		// armed movement so the pelvis and both arms share the same pose.
+		if (Bank && Cycles->contains("norm_run_fwd_0") && !Cycles->contains("norm_idle_0"))
+		{
+			auto Primary = Skeleton->LL_MotionsSlot(0);
+			const auto* Base = Primary.cycle();
+			if (Base)
+			{
+				for (const auto& [Name, Index] : *Cycles)
+				{
+					const xr_string_view Clip(*Name);
+					if (Clip.starts_with("norm_run_") || (Clip.starts_with("norm_torso_") && Clip.ends_with("_aim_3")))
+					{
+						const auto Found = Base->find(Name);
+						if (Found != Base->end())
+						{
+							WeaponRuns.emplace(MotionID(Bank, Index).val, MotionID(0, Found->second));
+						}
+					}
+				}
+			}
 		}
 		for (const auto& [Name, Index] : *Cycles)
 		{
@@ -87,6 +110,12 @@ void WorldTorso::Load(IKinematicsAnimated* Skeleton)
 			Profiles[Slot].Clips[Crouched][Action] = Id;
 		}
 	}
+}
+
+MotionID WorldTorso::WeaponRun(MotionID Id) const
+{
+	const auto Found = WeaponRuns.find(Id.val);
+	return Found == WeaponRuns.end() ? Id : Found->second;
 }
 
 void WorldTorso::TraceMotion(const char* Owner, MotionID Id) const

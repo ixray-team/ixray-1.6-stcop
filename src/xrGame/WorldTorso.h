@@ -28,6 +28,7 @@ public:
 	MotionID Select(MotionID Base, u32 Slot, bool Crouched, const char* Action = nullptr) const;
 	MotionID SelectWeapon(MotionID Base, const CWeapon& Weapon, bool Crouched, const CBlend** ModelBlend = nullptr) const;
 	bool Enabled() const { return !Profiles.empty(); }
+	MotionID WeaponRun(MotionID Id) const;
 	void TraceMotion(const char* Owner, MotionID Id) const;
 
 private:
@@ -37,6 +38,7 @@ private:
 	};
 
 	xr_vector<Profile> Profiles;
+	xr_hash_map<u32, MotionID> WeaponRuns;
 	xr_hash_map<u32, shared_str> Actions;
 	xr_hash_map<u32, shared_str> TraceNames;
 };
