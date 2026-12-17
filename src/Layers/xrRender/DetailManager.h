@@ -196,7 +196,7 @@ public:
 
 private:
 	void WaitForUpdate();
-	void UpdateDetails(const Fvector& Camera, const CFrustum& View, bool FastDetails, float SsaDiscard);
+	void UpdateDetails(const Fvector& Camera, const CFrustum& View, bool FastDetails, float SsaDiscard, float FogDistanceSquared);
 #if RENDER == R_R4 && !defined(_EDITOR)
 	class UpdateWorker;
 	std::unique_ptr<UpdateWorker> Worker;

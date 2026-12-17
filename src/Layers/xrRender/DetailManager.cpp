@@ -15,7 +15,9 @@ static CFrustum CreateDetailFrustum(const Fmatrix& CameraView, float Fov, float 
 #include "../../xrCore/Platform/PlatformAPI.h"
 #include <bit>
 #include <thread>
+#endif
 
+#if (RENDER == R_R4 || RENDER == R_R1) && !defined(_EDITOR)
 static EFC_Visible ClassifyDetailFog(const Fvector& Camera, const Fbox& Box, float DistanceSquared)
 {
 	if (!Box.is_valid())
@@ -38,7 +40,9 @@ static EFC_Visible ClassifyDetailFog(const Fvector& Camera, const Fbox& Box, flo
 	};
 	return Camera.distance_to_sqr(Nearest) < DistanceSquared ? fcvPartial : fcvNone;
 }
+#endif
 
+#if RENDER == R_R4 && !defined(_EDITOR)
 class CDetailManager::UpdateWorker
 {
 	enum class State : u8
@@ -65,7 +69,6 @@ class CDetailManager::UpdateWorker
 	float Aspect = 0.f;
 	float Near = 0.f;
 	float FogFar = 0.f;
-	float FogDistanceSquared = 0.f;
 	float SsaDiscard = 0.0f;
 	bool FastDetails = false;
 	CDetailManager* Manager = nullptr;
@@ -121,8 +124,6 @@ public:
 		Work.store(State::Pending, std::memory_order_release);
 		Work.notify_one();
 	}
-
-	float GetFogDistanceSquared() const { return FogDistanceSquared; }
 
 	bool Visible(vis_data& Visibility)
 	{
@@ -238,10 +239,9 @@ private:
 			{
 				PROF_EVENT("Render.Details.Update");
 				const float FogDistance = std::max(0.f, FogFar);
-				FogDistanceSquared = _sqr(FogDistance);
 				const float Far = std::max(Near + EPS_L, std::min(FogDistance, dm_fade));
 				const auto Frustum = CreateDetailFrustum(CameraView, Fov, Aspect, Near, Far);
-				Manager->UpdateDetails(Camera, Frustum, FastDetails, SsaDiscard);
+				Manager->UpdateDetails(Camera, Frustum, FastDetails, SsaDiscard, _sqr(FogDistance));
 			}
 			Work.store(State::Ready, std::memory_order_release);
 			Work.notify_all();
@@ -499,13 +499,19 @@ bool CDetailManager::PrepareRender()
 #if RENDER == R_R4 && !defined(_EDITOR)
 		Worker->Submit(*this, FastDetails, SsaDiscard);
 #else
-		const float Far = std::min(g_pGamePersistent->Environment().CurrentEnv->fog_distance, dm_fade);
+#if RENDER == R_R1 && !defined(_EDITOR)
+		const float FogDistance = std::max(0.f, g_pGamePersistent->Environment().CurrentEnv->fog_far);
+		const float Far = std::max(Device.fViewportNear + EPS_L, std::min(FogDistance, dm_fade));
+#else
+		const float FogDistance = g_pGamePersistent->Environment().CurrentEnv->fog_distance;
+		const float Far = std::min(FogDistance, dm_fade);
+#endif
 		const Fvector cam_pos = RDEVICE.vCameraPosition;
 		const auto View = CreateDetailFrustum(Device.mView, Device.fFOV, Device.fASPECT, Device.fViewportNear, Far);
 		task_finished.store(false);
-		Device.details_task.run([this, cam_pos, View, FastDetails, SsaDiscard]
+		Device.details_task.run([this, cam_pos, View, FastDetails, SsaDiscard, FogDistance]
 		{
-			UpdateDetails(cam_pos, View, FastDetails, SsaDiscard);
+			UpdateDetails(cam_pos, View, FastDetails, SsaDiscard, _sqr(FogDistance));
 			task_finished.store(true);
 		});
 #endif
@@ -539,12 +545,9 @@ bool CDetailManager::PrepareRender()
 	return true;
 }
 
-void CDetailManager::UpdateDetails(const Fvector& Camera, const CFrustum& View, bool FastDetails, float SsaDiscard)
+void CDetailManager::UpdateDetails(const Fvector& Camera, const CFrustum& View, bool FastDetails, float SsaDiscard, float FogDistanceSquared)
 {
 	cache_Update(Camera, FastDetails);
-#if RENDER == R_R4 && !defined(_EDITOR)
-	const float FogDistanceSquared = Worker->GetFogDistanceSquared();
-#endif
 
 	{
 		PROF_EVENT("UpdateVisible");
@@ -608,7 +611,7 @@ void CDetailManager::UpdateDetails(const Fvector& Camera, const CFrustum& View, 
 					if (fcvNone == _res)
 						continue;
 				}
-#if RENDER == R_R4 && !defined(_EDITOR)
+#if (RENDER == R_R4 || RENDER == R_R1) && !defined(_EDITOR)
 				const EFC_Visible SlotFog = ClassifyDetailFog(Camera, S->vis.box, FogDistanceSquared);
 				if (SlotFog == fcvNone)
 				{
@@ -695,6 +698,12 @@ void CDetailManager::UpdateDetails(const Fvector& Camera, const CFrustum& View, 
 #else
 						for (const auto* Item : items[i])
 						{
+#if RENDER == R_R1 && !defined(_EDITOR)
+							if (SlotFog == fcvPartial && Camera.distance_to_sqr(Item->pos) >= FogDistanceSquared)
+							{
+								continue;
+							}
+#endif
 							Destination.push_back(*Item);
 						}
 #endif
