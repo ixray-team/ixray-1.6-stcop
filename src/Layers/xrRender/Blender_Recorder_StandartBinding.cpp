@@ -285,6 +285,24 @@ class cl_fog_params	: public RHIShaderConstant::Setup {
 	}
 };	static cl_fog_params	binder_fog_params;
 
+#if RENDER == R_R1 && !defined(_EDITOR)
+class TreeFogBinding final : public RHIShaderConstant::Setup
+{
+public:
+	void setup(RHIShaderConstant* Constant) override
+	{
+		const auto& Env = *g_pGamePersistent->Environment().CurrentEnv;
+		const auto& Projection = RCache.get_xform_project();
+		// Camera inertia can leave the actual clip plane closer than the weather setting.
+		const float InvClip = Projection._43 < 0.f ? (1.f - Projection._33) / Projection._43 : 0.f;
+		const float InvRange = psDeviceFlags.test(rsClearBB) ? 0.f : std::max(InvClip, 1.f / std::max(Env.fog_far, EPS_L));
+		RCache.set_c(Constant, std::cos(Env.sky_rotation), std::sin(Env.sky_rotation), InvRange, Env.weight);
+	}
+};
+
+static TreeFogBinding g_TreeFogBinding;
+#endif
+
 // fog-color
 class cl_fog_color	: public RHIShaderConstant::Setup {
 	u32			marker;
@@ -859,6 +877,9 @@ void	CBlender_Compile::SetMapping()
 	r_Constant("fog_plane", &binder_fog_plane);
 	r_Constant("fog_params", &binder_fog_params);
 	r_Constant("fog_color", &binder_fog_color);
+#if RENDER == R_R1 && !defined(_EDITOR)
+	r_Constant("tree_fog_params", &g_TreeFogBinding);
+#endif
 
 	r_Constant("timers", &binder_times);
 

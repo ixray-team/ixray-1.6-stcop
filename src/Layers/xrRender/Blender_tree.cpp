@@ -7,6 +7,9 @@
 
 #include "Blender_tree.h"
 #include "uber_deffer.h"
+#if RENDER == R_R1
+#include "r__types.h"
+#endif
 
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction
@@ -96,10 +99,6 @@ void	CBlender_Tree::Compile	(CBlender_Compile& C)
 		uber_deffer(C, true, "deffer_base", "deffer_base", oBlend.value, nullptr, true);
 		C.r_End();
 	} else {
-		const bool Instanced = (C.iElement == SE_R1_NORMAL_HQ || C.iElement == SE_R1_NORMAL_LQ) && EnableMuInstancing();
-		u32							tree_aref		= 200;
-		if (oNotAnTree.value)		tree_aref		= 0;
-
 		if (C.iElement <= SE_R1_LSPOT)
 		{
 			ApplyR1DXT1Correction(C);
@@ -108,40 +107,38 @@ void	CBlender_Tree::Compile	(CBlender_Compile& C)
 		switch (C.iElement)
 		{
 		case SE_R1_NORMAL_HQ:
-			if (oNotAnTree.value)	{
-				// Level view
-				const char* tsv	= "tree_s", *tsp="vert";
-				if (C.bDetail_Diffuse)	{ tsv="tree_s_dt"; tsp="vert_dt";}
-				if (oBlend.value)	C.r_Pass	(tsv,	tsp,	true,true,true,true,D3DBLEND_SRCALPHA,	D3DBLEND_INVSRCALPHA,	true,tree_aref);
-				else				C.r_Pass	(tsv,	tsp,	true,true,true,true,D3DBLEND_ONE,		D3DBLEND_ZERO,			true,tree_aref);
-				C.r_Sampler			("s_base",	C.L_textures[0]);
-				C.r_Sampler			("s_detail",C.detail_texture);
-				C.r_End				();
-			} else {
-				// Level view
-				if (C.bDetail_Diffuse)
-				{
-					if (oBlend.value)	C.r_Pass	("tree_w_dt","vert_dt",	true,true,true,true,D3DBLEND_SRCALPHA,	D3DBLEND_INVSRCALPHA,	true,tree_aref);
-					else				C.r_Pass	("tree_w_dt","vert_dt",	true,true,true,true,D3DBLEND_ONE,		D3DBLEND_ZERO,			true,tree_aref);
-					C.r_Sampler			("s_base",	C.L_textures[0]);
-					C.r_Sampler			("s_detail",C.detail_texture);
-					C.r_End				();
-				} else {
-					if (oBlend.value)	C.r_Pass	("tree_w",	"vert",		true,true,true,true,D3DBLEND_SRCALPHA,	D3DBLEND_INVSRCALPHA,	true,tree_aref);
-					else				C.r_Pass	("tree_w",	"vert",		true,true,true,true,D3DBLEND_ONE,		D3DBLEND_ZERO,			true,tree_aref);
-					C.r_Sampler			("s_base",	C.L_textures[0]);
-					C.r_Sampler			("s_detail",C.detail_texture);
-					C.r_End				();
-				}
-			}
-			break;
 		case SE_R1_NORMAL_LQ:
-			// Level view
-			if (oBlend.value)	C.r_Pass	("tree_s",	"vert",		true,true,true,true,D3DBLEND_SRCALPHA,	D3DBLEND_INVSRCALPHA,	true,tree_aref);
-			else				C.r_Pass	("tree_s",	"vert",		true,true,true,true,D3DBLEND_ONE,		D3DBLEND_ZERO,			true,tree_aref);
-			C.r_Sampler			("s_base",	C.L_textures[0]);
-			C.r_End				();
+		{
+			EnableMuInstancing();
+			const bool Tree = !oNotAnTree.value;
+			const bool HighQuality = C.iElement == SE_R1_NORMAL_HQ;
+			const bool Detail = HighQuality && C.bDetail_Diffuse;
+			const bool Blend = oBlend.value != 0;
+			if (Tree)
+			{
+				RImplementation.addShaderOption("R1_TREE_FOG", "1");
+			}
+
+			const char* VertexShader = Detail ? "tree_s_dt" : "tree_s";
+			if (Tree && HighQuality)
+			{
+				VertexShader = Detail ? "tree_w_dt" : "tree_w";
+			}
+			C.r_Pass(VertexShader, Detail ? "vert_dt" : "vert", true, true, true, true,
+				Blend ? D3DBLEND_SRCALPHA : D3DBLEND_ONE, Blend ? D3DBLEND_INVSRCALPHA : D3DBLEND_ZERO, true, Tree ? 200 : 0);
+			C.r_Sampler("s_base", C.L_textures[0]);
+			if (Detail)
+			{
+				C.r_Sampler("s_detail", C.detail_texture);
+			}
+			if (Tree)
+			{
+				C.r_Sampler_clf("s_tree_sky0", r2_T_sky0);
+				C.r_Sampler_clf("s_tree_sky1", r2_T_sky1);
+			}
+			C.r_End();
 			break;
+		}
 		case SE_R1_LPOINT:
 			C.r_Pass		((oNotAnTree.value)?"tree_s_point":"tree_w_point",	"add_point",false,true,false,true,D3DBLEND_ONE,D3DBLEND_ONE,true,0);
 			C.r_Sampler		("s_base",	C.L_textures[0]);
@@ -164,10 +161,6 @@ void	CBlender_Tree::Compile	(CBlender_Compile& C)
 			C.r_End			();
 			*/
 			break;
-		}
-		if (Instanced)
-		{
-			RImplementation.clearAllShaderOptions();
 		}
 	}
 }

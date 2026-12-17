@@ -14,6 +14,9 @@ struct vf
     float2 tc1 : TEXCOORD1; // detail
     float4 c0 : COLOR0; // c0=all lighting, c0.a needed for details
     float4 c1 : COLOR1; // ps_1_1 read ports
+#ifdef R1_TREE_FOG
+    float3 viewRay : TEXCOORD2;
+#endif
     float fog : FOG;
 };
 
@@ -56,6 +59,9 @@ vf main(av v)
 
     // Calc fog
     o.fog = calc_fogging(f_pos);
+#ifdef R1_TREE_FOG
+    o.viewRay = f_pos.xyz - eye_position;
+#endif
 
     // Final xform
     o.HPOS = mul(m_VP, f_pos);
