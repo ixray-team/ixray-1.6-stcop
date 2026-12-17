@@ -1,6 +1,9 @@
 #include "common.hlsli"
 #include "sload.hlsli"
 #include "hud_raindrops.hlsli"
+#if defined(USE_VEHICLE_CABIN_CLIP) || defined(USE_VEHICLE_CABIN_ROOT_CLIP)
+#include "vehicle_cabin.hlsli"
+#endif
 
 #ifdef EDITOR_MODE
 uniform float4 editor_selection;
@@ -63,6 +66,24 @@ void main(p_bumped_new I,
     M.Sun = I.tcdh.w;
     M.Hemi = I.tcdh.z;
     M.Point = I.position.xyz;
+
+#ifdef USE_VEHICLE_CABIN_CLIP
+    // Bushes and trees do not grow through the cabin of the driven vehicle. Only that one: other cars
+    // enter and leave the cabin list with the actor's vision, and their bushes would flicker.
+    if (VehicleCabin_ContainsOccupied(mul(m_invV, float4(M.Point, 1.0f))))
+    {
+        discard;
+    }
+#endif
+
+#ifdef USE_VEHICLE_CABIN_ROOT_CLIP
+    // Grass under a cabin is clipped per pixel: the hole follows the cabin box instead of a whole grass
+    // clump. The lower bound is ignored, because roots lie on the ground or below it on a slope.
+    if (VehicleCabin_ContainsRoot(mul(m_invV, float4(M.Point, 1.0f))))
+    {
+        discard;
+    }
+#endif
 
 #ifdef USE_HUD_RAINDROPS
     HudRainDrops hudRain = HudRain_Evaluate(I.drops_basis.xyz, I.drops_basis.w);
