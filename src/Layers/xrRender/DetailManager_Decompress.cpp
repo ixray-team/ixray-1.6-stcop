@@ -62,6 +62,13 @@ void CDetailManager::UnpackSlotItems(Slot* S)
 		return;
 
 	DetailSlot& DS = *D.DS;
+#if RENDER == R_R1 && !defined(_EDITOR)
+	// Five 4-bit light channels fit exactly in one float. Reserve [-1, 1] for legacy signed hemi.
+	const float Lighting = float(DS.c_hemi | (DS.c_dir << 4) | (DS.c_r << 8) | (DS.c_g << 12) | (DS.c_b << 16)) + 2.f;
+#else
+	const float Hemi = DS.r_qclr(DS.c_hemi, 15) + EPS;
+	const float Lighting = DS.r_qclr(DS.c_dir, 15) > 0.07f ? Hemi : -Hemi;
+#endif
 
 #ifdef _EDITOR
 	extern ECORE_API CDB::COLLIDER XRC;
@@ -248,9 +255,6 @@ void CDetailManager::UnpackSlotItems(Slot* S)
 			q.set(mResult);
 			q.normalize();
 
-			float hemi = DS.r_qclr(DS.c_hemi, 15) + EPS;
-			hemi = DS.r_qclr(DS.c_dir, 15) > 0.07f ? hemi : -hemi;
-
 			SlotPart& SP = D.G[index];
 			SP.id = obj_id;
 #if RENDER == R_R4 && !defined(_EDITOR)
@@ -271,7 +275,7 @@ void CDetailManager::UnpackSlotItems(Slot* S)
 			Item.quat = {q.x, q.y, q.z};
 			Item.scale = scale;
 			Item.pos = Item_P;
-			Item.c_hemi = hemi;
+			Item.c_hemi = Lighting;
 		}
 	}
 	if(empty_slot)

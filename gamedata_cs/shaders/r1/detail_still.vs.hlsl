@@ -47,14 +47,11 @@ vf main(v_detail v)
 	
 	float scale = mm[0].w;
 	
-	float hemi = abs(mm[1].w);
-	float sun = sign(mm[1].w)*0.25f+0.25f;
-	
     float4 m0 = float4(m_rotate[0]*scale, posi.x);
     float4 m1 = float4(m_rotate[1]*scale, posi.y);
     float4 m2 = float4(m_rotate[2]*scale, posi.z);
 
-	float4 c0 = float4(L_ambient.rgb+L_hemi_color.rgb*hemi+L_sun_color.rgb*sun, 1.0f);
+    float4 c0 = float4(calc_detail_lighting(mm[1].w), 1.0f);
 
     // Transform to world coords
     float4 pos;
