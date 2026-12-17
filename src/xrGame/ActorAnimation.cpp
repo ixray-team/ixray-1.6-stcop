@@ -2,6 +2,8 @@
 #include "Actor.h"
 #include "ActorAnimation.h"
 #include "HudItemAnimator.h"
+#include "CustomDevice.h"
+#include "clsid_game.h"
 #include "actor_anim_defs.h"
 #include "Weapon.h"
 #include "WeaponKnife.h"
@@ -97,6 +99,16 @@ void  CActor::ShoulderCallback(CBoneInstance* B)
 	spin.setXYZ			(-bone_pitch,bone_yaw,bone_roll);
 	B->mTransform.mulA_43(spin);
 	B->mTransform.c		= c;
+}
+
+void CActor::LeftClavicleCallback(CBoneInstance* Bone)
+{
+	// Sampled poses may contain copies of bone instances.
+	const auto* Actor = static_cast<CActor*>(Bone->callback_param());
+	if (!Actor->m_anims || !Actor->m_anims->FlashlightGrip)
+	{
+		ClavicleCallback(Bone);
+	}
 }
 
 void CActor::ClavicleCallback(CBoneInstance* Bone)
@@ -495,6 +507,10 @@ const char* mov_state[] ={
 void CActor::g_SetAnimation( u32 mstate_rl )
 {
 	WorldGesture = 0.f;
+	if (m_anims)
+	{
+		m_anims->FlashlightGrip = false;
+	}
 	if (m_anims && (m_bAnimOverride || !g_Alive()))
 	{
 		m_anims->HandProp.Update(nullptr, 0.f);
@@ -914,18 +930,42 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 		}
 		else if (auto* DeviceItem = GetDevice(true); DeviceItem && !DeviceItem->IsHidden())
 		{
+			const bool Flashlight = DeviceItem->CLS_ID == CLSID_DEVICE_FLASHLIGHT;
 			u32 Profile = WorldTorso::Detector;
+			u32 LightProfile = WorldTorso::Flashlight;
 			if (_i)
 			{
 				switch (inventory().GetActiveSlot())
 				{
-				case KNIFE_SLOT: Profile = WorldTorso::KnifeDetector; break;
+				case KNIFE_SLOT:
+					Profile = WorldTorso::KnifeDetector;
+					LightProfile = WorldTorso::KnifeFlashlight;
+					break;
 				case PISTOL_SLOT_NEW:
-				case INV_SLOT_2: Profile = WorldTorso::PistolDetector; break;
-				case BOLT_SLOT: Profile = WorldTorso::BoltDetector; break;
-				default: Profile = WorldTorso::Count; break;
+				case INV_SLOT_2:
+					Profile = WorldTorso::PistolDetector;
+					LightProfile = WorldTorso::PistolFlashlight;
+					break;
+				case BOLT_SLOT:
+					Profile = WorldTorso::BoltDetector;
+					LightProfile = WorldTorso::BoltFlashlight;
+					break;
+				default:
+					Profile = LightProfile = WorldTorso::Count;
+					break;
 				}
 			}
+			const auto SelectDevice = [&](MotionID Base, const char* Name, bool* Dedicated = nullptr)
+			{
+				// Older motion banks only provide detector grips.
+				const MotionID Shared = World.Select(Base, Profile, Crouched, Name);
+				const MotionID Selected = Flashlight ? World.Select(Shared, LightProfile, Crouched, Name) : Shared;
+				if (Dedicated)
+				{
+					*Dedicated = Selected != Shared;
+				}
+				return Selected;
+			};
 			const CHudItem* Active = _i ? _i->cast_hud_item() : nullptr;
 			const char* Action = nullptr;
 			if (DeviceItem->IsShowing() || DeviceItem->IsHiding())
@@ -933,7 +973,7 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 				// Keep the combined clip when one hand finishes before the other.
 				const bool Showing = DeviceItem->IsShowing();
 				const char* Combined = Showing ? "drawall_0" : "holsterall_0";
-				const MotionID Both = World.Select(MotionID(), Profile, Crouched, Combined);
+				const MotionID Both = SelectDevice(MotionID(), Combined);
 				const bool Together = Active && (Showing ? Active->IsShowing() : Active->IsHiding());
 				Action = Showing ? "drawdevice_0" : "holsterdevice_0";
 				if (Both && (Together || Both == m_current_torso))
@@ -941,7 +981,7 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 					Action = Combined;
 				}
 			}
-			M_torso = World.Select(M_torso, Profile, Crouched, Action);
+			M_torso = SelectDevice(M_torso, Action, &m_anims->FlashlightGrip);
 		}
 		else if (!Animator && _i && pSettings->section_exist("world_gl_props"))
 		{

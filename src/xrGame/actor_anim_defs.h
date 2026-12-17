@@ -98,6 +98,7 @@ struct SActorMotions
 {
 	WorldHandProp HandProp;
 	WorldTorso World;
+	bool FlashlightGrip = false;
 	MotionID			m_dead_stop;
 	SActorState			m_normal;
 	SActorState			m_crouch;

@@ -20,6 +20,10 @@ public:
 		BoltDetector,
 		Pda,
 		Item,
+		Flashlight,
+		KnifeFlashlight,
+		PistolFlashlight,
+		BoltFlashlight,
 		Count
 	};
 

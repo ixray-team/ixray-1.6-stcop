@@ -24,7 +24,8 @@ void WorldTorso::Load(IKinematicsAnimated* Skeleton)
 		"abakan", "bullpup", "8_mini", "ar", "machinegun", "p90", "bizon", "ar_mini", "groza", "svd",
 		"2_gloff", "2_glon", "bullpup_gloff", "bullpup_glon", "ar_gloff", "ar_glon", "groza_gloff",
 		"groza_glon", "sig550", "sig550_gloff", "sig550_glon", "abakan_gloff", "abakan_glon",
-		"0+detector", "knife+detector", "pistol+detector", "6+detector", "pda", "item"
+		"0+detector", "knife+detector", "pistol+detector", "6+detector", "pda", "item",
+		"0+flashlight", "knife+flashlight", "pistol+flashlight", "6+flashlight"
 	};
 	static_assert(std::size(Names) == Count);
 	const bool Trace = READ_IF_EXISTS(pSettings, r_bool, "world_torso", "trace", false);
