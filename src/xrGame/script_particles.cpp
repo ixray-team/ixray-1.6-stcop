@@ -82,7 +82,7 @@ void CScriptParticlesCustom::remove_owner	()
 CScriptParticles::CScriptParticles(const char* caParticlesName)
 {
 	m_particles = xr_make_shared<CScriptParticlesCustom>(this, caParticlesName);
-	GamePersistent().ps_active_deffer.push_back(m_particles);
+	GamePersistent().QueueParticle(m_particles);
 }
 
 CScriptParticles::~CScriptParticles()

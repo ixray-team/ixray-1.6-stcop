@@ -76,7 +76,7 @@ PAPI::ParticleAction* CParticlesObject::FindAction(shared_str PEName, PAPI::PAct
 xr_shared_ptr<CParticlesObject> Particles::Details::Create(const char* p_name, bool bAutoRemove, bool remove_on_game_load)
 {
 	auto Particle = xr_make_shared<CParticlesObject>(p_name, bAutoRemove, remove_on_game_load);
-	GamePersistent().ps_active_deffer.push_back(Particle);
+	GamePersistent().QueueParticle(Particle);
 	return Particle;
 }
 
