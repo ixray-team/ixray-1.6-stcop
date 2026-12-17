@@ -13,7 +13,7 @@ struct vf
     float4 hpos : POSITION;
     float4 c : COLOR0;
     float3 tc0 : TEXCOORD0;
-    float3 tc1 : TEXCOORD1;
+    float3 direction : TEXCOORD1;
 };
 
 vf main(vi v)
@@ -25,7 +25,7 @@ vf main(vi v)
     o.hpos.z = o.hpos.w;
     o.c = v.c; // copy color
     o.tc0 = v.tc0; // copy tc
-    o.tc1 = v.tc1; // copy tc
+    o.direction = v.p.xyz; // Cubemap coordinates are remapped at the horizon.
 
     return o;
 }
