@@ -1267,6 +1267,41 @@ virtual void ApplyDamage(u16 level);
 		ref_sound					snd_pop								;
 		ref_sound					snd_fire							;
 
+		// Extra copies of the main engine sounds played from the middle of the
+		// exhaust bones. While the copy is sounding, the pair is split by
+		// frequency and balanced for equal power.
+		struct SExhaustsSoundPosition
+		{
+			struct SFilterState
+			{
+				bool						PrimaryHighPass = false;
+				bool						ExhaustLowPass = false;
+			};
+
+			ref_sound					Engine							;
+			ref_sound					Idle							;
+			ref_sound					Decel							;
+			ref_sound					Heavy							;
+			ref_sound					EngineStart						;
+			ref_sound					EngineStop						;
+			Fvector						LocalPosition{};
+			float						CutoffHz = 300.f;
+			SFilterState				EngineFilter{};
+			SFilterState				IdleFilter{};
+			SFilterState				DecelFilter{};
+			SFilterState				HeavyFilter{};
+			SFilterState				EngineStartFilter{};
+			SFilterState				EngineStopFilter{};
+			bool						Enabled = false;
+			bool						PositionResolved = false;
+			bool						HasPosition = false;
+			void	Init				(const ref_sound& EnginePrimary, const ref_sound& IdlePrimary, const ref_sound& DecelPrimary, const ref_sound& HeavyPrimary, const ref_sound& EngineStartPrimary, const ref_sound& EngineStopPrimary);
+			void	ResolvePosition		(CCar* Car);
+			void	Destroy				();
+			bool	IsActive			() const { return Enabled && PositionResolved && HasPosition; }
+		};
+		SExhaustsSoundPosition ExhaustsSoundPosition;
+
 		enum ESoundState
 		{
 			sndOff,
@@ -1282,6 +1317,13 @@ virtual void ApplyDamage(u16 level);
 		void	SwitchState			(ESoundState new_state)		;
 		void	SetSoundPosition	(ref_sound	&snd)			;
 		void	SetEngineSoundPosition	(ref_sound &snd)		;
+		void	UpdateEngineVoiceFilters(ref_sound& Sound, ref_sound& Exhaust, SExhaustsSoundPosition::SFilterState& Filter);
+		void	PlayEngineLoop		(ref_sound& Sound, ref_sound& Exhaust, SExhaustsSoundPosition::SFilterState& Filter);
+		void	PlayEngineOneShot	(ref_sound& Sound, ref_sound& Exhaust, SExhaustsSoundPosition::SFilterState& Filter, float Volume, u32 Flags);
+		void	StopEngineVoice		(ref_sound& Sound, ref_sound& Exhaust);
+		void	SetEngineLoopFrequency(ref_sound& Sound, ref_sound& Exhaust, float Frequency);
+		void	SetEngineVoiceVolume	(ref_sound& Sound, ref_sound& Exhaust, SExhaustsSoundPosition::SFilterState& Filter, float Volume);
+		void	SetEngineVoicePosition	(ref_sound& Sound, ref_sound& Exhaust);
 		void RecordSuspensionTravel(SWheel& Wheel, float Distance, const Fvector& LocalPos);
 		void UpdateSuspensionSounds();
 		void	SwitchOff			()							;
