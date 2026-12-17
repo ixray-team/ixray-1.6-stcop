@@ -492,6 +492,14 @@ void	CCar::cam_Update			(float dt, float fov)
 	}
 
 	const bool UseSeatCamera = active_camera->tag == EctFirstCam && !IsGunnerActive();
+	if (active_camera->tag == EctFirstCam)
+	{
+		CCameraFirstEye* FirstEye = static_cast<CCameraFirstEye*>(active_camera);
+		if (UseSeatCamera)
+			FirstEye->SetBaseRotation(CurrentSeatTransform());
+		else
+			FirstEye->ResetBaseRotation();
+	}
 	XFORM().transform_tiny(P, UseSeatCamera ? CurrentFirstPersonCameraPosition() : m_camera_position[active_camera->tag]);
 
 	const bool ThirdPersonCamera = active_camera->tag != EctFirstCam && active_camera->tag != EctFiveCam;

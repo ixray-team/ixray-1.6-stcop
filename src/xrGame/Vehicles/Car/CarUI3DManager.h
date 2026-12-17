@@ -16,6 +16,7 @@ public:
 	void RegisterCar(CCar* Car);
 	void UnregisterCar(CCar* Car);
 	void OnRender();
+	bool Empty() const { return Cars.empty(); }
 
 	virtual void OnDeviceReset() override;
 
@@ -29,8 +30,6 @@ private:
 	static bool IsWithinDistance(const Fvector& Position, float Distance);
 	static bool IsVisible(const Fvector& Center, float Radius);
 	static xr_string MakeVideoKey(const SCarUI3DVideoDef& Def);
-
-	bool Empty() const { return Cars.empty(); }
 
 	xr_vector<CCar*> Cars;
 	xr_map<shared_str, CGameFont*> Fonts;

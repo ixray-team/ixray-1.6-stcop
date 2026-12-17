@@ -1492,6 +1492,7 @@ private:
 	{
 		u16					BoneId = u16(-1);
 		Fmatrix				SeatTransform;
+		Fvector				RestPosition;
 		Fvector				CameraPosition;
 	};
 
@@ -1503,6 +1504,7 @@ private:
 	s16						m_pending_seat = DriverSeat;
 
 	Fmatrix					m_sits_transforms; // driver_place
+	Fvector					DriverSeatRestPosition = {};
 	float					m_current_gear_ratio = dInfinity;
 
 	/////////////////////////////////////////////////////////////

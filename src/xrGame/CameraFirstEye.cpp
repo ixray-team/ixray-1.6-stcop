@@ -7,6 +7,7 @@
 // CAM_1
 CCameraFirstEye::CCameraFirstEye(CObject* p, u32 flags ) : CCameraBase(p, flags)
 {
+	BaseRotation.identity();
 }
 
 CCameraFirstEye::~CCameraFirstEye()
@@ -37,9 +38,31 @@ void CCameraFirstEye::Serialize(ISaveObject& Object)
 	}
 }
 
+void CCameraFirstEye::SetBaseRotation(const Fmatrix& Rotation)
+{
+	BaseRotation.set(Rotation);
+	BaseRotation.c.set(0.f, 0.f, 0.f);
+	BaseRotation.i.normalize_safe();
+	BaseRotation.j.normalize_safe();
+	BaseRotation.k.normalize_safe();
+	BaseRotationActive = true;
+}
+
+void CCameraFirstEye::ResetBaseRotation()
+{
+	BaseRotation.identity();
+	BaseRotationActive = false;
+}
+
 void CCameraFirstEye::Update(Fvector& point, Fvector& noise_dangle, bool force_update_pos)
 {
 	inherited::Update(point, noise_dangle, force_update_pos);
+
+	if (BaseRotationActive)
+	{
+		BaseRotation.transform_dir(vDirection);
+		BaseRotation.transform_dir(vNormal);
+	}
 
 	if (m_Flags.is(flRelativeLink))
 	{

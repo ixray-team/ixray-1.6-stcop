@@ -466,11 +466,11 @@ void CActor::on_requested_spawn(CObject* object)
 		return;
 	}
 
-	// While attached, the torso yaw is relative to the car: the car transform
-	// already provides the world heading, and VehicleHeadCallback applies the
-	// torso as a bone-space offset. Writing the car world yaw here rotated the
-	// head sideways after loading a save. The saved camera direction is restored
-	// by the car camera update itself.
+	// While attached, the torso yaw is relative to the occupied seat frame:
+	// the car and seat transforms already provide the world heading, and
+	// VehicleHeadCallback applies the torso as a bone-space offset. Writing the
+	// car world yaw here rotated the head sideways after loading a save. The
+	// saved camera direction is restored by the car camera update itself.
 	Fvector xyz;
 	car->XFORM().getXYZi(xyz);
 	r_model_yaw = xyz.y;
