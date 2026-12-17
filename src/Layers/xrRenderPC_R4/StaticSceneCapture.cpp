@@ -1240,7 +1240,7 @@ void StaticSceneCapture::Queue(CRender& Renderer)
 	}
 	PendingInput = Input;
 	CameraQueued = true;
-	// TryPublish wakes the worker once the completed bank is available for reuse.
+	// A ready bank stays pinned until publication. The next camera update can queue a fresh view.
 	if (!WorldReady)
 	{
 		WakeWorker();
@@ -1523,10 +1523,9 @@ void StaticSceneCapture::TryPublish()
 	PublishedInput = ActiveInput;
 	ReadIndex = 1 - ReadIndex;
 	WorldReady = false;
-	if (CameraQueued)
-	{
-		WakeWorker();
-	}
+	// A queued view cannot be published until the end of the next frame.
+	// Adopt requires the previous frame, so let the next camera update queue a fresh view.
+	CameraQueued = false;
 }
 
 void CRender::OnCameraUpdated()
