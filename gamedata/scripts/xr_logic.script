@@ -1470,47 +1470,21 @@ function save_obj(obj, packet)
         local npc_id = obj:id()
         local st = db.storage[npc_id]
     
-        --printf("save_obj: ini_filename='%s'", utils.to_str(st.ini_filename))
-        --printf("save_obj: section_logic='%s'", utils.to_str(st.section_logic))
-        --printf("save_obj: active_section='%s'", utils.to_str(st.active_section))
-        --printf("save_obj: gulag_name='%s'", utils.to_str(st.gulag_name))
-        if st.job_ini then
-            packet:w_stringZ(st.job_ini)
+        -- A second save can precede the first scheduled update after loading.
+        -- Keep the pending section until configure_schemes installs the live state.
+        packet:w_stringZ(st.job_ini or "")
+        if not st.ini_filename and st.loaded_ini_filename then
+            packet:w_stringZ(st.loaded_ini_filename)
+            packet:w_stringZ(st.loaded_section_logic or "")
+            packet:w_stringZ(st.loaded_active_section ~= "nil" and st.loaded_active_section or "")
+            packet:w_stringZ(st.loaded_gulag_name or "")
         else
-            packet:w_stringZ("")
+            packet:w_stringZ(st.ini_filename or "")
+            packet:w_stringZ(st.section_logic or "")
+            packet:w_stringZ(st.active_section or "")
+            packet:w_stringZ(st.gulag_name or "")
         end
-        if st.ini_filename then
-            packet:w_stringZ(st.ini_filename)
-        else
-            packet:w_stringZ("")
-        end
-    
-        if st.section_logic then
-            packet:w_stringZ(st.section_logic)
-        else
-            packet:w_stringZ("")
-        end
-    
-        if st.active_section then
-            packet:w_stringZ(st.active_section)
-        else
-            packet:w_stringZ("")
-        end
-    
-        --if st.active_scheme then
-        --	packet:w_stringZ(st.active_scheme)
-        --else
-        --	packet:w_stringZ("")
-        --end
-    
-        if st.gulag_name then
-            packet:w_stringZ(st.gulag_name)
-        else
-            packet:w_stringZ("")
-        end
-    
-        --packet:w_s32(st.stype)
-    
+
         save_logic(obj, packet)
     
         if st.active_scheme then
@@ -1611,7 +1585,10 @@ end
 
 function initialize_obj(obj, st, loaded, actor, stype)
 	return PROF_EVENT_CLOSURE("initialize_obj", function()
-        if not loaded then
+        -- Standalone binders can be saved between net_spawn and their first update.
+        -- A finished scheme still has an INI and must remain inactive on load.
+        local deferred = stype == modules.stype_item or stype == modules.stype_restrictor or stype == modules.stype_heli
+        if not loaded or (deferred and not st.loaded_ini_filename) then
             local ini_filename = "<customdata>"
             local ini = get_customdata_or_ini_file(obj, ini_filename)
             ini = xr_logic.configure_schemes(obj, ini, ini_filename, stype, "logic", "")
