@@ -39,6 +39,7 @@ void CStalkerAnimationManager::reinit				()
 	m_direction_start			= 0;
 	m_current_direction			= eMovementDirectionForward;
 	m_target_direction			= eMovementDirectionForward;
+	m_previous_speed_direction = eMovementDirectionForward;
 
 	m_change_direction_time		= 0;
 	m_looking_back				= 0;
@@ -61,6 +62,7 @@ void CStalkerAnimationManager::reinit				()
 	m_script.global_animation	(true);
 	
 	m_call_script_callback		= false;
+	m_call_global_callback = false;
 
 	m_previous_speed			= 0.f;
 	m_target_speed				= 0.f;
