@@ -4350,19 +4350,24 @@ bool CCar::HasBrakingWheels() const
 	return false;
 }
 
+void CCar::ResetBreakingTimer()
+{
+	m_break_start = Device.fTimeGlobal;
+	if (m_break_abs && m_break_abs_individual)
+	{
+		for (auto& i : m_breaking_wheels)
+		{
+			i.pwheel->collision_params.break_start = Device.fTimeGlobal;
+		}
+	}
+}
+
 void CCar::StartBreaking()
 {
 	if(!b_breaks)
 	{
 		b_breaks = true;
-		m_break_start = Device.fTimeGlobal;
-		if (m_break_abs && m_break_abs_individual)
-		{
-			for (auto& i : m_breaking_wheels)
-			{
-				i.pwheel->collision_params.break_start = Device.fTimeGlobal;
-			}
-		}
+		ResetBreakingTimer();
 	}
 }
 void CCar::StopBreaking()
@@ -5022,13 +5027,20 @@ void CCar::UpdateBackForward()
 void CCar::Burnout()
 {
 	DriveForward();
+	// Burnout brakes the non-driven wheels and raises the common brake flag,
+	// so the brake timer must start here as well. Otherwise the dashboard sees
+	// a huge elapsed brake time and never raises brakes_pressure.
+	if (!b_breaks)
+	{
+		ResetBreakingTimer();
+	}
 	for (auto& i : m_breaking_wheels)
 	{
 		if (!i.pwheel->WheelFlags.test(SWheel::eWheelType::wheel_drive))
 		{
 			i.HandBreak(1.f);
 		}
-	b_breaks = true;
+		b_breaks = true;
 	}
 	bool burn = false;
 	for (auto& WheelDrive : m_driving_wheels)
