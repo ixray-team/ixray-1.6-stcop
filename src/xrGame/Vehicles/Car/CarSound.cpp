@@ -21,6 +21,51 @@ constexpr float MaxEngineStartDelayMs = 10000.f;
 constexpr float SuspensionSoundTimeout = 0.3f;
 constexpr float SuspensionBaseGain = 0.5f;
 
+constexpr float ExhaustsSoundCutoffDefaultHz = 300.f;
+constexpr float ExhaustsSoundCutoffMinHz = 60.f;
+constexpr float ExhaustsSoundCutoffMaxHz = 2000.f;
+constexpr float ExhaustsSoundFilterQ = 0.70710678f;
+constexpr float ExhaustsSoundFilterSlope = 24.f;
+constexpr float ExhaustsSoundSplitGain = 0.70710678f;
+
+static void SetBiquadParams(ref_sound& Sound, SoundShaderType Type, float CutoffHz)
+{
+	Sound.set_shader_param(Type, "cutoff", CutoffHz);
+	Sound.set_shader_param(Type, "q", ExhaustsSoundFilterQ);
+	Sound.set_shader_param(Type, "slope", ExhaustsSoundFilterSlope);
+}
+
+static void EnsureExhaustLowPass(ref_sound& Sound, bool& Attached, float CutoffHz)
+{
+	if (!Sound._p || Sound.slot() == 0 || Attached)
+		return;
+
+	Sound.add_shader(SoundShaderType::LowPass);
+	SetBiquadParams(Sound, SoundShaderType::LowPass, CutoffHz);
+	Attached = true;
+}
+
+static void SetPrimaryHighPass(ref_sound& Sound, bool& Attached, float CutoffHz, bool Enabled)
+{
+	if (!Sound._p || Sound.slot() == 0)
+		return;
+
+	if (Enabled)
+	{
+		if (!Attached)
+		{
+			Sound.add_shader(SoundShaderType::HighPass);
+			SetBiquadParams(Sound, SoundShaderType::HighPass, CutoffHz);
+			Attached = true;
+		}
+	}
+	else if (Attached)
+	{
+		Sound.remove_shader(SoundShaderType::HighPass);
+		Attached = false;
+	}
+}
+
 // Loads a [car_sound] key holding either one path or a comma-separated list
 // of variants. Later entries may omit the folder, e.g. "car\gear1, gear2":
 // they inherit the folder of the first entry.
@@ -73,6 +118,74 @@ CCar::SCarSound::~SCarSound()
 {
 	
 }
+
+void CCar::SCarSound::SExhaustsSoundPosition::Init(const ref_sound& EnginePrimary, const ref_sound& IdlePrimary, const ref_sound& DecelPrimary, const ref_sound& HeavyPrimary, const ref_sound& EngineStartPrimary, const ref_sound& EngineStopPrimary)
+{
+	Enabled = true;
+	if (!Engine._p && EnginePrimary._p)
+		Engine.clone(EnginePrimary, st_Effect, sg_SourceType);
+	if (!Idle._p && IdlePrimary._p)
+		Idle.clone(IdlePrimary, st_Effect, sg_SourceType);
+	if (!Decel._p && DecelPrimary._p)
+		Decel.clone(DecelPrimary, st_Effect, sg_SourceType);
+	if (!Heavy._p && HeavyPrimary._p)
+		Heavy.clone(HeavyPrimary, st_Effect, sg_SourceType);
+	if (!EngineStart._p && EngineStartPrimary._p)
+		EngineStart.clone(EngineStartPrimary, st_Effect, sg_SourceType);
+	if (!EngineStop._p && EngineStopPrimary._p)
+		EngineStop.clone(EngineStopPrimary, st_Effect, sg_SourceType);
+}
+
+void CCar::SCarSound::SExhaustsSoundPosition::ResolvePosition(CCar* Car)
+{
+	if (PositionResolved || !Enabled)
+		return;
+
+	IKinematics* Kinematics = Car->Visual() ? smart_cast<IKinematics*>(Car->Visual()) : nullptr;
+	if (Kinematics == nullptr || Car->m_exhausts.empty())
+		return;
+
+	Fvector Sum{};
+	u32 Count = 0;
+	const u16 BoneCount = Kinematics->LL_BoneCount();
+	for (const CCar::SExhaust& Exhaust : Car->m_exhausts)
+	{
+		const u16 BoneId = Exhaust.bone_id;
+		if (BoneId == BI_NONE || BoneId >= BoneCount)
+			continue;
+		Sum.add(Kinematics->LL_GetBoneInstance(BoneId).mTransform.c);
+		++Count;
+	}
+
+	PositionResolved = true;
+	if (Count == 0)
+		return;
+
+	const float InvCount = 1.f / float(Count);
+	LocalPosition.set(Sum.x * InvCount, Sum.y * InvCount, Sum.z * InvCount);
+	HasPosition = true;
+}
+
+void CCar::SCarSound::SExhaustsSoundPosition::Destroy()
+{
+	Engine.destroy();
+	Idle.destroy();
+	Decel.destroy();
+	Heavy.destroy();
+	EngineStart.destroy();
+	EngineStop.destroy();
+	EngineFilter = SFilterState{};
+	IdleFilter = SFilterState{};
+	DecelFilter = SFilterState{};
+	HeavyFilter = SFilterState{};
+	EngineStartFilter = SFilterState{};
+	EngineStopFilter = SFilterState{};
+	Enabled = false;
+	PositionResolved = false;
+	HasPosition = false;
+	LocalPosition.set(0.f, 0.f, 0.f);
+}
+
 void CCar::SCarSound::Init()
 {
 	IKinematics* Kinematics = pcar->Visual() ? smart_cast<IKinematics*>(pcar->Visual()) : nullptr;
@@ -252,6 +365,18 @@ void CCar::SCarSound::Init()
 		//	pcar->m_exhaust_sound = true;
 		//}
 
+		// Mirror the main engine loops and the start/stop one-shots from the
+		// middle of the exhaust bones when the car config opts in.
+		if (ini->read_if_exists<bool>("car_sound", "exhaust_sound", false))
+		{
+			float CutoffHz = ini->read_if_exists<float>("car_sound", "exhaust_sound_cutoff", ExhaustsSoundCutoffDefaultHz);
+			if (!std::isfinite(CutoffHz) || CutoffHz <= 0.f)
+				CutoffHz = ExhaustsSoundCutoffDefaultHz;
+			ExhaustsSoundPosition.CutoffHz = std::clamp(CutoffHz, ExhaustsSoundCutoffMinHz, ExhaustsSoundCutoffMaxHz);
+
+			ExhaustsSoundPosition.Init(snd_engine, snd_idle, snd_engine_decel, snd_engine_heavy, snd_engine_start, snd_engine_stop);
+		}
+
 	}
 	//else
 	//{
@@ -280,6 +405,111 @@ void CCar::SCarSound::SetEngineSoundPosition(ref_sound& snd)
 		Fvector pos;
 		pcar->XFORM().transform_tiny(pos, relative_engine_pos);
 		snd.set_position(pos);
+	}
+}
+
+void CCar::SCarSound::UpdateEngineVoiceFilters(ref_sound& Sound, ref_sound& Exhaust, SExhaustsSoundPosition::SFilterState& Filter)
+{
+	const bool CopyActive = ExhaustsSoundPosition.IsActive() && Exhaust._p && Exhaust.is_playing();
+	if (CopyActive)
+		EnsureExhaustLowPass(Exhaust, Filter.ExhaustLowPass, ExhaustsSoundPosition.CutoffHz);
+
+	SetPrimaryHighPass(Sound, Filter.PrimaryHighPass, ExhaustsSoundPosition.CutoffHz, CopyActive);
+}
+
+void CCar::SCarSound::PlayEngineLoop(ref_sound& Sound, ref_sound& Exhaust, SExhaustsSoundPosition::SFilterState& Filter)
+{
+	if (!Sound._p || Sound.is_playing())
+		return;
+
+	const bool HasCopy = ExhaustsSoundPosition.IsActive() && Exhaust._p;
+	if (!HasCopy)
+		SetPrimaryHighPass(Sound, Filter.PrimaryHighPass, ExhaustsSoundPosition.CutoffHz, false);
+
+	Sound.play(pcar, sm_Looped | sm_NoOCC);
+	if (!Sound.is_playing())
+		return;
+
+	if (!HasCopy)
+		return;
+
+	Exhaust.play(pcar, sm_Looped | sm_NoOCC);
+	if (Exhaust.is_playing())
+	{
+		Fvector Pos;
+		pcar->XFORM().transform_tiny(Pos, ExhaustsSoundPosition.LocalPosition);
+		Exhaust.set_position(Pos);
+	}
+	UpdateEngineVoiceFilters(Sound, Exhaust, Filter);
+}
+
+void CCar::SCarSound::PlayEngineOneShot(ref_sound& Sound, ref_sound& Exhaust, SExhaustsSoundPosition::SFilterState& Filter, float Volume, u32 Flags)
+{
+	if (!Sound._p)
+		return;
+
+	const bool HasCopy = ExhaustsSoundPosition.IsActive() && Exhaust._p;
+	if (!HasCopy)
+		SetPrimaryHighPass(Sound, Filter.PrimaryHighPass, ExhaustsSoundPosition.CutoffHz, false);
+
+	Sound.play(pcar, Flags);
+	if (!Sound.is_playing())
+		return;
+
+	if (HasCopy)
+	{
+		Exhaust.play(pcar, Flags);
+		if (Exhaust.is_playing())
+		{
+			Fvector Pos;
+			pcar->XFORM().transform_tiny(Pos, ExhaustsSoundPosition.LocalPosition);
+			Exhaust.set_position(Pos);
+		}
+	}
+	SetEngineSoundPosition(Sound);
+
+	UpdateEngineVoiceFilters(Sound, Exhaust, Filter);
+	const bool CopyActive = HasCopy && Exhaust.is_playing();
+	const float Gain = CopyActive ? Volume * ExhaustsSoundSplitGain : Volume;
+	Sound.set_volume(Gain);
+	if (CopyActive)
+		Exhaust.set_volume(Gain);
+}
+
+void CCar::SCarSound::StopEngineVoice(ref_sound& Sound, ref_sound& Exhaust)
+{
+	if (Sound._p)
+		Sound.stop_deffered(CarDeferredStopFade);
+	if (Exhaust._p)
+		Exhaust.stop_deffered(CarDeferredStopFade);
+}
+
+void CCar::SCarSound::SetEngineLoopFrequency(ref_sound& Sound, ref_sound& Exhaust, float Frequency)
+{
+	Sound.set_frequency(Frequency);
+	if (ExhaustsSoundPosition.IsActive() && Exhaust._p && Exhaust.is_playing())
+		Exhaust.set_frequency(Frequency);
+}
+
+void CCar::SCarSound::SetEngineVoiceVolume(ref_sound& Sound, ref_sound& Exhaust, SExhaustsSoundPosition::SFilterState& Filter, float Volume)
+{
+	UpdateEngineVoiceFilters(Sound, Exhaust, Filter);
+
+	const bool CopyActive = ExhaustsSoundPosition.IsActive() && Exhaust._p && Exhaust.is_playing();
+	const float Gain = CopyActive ? Volume * ExhaustsSoundSplitGain : Volume;
+	Sound.set_volume(Gain);
+	if (CopyActive)
+		Exhaust.set_volume(Gain);
+}
+
+void CCar::SCarSound::SetEngineVoicePosition(ref_sound& Sound, ref_sound& Exhaust)
+{
+	SetEngineSoundPosition(Sound);
+	if (ExhaustsSoundPosition.IsActive() && Exhaust._p && Exhaust.is_playing())
+	{
+		Fvector Pos;
+		pcar->XFORM().transform_tiny(Pos, ExhaustsSoundPosition.LocalPosition);
+		Exhaust.set_position(Pos);
 	}
 }
 
@@ -376,9 +606,10 @@ void CCar::SCarSound::UpdateSuspensionSounds()
 void CCar::SCarSound::UpdateStarting()
 {	
 	VERIFY(!physics_world()->Processing());
-	SetEngineSoundPosition(snd_engine_start);
-	if (snd_engine_stop._p && snd_engine_stop.is_playing())
-		snd_engine_stop.stop_deffered(CarDeferredStopFade);
+	ExhaustsSoundPosition.ResolvePosition(pcar);
+	SetEngineVoicePosition(snd_engine_start, ExhaustsSoundPosition.EngineStart);
+	if ((snd_engine_stop._p && snd_engine_stop.is_playing()) || (ExhaustsSoundPosition.EngineStop._p && ExhaustsSoundPosition.EngineStop.is_playing()))
+		StopEngineVoice(snd_engine_stop, ExhaustsSoundPosition.EngineStop);
 
 	if (!pcar->b_engine_on)
 	{
@@ -390,7 +621,7 @@ void CCar::SCarSound::UpdateStarting()
 		{
 			pcar->b_starting = false;
 			pcar->StopExhausts();
-			snd_engine_start.stop_deffered(CarDeferredStopFade);
+			StopEngineVoice(snd_engine_start, ExhaustsSoundPosition.EngineStart);
 			Stop();
 		}
 		return;
@@ -398,11 +629,7 @@ void CCar::SCarSound::UpdateStarting()
 
 	if (time_state_start + engine_start_delay < Device.dwTimeGlobal)
 	{
-		if (snd_engine._p)
-		{
-			if (!snd_engine.is_playing())
-				snd_engine.play(pcar, sm_Looped | sm_NoOCC);
-		}
+		PlayEngineLoop(snd_engine, ExhaustsSoundPosition.Engine, ExhaustsSoundPosition.EngineFilter);
 		//turbo
 		if (snd_turbo._p)
 		{
@@ -410,23 +637,11 @@ void CCar::SCarSound::UpdateStarting()
 				snd_turbo.play(pcar, sm_Looped | sm_NoOCC);
 		}
 		//idle
-		if (snd_idle._p)
-		{
-			if (!snd_idle.is_playing())
-				snd_idle.play(pcar, sm_Looped | sm_NoOCC);
-		}
+		PlayEngineLoop(snd_idle, ExhaustsSoundPosition.Idle, ExhaustsSoundPosition.IdleFilter);
 		//decel
-		if (snd_engine_decel._p)
-		{
-			if (!snd_engine_decel.is_playing())
-				snd_engine_decel.play(pcar, sm_Looped | sm_NoOCC);
-		}
+		PlayEngineLoop(snd_engine_decel, ExhaustsSoundPosition.Decel, ExhaustsSoundPosition.DecelFilter);
 		//heavy
-		if (snd_engine_heavy._p)
-		{
-			if (!snd_engine_heavy.is_playing())
-				snd_engine_heavy.play(pcar, sm_Looped | sm_NoOCC);
-		}
+		PlayEngineLoop(snd_engine_heavy, ExhaustsSoundPosition.Heavy, ExhaustsSoundPosition.HeavyFilter);
 		//low
 		if (snd_blower._p)
 		{
@@ -459,14 +674,15 @@ void CCar::SCarSound::UpdateStarting()
 void CCar::SCarSound::UpdateStalling()
 {
 	VERIFY(!physics_world()->Processing());
-	SetEngineSoundPosition(snd_engine_stop);
-	if (snd_engine_start._p && snd_engine_start.is_playing())
-		snd_engine_start.stop_deffered(CarDeferredStopFade);
+	SetEngineVoicePosition(snd_engine_stop, ExhaustsSoundPosition.EngineStop);
+	if ((snd_engine_start._p && snd_engine_start.is_playing()) || (ExhaustsSoundPosition.EngineStart._p && ExhaustsSoundPosition.EngineStart.is_playing()))
+		StopEngineVoice(snd_engine_start, ExhaustsSoundPosition.EngineStart);
 	if(!snd_engine_stop._p || !snd_engine_stop.is_playing())SwitchOff();
 }
 void CCar::SCarSound::UpdateDrive()
 {
 	VERIFY(!physics_world()->Processing());
+	ExhaustsSoundPosition.ResolvePosition(pcar);
 
 	// UpdateStarting() is the usual place that starts the looped sounds, but a
 	// running engine restored from a save skips the starter. Starting them here
@@ -482,11 +698,11 @@ void CCar::SCarSound::UpdateDrive()
 				sound.play(pcar, sm_Looped | sm_NoOCC);
 		};
 
-		PlayLoop(snd_engine);
+		PlayEngineLoop(snd_engine, ExhaustsSoundPosition.Engine, ExhaustsSoundPosition.EngineFilter);
 		PlayLoop(snd_turbo);
-		PlayLoop(snd_idle);
-		PlayLoop(snd_engine_decel);
-		PlayLoop(snd_engine_heavy);
+		PlayEngineLoop(snd_idle, ExhaustsSoundPosition.Idle, ExhaustsSoundPosition.IdleFilter);
+		PlayEngineLoop(snd_engine_decel, ExhaustsSoundPosition.Decel, ExhaustsSoundPosition.DecelFilter);
+		PlayEngineLoop(snd_engine_heavy, ExhaustsSoundPosition.Heavy, ExhaustsSoundPosition.HeavyFilter);
 		PlayLoop(snd_blower);
 	}
 
@@ -582,9 +798,9 @@ void CCar::SCarSound::UpdateDrive()
 		if (snd_idle._p)
 		{
 			idle_vol = sqrtf(1.f - pcar->m_engine_idle_volume_scale);
-			snd_idle.set_frequency(1.5f - 0.5f * sqrtf(pcar->m_engine_idle_volume_scale));
-			snd_idle.set_volume(sqrtf(pcar->m_engine_idle_volume_scale) * volume);
-			SetEngineSoundPosition(snd_idle);
+			SetEngineLoopFrequency(snd_idle, ExhaustsSoundPosition.Idle, 1.5f - 0.5f * sqrtf(pcar->m_engine_idle_volume_scale));
+			SetEngineVoiceVolume(snd_idle, ExhaustsSoundPosition.Idle, ExhaustsSoundPosition.IdleFilter, sqrtf(pcar->m_engine_idle_volume_scale) * volume);
+			SetEngineVoicePosition(snd_idle, ExhaustsSoundPosition.Idle);
 		}
 		else
 		{
@@ -680,16 +896,16 @@ void CCar::SCarSound::UpdateDrive()
 		{
 			const bool engine_can_play = pcar->m_engine_volume_scale > 0.f && (time_state_start + engine_start_delay < Device.dwTimeGlobal || eCarSound != sndStarting);
 
-			if (engine_can_play && !snd_engine.is_playing())
-				snd_engine.play(pcar, sm_Looped | sm_NoOCC);
+			if (engine_can_play)
+				PlayEngineLoop(snd_engine, ExhaustsSoundPosition.Engine, ExhaustsSoundPosition.EngineFilter);
 
 			// Keep the loop alive at idle; stopping it makes the mixer fade the
 			// slot, so pressing gas again restores volume only after the fade.
 			if (snd_engine.is_playing())
 			{
-				snd_engine.set_frequency(pcar->m_engine_sound_scale * Feedback.Pitch);
-				snd_engine.set_volume(engine_can_play ? pcar->m_engine_volume_scale * vol * Feedback.Volume : 0.f);
-				SetEngineSoundPosition(snd_engine);
+				SetEngineLoopFrequency(snd_engine, ExhaustsSoundPosition.Engine, pcar->m_engine_sound_scale * Feedback.Pitch);
+				SetEngineVoiceVolume(snd_engine, ExhaustsSoundPosition.Engine, ExhaustsSoundPosition.EngineFilter, engine_can_play ? pcar->m_engine_volume_scale * vol * Feedback.Volume : 0.f);
+				SetEngineVoicePosition(snd_engine, ExhaustsSoundPosition.Engine);
 			}
 		}
 
@@ -698,16 +914,13 @@ void CCar::SCarSound::UpdateDrive()
 			// Keep the loop alive at zero volume: a deferred stop fades the
 			// slot, and the next play resets its phase and gain in one block.
 			if (pcar->m_engine_heavy > 0.f && (time_state_start + engine_start_delay < Device.dwTimeGlobal || eCarSound != sndStarting))
-			{
-				if (!snd_engine_heavy.is_playing())
-					snd_engine_heavy.play(pcar, sm_Looped | sm_NoOCC);
-			}
+				PlayEngineLoop(snd_engine_heavy, ExhaustsSoundPosition.Heavy, ExhaustsSoundPosition.HeavyFilter);
 
 			if (snd_engine_heavy.is_playing())
 			{
-				snd_engine_heavy.set_frequency(pcar->m_engine_sound_scale * Feedback.Pitch);
-				snd_engine_heavy.set_volume(pcar->m_engine_heavy * vol * Feedback.Volume);
-				SetEngineSoundPosition(snd_engine_heavy);
+				SetEngineLoopFrequency(snd_engine_heavy, ExhaustsSoundPosition.Heavy, pcar->m_engine_sound_scale * Feedback.Pitch);
+				SetEngineVoiceVolume(snd_engine_heavy, ExhaustsSoundPosition.Heavy, ExhaustsSoundPosition.HeavyFilter, pcar->m_engine_heavy * vol * Feedback.Volume);
+				SetEngineVoicePosition(snd_engine_heavy, ExhaustsSoundPosition.Heavy);
 				//Msg("heavy %f", pcar->m_engine_heavy);
 			}
 		}
@@ -718,8 +931,7 @@ void CCar::SCarSound::UpdateDrive()
 
 			if (pcar->m_engine_decel_volume_scale > 0.f && (time_state_start + engine_start_delay < Device.dwTimeGlobal || eCarSound != sndStarting))
 			{
-				if (!snd_engine_decel.is_playing())
-					snd_engine_decel.play(pcar, sm_Looped | sm_NoOCC);
+				PlayEngineLoop(snd_engine_decel, ExhaustsSoundPosition.Decel, ExhaustsSoundPosition.DecelFilter);
 			}
 			else
 			{
@@ -732,11 +944,11 @@ void CCar::SCarSound::UpdateDrive()
 
 			if (snd_engine_decel.is_playing())
 			{
-				snd_engine_decel.set_frequency(pcar->m_engine_sound_scale * Feedback.Pitch);
-				snd_engine_decel.set_volume(pcar->m_engine_decel_volume_scale * pcar->m_decel_sound_boost * vol);
+				SetEngineLoopFrequency(snd_engine_decel, ExhaustsSoundPosition.Decel, pcar->m_engine_sound_scale * Feedback.Pitch);
+				SetEngineVoiceVolume(snd_engine_decel, ExhaustsSoundPosition.Decel, ExhaustsSoundPosition.DecelFilter, pcar->m_engine_decel_volume_scale * pcar->m_decel_sound_boost * vol);
 				//Msg("decel ON %f", pcar->m_engine_decel_volume_scale * pcar->m_decel_sound_boost);
 				//Msg("decel freq %f", pcar->m_engine_sound_scale);
-				SetEngineSoundPosition(snd_engine_decel);
+				SetEngineVoicePosition(snd_engine_decel, ExhaustsSoundPosition.Decel);
 				pcar->m_decel_sound_boost -= 0.2f * Device.fTimeDelta;
 				clamp(pcar->m_decel_sound_boost, 0.9f, 1.15f);
 			}
@@ -898,6 +1110,7 @@ void CCar::SCarSound::Destroy()
 {
 	SwitchOff();
 	snd_engine.destroy	();
+	ExhaustsSoundPosition.Destroy();
 	//snd_engine_exhaust.destroy();
 	for (ref_sound& Sound : snd_transmission)
 		Sound.destroy();
@@ -950,15 +1163,14 @@ void CCar::SCarSound::Start()
 
 	// A new start must not be masked by a stale stop sound from a previous
 	// failed start or from a state restored before the engine chunk arrived.
-	if (snd_engine_stop._p && snd_engine_stop.is_playing())
-		snd_engine_stop.stop_deffered(CarDeferredStopFade);
+	if ((snd_engine_stop._p && snd_engine_stop.is_playing()) || (ExhaustsSoundPosition.EngineStop._p && ExhaustsSoundPosition.EngineStop.is_playing()))
+		StopEngineVoice(snd_engine_stop, ExhaustsSoundPosition.EngineStop);
 
 	if (snd_engine_start._p)
 	{
-		snd_engine_start.play(pcar, sm_NoOCC);
-		snd_engine_start.set_volume(volume);
+		ExhaustsSoundPosition.ResolvePosition(pcar);
+		PlayEngineOneShot(snd_engine_start, ExhaustsSoundPosition.EngineStart, ExhaustsSoundPosition.EngineStartFilter, volume, sm_NoOCC);
 	}
-	SetEngineSoundPosition(snd_engine_start);
 }
 
 void CCar::SCarSound::StopSounds(ESoundState new_state)
@@ -968,29 +1180,24 @@ void CCar::SCarSound::StopSounds(ESoundState new_state)
 		return;
 
 	SwitchState(new_state);
-	if (snd_engine._p)
-		snd_engine.stop_deffered(CarDeferredStopFade);
+	StopEngineVoice(snd_engine, ExhaustsSoundPosition.Engine);
 	if (snd_turbo._p)
 		snd_turbo.stop_deffered(CarDeferredStopFade);
 	if (snd_nitro._p)
 		snd_nitro.stop_deffered(CarDeferredStopFade);
 	if (snd_limiter._p)
 		snd_limiter.stop_deffered(CarDeferredStopFade);
-	if (snd_idle._p)
-		snd_idle.stop_deffered(CarDeferredStopFade);
-	if (snd_engine_decel._p)
-		snd_engine_decel.stop_deffered(CarDeferredStopFade);
-	if (snd_engine_heavy._p)
-		snd_engine_heavy.stop_deffered(CarDeferredStopFade);
+	StopEngineVoice(snd_idle, ExhaustsSoundPosition.Idle);
+	StopEngineVoice(snd_engine_decel, ExhaustsSoundPosition.Decel);
+	StopEngineVoice(snd_engine_heavy, ExhaustsSoundPosition.Heavy);
 	if (snd_blower._p)
 		snd_blower.stop_deffered(CarDeferredStopFade);
 
 	if (snd_engine_stop._p)
 	{
-		snd_engine_stop.play(pcar, sm_NoOCC);
-		snd_engine_stop.set_volume(volume);
+		ExhaustsSoundPosition.ResolvePosition(pcar);
+		PlayEngineOneShot(snd_engine_stop, ExhaustsSoundPosition.EngineStop, ExhaustsSoundPosition.EngineStopFilter, volume, sm_NoOCC);
 	}
-	SetEngineSoundPosition(snd_engine_stop);
 }
 
 void CCar::SCarSound::Stop()
@@ -1011,10 +1218,10 @@ void CCar::SCarSound::Drive()
 
 	// A resumed engine skips the starter sequence. Do not leave a stale
 	// starter/stop one-shot playing over the looped engine sounds.
-	if (snd_engine_start._p && snd_engine_start.is_playing())
-		snd_engine_start.stop_deffered(CarDeferredStopFade);
-	if (snd_engine_stop._p && snd_engine_stop.is_playing())
-		snd_engine_stop.stop_deffered(CarDeferredStopFade);
+	if ((snd_engine_start._p && snd_engine_start.is_playing()) || (ExhaustsSoundPosition.EngineStart._p && ExhaustsSoundPosition.EngineStart.is_playing()))
+		StopEngineVoice(snd_engine_start, ExhaustsSoundPosition.EngineStart);
+	if ((snd_engine_stop._p && snd_engine_stop.is_playing()) || (ExhaustsSoundPosition.EngineStop._p && ExhaustsSoundPosition.EngineStop.is_playing()))
+		StopEngineVoice(snd_engine_stop, ExhaustsSoundPosition.EngineStop);
 }
 
 void CCar::SCarSound::TransmissionSwitch()
