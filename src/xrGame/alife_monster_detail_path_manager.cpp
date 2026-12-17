@@ -27,6 +27,7 @@ CALifeMonsterDetailPathManager::CALifeMonsterDetailPathManager	(object_type *obj
 	m_destination.m_level_vertex_id	= this->object().get_object().m_tNodeID;
 	m_destination.m_position		= this->object().get_object().o_Position;
 	m_walked_distance				= 0.f;
+	m_speed = 0.f;
 }
 
 void CALifeMonsterDetailPathManager::target					(const GameGraph::_GRAPH_ID &game_vertex_id, const u32 &level_vertex_id, const Fvector &position)
