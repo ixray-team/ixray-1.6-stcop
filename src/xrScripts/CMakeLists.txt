@@ -49,6 +49,11 @@ set_target_properties(xrScripts PROPERTIES DISABLE_PRECOMPILE_HEADERS ON)
 target_include_directories(xrScripts PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_include_directories(xrScripts PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../xrCore/")
 target_include_directories(xrScripts PUBLIC "${IXRAY_SDK_INC}")
+if(WIN32)
+    target_include_directories(xrScripts PRIVATE "${LUAJIT_INC}/luajit-2.1")
+else()
+    target_include_directories(xrScripts PRIVATE "${LUAJIT_INC}")
+endif()
 
 # Project defines
 target_compile_definitions(xrScripts PRIVATE XR_SCRIPTS_EXPORTS)

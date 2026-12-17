@@ -16,6 +16,38 @@
 #include "lua_ext.h"
 #include "script_process.h"
 
+#if defined(XR_SCRIPTS_EXPORTS) && defined(LUABIND_NO_EXCEPTIONS)
+#include <exception>
+#include <typeinfo>
+extern "C"
+{
+	#include <luajit.h>
+}
+
+// LuaJIT would otherwise discard the native message and unwind the Lua frames.
+static int CallWithExceptionDetails(lua_State* State, lua_CFunction Function)
+{
+	try
+	{
+		return Function(State);
+	}
+	catch (const std::exception& Error)
+	{
+		lua_pushfstring(State, "C++ exception (%s): %s", typeid(Error).name(), Error.what());
+	}
+	catch (const char* Error)
+	{
+		lua_pushfstring(State, "C++ exception: %s", Error ? Error : "<null>");
+	}
+
+	// Leave the catch block before Lua transfers control to the protected call.
+	luaL_where(State, 1);
+	lua_insert(State, -2);
+	lua_concat(State, 2);
+	return lua_error(State);
+}
+#endif
+
 const char*	file_header = "\
 local function script_name() \
 return \"%s\" \
@@ -58,6 +90,18 @@ void CScriptStorage::reinit	()
 		Msg					("! ERROR : Cannot initialize script virtual machine!");
 		return;
 	}
+
+#if defined(XR_SCRIPTS_EXPORTS) && defined(LUABIND_NO_EXCEPTIONS)
+	if (Core.ParamsData.test(ECoreParams::autotest) || Core.ParamsData.test(ECoreParams::use_callstack))
+	{
+		lua_pushlightuserdata(lua(), reinterpret_cast<void*>(&CallWithExceptionDetails));
+		if (!luaJIT_setmode(lua(), -1, LUAJIT_MODE_WRAPCFUNC | LUAJIT_MODE_ON))
+		{
+			Msg("! [LUA] Could not enable C++ exception diagnostics");
+		}
+		lua_pop(lua(), 1);
+	}
+#endif
 
 	// Lua 5.1 namespaces 
 	luajit::open_lib(lua(),	"",					luaopen_base);
@@ -222,9 +266,16 @@ void LogLuaVariable(lua_State* L, const char* Name, int Level, bool bOpenTable, 
 void CScriptStorage::print_stack() {
 	lua_State* L = lua();
 
-	if (lua_isstring(L, -1)) {
-		Msg("[LUA] Error: %s\n", lua_tostring(L, -1));
-		//lua_pop(L, 1);
+	if (lua_gettop(L) > 0 && lua_isstring(L, -1))
+	{
+		// The logger drops messages that exceed its 4 KiB buffer.
+		size_t Length = 0;
+		const char* Message = lua_tolstring(L, -1, &Length);
+		constexpr size_t ChunkSize = 4000;
+		for (size_t Offset = 0; Offset < Length; Offset += ChunkSize)
+		{
+			Msg("[LUA] %s%.*s", Offset == 0 ? "Error: " : "", int(ChunkSize), Message + Offset);
+		}
 	}
 
 	if (!Core.ParamsData.test(ECoreParams::use_callstack))
@@ -516,39 +567,22 @@ luabind::object CScriptStorage::name_space(const char* namespace_name)
 	}
 }
 
-struct raii_guard 
+bool CScriptStorage::print_output(lua_State* L, const char* ScriptFileName, int ErrorCode)
 {
-	int m_error_code;
-	const char* const& m_error_description;
-	raii_guard(const raii_guard& other) = delete;
-	raii_guard& operator=(const raii_guard& other) = delete;
-	raii_guard	(int error_code, const char* const& m_description) : m_error_code(error_code), m_error_description(m_description) {}
-	~raii_guard()
+	if (ErrorCode)
 	{
-		if (!m_error_code)
-			return;
-
-		R_ASSERT2(!m_error_code, m_error_description);
+		// The protected call already captured the traceback. Keep its error on top.
+		if (ScriptFileName && *ScriptFileName)
+		{
+			Msg("[LUA] Script: %s", ScriptFileName);
+		}
+		if (auto& LogContext = CScriptEngine::ErrorContext(); LogContext && ErrorCode != LUA_ERRMEM)
+		{
+			LogContext(L);
+		}
+		print_error(L, ErrorCode);
+		R_ASSERT2(!ErrorCode, "see call_stack for details!");
 	}
-}; // struct raii_guard
-
-bool CScriptStorage::print_output(lua_State *L, const char* caScriptFileName, int iErorCode)
-{	
-	if (iErorCode)
-		print_error		(L,iErorCode);
-
-#if 1
-	lua_getglobal(L, "debug"); // stack: err debug
-	lua_getfield(L, -1, "traceback"); // stack: err debug debug.traceback
-
-	if (lua_pcall(L, 0, 1, 0)) {
-		const char* err = lua_tostring(L, -1);
-		Msg("[LUA] Error in debug.traceback() call: %s\n", err);
-	}
-#endif
-
-	const char* err = "see call_stack for details!";
-	raii_guard guard(iErorCode, err);
 
 	return true;
 }

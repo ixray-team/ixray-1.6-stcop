@@ -78,6 +78,8 @@ public:
 	virtual	void				on_error					(lua_State* state);
 			void				collect_all_garbage			();
 
+	static xr_delegate<void(lua_State*)>& ErrorContext();
+
 	DECLARE_SCRIPT_REGISTER_FUNCTION
 };
 

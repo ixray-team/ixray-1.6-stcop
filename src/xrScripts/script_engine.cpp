@@ -59,6 +59,12 @@ int CScriptEngine::lua_panic			(lua_State *L)
 	return			(0);
 }
 
+xr_delegate<void(lua_State*)>& CScriptEngine::ErrorContext()
+{
+	static thread_local xr_delegate<void(lua_State*)> Logger;
+	return Logger;
+}
+
 void CScriptEngine::lua_error			(lua_State *L)
 {
 	print_output(L, "", LUA_ERRRUN);
@@ -66,7 +72,7 @@ void CScriptEngine::lua_error			(lua_State *L)
 	g_pScriptEngine->on_error	(L);
 
 #if !XRAY_EXCEPTIONS
-	Debug.fatal				(DEBUG_INFO,"LUA error: %s",lua_tostring(L,-1));
+	Debug.fatal(DEBUG_INFO, "LUA error: %.1000s", lua_isstring(L, -1) ? lua_tostring(L, -1) : "(non-string error)");
 	g_pScriptEngine->print_stack();
 #else
 	throw					lua_tostring(L,-1);
@@ -80,7 +86,7 @@ int CScriptEngine::lua_pcall_failed(lua_State* L)
 	g_pScriptEngine->on_error(L);
 
 #if !XRAY_EXCEPTIONS
-	Debug.fatal(DEBUG_INFO, "LUA error: %s", lua_isstring(L, -1) ? lua_tostring(L, -1) : "");
+	Debug.fatal(DEBUG_INFO, "LUA error: %.1000s", lua_isstring(L, -1) ? lua_tostring(L, -1) : "(non-string error)");
 #endif
 	if (lua_isstring(L, -1))
 		lua_pop(L, 1);
