@@ -30,7 +30,6 @@
 #	include "HotkeysScript.h"
 #	include "WeaponCustomizeScript.h"
 #	include	"ActorCondition.h"
-#	include "ScriptsSubsystems/Condlist/script_xr_logic.h"
 #	include "ScriptsSubsystems/StoryID/StoryIDManager.h"
 #	include "ScriptsSubsystems/Compability/EnhancementEditionLuaLayer.h"
 #	include "ScriptsSubsystems/Crypto/Crypto_script.h"
@@ -221,7 +220,6 @@ void export_classes	(lua_State *L)
 	game_sv_Deathmatch::script_register(L);
 	game_sv_mp::script_register(L);
 	game_sv_mp_script::script_register(L);
-	CScriptXRParser::script_register(L);
 
 
 	// Ехидна Эдишен

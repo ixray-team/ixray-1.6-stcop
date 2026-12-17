@@ -69,12 +69,6 @@
 #include "../xrPhysics/IPHWorld.h"
 #include "../xrPhysics/console_vars.h"
 
-#include "ScriptsSubsystems/Condlist/CondlistGC.h"
-
-// lua to cpp
-#include "ScriptsSubsystems/Condlist/script_xr_conditions.h"
-#include "ScriptsSubsystems/Condlist/script_xr_effects.h"
-#include "ScriptsSubsystems/Condlist/script_xr_logic.h"
 #include "level_changer.h"
 
 #ifdef DEBUG_DRAW
@@ -227,16 +221,8 @@ CLevel::CLevel() :
 	m_chunk = 0;
 	spawn = 0;
 
-	GCondlistGC = new CCondlistGarbageCollector;
-
 	WorldSpaceUIManager = new CUIWorldSpaceManager();
 
-#if defined(IXRAY_USE_LUA_AND_CPP_IMPLEMENTATION) || \
-	defined(IXRAY_USE_CPP_ONLY_IMPLEMENTATION)
-	m_pScriptXRCondition = new CScriptXRConditionsStorage();
-	m_pScriptXREffects = new CScriptXREffectsStorage();
-	m_pScriptXRParser = new CScriptXRParser();
-#endif
 
 	if (!LevelDesc.Parallel)
 	{
@@ -357,12 +343,6 @@ CLevel::~CLevel()
 		ai().script_engine().remove_script_process(ScriptEngine::eScriptProcessorLevel);
 	FrameworkOnFrame.reset();
 
-#if defined(IXRAY_USE_LUA_AND_CPP_IMPLEMENTATION) || \
-	defined(IXRAY_USE_CPP_ONLY_IMPLEMENTATION)
-	xr_delete(m_pScriptXRCondition);
-	xr_delete(m_pScriptXREffects);
-	xr_delete(m_pScriptXRParser);
-#endif
 	xr_delete					(game);
 	xr_delete					(game_events);
 	xr_delete					(Server);
@@ -446,7 +426,6 @@ CLevel::~CLevel()
 	}
 	deinit_compression();
 
-	xr_delete(GCondlistGC);
 	xr_delete(m_game_graph);
 	if (m_chunk)
 		m_chunk->close();

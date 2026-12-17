@@ -13,6 +13,7 @@ Current branch uses separate `xrRender_R1`, `xrRender_R2`, and `xrRender_R4` cli
 | [rendering.md](rendering.md) | R1/R2/R4 selection, APIs, dynamic and static frames |
 | [transport-cars-window-lighting-plan.md](transport-cars-window-lighting-plan.md) | Dynamic R4 car window lighting, headlight coverage and verification |
 | [gameplay.md](gameplay.md) | Level, ALife, Lua, class files |
+| [condlist.md](condlist.md) | Logic condlists parsed and evaluated by the engine, Lua API |
 | [actor-light-perception.md](actor-light-perception.md) | Gunslinger torch detection, AI memory integration, caching |
 | [camera-focus.md](camera-focus.md) | Actor camera focus, Lua API, input ownership, transitions |
 | [sound-shaders.md](sound-shaders.md) | Voice and bus DSP shaders, reflection registration, Lua API |

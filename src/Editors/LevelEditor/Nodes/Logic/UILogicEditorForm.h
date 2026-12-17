@@ -236,7 +236,6 @@ private:
 		xr_vector<SDebugHistory> History;
 		xr_vector<CLogicDebugger::SObject> Objects;
 		xr_string PendingSwitch;
-		bool UseCpp = true;
 		bool Paused = false;
 		bool Flow = false;
 		double NextPoll = 0.0;
