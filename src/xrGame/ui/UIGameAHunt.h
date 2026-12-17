@@ -21,8 +21,8 @@ private:
 	typedef CUIGameTDM inherited;
 
 public:
-	CUIStatic*	m_pReinforcementInidcator;
-	CUIProgressShape* m_pReinforcementInidcator_old;
+	CUIStatic*	m_pReinforcementInidcator = nullptr;
+	CUIProgressShape* m_pReinforcementInidcator_old = nullptr;
 	CUIMessageBoxEx*	m_pBuySpawnMsgBox;
 
 public:
