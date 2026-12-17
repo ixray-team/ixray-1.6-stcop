@@ -2030,6 +2030,21 @@ void player_hud::load(const shared_str& player_hud_sect)
 		if (!b_reload) {
 			m_model->PlayCycle("hand_idle_doun");
 		}
+		else if (!m_attached_items[0] && !m_attached_items[1] && !m_animator_item)
+		{
+			const MotionID BareRun = BareSprint && BareSprintIdle.size() ? m_model->ID_Cycle_Safe(BareSprintIdle) : MotionID();
+			const MotionID BareMotion = BareRun.valid() ? BareRun : m_model->ID_Cycle_Safe("hand_idle_doun");
+			if (BareMotion.valid())
+			{
+				const CMotionDef* md = nullptr;
+				anim_play(0, BareMotion, false, md, 1.0f, nullptr);
+				m_model->LL_ResetInertialization();
+			}
+			if (BareRun.valid())
+			{
+				BareTime = 0;
+			}
+		}
 		else
 		{
 			if (m_attached_items[1])
@@ -2312,7 +2327,9 @@ void angle_inertion(Fvector& c_hpb, const Fvector& t_hpb, float speed)
 void player_hud::UpdateBareSprint()
 {
 	const bool EmptyHands = m_model && !m_attached_items[0] && !m_attached_items[1] && !m_animator_item;
-	const MotionID BareRun = EmptyHands && m_need_reload && BareSprintIdle.size() && Actor() && Actor()->inventory().GetNextActiveSlot() == NO_ACTIVE_SLOT && (Actor()->GetMovementState(ACTOR_DEFS::EMovementStates::eReal) & ACTOR_DEFS::EMoveCommand::mcSprint) ? m_model->ID_Cycle_Safe(BareSprintIdle) : MotionID();
+	const u32 MoveState = Actor() ? Actor()->GetMovementState(ACTOR_DEFS::EMovementStates::eReal) : 0;
+	const bool BareSprintMove = (MoveState & ACTOR_DEFS::EMoveCommand::mcSprint) && !(MoveState & (ACTOR_DEFS::EMoveCommand::mcJump | ACTOR_DEFS::EMoveCommand::mcFall));
+	const MotionID BareRun = EmptyHands && m_need_reload && BareSprintIdle.size() && Actor() && Actor()->inventory().GetNextActiveSlot() == NO_ACTIVE_SLOT && BareSprintMove ? m_model->ID_Cycle_Safe(BareSprintIdle) : MotionID();
 	if (BareRun.valid() != BareSprint)
 	{
 		BareSprint = BareRun.valid();
