@@ -75,7 +75,8 @@ constexpr float Weights[] = {0.05f, 0.05f, 0.05f, 0.1f, 0.1f, 1.f, 1.f};
 
 // On non-manifold meshes an edge may have an opposite but still be
 // unbalanced. Preserve these contours as well as ordinary open borders.
-xr_vector<u8> LockBoundaries(const Indices& Full, const Indices& PositionIds)
+template <typename Vertices>
+xr_vector<u8> LockBoundaries(const Indices& Full, const Indices& PositionIds, const Vertices& Points, const SplitPositions& Splits, bool Thin)
 {
 	xr_hash_map<u32, int> Balance;
 	Balance.reserve(Full.size());
@@ -97,6 +98,66 @@ xr_vector<u8> LockBoundaries(const Indices& Full, const Indices& PositionIds)
 		{
 			Locks[Key >> 16] = meshopt_SimplifyVertex_Lock;
 			Locks[Key & 0xffff] = meshopt_SimplifyVertex_Lock;
+		}
+	}
+
+	// Open ends of a free-standing round bar can have no interior
+	// vertices. Unlock only small, smooth loops, never a cut between
+	// batches. Meshoptimizer still handles seams and error limits.
+	if (Thin)
+	{
+		xr_vector<Indices> Neighbours(Points.size());
+		for (const auto& [Key, Value] : Balance)
+		{
+			if (Value != 0)
+			{
+				const u32 A = Key >> 16;
+				const u32 B = Key & 0xffff;
+				Neighbours[A].push_back(B);
+				Neighbours[B].push_back(A);
+				if (std::abs(Value) > 1)
+				{
+					Neighbours[A].push_back(A);
+					Neighbours[B].push_back(B);
+				}
+			}
+		}
+		xr_vector<u8> Seen(Points.size(), 0);
+		for (u32 Start = 0; Start < Points.size(); ++Start)
+		{
+			if (Seen[Start] || Neighbours[Start].size() != 2)
+			{
+				continue;
+			}
+			Indices Ring;
+			u32 Previous = Start;
+			u32 Id = Start;
+			float Length = 0.f;
+			while (!Seen[Id] && Neighbours[Id].size() == 2)
+			{
+				Seen[Id] = 1;
+				const auto& Point = Points[Id].P;
+				const auto& Adjacent = Neighbours[Id];
+				Fvector A, B;
+				A.sub(Points[Adjacent[0]].P, Point);
+				B.sub(Points[Adjacent[1]].P, Point);
+				if (Splits.IsShared(Point) || A.dotproduct(B) >= -0.3f * A.magnitude() * B.magnitude())
+				{
+					break;
+				}
+				Ring.push_back(Id);
+				const u32 Next = Adjacent[0] == Previous ? Adjacent[1] : Adjacent[0];
+				Length += std::sqrt(Point.distance_to_sqr(Points[Next].P));
+				Previous = Id;
+				Id = Next;
+			}
+			if (Id == Start && Ring.size() >= 6 && Length <= 0.35f)
+			{
+				for (u32 Vertex : Ring)
+				{
+					Locks[Vertex] = 0;
+				}
+			}
 		}
 	}
 	return Locks;
@@ -257,6 +318,46 @@ public:
 		return true;
 	}
 
+	// A small wire can disappear or shrink even when total surface area
+	// barely changes. Compare the bounds and area of each surviving island.
+	template <typename Vertices>
+	bool PreservesSpans(const Vertices& Points, const Indices& Output, float Tolerance, float MaxShift) const
+	{
+		xr_vector<Part> Reduced(Parts.size());
+		for (size_t I = 0; I < Output.size(); I += 3)
+		{
+			const u32 Id = Parent[Output[I]];
+			auto& Current = Reduced[Id];
+			for (size_t Corner = 0; Corner < 3; ++Corner)
+			{
+				const u32 Vertex = Output[I + Corner];
+				if (Parent[Vertex] != Id)
+				{
+					return false;
+				}
+				Current.Bounds.modify(Points[Vertex].P);
+			}
+			const double Area = TriangleArea(Points, Output, I);
+			if (!(Area > 0))
+			{
+				return false;
+			}
+			Current.Area += Area;
+		}
+		for (size_t Id = 0; Id < Parts.size(); ++Id)
+		{
+			const auto& Before = Parts[Id];
+			const auto& After = Reduced[Id];
+			if (Before.Area > 0 && (std::abs(Before.Area - After.Area) > Tolerance * Before.Area ||
+				Before.Bounds.min.distance_to_sqr(After.Bounds.min) > MaxShift * MaxShift ||
+				Before.Bounds.max.distance_to_sqr(After.Bounds.max) > MaxShift * MaxShift))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
 	void Filter(Indices& Result, const Indices& Full, float Diameter, double Budget)
 	{
 		// Keep details removed by earlier levels out of all coarser levels.
@@ -295,6 +396,100 @@ public:
 	}
 };
 
+// Adjacent windows can address the same run of unchanged triangles.
+// Match ordered indices, including multiplicities, so winding and seams survive.
+size_t ShareTriangles(Indices& Fine, Indices& Coarse, size_t VertexCount)
+{
+	const auto Key = [](const Indices& List, size_t I)
+	{
+		return (u64(List[I]) << 32) | (u64(List[I + 1]) << 16) | List[I + 2];
+	};
+
+	xr_hash_map<u64, u32> Remaining;
+	Remaining.reserve(Coarse.size() / 3);
+	for (size_t I = 0; I < Coarse.size(); I += 3)
+	{
+		++Remaining[Key(Coarse, I)];
+	}
+
+	Indices Left, Shared, Right;
+	Left.reserve(Fine.size());
+	Shared.reserve(Coarse.size());
+	for (size_t I = 0; I < Fine.size(); I += 3)
+	{
+		auto It = Remaining.find(Key(Fine, I));
+		const bool Match = It != Remaining.end() && It->second;
+		if (Match)
+		{
+			--It->second;
+		}
+		auto& Part = Match ? Shared : Left;
+		Part.insert(Part.end(), Fine.begin() + I, Fine.begin() + I + 3);
+	}
+	if (Shared.size() < Coarse.size() / 8 || Shared.size() < 48)
+	{
+		return 0;
+	}
+
+	Right.reserve(Coarse.size() - Shared.size());
+	for (size_t I = 0; I < Coarse.size(); I += 3)
+	{
+		auto& Count = Remaining.at(Key(Coarse, I));
+		if (Count)
+		{
+			--Count;
+			Right.insert(Right.end(), Coarse.begin() + I, Coarse.begin() + I + 3);
+		}
+	}
+
+	// Keep the original layout if separating the runs hurts vertex reuse.
+	const auto Cost = [VertexCount](const Indices& List)
+	{
+		return meshopt_analyzeVertexCache(List.data(), List.size(), VertexCount, 16, 0, 0).vertices_transformed;
+	};
+	const size_t Overlap = Shared.size();
+	Left.insert(Left.end(), Shared.begin(), Shared.end());
+	Shared.insert(Shared.end(), Right.begin(), Right.end());
+	if (Cost(Left) > Cost(Fine) * 1.02f || Cost(Shared) > Cost(Coarse) * 1.02f)
+	{
+		return 0;
+	}
+	Fine.swap(Left);
+	Coarse.swap(Shared);
+	return Overlap;
+}
+
+// Small batches of wires and slats often contain more long, narrow
+// triangles than compact ones. Texture and shader names are irrelevant.
+bool IsThinBatch(const vecOGF_V& Vertices, const vecOGF_F& Faces)
+{
+	if (Faces.size() < 48)
+	{
+		return false;
+	}
+	size_t Thin = 0;
+	for (const auto& Face : Faces)
+	{
+		if (Face.v[0] >= Vertices.size() || Face.v[1] >= Vertices.size() || Face.v[2] >= Vertices.size())
+		{
+			return false;
+		}
+		const auto& A = Vertices[Face.v[0]].P;
+		const auto& B = Vertices[Face.v[1]].P;
+		const auto& C = Vertices[Face.v[2]].P;
+		const float LengthSq = std::max({A.distance_to_sqr(B), B.distance_to_sqr(C), C.distance_to_sqr(A)});
+		Fvector AB, AC, Cross;
+		AB.sub(B, A);
+		AC.sub(C, A);
+		const float TwiceArea = Cross.crossproduct(AB, AC).magnitude();
+		if (TwiceArea > 0.f && TwiceArea <= 0.24f * LengthSq && TwiceArea * TwiceArea <= 0.25f * 0.25f * LengthSq)
+		{
+			++Thin;
+		}
+	}
+	return Thin * 2 >= Faces.size();
+}
+
 template <typename Vertices>
 class Mesh
 {
@@ -320,7 +515,7 @@ public:
 	explicit Mesh(Container& Input)
 		: Source(Input) {}
 
-	bool Generate(const SplitPositions& Splits)
+	bool Generate(const SplitPositions& Splits, bool Thin = false)
 	{
 		const auto& Points = Source.vertices;
 		if (Points.empty() || Points.size() > u16(-1) || Source.faces.empty() || Source.faces.size() > u16(-1))
@@ -366,7 +561,28 @@ public:
 
 		Indices PositionIds(Points.size());
 		meshopt_generatePositionRemap(PositionIds.data(), Positions, Points.size(), Stride);
-		auto Locks = LockBoundaries(Full, PositionIds);
+		auto Locks = LockBoundaries(Full, PositionIds, Points, Splits, Thin);
+		if (Thin)
+		{
+			for (u32 Id = 0; Id < Points.size(); ++Id)
+			{
+				// Permit normal splits on narrow strips, but protect both UV channels.
+				if constexpr (std::is_same_v<Vertices, vecOGF_V>)
+				{
+					const auto& A = Channels[Id];
+					const auto& B = Channels[PositionIds[Id]];
+					if (A.UV.x != B.UV.x || A.UV.y != B.UV.y || A.Lightmap.x != B.Lightmap.x || A.Lightmap.y != B.Lightmap.y)
+					{
+						Locks[PositionIds[Id]] |= meshopt_SimplifyVertex_Protect;
+						Locks[Id] |= meshopt_SimplifyVertex_Protect;
+					}
+				}
+				if (Splits.IsShared(Points[Id].P))
+				{
+					Locks[PositionIds[Id]] = meshopt_SimplifyVertex_Lock;
+				}
+			}
+		}
 		DetailFilter Islands(Points, Full, Splits, Locks, std::move(PositionIds));
 		Indices Filtered;
 		const double FullArea = SurfaceArea(Full);
@@ -379,22 +595,30 @@ public:
 		for (size_t Index = 1; Index < LevelCount; ++Index)
 		{
 			const auto& Goal = Targets[Index - 1];
-			if (Goal.DetailBudget > 0)
+			if (Thin && Index == 1)
+			{
+				continue;
+			}
+			if (!Thin && Goal.DetailBudget > 0)
 			{
 				Islands.Filter(Filtered, Full, std::min(Extent * Goal.RelativeDiameter, Goal.MaxDiameter), FullArea * Goal.DetailBudget);
 			}
 			const auto& Input = Filtered.empty() ? Full : Filtered;
 			const size_t Count = size_t(Input.size() / 3 * Goal.TriangleRatio) * 3;
 			float Error = std::min(Goal.RelativeError, Goal.MaxError / Extent);
-			const u32 Attempts = Index == 1 ? 3 : 5;
-			const float Decay = Index == 1 ? 0.5f : 0.6f;
+			if (Thin)
+			{
+				Error = std::min(Error, (Index == 2 ? 0.012f : 0.035f) / Extent);
+			}
+			const u32 Attempts = Thin ? 12 : (Index == 1 ? 3 : 5);
+			const float Decay = Thin ? 0.74f : (Index == 1 ? 0.5f : 0.6f);
 			auto& Output = Levels[Index];
 			// A small quadric error alone can still flatten thin surfaces.
 			// Retry with a tighter tolerance before reusing the last window.
 			for (u32 Attempt = 0; Attempt < Attempts; ++Attempt, Error *= Decay)
 			{
 				Output.resize(Input.size());
-				const size_t Size = meshopt_simplifyWithAttributes(Output.data(), Input.data(), Input.size(), Positions, Points.size(), Stride, Values, sizeof(Attributes), Weights, ChannelCount, Locks.data(), Count, Error, Options);
+				const size_t Size = meshopt_simplifyWithAttributes(Output.data(), Input.data(), Input.size(), Positions, Points.size(), Stride, Values, sizeof(Attributes), Weights, ChannelCount, Locks.data(), Count, Error, Thin ? u32(meshopt_SimplifyPermissive) : Options);
 				if (Size >= Previous || Previous - Size < std::max(size_t(12), Full.size() / (Index == 1 ? 50 : 150)))
 				{
 					Output.clear();
@@ -402,7 +626,9 @@ public:
 				}
 
 				Output.resize(Size);
-				if (Size && std::abs(SurfaceArea(Output) - FullArea) <= Goal.AreaTolerance * FullArea && Islands.PreservesShape(Output, Input))
+				if (Size && std::abs(SurfaceArea(Output) - FullArea) <= Goal.AreaTolerance * FullArea &&
+					Islands.PreservesShape(Output, Input) &&
+					(!Thin || Islands.PreservesSpans(Points, Output, Goal.AreaTolerance, Index == 2 ? 0.012f : 0.035f)))
 				{
 					Previous = Size;
 					break;
@@ -454,6 +680,21 @@ public:
 			Windows[Index].num_verts = u16(OrderedVertices.size());
 		}
 
+		std::array<size_t, LevelCount> Overlaps{};
+		size_t Previous = LevelCount;
+		for (size_t Index = 0; Index < LevelCount; ++Index)
+		{
+			if (Levels[Index].empty())
+			{
+				continue;
+			}
+			if (Previous < LevelCount)
+			{
+				Overlaps[Index] = ShareTriangles(Levels[Previous], Levels[Index], Points.size());
+			}
+			Previous = Overlaps[Index] ? LevelCount : Index;
+		}
+
 		for (size_t Index = 0; Index < LevelCount; ++Index)
 		{
 			const auto& List = Levels[Index];
@@ -463,9 +704,9 @@ public:
 				continue;
 			}
 
-			Windows[Index].offset = u32(OrderedFaces.size() * 3);
+			Windows[Index].offset = u32(OrderedFaces.size() * 3 - Overlaps[Index]);
 			Windows[Index].num_tris = u16(List.size() / 3);
-			for (size_t I = 0; I < List.size(); I += 3)
+			for (size_t I = Overlaps[Index]; I < List.size(); I += 3)
 			{
 				OrderedFaces.push_back({{u16(List[I]), u16(List[I + 1]), u16(List[I + 2])}});
 			}
@@ -485,15 +726,26 @@ public:
 
 void OGF::MakeProgressive(float MetricLimit, const ProgressiveGeometry::SplitPositions& Splits)
 {
-	if (!gCompilerMode.LC_OGF_PROGRESSIVE || g_params().m_quality == ebqDraft || progressive_test() || data.faces.size() < c_PM_FaceLimit * 4)
+	if (!gCompilerMode.LC_OGF_PROGRESSIVE || g_params().m_quality == ebqDraft || progressive_test())
 	{
 		return;
 	}
 
+	// Retain the normal policy for large visuals. Small thin batches only
+	// pay for SWI data when the far windows have a meaningful reduction.
+	const bool Thin = data.faces.size() < c_PM_FaceLimit * 4;
+	if (Thin && !ProgressiveGeometry::IsThinBatch(data.vertices, data.faces))
+	{
+		return;
+	}
+	if (Thin)
+	{
+		MetricLimit = std::max(MetricLimit, 0.08f);
+	}
 	ProgressiveGeometry::Mesh<vecOGF_V> Main(data);
 	ProgressiveGeometry::Mesh<vec_XV> Fast(fast_path_data);
 	const bool HasFast = !fast_path_data.faces.empty();
-	if (!Main.Generate(Splits) || (HasFast && !Fast.Generate(Splits)))
+	if (!Main.Generate(Splits, Thin) || (HasFast && !Fast.Generate(Splits, Thin)))
 	{
 		return;
 	}

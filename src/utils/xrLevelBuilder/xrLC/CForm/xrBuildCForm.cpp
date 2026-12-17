@@ -5,6 +5,7 @@
 
 #include "../Build/xrLC_GlobalData.h"
 #include "../Mesh/xrFace.h"
+#include "../Mesh/face_smoth_flags.h"
 
 #include "../../../../xrCore/Collision/xrCDB.h"
 #include "../../../../xrCore/FormatParsers/LevelCForm/CFormIO.h"
@@ -22,28 +23,44 @@ int getCFormVID(vecVertex& V, Vertex* Vertx)
 	vecVertexIt it = std::lower_bound(V.begin(), V.end(), Vertx);
 	return int(it - V.begin());
 }
-int bCriticalErrCnt = 0;
-
-void TestEdge(Vertex* V1, Vertex* V2, Face* parent)
+namespace
 {
-	Face* found = 0;
-	int		f_count = 0;
-
-	for (vecFaceIt I = V1->m_adjacents.begin(); I != V1->m_adjacents.end(); ++I)
+	// Only ignore an exported reverse side if its matching front still exists.
+	// Legacy projects without edge flags use the all-ones sentinel.
+	bool IsGeneratedBack(Face* Triangle)
 	{
-		Face* test = *I;
-		if (test == parent) continue;
-		if (test->VContains(V2))
+		if (Triangle->sm_group == u32(-1) || !is_backface(Triangle->sm_group))
 		{
-			++f_count;
-			found = test;
+			return false;
 		}
+		for (Face* Other : Triangle->v[0]->m_adjacents)
+		{
+			if (Other->v[0] == Triangle->v[2] && Other->v[1] == Triangle->v[1] && Other->v[2] == Triangle->v[0] &&
+				!is_backface(Other->sm_group) && Other->Shader().flags.bCollision)
+			{
+				return true;
+			}
+		}
+		return false;
 	}
-	if (f_count > 1)
+
+	bool IsMultipleEdge(Vertex* A, Vertex* B, Face* Owner)
 	{
-		++bCriticalErrCnt;
-		pBuild->err_multiedge().w_fvector3(V1->P);
-		pBuild->err_multiedge().w_fvector3(V2->P);
+		u32 Count = 1;
+		for (Face* Other : A->m_adjacents)
+		{
+			if (Other == Owner || !Other->VContains(B) || !Other->Shader().flags.bCollision || IsGeneratedBack(Other))
+			{
+				continue;
+			}
+			// Report each undirected edge only from its first collision face.
+			if (std::less<Face*>{}(Other, Owner))
+			{
+				return false;
+			}
+			++Count;
+		}
+		return Count > 2;
 	}
 }
 
@@ -102,15 +119,27 @@ void CBuild::BuildCForm	()
 	p_total = 0;
 	p_cost = 1.f / (cfFaces->size());
 
+	u32 MultipleEdges = 0;
 	// Collect faces
 	CDB::CollectorPacked CL(BB, (int)cfVertices->size(), (int)cfFaces->size());
 	for (vecFaceIt F = cfFaces->begin(); F != cfFaces->end(); F++)
 	{
 		Face* T = *F;
 
-		TestEdge(T->v[0], T->v[1], T);
-		TestEdge(T->v[1], T->v[2], T);
-		TestEdge(T->v[2], T->v[0], T);
+		if (!IsGeneratedBack(T))
+		{
+			for (u32 Edge = 0; Edge < 3; ++Edge)
+			{
+				Vertex* A = T->v[Edge];
+				Vertex* B = T->v[(Edge + 1) % 3];
+				if (IsMultipleEdge(A, B, T))
+				{
+					++MultipleEdges;
+					err_multiedge().w_fvector3(A->P);
+					err_multiedge().w_fvector3(B->P);
+				}
+			}
+		}
 
 		CL.add_face(
 			T->v[0]->P, T->v[1]->P, T->v[2]->P,
@@ -121,9 +150,10 @@ void CBuild::BuildCForm	()
 		Progress(p_total += p_cost);		// progress
 	}
 
-	if (bCriticalErrCnt) {
+	if (MultipleEdges)
+	{
 		err_save();
-		clMsg("MultipleEdges: %d faces", bCriticalErrCnt);
+		clMsg("MultipleEdges: %u collision edges", MultipleEdges);
 	}
 	xr_delete(cfFaces);
 	xr_delete(cfVertices);
@@ -139,6 +169,20 @@ void CBuild::BuildCForm	()
 	// Simplification
 	if (g_params().m_quality != ebqDraft)
 		SimplifyCFORM(CL);
+
+	// Packing also welds transformed MU vertices. Filter the final index stream
+	// after the last use of the collector's parallel smoothing flags.
+	auto Triangles = CL.getTSpan();
+	const auto End = std::remove_if(Triangles.begin(), Triangles.end(), [](const CDB::TRI& Triangle)
+	{
+		const auto& V = Triangle.verts;
+		return V[0] == V[1] || V[1] == V[2] || V[2] == V[0];
+	});
+	if (End != Triangles.end())
+	{
+		clMsg("CFORM: skipped %u triangles collapsed during packing", u32(Triangles.end() - End));
+		Triangles = Triangles.first(size_t(End - Triangles.begin()));
+	}
 
 	// bb?
 	BB.invalidate();
@@ -159,7 +203,7 @@ void CBuild::BuildCForm	()
 		}
 	case CFormVersions::VanillaChunked:
 		{
-			size_t mem_bytes = CL.getTS()*sizeof(*CL.getT()) + CL.getVS()*sizeof(*CL.getV());
+			size_t mem_bytes = Triangles.size_bytes() + CL.getVS()*sizeof(*CL.getV());
 			u32 Number = (mem_bytes / (1024ull*1024ull)) / gCompilerMode.LC_CFormChunkSize;
 			if (!Number)
 			{
@@ -177,7 +221,7 @@ void CBuild::BuildCForm	()
 	}
 
 	IVERIFY(FormatPtr.get());
-	FormatPtr->AddStaticGeom(CL.getVSpan(), CL.getTSpan());
+	FormatPtr->AddStaticGeom(CL.getVSpan(), Triangles);
 	xr_stack_string_path level_path = pBuild->path;
 	level_path.append("level");
 	XRay::CForm::Write(level_path.c_str(), *FormatPtr);

@@ -23,19 +23,55 @@ bool ByHeight(const CDeflector* Left, const CDeflector* Right)
 // start with its own height, even when the previous row had taller charts.
 class ShelfLayout
 {
-	static constexpr u32 Gap = 2;
 	const u32 Padding = 2 * gCompilerMode.LC_BORDER;
 	const u32 Start = Padding + Gap;
 	const u32 Size = gCompilerMode.LC_sizeLmaps;
 	u32 X = Start;
 	u32 Y = Start;
 	u32 RowHeight = 0;
+	// Only used with non-increasing heights. Every existing row is tall
+	// enough, so its remaining width alone determines whether it fits.
+	xr_multimap<u32, u32> OpenRows;
+	const bool BestFit;
 
 public:
+	static constexpr u32 Gap = 2;
+
+	explicit ShelfLayout(bool UseBestFit) : BestFit(UseBestFit) {}
+
 	bool Place(CDeflector* Chart, CLightmap* Page)
 	{
 		const u32 Width = Chart->layer.width + Padding;
 		const u32 Height = Chart->layer.height + Padding;
+		if (BestFit)
+		{
+			auto Row = OpenRows.lower_bound(Width);
+			u32 Left = Start;
+			u32 Top = Y;
+			if (Row != OpenRows.end())
+			{
+				Left = Size - Row->first;
+				Top = Row->second;
+				OpenRows.erase(Row);
+			}
+			else
+			{
+				if (Left + Width > Size || Top + Height > Size)
+				{
+					return false;
+				}
+				Y += Height + Gap;
+			}
+			if (Left + Width + Gap < Size)
+			{
+				OpenRows.emplace(Size - Left - Width - Gap, Top);
+			}
+			if (Page)
+			{
+				Page->Capture(Chart, Left, Top, Width, Height, false);
+			}
+			return true;
+		}
 		if (X != Start && X + Width > Size - 32)
 		{
 			X = Start;
@@ -57,25 +93,71 @@ public:
 	}
 };
 
-u32 PageCount(const Charts& Layer)
+// A page break is part of the plan. Letting a few charts from the next
+// material spill into unused space would create a second draw for it.
+struct PagePlan
 {
-	u32 Count = 0;
-	auto Next = Layer.begin();
-	while (Next != Layer.end())
+	xr_vector<size_t> Ends;
+	size_t Bindings = 0;
+	bool BestFit = false;
+
+	auto Cost() const
 	{
-		ShelfLayout Layout;
-		const auto Begin = Next;
-		while (Next != Layer.end() && Layout.Place(*Next, nullptr))
+		return std::pair{Ends.size(), Bindings};
+	}
+};
+
+u64 Footprint(const CDeflector* Chart)
+{
+	const u32 Margin = 2 * gCompilerMode.LC_BORDER + ShelfLayout::Gap;
+	return u64(Chart->layer.width + Margin) * (Chart->layer.height + Margin);
+}
+
+PagePlan PlanPages(Charts& Layer, bool BestFit = false)
+{
+	PagePlan Plan;
+	Plan.BestFit = BestFit;
+	xr_vector<size_t> LastPage(pBuild->materials().size(), 0);
+
+	for (size_t Begin = 0; Begin < Layer.size();)
+	{
+		size_t End = Layer.size();
+		if (BestFit)
 		{
+			// Partition the spatially sorted stream before height sorting.
+			// Estimate with gutters included, then check every actual shelf.
+			const u64 Capacity = u64(gCompilerMode.LC_sizeLmaps) * gCompilerMode.LC_sizeLmaps;
+			u64 Area = 0;
+			End = Begin;
+			do
+			{
+				Area += Footprint(Layer[End++]);
+			} while (End < Layer.size() && Area < Capacity);
+			std::stable_sort(Layer.begin() + Begin, Layer.begin() + End, [](const CDeflector* A, const CDeflector* B)
+							 { return ByHeight(B, A); });
+		}
+
+		ShelfLayout Layout(BestFit);
+		const size_t Page = Plan.Ends.size() + 1;
+		size_t Next = Begin;
+		while (Next < End && Layout.Place(Layer[Next], nullptr))
+		{
+			auto& Last = LastPage[Layer[Next]->GetBaseMaterial()];
+			if (Last != Page)
+			{
+				Last = Page;
+				++Plan.Bindings;
+			}
 			++Next;
 		}
 		CHECK_OR_EXIT(Next != Begin, "Lightmap chart does not fit on an empty page");
-		++Count;
+		Plan.Ends.push_back(Next);
+		Begin = Next;
 	}
-	return Count;
+	return Plan;
 }
 
-void OrderCharts(Charts& Layer, bool Fast)
+PagePlan OrderCharts(Charts& Layer, bool Fast)
 {
 	// The chart sphere is in world space. Keep charts of the same material
 	// close in the input stream, independent of their orientation and area.
@@ -96,11 +178,10 @@ void OrderCharts(Charts& Layer, bool Fast)
 	std::transform(Ordered.begin(), Ordered.end(), Layer.begin(), [](const auto& Entry)
 				   { return Entry.second; });
 
-	Charts HeightOrder;
+	Charts SpatialOrder;
 	if (Fast)
 	{
-		HeightOrder = Layer;
-		std::stable_sort(HeightOrder.begin(), HeightOrder.end(), ByHeight);
+		SpatialOrder = Layer;
 	}
 
 	// Limit size sorting to a fraction of a page. A global size sort would
@@ -128,10 +209,33 @@ void OrderCharts(Charts& Layer, bool Fast)
 		Begin = End;
 	}
 
-	if (Fast && PageCount(Layer) > PageCount(HeightOrder))
+	if (!Fast)
+	{
+		return {};
+	}
+
+	auto Best = PlanPages(Layer);
+	if (Best.Ends.size() <= 1)
+	{
+		return Best;
+	}
+	Charts HeightOrder = SpatialOrder;
+	std::stable_sort(HeightOrder.begin(), HeightOrder.end(), ByHeight);
+	auto Dense = PlanPages(HeightOrder);
+	if (Dense.Cost() < Best.Cost())
 	{
 		Layer.swap(HeightOrder);
+		Best = std::move(Dense);
 	}
+
+	auto Local = PlanPages(SpatialOrder, true);
+	clMsg("* Lightmap plans (pages, material/page pairs): baseline (%zu, %zu), local (%zu, %zu)", Best.Ends.size(), Best.Bindings, Local.Ends.size(), Local.Bindings);
+	if (Local.Cost() < Best.Cost())
+	{
+		Layer.swap(SpatialOrder);
+		Best = std::move(Local);
+	}
+	return Best;
 }
 
 void PackCompact(Charts& Layer, CLightmap* Page)
@@ -181,15 +285,14 @@ void PackCompact(Charts& Layer, CLightmap* Page)
 	xr_parallel_for(size_t(0), Workers, PackCharts);
 }
 
-void PackFast(Charts& Layer, CLightmap* Page)
+void PackFast(Charts& Layer, CLightmap* Page, size_t Count, bool BestFit)
 {
-	ShelfLayout Layout;
-	for (auto* Chart : Layer)
+	ShelfLayout Layout(BestFit);
+	for (size_t Index = 0; Index < Count; ++Index)
 	{
-		if (!Layout.Place(Chart, Page))
-		{
-			break;
-		}
+		auto* Chart = Layer[Index];
+		const bool Placed = Layout.Place(Chart, Page);
+		CHECK_OR_EXIT(Placed, "Lightmap layout differs from planned page");
 		Chart->bMerged = true;
 	}
 }
@@ -212,7 +315,8 @@ void CBuild::xrPhase_MergeLM()
 	}
 
 	const bool Fast = gCompilerMode.LC_fast_way;
-	LightmapMerge::OrderCharts(Layer, Fast);
+	const auto Plan = LightmapMerge::OrderCharts(Layer, Fast);
+	size_t PageIndex = 0;
 	const size_t StartSize = Layer.size();
 	while (!Layer.empty())
 	{
@@ -223,7 +327,7 @@ void CBuild::xrPhase_MergeLM()
 
 		if (Fast)
 		{
-			LightmapMerge::PackFast(Layer, Page);
+			LightmapMerge::PackFast(Layer, Page, Plan.Ends[PageIndex++] - (StartSize - Layer.size()), Plan.BestFit);
 		}
 		else
 		{

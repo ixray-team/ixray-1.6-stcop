@@ -13,8 +13,8 @@ constexpr u32 MergeThreshold = 3 * c_SS_HighVertLimit / 4;
 constexpr u32 MaxFaces = 4 * c_SS_HighVertLimit / 3;
 constexpr float MaxExtent = 4 * c_SS_maxsize / 3;
 constexpr u32 SmallFaceLimit = c_SS_LowVertLimit / 2;
-constexpr float SmallExtent = 1.f;
 constexpr float LocalDiameter = c_SS_maxsize / 2.f;
+constexpr float SmallExtent = LocalDiameter / 2.f;
 
 // The material already includes the sector. Never mix lightmap pages or UV layouts.
 using SplitKey = std::tuple<u16, size_t, std::uintptr_t>;
@@ -97,6 +97,16 @@ bool Evaluate(const Fbox& Base, const Fbox& Other, bool LocalOnly, u32 Id, Score
 		if (Extent(Combined) > MaxExtent)
 		{
 			return false;
+		}
+
+		// A volume test alone accepts even coplanar sheets separated by
+		// more than a full subdivision cell of empty space.
+		for (int Axis = 0; Axis < 3; ++Axis)
+		{
+			if (Base.min[Axis] - Other.max[Axis] > c_SS_maxsize || Other.min[Axis] - Base.max[Axis] > c_SS_maxsize)
+			{
+				return false;
+			}
 		}
 
 		// Preserve the original empty-space limit for ordinary geometry.
@@ -239,13 +249,14 @@ void CBuild::xrPhase_MergeGeometry()
 {
 	using namespace GeometryMerge;
 
-	const auto CountTiny = []()
+	const auto CountSmall = [](size_t Limit)
 	{
-		return size_t(std::count_if(g_XSplit.begin(), g_XSplit.end(), [](const vecFace* Split)
-									{ return !Split->empty() && Split->size() <= 8; }));
+		return size_t(std::count_if(g_XSplit.begin(), g_XSplit.end(), [Limit](const vecFace* Split)
+									{ return !Split->empty() && Split->size() <= Limit; }));
 	};
 	const size_t Before = g_XSplit.size();
-	const size_t TinyBefore = CountTiny();
+	const size_t TinyBefore = CountSmall(8);
+	const size_t SmallBefore = CountSmall(24);
 	xr_vector<Fbox> Bounds(Before);
 	xr_map<SplitKey, SplitGroup> ByMaterial;
 	for (u32 Id = 0; Id < Before; ++Id)
@@ -294,6 +305,6 @@ void CBuild::xrPhase_MergeGeometry()
 	};
 	std::erase_if(g_XSplit, DeleteEmpty);
 	validate_splits();
-	clMsg("* Geometry splits: %zu -> %zu, up to 8 triangles: %zu -> %zu", Before, g_XSplit.size(), TinyBefore, CountTiny());
+	clMsg("* Geometry splits: %zu -> %zu, up to 8 triangles: %zu -> %zu, up to 24: %zu -> %zu", Before, g_XSplit.size(), TinyBefore, CountSmall(8), SmallBefore, CountSmall(24));
 	AditionalData("Splits Merged [%u]", u32(g_XSplit.size()));
 }

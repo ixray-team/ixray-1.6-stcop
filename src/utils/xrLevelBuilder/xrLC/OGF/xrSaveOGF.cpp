@@ -53,11 +53,34 @@ void geom_batch_average(u32 verts, u32 faces)
 	else if (faces <= 5000)		g_batch_5000++;
 }
 
-static bool	remap_order(u32 id0, u32 id1)
+namespace
 {
-	OGF* o0 = (OGF*)g_tree[id0];
-	OGF* o1 = (OGF*)g_tree[id1];
-	return	xr_strcmp(*o0->textures.front().name, *o1->textures.front().name) < 0;
+bool DrawGroupLess(u32 Left, u32 Right)
+{
+	// Order the buffers only. Visual IDs and the spatial hierarchy stay intact.
+	const auto& A = *static_cast<const OGF*>(g_tree[Left]);
+	const auto& B = *static_cast<const OGF*>(g_tree[Right]);
+	const auto ShaderA = pBuild->materials()[A.material].shader;
+	const auto ShaderB = pBuild->materials()[B.material].shader;
+	if (ShaderA != ShaderB)
+	{
+		return ShaderA < ShaderB;
+	}
+	const auto Count = std::min(A.textures.size(), B.textures.size());
+	for (u32 Index = 0; Index < Count; ++Index)
+	{
+		const int Order = xr_strcmp(*A.textures[Index].name, *B.textures[Index].name);
+		if (Order != 0)
+		{
+			return Order < 0;
+		}
+	}
+	if (A.textures.size() != B.textures.size())
+	{
+		return A.textures.size() < B.textures.size();
+	}
+	return A.Sector < B.Sector;
+}
 }
 
 void CBuild::SaveTREE(IWriter& fs)
@@ -76,7 +99,7 @@ void CBuild::SaveTREE(IWriter& fs)
 		}
 	}
 
-	std::stable_sort(remap.begin(), remap.end(), remap_order);
+	std::stable_sort(remap.begin(), remap.end(), DrawGroupLess);
 	clMsg("remap-size: %d / %d", remap.size(), g_tree.size());
 	for (u32 sid = 0; sid < remap.size(); sid++)
 	{
