@@ -31,6 +31,7 @@ public:
 	void Load(IKinematicsAnimated* Skeleton);
 	MotionID Select(MotionID Base, u32 Slot, bool Crouched, const char* Action = nullptr) const;
 	MotionID SelectWeapon(MotionID Base, const CWeapon& Weapon, bool Crouched, const CBlend** ModelBlend = nullptr) const;
+	bool IsDraw(MotionID Id) const;
 	bool Enabled() const { return !Profiles.empty(); }
 	MotionID WeaponRun(MotionID Id) const;
 	void TraceMotion(const char* Owner, MotionID Id) const;

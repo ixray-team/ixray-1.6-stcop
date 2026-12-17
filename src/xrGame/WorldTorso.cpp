@@ -113,6 +113,12 @@ void WorldTorso::Load(IKinematicsAnimated* Skeleton)
 	}
 }
 
+bool WorldTorso::IsDraw(MotionID Id) const
+{
+	const auto Found = Actions.find(Id.val);
+	return Found != Actions.end() && Found->second == "draw_0";
+}
+
 MotionID WorldTorso::WeaponRun(MotionID Id) const
 {
 	const auto Found = WeaponRuns.find(Id.val);

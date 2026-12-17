@@ -4,6 +4,7 @@
 #include "StdAfx.h"
 
 #include "Actor.h"
+#include "actor_anim_defs.h"
 #include "ActorEffector.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "Missile.h"
@@ -150,11 +151,16 @@ void CActor::UpdateWorldAim()
 		return;
 	}
 
-	// Keep the last alignment through recoil, dry fire and reload. A barrel in
-	// transit is not a reference for aiming, even just after returning to idle.
+	// Start aligning as the draw settles into its final grip. Waiting for
+	// the next idle blend makes the arms turn a second time after the draw.
 	const u32 State = Item->GetState();
-	if (State != CWeapon::eIdle || !m_current_torso_blend || m_current_torso_blend->motionID != m_current_torso ||
-		m_current_torso_blend->blendAmount < 0.95f || !Item->UpdateWorldAimTransform())
+	if (!m_current_torso_blend || m_current_torso_blend->motionID != m_current_torso || m_current_torso_blend->blendAmount < 0.95f)
+	{
+		return;
+	}
+	const bool FinishingDraw = State == CWeapon::eShowing && m_anims && m_anims->World.IsDraw(m_current_torso) &&
+		m_current_torso_blend->GetPhase() >= 0.75f;
+	if ((State != CWeapon::eIdle && !FinishingDraw) || !Item->UpdateWorldAimTransform())
 	{
 		return;
 	}
@@ -186,7 +192,7 @@ void CActor::UpdateWorldAim()
 			Rotation.mul(std::asin(std::min(Sine, 0.5f)) / Sine);
 		}
 	}
-	WorldAimRotation.lerp(WorldAimRotation, Rotation, Step);
+	WorldAimRotation.lerp(WorldAimRotation, Rotation, FinishingDraw ? 1.f - std::exp(-18.f * Device.fTimeDelta) : Step);
 	if (READ_IF_EXISTS(pSettings, r_bool, "world_torso", "trace", false))
 	{
 		const float Cosine = clampr(Direction.dotproduct(Item->XFORM().k), -1.f, 1.f);

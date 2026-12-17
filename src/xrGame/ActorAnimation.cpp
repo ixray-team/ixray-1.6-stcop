@@ -715,7 +715,9 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 							}
 							else
 							{
-								switch (W->GetState())
+								// Slot activation precedes the show event by one frame.
+								const bool Drawing = W->WorldAnimationSlot() && W->IsHidden() && W->GetNextState() == CWeapon::eShowing;
+								switch (Drawing ? u8(CWeapon::eShowing) : W->GetState())
 								{
 								case CWeapon::eIdle:
 								case CWeapon::eSafemodeSwitch:
@@ -1037,6 +1039,19 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 		}
 
 		m_current_torso = M_torso;
+	}
+
+	// Reach the final grip when the HUD switches to idle, including device variants.
+	if (auto* Weapon = _i ? _i->cast_weapon() : nullptr; Weapon && Weapon->IsShowing() && Weapon->WorldAnimationSlot() &&
+		Weapon->m_bStopAtEndAnimIsRunning && Weapon->m_startedMotionState == CWeapon::eShowing &&
+		m_current_torso_blend && m_current_torso_blend->motionID == M_torso && World.IsDraw(M_torso))
+	{
+		const u32 Duration = Weapon->m_dwMotionEndTm - Weapon->m_dwMotionStartTm;
+		if (Duration)
+		{
+			m_current_torso_blend->speed = 0.f;
+			m_current_torso_blend->SetPhase(std::min(1.f, float(Device.dwTimeGlobal - Weapon->m_dwMotionStartTm) / float(Duration)));
+		}
 	}
 
 	if (Prop && m_current_torso_blend && m_current_torso_blend->motionID == M_torso)
