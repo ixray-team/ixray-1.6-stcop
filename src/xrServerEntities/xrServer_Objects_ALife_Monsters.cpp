@@ -2368,6 +2368,9 @@ void CSE_ALifeHumanStalker::FillProps		(const char* pref, PropItemVec& values)
 
 CSE_ALifeOnlineOfflineGroup::CSE_ALifeOnlineOfflineGroup	(const char* caSection) : CSE_ALifeDynamicObject(caSection), CSE_ALifeSchedulable(caSection)
 {
+	m_tNextGraphID = m_tGraphID;
+	m_fDistanceFromPoint = 0.f;
+	m_fDistanceToPoint = 0.f;
 }
 
 CSE_Abstract *CSE_ALifeOnlineOfflineGroup::base				()
