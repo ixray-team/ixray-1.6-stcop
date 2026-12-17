@@ -11,6 +11,7 @@ function on_game_start()
 	RegisterScriptCallback("actor_on_load", this.actor_on_load)
 	RegisterScriptCallback("actor_on_save", this.actor_on_save)
 	RegisterScriptCallback("npc_on_death_callback", this.npc_on_death_callback)
+	RegisterScriptCallback("monster_on_death_callback", this.npc_on_death_callback)
 end
 
 function override_idle_after_death(val)
