@@ -178,6 +178,8 @@ CActor::CActor() : CEntityAlive(),current_ik_cam_shift(0)
 	m_fCamHeightFactor		= 0.87f;
 
 	m_fFallTime				=	s_fFallTime;
+	m_fJumpTime = 0.f;
+	m_fLandingTime = 0.f;
 	m_bAnimTorsoPlayed		=	false;
 
 	m_pPhysicsShell			=	nullptr;
