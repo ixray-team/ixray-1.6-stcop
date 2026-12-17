@@ -83,6 +83,12 @@ private:
 		u32 gradientColor;
 	};
 
+	struct WorldString
+	{
+		String Str;
+		Fmatrix World;
+	};
+
 	struct BaseData
 	{
 		bool OpenType = false;
@@ -111,6 +117,7 @@ protected:
 	EAligment eCurrentAlignment;
 	xrCriticalSection s_cs;
 	xr_vector<String> strings;
+	xr_vector<WorldString> world_strings;
 	IFontRender* pFontRender;
 
 public:
@@ -122,7 +129,7 @@ public:
 		fsForceDWORD = u32(-1)
 	};
 	
-	CGameFont(const char* section, u32 flags = 0);
+	CGameFont(const char* section, u32 flags = 0, const char* atlasName = nullptr);
 	~CGameFont();
 
 	void  ReInit();
@@ -243,8 +250,16 @@ public:
 	 * Выводит шрифт на экран.
 	 */
 	void OnRender();
+	void InitWorldSpace(const char* shader);
+	void Out3D(const Fmatrix& world, u32 color, EAligment alignment, const char* text);
+	void OnRender3D();
 
-	void Clear() { xrCriticalSectionGuard g(&s_cs); strings.clear(); }
+	void Clear()
+	{
+		xrCriticalSectionGuard g(&s_cs);
+		strings.clear();
+		world_strings.clear();
+	}
 
 	struct Style
 	{
@@ -314,6 +329,7 @@ private:
 	float LineSpacing = 0; //that must be in CUIText from new font system
 
 	const char* Name; //#TODO change type
+	shared_str AtlasName;
 
 	u32 Size;
 	Style Style;

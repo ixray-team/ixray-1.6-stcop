@@ -73,6 +73,23 @@ void CRender::render_static()
         g_hud->RenderWorldItemUI();
         RCache.set_xform_world(Fidentity);
     }
+    if (!IsScopeViewPass() && g_pGameLevel != nullptr &&
+        (!IsSecondaryScene || g_pGameLevel->IsParallel()) &&
+        g_pGameLevel->RenderCarUI3DQuery())
+    {
+        const Fmatrix SavedWorld = RCache.get_xform_world();
+        const Fmatrix SavedView = RCache.get_xform_view();
+        const Fmatrix SavedProject = RCache.get_xform_project();
+        RCache.set_xform_world(Fidentity);
+        RCache.set_xform_view(Device.mView);
+        RCache.set_xform_project(GetViewProject());
+        RCache.set_Stencil(FALSE);
+        RCache.set_Z(TRUE);
+        g_pGameLevel->RenderCarUI3D();
+        RCache.set_xform_world(SavedWorld);
+        RCache.set_xform_view(SavedView);
+        RCache.set_xform_project(SavedProject);
+    }
     r_dsgraph_render_sorted_hud();
     L_Glows->Render();
     g_pGamePersistent->Environment().RenderFlares();

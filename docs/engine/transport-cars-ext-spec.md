@@ -45,7 +45,7 @@
 | `src/xrGame/DBG_Car.cpp` | Опционально | Только DEBUG; не влияет на приёмку |
 | `src/xrGame/ActorVehicle.cpp`, `ActorInput.cpp`, `ActorAnimation.*` | Адаптировать | Вход/выход, анимации, ввод, `use_Holder` |
 | `src/xrGame/Actor.*` | Минимально адаптировать | `m_holder`, `m_holderID`, HUD, тени |
-| `src/xrGame/Level.cpp` | Добавить проход 3D-приборов | `CCar::Draw_3D_UI` из `CLevel::Render` |
+| `src/xrGame/Level.cpp` | Добавить менеджер 3D-приборов | `CCarUI3DManager::OnRender` через renderer-hook `IGame_Level::RenderCarUI3D()` в проходе сцены с глубиной |
 | `src/xrGame/ui/UICarPanel.*` | Расширить | Скорость, RPM, передача, топливо, здоровье |
 | `src/xrGame/ui/UICarBodyWnd.*` | Сохранить/адаптировать | Нативный багажник |
 | `src/xrGame/UIMainIngameWnd.*`, `UIGameCustom.cpp`, `UIActorMenu.cpp` | Адаптировать | HUD, окно багажника, иконка/имя машины |
@@ -322,7 +322,7 @@ MP-слой работает как **owner-authoritative + server validation**:
 - Все звуковые/световые/UI-события из физического шага ставятся в очередь `EAsyncCalls` и выполняются в `UpdateCL`/`VisualUpdate` на основном потоке.
 - `cam_Update` вызывается только из `UpdateEx`, не из физического шага.
 - `renderable_Render` — базовый рендер, турели, 3D-приборы; без Lua и без создания ресурсов.
-- `CCar::Draw_3D_UI` вызывается из `CLevel::Render` (xrGame), использует `UIRender`; никаких правок `xrRender`.
+- 3D UI на костях (текст и видео) обслуживается `CCarUI3DManager` через renderer-hook `IGame_Level::RenderCarUI3D()` из `render_forward`/`render_static` (цвет и глубина сцены привязаны, до постобработки, в том числе в viewer-сессиях); данные берутся из `SCarTelemetry`, видео `.ogm` рисуется через `IVideoResource`, текст — через world-space проход `IFontRender::OnRender3D`. Шейдеры используют Z-тест без записи глубины, поэтому UI перекрывается геометрией машины и мира. Контракт и ключи: [transport-cars-ui-3d.md](transport-cars-ui-3d.md).
 - `VisualUpdate` обновляет интерполяцию shell, посадку актёра, звук, HUD, выхлоп, свет, 3D-приборы.
 - `UpdateCL` без владельца выполняет `VisualUpdate(90)` и `CScriptEntity::ProcessScripts`; с владельцем — `UpdateEx`.
 - Дверные физические операции, вызванные из `UpdateDoorState()` внутри `CPHWorld::Step()`, откладываются до `FlushDoorPhysics()` в `UpdateCL()`/`shedule_Update()` вне фазы обработки ODE.
@@ -434,11 +434,11 @@ MP-слой работает как **owner-authoritative + server validation**:
 - FMOD-радио и DSP-плейлист.
 - Зум и оптика личного оружия в машине; отдельная MP-синхронизация личного оружия и его слотов.
 - Collision-сферы травы (`Device.m_detcollslots`) и деформация травы.
-- 3D UI text/video на костях (`3d_ui_text_*`, `3d_ui_video_*`); в трёх текущих конфигах не используется.
+- 3D UI text/video на костях (`3d_ui_text_*`, `3d_ui_video_*`) реализованы для этапов 1–3: см. [transport-cars-ui-3d.md](transport-cars-ui-3d.md); в трёх текущих конфигах этапов 1–3 не используется, совместимость с LA-ключами сохранена.
 - Полный контент LA: 59 машин, 90 модельных ltx, 350 МБ мешей, 3.4 ГБ текстур.
 - Иконки `ui_veh_*`, атласы `ui_trunk_vehicles*`, `string_table_enc_vehicles.xml`.
 - `CarConfig`/`CarEditor` как рабочий инструмент; остаются компилируемыми, но нерабочими.
-- Правки `xrEngine`, `xrPhysics`, `xrRender`, `xrSound`.
+- Правки `xrEngine`, `xrPhysics`, `xrRender`, `xrSound` вне интерфейсов, добавленных для 3D UI (world-space шрифт и видео-ресурс).
 - Lens flare, глобальный `psSoundCarFactor`.
 - `DBG_Car.cpp` и отладочные команды — опционально, не критерий приёмки.
 

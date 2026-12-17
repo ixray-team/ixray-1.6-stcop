@@ -51,6 +51,7 @@ class CElectronicsProblemsManager;
 
 class ENGINE_API CStatGraph;
 class CUIWorldSpaceManager;
+class CCarUI3DManager;
 struct SShellManager;
 class CRemoteSmartZone;
 class CSE_ALifeSmartZone;
@@ -379,6 +380,8 @@ public:
 	virtual void				OnEvent					( EVENT E, u64 P1, u64 P2 );
 	virtual void	_BCL		OnFrame					( void );
 	virtual void				OnRender				( );
+	virtual bool				RenderCarUI3DQuery		( );
+	virtual void				RenderCarUI3D			( );
 
 	virtual	shared_str			OpenDemoFile			(const char* demo_file_name);
 	virtual void				net_StartPlayDemo		();
@@ -576,6 +579,7 @@ public:
 	void UnLockActor();
 
 	CUIWorldSpaceManager* WorldSpaceUIManager = nullptr;
+	CCarUI3DManager* CarUI3DManager = nullptr;
 
 	DECLARE_SCRIPT_REGISTER_FUNCTION
 };

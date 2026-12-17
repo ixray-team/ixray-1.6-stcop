@@ -1115,6 +1115,26 @@ void CRender::render_forward()
 		RCache.set_xform_world(Fidentity);
 	}
 
+	// Car 3D UI (dashboard text/video) is world-space and depth-tested; draw
+	// it while the scene depth buffer is still bound, before post-processing.
+	if (!IsScopeViewPass() && g_pGameLevel != nullptr &&
+		(!IsSecondaryScene || g_pGameLevel->IsParallel()) &&
+		g_pGameLevel->RenderCarUI3DQuery())
+	{
+		const Fmatrix SavedWorld = RCache.get_xform_world();
+		const Fmatrix SavedView = RCache.get_xform_view();
+		const Fmatrix SavedProject = RCache.get_xform_project();
+		RCache.set_xform_world(Fidentity);
+		RCache.set_xform_view(Device.mView);
+		RCache.set_xform_project(GetViewProject());
+		RCache.set_Stencil(FALSE);
+		RCache.set_Z(TRUE);
+		g_pGameLevel->RenderCarUI3D();
+		RCache.set_xform_world(SavedWorld);
+		RCache.set_xform_view(SavedView);
+		RCache.set_xform_project(SavedProject);
+	}
+
 	g_pGamePersistent->Environment().RenderLast();
 	if (GetViewPolicy().DrawsVolumetric)
 	{

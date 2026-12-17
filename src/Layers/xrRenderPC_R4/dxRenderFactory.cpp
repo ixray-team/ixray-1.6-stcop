@@ -17,6 +17,7 @@
 #include "dxStatsRender.h"
 #include "dxUISequenceVideoItem.h"
 #include "dxUIShader.h"
+#include "dxVideoResource.h"
 
 dxRenderFactory RenderFactoryImpl;
 
@@ -32,6 +33,7 @@ dxRenderFactory RenderFactoryImpl;
 
 RENDER_FACTORY_IMPLEMENT(UISequenceVideoItem)
 RENDER_FACTORY_IMPLEMENT(UIShader)
+RENDER_FACTORY_IMPLEMENT(VideoResource)
 RENDER_FACTORY_IMPLEMENT(StatGraphRender)
 RENDER_FACTORY_IMPLEMENT(RenderDeviceRender)
 #	ifdef DEBUG

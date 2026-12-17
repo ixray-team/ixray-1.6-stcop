@@ -51,6 +51,7 @@
 #include "../xrEngine/CameraManager.h"
 #include "level_sounds.h"
 #include "Vehicles/Car/Car.h"
+#include "Vehicles/Car/CarUI3DManager.h"
 #include "trade_parameters.h"
 #include "game_cl_base_weapon_usage_statistic.h"
 #include "MainMenu.h"
@@ -222,6 +223,7 @@ CLevel::CLevel() :
 	spawn = 0;
 
 	WorldSpaceUIManager = new CUIWorldSpaceManager();
+	CarUI3DManager = new CCarUI3DManager();
 
 
 	if (!LevelDesc.Parallel)
@@ -431,6 +433,7 @@ CLevel::~CLevel()
 		m_chunk->close();
 	FS.r_close(spawn);
 
+	xr_delete(CarUI3DManager);
 	xr_delete(WorldSpaceUIManager);
 }
 
@@ -1109,6 +1112,19 @@ extern	Flags32	dbg_net_Draw_Flags;
 #endif
 
 extern UI_API void draw_wnds_rects();
+
+bool CLevel::RenderCarUI3DQuery()
+{
+	return CarUI3DManager != nullptr && !CarUI3DManager->Empty();
+}
+
+void CLevel::RenderCarUI3D()
+{
+	if (CarUI3DManager)
+	{
+		CarUI3DManager->OnRender();
+	}
+}
 
 void CLevel::OnRender()
 {

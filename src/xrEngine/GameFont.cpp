@@ -107,7 +107,7 @@ void CGameFont::InitializeFreetype()
 
 ENGINE_API Fvector2	g_current_font_scale = { 1.0f, 1.0f };
 
-CGameFont::CGameFont(const char* section, u32 flags) : Name(section), LineSpacing(1.f), LetterSpacing(0.f)
+CGameFont::CGameFont(const char* section, u32 flags, const char* atlasName) : LetterSpacing(0.f), LineSpacing(1.f), Name(section), AtlasName(atlasName)
 {
 #ifdef DEBUG
 	Msg("* Init font %s", section);
@@ -522,7 +522,7 @@ void CGameFont::Initialize2(const char* name, const char* shader, const char* st
 	fCurrentHeight = FontSizeInPixels;
 
 	string128 textureName;
-	xr_sprintf(textureName, "$user$%s", Name); //#TODO optimize
+	xr_sprintf(textureName, "$user$%s", AtlasName.size() ? AtlasName.c_str() : Name); //#TODO optimize
 
 	auto TargetDemensionY = 16u;
 
@@ -560,6 +560,51 @@ void CGameFont::OnRender()
 	{
 		pFontRender->OnRender(*this);
 		strings.clear();
+	}
+}
+
+void CGameFont::InitWorldSpace(const char* shader)
+{
+	if (pFontRender)
+	{
+		pFontRender->Initialize3D(shader);
+	}
+}
+
+void CGameFont::Out3D(const Fmatrix& world, u32 color, EAligment alignment, const char* text)
+{
+	if (!text || !text[0])
+	{
+		return;
+	}
+
+	WorldString ws;
+	ws.Str.x = 0.f;
+	ws.Str.y = 0.f;
+	ws.Str.c = color;
+	ws.Str.gradientColor = color;
+	ws.Str.height = fCurrentHeight;
+	ws.Str.align = alignment;
+	ws.Str.gradient = false;
+	ws.Str.gradientMode = gm_vert;
+	xr_sprintf(ws.Str.string, "%s", text);
+	if (!IsUTF8(ws.Str.string))
+	{
+		ws.Str.string_utf8 = Platform::ANSI_TO_UTF8(ws.Str.string);
+	}
+	ws.World = world;
+
+	xrCriticalSectionGuard g(&s_cs);
+	world_strings.push_back(std::move(ws));
+}
+
+void CGameFont::OnRender3D()
+{
+	xrCriticalSectionGuard g(&s_cs);
+	if (!world_strings.empty())
+	{
+		pFontRender->OnRender3D(*this);
+		world_strings.clear();
 	}
 }
 

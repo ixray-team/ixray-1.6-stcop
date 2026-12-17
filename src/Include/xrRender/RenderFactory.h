@@ -29,6 +29,7 @@ class IStatGraphRender;
 class IFlareRender;
 class IUIShader;
 class IUISequenceVideoItem;
+class IVideoResource;
 
 #define RENDER_FACTORY_INTERFACE(Class) \
 virtual I##Class* Create##Class() = 0; \
@@ -45,6 +46,7 @@ public:
 	*/
 	RENDER_FACTORY_INTERFACE(UISequenceVideoItem)
 	RENDER_FACTORY_INTERFACE(UIShader)
+	RENDER_FACTORY_INTERFACE(VideoResource)
 	RENDER_FACTORY_INTERFACE(StatGraphRender)
 	RENDER_FACTORY_INTERFACE(RenderDeviceRender)
 #	ifdef DEBUG

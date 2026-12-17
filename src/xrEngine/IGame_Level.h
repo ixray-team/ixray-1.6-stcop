@@ -253,6 +253,11 @@ public:
 	virtual u32 ReloadMonsterLogicOptions() { return 0; }
 	virtual void SetMonsterLogicDraw(bool Enabled) {}
 
+	// World-space car UI (dashboard text/video). The renderer calls these while
+	// the scene color and depth targets are bound so the UI can be occluded.
+	virtual bool RenderCarUI3DQuery() { return false; }
+	virtual void RenderCarUI3D() {}
+
 	ICF void dbg_text_renderer(const Fvector& pos, u32 color = color_rgba(0, 255, 100, 255), shared_str str = "+")
 	{
 		Fvector4		v_res;
