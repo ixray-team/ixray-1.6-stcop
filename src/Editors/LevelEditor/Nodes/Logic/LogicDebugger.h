@@ -3,7 +3,7 @@
 struct lua_State;
 
 // Bridge to the scripts of Play In Editor. The calls go from pureFrame: Lua is not running in the game thread then
-// The conditions are checked by the C++ parser (CScriptXRParser) through its Lua binding, without the effects
+// The conditions are checked by xr_logic (the engine condlist), without the effects
 class CLogicDebugger
 {
 public:
@@ -32,13 +32,10 @@ public:
 	// Empty when the object has no active section; false when it is gone
 	bool GetActiveSection(int Id, xr_string& Section);
 	// The conditions of one branch: "+info =function(a:b) !negated"
-	EResult Check(int Id, const xr_string& Conditions, bool UseCpp);
+	EResult Check(int Id, const xr_string& Conditions);
 	bool SwitchTo(int Id, const xr_string& Section);
 
 	const xr_string& GetLastError() const { return LastError; }
-
-	// The C++ parser asserts on the symbols out of its mask
-	static bool IsCppParsable(const xr_string& Condlist);
 
 private:
 	lua_State* Prepare();

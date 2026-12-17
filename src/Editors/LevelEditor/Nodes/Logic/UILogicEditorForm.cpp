@@ -3055,7 +3055,7 @@ void UILogicEditorForm::EvaluateActive()
 				Debug.Results[Pin] = ResultAlways;
 				continue;
 			}
-			const CLogicDebugger::EResult Result = Debugger.Check(Debug.ObjectId, LogicCondlist::BuildTokens(Branch.Conditions), Debug.UseCpp);
+			const CLogicDebugger::EResult Result = Debugger.Check(Debug.ObjectId, LogicCondlist::BuildTokens(Branch.Conditions));
 			Debug.Results[Pin] = (s8)Result;
 			if (Result == CLogicDebugger::EResult::Error)
 			{
@@ -3078,7 +3078,7 @@ void UILogicEditorForm::EvaluateActive()
 					Condition.Result = ResultAlways;
 					continue;
 				}
-				Condition.Result = (s8)Debugger.Check(Debug.ObjectId, LogicCondlist::BuildTokens({ Token }), Debug.UseCpp);
+				Condition.Result = (s8)Debugger.Check(Debug.ObjectId, LogicCondlist::BuildTokens({ Token }));
 			}
 		}
 	};
@@ -3262,16 +3262,6 @@ void UILogicEditorForm::DrawDebugger(SDocument* Document)
 		StopDebug();
 	}
 	ImGui::EndDisabled();
-
-	ImGui::AlignTextToFramePadding();
-	ImGui::TextUnformatted("Conditions");
-	ImGui::SameLine(110.0f);
-	int Backend = Debug.UseCpp ? 0 : 1;
-	ImGui::RadioButton("C++ parser", &Backend, 0);
-	ImGui::SetItemTooltip("CScriptXRParser through its Lua binding. A condlist with the symbols out of its mask goes to xr_logic");
-	ImGui::SameLine();
-	ImGui::RadioButton("xr_logic.script", &Backend, 1);
-	Debug.UseCpp = Backend == 0;
 
 	if (Debug.ObjectId < 0)
 	{

@@ -19,9 +19,6 @@
 #include "object_factory.h"
 
 // lua to cpp
-#include "ScriptsSubsystems/Condlist/script_xr_conditions.h"
-#include "ScriptsSubsystems/Condlist/script_xr_effects.h"
-#include "ScriptsSubsystems/Condlist/script_xr_logic.h"
 
 int		g_cl_save_demo = 0;
 extern XRCORE_API bool g_allow_heap_min;
@@ -427,23 +424,6 @@ void CLevel::InitializeClientGame	(NET_Packet& P)
 	game->Init				();
 	m_bGameConfigStarted	= true;
 
-#if defined(IXRAY_USE_LUA_AND_CPP_IMPLEMENTATION) || \
-	defined(IXRAY_USE_CPP_ONLY_IMPLEMENTATION)
-	if (m_pScriptXRCondition)
-	{
-		m_pScriptXRCondition->initialize(this);
-	}
-
-	if (m_pScriptXREffects)
-	{
-		m_pScriptXREffects->initialize(this);
-	}
-
-	if (m_pScriptXRParser)
-	{
-		m_pScriptXRParser->initialize(this, m_pScriptXRCondition, m_pScriptXREffects);
-	}
-#endif
 
 	if (!IsGameTypeSingle())
 	{

@@ -34,18 +34,13 @@ function D.active(id)
 end
 
 -- 1 passed, 0 failed, -1 no object. Only the conditions: the branch has no effects
-function D.check(id, conditions, use_cpp)
+function D.check(id, conditions)
 	local obj = object_of(id)
 	if obj == nil or db.actor == nil then
 		return -1
 	end
 	local src = "{" .. conditions .. "} debug_ok"
-	local result
-	if use_cpp and get_xr_parser_manager ~= nil then
-		result = get_xr_parser_manager():pick_section_from_condlist(db.actor, obj, src)
-	else
-		result = xr_logic.pick_section_from_condlist(db.actor, obj, xr_logic.parse_condlist(obj, "logic_debug", "check", src))
-	end
+	local result = xr_logic.pick_section_from_condlist(db.actor, obj, xr_logic.parse_condlist(obj, "logic_debug", "check", src))
 	return (result ~= nil) and 1 or 0
 end
 
@@ -63,20 +58,6 @@ end
 bool CLogicDebugger::IsAvailable()
 {
 	return g_pGameLevel != nullptr && g_pScriptEngine != nullptr && g_pScriptEngine->lua() != nullptr;
-}
-
-bool CLogicDebugger::IsCppParsable(const xr_string& Condlist)
-{
-	// CScriptXRParser::isSymbolValidForParsing
-	static const char* Mask = "%{}.,qwertyuioplkjhgfdsamnbvcxz1234567890@-+=~!_(): ";
-	for (char Char : Condlist)
-	{
-		if (strchr(Mask, Char) == nullptr)
-		{
-			return false;
-		}
-	}
-	return true;
 }
 
 lua_State* CLogicDebugger::Prepare()
@@ -203,7 +184,7 @@ bool CLogicDebugger::GetActiveSection(int Id, xr_string& Section)
 	return Exists;
 }
 
-CLogicDebugger::EResult CLogicDebugger::Check(int Id, const xr_string& Conditions, bool UseCpp)
+CLogicDebugger::EResult CLogicDebugger::Check(int Id, const xr_string& Conditions)
 {
 	lua_State* L = Prepare();
 	if (L == nullptr)
@@ -212,8 +193,7 @@ CLogicDebugger::EResult CLogicDebugger::Check(int Id, const xr_string& Condition
 	}
 	lua_pushinteger(L, Id);
 	lua_pushstring(L, Conditions.c_str());
-	lua_pushboolean(L, UseCpp && IsCppParsable(Conditions) ? 1 : 0);
-	if (!CallFunction(L, "check", 3, 1))
+	if (!CallFunction(L, "check", 2, 1))
 	{
 		return EResult::Error;
 	}
