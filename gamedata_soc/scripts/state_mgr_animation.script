@@ -496,6 +496,13 @@ function animation:update()
 	
 	end
 end
+
+local function CanPlayAnimationSound(Npc)
+	local Storage = db.storage[Npc:id()]
+	local Condition = Storage and Storage.meet and Storage.meet.AnimationSound
+	return not Condition or (db.actor and xr_logic.pick_section_from_condlist(db.actor, Npc, Condition.condlist) == "true")
+end
+
 -- Отыгрыш рандомной анимации
 function animation:play_rnd(state, must_play)
 	--printf("try to add rnd animation [%s] for [%s]", utils.to_str(state), utils.to_str(rnd))
@@ -543,7 +550,7 @@ function animation:play_rnd(state, must_play)
 		if anima[r] ~= nil then
 			add_anim(self.npc, anima[r], true)
 			-- добавить рандомный звук
-			if self.mgr.synsound and self.npc:active_sound_count() == 0 then
+			if self.mgr.synsound and self.npc:active_sound_count() == 0 and CanPlayAnimationSound(self.npc) then
 				xr_sound.set_sound_play(self.npc, self.mgr.synsound)
 				self.sound_played = true		   
 			end

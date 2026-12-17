@@ -558,6 +558,19 @@ function talking_or_tutor(actor, npc)
 	return actor:is_talking() or has_alife_info("esc_trader_experienced") or has_alife_info("esc_trader_newbie")
 end
 
+function actor_unobstructed(actor, npc, p)
+	-- A configured height lets dialogue pass over counters and through windows.
+	local Height = p and tonumber(p[1])
+	local Source = Height and npc:position() or npc:center()
+	local Target = Height and actor:position() or actor:center()
+	local Direction = vector():sub(Target, Source)
+	if Height then
+		Source.y = Source.y + Height
+	end
+	local Distance = Direction:magnitude()
+	return Distance < 0.01 or not ray_pick(Source, Direction:normalize(), Distance, rq_target.rqtStatic, npc):query()
+end
+
 function see_actor(actor, npc)
 	return npc:alive() and npc:see(actor)
 end
