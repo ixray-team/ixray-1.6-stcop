@@ -40,6 +40,7 @@
 #include "Interface/UI/XRayFontRender.h"
 #include "Interface/UI/XRayUIRender.h"
 #include "Interface/UI/XRayUISequenceVideoItem.h"
+#include "Interface/UI/XRayVideoResource.h"
 #include "Interface/WallMark/XRayWallMarkArray.h"
 #include "Interface/XRayDebugRender.h"
 #include "Interface/XRayDUInterface.h"

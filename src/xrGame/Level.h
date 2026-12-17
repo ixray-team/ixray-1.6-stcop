@@ -45,6 +45,7 @@ class CElectronicsProblemsManager;
 
 class ENGINE_API CStatGraph;
 class CUIWorldSpaceManager;
+class CCarUI3DManager;
 struct SShellManager;
 
 #ifdef DEBUG_DRAW
@@ -323,9 +324,11 @@ public:
 	virtual bool				Load_GameSpecific_After ( ) override;
 
 	// Events
-	virtual void				OnEvent					( EVENT E, u64 P1, u64 P2 ) override;
-	virtual void	_BCL		OnFrame					( void ) override;
-	virtual void				OnRender				( ) override;
+	virtual void				OnEvent					( EVENT E, u64 P1, u64 P2 );
+	virtual void	_BCL		OnFrame					( void );
+	virtual void				OnRender				( );
+	virtual bool				RenderCarUI3DQuery		( );
+	virtual void				RenderCarUI3D			( );
 
 	virtual shared_str			OpenDemoFile			(const char* demo_file_name) override;
 	virtual void				net_StartPlayDemo		() override;
@@ -497,6 +500,7 @@ public:
 	void UnLockActor();
 
 	CUIWorldSpaceManager* WorldSpaceUIManager = nullptr;
+	CCarUI3DManager* CarUI3DManager = nullptr;
 
 	DECLARE_SCRIPT_REGISTER_FUNCTION
 };

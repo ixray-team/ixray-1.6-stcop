@@ -11,6 +11,7 @@ Current branch uses separate `xrRender_R1`, `xrRender_R2`, and `xrRender_R4` cli
 | [core.md](core.md) | Memory, `FS`, ltx, console, input, sound |
 | [components-viewer.md](components-viewer.md) | Components Viewer: live object components, checks |
 | [rendering.md](rendering.md) | R1/R2/R4 selection, APIs, dynamic and static frames |
+| [transport-cars-ui-3d.md](transport-cars-ui-3d.md) | World-space car 3D UI: text/video on bones, telemetry presets, legacy config mapping, culling and caches |
 | [transport-cars-window-lighting-plan.md](transport-cars-window-lighting-plan.md) | Dynamic R4 car window lighting, headlight coverage and verification |
 | [gameplay.md](gameplay.md) | Level, ALife, Lua, class files |
 | [condlist.md](condlist.md) | Logic condlists parsed and evaluated by the engine, Lua API |

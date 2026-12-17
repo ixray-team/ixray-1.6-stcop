@@ -7,6 +7,7 @@
 #include "Vehicles/Car/CarLights.h"
 #include "Vehicles/Car/CarDriverHands.h"
 #include "Vehicles/Car/CarDashboard.h"
+#include "Vehicles/Car/CarUI3D.h"
 #include "../xrPhysics/ODE/PHObject.h"
 #include "holder_custom.h"
 #include "PHSkeleton.h"
@@ -1934,6 +1935,8 @@ IC	size_t				CurrentTransmission					(){return m_current_transmission_num;}
 	};
 
 	CCarDashboard Dashboard;
+	CCarUI3D UI3D;
+	SCarTelemetry LastTelemetry;
 	xr_vector<xr_unique_ptr<Suspension_struct>> m_suspension_params;
 	xr_vector<u16> m_suspension_bones;
 
@@ -2043,6 +2046,10 @@ public:
 	Fvector					GetAVelocity				() { Fvector vel = { 0.f, 0.f, 0.f }; if (m_pPhysicsShell)m_pPhysicsShell->get_AngularVel(vel); return vel; }
 	float					GetAVelocityM				() { return Fvector(GetAVelocity()).magnitude(); }
 	float					GetSpeedKmH					()	{ return GetVelocityM() * 3.6f; }
+	bool					IsEngineOn					() const { return b_engine_on; }
+	const SCarTelemetry&	GetTelemetry				() const { return LastTelemetry; }
+	CCarUI3D&				GetUI3D						() { return UI3D; }
+	const CCarUI3D&			GetUI3D						() const { return UI3D; }
 	void					cam_Update					(float dt, float fov);
 	void					ZoomCamera					(int cmd, float step, ECarZoomMode mode);
 	void					detach_Actor				();
@@ -2168,6 +2175,7 @@ public:
 	void					LoadExhaustDefinitions	(CInifile* ini);
 	void					LoadTransmissionDefinitions	(CInifile* ini);
 	void					LoadVisualDefinitions	(CInifile* ini);
+	void					ReloadUI3D				();
 	void OnChangeVisual() override;
 	void					LoadSurfaceParams			();
 	void					LoadCollisionSounds		();

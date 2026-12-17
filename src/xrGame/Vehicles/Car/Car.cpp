@@ -15,6 +15,7 @@
 #include "Hit.h"
 #include "PHDestroyable.h"
 #include "Vehicles/Car/Car.h"
+#include "Vehicles/Car/CarUI3DManager.h"
 #include "CameraRig.h"
 #include "../Include/xrRender/RenderVisual.h"
 #include "damage_manager.h"
@@ -212,6 +213,12 @@ CCar::CCar()
 
 CCar::~CCar(void)
 {
+	if (CLevel* LevelPtr = TryLevel(); LevelPtr != nullptr && LevelPtr->CarUI3DManager != nullptr)
+	{
+		LevelPtr->CarUI3DManager->UnregisterCar(this);
+	}
+	UI3D.Unload();
+
 	UnmountDetector(true);
 
 	for (int i = 0; i < EctMaxCam; ++i)
@@ -1475,7 +1482,7 @@ void CCar::BindGaugeAndSuspensionCallbacks(IKinematics* K, CInifile* ini)
 
 void CCar::UpdateDashboardTelemetry()
 {
-	if (Dashboard.Empty())
+	if (Dashboard.Empty() && UI3D.Empty())
 		return;
 
 	SCarTelemetry Telemetry;
@@ -1493,7 +1500,7 @@ void CCar::UpdateDashboardTelemetry()
 	Telemetry.MinRpm = m_min_rpm;
 	Telemetry.MaxRpm = m_max_rpm;
 	Telemetry.EngineGaugeScale = GetDriveFeedback().Pitch;
-	Telemetry.FuelRatio = m_fuel / m_fuel_tank;
+	Telemetry.FuelRatio = m_fuel_tank > EPS ? m_fuel / m_fuel_tank : 0.f;
 	Telemetry.BrakeElapsed = Device.fTimeGlobal - m_break_start;
 	Telemetry.BrakeTime = m_break_time;
 	Telemetry.TransmissionSwitchDelay = m_transmission_switch_delay;
@@ -1506,6 +1513,7 @@ void CCar::UpdateDashboardTelemetry()
 	// state cached by the physics step, as the stop lights do.
 	Telemetry.Brakes = b_breaks && m_brake_effects_active;
 	Telemetry.HasDriver = Owner() != nullptr && IsDriverSeat();
+	LastTelemetry = Telemetry;
 	Dashboard.SetTelemetry(Telemetry);
 }
 
@@ -1532,6 +1540,11 @@ void	CCar::net_Destroy()
 	}
 	VisualLightsReady = false;
 	DashboardNeedleState = NeedleLight::Unbound;
+	if (CLevel* LevelPtr = TryLevel(); LevelPtr != nullptr && LevelPtr->CarUI3DManager != nullptr)
+	{
+		LevelPtr->CarUI3DManager->UnregisterCar(this);
+	}
+	UI3D.Unload();
 
 	if (CActor* Driver = OwnerActor(); Driver != nullptr && !Driver->getDestroy())
 	{
@@ -3777,6 +3790,31 @@ void CCar::OnChangeVisual()
 	if (VisualLightsReady)
 	{
 		BindDashboardNeedleShader();
+		ReloadUI3D();
+	}
+}
+
+void CCar::ReloadUI3D()
+{
+	IKinematics* Kinematics = PKinematics(Visual());
+	CInifile* Ini = Kinematics ? Kinematics->LL_UserData() : nullptr;
+	const char* CarSection = cNameSect_str();
+	if (!CarSection)
+	{
+		CarSection = "car";
+	}
+	if (Kinematics && Ini)
+	{
+		UI3D.Load(Ini, Kinematics, CarSection);
+	}
+	else
+	{
+		UI3D.Unload();
+	}
+
+	if (CLevel* LevelPtr = TryLevel(); LevelPtr != nullptr && LevelPtr->CarUI3DManager != nullptr)
+	{
+		LevelPtr->CarUI3DManager->RegisterCar(this);
 	}
 }
 
@@ -3987,6 +4025,7 @@ void CCar::LoadVisualDefinitions(CInifile* ini)
 	m_damage_particles.Init(this);
 
 	LoadTireEffects();
+	ReloadUI3D();
 }
 
 void CCar::LoadBoneMap()

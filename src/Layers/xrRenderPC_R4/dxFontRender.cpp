@@ -9,18 +9,30 @@ extern ENGINE_API xr_atomic_bool g_bRendering;
 dxFontRender::dxFontRender() {}
 
 dxFontRender::~dxFontRender() {
+	pShader3D.destroy();
 	pShader.destroy();
 	pGeom.destroy();
 	pTexture.destroy();
 }
 
 void dxFontRender::Initialize(const char* cShader, const char* cTexture) {
+	TextureName = cTexture;
 	if(pTexture._get() == nullptr) {
 		pTexture.create(cTexture);
 	}
 
 	pShader.create(cShader, cTexture);
 	pGeom.create(FVF::F_TL, RCache.Vertex.Buffer(), RCache.QuadIB);
+}
+
+void dxFontRender::Initialize3D(const char* cShader) {
+	if (!cShader || !cShader[0] || !TextureName.size())
+	{
+		return;
+	}
+
+	pShader3D.destroy();
+	pShader3D.create(cShader, TextureName.c_str());
 }
 
 void dxFontRender::OnRender(CGameFont& owner)
@@ -34,6 +46,12 @@ void dxFontRender::OnRender(CGameFont& owner)
 		RenderIcon(s);
 	}
 	IconsToRender.clear();
+}
+
+void dxFontRender::OnRender3D(CGameFont& owner)
+{
+	VERIFY(g_bRendering);
+	RenderWorldBase(owner);
 }
 
 bool dxFontRender::GetAtlasTexSize(u32& outW, u32& outH) const
@@ -295,6 +313,195 @@ void dxFontRender::RenderBase(CGameFont& owner)
 			RCache.Render(ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST, vOffset, 0, vertexesCount, 0, vertexesCount / 2);
 		}
 	}
+}
+
+void dxFontRender::RenderWorldBase(CGameFont& owner)
+{
+	if (!pShader3D || !pGeom || !pTexture || owner.world_strings.empty())
+	{
+		return;
+	}
+
+	struct WorldVertex
+	{
+		Fvector4 P;
+		u32 Color;
+		Fvector2 Uv;
+	};
+
+	const float fWidth = float(std::max(pTexture->get_Width(), 4u));
+	const float fHeight = float(std::max(pTexture->get_Height(), 4u));
+
+	const Fmatrix SavedWorld = RCache.get_xform_world();
+	RCache.set_xform_world(Fidentity);
+	RCache.set_Shader(pShader3D);
+
+	constexpr u32 ChunkVertices = 4096;
+	u32 VertexBase = 0;
+	WorldVertex* BatchStart = nullptr;
+	WorldVertex* Cursor = nullptr;
+
+	auto FlushBatch = [&]()
+	{
+		if (!BatchStart)
+		{
+			return;
+		}
+
+		const u32 Count = u32(Cursor - BatchStart);
+		RCache.Vertex.Unlock(Count, pGeom.stride());
+		if (Count)
+		{
+			RCache.set_Geometry(pGeom);
+			RCache.Render(ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST, VertexBase, 0, Count, 0, Count / 2);
+		}
+		BatchStart = nullptr;
+		Cursor = nullptr;
+	};
+
+	auto BeginBatch = [&]()
+	{
+		Cursor = BatchStart = static_cast<WorldVertex*>(RCache.Vertex.Lock(ChunkVertices, pGeom.stride(), VertexBase));
+	};
+
+	auto EnsureBatch = [&]()
+	{
+		if (!BatchStart)
+		{
+			BeginBatch();
+			return;
+		}
+
+		if (u32(Cursor - BatchStart) + 4 > ChunkVertices)
+		{
+			FlushBatch();
+			BeginBatch();
+		}
+	};
+
+	for (const CGameFont::WorldString& ws : owner.world_strings)
+	{
+		const CGameFont::String& str = ws.Str;
+		const int Length = xr_strlen(str.string);
+		if (Length == 0)
+		{
+			continue;
+		}
+
+		float X = float(iFloor(str.x));
+		float Y = float(iFloor(str.y));
+		float Y2 = Y + str.height;
+		const float xs = g_current_font_scale.x;
+
+		if (str.align)
+		{
+			const float Width = float(owner.WidthOf(str.string));
+			switch (str.align)
+			{
+				case CGameFont::alCenter:
+					X -= iFloor(Width * 0.5f);
+					break;
+				case CGameFont::alRight:
+					X -= iFloor(Width);
+					break;
+				default:
+					break;
+			}
+		}
+
+		u32 Color = str.c;
+		u32 Color2 = Color;
+		if (str.gradient)
+		{
+			Color2 = str.gradientColor;
+		}
+
+		X -= 0.5f;
+		Y -= 0.5f;
+		Y2 -= 0.5f;
+
+		const bool IsUtf8 = IsUTF8(str.string);
+#ifdef IXR_APPLE_SERIES
+		xr_vector<int> CodePoints;
+		Platform::DecodeUtf8CodePoints(IsUtf8 ? str.string : str.string_utf8.c_str(), CodePoints);
+		const int* UniStr = CodePoints.data();
+		const int GlyphCount = int(CodePoints.size());
+#else
+		const xr_special_char* UniStr = IsUtf8 ? Platform::ANSI_TO_TCHAR(str.string) : Platform::ANSI_TO_TCHAR(str.string_utf8.c_str());
+		const int GlyphCount = Length;
+#endif
+
+		for (int Index = 0; Index < GlyphCount; ++Index)
+		{
+			CGameFont::Glyph* GlyphInfo = nullptr;
+			if (!IsUtf8)
+			{
+				const unsigned char* Chars = reinterpret_cast<const unsigned char*>(&str.string[Index]);
+				if (Chars[0] == 0xEE && (Chars[1] >= 0x80 && Chars[1] <= 0x82) && (Chars[2] >= 0x80 && Chars[2] <= 0xFF))
+				{
+					const u32 CodePoint = 0xE000 + (Chars[1] - 0x80 == 0 ? 0 : Chars[1] - 0x41) + (Chars[2] - 0x80);
+					GlyphInfo = const_cast<CGameFont::Glyph*>(owner.GetGlyphInfo(CodePoint));
+					Index += 2;
+				}
+				else
+				{
+					GlyphInfo = const_cast<CGameFont::Glyph*>(owner.GetGlyphInfo((u8)Chars[0]));
+				}
+			}
+
+			if (!GlyphInfo)
+			{
+				if (Index >= GlyphCount)
+				{
+					break;
+				}
+				GlyphInfo = const_cast<CGameFont::Glyph*>(owner.GetGlyphInfo(UniStr[Index]));
+				if (!GlyphInfo)
+				{
+					continue;
+				}
+			}
+
+			if (Index != 0)
+			{
+				X += GlyphInfo->Abc.abcA * xs;
+			}
+
+			const float GlyphY = Y + GlyphInfo->yOffset;
+			const float GlyphY2 = Y2 + GlyphInfo->yOffset;
+			const float X2 = X + GlyphInfo->Abc.abcB * owner.GetWidthCoef() * xs;
+
+			const float u1 = float(GlyphInfo->TextureCoord.left) / fWidth;
+			const float u2 = float(GlyphInfo->TextureCoord.right) / fWidth;
+			const float v1 = float(GlyphInfo->TextureCoord.top) / fHeight;
+			const float v2 = float(GlyphInfo->TextureCoord.bottom) / fHeight;
+
+			const auto TransformPoint = [&ws](float LocalX, float LocalY)
+			{
+				Fvector Point = ws.World.c;
+				Point.mad(ws.World.i, LocalX);
+				Point.mad(ws.World.j, LocalY);
+				return Point;
+			};
+
+			const Fvector P0 = TransformPoint(X, GlyphY2);
+			const Fvector P1 = TransformPoint(X, GlyphY);
+			const Fvector P2 = TransformPoint(X2, GlyphY2);
+			const Fvector P3 = TransformPoint(X2, GlyphY);
+
+			EnsureBatch();
+			Cursor[0] = {Fvector4{P0.x, P0.y, P0.z, 1.f}, Color, Fvector2{u1, v2}};
+			Cursor[1] = {Fvector4{P1.x, P1.y, P1.z, 1.f}, Color, Fvector2{u1, v1}};
+			Cursor[2] = {Fvector4{P2.x, P2.y, P2.z, 1.f}, Color2, Fvector2{u2, v2}};
+			Cursor[3] = {Fvector4{P3.x, P3.y, P3.z, 1.f}, Color2, Fvector2{u2, v1}};
+			Cursor += 4;
+
+			X = X2 + GlyphInfo->Abc.abcC * xs + owner.GetLetterSpacing() * xs;
+		}
+	}
+
+	FlushBatch();
+	RCache.set_xform_world(SavedWorld);
 }
 
 void dxFontRender::RenderIcon(GamepadIcon icon)

@@ -12,6 +12,7 @@ void CDS0_RenderFactory::Destroy##Class(I ## Class *pObject)\
 
 RENDER_FACTORY_INTERFACE(UISequenceVideoItem)
 RENDER_FACTORY_INTERFACE(UIShader)
+RENDER_FACTORY_INTERFACE(VideoResource)
 RENDER_FACTORY_INTERFACE(StatGraphRender)
 RENDER_FACTORY_INTERFACE(RenderDeviceRender)
 #ifdef DEBUG

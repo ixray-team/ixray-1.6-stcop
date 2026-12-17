@@ -63,7 +63,7 @@ void CRender::render_static()
     r_dsgraph_render_sorted(false);
     // Item UI that lives in the scene keeps the world camera matrices, so it
     // stays attached to its holder instead of following the HUD camera.
-    if (!IsScopeViewPass() && !IsSecondaryScene && g_hud && g_hud->RenderWorldItemUIQuery())
+    if (!IsScopeViewPass() && g_hud && g_hud->RenderWorldItemUIQuery())
     {
         RCache.set_xform_world(Fidentity);
         RCache.set_xform_view(Device.mView);
@@ -72,6 +72,22 @@ void CRender::render_static()
         RCache.set_Z(TRUE);
         g_hud->RenderWorldItemUI();
         RCache.set_xform_world(Fidentity);
+    }
+    if (!IsScopeViewPass() && g_pGameLevel != nullptr &&
+        g_pGameLevel->RenderCarUI3DQuery())
+    {
+        const Fmatrix SavedWorld = RCache.get_xform_world();
+        const Fmatrix SavedView = RCache.get_xform_view();
+        const Fmatrix SavedProject = RCache.get_xform_project();
+        RCache.set_xform_world(Fidentity);
+        RCache.set_xform_view(Device.mView);
+        RCache.set_xform_project(GetViewProject());
+        RCache.set_Stencil(FALSE);
+        RCache.set_Z(TRUE);
+        g_pGameLevel->RenderCarUI3D();
+        RCache.set_xform_world(SavedWorld);
+        RCache.set_xform_view(SavedView);
+        RCache.set_xform_project(SavedProject);
     }
     r_dsgraph_render_sorted_hud();
     L_Glows->Render();
