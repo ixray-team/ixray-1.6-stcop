@@ -880,6 +880,7 @@ private:
 	void			HandsIkSprintLeft	(SHandsIkFrame& F, MotionID SprintMotion, float SprintLayer);
 	void			HandsIkSprintCut	(SHandsIkFrame& F);
 	void			HandsIkWeaponPose	(SHandsIkFrame& F, CActor* actor);
+	void			HandsIkRightTransition	(SHandsIkFrame& F);
 	void			HandsIkFingerState	(SHandsIkFrame& F);
 	void			HandsIkWeaponDelta	(SHandsIkFrame& F);
 	void			HandsIkHandTargets	(SHandsIkFrame& F);

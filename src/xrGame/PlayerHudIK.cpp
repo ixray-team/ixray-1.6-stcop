@@ -1004,6 +1004,9 @@ namespace PlayerHudIK
 		Fmatrix					OverlayLeftBase = Fidentity;
 		bool					OverlayRight = false;
 		bool					OverlayLeft = false;
+		bool					RightTransition = false;
+		float					RightTransitionWeight = 0.f;
+		Fmatrix					RightTransitionRelative = Fidentity;
 		bool					ReloadState = false;
 		bool					Firing = false;
 		bool					MoveWeapon = false;
@@ -1084,9 +1087,10 @@ void player_hud::update_hands_ik(const Fmatrix& cam_trans, CActor* actor)
 
 	HandsIkSprint(F);
 	HandsIkWeaponPose(F, actor);
+	HandsIkRightTransition(F);
 	HandsIkFingerState(F);
 
-	if (!F.MoveWeapon && !F.RetargetRight && !F.RetargetLeft && !F.OverlayRight && !F.OverlayLeft && !F.SprintRight && !F.SprintLeft && !F.SprintLayerRight && !F.SprintLayerLeft && !(F.HasAttach && (Ik.LeftIkWeight > 0.f || F.Item->Rig.left_hand_attach_blend > 0.f)) && !F.FingerHold && F.FingerSettle <= 0.f && !F.GripArm && !HandsIkSwayNeeded(F) && !Sprint.HandsSettling())
+	if (!F.MoveWeapon && !F.RightTransition && !F.RetargetRight && !F.RetargetLeft && !F.OverlayRight && !F.OverlayLeft && !F.SprintRight && !F.SprintLeft && !F.SprintLayerRight && !F.SprintLayerLeft && !(F.HasAttach && (Ik.LeftIkWeight > 0.f || F.Item->Rig.left_hand_attach_blend > 0.f)) && !F.FingerHold && F.FingerSettle <= 0.f && !F.GripArm && !HandsIkSwayNeeded(F) && !Sprint.HandsSettling())
 	{
 		HandsIkFingerInertia(F);
 		Sprint.LeftWristLast = AnimRelative;
@@ -1510,6 +1514,59 @@ void player_hud::HandsIkWeaponPose(SHandsIkFrame& F, CActor* actor)
 	F.MoveWeapon = F.HasRight && (Ik.LayersIk || AimReload.Weight > 0.f || ShotWeight > 0.f || F.AimLayer);
 }
 
+static const CBlend* hud_target_blend(IKinematicsAnimated* ka)
+{
+	const CBlend* Result = nullptr;
+	for (u32 i = 0, count = ka->LL_PartBlendsCount(0); i < count; i++)
+	{
+		const CBlend* B = ka->LL_PartBlend(0, i);
+		if (B != nullptr && B->channel == 0 && B->blend_state() != CBlend::eFREE_SLOT && B->blend_state() != CBlend::eFalloff && (Result == nullptr || B->blendAmount > Result->blendAmount))
+		{
+			Result = B;
+		}
+	}
+
+	return Result;
+}
+
+void player_hud::HandsIkRightTransition(SHandsIkFrame& F)
+{
+	SHudRightTransition& Transition = Ik.RightTransition;
+	const CBlend* Target = F.HasRight && !F.AncorInRightHand ? hud_target_blend(m_model) : nullptr;
+	if (Target == nullptr)
+	{
+		Transition = {};
+		return;
+	}
+
+	if (!(Target->motionID == Transition.Motion))
+	{
+		const bool First = !Transition.Motion.valid();
+		const bool Mixing = Target->blendAmount < Target->blendPower && Target->blendAccrue > EPS;
+		Transition.Motion = Target->motionID;
+		Transition.Time = First ? 1000.f : 0.f;
+		Transition.Window = std::max(Mixing ? 1.f / Target->blendAccrue : 0.f, CCameraRig::HudInertialization());
+	}
+	else
+	{
+		Transition.Time += Device.fTimeDelta;
+	}
+
+	if (Transition.Window <= 0.f || Transition.Time >= 2.f * Transition.Window)
+	{
+		return;
+	}
+
+	const float Weight = 1.f - hud_smooth(std::clamp(Transition.Time / Transition.Window - 1.f, 0.f, 1.f));
+	if (Weight <= 0.f || !hud_motion_relative(m_model, Target->motionID, Target->timeCurrent, F.Ancor, Ik.RightIkChain[2], F.RightTransitionRelative))
+	{
+		return;
+	}
+
+	F.RightTransition = true;
+	F.RightTransitionWeight = Weight;
+}
+
 void player_hud::HandsIkFingerState(SHandsIkFrame& F)
 {
 	const attachable_hud_item* Item = F.Item;
@@ -1620,6 +1677,11 @@ void player_hud::HandsIkHandTargets(SHandsIkFrame& F)
 	const float RetargetWeight = hud_smooth(Ik.RetargetWeight);
 	Fmatrix& Right = F.RightTarget;
 	Right = F.HasRight ? Fmatrix().mul_43(F.Delta, F.Model->LL_GetTransform(Ik.RightIkChain[2])) : Fidentity;
+	if (F.RightTransition)
+	{
+		Blend(Right, F.RightTransitionRelative, F.RightTransitionWeight);
+	}
+
 	if (F.SprintLayerRight)
 	{
 		Blend(Right, F.SprintRightLayer, 1.f);
