@@ -505,13 +505,13 @@
 		<text>Find the item.</text>
 	</string>
 	<string id="freedom_defend_lager_1">
-		<text>Protect the stalkers at Agroprom</text>
+		<text>Protect the stalkers at the Army Warehouses</text>
 	</string>
 	<string id="freedom_defend_lager_1_descr">
-		<text>Fight off the bandits' attack of the stalkers' camp at Agroprom.</text>
+		<text>Defend the stalkers' camp at the Army Warehouses.</text>
 	</string>
 	<string id="freedom_defend_lager_1_text">
-		<text>There's a group of stalkers, they live at the Agroprom. Average guys, they understand that the Zone is a place of freedom, that laws don't apply here and you just have to live right, based on your own morals. And now they're thinking about maybe joining us. Yeah, help them fight off the bandits? And we'll send you some ammo.</text>
+		<text>There's a group of stalkers, they live at the Army Warehouses. Average guys, they understand that the Zone is a place of freedom, that laws don't apply here and you just have to live right, based on your own morals. And now they're thinking about maybe joining us. Yeah, help them fight off the attackers? And we'll send you some ammo.</text>
 	</string>
 	<string id="freedom_defend_lager_2">
 		<text>Protect border</text>
