@@ -1,4 +1,6 @@
 #include "stdafx.h"
+#include <algorithm>
+#include <cctype>
 
 #define SECTOR_VERSION   					0x0012
 
@@ -454,10 +456,27 @@ void CSector::LoadSectorDef(IReader* F)
 	sector_items.push_back(sitem);
 }
 
+static CEditableMesh* FindLegacySectorMesh(CEditableObject& object, const char* name)
+{
+	// Older sector files lost whitespace in unquoted LTX values.
+	CEditableMesh* match = nullptr;
+	for (auto* mesh : object.Meshes())
+	{
+		xr_string compact = mesh->Name().c_str();
+		compact.erase(std::remove_if(compact.begin(), compact.end(),
+			[](unsigned char c) { return std::isspace(c) != 0; }), compact.end());
+		if (stricmp(compact.c_str(), name) != 0)
+			continue;
+		if (match)
+			return nullptr; // Ambiguous names cannot be recovered safely.
+		match = mesh;
+	}
+	return match;
+}
+
 void CSector::LoadSectorDefLTX(CInifile& ini, const char* sect_name, u32 item_idx)
 {
 	const char* 		o_name = NULL;
-	const char* 		m_name = NULL;
 
 	CSectorItem 	sitem;
 	string512 		buff;
@@ -486,18 +505,24 @@ void CSector::LoadSectorDefLTX(CInifile& ini, const char* sect_name, u32 item_id
 	}
 
 	sprintf(buff, "item_mesh_name_%.4d", item_idx);
-	m_name = ini.r_string(sect_name, buff);
-
-	sitem.mesh = sitem.object->GetReference()->FindMeshByName(m_name);
-	sitem.MeshName = m_name;
-
-	if (sitem.mesh == 0)
+	const char* raw = ini.r_string(sect_name, buff);
+	const shared_str name = ini.r_string_wb(sect_name, buff);
+	auto* reference = sitem.object->GetReference();
+	if (name.size())
 	{
-		ELog.Msg(mtError, "Sector Item contains object '%s' mesh '%s' - can't load.\nMesh not found.", o_name, m_name);
+		sitem.mesh = reference->FindMeshByName(name.c_str());
+		if (!sitem.mesh && raw[0] != '"')
+			sitem.mesh = FindLegacySectorMesh(*reference, name.c_str());
+	}
+
+	if (!sitem.mesh)
+	{
+		ELog.Msg(mtError, "Sector Item contains object '%s' mesh '%s' - can't load.\nMesh not found.", o_name, raw ? raw : "");
 		m_bHasLoadError = true;
 		return;
 	}
 
+	sitem.MeshName = sitem.mesh->Name();
 	sector_items.push_back(sitem);
 }
 
@@ -551,7 +576,16 @@ void CSector::SaveLTX(CInifile& ini, const char* sect_name)
 			sprintf			(buff,"item_object_name_%.4d",count);
 			ini.w_string	(sect_name, buff, it->object->GetName());
 			sprintf			(buff,"item_mesh_name_%.4d",count);
-			ini.w_string	(sect_name, buff, it->mesh->Name().c_str());
+			const shared_str name = it->mesh->Name();
+			if (strpbrk(name.c_str(), " \t\r\n\v\f"))
+			{
+				xr_string quoted = "\"";
+				quoted += name.c_str();
+				quoted += '"';
+				ini.w_string(sect_name, buff, quoted.c_str());
+			}
+			else
+				ini.w_string(sect_name, buff, name.c_str());
 			++count;
 	}
 	ini.w_u8(sect_name, "change_map_to_idx", m_map_idx);
