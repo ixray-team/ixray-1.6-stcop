@@ -10,7 +10,7 @@
 #include "../xrEngine/GameMtlLib.h"
 #include "CustomRocket.h"
 #include "Missile.h"
-#include "Car.h"
+#include "holder_custom.h"
 
 #include "../xrEngine/xr_input.h"
 #include "visual_memory_manager.h"
@@ -54,8 +54,7 @@ ICF static bool GetPickDist_Callback(collide::rq_result& result, LPVOID params)
 
 			if (CHolderCustom* get_holder = pActor->Holder())
 			{
-				CCar* car = get_holder != nullptr ? get_holder->cast_car() : nullptr;
-				if (car && result.O == car)
+				if (result.O == get_holder->cast_game_object())
 				{
 					return true;
 				}

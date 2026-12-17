@@ -4,6 +4,7 @@
 #include "ShootingObject.h"
 #include "PhysicsShellHolder.h"
 #include "HudSound.h"
+#include "../Include/xrRender/animation_motion.h"
 class CCartridge;
 class CCameraBase;
 
@@ -25,6 +26,35 @@ private:
 	static void		_BCL	BoneCallbackY		(CBoneInstance *B);
 	void					SetBoneCallbacks	();
 	void					ResetBoneCallbacks	();
+
+	class GunnerPose
+	{
+		MotionID Aim[3][11];
+		MotionID Attack[3];
+		int Cell = -1;
+		int Burst = 0;
+		float Recoil = 0.f;
+		bool Firing = false;
+		u16 Waist = BI_NONE;
+		u16 Hands[2] = {BI_NONE, BI_NONE};
+		float Lean = 0.f;
+		float Grip = 0.f;
+		static void _BCL Tilt(CBoneInstance* Bone);
+
+	public:
+		IRenderVisual* Model = nullptr;
+		Fmatrix Transform;
+		bool Visible = false;
+
+		~GunnerPose() { Reset(); }
+		void Load(CActor& Actor);
+		void Reset();
+		void Update(const Fmatrix& Mount, const Fvector& Pivot, float Yaw, float Pitch, bool Shooting);
+	};
+
+	GunnerPose Gunner;
+	bool FreeLook();
+	CCameraBase* UpdateOperatorCamera();
 
 	HUD_SOUND_COLLECTION_LAYERED m_sounds_layered;
 
