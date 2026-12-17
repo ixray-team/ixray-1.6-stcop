@@ -93,6 +93,13 @@ namespace PlayerHudIK
 		float Velocity = 0.f;
 	};
 
+	struct SHudRightTransition
+	{
+		MotionID Motion;
+		float Time = 1000.f;
+		float Window = 0.f;
+	};
+
 	struct SHudHandsIk
 	{
 		u16 LeftIkChain[3] = { BI_NONE, BI_NONE, BI_NONE };
@@ -107,6 +114,7 @@ namespace PlayerHudIK
 		SHudEmptyShotFingers EmptyShotFingers;
 		SHudHandJump HandJump;
 		SHudLeftFollow LeftFollow;
+		SHudRightTransition RightTransition;
 
 		float RetargetWeight = 0.f;
 		Fmatrix RetargetLeftTarget = Fidentity;
@@ -152,6 +160,7 @@ namespace PlayerHudIK
 			RetargetWeight = 0.f;
 			RetargetLeftValid = false;
 			RetargetRightValid = false;
+			RightTransition = {};
 			ArmRetargetMotion = MotionID();
 			ShotFingers = {};
 			EmptyShotFingers = {};
