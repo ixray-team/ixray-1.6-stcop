@@ -963,14 +963,14 @@ function pri_follower_see_ambush (actor, npc)
 		return true
 	end
 	
-	for k,v in pairs(gulag.Object) do
-		if v ~= nil and npc:best_enemy() and npc:best_enemy():id() == v:id()
-			then
-				-- printf("[plecha] %s see %s or has enemy %s", utils.to_str(npc), utils.to_str(v), utils.to_str(npc:best_enemy()))
-				return true
-		end
+	local Enemy = npc:best_enemy()
+	if not Enemy then
+		return false
 	end
-	return false
+
+	-- Offline members are represented by true instead of game objects.
+	local Member = gulag.Object[Enemy:id()]
+	return Member ~= nil and Member ~= true
 end
 
 
