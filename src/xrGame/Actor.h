@@ -248,6 +248,7 @@ public:
 	virtual	void OnPlayHeadShotParticle (NET_Packet P);
 
 	virtual void						Die				(CObject* who);
+	bool IsWaitingForLevelStart() const;
 	virtual	void						Hit				(SHit* pHDS);
 	virtual	void						PHHit			(SHit &H);
 	virtual float						CalcHitDamage	(SHit* pHDS);

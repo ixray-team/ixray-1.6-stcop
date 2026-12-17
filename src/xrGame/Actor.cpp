@@ -798,8 +798,19 @@ struct playing_pred
 	}
 };
 
+bool CActor::IsWaitingForLevelStart() const
+{
+	return Device.dwPrecacheFrame != 0 && IsGameTypeSingle() && EngineExternal().ShadowOfChernobylMode();
+}
+
 void	CActor::Hit(SHit* pHDS)
 {
+	// Attacks already in flight can arrive before input is enabled.
+	if (IsWaitingForLevelStart() && pHDS->who && pHDS->who->cast_creature())
+	{
+		return;
+	}
+
 	bool b_initiated = pHDS->aim_bullet; // physics strike by poltergeist
 
 	pHDS->aim_bullet = false;
