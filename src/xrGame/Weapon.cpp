@@ -319,7 +319,8 @@ void CWeapon::Load		(const char* section)
 		WorldSlotOn = READ_IF_EXISTS(pSettings, r_u32, section, "actor_animation_slot_gl_on", 0);
 	}
 
-	WorldShotConfigured = WorldModelProfile.size() && pSettings->line_exist(*WorldModelProfile, "torso_shoot");
+	WorldShotConfigured = WorldModelProfile.size() && (pSettings->line_exist(*WorldModelProfile, "torso_shoot") ||
+		(WorldSlot == WorldTorso::Svd && pSettings->line_exist(*WorldModelProfile, "shoot")));
 
 	if (pSettings->line_exist(section, "laser_installed") && pSettings->r_bool(section, "laser_installed"))
 	{
@@ -4345,6 +4346,10 @@ void CWeapon::PlayWorldMotion(const char* Action, const char* Fallback)
 			string128 TorsoKey;
 			xr_strconcat(TorsoKey, "torso_", Key, Shot && IsZoomed() ? "_zoom" : "");
 			WorldTorsoAction = READ_IF_EXISTS(pSettings, r_string, *WorldModelProfile, TorsoKey, nullptr);
+			if (Shot && WorldSlot == WorldTorso::Svd && !WorldTorsoAction.size())
+			{
+				WorldTorsoAction = IsZoomed() ? "attack_0" : "attack_1";
+			}
 			if (WorldTorsoAction.size())
 			{
 				WorldPairIsShot = Shot;

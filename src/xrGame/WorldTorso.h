@@ -10,6 +10,7 @@ class IKinematicsAnimated;
 class WorldTorso
 {
 public:
+	static constexpr u32 Svd = 23;
 	static constexpr u32 LastSlot = 36;
 	enum SpecialSlot : u32
 	{
