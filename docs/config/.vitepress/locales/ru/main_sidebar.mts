@@ -9,6 +9,7 @@ export const mainSidebar: DefaultTheme.Sidebar = [
       { text: "Установка", link: "/main/getting-started" },
       { text: "Как скачать IX-Ray (stable и rolling)", link: "/main/download" },
       { text: "Общая информация", link: "/addon-system/general-information" },
+      { text: "Профили текстур", link: "/addon-system/texture-profiles" },
       { text: "Интеграции", link: "/main/integrations" },
     ],
   },
