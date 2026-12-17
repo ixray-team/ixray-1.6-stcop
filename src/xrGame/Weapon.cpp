@@ -4265,8 +4265,19 @@ const CBlend* CWeapon::WorldPairedBlend() const
 	}
 
 	Model->UpdateTracks();
-	const auto* Blend = Model->LL_PartBlend(0, 0);
-	return Blend && Blend->motionID == WorldPairedMotion ? Blend : nullptr;
+	auto* Blend = Model->LL_PartBlend(0, 0);
+	if (!Blend || Blend->motionID != WorldPairedMotion)
+	{
+		return nullptr;
+	}
+	// The HUD drives the state deadline, including reload speed upgrades.
+	if (GetState() == eReload && !IsTriStateReload() && m_bStopAtEndAnimIsRunning &&
+		m_startedMotionState == eReload && m_dwMotionEndTm > m_dwMotionStartTm && Blend->GetEndTime() > EPS)
+	{
+		Blend->speed = Blend->GetEndTime() * 1000.f / float(m_dwMotionEndTm - m_dwMotionStartTm);
+		Blend->stop_at_end = true;
+	}
+	return Blend;
 }
 
 float CWeapon::WorldGestureWeight() const
@@ -4324,7 +4335,11 @@ void CWeapon::PlayWorldMotion(const char* Action, const char* Fallback)
 			WorldGestureMotion = Id;
 		}
 		const bool Shot = !xr_strcmp(Action, "shoot");
-		if (Shot ? WorldShotConfigured : IsTriStateReload() && GetState() == eReload)
+		if (!Shot && GetState() == eReload && !IsTriStateReload() && !IsGrenadeMode() && xr_string_view(Key).starts_with("reload"))
+		{
+			WorldPairedMotion = Id;
+		}
+		else if (Shot ? WorldShotConfigured : IsTriStateReload() && GetState() == eReload)
 		{
 			// Resolve the paired pose before the HUD advances its state.
 			string128 TorsoKey;
