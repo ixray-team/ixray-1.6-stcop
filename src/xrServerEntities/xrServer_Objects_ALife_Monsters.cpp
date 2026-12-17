@@ -988,6 +988,8 @@ void CSE_ALifeZoneVisual::FillProps(const char* pref, PropItemVec& values)
 ////////////////////////////////////////////////////////////////////////////
 CSE_ALifeCreatureAbstract::CSE_ALifeCreatureAbstract(const char* caSection)	: CSE_ALifeDynamicObjectVisual(caSection)
 {
+	timestamp = 0;
+	flags = 0;
 	s_team = s_squad = s_group	= 0;
 	o_model						= 0.f;
 	o_torso.pitch				= 0.f;
@@ -1976,6 +1978,7 @@ void CSE_ALifeMonsterZombie::FillProps		(const char* pref, PropItemVec& items)
 //////////////////////////////////////////////////////////////////////////
 CSE_ALifeMonsterBase::CSE_ALifeMonsterBase	(const char* caSection) : CSE_ALifeMonsterAbstract(caSection),CSE_PHSkeleton(caSection)
 {
+	m_flags.zero();
     set_visual					(pSettings->r_string(caSection,"visual"));
 	m_spec_object_id			= 0xffff;
 

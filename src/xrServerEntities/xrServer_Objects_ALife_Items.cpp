@@ -66,7 +66,9 @@ CSE_ALifeInventoryItem::CSE_ALifeInventoryItem(const char* caSection)
 #endif
 
 	m_relevent_random.seed		(u32(CPU::GetCLK() & u32(-1)));
-	freezed						= false;
+	m_u8NumItems = 0;
+	prev_freezed = false;
+	freezed = false;
 }
 
 CSE_Abstract *CSE_ALifeInventoryItem::init	()
