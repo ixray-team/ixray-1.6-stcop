@@ -108,7 +108,7 @@ public:
 	float m_time_rot_2 = 0.f;
 	float m_time_pos = 0.f, m_time_pos_old = 0.f;
 	float m_global_time_old;
-	u32 m_frame_render;
+	u32 m_frame_render = u32(-1);
 	Fvector4 wave_dir1, wave_dir2, wave_dir1_old, wave_dir2_old;
 
 	int dither[16][16];

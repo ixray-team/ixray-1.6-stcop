@@ -475,6 +475,13 @@ bool CDetailManager::PrepareRender()
 		return false;
 	}
 	bool in_outdoor = RImplementation.SectorsCount() <= 1 || (RImplementation.pOutdoorSector && PortalTraverser.i_marker == RImplementation.pOutdoorSector->r_marker);
+#if RENDER == R_R1
+	// Do not reuse a previous outdoor submission in the local light passes.
+	if (!in_outdoor)
+	{
+		return false;
+	}
+#endif
 #if RENDER == R_R4
 	if (in_outdoor && !Worker)
 	{
@@ -560,7 +567,12 @@ void CDetailManager::UpdateDetails(const Fvector& Camera, const CFrustum& View, 
 			CDetail& Objectl = *D;
 #endif
 			for (u32 i = 0; i < 3; ++i)
+			{
 				Objectl.m_items[calc_key][i].clear();
+#if RENDER == R_R1 && !defined(_EDITOR)
+				Objectl.LightBatches[calc_key][i].clear();
+#endif
+			}
 #if RENDER == R_R4 && !defined(_EDITOR)
 			for (auto& Batches : Objectl.InstanceBatches[calc_key])
 			{
@@ -696,6 +708,10 @@ void CDetailManager::UpdateDetails(const Fvector& Camera, const CFrustum& View, 
 							}
 						}
 #else
+#if RENDER == R_R1 && !defined(_EDITOR)
+						const size_t Begin = Destination.size();
+						float MaxScale = 0.f;
+#endif
 						for (const auto* Item : items[i])
 						{
 #if RENDER == R_R1 && !defined(_EDITOR)
@@ -703,9 +719,25 @@ void CDetailManager::UpdateDetails(const Fvector& Camera, const CFrustum& View, 
 							{
 								continue;
 							}
+							MaxScale = std::max(MaxScale, std::abs(Item->scale));
 #endif
 							Destination.push_back(*Item);
 						}
+#if RENDER == R_R1 && !defined(_EDITOR)
+						if (Destination.size() != Begin)
+						{
+							auto& Batches = D.LightBatches[calc_key][Variant];
+							if (Batches.empty() || Begin - Batches.back().Begin >= CDetail::LightBatchSize)
+							{
+								Batches.push_back({S->vis.box, Begin, MaxScale});
+							}
+							else
+							{
+								Batches.back().Box.merge(S->vis.box);
+								Batches.back().MaxScale = std::max(Batches.back().MaxScale, MaxScale);
+							}
+						}
+#endif
 #endif
 					}
 				}

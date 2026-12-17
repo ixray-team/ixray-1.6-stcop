@@ -38,6 +38,15 @@ void cl_light_XFORM::setup(RHIShaderConstant* C)
 }
 
 //////////////////////////////////////////////////////////////////////////
+static void RenderDetailLight(light* Light, u32 Priority)
+{
+	auto* Details = RImplementation.Details;
+	if (Priority == 0 && Details && Details->m_frame_render == Device.dwFrame)
+	{
+		Details->hw_Render(Light);
+	}
+}
+
 void CLightR_Manager::render_point	(u32 _priority)
 {
 	// for each light
@@ -115,9 +124,9 @@ void CLightR_Manager::render_point	(u32 _priority)
 		RCache.set_Constants((R_constant_table*)0);
 		if (bHUD&&_priority == 0)			g_hud->Render_Last		();	
 		RImplementation.r_dsgraph_render_graph					(_priority);
+		RenderDetailLight(L, _priority);
 		if (bHUD&&_priority == 0)			RImplementation.r_dsgraph_render_hud();	
 	}
-	//		??? grass ???
 }
 
 void CLightR_Manager::render_spot	(u32 _priority)
@@ -199,6 +208,7 @@ void CLightR_Manager::render_spot	(u32 _priority)
 			g_hud->Render_Last();
 
 		RImplementation.r_dsgraph_render_graph(_priority);
+		RenderDetailLight(L, _priority);
 
 		if (bHUD && _priority == 0)
 			RImplementation.r_dsgraph_render_hud();

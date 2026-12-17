@@ -46,6 +46,17 @@ public:
 #endif
 #endif
 	
+#if RENDER == R_R1 && !defined(_EDITOR)
+	// Keep whole slots together so local light passes can skip distant grass.
+	static constexpr size_t LightBatchSize = 128;
+	struct LightBatch
+	{
+		Fbox Box;
+		size_t Begin;
+		float MaxScale;
+	};
+	xr_vector<LightBatch> LightBatches[2][3];
+#endif
 	xr_vector<SlotItem> m_items[2][3];
 	void Load(IReader* S);
 	void Optimize();

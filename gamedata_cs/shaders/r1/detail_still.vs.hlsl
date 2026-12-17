@@ -5,6 +5,7 @@ struct vf
     float4 hpos : POSITION;
     float4 C : COLOR0;
     float2 tc : TEXCOORD0;
+    float3 position : TEXCOORD1;
     float fog : FOG;
 };
 
@@ -61,6 +62,7 @@ vf main(v_detail v)
     pos.w = 1;
 
     // Calc fog
+    o.position = pos.xyz;
     o.fog = calc_fogging(pos);
 
     // Final out
