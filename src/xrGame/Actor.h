@@ -488,9 +488,8 @@ public:
 	float WorldGesture = 0.f;
 	void UpdateWorldAim();
 	Fvector WorldCameraTarget();
-	Fvector WorldAimLocal = zero_vel;
-	Fvector WorldAimDirection = zero_vel;
-	float WorldAimWeight = 0.f;
+	Fvector WorldAimRotation = zero_vel;
+	static void _BCL ClavicleCallback(CBoneInstance* Bone);
 	u16 WorldAimShoulder = BI_NONE;
 	u16 WorldAimItem = u16(-1);
 	static void _BCL WristCallback(CBoneInstance* Bone);

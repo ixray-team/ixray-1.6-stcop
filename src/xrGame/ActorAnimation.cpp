@@ -97,21 +97,26 @@ void  CActor::ShoulderCallback(CBoneInstance* B)
 	spin.setXYZ			(-bone_pitch,bone_yaw,bone_roll);
 	B->mTransform.mulA_43(spin);
 	B->mTransform.c		= c;
-	if (A->WorldAimWeight > 0.f)
-	{
-		Fvector Forward, Axis;
-		B->mTransform.transform_dir(Forward, A->WorldAimLocal);
-		Axis.crossproduct(Forward, A->WorldAimDirection);
-		const float Sine = Axis.magnitude();
-		if (Sine > EPS && Forward.dotproduct(A->WorldAimDirection) > 0.f)
-		{
-			const float Angle = std::asin(std::min(Sine, 0.5f));
-			spin.rotation(Axis.div(Sine), Angle * A->WorldAimWeight);
-			B->mTransform.mulA_43(spin);
-			B->mTransform.c = c;
-		}
-	}
 }
+
+void CActor::ClavicleCallback(CBoneInstance* Bone)
+{
+	auto* Actor = static_cast<CActor*>(Bone->callback_param());
+	const float Angle = Actor->WorldAimRotation.magnitude();
+	if (Angle <= EPS || Actor->WorldAimShoulder == BI_NONE)
+	{
+		return;
+	}
+
+	// Rotate both arms about one pivot without twisting the spine or the head.
+	const auto& Pivot = Actor->Visual()->dcast_PKinematics()->LL_GetTransform(Actor->WorldAimShoulder).c;
+	Fmatrix Rotation;
+	Rotation.rotation(Fvector(Actor->WorldAimRotation).div(Angle), Angle);
+	Bone->mTransform.c.sub(Pivot);
+	Bone->mTransform.mulA_43(Rotation);
+	Bone->mTransform.c.add(Pivot);
+}
+
 void  CActor::HeadCallback(CBoneInstance* B)
 {
 	CActor*	A			= static_cast<CActor*>(B->callback_param());	VERIFY	(A);
@@ -1112,8 +1117,15 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 	};
 #endif
 
-	if (!m_current_torso_blend)
+	// Only locomotion shares a stride phase. Idle and zoom have their own lengths.
+	if (World.Enabled() && (!(mstate_rl & mcAnyMove) || IsZoomAimingMode()))
+	{
 		return;
+	}
+	if (!m_current_torso_blend || m_current_torso_blend->motionID != m_current_torso)
+	{
+		return;
+	}
 
 	IKinematicsAnimated* skeleton_animated = Visual()->dcast_PKinematicsAnimated();
 
@@ -1122,8 +1134,10 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 	if (!(motion0->flags & esmSyncPart))
 		return;
 
-	if (!m_current_legs_blend)
+	if (!m_current_legs_blend || m_current_legs_blend->motionID != m_current_legs)
+	{
 		return;
+	}
 
 	CMotionDef				*motion1 = skeleton_animated->LL_GetMotionDef(m_current_legs);
 	VERIFY					(motion1);
@@ -1131,5 +1145,5 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 		return;
 
 
-	m_current_torso_blend->timeCurrent	= m_current_legs_blend->timeCurrent/m_current_legs_blend->timeTotal*m_current_torso_blend->timeTotal;
+	m_current_torso_blend->SetPhase(m_current_legs_blend->GetPhase());
 }

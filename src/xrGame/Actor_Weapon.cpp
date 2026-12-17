@@ -130,7 +130,7 @@ void CActor::UpdateWorldAim()
 {
 	if (WorldAimShoulder == BI_NONE || !IsGameTypeSingle() || !IsFocused() || HUDview() || !g_Alive() || !Visual() || Holder())
 	{
-		WorldAimWeight = 0.f;
+		WorldAimRotation = zero_vel;
 		return;
 	}
 
@@ -138,52 +138,23 @@ void CActor::UpdateWorldAim()
 	auto* Item = Active ? Active->cast_weapon() : nullptr;
 	if (!Item || WorldAimItem != Item->ID())
 	{
-		WorldAimWeight = 0.f;
+		WorldAimRotation = zero_vel;
 		WorldAimItem = Item ? Item->ID() : u16(-1);
 	}
 
-	const float Step = Device.fTimeDelta * 6.f;
+	const float Step = 1.f - std::exp(-12.f * Device.fTimeDelta);
 	if (!Item || m_bAnimOverride || m_bAnimTorsoPlayed || IsSafemode() || (mstate_real & (mcClimb | mcSprint)) ||
 		HudAnimator()->CurrentAnimator())
 	{
-		WorldAimWeight = std::max(0.f, WorldAimWeight - Step);
+		WorldAimRotation.mul(1.f - Step);
 		return;
 	}
 
+	// Keep the last alignment through recoil, dry fire and reload. A barrel in
+	// transit is not a reference for aiming, even just after returning to idle.
 	const u32 State = Item->GetState();
-	const bool Idle = State == CWeapon::eIdle;
-	if ((!Idle && State != CWeapon::eFire && State != CWeapon::eFire2 && State != CWeapon::ePump) || !Item->UpdateWorldAimTransform())
-	{
-		WorldAimWeight = std::max(0.f, WorldAimWeight - Step);
-		return;
-	}
-
-	// Store a neutral direction relative to the shoulders. Keep it during the
-	// action so that the animated recoil and the left hand travel are preserved.
-	if (Idle)
-	{
-		Fmatrix Shoulder, Inverse;
-		Visual()->dcast_PKinematics()->LL_GetBoneWorldTransform(WorldAimShoulder, XFORM(), Shoulder);
-		Inverse.invert(Shoulder);
-		Fvector Local;
-		Inverse.transform_dir(Local, Item->XFORM().k);
-		if (Local.square_magnitude() < EPS || Item->XFORM().k.dotproduct(Cameras().Direction()) < 0.7f)
-		{
-			WorldAimWeight = std::max(0.f, WorldAimWeight - Step);
-			return;
-		}
-		Local.normalize();
-		if (WorldAimWeight == 0.f)
-		{
-			WorldAimLocal = Local;
-		}
-		else
-		{
-			WorldAimLocal.lerp(WorldAimLocal, Local, std::min(1.f, Step * 2.f));
-			WorldAimLocal.normalize_safe();
-		}
-	}
-	else if (WorldAimWeight == 0.f)
+	if (State != CWeapon::eIdle || !m_current_torso_blend || m_current_torso_blend->motionID != m_current_torso ||
+		m_current_torso_blend->blendAmount < 0.95f || !Item->UpdateWorldAimTransform())
 	{
 		return;
 	}
@@ -193,8 +164,29 @@ void CActor::UpdateWorldAim()
 	Direction.sub(WorldCameraTarget(), Origin).normalize_safe();
 	Fmatrix Inverse;
 	Inverse.invert(XFORM());
-	Inverse.transform_dir(WorldAimDirection, Direction);
-	WorldAimWeight = std::min(1.f, WorldAimWeight + Step);
+	Fvector Forward, Target;
+	Inverse.transform_dir(Forward, Item->XFORM().k);
+	Inverse.transform_dir(Target, Direction);
+
+	// Recover the uncorrected barrel from the last completed pose.
+	const float Angle = WorldAimRotation.magnitude();
+	if (Angle > EPS)
+	{
+		Fmatrix Undo;
+		Undo.rotation(Fvector(WorldAimRotation).div(Angle), -Angle);
+		Undo.transform_dir(Forward);
+	}
+	Fvector Rotation = zero_vel;
+	if (Forward.dotproduct(Target) > 0.7f)
+	{
+		Rotation.crossproduct(Forward, Target);
+		const float Sine = Rotation.magnitude();
+		if (Sine > EPS)
+		{
+			Rotation.mul(std::asin(std::min(Sine, 0.5f)) / Sine);
+		}
+	}
+	WorldAimRotation.lerp(WorldAimRotation, Rotation, Step);
 	if (READ_IF_EXISTS(pSettings, r_bool, "world_torso", "trace", false))
 	{
 		const float Cosine = clampr(Direction.dotproduct(Item->XFORM().k), -1.f, 1.f);
