@@ -32,6 +32,13 @@ cbuffer cb_frame : register(b0)
     float4 c_colormap;
     float4 hud_rain;
     float4 m_digiclock;
+    // Vehicle cabins, see vehicle_cabin.hlsli
+    float4 vehicle_cabin_clip;
+    float4 vehicle_cabin_count;
+    float4 vehicle_cabin_xform[8 * 3];
+    float4 vehicle_cabin_min[8];
+    float4 vehicle_cabin_max[8];
+    float4 vehicle_cabin_center[8];
 };
 
 

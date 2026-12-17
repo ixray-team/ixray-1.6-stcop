@@ -1,4 +1,5 @@
 #include "common.hlsli"
+#include "vehicle_cabin.hlsli"
 
 #define dir2D wind
 #define dir2D_old wind_old
@@ -30,7 +31,6 @@ struct InstanceData
     float  trample_strength;
     float  trample_visual;
     float2 trample_dir;
-    // Keeps the stride at 52 bytes: SlotItem in DetailModel.h packs this flag.
     float  trample_linear;
 };
 
@@ -273,6 +273,16 @@ void main(in v_detail I, in uint instance_id : SV_InstanceID, out OutStructure O
     }
     
     O.hpos = mul(m_VP, pos);
+
+    // Grass growing inside a vehicle cabin: a degenerate triangle, every vertex lands on one clipped point.
+    // The shadow pass has no world position in its pixel shader, so it drops a whole clump; the visible
+    // pass clips grass per pixel in deffer_base.ps instead.
+#ifdef DETAIL_SHADOW_PASS
+    if (VehicleCabin_ContainsRoot(det.pos))
+    {
+        O.hpos = float4(0.0f, 0.0f, -1.0f, 1.0f);
+    }
+#endif
 	
 #ifndef DETAIL_SHADOW_PASS
     float3 Pe = mul(m_WV, pos);

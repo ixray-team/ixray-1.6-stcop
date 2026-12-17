@@ -1,5 +1,6 @@
 #include "common.hlsli"
 #include "shadow.hlsli"
+#include "vehicle_cabin.hlsli"
 
 #if defined(USE_RAIN_PUDDLES) && !defined(USE_LEGACY_LIGHT)
 #define RAIN_PUDDLE_COMPUTE
@@ -128,6 +129,20 @@ void main(uint2 DTid : SV_DispatchThreadID, uint2 Gid : SV_GroupID, uint GI : SV
 	
 	GbufferUnpackMaterial(O, M);
 
+	// Vehicle cabins stay dry: the rain map cannot resolve their roof edges and pillars.
+	// The ground under a car faces its cabin center too. The dry area fades out just outside the
+	// volume, so the box border does not cut a sharp wet/dry line across the dashboard or the floor.
+	const float CabinFade = 0.15f;
+	float Dry = 0.0f;
+	if (M.MaterialID != TERRAIN_ID)
+	{
+		Dry = VehicleCabin_Dryness(mul(m_invV, float4(M.Point, 1.0f)), mul((float3x3)m_invV, M.Normal), CabinFade);
+	}
+	if (Dry >= 1.0f)
+	{
+		return;
+	}
+
     float4 P = float4(M.Point * 0.996f + M.Normal * 0.2f, 1.0f);
 	float3 N = M.Normal;
 	
@@ -158,6 +173,7 @@ void main(uint2 DTid : SV_DispatchThreadID, uint2 Gid : SV_GroupID, uint GI : SV
     float fAtten = 1 - smoothstep(min(RainFallof.y - 15.0f, RainFallof.x), RainFallof.y, P.z);
 	
     s *= fAtten * fAtten;
+    s *= 1.0f - Dry;
 	//s *= 1.0f - O.SSS;
 
 	float r = saturate(RainDensity.x);
@@ -248,6 +264,8 @@ void main(uint2 DTid : SV_DispatchThreadID, uint2 Gid : SV_GroupID, uint GI : SV
 				mask = GetRainPuddle(tc, GetRainPuddleFlatNormal(TexCoord, M.Point.z), M.Point, M.TerrainHeight, M.HasTerrainHeight, PuddleNormal, Refraction) * Shadow;
 			}
 	#endif
+		// Puddles and the rain mask must not show through in the wet/dry transition band
+		mask *= 1.0f - Dry;
 		M.Roughness = lerp(M.Roughness, 0.03f, mask);
 		M.Specular = lerp(M.Specular, 0.5f, mask);
 		M.Color.xyz *= lerp(1.0f, 0.3f * M.AO, mask);
