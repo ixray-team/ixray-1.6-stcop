@@ -153,7 +153,7 @@ path_look = unique_quest_giver_24h_look
 def_state_moving1 = walk
 def_state_moving2 = walk
 def_state_moving3 = walk
-on_info = {+gar_quest_get_old_pda_box_started} walker@start_work5, {=actor_in_zone(gar_smart_terrain_5_5_defence) +gar_quest_get_old_pda_started} walker@start_work5 %+gar_quest_get_old_pda_box_started%
+on_info = {+gar_quest_get_weapons_quester_talked} walker@no_quest_work5, {+gar_quest_get_weapons_get_pda_told} walker@get_weapons_traitor_work5, {+gar_quest_get_weapons_destroy_ambush_told} walker@get_weapons_pda_work5, {+gar_quest_get_old_pda_box_started} walker@start_work5, {=actor_in_zone(gar_smart_terrain_5_5_defence) +gar_quest_get_old_pda_started} walker@start_work5 %+gar_quest_get_old_pda_box_started%
 meet = meet@work5
 
 [walker@start_work5]
