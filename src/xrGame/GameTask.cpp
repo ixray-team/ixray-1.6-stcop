@@ -514,6 +514,12 @@ void SGameTaskObjective::CreateMapLocation( bool on_load )
 
 void SGameTaskObjective::RemoveMapLocations(bool notify)
 {
+	// Loaded objectives can have a registered spot without a cached pointer.
+	if (!notify && !m_linked_map_location && m_idx != ROOT_TASK_OBJECTIVE)
+	{
+		m_linked_map_location = SGameTaskObjective::LinkedMapLocation();
+	}
+
 	if ( m_linked_map_location && !notify)
 	{
 		if (CGameTask* user = Level().GameTaskManager()->FindMapLocationUser(m_linked_map_location, nullptr, this))
