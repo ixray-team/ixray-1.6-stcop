@@ -15,10 +15,6 @@ list(APPEND UTILS_FORMS_SOURCE_FILES ${UTILS_FORMS_SOURCE_ROOT_FILES})
 
 # Files import: xrLC (geometry and light compiler)
 file(GLOB_RECURSE XLC_SOURCE_FILES CONFIGURE_DEPENDS "xrLC/*.cpp" "xrLC/*.h")
-file(GLOB_RECURSE XLC_SOURCE_EDITOR_PUBLIC_FILES CONFIGURE_DEPENDS
-    "../../Editors/Public/VIMP_Processor.*"
-    "../../Editors/Public/object_sliding.*"
-)
 file(GLOB XLC_SOURCE_CUDA_FILES "${CMAKE_CURRENT_SOURCE_DIR}/xrLC/Light/CUDA/*.cu" "${CMAKE_CURRENT_SOURCE_DIR}/xrLC/Light/CUDA/*.cuh")
 
 list(FILTER XLC_SOURCE_FILES EXCLUDE REGEX "xrGameMaterials.h")
@@ -108,10 +104,8 @@ endif()
 
 # Source groups
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${UTILS_FORMS_SOURCE_FILES} ${XLC_SOURCE_FILES} ${XAI_SOURCE_FILES})
-source_group("xrLC/Editor" FILES ${XLC_SOURCE_EDITOR_PUBLIC_FILES})
 source_group("xrAI/Entities" FILES ${XAI_SOURCE_ENTT_FILES})
 
-list(APPEND XLC_SOURCE_FILES ${XLC_SOURCE_EDITOR_PUBLIC_FILES})
 list(APPEND XAI_SOURCE_FILES ${XAI_SOURCE_ENTT_FILES})
 
 # xrLevelBuilder project
@@ -232,8 +226,19 @@ if(OPTIX_AVAILABLE)
     source_group("xrLC/Light/CUDA" FILES ${XlcNvidiaArtifacts})
 endif()
 
+# Level-of-detail generation and vertex cache optimization for the level compiler.
+include(FetchContent)
+FetchContent_Declare(meshoptimizer
+    URL https://codeload.github.com/zeux/meshoptimizer/tar.gz/refs/tags/v1.3
+    URL_HASH SHA256=ca4f47d451201593904b9e3067fa54b65db94bc34ab5173864950862b748a145
+)
+set(MESHOPT_INSTALL OFF)
+set(MESHOPT_BUILD_SHARED_LIBS OFF)
+FetchContent_MakeAvailable(meshoptimizer)
+
 # Linker list
 target_link_libraries(xrLevelBuilder PRIVATE
+    meshoptimizer
     xrCore
     xrEngineCore
     xrSE_Factory

@@ -1,5 +1,6 @@
 #pragma once
 #include "../Light/xrSpherical.h"
+#include "OGF_Progressive.h"
 
 #include "../CForm/vbm.h"
 
@@ -150,6 +151,7 @@ struct OGF : public OGF_Base
 	virtual ~OGF()
 	{
 		xr_free			(data.m_SWI.sw);
+		xr_free(fast_path_data.m_SWI.sw);
 	}
 
 	bool				dbg_SphereContainsVertex	(Fvector& c, float R);
@@ -163,16 +165,11 @@ struct OGF : public OGF_Base
 
 	void				Optimize			();
 	void				CalculateTB			();
-	void				MakeProgressive		(float metric_limit);
+	void				MakeProgressive		(float MetricLimit, const ProgressiveGeometry::SplitPositions& Splits = {});
 	void				Stripify			();
 	void				DumpFaces			();
 
 	bool				progressive_test	()	{ return data.m_SWI.count;	}
-	void				progressive_clear	()	{ 
-		data.m_SWI.count		= 0;
-		xr_free			(data.m_SWI.sw);
-	}
-
 	virtual void		PreSave			(u32 tree_id);
 	virtual void		Save			(IWriter &fs);
 

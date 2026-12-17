@@ -1,261 +1,253 @@
-
 #include "StdAfx.h"
 #include "Build.h"
 
 #include "xrPhase_MergeLM_Surface.h"
-#include "xrPhase_MergeLM_Rect.h"
 #include "../Light/xrDeflector.h"
 #include "xrLC_GlobalData.h"
 #include "../Light/Lightmap.h"
 #include "../../UI/CompilersUI.h"
-#include <ppl.h>
+#include <tuple>
 
 extern CompilersMode gCompilerMode;
 
-// Other Stuff
-IC int	compare_defl(CDeflector* D1, CDeflector* D2)
+namespace LightmapMerge
 {
-	// First  - by material
-	u16 M1 = D1->GetBaseMaterial();
-	u16 M2 = D2->GetBaseMaterial();
-	if (M1 < M2)	return	1;  // less
-	if (M1 > M2)	return	0;	// more
-	return				2;	// equal
+using Charts = vecDefl;
+
+bool ByHeight(const CDeflector* Left, const CDeflector* Right)
+{
+	return Left->layer.height < Right->layer.height;
 }
 
-// should define LESS(D1<D2) behaviour
-// sorting - in increasing order
-IC int	sort_defl_analyze(CDeflector* D1, CDeflector* D2)
+// Use the same shelf layout for page counting and capture. A new row must
+// start with its own height, even when the previous row had taller charts.
+class ShelfLayout
 {
-	// first  - get material index
-	u16 M1 = D1->GetBaseMaterial();
-	u16 M2 = D2->GetBaseMaterial();
+	static constexpr u32 Gap = 2;
+	const u32 Padding = 2 * gCompilerMode.LC_BORDER;
+	const u32 Start = Padding + Gap;
+	const u32 Size = gCompilerMode.LC_sizeLmaps;
+	u32 X = Start;
+	u32 Y = Start;
+	u32 RowHeight = 0;
 
-	// 1. material area
-	u32	 A1 = pBuild->materials()[M1].internal_max_area;
-	u32	 A2 = pBuild->materials()[M2].internal_max_area;
-	if (A1 < A2)	return	2;	// A2 better
-	if (A1 > A2)	return	1;	// A1 better
-
-	// 2. material sector (geom - locality)
-	u32	 s1 = pBuild->materials()[M1].sector;
-	u32	 s2 = pBuild->materials()[M2].sector;
-	if (s1 < s2)	return	2;	// s2 better
-	if (s1 > s2)	return	1;	// s1 better
-
-	// 3. just material index
-	if (M1 < M2)	return	2;	// s2 better
-	if (M1 > M2)	return	1;	// s1 better
-
-	// 4. deflector area
-	u32 da1 = D1->layer.Area();
-	u32 da2 = D2->layer.Area();
-	if (da1 < da2)return	2;	// s2 better
-	if (da1 > da2)return	1;	// s1 better
-
-	// 5. they are EQUAL
-	return				0;	// equal
-}
-
-// should define LESS(D1<D2) behaviour
-// sorting - in increasing order
-IC bool	sort_defl_complex(CDeflector* D1, CDeflector* D2)
-{
-	switch (sort_defl_analyze(D1, D2))
+public:
+	bool Place(CDeflector* Chart, CLightmap* Page)
 	{
-	case 1:		return true;	// 1st is better 
-	case 2:		return false;	// 2nd is better
-	case 0:		return false;	// none is better
-	default:	return false;
+		const u32 Width = Chart->layer.width + Padding;
+		const u32 Height = Chart->layer.height + Padding;
+		if (X != Start && X + Width > Size - 32)
+		{
+			X = Start;
+			Y += RowHeight + Gap;
+			RowHeight = 0;
+		}
+		if (X + Width > Size || Y + Height > Size)
+		{
+			return false;
+		}
+
+		if (Page)
+		{
+			Page->Capture(Chart, X, Y, Width, Height, false);
+		}
+		RowHeight = std::max(RowHeight, Height);
+		X += Width + Gap;
+		return true;
 	}
-}
+};
 
-
-// Оригенальный метод но с улучшениями для скорости и большей разверткой в 2к - 16к !
-// Доработал метод SizeX плюсуется что очень ускоряет сборку DDS ! теперь он быстрее обычного !
-u32 MergeLmap_Compact(xr_vector<CDeflector*>& Layer, CLightmap* lmap)
+u32 PageCount(const Charts& Layer)
 {
-	static u32 MergedCount = 0;
-	static xr_atomic_u32 CurrentIndex = 0;
-	static xr_atomic_u32 ErrorsPlace  = 0;
-
-	CurrentIndex = 0;
-	ErrorsPlace = 0;
-	MergedCount = 0;
- 
-	concurrency::parallel_for(size_t(0), size_t(gCompilerMode.ThreadsPerWork), [Layer, lmap](size_t thread_id)
+	u32 Count = 0;
+	auto Next = Layer.begin();
+	while (Next != Layer.end())
 	{
-		static xrCriticalSection IndexLock;
-		while (true)
+		ShelfLayout Layout;
+		const auto Begin = Next;
+		while (Next != Layer.end() && Layout.Place(*Next, nullptr))
 		{
-			u32 IndexTask = CurrentIndex.fetch_add(1);
-			if (IndexTask >= Layer.size()) break;
-			CDeflector* D = Layer[IndexTask];
-
-			if (ErrorsPlace > 256 && D->layer.Area() > 4) continue;
-			if (ErrorsPlace > 1024) break;
-
-			lm_layer& L = D->layer;
-
-			if (IndexTask % 16 == 0)
-			{
-				float Total = float(IndexTask - 1) / float(Layer.size());
-				Progress(Total);
-
-				AditionalData("IT: %u/%u | Fill: %u/%u | Error: %u", 
-					IndexTask, Layer.size(),
-					placer_perpixel.FullFilled,placer_perpixel.SurfaceGrid,
-					ErrorsPlace.load());
-
-				placer_perpixel.UpdateFill();
-			}
-
-			L_rect		rT;
- 
-			bool rotated = false;
-			if (placer_perpixel.rect_place_full(rT, &L))
-			{
-				IndexLock.Enter();
-				if (D->bMerged == false)
-				{
-					lmap->Capture(D, rT.a.x, rT.a.y, rT.SizeX(), rT.SizeY(), rotated);
-					D->bMerged = true;
- 					D->clear_memory();
-					MergedCount++;
-				}
-				IndexLock.Leave();
-			}
-			else
-				if (L.Area() < 128)
-					ErrorsPlace.fetch_add(1);
+			++Next;
 		}
-	});
-
-	Layer.erase(
-		std::remove_if(Layer.begin(), Layer.end(),
-			[](CDeflector* D)
-			{
-				if (D == nullptr || D->bMerged) { xr_delete(D); return true; } // Чистим память !
-
-				return false;
-			}), Layer.end()
-	);
-  	return MergedCount;
-}
- 
-u32 MergeLmapFast(xr_vector<CDeflector*>& Layer, CLightmap* lmap)
-{
-	u32 BORDER = gCompilerMode.LC_BORDER;
-
-	u32 OFFSET_SHIFT = 2;
-	u32 OFFSET_START = (2 * BORDER) + OFFSET_SHIFT;
-
-	int _X = OFFSET_START, _Y = OFFSET_START;
-	int _Max_y = 0;
-	u32 MERGED = 0;
-
-	u32 LMSIZE = gCompilerMode.LC_sizeLmaps;
-	for (int it = 0; it < Layer.size(); it++)
-	{
-		if (Layer[it]->bMerged) continue;
-
-		if (_Y > LMSIZE - 32) break;
-
-		lm_layer& L = Layer[it]->layer;
-
-		u32 WIDTH = L.width + (2 * BORDER);
-		u32 HEIGHT = L.height + (2 * BORDER);
-
-		if (_Max_y < HEIGHT)
-			_Max_y = HEIGHT;
-
-		if (_X + WIDTH > LMSIZE - 32)
-		{
-			_X = OFFSET_START;				// Ставим как стартовый
-			_Y += _Max_y + OFFSET_SHIFT;	// Офсетаем не как стартовый
-			_Max_y = 0;
-		}
-
-		L_rect		rT, rS;
-		rS.a.set(_X, _Y);
-		rS.b.set(_X + WIDTH, _Y + HEIGHT);
-		rS.iArea = L.Area();
-		rT = rS;
-
-		// Нужен только в оригенальной LMerge
-		bool		bRotated = false;
-		if (_Y < LMSIZE - HEIGHT)
-		{
-			lmap->Capture(Layer[it], rT.a.x, rT.a.y, rT.SizeX(), rT.SizeY(), bRotated);
-			Layer[it]->bMerged = true;
-			Layer[it]->layer.clear_memory();
-			MERGED++;
-		}
-
-		_X += WIDTH + OFFSET_SHIFT; // Офсетаем как стартовый
+		CHECK_OR_EXIT(Next != Begin, "Lightmap chart does not fit on an empty page");
+		++Count;
 	}
- 
-	// Удаляем то что сделали !
-	Layer.erase(
-		std::remove_if(Layer.begin(), Layer.end(),
-			[](CDeflector* D)
-			{
-				if (D == nullptr || D->bMerged) { xr_delete(D); return true; }
- 				return false;
-			}), Layer.end()
-	);
-
-	return MERGED;
+	return Count;
 }
 
-
-void CBuild::xrPhase_MergeLM()
+void OrderCharts(Charts& Layer, bool Fast)
 {
-	xr_vector<CDeflector*>& Layer = lc_global_data()->g_deflectors(); // Делаем копию ибо потом нужно будет еще CDeflector -> Destroy вызвать !
-
-	Phase("Building Lmaps...");
-	// **** Select all deflectors, which contain this light-layer
- 	for (u32 it = 0; it < materials().size(); it++)
-		materials()[it].internal_max_area = 0;
- 	for (auto D : Layer)
- 		materials()[D->GetBaseMaterial()].internal_max_area = std::max(D->layer.Area(), materials()[D->GetBaseMaterial()].internal_max_area);
-	
-
-	// Merge this layer (which left unmerged)
-	u32 StartSize   = Layer.size();
-	u32 TotalMerged = 0;
-	CTimer tStats; 
- 
-	while (Layer.size())
+	// The chart sphere is in world space. Keep charts of the same material
+	// close in the input stream, independent of their orientation and area.
+	using SortKey = std::tuple<u32, u16, u16, int, int, int>;
+	xr_vector<std::pair<SortKey, CDeflector*>> Ordered;
+	Ordered.reserve(Layer.size());
+	for (auto* Chart : Layer)
 	{
- 		tStats.Start();
- 
-		CLightmap* lmap = new CLightmap();
-		lc_global_data()->lightmaps().push_back(lmap);
-    	
-		if (gCompilerMode.LC_fast_way)
+		constexpr float CellSize = c_SS_maxsize / 2.f;
+		const auto Material = Chart->GetBaseMaterial();
+		const auto& Info = pBuild->materials()[Material];
+		const auto& P = Chart->Sphere.P;
+		const SortKey Key{Info.internal_max_area, Info.sector, Material, iFloor(P.x / CellSize), iFloor(P.z / CellSize), iFloor(P.y / CellSize)};
+		Ordered.emplace_back(Key, Chart);
+	}
+	std::stable_sort(Ordered.begin(), Ordered.end(), [](const auto& A, const auto& B)
+					 { return A.first > B.first; });
+	std::transform(Ordered.begin(), Ordered.end(), Layer.begin(), [](const auto& Entry)
+				   { return Entry.second; });
+
+	Charts HeightOrder;
+	if (Fast)
+	{
+		HeightOrder = Layer;
+		std::stable_sort(HeightOrder.begin(), HeightOrder.end(), ByHeight);
+	}
+
+	// Limit size sorting to a fraction of a page. A global size sort would
+	// separate small charts from their neighbours across multiple atlases.
+	const u32 Budget = u32(gCompilerMode.LC_sizeLmaps) * gCompilerMode.LC_sizeLmaps / 4;
+	for (auto Begin = Layer.begin(); Begin != Layer.end();)
+	{
+		auto End = Begin;
+		u32 Area = 0;
+		do
 		{
-			std::sort(Layer.begin(), Layer.end(), [](CDeflector* d1, CDeflector* d2) { return d1->layer.height < d2->layer.height; });
- 			TotalMerged += MergeLmapFast(Layer, lmap);
+			Area += (*End)->layer.Area();
+			++End;
+		} while (End != Layer.end() && Area < Budget);
+
+		if (Fast)
+		{
+			std::stable_sort(Begin, End, ByHeight);
 		}
 		else
 		{
-			std::stable_sort(Layer.begin(), Layer.end(), sort_defl_complex);
-
-			placer_perpixel._InitSurface();
- 			TotalMerged += MergeLmap_Compact(Layer, lmap);
+			std::stable_sort(Begin, End, [](CDeflector* A, CDeflector* B)
+							 { return A->layer.Area() > B->layer.Area(); });
 		}
-		 
- 		lmap->Save(pBuild->path);
-		Progress(1);
- 
-		clMsg("* [Lightmap: %u] : Merging:[%u/%u]  Time(%u ms)",
-			lc_global_data()->lightmaps().size(), 
-			TotalMerged, StartSize, 
-			tStats.GetElapsed_ms()
- 		);
+		Begin = End;
 	}
 
-	// Уменьшаем память !
-	lc_global_data()->g_deflectors().shrink_to_fit();
+	if (Fast && PageCount(Layer) > PageCount(HeightOrder))
+	{
+		Layer.swap(HeightOrder);
+	}
+}
+
+void PackCompact(Charts& Layer, CLightmap* Page)
+{
+	placer_perpixel._InitSurface();
+	xrCriticalSection CaptureLock;
+	xr_atomic_u32 CurrentIndex = 0;
+	xr_atomic_u32 Errors = 0;
+	const size_t Workers = std::max(1, gCompilerMode.ThreadsPerWork);
+	const auto PackCharts = [&](size_t)
+	{
+		while (true)
+		{
+			const u32 Index = CurrentIndex.fetch_add(1);
+			if (Index >= Layer.size() || Errors.load() > 1024)
+			{
+				break;
+			}
+
+			auto* Chart = Layer[Index];
+			auto& Pixels = Chart->layer;
+			if (Errors.load() > 256 && Pixels.Area() > 4)
+			{
+				continue;
+			}
+
+			L_rect Rect;
+			if (placer_perpixel.rect_place_full(Rect, &Pixels))
+			{
+				xrCriticalSectionGuard Guard(CaptureLock);
+				Page->Capture(Chart, Rect.a.x, Rect.a.y, Rect.SizeX(), Rect.SizeY(), false);
+				Chart->bMerged = true;
+				Chart->clear_memory();
+			}
+			else if (Pixels.Area() < 128)
+			{
+				++Errors;
+			}
+
+			if (Index % 16 == 0)
+			{
+				xrCriticalSectionGuard Guard(CaptureLock);
+				Progress(float(std::min(size_t(CurrentIndex.load()), Layer.size())) / float(Layer.size()));
+			}
+		}
+	};
+	xr_parallel_for(size_t(0), Workers, PackCharts);
+}
+
+void PackFast(Charts& Layer, CLightmap* Page)
+{
+	ShelfLayout Layout;
+	for (auto* Chart : Layer)
+	{
+		if (!Layout.Place(Chart, Page))
+		{
+			break;
+		}
+		Chart->bMerged = true;
+	}
+}
+} // namespace LightmapMerge
+
+void CBuild::xrPhase_MergeLM()
+{
+	auto& Layer = lc_global_data()->g_deflectors();
+	Phase("Building Lmaps...");
+	for (auto& Material : materials())
+	{
+		Material.internal_max_area = 0;
+	}
+	for (auto* Chart : Layer)
+	{
+		// Constant lightmaps may consist entirely of border texels.
+		CHECK_OR_EXIT(Chart->layer.Area() != 0, "Lightmap chart has no texels including its border");
+		auto& Material = materials()[Chart->GetBaseMaterial()];
+		Material.internal_max_area = std::max(Chart->layer.Area(), Material.internal_max_area);
+	}
+
+	const bool Fast = gCompilerMode.LC_fast_way;
+	LightmapMerge::OrderCharts(Layer, Fast);
+	const size_t StartSize = Layer.size();
+	while (!Layer.empty())
+	{
+		CTimer Timer;
+		Timer.Start();
+		auto* Page = new CLightmap();
+		lc_global_data()->lightmaps().push_back(Page);
+
+		if (Fast)
+		{
+			LightmapMerge::PackFast(Layer, Page);
+		}
+		else
+		{
+			LightmapMerge::PackCompact(Layer, Page);
+		}
+
+		const auto DeleteMerged = [](CDeflector* Chart)
+		{
+			if (!Chart->bMerged)
+			{
+				return false;
+			}
+			xr_delete(Chart);
+			return true;
+		};
+		const size_t Merged = std::erase_if(Layer, DeleteMerged);
+		CHECK_OR_EXIT(Merged != 0, "Lightmap packing made no progress");
+		if (!Fast)
+		{
+			clMsg("* Lightmap occupancy: %.1f%%", 100.f * placer_perpixel.GetCurrFilled());
+		}
+		Page->Save(pBuild->path);
+		Progress(1);
+		clMsg("* [Lightmap: %zu] : Merging:[%zu/%zu] Time(%u ms)", lc_global_data()->lightmaps().size(), StartSize - Layer.size(), StartSize, Timer.GetElapsed_ms());
+	}
+	Layer.shrink_to_fit();
 }
