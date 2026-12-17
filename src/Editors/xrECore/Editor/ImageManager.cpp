@@ -239,6 +239,12 @@ bool CImageManager::MakeGameTexture(ETextureThumbnail* THM, const char* game_nam
 		return false;
 	}
 
+	// A generated LOD writes exactly one DDS. Register it without remounting all addons.
+	if (xr_string_view(THM->Name()).starts_with("lod\\") && THM->_Format().type == STextureParams::ttImage)
+	{
+		return FS.TryLoad(game_name);
+	}
+
 	string_path Path = {};
 	FS.update_path(Path, _game_textures_, "");
 
@@ -438,6 +444,36 @@ void CImageManager::WriteAssociation(CInifile* ltx_ini, const char* base_name, c
 void CImageManager::SynchronizeTexture(const char* tex_name, time_t age)
 {
 	AStringVec modif;
+	if (xr_string_view(tex_name).starts_with("lod\\"))
+	{
+		string_path Source, Destination;
+		FS.update_path(Source, _textures_, tex_name);
+		FS.update_path(Destination, _game_textures_, EFS.ChangeFileExt(tex_name, ".dds").c_str());
+
+		U32Vec Pixels;
+		u32 Width, Height, Alpha;
+		if (!LoadRawImage(Source, Pixels, Width, Height, Alpha))
+		{
+			return;
+		}
+
+		ETextureThumbnail Thumbnail(tex_name);
+		if (Thumbnail._Width() != Width || Thumbnail._Height() != Height)
+		{
+			MakeThumbnailImage(&Thumbnail, Pixels.data(), Width, Height, Alpha);
+		}
+		if (!Thumbnail.Valid() || !MakeGameTexture(&Thumbnail, Destination, Pixels.data()))
+		{
+			Msg("! LOD: failed to save '%s'", tex_name);
+			return;
+		}
+		Thumbnail.Save(age);
+		FS.set_file_age(Destination, age);
+		modif.push_back(EFS.ChangeFileExt(tex_name, "").c_str());
+		EDevice->Resources->ED_UpdateTextures(&modif);
+		return;
+	}
+
 	FS_FileSet t_map;
 	FS_File				F(tex_name); F.time_write = age;
 	t_map.insert		(F);
@@ -605,8 +641,13 @@ void CImageManager::ApplyBorders(U32Vec& tgt_data, u32 w, u32 h)
 	U32Vec border_pixels 		= tgt_data;
 	for (U32It it=tgt_data.begin(); it!=tgt_data.end(); it++)
 		*it=(color_get_A(*it)>200)?subst_alpha(*it,0xFF):subst_alpha(*it,0x00);
-	for (u32 ref=254; ref>0; ref--)
-		_ApplyBorders(tgt_data,w,h,ref);
+	for (u32 ref = 254; ref > 0; --ref)
+	{
+		if (!_ApplyBorders(tgt_data, w, h, ref))
+		{
+			break;
+		}
+	}
 	for (int t=0; t<int(tgt_data.size()); t++)
 		tgt_data[t]=subst_alpha(tgt_data[t],color_get_A(border_pixels[t]));
 }
@@ -817,4 +858,3 @@ bool CImageManager::CreateSmallerCubeMap(const char* src_name, const char* dst_n
 	}
 	return false;
 }
-
