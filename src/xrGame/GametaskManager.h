@@ -17,7 +17,7 @@ class CGameTaskManager
 		eMultipleTasks = (1 << 1),
 	};
 	Flags8					m_flags;
-	u32						m_actual_frame;
+	u32						m_actual_frame = u32(-1);
 protected:
 	void					UpdateActiveTask				();
 public:
