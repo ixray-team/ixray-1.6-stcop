@@ -3,6 +3,8 @@
 #include "DLSSWrapper.h"
 #include "../../../xrCore/Platform/OSVersion.h"
 
+// CRender::destroy releases NGX before device teardown. DLL shutdown is too late.
+static_assert(std::is_trivially_destructible_v<DLSSWrapper>);
 DLSSWrapper g_DLSSWrapper;
 
 extern ENGINE_API u32 ps_render_scale_preset;
@@ -357,9 +359,4 @@ bool DLSSWrapper::Draw(const DrawParameters& params)
 #endif
 
 	return true;
-}
-
-DLSSWrapper::~DLSSWrapper()
-{
-	Destroy();
 }
