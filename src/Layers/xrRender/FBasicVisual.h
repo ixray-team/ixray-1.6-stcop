@@ -45,6 +45,7 @@ public:
     ogf_desc					desc		;
 #endif
 
+	u16 LevelShaderId = 0;
 	shared_str					dbg_name	;
 	virtual shared_str	_BCL	getDebugName() { return dbg_name; }
 

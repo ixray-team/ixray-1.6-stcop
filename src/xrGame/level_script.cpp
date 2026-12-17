@@ -9,6 +9,7 @@
 #include "StdAfx.h"
 #include "pch_script.h"
 #include "Level.h"
+#include "TextureProfiles.h"
 #include "Actor.h"
 #include "script_game_object.h"
 #include "patrol_path_storage.h"
@@ -1868,6 +1869,7 @@ static bool isUsedKeypressOnStart()
 #pragma optimize("s",on)
 void CLevel::script_register(lua_State *L)
 {
+	CTextureProfiles::ScriptRegister(L);
 	class_<CEnvDescriptor>("CEnvDescriptor")
 		.def_readonly("fog_density",			&CEnvDescriptor::fog_density)
 		.def_readonly("far_plane",				&CEnvDescriptor::far_plane),

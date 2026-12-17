@@ -2,6 +2,8 @@
 #define GamePersistentH
 #pragma once
 
+#include "TextureProfiles.h"
+
 #include "../xrEngine/IGame_Persistent.h"
 class CMainMenu;
 class CUICursor;
@@ -53,6 +55,7 @@ class CGamePersistent:
 	void				UpdateDof				();
 
 public:
+	CTextureProfiles Profiles;
 	xr_vector<xr_shared_ptr<CParticlesObject>> ps_active;
 	xr_vector<xr_shared_ptr<CParticlesObject>> ps_active_deffer;
 	xr_vector<xr_shared_ptr<CParticlesObject>> ps_needtoplay;
@@ -113,4 +116,3 @@ public:
 IC CGamePersistent&		GamePersistent()		{ return *((CGamePersistent*) g_pGamePersistent);			}
 
 #endif //GamePersistentH
-

@@ -164,6 +164,7 @@ private:
 	xr_delegate<void()> GetGameRenderPreparation() override;
 	void ResetSceneCapture();
 	friend class StaticSceneCapture;
+	friend class CResourceManager;
 	void PrepareGameRendering();
 	SubspaceCapture::Graph* QueueSubspace(SubspaceCapture::ViewType Type, u32 Index, IRender_Sector* Sector,
 		const Fmatrix& Transform, const Fvector& Origin, const R_dsgraph::StaticGraphOptions& Options, ISpatialShared Spot = {});

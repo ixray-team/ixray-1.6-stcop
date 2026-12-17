@@ -574,6 +574,13 @@ void dxRenderDeviceRender::ReloadTextures()
 	RCache.Invalidate();
 }
 
+void dxRenderDeviceRender::ApplyTextureProfiles(const xr_map<xr_string, xr_string>& Overrides)
+{
+#ifndef _EDITOR
+	Resources->ApplyTextureProfiles(Overrides);
+#endif
+}
+
 void dxRenderDeviceRender::PostCreate()
 {
 	R_ASSERT2(Resources, "must be valid or early calling");

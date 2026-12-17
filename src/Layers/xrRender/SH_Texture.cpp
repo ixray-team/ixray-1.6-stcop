@@ -151,6 +151,7 @@ void CTexture::SetSurfaceFromTexture(CTexture* Source)
 	_RELEASE(m_pSRView);
 	_RELEASE(pSurface);
 	pSurface = Surface;
+	IsExternalSurface = Surface != nullptr;
 	m_pSRView = View;
 }
 #endif
@@ -526,11 +527,12 @@ void CTexture::Load()
 	else
 	{
 		// Normal texture
+		const char* FileName = DEV->ResolveTexture(*cName);
 		u32	mem = 0;
 #ifdef USE_DX11
-		pSurface = ::RImplementation.texture_load(*cName, mem, true);
+		pSurface = ::RImplementation.texture_load(FileName, mem, true);
 #else
-		IDirect3DBaseTexture9* baseTexture = ::RImplementation.texture_load(*cName, mem);
+		IDirect3DBaseTexture9* baseTexture = ::RImplementation.texture_load(FileName, mem);
 		if (baseTexture) {
 			// Create RHITextureDesc for the loaded texture
 			RHITextureDesc rhiDesc;

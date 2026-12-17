@@ -243,6 +243,29 @@ public:
 	SGeometry*		CreateGeom				(u32 FVF				, IRHIBuffer* vb, IRHIBuffer* ib);
 	void			DeleteGeom				(const SGeometry* VS		);
 	void			DeferredLoad			(bool E)					{ bDeferredLoad=E;	}
+private:
+	using TextureMap = xr_map<xr_string, xr_string>;
+	struct LevelMaterial
+	{
+		u32 Index;
+		xr_string ShaderName;
+		xr_string Textures;
+	};
+
+	TextureMap Profiles;
+	TextureMap Active;
+	xr_string LevelPrefix;
+	xr_vector<LevelMaterial> Materials;
+	void RefreshProfiles();
+	void ReloadTextures(const TextureMap* Previous);
+	xr_string ResolveMaterial(const LevelMaterial& Material) const;
+
+public:
+	void ApplyTextureProfiles(const TextureMap& Overrides);
+	void BeginLevelProfiles();
+	void EndLevelProfiles();
+	Shader* CreateLevelShader(u32 Index, const char* Name, const char* Textures);
+	const char* ResolveTexture(const char* Name) const;
 	void ReloadTextures();
 	void			DeferredUpload			();
 	void			DeferredUnload			();
