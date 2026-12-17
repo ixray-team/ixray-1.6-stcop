@@ -300,10 +300,16 @@ void CBlender_Compile::r_Pass(const char* _vs, const char* _gs, const char* _ps,
 
     PassSET_ZB(bZtest, bZwrite);
     PassSET_Blend(bABlend, abSRC, abDST, aTest, aRef);
-    PassSET_LightFog(false, bFog);
-
     SPS* ps = DEV->_CreatePS(_ps);
     SVS* vs = DEV->_CreateVS(_vs);
+#if RENDER == R_R1
+	// A second, depth-based D3D9 fog blend would vary with camera rotation.
+	if (bFog && ps->constants.get("fog_color"))
+	{
+		bFog = false;
+	}
+#endif
+    PassSET_LightFog(false, bFog);
     dest.ps = ps;
     dest.vs = vs;
     ctable.merge(&ps->constants);
