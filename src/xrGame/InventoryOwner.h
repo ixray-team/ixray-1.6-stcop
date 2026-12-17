@@ -149,7 +149,7 @@ protected:
 
 	bool m_bAllowTalk = true;
 	bool m_bAllowTrade = true;
-	bool m_bAllowInvUpgrade;
+	bool m_bAllowInvUpgrade = false;
 	bool m_bHeadRotate = true;
 
 	u16	m_tmp_active_slot_num = NO_ACTIVE_SLOT;
