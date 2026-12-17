@@ -297,6 +297,7 @@ active = walker@scientist_return_out_rest
 
 [walker@scientist_return_out_rest]
 path_walk = door_2_walk
+on_info = {+yan_find_scientist_done} walker@go_away
 on_signal = doors_close | walker@go_to_scientist %-yan_scientist_door_2_open%
 combat_ignore_cond = always
 danger = danger_condition@1
@@ -309,6 +310,7 @@ meet = no_meet
 [walker@go_to_scientist]
 path_walk = ucheniy_talk_walk
 path_look = ucheniy_talk_look
+on_info = {+yan_find_scientist_done} walker@go_away
 combat_ignore_cond = always
 on_signal = arrived | remark@talk_about_research %+yan_find_scientist_done%
 danger = danger_condition@1
@@ -328,8 +330,9 @@ wounded = wounded@ignore_scientist
 meet = no_meet
 
 [walker@go_away]
-path_walk = bunker_walk
+path_walk = offline_walk
 path_look = bunker_look
+meet = meet@scientist
 combat_ignore_cond = always
 def_state_moving = walk
 def_state_moving1 = walk
