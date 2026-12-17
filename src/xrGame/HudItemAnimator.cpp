@@ -35,7 +35,7 @@ void CHudItemAnimator::Update()
 	{
 		m_manager->SetTargetAnimator(this);
 		bool wpn_hide = !g_player_hud->attached_item(0) && !m_manager->Parent()->inventory().ActiveItem() && !m_manager->Parent()->inventory().GetNextActiveSlot() && !m_manager->Parent()->inventory().GetActiveSlot();
-		if (wpn_hide && g_player_hud->GetAnimator() == nullptr && !g_player_hud->attached_item(1))
+		if (wpn_hide && g_player_hud->GetAnimator() == nullptr && !g_player_hud->attached_item(1) && !g_player_hud->IsBareVisible())
 		{
 			PlayMotion();
 		}
@@ -415,7 +415,7 @@ void CBurnAnimator::Update()
 	{
 		m_manager->SetTargetAnimator(this);
 		bool wpn_hide = !g_player_hud->attached_item(0) && !m_manager->Parent()->inventory().ActiveItem() && !m_manager->Parent()->inventory().GetNextActiveSlot() && !m_manager->Parent()->inventory().GetActiveSlot();
-		if (wpn_hide && g_player_hud->GetAnimator() == nullptr && !g_player_hud->attached_item(1))
+		if (wpn_hide && g_player_hud->GetAnimator() == nullptr && !g_player_hud->attached_item(1) && !g_player_hud->IsBareVisible())
 		{
 			PlayAnimBurn();
 		}

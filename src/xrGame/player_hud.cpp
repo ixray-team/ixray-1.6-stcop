@@ -2329,7 +2329,7 @@ void player_hud::UpdateBareSprint()
 	const bool EmptyHands = m_model && !m_attached_items[0] && !m_attached_items[1] && !m_animator_item;
 	const u32 MoveState = Actor() ? Actor()->GetMovementState(ACTOR_DEFS::EMovementStates::eReal) : 0;
 	const bool BareSprintMove = (MoveState & ACTOR_DEFS::EMoveCommand::mcSprint) && !(MoveState & (ACTOR_DEFS::EMoveCommand::mcJump | ACTOR_DEFS::EMoveCommand::mcFall));
-	const MotionID BareRun = EmptyHands && m_need_reload && BareSprintIdle.size() && Actor() && Actor()->inventory().GetNextActiveSlot() == NO_ACTIVE_SLOT && BareSprintMove ? m_model->ID_Cycle_Safe(BareSprintIdle) : MotionID();
+	const MotionID BareRun = EmptyHands && m_need_reload && BareSprintIdle.size() && Actor() && Actor()->inventory().GetNextActiveSlot() == NO_ACTIVE_SLOT && !Actor()->HudAnimator()->TargetAnimator() && BareSprintMove ? m_model->ID_Cycle_Safe(BareSprintIdle) : MotionID();
 	if (BareRun.valid() != BareSprint)
 	{
 		BareSprint = BareRun.valid();
