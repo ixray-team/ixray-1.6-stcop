@@ -3212,7 +3212,10 @@ void CCar::LoadExplosionAndDriverDefinitions(CInifile* ini, IKinematics* pKinema
 	if (ini->section_exist("explosion"))
 		CExplosive::Load(ini, "explosion");
 
-	m_sits_transforms.set(pKinematics->LL_GetTransform(pKinematics->LL_BoneID(ini->read_if_exists<str_c>("car_definition", "driver_place", pKinematics->LL_BoneName_dbg(pKinematics->LL_GetBoneRoot())))));
+	const u16 DriverBone = pKinematics->LL_BoneID(ini->read_if_exists<str_c>("car_definition", "driver_place", pKinematics->LL_BoneName_dbg(pKinematics->LL_GetBoneRoot())));
+	const Fmatrix DriverBoneTransform = pKinematics->LL_GetTransform(DriverBone);
+	DriverSeatRestPosition.set(DriverBoneTransform.c);
+	m_sits_transforms.set(DriverBoneTransform);
 
 	Fmatrix	driver_xform_tune;
 	Fvector driver_direction = (ini->read_if_exists<Fvector3>("car_definition", "driver_direction", Fvector().set(0.0f, 0.0f, 0.0f)));
@@ -3331,7 +3334,9 @@ void CCar::LoadPassengerDefinitions(CInifile* ini, IKinematics* pKinematics)
 
 		SPassengerSeat& Seat = Seats[Number];
 		Seat.BoneId = Bone;
-		Seat.SeatTransform.set(pKinematics->LL_GetTransform(Bone));
+		const Fmatrix BoneTransform = pKinematics->LL_GetTransform(Bone);
+		Seat.RestPosition.set(BoneTransform.c);
+		Seat.SeatTransform.set(BoneTransform);
 
 		string64 LineName;
 		xr_sprintf(LineName, "passenger_position_%u", Number);
@@ -3381,12 +3386,29 @@ Fvector CCar::CurrentFirstPersonCameraPosition() const
 		return Position;
 	}
 
+	Fvector LegacyPosition;
+	const Fvector* RestPosition = &DriverSeatRestPosition;
 	if (m_current_seat >= 0 && m_current_seat < s16(m_passenger_seats.size()))
 	{
-		return m_passenger_seats[size_t(m_current_seat)].CameraPosition;
+		const SPassengerSeat& Seat = m_passenger_seats[size_t(m_current_seat)];
+		LegacyPosition = Seat.CameraPosition;
+		RestPosition = &Seat.RestPosition;
+	}
+	else
+	{
+		LegacyPosition = m_camera_position[EctFirstCam];
 	}
 
-	return m_camera_position[EctFirstCam];
+	// Legacy camera_pos_firsteye* points are car-space points authored around
+	// the seat bone rest position. Rotate that offset with the occupied seat
+	// bone and direction/position tune, just like the seat transform rotates
+	// the actor. An unrotated bone with zero tune keeps the old result.
+	const Fmatrix& SeatTransform = CurrentSeatTransform();
+	Fvector Offset;
+	Offset.sub(LegacyPosition, *RestPosition);
+	SeatTransform.transform_dir(Offset);
+	Offset.add(SeatTransform.c);
+	return Offset;
 }
 
 s16 CCar::SelectEntrySeat(const Fvector& enter_pos)
