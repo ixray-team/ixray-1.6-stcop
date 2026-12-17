@@ -1,68 +1,85 @@
-//---------------------------------------------------------------------------
 #include "stdafx.h"
-
 
 #include "UI_ToolsCustom.h"
 #include "ui_main.h"
-#include "../Layers/xrRender/ResourceManager.h"
-#include "../Layers/xrRender/dxRenderDeviceRender.h"
 
-bool CEditorRenderDevice::MakeScreenshot(U32Vec& pixels, u32 width, u32 height)
+bool CEditorRenderDevice::MakeScreenshot(U32Vec& Pixels, u32 Width, u32 Height)
 {
-	if (!b_is_Ready) return false;
+	if (!b_is_Ready || !Width || !Height)
+	{
+		return false;
+	}
 
-    // free managed resource
-    Resources->Evict();
+	IDirect3DSurface9* OldTarget = nullptr;
+	IDirect3DSurface9* OldDepth = nullptr;
+	IDirect3DSurface9* Target = nullptr;
+	IDirect3DSurface9* Depth = nullptr;
+	IDirect3DSurface9* Readback = nullptr;
+	D3DVIEWPORT9 Viewport{};
+	D3DSURFACE_DESC DepthDesc{};
+	DWORD WriteMask = 0;
+	xr_scope_exit Release([&]()
+	{
+		_RELEASE(Readback);
+		_RELEASE(Depth);
+		_RELEASE(Target);
+		_RELEASE(OldDepth);
+		_RELEASE(OldTarget);
+	});
 
-    IDirect3DSurface9* 	poldZB=nullptr;
-   // IDirect3DSurface9* 	pZB=0;
-    IDirect3DSurface9* 	pRT=nullptr;
-    IDirect3DSurface9* 	poldRT=nullptr;
-    D3DVIEWPORT9		oldViewport;
-    SetRS(D3DRS_COLORWRITEENABLE,D3DCOLORWRITEENABLE_ALPHA|D3DCOLORWRITEENABLE_BLUE|D3DCOLORWRITEENABLE_GREEN|D3DCOLORWRITEENABLE_RED);
-    CHK_DX(REDevice->GetRenderTarget(0,&poldRT));
-    CHK_DX(REDevice->GetDepthStencilSurface(&poldZB));
-    CHK_DX(REDevice->GetViewport(&oldViewport));
+	DepthDesc.Format = D3DFMT_D24S8;
+	if (SUCCEEDED(REDevice->GetDepthStencilSurface(&OldDepth)) && OldDepth)
+	{
+		OldDepth->GetDesc(&DepthDesc);
+	}
+	if (FAILED(REDevice->GetRenderTarget(0, &OldTarget)) ||
+		FAILED(REDevice->GetViewport(&Viewport)) ||
+		FAILED(REDevice->GetRenderState(D3DRS_COLORWRITEENABLE, &WriteMask)) ||
+		FAILED(REDevice->CreateRenderTarget(Width, Height, D3DFMT_A8R8G8B8, D3DMULTISAMPLE_NONE, 0, false, &Target, nullptr)) ||
+		FAILED(REDevice->CreateDepthStencilSurface(Width, Height, DepthDesc.Format, D3DMULTISAMPLE_NONE, 0, true, &Depth, nullptr)) ||
+		FAILED(REDevice->CreateOffscreenPlainSurface(Width, Height, D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM, &Readback, nullptr)))
+	{
+		return false;
+	}
 
-	CHK_DX(REDevice->CreateRenderTarget(width,height,D3DFMT_A8R8G8B8,D3DMULTISAMPLE_NONE,0,false,&pRT,nullptr));
-	CHK_DX(REDevice->SetRenderTarget(0,pRT));
+	xr_scope_exit Restore([&]()
+	{
+		CHK_DX(REDevice->SetRenderTarget(0, OldTarget));
+		CHK_DX(REDevice->SetDepthStencilSurface(OldDepth));
+		CHK_DX(REDevice->SetViewport(&Viewport));
+		SetRS(D3DRS_COLORWRITEENABLE, WriteMask);
+	});
 
-	UI->PrepareRedraw	();
-    EDevice->Begin		();
-    Tools->Render		();
-    EDevice->End			();
+	UI->PrepareRedraw();
+	if (!Begin())
+	{
+		return false;
+	}
+	{
+		xr_scope_exit Finish([&]() { End(); });
+		// Begin clears the RHI viewport. Bind and clear the private D3D9 surfaces afterwards.
+		SetRS(D3DRS_COLORWRITEENABLE, D3DCOLORWRITEENABLE_ALPHA | D3DCOLORWRITEENABLE_BLUE | D3DCOLORWRITEENABLE_GREEN | D3DCOLORWRITEENABLE_RED);
+		if (FAILED(REDevice->SetRenderTarget(0, Target)) ||
+			FAILED(REDevice->SetDepthStencilSurface(Depth)) ||
+			FAILED(REDevice->Clear(0, nullptr, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, EPrefs->scene_clear_color, 1.f, 0)))
+		{
+			return false;
+		}
+		Tools->Render();
+	}
 
-	// Create temp-surface
-	IDirect3DSurface9*	pFB;
-	R_CHK(REDevice->CreateOffscreenPlainSurface(
-		width,height,D3DFMT_A8R8G8B8,D3DPOOL_SYSTEMMEM,&pFB,NULL));
-	R_CHK(REDevice->GetRenderTargetData(pRT, pFB));
-
-	D3DLOCKED_RECT	D;
-	R_CHK(pFB->LockRect(&D,nullptr,D3DLOCK_NOSYSLOCK));
-	pixels.resize(width*height);
-	// Image processing
-	u32* pPixel	= (u32*)D.pBits;
-
-    u32* it 		= pixels.data();
-    for (int h=height-1; h>=0; h--,it+=width){
-        LPDWORD dt 	= LPDWORD(size_t(pPixel)+ size_t(D.Pitch*h));
-        CopyMemory	(it,dt,sizeof(u32)*width);
-    }
-
-    R_CHK(pFB->UnlockRect());
-
-	CHK_DX(REDevice->SetDepthStencilSurface(poldZB));
-    CHK_DX(REDevice->SetRenderTarget(0,poldRT));
-    CHK_DX(REDevice->SetViewport(&oldViewport));
-
-    //_RELEASE(pZB);
-    _RELEASE(poldZB);
-    _RELEASE(pFB);
-    _RELEASE(pRT);
-    _RELEASE(poldRT);
-
-    return true;
+	D3DLOCKED_RECT Rect{};
+	if (FAILED(REDevice->GetRenderTargetData(Target, Readback)) ||
+		FAILED(Readback->LockRect(&Rect, nullptr, D3DLOCK_READONLY)))
+	{
+		return false;
+	}
+	xr_scope_exit Unlock([&]() { CHK_DX(Readback->UnlockRect()); });
+	Pixels.resize(Width * Height);
+	for (u32 Y = 0; Y < Height; ++Y)
+	{
+		const u8* Row = static_cast<const u8*>(Rect.pBits) + size_t(Rect.Pitch) * (Height - 1 - Y);
+		std::memcpy(Pixels.data() + Y * Width, Row, Width * sizeof(u32));
+	}
+	return true;
 }
-
-
