@@ -184,11 +184,13 @@ void CUIFrameWindow::DrawElements()
 	UI().ClientToScreenScaled	(rect.lt);
 	UI().ClientToScreenScaled	(rect.rb);
 	
+	if (rect.width() <= 0.0f || rect.height() <= 0.0f)
+		return;
+
 	Fvector2 back_len			= {0.0f, 0.0f};
 	u32 rect_count				= 4; //lt+rt+lb+rb
-	back_len.x					= rect.width()-m_tex_rect[fmLT].width()-m_tex_rect[fmRT].width();
-	back_len.y					= rect.height()-m_tex_rect[fmLT].height()-m_tex_rect[fmRB].height();
-	R_ASSERT					(back_len.x+EPS_L>=0.0f && back_len.y+EPS_L>=0.0f);
+	back_len.x					= std::max(0.0f, rect.width() - m_tex_rect[fmLT].width() - m_tex_rect[fmRT].width());
+	back_len.y					= std::max(0.0f, rect.height() - m_tex_rect[fmLT].height() - m_tex_rect[fmRB].height());
 	
 	u32 cnt =0;
 	if(back_len.x>0.0f)//top+bottom

@@ -15,6 +15,9 @@ endif()
 add_compile_definitions(_GNU_SOURCE) # mremap
 
 if(LINUX)
+    set(CMAKE_DISABLE_FIND_PACKAGE_OpenMP TRUE)
+    add_link_options(-lstdc++exp)
+    string(APPEND CMAKE_SHARED_LINKER_FLAGS " -Wl,-Bsymbolic-functions")
     set(GccCompatibilityHeader "${CMAKE_CURRENT_BINARY_DIR}/gcc_compatibility.h")
     file(CONFIGURE OUTPUT "${GccCompatibilityHeader}" CONTENT [=[
 #pragma once
