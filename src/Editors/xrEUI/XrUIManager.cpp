@@ -30,26 +30,38 @@ void LoadImGuiFont(const char* Font)
 	LazyFonts.push_back(Font);
 }
 
-void LoadImGuiFontBase(const char* Font, float scale)
+void LoadImGuiFontBase(const char* Font)
 {
-	string_path FullPath;
-	xr_string FixFontName = "editors\\" + xr_string(Font);
-	FS.update_path(FullPath, _game_fonts_, FixFontName.data());
-	ImFontConfig FontConfig = {};
-	FontConfig.OversampleH = 3;
-
-	if (FS.TryLoad(FullPath))
+	ImGuiIO& Io = ImGui::GetIO();
+	auto Entry = FontsStorage.find(Font);
+	if (Entry == FontsStorage.end())
 	{
-		if (!FontsStorage.contains(Font))
+		const xr_string FontPath = "editors\\" + xr_string(Font);
+		auto Reader = FS.rg_open(_game_fonts_, FontPath.c_str());
+		// AddFontFromMemoryTTF requires a signed int size greater than 100 bytes.
+		if (!Reader || Reader->length() <= 100 || Reader->length() > INT_MAX)
 		{
-			FontsStorage[Font] = ImGui::GetIO().Fonts->AddFontFromFileTTF(Platform::ANSI_TO_UTF8(FullPath).c_str(), XRay::ImGui::GetEditorSize(XRay::ImGui::EEditorSizes::FontSize), &FontConfig, ImGui::GetIO().Fonts->GetGlyphRangesCyrillic());
+			Msg("! Cannot read editor font [%s]", FontPath.c_str());
+			return;
 		}
 
-		ImCurrentFont = Font;
-		//ImGui::GetIO().Fonts->AddFontDefault(&FontsStorage[Font]);
-
-		ImGui::GetIO().FontDefault = FontsStorage[Font];
+		ImFontConfig FontConfig = {};
+		ImFormatString(FontConfig.Name, sizeof(FontConfig.Name), "%s", Platform::ANSI_TO_UTF8(Font).c_str());
+		FontConfig.OversampleH = 3;
+		// ImGui copies borrowed data before the FS reader closes.
+		FontConfig.FontDataOwnedByAtlas = false;
+		const float FontSize = XRay::ImGui::GetEditorSize(XRay::ImGui::EEditorSizes::FontSize);
+		ImFont* LoadedFont = Io.Fonts->AddFontFromMemoryTTF(Reader->pointer(), static_cast<int>(Reader->length()), FontSize, &FontConfig, Io.Fonts->GetGlyphRangesCyrillic());
+		if (!LoadedFont)
+		{
+			Msg("! Cannot load editor font [%s]", FontPath.c_str());
+			return;
+		}
+		Entry = FontsStorage.emplace(Font, LoadedFont).first;
 	}
+
+	ImCurrentFont = Font;
+	Io.FontDefault = Entry->second;
 }
 
 void XrUIManager::Initialize(HWND hWnd, IDirect3DDevice9* device, const char* ini_path)
@@ -80,18 +92,25 @@ void XrUIManager::Initialize(HWND hWnd, IDirect3DDevice9* device, const char* in
 	FS_FileSet Files;
 	string_path Fonts = {};
 	FS.update_path(Fonts, _game_fonts_, "editors\\");
-	FS.file_list(Files, Fonts, 1, "*.ttf");
+	FS.file_list(Files, Fonts, FS_ListFiles, "*.ttf");
 
 	auto OldFont = ImCurrentFont;
 	for (auto& File : Files)
 	{
 		xr_string FileName = xr_path(File.name).xfilename();
-		LoadImGuiFontBase(FileName.c_str(), m_ScaleDpi);
+		LoadImGuiFontBase(FileName.c_str());
 	}
 
-	if (!OldFont.empty())
+	if (io.Fonts->Fonts.empty())
 	{
-		ImCurrentFont = OldFont;
+		Msg("! No editor fonts loaded, using ImGui default font");
+		ImCurrentFont = "Default";
+		io.FontDefault = io.Fonts->AddFontDefault();
+		FontsStorage[ImCurrentFont] = io.FontDefault;
+	}
+	else if (FontsStorage.contains(OldFont))
+	{
+		LoadImGuiFontBase(OldFont.c_str());
 	}
 
 	io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
@@ -112,6 +131,7 @@ void XrUIManager::Initialize(HWND hWnd, IDirect3DDevice9* device, const char* in
 
 void XrUIManager::Destroy()
 {
+	FontsStorage.clear();
 	ImGui_ImplDX9_Shutdown();
 	ImGui_ImplSDL3_Shutdown();
 	ImGui::DestroyContext();
@@ -129,7 +149,7 @@ void XrUIManager::BeginFrame()
 {
 	for (auto str : LazyFonts)
 	{
-		LoadImGuiFontBase(str.c_str(), m_ScaleDpi);
+		LoadImGuiFontBase(str.c_str());
 	}
 
 	LazyFonts.clear();
