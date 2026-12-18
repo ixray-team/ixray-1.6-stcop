@@ -464,6 +464,25 @@ void CDetailManager::hw_Render_dump(const Fvector4& wave, const Fvector4& wind, 
 		return;
 	}
 
+	// Tint constants may belong to a different buffer after a material change.
+	// Flush once per material, keeping the per-instance batch draws unchanged.
+	const bool TrampleEnabled = !EditorMode && ps_trample_enabled;
+	const bool FlushTint = !EditorMode && !phase_shmap && !RImplementation.IsSecondaryScene && LightingModeIsDynamicRender();
+	auto BindDetail = [&](CDetail& Detail)
+	{
+		RCache.set_Element(Detail.shader->E[lod_id], 0);
+		if (TrampleEnabled)
+		{
+			Fvector4 Trample;
+			Trample.set(ps_trample_bend, ps_trample_squash, 0.0f, 0.0f);
+			RCache.set_c("trample_params", Trample);
+		}
+		if (FlushTint || TrampleEnabled)
+		{
+			RCache.FlushConstants();
+		}
+	};
+
 	const CFrustum* Lens = !phase_shmap && RImplementation.IsScopeViewPass() ? &RImplementation.GetScopeFrustum() : nullptr;
 	if (Lens || (phase_shmap && L))
 	{
@@ -477,13 +496,7 @@ void CDetailManager::hw_Render_dump(const Fvector4& wave, const Fvector4& wind, 
 			u32 totalInstances = items.size();
 			if (totalInstances == 0) continue;
 
-			RCache.set_Element(Object.shader->E[lod_id], 0);
-			if (!EditorMode && ps_trample_enabled)
-			{
-				Fvector4 tp_val; tp_val.set(ps_trample_bend, ps_trample_squash, 0.0f, 0.0f);
-				RCache.set_c("trample_params", tp_val);
-				RCache.FlushConstants();
-			}
+			BindDetail(Object);
 
 			auto it = DetailInstanceBuffers.lower_bound(totalInstances);
 
@@ -553,13 +566,7 @@ void CDetailManager::hw_Render_dump(const Fvector4& wave, const Fvector4& wind, 
 			for (CDetail* DPtr : objects)
 			{
 				CDetail& D = *DPtr;
-				RCache.set_Element(D.shader->E[lod_id], 0);
-				if (!EditorMode && ps_trample_enabled)
-				{
-					Fvector4 tp_val; tp_val.set(ps_trample_bend, ps_trample_squash, 0.0f, 0.0f);
-					RCache.set_c("trample_params", tp_val);
-					RCache.FlushConstants();
-				}
+				BindDetail(D);
 				u32 buff_size = D.m_items[render_key][var_id].size();
 				if (buff_size)
 				{
@@ -574,13 +581,7 @@ void CDetailManager::hw_Render_dump(const Fvector4& wave, const Fvector4& wind, 
 			for (CDetail* ObjectPtr : objects)
 			{
 				CDetail& Object = *ObjectPtr;
-				RCache.set_Element(Object.shader->E[lod_id], 0);
-				if (!EditorMode && ps_trample_enabled)
-				{
-					Fvector4 tp_val; tp_val.set(ps_trample_bend, ps_trample_squash, 0.0f, 0.0f);
-					RCache.set_c("trample_params", tp_val);
-					RCache.FlushConstants();
-				}
+				BindDetail(Object);
 				auto& items = Object.m_items[render_key][var_id];
 				u32 totalInstances = items.size();
 				if (u32(0) == totalInstances) continue;
