@@ -83,7 +83,7 @@ The engine converts the bone matrix from HUD to world space for the spawn positi
 
 | Setting in the fourth field's section | Default | Effect |
 |---|---|---|
-| `shell_dir` | Bone's local +Z axis | A nonzero vector in weapon-local axes, as for shot ejection. Changes the impulse direction while preserving the object's orientation. |
+| `shell_dir` | With positive speed, the direction of bone motion at the mark. Falls back to the bone’s local +Z axis if stationary or unavailable. | A nonzero vector in weapon-local axes, as for shot ejection. Changes the impulse direction while preserving the object's orientation. |
 | `shell_ejection_speed` | `0` | Nonnegative speed in m/s. Positive values use the standard 0.8–1.2 multiplier. |
 | `shell_ejection_dispersion_angle` | `0` | Cone angle in degrees, clamped to 0–90. |
 
