@@ -1723,10 +1723,11 @@ private:
 	float					m_nitro_wheelie_friction_brp_factor = 1.f;
 	float					m_nitro_switch_boost = 0.7f;
 	float					m_whine_sound_scale = 0.f;
+	float					m_whine_volume_scale = 0.f;
 	float					m_whine_speed = 50.f;
 	float					m_whine_reverse_speed = 50.f;
 	float					m_whine_exterior_volume = 0.9f;
-	bool					m_whine_volume_decrease = true;
+	float					m_whine_volume_decrease = 0.75f;
 	bool					m_pop = false;
 	float					m_pop_time = 0.f;
 	float					m_pop_probability = 0.5f;

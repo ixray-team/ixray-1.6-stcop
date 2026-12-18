@@ -1464,6 +1464,7 @@ void CCar::SCarSound::Whine()
 
 	if (pcar->m_driving_wheels.empty() || Speed <= EPS)
 	{
+		pcar->m_whine_volume_scale = 0.f;
 		if (Sound.is_playing())
 			Sound.stop_deffered(CarDeferredStopFade);
 		return;
@@ -1476,6 +1477,7 @@ void CCar::SCarSound::Whine()
 	if (!std::isfinite(avg_speed))
 	{
 		pcar->m_whine_sound_scale = 0.f;
+		pcar->m_whine_volume_scale = 0.f;
 		if (Sound.is_playing())
 			Sound.stop_deffered(CarDeferredStopFade);
 		return;
@@ -1530,15 +1532,14 @@ void CCar::SCarSound::Whine()
 			if (!std::isfinite(vol))
 				vol = 0.f;
 			clamp(vol, 0.f, 4.f);
-			if (pcar->m_whine_volume_decrease && !UseReverse)
+			if (pcar->m_whine_volume_decrease > 0.f && !UseReverse)
 			{
 				// The gear gain belongs to whine_sound only; a dedicated
 				// whine_reverse_sound keeps its own volume. Reverse still counts
-				// as first gear when it falls back to whine_sound. The gain is
-				// applied to the clamped volume, so it also works on cars with
-				// snd_volume below 1; the mixer still limits the result to 1.
+				// as first gear when it falls back to whine_sound. Each following
+				// gear multiplies the volume by the configured step (0 disables).
 				const size_t Gear = ReverseGear ? 1 : std::max<size_t>(1, pcar->CurrentTransmission());
-				vol *= 1.f / float(Gear);
+				vol *= powf(pcar->m_whine_volume_decrease, float(Gear - 1));
 			}
 
 			float Frequency = pcar->m_whine_sound_scale * boost;
@@ -1546,6 +1547,7 @@ void CCar::SCarSound::Whine()
 				Frequency = 0.01f;
 			clamp(Frequency, 0.01f, 8.f);
 
+			pcar->m_whine_volume_scale = vol;
 			Sound.set_volume(vol * volume);
 			Sound.set_frequency(Frequency);
 			SetSoundPosition(Sound);
@@ -1553,8 +1555,48 @@ void CCar::SCarSound::Whine()
 	}
 	else if (Sound.is_playing())
 	{
-		Sound.set_volume(0.f);
-		Sound.stop_deffered(CarDeferredStopFade);
+		// Fade the loop out with the same inertia as m_whine_sound_scale
+		// instead of muting it in one frame.
+		if (pcar->m_whine_volume_scale <= 0.f)
+			return;
+
+		const float Dt = std::clamp(Device.fTimeDelta, 0.f, 0.1f);
+		pcar->m_whine_volume_scale = (1.f - 2.5f * Dt) * pcar->m_whine_volume_scale;
+		if (!std::isfinite(pcar->m_whine_volume_scale))
+			pcar->m_whine_volume_scale = 0.f;
+		clamp(pcar->m_whine_volume_scale, 0.f, 4.f);
+
+		const float FadeVolume = pcar->m_whine_volume_scale * volume;
+		if (std::isfinite(FadeVolume) && FadeVolume > 0.1f)
+		{
+			// Keep the pitch moving with the wheels while the loop is still
+			// audible; only stop calculating it once the volume hits the cutoff.
+			float boost = 1.f;
+			if (pcar->m_nitro_engage)
+			{
+				boost = 1.04f;
+			}
+
+			pcar->m_whine_sound_scale = (1.f - 2.5f * Dt) * pcar->m_whine_sound_scale + 2.5f * avg_speed * Dt;
+			if (!std::isfinite(pcar->m_whine_sound_scale))
+				pcar->m_whine_sound_scale = 0.f;
+			clamp(pcar->m_whine_sound_scale, 0.f, 4.f);
+
+			float Frequency = pcar->m_whine_sound_scale * boost;
+			if (!std::isfinite(Frequency) || Frequency <= 0.f)
+				Frequency = 0.01f;
+			clamp(Frequency, 0.01f, 8.f);
+
+			Sound.set_volume(FadeVolume);
+			Sound.set_frequency(Frequency);
+			SetSoundPosition(Sound);
+		}
+		else
+		{
+			pcar->m_whine_volume_scale = 0.f;
+			Sound.set_volume(0.f);
+			Sound.stop_deffered(CarDeferredStopFade);
+		}
 	}
 }
 
@@ -1839,7 +1881,7 @@ void CCar::LoadSoundDefinitions(CInifile* ini)
 	m_whine_speed = ini->read_if_exists<float>("car_sound", "whine_speed", m_whine_speed);
 	m_whine_reverse_speed = ini->read_if_exists<float>("car_sound", "whine_reverse_speed", m_whine_speed);
 	m_whine_exterior_volume = ini->read_if_exists<float>("car_sound", "whine_exterior_volume", m_whine_exterior_volume);
-	m_whine_volume_decrease = ini->read_if_exists<bool>("car_sound", "whine_volume_decrease", m_whine_volume_decrease);
+	m_whine_volume_decrease = ini->read_if_exists<float>("car_sound", "whine_volume_decrease", m_whine_volume_decrease);
 
 	auto ClampFinite = [](float& Value, float Low, float High, float Fallback)
 	{
@@ -1877,6 +1919,7 @@ void CCar::LoadSoundDefinitions(CInifile* ini)
 	ClampFinite(m_whine_speed, 0.01f, 1000.f, 50.f);
 	ClampFinite(m_whine_reverse_speed, 0.01f, 1000.f, m_whine_speed);
 	ClampFinite(m_whine_exterior_volume, 0.f, 4.f, 1.f);
+	ClampFinite(m_whine_volume_decrease, 0.f, 1.f, 0.75f);
 }
 
 void CCar::UpdateWheelTireSound(SWheel& Wheel)
