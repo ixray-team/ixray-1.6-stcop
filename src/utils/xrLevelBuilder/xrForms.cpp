@@ -27,7 +27,7 @@ extern int current_format;
 
 void StartupAI();
 void StartupLC();
-void StartupDO();
+void StartupDO(const xr_vector<xr_string>& Levels);
 
 CompilersMode gCompilerMode;
 CJsonSerializer* Serializer = nullptr;
@@ -592,6 +592,24 @@ void Startup(LPSTR lpCmdLine)
 	clMsg("=== Startup: initializing ToastNotify and TaskbarProgress ===");
 	clMsg("* Startup: building level = '%s'", levelName.c_str());
 
+	xr_vector<xr_string> DetailLevels;
+	if (gCompilerMode.DO)
+	{
+		for (const LevelFileData& Level : gCompilerMode.Files)
+		{
+			if (!Level.Select)
+			{
+				continue;
+			}
+			if (!Level.HasBuildFile("build.details"))
+			{
+				clMsg("* [%s] Skipping xrDO: build.details is missing.", Level.Name.c_str());
+				continue;
+			}
+			DetailLevels.push_back(Level.Name);
+		}
+	}
+
 	CToastNotify::Instance().Initialize();
 
 	// Tooltip ��� ������� � ������ ����� (�� ������ ������ ������).
@@ -618,7 +636,7 @@ void Startup(LPSTR lpCmdLine)
 	{
 		++totalActive;
 	}
-	if (gCompilerMode.DO)
+	if (!DetailLevels.empty())
 	{
 		++totalActive;
 	}
@@ -665,7 +683,7 @@ void Startup(LPSTR lpCmdLine)
 			}
 			else if (Type == LCBuildingType::eDO)
 			{
-				StartupDO();
+				StartupDO(DetailLevels);
 			}
 			else if (Type == LCBuildingType::eAI)
 			{
@@ -688,9 +706,9 @@ void Startup(LPSTR lpCmdLine)
 		PhaseEnd();
 
 		// >>> UX-PROGRESS: �������� �� ������ ����� �� �������
-		++completed;
-		if (totalActive > 0)
+		if (active)
 		{
+			++completed;
 			CTaskbarProgress::Instance().SetState(TBPF_NORMAL);
 			CTaskbarProgress::Instance().SetProgress((ULONGLONG)completed, (ULONGLONG)totalActive);
 		}
@@ -699,7 +717,7 @@ void Startup(LPSTR lpCmdLine)
 
 	InitilizeIteration(LCBuildingType::eLC, gCompilerMode.LC, "xrLC Startup");
 	InitilizeIteration(LCBuildingType::eAI, gCompilerMode.AI, "xrAI Startup");
-	InitilizeIteration(LCBuildingType::eDO, gCompilerMode.DO, "xrDO Startup");
+	InitilizeIteration(LCBuildingType::eDO, !DetailLevels.empty(), "xrDO Startup");
 
 	// Show statistic
 	extern xr_string make_time(u32 sec);

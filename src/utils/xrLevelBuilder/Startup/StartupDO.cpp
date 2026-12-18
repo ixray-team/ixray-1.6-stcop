@@ -8,23 +8,13 @@ void xrLight_Details();
 #include "../UI/CompilersUI.h"
 extern CompilersMode gCompilerMode;
 
-void StartupDO()
+void StartupDO(const xr_vector<xr_string>& Levels)
 {
-	for (auto& [Name, Selected] : gCompilerMode.Files)
+	for (const xr_string& Name : Levels)
 	{
-		if (!Selected)
-			continue;
-
-		char name[256];
-		strcpy(name, Name.data());
-		// Load project
-
-		string256 temp;
-		xr_sprintf(temp, "%s - Detail Compiler", name);
-
-		SDL_SetWindowTitle(g_AppInfo.Window, temp);
-
-		FS.get_path("$level$")->_set(name);
+		const xr_string Title = Name + " - Detail Compiler";
+		SDL_SetWindowTitle(g_AppInfo.Window, Title.c_str());
+		FS.get_path("$level$")->_set(Name.c_str());
 
 		Phase("Loading level...");
 		gl_data.xrLoad(gCompilerMode.SkipTHM);

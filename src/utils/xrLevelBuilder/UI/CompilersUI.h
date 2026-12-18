@@ -7,6 +7,8 @@ struct LevelFileData
 {
 	xr_string Name;
 	bool Select = false;
+
+	bool HasBuildFile(const char* File) const;
 };
 
 enum class LCLightmapFormat
