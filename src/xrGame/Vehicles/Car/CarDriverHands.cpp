@@ -39,15 +39,8 @@ namespace
 		return Phase;
 	}
 
-	// Elbow out follows the hand's actual travel in two different ways. A
-	// hand that moves towards the top of the rim keeps the original linear
-	// ramp over the whole half-turn. A hand that goes under the bottom stays
-	// in its configured elbow direction for 45 degrees, then turns outward
-	// over the remaining 135 degrees, so the elbow does not leave the body
-	// right after the grip starts moving down.
-	constexpr float ElbowOutLowerDeadZone = 45.f * PI / 180.f;
-
-	float ElbowOutTravelScale(float HomeAngle, float Travel)
+	// Legacy mode uses linear travel after the lower arc dead zone.
+	float ElbowOutTravelScale(float HomeAngle, float Travel, float ElbowOutLowerDeadZone)
 	{
 		const float AbsTravel = fabsf(Travel);
 
@@ -380,7 +373,7 @@ void CCarDriverHands::Load(const SLoadParams& Params, const shared_str& HandsSec
 
 	if (RegripDebug)
 	{
-		Msg("* [%s] driver hands regrip: enabled=%d trigger=%.1f end=%.1f travel=%.1f lag=%.2f lift=%.2f over=%.2f twist=%.1f start=%.1f forearm=%.2f elbow_out=%.2f wheel_factor=%.2f%s",
+		Msg("* [%s] driver hands regrip: enabled=%d trigger=%.1f end=%.1f travel=%.1f lag=%.2f lift=%.2f over=%.2f twist=%.1f start=%.1f upperarm=%.2f limit=%.1f forearm=%.2f elbow_out=%.2f wheel_factor=%.2f%s",
 			Section,
 			RegripEnabled ? 1 : 0,
 			RegripTrigger,
@@ -391,6 +384,8 @@ void CCarDriverHands::Load(const SLoadParams& Params, const shared_str& HandsSec
 			RegripOverRadial,
 			SteerTwist,
 			SteerTwistStart,
+			UpperArmTwistShare,
+			rad2deg(UpperArmTwistLimit),
 			ForearmTwistShare,
 			ElbowOut,
 			SteerFactor,
@@ -441,6 +436,8 @@ void CCarDriverHands::ReadConfig(const char* Section)
 	RightElbow = pSettings->read_if_exists<Fvector3>(Section, "driver_hands_right_elbow", Fvector().set(0.15f, -0.35f, -0.10f));
 	ElbowOut = pSettings->read_if_exists<float>(Section, "driver_hands_elbow_out", 0.f);
 	clamp(ElbowOut, 0.f, 1.f);
+	const float DeadZoneDegrees = pSettings->read_if_exists<float>(Section, "driver_hands_elbow_out_dead_zone", 45.f);
+	ElbowOutLowerDeadZone = deg2rad(std::clamp(DeadZoneDegrees, 0.f, 179.f));
 
 	// Optional gear shift. The bone belongs to the car visual; the offset
 	// positions the wrist in that bone's local space. GearRotation is a wrist
@@ -498,6 +495,10 @@ void CCarDriverHands::ReadConfig(const char* Section)
 	clamp(SteerTwist, -180.f, 180.f);
 	SteerTwistStart = pSettings->read_if_exists<float>(Section, "driver_hands_steer_twist_start", 90.f);
 	clamp(SteerTwistStart, 0.f, 179.f);
+	UpperArmTwistShare = pSettings->read_if_exists<float>(Section, "driver_hands_steer_twist_upperarm", 0.f);
+	clamp(UpperArmTwistShare, 0.f, 1.f);
+	const float LimitDegrees = pSettings->read_if_exists<float>(Section, "driver_hands_steer_twist_upperarm_limit", 75.f);
+	UpperArmTwistLimit = deg2rad(std::clamp(LimitDegrees, 0.f, 180.f));
 	ForearmTwistShare = pSettings->read_if_exists<float>(Section, "driver_hands_steer_twist_forearm", 0.5f);
 	clamp(ForearmTwistShare, 0.f, 1.f);
 	const bool LegacyTwistAxisExists = pSettings->line_exist(Section, "driver_hands_steer_twist_axis");
@@ -633,6 +634,8 @@ void CCarDriverHands::ResetStates()
 	GearBlend = 0.f;
 	GearStartLocal.identity();
 	LastGearLocal.identity();
+	GearStartPose = {};
+	LastGearPose = {};
 	HasLastGearLocal = false;
 	LeftForearmTwistAngle = 0.f;
 	RightForearmTwistAngle = 0.f;
@@ -1658,8 +1661,8 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 	// meant for the opposite end of the wheel.
 	const float LeftHandAngle = LeftLocal + WheelAngle + ((ActiveHand == HandLeft) ? PhaseRotAngle : 0.f);
 	const float RightHandAngle = RightLocal + WheelAngle + ((ActiveHand == HandRight) ? PhaseRotAngle : 0.f);
-	const float LeftTravel = angle_normalize_signed(LeftHandAngle - LeftState.HomeAngle);
-	const float RightTravel = angle_normalize_signed(RightHandAngle - RightState.HomeAngle);
+	const float LeftTravel = LeftHandAngle - LeftState.HomeAngle;
+	const float RightTravel = RightHandAngle - RightState.HomeAngle;
 
 	// Small passive wrist twist for the hand that stays on the rim (the one
 	// that is not regripping). It starts only after the configured wheel
@@ -1669,6 +1672,40 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 	const u8 UpperHand = (ActiveHand != HandNone) ? u8(3 - ActiveHand) : u8(3 - GetLowerHand(WheelAngle));
 	const float LeftTwist = (UpperHand == HandLeft) ? TwistAngle : 0.f;
 	const float RightTwist = (UpperHand == HandRight) ? TwistAngle : 0.f;
+
+	const bool RollEnabled = UpperArmTwistShare > EPS_L && UpperArmTwistLimit > EPS_L;
+	const auto Steering = [&](float HomeAngle, float Travel, float Twist, const Fvector& TwistAxis)
+	{
+		SteeringPose Pose;
+		if (!RollEnabled)
+		{
+			return Pose;
+		}
+
+		// In wheel space the neutral wrist offset cancels. The rotation is the
+		// rim travel plus the twist of the passive rotation about wheel Z.
+		// Project its quaternion onto Z before adding the signed, unwrapped
+		// travel so +/-180 degrees cannot swap sides at full lock.
+		const float Sin = TwistAxis.z * sinf(0.5f * Twist);
+		const float Cos = std::max(0.f, cosf(0.5f * Twist));
+		const float Passive = fabsf(Sin) > EPS_L ? 2.f * atan2f(Sin, Cos) : 0.f;
+		const float Sign = ToDriver.dotproduct(WheelNormal) > 0.f ? -1.f : 1.f;
+		const float Roll = Sign * (Travel + Passive) * UpperArmTwistShare;
+		Pose.Roll = std::clamp(Roll, -UpperArmTwistLimit, UpperArmTwistLimit);
+		Pose.ElbowBlend = fabsf(Pose.Roll) / UpperArmTwistLimit;
+		if (Travel * ToTopDirection(HomeAngle) < 0.f)
+		{
+			// Keep the existing elbow path, but do not roll against the bend on the lower arc.
+			Pose.Roll = 0.f;
+			constexpr float Ramp = 45.f * PI / 180.f;
+			const float T = std::clamp((fabsf(Travel) - ElbowOutLowerDeadZone) / std::min(Ramp, PI - ElbowOutLowerDeadZone), 0.f, 1.f);
+			Pose.ElbowBlend *= ElbowOut * T * T * (3.f - 2.f * T);
+		}
+		return Pose;
+	};
+
+	SteeringPose LeftPose = Steering(LeftState.HomeAngle, LeftTravel, LeftTwist, LeftSteerTwistAxis);
+	SteeringPose RightPose = Steering(RightState.HomeAngle, RightTravel, RightTwist, RightSteerTwistAxis);
 
 	const auto BuildTarget = [&](const Fmatrix& WheelXform, const SHandState& Hand, float LocalAngle, float HandTwist, const Fvector& TwistAxis, const Fmatrix& BaseOffset, float LiftScale, Fmatrix& Result)
 	{
@@ -1732,13 +1769,22 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 		Fmatrix GearWheelTargetLocal;
 		GearWheelTargetLocal.mul_43(GripInverse, GearWheelTarget);
 
+		SteeringPose& GearPose = GearLeftHand ? LeftPose : RightPose;
 		if (GearStartPending)
 		{
 			GearStartLocal = HasLastGearLocal ? LastGearLocal : GearWheelTargetLocal;
+			GearStartPose = HasLastGearLocal ? LastGearPose : GearPose;
 			GearStartPending = false;
 		}
 
 		const float T = std::clamp(GearBlend, 0.f, 1.f);
+		// Match the cached departure grip even when its regrip phase was reset.
+		if (!GearReturning)
+		{
+			GearPose = GearStartPose;
+		}
+		GearPose.Roll *= 1.f - T;
+		GearPose.ElbowBlend *= 1.f - T;
 		const Fmatrix& Source = GearReturning ? GearWheelTargetLocal : GearStartLocal;
 		Fmatrix FinalGearLocal;
 		BlendHandTargets(Source, GearTargetLocal, T, FinalGearLocal);
@@ -1771,7 +1817,7 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 	{
 		HandsInverse.invert(Xform);
 	}
-	const auto Solve = [this, &HandsInverse](const u16* Chain, u16 Clavicle, const Fmatrix& TargetWorld, const Fvector& Elbow, float ForearmShare, float* ForearmTwistAngle)
+	const auto Solve = [this, &HandsInverse](const u16* Chain, u16 Clavicle, const Fmatrix& TargetWorld, const Fvector& Elbow, const PlayerHudIK::UpperArmPose& Pose, float* ForearmTwistAngle)
 	{
 		Fmatrix Target;
 		Target.mul_43(HandsInverse, TargetWorld);
@@ -1809,7 +1855,7 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 			}
 		}
 
-		PlayerHudIK::SolveLimb(Kinematics, Chain, Target, 1.f, PoleOffset, ForearmShare, ForearmTwistAngle);
+		PlayerHudIK::SolveLimb(Kinematics, Chain, Target, 1.f, PoleOffset, ForearmTwistShare, ForearmTwistAngle, &Pose);
 	};
 
 	// Outward is the left/right shoulder direction, not the wheel axes: at
@@ -1830,15 +1876,16 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 	Fvector RightOutward;
 	RightOutward.mul(LeftOutward, -1.f);
 
+	// Legacy steering only. The roll-driven mode swivels the solved pole instead.
 	// The configured elbow direction is used at the home grip. As the hand
 	// travels around the rim the pole moves to the shoulder side. The amount
 	// follows the hand's actual travel, not the steering angle, so after a
 	// regrip it reflects where the hand really is: at home it is the plain
 	// pose, at the opposite end it is fully outward. A hand that goes under
-	// the bottom of the rim has a 45-degree dead zone before the elbow starts
+	// the bottom of the rim has a configurable dead zone before the elbow starts
 	// moving out; the upper arc keeps the full linear ramp.
-	const float LeftElbowBlend = ElbowOut * ElbowOutTravelScale(LeftState.HomeAngle, LeftTravel);
-	const float RightElbowBlend = ElbowOut * ElbowOutTravelScale(RightState.HomeAngle, RightTravel);
+	const float LeftElbowBlend = RollEnabled ? 0.f : ElbowOut * ElbowOutTravelScale(LeftState.HomeAngle, angle_normalize_signed(LeftTravel), ElbowOutLowerDeadZone);
+	const float RightElbowBlend = RollEnabled ? 0.f : ElbowOut * ElbowOutTravelScale(RightState.HomeAngle, angle_normalize_signed(RightTravel), ElbowOutLowerDeadZone);
 
 	// SolveLimb adds the offset to the current elbow vector, so build the
 	// offset that turns that vector exactly to the requested outward direction.
@@ -1944,8 +1991,8 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 		ForearmTwistSeeded = true;
 	}
 
-	Solve(LeftIK, LeftClavicle, LeftTarget, LeftPole, ForearmTwistShare, &LeftForearmTwistAngle);
-	Solve(RightIK, RightClavicle, RightTarget, RightPole, ForearmTwistShare, &RightForearmTwistAngle);
+	Solve(LeftIK, LeftClavicle, LeftTarget, LeftPole, {LeftPose.Roll, LeftPose.ElbowBlend, LeftOutward}, &LeftForearmTwistAngle);
+	Solve(RightIK, RightClavicle, RightTarget, RightPole, {RightPose.Roll, RightPose.ElbowBlend, RightOutward}, &RightForearmTwistAngle);
 
 	// Store the selected hand's actual solved transform, not only the requested
 	// target: if the arm could not reach the target, the next gear blend must
@@ -1953,6 +2000,7 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 	// it, so skip the matrix work there.
 	if (GearBone != BI_NONE)
 	{
+		LastGearPose = GearLeftHand ? LeftPose : RightPose;
 		LastGearLocal = Kinematics->LL_GetTransform(GearLeftHand ? LeftIK[2] : RightIK[2]);
 		if (ShouldersTurned)
 		{

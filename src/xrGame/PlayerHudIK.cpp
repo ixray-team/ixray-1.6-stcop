@@ -94,7 +94,7 @@ namespace PlayerHudIK
 		}
 	}
 
-	void SolveLimb(IKinematics* model, const u16* chain, const Fmatrix& target, float weight, const Fvector& PoleOffset, float ForearmTwistShare, float* ForearmTwistAngle)
+	void SolveLimb(IKinematics* model, const u16* chain, const Fmatrix& target, float weight, const Fvector& PoleOffset, float ForearmTwistShare, float* ForearmTwistAngle, const UpperArmPose* ArmPose)
 	{
 		if (weight <= EPS || chain[0] == BI_NONE || chain[1] == BI_NONE || chain[2] == BI_NONE)
 		{
@@ -136,11 +136,30 @@ namespace PlayerHudIK
 		}
 
 		pole.normalize();
+		if (ArmPose && ArmPose->ElbowBlend > EPS_L)
+		{
+			// Swivel about the reach line, preserving the elbow circle and bend.
+			// Use only the lateral component: it vanishes smoothly when reaching
+			// sideways, where normalizing the projected outward vector would flip.
+			Fvector Lateral;
+			Lateral.crossproduct(dir, pole);
+			const float Side = std::clamp(Lateral.dotproduct(ArmPose->Outward), -1.f, 1.f);
+			const float Swivel = asinf(Side) * ArmPose->ElbowBlend * weight;
+			Fmatrix().rotation(dir, Swivel).transform_dir(pole);
+		}
 		const float cos = std::clamp((upper * upper + reach * reach - lower * lower) / (2.f * upper * reach), -1.f, 1.f);
 
 		Fvector new_joint;
 		new_joint.mad(root, dir, cos * upper).mad(pole, _sqrt(1.f - cos * cos) * upper);
 		rig_rotate_bone(model, chain[0], root, Fvector().sub(joint, root), Fvector().sub(new_joint, root));
+		if (ArmPose && fabsf(ArmPose->Roll) > EPS_L)
+		{
+			// Roll before aiming the forearm. The elbow stays on the axis and
+			// the following swing restores the wrist before measuring its residual twist.
+			Fvector UpperAxis;
+			UpperAxis.sub(new_joint, root).normalize();
+			TransformBone(model, chain[0], hud_rotation_about(Fmatrix().rotation(UpperAxis, ArmPose->Roll * weight), root));
+		}
 		rig_rotate_bone(model, chain[1], new_joint, Fvector().sub(model->LL_GetTransform(chain[2]).c, new_joint), Fvector().mad(root, dir, reach).sub(new_joint));
 
 		const float Share = std::clamp(ForearmTwistShare, 0.f, 1.f);
