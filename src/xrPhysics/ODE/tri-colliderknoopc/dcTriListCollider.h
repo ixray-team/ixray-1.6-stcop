@@ -1,5 +1,6 @@
 #pragma once
 #include "dcTriangle.h"
+#include <cstring>
 struct dxGeom;
 struct dxTriList;
 
@@ -11,12 +12,29 @@ enum
 	fl_engaged_s0 = 1 << 3,
 	fl_engaged_s1 = 1 << 4,
 	fl_engaged_s2 = 1 << 5,
+	PatchVisited = 1 << 6,
+	PatchCovered = 1 << 7,
 };
 
 class dcTriListCollider;
 
 class dcTriListCollider
 {
+#if defined(IXRAY_UNIT_TEST)
+	public:
+	bool TestFlatContacts();
+private:
+#endif
+	bool CollisionFixes = false;
+	template <class T>
+	int CollidePositive(T& Primitive, Triangle& Face, Fvector (&Vertices)[3], dxGeom* Shape, dxGeom* Mesh,
+		dContactGeom* Contacts, int Stride, float RadiusSquared, size_t& Budget);
+	bool CollectFlatPatch(const Triangle& Seed, const Fvector& Center, float RadiusSquared, size_t& Budget);
+	static bool SameInstance(const TriabgleCDBData& Left, const TriabgleCDBData& Right)
+	{
+		return Left.model == Right.model && std::memcmp(&Left.InvXFORM, &Right.InvXFORM, sizeof(Fmatrix)) == 0;
+	}
+
 	dxGeom* Geometry; // The geom object
 	dxTriList* GeomData; // Buffered pointer to classdata
 
@@ -196,6 +214,10 @@ IC void dcTriListCollider::VxToGlClTriState(u32 v)
 	auto LI = I + 1;
 	for (; E != LI; ++LI)
 	{
+		if (CollisionFixes && (I->GetTri().material != LI->GetTri().material || !SameInstance(*I, *LI)))
+		{
+			continue;
+		}
 		auto& verts = LI->GetTri().verts;
 		flags8& state = gl_cl_tries_state[LI - B];
 		if (verts[0] == v)
@@ -219,6 +241,10 @@ IC void dcTriListCollider::SideToGlClTriState(u32 v0, u32 v1)
 	auto LI = I + 1;
 	for (; E != LI; ++LI)
 	{
+		if (CollisionFixes && (I->GetTri().material != LI->GetTri().material || !SameInstance(*I, *LI)))
+		{
+			continue;
+		}
 		auto& verts = LI->GetTri().verts;
 		flags8& state = gl_cl_tries_state[LI - B];
 		if (verts[0] == v1 && verts[1] == v0)

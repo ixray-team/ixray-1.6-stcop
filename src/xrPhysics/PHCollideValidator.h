@@ -107,5 +107,9 @@ static		_flags<CLClassBits>		ClassNCFlags;
 static		_flags<CLClassBits>		NonTypeFlags;
 };
 
+#if defined(IXRAY_UNIT_TEST)
+XRPHYSICS_API bool ValidateCollisionGroupsForTest();
+XRPHYSICS_API bool ValidateFlatContactsForTest();
+#endif
 
 #endif
