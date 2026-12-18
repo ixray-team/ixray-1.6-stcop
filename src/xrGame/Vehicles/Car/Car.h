@@ -2069,6 +2069,7 @@ public:
 	bool					DoorSwitch					(u16 id);
 	bool					Enter						(const Fvector& pos,const Fvector& dir,const Fvector& foot_pos);
 	bool					Exit						(const Fvector& pos,const Fvector& dir);
+	SDoor*					FindExitDoor				(const Fvector& pos,const Fvector& dir);
 	bool					IsHeadLightsAvailable		(){return m_lights.IsAvailable();};
 	SDoor*					Get_Door					(u16 id, bool all = false);
 	u16						GetDoorBone					(u16 id);
@@ -2084,6 +2085,10 @@ public:
 		Enter,
 	};
 	EDoorAction				GetInsideDoorAction		(const Fvector& look_pos, const Fvector& look_dir);
+	// Read-only check for the in-cabin exit hint: true when Use() would leave
+	// the car through Exit() from the first-person seat. Neither
+	// GetNearestDoor() nor Exit() may be called here because they mutate state.
+	bool					CanExitFromInside			(const Fvector& look_pos, const Fvector& look_dir);
 	// Outside path: returns true when the aim is on a normal door, and sets
 	// action to what Use() would do with it (None when nothing happens now).
 	// A rigid door without a physics joint returns Enter instead of Open.

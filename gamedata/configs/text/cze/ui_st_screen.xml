@@ -15,6 +15,12 @@
 	<string id="car_door_close">
 		<text>Zavøít dveøe ($$ACTION_USE$$)</text>
 	</string>
+	<string id="car_enter">
+		<text>Nastoupit ($$ACTION_USE$$)</text>
+	</string>
+	<string id="car_exit">
+		<text>Vystoupit ($$ACTION_USE$$)</text>
+	</string>
 	<string id="character_use">
 		<text>Mluvit ($$ACTION_USE$$)</text>
 	</string>

@@ -15,6 +15,12 @@
 	<string id="car_door_close">
 		<text>Close door ($$ACTION_USE$$)</text>
 	</string>
+	<string id="car_enter">
+		<text>Enter ($$ACTION_USE$$)</text>
+	</string>
+	<string id="car_exit">
+		<text>Exit ($$ACTION_USE$$)</text>
+	</string>
 	<string id="character_use">
 		<text>Speak ($$ACTION_USE$$)</text>
 	</string>

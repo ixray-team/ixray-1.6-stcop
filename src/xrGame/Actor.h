@@ -669,6 +669,8 @@ protected:
 	shared_str				m_sDeadCharacterDontUseAction;
 	shared_str				m_sCarCharacterUseAction;
 	shared_str				m_sCarDoorCloseAction;
+	shared_str				m_sCarEnterAction;
+	shared_str				m_sCarExitAction;
 	shared_str				m_sInventoryItemUseAction;
 	shared_str				m_sInventoryBoxUseAction;
 	

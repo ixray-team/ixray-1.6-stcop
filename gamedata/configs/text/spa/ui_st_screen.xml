@@ -18,6 +18,12 @@
 	<string id="car_door_close">
 		<text>Cerrar la puerta ($$ACTION_USE$$)</text>
 	</string>
+	<string id="car_enter">
+		<text>Entrar ($$ACTION_USE$$)</text>
+	</string>
+	<string id="car_exit">
+		<text>Salir ($$ACTION_USE$$)</text>
+	</string>
 	<string id="car_seat_switch">
 		<text>Cambiar de asiento ($$ACTION_USE$$)</text>
 	</string>

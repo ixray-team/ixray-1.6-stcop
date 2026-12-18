@@ -12,6 +12,12 @@
 	<string id="car_character_use">
 		<text>Ajtó kinyitása: ($$ACTION_USE$$)</text>
 	</string>
+	<string id="car_enter">
+		<text>Beszáll ($$ACTION_USE$$)</text>
+	</string>
+	<string id="car_exit">
+		<text>Kiszáll ($$ACTION_USE$$)</text>
+	</string>
 	<string id="character_use">
 		<text>Beszéd: ($$ACTION_USE$$)</text>
 	</string>
