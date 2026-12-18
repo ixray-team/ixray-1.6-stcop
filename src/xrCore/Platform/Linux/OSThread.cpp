@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../../Kernel/LockMonitor.h"
 
 unsigned int Platform::GetCpuCores(CpuCore* Cores, unsigned int MaxCount)
 {
@@ -54,6 +55,7 @@ size_t Platform::GetThreadId(ThreadID ID)
 
 void Platform::SetThreadName(const char* name)
 {
+	LockMonitor::NameThread(name);
     pthread_setname_np(pthread_self(), name);
 }
 

@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "LockMonitor.h"
 
 xrCriticalSection::xrCriticalSection()
 {
@@ -24,17 +25,30 @@ xrCriticalSection::~xrCriticalSection()
 
 void xrCriticalSection::Enter()
 {
+	// Uncontended: one try, no bookkeeping beyond the owner. Contended: the wait is registered so the
+	// lock monitor can see who waits for whom.
+	if (!TryEnter())
+	{
+		const LockMonitor::WaitToken Token = LockMonitor::BeginWait(this, &Owner);
 #ifdef IXR_WINDOWS
-	EnterCriticalSection(&pmutex);
+		EnterCriticalSection(&pmutex);
 #elifdef IXR_LINUX
-	pthread_mutex_lock(&pmutex);
+		pthread_mutex_lock(&pmutex);
 #else
-    pmutex.lock();
+		pmutex.lock();
 #endif
+		LockMonitor::EndWait(Token);
+		Depth++;
+		Owner.store(LockMonitor::CurrentThread(), std::memory_order_relaxed);
+	}
 }
 
 void xrCriticalSection::Leave()
 {
+	if (--Depth == 0)
+	{
+		Owner.store(0, std::memory_order_relaxed);
+	}
 #ifdef IXR_WINDOWS
 	LeaveCriticalSection(&pmutex);
 #elifdef IXR_LINUX
@@ -47,12 +61,18 @@ void xrCriticalSection::Leave()
 bool xrCriticalSection::TryEnter()
 {
 #ifdef IXR_WINDOWS
-	return TryEnterCriticalSection(&pmutex);
+	const bool Entered = TryEnterCriticalSection(&pmutex) != 0;
 #elifdef IXR_LINUX
-	return (pthread_mutex_trylock(&pmutex) == 0) ? true : false;
+	const bool Entered = pthread_mutex_trylock(&pmutex) == 0;
 #else
-	return pmutex.try_lock() ? true : false;
+	const bool Entered = pmutex.try_lock();
 #endif
+	if (Entered)
+	{
+		Depth++;
+		Owner.store(LockMonitor::CurrentThread(), std::memory_order_relaxed);
+	}
+	return Entered;
 }
 
 xrCriticalSectionGuard::xrCriticalSectionGuard(xrCriticalSection* in_critical_section)
@@ -94,6 +114,11 @@ xrSRWLock::~xrSRWLock() = default;
 
 void xrSRWLock::AcquireExclusive()
 {
+	if (TryAcquireExclusive())
+	{
+		return;
+	}
+	const LockMonitor::WaitToken Token = LockMonitor::BeginWait(this, &Owner);
 #ifdef IXR_WINDOWS
     AcquireSRWLockExclusive(&smutex);
 #elifdef IXR_LINUX
@@ -101,10 +126,13 @@ void xrSRWLock::AcquireExclusive()
 #else
     smutex.lock();
 #endif
+	LockMonitor::EndWait(Token);
+	Owner.store(LockMonitor::CurrentThread(), std::memory_order_relaxed);
 }
 
 void xrSRWLock::ReleaseExclusive()
 {
+	Owner.store(0, std::memory_order_relaxed);
 #ifdef IXR_WINDOWS
     ReleaseSRWLockExclusive(&smutex);
 #elifdef IXR_LINUX
@@ -116,6 +144,11 @@ void xrSRWLock::ReleaseExclusive()
 
 void xrSRWLock::AcquireShared()
 {
+	if (TryAcquireShared())
+	{
+		return;
+	}
+	const LockMonitor::WaitToken Token = LockMonitor::BeginWait(this, &Owner);
 #ifdef IXR_WINDOWS
     AcquireSRWLockShared(&smutex);
 #elifdef IXR_LINUX
@@ -123,6 +156,7 @@ void xrSRWLock::AcquireShared()
 #else
     smutex.lock_shared();
 #endif
+	LockMonitor::EndWait(Token);
 }
 
 void xrSRWLock::ReleaseShared()
@@ -139,12 +173,17 @@ void xrSRWLock::ReleaseShared()
 bool xrSRWLock::TryAcquireExclusive()
 {
 #ifdef IXR_WINDOWS
-	return TryAcquireSRWLockExclusive(&smutex) ? true : false;
+	const bool Acquired = TryAcquireSRWLockExclusive(&smutex) != 0;
 #elifdef IXR_LINUX
-	return (pthread_rwlock_trywrlock(&smutex) == 0) ? true : false;
+	const bool Acquired = pthread_rwlock_trywrlock(&smutex) == 0;
 #else
-	return smutex.try_lock() ? true : false;
+	const bool Acquired = smutex.try_lock();
 #endif
+	if (Acquired)
+	{
+		Owner.store(LockMonitor::CurrentThread(), std::memory_order_relaxed);
+	}
+	return Acquired;
 }
 
 bool xrSRWLock::TryAcquireShared()

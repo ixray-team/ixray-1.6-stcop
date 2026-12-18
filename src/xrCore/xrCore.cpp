@@ -1,6 +1,7 @@
 // xrCore.cpp : Defines the entry point for the DLL application.
 //
 #include "stdafx.h"
+#include "Kernel/LockMonitor.h"
 #include "FormatParsers/XML/Expression.h"
 #include "compression/ppmd/compression_ppmd_stream.h"
 
@@ -134,6 +135,9 @@ void xrCore::_initialize	(const char* _ApplicationName, xrLogger::LogCallback cb
 			g_IniReadAhead = new CIniReadAhead();
 		}
 
+		LockMonitor::NameThread("Primary Thread");
+		LockMonitor::Start();
+
 #ifdef IXRAY_TRACE
 		// Name the primary thread before tasks can run inline on it.
 		g_TraceRecorder.SetThreadName("Primary Thread");
@@ -176,6 +180,7 @@ void xrCore::_destroy()
 		g_TraceRecorder.Stop();
 		g_TraceServer.Shutdown();
 #endif
+		LockMonitor::Stop();
 		g_Discord.Shutdown();
 
 		xr_delete(g_IniReadAhead);

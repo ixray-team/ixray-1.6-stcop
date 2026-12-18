@@ -142,3 +142,11 @@ The result opens in the **Allocations** window, which floats and can be docked:
 - Live: `trace_start` in the game console while connected streams too. Closing xrInsights during a capture leaves the game running and the file complete.
 - Start two games: the second logs that it cannot listen and still records files. `-trace_port=1951` lets xrInsights connect to it.
 - Linux/macOS: connect from xrInsights on the same machine and on another machine with `-trace_listen=0.0.0.0`.
+
+## Lock waits and deadlocks
+
+The engine watches its own locks (`xrCriticalSection`, `xrSRWLock`) in every build, with or without a capture:
+
+- A thread that has to wait for a lock is registered together with the lock and the thread that holds it. Every half second a watchdog follows the "waits for a lock held by" links; when they lead back to the first thread, the log gets one `! DEADLOCK` report listing each thread (by name) and the lock it waits for. A wait longer than 10 s that is not a cycle is reported once as `! Lock wait`.
+- With the CPU channel recorded, contended waits of 50 us or more appear in the timeline as red **Lock wait** scopes on the waiting thread (the longest wait between two scope events of that thread). Deadlock and long-wait reports also appear, in red, in the **Log** panel.
+- Limits: readers of an `xrSRWLock` are not tracked, so a writer blocked by readers shows no owner and cannot close a cycle; waits on other primitives (events, `std::mutex` in third-party code, GPU fences) are not seen.
