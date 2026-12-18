@@ -91,7 +91,7 @@ def records(data, dtype, width):
     return result
 
 
-class Mesh:
+class GeometryMesh:
     def __init__(self, data, surfaces):
         self.parts = parts = chunks(data, MESH_VERSION, NAME, FLAGS, BBOX, VERTS,
                                    FACES, SFACE, VMREFS, VMAPS)
@@ -115,7 +115,6 @@ class Mesh:
             require(len(parts[NORMALS]) == count * 36 and
                     np.isfinite(np.frombuffer(parts[NORMALS], "<f4")).all(), "Invalid normals")
         self.read_surfaces(surfaces)
-        self.read_uv()
 
     def read_surfaces(self, surfaces):
         reader = Reader(self.parts[SFACE])
@@ -131,6 +130,12 @@ class Mesh:
             self.material[ids] = index
             self.groups[name] = ids
         reader.finish()
+
+
+class Mesh(GeometryMesh):
+    def __init__(self, data, surfaces):
+        super().__init__(data, surfaces)
+        self.read_uv()
 
     def read_uv(self):
         # One UV reference per record, with any number of point/polygon UV maps.
@@ -162,13 +167,21 @@ class Mesh:
         self.uv = np.concatenate([values for _, values in self.maps])[self.uv_ids]
 
 
-class ObjectFile:
+class DynamicObject(ValueError):
+    pass
+
+
+class GeometryObject:
+    """Read-only subset for position and material queries. Never use it for edits."""
+    mesh_type = GeometryMesh
+
     def __init__(self, data):
         self.outer = chunks(data, BODY)
         self.body = chunks(self.outer[BODY], VERSION, 0x0903, MESHES, SURFACES)
         require(self.body[VERSION] == b"\x10\x00", "Unsupported object version")
         require(len(self.body[0x0903]) == 4, "Invalid object flags")
-        require(not self.body[0x0903][0] & 1, "Dynamic objects are unsupported")
+        if self.body[0x0903][0] & 1:
+            raise DynamicObject("Dynamic objects are unsupported")
         require(not self.body.keys() & {0x0913, 0x0921, 0x0916, 0x0924, 0x0926},
                 "Animated objects are unsupported")
         self.surfaces = surface_table(self.body[SURFACES])
@@ -177,9 +190,13 @@ class ObjectFile:
         self.meshes = {}
         for index, payload in entries.items():
             try:
-                self.meshes[index] = Mesh(payload, self.surfaces)
+                self.meshes[index] = self.mesh_type(payload, self.surfaces)
             except ValueError as error:
                 raise ValueError(f"Mesh {index}: {error}") from error
+
+
+class ObjectFile(GeometryObject):
+    mesh_type = Mesh
 
     def encode(self):
         meshes = pack({index: pack(mesh.parts) for index, mesh in self.meshes.items()})

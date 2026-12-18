@@ -225,9 +225,39 @@ def compiler_edges(args):
     return 0
 
 
+def vertex_light(args):
+    from vertex_light import report
+    require(not args.out.resolve().is_relative_to(args.source.resolve()), "Place output outside the level")
+    objects = placements = None
+    if args.scene:
+        from scene_objects import scene_objects
+        require(args.objects, "--scene needs --objects pointing to the object library")
+        root = args.objects.resolve()
+        require(not args.out.resolve().is_relative_to(root) and not args.out.resolve().is_relative_to(args.scene.resolve()),
+                "Place output outside the source tree")
+        placements = scene_objects(args.scene, root)
+        objects = root, sorted(placements)
+    elif args.objects:
+        objects = inputs(argparse.Namespace(source=args.objects, out=args.out, recursive=True, exclude=[]))
+    with new_folder(args.out) as folder:
+        stats = report(args.source, folder, objects, args.max_hemi, args.min_area, args.rays, placements)
+        save_json(folder / "summary.json", stats)
+    print(json.dumps(stats))
+    return int(bool(stats.get("objects", {}).get("errors")))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(required=True)
+    lighting = commands.add_parser("vertex-light", help="Find exposed faces with dark vertex lighting")
+    lighting.add_argument("source", type=Path, help="Directory with level and level.geom")
+    lighting.add_argument("--objects", type=Path, help="Match static faces to source .object files recursively")
+    lighting.add_argument("--scene", type=Path, help="Resolve text Level Editor parts relative to --objects")
+    lighting.add_argument("--max-hemi", type=int, default=8, help="Maximum HEMI at all three corners (0..255)")
+    lighting.add_argument("--min-area", type=float, default=0, help="Minimum triangle area in square metres")
+    lighting.add_argument("--rays", type=int, default=32, help="Sky directions per sample (8..256)")
+    lighting.add_argument("--out", type=Path, required=True)
+    lighting.set_defaults(run=vertex_light)
     edges = commands.add_parser("compiler-edges", help="Map build errors to exported static faces")
     edges.add_argument("source", type=Path, help="Current build.prj")
     edges.add_argument("--errors", type=Path, required=True, help="Matching build_*.err")
