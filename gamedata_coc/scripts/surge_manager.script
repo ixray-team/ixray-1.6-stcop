@@ -24,12 +24,21 @@ function event_start_age(start)
 	return math.ceil(game.get_game_time():diffSec(start) / math.min(level.get_time_factor(), event_time_factor))
 end
 
+-- Managers poll once a second. A whole event can pass between polls.
+function is_event_fast_forward(rate, duration)
+	return rate >= duration * event_time_factor
+end
+
 function defer_event(manager, duration)
 	local rate = level.get_time_factor()
 
-	-- One real second between polls. Wait if an entire interval fits in a tick.
 	if not manager.started then
-		return rate >= manager._delta
+		return rate >= manager._delta or is_event_fast_forward(rate, duration)
+	end
+
+	-- Older saves can carry a temporary fast-forward into a live event.
+	if not manager.first_update and is_event_fast_forward(manager.game_time_factor, duration) then
+		manager.game_time_factor = event_time_factor
 	end
 
 	-- A loaded, already expired event must not resume the old fast-forward.
@@ -39,6 +48,12 @@ function defer_event(manager, duration)
 	end
 
 	return false
+end
+
+function begin_event_clock(manager, duration)
+	local rate = level.get_time_factor()
+	manager.game_time_factor = is_event_fast_forward(rate, duration) and event_time_factor or rate
+	level.set_time_factor(event_time_factor)
 end
 
 function restore_event_clock(previous)
@@ -184,8 +199,6 @@ function CSurgeManager:start(manual)
 		self:initialize()
 	end
 	
-	self.game_time_factor=level.get_time_factor()
-
 	local Y, M, D, h, m, s, ms = 0, 0, 0, 0, 0, 0, 0
 	Y, M, D, h, m, s, ms = self.last_surge_time:get(Y, M, D, h, m, s, ms)
 	if(manual or not self.inited_time) then
@@ -231,7 +244,7 @@ function CSurgeManager:start(manual)
 		self.stages = empty_table(self.stages)
 		self.body_tears = empty_table(self.body_tears)
 		self.hitFactor=0
-		level.set_time_factor(surge_manager.event_time_factor)
+		surge_manager.begin_event_clock(self, self.surge_time)
 		self.zombie_count = 0
 	end
 end

@@ -157,3 +157,53 @@ function expired()
 
     RegisterScriptCallback("actor_on_update", once)
 end
+
+-- Reproduce the console sequence on an event due at this exact poll.
+function fast_forward()
+    local events = managers()
+    local function once()
+        UnregisterScriptCallback("actor_on_update", once)
+        local console = get_console()
+
+        for index, manager in ipairs({events.storm, events.surge}) do
+            local psi = index == 1
+            local key = psi and "last_psi_storm_time" or "last_surge_time"
+            local duration = psi and manager.psi_storm_duration or manager.surge_time
+            local interval = game.CTime()
+            interval:setHMS(0, 0, manager._delta)
+            manager.first_update = true
+            manager.time_forwarded = false
+            console:execute("al_time_factor 10000")
+            manager[key] = game.get_game_time() - interval
+            manager:update()
+            assert(not manager.started and level.get_time_factor() == 10000, key.." hijacked clock")
+
+            console:execute("al_time_factor 10")
+            manager:update()
+            assert(manager.started and level.get_time_factor() == 10, key.." did not resume")
+            local elapsed = game.CTime()
+            elapsed:setHMS(0, 0, duration * 10)
+            manager.inited_time = game.get_game_time() - elapsed
+            manager:update()
+            assert(not manager.started and level.get_time_factor() == 10, key.." restored acceleration")
+
+            console:execute("al_time_factor 10000")
+            manager:start(true)
+            assert(manager.started and level.get_time_factor() == 10, key.." forced start")
+            assert(manager.game_time_factor == 10, key.." retained fast-forward")
+
+            -- Model an older save taken while this event was still active.
+            manager.first_update = false
+            manager.game_time_factor = 10000
+            manager:update()
+            assert(manager.started and manager.game_time_factor == 10, key.." loaded rate")
+            console:execute("al_time_factor 10")
+            manager.inited_time = game.get_game_time() - elapsed
+            manager:update()
+            assert(not manager.started and level.get_time_factor() == 10, key.." forced restore")
+            SemiLog("[clock] fast forward PASS "..key.." duration="..duration)
+        end
+    end
+
+    RegisterScriptCallback("actor_on_update", once)
+end
