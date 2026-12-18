@@ -276,6 +276,12 @@ void CDeflector::RemapUV	(xr_vector<UVtri>& dest, u32 base_u, u32 base_v, u32 si
 	if (d_min.y>=d_max.y)	{ d_min.y=d_max.y=(d_min.y+d_max.y)/2; d_min.y-=EPS_S; d_max.y+=EPS_S; }
 	d_size.sub	(d_max,d_min);
 	
+	// A face can project to a single row or column. Keep that axis centered.
+	const auto NormalizeAxis = [](float Value, float Minimum, float Extent)
+	{
+		return Extent == 0.f ? 0.5f : (Value - Minimum) / Extent;
+	};
+
 	// Remapping
 	Fvector2		tc;
 	UVtri		tnew;
@@ -286,8 +292,8 @@ void CDeflector::RemapUV	(xr_vector<UVtri>& dest, u32 base_u, u32 base_v, u32 si
 			tnew.owner	= T.owner;
 			for (int i=0; i<3; i++) 
 			{
-				tc.x = ((T.uv[i].y-a_min.y)/a_size.y)*d_size.x + d_min.x;
-				tc.y = ((T.uv[i].x-a_min.x)/a_size.x)*d_size.y + d_min.y;
+				tc.x = NormalizeAxis(T.uv[i].y, a_min.y, a_size.y)*d_size.x + d_min.x;
+				tc.y = NormalizeAxis(T.uv[i].x, a_min.x, a_size.x)*d_size.y + d_min.y;
 				tnew.uv[i].set(tc);
 			}
 			dest.push_back	(tnew);
@@ -299,8 +305,8 @@ void CDeflector::RemapUV	(xr_vector<UVtri>& dest, u32 base_u, u32 base_v, u32 si
 			tnew.owner	= T.owner;
 			for (int i=0; i<3; i++) 
 			{
-				tc.x = ((T.uv[i].x-a_min.x)/a_size.x)*d_size.x + d_min.x;
-				tc.y = ((T.uv[i].y-a_min.y)/a_size.y)*d_size.y + d_min.y;
+				tc.x = NormalizeAxis(T.uv[i].x, a_min.x, a_size.x)*d_size.x + d_min.x;
+				tc.y = NormalizeAxis(T.uv[i].y, a_min.y, a_size.y)*d_size.y + d_min.y;
 				tnew.uv[i].set(tc);
 			}
 			dest.push_back	(tnew);
