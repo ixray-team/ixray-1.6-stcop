@@ -93,10 +93,15 @@ bool SceneBuilder::Compile(bool b_selected_only, bool show_message )
                     {
                         VERIFY_COMPILE(_I->second->Export(m_LevelPath),_I->second->ClassDesc(),"export failed.");
                         ELog.Msg(mtInformation,"Process %s - done.",_I->second->ClassDesc());
-                    }else
-                    {
-                        ELog.Msg(mtError,"Process %s - failed.",_I->second->ClassDesc());
-                    }
+					}
+					else if (_I->first == OBJCLASS_DO || _I->first == OBJCLASS_WM)
+					{
+						ELog.Msg(mtInformation, "Skipping empty %s.", _I->second->ClassDesc());
+					}
+					else
+					{
+						ELog.Msg(mtError, "Process %s - failed.", _I->second->ClassDesc());
+					}
                 }
             }
 		    Clear			();

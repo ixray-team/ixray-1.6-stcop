@@ -46,6 +46,16 @@ void  ELogCallback(const char* txt)
 //----------------------------------------------------
 inline TMsgDlgButtons MessageDlg(const char*text, TMsgDlgType mt, int btn)
 {
+	if (ELog.BatchMode)
+	{
+		// Unattended exports must never approve an unexpected prompt.
+		if (btn != mbOK || mt == mtError)
+		{
+			ELog.BatchError = true;
+		}
+		return btn == mbOK ? mrOK : mrCancel;
+	}
+
 	int Flags = SDL_MESSAGEBOX_BUTTONS_LEFT_TO_RIGHT;
 	const char* Title = "";
 	switch (mt)
@@ -207,6 +217,11 @@ void CLog::Msg(TMsgDlgType mt, const char* _Format, ...)
 	va_list l;
 	va_start(l, _Format);
 	vsprintf(buf, _Format, l);
+
+	if (BatchMode && mt == mtError)
+	{
+		BatchError = true;
+	}
 
 	xr_string OutString = buf;
 

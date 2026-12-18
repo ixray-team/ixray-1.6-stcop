@@ -9,6 +9,7 @@
 #include "Editor/Scene/LEPhysics.h"
 
 #include "../../xrPlay/Splash.h"
+#include "../../xrSound/Sound.h"
 
 #include "../../xrEngine/std_classes.h"
 #include "../../xrEngine/IGame_Persistent.h"
@@ -22,14 +23,85 @@
 ECORE_API extern bool bIsLevelEditor;
 void DragDrop(const xr_string&, int);
 
+namespace
+{
+	bool IsLevelName(xr_string_view Name)
+	{
+		return !Name.empty() && Name.size() < 128 && Name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") == xr_string_view::npos;
+	}
+
+	bool BuildLevel(xr_string_view Name)
+	{
+		if (!IsLevelName(Name))
+		{
+			Msg("! [LevelBuild] Invalid scene name");
+			return false;
+		}
+
+		xr_string File(Name.data(), Name.size());
+		File += ".level";
+		string_path Path;
+		FS.update_path(Path, _maps_, File.c_str());
+		Msg("[LevelBuild] Loading %s", Path);
+		if (!FS.exist(Path) || !ExecCommand(COMMAND_LOAD, xr_string(Path)) || ELog.BatchError)
+		{
+			Msg("! [LevelBuild] Failed to load %s", Path);
+			return false;
+		}
+
+		const char* Output = Scene->m_LevelOp.m_FNLevelPath.c_str();
+		// PrepareFolders clears the destination. Only allow a single directory name.
+		if (!Output || !IsLevelName(Output))
+		{
+			Msg("! [LevelBuild] Invalid output folder for %s", Path);
+			return false;
+		}
+
+		Msg("[LevelBuild] Exporting %s", Output);
+		const bool Built = Builder.Compile(false, false);
+		const bool Success = Built && !UI->NeedAbort() && !ELog.BatchError;
+		Msg("[LevelBuild] %s %s", Success ? "OK" : "FAILED", Output);
+		xrLogger::FlushLog();
+		return Success;
+	}
+
+	int BuildLevels(xr_string_view Names)
+	{
+		Scene->IsValidateAtMake = true;
+		while (true)
+		{
+			const auto Separator = Names.find(',');
+			if (!BuildLevel(Names.substr(0, Separator)))
+			{
+				return 1;
+			}
+			if (Separator == xr_string_view::npos)
+			{
+				return 0;
+			}
+			Names.remove_prefix(Separator + 1);
+		}
+	}
+}
+
 int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, char* pCmdLine, int nCmdShow)
 {
 	bIsLevelEditor = true;
+	constexpr xr_string_view BatchOption = "-build_levels ";
+	const xr_string_view Arguments(pCmdLine);
+	const auto BatchStart = Arguments.find(BatchOption);
+	ELog.BatchMode = BatchStart != xr_string_view::npos;
+	int ExitCode = 0;
+	if (ELog.BatchMode)
+	{
+		// Batch export needs sound metadata but no simultaneous playback.
+		psSoundTargets = 32;
+	}
 
 	if (!SDL_Init(SDL_INIT_AUDIO | SDL_INIT_VIDEO | SDL_INIT_EVENTS))
 	{
 		Msg("! SDL_Init Error: %s", SDL_GetError());
-		return 0;
+		return ELog.BatchMode ? 1 : 0;
 	}
 
 	splash::SetBackground(IDB_LE);
@@ -236,6 +308,18 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, char* pCmdLin
 
 		MainForm->Frame();
 
+		if (ELog.BatchMode)
+		{
+			SDL_HideWindow(g_AppInfo.Window);
+			const auto Names = Arguments.substr(BatchStart + BatchOption.size());
+			ExitCode = NeedExit ? 1 : BuildLevels(Names.substr(0, Names.find(' ')));
+			if (!NeedExit)
+			{
+				GContentView->Destroy();
+			}
+			break;
+		}
+
 		if (g_pGamePersistent)
 			g_pGamePersistent->UpdateParticles();
 	}
@@ -252,5 +336,5 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, char* pCmdLin
 	xr_delete(g_XrGameManager);
 	xr_delete(g_SEFactoryManager);
 	Core._destroy();
-	return 0;
+	return ExitCode;
 }
