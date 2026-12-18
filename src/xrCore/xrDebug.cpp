@@ -254,7 +254,7 @@ void xrDebug::gather_info(const char* expression, const char* description, const
 
 		buffer			+= xr_sprintf(buffer,assertion_size - u32(buffer - buffer_base),"%s",endline);
 		if (!i) {
-			Msg			("%s",assertion_info);
+			Log(assertion_info);
 			xrLogger::FlushLog();
 			buffer		= assertion_info;
 			endline		= "\r\n";
@@ -284,6 +284,8 @@ void xrDebug::do_exit(const std::string& message)
 {
 	extern XRCORE_API bool ignore_error_window;
 	xrLogger::EmergencyFlush();
+	xrLogger::WriteCrashLine("FATAL ERROR");
+	xrLogger::WriteCrashLine(message.c_str());
 
 	if (!SilentErrorMode)
 	{
@@ -791,7 +793,7 @@ void ProcessStackTrace(_EXCEPTION_POINTERS *pExceptionInfo, char* OutCrashText, 
 	char* CrashCursor = OutCrashText;
 	if (OutCrashText != nullptr && OutCrashTextSize > 0)
 	{
-		OutCrashText[0] = '\0';
+		AppendBufferText(CrashCursor, OutCrashText, OutCrashTextSize, "FATAL ERROR\r\n");
 	}
 
 	xrLogger::WriteCrashLine("");
@@ -822,68 +824,52 @@ void ProcessStackTrace(_EXCEPTION_POINTERS *pExceptionInfo, char* OutCrashText, 
 		}
 	}
 
+	if (*error_message)
+	{
+		xrLogger::WriteCrashLine(error_message);
+		AppendBufferText(CrashCursor, OutCrashText, OutCrashTextSize, error_message);
+		AppendBufferText(CrashCursor, OutCrashText, OutCrashTextSize, "\r\n");
+	}
+
 	if (EnabledStackTrace && pExceptionInfo != nullptr && pExceptionInfo->ContextRecord != nullptr)
 	{
 		xrLogger::WriteCrashLine("----------------------------------------------");
 		xrLogger::WriteCrashLine("stack trace:");
-
-		static char StackBuffer[65536] = {};
-		StackBuffer[0] = '\0';
-		CrashStackContext Ctx = { StackBuffer, StackBuffer, sizeof(StackBuffer) };
+		AppendBufferText(CrashCursor, OutCrashText, OutCrashTextSize, "stack trace:\r\n");
+		CrashStackContext Ctx = { CrashCursor, OutCrashText, OutCrashTextSize };
 		WalkCrashStackProtected(pExceptionInfo->ContextRecord, &Ctx);
-
 		xrLogger::WriteCrashLine("----------------------------------------------");
+	}
 
-		if (OutCrashText != nullptr && StackBuffer[0] != '\0')
+	extern XRCORE_API CEngineExternal* g_pEngineExternal;
+	if (ignore_error_window || Debug.SilentErrorMode)
+	{
+		xrLogger::EmergencyFlush();
+		return;
+	}
+	if (g_pEngineExternal && (*g_pEngineExternal)[EEngineExternalSystem::CustomMessageInClipboardOnCrash])
+	{
+		xr_stack_string256 ClipboardMessage = "Please, provide a full log in bugreport";
+		auto GetFunc = ClipboardMessageCallback::instance().GetFunc();
+		if (GetFunc)
 		{
-			AppendBufferText(CrashCursor, OutCrashText, OutCrashTextSize, StackBuffer);
+			ClipboardMessage = GetFunc();
 		}
-
-		if (*error_message)
+		UpdateClipboardOnCrashProtected(ClipboardMessage.c_str());
+	}
+	else if (OutCrashText != nullptr && OutCrashTextSize > 0 && OutCrashText[0] != '\0')
+	{
+		static char MarkdownBuffer[65568] = {};
+		char* MdCursor = MarkdownBuffer;
+		MarkdownBuffer[0] = '\0';
+		AppendBufferText(MdCursor, MarkdownBuffer, sizeof(MarkdownBuffer), "```\r\n");
+		AppendBufferText(MdCursor, MarkdownBuffer, sizeof(MarkdownBuffer), OutCrashText);
+		if (MdCursor > MarkdownBuffer && *(MdCursor - 1) != '\n')
 		{
-			xrLogger::WriteCrashLine(error_message);
-			if (OutCrashText != nullptr)
-			{
-				AppendBufferText(CrashCursor, OutCrashText, OutCrashTextSize, "\r\n");
-				AppendBufferText(CrashCursor, OutCrashText, OutCrashTextSize, error_message);
-			}
+			AppendBufferText(MdCursor, MarkdownBuffer, sizeof(MarkdownBuffer), "\r\n");
 		}
-
-		extern XRCORE_API CEngineExternal* g_pEngineExternal;
-		if (ignore_error_window || Debug.SilentErrorMode)
-		{
-			xrLogger::EmergencyFlush();
-			return;
-		}
-		if (g_pEngineExternal && (*g_pEngineExternal)[EEngineExternalSystem::CustomMessageInClipboardOnCrash])
-		{
-			xr_stack_string256 ClipboardMessage = "Please, provide a full log in bugreport";
-			auto GetFunc = ClipboardMessageCallback::instance().GetFunc();
-			if (GetFunc)
-			{
-				ClipboardMessage = GetFunc();
-			}
-			UpdateClipboardOnCrashProtected(ClipboardMessage.c_str());
-		}
-		else if (StackBuffer[0] != '\0')
-		{
-			if (*error_message)
-			{
-				AppendBufferText(Ctx.Cursor, Ctx.Base, Ctx.TotalSize, "\r\n");
-				AppendBufferText(Ctx.Cursor, Ctx.Base, Ctx.TotalSize, error_message);
-			}
-			static char MarkdownBuffer[65568] = {};
-			char* MdCursor = MarkdownBuffer;
-			MarkdownBuffer[0] = '\0';
-			AppendBufferText(MdCursor, MarkdownBuffer, sizeof(MarkdownBuffer), "```\r\n");
-			AppendBufferText(MdCursor, MarkdownBuffer, sizeof(MarkdownBuffer), StackBuffer);
-			if (MdCursor > MarkdownBuffer && *(MdCursor - 1) != '\n')
-			{
-				AppendBufferText(MdCursor, MarkdownBuffer, sizeof(MarkdownBuffer), "\r\n");
-			}
-			AppendBufferText(MdCursor, MarkdownBuffer, sizeof(MarkdownBuffer), "```");
-			UpdateClipboardOnCrashProtected(MarkdownBuffer);
-		}
+		AppendBufferText(MdCursor, MarkdownBuffer, sizeof(MarkdownBuffer), "```");
+		UpdateClipboardOnCrashProtected(MarkdownBuffer);
 	}
 
 	xrLogger::EmergencyFlush();
