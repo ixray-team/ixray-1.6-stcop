@@ -50,6 +50,7 @@ public:
 				~CTextureDescrMngr();
 	void		Load		();
 	void		UnLoad		();
+	static const float* GetDetailScale(const RHIShaderConstant::Setup* Handler);
 public:
 	shared_str	GetBumpName		(const shared_str& tex_name) const;
 	float		GetMaterial		(const shared_str& tex_name) const;

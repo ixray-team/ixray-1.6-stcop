@@ -542,7 +542,12 @@ static void InsertStatic(dxRender_Visual* pVisual, StaticGraphCapture* Capture, 
 #ifdef USE_DX11
 		Nps->val.hs = pass.hs->sh;
 		Nps->val.ds = pass.ds->sh;
-		mapNormalCS::TNode*			Ncs		= Nps->val.mapCS.insert	(pass.constants._get());
+		auto* Constants = pass.constants._get();
+#if RENDER == R_R4
+		if (Capture && Options->Phase == CRender::PHASE_NORMAL && iPriority / 2 == 0 && Constants)
+			Constants = Constants->StaticDrawTable();
+#endif
+		mapNormalCS::TNode* Ncs = Nps->val.mapCS.insert(Constants);
 #else
 		mapNormalCS::TNode*			Ncs		= Nps->val.insert	(pass.constants._get());
 #endif

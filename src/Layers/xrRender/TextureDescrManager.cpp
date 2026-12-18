@@ -15,6 +15,12 @@ public:
 	}
 };
 
+const float* CTextureDescrMngr::GetDetailScale(const RHIShaderConstant::Setup* Handler)
+{
+	const auto* Scaler = dynamic_cast<const cl_dt_scaler*>(Handler);
+	return Scaler ? &Scaler->scale : nullptr;
+}
+
 void fix_texture_thm_name(LPSTR fn)
 {
 	LPSTR _ext = strext(fn);
