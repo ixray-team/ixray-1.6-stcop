@@ -14,16 +14,16 @@ nonscript_usable = true
 on_info = {!actor_has_item(zat_a23_labx8_key)} ph_idle@closed 
 tips = st_pri_b306_go_down
 nonscript_usable = true
-on_use = ph_idle@teleport %=scenario_autosave(st_save_uni_pri_to_labx8) +pri_b306_actor_to_lab =disable_ui =run_postprocess(fade_in)%
+on_use = ph_idle@teleport %=scenario_autosave(st_save_uni_pri_to_labx8) +pri_b306_actor_to_lab%
 
 [ph_idle@teleport]
-on_game_timer = 20 | ph_idle@in %=run_postprocess(black:3009:true) =teleport_actor(pri_b306_actor_lc_walk)%
+on_game_timer = 20 | ph_idle@in %=teleport_actor(pri_b306_actor_lc_walk)%
 
 [ph_idle@in]
-on_info = {!actor_in_zone(pri_b306_sr_control)} ph_idle@wait %=run_postprocess(black:3009:true) =disable_ui%
+on_info = {!actor_in_zone(pri_b306_sr_control)} ph_idle@wait
 
 [ph_idle@wait]
-on_game_timer = 10 | ph_idle@out %=stop_postprocess(3009)%
+on_game_timer = 10 | ph_idle@out
 
 [ph_idle@out]
-on_game_timer = 10 | ph_idle@closed %=enable_ui%
+on_game_timer = 10 | ph_idle@closed
