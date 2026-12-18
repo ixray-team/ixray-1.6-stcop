@@ -6,6 +6,7 @@
 #include "../xrEUI/xrUITheme.h"
 
 #include "ui_main.h"
+#include "EditorDefaults.h"
 #include "UI_ToolsCustom.h"
 #include "../xrEngine/Environment.h"
 #include "../xrEngine/IGame_Persistent.h"
@@ -126,6 +127,31 @@ void CheckValidate(ShortcutValue*, const xr_shortcut& new_val, bool& result)
 	}
 }
 
+namespace
+{
+	void LoadDefaultShortcuts()
+	{
+		string_path Path;
+		FS.update_path(Path, "$server_data_root$", "default_shortcuts.json");
+		std::ifstream Stream(Path);
+		if (Stream)
+		{
+			auto Defaults = json::parse(Stream, nullptr, false);
+			if (LoadShortcuts(Defaults))
+			{
+				return;
+			}
+			Msg("! Invalid default shortcuts file [%s]", Path);
+		}
+
+		if (xr_string_view(UI->EditorName()) == "level")
+		{
+			auto Defaults = json::parse(EditorDefaults::Shortcuts);
+			LoadShortcuts(Defaults);
+		}
+	}
+}
+
 void CCustomPreferences::OnKeyboardCommonFileClick(ButtonValue* B, bool& bModif, bool&)
 {
 	bModif = false;
@@ -159,6 +185,20 @@ void CCustomPreferences::OnKeyboardCommonFileClick(ButtonValue* B, bool& bModif,
 			o << File;
 	    }
 	break;
+	case 2:
+		for (auto* Command : GetEditorCommands())
+		{
+			if (Command && Command->editable)
+			{
+				for (auto* SubCommand : Command->sub_commands)
+				{
+					SubCommand->shortcut = {};
+				}
+			}
+		}
+		LoadDefaultShortcuts();
+		bModif = true;
+		break;
 	}
 }
 
@@ -229,7 +269,8 @@ void CCustomPreferences::FillProp(PropItemVec& props)
 	PHelper().CreateSText	(props, "Compilers Path\\xrDO",						&Compiler_xrDO);
 	
 
-	ButtonValue* B = PHelper().CreateButton(props, "Keyboard\\Common\\File", "Load,Save", 0);
+	const char* Buttons = xr_string_view(UI->EditorName()) == "level" ? "Load,Save,Restore Defaults" : "Load,Save";
+	ButtonValue* B = PHelper().CreateButton(props, "Keyboard\\Common\\File", Buttons, 0);
 	B->OnBtnClickEvent.bind(this, &CCustomPreferences::OnKeyboardCommonFileClick);
 	ECommandVec& cmds = GetEditorCommands();
 	for (u32 cmd_idx = 0; cmd_idx < cmds.size(); cmd_idx++)
@@ -471,7 +512,10 @@ void CCustomPreferences::Load()
 		GetSafe(*cb, "file_custom_icon", custom_icons);
 	}
 	// load shortcuts
-	LoadShortcuts(JSONData);
+	if (!LoadShortcuts(JSONData))
+	{
+		LoadDefaultShortcuts();
+	}
 	UI->LoadSettings(JSONData);
 }
 
@@ -616,17 +660,11 @@ void CCustomPreferences::LoadConfig()
 		EDevice->dwRealHeight = DisplayY;
 		EDevice->dwRealWidth = DisplayX;
 
-		string_path dscfn;
-		FS.update_path(dscfn, "$server_data_root$", "default_shortcuts.json");
-
-		if (std::filesystem::exists(dscfn))
+		if (xr_string_view(UI->EditorName()) == "level")
 		{
-			json File;
-			std::ifstream f(dscfn);
-			f >> File;
-			LoadShortcuts(File);
+			bAllowLogCommands = true;
 		}
-		
+		LoadDefaultShortcuts();
 		Save();
 	}
 

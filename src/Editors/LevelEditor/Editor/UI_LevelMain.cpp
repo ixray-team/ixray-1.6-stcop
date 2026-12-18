@@ -33,6 +33,25 @@ CCommandVar CLevelTool::CommandChangeTarget(CCommandVar p1, CCommandVar p2)
 }
 
 // Main commands
+CCommandVar CommandShowObjectList(CCommandVar, CCommandVar)
+{
+	if (UIObjectList::IsOpen())
+	{
+		UIObjectList::Close();
+	}
+	else
+	{
+		UIObjectList::Show();
+	}
+	return true;
+}
+
+CCommandVar CommandFileMenu(CCommandVar, CCommandVar)
+{
+	LUI->FileMenuRequested = true;
+	return true;
+}
+
 CCommandVar CommandLibraryEditor(CCommandVar p1, CCommandVar p2)
 {
 	UIEditLibrary::Show();
@@ -1105,6 +1124,8 @@ void CLevelMain::RegisterCommands()
 	REGISTER_CMD_C	    (COMMAND_MULTI_RENAME_OBJECTS,     	LTools,CLevelTool::CommandMultiRenameObjects);
 
 	// common
+	REGISTER_CMD_SE(COMMAND_SHOW_OBJECTLIST, "Windows\\Object List", CommandShowObjectList, false);
+	REGISTER_CMD_SE(COMMAND_FILE_MENU, "File\\Open Menu", CommandFileMenu, true);
 	REGISTER_CMD_S	    (COMMAND_LIBRARY_EDITOR,           	CommandLibraryEditor);
 	REGISTER_CMD_S	    (COMMAND_LANIM_EDITOR,            	CommandLAnimEditor);
 	REGISTER_CMD_S		(COMMAND_LOAD_LEVEL_PART,			CommandLoadLevelPart);

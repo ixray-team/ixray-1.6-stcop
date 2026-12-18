@@ -1,0 +1,7 @@
+#pragma once
+
+namespace EditorDefaults
+{
+	inline constexpr char LevelLayout[] = R"IXR_INI(@LEVEL_EDITOR_LAYOUT@)IXR_INI";
+	inline constexpr char Shortcuts[] = R"IXR_JSON(@EDITOR_SHORTCUTS@)IXR_JSON";
+}

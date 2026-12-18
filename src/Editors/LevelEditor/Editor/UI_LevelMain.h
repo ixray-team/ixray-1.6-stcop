@@ -75,6 +75,9 @@ enum ELECommand
     COMMAND_CREATE_SHAPE_BOX,
     COMMAND_CREATE_SHAPE_SPHERE,
 
+	COMMAND_SHOW_OBJECTLIST,
+	COMMAND_FILE_MENU,
+
     COMMAND_LE_END
 };
 
@@ -89,6 +92,7 @@ class CLevelMain:
 public:
     C3DCursor*   	m_Cursor;
     xr_task_group LoaderEvent;
+	bool FileMenuRequested = false;
 
 public:
     				CLevelMain 				();

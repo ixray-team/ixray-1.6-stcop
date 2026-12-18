@@ -4,6 +4,7 @@
 #include "UI_ToolsCustom.h"
 
 #include "ui_main.h"
+#include "EditorDefaults.h"
 #include "D3DUtils.h"
 #include "SoundManager.h"
 #include "../Layers/xrRender/PSLibrary.h"
@@ -879,11 +880,30 @@ void TUI::OnDrawUI()
 void TUI::RealResetUI()
 {
 	m_Flags.set(flResetUI, false);
-	string_path 		ini_path;
-	if (FS.exist(ini_path, "$server_data_root$", UI->EditorName(), "_imgui_default.ini"))
+	string_path IniPath;
+	FS.update_path(IniPath, "$server_data_root$", (xr_string(EditorName()) + "_imgui_default.ini").c_str());
+	if (xr_string_view(EditorName()) == "level")
+	{
+		// Older SDKs ship a layout for Master DockSpace, which cannot dock the current windows.
+		if (FS.TryLoad(IniPath))
+		{
+			auto Reader = FS.rg_open(IniPath);
+			if (Reader && Reader->length() > 0)
+			{
+				const xr_string_view Layout(static_cast<const char*>(Reader->pointer()), Reader->length());
+				if (Layout.contains("[Window][MyDockspace]") && Layout.contains("[Docking][Data]"))
+				{
+					ImGui::LoadIniSettingsFromMemory(Layout.data(), Layout.size());
+					return;
+				}
+			}
+		}
+		ImGui::LoadIniSettingsFromMemory(EditorDefaults::LevelLayout);
+	}
+	else if (FS.exist(IniPath))
 	{
 		UI->Resize(1280, 800);
-		ImGui::LoadIniSettingsFromDisk(ini_path);
+		ImGui::LoadIniSettingsFromDisk(IniPath);
 	}
 }
 

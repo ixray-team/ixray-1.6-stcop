@@ -1,5 +1,13 @@
 project(xrECore)
 
+set(EDITOR_RAWDATA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../rawdata")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+	"${EDITOR_RAWDATA_DIR}/level_imgui_default.ini"
+	"${EDITOR_RAWDATA_DIR}/default_shortcuts.json")
+file(READ "${EDITOR_RAWDATA_DIR}/level_imgui_default.ini" LEVEL_EDITOR_LAYOUT)
+file(READ "${EDITOR_RAWDATA_DIR}/default_shortcuts.json" EDITOR_SHORTCUTS)
+configure_file(EditorDefaults.h.in EditorDefaults.h @ONLY)
+
 # Files import
 file(GLOB_RECURSE ECORE_SOURCE_ALL_FILES CONFIGURE_DEPENDS
 	"*.h"
@@ -172,6 +180,7 @@ list(FILTER ECORE_SRC_FILES EXCLUDE REGEX "cl_raypick.cpp$")
 
 # xrECore project
 add_library(xrECore SHARED ${ECORE_SRC_FILES})
+target_include_directories(xrECore PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_include_directories(xrECore PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_include_directories(xrECore PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/../")
 target_include_directories(xrECore PUBLIC "${IXRAY_SDK_INC}/lua/")
