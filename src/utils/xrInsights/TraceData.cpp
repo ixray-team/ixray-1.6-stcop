@@ -955,6 +955,11 @@ namespace Insights
 
 	u32 NameColor(const char* Name, float Alpha)
 	{
+		// Contended lock waits stand out in red.
+		if (strcmp(Name, "Lock wait") == 0)
+		{
+			return (u32(Alpha * 255.0f) << 24) | (50u << 16) | (50u << 8) | 215u; // ABGR, as ImGui packs colours
+		}
 		u32 Hash = 2166136261u;
 		for (const char* Cursor = Name; *Cursor != '\0'; Cursor++)
 		{

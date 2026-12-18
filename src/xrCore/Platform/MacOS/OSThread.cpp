@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../../Kernel/LockMonitor.h"
 
 u32 Platform::GetCoresCount()
 {
@@ -17,6 +18,7 @@ size_t Platform::GetThreadId(ThreadID ID)
 
 void Platform::SetThreadName(const char* name)
 {
+	LockMonitor::NameThread(name);
     pthread_setname_np(name);
 }
 

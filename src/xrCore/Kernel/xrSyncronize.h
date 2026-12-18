@@ -1,6 +1,7 @@
 #pragma once
 #include <mutex>
 #include <shared_mutex>
+#include <atomic>
 
 // Desc: Simple wrapper for critical section
 class XRCORE_API xrCriticalSection
@@ -15,6 +16,9 @@ private:
 #else
     std::recursive_mutex pmutex;
 #endif
+	// Deadlock detection (see LockMonitor.h): the owning thread and its recursion depth.
+	std::atomic<u64> Owner = 0;
+	u32 Depth = 0;
 public:
     xrCriticalSection	();
     ~xrCriticalSection	();
@@ -48,6 +52,8 @@ private:
 #else
     std::shared_mutex smutex;
 #endif
+	// Deadlock detection: the thread holding the lock exclusively (readers are not tracked).
+	std::atomic<u64> Owner = 0;
 
 public:
     xrSRWLock();

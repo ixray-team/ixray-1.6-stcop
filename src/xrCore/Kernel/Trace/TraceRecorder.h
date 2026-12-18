@@ -24,6 +24,13 @@ public:
 	void EndScope(u32 Generation);
 	void ScopeText(const char* Text);
 	void Span(const char* Name, u64 BeginTicks, u64 EndTicks);
+	// A finished scope of the calling thread, nested in its open scopes (lock waits).
+	void PastScope(const char* Name, u64 BeginTicks, u64 EndTicks);
+
+private:
+	void FlushLockWait();
+
+public:
 	void Frame();
 	void Message(const char* Text);
 	// Only the first call on a thread takes effect.

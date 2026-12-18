@@ -2252,7 +2252,15 @@ namespace Insights
 					ImGui::TableNextColumn();
 					ImGui::TextUnformatted(Data.Tracks[Item.Track].Name.c_str());
 					ImGui::TableNextColumn();
-					ImGui::TextUnformatted(Item.Text.c_str());
+					// Lock monitor reports: deadlocks and very long lock waits.
+					if (strncmp(Item.Text.c_str(), "! DEADLOCK", 10) == 0 || strncmp(Item.Text.c_str(), "!   ", 4) == 0 || strncmp(Item.Text.c_str(), "! Lock wait", 11) == 0)
+					{
+						ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.35f, 1.0f), "%s", Item.Text.c_str());
+					}
+					else
+					{
+						ImGui::TextUnformatted(Item.Text.c_str());
+					}
 				}
 			}
 			ImGui::EndTable();

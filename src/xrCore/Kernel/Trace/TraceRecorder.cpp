@@ -2,6 +2,7 @@
 
 #ifdef IXRAY_TRACE
 #include "TraceRecorder.h"
+#include "../LockMonitor.h"
 #include "TraceServer.h"
 #include "../../Platform/OSStackTrace.h"
 
@@ -951,6 +952,7 @@ u64 CTraceRecorder::GetBytesWritten() const
 
 u32 CTraceRecorder::BeginScope(const char* Name)
 {
+	FlushLockWait();
 	WriteScope Scope(Trace::ChannelCpu);
 	if (Scope.Buffer == nullptr)
 	{
@@ -980,6 +982,7 @@ u32 CTraceRecorder::BeginScope(const char* Name)
 
 void CTraceRecorder::EndScope(u32 Generation)
 {
+	FlushLockWait();
 	WriteScope Scope(Trace::ChannelCpu);
 	if (Scope.Buffer == nullptr || Scope.Buffer->Generation != Generation)
 	{
@@ -1040,6 +1043,37 @@ void CTraceRecorder::Span(const char* Name, u64 BeginTicks, u64 EndTicks)
 	}
 }
 
+// A contended lock wait of this thread, written at its next scope event, outside any recorder lock.
+void CTraceRecorder::FlushLockWait()
+{
+	u64 Begin = 0;
+	u64 End = 0;
+	if (LockMonitor::TakePendingWait(Begin, End) && HasChannel(Trace::ChannelCpu))
+	{
+		PastScope("Lock wait", Begin, End);
+	}
+}
+
+void CTraceRecorder::PastScope(const char* Name, u64 BeginTicks, u64 EndTicks)
+{
+	WriteScope Scope(Trace::ChannelCpu);
+	if (Scope.Buffer == nullptr)
+	{
+		return;
+	}
+
+	const u64 Key = DefineName(*Scope.Buffer, Name);
+	if (u8* Target = Reserve(*Scope.Buffer, 1 + 8 + 8 + 1 + 8))
+	{
+		EventWriter Writer(Target);
+		Writer.PutType(Trace::EventType::ScopeBegin);
+		Writer.Put(BeginTicks);
+		Writer.Put(Key);
+		Writer.PutType(Trace::EventType::ScopeEnd);
+		Writer.Put(EndTicks);
+	}
+}
+
 void CTraceRecorder::Frame()
 {
 	WriteScope Scope(Trace::ChannelAll);
@@ -1091,6 +1125,7 @@ void CTraceRecorder::SetThreadName(const char* Name)
 
 	t_Local.Named = true;
 	CopyText(Buffer->Name, sizeof(Buffer->Name), Name);
+	LockMonitor::NameThread(Name);
 	WriteScope Scope(Trace::ChannelAll);
 	if (Scope.Buffer != nullptr)
 	{

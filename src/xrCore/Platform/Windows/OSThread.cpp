@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../../Kernel/LockMonitor.h"
 
 #pragma intrinsic(_InterlockedCompareExchange)
 
@@ -114,6 +115,7 @@ struct THREAD_NAME
 
 XRCORE_API void Platform::SetThreadName(const char* name)
 {
+	LockMonitor::NameThread(name);
     using SetThreadDescriptionDesc = HRESULT(WINAPI*)(HANDLE, PCWSTR);
     auto Kernellib = GetModuleHandle(L"kernel32.dll");
     static SetThreadDescriptionDesc SetThreadDescriptionProc = (SetThreadDescriptionDesc)GetProcAddress(Kernellib, "SetThreadDescription");
