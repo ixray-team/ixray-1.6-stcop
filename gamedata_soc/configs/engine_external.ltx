@@ -3,6 +3,11 @@ Platform = soc 							; Platform mode. Supported values: cop (Call of Pripyat), 
 title = st_ixray_title_soc 				; Mod name
 SaveImageSize = 128, 128               	; Size of saved thumbnail image
 
+[game_difficulty]
+available = gd_novice, gd_stalker, gd_veteran, gd_master
+default = gd_stalker
+allow_change = true                    ; Allow changing difficulty during gameplay
+
 [shaders_options]
 USE_LEGACY_LIGHT = 1                   	; 1 - legacy pipeline, 0 - PBR pipeline
 USE_SOC_LIGHTING = 1				   	; For levels with SoC lightmap format

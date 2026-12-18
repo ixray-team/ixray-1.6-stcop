@@ -341,18 +341,12 @@ function actor_binder:load(reader)
 	end
 	--alun_utils.debug_write("actor_binder:load start")
 
-	local game_difficulty_by_num = {
-				[0] = "gd_novice",
-				[1] = "gd_stalker",
-				[2] = "gd_veteran",
-				[3] = "gd_master"
-				}
-	local dif = game_difficulty_by_num[reader:r_u8()]
-	if not (dif) then
+	local dif = reader:r_u8()
+	if dif > 3 then
 		abort("actor_binder:load save corrupted!")
 		return 
 	end
-	get_console():execute("g_game_difficulty "..dif)
+	level.restore_game_difficulty(dif)
 	self.st.disable_input_time = utils.r_CTime(reader,"bind_stalker")
 
 	xr_logic.pstor_load_all(self.object, reader)
@@ -426,13 +420,7 @@ function actor_binder:load_state(m_data)
 		return 
 	end
 	--alun_utils.debug_write("actor_binder:load_state before")
-	local game_difficulty_by_num = {
-				[0] = "gd_novice",
-				[1] = "gd_stalker",
-				[2] = "gd_veteran",
-				[3] = "gd_master"
-				}
-	get_console():execute("g_game_difficulty "..game_difficulty_by_num[state.actor_binder.game_difficulty or 3])
+	level.restore_game_difficulty(state.actor_binder.game_difficulty or 3)
 	self.st.disable_input_time = state.actor_binder.disable_input_time
 	SIMBOARD.simulation_started = state.actor_binder.simulation_started
 	--self.last_level_name = state.actor_binder.last_level_name

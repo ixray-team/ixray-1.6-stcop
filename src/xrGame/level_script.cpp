@@ -370,13 +370,21 @@ void set_global_time_factor(float tf) {
 
 float get_global_time_factor() { return (Device.time_factor()); }
 
-void set_game_difficulty(ESingleGameDifficulty dif)
+void set_game_difficulty(ESingleGameDifficulty Difficulty)
 {
-	g_SingleGameDifficulty		= dif;
-	game_cl_Single* game		= Game().cast_game_cl_single();
-	VERIFY(game);
-	game->OnDifficultyChanged	();
+	g_GameDifficultySettings.Set(Difficulty);
 }
+
+void RestoreGameDifficulty(u32 Id)
+{
+	g_GameDifficultySettings.Restore(Id);
+}
+
+bool CanChangeGameDifficulty()
+{
+	return g_GameDifficultySettings.CanChange();
+}
+
 ESingleGameDifficulty get_game_difficulty()
 {
 	return g_SingleGameDifficulty;
@@ -2013,6 +2021,8 @@ void CLevel::script_register(lua_State *L)
 		def("set_global_time_factor", &set_global_time_factor),
 		def("get_global_time_factor", &get_global_time_factor),
 
+		def("can_change_game_difficulty", CanChangeGameDifficulty),
+		def("restore_game_difficulty", RestoreGameDifficulty),
 		def("set_game_difficulty",				set_game_difficulty),
 		def("get_game_difficulty",				get_game_difficulty),
 		

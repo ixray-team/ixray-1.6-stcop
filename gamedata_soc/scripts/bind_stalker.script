@@ -6,13 +6,6 @@ function actor_init    (npc)
 	npc:bind_object(actor_binder(npc))
 end
 
-local game_difficulty_by_num = {
-	[0] = "gd_novice",
-	[1] = "gd_stalker",
-	[2] = "gd_veteran",
-	[3] = "gd_master"
-}
-
 local marshalLog = false
 
 --[[
@@ -604,7 +597,7 @@ function actor_binder:load(reader)
 	end                                      
 
 	
-	get_console():execute("g_game_difficulty "..game_difficulty_by_num[game_difficulty])
+	level.restore_game_difficulty(game_difficulty)
 
 	if reader:r_eof() then
 		abort("SAVE FILE IS CORRUPT")
