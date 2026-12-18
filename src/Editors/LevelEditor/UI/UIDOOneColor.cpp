@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "UIListNavigation.h"
 #include "UIDOOneColor.h"
 #include "UIDOShuffle.h"
 UIDOOneColor::UIDOOneColor()
@@ -43,20 +44,8 @@ void UIDOOneColor::Draw()
 	ImGui::EndGroup(); ImGui::SameLine();
 	ImGui::SetNextItemWidth(-1);
 
-	bool IsChanged = ImGui::ListBox
-	(
-		"##list", 
-		&list_index,
-		[](void* data, int ind, const char** out)->bool
-		{
-			auto item = reinterpret_cast<xr_vector<xr_string>*>(data)->at(ind).c_str();
-			*out = item; 
-			return true;
-		}, 
-		reinterpret_cast<void*>(&list),
-		list.size(), 
-		4
-	);
+	const bool IsChanged = UIListNavigation::ListBox("##list", list_index, static_cast<int>(list.size()), 4,
+		[this](int Index) { return list[Index].c_str(); });
 
 	if (IsChanged)
 	{

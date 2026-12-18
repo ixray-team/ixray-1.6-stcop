@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "UIListNavigation.h"
 #include "UIMinimapEditorForm.h"
 #include "../../../xrCore/os_clipboard.h"
 #include "imgui.h"
@@ -74,6 +75,8 @@ void UIMinimapEditorForm::ShowElementList() {
 	ImGui::Text(" Elements");
 	ImGui::Separator();
 	ImGui::BeginDisabled(BoundRectMode);
+	UIListNavigation::Rows<Element*> Navigation;
+	Navigation.Begin(!BoundRectMode);
 	for (int i = 0; i < elements.size(); i++) 
 	{
 		//tyt bi iconki
@@ -90,7 +93,12 @@ void UIMinimapEditorForm::ShowElementList() {
 		{
 			SelectElement(elements[i]);
 		}
+		Navigation.Add(&elements[i], is_selected);
 		ImGui::PopID();
+	}
+	if (auto* Target = Navigation.Finish())
+	{
+		SelectElement(*Target);
 	}
 	ImGui::EndDisabled();
 }
@@ -271,28 +279,18 @@ void UIMinimapEditorForm::RenderCanvas()
 			SelectElement(element);
 		}
 
-		if (element.EdSelected && !element.EdLocked) 
+		if (element.EdSelected && !element.EdLocked)
 		{
-			if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) 
+			if (ImGui::IsWindowFocused())
 			{
-				element.position.y-=0.5f;
-				isEdited = true;
-			}
-			else if (ImGui::IsKeyPressed(ImGuiKey_DownArrow))
-			{
-				element.position.y+= 0.5f;
-				isEdited = true;
-			}
-
-			if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) 
-			{
-				element.position.x-= 0.5f;
-				isEdited = true;
-			}
-			else if (ImGui::IsKeyPressed(ImGuiKey_RightArrow))
-			{
-				element.position.x+= 0.5f;
-				isEdited = true;
+				const int Horizontal = int(ImGui::IsKeyPressed(ImGuiKey_RightArrow)) - int(ImGui::IsKeyPressed(ImGuiKey_LeftArrow));
+				const int Vertical = int(ImGui::IsKeyPressed(ImGuiKey_DownArrow)) - int(ImGui::IsKeyPressed(ImGuiKey_UpArrow));
+				if (Horizontal || Vertical)
+				{
+					element.position.x += Horizontal * 0.5f;
+					element.position.y += Vertical * 0.5f;
+					isEdited = true;
+				}
 			}
 
 			if ((is_hovered || m_EditMode != None) && (inside || m_EditMode != None) && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {

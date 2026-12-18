@@ -18,8 +18,13 @@ void UIItemListForm::Draw()
 	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0, 0));
 	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 3));
 	DrawMenuEdit();
+	Navigation.Begin();
 	DrawNode(&m_GeneralNode);
 	ImGui::PopStyleVar(2);
+	if (auto* Target = Navigation.Finish())
+	{
+		IsItemClicked(Target);
+	}
 	if (!m_UseMenuEdit)
 	{
 		m_edit_node = nullptr;
@@ -434,6 +439,10 @@ bool UIItemListForm::ItemMoveActionDefault(Node* Node)
 
 void UIItemListForm::DrawAfterFolderNode(bool is_open, Node* Node)
 {
+	if (Node->Object && Node->Object->Visible())
+	{
+		Navigation.Add(Node, !m_SelectedItems.empty() && m_SelectedItems.back() == Node->Object);
+	}
 	if (m_Flags.is(fMenuEdit))
 	{
 		if (ImGui::OpenPopupOnItemClick2("MenuEdit", 1))
@@ -472,6 +481,7 @@ void UIItemListForm::DrawItem(Node* Node)
 	xr_string builder = Node->Prefix.c_str();
 	builder.append(Node->Name.c_str());
 	ImGui::TreeNodeEx(builder.c_str(), Flags);
+	Navigation.Add(Node, !m_SelectedItems.empty() && m_SelectedItems.back() == Node->Object);
 
 	if (m_Flags.is(fMenuEdit))
 	{

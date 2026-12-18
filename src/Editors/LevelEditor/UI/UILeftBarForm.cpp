@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "UIListNavigation.h"
 #include "IconsFontAwesome6.h"
 
 UILeftBarForm::UILeftBarForm()
@@ -243,21 +244,8 @@ void UILeftBarForm::Draw()
 		ListBoxHeight /= 17.5f;
 
 		ImGui::SetNextItemWidth(-1);
-		ImGui::ListBox
-		(
-			"##snap_list_box",
-			&m_SnapItem_Current,
-			[](void* data, int ind, const char** out)->bool
-			{
-				auto item = reinterpret_cast<ObjectList*>(data)->begin();
-				std::advance(item, ind);
-				*out = (*item)->GetName();
-				return true;
-			},
-			reinterpret_cast<void*>(lst),
-			lst->size(),
-			ListBoxHeight
-		);
+		UIListNavigation::ListBox("##snap_list_box", m_SnapItem_Current, static_cast<int>(lst->size()), static_cast<int>(ListBoxHeight),
+			[lst](int Index) { return (*std::next(lst->begin(), Index))->GetName(); });
 		ImGui::PopStyleVar(2);
 	}
 	ImGui::End();

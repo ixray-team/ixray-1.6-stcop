@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "UIListNavigation.h"
 #include "ELog.h"
 #include "UILogForm.h"
 #include "..\XrCore\os_clipboard.h"
@@ -18,6 +19,7 @@ xr_vector<xr_string>* UILogForm::List = nullptr;
 extern bool bAllowLogCommands;
 
 static xrCriticalSection LogGuard;
+static int g_SelectedLogRow = -1;
 
 void UILogForm::AddMessage( const xr_string& msg)
 {
@@ -87,7 +89,10 @@ void UILogForm::Update()
 
 	ImGui::SameLine();
 	ImGui::SetNextItemWidth(-1);
-	ImGui::InputTextWithHint("##SearchFilter", "Search", Filter, sizeof(Filter));
+	if (ImGui::InputTextWithHint("##SearchFilter", "Search", Filter, sizeof(Filter)))
+	{
+		g_SelectedLogRow = -1;
+	}
 
 	if (GUIManager->SearchIcon)
 	{
@@ -125,8 +130,13 @@ void UILogForm::Update()
 			Visible.push_back(Str);
 		}
 
+		const bool Moved = UIListNavigation::MoveIndex(g_SelectedLogRow, static_cast<int>(Visible.size()));
 		ImGuiListClipper Clipper;
 		Clipper.Begin(static_cast<int>(Visible.size()));
+		if (Moved)
+		{
+			Clipper.IncludeItemByIndex(g_SelectedLogRow);
+		}
 		ImGui::Indent(10.f);
 		xr_string CopyLog;
 
@@ -156,8 +166,9 @@ void UILogForm::Update()
 				string256 StrLog = {};
 				xr_sprintf(StrLog, "%s##%d", Str, I);
 
-				if (ImGui::Selectable(StrLog))
+				if (ImGui::Selectable(StrLog, I == g_SelectedLogRow))
 				{
+					g_SelectedLogRow = I;
 					os_clipboard::copy_to_clipboard(Str);
 				}
 				else if (NeedCopy)
@@ -165,6 +176,10 @@ void UILogForm::Update()
 					CopyLog.append(Str).append("\r\n");
 				}
 
+				if (Moved && I == g_SelectedLogRow)
+				{
+					UIListNavigation::ScrollToRow(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+				}
 				ImGui::PopStyleColor();
 			}
 		}
@@ -174,7 +189,7 @@ void UILogForm::Update()
 			os_clipboard::copy_to_clipboard(CopyLog.c_str());
 		}
 
-		if ((bAutoScroll && ImGui::GetScrollY() >= ImGui::GetScrollMaxY()) || !FirstRun)
+		if (!Moved && ((bAutoScroll && ImGui::GetScrollY() >= ImGui::GetScrollMaxY()) || !FirstRun))
 		{
 			ImGui::SetScrollHereY();
 		}
@@ -207,6 +222,7 @@ void UILogForm::Update()
 void UILogForm::Clear()
 {
 	GetList()->clear();
+	g_SelectedLogRow = -1;
 }
 
 void UILogForm::Destroy()

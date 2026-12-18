@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "UIListNavigation.h"
 #include "UIPostProcess.h"
 
 static CMainPPE MyForm;
@@ -414,9 +415,13 @@ void CMainPPE::DrawTool()
 		{
 			if (ImGui::BeginListBox(" ", { 195, 200 }))
 			{
+				UIListNavigation::Rows<PointItem*> Navigation;
+				Navigation.Begin();
 				for (PointItem& Item : ListData)
 				{
-					if (ImGui::Selectable(Item.Name.c_str(), &Item.IsActive))
+					const bool Clicked = ImGui::Selectable(Item.Name.c_str(), &Item.IsActive);
+					Navigation.Add(&Item, Item.IsActive);
+					if (Clicked)
 					{
 						for (PointItem& SecondItem : ListData)
 						{
@@ -427,6 +432,14 @@ void CMainPPE::DrawTool()
 						}
 						UpdateData();
 					}
+				}
+				if (auto* Target = Navigation.Finish())
+				{
+					for (auto& Item : ListData)
+					{
+						Item.IsActive = &Item == Target;
+					}
+					UpdateData();
 				}
 				ImGui::EndListBox();
 			}

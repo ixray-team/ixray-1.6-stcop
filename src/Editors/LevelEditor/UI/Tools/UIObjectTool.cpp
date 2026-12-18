@@ -533,24 +533,20 @@ void UIObjectTool::OnItemFocused(ListItem* item)
 	if (item)
 	{
 		m_Current = item->Key();
-		auto * m_Thm = ImageLib.CreateThumbnail(m_Current, EImageThumbnail::ETObject);
-		if (m_Thm)
+		EObjectThumbnail Thumbnail(m_Current);
+		IRHISurface* Surface = nullptr;
+		Thumbnail.Update(Surface);
+
+		if (Surface)
 		{
-			IRHISurface* Surface = nullptr;
-			m_Thm->Update(Surface);
-
-			if (Surface != nullptr)
-			{
-				m_RealTexture = new CTexture;
-				m_RealTexture->surface_set(Surface);
-
-				Surface->Release();
-			}
-
-			PropItemVec Info;
-			m_Thm->FillInfo(Info);
-			m_Props->AssignItems(Info);
+			m_RealTexture = new CTexture;
+			m_RealTexture->surface_set(Surface);
+			Surface->Release();
 		}
+
+		PropItemVec Info;
+		Thumbnail.FillInfo(Info);
+		m_Props->AssignItems(Info);
 	}
 }
 

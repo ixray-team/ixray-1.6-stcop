@@ -1,4 +1,5 @@
 #pragma once
+#include "UIListNavigation.h"
 
 // Animation clip structure
 struct AnimClipItem 
@@ -183,10 +184,19 @@ private:
 
 		// Clip list
 		ImGui::BeginChild("ClipList", ImVec2(0, -63), true);
-		for (auto& clip : clips) {
-			if (ImGui::Selectable(clip->name.c_str(), sel_clip == clip)) {
-				SelectClip(clip);
+		UIListNavigation::Rows<CAnimationClip*> Navigation;
+		Navigation.Begin();
+		for (auto* Clip : clips)
+		{
+			if (ImGui::Selectable(Clip->name.c_str(), sel_clip == Clip))
+			{
+				SelectClip(Clip);
 			}
+			Navigation.Add(Clip, sel_clip == Clip);
+		}
+		if (auto* Target = Navigation.Finish())
+		{
+			SelectClip(Target);
 		}
 		ImGui::EndChild();
 

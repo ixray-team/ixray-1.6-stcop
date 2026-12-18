@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "UIListNavigation.h"
 #include "IconsFontAwesome6.h"
 
 UIAIMapTool::UIAIMapTool()
@@ -85,7 +86,8 @@ void UIAIMapTool::Draw()
 				XRay::ImGui::EndTable();
 			}
 			ImGui::SetNextItemWidth(-0.01f);
-			ImGui::ListBox("##mat_list_box", &m_IgnoreMaterialsListSelected, [](void* data, int ind, const char** out)->bool {*out = reinterpret_cast<xr_vector<xr_string>*>(data)->at(ind).c_str();  return true; }, reinterpret_cast<void*>(&this->m_IgnoreMaterialsList), m_IgnoreMaterialsList.size(), 7);
+			UIListNavigation::ListBox("##mat_list_box", m_IgnoreMaterialsListSelected, static_cast<int>(m_IgnoreMaterialsList.size()), 7,
+				[this](int Index) { return m_IgnoreMaterialsList[Index].c_str(); });
 
 			XRay::ImGui::EndExpand();
 		}

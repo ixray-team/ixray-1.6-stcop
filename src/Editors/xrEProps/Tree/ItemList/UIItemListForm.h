@@ -1,5 +1,6 @@
 #pragma once
 #include "FolderLib.h"
+#include "UIListNavigation.h"
 
 class XREPROPS_API UIItemListForm : 
 	public IEditorWnd, 
@@ -145,6 +146,7 @@ public:
 	}
 
 private:
+	UIListNavigation::Rows<Node*> Navigation;
 	virtual void DrawAfterFolderNode(bool is_open, Node* Node = 0);
 	virtual void DrawItem(Node* Node);
 	virtual bool IsDrawFolder(Node* Node);

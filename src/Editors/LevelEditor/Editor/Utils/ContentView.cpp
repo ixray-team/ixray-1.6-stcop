@@ -116,6 +116,25 @@ void CContentView::CollectAllFolder()
 	}
 }
 
+void CContentView::SelectFolder(const FolderNode& Node)
+{
+	CurrentDir = Node.FullPath;
+	ClearFileList();
+
+	IsSpawnElement = Node.FullPath.StartWith("spawn elements");
+	if (IsSpawnElement)
+	{
+		xr_string OutPath;
+		if (Node.FullPath.length() > 15)
+		{
+			OutPath = Node.FullPath.substr(15);
+		}
+
+		VirtualPath.clear();
+		RescanISEDirectory(OutPath);
+	}
+}
+
 void CContentView::DrawFolderNode(FolderNode& Node)
 {
 	ImGuiTreeNodeFlags Flags = ImGuiTreeNodeFlags_SpanFullWidth | ImGuiTreeNodeFlags_DrawLinesToNodes;
@@ -123,25 +142,17 @@ void CContentView::DrawFolderNode(FolderNode& Node)
 	// xroo: icon is a crutch. Should be maked separate with its own color.
 	xr_string FolderName = xr_string(ICON_FA_FOLDER) + " " + Node.Name;
 
+	const bool Selected = xr_stricmp(CurrentDir.c_str(), Node.FullPath.c_str()) == 0;
+	if (Selected)
+	{
+		Flags |= ImGuiTreeNodeFlags_Selected;
+	}
 	bool Open = XRay::ImGui::TreeNodeEx(FolderName.c_str(), Flags);
+	FolderNavigation.Add(&Node, Selected);
 
 	if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
 	{
-		CurrentDir = Node.FullPath;
-		ClearFileList();
-
-		IsSpawnElement = Node.FullPath.StartWith("spawn elements");
-		if (IsSpawnElement)
-		{
-			xr_string OutPath;
-			if (Node.FullPath.length() > 15)
-			{
-				OutPath = Node.FullPath.substr(15);
-			}
-
-			VirtualPath.clear();
-			RescanISEDirectory(OutPath);
-		}
+		SelectFolder(Node);
 	}
 
 	if (Open)
@@ -203,9 +214,14 @@ void CContentView::DrawFolderTree()
 		ImGui::PushStyleColor(ImGuiCol_ChildBg, XRay::ImGui::GetEditorColor(XRay::ImGui::EEditorColors::TableTint).Value);
 		if (ImGui::BeginChild("##ContentBrowserTreeView", { 0.f, 0.f }))
 		{
+			FolderNavigation.Begin();
 			for (auto& Child : Root.Children)
 			{
 				DrawFolderNode(Child);
+			}
+			if (auto* Target = FolderNavigation.Finish())
+			{
+				SelectFolder(*Target);
 			}
 		}
 		ImGui::EndChild();
@@ -237,6 +253,7 @@ void CContentView::DrawLayout()
 	}
 
 	DrawFormContext();
+	FileNavigation.Begin(ViewMode == EViewMode::List && !RenameObject.Active);
 
 	if ((!RootDir.Contains(CurrentDir) && !IsSpawnElement) || IsFindResult)
 	{
@@ -256,6 +273,11 @@ void CContentView::DrawLayout()
 	}
 
 	ImGui::Dummy({ 0,0 });
+
+	if (auto Target = FileNavigation.Finish(); !Target.empty())
+	{
+		SelectedObjects.assign(1, Target);
+	}
 
 	CurrentDir = NextDir;
 	xr_strlwr(CurrentDir);
@@ -1404,6 +1426,10 @@ bool CContentView::DrawItemN(const FileOptData& InitFileName, size_t& HorBtnIter
 					SelectedObjects.push_back(FilePath);
 			}
 
+			if (FileName != "..")
+			{
+				FileNavigation.Add(FilePath, !SelectedObjects.empty() && SelectedObjects.back() == FilePath);
+			}
 			isClicked = ImGui::IsMouseDoubleClicked(0) && ImGui::IsItemActive();
 
 			DrawItemHelper(FilePath, FileName, InitFileName, IconPtr, inSelectedList);

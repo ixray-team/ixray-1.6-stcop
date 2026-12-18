@@ -51,6 +51,7 @@ void UIChooseFormItem::Draw()
 			ImGui::SameLine(0, 0);
 		}
 		ImGui::TreeNodeEx(Text.c_str(), Flags);
+		Form->Navigation.Add(this, Form->m_SelectedItem == this);
 		if (ImGui::IsItemClicked())
 		{
 			if (Form->m_Flags.test(cfMultiSelect))
@@ -111,7 +112,7 @@ void UIChooseFormItem::Draw()
 		{
 			for (UITreeItem* Item : Items)
 			{
-				((UIChooseFormItem*)Item)->Draw();
+				static_cast<UIChooseFormItem*>(Item)->Draw();
 			}
 			ImGui::TreePop();
 		}
@@ -143,7 +144,7 @@ void UIChooseFormItem::DrawRoot()
 {
 	for (UITreeItem* Item : Items)
 	{
-		((UIChooseFormItem*)Item)->Draw();
+		static_cast<UIChooseFormItem*>(Item)->Draw();
 	}
 }
 

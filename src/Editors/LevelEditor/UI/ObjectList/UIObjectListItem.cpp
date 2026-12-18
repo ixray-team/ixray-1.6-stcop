@@ -74,6 +74,11 @@ float UIObjectListItem::Draw()
 
 
 	ImGui::TreeNodeEx(Name.c_str(), Flags);
+	if (Object)
+	{
+		auto* Form = UIObjectList::Form;
+		Form->Navigation.Add(this, Form->m_LastSelected ? Form->m_LastSelected == this : Object->Selected());
+	}
 	if (Object&&ImGui::IsItemClicked())
 	{
 		if (ImGui::GetIO().KeyShift)
@@ -145,20 +150,26 @@ float UIObjectListItem::Draw()
 		}
 		else
 		{
-			UIObjectList::Form->m_Root.ClearSelcted();
-			Scene->SelectObjects(false, OBJCLASS_DUMMY);
-			bIsSelected = true;
-
-			Object->Select(true);
-			UIObjectList::Form->m_LastSelected = this;
+			SelectOnly();
 		}
 	}
 
 	return Result;
 }
 
+void UIObjectListItem::SelectOnly()
+{
+	UIObjectList::Form->m_Root.ClearSelcted();
+	Scene->SelectObjects(false, OBJCLASS_DUMMY);
+	bIsSelected = true;
+	Object->Select(true);
+	UIObjectList::Form->m_LastSelected = this;
+}
+
 void UIObjectListItem::DrawRoot()
 {
+	auto& Navigation = UIObjectList::Form->Navigation;
+	Navigation.Begin();
 	float ScrollPos = -1;
 	size_t SelectedObjectsCounter = 0;
 
@@ -207,7 +218,11 @@ void UIObjectListItem::DrawRoot()
 	//	}
 	//}
 
-	if (ScrollPos > 0 && SelectedObjectsCounter < 2)
+	if (auto* Target = Navigation.Finish())
+	{
+		Target->SelectOnly();
+	}
+	else if (ScrollPos > 0 && SelectedObjectsCounter < 2)
 	{
 		ImGui::SetScrollY(ScrollPos);
 	}
