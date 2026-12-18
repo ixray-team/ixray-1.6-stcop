@@ -203,3 +203,21 @@ This feature is optional. To activate it, add the following lines to the main ca
 name = "niva" ; Car name (Supports text sections)
 icon = ui_npc_monster_pseudodog ; car icon
 ```
+
+## Traction and Wheel Slip
+The wheel states `buxe` (wheelspin), `slide` (sliding) and `breaking` (locking) are configured in the car section of `vehicles.ltx` with existing keys. There are no new keys; `0` disables the matching state and leaves the wheel with its normal grip:
+
+```ini
+wheels_spin_factor_start = 0  ; zero in either spin factor disables buxe and breaking
+wheels_spin_factor_stop  = 0
+slip_sliding_threshold   = 0  ; disables slide
+vel_sliding_threshold    = 10 ; 0 removes the common speed gate, not the states themselves
+```
+
+* `buxe` and `breaking` work only while both spin factors are positive. Zero in either of them disables both states.
+* `slide` is disabled by `slip_sliding_threshold = 0`.
+* `vel_sliding_threshold = 0` removes the common speed gate for `breaking`, `slide` and ABS: the states can trigger at any speed. Keep the threshold non-zero if ABS should work as before.
+* A disabled state neither reduces grip through its multipliers nor sets its flags, so the matching skid sounds and tire trails disappear while the normal rolling sound remains. Nitro and ABS are unaffected unless disabled separately.
+* Lateral sliding is still used for steering and brake boost; at `slip_sliding_threshold = 0` the threshold check for the brake boost is skipped.
+* To disable all three states while keeping ABS: `wheels_spin_factor_start = 0`, `wheels_spin_factor_stop = 0`, `slip_sliding_threshold = 0`, and leave `vel_sliding_threshold` non-zero.
+* With `buxe` disabled the burnout flag is never raised, so `steer_spin_boost` does not trigger; `steer_speed_boost` keeps working.
