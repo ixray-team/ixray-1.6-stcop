@@ -101,7 +101,6 @@ void XRay::Engine::GameThreadBody()
 		{
 			Device.async_tasks.run([=]()
 			{
-				PROF_START_THREAD("Async Task");
 				PROF_EVENT("Save writing task");
 				task->WriteSavedDataImpl();
 				xr_delete(task);

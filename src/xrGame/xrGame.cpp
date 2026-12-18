@@ -51,11 +51,11 @@ static LPVOID __cdecl luabind_allocator(
 
 	if (!pointer) 
 	{
-		return	(Memory.mem_alloc(size));
+		return	(Memory.mem_alloc(size, "Lua: luabind"));
 	}
 
 	LPVOID non_const_pointer = const_cast<LPVOID>(pointer);
-	return (Memory.mem_realloc(non_const_pointer, size));
+	return (Memory.mem_realloc(non_const_pointer, size, "Lua: luabind"));
 }
 
 void setup_luabind_allocator		()

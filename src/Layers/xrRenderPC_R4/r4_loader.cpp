@@ -30,6 +30,7 @@ using namespace FVF;
 void CRender::level_Load(IReader* fs)
 {
 	PROF_EVENT(__FUNCTION__);
+	PROF_MEM_TAG("Render: level");
 	ResetSunShadowCache();
 
 	if (Target)

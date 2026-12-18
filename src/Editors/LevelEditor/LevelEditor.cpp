@@ -215,6 +215,9 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, char* pCmdLin
 
 	CFilewatcher::instance().SetFilewatcherActive(true);
 	Core._initialize("LevelEditor", ELogCallback, 1, fsgame[0] ? fsgame : FSName);
+#ifdef IXRAY_TRACE
+	g_TraceServer.ListenFromCommandLine();
+#endif
 
 	CRenderDevice::SetStartupStatus(20, "Initializing Level Tools");
 

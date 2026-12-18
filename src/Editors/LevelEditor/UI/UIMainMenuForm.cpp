@@ -741,34 +741,20 @@ void UIMainMenuForm::Draw()
 			ImGui::EndMenu();
 		}
 
-#if defined(IXRAY_PROFILER)
+#ifdef IXRAY_TRACE
 		// The viewport stops redrawing while the cursor is outside the window: capturing from
 		// here keeps the frames of the editor itself in the capture
 		if (ImGui::BeginMenu("Profiler"))
 		{
-			static bool Capturing = false;
-			if (ImGui::MenuItem("Optick Start Capture", nullptr, false, !Capturing))
+			const bool Capturing = g_TraceRecorder.IsCapturing();
+			if (ImGui::MenuItem("Start Trace Capture", nullptr, false, !Capturing))
 			{
-				PROF_START_CAPTURE();
-				Capturing = true;
+				g_TraceRecorder.Start(Trace::ChannelAll);
 			}
 
-			if (ImGui::MenuItem("Optick Stop Capture", nullptr, false, Capturing))
+			if (ImGui::MenuItem("Stop Trace Capture", nullptr, false, Capturing))
 			{
-				PROF_STOP_CAPTURE();
-				Capturing = false;
-
-				string256 CurrentDate{};
-				string256 CurrentTime{};
-
-				Time Now{};
-				xr_strconcat(CurrentDate, Now.GetYearString().c_str(), ".", Now.GetMonthString().c_str(), ".", Now.GetDayString().c_str());
-				xr_strconcat(CurrentTime, Now.GetHoursString().c_str(), ".", Now.GetMinutesString().c_str(), ".", Now.GetSecondsString().c_str());
-				string_path FileName{};
-				xr_strconcat(FileName, "ixray-editor-optick-", CurrentDate, "-", CurrentTime, ".opt");
-
-				PROF_SAVE_CAPTURE(FileName);
-				Msg("* Optick capture saved: %s", FileName);
+				g_TraceRecorder.Stop();
 			}
 			ImGui::EndMenu();
 		}

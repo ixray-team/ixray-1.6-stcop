@@ -15,7 +15,7 @@ local result = PROF_EVENT_CLOSURE("Update quest state", function()
 end)
 ```
 
-The overlay reads markers directly from scripts. There is no LTX configuration or external profiler connection required. Use a stable name per operation. Named markers are collected in Debug and RelWithDebInfo with the overlay open. The existing Tracy connection can collect the same markers.
+The overlay reads markers directly from scripts. There is no LTX configuration or external profiler connection required. Use a stable name per operation. Named markers are collected in Debug and RelWithDebInfo with the overlay open. Trace captures record the same markers on a (Lua) track for xrInsights ([insights.md](insights.md)); markers are collected while the overlay is open or a CPU capture runs.
 
 Keep a begin/end pair within one frame and one coroutine. Unfinished samples are dropped at the frame boundary. Use the closure form around code that may raise an error, so its open markers are closed before the error is propagated. Collection is limited to 8,192 Lua scopes per frame and 32 levels of nesting. Marker names and tree nodes also have bounded storage.
 

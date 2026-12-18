@@ -19,11 +19,6 @@
 #include <luabind/class_info.hpp>
 #include <luabind/error.hpp>
 
-#ifdef IXRAY_PROFILER_TRACY
-	#define TRACY_CALLSTACK 8
-		#include <tracy/TracyLua.hpp>
-	#undef TRACY_CALLSTACK
-#endif
 
 SCRIPTS_API CScriptEngine* g_pScriptEngine = nullptr;
 
@@ -301,9 +296,6 @@ void CScriptEngine::init()
 	{
 		PROF_EVENT("ScriptEngine: export");
 		luabind::open(lua());
-#ifdef IXRAY_PROFILER_TRACY
-		tracy::LuaRegister(lua());
-#endif
 
 
 		luabind::bind_class_info(lua());

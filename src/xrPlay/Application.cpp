@@ -62,6 +62,9 @@ void CApplication::InitEngine()
 #ifdef DEBUG_DRAW
 	xrLogger::EnableFastDebugLog();
 #endif
+#ifdef IXRAY_TRACE
+	g_TraceServer.ListenFromCommandLine();
+#endif
 
 	CRenderDevice::SetStartupStatus(30, "Initializing engine core");
 	EngineLoadStage2();

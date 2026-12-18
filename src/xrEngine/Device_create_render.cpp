@@ -214,26 +214,36 @@ bool CRenderDevice::InitRenderDevice(ERHI_API_LAYER API)
 				ImGui::MenuItem("Components Viewer", nullptr, &States[static_cast<u8>(EditorUI::ComponentsViewer)]);
 				ImGui::MenuItem("SVG Storage Viewer Debug", nullptr, &States[static_cast<u8>(EditorUI::Tools_RenderDebug_SVGStorageViewer)]);
 				ImGui::MenuItem("Profiler", nullptr, &States[static_cast<u8>(EditorUI::Profiler)]);
-			#if defined(IXRAY_PROFILER)
-				if (ImGui::MenuItem("Optick Start Capture"))
+			#ifdef IXRAY_TRACE
+				const bool Capturing = g_TraceRecorder.IsCapturing();
+				if (ImGui::BeginMenu("Trace Capture", !Capturing))
 				{
-					PROF_START_CAPTURE();
+					if (ImGui::MenuItem("CPU + Memory"))
+					{
+						g_TraceRecorder.Start(Trace::ChannelAll);
+					}
+					if (ImGui::MenuItem("CPU"))
+					{
+						g_TraceRecorder.Start(Trace::ChannelCpu);
+					}
+					if (ImGui::MenuItem("Memory"))
+					{
+						g_TraceRecorder.Start(Trace::ChannelMemory);
+					}
+					if (ImGui::MenuItem("CPU + Memory + Call stacks"))
+					{
+						g_TraceRecorder.Start(Trace::ChannelAll | Trace::ChannelStacks);
+					}
+					if (ImGui::MenuItem("CPU + Sampling"))
+					{
+						g_TraceRecorder.Start(Trace::ChannelCpu | Trace::ChannelSamples);
+					}
+					ImGui::EndMenu();
 				}
 
-				if (ImGui::MenuItem("Optick Stop Capture"))
+				if (ImGui::MenuItem("Stop Trace Capture", nullptr, false, Capturing))
 				{
-					PROF_STOP_CAPTURE();
-
-					string256 currentDate{};
-					string256 currentTime{};
-
-					Time time{};
-					xr_strconcat(currentDate, time.GetYearString().c_str(), ".", time.GetMonthString().c_str(), ".", time.GetDayString().c_str());
-					xr_strconcat(currentTime, time.GetHoursString().c_str(), ".", time.GetMinutesString().c_str(), ".", time.GetSecondsString().c_str());
-					string_path optickFileName{};
-					xr_strconcat(optickFileName, "ixray-optick-", currentDate, "-", currentTime, "-", Core.UserName, ".opt");
-
-					PROF_SAVE_CAPTURE(optickFileName);
+					g_TraceRecorder.Stop();
 				}
 			#endif
 				

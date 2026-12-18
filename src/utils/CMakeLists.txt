@@ -31,6 +31,12 @@ else()
     endif()
 endif()
 
+# Trace viewer for .ixtrace captures
+if(IXRAY_INSIGHTS AND NOT IXRAY_COMPRESSOR_ONLY)
+    add_subdirectory("xrInsights")
+    set_target_properties(xrInsights PROPERTIES ${IXRAY_FOLDER_UTILS})
+endif()
+
 # Setup properties
 if(IXRAY_UTILS AND NOT IXRAY_COMPRESSOR_ONLY)
     set_target_properties(xrDXT PROPERTIES ${IXRAY_FOLDER_UTILS})

@@ -90,24 +90,14 @@ target_validate_pch(xrCore ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(xrCore PRIVATE XRCORE_EXPORTS)
 target_compile_definitions(xrCore PRIVATE _USRDLL)
 
-# Profiler
-# Optick ships as a Windows nuget package, so on other platforms the profiler is off
-# unless the Tracy backend is picked.
-if (IXRAY_PROFILER AND NOT IXRAY_PROFILER_TRACY AND NOT WIN32)
-	message(STATUS "Optick profiler is Windows-only: profiling disabled")
+# Profiler: the trace recorder (Kernel/Trace) is built in when DEBUG_DRAW is also defined
+if (IXRAY_PROFILER)
+	target_compile_definitions(xrCore PUBLIC "IXRAY_PROFILER")
 endif()
 
-if (WIN32 AND IXRAY_PROFILER AND NOT IXRAY_PROFILER_TRACY)
-	target_include_directories(xrCore PUBLIC "${CORE_OPT}build/native/include/")
-	target_link_directories(xrCore PUBLIC "${CORE_OPT}runtimes/win-${NUGET_PACKAGE_PLATFORM}/native/Release/")
-	add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
-		COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CORE_OPT}runtimes/win-${NUGET_PACKAGE_PLATFORM}/native/Release/OptickCore.dll ${IXRAY_OUTPUT}
-	)
-	target_compile_definitions(xrCore PUBLIC "IXRAY_PROFILER")
-	target_link_libraries(xrCore PUBLIC "OptickCore")
-elseif (IXRAY_PROFILER_TRACY)
-	target_compile_definitions(xrCore PUBLIC "IXRAY_PROFILER_TRACY")
-	target_link_libraries(xrCore PUBLIC TracyClient)
+# xrSocket (live trace streaming)
+if (WIN32)
+	target_link_libraries(xrCore PRIVATE ws2_32)
 endif()
 
 # Linker list

@@ -148,7 +148,6 @@ Return: (void)
 --]]
 function ixr_framework.on_frame()
 	if ixr_logs then ixr_logs.update() end
-	if ixr_tracy_profiler then ixr_tracy_profiler.on_framework_frame_update() end
 end
 
 function ixr_framework.init(log_reinit)
@@ -188,7 +187,6 @@ function ixr_framework.init(log_reinit)
 		return;
 	end
 	
-	if ixr_tracy_profiler then ixr_tracy_profiler.on_framework_init_begin() end
 	
 	ixr_framework.dynamic_vars.is_init_processing = true
 	ixr_framework.dynamic_vars.is_initialized = false
@@ -207,7 +205,6 @@ function ixr_framework.init(log_reinit)
 	ixr_framework.dynamic_vars.is_init_processing = false
 	--ixr_framework.dump_g_exports()
 	ixr_framework.on_init_end()
-	if ixr_tracy_profiler then ixr_tracy_profiler.on_framework_init_end() end
 end
 
 function ixr_framework.is_module_registered_by_alias_name(alias_name)

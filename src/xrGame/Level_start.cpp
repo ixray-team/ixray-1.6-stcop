@@ -36,6 +36,7 @@ void CLevel::net_StartPlayDemo()
 bool CLevel::net_Start	( const char* op_server, const char* op_client )
 {
 	PROF_EVENT("CLevel::net_Start");
+	PROF_MEM_TAG("Level");
 	object_factory();
 	WorldTeardown = false;
 

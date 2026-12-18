@@ -28,6 +28,8 @@ ixray_reflect_sound(xrSound xrSound PCH "stdafx.h" SOURCES ${SND_SRC_FILES})
 # Project defines
 target_compile_definitions(xrSound PRIVATE XRSOUND_EXPORTS)
 target_compile_definitions(xrSound PRIVATE _USRDLL)
+# Everything xrSound allocates through the engine heap shows as "Sound" in memory traces
+target_compile_definitions(xrSound PRIVATE "IXR_MODULE_MEMORY_CATEGORY=\"Sound\"")
 
 # Linker list
 target_link_libraries(xrSound PUBLIC xrCore)

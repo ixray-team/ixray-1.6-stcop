@@ -94,7 +94,7 @@ xr_shared_ptr<T> xr_make_shared(Args&&... args)
 template <typename T, typename... ARGS>
 xr_unique_ptr<T> xr_make_unique(ARGS&&... args)
 {
-	void* TypeMem = Memory.mem_alloc(sizeof(T));
+	void* TypeMem = Memory.mem_alloc(sizeof(T), IXR_MEMORY_CATEGORY(nullptr));
 	new (TypeMem)T(std::forward<ARGS>(args)...);
 	return xr_unique_ptr<T>(reinterpret_cast<T*>(TypeMem), xr_special_free<std::is_polymorphic_v<T>, T>{});
 }

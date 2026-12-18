@@ -1,12 +1,6 @@
 #include "stdafx.h"
 #include "../../../../xrECore/Editor/EditorSceneSubmit.h"
 
-// Values attached to the enclosing profiler event (Optick only)
-#if defined(DEBUG_DRAW) && defined(IXRAY_PROFILER)
-#	define PROF_TAG(Name, Value) OPTICK_TAG(Name, Value);
-#else
-#	define PROF_TAG(Name, Value)
-#endif
 
 #define BLINK_TIME 300.f
 

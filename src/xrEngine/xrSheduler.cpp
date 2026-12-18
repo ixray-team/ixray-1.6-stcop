@@ -354,17 +354,18 @@ void CSheduler::ProcessStep			()
 		m_current_step_obj = T.Object;
 
 		{
-#ifdef IXRAY_PROFILER_TRACY
-			if (const auto* ptr = smart_cast<CObject*>(m_current_step_obj))
+#ifdef IXRAY_TRACE
+			// One trace scope per object, named by its section; the in-game overlay keeps its aggregate view.
+			CTraceScope UpdateScope("shedule_Update");
+			if (g_TraceRecorder.HasChannel(Trace::ChannelCpu))
 			{
-				PROF_MESSAGE(ptr->cNameSect_str());
-				T.Object->shedule_Update(clampr(Elapsed, u32(1), u32(std::max(u32(T.Object->shedule.t_max), u32(1000)))));
+				if (const auto* ptr = smart_cast<CObject*>(m_current_step_obj))
+				{
+					g_TraceRecorder.ScopeText(ptr->cNameSect_str());
+				}
 			}
-			else
 #endif
-			{
-				T.Object->shedule_Update(clampr(Elapsed, u32(1), u32(std::max(u32(T.Object->shedule.t_max), u32(1000)))));
-			}
+			T.Object->shedule_Update(clampr(Elapsed, u32(1), u32(std::max(u32(T.Object->shedule.t_max), u32(1000)))));
 		}
 
 		if (!m_current_step_obj)
@@ -439,17 +440,18 @@ void CSheduler::Update()
 #endif
 
 		{
-#ifdef IXRAY_PROFILER_TRACY
-			if (const auto* ptr = smart_cast<CObject*>(m_current_step_obj))
+#ifdef IXRAY_TRACE
+			// One trace scope per object, named by its section; the in-game overlay keeps its aggregate view.
+			CTraceScope UpdateScope("shedule_Update");
+			if (g_TraceRecorder.HasChannel(Trace::ChannelCpu))
 			{
-				PROF_MESSAGE(ptr->cNameSect_str());
-				T.Object->shedule_Update(clampr(Elapsed, u32(1), u32(std::max(u32(T.Object->shedule.t_max), u32(1000)))));
+				if (const auto* ptr = smart_cast<CObject*>(m_current_step_obj))
+				{
+					g_TraceRecorder.ScopeText(ptr->cNameSect_str());
+				}
 			}
-			else
 #endif
-			{
-				T.Object->shedule_Update(clampr(Elapsed, u32(1), u32(std::max(u32(T.Object->shedule.t_max), u32(1000)))));
-			}
+			T.Object->shedule_Update(clampr(Elapsed, u32(1), u32(std::max(u32(T.Object->shedule.t_max), u32(1000)))));
 		}
 
 		T.dwTimeOfLastExecute = dwTime;

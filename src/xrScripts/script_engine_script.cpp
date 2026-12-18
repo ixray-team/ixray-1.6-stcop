@@ -927,12 +927,13 @@ bool CScriptEngine::BakeApi(const char* FilePath)
 }
 
 XREFLECT(LuaExport)
-bool IsTracyConnected()
+bool IsTraceCapturing()
 {
-#ifdef IXRAY_PROFILER_TRACY
-	return tracy::GetProfiler().IsConnected();
-#endif
+#ifdef IXRAY_TRACE
+	return g_TraceRecorder.HasChannel(Trace::ChannelCpu);
+#else
 	return false;
+#endif
 }
 
 void XReflectRegister(lua_State* L);

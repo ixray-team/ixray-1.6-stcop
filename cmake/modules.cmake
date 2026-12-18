@@ -25,10 +25,6 @@ if (NOT ANDROID)
     include("${CMAKE_MODULE_PATHEX}/SteamWorks.cmake")
 endif()
 
-if (IXRAY_PROFILER_TRACY)
-    include("${CMAKE_MODULE_PATHEX}/Tracy.cmake")
-endif()
-
 if (IXRAY_EDITORS)
     include("${CMAKE_MODULE_PATHEX}/ImGuiNodeEditor.cmake")
     include("${CMAKE_MODULE_PATHEX}/cgltf.cmake")

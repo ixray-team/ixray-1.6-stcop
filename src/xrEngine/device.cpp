@@ -145,9 +145,7 @@ void CRenderDevice::time_factor(const float &time_factor)
 
 void CRenderDevice::on_idle		()
 {
-#ifdef IXRAY_PROFILER // optick
-	PROF_FRAME("CPU FRAME BEGIN");
-#endif
+	PROF_FRAME("Frame");
 #ifdef DEBUG_DRAW
 	g_FrameProfiler.Frame();
 #endif
@@ -295,10 +293,6 @@ void CRenderDevice::on_idle		()
 	GameThread.Wait();
 
 	Device.EndRender();
-	
-#ifdef IXRAY_PROFILER_TRACY
-	PROF_FRAME("idle");
-#endif
 	
 	if (!b_is_Active)
 	{

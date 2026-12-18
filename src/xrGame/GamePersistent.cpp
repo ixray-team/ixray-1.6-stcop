@@ -542,11 +542,8 @@ void CGamePersistent::UpdateParticles(const IGame_Level* owner)
 		{
 			particle_tasks.run([i, dwTime, &frustum]()
 			{
-				string64 worker_name;
-				u32 normalized = i;
-				xr_sprintf(worker_name, "Particle worker #%u", ++normalized);
-
-				PROF_THREAD(worker_name);
+				// A pool task must not rename the worker thread it happens to run on.
+				PROF_EVENT("Particle worker");
 
 				std::sort(workers[i].second.begin(), workers[i].second.end(), [](xr_shared_ptr<CParticlesObject>& a, xr_shared_ptr<CParticlesObject>& b)
 				{

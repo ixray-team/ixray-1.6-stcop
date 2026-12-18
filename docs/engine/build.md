@@ -52,8 +52,8 @@ Root `CMakeLists.txt`.
 | `IXRAY_LDEBUG` | OFF | `LUABIND_DEBUG_SCRIPTS`; affects MSVC Debug exception flags |
 | `IXRAY_UNITYBUILD` | ON | `xrGame` unity batches. `IXRAY_BUILD_BATCH_SIZE` default 32 |
 | `IXRAY_MSVC_LTCG_RELWITHDEBINFO` | OFF | Enable `/GL` and `/LTCG:incremental` in MSVC RelWithDebInfo |
-| `IXRAY_PROFILER` | ON | Optick unless `IXRAY_PROFILER_TRACY` is enabled. `PROF_EVENT` / `PROF_FRAME`. Debug and RelWithDebInfo also feed `PROF_EVENT` into the in-game flame graph (Debug > Profiler, `Kernel/FrameProfiler.h`) whatever this option is |
-| `IXRAY_PROFILER_TRACY` | OFF | Tracy |
+| `IXRAY_PROFILER` | ON | Built-in trace recorder (`Kernel/Trace`): `PROF_EVENT`, `PROF_FRAME`, `PROF_MESSAGE`, `PROF_MEM_TAG` and heap allocations go to `.ixtrace` captures in Debug and RelWithDebInfo; see [insights.md](insights.md). The in-game flame graph (Debug > Profiler, `Kernel/FrameProfiler.h`) works whatever this option is |
+| `IXRAY_INSIGHTS` | ON | `xrInsights`, the `.ixtrace` viewer |
 | `IXRAY_USE_COMPRESSOR` | ON | `xrCompress` target, even with `IXRAY_UTILS=OFF` |
 | `IXRAY_COMPRESSOR_ONLY` | OFF | CI: compressor target only |
 | `DEVIXRAY_ENABLE_SHIPPING` | OFF | Shipping cfg |
