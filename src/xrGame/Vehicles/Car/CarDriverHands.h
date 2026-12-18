@@ -66,6 +66,12 @@ private:
 		float Z = 0.f;
 	};
 
+	struct SteeringPose
+	{
+		float Roll = 0.f;
+		float ElbowBlend = 0.f;
+	};
+
 	// One finger group's bend state. All bones of the group use the same
 	// angle; Axis is in the proximal (chain root) bone's local space. The
 	// other segments rotate around the same model-space axis, otherwise the
@@ -126,9 +132,9 @@ private:
 	bool RightHandRotationExplicit = false;
 	Fvector LeftElbow = {0.f, 0.f, 0.f};
 	Fvector RightElbow = {0.f, 0.f, 0.f};
-	// 0..1: how far each elbow moves from its configured direction to the
-	// outward shoulder direction as that hand travels around the wheel.
+	// Lower arc only when shoulder roll is enabled; both arcs in legacy mode.
 	float ElbowOut = 0.f;
+	float ElbowOutLowerDeadZone = 45.f * PI / 180.f;
 	Fvector GearOffset = {0.f, 0.f, 0.f};
 	// Wrist rotation on the gear lever, in the gear hand's local frame.
 	Fvector GearRotation = {0.f, 0.f, 0.f};
@@ -152,8 +158,9 @@ private:
 	float RegripOverRadial = 0.04f;
 	float SteerTwist = 0.f;
 	float SteerTwistStart = 90.f;
-	// Share of the hand twist applied to the forearm; the rest stays in the
-	// hand. 0 = hand only, 1 = forearm only.
+	float UpperArmTwistShare = 0.f;
+	float UpperArmTwistLimit = 0.f; // Radians.
+	// Share of the remaining hand twist applied to the forearm.
 	float ForearmTwistShare = 0.5f;
 	Fvector LeftSteerTwistAxis = {0.f, 0.f, 1.f};
 	Fvector RightSteerTwistAxis = {0.f, 0.f, 1.f};
@@ -200,6 +207,8 @@ private:
 	// Both poses use the unturned hands frame, so looking around cannot drag a lever trip.
 	Fmatrix GearStartLocal = Fidentity;
 	Fmatrix LastGearLocal = Fidentity;
+	SteeringPose GearStartPose;
+	SteeringPose LastGearPose;
 	bool HasLastGearLocal = false;
 	bool IKReady = false;
 	bool IKInitialized = false;
