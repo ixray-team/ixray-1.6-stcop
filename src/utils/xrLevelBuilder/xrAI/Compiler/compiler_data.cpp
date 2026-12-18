@@ -2,6 +2,9 @@
 #include "compiler.h"
 #include "../../UI/CompilersUI.h"
 #include "compiler_embree.h"
+#include <bit>
+#include <climits>
+#include <cstring>
 
 template <class T>
 void transfer(const char* name, xr_vector<T>& dest, IReader& F, u32 chunk)
@@ -20,19 +23,178 @@ void transfer(const char* name, xr_vector<T>& dest, IReader& F, u32 chunk)
 	}
 }
 
-inline bool Surface_Detect(string_path& F, LPSTR N)
+namespace
 {
-	FS.update_path(F, "$game_textures$", xr_strconcat(F, N, ".dds"));
-	FILE* file = fopen(F, "rb");
-	if (file)
+struct Dxt1Block
+{
+	u16 Color0;
+	u16 Color1;
+	u32 Indices;
+};
+static_assert(sizeof(Dxt1Block) == 8);
+
+enum class Dxt1Result
+{
+	OtherFormat,
+	Loaded,
+	Invalid
+};
+
+Dxt1Result LoadDxt1Alpha(const IReader& File, b_BuildTexture& Texture)
+{
+	// Inspect the DDS itself. Both opaque and cutout textures can be tagged DXT1.
+	constexpr size_t HeaderSize = 128;	 // Magic plus DDS_HEADER
+	constexpr size_t ExtensionSize = 20; // DDS_HEADER_DXT10
+	if (File.length() < static_cast<intptr_t>(HeaderSize))
 	{
-		fclose(file);
+		return Dxt1Result::Invalid;
+	}
+
+	const size_t Size = static_cast<size_t>(File.length());
+	const auto* Data = static_cast<const u8*>(File.pointer());
+	auto ReadU32 = [Data](size_t Offset)
+	{
+		u32 Value;
+		std::memcpy(&Value, Data + Offset, sizeof(Value));
+		return Value;
+	};
+	if (std::memcmp(Data, "DDS ", 4) != 0 || ReadU32(4) != 124 || ReadU32(76) != 32)
+	{
+		return Dxt1Result::Invalid;
+	}
+
+	size_t Offset = HeaderSize;
+	if (std::memcmp(Data + 84, "DX10", 4) == 0)
+	{
+		if (Size < HeaderSize + ExtensionSize)
+		{
+			return Dxt1Result::Invalid;
+		}
+		const u32 Format = ReadU32(HeaderSize);
+		// DXGI_FORMAT_BC1_TYPELESS, BC1_UNORM and BC1_UNORM_SRGB.
+		if (Format < 70 || Format > 72)
+		{
+			return Dxt1Result::OtherFormat;
+		}
+		Offset += ExtensionSize;
+	}
+	else if (std::memcmp(Data + 84, "DXT1", 4) != 0)
+	{
+		return Dxt1Result::OtherFormat;
+	}
+
+	const size_t Width = ReadU32(16);
+	const size_t Height = ReadU32(12);
+	if (!Width || !Height || Width > INT_MAX || Height > INT_MAX || Width > SIZE_MAX / sizeof(u32) / Height)
+	{
+		return Dxt1Result::Invalid;
+	}
+
+	const size_t Columns = (Width + 3) / 4;
+	const size_t Rows = (Height + 3) / 4;
+	if (Columns * Rows > (Size - Offset) / sizeof(Dxt1Block))
+	{
+		return Dxt1Result::Invalid;
+	}
+
+	// Only the base mip is sampled by cover rays. Allocate the RGBA surface
+	// lazily and populate just the alpha values consumed by the Embree filter.
+	u32* Pixels = nullptr;
+	size_t Transparent = 0;
+	for (size_t Y = 0; Y < Height; Y += 4)
+	{
+		for (size_t X = 0; X < Width; X += 4)
+		{
+			Dxt1Block Block;
+			std::memcpy(&Block, Data + Offset, sizeof(Block));
+			Offset += sizeof(Block);
+			if (Block.Color0 > Block.Color1)
+			{
+				continue;
+			}
+
+			// In three-color mode only selector 3 (binary 11) is transparent.
+			u32 Mask = Block.Indices & (Block.Indices >> 1) & 0x55555555u;
+			while (Mask)
+			{
+				const u32 Index = std::countr_zero(Mask) / 2;
+				Mask &= Mask - 1;
+				const size_t Column = X + Index % 4;
+				const size_t Row = Y + Index / 4;
+				if (Column >= Width || Row >= Height)
+				{
+					continue;
+				}
+
+				if (!Pixels)
+				{
+					Texture.pSurface.Create(Width, Height, 1, 1, RedImageTool::RedTexturePixelFormat::R8G8B8A8);
+					Pixels = static_cast<u32*>(*Texture.pSurface);
+					std::fill_n(Pixels, Width * Height, 0xff000000u);
+				}
+				Pixels[Row * Width + Column] = 0;
+				++Transparent;
+			}
+		}
+	}
+
+	Texture.dwWidth = Texture.THM.width = static_cast<u32>(Width);
+	Texture.dwHeight = Texture.THM.height = static_cast<u32>(Height);
+	Texture.bHasAlpha = Transparent != 0;
+	if (Texture.bHasAlpha)
+	{
+		clMsg("* AI cover DXT1: %s, %zu/%zu transparent texels", Texture.name, Transparent, Width * Height);
+	}
+	return Dxt1Result::Loaded;
+}
+
+bool LoadCoverTexture(b_BuildTexture& Texture)
+{
+	const bool Required = Texture.bHasAlpha || Texture.THM.flags.test(STextureParams::flImplicitLighted);
+	string_path Name;
+	xr_strconcat(Name, Texture.name, ".dds");
+	auto File = FS.rg_open("$game_textures$", Name);
+	if (!File)
+	{
+		return !Required;
+	}
+
+	const Dxt1Result Result = LoadDxt1Alpha(*File, Texture);
+	if (Result == Dxt1Result::Loaded)
+	{
+		return true;
+	}
+	if (Result == Dxt1Result::Invalid)
+	{
+		clMsg("! Invalid DDS for AI covers: %s", Name);
+		return !Required;
+	}
+	if (!Required)
+	{
 		return true;
 	}
 
-	return false;
+	clMsg("- loading: %s", Texture.name);
+	if (!Texture.pSurface.LoadFromMemory(File->pointer(), File->length()))
+	{
+		return false;
+	}
+
+	Texture.pSurface.ClearMipLevels();
+	Texture.pSurface.Convert(RedImageTool::RedTexturePixelFormat::R8G8B8A8);
+	Texture.pSurface.SwapRB();
+	const auto Width = static_cast<u32>(Texture.pSurface.GetWidth());
+	const auto Height = static_cast<u32>(Texture.pSurface.GetHeight());
+	if (Width != Texture.dwWidth || Height != Texture.dwHeight)
+	{
+		clMsg("! THM size mismatch for %s: %ux%u -> %ux%u", Texture.name, Texture.dwWidth, Texture.dwHeight, Width, Height);
+		Texture.dwWidth = Texture.THM.width = Width;
+		Texture.dwHeight = Texture.THM.height = Height;
+	}
+	return true;
 }
- 
+} // namespace
+
 void IComputeData::xrLoadData(const char* name, bool draft_mode, bool skipThm)
 {
 	string256 N;
@@ -47,7 +209,9 @@ void IComputeData::xrLoadData(const char* name, bool draft_mode, bool skipThm)
 		// Load level data
 		{
 			xr_strconcat(N__, name, "build.prj");
-			IReader* fs = FS.r_open(N__);
+			auto Project = FS.rg_open(N__);
+			CHECK_OR_EXIT(Project, "Cannot open build.prj for AI cover calculation");
+			IReader* fs = &*Project;
 			IReader* F;
 
 			// Version
@@ -66,22 +230,21 @@ void IComputeData::xrLoadData(const char* name, bool draft_mode, bool skipThm)
 
 			// process textures
 			bool is_thm_missing = false;
-			bool is_tga_missing = false;
+			bool is_dds_missing = false;
 
 			Status("Processing textures...");
 			{
 				F = fs->open_chunk(EB_Textures);
 				u32 tex_count = F->length() / sizeof(b_texture_real);
+				comp_data.g_textures.reserve(tex_count);
 				for (u32 t = 0; t < tex_count; t++)
 				{
 					Progress(float(t) / float(tex_count));
 
 					b_texture_real TEX;
 					F->r(&TEX, sizeof(TEX));
-					b_BuildTexture BT;
-
-					// ptr should be copied separately
-					CopyMemory(&BT, &TEX, sizeof(TEX) - 4);
+					b_BuildTexture& BT = comp_data.g_textures.emplace_back();
+					xr_strcpy(BT.name, TEX.name);
 
 					// load thumbnail
 					string128& N_ = BT.name;
@@ -105,82 +268,41 @@ void IComputeData::xrLoadData(const char* name, bool draft_mode, bool skipThm)
 					{
 						string_path th_name;
 						xr_strconcat(th_name, N_, ".thm");
-						IReader* THM = FS.r_open("$game_textures$", th_name);
-
-						if (!THM)
+						auto THM = FS.rg_open("$game_textures$", th_name);
+						if (!THM || !THM->find_chunk(THM_CHUNK_VERSION) || THM->find_chunk(THM_CHUNK_TEXTUREPARAM) < 32 || THM->elapsed() < 32)
 						{
 							BT.dwWidth = 1024;
 							BT.dwHeight = 1024;
 							BT.bHasAlpha = false;
-							clMsg("cannot find thm: %s", th_name);
+							clMsg("! Missing or invalid THM: %s", th_name);
 							is_thm_missing = true;
-							comp_data.g_textures.push_back(BT);
-							continue;
+						}
+						else
+						{
+							BT.THM.fmt = static_cast<STextureParams::ETFormat>(THM->r_u32());
+							BT.THM.flags.assign(THM->r_u32());
+							THM->advance(4 * sizeof(u32)); // Border, fade color, fade amount and mip filter.
+							BT.dwWidth = BT.THM.width = THM->r_u32();
+							BT.dwHeight = BT.THM.height = THM->r_u32();
+							BT.bHasAlpha = BT.THM.HasAlphaChannel();
 						}
 
-						// version
-						u32 version_ = 0;
-						R_ASSERT(THM->r_chunk(THM_CHUNK_VERSION, &version_));
-						// if( version!=THM_CURRENT_VERSION )	FATAL	("Unsupported version of THM file.");
-
-						// analyze thumbnail information
-						R_ASSERT(THM->find_chunk(THM_CHUNK_TEXTUREPARAM));
-						THM->r(&BT.THM.fmt, sizeof(STextureParams::ETFormat));
-						BT.THM.flags.assign(THM->r_u32());
-						BT.THM.border_color = THM->r_u32();
-						BT.THM.fade_color = THM->r_u32();
-						BT.THM.fade_amount = THM->r_u32();
-						BT.THM.mip_filter = THM->r_u32();
-						BT.THM.width = THM->r_u32();
-						BT.THM.height = THM->r_u32();
-						bool bLOD = false;
-						if (N_[0] == 'l' && N_[1] == 'o' && N_[2] == 'd' && N_[3] == '\\')
+						// A missing or stale thumbnail must not hide a DXT1 cutout.
+						if (std::strncmp(N_, "lod\\", 4) != 0 && !LoadCoverTexture(BT))
 						{
-							bLOD = true;
-						}
-
-						// load surface if it has an alpha channel or has "implicit lighting" flag
-						BT.dwWidth = BT.THM.width;
-						BT.dwHeight = BT.THM.height;
-						BT.bHasAlpha = BT.THM.HasAlphaChannel();
-						if (!bLOD)
-						{
-							if (BT.bHasAlpha || BT.THM.flags.test(STextureParams::flImplicitLighted))
-							{
-								clMsg("- loading: %s", N_);
-
-								string_path OutName;
-								if (!Surface_Detect(OutName, N_) || !BT.pSurface.LoadFromFile(OutName))
-								{
-									clMsg("cannot find tga texture: %s", N_);
-									is_tga_missing = true;
-									comp_data.g_textures.push_back(BT);
-									continue;
-								}
-
-								BT.pSurface.ClearMipLevels();
-								BT.pSurface.Convert(RedImageTool::RedTexturePixelFormat::R8G8B8A8);
-								BT.pSurface.SwapRB();
-
-								if ((BT.pSurface.GetWidth() != BT.dwWidth) || (BT.pSurface.GetHeight() != BT.dwHeight))
-								{
-									Msg("! THM doesn't correspond to the texture: %dx%d -> %dx%d", BT.dwWidth, BT.dwHeight, BT.pSurface.GetWidth(), BT.pSurface.GetHeight());
-
-									BT.dwWidth = BT.THM.width = BT.pSurface.GetWidth();
-									BT.dwHeight = BT.THM.height = BT.pSurface.GetHeight();
-								}
-							}
+							clMsg("! Cannot load DDS for AI covers: %s", N_);
+							is_dds_missing = true;
+							BT.bHasAlpha = false;
 						}
 					}
-
-					// save all the stuff we've created
-					comp_data.g_textures.push_back(BT);
 				}
+
+				F->close();
 
 				if (!skipThm)
 				{
 					R_ASSERT2(!is_thm_missing, "Some of required thm's are missing. See log for details.");
-					R_ASSERT2(!is_tga_missing, "Some of required tga_textures are missing. See log for details.");
+					R_ASSERT2(!is_dds_missing, "Some required DDS textures are missing or invalid. See log for details.");
 				}
 			}
 

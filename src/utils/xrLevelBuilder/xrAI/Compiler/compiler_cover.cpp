@@ -1,203 +1,252 @@
 #include "StdAfx.h"
 #include "compiler.h"
 #include "../../UI/CompilersUI.h"
-#include "../../../../xrCore/Collision/cl_intersect.h"
-#include "../../../../xrGame/quadtree.h"
- 
 #include "compiler_cover_helper.h"
-#include "compiler_data.h"
-#include "../../xrLC/Light/Embree/EmbreeGeometryBuilder.h"
 #include "compiler_embree.h"
 
-extern xr_vector<bool>			g_cover_nodes;
- 
-// --- ENERGY --- 
-inline float getEnergy(const b_texture& T, Fvector2* TC, float hit_u, float hit_v)
+namespace CoverBuilder
 {
-	float Barry0 = 1.0f - hit_u - hit_v;
-
-	// calc UV
-	float u = TC[0].x * Barry0 + TC[1].x * hit_u + TC[2].x * hit_v;
-	float v = TC[0].y * Barry0 + TC[1].y * hit_u + TC[2].y * hit_v;
-
-	int U = (int)floor(u * T.dwWidth + 0.5f);
-	int V = (int)floor(v * T.dwHeight + 0.5f);
-
-	U = (U % T.dwWidth + T.dwWidth) % T.dwWidth;
-	V = (V % T.dwHeight + T.dwHeight) % T.dwHeight;
-
- 	u32 pixel_a = color_get_A( ((u32*)*T.pSurface)[V * T.dwWidth + U] );
-	return 1.f - (float(pixel_a) / 255.f);
-}
-
-// --- EMBREE ---
-void FilterRayTraceAI(const struct RTCFilterFunctionNArguments* args)
+static u32 Sector(const Fvector& Direction)
 {
-	if (!args->valid[0]) return;
-	args->valid[0] = 0;
-
- 	u32& primID = RTCHitN_primID(args->hit, args->N, 0);
-	FaceDataEmbree* F = (FaceDataEmbree*)CAIRayTrace.static_geom.dummy[primID];
- 	RayQueryContext* ctxt = (RayQueryContext*)args->context;
-	if (F == ctxt->skip) return;
- 
-	float& hit_u = RTCHitN_u(args->hit, args->N, 0);
-	float& hit_v = RTCHitN_v(args->hit, args->N, 0);
-
-	const b_material& M = comp_data.g_materials[F->dwMaterial];
-	const b_texture& T = comp_data.g_textures[M.surfidx];
-
-	// fetch pixel
-	if (T.pSurface.Empty() || F->bOpaque)
+	if (std::abs(Direction.x) > std::abs(Direction.z))
 	{
-		ctxt->energy = 0;
-		args->valid[0] = -1;
-		return;
-	}
- 
-	ctxt->energy *= getEnergy(T, F->getTC0(), hit_u, hit_v);
-}
-
-// volumetric query
-  
-extern void compute_cover_nodes();
-extern void compute_non_covers();
-
-static void compute_cover_value(CDB::COLLIDER& DB, CoverBuilder::Query& Q, u32 const& N, vertex& BaseNode, float const& cover_height, Cover& cover)
-{
-	Fvector& BasePos = BaseNode.Pos;
-	Fvector		TestPos = BasePos; TestPos.y += cover_height;
-
-	float	c_total[8] = { 0,0,0,0,0,0,0,0 };
-	float	c_passed[8] = { 0,0,0,0,0,0,0,0 };
-
-	// perform volumetric query
-	Q.Init(BasePos);
-	Q.Perform(N);
-
-	// main cycle: trace rays and compute counts
-	for (auto& ID : Q.q_List)
-	{
-		// calc dir & range
-		R_ASSERT(ID < g_nodes.size());
-		if (N == ID)		continue;
-
-		vertex& N_ = g_nodes[ID];
-		Fvector& Pos = N_.Pos;
-		Fvector		Dir;
-		Dir.sub(Pos, BasePos);
-		float		range = Dir.magnitude();
-		Dir.div(range);
-
-		// raytrace
-		int			sector = CoverBuilder::calcSphereSector(Dir);
-		c_total[sector] += 1.f;
-		c_passed[sector] += CAIRayTrace.Raytrace(TestPos, Dir, range, FilterRayTraceAI); //
- 	}
-	Q.Clear();
-
-	// analyze probabilities
-	float	value[8];
-	for (int dirs = 0; dirs < 8; dirs++) 
-	{
-		R_ASSERT(c_passed[dirs] <= c_total[dirs]);
-		if (c_total[dirs] == 0)	value[dirs] = 0;
-		else					value[dirs] = float(c_passed[dirs]) / float(c_total[dirs]);
-		clamp(value[dirs], 0.f, 1.f);
-	}
-
-	if (value[0] < .999f) {
-		value[0] = value[0];
-	}
-
-	cover[0] = (value[2] + value[3] + value[4] + value[5]) / 4.f; clamp(cover[0], 0.f, 1.f);	// left
-	cover[1] = (value[0] + value[1] + value[2] + value[3]) / 4.f; clamp(cover[1], 0.f, 1.f);	// forward
-	cover[2] = (value[6] + value[7] + value[0] + value[1]) / 4.f; clamp(cover[2], 0.f, 1.f);	// right
-	cover[3] = (value[4] + value[5] + value[6] + value[7]) / 4.f; clamp(cover[3], 0.f, 1.f);	// back
-}
-
-
-void	xrCover	(bool pure_covers)
-{
-	Status("Calculating...");
-
-	if (!pure_covers)
-		compute_cover_nodes	();
-	else
-		g_cover_nodes.assign(g_nodes.size(),true);
-
-	// Start threads, wait, continue --- perform all the work 
-	// se7kills : ����������� 
-	static xr_atomic_u32 tAtomicIndex = 0;
-	tAtomicIndex = 0;
-	thread_local CDB::COLLIDER		DB;
-	thread_local CoverBuilder::Query				Q;
-
-	static xr_atomic_u32 tAtomicProcessed = 0;
-	tAtomicProcessed = 0;
-
- 	xr_parallel_for(size_t(0), size_t(gCompilerMode.ThreadsPerWork), [](size_t threadID) 
-	{
-		DB.ray_options(CDB::OPT_CULL);
-		Q.Begin(g_nodes.size());
-
-		while (true)
+		if (Direction.x < 0.f)
 		{
-			u32 NodeID = tAtomicIndex.fetch_add(1);
-			if (NodeID >= g_nodes.size()) break;
+			return Direction.z > 0.f ? 3 : 4;
+		}
+		return Direction.z > 0.f ? 0 : 7;
+	}
+	if (Direction.x < 0.f)
+	{
+		return Direction.z > 0.f ? 2 : 5;
+	}
+	return Direction.z > 0.f ? 1 : 6;
+}
 
- 			// initialize process
-			vertex& BaseNode = g_nodes[NodeID];
+static void CalculateCover(const float (&Total)[8], const float (&Passed)[8], Cover& Result)
+{
+	float Value[8];
+	for (u32 I = 0; I < 8; ++I)
+	{
+		Value[I] = Total[I] > 0.f ? Passed[I] / Total[I] : 0.f;
+		clamp(Value[I], 0.f, 1.f);
+	}
 
-			if (!g_cover_nodes[NodeID])
+	Result[0] = (Value[2] + Value[3] + Value[4] + Value[5]) / 4.f;
+	Result[1] = (Value[0] + Value[1] + Value[2] + Value[3]) / 4.f;
+	Result[2] = (Value[6] + Value[7] + Value[0] + Value[1]) / 4.f;
+	Result[3] = (Value[4] + Value[5] + Value[6] + Value[7]) / 4.f;
+}
+
+class Query
+{
+	xr_vector<u8> Visited;
+	xr_vector<u32> Pending;
+	xr_vector<u32> Neighbors;
+
+	void FindNeighbors(u32 BaseID)
+	{
+		const Fvector& Origin = g_nodes[BaseID].Pos;
+		Neighbors.clear();
+		Pending.push_back(BaseID);
+		while (!Pending.empty())
+		{
+			const u32 ID = Pending.back();
+			Pending.pop_back();
+			if (Visited[ID])
 			{
-				BaseNode.high_cover[0] = flt_max;
-				BaseNode.high_cover[1] = flt_max;
-				BaseNode.high_cover[2] = flt_max;
-				BaseNode.high_cover[3] = flt_max;
-				BaseNode.low_cover[0] = flt_max;
-				BaseNode.low_cover[1] = flt_max;
-				BaseNode.low_cover[2] = flt_max;
-				BaseNode.low_cover[3] = flt_max;
 				continue;
 			}
 
-			AditionalData("Processing Node: %u/%u | CoverID: %u", NodeID, g_nodes.size(), tAtomicProcessed.fetch_add(1));
+			const vertex& Node = g_nodes[ID];
+			if (Origin.distance_to_sqr(Node.Pos) > cover_sqr_dist)
+			{
+				continue;
+			}
 
-			compute_cover_value(DB, Q, NodeID, BaseNode, high_cover_height, BaseNode.high_cover);
-			compute_cover_value(DB, Q, NodeID, BaseNode, low_cover_height, BaseNode.low_cover);
-		}
-	});
-
-	if (!pure_covers) {
-		compute_non_covers	();
-		return;
-	}
-
-	// Smooth
-	Status			("Smoothing coverage mask...");
- 	Nodes	Old		= g_nodes;
-	for (u32 N=0; N<g_nodes.size(); N++)
-	{
-		vertex&	Base		= Old[N];
-		vertex&	Dest		= g_nodes[N];
-		
-		for (int dir=0; dir<4; dir++)
-		{
-			float val		= 2*Base.high_cover[dir];
-			float val2		= 2*Base.low_cover[dir];
-			float cnt		= 2;
-			
-			for (int nid=0; nid<4; nid++) {
-				const u32 Link = Base.n[nid];
-				if (Link != InvalidNode && Link < Old.size()) {
-					val		+=  Old[Link].high_cover[dir];
-					val2	+=  Old[Link].low_cover[dir];
-					cnt		+=	1.f;
+			Visited[ID] = 1;
+			Neighbors.push_back(ID);
+			// Reverse the pushes to preserve the recursive traversal's summation order.
+			for (int I = 3; I >= 0; --I)
+			{
+				const u32 Link = Node.n[I];
+				if (Link < Visited.size() && !Visited[Link])
+				{
+					Pending.push_back(Link);
 				}
 			}
-			Dest.high_cover[dir]	=  val/cnt;
-			Dest.low_cover[dir]		=  val2/cnt;
 		}
+	}
+
+public:
+	Query()
+		: Visited(g_nodes.size(), 0)
+	{
+		Pending.reserve(8192);
+		Neighbors.reserve(8192);
+	}
+
+	u64 Compute(u32 BaseID)
+	{
+		vertex& Base = g_nodes[BaseID];
+		Fvector High = Base.Pos;
+		Fvector Low = Base.Pos;
+		High.y += high_cover_height;
+		Low.y += low_cover_height;
+		float Total[8]{};
+		float PassedHigh[8]{};
+		float PassedLow[8]{};
+
+		FindNeighbors(BaseID);
+		Visited[BaseID] = 0;
+		constexpr u32 Width = CEmbreeRayTracer::PacketSize;
+		CoverRay Rays[Width];
+		u32 Sectors[Width];
+		float HighEnergy[Width];
+		float LowEnergy[Width];
+		u64 RayCount = 0;
+		// The first entry is always the origin. Both heights use the same targets.
+		for (size_t Next = 1; Next < Neighbors.size();)
+		{
+			u32 Count = 0;
+			while (Count < Width && Next < Neighbors.size())
+			{
+				const u32 ID = Neighbors[Next++];
+				Visited[ID] = 0;
+				CoverRay& Ray = Rays[Count];
+				Ray.Direction.sub(g_nodes[ID].Pos, Base.Pos);
+				Ray.Range = Ray.Direction.magnitude();
+				if (Ray.Range == 0.f)
+				{
+					continue;
+				}
+				Ray.Direction.div(Ray.Range);
+				Sectors[Count++] = Sector(Ray.Direction);
+			}
+			if (Count == 0)
+			{
+				break;
+			}
+
+			CAIRayTrace.Trace(High, Rays, Count, HighEnergy);
+			CAIRayTrace.Trace(Low, Rays, Count, LowEnergy);
+			RayCount += 2 * Count;
+			for (u32 I = 0; I < Count; ++I)
+			{
+				const u32 Index = Sectors[I];
+				Total[Index] += 1.f;
+				PassedHigh[Index] += HighEnergy[I];
+				PassedLow[Index] += LowEnergy[I];
+			}
+		}
+
+		CalculateCover(Total, PassedHigh, Base.high_cover);
+		CalculateCover(Total, PassedLow, Base.low_cover);
+		return RayCount;
+	}
+};
+
+static void Smooth(size_t Workers)
+{
+	struct Coverage
+	{
+		Cover High;
+		Cover Low;
+	};
+
+	// Keep the source immutable until all weighted neighbor sums are complete.
+	xr_vector<Coverage> Smoothed(g_nodes.size());
+	NodeScheduler Scheduler("Smoothing");
+	auto SmoothNode = [&](u32 ID)
+	{
+		const vertex& Base = g_nodes[ID];
+		Coverage& Dest = Smoothed[ID];
+		for (u32 Dir = 0; Dir < 4; ++Dir)
+		{
+			float High = 2.f * Base.high_cover[Dir];
+			float Low = 2.f * Base.low_cover[Dir];
+			float Weight = 2.f;
+			for (const u32 Link : Base.n)
+			{
+				if (Link < g_nodes.size())
+				{
+					High += g_nodes[Link].high_cover[Dir];
+					Low += g_nodes[Link].low_cover[Dir];
+					Weight += 1.f;
+				}
+			}
+			Dest.High[Dir] = High / Weight;
+			Dest.Low[Dir] = Low / Weight;
+		}
+	};
+	auto SmoothBlock = [&](size_t)
+	{
+		Scheduler.Process(SmoothNode);
+	};
+	xr_parallel_for(size_t(0), Workers, SmoothBlock);
+
+	for (size_t ID = 0; ID < g_nodes.size(); ++ID)
+	{
+		std::copy_n(Smoothed[ID].High, 4, g_nodes[ID].high_cover);
+		std::copy_n(Smoothed[ID].Low, 4, g_nodes[ID].low_cover);
+	}
+}
+} // namespace CoverBuilder
+
+void xrCover(bool PureCovers)
+{
+	const size_t Requested = std::max(1, gCompilerMode.ThreadsPerWork);
+	const size_t Workers = std::max<size_t>(1, std::min(Requested, xr_max_concurrency()));
+	Status("Calculating %s covers with %zu workers...", PureCovers ? "pure" : "interpolated", Workers);
+	CTimer Timer;
+	Timer.Start();
+	xr_vector<u8> CoverNodes;
+	if (!PureCovers)
+	{
+		CoverNodes.resize(g_nodes.size());
+	}
+
+	CoverBuilder::NodeScheduler Scheduler("Tracing");
+	xr_vector<u64> WorkerRays(Workers);
+	auto TraceBlock = [&](size_t Worker)
+	{
+		CoverBuilder::Query Query;
+		u64 Rays = 0;
+		auto TraceNode = [&](u32 ID)
+		{
+			if (!PureCovers)
+			{
+				CoverNodes[ID] = CoverBuilder::is_cover(g_nodes[ID]);
+				if (!CoverNodes[ID])
+				{
+					return;
+				}
+			}
+			Rays += Query.Compute(ID);
+		};
+		Scheduler.Process(TraceNode);
+		WorkerRays[Worker] = Rays;
+	};
+	xr_parallel_for(size_t(0), Workers, TraceBlock);
+
+	u64 RayCount = 0;
+	for (u64 Rays : WorkerRays)
+	{
+		RayCount += Rays;
+	}
+	Msg("* AI cover tracing: %llu rays in %u ms", RayCount, Timer.GetElapsed_ms());
+
+	Timer.Start();
+	if (PureCovers)
+	{
+		Status("Smoothing coverage mask...");
+		CoverBuilder::Smooth(Workers);
+		Msg("* AI cover smoothing: %u ms", Timer.GetElapsed_ms());
+	}
+	else
+	{
+		Status("Interpolating coverage...");
+		CoverBuilder::Interpolate(CoverNodes, Workers);
+		Msg("* AI cover interpolation: %u ms", Timer.GetElapsed_ms());
 	}
 }

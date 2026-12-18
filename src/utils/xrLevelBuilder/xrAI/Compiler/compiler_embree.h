@@ -3,32 +3,29 @@
 
 #include <embree4/rtcore.h>
 
-struct RayQueryContext : RTCRayQueryContext
+struct CoverRay
 {
-	void* skip   = nullptr;
-	float energy = 1.0f;
+	Fvector Direction;
+	float Range;
 };
 
 class CEmbreeRayTracer
 {
 private:
 	RTCDevice EmbreeDevice = nullptr;
-	RTCScene    Scene				= nullptr;		// Main Scene Raytrace !
-	RTCGeometry Geometry			= nullptr;		// Main Scene Raytrace !
+	RTCScene Scene = nullptr;
+	bool UsePackets = false;
 
-	RTCSceneFlags scene_flags		= RTC_SCENE_FLAG_NONE;
-	RTCBuildQuality scene_quality	= RTC_BUILD_QUALITY_HIGH;
- 
-	/** NORMAL GEOM **/
- 	void LoadGeomBuffer();
+	void LoadGeomBuffer();
 
 public:
+	static constexpr u32 PacketSize = 8;
 	TriangleContainer static_geom;
 
 	void Initialize();
 	void Deinitialize();
 
-	float Raytrace(Fvector& P, Fvector& N, float R, RTCFilterFunctionN filter);
+	void Trace(const Fvector& Origin, const CoverRay* Rays, u32 Count, float* Energy) const;
 };
 
 extern CEmbreeRayTracer CAIRayTrace;
