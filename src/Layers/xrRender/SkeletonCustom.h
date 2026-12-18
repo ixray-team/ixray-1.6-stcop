@@ -28,13 +28,13 @@ public:
 	{
 		Fvector vert[3];
 		Fvector2 uv[3];
-		u16 bone_id[3][4]
+		u16 bone_id[3][8]
 		{
 			{BI_NONE, BI_NONE, BI_NONE, BI_NONE},
 			{BI_NONE, BI_NONE, BI_NONE, BI_NONE},
 			{BI_NONE, BI_NONE, BI_NONE, BI_NONE}
 		};
-		float weight[3][3]
+		float weight[3][7]
 		{
 			{0.f, 0.f, 0.f},
 			{0.f, 0.f, 0.f},
