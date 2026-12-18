@@ -281,7 +281,7 @@ bool lm_layer::compress_Zero()
 		return true;
 	};
 
-	auto rms_average = [this](base_color_c& C) -> bool
+	auto rms_average = [this](base_color_c& C) -> u32
 	{
 		u32 x, y, _count = 0;
 		for (y = 0; y < height; y++)
@@ -303,13 +303,13 @@ bool lm_layer::compress_Zero()
 
 	// Average color
 	base_color_c	_c;
-	u32				_count = rms_average(_c);
-
-	if (0 == _count) {
-		clMsg("* ERROR: Lightmap not calculated (T:%d)");
-		return	false;
+	const u32 SampleCount = rms_average(_c);
+	if (SampleCount == 0)
+	{
+		clMsg("* ERROR: Lightmap not calculated (%u x %u, no marked texels)", width, height);
+		return false;
 	}
-	else		_c.scale(_count);
+	_c.scale(SampleCount);
 
 	// Compress if needed
 	u8	_r = u8_clr(_c.rgb.x); //.
