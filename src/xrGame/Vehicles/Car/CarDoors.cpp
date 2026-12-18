@@ -2807,6 +2807,31 @@ CCar::EDoorAction CCar::GetInsideDoorAction(const Fvector& look_pos, const Fvect
 	}
 }
 
+bool CCar::CanExitFromInside(const Fvector& look_pos, const Fvector& look_dir)
+{
+	// Mirror the first-person occupant branch of Use() up to Exit(). The hint
+	// must stay read-only: GetNearestDoor() fires the trunk script and starts
+	// recursive chains, while Exit() rewrites the pending exit pose.
+	if (!Owner() || !HasFirstCam() || IsGunnerActive())
+		return false;
+
+	if (m_doors.empty())
+		return true;
+
+	// Use() resolves the nearest jointed door first. A trunk or recursive chain
+	// returns null from GetNearestDoor() and the actor still falls through to
+	// Exit(); any other non-broken door consumes the use key even when it is
+	// non_enterable and therefore has no door action hint.
+	float distance = 0.f;
+	const u16 bone = GetNearestBone(look_pos, look_dir, distance, true);
+	(void)distance;
+	SDoor* door = Get_Door(bone);
+	if (door != nullptr && !door->recursive_door && door->bone_id != m_bone_trunk && door->state != SDoor::broken)
+		return false;
+
+	return FindExitDoor(look_pos, look_dir) != nullptr;
+}
+
 bool CCar::GetOutsideDoorAction(const Fvector& look_pos, const Fvector& look_dir, EDoorAction& action)
 {
 	action = EDoorAction::None;

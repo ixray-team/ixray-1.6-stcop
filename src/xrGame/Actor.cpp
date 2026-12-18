@@ -573,6 +573,10 @@ void CActor::UpdateCarActionHint()
 		break;
 	case CCar::EDoorAction::None:
 	default:
+		// With no seat switch or door action consuming the use key, Use()
+		// leaves through Exit() when a suitable exit exists.
+		if (Car->CanExitFromInside(Device.vCameraPosition, Device.vCameraDirection))
+			m_sDefaultObjAction = m_sCarExitAction;
 		break;
 	}
 }
@@ -737,6 +741,8 @@ void CActor::Load	(const char* section )
 	m_sCarPush						= "car_push";
 	m_sCarCharacterUseAction		= "car_character_use";
 	m_sCarDoorCloseAction			= "car_door_close";
+	m_sCarEnterAction				= "car_enter";
+	m_sCarExitAction				= "car_exit";
 	m_sInventoryItemUseAction		= "inventory_item_use";
 	m_sInventoryBoxUseAction		= "inventory_box_use";
 	//---------------------------------------------------------------------
@@ -2143,28 +2149,52 @@ void CActor::UpdateCL()
 									// The door is already open: the same use key closes it.
 									m_sDefaultObjAction = m_sCarDoorCloseAction;
 								}
-								else if (DoorAction == CCar::EDoorAction::Open ||
-									DoorAction == CCar::EDoorAction::Enter)
+								else if (DoorAction == CCar::EDoorAction::Open)
 								{
-									// A jointed door opens first; a rigid door is entered
-									// through its opening without an opening animation.
+									// A jointed door opens first; entering happens
+									// through the opened doorway on a later use.
 									m_sDefaultObjAction = m_pVehicleWeLookingAt->m_sUseAction == nullptr ? m_sCarCharacterUseAction : m_pVehicleWeLookingAt->m_sUseAction;
+								}
+								else if (DoorAction == CCar::EDoorAction::Enter)
+								{
+									// A rigid door is entered through its opening
+									// without an opening animation.
+									m_sDefaultObjAction = m_sCarEnterAction;
 								}
 								else
 								{
 									// A normal door that cannot be toggled right now.
-									m_sDefaultObjAction = nullptr;
+									// Use() still boards through a broken leaf when
+									// Enter() accepts the aim.
+									Fvector center;
+									Center(center);
+									if (!pCar->Owner() && pCar->Enter(Device.vCameraPosition, Device.vCameraDirection, center))
+										m_sDefaultObjAction = m_sCarEnterAction;
+									else
+										m_sDefaultObjAction = nullptr;
 								}
-							}
-							else if (RQ.range <= CarPushDistance && !pCar->getDestroy() && pCar->PPhysicsShell() != nullptr && pCar->PPhysicsShell()->isActive())
-							{
-								// The body has no door action: offer the sprint+use
-								// push that ActorInput uses for cars.
-								m_sDefaultObjAction = m_sCarPush;
 							}
 							else
 							{
-								m_sDefaultObjAction = nullptr;
+								Fvector center;
+								Center(center);
+								if (!pCar->Owner() && pCar->Enter(Device.vCameraPosition, Device.vCameraDirection, center))
+								{
+									// The aim is not on an actionable door, but Use()
+									// would board through an open doorway (or a car
+									// without doors).
+									m_sDefaultObjAction = m_sCarEnterAction;
+								}
+								else if (RQ.range <= CarPushDistance && !pCar->getDestroy() && pCar->PPhysicsShell() != nullptr && pCar->PPhysicsShell()->isActive())
+								{
+									// The body has no door action: offer the sprint+use
+									// push that ActorInput uses for cars.
+									m_sDefaultObjAction = m_sCarPush;
+								}
+								else
+								{
+									m_sDefaultObjAction = nullptr;
+								}
 							}
 						}
 					}

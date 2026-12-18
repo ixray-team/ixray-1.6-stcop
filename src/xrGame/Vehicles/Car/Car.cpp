@@ -3010,6 +3010,24 @@ void CCar::TeleportCarAndDriver(const Fvector& position)
 
 bool CCar::Enter(const Fvector& pos,const Fvector& dir,const Fvector& foot_pos)
 {
+	if (m_doors.empty())
+	{
+		// A car without doors has no doorway bones: Use() boards it when the
+		// aim ray hits the body within arm's reach. Keep the same check here so
+		// the hint can ask Enter() without duplicating the ray query.
+		RQR.r_clear();
+		collide::ray_defs Q(pos, dir, Radius(), CDB::OPT_ONLYNEAREST, collide::rqtObject);
+		if (g_pGameLevel && g_pGameLevel->ObjectSpace.RayQuery(RQR, collidable.model, Q))
+		{
+			for (auto I = RQR.results.begin(); I != RQR.results.end(); ++I)
+			{
+				if (I->range <= 1.5f)
+					return true;
+			}
+		}
+		return false;
+	}
+
 	Fvector enter_pos;
 	enter_pos.add(pos,foot_pos);
 	enter_pos.mul(0.5f);
@@ -3051,7 +3069,7 @@ CCar::SDoor* CCar::GetEnterDoor(const Fvector& pos, const Fvector& dir, const Fv
 	return BestDoor;
 }
 
-bool CCar::Exit(const Fvector& pos,const Fvector& dir)
+CCar::SDoor* CCar::FindExitDoor(const Fvector& pos,const Fvector& dir)
 {
 	SDoor* BestDoor = nullptr;
 	float BestScore = -1.0e30f;
@@ -3082,6 +3100,12 @@ bool CCar::Exit(const Fvector& pos,const Fvector& dir)
 		}
 	}
 
+	return BestDoor;
+}
+
+bool CCar::Exit(const Fvector& pos,const Fvector& dir)
+{
+	SDoor* BestDoor = FindExitDoor(pos, dir);
 	if (!BestDoor)
 		return false;
 
