@@ -4597,7 +4597,7 @@ void CCar::Transmission(size_t num, ETransmissionStage SwitchRequest)
 			m_current_gear_ratio = m_gear_ratious[num][0];
 			Drive();
 
-			if (e_state_drive == drive)
+			if (e_state_drive == drive && !brp)
 			{
 				float rotate = m_switch_shake_boost * m_engine_rpm_scale;
 				if (m_pPhysicsShell && m_pPhysicsShell->isActive())
