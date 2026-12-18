@@ -12,6 +12,7 @@
 #include "render.h"
 #include "../Public/PropertiesListHelper.h"
 #include "../../Layers/xrRender/ResourceManager.h"
+#include "../../../Layers/xrRenderPC_R1/Blender_Vertex_aref.h"
 #include "ImageManager.h"
 
 const float tex_w	= LOD_SAMPLE_COUNT*LOD_IMAGE_SIZE;
@@ -300,6 +301,28 @@ xr_string CEditableObject::GetLODTextureName()
 	xr_string 	l_name;
 	l_name 			= xr_string("lod_")+nm;
 	return ImageLib.UpdateFileName(l_name);
+}
+
+void CSurface::OnDeviceCreate()
+{
+	R_ASSERT(!m_RTFlags.is(rtValidShader));
+
+	if (!Validate())
+	{
+		m_Shader.create("editor\\wire");
+	}
+	else if (IBlender* Blender = EDevice->Resources->_FindBlender(*m_ShaderName); Blender && Blender->getDescription().CLS == B_DETAIL)
+	{
+		// Editable meshes use editor vertices and have no detail instance transforms.
+		CBlender_Vertex_aref MeshBlender;
+		m_Shader.create(&MeshBlender, *m_ShaderName, *m_Texture);
+	}
+	else
+	{
+		m_Shader.create(*m_ShaderName, *m_Texture);
+	}
+
+	m_RTFlags.set(rtValidShader, true);
 }
 
 void CEditableObject::OnDeviceCreate()

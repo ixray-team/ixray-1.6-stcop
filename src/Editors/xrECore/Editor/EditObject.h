@@ -121,13 +121,7 @@ public:
 	IC void			SetVMap			(const char* name){m_VMap=name;}
 #if 1
 	IC u32			_GameMtl		()const	{return PGMLib->GetMaterialID	(*m_GameMtlName);}
-	IC void			OnDeviceCreate	()
-	{ 
-		R_ASSERT(!m_RTFlags.is(rtValidShader));
-		if (m_ShaderName.size()&&m_Texture.size())	m_Shader.create(*m_ShaderName,*m_Texture); 
-		else                                       	m_Shader.create("editor\\wire");
-		m_RTFlags.set(rtValidShader,true);
-	}
+	void OnDeviceCreate();
 	IC void			OnDeviceDestroy	()
 	{
 		m_Shader.destroy();
