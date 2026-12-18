@@ -49,5 +49,8 @@ private:
 	{
 		void operator()(Frame* Value) const noexcept;
 	};
-	std::unique_ptr<Frame, FrameDeleter> Data;
+	using Recorder = std::unique_ptr<Frame, FrameDeleter>;
+	Recorder Data;
+	Recorder ExtraCascades[2];
+	bool ParallelSun = false;
 };

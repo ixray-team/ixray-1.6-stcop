@@ -710,6 +710,7 @@ int g_Dx9ParallelGraph = 1;
 int g_SunShadowCacheMode = 1;
 int g_SunShadowRecording = 1;
 int g_SunShadowDynamic = 1;
+int g_SunShadowParallel = 1;
 int g_RainShadowRecording = 0;
 int g_InputLayoutMarkers = 0;
 int g_InputLayoutMarkerId = -1;
@@ -762,6 +763,7 @@ void		xrRender_initconsole	()
 	CMD1(SunShadowCacheStats, "r4_sun_shadow_cache_stats");
 	CMD4(CCC_Integer, "r4_sun_shadow_recording", &g_SunShadowRecording, 0, 1);
 	CMD4(CCC_Integer, "r4_sun_shadow_dynamic", &g_SunShadowDynamic, 0, 1);
+	CMD4(CCC_Integer, "r4_sun_shadow_parallel", &g_SunShadowParallel, 0, 1);
 	CMD4(CCC_Integer, "r4_rain_shadow_recording", &g_RainShadowRecording, 0, 1);
 	CMD4(CCC_Integer, "r4_input_layout_markers", &g_InputLayoutMarkers, 0, 1);
 	CMD4(CCC_Integer, "r4_input_layout_marker_id", &g_InputLayoutMarkerId, -1, u16(-1));

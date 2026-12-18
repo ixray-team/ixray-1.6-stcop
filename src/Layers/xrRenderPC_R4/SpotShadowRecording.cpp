@@ -13,6 +13,7 @@
 #include <span>
 #include <thread>
 #include <tuple>
+#include <type_traits>
 
 extern float r_ssaGLOD_start, r_ssaGLOD_end;
 
@@ -106,8 +107,6 @@ ComOwner<T> Retain(T* Object)
 
 struct ShadowGeometryBinding
 {
-	const SGeometry* Geometry;
-	const SVS* Shader;
 	ComOwner<ID3D11InputLayout> Layout;
 	ComOwner<ID3D11Buffer> Vertex;
 	ComOwner<ID3D11Buffer> Index;
@@ -258,6 +257,35 @@ enum class BatchRejection
 	Count
 };
 
+template <class T>
+void RetainIfChanged(ComOwner<T>& Slot, T* Object)
+{
+	if (Slot.get() != Object)
+		Slot = Retain(Object);
+}
+
+BatchRejection CaptureTexture(ShadowMaterial& Material, const dx10State& State, STextureList* Textures)
+{
+	if (Material.Pixel.Texture != NoBinding)
+	{
+		if (!Textures)
+		{
+			return BatchRejection::Texture;
+		}
+		const auto Entry = std::find_if(Textures->begin(), Textures->end(), [&](const auto& Binding) {
+			return Binding.first == CTexture::rstPixel + Material.Pixel.Texture;
+		});
+		auto* Source = Entry != Textures->end() && Entry->second ? Entry->second._get()->GetLoadedStaticView() : nullptr;
+		RetainIfChanged(Material.Texture, Source ? static_cast<ID3D11ShaderResourceView*>(Source->GetRawSRV()) : nullptr);
+		RetainIfChanged(Material.Sampler, State.GetPixelSampler(Material.Pixel.Sampler));
+		if (!Material.Texture || !Material.Sampler)
+		{
+			return BatchRejection::Texture;
+		}
+	}
+	return BatchRejection::None;
+}
+
 BatchRejection CaptureMaterial(ShadowMaterial& Material, const SVS& Shader, ID3DPixelShader* Pixel, const dx10State& State, STextureList* Textures)
 {
 	ID3D11RasterizerState* Rasterizer;
@@ -285,23 +313,6 @@ BatchRejection CaptureMaterial(ShadowMaterial& Material, const SVS& Shader, ID3D
 	{
 		return BatchRejection::PixelShader;
 	}
-	if (Material.Pixel.Texture != NoBinding)
-	{
-		if (!Textures)
-		{
-			return BatchRejection::Texture;
-		}
-		const auto Entry = std::find_if(Textures->begin(), Textures->end(), [&](const auto& Binding) {
-			return Binding.first == CTexture::rstPixel + Material.Pixel.Texture;
-		});
-		auto* Source = Entry != Textures->end() && Entry->second ? Entry->second._get()->GetLoadedStaticView() : nullptr;
-		Material.Texture = Retain(Source ? static_cast<ID3D11ShaderResourceView*>(Source->GetRawSRV()) : nullptr);
-		Material.Sampler = Retain(State.GetPixelSampler(Material.Pixel.Sampler));
-		if (!Material.Texture || !Material.Sampler)
-		{
-			return BatchRejection::Texture;
-		}
-	}
 
 	Material.VertexShader = Retain(Shader.vs);
 	Material.PixelShader = Retain(Pixel);
@@ -313,7 +324,7 @@ BatchRejection CaptureMaterial(ShadowMaterial& Material, const SVS& Shader, ID3D
 	Material.BoneOffset = Shader.SpotShadowBoneOffset;
 	Material.BoneSize = Shader.SpotShadowBoneBufferSize;
 	Material.Tree = Shader.SpotShadowTree;
-	return BatchRejection::None;
+	return CaptureTexture(Material, State, Textures);
 }
 
 BatchRejection BindGeometry(const SVS& Shader, GeometryBindingMap& Bindings, const SGeometry* Geometry, const ShadowGeometryBinding*& Binding)
@@ -337,7 +348,7 @@ BatchRejection BindGeometry(const SVS& Shader, GeometryBindingMap& Bindings, con
 		{
 			return BatchRejection::Geometry;
 		}
-		Entry = Bindings.emplace(Geometry, ShadowGeometryBinding{Geometry, &Shader, Retain(Layout), Retain(Vertex), Retain(Index), Geometry->vb_stride}).first;
+		Entry = Bindings.emplace(Geometry, ShadowGeometryBinding{Retain(Layout), Retain(Vertex), Retain(Index), Geometry->vb_stride}).first;
 	}
 	Binding = &Entry->second;
 	return BatchRejection::None;
@@ -613,8 +624,7 @@ BatchRejection BindMaterial(ShadowBatch& Batch, ShadowMaterials& Materials, cons
 	return BatchRejection::None;
 }
 
-template <class Items, class Groups>
-void CommitBatch(ShadowTile& Tile, const Items& Source, Groups& Recorded, ShadowBatch&& Batch, xr_vector<ShadowBatch>& Batches)
+void CommitBatch(ShadowTile& Tile, ShadowBatch&& Batch, xr_vector<ShadowBatch>& Batches)
 {
 	Tile.Stats.Draws += Batch.DrawCount;
 	if (Batch.Matrix)
@@ -645,7 +655,6 @@ void CommitBatch(ShadowTile& Tile, const Items& Source, Groups& Recorded, Shadow
 	}
 	Tile.Stats.Vertices += Batch.Vertices;
 	Tile.Stats.Primitives += Batch.Primitives;
-	Recorded.insert(&Source);
 	Batches.push_back(std::move(Batch));
 }
 
@@ -721,12 +730,192 @@ BatchRejection CollectPreparedStaticDraws(ShadowTile& Tile, SubspaceCapture::Gra
 		Batch.DrawCount = Group.DrawCount;
 		Batch.Vertices = Group.Vertices;
 		Batch.Primitives = Group.Primitives;
-		CommitBatch(Tile, *Group.Items, Tile.Recorded.Static, std::move(Batch), Batches);
+		Tile.Recorded.Static.insert(Group.Items);
+		CommitBatch(Tile, std::move(Batch), Batches);
 	}
 	return BatchRejection::None;
 }
 
-BatchRejection CollectPreparedMatrixDraws(ShadowTile& Tile, SubspaceCapture::Graph& Graph, ShaderGeometryBindings& Bindings, ShadowMaterials& Materials, xr_vector<ShadowBatch>& Batches, xr_vector<const ShadowGeometryBinding*>& PreparedBindings)
+void CaptureWorldPoses(ShadowTile& Tile, const MatrixShadowDrawList& List)
+{
+	if (CKinematics::ReadWorldRenderPose)
+	{
+		for (size_t Index = 0; Index < List.Poses.size(); ++Index)
+		{
+			const auto& Pose = List.Poses[Index];
+			const auto& Lifetime = List.Visuals[Index];
+			if (Pose.Mesh && !Lifetime.Visual.expired() && !Lifetime.Root.expired())
+			{
+				const auto* Skeleton = Pose.Mesh->GetSkeleton();
+				if (const auto* Selected = Skeleton ? Skeleton->GetWorldRenderPose() : nullptr)
+				{
+					// Most snapshots already reference the visible, published world palette.
+					const bool Visible = Pose.Mesh->IsVisibleInWorldPose(*Selected);
+					if (Visible && Pose.Bones.get() == &Selected->Skin)
+						continue;
+					if (Tile.WorldPoses.empty())
+						Tile.WorldPoses.resize(List.Poses.size());
+					auto& Override = Tile.WorldPoses[Index];
+					Override.Palette = Skeleton->ShareWorldRenderPalette();
+					Override.Visible = Visible;
+				}
+			}
+		}
+	}
+}
+
+// A late recorder may outlive the scene graph. Pin native buffers, shader and
+// declaration on the render thread. Group item pointers are opaque skip keys.
+// No texture, mesh, skeleton or graph is accessed by the cascade worker.
+struct SunInputs
+{
+	struct Group
+	{
+		u32 Index;
+		ref_vs Shader;
+		ShadowMaterial Material;
+
+		BatchRejection Capture(const SubspaceCapture::ShadowGroupMaterial& Source)
+		{
+			// Native pipeline states are immutable. Compare retained objects, never
+			// engine addresses alone. Textures and sampler slots can change each frame.
+			ID3D11RasterizerState* Rasterizer;
+			ID3D11DepthStencilState* Depth;
+			ID3D11BlendState* Blend;
+			if (Shader._get() == Source.VertexShader && Material.VertexShader.get() == Shader->vs &&
+				Material.PixelShader.get() == Source.PixelShader && Source.State->GetNativePassStates(Rasterizer, Depth, Blend) &&
+				Material.Rasterizer.get() == Rasterizer && Material.Depth.get() == Depth && Material.Blend.get() == Blend)
+			{
+				return CaptureTexture(Material, *Source.State, Source.Textures);
+			}
+
+			Shader._set(const_cast<SVS*>(Source.VertexShader));
+			Material = {};
+			return CaptureMaterial(Material, *Shader, Source.PixelShader, *Source.State, Source.Textures);
+		}
+	};
+
+	struct Geometry
+	{
+		ref_declaration Declaration;
+		ShadowGeometryBinding Binding;
+	};
+
+	xr_vector<Group> Groups;
+	xr_vector<Geometry> Meshes;
+	BatchRejection Rejection = BatchRejection::None;
+
+	template <class ListType>
+	void Capture(const ListType& List, bool SeparateWind)
+	{
+		Groups.resize(List.Groups.size());
+		Meshes.resize(List.Geometry.size());
+		size_t GroupCount = 0;
+		size_t MeshCount = 0;
+		Rejection = BatchRejection::None;
+		for (u32 Index = 0; Index < List.Groups.size(); ++Index)
+		{
+			const auto& Source = List.Groups[Index];
+			const auto& Mat = Source.Material;
+			if (!Source.DrawCount)
+			{
+				Rejection = BatchRejection::Geometry;
+				break;
+			}
+			if (SeparateWind && Mat.VertexShader && Mat.VertexShader->UsesTreeWind)
+				continue;
+			Rejection = CheckGroupMaterial(Mat);
+			if (Rejection != BatchRejection::None)
+				break;
+
+			auto& Input = Groups[GroupCount];
+			Input.Index = Index;
+			Rejection = Input.Capture(Mat);
+			if (Rejection == BatchRejection::None)
+			{
+				for (const auto* Mesh : std::span(List.Geometry).subspan(Source.FirstBinding, Source.BindingCount))
+				{
+					auto* Vertex = static_cast<ID3D11Buffer*>(GRHI->GetNativeD3D11Buffer(Mesh->vb));
+					auto* Indices = static_cast<ID3D11Buffer*>(GRHI->GetNativeD3D11Buffer(Mesh->ib));
+					if (!Vertex || !Indices || !Mesh->dcl)
+					{
+						Rejection = BatchRejection::Geometry;
+						break;
+					}
+					auto& Item = Meshes[MeshCount++];
+					if (Item.Declaration._get() != Mesh->dcl._get())
+						Item.Declaration = Mesh->dcl;
+					RetainIfChanged(Item.Binding.Vertex, Vertex);
+					RetainIfChanged(Item.Binding.Index, Indices);
+					Item.Binding.Stride = Mesh->vb_stride;
+				}
+			}
+			if (Rejection != BatchRejection::None)
+				break;
+			++GroupCount;
+		}
+		Groups.resize(GroupCount);
+		Meshes.resize(MeshCount);
+	}
+
+	template <class ListType>
+	BatchRejection Build(ShadowTile& Tile, const ListType& List, xr_vector<ShadowBatch>& Batches,
+		xr_vector<const ShadowGeometryBinding*>& PreparedBindings)
+	{
+		// A complete cascade never consumes a skip set. Only construct one if
+		// the immediate renderer must draw a suffix of the original groups.
+		const auto FirstBatch = Batches.size();
+		const auto Partial = [&](BatchRejection Reason)
+		{
+			for (size_t Index = 0; Index < Batches.size() - FirstBatch; ++Index)
+			{
+				const auto* Items = List.Groups[Groups[Index].Index].Items;
+				if constexpr (std::is_same_v<ListType, MatrixShadowDrawList>)
+					Tile.Recorded.Matrix.insert(Items);
+				else
+					Tile.Recorded.Static.insert(Items);
+			}
+			return Reason;
+		};
+
+		u32 MeshIndex = 0;
+		for (const auto& Input : Groups)
+		{
+			const auto& Source = List.Groups[Input.Index];
+			ShadowBatch Batch;
+			Batch.Material = &Input.Material;
+			Batch.FirstBinding = u32(PreparedBindings.size());
+			for (u32 Index = 0; Index < Source.BindingCount; ++Index)
+			{
+				auto& Item = Meshes[MeshIndex++];
+				auto& Binding = Item.Binding;
+				ID3D11InputLayout* Layout = nullptr;
+				if (FAILED(Item.Declaration->GetOrCreateInputLayout(*Input.Shader, Binding.Stride, Layout)) || !Layout)
+					return Partial(BatchRejection::InputLayout);
+				RetainIfChanged(Binding.Layout, Layout);
+				PreparedBindings.push_back(&Binding);
+			}
+			Batch.FirstDraw = Source.FirstDraw;
+			Batch.DrawCount = Source.DrawCount;
+			Batch.Vertices = Source.Vertices;
+			Batch.Primitives = Source.Primitives;
+			if constexpr (std::is_same_v<ListType, MatrixShadowDrawList>)
+			{
+				Batch.Matrix = true;
+				Batch.ProgressiveSkinnedDraws = Source.ProgressiveDraws;
+				Tile.MatrixDrawCount += Source.DrawCount;
+			}
+			else
+			{
+				Batch.FirstTree = Source.FirstTree;
+			}
+			CommitBatch(Tile, std::move(Batch), Batches);
+		}
+		return Rejection == BatchRejection::None ? Rejection : Partial(Rejection);
+	}
+};
+
+bool SelectMatrixDraws(ShadowTile& Tile, SubspaceCapture::Graph& Graph)
 {
 	const bool LodMatches = Graph.SpotLodStart == r_ssaGLOD_start && Graph.SpotLodEnd == r_ssaGLOD_end;
 	if (Graph.SpotMatrixDraws && (!Graph.SpotMatrixDraws->HasProgressive || LodMatches))
@@ -738,33 +927,22 @@ BatchRejection CollectPreparedMatrixDraws(ShadowTile& Tile, SubspaceCapture::Gra
 	{
 		if (std::ranges::none_of(Graph.MatrixPasses[0], [](auto& Pass) { return Pass.size() != 0; }))
 		{
-			return BatchRejection::None;
+			return false;
 		}
 		auto List = xr_make_shared<MatrixShadowDrawList>();
 		BuildMatrixDrawList(*List, Graph, r_ssaGLOD_start, r_ssaGLOD_end);
 		Tile.MatrixDraws = std::move(List);
 	}
+	return true;
+}
+
+BatchRejection CollectPreparedMatrixDraws(ShadowTile& Tile, SubspaceCapture::Graph& Graph, ShaderGeometryBindings& Bindings, ShadowMaterials& Materials, xr_vector<ShadowBatch>& Batches, xr_vector<const ShadowGeometryBinding*>& PreparedBindings)
+{
+	if (!SelectMatrixDraws(Tile, Graph))
+		return BatchRejection::None;
 
 	const auto& List = *Tile.MatrixDraws;
-	if (CKinematics::ReadWorldRenderPose)
-	{
-		Tile.WorldPoses.resize(List.Poses.size());
-		for (size_t Index = 0; Index < List.Poses.size(); ++Index)
-		{
-			const auto& Pose = List.Poses[Index];
-			const auto& Lifetime = List.Visuals[Index];
-			if (Pose.Mesh && !Lifetime.Visual.expired() && !Lifetime.Root.expired())
-			{
-				const auto* Skeleton = Pose.Mesh->GetSkeleton();
-				if (const auto* Selected = Skeleton ? Skeleton->GetWorldRenderPose() : nullptr)
-				{
-					auto& Override = Tile.WorldPoses[Index];
-					Override.Palette = Skeleton->ShareWorldRenderPalette();
-					Override.Visible = Pose.Mesh->IsVisibleInWorldPose(*Selected);
-				}
-			}
-		}
-	}
+	CaptureWorldPoses(Tile, List);
 	for (const auto& Group : List.Groups)
 	{
 		ShadowBatch Batch;
@@ -791,7 +969,8 @@ BatchRejection CollectPreparedMatrixDraws(ShadowTile& Tile, SubspaceCapture::Gra
 		Batch.ProgressiveSkinnedDraws = Group.ProgressiveDraws;
 		Batch.Matrix = true;
 		Tile.MatrixDrawCount += Group.DrawCount;
-		CommitBatch(Tile, *Group.Items, Tile.Recorded.Matrix, std::move(Batch), Batches);
+		Tile.Recorded.Matrix.insert(Group.Items);
+		CommitBatch(Tile, std::move(Batch), Batches);
 	}
 	return BatchRejection::None;
 }
@@ -849,7 +1028,7 @@ void SubspaceCapture::BuildSpotMatrixDraws(Graph& Input)
 class SpotShadowRecording::Frame
 {
 public:
-	explicit Frame(Kind Type) : Type(Type)
+	explicit Frame(Kind Type, u32 Lane = 2) : Type(Type), Lane(Lane)
 	{
 		ID3D11DeviceContext* Context = nullptr;
 		if (FAILED(RDevice->CreateDeferredContext(0, &Context)))
@@ -944,7 +1123,7 @@ public:
 		}
 	}
 
-	void PrepareDirectional(CRender& Renderer, std::span<SubspaceCapture::Graph* const> Graphs, u32 UpdateMask, u32 MatrixMask)
+	void PrepareDirectional(CRender& Renderer, std::span<SubspaceCapture::Graph* const> Graphs, u32 UpdateMask, u32 MatrixMask, bool Parallel = false)
 	{
 		PROF_EVENT("Render.DirectionalShadow.Prepare");
 		if (!Deferred || State.load(std::memory_order_acquire) == WorkState::Pending)
@@ -953,6 +1132,7 @@ public:
 		}
 
 		PreparedFrame = u32(-1);
+		BuildOnWorker = Parallel;
 		DirectionalExpired = false;
 		DirectionalCommands.reset();
 		SunMatrixTiles.clear();
@@ -985,6 +1165,33 @@ public:
 			{
 				return;
 			}
+			if (Parallel)
+			{
+				PROF_EVENT("Render.SunShadow.CaptureInputs");
+				const bool LodMatches = Graph.SpotLodStart == r_ssaGLOD_start && Graph.SpotLodEnd == r_ssaGLOD_end;
+				if ((UpdateMask & (1u << Index)) && Graph.SpotStaticDraws && (!Graph.SpotStaticDraws->HasProgressive || LodMatches))
+				{
+					Tile.StaticDraws = Graph.SpotStaticDraws;
+					Tile.PreparedStatic = true;
+					StaticInputs.Capture(*Tile.StaticDraws, Graph.SeparateTreeShadows);
+					if (!StaticInputs.Groups.empty())
+					{
+						TileOrder.push_back(Index);
+						if (!Tile.StaticDraws->TreeTransforms.empty())
+							TreeWind = FTreeVisual::CaptureShadowWind();
+					}
+				}
+				if ((MatrixMask & (1u << Index)) && SelectMatrixDraws(Tile, Graph))
+				{
+					MatrixInputs.Capture(*Tile.MatrixDraws, false);
+					if (!MatrixInputs.Groups.empty())
+					{
+						CaptureWorldPoses(Tile, *Tile.MatrixDraws);
+						SunMatrixTiles.push_back(Index);
+					}
+				}
+				continue;
+			}
 			// Subspace capture prepares the draw ranges. Let the immediate path handle any
 			// graphs captured before recording was enabled or with different LOD settings.
 			if ((UpdateMask & (1u << Index)) && Graph.SpotStaticDraws && (!Graph.SpotStaticDraws->HasProgressive ||
@@ -1015,7 +1222,7 @@ public:
 			}
 		}
 
-		if (Batches.empty())
+		if (Parallel ? (TileOrder.empty() && SunMatrixTiles.empty()) : Batches.empty())
 		{
 			return;
 		}
@@ -1031,7 +1238,9 @@ public:
 
 	void TryExecuteDirectional(std::span<const R_dsgraph::RecordedDrawGroups*> Recorded)
 	{
-		if (PreparedFrame != Device.dwFrame || !DirectionalStats.Draws)
+		// Only the render thread owns the input masks. Worker results (including
+		// draw counts) are readable only after acquiring Ready.
+		if (PreparedFrame != Device.dwFrame || TileOrder.empty())
 		{
 			return;
 		}
@@ -1056,7 +1265,7 @@ public:
 
 	const R_dsgraph::RecordedDrawGroups* TryExecuteSunMatrix(u32 Index)
 	{
-		if (PreparedFrame != Device.dwFrame || Index >= Tiles.size() || !Tiles[Index].MatrixBatchCount)
+		if (PreparedFrame != Device.dwFrame || Index >= Tiles.size() || !Tiles[Index].MatrixDraws)
 			return nullptr;
 
 		if (State.load(std::memory_order_acquire) != WorkState::Ready)
@@ -1072,6 +1281,8 @@ public:
 		Execute(Tile.MatrixCommands, Tile.MatrixStats);
 		return &Tile.Recorded;
 	}
+
+	bool IsSun() const { return Type == Kind::Sun; }
 
 	bool IsLayoutReady() const
 	{
@@ -1492,9 +1703,33 @@ private:
 		return true;
 	}
 
+	void BuildSunCascade()
+	{
+		PROF_EVENT("Render.SunShadow.BuildCascade");
+		auto& Tile = Tiles[Lane];
+		if (!TileOrder.empty())
+		{
+			Tile.Recorded.StaticComplete = StaticInputs.Build(Tile, *Tile.StaticDraws, Batches, PreparedBindings) == BatchRejection::None;
+			Tile.BatchCount = u32(Batches.size());
+			DirectionalStats = Tile.Stats;
+		}
+		if (!SunMatrixTiles.empty())
+		{
+			const auto StaticStats = std::exchange(Tile.Stats, ShadowDrawStats{});
+			const auto Rejection = MatrixInputs.Build(Tile, *Tile.MatrixDraws, Batches, PreparedBindings);
+			Tile.Recorded.MatrixComplete = Rejection == BatchRejection::None;
+			Tile.MatrixStats = std::exchange(Tile.Stats, StaticStats);
+			Tile.MatrixBatchCount = u32(Batches.size()) - Tile.BatchCount;
+#ifdef IXRAY_PROFILER
+			OPTICK_TAG("Sun matrix (cascade, draws, rejection)", float(Lane), float(Tile.MatrixDrawCount), float(Rejection));
+#endif
+		}
+	}
+
 	void Run()
 	{
-		const char* Name = Type == Kind::Sun ? "X-Ray Sun Shadow Recording" :
+		static constexpr const char* SunNames[] = {"X-Ray Sun Shadow Near", "X-Ray Sun Shadow Middle", "X-Ray Sun Shadow Far"};
+		const char* Name = Type == Kind::Sun ? SunNames[Lane] :
 			Type == Kind::Rain ? "X-Ray Rain Shadow Recording" : "X-Ray Shadow Recording";
 		Platform::SetThreadName(Name);
 		PROF_THREAD(Name);
@@ -1513,12 +1748,16 @@ private:
 			if (Type != Kind::Spot)
 			{
 				PROF_EVENT("Render.DirectionalShadow.Record");
+				if (BuildOnWorker && !std::atomic_ref(DirectionalExpired).load(std::memory_order_relaxed))
+					BuildSunCascade();
 				if (!std::atomic_ref(DirectionalExpired).load(std::memory_order_relaxed) && PrepareBuffers())
 				{
 					if (DirectionalStats.Draws)
 						DirectionalCommands = RecordCommands(TileOrder, false, DirectionalExpired);
 					for (const auto& Index : SunMatrixTiles)
 					{
+						if (!Tiles[Index].MatrixBatchCount)
+							continue;
 						PROF_EVENT("Render.SunShadow.RecordMatrix");
 						Tiles[Index].MatrixCommands = RecordCommands(std::span(&Index, 1), true, DirectionalExpired);
 					}
@@ -1874,6 +2113,10 @@ private:
 	ComOwner<ID3D11CommandList> DirectionalCommands;
 	ShadowDrawStats DirectionalStats;
 	const Kind Type;
+	const u32 Lane;
+	bool BuildOnWorker = false;
+	SunInputs StaticInputs;
+	SunInputs MatrixInputs;
 	// The worker consumes captured native resources and never traverses a live subspace graph.
 	ShaderGeometryBindings Bindings;
 	ShadowMaterials Materials;
@@ -1971,16 +2214,42 @@ void SpotShadowRecording::Prepare(CRender& Renderer, const light_Package& Lights
 
 void SpotShadowRecording::PrepareDirectional(CRender& Renderer, std::span<SubspaceCapture::Graph* const> Graphs, u32 UpdateMask, u32 MatrixMask)
 {
-	Data->PrepareDirectional(Renderer, Graphs, UpdateMask, MatrixMask);
+	ParallelSun = Data->IsSun() && Graphs.size() == 3 && g_SunShadowParallel;
+	if (!ParallelSun)
+	{
+		Data->PrepareDirectional(Renderer, Graphs, UpdateMask, MatrixMask);
+		return;
+	}
+
+	// Start the far cascade first. Each lane owns its context, buffers and completion state.
+	for (u32 Index = 3; Index-- > 0;)
+	{
+		const u32 Mask = 1u << Index;
+		if (!((UpdateMask | MatrixMask) & Mask))
+			continue;
+		auto& Worker = Index == 2 ? Data : ExtraCascades[Index];
+		if (!Worker)
+			Worker.reset(xr_make_unique<Frame>(Kind::Sun, Index).release());
+		Worker->PrepareDirectional(Renderer, Graphs, UpdateMask & Mask, MatrixMask & Mask, true);
+	}
 }
 
 const R_dsgraph::RecordedDrawGroups* SpotShadowRecording::TryExecuteSunMatrix(u32 Cascade)
 {
-	return Data->TryExecuteSunMatrix(Cascade);
+	const auto& Worker = ParallelSun && Cascade < 2 ? ExtraCascades[Cascade] : Data;
+	return Worker ? Worker->TryExecuteSunMatrix(Cascade) : nullptr;
 }
 
 void SpotShadowRecording::TryExecuteDirectional(std::span<const R_dsgraph::RecordedDrawGroups*> Recorded)
 {
+	if (ParallelSun)
+	{
+		for (auto& Worker : ExtraCascades)
+		{
+			if (Worker)
+				Worker->TryExecuteDirectional(Recorded);
+		}
+	}
 	Data->TryExecuteDirectional(Recorded);
 }
 

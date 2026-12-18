@@ -237,6 +237,7 @@ enum
 extern int g_SunShadowCacheMode;
 extern int g_SunShadowRecording;
 extern int g_SunShadowDynamic;
+extern int g_SunShadowParallel;
 extern int g_RainShadowRecording;
 extern int g_InputLayoutMarkers;
 extern int g_InputLayoutMarkerId;
