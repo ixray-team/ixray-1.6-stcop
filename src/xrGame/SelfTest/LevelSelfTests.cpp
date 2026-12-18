@@ -1676,6 +1676,13 @@ SELFTEST(script_engine_ownership, true)
 	return true;
 }
 
+#ifndef IXRAY_PHYSICS_BOX3D
+SELFTEST(physics_flat_contacts, true)
+{
+	return ValidateFlatContactsForTest();
+}
+#endif
+
 SELFTEST(physics_group_lifetime, true)
 {
 	return ValidateCollisionGroupsForTest();

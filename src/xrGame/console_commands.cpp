@@ -1333,6 +1333,24 @@ public:
 	}
 };
 
+class CCC_PhCollisionFixes final : public CCC_Integer
+{
+	int Enabled;
+
+public:
+	explicit CCC_PhCollisionFixes(const char* Name) :
+		CCC_Integer(Name, &Enabled, 0, 1),
+		Enabled(ph_console::CollisionFixesEnabled() ? 1 : 0)
+	{
+	}
+
+	void Execute(const char* Args) override
+	{
+		CCC_Integer::Execute(Args);
+		ph_console::SetCollisionFixes(Enabled != 0);
+	}
+};
+
 class CCC_PHIterations : public CCC_Integer {
 public:
 	CCC_PHIterations(const char* N) :
@@ -3479,6 +3497,9 @@ void CCC_RegisterCommands()
 	// Physics
 	CMD1(CCC_PHFps, "ph_frequency");
 	CMD1(CCC_PHIterations, "ph_iterations");
+#ifndef IXRAY_PHYSICS_BOX3D
+	CMD1(CCC_PhCollisionFixes, "ph_collision_fixes");
+#endif
 
 #ifndef MASTER_GOLD
 	CMD1(CCC_NoClip, "g_no_clip");

@@ -268,6 +268,232 @@ IC bool normalize_if_possible(dReal* v)
 	return true;
 }
 
+namespace
+{
+	// A convex quad clipped against three side planes has at most seven
+	// vertices. Keep all geometry relative to the box center on large levels.
+	struct SupportPolygon
+	{
+		Dvector Points[7];
+		int Count = 0;
+
+		void Append(const Dvector& Point)
+		{
+			if (Count < 7)
+			{
+				Points[Count++] = Point;
+			}
+		}
+
+		void Clip(const Dvector& Origin, const Dvector& Inward, SupportPolygon& Result) const
+		{
+			Result.Count = 0;
+			if (!Count)
+			{
+				return;
+			}
+			Dvector Previous = Points[Count - 1];
+			double From = Inward.dotproduct(Previous - Origin);
+			for (int Index = 0; Index < Count; ++Index)
+			{
+				const Dvector& Current = Points[Index];
+				const double To = Inward.dotproduct(Current - Origin);
+				if ((From < 0.0 && To > 0.0) || (From > 0.0 && To < 0.0))
+				{
+					Result.Append(Previous + (Current - Previous) * (From / (From - To)));
+				}
+				if (To >= 0.0)
+				{
+					Result.Append(Current);
+				}
+				Previous = Current;
+				From = To;
+			}
+		}
+	};
+
+	struct SupportPoint
+	{
+		Dvector Offset;
+		double Depth;
+	};
+
+	// An edge almost parallel to a box face can support both ends of its
+	// intersection with that face. A single SAT witness flips ends as the
+	// box rocks through zero tilt. Keep the finite edge and clip in box space.
+	int ClipBoxEdge(const dReal* Start, const dReal* End, const dReal* Position, const dReal* Rotation,
+		const dReal* HalfSize, const dReal* TriangleNormal, dReal* Normal, dContactGeom* Contacts, int Stride, int Limit)
+	{
+		constexpr double FaceAlignment = 0.99985; // About one degree.
+		int Face = -1;
+		Dvector Axes[3];
+		for (int Axis = 0; Axis < 3; ++Axis)
+		{
+			Axes[Axis].set(Rotation[Axis], Rotation[4 + Axis], Rotation[8 + Axis]);
+			if (std::abs(dDOT14(Normal, Rotation + Axis)) >= FaceAlignment)
+			{
+				Face = Axis;
+			}
+		}
+		if (Face < 0)
+		{
+			return 0;
+		}
+
+		const Dvector FaceNormal = Axes[Face] * (dDOT14(Normal, Rotation + Face) < 0.f ? -1.0 : 1.0);
+		if (FaceNormal.dotproduct(Dvector(cast_fv(TriangleNormal))) > 0.0)
+		{
+			return 0;
+		}
+
+		const Dvector Center = cast_fv(Position);
+		const Dvector From = Dvector(cast_fv(Start)) - Center;
+		const Dvector Delta = Dvector(cast_fv(End)) - Dvector(cast_fv(Start));
+		double First = 0.0;
+		double Last = 1.0;
+		for (int Axis = 0; Axis < 3; ++Axis)
+		{
+			if (Axis == Face)
+			{
+				continue;
+			}
+			const double Offset = Axes[Axis].dotproduct(From);
+			const double Step = Axes[Axis].dotproduct(Delta);
+			if (std::abs(Step) < 1.e-12)
+			{
+				if (std::abs(Offset) > HalfSize[Axis])
+				{
+					return 0;
+				}
+				continue;
+			}
+			const double A = (-HalfSize[Axis] - Offset) / Step;
+			const double B = (HalfSize[Axis] - Offset) / Step;
+			First = std::max(First, std::min(A, B));
+			Last = std::min(Last, std::max(A, B));
+			if (First > Last)
+			{
+				return 0;
+			}
+		}
+
+		// Prefer the deeper endpoint when only one contact is available.
+		if (FaceNormal.dotproduct(Delta) < 0.0)
+		{
+			std::swap(First, Last);
+		}
+		int Count = 0;
+		for (double Fraction : { First, Last })
+		{
+			const Dvector Point = From + Delta * Fraction;
+			const double Depth = HalfSize[Face] - FaceNormal.dotproduct(Point);
+			if (Depth < 0.0 || Depth > HalfSize[Face] || Count == Limit)
+			{
+				break;
+			}
+			Fvector WorldPoint;
+			WorldPoint.set(Center + Point);
+			if (Count && WorldPoint.distance_to_sqr(cast_fv(Contacts->pos)) <= 1.e-8f)
+			{
+				break;
+			}
+			auto* Contact = CONTACT(Contacts, Count * Stride);
+			cast_fv(Contact->pos).set(WorldPoint);
+			Contact->depth = float(Depth);
+			++Count;
+		}
+		if (Count)
+		{
+			cast_fv(Normal).set(FaceNormal);
+		}
+		return Count;
+	}
+
+	int ClipBoxSupport(const dReal* V0, const dReal* V1, const dReal* V2, const dReal* PlaneNormal,
+		const dReal* Position, const dReal* Rotation, const dReal* HalfSize, dContactGeom* Contacts, int Stride, int Limit)
+	{
+		const Dvector Center = cast_fv(Position);
+		const Dvector Normal = cast_fv(PlaneNormal);
+		const Dvector TrianglePoints[] = { Dvector(cast_fv(V0)) - Center, Dvector(cast_fv(V1)) - Center, Dvector(cast_fv(V2)) - Center };
+		Dvector Inward[3], Spans[3];
+		for (int Index = 0; Index < 3; ++Index)
+		{
+			Inward[Index].crossproduct(Normal, TrianglePoints[(Index + 1) % 3] - TrianglePoints[Index]);
+			const Dvector Axis(Rotation[Index], Rotation[4 + Index], Rotation[8 + Index]);
+			Spans[Index] = Axis * HalfSize[Index];
+		}
+
+		// A tilted box can present up to three faces to a ledge. Clipping only
+		// the lowest corners loses support on strips narrower than the box.
+		SupportPoint Candidates[3 * 7];
+		int Count = 0;
+		for (int Axis = 0; Axis < 3; ++Axis)
+		{
+			const double Projection = Normal.dotproduct(Spans[Axis]);
+			if (std::abs(Projection) <= 1.e-7 * HalfSize[Axis])
+			{
+				continue;
+			}
+			const Dvector Mid = Projection > 0.0 ? -Spans[Axis] : Spans[Axis];
+			const Dvector& U = Spans[(Axis + 1) % 3];
+			const Dvector& V = Spans[(Axis + 2) % 3];
+			SupportPolygon Face, Clipped;
+			Face.Count = 4;
+			Face.Points[0] = Mid - U - V;
+			Face.Points[1] = Mid + U - V;
+			Face.Points[2] = Mid + U + V;
+			Face.Points[3] = Mid - U + V;
+			Face.Clip(TrianglePoints[0], Inward[0], Clipped);
+			Clipped.Clip(TrianglePoints[1], Inward[1], Face);
+			Face.Clip(TrianglePoints[2], Inward[2], Clipped);
+			for (int Index = 0; Index < Clipped.Count; ++Index)
+			{
+				const auto& Point = Clipped.Points[Index];
+				const double Depth = Normal.dotproduct(TrianglePoints[0] - Point);
+				if (Depth >= 0.0)
+				{
+					Candidates[Count++] = { Point, Depth };
+				}
+			}
+		}
+
+		// Keep the deepest point, then spread the others in the tangent plane.
+		// Shared corners and coincident intersections must not add solver rows.
+		int Selected = 0;
+		while (Selected < Count && Selected < Limit)
+		{
+			int Best = -1;
+			double BestScore = Selected == 0 ? -1.0 : 1.e-12;
+			for (int Index = Selected; Index < Count; ++Index)
+			{
+				double Score = Candidates[Index].Depth;
+				for (int Prev = 0; Prev < Selected; ++Prev)
+				{
+					const Dvector Delta = Candidates[Index].Offset - Candidates[Prev].Offset;
+					const Dvector Tangent = Delta - Normal * Normal.dotproduct(Delta);
+					const double Squared = Tangent.square_magnitude();
+					Score = Prev == 0 ? Squared : std::min(Score, Squared);
+				}
+				if (Score > BestScore)
+				{
+					BestScore = Score;
+					Best = Index;
+				}
+			}
+			if (Best < 0)
+			{
+				break;
+			}
+			std::swap(Candidates[Selected], Candidates[Best]);
+			auto* Contact = CONTACT(Contacts, Selected * Stride);
+			cast_fv(Contact->pos).set(Center + Candidates[Selected].Offset);
+			Contact->depth = float(Candidates[Selected].Depth);
+			++Selected;
+		}
+		return Selected;
+	}
+}
+
 int dcTriListCollider::dTriBox(
 	const dReal* v0,
 	const dReal* v1,
@@ -291,13 +517,6 @@ int dcTriListCollider::dTriBox(
 	hside[0] /= 2.f;
 	hside[1] /= 2.f;
 	hside[2] /= 2.f;
-
-	// find number of contacts requested
-	int maxc = flags & NUMC_MASK;
-	if (maxc < 1)
-		maxc = 1;
-	if (maxc > 3)
-		maxc = 3; // no more than 3 contacts per box allowed
 
 	//dVector3 triAx;
 	const dReal* triSideAx0 = T->side0; //{v1[0]-v0[0],v1[1]-v0[1],v1[2]-v0[2]};
@@ -413,9 +632,13 @@ if(isPdist0==isPdist1 && isPdist1==isPdist2)\
 CMP(sd,c)\
 }
 
-	TEST(0, 1)
-	TEST(1, 4)
-	TEST(2, 7)
+	const bool Flat = CollisionFixes && gl_cl_tries_state[I - B].test(PatchCovered);
+	if (!Flat)
+	{
+		TEST(0, 1)
+		TEST(1, 4)
+		TEST(2, 7)
+	}
 
 #undef CMP
 #undef TEST
@@ -506,9 +729,12 @@ depth##ox=sidePr-dFabs(dist##ox);\
 	//test_cross_side( dReal* outAx, dReal& outDepth, dReal *pos, dReal& outSignum, u8 &code, u8 c,  const dReal* R, const dReal* hside, const dReal* p,  const dReal* triSideAx, const dReal* vax,   const dReal* vox  )
 	//if( test_cross_side (outAx,outDepth,pos,signum,code,10,R,hside,p,triSideAx0,v0,v2) )
 	// return 0;
-	TEST(0, 2, 10)
-	TEST(1, 0, 13)
-	TEST(2, 1, 16)
+	if (!Flat)
+	{
+		TEST(0, 2, 10)
+		TEST(1, 0, 13)
+		TEST(2, 1, 16)
+	}
 
 #undef TEST
 
@@ -517,7 +743,33 @@ depth##ox=sidePr-dFabs(dist##ox);\
 	dVector3 norm;
 	unsigned int ret = 1;
 
-	if (code == 0)
+	// An early box-axis test can select a vertex before the other two
+	// coordinates have been checked. Never apply the impulse at a remote vertex.
+	if (CollisionFixes && code > 0 && code <= 9)
+	{
+		const dReal* Vertices[] = { v0, v1, v2 };
+		const Fvector Offset = cast_fv(Vertices[(code - 1) % 3]) - cast_fv(p);
+		for (int Axis = 0; Axis < 3; ++Axis)
+		{
+			if (std::abs(dDOT14(&Offset.x, R + Axis)) > hside[Axis] + EPS_S)
+			{
+				code = 0;
+				break;
+			}
+		}
+	}
+
+	bool ClipSupport = CollisionFixes && !Flat && code == 0;
+	if (ClipSupport)
+	{
+		ret = ClipBoxSupport(v0, v1, v2, triAx, p, R, hside, contact, skip, std::clamp(flags & NUMC_MASK, 1, 4));
+		if (!ret)
+		{
+			return 0;
+		}
+		cast_fv(norm).invert(cast_fv(triAx));
+	}
+	else if (code == 0)
 	{
 		norm[0] = triAx[0] * signum;
 		norm[1] = triAx[1] * signum;
@@ -777,19 +1029,33 @@ depth##ox=sidePr-dFabs(dist##ox);\
 		return 0;
 
 
-	//if(0!=code){
-	contact->pos[0] = pos[0];
-	contact->pos[1] = pos[1];
-	contact->pos[2] = pos[2];
+	if (CollisionFixes && code >= 10)
+	{
+		const int Edge = (code - 10) / 3;
+		if (gl_cl_tries_state[I - B].test(u8(fl_engaged_s0 << Edge)))
+		{
+			return 0;
+		}
+		const dReal* Vertices[] = { v0, v1, v2 };
+		const int Next = (Edge + 1) % 3;
+		const int Count = ClipBoxEdge(Vertices[Edge], Vertices[Next], p, R, hside, triAx, norm, contact, skip,
+			std::clamp(flags & NUMC_MASK, 1, 2));
+		if (Count)
+		{
+			const auto& Tri = T->T.GetTri();
+			SideToGlClTriState(Tri.verts[Edge], Tri.verts[Next]);
+			ret = Count;
+			ClipSupport = true;
+		}
+	}
 
-
-	//contact->pos[0] = crossprg[0];
-	//contact->pos[1] = crossprg[1];
-	//contact->pos[2] = crossprg[2];
-
-	contact->depth = outDepth;
-
-	//}
+	if (!ClipSupport)
+	{
+		contact->pos[0] = pos[0];
+		contact->pos[1] = pos[1];
+		contact->pos[2] = pos[2];
+		contact->depth = outDepth;
+	}
 	for (u32 i_ = 0; i_ < ret; ++i_)
 	{
 		CONTACT(contact, i_ * skip)->g1 = const_cast<dxGeom*>(o2);

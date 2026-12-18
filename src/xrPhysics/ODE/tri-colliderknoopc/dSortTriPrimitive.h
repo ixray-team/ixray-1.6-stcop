@@ -86,6 +86,32 @@ IC int SetBackTrajectoryCnt(const dReal* p, const dReal* last_pos, Triangle& neg
 	return 1;
 }
 
+template <class T>
+int dcTriListCollider::CollidePositive(T& Primitive, Triangle& Face, Fvector (&Vertices)[3], dxGeom* Shape, dxGeom* Mesh,
+	dContactGeom* Contacts, int Stride, float RadiusSquared, size_t& Budget)
+{
+	if (CollisionFixes)
+	{
+		const auto& State = gl_cl_tries_state[I - B];
+		if (State.test(PatchCovered))
+		{
+			return 0;
+		}
+		if (Budget && !State.test(PatchVisited) && Face.dist <= Primitive.Proj(Shape, Face.norm) &&
+			CollectFlatPatch(Face, cast_fv(dGeomGetPosition(Shape)), RadiusSquared, Budget))
+		{
+			// Boxes use their ordinary four-corner manifold, bypassing only
+			// the separating axes of internal edges in dTriBox.
+			if (dGeomGetClass(Shape) != dBoxClass)
+			{
+				return Primitive.CollidePlain(Face.side0, Face.side1, Face.norm, Face.T, Face.dist, Shape, Mesh, 3, Contacts, Stride);
+			}
+		}
+	}
+	const int Limit = CollisionFixes && dGeomGetClass(Shape) == dBoxClass ? 4 : 3;
+	return Primitive.Collide(&Vertices[0].x, &Vertices[1].x, &Vertices[2].x, &Face, Shape, Mesh, Limit, Contacts, Stride);
+}
+
 template <class _T>
 IC int dcTriListCollider::dSortTriPrimitiveCollide(
 	_T primitive,
@@ -228,7 +254,41 @@ IC int dcTriListCollider::dSortTriPrimitiveCollide(
 	}
 
 	bool b_pushing = *pushing_neg; //||*pushing_b_neg;
+	// Snapshot once for this primitive. Geometry queries and penetration history
+	// are independent of the mode. Never carry feature flags across a toggle.
+	const bool Enabled = ph_console::CollisionFixesEnabled();
+	if (Enabled || CollisionFixes != Enabled)
+	{
+		gl_cl_tries_state.clear();
+	}
+	CollisionFixes = Enabled;
 	gl_cl_tries_state.resize(data->cashed_tries.size(), Flags8().assign(0));
+
+	size_t PatchBudget = 4096; // Bound neighbor scans per primitive on dense meshes.
+	float RadiusSquared = 0.f;
+	if (CollisionFixes)
+	{
+		const int Shape = dGeomGetClass(o1);
+		float Radius;
+		if (Shape == dSphereClass)
+		{
+			Radius = dGeomSphereGetRadius(o1);
+		}
+		else if (Shape == dBoxClass)
+		{
+			dVector3 Sides;
+			dGeomBoxGetLengths(o1, Sides);
+			Radius = 0.5f * _sqrt(dDOT(Sides, Sides));
+		}
+		else
+		{
+			float Length;
+			dGeomCylinderGetParams(o1, &Radius, &Length);
+			Radius = _sqrt(Radius * Radius + 0.25f * Length * Length);
+		}
+		Radius += 0.0005f;
+		RadiusSquared = Radius * Radius;
+	}
 	B=data->cashed_tries.begin();E=data->cashed_tries.end();
 	bool gb_pased = false;
 	for (I=B; I!=E; ++I)
@@ -369,16 +429,9 @@ IC int dcTriListCollider::dSortTriPrimitiveCollide(
 			if (ret > flags - 10)
 				continue;
 			if (!b_pushing && (!intersect || no_last_pos))
-				ret += primitive.Collide(
-					(dReal*)&vertices[0],
-					(dReal*)&vertices[1],
-					(dReal*)&vertices[2],
-					&tri,
-					o1,
-					o2,
-					3,
-					CONTACT(contact, ret * skip),
-					skip);
+			{
+				ret += CollidePositive(primitive, tri, vertices, o1, o2, CONTACT(contact, ret * skip), skip, RadiusSquared, PatchBudget);
+			}
 			if (no_last_pos)
 				pos_tries.push_back(tri);
 		}

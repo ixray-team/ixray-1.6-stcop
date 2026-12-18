@@ -21,6 +21,148 @@ dcTriListCollider::dcTriListCollider(dxGeom* Geometry)
 
 dcTriListCollider::~dcTriListCollider() = default;
 
+namespace
+{
+	// The plane cuts the bounding sphere in a disk containing the entire contact
+	// footprint. Only edges touching this disk can interrupt the supporting plane.
+	bool EdgeInBounds(const Fvector& A, const Fvector& B, const Fvector& Center, float RadiusSquared)
+	{
+		Fvector Edge, Offset;
+		Edge.sub(B, A);
+		Offset.sub(Center, A);
+		const float LengthSquared = Edge.square_magnitude();
+		if (LengthSquared <= EPS_S * EPS_S)
+		{
+			return true;
+		}
+		const float T = std::clamp(Offset.dotproduct(Edge) / LengthSquared, 0.f, 1.f);
+		Offset.mad(Edge, -T);
+		return Offset.square_magnitude() <= RadiusSquared;
+	}
+
+	bool OnSeedPlane(const Triangle& Seed, const Fvector (&Vertices)[3])
+	{
+		// Check both angle and offset. A small angle alone is unsafe on long edges.
+		constexpr float PlaneTolerance = 0.00025f;
+		const Fvector& Normal = cast_fv(Seed.norm);
+		for (const Fvector& Vertex : Vertices)
+		{
+			if (std::abs(Normal.dotproduct(Vertex) - Seed.pos) > PlaneTolerance)
+			{
+				return false;
+			}
+		}
+
+		Fvector U, V, Cross;
+		U.sub(Vertices[1], Vertices[0]);
+		V.sub(Vertices[2], Vertices[0]);
+		Cross.crossproduct(U, V);
+		const float Area = Cross.magnitude();
+		return Area > EPS_S && Cross.dotproduct(Normal) >= Area * 0.999999f;
+	}
+}
+
+bool dcTriListCollider::CollectFlatPatch(const Triangle& Seed, const Fvector& Center, float RadiusSquared, size_t& Budget)
+{
+	// Walk the full fan at vertices, including triangles preceding I. Never
+	// discard an individual contact unless the whole disk has continuous support.
+	constexpr size_t MaxFaces = 64;
+	size_t Queue[MaxFaces];
+	size_t Count = 1;
+	Queue[0] = I - B;
+	gl_cl_tries_state[Queue[0]].set(PatchVisited, true);
+	const auto Material = Seed.T.GetTri().material;
+	if (GMLibrary().GetMaterialByIdx(Material)->Flags.test(SGameMtl::flPassable))
+	{
+		return false;
+	}
+
+	const size_t Candidates = E - B;
+	for (size_t Head = 0; Head < Count; ++Head)
+	{
+		const auto& Face = B[Queue[Head]];
+		Fvector Vertices[3];
+		Face.GetVerts(Vertices);
+		if (!OnSeedPlane(Seed, Vertices))
+		{
+			return false;
+		}
+
+		const auto& Indices = Face.GetTri().verts;
+		for (size_t Edge = 0; Edge < 3; ++Edge)
+		{
+			const size_t Next = (Edge + 1) % 3;
+			if (!EdgeInBounds(Vertices[Edge], Vertices[Next], Center, RadiusSquared))
+			{
+				continue;
+			}
+			if (Candidates > Budget)
+			{
+				Budget = 0;
+				return false;
+			}
+			Budget -= Candidates;
+
+			// Require exactly one opposite winding. Unwelded, non-manifold,
+			// mixed-material and incomplete neighborhoods retain the SAT path.
+			size_t Neighbor = Candidates;
+			for (size_t Index = 0; Index < Candidates; ++Index)
+			{
+				if (Index == Queue[Head] || B[Index].model != Face.model)
+				{
+					continue;
+				}
+				const auto& Other = B[Index].GetTri();
+				for (size_t J = 0; J < 3; ++J)
+				{
+					if (Other.verts[J] != Indices[Edge])
+					{
+						continue;
+					}
+					const bool Reversed = Other.verts[(J + 2) % 3] == Indices[Next];
+					if ((!Reversed && Other.verts[(J + 1) % 3] != Indices[Next]) || !SameInstance(Face, B[Index]))
+					{
+						continue;
+					}
+					if (!Reversed || Neighbor != Candidates || Other.material != Material)
+					{
+						return false;
+					}
+					Neighbor = Index;
+				}
+			}
+			if (Neighbor == Candidates)
+			{
+				return false;
+			}
+			auto& State = gl_cl_tries_state[Neighbor];
+			if (State.test(PatchVisited))
+			{
+				if (std::find(Queue, Queue + Count, Neighbor) == Queue + Count)
+				{
+					return false;
+				}
+				continue;
+			}
+			if (Count == MaxFaces)
+			{
+				return false;
+			}
+			State.set(PatchVisited, true);
+			Queue[Count++] = Neighbor;
+		}
+	}
+	if (Count == 1)
+	{
+		return false;
+	}
+	for (size_t Index = 0; Index < Count; ++Index)
+	{
+		gl_cl_tries_state[Queue[Index]].set(PatchCovered, true);
+	}
+	return true;
+}
+
 int dCollideBP (const dxGeom* o1, const dxGeom* o2, int flags, dContactGeom *contact, int skip);	// ODE internal function
 
 

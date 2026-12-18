@@ -223,7 +223,76 @@ int dcTriListCollider::dTriSphere(const dReal* v0,
 	const dReal* pos = dGeomGetPosition(Sphere);
 	dVector3 ContactNormal;
 	auto& Tri = T->T.GetTri();
-	if (TriContainPoint(v0, v1, v2, triAx, triSideAx0, triSideAx1, pos))
+	if (CollisionFixes)
+	{
+		// In the face region the orthogonal projection is closest. Outside it,
+		// compare all finite segments before committing a feature to the cache.
+		const Dvector Center = cast_fv(pos);
+		const Dvector Normal = cast_fv(triAx);
+		const Dvector Vertices[] = { cast_fv(v0), cast_fv(v1), cast_fv(v2) };
+		bool Inside = true;
+		double BestSquared = std::numeric_limits<double>::max();
+		Dvector BestOffset;
+		int Feature = 0;
+		bool IsVertex = false;
+		for (int Edge = 0; Edge < 3; ++Edge)
+		{
+			const int Next = (Edge + 1) % 3;
+			const Dvector Direction = Vertices[Next] - Vertices[Edge];
+			const Dvector Relative = Center - Vertices[Edge];
+			Dvector Inward;
+			Inward.crossproduct(Normal, Direction);
+			if (Inward.dotproduct(Relative) < 0.0)
+			{
+				Inside = false;
+			}
+
+			const double LengthSquared = Direction.square_magnitude();
+			if (LengthSquared <= 0.0)
+			{
+				continue;
+			}
+			const double Fraction = std::clamp(Relative.dotproduct(Direction) / LengthSquared, 0.0, 1.0);
+			const Dvector Offset = Relative - Direction * Fraction;
+			const double Squared = Offset.square_magnitude();
+			if (Squared < BestSquared)
+			{
+				BestSquared = Squared;
+				BestOffset = Offset;
+				IsVertex = Fraction == 0.0 || Fraction == 1.0;
+				Feature = Fraction == 1.0 ? Next : Edge;
+			}
+		}
+
+		cast_fv(ContactNormal).set(Normal);
+		if (!Inside)
+		{
+			if (BestSquared > double(radius) * radius)
+			{
+				return 0;
+			}
+			const u8 Mask = u8((IsVertex ? fl_engaged_v0 : fl_engaged_s0) << Feature);
+			if (gl_cl_tries_state[I - B].test(Mask))
+			{
+				return 0;
+			}
+			const double Distance = std::sqrt(BestSquared);
+			Depth = float(radius - Distance);
+			if (Distance > 0.0)
+			{
+				cast_fv(ContactNormal).set(BestOffset / Distance);
+			}
+			if (IsVertex)
+			{
+				VxToGlClTriState(Tri.verts[Feature]);
+			}
+			else
+			{
+				SideToGlClTriState(Tri.verts[Feature], Tri.verts[(Feature + 1) % 3]);
+			}
+		}
+	}
+	else if (TriContainPoint(v0, v1, v2, triAx, triSideAx0, triSideAx1, pos))
 	{
 		ContactNormal[0] = triAx[0];
 		ContactNormal[1] = triAx[1];

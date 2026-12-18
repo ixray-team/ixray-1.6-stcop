@@ -231,6 +231,9 @@ target_include_directories(xrGame PUBLIC "${IXRAY_SDK_INC}")
 target_compile_definitions(xrGame PRIVATE _USRDLL)
 target_compile_definitions(xrGame PRIVATE XRGAME_EXPORTS)
 target_compile_definitions(xrGame PRIVATE dSINGLE)
+if(IXRAY_PHYSICS_BACKEND STREQUAL "Box3D")
+    target_compile_definitions(xrGame PRIVATE IXRAY_PHYSICS_BOX3D)
+endif()
 
 target_compile_definitions(xrGame PRIVATE "$<$<CONFIG:Debug>:DEBUG>")
 

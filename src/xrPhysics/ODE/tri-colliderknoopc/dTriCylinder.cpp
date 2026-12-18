@@ -24,6 +24,14 @@ bool dcTriListCollider::circleLineIntersection(const dReal* cn, const dReal* cp,
 	B_A = B_ / A;
 	B_A_2 = B_A * B_A;
 	D = B_A_2 - C;
+	if (CollisionFixes)
+	{
+		// Avoid subtracting squared distances of hundreds of metres to find
+		// a millimetre-scale rim intersection. lv need not be exactly unit.
+		const dVector3 Offset = { LC[0] - lv[0] * B_A, LC[1] - lv[1] * B_A, LC[2] - lv[2] * B_A };
+		D = (r * r - dDOT(Offset, Offset)) / A;
+		B_ = B_A;
+	}
 	if (D < 0.f)
 	{
 		point[0] = lp[0] - lv[0] * B_;
@@ -43,7 +51,7 @@ bool dcTriListCollider::circleLineIntersection(const dReal* cn, const dReal* cp,
 		//dReal t=_sqrt(dDOT(test1,test1));
 		//t=_sqrt(dDOT(test2,test2));
 
-		dReal cpPr = sign * dDOT(cn, cp);
+		dReal cpPr = sign * (CollisionFixes ? dDOT41(cn, cp) : dDOT(cn, cp));
 
 		dReal dist1 = (sign * dDOT41(cn, O1) - cpPr);
 		dReal dist2 = (sign * dDOT41(cn, O2) - cpPr);
@@ -119,8 +127,10 @@ int dcTriListCollider::dSortedTriCyl(
 	dReal sidePr = cos1 * hlz + sin1 * radius;
 
 
-	if (dist > 0.f)
+	if (dist > 0.f && !CollisionFixes)
+	{
 		return 0;
+	}
 	dReal depth = sidePr - dist;
 	outDepth = depth;
 	signum = -1.f;
@@ -211,7 +221,8 @@ int dcTriListCollider::dSortedTriCyl(
 			CONTACT(contact, ret * skip)->pos[0] = contact->pos[0] - 2.f * (A2 > 0 ? hlz * R[1] : -hlz * R[1]);
 			CONTACT(contact, ret * skip)->pos[1] = contact->pos[1] - 2.f * (A2 > 0 ? hlz * R[5] : -hlz * R[5]);
 			CONTACT(contact, ret * skip)->pos[2] = contact->pos[2] - 2.f * (A2 > 0 ? hlz * R[9] : -hlz * R[9]);
-			CONTACT(contact, ret * skip)->depth = outDepth - Q2 * 2.f * A2;
+			const dReal AxialDrop = CollisionFixes ? dFabs(Q2) * 2.f * hlz : Q2 * 2.f * A2;
+			CONTACT(contact, ret * skip)->depth = outDepth - AxialDrop;
 
 			if (CONTACT(contact, ret * skip)->depth > 0.f)
 				++ret;
@@ -270,7 +281,7 @@ IC bool dcTriListCollider::cylinderCrossesLine(const dReal* p,
 	dVector3 v01 = {v1[0] - v0[0], v1[1] - v0[1], v1[2] - v0[2]};
 	dReal sidelength2 = dDOT(v01, v01);
 
-	if (t * t > sidelength2)
+	if ((CollisionFixes && t < 0.f) || t * t > sidelength2)
 		return false;
 
 	pos[0] = v0[0] + l[0] * t;
@@ -432,13 +443,30 @@ int dcTriListCollider::dTriCyl(
 			{
 				outDepth = depth2;
 				signum = isPdist2 ? 1.f : -1.f;
-				code = 2;
+				code = CollisionFixes ? 3 : 2;
 			}
 		}
 		else
 			RETURN0;
 	}
 
+
+	const dReal* Vertices[] = { v0, v1, v2 };
+	if (CollisionFixes && code != 0)
+	{
+		// The axial SAT overlap alone does not put the selected vertex on
+		// the cap. A distant endpoint must not become the contact lever arm.
+		const dReal* Vertex = Vertices[code - 1];
+		const dVector3 Delta = { Vertex[0] - p[0], Vertex[1] - p[1], Vertex[2] - p[2] };
+		const dReal X = dDOT14(Delta, R);
+		const dReal Z = dDOT14(Delta, R + 2);
+		if (X * X + Z * Z > radius * radius)
+		{
+			code = 0;
+			signum = -1.f;
+			outDepth = depth;
+		}
+	}
 
 	dVector3 axis, outAx;
 	dReal posProj;
@@ -571,12 +599,27 @@ depth##ox=radius-dFabs(dist##ox);\
 	dReal sign;
 	bool cs;
 
+	// A line intersection is usable as a rim contact only on the finite
+	// segment, within the cylinder's bounding sphere.
+	const auto ValidRimPoint = [&](int Edge)
+	{
+		const Fvector& Start = cast_fv(Vertices[Edge]);
+		Fvector Direction, Offset;
+		Direction.sub(cast_fv(Vertices[(Edge + 1) % 3]), Start);
+		Offset.sub(cast_fv(tpos), Start);
+		const float Along = Direction.dotproduct(Offset);
+		const float Bounds = radius * radius + hlz * hlz;
+		return Along >= 0.f && Along <= Direction.square_magnitude() &&
+			cast_fv(tpos).distance_to_sqr(cast_fv(p)) <= Bounds + EPS_L;
+	};
+
 #define TEST(ax,nx,ox,c)	\
 {\
+const dReal* Origin = CollisionFixes ? v##ax : v0;\
 posProj=dDOT(p,triSideAx##ax)-dDOT(v##ax,triSideAx##ax);\
-axis[0]=p[0]-v0[0]-triSideAx##ax[0]*posProj;\
-axis[1]=p[1]-v0[1]-triSideAx##ax[1]*posProj;\
-axis[2]=p[2]-v0[2]-triSideAx##ax[2]*posProj;\
+axis[0]=p[0]-Origin[0]-triSideAx##ax[0]*posProj;\
+axis[1]=p[1]-Origin[1]-triSideAx##ax[1]*posProj;\
+axis[2]=p[2]-Origin[2]-triSideAx##ax[2]*posProj;\
 	\
 sign=dDOT14(axis,R+1)>0.f ? 1.f :-1.f;\
 cen[0]=p[0]-sign*R[1]*hlz;\
@@ -626,7 +669,7 @@ depth##ax=sidePr-dFabs(dist##ax);\
 depth##ox=sidePr-dFabs(dist##ox);\
 	\
 			if(depth##ax>0.f){\
-				if(depth##ax<outDepth) \
+				if(depth##ax<outDepth && (!CollisionFixes || ValidRimPoint(ax))) \
 					{\
 						outDepth=depth##ax;\
 						signum= isPdist##ax ? 1.f : -1.f;\
