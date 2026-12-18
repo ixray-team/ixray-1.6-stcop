@@ -177,30 +177,14 @@ Fvector CMovementManager::path_position	(const float & velocity, const Fvector &
 
 Fvector CMovementManager::path_position	(const float &time_to_check)
 {
-	if (path_completed())
-		return					(object().Position());
+	if (path_completed() || detail().completed(object().Position(), true))
+	{
+		return object().Position();
+	}
 
-	if (detail().path().empty())
-		return					(object().Position());
-
-	if (detail().completed(object().Position(),true))
-		return					(object().Position());
-
-	Fvector						dir_to_target;
-	float						dist_to_target;
-	float						dist;
-	u32							current_travel_point = detail().m_current_travel_point;
-	return						(
-		path_position(
-			old_desirable_speed(),
-			object().Position(),
-			time_to_check,
-			current_travel_point,
-			dist,
-			dist_to_target,
-			dir_to_target
-		)
-	);
+	// Include the partial segment even when the next waypoint is out of reach.
+	u32 TravelPoint = detail().curr_travel_point_index();
+	return predict_position(time_to_check, object().Position(), TravelPoint, old_desirable_speed());
 }
 
 void CMovementManager::move_along_path		(CPHMovementControl *movement_control, Fvector &dest_position, float time_delta)
@@ -237,15 +221,41 @@ void CMovementManager::move_along_path		(CPHMovementControl *movement_control, F
 
 	if (time_delta < EPS) return;
 
-	float				desirable_speed		=	old_desirable_speed();				// желаемая скорость объекта
-	float				desirable_dist		=	desirable_speed * time_delta;
-	float				dist;
+	float desirable_speed = old_desirable_speed();
+	float dist;
+	Fvector dir_to_target;
+	float dist_to_target;
+	u32 current_travel_point = detail().m_current_travel_point;
+	dest_position = path_position(desirable_speed, object().Position(), time_delta, current_travel_point, dist, dist_to_target, dir_to_target);
 
-	// position_computation
-	Fvector				dir_to_target;
-	float				dist_to_target;
-	u32					current_travel_point = detail().m_current_travel_point;
-	dest_position		= path_position(old_desirable_speed(),object().Position(),time_delta,current_travel_point,dist,dist_to_target,dir_to_target);
+	if (dist_to_target >= EPS_L)
+	{
+		const float Radius = DISTANCE_PHISICS_ENABLE_CHARACTERS + (movement_control->IsCharacterEnabled() ? 0.5f : 0.f);
+		g_SpatialSpace->q_sphere(m_nearest_objects, 0, ESPATIAL_TYPE::COLLIDEABLE, dest_position, Radius);
+		if (m_nearest_objects.size() == 1 && m_nearest_objects.back()->dcast_CObject() == &object())
+		{
+			m_nearest_objects.clear();
+		}
+		if (!m_nearest_objects.empty())
+		{
+			desirable_speed = LimitTravelSpeed(*movement_control, dir_to_target, desirable_speed);
+		}
+	}
+
+	const float desirable_dist = desirable_speed * time_delta;
+	if (desirable_speed < old_desirable_speed())
+	{
+		// A shorter step may no longer reach the next travel point.
+		if (current_travel_point != detail().m_current_travel_point)
+		{
+			current_travel_point = detail().m_current_travel_point;
+			dest_position = path_position(desirable_speed, object().Position(), time_delta, current_travel_point, dist, dist_to_target, dir_to_target);
+		}
+		else
+		{
+			dist = desirable_dist;
+		}
+	}
 
 	// Lain: added steering behaviour
 	// 	Fvector target; 
@@ -278,11 +288,6 @@ void CMovementManager::move_along_path		(CPHMovementControl *movement_control, F
 	// Физика устанавливает новую позицию
 	Device.Statistic->Physics.Begin	();
 
-	// получить физ. объекты в радиусе
-	g_SpatialSpace->q_sphere(m_nearest_objects,0,ESPATIAL_TYPE::COLLIDEABLE, dest_position, DISTANCE_PHISICS_ENABLE_CHARACTERS + (movement_control->IsCharacterEnabled() ? 0.5f : 0.f));
-
-	if (m_nearest_objects.size()==1 && m_nearest_objects.back()->dcast_CObject() == &object())
-		m_nearest_objects.clear();
 	// установить позицию
 	VERIFY				(dist >= 0.f);
 	VERIFY				(dist_to_target >= 0.f);

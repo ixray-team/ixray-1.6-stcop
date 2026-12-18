@@ -238,6 +238,10 @@ public:
 
 protected:
 			bool					move_along_path				() const;
+	virtual float LimitTravelSpeed(CPHMovementControl&, const Fvector&, float Speed) const
+	{
+		return Speed;
+	}
 
 protected:
 			Fvector					path_position				(const float &time_to_check);

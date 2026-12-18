@@ -41,6 +41,7 @@ private:
 private:
 	virtual	CRestrictedObject	*create_restricted_object	();
 	bool PrepareLevelPathRetry() override;
+	float LimitTravelSpeed(CPHMovementControl& Control, const Fvector& Direction, float Speed) const override;
 
 public:
 	IC	CRestrictedObjectObstacle	&restricted_object		() const;

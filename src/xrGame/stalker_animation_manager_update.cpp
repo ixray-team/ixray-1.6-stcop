@@ -231,16 +231,19 @@ void CStalkerAnimationManager::update_impl					()
 	if (play_script())
 	{
 		IsGlobalOrScriptPlaying = true;
+		Standing = true;
 		return;
 	}
 
 	if (play_global())
 	{
 		IsGlobalOrScriptPlaying = true;
+		Standing = true;
 		return;
 	}
 
 	IsGlobalOrScriptPlaying = false;
+	UpdateStanding();
 
 	play_head				();
 	play_torso				();

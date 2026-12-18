@@ -70,6 +70,8 @@ private:
 	u32								m_script_bone_part_mask;
 
 private:
+	u32 LastMovingTime = 0;
+	bool Standing = true;
 	float							m_previous_speed;
 	float							m_target_speed;
 	float							m_last_non_zero_speed;
@@ -119,7 +121,10 @@ private:
 	IC		bool					strapped				() const;
 
 public:
-			bool					standing				() const;
+	bool standing() const
+	{
+		return Standing;
+	}
 
 private:
 	IC		void					fill_object_info		();
@@ -171,6 +176,7 @@ private:
 			bool 					play_global				();
 
 private:
+	void UpdateStanding();
 	IC		void 					play_head				();
 	IC		void 					play_torso				();
 			void 					play_legs				();

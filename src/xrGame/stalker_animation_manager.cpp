@@ -13,6 +13,9 @@
 #include "stalker_animation_data.h"
 #include "stalker_movement_manager_smart_cover.h"
 #include "CharacterPhysicsSupport.h"
+#include "level_path_builder.h"
+#include "PHMovementControl.h"
+#include "../xrPhysics/PHCharacterAvoidance.h"
 
 // TODO:
 // stalker animation manager consists of 5 independent managers,
@@ -64,6 +67,8 @@ void CStalkerAnimationManager::reinit				()
 	m_call_script_callback		= false;
 	m_call_global_callback = false;
 
+	LastMovingTime = 0;
+	Standing = true;
 	m_previous_speed			= 0.f;
 	m_target_speed				= 0.f;
 	m_last_non_zero_speed		= m_target_speed;
@@ -120,16 +125,45 @@ void CStalkerAnimationManager::play_fx(float power_factor, int fx_index)
 	m_skeleton_animated->PlayFX	(m_data_storage->m_part_animations.A[object().movement().body_state()].m_global.A[0].A[fx_index],power_factor);
 }
 
-bool CStalkerAnimationManager::standing() const
+void CStalkerAnimationManager::UpdateStanding()
 {
-	CAI_Stalker& obj = object();
-	stalker_movement_manager_smart_cover& movement = obj.movement();
+	const auto& Movement = object().movement();
+	if (Movement.movement_type() == eMovementTypeStand)
+	{
+		Standing = true;
+		return;
+	}
 
-	if (movement.speed(obj.character_physics_support()->movement()) < EPS_L)
-		return (true);
+	auto* Physics = object().character_physics_support()->movement();
+	if (!Physics)
+	{
+		Standing = true;
+		return;
+	}
 
-	if (eMovementTypeStand == movement.movement_type())
-		return (true);
+	if (Movement.speed(Physics) >= EPS_L)
+	{
+		LastMovingTime = Device.dwTimeGlobal;
+		Standing = false;
+		return;
+	}
 
-	return (false);
+	// A single stalled frame would restart both the step cycle and the speed blend.
+	// Keep the current stride briefly without advancing an invalidated path.
+	constexpr u32 StrideGraceMs = 80;
+	const bool Searching = Movement.level_path_builder().HasAsyncSearch();
+	const bool KeepStride = (Searching || Movement.speed() >= EPS_L) && Movement.enabled() && !Movement.path_completed() &&
+		Movement.old_desirable_speed() >= EPS_L && Device.dwTimeGlobal - LastMovingTime <= StrideGraceMs;
+	if (Standing || KeepStride)
+	{
+		return;
+	}
+
+	Standing = true;
+	if (g_LogStalkerBehavior.load(std::memory_order_relaxed))
+	{
+		Msg("[ai_path] stride_stop npc=%s frame=%u requested=%.2f speed=%.2f async=%d detail_actual=%d completed=%d contact=%u",
+			*object().cName(), Device.dwFrame, Movement.old_desirable_speed(), Movement.speed(), Searching,
+			Movement.detail().actual(), Movement.path_completed(), static_cast<u32>(RecentAICharacterContact(Physics->character())));
+	}
 }
