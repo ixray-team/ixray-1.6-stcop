@@ -53,14 +53,15 @@ bool CPHMovementControl:: ActivateBoxDynamic(DWORD id,int num_it/*=8*/,int num_s
 	// box finds nearby physics objects, then an upward ray tests the ceiling.
 	if (id == 0 || id == 1)
 	{
-		Fvector pos, box_c, aabb;
-		boxes[id].get_CD(box_c, aabb);
+		Fvector pos, BoxCenter, BoxHalfExtents;
+		boxes[id].get_CD(BoxCenter, BoxHalfExtents);
 		GetCharacterPosition(pos);
-		box_c.add(pos);
+		BoxCenter.add(pos);
 
+		const float BoxRadius = boxes[id].getradius();
 		Fmatrix mProject, mFull, mView;
-		mView.build_camera_dir(box_c, Fvector().set(0, 1, 0), Fvector().set(0, 0, 1));
-		mProject.build_projection(boxes[id].getradius(), 1.f, 0.1f, boxes[id].getradius());
+		mView.build_camera_dir(BoxCenter, Fvector().set(0, 1, 0), Fvector().set(0, 0, 1));
+		mProject.build_projection(BoxRadius, 1.f, 0.1f, BoxRadius);
 		mFull.mul(mProject, mView);
 
 		bool go_next_test = false;
@@ -84,8 +85,12 @@ bool CPHMovementControl:: ActivateBoxDynamic(DWORD id,int num_it/*=8*/,int num_s
 
 		if (go_next_test)
 		{
-			collide::rq_result RQ = GetPickResult(box_c, Fvector().set(0, 1, 0), boxes[id].getradius(), nullptr);
-			if (RQ.range < boxes[id].getradius())
+			// The ray only has to cover the target box up to its top. Using the
+			// full 3D bounding radius overshoots the box top by the horizontal
+			// half-size and rejects cars with enough interior height.
+			const float Headroom = BoxHalfExtents.y;
+			collide::rq_result RQ = GetPickResult(BoxCenter, Fvector().set(0, 1, 0), Headroom, nullptr);
+			if (RQ.range < Headroom)
 			{
 				return false;
 			}
