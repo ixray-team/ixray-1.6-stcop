@@ -8,7 +8,7 @@
 ### Публичные компоненты: 
 gamedata\scripts\ixr_framework\public_components\*.script
 * `ixr_logs.script`
-* `ixr_tracy_profiler.script`
+* `ixr_profiler.script`
 
 ### Системные компоненты: 
 gamedata\scripts\ixr_framework\system_components\*.script

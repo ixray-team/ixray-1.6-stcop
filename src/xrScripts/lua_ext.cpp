@@ -221,7 +221,7 @@ extern "C"
 {
 	static int ScriptProfilerEnabled()
 	{
-		return g_FrameProfiler.Enabled.load(std::memory_order_relaxed);
+		return g_FrameProfiler.ScriptMarkersWanted();
 	}
 
 	static u32 ScriptProfilerRegister(const char* Name)

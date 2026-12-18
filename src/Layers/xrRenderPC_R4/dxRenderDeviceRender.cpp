@@ -355,10 +355,6 @@ void dxRenderDeviceRender::End()
 
 	PROF_EVENT("Present");
 
-#if defined(IXRAY_PROFILER_TRACY)
-	PROF_GPU_CTX_COLLECT();
-#endif
-
 	GRHI->Present();
 }
 

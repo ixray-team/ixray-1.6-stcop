@@ -318,12 +318,9 @@ void CGamePersistent::UpdateGameType()
 
 void CGamePersistent::OnGameEnd	()
 {
-	if (!g_pGameLevel || !g_pGameLevel->IsParallel())
-	{
-		CinemaFilmMaker_Shutdown();
-		CinemaEditor_Shutdown();
-		Cinema::ShutdownPlayer();
-	}
+	CinemaFilmMaker_Shutdown();
+	CinemaEditor_Shutdown();
+	Cinema::ShutdownPlayer();
 	Dof.Reset();
 	inherited::OnGameEnd				();
 
@@ -566,11 +563,8 @@ void CGamePersistent::UpdateParticles()
 void CGamePersistent::destroy_particles(bool all_particles)
 {
 	PROF_EVENT(__FUNCTION__);
-	if (!g_pGameLevel || !g_pGameLevel->IsParallel())
-	{
-		Device.PreRenderThread.Wait();
-		Cinema::EndPlayerLevel();
-	}
+	Device.PreRenderThread.Wait();
+	Cinema::EndPlayerLevel();
 	ps_needtoplay.clear();
 
 	// delete active particles
@@ -721,10 +715,7 @@ extern CUISequencer * g_tutorial2;
 void CGamePersistent::OnFrame()
 {
 #ifdef DEBUG_DRAW
-	if (!g_pGameLevel || !g_pGameLevel->IsParallel())
-	{
-		ProcessDofSetupFrame(Dof);
-	}
+	ProcessDofSetupFrame(Dof);
 #endif
 	PROF_EVENT("CGamePersistent OnFrame");
 	if(Device.dwPrecacheFrame==5 && m_intro_event.empty())

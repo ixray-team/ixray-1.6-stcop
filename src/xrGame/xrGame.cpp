@@ -17,7 +17,6 @@
 #include "../xrEngine/ImGuiManager.h"
 #include "Cinema/CinemaApi.h"
 #include "SelfTest/LevelSelfTests.h"
-#include "Sandbox/SandboxLevelBuilder.h"
 
 void CCC_RegisterCommands	();
 void RegisterExpressionDelegates();
@@ -51,11 +50,11 @@ static LPVOID __cdecl luabind_allocator(
 
 	if (!pointer) 
 	{
-		return	(Memory.mem_alloc(size));
+		return	(Memory.mem_alloc(size, "Lua: luabind"));
 	}
 
 	LPVOID non_const_pointer = const_cast<LPVOID>(pointer);
-	return (Memory.mem_realloc(non_const_pointer, size));
+	return (Memory.mem_realloc(non_const_pointer, size, "Lua: luabind"));
 }
 
 void setup_luabind_allocator		()
@@ -110,6 +109,7 @@ extern "C"
 		pGameGlobals = new CInifile(GameGlobals);
 
 		CCC_RegisterCommands();
+		SelfTest::RegisterConsoleCommands();
 		// keyboard binding
 		CCC_RegisterInput();
 		setup_luabind_allocator	();
@@ -122,6 +122,8 @@ extern "C"
 #ifdef DEBUG
 		unit_test_stack_string();
 #endif
+
+		SelfTest::RunStartupTests();
 	}
 
 	DLL_API void __cdecl xrGameShutdown()

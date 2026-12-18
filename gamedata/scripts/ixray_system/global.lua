@@ -34,18 +34,18 @@ function debugger_attach()
 end
 
 --  ####################################################################################################################
---                                         TRACY LOGIC
+--                                         PROFILER
 --  ####################################################################################################################
 
 --[[
-Description: Begin a profiling event with the given name. The event will be visible in Tracy profiler if connected.
+Description: Begin a profiling event with the given name. The event is recorded by the in-game profiler overlay and by trace captures (xrInsights).
 Parameters:
   name (string)(required) - Name of the profiling event.
 Return: (none)
 ]]
 function PROF_EVENT_BEGIN(name)
-	if ixr_tracy_profiler then 
-		return ixr_tracy_profiler.prof_event_begin(name)
+	if ixr_profiler then 
+		return ixr_profiler.prof_event_begin(name)
 	end
 	
 	return nil
@@ -57,8 +57,8 @@ Parameters: (none)
 Return: (none)
 ]]
 function PROF_EVENT_END()
-	if ixr_tracy_profiler then
-		return ixr_tracy_profiler.prof_event_end()
+	if ixr_profiler then
+		return ixr_profiler.prof_event_end()
 	end
 	
 	return nil
@@ -72,8 +72,8 @@ Parameters:
 Return: (*) - The return value(s) of the callable function, or nil if callable is not provided.
 ]]
 function PROF_EVENT_CLOSURE(name, callable)
-	if ixr_tracy_profiler then 
-		return ixr_tracy_profiler.prof_event_closure(name, callable)
+	if ixr_profiler then 
+		return ixr_profiler.prof_event_closure(name, callable)
 	end
 	
 	return callable()

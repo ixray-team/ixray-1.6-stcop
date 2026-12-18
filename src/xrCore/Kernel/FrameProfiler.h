@@ -46,6 +46,8 @@ public:
 	u32 RegisterScriptMarker(const char* Name);
 	double BeginScriptMarker(u32 Marker, double ParentTicket);
 	void EndScriptMarker(double Ticket);
+	// Lua collects markers while the overlay is open or a trace capture records CPU scopes.
+	bool ScriptMarkersWanted() const;
 	u32 NodeCount() const;
 	u32 TrackCount() const;
 

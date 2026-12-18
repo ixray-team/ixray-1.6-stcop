@@ -2,6 +2,8 @@ project(imgui)
 set(IMGUI_SRC_FILES)
 
 file(GLOB_RECURSE IMGUI_SRC CONFIGURE_DEPENDS "*.cpp" "*.h")
+# misc/ holds optional backends (FreeType) that the tools which need them compile themselves
+list(FILTER IMGUI_SRC EXCLUDE REGEX "/misc/")
 #file(GLOB IMGUI_PLUGINS_SRC CONFIGURE_DEPENDS "plugins\*.cpp" "plugins\*.h")
 
 list(APPEND IMGUI_SRC_FILES ${IMGUI_SRC})

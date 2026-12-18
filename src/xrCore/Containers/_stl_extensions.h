@@ -30,7 +30,7 @@ public:
 	xalloc			(const xalloc<T>&) = default;
 	template<class _Other>							xalloc			(const xalloc<_Other>&)					{	}
 	template<class _Other>	xalloc<T>&				operator=		(const xalloc<_Other>&)					{	return (*this);	}
-							pointer					allocate		(size_type n, const void* p=nullptr) const	{	return xr_alloc<T>((u32)n);	}
+							pointer					allocate		(size_type n, const void* p=nullptr) const	{	return (pointer)Memory.mem_alloc(n * sizeof(T), IXR_MEMORY_CATEGORY("Containers"));	}
 							char*					_charalloc		(size_type n)							{	return (char*)allocate(n); }
 							void					deallocate		(pointer p, size_type n) const noexcept			{	xr_free	(p);				}
 							void					deallocate		(void* p, size_type n) const noexcept			{	xr_free	(p);				}
@@ -52,7 +52,7 @@ struct xr_allocator {
 		typedef xalloc<T>	result;
 	};
 
-	static	void	*alloc		(const u32 n)	{	return xr_malloc((u32)n);	}
+	static	void	*alloc		(const u32 n)	{	return Memory.mem_alloc(n, IXR_MEMORY_CATEGORY("Containers"));	}
 	template <typename T>
 	static	void	dealloc		(T *&p) noexcept			{	xr_free(p);					}
 };

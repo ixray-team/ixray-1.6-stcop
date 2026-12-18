@@ -349,6 +349,7 @@ void CTexture::Preload	()
 void CTexture::Load()
 {
 	PROF_EVENT("CTexture::Load");
+	PROF_MEM_TAG("Render: textures");
 	xrCriticalSectionGuard Guard(LoadGuard);
 	FinishLoading();
 	if (!flags.bLoaded)

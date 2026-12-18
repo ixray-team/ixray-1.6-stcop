@@ -905,33 +905,110 @@ extern float fps_smoothing_alpha;
 
 extern bool use_smoothed_delta;
 
-#ifdef IXRAY_PROFILER
-class CCC_Profiler : public IConsole_Command
+#ifdef IXRAY_TRACE
+// trace_start [cpu,memory,stacks,samples]: starts an .ixtrace capture in $logs$/traces for xrInsights
+class CCC_TraceStart : public IConsole_Command
 {
-	bool start_profile = false;
 public:
-	CCC_Profiler(const char* N) : IConsole_Command(N) { bEmptyArgsHandled = true; };
-
-	virtual void Execute(const char* args) override
+	CCC_TraceStart(const char* N) : IConsole_Command(N)
 	{
-		if (!start_profile)
+		bEmptyArgsHandled = true;
+	}
+
+	void Execute(const char* args) override
+	{
+		if (g_TraceRecorder.IsCapturing())
 		{
-			//OPTICK_SET_MEMORY_ALLOCATOR(
-			//        [](size_t size) -> void * { return operator new(size); },
-			//        [](void *p) { operator delete(p); },
-			//        []() { /* Do some TLS initialization here if needed */ }
-			//);
-			OPTICK_START_CAPTURE(Optick::Mode::Type(Optick::Mode::INSTRUMENTATION | Optick::Mode::TAGS | Optick::Mode::AUTOSAMPLING | Optick::Mode::SWITCH_CONTEXT | Optick::Mode::IO | Optick::Mode::SYS_CALLS | Optick::Mode::OTHER_PROCESSES));
-			start_profile = true;
+			Msg("! Trace: a capture is already running [%s]", g_TraceRecorder.GetFileName());
+			return;
 		}
-		else
+
+		const u32 Channels = Trace::ParseChannels(args);
+		if (Channels == 0)
 		{
-			OPTICK_STOP_CAPTURE();
-			shared_str str; str.printf("%s.opt", args ? args : "profile_name");
-			OPTICK_SAVE_CAPTURE(str.c_str());
-			//OPTICK_SHUTDOWN();
-			start_profile = false;
+			Msg("! Trace: unknown channels [%s], use cpu, memory, stacks or all", args);
+			return;
 		}
+
+		g_TraceRecorder.Start(Channels);
+	}
+
+	void Info(TInfo& I) override
+	{
+		xr_strcpy(I, "[cpu,memory,stacks|all], default cpu,memory; stacks adds allocation call stacks");
+	}
+};
+
+// trace_stack_every N: with the stacks channel, record the call stack of every Nth allocation
+class CCC_TraceStackEvery : public IConsole_Command
+{
+public:
+	CCC_TraceStackEvery(const char* N) : IConsole_Command(N)
+	{
+	}
+
+	void Execute(const char* args) override
+	{
+		const int Every = atoi(args);
+		if (Every < 1)
+		{
+			Msg("! Trace: expected a number of 1 or more");
+			return;
+		}
+		g_TraceRecorder.SetStackSampling(u32(Every));
+	}
+
+	void Status(TStatus& S) override
+	{
+		xr_sprintf(S, "%u", g_TraceRecorder.GetStackSampling());
+	}
+
+	void Info(TInfo& I) override
+	{
+		xr_strcpy(I, "1 = every allocation, N = every Nth (cheaper)");
+	}
+};
+
+class CCC_TraceSampleRate : public IConsole_Command
+{
+public:
+	CCC_TraceSampleRate(const char* N) : IConsole_Command(N)
+	{
+	}
+
+	void Execute(const char* args) override
+	{
+		const int Rate = atoi(args);
+		if (Rate < 10 || Rate > 10000)
+		{
+			Msg("! Trace: expected a rate from 10 to 10000 Hz");
+			return;
+		}
+		g_TraceRecorder.SetSamplePeriod(u32(1000000 / Rate));
+	}
+
+	void Status(TStatus& S) override
+	{
+		xr_sprintf(S, "%u", 1000000 / std::max(g_TraceRecorder.GetSamplePeriod(), 1u));
+	}
+
+	void Info(TInfo& I) override
+	{
+		xr_strcpy(I, "CPU sampling rate of trace_start ...,samples, in Hz (default 1000)");
+	}
+};
+
+class CCC_TraceStop : public IConsole_Command
+{
+public:
+	CCC_TraceStop(const char* N) : IConsole_Command(N)
+	{
+		bEmptyArgsHandled = true;
+	}
+
+	void Execute(const char* args) override
+	{
+		g_TraceRecorder.Stop();
 	}
 };
 #endif
@@ -947,8 +1024,11 @@ void CCC_Register()
 	CMD2(CCC_Boolean, "ui_dbg_cmd_console", &Engine.External.EditorStates[(int)EditorUI::CmdConsole]);
 	CMD2(CCC_Boolean, "ui_dbg_graph_editor", &Engine.External.EditorStates[(int)EditorUI::Game_GraphEditor]);
 
-#ifdef IXRAY_PROFILER
-	CMD1(CCC_Profiler, "profiler_switch");
+#ifdef IXRAY_TRACE
+	CMD1(CCC_TraceStart, "trace_start");
+	CMD1(CCC_TraceStop, "trace_stop");
+	CMD1(CCC_TraceStackEvery, "trace_stack_every");
+	CMD1(CCC_TraceSampleRate, "trace_sample_rate");
 #endif
 	// General
 	CMD1(CCC_Help,		"help"					);

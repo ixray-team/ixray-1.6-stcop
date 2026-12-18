@@ -183,9 +183,20 @@ u32 CFrameProfiler::ScriptSampleIndex(double Ticket) const
 	return None;
 }
 
+bool CFrameProfiler::ScriptMarkersWanted() const
+{
+#ifdef IXRAY_TRACE
+	if (g_TraceRecorder.HasChannel(Trace::ChannelCpu))
+	{
+		return true;
+	}
+#endif
+	return Enabled.load(std::memory_order_relaxed);
+}
+
 double CFrameProfiler::BeginScriptMarker(u32 Marker, double ParentTicket)
 {
-	if (!Enabled.load(std::memory_order_relaxed) ||
+	if (!ScriptMarkersWanted() ||
 		Marker >= ScriptMarkersUsed.load(std::memory_order_acquire) ||
 		ScriptSamplesUsed.load(std::memory_order_relaxed) >= MaxScriptSamples)
 	{
@@ -217,6 +228,13 @@ void CFrameProfiler::EndScriptMarker(double Ticket)
 		ScriptSample& Sample = ScriptSamples[Index];
 		Sample.Duration = CPU::QPC() - Sample.Start;
 		Sample.Finished = true;
+#ifdef IXRAY_TRACE
+		// Script markers may span coroutine switches, so the trace receives them as finished spans.
+		if (g_TraceRecorder.HasChannel(Trace::ChannelCpu))
+		{
+			g_TraceRecorder.Span(ScriptMarkers[Sample.Marker].Name, Sample.Start, Sample.Start + Sample.Duration);
+		}
+#endif
 	}
 }
 

@@ -428,7 +428,6 @@ void CForm::CFormatInstanced::ReadData(CDB::MODEL& Model, CDB::build_callback* b
 	{
 		LoadTaskGroup.run([&, Entry = &elem]()
 		{
-			PROF_START_THREAD("CFormPrototypeLoad")
 			PROF_EVENT("CForm::CFormatInstanced::ReadData::Task")
 			size_t Index;
 			CDB::MODEL* Prototype;

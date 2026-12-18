@@ -832,7 +832,7 @@ bool TUI::Idle()
 
 	Device.SecondaryTasks.run([]()
 							  {
-		PROF_THREAD("Secondary async")
+		PROF_EVENT("Secondary async")
 		{
 			PROF_EVENT("Sheduler")
 			Engine.Sheduler.Update();

@@ -10,12 +10,6 @@ struct RenderBuckets
 
 static RenderBuckets* RenderBucketsData = nullptr;
 
-// Values attached to the enclosing profiler event (Optick only)
-#if defined(DEBUG_DRAW) && defined(IXRAY_PROFILER)
-#	define PROF_TAG(Name, Value) OPTICK_TAG(Name, Value);
-#else
-#	define PROF_TAG(Name, Value)
-#endif
 
 struct tools_rp_pred
 {

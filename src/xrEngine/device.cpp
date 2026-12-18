@@ -145,9 +145,7 @@ void CRenderDevice::time_factor(const float &time_factor)
 
 void CRenderDevice::on_idle		()
 {
-#ifdef IXRAY_PROFILER // optick
-	PROF_FRAME("CPU FRAME BEGIN");
-#endif
+	PROF_FRAME("Frame");
 #ifdef DEBUG_DRAW
 	g_FrameProfiler.Frame();
 #endif
@@ -294,10 +292,6 @@ void CRenderDevice::on_idle		()
 
 	Device.EndRender();
 	
-#ifdef IXRAY_PROFILER_TRACY
-	PROF_FRAME("idle");
-#endif
-	
 	if (!b_is_Active)
 	{
 		Sleep(1);
@@ -306,12 +300,12 @@ void CRenderDevice::on_idle		()
 
 bool CRenderDeviceData::IsCameraCut() const
 {
-	return CutFrame == dwFrame && (!g_pGameLevel || !g_pGameLevel->IsParallel());
+	return CutFrame == dwFrame;
 }
 
 float CRenderDeviceData::Grade(u32 Bit, float Game) const
 {
-	if ((g_pGameLevel && g_pGameLevel->IsParallel()) || dwFrame - PostGrade.Frame > 1 || !(PostGrade.Mask & (1u << Bit)))
+	if (dwFrame - PostGrade.Frame > 1 || !(PostGrade.Mask & (1u << Bit)))
 	{
 		return Game;
 	}

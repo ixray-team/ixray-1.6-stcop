@@ -133,6 +133,29 @@ void xrCore::_initialize	(const char* _ApplicationName, xrLogger::LogCallback cb
 		{
 			g_IniReadAhead = new CIniReadAhead();
 		}
+
+#ifdef IXRAY_TRACE
+		// Name the primary thread before tasks can run inline on it.
+		g_TraceRecorder.SetThreadName("Primary Thread");
+
+		// -trace_stack_every=N: with the stacks channel, record every Nth allocation's call stack
+		if (const char* EveryParam = strstr(Params, "-trace_stack_every="))
+		{
+			g_TraceRecorder.SetStackSampling(u32(std::max(atoi(EveryParam + strlen("-trace_stack_every=")), 1)));
+		}
+
+		// -trace_sample_hz=N: CPU sampling rate of the samples channel
+		if (const char* RateParam = strstr(Params, "-trace_sample_hz="))
+		{
+			g_TraceRecorder.SetSamplePeriod(u32(1000000 / std::max(atoi(RateParam + strlen("-trace_sample_hz=")), 1)));
+		}
+
+		// -trace or -trace=cpu,memory,stacks: capture from startup, after the log folder is known
+		if (const char* TraceParam = strstr(Params, "-trace"); TraceParam != nullptr && (TraceParam[6] == '\0' || TraceParam[6] == ' ' || TraceParam[6] == '='))
+		{
+			g_TraceRecorder.Start(Trace::ParseChannels(TraceParam[6] == '=' ? TraceParam + 7 : nullptr));
+		}
+#endif
 #if defined(DEBUG) && defined(IXR_WINDOWS)
 		Msg					("CRT heap 0x%08x",_get_heap_handle());
 		Msg					("Process heap 0x%08x",GetProcessHeap());
@@ -149,6 +172,10 @@ void xrCore::_destroy()
 	--init_counter;
 	if (0 == init_counter)
 	{
+#ifdef IXRAY_TRACE
+		g_TraceRecorder.Stop();
+		g_TraceServer.Shutdown();
+#endif
 		g_Discord.Shutdown();
 
 		xr_delete(g_IniReadAhead);
