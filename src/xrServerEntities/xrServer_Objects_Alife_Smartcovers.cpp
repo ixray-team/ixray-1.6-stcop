@@ -182,13 +182,17 @@ void CSE_SmartCover::FillProps	(const char* pref, PropItemVec& items)
 {
 #	ifdef XRSE_FACTORY_EXPORTS
 	PHelper().CreateFloat		(items, PrepareKey(pref,*s_name,"hold position time"), 	&m_hold_position_time,	0.f, 60.f);
-	RListValue *value			= PHelper().CreateRList	 	(items,	PrepareKey(pref,*s_name,"description"),			&m_description,			&*fp_data.smart_covers.begin(),	(u32)fp_data.smart_covers.size());
-	value->OnChangeEvent.bind	(this,&CSE_SmartCover::OnChangeDescription);
+	const bool HasDescriptions = fp_data.LoadSmartCovers();
+	if (HasDescriptions)
+	{
+		RListValue* Value = PHelper().CreateRList(items, PrepareKey(pref, *s_name, "description"), &m_description, fp_data.smart_covers.data(), (u32)fp_data.smart_covers.size());
+		Value->OnChangeEvent.bind(this, &CSE_SmartCover::OnChangeDescription);
+	}
 
 	PHelper().CreateFloat		(items, PrepareKey(pref,*s_name,"enter min enemy distance"),&m_enter_min_enemy_distance,	0.f, 100.f);
 	PHelper().CreateFloat		(items, PrepareKey(pref,*s_name,"exit min enemy distance"),	&m_exit_min_enemy_distance,		0.f, 100.f);
 
-	if (is_combat_cover(m_description)) 
+	if (HasDescriptions && is_combat_cover(m_description))
 	{
 		PHelper().CreateBool	(items, PrepareKey(pref, *s_name, "is combat cover"), &m_is_combat_cover);
 		PHelper().CreateBool	(items, PrepareKey(pref, *s_name, "can fire"), &m_can_fire);
@@ -460,13 +464,18 @@ shared_str animation_id(luabind::object table)
 	return			("");
 }
 
-void CSE_SmartCover::load_draw_data () {
+void CSE_SmartCover::load_draw_data()
+{
+	m_draw_data.clear();
+	if (!fp_data.LoadSmartCovers())
+	{
+		return;
+	}
+
 	string256					temp;
 	xr_strcpy					(temp, "smart_covers.descriptions.");
 	xr_strcat					(temp, m_description.c_str());
 	xr_strcat					(temp, ".loopholes");
-
-	m_draw_data.clear			();
 
 	luabind::object				loopholes;
 	bool						result = 

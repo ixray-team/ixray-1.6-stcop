@@ -206,18 +206,31 @@ void	SFillPropData::load			()
 #ifndef XRGAME_EXPORTS
 	xr_delete				(Ini);
 #endif // XRGAME_EXPORTS
+}
 
-	luabind::object			table;
-	if (!ai().script_engine().function_object("smart_covers.descriptions", table, LUA_TTABLE))
-		return;
+bool SFillPropData::LoadSmartCovers()
+{
+	if (!smart_covers.empty())
+	{
+		return true;
+	}
 
-	luabind::object::iterator I = table.begin();
-	luabind::object::iterator E = table.end();
-	for ( ; I != E; ++I)
-		smart_covers.push_back	(luabind::object_cast<const char*>(I.key()));
+	auto& Scripts = ai().script_engine();
+	Scripts.process_file_if_exists("smart_covers", false);
+	if (!Scripts.object("smart_covers", "descriptions", LUA_TTABLE))
+	{
+		return false;
+	}
 
-	std::sort				(smart_covers.begin(), smart_covers.end(), logical_string_predicate());
-};
+	luabind::object Table = Scripts.name_space("smart_covers")["descriptions"];
+	for (auto It = Table.begin(), End = Table.end(); It != End; ++It)
+	{
+		smart_covers.push_back(luabind::object_cast<const char*>(It.key()));
+	}
+
+	std::sort(smart_covers.begin(), smart_covers.end(), logical_string_predicate());
+	return !smart_covers.empty();
+}
 
 void	SFillPropData::unload			()
 {
