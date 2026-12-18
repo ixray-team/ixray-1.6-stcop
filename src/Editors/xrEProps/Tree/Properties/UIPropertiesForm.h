@@ -47,7 +47,11 @@ public:
 
 private:
 	bool IsSearchActive = false;
-	xr_atomic_bool bAsyncUpdated = true;
+	xr_task_group TreeTasks;
+	xr_atomic_bool TreeReady = true;
+
+	void SetItems(PropItemVec Items);
+	void BuildTree();
 
 	PropItemVec m_Items;
 	PropItem* m_EditChooseValue;

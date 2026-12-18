@@ -2,6 +2,18 @@
 #include "UIPropertiesForm.h"
 #include "../xrEUI/IconsFontAwesome7.h"
 
+namespace
+{
+	void ClearTree(UIPropertiesItem& Root)
+	{
+		for (UITreeItem* Child : Root.Items)
+		{
+			xr_delete(Child);
+		}
+		Root.Items.clear();
+	}
+}
+
 UIPropertiesForm::UIPropertiesForm() :
 	m_Root("", this), SearchRoot("", this)
 {
@@ -103,7 +115,7 @@ void UIPropertiesForm::UpdateCallbacks()
 }
 void UIPropertiesForm::Draw()
 {
-	if (!bAsyncUpdated)
+	if (!TreeReady)
 	{
 		return;
 	}
@@ -131,7 +143,7 @@ void UIPropertiesForm::Draw()
 		if (ImGui::InputTextWithHint("##search", "Search...", FindStr, sizeof(FindStr)))
 		{
 			m_SearchText = FindStr;
-			SearchRoot.Items.clear();
+			ClearTree(SearchRoot);
 		}
 
 		ImGui::SameLine();
@@ -222,45 +234,54 @@ void UIPropertiesForm::ResetEnd()
 {
 }
 
-void UIPropertiesForm::AssignItemsAsync(PropItemVec items)
+void UIPropertiesForm::SetItems(PropItemVec Items)
 {
-	bAsyncUpdated = false;
-
-	m_Items = items;
-	for (PropItem* PItem : items)
+	TreeTasks.wait();
+	m_Items = std::move(Items);
+	m_SearchText.clear();
+	for (PropItem* Property : m_Items)
 	{
-		PItem->m_Owner = this;
-		UIPropertiesItem* Item = static_cast<UIPropertiesItem*>(m_Root.AppendItem(PItem->Key()));
-		VERIFY(Item);
-		Item->PItem = PItem;
-		Item->IsTexture = PItem->IsTextureItem;
+		Property->m_Owner = this;
+	}
+}
+
+void UIPropertiesForm::AssignItemsAsync(PropItemVec Items)
+{
+	SetItems(std::move(Items));
+	if (m_Items.empty())
+	{
+		return;
 	}
 
-	bAsyncUpdated = true;
+	TreeReady = false;
+	TreeTasks.run([this]()
+	{
+		BuildTree();
+		TreeReady = true;
+	});
 }
 
 void UIPropertiesForm::AssignItems(PropItemVec& items)
 {
-	if (!bAsyncUpdated)
-		return;
+	SetItems(items);
+	BuildTree();
+}
 
-	m_Items = items;
-
-	m_SearchText = "";
-	m_SearchText.clear();
-
-	for (PropItem* PItem : items)
+void UIPropertiesForm::BuildTree()
+{
+	// Only group property descriptors by key. Bound scene values stay on the editor thread.
+	for (PropItem* Property : m_Items)
 	{
-		PItem->m_Owner = this;
-		UIPropertiesItem* Item = static_cast<UIPropertiesItem*>(m_Root.AppendItem(PItem->Key()));
+		auto* Item = static_cast<UIPropertiesItem*>(m_Root.AppendItem(Property->Key()));
 		VERIFY(Item);
-		Item->PItem = PItem;
-		Item->IsTexture = PItem->IsTextureItem;
+		Item->PItem = Property;
+		Item->IsTexture = Property->IsTextureItem;
 	}
 }
 
 PropItem* UIPropertiesForm::FindItemOfName(shared_str name)
 {
+	TreeTasks.wait();
 	for (PropItem* I : m_Items)
 	{
 		const char* key = I->Key();
@@ -278,12 +299,14 @@ PropItem* UIPropertiesForm::FindItemOfName(shared_str name)
 
 void UIPropertiesForm::ClearProperties()
 {
+	TreeTasks.wait();
 	VERIFY(!m_EditChooseValue);
+	ClearTree(m_Root);
+	ClearTree(SearchRoot);
 	for (PropItem* I : m_Items)
 	{
 		xr_delete(I);
 	}
-	m_Root = UIPropertiesItem("",this);
 	m_Items.clear();
 
 	m_SearchText = "";
@@ -292,6 +315,7 @@ void UIPropertiesForm::ClearProperties()
 
 PropItem* UIPropertiesForm::FindItem(const char* name)
 {
+	TreeTasks.wait();
 	UIPropertiesItem*Item = static_cast<UIPropertiesItem *>( m_Root.FindItem(name));
 	if (Item)
 	{
@@ -302,6 +326,7 @@ PropItem* UIPropertiesForm::FindItem(const char* name)
 
 UIPropertiesItem* UIPropertiesForm::FindPropItem(const char* path)
 {
+	TreeTasks.wait();
 	UIPropertiesItem* Item = static_cast<UIPropertiesItem*>(m_Root.FindItem(path));
 	if (Item)
 	{
