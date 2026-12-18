@@ -67,6 +67,7 @@ namespace R_dsgraph
 		void Build(StaticGraphCapture& Graph, float Start, float End);
 		void BuildTreeBatches(Group& DrawGroup);
 		void Draw(bool UsePreparedLod) const;
+		template<bool ProfileDraws> void DrawGroups(bool UsePreparedLod) const;
 
 		StaticGraphCapture* Source = nullptr;
 		float LodStart = 0.f;

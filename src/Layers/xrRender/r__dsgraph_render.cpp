@@ -24,6 +24,7 @@ extern int g_MuInstancing;
 #include <utility>
 #if defined(IXRAY_PROFILER)
 #include <optional>
+extern int g_CameraStaticDrawProfile;
 #endif
 #endif
 
@@ -347,43 +348,182 @@ void CBackend::RenderStaticMeshes(const _NormalItem* Items, size_t Count)
 	}
 }
 
+namespace
+{
+	enum class PreparedStage : u32
+	{
+		VS, GS, PS, Constants, State, Textures, Material, Packed, TreeUpload, TreeDraw, TreeFallback,
+		Normal, Progressive, TreeItem, Other, Count
+	};
+
+	template<bool Enabled>
+	class PreparedDrawProfile
+	{
+	public:
+		auto Measure([[maybe_unused]] PreparedStage Stage)
+		{
+#ifdef IXRAY_PROFILER
+			if constexpr (Enabled)
+			{
+				auto& Entry = Samples[u32(Stage)];
+				auto* Event = Timeline ? Optick::Event::Start(*Descriptions()[u32(Stage)]) : nullptr;
+				const u32 Calls = RCache.stat.calls;
+				const u32 Polys = RCache.stat.polys;
+				const auto Start = Optick::GetHighPrecisionTime();
+				return xr_scope_exit([&Entry, Event, Calls, Polys, Start]
+				{
+					Entry.Ticks += Optick::GetHighPrecisionTime() - Start;
+					Entry.Draws += RCache.stat.calls - Calls;
+					Entry.Polys += RCache.stat.polys - Polys;
+					++Entry.Count;
+					if (Event)
+					{
+						Optick::Event::Stop(*Event);
+					}
+				});
+			}
+			else
+#endif
+			{
+				return xr_scope_exit([] {});
+			}
+		}
+
+		auto MeasureItem(const _NormalItem& Item)
+		{
+			if constexpr (Enabled)
+			{
+				return Measure(Item.geom ? PreparedStage::Normal :
+					Item.pVisual->Type == MT_PROGRESSIVE ? PreparedStage::Progressive :
+					IsTreeItem(Item) ? PreparedStage::TreeItem : PreparedStage::Other);
+			}
+			else
+			{
+				return Measure(PreparedStage::Other);
+			}
+		}
+
+#ifdef IXRAY_PROFILER
+		void Report() const
+		{
+			OPTICK_TAG("DrawPrepared binds (VS, GS, PS)", float(Samples[u32(PreparedStage::VS)].Count),
+				float(Samples[u32(PreparedStage::GS)].Count), float(Samples[u32(PreparedStage::PS)].Count));
+			OPTICK_TAG("DrawPrepared groups (constants, state, packed)", float(Samples[u32(PreparedStage::Constants)].Count),
+				float(Samples[u32(PreparedStage::State)].Count), float(Samples[u32(PreparedStage::Packed)].Count));
+			static const double UsPerTick = 1'000'000.0 / double(Optick::GetHighPrecisionFrequency());
+			for (u32 Index = 0; Index < u32(PreparedStage::Count); ++Index)
+			{
+				const auto& Entry = Samples[Index];
+				if (Entry.Count)
+				{
+					// Per-stage tag components are CPU microseconds, submitted draws and triangles.
+					Optick::Tag::Attach(*Descriptions()[Index], float(Entry.Ticks * UsPerTick),
+						float(Entry.Draws), float(Entry.Polys));
+				}
+			}
+		}
+
+	private:
+		static const auto& Descriptions()
+		{
+			static const auto Events = []
+			{
+				constexpr const char* Names[] = {
+					"DrawPrepared.VS", "DrawPrepared.GS", "DrawPrepared.PS",
+					"DrawPrepared.Constants", "DrawPrepared.State",
+					"DrawPrepared.Textures", "DrawPrepared.Material",
+					"DrawPrepared.Packed", "DrawPrepared.TreeUpload", "DrawPrepared.TreeDraw",
+					"DrawPrepared.TreeFallback", "DrawPrepared.Normal", "DrawPrepared.Progressive",
+					"DrawPrepared.TreeItem", "DrawPrepared.Other"
+				};
+				static_assert(std::size(Names) == u32(PreparedStage::Count));
+				xr_array<Optick::EventDescription*, u32(PreparedStage::Count)> Result{};
+				for (u32 Index = 0; Index < Result.size(); ++Index)
+				{
+					Result[Index] = Optick::EventDescription::Create(Names[Index], __FILE__, __LINE__);
+				}
+				return Result;
+			}();
+			return Events;
+		}
+
+		struct Sample
+		{
+			u64 Ticks = 0;
+			u32 Draws = 0;
+			u32 Polys = 0;
+			u32 Count = 0;
+		};
+
+		xr_array<Sample, u32(PreparedStage::Count)> Samples{};
+		const bool Timeline = Enabled && g_CameraStaticDrawProfile == 2;
+#endif
+	};
+}
+
 void CameraStaticDraws::Draw(bool UsePreparedLod) const
 {
 	PROF_EVENT("Render.StaticScene.DrawPrepared");
 #ifdef IXRAY_PROFILER
 	OPTICK_TAG("Prepared geometry LOD", int(UsePreparedLod));
+	if (g_CameraStaticDrawProfile && Optick::IsActive(Optick::Mode::TAGS))
+	{
+		OPTICK_TAG("DrawPrepared mode", g_CameraStaticDrawProfile);
+		OPTICK_TAG("DrawPrepared groups", u32(Groups.size()));
+		OPTICK_TAG("DrawPrepared visuals", u32(Lods.size()));
+		DrawGroups<true>(UsePreparedLod);
+		return;
+	}
 #endif
+	DrawGroups<false>(UsePreparedLod);
+}
+
+template<bool ProfileDraws>
+void CameraStaticDraws::DrawGroups(bool UsePreparedLod) const
+{
+	PreparedDrawProfile<ProfileDraws> Profile;
 	RCache.set_xform_world(Fidentity);
 	for (const auto& Group : Groups)
 	{
 		if (Group.Bindings & BindVertexShader)
 		{
+			const auto Timer = Profile.Measure(PreparedStage::VS);
 			RCache.set_VS(Group.VertexShader);
 		}
 		if (Group.Bindings & BindGeometryShader)
 		{
+			const auto Timer = Profile.Measure(PreparedStage::GS);
 			GRHI->SetShader(Group.GeometryShader, ERHI_SHADER_TYPE::GS);
 		}
 		if (Group.Bindings & BindPixelShaders)
 		{
+			const auto Timer = Profile.Measure(PreparedStage::PS);
 			GRHI->SetShader(Group.PixelShader, ERHI_SHADER_TYPE::PS);
 			GRHI->SetShader(Group.HullShader, ERHI_SHADER_TYPE::HS);
 			GRHI->SetShader(Group.DomainShader, ERHI_SHADER_TYPE::DS);
 		}
 		if (Group.Bindings & BindConstants)
 		{
+			const auto Timer = Profile.Measure(PreparedStage::Constants);
 			RCache.set_Constants(Group.Constants);
 		}
 		if (Group.Bindings & BindState)
 		{
+			const auto Timer = Profile.Measure(PreparedStage::State);
 			RCache.set_States(Group.State);
 		}
-		RCache.set_Textures(Group.Textures);
-		RImplementation.apply_lmaterial(Group.BaseTextureStage);
-
+		{
+			const auto Timer = Profile.Measure(PreparedStage::Textures);
+			RCache.set_Textures(Group.Textures);
+		}
+		{
+			const auto Timer = Profile.Measure(PreparedStage::Material);
+			RImplementation.apply_lmaterial(Group.BaseTextureStage);
+		}
 		const auto& Items = *Group.Items;
 		if (Group.PackedMeshes && Items.size() > 1 && !RCache.LOD.c_LOD)
 		{
+			const auto Timer = Profile.Measure(PreparedStage::Packed);
 			RCache.RenderStaticMeshes(Items.data(), Items.size());
 			continue;
 		}
@@ -392,16 +532,20 @@ void CameraStaticDraws::Draw(bool UsePreparedLod) const
 			constexpr u32 Stride = sizeof(u32);
 			if (UsePreparedLod && Group.TreeBatchCount && Group.TreeInstanceCount <= RCache.Vertex.GetSize() / Stride)
 			{
-				for (const auto& Lod : std::span{TreeLods}.subspan(Group.FirstTreeLod, Group.TreeLodCount))
-				{
-					Lod.Tree->SetLastLod(Lod.Index);
-				}
 				const auto Batches = std::span{TreeBatches}.subspan(Group.FirstTreeBatch, Group.TreeBatchCount);
 				const u32 FirstInstance = Batches.front().FirstInstance;
 				u32 Offset;
-				auto* Data = static_cast<u32*>(RCache.Vertex.Lock(Group.TreeInstanceCount, Stride, Offset));
-				std::copy_n(InstanceIndices.data() + FirstInstance, Group.TreeInstanceCount, Data);
-				RCache.Vertex.Unlock(Group.TreeInstanceCount, Stride);
+				{
+					const auto Timer = Profile.Measure(PreparedStage::TreeUpload);
+					for (const auto& Lod : std::span{TreeLods}.subspan(Group.FirstTreeLod, Group.TreeLodCount))
+					{
+						Lod.Tree->SetLastLod(Lod.Index);
+					}
+					auto* Data = static_cast<u32*>(RCache.Vertex.Lock(Group.TreeInstanceCount, Stride, Offset));
+					std::copy_n(InstanceIndices.data() + FirstInstance, Group.TreeInstanceCount, Data);
+					RCache.Vertex.Unlock(Group.TreeInstanceCount, Stride);
+				}
+				const auto Timer = Profile.Measure(PreparedStage::TreeDraw);
 				for (const auto& Batch : Batches)
 				{
 					Batch.Tree->RenderPreparedInstances({Batch.FirstIndex, Batch.PrimitiveCount, Batch.VertexCount},
@@ -411,6 +555,7 @@ void CameraStaticDraws::Draw(bool UsePreparedLod) const
 			}
 			if (std::ranges::all_of(Items, IsTreeItem))
 			{
+				const auto Timer = Profile.Measure(PreparedStage::TreeFallback);
 				RenderTreeBatches(Items, Group.TreeSlot, nullptr);
 				continue;
 			}
@@ -418,6 +563,7 @@ void CameraStaticDraws::Draw(bool UsePreparedLod) const
 		u32 Lod = Group.FirstLod;
 		for (const auto& Item : Items)
 		{
+			const auto Timer = Profile.MeasureItem(Item);
 			const float ItemLod = UsePreparedLod ? Lods[Lod++] : calcLOD(Item.ssa, Item.R);
 			if (IsTreeItem(Item))
 			{
@@ -430,6 +576,12 @@ void CameraStaticDraws::Draw(bool UsePreparedLod) const
 			}
 		}
 	}
+#ifdef IXRAY_PROFILER
+	if constexpr (ProfileDraws)
+	{
+		Profile.Report();
+	}
+#endif
 }
 
 void R_dsgraph_structure::DrawCameraOpaque()

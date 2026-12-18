@@ -721,6 +721,7 @@ int g_AsyncLightOcclusion = 1;
 int g_PrepareWorldBones = 2;
 int g_DrawStaticBeforeWorldBones = 1;
 #if defined(IXRAY_PROFILER)
+int g_CameraStaticDrawProfile = 0;
 int g_SpotShadowOpaqueProfile = 0;
 #endif
 
@@ -771,6 +772,7 @@ void		xrRender_initconsole	()
 	CMD4(CCC_Integer, "r4_world_bones_prepare", &g_PrepareWorldBones, 0, 2);
 	CMD4(CCC_Integer, "r4_static_before_bones_wait", &g_DrawStaticBeforeWorldBones, 0, 1);
 #if defined(IXRAY_PROFILER)
+	CMD4(CCC_Integer, "r4_static_draw_profile", &g_CameraStaticDrawProfile, 0, 2);
 	CMD4(CCC_Integer, "r4_spot_shadow_profile_opaque", &g_SpotShadowOpaqueProfile, 0, 1);
 #endif
 	CMD2(CCC_Vector3, "r4_ssfx_volumetric", &ps_ssfx_volumetric);
