@@ -386,13 +386,22 @@ void CRender::PrepareDynamicSunShadows()
 	}
 	SunRestoreMask = SunUpdatedMask & SunStaticDepthMask;
 	const u32 StaticMask = SunUpdatedMask & ~SunRestoreMask;
-	if (StaticMask && g_SunShadowRecording && !Device.IsEditorMode())
+	u32 MatrixMask = 0;
+	if (g_SunShadowRecording && g_SunShadowDynamic)
+	{
+		for (u32 Index = 0; Index < SunShadowGraphs.size(); ++Index)
+		{
+			if ((SunUpdatedMask & (1u << Index)) && SunShadowGraphs[Index]->SpotMatrixDraws)
+				MatrixMask |= 1u << Index;
+		}
+	}
+	if ((StaticMask || MatrixMask) && g_SunShadowRecording && !Device.IsEditorMode())
 	{
 		if (!SunShadowRecorder)
 		{
 			SunShadowRecorder = xr_make_unique<SpotShadowRecording>(SpotShadowRecording::Kind::Sun);
 		}
-		SunShadowRecorder->PrepareDirectional(*this, SunShadowGraphs, StaticMask);
+		SunShadowRecorder->PrepareDirectional(*this, SunShadowGraphs, StaticMask, MatrixMask);
 	}
 }
 #endif
@@ -809,7 +818,14 @@ void CRender::render_sun_cascade(u32 cascade_ind)
 				{
 					DrawStaticPasses(mapNormalPasses[0], false, nullptr, false, StaticPassFilter::OnlyWind);
 				}
-				DrawMatrixPasses(0, false, nullptr, false);
+				// Cached depth must only contain static casters. Replay this cascade's
+				// current pose after saving or restoring depth, before the separate actor.
+				const auto* Dynamic = g_SunShadowRecording && g_SunShadowDynamic && SunShadowRecorder
+					? SunShadowRecorder->TryExecuteSunMatrix(cascade_ind) : nullptr;
+				if (!Dynamic || !Dynamic->MatrixComplete)
+				{
+					DrawMatrixPasses(0, false, Dynamic ? &Dynamic->Matrix : nullptr, false);
+				}
 				const bool DrawActorSorted = DrawActor && Subspaces.DrawSunActor(*this, *Graph);
 				bSpecial |= DrawActorSorted;
 #else

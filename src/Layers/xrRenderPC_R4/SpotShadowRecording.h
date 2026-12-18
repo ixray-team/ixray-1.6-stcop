@@ -34,8 +34,9 @@ public:
 	static void DescribePixelShader(ID3D11PixelShader& Shader, ID3D11ShaderReflection& Reflection);
 
 	void Prepare(CRender& Renderer, const light_Package& Lights, int Mode, bool DetailsPrepared);
-	void PrepareDirectional(CRender& Renderer, std::span<SubspaceCapture::Graph* const> Graphs, u32 UpdateMask = u32(-1));
+	void PrepareDirectional(CRender& Renderer, std::span<SubspaceCapture::Graph* const> Graphs, u32 UpdateMask = u32(-1), u32 MatrixMask = 0);
 	void TryExecuteDirectional(std::span<const R_dsgraph::RecordedDrawGroups*> Recorded);
+	const R_dsgraph::RecordedDrawGroups* TryExecuteSunMatrix(u32 Cascade);
 	bool IsLayoutReady() const;
 	bool TryApplyLayout(xr_vector<light*>& Lights);
 	const PagePlayback* TryExecute(u32 PageIndex);

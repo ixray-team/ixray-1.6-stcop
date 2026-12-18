@@ -246,7 +246,7 @@ SubspaceCapture::Graph* SubspaceCapture::QueueView(ViewType Type, u32 Index, IRe
 	Input.BuildSpotDraws = Type == ViewType::Spot && g_SpotShadowRecordingMode != 0;
 	Input.BuildStaticShadowDraws = Input.BuildSpotDraws || (Type == ViewType::Sun && g_SunShadowRecording &&
 		!ps_r2_ls_flags_ext.test(RFLAG_SUN_HOM)) || (Type == ViewType::Rain && g_RainShadowRecording);
-	if (Input.BuildStaticShadowDraws)
+	if (Input.BuildStaticShadowDraws || Type == ViewType::Sun)
 	{
 		Input.SpotLodStart = r_ssaGLOD_start;
 		Input.SpotLodEnd = r_ssaGLOD_end;
@@ -367,7 +367,8 @@ static void ResetDynamicView(SubspaceCapture::Graph& Input)
 
 void SubspaceCapture::FinishDynamicView(Graph& Input)
 {
-	if (Input.BuildSpotDraws && g_SpotShadowRecordingMode && !Input.Visuals.empty())
+	const bool RecordSun = Input.Type == ViewType::Sun && g_SunShadowRecording && g_SunShadowDynamic;
+	if ((RecordSun || (Input.BuildSpotDraws && g_SpotShadowRecordingMode)) && !Input.Visuals.empty())
 	{
 		BuildSpotMatrixDraws(Input);
 	}
@@ -811,7 +812,7 @@ xr_shared_ptr<const SubspaceCapture::VisualSnapshot> SubspaceCapture::SnapshotVi
 		{
 			Snapshot.Shader = Visual.shader;
 		}
-		if (g_SpotShadowRecordingMode && Snapshot.Shader)
+		if ((g_SpotShadowRecordingMode || (g_SunShadowRecording && g_SunShadowDynamic)) && Snapshot.Shader)
 		{
 			if (Visual.Type == MT_NORMAL)
 			{
@@ -882,7 +883,7 @@ void SubspaceCapture::CollectVisual(Graph& Graph, const VisualSnapshot& Visual, 
 	const bool HasScope = Special && Special->flags.bScopeMask && Mask[0];
 	if ((!Element && !HasScope) || !Graph.Visuals.try_emplace(Visual.Visual, Graph::VisualLifetime{
 		Visual.Lifetime, Draw.Visual->Lifetime, Visual.Shader, Pose, Visual.Sphere.R,
-		Graph.Type == ViewType::Spot ? Visual.ShadowMesh : ShadowMeshSnapshot{}}).second)
+		Graph.Type == ViewType::Spot || Graph.Type == ViewType::Sun ? Visual.ShadowMesh : ShadowMeshSnapshot{}}).second)
 	{
 		return;
 	}

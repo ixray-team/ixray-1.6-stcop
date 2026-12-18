@@ -18,6 +18,15 @@ extern float r_ssaGLOD_start, r_ssaGLOD_end;
 
 namespace SpotShadowCommands
 {
+// Keep the same evaluation order as R_xforms::set_W. Inlining this into the
+// batch loop under /fp:fast can change depth at silhouette edges.
+static ICN void BuildShadowTransform(const Fmatrix& View, const Fmatrix& World, const Fmatrix& Projection,
+	Fmatrix& WorldView, Fmatrix& WorldViewProjection)
+{
+	WorldView.mul_43(View, World);
+	WorldViewProjection.mul(Projection, WorldView);
+}
+
 // The graph stores native shader pointers, including multiple variants of the same source.
 constexpr GUID PixelShaderTag{0x90fb6227, 0x42ea, 0x40ae, {0x80, 0x5c, 0x0a, 0x87, 0xb3, 0xfb, 0xbf, 0x52}};
 constexpr u32 NoBinding = u32(-1);
@@ -935,7 +944,7 @@ public:
 		}
 	}
 
-	void PrepareDirectional(CRender& Renderer, std::span<SubspaceCapture::Graph* const> Graphs, u32 UpdateMask)
+	void PrepareDirectional(CRender& Renderer, std::span<SubspaceCapture::Graph* const> Graphs, u32 UpdateMask, u32 MatrixMask)
 	{
 		PROF_EVENT("Render.DirectionalShadow.Prepare");
 		if (!Deferred || State.load(std::memory_order_acquire) == WorkState::Pending)
@@ -946,6 +955,7 @@ public:
 		PreparedFrame = u32(-1);
 		DirectionalExpired = false;
 		DirectionalCommands.reset();
+		SunMatrixTiles.clear();
 		Tiles.clear();
 		Tiles.resize(Graphs.size());
 		TileOrder.clear();
@@ -957,13 +967,12 @@ public:
 		AlphaReference = ps_r2_def_aref_quality / 255.0f;
 		for (u32 Index = 0; Index < Graphs.size(); ++Index)
 		{
-			if (!(UpdateMask & (1u << Index)))
+			if (!((UpdateMask | MatrixMask) & (1u << Index)))
 			{
 				continue;
 			}
 			auto& Graph = *Graphs[Index];
 			auto& Tile = Tiles[Index];
-			TileOrder.push_back(Index);
 			Tile.View = Fidentity;
 			Tile.Projection = Graph.Transform;
 			const float Size = float(Type == Kind::Rain ? Graph.TileSize : Renderer.o.smapsize);
@@ -978,14 +987,32 @@ public:
 			}
 			// Subspace capture prepares the draw ranges. Let the immediate path handle any
 			// graphs captured before recording was enabled or with different LOD settings.
-			if (Graph.SpotStaticDraws && (!Graph.SpotStaticDraws->HasProgressive ||
+			if ((UpdateMask & (1u << Index)) && Graph.SpotStaticDraws && (!Graph.SpotStaticDraws->HasProgressive ||
 				(Graph.SpotLodStart == r_ssaGLOD_start && Graph.SpotLodEnd == r_ssaGLOD_end)))
 			{
 				const auto Rejection = CollectPreparedStaticDraws(Tile, Graph, Bindings, Materials, Batches, PreparedBindings);
 				Tile.Recorded.StaticComplete = Rejection == BatchRejection::None;
 			}
 			Tile.BatchCount = u32(Batches.size()) - Tile.FirstBatch;
-			DirectionalStats.Add(Tile.Stats);
+			if (UpdateMask & (1u << Index))
+			{
+				TileOrder.push_back(Index);
+				DirectionalStats.Add(Tile.Stats);
+			}
+
+			if (MatrixMask & (1u << Index))
+			{
+				const auto StaticStats = std::exchange(Tile.Stats, ShadowDrawStats{});
+				const auto Rejection = CollectPreparedMatrixDraws(Tile, Graph, Bindings, Materials, Batches, PreparedBindings);
+				Tile.Recorded.MatrixComplete = Rejection == BatchRejection::None;
+				Tile.MatrixStats = std::exchange(Tile.Stats, StaticStats);
+				Tile.MatrixBatchCount = u32(Batches.size()) - Tile.FirstBatch - Tile.BatchCount;
+				if (Tile.MatrixBatchCount)
+					SunMatrixTiles.push_back(Index);
+#ifdef IXRAY_PROFILER
+				OPTICK_TAG("Sun matrix (cascade, draws, rejection)", float(Index), float(Tile.MatrixDrawCount), float(Rejection));
+#endif
+			}
 		}
 
 		if (Batches.empty())
@@ -1004,7 +1031,7 @@ public:
 
 	void TryExecuteDirectional(std::span<const R_dsgraph::RecordedDrawGroups*> Recorded)
 	{
-		if (PreparedFrame != Device.dwFrame)
+		if (PreparedFrame != Device.dwFrame || !DirectionalStats.Draws)
 		{
 			return;
 		}
@@ -1025,6 +1052,25 @@ public:
 		{
 			Recorded[Index] = &Tiles[Index].Recorded;
 		}
+	}
+
+	const R_dsgraph::RecordedDrawGroups* TryExecuteSunMatrix(u32 Index)
+	{
+		if (PreparedFrame != Device.dwFrame || Index >= Tiles.size() || !Tiles[Index].MatrixBatchCount)
+			return nullptr;
+
+		if (State.load(std::memory_order_acquire) != WorkState::Ready)
+		{
+			PROF_EVENT("Render.SunShadow.MatrixLate");
+			return nullptr;
+		}
+		auto& Tile = Tiles[Index];
+		if (!Tile.MatrixCommands || HasExpiredVisuals(Tile))
+			return nullptr;
+
+		PROF_EVENT("Render.SunShadow.ExecuteMatrix");
+		Execute(Tile.MatrixCommands, Tile.MatrixStats);
+		return &Tile.Recorded;
 	}
 
 	bool IsLayoutReady() const
@@ -1385,7 +1431,7 @@ private:
 	bool PrepareBuffers()
 	{
 		PROF_EVENT("Render.SpotShadow.PrepareBuffers");
-		if (!(Type == Kind::Spot ? Coverage.Draws.Draws : DirectionalStats.Draws) ||
+		if ((Type == Kind::Spot ? !Coverage.Draws.Draws : Batches.empty()) ||
 			(Type != Kind::Rain && !Color) || (Type == Kind::Spot && !Depth))
 		{
 			return false;
@@ -1469,7 +1515,13 @@ private:
 				PROF_EVENT("Render.DirectionalShadow.Record");
 				if (!std::atomic_ref(DirectionalExpired).load(std::memory_order_relaxed) && PrepareBuffers())
 				{
-					DirectionalCommands = RecordCommands(TileOrder, false, DirectionalExpired);
+					if (DirectionalStats.Draws)
+						DirectionalCommands = RecordCommands(TileOrder, false, DirectionalExpired);
+					for (const auto& Index : SunMatrixTiles)
+					{
+						PROF_EVENT("Render.SunShadow.RecordMatrix");
+						Tiles[Index].MatrixCommands = RecordCommands(std::span(&Index, 1), true, DirectionalExpired);
+					}
 				}
 				State.store(WorkState::Ready, std::memory_order_release);
 				State.notify_all();
@@ -1683,7 +1735,8 @@ private:
 				auto* Slice = DirectionalDepth[TileIndex].get();
 				const bool Rain = Type == Kind::Rain;
 				Deferred->OMSetRenderTargets(Rain ? 0 : 1, Rain ? nullptr : &ColorTarget, Slice);
-				Deferred->ClearDepthStencilView(Slice, D3D11_CLEAR_DEPTH, 1.0f, 0);
+				if (!MatrixOnly)
+					Deferred->ClearDepthStencilView(Slice, D3D11_CLEAR_DEPTH, 1.0f, 0);
 			}
 			const auto Projection = Type == Kind::Spot ? CRenderTarget::GetSpotShadowRasterProjection(Tile.Projection, Tile.Size) : Tile.Projection;
 			Fmatrix WorldView;
@@ -1774,9 +1827,8 @@ private:
 						}
 						const auto* Palette = Override && Override->Palette && Pose.BoneCount <= Override->Palette->size()
 							? Override->Palette.get() : Pose.Bones.get();
-						WorldView.mul_43(Tile.View, Pose.World);
 						Fmatrix WorldMatrix;
-						WorldMatrix.mul(Projection, WorldView);
+						BuildShadowTransform(Tile.View, Pose.World, Projection, WorldView, WorldMatrix);
 						WorldMatrix.transpose();
 						if (!WriteConstant(Matrix, Material.MatrixOffset, &WorldMatrix, sizeof(WorldMatrix)) ||
 							(Palette && !WriteBones(Bones, Material.BoneOffset, *Palette, Pose.BoneCount)))
@@ -1829,6 +1881,7 @@ private:
 	xr_vector<ShadowBatch> Batches;
 	xr_vector<ShadowTile> Tiles;
 	xr_vector<u32> TileOrder;
+	xr_vector<u32> SunMatrixTiles;
 	xr_vector<ShadowPage> Pages;
 	xr_unique_ptr<SpotShadowDetails> Details;
 	xr_vector<ShadowDetailTile> DetailTiles;
@@ -1916,9 +1969,14 @@ void SpotShadowRecording::Prepare(CRender& Renderer, const light_Package& Lights
 	Data->Prepare(Renderer, Lights, Mode, DetailsPrepared);
 }
 
-void SpotShadowRecording::PrepareDirectional(CRender& Renderer, std::span<SubspaceCapture::Graph* const> Graphs, u32 UpdateMask)
+void SpotShadowRecording::PrepareDirectional(CRender& Renderer, std::span<SubspaceCapture::Graph* const> Graphs, u32 UpdateMask, u32 MatrixMask)
 {
-	Data->PrepareDirectional(Renderer, Graphs, UpdateMask);
+	Data->PrepareDirectional(Renderer, Graphs, UpdateMask, MatrixMask);
+}
+
+const R_dsgraph::RecordedDrawGroups* SpotShadowRecording::TryExecuteSunMatrix(u32 Cascade)
+{
+	return Data->TryExecuteSunMatrix(Cascade);
 }
 
 void SpotShadowRecording::TryExecuteDirectional(std::span<const R_dsgraph::RecordedDrawGroups*> Recorded)
