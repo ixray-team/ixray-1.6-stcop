@@ -64,7 +64,6 @@ function CPsiStormManager:start(manual)
 	if not (self._state_loaded) then 
 		self:initialize()
 	end
-	self.game_time_factor=level.get_time_factor()
 
 	local Y, M, D, h, m, s, ms = 0, 0, 0, 0, 0, 0, 0
 	Y, M, D, h, m, s, ms = self.last_psi_storm_time:get(Y, M, D, h, m, s, ms)
@@ -103,7 +102,7 @@ function CPsiStormManager:start(manual)
 		end 
 		self.humanParticles = empty_table(self.humanParticles)
 		self.next_vortex_at = nil
-		level.set_time_factor(surge_manager.event_time_factor)
+		surge_manager.begin_event_clock(self, self.psi_storm_duration)
 		self.task_given = nil
 	end
 end
