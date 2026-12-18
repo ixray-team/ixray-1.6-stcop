@@ -100,5 +100,5 @@ public:
 	virtual class ESceneCustomOTool* CastObjectTool() {return this;}
 
 
-	virtual ETestResult TestSelectedObjectsFlag(size_t Flag) const override;
+	virtual ETestResult TestSelectedObjectsFlag(size_t RuntimeFlag) const override;
 };

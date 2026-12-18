@@ -161,7 +161,7 @@ public:
 		All
 	};
 
-	virtual ETestResult TestSelectedObjectsFlag(size_t Flag) const { return ETestResult::Found; };
+	virtual ETestResult TestSelectedObjectsFlag(size_t RuntimeFlag) const { return ETestResult::Found; };
 };
 
 using SceneToolsMap = xr_map<ObjClassID,ESceneToolBase*>;

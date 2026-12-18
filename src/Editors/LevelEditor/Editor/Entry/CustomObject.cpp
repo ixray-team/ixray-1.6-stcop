@@ -96,7 +96,7 @@ void CCustomObject::Show( bool flag )
 
 void CCustomObject::Lock( bool flag )
 {
-    m_CO_Flags.set		(flRT_Locked,flag);
+	m_RT_Flags.set(flRT_Locked, flag);
 }
 
 bool   CCustomObject::Editable() const 
@@ -150,6 +150,8 @@ bool CCustomObject::LoadStream(IReader& F)
         R_ASSERT(F.find_chunk(CUSTOMOBJECT_CHUNK_NAME));
         F.r_stringZ		(FName);
     }
+
+	m_RT_Flags.set(flRT_Locked, F.find_chunk(CUSTOMOBJECT_CHUNK_LOCK) == sizeof(u16) && F.r_u16() != 0);
 
 	if(F.find_chunk(CUSTOMOBJECT_CHUNK_TRANSFORM))
     {
@@ -218,6 +220,14 @@ void CCustomObject::SaveStream(IWriter& F)
 	F.open_chunk	(CUSTOMOBJECT_CHUNK_NAME);
 	F.w_stringZ		(FName);
 	F.close_chunk	();
+
+	// Binary undo snapshots do not store the full runtime flags.
+	if (Locked())
+	{
+		F.open_chunk(CUSTOMOBJECT_CHUNK_LOCK);
+		F.w_u16(1);
+		F.close_chunk();
+	}
 
 	F.open_chunk	(CUSTOMOBJECT_CHUNK_TRANSFORM);
     F.w_fvector3 	(FPosition);
