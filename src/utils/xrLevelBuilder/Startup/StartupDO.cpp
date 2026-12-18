@@ -17,7 +17,7 @@ void StartupDO(const xr_vector<xr_string>& Levels)
 		FS.get_path("$level$")->_set(Name.c_str());
 
 		Phase("Loading level...");
-		gl_data.xrLoad(gCompilerMode.SkipTHM);
+		gl_data.xrLoad();
 
 		Phase("Lighting nodes...");
 		xrLight_Details();

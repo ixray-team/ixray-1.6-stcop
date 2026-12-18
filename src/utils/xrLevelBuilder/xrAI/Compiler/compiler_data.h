@@ -15,7 +15,7 @@ public:
  
 	xr_vector<FaceDataEmbree>	build_faces;
 
-	void xrLoadData(const char* name, bool draft_mode, bool skipThm);
+	void xrLoadData(const char* name, bool draft_mode);
 	void xrLoadGeometry(IReader* fs);
 	
 	void xrUnload();
