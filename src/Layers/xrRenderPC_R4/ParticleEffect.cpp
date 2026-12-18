@@ -571,13 +571,13 @@ void CParticleEffect::UpdateCache()
 					Fvector p;
 					m_XFORM.transform_tiny(p,PosIArr[i]);
 					M.mulA_43(m_XFORM);
-					FillSprite(BuffPtr, cache_lock,p,M.k,M.i,
+					FillSprite(BuffPtr, cache_lock,p,M.j,M.i,
 						{lt_arr[i].x, lt_arr[i].y,rb_arr[i].x, rb_arr[i].y},
 						{r_x_arr[i],r_y_arr[i]},FinalColor[i].get(),RotIArr[i].x);
 				}
 				else
 				{
-					FillSprite(BuffPtr, cache_lock, PosIArr[i], M.k, M.i,
+					FillSprite(BuffPtr, cache_lock, PosIArr[i], M.j, M.i,
 						{lt_arr[i].x, lt_arr[i].y,rb_arr[i].x, rb_arr[i].y},
 						{r_x_arr[i],r_y_arr[i]},FinalColor[i].get(),RotIArr[i].x);
 				}
