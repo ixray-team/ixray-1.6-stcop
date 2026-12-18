@@ -76,8 +76,11 @@ struct st_LevelOptions{
 	b_params		m_BuildParams;
 
 	GameTypeChooser	m_mapUsage;
+	bool GenerateLevelMap;
+
 					st_LevelOptions	();
 
+	static bool DefaultGenerateLevelMap();
 	void			SetCustomQuality();
 	void			SetDraftQuality	();
 	void			SetHighQuality	();
