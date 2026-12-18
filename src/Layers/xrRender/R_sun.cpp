@@ -238,12 +238,12 @@ void CRender::DumpSunShadowCache() const
 #endif
 
 static void PrepareSunCascadeView(u32 Index, sun::CascadePreparation& Prepared, xr_vector<sun::cascade>& Cascades,
-	const Fvector& SunPosition, const Fvector& SunDirection);
+	const Fvector& SunPosition, const Fvector& SunDirection, float CameraMargin);
 
-static void PrepareSunCascade(u32 Index, sun::CascadePreparation& Prepared)
+static void PrepareSunCascade(u32 Index, sun::CascadePreparation& Prepared, float CameraMargin = 0.f)
 {
 	const auto* Sun = static_cast<const light*>(RImplementation.Lights.sun_adapted._get());
-	PrepareSunCascadeView(Index, Prepared, RImplementation.m_sun_cascades, Sun->position, Sun->direction);
+	PrepareSunCascadeView(Index, Prepared, RImplementation.m_sun_cascades, Sun->position, Sun->direction, CameraMargin);
 }
 
 #if RENDER == R_R4
@@ -286,10 +286,19 @@ bool CRender::PrepareSunShadows()
 		FarCascade.size = FarSize;
 		FarCascade.reset_chain = ResetChain;
 	});
-	FarCascade.reset_chain |= ClearBB || Target->need_to_render_sunshafts();
+	const bool SunShafts = Target->need_to_render_sunshafts();
+	float FarCameraMargin = 0.f;
+	FarCascade.reset_chain |= ClearBB || SunShafts;
 	if (ClearBB)
 	{
 		FarCascade.size = SunShadowScreenshotSize;
+	}
+	else if (SunShafts && !o.offscreen_reflecitons)
+	{
+		// Add the camera margin to the map width so the forward reach stays
+		// unchanged. Reflections already center the far cascade on the camera.
+		FarCameraMargin = 0.5f * m_sun_cascades[1].size;
+		FarCascade.size += FarCameraMargin;
 	}
 
 	// The cascade volumes are chained. Publishing a subset moves the seam against older maps.
@@ -352,7 +361,7 @@ bool CRender::PrepareSunShadows()
 	{
 		auto& Prepared = PreparedSunCascades[Index];
 		Prepared.RenderMilliseconds = 0.f;
-		PrepareSunCascade(Index, Prepared);
+		PrepareSunCascade(Index, Prepared, Index == m_sun_cascades.size() - 1 ? FarCameraMargin : 0.f);
 		auto* Graph = QueueSubspace(SubspaceCapture::ViewType::Sun, Index, pOutdoorSector,
 			Prepared.Transform, Prepared.CullPosition, Options);
 		Graph->Direction = Direction;
@@ -483,7 +492,7 @@ void CRender::render_sun_cascades()
 }
 
 static void PrepareSunCascadeView(u32 Index, sun::CascadePreparation& Prepared, xr_vector<sun::cascade>& Cascades,
-	const Fvector& SunPosition, const Fvector& SunDirection)
+	const Fvector& SunPosition, const Fvector& SunDirection, float CameraMargin)
 {
 	CTimer PrepareTimer;
 	PrepareTimer.Start();
@@ -623,12 +632,18 @@ static void PrepareSunCascadeView(u32 Index, sun::CascadePreparation& Prepared, 
 
 			Fvector lightXZshift;
 			light_cuboid.compute_caster_model_fixed(cull_planes, lightXZshift, Cascades[Index].size, Cascades[Index].reset_chain);
-			Fvector proj_view = cam_dir;
-			proj_view.y = 0;
-			proj_view.normalize();
-			//			lightXZshift.mad(proj_view, 20);
 
-						// Initialize rays for the next cascade
+			// Shafts sample only the far cascade, which can still face the previous
+			// view during a turn. Keep the camera inside both light-space axes.
+			if (CameraMargin > 0.f)
+			{
+				const float MaxShift = 0.5f * map_size - CameraMargin;
+				const float RightShift = std::clamp(lightXZshift.dotproduct(L_right), -MaxShift, MaxShift);
+				const float UpShift = std::clamp(lightXZshift.dotproduct(L_up), -MaxShift, MaxShift);
+				lightXZshift.mul(L_right, RightShift).mad(L_up, UpShift);
+			}
+
+			// Initialize rays for the next cascade
 			if (Index < Cascades.size() - 1)
 				Cascades[Index + 1].rays = light_cuboid.view_frustum_rays;
 
