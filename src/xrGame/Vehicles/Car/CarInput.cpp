@@ -527,7 +527,9 @@ void	CCar::OnKeyboardHold(int cmd)
 				}
 			}
 
-			if (m_brake_boost && m_pPhysicsShell->get_ElementByStoreOrder(0) && mb_traction && b_breaks && !b_burnout && m_current_slip_sliding < m_slip_sliding_threshold)
+			// slip_sliding_threshold = 0 disables the slide state, not the brake
+			// boost: without a threshold there is nothing to compare against.
+			if (m_brake_boost && m_pPhysicsShell->get_ElementByStoreOrder(0) && mb_traction && b_breaks && !b_burnout && (m_slip_sliding_threshold <= 0.f || m_current_slip_sliding < m_slip_sliding_threshold))
 			{
 				Fvector linear_velocity = GetLvelAxes(0);
 				linear_velocity.z -= brake;

@@ -5963,7 +5963,17 @@ void CCar::UpdateWheelDownforce(SWheel& Wheel)
 bool CCar::UpdateWheelTraction(SWheel& Wheel)
 {
 	bool WheelSlip = false;
+	// Zero in an existing handling key is a sentinel that turns the matching
+	// wheel state off. The wheel then keeps its normal grip instead of getting
+	// the slip friction multiplier. vel_sliding_threshold = 0 only removes the
+	// common speed gate: slide is still disabled by slip_sliding_threshold = 0,
+	// and ABS keeps working while its threshold is left non-zero.
+	const bool SpinSlipEnabled = m_wheels_spin_factor_start > 0.f && m_wheels_spin_factor_stop > 0.f;
+	const bool SlideSlipEnabled = m_slip_sliding_threshold > 0.f;
+	const bool SpeedSlipEnabled = m_vel_sliding_threshold > 0.f;
+	const bool AnySlipStateEnabled = SpinSlipEnabled || SlideSlipEnabled;
 	const float SlidingThresholdMps = m_vel_sliding_threshold * (1.f / 3.6f);
+
 	if (Wheel.joint && Wheel.joint->bActive)
 	{
 		CPhysicsElement* WheelElement = Wheel.joint->PSecond_element();
@@ -5982,132 +5992,173 @@ bool CCar::UpdateWheelTraction(SWheel& Wheel)
 		WheelElement->get_LinearVel(wheel_lin_vel);
 		float wheel_lin_speed = wheel_lin_vel.magnitude();
 
-		float spd_dif = fabsf(wheel_speed - wheel_lin_speed) * 0.015f;
-		clamp(spd_dif, 0.f, 1.f);
-		spd_dif = sinf(0.5f * PI * powf(spd_dif, 0.5f));
-
-		if (Wheel.collision_params.traction)
+		if (!AnySlipStateEnabled)
 		{
-			float threshold = 2.f;
-			float wheels_spin_factor = m_wheels_spin_factor_start;
+			// All three states are off: do not compute spd_dif, their transitions
+			// or the friction multiplier smoothing. ABS stays independent.
+			Wheel.collision_params.buxe = false;
+			Wheel.collision_params.slide = false;
+			Wheel.collision_params.breaking = false;
+			Wheel.collision_params.was_buxe = false;
+			Wheel.collision_params.was_slide = false;
+			Wheel.collision_params.friction_slip_factor = 1.f;
+			Wheel.collision_params.friction2_slip_factor = 1.f;
 
-			if (Wheel.collision_params.buxe || Wheel.collision_params.breaking || Wheel.collision_params.slide)
+			if (Wheel.collision_params.traction)
 			{
-				threshold = 0.5f;
-				wheels_spin_factor = m_wheels_spin_factor_stop;
-				WheelSlip = true;
+				const bool BrakeWheel = Wheel.WheelFlags.test(SWheel::eWheelType::wheel_breaking);
+				const bool AbsSlip =
+					(!SpeedSlipEnabled || wheel_lin_speed > SlidingThresholdMps) &&
+					wheel_speed < wheel_lin_speed * m_break_abs_threshold;
+				Wheel.collision_params.breaking_abs = BrakeWheel && AbsSlip;
+				Wheel.collision_params.diff_slip = 0.f;
 			}
-
-			const bool DriveSteerWheel =
-				e_state_drive == drive &&
-				Wheel.WheelFlags.test(SWheel::eWheelType::wheel_drive) &&
-				Wheel.WheelFlags.test(SWheel::eWheelType::wheel_steering);
-
-			if (DriveSteerWheel)
-				wheels_spin_factor *= 0.95f;
-
-			// The diff slip share is measured from the threshold at which buxe
-			// stops, not from the one at which it starts. The transfer then
-			// fades to zero exactly when the wheel regains grip and the flag
-			// clears, and there is no band where buxe is set but the
-			// differential sees no slip at all.
-			const float DiffSlipFactor = m_wheels_spin_factor_stop * (DriveSteerWheel ? 0.95f : 1.f);
-
-			const bool DriveWheel = Wheel.WheelFlags.test(SWheel::eWheelType::wheel_drive);
-			const bool SpeedOverThreshold = wheel_speed > threshold;
-			const bool LinearUnderSpin = wheel_lin_speed < wheel_speed * wheels_spin_factor;
-			const bool EnoughSpin = (wheel_speed - wheel_lin_speed) > MinWheelSpinSpeed;
-			const bool DriveStateOk = e_state_drive == drive && DriveWheel;
-			const bool SlipCondition = SpeedOverThreshold && LinearUnderSpin && EnoughSpin && DriveStateOk;
-
-			if (SlipCondition)
+			else
 			{
-				Wheel.collision_params.buxe = true;
-				Wheel.collision_params.slide = false;
-				Wheel.collision_params.breaking = false;
+				Wheel.collision_params.breaking_abs = false;
+				Wheel.collision_params.diff_slip = 1.f;
+			}
+		}
+		else
+		{
+			float spd_dif = fabsf(wheel_speed - wheel_lin_speed) * 0.015f;
+			clamp(spd_dif, 0.f, 1.f);
+			spd_dif = sinf(0.5f * PI * powf(spd_dif, 0.5f));
+
+			if (Wheel.collision_params.traction)
+			{
+				// Keep the previous-frame meaning: the slip start time marks the
+				// moment before the state became active. Disabled states must not
+				// keep reporting slip.
+				WheelSlip =
+					(SpinSlipEnabled && (Wheel.collision_params.buxe || Wheel.collision_params.breaking)) ||
+					(SlideSlipEnabled && Wheel.collision_params.slide);
+
+				float threshold = 2.f;
+				float wheels_spin_factor = m_wheels_spin_factor_start;
+
+				if (SpinSlipEnabled && (Wheel.collision_params.buxe || Wheel.collision_params.breaking || Wheel.collision_params.slide))
+				{
+					threshold = 0.5f;
+					wheels_spin_factor = m_wheels_spin_factor_stop;
+				}
+
+				const bool DriveSteerWheel =
+					e_state_drive == drive &&
+					Wheel.WheelFlags.test(SWheel::eWheelType::wheel_drive) &&
+					Wheel.WheelFlags.test(SWheel::eWheelType::wheel_steering);
+
+				if (DriveSteerWheel)
+					wheels_spin_factor *= 0.95f;
+
+				// The diff slip share is measured from the threshold at which buxe
+				// stops, not from the one at which it starts. The transfer then
+				// fades to zero exactly when the wheel regains grip and the flag
+				// clears, and there is no band where buxe is set but the
+				// differential sees no slip at all.
+				const float DiffSlipFactor = m_wheels_spin_factor_stop * (DriveSteerWheel ? 0.95f : 1.f);
+
+				const bool DriveWheel = Wheel.WheelFlags.test(SWheel::eWheelType::wheel_drive);
+				const bool SpeedAboveThreshold = !SpeedSlipEnabled || wheel_lin_speed > SlidingThresholdMps;
+				const bool SpeedAtOrAboveThreshold = !SpeedSlipEnabled || wheel_lin_speed >= SlidingThresholdMps;
+				const bool SpinOverThreshold = wheel_speed > threshold;
+				const bool LinearUnderSpin = wheel_lin_speed < wheel_speed * wheels_spin_factor;
+				const bool EnoughSpin = (wheel_speed - wheel_lin_speed) > MinWheelSpinSpeed;
+				const bool DriveStateOk = e_state_drive == drive && DriveWheel;
+				const bool SlipCondition = SpinSlipEnabled && SpinOverThreshold && LinearUnderSpin && EnoughSpin && DriveStateOk;
+
+				if (SlipCondition)
+				{
+					Wheel.collision_params.buxe = true;
+					Wheel.collision_params.slide = false;
+					Wheel.collision_params.breaking = false;
+				}
+				else
+				{
+					Wheel.collision_params.buxe = false;
+					if (SpinSlipEnabled && SpeedAboveThreshold && wheel_speed < wheel_lin_speed * wheels_spin_factor)
+						Wheel.collision_params.breaking = true;
+					else
+					{
+						Wheel.collision_params.breaking = false;
+						if (SlideSlipEnabled && SpeedAtOrAboveThreshold && (m_current_slip_sliding >= m_slip_sliding_threshold) && ((Wheel.wheel_state != wheel_left && Wheel.wheel_state != wheel_right && Wheel.wheel_state != wheel_limit)))
+							Wheel.collision_params.slide = true;
+						else
+							Wheel.collision_params.slide = false;
+					}
+				}
+
+				// ABS: a braking wheel spins slower than the car moves over ground.
+				// The wheel type must be tested separately. Passing a bool into
+				// test() would convert it to mask 1 and check the wheel bit, which
+				// every wheel has, so the type check would silently disappear.
+				const bool BrakeWheel = Wheel.WheelFlags.test(SWheel::eWheelType::wheel_breaking);
+				const bool AbsSlip =
+					SpeedAboveThreshold &&
+					wheel_speed < wheel_lin_speed * m_break_abs_threshold;
+				Wheel.collision_params.breaking_abs = BrakeWheel && AbsSlip;
+
+				if (Wheel.collision_params.buxe)
+				{
+					const float ReferenceSpeed = std::max(wheel_speed * DiffSlipFactor, EPS);
+					float Slip = 1.f - wheel_lin_speed / ReferenceSpeed;
+					clamp(Slip, 0.f, 1.f);
+					Wheel.collision_params.diff_slip = Slip;
+				}
+				else
+					Wheel.collision_params.diff_slip = 0.f;
 			}
 			else
 			{
 				Wheel.collision_params.buxe = false;
-				if ((wheel_lin_speed > SlidingThresholdMps && wheel_speed < wheel_lin_speed * wheels_spin_factor))
-					Wheel.collision_params.breaking = true;
-				else
-				{
-					Wheel.collision_params.breaking = false;
-					if ((wheel_lin_speed >= SlidingThresholdMps) && (m_current_slip_sliding >= m_slip_sliding_threshold) && ((Wheel.wheel_state != wheel_left && Wheel.wheel_state != wheel_right && Wheel.wheel_state != wheel_limit)))
-						Wheel.collision_params.slide = true;
-					else
-						Wheel.collision_params.slide = false;
-				}
+				Wheel.collision_params.slide = false;
+				Wheel.collision_params.breaking = false;
+				Wheel.collision_params.breaking_abs = false;
+				Wheel.collision_params.diff_slip = 1.f;
 			}
 
-			// ABS: a braking wheel spins slower than the car moves over ground.
-			// The wheel type must be tested separately. Passing a bool into
-			// test() would convert it to mask 1 and check the wheel bit, which
-			// every wheel has, so the type check would silently disappear.
-			const bool BrakeWheel = Wheel.WheelFlags.test(SWheel::eWheelType::wheel_breaking);
-			const bool AbsSlip =
-				wheel_lin_speed > SlidingThresholdMps &&
-				wheel_speed < wheel_lin_speed * m_break_abs_threshold;
-			Wheel.collision_params.breaking_abs = BrakeWheel && AbsSlip;
-
-			if (Wheel.collision_params.buxe)
+			if (SpinSlipEnabled && (Wheel.collision_params.buxe || (Wheel.collision_params.slide && e_state_drive == drive && Wheel.WheelFlags.test(SWheel::eWheelType::wheel_drive))) && (!m_nitro_engage || (m_nitro_engage && !m_nitro_wheelie_boost)))
 			{
-				const float ReferenceSpeed = std::max(wheel_speed * DiffSlipFactor, EPS);
-				float Slip = 1.f - wheel_lin_speed / ReferenceSpeed;
-				clamp(Slip, 0.f, 1.f);
-				Wheel.collision_params.diff_slip = Slip;
+				Wheel.collision_params.friction_slip_factor = (1.f - m_friction_slip_speed * 5.f * fixed_step * FixedStepCompensation) * Wheel.collision_params.friction_slip_factor + m_friction_slip_speed * 5.f * fixed_step * FixedStepCompensation * (1.f - (0.5f + 0.5f * spd_dif) * (1.f - m_friction_spin_factor));
+				Wheel.collision_params.friction2_slip_factor = (1.f - m_friction_slip_speed * 5.f * fixed_step * FixedStepCompensation) * Wheel.collision_params.friction2_slip_factor + m_friction_slip_speed * 5.f * fixed_step * FixedStepCompensation * (1.f - (0.5f + 0.5f * spd_dif) * (1.f - m_friction2_spin_factor));
+				Wheel.collision_params.was_buxe = true;
+				Wheel.collision_params.was_slide = false;
+			}
+			else if (Wheel.collision_params.breaking || Wheel.collision_params.slide)
+			{
+				Wheel.collision_params.friction_slip_factor = (1.f - m_friction_slip_speed * 5.f * fixed_step * FixedStepCompensation) * Wheel.collision_params.friction_slip_factor + m_friction_slip_speed * 5.f * fixed_step * FixedStepCompensation * (1.f - (0.5f + 0.5f * spd_dif) * (1.f - m_friction_slip_factor));
+				Wheel.collision_params.friction2_slip_factor = (1.f - m_friction_slip_speed * 5.f * fixed_step * FixedStepCompensation) * Wheel.collision_params.friction2_slip_factor + m_friction_slip_speed * 5.f * fixed_step * FixedStepCompensation * (1.f - (0.5f + 0.5f * spd_dif) * (1.f - m_friction2_slip_factor));
+				Wheel.collision_params.was_slide = true;
+			}
+			else if (!Wheel.collision_params.traction && WheelBodyEnabled)
+			{
+				const float AirTarget = 1.f - (0.5f + 0.5f * spd_dif) * (1.f - m_friction_slip_factor);
+				const float AirTarget2 = 1.f - (0.5f + 0.5f * spd_dif) * (1.f - m_friction2_slip_factor);
+				const float AirAlpha = m_friction_slip_speed * 5.f * fixed_step * FixedStepCompensation;
+				Wheel.collision_params.friction_slip_factor = (1.f - AirAlpha) * Wheel.collision_params.friction_slip_factor + AirAlpha * AirTarget;
+				Wheel.collision_params.friction2_slip_factor = (1.f - AirAlpha) * Wheel.collision_params.friction2_slip_factor + AirAlpha * AirTarget2;
 			}
 			else
-				Wheel.collision_params.diff_slip = 0.f;
-		}
-		else
-		{
-			Wheel.collision_params.buxe = false;
-			Wheel.collision_params.slide = false;
-			Wheel.collision_params.breaking = false;
-			Wheel.collision_params.breaking_abs = false;
-			Wheel.collision_params.diff_slip = 1.f;
-		}
+			{
+				Wheel.collision_params.friction_slip_factor += m_friction_slip_speed * (1.f - (m_friction_spin_factor < m_friction_slip_factor ? m_friction_spin_factor : m_friction_slip_factor)) * fixed_step * 350.f;
+				Wheel.collision_params.friction2_slip_factor += m_friction_slip_speed * (1.f - (m_friction2_spin_factor < m_friction2_slip_factor ? m_friction2_spin_factor : m_friction2_slip_factor)) * fixed_step * 350.f;
+			}
 
-		if ((Wheel.collision_params.buxe || (Wheel.collision_params.slide && e_state_drive == drive && Wheel.WheelFlags.test(SWheel::eWheelType::wheel_drive))) && (!m_nitro_engage || (m_nitro_engage && !m_nitro_wheelie_boost)))
-		{
-			Wheel.collision_params.friction_slip_factor = (1.f - m_friction_slip_speed * 5.f * fixed_step * FixedStepCompensation) * Wheel.collision_params.friction_slip_factor + m_friction_slip_speed * 5.f * fixed_step * FixedStepCompensation * (1.f - (0.5f + 0.5f * spd_dif) * (1.f - m_friction_spin_factor));
-			Wheel.collision_params.friction2_slip_factor = (1.f - m_friction_slip_speed * 5.f * fixed_step * FixedStepCompensation) * Wheel.collision_params.friction2_slip_factor + m_friction_slip_speed * 5.f * fixed_step * FixedStepCompensation * (1.f - (0.5f + 0.5f * spd_dif) * (1.f - m_friction2_spin_factor));
-			Wheel.collision_params.was_buxe = true;
-			Wheel.collision_params.was_slide = false;
-		}
-		else if (Wheel.collision_params.breaking || Wheel.collision_params.slide)
-		{
-			Wheel.collision_params.friction_slip_factor = (1.f - m_friction_slip_speed * 5.f * fixed_step * FixedStepCompensation) * Wheel.collision_params.friction_slip_factor + m_friction_slip_speed * 5.f * fixed_step * FixedStepCompensation * (1.f - (0.5f + 0.5f * spd_dif) * (1.f - m_friction_slip_factor));
-			Wheel.collision_params.friction2_slip_factor = (1.f - m_friction_slip_speed * 5.f * fixed_step * FixedStepCompensation) * Wheel.collision_params.friction2_slip_factor + m_friction_slip_speed * 5.f * fixed_step * FixedStepCompensation * (1.f - (0.5f + 0.5f * spd_dif) * (1.f - m_friction2_slip_factor));
-			Wheel.collision_params.was_slide = true;
-		}
-		else if (!Wheel.collision_params.traction && WheelBodyEnabled)
-		{
-			const float AirTarget = 1.f - (0.5f + 0.5f * spd_dif) * (1.f - m_friction_slip_factor);
-			const float AirTarget2 = 1.f - (0.5f + 0.5f * spd_dif) * (1.f - m_friction2_slip_factor);
-			const float AirAlpha = m_friction_slip_speed * 5.f * fixed_step * FixedStepCompensation;
-			Wheel.collision_params.friction_slip_factor = (1.f - AirAlpha) * Wheel.collision_params.friction_slip_factor + AirAlpha * AirTarget;
-			Wheel.collision_params.friction2_slip_factor = (1.f - AirAlpha) * Wheel.collision_params.friction2_slip_factor + AirAlpha * AirTarget2;
-		}
-		else
-		{
-			Wheel.collision_params.friction_slip_factor += m_friction_slip_speed * (1.f - (m_friction_spin_factor < m_friction_slip_factor ? m_friction_spin_factor : m_friction_slip_factor)) * fixed_step * 350.f;
-			Wheel.collision_params.friction2_slip_factor += m_friction_slip_speed * (1.f - (m_friction2_spin_factor < m_friction2_slip_factor ? m_friction2_spin_factor : m_friction2_slip_factor)) * fixed_step * 350.f;
-		}
+			if (!SpinSlipEnabled)
+				Wheel.collision_params.was_buxe = false;
 
-		if (Wheel.collision_params.was_buxe && Wheel.collision_params.was_slide)
-		{
-			clamp(Wheel.collision_params.friction_slip_factor, 1.5f, 1.5f);
-			clamp(Wheel.collision_params.friction2_slip_factor, 1.5f, 1.5f);
-			Wheel.collision_params.was_buxe = false;
-		}
-		else
-		{
-			clamp(Wheel.collision_params.friction_slip_factor, Wheel.collision_params.friction_slip_factor, 1.f);
-			clamp(Wheel.collision_params.friction2_slip_factor, Wheel.collision_params.friction2_slip_factor, 1.f);
-			Wheel.collision_params.was_slide = false;
+			if (Wheel.collision_params.was_buxe && Wheel.collision_params.was_slide)
+			{
+				clamp(Wheel.collision_params.friction_slip_factor, 1.5f, 1.5f);
+				clamp(Wheel.collision_params.friction2_slip_factor, 1.5f, 1.5f);
+				Wheel.collision_params.was_buxe = false;
+			}
+			else
+			{
+				clamp(Wheel.collision_params.friction_slip_factor, Wheel.collision_params.friction_slip_factor, 1.f);
+				clamp(Wheel.collision_params.friction2_slip_factor, Wheel.collision_params.friction2_slip_factor, 1.f);
+				Wheel.collision_params.was_slide = false;
+			}
 		}
 
 		if (Wheel.WheelFlags.test(SWheel::eWheelType::wheel_drive) && m_nitro)
