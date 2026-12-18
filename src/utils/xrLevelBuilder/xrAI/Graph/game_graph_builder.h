@@ -58,7 +58,19 @@ private:
 	// cross table itself
 	CGameLevelCrossTable	*m_cross_table;
 	TRIPPLES				m_tripples;
-	xr_vector<u32>			m_path;
+	struct SearchNode
+	{
+		u32 SearchId = 0;
+		u32 Parent;
+		float Cost;
+		bool Closed;
+		float Estimate;
+	};
+
+	xr_vector<SearchNode> SearchNodes;
+	u32 SearchId = 0;
+
+	bool FindLevelPath(u32 Start, u32 Goal, xr_vector<u32>& Path);
 
 private:
 			void		create_graph				(const float &start, const float &amount);

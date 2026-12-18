@@ -453,6 +453,90 @@ void CGameGraphBuilder::fill_neighbours		(const u32 &game_vertex_id)
 	}
 }
 
+bool CGameGraphBuilder::FindLevelPath(u32 Start, u32 Goal, xr_vector<u32>& Path)
+{
+	// The original compiler used integer grid coordinates and inserted ties
+	// at the front of the open list. Both affect the later edge pruning.
+	struct Candidate
+	{
+		float Priority;
+		u32 Order;
+		u32 Id;
+
+		bool operator<(const Candidate& Other) const
+		{
+			return Priority == Other.Priority ? Order < Other.Order : Priority > Other.Priority;
+		}
+	};
+
+	const auto& Graph = level_graph();
+	const float Cell = Graph.header().cell_size();
+	int GoalX, GoalZ;
+	Graph.unpack_xz(Graph.vertex(Goal), GoalX, GoalZ);
+	SearchNodes.resize(Graph.header().vertex_count());
+	if (++SearchId == 0)
+	{
+		SearchNodes.assign(SearchNodes.size(), {});
+		++SearchId;
+	}
+
+	Path.clear();
+	xr_vector<Candidate> Open;
+	u32 Order = 0;
+	SearchNodes[Start] = {SearchId, Start, 0.f, false, 0.f};
+	Open.push_back({0.f, Order, Start});
+	while (!Open.empty())
+	{
+		std::pop_heap(Open.begin(), Open.end());
+		const u32 Current = Open.back().Id;
+		Open.pop_back();
+		auto& Best = SearchNodes[Current];
+		if (Best.Closed)
+		{
+			continue;
+		}
+		if (Current == Goal)
+		{
+			for (u32 Id = Goal; Id != Start; Id = SearchNodes[Id].Parent)
+			{
+				Path.push_back(Id);
+			}
+			Path.push_back(Start);
+			std::reverse(Path.begin(), Path.end());
+			return true;
+		}
+
+		Best.Closed = true;
+		const auto* Vertex = Graph.vertex(Current);
+		const float Cost = Best.Cost + Cell;
+
+		// The legacy path manager cached the expanded cell, not its neighbor.
+		// An improved path kept the estimate from the first discovery.
+		int X, Z;
+		Graph.unpack_xz(Vertex, X, Z);
+		const float Estimate = 2.f * Cell * float(std::abs(GoalX - X) + std::abs(GoalZ - Z));
+		for (u32 Direction = 0; Direction < 4; ++Direction)
+		{
+			const u32 Id = Vertex->link(Direction);
+			if (!Graph.is_accessible(Id))
+			{
+				continue;
+			}
+			auto& Next = SearchNodes[Id];
+			if (Next.SearchId == SearchId && (Next.Closed || Next.Cost <= Cost))
+			{
+				continue;
+			}
+
+			const float Heuristic = Next.SearchId == SearchId ? Next.Estimate : Estimate;
+			Next = {SearchId, Current, Cost, false, Heuristic};
+			Open.push_back({Cost + Heuristic, ++Order, Id});
+			std::push_heap(Open.begin(), Open.end());
+		}
+	}
+	return false;
+}
+
 float CGameGraphBuilder::path_distance		(const u32 &game_vertex_id0, const u32 &game_vertex_id1)
 {
 //	return					(graph().vertex(game_vertex_id0)->data().level_point().distance_to(graph().vertex(game_vertex_id1)->data().level_point()));
@@ -474,11 +558,7 @@ float CGameGraphBuilder::path_distance		(const u32 &game_vertex_id0, const u32 &
 		return (pure_distance);
 
 	xr_vector<u32> Path;
-	bool successfull = level_graph().Search(vertex0.data().level_vertex_id(), vertex1.data().level_vertex_id(), Path,
-	                                        6000);
-
-
-	if (successfull)
+	if (FindLevelPath(vertex0.data().level_vertex_id(), vertex1.data().level_vertex_id(), Path))
 	{
 		auto Calculate = [start_position,&Path,this,finish_position]()
 		{
@@ -489,7 +569,7 @@ float CGameGraphBuilder::path_distance		(const u32 &game_vertex_id0, const u32 &
 
 			auto I = Path.begin();
 			auto E = Path.end();
-			u32& dwNode = *I;
+			u32 dwNode = *I;
 			for (++I; I != E; ++I)
 			{
 				u32 vertex_id = level_graph().check_position_in_direction(
