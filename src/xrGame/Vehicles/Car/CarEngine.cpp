@@ -9,6 +9,12 @@ namespace
 {
 	constexpr u32 StarterWatchdogMargin = 250;
 	constexpr u32 EngineStartStallGraceMs = 2000;
+	// Keep a negative acceleration spike visible to the frame-rate camera
+	// update instead of letting the next physics step overwrite it.
+	constexpr float ForwardDecelerationHoldTime = 0.05f;
+	// Ordinary driving/suspension noise must not enter the collision hold and
+	// suppress the positive acceleration FOV effect.
+	constexpr float ForwardDecelerationHoldThreshold = -100.f;
 }
 
 void CCar::LoadEngineDefinitions(CInifile* ini)
@@ -480,7 +486,19 @@ void CCar::UpdateEngineAndBrakes(float step)
 	UpdateFuel(step);
 	UpdatePower();
 
-	m_acceleration = (GetVelocityM() - m_last_velocity) / fixed_step;
+	const Fvector Velocity = GetVelocity();
+	m_acceleration = (Velocity.magnitude() - m_last_velocity) / fixed_step;
+	const float InstantForwardAcceleration =
+		(Velocity.dotproduct(XFORM().k) - LastForwardVelocity) / fixed_step;
+	ForwardAcceleration = InstantForwardAcceleration;
+
+	const float PhysicsStep = step > EPS ? step : fixed_step;
+	ForwardDecelerationHold *= expf(-PhysicsStep / ForwardDecelerationHoldTime);
+	if (InstantForwardAcceleration < ForwardDecelerationHoldThreshold &&
+		InstantForwardAcceleration < ForwardDecelerationHold)
+	{
+		ForwardDecelerationHold = InstantForwardAcceleration;
+	}
 
 	if (m_nitro)
 	{
@@ -506,11 +524,18 @@ void CCar::UpdateEngineAndBrakes(float step)
 		fwpbkp = true;
 		Burnout();
 	}
+	else if (fwp || bkp)
+	{
+		UpdateBackForward();
+	}
 	else
-		if (fwp || bkp)
-			UpdateBackForward();
-		else
-			b_breaks = false;
+	{
+		fwpbkp = false;
+		if (b_breaks)
+		{
+			StopBreaking();
+		}
+	}
 
 	if (brp)
 		HandBreak();
