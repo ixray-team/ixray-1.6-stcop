@@ -298,7 +298,7 @@ void CCar::DrawCarInfo()
 			float Travel;
 			if (Wheel.joint->GetSuspensionTravel(Travel))
 			{
-				Font->OutNext("suspension_travel:        %+.3f m (free %.3f m)", Wheel.GetDroopAxisSign() * Travel, Wheel.SuspensionFreeDroop);
+				Font->OutNext("suspension_travel:        %+.3f m (free %.3f m, bump %.3f m)", Wheel.GetDroopAxisSign() * Travel, Wheel.SuspensionFreeDroop, Wheel.SuspensionBumpLimit);
 			}
 			Font->OutNext("steering_axis_dot:        %f",
 				SteerAxis.dotproduct(SpinAxis));

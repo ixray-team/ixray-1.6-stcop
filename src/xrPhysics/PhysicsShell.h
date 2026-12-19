@@ -298,6 +298,7 @@ public:
 	virtual		void 					SetVelocity					(const float velocity=0.f,const int axis_num=-1)								=0;
 	// Signed metres along wheel axis 1. Return false for unsupported joints/backends.
 	virtual bool SetSuspensionFreeDroop(float) { return false; }
+	virtual bool SetSuspensionBumpLimit(float) { return false; }
 	virtual bool GetSuspensionTravel(float&) const { return false; }
 
 	// Parameters of the live native joint, as the ODE dParam* values: axis 0 is the hinge axis or

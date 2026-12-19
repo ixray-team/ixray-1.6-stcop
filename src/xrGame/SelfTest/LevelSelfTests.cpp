@@ -1677,6 +1677,13 @@ SELFTEST(script_engine_ownership, true)
 }
 
 #ifndef IXRAY_PHYSICS_BOX3D
+bool ValidateWheelContactForTest();
+
+SELFTEST(physics_wheel_contact, true)
+{
+	return ValidateWheelContactForTest();
+}
+
 SELFTEST(physics_lcp, true)
 {
 	return ValidateLCPForTest();
@@ -1685,6 +1692,11 @@ SELFTEST(physics_lcp, true)
 SELFTEST(physics_vehicle_solver, true)
 {
 	return ValidateVehicleIntegrationForTest();
+}
+
+SELFTEST(physics_suspension_bump_limit, true)
+{
+	return ValidateSuspensionBumpLimitForTest();
 }
 
 SELFTEST(physics_flat_contacts, true)
@@ -1696,12 +1708,12 @@ SELFTEST(physics_friction_direction, true)
 {
 	return ValidateFrictionDirectionForTest();
 }
-#endif
 
 SELFTEST(physics_group_lifetime, true)
 {
 	return ValidateCollisionGroupsForTest();
 }
+#endif
 
 SELFTEST(sound_geometry_validation, true)
 {

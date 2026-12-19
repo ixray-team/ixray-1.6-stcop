@@ -23,6 +23,7 @@ bool rs_car_wheel_friction_direction = false;
 
 // A wheel with zero health keeps its suspension but loses half of its grip.
 constexpr float BrokenWheelGripFactor = 0.5f;
+constexpr float BrokenWheelSpringFactor = 10.f;
 
 // A broken wheel also rolls a little worse on every surface: the surface
 // flotation factor is multiplied by this value, so the drag of an already
@@ -86,6 +87,103 @@ CCar::SWheel::SWheelCollisionParams::SWheelCollisionParams()
 		traction = false;
 		pwheel = NULL;
 }
+
+#ifndef IXRAY_PHYSICS_BOX3D
+namespace
+{
+	void ScaleWheelContact(CPHContact& Contact, float Spring, float Damping, bool Independent, bool Broken)
+	{
+		if (Independent)
+		{
+			Contact.ScaleSpringDamping(Broken ? Spring * BrokenWheelSpringFactor : Spring, Damping);
+			return;
+		}
+
+		// Old wheel configs were tuned with CFM passed as both outputs of
+		// MulSprDmp. Reproduce the two CFM multiplications without aliasing ERP.
+		auto& Cfm = Contact.Native().surface.soft_cfm;
+		const float Denominator = Spring * Cfm + Damping * (1.f - Cfm);
+		if (Spring <= 0.f || Damping < 0.f || !(Denominator > 0.f) || !std::isfinite(Denominator))
+		{
+			return;
+		}
+		const float Factor = 1.f / Denominator;
+		const float Result = (Cfm * Factor) * (Factor * Spring);
+		if (Result > 0.f && std::isfinite(Result))
+		{
+			Cfm = Result;
+			// Scale the resulting stiffness only. Raising the legacy input would soften the tire.
+			if (Broken)
+			{
+				Contact.ScaleSpringDamping(BrokenWheelSpringFactor, 1.f);
+			}
+		}
+	}
+}
+
+#if defined(IXRAY_UNIT_TEST) && !defined(IXRAY_PHYSICS_BOX3D)
+bool ValidateWheelContactForTest()
+{
+	for (float Step : { 0.02f, 0.01f })
+	{
+		constexpr float Stiffness = 38400000.f;
+		constexpr float Damping = 800000.f;
+		dContact Base{};
+		Base.surface.soft_cfm = 1.f / (Step * Stiffness + Damping);
+		Base.surface.soft_erp = Step * Stiffness * Base.surface.soft_cfm;
+		auto Scale = [&](float SpringFactor, float DampingFactor, bool Independent, bool Broken = false)
+		{
+			dContact Native = Base;
+			CPHContact Contact(Native);
+			ScaleWheelContact(Contact, SpringFactor, DampingFactor, Independent, Broken);
+			return Native.surface;
+		};
+
+		// Different factors must change the two physical quantities independently.
+		const auto Scaled = Scale(0.5f, 2.f, true);
+		const float ExpectedCfm = 1.f / (Step * Stiffness * 0.5f + Damping * 2.f);
+		const float ExpectedErp = Step * Stiffness * 0.5f * ExpectedCfm;
+		if (!(std::abs(Scaled.soft_cfm / ExpectedCfm - 1.f) < 1.e-5f && std::abs(Scaled.soft_erp - ExpectedErp) < 1.e-5f))
+		{
+			return false;
+		}
+
+		for (float OldDamping : { 0.15f, 0.2f, 0.25f })
+		{
+			const auto Legacy = Scale(1.f, OldDamping, false);
+			const float Factor = OldDamping * OldDamping;
+			const auto Migrated = Scale(Factor, Factor, true);
+			if (!(Legacy.soft_erp == Base.surface.soft_erp && std::abs(Migrated.soft_erp - Legacy.soft_erp) < 1.e-5f &&
+				std::abs(Migrated.soft_cfm / Legacy.soft_cfm - 1.f) < 2.e-5f))
+			{
+				return false;
+			}
+		}
+		for (bool Independent : { false, true })
+		{
+			const float SpringFactor = Independent ? 0.04f : 1.f;
+			const float DampingFactor = Independent ? 0.04f : 0.2f;
+			const auto Intact = Scale(SpringFactor, DampingFactor, Independent);
+			const auto Broken = Scale(SpringFactor, DampingFactor, Independent, true);
+			const float Ratio = Intact.soft_cfm / Broken.soft_cfm;
+			const float SpringRatio = Ratio * Broken.soft_erp / Intact.soft_erp;
+			const float DampingRatio = Ratio * (1.f - Broken.soft_erp) / (1.f - Intact.soft_erp);
+			if (!(std::abs(SpringRatio - 10.f) < 1.e-4f && std::abs(DampingRatio - 1.f) < 1.e-4f))
+			{
+				return false;
+			}
+		}
+		const auto Invalid = Scale(0.f, 0.f, true);
+		if (Invalid.soft_cfm != Base.surface.soft_cfm || Invalid.soft_erp != Base.surface.soft_erp)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+#endif
+
+#endif
 
 IC void CCar::SWheel::applywheelCollisionParams(bool OwnerIsFirst,bool& do_colide,CPHContact& cphc,SGameMtl* material_1,SGameMtl* material_2)
 {
@@ -297,7 +395,8 @@ IC void CCar::SWheel::applywheelCollisionParams(bool OwnerIsFirst,bool& do_colid
 		}
 #endif
 
-		if (cp.pwheel->IsBroken())
+		const bool Broken = cp.pwheel->IsBroken();
+		if (Broken)
 		{
 			Mu *= BrokenWheelGripFactor;
 			Mu2 *= BrokenWheelGripFactor;
@@ -306,7 +405,11 @@ IC void CCar::SWheel::applywheelCollisionParams(bool OwnerIsFirst,bool& do_colid
 		cp.current_friction_factor = Mu;
 		cp.current_friction2_factor = Mu2;
 		cphc.SetDirectionalFriction(fdir, Mu, Mu2);
+#ifdef IXRAY_PHYSICS_BOX3D
 		cphc.ScaleSpringDamping(cp.spring_factor, cp.damping_factor);
+#else
+		ScaleWheelContact(cphc, cp.spring_factor, cp.damping_factor, cp.IndependentContactFactors, Broken);
+#endif
 	}
 }
 
@@ -374,6 +477,15 @@ void CCar::SWheel::Init()
 			SuspensionFreeDroop = 0.f;
 		}
 	}
+	// Compression is opposite to droop, including mirrored wheel bones.
+	if (SuspensionBumpLimit > 0.f)
+	{
+		const float BumpEnd = -GetDroopAxisSign() * SuspensionBumpLimit;
+		if (BumpEnd == 0.f || !joint->SetSuspensionBumpLimit(BumpEnd))
+		{
+			SuspensionBumpLimit = 0.f;
+		}
+	}
 	e->set_ApplyByGravity(WheelGravityOverride.value_or(SuspensionFreeDroop > 0.f));
 	tire_particle_scale = 1.f;
 
@@ -410,6 +522,7 @@ void CCar::SWheel::Load(LPCSTR section)
 	wheel_vel_factor = 1.f;
 	wheel_trq_factor = 1.f;
 	wheel_diff_power = 1.f;
+	collision_params.IndependentContactFactors = ini->read_if_exists<bool>("wheels_params", "independent_contact_factors", false);
 
 	if (ini->section_exist("wheels_params"))
 	{
@@ -429,6 +542,7 @@ void CCar::SWheel::Load(LPCSTR section)
 	}
 	if(ini->section_exist(section))
 	{
+		collision_params.IndependentContactFactors = ini->read_if_exists<bool>(section, "independent_contact_factors", collision_params.IndependentContactFactors);
 		collision_params.damping_factor	=ini->read_if_exists<float>(section,"damping_factor",collision_params.damping_factor);
 		collision_params.spring_factor	=ini->read_if_exists<float>(section,"spring_factor",collision_params.spring_factor);
 		collision_params.mu_factor		=ini->read_if_exists<float>(section,"friction_factor",collision_params.mu_factor);
@@ -457,6 +571,12 @@ void CCar::SWheel::Load(LPCSTR section)
 	if (!std::isfinite(SuspensionFreeDroop) || SuspensionFreeDroop < 0.f)
 	{
 		SuspensionFreeDroop = 0.f;
+	}
+	SuspensionBumpLimit = ini->read_if_exists<float>("wheels_params", "suspension_bump_limit", 0.f);
+	SuspensionBumpLimit = ini->read_if_exists<float>(section, "suspension_bump_limit", SuspensionBumpLimit);
+	if (!std::isfinite(SuspensionBumpLimit) || SuspensionBumpLimit <= 0.f)
+	{
+		SuspensionBumpLimit = 0.f;
 	}
 	WheelGravityOverride.reset();
 	bool Gravity;
