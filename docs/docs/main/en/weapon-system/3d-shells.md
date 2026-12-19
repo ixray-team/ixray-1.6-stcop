@@ -51,6 +51,20 @@ Particles from `shell_particles` play only within 5 m of the camera, while 3D sh
 - The delay is counted from the moment of the shot, not from the actual bolt movement — tune the value to match the length of the cycling animation
 - If, before the delay expires, the weapon stops belonging to its holder, the deferred ejection is cancelled (no shell appears)
 
+### Handing off an animated casing on a shot
+
+For a magazine-fed weapon with an animated casing, bind a mark and bone in the HUD section. Mark each hands clip variant when the casing has fully left the screen, before the bone resets. On combined models, mark the HUD model clip.
+
+```ini
+[wpn_example_hud]
+shell_eject_anm_shoot = shells_hud_out_shot:gilza
+shell_eject_anm_shoot_aim = shells_hud_out_shot:gilza
+```
+
+Use a two-field binding for each supported alias. The engine retains the fired ammo type and clip variant for each shot. The start of the first mark interval triggers one physical casing with the sampled pose and velocities, even when another shot starts first. Restarting a clip does not animate the previous casing in parallel.
+
+A valid HUD binding replaces normal ejection and its `shell_time` delay. Missing bindings, bones or marks keep normal ejection. Misfires, last-shot rules, reload ejection and additional objects retain their existing behavior.
+
 ### Ejection on a reload motion mark
 
 In the HUD section, append the full `anm_*` alias to `shell_eject_`. Place a `shells_hud_out` or `shells_hud_out_*` mark in the hands clip. For a combined model, place it in the HUD model clip. Marks trigger during first-person reloads. Bind each animation variant separately, including `_last`.
