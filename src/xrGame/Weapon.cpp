@@ -961,6 +961,17 @@ namespace
 		return Animation.starts_with("anm_reload_jammed") || Animation.starts_with("anm_reload_misfire");
 	}
 
+	constexpr bool IsShotCasing(xr_string_view Animation)
+	{
+		return Animation == "anm_shoot" || Animation.starts_with("anm_shoot_") ||
+			Animation == "anm_shots" || Animation.starts_with("anm_shots_") ||
+			Animation == "anm_shot" || Animation.starts_with("anm_shot_");
+	}
+
+	static_assert(IsShotCasing("anm_shoot_aim"));
+	static_assert(IsShotCasing("anm_shots_w_gl"));
+	static_assert(IsShotCasing("anm_shot_last"));
+	static_assert(!IsShotCasing("anm_reload_2"));
 	static_assert(IsJamReload("anm_reload_jammed_last_detector"));
 	static_assert(IsJamReload("anm_reload_misfire"));
 	static_assert(!IsJamReload("anm_reload_2"));
@@ -1172,7 +1183,7 @@ bool CWeapon::HasReloadCasingMark(attachable_hud_item& Hud) const
 	for (const ReloadShellBinding& Binding : ReloadShellBindings)
 	{
 		// Jam clearing and explicit objects are independent of normal shot ejection.
-		if (Binding.ShellSection.size() || IsJamReload(Binding.Animation.c_str()))
+		if (Binding.ShellSection.size() || IsJamReload(Binding.Animation.c_str()) || IsShotCasing(Binding.Animation.c_str()))
 		{
 			continue;
 		}
@@ -5288,6 +5299,64 @@ u32 CWeapon::FakeReload()
 	return clampr(InBox, 0u, MagCapacity);
 }
 
+bool CWeapon::ScheduleShotCasing(const shared_str& Section)
+{
+	if (ReloadShellBindings.empty() || !GetHUDmode() || !m_bStopAtEndAnimIsRunning || !m_current_motion_def || !m_current_motion.size() ||
+		!IsShotCasing(m_current_motion.c_str()))
+	{
+		return false;
+	}
+
+	auto* Hud = HudItemData();
+	if (!Hud)
+	{
+		return false;
+	}
+
+	for (const auto& Binding : ReloadShellBindings)
+	{
+		if (Binding.Animation != m_current_motion || Binding.ShellSection.size() || Binding.Speed ||
+			Hud->m_model->LL_BoneID(Binding.Bone) == BI_NONE)
+		{
+			continue;
+		}
+
+		for (const auto& Mark : m_current_motion_def->marks)
+		{
+			if (Mark.name != Binding.Mark || Mark.is_empty())
+			{
+				continue;
+			}
+
+			// A burst may replace the active clip before this casing leaves the HUD.
+			const float Time = Mark.intervals.front().first;
+			if (!_valid(Time) || Time <= 0.f || Time > float(m_dwMotionEndTm - m_dwMotionStartTm) / 1000.f)
+			{
+				continue;
+			}
+			g_pGameLevel->schedule_callback(this, iCeil(Time * 1000.f),
+				[this, Section, Time, Alias = Binding.Animation, Name = Binding.Bone, Variant = m_started_rnd_anim_idx, HudName = HudSection()]()
+				{
+					auto* Item = HudItemData();
+					if (Item && GetHUDmode() && HudSection() == HudName)
+					{
+						const u16 Bone = Item->m_model->LL_BoneID(Name);
+						Fmatrix Pose;
+						Fvector Linear = zero_vel, Angular = zero_vel;
+						if (Bone != BI_NONE && g_player_hud->ShellMotion(*Item, Alias, Variant, Bone, Time, Linear, Angular, &Pose))
+						{
+							SpawnShell(Linear, Section, Pose, ALife::INVALID_OBJECT_ID, Angular, 0.f, 0.f);
+							return;
+						}
+					}
+					StartShellEjection(ParentLinearVelocity(), Section);
+				});
+			return true;
+		}
+	}
+	return false;
+}
+
 void CWeapon::EjectReloadShells(const motion_marks& Mark)
 {
 	if (ReloadShellBindings.empty() || !GetHUDmode())
@@ -5345,7 +5414,7 @@ void CWeapon::EjectReloadShells(const motion_marks& Mark)
 			{
 				if (It->first <= Elapsed)
 				{
-					g_player_hud->ShellMotion(*Hud, Bone, It->first, Linear, Angular, Binding.Speed ? nullptr : &Pose);
+					g_player_hud->ShellMotion(*Hud, Binding.Animation, m_started_rnd_anim_idx, Bone, It->first, Linear, Angular, Binding.Speed ? nullptr : &Pose);
 					break;
 				}
 			}
