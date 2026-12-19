@@ -544,7 +544,7 @@ void CCar::ReleaseInput(bool ReleaseHandbrake)
 	if (!IsMyCar() && !g_dedicated_server) return;
 	// Cancel both pedals together. Releasing forward with the brake pedal
 	// still held would select reverse during a seat change.
-	if (b_breaks && !fwpbkp)
+	if (b_breaks)
 	{
 		StopBreaking();
 	}

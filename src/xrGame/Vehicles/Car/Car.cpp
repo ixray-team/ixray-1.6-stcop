@@ -4572,11 +4572,12 @@ void CCar::ReleaseForward()
 		NeutralDrive();
 	}
 	b_burnout = false;
+	fwpbkp = false;
 	fwp = false;
 }
 void CCar::ReleaseBack()
 {
-	if(b_breaks && !fwpbkp)
+	if (b_breaks)
 	{
 		StopBreaking();
 	}
@@ -4592,6 +4593,7 @@ void CCar::ReleaseBack()
 		NeutralDrive();
 	}
 	b_burnout = false;
+	fwpbkp = false;
 	bkp=false;
 }
 
@@ -6388,7 +6390,9 @@ void CCar::UpdateTraction(bool slip)
 	if (!slip)
 		m_slip_start_time = Device.fTimeGlobal;
 
-	m_last_velocity = GetVelocityM();
+	const Fvector Velocity = GetVelocity();
+	m_last_velocity = Velocity.magnitude();
+	LastForwardVelocity = Velocity.dotproduct(XFORM().k);
 }
 
 void CCar::UpdateWaterDrag(float step)

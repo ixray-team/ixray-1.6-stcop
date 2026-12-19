@@ -1757,8 +1757,11 @@ private:
 	bool					m_steer_nonlinear = true;
 	float					m_steer_threshold = 0.0002f;
 	float					m_last_velocity = 0.f;
+	float					LastForwardVelocity = 0.f;
 	float					m_last_avelocity = 0.f;
 	float					m_acceleration = 0.f;
+	float					ForwardAcceleration = 0.f;
+	float					ForwardDecelerationHold = 0.f;
 	float					m_camera_acceleration = 1.f;
 	float					m_diff_lock_power = 0.f;
 	float					m_diff_lock_power_min = 0.01f;

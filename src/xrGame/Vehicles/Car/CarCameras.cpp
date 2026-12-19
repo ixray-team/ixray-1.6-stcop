@@ -310,6 +310,10 @@ namespace
 	// fixed angle, so custom FOV and speed/third-person FOV effects preserve
 	// the same zoom strength.
 	constexpr float CarAimZoomTime = 0.25f;
+	// Collision deceleration can be far larger than normal braking. Keep the
+	// multiplier positive and bounded so the camera projection never flips.
+	constexpr float CarFovAccelScaleMin = 0.5f;
+	constexpr float CarFovAccelScaleMax = 1.5f;
 
 	// Same weapon camera formula as CActor::BeforeCamUpdate. The car camera
 	// owns the view while the actor is seated, so the weapon zoom has to be
@@ -546,11 +550,14 @@ void	CCar::cam_Update			(float dt, float fov)
 		clamp(speed, 0.f, 1.f);
 		float car_fov_spd = 1.f + rs_car_fov_effects * 0.04f * sinf(0.5f * PI * powf(speed, 0.8f));
 		//Msg("fov spd %f", car_fov_spd);
-		car_fov_accel = (1.f + rs_car_fov_effects * 0.0025f * m_acceleration * car_fov_accel);
+		const float EffectiveForwardAcceleration = ForwardAcceleration + ForwardDecelerationHold;
+		car_fov_accel = (1.f + rs_car_fov_effects * 0.0025f * EffectiveForwardAcceleration * car_fov_accel);
+		car_fov_accel = clampr(car_fov_accel, CarFovAccelScaleMin, CarFovAccelScaleMax);
 		//Msg("fov accel2 %f", car_fov_accel);
 		car_fov = car_fov_accel * car_fov_spd;
 		//Msg("car fov %f", car_fov);
-		m_camera_acceleration = m_camera_acceleration + (car_fov - m_camera_acceleration) * 7.f * Device.fTimeDelta;
+		const float FovBlend = dt > 0.f ? 1.f - expf(-7.f * dt) : 0.f;
+		m_camera_acceleration = m_camera_acceleration + (car_fov - m_camera_acceleration) * FovBlend;
 		//Msg("car fov inert %f", m_camera_acceleration);
 		car_fov = m_camera_acceleration * fov;
 	}

@@ -7,6 +7,12 @@
 #include "../Include/xrRender/Kinematics.h"
 #include "../xrPhysics/ODE/PHElement.h"
 
+namespace
+{
+	// Relative tolerance around the current gear's maximum wheel speed.
+	constexpr float CarWheelMaxSpeedTolerance = 0.01f;
+}
+
 void CCar::DrawCarInfo()
 {
 	if (!m_pPhysicsShell || !OwnerActor())
@@ -264,7 +270,21 @@ void CCar::DrawCarInfo()
 			Font->OutNext("diff_power:               %f", Wheel.wheel_diff_power);
 			Font->OutNext("diff_slip:                %f", Wheel.collision_params.diff_slip);
 			Font->OutNext("velocity_by_engine_max:   %f", Joint->GetNativeParam(CPhysicsJoint::EParam::Velocity, 1));
-			Font->OutNext("velocity_current:         %f", Joint->GetAxisAngleRate(1));
+			const float WheelSpeed = Joint->GetAxisAngleRate(1);
+			const float WheelGearFactor = (m_ref_radius > EPS && Wheel.NominalRadius() > EPS)
+				? Wheel.NominalRadius() / m_ref_radius
+				: 1.f;
+			const float GearMaxWheelSpeed = fabsf(RefWheelMaxSpeed() / WheelGearFactor * Wheel.wheel_vel_factor);
+			if (GearMaxWheelSpeed > EPS)
+			{
+				const float Tolerance = GearMaxWheelSpeed * CarWheelMaxSpeedTolerance;
+				if (fabsf(WheelSpeed) > GearMaxWheelSpeed + Tolerance)
+					Font->SetColor(color_rgba(255, 0, 0, 255));
+				else if (fabsf(WheelSpeed) >= GearMaxWheelSpeed - Tolerance)
+					Font->SetColor(color_rgba(255, 165, 0, 255));
+			}
+			Font->OutNext("velocity_current:         %f", WheelSpeed);
+			Font->SetColor(color_rgba(0, 255, 0, 255));
 			if (Wheel.max_control_velocity > 0.f)
 				Font->OutNext("velocity_maximum:         %f", Wheel.max_control_velocity);
 
