@@ -1861,35 +1861,20 @@ void CWeaponMagazined::OnShot()
 		{
 			u8 lastShell = !m_chamber.empty() ? m_chamber.back().m_LocalAmmoType : !m_magazine.empty() ? m_magazine.back().m_LocalAmmoType
 																									   : GetAmmoType();
-			auto it = m_ShellMeshes.find(lastShell);
-			if (it != m_ShellMeshes.end())
+			const auto It = m_ShellMeshes.find(lastShell);
+			const shared_str& Section = It != m_ShellMeshes.end() ? It->second : m_ShellMeshes.begin()->second;
+			if (!ScheduleShotCasing(Section))
 			{
 				if (m_fShellTime == 0.f)
 				{
-					StartShellEjection(ParentLinearVelocity(), it->second);
+					StartShellEjection(ParentLinearVelocity(), Section);
 				}
 				else
 				{
-					shared_str sect = it->second;
-					u32 eject_time = m_fShellTime * 1000u;
-
-					g_pGameLevel->schedule_callback(this, eject_time, [this, sect]
-													 { StartShellEjection(ParentLinearVelocity(), sect); });
-				}
-			}
-			else
-			{
-				if (m_fShellTime == 0.f)
-				{
-					StartShellEjection(ParentLinearVelocity(), m_ShellMeshes.begin()->second);
-				}
-				else
-				{
-					shared_str sect = m_ShellMeshes.begin()->second;
-					u32 eject_time = m_fShellTime * 1000u;
-
-					g_pGameLevel->schedule_callback(this, eject_time, [this, sect]
-													 { StartShellEjection(ParentLinearVelocity(), sect); });
+					g_pGameLevel->schedule_callback(this, u32(m_fShellTime * 1000u), [this, Section]
+					{
+						StartShellEjection(ParentLinearVelocity(), Section);
+					});
 				}
 			}
 		}
