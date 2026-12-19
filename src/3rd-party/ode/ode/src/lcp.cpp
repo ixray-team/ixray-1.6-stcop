@@ -108,6 +108,9 @@ submatrix of A. there are two ways we could arrange the rows/columns in AC.
 
 */
 
+#include <cmath>
+#include <cstring>
+#include <limits>
 #include <ode/common.h>
 #include "lcp.h"
 #include <ode/matrix.h>
@@ -1095,12 +1098,92 @@ void dSolveLCPBasic (int n, dReal *A, dReal *x, dReal *b,
 //***************************************************************************
 // an optimized Dantzig LCP driver routine for the lo-hi LCP problem.
 
+namespace
+{
+	// Compare the actual residual or bound violation, not the quotient
+	// used for the step. A large search direction can hide a large error.
+	bool AtLimit(dReal Value, dReal Limit, dReal Scale)
+	{
+		constexpr dReal Tolerance = 8 * std::numeric_limits<dReal>::epsilon();
+		return std::isfinite(Value) && std::isfinite(Limit) &&
+			dFabs(Value - Limit) <= Tolerance * std::fmax(REAL(1.0), std::fmax(dFabs(Scale), dFabs(Limit)));
+	}
+
+	// Brent's cycle detection on the zero-step pivots of one driving row.
+	// Store a single basis by original row ID: swaps change the permutation
+	// but not the identity of a lower, upper or free constraint.
+	struct PivotHistory
+	{
+		int Distance = 0;
+		int Interval = 1;
+		bool HaveCheckpoint = false;
+		int Direction = 0;
+
+		bool Repeated(unsigned char* Checkpoint, int Count, int Free, const int* Permutation, const int* State, int Dir)
+		{
+			const bool Save = !HaveCheckpoint || ++Distance == Interval;
+			bool Same = HaveCheckpoint && Direction == Dir;
+			for (int Index = 0; Index < Count; ++Index)
+			{
+				const unsigned char Kind = Index < Free ? 0 : static_cast<unsigned char>(1 + State[Index]);
+				auto& Saved = Checkpoint[Permutation[Index]];
+				Same = Same && Saved == Kind;
+				if (Save)
+				{
+					Saved = Kind;
+				}
+			}
+			if (Save)
+			{
+				Interval = HaveCheckpoint ? 2 * Interval : 1;
+				HaveCheckpoint = true;
+				Direction = Dir;
+				Distance = 0;
+			}
+			return Same;
+		}
+	};
+}
+
+dLCPReport& dLastLCPReport()
+{
+	static thread_local dLCPReport Report;
+	return Report;
+}
+
 void dSolveLCP (int n, dReal *A, dReal *x, dReal *b,
 		dReal *w, int nub, dReal *lo, dReal *hi, int *findex)
 {
+	auto& Report = dLastLCPReport();
+	dSolveLCPReported(n, A, x, b, w, nub, lo, hi, findex, Report);
+	if (Report.Failure)
+	{
+		dMessage(d_ERR_LCP, "LCP internal error: %s (n=%d row=%d cmd=%d s=%.4e)",
+			Report.Failure, n, Report.Driver, Report.Command, double(Report.Step));
+	}
+}
+
+void dSolveLCPReported(int n, dReal* A, dReal* x, dReal* b, dReal* w, int nub,
+	dReal* lo, dReal* hi, int* findex, dLCPReport& Report)
+{
+	Report = {};
+	Report.Rows = n;
   dAASSERT (n>0 && A && x && b && w && lo && hi && nub >= 0 && nub <= n);
   int i,k,hit_first_friction_index = 0;
   int nskip = dPAD(n);
+
+	for (int Row = 0; Row < n; ++Row)
+	{
+		if (!std::isfinite(b[Row]) || !std::isfinite(A[Row * nskip + Row]) ||
+			(Row >= nub && !(lo[Row] <= 0 && hi[Row] >= 0)))
+		{
+			Report.Driver = Row;
+			Report.Failure = "invalid input";
+			dSetZero(x, n);
+			dSetZero(w, n);
+			return;
+		}
+	}
 
   // if all the variables are unbounded then we can just factor, solve,
   // and return
@@ -1109,6 +1192,16 @@ void dSolveLCP (int n, dReal *A, dReal *x, dReal *b,
     dSolveLDLT (A,w,b,n,nskip);
     memcpy (x,b,n*sizeof(dReal));
     dSetZero (w,n);
+		for (int Row = 0; Row < n; ++Row)
+		{
+			if (!std::isfinite(x[Row]))
+			{
+				Report.Driver = Row;
+				Report.Failure = "nonfinite unbounded solution";
+				dSetZero(x, n);
+				break;
+			}
+		}
     return;
   }
 
@@ -1132,6 +1225,10 @@ void dSolveLCP (int n, dReal *A, dReal *x, dReal *b,
   // for i in N, state[i] is 0 if x(i)==lo(i) or 1 if x(i)==hi(i)
   int *state = (int*) ALLOCA (n*sizeof(int));
 
+	// swapProblem can move rows before their residual or side is known.
+	dSetZero(w, n);
+	std::memset(state, 0, n * sizeof(int));
+
   // create LCP object. note that tmp is set to delta_w to save space, this
   // optimization relies on knowledge of how tmp is used, so be careful!
   dLCP lcp (n,nub,A,x,b,w,lo,hi,L,d,Dell,ell,delta_w,state,findex,p,C,Arows);
@@ -1146,8 +1243,12 @@ void dSolveLCP (int n, dReal *A, dReal *x, dReal *b,
   // outside the valid region, and then switching them between index sets
   // when that happens.
 
+  unsigned char* Checkpoint = reinterpret_cast<unsigned char*>(ALLOCA(n));
   for (i=nub; i<n; i++) {
-    int zero_step_count = 0;
+		PivotHistory History;
+		int Iterations = 0;
+		// Backstop for non-repeating paths, including tiny positive steps.
+		const int MaxIterations = 64 + 16 * (i + 1);
     // the index i is the driving index and indexes i+1..n-1 are "dont care",
     // i.e. when we make changes to the system those x's will be zero and we
     // don't care what happens to those w's. in other words, we only consider
@@ -1183,6 +1284,16 @@ void dSolveLCP (int n, dReal *A, dReal *x, dReal *b,
     // thus far we have not even been computing the w values for indexes
     // greater than i, so compute w[i] now.
     w[i] = lcp.AiC_times_qC (i,x) + lcp.AiN_times_qN (i,x) - b[i];
+
+		if (!std::isfinite(w[i]))
+		{
+			Report.Driver = p[i];
+			Report.Blocker = -1;
+			Report.Command = 0;
+			Report.Step = 0;
+			Report.Failure = "nonfinite residual";
+			goto done;
+		}
 
     // if lo=hi=0 (which can happen for tangential friction when normals are
     // 0) then the index will be assigned to set N with some state. however,
@@ -1241,7 +1352,26 @@ void dSolveLCP (int n, dReal *A, dReal *x, dReal *b,
 
 	int cmd = 1;		// index switching command
 	int si = 0;		// si = index to switch if cmd>3
-	dReal s = -w[i]/delta_w[i];
+		if (!std::isfinite(delta_w[i]) || !std::isfinite(w[i]))
+		{
+			Report.Driver = p[i];
+			Report.Blocker = -1;
+			Report.Command = 0;
+			Report.Step = 0;
+			Report.Failure = "nonfinite search direction";
+			goto done;
+		}
+		// With no change in w, only a finite bound or another row can
+		// stop the search. Infinity is a sentinel, never an applied step.
+		dReal s = dInfinity;
+		if (delta_w[i] != 0)
+		{
+			s = -w[i] / delta_w[i];
+		}
+		else
+		{
+			++Report.ZeroDivisors;
+		}
 	if (dir > 0) {
 	  if (hi[i] < dInfinity) {
 	    dReal s2 = (hi[i]-x[i])/dirf;		// step to x(i)=hi(i)
@@ -1262,6 +1392,14 @@ void dSolveLCP (int n, dReal *A, dReal *x, dReal *b,
 	}
 
 	for (k=0; k < lcp.numN(); k++) {
+		const int Index = lcp.indexN(k);
+		if (!std::isfinite(delta_w[Index]) || !std::isfinite(w[Index]))
+		{
+			Report.Driver = p[i];
+			Report.Blocker = p[Index];
+			Report.Failure = "nonfinite bound residual";
+			goto done;
+		}
 	  if ((state[lcp.indexN(k)]==0 && delta_w[lcp.indexN(k)] < 0) ||
 	      (state[lcp.indexN(k)]!=0 && delta_w[lcp.indexN(k)] > 0)) {
 	    // don't bother checking if lo=hi=0
@@ -1276,6 +1414,14 @@ void dSolveLCP (int n, dReal *A, dReal *x, dReal *b,
 	}
 
 	for (k=nub; k < lcp.numC(); k++) {
+		const int Index = lcp.indexC(k);
+		if (!std::isfinite(delta_x[Index]) || !std::isfinite(x[Index]))
+		{
+			Report.Driver = p[i];
+			Report.Blocker = p[Index];
+			Report.Failure = "nonfinite free variable";
+			goto done;
+		}
 	  if (delta_x[lcp.indexC(k)] < 0 && lo[lcp.indexC(k)] > -dInfinity) {
 	    dReal s2 = (lo[lcp.indexC(k)]-x[lcp.indexC(k)]) /
 	      delta_x[lcp.indexC(k)];
@@ -1300,31 +1446,77 @@ void dSolveLCP (int n, dReal *A, dReal *x, dReal *b,
 	//			     "C->NL","C->NH"};
 	//printf ("cmd=%d (%s), si=%d\n",cmd,cmdstring[cmd],(cmd>3) ? si : i);
 
-	// if s <= 0 then we've got a problem. if we just keep going then
-	// we're going to get stuck in an infinite loop. instead, just cross
-	// our fingers and exit with the current solution.
-	// A zero step is valid when the blocking variable is already at its
-	// bound (for example a friction row that reached +/-mu). Apply the state
-	// switch below and continue; the guard prevents a degenerate loop.
-	if (s <= 0) {
-	  if (s != 0 || zero_step_count >= 8) {
-	    dMessage (d_ERR_LCP, "LCP internal error, s <= 0 (s=%.4e)",s);
-	    if (i < (n-1)) {
-	      dSetZero (x+i,n-i);
-	      dSetZero (w+i,n-i);
-	    }
-	    goto done;
-	  }
-	  ++zero_step_count;
-	}
+		++Iterations;
+		const bool CheckStep = s <= 0 || !std::isfinite(s) || Iterations > MaxIterations;
+		if (delta_w[i] == 0 || CheckStep)
+		{
+			Report.Driver = p[i];
+			Report.Blocker = cmd >= 4 ? p[si] : p[i];
+			Report.Command = cmd;
+			Report.Step = s;
+		}
+		if (CheckStep)
+		{
+			if (!std::isfinite(s))
+			{
+				Report.Failure = "no finite step";
+				goto done;
+			}
+			if (Iterations > MaxIterations)
+			{
+				Report.Failure = "pivot budget exhausted";
+				goto done;
+			}
 
-	// apply x = x + s * delta_x
-	lcp.pC_plusequals_s_times_qC (x,s,delta_x);
-	x[i] += s * dirf;
-
-	// apply w = w + s * delta_w
-	lcp.pN_plusequals_s_times_qN (w,s,delta_w);
-	w[i] += s * delta_w[i];
+			const int Row = cmd >= 4 ? si : i;
+			bool Valid = false;
+			switch (cmd)
+			{
+			case 1:
+				// Underflow in -w/dw does not solve a nonzero residual.
+				Valid = w[i] == 0 && delta_w[i] != 0;
+				break;
+			case 4:
+				Valid = AtLimit(w[Row], 0, b[Row]);
+				break;
+			case 2:
+			case 3:
+			case 5:
+			case 6:
+				Valid = AtLimit(x[Row], (cmd == 2 || cmd == 5) ? lo[Row] : hi[Row], x[Row]);
+				break;
+			}
+			if (!Valid)
+			{
+				Report.Failure = "invalid nonpositive step";
+				goto done;
+			}
+			if (cmd >= 4)
+			{
+				if (History.Repeated(Checkpoint, i, lcp.numC(), p, state, dir))
+				{
+					Report.Failure = "repeated zero-step basis";
+					goto done;
+				}
+				++Report.ZeroPivots;
+			}
+			if (s < 0)
+			{
+				++Report.Corrections;
+			}
+			// The switch below snaps just the blocking row to its limit.
+		}
+		else
+		{
+			if (History.HaveCheckpoint)
+			{
+				History = {};
+			}
+			lcp.pC_plusequals_s_times_qC (x,s,delta_x);
+			x[i] += s * dirf;
+			lcp.pN_plusequals_s_times_qN (w,s,delta_w);
+			w[i] += s * delta_w[i];
+		}
 
 	// switch indexes between sets if necessary
 	switch (cmd) {
@@ -1364,6 +1556,23 @@ void dSolveLCP (int n, dReal *A, dReal *x, dReal *b,
   }
 
  done:
+	if (Report.Failure)
+	{
+		// Include the last driving row, even if it has already moved.
+		dSetZero(x + i, n - i);
+		dSetZero(w + i, n - i);
+	}
+	for (int Row = 0; Row < n; ++Row)
+	{
+		if (!std::isfinite(x[Row]) || !std::isfinite(w[Row]))
+		{
+			Report.Driver = p[Row];
+			Report.Failure = "nonfinite solution";
+			dSetZero(x, n);
+			dSetZero(w, n);
+			break;
+		}
+	}
   lcp.unpermute();
 }
 

@@ -113,6 +113,7 @@ static		_flags<CLClassBits>		NonTypeFlags;
 XRPHYSICS_API bool ValidateCollisionGroupsForTest();
 XRPHYSICS_API bool ValidateFlatContactsForTest();
 XRPHYSICS_API bool ValidateVehicleIntegrationForTest();
+XRPHYSICS_API bool ValidateLCPForTest();
 #endif
 
 #endif

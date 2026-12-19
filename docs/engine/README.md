@@ -19,6 +19,7 @@ Current branch uses separate `xrRender_R1`, `xrRender_R2`, and `xrRender_R4` cli
 | [camera-focus.md](camera-focus.md) | Actor camera focus, Lua API, input ownership, transitions |
 | [sound-shaders.md](sound-shaders.md) | Voice and bus DSP shaders, reflection registration, Lua API |
 | [item-parameters.md](item-parameters.md) | Inventory parameter rows, signs, icon colors |
+| [physics-lcp.md](physics-lcp.md) | ODE direct solver diagnostics and regression test |
 | [physics-flat-contacts.md](physics-flat-contacts.md) | ODE collision switch, flat seams, limits and regression checks |
 | [physics-abstraction.md](physics-abstraction.md) | Plan to hide ODE behind xrPhysics interfaces for Box3D |
 | [detail-layers-editor.md](detail-layers-editor.md) | In-game vegetation detail masks, brush and previews |
