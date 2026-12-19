@@ -110,7 +110,13 @@ void CShell::Eject()
 
 		Fvector velocity = params.lin_vel;
 		Fvector spin = zero_vel;
-		if (params.weapon_id != ALife::INVALID_OBJECT_ID || params.speed > 0.f)
+		if (params.weapon_id == ALife::INVALID_OBJECT_ID && params.speed == 0.f)
+		{
+			// A motion mark supplies the full angular velocity in the direction field.
+			spin = params.dir;
+			physic_shell->set_DynamicLimits(default_l_limit, std::max(max_spin, spin.magnitude()));
+		}
+		else if (params.weapon_id != ALife::INVALID_OBJECT_ID || params.speed > 0.f)
 		{
 			velocity.random_dir(params.dir, deg2rad(params.dispersion));
 			velocity.mul(params.speed * Random.randF(.8f, 1.2f)).add(params.lin_vel);

@@ -340,7 +340,7 @@ protected:
 		shared_str Bone;
 		shared_str ShellSection;
 		Fvector Direction = zero_vel;
-		float Speed = 0.f;
+		xr_optional<float> Speed;
 		float Dispersion = 0.f;
 	};
 

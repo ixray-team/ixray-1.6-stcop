@@ -843,7 +843,7 @@ public:
 	Fmatrix			CarryPoseOffset			() const;
 	void			TriggerScriptLayersInertia(float half_life);
 	float			AimLayersProgress		() const { return AimProgress; }
-	void ShellMotionDirection(attachable_hud_item& Item, u16 Bone, float Time, Fvector& Direction) const;
+	void ShellMotion(attachable_hud_item& Item, u16 Bone, float Time, Fvector& Linear, Fvector& Angular, Fmatrix* Pose) const;
 	bool			RestAncor				(attachable_hud_item* Item, const shared_str& Alias, Fmatrix& Result);
 	void			UpdateSprintPose		();
 	void			UpdateRetargetLayerWeight();
