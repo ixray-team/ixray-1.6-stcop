@@ -1333,21 +1333,23 @@ public:
 	}
 };
 
-class CCC_PhCollisionFixes final : public CCC_Integer
+class CCC_PhFixes final : public CCC_Integer
 {
 	int Enabled;
+	void (*SetEnabled)(bool);
 
 public:
-	explicit CCC_PhCollisionFixes(const char* Name) :
+	CCC_PhFixes(const char* Name, bool InitialValue, void (*Setter)(bool)) :
 		CCC_Integer(Name, &Enabled, 0, 1),
-		Enabled(ph_console::CollisionFixesEnabled() ? 1 : 0)
+		Enabled(InitialValue ? 1 : 0),
+		SetEnabled(Setter)
 	{
 	}
 
 	void Execute(const char* Args) override
 	{
 		CCC_Integer::Execute(Args);
-		ph_console::SetCollisionFixes(Enabled != 0);
+		SetEnabled(Enabled != 0);
 	}
 };
 
@@ -3498,7 +3500,8 @@ void CCC_RegisterCommands()
 	CMD1(CCC_PHFps, "ph_frequency");
 	CMD1(CCC_PHIterations, "ph_iterations");
 #ifndef IXRAY_PHYSICS_BOX3D
-	CMD1(CCC_PhCollisionFixes, "ph_collision_fixes");
+	CMD3(CCC_PhFixes, "ph_collision_fixes", ph_console::CollisionFixesEnabled(), ph_console::SetCollisionFixes);
+	CMD3(CCC_PhFixes, "ph_friction_fixes", ph_console::FrictionFixesEnabled(), ph_console::SetFrictionFixes);
 #endif
 
 #ifndef MASTER_GOLD

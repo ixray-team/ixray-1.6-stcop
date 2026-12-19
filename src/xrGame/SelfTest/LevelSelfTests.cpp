@@ -1691,6 +1691,11 @@ SELFTEST(physics_flat_contacts, true)
 {
 	return ValidateFlatContactsForTest();
 }
+
+SELFTEST(physics_friction_direction, true)
+{
+	return ValidateFrictionDirectionForTest();
+}
 #endif
 
 SELFTEST(physics_group_lifetime, true)

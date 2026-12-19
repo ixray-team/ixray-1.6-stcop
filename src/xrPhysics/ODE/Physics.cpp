@@ -1,6 +1,8 @@
 #include "StdAfx.h"
 #include "PHDynamicData.h"
 #include "Physics.h"
+#include "console_vars.h"
+#include <cfloat>
 #include "tri-colliderknoopc/dTriList.h"
 #include "PHContactBodyEffector.h"
 #include "../../xrEngine/GameMtlLib.h"
@@ -86,6 +88,105 @@ void SetContactBodyFlotation(dBodyID Body, const dContact& Contact, SGameMtl* Ma
 	Effector->SetFlotationOverride(Factor);
 }
 
+namespace
+{
+	void AlignFrictionToSlip(dContact& Contact, dBodyID First, dBodyID Second)
+	{
+		// Wheel callbacks and other directional surfaces own their tangent basis.
+		constexpr int Directional = dContactFDir1 | dContactMu2 | dContactMotion1 | dContactMotion2 | dContactSlip1 | dContactSlip2;
+		const auto& Surface = Contact.surface;
+		if ((Surface.mode & Directional) || (Surface.mode & dContactApprox1) != dContactApprox1 ||
+			!(Surface.mu > 0.f && Surface.mu < FLT_MAX))
+		{
+			return;
+		}
+
+		const auto& Point = Contact.geom.pos;
+		dVector3 Velocity1{};
+		dVector3 Velocity2{};
+		if (First)
+		{
+			dBodyGetPointVel(First, Point[0], Point[1], Point[2], Velocity1);
+		}
+		if (Second)
+		{
+			dBodyGetPointVel(Second, Point[0], Point[1], Point[2], Velocity2);
+		}
+
+		// Project relative point velocity onto the plane of the ODE unit normal.
+		const dVector3 Relative = { Velocity1[0] - Velocity2[0], Velocity1[1] - Velocity2[1], Velocity1[2] - Velocity2[2] };
+		const auto& Normal = Contact.geom.normal;
+		dVector3 Side;
+		dVector3 Tangent;
+		dCROSS(Side, =, Normal, Relative);
+		dCROSS(Tangent, =, Side, Normal);
+
+		// Keep ODE's stable basis near rest instead of normalizing solver noise.
+		constexpr dReal MinSlipSpeed = 0.05f; // m/s
+		const dReal SpeedSquared = dDOT(Tangent, Tangent);
+		if (!(SpeedSquared > MinSlipSpeed * MinSlipSpeed && SpeedSquared < FLT_MAX))
+		{
+			return;
+		}
+
+		const dReal Scale = dRecipSqrt(SpeedSquared);
+		Contact.fdir1[0] = Tangent[0] * Scale;
+		Contact.fdir1[1] = Tangent[1] * Scale;
+		Contact.fdir1[2] = Tangent[2] * Scale;
+		Contact.surface.mode |= dContactFDir1;
+	}
+}
+
+#if defined(IXRAY_UNIT_TEST)
+XRPHYSICS_API bool ValidateFrictionDirectionForTest()
+{
+	dContact Contact{};
+	Contact.surface.mode = dContactApprox1;
+	Contact.surface.mu = 0.6f;
+	Contact.geom.normal[1] = 1.f;
+	Contact.geom.pos[0] = 1.f;
+	dxBody Body{};
+	Body.lvel[0] = 1.f;
+	Body.lvel[1] = -20.f;
+	Body.lvel[2] = 1.f;
+	AlignFrictionToSlip(Contact, nullptr, &Body);
+	const auto& Direction = Contact.fdir1;
+	if (!(Contact.surface.mode & dContactFDir1) || std::abs(Direction[0] + 0.70710678f) > 1.e-5f ||
+		Direction[1] != 0.f || std::abs(Direction[2] - Direction[0]) > 1.e-5f)
+	{
+		Msg("! [selftest] physics_friction_direction: diagonal slip with normal impact");
+		return false;
+	}
+
+	Contact.surface.mode = dContactApprox1;
+	dxBody Other{};
+	Other.lvel[0] = 1.f;
+	Other.lvel[2] = 1.f;
+	Other.avel[1] = 0.01f;
+	AlignFrictionToSlip(Contact, &Body, &Other);
+	if (Contact.surface.mode != dContactApprox1)
+	{
+		Msg("! [selftest] physics_friction_direction: near-rest drift");
+		return false;
+	}
+
+	Other.avel[1] = 1.f;
+	AlignFrictionToSlip(Contact, &Body, &Other);
+	if (!(Contact.surface.mode & dContactFDir1) || Direction[0] != 0.f || Direction[1] != 0.f || std::abs(Direction[2] - 1.f) > 1.e-5f)
+	{
+		Msg("! [selftest] physics_friction_direction: relative angular velocity");
+		return false;
+	}
+
+	Contact.surface.mode = dContactApprox1 | dContactFDir1 | dContactMu2;
+	Contact.surface.mu2 = 0.3f;
+	Contact.fdir1[2] = 1.f;
+	AlignFrictionToSlip(Contact, &Body, nullptr);
+	return Direction[0] == 0.f && Direction[1] == 0.f && Direction[2] == 1.f &&
+		Contact.surface.mu == 0.6f && Contact.surface.mu2 == 0.3f;
+}
+#endif
+
 IC static int CollideIntoGroup(dGeomID o1, dGeomID o2,dJointGroupID jointGroup,CPHIsland* world,const int &MAX_CONTACTS, bool SelfCollide = false)
 {
 	constexpr dReal SelfContactErp = 0.2f;
@@ -108,6 +209,7 @@ IC static int CollideIntoGroup(dGeomID o1, dGeomID o2,dJointGroupID jointGroup,C
 	int i;
 	
 
+	const bool AlignFriction = n > 0 && ph_console::FrictionFixesEnabled();
 	for(i = 0; i < n; ++i)
 	{
 		dContact				&c		=contacts[i];
@@ -262,13 +364,19 @@ IC static int CollideIntoGroup(dGeomID o1, dGeomID o2,dJointGroupID jointGroup,C
 		if	(do_collide && collided_contacts<MAX_CONTACTS)
 		{
 			++collided_contacts;
+			const dBodyID First = dGeomGetBody(g1);
+			const dBodyID Second = dGeomGetBody(g2);
+			if (AlignFriction)
+			{
+				AlignFrictionToSlip(c, First, Second);
+			}
 			#ifdef DEBUG
 			if( debug_output().ph_dbg_draw_mask().test(phDbgDrawContacts) )
 				debug_output().DBG_DrawContact(contact);
 			#endif
 			dJointID contact_joint	= dJointCreateContact(0, jointGroup, &c);
 			world->ConnectJoint(contact_joint);
-			dJointAttach			(contact_joint, dGeomGetBody(g1), dGeomGetBody(g2));
+			dJointAttach(contact_joint, First, Second);
 		}
 	}
 	return collided_contacts;

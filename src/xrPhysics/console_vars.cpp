@@ -7,6 +7,7 @@
 namespace
 {
 	xr_atomic_bool g_CollisionFixes{ true };
+	xr_atomic_bool g_FrictionFixes{ true };
 }
 
 bool ph_console::CollisionFixesEnabled()
@@ -17,6 +18,16 @@ bool ph_console::CollisionFixesEnabled()
 void ph_console::SetCollisionFixes(bool Enabled)
 {
 	g_CollisionFixes.store(Enabled, std::memory_order_relaxed);
+}
+
+bool ph_console::FrictionFixesEnabled()
+{
+	return g_FrictionFixes.load(std::memory_order_relaxed);
+}
+
+void ph_console::SetFrictionFixes(bool Enabled)
+{
+	g_FrictionFixes.store(Enabled, std::memory_order_relaxed);
 }
 
 bool	ph_console::g_bDebugDumpPhysicsStep		= 0;
