@@ -379,6 +379,15 @@ public:
 	virtual void GetPointVel(Fvector& res_vel, const Fvector& point) const override;
 	virtual void get_LinearVel(Fvector& velocity) const override;
 	virtual void get_AngularVel(Fvector& velocity) const override;
+	virtual bool HasBody() const override
+	{
+		return b3Body_IsValid(Body);
+	}
+	virtual void WakeBody() override;
+	virtual void GetBodyLocalVelocity(Fvector& Linear, Fvector& Angular) const override;
+	virtual void SetBodyLocalLinearVel(const Fvector& Linear) override;
+	virtual void SetBodyLocalAngularVel(const Fvector& Angular) override;
+	virtual void RotateBody(const Fvector& Axis, float Angle) override;
 
 	// CPHSynchronize
 	virtual void get_State(SPHNetState& state) override;
@@ -440,7 +449,7 @@ class CPHJoint : public CPhysicsJoint, public cphysics_scripted
 	void CreateNative();
 	void DestroyNative();
 	void UpdateMotor(bool Wake = true);
-	void UpdateLimits();
+	void UpdateLimits(bool Wake = true);
 
 	// The three Euler axes of a full_control joint: 0 and 2 are explicit, 1 is their
 	// cross product, exactly as the ODE AMotor computes it.
@@ -537,6 +546,16 @@ public:
 	}
 	virtual void SetForce(const float force, const int axis_num = -1) override;
 	virtual void SetVelocity(const float velocity = 0.f, const int axis_num = -1) override;
+	virtual bool HasNativeJoint() const override
+	{
+		return b3Joint_IsValid(Joint);
+	}
+	virtual float GetNativeParam(EParam Param, int AxisNum) override;
+	virtual void SetNativeParam(EParam Param, int AxisNum, float Value) override;
+	virtual void SetHingeAxisDynamic(const Fvector& Axis) override;
+	// Box3D wheel joints keep the axes perpendicular: there is no spin axis play.
+	virtual void SetWheelAxisPlay(float Play) override {}
+	virtual CPhysicsShell* JointShell() override;
 
 	virtual iphysics_scripted& get_scripted() override
 	{
@@ -881,6 +900,8 @@ public:
 		return PreferExactIntegration;
 	}
 	virtual void vis_update_activate() override;
+	virtual EWeldState GetWeldState(CPhysicsElement* Parent, CPhysicsElement* Child) override;
+	virtual IPHWeld* CreateWeld(CPhysicsElement* Parent, CPhysicsElement* Child) override;
 
 	virtual iphysics_scripted& get_scripted() override
 	{

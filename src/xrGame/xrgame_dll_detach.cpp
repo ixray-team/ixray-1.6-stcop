@@ -2,6 +2,7 @@
 #include "pch_script.h"
 #include "ai_space.h"
 #include "object_factory.h"
+#include "console_registrator.h"
 #include "ai/monsters/ai_monster_squad_manager.h"
 #include "../xrEngine/string_table.h"
 
@@ -66,6 +67,9 @@ void clean_game_globals()
 
 	// destroy object factory
 	xr_delete(g_object_factory);
+
+	// console commands must not outlive the script engine
+	ScriptConsole::ReleaseEngine(g_pScriptEngine);
 
 	// destroy ai space
 	xr_delete										(g_ai_space);

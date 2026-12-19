@@ -179,13 +179,13 @@ void CCar::SDoor::Init()
 		joint = nullptr;
 		return;
 	}
-	R_ASSERT2(dJointGetType(joint->GetDJoint())==dJointTypeHinge,"Wrong door joint!!! Only simple joint valid for a door and only one axis can be active, check other axes are zerro limited !!!");
+	R_ASSERT2(joint->IsHingeJoint(),"Wrong door joint!!! Only simple joint valid for a door and only one axis can be active, check other axes are zerro limited !!!");
 	joint->SetBackRef(&joint);
-	dJointGetHingeAxis(joint->GetDJoint(), (float*)&default_hinge_axis);
+	joint->GetAxisDirDynamic(0, default_hinge_axis);
 	joint->GetJointSDfactors(default_joint_sf, default_joint_df);
 	joint->GetAxisSDfactors(default_axis_sf, default_axis_df, 0);
 	Fvector door_axis;
-	dJointGetHingeAxis (joint->GetDJoint(), (float*) &door_axis);
+	joint->GetAxisDirDynamic(0, door_axis);
 	// A rigid door never plays these sounds, so only a jointed door creates them.
 	if (ini != nullptr && bone_name != nullptr &&
 		ini->section_exist("car_sound") && ini->line_exist("car_sound", "snd_volume"))
@@ -795,8 +795,8 @@ void CCar::SDoor::ApplyMotorNow(float Force, float Vel, EMotorWake Wake, bool Ho
 	}
 
 	hold_applied = Hold;
-	dJointSetHingeParam(joint->GetDJoint(), dParamFMax, Force);
-	dJointSetHingeParam(joint->GetDJoint(), dParamVel, Vel * pos_open);
+	joint->SetNativeParam(CPhysicsJoint::EParam::MaxForce, 0, Force);
+	joint->SetNativeParam(CPhysicsJoint::EParam::Velocity, 0, Vel * pos_open);
 }
 
 void CCar::SDoor::RequestAirResistance(float Linear, float Angular)
@@ -982,7 +982,7 @@ CPhysicsShell* CCar::SDoor::GetDoorShell() const
 {
 	if (joint != nullptr)
 	{
-		if (CPHShell* Shell = static_cast<CPHJoint*>(joint)->GetShell())
+		if (CPhysicsShell* Shell = joint->JointShell())
 			return Shell;
 
 		if (CPhysicsElement* Leaf = joint->PSecond_element())
@@ -1013,18 +1013,9 @@ bool CCar::SDoor::IsLatchPermanentlyImpossible() const
 	if (Parent->isFixed())
 		return true;
 
-	if (!Parent->isActive() || !Leaf->isActive())
-		return false;
-
-	const dBodyID ParentBody = Parent->get_body();
-	const dBodyID LeafBody = Leaf->get_body();
-	if (ParentBody == nullptr || LeafBody == nullptr ||
-		ParentBody->world == nullptr || LeafBody->world == nullptr)
-	{
-		return false;
-	}
-
-	return ParentBody->world != LeafBody->world;
+	// The physics backend decides whether the leaf and its parent were split apart for good.
+	CPhysicsShell* Shell = GetDoorShell();
+	return Shell != nullptr && Shell->GetWeldState(Parent, Leaf) == CPhysicsShell::EWeldState::Impossible;
 }
 
 bool CCar::SDoor::CanLatch() const
@@ -1040,25 +1031,10 @@ bool CCar::SDoor::CanLatch() const
 	if (Leaf == nullptr || Parent == nullptr || !Leaf->isActive() || !Parent->isActive())
 		return false;
 
-	const dBodyID LeafBody = Leaf->get_body();
-	const dBodyID ParentBody = Parent->get_body();
-	if (LeafBody == nullptr || LeafBody->world == nullptr ||
-		ParentBody == nullptr || ParentBody->world == nullptr)
-	{
-		return false;
-	}
-
-	if (LeafBody->world != ParentBody->world)
-		return false;
-
-	// The latch joint is owned by the door shell island; it can only be added
-	// while that island is active and holds the leaf body.
-	CPHShell* Shell = static_cast<CPHShell*>(GetDoorShell());
-	if (Shell == nullptr)
-		return false;
-
-	CPHIsland& Island = Shell->Island();
-	return Island.IsActive() && Island.DWorld() == LeafBody->world;
+	// The latch is owned by the door shell; the backend reports whether both
+	// bodies can be linked right now.
+	CPhysicsShell* Shell = GetDoorShell();
+	return Shell != nullptr && Shell->GetWeldState(Parent, Leaf) == CPhysicsShell::EWeldState::Ready;
 }
 
 bool CCar::SDoor::SnapLeafToClosedPose()
@@ -1102,29 +1078,14 @@ bool CCar::SDoor::TryLatch()
 
 	CPhysicsElement* Leaf = joint->PSecond_element();
 	CPhysicsElement* Parent = joint->PFirst_element();
-	const dBodyID ParentBody = Parent->get_body();
-	const dBodyID LeafBody = Leaf->get_body();
-	if (ParentBody == nullptr || LeafBody == nullptr || ParentBody->world == nullptr ||
-		LeafBody->world == nullptr || ParentBody->world != LeafBody->world)
-	{
-		return false;
-	}
-
-	CPHShell* Shell = static_cast<CPHShell*>(GetDoorShell());
+	CPhysicsShell* Shell = GetDoorShell();
 	if (Shell == nullptr)
 		return false;
 
-	CPHIsland& Island = Shell->Island();
-	if (!Island.IsActive() || Island.DWorld() != LeafBody->world)
-		return false;
-
-	dJointID NewJoint = dJointCreateFixed(0, 0);
+	IPHWeld* NewJoint = Shell->CreateWeld(Parent, Leaf);
 	if (NewJoint == nullptr)
 		return false;
 
-	dJointAttach(NewJoint, ParentBody, LeafBody);
-	dJointSetFixed(NewJoint);
-	Island.AddJoint(NewJoint);
 	LatchJoint = NewJoint;
 
 	// The hinge is no longer needed while the leaf is pinned, and it would
@@ -1134,8 +1095,8 @@ bool CCar::SDoor::TryLatch()
 
 	// The fixed joint holds the leaf; keep it enabled only when its parent is
 	// simulated, so a loaded sleeping shell is not woken by a single door leaf.
-	if (dBodyIsEnabled(ParentBody))
-		dBodyEnable(LeafBody);
+	if (Parent->isEnabled())
+		Leaf->WakeBody();
 
 	LatchMode = LatchFixed;
 	LatchPendingStart = 0;
@@ -1226,18 +1187,8 @@ void CCar::SDoor::RemoveLatchJoint()
 	if (LatchJoint == nullptr)
 		return;
 
-	// The joint was added to the door shell island; remove it through that
-	// island so its joint list and counts stay in sync. Raw ODE removal would
-	// leave a dangling entry in the island.
-	if (CPHIsland* OwnerIsland = static_cast<CPHIsland*>(LatchJoint->world))
-	{
-		VERIFY2(OwnerIsland->IsActive(), "removing a door latch joint while its island is merged");
-		if (OwnerIsland->IsActive())
-			OwnerIsland->RemoveJoint(LatchJoint);
-	}
-
-	dJointDestroy(LatchJoint);
-	LatchJoint = nullptr;
+	// The weld leaves the door shell it was added to as it is destroyed.
+	xr_delete(LatchJoint);
 }
 
 void CCar::SDoor::ClearDeferredPhysics()
@@ -1293,8 +1244,7 @@ void CCar::SDoor::UnlatchNow()
 		if (Leaf != nullptr && Leaf->isActive())
 		{
 			joint->Activate();
-			if (dBodyID LeafBody = Leaf->get_body())
-				dBodyEnable(LeafBody);
+			Leaf->WakeBody();
 		}
 	}
 }
@@ -1489,8 +1439,7 @@ void CCar::SDoor::ActivateHingeNow()
 	{
 		if (!joint->bActive)
 			joint->Activate();
-		if (dBodyID LeafBody = Leaf->get_body())
-			dBodyEnable(LeafBody);
+		Leaf->WakeBody();
 	}
 }
 
@@ -1499,15 +1448,14 @@ void CCar::SDoor::ApplyBreakHingeNow()
 	if (joint == nullptr || !joint->bActive)
 		return;
 
-	dVector3 v;
+	Fvector v;
 	float sf, df;
-	dJointID dj = joint->GetDJoint();
-	dJointGetHingeAxis(dj, v);
-	v[0] += 0.1f;
-	v[1] += 0.1f;
-	v[2] += 0.1f;
-	dNormalize3(v);
-	dJointSetHingeAxis(dj, v[0], v[1], v[2]);
+	joint->GetAxisDirDynamic(0, v);
+	v.x += 0.1f;
+	v.y += 0.1f;
+	v.z += 0.1f;
+	v.normalize();
+	joint->SetHingeAxisDynamic(v);
 	joint->GetJointSDfactors(sf, df);
 	sf /= 30.f;
 	df *= 8.f;
@@ -1529,8 +1477,7 @@ void CCar::SDoor::ApplyRepairHingeNow()
 	if (joint == nullptr || !joint->bActive)
 		return;
 
-	dJointID dj = joint->GetDJoint();
-	dJointSetHingeAxis(dj, default_hinge_axis.x, default_hinge_axis.y, default_hinge_axis.z);
+	joint->SetHingeAxisDynamic(default_hinge_axis);
 	joint->SetJointSDfactors(default_joint_sf, default_joint_df);
 	joint->SetAxisSDfactors(default_axis_sf, default_axis_df, 0);
 	joint->SetLimits(default_opened_angle, default_closed_angle, 0);
@@ -1601,12 +1548,12 @@ void CCar::SDoor::FlushDeferredPhysics()
 float CCar::SDoor::GetAngleRate()
 {
 	if (!joint || !joint->bActive) return 0.f;
-	return dJointGetHingeAngleRate(joint->GetDJoint());
+	return joint->GetAxisAngleRate(0);
 }
 float CCar::SDoor::GetAngle()
 {
 	if(!joint||!joint->bActive) return 0.f;
-	return dJointGetHingeAngle(joint->GetDJoint());
+	return joint->GetAxisAngle(0);
 }
 
 namespace CarDoorExit
@@ -3570,7 +3517,7 @@ void CCar::SEngineDoor::Switch(bool open, bool ForceMotion)
 		return;
 
 	const float Target = open ? opened_angle : closed_angle;
-	const float Delta = Target - dJointGetHingeAngle(joint->GetDJoint());
+	const float Delta = Target - joint->GetAxisAngle(0);
 	const float Speed = std::abs(velocity);
 
 	joint->SetForce(force, axis_num);

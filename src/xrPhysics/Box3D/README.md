@@ -57,3 +57,22 @@ The test covers initial synchronous cooking, asynchronous replacement, stable
 shapes, stale batch rejection, boundary ownership transfer, materials and
 instances, support removal, pending-task teardown/recreation, and native triangle
 reordering. Real-level streaming and teleport behavior still need gameplay testing.
+
+# Vehicles
+
+Car code reaches joints, bodies and contacts only through the backend-neutral
+interfaces (`CPhysicsJoint`, `CPhysicsElement`, `CPhysicsShell`, `CPHContact`).
+Box3D maps them as follows:
+
+- Native joint parameters (`GetNativeParam`/`SetNativeParam`) are the stored
+  hinge and wheel description. Wheel steering stays a spring to a target angle
+  advanced at the steering velocity; the spin axis has a velocity motor. Setting
+  a parameter does not wake the bodies, as in ODE.
+- The ODE fudge factor and CFM have no Box3D counterpart and are ignored.
+- Wheel joints keep their axes perpendicular: the axis play of broken wheels is
+  not simulated. A broken non-steering wheel still gets its wider steering-axis
+  stops.
+- Tire friction is isotropic: the higher of the longitudinal and lateral
+  coefficients is used, and the contact spring/damping scale is ignored.
+- A latched car door is a weld joint between the leaf and its parent body. It is
+  impossible only between elements of different shells.

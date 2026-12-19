@@ -641,14 +641,17 @@ void CPHJoint::SetFracture(float Force, float Torque)
 	TorqueThreshold = BreakThreshold(Torque * FractureTorqueFactor / ph_console::phBreakCommonFactor);
 }
 
-void CPHJoint::UpdateLimits()
+void CPHJoint::UpdateLimits(bool Wake)
 {
 	if (!b3Joint_IsValid(Joint))
 	{
 		return;
 	}
 
-	B3_SAFE(b3Joint_WakeBodies(Joint));
+	if (Wake)
+	{
+		B3_SAFE(b3Joint_WakeBodies(Joint));
+	}
 
 	switch (eType)
 	{
@@ -716,7 +719,10 @@ void CPHJoint::UpdateLimits()
 	default:
 		break;
 	}
-	B3_SAFE(b3Joint_WakeBodies(Joint));
+	if (Wake)
+	{
+		B3_SAFE(b3Joint_WakeBodies(Joint));
+	}
 }
 
 float CPHJoint::GetAxisAngle(int axis_num)
@@ -815,4 +821,94 @@ void CPHJoint::GetAxisDirDynamic(int num, Fvector& axis)
 void CPHJoint::GetAnchorDynamic(Fvector& anchor)
 {
 	GlobalAnchor(anchor);
+}
+
+// The native parameters of hinges and wheels live in the joint description: the Box3D joint is
+// rebuilt from it, and the hinge2 steering target follows the stored velocity (PhTune).
+float CPHJoint::GetNativeParam(EParam Param, int AxisNum)
+{
+	if (eType != hinge && eType != hinge2)
+	{
+		return 0.f;
+	}
+
+	const SAxis& Axis = Axes[clampr(AxisNum, 0, 2)];
+	switch (Param)
+	{
+	case EParam::LoStop:
+		return Axis.Low;
+	case EParam::HiStop:
+		return Axis.High;
+	case EParam::Velocity:
+		return Axis.Velocity;
+	case EParam::MaxForce:
+		return Axis.Force;
+	default:
+		// Box3D has no constraint fudge factor or CFM.
+		return 0.f;
+	}
+}
+
+void CPHJoint::SetNativeParam(EParam Param, int AxisNum, float Value)
+{
+	if (eType != hinge && eType != hinge2)
+	{
+		return;
+	}
+
+	SAxis& Axis = Axes[clampr(AxisNum, 0, 2)];
+	switch (Param)
+	{
+	case EParam::LoStop:
+		Axis.Low = Value;
+		UpdateLimits(false);
+		break;
+	case EParam::HiStop:
+		Axis.High = Value;
+		UpdateLimits(false);
+		break;
+	case EParam::Velocity:
+		Axis.Velocity = Value;
+		UpdateMotor(false);
+		break;
+	case EParam::MaxForce:
+		Axis.Force = Value;
+		UpdateMotor(false);
+		break;
+	default:
+		// Box3D has no constraint fudge factor or CFM.
+		break;
+	}
+}
+
+// ODE dJointSetHingeAxis also takes the current pose as the zero angle, as the rebuilt joint does.
+void CPHJoint::SetHingeAxisDynamic(const Fvector& Axis)
+{
+	if (eType != hinge || !b3Joint_IsValid(Joint))
+	{
+		return;
+	}
+
+	SAxis& HingeAxis = Axes[0];
+	if (First != nullptr && b3Body_IsValid(BodyOf(First)))
+	{
+		Fmatrix InvFirst;
+		InvFirst.invert(ElementForm(First));
+		InvFirst.transform_dir(HingeAxis.Direction, Axis);
+		HingeAxis.Vs = vs_first;
+	}
+	else
+	{
+		HingeAxis.Direction.set(Axis);
+		HingeAxis.Vs = vs_global;
+	}
+	HingeAxis.Direction.normalize_safe();
+
+	DestroyNative();
+	CreateNative();
+}
+
+CPhysicsShell* CPHJoint::JointShell()
+{
+	return OwnerShell;
 }

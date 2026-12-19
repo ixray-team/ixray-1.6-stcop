@@ -30,6 +30,8 @@ public:
 
 	float GetFriction() const;
 	void SetFriction(float Mu);
+	// Absolute friction Mu along the contact tangent Dir and Mu2 across it (car tires).
+	void SetDirectionalFriction(const Fvector& Dir, float Mu, float Mu2);
 	// Overrides the flotation drag of the dynamic body on this contact side.
 	// Used by vehicles to apply per-surface values from vehicles.ltx.
 	void SetFlotation(bool First, SGameMtl* Material, float Factor);

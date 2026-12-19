@@ -30,6 +30,16 @@ IPHWorld* physics_world()
 	return ph_world;
 }
 
+IPHWorld* GetCurrentPhysicsWorld()
+{
+	return ph_world;
+}
+
+void SetCurrentPhysicsWorld(IPHWorld* World)
+{
+	ph_world = static_cast<CPHWorld*>(World);
+}
+
 void  create_physics_world(bool mt, CObjectSpace* os, CObjectList* lo)
 {
 	ph_world = new CPHWorld(); //&commander

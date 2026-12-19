@@ -1789,3 +1789,89 @@ void CPHShell::dbg_draw_geometry	( float scale, u32 color, Flags32 flags /*= Fla
 }
 
 #endif
+
+namespace
+{
+	// A fixed joint owned by the island of the shell that made it.
+	class CPHFixedWeld final : public IPHWeld
+	{
+	public:
+		explicit CPHFixedWeld(dJointID InJoint) :
+			Joint(InJoint)
+		{
+		}
+
+		virtual ~CPHFixedWeld() override
+		{
+			// Remove the joint through its island so the island joint list and counts stay in
+			// sync; a raw ODE removal would leave a dangling entry there.
+			if (CPHIsland* OwnerIsland = static_cast<CPHIsland*>(Joint->world))
+			{
+				VERIFY2(OwnerIsland->IsActive(), "removing a weld joint while its island is merged");
+				if (OwnerIsland->IsActive())
+				{
+					OwnerIsland->RemoveJoint(Joint);
+				}
+			}
+			dJointDestroy(Joint);
+		}
+
+	private:
+		dJointID Joint;
+	};
+}
+
+CPhysicsShell::EWeldState CPHShell::GetWeldState(CPhysicsElement* Parent, CPhysicsElement* Child)
+{
+	if (Parent == nullptr || Child == nullptr)
+	{
+		return EWeldState::Impossible;
+	}
+
+	if (!Parent->isActive() || !Child->isActive())
+	{
+		return EWeldState::Pending;
+	}
+
+	const dBodyID ParentBody = Parent->get_body();
+	const dBodyID ChildBody = Child->get_body();
+	if (ParentBody == nullptr || ChildBody == nullptr || ParentBody->world == nullptr || ChildBody->world == nullptr)
+	{
+		return EWeldState::Pending;
+	}
+
+	// The bodies were split into separate islands: they are never stepped together again.
+	if (ParentBody->world != ChildBody->world)
+	{
+		return EWeldState::Impossible;
+	}
+
+	// The joint is owned by this shell island; it can only be added while that island is
+	// active and holds the child body.
+	CPHIsland& OwnIsland = Island();
+	if (!OwnIsland.IsActive() || OwnIsland.DWorld() != ChildBody->world)
+	{
+		return EWeldState::Pending;
+	}
+
+	return EWeldState::Ready;
+}
+
+IPHWeld* CPHShell::CreateWeld(CPhysicsElement* Parent, CPhysicsElement* Child)
+{
+	if (GetWeldState(Parent, Child) != EWeldState::Ready)
+	{
+		return nullptr;
+	}
+
+	dJointID Joint = dJointCreateFixed(0, 0);
+	if (Joint == nullptr)
+	{
+		return nullptr;
+	}
+
+	dJointAttach(Joint, Parent->get_body(), Child->get_body());
+	dJointSetFixed(Joint);
+	Island().AddJoint(Joint);
+	return new CPHFixedWeld(Joint);
+}

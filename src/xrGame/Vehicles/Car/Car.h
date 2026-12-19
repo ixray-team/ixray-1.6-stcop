@@ -167,8 +167,6 @@ class						CInventory;
 class						CSE_PHSkeleton;
 class						CCarTurret;
 class						CCustomDevice;
-struct						dxGeomUserData;
-struct						dSurfaceParameters;
 // defs
 
 #ifdef DEBUG
@@ -800,7 +798,7 @@ public:
 			SWheelCollisionParams			();
 		}									collision_params	;
 
-	IC	static	void			applywheelCollisionParams				(const dxGeomUserData *ud,bool& do_colide,CPHContact& cphc,SGameMtl* material_1,SGameMtl* material_2);
+	IC	static	void			applywheelCollisionParams				(bool OwnerIsFirst,bool& do_colide,CPHContact& cphc,SGameMtl* material_1,SGameMtl* material_2);
 		static	void			WheellCollisionCallback					(bool& do_colide,bool bo1,CPHContact& cphc,SGameMtl* material_1,SGameMtl* material_2)							;
 				
 				void 			Init									();//asumptions: bone_map is 1. ini parsed 2. filled in 3. bone_id is set 
@@ -917,7 +915,7 @@ public:
 		bool  limited;			//zero limited for idle steering drive
 		float GetSteerAngle()
 		{
-			return -pos_right*dJointGetHinge2Angle1 (pwheel->joint->GetDJoint());
+			return -pos_right*pwheel->joint->GetAxisAngle(0);
 		}
 		void	 Init		()						;
 		void	 SyncJointParams()						;
@@ -1049,7 +1047,7 @@ public:
 			LatchLegacy
 		};
 		ELatch			LatchMode;
-		dJointID		LatchJoint;
+		IPHWeld*		LatchJoint;
 		// Start time of the pending latch retry; bounds the retry before the
 		// door falls back to the legacy deactivation scheme.
 		u32				LatchPendingStart;

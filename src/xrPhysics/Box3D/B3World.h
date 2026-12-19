@@ -158,6 +158,10 @@ public:
 	}
 	virtual void Freeze() override;
 	virtual void UnFreeze() override;
+	virtual bool IsFreezed() override
+	{
+		return Frozen;
+	}
 	virtual void Step() override;
 	virtual void SetStep(float S) override;
 	virtual void StepNumIterations(int Iterations) override;

@@ -38,6 +38,8 @@ class IPHWorld:
 	virtual  void						set_default_contact_shotmark	(ContactCallbackFun	*f)				= 0;
 	virtual  void						set_default_character_contact_shotmark(ContactCallbackFun	*f)		= 0;
 	virtual  void						set_update_callback				( IPHWorldUpdateCallbck* cb)		= 0;
+	// One frame of stepping; the engine calls it through seqFrame.
+	virtual  void						OnFrame							()									= 0;
 #ifdef DEBUG
 	virtual  u16						ObjectsNumber					(bool UpdateOnly = false)			= 0;
 	virtual  void 						OnRender						()									= 0;

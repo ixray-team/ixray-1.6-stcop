@@ -515,8 +515,8 @@ void CCarTurret::OnMouseMove(int dx, int dy)
 		float d		= float(dx)*scale;
 		if(HasPhysical())
 		{
-			if(std::abs(rad2deg(dJointGetHingeParam(JointTurret->GetDJoint(), dParamLoStop)))+std::abs(rad2deg(dJointGetHingeParam(JointTurret->GetDJoint(), dParamHiStop))) < 360.0f && _valid(dJointGetHingeParam(JointTurret->GetDJoint(), dParamLoStop)))
-				clamp(h, dJointGetHingeParam(JointTurret->GetDJoint(), dParamLoStop), dJointGetHingeParam(JointTurret->GetDJoint(), dParamHiStop));
+			if(std::abs(rad2deg(JointTurret->GetNativeParam(CPhysicsJoint::EParam::LoStop, 0)))+std::abs(rad2deg(JointTurret->GetNativeParam(CPhysicsJoint::EParam::HiStop, 0))) < 360.0f && _valid(JointTurret->GetNativeParam(CPhysicsJoint::EParam::LoStop, 0)))
+				clamp(h, JointTurret->GetNativeParam(CPhysicsJoint::EParam::LoStop, 0), JointTurret->GetNativeParam(CPhysicsJoint::EParam::HiStop, 0));
 			clamp(d,-PI_DIV_8,PI_DIV_8);
 		}
 		else
@@ -532,8 +532,8 @@ void CCarTurret::OnMouseMove(int dx, int dy)
 		float d		= ((psMouseInvert)?-1:1)*float(dy)*scale*3.f/4.f;
 		if(HasPhysical())
 		{
-			if(std::abs(rad2deg(dJointGetHingeParam(JointGun->GetDJoint(), dParamLoStop)))+std::abs(rad2deg(dJointGetHingeParam(JointGun->GetDJoint(), dParamHiStop))) < 360.0f)
-				clamp(p, dJointGetHingeParam(JointGun->GetDJoint(), dParamLoStop)+EPS_L, dJointGetHingeParam(JointGun->GetDJoint(), dParamHiStop));
+			if(std::abs(rad2deg(JointGun->GetNativeParam(CPhysicsJoint::EParam::LoStop, 0)))+std::abs(rad2deg(JointGun->GetNativeParam(CPhysicsJoint::EParam::HiStop, 0))) < 360.0f)
+				clamp(p, JointGun->GetNativeParam(CPhysicsJoint::EParam::LoStop, 0)+EPS_L, JointGun->GetNativeParam(CPhysicsJoint::EParam::HiStop, 0));
 			clamp(d,-PI_DIV_8,PI_DIV_8);
 		}
 		else
@@ -584,8 +584,8 @@ void CCarTurret::WakePhysics()
 	if (WasParked)
 	{
 		// Resume aiming at the actual pose, including any drift under load.
-		m_cur_x_rot = m_tgt_x_rot = dJointGetHingeAngle(JointGun->GetDJoint());
-		m_cur_y_rot = m_tgt_y_rot = dJointGetHingeAngle(JointTurret->GetDJoint());
+		m_cur_x_rot = m_tgt_x_rot = JointGun->GetAxisAngle(0);
+		m_cur_y_rot = m_tgt_y_rot = JointTurret->GetAxisAngle(0);
 	}
 	if (WasParked || !JointGun->PSecond_element()->isEnabled() ||
 		!JointTurret->PSecond_element()->isEnabled())
@@ -614,10 +614,10 @@ void CCarTurret::ParkPhysics()
 
 	// Brake only relative hinge motion. Both bodies keep moving with the chassis.
 	const float Torque = m_pcar->m_pPhysicsShell->getMass() * physics_world()->Gravity() * 0.5f;
-	dJointSetHingeParam(JointGun->GetDJoint(), dParamVel, 0.f);
-	dJointSetHingeParam(JointGun->GetDJoint(), dParamFMax, m_fGunForcMult_x * Torque);
-	dJointSetHingeParam(JointTurret->GetDJoint(), dParamVel, 0.f);
-	dJointSetHingeParam(JointTurret->GetDJoint(), dParamFMax, m_fGunForcMult_y * Torque);
+	JointGun->SetNativeParam(CPhysicsJoint::EParam::Velocity, 0, 0.f);
+	JointGun->SetNativeParam(CPhysicsJoint::EParam::MaxForce, 0, m_fGunForcMult_x * Torque);
+	JointTurret->SetNativeParam(CPhysicsJoint::EParam::Velocity, 0, 0.f);
+	JointTurret->SetNativeParam(CPhysicsJoint::EParam::MaxForce, 0, m_fGunForcMult_y * Torque);
 	m_bPhysicsParked = true;
 }
 
@@ -650,8 +650,8 @@ void CCarTurret::PhDataUpdate()
 			}
 		}
 
-		m_cur_x_rot = dJointGetHingeAngle(JointGun->GetDJoint());
-		m_cur_y_rot = dJointGetHingeAngle(JointTurret->GetDJoint());
+		m_cur_x_rot = JointGun->GetAxisAngle(0);
+		m_cur_y_rot = JointTurret->GetAxisAngle(0);
 
 		if(!m_bRelative_link_y)m_bMouseMoving_x = true;
 		if(!m_bRelative_link_x)m_bMouseMoving_y = true;
@@ -696,10 +696,10 @@ void CCarTurret::PhDataUpdate()
 		m_destEnemyDir.setHP(m_bMouseMoving_x ? m_destEnemyDir.getH() : yh, m_bMouseMoving_y ? m_destEnemyDir.getP() : xp);
 
 
-		if(std::abs(dJointGetHingeAngleRate(JointGun->GetDJoint())) > EPS_L)
+		if(std::abs(JointGun->GetAxisAngleRate(0)) > EPS_L)
 			JointGun->PSecond_element()->Enable();
 
-		if(std::abs(dJointGetHingeAngleRate(JointTurret->GetDJoint())) > EPS_L)
+		if(std::abs(JointTurret->GetAxisAngleRate(0)) > EPS_L)
 			JointTurret->PSecond_element()->Enable();
 
 		float world_gravity = physics_world()->Gravity();
@@ -731,13 +731,13 @@ void CCarTurret::PhDataUpdate()
 		{// x angle
 			m_i_bind_x_xform.transform_dir(dep); dep.normalize();
 			m_tgt_x_rot = angle_normalize_signed(m_bind_x_rot+dep.getP());
-			if(std::abs(rad2deg(dJointGetHingeParam(JointGun->GetDJoint(), dParamLoStop)))+std::abs(rad2deg(dJointGetHingeParam(JointGun->GetDJoint(), dParamHiStop))) < 360.0f)
-				clamp(m_tgt_x_rot,dJointGetHingeParam(JointGun->GetDJoint(), dParamLoStop)+EPS_L, dJointGetHingeParam(JointGun->GetDJoint(), dParamHiStop));
+			if(std::abs(rad2deg(JointGun->GetNativeParam(CPhysicsJoint::EParam::LoStop, 0)))+std::abs(rad2deg(JointGun->GetNativeParam(CPhysicsJoint::EParam::HiStop, 0))) < 360.0f)
+				clamp(m_tgt_x_rot,JointGun->GetNativeParam(CPhysicsJoint::EParam::LoStop, 0)+EPS_L, JointGun->GetNativeParam(CPhysicsJoint::EParam::HiStop, 0));
 		}
 
-		dJointSetHingeParam(JointGun->GetDJoint(), dParamFMax, m_fGunForcMult_x*m_pcar->m_pPhysicsShell->getMass()*world_gravity*0.5f);
-		dJointSetHingeParam(JointGun->GetDJoint(), dParamVel, CalculateJointVelocity(
-			angle_difference_signed(m_tgt_x_rot, dJointGetHingeAngle(JointGun->GetDJoint())),
+		JointGun->SetNativeParam(CPhysicsJoint::EParam::MaxForce, 0, m_fGunForcMult_x*m_pcar->m_pPhysicsShell->getMass()*world_gravity*0.5f);
+		JointGun->SetNativeParam(CPhysicsJoint::EParam::Velocity, 0, CalculateJointVelocity(
+			angle_difference_signed(m_tgt_x_rot, JointGun->GetAxisAngle(0)),
 			m_fGunVelMult_x,
 			JointGun->PSecond_element()->getMass()));
 
@@ -746,13 +746,13 @@ void CCarTurret::PhDataUpdate()
 		{// x angle
 			m_i_bind_y_xform.transform_dir(dep); dep.normalize();
 			m_tgt_y_rot = angle_normalize_signed(m_bind_y_rot+dep.getH());
-			if(std::abs(rad2deg(dJointGetHingeParam(JointTurret->GetDJoint(), dParamLoStop)))+std::abs(rad2deg(dJointGetHingeParam(JointTurret->GetDJoint(), dParamHiStop))) < 360.0f && _valid(dJointGetHingeParam(JointTurret->GetDJoint(), dParamLoStop)))
-				clamp(m_tgt_y_rot, dJointGetHingeParam(JointTurret->GetDJoint(), dParamLoStop), dJointGetHingeParam(JointTurret->GetDJoint(), dParamHiStop));
+			if(std::abs(rad2deg(JointTurret->GetNativeParam(CPhysicsJoint::EParam::LoStop, 0)))+std::abs(rad2deg(JointTurret->GetNativeParam(CPhysicsJoint::EParam::HiStop, 0))) < 360.0f && _valid(JointTurret->GetNativeParam(CPhysicsJoint::EParam::LoStop, 0)))
+				clamp(m_tgt_y_rot, JointTurret->GetNativeParam(CPhysicsJoint::EParam::LoStop, 0), JointTurret->GetNativeParam(CPhysicsJoint::EParam::HiStop, 0));
 		}
 
-		dJointSetHingeParam(JointTurret->GetDJoint(), dParamFMax, m_fGunForcMult_y*m_pcar->m_pPhysicsShell->getMass()*world_gravity*0.5f);
-		dJointSetHingeParam(JointTurret->GetDJoint(), dParamVel, CalculateJointVelocity(
-			angle_difference_signed(m_tgt_y_rot, dJointGetHingeAngle(JointTurret->GetDJoint())),
+		JointTurret->SetNativeParam(CPhysicsJoint::EParam::MaxForce, 0, m_fGunForcMult_y*m_pcar->m_pPhysicsShell->getMass()*world_gravity*0.5f);
+		JointTurret->SetNativeParam(CPhysicsJoint::EParam::Velocity, 0, CalculateJointVelocity(
+			angle_difference_signed(m_tgt_y_rot, JointTurret->GetAxisAngle(0)),
 			m_fGunVelMult_y,
 			JointTurret->PSecond_element()->getMass()));
 

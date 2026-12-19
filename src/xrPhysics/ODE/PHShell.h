@@ -229,6 +229,8 @@ public:
 	IC			void				SetObjVsShellTransform			(const Fmatrix & root_transform);
 //CPHObject	 
 	virtual	void				vis_update_activate				() override;
+	virtual	EWeldState			GetWeldState					(CPhysicsElement* Parent, CPhysicsElement* Child) override;
+	virtual	IPHWeld*			CreateWeld						(CPhysicsElement* Parent, CPhysicsElement* Child) override;
 	virtual	void				vis_update_deactivate	  		() override;
 	virtual	void				PureStep						(float step) override;
 	virtual	void				CollideAll						() override;

@@ -1649,3 +1649,66 @@ void	CPHElement::	dbg_draw_geometry( float scale, u32 color, Flags32 flags /*= F
 //	m_fratures_holder->m_fractures
 //	m_fratures_holder->Fracture()
 //}
+
+void CPHElement::WakeBody()
+{
+	if (m_body != nullptr)
+	{
+		dBodyEnable(m_body);
+	}
+}
+
+void CPHElement::GetBodyLocalVelocity(Fvector& Linear, Fvector& Angular) const
+{
+	if (m_body == nullptr)
+	{
+		Linear.set(0.f, 0.f, 0.f);
+		Angular.set(0.f, 0.f, 0.f);
+		return;
+	}
+
+	const dReal* Lin = dBodyGetLinearVel(m_body);
+	const dReal* Ang = dBodyGetAngularVel(m_body);
+	dVector3 Result;
+	dBodyVectorFromWorld(m_body, Lin[0], Lin[1], Lin[2], Result);
+	Linear.set(Result[0], Result[1], Result[2]);
+	dBodyVectorFromWorld(m_body, Ang[0], Ang[1], Ang[2], Result);
+	Angular.set(Result[0], Result[1], Result[2]);
+}
+
+void CPHElement::SetBodyLocalLinearVel(const Fvector& Linear)
+{
+	if (m_body == nullptr)
+	{
+		return;
+	}
+
+	dVector3 Result;
+	dBodyVectorToWorld(m_body, Linear.x, Linear.y, Linear.z, Result);
+	dBodySetLinearVel(m_body, Result[0], Result[1], Result[2]);
+}
+
+void CPHElement::SetBodyLocalAngularVel(const Fvector& Angular)
+{
+	if (m_body == nullptr)
+	{
+		return;
+	}
+
+	dVector3 Result;
+	dBodyVectorToWorld(m_body, Angular.x, Angular.y, Angular.z, Result);
+	dBodySetAngularVel(m_body, Result[0], Result[1], Result[2]);
+}
+
+void CPHElement::RotateBody(const Fvector& Axis, float Angle)
+{
+	if (m_body == nullptr)
+	{
+		return;
+	}
+
+	dQuaternion Correction, Result;
+	dQFromAxisAndAngle(Correction, Axis.x, Axis.y, Axis.z, Angle);
+	dQMultiply0(Result, Correction, dBodyGetQuaternion(m_body));
+	dBodySetQuaternion(m_body, Result);
+}
