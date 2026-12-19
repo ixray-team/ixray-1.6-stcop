@@ -1143,9 +1143,12 @@ void CWeapon::LoadReloadShellBindings()
 					Msg("! [%s]: missing %s parameters [%s]", ReloadShellHudSection.c_str(), Key.c_str(), Section);
 					continue;
 				}
-				Binding.Speed = pSettings->read_if_exists<float>(Section, "shell_ejection_speed", 0.f);
+				if (pSettings->line_exist(Section, "shell_ejection_speed"))
+				{
+					Binding.Speed = pSettings->r_float(Section, "shell_ejection_speed");
+				}
 				Binding.Dispersion = pSettings->read_if_exists<float>(Section, "shell_ejection_dispersion_angle", 0.f);
-				if (!_valid(Binding.Speed) || Binding.Speed < 0.f || !_valid(Binding.Dispersion)
+				if ((Binding.Speed && (!_valid(*Binding.Speed) || *Binding.Speed < 0.f)) || !_valid(Binding.Dispersion)
 					|| (pSettings->line_exist(Section, "shell_dir") && !ReadShellDirection(Section, Binding.Direction)))
 				{
 					Msg("! [%s]: invalid shell ejection parameters for %s", Section, Key.c_str());
@@ -5327,25 +5330,37 @@ void CWeapon::EjectReloadShells(const motion_marks& Mark)
 		Pose.i.crossproduct(Pose.j, Pose.k).normalize_safe();
 		Pose.j.crossproduct(Pose.k, Pose.i);
 
-		Fvector Direction = Pose.k;
-		if (Binding.Direction.square_magnitude() > 0.f)
+		const float Speed = Binding.Speed.value_or(0.f);
+		Fvector Direction = Speed > 0.f ? Pose.k : zero_vel;
+		if (Speed > 0.f && Binding.Direction.square_magnitude() > 0.f)
 		{
 			get_ParticlesXFORM().transform_dir(Direction, Binding.Direction);
 			Direction.normalize_safe();
 		}
-		else if (Binding.Speed > 0.f)
+		else if (!Binding.Speed || Speed > 0.f)
 		{
+			Fvector Linear = zero_vel, Angular = zero_vel;
 			const float Elapsed = (float(Device.dwTimeGlobal) - float(m_dwMotionStartTm)) / 1000.f;
 			for (auto It = Mark.intervals.rbegin(); It != Mark.intervals.rend(); ++It)
 			{
 				if (It->first <= Elapsed)
 				{
-					g_player_hud->ShellMotionDirection(*Hud, Bone, It->first, Direction);
+					g_player_hud->ShellMotion(*Hud, Bone, It->first, Linear, Angular, Binding.Speed ? nullptr : &Pose);
 					break;
 				}
 			}
+			if (!Binding.Speed)
+			{
+				// Reuse the two spawn vectors for linear and angular velocity.
+				SpawnShell(Linear, *ShellSection, Pose, ALife::INVALID_OBJECT_ID, Angular, 0.f, 0.f);
+				continue;
+			}
+			if (Linear.square_magnitude() > EPS_S)
+			{
+				Direction.normalize_safe(Linear);
+			}
 		}
-		SpawnShell(zero_vel, *ShellSection, Pose, ALife::INVALID_OBJECT_ID, Direction, Binding.Speed, Binding.Dispersion);
+		SpawnShell(zero_vel, *ShellSection, Pose, ALife::INVALID_OBJECT_ID, Direction, Speed, Binding.Dispersion);
 	}
 }
 
