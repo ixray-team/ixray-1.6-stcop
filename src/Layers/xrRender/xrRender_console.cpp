@@ -757,6 +757,8 @@ void		xrRender_initconsole	()
 
 #if RENDER == R_R4
 #ifdef IXR_WINDOWS
+	extern int TextureTargetResolution;
+	CMD4(CCC_Integer, "render.experemental.target_res", &TextureTargetResolution, 256, D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION);
 	CMD1(CCC_DxgiFrameLatency, "r4_dxgi_frame_latency");
 #endif
 	CMD4(CCC_Integer, "r4_sun_shadow_cache", &g_SunShadowCacheMode, 0, 2);
