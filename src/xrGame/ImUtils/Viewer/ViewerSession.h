@@ -40,7 +40,7 @@ class CActor;
 extern CActor* g_actor;
 extern CActor* g_actor_single;
 class CAI_Space;
-class CPHWorld;
+class IPHWorld;
 class xrServer;
 class player_hud;
 class CCustomHUD;
@@ -634,7 +634,7 @@ namespace ImUtils::Viewer
 		// the sandbox gets its own AI-map/graph/patrol/cover state and its own
 		// ODE world instead of touching the primary session's globals.
 		CAI_Space*          SessionAiSpace = nullptr;
-		CPHWorld*           SessionPhysicsWorld = nullptr;
+		IPHWorld*           SessionPhysicsWorld = nullptr;
 		// Session-owned player HUD object: load_default()ed at creation, weapon
 		// hud sections load into it on demand through the actor's own logic.
 		// Actor code paths reach g_player_hud unconditionally, so a parallel
@@ -686,7 +686,7 @@ namespace ImUtils::Viewer
 	// for the duration of its pump/tick/spawn and restores it on scope exit.
 	// The same lending covers the actor globals (g_actor/g_actor_single/
 	// GActorInterface), the AI space (g_ai_space) and the physics world
-	// (ph_world): a parallel session owns its own instances of each, and the
+	// (GetCurrentPhysicsWorld): a parallel session owns its own instances of each, and the
 	// rest of the engine (menu, primary game, HUD update in on_idle) never
 	// sees them. Out-of-line in ViewerSession.cpp to keep the heavy AI/physics
 	// includes out of this header. The level filesystem alias and current level
@@ -704,7 +704,7 @@ namespace ImUtils::Viewer
 		IGame_Actor* PrevActorItf = nullptr;
 		CAI_Space* PrevAiSpace = nullptr;
 		CScriptEngine* PrevScriptEngine = nullptr;
-		CPHWorld* PrevPhysicsWorld = nullptr;
+		IPHWorld* PrevPhysicsWorld = nullptr;
 		player_hud* PrevPlayerHud = nullptr;
 		CCustomHUD* PrevHud = nullptr;
 		IGame_CustomUI* PrevGameUI = nullptr;

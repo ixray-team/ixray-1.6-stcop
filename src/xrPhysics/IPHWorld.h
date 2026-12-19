@@ -39,6 +39,8 @@ class IPHWorld:
 	virtual  void						set_default_contact_shotmark	(ContactCallbackFun	*f)				= 0;
 	virtual  void						set_default_character_contact_shotmark(ContactCallbackFun	*f)		= 0;
 	virtual  void						set_update_callback				( IPHWorldUpdateCallbck* cb)		= 0;
+	// One frame of stepping; the engine calls it through seqFrame, a parallel viewer session directly.
+	virtual  void						OnFrame							()									= 0;
 #ifdef DEBUG
 	virtual  u16						ObjectsNumber					(bool UpdateOnly = false)			= 0;
 	virtual  void 						OnRender						()									= 0;
@@ -47,6 +49,12 @@ class IPHWorld:
 };
 
 extern "C" XRPHYSICS_API	IPHWorld *			physics_world();
+// The backend's own current world, without the level services lookup of physics_world().
+// Viewer sessions lend their world through it for a scope.
+XRPHYSICS_API	IPHWorld*			GetCurrentPhysicsWorld();
+XRPHYSICS_API	void				SetCurrentPhysicsWorld(IPHWorld* World);
+// Releases the backend's global collision classes when xrGame unloads.
+XRPHYSICS_API	void				CleanupPhysicsGeometryClasses();
 class CObjectSpace;
 class CObjectList;
 class CRenderDeviceBase;

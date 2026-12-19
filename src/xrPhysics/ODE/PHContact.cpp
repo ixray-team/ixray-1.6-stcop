@@ -192,3 +192,13 @@ void CPHContact::ScaleSpringDamping(float Spring, float Damping)
 	// HACK: matches the original car wheel code, which passes soft_cfm as both cfm and erp.
 	MulSprDmp(Contact.surface.soft_cfm, Contact.surface.soft_cfm, Spring, Damping);
 }
+
+void CPHContact::SetDirectionalFriction(const Fvector& Dir, float Mu, float Mu2)
+{
+	Contact.surface.mode |= dContactFDir1 | dContactMu2;
+	Contact.fdir1[0] = Dir.x;
+	Contact.fdir1[1] = Dir.y;
+	Contact.fdir1[2] = Dir.z;
+	Contact.surface.mu = Mu;
+	Contact.surface.mu2 = Mu2;
+}

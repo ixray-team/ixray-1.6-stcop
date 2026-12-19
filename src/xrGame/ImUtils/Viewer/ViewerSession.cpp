@@ -33,7 +33,7 @@ extern ENGINE_API ref_light precache_light;
 #include "../../ui/UIWorldSpace.h"
 #include "../../GamePersistent.h"
 
-#include "../../../xrPhysics/ODE/PHWorld.h"
+#include "../../../xrPhysics/IPHWorld.h"
 #include "../../../xrCore/Collision/ISpatial.h"
 #include "../../../xrSound/New/SoundMixerInternal.h"
 #include "../../../xrEngine/CustomHUD.h"
@@ -455,7 +455,7 @@ namespace ViewerSessionDetail
 		return level;
 	}
 
-	bool SupportsPhysicalSpawn(const CLevel& level, CPHWorld* world)
+	bool SupportsPhysicalSpawn(const CLevel& level, IPHWorld* world)
 	{
 		return world != nullptr && !world->IsFreezed() && level.GetResourceState(ELevelResource::Collision) == EResourceState::Ready;
 	}
@@ -667,8 +667,8 @@ CLevelSlotGuard::CLevelSlotGuard(CViewerSession* session, CLevel* level, bool pr
 		if (sessionScript != nullptr || level->HasLevelResource(ELevelResource::LevelScripts))
 			g_pScriptEngine = sessionScript;
 	}
-	PrevPhysicsWorld = ph_world;
-	ph_world = session != nullptr ? session->SessionPhysicsWorld : nullptr;
+	PrevPhysicsWorld = GetCurrentPhysicsWorld();
+	SetCurrentPhysicsWorld(session != nullptr ? session->SessionPhysicsWorld : nullptr);
 	PrevPlayerHud = g_player_hud;
 	g_player_hud = session != nullptr ? session->SessionPlayerHud : nullptr;
 	PrevHud = g_hud;
@@ -709,14 +709,14 @@ CLevelSlotGuard::~CLevelSlotGuard()
 		Session->SessionActor = g_actor;
 		Session->SessionActorSingle = g_actor_single;
 		Session->SessionActorItf = GActorInterface;
-		Session->SessionPhysicsWorld = ph_world;
+		Session->SessionPhysicsWorld = GetCurrentPhysicsWorld();
 		Session->SessionGameUI = Session->SessionHudManager != nullptr && Session->SessionHudManager->GetGameUI() != nullptr ? Session->SessionHudManager->GetGameUI() : g_pGameCustom;
 		Session->SessionHudManager = static_cast<::CHUDManager*>(g_hud);
 		if (Session->SessionLevel != nullptr)
 		{
 			SLevelServices& services = Session->SessionLevel->Services;
 			services.Actor = g_actor;
-			services.Physics = ph_world;
+			services.Physics = GetCurrentPhysicsWorld();
 			services.ScriptEngine = g_pScriptEngine;
 			services.Environment = g_pGamePersistent->pEnvironment;
 			services.Hud = g_hud;
@@ -758,7 +758,7 @@ CLevelSlotGuard::~CLevelSlotGuard()
 	GActorInterface = PrevActorItf;
 	g_ai_space = PrevAiSpace;
 	g_pScriptEngine = PrevScriptEngine;
-	ph_world = PrevPhysicsWorld;
+	SetCurrentPhysicsWorld(PrevPhysicsWorld);
 	g_player_hud = PrevPlayerHud;
 	g_hud = PrevHud;
 	g_pGameCustom = PrevGameUI;

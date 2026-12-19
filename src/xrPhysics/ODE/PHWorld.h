@@ -11,7 +11,6 @@ struct	SGameMtlPair;
 struct	SPHNetState;
 class	CPHSynchronize;
 typedef  xr_vector<std::pair<CPHSynchronize*,SPHNetState> > V_PH_WORLD_STATE;
-XRPHYSICS_API void CleanupPhysicsGeometryClasses();
 class CPHMesh {
 	dGeomID Geom;
 public:

@@ -87,19 +87,16 @@ CCar::SWheel::SWheelCollisionParams::SWheelCollisionParams()
 		pwheel = NULL;
 }
 
-IC void CCar::SWheel::applywheelCollisionParams(const dxGeomUserData *ud,bool& do_colide,CPHContact& cphc,SGameMtl* material_1,SGameMtl* material_2)
+IC void CCar::SWheel::applywheelCollisionParams(bool OwnerIsFirst,bool& do_colide,CPHContact& cphc,SGameMtl* material_1,SGameMtl* material_2)
 {
-	dContact& c = cphc.Native();
-	if(ud&&ud->object_callbacks&&ud->object_callbacks->HasCallback(WheellCollisionCallback))
+	if(cphc.HasObjectCallback(OwnerIsFirst, WheellCollisionCallback))
 	{
-		SWheelCollisionParams	&cp	=		*((SWheelCollisionParams*)(ud->callback_data))	;
-		dSurfaceParameters		&sp	=		c.surface										;
-		//if(cp.pwheel->drive_wheel)
-			sp.mode |= dContactFDir1 | dContactMu2;
-		//else
+		SWheelCollisionParams	&cp	=		*((SWheelCollisionParams*)(cphc.GetCallbackData(OwnerIsFirst)))	;
+		float Mu = 0.f;
+		float Mu2 = 0.f;
 		// The contact normal is needed both for the physically correct wheel
 		// direction and for projecting the legacy directions onto the plane.
-		Fvector contact_normal = cast_fv(c.geom.normal);
+		Fvector contact_normal = cphc.GetNormal();
 		const bool ContactNormalValid = safe_normalize(contact_normal);
 
 		Fvector fdir{};
@@ -169,10 +166,6 @@ IC void CCar::SWheel::applywheelCollisionParams(const dxGeomUserData *ud,bool& d
 			safe_normalize(fdir);
 		}
 
-		c.fdir1[0] = fdir.x;
-		c.fdir1[1] = fdir.y;
-		c.fdir1[2] = fdir.z;
-
 		if (!(cp.buxe || cp.breaking || cp.slide))
 			cp.pwheel->tire_particle_scale = cp.pwheel->tire_particle_scale + (cp.pwheel->tire_particle_scale_min - cp.pwheel->tire_particle_scale) * 2.f * 0.4f * fixed_step;
 		else
@@ -181,8 +174,6 @@ IC void CCar::SWheel::applywheelCollisionParams(const dxGeomUserData *ud,bool& d
 			else
 				cp.pwheel->tire_particle_scale = cp.pwheel->tire_particle_scale + (cp.pwheel->tire_particle_scale_max - cp.pwheel->tire_particle_scale) * 0.5f * 0.4f * fixed_step;
 
-		const dxGeomUserData* Geom1UserData = retrieveGeomUserData(c.geom.g1);
-		const bool OwnerIsFirst = (ud == Geom1UserData);
 		SGameMtl* SurfaceMaterial = OwnerIsFirst ? material_2 : material_1;
 		cp.surface_material = SurfaceMaterial;
 		cp.surface_flotation = SurfaceMaterial ? SurfaceMaterial->fFlotationFactor : 1.f;
@@ -242,16 +233,16 @@ IC void CCar::SWheel::applywheelCollisionParams(const dxGeomUserData *ud,bool& d
 			cphc.SetFlotation(OwnerIsFirst, SurfaceMaterial, cp.surface_flotation);
 		}
 
-		sp.mu						=		MaterialFriction								;
-		sp.mu						*=		cp.mu_factor									;
+		Mu							=		MaterialFriction								;
+		Mu							*=		cp.mu_factor									;
 		if (material_2 || !material_1)
 		{
 			// Rain only wets the tire. A wheel touching or submerged in water
 			// is already handled by the water drag and must keep its grip.
 			const bool WheelInWater = LiquidSurface || (cp.pwheel && cp.pwheel->InWater);
 			if (!WheelInWater)
-				sp.mu					*=		cp.friction_rain_factor;
-			sp.mu						*=		cp.friction_nitro_factor;
+				Mu						*=		cp.friction_rain_factor;
+			Mu							*=		cp.friction_nitro_factor;
 		}
 		if (cp.pwheel->car && cp.pwheel && material_2 && material_1 && !material_2->Flags.test(SGameMtl::flPassable) && !material_1->Flags.test(SGameMtl::flPassable))
 		{
@@ -263,7 +254,7 @@ IC void CCar::SWheel::applywheelCollisionParams(const dxGeomUserData *ud,bool& d
 			// Grass is stamped only from the real ground contacts. Keep the
 			// average contact point of the current physics step; wall/water
 			// contacts are ignored.
-			const Fvector ContactNormal = cast_fv(c.geom.normal);
+			const Fvector& ContactNormal = cphc.GetNormal();
 			if (LevelContact && !LiquidSurface && fabsf(ContactNormal.y) >= 0.25f)
 			{
 				const u64 Step = physics_world()->StepsNum();
@@ -273,48 +264,49 @@ IC void CCar::SWheel::applywheelCollisionParams(const dxGeomUserData *ud,bool& d
 					cp.contact_position.set(0.f, 0.f, 0.f);
 					cp.contact_count = 0;
 				}
-				cp.contact_position.add(cast_fv(c.geom.pos));
+				cp.contact_position.add(cphc.GetPosition());
 				++cp.contact_count;
 			}
 
-			cp.pwheel->Play(cast_fv(c.geom.pos), material_1->GetID(), material_2->GetID(), !!(cp.buxe || cp.breaking || cp.slide));
+			cp.pwheel->Play(cphc.GetPosition(), material_1->GetID(), material_2->GetID(), !!(cp.buxe || cp.breaking || cp.slide));
 		}
 
 		if (!cp.pwheel->steer_wheel)
 		{
 			//if(vel_current > 0.f && vel_total > 0.f && _abs(dJointGetHinge2Param(cp.pwheel->joint->GetDJoint(), dParamVel2)) > 5.0f)
 
-			sp.mu2 = cp.pwheel->car->m_friction2_nonsteering_wheels * sp.mu;//если ведущее то 2 направления трения одно в направлении колеса другое по направлению движения
+			Mu2 = cp.pwheel->car->m_friction2_nonsteering_wheels * Mu;//если ведущее то 2 направления трения одно в направлении колеса другое по направлению движения
 		}
 		else
 		{
-			sp.mu2 = cp.pwheel->car->m_friction2_steering_wheels * sp.mu;
+			Mu2 = cp.pwheel->car->m_friction2_steering_wheels * Mu;
 			if (cp.pwheel->car->brp && (cp.pwheel->wheel_state == wheel_left || cp.pwheel->wheel_state == wheel_right))
-				sp.mu2 *= cp.pwheel->car->m_friction2_brp_boost;
+				Mu2 *= cp.pwheel->car->m_friction2_brp_boost;
 		}
 
-		sp.mu *= cp.friction_slip_factor;
-		sp.mu2 *= cp.friction2_slip_factor;
+		Mu *= cp.friction_slip_factor;
+		Mu2 *= cp.friction2_slip_factor;
 
 #if defined(DEBUG) || defined(DEBUG_DRAW)
 		if (!rs_car_anti_gravity)
 		{
 			// Without anti-gravity the car is twice as heavy; halve the tire
 			// grip so the debug test reflects the increased load.
-			sp.mu *= 0.5f;
-			sp.mu2 *= 0.5f;
+			Mu *= 0.5f;
+			Mu2 *= 0.5f;
 		}
 #endif
 
 		if (cp.pwheel->IsBroken())
 		{
-			sp.mu *= BrokenWheelGripFactor;
-			sp.mu2 *= BrokenWheelGripFactor;
+			Mu *= BrokenWheelGripFactor;
+			Mu2 *= BrokenWheelGripFactor;
 		}
 
-		cp.current_friction_factor = sp.mu;
-		cp.current_friction2_factor = sp.mu2;
-		MulSprDmp(sp.soft_cfm,sp.soft_cfm,cp.spring_factor,cp.damping_factor)				;
+		cp.current_friction_factor = Mu;
+		cp.current_friction2_factor = Mu2;
+		cphc.SetDirectionalFriction(fdir, Mu, Mu2);
+		cphc.ScaleSpringDamping(cp.spring_factor, cp.damping_factor);
 	}
 }
 
@@ -335,12 +327,8 @@ void  CCar::SWheel::WheellCollisionCallback(bool& do_colide,bool bo1,CPHContact&
 		}
 	}
 
-	dContact& c = cphc.Native();
-	dxGeomUserData					*ud1			=			retrieveGeomUserData(c.geom.g1)	;
-	dxGeomUserData					*ud2			=			retrieveGeomUserData(c.geom.g2)	;
-
-	applywheelCollisionParams		(ud1,do_colide,cphc,material_1,material_2)						;
-	applywheelCollisionParams		(ud2,do_colide,cphc,material_1,material_2)						;
+	applywheelCollisionParams		(true,do_colide,cphc,material_1,material_2)						;
+	applywheelCollisionParams		(false,do_colide,cphc,material_1,material_2)						;
 }
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -367,11 +355,11 @@ void CCar::SWheel::Init()
 	R_ASSERT2(j,"No wheel joint was set for a wheel");
 	joint=j;
 	joint->SetBackRef(&joint);
-	R_ASSERT2(dJointGetType(joint->GetDJoint())==dJointTypeHinge2,"No wheel join was set for a wheel, only wheel-joint valid!!!");
+	R_ASSERT2(joint->IsWheelJoint(),"No wheel join was set for a wheel, only wheel-joint valid!!!");
 	// Remember the axis1 limits from the model before any damage logic widens
 	// them. Non-steering wheels use these to build the second play band.
-	axis1_lo_stop = dJointGetHinge2Param(joint->GetDJoint(), dParamLoStop);
-	axis1_hi_stop = dJointGetHinge2Param(joint->GetDJoint(), dParamHiStop);
+	axis1_lo_stop = joint->GetNativeParam(CPhysicsJoint::EParam::LoStop, 0);
+	axis1_hi_stop = joint->GetNativeParam(CPhysicsJoint::EParam::HiStop, 0);
 	ApplyDriveAxisVelTorque(0.f,0.f);
 	e->add_ObjectContactCallback(WheellCollisionCallback);
 	e->set_ContactCallback(NULL);
@@ -784,27 +772,27 @@ void CCar::SWheel::Neutral()
 float CCar::SWheel::GetDriveAngleRate()
 {
 	if (!joint) return 0.0f;
-	return dJointGetHinge2Angle2Rate(joint->GetDJoint());
+	return joint->GetAxisAngleRate(1);
 }
 float CCar::SWheel::GetSteerAngleRate()
 {
 	if (!joint) return 0.0f;
-	return dJointGetHinge2Angle1Rate(joint->GetDJoint());
+	return joint->GetAxisAngleRate(0);
 }
 float CCar::SWheel::GetSteerAngle()
 {
 	if (!joint) return 0.0f;
-	return dJointGetHinge2Angle1(joint->GetDJoint());
+	return joint->GetAxisAngle(0);
 }
 void CCar::SWheel::ApplyDriveAxisTorque(float torque)
 {
 	if(!joint) return;
-	dJointSetHinge2Param(joint->GetDJoint(), dParamFMax2,torque);//car->m_axle_friction
+	joint->SetNativeParam(CPhysicsJoint::EParam::MaxForce, 1, torque);//car->m_axle_friction
 }
 void CCar::SWheel::ApplyDriveAxisVel(float vel)
 {
 	if(!joint) return;
-	dJointSetHinge2Param(joint->GetDJoint(), dParamVel2, vel);
+	joint->SetNativeParam(CPhysicsJoint::EParam::Velocity, 1, vel);
 }
 
 
@@ -817,13 +805,13 @@ void CCar::SWheel::ApplyDriveAxisVelTorque(float vel,float torque)
 void CCar::SWheel::ApplySteerAxisVel(float vel)
 {
 	if(!joint) return;
-	dJointSetHinge2Param(joint->GetDJoint(), dParamVel, vel);
+	joint->SetNativeParam(CPhysicsJoint::EParam::Velocity, 0, vel);
 }
 
 void CCar::SWheel::ApplySteerAxisTorque(float torque)
 {
 	if(!joint) return;
-	dJointSetHinge2Param(joint->GetDJoint(), dParamFMax, torque);
+	joint->SetNativeParam(CPhysicsJoint::EParam::MaxForce, 0, torque);
 }
 
 void CCar::SWheel::ApplySteerAxisVelTorque(float vel,float torque)
@@ -835,12 +823,12 @@ void CCar::SWheel::ApplySteerAxisVelTorque(float vel,float torque)
 void CCar::SWheel::SetSteerHiLimit(float hi)
 {
 	if(!joint) return;
-	dJointSetHinge2Param(joint->GetDJoint(), dParamHiStop, hi);
+	joint->SetNativeParam(CPhysicsJoint::EParam::HiStop, 0, hi);
 }
 void CCar::SWheel::SetSteerLoLimit(float lo)
 {
 	if(!joint) return;
-	dJointSetHinge2Param(joint->GetDJoint(), dParamLoStop, lo);
+	joint->SetNativeParam(CPhysicsJoint::EParam::LoStop, 0, lo);
 }
 void CCar::SWheel::SetSteerLimits(float hi,float lo)
 {
@@ -905,12 +893,11 @@ void CCar::SWheel::UpdateAxisPlay()
 	if (!joint)
 		return;
 
-	dJointID dj = joint->GetDJoint();
-	if (!dj || dJointGetType(dj) != dJointTypeHinge2)
+	if (!joint->HasNativeJoint() || !joint->IsWheelJoint())
 		return;
 
 	const float Play = GetAxisPlay();
-	dJointSetHinge2AxisPlay(dj, Play);
+	joint->SetWheelAxisPlay(Play);
 
 	// Steering wheels already move around axis1 through the steering motor and
 	// its limits, so their stops must stay under the steering logic. They also
@@ -923,8 +910,8 @@ void CCar::SWheel::UpdateAxisPlay()
 
 	if (Play > 0.f)
 	{
-		dJointSetHinge2Param(dj, dParamLoStop, axis1_lo_stop - Play);
-		dJointSetHinge2Param(dj, dParamHiStop, axis1_hi_stop + Play);
+		joint->SetNativeParam(CPhysicsJoint::EParam::LoStop, 0, axis1_lo_stop - Play);
+		joint->SetNativeParam(CPhysicsJoint::EParam::HiStop, 0, axis1_hi_stop + Play);
 
 		// Joint building copies the bone friction to both hinge2 axes, and a
 		// model may also set joint_force on the wheel bone. Car code owns this
@@ -932,12 +919,12 @@ void CCar::SWheel::UpdateAxisPlay()
 		// a nonzero one. While the stops were equal ODE ignored it; with the
 		// band open it would brake the loose axis and swallow the play. The
 		// motor is inert again once the stops coincide, so it is not restored.
-		dJointSetHinge2Param(dj, dParamFMax, 0.f);
+		joint->SetNativeParam(CPhysicsJoint::EParam::MaxForce, 0, 0.f);
 	}
 	else
 	{
-		dJointSetHinge2Param(dj, dParamLoStop, axis1_lo_stop);
-		dJointSetHinge2Param(dj, dParamHiStop, axis1_hi_stop);
+		joint->SetNativeParam(CPhysicsJoint::EParam::LoStop, 0, axis1_lo_stop);
+		joint->SetNativeParam(CPhysicsJoint::EParam::HiStop, 0, axis1_hi_stop);
 	}
 }
 
@@ -1222,7 +1209,7 @@ float CCar::SWheelDrive::ASpeed()
 {
 	CPhysicsJoint* J=pwheel->joint;
 	if(!J) return 0.f;
-	return ((dJointGetHinge2Angle2Rate(J->GetDJoint()))*pos_fvd)* gear_factor;//dFabs
+	return ((J->GetAxisAngleRate(1))*pos_fvd)* gear_factor;//dFabs
 }
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 void CCar::SWheelSteer::Init()
@@ -1247,7 +1234,7 @@ void CCar::SWheelSteer::Init()
 	pos_right=pos_right>0.f ? -1.f : 1.f;
 	float steering_torque = pKinematics->LL_UserData()->read_if_exists<float>("car_definition", "steering_torque", 1.0f);
 	pwheel->ApplySteerAxisTorque(steering_torque);
-	dJointSetHinge2Param(pwheel->joint->GetDJoint(), dParamFudgeFactor, (1.f/steering_torque) * 70.f);
+	pwheel->joint->SetNativeParam(CPhysicsJoint::EParam::FudgeFactor, 0, (1.f/steering_torque) * 70.f);
 	pwheel->ApplySteerAxisVel(0.f);
 	limited=false;
 	pwheel->steer_wheel = true;
@@ -1261,11 +1248,10 @@ void CCar::SWheelSteer::Init()
 void CCar::SWheelSteer::SyncJointParams()
 {
 	if (!pwheel->joint) return;
-	dJointID Joint = pwheel->joint->GetDJoint();
 	// The hinge motor caches the global ODE CFM at joint creation. Refresh it
 	// so a runtime ph_frequency change also affects the steering motor. The
 	// limit stops stay hard (ERP 1, CFM 0) and are deliberately not touched.
-	dJointSetHinge2Param(Joint, dParamCFM, world_cfm);
+	pwheel->joint->SetNativeParam(CPhysicsJoint::EParam::CFM, 0, world_cfm);
 }
 
 void CCar::SWheelSteer::SteerRight()
@@ -1392,11 +1378,10 @@ void CCar::SWheelSteer::Limit()
 	CPhysicsJoint* J=pwheel->joint;
 	if(!J) return;
 	pwheel->wheel_state = wheel_limit;
-	dJointID joint=J->GetDJoint();
 	if(!limited)
 	{
-		dReal angle = dJointGetHinge2Angle1(joint);
-		if(dFabs(angle)<M_PI/180.f)
+		float angle = J->GetAxisAngle(0);
+		if(std::abs(angle)<M_PI/180.f)
 		{
 			pwheel->SetSteerLimits(0.f,0.f);
 			pwheel->ApplySteerAxisVel(0.f);

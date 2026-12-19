@@ -116,6 +116,12 @@ IC				CPHShell				*GetShell					() const																																								
 	bool SetSuspensionFreeDroop(float SignedDistance) override;
 	bool GetSuspensionTravel(float& Travel) const override;
 	virtual	bool					IsHingeJoint				() override;
+	virtual	bool					HasNativeJoint				() const override { return m_joint != nullptr; }
+	virtual	float					GetNativeParam				(EParam Param, int AxisNum) override;
+	virtual	void					SetNativeParam				(EParam Param, int AxisNum, float Value) override;
+	virtual	void					SetHingeAxisDynamic			(const Fvector& Axis) override;
+	virtual	void					SetWheelAxisPlay			(float Play) override;
+	virtual	CPhysicsShell*			JointShell					() override;
 	virtual	void 					GetAxisSDfactors			(float& spring_factor,float& damping_factor,int axis_num) override;
 	virtual	void 					GetJointSDfactors			(float& spring_factor,float& damping_factor) override;
 	virtual	void					GetMaxForceAndVelocity		(float &force,float &velocity,int axis_num) override;
