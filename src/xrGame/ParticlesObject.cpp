@@ -245,6 +245,17 @@ void CParticlesObject::SetOpacity(float Opacity)
 	renderable.visual->dcast_ParticleCustom()->SetOpacity(Opacity);
 }
 
+void CParticlesObject::SetParentMotionOverride(float Value)
+{
+	if (g_dedicated_server || renderable.visual == nullptr)
+	{
+		return;
+	}
+	IParticleCustom* Visual = renderable.visual->dcast_ParticleCustom();
+	VERIFY(Visual);
+	Visual->SetParentMotionOverride(Value);
+}
+
 float CParticlesObject::GetScale()
 {
 	if (g_dedicated_server || renderable.visual == nullptr)

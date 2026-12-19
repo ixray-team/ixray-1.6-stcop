@@ -701,13 +701,18 @@ void CCar::SWheel::Play(Fvector c_pos, u16 m1_id, u16 m2_id, bool tire_fulleffec
 					particle_xform.i.mul(tire_particle_scale);//тут можно немного увеличить или уменьшить партиклы скольжения колеса
 					particle_xform.c = particle_c;
 
-					const char* ParticleName = car->GetTireParticle(ContactSurface);
+					// A submerged wheel uses the water surface particle even
+					// when its physical contact is with the ground below.
+					const char* ParticleName = car->GetTireParticle(Surface);
+					// Water effects stay on the water plane instead of
+					// inheriting the car velocity and turning sideways.
+					const bool ApplyParentMotionOverride = Surface != TireSurfaceWater;
 					if (ParticleName && *ParticleName)
-						Level().ph_commander().add_call(new CPHOnesCondition(), new CCarParticlesPlayCall(particle_xform, velocity, ParticleName));
+						Level().ph_commander().add_call(new CPHOnesCondition(), new CCarParticlesPlayCall(particle_xform, velocity, ParticleName, ApplyParentMotionOverride));
 					else if (!mtl_pair->CollideParticles.empty())
-						Level().ph_commander().add_call(new CPHOnesCondition(), new CCarParticlesPlayCall(particle_xform, velocity, *mtl_pair->CollideParticles[::Random.randI(0, mtl_pair->CollideParticles.size())]));
+						Level().ph_commander().add_call(new CPHOnesCondition(), new CCarParticlesPlayCall(particle_xform, velocity, *mtl_pair->CollideParticles[::Random.randI(0, mtl_pair->CollideParticles.size())], ApplyParentMotionOverride));
 					else
-						Level().ph_commander().add_call(new CPHOnesCondition(), new CCarParticlesPlayCall(particle_xform, velocity, "phy_fx\\generic_body_dust_01"));
+						Level().ph_commander().add_call(new CPHOnesCondition(), new CCarParticlesPlayCall(particle_xform, velocity, "phy_fx\\generic_body_dust_01", ApplyParentMotionOverride));
 				}
 			}
 			if (tire_sounds)

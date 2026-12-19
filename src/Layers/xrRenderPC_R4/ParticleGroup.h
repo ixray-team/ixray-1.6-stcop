@@ -87,6 +87,7 @@ namespace PS
 		float m_CurrentTime;
 		float Scale = 1.0f;
 		float Opacity = 1.0f;
+		float ParentMotionOverride = -1.0f;
 		Fvector m_InitialPosition;
 		xrCriticalSection onframe_lock;
 
@@ -164,6 +165,7 @@ namespace PS
 		virtual u32 SpriteCount() override;
 		virtual void SetScale(float Scale) override;
 		virtual void SetOpacity(float Value) override;
+		virtual void SetParentMotionOverride(float Value) override;
 		virtual float GetScale() override;
 		virtual PAPI::ParticleAction* FindPA(shared_str PEName, PAPI::PActionEnum Action) override;
 

@@ -215,7 +215,7 @@ namespace PAPI
 
 		ICF u32 GetParticlesCount() { return p_count; }
 
-		ICF void Transform(const Fmatrix& full, const Fvector& vel)
+		ICF void Transform(const Fmatrix& full, const Fvector& vel, float ParentMotionOverride = -1.0f)
 		{
 			Fmatrix mT;
 			mT.translate(full.c);
@@ -229,8 +229,12 @@ namespace PAPI
 				switch (PA->type)
 				{
 				case PASourceID:
-					static_cast<PASource*>(PA)->parent_vel = vel * static_cast<PASource*>(PA)->parent_motion;
+				{
+					PASource* Source = static_cast<PASource*>(PA);
+					const float ParentMotion = ParentMotionOverride >= 0.0f ? ParentMotionOverride : Source->parent_motion;
+					Source->parent_vel = vel * ParentMotion;
 					break;
+				}
 				}
 			}
 		}

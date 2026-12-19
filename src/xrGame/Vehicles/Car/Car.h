@@ -67,24 +67,35 @@ static Fmatrix set_pos_dir_rel(Fmatrix world_mat, Fmatrix loc_mat, Fvector pos, 
 	return Fmatrix().mul(world_mat, loc_mat);
 }
 
+float GetCarParticleParentMotion();
+
 class CCarParticlesPlayCall :
 	public CPHAction
 {
 	LPCSTR ps_name;
 	Fmatrix pos;
 	Fvector vel;
+	bool ApplyParentMotionOverride = true;
 public:
-	CCarParticlesPlayCall(Fmatrix pos_, Fvector vel_, LPCSTR psn)
+	CCarParticlesPlayCall(Fmatrix pos_, Fvector vel_, LPCSTR psn, bool ApplyOverride = true)
 	{
 		ps_name = psn;
 		pos = pos_;
 		vel = vel_;
+		ApplyParentMotionOverride = ApplyOverride;
 	}
 	virtual void run()
 	{
 		xr_shared_ptr<CParticlesObject> ps = Particles::Details::CreateOneShot(ps_name);
 		if (ps)
 		{
+			if (ApplyParentMotionOverride)
+			{
+				// Car effects inherit the emitter velocity according to the
+				// current setting even when the particle file left PASource
+				// parent_motion at zero.
+				ps->SetParentMotionOverride(GetCarParticleParentMotion());
+			}
 			ps->UpdateParent(pos, vel);
 			GamePersistent().ps_needtoplay.push_back(ps);
 		}
@@ -953,6 +964,7 @@ public:
 		xr_shared_ptr<CParticlesObject>	p_pgobject_nitro;
 		CCar*				pcar;
 		CParticlesObject*	GetActiveParticles	() const;
+		void SetParentMotionOverride(float Value);
 		void Init();
 		void Play();
 		void Stop();
@@ -1479,6 +1491,9 @@ private:
 	Fmatrix					DetectorWorldXform = Fidentity;
 
 	shared_str				m_exhaust_particles;
+	// Last parent motion override applied to this car's particle effects.
+	// -2 is outside the command range, so the first UpdateCL applies the value.
+	float					m_applied_particle_parent_motion_override = -2.f;
 	shared_str				m_exhaust_particles_damaged = "";
 	shared_str				m_nitro_particles = "";
 	shared_str				m_pop_particles = "";
@@ -1890,6 +1905,7 @@ IC	size_t				CurrentTransmission					(){return m_current_transmission_num;}
 	bool IsDamagedExhaust								() const;
 	void UpdateExhausts									();
 	void ClearExhausts									();
+	void ApplyParticleParentMotionOverride				(float Value);
 	void LoadFuelDefinitions								(const char* section);
 	void UpdateFuel										(float time_delta);
 	XPROPERTY(LuaCallable, Name = "add_fuel")
