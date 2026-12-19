@@ -26,6 +26,7 @@ struct SCameraRigParams
 	float	blend_out[crcCount]	= { 0.25f, 0.15f, 0.08f, 0.3f, 0.2f };
 	float	fov_stiffness		= 500.f, fov_damping = 45.f;
 	float	shot_fov_kick		= 0.f, aim_fov_kick_scale = 0.5f;
+	float	walk_fov			= 0.f, walk_fov_speed = 4.f, walk_fov_inertia = 0.35f, walk_fov_damping = 1.f, aim_walk_fov_scale = 0.f;
 	Fvector	punch				= { 0.45f, 0.2f, 0.35f };
 	float	punch_stiffness		= 220.f, punch_damping = 16.f, punch_hud_scale = 1.f, aim_punch_scale = 0.5f;
 	Fvector	kick_pos			= { 0.f, 0.004f, -0.03f };
@@ -135,6 +136,7 @@ class CCameraRig
 	Fvector					WeaponPunch = {}, WeaponKickPos = {}, WeaponKickRot = {};
 	float					WeaponTrauma = 0.f;
 	float					WeaponFovKick = 0.f;
+	float					WalkFov = 0.f, WalkFovVelocity = 0.f, WalkSpeed = 0.f, WalkSpeedVelocity = 0.f;
 	float					Trauma = 0.f;
 	Fvector					LookRate = {};
 	float					LookAim = 0.f;
@@ -146,6 +148,7 @@ class CCameraRig
 	void					UpdateLayers	(float dt, Fvector& pos, Fvector& hpb, Fvector& hud_pos, Fvector& hud_hpb);
 	void					UpdateLookSway	(const attachable_hud_item* item);
 	void					UpdateBobbing	(CActor* actor, const attachable_hud_item* item, float aim, float dt);
+	float					UpdateWalkFov	(CActor* actor, const attachable_hud_item* item, float aim, float dt);
 
 public:
 							~CCameraRig		();

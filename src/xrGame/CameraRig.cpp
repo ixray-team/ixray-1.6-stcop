@@ -121,6 +121,12 @@ static const SCameraRigParam g_rig_params[] =
 	{ "Shot animation", "shot_anim_tail", nullptr, &g_rig.shot_anim_tail, nullptr, 1, false, 0.005f },
 	{ "Shot animation", "aim_shot_motion", "aim_shot_motion", &g_rig.aim_shot_motion, nullptr, 1, false, 0.01f },
 
+	{ "Walk FOV", "walk_fov", "walk_fov", &g_rig.walk_fov, nullptr, 1, false, 0.05f },
+	{ "Walk FOV", "walk_fov_speed", "walk_fov_speed", &g_rig.walk_fov_speed, nullptr, 1, false, 0.05f, 0.1f, flt_max },
+	{ "Walk FOV", "walk_fov_inertia", "walk_fov_inertia", &g_rig.walk_fov_inertia, nullptr, 1, false, 0.005f, 0.f, flt_max },
+	{ "Walk FOV", "walk_fov_damping", "walk_fov_damping", &g_rig.walk_fov_damping, nullptr, 1, false, 0.01f, 0.f, flt_max },
+	{ "Walk FOV", "aim_walk_fov_scale", "aim_walk_fov_scale", &g_rig.aim_walk_fov_scale, nullptr, 1, false, 0.01f, 0.f, 1.f },
+
 	{ "Shot camera", "cam_shoot_variation", "cam_shoot_variation", &g_rig.cam_shoot_variation, nullptr, 1, false, 0.01f },
 	{ "Shot camera", "cam_shoot_mirror", "cam_shoot_mirror", nullptr, &g_rig.cam_shoot_mirror, 0, false, 0.f },
 	{ "Shot camera", "cam_shoot_speed_variation", "cam_shoot_speed_variation", &g_rig.cam_shoot_speed_variation, nullptr, 1, false, 0.005f },
@@ -621,10 +627,12 @@ void CCameraRig::Update(CActor* actor, float fov)
 
 	Fvector pos = {}, hpb = {}, hud_pos = {}, hud_hpb = {};
 	UpdateLayers(dt, pos, hpb, hud_pos, hud_hpb);
-	UpdateBobbing(actor, item != nullptr ? item->HudItemData() : nullptr, aim, dt);
+	const attachable_hud_item* hud_item = item != nullptr ? item->HudItemData() : nullptr;
+	UpdateBobbing(actor, hud_item, aim, dt);
+	const float walk_fov = UpdateWalkFov(actor, hud_item, aim, dt) * std::min(fov / std::max(g_fov, 1.f), 1.f);
 
 	const Fvector zero = {};
-	Fov.value.spring_inertion(Fvector().set(fov, 0.f, 0.f), Fov.velocity, dt, g_rig.fov_stiffness, g_rig.fov_damping);
+	Fov.value.spring_inertion(Fvector().set(fov + walk_fov, 0.f, 0.f), Fov.velocity, dt, g_rig.fov_stiffness, g_rig.fov_damping);
 	Punch.value.spring_inertion(zero, Punch.velocity, dt, g_rig.punch_stiffness, g_rig.punch_damping);
 	Kick.value.spring_inertion(zero, Kick.velocity, dt, g_rig.kick_stiffness, g_rig.kick_damping);
 	KickPos.value.spring_inertion(zero, KickPos.velocity, dt, g_rig.kick_stiffness, g_rig.kick_damping);
@@ -711,6 +719,28 @@ void CCameraRig::UpdateLookSway(const attachable_hud_item* item)
 	const float Scale = lerp(1.f, item != nullptr ? item->Rig.aim_sway_scale : g_rig.aim_sway_scale, LookAim);
 	const Fvector Target = Fvector().set(LookRate.x * LookPos.x, -LookRate.y * LookPos.y, -LookRate.z * LookPos.z).mul(Scale);
 	SpringSway(LookSway.value, LookSway.velocity, Target, LookHalfLife(item), LookDamping(item));
+}
+
+float CCameraRig::UpdateWalkFov(CActor* actor, const attachable_hud_item* item, float aim, float dt)
+{
+	const SCameraRigParams& Rig = item != nullptr ? item->Rig : g_rig;
+	if (fis_zero(Rig.walk_fov) && fis_zero(WalkFov) && fis_zero(WalkFovVelocity))
+	{
+		WalkFov = 0.f;
+		WalkFovVelocity = 0.f;
+		WalkSpeed = 0.f;
+		WalkSpeedVelocity = 0.f;
+		return 0.f;
+	}
+
+	const Fvector Velocity = actor->character_physics_support()->movement()->GetVelocity();
+	const float RawSpeed = _sqrt(Velocity.x * Velocity.x + Velocity.z * Velocity.z);
+	HudSpring::Step(WalkSpeed, WalkSpeedVelocity, RawSpeed, 0.1f, 1.f, dt);
+
+	const float Relative = std::clamp(WalkSpeed / std::max(Rig.walk_fov_speed, 0.1f), 0.f, 1.f);
+	const float Target = Rig.walk_fov * Relative * (3.f - 2.f * Relative) * Relative * lerp(1.f, Rig.aim_walk_fov_scale, aim);
+	HudSpring::Step(WalkFov, WalkFovVelocity, Target, Rig.walk_fov_inertia, Rig.walk_fov_damping, dt);
+	return WalkFov;
 }
 
 void CCameraRig::UpdateBobbing(CActor* actor, const attachable_hud_item* item, float aim, float dt)
