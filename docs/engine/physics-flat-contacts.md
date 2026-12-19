@@ -10,6 +10,14 @@ When a sharp mesh edge runs almost parallel to a box face (the edge contact norm
 
 The same switch resets per-query feature flags and corrects cylinder endpoint, cap and rim calculations on the individual triangle path. It does not change suspension settings, friction coefficients, dynamic body pairs or the solver step.
 
+## Sliding friction
+
+`ph_friction_fixes 1` is the independent ODE default for ordinary contacts with the level and between bodies. Above 0.05 m/s of relative sliding speed, the first friction axis follows the motion at the contact point, including rotation. Motion into the surface does not count. At or below the threshold ODE keeps its default axes to avoid reacting to jitter. Wheel directions, custom surface directions and material coefficients are preserved.
+
+Use `ph_friction_fixes 0` for the original behavior. The setting is saved in `user.ltx` and applies to newly generated contacts. The solver still limits friction separately on each axis, so the force needed to start moving a stationary box can still depend on direction.
+
+With `IXRAY_UNIT_TEST`, run `level_selftest physics_friction_direction` to check the direction calculation and wheel override. On a flat part of ai_test, compare pushing the same box at 0, 22.5 and 45 degrees at 50 and 100 Hz. Rotate the box with the push and aim at the center of the face. Compare lateral drift and stopping distance at equal initial speed separately from the first push.
+
 ## Verification
 
 - With `IXRAY_UNIT_TEST` enabled, run `level_selftest physics_flat_contacts` once the device is ready. Require a logged pass for that named test and one test executed. It uses a local copy of two ai_test triangles, tests both orders and checks that open edges, different materials, different transforms and a slope break do not merge. Single-triangle cases cover the nearest edge and vertex in all cyclic orders, a face hit, feature flags, a 20 cm cube overhanging a ledge by 18 cm, a narrow support, a tilted cube and complete loss of support.
