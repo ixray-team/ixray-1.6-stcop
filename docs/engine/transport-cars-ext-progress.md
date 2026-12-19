@@ -2423,6 +2423,20 @@ Autotest stage 1: общий прогон и спавн `veh_zaz968` через 
 - Документация обновлена: `docs/engine/transport-cars-ext-progress.md` (этап 268).
 - Сборка и запуск игры не выполнялись по правилу проекта. Ручной чек-лист: `whine_volume_decrease = 0.75` — на 2-й передаче громкость 3/4 от первой, на 3-й — 9/16; `whine_volume_decrease = 0` — громкость одинакова на всех передачах.
 
+### Этап 269: точки источников звука и партиклов машин в Level Inspector
+
+- На вкладке **Objects Space** добавлен слой **Car emitter points**, подчинённый галке **Render → Objects** (флаг `ESF_DRAW_CAR_EMITTER_POINTS`). Слой рисует маленькие сферы с подписями: голубые — позиции звуков, оранжевые — места выхода партиклов.
+- Позиции собирает `CCar::CollectEmitterPoints`: `sound position` по `relative_pos`, `engine sound position` по `relative_engine_pos`, `exhaust sound position` в середине выхлопных костей при активной группе `ExhaustsSoundPosition` (`[car_sound] exhaust_sound = true`). Партиклы: `exhaust N` по костям `exhausts` из `[car_definition]` и `particles N` / `particles N.M` по группам `particle_bones1`, `particle_bones2`, `particle_bones3` из `[damage_particles]`; позиция групп считается через `TParticlesPlayer::GetBonePos` с учётом `[particle_bones]`.
+- Документация обновлена: `docs/engine/level-inspector.md`, `docs/docs/main/ru/utilities/level-inspector.md`, `docs/engine/transport-cars-ext-progress.md` (этап 269).
+- Сборка и запуск игры не выполнялись по правилу проекта. Выполнены только синтаксические проверки MSVC `/Zs` для `Car.cpp` и `LevelInspector.cpp`. Ручной чек-лист: включить **Car emitter points** и сверить голубые метки с `relative_pos`, `relative_engine_pos` и активной позицией выхлопного звука, а оранжевые — с концами выхлопных труб и местами выхода частиц повреждений с учётом смещений `[particle_bones]`; снять **Objects** — все три слоя и их чекбоксы должны отключиться.
+
+### Этап 271: скрытие совпадающей метки engine sound position
+
+- `CCar::SCarSound` запоминает, был ли `[car_sound] relative_engine_pos` задан явно (`RelativeEnginePositionSet`). Если ключа нет, позиция двигателя по-прежнему берётся из `relative_pos` (включая значение по умолчанию), но `CCar::CollectEmitterPoints` не добавляет вторую голубую метку `engine sound position`, чтобы её текст не накладывался на `sound position`.
+- При явно заданном `relative_engine_pos` отображаются обе метки; fallback без ключей больше не пытается повторно читать отсутствующую строку `relative_pos`, а копирует уже загруженное значение.
+- Документация обновлена: `docs/engine/level-inspector.md`, `docs/docs/main/ru/utilities/level-inspector.md`, `docs/engine/transport-cars-ext-progress.md` (этап 271).
+- Сборка и запуск игры не выполнялись по правилу проекта. Выполнена синтаксическая проверка MSVC `/Zs` для `Car.cpp` и `CarSound.cpp`. Ручной чек-лист: машина без `relative_engine_pos` — видна одна метка `sound position`; с явным `relative_engine_pos` — видны обе метки в своих позициях.
+
 ### Дальнейшие улучшения slide: план
 
 Collision-геометрия, приоритет контактов, stall escape, stall по cside, удержание body-грани и окно stall реализованы в этапах 119–123. Осталось:

@@ -4668,6 +4668,98 @@ float CCar::GravityFactorImpulse()
 	return _sqrt(EffectiveGravity()/physics_world()->Gravity());
 }
 
+void CCar::CollectEmitterPoints(xr_vector<SEmitterPoint>& Out)
+{
+	Out.clear();
+	const Fmatrix& CarXform = XFORM();
+
+	auto AddPoint = [&Out](const Fvector& Position, shared_str Label, bool IsParticle)
+	{
+		if (!std::isfinite(Position.x) || !std::isfinite(Position.y) || !std::isfinite(Position.z))
+			return;
+		SEmitterPoint Point;
+		Point.Position = Position;
+		Point.Label = Label;
+		Point.IsParticle = IsParticle;
+		Out.push_back(Point);
+	};
+
+	if (m_car_sound != nullptr)
+	{
+		Fvector Position;
+		CarXform.transform_tiny(Position, m_car_sound->relative_pos);
+		AddPoint(Position, "sound position", false);
+
+		if (m_car_sound->RelativeEnginePositionSet)
+		{
+			CarXform.transform_tiny(Position, m_car_sound->relative_engine_pos);
+			AddPoint(Position, "engine sound position", false);
+		}
+
+		if (m_car_sound->ExhaustsSoundPosition.IsActive())
+		{
+			CarXform.transform_tiny(Position, m_car_sound->ExhaustsSoundPosition.LocalPosition);
+			AddPoint(Position, "exhaust sound position", false);
+		}
+	}
+
+	IKinematics* Kinematics = PKinematics(Visual());
+	if (Kinematics == nullptr)
+	{
+		return;
+	}
+
+	const u16 BoneCount = Kinematics->LL_BoneCount();
+	u32 ExhaustIndex = 0;
+	for (const SExhaust& Exhaust : m_exhausts)
+	{
+		++ExhaustIndex;
+		if (Exhaust.bone_id == BI_NONE || Exhaust.bone_id >= BoneCount)
+			continue;
+
+		Fvector Position;
+		CarXform.transform_tiny(Position, Kinematics->LL_GetBoneInstance(Exhaust.bone_id).mTransform.c);
+		AddPoint(Position, shared_str().printf("exhaust %u", ExhaustIndex), true);
+	}
+
+	TParticlesPlayer* Particles = GetComponent<TParticlesPlayer>();
+	const auto AddParticleBones = [&](const xr_vector<u16>& Bones, u32 Group)
+	{
+		u32 BoneIndex = 0;
+		for (u16 BoneId : Bones)
+		{
+			++BoneIndex;
+			if (BoneId == BI_NONE || BoneId >= BoneCount)
+				continue;
+
+			Fvector Position;
+			bool Resolved = false;
+			if (Particles != nullptr)
+			{
+				if (TParticlesPlayer::SBoneInfo* Info = Particles->get_nearest_bone_info(Kinematics, BoneId))
+				{
+					TParticlesPlayer::GetBonePos(this, Info->index, Info->offset, Position);
+					Resolved = true;
+				}
+			}
+			if (!Resolved)
+			{
+				const Fvector BoneOrigin = Kinematics->LL_GetBoneInstance(BoneId).mTransform.c;
+				CarXform.transform_tiny(Position, BoneOrigin);
+			}
+
+			if (Bones.size() == 1)
+				AddPoint(Position, shared_str().printf("particles %u", Group), true);
+			else
+				AddPoint(Position, shared_str().printf("particles %u.%u", Group, BoneIndex), true);
+		}
+	};
+
+	AddParticleBones(m_damage_particles.bones1, 1);
+	AddParticleBones(m_damage_particles.bones2, 2);
+	AddParticleBones(m_damage_particles.bones3, 3);
+}
+
 void CCar::PlayExhausts()
 {
 

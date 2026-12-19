@@ -241,9 +241,15 @@ void CCar::SCarSound::Init()
 			relative_pos.set(ini->r_fvector3("car_sound", "relative_pos"));
 
 		if (ini->line_exist("car_sound", "relative_engine_pos"))
+		{
 			relative_engine_pos.set(ini->r_fvector3("car_sound", "relative_engine_pos"));
+			RelativeEnginePositionSet = true;
+		}
 		else
-			relative_engine_pos.set(ini->r_fvector3("car_sound", "relative_pos"));
+		{
+			relative_engine_pos.set(relative_pos);
+			RelativeEnginePositionSet = false;
+		}
 
 		//if (ini->line_exist("car_sound", "relative_engine_exhaust_pos"))
 		//	relative_engine_exhaust_pos.set(ini->r_fvector3("car_sound", "relative_engine_exhaust_pos"));

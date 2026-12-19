@@ -1354,6 +1354,7 @@ virtual void ApplyDamage(u16 level);
 				~SCarSound			()							;
 		Fvector	relative_pos									;
 		Fvector relative_engine_pos								;
+		bool	RelativeEnginePositionSet = false				;
 		//Fvector relative_engine_exhaust_pos						;
 		float	volume											;
 		u32		engine_start_delay								;//snd_engine starts after engine_start_delay ms by snd_engine_start
@@ -1953,6 +1954,15 @@ public:
 	void					ApplyDriverModelVisibility	(bool FirstPerson, bool FreshPose = false);
 	void					RestoreDriverOnExit			();
 	void					UpdateDriverBoneHidePositions	();
+	// Emitter positions used by the car sound and particle subsystems, in world
+	// space. The level inspector draws them as a read-only overlay.
+	struct SEmitterPoint
+	{
+		Fvector Position{};
+		shared_str Label;
+		bool IsParticle = false;
+	};
+	void					CollectEmitterPoints			(xr_vector<SEmitterPoint>& Out);
 	// Footprint the grass trample presses: a box oriented by the horizontal car
 	// forward. Shared by the grass pass and the level inspector.
 	struct SGrassTrampleBox
