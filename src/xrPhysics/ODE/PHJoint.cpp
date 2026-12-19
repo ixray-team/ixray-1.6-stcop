@@ -188,6 +188,7 @@ void CPHJoint::CreateHinge2()
 	dJointSetHinge2Param(m_joint, dParamSuspensionERP, m_erp);
 	dJointSetHinge2Param(m_joint, dParamSuspensionCFM, m_cfm);
 	dJointSetHinge2Param(m_joint, dParamSuspensionFreeDroop, SuspensionFreeDroop);
+	dJointSetHinge2Param(m_joint, dParamSuspensionBumpLimit, SuspensionBumpLimit);
 	//dJointSetHinge2Param(m_joint, dParamStopERP, 1.f);
 	//dJointSetHinge2Param(m_joint, dParamStopCFM,0.f);
 	dJointSetHinge2Param(m_joint, dParamStopERP,axes[0].erp);
@@ -204,6 +205,20 @@ bool CPHJoint::SetSuspensionFreeDroop(float SignedDistance)
 	if (m_joint)
 	{
 		dJointSetHinge2Param(m_joint, dParamSuspensionFreeDroop, SuspensionFreeDroop);
+	}
+	return true;
+}
+
+bool CPHJoint::SetSuspensionBumpLimit(float SignedDistance)
+{
+	if (eType != hinge2)
+	{
+		return false;
+	}
+	SuspensionBumpLimit = SignedDistance;
+	if (m_joint)
+	{
+		dJointSetHinge2Param(m_joint, dParamSuspensionBumpLimit, SuspensionBumpLimit);
 	}
 	return true;
 }

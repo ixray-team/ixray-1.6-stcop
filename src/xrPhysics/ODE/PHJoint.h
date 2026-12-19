@@ -41,6 +41,7 @@ class CPHJoint:
 	float m_erp;			//joint erp
 	float m_cfm;			//joint cfm
 	float SuspensionFreeDroop = 0.f;
+	float SuspensionBumpLimit = 0.f;
 	xr_vector<SPHAxis>		axes;
 	Fvector					anchor;
 	eVs						vs_anchor;
@@ -114,6 +115,7 @@ IC				CPHShell				*GetShell					() const																																								
 	virtual	void 					GetAnchorDynamic			(Fvector& anchor) override;
 	virtual	bool					IsWheelJoint				() override;
 	bool SetSuspensionFreeDroop(float SignedDistance) override;
+	bool SetSuspensionBumpLimit(float SignedDistance) override;
 	bool GetSuspensionTravel(float& Travel) const override;
 	virtual	bool					IsHingeJoint				() override;
 	virtual	bool					HasNativeJoint				() const override { return m_joint != nullptr; }

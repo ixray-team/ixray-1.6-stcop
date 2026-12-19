@@ -276,7 +276,7 @@ void dInternalStepIsland_x1 (dxWorld *world, dxBody * const *body, int nb,
   int *ofs = (int*) ALLOCA (nj*sizeof(int));
   for (i=0, j=0; j<nj; j++) {	// i=dest, j=src
     joint[j]->vtable->getInfo1 (joint[j],info+i);
-    dIASSERT (info[i].m >= 0 && info[i].m <= 6 &&
+    dIASSERT (info[i].m >= 0 && info[i].m <= dxJoint::MaxRows &&
 	      info[i].nub >= 0 && info[i].nub <= info[i].m);
     if (info[i].m > 0) {
       joint[i] = joint[j];
@@ -596,7 +596,7 @@ void dInternalStepIsland_x2 (dxWorld *world, dxBody * const *body, int nb,
   int *ofs = (int*) ALLOCA (nj*sizeof(int));
   for (i=0, j=0; j<nj; j++) {	// i=dest, j=src
     joint[j]->vtable->getInfo1 (joint[j],info+i);
-    dIASSERT (info[i].m >= 0 && info[i].m <= 6 &&
+    dIASSERT (info[i].m >= 0 && info[i].m <= dxJoint::MaxRows &&
 	      info[i].nub >= 0 && info[i].nub <= info[i].m);
     if (info[i].m > 0) {
       joint[i] = joint[j];

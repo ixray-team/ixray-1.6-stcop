@@ -365,7 +365,7 @@ dInternalStepFast (dxWorld * world, dxBody * body[2], dReal * GI[2], dReal * Gin
 #   ifdef TIMING
 	dTimerNow ("compute A");
 #   endif
-	dReal JinvM[2 * 6 * 8];
+	dReal JinvM[2 * dxJoint::MaxRows * 8];
 	//dSetZero (JinvM, 2 * m * 8);
 
 	dReal *Jsrc = Jinfo.J1l;
@@ -398,8 +398,7 @@ dInternalStepFast (dxWorld * world, dxBody * body[2], dReal * GI[2], dReal * Gin
 
 	// now compute A = JinvM * J'.
 	int mskip = dPAD (m);
-	dReal A[6 * 8];
-	//dSetZero (A, 6 * 8);
+	dReal A[dxJoint::MaxRows * dPAD(dxJoint::MaxRows)];
 
 	if (body[0])
 		Multiply2_sym_p8p (A, JinvM, Jinfo.J1l, m, mskip);
@@ -428,8 +427,7 @@ dInternalStepFast (dxWorld * world, dxBody * body[2], dReal * GI[2], dReal * Gin
 			tmp1[i * 8 + 4 + j] += body[i]->avel[j] * stepsize1;
 	}
 	// put J*tmp1 into rhs
-	dReal rhs[6];
-	//dSetZero (rhs, 6);
+	dReal rhs[dxJoint::MaxRows];
 
 	if (body[0])
 		Multiply0_p81 (rhs, Jinfo.J1l, tmp1, m);
@@ -448,7 +446,7 @@ dInternalStepFast (dxWorld * world, dxBody * body[2], dReal * GI[2], dReal * Gin
 #	endif
 	dReal *lambda = (dReal *) ALLOCA (m * sizeof (dReal));
 	dReal *residual = (dReal *) ALLOCA (m * sizeof (dReal));
-	dReal lo[6], hi[6];//,lo1[6],hi1[6];
+	dReal lo[dxJoint::MaxRows], hi[dxJoint::MaxRows];
 	memcpy (lo, Jinfo.lo, m * sizeof (dReal));
 	memcpy (hi, Jinfo.hi, m * sizeof (dReal));
 
@@ -579,7 +577,7 @@ dInternalStepIslandFast (dxWorld * world, dxBody * const *bodies, int nb, dxJoin
 	for (i = 0, j = 0; j < nj; j++)
 	{	// i=dest, j=src
 		joints[j]->vtable->getInfo1 (joints[j], info + i);
-		dIASSERT (info[i].m >= 0 && info[i].m <= 6 && info[i].nub >= 0 && info[i].nub <= info[i].m);
+		dIASSERT (info[i].m >= 0 && info[i].m <= dxJoint::MaxRows && info[i].nub >= 0 && info[i].nub <= info[i].m);
 		if (info[i].m > 0)
 		{
 			joints[i] = joints[j];

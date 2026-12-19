@@ -1514,6 +1514,7 @@ static void hinge2Init (dxJointHinge2 *j)
   j->susp_erp = j->world->global_erp;
   j->susp_cfm = j->world->global_cfm;
   j->FreeDroop = 0;
+  j->BumpLimit = 0;
 
   j->play = 0;
 
@@ -1523,7 +1524,7 @@ static void hinge2Init (dxJointHinge2 *j)
 
 static void hinge2GetInfo1 (dxJointHinge2 *j, dxJoint::Info1 *info)
 {
-  info->m = 4;
+  info->m = j->BumpLimit != 0 ? 5 : 4;
   // The perpendicularity row is an unbounded equality while the joint has no
   // play. With play it becomes a bounded stop (or a fixed zero-impulse row
   // inside the dead band), so it leaves the unbounded prefix.
@@ -1589,6 +1590,39 @@ static void SetHinge2SuspensionRow(const dxJointHinge2* Joint, dxJoint::Info2* I
 	Info->c[0] = Info->fps * Joint->susp_erp * Travel;
 }
 
+static void SetHinge2BumpRow(const dxJointHinge2* Joint, dxJoint::Info2* Info, dReal Travel)
+{
+	// Reserve a stable slot before the optional motors for QuickStep warm starting.
+	// J*v is minus the compression speed. Both bodies receive opposite forces
+	// at the wheel anchor, including the rotation of axis 1 with the chassis.
+	constexpr int Row = 4;
+	const int Offset = Row * Info->rowskip;
+	const dReal Sign = Joint->BumpLimit > 0 ? 1 : -1;
+	dVector3 Centers;
+	for (int I = 0; I < 3; ++I)
+	{
+		Centers[I] = Joint->node[1].body->pos[I] - Joint->node[0].body->pos[I];
+		Info->J1l[Offset + I] = Sign * Info->J1l[I];
+		Info->J2l[Offset + I] = Sign * Info->J2l[I];
+		Info->J2a[Offset + I] = Sign * Info->J2a[I];
+	}
+	dCROSS(Info->J1a + Offset, =, Centers, Info->J1l + Offset);
+	for (int I = 0; I < 3; ++I)
+	{
+		Info->J1a[Offset + I] -= Info->J2a[Offset + I];
+	}
+
+	// Allow exactly the remaining gap this step, even if a ground impulse
+	// starts compression from rest. Recover existing overlap without a kick.
+	const dReal Error = Sign * (Travel - Joint->BumpLimit);
+	constexpr dReal MaxRecoverySpeed = 1.f;
+	const dReal Recovery = Info->fps * Info->erp * Error;
+	Info->c[Row] = Error <= 0 ? Info->fps * Error : (Recovery < MaxRecoverySpeed ? Recovery : MaxRecoverySpeed);
+	Info->cfm[Row] = 0;
+	Info->lo[Row] = 0;
+	Info->hi[Row] = dInfinity;
+}
+
 static void hinge2GetInfo2 (dxJointHinge2 *joint, dxJoint::Info2 *info)
 {
   // get information we need to set the hinge row
@@ -1599,6 +1633,11 @@ static void hinge2GetInfo2 (dxJointHinge2 *joint, dxJoint::Info2 *info)
 
   // set the three ball-and-socket rows (aligned to the suspension axis ax1)
   const dReal Travel = setBall2 (joint,info,joint->anchor1,joint->anchor2,ax1);
+  if (joint->BumpLimit != 0)
+  {
+    // Copy the axial Jacobian before free droop can clear the spring row.
+    SetHinge2BumpRow(joint, info, Travel);
+  }
   SetHinge2SuspensionRow(joint, info, Travel);
 
   // set the hinge row
@@ -1665,7 +1704,8 @@ static void hinge2GetInfo2 (dxJointHinge2 *joint, dxJoint::Info2 *info)
   }
 
   // if the axis1 hinge is powered, or has joint limits, add in more stuff
-  int row = 4 + joint->limot1.addLimot (joint,info,4,ax1,1);
+  const int MotorStart = joint->BumpLimit != 0 ? 5 : 4;
+  int row = MotorStart + joint->limot1.addLimot (joint,info,MotorStart,ax1,1);
 
   // if the axis2 hinge is powered, add in more stuff
   joint->limot2.addLimot (joint,info,row,ax2,1);
@@ -1769,6 +1809,14 @@ extern "C" void dJointSetHinge2Param (dxJointHinge2 *joint,
     if (parameter == dParamSuspensionERP) joint->susp_erp = value;
     else if (parameter == dParamSuspensionCFM) joint->susp_cfm = value;
     else if (parameter == dParamSuspensionFreeDroop) joint->FreeDroop = value;
+    else if (parameter == dParamSuspensionBumpLimit)
+    {
+      if (joint->BumpLimit != value)
+      {
+        dSetZero(joint->lambda + 4, dxJoint::MaxRows - 4);
+        joint->BumpLimit = value;
+      }
+    }
     else joint->limot1.set (parameter,value);
   }
 }
@@ -1841,6 +1889,7 @@ extern "C" dReal dJointGetHinge2Param (dxJointHinge2 *joint, int parameter)
     if (parameter == dParamSuspensionERP) return joint->susp_erp;
     else if (parameter == dParamSuspensionCFM) return joint->susp_cfm;
     else if (parameter == dParamSuspensionFreeDroop) return joint->FreeDroop;
+    else if (parameter == dParamSuspensionBumpLimit) return joint->BumpLimit;
     else return joint->limot1.get (parameter);
   }
 }

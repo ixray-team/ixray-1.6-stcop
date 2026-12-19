@@ -826,7 +826,7 @@ void dxQuickStepper (dxWorld *world, dxBody * const *body, int nb,
 	dxJoint::Info1 *info = (dxJoint::Info1*) alloca (nj*sizeof(dxJoint::Info1));
 	for (i=0, j=0; j<nj; j++) {	// i=dest, j=src
 		joint[j]->vtable->getInfo1 (joint[j],info+i);
-		dIASSERT (info[i].m >= 0 && info[i].m <= 6 && info[i].nub >= 0 && info[i].nub <= info[i].m);
+		dIASSERT (info[i].m >= 0 && info[i].m <= dxJoint::MaxRows && info[i].nub >= 0 && info[i].nub <= info[i].m);
 		if (info[i].m > 0) {
 			joint[i] = joint[j];
 			i++;
@@ -980,7 +980,7 @@ void dxQuickStepper (dxWorld *world, dxBody * const *body, int nb,
 		if(!bvalid)
 		{
 			for (i=0; i<nj; i++) {
-				for(j=0;j<6;j++)joint[i]->lambda[j]=0.f;
+				dSetZero(joint[i]->lambda, dxJoint::MaxRows);
 			}
 		}
 		// if joint feedback is requested, compute the constraint force.

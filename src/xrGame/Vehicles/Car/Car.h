@@ -701,6 +701,7 @@ public:
 		float								wheel_diff_power	;
 		float								suspension_distance ;
 		float SuspensionFreeDroop = 0.f;
+		float SuspensionBumpLimit = 0.f;
 		// One stroke contributes to one knock until the wheel returns inside its limit.
 		u64 SuspensionImpactId = 0;
 		xr_optional<bool> WheelGravityOverride;
@@ -779,6 +780,7 @@ public:
 			float							surface_flotation	;
 			// Material under the wheel, for debug output.
 			const SGameMtl*					surface_material	;
+			bool IndependentContactFactors = false;
 			bool							slide				;
 			bool							was_slide			;
 			bool							buxe				;
