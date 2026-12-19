@@ -2182,6 +2182,11 @@ static Fvector hud_jump_sway(const Fvector& Jump, float Weight)
 	return Fvector().set(Jump.y, Jump.x, Jump.z).mul(Weight * PI / 180.f);
 }
 
+static float hud_aim_hand_sway(const attachable_hud_item* Item)
+{
+	return lerp(1.f, Item->Rig.aim_hand_sway_scale, Item->m_parent_hud_item->GetAimFactor());
+}
+
 void player_hud::HandsIkLeftSway(SHandsIkFrame& F, const Fmatrix& CamTrans, CActor* actor)
 {
 	const attachable_hud_item* Item = F.Item;
@@ -2196,12 +2201,13 @@ void player_hud::HandsIkLeftSway(SHandsIkFrame& F, const Fmatrix& CamTrans, CAct
 
 	HandsIkLeftFollow(F, CamTrans, Free, actor);
 
+	const float Scale = Free * hud_aim_hand_sway(Item);
 	const Fvector Bob = Fvector().mul(MovementLayersOffset.c, HandBobScale);
 	const Fvector& BobScale = Item->Rig.left_hand_sway_bob;
-	const Fvector Target = hud_look_sway(actor, Item->Rig.left_hand_sway_look).add(Fvector().set(-Bob.x * BobScale.y, Bob.y * BobScale.x, Bob.x * BobScale.z)).mul(Free * PI / 180.f);
+	const Fvector Target = hud_look_sway(actor, Item->Rig.left_hand_sway_look).add(Fvector().set(-Bob.x * BobScale.y, Bob.y * BobScale.x, Bob.x * BobScale.z)).mul(Scale * PI / 180.f);
 	HudSpring::Follow(Ik.LeftSway.Value, Ik.LeftSway.Velocity, Target, Item->Rig.hand_sway_inertia, Item->Rig.hand_sway_damping, Device.fTimeDelta);
 
-	const Fvector Hpb = hud_jump_sway(Item->Rig.left_hand_sway_jump, Ik.HandJump.Weight * Free).add(Ik.LeftSway.Value);
+	const Fvector Hpb = hud_jump_sway(Item->Rig.left_hand_sway_jump, Ik.HandJump.Weight * Scale).add(Ik.LeftSway.Value);
 	if (Hpb.square_magnitude() > EPS_S)
 	{
 		F.LeftTarget.mulA_43(hud_rotation_about(Fmatrix().setHPB(Hpb.x, Hpb.y, Hpb.z), F.LeftTarget.c));
@@ -2217,10 +2223,11 @@ void player_hud::HandsIkRightSway(SHandsIkFrame& F, CActor* actor)
 		return;
 	}
 
-	const Fvector Target = hud_look_sway(actor, Item->Rig.right_hand_sway_look).mul(PI / 180.f);
+	const float Scale = hud_aim_hand_sway(Item);
+	const Fvector Target = hud_look_sway(actor, Item->Rig.right_hand_sway_look).mul(Scale * PI / 180.f);
 	HudSpring::Follow(Ik.RightSway.Value, Ik.RightSway.Velocity, Target, Item->Rig.hand_sway_inertia, Item->Rig.hand_sway_damping, Device.fTimeDelta);
 
-	const Fvector Hpb = hud_jump_sway(Item->Rig.right_hand_sway_jump, Ik.HandJump.Weight).add(Ik.RightSway.Value);
+	const Fvector Hpb = hud_jump_sway(Item->Rig.right_hand_sway_jump, Ik.HandJump.Weight * Scale).add(Ik.RightSway.Value);
 	if (Hpb.square_magnitude() <= EPS_S)
 	{
 		return;
@@ -2231,8 +2238,9 @@ void player_hud::HandsIkRightSway(SHandsIkFrame& F, CActor* actor)
 	if (!F.AncorInRightHand)
 	{
 		F.Delta.mulA_43(Rotation);
-		if (F.GripArm)
+		if (F.HasLeft)
 		{
+			F.LeftTarget.mulA_43(Rotation);
 			F.AttachTarget.mulA_43(Rotation);
 		}
 	}

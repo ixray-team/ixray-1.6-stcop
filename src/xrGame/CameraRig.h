@@ -69,7 +69,7 @@ struct SCameraRigParams
 	Fvector	left_hand_bob_rot	= { 1.f, 1.f, 1.f };
 	float	left_hand_follow_lag = 0.f, left_hand_follow_turn = 1.f, left_hand_follow_move_rot = 1.f;
 	Fvector	left_hand_follow_move = { 1.f, 1.f, 1.f };
-	float	hand_sway_inertia	= 0.08f, hand_sway_damping = 0.6f;
+	float	hand_sway_inertia	= 0.08f, hand_sway_damping = 0.6f, aim_hand_sway_scale = 1.f;
 	Fvector	turn_pivot_look		= { 0.f, 0.f, 0.f };
 	float	turn_pivot_max		= 6.f, turn_pivot_inertia = 0.07f, turn_pivot_damping = 0.5f, aim_turn_pivot_scale = 0.3f, turn_pivot_grip_lag = 1.f;
 	float	turn_pivot_lift		= 0.f, turn_pivot_lift_pos = 0.f, turn_pivot_lift_max = 0.01f, turn_pivot_lift_inertia = 0.08f, turn_pivot_lift_fall = 1.f, turn_tilt = 0.f, turn_tilt_max = 8.f;
