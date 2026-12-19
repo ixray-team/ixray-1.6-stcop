@@ -1747,8 +1747,7 @@ private:
 	float					m_last_avelocity = 0.f;
 	float					m_acceleration = 0.f;
 	float					m_camera_acceleration = 1.f;
-	bool					b_diff_lock = true;
-	float					m_diff_lock_power = 1.f;
+	float					m_diff_lock_power = 0.f;
 	float					m_diff_lock_power_min = 0.01f;
 	float					m_diff_lock_speed = 10.f;
 	float					m_diff_lock_overpower = 0.f;

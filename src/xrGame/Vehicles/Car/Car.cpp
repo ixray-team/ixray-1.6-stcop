@@ -3801,7 +3801,6 @@ void CCar::LoadTransmissionDefinitions(CInifile* ini)
 	m_break_abs_threshold = ini->read_if_exists<float>("car_definition", "break_abs_threshold", m_break_abs_threshold);
 	m_steer_nonlinear = ini->read_if_exists<bool>("car_definition", "steer_nonlinear", m_steer_nonlinear);
 	m_steer_invert = ini->read_if_exists<bool>("car_definition", "steer_invert", m_steer_invert);
-	b_diff_lock = ini->read_if_exists<bool>("car_definition", "diff_lock", b_diff_lock);
 	m_diff_lock_power = ini->read_if_exists<float>("car_definition", "diff_lock_power", m_diff_lock_power);
 	m_diff_lock_power_min = ini->read_if_exists<float>("car_definition", "diff_lock_power_min", m_diff_lock_power_min);
 	clamp(m_diff_lock_power_min, 0.f, 1.f);
