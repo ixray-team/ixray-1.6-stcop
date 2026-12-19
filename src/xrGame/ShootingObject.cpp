@@ -262,7 +262,8 @@ void CShootingObject::StartShellEjection(const Fvector& ParentVelocity, const sh
 	Fvector WorldDirection;
 	Pose.transform_dir(WorldDirection, Direction);
 	WorldDirection.normalize_safe();
-	SpawnShell(ParentVelocity, Section, Pose, FollowWeapon, WorldDirection, Speed, Dispersion);
+	SpawnShell(ParentVelocity, Section, Pose, FollowWeapon,
+		FollowWeapon == ALife::INVALID_OBJECT_ID && Speed == 0.f ? zero_vel : WorldDirection, Speed, Dispersion);
 }
 
 void CShootingObject::SpawnShell(const Fvector& ParentVelocity, const shared_str& Section, const Fmatrix& Pose,
