@@ -51,6 +51,24 @@ to be implemented. the first `nub' variables are assumed to have findex < 0.
 #define _ODE_LCP_H_
 
 
+struct dLCPReport
+{
+	const char* Failure = nullptr;
+	int Rows = 0;
+	int Driver = -1;
+	int Blocker = -1;
+	int Command = 0;
+	int ZeroPivots = 0;
+	int Corrections = 0;
+	int ZeroDivisors = 0;
+	dReal Step = 0;
+};
+
+// One report per calling thread. Explicit reports isolate numerical tests.
+dLCPReport& dLastLCPReport();
+void dSolveLCPReported(int n, dReal* A, dReal* x, dReal* b, dReal* w, int nub,
+	dReal* lo, dReal* hi, int* findex, dLCPReport& Report);
+
 void dSolveLCP (int n, dReal *A, dReal *x, dReal *b, dReal *w,
 		int nub, dReal *lo, dReal *hi, int *findex);
 
