@@ -10,6 +10,7 @@
 #include "Inventory.h"
 #include "WeaponBinoculars.h"
 #include "../xrEngine/GameMtlLib.h"
+#include "../xrPhysics/matrix_utils.h"
 
 player_hud* g_player_hud = nullptr;
 player_hud* g_player_hud2 = nullptr;
@@ -1088,7 +1089,7 @@ u32 attachable_hud_item::anim_play(const shared_str& anm_name_b, EHudMixType bMi
 	return ret;
 }
 
-void player_hud::ShellMotionDirection(attachable_hud_item& Item, u16 Bone, float Time, Fvector& Direction) const
+void player_hud::ShellMotion(attachable_hud_item& Item, u16 Bone, float Time, Fvector& Linear, Fvector& Angular, Fmatrix* Pose) const
 {
 	auto* Model = Item.m_model->dcast_PKinematicsAnimated();
 	const auto* Motion = Item.m_hand_motions.find_motion(Item.m_parent_hud_item->m_current_motion);
@@ -1114,7 +1115,7 @@ void player_hud::ShellMotionDirection(attachable_hud_item& Item, u16 Bone, float
 	}
 
 	// Sample both poses in the same HUD frame so camera motion cannot launch the shell.
-	const auto Position = [&](float T, Fvector& Pos)
+	const auto Sample = [&](float T, Fmatrix& Transform)
 	{
 		T *= Motion->m_anim_speed;
 		Fmatrix Local;
@@ -1122,7 +1123,7 @@ void player_hud::ShellMotionDirection(attachable_hud_item& Item, u16 Bone, float
 		{
 			return false;
 		}
-		Item.m_attach_offset.transform_tiny(Pos, Local.c);
+		Transform.mul_43(Item.m_attach_offset, Local);
 		if (HandsDef)
 		{
 			Fmatrix Anchor;
@@ -1130,18 +1131,39 @@ void player_hud::ShellMotionDirection(attachable_hud_item& Item, u16 Bone, float
 			{
 				return false;
 			}
-			Anchor.transform_tiny(Pos);
+			Transform.mulA_43(Anchor);
 		}
 		return true;
 	};
 
-	Fvector Previous, Current;
-	if (Position(std::max(0.f, Time - SAMPLE_SPF * 0.01f), Previous) && Position(Time, Current) && !Current.similar(Previous, EPS))
+	const float Step = std::min(Time, SAMPLE_SPF * 0.01f);
+	Fmatrix Previous, Current;
+	if (Step <= EPS_S || !Sample(Time - Step, Previous) || !Sample(Time, Current))
 	{
-		Current.sub(Previous).normalize_safe();
-		m_transform.transform_dir(Direction, Current);
-		Fvector Origin = Device.vCameraPosition;
-		Device.transform_hud2world(Origin, Direction);
+		return;
+	}
+
+	// Differentiate camera-relative positions before adding the world origin.
+	Fmatrix ToWorldSpace = m_transform;
+	Device.transform_hud2world(ToWorldSpace);
+	if (Pose || !Current.c.similar(Previous.c, EPS))
+	{
+		ToWorldSpace.transform_dir(Linear, Fvector().sub(Current.c, Previous.c));
+		Linear.div(Step);
+	}
+
+	if (Pose)
+	{
+		for (Fmatrix* Frame : { &Previous, &Current })
+		{
+			Frame->mulA_43(ToWorldSpace);
+			Frame->k.normalize_safe();
+			Frame->i.crossproduct(Frame->j, Frame->k).normalize_safe();
+			Frame->j.crossproduct(Frame->k, Frame->i);
+		}
+		// X-Ray stores the body axes as rows. Physics expects world-space spin.
+		angular_diff(Angular, Fmatrix().mul_43(Previous, Fmatrix().transpose(Current)), Step);
+		*Pose = Current;
 	}
 }
 
