@@ -4113,6 +4113,9 @@ void CCar::CreateSkeleton(CSE_Abstract	*po)
 
 	m_pPhysicsShell		= P_build_Shell(this, false, &bone_map);
 	m_pPhysicsShell->SetPrefereExactIntegration();
+#ifndef IXRAY_PHYSICS_BOX3D
+	m_pPhysicsShell->PIsland()->MarkVehicle();
+#endif
 	ApplySpawnIniToPhysicShell(&po->spawn_ini(),m_pPhysicsShell,false);
 	ApplySpawnIniToPhysicShell(pK->LL_UserData(),m_pPhysicsShell,false);
 }

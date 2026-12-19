@@ -581,6 +581,12 @@ void CCarTurret::WakePhysics()
 
 	m_parkTime = 0.f;
 	const bool WasParked = m_bPhysicsParked;
+	if (WasParked)
+	{
+		// Resume aiming at the actual pose, including any drift under load.
+		m_cur_x_rot = m_tgt_x_rot = dJointGetHingeAngle(JointGun->GetDJoint());
+		m_cur_y_rot = m_tgt_y_rot = dJointGetHingeAngle(JointTurret->GetDJoint());
+	}
 	if (WasParked || !JointGun->PSecond_element()->isEnabled() ||
 		!JointTurret->PSecond_element()->isEnabled())
 	{
@@ -601,23 +607,17 @@ void CCarTurret::WakePhysics()
 
 void CCarTurret::ParkPhysics()
 {
-	if (!HasPhysical())
+	if (!HasPhysical() || !m_pcar->m_pPhysicsShell)
+	{
 		return;
+	}
 
-	dJointSetHingeParam(JointGun->GetDJoint(), dParamFMax, 0.f);
+	// Brake only relative hinge motion. Both bodies keep moving with the chassis.
+	const float Torque = m_pcar->m_pPhysicsShell->getMass() * physics_world()->Gravity() * 0.5f;
 	dJointSetHingeParam(JointGun->GetDJoint(), dParamVel, 0.f);
-	dJointSetHingeParam(JointTurret->GetDJoint(), dParamFMax, 0.f);
+	dJointSetHingeParam(JointGun->GetDJoint(), dParamFMax, m_fGunForcMult_x * Torque);
 	dJointSetHingeParam(JointTurret->GetDJoint(), dParamVel, 0.f);
-
-	CPhysicsElement* GunElement = JointGun->PSecond_element();
-	CPhysicsElement* TurretElement = JointTurret->PSecond_element();
-	dBodySetLinearVel(GunElement->get_body(), 0.f, 0.f, 0.f);
-	dBodySetAngularVel(GunElement->get_body(), 0.f, 0.f, 0.f);
-	dBodySetLinearVel(TurretElement->get_body(), 0.f, 0.f, 0.f);
-	dBodySetAngularVel(TurretElement->get_body(), 0.f, 0.f, 0.f);
-	dBodyDisable(GunElement->get_body());
-	dBodyDisable(TurretElement->get_body());
-
+	dJointSetHingeParam(JointTurret->GetDJoint(), dParamFMax, m_fGunForcMult_y * Torque);
 	m_bPhysicsParked = true;
 }
 
@@ -639,21 +639,12 @@ void CCarTurret::PhDataUpdate()
 		}
 		else
 		{
-			if (m_bPhysicsParked)
+			if (!m_bPhysicsParked)
 			{
-				// The shell can be enabled as a whole when the actor enters or
-				// after restoring a save. Keep the idle turret parked.
-				ParkPhysics();
-				return;
+				m_parkTime += fixed_step;
 			}
-
-			m_parkTime += fixed_step;
-			if (m_parkTime >= TurretParkDelay)
+			if (m_bPhysicsParked || m_parkTime >= TurretParkDelay)
 			{
-				// An idle physical turret keeps applying motor torque to the car,
-				// so the chassis never disables and can jitter in place. Park its
-				// bodies when the car is standing still; they are woken again by
-				// movement or by activating the turret.
 				ParkPhysics();
 				return;
 			}

@@ -24,7 +24,8 @@ class CPHIslandFlags
 	enum 
 	{
 		stActive					= 1<<0,
-		flPrefereExactIntegration	= 1<<1
+		flPrefereExactIntegration	= 1<<1,
+		Vehicle = 1 << 2
 	};
 public:
 
@@ -38,9 +39,29 @@ public:
 
 	IC bool is_exact_integration_prefeared	()	const	{return flags.test(flPrefereExactIntegration<<shift_to_variable);}
 
+	void MarkVehicle()
+	{
+		constexpr u8 Policy = Vehicle | flPrefereExactIntegration;
+		flags.set(Policy | (Policy << shift_to_variable), true);
+	}
+
+	bool HasVehicle() const
+	{
+		return flags.test(Vehicle << shift_to_variable);
+	}
+
 	IC void merge							(CPHIslandFlags& aflags) 
 	{
-		flags.flags |=  aflags.flags.flags & mask_static;
+		if (HasVehicle() || aflags.HasVehicle())
+		{
+			// A vehicle requests exact integration for the merged island only
+			// during this step. Never copy its policy into another shell.
+			flags.set((Vehicle | flPrefereExactIntegration) << shift_to_variable, true);
+		}
+		else
+		{
+			flags.flags |= aflags.flags.flags & mask_static;
+		}
 		aflags.flags.set(stActive<<shift_to_variable,false);
 	}
 	IC void unmerge							()
@@ -138,7 +159,7 @@ IC	void			Merge(CPHIsland* island)
 	VERIFY(!((!(first_island->nj))&&(first_island->firstjoint)));
 	second_island->m_self_active=first_island;
 	//second_island->b_active=false;
-	m_flags.merge(second_island->m_flags);
+	first_island->m_flags.merge(second_island->m_flags);
 }
 IC	void		Unmerge()
 {
@@ -250,6 +271,12 @@ IC void			RemoveJoint(dxJoint* joint)
 void			SetPrefereExactIntegration(){m_flags.set_prefere_exact_integration();}
 void			UnSetPrefereExactIntegration(){m_flags.uset_prefere_exact_integration();}
 IC bool			IsPrefereExactIntegration()const{return m_flags.is_exact_integration_prefeared();}
+void MarkVehicle()
+{
+	m_flags.MarkVehicle();
+}
+XRPHYSICS_API int ExactIntegrationLimit() const;
+XRPHYSICS_API bool UsesExactIntegration() const;
 void			Step(dReal step);
 void			Enable();
 void			Repair();

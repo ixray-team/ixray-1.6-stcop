@@ -1677,6 +1677,11 @@ SELFTEST(script_engine_ownership, true)
 }
 
 #ifndef IXRAY_PHYSICS_BOX3D
+SELFTEST(physics_vehicle_solver, true)
+{
+	return ValidateVehicleIntegrationForTest();
+}
+
 SELFTEST(physics_flat_contacts, true)
 {
 	return ValidateFlatContactsForTest();
