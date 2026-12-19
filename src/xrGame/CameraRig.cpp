@@ -77,6 +77,7 @@ static const SCameraRigParam g_rig_params[] =
 	{ "Hand sway", "left_hand_bob_rot", "left_hand_bob_rot", &g_rig.left_hand_bob_rot.x, nullptr, 3, false, 0.01f },
 	{ "Hand sway", "hand_sway_inertia", "hand_sway_inertia", &g_rig.hand_sway_inertia, nullptr, 1, false, 0.005f, 0.f, flt_max },
 	{ "Hand sway", "hand_sway_damping", "hand_sway_damping", &g_rig.hand_sway_damping, nullptr, 1, false, 0.01f, 0.f, flt_max },
+	{ "Hand sway", "aim_hand_sway_scale", "aim_hand_sway_scale", &g_rig.aim_hand_sway_scale, nullptr, 1, false, 0.01f, 0.f, flt_max },
 
 	{ "Weapon turn", "turn_pivot_look", "turn_pivot_look", &g_rig.turn_pivot_look.x, nullptr, 3, false, 0.05f },
 	{ "Weapon turn", "turn_pivot_max", "turn_pivot_max", &g_rig.turn_pivot_max, nullptr, 1, false, 0.05f, 0.f, flt_max },
