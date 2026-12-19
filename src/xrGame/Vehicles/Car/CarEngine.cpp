@@ -268,7 +268,7 @@ void CCar::UpdatePower()
 	const auto UpdateDiffLockOverpower = [this]()
 	{
 		m_diff_lock_overpower = 0.f;
-		if (!b_diff_lock)
+		if (m_diff_lock_power <= 0.f)
 			return;
 		for (const auto& WheelDrive : m_driving_wheels)
 		{
@@ -411,7 +411,7 @@ float CCar::Parabola(float rpm)
 	if (m_power_reverse_factor && m_current_transmission_num == 0)
 		value *= m_power_reverse_factor;
 
-	if (b_diff_lock && !m_driving_wheels.empty() && m_diff_lock_overpower > float(m_driving_wheels.size()))
+	if (m_diff_lock_power > 0.f && !m_driving_wheels.empty() && m_diff_lock_overpower > float(m_driving_wheels.size()))
 		value *= 1.f / (m_diff_lock_overpower / float(m_driving_wheels.size()));
 
 	if (m_nitro_engage)

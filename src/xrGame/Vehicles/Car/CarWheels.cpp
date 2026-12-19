@@ -1142,20 +1142,21 @@ void CCar::SWheelDrive::UpdatePower()
 	// share of the engine torque down. Move that share to the driving wheels
 	// that still grip instead of leaving power on the slipping wheel.
 	float Target = 1.f;
-	if (pwheel->car->b_diff_lock)
+	// diff_lock_power = 0 disables the transfer (the default). A positive value
+	// is the reciprocal of the slip at which a wheel gives all its torque away:
+	// 1 at full slip, 2 at half, and so on.
+	if (pwheel->car->m_diff_lock_power > 0.f)
 	{
 		const auto IsBadWheel = [](const SWheel& Wheel)
 		{
 			return !Wheel.collision_params.traction || Wheel.collision_params.buxe;
 		};
 
-		// diff_lock_power is the reciprocal of the slip at which a wheel gives
-		// all its torque away: 1 at full slip, 2 at half, and so on. No wheel
-		// drops below diff_lock_power_min and the released share goes only to
-		// the wheels that can still use it, so a value above 1 moves that
-		// threshold instead of asking for a negative torque (the physics joint
-		// ignores those) or overloading the wheels that still grip.
-		const float Transfer = std::max(pwheel->car->m_diff_lock_power, 0.f);
+		// No wheel drops below diff_lock_power_min and the released share goes
+		// only to the wheels that can still use it, so a value above 1 moves
+		// that threshold instead of asking for a negative torque (the physics
+		// joint ignores those) or overloading the wheels that still grip.
+		const float Transfer = pwheel->car->m_diff_lock_power;
 		// Never take the whole drive share away: an airborne or fully slipped
 		// wheel keeps a small part and still turns instead of stopping.
 		const float MinPower = clampr(pwheel->car->m_diff_lock_power_min, 0.f, 1.f);
