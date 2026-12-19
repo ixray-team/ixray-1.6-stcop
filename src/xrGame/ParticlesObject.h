@@ -33,6 +33,7 @@ public:
 	void				UpdateParent		(const Fmatrix& m, const Fvector& vel);
 	void SetScale(float Scale);
 	void SetOpacity(float Opacity);
+	void SetParentMotionOverride(float Value);
 	float GetScale();
 	void				SetLiveUpdate		(bool b);
 	bool				GetLiveUpdate		();

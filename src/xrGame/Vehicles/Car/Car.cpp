@@ -73,6 +73,18 @@ bool rs_car_auto_transmission = true;
 #ifdef DEBUG_DRAW
 bool rs_car_anti_gravity = true;
 #endif
+#ifndef MASTER_GOLD
+float g_CarParticlesParentMotion = 0.8f;
+#endif
+
+float GetCarParticleParentMotion()
+{
+#ifndef MASTER_GOLD
+	return g_CarParticlesParentMotion;
+#else
+	return 0.8f;
+#endif
+}
 
 namespace
 {
@@ -2143,6 +2155,19 @@ void CCar::ApplySavedRuntimeState()
 	RestoreEngineAndLights(m_saved_engine_on, m_saved_lights_on);
 }
 
+void CCar::ApplyParticleParentMotionOverride(float Value)
+{
+	if (TParticlesPlayer* PPlayer = GetComponent<TParticlesPlayer>())
+	{
+		PPlayer->SetParentMotionOverride(Value);
+	}
+
+	for (SExhaust& Exhaust : m_exhausts)
+	{
+		Exhaust.SetParentMotionOverride(Value);
+	}
+}
+
 void CCar::UpdateCL()
 {
 	FlushDoorPhysics();
@@ -2162,6 +2187,21 @@ void CCar::UpdateCL()
 	if (m_steer_boost_frame != Device.dwFrame)
 	{
 		m_steer_boost = 0.f;
+	}
+
+	// Reapply the tuning value after a console change without a level reload.
+	const float ParticleParentMotionOverride = GetCarParticleParentMotion();
+	if (m_applied_particle_parent_motion_override != ParticleParentMotionOverride)
+	{
+		m_applied_particle_parent_motion_override = ParticleParentMotionOverride;
+		ApplyParticleParentMotionOverride(ParticleParentMotionOverride);
+	}
+
+	// Damage and wheel effects are updated by TParticlesPlayer inside
+	// inherited::UpdateCL, so publish the current shell velocity first.
+	if (TParticlesPlayer* PPlayer = GetComponent<TParticlesPlayer>())
+	{
+		PPlayer->SetParentVel(GetVelocity(), true);
 	}
 
 	inherited::UpdateCL();
@@ -2588,6 +2628,8 @@ void CCar::PHHit(float P,Fvector &dir, CObject *who,s16 element,Fvector p_in_obj
 	if (OwnerActor() && rs_car_god)
 		return;
 
+	const Fvector CarVelocity = GetVelocity();
+
 	for (u16 SteerBone : m_steers)
 	{
 		if (SteerBone == element)
@@ -2638,9 +2680,9 @@ void CCar::PHHit(float P,Fvector &dir, CObject *who,s16 element,Fvector p_in_obj
 					if (P >= 0.011f)
 					{
 						if (!mtl_pair->CollideParticles.empty())
-							Level().ph_commander().add_call(new CPHOnesCondition(), new CCarParticlesPlayCall(pos, zero_vel, *mtl_pair->CollideParticles[::Random.randI(0, mtl_pair->CollideParticles.size())]));
+							Level().ph_commander().add_call(new CPHOnesCondition(), new CCarParticlesPlayCall(pos, CarVelocity, *mtl_pair->CollideParticles[::Random.randI(0, mtl_pair->CollideParticles.size())]));
 						else
-							Level().ph_commander().add_call(new CPHOnesCondition(), new CCarParticlesPlayCall(pos, zero_vel, "phy_fx\\generic_body_dust_01"));
+							Level().ph_commander().add_call(new CPHOnesCondition(), new CCarParticlesPlayCall(pos, CarVelocity, "phy_fx\\generic_body_dust_01"));
 					}
 				}
 			}

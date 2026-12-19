@@ -35,9 +35,27 @@ CParticlesObject* CCar::SExhaust::GetActiveParticles() const
 	return p_pgobject.get();
 }
 
+void CCar::SExhaust::SetParentMotionOverride(float Value)
+{
+	if (p_pgobject)
+	{
+		p_pgobject->SetParentMotionOverride(Value);
+	}
+	if (p_pgobject_damaged)
+	{
+		p_pgobject_damaged->SetParentMotionOverride(Value);
+	}
+	if (p_pgobject_nitro)
+	{
+		p_pgobject_nitro->SetParentMotionOverride(Value);
+	}
+}
+
 void CCar::SExhaust::Init()
 {
 	VERIFY(!physics_world()->Processing());
+
+	const float ParentMotionOverride = GetCarParticleParentMotion();
 
 	const char* ExhaustParticles = pcar->m_exhaust_particles.c_str();
 	if (ExhaustParticles != nullptr && ExhaustParticles[0] != '\0')
@@ -45,6 +63,10 @@ void CCar::SExhaust::Init()
 		p_pgobject = Particles::Details::Create(ExhaustParticles, false);
 		if (p_pgobject)
 		{
+			p_pgobject->SetParentMotionOverride(ParentMotionOverride);
+			// Fixed-step position smoothing lags rendered particles behind a
+			// moving emitter; live updates render the simulated positions directly.
+			p_pgobject->SetLiveUpdate(true);
 			p_pgobject->UpdateParent(pcar->XFORM(), zero_vel);
 		}
 	}
@@ -56,6 +78,8 @@ void CCar::SExhaust::Init()
 		p_pgobject_damaged = Particles::Details::Create(DamagedExhaustParticles, false);
 		if (p_pgobject_damaged)
 		{
+			p_pgobject_damaged->SetParentMotionOverride(ParentMotionOverride);
+			p_pgobject_damaged->SetLiveUpdate(true);
 			p_pgobject_damaged->UpdateParent(pcar->XFORM(), zero_vel);
 		}
 	}
@@ -66,6 +90,8 @@ void CCar::SExhaust::Init()
 		p_pgobject_nitro = Particles::Details::Create(NitroParticles, false);
 		if (p_pgobject_nitro)
 		{
+			p_pgobject_nitro->SetParentMotionOverride(ParentMotionOverride);
+			p_pgobject_nitro->SetLiveUpdate(true);
 			p_pgobject_nitro->UpdateParent(pcar->XFORM(), zero_vel);
 		}
 	}

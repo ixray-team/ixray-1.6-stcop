@@ -86,7 +86,7 @@ void CParticleEffect::UpdateParent(const Fmatrix& m, const Fvector& velocity, bo
 	else
 	{
 		m_InitialPosition = m.c;
-		Pholder.Transform(m,velocity);
+		Pholder.Transform(m, velocity, ParentMotionOverride);
 	}
 }
 
@@ -335,6 +335,12 @@ float CParticleEffect::GetScale()
 {
 	xrCriticalSectionGuard Guard(&onframe_lock);
 	return Pholder.SizeScale;
+}
+
+void CParticleEffect::SetParentMotionOverride(float Value)
+{
+	xrCriticalSectionGuard Guard(&onframe_lock);
+	ParentMotionOverride = Value >= 0.0f ? Value : -1.0f;
 }
 
 PAPI::ParticleAction* CParticleEffect::FindPA(shared_str PEName, PAPI::PActionEnum Action)

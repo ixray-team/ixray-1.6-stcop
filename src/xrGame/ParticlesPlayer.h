@@ -107,13 +107,22 @@ public:
 	u16						GetNearestBone			(IKinematics* K, u16 bone_id);
 	IC u16					GetRandomBone			(){ u16 l_PBCount=u16(m_Bones.size()); if(l_PBCount) return m_Bones[(u16)Random.randI(l_PBCount)].index; else return BI_NONE;}
 
-	void					SetParentVel			(const Fvector& vel) {parent_vel = vel;}
+	void SetParentVel(const Fvector& Velocity, bool ApplyOnStart = false)
+	{
+		parent_vel = Velocity;
+		ApplyVelocityOnStart = ApplyOnStart;
+	}
+	void					SetParentMotionOverride	(float Value);
+	float					GetParentMotionOverride	() const { return ParentMotionOverride; }
 	
 	bool					IsPlaying				() {return m_bActiveBones;}
 
 private:
+	void InitializeParticleParent(CParticlesObject& Effect, const Fmatrix& Transform) const;
+	bool ApplyVelocityOnStart = false;
 	CGameObject* GetComponentOwner() const;
 	CGameObject* ComponentOwner = nullptr;
+	float ParentMotionOverride = -1.0f;
 
 #ifdef DEBUG_DRAW
 	void DebugDraw() const

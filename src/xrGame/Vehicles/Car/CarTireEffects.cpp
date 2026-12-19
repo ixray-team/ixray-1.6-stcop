@@ -210,29 +210,39 @@ void CCar::UpdateWheelWaterSplash(SWheel& Wheel, CPhysicsElement* Element, const
 		if (Kinematics && DistanceSqr < _sqr(WaterParticleMaxDistance))
 		{
 			const u16 WheelMaterialIdx = Kinematics->LL_GetData(Wheel.bone_id).game_mtl_idx;
+			SGameMtlPair* MaterialPair = nullptr;
 			if (WheelMaterialIdx < GMLib.GetMaterials().size())
 			{
-				SGameMtlPair* MaterialPair = GMLib.GetMaterialPair(WheelMaterialIdx, WaterMaterialIdx);
-				if (MaterialPair && !MaterialPair->CollideParticles.empty())
-				{
-					Fvector Velocity;
-					Element->get_LinearVel(Velocity);
+				MaterialPair = GMLib.GetMaterialPair(WheelMaterialIdx, WaterMaterialIdx);
+			}
 
-					Fmatrix ParticleXform = Element->XFORM();
-					if (Velocity.magnitude() > EPS_L)
-						ParticleXform.k = Fvector(Velocity).normalize().invert();
+			const char* ParticleName = GetTireParticle(TireSurfaceWater);
+			if ((!ParticleName || !*ParticleName) && MaterialPair && !MaterialPair->CollideParticles.empty())
+			{
+				ParticleName = *MaterialPair->CollideParticles[::Random.randI(0, MaterialPair->CollideParticles.size())];
+			}
 
-					ParticleXform.c.set(Center.x, WaterY, Center.z);
+			if (ParticleName && *ParticleName)
+			{
+				Fvector Velocity;
+				Element->get_LinearVel(Velocity);
 
-					const float EffectSpeed = std::max(Speed, WheelSurfaceSpeed);
-					const float ParticleScale = 0.7f + 0.3f * std::min(EffectSpeed / 10.f, 1.f);
-					ParticleXform.i.mul(ParticleScale);
-					ParticleXform.j.mul(ParticleScale);
-					ParticleXform.k.mul(ParticleScale);
+				Fmatrix ParticleXform = Element->XFORM();
+				if (Velocity.magnitude() > EPS_L)
+					ParticleXform.k = Fvector(Velocity).normalize().invert();
 
-					const shared_str& ParticleName = MaterialPair->CollideParticles[::Random.randI(0, MaterialPair->CollideParticles.size())];
-					Level().ph_commander().add_call(new CPHOnesCondition(), new CCarParticlesPlayCall(ParticleXform, Velocity, *ParticleName));
-				}
+				ParticleXform.c.set(Center.x, WaterY, Center.z);
+
+				const float EffectSpeed = std::max(Speed, WheelSurfaceSpeed);
+				const float ParticleScale = 0.7f + 0.3f * std::min(EffectSpeed / 10.f, 1.f);
+				ParticleXform.i.mul(ParticleScale);
+				ParticleXform.j.mul(ParticleScale);
+				ParticleXform.k.mul(ParticleScale);
+
+				// Water splashes stay in world space and keep their authored
+				// parent motion so they remain flat on the water surface instead
+				// of drifting with the car and turning sideways along its path.
+				Level().ph_commander().add_call(new CPHOnesCondition(), new CCarParticlesPlayCall(ParticleXform, Velocity, ParticleName, false));
 			}
 		}
 	}

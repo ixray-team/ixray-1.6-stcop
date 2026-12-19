@@ -73,6 +73,32 @@ TParticlesPlayer::TParticlesPlayer() : m_bActiveBones(false)
 	SetParentVel(zero_vel);
 }
 
+void TParticlesPlayer::InitializeParticleParent(CParticlesObject& Effect, const Fmatrix& Transform) const
+{
+	// Cars supply velocity from the first emission even with authored parent motion.
+	// Other owners start at rest and supply velocity during UpdateParticles.
+	if (ApplyVelocityOnStart)
+	{
+		Effect.SetParentMotionOverride(ParentMotionOverride);
+	}
+	Effect.UpdateParent(Transform, ApplyVelocityOnStart ? parent_vel : zero_vel);
+}
+
+void TParticlesPlayer::SetParentMotionOverride(float Value)
+{
+	ParentMotionOverride = Value >= 0.0f ? Value : -1.0f;
+	for (SBoneInfo& BoneInfo : m_Bones)
+	{
+		for (SParticlesInfo& ParticleInfo : BoneInfo.particles)
+		{
+			if (ParticleInfo.ps)
+			{
+				ParticleInfo.ps->SetParentMotionOverride(ParentMotionOverride);
+			}
+		}
+	}
+}
+
 void TParticlesPlayer::EndComponent()
 {
 	for (BoneInfoVecIt b_it = m_Bones.begin(); b_it != m_Bones.end(); b_it++)
@@ -228,7 +254,7 @@ void TParticlesPlayer::StartParticles(const shared_str& particles_name, u16 bone
 
 	Fmatrix m; m.setHPB(particles_info.angles.x, particles_info.angles.y, particles_info.angles.z);
 	GetBonePos(Owner, pBoneInfo->index, pBoneInfo->offset, m.c);
-	particles_info.ps->UpdateParent(m, zero_vel);
+	InitializeParticleParent(*particles_info.ps, m);
 	if (!particles_info.ps->IsPlaying())
 		particles_info.ps->Play(false);
 
@@ -259,7 +285,7 @@ void TParticlesPlayer::StartParticles(const shared_str& ps_name, const Fmatrix& 
 
 		Fmatrix m; m.set(xform);
 		GetBonePos(Owner, it->index, it->offset, m.c);
-		particles_info.ps->UpdateParent(m, zero_vel);
+		InitializeParticleParent(*particles_info.ps, m);
 		if (!particles_info.ps->IsPlaying())
 		{
 			particles_info.ps->Play(false);
@@ -344,7 +370,7 @@ void TParticlesPlayer::StartParticlesOneShot(const shared_str& ps_name, u16 bone
 	m.setHPB(particles_info->angles.x, particles_info->angles.y, particles_info->angles.z);
 	GetBonePos(owner, bone_info->index, bone_info->offset, m.c);
 
-	particles_info->ps->UpdateParent(m, zero_vel);
+	InitializeParticleParent(*particles_info->ps, m);
 	if (!particles_info->ps->IsPlaying())
 		particles_info->ps->Play(false);
 

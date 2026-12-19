@@ -12,6 +12,17 @@
 #include "../xrPhysics/IPHWorld.h"
 //#include "PHWorld.h"
 //extern CPHWorld*	ph_world;
+namespace
+{
+	void ConfigureCarParticleParent(CCar* car, TParticlesPlayer* PPlayer)
+	{
+		// Car damage and wheel effects inherit the car velocity according to
+		// the current setting even when the particle file left PASource
+		// parent_motion at zero.
+		PPlayer->SetParentMotionOverride(GetCarParticleParentMotion());
+		PPlayer->SetParentVel(car->GetVelocity(), true);
+	}
+}
 void read_bones(IKinematics *K, const char* S , xr_vector<u16>& bones)
 {
 	string64					S1;
@@ -63,6 +74,7 @@ void CCarDamageParticles::Play1(CCar* car)
 	{
 		BIDS_I i = bones1.begin(), e = bones1.end();
 		TParticlesPlayer* PPlayer = car->GetOrCreateComponent<TParticlesPlayer>();
+		ConfigureCarParticleParent(car, PPlayer);
 		for (; e != i; ++i)
 		{
 			PPlayer->StartParticles(m_car_damage_particles1, *i, Fvector().set(0, 1, 0), car->ID());
@@ -83,6 +95,7 @@ void CCarDamageParticles::Play2(CCar* car)
 	{
 		BIDS_I i = bones2.begin(), e = bones2.end();
 		TParticlesPlayer* PPlayer = car->GetOrCreateComponent<TParticlesPlayer>();
+		ConfigureCarParticleParent(car, PPlayer);
 		for (; e != i; ++i)
 		{
 			PPlayer->StartParticles(m_car_damage_particles2, *i, Fvector().set(0, 1, 0), car->ID());
@@ -103,6 +116,7 @@ void CCarDamageParticles::Play3(CCar* car)
 	{
 		BIDS_I i = bones3.begin(), e = bones3.end();
 		TParticlesPlayer* PPlayer = car->GetOrCreateComponent<TParticlesPlayer>();
+		ConfigureCarParticleParent(car, PPlayer);
 		for (; e != i; ++i)
 		{
 			PPlayer->StartParticles(m_car_damage_particles3, *i, Fvector().set(0, 1, 0), car->ID());
@@ -117,6 +131,7 @@ void CCarDamageParticles::PlayWheel1(CCar* car, u16 bone_id, const Fvector& dir)
 	if (*m_wheels_damage_particles1)
 	{
 		TParticlesPlayer* PPlayer = car->GetOrCreateComponent<TParticlesPlayer>();
+		ConfigureCarParticleParent(car, PPlayer);
 		// The direction is wheel-relative, so the effect follows the wheel
 		// instead of always pointing along the same world axis.
 		PPlayer->StartParticlesOneShot(m_wheels_damage_particles1, bone_id, dir, car->ID(), true);
@@ -129,6 +144,7 @@ void CCarDamageParticles::PlayWheel2(CCar* car, u16 bone_id, const Fvector& dir)
 	if (*m_wheels_damage_particles2)
 	{
 		TParticlesPlayer* PPlayer = car->GetOrCreateComponent<TParticlesPlayer>();
+		ConfigureCarParticleParent(car, PPlayer);
 		PPlayer->StartParticlesOneShot(m_wheels_damage_particles2, bone_id, dir, car->ID(), true);
 	}
 }
