@@ -350,6 +350,7 @@ protected:
 	void LoadReloadShellBindings();
 	bool HasReloadCasingMark(attachable_hud_item& Hud) const;
 	void EjectReloadShells(const motion_marks& Mark);
+	bool ScheduleShotCasing(const shared_str& Section);
 	
 	Fvector	ParentLinearVelocity()
 	{

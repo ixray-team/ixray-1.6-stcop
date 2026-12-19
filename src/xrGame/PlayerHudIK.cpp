@@ -689,21 +689,21 @@ static MotionID hud_item_motion(IKinematicsAnimated* Weapon, const player_hud_mo
 	return Result.valid() || !Fallback ? Result : Weapon->ID_Cycle_Safe("idle");
 }
 
-void player_hud::ShellMotion(attachable_hud_item& Item, u16 Bone, float Time, Fvector& Linear, Fvector& Angular, Fmatrix* Pose) const
+bool player_hud::ShellMotion(attachable_hud_item& Item, const shared_str& Alias, u8 Variant, u16 Bone, float Time, Fvector& Linear, Fvector& Angular, Fmatrix* Pose) const
 {
 	auto* Model = Item.m_model->dcast_PKinematicsAnimated();
-	const auto* Motion = Item.m_hand_motions.find_motion(Item.m_parent_hud_item->m_current_motion);
-	const u8 Index = Motion && Motion->m_animations.size() == 1 ? 0 : Item.m_parent_hud_item->m_started_rnd_anim_idx;
+	const auto* Motion = Item.m_hand_motions.find_motion(Alias);
+	const u8 Index = Motion && Motion->m_animations.size() == 1 ? 0 : Variant;
 	if (!Model || !Motion || Index >= Motion->m_animations.size() || Time <= 0.f)
 	{
-		return;
+		return false;
 	}
 
 	const auto& Clip = Motion->m_animations[Index];
 	const MotionID WeaponMotion = Item.m_model_combined ? Clip.mid : hud_item_motion(Model, Motion, Clip.name, false);
 	if (!WeaponMotion.valid() || (!Item.m_model_combined && (!m_model || Item.m_attach_place_idx >= m_ancors.size())))
 	{
-		return;
+		return false;
 	}
 
 	MotionID Hands = Clip.mid;
@@ -713,7 +713,7 @@ void player_hud::ShellMotion(attachable_hud_item& Item, u16 Bone, float Time, Fv
 	auto* HandsDef = Item.m_model_combined ? nullptr : m_model->LL_GetMotionDef(Hands);
 	if (!WeaponDef || (!Item.m_model_combined && !HandsDef))
 	{
-		return;
+		return false;
 	}
 
 	// Sample both poses in the same HUD frame so camera motion cannot launch the shell.
@@ -742,7 +742,7 @@ void player_hud::ShellMotion(attachable_hud_item& Item, u16 Bone, float Time, Fv
 	Fmatrix Previous, Current;
 	if (Step <= EPS_S || !Sample(Time - Step, Previous) || !Sample(Time, Current))
 	{
-		return;
+		return false;
 	}
 
 	// Differentiate camera-relative positions before adding the world origin.
@@ -769,6 +769,7 @@ void player_hud::ShellMotion(attachable_hud_item& Item, u16 Bone, float Time, Fv
 		angular_diff(Angular, Fmatrix().mul_43(Previous, Fmatrix().transpose(Current)), Step);
 		*Pose = ToWorld(Current);
 	}
+	return true;
 }
 
 bool player_hud::HandAttachRelative(attachable_hud_item* item, MotionID hands_motion, float hands_time, MotionID item_motion, float item_time, Fmatrix& relative, Fmatrix* ancor_ms)
