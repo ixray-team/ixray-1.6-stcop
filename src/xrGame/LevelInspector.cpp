@@ -584,6 +584,7 @@ LevelInspector::LevelInspector(bool hm, bool editorUI) : hud_mode(hm), EditorUI(
 					ImGui::BeginDisabled(!m_flags.test(ESCENE_FLAGS::ESF_DRAW_OBJECTS));
 					ImGui::CheckboxFlags("Grass trample boxes", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_TRAMPLE_BOXES);
 					ImGui::CheckboxFlags("Rain cabin boxes", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_RAIN_BOXES);
+					ImGui::CheckboxFlags("Car emitter points", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_CAR_EMITTER_POINTS);
 					ImGui::EndDisabled();
 					ImGui::EndTabItem();
 				}
@@ -930,6 +931,10 @@ void LevelInspector::OnRender()
 		if (m_flags.test(ESCENE_FLAGS::ESF_DRAW_OBJECTS) && m_flags.test(ESCENE_FLAGS::ESF_DRAW_RAIN_BOXES))
 		{
 			DrawRainBoxes();
+		}
+		if (m_flags.test(ESCENE_FLAGS::ESF_DRAW_OBJECTS) && m_flags.test(ESCENE_FLAGS::ESF_DRAW_CAR_EMITTER_POINTS))
+		{
+			DrawCarEmitterPoints();
 		}
 
 		if (m_flags.test(ESCENE_FLAGS::ESF_DRAW_LEVEL_BOUNDS))
@@ -4651,6 +4656,35 @@ void LevelInspector::DrawRainBoxes()
 		append_sphere(CenterPoint, 0.06f, color_rgba(255, 255, 255, 255));
 		append_text3d(CenterPoint, shared_str().printf("cabin center%s",
 			Shelter.Occupied ? ", occupied" : ""), Shelter.Occupied ? OccupiedLineColor : IdleLineColor);
+	}
+}
+
+void LevelInspector::DrawCarEmitterPoints()
+{
+	constexpr float MarkerRadius = 0.07f;
+	constexpr u32 SoundLineColor = color_rgba(0, 220, 255, 255);
+	constexpr u32 SoundFillColor = color_rgba(0, 220, 255, 30);
+	constexpr u32 ParticleLineColor = color_rgba(255, 160, 0, 255);
+	constexpr u32 ParticleFillColor = color_rgba(255, 160, 0, 30);
+
+	xr_vector<CCar::SEmitterPoint> Points;
+	for (u32 Index = 0; Index < Level().Objects.o_count(); ++Index)
+	{
+		CCar* Car = smart_cast<CCar*>(Level().Objects.o_get_by_iterator(Index));
+		if (Car == nullptr || Car->getDestroy())
+		{
+			continue;
+		}
+
+		Car->CollectEmitterPoints(Points);
+		for (const CCar::SEmitterPoint& Point : Points)
+		{
+			// Cyan marks sound positions, orange marks particle emission points.
+			const u32 LineColor = Point.IsParticle ? ParticleLineColor : SoundLineColor;
+			const u32 FillColor = Point.IsParticle ? ParticleFillColor : SoundFillColor;
+			append_sphere(Point.Position, MarkerRadius, LineColor, FillColor);
+			append_text3d(Point.Position, Point.Label, LineColor);
+		}
 	}
 }
 
