@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "ImGuiGameView.h"
+#include "ImGuiModal.h"
 #include "CinemaCapture.h"
 #include "../xrRHI/RHI.h"
 #include "IGame_Persistent.h"
@@ -11,6 +12,39 @@
 #include <imgui_user.h>
 
 constexpr u32 MainViewportSlot = 0;
+
+namespace
+{
+xrCriticalSection ModalLock;
+IImGuiModal* ActiveModal = nullptr;
+}
+
+bool IImGuiModal::Open()
+{
+#if defined(DEBUG_DRAW) && defined(IXR_WINDOWS)
+	xrCriticalSectionGuard Guard(&ModalLock);
+	if (ActiveModal == this)
+		return true;
+	if (ActiveModal || !GImGUIManager || GImGUIManager->IsCapturingInputs())
+		return false;
+	ActiveModal = this;
+	GImGUIManager->SetCaptureInputs(true);
+	return true;
+#else
+	return false;
+#endif
+}
+
+void IImGuiModal::Close()
+{
+	xrCriticalSectionGuard Guard(&ModalLock);
+	if (ActiveModal != this)
+		return;
+	ActiveModal = nullptr;
+	if (GImGUIManager)
+		GImGUIManager->SetCaptureInputs(false);
+}
+
 
 namespace ImGui
 {
@@ -237,6 +271,11 @@ void CImGuiManager::RenderFrame()
 	}
 #endif
 
+	{
+		xrCriticalSectionGuard Guard(&ModalLock);
+		if (ActiveModal)
+			ActiveModal->DrawModal();
+	}
 	ImGui::Render();
 #endif
 
@@ -314,7 +353,8 @@ bool CImGuiManager::IsButtonHeld(bool IsMiddle) const
 
 void CImGuiManager::UpdateCapture()
 {
-	if (ImGui::IsKeyDown(ImGuiMod_Alt))
+	xrCriticalSectionGuard Guard(&ModalLock);
+	if (!ActiveModal && ImGui::IsKeyDown(ImGuiMod_Alt))
 	{
 		if (!CaptureKeyProcessed)
 		{
@@ -373,4 +413,3 @@ bool CImGuiManager::IsGUIRendering() const
 {
 	return DrawUIRender;
 }
-

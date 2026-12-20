@@ -1,0 +1,10 @@
+<shader version="2">
+	<normal>
+		<pass_full vs="placement_model" ps="placement_model" fog="0" zread="0" zwrite="0"/>
+		<blend enable="1" src="srcalpha" dest="invsrcalpha"/>
+		<texture name="s_base" value="{base}"/>
+		<sampler name="smp_base"/>
+		<texture name="s_position" value="$user$position"/>
+		<sampler name="smp_nofilter"/>
+	</normal>
+</shader>
