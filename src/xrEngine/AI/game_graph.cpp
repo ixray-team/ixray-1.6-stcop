@@ -33,6 +33,12 @@ void IGameGraph::save(IWriter& stream)
 
 bool IGameGraph::Search(u32 start_vertex_id, u32 dest_vertex_id, xr_vector<u32>& OutPath,const xr_vector<GameGraph::STerrainPlace>* VertexTypes, float MaxRange, u32 MaxIterationCount,u32 MaxVisitedNodeCount) const
 {
+	return Search(start_vertex_id, dest_vertex_id, OutPath, VertexTypes, MaxRange, MaxIterationCount, MaxVisitedNodeCount, nullptr);
+}
+
+bool IGameGraph::Search(u32 start_vertex_id, u32 dest_vertex_id, xr_vector<u32>& OutPath, const xr_vector<GameGraph::STerrainPlace>* VertexTypes, float MaxRange, u32 MaxIterationCount, u32 MaxVisitedNodeCount, const xr_vector<u8>* AvoidVertices) const
+{
+	const bool Avoid = AvoidVertices && AvoidVertices->size() == header().vertex_count();
 	bool StartIsAccessible = true;
 	auto IsAccessible = [this,&StartIsAccessible,VertexTypes](u32 VertexID)
 	{
@@ -123,6 +129,12 @@ bool IGameGraph::Search(u32 start_vertex_id, u32 dest_vertex_id, xr_vector<u32>&
 		{
 			u32 NeighborID = i->vertex_id();
 			if (!IsAccessible(NeighborID)) continue;
+
+			// A path starting inside a restricted area can leave it, but cannot re-enter it.
+			if (Avoid && (*AvoidVertices)[NeighborID] && !(*AvoidVertices)[CurrentNodeID])
+			{
+				continue;
+			}
 
 			if(MaxIterationCount == 0) continue;
 			MaxIterationCount--;

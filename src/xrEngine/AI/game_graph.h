@@ -48,6 +48,7 @@ public:
 	virtual				~IGameGraph();
 	virtual		void	save						(IWriter &stream);
 				bool	Search						(u32 start_vertex_id, u32 dest_vertex_id,xr_vector<u32>& OutPath,const xr_vector<GameGraph::STerrainPlace>* VertexTypes = nullptr, float MaxRange = type_max(float), u32 MaxIterationCount = 0xFFFFFFFF,u32 MaxVisitedNodeCount = 0xFFFFFFFF) const;
+	bool Search(u32 start_vertex_id, u32 dest_vertex_id, xr_vector<u32>& OutPath, const xr_vector<GameGraph::STerrainPlace>* VertexTypes, float MaxRange, u32 MaxIterationCount, u32 MaxVisitedNodeCount, const xr_vector<u8>* AvoidVertices) const;
 				bool	SearchNearestVertex			(u32 start_vertex_id,u8 LevelID,u32&Result) const;
 	
 	IC	const IGameLevelCrossTable	&cross_table			() const;
