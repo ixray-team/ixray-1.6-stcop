@@ -5,6 +5,12 @@ local MARKER_IN = 1
 local MARKER_OUT = 2
 local MARKER_IDLE = 3
 
+-- A new sitting transition starts at the cover transform. Gestures keep the seated transform.
+local seated_states = {
+	animpoint_sit_low = true, animpoint_sit_normal = true, animpoint_sit_high = true,
+	animpoint_sit_low_weapon = true, animpoint_sit_normal_weapon = true, animpoint_sit_high_weapon = true
+}
+
 local required_props = {
 	bread = true, kolbasa = true, vodka = true, energy_drink = true,
 	guitar_a = true, harmonica_a = true
@@ -401,7 +407,9 @@ function animation:add_anim(anim, state)
 	end
 
 	-- Если позиций/направление анимации не заданы или они уже применились
-	if self.mgr.animation_position == nil or self.mgr.pos_direction_applied == true then
+	local entering_seat = self.name == "state_mgr_animstate_list" and self.states.anim_marker == MARKER_IN
+		and self.states.seq_id == 1 and seated_states[self.states.target_state]
+	if self.mgr.animation_position == nil or (self.mgr.pos_direction_applied and not entering_seat) then
 		-- Анимация с передвижением.
 		--npc:set_sight(CSightParams.eSightTypeAnimationDirection, false,false)
 --		printf("%s no pos", npc:name())
