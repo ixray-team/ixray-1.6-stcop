@@ -3,6 +3,7 @@
 #ifndef PH_SHELL
 #define PH_SHELL
 
+struct dxGeomUserData;
 class CPHShell;
 class CPHShellSplitterHolder;
 #include "PHJoint.h"
@@ -25,6 +26,7 @@ class CPHShell:
 	friend class CPHShellSplitterHolder;
 	enum				
 	{
+		flStaticActorContact = 1 << 3,
 		flActive									=	1<<0,
 		flActivating								=	1<<1,
 		flRemoveCharacterCollisionAfterDisable		=	1<<2,
@@ -173,6 +175,7 @@ public:
 	virtual	void				set_CallbackData				(void * cd) override;
 	virtual	void				*get_CallbackData				() override;
 	virtual	void				set_PhysicsRefObject			(IPhysicsShellHolder* ref_object) override;
+	static bool UsesStaticActorContact(const dxGeomUserData* Geometry);
 				IPhysicsShellHolder*PhysicsRefObject				(){ return (*elements.begin())->PhysicsRefObject(); }
 	
 	//breakbable interface
@@ -337,4 +340,4 @@ IC	void	CPHShell::SetObjVsShellTransform			(const Fmatrix & root_transform)
 }
 
 
-#endif
+#endif

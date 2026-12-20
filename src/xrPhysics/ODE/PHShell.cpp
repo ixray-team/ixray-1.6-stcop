@@ -461,6 +461,13 @@ void CPHShell::Enable()
 	EnableObject(0);
 }
 
+bool CPHShell::UsesStaticActorContact(const dxGeomUserData* Geometry)
+{
+	auto* Holder = Geometry ? Geometry->ph_ref_object : nullptr;
+	const auto* Shell = Holder ? static_cast<const CPHShell*>(Holder->ObjectPPhysicsShell()) : nullptr;
+	return Shell && Shell->m_flags.test(flStaticActorContact);
+}
+
 void CPHShell::set_PhysicsRefObject	 (IPhysicsShellHolder* ref_object)
 {
  	if(elements.empty()) return;
@@ -470,6 +477,9 @@ void CPHShell::set_PhysicsRefObject	 (IPhysicsShellHolder* ref_object)
 	{
 		(*i)->set_PhysicsRefObject(ref_object);
 	}
+
+	m_flags.set(flStaticActorContact, ref_object && pSettings &&
+		pSettings->read_if_exists<bool>(ref_object->ObjectNameSect(), "actor_static_contact", false));
 
 	if (ref_object && pSettings->line_exist(ref_object->ObjectNameSect(), "self_collision"))
 		SetSelfCollision(true);
