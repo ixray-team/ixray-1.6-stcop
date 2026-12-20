@@ -6,8 +6,9 @@ import numpy as np
 
 from audit import edge_bits, geometry, manifold_edges
 from object_format import NORMALS, SG, ObjectFile, require
-from profiles import KEEP, NAMES, PLANE, SHARP, connected, dot, profile_runs
+from profiles import KEEP, NAMES, PLANE, SHARP, TUBE, connected, dot, profile_runs
 from topology import Edges, next_corner, position_ids
+from tubes import tube_edges
 
 
 def corner_normals(faces, normals, groups):
@@ -84,6 +85,12 @@ def restore_mesh(mesh, sharp_angle=60, details=None):
 
     left = (sg[i] & edge_bits(sg, a)) != 0
     right = (sg[j] & edge_bits(sg, b)) != 0
+    # A bend has no common extrusion axis. Require complete, connected rings
+    # before relaxing any remaining hard edges on its side wall.
+    pending = valid & (labels == KEEP) & (left | right) & (angle < 55)
+    if pending.any():
+        tubes, stats["tube_runs"] = tube_edges(mesh, a, b, valid, pending, angle)
+        labels[tubes & pending] = TUBE
     # Count real shading transitions separately from matching a one-sided hard flag.
     already = np.where(labels == SHARP, left & right, ~left & ~right)
     labels[already] = KEEP

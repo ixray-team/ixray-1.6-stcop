@@ -3,8 +3,8 @@
 import numpy as np
 
 
-KEEP, PLANE, SHARP, CYLINDER, OVAL, ARC = range(6)
-NAMES = ("keep", "plane", "sharp", "cylinder", "oval", "arc")
+KEEP, PLANE, SHARP, CYLINDER, OVAL, ARC, TUBE = range(7)
+NAMES = ("keep", "plane", "sharp", "cylinder", "oval", "arc", "tube")
 
 
 def connected(size, left, right):

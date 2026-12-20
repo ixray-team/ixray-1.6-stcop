@@ -107,6 +107,48 @@ class SmoothingTests(unittest.TestCase):
         result, stats = restore_mesh(obj)
         self.assertEqual(stats["softened"], 8)
         self.assertEqual(stats["cylinder_edits"], 0)
+
+    def test_bent_tube_with_split_middle_ring(self):
+        from tubes import tube_bands
+
+        vertices, faces = [], []
+        for t in np.deg2rad([0, 18, 36]):
+            for angle in np.arange(8) * np.pi / 4:
+                r = 3 + np.cos(angle)
+                vertices.append([r * np.cos(t), r * np.sin(t), np.sin(angle)])
+        for k in range(8):
+            i, j = k, (k + 1) % 8
+            mid = len(vertices)
+            vertices.append(np.mean([vertices[i+8], vertices[j+8]], axis=0))
+            faces.extend([[i, j, j+8], [i, j+8, mid], [i, mid, i+8],
+                          [i+8, mid, i+16], [mid, j+8, i+16], [i+16, j+8, j+16]])
+        obj = mesh(vertices, faces)
+        self.assertIsNotNone(tube_bands(obj.vertices, obj.faces))
+        result, stats = restore_mesh(obj)
+        self.assertGreater(stats["tube_edits"], 0)
+        a, b, _, _ = manifold_edges(obj.faces)
+        for corners in a, b:
+            self.assertFalse(np.any(result[corners//3] & edge_bits(result, corners)))
+        self.check_idempotent(obj, result)
+        self.assertIsNone(tube_bands(obj.vertices, obj.faces[:-1]))
+        obj.vertices[8, 2] += .5
+        self.assertIsNone(tube_bands(obj.vertices, obj.faces))
+
+    def test_tube_rim_bevel_stays_hard(self):
+        vertices, faces = [], []
+        for z, radius in [(0, .9), (.1, 1), (2, 1)]:
+            for t in np.arange(12) * np.pi / 6:
+                vertices.append([radius*np.cos(t), radius*np.sin(t), z])
+        for offset in (0, 12):
+            for k in range(12):
+                i, j = offset + k, offset + (k+1) % 12
+                faces.extend([[i, j, j+12], [i, j+12, i+12]])
+        obj = mesh(vertices, faces)
+        result, _ = restore_mesh(obj)
+        a, b, _, _ = manifold_edges(obj.faces)
+        rim = (a//3 < 24) != (b//3 < 24)
+        for corners in a[rim], b[rim]:
+            self.assertTrue(np.all(result[corners//3] & edge_bits(result, corners)))
         self.check_idempotent(obj, result)
 
     def test_nonmanifold_and_winding_conflicts(self):
