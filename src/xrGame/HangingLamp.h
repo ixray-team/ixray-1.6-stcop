@@ -7,7 +7,6 @@
 #pragma once
 
 #include "GameObject.h"
-#include <atomic>
 #include "PhysicsShellHolder.h"
 #include "PHSkeleton.h"
 #include "../xrScripts/script_export_space.h"
