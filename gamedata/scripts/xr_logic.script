@@ -1422,6 +1422,10 @@ function pstor_save_all(obj, packet)
             local tv = type(v)
             if tv == "number" then
                 packet:w_u8(pstor_number)
+                -- Negative values encode elapsed milliseconds, including zero.
+                if k == "begin_wounded" then
+                    v = -1 - math.max(0, time_global() - v)
+                end
                 packet:w_float(v)
             elseif tv == "string" then
                 packet:w_u8(pstor_string)
@@ -1450,7 +1454,12 @@ function pstor_load_all(obj, reader)
             local varname = reader:r_stringZ()
             local tn = reader:r_u8()
             if tn == pstor_number then
-                pstor[varname] = reader:r_float()
+                local value = reader:r_float()
+                if varname == "begin_wounded" then
+                    -- Legacy saves contain a session timestamp with no reliable age.
+                    value = time_global() + math.min(0, value + 1)
+                end
+                pstor[varname] = value
             elseif tn == pstor_string then
                 pstor[varname] = reader:r_stringZ()
             elseif tn == pstor_boolean then
