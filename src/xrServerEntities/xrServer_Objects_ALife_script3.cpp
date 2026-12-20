@@ -26,6 +26,28 @@ void set_yaw (CSE_ALifeObjectPhysic *obj, const float yaw)
 }
 
 
+static bool SetLightProperties(CSE_ALifeObjectHangingLamp* Lamp, const Fcolor& Tint,
+    float Range, float ConeDegrees, const char* Bone, bool Spot, bool Shadows)
+{
+    if (!Lamp || !Bone || !*Bone || !std::isfinite(Range) || Range <= 0.f || Range > 1000.f ||
+        !std::isfinite(ConeDegrees) || ConeDegrees <= 0.f || ConeDegrees >= 180.f ||
+        !std::isfinite(Tint.r) || !std::isfinite(Tint.g) || !std::isfinite(Tint.b) || !std::isfinite(Tint.a))
+    {
+        return false;
+    }
+    Lamp->color = Tint.get();
+    Lamp->brightness = 1.f;
+    Lamp->range = Range;
+    Lamp->spot_cone_angle = deg2rad(ConeDegrees);
+    Lamp->light_main_bone = Bone;
+    Lamp->light_ambient_bone = Bone;
+    Lamp->flags.set(CSE_ALifeObjectHangingLamp::flPhysic, false);
+    Lamp->flags.set(CSE_ALifeObjectHangingLamp::flTypeSpot, Spot);
+    Lamp->flags.set(CSE_ALifeObjectHangingLamp::flCastShadow, Shadows);
+    Lamp->flags.set(CSE_ALifeObjectHangingLamp::flVolumetric, Spot);
+    return true;
+}
+
 void CSE_ALifeObjectHangingLamp::script_register(lua_State *L)
 {
 	module(L)[
@@ -35,6 +57,7 @@ void CSE_ALifeObjectHangingLamp::script_register(lua_State *L)
 			CSE_ALifeDynamicObjectVisual,
 			CSE_PHSkeleton
 		)
+		.def("set_light_properties", &SetLightProperties)
 	];
 }
 void CSE_ALifeObjectPhysic::script_register(lua_State *L)
@@ -61,4 +84,3 @@ void CSE_ALifeSmartZone::script_register(lua_State *L)
 		)
 	];
 }
-

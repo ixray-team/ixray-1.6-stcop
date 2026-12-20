@@ -1,0 +1,131 @@
+-- Optional single-player example. Only stock Call of Pripyat assets are used.
+local active, panel
+local owner="ixr_sample_"
+local sections={stool="sample_stool",bucket="sample_bucket"}
+local function close_panel()
+    if panel then
+        placement.panel_close()
+        panel = false
+    end
+end
+
+local function finish()
+    close_panel()
+    if not active then return end
+    placement.release_input(active.token)
+    placement.clear_owner(owner)
+    active=nil
+end
+
+local function update()
+    if not active then return end
+    if not db.actor or not db.actor:alive() or placement.input_owner()~=active.token then
+        finish()
+        return
+    end
+    local range=level.get_target_dist()
+    local valid=range and range>.25 and range<=active.limit
+    local d=valid and range or math.min(active.limit,2)
+    local p,dir=device().cam_pos,device().cam_dir
+    local pos=vector():set(p.x+dir.x*d,p.y+dir.y*d,p.z+dir.z*d)
+    if not valid then
+        -- Looking past the range limit, try a short downward cast in front.
+        local ray=active.ray
+        ray:set_position(pos)
+        ray:set_direction(vector():set(0,-1,0))
+        ray:set_range(active.limit)
+        ray:set_flags(3)
+        ray:set_ignore_object(db.actor)
+        if ray:query() then
+            pos.y=pos.y-ray:get_distance()
+            valid=pos:distance_to_sqr(p)<=active.limit^2
+        end
+    end
+    local transform=matrix():setXYZ(0,active.yaw,0)
+    transform.c=pos
+    active.point=valid and pos or nil
+    active.model:move(transform)
+    active.model:tint(valid and fcolor():set(1,1,1,.65) or fcolor():set(1,.15,.1,.4))
+    active.model:show(true)
+end
+
+local function input(event,key,action,dx,dy)
+    if not active then return false end
+    if event==4 then
+        active.yaw=active.yaw+(dx>0 and 1 or -1)*active.step
+        update()
+        return true
+    end
+    if action~=key_bindings.kUSE and action~=key_bindings.kQUIT then return false end
+    if event~=0 then return true end
+    if action==key_bindings.kQUIT then
+        finish()
+        return true
+    end
+    update()
+    if not active or not active.point then return true end
+    local actor=db.actor
+    local obj=alife():create(active.section,active.point,actor:level_vertex_id(),actor:game_vertex_id())
+    if obj then
+        obj:use_ai_locations(false)
+        obj.position=vector():set(active.point)
+        obj.angle=vector():set(0,active.yaw,0)
+        finish()
+    end
+    return true
+end
+
+local function start(args)
+    local section=sections[args[1] or "stool"]
+    if not section or not db.actor or not alife() or not placement.available() then return end
+    finish()
+    local ini=system_ini()
+    local token=placement.capture_input(input)
+    if token==0 then return end
+    local model=placement.add_ogf(owner.."model",ini:r_string(section,"visual"))
+    if not model:valid() then
+        placement.release_input(token)
+        return
+    end
+    active={token=token,model=model,section=section,yaw=0,ray=ray_pick(),
+        limit=ini:r_float("sample_placement","range"),
+        step=math.rad(ini:r_float("sample_placement","rotation_step"))}
+    update()
+end
+
+local function show_panel()
+    if active or panel or not db.actor or not placement.available() then return end
+    panel = placement.panel_show({
+        title = "Object placement", status = "Use to place, wheel to rotate, Escape to cancel.",
+        cancel = DIK_keys.DIK_ESCAPE,
+        {kind = "tab", label = "Call of Pripyat"},
+        {kind = "button", label = "Place stool"},
+        {kind = "button", label = "Place bucket"}
+    })
+    if not panel then SemiLog("Placement panel unavailable. Use sample_place stool or sample_place bucket.") end
+end
+
+local function tick()
+    if panel then
+        if not db.actor or not db.actor:alive() then finish() return end
+        local event = placement.panel_poll()
+        if event == "0 close" then
+            close_panel()
+        elseif event == "2 click" or event == "3 click" then
+            close_panel()
+            start({event == "2 click" and "stool" or "bucket"})
+        end
+    else
+        update()
+    end
+end
+
+local function register()
+    get_console():register_lua_command("sample_panel",show_panel,"")
+    get_console():register_lua_command("sample_place",start,"stool,bucket")
+end
+function on_game_start()
+    RegisterScriptCallback("actor_on_first_update",register)
+    RegisterScriptCallback("actor_on_update",tick)
+    RegisterScriptCallback("actor_on_net_destroy",finish)
+end

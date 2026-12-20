@@ -23,6 +23,7 @@ Current branch uses separate `xrRender_R1`, `xrRender_R2`, and `xrRender_R4` cli
 | [physics-flat-contacts.md](physics-flat-contacts.md) | ODE collision switch, flat seams, limits and regression checks |
 | [physics-abstraction.md](physics-abstraction.md) | Plan to hide ODE behind xrPhysics interfaces for Box3D |
 | [detail-layers-editor.md](detail-layers-editor.md) | In-game vegetation detail masks, brush and previews |
+| [object-placement.md](object-placement.md) | Object placement picker, controls, sample data and checks |
 | [hud-adjust.md](hud-adjust.md) | In-game Hud Adjust: controls, export and screen guides |
 | [third-person-adjust.md](third-person-adjust.md) | Third-person item placement and weapon fire points |
 | [weapon-customize.md](weapon-customize.md) | Inventory weapon preview and attachment slots |

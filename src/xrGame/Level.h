@@ -99,6 +99,8 @@ public:
 	void OnFrame() override;
 };
 
+namespace ScriptPlacement { class Session; }
+
 class CLevel: 
 	public IGame_Level, 
 	public IPureClient
@@ -457,6 +459,7 @@ public:
 	IC CPHCommander					&ph_commander_physics_worldstep();
 
 	// C/D
+	xr_shared_ptr<ScriptPlacement::Session> PlacementSession;
 	CLevel();
 	virtual ~CLevel();
 
