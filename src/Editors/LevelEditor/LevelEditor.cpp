@@ -30,7 +30,7 @@ namespace
 		return !Name.empty() && Name.size() < 128 && Name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") == xr_string_view::npos;
 	}
 
-	bool BuildLevel(xr_string_view Name)
+	bool BuildLevel(xr_string_view Name, bool SpawnOnly)
 	{
 		if (!IsLevelName(Name))
 		{
@@ -58,20 +58,20 @@ namespace
 		}
 
 		Msg("[LevelBuild] Exporting %s", Output);
-		const bool Built = Builder.Compile(false, false);
+		const bool Built = SpawnOnly ? Builder.ExportSpawn() : Builder.Compile(false, false);
 		const bool Success = Built && !UI->NeedAbort() && !ELog.BatchError;
 		Msg("[LevelBuild] %s %s", Success ? "OK" : "FAILED", Output);
 		xrLogger::FlushLog();
 		return Success;
 	}
 
-	int BuildLevels(xr_string_view Names)
+	int BuildLevels(xr_string_view Names, bool SpawnOnly)
 	{
 		Scene->IsValidateAtMake = true;
 		while (true)
 		{
 			const auto Separator = Names.find(',');
-			if (!BuildLevel(Names.substr(0, Separator)))
+			if (!BuildLevel(Names.substr(0, Separator), SpawnOnly))
 			{
 				return 1;
 			}
@@ -87,8 +87,10 @@ namespace
 int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, char* pCmdLine, int nCmdShow)
 {
 	bIsLevelEditor = true;
-	constexpr xr_string_view BatchOption = "-build_levels ";
+	constexpr xr_string_view SpawnOption = "-build_spawn_levels ";
 	const xr_string_view Arguments(pCmdLine);
+	const bool SpawnOnly = Arguments.contains(SpawnOption);
+	const xr_string_view BatchOption = SpawnOnly ? SpawnOption : "-build_levels ";
 	const auto BatchStart = Arguments.find(BatchOption);
 	ELog.BatchMode = BatchStart != xr_string_view::npos;
 	int ExitCode = 0;
@@ -312,7 +314,7 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, char* pCmdLin
 		{
 			SDL_HideWindow(g_AppInfo.Window);
 			const auto Names = Arguments.substr(BatchStart + BatchOption.size());
-			ExitCode = NeedExit ? 1 : BuildLevels(Names.substr(0, Names.find(' ')));
+			ExitCode = NeedExit ? 1 : BuildLevels(Names.substr(0, Names.find(' ')), SpawnOnly);
 			if (!NeedExit)
 			{
 				GContentView->Destroy();
