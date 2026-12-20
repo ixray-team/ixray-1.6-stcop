@@ -322,10 +322,16 @@ CCoverManager::Cover const *CCoverManager::add_smart_cover	(const char* table_na
 {
 	if (m_smart_covers_storage == nullptr)
 		return nullptr;
-	Cover					*smart_cover = 
+	auto description = m_smart_covers_storage->description(table_name);
+	if (description->loopholes().empty() || description->transitions().empty())
+	{
+		Msg("! smart_cover [%s]: no usable loopholes; cover disabled", table_name);
+		return nullptr;
+	}
+	Cover					*smart_cover =
 		new Cover(
 			object,
-			m_smart_covers_storage->description(table_name),
+			description,
 			is_combat_cover,
 			can_fire,
 			loopholes

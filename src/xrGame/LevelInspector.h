@@ -1,6 +1,7 @@
 #pragma once
 #include "../../xrUI/ui_defs.h"
 #include "../../xrEngine/Rain.h"
+#include <atomic>
 class CInventoryItem;
 
 struct LevelInspector final
@@ -121,6 +122,12 @@ struct LevelInspector final
 
 	LevelInspector* hud_prims = nullptr;
 	ui_shader shader;
+	ui_shader AiMapShader;
+
+#if defined(IXRAY_UNIT_TEST)
+	std::atomic<u32> TestCformTriangleCallbacks = 0;
+	u32 TestLevelGraphNodesSubmitted = 0;
+#endif
 
 	shared_str wp_prefix;
 	bool wp_recalc = true;

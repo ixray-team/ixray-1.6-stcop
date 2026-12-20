@@ -108,8 +108,17 @@ void IGame_Persistent::Disconnect()
 	g_IniReadAhead->Stop();
 	CInifile::ClearMemoryCache();
 	VisorRain.Reset();
-	ShaderParams = {};
 	ShaderParams.HelmetCondition = -1.f;
+	ShaderParams.ItemCfgHudGasMaskAvailable = false;
+	ShaderParams.ItemCfgHudRainDropsAvailable = false;
+	ShaderParams.GlassType = VisorGlassType::Flat;
+	ShaderParams.VisorItemId = ALife::INVALID_OBJECT_ID;
+	ShaderParams.NightVisionPostprocess.set(0.f, 0.f, 0.f, 0.f);
+	for (u32 index = 0; index < ShaderParams.NightVisionTargetCount; ++index)
+	{
+		ShaderParams.NightVisionTargets[index].set(0.f, 0.f, 0.f, 0.f);
+		ShaderParams.NightVisionTargetStrength[index] = 0.f;
+	}
 
 	// clear "need to play" particles
 	destroy_particles(true);

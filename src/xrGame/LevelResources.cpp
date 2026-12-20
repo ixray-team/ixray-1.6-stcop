@@ -165,6 +165,7 @@ bool CLevel::LoadAuxiliaryResource(ELevelResource resource)
 	case ELevelResource::Ambience:
 		Sounds_Random.clear();
 		Sounds_Random_Enabled = false;
+		SetResourceState(resource, EResourceState::Loading);
 		if (!pSettings->section_exist("sounds_random"))
 		{
 			Sounds_Random_dwNextTime = 0;
@@ -173,6 +174,7 @@ bool CLevel::LoadAuxiliaryResource(ELevelResource resource)
 		}
 		{
 			CInifile::Sect& section = pSettings->r_section("sounds_random");
+			Msg("* Level ambience: creating %u random sounds", u32(section.Data.size()));
 			Sounds_Random.reserve(section.Data.size());
 			for (const auto& line : section.Data)
 			{
@@ -263,6 +265,8 @@ bool CLevel::SetResourceLoaded(ELevelResource resource, bool load)
 		Msg("! CLevel::SetResourceLoaded: runtime changes require a loaded parallel level");
 		return false;
 	}
+	if (load)
+		LevelDesc.Resources.set(u32(resource), true);
 	if (load && GetResourceState(resource) == EResourceState::Ready)
 		return true;
 

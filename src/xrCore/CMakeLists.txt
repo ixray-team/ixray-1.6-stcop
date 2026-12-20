@@ -106,6 +106,19 @@ target_link_libraries(xrCore PUBLIC TBB::tbb)
 target_link_libraries(xrCore PUBLIC LZO::lzo2)
 target_link_libraries(xrCore PRIVATE yaml-cpp)
 
+if(LINUX AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    execute_process(
+        COMMAND "${CMAKE_CXX_COMPILER}" "-print-file-name=libstdc++_libbacktrace.a"
+        OUTPUT_VARIABLE IXRAY_STDCXX_BACKTRACE_LIBRARY
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        COMMAND_ERROR_IS_FATAL ANY
+    )
+    if(NOT EXISTS "${IXRAY_STDCXX_BACKTRACE_LIBRARY}")
+        message(FATAL_ERROR "The GCC installation does not provide libstdc++_libbacktrace.a required by std::stacktrace")
+    endif()
+    target_link_libraries(xrCore PRIVATE "${IXRAY_STDCXX_BACKTRACE_LIBRARY}")
+endif()
+
 if(APPLE)
 
 	# filewatch.hpp needs FSEvents and CoreFoundation on macOS.

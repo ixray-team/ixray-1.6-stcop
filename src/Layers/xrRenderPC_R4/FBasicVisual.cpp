@@ -166,7 +166,11 @@ void dxRender_Visual::restore_shader()
 	{
 		Engine.External.SetSkinningMode(RenderMode_to_SkinningMode(S->RenderMode));
 	}
-	shader.create(orig_shader_name.size() != 0 ? *orig_shader_name : *shader_name, *texture_name);
+	const char* ShaderName = orig_shader_name.size() != 0 ? *orig_shader_name : shader_name.size() != 0 ? *shader_name : dcast_PKinematics() != nullptr ? "deffer_model" : "def_shaders\\def_vertex";
+	const char* TextureName = texture_name.size() != 0 ? *texture_name : orig_texture_name.size() != 0 ? *orig_texture_name : "ed\\ed_not_existing_texture";
+	shader.create(ShaderName, TextureName);
+	shader_name = ShaderName;
+	texture_name = TextureName;
 	Engine.External.SetSkinningMode(old_mode);
 	if (IsSpotShadowCacheReferenced.load(std::memory_order_relaxed) && RImplementation.Target)
 	{
@@ -180,7 +184,11 @@ void dxRender_Visual::restore_texture()
 	{
 		Engine.External.SetSkinningMode(RenderMode_to_SkinningMode(S->RenderMode));
 	}
-	shader.create(*shader_name, orig_texture_name.size() != 0 ? *orig_texture_name : *texture_name);
+	const char* ShaderName = shader_name.size() != 0 ? *shader_name : orig_shader_name.size() != 0 ? *orig_shader_name : dcast_PKinematics() != nullptr ? "deffer_model" : "def_shaders\\def_vertex";
+	const char* TextureName = orig_texture_name.size() != 0 ? *orig_texture_name : texture_name.size() != 0 ? *texture_name : "ed\\ed_not_existing_texture";
+	shader.create(ShaderName, TextureName);
+	shader_name = ShaderName;
+	texture_name = TextureName;
 	Engine.External.SetSkinningMode(old_mode);
 	if (IsSpotShadowCacheReferenced.load(std::memory_order_relaxed) && RImplementation.Target)
 	{

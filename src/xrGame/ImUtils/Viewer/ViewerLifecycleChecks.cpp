@@ -74,8 +74,17 @@ namespace ImUtils::Viewer
 			break;
 		case 1:
 		{
-			if (!Lifecycle.Ui.Activated)
+			if (Lifecycle.ExpectedEditor == EViewerEditorKind::LevelSandbox && ViewerState.HasActor)
+			{
+				if (!Lifecycle.Ui.WindowSeen)
+					return;
+				Lifecycle.Ui.Activated = true;
+				Msg("* [editor-checks] using the already spawned actor instead of spawning a duplicate");
+			}
+			else if (!Lifecycle.Ui.Activated)
+			{
 				return;
+			}
 			bool passed = Lifecycle.Ui.WindowSeen;
 			switch (Lifecycle.ExpectedEditor)
 			{
@@ -100,7 +109,18 @@ namespace ImUtils::Viewer
 				break;
 			}
 			if (!passed)
+			{
+				if (Lifecycle.CheckWait > 120 && (Lifecycle.ExpectedEditor == EViewerEditorKind::OgfPreview || Lifecycle.ExpectedEditor == EViewerEditorKind::MaterialEditor))
+				{
+					const auto* editor = dynamic_cast<const CViewerOgfEditor*>(Mode());
+					if (editor == nullptr || editor->PreviewObject(*this) == nullptr)
+					{
+						fail("the configured preview model is unavailable in the active game's content");
+						return;
+					}
+				}
 				return;
+			}
 			Msg("* [editor-checks] UI click passed for %s", ViewerLifecycleDetail::EditorName(Lifecycle.ExpectedEditor));
 			advance();
 			break;
@@ -289,6 +309,15 @@ namespace ImUtils::Viewer
 			}
 			if (ViewerLifecycleDetail::PrimaryReady())
 			{
+				player_hud* primaryHud = ViewerSessionDetail::Manager != nullptr ? ViewerSessionDetail::Manager->PrimaryPlayerHud : nullptr;
+				if (EngineExternal().ShadowOfChernobylMode() && Lifecycle.CheckWait > 600 && (primaryHud == nullptr || primaryHud->GetModel() == nullptr))
+				{
+					Msg("* [editor-checks] this platform has no separate first-person motion model; skipping only the OMF motion selector after the UI prerequisite wait");
+					Lifecycle.OtherEditorsPending = true;
+					Lifecycle.CheckIndex = 8;
+					Lifecycle.CheckWait = 0;
+					break;
+				}
 				if (!ViewerLifecycleDetail::PreparePrimaryHudItem(Lifecycle.CheckWait))
 					return;
 				const ImGuiViewport* viewport = ImGui::GetMainViewport();

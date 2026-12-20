@@ -783,7 +783,35 @@ SELFTEST(session_ownership, false)
 	return true;
 }
 
-SELFTEST(smart_cover_lifetime, true)
+SELFTEST(smart_cover_missing_data, true)
+{
+	CAI_Space Space;
+	Space.init(false);
+	struct SContextRestore
+	{
+		CAI_Space* Ai;
+		CScriptEngine* Script;
+		~SContextRestore()
+		{
+			g_ai_space = Ai;
+			g_pScriptEngine = Script;
+		}
+	} Context{ g_ai_space, g_pScriptEngine };
+	g_ai_space = &Space;
+	g_pScriptEngine = Space.get_script_engine();
+	SELFTEST_CHECK(g_pScriptEngine != nullptr, "missing smart-cover data requires the owning script VM");
+
+	smart_cover::object Object;
+	CCoverManager Manager;
+	Manager.compute_static_cover();
+	luabind::object NoLoopholes;
+	const smart_cover::cover* Cover = Manager.add_smart_cover("definitely_missing_smart_cover", Object, true, true, NoLoopholes);
+	SELFTEST_CHECK(Cover == nullptr && !Object.HasCover() && Manager.SmartCoverCount() == 0, "missing Lua cover data must return no cover without registration or a null-table crash");
+	Manager.clear(false);
+	return true;
+}
+
+SELFTEST_COP(smart_cover_lifetime, true)
 {
 	CAI_Space Space;
 	Space.init(false);
@@ -1155,6 +1183,11 @@ SELFTEST(viewer_history_stream, false)
 	SELFTEST_CHECK(recovered.CurrentId() == 1 && !recovered.CanUndo(), "a single recorded state must not undo itself");
 	SELFTEST_CHECK(!recovered.SetCursor(0), "the cursor cannot move before the first recorded state");
 	SELFTEST_CHECK(recovered.Open(malformed) && recovered.Restore(0, state), "recovered history must reopen correctly");
+	std::error_code error;
+	std::filesystem::remove(malformed, error);
+	SELFTEST_CHECK(!error, "cannot remove the history fixture for the missing-file check");
+	SELFTEST_CHECK(!recovered.Restore(0, state), "a missing history file must fail restoration without asserting");
+	SELFTEST_CHECK(recovered.Open(malformed) && recovered.CurrentId() == 0 && !recovered.CanUndo() && !recovered.CanRedo(), "a missing history file must reopen as an empty history");
 	return true;
 }
 
@@ -1233,6 +1266,33 @@ SELFTEST(particle_definition_clone, true)
 	Render->destroy_particle_definition(original);
 	Render->destroy_particle_definition(clone);
 	Render->destroy_particle_definition(restored);
+	return true;
+}
+
+SELFTEST(material_metadata_fallback, true)
+{
+	if (!EngineExternal().ShadowOfChernobylMode())
+		return true;
+	SELFTEST_CHECK(::Render != nullptr, "material restoration requires the active renderer");
+	struct SVisualGuard
+	{
+		IRenderVisual* Visual = nullptr;
+		~SVisualGuard()
+		{
+			if (Visual != nullptr && ::Render != nullptr)
+				::Render->model_Delete(Visual);
+		}
+	} Guard;
+	Guard.Visual = ::Render->model_Create("weapons\\ak74\\wpn_ak74");
+	SELFTEST_CHECK(Guard.Visual != nullptr, "the stock SoC preview model must load");
+	if (Guard.Visual->getOrigShaderName().size() != 0 || Guard.Visual->getOrigTextureName().size() != 0)
+	{
+		Msg("* [selftest] material metadata is present in this content; the missing-metadata case is not applicable");
+		return true;
+	}
+	Guard.Visual->restore_shader();
+	Guard.Visual->restore_texture();
+	SELFTEST_CHECK(Guard.Visual->getShaderName().size() != 0 && Guard.Visual->getTextureName().size() != 0, "restoration must provide valid material names for legacy metadata-free visuals");
 	return true;
 }
 
@@ -1368,9 +1428,10 @@ SELFTEST(script_ini_exports, true)
 		SELFTEST_CHECK(Direct.type() == LUA_TUSERDATA, "ini_file must be callable as an INI factory");
 		CScriptIniFile* Ini = luabind::object_cast<CScriptIniFile*>(Direct);
 		SELFTEST_CHECK(Ini != nullptr && Ini->line_count("list") != 0, "the INI factory must load actual game data");
-		CScriptIniFile Upgrades("item_upgrades.ltx");
+		const char* IniName = "system.ltx";
+		CScriptIniFile Upgrades(IniName);
 		SELFTEST_CHECK(Upgrades.section_count() != 0, "an INI with relative includes must retain a valid path during its complete load");
-		SELFTEST_CHECK(Upgrades.fname() != nullptr && strstr(Upgrades.fname(), "item_upgrades.ltx") != nullptr, "the loaded INI must retain its canonical filename");
+		SELFTEST_CHECK(Upgrades.fname() != nullptr && strstr(Upgrades.fname(), IniName) != nullptr, "the loaded INI must retain its canonical filename");
 		SELFTEST_CHECK(Upgrades.Reload() && Upgrades.section_count() != 0, "reloading must preserve a valid include callback and the loaded sections");
 	}
 	catch (const std::exception& Error)
@@ -1379,6 +1440,64 @@ SELFTEST(script_ini_exports, true)
 		return false;
 	}
 	return true;
+}
+
+SELFTEST(destroyed_object_logic_storage, true)
+{
+	CAI_Space Space;
+	struct SContextRestore
+	{
+		CAI_Space* Ai;
+		CScriptEngine* Script;
+		~SContextRestore()
+		{
+			g_ai_space = Ai;
+			g_pScriptEngine = Script;
+		}
+	} Context{ g_ai_space, g_pScriptEngine };
+	g_ai_space = &Space;
+	g_pScriptEngine = nullptr;
+	Space.init(true);
+	CScriptEngine* Script = Space.get_script_engine();
+	SELFTEST_CHECK(Script != nullptr, "the destroyed-object logic check requires a fresh VM");
+	Script->process_file_if_exists("xr_logic", true);
+	const luabind::object Globals = luabind::get_globals(Script->lua());
+	if (Globals["db"].type() != LUA_TTABLE)
+		Globals["db"] = luabind::newtable(Script->lua());
+
+	constexpr char fixture[] = R"Lua(
+local initialize = xr_logic and xr_logic.initialize_obj or initialize_obj
+assert(type(initialize) == "function", "initialize_obj must be loaded")
+local previousStorage = db.storage
+db.storage = {}
+local owner = xr_logic or _G
+local previousConfigure = owner.configure_schemes
+local configureCalled = false
+owner.configure_schemes = function()
+	configureCalled = true
+	error("a destroyed object must not be configured")
+end
+local object = { id = function() return 0xBAAD end }
+local ok, message = pcall(initialize, object, nil, false, nil, 0)
+owner.configure_schemes = previousConfigure
+db.storage = previousStorage
+assert(ok, message)
+assert(not configureCalled, "logic configuration ran after script storage was released")
+return true
+)Lua";
+	lua_State* state = Script->lua();
+	const int stack = lua_gettop(state);
+	const int loadResult = luaL_loadbuffer(state, fixture, sizeof(fixture) - 1, "@destroyed_object_logic_storage");
+	const int callResult = loadResult == 0 ? lua_pcall(state, 0, 1, 0) : loadResult;
+	if (callResult != 0)
+	{
+		Msg("! [selftest] destroyed-object logic check failed: %s", lua_tostring(state, -1));
+		lua_settop(state, stack);
+		return false;
+	}
+	const bool result = lua_toboolean(state, -1) != 0;
+	lua_settop(state, stack);
+	return result;
 }
 
 SELFTEST_COP(simulation_target_contract, true)
@@ -1765,19 +1884,21 @@ SELFTEST(sound_geometry_concurrent_replacement, true)
 
 SELFTEST(sound_pending_emitter_lifetime, true)
 {
+	const char* SoundName = pSettings->read_if_exists<str_c>("wpn_ak74", "snd_shoot", "weapons\\n_ak74_shot");
+	SELFTEST_CHECK(SoundName != nullptr, "the active game must provide a weapon sound name");
 	string_path path;
-	SELFTEST_CHECK(FS.exist(path, _game_sounds_, "weapons\\n_ak74_shot", ".ogg"), "the lifetime test requires the stock weapon sound");
+	SELFTEST_CHECK(FS.exist(path, _game_sounds_, SoundName, ".ogg"), "the lifetime test requires the configured stock weapon sound");
 	ref_sound sound;
 	CObject emitter;
 	if (Core.ParamsData.test(ECoreParams::autotest) || Core.ParamsData.test(ECoreParams::nosound))
 	{
-		sound.create("weapons\\n_ak74_shot", st_Effect, sg_SourceType);
+		sound.create(SoundName, st_Effect, sg_SourceType);
 		SELFTEST_CHECK(sound._p == nullptr, "disabled audio must not allocate sound data");
 		sound.play(&emitter, sm_2D, 0.f);
 		SELFTEST_CHECK(sound.slot() == 0, "disabled audio must not allocate a playback slot");
 		return true;
 	}
-	sound.create("weapons\\n_ak74_shot", st_Effect, sg_SourceType);
+	sound.create(SoundName, st_Effect, sg_SourceType);
 	SELFTEST_CHECK(sound._p != nullptr, "the stock sound must be created");
 	sound.play(&emitter, sm_2D, 0.f);
 	const u32 cancelledSlot = sound.slot();

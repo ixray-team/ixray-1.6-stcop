@@ -104,15 +104,17 @@ void description::load_loopholes	(shared_str const &table_id)
 			loopholes,
 			LUA_TTABLE
 		);
-	VERIFY2						(result, make_string<const char*>("bad or missing loopholes table in smart_cover [%s]", table_id.c_str()));
-
+	if (!result || loopholes.type() != LUA_TTABLE)
+	{
+		Msg("! smart_cover [%s]: missing or invalid loopholes table; cover disabled", table_id.c_str());
+		return;
+	}
 
 	luabind::object::iterator	I = loopholes.begin();
 	luabind::object::iterator	E = loopholes.end();
 	for (; I != E; ++I) {
 		luabind::object	table = *I;
 		if (table.type() != LUA_TTABLE) {
-			VERIFY(table.type() != LUA_TNIL);
 			continue;
 		}
 
@@ -133,50 +135,33 @@ void description::load_loopholes	(shared_str const &table_id)
 		m_loopholes.push_back(loophole);
 	}
 
-	VERIFY2						(!m_loopholes.empty(), make_string<const char*>("smart_cover [%s] doesn't have loopholes", m_table_id.c_str()));
-	VERIFY2						(
-		std::find_if(
-			m_loopholes.begin(),
-			m_loopholes.end(), 
-			usable_predicate()
-		) != m_loopholes.end(), make_string<const char*>("smart_cover [%s] doesn't have usable loopholes", m_table_id.c_str())
-	);
+	if (m_loopholes.empty())
+	{
+		Msg("! smart_cover [%s]: no loopholes; cover disabled", m_table_id.c_str());
+		return;
+	}
+	if (std::find_if(m_loopholes.begin(), m_loopholes.end(), usable_predicate()) == m_loopholes.end())
+		Msg("! smart_cover [%s]: no usable loopholes", m_table_id.c_str());
 }
 
 void description::process_loopholes()
 {
-	Loopholes::iterator			I = m_loopholes.begin();
-	Loopholes::iterator			E = m_loopholes.end();
-	
-	for (; I != E; ++I) {
-		::loophole				*current = *I;
-		current->enterable		(m_transitions.edge(transform_vertex("", true), current->id()) != 0);
-		current->exitable		(m_transitions.edge(current->id(), transform_vertex("", false)) != 0);
+	if (m_loopholes.empty() || m_transitions.empty())
+		return;
+
+	Loopholes::iterator I = m_loopholes.begin();
+	Loopholes::iterator E = m_loopholes.end();
+	for (; I != E; ++I)
+	{
+		::loophole* current = *I;
+		current->enterable(m_transitions.edge(transform_vertex("", true), current->id()) != 0);
+		current->exitable(m_transitions.edge(current->id(), transform_vertex("", false)) != 0);
 	}
 
-	VERIFY2						(
-		std::find_if(
-			m_loopholes.begin(),
-			m_loopholes.end(), 
-			enterable_predicate()
-		) != m_loopholes.end(),
-		make_string<const char*>(
-			"smart_cover [%s] doesn't have enterable loopholes",
-			m_table_id.c_str()
-		)
-	);
-
-	VERIFY2						(
-		std::find_if(
-			m_loopholes.begin(),
-			m_loopholes.end(), 
-			exitable_predicate()
-		) != m_loopholes.end(), 
-		make_string<const char*>(
-			"smart_cover [%s] doesn't have exitable loopholes",
-			m_table_id.c_str()
-		)
-	);
+	if (std::find_if(m_loopholes.begin(), m_loopholes.end(), enterable_predicate()) == m_loopholes.end())
+		Msg("! smart_cover [%s]: no enterable loopholes", m_table_id.c_str());
+	if (std::find_if(m_loopholes.begin(), m_loopholes.end(), exitable_predicate()) == m_loopholes.end())
+		Msg("! smart_cover [%s]: no exitable loopholes", m_table_id.c_str());
 }
 
 void description::load_transitions	(shared_str const &table_id)
@@ -193,14 +178,16 @@ void description::load_transitions	(shared_str const &table_id)
 			transitions,
 			LUA_TTABLE
 		);
-	VERIFY						(result);
-	
+	if (!result || transitions.type() != LUA_TTABLE)
+	{
+		Msg("! smart_cover [%s]: missing or invalid transitions table; cover disabled", table_id.c_str());
+		return;
+	}
 
 	for (const luabind::object& LuatTable : transitions)
 	{
 		if (LuatTable.type() != LUA_TTABLE)
 		{
-			VERIFY(LuatTable.type() != LUA_TNIL);
 			continue;
 		}
 
@@ -224,6 +211,8 @@ void description::load_actions	(luabind::object const &table, description::Actio
 {
 	luabind::object				actions;
 	parse_table					(table, "actions", actions);
+	if (actions.type() != LUA_TTABLE)
+		return;
 
 	luabind::object::iterator	I = actions.begin();
 	luabind::object::iterator	E = actions.end();

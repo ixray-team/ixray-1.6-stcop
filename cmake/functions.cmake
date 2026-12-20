@@ -48,6 +48,9 @@ function(download_single_header url filename)
     set(full_path "${EXTERNAL_INCLUDE_DIR}${filename}")
     
     if(NOT EXISTS "${full_path}")
+        if(IXRAY_OFFLINE)
+            message(FATAL_ERROR "Missing offline header: ${full_path}. Populate it from an existing local dependency cache.")
+        endif()
         message(STATUS "Downloading ${filename}...")
         
         file(DOWNLOAD 
@@ -72,6 +75,9 @@ find_package(PkgConfig QUIET)
 # Общая функция для скачивания и распаковки SDK
 function(download_and_extract_sdk url zip_file out_dir)
 	if(NOT EXISTS "${zip_file}")
+		if(IXRAY_OFFLINE)
+			message(FATAL_ERROR "Missing offline SDK archive: ${zip_file}. Populate it from an existing local dependency cache.")
+		endif()
 		message(STATUS "Downloading ${url} ...")
 		file(DOWNLOAD
 			"${url}"

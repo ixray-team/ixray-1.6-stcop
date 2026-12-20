@@ -1585,6 +1585,11 @@ end
 
 function initialize_obj(obj, st, loaded, actor, stype)
 	return PROF_EVENT_CLOSURE("initialize_obj", function()
+		-- Unregistering a destroyed object can release its storage before gulag cleanup.
+		if not db.storage[obj:id()] then
+			return
+		end
+
         if not loaded then
             local ini_filename = "<customdata>"
             local ini = get_customdata_or_ini_file(obj, ini_filename)

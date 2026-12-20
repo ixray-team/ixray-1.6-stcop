@@ -11,6 +11,7 @@ namespace ImUtils::Viewer
 	{
 		void QueuePointer(float x, float y, bool pressed)
 		{
+			SDL_WarpMouseInWindow(g_AppInfo.Window, x, y);
 			SDL_Event event = {};
 			event.type = SDL_EVENT_MOUSE_MOTION;
 			event.motion.windowID = SDL_GetWindowID(g_AppInfo.Window);
@@ -97,6 +98,14 @@ namespace ImUtils::Viewer
 		}
 	}
 
+	void ObserveActiveViewerUiProbe(const char* control, bool activated)
+	{
+		if (ViewerSessionDetail::Manager == nullptr)
+			return;
+		for (CViewerSession& session : ViewerSessionDetail::Manager->Sessions)
+			session.UiProbeObserve(control, activated);
+	}
+
 	void CViewerSession::UiProbeTick()
 	{
 		SViewerUiProbeState& probe = Lifecycle.Ui;
@@ -137,6 +146,7 @@ namespace ImUtils::Viewer
 		else
 		{
 			ViewerUiTestsDetail::QueueButton(probe.Center.x, probe.Center.y, false);
+			probe.Pressed = false;
 		}
 	}
 }

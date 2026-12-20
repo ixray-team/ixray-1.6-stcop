@@ -1251,8 +1251,10 @@ namespace ViewerWindowDetail
 
 		auto resourceToggle = [&session](ELevelResource resource, const char* label)
 		{
-			bool enabled = session.ResourceState(resource) == EResourceState::Ready;
-			if (ImGui::Checkbox(label, &enabled))
+			bool enabled = session.GetLevel()->GetLevelDesc().Resources.test(u32(resource));
+			const bool changed = ImGui::Checkbox(label, &enabled);
+			session.UiProbeObserve(label, changed);
+			if (changed)
 			{
 				SViewerRequest request;
 				request.Type = EViewerRequest::SetResource;
@@ -1260,6 +1262,8 @@ namespace ViewerWindowDetail
 				request.BoolValue = enabled;
 				session.PushRequest(request);
 			}
+			ImGui::SameLine();
+			ImGui::TextDisabled("%s", LevelResourceStateName(session.ResourceState(resource)).data());
 		};
 		constexpr ELevelResource resources[] =
 		{
@@ -1282,7 +1286,7 @@ namespace ViewerWindowDetail
 		};
 		for (const ELevelResource resource : resources)
 			resourceToggle(resource, LevelResourceName(resource).data());
-		ImGui::TextDisabled("Missing data degrades without crashing. Collision loss suspends physics.\nResource dependencies and unavailable replacements are reported above.");
+		ImGui::TextDisabled("Checkboxes show the requested state; the label on the right reports actual availability.\nMissing data degrades without crashing. Collision loss suspends physics.\nResource dependencies and unavailable replacements are reported above.");
 	}
 
 	void DrawFreeCameraControls(CViewerSession& session)
@@ -1360,11 +1364,13 @@ namespace ViewerWindowDetail
 		}
 		auto scene = [&](const char* label, u32 flag)
 		{
-			ImGui::CheckboxFlags(label, &controls.InspectorSceneFlags.flags, flag);
+			const bool changed = ImGui::CheckboxFlags(label, &controls.InspectorSceneFlags.flags, flag);
+			session.UiProbeObserve(label, changed);
 		};
 		auto zone = [&](const char* label, u32 flag)
 		{
-			ImGui::CheckboxFlags(label, &controls.InspectorZoneFlags.flags, flag);
+			const bool changed = ImGui::CheckboxFlags(label, &controls.InspectorZoneFlags.flags, flag);
+			session.UiProbeObserve(label, changed);
 		};
 		ImGui::TextDisabled("Stock world-space rendering; independent from the main game's Level Inspector.");
 		scene("AI paths", LevelInspector::ESF_DRAW_AI_PATHS);
@@ -1378,7 +1384,18 @@ namespace ViewerWindowDetail
 				ImGui::InputText("Waypoint prefix", controls.InspectorWaypointPrefix, sizeof(controls.InspectorWaypointPrefix));
 		}
 
-		if (ImGui::CollapsingHeader("Zones and objects"))
+		auto flag = [&session](const char* label, u32* flags, u32 mask)
+		{
+			const bool changed = ImGui::CheckboxFlags(label, flags, mask);
+			session.UiProbeObserve(label, changed);
+		};
+#if defined(IXRAY_UNIT_TEST)
+		if ((session.ResourceUiOpenSectionsForTest() & 1u) != 0)
+			ImGui::SetNextItemOpen(true);
+#endif
+		const bool zonesOpen = ImGui::CollapsingHeader("Zones and objects");
+		session.UiProbeObserve("Zones and objects", ImGui::IsItemActivated());
+		if (zonesOpen)
 		{
 			scene("Objects", LevelInspector::ESF_DRAW_OBJECTS);
 			scene("Zones", LevelInspector::ESF_DRAW_ZONES);
@@ -1390,16 +1407,22 @@ namespace ViewerWindowDetail
 			zone("Anomaly zones", LevelInspector::EZI_ANOMALY_ZONE);
 			zone("Anomaly logic", LevelInspector::EZI_ANOMAL_ZONE_LOGIC);
 			zone("Simulation factions", LevelInspector::EZI_SIM_FACTION);
-			ImGui::CheckboxFlags("Skeleton bones", &controls.InspectorSkeletonFlags.flags, LevelInspector::ESI_BONES);
-			ImGui::CheckboxFlags("Bone links", &controls.InspectorSkeletonFlags.flags, LevelInspector::ESI_BONES_LINKS);
-			ImGui::CheckboxFlags("Bone shapes", &controls.InspectorSkeletonFlags.flags, LevelInspector::ESI_BONES_SHAPES);
-			ImGui::CheckboxFlags("Bone vertices", &controls.InspectorSkeletonFlags.flags, LevelInspector::ESI_BONES_VERTS);
-			ImGui::CheckboxFlags("Physics boxes", &controls.InspectorSkeletonFlags.flags, LevelInspector::ESI_PH_BBOX);
-			ImGui::CheckboxFlags("Actor physics", &controls.InspectorSkeletonFlags.flags, LevelInspector::ESI_ACTOR);
+			flag("Skeleton bones", &controls.InspectorSkeletonFlags.flags, LevelInspector::ESI_BONES);
+			flag("Bone links", &controls.InspectorSkeletonFlags.flags, LevelInspector::ESI_BONES_LINKS);
+			flag("Bone shapes", &controls.InspectorSkeletonFlags.flags, LevelInspector::ESI_BONES_SHAPES);
+			flag("Bone vertices", &controls.InspectorSkeletonFlags.flags, LevelInspector::ESI_BONES_VERTS);
+			flag("Physics boxes", &controls.InspectorSkeletonFlags.flags, LevelInspector::ESI_PH_BBOX);
+			flag("Actor physics", &controls.InspectorSkeletonFlags.flags, LevelInspector::ESI_ACTOR);
 			scene("HUD-space primitives", LevelInspector::ESF_DRAW_HUD);
 		}
 
-		if (ImGui::CollapsingHeader("Collision and spatial data"))
+#if defined(IXRAY_UNIT_TEST)
+		if ((session.ResourceUiOpenSectionsForTest() & 2u) != 0)
+			ImGui::SetNextItemOpen(true);
+#endif
+		const bool collisionOpen = ImGui::CollapsingHeader("Collision and spatial data");
+		session.UiProbeObserve("Collision and spatial data", ImGui::IsItemActivated());
+		if (collisionOpen)
 		{
 			scene("SOM", LevelInspector::ESF_DRAW_SOM);
 			scene("HOM", LevelInspector::ESF_DRAW_HOM);
@@ -1410,31 +1433,41 @@ namespace ViewerWindowDetail
 			scene("Registered spatials", LevelInspector::ESF_DRAW_SPATIAL_SPACE);
 			scene("Unregistered spatials", LevelInspector::ESF_DRAW_SPATIAL_SPACE_ALL);
 			bool spatials = controls.InspectorSpatialMask != 0;
-			if (ImGui::Checkbox("Object spatial mask", &spatials))
+			const bool spatialsChanged = ImGui::Checkbox("Object spatial mask", &spatials);
+			session.UiProbeObserve("Object spatial mask", spatialsChanged);
+			if (spatialsChanged)
 				controls.InspectorSpatialMask = spatials ? ~0ull : 0ull;
 		}
 
-		if (ImGui::CollapsingHeader("Selection"))
+#if defined(IXRAY_UNIT_TEST)
+		if ((session.ResourceUiOpenSectionsForTest() & 4u) != 0)
+			ImGui::SetNextItemOpen(true);
+#endif
+		const bool selectionOpen = ImGui::CollapsingHeader("Selection");
+		session.UiProbeObserve("Selection", ImGui::IsItemActivated());
+		if (selectionOpen)
 		{
 			scene("Draw selected", LevelInspector::ESF_DRAW_SELECTION);
-			ImGui::CheckboxFlags("Objects", &controls.InspectorSelectionFlags.flags, LevelInspector::ESLF_O);
-			ImGui::CheckboxFlags("Zones", &controls.InspectorSelectionFlags.flags, LevelInspector::ESLF_Z);
-			ImGui::CheckboxFlags("Waypoints", &controls.InspectorSelectionFlags.flags, LevelInspector::ESLF_WP);
-			ImGui::CheckboxFlags("Graph points", &controls.InspectorSelectionFlags.flags, LevelInspector::ESLF_GP);
-			ImGui::CheckboxFlags("AI nodes", &controls.InspectorSelectionFlags.flags, LevelInspector::ESLF_LG);
-			ImGui::CheckboxFlags("Name", &controls.InspectorTextFlags.flags, LevelInspector::EOI_LNAME);
-			ImGui::CheckboxFlags("Section", &controls.InspectorTextFlags.flags, LevelInspector::EOI_SNAME);
-			ImGui::CheckboxFlags("Visual", &controls.InspectorTextFlags.flags, LevelInspector::EOI_VNAME);
-			ImGui::CheckboxFlags("Class", &controls.InspectorTextFlags.flags, LevelInspector::EOI_LCNAME);
-			ImGui::CheckboxFlags("Position", &controls.InspectorTextFlags.flags, LevelInspector::EOI_POSITION);
-			ImGui::CheckboxFlags("Script", &controls.InspectorTextFlags.flags, LevelInspector::EOI_SCRIPT);
-			ImGui::CheckboxFlags("Actor", &controls.InspectorTextFlags.flags, LevelInspector::EOI_ACTOR);
-			ImGui::CheckboxFlags("Graph and level vertices", &controls.InspectorTextFlags.flags, LevelInspector::EOI_GVERTEX_LVERTEX);
-			ImGui::CheckboxFlags("Custom data", &controls.InspectorTextFlags.flags, LevelInspector::EOI_INI);
-			ImGui::CheckboxFlags("Inventory", &controls.InspectorTextFlags.flags, LevelInspector::EOI_INVENTORY);
+			flag("Objects##selection", &controls.InspectorSelectionFlags.flags, LevelInspector::ESLF_O);
+			flag("Zones##selection", &controls.InspectorSelectionFlags.flags, LevelInspector::ESLF_Z);
+			flag("Waypoints##selection", &controls.InspectorSelectionFlags.flags, LevelInspector::ESLF_WP);
+			flag("Graph points", &controls.InspectorSelectionFlags.flags, LevelInspector::ESLF_GP);
+			flag("AI nodes", &controls.InspectorSelectionFlags.flags, LevelInspector::ESLF_LG);
+			flag("Name##inspector_text", &controls.InspectorTextFlags.flags, LevelInspector::EOI_LNAME);
+			flag("Section##inspector_text", &controls.InspectorTextFlags.flags, LevelInspector::EOI_SNAME);
+			flag("Visual##inspector_text", &controls.InspectorTextFlags.flags, LevelInspector::EOI_VNAME);
+			flag("Class##inspector_text", &controls.InspectorTextFlags.flags, LevelInspector::EOI_LCNAME);
+			flag("Position##inspector_text", &controls.InspectorTextFlags.flags, LevelInspector::EOI_POSITION);
+			flag("Script##inspector_text", &controls.InspectorTextFlags.flags, LevelInspector::EOI_SCRIPT);
+			flag("Actor##inspector_text", &controls.InspectorTextFlags.flags, LevelInspector::EOI_ACTOR);
+			flag("Graph and level vertices", &controls.InspectorTextFlags.flags, LevelInspector::EOI_GVERTEX_LVERTEX);
+			flag("Custom data", &controls.InspectorTextFlags.flags, LevelInspector::EOI_INI);
+			flag("Inventory", &controls.InspectorTextFlags.flags, LevelInspector::EOI_INVENTORY);
 		}
-		ImGui::Checkbox("Depth test", &controls.InspectorZBuffer);
-		ImGui::Checkbox("Show current-level data", &controls.InspectorVisibleCurrents);
+		const bool depthChanged = ImGui::Checkbox("Depth test", &controls.InspectorZBuffer);
+		session.UiProbeObserve("Depth test", depthChanged);
+		const bool currentsChanged = ImGui::Checkbox("Show current-level data", &controls.InspectorVisibleCurrents);
+		session.UiProbeObserve("Show current-level data", currentsChanged);
 	}
 
 	void DrawModeSection(CViewerSession& session)

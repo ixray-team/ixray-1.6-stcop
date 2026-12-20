@@ -13,9 +13,17 @@ function(ixray_runtime_lib SRC NAME)
 	)
 endfunction()
 
-foreach(_cxx_runtime libc++.so.1 libc++abi.so.1 libunwind.so.1)
+if (CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+	set(IXRAY_CXX_RUNTIME_NAMES libc++.so.1 libc++abi.so.1 libunwind.so.1)
+	set(IXRAY_CXX_STDLIB_FLAG -stdlib=libc++)
+else()
+	set(IXRAY_CXX_RUNTIME_NAMES libstdc++.so.6 libgcc_s.so.1)
+	set(IXRAY_CXX_STDLIB_FLAG)
+endif()
+
+foreach(_cxx_runtime IN LISTS IXRAY_CXX_RUNTIME_NAMES)
 	execute_process(
-		COMMAND ${CMAKE_CXX_COMPILER} -stdlib=libc++ -print-file-name=${_cxx_runtime}
+		COMMAND ${CMAKE_CXX_COMPILER} ${IXRAY_CXX_STDLIB_FLAG} -print-file-name=${_cxx_runtime}
 		OUTPUT_VARIABLE _cxx_runtime_path
 		OUTPUT_STRIP_TRAILING_WHITESPACE
 	)

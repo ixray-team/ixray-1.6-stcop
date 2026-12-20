@@ -14,6 +14,7 @@
 #include "../factory_api.h"
 #include "xrCrossTable.h"
 #include "level_graph.h"
+#include "../../../../xrEngine/AI/level_graph_format.h"
 #include "object_broker.h"
 #include "xr_graph_merge.h"
 #include "../Spawn/level_spawn_constructor.h"
@@ -518,12 +519,20 @@ void read_levels(CInifile *Ini, xr_set<CLevelInfo> &levels, bool rebuild_graph, 
 		}
 		
 		{
-			reader					= FS.r_open	(file_name);
-			CLevelGraph::CHeader	header;
-			reader->r				(&header,sizeof(header));
-			FS.r_close				(reader);
-			if (header.version() < XRAI_MINIMAL_VERSION || header.version() > XRAI_CURRENT_VERSION) {
-				Msg					("! AI-map for the level %s is incompatible (version mismatch)! (level is not included into the game graph)",S);
+			reader = FS.r_open(file_name);
+			if (reader == nullptr || reader->length() < sizeof(CLevelGraph::CHeader))
+			{
+				Msg("! AI-map for the level %s is missing its header! (level is not included into the game graph)", S);
+				FS.r_close(reader);
+				continue;
+			}
+			CLevelGraph::CHeader header;
+			reader->r(&header, sizeof(header));
+			FS.r_close(reader);
+			LevelGraphFormat::Limits limits = {};
+			if (!LevelGraphFormat::GetLimits(header.version(), limits))
+			{
+				Msg("! AI-map for the level %s has incompatible version %u! (level is not included into the game graph)", S, header.version());
 				continue;
 			}
 		}

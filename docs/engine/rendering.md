@@ -22,6 +22,8 @@ This branch uses separate client renderer DLLs. Dedicated servers load `xrRender
 
 Shared code is in `src/Layers/xrRender`, `xrRenderDX9`, and `xrRenderDX10`; renderer CMake files select the sources compiled into each DLL. Resources use `CResourceManager`; materials use `IBlender` and shader permutations. R4 compute shaders use `CSCompiler`. Game code requests visuals through `Render` (`ModelPool`, `SkeletonAnimated`, `WallmarksEngine`, `PSLibrary`).
 
+Material restoration on legacy visuals without shader or texture metadata uses the stock model shader fallback and the `ed_not_existing_texture` placeholder instead of passing null names to the shader compiler. Empty shader names are rejected by the XML-blend lookup. Existing valid material metadata is preserved.
+
 ## Texture loading
 
 With `r__mt_texture_load on` in the D3D11 game renderer, creating a texture returns its logical `CTexture` at once and starts its DDS load as soon as the render device is ready, including during deferred resource creation. Each `CTexture` owns a task group allocated only while a load is pending. Repeated requests find the same `CTexture` in the manager and reuse that task. The task reads the file, decodes the DDS and creates the D3D11 surface and, when applicable, its view. The task publishes completion before the render thread uses those results. Staging uploads, binding and updates to the bind delegate stay on the rendering thread. Video textures, user surfaces and editor loads use the synchronous path.

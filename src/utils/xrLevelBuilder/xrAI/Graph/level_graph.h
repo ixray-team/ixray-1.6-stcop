@@ -17,4 +17,5 @@ public:
 				CLevelGraph	(const char* file_name);
 	virtual		~CLevelGraph	();
 	IReader*	m_reader;
+	CHeader		EmptyHeader = {};
 };

@@ -1,7 +1,9 @@
 #include "StdAfx.h"
 #include "ViewerEditorHistory.h"
+#include "../../../xrCore/FS_internal.h"
 
 #include <filesystem>
+#include <fstream>
 
 namespace ImUtils::Viewer
 {
@@ -19,6 +21,22 @@ namespace ImUtils::Viewer
 			entry.Id = reader.r_u64();
 			payloadBytes = reader.r_u32();
 			return payloadBytes <= CViewerEditorHistory::MaximumRecordBytes - HeaderBytes && recordBytes == HeaderBytes + payloadBytes;
+		}
+
+		bool ReadFile(const char* path, xr_vector<u8>& data)
+		{
+			std::ifstream stream(path, std::ios::binary | std::ios::ate);
+			if (!stream)
+				return false;
+			const std::streampos length = stream.tellg();
+			if (length < 0)
+				return false;
+			data.resize(size_t(length));
+			stream.seekg(0);
+			if (data.empty())
+				return true;
+			stream.read(reinterpret_cast<char*>(data.data()), std::streamsize(data.size()));
+			return stream.good();
 		}
 	}
 
@@ -41,10 +59,14 @@ namespace ImUtils::Viewer
 			Msg("! viewer history: cannot create '%s'", FilePath);
 			return false;
 		}
-		if (!FS.exist(FilePath))
-			return true;
+		if (!std::filesystem::exists(std::filesystem::path(FilePath), error))
+			return !error || error == std::errc::no_such_file_or_directory;
 
-		IReader* reader = FS.r_open(FilePath);
+		xr_vector<u8> data;
+		if (!ViewerEditorHistoryDetail::ReadFile(FilePath, data))
+			return false;
+		IReader file(data.data(), intptr_t(data.size()));
+		IReader* reader = &file;
 		if (reader == nullptr)
 			return false;
 		bool valid = true;
@@ -69,7 +91,6 @@ namespace ImUtils::Viewer
 			if (!reader->eof())
 				PushWindow(entry);
 		}
-		FS.r_close(reader);
 		HasInitial = valid && NextId != 0;
 		if (!valid)
 		{
@@ -97,10 +118,10 @@ namespace ImUtils::Viewer
 		if (label == nullptr || state.size() > MaximumRecordBytes - ViewerEditorHistoryDetail::HeaderBytes)
 			return false;
 		const bool Replacing = NeedsReplace;
-		IWriter* writer = Replacing ? FS.w_open(FilePath) : FS.w_open_append(FilePath);
-		if (writer == nullptr || !writer->valid())
+		CFileWriter file(FilePath, Replacing ? EFileWriterMode::Truncate : EFileWriterMode::Append);
+		IWriter* writer = &file;
+		if (!writer->valid())
 		{
-			FS.w_close(writer);
 			Msg("! viewer history: cannot append '%s'", FilePath);
 			return false;
 		}
@@ -114,7 +135,7 @@ namespace ImUtils::Viewer
 		writer->w_u32(state.size());
 		if (state.size() != 0)
 			writer->w(const_cast<CMemoryWriter&>(state).pointer(), state.size());
-		FS.w_close(writer);
+		writer->flush();
 		if (Replacing || NextId == 0)
 		{
 			FS.file_update(FilePath);
@@ -130,7 +151,11 @@ namespace ImUtils::Viewer
 
 	bool CViewerEditorHistory::ReadRecord(u64 id, SViewerHistoryEntry& entry, CMemoryWriter* state) const
 	{
-		IReader* reader = FS.r_open(FilePath);
+		xr_vector<u8> data;
+		if (!ViewerEditorHistoryDetail::ReadFile(FilePath, data))
+			return false;
+		IReader file(data.data(), intptr_t(data.size()));
+		IReader* reader = &file;
 		if (reader == nullptr)
 		{
 			Msg("! viewer history: cannot open '%s' to restore id %llu", FilePath, (unsigned long long)id);
@@ -172,7 +197,6 @@ namespace ImUtils::Viewer
 			reader->advance(payloadBytes);
 		}
 		const intptr_t fileBytes = reader->length();
-		FS.r_close(reader);
 		if (!success)
 			Msg("! viewer history: cannot restore id %llu from '%s' (offset %lld, file bytes %lld)", (unsigned long long)id, FilePath, (long long)requestedOffset, (long long)fileBytes);
 		return success;

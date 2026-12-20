@@ -257,6 +257,8 @@ ref_selement CXMLBlend::MakeShader(const char* Texture, XML_NODE* pElement)
 
 bool CXMLBlend::Check(const char* FileName)
 {
+	if (FileName == nullptr || FileName[0] == 0)
+		return false;
 	string256 NewName;
 	for (int i = 0, l = xr_strlen(FileName) + 1; i < l; ++i)
 		NewName[i] = ('\\' == FileName[i]) ? '_' : FileName[i];

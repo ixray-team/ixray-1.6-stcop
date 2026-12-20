@@ -306,6 +306,13 @@ namespace ImUtils::Viewer
 		bool ToolWindowsDone = false;
 		u32 CheckIndex = 0;
 		u32 CheckWait = 0;
+		u32 ResourceUiStep = 0;
+		u32 ResourceUiIndex = 0;
+		Flags32 ResourceUiOriginalResources = {};
+		bool ResourceUiRequested = false;
+		bool ResourceUiWasPaused = false;
+		bool ResourceUiCollisionRestored = false;
+		u32 ResourceUiOpenSections = 0;
 		u64 HistoryChangedId = 0;
 		SViewerUiProbeState Ui;
 		bool RestoreCapture = false;
@@ -487,6 +494,9 @@ namespace ImUtils::Viewer
 		void UiProbeStart(const char* control, const char* windowName = nullptr);
 		void UiProbeObserve(const char* control, bool activated);
 		bool UiProbeActive() const { return Lifecycle.Ui.Active; }
+#if defined(IXRAY_UNIT_TEST)
+		u32 ResourceUiOpenSectionsForTest() const { return Lifecycle.ResourceUiOpenSections; }
+#endif
 		EViewerSessionState State() const { return ViewerState.Session; }
 		const SViewerState& GetState() const { return ViewerState; }
 		const SViewerPreset& ActivePreset() const { return Preset; }
@@ -755,4 +765,7 @@ namespace ImUtils::Viewer
 	void RenderParallelPass(CLevel* level);
 	// True while the viewer window is shown (drives whether the pass renders).
 	bool ViewerWindowIsVisible();
+#if defined(IXRAY_UNIT_TEST)
+	void ObserveActiveViewerUiProbe(const char* control, bool activated);
+#endif
 }

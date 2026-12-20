@@ -162,7 +162,11 @@ void xrDecompressor::Decompress()
 	timer.Start();
 
 	auto files = FS.file_list_open(_game_data_);
-	VERIFY(files);
+	if (files == nullptr)
+	{
+		Msg("! No files found under '$game_data$'; nothing to decompress");
+		return;
+	}
 
 	Msg("%d file(s) to decompress in %d archive(s)\n", (int)files->size(), (int)FS.m_archives.size());
 

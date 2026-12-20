@@ -1660,16 +1660,25 @@ bool CViewerSession::SetResourceNow(ELevelResource resource, bool enabled)
 		return false;
 	}
 	CLevelSlotGuard slotGuard(this, GetLevel(), ViewerState.Primary);
+	const bool runtimeTerrain = !ViewerState.Primary && resource == ELevelResource::RenderScene && Preset.Terrain.Kind != Sandbox::ETerrainKind::PrebuiltLevel;
 	if (resource == ELevelResource::RenderScene && !enabled)
 		ReleaseRuntimeTerrainScene();
-	const bool result = GetLevel()->SetResourceLoaded(resource, enabled);
+	bool result = false;
+	if (runtimeTerrain && enabled)
+	{
+		GetLevel()->LevelDesc.Resources.set(u32(resource), true);
+		UploadTerrainToGpuPool();
+		result = SessionTerrainScene;
+	}
+	else
+	{
+		result = GetLevel()->SetResourceLoaded(resource, enabled);
+	}
 	if (!ViewerState.Primary && resource == ELevelResource::Hud)
 	{
 		SessionHudManager = static_cast<::CHUDManager*>(g_hud);
 		SessionGameUI = SessionHudManager != nullptr ? SessionHudManager->GetGameUI() : g_pGameCustom;
 	}
-	if (resource == ELevelResource::RenderScene && enabled && !GetLevel()->HasRenderScene)
-		UploadTerrainToGpuPool();
 	Msg("* Level viewer: resource '%s' %s -> %s (%s)", LevelResourceName(resource).data(), enabled ? "load" : "unload",
 		LevelResourceStateName(GetLevel()->GetResourceState(resource)).data(), result ? "OK" : "unavailable");
 	return result;
@@ -2479,7 +2488,8 @@ bool CViewerSession::VerifyHudNow()
 	}
 
 	const bool hudReady = SessionLevel->HasLevelResource(ELevelResource::Hud);
-	const bool hasInventory = gameUI != nullptr && gameUI->ActorMenu() != nullptr;
+	CUIActorMenuBase* inventoryMenu = gameUI != nullptr ? gameUI->GetInventoryMenu() : nullptr;
+	const bool hasInventory = inventoryMenu != nullptr;
 	const bool hasWeapon = SessionPlayerHud != nullptr && SessionPlayerHud->attached_item(0) != nullptr;
 	const bool armed = SessionActor->inventory().ActiveItem() != nullptr;
 	const bool weaponReady = !Preset.ArmActor || (hasWeapon && armed);
@@ -2505,7 +2515,7 @@ bool CViewerSession::VerifyHudNow()
 	const bool restoreInventory = gameUI->GetActiveInventoryWindow() != nullptr;
 	gameUI->HideShownDialogs();
 	const bool opened = gameUI->ShowActorMenu() && gameUI->GetActiveInventoryWindow() != nullptr &&
-		gameUI->ActorMenu()->GetHolder() == gameUI->GetDialogHolder();
+		inventoryMenu->GetHolder() == gameUI->GetDialogHolder();
 	gameUI->HideShownDialogs();
 	const bool closed = gameUI->GetActiveInventoryWindow() == nullptr;
 	if (restoreInventory)
@@ -2675,39 +2685,50 @@ void CViewerSession::UploadTerrainToGpuPool()
 
 	if (Preset.Terrain.Kind == Sandbox::ETerrainKind::PrebuiltLevel)
 		return;
+	if (!IsActive() || GetLevel() == nullptr || !GetLevel()->GetLevelDesc().Resources.test(u32(ELevelResource::RenderScene)))
+	{
+		if (IsActive() && GetLevel() != nullptr)
+			GetLevel()->SetResourceState(ELevelResource::RenderScene, EResourceState::NotLoaded);
+		return;
+	}
 
 	Sandbox::STerrainMesh mesh = Sandbox::BuildTerrainMesh(Preset.Terrain);
-	if (mesh.Verts.empty() || mesh.Tris.empty())
-		return;
-
-	// CDB::TRI carries a 4-byte material field after the 3 indices - pack plain
-	// u32 indices for the GPU.
-	xr_vector<u32> indices;
-	indices.resize(mesh.Tris.size() * 3);
-	for (size_t t = 0; t < mesh.Tris.size(); ++t)
+	if (!mesh.Verts.empty() && !mesh.Tris.empty())
 	{
-		indices[t * 3 + 0] = mesh.Tris[t].verts[0];
-		indices[t * 3 + 1] = mesh.Tris[t].verts[1];
-		indices[t * 3 + 2] = mesh.Tris[t].verts[2];
+		// CDB::TRI carries a 4-byte material field after the 3 indices - pack plain
+		// u32 indices for the GPU.
+		xr_vector<u32> indices;
+		indices.resize(mesh.Tris.size() * 3);
+		for (size_t t = 0; t < mesh.Tris.size(); ++t)
+		{
+			indices[t * 3 + 0] = mesh.Tris[t].verts[0];
+			indices[t * 3 + 1] = mesh.Tris[t].verts[1];
+			indices[t * 3 + 2] = mesh.Tris[t].verts[2];
+		}
+
+		// Inject the same mesh into the stock deferred pipeline as level static
+		// geometry: the renderer wraps it in one synthetic outdoor sector, so the
+		// parallel pass draws the terrain lit and textured and dynamic objects get a
+		// valid sector. The UV scale keeps the format's [-32, 32) texcoord range for
+		// any terrain size.
+		if (!g_dedicated_server && SessionRender != nullptr)
+		{
+			const float uvScale = std::min(0.25f, 30.f / std::max(Preset.Terrain.Size * 0.5f, 1.f));
+			SessionTerrainScene = SessionRender->CreateRuntimeTerrainScene(
+				mesh.Verts.data(), u32(mesh.Verts.size()),
+				indices.data(), u32(indices.size()),
+				uvScale, ViewerSessionDetail::TerrainTextureName(), &GpuPool) != nullptr;
+			if (SessionTerrainScene)
+				Msg("* Level viewer: terrain injected into the deferred pipeline (%u verts, %u tris)", u32(mesh.Verts.size()), u32(mesh.Tris.size()));
+		}
 	}
 
-	// Inject the same mesh into the stock deferred pipeline as level static
-	// geometry: the renderer wraps it in one synthetic outdoor sector, so the
-	// parallel pass draws the terrain lit and textured and dynamic objects get a
-	// valid sector. Refused (nullptr) when a compiled level scene is loaded; the
-	// isolated terrain renderer below remains the fallback. The UV scale keeps
-	// the format's [-32, 32) texcoord range for any terrain size.
-	if (!g_dedicated_server && SessionRender != nullptr)
+	if (IsActive() && GetLevel() != nullptr)
 	{
-		const float uvScale = std::min(0.25f, 30.f / std::max(Preset.Terrain.Size * 0.5f, 1.f));
-		SessionTerrainScene = SessionRender->CreateRuntimeTerrainScene(
-			mesh.Verts.data(), u32(mesh.Verts.size()),
-			indices.data(), u32(indices.size()),
-			uvScale, ViewerSessionDetail::TerrainTextureName(), &GpuPool) != nullptr;
 		if (SessionTerrainScene)
-			Msg("* Level viewer: terrain injected into the deferred pipeline (%u verts, %u tris)", u32(mesh.Verts.size()), u32(mesh.Tris.size()));
+			GetLevel()->LevelDesc.Resources.set(u32(ELevelResource::RenderScene), true);
+		GetLevel()->SetResourceState(ELevelResource::RenderScene, SessionTerrainScene ? EResourceState::Ready : EResourceState::Failed);
 	}
-
 }
 
 void CViewerSession::SetCameraFocus(const Fvector& focus, float distance, float pitch)

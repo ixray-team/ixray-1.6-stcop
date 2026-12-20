@@ -86,7 +86,7 @@ namespace ImUtils::Viewer
 	private:
 		bool ApplyMaterial(CViewerSession& session);
 		char ShaderPath[128] = {};
-		char TexturePath[256] = "act\\act_arm_1";
+		char TexturePath[256] = {};
 	};
 
 	class CViewerParticleEditor : public CViewerEditor

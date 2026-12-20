@@ -267,18 +267,29 @@ void LevelInspector::DrawGameGraphStreaming()
 
 void LevelInspector::DrawLevelGraphStreaming()
 {
+#if defined(IXRAY_UNIT_TEST)
+	TestLevelGraphNodesSubmitted = 0;
+#endif
 	ILevelGraph& graph = ai().level_graph();
 	if (!graph.has_nodes() || graph.header().cell_size() <= 0.f)
 		return;
 
-	const float radius = graph.header().cell_size() * .35f;
+	const float cellSize = graph.header().cell_size();
+	const float radius = cellSize * .9f * .5f;
 	const float distance = std::min(LevelInspectorStreamingDetail::FogDistance(), 512.f);
 	const Fvector& camera = Device.vCameraPosition;
 	CFrustum frustum;
 	frustum.CreateFromMatrix(Device.mFullTransform, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
-	UIRender->CacheSetXformWorld(Device.mFullTransform);
-	UIRender->SetShader(*shader);
-	UIRender->CacheSetCullMode(ERHI_CULLMODE::BACK);
+	if (!AiMapShader->inited())
+		AiMapShader->create("editor\\ai_node", "ed\\ed_ai_arrows_01");
+	UIRender->CacheSetXformWorld(Fidentity);
+	if (Device.m_pRender != nullptr)
+		Device.m_pRender->SetCacheXform(Device.mView, Device.mProject);
+	UIRender->SetShader(*AiMapShader);
+	const Irect previousScissor = UIRender->GetScissor();
+	UIRender->SetScissor(nullptr);
+	UIRender->SetAlphaRef(0);
+	UIRender->CacheSetCullMode(ERHI_CULLMODE::NONE);
 	UIRender->zb_enable(zbuffer_enable);
 
 	u32 selectedId = u32(-1);
@@ -309,14 +320,14 @@ void LevelInspector::DrawLevelGraphStreaming()
 	Fvector maximum = camera;
 	minimum.sub(Fvector{ distance, distance, distance });
 	maximum.add(Fvector{ distance, distance, distance });
-	IUIRender::r_vertL<6> batch[32];
+	IUIRender::r_vertLIT<6> batch[32];
 	u32 batchCount = 0;
 	u32 nodeCount = 0;
 	auto flush = [&]
 	{
 		if (batchCount == 0)
 			return;
-		IUIRender::r_vertL<6>** buffer = (IUIRender::r_vertL<6>**)UIRender->StartPrimitive(batchCount * 6u, IUIRender::ptTriList, IUIRender::pttL);
+		IUIRender::r_vertLIT<6>** buffer = (IUIRender::r_vertLIT<6>**)UIRender->StartPrimitive(batchCount * 6u, IUIRender::ptTriList, IUIRender::pttLIT);
 		for (u32 index = 0; index < batchCount; ++index)
 			(*buffer)[index] = batch[index];
 		*buffer += batchCount;
@@ -330,7 +341,7 @@ void LevelInspector::DrawLevelGraphStreaming()
 			return;
 		const u32 id = graph.vertex_id(&vertex);
 		const Fvector position = graph.vertex_position(vertex);
-		if (camera.distance_to_sqr(position) > _sqr(distance + radius) || !frustum.testSphere_dirty(position, radius))
+		if (camera.distance_to_sqr(position) > _sqr(distance + cellSize) || !frustum.testSphere_dirty(position, cellSize))
 			return;
 
 		Fplane plane;
@@ -338,35 +349,62 @@ void LevelInspector::DrawLevelGraphStreaming()
 		if (std::abs(plane.n.y) < EPS_S)
 			return;
 		plane.d = -plane.n.dotproduct(position);
-		Fvector v1{ position.x - radius, position.y, position.z - radius };
-		Fvector v2{ position.x + radius, position.y, position.z - radius };
-		Fvector v3{ position.x + radius, position.y, position.z + radius };
-		Fvector v4{ position.x - radius, position.y, position.z + radius };
-		graph.project_point(plane, v1);
-		graph.project_point(plane, v2);
-		graph.project_point(plane, v3);
-		graph.project_point(plane, v4);
-
-		u32 color = LevelInspectorStreamingDetail::NodeColor(graph, id);
-		if (id == selectedId || id == selectedNeighbors[0] || id == selectedNeighbors[1] || id == selectedNeighbors[2] || id == selectedNeighbors[3])
+		Fvector corners[4] =
 		{
-			Fcolor highlight;
-			highlight.set(color);
-			highlight.mul_rgba(1.7f);
-			color = highlight.get();
+			{ position.x - radius, position.y, position.z - radius },
+			{ position.x + radius, position.y, position.z - radius },
+			{ position.x + radius, position.y, position.z + radius },
+			{ position.x - radius, position.y, position.z + radius }
+		};
+		for (Fvector& corner : corners)
+		{
+			graph.project_point(plane, corner);
+			corner.mad(corner, plane.n, .01f);
 		}
-		batch[batchCount++] = { v3, color, v2, color, v1, color, v4, color, v3, color, v1, color };
+
+		u32 links = 0;
+		for (u32 direction = 0; direction < 4; ++direction)
+		{
+			if (graph.valid_vertex_id(vertex.link(direction)))
+				links |= 1u << direction;
+		}
+		u32 color = graph.is_accessible(id) ? color_rgba(96, 96, 96, 255) : color_rgba(128, 128, 128, 180);
+		if (id == selectedId)
+			color = color_rgba(255, 255, 255, 255);
+		else if (id == selectedNeighbors[0] || id == selectedNeighbors[1] || id == selectedNeighbors[2] || id == selectedNeighbors[3])
+			color = LevelInspectorStreamingDetail::NodeColor(graph, id);
+
+		const float u0 = float(links & 3u) * .25f;
+		const float v0 = float(links >> 2) * .25f;
+		const Fvector2 uv[4] = { { u0, v0 + .25f }, { u0 + .25f, v0 + .25f }, { u0 + .25f, v0 }, { u0, v0 } };
+		IUIRender::r_vertLIT<6>& target = batch[batchCount++];
+		target.vertices[0] = { corners[2], color, uv[2] };
+		target.vertices[1] = { corners[1], color, uv[1] };
+		target.vertices[2] = { corners[0], color, uv[0] };
+		target.vertices[3] = { corners[3], color, uv[3] };
+		target.vertices[4] = { corners[2], color, uv[2] };
+		target.vertices[5] = { corners[0], color, uv[0] };
 		++nodeCount;
 		if (batchCount == std::size(batch))
 			flush();
 	});
 	flush();
+#if defined(IXRAY_UNIT_TEST)
+	TestLevelGraphNodesSubmitted = nodeCount;
+#endif
+	UIRender->zb_enable(zbuffer_enable);
+	Irect restoreScissor = previousScissor;
+	UIRender->SetScissor(&restoreScissor);
+	UIRender->CacheSetCullMode(ERHI_CULLMODE::BACK);
 }
 
 void LevelInspector::DrawCFORMStreaming()
 {
+#if defined(IXRAY_UNIT_TEST)
+	TestCformTriangleCallbacks = 0;
+#endif
 	CDB::MODEL* model = g_pGameLevel->ObjectSpace.GetStaticModel();
-	if (!model->has_tree())
+	if (model == nullptr || !model->has_tree())
 		return;
 
 	const Fvector camera = Device.vCameraPosition;
@@ -476,7 +514,10 @@ void LevelInspector::DrawCFORMStreaming()
 			inspector.append_line(vertices[0], vertices[1], color_rgba(20, 20, 20, 255));
 			inspector.append_line(vertices[0], vertices[2], color_rgba(20, 20, 20, 255));
 			inspector.append_line(vertices[2], vertices[1], color_rgba(20, 20, 20, 255));
-		} : nullptr, nullptr);
+#if defined(IXRAY_UNIT_TEST)
+			++inspector.TestCformTriangleCallbacks;
+#endif
+		} : nullptr, &context);
 
 	if (selected.model != nullptr && selected.tris_id < selected.model->tris.size())
 	{

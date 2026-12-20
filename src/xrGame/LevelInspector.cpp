@@ -44,6 +44,28 @@
 #include "Vehicles/Car/Car.h"
 #include "xrCore/Collision/override/Model.h"
 
+#if defined(IXRAY_UNIT_TEST)
+namespace ImUtils::Viewer
+{
+	void ObserveActiveViewerUiProbe(const char* control, bool activated);
+}
+#endif
+
+namespace LevelInspectorDetail
+{
+	template <typename T, typename F>
+	bool CheckboxFlags(const char* label, T* flags, F flag, const void* owner = nullptr)
+	{
+		const bool changed = ImGui::CheckboxFlags(label, flags, static_cast<T>(flag));
+#if defined(IXRAY_UNIT_TEST)
+		if (changed && 0 == _stricmp(label, "CForm Tris"))
+			Msg("* [inspector-ui] primary CForm Tris changed: inspector=%p new-flags=%08x", owner, u32(*flags));
+		ImUtils::Viewer::ObserveActiveViewerUiProbe(label, changed);
+#endif
+		return changed;
+	}
+}
+
 Fvector aabb_selection_vertices[32]
 {
 	{-0.505f, -0.505f, -0.505f}, { 0.505f, -0.505f, -0.505f},
@@ -432,26 +454,26 @@ constexpr int graph_point_tvertices_max = std::size(graph_point_tindices) * 3;
 
 ICF void RenderSkeletonFlags(Flags32& flags, bool hud_mode)
 {
-	ImGui::CheckboxFlags(hud_mode ? "Draw bones" : "Draw bones ", &flags.flags, LevelInspector::ESKELETON_INFO::ESI_BONES);
-	ImGui::CheckboxFlags(hud_mode ? "Draw bones info" : "Draw bones info ", &flags.flags, LevelInspector::ESKELETON_INFO::ESI_BONES_INFO);
-	ImGui::CheckboxFlags(hud_mode ? "Draw bones shapes" : "Draw bones shapes ", &flags.flags, LevelInspector::ESKELETON_INFO::ESI_BONES_SHAPES);
-	ImGui::CheckboxFlags(hud_mode ? "Draw bones links" : "Draw bones links ", &flags.flags, LevelInspector::ESKELETON_INFO::ESI_BONES_LINKS);
-	ImGui::CheckboxFlags(hud_mode ? "Draw bones verts" : "Draw bones verts ", &flags.flags, LevelInspector::ESKELETON_INFO::ESI_BONES_VERTS);
+	LevelInspectorDetail::CheckboxFlags(hud_mode ? "Draw bones" : "Draw bones ", &flags.flags, LevelInspector::ESKELETON_INFO::ESI_BONES);
+	LevelInspectorDetail::CheckboxFlags(hud_mode ? "Draw bones info" : "Draw bones info ", &flags.flags, LevelInspector::ESKELETON_INFO::ESI_BONES_INFO);
+	LevelInspectorDetail::CheckboxFlags(hud_mode ? "Draw bones shapes" : "Draw bones shapes ", &flags.flags, LevelInspector::ESKELETON_INFO::ESI_BONES_SHAPES);
+	LevelInspectorDetail::CheckboxFlags(hud_mode ? "Draw bones links" : "Draw bones links ", &flags.flags, LevelInspector::ESKELETON_INFO::ESI_BONES_LINKS);
+	LevelInspectorDetail::CheckboxFlags(hud_mode ? "Draw bones verts" : "Draw bones verts ", &flags.flags, LevelInspector::ESKELETON_INFO::ESI_BONES_VERTS);
 
 	if (hud_mode)
-		ImGui::CheckboxFlags("Draw fire&shell points", &flags.flags, LevelInspector::ESKELETON_INFO::ESI_FIRE_POINTS);
+		LevelInspectorDetail::CheckboxFlags("Draw fire&shell points", &flags.flags, LevelInspector::ESKELETON_INFO::ESI_FIRE_POINTS);
 	else
 	{
-		ImGui::CheckboxFlags("Draw hit boxes", &flags.flags, LevelInspector::ESKELETON_INFO::ESI_HIT_SHAPES);
-		ImGui::CheckboxFlags("Draw PH box", &flags.flags, LevelInspector::ESKELETON_INFO::ESI_PH_BBOX);
-		ImGui::CheckboxFlags("Draw BSphere", &flags.flags, LevelInspector::ESKELETON_INFO::ESI_MAIN_SPHERE);
-		ImGui::CheckboxFlags("Draw BRSphere", &flags.flags, LevelInspector::ESKELETON_INFO::ESI_MAIN_RSPHERE);
+		LevelInspectorDetail::CheckboxFlags("Draw hit boxes", &flags.flags, LevelInspector::ESKELETON_INFO::ESI_HIT_SHAPES);
+		LevelInspectorDetail::CheckboxFlags("Draw PH box", &flags.flags, LevelInspector::ESKELETON_INFO::ESI_PH_BBOX);
+		LevelInspectorDetail::CheckboxFlags("Draw BSphere", &flags.flags, LevelInspector::ESKELETON_INFO::ESI_MAIN_SPHERE);
+		LevelInspectorDetail::CheckboxFlags("Draw BRSphere", &flags.flags, LevelInspector::ESKELETON_INFO::ESI_MAIN_RSPHERE);
 	}
 
-	ImGui::CheckboxFlags(hud_mode ? "Draw bounding boxes" : "Draw bounding boxes ", &flags.flags, LevelInspector::ESKELETON_INFO::ESI_BBOXES);
-	ImGui::CheckboxFlags(hud_mode ? "Draw main bounding boxes" : "Draw main bounding boxes ", &flags.flags, LevelInspector::ESKELETON_INFO::ESI_MAIN_BBOX);
+	LevelInspectorDetail::CheckboxFlags(hud_mode ? "Draw bounding boxes" : "Draw bounding boxes ", &flags.flags, LevelInspector::ESKELETON_INFO::ESI_BBOXES);
+	LevelInspectorDetail::CheckboxFlags(hud_mode ? "Draw main bounding boxes" : "Draw main bounding boxes ", &flags.flags, LevelInspector::ESKELETON_INFO::ESI_MAIN_BBOX);
 	if (!hud_mode)
-		ImGui::CheckboxFlags("For Actor", &flags.flags, LevelInspector::ESKELETON_INFO::ESI_ACTOR);
+		LevelInspectorDetail::CheckboxFlags("For Actor", &flags.flags, LevelInspector::ESKELETON_INFO::ESI_ACTOR);
 }
 ICF void setkey(u32& zbufKey, u8 idx, const char* label_name = "ZBuff")
 {
@@ -515,6 +537,11 @@ ICF void fontselectioncombo(LevelInspector& LI)
 
 LevelInspector::LevelInspector(bool hm, bool editorUI) : hud_mode(hm), EditorUI(editorUI), Streaming(!editorUI)
 {
+	if (CurrentLevelIsParallel())
+	{
+		EditorUI = false;
+		Streaming = true;
+	}
 	shader->create("portal");
 
 	dbg_font = g_FontManager->Fonts[shared_str("ui_font_letterica18_russian")];
@@ -541,36 +568,36 @@ LevelInspector::LevelInspector(bool hm, bool editorUI) : hud_mode(hm), EditorUI(
 				// ================= RENDER =================
 				if (ImGui::BeginTabItem("Render"))
 				{
-					ImGui::CheckboxFlags("HUD", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_HUD);
-					ImGui::CheckboxFlags("Objects", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_OBJECTS);
-					ImGui::CheckboxFlags("Zones", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_ZONES);
+					LevelInspectorDetail::CheckboxFlags("HUD", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_HUD);
+					LevelInspectorDetail::CheckboxFlags("Objects", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_OBJECTS);
+					LevelInspectorDetail::CheckboxFlags("Zones", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_ZONES);
 					ImGui::Separator();
 
 					ImGui::Separator();
 
-					ImGui::CheckboxFlags("AI Paths", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_AI_PATHS);
-					ImGui::CheckboxFlags("Game Graph", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_G_GRID);
-					if (ImGui::CheckboxFlags("Waypoints", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_W_GRID))
+					LevelInspectorDetail::CheckboxFlags("AI Paths", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_AI_PATHS);
+					LevelInspectorDetail::CheckboxFlags("Game Graph", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_G_GRID);
+					if (LevelInspectorDetail::CheckboxFlags("Waypoints", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_W_GRID))
 					{
 						WaypointsFlags = EWAYPOINT_INFO::EWI_ALL;
 					}
 
-					ImGui::CheckboxFlags("Level Graph", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_L_GRID);
+					LevelInspectorDetail::CheckboxFlags("Level Graph", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_L_GRID);
 					ImGui::Separator();
 
-					ImGui::CheckboxFlags("SOM", &m_flags.flags, LevelInspector::ESF_DRAW_SOM);
-					ImGui::CheckboxFlags("Sound Zones", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_SOUND_ZONES);
-					ImGui::CheckboxFlags("HOM", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_HOM);
-					ImGui::CheckboxFlags("CForm", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_CFORM);
-					ImGui::CheckboxFlags("CForm Tris", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_CFORM_TRIS);
-					ImGui::CheckboxFlags("CForm All", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_CFORM_ALL);
-					ImGui::CheckboxFlags("CDB Query", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_CDB_QUERY);
-					ImGui::CheckboxFlags("Level Bounds", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_LEVEL_BOUNDS);
-					ImGui::CheckboxFlags("Spatials Registred", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_SPATIAL_SPACE);
-					ImGui::CheckboxFlags("Spatials Unregistred", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_SPATIAL_SPACE_ALL);
+					LevelInspectorDetail::CheckboxFlags("SOM", &m_flags.flags, LevelInspector::ESF_DRAW_SOM);
+					LevelInspectorDetail::CheckboxFlags("Sound Zones", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_SOUND_ZONES);
+					LevelInspectorDetail::CheckboxFlags("HOM", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_HOM);
+					LevelInspectorDetail::CheckboxFlags("CForm", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_CFORM);
+					LevelInspectorDetail::CheckboxFlags("CForm Tris", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_CFORM_TRIS, this);
+					LevelInspectorDetail::CheckboxFlags("CForm All", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_CFORM_ALL);
+					LevelInspectorDetail::CheckboxFlags("CDB Query", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_CDB_QUERY);
+					LevelInspectorDetail::CheckboxFlags("Level Bounds", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_LEVEL_BOUNDS);
+					LevelInspectorDetail::CheckboxFlags("Spatials Registred", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_SPATIAL_SPACE);
+					LevelInspectorDetail::CheckboxFlags("Spatials Unregistred", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_SPATIAL_SPACE_ALL);
 
 					ImGui::Separator();
-					ImGui::CheckboxFlags("Draw Selected", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_SELECTION);
+					LevelInspectorDetail::CheckboxFlags("Draw Selected", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_SELECTION);
 					ImGui::EndTabItem();
 				}
 
@@ -582,9 +609,9 @@ LevelInspector::LevelInspector(bool hm, bool editorUI) : hud_mode(hm), EditorUI(
 					// Object overlays: they follow the car and rain data, so they
 					// also follow the Render tab's Objects switch.
 					ImGui::BeginDisabled(!m_flags.test(ESCENE_FLAGS::ESF_DRAW_OBJECTS));
-					ImGui::CheckboxFlags("Grass trample boxes", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_TRAMPLE_BOXES);
-					ImGui::CheckboxFlags("Rain cabin boxes", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_RAIN_BOXES);
-					ImGui::CheckboxFlags("Car emitter points", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_CAR_EMITTER_POINTS);
+					LevelInspectorDetail::CheckboxFlags("Grass trample boxes", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_TRAMPLE_BOXES);
+					LevelInspectorDetail::CheckboxFlags("Rain cabin boxes", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_RAIN_BOXES);
+					LevelInspectorDetail::CheckboxFlags("Car emitter points", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_CAR_EMITTER_POINTS);
 					ImGui::EndDisabled();
 					ImGui::EndTabItem();
 				}
@@ -596,25 +623,25 @@ LevelInspector::LevelInspector(bool hm, bool editorUI) : hud_mode(hm), EditorUI(
 
 				if (ImGui::BeginTabItem("Zones##spoiler"))
 				{
-					ImGui::CheckboxFlags("Restrictor", &m_zone_flags.flags, EZONE_INFO::EZI_RESTR);
-					ImGui::CheckboxFlags("Anomaly Zone", &m_zone_flags.flags, EZONE_INFO::EZI_ANOMALY_ZONE);
-					ImGui::CheckboxFlags("Anomaly Zone Logic", &m_zone_flags.flags, EZONE_INFO::EZI_ANOMAL_ZONE_LOGIC);
-					ImGui::CheckboxFlags("Camp Zone", &m_zone_flags.flags, EZONE_INFO::EZI_CAMP_ZONE);
-					ImGui::CheckboxFlags("Level Changer", &m_zone_flags.flags, EZONE_INFO::EZI_LEVEL_CHANGER);
-					ImGui::CheckboxFlags("Smart Covers", &m_zone_flags.flags, EZONE_INFO::EZI_SMART_COVER);
-					ImGui::CheckboxFlags("Smart Terrain", &m_zone_flags.flags, EZONE_INFO::EZI_SMART_TERRAIN);
-					ImGui::CheckboxFlags("Sim Faction", &m_zone_flags.flags, EZONE_INFO::EZI_SIM_FACTION);
+					LevelInspectorDetail::CheckboxFlags("Restrictor", &m_zone_flags.flags, EZONE_INFO::EZI_RESTR);
+					LevelInspectorDetail::CheckboxFlags("Anomaly Zone", &m_zone_flags.flags, EZONE_INFO::EZI_ANOMALY_ZONE);
+					LevelInspectorDetail::CheckboxFlags("Anomaly Zone Logic", &m_zone_flags.flags, EZONE_INFO::EZI_ANOMAL_ZONE_LOGIC);
+					LevelInspectorDetail::CheckboxFlags("Camp Zone", &m_zone_flags.flags, EZONE_INFO::EZI_CAMP_ZONE);
+					LevelInspectorDetail::CheckboxFlags("Level Changer", &m_zone_flags.flags, EZONE_INFO::EZI_LEVEL_CHANGER);
+					LevelInspectorDetail::CheckboxFlags("Smart Covers", &m_zone_flags.flags, EZONE_INFO::EZI_SMART_COVER);
+					LevelInspectorDetail::CheckboxFlags("Smart Terrain", &m_zone_flags.flags, EZONE_INFO::EZI_SMART_TERRAIN);
+					LevelInspectorDetail::CheckboxFlags("Sim Faction", &m_zone_flags.flags, EZONE_INFO::EZI_SIM_FACTION);
 					ImGui::EndTabItem();
 				}
 
 				if (ImGui::BeginTabItem("Spaces"))
 				{
-					ImGui::CheckboxFlags("Spatials Space", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_SPATIAL_SPACE);
-					ImGui::CheckboxFlags("Spatials All", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_SPATIAL_SPACE_ALL);
-					ImGui::CheckboxFlags("HOM", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_HOM);
-					ImGui::CheckboxFlags("CForm", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_CFORM);
-					ImGui::CheckboxFlags("CForm Tris", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_CFORM_TRIS);
-					ImGui::CheckboxFlags("CForm All", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_CFORM_ALL);
+					LevelInspectorDetail::CheckboxFlags("Spatials Space", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_SPATIAL_SPACE);
+					LevelInspectorDetail::CheckboxFlags("Spatials All", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_SPATIAL_SPACE_ALL);
+					LevelInspectorDetail::CheckboxFlags("HOM", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_HOM);
+					LevelInspectorDetail::CheckboxFlags("CForm", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_CFORM);
+					LevelInspectorDetail::CheckboxFlags("CForm Tris", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_CFORM_TRIS, this);
+					LevelInspectorDetail::CheckboxFlags("CForm All", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_CFORM_ALL);
 					ImGui::Separator();
 
 					ImGui::BeginDisabled(!m_flags.test(ESCENE_FLAGS::ESF_DRAW_CFORM) && !m_flags.test(ESCENE_FLAGS::ESF_DRAW_CFORM_TRIS));
@@ -623,7 +650,7 @@ LevelInspector::LevelInspector(bool hm, bool editorUI) : hud_mode(hm), EditorUI(
 						ImGui::SliderFloat("cform_ssa", &test_ssa, 10.0f, 0.01f);
 						cform_ssa = test_ssa / 10000.f;
 						if (m_flags.test(ESCENE_FLAGS::ESF_DRAW_CFORM))
-							ImGui::CheckboxFlags("Draw Cform All", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_CFORM_ALL);
+							LevelInspectorDetail::CheckboxFlags("Draw Cform All", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_CFORM_ALL);
 					}
 					ImGui::EndDisabled();
 
@@ -645,7 +672,7 @@ LevelInspector::LevelInspector(bool hm, bool editorUI) : hud_mode(hm), EditorUI(
 
 							if (search[0] && !strstr(name, search)) continue;
 
-							ImGui::CheckboxFlags(name, &reinterpret_cast<ImU64&>(m_spatials_mask), flag);
+							LevelInspectorDetail::CheckboxFlags(name, &reinterpret_cast<ImU64&>(m_spatials_mask), flag);
 						}
 					}
 					ImGui::EndDisabled();
@@ -661,7 +688,7 @@ LevelInspector::LevelInspector(bool hm, bool editorUI) : hud_mode(hm), EditorUI(
 				// ================= WAYPOINTS =================
 				if (ImGui::BeginTabItem("Waypoints"))
 				{
-					ImGui::CheckboxFlags("Draw Waypoints", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_W_GRID);
+					LevelInspectorDetail::CheckboxFlags("Draw Waypoints", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_W_GRID);
 					ImGui::Separator();
 
 					ImGui::BeginDisabled(!m_flags.test(ESCENE_FLAGS::ESF_DRAW_W_GRID));
@@ -707,16 +734,16 @@ LevelInspector::LevelInspector(bool hm, bool editorUI) : hud_mode(hm), EditorUI(
 				// ================= SELECTION =================
 				if (ImGui::BeginTabItem("Selection"))
 				{
-					ImGui::CheckboxFlags("Draw Selected", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_SELECTION);
+					LevelInspectorDetail::CheckboxFlags("Draw Selected", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_SELECTION);
 					ImGui::Separator();
 
 					ImGui::BeginDisabled(!m_flags.test(ESCENE_FLAGS::ESF_DRAW_SELECTION));
 					{
-						ImGui::CheckboxFlags("Select Object", &m_selection_flags.flags, ESELECTION_FLAGS::ESLF_O);
-						ImGui::CheckboxFlags("Select Zone", &m_selection_flags.flags, ESELECTION_FLAGS::ESLF_Z);
-						ImGui::CheckboxFlags("Select WayPoint", &m_selection_flags.flags, ESELECTION_FLAGS::ESLF_WP);
-						ImGui::CheckboxFlags("Select GraphPoint", &m_selection_flags.flags, ESELECTION_FLAGS::ESLF_GP);
-						ImGui::CheckboxFlags("Select AINode", &m_selection_flags.flags, ESELECTION_FLAGS::ESLF_LG);
+						LevelInspectorDetail::CheckboxFlags("Select Object", &m_selection_flags.flags, ESELECTION_FLAGS::ESLF_O);
+						LevelInspectorDetail::CheckboxFlags("Select Zone", &m_selection_flags.flags, ESELECTION_FLAGS::ESLF_Z);
+						LevelInspectorDetail::CheckboxFlags("Select WayPoint", &m_selection_flags.flags, ESELECTION_FLAGS::ESLF_WP);
+						LevelInspectorDetail::CheckboxFlags("Select GraphPoint", &m_selection_flags.flags, ESELECTION_FLAGS::ESLF_GP);
+						LevelInspectorDetail::CheckboxFlags("Select AINode", &m_selection_flags.flags, ESELECTION_FLAGS::ESLF_LG);
 					}
 					ImGui::EndDisabled();
 
@@ -725,16 +752,16 @@ LevelInspector::LevelInspector(bool hm, bool editorUI) : hud_mode(hm), EditorUI(
 						ImGui::TextColored(ImVec4(1, 1, 0, 1), "Inspector");
 						ImGui::Separator();
 
-						ImGui::CheckboxFlags("Name", &m_selection_text_flags.flags, EOBJECT_INFO::EOI_LNAME);
-						ImGui::CheckboxFlags("Section", &m_selection_text_flags.flags, EOBJECT_INFO::EOI_SNAME);
-						ImGui::CheckboxFlags("Visual Name", &m_selection_text_flags.flags, EOBJECT_INFO::EOI_VNAME);
-						ImGui::CheckboxFlags("Class", &m_selection_text_flags.flags, EOBJECT_INFO::EOI_LCNAME);
-						ImGui::CheckboxFlags("Position", &m_selection_text_flags.flags, EOBJECT_INFO::EOI_POSITION);
-						ImGui::CheckboxFlags("Script", &m_selection_text_flags.flags, EOBJECT_INFO::EOI_SCRIPT);
-						ImGui::CheckboxFlags("Actor", &m_selection_text_flags.flags, EOBJECT_INFO::EOI_ACTOR);
-						ImGui::CheckboxFlags("GVertexID & LVertexID", &m_selection_text_flags.flags, EOBJECT_INFO::EOI_GVERTEX_LVERTEX);
-						ImGui::CheckboxFlags("Custom Data", &m_selection_text_flags.flags, EOBJECT_INFO::EOI_INI);
-						ImGui::CheckboxFlags("Inventory", &m_selection_text_flags.flags, EOBJECT_INFO::EOI_INVENTORY);
+						LevelInspectorDetail::CheckboxFlags("Name", &m_selection_text_flags.flags, EOBJECT_INFO::EOI_LNAME);
+						LevelInspectorDetail::CheckboxFlags("Section", &m_selection_text_flags.flags, EOBJECT_INFO::EOI_SNAME);
+						LevelInspectorDetail::CheckboxFlags("Visual Name", &m_selection_text_flags.flags, EOBJECT_INFO::EOI_VNAME);
+						LevelInspectorDetail::CheckboxFlags("Class", &m_selection_text_flags.flags, EOBJECT_INFO::EOI_LCNAME);
+						LevelInspectorDetail::CheckboxFlags("Position", &m_selection_text_flags.flags, EOBJECT_INFO::EOI_POSITION);
+						LevelInspectorDetail::CheckboxFlags("Script", &m_selection_text_flags.flags, EOBJECT_INFO::EOI_SCRIPT);
+						LevelInspectorDetail::CheckboxFlags("Actor", &m_selection_text_flags.flags, EOBJECT_INFO::EOI_ACTOR);
+						LevelInspectorDetail::CheckboxFlags("GVertexID & LVertexID", &m_selection_text_flags.flags, EOBJECT_INFO::EOI_GVERTEX_LVERTEX);
+						LevelInspectorDetail::CheckboxFlags("Custom Data", &m_selection_text_flags.flags, EOBJECT_INFO::EOI_INI);
+						LevelInspectorDetail::CheckboxFlags("Inventory", &m_selection_text_flags.flags, EOBJECT_INFO::EOI_INVENTORY);
 					}
 					ImGui::EndChild();
 
@@ -4005,7 +4032,7 @@ bool LevelInspector::IsCollisionQueryValid() const
 
 void LevelInspector::DrawCollisionQueryUI()
 {
-	ImGui::CheckboxFlags("Test static collision queries", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_CDB_QUERY);
+	LevelInspectorDetail::CheckboxFlags("Test static collision queries", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_CDB_QUERY);
 	int Shape = int(CollisionQuery.Shape);
 	if (ImGui::Combo("Shape / query", &Shape, "Box (AABB)\0Frustum\0OBB\0Sphere\0Cylinder\0Cone\0"))
 	{
@@ -4183,6 +4210,9 @@ void LevelInspector::DrawCFORM()
 		DrawCFORMStreaming();
 		return;
 	}
+#if defined(IXRAY_UNIT_TEST)
+	TestCformTriangleCallbacks = 0;
+#endif
 	static struct tmp_prim
 	{
 		xr_vector<lvertex> temp_lines;
@@ -4366,7 +4396,11 @@ void LevelInspector::DrawCFORM()
 				m_flags.test(ESCENE_FLAGS::ESF_DRAW_CFORM_TRIS) ? +
 				[](const CDB::MODEL& Model, const Fmatrix& ToWorldTransform, CDB::ElementID InPrim, void* ptr)
 				{
-					VERIFY(InPrim.IsNotPointer);
+					if (!InPrim.IsNotPointer)
+						return;
+#if defined(IXRAY_UNIT_TEST)
+					LevelInspector* inspector = static_cast<LevelInspector*>(ptr);
+#endif
 					if ((selected_prim.model == &Model && selected_prim.tris_id == InPrim.Index) || InPrim.IsInstance)
 					{
 						return;
@@ -4384,8 +4418,11 @@ void LevelInspector::DrawCFORM()
 					temp_prims[prims_calc].temp_lines.push_back({ tri_verts[0], tri_verts[1], color_rgba(20, 20, 20, 255) });
 					temp_prims[prims_calc].temp_lines.push_back({ tri_verts[0], tri_verts[2], color_rgba(20, 20, 20, 255) });
 					temp_prims[prims_calc].temp_lines.push_back({ tri_verts[2], tri_verts[1], color_rgba(20, 20, 20, 255) });
+#if defined(IXRAY_UNIT_TEST)
+						inspector->TestCformTriangleCallbacks.fetch_add(1, std::memory_order_relaxed);
+#endif
 
-				} : nullptr, nullptr);
+				} : nullptr, this);
 				}
 
 				task_finished.store(true);
@@ -4395,7 +4432,7 @@ void LevelInspector::DrawCFORM()
 		// Finish publishing the snapshot before reading it on the render thread.
 		cform_task.wait();
 		bool delete_last = false;
-		if (selected_prim.model && selected_prim.tris_id != -1)
+		if (selected_prim.model && selected_prim.tris_id < selected_prim.model->tris.size())
 		{
 			delete_last = true;
 			auto& tris = selected_prim.model->tris[selected_prim.tris_id];

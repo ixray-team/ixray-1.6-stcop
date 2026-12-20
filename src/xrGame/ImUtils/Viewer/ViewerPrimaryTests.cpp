@@ -772,7 +772,7 @@ void ImUtils::Viewer::CViewerSession::TickLifecycleTest()
 			SetLifecycleStage(SViewerLifecycleTestState::EStage::ToolWindows);
 			return;
 		}
-		if (Lifecycle.EditorStarted && (Lifecycle.ViewerFirst || Lifecycle.SingleEditor || Lifecycle.EditorIndex >= int(std::size(ViewerLifecycleDetail::EditorNames))))
+		if (Lifecycle.EditorStarted && (Lifecycle.SingleEditor || Lifecycle.EditorIndex >= int(std::size(ViewerLifecycleDetail::EditorNames))))
 		{
 			FinishLifecycleTest(true, EngineExternal().CallOfPripyatMode() ? "editor and tool UI, save/load, Jupiter save/reload and Pripyat transition passed" : "editor and tool UI plus platform save/load passed");
 			return;

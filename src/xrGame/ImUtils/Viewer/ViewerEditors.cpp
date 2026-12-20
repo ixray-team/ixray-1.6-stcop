@@ -71,8 +71,14 @@ namespace ImUtils::Viewer
 	void CViewerOgfEditor::OnSessionReady(CViewerSession& session)
 	{
 		CenterCamera(session, Fvector().set(0.f, 1.f, 0.f), 2.5f);
-		if (!RestoreLatest(session))
-			LoadPreview(session, PreviewPath);
+		const bool restored = RestoreLatest(session);
+		if (!restored || Preview == nullptr)
+		{
+			if (restored)
+				Msg("! %s: the saved preview is unavailable; using the active game's configured model", Name());
+			const char* visual = pSettings->read_if_exists<str_c>("wpn_ak74", "visual", nullptr);
+			LoadPreview(session, visual != nullptr ? visual : PreviewPath);
+		}
 	}
 
 	void CViewerOgfEditor::OnExit(CViewerSession& session)
@@ -325,10 +331,19 @@ namespace ImUtils::Viewer
 		IRenderVisual* visual = object != nullptr ? object->Visual() : nullptr;
 		if (visual == nullptr)
 			return false;
-		if (TexturePath[0] == 0 && OgfTextureName[0] != 0)
-			xr_strcpy(TexturePath, OgfTextureName);
 		if (TexturePath[0] == 0)
-			return false;
+		{
+			const shared_str texture = visual->getTextureName().size() != 0 ? visual->getTextureName() : visual->getOrigTextureName();
+			if (texture.size() != 0)
+				xr_strcpy(TexturePath, texture.c_str());
+			else if (OgfTextureName[0] != 0)
+				xr_strcpy(TexturePath, OgfTextureName);
+			else
+			{
+				xr_strcpy(TexturePath, "ed\\ed_not_existing_texture");
+				Msg("* %s: the model has no texture metadata; using the stock placeholder", Name());
+			}
+		}
 		if (ShaderPath[0] == 0)
 		{
 			shared_str shader = visual->getCompiledShaderName();

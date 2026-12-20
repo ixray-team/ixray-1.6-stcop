@@ -275,7 +275,8 @@ bool CRenderDevice::InitRenderDevice(ERHI_API_LAYER API)
 			| ImGuiWindowFlags_NoResize
 			| ImGuiWindowFlags_NoMove
 			| ImGuiWindowFlags_NoDocking
-			| ImGuiWindowFlags_NoNavFocus;
+			| ImGuiWindowFlags_NoNavFocus
+			| ImGuiWindowFlags_NoBringToFrontOnFocus;
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));

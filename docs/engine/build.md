@@ -25,9 +25,9 @@ Default Windows targets (`src/CMakeLists.txt`). Compressor-only builds retain `x
 
 ## Linux toolchain
 
-Clang with libc++ 20 or newer (`cmake/clang.cmake` adds `-stdlib=libc++`; libc++ packages from apt.llvm.org work with the distribution Clang). libc++ 18 does not build the engine: it lacks floating-point `std::from_chars` (used in `script_xr_logic.cpp`). Configure with `cmake -B build -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release`. Configure warns when libc++ lacks it (tools such as `xrCompress` still build); missing distribution packages are reported as warnings (`cmake/packages/linux/`).
+Clang with libc++ 20 or newer (`cmake/clang.cmake` adds `-stdlib=libc++`; libc++ packages from apt.llvm.org work with the distribution Clang). libc++ 18 does not build the engine: it lacks floating-point `std::from_chars` (used in `script_xr_logic.cpp`). Configure with `cmake -B build -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release`. Configure warns when libc++ lacks it (tools such as `xrCompress` still build); missing distribution packages are reported as warnings (`cmake/packages/linux/`). Linux/GCC also links the compiler-supplied `stdc++_libbacktrace` archive for `std::stacktrace`; no downloaded backtrace package is needed.
 
-`bin/<Config>/` is self-contained: binaries are linked with RPATH `$ORIGIN:$ORIGIN/runtime-libs`, and the `ixray_runtime_libs` target ([cmake/linux_runtime.cmake](../../cmake/linux_runtime.cmake)) copies the third-party libraries into `bin/<Config>/runtime-libs/`: libc++/libc++abi/libunwind, oneTBB, LuaJIT, DXVK Native and Steam API. Start `bin/<Config>/xrEngine` directly, no `LD_LIBRARY_PATH` needed; the folder can be copied to another machine as is.
+`bin/<Config>/` is self-contained: binaries are linked with RPATH `$ORIGIN:$ORIGIN/runtime-libs`, and the `ixray_runtime_libs` target ([cmake/linux_runtime.cmake](../../cmake/linux_runtime.cmake)) copies the third-party libraries into `bin/<Config>/runtime-libs/`: oneTBB, LuaJIT, DXVK Native and Steam API, plus libc++/libc++abi/libunwind for Clang or libstdc++/libgcc_s for GCC. Start `bin/<Config>/xrEngine` directly, no `LD_LIBRARY_PATH` needed; the folder can be copied to another machine as is.
 
 ## Options
 
@@ -56,6 +56,7 @@ Root `CMakeLists.txt`.
 | `IXRAY_INSIGHTS` | ON | `xrInsights`, the `.ixtrace` viewer |
 | `IXRAY_USE_COMPRESSOR` | ON | `xrCompress` target, even with `IXRAY_UTILS=OFF` |
 | `IXRAY_COMPRESSOR_ONLY` | OFF | CI: compressor target only |
+| `IXRAY_OFFLINE` | OFF | Skip network dependency restoration; missing local headers and SDK archives fail configuration before `file(DOWNLOAD)` |
 | `DEVIXRAY_ENABLE_SHIPPING` | OFF | Shipping cfg |
 
 Defines: Debug = `DEBUG` + `DEBUG_DRAW`. RelWithDebInfo = `DEBUG_DRAW`. Release = `MASTER_GOLD`. Shipping defines `MASTER_GOLD` and `SHIPPING_BUILD`.
@@ -92,7 +93,9 @@ cmake -S . -B build/x64/Utilities-Windows -G "Visual Studio 17 2022" -A x64 -DIX
 cmake --build build/x64/Utilities-Windows --config RelWithDebInfo --target xrLevelBuilder
 ```
 
-Builds alone do not validate utility behavior. Run a small compressor pack/unpack round-trip and compare the extracted file. Include a no-`-header` `.pack_#` archive: the VFS must mount it and the extracted payload must match byte-for-byte; an archive created on disk is not sufficient. With `IXRAY_UNIT_TEST=ON` in RelWithDebInfo, `xrLevelBuilder -fsltx <profile> -compiler_smoke_spawn=<level>` runs the stock spawn compiler and writes `ixray_compiler_smoke.spawn` under the profile's appdata directory. Use a separate appdata profile for logs and temporary files. Require `COMPILER_SMOKE: PASS` and `runtime-errors=0`; an output file by itself is not proof. Geometry/light compilation additionally requires a real source `build.prj` and is not covered by the spawn-only smoke command. Shared code still needs Linux/macOS Clang verification outside this Windows build matrix.
+Builds alone do not validate utility behavior. Run a small compressor pack/unpack round-trip and compare the extracted file. Include a no-`-header` `.pack_#` archive: the VFS must mount it and the extracted payload must match byte-for-byte; an archive created on disk is not sufficient. Also unpack a profile without a `$game_data$` root: the utility must report that no files were found instead of dereferencing a null file list. With `IXRAY_UNIT_TEST=ON` in RelWithDebInfo, `xrLevelBuilder -fsltx <profile> -compiler_smoke_spawn=<level>` runs the stock spawn compiler and writes `ixray_compiler_smoke.spawn` under the profile's appdata directory. Use a separate appdata profile for logs and temporary files. Require `COMPILER_SMOKE: PASS` and `runtime-errors=0`; an output file by itself is not proof. Geometry/light compilation additionally requires a real source `build.prj` and is not covered by the spawn-only smoke command. Shared code still needs Linux/macOS Clang verification outside this Windows build matrix.
+
+Spawn compilation uses the shared AI-map node reader for the supported SoC, Clear Sky, CoP and large-map layouts. Legacy versions are converted explicitly rather than accepted with an incompatible node stride. Missing headers, unsupported versions and truncated node arrays produce an empty graph with a diagnostic instead of reading invalid memory. Select a level by its graph name, such as `l01_escape` for SoC.
 
 ## xrLevelBuilder CUDA/OptiX
 
