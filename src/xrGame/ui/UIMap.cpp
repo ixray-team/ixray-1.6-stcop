@@ -125,9 +125,11 @@ void rotation_(float x, float y, const float angle, float& x_, float& y_, float 
 
 Fvector2 CUICustomMap::ConvertLocalToReal(const Fvector2& src, Frect const& bound_rect)
 {
-	Fvector2 res; 
-	res.x = bound_rect.lt.x + src.x/GetCurrentZoom().x;
-	res.y = bound_rect.height() + bound_rect.lt.y - src.y/GetCurrentZoom().x;
+	const float ScaleX = GetWidth() / bound_rect.width();
+	const float ScaleY = GetHeight() / bound_rect.height();
+	Fvector2 res;
+	res.x = bound_rect.lt.x + src.x / ScaleX;
+	res.y = bound_rect.rb.y - src.y / ScaleY;
 
 	return res;
 }
@@ -141,7 +143,6 @@ Fvector2 CUICustomMap::ConvertRealToLocal  (const Fvector2& src, bool for_drawin
 		bound_rect.x1		/= CHudPdaAnimator::GetPDAScreen_kx();
 		bound_rect.x2		/= CHudPdaAnimator::GetPDAScreen_kx();
 		res					= ConvertRealToLocalNoTransform(src, bound_rect);
-		res.x				*= CHudPdaAnimator::GetPDAScreen_kx();
 	}else
 	{
 		Fvector2 heading_pivot = GetStaticItem()->GetHeadingPivot();
@@ -157,9 +158,13 @@ Fvector2 CUICustomMap::ConvertRealToLocal  (const Fvector2& src, bool for_drawin
 
 Fvector2 CUICustomMap::ConvertRealToLocalNoTransform  (const Fvector2& src, Frect const& bound_rect)// meters->pixels (relatively own left-top pos)
 {
+	// Match the texture stretch independently on both axes. The supplied bounds
+	// already account for the PDA aspect correction when the map is not rotating.
+	const float ScaleX = GetWidth() / bound_rect.width();
+	const float ScaleY = GetHeight() / bound_rect.height();
 	Fvector2 res;
-	res.x = (src.x-bound_rect.lt.x) * GetCurrentZoom().x;
-	res.y = (bound_rect.height()-(src.y-bound_rect.lt.y)) * GetCurrentZoom().x;
+	res.x = (src.x - bound_rect.lt.x) * ScaleX;
+	res.y = (bound_rect.rb.y - src.y) * ScaleY;
 
 	return res;
 }
@@ -476,17 +481,6 @@ void CUILevelMap::Init_internal	(const shared_str& name, CInifile& pLtx, const s
 		SpotScaling = eScalingCS;
 	else if (EngineExternal().ShadowOfChernobylMode())
 		SpotScaling = eScalingSoC;
-
-#ifdef DEBUG
-	float kw = m_GlobalRect.width	()	/	BoundRect().width	();
-	float kh = m_GlobalRect.height	()	/	BoundRect().height	();
-
-	if(false==fsimilar(kw,kh,EPS_L))
-	{
-		Msg(" --incorrect global rect definition for map [%s]  kw=%f kh=%f",*MapName(),kw,kh);
-		Msg(" --try x2=%f or  y2=%f",m_GlobalRect.x1+kh*BoundRect().width(), m_GlobalRect.y1+kw*BoundRect().height());
-	}
-#endif
 }
 
 
