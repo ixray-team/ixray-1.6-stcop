@@ -1816,15 +1816,81 @@ bool CCar::SDoor::IsInArea(const Fvector& pos,const Fvector& dir)
 	else return false;
 }
 
-bool CCar::SDoor::CanExit(const Fvector& pos,const Fvector& dir)
+bool CCar::SDoor::CanExit(const Fvector& pos, const Fvector& dir, bool& DirectHit)
 {
-	if(state==closed&&joint||(pcar->GetTrunkBone()==bone_id)||non_exitable)return false;
-	// An open door still limits the exit to the doorway area. TestPass() can
-	// miss a transparent upper insert because it lies outside the door element
-	// extents, so also test the cached visual bounds of the closed door.
-	if(state == opened || state == opening || state == broken)
-		return TestPass(pos,dir) || IsExitThroughDoor(pos,dir);
-	return TestPass(pos,dir);
+	DirectHit = false;
+	if ((state == closed && joint) || pcar->GetTrunkBone() == bone_id || non_exitable)
+	{
+		return false;
+	}
+
+	// A miss on a real leaf must not fall through to its larger collision or bounds.
+	if (joint && ExitAreaValid && pcar->HasFirstCam() && !pcar->IsGunnerActive())
+	{
+		DirectHit = RayHitsClosedDoor(pos, dir);
+		return DirectHit;
+	}
+
+	// Keep the original pass test and lower-priority bounds fallback for rigid
+	// doors, leaves without mesh data and exits from other cameras.
+	DirectHit = TestPass(pos, dir);
+	return DirectHit || ((state == opened || state == opening || state == broken) && IsExitThroughDoor(pos, dir));
+}
+
+bool CCar::SDoor::RayHitsClosedDoor(const Fvector& Pos, const Fvector& Dir)
+{
+	IKinematics* K = PKinematics(pcar->Visual());
+	if (!K || bone_id >= K->LL_BoneCount())
+	{
+		return false;
+	}
+
+	// Match ClosedBoneCallback's interpolated pose, including moving cabs.
+	Fmatrix ClosedWorld;
+	if (CPhysicsElement* Parent = joint->PFirst_element())
+	{
+		ClosedWorld.mul_43(Parent->XFORM(), closed_door_form_in_parent);
+	}
+	else
+	{
+		ClosedWorld.mul_43(pcar->XFORM(), closed_door_form_in_object);
+	}
+
+	Fmatrix WorldToDoor;
+	WorldToDoor.invert(ClosedWorld);
+	Fvector LocalPos, LocalDir, BoxHit;
+	WorldToDoor.transform_tiny(LocalPos, Pos);
+	WorldToDoor.transform_dir(LocalDir, Dir);
+	if (!safe_normalize(LocalDir) || ExitArea.Pick2(LocalPos, LocalDir, BoxHit) == Fbox::rpNone)
+	{
+		return false;
+	}
+
+	// Carry the ray from the closed leaf to the current leaf in model space.
+	// PickBone can then test the live mesh without changing the skeleton.
+	K->CalculateBones(TRUE);
+	const Fmatrix& Current = K->LL_GetTransform(bone_id);
+	Fvector ModelPos, ModelDir;
+	Current.transform_tiny(ModelPos, LocalPos);
+	Current.transform_dir(ModelDir, LocalDir);
+
+	const float Range = pcar->Radius() * 2.f;
+	const u16 BoneCount = K->LL_BoneCount();
+	for (u16 Bone = 0; Bone < BoneCount; ++Bone)
+	{
+		if (!K->LL_GetBoneVisible(Bone) || pcar->GetDoorBone(Bone) != bone_id)
+		{
+			continue;
+		}
+
+		IKinematics::pick_result Hit;
+		if (K->PickBone(Fidentity, Hit, Range, ModelPos, ModelDir, Bone) && Hit.dist > 0.f && Hit.dist < Range)
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 void CCar::SDoor::BuildExitArea()
@@ -2773,6 +2839,76 @@ bool CCar::IsDoorInSight(const Fvector& look_pos, const Fvector& look_dir)
 	return door != nullptr && door->bone_id != m_bone_trunk && door->IsDistOfSight(look_pos);
 }
 
+CCar::SDoor* CCar::FindInsideDoor(const Fvector& LookPos, const Fvector& LookDir)
+{
+	IKinematics* Kinematics = PKinematics(Visual());
+	Fvector Direction = LookDir;
+	if (!Kinematics || m_doors.empty() || !safe_normalize(Direction))
+	{
+		return nullptr;
+	}
+
+	// An open leaf can cross the ray even when its hinge is behind the camera.
+	Kinematics->CalculateBones(TRUE);
+	SDoor* Nearest = nullptr;
+	float Range = Radius() * 2.f;
+	const u16 BoneCount = Kinematics->LL_BoneCount();
+	const auto Candidate = [this, Kinematics](u16 Bone) -> SDoor*
+	{
+		if (!Kinematics->LL_GetBoneVisible(Bone))
+		{
+			return nullptr;
+		}
+
+		// Resolve both mesh and collision children to their jointed door.
+		SDoor* Door = Get_Door(Bone);
+		return Door && Door->bone_id != m_bone_trunk ? Door : nullptr;
+	};
+
+	// Collect all hits so the cabin cannot occlude a door. The current leaf's
+	// collision also covers gaps between a sloping window frame and the hinge.
+	if (g_pGameLevel && collidable.model)
+	{
+		RQR.r_clear();
+		collide::ray_defs Query(LookPos, Direction, Range, 0u, collide::rqtObject);
+		if (g_pGameLevel->ObjectSpace.RayQuery(RQR, collidable.model, Query))
+		{
+			for (const collide::rq_result& Hit : RQR.results)
+			{
+				if (Hit.element < 0 || Hit.element >= BoneCount || !(Hit.range > 0.f && Hit.range < Range))
+				{
+					continue;
+				}
+
+				if (SDoor* Door = Candidate(u16(Hit.element)))
+				{
+					Nearest = Door;
+					Range = Hit.range;
+				}
+			}
+		}
+	}
+
+	// A closer mesh still wins, including glass outside the collision shape.
+	for (u16 Bone = 0; Bone < BoneCount; ++Bone)
+	{
+		SDoor* Door = Candidate(Bone);
+		if (!Door)
+		{
+			continue;
+		}
+
+		IKinematics::pick_result Hit;
+		if (Kinematics->PickBone(XFORM(), Hit, Range, LookPos, Direction, Bone) && Hit.dist > 0.f && Hit.dist < Range)
+		{
+			Nearest = Door;
+			Range = Hit.dist;
+		}
+	}
+
+	return Nearest;
+}
+
 CCar::EDoorAction CCar::GetInsideDoorAction(const Fvector& look_pos, const Fvector& look_dir)
 {
 	// The in-cabin door path exists only for the seat occupant in the first
@@ -2780,21 +2916,12 @@ CCar::EDoorAction CCar::GetInsideDoorAction(const Fvector& look_pos, const Fvect
 	if (!Owner() || !HasFirstCam() || IsGunnerActive())
 		return EDoorAction::None;
 
-	// GetNearestDoor() must not be used here: it fires the trunk script
-	// callback and starts/continues a recursive door chain instead of just
-	// returning the aimed door. The hint has to stay read-only, so the bone is
-	// resolved directly like IsDoorInSight() does.
-	float distance = 0.f;
-	const u16 bone = GetNearestBone(look_pos, look_dir, distance);
-	(void)distance;
-
-	SDoor* door = Get_Door(bone);
+	SDoor* door = FindInsideDoor(look_pos, look_dir);
 	if (door == nullptr)
 		return EDoorAction::None;
 
-	// The trunk and the recursive groups are not toggled by the normal
-	// in-cabin use; aiming at them leaves the door action to the exit path.
-	if (door->bone_id == m_bone_trunk || door->recursive_door)
+	// Recursive groups are handled by GetNearestDoor() on use only.
+	if (door->recursive_door)
 		return EDoorAction::None;
 
 	// Use() refuses a non_enterable door while the actor is inside. non_exitable
@@ -2833,15 +2960,10 @@ bool CCar::CanExitFromInside(const Fvector& look_pos, const Fvector& look_dir)
 	if (m_doors.empty())
 		return true;
 
-	// Use() resolves the nearest jointed door first. A trunk or recursive chain
-	// returns null from GetNearestDoor() and the actor still falls through to
-	// Exit(); any other non-broken door consumes the use key even when it is
-	// non_enterable and therefore has no door action hint.
-	float distance = 0.f;
-	const u16 bone = GetNearestBone(look_pos, look_dir, distance, true);
-	(void)distance;
-	SDoor* door = Get_Door(bone);
-	if (door != nullptr && !door->recursive_door && door->bone_id != m_bone_trunk && door->state != SDoor::broken)
+	// A non-enterable leaf still consumes use. Recursive chains and broken
+	// doors let the occupant fall through to Exit().
+	SDoor* door = FindInsideDoor(look_pos, look_dir);
+	if (door != nullptr && !door->recursive_door && door->state != SDoor::broken)
 		return false;
 
 	return FindExitDoor(look_pos, look_dir) != nullptr;
@@ -2851,8 +2973,7 @@ bool CCar::GetOutsideDoorAction(const Fvector& look_pos, const Fvector& look_dir
 {
 	action = EDoorAction::None;
 
-	// Same read-only bone resolution as the inside hint; GetNearestDoor() would
-	// start the recursive chain and fire the trunk callback.
+	// Keep the outside hint read-only and respect intervening bodywork.
 	float distance = 0.f;
 	const u16 bone = GetNearestBone(look_pos, look_dir, distance);
 	(void)distance;
@@ -3053,11 +3174,21 @@ CCar::SDoor* CCar::GetNearestDoor(Fvector look_pos, Fvector look_dir, bool speci
 		return NULL;
 	}
 
-	float dist;
-
-	u16 bonebypoly_id = GetNearestBone(look_pos, look_dir, dist, true);
-	const u16 door_bone_id = GetDoorBone(bonebypoly_id);
-	SDoor* door = Get_Door(bonebypoly_id);
+	const bool Inside = Owner() && !IsGunnerActive();
+	SDoor* door = Inside ? FindInsideDoor(look_pos, look_dir) : nullptr;
+	u16 door_bone_id = door ? door->bone_id : BI_NONE;
+	if (!door && (!Inside || m_bone_trunk != BI_NONE))
+	{
+		// Outside use and the trunk still require the original full-car pick.
+		float Distance = 0.f;
+		const u16 Bone = GetNearestBone(look_pos, look_dir, Distance, true);
+		door_bone_id = GetDoorBone(Bone);
+		if (Inside && door_bone_id != m_bone_trunk)
+		{
+			return nullptr;
+		}
+		door = Get_Door(Bone);
+	}
 
 	if(door)
 	{
