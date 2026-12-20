@@ -65,6 +65,9 @@
 #include "../xrEngine/xr_input.h"
 #include "../xrEngine/xr_level_controller.h"
 #include "../xrEngine/EnnumerateVertices.h"
+#include "../xrCore/CharConv.h"
+#include <algorithm>
+#include <cmath>
 #include <limits>
 collide::rq_result GetPickResult(Fvector pos, Fvector dir, float range, CObject* ignore);
 
@@ -3928,7 +3931,7 @@ void CCar::BindDashboardNeedleShader()
 	constexpr const char* Key = "dashboard_needle_shader";
 	const CInifile* Ini = Model->LL_UserData();
 	const char* Value = Ini ? Ini->r_string_nullable("lights", Key) : nullptr;
-	if (!Value || !*Value || _SetPos(Value, 2, ','))
+	if (!Value || !*Value || _SetPos(Value, 3, ','))
 	{
 		return;
 	}
@@ -3944,8 +3947,36 @@ void CCar::BindDashboardNeedleShader()
 		Target = "models\\selflightl";
 	}
 
+	float EmissiveScale = 1.0f;
+	if (_SetPos(Value, 2, ','))
+	{
+		xr_string ScaleToken;
+		_GetItem(Value, 2, ScaleToken);
+		const char* First = ScaleToken.c_str();
+		const char* Last = First + ScaleToken.size();
+		if (First == Last)
+		{
+			return;
+		}
+		if (*First == '+')
+		{
+			++First;
+			if (First == Last)
+			{
+				return;
+			}
+		}
+		float ParsedScale = 1.0f;
+		const auto ParseResult = CharConv::FromChars(First, Last, ParsedScale);
+		if (ParseResult.ec != std::errc{} || ParseResult.ptr != Last || !std::isfinite(ParsedScale))
+		{
+			return;
+		}
+		EmissiveScale = std::clamp(ParsedScale, 0.0f, 4.0f);
+	}
+
 	using Result = IKinematics::ShaderSwitchResult;
-	switch (Model->BindSurfaceShaderSwitch(Source.c_str(), Target.c_str()))
+	switch (Model->BindSurfaceShaderSwitch(Source.c_str(), Target.c_str(), EmissiveScale))
 	{
 		case Result::Bound:
 			PublishDashboardNeedleLight();

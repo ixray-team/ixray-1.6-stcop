@@ -136,7 +136,8 @@ virtual	const IBoneData&		_BCL	GetBoneData(u16 bone_id) const = 0;
 		Unsupported
 	};
 	// One optional material switch per skeleton instance. A pooled visual always returns to its source shader.
-	virtual ShaderSwitchResult BindSurfaceShaderSwitch(const shared_str& Source, const shared_str& Target) { return ShaderSwitchResult::Unsupported; }
+	// EmissiveScale multiplies the linear emissive output of the matched surfaces while the target shader is enabled.
+	virtual ShaderSwitchResult BindSurfaceShaderSwitch(const shared_str& Source, const shared_str& Target, float EmissiveScale = 1.0f) { return ShaderSwitchResult::Unsupported; }
 	virtual void SetSurfaceShaderSwitch(bool Enabled) {}
 	virtual void ClearSurfaceShaderSwitch() {}
 };

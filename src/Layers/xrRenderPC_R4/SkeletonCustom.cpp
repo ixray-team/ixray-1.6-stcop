@@ -789,17 +789,21 @@ void CKinematics::BonesHistory_Invalidate()
 	dwFirstRenderFrame = 0;
 }
 
-IKinematics::ShaderSwitchResult CKinematics::BindSurfaceShaderSwitch(const shared_str& Source, const shared_str& Target)
+IKinematics::ShaderSwitchResult CKinematics::BindSurfaceShaderSwitch(const shared_str& Source, const shared_str& Target, float EmissiveScale)
 {
 	ClearSurfaceShaderSwitch();
 	SurfaceShaderSwitch Binding;
+	Binding.EmissiveScale = EmissiveScale;
 	auto Collect = [&](const xr_vector<dxRender_Visual*>& Parts)
 	{
 		for (dxRender_Visual* Surface : Parts)
 		{
 			if (Surface->getOrigShaderName() == Source)
 			{
-				Binding.Surfaces.push_back({Surface, {}, {}});
+				if (auto* Mesh = smart_cast<CSkeletonX*>(Surface))
+				{
+					Binding.Surfaces.push_back({Mesh, {}, {}});
+				}
 			}
 		}
 	};
@@ -841,6 +845,7 @@ IKinematics::ShaderSwitchResult CKinematics::BindSurfaceShaderSwitch(const share
 	ShaderSwitch = xr_make_unique<SurfaceShaderSwitch>(std::move(Binding));
 	for (const auto& Entry : ShaderSwitch->Surfaces)
 	{
+		Entry.Surface->EmissiveScale = 1.0f;
 		if (Entry.Surface->getShaderName() != Source || Entry.Surface->shader != Entry.SourceShader)
 		{
 			Entry.Surface->UseSurfaceShader(Source, Entry.SourceShader);
@@ -851,13 +856,18 @@ IKinematics::ShaderSwitchResult CKinematics::BindSurfaceShaderSwitch(const share
 
 void CKinematics::SetSurfaceShaderSwitch(bool Enabled)
 {
-	if (!ShaderSwitch || ShaderSwitch->Enabled == Enabled || ShaderSwitch->Source == ShaderSwitch->Target)
+	if (!ShaderSwitch || ShaderSwitch->Enabled == Enabled)
 	{
 		return;
 	}
+	const bool SwitchShader = ShaderSwitch->Source != ShaderSwitch->Target;
 	for (const auto& Entry : ShaderSwitch->Surfaces)
 	{
-		Entry.Surface->UseSurfaceShader(Enabled ? ShaderSwitch->Target : ShaderSwitch->Source, Enabled ? Entry.TargetShader : Entry.SourceShader);
+		if (SwitchShader)
+		{
+			Entry.Surface->UseSurfaceShader(Enabled ? ShaderSwitch->Target : ShaderSwitch->Source, Enabled ? Entry.TargetShader : Entry.SourceShader);
+		}
+		Entry.Surface->EmissiveScale = Enabled ? ShaderSwitch->EmissiveScale : 1.0f;
 	}
 	ShaderSwitch->Enabled = Enabled;
 }
