@@ -34,6 +34,7 @@ private:
 	void Send(int Index, const char* Value);
 	int Pressed();
 	void DrawOverlay();
+	void DrawShortcuts();
 	void DrawGrid(size_t Begin, size_t End, const xr_string& Needle);
 	void DrawCard(Row& Item, int Index, float Width);
 	void BeginFile(Row& Item, int Index);

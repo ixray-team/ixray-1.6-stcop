@@ -13,6 +13,7 @@ set(SDL_REVISION "3.2.22" CACHE STRING "SDL revision" FORCE)
 
 # Subsystems the engine and tools actually use:
 #   Video + Events  - window, input, clipboard, cursors, message boxes, IME
+#   Dialog (Windows) - native file picker for placement panels
 #   Audio           - xrSound backend and voice recorder
 #   Joystick/Gamepad, HIDAPI, Sensor - GamepadService (DualSense HID, gyro, rumble)
 #   Render          - SDL_Renderer for xrCompress, xrLevelBuilder, xrCformConvert, SQLGen
@@ -22,7 +23,7 @@ set(SDL_GPU OFF CACHE BOOL "" FORCE)
 set(SDL_CAMERA OFF CACHE BOOL "" FORCE)
 set(SDL_HAPTIC OFF CACHE BOOL "" FORCE)
 set(SDL_POWER OFF CACHE BOOL "" FORCE)
-set(SDL_DIALOG OFF CACHE BOOL "" FORCE)
+set(SDL_DIALOG "${WIN32}" CACHE BOOL "" FORCE)
 
 set(SDL_OPENGL ON CACHE BOOL "" FORCE)
 set(SDL_OPENGLES OFF CACHE BOOL "" FORCE)

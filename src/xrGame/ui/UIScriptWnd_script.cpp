@@ -46,6 +46,7 @@ void CUIDialogWndEx::script_register(lua_State *L)
 		)
 		.def("Load",			&BaseType::Load)
 		.def("SetStopAnyMove", &BaseType::SetStopAnyMove)
+		.def("SetNeedCursor", &BaseType::SetNeedCursor)
 	];
 }
 
