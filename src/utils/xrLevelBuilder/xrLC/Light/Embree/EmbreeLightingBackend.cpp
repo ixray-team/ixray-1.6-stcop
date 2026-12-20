@@ -37,7 +37,7 @@ void EmbreeLightingBackend::LightAdaptiveHT(CBuild& Build)
 			vecVertex& verts = lc_global_data()->g_vertices();
 			Vertex* V = verts[taskID];
 
-			V->normalFromAdj();
+			// Keep the smoothing fan normal computed before lightmap charts split the vertices.
 			LightPoint(EmbreeMain, vC, V->P, V->N, pBuild->L_static(), LP_dont_rgb + LP_dont_sun, 0);
 			vC.mul(0.5f);
 			V->C._set(vC);
