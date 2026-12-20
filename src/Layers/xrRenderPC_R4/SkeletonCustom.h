@@ -92,12 +92,13 @@ private:
 	{
 		struct Entry
 		{
-			dxRender_Visual* Surface;
+			CSkeletonX* Surface;
 			ref_shader SourceShader;
 			ref_shader TargetShader;
 		};
 		shared_str Source;
 		shared_str Target;
+		float EmissiveScale = 1.0f;
 		xr_vector<Entry> Surfaces;
 		bool Enabled = false;
 	};
@@ -132,7 +133,7 @@ public:
 	HairDynamics				Hair;
 
 	bool SetRenderSubtreeTransform(u16 Root, const Fmatrix& Transform) override;
-	ShaderSwitchResult BindSurfaceShaderSwitch(const shared_str& Source, const shared_str& Target) override;
+	ShaderSwitchResult BindSurfaceShaderSwitch(const shared_str& Source, const shared_str& Target, float EmissiveScale = 1.0f) override;
 	void SetSurfaceShaderSwitch(bool Enabled) override;
 	void ClearSurfaceShaderSwitch() override;
 	void StoreVisualMatrix(Fmatrix& world_matrix, const CBoneInstance* SkinningPose);

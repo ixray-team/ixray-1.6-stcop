@@ -130,6 +130,17 @@ public:
 
 static UIIconEmissiveTintBinding g_UIIconEmissiveTintBinding;
 
+class SurfaceEmissiveScaleBinding final : public RHIShaderConstant::Setup
+{
+public:
+	void setup(RHIShaderConstant* Constant) override
+	{
+		RCache.set_c(Constant, 1.0f);
+	}
+};
+
+static SurfaceEmissiveScaleBinding g_SurfaceEmissiveScaleBinding;
+
 #define	BIND_DECLARE(xf)	\
 class cl_xform_##xf	: public RHIShaderConstant::Setup {	virtual void setup (RHIShaderConstant* C) { RCache.xforms.set_c_##xf (C); } }; \
 	static cl_xform_##xf	binder_##xf
@@ -854,6 +865,7 @@ void	CBlender_Compile::SetMapping()
 	r_Constant("ui_icon_light", &g_UIIconLightBinding);
 	r_Constant("ui_icon_direction", &g_UIIconDirectionBinding);
 	r_Constant("ui_emissive_tint", &g_UIIconEmissiveTintBinding);
+	r_Constant("surface_emissive_scale", &g_SurfaceEmissiveScaleBinding);
 
 	r_Constant("screen_res", &binder_screen_res);
 	r_Constant("def_aref", &binder_def_aref);

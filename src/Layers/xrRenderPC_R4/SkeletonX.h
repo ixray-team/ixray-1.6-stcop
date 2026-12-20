@@ -209,6 +209,7 @@ public:
 	u16 ChildIDX = u16(-1);
 	bool progressive_mesh = false;
 	bool visible = true;
+	float EmissiveScale = 1.0f;
 	// render-mode specifics
 	union {
 		struct {			// soft-skinning only
@@ -254,6 +255,12 @@ public:
 
 	virtual void Copy(dxRender_Visual* V) override;
 	virtual void Release() override;
+
+	void restore_shader() override
+	{
+		dxRender_Visual::restore_shader();
+		EmissiveScale = 1.0f;
+	}
 
 	virtual void Render(float LOD) override;
 	virtual void Load(const char* N, IReader* data, u32 dwFlags) override;

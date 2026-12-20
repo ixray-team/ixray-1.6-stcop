@@ -220,6 +220,7 @@ void CSkeletonX::Copy(dxRender_Visual* V)
 	CSkeletonX* B = (CSkeletonX*)V;
 
 	Parent = nullptr;
+	EmissiveScale = 1.0f;
 	ChildIDX = B->ChildIDX;
 	Vertices1W = B->Vertices1W;
 	Vertices2W = B->Vertices2W;
@@ -251,6 +252,26 @@ void CSkeletonX::Render(float LOD)
 {
 	//PROF_EVENT("CSkeletonX_PM::Render");
 	if (!visible) return;
+
+	// The next draw can reuse this constant table without running its setup.
+	// Keep the override local to this mesh, across all skinning and LOD paths.
+	RHIShaderConstant* ScaleConstant = nullptr;
+	if (EmissiveScale != 1.0f)
+	{
+		ScaleConstant = RCache.get_c("surface_emissive_scale")._get();
+		if (ScaleConstant)
+		{
+			RCache.set_c(ScaleConstant, EmissiveScale);
+		}
+	}
+	xr_scope_exit RestoreScale = [ScaleConstant]()
+	{
+		if (ScaleConstant)
+		{
+			RCache.set_c(ScaleConstant, 1.0f);
+		}
+	};
+
 	if (progressive_mesh)
 	{
 		int lod_id = FProgressive::last_lod;
