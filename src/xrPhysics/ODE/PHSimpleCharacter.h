@@ -120,6 +120,7 @@ protected:
 	bool	b_jump;
 	bool	b_jumping;
 	bool	b_clamb_jump;
+	bool AllowGroundBraking = false;
 	bool	b_external_impulse;
 	u64		m_ext_impuls_stop_step;
 	Fvector m_ext_imulse;

@@ -1,6 +1,7 @@
 #include "StdAfx.h"
 
 #include "PHDynamicData.h"
+#include "PHShell.h"
 #include "ExtendedGeom.h"
 #include "../../xrCore/Collision/cl_intersect.h"
 #include "../../xrEngine/xr_object_list.h"
@@ -774,12 +775,17 @@ const float CHWON_AABB_FB_FACTOR =1.f;
 
 void CPHSimpleCharacter::ValidateWalkOn()
 {
+	const bool Walkable = ValidateWalkOnMesh();
+	AllowGroundBraking = Walkable && !m_elevator_state.NearDown();
 	if(b_on_object||b_was_on_object)
 	{
-		 b_clamb_jump=ValidateWalkOnMesh();
+		b_clamb_jump = Walkable;
 		ValidateWalkOnObject();
 	}
-	else b_clamb_jump=ValidateWalkOnMesh()&&!m_elevator_state.NearDown();
+	else
+	{
+		b_clamb_jump = AllowGroundBraking;
+	}
 }
 bool CPHSimpleCharacter::ValidateWalkOnObject()
 {
@@ -1467,7 +1473,9 @@ void CPHSimpleCharacter::InitContact(dContact* c, bool& do_collide, u16 material
 		c->surface.mu = 0.00f;
 	}
 
-	if (object)
+	const bool StaticContact = object && CastActorCharacter() &&
+		CPHShell::UsesStaticActorContact(retrieveGeomUserData(bo1 ? g2 : g1));
+	if (object && !StaticContact)
 	{
 		spring_rate *= 10.f;
 		dBodyID b;
@@ -1494,7 +1502,7 @@ void CPHSimpleCharacter::InitContact(dContact* c, bool& do_collide, u16 material
 	foot_material_update(contact_material, foot_material_idx);
 
 	float friction = 1.f;
-	if (!object && !b_side_contact)
+	if ((!object || StaticContact) && !b_side_contact)
 	{
 		friction = c->surface.mu;
 	}
@@ -1542,7 +1550,9 @@ void CPHSimpleCharacter::InitContact(dContact* c, bool& do_collide, u16 material
 	else
 	{
 		MulSprDmp(c->surface.soft_cfm, c->surface.soft_erp, spring_rate, soft_param);
-		c->surface.mu *= (1.f + b_clamb_jump * 3.f) * m_friction_factor;
+		const bool Ground = StaticContact && (bo1 ? g1 : g2) == m_wheel &&
+			(bo1 ? normal[1] : -normal[1]) > M_SQRT1_2;
+		c->surface.mu *= (1.f + (Ground ? AllowGroundBraking : b_clamb_jump) * 3.f) * m_friction_factor;
 	}
 	UpdateStaticDamage(c, tri_material, bo1);
 }
