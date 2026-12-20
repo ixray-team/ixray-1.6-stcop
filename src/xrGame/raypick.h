@@ -60,7 +60,7 @@ struct CRayPick
 	XPROPERTY(LuaCallable)
 	IC void		set_flags			(collide::rq_target F)	{flags = F;};
 	XPROPERTY(LuaCallable)
-	void		set_ignore_object	(CScriptGameObject* I)	{if (I) ignore = smart_cast<CObject*>(&(I->object()));};
+	void		set_ignore_object	(CScriptGameObject* I)	{ignore = I ? smart_cast<CObject*>(&I->object()) : nullptr;};
 
 	XPROPERTY(LuaCallable)
 	bool		query				();

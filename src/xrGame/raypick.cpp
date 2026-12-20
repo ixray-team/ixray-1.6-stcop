@@ -27,13 +27,16 @@ CRayPick::CRayPick(const Fvector& P, const Fvector& D, float R, collide::rq_targ
 
 bool CRayPick::query()
 {
+	result = {};
+	material = std::numeric_limits<u16>::max();
 	collide::rq_result R;
 	if (Level().ObjectSpace.RayPick(start_position, direction, range, flags, R, ignore))
 	{
 		result.set(R);
-		const CDB::TRI& Triangle = R.GetStatic()->get_tris()[R.element];
-
-		material = (u16)Triangle.material;
+		if (R.IsStatic() && R.GetStatic() && R.element >= 0 && u32(R.element) < R.GetStatic()->get_tris().size())
+		{
+			material = u16(R.GetStatic()->get_tris()[R.element].material);
+		}
 		return true;
 	}
 
