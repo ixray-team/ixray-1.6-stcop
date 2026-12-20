@@ -1,4 +1,5 @@
 #include "StdAfx.h"
+#include "params.h"
 #include "B3World.h"
 #include "B3Math.h"
 #include "PHContact.h"
@@ -10,8 +11,6 @@
 #include "../../xrEngine/GameMtlLib.h"
 #include "../../xrEngine/device.h"
 #include "../../xrCore/Collision/ISpatial.h"
-#include "../../xrEngine/LevelResources.h"
-#include "../../xrEngine/LevelServices.h"
 
 extern Fbox phBoundaries;
 
@@ -58,26 +57,9 @@ static struct SEmptyUpdateCallback : public IPHWorldUpdateCallbck
 	virtual void phys_shell_relcase(CPhysicsShell* Shell) override {}
 } g_EmptyUpdateCallback;
 
-// As the ODE backend: the level services world wins, so a viewer session reaches its own world.
 IPHWorld* physics_world()
 {
-	SLevelServices* Services = CurrentLevelServices();
-	return Services != nullptr && Services->Physics != nullptr ? Services->Physics : g_B3World;
-}
-
-IPHWorld* GetCurrentPhysicsWorld()
-{
 	return g_B3World;
-}
-
-void SetCurrentPhysicsWorld(IPHWorld* World)
-{
-	g_B3World = static_cast<CB3World*>(World);
-}
-
-// Box3D has no global collision classes to release.
-void CleanupPhysicsGeometryClasses()
-{
 }
 
 void create_physics_world(bool mt, CObjectSpace* os, CObjectList* lo)
@@ -85,10 +67,6 @@ void create_physics_world(bool mt, CObjectSpace* os, CObjectList* lo)
 	VERIFY(os);
 	CB3World* World = new CB3World();
 	g_B3World = World;
-	if (SLevelServices* Services = CurrentLevelServices())
-	{
-		Services->Physics = World;
-	}
 	World->Create(mt, os, lo);
 }
 
@@ -101,10 +79,6 @@ void destroy_physics_world()
 	}
 
 	World->Destroy();
-	if (SLevelServices* Services = CurrentLevelServices(); Services != nullptr && Services->Physics == World)
-	{
-		Services->Physics = nullptr;
-	}
 	if (g_B3World == World)
 	{
 		g_B3World = nullptr;
@@ -159,6 +133,8 @@ static float MixRestitution(float A, uint64_t IdA, float B, uint64_t IdB)
 
 void CB3World::Create(bool Mt, CObjectSpace* InObjectSpace, CObjectList* InLevelObjects)
 {
+	// As CPHWorld::Create: [physics] object_damage_factor scales the object energy of character collision damage.
+	LoadParams();
 	ObjectSpacePtr = InObjectSpace;
 	LevelObjects = InLevelObjects;
 
@@ -190,12 +166,7 @@ void CB3World::Create(bool Mt, CObjectSpace* InObjectSpace, CObjectList* InLevel
 	phBoundaries.set(ObjectSpacePtr->GetBoundingVolume());
 	phBoundaries.y1 -= 30.f;
 
-	// A parallel (viewer sandbox) session's world is stepped by its owner's tick on the primary
-	// thread; the global engine sequences belong to the primary session.
-	if (!CurrentLevelIsParallel())
-	{
-		static_cast<IRenderDevice&>(Device).AddSeqFrame(this, Mt);
-	}
+	static_cast<IRenderDevice&>(Device).AddSeqFrame(this, Mt);
 	Exists = true;
 
 	StepNumIterations(phIterations);
@@ -1056,6 +1027,12 @@ bool CB3World::PreSolve(b3ShapeId ShapeA, b3ShapeId ShapeB, b3Pos Point, b3Vec3 
 		return true;
 	}
 
+	// The character's mover runs these callbacks itself on the next step.
+	if (!Self.MoverContact && B3CharacterYields(ShapeA, ShapeB))
+	{
+		return false;
+	}
+
 	// As ODE: the second side first. Collision damage comes per contact point after the step.
 	Native.Friction = M1->fPHFriction * M2->fPHFriction;
 	bool DoCollide = true;
@@ -1067,8 +1044,11 @@ bool CB3World::PreSolve(b3ShapeId ShapeA, b3ShapeId ShapeB, b3Pos Point, b3Vec3 
 bool CB3World::AllowContact(b3ShapeId ShapeA, b3ShapeId ShapeB, const Fvector& Point, const Fvector& Normal)
 {
 	const bool WasStepping = Stepping;
+	const bool WasMoverContact = MoverContact;
 	Stepping = true;
+	MoverContact = true;
 	const bool Allow = PreSolve(ShapeA, ShapeB, B3Math::ToB3(Point), B3Math::ToB3(Normal), this);
+	MoverContact = WasMoverContact;
 	Stepping = WasStepping;
 	return Allow;
 }

@@ -4,6 +4,7 @@
 #include "ActorCameraCollision.h"
 #include "ICollideValidator.h"
 #include "MathUtils.h"
+#include <atomic>
 
 // Shared physics globals that the ODE backend keeps in Physics.cpp.
 const float default_w_limit = 9.8174770f;
@@ -46,9 +47,10 @@ float camera_collision_character_skin_depth = 0.4f;
 float camera_collision_character_shift_z = 0.3f;
 #endif
 
-static CGID g_FreeGroupId = 1; // 0 means no group
+// 0 means no group. Ids stay valid for the process lifetime; level loading may allocate from worker threads.
+static std::atomic<CGID> g_FreeGroupId{1};
 
 CGID RegisterGroup()
 {
-	return g_FreeGroupId++;
+	return g_FreeGroupId.fetch_add(1);
 }
