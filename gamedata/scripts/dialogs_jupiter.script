@@ -857,22 +857,7 @@ end
 ----------------------	b202 ----------------------
 
 function jup_b202_transfer_medkit(first_speaker, second_speaker)
---	local npc = dialogs.who_is_npc(first_speaker, second_speaker)
---	local actor = dialogs.who_is_actor(first_speaker, second_speaker)
---	if db.actor:object("medkit") ~= nil then
---		dialogs.relocate_item_section(npc,"medkit","out")
---	elseif db.actor:object("medkit_army") ~= nil then
---		dialogs.relocate_item_section(npc,"medkit_army","out")
---	elseif db.actor:object("medkit_scientic") ~= nil then
---		dialogs.relocate_item_section(npc,"medkit_scientic","out")
---	end
-	if db.actor:object("medkit") ~= nil then
-		dialogs.relocate_item_section_from_actor(first_speaker, second_speaker, "medkit")
-	elseif db.actor:object("medkit_army") ~= nil then
-		dialogs.relocate_item_section_from_actor(first_speaker, second_speaker, "medkit_army")
-	elseif db.actor:object("medkit_scientic") ~= nil then
-		dialogs.relocate_item_section_from_actor(first_speaker, second_speaker, "medkit_scientic")
-	end
+	dialogs.use_quest_medkit(first_speaker, second_speaker)
 end
 
 function jup_b202_actor_has_medkit(first_speaker, second_speaker)
