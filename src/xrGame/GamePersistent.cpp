@@ -1205,17 +1205,29 @@ void CGamePersistent::OnAssetsChanged()
 	g_pStringTable->rescan				();
 }
 
-void CGamePersistent::SetDiscordStatus() const {
-	if (g_pGameLevel != nullptr)
-	{	
-		// Get level name
-		xr_string levelName = g_pStringTable->translate("st_discord_level").c_str();
-
-		levelName += '\t';
-		levelName += g_pStringTable->translate(Level().name().c_str()).c_str();
-
-		g_Discord.SetPhase(levelName);
+void CGamePersistent::SetDiscordStatus() const
+{
+	if (!g_pGameLevel || !g_pStringTable)
+	{
+		return;
 	}
+
+	const shared_str LevelId = Level().name();
+	if (!LevelId.size())
+	{
+		return;
+	}
+
+	const shared_str Label = g_pStringTable->translate("st_discord_level");
+	const shared_str Caption = g_pStringTable->translate(LevelId.c_str());
+	xr_string Phase;
+	if (Label.size())
+	{
+		Phase = Label.c_str();
+		Phase += '\t';
+	}
+	Phase += Caption.size() ? Caption.c_str() : LevelId.c_str();
+	g_Discord.SetPhase(Phase);
 }
 
 void CGamePersistent::GetTextureParams(shared_str tex, Frect& out_rect, shared_str& file_name) 
