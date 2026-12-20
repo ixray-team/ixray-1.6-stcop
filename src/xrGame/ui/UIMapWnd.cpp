@@ -1162,7 +1162,7 @@ void CUIMapWnd::SpotSelected( CUIWindow* w )
 
 // -------------------------------------------------------------
 // qweasdd: Following functions from Lost Alpha
-//Alun: Correct now. All you need is relative mouse position to absolute pos of uilevelmap, then remove widescreen scale on X before local-to-world convert
+// Convert relative cursor coordinates using the same world bounds as map spots.
 bool CUIMapWnd::ConvertCursorPosToMap(Fvector* return_position, CUILevelMap* curr_map)
 {
 	Fvector2 cursor_pos = GetUICursor().GetCursorPosition();
@@ -1176,9 +1176,10 @@ bool CUIMapWnd::ConvertCursorPosToMap(Fvector* return_position, CUILevelMap* cur
 	Frect bound_rect = curr_map->BoundRect();
 	bound_rect.lt.x /= CHudPdaAnimator::GetPDAScreen_kx();
 	bound_rect.rb.x /= CHudPdaAnimator::GetPDAScreen_kx();
-	return_position->x = bound_rect.lt.x + cursor_pos.x / (box_rect.width() / bound_rect.width());
+	const Fvector2 WorldPosition = curr_map->ConvertLocalToReal(cursor_pos, bound_rect);
+	return_position->x = WorldPosition.x;
 	return_position->y = 0.f;
-	return_position->z = bound_rect.height() + bound_rect.lt.y - cursor_pos.y / (box_rect.height() / bound_rect.height());
+	return_position->z = WorldPosition.y;
 
 	return true;
 }

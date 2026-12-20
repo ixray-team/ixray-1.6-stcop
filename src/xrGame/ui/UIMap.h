@@ -32,6 +32,7 @@ public:
 	
 	void			Initialize						(shared_str name, const char* sh_name);
 	virtual Fvector2 ConvertRealToLocal				(const Fvector2& src, bool for_drawing);// meters->pixels (relatively own left-top pos)
+	// Inverse of ConvertRealToLocalNoTransform; src must be unrotated.
 	Fvector2		ConvertLocalToReal				(const Fvector2& src, Frect const& bound_rect);
 	Fvector2		ConvertRealToLocalNoTransform	(const Fvector2& src, Frect const& bound_rect);// meters->pixels (relatively own left-top pos)
 

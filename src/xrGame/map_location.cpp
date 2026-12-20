@@ -784,7 +784,27 @@ void CMapLocation::UpdateSpotPointer(CUICustomMap* map, CMapSpotPointer* sp)
 
 		map->AttachChild(sp);
 
-		Fvector2 tt = map->ConvertLocalToReal(m_position_on_map, map->BoundRect());
+		Fvector2 LocalPosition = m_position_on_map;
+		Frect WorldBounds = map->BoundRect();
+		if (map->Heading())
+		{
+			// Visibility coordinates are rotated, but do not include the drawing
+			// aspect correction. Undo that rotation before converting to meters.
+			const Fvector2 Pivot = map->GetStaticItem()->GetHeadingPivot();
+			LocalPosition.sub(Pivot);
+			const float CosHeading = std::cos(map->GetHeading());
+			const float SinHeading = std::sin(map->GetHeading());
+			const float LocalX = LocalPosition.x;
+			LocalPosition.x = LocalX * CosHeading - LocalPosition.y * SinHeading;
+			LocalPosition.y = LocalPosition.y * CosHeading + LocalX * SinHeading;
+			LocalPosition.add(Pivot);
+		}
+		else
+		{
+			WorldBounds.x1 /= CHudPdaAnimator::GetPDAScreen_kx();
+			WorldBounds.x2 /= CHudPdaAnimator::GetPDAScreen_kx();
+		}
+		Fvector2 tt = map->ConvertLocalToReal(LocalPosition, WorldBounds);
 		Fvector ttt;
 		ttt.set(tt.x, 0.0f, tt.y);
 
