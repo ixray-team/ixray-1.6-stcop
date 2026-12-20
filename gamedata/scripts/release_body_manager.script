@@ -10,8 +10,29 @@ function override_idle_after_death(val)
 	IDLE_AFTER_DEATH = val
 end
 
+local function prune_bodies(bodies)
+    local seen = {}
+    local count = 0
+    for _, entry in ipairs(bodies) do
+        local object = alife():object(entry.id)
+        if not seen[entry.id] and object and (IsStalker(object) or IsMonster(object)) and not object:alive() then
+            count = count + 1
+            bodies[count] = entry
+            seen[entry.id] = true
+        end
+    end
+    for i = #bodies, count + 1, -1 do
+        bodies[i] = nil
+    end
+end
+
 local function add_to_release_table(release_tbl, object_id)
 	return PROF_EVENT_CLOSURE("add_to_release_table", function()
+        for _, entry in ipairs(release_tbl) do
+            if entry.id == object_id then
+                return
+            end
+        end
         printf("add to release_objects_table ["..object_id.."]")
         local obj_params = {}
         obj_params.id = object_id
@@ -84,13 +105,10 @@ function Crelease_body:moving_dead_body(obj)
         
         if self:inspection_result(obj) and flags_table.allow_release then
             printf("inspection_result return  ->  true")
-            if #self.release_objects_table <= self.body_max_count then
-                add_to_release_table(self.release_objects_table, object_id)
-                return
-            else
+            add_to_release_table(self.release_objects_table, object_id)
+            if #self.release_objects_table > self.body_max_count then
                 self:try_to_release()
             end
-            add_to_release_table(self.release_objects_table, object_id)
         end
     end)
 end
@@ -99,6 +117,7 @@ function Crelease_body:try_to_release()
 	return PROF_EVENT_CLOSURE("try_to_release", function()
         printf("dead body -> ["..self.body_max_count.."]")
         local pos_in_table = nil
+        prune_bodies(self.release_objects_table)
         local overflow_count = #self.release_objects_table - self.body_max_count
         for i = 1, overflow_count do
             pos_in_table = find_nearest_obj_to_release(self.release_objects_table)
@@ -180,11 +199,17 @@ end
 function Crelease_body:save(packet)
 	return PROF_EVENT_CLOSURE("save", function()
         set_save_marker(packet, "save", false, "Crelease_body")
+        prune_bodies(self.release_objects_table)
         local count = #self.release_objects_table
         packet:w_u16(count)
-        for k,v in pairs(self.release_objects_table) do
-            packet:w_object_id(v.id)
+        -- Keep the original ID-only packet readable by older versions.
+        local ages = {}
+        local now = time_global()
+        for _, entry in ipairs(self.release_objects_table) do
+            packet:w_object_id(entry.id)
+            ages[entry.id] = math.max(0, now - entry.death_time)
         end
+        SetStorageVar("body_ages", ages)
         local level_id = gg_vertex_level_id(alife():actor().m_game_vertex_id)
         packet:w_u16(level_id)
         set_save_marker(packet, "save", true, "Crelease_body")
@@ -196,14 +221,18 @@ function Crelease_body:load(reader)
         set_save_marker(reader, "load", false, "Crelease_body")
         local count = reader:r_u16()
         self.release_objects_table = {}
+        local ages = GetStorageVar("body_ages", {})
+        local now = time_global()
         for i = 1, count do
             local vid = reader:r_object_id()
-            self.release_objects_table[i] = {}
-            self.release_objects_table[i].id = vid
+            -- Give bodies from legacy saves a full grace period.
+            self.release_objects_table[i] = {id = vid, death_time = now - (ages[vid] or 0)}
         end
         local level_id = reader:r_u16()
         if level_id ~= gg_vertex_level_id(alife():object(0).m_game_vertex_id) then
             self.release_objects_table = {}
+        else
+            prune_bodies(self.release_objects_table)
         end
         set_save_marker(reader, "load", true, "Crelease_body")
     end)
