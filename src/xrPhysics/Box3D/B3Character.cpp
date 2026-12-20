@@ -243,6 +243,13 @@ class CB3Character :
 	bool JumpPending = false;
 	bool ClambJump = false;
 	bool ExternalImpulse = false;
+	// CPHSimpleCharacter::m_external_push: a car contact owns the velocity, AI only.
+	bool ExternalPush = false;
+	// CPHAICharacter: the stalker last touched, and the one this character may pass through for a while.
+	u16 ContactObjectId = u16(-1);
+	u32 ContactTime = 0;
+	u16 PassageObjectId = u16(-1);
+	u32 PassageTime = 0;
 	bool Actor;
 
 	float Radius() const
@@ -386,6 +393,15 @@ class CB3Character :
 		{
 			return false;
 		}
+		// As ODE NearCallback: two AI characters do not touch while either allows the other a passage.
+		if (!Actor && Other && Other->Owner && Other->Owner->Character)
+		{
+			const CB3Character& OtherCharacter = *static_cast<const CB3Character*>(Other->Owner->Character);
+			if (!OtherCharacter.Actor && (AllowsPassage(OtherCharacter) || OtherCharacter.AllowsPassage(*this)))
+			{
+				return false;
+			}
+		}
 		const b3Filter Filter = b3Shape_GetFilter(Shape);
 		if ((Filter.categoryBits & B3Category::Dynamic) && !(Filter.maskBits & B3Category::Character))
 		{
@@ -393,6 +409,13 @@ class CB3Character :
 		}
 		const SGameMtl* Mtl = MaterialOf(ShapeMaterial(Shape));
 		return !(Mtl && Mtl->Flags.test(SGameMtl::flPassable) && !Mtl->Flags.test(SGameMtl::flActorObstacle));
+	}
+
+	// CPHAICharacter::AllowsPassage.
+	bool AllowsPassage(const CB3Character& Other) const
+	{
+		constexpr u32 PassageDuration = 1200;
+		return PassageObjectId != u16(-1) && Device.dwTimeGlobal - PassageTime < PassageDuration && Other.Owner.RefObject && Other.Owner.RefObject->ObjectID() == PassageObjectId;
 	}
 
 	static bool MoverFilter(b3ShapeId Shape, void* Context)
@@ -427,6 +450,17 @@ class CB3Character :
 
 		// Soft planes are pushed by the mover instead of blocking it: dynamic sides until the push saturates,
 		// the actor for NPCs, and NPCs the actor may move (CPHActorCharacter restrictors).
+		// CPHAICharacter::InitContact: remember the stalker this AI character runs into.
+		if (Character && !Self->Probe && !Self->Actor && !Character->Actor)
+		{
+			IPhysicsShellHolder* Holder = Character->Owner.RefObject;
+			if (Holder && Holder->IsStalker())
+			{
+				Self->ContactObjectId = Holder->ObjectID();
+				Self->ContactTime = Device.dwTimeGlobal;
+			}
+		}
+
 		const bool SoftCharacter = Character && !Self->Probe && (Self->Actor ? Character->ActorMovable : Character->Actor);
 		const bool SoftObject = Dynamic && !Self->Probe && !(Index >= 0 && Self->PushedRigid[Index]);
 		for (int I = 0; I < Count && Self->PlaneCount < PlaneCapacity; ++I)
@@ -773,6 +807,11 @@ class CB3Character :
 	Fvector ControlForceValue()
 	{
 		Fvector Force = {0.f, 0.f, 0.f};
+		// The movement controller owns the velocity while a car pushes the character.
+		if (ExternalPush)
+		{
+			return Force;
+		}
 		if (LoseControl)
 		{
 			return Force.mul(Accel, MassValue * AirControl);
@@ -993,6 +1032,7 @@ class CB3Character :
 	// Two-body contact with dynamic objects: the impulse that brings the contact to rest, limited to this
 	// step's pull force with the reaction on the character. A saturated push leaves the object a wall.
 	// Supports get the character's weight.
+
 	void PushObjects(float Step)
 	{
 		const float Budget = MassValue * PullForce * Friction * Step;
@@ -1014,6 +1054,11 @@ class CB3Character :
 			const b3Vec3 Point = B3Math::ToB3(PlanePoints[I]);
 			const b3Vec3 Normal = b3Neg(Planes[I].plane.normal);
 			bool Rigid = Planes[I].plane.normal.y > SqrtHalf;
+
+			// UpdateDynamicDamage at the contact, before the push changes either velocity. The move below can
+			// leave the object behind, and Impacts would then never see this plane.
+			const Fvector PlaneNormal = B3Math::FromB3(Planes[I].plane.normal);
+			ObjectDamage(Velocity.dotproduct(PlaneNormal), B3Math::FromB3(b3Body_GetLinearVelocity(Object)).dotproduct(PlaneNormal), b3Body_GetMass(Object), PlaneNormal, PlanePoints[I], Other);
 			if (Rigid && I == GroundIndex)
 			{
 				const b3Vec3 Weight = {0.f, -MassValue * g_B3World->Gravity() * Step, 0.f};
@@ -1023,9 +1068,14 @@ class CB3Character :
 			{
 				const b3Vec3 Arm = b3Cross(b3Sub(Point, b3Body_GetWorldCenterOfMass(Object)), Normal);
 				const float K = b3Body_GetInverseMass(Object) + b3Dot(Arm, b3MulMV(b3Body_GetWorldInverseRotationalInertia(Object), Arm)) + 1.f / MassValue;
-				const float Approach = b3Dot(b3Sub(b3Body_GetWorldPointVelocity(Object, Point), B3Math::ToB3(Velocity)), Normal);
+				const b3Vec3 ObjectVelocity = b3Body_GetWorldPointVelocity(Object, Point);
+				const float Approach = b3Dot(b3Sub(ObjectVelocity, B3Math::ToB3(Velocity)), Normal);
 				float Impulse = std::max(-Approach / K, 0.f);
-				if (Impulse > Budget)
+				// The budget is how hard the character pushes. An object driving into the character meets
+				// its whole mass instead, as the ODE body: the two-body exchange slows a car down and
+				// throws the character off.
+				const bool ObjectDrives = b3Dot(ObjectVelocity, Normal) < 0.f;
+				if (Impulse > Budget && !ObjectDrives)
 				{
 					Impulse = Budget;
 					Rigid = true;
@@ -1204,7 +1254,7 @@ class CB3Character :
 			Collide(B3Math::ToB3(Position));
 		}
 
-		const bool IsControl = !Probe && Accel.magnitude() > 0.1f;
+		const bool IsControl = !Probe && !ExternalPush && Accel.magnitude() > 0.1f;
 		const float SnapDrop = _sqrt(Velocity.x * Velocity.x + Velocity.z * Velocity.z) * Step + 0.01f;
 		SB3RayHit Ground;
 		bool GroundHit = false;
@@ -1321,7 +1371,9 @@ class CB3Character :
 		{
 			// CPHSimpleCharacter::SafeAndLimitVelocity.
 			const bool LoseGround = !((GroundValid && GroundNormalValue.y > SqrtHalf) || Climbing()) || LoseControl;
-			const float Limit = IsControl && !LoseControl && !ExternalImpulse ? MaxVelocity / phTimefactor : default_l_limit;
+			// A car push keeps a sane bound only: a deep contact must not eject the character.
+			constexpr float ExternalPushVelocityLimit = 100.f;
+			const float Limit = ExternalPush ? std::max(MaxVelocity, ExternalPushVelocityLimit) : (IsControl && !LoseControl && !ExternalImpulse ? MaxVelocity / phTimefactor : default_l_limit);
 			const float Speed = Velocity.magnitude();
 			if (Speed > Limit && fis_zero(Limit))
 			{
@@ -1363,7 +1415,12 @@ class CB3Character :
 		// Slope-sized drops are followed; bigger ones fall with the stick-down force.
 		if (GroundHit && !Contact && !LoseControl && !Jumping && !Climbing() && Velocity.y <= 0.f && Ground.Normal.y > SqrtHalf && Position.y - Ground.Position.y <= SnapDrop)
 		{
-			Delta.y = Ground.Position.y - Position.y;
+			// Land a linear slop into the ground, as a mover cast does. Resting exactly on it gives the next
+			// step no ground plane: no contact, no friction, no control force, and the snap keeps it there
+			// while gravity piles up in the velocity, so the character cannot move.
+			constexpr float GroundSnapSink = 0.005f;
+			Delta.y = Ground.Position.y - Position.y - GroundSnapSink;
+			Velocity.y = 0.f;
 		}
 
 		const Fvector Before = Velocity;
@@ -1490,6 +1547,45 @@ public:
 		return true;
 	}
 
+	// Solver contacts only. The kinematic capsule is an infinite mass to the solver, so a car stops dead
+	// against a standing NPC and the hit gives no damage. In ODE the character body is pushed by an object
+	// heavier than itself: drop the solver contact, wake the character and let its mover take the contact
+	// on the next step (object callbacks, the two-body push and UpdateDynamicDamage).
+	static bool YieldsTo(b3ShapeId Capsule, b3ShapeId Shape)
+	{
+		const CODEGeom* Geom = static_cast<const CODEGeom*>(b3Shape_GetUserData(Capsule));
+		auto* Self = Geom && Geom->Owner ? static_cast<CB3Character*>(Geom->Owner->Character) : nullptr;
+		if (!Self || !B3_ID_EQUALS(Capsule, Self->Geom.Shape) || !Self->Created || Self->Frozen || Self->NonInteractive || Self->Probe)
+		{
+			return false;
+		}
+
+		const b3BodyId Object = b3Shape_GetBody(Shape);
+		if (b3Body_GetType(Object) != b3_dynamicBody)
+		{
+			return false;
+		}
+		const CODEGeom* Other = static_cast<const CODEGeom*>(b3Shape_GetUserData(Shape));
+		if (Other && Other->Owner && Other->Owner->Character)
+		{
+			return false;
+		}
+
+		// A wheel or a door is light, the car behind it is not.
+		float ObjectMass = b3Body_GetMass(Object);
+		if (Other && Other->Owner && Other->Owner->Shell)
+		{
+			ObjectMass = std::max(ObjectMass, Other->Owner->Shell->getMass());
+		}
+		if (ObjectMass <= Self->MassValue)
+		{
+			return false;
+		}
+
+		Self->Enabled = true;
+		return true;
+	}
+
 	virtual bool Exists() const override
 	{
 		return Created;
@@ -1512,6 +1608,8 @@ public:
 		PrevPosition = Position;
 		UpdateBodyPosition();
 		CreateBody();
+		ContactObjectId = u16(-1);
+		PassageObjectId = u16(-1);
 		CPHUpdateObject::Activate();
 	}
 	virtual void Destroy() override
@@ -1921,7 +2019,9 @@ public:
 	// level); touching or crossing one hands the move to physics.
 	virtual bool TryPosition(Fvector Value, bool Exact) override
 	{
-		if (!Created || g_B3World == nullptr || ForcedPhysics || JumpState())
+		// An unconsumed collision hit goes to physics movement, which applies its damage. ODE refuses
+		// while the body still touches an object; a car that bounced off is already gone here.
+		if (!Created || g_B3World == nullptr || ForcedPhysics || JumpState() || DamageInfo.Velocity > 0.f)
 		{
 			return false;
 		}
@@ -1983,6 +2083,25 @@ public:
 		return Owner.RefObject;
 	}
 	// As ODE: still an obstacle for others, but never moved by physics.
+	// The actor never enters the car contact mode, as in ODE.
+	virtual void SetExternalPush(bool Value) override
+	{
+		ExternalPush = !Actor && Value;
+	}
+	// CPHAICharacter::RecentContact and AllowPassage; the actor has neither.
+	virtual u16 RecentContact() const override
+	{
+		constexpr u32 ContactLifetime = 250;
+		return !Actor && Device.dwTimeGlobal - ContactTime < ContactLifetime ? ContactObjectId : u16(-1);
+	}
+	virtual void AllowPassage(u16 ObjectId) override
+	{
+		if (!Actor && ObjectId != u16(-1) && ObjectId == RecentContact())
+		{
+			PassageObjectId = ObjectId;
+			PassageTime = Device.dwTimeGlobal;
+		}
+	}
 	virtual void SetNonInteractive(bool Value) override
 	{
 		NonInteractive = Value;
@@ -2071,6 +2190,11 @@ public:
 bool B3CharacterPreSolve(b3ShapeId ShapeA, b3ShapeId ShapeB)
 {
 	return CB3Character::AllowCharacterContact(ShapeA, ShapeB) && CB3Character::AllowCharacterContact(ShapeB, ShapeA);
+}
+
+bool B3CharacterYields(b3ShapeId ShapeA, b3ShapeId ShapeB)
+{
+	return CB3Character::YieldsTo(ShapeA, ShapeB) || CB3Character::YieldsTo(ShapeB, ShapeA);
 }
 
 IPHCharacter* create_ai_character()

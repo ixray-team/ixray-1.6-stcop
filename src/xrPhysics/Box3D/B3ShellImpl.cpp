@@ -156,6 +156,7 @@ void CPHShell::Activate(const Fmatrix& m0, float dt01, const Fmatrix& m2, bool d
 	}
 
 	Active = true;
+	RootActivating = Root() && Root()->m_SelfID != BI_NONE && m_pKinematics != nullptr;
 	if (g_B3World && !InWorld)
 	{
 		g_B3World->AddShell(this);
@@ -192,6 +193,7 @@ void CPHShell::Activate(const Fmatrix& transform, const Fvector& lin_vel, const 
 	}
 
 	Active = true;
+	RootActivating = Root() && Root()->m_SelfID != BI_NONE && m_pKinematics != nullptr;
 	if (g_B3World && !InWorld)
 	{
 		g_B3World->AddShell(this);
@@ -310,6 +312,7 @@ void CPHShell::ActivatingBonePoses(IKinematics& K)
 			if (Element == Root())
 			{
 				ObjectInRootForm.invert(K.LL_GetTransform(Element->m_SelfID));
+				RootActivating = false;
 			}
 		}
 	}
@@ -345,6 +348,7 @@ void CPHShell::Deactivate()
 		Element->Deactivate();
 	}
 	Active = false;
+	RootActivating = false;
 }
 
 void CPHShell::InterpolateGlobalTransform(Fmatrix* m)
@@ -427,6 +431,7 @@ void CPHShell::Update()
 	{
 		return;
 	}
+	RootActivating = false;
 
 	Fmatrix Form;
 	InterpolateGlobalTransform(&Form);

@@ -4,6 +4,10 @@
 #include "ActorCameraCollision.h"
 #include "ICollideValidator.h"
 #include "MathUtils.h"
+#include "B3Shell.h"
+#include "../../xrCore/TaskPool.h"
+#include <algorithm>
+#include <atomic>
 
 // Shared physics globals that the ODE backend keeps in Physics.cpp.
 const float default_w_limit = 9.8174770f;
@@ -46,9 +50,55 @@ float camera_collision_character_skin_depth = 0.4f;
 float camera_collision_character_shift_z = 0.3f;
 #endif
 
-static CGID g_FreeGroupId = 1; // 0 means no group
+// 0 means no group. Ids stay valid for the process lifetime: another physics world (a viewer
+// session) must not reset the allocator, and level loading may allocate from worker threads.
+static std::atomic<CGID> g_FreeGroupId{1};
 
 CGID RegisterGroup()
 {
-	return g_FreeGroupId++;
+	return g_FreeGroupId.fetch_add(1);
 }
+
+#if defined(IXRAY_UNIT_TEST)
+// As the ODE check: group ids are never recycled, shells keep theirs and concurrent allocation is unique.
+XRPHYSICS_API bool ValidateCollisionGroupsForTest()
+{
+	const auto Check = [](bool Condition, const char* Message)
+	{
+		if (!Condition)
+		{
+			Msg("! [selftest] physics_group_lifetime: %s", Message);
+		}
+		return Condition;
+	};
+
+	const CGID First = RegisterGroup();
+	CPHShell FirstShell;
+	FirstShell.RegisterToCLGroup(First);
+	const CGID Second = RegisterGroup();
+	CPHShell SecondShell;
+	SecondShell.RegisterToCLGroup(Second);
+	if (!Check(First != Second, "a second physics world must not recycle an existing collision group") ||
+		!Check(FirstShell.GetCLGroup() == First && SecondShell.GetCLGroup() == Second, "existing shells must retain their group ids after another group is registered"))
+	{
+		return false;
+	}
+
+	constexpr u32 Count = 4096;
+	xr_vector<CGID> Ids(Count);
+	xr_task_group Allocation{ETaskPriority::Background};
+	for (u32 Worker = 0; Worker < 4; ++Worker)
+	{
+		Allocation.run([&, Worker]()
+		{
+			for (u32 Index = Worker; Index < Count; Index += 4)
+			{
+				Ids[Index] = RegisterGroup();
+			}
+		});
+	}
+	Allocation.wait();
+	std::sort(Ids.begin(), Ids.end());
+	return Check(std::adjacent_find(Ids.begin(), Ids.end()) == Ids.end(), "concurrent collision group allocation must not produce duplicate ids");
+}
+#endif

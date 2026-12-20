@@ -300,6 +300,7 @@ void CPHElement::BonesCallBack(CBoneInstance* B)
 		if (Shell->Root() == this)
 		{
 			Shell->ObjectInRootForm.invert(B->mTransform);
+			Shell->RootActivating = false;
 		}
 		B->set_callback_overwrite(true);
 		return;
@@ -901,9 +902,16 @@ CPHFracture& CPHElement::Fracture(u16 num)
 
 const Fvector& CPHElement::mass_Center() const
 {
-	if (b3Body_IsValid(Body))
+	// A kinematic (fixed) body has no mass, so Box3D puts its center at the body origin. The net
+	// state stores the mass center and set_State subtracts MassCenterLocal, so a fixed element
+	// (a door frame) would be shifted by that offset on load: take it from the form instead.
+	if (b3Body_IsValid(Body) && !Fixed)
 	{
 		MassCenterGlobal = B3Math::FromB3(b3Body_GetWorldCenterOfMass(Body));
+	}
+	else if (b3Body_IsValid(Body))
+	{
+		B3Math::FromB3(b3Body_GetTransform(Body)).transform_tiny(MassCenterGlobal, MassCenterLocal);
 	}
 	else
 	{

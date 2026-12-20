@@ -573,6 +573,9 @@ public:
 	ELEMENT_STORAGE ElementsList;
 	JOINT_STORAGE JointsList;
 	Fmatrix ObjectInRootForm = Fidentity;
+	// ODE flActivating of the shell: activated, but the root has not met its bone yet, so
+	// ObjectInRootForm is not known and the object transform cannot be taken from the shell.
+	bool RootActivating = false;
 	xr_hash_map<u16, CPHElement*> BoneElements;
 	u64 CollideMask = ~0ull;
 	CGID CLGroup = 0;
@@ -648,7 +651,7 @@ public:
 	}
 	virtual bool isFullActive() const override
 	{
-		return Active;
+		return Active && !RootActivating;
 	}
 	virtual void Deactivate() override;
 	virtual void Enable() override;

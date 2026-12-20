@@ -1,4 +1,5 @@
 #include "StdAfx.h"
+#include "params.h"
 #include "B3World.h"
 #include "B3Math.h"
 #include "PHContact.h"
@@ -159,6 +160,8 @@ static float MixRestitution(float A, uint64_t IdA, float B, uint64_t IdB)
 
 void CB3World::Create(bool Mt, CObjectSpace* InObjectSpace, CObjectList* InLevelObjects)
 {
+	// As CPHWorld::Create: [physics] object_damage_factor scales the object energy of character collision damage.
+	LoadParams();
 	ObjectSpacePtr = InObjectSpace;
 	LevelObjects = InLevelObjects;
 
@@ -1056,6 +1059,12 @@ bool CB3World::PreSolve(b3ShapeId ShapeA, b3ShapeId ShapeB, b3Pos Point, b3Vec3 
 		return true;
 	}
 
+	// The character's mover runs these callbacks itself on the next step.
+	if (!Self.MoverContact && B3CharacterYields(ShapeA, ShapeB))
+	{
+		return false;
+	}
+
 	// As ODE: the second side first. Collision damage comes per contact point after the step.
 	Native.Friction = M1->fPHFriction * M2->fPHFriction;
 	bool DoCollide = true;
@@ -1067,8 +1076,11 @@ bool CB3World::PreSolve(b3ShapeId ShapeA, b3ShapeId ShapeB, b3Pos Point, b3Vec3 
 bool CB3World::AllowContact(b3ShapeId ShapeA, b3ShapeId ShapeB, const Fvector& Point, const Fvector& Normal)
 {
 	const bool WasStepping = Stepping;
+	const bool WasMoverContact = MoverContact;
 	Stepping = true;
+	MoverContact = true;
 	const bool Allow = PreSolve(ShapeA, ShapeB, B3Math::ToB3(Point), B3Math::ToB3(Normal), this);
+	MoverContact = WasMoverContact;
 	Stepping = WasStepping;
 	return Allow;
 }

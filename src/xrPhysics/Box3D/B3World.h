@@ -48,6 +48,9 @@ namespace B3Category
 
 // Defined in B3Character.cpp. Called first in CB3World::PreSolve; false cancels the contact.
 bool B3CharacterPreSolve(b3ShapeId ShapeA, b3ShapeId ShapeB);
+// Defined in B3Character.cpp. True when a solver contact must give way to the character's mover: the
+// character is woken and the contact is cancelled. Not asked for mover contacts.
+bool B3CharacterYields(b3ShapeId ShapeA, b3ShapeId ShapeB);
 
 // Box3D world: owns the b3World, the static level mesh and the stepping.
 class CB3World :
@@ -293,6 +296,8 @@ private:
 	int SubSteps = 4;
 	bool IsProcessing = false;
 	bool Stepping = false;
+	// AllowContact: the character mover asks PreSolve, not the solver.
+	bool MoverContact = false;
 	xr_vector<std::function<void()>> Deferred;
 	u32 StepsRemaining = 1;
 	bool Frozen = false;
