@@ -1,5 +1,6 @@
 #include "StdAfx.h"
 #include "PHDynamicData.h"
+#include "PHShell.h"
 #include "Physics.h"
 #include "console_vars.h"
 #include <cfloat>
@@ -8,6 +9,14 @@
 #include "../../xrEngine/GameMtlLib.h"
 #include "PHCollideValidator.h"
 #include "PHAICharacter.h"
+
+static bool IsActorGeometry(const dxGeomUserData* Geometry)
+{
+	auto* Object = Geometry ? Geometry->ph_object : nullptr;
+	return Object && Object->CastType() == CPHObject::tpCharacter &&
+		static_cast<CPHCharacter*>(Object)->CastActorCharacter();
+}
+
 #ifdef DEBUG
 #include "debug_output.h"
 #endif
@@ -376,7 +385,10 @@ IC static int CollideIntoGroup(dGeomID o1, dGeomID o2,dJointGroupID jointGroup,C
 			#endif
 			dJointID contact_joint	= dJointCreateContact(0, jointGroup, &c);
 			world->ConnectJoint(contact_joint);
-			dJointAttach(contact_joint, First, Second);
+			// Keep dynamic contacts intact for all other body pairs.
+			const bool StaticFirst = First && Second && IsActorGeometry(usr_data_2) && CPHShell::UsesStaticActorContact(usr_data_1);
+			const bool StaticSecond = First && Second && IsActorGeometry(usr_data_1) && CPHShell::UsesStaticActorContact(usr_data_2);
+			dJointAttach(contact_joint, StaticFirst ? nullptr : First, StaticSecond ? nullptr : Second);
 		}
 	}
 	return collided_contacts;
