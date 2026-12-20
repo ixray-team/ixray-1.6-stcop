@@ -926,6 +926,7 @@ public:
 // 		float steering_velocity;
 		float steering_torque;
 		bool  limited;			//zero limited for idle steering drive
+		eState_Steer HeldSteer = wheel_idle;
 		float GetSteerAngle()
 		{
 			return -pos_right*pwheel->joint->GetAxisAngle(0);

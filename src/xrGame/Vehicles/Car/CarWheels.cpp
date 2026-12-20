@@ -1379,6 +1379,7 @@ void CCar::SWheelSteer::Init()
 	pwheel->joint->SetNativeParam(CPhysicsJoint::EParam::FudgeFactor, 0, (1.f/steering_torque) * 70.f);
 	pwheel->ApplySteerAxisVel(0.f);
 	limited=false;
+	HeldSteer = wheel_idle;
 	pwheel->steer_wheel = true;
 	pwheel->WheelFlags.set(SWheel::eWheelType::wheel_steering, TRUE);
 	// The wheel was initialised while steer_wheel was still false, so its joint
@@ -1415,22 +1416,21 @@ void CCar::SWheelSteer::Steer(bool bLeft)
 	const float direction = (bLeft ? 1.f : -1.f) * (car->m_steer_invert ? -1.f : 1.f);
 	const float steer_angle = GetSteerAngle();
 
-	if (direction < 0.f)
+	// Once at full lock, let the joint correct drift instead of restarting
+	// the motor whenever a physics step moves the wheel off the stop.
+	const bool AtStop = direction < 0.f
+		? steer_angle < lo_limit + car->m_steer_threshold
+		: steer_angle > hi_limit - car->m_steer_threshold;
+	if (HeldSteer == pwheel->wheel_state || AtStop)
 	{
-		if (lo_limit + car->m_steer_threshold > steer_angle)
-		{
-			pwheel->SetSteerLimits(lo_limit, lo_limit);
-			pwheel->ApplySteerAxisVel(0.f);
-			return;
-		}
-	}
-	else if (hi_limit - car->m_steer_threshold < steer_angle)
-	{
-		pwheel->SetSteerLimits(hi_limit, hi_limit);
+		HeldSteer = pwheel->wheel_state;
+		const float Stop = direction < 0.f ? lo_limit : hi_limit;
+		pwheel->SetSteerLimits(Stop, Stop);
 		pwheel->ApplySteerAxisVel(0.f);
 		return;
 	}
 
+	HeldSteer = wheel_idle;
 	limited = true; // no need to limit wheels when steering
 	pwheel->SetSteerLimits(hi_limit, lo_limit);
 	pwheel->ApplySteerAxisVel(direction * CalculateSteerSpeed(steer_angle, direction));
@@ -1467,6 +1467,7 @@ float CCar::SWheelSteer::CalculateSteerSpeed(float steer_angle, float direction)
 }
 void CCar::SWheelSteer::SteerIdle()
 {
+	HeldSteer = wheel_idle;
 	pwheel->wheel_state = wheel_idle;
 
 	if (-pwheel->car->m_steer_threshold < pwheel->GetSteerAngle() && pwheel->GetSteerAngle() < pwheel->car->m_steer_threshold)
