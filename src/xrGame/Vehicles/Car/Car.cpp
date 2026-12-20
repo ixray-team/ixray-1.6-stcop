@@ -2594,7 +2594,7 @@ void CCar::Hit(SHit* pHDS)
 
 	// CEntity::CalcCondition() sets health through CEntity::SetfHealth, which
 	// bypasses the CCar override, so stall here as well.
-	if (!b_exploded && GetfHealth() <= 0.f && b_engine_on)
+	if (!b_exploded && GetfHealth() <= 0.f && (b_engine_on || b_starting))
 		Stall();
 
 	if (m_zero_health_explosion_timer)
@@ -2820,7 +2820,7 @@ float CCar::SetfHealth(float value)
 {
 	float result = CEntity::SetfHealth(value);
 
-	if (value <= 0.f && b_engine_on)
+	if (value <= 0.f && (b_engine_on || b_starting))
 		Stall();
 
 	if (m_car_sound)
@@ -2848,7 +2848,7 @@ void CCar::StartExplosionTimer(float time)
 	if (b_exploded || !m_zero_health_explosion_timer)
 		return;
 
-	if (GetfHealth() <= 0.f && b_engine_on)
+	if (GetfHealth() <= 0.f && (b_engine_on || b_starting))
 		Stall();
 
 	if (time < 0.f)
@@ -7043,7 +7043,7 @@ void CCar::ASCUpdate(EAsyncCalls c)
 			m_car_sound->Stop();
 		break;
 	case ascExhoustStop:
-		if (!b_engine_on)
+		if (!b_engine_on && !b_starting)
 			StopExhausts();
 		break;
 	default: NODEFAULT;
