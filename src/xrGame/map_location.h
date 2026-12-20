@@ -91,7 +91,7 @@ private:
 protected:
 	void					LoadSpot						(const char* type, bool bReload); 
 	void					UpdateSpot						(CUICustomMap* map, CMapSpot* sp );
-	void					UpdateSpotPointer				(CUICustomMap* map, CMapSpotPointer* sp);
+	void					UpdateSpotPointer				(CUICustomMap* map, CMapSpotPointer* sp, const Fvector2& WorldPosition);
 	void					CalcLevelName					();
 	CMapSpotPointer*		GetSpotPointer					(CMapSpot* sp);
 	CMapSpot*				GetSpotBorder					(CMapSpot* sp);

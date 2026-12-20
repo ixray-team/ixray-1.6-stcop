@@ -691,7 +691,9 @@ void CMapLocation::UpdateSpot(CUICustomMap* map, CMapSpot* sp )
 		}
 
 		if(GetSpotPointer(sp) && map->NeedShowPointer(wnd_rect))
-			UpdateSpotPointer( map, GetSpotPointer(sp));
+		{
+			UpdateSpotPointer(map, GetSpotPointer(sp), position);
+		}
 	}
 	else if ( Level().name() == map->MapName() && GetSpotPointer(sp) )
 	{
@@ -758,7 +760,7 @@ void CMapLocation::UpdateSpot(CUICustomMap* map, CMapSpot* sp )
 				Fvector2 position;
 				position.set			((*lit)->Position().x, (*lit)->Position().z);
 				m_position_on_map		= map->ConvertRealToLocal(position, false);
-				UpdateSpotPointer		(map, GetSpotPointer(sp));
+				UpdateSpotPointer(map, GetSpotPointer(sp), position);
 			}
 			else
 			{
@@ -777,7 +779,7 @@ void CMapLocation::UpdateSpot(CUICustomMap* map, CMapSpot* sp )
 						Fvector2 position;
 						position.set			(p.x, p.z);
 						m_position_on_map		= map->ConvertRealToLocal(position, false);
-						UpdateSpotPointer		(map, GetSpotPointer(sp));
+						UpdateSpotPointer(map, GetSpotPointer(sp), position);
 					}
 				}
 			}
@@ -787,7 +789,7 @@ void CMapLocation::UpdateSpot(CUICustomMap* map, CMapSpot* sp )
 
 }
 
-void CMapLocation::UpdateSpotPointer(CUICustomMap* map, CMapSpotPointer* sp)
+void CMapLocation::UpdateSpotPointer(CUICustomMap* map, CMapSpotPointer* sp, const Fvector2& WorldPosition)
 {
 	if(sp->GetParent()) 
 		return ;// already is child
@@ -802,11 +804,9 @@ void CMapLocation::UpdateSpotPointer(CUICustomMap* map, CMapSpotPointer* sp)
 
 		map->AttachChild(sp);
 
-		Fvector2 tt = map->ConvertLocalToReal(m_position_on_map, map->BoundRect());
-		Fvector ttt;
-		ttt.set(tt.x, 0.0f, tt.y);
-
-		float dist_to_target = Level().CurrentEntity()->Position().distance_to(ttt);
+		Fvector Target;
+		Target.set(WorldPosition.x, 0.f, WorldPosition.y);
+		const float dist_to_target = Level().CurrentEntity()->Position().distance_to(Target);
 		CGameTask* task = Level().GameTaskManager()->HasGameTask(this, true);
 		if (task || Level().MapManager().IsUserNavigationLocation(this))
 		{
