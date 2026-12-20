@@ -1,4 +1,17 @@
 #include "stdafx.h"
+#include <cmath>
+
+namespace
+{
+	constexpr float DefaultDetailDensity = 0.6f;
+	constexpr float MinDetailDensity = 0.01f;
+
+	float ReadDetailDensity(float Density)
+	{
+		// Slot decompression divides the slot size by this value.
+		return std::isfinite(Density) && Density >= MinDetailDensity ? Density : DefaultDetailDensity;
+	}
+}
 
 static const u32 DETMGR_VERSION = 0x0003ul;
 enum{
@@ -53,6 +66,7 @@ void EDetailManager::ClearBase()
 }
 void EDetailManager::Clear(bool bSpecific)
 {
+	ps_current_detail_density = DefaultDetailDensity;
 	ClearBase			();
 	ClearColorIndices	();
     ClearSlots			();
@@ -403,7 +417,7 @@ bool EDetailManager::LoadLTX(CInifile& ini)
     }
 
     // detail density
-    ps_r__Detail_density = ini.r_float("main", "detail_density");
+	ps_current_detail_density = ReadDetailDensity(ini.r_float("main", "detail_density"));
 
     // base texture
     const char* s = ini.r_string("main", "base_texture");
@@ -531,7 +545,7 @@ void EDetailManager::SaveLTX(CInifile& ini, int id)
     ini.w_string("main", "base_texture", m_Base.Valid() ? m_Base.GetName() : NULL);
 
     // detail density
-    ini.w_float("main", "detail_density", ps_r__Detail_density);
+	ini.w_float("main", "detail_density", ps_current_detail_density);
 
     u32 cnt_snap_objects = m_SnapObjects.size();
     ini.w_u32("main", "snap_objects_count", cnt_snap_objects);
@@ -597,8 +611,7 @@ bool EDetailManager::LoadStream(IReader& F)
         }
     }
 
-    if (F.find_chunk(DETMGR_CHUNK_DENSITY))
-		ps_r__Detail_density= F.r_float();
+	ps_current_detail_density = F.find_chunk(DETMGR_CHUNK_DENSITY) ? ReadDetailDensity(F.r_float()) : DefaultDetailDensity;
 
 	// base texture
 	if(F.find_chunk(DETMGR_CHUNK_BASE_TEXTURE)){
@@ -660,7 +673,7 @@ void EDetailManager::SaveStream(IWriter& F)
 	    F.close_chunk	();
     }
     F.open_chunk		(DETMGR_CHUNK_DENSITY);
-    F.w_float			(ps_r__Detail_density);
+	F.w_float(ps_current_detail_density);
     F.close_chunk		();
 	// snap objects
 	F.open_chunk		(DETMGR_CHUNK_SNAP_OBJECTS);
@@ -796,7 +809,7 @@ void EDetailManager::OnBaseTextureChange(PropValue* prop)
 void EDetailManager::FillProp(const char* pref, PropItemVec& items)
 {
 	PropValue* P;
-    P=PHelper().CreateFloat	(items, PrepareKey(pref,"Objects per square"),				&ps_r__Detail_density);
+	P = PHelper().CreateFloat(items, PrepareKey(pref, "Objects per square"), &ps_current_detail_density, MinDetailDensity, 1.f);
     P->OnChangeEvent.bind	(this,&EDetailManager::OnDensityChange);
     P=PHelper().CreateChoose(items, PrepareKey(pref,"Base Texture"),					&m_Base.name, smTexture);
     P->OnChangeEvent.bind	(this,&EDetailManager::OnBaseTextureChange);
