@@ -255,6 +255,7 @@ function animpoint:position_riched()
 	return distance_reached and direction_reached
 end
 function animpoint:fill_approved_actions()
+	self.st.approved_actions = {}
 	local is_in_camp = self.camp ~= nil
 
 	-- Если задан авеил анимейшнз, то мы игнорим ассоциации с нашим смарткавером.
@@ -281,6 +282,7 @@ function animpoint:fill_approved_actions()
 end
 -- Чувак дошел до точки и может начинать работать
 function animpoint:start()
+	self.st.base_action = nil
 	-- Определяем, находится ли точка в каком то из кампов
 	if self.st.use_camp then
 		self.camp = sr_camp.get_current_camp(self.position)
@@ -311,6 +313,12 @@ function animpoint:stop()
 end
 -- Возвращает, что надо делать
 function animpoint:get_action()
+	-- Explicit animations and cached camp actions can bypass the selection predicate.
+	local base = self.current_action and self.current_action:match("^(animpoint_.+)_weapon$")
+	if base and state_lib.states[base] and not xr_animpoint_predicates.has_animpoint_weapon(self.npc_id) then
+		self.current_action = base
+		self.st.base_action = base
+	end
 	return self.current_action
 end
 
@@ -396,7 +404,7 @@ function animpoint:update()
 		if(action==descr.."_weapon") and (self.st.base_action==descr) then
 			--printf("		LFN")
 			table.remove(tmp_actions, rnd)
-			action = tmp_actions[math.random(#tmp_actions)]
+			action = #tmp_actions > 0 and tmp_actions[math.random(#tmp_actions)] or descr
 		end
 	else
 		if(action==descr.."_weapon") then

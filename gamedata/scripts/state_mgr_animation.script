@@ -5,6 +5,11 @@ local MARKER_IN = 1
 local MARKER_OUT = 2
 local MARKER_IDLE = 3
 
+local required_props = {
+	bread = true, kolbasa = true, vodka = true, energy_drink = true,
+	guitar_a = true, harmonica_a = true
+}
+
 --' Анимации персонажа
 --' мы уже находимся в необходимом состоянии?
 class "eva_state_mgr_animation" (property_evaluator)
@@ -132,11 +137,32 @@ function animation:set_control()
 		self:update_anim()
 	end
 end
--- Инициализируем выбор анимации
+
+function animation:get_prop()
+	local item = self.prop_id and level.object_by_id(self.prop_id)
+	local owner = item and item:parent()
+	if owner and owner:id() == self.npc:id() and item:section() == self.prop_section then
+		return item
+	end
+end
+
 function animation:update_anim()
 	local anim, state = self:select_anim()
 
 	if anim ~= nil then
+		local item = self.prop_section and self:get_prop()
+		if self.prop_section and not (item and item:attachable_item_enabled()) then
+			-- Skip gestures but keep sequence callbacks, including quest events.
+			if self.states.anim_marker ~= MARKER_IDLE then
+				self:animation_callback()
+				return
+			end
+
+			-- Keep the underlying pose until the requested action changes.
+			self.states.anim_marker = nil
+			self.mgr.animstate:set_control()
+			return
+		end
 		self:add_anim(anim, state)
 	end
 end
@@ -182,6 +208,8 @@ function animation:set_state(new_state, fast_set)
 		--printf("NULIFY ANIM MARKER %s", tostring(self.states.anim_marker))
 		self.states.anim_marker = nil
 
+		self.prop_section = nil
+		self.prop_id = nil
 		self.states.current_state 	= new_state
 		self.states.target_state	= new_state
 		self.states.seq_id			= 1
@@ -259,6 +287,17 @@ function animation:select_anim()
 				states.anim_marker = MARKER_IN
 				self:animation_callback(true)
 				return nil
+			end
+			if states.seq_id == 1 then
+				-- Explicit actions and cached camp roles can outlive inventory items.
+				for _, step in ipairs(anim_for_slot) do
+					if type(step) == "table" and required_props[step.a] then
+						if not xr_animpoint_predicates.get_prop(self.npc, step.a) then
+							self.prop_section = step.a
+						end
+						break
+					end
+				end
 			end
 			local next_anim = anim_for_slot[states.seq_id]
 			-- Если следующая анимация - спец действие
@@ -453,6 +492,8 @@ function animation:animation_callback(skip_multianim_check)
 		end
 
 		states.seq_id = 1
+		self.prop_section = nil
+		self.prop_id = nil
 		states.current_state = nil
 
 		-- Передать управление анимстейту.
@@ -471,7 +512,14 @@ function animation:process_special_action(action_table)
 	-- Аттач предмета
 	if action_table.a ~= nil then
 		printf("item [%s] attach", utils.to_str(action_table.a))
-		local obj = self.npc:object(action_table.a)
+		local obj
+		if required_props[action_table.a] then
+			obj = xr_animpoint_predicates.get_prop(self.npc, action_table.a)
+			self.prop_section = action_table.a
+			self.prop_id = obj and obj:id()
+		else
+			obj = self.npc:object(action_table.a)
+		end
 		if obj then
 			obj:enable_attachable_item(true)
 		end
@@ -479,7 +527,17 @@ function animation:process_special_action(action_table)
 	-- Детач предмета
 	if action_table.d ~= nil then
 		printf("item [%s] detach", utils.to_str(action_table.d))
-		local obj = self.npc:object(action_table.d)
+		local obj
+		if required_props[action_table.d] then
+			obj = self:get_prop()
+			-- Skip the rest of the gesture if there was nothing to put away.
+			if obj and obj:attachable_item_enabled() then
+				self.prop_section = nil
+			end
+			self.prop_id = nil
+		else
+			obj = self.npc:object(action_table.d)
+		end
 		if obj then
 			obj:enable_attachable_item(false)
 		end
