@@ -609,6 +609,7 @@ void CParticleGroup::Compile(CPGDef* def)
 			CParticleEffect* eff = (CParticleEffect*)RImplementation.model_CreatePE(*(*e_it)->m_EffectName);
 			eff->SetScale(Scale);
 			eff->SetOpacity(Opacity);
+			eff->SetParentMotionOverride(ParentMotionOverride);
 			eff->SetBirthDeadCB	(OnGroupParticleBirth,OnGroupParticleDead,this,u32(e_it-def_effects.begin()));
 			items[e_it-def->m_Effects.begin()].root_effect = eff;
 		}
@@ -687,6 +688,21 @@ void CParticleGroup::SetOpacity(float Value)
 		for (CParticleEffect* Child : Item.children_free)
 		{
 			Child->SetOpacity(Opacity);
+		}
+	}
+}
+
+void CParticleGroup::SetParentMotionOverride(float Value)
+{
+	const float Override = Value >= 0.0f ? Value : -1.0f;
+	xrCriticalSectionGuard Guard(&onframe_lock);
+	ParentMotionOverride = Override;
+	// Children follow individual particles using their own authored parent_motion.
+	for (SItem& Item : items)
+	{
+		if (Item.root_effect)
+		{
+			Item.root_effect->SetParentMotionOverride(Override);
 		}
 	}
 }

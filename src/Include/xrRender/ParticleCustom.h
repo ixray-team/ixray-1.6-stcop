@@ -92,6 +92,9 @@ public:
 	// Uniform size multiplier relative to the authored PE size domains.
 	virtual void SetScale(float Scale) = 0;
 	virtual void SetOpacity(float Opacity) = 0;
+	// Overrides the authored PASource parent_motion multiplied into the parent velocity.
+	// Negative restores the authored per-source value.
+	virtual void SetParentMotionOverride(float Value) = 0;
 	virtual float GetScale() = 0;
 
 	virtual void	SetLiveUpdate		(bool b)=0;

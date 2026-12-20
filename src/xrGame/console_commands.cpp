@@ -227,6 +227,19 @@ static void full_memory_stats()
 #endif
 }
 
+#ifndef MASTER_GOLD
+class CCC_CarParticlesParentMotion final : public CCC_Float
+{
+public:
+	CCC_CarParticlesParentMotion(const char* Name, float* Value, float Min, float Max)
+		: CCC_Float(Name, Value, Min, Max)
+	{
+	}
+
+	void Save(IWriter* F) override {}
+};
+#endif
+
 class CCC_CarRepair : public IConsole_Command
 {
 public:
@@ -3761,6 +3774,9 @@ void CCC_RegisterCommands()
 #ifndef MASTER_GOLD
 	extern float rs_car_steer_factor;
 	CMD4(CCC_Float, "rs_car_steer_factor", &rs_car_steer_factor, 0.25f, 3.f);
+
+	extern float g_CarParticlesParentMotion;
+	CMD4(CCC_CarParticlesParentMotion, "rs_car_particles_parent_motion", &g_CarParticlesParentMotion, -1.f, 2.f);
 #endif
 
 	extern float rs_car_fov_effects;

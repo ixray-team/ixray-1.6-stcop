@@ -73,6 +73,18 @@ bool rs_car_auto_transmission = true;
 #ifdef DEBUG_DRAW
 bool rs_car_anti_gravity = true;
 #endif
+#ifndef MASTER_GOLD
+float g_CarParticlesParentMotion = 0.8f;
+#endif
+
+float GetCarParticleParentMotion()
+{
+#ifndef MASTER_GOLD
+	return g_CarParticlesParentMotion;
+#else
+	return 0.8f;
+#endif
+}
 
 namespace
 {
@@ -537,7 +549,7 @@ void CCar::cb_Suspension(CBoneInstance* B)
 			Fmatrix m;
 			BONE_P_PAIR_CIT wheel_joint = C->pcar->bone_map.find(wheel_bone_id);
 			if (wheel_joint == C->pcar->bone_map.end()) return;
-			float angle = dJointGetHinge2Angle1(wheel_joint->second.joint->GetDJoint());
+			float angle = wheel_joint->second.joint->GetAxisAngle(0);
 			m.rotateZ(angle * C->steer_factor);
 
 			B->mTransform.mulB_43(m);
@@ -886,7 +898,6 @@ bool CCar::net_Spawn(CSE_Abstract* DC)
 
 void CCar::ActorObstacleCallback					(bool& do_colide,bool bo1,CPHContact& cphc,SGameMtl* material_1,SGameMtl* material_2)	
 {
-	dContact& c = cphc.Native();
 	if(!do_colide)
 	{
 		if(material_1&&material_1->Flags.test(SGameMtl::flActorObstacle))do_colide=true;
@@ -1428,7 +1439,7 @@ void CCar::ApplyBonePhysicsParams(IKinematics* K, CInifile* ini)
 							Fvector WorldAnchor;
 							Bone.second.joint->GetAnchorDynamic(WorldAnchor);
 							InvCar.transform_tiny(Door.anchor_local, WorldAnchor);
-							Door.bind_angle = dJointGetHingeAngle(Bone.second.joint->GetDJoint());
+							Door.bind_angle = Bone.second.joint->GetAxisAngle(0);
 
 							float Lo = 0.f;
 							float Hi = 0.f;
@@ -2144,6 +2155,19 @@ void CCar::ApplySavedRuntimeState()
 	RestoreEngineAndLights(m_saved_engine_on, m_saved_lights_on);
 }
 
+void CCar::ApplyParticleParentMotionOverride(float Value)
+{
+	if (TParticlesPlayer* PPlayer = GetComponent<TParticlesPlayer>())
+	{
+		PPlayer->SetParentMotionOverride(Value);
+	}
+
+	for (SExhaust& Exhaust : m_exhausts)
+	{
+		Exhaust.SetParentMotionOverride(Value);
+	}
+}
+
 void CCar::UpdateCL()
 {
 	FlushDoorPhysics();
@@ -2163,6 +2187,21 @@ void CCar::UpdateCL()
 	if (m_steer_boost_frame != Device.dwFrame)
 	{
 		m_steer_boost = 0.f;
+	}
+
+	// Reapply the tuning value after a console change without a level reload.
+	const float ParticleParentMotionOverride = GetCarParticleParentMotion();
+	if (m_applied_particle_parent_motion_override != ParticleParentMotionOverride)
+	{
+		m_applied_particle_parent_motion_override = ParticleParentMotionOverride;
+		ApplyParticleParentMotionOverride(ParticleParentMotionOverride);
+	}
+
+	// Damage and wheel effects are updated by TParticlesPlayer inside
+	// inherited::UpdateCL, so publish the current shell velocity first.
+	if (TParticlesPlayer* PPlayer = GetComponent<TParticlesPlayer>())
+	{
+		PPlayer->SetParentVel(GetVelocity(), true);
 	}
 
 	inherited::UpdateCL();
@@ -2589,6 +2628,8 @@ void CCar::PHHit(float P,Fvector &dir, CObject *who,s16 element,Fvector p_in_obj
 	if (OwnerActor() && rs_car_god)
 		return;
 
+	const Fvector CarVelocity = GetVelocity();
+
 	for (u16 SteerBone : m_steers)
 	{
 		if (SteerBone == element)
@@ -2639,9 +2680,9 @@ void CCar::PHHit(float P,Fvector &dir, CObject *who,s16 element,Fvector p_in_obj
 					if (P >= 0.011f)
 					{
 						if (!mtl_pair->CollideParticles.empty())
-							Level().ph_commander().add_call(new CPHOnesCondition(), new CCarParticlesPlayCall(pos, zero_vel, *mtl_pair->CollideParticles[::Random.randI(0, mtl_pair->CollideParticles.size())]));
+							Level().ph_commander().add_call(new CPHOnesCondition(), new CCarParticlesPlayCall(pos, CarVelocity, *mtl_pair->CollideParticles[::Random.randI(0, mtl_pair->CollideParticles.size())]));
 						else
-							Level().ph_commander().add_call(new CPHOnesCondition(), new CCarParticlesPlayCall(pos, zero_vel, "phy_fx\\generic_body_dust_01"));
+							Level().ph_commander().add_call(new CPHOnesCondition(), new CCarParticlesPlayCall(pos, CarVelocity, "phy_fx\\generic_body_dust_01"));
 					}
 				}
 			}
@@ -4531,11 +4572,12 @@ void CCar::ReleaseForward()
 		NeutralDrive();
 	}
 	b_burnout = false;
+	fwpbkp = false;
 	fwp = false;
 }
 void CCar::ReleaseBack()
 {
-	if(b_breaks && !fwpbkp)
+	if (b_breaks)
 	{
 		StopBreaking();
 	}
@@ -4551,6 +4593,7 @@ void CCar::ReleaseBack()
 		NeutralDrive();
 	}
 	b_burnout = false;
+	fwpbkp = false;
 	bkp=false;
 }
 
@@ -5256,7 +5299,7 @@ void CCar::UpdatePhDataObjects()
 				return;
 
 			CPhysicsElement* Element = Part.joint->PSecond_element();
-			if (Element && Element->isActive() && !dBodyIsEnabled(Element->get_body()))
+			if (Element && Element->isActive() && !Element->isEnabled())
 				Element->Enable();
 		};
 		for (auto& Door : engine_door)
@@ -5527,11 +5570,10 @@ void CCar::StabilizeWheelAxes()
 		SWheel& Wheel = WheelEntry.second;
 		if (!Wheel.inited || !Wheel.joint) continue;
 
-		dBodyID Body = Wheel.joint->PSecond_element()->get_body();
-		if (!Body) continue;
+		CPhysicsElement* WheelElement = Wheel.joint->PSecond_element();
+		if (!WheelElement->HasBody()) continue;
 
-		dJointID Joint = Wheel.joint->GetDJoint();
-		if (!Joint || dJointGetType(Joint) != dJointTypeHinge2) continue;
+		if (!Wheel.joint->HasNativeJoint() || !Wheel.joint->IsWheelJoint()) continue;
 
 		// Keep the joint in sync with the wheel state every step. Damage,
 		// repair and load already update it, but a re-created physics shell
@@ -5545,21 +5587,21 @@ void CCar::StabilizeWheelAxes()
 		if (Wheel.GetAxisPlay() > 0.f)
 			continue;
 
-		dVector3 Axis1, Axis2;
-		dJointGetHinge2Axis1(Joint, Axis1);
-		dJointGetHinge2Axis2(Joint, Axis2);
+		Fvector Axis1, Axis2;
+		Wheel.joint->GetAxisDirDynamic(0, Axis1);
+		Wheel.joint->GetAxisDirDynamic(1, Axis2);
 
-		const dReal Dot = Axis1[0] * Axis2[0] + Axis1[1] * Axis2[1] + Axis1[2] * Axis2[2];
-		if (dFabs(Dot) < 1e-4f) continue;
+		const float Dot = Axis1.dotproduct(Axis2);
+		if (std::abs(Dot) < 1e-4f) continue;
 
-		dVector3 Axis;
-		dCROSS(Axis, =, Axis1, Axis2);
-		if (dDOT(Axis, Axis) < 1e-12f) continue;
-		dNormalize3(Axis);
+		Fvector Axis;
+		Axis.crossproduct(Axis1, Axis2);
+		if (Axis.square_magnitude() < 1e-12f) continue;
+		Axis.normalize();
 
-		dReal DotClamped = Dot;
+		float DotClamped = Dot;
 		clamp(DotClamped, -1.f, 1.f);
-		dReal Angle = asinf(DotClamped);
+		float Angle = asinf(DotClamped);
 		clamp(Angle, -0.2f, 0.2f);
 
 		// The hinge row works at velocity level, so a fast-spinning wheel at
@@ -5569,10 +5611,7 @@ void CCar::StabilizeWheelAxes()
 		// around Axis1 x Axis2 and does not change the steering angle. This
 		// path is only for wheels without play; the play band is owned by the
 		// joint stop above.
-		dQuaternion Correction, Result;
-		dQFromAxisAndAngle(Correction, Axis[0], Axis[1], Axis[2], Angle);
-		dQMultiply0(Result, Correction, dBodyGetQuaternion(Body));
-		dBodySetQuaternion(Body, Result);
+		WheelElement->RotateBody(Axis, Angle);
 	}
 }
 
@@ -5788,7 +5827,7 @@ Fbox CCar::GetActiveElementBounds(const Fmatrix& ToLocal)
 	for (u16 i = 0; i < Count; ++i)
 	{
 		CPhysicsElement* Element = m_pPhysicsShell->get_ElementByStoreOrder(i);
-		if (Element == nullptr || !Element->isActive() || Element->get_body() == nullptr)
+		if (Element == nullptr || !Element->isActive() || !Element->HasBody())
 			continue;
 
 		Fvector ElementSize;
@@ -6351,7 +6390,9 @@ void CCar::UpdateTraction(bool slip)
 	if (!slip)
 		m_slip_start_time = Device.fTimeGlobal;
 
-	m_last_velocity = GetVelocityM();
+	const Fvector Velocity = GetVelocity();
+	m_last_velocity = Velocity.magnitude();
+	LastForwardVelocity = Velocity.dotproduct(XFORM().k);
 }
 
 void CCar::UpdateWaterDrag(float step)
@@ -7025,8 +7066,9 @@ Fvector CCar::ExitVelocity()
 
 	CPhysicsElement* E = P->get_ElementByStoreOrder(0);
 	Fvector v = ExitPosition();
-	dBodyGetPointVel(E->get_body(), v.x, v.y, v.z, cast_fp(v));
-	return v;
+	Fvector Velocity;
+	E->GetPointVel(Velocity, v);
+	return Velocity;
 }
 
 Fvector CCar::GetNearestPoint(const Fvector& Point) const
@@ -7059,32 +7101,28 @@ void CCar::SHeadlightHideaway::Switch(bool hideaways_up)
 Fvector CCar::GetAvelAxes(u16 elem_id)
 {
 	CPhysicsElement *elem = m_pPhysicsShell->get_ElementByStoreOrder(elem_id);
-	dVector3 tmp;
-	dBodyVectorFromWorld(elem->get_body(),elem->get_body()->avel[0], elem->get_body()->avel[1], elem->get_body()->avel[2], tmp);
-    return *(Fvector*)tmp;
+	Fvector Linear, Angular;
+	elem->GetBodyLocalVelocity(Linear, Angular);
+	return Angular;
 }
 Fvector CCar::GetLvelAxes(u16 elem_id)
 {
 	CPhysicsElement *elem = m_pPhysicsShell->get_ElementByStoreOrder(elem_id);
-	dVector3 tmp;
-    dBodyVectorFromWorld(elem->get_body(),elem->get_body()->lvel[0], elem->get_body()->lvel[1], elem->get_body()->lvel[2], tmp);
-    return *(Fvector*)tmp;
+	Fvector Linear, Angular;
+	elem->GetBodyLocalVelocity(Linear, Angular);
+	return Linear;
 }
 
 void CCar::SetAvelAxes(u16 elem_id, Fvector avel)
 {
 	CPhysicsElement *elem = m_pPhysicsShell->get_ElementByStoreOrder(elem_id);
-	dVector3 tmp;
-	dBodyVectorToWorld(elem->get_body(),avel.x, avel.y, avel.z, tmp);
-	dBodySetAngularVel(elem->get_body(), tmp[0], tmp[1], tmp[2]);
+	elem->SetBodyLocalAngularVel(avel);
 }
 
 void CCar::SetLvelAxes(u16 elem_id, Fvector lvel)
 {
 	CPhysicsElement *elem = m_pPhysicsShell->get_ElementByStoreOrder(elem_id);
-	dVector3 tmp;
-	dBodyVectorToWorld(elem->get_body(),lvel.x, lvel.y, lvel.z, tmp);
-	dBodySetLinearVel(elem->get_body(), tmp[0], tmp[1], tmp[2]);
+	elem->SetBodyLocalLinearVel(lvel);
 }
 
 void CCar::SetHudRainSheltered(bool Sheltered)

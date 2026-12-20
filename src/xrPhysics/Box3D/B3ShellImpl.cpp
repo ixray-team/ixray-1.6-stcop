@@ -1930,3 +1930,77 @@ void CPHJoint::GetAxisDir(int num, Fvector& axis, eVs& vs)
 	axis.set(Axes[ClampAxis(num)].Direction);
 	vs = Axes[ClampAxis(num)].Vs;
 }
+
+namespace
+{
+	// A weld joint between two bodies of one shell; it reports no break events (no user data).
+	class CB3Weld final : public IPHWeld
+	{
+	public:
+		explicit CB3Weld(b3JointId InJoint) :
+			Joint(InJoint)
+		{
+		}
+
+		virtual ~CB3Weld() override
+		{
+			if (b3Joint_IsValid(Joint))
+			{
+				const b3JointId Id = Joint;
+				B3_SAFE(b3DestroyJoint(Id, true));
+			}
+		}
+
+	private:
+		b3JointId Joint;
+	};
+}
+
+CPhysicsShell::EWeldState CPHShell::GetWeldState(CPhysicsElement* Parent, CPhysicsElement* Child)
+{
+	if (Parent == nullptr || Child == nullptr)
+	{
+		return EWeldState::Impossible;
+	}
+
+	// Elements of different shells were split apart (ODE: different islands) and stay so.
+	if (Parent->PhysicsShell() != Child->PhysicsShell())
+	{
+		return EWeldState::Impossible;
+	}
+
+	if (g_B3World == nullptr || g_B3World->IsStepping() || !Parent->isActive() || !Child->isActive() ||
+		!Parent->HasBody() || !Child->HasBody())
+	{
+		return EWeldState::Pending;
+	}
+
+	return EWeldState::Ready;
+}
+
+IPHWeld* CPHShell::CreateWeld(CPhysicsElement* Parent, CPhysicsElement* Child)
+{
+	if (GetWeldState(Parent, Child) != EWeldState::Ready)
+	{
+		return nullptr;
+	}
+
+	const b3BodyId BodyA = static_cast<CPHElement*>(Parent)->Body;
+	const b3BodyId BodyB = static_cast<CPHElement*>(Child)->Body;
+	// The weld holds the current relative pose: both frames are the child's transform.
+	const b3Transform Frame = b3Body_GetTransform(BodyB);
+
+	b3WeldJointDef Def = b3DefaultWeldJointDef();
+	Def.base.bodyIdA = BodyA;
+	Def.base.bodyIdB = BodyB;
+	Def.base.localFrameA = b3InvMulTransforms(b3Body_GetTransform(BodyA), Frame);
+	Def.base.localFrameB = b3Transform_identity;
+	Def.base.collideConnected = false;
+	const b3JointId Joint = b3CreateWeldJoint(g_B3World->Id(), &Def);
+	if (!b3Joint_IsValid(Joint))
+	{
+		return nullptr;
+	}
+
+	return new CB3Weld(Joint);
+}

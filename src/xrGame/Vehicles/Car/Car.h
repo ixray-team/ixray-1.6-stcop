@@ -67,24 +67,35 @@ static Fmatrix set_pos_dir_rel(Fmatrix world_mat, Fmatrix loc_mat, Fvector pos, 
 	return Fmatrix().mul(world_mat, loc_mat);
 }
 
+float GetCarParticleParentMotion();
+
 class CCarParticlesPlayCall :
 	public CPHAction
 {
 	LPCSTR ps_name;
 	Fmatrix pos;
 	Fvector vel;
+	bool ApplyParentMotionOverride = true;
 public:
-	CCarParticlesPlayCall(Fmatrix pos_, Fvector vel_, LPCSTR psn)
+	CCarParticlesPlayCall(Fmatrix pos_, Fvector vel_, LPCSTR psn, bool ApplyOverride = true)
 	{
 		ps_name = psn;
 		pos = pos_;
 		vel = vel_;
+		ApplyParentMotionOverride = ApplyOverride;
 	}
 	virtual void run()
 	{
 		xr_shared_ptr<CParticlesObject> ps = Particles::Details::CreateOneShot(ps_name);
 		if (ps)
 		{
+			if (ApplyParentMotionOverride)
+			{
+				// Car effects inherit the emitter velocity according to the
+				// current setting even when the particle file left PASource
+				// parent_motion at zero.
+				ps->SetParentMotionOverride(GetCarParticleParentMotion());
+			}
 			ps->UpdateParent(pos, vel);
 			GamePersistent().ps_needtoplay.push_back(ps);
 		}
@@ -167,8 +178,6 @@ class						CInventory;
 class						CSE_PHSkeleton;
 class						CCarTurret;
 class						CCustomDevice;
-struct						dxGeomUserData;
-struct						dSurfaceParameters;
 // defs
 
 #ifdef DEBUG
@@ -692,6 +701,7 @@ public:
 		float								wheel_diff_power	;
 		float								suspension_distance ;
 		float SuspensionFreeDroop = 0.f;
+		float SuspensionBumpLimit = 0.f;
 		// One stroke contributes to one knock until the wheel returns inside its limit.
 		u64 SuspensionImpactId = 0;
 		xr_optional<bool> WheelGravityOverride;
@@ -770,6 +780,7 @@ public:
 			float							surface_flotation	;
 			// Material under the wheel, for debug output.
 			const SGameMtl*					surface_material	;
+			bool IndependentContactFactors = false;
 			bool							slide				;
 			bool							was_slide			;
 			bool							buxe				;
@@ -800,7 +811,7 @@ public:
 			SWheelCollisionParams			();
 		}									collision_params	;
 
-	IC	static	void			applywheelCollisionParams				(const dxGeomUserData *ud,bool& do_colide,CPHContact& cphc,SGameMtl* material_1,SGameMtl* material_2);
+	IC	static	void			applywheelCollisionParams				(bool OwnerIsFirst,bool& do_colide,CPHContact& cphc,SGameMtl* material_1,SGameMtl* material_2);
 		static	void			WheellCollisionCallback					(bool& do_colide,bool bo1,CPHContact& cphc,SGameMtl* material_1,SGameMtl* material_2)							;
 				
 				void 			Init									();//asumptions: bone_map is 1. ini parsed 2. filled in 3. bone_id is set 
@@ -917,7 +928,7 @@ public:
 		bool  limited;			//zero limited for idle steering drive
 		float GetSteerAngle()
 		{
-			return -pos_right*dJointGetHinge2Angle1 (pwheel->joint->GetDJoint());
+			return -pos_right*pwheel->joint->GetAxisAngle(0);
 		}
 		void	 Init		()						;
 		void	 SyncJointParams()						;
@@ -955,6 +966,7 @@ public:
 		xr_shared_ptr<CParticlesObject>	p_pgobject_nitro;
 		CCar*				pcar;
 		CParticlesObject*	GetActiveParticles	() const;
+		void SetParentMotionOverride(float Value);
 		void Init();
 		void Play();
 		void Stop();
@@ -1049,7 +1061,7 @@ public:
 			LatchLegacy
 		};
 		ELatch			LatchMode;
-		dJointID		LatchJoint;
+		IPHWeld*		LatchJoint;
 		// Start time of the pending latch retry; bounds the retry before the
 		// door falls back to the legacy deactivation scheme.
 		u32				LatchPendingStart;
@@ -1481,6 +1493,9 @@ private:
 	Fmatrix					DetectorWorldXform = Fidentity;
 
 	shared_str				m_exhaust_particles;
+	// Last parent motion override applied to this car's particle effects.
+	// -2 is outside the command range, so the first UpdateCL applies the value.
+	float					m_applied_particle_parent_motion_override = -2.f;
 	shared_str				m_exhaust_particles_damaged = "";
 	shared_str				m_nitro_particles = "";
 	shared_str				m_pop_particles = "";
@@ -1744,8 +1759,11 @@ private:
 	bool					m_steer_nonlinear = true;
 	float					m_steer_threshold = 0.0002f;
 	float					m_last_velocity = 0.f;
+	float					LastForwardVelocity = 0.f;
 	float					m_last_avelocity = 0.f;
 	float					m_acceleration = 0.f;
+	float					ForwardAcceleration = 0.f;
+	float					ForwardDecelerationHold = 0.f;
 	float					m_camera_acceleration = 1.f;
 	float					m_diff_lock_power = 0.f;
 	float					m_diff_lock_power_min = 0.01f;
@@ -1892,6 +1910,7 @@ IC	size_t				CurrentTransmission					(){return m_current_transmission_num;}
 	bool IsDamagedExhaust								() const;
 	void UpdateExhausts									();
 	void ClearExhausts									();
+	void ApplyParticleParentMotionOverride				(float Value);
 	void LoadFuelDefinitions								(const char* section);
 	void UpdateFuel										(float time_delta);
 	XPROPERTY(LuaCallable, Name = "add_fuel")

@@ -260,7 +260,8 @@ enum {
   /* parameters for suspension */ \
   dParamSuspensionERP, \
   dParamSuspensionCFM, \
-  dParamSuspensionFreeDroop, /* signed end of the spring-free travel along hinge2 axis 1 */
+  dParamSuspensionFreeDroop, /* signed end of the spring-free travel along hinge2 axis 1 */ \
+  dParamSuspensionBumpLimit, /* signed compression stop along axis 1, zero disables it */
 
 #define D_ALL_PARAM_NAMES_X(start,x) \
   /* parameters for limits and motors */ \
@@ -276,7 +277,8 @@ enum {
   /* parameters for suspension */ \
   dParamSuspensionERP ## x, \
   dParamSuspensionCFM ## x, \
-  dParamSuspensionFreeDroop ## x,
+  dParamSuspensionFreeDroop ## x, \
+  dParamSuspensionBumpLimit ## x,
 
 enum {
   D_ALL_PARAM_NAMES(0)

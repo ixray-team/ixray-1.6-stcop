@@ -10,6 +10,8 @@
 #include "../../xrEngine/GameMtlLib.h"
 #include "../../xrEngine/device.h"
 #include "../../xrCore/Collision/ISpatial.h"
+#include "../../xrEngine/LevelResources.h"
+#include "../../xrEngine/LevelServices.h"
 
 extern Fbox phBoundaries;
 
@@ -56,27 +58,58 @@ static struct SEmptyUpdateCallback : public IPHWorldUpdateCallbck
 	virtual void phys_shell_relcase(CPhysicsShell* Shell) override {}
 } g_EmptyUpdateCallback;
 
+// As the ODE backend: the level services world wins, so a viewer session reaches its own world.
 IPHWorld* physics_world()
 {
+	SLevelServices* Services = CurrentLevelServices();
+	return Services != nullptr && Services->Physics != nullptr ? Services->Physics : g_B3World;
+}
+
+IPHWorld* GetCurrentPhysicsWorld()
+{
 	return g_B3World;
+}
+
+void SetCurrentPhysicsWorld(IPHWorld* World)
+{
+	g_B3World = static_cast<CB3World*>(World);
+}
+
+// Box3D has no global collision classes to release.
+void CleanupPhysicsGeometryClasses()
+{
 }
 
 void create_physics_world(bool mt, CObjectSpace* os, CObjectList* lo)
 {
 	VERIFY(os);
-	g_B3World = new CB3World();
-	g_B3World->Create(mt, os, lo);
+	CB3World* World = new CB3World();
+	g_B3World = World;
+	if (SLevelServices* Services = CurrentLevelServices())
+	{
+		Services->Physics = World;
+	}
+	World->Create(mt, os, lo);
 }
 
 void destroy_physics_world()
 {
-	if (g_B3World == nullptr)
+	CB3World* World = static_cast<CB3World*>(physics_world());
+	if (World == nullptr)
 	{
 		return;
 	}
 
-	g_B3World->Destroy();
-	xr_delete(g_B3World);
+	World->Destroy();
+	if (SLevelServices* Services = CurrentLevelServices(); Services != nullptr && Services->Physics == World)
+	{
+		Services->Physics = nullptr;
+	}
+	if (g_B3World == World)
+	{
+		g_B3World = nullptr;
+	}
+	xr_delete(World);
 }
 
 CObjectSpace* create_object_space()
@@ -93,7 +126,7 @@ CObjectSpace* mesh_create_object_space(const XRay::CForm::IFormat& CForm, CDB::b
 	CObjectSpace* os = new CObjectSpace();
 	g_SpatialSpace = new ISpatial_DB();
 	g_SpatialSpacePhysic = new ISpatial_DB();
-	os->Create(CForm, build_callback);
+	os->Create(CForm, build_callback, nullptr, false);
 	return os;
 }
 
@@ -157,7 +190,12 @@ void CB3World::Create(bool Mt, CObjectSpace* InObjectSpace, CObjectList* InLevel
 	phBoundaries.set(ObjectSpacePtr->GetBoundingVolume());
 	phBoundaries.y1 -= 30.f;
 
-	static_cast<IRenderDevice&>(Device).AddSeqFrame(this, Mt);
+	// A parallel (viewer sandbox) session's world is stepped by its owner's tick on the primary
+	// thread; the global engine sequences belong to the primary session.
+	if (!CurrentLevelIsParallel())
+	{
+		static_cast<IRenderDevice&>(Device).AddSeqFrame(this, Mt);
+	}
 	Exists = true;
 
 	StepNumIterations(phIterations);

@@ -25,6 +25,7 @@ namespace PS
 		CPEDef*				m_Def = nullptr;
 		ref_geom			geom;
         Fmatrix				m_XFORM = Fidentity;
+		float				ParentMotionOverride = -1.0f;
 
 		PAPI::ParticleHolder Pholder;
 
@@ -86,6 +87,7 @@ namespace PS
 		virtual u32			SpriteCount		() override;
 		virtual void SetScale(float Scale) override;
 		virtual void SetOpacity(float Value) override { Opacity = clampr(Value, 0.0f, 1.0f); }
+		virtual void SetParentMotionOverride(float Value) override;
 		float Opacity = 1.0f;
 		virtual float GetScale() override;
 		virtual PAPI::ParticleAction* FindPA(shared_str PEName, PAPI::PActionEnum Action) override;

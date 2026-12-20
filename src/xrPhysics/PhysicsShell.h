@@ -193,6 +193,16 @@ public:
 	virtual	const	Fmatrix						&XFORM									()							const override { return CPhysicsBase::XFORM(); }
 	//virtual		void		_BCL				CalculateBoneTransform					( Fmatrix &bone_transform )const																= 0;
 	virtual		void							GetPointVel								( Fvector	 &res_vel, const Fvector & point ) const																= 0;
+	// Raw body access for per-step vehicle code: no velocity limits, no enabled checks and no
+	// shell wake-up, unlike set_LinearVel, get_AngularVel or Enable.
+	virtual		bool							HasBody									() const																											= 0;
+	virtual		void							WakeBody								()																													= 0;
+	// Velocities in the body frame.
+	virtual		void							GetBodyLocalVelocity					(Fvector& Linear, Fvector& Angular) const																			= 0;
+	virtual		void							SetBodyLocalLinearVel					(const Fvector& Linear)																								= 0;
+	virtual		void							SetBodyLocalAngularVel					(const Fvector& Angular)																							= 0;
+	// Turns the body about a global axis through its origin without changing its velocity.
+	virtual		void							RotateBody								(const Fvector& Axis, float Angle)																					= 0;
 //	virtual			void						get_LinearVel							( Fvector& velocity )		const																					{ get_LinearVel( velocity ); }
 //	virtual			void						get_AngularVel							( Fvector& velocity )		const																					{ get_AngularVel( velocity ); }
 	virtual	void						get_Box									( Fvector&	sz, Fvector& c )const override { return	CPhysicsBase::get_Box( sz, c ); }
@@ -288,13 +298,42 @@ public:
 	virtual		void 					SetVelocity					(const float velocity=0.f,const int axis_num=-1)								=0;
 	// Signed metres along wheel axis 1. Return false for unsupported joints/backends.
 	virtual bool SetSuspensionFreeDroop(float) { return false; }
+	virtual bool SetSuspensionBumpLimit(float) { return false; }
 	virtual bool GetSuspensionTravel(float&) const { return false; }
+
+	// Parameters of the live native joint, as the ODE dParam* values: axis 0 is the hinge axis or
+	// the hinge2 steering axis, axis 1 the hinge2 spin axis. Unlike SetForce, SetVelocity and
+	// SetLimits they leave the stored joint description alone and never wake the bodies.
+	enum class EParam : u8
+	{
+		LoStop,
+		HiStop,
+		Velocity,
+		MaxForce,
+		FudgeFactor,
+		CFM
+	};
+	virtual		bool					HasNativeJoint				() const																		=0;
+	virtual		float					GetNativeParam				(EParam Param, int AxisNum)														=0;
+	virtual		void					SetNativeParam				(EParam Param, int AxisNum, float Value)										=0;
+	// Re-aims a live hinge along a global axis; the current pose becomes the zero angle.
+	virtual		void					SetHingeAxisDynamic			(const Fvector& Axis)															=0;
+	// Free play of the hinge2 spin axis in radians; 0 keeps the wheel axes perpendicular.
+	virtual		void					SetWheelAxisPlay			(float Play)																	=0;
+	virtual		CPhysicsShell*			JointShell					()																				=0;
 //	DECLARE_SCRIPT_REGISTER_FUNCTION
 };
 
-// ABSTRACT: 
+// ABSTRACT:
 class CPHIsland;
 class CPhysicsShellAnimator;
+
+// A run-time weld made by CPhysicsShell::CreateWeld; destroying it removes the link.
+class XRPHYSICS_API IPHWeld
+{
+public:
+	virtual ~IPHWeld() = default;
+};
 
 class	XRPHYSICS_API CPhysicsShell			:
 	public CPhysicsBase,
@@ -418,6 +457,18 @@ virtual				void						GetGlobalTransformDynamic					(Fmatrix* m) 																
 	virtual			void						UnSetPrefereExactIntegration				()																							= 0;
 	virtual			bool						IsPrefereExactIntegration					() const																						= 0;
 	virtual			void						vis_update_activate							()																							= 0;
+
+	// A rigid link between two elements of this shell added at run time (a latched car door).
+	// Pending: the elements cannot be linked yet; Impossible: they never can in their current state.
+	enum class EWeldState : u8
+	{
+		Ready,
+		Pending,
+		Impossible
+	};
+	virtual			EWeldState					GetWeldState								(CPhysicsElement* Parent, CPhysicsElement* Child)											= 0;
+	// Returns null unless GetWeldState is Ready. Delete the weld (xr_delete) outside a physics step.
+	virtual			IPHWeld*					CreateWeld									(CPhysicsElement* Parent, CPhysicsElement* Child)											= 0;
 	virtual	~CPhysicsShell								() override;
 	//build_FromKinematics		in returns elements  & joint pointers according bone IDs;
 //	DECLARE_SCRIPT_REGISTER_FUNCTION

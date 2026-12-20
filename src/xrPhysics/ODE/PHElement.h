@@ -250,6 +250,12 @@ IC			void						MulB43InverceLocalForm			(Fmatrix&) const;
 #endif
 	void								SetShell						(CPHShell* p);																	//aux
 	virtual	dBodyID						get_body				() override {return m_body;}																//aux
+	virtual	bool						HasBody					() const override { return m_body != nullptr; }
+	virtual	void						WakeBody				() override;
+	virtual	void						GetBodyLocalVelocity	(Fvector& Linear, Fvector& Angular) const override;
+	virtual	void						SetBodyLocalLinearVel	(const Fvector& Linear) override;
+	virtual	void						SetBodyLocalAngularVel	(const Fvector& Angular) override;
+	virtual	void						RotateBody				(const Fvector& Axis, float Angle) override;
 	virtual	const dBodyID				get_bodyConst			()const	{return m_body;}																//aux
 //////////////////////////////////////////////////////Breakable//////////////////////////////////////////////////////////////////////////////////
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

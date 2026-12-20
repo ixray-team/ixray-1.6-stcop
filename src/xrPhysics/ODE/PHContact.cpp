@@ -7,6 +7,7 @@
 #include "Geometry.h"
 #include "../PhysicsShell.h"
 #include "../IPhysicsShellHolder.h"
+#include <cmath>
 
 static dxGeomUserData* GetUserData(const dContact& Contact, bool First)
 {
@@ -189,6 +190,31 @@ void CPHContact::SetBounce(float Bounce, float BounceVel)
 
 void CPHContact::ScaleSpringDamping(float Spring, float Damping)
 {
-	// HACK: matches the original car wheel code, which passes soft_cfm as both cfm and erp.
-	MulSprDmp(Contact.surface.soft_cfm, Contact.surface.soft_cfm, Spring, Damping);
+	auto& Surface = Contact.surface;
+	// ERP and CFM share the denominator h * stiffness + damping.
+	// Keep both material values if the requested pair is degenerate.
+	const float SpringTerm = Spring * Surface.soft_erp;
+	const float Denominator = SpringTerm + Damping * (1.f - Surface.soft_erp);
+	if (Spring < 0.f || Damping < 0.f || !(Denominator > 0.f) || !std::isfinite(Denominator))
+	{
+		return;
+	}
+
+	const float NewCfm = Surface.soft_cfm / Denominator;
+	const float NewErp = SpringTerm / Denominator;
+	if (NewCfm > 0.f && std::isfinite(NewCfm) && NewErp >= 0.f && NewErp <= 1.f)
+	{
+		Surface.soft_cfm = NewCfm;
+		Surface.soft_erp = NewErp;
+	}
+}
+
+void CPHContact::SetDirectionalFriction(const Fvector& Dir, float Mu, float Mu2)
+{
+	Contact.surface.mode |= dContactFDir1 | dContactMu2;
+	Contact.fdir1[0] = Dir.x;
+	Contact.fdir1[1] = Dir.y;
+	Contact.fdir1[2] = Dir.z;
+	Contact.surface.mu = Mu;
+	Contact.surface.mu2 = Mu2;
 }

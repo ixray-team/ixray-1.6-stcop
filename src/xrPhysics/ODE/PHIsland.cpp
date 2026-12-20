@@ -197,6 +197,88 @@ XRPHYSICS_API bool ValidateLCPForTest()
 	return true;
 }
 
+namespace
+{
+	class BumpLimitFixture
+	{
+		// Avoid dWorldCreate: this fork shares world settings with the live level.
+		dxWorld World{};
+		dBodyID Chassis = dBodyCreate(&World);
+		dBodyID Wheel = dBodyCreate(&World);
+		dJointID Joint = dJointCreateHinge2(&World, nullptr);
+
+	public:
+		BumpLimitFixture(float AxisSign, float Limit)
+		{
+			dBodySetGravityMode(Chassis, 0);
+			dBodySetGravityMode(Wheel, 0);
+			dJointAttach(Joint, Chassis, Wheel);
+			dJointSetHinge2Anchor(Joint, 0, 0, 0);
+			dJointSetHinge2Axis2(Joint, 0, 0, 1);
+			dJointSetHinge2Axis1(Joint, 0, AxisSign, 0);
+			// A soft suspension lets a single step cross the stop without it.
+			dJointSetHinge2Param(Joint, dParamSuspensionCFM, 1.f);
+			dJointSetHinge2Param(Joint, dParamSuspensionERP, 0.1f);
+			dJointSetHinge2Param(Joint, dParamSuspensionFreeDroop, -AxisSign * 0.04f);
+			if (Limit > 0.f)
+			{
+				dJointSetHinge2Param(Joint, dParamSuspensionBumpLimit, AxisSign * Limit);
+			}
+			// Exercise all seven rows, including both motors.
+			dJointSetHinge2Param(Joint, dParamFMax, 1.f);
+			dJointSetHinge2Param(Joint, dParamFMax2, 1.f);
+		}
+
+		~BumpLimitFixture()
+		{
+			dJointDestroy(Joint);
+			dBodyDestroy(Wheel);
+			dBodyDestroy(Chassis);
+		}
+
+		float Advance(float Position, float Speed, float Step, bool Quick)
+		{
+			dBodySetPosition(Wheel, 0, Position, 0);
+			dBodySetLinearVel(Wheel, 0, Speed, 0);
+			if (Quick)
+			{
+				dWorldQuickStep(&World, Step);
+			}
+			else
+			{
+				dWorldStep(&World, Step);
+			}
+			return dBodyGetPosition(Wheel)[1] - dBodyGetPosition(Chassis)[1];
+		}
+	};
+}
+
+XRPHYSICS_API bool ValidateSuspensionBumpLimitForTest()
+{
+	for (float Step : { 0.02f, 0.01f })
+	{
+		for (float Sign : { -1.f, 1.f })
+		{
+			for (bool Quick : { false, true })
+			{
+				const float Free = BumpLimitFixture(Sign, 0.f).Advance(0.23f, 5.f, Step, Quick);
+				const float Stop = BumpLimitFixture(Sign, 0.25f).Advance(0.23f, 5.f, Step, Quick);
+				const float Return = BumpLimitFixture(Sign, 0.25f).Advance(0.25f, -3.f, Step, Quick);
+				const float Droop = BumpLimitFixture(Sign, 0.25f).Advance(-0.02f, -5.f, Step, Quick);
+				const float Recovery = BumpLimitFixture(Sign, 0.25f).Advance(0.30f, 0.f, Step, Quick);
+				if (!(Free > 0.26f && std::abs(Stop - 0.25f) < 0.001f && Return < 0.24f && Droop < -0.04f &&
+					Recovery < 0.30f && Recovery >= 0.30f - Step - 0.001f))
+				{
+					Msg("! [selftest] physics_suspension_bump_limit: dt=%g sign=%g quick=%d free=%g stop=%g return=%g droop=%g recovery=%g",
+						Step, Sign, int(Quick), Free, Stop, Return, Droop, Recovery);
+					return false;
+				}
+			}
+		}
+	}
+	return true;
+}
+
 XRPHYSICS_API bool ValidateVehicleIntegrationForTest()
 {
 	CPHIsland Car{}, Other{}, Third{};

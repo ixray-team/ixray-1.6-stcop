@@ -41,6 +41,7 @@ class CPHJoint:
 	float m_erp;			//joint erp
 	float m_cfm;			//joint cfm
 	float SuspensionFreeDroop = 0.f;
+	float SuspensionBumpLimit = 0.f;
 	xr_vector<SPHAxis>		axes;
 	Fvector					anchor;
 	eVs						vs_anchor;
@@ -114,8 +115,15 @@ IC				CPHShell				*GetShell					() const																																								
 	virtual	void 					GetAnchorDynamic			(Fvector& anchor) override;
 	virtual	bool					IsWheelJoint				() override;
 	bool SetSuspensionFreeDroop(float SignedDistance) override;
+	bool SetSuspensionBumpLimit(float SignedDistance) override;
 	bool GetSuspensionTravel(float& Travel) const override;
 	virtual	bool					IsHingeJoint				() override;
+	virtual	bool					HasNativeJoint				() const override { return m_joint != nullptr; }
+	virtual	float					GetNativeParam				(EParam Param, int AxisNum) override;
+	virtual	void					SetNativeParam				(EParam Param, int AxisNum, float Value) override;
+	virtual	void					SetHingeAxisDynamic			(const Fvector& Axis) override;
+	virtual	void					SetWheelAxisPlay			(float Play) override;
+	virtual	CPhysicsShell*			JointShell					() override;
 	virtual	void 					GetAxisSDfactors			(float& spring_factor,float& damping_factor,int axis_num) override;
 	virtual	void 					GetJointSDfactors			(float& spring_factor,float& damping_factor) override;
 	virtual	void					GetMaxForceAndVelocity		(float &force,float &velocity,int axis_num) override;

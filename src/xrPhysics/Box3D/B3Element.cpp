@@ -409,6 +409,14 @@ void CPHElement::Activate(const Fmatrix& transform, const Fvector& lin_vel, cons
 	set_AngularVel(ang_vel);
 	Active = true;
 	Activating = Shell && Shell->PKinematics() && m_SelfID != BI_NONE;
+
+	// As ODE SetBoneCallback: an element activated on its own in a live shell (a car door leaf
+	// leaving its closed pose) takes its bone back from whatever callback drove it meanwhile.
+	// A whole shell sets the callbacks once all of its elements are active (SetCallbacks).
+	if (Activating && Shell->isActive() && Shell->CallbacksEnabled)
+	{
+		Shell->PKinematics()->LL_GetBoneInstance(m_SelfID).set_callback(bctPhysics, Shell->GetBonesCallback(), static_cast<CPhysicsElement*>(this));
+	}
 }
 
 void CPHElement::Activate(const Fmatrix& m0, float dt01, const Fmatrix& m2, bool disable)
@@ -1020,4 +1028,72 @@ void CPHElement::net_Import(NET_Packet& P)
 	SPHNetState State;
 	State.net_Import(P);
 	set_State(State);
+}
+
+void CPHElement::WakeBody()
+{
+	Enable();
+}
+
+void CPHElement::GetBodyLocalVelocity(Fvector& Linear, Fvector& Angular) const
+{
+	if (!b3Body_IsValid(Body))
+	{
+		Linear.set(0.f, 0.f, 0.f);
+		Angular.set(0.f, 0.f, 0.f);
+		return;
+	}
+
+	Fmatrix Inverse;
+	Inverse.invert(B3Math::FromB3(b3Body_GetTransform(Body)));
+	Inverse.transform_dir(Linear, B3Math::FromB3(b3Body_GetLinearVelocity(Body)));
+	Inverse.transform_dir(Angular, B3Math::AngularFromB3(b3Body_GetAngularVelocity(Body)));
+}
+
+void CPHElement::SetBodyLocalLinearVel(const Fvector& Linear)
+{
+	if (!b3Body_IsValid(Body))
+	{
+		return;
+	}
+
+	Fvector World;
+	B3Math::FromB3(b3Body_GetTransform(Body)).transform_dir(World, Linear);
+	B3_SAFE(b3Body_SetLinearVelocity(Body, B3Math::ToB3(World)));
+}
+
+void CPHElement::SetBodyLocalAngularVel(const Fvector& Angular)
+{
+	if (!b3Body_IsValid(Body))
+	{
+		return;
+	}
+
+	Fvector World;
+	B3Math::FromB3(b3Body_GetTransform(Body)).transform_dir(World, Angular);
+	B3_SAFE(b3Body_SetAngularVelocity(Body, B3Math::AngularToB3(World)));
+}
+
+// Rodrigues in engine numbers, the space ODE rotates its bodies in (dQFromAxisAndAngle).
+void CPHElement::RotateBody(const Fvector& Axis, float Angle)
+{
+	if (!b3Body_IsValid(Body))
+	{
+		return;
+	}
+
+	Fmatrix Form = B3Math::FromB3(b3Body_GetTransform(Body));
+	const float C = std::cos(Angle);
+	const float S = std::sin(Angle);
+	for (Fvector* V : {&Form.i, &Form.j, &Form.k})
+	{
+		Fvector Cross;
+		Cross.crossproduct(Axis, *V);
+		const float Along = Axis.dotproduct(*V) * (1.f - C);
+		V->mul(C).mad(Cross, S).mad(Axis, Along);
+	}
+
+	const b3Transform Transform = B3Math::ToB3(Form);
+	const b3BodyId Id = Body;
+	B3_SAFE(b3Body_SetTransform(Id, Transform.p, Transform.q));
 }

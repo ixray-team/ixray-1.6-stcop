@@ -157,3 +157,11 @@ void CPHContact::SetBounce(float Bounce, float BounceVel)
 void CPHContact::ScaleSpringDamping(float Spring, float Damping)
 {
 }
+
+// Box3D friction is isotropic: the higher coefficient keeps both the traction and the side grip.
+void CPHContact::SetDirectionalFriction(const Fvector& Dir, float Mu, float Mu2)
+{
+	(void)Dir;
+	Contact.FrictionRead = false;
+	SetFriction(std::max(Mu, Mu2));
+}

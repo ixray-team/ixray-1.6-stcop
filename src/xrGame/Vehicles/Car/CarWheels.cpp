@@ -23,6 +23,7 @@ bool rs_car_wheel_friction_direction = false;
 
 // A wheel with zero health keeps its suspension but loses half of its grip.
 constexpr float BrokenWheelGripFactor = 0.5f;
+constexpr float BrokenWheelSpringFactor = 10.f;
 
 // A broken wheel also rolls a little worse on every surface: the surface
 // flotation factor is multiplied by this value, so the drag of an already
@@ -87,19 +88,113 @@ CCar::SWheel::SWheelCollisionParams::SWheelCollisionParams()
 		pwheel = NULL;
 }
 
-IC void CCar::SWheel::applywheelCollisionParams(const dxGeomUserData *ud,bool& do_colide,CPHContact& cphc,SGameMtl* material_1,SGameMtl* material_2)
+#ifndef IXRAY_PHYSICS_BOX3D
+namespace
 {
-	dContact& c = cphc.Native();
-	if(ud&&ud->object_callbacks&&ud->object_callbacks->HasCallback(WheellCollisionCallback))
+	void ScaleWheelContact(CPHContact& Contact, float Spring, float Damping, bool Independent, bool Broken)
 	{
-		SWheelCollisionParams	&cp	=		*((SWheelCollisionParams*)(ud->callback_data))	;
-		dSurfaceParameters		&sp	=		c.surface										;
-		//if(cp.pwheel->drive_wheel)
-			sp.mode |= dContactFDir1 | dContactMu2;
-		//else
+		if (Independent)
+		{
+			Contact.ScaleSpringDamping(Broken ? Spring * BrokenWheelSpringFactor : Spring, Damping);
+			return;
+		}
+
+		// Old wheel configs were tuned with CFM passed as both outputs of
+		// MulSprDmp. Reproduce the two CFM multiplications without aliasing ERP.
+		auto& Cfm = Contact.Native().surface.soft_cfm;
+		const float Denominator = Spring * Cfm + Damping * (1.f - Cfm);
+		if (Spring <= 0.f || Damping < 0.f || !(Denominator > 0.f) || !std::isfinite(Denominator))
+		{
+			return;
+		}
+		const float Factor = 1.f / Denominator;
+		const float Result = (Cfm * Factor) * (Factor * Spring);
+		if (Result > 0.f && std::isfinite(Result))
+		{
+			Cfm = Result;
+			// Scale the resulting stiffness only. Raising the legacy input would soften the tire.
+			if (Broken)
+			{
+				Contact.ScaleSpringDamping(BrokenWheelSpringFactor, 1.f);
+			}
+		}
+	}
+}
+
+#if defined(IXRAY_UNIT_TEST) && !defined(IXRAY_PHYSICS_BOX3D)
+bool ValidateWheelContactForTest()
+{
+	for (float Step : { 0.02f, 0.01f })
+	{
+		constexpr float Stiffness = 38400000.f;
+		constexpr float Damping = 800000.f;
+		dContact Base{};
+		Base.surface.soft_cfm = 1.f / (Step * Stiffness + Damping);
+		Base.surface.soft_erp = Step * Stiffness * Base.surface.soft_cfm;
+		auto Scale = [&](float SpringFactor, float DampingFactor, bool Independent, bool Broken = false)
+		{
+			dContact Native = Base;
+			CPHContact Contact(Native);
+			ScaleWheelContact(Contact, SpringFactor, DampingFactor, Independent, Broken);
+			return Native.surface;
+		};
+
+		// Different factors must change the two physical quantities independently.
+		const auto Scaled = Scale(0.5f, 2.f, true);
+		const float ExpectedCfm = 1.f / (Step * Stiffness * 0.5f + Damping * 2.f);
+		const float ExpectedErp = Step * Stiffness * 0.5f * ExpectedCfm;
+		if (!(std::abs(Scaled.soft_cfm / ExpectedCfm - 1.f) < 1.e-5f && std::abs(Scaled.soft_erp - ExpectedErp) < 1.e-5f))
+		{
+			return false;
+		}
+
+		for (float OldDamping : { 0.15f, 0.2f, 0.25f })
+		{
+			const auto Legacy = Scale(1.f, OldDamping, false);
+			const float Factor = OldDamping * OldDamping;
+			const auto Migrated = Scale(Factor, Factor, true);
+			if (!(Legacy.soft_erp == Base.surface.soft_erp && std::abs(Migrated.soft_erp - Legacy.soft_erp) < 1.e-5f &&
+				std::abs(Migrated.soft_cfm / Legacy.soft_cfm - 1.f) < 2.e-5f))
+			{
+				return false;
+			}
+		}
+		for (bool Independent : { false, true })
+		{
+			const float SpringFactor = Independent ? 0.04f : 1.f;
+			const float DampingFactor = Independent ? 0.04f : 0.2f;
+			const auto Intact = Scale(SpringFactor, DampingFactor, Independent);
+			const auto Broken = Scale(SpringFactor, DampingFactor, Independent, true);
+			const float Ratio = Intact.soft_cfm / Broken.soft_cfm;
+			const float SpringRatio = Ratio * Broken.soft_erp / Intact.soft_erp;
+			const float DampingRatio = Ratio * (1.f - Broken.soft_erp) / (1.f - Intact.soft_erp);
+			if (!(std::abs(SpringRatio - 10.f) < 1.e-4f && std::abs(DampingRatio - 1.f) < 1.e-4f))
+			{
+				return false;
+			}
+		}
+		const auto Invalid = Scale(0.f, 0.f, true);
+		if (Invalid.soft_cfm != Base.surface.soft_cfm || Invalid.soft_erp != Base.surface.soft_erp)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+#endif
+
+#endif
+
+IC void CCar::SWheel::applywheelCollisionParams(bool OwnerIsFirst,bool& do_colide,CPHContact& cphc,SGameMtl* material_1,SGameMtl* material_2)
+{
+	if(cphc.HasObjectCallback(OwnerIsFirst, WheellCollisionCallback))
+	{
+		SWheelCollisionParams	&cp	=		*((SWheelCollisionParams*)(cphc.GetCallbackData(OwnerIsFirst)))	;
+		float Mu = 0.f;
+		float Mu2 = 0.f;
 		// The contact normal is needed both for the physically correct wheel
 		// direction and for projecting the legacy directions onto the plane.
-		Fvector contact_normal = cast_fv(c.geom.normal);
+		Fvector contact_normal = cphc.GetNormal();
 		const bool ContactNormalValid = safe_normalize(contact_normal);
 
 		Fvector fdir{};
@@ -169,10 +264,6 @@ IC void CCar::SWheel::applywheelCollisionParams(const dxGeomUserData *ud,bool& d
 			safe_normalize(fdir);
 		}
 
-		c.fdir1[0] = fdir.x;
-		c.fdir1[1] = fdir.y;
-		c.fdir1[2] = fdir.z;
-
 		if (!(cp.buxe || cp.breaking || cp.slide))
 			cp.pwheel->tire_particle_scale = cp.pwheel->tire_particle_scale + (cp.pwheel->tire_particle_scale_min - cp.pwheel->tire_particle_scale) * 2.f * 0.4f * fixed_step;
 		else
@@ -181,8 +272,6 @@ IC void CCar::SWheel::applywheelCollisionParams(const dxGeomUserData *ud,bool& d
 			else
 				cp.pwheel->tire_particle_scale = cp.pwheel->tire_particle_scale + (cp.pwheel->tire_particle_scale_max - cp.pwheel->tire_particle_scale) * 0.5f * 0.4f * fixed_step;
 
-		const dxGeomUserData* Geom1UserData = retrieveGeomUserData(c.geom.g1);
-		const bool OwnerIsFirst = (ud == Geom1UserData);
 		SGameMtl* SurfaceMaterial = OwnerIsFirst ? material_2 : material_1;
 		cp.surface_material = SurfaceMaterial;
 		cp.surface_flotation = SurfaceMaterial ? SurfaceMaterial->fFlotationFactor : 1.f;
@@ -242,16 +331,16 @@ IC void CCar::SWheel::applywheelCollisionParams(const dxGeomUserData *ud,bool& d
 			cphc.SetFlotation(OwnerIsFirst, SurfaceMaterial, cp.surface_flotation);
 		}
 
-		sp.mu						=		MaterialFriction								;
-		sp.mu						*=		cp.mu_factor									;
+		Mu							=		MaterialFriction								;
+		Mu							*=		cp.mu_factor									;
 		if (material_2 || !material_1)
 		{
 			// Rain only wets the tire. A wheel touching or submerged in water
 			// is already handled by the water drag and must keep its grip.
 			const bool WheelInWater = LiquidSurface || (cp.pwheel && cp.pwheel->InWater);
 			if (!WheelInWater)
-				sp.mu					*=		cp.friction_rain_factor;
-			sp.mu						*=		cp.friction_nitro_factor;
+				Mu						*=		cp.friction_rain_factor;
+			Mu							*=		cp.friction_nitro_factor;
 		}
 		if (cp.pwheel->car && cp.pwheel && material_2 && material_1 && !material_2->Flags.test(SGameMtl::flPassable) && !material_1->Flags.test(SGameMtl::flPassable))
 		{
@@ -263,7 +352,7 @@ IC void CCar::SWheel::applywheelCollisionParams(const dxGeomUserData *ud,bool& d
 			// Grass is stamped only from the real ground contacts. Keep the
 			// average contact point of the current physics step; wall/water
 			// contacts are ignored.
-			const Fvector ContactNormal = cast_fv(c.geom.normal);
+			const Fvector& ContactNormal = cphc.GetNormal();
 			if (LevelContact && !LiquidSurface && fabsf(ContactNormal.y) >= 0.25f)
 			{
 				const u64 Step = physics_world()->StepsNum();
@@ -273,48 +362,54 @@ IC void CCar::SWheel::applywheelCollisionParams(const dxGeomUserData *ud,bool& d
 					cp.contact_position.set(0.f, 0.f, 0.f);
 					cp.contact_count = 0;
 				}
-				cp.contact_position.add(cast_fv(c.geom.pos));
+				cp.contact_position.add(cphc.GetPosition());
 				++cp.contact_count;
 			}
 
-			cp.pwheel->Play(cast_fv(c.geom.pos), material_1->GetID(), material_2->GetID(), !!(cp.buxe || cp.breaking || cp.slide));
+			cp.pwheel->Play(cphc.GetPosition(), material_1->GetID(), material_2->GetID(), !!(cp.buxe || cp.breaking || cp.slide));
 		}
 
 		if (!cp.pwheel->steer_wheel)
 		{
 			//if(vel_current > 0.f && vel_total > 0.f && _abs(dJointGetHinge2Param(cp.pwheel->joint->GetDJoint(), dParamVel2)) > 5.0f)
 
-			sp.mu2 = cp.pwheel->car->m_friction2_nonsteering_wheels * sp.mu;//если ведущее то 2 направления трения одно в направлении колеса другое по направлению движения
+			Mu2 = cp.pwheel->car->m_friction2_nonsteering_wheels * Mu;//если ведущее то 2 направления трения одно в направлении колеса другое по направлению движения
 		}
 		else
 		{
-			sp.mu2 = cp.pwheel->car->m_friction2_steering_wheels * sp.mu;
+			Mu2 = cp.pwheel->car->m_friction2_steering_wheels * Mu;
 			if (cp.pwheel->car->brp && (cp.pwheel->wheel_state == wheel_left || cp.pwheel->wheel_state == wheel_right))
-				sp.mu2 *= cp.pwheel->car->m_friction2_brp_boost;
+				Mu2 *= cp.pwheel->car->m_friction2_brp_boost;
 		}
 
-		sp.mu *= cp.friction_slip_factor;
-		sp.mu2 *= cp.friction2_slip_factor;
+		Mu *= cp.friction_slip_factor;
+		Mu2 *= cp.friction2_slip_factor;
 
 #if defined(DEBUG) || defined(DEBUG_DRAW)
 		if (!rs_car_anti_gravity)
 		{
 			// Without anti-gravity the car is twice as heavy; halve the tire
 			// grip so the debug test reflects the increased load.
-			sp.mu *= 0.5f;
-			sp.mu2 *= 0.5f;
+			Mu *= 0.5f;
+			Mu2 *= 0.5f;
 		}
 #endif
 
-		if (cp.pwheel->IsBroken())
+		const bool Broken = cp.pwheel->IsBroken();
+		if (Broken)
 		{
-			sp.mu *= BrokenWheelGripFactor;
-			sp.mu2 *= BrokenWheelGripFactor;
+			Mu *= BrokenWheelGripFactor;
+			Mu2 *= BrokenWheelGripFactor;
 		}
 
-		cp.current_friction_factor = sp.mu;
-		cp.current_friction2_factor = sp.mu2;
-		MulSprDmp(sp.soft_cfm,sp.soft_cfm,cp.spring_factor,cp.damping_factor)				;
+		cp.current_friction_factor = Mu;
+		cp.current_friction2_factor = Mu2;
+		cphc.SetDirectionalFriction(fdir, Mu, Mu2);
+#ifdef IXRAY_PHYSICS_BOX3D
+		cphc.ScaleSpringDamping(cp.spring_factor, cp.damping_factor);
+#else
+		ScaleWheelContact(cphc, cp.spring_factor, cp.damping_factor, cp.IndependentContactFactors, Broken);
+#endif
 	}
 }
 
@@ -335,12 +430,8 @@ void  CCar::SWheel::WheellCollisionCallback(bool& do_colide,bool bo1,CPHContact&
 		}
 	}
 
-	dContact& c = cphc.Native();
-	dxGeomUserData					*ud1			=			retrieveGeomUserData(c.geom.g1)	;
-	dxGeomUserData					*ud2			=			retrieveGeomUserData(c.geom.g2)	;
-
-	applywheelCollisionParams		(ud1,do_colide,cphc,material_1,material_2)						;
-	applywheelCollisionParams		(ud2,do_colide,cphc,material_1,material_2)						;
+	applywheelCollisionParams		(true,do_colide,cphc,material_1,material_2)						;
+	applywheelCollisionParams		(false,do_colide,cphc,material_1,material_2)						;
 }
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -367,11 +458,11 @@ void CCar::SWheel::Init()
 	R_ASSERT2(j,"No wheel joint was set for a wheel");
 	joint=j;
 	joint->SetBackRef(&joint);
-	R_ASSERT2(dJointGetType(joint->GetDJoint())==dJointTypeHinge2,"No wheel join was set for a wheel, only wheel-joint valid!!!");
+	R_ASSERT2(joint->IsWheelJoint(),"No wheel join was set for a wheel, only wheel-joint valid!!!");
 	// Remember the axis1 limits from the model before any damage logic widens
 	// them. Non-steering wheels use these to build the second play band.
-	axis1_lo_stop = dJointGetHinge2Param(joint->GetDJoint(), dParamLoStop);
-	axis1_hi_stop = dJointGetHinge2Param(joint->GetDJoint(), dParamHiStop);
+	axis1_lo_stop = joint->GetNativeParam(CPhysicsJoint::EParam::LoStop, 0);
+	axis1_hi_stop = joint->GetNativeParam(CPhysicsJoint::EParam::HiStop, 0);
 	ApplyDriveAxisVelTorque(0.f,0.f);
 	e->add_ObjectContactCallback(WheellCollisionCallback);
 	e->set_ContactCallback(NULL);
@@ -384,6 +475,15 @@ void CCar::SWheel::Init()
 		if (End == 0.f || !joint->SetSuspensionFreeDroop(End))
 		{
 			SuspensionFreeDroop = 0.f;
+		}
+	}
+	// Compression is opposite to droop, including mirrored wheel bones.
+	if (SuspensionBumpLimit > 0.f)
+	{
+		const float BumpEnd = -GetDroopAxisSign() * SuspensionBumpLimit;
+		if (BumpEnd == 0.f || !joint->SetSuspensionBumpLimit(BumpEnd))
+		{
+			SuspensionBumpLimit = 0.f;
 		}
 	}
 	e->set_ApplyByGravity(WheelGravityOverride.value_or(SuspensionFreeDroop > 0.f));
@@ -422,6 +522,7 @@ void CCar::SWheel::Load(LPCSTR section)
 	wheel_vel_factor = 1.f;
 	wheel_trq_factor = 1.f;
 	wheel_diff_power = 1.f;
+	collision_params.IndependentContactFactors = ini->read_if_exists<bool>("wheels_params", "independent_contact_factors", false);
 
 	if (ini->section_exist("wheels_params"))
 	{
@@ -441,6 +542,7 @@ void CCar::SWheel::Load(LPCSTR section)
 	}
 	if(ini->section_exist(section))
 	{
+		collision_params.IndependentContactFactors = ini->read_if_exists<bool>(section, "independent_contact_factors", collision_params.IndependentContactFactors);
 		collision_params.damping_factor	=ini->read_if_exists<float>(section,"damping_factor",collision_params.damping_factor);
 		collision_params.spring_factor	=ini->read_if_exists<float>(section,"spring_factor",collision_params.spring_factor);
 		collision_params.mu_factor		=ini->read_if_exists<float>(section,"friction_factor",collision_params.mu_factor);
@@ -469,6 +571,12 @@ void CCar::SWheel::Load(LPCSTR section)
 	if (!std::isfinite(SuspensionFreeDroop) || SuspensionFreeDroop < 0.f)
 	{
 		SuspensionFreeDroop = 0.f;
+	}
+	SuspensionBumpLimit = ini->read_if_exists<float>("wheels_params", "suspension_bump_limit", 0.f);
+	SuspensionBumpLimit = ini->read_if_exists<float>(section, "suspension_bump_limit", SuspensionBumpLimit);
+	if (!std::isfinite(SuspensionBumpLimit) || SuspensionBumpLimit <= 0.f)
+	{
+		SuspensionBumpLimit = 0.f;
 	}
 	WheelGravityOverride.reset();
 	bool Gravity;
@@ -713,13 +821,18 @@ void CCar::SWheel::Play(Fvector c_pos, u16 m1_id, u16 m2_id, bool tire_fulleffec
 					particle_xform.i.mul(tire_particle_scale);//тут можно немного увеличить или уменьшить партиклы скольжения колеса
 					particle_xform.c = particle_c;
 
-					const char* ParticleName = car->GetTireParticle(ContactSurface);
+					// A submerged wheel uses the water surface particle even
+					// when its physical contact is with the ground below.
+					const char* ParticleName = car->GetTireParticle(Surface);
+					// Water effects stay on the water plane instead of
+					// inheriting the car velocity and turning sideways.
+					const bool ApplyParentMotionOverride = Surface != TireSurfaceWater;
 					if (ParticleName && *ParticleName)
-						Level().ph_commander().add_call(new CPHOnesCondition(), new CCarParticlesPlayCall(particle_xform, velocity, ParticleName));
+						Level().ph_commander().add_call(new CPHOnesCondition(), new CCarParticlesPlayCall(particle_xform, velocity, ParticleName, ApplyParentMotionOverride));
 					else if (!mtl_pair->CollideParticles.empty())
-						Level().ph_commander().add_call(new CPHOnesCondition(), new CCarParticlesPlayCall(particle_xform, velocity, *mtl_pair->CollideParticles[::Random.randI(0, mtl_pair->CollideParticles.size())]));
+						Level().ph_commander().add_call(new CPHOnesCondition(), new CCarParticlesPlayCall(particle_xform, velocity, *mtl_pair->CollideParticles[::Random.randI(0, mtl_pair->CollideParticles.size())], ApplyParentMotionOverride));
 					else
-						Level().ph_commander().add_call(new CPHOnesCondition(), new CCarParticlesPlayCall(particle_xform, velocity, "phy_fx\\generic_body_dust_01"));
+						Level().ph_commander().add_call(new CPHOnesCondition(), new CCarParticlesPlayCall(particle_xform, velocity, "phy_fx\\generic_body_dust_01", ApplyParentMotionOverride));
 				}
 			}
 			if (tire_sounds)
@@ -784,27 +897,27 @@ void CCar::SWheel::Neutral()
 float CCar::SWheel::GetDriveAngleRate()
 {
 	if (!joint) return 0.0f;
-	return dJointGetHinge2Angle2Rate(joint->GetDJoint());
+	return joint->GetAxisAngleRate(1);
 }
 float CCar::SWheel::GetSteerAngleRate()
 {
 	if (!joint) return 0.0f;
-	return dJointGetHinge2Angle1Rate(joint->GetDJoint());
+	return joint->GetAxisAngleRate(0);
 }
 float CCar::SWheel::GetSteerAngle()
 {
 	if (!joint) return 0.0f;
-	return dJointGetHinge2Angle1(joint->GetDJoint());
+	return joint->GetAxisAngle(0);
 }
 void CCar::SWheel::ApplyDriveAxisTorque(float torque)
 {
 	if(!joint) return;
-	dJointSetHinge2Param(joint->GetDJoint(), dParamFMax2,torque);//car->m_axle_friction
+	joint->SetNativeParam(CPhysicsJoint::EParam::MaxForce, 1, torque);//car->m_axle_friction
 }
 void CCar::SWheel::ApplyDriveAxisVel(float vel)
 {
 	if(!joint) return;
-	dJointSetHinge2Param(joint->GetDJoint(), dParamVel2, vel);
+	joint->SetNativeParam(CPhysicsJoint::EParam::Velocity, 1, vel);
 }
 
 
@@ -817,13 +930,13 @@ void CCar::SWheel::ApplyDriveAxisVelTorque(float vel,float torque)
 void CCar::SWheel::ApplySteerAxisVel(float vel)
 {
 	if(!joint) return;
-	dJointSetHinge2Param(joint->GetDJoint(), dParamVel, vel);
+	joint->SetNativeParam(CPhysicsJoint::EParam::Velocity, 0, vel);
 }
 
 void CCar::SWheel::ApplySteerAxisTorque(float torque)
 {
 	if(!joint) return;
-	dJointSetHinge2Param(joint->GetDJoint(), dParamFMax, torque);
+	joint->SetNativeParam(CPhysicsJoint::EParam::MaxForce, 0, torque);
 }
 
 void CCar::SWheel::ApplySteerAxisVelTorque(float vel,float torque)
@@ -835,12 +948,12 @@ void CCar::SWheel::ApplySteerAxisVelTorque(float vel,float torque)
 void CCar::SWheel::SetSteerHiLimit(float hi)
 {
 	if(!joint) return;
-	dJointSetHinge2Param(joint->GetDJoint(), dParamHiStop, hi);
+	joint->SetNativeParam(CPhysicsJoint::EParam::HiStop, 0, hi);
 }
 void CCar::SWheel::SetSteerLoLimit(float lo)
 {
 	if(!joint) return;
-	dJointSetHinge2Param(joint->GetDJoint(), dParamLoStop, lo);
+	joint->SetNativeParam(CPhysicsJoint::EParam::LoStop, 0, lo);
 }
 void CCar::SWheel::SetSteerLimits(float hi,float lo)
 {
@@ -905,12 +1018,11 @@ void CCar::SWheel::UpdateAxisPlay()
 	if (!joint)
 		return;
 
-	dJointID dj = joint->GetDJoint();
-	if (!dj || dJointGetType(dj) != dJointTypeHinge2)
+	if (!joint->HasNativeJoint() || !joint->IsWheelJoint())
 		return;
 
 	const float Play = GetAxisPlay();
-	dJointSetHinge2AxisPlay(dj, Play);
+	joint->SetWheelAxisPlay(Play);
 
 	// Steering wheels already move around axis1 through the steering motor and
 	// its limits, so their stops must stay under the steering logic. They also
@@ -923,8 +1035,8 @@ void CCar::SWheel::UpdateAxisPlay()
 
 	if (Play > 0.f)
 	{
-		dJointSetHinge2Param(dj, dParamLoStop, axis1_lo_stop - Play);
-		dJointSetHinge2Param(dj, dParamHiStop, axis1_hi_stop + Play);
+		joint->SetNativeParam(CPhysicsJoint::EParam::LoStop, 0, axis1_lo_stop - Play);
+		joint->SetNativeParam(CPhysicsJoint::EParam::HiStop, 0, axis1_hi_stop + Play);
 
 		// Joint building copies the bone friction to both hinge2 axes, and a
 		// model may also set joint_force on the wheel bone. Car code owns this
@@ -932,12 +1044,12 @@ void CCar::SWheel::UpdateAxisPlay()
 		// a nonzero one. While the stops were equal ODE ignored it; with the
 		// band open it would brake the loose axis and swallow the play. The
 		// motor is inert again once the stops coincide, so it is not restored.
-		dJointSetHinge2Param(dj, dParamFMax, 0.f);
+		joint->SetNativeParam(CPhysicsJoint::EParam::MaxForce, 0, 0.f);
 	}
 	else
 	{
-		dJointSetHinge2Param(dj, dParamLoStop, axis1_lo_stop);
-		dJointSetHinge2Param(dj, dParamHiStop, axis1_hi_stop);
+		joint->SetNativeParam(CPhysicsJoint::EParam::LoStop, 0, axis1_lo_stop);
+		joint->SetNativeParam(CPhysicsJoint::EParam::HiStop, 0, axis1_hi_stop);
 	}
 }
 
@@ -1222,7 +1334,7 @@ float CCar::SWheelDrive::ASpeed()
 {
 	CPhysicsJoint* J=pwheel->joint;
 	if(!J) return 0.f;
-	return ((dJointGetHinge2Angle2Rate(J->GetDJoint()))*pos_fvd)* gear_factor;//dFabs
+	return ((J->GetAxisAngleRate(1))*pos_fvd)* gear_factor;//dFabs
 }
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 void CCar::SWheelSteer::Init()
@@ -1247,7 +1359,7 @@ void CCar::SWheelSteer::Init()
 	pos_right=pos_right>0.f ? -1.f : 1.f;
 	float steering_torque = pKinematics->LL_UserData()->read_if_exists<float>("car_definition", "steering_torque", 1.0f);
 	pwheel->ApplySteerAxisTorque(steering_torque);
-	dJointSetHinge2Param(pwheel->joint->GetDJoint(), dParamFudgeFactor, (1.f/steering_torque) * 70.f);
+	pwheel->joint->SetNativeParam(CPhysicsJoint::EParam::FudgeFactor, 0, (1.f/steering_torque) * 70.f);
 	pwheel->ApplySteerAxisVel(0.f);
 	limited=false;
 	pwheel->steer_wheel = true;
@@ -1261,11 +1373,10 @@ void CCar::SWheelSteer::Init()
 void CCar::SWheelSteer::SyncJointParams()
 {
 	if (!pwheel->joint) return;
-	dJointID Joint = pwheel->joint->GetDJoint();
 	// The hinge motor caches the global ODE CFM at joint creation. Refresh it
 	// so a runtime ph_frequency change also affects the steering motor. The
 	// limit stops stay hard (ERP 1, CFM 0) and are deliberately not touched.
-	dJointSetHinge2Param(Joint, dParamCFM, world_cfm);
+	pwheel->joint->SetNativeParam(CPhysicsJoint::EParam::CFM, 0, world_cfm);
 }
 
 void CCar::SWheelSteer::SteerRight()
@@ -1392,11 +1503,10 @@ void CCar::SWheelSteer::Limit()
 	CPhysicsJoint* J=pwheel->joint;
 	if(!J) return;
 	pwheel->wheel_state = wheel_limit;
-	dJointID joint=J->GetDJoint();
 	if(!limited)
 	{
-		dReal angle = dJointGetHinge2Angle1(joint);
-		if(dFabs(angle)<M_PI/180.f)
+		float angle = J->GetAxisAngle(0);
+		if(std::abs(angle)<M_PI/180.f)
 		{
 			pwheel->SetSteerLimits(0.f,0.f);
 			pwheel->ApplySteerAxisVel(0.f);

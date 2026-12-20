@@ -2,7 +2,7 @@
 #include "pch_script.h"
 #include "ai_space.h"
 #include "object_factory.h"
-#include "../xrPhysics/ODE/PHWorld.h"
+#include "../xrPhysics/IPHWorld.h"
 #include "ai/monsters/ai_monster_squad_manager.h"
 #include "../xrEngine/string_table.h"
 

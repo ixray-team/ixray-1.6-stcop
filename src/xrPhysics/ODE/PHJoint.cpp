@@ -188,6 +188,7 @@ void CPHJoint::CreateHinge2()
 	dJointSetHinge2Param(m_joint, dParamSuspensionERP, m_erp);
 	dJointSetHinge2Param(m_joint, dParamSuspensionCFM, m_cfm);
 	dJointSetHinge2Param(m_joint, dParamSuspensionFreeDroop, SuspensionFreeDroop);
+	dJointSetHinge2Param(m_joint, dParamSuspensionBumpLimit, SuspensionBumpLimit);
 	//dJointSetHinge2Param(m_joint, dParamStopERP, 1.f);
 	//dJointSetHinge2Param(m_joint, dParamStopCFM,0.f);
 	dJointSetHinge2Param(m_joint, dParamStopERP,axes[0].erp);
@@ -204,6 +205,20 @@ bool CPHJoint::SetSuspensionFreeDroop(float SignedDistance)
 	if (m_joint)
 	{
 		dJointSetHinge2Param(m_joint, dParamSuspensionFreeDroop, SuspensionFreeDroop);
+	}
+	return true;
+}
+
+bool CPHJoint::SetSuspensionBumpLimit(float SignedDistance)
+{
+	if (eType != hinge2)
+	{
+		return false;
+	}
+	SuspensionBumpLimit = SignedDistance;
+	if (m_joint)
+	{
+		dJointSetHinge2Param(m_joint, dParamSuspensionBumpLimit, SuspensionBumpLimit);
 	}
 	return true;
 }
@@ -1611,3 +1626,77 @@ bool CPHJoint::IsHingeJoint()
 {
 	return dJointGetType(GetDJoint()) == dJointTypeHinge;
 }
+
+static int NativeParam(CPhysicsJoint::EParam Param, int AxisNum)
+{
+	int Base = dParamLoStop;
+	switch (Param)
+	{
+	case CPhysicsJoint::EParam::LoStop: Base = dParamLoStop; break;
+	case CPhysicsJoint::EParam::HiStop: Base = dParamHiStop; break;
+	case CPhysicsJoint::EParam::Velocity: Base = dParamVel; break;
+	case CPhysicsJoint::EParam::MaxForce: Base = dParamFMax; break;
+	case CPhysicsJoint::EParam::FudgeFactor: Base = dParamFudgeFactor; break;
+	case CPhysicsJoint::EParam::CFM: Base = dParamCFM; break;
+	}
+	return Base + AxisNum * dParamGroup;
+}
+
+float CPHJoint::GetNativeParam(EParam Param, int AxisNum)
+{
+	if (m_joint == nullptr)
+	{
+		return 0.f;
+	}
+
+	switch (dJointGetType(m_joint))
+	{
+	case dJointTypeHinge:
+		return dJointGetHingeParam(m_joint, NativeParam(Param, AxisNum));
+	case dJointTypeHinge2:
+		return dJointGetHinge2Param(m_joint, NativeParam(Param, AxisNum));
+	default:
+		return 0.f;
+	}
+}
+
+void CPHJoint::SetNativeParam(EParam Param, int AxisNum, float Value)
+{
+	if (m_joint == nullptr)
+	{
+		return;
+	}
+
+	switch (dJointGetType(m_joint))
+	{
+	case dJointTypeHinge:
+		dJointSetHingeParam(m_joint, NativeParam(Param, AxisNum), Value);
+		break;
+	case dJointTypeHinge2:
+		dJointSetHinge2Param(m_joint, NativeParam(Param, AxisNum), Value);
+		break;
+	default:
+		break;
+	}
+}
+
+void CPHJoint::SetHingeAxisDynamic(const Fvector& Axis)
+{
+	if (m_joint != nullptr && dJointGetType(m_joint) == dJointTypeHinge)
+	{
+		dJointSetHingeAxis(m_joint, Axis.x, Axis.y, Axis.z);
+	}
+}
+
+void CPHJoint::SetWheelAxisPlay(float Play)
+{
+	if (m_joint != nullptr && dJointGetType(m_joint) == dJointTypeHinge2)
+	{
+		dJointSetHinge2AxisPlay(m_joint, Play);
+	}
+}
+
+CPhysicsShell* CPHJoint::JointShell()
+{
+	return pShell;
+}

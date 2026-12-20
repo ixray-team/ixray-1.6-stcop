@@ -33,6 +33,16 @@ IPHWorld* physics_world()
 	return services != nullptr && services->Physics != nullptr ? services->Physics : ph_world;
 }
 
+IPHWorld* GetCurrentPhysicsWorld()
+{
+	return ph_world;
+}
+
+void SetCurrentPhysicsWorld(IPHWorld* World)
+{
+	ph_world = static_cast<CPHWorld*>(World);
+}
+
 void  create_physics_world(bool mt, CObjectSpace* os, CObjectList* lo)
 {
 	CPHWorld* world = new CPHWorld();

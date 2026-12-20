@@ -7,6 +7,12 @@
 #include "../Include/xrRender/Kinematics.h"
 #include "../xrPhysics/ODE/PHElement.h"
 
+namespace
+{
+	// Relative tolerance around the current gear's maximum wheel speed.
+	constexpr float CarWheelMaxSpeedTolerance = 0.01f;
+}
+
 void CCar::DrawCarInfo()
 {
 	if (!m_pPhysicsShell || !OwnerActor())
@@ -254,37 +260,51 @@ void CCar::DrawCarInfo()
 				Font->OutNext("global_angular_velocity:  %f", AngularVelocityWheel.magnitude());
 			}
 
-			dJointID Joint = Wheel.joint->GetDJoint();
-			if (!Joint)
+			CPhysicsJoint* Joint = Wheel.joint;
+			if (!Joint->HasNativeJoint())
 			{
 				continue;
 			}
 			Font->OutNext("torque_by_engine:         %f", Wheel.EngineTorque);
-			Font->OutNext("applied_torque_limit:     %f", dJointGetHinge2Param(Joint, dParamFMax2));
+			Font->OutNext("applied_torque_limit:     %f", Joint->GetNativeParam(CPhysicsJoint::EParam::MaxForce, 1));
 			Font->OutNext("diff_power:               %f", Wheel.wheel_diff_power);
 			Font->OutNext("diff_slip:                %f", Wheel.collision_params.diff_slip);
-			Font->OutNext("velocity_by_engine_max:   %f", dJointGetHinge2Param(Joint, dParamVel2));
-			Font->OutNext("velocity_current:         %f", dJointGetHinge2Angle2Rate(Joint));
+			Font->OutNext("velocity_by_engine_max:   %f", Joint->GetNativeParam(CPhysicsJoint::EParam::Velocity, 1));
+			const float WheelSpeed = Joint->GetAxisAngleRate(1);
+			const float WheelGearFactor = (m_ref_radius > EPS && Wheel.NominalRadius() > EPS)
+				? Wheel.NominalRadius() / m_ref_radius
+				: 1.f;
+			const float GearMaxWheelSpeed = fabsf(RefWheelMaxSpeed() / WheelGearFactor * Wheel.wheel_vel_factor);
+			if (GearMaxWheelSpeed > EPS)
+			{
+				const float Tolerance = GearMaxWheelSpeed * CarWheelMaxSpeedTolerance;
+				if (fabsf(WheelSpeed) > GearMaxWheelSpeed + Tolerance)
+					Font->SetColor(color_rgba(255, 0, 0, 255));
+				else if (fabsf(WheelSpeed) >= GearMaxWheelSpeed - Tolerance)
+					Font->SetColor(color_rgba(255, 165, 0, 255));
+			}
+			Font->OutNext("velocity_current:         %f", WheelSpeed);
+			Font->SetColor(color_rgba(0, 255, 0, 255));
 			if (Wheel.max_control_velocity > 0.f)
 				Font->OutNext("velocity_maximum:         %f", Wheel.max_control_velocity);
 
-			Font->OutNext("steering_angle:           %f", dJointGetHinge2Angle1(Joint));
-			Font->OutNext("steering_velocity:        %f", dJointGetHinge2Angle1Rate(Joint));
-			Font->OutNext("steering_velocity_max:    %f", dJointGetHinge2Param(Joint, dParamVel));
-			Font->OutNext("steering_torque:          %f", dJointGetHinge2Param(Joint, dParamFMax));
-			dVector3 SteerAxis, SpinAxis;
-			dJointGetHinge2Axis1(Joint, SteerAxis);
-			dJointGetHinge2Axis2(Joint, SpinAxis);
+			Font->OutNext("steering_angle:           %f", Joint->GetAxisAngle(0));
+			Font->OutNext("steering_velocity:        %f", Joint->GetAxisAngleRate(0));
+			Font->OutNext("steering_velocity_max:    %f", Joint->GetNativeParam(CPhysicsJoint::EParam::Velocity, 0));
+			Font->OutNext("steering_torque:          %f", Joint->GetNativeParam(CPhysicsJoint::EParam::MaxForce, 0));
+			Fvector SteerAxis, SpinAxis;
+			Joint->GetAxisDirDynamic(0, SteerAxis);
+			Joint->GetAxisDirDynamic(1, SpinAxis);
 			float Travel;
 			if (Wheel.joint->GetSuspensionTravel(Travel))
 			{
-				Font->OutNext("suspension_travel:        %+.3f m (free %.3f m)", Wheel.GetDroopAxisSign() * Travel, Wheel.SuspensionFreeDroop);
+				Font->OutNext("suspension_travel:        %+.3f m (free %.3f m, bump %.3f m)", Wheel.GetDroopAxisSign() * Travel, Wheel.SuspensionFreeDroop, Wheel.SuspensionBumpLimit);
 			}
 			Font->OutNext("steering_axis_dot:        %f",
-				SteerAxis[0] * SpinAxis[0] + SteerAxis[1] * SpinAxis[1] + SteerAxis[2] * SpinAxis[2]);
+				SteerAxis.dotproduct(SpinAxis));
 			Font->OutNext("steering_axis_play:       %f", Wheel.GetAxisPlay());
-			Font->OutNext("steering_limit_lo:        %f", dJointGetHinge2Param(Joint, dParamLoStop));
-			Font->OutNext("steering_limit_hi:        %f", dJointGetHinge2Param(Joint, dParamHiStop));
+			Font->OutNext("steering_limit_lo:        %f", Joint->GetNativeParam(CPhysicsJoint::EParam::LoStop, 0));
+			Font->OutNext("steering_limit_hi:        %f", Joint->GetNativeParam(CPhysicsJoint::EParam::HiStop, 0));
 			Font->OutNext("breaking_torque:          %f", Wheel.BrakeTorque);
 
 			if (m_break_abs)
