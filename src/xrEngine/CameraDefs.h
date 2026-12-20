@@ -50,7 +50,8 @@ enum ECameraStyle
 };
 #endif
 
-enum ECamEffectorType		{
+enum ECamEffectorType : u32
+{
 	cefDemo		=0,
 	cefNext
 };
