@@ -20,7 +20,10 @@
 #include "../../xrUI/UIFontDefines.h"
 #include "../../xrUI/UIHelper.h"
 
-extern CUIGameCustom* CurrentGameUI() {return HUD().GetGameUI();}
+CUIGameCustom* CurrentGameUI()
+{
+	return g_hud ? HUD().GetGameUI() : nullptr;
+}
 
 //--------------------------------------------------------------------
 CHUDManager::CHUDManager() : pUIGame(nullptr), m_pHUDTarget(new CHUDTarget())
