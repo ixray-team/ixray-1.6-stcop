@@ -16,7 +16,7 @@ The model cards read the same two visual paths used by the preview. Click a pict
 
 ## Sending a panel to ImGui
 
-Pass a table with `title`, `status`, optional `key` and `cancel` key codes, and consecutive rows to `placement.panel_show(table)`. It returns false when unavailable. The engine copies the view. Start a tab with `kind = "tab"` and a unique label. Put an optional `search` row first in a tab to filter `item` or `card` rows by label and value. Set top-level `focus` to a tab label to switch to it. For a catalogue the first tab's `value` and `detail` label the two item actions.
+Pass a table with `title`, `status`, optional `key` and `cancel` key codes, and consecutive rows to `placement.panel_show(table)`. It returns false when unavailable. The engine copies the view. Start a tab with `kind = "tab"` and a unique label. Put an optional `search` row first in a tab to filter `item` or `card` rows by label and value. Set `detail` on a numeric, time or toggle row to show help when the pointer rests over the setting. Set top-level `focus` to a tab label to switch to it. For a catalogue the first tab's `value` and `detail` label the two item actions.
 
 | Row kind | Data beyond the label | Value returned on interaction |
 | --- | --- | --- |
@@ -27,7 +27,7 @@ Pass a table with `title`, `status`, optional `key` and `cancel` key codes, and 
 | `select` | Optional second line in `detail`, `selected = 1` for the current entry | `click` |
 | `name` | Top-level `name` sets the initial text. Change `edit_id` to start another edit | See `action` |
 | `action` | Optional `same = 1` for inline controls, `tag` of `primary` or `danger`. Set `value = "name"` to submit the text | `click` or `name ` followed by the edit in Windows-1251 |
-| `open`, `save` | `value` selects `txt` (default), `layout` or `pfint`. Supply raw text in `payload` for save | `data ` followed by bytes, `saved`, `cancel` or `failed` |
+| `open`, `save` | `value` selects `txt` (default), `layout` or `pfint`. Supply raw text in `payload` for save | `data ` followed by bytes, `saved`, `cancel`, `dialog_error`, `extension_error`, `size_error` or `failed` |
 | `bind` | Current label in `value`, top-level `prompt` and `reset` | Key code or `reset` |
 | `toggle` | 0 or 1 in `number` | 0 or 1 |
 | `number` | `number`, `low`, `high`, optional `value = "int"` | Numeric string on release |
@@ -37,6 +37,8 @@ Poll `placement.panel_poll()` during game updates. An empty string means no even
 
 ## File exchange and overlays
 
-Use `placement.menu_show(table)`, `placement.menu_poll()` and `placement.menu_close()` in the main menu. Close the panel when leaving the parent screen. This panel has a lifetime independent of a loaded level. The system picker chooses the path. Only the text passes through Lua. Keep the extension in the save name. Files must be nonempty and at most 256 KiB with no embedded NUL. Validate the received content and its sections before applying anything. Parse only the first space to separate the row index, preserving all line endings in the remaining payload.
+Use `placement.menu_show(table)`, `placement.menu_poll()` and `placement.menu_close()` in the main menu. Close the panel when leaving the parent screen. This panel has a lifetime independent of a loaded level. The system picker chooses the path. Deploy the matching Windows SDL3 DLL with dialog support. On `dialog_error`, check the game log for the SDL error. Only the text passes through Lua. Keep the extension in the save name. Files must be nonempty and at most 256 KiB with no embedded NUL. Validate the received content and its sections before applying anything. Parse only the first space to separate the row index, preserving all line endings in the remaining payload.
 
-For a passive in-game overlay, call `placement.overlay_show(table)` with a `title`, `status` and a single `hint` row, or a sequence of `sector` rows with labels. Sectors start at the top and proceed clockwise. Mark one row with `selected = 1`. Implement the gesture with the input callback, then call `placement.panel_close()` and release the token before opening a modal panel. Revalidate the target on release, especially when confirming removal.
+For a scripted dialog that handles relative mouse motion, call `window:SetNeedCursor(false)` before `ShowDialog`. This opts that window out of showing and centring the game cursor. Other dialogs keep the default behaviour.
+
+For a passive in-game overlay, call `placement.overlay_show(table)` with a `title`, `status` and a single `hint` row, or a sequence of `sector` rows with labels. Alternatively, use consecutive `shortcut` rows for a top-right legend. Set each key caption in `label`, the action in `value` and an optional state in `detail`. The top-level `prompt` labels the mode. The first row’s `tag` can be `success` or `danger` for the status colour. Republish only when the text changes. Sectors start at the top and proceed clockwise. Mark one row with `selected = 1`. Implement the gesture with the input callback, then call `placement.panel_close()` and release the token before opening a modal panel. Revalidate the target on release, especially when confirming removal.

@@ -17,6 +17,7 @@ typedef CALLBACKS::iterator			CALLBACK_IT;
 private:
 			CALLBACKS			m_callbacks;
 	bool StopMovement = true;
+	bool CursorRequested = true;
 virtual void				SendMessage			(CUIWindow* pWnd, s16 msg, void* pData = NULL) override;
 			SCallbackInfo*		NewCallback			();
 protected:
@@ -25,6 +26,9 @@ protected:
 public:
 	void SetStopAnyMove(bool Stop) { StopMovement = Stop; }
 	bool StopAnyMove() override { return StopMovement; }
+	void SetNeedCursor(bool Enabled) { CursorRequested = Enabled; }
+	bool NeedCursor() const override { return CursorRequested; }
+	bool NeedCenterCursor() const override { return CursorRequested; }
 
 			void				Register			(CUIWindow* pChild);
 			void				Register			(CUIWindow* pChild, const char* name);
