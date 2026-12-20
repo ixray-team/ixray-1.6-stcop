@@ -5,11 +5,13 @@
 
 namespace ScriptPlacement
 {
+struct Thumbnail;
+struct FileSelection;
 class Panel final : public IImGuiModal
 {
 public:
 	~Panel() override { Close(); }
-	bool Publish(const luabind::object& Data);
+	bool Publish(const luabind::object& Data, bool Passive = false);
 	const char* Poll();
 	void Dismiss();
 	void DrawModal() override;
@@ -21,7 +23,9 @@ private:
 		xr_string Label;
 		xr_string Value;
 		xr_string Detail;
-		xr_string Search;
+		xr_string Search, Model, Payload, Tag;
+		bool Inline = false;
+		bool Selected = false;
 		float Number = 0.f;
 		float Low = 0.f;
 		float High = 1.f;
@@ -29,6 +33,18 @@ private:
 	void DrawRow(Row& Item, int Index);
 	void Send(int Index, const char* Value);
 	int Pressed();
+	void DrawOverlay();
+	void DrawGrid(size_t Begin, size_t End, const xr_string& Needle);
+	void DrawCard(Row& Item, int Index, float Width);
+	void BeginFile(Row& Item, int Index);
+	void PollFile();
+	xr_shared_ptr<FileSelection> Dialog;
+	xr_map<xr_string, xr_shared_ptr<Thumbnail>> Images;
+	int PendingImages = 0;
+	bool Overlay = false;
+	xr_string Caption, Focus;
+	char Name[257]{};
+	xr_string EditId;
 
 	xrCriticalSection Lock;
 	xr_vector<Row> Rows;

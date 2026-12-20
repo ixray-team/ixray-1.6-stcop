@@ -98,9 +98,9 @@ local function show_panel()
     panel = placement.panel_show({
         title = "Object placement", status = "Use to place, wheel to rotate, Escape to cancel.",
         cancel = DIK_keys.DIK_ESCAPE,
-        {kind = "tab", label = "Call of Pripyat"},
-        {kind = "button", label = "Place stool"},
-        {kind = "button", label = "Place bucket"}
+        {kind = "tab", label = "Call of Pripyat", detail = "Place"},
+        {kind = "card", label = "Stool", model = system_ini():r_string(sections.stool, "visual")},
+        {kind = "card", label = "Bucket", model = system_ini():r_string(sections.bucket, "visual")}
     })
     if not panel then SemiLog("Placement panel unavailable. Use sample_place stool or sample_place bucket.") end
 end
@@ -111,9 +111,9 @@ local function tick()
         local event = placement.panel_poll()
         if event == "0 close" then
             close_panel()
-        elseif event == "2 click" or event == "3 click" then
+        elseif event == "2 place" or event == "3 place" then
             close_panel()
-            start({event == "2 click" and "stool" or "bucket"})
+            start({event == "2 place" and "stool" or "bucket"})
         end
     else
         update()

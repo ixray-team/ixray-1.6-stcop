@@ -4,7 +4,7 @@
 class ENGINE_API IImGuiModal
 {
 public:
-	bool Open();
+	bool Open(bool Capture = true);
 	void Close();
 	virtual void DrawModal() = 0;
 

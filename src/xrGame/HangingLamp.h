@@ -7,6 +7,7 @@
 #pragma once
 
 #include "GameObject.h"
+#include <atomic>
 #include "PhysicsShellHolder.h"
 #include "PHSkeleton.h"
 #include "../xrScripts/script_export_space.h"
@@ -28,6 +29,7 @@ private:
 	u16				light_bone;
 	u16				ambient_bone;
 
+	std::atomic<u8> PendingLighting{0};
 	ref_light		light_render;
 	ref_light		light_ambient;
 	CLAItem*		lanim;
@@ -47,6 +49,8 @@ private:
 public:
 					CHangingLamp	();
 	virtual ~CHangingLamp	() override;
+	XPROPERTY(LuaCallable, Name="set_lighting_features")
+	bool SetLightingFeatures(bool Shadows, bool Volumetric);
 	XPROPERTY(LuaCallable, Name="turn_on")
 	void			TurnOn			();
 	XPROPERTY(LuaCallable, Name="turn_off")

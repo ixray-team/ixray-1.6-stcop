@@ -425,6 +425,13 @@ void CUIActorMenu::script_register(lua_State *L)
 				.def("SetActiveDialog", &CUIPdaWnd::SetActiveDialog)
 				.def("GetActiveDialog", &CUIPdaWnd::GetActiveDialog)
 				.def("GetActiveSection", &CUIPdaWnd::GetActiveSection)
+				.def("ShowPositionOnMap", +[](CUIPdaWnd* Window, const char* LevelName, const Fvector& Position)
+				{
+					if (Window && LevelName && *LevelName && _valid(Position))
+					{
+						Window->ShowRecordOnMap(shared_str(LevelName), Position);
+					}
+				})
 				.def("GetTabControl", &CUIPdaWnd::GetTabControl)
 				.def("SwitchZoom", &pda_switch_zoom),
 
