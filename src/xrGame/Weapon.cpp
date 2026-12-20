@@ -1829,7 +1829,7 @@ void CWeapon::UpdateCL()
 	if (!IsZoomed() && m_bIsAimStarted)
 		m_bIsAimStarted = false;
 
-	if (ParentIsActor())
+	if (ParentIsActor() && m_pInventory && m_pInventory->ActiveItem() == this)
 	{
 		if (TWeaponNightVision* NightVision = GetComponent<TWeaponNightVision>())
 		{
