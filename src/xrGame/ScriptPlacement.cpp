@@ -415,6 +415,35 @@ static bool ShowPanel(const luabind::object& Data)
 {
 	return Available() && !OwnerToken() && Current().Browser.Publish(Data);
 }
+static xr_shared_ptr<Panel> Menu;
+static bool ShowMenu(const luabind::object& Data)
+{
+	if (g_dedicated_server || !psDeviceFlags.test(rsR4))
+	{
+		return false;
+	}
+	if (!Menu)
+	{
+		Menu = xr_make_shared<Panel>();
+	}
+	return Menu->Publish(Data);
+}
+static const char* PollMenu()
+{
+	return Menu ? Menu->Poll() : "";
+}
+static void CloseMenu()
+{
+	if (Menu)
+	{
+		Menu->Dismiss();
+		Menu.reset();
+	}
+}
+static bool ShowOverlay(const luabind::object& Data)
+{
+	return Available() && Current().Browser.Publish(Data, true);
+}
 static const char* PollPanel()
 {
 	return Available() ? Current().Browser.Poll() : "";
@@ -436,6 +465,6 @@ void Register(lua_State* State)
 					  .def("tint", &Handle::Tint)
 					  .def("move", &Handle::Move)
 					  .def("line", &Handle::Line)];
-	module(State, "placement")[def("panel_show", &ShowPanel), def("panel_poll", &PollPanel), def("panel_close", &ClosePanel), def("available", &Available), def("add_ogf", &Model), def("add_line", &Line), def("add_marker", &Marker), def("clear_owner", &Clear), def("input_owner", &OwnerToken), def("capture_input", &Capture), def("release_input", &Uncapture), def("key_down", &Held), def("rotation", &Rotation), def("move", &Move), def("visible", &Visible), def("set_visible", &SetVisible)];
+	module(State, "placement")[def("panel_show", &ShowPanel), def("overlay_show", &ShowOverlay), def("menu_show", &ShowMenu), def("menu_poll", &PollMenu), def("menu_close", &CloseMenu), def("panel_poll", &PollPanel), def("panel_close", &ClosePanel), def("available", &Available), def("add_ogf", &Model), def("add_line", &Line), def("add_marker", &Marker), def("clear_owner", &Clear), def("input_owner", &OwnerToken), def("capture_input", &Capture), def("release_input", &Uncapture), def("key_down", &Held), def("rotation", &Rotation), def("move", &Move), def("visible", &Visible), def("set_visible", &SetVisible)];
 }
 } // namespace ScriptPlacement

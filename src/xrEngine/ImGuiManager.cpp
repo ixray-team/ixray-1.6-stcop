@@ -17,18 +17,27 @@ namespace
 {
 xrCriticalSection ModalLock;
 IImGuiModal* ActiveModal = nullptr;
+bool ModalOwnsInput = false;
 }
 
-bool IImGuiModal::Open()
+bool IImGuiModal::Open(bool Capture)
 {
 #if defined(DEBUG_DRAW) && defined(IXR_WINDOWS)
 	xrCriticalSectionGuard Guard(&ModalLock);
-	if (ActiveModal == this)
+	if (ActiveModal == this && ModalOwnsInput == Capture)
+	{
 		return true;
-	if (ActiveModal || !GImGUIManager || GImGUIManager->IsCapturingInputs())
+	}
+	if ((ActiveModal && ActiveModal != this) || !GImGUIManager || (GImGUIManager->IsCapturingInputs() && !ModalOwnsInput))
+	{
 		return false;
+	}
 	ActiveModal = this;
-	GImGUIManager->SetCaptureInputs(true);
+	if (Capture != ModalOwnsInput)
+	{
+		GImGUIManager->SetCaptureInputs(Capture);
+	}
+	ModalOwnsInput = Capture;
 	return true;
 #else
 	return false;
@@ -41,8 +50,11 @@ void IImGuiModal::Close()
 	if (ActiveModal != this)
 		return;
 	ActiveModal = nullptr;
-	if (GImGUIManager)
+	if (GImGUIManager && ModalOwnsInput)
+	{
 		GImGUIManager->SetCaptureInputs(false);
+	}
+	ModalOwnsInput = false;
 }
 
 
@@ -354,7 +366,7 @@ bool CImGuiManager::IsButtonHeld(bool IsMiddle) const
 void CImGuiManager::UpdateCapture()
 {
 	xrCriticalSectionGuard Guard(&ModalLock);
-	if (!ActiveModal && ImGui::IsKeyDown(ImGuiMod_Alt))
+	if (!ModalOwnsInput && ImGui::IsKeyDown(ImGuiMod_Alt))
 	{
 		if (!CaptureKeyProcessed)
 		{
