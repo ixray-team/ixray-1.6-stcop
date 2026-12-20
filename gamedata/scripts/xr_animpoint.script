@@ -311,10 +311,19 @@ function animpoint:stop()
 	self.started = false
 	self.current_action = nil
 end
+
+local weapon_fallbacks = {
+	animpoint_stay_wall_weapon = "animpoint_stay_wall",
+	animpoint_stay_table_weapon = "animpoint_stay_table",
+	animpoint_sit_high_weapon = "animpoint_sit_high",
+	animpoint_sit_normal_weapon = "animpoint_sit_normal",
+	animpoint_sit_low_weapon = "animpoint_sit_low"
+}
+
 -- Возвращает, что надо делать
 function animpoint:get_action()
 	-- Explicit animations and cached camp actions can bypass the selection predicate.
-	local base = self.current_action and self.current_action:match("^(animpoint_.+)_weapon$")
+	local base = weapon_fallbacks[self.current_action]
 	if base and state_lib.states[base] and not xr_animpoint_predicates.has_animpoint_weapon(self.npc_id) then
 		self.current_action = base
 		self.st.base_action = base
