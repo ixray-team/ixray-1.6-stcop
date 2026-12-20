@@ -33,6 +33,7 @@
 #include "ExtendedGeom.h"
 
 #include "PHShell.h"
+#include "PHCollideValidator.h"
 #include "PHElement.h"
 #include "PHElementInline.h"
 extern CPHWorld*				ph_world;
@@ -1558,23 +1559,42 @@ void CPHElement::applyGravityAccel				(const Fvector& accel)
 
 void CPHElement::CutVelocity(float l_limit,float a_limit)
 {
-
-	if(!isActive())return;
-	VERIFY(_valid(l_limit)&&_valid(a_limit));
-	dVector3 limitedl,limiteda,diffl,diffa;
-	bool blimitl=dVectorLimit(dBodyGetLinearVel(m_body),l_limit,limitedl);
-	bool blimita=dVectorLimit(dBodyGetAngularVel(m_body),a_limit,limiteda);
-
-	if(blimitl||blimita)
+	if (!isActive())
 	{
-			dVectorSub(diffl,limitedl,dBodyGetLinearVel(m_body));
-			dVectorSub(diffa,limiteda,dBodyGetAngularVel(m_body));
-			dBodySetLinearVel(m_body,diffl[0],diffl[1],diffl[2]);
-			dBodySetAngularVel(m_body,diffa[0],diffa[1],diffa[2]);
-			dxStepBody(m_body,fixed_step);
-			dBodySetLinearVel(m_body,limitedl[0],limitedl[1],limitedl[2]);
-			dBodySetAngularVel(m_body,limiteda[0],limiteda[1],limiteda[2]);
+		return;
 	}
+	VERIFY(_valid(l_limit) && _valid(a_limit));
+	dVector3 Linear, Angular;
+	const bool LimitLinear = dVectorLimit(dBodyGetLinearVel(m_body), l_limit, Linear);
+	const bool LimitAngular = dVectorLimit(dBodyGetAngularVel(m_body), a_limit, Angular);
+	if (!LimitLinear && !LimitAngular)
+	{
+		return;
+	}
+
+	dVector3 LinearDelta;
+	dVectorSub(LinearDelta, Linear, dBodyGetLinearVel(m_body));
+	if (m_shell && CPHCollideValidator::IsRagDoll(*m_shell))
+	{
+		// Rewinding a single bone's rotation after the solve separates its joint anchors.
+		// Keep the solved orientation and only undo excess linear travel.
+		if (LimitLinear)
+		{
+			const dReal* Position = dBodyGetPosition(m_body);
+			dBodySetPosition(m_body, Position[0] + fixed_step * LinearDelta[0],
+				Position[1] + fixed_step * LinearDelta[1], Position[2] + fixed_step * LinearDelta[2]);
+		}
+	}
+	else
+	{
+		dVector3 AngularDelta;
+		dVectorSub(AngularDelta, Angular, dBodyGetAngularVel(m_body));
+		dBodySetLinearVel(m_body, LinearDelta[0], LinearDelta[1], LinearDelta[2]);
+		dBodySetAngularVel(m_body, AngularDelta[0], AngularDelta[1], AngularDelta[2]);
+		dxStepBody(m_body, fixed_step);
+	}
+	dBodySetLinearVel(m_body, Linear[0], Linear[1], Linear[2]);
+	dBodySetAngularVel(m_body, Angular[0], Angular[1], Angular[2]);
 }
 void CPHElement::ClearDestroyInfo()
 {

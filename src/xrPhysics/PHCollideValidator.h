@@ -30,6 +30,11 @@ class CPHCollideValidator
 
 	};
 public:
+	static bool IsRagDoll(const CPHObject& Object)
+	{
+		return Object.collide_class_bits().test(cbClassRagDoll);
+	}
+
 static		CGID			RegisterGroup				()														;
 static		CGID			LastGroupRegistred			()														;
 static	IC const	CGID			&GetGroup					(const CPHObject& obj)		{return obj.collide_bits();}

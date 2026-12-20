@@ -990,6 +990,10 @@ xr_optional<Fvector> CCharacterPhysicsSupport::CreateShell(Fvector& dp, Fvector&
 	m_pPhysicsShell = m_physics_skeleton;
 	m_physics_skeleton = nullptr;
 	m_pPhysicsShell->set_Kinematics(K);
+#ifndef IXRAY_PHYSICS_BOX3D
+	// The first ODE step can precede the next client update.
+	m_pPhysicsShell->SetRagDoll();
+#endif
 	m_pPhysicsShell->RunSimulation();
 	m_pPhysicsShell->mXFORM.set(mXFORM);
 	m_pPhysicsShell->SetCallbacks();
