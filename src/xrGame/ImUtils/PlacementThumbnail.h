@@ -28,32 +28,25 @@ struct Thumbnail
 	}
 	struct Sampler
 	{
-		ScriptOgfPreview::Bytes Bytes{};
+		static constexpr u32 DdsMagic = 0x20534444, Dxt1 = 0x31545844, Dxt3 = 0x33545844, Dxt5 = 0x35545844;
+		static constexpr size_t HeaderSize = 128;
+		IReader* File = nullptr;
 		u32 Width = 0, Height = 0, Block = 0, Codec = 0;
-		explicit Sampler(IReader* File)
+		explicit Sampler(IReader* Source)
 		{
-			if (!File || File->length() < 128)
-			{
-				return;
-			}
-			Bytes = {static_cast<const u8*>(File->pointer()), size_t(File->length())};
 			u32 Magic = 0;
-			if (!Bytes.At(0, Magic) || Magic != 0x20534444 || !Bytes.At(12, Height) || !Bytes.At(16, Width) ||
-				!Width || !Height || Width > 16384 || Height > 16384 || !Bytes.At(84, Codec))
+			if (!Source || !ScriptOgfPreview::Fits(*Source, 0, HeaderSize) || !ScriptOgfPreview::ReadAt(*Source, 0, Magic) ||
+				Magic != DdsMagic || !ScriptOgfPreview::ReadAt(*Source, 12, Height) || !ScriptOgfPreview::ReadAt(*Source, 16, Width) ||
+				!Width || !Height || Width > 16384 || Height > 16384 || !ScriptOgfPreview::ReadAt(*Source, 84, Codec))
 			{
 				return;
 			}
-			if (Codec == 0x31545844)
+			const u32 Size = Codec == Dxt1 ? 8 : Codec == Dxt3 || Codec == Dxt5 ? 16 : 0;
+			// The texture reader is untrusted; all block reads stay inside the first mip level checked here.
+			if (Size && ScriptOgfPreview::Fits(*Source, HeaderSize, size_t((Width + 3) / 4) * ((Height + 3) / 4) * Size))
 			{
-				Block = 8;
-			}
-			else if (Codec == 0x33545844 || Codec == 0x35545844)
-			{
-				Block = 16;
-			}
-			if (128 + size_t((Width + 3) / 4) * ((Height + 3) / 4) * Block > Bytes.Size)
-			{
-				Block = 0;
+				File = Source;
+				Block = Size;
 			}
 		}
 		static Fvector Unpack(u16 C)
@@ -67,17 +60,19 @@ struct Thumbnail
 				return true;
 			}
 			const u32 X = u32((U - std::floor(U)) * Width) % Width, Y = u32((V - std::floor(V)) * Height) % Height;
-			const size_t Base = 128 + size_t(Y / 4 * ((Width + 3) / 4) + X / 4) * Block;
+			u8 Data[16]{};
+			File->seek(intptr_t(HeaderSize + size_t(Y / 4 * ((Width + 3) / 4) + X / 4) * Block));
+			File->r(Data, Block);
 			const u32 Texel = (Y % 4) * 4 + X % 4;
-			if (Codec == 0x33545844 && ((Bytes.Data[Base + Texel / 2] >> ((Texel % 2) * 4)) & 15) < 6)
+			if (Codec == Dxt3 && ((Data[Texel / 2] >> ((Texel % 2) * 4)) & 15) < 6)
 			{
 				return false;
 			}
-			if (Codec == 0x35545844)
+			if (Codec == Dxt5)
 			{
-				const u32 A = Bytes.Data[Base], B = Bytes.Data[Base + 1];
+				const u32 A = Data[0], B = Data[1];
 				u64 Bits = 0;
-				Bytes.At(Base, Bits);
+				std::memcpy(&Bits, Data, sizeof(Bits));
 				const u32 I = u32(Bits >> (16 + 3 * Texel)) & 7;
 				const u32 Alpha = I == 0 ? A : I == 1 ? B
 										   : A > B	  ? ((8 - I) * A + (I - 1) * B) / 7
@@ -88,12 +83,12 @@ struct Thumbnail
 					return false;
 				}
 			}
-			const size_t Start = Base + Block - 8;
+			const u8* Color = Data + Block - 8;
 			u16 C0 = 0, C1 = 0;
 			u32 Codes = 0;
-			Bytes.At(Start, C0);
-			Bytes.At(Start + 2, C1);
-			Bytes.At(Start + 4, Codes);
+			std::memcpy(&C0, Color, sizeof(C0));
+			std::memcpy(&C1, Color + 2, sizeof(C1));
+			std::memcpy(&Codes, Color + 4, sizeof(Codes));
 			const u32 Index = (Codes >> (2 * Texel)) & 3;
 			const bool Transparent = Block == 8 && C0 <= C1;
 			if (Transparent && Index == 3)
@@ -115,7 +110,7 @@ struct Thumbnail
 		}
 		CReaderGuarded Source(FS.r_open("$game_meshes$", Path.c_str()));
 		ScriptOgfPreview::Mesh Mesh;
-		if (!Source || !ScriptOgfPreview::Load(Source->pointer(), Source->length(), Mesh))
+		if (!Source || !ScriptOgfPreview::Load(*Source, Mesh))
 		{
 			return;
 		}

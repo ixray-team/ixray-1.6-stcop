@@ -1,14 +1,6 @@
 #pragma once
-// Read textured bind-pose Triangles for a transient world preview, without spawning a game object.
-#include <algorithm>
-
-#include <cmath>
-#include <cstdint>
-#include <cstring>
-#include <limits>
-#include <string>
-#include <utility>
-#include <vector>
+// Read textured bind-pose triangles for a transient world preview, without spawning a game object.
+#include "../xrEngine/Fmesh.h"
 
 namespace ScriptOgfPreview
 {
@@ -26,91 +18,100 @@ struct Mesh
 	xr_vector<Group> Groups;
 	size_t Vertices = 0, RepairedUVs = 0;
 };
-struct Bytes
+
+// Add-on meshes are untrusted. IReader only asserts on overruns, so every read is checked against its length first.
+inline bool Fits(const IReader& Reader, size_t Offset, size_t Size)
 {
-	const u8* Data = nullptr;
-	size_t Size = 0;
-	template <class T>
-	bool At(size_t Offset, T& Value) const
-	{
-		if (Offset > Size || sizeof(T) > Size - Offset)
-		{
-			return false;
-		}
-		std::memcpy(&Value, Data + Offset, sizeof(T));
-		return true;
-	}
-};
-inline bool Chunks(Bytes Input, xr_vector<std::pair<u32, Bytes>>& Result)
+	const size_t Length = size_t(Reader.length());
+	return Offset <= Length && Size <= Length - Offset;
+}
+
+template <class T>
+inline bool ReadAt(IReader& Reader, size_t Offset, T& Value)
 {
-	size_t Offset = 0;
-	while (Offset < Input.Size)
+	if (!Fits(Reader, Offset, sizeof(T)))
 	{
-		u32 id = 0, Count = 0;
-		if (!Input.At(Offset, id) || !Input.At(Offset + 4, Count) ||
-			(id & 0x80000000) || Count > Input.Size - Offset - 8)
-		{
-			return false;
-		}
-		Result.emplace_back(id, Bytes{Input.Data + Offset + 8, Count});
-		if (Result.size() > 1024)
-		{
-			return false;
-		}
-		Offset += 8 + Count;
+		return false;
 	}
+	Reader.seek(intptr_t(Offset));
+	Reader.r(&Value, sizeof(T));
 	return true;
 }
-inline bool Read(Bytes Input, Mesh& Output, unsigned Depth = 0)
+
+// A view of one uncompressed chunk. find_chunk rejects sizes past the parent; compressed data is not decoded here.
+struct Chunk
+{
+	void* Data = nullptr;
+	size_t Size = 0;
+	explicit operator bool() const
+	{
+		return Data != nullptr;
+	}
+};
+inline Chunk FindChunk(IReader& Parent, u32 Id)
+{
+	bool Compressed = false;
+	const intptr_t Size = Parent.find_chunk(Id, &Compressed);
+	if (Size <= 0 || Compressed)
+	{
+		return {};
+	}
+	return {Parent.pointer(), size_t(Size)};
+}
+
+inline bool Read(IReader& Input, Mesh& Output, unsigned Depth = 0)
 {
 	if (Depth > 16)
 	{
 		return false;
 	}
-	xr_vector<std::pair<u32, Bytes>> Parts;
-	if (!Chunks(Input, Parts))
+	ogf_header Header{};
+	const Chunk HeaderChunk = FindChunk(Input, OGF_HEADER);
+	if (!HeaderChunk || HeaderChunk.Size < sizeof(ogf_header))
 	{
 		return false;
 	}
-	auto Find = [&](u32 id)
-	{
-		Bytes Value;
-		for (const auto& p : Parts)
-		{
-			if (p.first == id)
-			{
-				Value = p.second;
-			}
-		}
-		return Value;
-	};
-	const Bytes Header = Find(1), Children = Find(9);
-	if (Header.Size < 44 || Header.Data[0] != 4)
+	IReader HeaderData(HeaderChunk.Data, HeaderChunk.Size);
+	if (!ReadAt(HeaderData, 0, Header) || Header.format_version != xrOGF_FormatVersion)
 	{
 		return false;
 	}
-	if (Children.Data)
+
+	if (const Chunk Children = FindChunk(Input, OGF_CHILDREN))
 	{
-		xr_vector<std::pair<u32, Bytes>> Entries;
-		if (!Chunks(Children, Entries) || Entries.empty())
+		IReader List(Children.Data, Children.Size);
+		u32 Count = 0;
+		while (!List.eof())
 		{
-			return false;
-		}
-		for (const auto& p : Entries)
-		{
-			if (!Read(p.second, Output, Depth + 1))
+			if (List.elapsed() < 8 || ++Count > 1024)
 			{
 				return false;
 			}
+			const u32 Id = List.r_u32();
+			const u32 Size = List.r_u32();
+			if ((Id & CFS_CompressMark) || intptr_t(Size) > List.elapsed())
+			{
+				return false;
+			}
+			IReader Child(List.pointer(), Size);
+			if (!Read(Child, Output, Depth + 1))
+			{
+				return false;
+			}
+			List.advance(Size);
 		}
-		return true;
+		return Count != 0;
 	}
-	const Bytes Texture = Find(2), Vertices = Find(3), Indices = Find(4), Swi = Find(6);
-	if (!Vertices.Data && !Indices.Data)
+
+	const Chunk Texture = FindChunk(Input, OGF_TEXTURE);
+	const Chunk Vertices = FindChunk(Input, OGF_VERTICES);
+	const Chunk Indices = FindChunk(Input, OGF_INDICES);
+	const Chunk Swi = FindChunk(Input, OGF_SWIDATA);
+	if (!Vertices && !Indices)
 	{
 		return true;
 	}
-	if (!Texture.Data || !Vertices.Data || !Indices.Data)
+	if (!Texture || !Vertices || !Indices)
 	{
 		return false;
 	}
@@ -119,7 +120,7 @@ inline bool Read(Bytes Input, Mesh& Output, unsigned Depth = 0)
 	{
 		return false;
 	}
-	const size_t Length = static_cast<const u8*>(End) - Texture.Data;
+	const size_t Length = static_cast<const char*>(End) - static_cast<const char*>(Texture.Data);
 	// One stock scope child has an empty Texture. It has no textured surface.
 	if (!Length)
 	{
@@ -130,9 +131,12 @@ inline bool Read(Bytes Input, Mesh& Output, unsigned Depth = 0)
 		return false;
 	}
 	Group Batch;
-	Batch.Texture.assign(reinterpret_cast<const char*>(Texture.Data), Length);
+	Batch.Texture.assign(static_cast<const char*>(Texture.Data), Length);
+
+	IReader VertexData(Vertices.Data, Vertices.Size);
+	IReader IndexData(Indices.Data, Indices.Size);
 	u32 Kind = 0, VertexCount = 0, IndexCount = 0;
-	if (!Vertices.At(0, Kind) || !Vertices.At(4, VertexCount) || !Indices.At(0, IndexCount))
+	if (!ReadAt(VertexData, 0, Kind) || !ReadAt(VertexData, 4, VertexCount) || !ReadAt(IndexData, 0, IndexCount))
 	{
 		return false;
 	}
@@ -141,25 +145,25 @@ inline bool Read(Bytes Input, Mesh& Output, unsigned Depth = 0)
 	switch (Kind)
 	{
 		case 1:
-		case 0x12071980:
+		case OGF_VERTEXFORMAT_FVF_1L:
 			Stride = 60;
 			Position = 0;
 			Uv = 48;
 			break;
 		case 2:
-		case 2 * 0x12071980:
+		case OGF_VERTEXFORMAT_FVF_2L:
 			Stride = 64;
 			Position = 4;
 			Uv = 56;
 			break;
 		case 3:
-		case 4 * 0x12071980:
+		case OGF_VERTEXFORMAT_FVF_3L:
 			Stride = 70;
 			Position = 6;
 			Uv = 62;
 			break;
 		case 4:
-		case 5 * 0x12071980:
+		case OGF_VERTEXFORMAT_FVF_4L:
 			Stride = 76;
 			Position = 8;
 			Uv = 68;
@@ -167,21 +171,23 @@ inline bool Read(Bytes Input, Mesh& Output, unsigned Depth = 0)
 		default: return false;
 	}
 	if (!VertexCount || VertexCount > 1000000 || Vertices.Size != 8 + size_t(VertexCount) * Stride ||
-		IndexCount % 3 || Indices.Size != 4 + size_t(IndexCount) * 2)
+		IndexCount % 3 || Indices.Size != 4 + size_t(IndexCount) * sizeof(u16))
 	{
 		return false;
 	}
 	u32 First = 0, Count = IndexCount;
-	if (Swi.Data)
+	if (Swi)
 	{
+		IReader SwiData(Swi.Data, Swi.Size);
 		u32 Windows = 0;
-		u16 Triangles = 0;
-		if (!Swi.At(16, Windows) || !Windows || Swi.Size != 20 + size_t(Windows) * 8 ||
-			!Swi.At(20, First) || !Swi.At(24, Triangles))
+		FSlideWindow Window{};
+		if (!ReadAt(SwiData, 16, Windows) || !Windows || Swi.Size != 20 + size_t(Windows) * sizeof(FSlideWindow) ||
+			!ReadAt(SwiData, 20, Window))
 		{
 			return false;
 		}
-		Count = u32(Triangles) * 3; // Highest-detail sliding window, as in FProgressive.
+		First = Window.offset;
+		Count = u32(Window.num_tris) * 3; // Highest-detail sliding window, as in FProgressive.
 	}
 	if (!Count || Count > 300000 || First > IndexCount || Count > IndexCount - First ||
 		Output.Vertices + Count > 1000000)
@@ -189,49 +195,52 @@ inline bool Read(Bytes Input, Mesh& Output, unsigned Depth = 0)
 		return false;
 	}
 	Batch.Points.reserve(Count);
-	for (u32 n = 0; n < Count; ++n)
+	for (u32 N = 0; N < Count; ++N)
 	{
 		u16 Index = 0;
-		if (!Indices.At(4 + size_t(First + n) * 2, Index) || Index >= VertexCount)
+		if (!ReadAt(IndexData, 4 + size_t(First + N) * sizeof(u16), Index) || Index >= VertexCount)
 		{
 			return false;
 		}
 		const size_t Offset = 8 + size_t(Index) * Stride;
-		Point p{};
-		if (!Vertices.At(Offset + Position, p.x) || !Vertices.At(Offset + Position + 4, p.y) ||
-			!Vertices.At(Offset + Position + 8, p.z) || !Vertices.At(Offset + Uv, p.u) ||
-			!Vertices.At(Offset + Uv + 4, p.v) || !std::isfinite(p.x) || !std::isfinite(p.y) ||
-			!std::isfinite(p.z) || std::fabs(p.x) >= 10000 || std::fabs(p.y) >= 10000 || std::fabs(p.z) >= 10000)
+		Fvector P{};
+		Fvector2 UV{};
+		if (!ReadAt(VertexData, Offset + Position, P) || !ReadAt(VertexData, Offset + Uv, UV) || !_valid(P) ||
+			std::fabs(P.x) >= 10000 || std::fabs(P.y) >= 10000 || std::fabs(P.z) >= 10000)
 		{
 			return false;
 		}
 		// A few stock world models contain NaN UVs. Keep their geometry finite
 		// in this transient preview without modifying the original OGF.
-		if (!std::isfinite(p.u))
+		if (!std::isfinite(UV.x))
 		{
-			p.u = 0;
+			UV.x = 0;
 			++Output.RepairedUVs;
 		}
-		if (!std::isfinite(p.v))
+		if (!std::isfinite(UV.y))
 		{
-			p.v = 0;
+			UV.y = 0;
 			++Output.RepairedUVs;
 		}
-		Batch.Points.push_back(p);
+		Batch.Points.push_back({P.x, P.y, P.z, UV.x, UV.y});
 	}
 	Output.Vertices += Count;
 	Output.Groups.push_back(std::move(Batch));
 	return true;
 }
-inline bool Load(const void* Data, size_t Size, Mesh& Result)
+inline bool Load(IReader& File, Mesh& Result)
 {
 	Result = Mesh{};
-	if (!Data || !Size || Size > 64u * 1024u * 1024u)
+	const size_t Size = size_t(File.length());
+	if (!Size || Size > 64u * 1024u * 1024u)
 	{
 		return false;
 	}
+	File.rewind();
+	// Chunk lookups move the cursor, so parse a private view and leave the caller's reader alone.
+	IReader Root(File.pointer(), Size);
 	Mesh Value;
-	if (!Read(Bytes{static_cast<const u8*>(Data), Size}, Value) || Value.Groups.empty())
+	if (!Read(Root, Value) || Value.Groups.empty())
 	{
 		return false;
 	}

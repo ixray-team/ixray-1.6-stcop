@@ -110,7 +110,7 @@ static Handle Add(const char* Name, const char* Path, bool Marker)
 			return {};
 		}
 		CReaderGuarded File(FS.r_open("$game_meshes$", Path));
-		if (!File || !ScriptOgfPreview::Load(File->pointer(), File->length(), Obj->Mesh))
+		if (!File || !ScriptOgfPreview::Load(*File, Obj->Mesh))
 		{
 			return {};
 		}
