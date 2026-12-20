@@ -8,6 +8,7 @@
 #include "../xrEngine/IGame_Persistent.h"
 #include "ParticlesObject.h"
 #include "Level.h"
+#include "ScriptPlacement.h"
 #include "ShellManager.h"
 #include "../xrEngine/StatGraph.h"
 #include "CActorAuraPostEffectsBalancer.h"
@@ -1150,6 +1151,7 @@ void CLevel::OnRender()
 #endif
 
 	Game().OnRender();
+	ScriptPlacement::Draw(*this);
 	//  
 	//Device.Statistic->TEST1.Begin();
 	//Device.Statistic->TEST1.End();

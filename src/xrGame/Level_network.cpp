@@ -145,6 +145,7 @@ void CLevel::remove_objects	()
 
 void CLevel::net_Stop()
 {
+	PlacementSession.reset();
 	bReady = false;
 	if (g_hud != nullptr)
 		g_hud->OnDisconnected();

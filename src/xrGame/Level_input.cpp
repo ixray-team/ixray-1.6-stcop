@@ -7,6 +7,7 @@
 #include "level_graph.h"
 #include "FDemoRecord.h"
 #include "Level.h"
+#include "ScriptPlacement.h"
 #include "../xrEngine/xr_level_controller.h"
 #include "game_cl_base.h"
 #include "stalker_movement_manager_smart_cover.h"
@@ -96,6 +97,10 @@ static bool UIForwardsInputToActor(int Dik, bool Press)
 
 void CLevel::IR_OnMouseWheel( int direction )
 {
+	if (PlacementSession && bReady && !Device.dwPrecacheFrame && ScriptPlacement::Input(*this, ScriptPlacement::MouseWheel, 0, 0, direction))
+	{
+		return;
+	}
 	if(	InputDisabled || !bReady	) return;
 
 	/* avo: script callback */
@@ -131,6 +136,10 @@ void CLevel::IR_OnMouseHold(int btn)
 
 void CLevel::IR_OnMouseMove( int dx, int dy )
 {
+	if (PlacementSession && bReady && !Device.dwPrecacheFrame && ScriptPlacement::Input(*this, ScriptPlacement::MouseMove, 0, 0, dx, dy))
+	{
+		return;
+	}
 	if((InputDisabled && MouseMoveDisabled) || !bReady)							return;
 
 	/* avo: script callback */
@@ -226,6 +235,10 @@ extern float g_separate_radius;
 void CLevel::IR_OnKeyboardPress	(int key)
 {
 	auto _curr = get_binded_action(key, agAny);
+	if (PlacementSession && bReady && !Device.dwPrecacheFrame && ScriptPlacement::Input(*this, ScriptPlacement::Press, key, int(_curr)))
+	{
+		return;
+	}
 	if (_curr != kNOTBINDED) {
 		if (is_block_action(static_cast<int>(_curr))) {
 			return;
@@ -674,6 +687,10 @@ void CLevel::IR_OnKeyboardPress	(int key)
 void CLevel::IR_OnKeyboardRelease(int key)
 {
 	auto bind = get_binded_action(key, agAny);
+	if (PlacementSession && bReady && !Device.dwPrecacheFrame && ScriptPlacement::Input(*this, ScriptPlacement::Release, key, int(bind)))
+	{
+		return;
+	}
 	if (bind != kNOTBINDED) {
 		if (is_block_action(static_cast<int>(bind))) {
 			return;
@@ -706,6 +723,10 @@ void CLevel::IR_OnKeyboardRelease(int key)
 void CLevel::IR_OnKeyboardHold(int key)
 {
 	EGameActions bind = get_binded_action(key, agAny);
+	if (PlacementSession && bReady && !Device.dwPrecacheFrame && ScriptPlacement::Input(*this, ScriptPlacement::Hold, key, int(bind)))
+	{
+		return;
+	}
 	if (bind != kNOTBINDED)
 	{
 		if (is_block_action(static_cast<int>(bind)))
