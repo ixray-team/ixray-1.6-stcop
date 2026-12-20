@@ -490,6 +490,15 @@ void CCar::SCarSound::StopEngineVoice(ref_sound& Sound, ref_sound& Exhaust)
 		Exhaust.stop_deffered(CarDeferredStopFade);
 }
 
+void CCar::SCarSound::StopStarterVoice()
+{
+	if ((snd_engine_start._p && snd_engine_start.is_playing()) ||
+		(ExhaustsSoundPosition.EngineStart._p && ExhaustsSoundPosition.EngineStart.is_playing()))
+	{
+		StopEngineVoice(snd_engine_start, ExhaustsSoundPosition.EngineStart);
+	}
+}
+
 void CCar::SCarSound::SetEngineLoopFrequency(ref_sound& Sound, ref_sound& Exhaust, float Frequency)
 {
 	Sound.set_frequency(Frequency);
@@ -621,13 +630,13 @@ void CCar::SCarSound::UpdateStarting()
 	{
 		// A failed start (including an attempt without fuel) plays the stop
 		// sound right after engine_sound_start_dellay, without waiting for the
-		// rest of the starter clip.
+		// rest of the starter clip. A cancelled attempt must drop the starter
+		// immediately instead of waiting for that delay.
 		const bool AttemptTimeElapsed = time_state_start + engine_start_delay < Device.dwTimeGlobal;
-		if (AttemptTimeElapsed)
+		if (!pcar->b_starting || AttemptTimeElapsed)
 		{
 			pcar->b_starting = false;
 			pcar->StopExhausts();
-			StopEngineVoice(snd_engine_start, ExhaustsSoundPosition.EngineStart);
 			Stop();
 		}
 		return;
@@ -681,8 +690,6 @@ void CCar::SCarSound::UpdateStalling()
 {
 	VERIFY(!physics_world()->Processing());
 	SetEngineVoicePosition(snd_engine_stop, ExhaustsSoundPosition.EngineStop);
-	if ((snd_engine_start._p && snd_engine_start.is_playing()) || (ExhaustsSoundPosition.EngineStart._p && ExhaustsSoundPosition.EngineStart.is_playing()))
-		StopEngineVoice(snd_engine_start, ExhaustsSoundPosition.EngineStart);
 	if(!snd_engine_stop._p || !snd_engine_stop.is_playing())SwitchOff();
 }
 void CCar::SCarSound::UpdateDrive()
@@ -1182,6 +1189,7 @@ void CCar::SCarSound::Start()
 void CCar::SCarSound::StopSounds(ESoundState new_state)
 {
 	VERIFY(!physics_world()->Processing());
+	StopStarterVoice();
 	if (eCarSound == sndOff)
 		return;
 
@@ -1224,8 +1232,7 @@ void CCar::SCarSound::Drive()
 
 	// A resumed engine skips the starter sequence. Do not leave a stale
 	// starter/stop one-shot playing over the looped engine sounds.
-	if ((snd_engine_start._p && snd_engine_start.is_playing()) || (ExhaustsSoundPosition.EngineStart._p && ExhaustsSoundPosition.EngineStart.is_playing()))
-		StopEngineVoice(snd_engine_start, ExhaustsSoundPosition.EngineStart);
+	StopStarterVoice();
 	if ((snd_engine_stop._p && snd_engine_stop.is_playing()) || (ExhaustsSoundPosition.EngineStop._p && ExhaustsSoundPosition.EngineStop.is_playing()))
 		StopEngineVoice(snd_engine_stop, ExhaustsSoundPosition.EngineStop);
 }

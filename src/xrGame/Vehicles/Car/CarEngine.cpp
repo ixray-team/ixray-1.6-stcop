@@ -133,7 +133,6 @@ void CCar::StartEngine()
 void CCar::RestoreEngineAndLights(bool EngineOn, bool LightsOn)
 {
 	const bool EngineWasOn = b_engine_on;
-	b_starting = false;
 
 	if (EngineOn && GetfHealth() > 0.f)
 	{
@@ -172,7 +171,7 @@ void CCar::RestoreEngineAndLights(bool EngineOn, bool LightsOn)
 		// net_Spawn instead of dropping the Play() calls here.
 		m_restore_engine_effects_attempts = 30;
 	}
-	else if (b_engine_on)
+	else if (b_engine_on || b_starting)
 	{
 		StopEngine();
 	}
@@ -217,8 +216,10 @@ float CCar::EngineStartSuccessChance() const
 
 void CCar::StopEngine()
 {
+	if (!b_engine_on && !b_starting)
+		return;
+
 	b_starting = false;
-	if(!b_engine_on) return;
 	AscCall(ascSndStall);
 	AscCall(ascExhoustStop);
 	NeutralDrive();
@@ -249,7 +250,7 @@ void CCar::Stall()
 
 void CCar::SwitchEngine()
 {
-	if(b_engine_on) StopEngine();
+	if(b_engine_on || b_starting) StopEngine();
 	else			StartEngine();
 }
 
@@ -655,6 +656,11 @@ void CCar::UpdateStarterWatchdog()
 	if (b_starting && Device.dwTimeGlobal - m_dwStartTime > m_car_sound->engine_start_delay + StarterWatchdogMargin)
 	{
 		b_starting = false;
+		if (!b_engine_on)
+		{
+			AscCall(ascSndStall);
+			AscCall(ascExhoustStop);
+		}
 	}
 }
 

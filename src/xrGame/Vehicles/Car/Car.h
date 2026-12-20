@@ -1335,6 +1335,7 @@ virtual void ApplyDamage(u16 level);
 		void	PlayEngineLoop		(ref_sound& Sound, ref_sound& Exhaust, SExhaustsSoundPosition::SFilterState& Filter);
 		void	PlayEngineOneShot	(ref_sound& Sound, ref_sound& Exhaust, SExhaustsSoundPosition::SFilterState& Filter, float Volume, u32 Flags);
 		void	StopEngineVoice		(ref_sound& Sound, ref_sound& Exhaust);
+		void	StopStarterVoice	()							;
 		void	SetEngineLoopFrequency(ref_sound& Sound, ref_sound& Exhaust, float Frequency);
 		void	SetEngineVoiceVolume	(ref_sound& Sound, ref_sound& Exhaust, SExhaustsSoundPosition::SFilterState& Filter, float Volume);
 		void	SetEngineVoicePosition	(ref_sound& Sound, ref_sound& Exhaust);
