@@ -1426,7 +1426,10 @@ void	R_dsgraph_structure::r_dsgraph_render_subspace	(IRender_Sector* _sector, Fm
 void	R_dsgraph_structure::r_dsgraph_render_subspace	(IRender_Sector* _sector, CFrustum* _frustum, Fmatrix& mCombined, Fvector& _cop, bool _dynamic, bool _precise_portals, CObject* O)
 {
 	PROF_EVENT("r_dsgraph_render_subspace")
-	VERIFY							(_sector);
+	if (!_sector)
+	{
+		return;
+	}
 	RImplementation.marker			++;			// !!! critical here
 
 	// Save and build new frustum, disable HOM

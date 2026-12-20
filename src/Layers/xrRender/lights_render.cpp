@@ -179,7 +179,7 @@ void CRender::QueueLightShadows(const light_Package& Package)
 	const auto Options = GetShadowSubspaceOptions(ps_r2_ls_flags_ext.test(R4FLAG_TSHDOWS));
 	for (const auto* Light : Package.v_shadowed)
 	{
-		if (Light->flags.bHudMode ||
+		if (Light->flags.bHudMode || !Light->SpatialComponent ||
 			(Light->flags.bOccq && !Light->vis.pending && !Light->vis.visible && Device.dwFrame < Light->vis.frame2test))
 		{
 			continue;
@@ -218,12 +218,12 @@ void	CRender::render_lights	(light_Package& LP)
 			if (L->flags.bOccq)
 			{
 				L->vis_update();
-				if (!L->vis.visible)
-				{
-					source.erase(source.begin() + it);
-					--it;
-					continue;
-				}
+			}
+			if ((L->flags.bOccq && !L->vis.visible) || (!L->flags.bHudMode && !L->SpatialComponent))
+			{
+				source.erase(source.begin() + it);
+				--it;
+				continue;
 			}
 			if (!L->flags.bHudMode)
 			{
