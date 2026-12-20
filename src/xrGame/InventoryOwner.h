@@ -4,6 +4,7 @@
 //////////////////////////////////////////////////////
 
 #pragma once
+#include "../xrCore/_stl_extensions.h"
 #include "InfoPortionDefs.h"
 #include "pda_space.h"
 #include "attachment_owner.h"
@@ -185,6 +186,12 @@ public:
 	//максимальный переносимы вес
 	virtual float MaxCarryWeight() const;
 
+	void SetWeaponSpreadModifier(const char* Source, float Multiplier);
+	void SetWeaponRecoilModifier(const char* Source, float Multiplier);
+	void ClearWeaponModifiers(const char* Source);
+	float GetWeaponSpreadModifier() const;
+	float GetWeaponRecoilModifier() const;
+
 	CCustomOutfit* GetOutfit() const;
 	CHelmet* GetHelmet() const;
 	CBackpack* GetBackpack() const;
@@ -253,6 +260,9 @@ public:
 	virtual	void on_weapon_hide(CWeapon* weapon) {}
 
 private:
+	xr_map<shared_str, float> WeaponSpreadModifiers;
+	xr_map<shared_str, float> WeaponRecoilModifiers;
+
 	CTradeParameters* m_trade_parameters = nullptr;
 	CPurchaseList* m_purchase_list = nullptr;
 	bool m_need_osoznanie_mode = false;
