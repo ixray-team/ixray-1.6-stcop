@@ -15,12 +15,6 @@ collide::rq_result GetPickResult(Fvector pos, Fvector dir, float range, CObject*
 #include "ExtendedGeom.h"
 #include "MathUtilsOde.h"
 
-// Debug: false keeps the legacy friction direction (car forward, with the old
-// AWD-in-gear wheel exception). True uses the wheel rolling direction for every
-// wheel. Exposed through the console in non-release builds only; release keeps
-// the legacy direction.
-bool rs_car_wheel_friction_direction = false;
-
 // A wheel with zero health keeps its suspension but loses half of its grip.
 constexpr float BrokenWheelGripFactor = 0.5f;
 constexpr float BrokenWheelSpringFactor = 10.f;
@@ -91,6 +85,29 @@ CCar::SWheel::SWheelCollisionParams::SWheelCollisionParams()
 #ifndef IXRAY_PHYSICS_BOX3D
 namespace
 {
+	float LockedWheelGrip(float RoadSpeed, float RimSpeed, float LateralFactor, float LockFactor)
+	{
+		// The lock flag comes from the previous step. Ignore it after the wheel catches up.
+		if (LockFactor >= 1.f || !std::isfinite(RoadSpeed) || !std::isfinite(RimSpeed) || RimSpeed >= RoadSpeed)
+		{
+			return LateralFactor;
+		}
+
+		const float SlipSpeed = RoadSpeed - RimSpeed;
+		constexpr float ReferenceSlip = 0.20f;
+		constexpr float MinSpeed = 5.f;
+		constexpr float DeadZone = 0.05f;
+		const float Ratio = std::max(0.f, SlipSpeed - DeadZone) / (std::max(MinSpeed, RoadSpeed) - DeadZone);
+		const float K = Ratio / ReferenceSlip;
+		// Normalize the old curve so full lock reaches the configured factor.
+		constexpr float FullLockGrip = 0.196116135f; // 1 / sqrt(1 + 1 / 0.2^2)
+		const float Curve = 1.f / std::sqrt(1.f + K * K);
+		const float Weight = std::clamp((Curve - FullLockGrip) / (1.f - FullLockGrip), 0.f, 1.f);
+		const float Remaining = LockFactor + (1.f - LockFactor) * Weight;
+		// Keep the stronger reduction instead of multiplying the two losses.
+		return std::min(LateralFactor, std::max(1.f, LateralFactor) * Remaining);
+	}
+
 	void ScaleWheelContact(CPHContact& Contact, float Spring, float Damping, bool Independent, bool Broken)
 	{
 		if (Independent)
@@ -124,6 +141,18 @@ namespace
 #if defined(IXRAY_UNIT_TEST) && !defined(IXRAY_PHYSICS_BOX3D)
 bool ValidateWheelContactForTest()
 {
+	const float Partial = LockedWheelGrip(20.f, 16.f, 1.f, 0.2f);
+	if (!(Partial > 0.70f && Partial < 0.72f) ||
+		std::abs(LockedWheelGrip(20.f, 0.f, 1.f, 0.4f) - 0.4f) > 1.e-5f ||
+		LockedWheelGrip(20.f, 0.f, 0.8f, 1.f) != 0.8f ||
+		LockedWheelGrip(20.f, 0.f, 1.f, 0.f) > 1.e-5f ||
+		LockedWheelGrip(20.f, 16.f, 0.5f, 0.2f) != 0.5f ||
+		LockedWheelGrip(20.f, 25.f, 1.f, 0.2f) != 1.f ||
+		LockedWheelGrip(0.01f, 0.f, 1.f, 0.2f) != 1.f)
+	{
+		return false;
+	}
+
 	for (float Step : { 0.02f, 0.01f })
 	{
 		constexpr float Stiffness = 38400000.f;
@@ -192,41 +221,13 @@ IC void CCar::SWheel::applywheelCollisionParams(bool OwnerIsFirst,bool& do_colid
 		SWheelCollisionParams	&cp	=		*((SWheelCollisionParams*)(cphc.GetCallbackData(OwnerIsFirst)))	;
 		float Mu = 0.f;
 		float Mu2 = 0.f;
-		// The contact normal is needed both for the physically correct wheel
-		// direction and for projecting the legacy directions onto the plane.
 		Fvector contact_normal = cphc.GetNormal();
 		const bool ContactNormalValid = safe_normalize(contact_normal);
 
 		Fvector fdir{};
-		if (rs_car_wheel_friction_direction)
+		if (cp.pwheel->car->b_awd && cp.pwheel->car->e_state_drive == drive)
 		{
-			// The longitudinal axis of the contact patch is the intersection of
-			// the wheel plane and the contact plane. It follows steering, camber
-			// and the surface slope.
-			bool ValidWheelDirection = false;
-			if (ContactNormalValid)
-			{
-				fdir.crossproduct(contact_normal, cp.pwheel->joint->PSecond_element()->XFORM().k);
-				ValidWheelDirection = safe_normalize(fdir);
-			}
-
-			if (!ValidWheelDirection)
-			{
-				// Degenerate geometry: keep the wheel direction from the legacy
-				// AWD path, then fall back to the car forward axis.
-				Fvector wheel_bind_i;
-				cp.pwheel->car->XFORM().transform_dir(wheel_bind_i, cp.pwheel->car->bones_bind_forms[cp.pwheel->bone_id].i);
-				fdir.crossproduct(cp.pwheel->joint->PSecond_element()->XFORM().k, wheel_bind_i);
-				if (!safe_normalize(fdir))
-					fdir.set(cp.pwheel->car->XFORM().k);
-			}
-		}
-		else if (cp.pwheel->car->b_awd && cp.pwheel->car->e_state_drive == drive)
-		{
-			// Legacy AWD-in-gear mode. Keep the old calculation exactly so
-			// rs_car_wheel_friction_direction 0 remains the reference.
-			// Only the wheel bind X axis is needed here. Transform it directly
-			// instead of building a full bind-world matrix for every contact.
+			// Legacy AWD-in-gear direction.
 			Fvector wheel_bind_i;
 			cp.pwheel->car->XFORM().transform_dir(wheel_bind_i, cp.pwheel->car->bones_bind_forms[cp.pwheel->bone_id].i);
 			fdir.crossproduct(cp.pwheel->joint->PSecond_element()->XFORM().k, wheel_bind_i);
@@ -378,12 +379,28 @@ IC void CCar::SWheel::applywheelCollisionParams(bool OwnerIsFirst,bool& do_colid
 		else
 		{
 			Mu2 = cp.pwheel->car->m_friction2_steering_wheels * Mu;
-			if (cp.pwheel->car->brp && (cp.pwheel->wheel_state == wheel_left || cp.pwheel->wheel_state == wheel_right))
+			constexpr float MinHandbrakeBoostSpeedKmh = 5.f;
+			if (cp.pwheel->car->brp && (cp.pwheel->wheel_state == wheel_left || cp.pwheel->wheel_state == wheel_right) &&
+				cp.pwheel->car->GetSpeedKmH() > MinHandbrakeBoostSpeedKmh)
+			{
 				Mu2 *= cp.pwheel->car->m_friction2_brp_boost;
+			}
 		}
 
 		Mu *= cp.friction_slip_factor;
-		Mu2 *= cp.friction2_slip_factor;
+		float LateralFactor = cp.friction2_slip_factor;
+#ifndef IXRAY_PHYSICS_BOX3D
+		const float LockFactor = cp.pwheel->car->Friction2LockFactor;
+		if (!cp.pwheel->steer_wheel && LockFactor < 1.f &&
+			cp.breaking && ContactNormalValid && !LiquidSurface && Mu > 0.f && Mu2 > 0.f)
+		{
+			Fvector Velocity;
+			cp.pwheel->joint->PSecond_element()->get_LinearVel(Velocity);
+			const float RimSpeed = std::abs(cp.pwheel->GetDriveAngleRate()) * cp.pwheel->radius;
+			LateralFactor = LockedWheelGrip(Velocity.magnitude(), RimSpeed, LateralFactor, LockFactor);
+		}
+#endif
+		Mu2 *= LateralFactor;
 
 #if defined(DEBUG) || defined(DEBUG_DRAW)
 		if (!rs_car_anti_gravity)

@@ -3625,6 +3625,8 @@ void CCar::LoadHandlingAndCameraDefinitions(CInifile* ini)
 	m_friction2_steering_wheels = pSettings->read_if_exists<float>(cNameSect_str(), "friction2_steering_wheels", m_friction2_steering_wheels);
 	m_friction2_nonsteering_wheels = pSettings->read_if_exists<float>(cNameSect_str(), "friction2_nonsteering_wheels", m_friction2_nonsteering_wheels);
 	m_friction2_slip_factor = pSettings->read_if_exists<float>(cNameSect_str(), "friction2_slip_factor", m_friction2_slip_factor);
+	const float LockFactor = pSettings->read_if_exists<float>(cNameSect_str(), "friction2_lock_factor", 1.f);
+	Friction2LockFactor = std::isfinite(LockFactor) ? std::clamp(LockFactor, 0.f, 1.f) : 1.f;
 	m_friction2_brp_boost = pSettings->read_if_exists<float>(cNameSect_str(), "friction2_brp_boost", m_friction2_brp_boost);
 	m_drift_start_boost = pSettings->read_if_exists<float>(cNameSect_str(), "drift_start_boost", m_drift_start_boost);
 	m_drift_boost_time = pSettings->read_if_exists<float>(cNameSect_str(), "drift_boost_time", m_drift_boost_time);

@@ -1713,6 +1713,7 @@ private:
 	float					m_friction2_spin_factor = 1.f;
 	float					m_friction_slip_factor = 1.f;
 	float					m_friction2_slip_factor = 1.f;
+	float Friction2LockFactor = 1.f;
 	float					m_friction_slip_speed = 0.005f;
 	float					m_friction2_steering_wheels = 1.f;
 	float					m_friction2_nonsteering_wheels = 1.f;

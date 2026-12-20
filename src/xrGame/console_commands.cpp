@@ -3792,9 +3792,6 @@ void CCC_RegisterCommands()
 	extern bool rs_car_death_correction;
 	CMD2(CCC_Boolean, "rs_car_death_correction", &rs_car_death_correction);
 
-	extern bool rs_car_wheel_friction_direction;
-	CMD2(CCC_Boolean, "rs_car_wheel_friction_direction", &rs_car_wheel_friction_direction);
-
 	CMD1(CCC_CarRepair, "rs_car_repair");
 	CMD1(CCC_CarRefuel, "rs_car_refuel");
 	CMD1(CCC_ReloadCar, "rs_car_reload");
