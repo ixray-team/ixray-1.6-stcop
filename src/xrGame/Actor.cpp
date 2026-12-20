@@ -805,10 +805,17 @@ bool CActor::IsWaitingForLevelStart() const
 	return Device.dwPrecacheFrame != 0 && IsGameTypeSingle() && EngineExternal().ShadowOfChernobylMode();
 }
 
+bool CActor::IsProtectedFromCreatures() const
+{
+	// sr_cutscene.script uses this camera for both local and global motions.
+	constexpr auto CutsceneCamera = static_cast<ECamEffectorType>(210408);
+	return IsWaitingForLevelStart() || (IsGameTypeSingle() && HasCameraEffector() && m_pActorEffector->GetCamEffector(CutsceneCamera));
+}
+
 void	CActor::Hit(SHit* pHDS)
 {
 	// Attacks already in flight can arrive before input is enabled.
-	if (IsWaitingForLevelStart() && pHDS->who && pHDS->who->cast_creature())
+	if (pHDS->who && pHDS->who->cast_creature() && IsProtectedFromCreatures())
 	{
 		return;
 	}
