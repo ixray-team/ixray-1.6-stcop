@@ -103,6 +103,7 @@ public:
 
     bool	ParseStaticObjects	(ObjectList& lst, const char* prefix, bool b_selected_only);
 
+	int CalculateWallmarkSector(const xr_vector<FVF::LIT>& Vertices);
 	int 	CalculateSector		(const Fvector& P, float R);
 
     void 	SaveBuild			();

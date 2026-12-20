@@ -425,6 +425,59 @@ void SceneBuilder::SaveBuild()
 	}
 }
 
+int SceneBuilder::CalculateWallmarkSector(const xr_vector<FVF::LIT>& Vertices)
+{
+	// A decal's bounds can cross a portal or include empty space. Probe the
+	// largest clipped triangle so the sample lies on the receiving surface.
+	float LargestAreaSq = 0.f;
+	Fvector Center, Normal;
+	for (size_t Index = 0; Index + 2 < Vertices.size(); Index += 3)
+	{
+		const Fvector& A = Vertices[Index].p;
+		const Fvector& B = Vertices[Index + 1].p;
+		const Fvector& C = Vertices[Index + 2].p;
+		Fvector Cross;
+		Cross.mknormal_non_normalized(A, B, C);
+		const float AreaSq = Cross.square_magnitude();
+		if (AreaSq > LargestAreaSq)
+		{
+			LargestAreaSq = AreaSq;
+			Normal = Cross;
+			Center.add(A, B).add(C).div(3.f);
+		}
+	}
+
+	if (LargestAreaSq == 0.f)
+	{
+		return m_iDefaultSectorNum;
+	}
+
+	constexpr float Tolerance = 0.005f;
+	Normal.normalize_safe();
+	Fvector Start, Direction;
+	Start.mad(Center, Normal, Tolerance);
+	Direction.invert(Normal);
+	float Distance = 2.f * Tolerance;
+	int Result = m_iDefaultSectorNum;
+	for (auto It = Scene->FirstObj(OBJCLASS_SECTOR); It != Scene->LastObj(OBJCLASS_SECTOR); ++It)
+	{
+		auto* Sector = static_cast<CSector*>(*It);
+		if (Sector->IsDefault())
+		{
+			continue;
+		}
+
+		Fbox Bounds;
+		Sector->GetBox(Bounds);
+		Bounds.grow(Tolerance);
+		if (Bounds.contains(Center) && Sector->RayPick(Distance, Start, Direction))
+		{
+			Result = Sector->m_sector_num;
+		}
+	}
+	return Result;
+}
+
 int SceneBuilder::CalculateSector(const Fvector& P, float R)
 {
 	ObjectIt _F = Scene->FirstObj(OBJCLASS_SECTOR);
