@@ -686,7 +686,8 @@ void remove_calls_for_object(const luabind::object &lua_object)
 
 cphysics_world_scripted* physics_world_scripted()
 {
-	return	get_script_wrapper<cphysics_world_scripted>(*physics_world());
+	auto* World = physics_world();
+	return World ? get_script_wrapper<cphysics_world_scripted>(*World) : nullptr;
 }
 CEnvironment *environment()
 {
