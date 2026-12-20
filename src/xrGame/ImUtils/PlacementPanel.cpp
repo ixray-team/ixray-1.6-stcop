@@ -16,7 +16,7 @@ struct FileSelection
 {
 	static constexpr size_t Limit = 262144;
 	SDL_DialogFileFilter Filter{};
-	xr_string Payload, Location, Result, Pattern, Description;
+	xr_string Payload, Location, Result, Pattern, Description, DialogError;
 	int Index = 0;
 	bool Save = false;
 	std::atomic<bool> Finished{false};
@@ -32,6 +32,7 @@ struct FileSelection
 		const size_t N = Pattern.size();
 		if (Length <= N + 1 || Path[Length - N - 1] != '.' || SDL_strcasecmp(Path + Length - N, Pattern.c_str()) != 0)
 		{
+			Result = "extension_error";
 			return;
 		}
 		if (Save)
@@ -52,7 +53,11 @@ struct FileSelection
 			return;
 		}
 		const auto Size = SDL_GetIOSize(File);
-		if (Size > 0 && Size <= Sint64(Limit))
+		if (Size == 0 || Size > Sint64(Limit))
+		{
+			Result = "size_error";
+		}
+		else if (Size > 0)
 		{
 			xr_string Buffer;
 			Buffer.resize(size_t(Size));
@@ -67,13 +72,19 @@ struct FileSelection
 	{
 		auto* Owner = static_cast<xr_shared_ptr<FileSelection>*>(User);
 		auto& Job = **Owner;
-		if (Files && !Files[0])
+		if (!Files)
+		{
+			// SDL keeps the error on the calling thread, which may be a dialog worker.
+			Job.DialogError = SDL_GetError();
+			Job.Result = "dialog_error";
+		}
+		else if (!Files[0])
 		{
 			Job.Result = "cancel";
 		}
 		else
 		{
-			Job.Complete(Files ? Files[0] : nullptr);
+			Job.Complete(Files[0]);
 		}
 		Job.Finished.store(true, std::memory_order_release);
 		delete Owner;
@@ -108,13 +119,90 @@ void Panel::PollFile()
 {
 	if (Dialog && Dialog->Finished.load(std::memory_order_acquire) && Event.empty())
 	{
+		if (!Dialog->DialogError.empty())
+		{
+			Msg("! [placement] File dialog: %s", Dialog->DialogError.c_str());
+		}
 		Send(Dialog->Index, Dialog->Result.c_str());
 		Dialog.reset();
 	}
 }
 
+// A read-only shortcut legend. The placement controller keeps all mouse and keyboard input.
+void Panel::DrawShortcuts()
+{
+	const auto Screen = ImGui::GetIO().DisplaySize;
+	const auto Measure = [](const xr_string& Text)
+	{ return ImGui::CalcTextSize(Text.c_str()).x; };
+	const float Font = ImGui::GetFontSize();
+	const float Margin = std::clamp(Screen.y * .024f, 10.f, 30.f);
+	const float Pad = Font * .85f;
+	const float Gap = Font * .8f;
+	float KeyWidth = 0.f;
+	float ActionWidth = 0.f;
+	for (const auto& Item : Rows)
+	{
+		KeyWidth = std::max(KeyWidth, Measure(Item.Label));
+		ActionWidth = std::max(ActionWidth, Measure(Item.Value) + (Item.Detail.empty() ? 0.f : Gap + Measure(Item.Detail)));
+	}
+	const float MaxWidth = std::max(1.f, std::min(Screen.x - 2 * Margin, std::max(360.f, Screen.x * .43f)));
+	KeyWidth = std::min(KeyWidth + Pad, MaxWidth * .36f);
+	const float Width = std::min(MaxWidth, std::max({KeyWidth + ActionWidth + Gap, Measure(Caption) + Measure(Prompt) + 2 * Gap, Measure(Status) + Pad * 1.6f, Font * 19.f}) + Pad * 2.f);
+	const float Step = std::min(Font * 1.86f, (Screen.y - 2 * Margin) / (Rows.size() + 3.5f));
+	const float Header = Step * 1.4f, Footer = Step * 1.32f;
+	const float X = Screen.x - Margin - Width, Y = Margin;
+	const float L = X + Pad, R = X + Width - Pad;
+	const float Top = Y + Header + Step * .22f;
+	const float Base = Top + (Rows.size() + .22f) * Step;
+	const float Mid = Base + Footer * .5f;
+	ImDrawList* Draw = ImGui::GetForegroundDrawList();
+	const auto Text = [&](const xr_string& String, float Left, float Center, float Space, ImU32 Color)
+	{
+		const float Size = std::min(Step * .76f, Font * std::min(1.f, Space / std::max(Measure(String), 1.f)));
+		if (Size > 0.f && !String.empty())
+		{
+			Draw->AddText(ImGui::GetFont(), Size, {std::round(Left), std::round(Center - Size * .5f)}, Color, String.c_str());
+		}
+	};
+	constexpr ImU32 White = IM_COL32(241, 244, 249, 255);
+	constexpr ImU32 CaptionColor = IM_COL32(157, 205, 252, 255);
+	constexpr ImU32 Body = IM_COL32(210, 218, 228, 255);
+	constexpr ImU32 Border = IM_COL32(91, 106, 126, 180);
+	const auto& Tag = Rows.front().Tag;
+	const ImU32 State = Tag == "success" ? IM_COL32(128, 223, 157, 255) : Tag == "danger" ? IM_COL32(255, 137, 123, 255)
+																						  : IM_COL32(243, 199, 120, 255);
+	Draw->AddRectFilled({X, Y}, {X + Width, Base + Footer}, IM_COL32(16, 19, 24, 239), 5.f);
+	Draw->AddRectFilled({X, Y}, {X + Width, Y + Header}, IM_COL32(35, 47, 63, 255), 5.f, ImDrawFlags_RoundCornersTop);
+	Draw->AddRect({X, Y}, {X + Width, Base + Footer}, Border, 5.f);
+	const float Badge = std::min(Width * .32f, Measure(Prompt));
+	Text(Caption, L, Y + Header * .5f, R - L - Badge - Gap, White);
+	Text(Prompt, R - Badge, Y + Header * .5f, Badge, CaptionColor);
+	float CY = Top + Step * .5f;
+	const float Action = L + KeyWidth + Gap;
+	for (const auto& Item : Rows)
+	{
+		const float K = std::min(KeyWidth, std::max(Measure(Item.Label) + Pad, Font * 1.8f));
+		const ImVec2 A{L, CY - Step * .386f}, B{L + K, CY + Step * .386f};
+		Draw->AddRectFilled(A, B, IM_COL32(42, 57, 75, 255), 3.f);
+		Draw->AddRect(A, B, IM_COL32(68, 93, 119, 255), 3.f);
+		Text(Item.Label, L + (K - std::min(K - Pad, Measure(Item.Label))) * .5f, CY, K - Pad, CaptionColor);
+		const float Value = Item.Detail.empty() ? 0.f : std::min(Measure(Item.Detail), (R - Action) * .76f);
+		Text(Item.Value, Action, CY, R - Action - (Value > 0.f ? Value + Gap : 0.f), Body);
+		Text(Item.Detail, R - Value, CY, Value, CaptionColor);
+		CY += Step;
+	}
+	Draw->AddLine({L, Base}, {R, Base}, Border);
+	Draw->AddCircleFilled({L + Font * .28f, Mid}, Font * .24f, State);
+	Text(Status, L + Pad * 1.35f, Mid, R - L - Pad * 1.35f, State);
+}
+
 void Panel::DrawOverlay()
 {
+	if (Rows.front().Kind == "shortcut")
+	{
+		DrawShortcuts();
+		return;
+	}
 	const auto Size = ImGui::GetIO().DisplaySize;
 	ImDrawList* Draw = ImGui::GetForegroundDrawList();
 	const float X = Size.x * .5f, Y = Size.y * .5f;
@@ -425,6 +513,7 @@ void Panel::DrawRow(Row& Item, int Index)
 {
 	const char* Label = Item.Label.c_str();
 	const float Width = ImGui::GetContentRegionAvail().x;
+	bool HoveredLabel = false;
 	ImGui::PushID(Index);
 	if (Item.Inline)
 	{
@@ -546,7 +635,11 @@ void Panel::DrawRow(Row& Item, int Index)
 	{
 		ImGui::AlignTextToFramePadding();
 		ImGui::TextUnformatted(Label);
-		ImGui::SameLine(Width * .49f);
+		HoveredLabel = ImGui::IsItemHovered();
+		if (ImGui::GetItemRectSize().x + ImGui::GetStyle().ItemSpacing.x < Width * .49f)
+		{
+			ImGui::SameLine(Width * .49f);
+		}
 		ImGui::SetNextItemWidth(-1);
 		if (Item.Kind == "time")
 		{
@@ -568,6 +661,15 @@ void Panel::DrawRow(Row& Item, int Index)
 			xr_sprintf(Buffer, "%.3f", Item.Number);
 			Send(Index, Buffer);
 		}
+	}
+	if (!Item.Detail.empty() && (Item.Kind == "number" || Item.Kind == "time" || Item.Kind == "toggle") &&
+		(HoveredLabel || ImGui::IsItemHovered()))
+	{
+		ImGui::BeginTooltip();
+		ImGui::PushTextWrapPos(ImGui::GetFontSize() * 24.f);
+		ImGui::TextUnformatted(Item.Detail.c_str());
+		ImGui::PopTextWrapPos();
+		ImGui::EndTooltip();
 	}
 	ImGui::PopID();
 }
