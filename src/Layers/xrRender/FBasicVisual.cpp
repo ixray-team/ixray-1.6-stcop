@@ -50,9 +50,17 @@ void dxRender_Visual::Load		(const char* N, IReader *data, u32 )
 	{
 		R_ASSERT2			(hdr.format_version==xrOGF_FormatVersion, "Invalid visual version");
 		Type				= hdr.type;
-		//if (hdr.shader_id)	shader	= ::Render->getShader	(hdr.shader_id);
 		LevelShaderId = hdr.shader_id;
-		if (hdr.shader_id)	shader	= ::RImplementation.getShader	(hdr.shader_id);
+		if (LevelShaderId)
+		{
+#if defined(USE_DX11) && RENDER == R_R4
+			if (Type == MT_NORMAL || Type == MT_PROGRESSIVE)
+			{
+				LevelShaderId = RImplementation.ResolveStaticShaderId(LevelShaderId);
+			}
+#endif
+			shader = RImplementation.getShader(LevelShaderId);
+		}
 		vis.box.set			(hdr.bb.min,hdr.bb.max	);
 		vis.sphere.set		(hdr.bs.c,	hdr.bs.r	);
 	} else {

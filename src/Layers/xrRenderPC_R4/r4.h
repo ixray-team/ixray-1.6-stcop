@@ -125,6 +125,13 @@ public:
 	xrCriticalSection											LightsDequeLock;
 
 private:
+	struct ObjectLodMaterial
+	{
+		xr_string Textures;
+		u32 StaticShaderId = 0;
+	};
+	xr_hash_map<u32, ObjectLodMaterial> ObjectLodMaterials;
+
 	xr_unique_ptr<StaticSceneCapture> StaticCapture;
 	xr_unique_ptr<SpotShadowRecording> SpotShadowRecorder;
 	xr_unique_ptr<SpotShadowRecording> SunShadowRecorder;
@@ -362,6 +369,7 @@ public:
 	void							LoadPuddles();
 
 	// Information
+	u32 ResolveStaticShaderId(u32 ShaderId);
 	virtual void					Statistics					(CGameFont* F);
 	virtual const char*					getShaderPath				()									{ return "d3d11\\";	}
 	virtual ref_shader				getShader					(int id);
