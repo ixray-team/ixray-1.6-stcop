@@ -11,6 +11,7 @@
 #include "Level.h"
 #include "../xrCore/net_utils.h"
 #include "../Include/xrRender/Kinematics.h"
+#include "../xrEngine/bone.h"
 #include "MathUtils.h"
 #include "game_object_space.h"
 #include "Actor.h"
@@ -34,6 +35,62 @@ namespace
 		IPHWorld* World = physics_world();
 		return World != nullptr && World->Processing();
 	}
+
+	bool IsPickableBoneShape(const SBoneShape& Shape)
+	{
+		// Match CCF_Skeleton::BuildState(): only visible bone shapes that are
+		// not explicitly marked sfNoPickable enter the pickable collision model.
+		return Shape.type != SBoneShape::stNone && !Shape.flags.is(SBoneShape::sfNoPickable);
+	}
+
+	bool HasRigidPickableCollision(CCar& Car, const CCar::SDoor& Door)
+	{
+		if (Door.joint != nullptr || Door.bone_id == BI_NONE)
+			return false;
+
+		IKinematics* K = PKinematics(Car.Visual());
+		if (K == nullptr || Door.bone_id >= K->LL_BoneCount())
+			return false;
+
+		const u16 BoneCount = K->LL_BoneCount();
+		for (u16 Bone = 0; Bone < BoneCount; ++Bone)
+		{
+			if (!K->LL_GetBoneVisible(Bone))
+				continue;
+			if (Car.GetDoorBone(Bone) != Door.bone_id)
+				continue;
+			if (IsPickableBoneShape(K->LL_GetData(Bone).shape))
+				return true;
+		}
+		return false;
+	}
+
+	bool RayHitsRigidDoorCollision(CCar& Car, const CCar::SDoor& Door, const Fvector& Pos, const Fvector& Dir)
+	{
+		Fvector LookDir = Dir;
+		if (!safe_normalize(LookDir))
+			return false;
+		if (g_pGameLevel == nullptr || Car.collidable.model == nullptr || Door.bone_id == BI_NONE)
+			return false;
+
+		// Collect every hit on the car skeleton, not only the nearest one. From
+		// inside the cabin the ray starts inside the body collision (or crosses
+		// another body shape before reaching the door), so a nearest-only query
+		// is blocked by the car's own hull. The ray still has to hit this door's
+		// pickable collision, which keeps the interaction aim-based.
+		collide::rq_results Results;
+		Results.results.reserve(16);
+		collide::ray_defs Q(Pos, LookDir, Car.Radius() * 2.f, 0u, collide::rqtObject);
+		if (!g_pGameLevel->ObjectSpace.RayQuery(Results, Car.collidable.model, Q))
+			return false;
+
+		for (const collide::rq_result& Result : Results.results)
+		{
+			if (Result.element >= 0 && Car.GetDoorBone(u16(Result.element)) == Door.bone_id)
+				return true;
+		}
+		return false;
+	}
 }
 
 constexpr float CarDoorHoldSpeed = 0.5f;
@@ -41,8 +98,8 @@ constexpr float CarDoorSpringDamping = 0.5f;
 constexpr float CarDoorSpringSettleAngle = 0.01f;
 constexpr float CarDoorSpringSettleRate = 0.2f;
 constexpr float CarDoorTopExitNormalY = 0.7f;
-// A rigid door is entered and left by aiming through its opening. The full
-// aim cone is twice this half-angle.
+// A rigid door without pickable collision is entered and left by aiming near
+// its visual centre. The full aim cone is twice this half-angle.
 constexpr float CarDoorRigidAimCos = 0.70710678f;
 // A door that cannot reach its open limit must stop pushing. The opening
 // motor drives at a constant force, so a blocked leaf would keep pressing
@@ -2265,11 +2322,14 @@ bool CCar::SDoor::TestPass(const Fvector& pos,const Fvector& dir)
 			if(bone_id == BI_NONE || bone_id >= pKinematics->LL_BoneCount())
 				return false;
 		}
-		// The rigid door has no leaf to open, so the aim is checked against
-		// the visual leaf centre inside a 45-degree half-angle. The upper
-		// limit is deliberately smaller than the old 90-degree half-angle:
-		// entering has to be aimed through the doorway, not just at the side
-		// of the car.
+		// A rigid door with pickable collision must be aimed at directly: the
+		// ray has to hit this door's pickable collision. Other car bones are
+		// ignored so the hull cannot occlude the door from inside the cabin.
+		// A door without pickable collision keeps the old visual-centre
+		// 45-degree half-angle check.
+		if (HasRigidPickableCollision(*pcar, *this))
+			return RayHitsRigidDoorCollision(*pcar, *this, pos, dir);
+
 		Fvector ToDoor;
 		ToDoor.sub(GetWorldPosition(), pos);
 		const float Distance = ToDoor.magnitude();
@@ -2347,7 +2407,15 @@ bool CCar::SDoor::CanEnter(const Fvector& pos,const Fvector& dir,const Fvector& 
 	// door while the crosshair still looks through the opening. The body point stays
 	// for low cars and third-person views.
 	const bool Enterable = state == opening || state == closing || state == opened || state == broken || !joint;
-	return Enterable && (TestPass(pos,dir) || TestPass(foot_pos,dir)) && (pcar->GetTrunkBone()!=bone_id) && !non_enterable;//
+	if (!Enterable || pcar->GetTrunkBone() == bone_id || non_enterable)
+		return false;
+
+	// A rigid door with pickable collision is entered only when the camera ray
+	// hits that collision. The body point must not bypass the aim check there.
+	if (!joint && HasRigidPickableCollision(*pcar, *this))
+		return TestPass(pos, dir);
+
+	return TestPass(pos,dir) || TestPass(foot_pos,dir);
 }
 
 void CCar::SDoor::SaveNetState(NET_Packet& P)
@@ -2802,7 +2870,8 @@ bool CCar::GetOutsideDoorAction(const Fvector& look_pos, const Fvector& look_dir
 	if (door->joint == nullptr)
 	{
 		// A rigid door has no open/close action. It is a normal entry door
-		// when the actor can aim through its opening.
+		// when CanEnter() accepts the aim: a collision hit for a door with
+		// pickable collision, or the old visual-centre cone otherwise.
 		if (door->recursive_door || door->non_enterable)
 			return false;
 		if (!door->CanEnter(look_pos, look_dir, look_pos))
