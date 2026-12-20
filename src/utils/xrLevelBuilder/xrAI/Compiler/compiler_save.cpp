@@ -1,4 +1,5 @@
 #include "StdAfx.h"
+#include "../../../../xrEngine/AI/LevelPlane.h"
 #include "compiler.h"
 
 xr_vector<NodeCompressed> compressed_nodes;
@@ -22,7 +23,7 @@ template <class NodeClass>
 void Compress(NodeClass& Dest, vertex& Src, hdrNODES& H)
 {
 	// Compress plane (normal)
-	Dest.plane = pvCompress(Src.Plane.n);
+	Dest.plane = LevelPlane::Pack(Src.Plane.n);
 
 	// Compress position
 	CNodePositionCompressor(Dest.p, Src.Pos, H);
