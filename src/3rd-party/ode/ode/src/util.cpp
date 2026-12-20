@@ -308,7 +308,10 @@ void dxProcessIslands (dxWorld *world, dReal stepsize, dstepper_fn_t stepper)
 
 	int nj = 0;
 	for (joint = world->firstjoint; joint; joint = (dxJoint *) joint->next)
-		joints[nj++] = joint;
+	{
+		if (joint->node[0].body || joint->node[1].body)
+			joints[nj++] = joint;
+	}
 
 	int nb = 0;
 	for (body = world->firstbody; body; body = (dxBody *) body->next)
