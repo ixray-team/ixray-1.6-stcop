@@ -1118,7 +1118,8 @@ virtual void ApplyDamage(u16 level);
 		bool CanEnter(const Fvector& pos,const Fvector& dir,const Fvector& foot_pos);
 		bool IsInArea(const Fvector& pos,const Fvector& dir);
 		bool IsFront (const Fvector& pos,const Fvector& dir);
-		bool CanExit(const Fvector& pos,const Fvector& dir);
+		bool CanExit(const Fvector& pos, const Fvector& dir, bool& DirectHit);
+		bool RayHitsClosedDoor(const Fvector& Pos, const Fvector& Dir);
 		bool TestPass(const Fvector& pos,const Fvector& dir);
 		bool IsExitThroughDoor(const Fvector& pos,const Fvector& dir);
 		void BuildExitArea();
@@ -1499,6 +1500,7 @@ private:
 	shared_str				m_exhaust_particles_damaged = "";
 	shared_str				m_nitro_particles = "";
 	shared_str				m_pop_particles = "";
+	SDoor*					FindInsideDoor				(const Fvector& LookPos, const Fvector& LookDir);
 	xr_map	  <u16,SDoor>	m_doors;
 	xr_map <int, SDoor*>	m_doors_recurs;
 	xr_vector <SDoor*>		m_doors_update;

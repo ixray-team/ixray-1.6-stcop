@@ -3121,10 +3121,13 @@ CCar::SDoor* CCar::FindExitDoor(const Fvector& pos,const Fvector& dir)
 
 	for (auto& Door : m_doors)
 	{
-		if (!Door.second.CanExit(pos, dir))
+		bool DirectHit = false;
+		if (!Door.second.CanExit(pos, dir, DirectHit))
+		{
 			continue;
+		}
 
-		float Score = Door.second.TestPass(pos, dir) ? 2.f : 0.f;
+		float Score = DirectHit ? 2.f : 0.f;
 		if (HasLookDir)
 		{
 			Fvector ToDoor = Door.second.GetWorldPosition();
