@@ -4,7 +4,6 @@
 //////////////////////////////////////////////////////
 
 #pragma once
-#include "../xrCore/_stl_extensions.h"
 #include "InfoPortionDefs.h"
 #include "pda_space.h"
 #include "attachment_owner.h"
