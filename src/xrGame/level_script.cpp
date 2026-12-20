@@ -545,7 +545,7 @@ void remove_dialog_to_render(CUIDialogWnd* pDialog)
 
 CUIDialogWnd* main_input_receiver()
 {
-	return CurrentGameUI()->TopInputReceiver();
+	return CurrentGameUI() ? CurrentGameUI()->TopInputReceiver() : nullptr;
 }
 
 void hide_indicators()
@@ -1070,9 +1070,11 @@ void spawn_section(const char* sSection, Fvector3 vPosition, u32 LevelVertexID, 
 CScriptGameObject* g_get_target_obj()
 {
 	collide::rq_result& RQ = HUD().GetCurrentRayQuery();
-	if (!RQ.IsStatic())
+	// An empty HUD query is neither a static hit nor a dynamic object.
+	const auto* Target = RQ.IsStatic() ? nullptr : RQ.GetDynamic();
+	if (Target && !Target->getDestroy())
 	{
-		CGameObject* game_object = const_cast<CObject*>(RQ.GetDynamic())->cast_game_object();
+		CGameObject* game_object = const_cast<CObject*>(Target)->cast_game_object();
 		if (game_object)
 		{
 			return game_object->lua_game_object();

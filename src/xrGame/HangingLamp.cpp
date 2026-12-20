@@ -72,6 +72,7 @@ void CHangingLamp::Load		(const char* section)
 
 void CHangingLamp::net_Destroy()
 {
+	PendingLighting.store(0, std::memory_order_relaxed);
 	light_render.destroy	();
 	light_ambient.destroy	();
 	glow_render.destroy		();
@@ -240,9 +241,26 @@ void CHangingLamp::shedule_Update	(u32 dt)
 	inherited::shedule_Update		(dt);
 }
 
+bool CHangingLamp::SetLightingFeatures(bool Shadows, bool Volumetric)
+{
+	if (!light_render)
+	{
+		return false;
+	}
+	// The Lua scheduler can overlap the shadow pass. Update the render light on the next client frame.
+	PendingLighting.store(u8(1 | (Shadows ? 2 : 0) | (Volumetric ? 4 : 0)), std::memory_order_release);
+	return true;
+}
+
 void CHangingLamp::UpdateCL	()
 {
 	inherited::UpdateCL		();
+	const u8 Request = PendingLighting.exchange(0, std::memory_order_acq_rel);
+	if (Request && light_render)
+	{
+		light_render->set_shadow((Request & 2) != 0);
+		light_render->set_volumetric((Request & 4) != 0);
+	}
 
 	if(m_pPhysicsShell)
 		m_pPhysicsShell->InterpolateGlobalTransform(&XFORM());
