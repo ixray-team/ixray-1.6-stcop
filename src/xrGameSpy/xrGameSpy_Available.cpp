@@ -4,7 +4,6 @@
 
 #include "xrGameSpy_Available.h"
 
-//XRGAMESPY_API void	xrGS_GSIStartAvailableCheck(const gsi_char * gamename)
 XRGAMESPY_API void	xrGS_GSIStartAvailableCheckA()
 {
 //	GSIStartAvailableCheck(gamename);

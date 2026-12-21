@@ -258,7 +258,9 @@ public:
 	void SetRemoteServer(xrServer* server) { RemoteServer = server; }
 	xrServer* RemoteServerEndpoint() const { return RemoteServer != nullptr ? RemoteServer : Server; }
 	ClientID const& GetClientID() { return LevelDesc.RemoteTransport ? RemoteClientID : BaseClient::GetClientID(); }
-	bool HasSessionName() override { return RemoteServerEndpoint() != nullptr && m_game_description.map_name[0] != 0; }
+	// In-process transport of linked viewer sessions; regular multiplayer goes through the network client.
+	bool UseLocalTransport() const { return LevelDesc.RemoteTransport || RemoteServer != nullptr; }
+	bool HasSessionName() override { return UseLocalTransport() ? RemoteServerEndpoint() != nullptr && m_game_description.map_name[0] != 0 : IPureClient::HasSessionName(); }
 	void UpdateRemoteServer();
 	CSE_ALifeSmartZone* RemoteSmartZoneProxy(CSE_ALifeSmartZone* object, CLevel* serverLevel);
 

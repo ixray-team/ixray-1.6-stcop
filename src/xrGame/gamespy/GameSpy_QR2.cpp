@@ -26,7 +26,6 @@ void CGameSpy_QR2::LoadGameSpy()
 
 	GAMESPY_LOAD_FN(xrGS_qr2_register_natneg_callback);
 	GAMESPY_LOAD_FN(xrGS_qr2_register_clientmessage_callback);
-	GAMESPY_LOAD_FN(xrGS_qr2_register_publicaddress_callback);
 	GAMESPY_LOAD_FN(xrGS_qr2_register_denyresponsetoip_callback);
 
 	GAMESPY_LOAD_FN(xrGS_qr2_initA);

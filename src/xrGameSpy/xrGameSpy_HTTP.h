@@ -10,14 +10,6 @@ extern "C"
 
 
 
-	EXPORT_FN_DECL(GHTTPRequest, ghttpSaveA,
-		(
-		const gsi_char * URL,       // The URL for the file ("http://host.domain[:port]/path/filename").
-		const gsi_char * filename,  // The path and name to store the file as locally.
-		GHTTPBool blocking,         // If true, this call doesn't return until the file has been recevied.
-		ghttpCompletedCallback completedCallback,  // Called when the file has been received.
-		void * param                // User-data to be passed to the callbacks.
-		));
 
 	EXPORT_FN_DECL(GHTTPRequest, ghttpSaveExA,
 		(

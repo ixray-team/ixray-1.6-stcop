@@ -388,6 +388,11 @@ const int ConnectionTimeOut = 60000; //1 min
 
 bool CLevel::CreateConnection(ClientConnectionOptions& options)
 {
+	if (!UseLocalTransport())
+	{
+		return IPureClient::CreateConnection(options);
+	}
+
 	xrServer* server = RemoteServerEndpoint();
 	if (server == nullptr || !server->AcceptLocalClient(this, options, RemoteClientID))
 		return false;
@@ -400,6 +405,12 @@ bool CLevel::CreateConnection(ClientConnectionOptions& options)
 
 void CLevel::DestroyConnection()
 {
+	if (!UseLocalTransport())
+	{
+		IPureClient::DestroyConnection();
+		return;
+	}
+
 	if (RemoteServer != nullptr)
 		RemoteServer->DisconnectLocalClient(RemoteClientID);
 	RemoteServer = nullptr;
@@ -408,6 +419,12 @@ void CLevel::DestroyConnection()
 
 void CLevel::SendTo_LL(void* data, u32 size, u32 dwFlags, u32 dwTimeout)
 {
+	if (!UseLocalTransport())
+	{
+		IPureClient::SendTo_LL(data, size, dwFlags, dwTimeout);
+		return;
+	}
+
 	xrServer* server = RemoteServer != nullptr ? RemoteServer : Server;
 	if (server != nullptr && server->ReceiveLocalPacket(RemoteClientID, data, size))
 		return;

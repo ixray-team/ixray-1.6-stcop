@@ -29,9 +29,6 @@ public:
 	SAKERequest				UpdateRecord	(SAKEUpdateRecordInput * input,
 											 SAKERequestCallback callback,
 											 void * userdata);
-	SAKERequest				SearchForRecords(SAKESearchForRecordsInput * input,
-											 SAKERequestCallback callback,
-											 void * userData);
 	static shared_str const	TryToTranslate	(SAKERequestResult const & request_result);
 	static shared_str const	TryToTranslate	(SAKEStartRequestResult const & request_result);
 private:
@@ -58,10 +55,6 @@ private:
 																			 SAKEUpdateRecordInput * input,
 																			 SAKERequestCallback callback,
 																			 void * userdata));
-	GAMESPY_FN_VAR_DECL(SAKERequest,			sakeSearchForRecords,		(SAKE sake,
-																			 SAKESearchForRecordsInput * input,
-																			 SAKERequestCallback callback,
-																			 void * userData));
 					
 }; //class GameSpy_SAKE
 

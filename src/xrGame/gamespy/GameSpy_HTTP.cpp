@@ -22,11 +22,9 @@ void CGameSpy_HTTP::LoadGameSpy()
 	GAMESPY_LOAD_FN(xrGS_ghttpCleanup);
 	GAMESPY_LOAD_FN(xrGS_ghttpThink);
 
-	GAMESPY_LOAD_FN(xrGS_ghttpSaveA);
 	GAMESPY_LOAD_FN(xrGS_ghttpSaveExA);
 	GAMESPY_LOAD_FN(xrGS_ghttpCancelRequest);
 
-	GAMESPY_LOAD_FN(xrGS_GetGameID);
 #endif
 }
 

@@ -109,7 +109,6 @@ public:
 
 private:	
 	//------------------------------- GameSpy_ServerBrowser -----------------------
-//	GAMESPY_FN_VAR_DECL(void*, ServerBrowserNew, (const char *queryForGamename, const char *queryFromGamename, const char *queryFromKey, int queryFromVersion, int maxConcUpdates, int queryVersion, SBBool bLAN_Only, fnSBCallback callback, void *instance));
 	GAMESPY_FN_VAR_DECL(void*, ServerBrowserNewA, (SBBool bLAN_Only, ServerBrowserCallback callback, void *instance));
 	GAMESPY_FN_VAR_DECL(void, ServerBrowserFree, (void* sb));
 	GAMESPY_FN_VAR_DECL(void, ServerBrowserClear, (void* sb));
@@ -117,15 +116,12 @@ private:
 	GAMESPY_FN_VAR_DECL(SBError, ServerBrowserThink, (void* sb));
 	GAMESPY_FN_VAR_DECL(SBState, ServerBrowserState, (void* sb));
 	GAMESPY_FN_VAR_DECL(void, ServerBrowserHalt, (void* sb));
-//	GAMESPY_FN_VAR_DECL(SBError, ServerBrowserUpdate, (void* sb, SBBool async, SBBool disconnectOnComplete, const unsigned char *basicFields, int numBasicFields, const char *serverFilter));
 	GAMESPY_FN_VAR_DECL(SBError, ServerBrowserUpdateA, (void* sb, SBBool async, SBBool disconnectOnComplete, const char *serverFilter));
 
-//	GAMESPY_FN_VAR_DECL(SBError, ServerBrowserLANUpdate, (void* sb, SBBool async, unsigned short startSearchPort, unsigned short endSearchPort));
 	GAMESPY_FN_VAR_DECL(SBError, ServerBrowserLANUpdate, (void* sb, SBBool async));
 
 	GAMESPY_FN_VAR_DECL(int, ServerBrowserCount, (void* sb));
 	GAMESPY_FN_VAR_DECL(void*, ServerBrowserGetServer, (void* sb, int index));
-	GAMESPY_FN_VAR_DECL(void*, ServerBrowserGetServerByIPA, (void* sb, const char* ip, unsigned short port));
 
 	GAMESPY_FN_VAR_DECL(char *, SBServerGetPublicAddress, (void * server));
 	GAMESPY_FN_VAR_DECL(unsigned short, SBServerGetPublicQueryPort, (void * server));
@@ -136,25 +132,18 @@ private:
 	GAMESPY_FN_VAR_DECL(int, SBServerGetPing, (void * server));
 
 	GAMESPY_FN_VAR_DECL(SBError, ServerBrowserAuxUpdateServer, (void* sb, void* server, SBBool async, SBBool fullUpdate));
-	GAMESPY_FN_VAR_DECL(SBError, ServerBrowserAuxUpdateIPA, (void* sb, const char *ip, unsigned short port, SBBool viaMaster, SBBool async, SBBool fullUpdate));
 
 	GAMESPY_FN_VAR_DECL(const char *, SBServerGetPlayerStringValueA, (void* server, int playernum, const char *key, const char *sdefault));
 	GAMESPY_FN_VAR_DECL(int, SBServerGetPlayerIntValueA, (void* server, int playernum, const char *key, int idefault));
-	GAMESPY_FN_VAR_DECL(double, SBServerGetPlayerFloatValueA, (void* server, int playernum, const char *key, double fdefault));
 
-	GAMESPY_FN_VAR_DECL(const char *, SBServerGetTeamStringValueA, (void* server, int teamnum, const char *key, const char *sdefault));
 	GAMESPY_FN_VAR_DECL(int, SBServerGetTeamIntValueA, (void* server, int teamnum, const char *key, int idefault));
-	GAMESPY_FN_VAR_DECL(double, SBServerGetTeamFloatValueA, (void* server, int teamnum, const char *key, double fdefault));
 
-	GAMESPY_FN_VAR_DECL(void, ServerBrowserRemoveIPA, (void* sb, const char *ip, unsigned short port));
 	GAMESPY_FN_VAR_DECL(void, ServerBrowserRemoveServer, (void* sb, void* server));
 
-	GAMESPY_FN_VAR_DECL(SBBool, SBServerGetConnectionInfo, (void* sb, void* server, int PortToConnectTo, char *ipstring));
 	GAMESPY_FN_VAR_DECL(SBBool, SBServerDirectConnect, (void* server));
 	GAMESPY_FN_VAR_DECL(void,  ServerBrowserSortA, (void* sb, SBBool ascending, const char *sortkey, SBCompareMode comparemode));
 
 	GAMESPY_FN_VAR_DECL(SBBool, SBServerHasFullKeys, (void* server));
-	GAMESPY_FN_VAR_DECL(void, GetGameID,	(int* GameID, int verID));
 
 	GAMESPY_FN_VAR_DECL(const char*, ServerBrowserErrorDescA, (void* sb, SBError errror));
 };

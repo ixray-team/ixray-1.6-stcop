@@ -14,12 +14,6 @@ EXPORT_FN_DECL(GPResult,	gpSetCallback,			(GPConnection * connection,
 													 GPEnum func,
 													 GPCallback callback,
 													 void * param));
-EXPORT_FN_DECL(GPResult,	gpNewProfileA,			(GPConnection * connection,
-													 const char nick[GP_NICK_LEN],
-													 GPEnum replace,
-													 GPEnum blocking,
-													 GPCallback callback,
-													 void * param));
 EXPORT_FN_DECL(GPResult,	gpNewUserA,				(GPConnection * connection,
 													 const gsi_char nick[GP_NICK_LEN],
 													 const gsi_char uniquenick[GP_UNIQUENICK_LEN],

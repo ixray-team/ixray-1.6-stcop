@@ -99,7 +99,7 @@ void CUISkinSelectorWnd::UpdateSkins()
 	if (m_pButtons[0])
 		m_pButtons[0]->Enable(m_firstSkin > 0);
 	if (m_pButtons[1])
-		m_pButtons[1]->Enable(m_firstSkin + 4 < (int)m_skins.size());
+		m_pButtons[1]->Enable(m_firstSkin + m_SkinCount < (int)m_skins.size());
 }
 
 void CUISkinSelectorWnd::Init(const char* strSectionName)

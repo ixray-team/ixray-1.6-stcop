@@ -1102,10 +1102,8 @@ bool xrServer::AcceptLocalClient(CLevel* client, const ClientConnectionOptions& 
 		Server_Client_Check(handle);
 		SendConnectResult(handle, 1, 0, (char*)"All Ok");
 	}
-	else
-	{
-		AttachNewClient(handle);
-	}
+	// Other game types are attached by GAME_EVENT_CREATE_CLIENT queued in new_client().
+	// Attaching here as well would start a second key exchange before the first one is acknowledged.
 	return true;
 }
 
@@ -1136,7 +1134,17 @@ void xrServer::_SendTo_LL(ClientID ID, void* data, u32 size, u32 dwFlags, u32 dw
 {
 	const auto it = LocalClients.find(ID.value());
 	if (it != LocalClients.end())
+	{
 		it->second->ReceiveLocalPacket(data, size);
+		return;
+	}
+
+	// Linked viewer sessions have no network peers: a packet for a detached client is dropped.
+	if (OwnerLevel != nullptr && (OwnerLevel->GetLevelDesc().RemoteTransport || OwnerLevel->UseDirectConnection()))
+	{
+		return;
+	}
+	IPureServer::_SendTo_LL(ID, data, size, dwFlags, dwTimeout);
 }
 
 void xrServer::SendTo_LL(ClientID ID, void* data, u32 size, u32 dwFlags, u32 dwTimeout)

@@ -26,11 +26,6 @@ EXPORT_FN_DECL(SAKERequest,				sakeUpdateRecord,			(SAKE sake,
 																	 SAKERequestCallback callback,
 																	 void * userdata));
 
-EXPORT_FN_DECL(SAKERequest,				sakeSearchForRecords,		(SAKE sake,
-																	 SAKESearchForRecordsInput * input,
-																	 SAKERequestCallback callback,
-																	 void * userData));
-
 } //extern "C"
 
 #endif //#ifndef XRGAMESPY_SAKE
