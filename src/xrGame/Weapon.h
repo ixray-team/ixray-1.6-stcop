@@ -352,30 +352,17 @@ protected:
 	void EjectReloadShells(const motion_marks& Mark);
 	bool ScheduleShotCasing(const shared_str& Section);
 	
-	Fvector	ParentLinearVelocity()
+	void SpawnAnimatedShell(const shared_str& Section, const Fmatrix& Pose, const Fvector& Linear, const Fvector& Angular);
+
+	Fvector ParentLinearVelocity()
 	{
-		Fvector vel;
-
-		if (auto* o = smart_cast<CObject*>(this))
+		Fvector velocity = zero_vel;
+		if (auto* parent = H_Parent())
 		{
-			if (auto* parent = o->H_Parent())
-			{
-				if (auto* psh = smart_cast<CPhysicsShellHolder*>(parent))
-				{
-					psh->PHGetLinearVell(vel);
-				}
-				else
-				{
-					vel.set(0.f, 0.f, 0.f);
-				}
-			}
+			if (auto* holder = parent->cast_physics_shell_holder())
+				holder->PHGetLinearVell(velocity);
 		}
-		else
-		{
-			vel.set(0.f, 0.f, 0.f);
-		}
-
-		return vel;
+		return velocity;
 	}
 
 public:
