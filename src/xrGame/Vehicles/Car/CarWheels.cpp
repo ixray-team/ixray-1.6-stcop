@@ -975,7 +975,9 @@ void CCar::SWheel::Play(Fvector c_pos, u16 m1_id, u16 m2_id, bool tire_fulleffec
 			{
 				SkidContactStep = GroundProbeStep;
 				// Contacts precede the wheel update; include this step's time in the smoke check.
-				if (Surface != TireSurfaceWetRoad || TireHeatSeconds + fixed_step >= WetRoadSmokeHeatSeconds - EPS_S)
+				// UpdateWheelWaterSplash owns splashes, including wheelspin against a submerged road.
+				if (Surface != TireSurfaceWater &&
+					(Surface != TireSurfaceWetRoad || TireHeatSeconds + fixed_step >= WetRoadSmokeHeatSeconds - EPS_S))
 				{
 					Fmatrix particle_xform = Fmatrix(Wheel_Mtx);
 					Fvector particle_c = end_point;
@@ -984,18 +986,19 @@ void CCar::SWheel::Play(Fvector c_pos, u16 m1_id, u16 m2_id, bool tire_fulleffec
 					particle_xform.i.mul(tire_particle_scale);//тут можно немного увеличить или уменьшить партиклы скольжения колеса
 					particle_xform.c = particle_c;
 
-					// A submerged wheel uses the water surface particle even
-					// when its physical contact is with the ground below.
 					const char* ParticleName = car->GetTireParticle(Surface);
-					// Water effects stay on the water plane instead of
-					// inheriting the car velocity and turning sideways.
-					const bool ApplyParentMotionOverride = Surface != TireSurfaceWater;
-					if (ParticleName && *ParticleName)
-						Level().ph_commander().add_call(new CPHOnesCondition(), new CCarParticlesPlayCall(particle_xform, velocity, ParticleName, ApplyParentMotionOverride));
-					else if (!mtl_pair->CollideParticles.empty())
-						Level().ph_commander().add_call(new CPHOnesCondition(), new CCarParticlesPlayCall(particle_xform, velocity, *mtl_pair->CollideParticles[::Random.randI(0, mtl_pair->CollideParticles.size())], ApplyParentMotionOverride));
-					else
-						Level().ph_commander().add_call(new CPHOnesCondition(), new CCarParticlesPlayCall(particle_xform, velocity, "phy_fx\\generic_body_dust_01", ApplyParentMotionOverride));
+					if (!ParticleName || !*ParticleName)
+					{
+						ParticleName = mtl_pair->CollideParticles.empty() ? "phy_fx\\generic_body_dust_01" :
+							*mtl_pair->CollideParticles[::Random.randI(0, mtl_pair->CollideParticles.size())];
+					}
+					Level().ph_commander().add_call(new CPHOnesCondition(), new CCarParticlesPlayCall(particle_xform, velocity, ParticleName));
+#ifdef IXRAY_TRACE
+					if (g_TraceRecorder.HasChannel(Trace::ChannelCpu))
+					{
+						static_cast<CLevel&>(car->OwningLevel()).CarTrace.SkidParticleRequests.fetch_add(1, std::memory_order_relaxed);
+					}
+#endif
 				}
 			}
 			if (tire_sounds)
