@@ -1497,7 +1497,7 @@ void CUIHudStatesWnd::SetAmmoIcon(const shared_str& sect_name)
 
     InventoryUtilities::InventoryIconParams icons_struct =
         InventoryUtilities::GetInventoryIconParams(sect_name.c_str());
-	static const bool enable3DIcons = EngineExternal()[EEngineExternalGame::Enable3DIcons];
+	const bool enable3DIcons = EngineExternal()[EEngineExternalGame::Enable3DIcons];
 	if (enable3DIcons)
     {
         m_ui_weapon_icon->SetVisual(icons_struct._3d_static_visual);

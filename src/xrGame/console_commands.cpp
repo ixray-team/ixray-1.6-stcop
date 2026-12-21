@@ -1079,6 +1079,20 @@ struct CCC_ReloadSystemLtx : public IConsole_Command
 	}
 };
 
+#ifndef MASTER_GOLD
+class Icons3DCommand final : public CCC_Boolean
+{
+public:
+	explicit Icons3DCommand(const char* Name) : CCC_Boolean(Name, &EngineExternal().Debug3DIconsEnabled())
+	{
+	}
+
+	void Save(IWriter*) override
+	{
+	}
+};
+#endif
+
 struct CCC_ReloadEngineExternal : public IConsole_Command
 {
 	CCC_ReloadEngineExternal(const char* N) : IConsole_Command(N) { bEmptyArgsHandled = true; };
@@ -2867,6 +2881,9 @@ void CCC_RegisterCommands()
 	CMD3(CCC_Mask32, "g_dynamic_music", &psActorFlags, AF_DYNAMIC_MUSIC);
 	CMD3(CCC_Mask32, "g_important_save", &psActorFlags, AF_IMPORTANT_SAVE);
 	CMD3(CCC_Mask32, "g_hit_slowmo", &psActorFlags, AF_HIT_SLOWMO);
+#ifndef MASTER_GOLD
+	CMD1(Icons3DCommand, "3d_icons");
+#endif
 	CMD2(CCC_Boolean, "3d_icons_adjust", &g_Adjust3dIcon);
     CMD4(CCC_Float, "3d_icons_adjust_value", &g_Adjust3dIconValue, 0.f, 10.f);
 

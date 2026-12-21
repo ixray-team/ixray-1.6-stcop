@@ -34,7 +34,7 @@ void CUIArtefactPanel::InitIcons(const xr_vector<const CArtefact*>& artefacts)
 	m_statics.reserve(artefacts.size());
 
 	const float AspectCorrection = m_cell_size.x / m_cell_size.y;
-	static const bool Enable3DIcons = EngineExternal()[EEngineExternalGame::Enable3DIcons];
+	const bool Enable3DIcons = EngineExternal()[EEngineExternalGame::Enable3DIcons];
 	for (const CArtefact* Artefact : artefacts)
 	{
 		CUI3dStatic* Icon = new CUI3dStatic();

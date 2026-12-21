@@ -5,6 +5,9 @@
 
 class CUIInventoryCellItem :public CUICellItem
 {
+	void UpdateIconMode();
+	bool Uses3DIcon = false;
+
 	typedef  CUICellItem	inherited;
 public:
 								CUIInventoryCellItem		(CInventoryItem* itm);

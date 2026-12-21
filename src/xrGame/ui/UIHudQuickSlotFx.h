@@ -34,8 +34,12 @@ public:
 	void LoadBackFromXml(CUIXml& Xml, const char* SlotPath, CUI3dStatic* Slot);
 	void LoadFromXml(CUIXml& Xml, const char* SlotPath, int SlotIndex, CUI3dStatic* Slot, CUIStatic* Counter);
 
-	bool IsIconCached(const shared_str& Section) const { return IconSection == Section; }
-	void SetIconCached(const shared_str& Section) { IconSection = Section; }
+	bool IsIconCached(const shared_str& Section, bool Use3D) const { return IconSection == Section && IconIs3D == Use3D; }
+	void SetIconCached(const shared_str& Section, bool Use3D)
+	{
+		IconSection = Section;
+		IconIs3D = Use3D;
+	}
 
 	void FormatCounter(u32 Count, string64& OutText) const;
 	bool IsCounterVisible(u32 Count) const;
@@ -49,6 +53,7 @@ private:
 	CUI3dStatic* Slot = nullptr;
 	Fvector2 BasePos = {0.f, 0.f};
 	shared_str IconSection;
+	bool IconIs3D = false;
 
 	bool HasFormat = false;
 	xr_string Format;

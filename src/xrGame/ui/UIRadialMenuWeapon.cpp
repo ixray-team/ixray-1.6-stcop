@@ -177,7 +177,7 @@ void	CUIRadialMenuWeapon::Draw()
 
 					shared_str sect_name = item->object().cNameSect();
 					InventoryUtilities::InventoryIconParams icons_struct = InventoryUtilities::GetInventoryIconParams(sect_name.c_str());
-					static const bool enable3DIcons = EngineExternal()[EEngineExternalGame::Enable3DIcons];
+					const bool enable3DIcons = EngineExternal()[EEngineExternalGame::Enable3DIcons];
 					if (enable3DIcons)
 					{
 						itm.icon->SetIconVisual(item->GetIconVisualName());

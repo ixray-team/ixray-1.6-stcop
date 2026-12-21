@@ -462,7 +462,7 @@ void CUIItemInfo::InitItem(CUICellItem* pCellItem, CInventoryItem* pCompareItem,
 	}
 	if(UIItemImage)
     {
-		static const bool enable3DIcons = EngineExternal()[EEngineExternalGame::Enable3DIcons];
+		const bool enable3DIcons = EngineExternal()[EEngineExternalGame::Enable3DIcons];
 		if (enable3DIcons)
         {
             UIItemImage->SetVisual(pInvItem->GetIconVisualName());
