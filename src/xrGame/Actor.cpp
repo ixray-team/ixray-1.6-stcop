@@ -2052,6 +2052,7 @@ void CActor::UpdateCL()
 	if (!input_external_handler_installed() && Target && InReach &&
 		!(HudAnimator() && HudAnimator()->PdaAnimator() && HudAnimator()->PdaAnimator()->IsActive()))
 	{
+		m_sDefaultObjAction = nullptr;
 		m_pObjectWeLookingAt = Target;
 		m_pUsableObject = Target->cast_usable_script_object();
 		m_pInvBoxWeLookingAt = TargetBox;
@@ -2151,10 +2152,6 @@ void CActor::UpdateCL()
 				else if (DirectPickupItem)
 				{
 					m_sDefaultObjAction = m_sInventoryItemUseAction;
-				}
-				else 
-				{
-					m_sDefaultObjAction = nullptr;
 				}
 			}
 		}
