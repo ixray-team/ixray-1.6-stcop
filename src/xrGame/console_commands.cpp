@@ -1,4 +1,5 @@
 #include "StdAfx.h"
+#include "ScriptsSubsystems/Compability/LostAlphaLuaLayer.h"
 #include "DofManager.h"
 #include "FlashlightBeam.h"
 #include "EffectorNightVision.h"
@@ -651,6 +652,12 @@ public:
 		}
 
 //		Console->Execute("stat_memory");
+		if (!LostAlpha::IsSaveAllowed())
+		{
+			Msg("! Saving is disabled by the scripts right now");
+			return;
+		}
+
 
 		string_path				S = {}, S1 = {};
 		strncpy_s(S, sizeof(S), args, _MAX_PATH - 1);

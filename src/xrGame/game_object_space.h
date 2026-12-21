@@ -81,6 +81,10 @@ namespace GameObject {
 
 		eDangerousMaterialTouch,
 
+		eLostAlphaButtonPress,
+		eLostAlphaButtonRelease,
+		eLostAlphaButtonHold,
+
 		eDummy = u32(-1),
 	};
 };

@@ -1,4 +1,5 @@
 #include "StdAfx.h"
+#include "ScriptsSubsystems/Compability/LostAlphaLuaLayer.h"
 #include "Actor.h"
 #include "EffectorNightVision.h"
 #include "PickupManager.h"
@@ -1835,7 +1836,7 @@ void CActor::ActorUse()
 		{
 			if (!m_pInvBoxWeLookingAt->closed())
 			{
-				if (CurrentGameUI() != nullptr)
+				if (CurrentGameUI() != nullptr && !LostAlpha::TryOpenSafe(m_pInvBoxWeLookingAt))
 				{
 					CurrentGameUI()->StartCarBody(this, m_pInvBoxWeLookingAt);
 				}

@@ -32,6 +32,7 @@
 #	include	"ActorCondition.h"
 #	include "ScriptsSubsystems/StoryID/StoryIDManager.h"
 #	include "ScriptsSubsystems/Compability/EnhancementEditionLuaLayer.h"
+#	include "ScriptsSubsystems/Compability/LostAlphaLuaLayer.h"
 #	include "ScriptsSubsystems/Crypto/Crypto_script.h"
 #	include "InteractiveObject.h"
 #	include "antigas_filter.h"
@@ -233,5 +234,6 @@ void export_classes	(lua_State *L)
 	XReflectRegister(L);
 	RegisterArtefactAliases(L);
 	RegisterWeaponAliases(L);
+	ExportLostAlphaLayer(L);
 #endif
 }

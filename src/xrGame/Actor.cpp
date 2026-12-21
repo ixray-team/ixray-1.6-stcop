@@ -1,6 +1,7 @@
 #include "StdAfx.h"
 #include "pch_script.h"
 #include "Actor.h"
+#include "ScriptsSubsystems/Compability/LostAlphaLuaLayer.h"
 #include "Torch.h"
 #include "EffectorNightVision.h"
 #include "Weapons/Components/ScopeBrightness.h"
@@ -895,6 +896,7 @@ void	CActor::Hit(SHit* pHDS)
 	pHDS->aim_bullet = false;
 
 	SHit& HDS	= *pHDS;
+	HDS.power *= LostAlpha::HitImmunityFactor();
 	if( HDS.hit_type<ALife::eHitTypeBurn || HDS.hit_type >= ALife::eHitTypeMax )
 	{
 		string256	err;

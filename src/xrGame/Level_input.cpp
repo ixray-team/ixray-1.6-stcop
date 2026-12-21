@@ -1,4 +1,5 @@
 #include "StdAfx.h"
+#include "ScriptsSubsystems/Compability/LostAlphaLuaLayer.h"
 #include "../xrEngine/XR_IOConsole.h"
 #include "entity_alive.h"
 #include "game_sv_single.h"
@@ -281,8 +282,12 @@ void CLevel::IR_OnKeyboardPress	(int key)
 		return;
 	}
 
+	LostAlpha::OnKeyPressed(key);
 	if (g_actor)
+	{
 		g_actor->callback(GameObject::eKeyPress)(key);
+		g_actor->callback(GameObject::eLostAlphaButtonPress)(g_actor->lua_game_object(), key);
+	}
 
 	switch ( _curr )
 	{
@@ -691,8 +696,12 @@ void CLevel::IR_OnKeyboardRelease(int key)
 #endif //DEBUG
 		)				return;
 
+	LostAlpha::OnKeyReleased(key);
 	if (g_actor)
+	{
 		g_actor->callback(GameObject::eKeyRelease)(key);
+		g_actor->callback(GameObject::eLostAlphaButtonRelease)(g_actor->lua_game_object(), key);
+	}
 
 	if (!UIForwardsInput && CURRENT_ENTITY())
 	{
@@ -722,6 +731,7 @@ void CLevel::IR_OnKeyboardHold(int key)
 	if (g_actor)
 	{
 		g_actor->callback(GameObject::eKeyHold)(key);
+		g_actor->callback(GameObject::eLostAlphaButtonHold)(g_actor->lua_game_object(), key);
 	}
 
 #ifdef DEBUG

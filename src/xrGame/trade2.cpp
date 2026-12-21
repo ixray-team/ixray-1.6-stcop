@@ -1,6 +1,7 @@
 #include "StdAfx.h"
 #include "pch_script.h"
 #include "trade.h"
+#include "ScriptsSubsystems/Compability/LostAlphaLuaLayer.h"
 #include "Actor.h"
 #include "ai/stalker/ai_stalker.h"
 #include "ai/trader/ai_trader.h"
@@ -285,7 +286,17 @@ u32	CTrade::GetItemPrice(PIItem pItem, bool b_buying, bool b_free)
 	float deficit_factor = 1.f;
 
 	// total price calculation
-	u32	result = iFloor(base_cost * condition_factor * action_factor * deficit_factor);
+	float actor_factor = 1.0f;
+	if (is_actor)
+	{
+		actor_factor = LostAlpha::PriceFactor();
+		if (b_buying && actor_factor > 0.0f)
+		{
+			actor_factor = 1.0f / actor_factor;
+		}
+	}
+
+	u32	result = iFloor(base_cost * condition_factor * action_factor * deficit_factor * actor_factor);
 	// use some script discounts
 	luabind::functor<float>	func;
 
