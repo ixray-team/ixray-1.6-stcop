@@ -97,11 +97,28 @@ public:
 	}
 	virtual const Fbox& GetBox() const { return Vis.box; }
 
-	virtual void LL_GetBindTransform(xr_vector<Fmatrix>& matrices);
-	virtual int  LL_GetBoneGroups(xr_vector<xr_vector<u16>>& groups);
+	virtual void LL_GetBoneLocalPosition(u16 bone_id, Fvector& result) override { result = LL_GetBoneInstance(bone_id).mTransform.c; }
+	virtual void LL_GetBoneLocalTransform(u16 bone_id, Fmatrix& result) override { result = LL_GetBoneInstance(bone_id).mTransform; }
 
-	virtual u16  LL_GetBoneRoot() { return iRoot; }
-	virtual void LL_SetBoneRoot(u16 bone_id)
+	virtual void LL_GetBoneWorldPosition(u16 bone_id, const Fmatrix& xform, Fvector& result) override
+	{
+		LL_GetBoneLocalPosition(bone_id, result);
+		xform.transform_tiny(result);
+	}
+
+	virtual void LL_GetBoneWorldTransform(u16 bone_id, const Fmatrix& xform, Fmatrix& result) override
+	{
+		LL_GetBoneLocalTransform(bone_id, result);
+		result.mulA_43(xform);
+	}
+
+	virtual void LL_GetBindTransform(xr_vector<Fmatrix>& matrices) override;
+	virtual void LL_GetBindTransform(buffer_vector<Fmatrix>& matrices) override;
+	virtual int  LL_GetBoneGroups(xr_vector<xr_vector<u16>>& groups) override;
+
+	virtual u16  LL_GetBoneRoot() override { return iRoot; }
+
+	virtual void LL_SetBoneRoot(u16 bone_id) override
 	{
 		VERIFY(bone_id < LL_BoneCount());
 		iRoot = bone_id;

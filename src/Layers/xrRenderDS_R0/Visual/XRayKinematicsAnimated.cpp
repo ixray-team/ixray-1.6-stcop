@@ -573,18 +573,14 @@ void CDS0_KinematicsAnimated::LoadOmf(const char* path, const char* name)
 
 	// Check compatibility
 	m_Motions.push_back(SMotionsSlot());
-	bool create_res = true;
-	if (!g_pMotionsContainer->has(path)) // optimize fs operations
+	const bool Cached = g_pMotionsContainer->has(path);
+	IReader* Reader = Cached ? nullptr : FS.r_open(fn);
+	const bool Loaded = (Cached || Reader) && m_Motions.back().motions.create(path, Reader, bones);
+	if (Reader)
 	{
-		IReader* MS = FS.r_open(fn);
-		create_res = m_Motions.back().motions.create(path, MS, bones);
-		FS.r_close(MS);
+		FS.r_close(Reader);
 	}
-	if (create_res)
-	{
-		m_Motions.back().motions.create(path, NULL, bones);
-	}
-	else
+	if (!Loaded)
 	{
 		m_Motions.pop_back();
 		Msg("! error in model [%s]. Unable to load motion file '%s'.", name, path);

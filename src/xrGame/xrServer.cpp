@@ -18,6 +18,7 @@
 #include "screenshot_server.h"
 #include "xrServer_info.h"
 #include "xrServer_Objects.h"
+#include "../xrCore/ConnectionSecrets.h"
 #include "alife_simulator.h"
 #include "alife_object_registry.h"
 #include "game_sv_single.h"
@@ -618,6 +619,12 @@ u32 xrServer::OnDelayedMessage(NET_Packet& P, ClientID sender) // Non-Zero means
 	VERIFY(verify_entities());
 	xrClientData* CL = ID_to_client(sender);
 
+	// The client may have disconnected while its packet was delayed.
+	if (CL == nullptr && type != M_FILE_TRANSFER)
+	{
+		return 0;
+	}
+
 	switch (type)
 	{
 		case M_CLIENT_REQUEST_CONNECTION_DATA:
@@ -686,6 +693,27 @@ u32 xrServer::OnMessageSync(NET_Packet& P, ClientID sender)
 	return ret;
 }
 
+namespace
+{
+	bool MessageNeedsClient(u16 type)
+	{
+		switch (type)
+		{
+			case M_CHAT_MESSAGE:
+			case M_SV_MAP_NAME:
+			case M_SV_DIGEST:
+			case M_REMOTE_CONTROL_AUTH:
+			case M_REMOTE_CONTROL_CMD:
+			case M_CLIENT_REQUEST_CONNECTION_DATA:
+			case M_SECURE_KEY_SYNC:
+			case M_SECURE_MESSAGE:
+				return true;
+			default:
+				return false;
+		}
+	}
+}
+
 extern float g_fCatchObjectTime;
 u32 xrServer::OnMessage(NET_Packet& P, ClientID sender) // Non-Zero means broadcasting with "flags" as returned
 {
@@ -694,6 +722,12 @@ u32 xrServer::OnMessage(NET_Packet& P, ClientID sender) // Non-Zero means broadc
 
 	VERIFY(verify_entities());
 	xrClientData* CL = ID_to_client(sender);
+
+	// The sender may be gone by the time its queued messages are processed.
+	if (CL == nullptr && MessageNeedsClient(type))
+	{
+		return 0;
+	}
 
 	switch (type)
 	{
@@ -720,8 +754,14 @@ u32 xrServer::OnMessage(NET_Packet& P, ClientID sender) // Non-Zero means broadc
 			NET_Packet tmpP;
 			while (!P.r_eof())
 			{
-				tmpP.B.count = P.r_u8();
-				P.r(&tmpP.B.data, tmpP.B.count);
+				const u32 packet_size = P.r_u8();
+				if (packet_size < sizeof(u16) || packet_size > P.r_elapsed())
+				{
+					Msg("! Malformed event pack from client 0x%08x is dropped", sender.value());
+					break;
+				}
+				tmpP.B.count = packet_size;
+				P.r(tmpP.B.data, packet_size);
 
 				OnMessage(tmpP, sender);
 			};
@@ -1674,7 +1714,7 @@ void xrServer::OnProcessClientMapData(NET_Packet& P, ClientID const& clientID)
 	if ((xr_strcmp(server_map_name, client_map_name)) || (xr_strcmp(server_map_version, client_map_version)))
 	{
 		responseP.w_u8(static_cast<u8>(YouHaveOtherMap));
-		Msg("--- Client [0x%08x] has incorrect map [%s] or version [%s]", client_map_name, client_map_version);
+		Msg("--- Client [0x%08x] has incorrect map [%s] or version [%s]", clientID.value(), client_map_name, client_map_version);
 		// here we can make hard disconnect of this client...
 	}
 	else if (!Level().IsChecksumsEqual(client_geom_crc32))
@@ -1865,6 +1905,12 @@ void xrServer::OnSecureMessage(NET_Packet& P, xrClientData* xrClSender)
 	u32 dbg_decrypt_checksum = secure_messaging::decrypt(dbg_tmp_buff, sizeof(dbg_tmp_buff), xrClSender->m_secret_key);
 	VERIFY(dbg_encrypt_checksum == dbg_decrypt_checksum);
 #endif
+	// Message type, at least a message type inside and the checksum.
+	if (P.B.count < sizeof(u16) + sizeof(u16) + sizeof(u32))
+	{
+		return;
+	}
+
 	NET_Packet dec_packet;
 	dec_packet.B.count = P.B.count - sizeof(u16) - sizeof(u32); // - r_begin - crypt_check_sum
 	P.r(dec_packet.B.data, dec_packet.B.count);
@@ -2239,7 +2285,7 @@ const char* xrServer::get_map_download_url(const char* level_name, const char* l
 xrServer::EConnect xrServer::Connect(shared_str& session_name, GameDescriptionData& game_descr)
 {
 #ifdef DEBUG
-	Msg("* sv_Connect: %s", *session_name);
+	Msg("* sv_Connect: %s", HideConnectionSecrets(session_name.c_str()).c_str());
 #endif
 	PROF_EVENT("xrServer::Connect");
 	// Parse options and create game
@@ -3521,8 +3567,11 @@ CSE_Abstract* xrServer::Process_spawn(NET_Packet& P, ClientID sender, bool bSpaw
 void xrServer::Process_update(NET_Packet& P, ClientID sender)
 {
 	xrClientData* CL = ID_to_client(sender);
-	R_ASSERT2(CL, "Process_update client not found");
-	R_ASSERT(CL->flags.bLocal);
+	if (CL == nullptr || !CL->flags.bLocal)
+	{
+		Msg("! Object update from a non-local client 0x%08x is ignored", sender.value());
+		return;
+	}
 
 	// while has information
 	while (!P.r_eof())
@@ -3595,10 +3644,13 @@ namespace
 void xrServer::Process_save(NET_Packet& P, ClientID sender)
 {
 	xrClientData* CL = ID_to_client(sender);
-	R_ASSERT2(CL, "Process_save client not found");
+	if (CL == nullptr || !CL->flags.bLocal)
+	{
+		Msg("! Save data from a non-local client 0x%08x is ignored", sender.value());
+		return;
+	}
 	CL->net_Ready = true;
 
-	R_ASSERT(CL->flags.bLocal);
 	// while has information
 	while (!P.r_eof())
 	{
