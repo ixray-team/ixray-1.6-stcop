@@ -30,6 +30,7 @@ export const mainSidebar: DefaultTheme.Sidebar = [
     items: [
       { text: "DLTX", link: "/en/configs/dltx" },
       { text: "Configuring LTX and DLTX", link: "/en/configs/ltx-examples" },
+      { text: "Calling Lua functions in LTX logic", link: "/en/configs/logic-script-functions" },
       { text: "XMLOverride", link: "/en/configs/xml-override" },
       { text: "Configuring the UI with XML", link: "/en/configs/xml-examples" },
       { text: "Batch file connection using masks", link: "/en/configs/group-file-connection-using-masks" },
