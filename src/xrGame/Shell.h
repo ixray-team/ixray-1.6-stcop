@@ -33,6 +33,12 @@ public:
 	virtual void PH_B_CrPr() override;
 	virtual void net_Destroy() override;
 
+	// Casings ignore character collisions and must not invalidate AI routes as they bounce.
+	bool is_ai_obstacle() const override
+	{
+		return false;
+	}
+
 private:
 	void Eject();
 
