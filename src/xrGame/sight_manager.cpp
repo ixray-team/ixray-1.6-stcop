@@ -14,6 +14,8 @@
 #include "aimers_bone.h"
 #include "stalker_animation_manager.h"
 #include "Weapon.h"
+#include "memory_manager.h"
+#include "enemy_manager.h"
 
 using MonsterSpace::SBoneRotation;
 
@@ -39,6 +41,7 @@ void CSightManager::Load			(const char* section)
 void CSightManager::reinit			()
 {
 	inherited::reinit			();
+	Scan = {};
 	m_enabled					= true;
 	m_turning_in_place			= false;
 
@@ -102,6 +105,51 @@ static inline float	select_speed(float const distance, float const speed, float 
 	return min_speed + factor * (speed - min_speed);
 }
 
+SRotation CSightManager::ScanTarget(const SBoneRotation& Head)
+{
+	if (!object().sniper_update_rate() || !enabled() || current_action().sight_type() != SightManager::eSightTypeDirection ||
+		!current_action().use_torso_look() || !fis_zero(object().movement().speed()) ||
+		object().animation_movement_controlled() || object().memory().enemy().selected())
+	{
+		if (Scan.SampleTime != u32(-1))
+		{
+			Scan = {};
+		}
+		return Head.target;
+	}
+
+	// xr_camper sends discrete directions. Use the last sample interval for the next sweep.
+	const u32 Now = Device.dwTimeGlobal;
+	if (Scan.SampleTime == u32(-1) || !fsimilar(Head.target.yaw, Scan.Target.yaw) || !fsimilar(Head.target.pitch, Scan.Target.pitch))
+	{
+		// Resume normal turning after a pause or a large change of direction.
+		constexpr u32 MaxIntervalMs = 500;
+		constexpr float MaxStep = PI_DIV_8;
+		const u32 Elapsed = Now - Scan.SampleTime;
+		const bool ContinueScan = Scan.SampleTime != u32(-1) && Elapsed <= MaxIntervalMs &&
+			angle_difference(Head.target.yaw, Head.current.yaw) < MaxStep &&
+			angle_difference(Head.target.pitch, Head.current.pitch) < MaxStep;
+
+		Scan.Start = Head.current;
+		Scan.Target = Head.target;
+		Scan.Duration = ContinueScan ? Elapsed : 0;
+		Scan.SampleTime = Now;
+	}
+
+	const u32 Progress = Now - Scan.SampleTime;
+	if (Progress >= Scan.Duration)
+	{
+		Scan.Duration = 0;
+		return Head.target;
+	}
+
+	const float Factor = float(Progress) / float(Scan.Duration);
+	return SRotation(
+		angle_normalize_signed(angle_lerp(Scan.Start.yaw, Scan.Target.yaw, Factor)),
+		angle_normalize_signed(angle_lerp(Scan.Start.pitch, Scan.Target.pitch, Factor)),
+		Head.target.roll);
+}
+
 void CSightManager::Exec_Look(float time_delta)
 {
 	PROF_EVENT("Sight Manager")
@@ -144,8 +192,9 @@ void CSightManager::Exec_Look(float time_delta)
 	m_object->angle_lerp_bounds(body.current.yaw, body.target.yaw, select_speed(angle_difference(body.current.yaw, body.target.yaw), body_speed, g_ai_aim_min_speed, g_ai_aim_min_angle, g_ai_aim_max_angle), time_delta);
 	m_object->angle_lerp_bounds(body.current.pitch, body.target.pitch, select_speed(angle_difference(body.current.pitch, body.target.pitch), body_speed, g_ai_aim_min_speed, g_ai_aim_min_angle, g_ai_aim_max_angle), time_delta);
 
-	m_object->angle_lerp_bounds(head.current.yaw, head.target.yaw, select_speed(angle_difference(head.current.yaw, head.target.yaw), head_speed, g_ai_aim_min_speed, g_ai_aim_min_angle, g_ai_aim_max_angle), time_delta);
-	m_object->angle_lerp_bounds(head.current.pitch, head.target.pitch, select_speed(angle_difference(head.current.pitch, head.target.pitch), head_speed, g_ai_aim_min_speed, g_ai_aim_min_angle, g_ai_aim_max_angle), time_delta);
+	const SRotation HeadTarget = ScanTarget(head);
+	m_object->angle_lerp_bounds(head.current.yaw, HeadTarget.yaw, select_speed(angle_difference(head.current.yaw, HeadTarget.yaw), head_speed, g_ai_aim_min_speed, g_ai_aim_min_angle, g_ai_aim_max_angle), time_delta);
+	m_object->angle_lerp_bounds(head.current.pitch, HeadTarget.pitch, select_speed(angle_difference(head.current.pitch, HeadTarget.pitch), head_speed, g_ai_aim_min_speed, g_ai_aim_min_angle, g_ai_aim_max_angle), time_delta);
 	
 
 	if (enabled())
@@ -333,17 +382,15 @@ Fvector	CSightManager::aiming_position				() const
 		}
 		case eSightTypeDirection : {
 			VERIFY			( _valid(current_action().vector3d()) );
-			result.mad			(
-				object().Position(),
-				current_action().vector3d(),
-				fake_distance
-			);
+			const auto& Head = object().movement().m_head.current;
+			const Fvector Direction = Scan.Duration ? Fvector().setHP(-Head.yaw, -Head.pitch) : current_action().vector3d();
+			result.mad(object().Position(), Direction, fake_distance);
 			VERIFY2			(
 				result.magnitude() < 100000.f,
 				make_string<const char*>(
 					"[%f][%f][%f] [%f][%f][%f] [%f]",
 					VPUSH(object().Position()),
-					VPUSH(current_action().vector3d()),
+					VPUSH(Direction),
 					fake_distance
 				)
 			);
