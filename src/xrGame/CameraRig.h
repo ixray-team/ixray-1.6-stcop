@@ -128,7 +128,7 @@ class CCameraRig
 	};
 
 	SLayer					Layers[12];
-	SSpring					Punch, Kick, KickPos, Land, Roll, Fov, LookSway, BobHudPos, BobHudHpb;
+	SSpring					Punch, Kick, KickPos, Land, Roll, Fov, NaturalFov, LookSway, BobHudPos, BobHudHpb;
 	Fvector					BobCamPos = {}, BobCamHpb = {};
 	float					BobPhase = 0.f, BobWeight = 0.f, BobWeightVelocity = 0.f, BobSpeed = 0.f, BobSpeedVelocity = 0.f, BobSprint = 0.f, BobSprintVelocity = 0.f, BobAirTime = 0.f;
 	Fvector					WorldPos = {}, WorldHpb = {}, HudCamPos = {}, HudCamHpb = {}, HudPos = {}, HudHpb = {};
@@ -181,6 +181,7 @@ public:
 	void					OnExplosion		(float power);
 	void					OnLand			(float speed);
 	void					Update			(CActor* actor, float fov);
+	float					GetNaturalFov	() const;
 	void					Apply			(SCamEffectorInfo& world, SCamEffectorInfo& hud);
 	void					ApplyHud		(Fmatrix& trans, const attachable_hud_item* item);
 	const Fvector&			LookSwayOffset	() const { return LookSway.value; }
