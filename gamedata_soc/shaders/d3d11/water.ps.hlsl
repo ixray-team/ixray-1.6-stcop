@@ -35,6 +35,8 @@ float3 SpecularPhong(float3 Point, float3 Normal, float3 Light)
 // Pixel
 void main(vf I, float4 pos2d : SV_POSITION, out IXRayForward O)
 {
+	O = (IXRayForward)0;
+
 	float4 base = s_base.Sample(smp_base, I.tbase);
 	
 	float3 n0 = s_nmap.Sample(smp_base, I.tnorm0).xyz;
@@ -100,7 +102,7 @@ void main(vf I, float4 pos2d : SV_POSITION, out IXRayForward O)
 		float Fog = saturate(length(vslr.xyz) * fog_params.w + fog_params.x);
 		vslr.w *= 1.f - Fog * Fog;
 		
-		vslr.xyz = s_env.SampleLevel(smp_linear, vslr.xyz, 0.0f);
+		vslr.xyz = s_env.SampleLevel(smp_linear, vslr.xyz, 0.0f).xyz;
 	#endif
 #endif
 
@@ -185,11 +187,7 @@ void main(vf I, float4 pos2d : SV_POSITION, out IXRayForward O)
 	O.Color.xyz = lerp(GammaToLinear(final), GammaToLinear(fog_color.xyz), fog_fade);
 	
 	O.Color.w = alpha * (1.0f - fog_fade);
-	
-#ifndef DISABLE_MOTION_VECTORS
-	O.Velocity = 0.0f;
-#endif
-	
+
 #ifdef ALLOW_WBOIT_TRANSPARENCY
 	WboitBufferPack(O, I.tctexgen);
 #endif
