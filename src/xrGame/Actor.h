@@ -1148,6 +1148,8 @@ public:
 	float fSprintFactorIncreaseFactor = 4.f;
 	float fSprintFactorDecreaseFactor = 8.f;
 	float m_SprintFovFactor = 3.f;
+	float LastBareHudFov = 0.0f;
+	float BareHudFovWeight = 0.0f;
 
 	struct ControllerInputRandomOffset
 	{

@@ -468,7 +468,7 @@ void CActor::UpdateLensFOV(CWeapon* wpn)
 	const float Weight = wpn->GetAimFactor() * (1.0f - wpn->GetAltAimFactor()) * (1.0f - ReloadOut);
 	const bool PiP = cam_active == eacFirstEye && wpn->UseScopePictureInPicture() && !Level().Cameras().GetCamEffector(cefDemo) &&
 					 wpn->HudItemData() != nullptr && psHUD_Flags.is(HUD_WEAPON | HUD_WEAPON_RT | HUD_WEAPON_RT2 | HUD_DRAW_RT2);
-	Cameras().SetCameraFov(PiP ? g_fov : _lerp(g_fov, wpn->GetLensFOV(), Weight));
+	Cameras().SetCameraFov(_lerp(Cameras().Rig().GetNaturalFov(), PiP ? g_fov : wpn->GetLensFOV(), Weight));
 	if (PiP && Weight > EPS_S)
 	{
 		Device.ScopeView.RequestView(wpn->GetLensFOV(), Weight, Device.dwFrame);
@@ -484,6 +484,7 @@ void CActor::UpdateHudFov(bool FirstPersonView)
 
 	if (!FirstPersonView)
 	{
+		BareHudFovWeight = 0.0f;
 		psHUD_FOV = psHUD_FOV_def;
 		return;
 	}
@@ -506,6 +507,9 @@ void CActor::UpdateHudFov(bool FirstPersonView)
 	else if (g_player_hud != nullptr && g_player_hud->GetBareHudFov() > 0.0f)
 	{
 		psHUD_FOV = g_player_hud->GetBareHudFov();
+		LastBareHudFov = psHUD_FOV;
+		BareHudFovWeight = 1.0f;
+		return;
 	}
 	else if (HudAnimator() != nullptr)
 	{
@@ -515,6 +519,17 @@ void CActor::UpdateHudFov(bool FirstPersonView)
 	{
 		psHUD_FOV = psHUD_FOV_def;
 	}
+
+	const bool HudVisible = HudItem || pDevice && pDevice->HudItemData() || HudAnimator() != nullptr && HudAnimator()->IsAnyAnimatorActive();
+	const float BlendTime = g_player_hud != nullptr ? g_player_hud->GetBareBlend() : 0.0f;
+	if (!HudVisible || BlendTime <= 0.0f)
+	{
+		BareHudFovWeight = 0.0f;
+		return;
+	}
+
+	BareHudFovWeight = std::max(BareHudFovWeight - Device.fTimeDelta / BlendTime, 0.0f);
+	psHUD_FOV = _lerp(psHUD_FOV, LastBareHudFov, BareHudFovWeight * BareHudFovWeight * (3.0f - 2.0f * BareHudFovWeight));
 }
 
 void CActor::cam_Update(float dt, float fFOV)

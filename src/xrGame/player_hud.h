@@ -857,6 +857,7 @@ public:
 
 	IKinematicsAnimated* GetModel() { return m_model; }
 	float GetBareHudFov() const { return BareVisible ? BareHudFov : 0.0f; }
+	float GetBareBlend() const { return BareBlend; }
 	bool IsBareVisible() const { return BareVisible; }
 	bool			PreviewGripBlocked = false;
 	CInventoryItem*	GripArmItem			(const attachable_hud_item* Item) const;

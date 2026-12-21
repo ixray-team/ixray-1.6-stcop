@@ -541,7 +541,9 @@ void CCameraRig::OnShot(CWeapon* weapon)
 	if (FovValid && !fis_zero(WeaponFovKick))
 	{
 		const float zoom = std::min(Fov.value.x / std::max(g_fov, 1.f), 1.f);
-		Fov.velocity.x += WeaponFovKick * lerp(1.f, g_rig.aim_fov_kick_scale, aim) * zoom * _sqrt(g_rig.fov_stiffness) * 2.71828f;
+		const float FovImpulse = WeaponFovKick * lerp(1.f, g_rig.aim_fov_kick_scale, aim) * _sqrt(g_rig.fov_stiffness) * 2.71828f;
+		Fov.velocity.x += FovImpulse * zoom;
+		NaturalFov.velocity.x += FovImpulse;
 	}
 }
 
@@ -619,6 +621,7 @@ void CCameraRig::Update(CActor* actor, float fov)
 	if (!FovValid)
 	{
 		Fov.value.set(fov, 0.f, 0.f);
+		NaturalFov.value.set(g_fov, 0.f, 0.f);
 		FovValid = true;
 	}
 
@@ -630,10 +633,12 @@ void CCameraRig::Update(CActor* actor, float fov)
 	UpdateLayers(dt, pos, hpb, hud_pos, hud_hpb);
 	const attachable_hud_item* hud_item = item != nullptr ? item->HudItemData() : nullptr;
 	UpdateBobbing(actor, hud_item, aim, dt);
-	const float walk_fov = UpdateWalkFov(actor, hud_item, aim, dt) * std::min(fov / std::max(g_fov, 1.f), 1.f);
+	const float NaturalWalkFov = UpdateWalkFov(actor, hud_item, aim, dt);
+	const float walk_fov = NaturalWalkFov * std::min(fov / std::max(g_fov, 1.f), 1.f);
 
 	const Fvector zero = {};
 	Fov.value.spring_inertion(Fvector().set(fov + walk_fov, 0.f, 0.f), Fov.velocity, dt, g_rig.fov_stiffness, g_rig.fov_damping);
+	NaturalFov.value.spring_inertion(Fvector().set(g_fov + NaturalWalkFov, 0.f, 0.f), NaturalFov.velocity, dt, g_rig.fov_stiffness, g_rig.fov_damping);
 	Punch.value.spring_inertion(zero, Punch.velocity, dt, g_rig.punch_stiffness, g_rig.punch_damping);
 	Kick.value.spring_inertion(zero, Kick.velocity, dt, g_rig.kick_stiffness, g_rig.kick_damping);
 	KickPos.value.spring_inertion(zero, KickPos.velocity, dt, g_rig.kick_stiffness, g_rig.kick_damping);
@@ -666,6 +671,11 @@ void CCameraRig::Update(CActor* actor, float fov)
 	HudHpb.mad(Kick.value, land_hpb, g_rig.land_hud_scale - 1.f).add(BobHudHpb.value);
 	HudPos.mad(KickPos.value, land_pos, g_rig.land_hud_scale - 1.f).add(BobHudPos.value);
 	UpdateFrame = Device.dwFrame;
+}
+
+float CCameraRig::GetNaturalFov() const
+{
+	return UpdateFrame == Device.dwFrame ? NaturalFov.value.x : g_fov;
 }
 
 static void rig_offset(SCamEffectorInfo& info, const Fvector& pos, const Fvector& hpb)
