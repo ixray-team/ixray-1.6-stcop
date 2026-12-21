@@ -1368,6 +1368,7 @@ void CCar::SWheelSteer::Init()
 	pwheel->ApplySteerAxisVel(0.f);
 	limited=false;
 	HeldSteer = wheel_idle;
+	Center = CenterState::Free;
 	pwheel->steer_wheel = true;
 	pwheel->WheelFlags.set(SWheel::eWheelType::wheel_steering, TRUE);
 	// The wheel was initialised while steer_wheel was still false, so its joint
@@ -1397,6 +1398,7 @@ void CCar::SWheelSteer::SteerLeft()
 
 void CCar::SWheelSteer::Steer(bool bLeft)
 {
+	Center = CenterState::Free;
 	pwheel->wheel_state = bLeft ? wheel_left : wheel_right;
 
 	CCar* car = pwheel->car;
@@ -1458,13 +1460,20 @@ void CCar::SWheelSteer::SteerIdle()
 	HeldSteer = wheel_idle;
 	pwheel->wheel_state = wheel_idle;
 
-	if (-pwheel->car->m_steer_threshold < pwheel->GetSteerAngle() && pwheel->GetSteerAngle() < pwheel->car->m_steer_threshold)
+	// A coarse physics step can cross zero without sampling the capture band.
+	// Once centered, let the locked joint correct drift until steering resumes.
+	const float Angle = pwheel->GetSteerAngle();
+	const CenterState Side = Angle < 0.f ? CenterState::FromNegative : CenterState::FromPositive;
+	const bool CrossedCenter = Center != CenterState::Free && Center != CenterState::Held && Center != Side;
+	if (Center == CenterState::Held || CrossedCenter || std::abs(Angle) < pwheel->car->m_steer_threshold)
 	{
+		Center = CenterState::Held;
 		pwheel->SetSteerLimits(0.f, 0.f);
 		pwheel->ApplySteerAxisVel(0.f);
 		return;
 	}
 
+	Center = Side;
 	limited = false;
 	float wheel_steer_speed = pwheel->car->m_steering_speed;
 	if (pwheel->car->m_steer_nonlinear)
@@ -1488,7 +1497,7 @@ void CCar::SWheelSteer::SteerIdle()
 		wheel_steer_speed = wheel_steer_speed * pwheel->car->m_steering_speed * angular * spd * return_speed;
 	}
 
-	if (pwheel->GetSteerAngle() < 0.f)
+	if (Angle < 0.f)
 	{
 		// Keep the outer stop beyond the current angle. If it is inside, the
 		// motor is powered away from an active limit and ODE cuts its force by
