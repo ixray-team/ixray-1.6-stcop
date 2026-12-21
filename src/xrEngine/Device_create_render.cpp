@@ -3,6 +3,7 @@
 #include "imgui_impl_sdl3.h"
 #include "IGame_Persistent.h"
 #include "Autotest.h"
+#include <imgui_internal.h>
 
 static ERHI_API_LAYER CurrentAPILevel = ERHI_API_LAYER::D3D11;
 
@@ -26,6 +27,7 @@ void DrawMainViewport()
 	ImGui::SetNextWindowSize(ImVec2((float)Device.TargetWidth, (float)Device.TargetHeight));
 	if (ImGui::Begin("Main", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs))
 	{
+		ImGui::BringWindowToDisplayBack(ImGui::GetCurrentWindow());
 		ImGui::SetCursorPos(ImVec2(0, 0));
 		ImGui::GetWindowDrawList()->AddRect(Viewport->Pos, ImVec2((float)Device.TargetWidth + Viewport->Pos.x, (float)Device.TargetHeight + Viewport->Pos.y), 0xFFFFFFFF);
 		ImGui::SetCursorPos(ImVec2(0, 0));
