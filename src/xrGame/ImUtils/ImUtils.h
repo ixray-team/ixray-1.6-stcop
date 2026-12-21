@@ -760,6 +760,7 @@ void RenderCameraRigEditor();
 void RenderWeaponCustomizeWindow();
 void OpenWeaponCustomize(u32 id);
 void RenderHudMotionPlayer();
+bool HudMotionPlayerIsPlaying();
 void HudMotionPlayerClose();
 void HudMotionPlayerRefresh();
 const player_hud_motion* HudMotionPlayerSelectedAnim(attachable_hud_item* item);

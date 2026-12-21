@@ -1043,10 +1043,7 @@ static void OMFEditorMotion(SOMFMotion& motion)
 	}
 	ImGui::SetItemTooltip("Blend-out rate as stored in the OMF (in game x%.1f = %.3f)", fQuantizerRangeExt, def->Falloff());
 
-	const bool resetMotion = ImGui::Button("Reset motion");
-	if (ImUtils::Viewer::CViewerSession* session = ImUtils::Viewer::ViewerSessionAt(0); session != nullptr)
-		session->UiProbeObserve("Reset motion", resetMotion);
-	if (resetMotion)
+	if (ImGui::Button("Reset motion"))
 	{
 		OMFEditorReset(def);
 		state.SelectedMark = -1;
@@ -1581,7 +1578,10 @@ void RenderToolsOMFEditorWindow()
 	bool& open = Engine.External.EditorStates[static_cast<u8>(EditorUI::Tools_OMFEditor)];
 	if (!open)
 	{
-		HudMotionPlayerClose();
+		if (HudMotionPlayerIsPlaying())
+		{
+			HudMotionPlayerClose();
+		}
 		state.Item = nullptr;
 		return;
 	}
@@ -1618,13 +1618,6 @@ void RenderToolsOMFEditorWindow()
 
 	const player_hud_motion* anm = HudMotionPlayerSelectedAnim(item);
 	const motion_descr* SelectedMotion = HudMotionPlayerSelectedMotion(item);
-	if (anm == nullptr)
-	{
-		if (ImUtils::Viewer::CViewerSession* session = ImUtils::Viewer::ViewerSessionAt(0); session != nullptr && session->UiProbeActive() && ImGui::GetFrameCount() % 120 == 0)
-		{
-			Msg("! [editor-checks] OMF has an item but no selected motion: item=%p state-item=%p model=%p", item, state.Item, g_player_hud->GetModel());
-		}
-	}
 	const bool combined = item->m_model_combined;
 	SOMFMotion* hands = nullptr;
 	SOMFMotion* weapon = nullptr;
