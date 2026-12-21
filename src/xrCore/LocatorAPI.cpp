@@ -377,6 +377,18 @@ void CLocatorAPI::LoadArchive(archive& A, const char* entrypoint)
 			xr_strcpy(fs_entry_point, sizeof fs_entry_point, root->m_Path);
 		}
 		xr_strcat(fs_entry_point, "gamedata\\");
+
+		const size_t GameDataRootLength = xr_strlen(fs_entry_point);
+		if (_strnicmp(A.path.c_str(), fs_entry_point, GameDataRootLength) == 0)
+		{
+			xr_strcpy(fs_entry_point, sizeof(fs_entry_point), A.path.c_str());
+			if (char* Extension = strext(fs_entry_point))
+			{
+				*Extension = 0;
+			}
+			xr_strcat(fs_entry_point, sizeof(fs_entry_point), Platform::kPreferredSeparator);
+			Msg("Archive [%s] is mounted at its own folder: %s", A.path.c_str(), fs_entry_point);
+		}
 	}
 	if(entrypoint)
 		xr_strcpy				(fs_entry_point, sizeof(fs_entry_point), entrypoint);
