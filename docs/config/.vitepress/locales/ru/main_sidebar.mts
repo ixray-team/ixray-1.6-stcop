@@ -21,6 +21,7 @@ export const mainSidebar: DefaultTheme.Sidebar = [
     items: [
       { text: 'DLTX', link: '/configs/dltx' },
       { text: 'XMLOverride', link: '/configs/xml-override' },
+      { text: 'Вызов скриптовых функций в LTX-логике', link: '/configs/logic-script-functions' },
       { text: 'Локализация игры', link: '/configs/localization' },
       { text: 'Кодировка файлов', link: '/configs/file-encoding' },
       { text: 'Групповое подключение файлов по маске', link: '/configs/group-file-connection-using-masks' },
