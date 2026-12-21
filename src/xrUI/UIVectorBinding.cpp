@@ -151,19 +151,16 @@ bool CUIVectorBinding::CaptureMiniMapSpotNormalVectorIcon(CUIStatic& spot, CUIXm
     if (!spot.isSVGPresented())
         return restoreAndFailLambda();
 
-    string256 buf;
-    xr_strconcat(buf, elementPath, ":texture");
-    if (!xmlDoc.NavigateToNode(buf, nodeIndex))
-        return restoreAndFailLambda();
-
     const char* svgFileName = spot.getSVGFilename(xmlDoc, elementPath, nodeIndex);
-    if (!hasNonEmptyString(svgFileName))
+    if (!hasNonEmptyString(svgFileName) || !spot.InitTexture("", svgFileName))
+    {
         return restoreAndFailLambda();
+    }
 
-    spot.InitTexture("", svgFileName);
+    // Aspect correction can move the raster to another atlas page.
+    // Keep the rectangle bound by InitTexture together with its shader.
     outTexRectNormal = spot.GetTextureRect();
     outIconNormal = spot.GetShader();
-    spot.SetTextureRect(restoreTextureRect);
     return true;
 }
 
