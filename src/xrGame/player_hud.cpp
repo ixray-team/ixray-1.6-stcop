@@ -1562,6 +1562,7 @@ player_hud::player_hud(bool invert)
 	m_model = nullptr;
 	m_attached_items[0] = nullptr;
 	m_attached_items[1] = nullptr;
+	UpdateHudViewportNear();
 	m_transform.identity();
 	m_transformL.identity();
 	m_binverted = invert;
@@ -1605,6 +1606,8 @@ player_hud::player_hud(bool invert)
 
 player_hud::~player_hud()
 {
+	Device.ConfiguredHudViewportNear = 0.2f;
+	Device.ApplyViewportNear();
 	if (m_model)
 	{
 		IRenderVisual* v = m_model->dcast_RenderVisual();
@@ -2373,6 +2376,35 @@ bool player_hud::allow_activation(CHudItem* item)
 	return true;
 }
 
+void player_hud::UpdateHudViewportNear()
+{
+	const auto ReadNear = [](const char* Section, float Fallback)
+	{
+		const float Value = READ_IF_EXISTS(pSettings, r_float, Section, "hud_viewport_near", Fallback);
+		return Value >= 0.001f && Value <= 0.2f ? Value : Fallback;
+	};
+
+	const float Base = ReadNear("hud_base", 0.2f);
+	float NearPlane = 0.2f;
+	for (const auto* Item : m_attached_items)
+	{
+		if (Item)
+		{
+			NearPlane = std::min(NearPlane, ReadNear(Item->m_sect_name.c_str(), Base));
+		}
+	}
+
+	Device.ConfiguredHudViewportNear = (m_attached_items[0] || m_attached_items[1]) ? NearPlane : Base;
+	Device.ApplyViewportNear();
+}
+
+void player_hud::detach_all_items()
+{
+	m_attached_items[0] = nullptr;
+	m_attached_items[1] = nullptr;
+	UpdateHudViewportNear();
+}
+
 void player_hud::attach_item(CHudItem* item)
 {
 	attachable_hud_item* pi = create_hud_item(item->HudSection());
@@ -2387,6 +2419,7 @@ void player_hud::attach_item(CHudItem* item)
 		}
 
 		m_attached_items[item_idx] = pi;
+		UpdateHudViewportNear();
 		pi->m_parent_hud_item = item;
 		pi->m_parent_hud_item->m_disable_random_animations = pi->m_model_combined;
 
@@ -2443,6 +2476,7 @@ void player_hud::detach_item_idx(u16 idx)
 
 	m_attached_items[idx]->m_parent_hud_item = nullptr;
 	m_attached_items[idx] = nullptr;
+	UpdateHudViewportNear();
 
 	CObject* Entity = g_pGameLevel != nullptr ? Level().CurrentControlEntity() : nullptr;
 	CActor* Actor = Entity != nullptr ? Entity->cast_actor() : nullptr;

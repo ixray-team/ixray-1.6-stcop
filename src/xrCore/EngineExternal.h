@@ -163,6 +163,7 @@ public:
 	EEngineExternalBalance GetEffectiveBalanceMode() const;
 	Fvector4 GetTalkDof() const;
 	float GetTalkFovScale() const;
+	float GetViewportNear() const;
 	u32 GetFontAltasSize() const;
 	float GetSprintFovFactor() const;
 	const char* GetCurrentPlatformFullName();

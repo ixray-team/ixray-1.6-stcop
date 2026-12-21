@@ -132,7 +132,18 @@ public:
 	float									fFOV;
 	float									fASPECT;
 	float									fViewportNear = 0.2f;
-	float									fHUDViewportNear = 0.05f;
+	float									fHUDViewportNear = 0.2f;
+	float ConfiguredViewportNear = 0.2f;
+	float ConfiguredHudViewportNear = 0.2f;
+	float ViewportNearOverride = 0.f;
+	float HudViewportNearOverride = 0.f;
+
+	void ApplyViewportNear()
+	{
+		fViewportNear = ViewportNearOverride > 0.f ? ViewportNearOverride : ConfiguredViewportNear;
+		fHUDViewportNear = HudViewportNearOverride > 0.f ? HudViewportNearOverride : ConfiguredHudViewportNear;
+	}
+
 protected:
 
 	u32										Timer_MM_Delta;
