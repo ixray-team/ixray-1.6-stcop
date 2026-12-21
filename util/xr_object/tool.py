@@ -170,7 +170,7 @@ def smooth(args):
                     writer.writerow((relative.as_posix(), *values))
 
                 try:
-                    result, meshes = restore_object(data, args.sharp_angle, emit, args.mesh)
+                    result, meshes = restore_object(data, args.sharp_angle, emit, args.mesh, round_only=args.round_only)
                 except ValueError as error:
                     raise ValueError(f"{relative}: {error}") from error
                 if not args.preview:
@@ -180,7 +180,7 @@ def smooth(args):
                 totals.update(files=1, changed_files=int(result != data), meshes=len(meshes))
                 for row in meshes:
                     totals.update(row["stats"])
-        save_json(folder / "smoothing.json", dict(preview=args.preview, sharp_angle=args.sharp_angle,
+        save_json(folder / "smoothing.json", dict(preview=args.preview, round_only=args.round_only, sharp_angle=args.sharp_angle,
                                                   summary=totals, objects=reports))
     print(json.dumps(totals))
     return 0
@@ -318,6 +318,7 @@ def main():
         command.add_argument("--mesh", type=int, help="Only process one mesh ID in an input file")
         command.add_argument("--preview", action="store_true", help="Only save reports and hashes")
     repair.add_argument("--sharp-angle", type=float, default=60, help="Sharp cutoff outside fitted profiles")
+    repair.add_argument("--round-only", action="store_true", help="Only soften fitted circular sides and cones")
     repair.set_defaults(run=smooth)
     args = parser.parse_args()
     try:
