@@ -6,7 +6,15 @@ The solver compares free, lower and upper states by original row number during r
 
 ## Reading the game log
 
-Search for `[ph_lcp]`. Diagnostics are automatic for ODE Step. QuickStep, Box3D and `ph_collision_fixes` are independent. Events are sampled per physics thread and category at counts 1 through 4, then 8, 16, 32 and so on. Each solve is counted in the first applicable category below.
+Search for `[ph_lcp]` in the game log. Use `ph_lcp_debug` in the console to check the current level or set it for this session. The command is available in ODE builds and is not saved to `user.ltx`.
+
+| Command | Game log |
+| --- | --- |
+| `ph_lcp_debug 0` | Off by default in Release and Shipping |
+| `ph_lcp_debug 1` | Failures only by default in Debug and RelWithDebInfo |
+| `ph_lcp_debug 2` | All categories |
+
+Only ODE Step produces these reports. The command does not change solver behavior, QuickStep, `ph_collision_fixes` or ODE's separate `LCP internal error` message. Enabled events are sampled per physics thread and category at counts 1 through 4, then 8, 16, 32 and so on. Each solve is counted in the first applicable category below.
 
 | Category | Meaning |
 | --- | --- |
