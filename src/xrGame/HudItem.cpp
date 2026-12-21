@@ -667,9 +667,9 @@ bool CHudItem::HudAnimationExist(const shared_str& anim_name, bool only_for_acto
 	}
 	else
 	{
-		bool res = g_player_hud->motion_length(anim_name, HudSection(), m_current_motion_def) != -1;
-		m_current_motion_def = nullptr;
-		return res;
+		// A lookup must not cancel the pending animation end callback.
+		const CMotionDef* Motion = nullptr;
+		return g_player_hud->motion_length(anim_name, HudSection(), Motion) != u32(-1);
 	}
 }
 

@@ -727,7 +727,12 @@ bool CWeaponMagazined::TryReload()
 			SwitchState(eReload);
 			return true;
 		}
-		else if (m_set_next_ammoType_on_reload == undefined_ammo_type && AmmoElapsed.MagazineElapsed + (IsGrenadeMode() ? 0 : iAmmoChamberElapsed) == 0 || m_set_next_ammoType_on_reload != undefined_ammo_type)
+
+		// Stalkers can refill an empty magazine with another ammo type while
+		// keeping the last round in the chamber.
+		const bool KeepChamber = H_Parent() && H_Parent()->cast_stalker();
+		const bool CanChangeType = AmmoElapsed.MagazineElapsed == 0 && (IsGrenadeMode() || iAmmoChamberElapsed == 0 || KeepChamber);
+		if (CanChangeType || m_set_next_ammoType_on_reload != undefined_ammo_type)
 		{
 			for (u8 i = 0; i < u8(m_ammoTypes.size()); ++i)
 			{
@@ -742,11 +747,6 @@ bool CWeaponMagazined::TryReload()
 				}
 			}
 		}
-		else
-		{
-			m_set_next_ammoType_on_reload = undefined_ammo_type;
-		}
-
 	}
 
 	return false;
