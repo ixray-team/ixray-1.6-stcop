@@ -12,6 +12,7 @@
 #include "xr_input.h"
 #include "XR_IOConsole.h"
 #include "x_ray.h"
+#include "Autotest.h"
 #include "GameFont.h"
 #include "LightAnimLibrary.h"
 #include "../xrCore/Collision/ISpatial.h"
@@ -409,6 +410,7 @@ ENGINE_API void EngineLoadStage1(char* lpCmdLine)
 
 	compute_build_id			();
 	Core._initialize			("IXRay",nullptr, true, fsgame[0] ? fsgame : nullptr);
+	Autotest::StartLogging();
 
 	InitSettings				();
 
