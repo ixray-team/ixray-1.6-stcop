@@ -228,6 +228,24 @@ int auto_load(lua_State* L)
 		engine->process_file_if_exists(file_name_space.c_str(), false);
 		lua_rawget(L, 1);
 	}
+	else if (engine != nullptr)
+	{
+		xr_string LowerName = file_name_space;
+		xr_strlwr(LowerName);
+		if (LowerName != file_name_space && engine->xray_scripts.contains(LowerName) && CScriptEngine::IsFreeNamespace(L, LowerName.c_str()))
+		{
+			engine->process_file_if_exists(LowerName.c_str(), false);
+			lua_pushstring(L, LowerName.c_str());
+			lua_rawget(L, 1);
+			lua_pushvalue(L, 2);
+			lua_pushvalue(L, -2);
+			lua_rawset(L, 1);
+		}
+		else
+		{
+			lua_pushnil(L);
+		}
+	}
 	else
 	{
 		lua_pushnil(L);
@@ -433,6 +451,15 @@ shared_str ParseFolder(const char* file_name, FS_FileSet& SET)
 		return nullptr;
 }
 
+bool CScriptEngine::IsFreeNamespace(lua_State* L, const char* Name)
+{
+	lua_pushstring(L, Name);
+	lua_rawget(L, LUA_GLOBALSINDEX);
+	const bool IsFree = lua_isnil(L, -1) || lua_istable(L, -1);
+	lua_pop(L, 1);
+	return IsFree;
+}
+
 void CScriptEngine::process_file_if_exists(const char* file_name, bool warn_if_not_exist)
 {
 	if (!*file_name)
@@ -453,6 +480,16 @@ void CScriptEngine::process_file_if_exists(const char* file_name, bool warn_if_n
 		{
 			GlobalScriptLoaded = true;
 		}
+		return;
+	}
+
+	xr_string LowerName = file_name;
+	xr_strlwr(LowerName);
+	if (LowerName != file_name && xray_scripts.contains(LowerName) && IsFreeNamespace(lua(), LowerName.c_str()))
+	{
+		process_file_if_exists(LowerName.c_str(), warn_if_not_exist);
+		lua_getglobal(lua(), LowerName.c_str());
+		lua_setglobal(lua(), file_name);
 		return;
 	}
 

@@ -87,6 +87,7 @@ public:
 			void				remove_script_process		(const EScriptProcessors &process_id);
 			void				setup_auto_load				();
 			void				process_file_if_exists		(const char* file_name, bool warn_if_not_exist);
+	static	bool				IsFreeNamespace				(lua_State* L, const char* Name);
 			void				process_file				(const char* file_name);
 			void				process_file				(const char* file_name, bool reload_modules);
 			bool				function_object				(const char* function_to_call, luabind::object &object, int type = LUA_TFUNCTION);

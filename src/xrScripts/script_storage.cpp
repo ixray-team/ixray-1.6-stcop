@@ -489,6 +489,7 @@ bool CScriptStorage::namespace_loaded(const char* N, bool remove_from_stack)
 				VERIFY		(lua_gettop(lua()) >= 1);
 				lua_pop		(lua(),1); 
 				VERIFY		(start == lua_gettop(lua()));
+				Msg			("! namespace [%s] (part [%s]) is already used by a non-table object", N, S);
 				FATAL		(" Error : the namespace name is already being used by the non-table object!\n");
 				return		(false); 
 			} 
