@@ -25,9 +25,6 @@ EXPORT_FN_DECL(SCResult,				scCreateSession,		(SCInterfacePtr theInterface,
 																 SCCreateSessionCallback theCallback,
 																 gsi_time theTimeoutMs,
 																 void * theUserData));
-EXPORT_FN_DECL(const char *,			scGetSessionId,			(const SCInterfacePtr theInterface));
-EXPORT_FN_DECL(SCResult,				scSetSessionId,			(const SCInterfacePtr 	theInterface,
-																 const gsi_u8 		theSessionId[SC_SESSION_GUID_SIZE]));
 EXPORT_FN_DECL(SCResult,				scSetReportIntention,	(const SCInterfacePtr theInterface,
 																 const gsi_u8 theConnectionId[SC_CONNECTION_GUID_SIZE],
 																 gsi_bool isAuthoritative,

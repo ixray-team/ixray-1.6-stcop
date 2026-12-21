@@ -147,9 +147,6 @@ extern CUISequencer * g_tutorial2;
 void CLevel::net_Stop()
 {
 	PlacementSession.reset();
-	bReady = false;
-	if (g_hud != nullptr)
-		g_hud->OnDisconnected();
 	Msg("- Disconnect");
 	if (BackgroundLoad::GetStage() == EBackgroundLoadStage::Gameplay && Device.dwPrecacheFrame == 0)
 	{

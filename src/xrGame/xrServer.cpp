@@ -1056,17 +1056,72 @@ void xrServer::SendTo_LL(ClientID ID, void* data, u32 size, u32 dwFlags, u32 dwT
 		// optimize local traffic
 		Level().OnMessage(data, size);
 	}
-	else
-	{
-		IClient* pClient = ID_to_client(ID);
-		VERIFY2(pClient && pClient->flags.bConnected, "trying to send packet to disconnected client");
-		if (!pClient || !pClient->flags.bConnected)
-		{
-			return;
-		}
+	// Other game types are attached by GAME_EVENT_CREATE_CLIENT queued in new_client().
+	// Attaching here as well would start a second key exchange before the first one is acknowledged.
+	return true;
+}
 
-		IPureServer::SendTo_Buf(ID, data, size, dwFlags, dwTimeout);
+void xrServer::AttachLocalHostClient(CLevel* client)
+{
+	if (client == nullptr)
+		return;
+	LocalClients[1] = client;
+	NextLocalClientId = std::max(NextLocalClientId, 2u);
+}
+
+bool xrServer::ReceiveLocalPacket(ClientID sender, const void* data, u32 size)
+{
+	if (!LocalClients.contains(sender.value()))
+		return false;
+	RecievePacket(data, size, sender.value());
+	return true;
+}
+
+void xrServer::DisconnectLocalClient(ClientID clientID)
+{
+	LocalClients.erase(clientID.value());
+	if (IClient* handle = ID_to_client(clientID))
+		OnCL_Disconnected(handle);
+}
+
+void xrServer::_SendTo_LL(ClientID ID, void* data, u32 size, u32 dwFlags, u32 dwTimeout)
+{
+	const auto it = LocalClients.find(ID.value());
+	if (it != LocalClients.end())
+	{
+		it->second->ReceiveLocalPacket(data, size);
+		return;
 	}
+
+	// Linked viewer sessions have no network peers: a packet for a detached client is dropped.
+	if (OwnerLevel != nullptr && (OwnerLevel->GetLevelDesc().RemoteTransport || OwnerLevel->UseDirectConnection()))
+	{
+		return;
+	}
+	IPureServer::_SendTo_LL(ID, data, size, dwFlags, dwTimeout);
+}
+
+void xrServer::SendTo_LL(ClientID ID, void* data, u32 size, u32 dwFlags, u32 dwTimeout)
+{
+	const auto local = LocalClients.find(ID.value());
+	if (local != LocalClients.end())
+	{
+		local->second->ReceiveLocalPacket(data, size);
+		return;
+	}
+	if (OwnerLevel != nullptr && ((SV_Client != nullptr && SV_Client->ID == ID) || OwnerLevel->UseDirectConnection()))
+	{
+		OwnerLevel->OnMessage(data, size);
+		return;
+	}
+
+	IClient* client = ID_to_client(ID);
+	if (client == nullptr || !client->flags.bConnected)
+	{
+		Msg("! xrServer::SendTo_LL: client %u is not connected", ID.value());
+		return;
+	}
+	IPureServer::SendTo_Buf(ID, data, size, dwFlags, dwTimeout);
 }
 void xrServer::SendBroadcast(ClientID exclude, NET_Packet& P, u32 dwFlags)
 {

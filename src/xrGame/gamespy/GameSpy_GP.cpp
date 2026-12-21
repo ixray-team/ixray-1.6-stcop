@@ -209,7 +209,6 @@ void CGameSpy_GP::LoadGameSpyGP()
 	GAMESPY_LOAD_FN(xrGS_gpProcess);
 	GAMESPY_LOAD_FN(xrGS_gpSetCallback);
 	GAMESPY_LOAD_FN(xrGS_gpNewUserA);
-	GAMESPY_LOAD_FN(xrGS_gpNewProfileA);
 	GAMESPY_LOAD_FN(xrGS_gpProfileSearchA);
 	GAMESPY_LOAD_FN(xrGS_gpConnectA);
 	GAMESPY_LOAD_FN(xrGS_gpDisconnect);

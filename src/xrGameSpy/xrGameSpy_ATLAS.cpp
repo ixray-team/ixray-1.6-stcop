@@ -54,20 +54,6 @@ XRGAMESPY_API SCResult xrGS_scCreateSession(SCInterfacePtr theInterface,
 	);
 }
 
-XRGAMESPY_API const char * xrGS_scGetSessionId(const SCInterfacePtr theInterface)
-{
-	return scGetSessionId(theInterface);
-}
-
-XRGAMESPY_API SCResult xrGS_scSetSessionId(const SCInterfacePtr theInterface,
-										   const gsi_u8 theSessionId[SC_SESSION_GUID_SIZE])
-{
-	return scSetSessionId(
-		theInterface,
-		theSessionId
-	);
-}
-
 XRGAMESPY_API SCResult xrGS_scSetReportIntention(const SCInterfacePtr theInterface,
 												 const gsi_u8 theConnectionId[SC_CONNECTION_GUID_SIZE],
 												 gsi_bool isAuthoritative,

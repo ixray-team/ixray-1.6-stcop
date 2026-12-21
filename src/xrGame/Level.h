@@ -230,6 +230,24 @@ private:
 			void				SecureSend				(NET_Packet& P, u32 dwFlags=DPNSEND_GUARANTEED, u32 dwTimeout=0);
 			
 	secure_messaging::key_t		m_secret_key;
+	xrServer* RemoteServer = nullptr;
+	ClientID RemoteClientID = ClientID(0);
+	xr_hash_map<ALife::_OBJECT_ID, xr_unique_ptr<CRemoteSmartZone>> RemoteSmartZones;
+
+	bool CreateConnection(ClientConnectionOptions& options) override;
+	void DestroyConnection() override;
+	void SendTo_LL(void* data, u32 size, u32 dwFlags = DPNSEND_GUARANTEED, u32 dwTimeout = 0) override;
+
+public:
+	void SetRemoteServer(xrServer* server) { RemoteServer = server; }
+	xrServer* RemoteServerEndpoint() const { return RemoteServer != nullptr ? RemoteServer : Server; }
+	ClientID const& GetClientID() { return LevelDesc.RemoteTransport ? RemoteClientID : BaseClient::GetClientID(); }
+	// In-process transport of linked viewer sessions; regular multiplayer goes through the network client.
+	bool UseLocalTransport() const { return LevelDesc.RemoteTransport || RemoteServer != nullptr; }
+	bool HasSessionName() override { return UseLocalTransport() ? RemoteServerEndpoint() != nullptr && m_game_description.map_name[0] != 0 : IPureClient::HasSessionName(); }
+	void UpdateRemoteServer();
+	CSE_ALifeSmartZone* RemoteSmartZoneProxy(CSE_ALifeSmartZone* object, CLevel* serverLevel);
+
 private:
 	bool						m_bNeed_CrPr;
 	u32							m_dwNumSteps;
