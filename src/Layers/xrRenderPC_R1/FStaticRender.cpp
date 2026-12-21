@@ -332,6 +332,9 @@ void CRender::Calculate				()
 {
 	Device.Statistic->RenderCALC.Begin();
 
+	// Render can skip a frame after a device reset. Never reuse borrowed HUD pointers.
+	mapHUDScopeMask.clear();
+
 	// Transfer to global space to avoid deep pointer access
 	IRender_Target* T				=	getTarget	();
 	float	fov_factor				=	_sqr		(90.f / Device.fFOV);

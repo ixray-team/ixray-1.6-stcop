@@ -326,7 +326,8 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(dxRender_Visual* pVisual, Fve
 		N->val.se = sh_d;		// 4=L_special
 	}
 
-	if (sh_d && sh_d->flags.bScopeMask && pmask[0]) 
+	// R1 submits the HUD again for local lights after the camera has consumed its scope masks.
+	if (sh_d && sh_d->flags.bScopeMask && bHUD && !RI.val_bUI && pmask[0] && GetCollectionPhase() == CRender::PHASE_NORMAL)
 	{
 		mapHUDScopeMask.insertInAnyWay(distSQ, { SSA, Object, pVisual, *RI.val_pTransform, sh_d });
 	}
@@ -349,7 +350,7 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(dxRender_Visual* pVisual, Fve
 		{
 			mapUI.insertInAnyWay(distSQ, { SSA, Object, pVisual, *RI.val_pTransform, sh });
 #ifdef USE_DX11
-			if (sh->flags.bEmissive && sh != sh_d)
+			if (sh->flags.bEmissive && sh_d && sh != sh_d)
 			{
 				mapUIEmissive.insertInAnyWay(distSQ, { SSA, Object, pVisual, *RI.val_pTransform, sh_d });
 			}
@@ -372,7 +373,7 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(dxRender_Visual* pVisual, Fve
 			{
 				mapHUD.insertInAnyWay(distSQ, { SSA, Object, pVisual, *RI.val_pTransform, sh });
 #if RENDER!=R_R1
-				if (sh->flags.bEmissive)
+				if (sh->flags.bEmissive && sh_d)
 				{
 					mapHUDEmissive.insertInAnyWay(distSQ, { SSA, Object, pVisual, *RI.val_pTransform, sh_d });
 				}
@@ -395,7 +396,7 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(dxRender_Visual* pVisual, Fve
 		}
 
 #if RENDER!=R_R1
-		if (sh->flags.bEmissive)
+		if (sh->flags.bEmissive && sh_d)
 		{
 			mapEmissive.insertInAnyWay(distSQ, { SSA, Object, pVisual, *RI.val_pTransform, sh_d });
 		}
@@ -481,7 +482,7 @@ static void InsertStatic(dxRender_Visual* pVisual, StaticGraphCapture* Capture, 
 		}
 
 #if RENDER!=R_R1
-		if (sh->flags.bEmissive)
+		if (sh->flags.bEmissive && sh_d)
 		{
 			Graph.mapEmissive.insertInAnyWay(distSQ, { SSA, nullptr, pVisual, Fidentity, sh_d });
 		}

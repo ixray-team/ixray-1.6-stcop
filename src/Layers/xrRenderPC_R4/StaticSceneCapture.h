@@ -193,7 +193,6 @@ public:
 		};
 
 		R_dsgraph::mapMatrixPasses_T MatrixPasses[2];
-		R_dsgraph::mapHUD_T ScopeMask;
 		xr_vector<CPortalTraverser::StaticRoot> Roots;
 		xr_vector<CPortal*> DebugPortals;
 		R_dsgraph::mapSorted_T StaticSorted;
