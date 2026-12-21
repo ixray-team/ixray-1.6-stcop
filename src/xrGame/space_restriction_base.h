@@ -21,6 +21,9 @@ public:
 #endif
 
 protected:
+#ifdef DEBUG
+	bool IsInteriorConnected(u32 Start) const;
+#endif
 			void		process_borders		();
 
 public:

@@ -11,6 +11,36 @@
 #include "ai_space.h"
 #include "level_graph.h"
 
+#ifdef DEBUG
+bool CSpaceRestrictionBase::IsInteriorConnected(u32 Start) const
+{
+	// A path from Start to itself contains just one node. Visit the interior instead.
+	const auto& Graph = ai().level_graph();
+	xr_hash_set<u32> Remaining(m_test_storage.begin(), m_test_storage.end());
+	if (!Remaining.erase(Start))
+	{
+		return false;
+	}
+
+	xr_vector<u32> Pending;
+	Pending.push_back(Start);
+	while (!Pending.empty() && !Remaining.empty())
+	{
+		const auto* Node = Graph.vertex(Pending.back());
+		Pending.pop_back();
+		for (u32 Direction = 0; Direction < 4; ++Direction)
+		{
+			const u32 Neighbor = Node->link(Direction);
+			if (Remaining.erase(Neighbor))
+			{
+				Pending.push_back(Neighbor);
+			}
+		}
+	}
+	return Remaining.empty();
+}
+#endif
+
 #define DEFAULT_RADIUS EPS_L
 
 bool CSpaceRestrictionBase::inside	(u32 level_vertex_id, bool partially_inside)
