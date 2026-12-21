@@ -159,8 +159,13 @@ end
 
 function ixr_timers.actor_on_save()
 	IXRLog("TIMER STORAGE :: [BEGIN SAVE]")
-	SetStorageVar("stored_timers", ixr_timers.dynamic_vars.storage)
-	IXRLog("TIMER STORAGE :: SAVED TIMERS TO STORAGE: [".. tostring(ffx_table_utils.get_size(ixr_timers.dynamic_vars.storage)) .."]")
+	local storage = ixr_timers.dynamic_vars.storage
+	-- A save can precede the first update with actor input after loading.
+	if not ixr_timers.dynamic_vars.is_loaded and HasStorageVar("stored_timers") then
+		storage = ixr_timers.merge_timers(GetStorageVar("stored_timers", {}), storage)
+	end
+	SetStorageVar("stored_timers", storage)
+	IXRLog("TIMER STORAGE :: SAVED TIMERS TO STORAGE: [" .. tostring(#storage) .. "]")
 	IXRLog("TIMER STORAGE :: [END SAVE]")
 end
 
