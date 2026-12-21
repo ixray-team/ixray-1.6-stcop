@@ -1881,7 +1881,11 @@ void CAnomalyZone::PlayAwakingParticles()
 
 void CAnomalyZone::UpdateOnOffState()
 {
-	if(!m_zone_flags.test(eUseOnOffTime)) return;
+	// The final object update may run after the zone has been marked for destruction.
+	if (getDestroy() || !m_zone_flags.test(eUseOnOffTime))
+	{
+		return;
+	}
 	
 	bool dest_state;
 	u32 t = (Device.dwTimeGlobal-m_StartTime+m_TimeShift) % (m_TimeToEnable+m_TimeToDisable);
