@@ -6,6 +6,7 @@
 #include "UIListBox.h"
 #include "UIListBoxItem.h"
 #include "UIListBoxItemMsgChain.h"
+#include "UIListBoxItemEx.h"
 #include "UISpinText.h"
 #include "UIComboBox.h"
 
@@ -15,6 +16,11 @@ using namespace luabind;
 struct CUIListBoxItemWrapper : public CUIListBoxItem, public luabind::wrap_base 
 {
 	CUIListBoxItemWrapper(float h):CUIListBoxItem(h){}
+};
+
+struct CUIListBoxItemExWrapper : public CUIListBoxItemEx, public luabind::wrap_base
+{
+	CUIListBoxItemExWrapper() : CUIListBoxItemEx() {}
 };
 
 struct CUIListBoxItemMsgChainWrapper : public CUIListBoxItemMsgChain, public luabind::wrap_base
@@ -46,7 +52,19 @@ void CUIListBox::script_register(lua_State *L)
 		.def("AddTextItem",				&CUIListBox::AddTextItem)
 		.def("AddExistingItem",         &CUIListBox::AddExistingItem, adopt<2>())
 		.def("PrevItem",				&CUIListBox::PrevItem)
-		.def("NextItem",				&CUIListBox::NextItem),
+		.def("NextItem",				&CUIListBox::NextItem)
+		.def("AddItem",				&CUIListBox::AddExistingItem, adopt<2>())
+		.def("Remove",				&CUIListBox::RemoveWindow)
+		.def("SetSelected",			&CUIListBox::SetSelectedIDX)
+		.def("SetSelectedTag",		&CUIListBox::SetSelectedTAG)
+		.def("SetSelectedText",		&CUIListBox::SetSelectedText)
+		.def("SetImmediateSelection",	&CUIListBox::SetImmediateSelection)
+		.def("GetItemByTag",			&CUIListBox::GetItemByTAG)
+		.def("GetItemByText",			&CUIListBox::GetItemByText)
+		.def("GetLongestLength",		&CUIListBox::GetLongestLength)
+		.def("SetSelectionTexture",	&CUIListBox::SetSelectionTexture)
+		.def("SetTextColor",			&CUIListBox::SetTextColor)
+		.def("GetTextColor",			&CUIListBox::GetTextColor),
 
 		class_<CUIListBoxItem, CUIFrameLineWnd, CUIListBoxItemWrapper>("CUIListBoxItem")
 		.def(							constructor<float>())
@@ -56,6 +74,10 @@ void CUIListBox::script_register(lua_State *L)
 		.def("SetTextColor",			&CUIListBoxItem::SetTextColor),
 
 		class_<CUIListBoxItemMsgChain, CUIListBoxItem, CUIListBoxItemMsgChainWrapper>("CUIListBoxItemMsgChain")
-		.def(							constructor<float>())
+		.def(							constructor<float>()),
+
+		class_<CUIListBoxItemEx, CUIListBoxItem, CUIListBoxItemExWrapper>("CUIListBoxItemEx")
+		.def(							constructor<>())
+		.def("SetSelectionColor",		&CUIListBoxItemEx::SetSelectionColor)
 	];
 }

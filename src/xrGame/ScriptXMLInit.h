@@ -65,6 +65,7 @@ public:
 	CUISpinText*		InitSpinText(const char* path, CUIWindow* parent);
 	CUIComboBox*		InitComboBox(const char* path, CUIWindow* parent);
 	CUI3tButton*		Init3tButton(const char* path, CUIWindow* parent);
+	void				InitAutoStaticGroup(const char* path, CUIWindow* parent);
 	CUIListWnd*			InitListWnd(const char* path, CUIWindow* parent);
 
 	CUITabControl*		InitTab(const char* path, CUIWindow* parent);

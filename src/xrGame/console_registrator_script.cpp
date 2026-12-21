@@ -112,6 +112,7 @@ void console_registrator::script_register(lua_State *L)
 			.def("execute_script",			&CConsole::ExecuteScript)
 			.def("show",					&CConsole::Show)
 			.def("hide",					&CConsole::Hide)
+			.def("is_active",				+[](CConsole* Console) { return Console->bVisible; })
 
 			.def("register_lua_command",	&registerLuaCommand)
 

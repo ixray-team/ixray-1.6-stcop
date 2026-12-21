@@ -15,6 +15,7 @@
 #include "../../xrUI/Widgets/UIProgressBar.h"
 #include "../../xrUI/Widgets/UITabControl.h"
 #include "../../xrUI/Widgets/UIListWnd.h"
+#include "../../xrUI/Widgets/UIListBox.h"
 #include "../../xrUI/Widgets/UITrackBar.h"
 #include "../../xrUI/Widgets/UIComboBox.h"
 #include "uiscriptwnd_script.h"
@@ -66,6 +67,7 @@ export_class script_register_ui_window1(export_class &&instance)
 		.def("GetFrameLineWnd", (CUIFrameLineWnd * (BaseType::*)(const char*)) & BaseType::GetControl<CUIFrameLineWnd>)
 		.def("GetProgressBar",	(CUIProgressBar * (BaseType::*)(const char*)) & BaseType::GetControl<CUIProgressBar>)
 		.def("GetTabControl",	(CUITabControl * (BaseType::*)(const char*)) & BaseType::GetControl<CUITabControl>)
+		.def("GetListBox",		(CUIListBox* (BaseType::*)(const char*)) &BaseType::GetControl<CUIListBox>)
 		.def("GetListWnd",		(CUIListWnd* (BaseType::*)(const char*)) &BaseType::GetControl<CUIListWnd>)
 		.def("GetTrackBar",		(CUITrackBar* (BaseType::*)(const char*)) &BaseType::GetControl<CUITrackBar>)
 		.def("GetComboBox",		(CUIComboBox* (BaseType::*)(const char*)) &BaseType::GetControl<CUIComboBox>)

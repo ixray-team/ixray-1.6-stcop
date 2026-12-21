@@ -272,6 +272,11 @@ CUI3tButton* CScriptXmlInit::Init3tButton(const char* path, CUIWindow* parent)
 	return pWnd;	
 }
 
+void CScriptXmlInit::InitAutoStaticGroup(const char* path, CUIWindow* parent)
+{
+	CUIXmlInit::InitAutoStaticGroup(m_xml, path, 0, parent);
+}
+
 CUIWeaponViewport* CScriptXmlInit::InitWeaponViewport(const char* path, CUIWindow* parent)
 {
 	CUIWeaponViewport* pWnd = new CUIWeaponViewport();
@@ -421,6 +426,8 @@ void CScriptXmlInit::script_register(lua_State *L){
 		.def("InitTextWnd",				&CScriptXmlInit::InitStatic)
 		.def("InitAnimStatic",			&CScriptXmlInit::InitAnimStatic)
 		.def("Init3tButton",			&CScriptXmlInit::Init3tButton)
+		.def("InitButton",			&CScriptXmlInit::Init3tButton)
+		.def("InitAutoStaticGroup",	&CScriptXmlInit::InitAutoStaticGroup)
 		.def("InitCheck",				&CScriptXmlInit::InitCheck)
 		.def("InitSpinNum",				&CScriptXmlInit::InitSpinNum)
 		.def("InitSpinFlt",				&CScriptXmlInit::InitSpinFlt)
