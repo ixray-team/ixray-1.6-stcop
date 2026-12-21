@@ -211,10 +211,11 @@ function get_dest_vertex(npc, pp, pos_tbl, npc_pos)
 		tmp_pos.y = pp.y
 	 	dest_vertex = level.vertex_id(tmp_pos)
 	 	if(dest_vertex==4294967295) or (dest_vertex==4294967296) then
-	 		if radius >= 1 then
+	 		if radius >= 0.5 then
 	 			radius = radius - 0.5
-			elseif self.path_walk then
-				abort("Invalid AI map at kamp[surge_hide] point [%s]", self.path_walk)
+	 		else
+	 			dest_vertex = npc:level_vertex_id()
+	 			break
 	 		end
 	 	end
  	end
