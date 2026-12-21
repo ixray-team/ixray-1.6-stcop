@@ -165,7 +165,7 @@ void CUIInventoryUpgradeWnd::InitInventory(CUICellItem* cellItem, bool can_upgra
 		}
 
 		InventoryIconParams icons_struct = GetInventoryIconParams(m_inv_item->m_section_id.c_str());
-		static const bool Enable3DIcons = EngineExternal()[EEngineExternalGame::Enable3DIcons];
+		const bool Enable3DIcons = EngineExternal()[EEngineExternalGame::Enable3DIcons];
 		if (Enable3DIcons)
 		{
 			PreviewItemId = m_inv_item->object_id();

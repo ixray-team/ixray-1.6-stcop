@@ -181,6 +181,13 @@ public:
 		return GetFlag(PhysicalFlags, ID);
 	}
 
+#ifndef MASTER_GOLD
+	bool& Debug3DIconsEnabled()
+	{
+		return GameFlags[static_cast<size_t>(EEngineExternalGame::Enable3DIcons)];
+	}
+#endif
+
 	ICF bool operator[](const EEngineExternalGame& ID) const
 	{
 		return GetFlag(GameFlags, ID);

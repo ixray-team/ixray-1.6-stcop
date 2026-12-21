@@ -730,8 +730,8 @@ CUIDragItem* CUICellItem::CreateDragItem()
 		r.y2			= r.y1 + t1;
 	}
 	tmp->Init(GetShader(), r, GetUIStaticItem().GetTextureRect());
-	static const bool enable3DIcons = EngineExternal()[EEngineExternalGame::Enable3DIcons];
-	if (enable3DIcons)
+	const bool enable3DIcons = EngineExternal()[EEngineExternalGame::Enable3DIcons];
+	if (enable3DIcons && GetVisual())
 	{
 		tmp->wnd()->SetVisual(GetVisual());
 		Fvector xyz = GetXYZ();
