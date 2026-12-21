@@ -195,10 +195,13 @@ end
 --'--------------------------------------------------------------------------------------------------------------------
 --' INVULNERABILITY
 --'--------------------------------------------------------------------------------------------------------------------
-function is_need_invulnerability(npc)
+function is_need_invulnerability(npc, ini, section)
 	return PROF_EVENT_CLOSURE("is_need_invulnerability", function()
-        local npc_st = db.storage[npc:id()]
-        local invulnerability = utils.cfg_get_string(npc_st.ini, npc_st.active_section, "invulnerable", npc, false, "", nil)
+        if not ini then
+            local st = db.storage[npc:id()]
+            ini, section = st.ini, st.active_section
+        end
+        local invulnerability = utils.cfg_get_string(ini, section, "invulnerable", npc, false, "", nil)
     
         if invulnerability == nil then
             return false
@@ -213,7 +216,8 @@ end
 --' Вызывается на переключении на новую секцию. Производит вычитывание настроек из текущей секции.
 function reset_invulnerability(npc, ini, section)
 	return PROF_EVENT_CLOSURE("reset_invulnerability", function()
-        local invulnerability = is_need_invulnerability(npc)
+        -- The binder publishes active_section only after the scheme reset.
+        local invulnerability = is_need_invulnerability(npc, ini, section)
     
         printf("RESET INVULNERABILITY. npc[%s] = [%s]", npc:name(), tostring(invulnerability))
         if npc:invulnerable() ~= invulnerability then
