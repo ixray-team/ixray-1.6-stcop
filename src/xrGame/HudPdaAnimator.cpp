@@ -507,6 +507,7 @@ bool CHudPdaAnimator::SwitchZoom()
 	{
 		m_bIsZoomed = true;
 		m_bIsEnabled = true;
+		m_bSwitchSprint = false;
 		SetState(eAimStart);
 	}
 

@@ -349,6 +349,13 @@ void CHudItem::OnStateSwitch(u8 S)
 
 	if (S != eIdle && S != eSprintStart && S != eSprintEnd)
 	{
+		if (m_bSwitchSprint && !cast_custom_device() && HudItemData())
+		{
+			if (attachable_hud_item* PairedDevice = g_player_hud->attached_item(1); PairedDevice && PairedDevice->m_parent_hud_item->m_bSwitchSprint)
+			{
+				PairedDevice->m_parent_hud_item->m_bSwitchSprint = false;
+			}
+		}
 		m_bSwitchSprint = false;
 	}
 
@@ -1022,7 +1029,7 @@ bool CHudItem::TryStartSprint()
 	CHudItem* PairedDevice = cast_custom_device() ? this : (Partner && Partner->cast_custom_device() ? Partner : nullptr);
 	CHudItem* Main = PairedDevice == this ? Partner : this;
 
-	if (!Main && IsPending())
+	if (!Main && IsPending() || Main && Main->cast_weapon() && Main->GetState() == CWeapon::eFire)
 	{
 		return false;
 	}
@@ -1051,7 +1058,7 @@ bool CHudItem::TryStartSprint()
 		Start(Main);
 	}
 
-	if (PairedDevice)
+	if (PairedDevice && (!Main || Main->m_bSwitchSprint || !Main->m_eAnimationsFlags.test(EAnimationsFlags::af_sprint_in_out)))
 	{
 		Start(PairedDevice);
 	}

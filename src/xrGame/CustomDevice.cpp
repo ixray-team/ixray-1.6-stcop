@@ -556,6 +556,11 @@ void CCustomDevice::PlayAnimIdle()
 
 void CCustomDevice::OnAnimationEnd(u8 state)
 {
+	if (GetNextState() != state)
+	{
+		return;
+	}
+
 	inherited::OnAnimationEnd(state);
 	switch (state)
 	{
