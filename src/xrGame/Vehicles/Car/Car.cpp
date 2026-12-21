@@ -890,6 +890,11 @@ bool CCar::net_Spawn(CSE_Abstract* DC)
 		if (IKinematics* pUserDataKinematics = smart_cast<IKinematics*>(Visual()))
 		{
 			pUserDataKinematics->ReloadUserData();
+			// CEntity::net_Spawn already read [particle_bones] from the shared
+			// model user data. Refresh the particle bones from the instance copy
+			// so particle positions follow the reloaded model ltx.
+			TParticlesPlayer* PPlayer = GetOrCreateComponent<TParticlesPlayer>();
+			PPlayer->LoadParticles(pUserDataKinematics);
 		}
 	}
 

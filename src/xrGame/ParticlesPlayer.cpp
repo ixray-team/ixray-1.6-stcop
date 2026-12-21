@@ -118,13 +118,15 @@ void TParticlesPlayer::LoadParticles(IKinematics* K)
 {
 	VERIFY(K);
 	m_Bones.clear();
+	// A repeated load (for example after ReloadUserData) must not keep bone
+	// bits from the previous [particle_bones] section.
+	bone_mask.zero();
 
 	//считать список косточек и соответствующих
 	//офсетов  куда можно вешать партиклы
 	CInifile* ini = K->LL_UserData();
 	if (ini && ini->section_exist("particle_bones"))
 	{
-		bone_mask.zero();
 		CInifile::Sect& data = ini->r_section("particle_bones");
 		for (CInifile::SectCIt I = data.Data.begin(); I != data.Data.end(); I++) {
 			const CInifile::Item& item = *I;
