@@ -1603,7 +1603,7 @@ void UILayoutEditorForm::HandleCanvasInput(const ImVec2& CanvasPos, const ImVec2
 		{
 			DragMode = EDragMode::None;
 		}
-		else
+		else if (DragChanged || ImGui::IsMouseDragging(ImGuiMouseButton_Left))
 		{
 			const Fvector2 Delta = { (Mouse.x - DragMouseStart.x) / Zoom, (Mouse.y - DragMouseStart.y) / Zoom };
 			const Fvector2 ParentPos = Widget->ParentId != 0 ? Doc.GetAbsPos(Widget->ParentId) : Fvector2{ 0.0f, 0.0f };
@@ -1752,6 +1752,8 @@ void UILayoutEditorForm::RebuildProperties()
 	PropsDirty = false;
 	PropsWidget = Selected;
 	PropsSnapshot = Doc;
+
+	Props->ClearProperties();
 
 	PropItemVec Items;
 	SLayoutWidget* Widget = Doc.Find(Selected);
