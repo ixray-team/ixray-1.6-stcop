@@ -106,6 +106,18 @@ void CShell::Eject()
 					state.previous_position = shell_point;
 
 					p_sync_obj->set_State(state);
+
+					CObject* Owner = weapon->H_Root();
+					if (!g_dedicated_server && Owner->cast_actor())
+					{
+						auto* ShellROS = renderable_ROS();
+						auto* ActorROS = Owner->renderable_ROS();
+						if (ShellROS && ActorROS)
+						{
+							ShellROS->update_smooth(this);
+							std::copy_n(ActorROS->get_luminocity_hemi_cube(), 6, ShellROS->get_luminocity_hemi_cube());
+						}
+					}
 				}
 			}
 		}
