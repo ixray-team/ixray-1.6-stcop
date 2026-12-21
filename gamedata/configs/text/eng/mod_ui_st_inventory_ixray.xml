@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="windows-1251" ?>
+<string_table>
+	<string id="st_dress_helmet">
+		<text override="replace">wear helmet</text>
+	</string>
+	<string id="st_undress_helmet">
+		<text override="replace">remove helmet</text>
+	</string>
+</string_table>
