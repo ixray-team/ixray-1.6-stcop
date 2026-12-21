@@ -47,7 +47,7 @@ def execute(library, case, timeout):
                                  case.resolve(), '--worker'], cwd=case.resolve().parent, timeout=timeout,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         output = result.stdout.decode('utf8', errors='replace')
-        status = 'PASS' if result.returncode == 0 and output.rstrip().endswith('IXR_TEST_COMPLETED') else 'FAIL'
+        status = 'PASS' if result.returncode == 0 and 'IXR_TEST_COMPLETED' in output.splitlines() else 'FAIL'
     except subprocess.TimeoutExpired as error:
         status = 'TIMEOUT'
         output = (error.stdout or b'').decode('utf8', errors='replace')

@@ -11,7 +11,7 @@ LIBRARY = Path(sys.argv.pop(1)).resolve() if __name__ == '__main__' and len(sys.
 
 class RunnerTest(unittest.TestCase):
     def test_examples(self):
-        for name, body, expected in [('ok', 'return true', 'PASS'), ('false', 'assert(false)', 'FAIL'),
+        for name, body, expected in [('ok', 'print("case output"); return true', 'PASS'), ('false', 'assert(false)', 'FAIL'),
                                      ('exception', 'error("fixture")', 'FAIL'), ('loop', 'while true do end', 'TIMEOUT'),
                                      ('missing', 'return nil', 'FAIL'), ('exit', 'os.exit(0)', 'FAIL')]:
             with self.subTest(case=name), tempfile.TemporaryDirectory() as work:
