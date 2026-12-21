@@ -1574,6 +1574,7 @@ void CCarDriverHands::UpdateGearState(const char* CarSection, bool Switching, bo
 
 void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWorld, float WheelAngle, const Fmatrix& GripXform, bool ShouldersTurned)
 {
+	PROF_EVENT("Car.DriverIK");
 	Fmatrix GripInverse;
 	GripInverse.invert(GripXform);
 

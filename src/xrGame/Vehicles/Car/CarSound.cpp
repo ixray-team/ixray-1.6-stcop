@@ -1072,6 +1072,7 @@ void CCar::SCarSound::SwitchState(ESoundState new_state)
 }
 void CCar::SCarSound::Update()
 {
+	PROF_EVENT("Car.Sound");
 	VERIFY(!physics_world()->Processing());
 
 	SetSoundPosition(snd_fire);
@@ -1935,11 +1936,11 @@ void CCar::LoadSoundDefinitions(CInifile* ini)
 	ClampFinite(m_whine_volume_decrease, 0.f, 1.f, 0.75f);
 }
 
-void CCar::UpdateWheelTireSound(SWheel& Wheel)
+void CCar::UpdateWheelTireSound(SWheel& Wheel, float SpeedKmH)
 {
 	const u32 ContactAge = Device.dwTimeGlobal - Wheel.collision_params.last_contact_time;
-	const bool WheelAirborne = ContactAge > 100;
-	const bool WheelStopped = GetSpeedKmH() < 1.f && Wheel.GetSurfaceSpeed() < 0.5f;
+	const bool WheelAirborne = ContactAge > TireSoundContactTimeoutMs;
+	const bool WheelStopped = SpeedKmH < 1.f && Wheel.GetSurfaceSpeed() < 0.5f;
 	if (WheelAirborne || WheelStopped)
 	{
 		Wheel.UpdateSounds();

@@ -52,6 +52,37 @@ class CElectronicsProblemsManager;
 class ENGINE_API CStatGraph;
 class CUIWorldSpaceManager;
 class CCarUI3DManager;
+
+#ifdef IXRAY_TRACE
+class CLevel;
+
+class CarTraceStats
+{
+	enum class State : u8 { Unknown, Awake, Sleeping };
+	struct Entry
+	{
+		u16 Id;
+		State Previous = State::Unknown;
+	};
+
+	xr_vector<Entry> Cars;
+	bool Recording = false;
+
+public:
+	xr_atomic_u32 PhysicsUpdates = 0;
+	xr_atomic_u32 SleepingWheelUpdates = 0;
+	xr_atomic_u32 WheelContacts = 0;
+	xr_atomic_u32 BodyContacts = 0;
+	xr_atomic_u32 WaterBoxes = 0;
+	xr_atomic_u32 WaterRays = 0;
+	xr_atomic_u32 OtherBoxes = 0;
+	xr_atomic_u32 OtherRays = 0;
+
+	void Register(u16 Id);
+	void Unregister(u16 Id);
+	void Publish(CLevel& Owner);
+};
+#endif
 struct SShellManager;
 class CRemoteSmartZone;
 class CSE_ALifeSmartZone;
@@ -583,6 +614,9 @@ public:
 
 	CUIWorldSpaceManager* WorldSpaceUIManager = nullptr;
 	CCarUI3DManager* CarUI3DManager = nullptr;
+#ifdef IXRAY_TRACE
+	CarTraceStats CarTrace;
+#endif
 
 	DECLARE_SCRIPT_REGISTER_FUNCTION
 };

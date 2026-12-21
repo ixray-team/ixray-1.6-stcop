@@ -22,6 +22,17 @@ public:
 	virtual	void						particles_group_next	(PS::CPGDef const* const*& iterator) const = 0;
 	virtual	shared_str const&			particles_group_id		(PS::CPGDef const& particles_group) const = 0;
     virtual xr_vector<shared_str> const& vec_all_particles() const = 0;
+	virtual bool HasParticle(const char* Name) const
+	{
+		for (const shared_str& Effect : vec_all_particles())
+		{
+			if (xr_strcmp(Effect, Name) == 0)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
 }; // class library_interface
 
 } // namespace particles_systems

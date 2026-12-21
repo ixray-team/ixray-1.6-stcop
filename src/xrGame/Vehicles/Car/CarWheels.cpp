@@ -1,6 +1,7 @@
 #include "StdAfx.h"
 
 #include "entity_alive.h"
+#include "Level.h"
 collide::rq_result GetPickResult(Fvector pos, Fvector dir, float range, CObject* ignore);
 #ifdef DEBUG
 #include "ode_include.h"
@@ -432,6 +433,18 @@ IC void CCar::SWheel::applywheelCollisionParams(bool OwnerIsFirst,bool& do_colid
 
 void  CCar::SWheel::WheellCollisionCallback(bool& do_colide,bool bo1,CPHContact& cphc,SGameMtl* material_1,SGameMtl* material_2)
 {
+#ifdef IXRAY_TRACE
+	CTraceScope Scope("Car.WheelContact");
+	if (g_TraceRecorder.HasChannel(Trace::ChannelCpu))
+	{
+		const auto* Params = static_cast<const SWheelCollisionParams*>(cphc.GetCallbackData(bo1));
+		if (Params && Params->pwheel && Params->pwheel->car)
+		{
+			auto& Owner = static_cast<CLevel&>(Params->pwheel->car->OwningLevel());
+			Owner.CarTrace.WheelContacts.fetch_add(1, std::memory_order_relaxed);
+		}
+	}
+#endif
 	// HACK: living mutants/NPCs currently ignore the real rolling wheel because
 	// a character can otherwise grab it and drag the whole car through its
 	// joint. TODO: replace this with a proper character wheel blocker later.

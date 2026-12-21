@@ -24,6 +24,31 @@ Modules can group everything they allocate under one tag: `xrSound` puts its hea
 
 Memory tags currently in the engine: `Level` (level start), `Render: level` (renderer level load), `Render: textures` (texture loading). Allocations without an explicit tag are labelled by the allocator that made them: `Containers` for engine containers and strings (`xr_vector`, `xr_map`, `xr_hash_map`, `xr_list`, `xr_deque`, `xr_set`, `xr_string`, fixed maps) and `Lua: luabind` for luabind objects. An explicit tag wins: a vector filled during level start counts as `Level`. Everything else (`new`, `xr_malloc`) is `Untagged`. You can still break untagged memory down by thread or by scope.
 
+## Comparing car workloads
+
+Use one CPU recording on a warmed-up level. Keep the player position, weather, view distance and vehicle lineup fixed. During a CPU capture, `trace_mark <label>` adds a message and a `Trace.Mark` timing scope with the label. Exclude console interaction and camera movement from steady-state measurements.
+
+1. Look at the parked cars. Run `trace_start cpu`, then `trace_mark idle`. Hold for 10 seconds.
+2. Turn away without moving. Run `trace_mark away` and hold for 10 seconds.
+3. Turn back, mark `trace_mark back` and wait another 10 seconds to check the baseline.
+4. Mark `trace_mark shooting` and fire at several cars for 5 to 10 seconds. Avoid explosions.
+5. Immediately mark `trace_mark settle`. Keep looking at the cars for 40 to 60 seconds or longer if needed. Run `trace_stop`. Use the recorded awake count to locate the return to idle.
+
+Each level publishes a `Car.Counters` scope after its object update. Its text contains the following fields.
+
+| Fields | Meaning |
+| --- | --- |
+| `frame`, `viewer`, `cars` | Device frame, parallel viewer flag and online cars excluding pending removals |
+| `activeShells`, `awake`, `sleeping` | Active physics shells split into enabled and disabled shells. Cars without an active shell only contribute to the total car count. |
+| `activeWheels` | Enabled, active wheel bodies on active joints of active shells |
+| `wakes`, `sleeps` | Changes between consecutive snapshots. A wake and sleep within one interval can be missed. Spawns and removals are excluded. |
+| `physicsUpdates` | Car physics data updates since the previous snapshot, summed over cars and steps |
+| `sleepingWheelUpdates` | Subset of `physicsUpdates` using the reduced wheel update on sleeping ODE cars. Count full wheel updates with `Car.Wheels` and reduced updates with `Car.SleepingWheels`. |
+| `contacts`, `bodyContacts`, `wheelContacts` | Body and wheel contact callbacks, including contacts later rejected. Both cars can report a collision. Ram handling adds no extra count. |
+| `staticQueries`, `staticRays`, `staticBoxes`, `waterBoxes`, `waterRays` | Direct static geometry queries for water, camera, vehicle weapon visibility, door clearance and corpse placement. Water boxes and rays are subsets. Physics solver queries are excluded. |
+
+The first sample resets interval counts. Compare event rates per second and per physics update across stable windows. Compare `Car.UpdateCL` and `Car.VisualUpdate` while facing toward and away from the cars. Inspect `Car.PhDataUpdate`, `Car.PhTune`, contact scopes and the physics world after firing stops. Nested timings overlap. Use exclusive time for totals and check `Car.Counters` itself for measurement overhead.
+
 ## Opening a trace
 
 Start `xrInsights.exe`, optionally with a file or folder: `xrInsights.exe path\to\capture.ixtrace`. With nothing open, the start page lists the `.ixtrace` files of a folder, newest first. By default that is `appdata/logs/traces`, `logs/traces` or `traces` under the current folder. Type another folder and press Enter or **Refresh**. Double-click a file, use **File → Open...** (Ctrl+O), or drop a file onto the window. Captures load in the background, with progress shown.

@@ -31,6 +31,7 @@ class CPSLibrary : public particles_systems::library_interface, public PS::IPACL
     PS::PGDVec			m_PGDs;
 	PS::PACDVec			m_PACDs;
     xr_vector<shared_str> m_all_ps;
+	xr_vector<shared_str> ParticleNames;
     xr_string			m_CurrentParticles;
 
 public:
@@ -59,6 +60,7 @@ public:
 		m_PGDs = owner.m_PGDs;
 		m_PACDs = owner.m_PACDs;
 		m_all_ps = owner.m_all_ps;
+		ParticleNames = owner.ParticleNames;
 		m_CurrentParticles = owner.m_CurrentParticles;
 	}
 
@@ -98,6 +100,7 @@ public:
 	RENDER_API virtual PS::CPGDef const* const*	particles_group_end		() const override;
 	RENDER_API virtual void						particles_group_next	(PS::CPGDef const* const*& iterator) const override;
 	RENDER_API virtual shared_str const&			particles_group_id		(PS::CPGDef const& particles_group) const override;
+	virtual bool HasParticle(const char* Name) const override;
 	virtual xr_vector<shared_str> const& vec_all_particles() const override {return m_all_ps;};
 };
 

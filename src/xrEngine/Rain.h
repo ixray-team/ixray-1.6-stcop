@@ -138,7 +138,14 @@ public:
 		bool Occupied = false; // The actor sits in this vehicle
 	};
 	static constexpr u32 MaxShelters = 8;
-	void SetShelters(const xr_vector<Shelter>& Value);
+	struct ShelterList
+	{
+		xr_array<Shelter, MaxShelters> Items{};
+		u32 Count = 0;
+		bool ClipCabin = false;
+	};
+	void SetShelters(const ShelterList& Value);
+	void GetShelters(ShelterList& Result);
 	void GetShelters(xr_vector<Shelter>& Result);
 	void RemoveShelter(const class IRenderable* Renderable);
 
@@ -147,5 +154,7 @@ private:
 	float m_hudDropsTime = 0.f;
 	float m_hudDropsAmount = 0.f;
 	void UpdateHudDrops(float rain, float sky);
+	// Cabin snapshots are independent of drop simulation and its rainCS.
+	xrCriticalSection ShelterLock;
 	xr_vector<Shelter> Shelters;
 };

@@ -45,29 +45,27 @@ static void UpdateVehicleCabins(CBFrame& Frame)
 {
 	static_assert(CBFrame::MaxVehicleCabins == CEffect_Rain::MaxShelters);
 
-	xr_vector<CEffect_Rain::Shelter> Shelters;
-	bool ClipCabin = false;
+	CEffect_Rain::ShelterList Shelters;
 	if (g_pGamePersistent && !Device.IsEditorMode())
 	{
 		if (CEffect_Rain* Rain = g_pGamePersistent->Environment().eff_Rain)
 		{
 			Rain->GetShelters(Shelters);
-			ClipCabin = Rain->CabinClip;
 		}
 	}
 
 	u32 Count = 0;
-	for (const CEffect_Rain::Shelter& Shelter : Shelters)
+	for (; Count < Shelters.Count; ++Count)
 	{
+		const auto& Shelter = Shelters.Items[Count];
 		Fmatrix WorldToModel;
 		WorldToModel.invert(Shelter.Renderable->renderable.xform);
 		store_Float3x4(&Frame.VehicleCabinXform[Count * 3], WorldToModel);
 		Frame.VehicleCabinMin[Count].set(Shelter.Cabin.min.x, Shelter.Cabin.min.y, Shelter.Cabin.min.z, 0.f);
 		Frame.VehicleCabinMax[Count].set(Shelter.Cabin.max.x, Shelter.Cabin.max.y, Shelter.Cabin.max.z, 0.f);
 		Frame.VehicleCabinCenter[Count].set(Shelter.Center.x, Shelter.Center.y, Shelter.Center.z, Shelter.Occupied ? 1.f : 0.f);
-		++Count;
 	}
-	Frame.VehicleCabinClip.set(ClipCabin ? 1.f : 0.f, 0.f, 0.f, 0.f);
+	Frame.VehicleCabinClip.set(Shelters.ClipCabin ? 1.f : 0.f, 0.f, 0.f, 0.f);
 	Frame.VehicleCabinCount.set(float(Count), 0.f, 0.f, 0.f);
 }
 static void store_Float4x4(Fvector4 dst[4], const Fmatrix& m)

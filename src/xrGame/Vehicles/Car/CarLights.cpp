@@ -281,6 +281,7 @@ void CCar::RefreshStopLights()
 
 void CCar::UpdateLightsState()
 {
+	PROF_EVENT("Car.UpdateLightsState");
 	const bool IndoorDoorOpen = std::any_of(m_doors.begin(), m_doors.end(), [this](const auto& Door)
 	{
 		const SDoor& State = Door.second;

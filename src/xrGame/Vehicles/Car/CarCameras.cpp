@@ -369,7 +369,17 @@ namespace
 
 		collide::rq_result RQ;
 		float Range = From.y - Bounds.min.y;
-		if (Range > EPS && Level().ObjectSpace.RayPick(From, Down, Range, collide::rqtStatic, RQ, nullptr))
+		const auto PickGround = [&]()
+		{
+#ifdef IXRAY_TRACE
+			if (g_TraceRecorder.HasChannel(Trace::ChannelCpu))
+			{
+				Level().CarTrace.OtherRays.fetch_add(1, std::memory_order_relaxed);
+			}
+#endif
+			return Level().ObjectSpace.RayPick(From, Down, Range, collide::rqtStatic, RQ, nullptr);
+		};
+		if (Range > EPS && PickGround())
 		{
 			GroundY = From.y - RQ.range;
 			return true;
@@ -379,7 +389,7 @@ namespace
 		// surface. Retry from above the whole level to recover the top surface.
 		From.y = Bounds.max.y;
 		Range = From.y - Bounds.min.y;
-		if (Range > EPS && Level().ObjectSpace.RayPick(From, Down, Range, collide::rqtStatic, RQ, nullptr))
+		if (Range > EPS && PickGround())
 		{
 			GroundY = From.y - RQ.range;
 			return true;
@@ -420,6 +430,12 @@ namespace
 
 		collide::rq_results Results;
 		const collide::ray_defs Ray(From, Fvector().set(0.f, -1.f, 0.f), Range, 0, collide::rqtStatic);
+#ifdef IXRAY_TRACE
+		if (g_TraceRecorder.HasChannel(Trace::ChannelCpu))
+		{
+			Level().CarTrace.OtherRays.fetch_add(1, std::memory_order_relaxed);
+		}
+#endif
 		Level().ObjectSpace.RayQuery(Results, Ray, nullptr, nullptr, nullptr, Ignore);
 
 		bool Found = false;

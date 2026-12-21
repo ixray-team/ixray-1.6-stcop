@@ -478,6 +478,7 @@ float CCar::EngineDriveSpeed()
 
 void CCar::UpdateEngineAndBrakes(float step)
 {
+	PROF_EVENT("Car.UpdateEngineAndBrakes");
 	if (m_repairing)Revert();
 	// Debug telemetry is accumulated per physics step. A hinge2 joint has a
 	// single motor for the drive axis, so engine and brake torque are two
@@ -669,6 +670,7 @@ void CCar::UpdateStarterWatchdog()
 
 void CCar::UpdateEngineSoundState()
 {
+	PROF_EVENT("Car.UpdateEngineSoundState");
 	const bool ReverseGearShift = IsTransmissionSwitching() && m_gear_switch_reverse;
 	if ((m_transmission_stage == ETransmissionStage::SwitchDown && GetSpeedKmH() > 10.f) ||
 		(e_state_drive == drive && ((!IsTransmissionSwitching() || b_transmission_switch_drive || ReverseGearShift) || brp)))

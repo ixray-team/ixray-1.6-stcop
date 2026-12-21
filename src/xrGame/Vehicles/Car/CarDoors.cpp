@@ -611,6 +611,7 @@ void CCar::SDoor::RemoveFromUpdate()
 }
 void CCar::SDoor::Update()
 {
+	PROF_EVENT("Car.DoorPhysics");
 	if (joint && joint->bActive)
 	{
 		float door_angle = GetAngle();
@@ -2074,6 +2075,12 @@ namespace CarDoorExit
 			Fbox WorldBounds;
 			WorldBounds.xform(Search, ExitToWorld);
 			CDB::COLLIDER Collider;
+#ifdef IXRAY_TRACE
+			if (g_TraceRecorder.HasChannel(Trace::ChannelCpu))
+			{
+				static_cast<CLevel&>(Car.OwningLevel()).CarTrace.OtherBoxes.fetch_add(1, std::memory_order_relaxed);
+			}
+#endif
 			Collider.box_query(Car.OwningLevel().ObjectSpace, WorldBounds);
 			for (const CDB::RESULT& Hit : Collider.r_vec())
 			{
@@ -2647,6 +2654,7 @@ void CCar::ReleaseDoorLatches()
 
 void CCar::FlushDoorPhysics()
 {
+	PROF_EVENT("Car.FlushDoorPhysics");
 	if (physics_world() == nullptr || physics_world()->Processing())
 		return;
 
@@ -3514,6 +3522,7 @@ void CCar::UpdateRecursiveDoors()
 
 void CCar::UpdateDoorState()
 {
+	PROF_EVENT("Car.UpdateDoorState");
 	//////////////////////////////////////////////////////////
 	for (int k = 0; k < (int)m_doors_update.size(); ++k)
 	{

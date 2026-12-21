@@ -893,6 +893,9 @@ void CLevel::OnFrame()
 	}
 	// Inherited update
 	inherited::OnFrame();
+#ifdef IXRAY_TRACE
+	CarTrace.Publish(*this);
+#endif
 
 	// Grass trample: stamp marks for dynamic objects near the actor
 	if (!g_dedicated_server && ::Render->detail_trample_enabled() && g_pGameLevel && g_pGameLevel->CurrentViewEntity())

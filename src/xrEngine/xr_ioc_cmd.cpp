@@ -998,6 +998,34 @@ public:
 	}
 };
 
+class CCC_TraceMark : public IConsole_Command
+{
+public:
+	CCC_TraceMark(const char* Name) : IConsole_Command(Name)
+	{
+	}
+
+	void Execute(const char* Args) override
+	{
+		if (!g_TraceRecorder.HasChannel(Trace::ChannelCpu))
+		{
+			Msg("! trace_mark requires an active CPU trace");
+			return;
+		}
+
+		string256 Label;
+		xr_sprintf(Label, "Trace.Mark %.220s", Args);
+		CTraceScope Marker("Trace.Mark");
+		g_TraceRecorder.ScopeText(Label);
+		g_TraceRecorder.Message(Label);
+	}
+
+	void Info(TInfo& I) override
+	{
+		xr_strcpy(I, "<label> adds a marker to the active CPU trace");
+	}
+};
+
 class CCC_TraceStop : public IConsole_Command
 {
 public:
@@ -1027,6 +1055,7 @@ void CCC_Register()
 #ifdef IXRAY_TRACE
 	CMD1(CCC_TraceStart, "trace_start");
 	CMD1(CCC_TraceStop, "trace_stop");
+	CMD1(CCC_TraceMark, "trace_mark");
 	CMD1(CCC_TraceStackEvery, "trace_stack_every");
 	CMD1(CCC_TraceSampleRate, "trace_sample_rate");
 #endif

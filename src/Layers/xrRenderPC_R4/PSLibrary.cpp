@@ -40,9 +40,28 @@ void CPSLibrary::OnCreate()
 	{
 		Load2();
 	}
+	// Preserve the enumeration order used by editors. Only sort the lookup index.
+	ParticleNames = m_all_ps;
+	std::sort(ParticleNames.begin(), ParticleNames.end(), [](const shared_str& A, const shared_str& B)
+	{
+		return xr_strcmp(A, B) < 0;
+	});
 	PS::CPACLibraryWrapper::GetInstance().SetPACLibrary(this);
 }
  
+bool CPSLibrary::HasParticle(const char* Name) const
+{
+	if (ParticleNames.size() != m_all_ps.size())
+	{
+		return particles_systems::library_interface::HasParticle(Name);
+	}
+	const auto It = std::lower_bound(ParticleNames.begin(), ParticleNames.end(), Name, [](const shared_str& Effect, const char* Key)
+	{
+		return xr_strcmp(Effect, Key) < 0;
+	});
+	return It != ParticleNames.end() && xr_strcmp(*It, Name) == 0;
+}
+
 void CPSLibrary::OnDestroy()
 {
 	for (auto elem : m_PEDs)
@@ -65,6 +84,7 @@ void CPSLibrary::OnDestroy()
 	m_PACDs.clear();
 	
     m_all_ps.clear();
+	ParticleNames.clear();
 	PS::CPACLibraryWrapper::GetInstance().SetPACLibrary(nullptr);
 }
 //----------------------------------------------------
