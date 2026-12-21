@@ -65,6 +65,40 @@ void CWallmarksEngine::CMatrixBuilder_SizeCam::FindBoxCenterAndDim(Fvector& bc, 
 	bb_query.get_CD(bc,bd);
 }
 
+void CWallmarksEngine::CMatrixBuilder_Oriented::CreateMatrix(Fmatrix& out, const Fvector& FaceNormal)
+{
+	Fvector at, up;
+	at.sub(contact_point, FaceNormal);
+
+	up = direction;
+	up.mad(FaceNormal, -FaceNormal.dotproduct(up));
+	if (up.square_magnitude() <= EPS_L * EPS_L)
+	{
+		Fvector right, y;
+		y.set(0, 1, 0);
+		if (std::abs(FaceNormal.y) > .99f) y.set(1, 0, 0);
+		right.crossproduct(y, FaceNormal);
+		up.crossproduct(FaceNormal, right);
+	}
+	else
+	{
+		up.normalize_safe();
+	}
+
+	out.build_camera(contact_point, at, up);
+	Fmatrix mScale;
+	mScale.scale(1.f / halfWidth, 1.f / halfLength, 1.f);
+	out.mulA_43(mScale);
+}
+
+void CWallmarksEngine::CMatrixBuilder_Oriented::FindBoxCenterAndDim(Fvector& bc, Fvector& bd)
+{
+	Fbox bb_query;
+	bb_query.set(contact_point, contact_point);
+	bb_query.grow(std::sqrt(halfWidth * halfWidth + halfLength * halfLength));
+	bb_query.get_CD(bc, bd);
+}
+
 void CWallmarksEngine::CMatrixBuilder_WHR::CreateMatrix(Fmatrix& out, const Fvector& FaceNormal)
 {
 	Fmatrix				mScale, mRot;
@@ -238,7 +272,7 @@ void CWallmarksEngine::BuildMatrix	(Fmatrix &mView, float invsz, const Fvector& 
 	mView.mulA_43		(mScale);
 }
 
-CWallmarksEngine::static_wallmark* CWallmarksEngine::AddWallmark_internal(const Fvector& Normal, ref_shader hShader, IMatrixBuilder& matrix_builder, Flags8 WMFlags, float Simil, bool ReplaceSimilar)
+CWallmarksEngine::static_wallmark* CWallmarksEngine::AddWallmark_internal(const Fvector& Normal, ref_shader hShader, IMatrixBuilder& matrix_builder, Flags8 WMFlags, float Simil, bool ReplaceSimilar, const Fvector* SourceFace)
 {
 	// query for polygons in bounding box
 	// calculate adjacency
@@ -255,6 +289,9 @@ CWallmarksEngine::static_wallmark* CWallmarksEngine::AddWallmark_internal(const 
 	u32 real_tcnt = triCount + 1u;
 	sml_collector.clear();
 	sml_collector.reserve(real_tcnt);
+	// A tire strip can be much narrower than its query box. Start on the
+	// actual wheel hit, not a nearby polygon outside the projection.
+	u32 Seed = SourceFace ? triCount : 0;
 	for (CDB::RESULT& result : xrc.r_vec())
 	{
 		auto& Tri = result.model->tris[result.tris_id];
@@ -262,10 +299,20 @@ CWallmarksEngine::static_wallmark* CWallmarksEngine::AddWallmark_internal(const 
 		result.ModelWorldTransform.transform_tiny(Verts[0], result.model->verts[Tri.verts[0]]);
 		result.ModelWorldTransform.transform_tiny(Verts[1], result.model->verts[Tri.verts[1]]);
 		result.ModelWorldTransform.transform_tiny(Verts[2], result.model->verts[Tri.verts[2]]);
+		if (SourceFace && Seed == triCount && Verts[0].similar(SourceFace[0], EPS_L) &&
+			Verts[1].similar(SourceFace[1], EPS_L) && Verts[2].similar(SourceFace[2], EPS_L))
+		{
+			Seed = u32(sml_collector.getTS());
+		}
 		Verts[0] += Normal*0.01f;
 		Verts[1] += Normal*0.01f;
 		Verts[2] += Normal*0.01f;
 		sml_collector.add_face_packed_D(Verts[0],Verts[1],Verts[2],0);
+	}
+	if (Seed == triCount)
+	{
+		// The queued hit may have left the streamed geometry since the probe.
+		return nullptr;
 	}
 	sml_collector.calc_adjacency(sml_adjacency);
 
@@ -281,7 +328,7 @@ CWallmarksEngine::static_wallmark* CWallmarksEngine::AddWallmark_internal(const 
 	// create wallmark
 	static_wallmark* W = static_wm_allocate();
 	W->verts.reserve(real_tcnt*3);
-	RecurseTri(0, mView, *W);
+	RecurseTri(Seed, mView, *W);
 
 	// calc sphere
 	if (W->verts.size()<3) 
@@ -345,6 +392,23 @@ CWallmarksEngine::static_wallmark* CWallmarksEngine::AddStaticWallmark(const Fve
 	// Physics may add wallmarks in parallel with rendering
 	lock.Enter				();
 	auto result = AddWallmark_internal(Normal,hTexture,builder, flags, Simil, ReplaceSimilar);
+	lock.Leave				();
+	return result;
+}
+
+CWallmarksEngine::static_wallmark* CWallmarksEngine::AddOrientedStaticWallmark(const Fvector& Normal, const Fvector &contact_point, ref_shader hTexture, float halfWidth, float halfLength, const Fvector& direction, const Fvector* SourceFace, Flags8 flags, float Simil, bool ReplaceSimilar)
+{
+	// optimization cheat: don't allow wallmarks more than 100 m from viewer/actor
+	if (!flags.test(StaticWallmarkHandle::flForceSpawn) && contact_point.distance_to_sqr(Device.vCameraPosition) > _sqr(100.f))
+	{
+		return nullptr;
+	}
+
+	CMatrixBuilder_Oriented builder(contact_point, halfWidth, halfLength, direction);
+
+	// Physics may add wallmarks in parallel with rendering
+	lock.Enter				();
+	auto result = AddWallmark_internal(Normal, hTexture, builder, flags, Simil, ReplaceSimilar, SourceFace);
 	lock.Leave				();
 	return result;
 }
