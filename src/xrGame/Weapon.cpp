@@ -5345,7 +5345,7 @@ bool CWeapon::ScheduleShotCasing(const shared_str& Section)
 						Fvector Linear = zero_vel, Angular = zero_vel;
 						if (Bone != BI_NONE && g_player_hud->ShellMotion(*Item, Alias, Variant, Bone, Time, Linear, Angular, &Pose))
 						{
-							SpawnShell(Linear, Section, Pose, ALife::INVALID_OBJECT_ID, Angular, 0.f, 0.f);
+							SpawnShell(Linear.add(ParentLinearVelocity()), Section, Pose, ALife::INVALID_OBJECT_ID, Angular, 0.f, 0.f);
 							return;
 						}
 					}
@@ -5421,7 +5421,7 @@ void CWeapon::EjectReloadShells(const motion_marks& Mark)
 			if (!Binding.Speed)
 			{
 				// Reuse the two spawn vectors for linear and angular velocity.
-				SpawnShell(Linear, *ShellSection, Pose, ALife::INVALID_OBJECT_ID, Angular, 0.f, 0.f);
+				SpawnShell(Linear.add(ParentLinearVelocity()), *ShellSection, Pose, ALife::INVALID_OBJECT_ID, Angular, 0.f, 0.f);
 				continue;
 			}
 			if (Linear.square_magnitude() > EPS_S)
@@ -5429,7 +5429,7 @@ void CWeapon::EjectReloadShells(const motion_marks& Mark)
 				Direction.normalize_safe(Linear);
 			}
 		}
-		SpawnShell(zero_vel, *ShellSection, Pose, ALife::INVALID_OBJECT_ID, Direction, Speed, Binding.Dispersion);
+		SpawnShell(ParentLinearVelocity(), *ShellSection, Pose, ALife::INVALID_OBJECT_ID, Direction, Speed, Binding.Dispersion);
 	}
 }
 
