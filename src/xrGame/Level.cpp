@@ -5,6 +5,7 @@
 #include "../xrEngine/Environment.h"
 #include "../xrCore/BackgroundLoad.h"
 #include "../xrCore/IniReadAhead.h"
+#include "../xrCore/ConnectionSecrets.h"
 #include "../xrEngine/IGame_Persistent.h"
 #include "ParticlesObject.h"
 #include "Level.h"
@@ -212,7 +213,7 @@ CLevel::CLevel() :
 	
 	hud_zones_list = nullptr;
 
-	Msg("%s", Core.Params);
+	Msg("%s", HideConnectionSecrets(Core.Params).c_str());
 	//---------------------------------------------------------	
 	m_file_transfer					= nullptr;
 	m_trained_stream				= nullptr;

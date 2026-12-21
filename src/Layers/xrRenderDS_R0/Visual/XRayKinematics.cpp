@@ -513,7 +513,8 @@ u16		CDS0_Kinematics::LL_BoneID(const shared_str& B)
 	if (I->first._get() != B._get())	return BI_NONE;
 	return				u16(I->second);
 }
-inline void RecursiveBindTransform(CDS0_Kinematics* K, xr_vector<Fmatrix>& matrices, u16 bone_id, const Fmatrix& parent)
+template <typename MatrixContainer>
+inline void RecursiveBindTransform(CDS0_Kinematics* K, MatrixContainer& matrices, u16 bone_id, const Fmatrix& parent)
 {
 	CBoneData& BD = K->LL_GetData(bone_id);
 	Fmatrix& BM = matrices[bone_id];
@@ -524,6 +525,12 @@ inline void RecursiveBindTransform(CDS0_Kinematics* K, xr_vector<Fmatrix>& matri
 }
 
 void CDS0_Kinematics::LL_GetBindTransform(xr_vector<Fmatrix>& matrices)
+{
+	matrices.resize(LL_BoneCount());
+	RecursiveBindTransform(this, matrices, iRoot, Fidentity);
+}
+
+void CDS0_Kinematics::LL_GetBindTransform(buffer_vector<Fmatrix>& matrices)
 {
 	matrices.resize(LL_BoneCount());
 	RecursiveBindTransform(this, matrices, iRoot, Fidentity);

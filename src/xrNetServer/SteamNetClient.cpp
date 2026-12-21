@@ -223,6 +223,9 @@ void SteamNetClient::PollIncomingMessages()
 				)
 			{
 				CopyMemory(&m_game_description, &sys_gd->data, sizeof(m_game_description));
+				m_game_description.map_name[sizeof(m_game_description.map_name) - 1] = 0;
+				m_game_description.map_version[sizeof(m_game_description.map_version) - 1] = 0;
+				m_game_description.download_url[sizeof(m_game_description.download_url) - 1] = 0;
 				m_bGameDescriptionRecieved = true;
 
 				pIncomingMsg->Release();
@@ -367,7 +370,7 @@ bool SteamNetClient::SendPingMessage(MSYS_PING & clPing)
 void SteamNetClient::UpdateStatistic()
 {
 	SteamNetConnectionRealTimeStatus_t status;
-	if (!m_pInterface->GetConnectionRealTimeStatus(m_hConnection, &status, 0, nullptr))
+	if (m_pInterface->GetConnectionRealTimeStatus(m_hConnection, &status, 0, nullptr) != k_EResultOK)
 	{
 		return;
 	}
@@ -386,9 +389,9 @@ bool SteamNetClient::GetPendingMessagesCount(DWORD& dwPending)
 	R_ASSERT(m_hConnection != k_HSteamNetConnection_Invalid);
 
 	SteamNetConnectionRealTimeStatus_t pStatus;
-	if (m_pInterface->GetConnectionRealTimeStatus(m_hConnection, &pStatus, 0, nullptr))
+	if (m_pInterface->GetConnectionRealTimeStatus(m_hConnection, &pStatus, 0, nullptr) == k_EResultOK)
 	{
-		dwPending = pStatus.m_cbPendingReliable + pStatus.m_cbPendingUnreliable;
+		dwPending = GetPendingPacketsCount(pStatus);
 		return true;
 	}
 

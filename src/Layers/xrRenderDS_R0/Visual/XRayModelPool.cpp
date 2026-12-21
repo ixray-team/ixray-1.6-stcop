@@ -65,6 +65,7 @@ CDS0_RenderVisual* CDS0_ModelPool::Instance_Create(u32 type)
 
 CDS0_RenderVisual* CDS0_ModelPool::Instance_Duplicate(CDS0_RenderVisual* V)
 {
+	xrCriticalSectionGuard Guard(PoolLock);
 	R_ASSERT(V);
 	CDS0_RenderVisual* N = Instance_Create(V->Type);
 	N->Copy(V);
@@ -144,6 +145,7 @@ void		CDS0_ModelPool::Instance_Register(LPCSTR N, CDS0_RenderVisual* V)
 
 void CDS0_ModelPool::Destroy()
 {
+	xrCriticalSectionGuard Guard(PoolLock);
 	// Pool
 	Pool.clear();
 
@@ -201,6 +203,7 @@ CDS0_RenderVisual* CDS0_ModelPool::Instance_Find(LPCSTR N)
 
 CDS0_RenderVisual* CDS0_ModelPool::Create(const char* name, IReader* data)
 {
+	xrCriticalSectionGuard Guard(PoolLock);
 	string_path low_name;	VERIFY(xr_strlen(name) < sizeof(low_name));
 	xr_strcpy(low_name, name);	xr_strlwr(low_name);
 	if (strext(low_name))	*strext(low_name) = 0;
@@ -236,6 +239,7 @@ CDS0_RenderVisual* CDS0_ModelPool::Create(const char* name, IReader* data)
 
 CDS0_RenderVisual* CDS0_ModelPool::CreateChild(LPCSTR name, IReader* data)
 {
+	xrCriticalSectionGuard Guard(PoolLock);
 	string256 low_name;		VERIFY(xr_strlen(name) < 256);
 	xr_strcpy(low_name, name);	xr_strlwr(low_name);
 	if (strext(low_name))	*strext(low_name) = 0;
@@ -284,6 +288,7 @@ void CDS0_ModelPool::DeleteInternal(CDS0_RenderVisual*& V, bool bDiscard)
 
 void CDS0_ModelPool::Delete(CDS0_RenderVisual*& V, bool bDiscard)
 {
+	xrCriticalSectionGuard Guard(PoolLock);
 	if (NULL == V)
 		return;
 
@@ -299,6 +304,7 @@ void CDS0_ModelPool::Delete(CDS0_RenderVisual*& V, bool bDiscard)
 
 void CDS0_ModelPool::DeleteQueue()
 {
+	xrCriticalSectionGuard Guard(PoolLock);
 	for (u32 it = 0; it < ModelsToDelete.size(); it++)
 		DeleteInternal(ModelsToDelete[it]);
 	ModelsToDelete.clear();
@@ -306,6 +312,7 @@ void CDS0_ModelPool::DeleteQueue()
 
 void CDS0_ModelPool::Discard(CDS0_RenderVisual*& V, bool b_complete)
 {
+	xrCriticalSectionGuard Guard(PoolLock);
 	//
 	REGISTRY_IT	it = Registry.find(V);
 	if (it != Registry.end())
@@ -370,6 +377,7 @@ void CDS0_ModelPool::Prefetch()
 
 void CDS0_ModelPool::ClearPool(bool b_complete)
 {
+	xrCriticalSectionGuard Guard(PoolLock);
 	POOL_IT	_I = Pool.begin();
 	POOL_IT	_E = Pool.end();
 	for (; _I != _E; _I++) {

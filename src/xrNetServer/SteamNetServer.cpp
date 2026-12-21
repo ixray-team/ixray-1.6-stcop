@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "SteamNetServer.h"
+#include "WinsocksHelper.h"
 #include <steam/isteamnetworkingutils.h>
 
 // -----------------------------------------------------------------------------
@@ -73,6 +74,7 @@ bool SteamNetServer::CreateConnection(GameDescriptionData & game_descr, ServerCo
 	if (m_pInterface == NULL)
 	{
 		Msg("! [SteamNetServer] Server interface is NULL");
+		GameNetworkingSockets_Kill();
 		return false;
 	}
 
@@ -91,6 +93,12 @@ bool SteamNetServer::CreateConnection(GameDescriptionData & game_descr, ServerCo
 	opt.SetPtr(k_ESteamNetworkingConfig_Callback_ConnectionStatusChanged, (void*)SvSteamNetConnectionStatusChangedCallback);
 
 	// CREATE LISTENER
+	if (!WinsocksHelper::IsUdpPortFree(bindServerAddress.m_port))
+	{
+		Msg("! [SteamNetServer] Port %d is already in use", bindServerAddress.m_port);
+		return false;
+	}
+
 	m_hListenSock = m_pInterface->CreateListenSocketIP(bindServerAddress, 1, &opt);
 
 	if (m_hListenSock == k_HSteamListenSocket_Invalid)
@@ -110,6 +118,11 @@ bool SteamNetServer::CreateConnection(GameDescriptionData & game_descr, ServerCo
 	CopyMemory(&m_game_description, &game_descr, sizeof(game_descr));
 
 	m_server_password = connectOpt.server_pass;
+	if (m_server_password.size() >= SteamNetworkingIdentity::k_cchMaxGenericString)
+	{
+		// Clients pass the password in the identity string, which is limited in size.
+		Msg("! [SteamNetServer] Server password is longer than %d characters, clients will not be able to connect", SteamNetworkingIdentity::k_cchMaxGenericString - 1);
+	}
 	m_max_players = (m_bDedicated) ? (connectOpt.dwMaxPlayers + 1) : (connectOpt.dwMaxPlayers);
 
 	Msg("- [SteamNetServer] created on port %d", bindServerAddress.m_port);
@@ -211,13 +224,14 @@ void SteamNetServer::PollIncomingMessages()
 			// ping - save server time and reply
 			m_ping->dwTime_Server = TimerAsync(device_timer);
 			ClientID ID; ID.set(m_sender);
+			// A ping from a connection without a registered client is dropped here.
 			BaseServer::SendTo_Buf(ID, m_data, m_size, net_flags(false, false, true, true));
 		}
 		else if (m_size == sizeof(MSYS_CLIENT_DATA) && m_ping->sign1 == 0x02281488 && m_ping->sign2 == 0x01488228)
 		{ // client data message
 			OnClientDataReceived(pIncomingMsg->m_conn, pIncomingMsg->m_identityPeer, (MSYS_CLIENT_DATA*)m_data);
 		}
-		else
+		else if (GetClientByID(ClientID(m_sender)) != nullptr)
 		{
 			MultipacketReciever::RecievePacket(m_data, m_size, m_sender);
 		}
@@ -258,7 +272,8 @@ void SteamNetServer::ProcessConnection(SteamNetConnectionStatusChangedCallback_t
 	}
 
 	// First connected client is SV_Client so if it is NULL then this server client tries to connect ;)
-	bool bServerClient = !SV_Client && pInfo->m_info.m_identityRemote.IsLocalHost();
+	// The identity is only a claim of the remote side, so the address must be local as well.
+	bool bServerClient = !SV_Client && pInfo->m_info.m_identityRemote.IsLocalHost() && pInfo->m_info.m_addrRemote.IsLocalHost();
 
 	if (!bServerClient && !m_ip_filter.is_ip_present(ip.m_data.data))
 	{
@@ -268,15 +283,11 @@ void SteamNetServer::ProcessConnection(SteamNetConnectionStatusChangedCallback_t
 	}
 
 	// Check server password
-	if (!bServerClient)
+	if (!bServerClient && !IsPasswordValid(pInfo->m_info.m_identityRemote))
 	{
-		LPCSTR pServerPass = pInfo->m_info.m_identityRemote.GetGenericString();
-		if (pServerPass != NULL && xr_strcmp(m_server_password.c_str(), pServerPass) != 0)
-		{
-			Msg("[SteamNetServer] Close connection. Incorrect server password");
-			CloseConnection(pInfo->m_hConn, EInvalidPassword);
-			return;
-		}
+		Msg("[SteamNetServer] Close connection. Incorrect server password");
+		CloseConnection(pInfo->m_hConn, EInvalidPassword);
+		return;
 	}
 
 	// Try to accept the connection.
@@ -323,14 +334,41 @@ void SteamNetServer::HandlePendingClients()
 	m_pending_clients.clear();
 }
 
-void SteamNetServer::OnClientDataReceived(HSteamNetConnection connection, SteamNetworkingIdentity &identity, MSYS_CLIENT_DATA* data)
+bool SteamNetServer::IsPasswordValid(const SteamNetworkingIdentity& identity) const
 {
+	// Any identity without a generic string means that no password was given.
+	const char* password = identity.GetGenericString();
+	return xr_strcmp(m_server_password.c_str(), password != nullptr ? password : "") == 0;
+}
+
+void SteamNetServer::OnClientDataReceived(HSteamNetConnection connection, const SteamNetworkingIdentity &identity, MSYS_CLIENT_DATA* data)
+{
+	if (std::find(m_players.cbegin(), m_players.cend(), connection) == m_players.cend())
+	{
+		return;
+	}
+
 	SClientConnectData cl_data;
 	cl_data.clientID.set(connection); // set clientId
-	cl_data.process_id = data->process_id;
 
-	if (identity.IsLocalHost() && data->process_id == Platform::GetCurrentProcessId())
+	if (GetClientByID(cl_data.clientID) != nullptr)
+	{
+		Msg("! [SteamNetServer] Repeated client data from connection #%u is ignored", connection);
+		return;
+	}
+
+	// The strings come from the network and may have no terminator.
+	data->name[sizeof(data->name) - 1] = 0;
+	data->pass[sizeof(data->pass) - 1] = 0;
+
+	SteamNetConnectionInfo_t info;
+	const bool is_local_peer = identity.IsLocalHost()
+		&& m_pInterface->GetConnectionInfo(connection, &info)
+		&& info.m_addrRemote.IsLocalHost();
+
+	if (is_local_peer && data->process_id == Platform::GetCurrentProcessId())
 	{ // if server client
+		cl_data.process_id = data->process_id;
 		xr_strcpy(cl_data.name, data->name);
 		xr_strcpy(cl_data.pass, data->pass);
 
@@ -342,6 +380,15 @@ void SteamNetServer::OnClientDataReceived(HSteamNetConnection connection, SteamN
 	}
 	else
 	{
+		// ProcessConnection lets a local peer in without a password before the server client appears.
+		if (!IsPasswordValid(identity))
+		{
+			Msg("[SteamNetServer] Close connection. Incorrect server password");
+			CloseConnection(connection, EInvalidPassword);
+			return;
+		}
+
+		// process_id stays 0: xrServer takes a matching id for the server client.
 		xr_strcpy(cl_data.name, data->name);
 		xr_strcpy(cl_data.pass, data->pass);
 
@@ -377,30 +424,35 @@ void SteamNetServer::OnSteamNetConnectionStatusChanged(SteamNetConnectionStatusC
 
 	case k_ESteamNetworkingConnectionState_ClosedByPeer:
 	case k_ESteamNetworkingConnectionState_ProblemDetectedLocally:
-		// Ignore if they were not previously connected.  (If they disconnected
-		// before we accepted the connection.)
 		if (pInfo->m_eOldState == k_ESteamNetworkingConnectionState_Connected)
 		{
+			// m_szConnectionDescription contains the remote identity, which holds the server password.
+			ip_address ip;
+			GetIpAddress(pInfo->m_info, ip);
+
 			if (pInfo->m_info.m_eState == k_ESteamNetworkingConnectionState_ProblemDetectedLocally)
 			{
-				Msg("[SteamNetServer] Connection %s problem detected locally, reason %d: %s\n",
-					pInfo->m_info.m_szConnectionDescription,
+				Msg("[SteamNetServer] Connection #%u [%s] problem detected locally, reason %d: %s\n",
+					pInfo->m_hConn,
+					ip.to_string().c_str(),
 					pInfo->m_info.m_eEndReason,
 					pInfo->m_info.m_szEndDebug
 				);
 			}
 			else
 			{
-				Msg("[SteamNetServer] Connection %s closed by peer, reason %d: %s\n",
-					pInfo->m_info.m_szConnectionDescription,
+				Msg("[SteamNetServer] Connection #%u [%s] closed by peer, reason %d: %s\n",
+					pInfo->m_hConn,
+					ip.to_string().c_str(),
 					pInfo->m_info.m_eEndReason,
 					pInfo->m_info.m_szEndDebug
 				);
 			}
-
-			CloseConnection(pInfo->m_hConn, EUnknownReason);
-			DestroyCleint(pInfo->m_hConn);
 		}
+
+		// ProcessConnection takes a slot before the handshake ends, so it must be freed in any old state.
+		CloseConnection(pInfo->m_hConn, EUnknownReason);
+		DestroyCleint(pInfo->m_hConn);
 		break;
 
 	case k_ESteamNetworkingConnectionState_None:
@@ -527,9 +579,9 @@ bool SteamNetServer::GetClientPendingMessagesCount(ClientID ID, DWORD & dwPendin
 	R_ASSERT(m_pInterface);
 
 	SteamNetConnectionRealTimeStatus_t status;
-	if (m_pInterface->GetConnectionRealTimeStatus(ID.value(), &status, 0, nullptr))
+	if (m_pInterface->GetConnectionRealTimeStatus(ID.value(), &status, 0, nullptr) == k_EResultOK)
 	{
-		dwPending = status.m_cbPendingReliable + status.m_cbPendingUnreliable;
+		dwPending = GetPendingPacketsCount(status);
 		return true;
 	}
 
@@ -541,7 +593,7 @@ bool SteamNetServer::GetClientPendingMessagesCount(ClientID ID, DWORD & dwPendin
 void SteamNetServer::UpdateClientStatistic(IClient* C)
 {
 	SteamNetConnectionRealTimeStatus_t status;
-	if (!m_pInterface->GetConnectionRealTimeStatus(C->ID.value(), &status, 0, nullptr))
+	if (m_pInterface->GetConnectionRealTimeStatus(C->ID.value(), &status, 0, nullptr) != k_EResultOK)
 	{
 		return;
 	}

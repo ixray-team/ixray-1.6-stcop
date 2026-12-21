@@ -138,15 +138,26 @@ void MultipacketSender::_FlushSendBuffer( u32 timeout, Buffer* buf )
 
 void MultipacketReciever::RecievePacket( const void* packet_data, u32 packet_sz, u32 param )
 {
-    MultipacketHeader*  header = (MultipacketHeader*)packet_data;
+    if (packet_data == nullptr || packet_sz <= sizeof(MultipacketHeader))
+    {
+        return;
+    }
+
+    const MultipacketHeader*  header = (const MultipacketHeader*)packet_data;
     u8 data[MaxMultipacketSize];
 
     if ( header->tag != NET_TAG_MERGED  &&  header->tag != NET_TAG_NONMERGED )
        return;
 
-    Compressor.Decompress( data, sizeof(data), 
-                           (u8*)packet_data+sizeof(MultipacketHeader), packet_sz-sizeof(MultipacketHeader) 
+    const u32 unpacked_size = Compressor.Decompress( data, sizeof(data),
+                           (u8*)packet_data+sizeof(MultipacketHeader), packet_sz-sizeof(MultipacketHeader)
                          );
+
+    if (unpacked_size == 0 || unpacked_size != header->unpacked_size)
+    {
+        Msg("! Malformed net packet dropped: size %u, unpacked %u, expected %u", packet_sz, unpacked_size, u32(header->unpacked_size));
+        return;
+    }
 
     #if NET_LOG_PACKETS
     Msg( "#receive multi-packet %u", packet_sz );
@@ -163,10 +174,10 @@ void MultipacketReciever::RecievePacket( const void* packet_data, u32 packet_sz,
             first_time = false;
         }
 
-        u16 sz = header->unpacked_size;
+        u16 sz = (u16)unpacked_size;
         
         fwrite( &sz, sizeof(u16), 1, dump );
-        fwrite( data, header->unpacked_size, 1, dump );
+        fwrite( data, unpacked_size, 1, dump );
 		fclose( dump );
     }
 
@@ -175,14 +186,29 @@ void MultipacketReciever::RecievePacket( const void* packet_data, u32 packet_sz,
     u32     processed_sz    = 0;
     u8*     dat             = data;
 
-    while( processed_sz < header->unpacked_size )
+    while (processed_sz < unpacked_size)
     {
-        u32     size = (is_multi_packet)
-                       ? u32(*((u16*)dat))
-                       : header->unpacked_size;
+        u32 size = unpacked_size;
 
-        if( is_multi_packet )
-            dat += sizeof(u16);
+        if (is_multi_packet)
+        {
+            const u32 remaining = unpacked_size - processed_sz;
+            u16 sub_size = 0;
+            if (remaining >= sizeof(sub_size))
+            {
+                CopyMemory(&sub_size, dat, sizeof(sub_size));
+            }
+
+            // Each packet starts with a u16 message type and must fit in the rest of the data.
+            if (sub_size < sizeof(u16) || sub_size > remaining - sizeof(sub_size))
+            {
+                Msg("! Malformed net packet dropped: sub-packet size %u, remaining %u", u32(sub_size), remaining);
+                return;
+            }
+
+            size = sub_size;
+            dat += sizeof(sub_size);
+        }
 
         #if NET_LOG_PACKETS
         Msg( "  packet %u", size );
