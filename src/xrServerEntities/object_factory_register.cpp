@@ -44,6 +44,8 @@
 #	include "ai/monsters/snork/snork.h"
 #	include "ai/monsters/cat/cat.h"
 #	include "ai/monsters/tushkano/tushkano.h"
+#	include "ai/monsters/karlik/karlik.h"
+#	include "ai/monsters/swampbeast/swampbeast.h"
 #	include "ai/monsters/rats/ai_rat.h"
 
 #	include "ai/phantom/phantom.h"
@@ -274,6 +276,8 @@ void CObjectFactory::register_classes	()
 	ADD(CSnork					,CSE_ALifeMonsterBase			,CLSID_AI_SNORK					,"snork");
 	ADD(CCat					,CSE_ALifeMonsterBase			,CLSID_AI_CAT					,"cat");
 	ADD(CTushkano				,CSE_ALifeMonsterBase			,CLSID_AI_TUSHKANO				,"tushkano");
+	ADD(CKarlik					,CSE_ALifeMonsterBase			,CLSID_AI_KARLIK				,"karlik");
+	ADD(CAI_SwampBeast			,CSE_ALifeMonsterBase			,CLSID_AI_SWAMPBEAST			,"swampbeast");
 	
 	ADD(CPhantom				,CSE_ALifeCreaturePhantom		,CLSID_AI_PHANTOM				,"phantom");
 
