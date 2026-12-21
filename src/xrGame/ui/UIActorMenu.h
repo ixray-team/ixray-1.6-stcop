@@ -179,6 +179,7 @@ protected:
 	void						UpdateButtonsLayout					();
 
 	// inventory
+	bool AutotestInventoryAction(EDDListType ListType, const char* Section, u16 Slot);
 	bool						ToSlotScript						(CScriptGameObject* GO, bool force_place, u16 slot_id);
 	bool						ToBeltScript						(CScriptGameObject* GO, bool b_use_cursor_pos);
 

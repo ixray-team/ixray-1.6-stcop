@@ -149,6 +149,8 @@ Log tail:
 
 `errors` counts log lines that contain `[error]`. `Finish` calls `exit(Autotest::Verdict())`: `0` when `errors` is 0 and the sample count reached the frame target, otherwise `1`. It does not go through `EngineLoopAndDestroy`.
 
+With `-autotest`, Lua can call `menu:AutotestInventoryAction(listType, section, slot)` on a visible actor menu. In inventory mode, `iActorSlot` moves the matching equipped item to the bag. In trade mode, start with both offer lists empty. Use `iPartnerTradeBag` to buy or `iActorBag` to sell. Pass the slot number for equipment and zero for trade. Check item ownership and money after a trade. A true return indicates that the UI action was dispatched. The call returns false outside Autotest, for unsupported lists or when the item cannot be found.
+
 For R4 motion-vector checks, `o.dx11_disable_motion_vectors` is initialized from the `DISABLE_MOTION_VECTORS` shader option in `r4.cpp`; AA/upscaler cvars do not control that option automatically in this branch. Select `renderer_r4` in the startup config or use `-r4` before testing R4 features. Replace `jupiter` with the map. `-autotest_shot 30` checks the presented image. The velocity target needs a windowed RenderDoc capture.
 
 Sources: [application](../../src/xrPlay/Application.cpp), [load stages](../../src/xrEngine/x_ray.cpp), [device loop](../../src/xrEngine/device.cpp), [thread tasks](../../src/xrEngine/EngineThreading.cpp), [autotest](../../src/xrEngine/Autotest.cpp).
