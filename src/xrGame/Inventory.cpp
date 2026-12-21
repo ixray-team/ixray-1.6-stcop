@@ -2110,6 +2110,11 @@ void CInventory::UnblockSlot(u16 slot_id)
 {
 	VERIFY2(m_blocked_slots[slot_id] > 0, make_string<const char*>("blocked slot [%d] underflow"));
 
+	if (m_blocked_slots[slot_id] == 0)
+	{
+		return;
+	}
+
 	--m_blocked_slots[slot_id];
 }
 
