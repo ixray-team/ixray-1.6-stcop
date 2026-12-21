@@ -11,6 +11,7 @@
 #include "xrMessages.h"
 #include "xrServer_Object_Base.h"
 #include "PHNetState.h"
+#include "../xrCore/Kernel/EngineExternal.h"
 
 #pragma warning(push)
 #pragma warning(disable:4005)
@@ -265,6 +266,14 @@ namespace SpawnWrite
 
 namespace SpawnRead
 {
+	constexpr u16 LostAlphaVersionMin = 119;
+	constexpr u16 LostAlphaVersionMax = 121;
+
+	inline bool IsLostAlphaVersion(u16 Version)
+	{
+		return Version >= LostAlphaVersionMin && Version <= LostAlphaVersionMax && EngineExternal().ShadowOfChernobylMode();
+	}
+
 	inline ALife::_OBJECT_ID ObjectID(NET_Packet& Packet, u16 Version)
 	{
 		if (Version < SPAWN_VERSION_U32_ID)

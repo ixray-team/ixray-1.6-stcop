@@ -345,7 +345,7 @@ bool CSE_Abstract::Spawn_ReadWithOptions(NET_Packet& tNetPacket, bool PromoteRun
 		ID_Phantom = OldType_ID_Phantom == 0xffff ? ALife::INVALID_OBJECT_ID : OldType_ID_Phantom;
 	}
 	
-	if(m_wVersion > 120)
+	if(m_wVersion > 120 && !SpawnRead::IsLostAlphaVersion(m_wVersion))
 	{
 		u16 gt;
 		tNetPacket.r_u16			(gt);

@@ -1812,7 +1812,7 @@ void CSE_ALifeObjectHangingLamp::STATE_Read	(NET_Packet	&tNetPacket, u16 size)
 		light_ambient_bone			= light_main_bone;
 	}
 
-	if (m_wVersion>118)
+	if (m_wVersion>118 && !SpawnRead::IsLostAlphaVersion(m_wVersion))
 	{
 		tNetPacket.r_float			(m_volumetric_quality);
 		tNetPacket.r_float			(m_volumetric_intensity);
@@ -2293,6 +2293,11 @@ void CSE_ALifeCar::STATE_Read			(NET_Packet	&tNetPacket, u16 size)
 	if(m_wVersion>92)
 			health=tNetPacket.r_float();
 	if(health>1.0f) health/=100.0f;
+
+	if (SpawnRead::IsLostAlphaVersion(m_wVersion))
+	{
+		tNetPacket.r_float();
+	}
 }
 
 void CSE_ALifeCar::STATE_Write			(NET_Packet	&tNetPacket)
@@ -2845,6 +2850,10 @@ CSE_ALifeStationaryMgun::~CSE_ALifeStationaryMgun	()
 void CSE_ALifeStationaryMgun::UPDATE_Read		(NET_Packet	&tNetPacket)
 {
 	inherited::UPDATE_Read			(tNetPacket);
+	if (SpawnRead::IsLostAlphaVersion(m_wVersion) && tNetPacket.r_eof())
+	{
+		return;
+	}
 	m_bWorking = !!tNetPacket.r_u8	();
 	load_data						(m_destEnemyDir, tNetPacket);
 }

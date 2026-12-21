@@ -97,7 +97,7 @@ void CSE_ALifeInventoryItem::STATE_Read		(NET_Packet &tNetPacket, u16 size)
 	if (m_wVersion > 52)
 		tNetPacket.r_float		(m_fCondition);
 
-	if (m_wVersion > 123)
+	if (m_wVersion > 123 || (m_wVersion > 119 && SpawnRead::IsLostAlphaVersion(m_wVersion)))
 	{
 		load_data				(m_upgrades, tNetPacket);
 	}
@@ -201,6 +201,17 @@ void CSE_ALifeInventoryItem::UPDATE_Write	(NET_Packet &tNetPacket)
 
 void CSE_ALifeInventoryItem::UPDATE_Read	(NET_Packet &tNetPacket)
 {
+	if (SpawnRead::IsLostAlphaVersion(base()->m_wVersion))
+	{
+		m_u8NumItems = 0;
+		freezed = false;
+		if (!tNetPacket.r_eof())
+		{
+			tNetPacket.r_float_q8(m_fCondition, 0.0f, 1.0f);
+		}
+		return;
+	}
+
 	tNetPacket.r_u8					(m_u8NumItems);
 	if (!m_u8NumItems) {
 		//Msg("--- Object [%d] has no sync items", this->cast_abstract()->ID);
@@ -601,7 +612,11 @@ void CSE_ALifeItemTorch::STATE_Write		(NET_Packet	&tNetPacket)
 void CSE_ALifeItemTorch::UPDATE_Read		(NET_Packet	&tNetPacket)
 {
 	inherited::UPDATE_Read		(tNetPacket);
-	
+	if (SpawnRead::IsLostAlphaVersion(m_wVersion))
+	{
+		return;
+	}
+
 	BYTE F = tNetPacket.r_u8();
 	m_active					= !!(F & eTorchActive);
 	m_nightvision_active		= !!(F & eNightVisionActive);
@@ -697,7 +712,10 @@ void CSE_ALifeItemWeapon::UPDATE_Read(NET_Packet	&tNetPacket)
 {
 	inherited::UPDATE_Read		(tNetPacket);
 
-	tNetPacket.r_float_q8		(m_fCondition,0.0f,1.0f);
+	if (!SpawnRead::IsLostAlphaVersion(m_wVersion))
+	{
+		tNetPacket.r_float_q8	(m_fCondition,0.0f,1.0f);
+	}
 	tNetPacket.r_u8				(wpn_flags);
 
 	if (m_wVersion > 134 && s_flags.test(M_SPAWN_FLAG_A))
@@ -975,6 +993,10 @@ CSE_ALifeItemWeaponShotGun::~CSE_ALifeItemWeaponShotGun	()
 void CSE_ALifeItemWeaponShotGun::UPDATE_Read		(NET_Packet& P)
 {
 	inherited::UPDATE_Read(P);
+	if (SpawnRead::IsLostAlphaVersion(m_wVersion))
+	{
+		return;
+	}
 
 	m_AmmoIDs.clear();
 	u8 AmmoCount = P.r_u8();
@@ -1092,6 +1114,10 @@ CSE_ALifeItemWeaponMagazined::~CSE_ALifeItemWeaponMagazined	()
 void CSE_ALifeItemWeaponMagazined::UPDATE_Read		(NET_Packet& P)
 {
 	inherited::UPDATE_Read(P);
+	if (SpawnRead::IsLostAlphaVersion(m_wVersion))
+	{
+		return;
+	}
 
 	m_u8CurFireMode = P.r_u8();
 }
@@ -1147,7 +1173,10 @@ CSE_ALifeItemWeaponMagazinedWGL::~CSE_ALifeItemWeaponMagazinedWGL	()
 
 void CSE_ALifeItemWeaponMagazinedWGL::UPDATE_Read		(NET_Packet& P)
 {
-	m_bGrenadeMode = !!P.r_u8();
+	if (!SpawnRead::IsLostAlphaVersion(m_wVersion))
+	{
+		m_bGrenadeMode = !!P.r_u8();
+	}
 	inherited::UPDATE_Read(P);
 
 }
@@ -1973,6 +2002,10 @@ void CSE_ALifeItemCustomOutfit::STATE_Write		(NET_Packet	&tNetPacket)
 void CSE_ALifeItemCustomOutfit::UPDATE_Read		(NET_Packet	&tNetPacket)
 {
 	inherited::UPDATE_Read			(tNetPacket);
+	if (SpawnRead::IsLostAlphaVersion(m_wVersion))
+	{
+		return;
+	}
 	tNetPacket.r_float_q8			(m_fCondition,0.0f,1.0f);
 }
 
@@ -2035,6 +2068,10 @@ void CSE_ALifeItemHelmet::STATE_Write		(NET_Packet	&tNetPacket)
 void CSE_ALifeItemHelmet::UPDATE_Read		(NET_Packet	&tNetPacket)
 {
 	inherited::UPDATE_Read			(tNetPacket);
+	if (SpawnRead::IsLostAlphaVersion(m_wVersion))
+	{
+		return;
+	}
 	tNetPacket.r_float_q8			(m_fCondition,0.0f,1.0f);
 }
 
