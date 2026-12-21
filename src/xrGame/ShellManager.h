@@ -1,29 +1,29 @@
 ﻿#pragma once
 #include "StdAfx.h"
 #include "Shell.h"
+#include <algorithm>
 
 struct SShellManager
 {
-	static constexpr size_t MAX_SHELLS = 128;
+private:
+	static constexpr size_t MaxShells = 128;
+	xr_deque<CShell*> Active;
 
-	xr_deque<CShell*> managed_shells;
-
-	void Push(CShell* shell)
+public:
+	void Push(CShell* Shell)
 	{
-		Remove(shell);
-
-		while (managed_shells.size() >= MAX_SHELLS)
+		VERIFY(Shell && std::ranges::find(Active, Shell) == Active.end());
+		if (Active.size() == MaxShells)
 		{
-			CShell* oldest = managed_shells.front();
-			managed_shells.pop_front();
-			oldest->DestroyObject();
+			auto* Oldest = Active.front();
+			Active.pop_front();
+			Oldest->DestroyObject();
 		}
-
-		managed_shells.push_back(shell);
+		Active.push_back(Shell);
 	}
 
-	void Remove(const CShell* shell)
+	void Remove(const CShell* Shell)
 	{
-		std::erase(managed_shells, shell);
+		std::erase(Active, Shell);
 	}
 };
