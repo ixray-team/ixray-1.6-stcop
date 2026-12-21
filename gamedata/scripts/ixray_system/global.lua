@@ -766,7 +766,7 @@ function IsNotActionThrottled(name, interval_ms)
 	if IsModuleLoaded("ixr_throttlers") then
 		return (not GetModule("ixr_throttlers").is_action_throttled(name, interval_ms))
 	end
-	
+
 	return false
 end
 
