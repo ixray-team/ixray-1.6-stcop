@@ -1403,12 +1403,14 @@ public:
 			return nullptr;
 		}
 
-		PROF_EVENT("Render.SpotShadow.Execute");
-		GPU_EVENT(SpotShadowRecordedPage);
+		{
+			PROF_EVENT("Render.SpotShadow.Execute");
+			GPU_EVENT(SpotShadowRecordedPage);
 #if defined(IXRAY_PROFILER)
-		OPTICK_TAG("Atlas page", PageIndex);
+			OPTICK_TAG("Atlas page", PageIndex);
 #endif
-		Execute(Page.CommandList, Page.Stats);
+			Execute(Page.CommandList, Page.Stats);
+		}
 		return &Page.Playback;
 	}
 

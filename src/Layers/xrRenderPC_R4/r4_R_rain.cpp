@@ -213,7 +213,9 @@ void CRender::render_rain(SubspaceCapture::Graph& Graph)
 	RCache.set_xform_project(Device.mProject);
 
 	// Accumulate
-	PROF_EVENT("Render.Rain.Accumulate");
-	Target->phase_rain();
-	Target->draw_rain(RainLight);
+	{
+		PROF_EVENT("Render.Rain.Accumulate");
+		Target->phase_rain();
+		Target->draw_rain(RainLight);
+	}
 }
