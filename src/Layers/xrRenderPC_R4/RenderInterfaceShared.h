@@ -188,6 +188,27 @@ void CRender::add_StaticWallmark(IWallMarkArray* pArray, const Fvector& P, float
 	}
 }
 
+void CRender::add_OrientedStaticWallmark(IWallMarkArray* pArray, const Fvector& P, float halfWidth, float halfLength, const Fvector& direction, const CDB::TRI& T, Fvector* V, float Simil, bool ReplaceSimilar)
+{
+	if (T.suppress_wm || Wallmarks == nullptr || V == nullptr)
+	{
+		return;
+	}
+
+	dxWallMarkArray* pWMA = (dxWallMarkArray*)pArray;
+	ref_shader* pShader = pWMA ? pWMA->dxGenerateWallmark() : nullptr;
+	if (!pShader)
+	{
+		return;
+	}
+
+	VERIFY2(_valid(P) && _valid(halfWidth) && (halfWidth > EPS_L) && _valid(halfLength) && (halfLength > EPS_L), "Invalid oriented static wallmark params");
+	Fvector N;
+	N.mknormal(V[0], V[1], V[2]);
+	ref_shader& Shader = *pShader;
+	Wallmarks->AddOrientedStaticWallmark(N, P, &*Shader, halfWidth, halfLength, direction, V, Flags8(StaticWallmarkHandle::flTimeToLive), Simil, ReplaceSimilar);
+}
+
 StaticWallmarkHandle::WallmarkHandlePtr CRender::add_DynamicWallmark(const wm_shader& S, const Fvector& P, float w, float h, float r, const CDB::TRI& T, Fvector* V)
 {
 	if (!I_ASSERT_M(T.suppress_wm, "Unable to add dynamic wallmark!"))

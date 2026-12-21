@@ -112,14 +112,16 @@ class CPHWallMarksCallStatic :
 	Fvector pos;
 	Fvector dir;
 	float wsize;
+	float halfLength;
 	float simil;
 public:
-	CPHWallMarksCallStatic(IWallMarkArray* marks_, Fvector pos_, float wsize_, const CDB::TRI& Tri_, const Fvector* Verts_, float simil_, Fvector dir_)
+	CPHWallMarksCallStatic(IWallMarkArray* marks_, Fvector pos_, float wsize_, const CDB::TRI& Tri_, const Fvector* Verts_, float simil_, Fvector dir_, float halfLength_ = 0.f)
 	{
 		marks = marks_;
 		pos = pos_;
 		dir = dir_;
 		wsize = wsize_;
+		halfLength = halfLength_;
 		Tri = Tri_;
 		Verts[0] = Verts_[0];
 		Verts[1] = Verts_[1];
@@ -131,7 +133,16 @@ public:
 		// Keep the existing mark while the wheel stays within simil of it.
 		// Replacing it every physics frame would move the trail with the
 		// contact point and no marks would accumulate at low speed.
-		::Render->add_StaticWallmark(marks, pos, wsize, Tri, Verts, false, simil, false);
+		if (halfLength > EPS_L)
+		{
+			// Stretch the tire trail across the segment travelled during the
+			// physics step so high-speed marks overlap instead of leaving gaps.
+			::Render->add_OrientedStaticWallmark(marks, pos, wsize, halfLength, dir, Tri, Verts, simil, false);
+		}
+		else
+		{
+			::Render->add_StaticWallmark(marks, pos, wsize, Tri, Verts, false, simil, false);
+		}
 	};
 	virtual bool obsolete()const{return false;}
 };
@@ -263,6 +274,7 @@ static	const u16				cAsCallsnum						= 3;
 	bool CanUseSleepingWheels();
 	void UpdateSleepingWheels(float StepSeconds);
 	float SettledWheelStep = 0.f;
+	u64 TireGroundStep = u64(-1);
 #ifdef DEBUG_DRAW
 	bool SettledAntiGravity = true;
 #endif
@@ -797,6 +809,18 @@ public:
 		// multiple contacts of the same wheel in one physics step reuse it.
 		collide::rq_result					GroundProbe;
 		u64									GroundProbeStep = u64(-1);
+		// The point belongs to the last emitted mark. The step also advances
+		// on verified ground samples that do not emit a mark.
+		Fvector TireTrailPoint{};
+		u64 TireTrailStep = u64(-1);
+		u16 TireTrailMaterial = u16(-1);
+		float TireTrailElapsed = 0.f;
+		float TireTrailGap = 0.f;
+
+		Fvector TireProbeCenter(const Fmatrix& WheelTransform) const;
+		void UpdateTireTrail(IWallMarkArray* Marks, const Fvector& Point, const Fvector& Direction);
+		void CheckTireTrailGap(u64 Step, float StepSeconds);
+		void ResetTireTrail();
 		// True when the wheel touches the water surface or is fully submerged.
 		// Rain friction must not reduce grip in that case.
 		bool								InWater;
@@ -870,7 +894,7 @@ public:
 				void			Load									(LPCSTR section);
 		float GetDroopAxisSign() const;
 		bool IsWithinSavedWheelTravel(const Fvector& Position, const Fvector& SpawnPosition, float Tolerance) const;
-				void			Play									(Fvector c_pos, u16 m1_id, u16 m2_id, bool tire_fulleffects);
+				void			Play									(Fvector c_pos, u16 m1_id, u16 m2_id, bool tire_fulleffects, bool GroundContact);
 				void			UpdateSounds							();
 				void			UpdateTireDriveLoop						(ref_sound& Drive, const ref_sound*& DriveSource, float& FrequencyFactor, const ref_sound* Sound, const Fvector& WheelCenter, float Volume, float Frequency, bool WheelStopped);
 				void			PlayBreakSound							();

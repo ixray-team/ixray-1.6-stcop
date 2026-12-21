@@ -2260,9 +2260,11 @@ void CCar::ObjectProcessingDeactivate()
 {
 	// A shell can wake and go back to sleep within a single world step.
 	SettledWheelStep = 0.f;
+	TireGroundStep = u64(-1);
 	for (auto& WheelEntry : m_wheels_map)
 	{
 		WheelEntry.second.SkidSoundStartTime = -1.f;
+		WheelEntry.second.ResetTireTrail();
 	}
 	// The shell reports that its bodies are disabled and the object may sleep.
 	// No UpdateCL runs once that happens, so the render-side stop lights would
@@ -5957,6 +5959,10 @@ bool CCar::UpdateWheelPhysics(float StepSeconds, bool CheckForSleep)
 	for (auto& WheelEntry : m_wheels_map)
 	{
 		SWheel& Wheel = WheelEntry.second;
+		if (Wheel.TireTrailStep != u64(-1) && Wheel.TireTrailStep != PhysicsStep)
+		{
+			Wheel.CheckTireTrailGap(PhysicsStep, StepSeconds);
+		}
 		Wheel.UpdateTireHeat(PhysicsStep, StepSeconds);
 
 		if (Wheel.joint && Wheel.joint->bActive)

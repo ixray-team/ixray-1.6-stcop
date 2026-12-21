@@ -340,6 +340,8 @@ public:
 
 	//	Prefer this function when possible
 	virtual void					add_StaticWallmark		(IWallMarkArray *pArray, const Fvector& P, float s, const CDB::TRI& T, Fvector* V, bool UseCameraDirection = false, float Simil = 0.02f, bool ReplaceSimilar = true) {}
+	// Rectangular mark: halfWidth across direction and halfLength along it.
+	virtual void					add_OrientedStaticWallmark	(IWallMarkArray *pArray, const Fvector& P, float halfWidth, float halfLength, const Fvector& direction, const CDB::TRI& T, Fvector* V, float Simil = 0.02f, bool ReplaceSimilar = true) {}
 	virtual void					clear_static_wallmarks	() {}
 
 	virtual StaticWallmarkHandle::WallmarkHandlePtr add_DynamicWallmark		(const wm_shader& S, const Fvector& P, float w, float h, float r, const CDB::TRI& T, Fvector* V) = 0;

@@ -19,6 +19,15 @@ collide::rq_result GetPickResult(Fvector pos, Fvector dir, float range, CObject*
 // A wheel with zero health keeps its suspension but loses half of its grip.
 constexpr float BrokenWheelGripFactor = 0.5f;
 constexpr float BrokenWheelSpringFactor = 10.f;
+// Longer jumps between consecutive ground probes are treated as a teleport
+// or a surface change and start a fresh tire trail mark instead of stretching.
+constexpr float MaxTireTrailStepDistance = 4.f;
+// Queue one trail mark per this much simulated time instead of one per physics
+// step. At 150 Hz every third step is used, so changing ph_frequency no longer
+// changes the mark spacing and the stretched trail shape.
+constexpr float TireTrailSampleInterval = 0.02f;
+constexpr float MaxTireTrailGap = 0.02f;
+constexpr float TireTrailGroundTolerance = 0.005f;
 
 // A broken wheel also rolls a little worse on every surface: the surface
 // flotation factor is multiplied by this value, so the drag of an already
@@ -355,9 +364,14 @@ IC void CCar::SWheel::applywheelCollisionParams(bool OwnerIsFirst,bool& do_colid
 			// average contact point of the current physics step; wall/water
 			// contacts are ignored.
 			const Fvector& ContactNormal = cphc.GetNormal();
-			if (LevelContact && !LiquidSurface && fabsf(ContactNormal.y) >= 0.25f)
+			const bool GroundContact = LevelContact && !LiquidSurface && fabsf(ContactNormal.y) >= 0.25f;
+			if (GroundContact)
 			{
 				const u64 Step = physics_world()->StepsNum();
+				if (do_colide)
+				{
+					cp.pwheel->car->TireGroundStep = Step;
+				}
 				if (cp.contact_step != Step)
 				{
 					cp.contact_step = Step;
@@ -368,7 +382,7 @@ IC void CCar::SWheel::applywheelCollisionParams(bool OwnerIsFirst,bool& do_colid
 				++cp.contact_count;
 			}
 
-			cp.pwheel->Play(cphc.GetPosition(), material_1->GetID(), material_2->GetID(), !!(cp.buxe || cp.breaking || cp.slide));
+			cp.pwheel->Play(cphc.GetPosition(), material_1->GetID(), material_2->GetID(), !!(cp.buxe || cp.breaking || cp.slide), GroundContact && do_colide);
 		}
 
 		if (!cp.pwheel->steer_wheel)
@@ -478,6 +492,8 @@ bool CCar::WheelHit(float P,s16 element,ALife::EHitType hit_type)
 void CCar::SWheel::Init()
 {
 	if(inited) return;
+	GroundProbeStep = u64(-1);
+	ResetTireTrail();
 	BONE_P_PAIR_CIT bone= car->bone_map.find(bone_id);
 	R_ASSERT2(bone->second.element,"No Element was created for wheel. Check collision is set");
 	CPhysicsElement	*e=bone->second.element	;
@@ -723,7 +739,146 @@ void CCar::SWheel::UpdateTireDriveLoop(ref_sound& Drive, const ref_sound*& Drive
 	}
 }
 
-void CCar::SWheel::Play(Fvector c_pos, u16 m1_id, u16 m2_id, bool tire_fulleffects)
+Fvector CCar::SWheel::TireProbeCenter(const Fmatrix& WheelTransform) const
+{
+	// The collision shape can be offset from the bone and the center of mass.
+	Fvector Center = WheelTransform.c;
+	if (IKinematics* Kinematics = smart_cast<IKinematics*>(car->Visual()))
+	{
+		Fvector Local;
+		if (GetWheelShapeCenter(Kinematics->GetBoneData(bone_id).get_shape(), Local))
+		{
+			WheelTransform.transform_tiny(Center, Local);
+		}
+	}
+	return Center;
+}
+
+void CCar::SWheel::ResetTireTrail()
+{
+	TireTrailStep = u64(-1);
+	TireTrailElapsed = 0.f;
+	TireTrailGap = 0.f;
+}
+
+void CCar::SWheel::CheckTireTrailGap(u64 Step, float StepSeconds)
+{
+	// All contact callbacks have run. Even a single step without support
+	// anywhere on the car ends every trail, regardless of the jump height.
+	if (car->TireGroundStep != Step || TireTrailStep + 1 != Step || !tire_trail_wallmark_avlbl ||
+		TireTrailGap + StepSeconds > MaxTireTrailGap + EPS_S || !joint || !joint->bActive)
+	{
+		ResetTireTrail();
+		return;
+	}
+
+	// Only probe a missing sample on a live trail. The normal effects ray
+	// reaches 10 cm below the tire, which is too far for this decision.
+	const float Range = radius + TireTrailGroundTolerance;
+	collide::rq_result Probe;
+	if (GroundProbeStep == Step)
+	{
+		Probe = GroundProbe;
+	}
+	else
+	{
+		CPhysicsElement* Element = joint->PSecond_element();
+		if (!Element || !Element->isActive() || !Element->HasBody())
+		{
+			ResetTireTrail();
+			return;
+		}
+		Probe = GetPickResult(TireProbeCenter(Element->XFORM()), Fvector(car->XFORM().j).invert(), Range, car);
+	}
+	if (!Probe.IsStatic() || Probe.element < 0 || Probe.range > Range)
+	{
+		ResetTireTrail();
+		return;
+	}
+	const CDB::TRI& Face = Probe.GetStatic()->tris[Probe.element];
+	if (Face.suppress_wm || Face.material != TireTrailMaterial)
+	{
+		ResetTireTrail();
+		return;
+	}
+	TireTrailStep = Step;
+	TireTrailGap += StepSeconds;
+	TireTrailElapsed += StepSeconds;
+}
+
+void CCar::SWheel::UpdateTireTrail(IWallMarkArray* Marks, const Fvector& Point, const Fvector& Direction)
+{
+	if (TireTrailStep == GroundProbeStep)
+	{
+		return;
+	}
+	if (!Marks || Marks->empty() || tire_trail_wallmark_size <= EPS_L ||
+		!GroundProbe.IsStatic() || GroundProbe.element < 0)
+	{
+		ResetTireTrail();
+		return;
+	}
+
+	const CDB::MODEL* Model = GroundProbe.GetStatic();
+	const CDB::TRI& Tri = Model->tris[GroundProbe.element];
+	if (Tri.suppress_wm)
+	{
+		ResetTireTrail();
+		return;
+	}
+
+	Fvector Delta = zero_vel;
+	bool Continuation = TireTrailStep != u64(-1) && TireTrailStep + 1 == GroundProbeStep && TireTrailMaterial == Tri.material;
+	if (Continuation)
+	{
+		Delta.sub(Point, TireTrailPoint);
+		Continuation = Delta.square_magnitude() <= _sqr(MaxTireTrailStepDistance);
+	}
+	TireTrailStep = GroundProbeStep;
+	TireTrailMaterial = u16(Tri.material);
+	TireTrailGap = 0.f;
+	TireTrailElapsed = Continuation ? TireTrailElapsed + fixed_step : 0.f;
+	if (Continuation && TireTrailElapsed + EPS_S < TireTrailSampleInterval)
+	{
+		return;
+	}
+
+	Fvector Verts[3];
+	for (u32 Index = 0; Index < 3; ++Index)
+	{
+		GroundProbe.xform.transform_tiny(Verts[Index], Model->verts[Tri.verts[Index]]);
+	}
+
+	Fvector Center = Point;
+	Fvector Along = Direction;
+	float HalfLength = tire_trail_wallmark_size;
+	if (Continuation)
+	{
+		// A resumed trace emits one strip, never a burst of overdue marks.
+		TireTrailElapsed = std::max(0.f, TireTrailElapsed - TireTrailSampleInterval);
+		if (TireTrailElapsed + EPS_S >= TireTrailSampleInterval)
+		{
+			TireTrailElapsed = 0.f;
+		}
+		Fvector Normal;
+		Normal.mknormal(Verts[0], Verts[1], Verts[2]);
+		Delta.mad(Normal, -Normal.dotproduct(Delta));
+		const float Length = Delta.magnitude();
+		if (std::isfinite(Length) && Length > EPS_L)
+		{
+			Along.div(Delta, Length);
+			Center.mad(Delta, -0.5f);
+			HalfLength += 0.5f * Length;
+		}
+	}
+
+	Level().ph_commander().add_call(new CPHOnesCondition(),
+		new CPHWallMarksCallStatic(Marks, Center, tire_trail_wallmark_size, Tri, Verts,
+			tire_trail_simulars_factor, Along, HalfLength));
+	TireTrailPoint = Point;
+}
+
+void CCar::SWheel::Play(Fvector c_pos, u16 m1_id, u16 m2_id, bool tire_fulleffects, bool GroundContact)
 {
 	// A destroyed car has no tires left to squeal, and the loops were already
 	// released with the explosion. Physics callbacks for the last frame must
@@ -738,19 +893,7 @@ void CCar::SWheel::Play(Fvector c_pos, u16 m1_id, u16 m2_id, bool tire_fulleffec
 	{
 		element->get_LinearVel(velocity);
 		Fmatrix Wheel_Mtx = element->XFORM();
-		// The wheel collision shape can be offset from its bone, and the body
-		// origin is the configured centre of mass (mass_Center), not the shape
-		// centre. Take the shape centre in bone space and transform it with the
-		// current bone transform, so the ground effects follow the tire
-		// regardless of bind_mass_pos or a shape offset.
-		Fvector wheel_center = Wheel_Mtx.c;
-		if (IKinematics* kinematics = smart_cast<IKinematics*>(car->Visual()))
-		{
-			Fvector local_center;
-			const SBoneShape& shape = kinematics->GetBoneData(bone_id).get_shape();
-			if (GetWheelShapeCenter(shape, local_center))
-				Wheel_Mtx.transform_tiny(wheel_center, local_center);
-		}
+		const Fvector wheel_center = TireProbeCenter(Wheel_Mtx);
 		Fmatrix wheel_bind_xform = car->bones_bind_forms[bone_id];
 		wheel_bind_xform.mulA_43(car->XFORM());
 		Fvector wheel_dir = Fvector().crossproduct(Wheel_Mtx.k, wheel_bind_xform.i);
@@ -759,7 +902,11 @@ void CCar::SWheel::Play(Fvector c_pos, u16 m1_id, u16 m2_id, bool tire_fulleffec
 
 		SGameMtlPair* mtl_pair = GMLib.GetMaterialPair(GMLib.GetMaterialIdx(m2_id), GMLib.GetMaterialIdx(m1_id));
 		const bool SkidSoundActive = tire_fulleffects && tire_sounds && mtl_pair != nullptr;
-		const bool SkidMarksActive = tire_fulleffects && tire_trail_wallmark_avlbl;
+		const bool SkidMarksActive = GroundContact && tire_fulleffects && tire_trail_wallmark_avlbl;
+		if (SkidMarksActive && !mtl_pair)
+		{
+			ResetTireTrail();
+		}
 		if (!SkidSoundActive)
 		{
 			SkidSoundStartTime = -1.f;
@@ -884,23 +1031,12 @@ void CCar::SWheel::Play(Fvector c_pos, u16 m1_id, u16 m2_id, bool tire_fulleffec
 				if (marks->empty())
 					marks = car->GetTireWallmarks(ContactSurface);
 
-				// Tire tracks belong to the static ground. Do not create
-				// skeleton wallmarks on another car or dynamic object: the
-				// queued call may outlive that object's visual.
-				if (reach_ground && result.IsStatic() && result.element >= 0 && marks && !marks->empty())
-				{
-					const CDB::MODEL* Model = result.GetStatic();
-					const CDB::TRI& Tri = Model->tris[result.element];
-					Fvector Verts[3];
-					result.xform.transform_tiny(Verts[0], Model->verts[Tri.verts[0]]);
-					result.xform.transform_tiny(Verts[1], Model->verts[Tri.verts[1]]);
-					result.xform.transform_tiny(Verts[2], Model->verts[Tri.verts[2]]);
-					Level().ph_commander().add_call(new CPHOnesCondition(),new CPHWallMarksCallStatic(marks, end_point, tire_trail_wallmark_size, Tri, Verts, tire_trail_simulars_factor, Fvector(Wheel_Mtx.k).invert()));
-				}
+				UpdateTireTrail(marks, end_point, Fvector(Wheel_Mtx.k).invert());
 			}
 		}
 	}
 }
+
 void CCar::SWheel::Neutral()
 {
 	// Neutral means no drive or brake torque on this wheel. Clearing it here
