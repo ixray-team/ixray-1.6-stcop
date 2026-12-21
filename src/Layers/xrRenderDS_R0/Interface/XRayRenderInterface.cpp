@@ -129,6 +129,10 @@ void CDS0_RenderInterface::add_StaticWallmark(IWallMarkArray* pArray, const Fvec
 {
 }
 
+void CDS0_RenderInterface::add_OrientedStaticWallmark(IWallMarkArray* pArray, const Fvector& P, float halfWidth, float halfLength, const Fvector& direction, const CDB::TRI& T, Fvector* V, float Simil, bool ReplaceSimilar)
+{
+}
+
 void CDS0_RenderInterface::add_SkeletonWallmark(const Fmatrix* xf, IKinematics* obj, IWallMarkArray* pArray, const Fvector& start, const Fvector& dir, float size)
 {
 }

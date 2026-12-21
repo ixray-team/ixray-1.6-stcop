@@ -6,6 +6,7 @@
 #include "../xrCore/Collision/ISpatial.h"
 #include "../xrCore/Collision/xr_area.h"
 #include "../xrEngine/IGame_Level.h"
+#include "Level.h"
 #include "../xrEngine/bone.h"
 
 extern bool rs_car_damage_debug;
@@ -94,6 +95,12 @@ namespace CarCorpsePlacement
 
 		float Nearest = flt_max;
 		CDB::COLLIDER Collider;
+#ifdef IXRAY_TRACE
+		if (g_TraceRecorder.HasChannel(Trace::ChannelCpu))
+		{
+			static_cast<CLevel&>(Victim.OwningLevel()).CarTrace.OtherBoxes.fetch_add(1, std::memory_order_relaxed);
+		}
+#endif
 		Collider.box_query(Victim.OwningLevel().ObjectSpace, WorldBounds);
 		for (const CDB::RESULT& Hit : Collider.r_vec())
 		{

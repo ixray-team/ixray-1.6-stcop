@@ -1818,7 +1818,7 @@ void CActor::UpdateCL()
 
 	if (this == Level().CurrentViewEntity())
 	{
-		CCar::CollectRainShelters(*this);
+		CCar::CollectRainShelters(*this, RainVisibleObjects);
 	}
 
 	if (g_dedicated_server && g_Alive())

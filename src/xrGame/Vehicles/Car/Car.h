@@ -205,9 +205,13 @@ class CCar final :
 	public CDelayedActionFuse
 {
 	XGENERATED_BODY()
+#ifdef IXRAY_TRACE
+	friend class CarTraceStats;
+#endif
 private:
 	collide::rq_results		RQR;
 	collide::rq_results		m_water_ray_results;
+	CDB::COLLIDER WaterAreaCollider;
 
 #ifdef DEBUG
 // 	CFunctionGraph 					m_dbg_power_rpm			;
@@ -255,21 +259,46 @@ static	const u16				cAsCallsnum						= 3;
 	void						UpdateSteeringWheels		();
 	void						StabilizeWheelAxes			();
 	void						UpdateSteerAnimation		();
-	bool						UpdateWheelPhysics		(float StepSeconds);
+	bool UpdateWheelPhysics(float StepSeconds, bool CheckForSleep);
+	bool CanUseSleepingWheels();
+	void UpdateSleepingWheels(float StepSeconds);
+	float SettledWheelStep = 0.f;
+#ifdef DEBUG_DRAW
+	bool SettledAntiGravity = true;
+#endif
+	static constexpr u32 TireSoundContactTimeoutMs = 100;
 public:
 	struct SWheel;
 private:
-	void						UpdateWheelSuspension		(SWheel& Wheel);
+	struct WheelStepData
+	{
+		float SpeedKmH;
+		float SlipAlpha;
+		float GripRecovery;
+		float SecondaryGripRecovery;
+		float SlidingThresholdMps;
+		bool SpinSlipEnabled;
+		bool SlideSlipEnabled;
+		bool SpeedSlipEnabled;
+		bool ApplyDownforce = false;
+		float DownforceSpeed = 0.f;
+		float DirectionFactor = 0.f;
+		float WheelWeight = 0.f;
+		Fvector Down = {};
+	};
+
+	void UpdateWheelSuspension(SWheel& Wheel, IKinematics* Kinematics);
 	void						StoreAllElementSpawnLocalTransforms	();
 	bool						RestoreAllElementSpawnLocalTransforms(const Fmatrix& RestoredForm, bool TrustSavedWheels);
 	void						ResolveLoadPenetration				();
 	void						RestoreServerPose					(CSE_ALifeCar* Car);
-	void						UpdateWheelDownforce		(SWheel& Wheel);
-	void						UpdateWheelTireSound		(SWheel& Wheel);
-	bool						UpdateWheelTraction		(SWheel& Wheel);
+	void						UpdateWheelDownforce		(SWheel& Wheel, const WheelStepData& Data);
+	void						UpdateWheelTireSound		(SWheel& Wheel, float SpeedKmH);
+	bool						UpdateWheelTraction		(SWheel& Wheel, const WheelStepData& Data);
 	void						UpdateWheelTractionTimeout	(SWheel& Wheel);
 	void						UpdateWheelAirborneFriction	(SWheel& Wheel);
 	float						CalculateRainFrictionLoss	();
+	float UpdateRainFriction();
 	void						UpdateTraction				(bool slip);
 	void						UpdateWaterDrag				(float step);
 	virtual void						PhTune						(float step)			;
@@ -637,10 +666,18 @@ public:
 	};
 	xr_vector<SEngineDoor> engine_door;
 
+	struct ReturnTorque
+	{
+		CPhysicsElement* Element;
+		Fvector Torque;
+	};
+	xr_vector<ReturnTorque> ReturnTorques;
+
 	// A bone that is pulled back to its bind pose by a torque proportional to
 	// its joint angles. One force value is shared by all joint axes.
 	struct SReturnBone
 	{
+		size_t TorqueIndex = 0;
 		CPhysicsJoint* joint;
 		CPhysicsElement* element;
 		float force;
@@ -748,6 +785,13 @@ public:
 		static constexpr double WetRoadSmokeHeatSeconds = 2.0;
 		static constexpr double MaxTireHeatSeconds = 2.0 * WetRoadSmokeHeatSeconds;
 		double TireHeatSeconds = 0.0;
+
+		void UpdateTireHeat(u64 PhysicsStep, float StepSeconds)
+		{
+			const double Delta = SkidContactStep == PhysicsStep ? StepSeconds : -StepSeconds;
+			TireHeatSeconds = clampr(TireHeatSeconds + Delta, 0.0, MaxTireHeatSeconds);
+		}
+
 		u64 SkidContactStep = u64(-1);
 		u32									WaterParticleTime;
 		// Cached down-ray for Play(). It depends only on the wheel centre, so
@@ -757,6 +801,17 @@ public:
 		// True when the wheel touches the water surface or is fully submerged.
 		// Rain friction must not reduce grip in that case.
 		bool								InWater;
+		struct WaterProbe
+		{
+			Fbox Bounds{};
+			Fvector From{};
+			float Range = 0.f;
+			float SurfaceY = -flt_max;
+			u16 Material = GAMEMTL_NONE_IDX;
+			const CDB::BVHNode* Root = nullptr;
+			bool Dry = false;
+		};
+		WaterProbe Probe;
 		float								max_control_velocity;
 		// The drive motor was switched to zero-velocity axle friction while
 		// the wheel had no ground contact. Restore the drive target on landing.
@@ -1425,7 +1480,7 @@ private:
 	Fvector					RainCabinCenter{};
 public:
 	// Cars the actor sees (feel vision) and the one it drives keep their cabins dry in the rain
-	static void			CollectRainShelters(CActor& Actor);
+	static void			CollectRainShelters(CActor& Actor, xr_vector<CObject*>& Seen);
 private:
 	float					m_camera_near_firsteye = 0.05f; // Near plane in the cabin, so the roof and pillars next to the head are not clipped
 	float					break_start_dt = 0.0f;

@@ -1058,6 +1058,7 @@ protected:
 
 private:
 	CActorMemory				*m_memory;
+	xr_vector<CObject*> RainVisibleObjects;
 
 public:
 	IC		CActorMemory		&memory							() const {VERIFY(m_memory); return(*m_memory); };

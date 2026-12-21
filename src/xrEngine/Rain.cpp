@@ -51,21 +51,30 @@ CEffect_Rain::~CEffect_Rain()
 	::Render->ros_destroy(Rain_ROS);
 }
 
-void CEffect_Rain::SetShelters(const xr_vector<Shelter>& Value)
+void CEffect_Rain::SetShelters(const ShelterList& Value)
 {
-	xrCriticalSectionGuard Guard(rainCS);
-	Shelters.assign(Value.begin(), Value.begin() + std::min<size_t>(Value.size(), MaxShelters));
+	xrCriticalSectionGuard Guard(ShelterLock);
+	CabinClip = Value.ClipCabin;
+	Shelters.assign(Value.Items.begin(), Value.Items.begin() + std::min(Value.Count, MaxShelters));
+}
+
+void CEffect_Rain::GetShelters(ShelterList& Result)
+{
+	xrCriticalSectionGuard Guard(ShelterLock);
+	Result.ClipCabin = CabinClip;
+	Result.Count = u32(Shelters.size());
+	std::copy(Shelters.begin(), Shelters.end(), Result.Items.begin());
 }
 
 void CEffect_Rain::GetShelters(xr_vector<Shelter>& Result)
 {
-	xrCriticalSectionGuard Guard(rainCS);
+	xrCriticalSectionGuard Guard(ShelterLock);
 	Result = Shelters;
 }
 
 void CEffect_Rain::RemoveShelter(const IRenderable* Renderable)
 {
-	xrCriticalSectionGuard Guard(rainCS);
+	xrCriticalSectionGuard Guard(ShelterLock);
 	std::erase_if(Shelters, [Renderable](const Shelter& Item) { return Item.Renderable == Renderable; });
 }
 

@@ -1239,10 +1239,21 @@ void CPHJoint::SetAxisSDfactors(float spring_factor,float damping_factor,int axi
 void CPHJoint::SetJointSDfactors(float spring_factor,float damping_factor)
 {
 	switch(eType){
-		case hinge2:		
-			m_cfm=Cfm(hinge2_spring*spring_factor,hinge2_damping*damping_factor);
-			m_erp=Erp(hinge2_spring*spring_factor,hinge2_damping*damping_factor);
+		case hinge2:
+		{
+			// Compare the actual ODE parameters so step or tuning changes still propagate.
+			// Joint creation also initializes both parameters from these fields.
+			const float CfmValue = Cfm(hinge2_spring * spring_factor, hinge2_damping * damping_factor);
+			const float ErpValue = Erp(hinge2_spring * spring_factor, hinge2_damping * damping_factor);
+			if (m_cfm == CfmValue && m_erp == ErpValue)
+			{
+				return;
+			}
+			PROF_EVENT("Physics.Hinge2SuspensionChange");
+			m_cfm = CfmValue;
+			m_erp = ErpValue;
 			break;
+		}
 		case ball:					;
 		case hinge:					;								
 		case full_control:			;

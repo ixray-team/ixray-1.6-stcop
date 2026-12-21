@@ -645,6 +645,7 @@ void CCar::ApplyReportedState(ALife::_OBJECT_ID Owner, const SCarMpState& State)
 
 void CCar::SyncServerRuntimeState()
 {
+	PROF_EVENT("Car.SyncServerRuntimeState");
 	if (!IsGameTypeSingle() || Level().Server == nullptr)
 		return;
 

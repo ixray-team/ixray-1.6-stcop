@@ -166,16 +166,8 @@ namespace
 			return false;
 		}
 
-		const xr_vector<shared_str>& Effects = g_pGamePersistent->pEnvironment->m_pRender->particles_systems_library().vec_all_particles();
-		for (const shared_str& Effect : Effects)
-		{
-			if (xr_strcmp(Effect, Name) == 0)
-			{
-				return true;
-			}
-		}
-
-		return false;
+		PROF_EVENT("Car.ParticleEffectExists");
+		return g_pGamePersistent->pEnvironment->m_pRender->particles_systems_library().HasParticle(Name);
 	}
 }
 
@@ -792,6 +784,90 @@ void CCar::ApplyBoneBindOverrides(IKinematics* K, CInifile* Ini)
 	}
 }
 
+#ifdef IXRAY_TRACE
+void CarTraceStats::Register(u16 Id)
+{
+	Cars.push_back({ Id });
+}
+
+void CarTraceStats::Unregister(u16 Id)
+{
+	std::erase_if(Cars, [Id](const Entry& Item) { return Item.Id == Id; });
+}
+
+void CarTraceStats::Publish(CLevel& Owner)
+{
+	if (!g_TraceRecorder.HasChannel(Trace::ChannelCpu))
+	{
+		Recording = false;
+		return;
+	}
+
+	CTraceScope Scope("Car.Counters");
+	u32 Total = 0;
+	u32 Awake = 0;
+	u32 Sleeping = 0;
+	u32 Wheels = 0;
+	u32 Wakes = 0;
+	u32 Sleeps = 0;
+	for (Entry& Item : Cars)
+	{
+		CObject* Object = Owner.Objects.net_Find(Item.Id);
+		CCar* Car = Object ? Object->cast_car() : nullptr;
+		if (!Car || Car->getDestroy())
+		{
+			Item.Previous = State::Unknown;
+			continue;
+		}
+
+		++Total;
+		auto* Shell = Car->m_pPhysicsShell;
+		if (!Shell || !Shell->isActive())
+		{
+			Item.Previous = State::Unknown;
+			continue;
+		}
+
+		const bool Enabled = Shell->isEnabled();
+		Awake += Enabled;
+		Sleeping += !Enabled;
+		if (Recording)
+		{
+			Wakes += Enabled && Item.Previous == State::Sleeping;
+			Sleeps += !Enabled && Item.Previous == State::Awake;
+		}
+		Item.Previous = Enabled ? State::Awake : State::Sleeping;
+		for (const auto& Pair : Car->m_wheels_map)
+		{
+			auto* Joint = Pair.second.inited ? Pair.second.joint : nullptr;
+			auto* Element = Joint && Joint->bActive ? Joint->PSecond_element() : nullptr;
+			Wheels += Element && Element->isActive() && Element->HasBody() && Element->isEnabled();
+		}
+	}
+
+	// Discard partial intervals at capture start. Spawn and removal are not sleep transitions.
+	const auto Take = [this](xr_atomic_u32& Counter)
+	{
+		const u32 Value = Counter.exchange(0, std::memory_order_relaxed);
+		return Recording ? Value : 0u;
+	};
+	const u32 Body = Take(BodyContacts);
+	const u32 Wheel = Take(WheelContacts);
+	const u32 SleepingUpdates = Take(SleepingWheelUpdates);
+	const u32 Rays = Take(WaterRays);
+	const u32 Boxes = Take(WaterBoxes);
+	const u32 StaticRays = Rays + Take(OtherRays);
+	const u32 StaticBoxes = Boxes + Take(OtherBoxes);
+	string512 Text;
+	xr_sprintf(Text, "frame=%u viewer=%u cars=%u activeShells=%u awake=%u sleeping=%u activeWheels=%u wakes=%u sleeps=%u "
+		"physicsUpdates=%u sleepingWheelUpdates=%u contacts=%u bodyContacts=%u wheelContacts=%u staticQueries=%u staticRays=%u staticBoxes=%u waterBoxes=%u waterRays=%u",
+		Device.dwFrame, u32(Owner.IsParallel()), Total, Awake + Sleeping, Awake, Sleeping, Wheels, Wakes, Sleeps,
+		Take(PhysicsUpdates), SleepingUpdates, Body + Wheel, Body, Wheel, StaticRays + StaticBoxes, StaticRays, StaticBoxes, Boxes, Rays);
+	g_TraceRecorder.ScopeText(Text);
+	Recording = true;
+}
+#endif
+
 bool CCar::net_Spawn(CSE_Abstract* DC)
 {
 #ifdef DEBUG
@@ -896,7 +972,14 @@ bool CCar::net_Spawn(CSE_Abstract* DC)
 		CarExplode();
 	}
 
-	return (CScriptEntity::net_Spawn(DC) && R);
+	const bool Spawned = CScriptEntity::net_Spawn(DC) && R;
+#ifdef IXRAY_TRACE
+	if (Spawned)
+	{
+		static_cast<CLevel&>(OwningLevel()).CarTrace.Register(ID());
+	}
+#endif
+	return Spawned;
 }
 
 void CCar::ActorObstacleCallback					(bool& do_colide,bool bo1,CPHContact& cphc,SGameMtl* material_1,SGameMtl* material_2)	
@@ -910,6 +993,9 @@ void CCar::ActorObstacleCallback					(bool& do_colide,bool bo1,CPHContact& cphc,
 
 void CCar::CarBodySurfaceCallback(bool& do_colide, bool bo1, CPHContact& cphc, SGameMtl* material_1, SGameMtl* material_2)
 {
+#ifdef IXRAY_TRACE
+	CTraceScope Scope("Car.BodyContact");
+#endif
 	if (cphc.HasObjectCallback(bo1, &CCar::SWheel::WheellCollisionCallback))
 		return;
 
@@ -917,6 +1003,12 @@ void CCar::CarBodySurfaceCallback(bool& do_colide, bool bo1, CPHContact& cphc, S
 	CCar* Car = Holder ? smart_cast<CCar*>(Holder) : nullptr;
 	if (!Car || Car->getDestroy())
 		return;
+#ifdef IXRAY_TRACE
+	if (g_TraceRecorder.HasChannel(Trace::ChannelCpu))
+	{
+		static_cast<CLevel&>(Car->OwningLevel()).CarTrace.BodyContacts.fetch_add(1, std::memory_order_relaxed);
+	}
+#endif
 
 	CPhysicsShellHolder* Other = smart_cast<CPhysicsShellHolder*>(cphc.GetObject(!bo1));
 	if (Other != nullptr)
@@ -1055,6 +1147,9 @@ bool CCar::PrepareSlideGeomBox(const CODEGeom* Geom, const Fmatrix& Form, const 
 
 void CCar::CarRamCallback(bool& do_colide, bool bo1, CPHContact& cphc, SGameMtl* material_1, SGameMtl* material_2)
 {
+#ifdef IXRAY_TRACE
+	CTraceScope Scope("Car.RamContact");
+#endif
 	if (!do_colide)
 		return;
 
@@ -1481,7 +1576,15 @@ void CCar::ApplyBonePhysicsParams(IKinematics* K, CInifile* ini)
 						{
 							const float DefaultDamping = 2.f * sqrtf(ReturnForce * ReturnBoneNominalInertia);
 							const float ReturnDamping = ini->read_if_exists<float>(b_name, "return_damping", DefaultDamping);
-							return_bones.push_back(SReturnBone(Bone.second.joint, Bone.second.element, ReturnForce, ReturnDamping));
+							SReturnBone& Entry = return_bones.emplace_back(Bone.second.joint, Bone.second.element, ReturnForce, ReturnDamping);
+							while (Entry.TorqueIndex < ReturnTorques.size() && ReturnTorques[Entry.TorqueIndex].Element != Entry.element)
+							{
+								++Entry.TorqueIndex;
+							}
+							if (Entry.TorqueIndex == ReturnTorques.size())
+							{
+								ReturnTorques.push_back({Entry.element, Fvector().set(0.f, 0.f, 0.f)});
+							}
 						}
 					}
 				}
@@ -1557,6 +1660,9 @@ void CCar::BindSuspension(const char* Section, u16 BoneId, IKinematics* K, CInif
 
 void	CCar::net_Destroy()
 {
+#ifdef IXRAY_TRACE
+	static_cast<CLevel&>(OwningLevel()).CarTrace.Unregister(ID());
+#endif
 	UnmountDetector(true);
 
 	if (CEffect_Rain* Rain = g_pGamePersistent->Environment().eff_Rain)
@@ -1623,6 +1729,7 @@ void	CCar::net_Destroy()
 	m_suspension_params.clear();
 	m_suspension_bones.clear();
 	return_bones.clear();
+	ReturnTorques.clear();
 	TurnOffAllLights();
 
 	// Fixed door latches reference shell bodies, and the base class destroys
@@ -1806,6 +1913,7 @@ void CCar::DestroyDriverHands()
 
 void CCar::UpdateDriverHands()
 {
+	PROF_EVENT("Car.UpdateDriverHands");
 	CActor* Driver = OwnerActor();
 	if (Driver == nullptr || !IsDriverSeat() || !Driver->IsMyCamera() || !HUDView() || IsGunnerActive() ||
 		PersonalWeaponActive())
@@ -2023,6 +2131,7 @@ void CCar::UpdatePassengerLook()
 
 void CCar::UpdateEx			(float fov) 
 {
+	PROF_EVENT("Car.UpdateEx");
 	#ifdef DEBUG
 	DbgUbdateCl();
 	#endif
@@ -2148,6 +2257,8 @@ bool CCar::AlwaysTheCrow()
 
 void CCar::ObjectProcessingDeactivate()
 {
+	// A shell can wake and go back to sleep within a single world step.
+	SettledWheelStep = 0.f;
 	for (auto& WheelEntry : m_wheels_map)
 	{
 		WheelEntry.second.SkidSoundStartTime = -1.f;
@@ -2184,6 +2295,7 @@ void CCar::ApplyParticleParentMotionOverride(float Value)
 
 void CCar::UpdateCL()
 {
+	PROF_EVENT("Car.UpdateCL");
 	FlushDoorPhysics();
 	UpdateDashboardTelemetry();
 	UpdateDriverBoneHidePositions();
@@ -2292,6 +2404,7 @@ void CCar::UpdateCL()
 
 		if (calc_bones_at_once)
 		{
+			PROF_EVENT("Car.CalculateBones");
 			Visual()->dcast_PKinematics()->CalculateBones(TRUE);
 			calc_bones_at_once = false;
 		}
@@ -2326,6 +2439,7 @@ void CCar::UpdateCL()
 
 void CCar::VisualUpdate(float fov)
 {
+	PROF_EVENT("Car.VisualUpdate");
 	m_pPhysicsShell->InterpolateGlobalTransform(&XFORM());
 	UpdateInteriorSoundFactor(active_camera != nullptr && active_camera->tag == EctFirstCam);
 
@@ -4244,6 +4358,7 @@ void CCar::CreateSkeleton(CSE_Abstract	*po)
 
 void CCar::Init()
 {
+	SettledWheelStep = 0.f;
 	CPHCollisionDamageReceiver::Init();
 
 	IKinematics* pKinematics=smart_cast<IKinematics*>(Visual());
@@ -4798,6 +4913,14 @@ void CCar::TransmissionDown()
 
 void CCar::PhTune(float step)
 {
+	PROF_EVENT("Car.PhTune");
+#ifndef IXRAY_PHYSICS_BOX3D
+	// ODE takes the shell out of the active list after all its bodies stop.
+	if (!m_pPhysicsShell || (!m_pPhysicsShell->isEnabled() && m_pPhysicsShell->isFullActive()))
+	{
+		return;
+	}
+#endif
 #if defined(DEBUG) || defined(DEBUG_DRAW)
 	if (!rs_car_anti_gravity)
 		return;
@@ -5324,6 +5447,13 @@ void CCar::Burnout()
 
 void CCar::PhDataUpdate(float step)
 {
+	PROF_EVENT("Car.PhDataUpdate");
+#ifdef IXRAY_TRACE
+	if (g_TraceRecorder.HasChannel(Trace::ChannelCpu))
+	{
+		static_cast<CLevel&>(OwningLevel()).CarTrace.PhysicsUpdates.fetch_add(1, std::memory_order_relaxed);
+	}
+#endif
 	UpdatePhDataObjects();
 	UpdateEngineAndBrakes(step);
 	UpdateDoorState();
@@ -5333,9 +5463,26 @@ void CCar::PhDataUpdate(float step)
 	UpdateDriftBoost();
 	UpdateEngineShake();
 	UpdateSteeringWheels();
-	StabilizeWheelAxes();
 
-	const bool Slip = UpdateWheelPhysics(step);
+	// Doors, turrets, repair and input above may have woken the shell.
+	const bool Sleeping = CanUseSleepingWheels();
+#ifdef DEBUG_DRAW
+	if (SettledAntiGravity != rs_car_anti_gravity)
+	{
+		SettledAntiGravity = rs_car_anti_gravity;
+		SettledWheelStep = 0.f;
+	}
+#endif
+	bool Slip = false;
+	if (Sleeping && SettledWheelStep == step && step > 0.f)
+	{
+		UpdateSleepingWheels(step);
+	}
+	else
+	{
+		StabilizeWheelAxes();
+		Slip = UpdateWheelPhysics(step, Sleeping);
+	}
 	UpdateTraction(Slip);
 	UpdateWaterDrag(step);
 	UpdateReturnBones(step);
@@ -5371,6 +5518,7 @@ void CCar::PhDataUpdate(float step)
 
 void CCar::UpdatePhDataObjects()
 {
+	PROF_EVENT("Car.UpdatePhDataObjects");
 	if (!getDestroy() && !b_exploded && b_event_drag_activated)
 	{
 		if (!OwnerActor())
@@ -5419,6 +5567,7 @@ void CCar::UpdatePhDataObjects()
 
 void CCar::UpdateTransmissionState()
 {
+	PROF_EVENT("Car.UpdateTransmissionState");
 	float delay = m_transmission_switch_delay;
 	if (m_nitro_engage)
 	{
@@ -5557,7 +5706,12 @@ void CCar::UpdateReturnBones(float step)
 	// setTorque() overwrites the body torque and ODE keeps it until the next
 	// setTorque() call. Always apply a value for every return element, even
 	// zero, so torque from the previous step is not left running.
-	xr_map<CPhysicsElement*, Fvector> Torques;
+	PROF_EVENT("Car.ReturnBones");
+	PROF_TAG("Elements", u32(ReturnTorques.size()));
+	for (ReturnTorque& Entry : ReturnTorques)
+	{
+		Entry.Torque.set(0.f, 0.f, 0.f);
+	}
 
 	for (SReturnBone& ReturnBone : return_bones)
 	{
@@ -5566,14 +5720,7 @@ void CCar::UpdateReturnBones(float step)
 		if (Element == nullptr)
 			continue;
 
-		auto It = Torques.find(Element);
-		if (It == Torques.end())
-		{
-			Fvector Zero;
-			Zero.set(0.f, 0.f, 0.f);
-			It = Torques.insert(std::make_pair(Element, Zero)).first;
-		}
-		Fvector& Torque = It->second;
+		Fvector& Torque = ReturnTorques[ReturnBone.TorqueIndex].Torque;
 
 		if (Joint == nullptr || !Joint->bActive || !Element->isActive())
 		{
@@ -5622,11 +5769,11 @@ void CCar::UpdateReturnBones(float step)
 	// setTorqueNoWake() only writes the torque accumulator. Calling
 	// CPHElement::setTorque() here would call EnableObject() every step, which
 	// keeps the whole car awake and prevents it from going to disable.
-	for (const auto& Pair : Torques)
+	for (const ReturnTorque& Entry : ReturnTorques)
 	{
-		if (Pair.first != nullptr)
+		if (Entry.Element != nullptr)
 		{
-			Pair.first->setTorqueNoWake(Pair.second);
+			Entry.Element->setTorqueNoWake(Entry.Torque);
 		}
 	}
 }
@@ -5673,6 +5820,7 @@ void CCar::UpdateSteeringWheels()
 
 void CCar::StabilizeWheelAxes()
 {
+	PROF_EVENT("Car.StabilizeWheelAxes");
 	for (auto& WheelEntry : m_wheels_map)
 	{
 		SWheel& Wheel = WheelEntry.second;
@@ -5742,46 +5890,142 @@ void CCar::UpdateSteerAnimation()
 	Driver->steer_Vehicle(float(NewState));
 }
 
-bool CCar::UpdateWheelPhysics(float StepSeconds)
+bool CCar::CanUseSleepingWheels()
 {
+#ifdef IXRAY_PHYSICS_BOX3D
+	// Updating suspension parameters can wake Box3D motors.
+	return false;
+#else
+	if (!m_pPhysicsShell || m_pPhysicsShell->isEnabled() || !m_pPhysicsShell->isFullActive())
+	{
+		return false;
+	}
+
+	return !Owner() && m_net_owner == ALife::INVALID_OBJECT_ID && !b_engine_on && !b_starting &&
+		!m_repairing && !m_has_saved_runtime_state &&
+		e_state_drive == neutral && e_state_steer == idle && !fwp && !bkp && !b_breaks &&
+		!m_nitro_engage && !IsTransmissionSwitching() && !mb_traction && m_doors_update.empty() &&
+		!b_start_open_recursive && !b_start_close_recursive;
+#endif
+}
+
+float CCar::UpdateRainFriction()
+{
+	const float Loss = m_wheels_map.empty() ? 0.f : CalculateRainFrictionLoss();
+	RoadIsWet = Loss > WetRoadMinFrictionLoss;
+	return 1.f - clampr(Loss * RainFrictionLossScale, 0.f, 1.f);
+}
+
+void CCar::UpdateSleepingWheels(float StepSeconds)
+{
+	PROF_EVENT("Car.SleepingWheels");
+#ifdef IXRAY_TRACE
+	if (g_TraceRecorder.HasChannel(Trace::ChannelCpu))
+	{
+		static_cast<CLevel&>(OwningLevel()).CarTrace.SleepingWheelUpdates.fetch_add(1, std::memory_order_relaxed);
+	}
+#endif
+	// The first contact on wake reads the previous step's grip and tire heat.
+	const float RainFrictionFactor = UpdateRainFriction();
+	const u64 PhysicsStep = physics_world()->StepsNum();
+	for (auto& Entry : m_wheels_map)
+	{
+		SWheel& Wheel = Entry.second;
+		Wheel.UpdateTireHeat(PhysicsStep, StepSeconds);
+		// Spawn and parking set brp. Preserve the full path's final motor
+		// target after UpdateEngineAndBrakes reapplies the handbrake.
+		if (brp)
+		{
+			UpdateWheelAirborneFriction(Wheel);
+		}
+		Wheel.collision_params.friction_rain_factor = RainFrictionFactor;
+	}
+}
+
+bool CCar::UpdateWheelPhysics(float StepSeconds, bool CheckForSleep)
+{
+	PROF_EVENT("Car.Wheels");
+	PROF_TAG("Wheels", u32(m_wheels_map.size()));
 	bool Slip = false;
 
+	IKinematics* Kinematics = PKinematics(Visual());
 	if (OwnerActor())
-		PKinematics(Visual())->CalculateBones(TRUE);
+	{
+		PROF_EVENT("Car.CalculateBones");
+		Kinematics->CalculateBones(TRUE);
+	}
 
-	const float BaseRainFrictionLoss = m_wheels_map.empty() ? 0.f : CalculateRainFrictionLoss();
-	const float RainFrictionFactor = 1.f - clampr(BaseRainFrictionLoss * RainFrictionLossScale, 0.f, 1.f);
-	RoadIsWet = BaseRainFrictionLoss > WetRoadMinFrictionLoss;
+	const float RainFrictionFactor = UpdateRainFriction();
+
+	const Fvector Velocity = GetVelocity();
+	WheelStepData Data{};
+	Data.SpeedKmH = Velocity.magnitude() * 3.6f;
+	Data.SlipAlpha = m_friction_slip_speed * 5.f * fixed_step * FixedStepCompensation;
+	Data.GripRecovery = m_friction_slip_speed * (1.f - std::min(m_friction_spin_factor, m_friction_slip_factor)) * fixed_step * 350.f;
+	Data.SecondaryGripRecovery = m_friction_slip_speed * (1.f - std::min(m_friction2_spin_factor, m_friction2_slip_factor)) * fixed_step * 350.f;
+	Data.SpinSlipEnabled = m_wheels_spin_factor_start > 0.f && m_wheels_spin_factor_stop > 0.f;
+	Data.SlideSlipEnabled = m_slip_sliding_threshold > 0.f;
+	Data.SpeedSlipEnabled = m_vel_sliding_threshold > 0.f;
+	Data.SlidingThresholdMps = m_vel_sliding_threshold * (1.f / 3.6f);
+	if (m_downforce && !m_wheels_map.empty() && Data.SpeedKmH > 1.f && Velocity.dotproduct(XFORM().k) > 0.f)
+	{
+		Fvector Direction = Velocity;
+		safe_normalize(Direction);
+		Fvector ForwardDiff, BackwardDiff;
+		ForwardDiff.sub(XFORM().k, Direction);
+		BackwardDiff.sub(Fvector(XFORM().k).invert(), Direction);
+		Data.ApplyDownforce = true;
+		Data.DownforceSpeed = Data.SpeedKmH * 0.00002f * m_downforce;
+		Data.DirectionFactor = 0.5f * std::abs(ForwardDiff.magnitude() - BackwardDiff.magnitude());
+		clamp(Data.DirectionFactor, 0.f, 1.f);
+		Data.WheelWeight = (m_pPhysicsShell->getMass() / m_wheels_map.size()) * physics_world()->Gravity();
+		Data.Down.invert(XFORM().j);
+	}
+
 	const u64 PhysicsStep = physics_world()->StepsNum();
 
 	for (auto& WheelEntry : m_wheels_map)
 	{
 		SWheel& Wheel = WheelEntry.second;
-		const double HeatDelta = Wheel.SkidContactStep == PhysicsStep ? StepSeconds : -StepSeconds;
-		Wheel.TireHeatSeconds = clampr(Wheel.TireHeatSeconds + HeatDelta, 0.0, SWheel::MaxTireHeatSeconds);
+		Wheel.UpdateTireHeat(PhysicsStep, StepSeconds);
 
 		if (Wheel.joint && Wheel.joint->bActive)
 		{
-			UpdateWheelSuspension(Wheel);
-			UpdateWheelDownforce(Wheel);
+			const float PreviousSpring = Wheel.spring_last;
+			const float PreviousDamping = Wheel.damping_last;
+			UpdateWheelSuspension(Wheel, Kinematics);
+			UpdateWheelDownforce(Wheel, Data);
+			if (CheckForSleep && (PreviousSpring != Wheel.spring_last || PreviousDamping != Wheel.damping_last))
+			{
+				CheckForSleep = false;
+			}
 		}
 		else
 		{
 			Wheel.SuspensionImpactId = 0;
 		}
 
-		UpdateWheelTireSound(Wheel);
+		UpdateWheelTireSound(Wheel, Data.SpeedKmH);
 
 		if (Wheel.joint && Wheel.joint->bActive)
 		{
-			Slip |= UpdateWheelTraction(Wheel);
+			Slip |= UpdateWheelTraction(Wheel, Data);
 		}
 
 		UpdateWheelTractionTimeout(Wheel);
 		UpdateWheelAirborneFriction(Wheel);
 		Wheel.collision_params.friction_rain_factor = RainFrictionFactor;
+
+		// Let contact timeouts, tire sounds and grip recovery finish on the full path.
+		if (CheckForSleep)
+		{
+			const auto& Contact = Wheel.collision_params;
+			CheckForSleep = Device.dwTimeGlobal - Contact.last_contact_time > TireSoundContactTimeoutMs && !Contact.traction &&
+				Contact.friction_slip_factor == 1.f && Contact.friction2_slip_factor == 1.f;
+		}
 	}
 
+	SettledWheelStep = CheckForSleep && !Slip && !Data.ApplyDownforce ? StepSeconds : 0.f;
 	return Slip;
 }
 
@@ -6083,7 +6327,7 @@ void CCar::RestoreServerPose(CSE_ALifeCar* Car)
 	XFORM().set(RestoredForm);
 }
 
-void CCar::UpdateWheelSuspension(SWheel& Wheel)
+void CCar::UpdateWheelSuspension(SWheel& Wheel, IKinematics* Kinematics)
 {
 	float spring_ = Wheel.spring_factor_default;
 	float damping_ = Wheel.damping_factor_default;
@@ -6091,8 +6335,9 @@ void CCar::UpdateWheelSuspension(SWheel& Wheel)
 
 	if (Wheel.suspension_force_inc > 0.f)
 	{
+		PROF_EVENT("Car.DynamicSuspension");
 		const Fmatrix& BoneBindForm = bones_bind_forms[Wheel.bone_id];
-		const Fmatrix& BoneForm = PKinematics(Visual())->LL_GetTransform(Wheel.bone_id);
+		const Fmatrix& BoneForm = Kinematics->LL_GetTransform(Wheel.bone_id);
 		const float Distance = BoneBindForm.c.distance_to(BoneForm.c);
 
 		float median = (spring_ + damping_) * 0.5f;
@@ -6168,40 +6413,25 @@ void CCar::UpdateWheelSuspension(SWheel& Wheel)
 	}
 }
 
-void CCar::UpdateWheelDownforce(SWheel& Wheel)
+void CCar::UpdateWheelDownforce(SWheel& Wheel, const WheelStepData& Data)
 {
-	if (m_downforce)
+	if (!m_downforce)
 	{
-		if (GetSpeedKmH() > 1.f && GetVelocity().dotproduct(XFORM().k) > 0.f)
-		{
-			float Speedcar = GetSpeedKmH() * 0.00002f * m_downforce;
-			float DirMult;
-			Fvector diff_dir, diff_dir2, normalized_vel, side_dir, side_dir2;
-			normalized_vel = Fvector(GetVelocity());
-			safe_normalize(normalized_vel);
-			side_dir = Fvector(XFORM().k);
-			side_dir2 = Fvector(XFORM().k).invert();
-			diff_dir.sub(side_dir, normalized_vel);
-			diff_dir2.sub(side_dir2, normalized_vel);
-			DirMult = 0.5f * std::abs(diff_dir.magnitude() - diff_dir2.magnitude());
-			clamp(DirMult, 0.f, 1.f);
-			float air_mult = 1.5f - float(Device.dwTimeGlobal - Wheel.collision_params.last_contact_time) * 0.001f;
-			clamp(air_mult, 0.f, 1.f);
-			m_current_downforce = Speedcar * air_mult * DirMult;
-			m_pPhysicsShell->applyImpulseTrace
-			(
-				bones_bind_forms[Wheel.bone_id].c, 
-				Fvector(XFORM().j).invert(), 
-				((m_pPhysicsShell->getMass() / m_wheels_map.size()) * physics_world()->Gravity() * m_current_downforce) * fixed_step
-			);
-			return;
-		}
-
-		m_current_downforce = 0.f;
+		return;
 	}
+	if (!Data.ApplyDownforce)
+	{
+		m_current_downforce = 0.f;
+		return;
+	}
+
+	float AirFactor = 1.5f - float(Device.dwTimeGlobal - Wheel.collision_params.last_contact_time) * 0.001f;
+	clamp(AirFactor, 0.f, 1.f);
+	m_current_downforce = Data.DownforceSpeed * AirFactor * Data.DirectionFactor;
+	m_pPhysicsShell->applyImpulseTrace(bones_bind_forms[Wheel.bone_id].c, Data.Down, (Data.WheelWeight * m_current_downforce) * fixed_step);
 }
 
-bool CCar::UpdateWheelTraction(SWheel& Wheel)
+bool CCar::UpdateWheelTraction(SWheel& Wheel, const WheelStepData& Data)
 {
 	bool WheelSlip = false;
 	// Zero in an existing handling key is a sentinel that turns the matching
@@ -6209,11 +6439,11 @@ bool CCar::UpdateWheelTraction(SWheel& Wheel)
 	// the slip friction multiplier. vel_sliding_threshold = 0 only removes the
 	// common speed gate: slide is still disabled by slip_sliding_threshold = 0,
 	// and ABS keeps working while its threshold is left non-zero.
-	const bool SpinSlipEnabled = m_wheels_spin_factor_start > 0.f && m_wheels_spin_factor_stop > 0.f;
-	const bool SlideSlipEnabled = m_slip_sliding_threshold > 0.f;
-	const bool SpeedSlipEnabled = m_vel_sliding_threshold > 0.f;
+	const bool SpinSlipEnabled = Data.SpinSlipEnabled;
+	const bool SlideSlipEnabled = Data.SlideSlipEnabled;
+	const bool SpeedSlipEnabled = Data.SpeedSlipEnabled;
 	const bool AnySlipStateEnabled = SpinSlipEnabled || SlideSlipEnabled;
-	const float SlidingThresholdMps = m_vel_sliding_threshold * (1.f / 3.6f);
+	const float SlidingThresholdMps = Data.SlidingThresholdMps;
 
 	if (Wheel.joint && Wheel.joint->bActive)
 	{
@@ -6264,7 +6494,7 @@ bool CCar::UpdateWheelTraction(SWheel& Wheel)
 		{
 			float spd_dif = fabsf(wheel_speed - wheel_lin_speed) * 0.015f;
 			clamp(spd_dif, 0.f, 1.f);
-			spd_dif = sinf(0.5f * PI * powf(spd_dif, 0.5f));
+			spd_dif = sinf(0.5f * PI * sqrtf(spd_dif));
 
 			if (Wheel.collision_params.traction)
 			{
@@ -6360,29 +6590,28 @@ bool CCar::UpdateWheelTraction(SWheel& Wheel)
 
 			if (SpinSlipEnabled && (Wheel.collision_params.buxe || (Wheel.collision_params.slide && e_state_drive == drive && Wheel.WheelFlags.test(SWheel::eWheelType::wheel_drive))) && (!m_nitro_engage || (m_nitro_engage && !m_nitro_wheelie_boost)))
 			{
-				Wheel.collision_params.friction_slip_factor = (1.f - m_friction_slip_speed * 5.f * fixed_step * FixedStepCompensation) * Wheel.collision_params.friction_slip_factor + m_friction_slip_speed * 5.f * fixed_step * FixedStepCompensation * (1.f - (0.5f + 0.5f * spd_dif) * (1.f - m_friction_spin_factor));
-				Wheel.collision_params.friction2_slip_factor = (1.f - m_friction_slip_speed * 5.f * fixed_step * FixedStepCompensation) * Wheel.collision_params.friction2_slip_factor + m_friction_slip_speed * 5.f * fixed_step * FixedStepCompensation * (1.f - (0.5f + 0.5f * spd_dif) * (1.f - m_friction2_spin_factor));
+				Wheel.collision_params.friction_slip_factor = (1.f - Data.SlipAlpha) * Wheel.collision_params.friction_slip_factor + Data.SlipAlpha * (1.f - (0.5f + 0.5f * spd_dif) * (1.f - m_friction_spin_factor));
+				Wheel.collision_params.friction2_slip_factor = (1.f - Data.SlipAlpha) * Wheel.collision_params.friction2_slip_factor + Data.SlipAlpha * (1.f - (0.5f + 0.5f * spd_dif) * (1.f - m_friction2_spin_factor));
 				Wheel.collision_params.was_buxe = true;
 				Wheel.collision_params.was_slide = false;
 			}
 			else if (Wheel.collision_params.breaking || Wheel.collision_params.slide)
 			{
-				Wheel.collision_params.friction_slip_factor = (1.f - m_friction_slip_speed * 5.f * fixed_step * FixedStepCompensation) * Wheel.collision_params.friction_slip_factor + m_friction_slip_speed * 5.f * fixed_step * FixedStepCompensation * (1.f - (0.5f + 0.5f * spd_dif) * (1.f - m_friction_slip_factor));
-				Wheel.collision_params.friction2_slip_factor = (1.f - m_friction_slip_speed * 5.f * fixed_step * FixedStepCompensation) * Wheel.collision_params.friction2_slip_factor + m_friction_slip_speed * 5.f * fixed_step * FixedStepCompensation * (1.f - (0.5f + 0.5f * spd_dif) * (1.f - m_friction2_slip_factor));
+				Wheel.collision_params.friction_slip_factor = (1.f - Data.SlipAlpha) * Wheel.collision_params.friction_slip_factor + Data.SlipAlpha * (1.f - (0.5f + 0.5f * spd_dif) * (1.f - m_friction_slip_factor));
+				Wheel.collision_params.friction2_slip_factor = (1.f - Data.SlipAlpha) * Wheel.collision_params.friction2_slip_factor + Data.SlipAlpha * (1.f - (0.5f + 0.5f * spd_dif) * (1.f - m_friction2_slip_factor));
 				Wheel.collision_params.was_slide = true;
 			}
 			else if (!Wheel.collision_params.traction && WheelBodyEnabled)
 			{
 				const float AirTarget = 1.f - (0.5f + 0.5f * spd_dif) * (1.f - m_friction_slip_factor);
 				const float AirTarget2 = 1.f - (0.5f + 0.5f * spd_dif) * (1.f - m_friction2_slip_factor);
-				const float AirAlpha = m_friction_slip_speed * 5.f * fixed_step * FixedStepCompensation;
-				Wheel.collision_params.friction_slip_factor = (1.f - AirAlpha) * Wheel.collision_params.friction_slip_factor + AirAlpha * AirTarget;
-				Wheel.collision_params.friction2_slip_factor = (1.f - AirAlpha) * Wheel.collision_params.friction2_slip_factor + AirAlpha * AirTarget2;
+				Wheel.collision_params.friction_slip_factor = (1.f - Data.SlipAlpha) * Wheel.collision_params.friction_slip_factor + Data.SlipAlpha * AirTarget;
+				Wheel.collision_params.friction2_slip_factor = (1.f - Data.SlipAlpha) * Wheel.collision_params.friction2_slip_factor + Data.SlipAlpha * AirTarget2;
 			}
 			else
 			{
-				Wheel.collision_params.friction_slip_factor += m_friction_slip_speed * (1.f - (m_friction_spin_factor < m_friction_slip_factor ? m_friction_spin_factor : m_friction_slip_factor)) * fixed_step * 350.f;
-				Wheel.collision_params.friction2_slip_factor += m_friction_slip_speed * (1.f - (m_friction2_spin_factor < m_friction2_slip_factor ? m_friction2_spin_factor : m_friction2_slip_factor)) * fixed_step * 350.f;
+				Wheel.collision_params.friction_slip_factor += Data.GripRecovery;
+				Wheel.collision_params.friction2_slip_factor += Data.SecondaryGripRecovery;
 			}
 
 			if (!SpinSlipEnabled)
@@ -6529,6 +6758,13 @@ void CCar::UpdateWaterDrag(float step)
 			return;
 	}
 
+	PROF_EVENT("Car.WaterDrag");
+	auto& Space = Level().ObjectSpace;
+	// Streaming changes the resident triangles. Always use live rays there.
+	const auto* Model = Space.GetStaticModel();
+	const CDB::BVHNode* Root = !Space.IsStreamingEnabled() && Model->IsBuilt ? Model->root : nullptr;
+	[[maybe_unused]] u32 AreaQueries = 0;
+	[[maybe_unused]] u32 WaterRays = 0;
 	collide::rq_results& Results = m_water_ray_results;
 	const Fvector Down = { 0.f, -1.f, 0.f };
 	float DragFactorSum = 0.f;
@@ -6559,31 +6795,84 @@ void CCar::UpdateWaterDrag(float step)
 		const Fvector From(Center.x, Center.y + ProbeUp, Center.z);
 		const float Range = ProbeUp + Radius + 0.5f;
 
-		collide::ray_defs Ray(From, Down, Range, 0, collide::rqtStatic);
-		Level().ObjectSpace.RayQuery(Results, Ray, nullptr, nullptr, nullptr, this);
-
-		SGameMtl* WaterMaterial = nullptr;
-		u16 WaterMaterialIdx = u16(-1);
-		float WheelWaterY = -flt_max;
-		for (auto It = Results.results.begin(); It != Results.results.end(); ++It)
+		auto& Probe = Wheel.Probe;
+		if (Probe.Root != Root || !Root)
 		{
-			if (!It->IsStatic() || It->element < 0)
-				continue;
-
-			const CDB::TRI& Tri = It->GetStatic()->tris[It->element];
-			SGameMtl* Material = GMLib.GetMaterialByIdx(Tri.material);
-			if (!Material || !Material->Flags.test(SGameMtl::flLiquid))
-				continue;
-
-			WheelWaterY = From.y - It->range;
-			WaterMaterial = Material;
-			WaterMaterialIdx = Tri.material;
-			break;
+			Probe.Root = Root;
+			Probe.Bounds.invalidate();
+			Probe.Range = 0.f;
+			Probe.Material = GAMEMTL_NONE_IDX;
+			Probe.Dry = false;
 		}
 
-		if (!WaterMaterial)
-			continue;
+		// Once a surface is found, keep tracing it directly until a miss.
+		// Do not pay for both an area query and a ray while driving in water.
+		if (Root && Probe.Material == GAMEMTL_NONE_IDX &&
+			(!Probe.Bounds.contains(From) || !Probe.Bounds.contains(From.x, From.y - Range, From.z)))
+		{
+			// A negative box query covers every vertical segment inside the box,
+			// including narrow water strips between wheel contacts. A positive
+			// result is only a hint and never supplies a surface height.
+			Probe.Bounds.min.set(From.x - 1.5f, From.y - Range - 0.75f, From.z - 1.5f);
+			Probe.Bounds.max.set(From.x + 1.5f, From.y + 0.75f, From.z + 1.5f);
+			Fbox Search = Probe.Bounds;
+			Search.grow(0.01f);
+			WaterAreaCollider.box_query(Space, Search);
+			++AreaQueries;
+			Probe.Dry = true;
+			for (const CDB::RESULT& Hit : WaterAreaCollider.r_vec())
+			{
+				const auto& Tri = Hit.model->get_tris()[Hit.tris_id];
+				const SGameMtl* Material = GMLib.GetMaterialByIdx(Tri.material);
+				if (!Material || Material->Flags.test(SGameMtl::flLiquid))
+				{
+					Probe.Dry = false;
+					break;
+				}
+			}
+			Probe.Range = 0.f;
+		}
 
+		if (Probe.Dry)
+		{
+			continue;
+		}
+
+		// Near water reuse only an identical static ray. Even a small change
+		// in suspension travel or wheel position requires an exact new hit.
+		if (!Root || Probe.Range != Range || Probe.From.x != From.x || Probe.From.y != From.y || Probe.From.z != From.z)
+		{
+			collide::ray_defs Ray(From, Down, Range, 0, collide::rqtStatic);
+			Space.RayQuery(Results, Ray, nullptr, nullptr, nullptr, this);
+			++WaterRays;
+			Probe.From = From;
+			Probe.Range = Range;
+			Probe.Material = GAMEMTL_NONE_IDX;
+			for (const auto& Hit : Results.results)
+			{
+				if (!Hit.IsStatic() || Hit.element < 0)
+				{
+					continue;
+				}
+
+				const CDB::TRI& Tri = Hit.GetStatic()->tris[Hit.element];
+				const SGameMtl* Material = GMLib.GetMaterialByIdx(Tri.material);
+				if (Material && Material->Flags.test(SGameMtl::flLiquid))
+				{
+					Probe.SurfaceY = From.y - Hit.range;
+					Probe.Material = Tri.material;
+					break;
+				}
+			}
+		}
+
+		if (Probe.Material == GAMEMTL_NONE_IDX)
+		{
+			continue;
+		}
+		const u16 WaterMaterialIdx = Probe.Material;
+		const float WheelWaterY = Probe.SurfaceY;
+		SGameMtl* WaterMaterial = GMLib.GetMaterialByIdx(WaterMaterialIdx);
 		const float Bottom = Center.y - Radius;
 		float Immersion = (WheelWaterY - Bottom) / (2.f * Radius);
 		if (Immersion < 0.f)
@@ -6614,6 +6903,16 @@ void CCar::UpdateWaterDrag(float step)
 		}
 	}
 
+#ifdef IXRAY_TRACE
+	if ((AreaQueries || WaterRays) && g_TraceRecorder.HasChannel(Trace::ChannelCpu))
+	{
+		auto& Stats = Level().CarTrace;
+		Stats.WaterBoxes.fetch_add(AreaQueries, std::memory_order_relaxed);
+		Stats.WaterRays.fetch_add(WaterRays, std::memory_order_relaxed);
+	}
+#endif
+	PROF_TAG("AreaQueries", AreaQueries);
+	PROF_TAG("WaterRays", WaterRays);
 	if (DragFactorSum <= 0.f)
 		return;
 
@@ -7241,7 +7540,7 @@ void CCar::SetHudRainSheltered(bool Sheltered)
 	}
 }
 
-void CCar::CollectRainShelters(CActor& Actor)
+void CCar::CollectRainShelters(CActor& Actor, xr_vector<CObject*>& Seen)
 {
 	CEffect_Rain* Rain = g_pGamePersistent->Environment().eff_Rain;
 	if (Rain == nullptr)
@@ -7249,19 +7548,24 @@ void CCar::CollectRainShelters(CActor& Actor)
 		return;
 	}
 
-	xr_vector<CObject*> Seen;
+	PROF_EVENT("Car.RainShelters");
 	Actor.memory().feel_vision_get(Seen);
+	PROF_TAG("Visible", u32(Seen.size()));
 
+	// Keep only the nearest cabins. No vehicle pointer survives in actor scratch.
+	CEffect_Rain::ShelterList Shelters;
+	xr_array<float, CEffect_Rain::MaxShelters> Distances;
+	xr_array<CCar*, CEffect_Rain::MaxShelters> Cars;
 	CCar* Own = smart_cast<CCar*>(Actor.Holder());
-	// Cabin volumes clip bushes and grass only from the first-person cabin camera: in third person, on
-	// foot or in the demo camera the hole under a car would be visible, so growth stays in the world.
-	Rain->CabinClip = Own != nullptr && !Own->getDestroy() && Own->RainCabinEnabled && Own->IsCabinView();
-	const Fvector& Eye = Device.vCameraPosition;
-	xr_vector<std::pair<float, CCar*>> Cars;
 	if (Own != nullptr && !Own->getDestroy() && Own->RainCabinEnabled)
 	{
-		Cars.emplace_back(-1.f, Own);
+		Shelters.ClipCabin = Own->IsCabinView();
+		Distances[0] = -1.f;
+		Cars[0] = Own;
+		Shelters.Count = 1;
 	}
+
+	const Fvector& Eye = Device.vCameraPosition;
 	for (CObject* Object : Seen)
 	{
 		CCar* Car = smart_cast<CCar*>(Object);
@@ -7269,18 +7573,37 @@ void CCar::CollectRainShelters(CActor& Actor)
 		{
 			continue;
 		}
-		Cars.emplace_back(Car->Position().distance_to_sqr(Eye), Car);
-	}
-	std::sort(Cars.begin(), Cars.end(), [](const auto& A, const auto& B) { return A.first < B.first; });
 
-	xr_vector<CEffect_Rain::Shelter> Shelters;
-	for (const auto& [Distance, Car] : Cars)
-	{
-		if (Shelters.size() >= CEffect_Rain::MaxShelters)
+		const float Distance = Car->Position().distance_to_sqr(Eye);
+		u32 Slot = Shelters.Count;
+		if (Slot == CEffect_Rain::MaxShelters)
 		{
-			break;
+			if (Distance >= Distances[Slot - 1])
+			{
+				continue;
+			}
+			--Slot;
 		}
-		Shelters.push_back({Car, Car->RainCabin, Car->RainCabinCenter, Car == Own});
+		else
+		{
+			++Shelters.Count;
+		}
+		while (Slot > 0 && Distance < Distances[Slot - 1])
+		{
+			Distances[Slot] = Distances[Slot - 1];
+			Cars[Slot] = Cars[Slot - 1];
+			--Slot;
+		}
+		Distances[Slot] = Distance;
+		Cars[Slot] = Car;
 	}
+	Seen.clear();
+
+	for (u32 Index = 0; Index < Shelters.Count; ++Index)
+	{
+		CCar* Car = Cars[Index];
+		Shelters.Items[Index] = {Car, Car->RainCabin, Car->RainCabinCenter, Car == Own};
+	}
+	PROF_TAG("Shelters", Shelters.Count);
 	Rain->SetShelters(Shelters);
 }

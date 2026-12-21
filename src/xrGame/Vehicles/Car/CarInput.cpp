@@ -758,6 +758,12 @@ bool CCar::isObjectVisible			(CScriptGameObject* O_)
 		float ray_length = from_point.distance_to(to_point);
 
 
+#ifdef IXRAY_TRACE
+		if (g_TraceRecorder.HasChannel(Trace::ChannelCpu))
+		{
+			Level().CarTrace.OtherRays.fetch_add(1, std::memory_order_relaxed);
+		}
+#endif
 		BOOL res = Level().ObjectSpace.RayTest(from_point, dir_to_object, ray_length, collide::rqtStatic, NULL, NULL);
 		return (0==res);
 	}
