@@ -257,6 +257,14 @@ void CHudItem::OnStateSwitch(u8 S)
 
 	switch (S)
 	{
+	case eHidden:
+	{
+		if (HudItemData() != nullptr && object().H_Parent() != nullptr && object().H_Parent() == Level().CurrentEntity())
+		{
+			g_player_hud->detach_item(this);
+		}
+		break;
+	}
 	case eShowing:
 	{
 		if (object().H_Parent() != nullptr && object().H_Parent() == Level().CurrentControlEntity())
