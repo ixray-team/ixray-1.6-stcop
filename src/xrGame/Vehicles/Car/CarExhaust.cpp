@@ -154,22 +154,27 @@ void CCar::SExhaust::Clear()
 	Particles::Details::Destroy(p_pgobject_nitro);
 }
 
+CParticlesObject* CCar::SExhaust::SelectExhaustForPlayback()
+{
+	// A repaired car may have only a damaged emitter. Stop it even when
+	// there is no normal replacement to play.
+	CParticlesObject* Active = GetActiveParticles();
+	CParticlesObject* Inactive = Active == p_pgobject.get() ? p_pgobject_damaged.get() : p_pgobject.get();
+	if (Inactive != nullptr && Inactive->IsPlaying())
+	{
+		Inactive->Stop(false);
+	}
+	return Active;
+}
+
 void CCar::SExhaust::Play()
 {
 	VERIFY(!physics_world()->Processing());
 
-	CParticlesObject* ActiveExhaust = GetActiveParticles();
+	CParticlesObject* ActiveExhaust = SelectExhaustForPlayback();
 	if (ActiveExhaust == nullptr)
 	{
 		return;
-	}
-
-	CParticlesObject* InactiveExhaust = ActiveExhaust == p_pgobject.get()
-		? p_pgobject_damaged.get()
-		: p_pgobject.get();
-	if (InactiveExhaust != nullptr && InactiveExhaust->IsPlaying())
-	{
-		InactiveExhaust->Stop(false);
 	}
 
 	// Stop(false) is required here: the default Stop(true) keeps m_bPlaying
@@ -181,20 +186,12 @@ void CCar::SExhaust::Play()
 	ActiveExhaust->Play(false);
 }
 
-void CCar::SExhaust::Refresh()
+bool CCar::SExhaust::Refresh()
 {
-	CParticlesObject* ActiveExhaust = GetActiveParticles();
+	CParticlesObject* ActiveExhaust = SelectExhaustForPlayback();
 	if (ActiveExhaust == nullptr)
 	{
-		return;
-	}
-
-	CParticlesObject* InactiveExhaust = ActiveExhaust == p_pgobject.get()
-		? p_pgobject_damaged.get()
-		: p_pgobject.get();
-	if (InactiveExhaust != nullptr && InactiveExhaust->IsPlaying())
-	{
-		InactiveExhaust->Stop(false);
+		return false;
 	}
 
 	// The engine is running, so the selected variant (normal or damaged) must
@@ -204,7 +201,9 @@ void CCar::SExhaust::Refresh()
 	{
 		Update();
 		ActiveExhaust->Play(false);
+		return true;
 	}
+	return false;
 }
 
 void CCar::SExhaust::Stop()
