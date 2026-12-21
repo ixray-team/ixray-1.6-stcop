@@ -1366,6 +1366,29 @@ public:
 	}
 };
 
+#ifndef IXRAY_PHYSICS_BOX3D
+class CCC_PhLCPDebug final : public CCC_Integer
+{
+	int LevelValue;
+
+public:
+	explicit CCC_PhLCPDebug(const char* Name) :
+		CCC_Integer(Name, &LevelValue, 0, 2),
+		LevelValue(ph_console::GetLCPDebug())
+	{
+	}
+
+	void Execute(const char* Args) override
+	{
+		CCC_Integer::Execute(Args);
+		ph_console::SetLCPDebug(LevelValue);
+	}
+
+	// Keep diagnostics local to this session when builds share user.ltx.
+	void Save(IWriter*) override {}
+};
+#endif
+
 class CCC_PHIterations : public CCC_Integer {
 public:
 	CCC_PHIterations(const char* N) :
@@ -3515,6 +3538,7 @@ void CCC_RegisterCommands()
 #ifndef IXRAY_PHYSICS_BOX3D
 	CMD3(CCC_PhFixes, "ph_collision_fixes", ph_console::CollisionFixesEnabled(), ph_console::SetCollisionFixes);
 	CMD3(CCC_PhFixes, "ph_friction_fixes", ph_console::FrictionFixesEnabled(), ph_console::SetFrictionFixes);
+	CMD1(CCC_PhLCPDebug, "ph_lcp_debug");
 #endif
 
 #ifndef MASTER_GOLD

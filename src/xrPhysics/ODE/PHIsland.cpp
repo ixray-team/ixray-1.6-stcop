@@ -1,5 +1,6 @@
 #include "StdAfx.h"
 #include "PHIsland.h"
+#include "../console_vars.h"
 #include "Physics.h"
 #include "ph_valid_ode.h"
 #include "../../3rd-party/ode/ode/src/lcp.h"
@@ -333,6 +334,11 @@ namespace
 	void LogLCPReport(const dLCPReport& Report, int Bodies, int Joints)
 	{
 		if (!Report.Failure && !Report.ZeroPivots && !Report.Corrections && !Report.ZeroDivisors)
+		{
+			return;
+		}
+		const int DebugLevel = ph_console::GetLCPDebug();
+		if (DebugLevel == 0 || (DebugLevel == 1 && !Report.Failure))
 		{
 			return;
 		}
