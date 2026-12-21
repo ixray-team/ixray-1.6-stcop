@@ -16,6 +16,7 @@
 #include "game_cl_single.h"
 #include "ParticlesObject.h"
 #include "SaveObjectHelpers.h"
+#include "ShellManager.h"
 
 #define HIT_POWER_EPSILON 0.05f
 #define WALLMARK_SIZE 0.04f
@@ -242,32 +243,25 @@ void CShootingObject::StartShellParticle(const Fvector& parent_vel)
 	ShellParticles.push_back(m_pShellParticles);
 }
 
-void CShootingObject::StartShellEjection(const Fvector& parent_vel, const shared_str& section)
+void CShootingObject::StartShellEjection(const Fvector& ParentVelocity, const shared_str& Section)
 {
-	const CObject* Weapon = smart_cast<CObject*>(this);
-	StartShellEjection(parent_vel, section, GetShellEjectionPoint(), Weapon ? Weapon->ID() : ALife::INVALID_OBJECT_ID);
-}
-
-void CShootingObject::StartShellEjection(const Fvector& ParentVelocity, const shared_str& Section, const Fvector& Position, ALife::_OBJECT_ID FollowWeapon)
-{
-	StartShellEjection(ParentVelocity, Section, Position, FollowWeapon, m_vShellDir,
+	StartShellEjection(ParentVelocity, Section, GetShellEjectionPoint(), m_vShellDir,
 		m_fShellEjectionSpeed, m_fShellEjectionDispersionAngle);
 }
 
 void CShootingObject::StartShellEjection(const Fvector& ParentVelocity, const shared_str& Section, const Fvector& Position,
-	ALife::_OBJECT_ID FollowWeapon, const Fvector& Direction, float Speed, float Dispersion)
+	const Fvector& Direction, float Speed, float Dispersion)
 {
 	Fmatrix Pose = get_ParticlesXFORM();
 	Pose.c = Position;
 	Fvector WorldDirection;
 	Pose.transform_dir(WorldDirection, Direction);
 	WorldDirection.normalize_safe();
-	SpawnShell(ParentVelocity, Section, Pose, FollowWeapon,
-		FollowWeapon == ALife::INVALID_OBJECT_ID && Speed == 0.f ? zero_vel : WorldDirection, Speed, Dispersion);
+	SpawnShell(Section, {.Pose = Pose, .LinearVelocity = ParentVelocity, .Direction = WorldDirection,
+		.Speed = Speed, .Dispersion = Dispersion, .RefreshPoint = true});
 }
 
-void CShootingObject::SpawnShell(const Fvector& ParentVelocity, const shared_str& Section, const Fmatrix& Pose,
-	ALife::_OBJECT_ID FollowWeapon, const Fvector& WorldDirection, float Speed, float Dispersion)
+void CShootingObject::SpawnShell(const shared_str& Section, const ShellSpawnParams& Params)
 {
 	CSE_Abstract* o = F_entity_Create(*Section);
 	if (!o)
@@ -275,18 +269,20 @@ void CShootingObject::SpawnShell(const Fvector& ParentVelocity, const shared_str
 		Msg("! [%s]: can't create shell from section '%s'", __FUNCTION__, Section.c_str());
 		return;
 	}
-	Pose.getXYZ(o->o_Angle);
-	o->o_Position.set(Pose.c);
+	Params.Pose.getXYZ(o->o_Angle);
+	o->o_Position.set(Params.Pose.c);
 	o->ID = o->ID_Phantom;
 	o->ID_Parent = o->ID_Phantom;
 
-	if (CSE_Shell* se_shell = smart_cast<CSE_Shell*>(o))
+	if (CSE_Shell* Shell = smart_cast<CSE_Shell*>(o))
 	{
-		se_shell->weapon_id = FollowWeapon;
-		se_shell->eject_dir = WorldDirection;
-		se_shell->parent_vel = ParentVelocity;
-		se_shell->eject_speed = Speed;
-		se_shell->eject_dispersion_angle = Dispersion;
+		const CObject* Weapon = smart_cast<CObject*>(this);
+		Shell->weapon_id = Params.RefreshPoint && Weapon ? Weapon->ID() : ALife::INVALID_OBJECT_ID;
+		Shell->eject_speed = Params.Speed;
+		const bool explicitVelocities = CShell::HasExplicitVelocities(Shell->weapon_id, Params.Speed);
+		Shell->eject_dir = explicitVelocities ? Params.AngularVelocity : Params.Direction;
+		Shell->parent_vel = Params.LinearVelocity;
+		Shell->eject_dispersion_angle = Params.Dispersion;
 	}
 
 	NET_Packet p;

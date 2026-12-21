@@ -849,7 +849,7 @@ void CWeapon::EjectAdditionalShells()
 	for (const auto& Shell : AdditionalShells)
 	{
 		StartShellEjection(ParentVelocity, Shell.Section, GetAdditionalShellEjectionPoint(Shell),
-			ID(), Shell.Direction, Shell.Speed, Shell.Dispersion);
+			Shell.Direction, Shell.Speed, Shell.Dispersion);
 	}
 }
 
@@ -5775,6 +5775,12 @@ u32 CWeapon::FakeReload()
 	return clampr(InBox, 0u, MagCapacity);
 }
 
+void CWeapon::SpawnAnimatedShell(const shared_str& Section, const Fmatrix& Pose, const Fvector& Linear, const Fvector& Angular)
+{
+	SpawnShell(Section, {.Pose = Pose, .LinearVelocity = Fvector().add(Linear, ParentLinearVelocity()),
+		.AngularVelocity = Angular});
+}
+
 bool CWeapon::ScheduleShotCasing(const shared_str& Section)
 {
 	if (ReloadShellBindings.empty() || !GetHUDmode() || !m_bStopAtEndAnimIsRunning || !m_current_motion_def || !m_current_motion.size() ||
@@ -5821,7 +5827,7 @@ bool CWeapon::ScheduleShotCasing(const shared_str& Section)
 						Fvector Linear = zero_vel, Angular = zero_vel;
 						if (Bone != BI_NONE && g_player_hud->ShellMotion(*Item, Alias, Variant, Bone, Time, Linear, Angular, &Pose))
 						{
-							SpawnShell(Linear.add(ParentLinearVelocity()), Section, Pose, ALife::INVALID_OBJECT_ID, Angular, 0.f, 0.f);
+							SpawnAnimatedShell(Section, Pose, Linear, Angular);
 							return;
 						}
 					}
@@ -5896,8 +5902,7 @@ void CWeapon::EjectReloadShells(const motion_marks& Mark)
 			}
 			if (!Binding.Speed)
 			{
-				// Reuse the two spawn vectors for linear and angular velocity.
-				SpawnShell(Linear.add(ParentLinearVelocity()), *ShellSection, Pose, ALife::INVALID_OBJECT_ID, Angular, 0.f, 0.f);
+				SpawnAnimatedShell(*ShellSection, Pose, Linear, Angular);
 				continue;
 			}
 			if (Linear.square_magnitude() > EPS_S)
@@ -5905,7 +5910,8 @@ void CWeapon::EjectReloadShells(const motion_marks& Mark)
 				Direction.normalize_safe(Linear);
 			}
 		}
-		SpawnShell(ParentLinearVelocity(), *ShellSection, Pose, ALife::INVALID_OBJECT_ID, Direction, Speed, Binding.Dispersion);
+		SpawnShell(*ShellSection, {.Pose = Pose, .LinearVelocity = ParentLinearVelocity(), .Direction = Direction,
+			.Speed = Speed, .Dispersion = Binding.Dispersion});
 	}
 }
 
