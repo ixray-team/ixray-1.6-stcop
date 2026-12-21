@@ -47,7 +47,7 @@ namespace
 
 	void OnLog(const char* line)
 	{
-		if (line && (strstr(line, "[error]") || strstr(line, "[LUA] Error:")))
+		if (line && (strstr(line, "[error]") || strstr(line, "[LUA] Error:") || strstr(line, "!!!DLTX ERROR")))
 		{
 			++ErrorCount;
 		}

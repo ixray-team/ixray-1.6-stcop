@@ -147,7 +147,7 @@ Log tail:
 ~ [autotest] RESULT: PASS|FAIL
 ```
 
-`errors` counts log lines that contain `[error]`. `Finish` calls `exit(Autotest::Verdict())`: `0` when `errors` is 0 and the sample count reached the frame target, otherwise `1`. It does not go through `EngineLoopAndDestroy`.
+`errors` counts log lines containing `[error]`, `[LUA] Error:` or `!!!DLTX ERROR`, including startup errors before frame sampling. `Finish` calls `exit(Autotest::Verdict())`: `0` when `errors` is 0 and the sample count reached the frame target, otherwise `1`. It does not go through `EngineLoopAndDestroy`.
 
 With `-autotest`, Lua can call `menu:AutotestInventoryAction(listType, section, slot)` on a visible actor menu. In inventory mode, `iActorSlot` moves the matching equipped item to the bag. In trade mode, start with both offer lists empty. Use `iPartnerTradeBag` to buy or `iActorBag` to sell. Pass the slot number for equipment and zero for trade. Check item ownership and money after a trade. A true return indicates that the UI action was dispatched. The call returns false outside Autotest, for unsupported lists or when the item cannot be found.
 
