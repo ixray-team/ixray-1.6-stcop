@@ -223,6 +223,10 @@ void CUIArtefactDetectorElite::GetUILocatorMatrix(Fmatrix& _m)
 	}
 
 	u16 bid = kin->LL_BoneID("cover");
+	if (bid == BI_NONE)
+	{
+		bid = kin->LL_GetBoneRoot();
+	}
 	Fmatrix cover_bone = kin->LL_GetTransform(bid);
 	_m.mul(trans, cover_bone);
 	_m.mulB_43(m_parent->EliteDesc().UiAttachOffset);

@@ -223,6 +223,11 @@ void CUIArtefactDetectorSimple::update()
 		m_on_off_light->set_active(true);
 	}
 
+	if (m_pOnOfLAnim == nullptr)
+	{
+		return;
+	}
+
 	int frame = 0;
 	u32 clr = m_pOnOfLAnim->CalculateRGB(Device.fTimeGlobal, frame);
 	Fcolor fclr;

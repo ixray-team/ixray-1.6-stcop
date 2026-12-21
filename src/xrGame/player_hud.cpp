@@ -2939,6 +2939,11 @@ void player_hud::attach_item(CHudItem* item)
 void player_hud::RestoreHandBlends(const char* ignored_part)
 {
 	u16 part_id			= m_model->partitions().part_id(ignored_part);
+	if (part_id >= m_model->partitions().count())
+	{
+		return;
+	}
+
 	u32 blends_count	= m_model->LL_PartBlendsCount(part_id);
 	for(u32 blend_id=0; blend_id<blends_count; ++blend_id)
 	{

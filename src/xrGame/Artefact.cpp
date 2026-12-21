@@ -595,7 +595,11 @@ void SArtefactDetectorsSupport::SetVisible(bool b)
 
 		const SArtefactDesc& Desc = m_parent->ArtefactDesc();
 		const char* curr = b ? Desc.DetShowParticles.c_str() : Desc.DetHideParticles.c_str();
-		if (nullptr==m_parent->PS_bone())
+		if (curr == nullptr || curr[0] == 0)
+		{
+			curr = nullptr;
+		}
+		else if (nullptr==m_parent->PS_bone())
 		{
 				PPlayer->StartParticles(curr,Fvector().set(0,1,0),m_parent->ID());
 		}
@@ -617,8 +621,11 @@ void SArtefactDetectorsSupport::SetVisible(bool b)
 		}
 
 		curr					= b ? Desc.DetShowSound.c_str() : Desc.DetHideSound.c_str();
-		m_sound.create			(curr, st_Effect, sg_SourceType);
-		m_sound.play_at_pos		(0, m_parent->Position(), 0);
+		if (curr != nullptr && curr[0] != 0)
+		{
+			m_sound.create		(curr, st_Effect, sg_SourceType);
+			m_sound.play_at_pos	(0, m_parent->Position(), 0);
+		}
 	}
 
 	
@@ -631,6 +638,11 @@ void SArtefactDetectorsSupport::Blink()
 	TParticlesPlayer* PPlayer = m_parent->GetOrCreateComponent<TParticlesPlayer>();
 
 	const char* curr = m_parent->ArtefactDesc().DetShowParticles.c_str();
+	if (curr == nullptr || curr[0] == 0)
+	{
+		return;
+	}
+
 	if (nullptr == m_parent->PS_bone())
 	{
 		PPlayer->StartParticles(curr, Fvector().set(0.f, 1.f, 0.f), m_parent->ID(), 1000, true);
