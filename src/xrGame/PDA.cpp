@@ -62,7 +62,8 @@ void CPda::shedule_Update(u32 dt)
 		return;
 	}
 
-	if (IPowerManager::IsAllow() && strcmp(m_section_id.c_str(), "device_pda") == 0)
+	auto* Owner = H_Parent()->cast_actor();
+	if (Owner && IPowerManager::IsAllow() && strcmp(m_section_id.c_str(), "device_pda") == 0)
 	{
 		if (CUIGameCustom* uic = CurrentGameUI())
 		{
@@ -74,7 +75,7 @@ void CPda::shedule_Update(u32 dt)
 				uic->HidePdaMenu();
 			}
 
-			Actor()->set_pda_disabled(left_power <= 0);
+			Owner->set_pda_disabled(left_power <= 0, EMenuBlock::PdaPower);
 		}
 	}
 
@@ -242,6 +243,14 @@ void CPda::OnH_A_Chield()
 
 void CPda::OnH_B_Independent(bool just_before_destroy)
 {
+	if (auto* Owner = H_Parent() ? H_Parent()->cast_actor() : nullptr)
+	{
+		if (IPowerManager::IsAllow() && strcmp(m_section_id.c_str(), "device_pda") == 0)
+		{
+			Owner->set_pda_disabled(false, EMenuBlock::PdaPower);
+		}
+	}
+
 	inherited::OnH_B_Independent(just_before_destroy);
 	TurnOff();
 }

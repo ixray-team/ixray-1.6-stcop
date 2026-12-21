@@ -51,6 +51,8 @@ protected:
 	shared_str m_sLuaModifySect = "null";
 	shared_str m_sLuaPrecondFunc = "null";
 
+	ACTOR_DEFS::EMenuBlock MenuBlock = ACTOR_DEFS::EMenuBlock::None;
+	void BlockMenus(ACTOR_DEFS::EMenuBlock Source);
 	bool HudAnimationExist(const shared_str& name);
 
 public:
