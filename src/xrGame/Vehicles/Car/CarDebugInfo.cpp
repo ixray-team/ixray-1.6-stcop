@@ -109,6 +109,8 @@ void CCar::DrawCarInfo()
 
 	Font->SetColor(color_rgba(255, 255, 0, 255));
 	Font->OutNext("ENGINE STATE: %s", StateName);
+	Font->OutNext("STEER STATE: %s  L=%d R=%d  %s", SteerStateName(), int(lsp), int(rsp),
+		m_pPhysicsShell->isEnabled() ? "Awake" : "Sleeping");
 	if (b_engine_on)
 	{
 		Font->SetColor(color_rgba(0, 255, 0, 255));
@@ -232,7 +234,29 @@ void CCar::DrawCarInfo()
 				case wheel_brake:	WheelStateName = "Brake";	break;
 			}
 			Font->SetColor(color_rgba(255, 255, 0, 255));
-			Font->OutNext("WHEEL STATE: %s", WheelStateName);
+			const char* SteerMode = "";
+			for (const SWheelSteer& Steering : m_steering_wheels)
+			{
+				if (Steering.pwheel != &Wheel)
+				{
+					continue;
+				}
+
+				if (Steering.Center == SWheelSteer::CenterState::Held)
+				{
+					SteerMode = " / Center held";
+				}
+				else if (Steering.HeldSteer != wheel_idle)
+				{
+					SteerMode = " / Full lock";
+				}
+				else
+				{
+					SteerMode = e_state_steer == idle ? " / Returning" : " / Steering";
+				}
+				break;
+			}
+			Font->OutNext("WHEEL STATE: %s%s", WheelStateName, SteerMode);
 
 			const u16 WheelDamageLevel = Wheel.GetDamageLevel();
 			if (WheelDamageLevel >= 2)

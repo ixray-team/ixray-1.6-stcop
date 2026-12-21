@@ -4680,22 +4680,44 @@ void CCar::StopBreaking()
 		PlaySoundEvent(SoundEventBrakeRelease);
 	b_breaks = false;
 }
-void CCar::PressRight()
+const char* CCar::SteerStateName() const
 {
-	if(lsp)
-		SteerIdle();
-	else
-		SteerRight();
-	rsp = true;
+	return e_state_steer == left ? "Left" : (e_state_steer == right ? "Right" : "Idle");
 }
-void CCar::PressLeft()
+
+void CCar::SetSteeringInput(bool LeftPressed, bool RightPressed)
 {
-	if(rsp)
-		SteerIdle();
-	else
+	lsp = LeftPressed;
+	rsp = RightPressed;
+	const eStateSteer Direction = lsp == rsp ? idle : (lsp ? left : right);
+
+	// The first press may precede the first hold event on a sleeping shell.
+	if (Direction != idle && m_pPhysicsShell && m_pPhysicsShell->isActive() && !m_pPhysicsShell->isEnabled())
+	{
+		m_pPhysicsShell->Enable();
+	}
+
+	// Repeated input must not restart the nonlinear steering ramp.
+	if (Direction == e_state_steer)
+	{
+		return;
+	}
+
+	switch (Direction)
+	{
+	case left:
 		SteerLeft();
-	lsp=true;
+		break;
+	case right:
+		SteerRight();
+		break;
+	case idle:
+		SteerIdle();
+		break;
+	}
+	UpdateSteerAnimation();
 }
+
 void CCar::PressForward()
 {
 	if (bkp)
@@ -4763,22 +4785,6 @@ void CCar::DriveForward()
 	Clutch();
 	if (0 == CurrentTransmission()) Transmission(1, ETransmissionStage::SwitchUp);
 	Drive();
-}
-void CCar::ReleaseRight()
-{
-	if(lsp)
-		SteerLeft();
-	else
-		SteerIdle();
-	rsp=false;
-}
-void CCar::ReleaseLeft()
-{
-	if(rsp)
-		SteerRight();
-	else
-		SteerIdle();
-	lsp=false;
 }
 void CCar::ReleaseForward()
 {
@@ -5814,8 +5820,22 @@ void CCar::UpdateSteeringWheels()
 		m_wheel_angle = SteerAngle;
 		VERIFY(_valid(m_steer_angle));
 		VERIFY(_valid(m_wheel_angle));
+#ifdef IXRAY_TRACE
+		if (g_TraceRecorder.HasChannel(Trace::ChannelCpu) && OwnerActor() && IsDriverSeat())
+		{
+			CTraceScope Scope("Car.Steering");
+			const SWheelSteer& Steering = m_steering_wheels.front();
+			CPhysicsJoint* Joint = Steering.pwheel->joint;
+			string256 Text;
+			xr_sprintf(Text, "state=%s L=%d R=%d awake=%d centered=%d angle=%.6f lo=%.6f hi=%.6f motor=%.6f",
+				SteerStateName(), int(lsp), int(rsp), int(m_pPhysicsShell && m_pPhysicsShell->isEnabled()),
+				int(Steering.Center == SWheelSteer::CenterState::Held), Joint->GetAxisAngle(0),
+				Joint->GetNativeParam(CPhysicsJoint::EParam::LoStop, 0), Joint->GetNativeParam(CPhysicsJoint::EParam::HiStop, 0),
+				Joint->GetNativeParam(CPhysicsJoint::EParam::Velocity, 0));
+			g_TraceRecorder.ScopeText(Text);
+		}
+#endif
 	}
-
 }
 
 void CCar::StabilizeWheelAxes()

@@ -276,8 +276,8 @@ void CCar::OnKeyboardPress(int cmd)
 		case kSIGNAL:			m_car_sound->Horn(true);				break;
 		case kFWD:				PressForward();							break;
 		case kBACK:				PressBack();							break;
-		case kR_STRAFE:			PressRight(); UpdateSteerAnimation();	break;
-		case kL_STRAFE:			PressLeft(); UpdateSteerAnimation();	break;
+		case kR_STRAFE:			SetSteeringInput(lsp, true);	break;
+		case kL_STRAFE:			SetSteeringInput(true, rsp);	break;
 		case kDROP:				m_car_sound->Horn(true);				break;
 		case kTORCH:
 		{
@@ -316,8 +316,8 @@ void	CCar::OnKeyboardRelease(int cmd)
 		case kBRAKE:	ReleaseBreaks();			break;
 		case kFWD:		ReleaseForward();			break;
 		case kBACK:		ReleaseBack();				break;
-		case kL_STRAFE:	ReleaseLeft();				UpdateSteerAnimation();	break;
-		case kR_STRAFE:	ReleaseRight();				UpdateSteerAnimation();	break;
+		case kL_STRAFE:	SetSteeringInput(false, rsp);	break;
+		case kR_STRAFE:	SetSteeringInput(lsp, false);	break;
 		case kDROP: m_car_sound->Horn(false); break;
 		case kWPN_FIRE:
 		{
@@ -372,7 +372,19 @@ void	CCar::OnKeyboardHold(int cmd)
 		m_steer_boost = 0.f;
 	}
 	float steer_boost = 0.f;
-	const bool SteerInputConflict = IsActionKeyHeld(kL_STRAFE) && IsActionKeyHeld(kR_STRAFE);
+	const int Action = CarInputAction(cmd);
+	const bool LeftHeld = IsActionKeyHeld(kL_STRAFE);
+	const bool RightHeld = IsActionKeyHeld(kR_STRAFE);
+	const bool SteerInputConflict = LeftHeld && RightHeld;
+	// Recover a lost press or opposite release only on a local steering hold.
+	// Keep seat, turret and input routing checks above this point.
+	if ((Action == kL_STRAFE || Action == kR_STRAFE) && !g_dedicated_server &&
+		pInput && !pInput->GetControllerMode() && (LeftHeld || RightHeld) &&
+		(lsp != LeftHeld || rsp != RightHeld))
+	{
+		PROF_MESSAGE("Car.SteeringInputRecovered");
+		SetSteeringInput(LeftHeld, RightHeld);
+	}
 	float boost_left = 1.f;
 	float boost_right = 1.f;
 	float boost_speed = 1.f - GetSpeedKmH() * 0.002f;
@@ -441,7 +453,7 @@ void	CCar::OnKeyboardHold(int cmd)
 	Fvector cur_pos, right, left;
 	cur_pos.set(0, 0, 0);
 	float free_camera_speed = 7.f;
-	switch (CarInputAction(cmd))
+	switch (Action)
 	{
 		case kBOOST: b_nitro_engage = true; break;
 		case kSIGNAL: m_car_sound->Horn(true); break;
@@ -820,15 +832,15 @@ void CCar::OnGamepadAxisMove(int id, Fvector2 value)
 
 	if (id == 0)
 	{
+		// A stick can change sign without a sampled zero in between.
 		if (!fis_zero(value.x))
-			(value.x > 0.f) ? PressRight() : PressLeft();
+		{
+			SetSteeringInput(value.x < 0.f, value.x > 0.f);
+		}
 		else if (pInput->GetControllerMode())
 		{
-			ReleaseLeft();
-			ReleaseRight();
+			SetSteeringInput(false, false);
 		}
-
-		UpdateSteerAnimation();
 	}
 	else if (id == 1)
 	{

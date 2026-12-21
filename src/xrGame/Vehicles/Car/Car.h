@@ -976,6 +976,14 @@ public:
 		float steering_torque;
 		bool  limited;			//zero limited for idle steering drive
 		eState_Steer HeldSteer = wheel_idle;
+		enum class CenterState : u8
+		{
+			Free,
+			FromNegative,
+			FromPositive,
+			Held
+		};
+		CenterState Center = CenterState::Free;
 		float GetSteerAngle()
 		{
 			return -pos_right*pwheel->joint->GetAxisAngle(0);
@@ -1913,14 +1921,12 @@ IC	float	 			EngineRpmFromWheels					(){return DriveWheelsMeanAngleRate()*m_curr
 	void				TransmissionUp						();
 	void				TransmissionDown					();
 IC	size_t				CurrentTransmission					(){return m_current_transmission_num;}
-	void				PressRight							();
-	void				PressLeft							();
+	void SetSteeringInput(bool LeftPressed, bool RightPressed);
+	const char* SteerStateName() const;
 	void				PressForward						();
 	void				PressBack							();
 	void				PressBreaks							();
 
-	void				ReleaseRight						();
-	void				ReleaseLeft							();
 	void				ReleaseForward						();
 	void				ReleaseBack							();
 	void				ReleaseBreaks						();
