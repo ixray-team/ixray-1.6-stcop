@@ -61,7 +61,7 @@ shell_eject_anm_shoot = shells_hud_out_shot:gilza
 shell_eject_anm_shoot_aim = shells_hud_out_shot:gilza
 ```
 
-Use a two-field binding for each supported alias. The engine retains the fired ammo type and clip variant for each shot. The start of the first mark interval triggers one physical casing with the sampled pose and velocities, even when another shot starts first. Restarting a clip does not animate the previous casing in parallel.
+Bind a mark and bone for each shot alias (`anm_shoot`, `anm_shots`, `anm_shot` and their underscore suffix variants). The engine retains the fired ammo type and clip variant for each shot. The start of the first mark interval triggers one physical casing with the sampled pose and velocities, even when another shot starts first. The casing also inherits the shooter’s linear velocity. Restarting a clip does not animate the previous casing in parallel.
 
 A valid HUD binding replaces normal ejection and its `shell_time` delay. Missing bindings, bones or marks keep normal ejection. Misfires, last-shot rules, reload ejection and additional objects retain their existing behavior.
 
@@ -93,12 +93,12 @@ shell_dir = 1, 0.3, 0
 shell_ejection_speed = 3
 ```
 
-The engine converts the bone pose from HUD to world space. By default the object continues the motion and rotation of the bone at the mark. The engine does not add the actor’s velocity. The animation controls the visibility of the animated mesh.
+The engine converts the bone pose from HUD to world space. By default the object continues the motion and rotation of the bone at the mark. In all modes, the engine adds the shooter’s velocity to the object’s linear velocity. The animation controls the visibility of the animated mesh.
 
 | Setting in the fourth field's section | Default | Effect |
 |---|---|---|
 | `shell_dir` | With positive speed, the direction of bone motion at the mark. Falls back to the bone’s local +Z axis if stationary or unavailable. | A nonzero vector in weapon-local axes, as for shot ejection. Changes the impulse direction while preserving the object's orientation. |
-| `shell_ejection_speed` | From animation | An explicit `0` gives free fall without initial spin. Positive values set speed in m/s with the standard 0.8–1.2 multiplier. Negative values are invalid. |
+| `shell_ejection_speed` | From animation | With an explicit `0`, the object retains only the shooter’s velocity and falls without initial spin. Positive values set speed in m/s with the standard 0.8–1.2 multiplier. Negative values are invalid. |
 | `shell_ejection_dispersion_angle` | `0` | Cone angle in degrees, clamped to 0–90. |
 
 Omit `shell_ejection_speed` to inherit linear and angular velocity from the bone. This also applies to bindings without a settings section. In this mode the engine ignores `shell_dir`, dispersion and random spin. If sampling fails, the object falls without an impulse. Normal shot ejection is unchanged.
