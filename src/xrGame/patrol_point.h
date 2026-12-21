@@ -50,6 +50,7 @@ public:
 
 public:
 #ifdef XRGAME_EXPORTS
+	void ResolveOffMeshNode(const ILevelGraph& Level, const IGameLevelCrossTable& Cross, const IGameGraph& Graph, xr_vector<xr_vector<u32>>& NodesByVertex);
 			const u32					&level_vertex_id	() const;
 			const GameGraph::_GRAPH_ID	&game_vertex_id		() const;
 #endif
