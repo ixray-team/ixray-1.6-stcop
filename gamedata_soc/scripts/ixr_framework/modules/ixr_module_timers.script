@@ -221,32 +221,30 @@ function ixr_timers.get_count_timers()
 end
 
 function ixr_timers.on_tick(delta)
-	local to_remove = {}
-	
-	for index, tmr in ipairs(ixr_timers.dynamic_vars.storage) do
-		if ixr_timers.dynamic_vars.storage[index] ~= nil then
-			if not ixr_timers.dynamic_vars.storage[index].is_paused then
-				ixr_timers.dynamic_vars.storage[index].left_milliseconds = ixr_timers.dynamic_vars.storage[index].left_milliseconds - delta
-			end
-			
-			if ixr_timers.dynamic_vars.storage[index].left_milliseconds <= 0 then
-				ixr_timers.on_timer_left(index, ixr_timers.dynamic_vars.storage[index])
-				
-				if ixr_timers.dynamic_vars.storage[index].looped then
-					ixr_timers.dynamic_vars.storage[index].left_milliseconds = ixr_timers.dynamic_vars.storage[index].timer_milliseconds
-				else
-					table.insert(to_remove, index)
-				end
+	local storage = ixr_timers.dynamic_vars.storage
+	local due = {}
+	for _, timer in ipairs(storage) do
+		if not timer.is_paused then
+			timer.left_milliseconds = timer.left_milliseconds - delta
+			if timer.left_milliseconds <= 0 then
+				table.insert(due, timer)
 			end
 		end
 	end
-	
-	for i, index in ipairs(to_remove) do
-		ixr_timers.on_before_timer_remove(index, ixr_timers.dynamic_vars.storage[index])
-		table.remove(ixr_timers.dynamic_vars.storage, index)
+
+	-- Callbacks may remove or recreate any timer, including themselves.
+	for _, timer in ipairs(due) do
+		local index = ixr_timers.timer_find_index(timer.name)
+		if index and storage[index] == timer and not timer.is_paused then
+			ixr_timers.on_timer_left(index, timer)
+			if timer.looped then
+				timer.left_milliseconds = timer.timer_milliseconds
+			elseif storage[ixr_timers.timer_find_index(timer.name)] == timer then
+				ixr_timers.timer_delete(timer.name)
+			end
+		end
 	end
 end
-
 
 function ixr_timers.on_timer_create(i, timer_options)
 	IXRLog("Timer create:" .. timer_options.name)
@@ -398,19 +396,14 @@ function ixr_timers.timer_stop(name)
 	return completed
 end
 
-function ixr_timers.timer_delete(name)	
-	local completed = false
-	for timer_index, v in ipairs(ixr_timers.dynamic_vars.storage) do
-		if v and v.name == name then
-			ixr_timers.on_before_timer_remove(timer_index, ixr_timers.dynamic_vars.storage[timer_index])
-			table.insert(to_remove, timer_index)
-		end
+function ixr_timers.timer_delete(name)
+	local index = ixr_timers.timer_find_index(name)
+	if not index then
+		return false
 	end
-	
-	for i, index in ipairs(to_remove) do
-		table.remove(ixr_timers.dynamic_vars.storage, index)
-		completed = true
-	end
-	
-	return completed
+
+	local storage = ixr_timers.dynamic_vars.storage
+	ixr_timers.on_before_timer_remove(index, storage[index])
+	table.remove(storage, index)
+	return true
 end
