@@ -73,7 +73,6 @@ void CGameSpy_Browser::LoadGameSpy()
 	GAMESPY_LOAD_FN(xrGS_ServerBrowserLANUpdate);
 	GAMESPY_LOAD_FN(xrGS_ServerBrowserCount);
 	GAMESPY_LOAD_FN(xrGS_ServerBrowserGetServer);
-	GAMESPY_LOAD_FN(xrGS_ServerBrowserGetServerByIPA);
 
 	GAMESPY_LOAD_FN(xrGS_SBServerGetPublicAddress);
 	GAMESPY_LOAD_FN(xrGS_SBServerGetPublicQueryPort);
@@ -84,27 +83,20 @@ void CGameSpy_Browser::LoadGameSpy()
 	GAMESPY_LOAD_FN(xrGS_SBServerGetPing);
 
 	GAMESPY_LOAD_FN(xrGS_ServerBrowserAuxUpdateServer);
-	GAMESPY_LOAD_FN(xrGS_ServerBrowserAuxUpdateIPA);
 	
 	GAMESPY_LOAD_FN(xrGS_SBServerGetPlayerStringValueA);
 	GAMESPY_LOAD_FN(xrGS_SBServerGetPlayerIntValueA);
-	GAMESPY_LOAD_FN(xrGS_SBServerGetPlayerFloatValueA);
 
-	GAMESPY_LOAD_FN(xrGS_SBServerGetTeamStringValueA);
 	GAMESPY_LOAD_FN(xrGS_SBServerGetTeamIntValueA);
-	GAMESPY_LOAD_FN(xrGS_SBServerGetTeamFloatValueA);
 
-	GAMESPY_LOAD_FN(xrGS_ServerBrowserRemoveIPA);
 	GAMESPY_LOAD_FN(xrGS_ServerBrowserRemoveServer);
 
-	GAMESPY_LOAD_FN(xrGS_SBServerGetConnectionInfo);
 	GAMESPY_LOAD_FN(xrGS_SBServerDirectConnect);
 
 	GAMESPY_LOAD_FN(xrGS_ServerBrowserSortA);
 
 	GAMESPY_LOAD_FN(xrGS_SBServerHasFullKeys);
 
-	GAMESPY_LOAD_FN(xrGS_GetGameID);
 
 	GAMESPY_LOAD_FN(xrGS_ServerBrowserErrorDescA);
 #endif

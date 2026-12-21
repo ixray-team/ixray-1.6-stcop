@@ -30,16 +30,6 @@ XRGAMESPY_API GPResult xrGS_gpSetCallback(GPConnection * connection,
 	return gpSetCallback(connection, func, callback, param);
 }
 
-XRGAMESPY_API GPResult xrGS_gpNewProfileA(GPConnection * connection,
-										 const char nick[GP_NICK_LEN],
-										 GPEnum replace,
-										 GPEnum blocking,
-										 GPCallback callback,
-										 void * param)
-{
-	return gpNewProfile(connection, nick, replace, blocking, callback, param);
-}
-
 XRGAMESPY_API GPResult xrGS_gpNewUserA	(GPConnection * connection,
 										 const gsi_char nick[GP_NICK_LEN],
 										 const gsi_char uniquenick[GP_UNIQUENICK_LEN],

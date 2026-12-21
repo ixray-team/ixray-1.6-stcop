@@ -68,16 +68,3 @@ XRGAMESPY_API SAKERequest xrGS_sakeUpdateRecord(SAKE sake,
 		userdata
 	);
 }
-
-XRGAMESPY_API SAKERequest xrGS_sakeSearchForRecords(SAKE sake,
-													SAKESearchForRecordsInput * input,
-													SAKERequestCallback callback,
-													void * userData)
-{
-	return sakeSearchForRecords(
-		sake,
-		input,
-		callback,
-		userData
-	);
-}

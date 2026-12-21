@@ -19,17 +19,6 @@ XRGAMESPY_API void xrGS_ghttpThink()
 	ghttpThink();
 }
 
-XRGAMESPY_API GHTTPRequest xrGS_ghttpSaveA		   (
-			   const gsi_char * URL,       // The URL for the file ("http://host.domain[:port]/path/filename").
-			   const gsi_char * filename,  // The path and name to store the file as locally.
-			   GHTTPBool blocking,         // If true, this call doesn't return until the file has been recevied.
-			   ghttpCompletedCallback completedCallback,  // Called when the file has been received.
-			   void * param                // User-data to be passed to the callbacks.
-			   )
-{
-	return ghttpSaveA( URL, filename, blocking, completedCallback, param);
-}
-
 XRGAMESPY_API GHTTPRequest xrGS_ghttpSaveExA	   (
 			   const gsi_char * URL,       // The URL for the file ("http://host.domain[:port]/path/filename").
 			   const gsi_char * filename,  // The path and name to store the file as locally.

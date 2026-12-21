@@ -110,15 +110,3 @@ SAKERequest CGameSpy_SAKE::UpdateRecord(SAKEUpdateRecordInput * input,
 		userdata
 	);
 }
-
-SAKERequest CGameSpy_SAKE::SearchForRecords(SAKESearchForRecordsInput * input,
-											SAKERequestCallback callback,
-											void * userData)
-{
-	return xrGS_sakeSearchForRecords(
-		m_sake_inst,
-		input,
-		callback,
-		userData
-	);
-}

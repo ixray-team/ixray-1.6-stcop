@@ -17,7 +17,6 @@ void CGameSpy_Available::LoadGameSpy()
 	GAMESPY_LOAD_FN(xrGS_GSIStartAvailableCheckA);
 	GAMESPY_LOAD_FN(xrGS_GSIAvailableCheckThink);
 	GAMESPY_LOAD_FN(xrGS_msleep);
-	GAMESPY_LOAD_FN(xrGS_GetQueryVersion);
 #endif
 }
 

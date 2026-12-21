@@ -26,14 +26,6 @@ private:
 	GAMESPY_FN_VAR_DECL(void, ghttpThink,());
 	GAMESPY_FN_VAR_DECL(void, ghttpCancelRequest, ( GHTTPRequest request )); 
 
-	GAMESPY_FN_VAR_DECL(GHTTPRequest, ghttpSaveA,
-		(
-		const char * URL,       // The URL for the file ("http://host.domain[:port]/path/filename").
-		const char * filename,  // The path and name to store the file as locally.
-		GHTTPBool blocking,         // If true, this call doesn't return until the file has been recevied.
-		ghttpCompletedCallback completedCallback,  // Called when the file has been received.
-		void * param                // User-data to be passed to the callbacks.
-		));
 
 	GAMESPY_FN_VAR_DECL(GHTTPRequest, ghttpSaveExA,
 		(
@@ -48,5 +40,4 @@ private:
 		void * param                // User-data to be passed to the callbacks.
 		));
 public:
-	GAMESPY_FN_VAR_DECL(void, GetGameID,	(int* GameID, int verID));
 };

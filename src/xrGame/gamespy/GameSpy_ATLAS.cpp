@@ -24,8 +24,6 @@ void CGameSpy_ATLAS::LoadGameSpyATLAS()
 	GAMESPY_LOAD_FN(xrGS_scShutdown);
 	GAMESPY_LOAD_FN(xrGS_scThink);
 	GAMESPY_LOAD_FN(xrGS_scCreateSession);
-	GAMESPY_LOAD_FN(xrGS_scGetSessionId);
-	GAMESPY_LOAD_FN(xrGS_scSetSessionId);
 	GAMESPY_LOAD_FN(xrGS_scSetReportIntention);
 	GAMESPY_LOAD_FN(xrGS_scGetConnectionId);
 	GAMESPY_LOAD_FN(xrGS_scCreateReport);
