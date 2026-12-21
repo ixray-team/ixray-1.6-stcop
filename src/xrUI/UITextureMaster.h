@@ -38,6 +38,7 @@ public:
 
 	static void ParseShTexInfo			(const char* xml_file);
 	static void ParseShTexInfoLegacy	(const char* xml_file); // for SoC
+	static void ParseFileNodes			(class CUIXml& xml);
 	static void FreeTexInfo				();
 	static void FreeCachedShaders		();
 

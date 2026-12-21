@@ -92,6 +92,7 @@ CUIOutfitImmunity::InitResult CUIOutfitImmunity::InitPlain(CUIXml& xml, const ch
 	TextOff();
 	m_text_legacy = UIHelper::CreateStatic(xml, buf, this);
 	m_text_legacy->TextureOff();
+	m_text_legacy->SetWndPos(Fvector2().set(0.0f, 0.0f));
 	m_text_legacy->SetWidth(1000.f); // St4lker0k765: hack for complex mode
 
 	m_legacy_mode = true;

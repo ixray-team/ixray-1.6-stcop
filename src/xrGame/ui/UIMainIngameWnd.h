@@ -220,7 +220,8 @@ public:
 	enum EFlashingIcons
 	{
 		efiPdaTask = 0,
-		efiMail
+		efiMail,
+		efiEncyclopedia
 	};
 
 	void				SetFlashIconState_(EFlashingIcons type, bool enable);

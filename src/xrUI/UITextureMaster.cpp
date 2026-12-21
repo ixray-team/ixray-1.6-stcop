@@ -34,6 +34,7 @@ void CUITextureMaster::ParseShTexInfoLegacy(const char* xml_file)
 	CUIXml xml;
 	xml.Load(CONFIG_PATH, UI_PATH, xml_file);
 	shared_str file = xml.Read("file_name", 0, "");
+	ParseFileNodes(xml);
 	XML_NODE* RootNode = xml.GetLocalRoot() ? xml.GetLocalRoot() : xml.GetRoot();
 	for (XML_NODE* TextureNode = RootNode ? RootNode->FirstChildElement("texture") : nullptr; TextureNode;
 		 TextureNode = TextureNode->NextSiblingElement("texture"))
@@ -49,13 +50,10 @@ void CUITextureMaster::ParseShTexInfoLegacy(const char* xml_file)
 	}
 }
 
-void CUITextureMaster::ParseShTexInfo(const char* xml_file)
+void CUITextureMaster::ParseFileNodes(CUIXml& xml)
 {
-	CUIXml xml;
-	xml.Load(CONFIG_PATH, "ui\\textures_descr", xml_file);
-	const int FilesNum = xml.GetNodesNum("", 0, "file");
 	XML_NODE* RootNode = xml.GetLocalRoot() ? xml.GetLocalRoot() : xml.GetRoot();
-	for (XML_NODE* FileNode = FilesNum ? RootNode->FirstChildElement("file") : nullptr; FileNode;
+	for (XML_NODE* FileNode = RootNode ? RootNode->FirstChildElement("file") : nullptr; FileNode;
 		 FileNode = FileNode->NextSiblingElement("file"))
 	{
 		shared_str file = xml.ReadAttrib(FileNode, "name", "");
@@ -73,6 +71,13 @@ void CUITextureMaster::ParseShTexInfo(const char* xml_file)
 			m_textures.insert(std::make_pair(id, info));
 		}
 	}
+}
+
+void CUITextureMaster::ParseShTexInfo(const char* xml_file)
+{
+	CUIXml xml;
+	xml.Load(CONFIG_PATH, "ui\\textures_descr", xml_file);
+	ParseFileNodes(xml);
 }
 
 bool CUITextureMaster::IsSh(const shared_str& texture_name){

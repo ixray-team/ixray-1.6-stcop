@@ -88,5 +88,7 @@ public:
 	CUIProgressBar*			UIFilterCondProgresBar;
 
 	Fvector2			UIItemImageSize; 
+	Fvector2			ItemImagePosition = {};
+	bool				CenterItemImage = false;
 	CUI3dStatic*		UIItemImage;
 };

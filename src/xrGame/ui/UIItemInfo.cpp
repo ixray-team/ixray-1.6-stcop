@@ -214,6 +214,8 @@ bool CUIItemInfo::InitItemInfo(const char* xml_name)
 
 		UIItemImage->TextureOff			();
 		UIItemImageSize.set				(UIItemImage->GetWidth(),UIItemImage->GetHeight());
+		ItemImagePosition = UIItemImage->GetWndPos();
+		CenterItemImage = uiXml.ReadAttribInt("image_static", 0, "center", 0) == 1;
 	}
 	if ( uiXml.NavigateToNode( "outfit_info", 0 ) )
 	{
@@ -454,6 +456,13 @@ void CUIItemInfo::InitItem(CUICellItem* pCellItem, CInventoryItem* pCompareItem,
 
 		v_r.x								*= UI().get_current_kx();
 
+
+		if (CenterItemImage && v_r.x > 0.0f && v_r.y > 0.0f)
+		{
+			const float Scale = std::min(1.0f, std::min(UIItemImageSize.x / v_r.x, UIItemImageSize.y / v_r.y));
+			v_r.mul(Scale);
+			UIItemImage->SetWndPos(Fvector2().set(ItemImagePosition.x + (UIItemImageSize.x - v_r.x) * 0.5f, ItemImagePosition.y + (UIItemImageSize.y - v_r.y) * 0.5f));
+		}
 
 		UIItemImage->GetUIStaticItem().SetSize	(v_r);
 		UIItemImage->SetWidth					(v_r.x);
