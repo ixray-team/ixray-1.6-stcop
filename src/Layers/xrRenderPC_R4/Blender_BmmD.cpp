@@ -64,6 +64,23 @@ void	CBlender_BmmD::Load		(IReader& fs, u16 version )
 // R3
 //////////////////////////////////////////////////////////////////////////
 #include "dxRenderDeviceRender.h"
+
+extern float r__dtex_range;
+
+namespace
+{
+	class CTerrainDetailScaler : public RHIShaderConstant::Setup
+	{
+	public:
+		void setup(RHIShaderConstant* Constant) override
+		{
+			constexpr float Scale = 40.0f;
+			RCache.set_c(Constant, Scale, Scale, Scale, 1.0f / r__dtex_range);
+		}
+	};
+
+	CTerrainDetailScaler TerrainDetailScaler;
+}
 void	CBlender_BmmD::Compile	(CBlender_Compile& C)
 {
 	IBlender::Compile(C);
@@ -162,6 +179,10 @@ void	CBlender_BmmD::Compile	(CBlender_Compile& C)
 	RImplementation.addShaderOption("USE_LM_HEMI", "1");
 	RImplementation.addShaderOption("USE_TDETAIL_BUMP", "1");
 
+	string_path MaskPath = {};
+	const bool HasMask = FS.exist(MaskPath, "$textures$", mask, ".dds") || FS.exist(MaskPath, "$level$", mask, ".dds");
+	const bool UseMaskedDetail = C.iElement == SE_R2_NORMAL_HQ && HasMask;
+
 	bool isSpecularR = false;
 	bool isSpecularG = false;
 	bool isSpecularB = false;
@@ -176,9 +197,19 @@ void	CBlender_BmmD::Compile	(CBlender_Compile& C)
 		//C.r_ColorWriteEnable(false, false, false, false);
 		//C.r_End(false);
 
+		if (!UseMaskedDetail && oT2_Name[0])
+		{
+			C.bDetail_Diffuse = true;
+		}
+
+		if (C.detail_scaler == nullptr)
+		{
+			C.detail_scaler = &TerrainDetailScaler;
+		}
+
 		C.bDetail_Bump = C.bDetail_Diffuse;
 
-		if(C.iElement == SE_R2_NORMAL_HQ)
+		if(UseMaskedDetail)
 		{
 			RImplementation.addShaderOption("USE_4_BUMP", "");
 
@@ -230,7 +261,7 @@ void	CBlender_BmmD::Compile	(CBlender_Compile& C)
 			C.r_dx10Texture("s_puddles_water_height", "$user$rain_puddles_water_height");
 		}
 
-		if(C.iElement == SE_R2_NORMAL_HQ) 
+		if(UseMaskedDetail)
 		{
 			C.r_dx10Texture("s_mask", mask);
 
