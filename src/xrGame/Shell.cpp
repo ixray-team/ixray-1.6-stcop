@@ -26,7 +26,7 @@ bool CShell::net_Spawn(CSE_Abstract* e)
 	}
 
 	RefreshPoint = ServerShell->weapon_id != ALife::INVALID_OBJECT_ID;
-	const auto Source = ServerShell->weapon_id;
+	const auto Source = RefreshPoint ? ServerShell->weapon_id : Level().ShellManager().TakeSource(ServerShell->s_name, ServerShell->o_Position);
 	auto* Object = Source != ALife::INVALID_OBJECT_ID ? Level().Objects.net_Find(Source) : nullptr;
 	SourceWeapon = Object ? Object->cast_weapon() : nullptr;
 
