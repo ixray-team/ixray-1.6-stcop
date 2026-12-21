@@ -396,7 +396,7 @@ IC void CCar::SWheel::applywheelCollisionParams(bool OwnerIsFirst,bool& do_colid
 		{
 			Fvector Velocity;
 			cp.pwheel->joint->PSecond_element()->get_LinearVel(Velocity);
-			const float RimSpeed = std::abs(cp.pwheel->GetDriveAngleRate()) * cp.pwheel->radius;
+			const float RimSpeed = cp.pwheel->GetSurfaceSpeed();
 			LateralFactor = LockedWheelGrip(Velocity.magnitude(), RimSpeed, LateralFactor, LockFactor);
 		}
 #endif
@@ -469,7 +469,6 @@ void CCar::SWheel::Init()
 	R_ASSERT2(bone->second.element,"No Element was created for wheel. Check collision is set");
 	CPhysicsElement	*e=bone->second.element	;
 	CPhysicsJoint	*j=bone->second.joint	;
-	radius=e->getRadius()*radius_factor;
 	collision_element=e;
 	collision_radius=e->getRadius();
 	R_ASSERT2(j,"No wheel joint was set for a wheel");
@@ -511,9 +510,6 @@ void CCar::SWheel::Init()
 	collision_params.pwheel = this;
 	WheelFlags.set(eWheelType::wheel, TRUE);
 
-	// Publish the final logical radius through the same path that handles the
-	// broken state, so radius is derived from the immutable geometry radius
-	// from the very first frame rather than from getRadius().
 	UpdateWheelSize();
 	UpdateAxisPlay();
 	joint->GetJointSDfactors(spring_factor_default, damping_factor_default);
@@ -533,7 +529,6 @@ void CCar::SWheel::Load(LPCSTR section)
 	suspension_spring_factor = 1.0f;
 	suspension_damping_factor = 1.0f;
 	suspension_inertia = 0.5f;
-	radius_factor = 1.f;
 	broken_radius_factor = 1.f;
 	broken_axis_play = 1.f;
 	wheel_vel_factor = 1.f;
@@ -551,7 +546,6 @@ void CCar::SWheel::Load(LPCSTR section)
 		suspension_inertia = ini->read_if_exists<float>("wheels_params", "suspension_inertia", suspension_inertia);
 		suspension_spring_factor = ini->read_if_exists<float>("wheels_params", "suspension_spring_factor", suspension_spring_factor);
 		suspension_damping_factor = ini->read_if_exists<float>("wheels_params", "suspension_damping_factor", suspension_damping_factor);
-		radius_factor = ini->read_if_exists<float>("wheels_params", "radius_factor", radius_factor);
 		broken_radius_factor = ini->read_if_exists<float>("wheels_params", "broken_radius_factor", broken_radius_factor);
 		broken_axis_play = ini->read_if_exists<float>("wheels_params", "broken_axis_play", broken_axis_play);
 		wheel_vel_factor = ini->read_if_exists<float>("wheels_params", "velocity_factor", wheel_vel_factor);
@@ -563,7 +557,6 @@ void CCar::SWheel::Load(LPCSTR section)
 		collision_params.damping_factor	=ini->read_if_exists<float>(section,"damping_factor",collision_params.damping_factor);
 		collision_params.spring_factor	=ini->read_if_exists<float>(section,"spring_factor",collision_params.spring_factor);
 		collision_params.mu_factor		=ini->read_if_exists<float>(section,"friction_factor",collision_params.mu_factor);
-		radius_factor = ini->read_if_exists<float>(section, "radius_factor", radius_factor);
 		broken_radius_factor = ini->read_if_exists<float>(section, "broken_radius_factor", broken_radius_factor);
 		broken_axis_play = ini->read_if_exists<float>(section, "broken_axis_play", broken_axis_play);
 		wheel_vel_factor = ini->read_if_exists<float>(section, "velocity_factor", wheel_vel_factor);
@@ -601,12 +594,6 @@ void CCar::SWheel::Load(LPCSTR section)
 	{
 		WheelGravityOverride = Gravity;
 	}
-	// A zero, negative or NaN radius factor would collapse the logical wheel
-	// radius used by speed, trail and effect math. The gear and brake
-	// calibration guards only its own division, so keep the raw value usable.
-	if (!std::isfinite(radius_factor))
-		radius_factor = 1.f;
-	clamp(radius_factor, 0.1f, 10.f);
 	if (!std::isfinite(broken_radius_factor))
 		broken_radius_factor = 1.f;
 	clamp(broken_radius_factor, 0.1f, 1.f);
@@ -737,7 +724,6 @@ void CCar::SWheel::Play(Fvector c_pos, u16 m1_id, u16 m2_id, bool tire_fulleffec
 	if (CPhysicsElement* element = bone->second.element)
 	{
 		element->get_LinearVel(velocity);
-		float radius = element->getRadius();
 		Fmatrix Wheel_Mtx = element->XFORM();
 		// The wheel collision shape can be offset from its bone, and the body
 		// origin is the configured centre of mass (mass_Center), not the shape
@@ -854,19 +840,17 @@ void CCar::SWheel::Play(Fvector c_pos, u16 m1_id, u16 m2_id, bool tire_fulleffec
 			}
 			if (tire_sounds)
 			{
-				float wheelspeedvol = std::abs(GetDriveAngleRate()) * radius * 3.6f;
+				const float SurfaceSpeed = GetSurfaceSpeed();
+				float wheelspeedvol = SurfaceSpeed * 3.6f;
 				clamp(wheelspeedvol, 0.0f, 140.f);
 				wheelspeedvol /= 140.f;
 				wheelspeedvol = sinf(0.5f * PI * powf(wheelspeedvol, 0.5f));
-				float wheelspeedfreq = std::abs(GetDriveAngleRate()) * radius * 3.6f;
-				clamp(wheelspeedfreq, 0.0f, 140.f);
-				wheelspeedfreq /= 140.f;
-				wheelspeedfreq = sinf(0.5f * PI * powf(wheelspeedfreq, 0.5f));
+				float wheelspeedfreq = wheelspeedvol;
 
 				clamp(wheelspeedvol, 0.0f, 1.f);
 				clamp(wheelspeedfreq, 0.1f, 2.f);
 
-				const bool WheelStopped = car->GetSpeedKmH() < 1.f && fabsf(GetDriveAngleRate()) * radius < 0.5f;
+				const bool WheelStopped = car->GetSpeedKmH() < 1.f && SurfaceSpeed < 0.5f;
 
 				// The surface loop always plays. A fully broken wheel adds the
 				// damaged loop on top of it instead of replacing it; when the
@@ -916,6 +900,12 @@ float CCar::SWheel::GetDriveAngleRate()
 	if (!joint) return 0.0f;
 	return joint->GetAxisAngleRate(1);
 }
+
+float CCar::SWheel::GetSurfaceSpeed()
+{
+	return std::abs(GetDriveAngleRate()) * radius;
+}
+
 float CCar::SWheel::GetSteerAngleRate()
 {
 	if (!joint) return 0.0f;
@@ -978,34 +968,23 @@ void CCar::SWheel::SetSteerLimits(float hi,float lo)
 	SetSteerLoLimit(lo);
 }
 
-float CCar::SWheel::NominalRadius() const
+float CCar::SWheel::RadiusRatio(float ReferenceRadius) const
 {
-	// collision_radius is the geometry radius captured at Init(); radius_factor
-	// converts it to the logical wheel radius. Neither depends on the current
-	// damage stage, unlike radius, which UpdateWheelSize() shrinks when broken.
-	if (collision_radius > 0.f)
-		return collision_radius * radius_factor;
-
-	return radius;
+	return (ReferenceRadius > EPS && std::isfinite(collision_radius) && collision_radius > EPS) ? collision_radius / ReferenceRadius : 1.f;
 }
 
 void CCar::SWheel::UpdateWheelSize()
 {
-	const float SizeFactor = IsBroken() ? broken_radius_factor : 1.f;
-
-	// collision_radius stores the geometry radius captured at Init().
-	// getRadius() would already return the shrunken value after the first
-	// SetCollisionRadius(), so reusing it would compound the factor.
-	if (collision_radius > 0.f)
+	if (!collision_element || !(collision_radius > 0.f))
 	{
-		// The logical radius drives speed estimates, water probes, tire trail
-		// size and effects. Keep it in sync with the deflated collision
-		// cylinder and restore it on repair or net-state sync.
-		radius = NominalRadius() * SizeFactor;
-
-		if (collision_element != nullptr)
-			collision_element->SetCollisionRadius(collision_radius * SizeFactor);
+		return;
 	}
+
+	// Always resize from the original geometry so repeated restores cannot compound damage.
+	const float SizeFactor = IsBroken() ? broken_radius_factor : 1.f;
+	collision_element->SetCollisionRadius(collision_radius * SizeFactor);
+	// Some physics backends keep the original collision shape.
+	radius = collision_element->getRadius();
 }
 
 float CCar::SWheel::GetAxisPlay() const
@@ -1216,12 +1195,7 @@ void CCar::SWheel::RestoreNetState(const CSE_ALifeCar::SWheelState& a_state, boo
 void CCar::SWheelDrive::Init()
 {
 	pwheel->Init();
-	// gear_factor is cached once and used for every speed and torque target.
-	// Calibrate it from the unbroken radius so damaging the wheel cannot
-	// change the gearbox ratio behind the cache.
-	const float ReferenceRadius = pwheel->car->m_ref_radius;
-	const float WheelRadius = pwheel->NominalRadius();
-	gear_factor = (ReferenceRadius > EPS && WheelRadius > EPS) ? WheelRadius / ReferenceRadius : 1.f;
+	gear_factor = pwheel->RadiusRatio(pwheel->car->m_ref_radius);
 	CBoneData& bone_data= smart_cast<IKinematics*>(pwheel->car->Visual())->LL_GetData(u16(pwheel->bone_id));
 	switch(bone_data.IK_data.type)
 	{
@@ -1338,7 +1312,8 @@ void CCar::SWheelDrive::UpdatePower()
 	const float Alpha = clampr(pwheel->car->m_diff_lock_speed * fixed_step, 0.f, 1.f);
 	pwheel->wheel_diff_power += (Target - pwheel->wheel_diff_power) * Alpha;
 
-	float Torque = (pwheel->car->RefWheelCurTorque()/gear_factor) * pwheel->wheel_trq_factor * pwheel->wheel_diff_power;
+	// Drive speed divides by the radius ratio. Multiply torque by it to preserve tractive force.
+	const float Torque = pwheel->car->RefWheelCurTorque() * gear_factor * pwheel->wheel_trq_factor * pwheel->wheel_diff_power;
 	pwheel->EngineTorque = Torque;
 	pwheel->ApplyDriveAxisTorque(Torque);
 }
@@ -1496,7 +1471,7 @@ void CCar::SWheelSteer::SteerIdle()
 		float angular = (ang_vel.magnitude() - 0.1f) * 2.f;
 		clamp(angular, 1.f, 5.f);
 
-		float spd = 1.f + (std::abs(pwheel->GetDriveAngleRate()) * pwheel->radius * 0.03f);
+		float spd = 1.f + pwheel->GetSurfaceSpeed() * 0.03f;
 		wheel_steer_speed = wheel_steer_speed * pwheel->car->m_steering_speed * angular * spd * return_speed;
 	}
 
@@ -1534,19 +1509,15 @@ void CCar::SWheelSteer::Limit()
 	pwheel->car->b_wheels_limited=pwheel->car->b_wheels_limited&&limited;
 }
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-void CCar::SWheelBreak::Init()
+void CCar::SWheelBreak::Init(float BrakeRadius)
 {
 	pwheel->Init();
-	// Same calibration rule as the drive wheel: use the unbroken radius, and
-	// keep a sane ratio when reference_radius is missing or zero.
-	const float ReferenceRadius = pwheel->car->m_ref_radius;
-	const float WheelRadius = pwheel->NominalRadius();
-	const float k = (ReferenceRadius > EPS && WheelRadius > EPS) ? WheelRadius / ReferenceRadius : 1.f;
+	const float BrakeFactor = pwheel->RadiusRatio(BrakeRadius);
 
 	// Recompute from the configured values: a second Init() (for example after
 	// the physics shell is rebuilt) must not multiply the torque again.
-	break_torque			=	break_torque_base * k;
-	hand_break_torque		=	hand_break_torque_base * k;
+	break_torque = break_torque_base * BrakeFactor;
+	hand_break_torque = hand_break_torque_base * BrakeFactor;
 	pwheel->break_wheel = true;
 	pwheel->WheelFlags.set(SWheel::eWheelType::wheel_breaking, TRUE);
 }

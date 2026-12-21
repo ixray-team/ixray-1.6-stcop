@@ -361,8 +361,11 @@ void CCar::UpdatePower()
 				if (e_state_drive != drive)
 					rpm = m_torque_rpm;
 
-				if (DriveWheelsMeanAngleRate() != 0.f)
-					m_current_gear_ratio = (rpm * m_ref_radius) / (fabsf(DriveWheelsMeanAngleRate()) * m_ref_radius);
+				const float WheelRate = fabsf(DriveWheelsMeanAngleRate());
+				if (WheelRate > 0.f)
+				{
+					m_current_gear_ratio = rpm / WheelRate;
+				}
 				const size_t HighGearIndex = m_gear_ratious.size() > 2 ? 2 : m_gear_ratious.size() - 1;
 				const size_t LowGearIndex = m_gear_ratious.size() > 1 ? 1 : 0;
 				clamp(m_current_gear_ratio, m_gear_ratious[HighGearIndex][0], m_gear_ratious[LowGearIndex][0]);
