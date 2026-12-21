@@ -139,8 +139,25 @@ void CPEDef::ExecuteCollision(PAPI::Particle* particles, u32 p_cnt, float dt, CP
 //------------------------------------------------------------------------------
 namespace ParticleActionLayout
 {
-	// Zero tail so a misparsed list never reads outside the copy (stringZ stops at zero too).
-	constexpr u32 ReadPadding = 4096;
+	// An incompatible layout can run out of data before the action finishes loading.
+	class ActionReader final : public IReader
+	{
+	public:
+		using IReader::IReader;
+
+		void r(void* Destination, intptr_t Count) override
+		{
+			if (Failed || Count > elapsed())
+			{
+				Failed = true;
+				std::memset(Destination, 0, Count);
+				return;
+			}
+			IReader::r(Destination, Count);
+		}
+
+		bool Failed = false;
+	};
 
 	struct ParseResult
 	{
@@ -167,9 +184,10 @@ namespace ParticleActionLayout
 			return Result;
 		}
 
-		xr_vector<u8> Buffer(Size + ReadPadding, 0);
+		// r_stringZ scans for a terminator directly. Keep its sentinel outside the payload.
+		xr_vector<u8> Buffer(size_t(Size) + 1, 0);
 		std::memcpy(Buffer.data(), Data, Size);
-		IReader Reader(Buffer.data(), Size);
+		ActionReader Reader(Buffer.data(), Size);
 
 		const u32 Count = Reader.r_u32();
 		// Every action holds at least id, flags and type.
@@ -205,7 +223,7 @@ namespace ParticleActionLayout
 
 			Action->Load(Reader);
 			Actions.push_back(Action);
-			if (Reader.tell() > intptr_t(Size))
+			if (Reader.Failed || Reader.tell() > intptr_t(Size))
 			{
 				DeleteActions(Actions);
 				return Result;
