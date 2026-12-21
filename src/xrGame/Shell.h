@@ -17,6 +17,8 @@ class CShell : public CPhysicObject
 	Fvector AngularVelocity{};
 	bool RefreshPoint = false;
 	bool NeedEject = false;
+	bool HudEjection = false;
+	Fvector HudOrigin{};
 
 public:
 	// Without a follow target or impulse, the packet's direction field carries spin.
@@ -27,6 +29,7 @@ public:
 
 	virtual bool net_Spawn(CSE_Abstract* e) override;
 	virtual void UpdateCL() override;
+	void renderable_Render() override;
 
 	virtual void PH_A_CrPr() override;
 	virtual void PH_B_CrPr() override;

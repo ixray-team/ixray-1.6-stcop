@@ -5,6 +5,7 @@
 
 #include "Level.h"
 #include "Weapon.h"
+#include "Actor.h"
 #include "HUDManager.h"
 #include "PhysicsShellHolder.h"
 #include "../xrEngine/xr_ioc_cmd.h"
@@ -12,6 +13,8 @@
 #include "../xrPhysics/ExtendedGeom.h"
 #include "../xrPhysics/PhysicsExternalCommon.h"
 #include "../xrEngine/GameMtlLib.h"
+#include "../xrEngine/vis_common.h"
+#include "../Include/xrRender/RenderVisual.h"
 
 static_assert(CShell::HasExplicitVelocities(ALife::INVALID_OBJECT_ID, 0.f));
 static_assert(!CShell::HasExplicitVelocities(ALife::INVALID_OBJECT_ID, 1.f));
@@ -42,6 +45,13 @@ bool CShell::net_Spawn(CSE_Abstract* e)
 		AngularVelocity.random_dir().mul(Random.randF(10.f, MaxSpin));
 	}
 
+	HudEjection = !g_dedicated_server && SourceWeapon && SourceWeapon->H_Parent() == Level().CurrentViewEntity() &&
+		SourceWeapon->GetHUDmode() && SourceWeapon->HudItemData();
+	if (HudEjection)
+	{
+		HudOrigin.sub(ServerShell->o_Position, Device.vCameraPosition);
+	}
+
 	CPhysicsShell* Physics = PPhysicsShell();
 	Physics->DisableCharacterCollision();
 	Physics->SetAirResistance(0.f, 0.f);
@@ -62,6 +72,42 @@ void CShell::UpdateCL()
 	}
 
 	inherited::UpdateCL();
+
+	if (HudEjection)
+	{
+		// Measure travel relative to the camera so walking does not shorten the HUD pass.
+		constexpr float HudDistance = 0.25f;
+		const Fvector Offset = Fvector().sub(Position(), Device.vCameraPosition);
+		auto* View = Level().CurrentViewEntity();
+		auto* Viewer = View ? View->cast_actor() : nullptr;
+		HudEjection = Viewer && Viewer->HUDview() && Viewer->g_Alive() &&
+			Offset.distance_to_sqr(HudOrigin) < HudDistance * HudDistance;
+	}
+}
+
+void CShell::renderable_Render()
+{
+	auto* View = HudEjection ? Level().CurrentViewEntity() : nullptr;
+	if (!View || ::Render->phase != IRender_interface::PHASE_NORMAL || ::Render->get_HUD() ||
+		!psHUD_Flags.is(HUD_WEAPON | HUD_WEAPON_RT | HUD_WEAPON_RT2 | HUD_DRAW_RT2))
+	{
+		inherited::renderable_Render();
+		return;
+	}
+
+	// The HUD view includes camera translation. Reproject the mesh in world coordinates.
+	Fmatrix Pose = XFORM();
+	Device.transform_world2hud(Pose);
+
+	CObject::renderable_Render();
+	::Render->set_HUD(true);
+	::Render->set_Object(View->H_Root());
+	::Render->set_Transform(&Pose);
+	::Render->add_Visual(Visual());
+	::Render->set_Transform(&XFORM());
+	::Render->set_Object(this);
+	::Render->set_HUD(false);
+	Visual()->getVisData().hom_frame = Device.dwFrame;
 }
 
 void CShell::PH_A_CrPr()
@@ -103,6 +149,11 @@ void CShell::ContactCallback(bool& do_collide, bool bo1, dContact& c, SGameMtl* 
 		return;
 	}
 
+	if (do_collide)
+	{
+		shell->HudEjection = false;
+	}
+
 	c.surface.bounce = 0.5f;
 	c.surface.bounce_vel = 0.4f;
 	c.surface.mode |= dContactBounce;
@@ -125,6 +176,10 @@ void CShell::Eject()
 			State.position = Weapon->GetShellEjectionPoint(cNameSect(), true);
 			State.previous_position = State.position;
 			Sync->set_State(State);
+			if (HudEjection)
+			{
+				HudOrigin.sub(State.position, Device.vCameraPosition);
+			}
 		}
 
 		CObject* Owner = Weapon->H_Root();
