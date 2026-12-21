@@ -11,6 +11,22 @@
 #include "../../xrUI/xrUIXmlParser.h"
 #include "Actor.h"
 
+namespace PhraseScriptPrecondition
+{
+	constexpr xr_string_view ReverseSuffix = ".ReturnReverse";
+
+	xr_string ParseName(const char* Name, bool& Reverse)
+	{
+		xr_string Result = Name;
+		Reverse = Result.size() > ReverseSuffix.size() && xr_string_view(Result).substr(Result.size() - ReverseSuffix.size()) == ReverseSuffix;
+		if (Reverse)
+		{
+			Result.resize(Result.size() - ReverseSuffix.size());
+		}
+		return Result;
+	}
+}
+
 
 //загрузка из XML файла
 void CDialogScriptHelper::Load		(CUIXml* uiXml, XML_NODE* phrase_node)
@@ -112,9 +128,15 @@ bool CDialogScriptHelper::Precondition	(const CGameObject* pSpeakerGO, const cha
 	{
 		luabind::functor<bool>	lua_function;
 		THROW(*Preconditions()[i]);
-		bool functor_exists = ai().script_engine().functor(*Preconditions()[i] ,lua_function);
-		THROW3(functor_exists, "Cannot find precondition", *Preconditions()[i]);
-		predicate_result = lua_function	(pSpeakerGO->lua_game_object());
+		bool Reverse = false;
+		const xr_string FunctionName = PhraseScriptPrecondition::ParseName(*Preconditions()[i], Reverse);
+		if (!ai().script_engine().functor(FunctionName.c_str(), lua_function))
+		{
+			Msg("! Cannot find precondition [%s] in dialog [%s]", *Preconditions()[i], dialog_id);
+			predicate_result = false;
+			break;
+		}
+		predicate_result = lua_function	(pSpeakerGO->lua_game_object()) != Reverse;
 		if(!predicate_result){
 		#ifdef DEBUG
 			if (psAI_Flags.test(aiDialogs))
@@ -159,9 +181,15 @@ bool CDialogScriptHelper::Precondition	(	const CGameObject* pSpeakerGO1,
 	{
 		luabind::functor<bool>	lua_function;
 		THROW(*Preconditions()[i]);
-		bool functor_exists = ai().script_engine().functor(*Preconditions()[i] ,lua_function);
-		THROW3(functor_exists, "Cannot find phrase precondition", *Preconditions()[i]);
-		predicate_result = lua_function	(pSpeakerGO1->lua_game_object(), pSpeakerGO2->lua_game_object(), dialog_id, phrase_id, next_phrase_id);
+		bool Reverse = false;
+		const xr_string FunctionName = PhraseScriptPrecondition::ParseName(*Preconditions()[i], Reverse);
+		if (!ai().script_engine().functor(FunctionName.c_str(), lua_function))
+		{
+			Msg("! Cannot find phrase precondition [%s] in dialog [%s]", *Preconditions()[i], dialog_id);
+			predicate_result = false;
+			break;
+		}
+		predicate_result = lua_function	(pSpeakerGO1->lua_game_object(), pSpeakerGO2->lua_game_object(), dialog_id, phrase_id, next_phrase_id) != Reverse;
 		if(!predicate_result)
 		{
 		#ifdef DEBUG
