@@ -19,12 +19,12 @@ u32 get_rank(const shared_str &section)
 		for (int i = 0; i<_RANK_COUNT; i++)
 		{
 			xr_sprintf(buff, "rank_%d", i);
-			g_ranks[i] = pSettings->r_string(buff, "available_items");
+			g_ranks[i] = pSettings->read_if_exists<str_c>(buff, "available_items", "");
 		}
 	}
 	for (u32 i = 0; i<_RANK_COUNT; i++)
 	{
-		if (strstr(g_ranks[i].c_str(), section.c_str()))
+		if (g_ranks[i].size() != 0 && strstr(g_ranks[i].c_str(), section.c_str()))
 		{
 			res = i;
 			break;

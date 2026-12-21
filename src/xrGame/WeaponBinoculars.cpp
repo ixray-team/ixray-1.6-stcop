@@ -14,7 +14,7 @@ void CWeaponBinoculars::Load(const char* section)
 	inherited::Load(section);
 
 	// Sounds
-	m_bVision = !!pSettings->r_bool(section, "vision_present");
+	m_bVision = pSettings->read_if_exists<bool>(section, "vision_present", false);
 
 	if (m_bVision)
 	{

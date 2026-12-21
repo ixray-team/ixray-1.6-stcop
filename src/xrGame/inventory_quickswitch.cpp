@@ -259,6 +259,11 @@ void CInventory::InitPriorityGroupsForQSwitch()
 
 void priority_group::init_group(shared_str const& game_section, shared_str const& line)
 {
+	if (!pSettings->line_exist(game_section, line.c_str()))
+	{
+		return;
+	}
+
 	shared_str tmp_string = pSettings->r_string(game_section, line.c_str());
 	string256 dststr = {};
 	u32 count = _GetItemCount(tmp_string.c_str());

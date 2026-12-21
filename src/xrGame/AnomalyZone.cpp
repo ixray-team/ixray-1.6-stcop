@@ -479,7 +479,7 @@ bool CAnomalyZone::net_Spawn(CSE_Abstract* DC)
 	CSE_ALifeAnomalyZone			*Z = smart_cast<CSE_ALifeAnomalyZone*>(e);
 	VERIFY						(Z);
 	
-	m_fMaxPower					= pSettings->r_float(cNameSect(),"max_start_power");
+	m_fMaxPower					= pSettings->read_if_exists<float>(cNameSect(), "max_start_power", Z->m_maxPower);
 	m_fAttenuation				= pSettings->r_float(cNameSect(),"attenuation");
 	m_owner_id					= Z->m_owner_id;
 	if(m_owner_id != ALife::INVALID_OBJECT_ID)

@@ -107,10 +107,23 @@ bool CWeaponStatMgun::net_Spawn(CSE_Abstract* DC)
 
 	R_ASSERT2(pUserData, "Empty WeaponStatMgun user data!");
 
-	m_rotate_x_bone = K->LL_BoneID(pUserData->r_string("mounted_weapon_definition", "rotate_x_bone"));
-	m_rotate_y_bone = K->LL_BoneID(pUserData->r_string("mounted_weapon_definition", "rotate_y_bone"));
-	m_fire_bone = K->LL_BoneID(pUserData->r_string("mounted_weapon_definition", "fire_bone"));
-	m_camera_bone = K->LL_BoneID(pUserData->r_string("mounted_weapon_definition", "camera_bone"));
+	auto ReadBone = [&](const char* Name, const char* AltName) -> u16
+	{
+		const char* Definition = "mounted_weapon_definition";
+		const char* Key = pUserData->line_exist(Definition, Name) ? Name : pUserData->line_exist(Definition, AltName) ? AltName : nullptr;
+		const u16 Bone = Key != nullptr ? K->LL_BoneID(pUserData->r_string(Definition, Key)) : BI_NONE;
+		if (Bone == BI_NONE)
+		{
+			Msg("! [%s] mounted weapon bone [%s] not found in [%s], root bone used", cName().c_str(), Name, K->getDebugName().c_str());
+			return K->LL_GetBoneRoot();
+		}
+		return Bone;
+	};
+
+	m_rotate_x_bone = ReadBone("rotate_x_bone", "wpn_rotate_x_bone");
+	m_rotate_y_bone = ReadBone("rotate_y_bone", "wpn_rotate_y_bone");
+	m_fire_bone = ReadBone("fire_bone", "wpn_fire_bone");
+	m_camera_bone = ReadBone("camera_bone", "wpn_camera_bone");
 
 	U16Vec fixed_bones;
 	fixed_bones.push_back(K->LL_GetBoneRoot());

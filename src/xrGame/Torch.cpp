@@ -9,6 +9,22 @@
 #include "../xrEngine/EngineAPI.h"
 #include "Inventory.h"
 
+namespace
+{
+	const char* TorchDefinitionKey(const CInifile* UserData, bool Dynamic, const char* DynamicKey, const char* StaticKey, const char* LegacyDynamicKey = nullptr, const char* LegacyStaticKey = nullptr)
+	{
+		const char* Keys[] = { Dynamic ? DynamicKey : StaticKey, Dynamic ? StaticKey : DynamicKey, Dynamic ? LegacyDynamicKey : LegacyStaticKey, Dynamic ? LegacyStaticKey : LegacyDynamicKey };
+		for (const char* Key : Keys)
+		{
+			if (Key != nullptr && UserData->line_exist("torch_definition", Key))
+			{
+				return Key;
+			}
+		}
+		return Keys[0];
+	}
+}
+
 static constexpr float TORCH_INERTION_SPEED_MAX = 7.5f;
 static constexpr float TORCH_INERTION_SPEED_MIN = 0.5f;
 static Fvector TORCH_OFFSET = { -0.2f,+0.1f,-0.3f };
@@ -188,14 +204,14 @@ bool CTorch::net_Spawn(CSE_Abstract* DC)
 		lanim = LALib.FindItem(pUserData->r_string("torch_definition", "color_animator"));
 		guid_bone = K->LL_BoneID(pUserData->r_string("torch_definition", "guide_bone"));	VERIFY(guid_bone != BI_NONE);
 
-		Fcolor clr = pUserData->r_fcolor("torch_definition", (b_r2) ? "color_r2" : "color");
+		Fcolor clr = pUserData->r_fcolor("torch_definition", TorchDefinitionKey(pUserData, b_r2, "color_r2", "color"));
 		fBrightness = clr.intensity();
-		float range = pUserData->r_float("torch_definition", (b_r2) ? "range_r2" : "range");
+		float range = pUserData->r_float("torch_definition", TorchDefinitionKey(pUserData, b_r2, "range_r2", "range", "range_max_r2", "range_max"));
 		light_render->set_color(clr);
 		light_render->set_range(range);
 
-		Fcolor clr_o = pUserData->r_fcolor("torch_definition", (b_r2) ? "omni_color_r2" : "omni_color");
-		float range_o = pUserData->r_float("torch_definition", (b_r2) ? "omni_range_r2" : "omni_range");
+		Fcolor clr_o = pUserData->r_fcolor("torch_definition", TorchDefinitionKey(pUserData, b_r2, "omni_color_r2", "omni_color"));
+		float range_o = pUserData->r_float("torch_definition", TorchDefinitionKey(pUserData, b_r2, "omni_range_r2", "omni_range"));
 		light_omni->set_color(clr_o);
 		light_omni->set_range(range_o);
 

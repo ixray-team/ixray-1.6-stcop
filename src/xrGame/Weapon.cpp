@@ -367,24 +367,24 @@ void CWeapon::Load		(const char* section)
 	{
 		m_sScopeName = pSettings->r_string(section, "scope_name");
 
-		m_iScopeX = pSettings->r_s32(section, "scope_x") * ScaleIcon;
-		m_iScopeY = pSettings->r_s32(section, "scope_y") * ScaleIcon;
+		m_iScopeX = pSettings->read_if_exists<s32>(section, "scope_x", 0) * ScaleIcon;
+		m_iScopeY = pSettings->read_if_exists<s32>(section, "scope_y", 0) * ScaleIcon;
 	}
 
 	if ((IsSilencerAttachable() || IsSilencerPermanent()) && pSettings->line_exist(section, "silencer_name"))
 	{
 		m_sSilencerName = pSettings->r_string(section,"silencer_name");
 
-		m_iSilencerX = pSettings->r_s32(section, "silencer_x") * ScaleIcon;
-		m_iSilencerY = pSettings->r_s32(section, "silencer_y") * ScaleIcon;
+		m_iSilencerX = pSettings->read_if_exists<s32>(section, "silencer_x", 0) * ScaleIcon;
+		m_iSilencerY = pSettings->read_if_exists<s32>(section, "silencer_y", 0) * ScaleIcon;
 	}
     
 	if ((IsGrenadeLauncherAttachable() || IsGrenadeLauncherPermanent()) && pSettings->line_exist(section, "grenade_launcher_name"))
 	{
 		m_sGrenadeLauncherName = pSettings->r_string(section,"grenade_launcher_name");
 
-		m_iGrenadeLauncherX = pSettings->r_s32(section, "grenade_launcher_x") * ScaleIcon;
-		m_iGrenadeLauncherY = pSettings->r_s32(section, "grenade_launcher_y") * ScaleIcon;
+		m_iGrenadeLauncherX = pSettings->read_if_exists<s32>(section, "grenade_launcher_x", 0) * ScaleIcon;
+		m_iGrenadeLauncherY = pSettings->read_if_exists<s32>(section, "grenade_launcher_y", 0) * ScaleIcon;
 	}
 
 	m_sAimBlendParams[0].Load(hud_sect, "anim_aim_start");
