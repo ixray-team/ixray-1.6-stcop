@@ -278,6 +278,9 @@ void CShootingObject::SpawnShell(const shared_str& Section, const ShellSpawnPara
 	{
 		const CObject* Weapon = smart_cast<CObject*>(this);
 		Shell->weapon_id = Params.RefreshPoint && Weapon ? Weapon->ID() : ALife::INVALID_OBJECT_ID;
+		if (!Params.RefreshPoint && Weapon && !g_dedicated_server)
+			Level().ShellManager().RememberSource(Section, Params.Pose.c, Weapon->ID());
+
 		Shell->eject_speed = Params.Speed;
 		const bool explicitVelocities = CShell::HasExplicitVelocities(Shell->weapon_id, Params.Speed);
 		Shell->eject_dir = explicitVelocities ? Params.AngularVelocity : Params.Direction;
