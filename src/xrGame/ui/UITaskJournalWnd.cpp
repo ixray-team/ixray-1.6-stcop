@@ -1236,6 +1236,10 @@ void CUITaskJournalWnd::UpdateDetails()
 		for (u16 Index = 1; Index <= ObjectiveCount; ++Index)
 		{
 			const SGameTaskObjective& Objective = Task->Objective(Index);
+			if (!Objective.IsSubtaskVisible())
+			{
+				continue;
+			}
 			CUIStatic* Line = AddDetailsText("details:objective", g_pStringTable->ParseStringFromScript(Objective.m_Title).c_str());
 			if (!Line)
 			{

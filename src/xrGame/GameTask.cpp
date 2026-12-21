@@ -120,7 +120,14 @@ void CGameTask::Load(const shared_str& id)
 	if (!g_gameTaskXml)
 	{
  		g_gameTaskXml = new CUIXml();
-		successfulLoading = g_gameTaskXml->Load(CONFIG_PATH, "gameplay", "game_tasks.xml");
+		string_path TaskFile = "game_tasks.xml";
+		if (pSettings->line_exist("game_tasks", "files"))
+		{
+			string_path FirstFile = {};
+			_GetItem(pSettings->r_string("game_tasks", "files"), 0, FirstFile);
+			xr_strconcat(TaskFile, FirstFile, ".xml");
+		}
+		successfulLoading = g_gameTaskXml->Load(CONFIG_PATH, "gameplay", TaskFile);
 	}
 	if (!successfulLoading)
 	{
@@ -193,6 +200,7 @@ void CGameTask::Load(const shared_str& id)
 
 		//*
 		objective.m_def_location_enabled = !g_gameTaskXml->ReadInt(l_root, "map_location_hidden", 0, false);
+		objective.DefaultShow = g_gameTaskXml->ReadInt(l_root, "default_show", 0, 1) != 0;
 
 		const bool b1 = (0 == objective.m_map_location.size());
 		const bool b2 = (nullptr == object_story_id);
@@ -345,6 +353,21 @@ const SGameTaskObjective& CGameTask::Objective(u16 idx) const
     if (idx == ROOT_TASK_OBJECTIVE)
         return *this;
     return m_Objectives[idx - 1];
+}
+
+bool SGameTaskObjective::IsSubtaskVisible() const
+{
+	if (DefaultShow || SubtaskShown || m_task_state != eTaskStateInProgress)
+	{
+		return true;
+	}
+
+	if (m_parent == nullptr || m_idx <= 1)
+	{
+		return false;
+	}
+
+	return m_parent->ObjectiveState(m_idx - 1) == eTaskStateCompleted;
 }
 
 ETaskState CGameTask::ObjectiveState(u16 idx) const
@@ -610,7 +633,7 @@ void SGameTaskObjective::CallAllFuncs(const task_state_functors& v)
 	{
 		for (const luabind::functor<bool>& functor : v)
 		{
-			if (functor.is_valid()) functor(m_parent->m_ID.c_str());
+			if (functor.is_valid()) functor(m_parent->m_ID.c_str(), m_idx, m_parent);
 		}
 	}catch(...){}
 }

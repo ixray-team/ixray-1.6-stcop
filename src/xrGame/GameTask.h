@@ -63,6 +63,8 @@ public:
     shared_str m_map_location;
     ALife::_OBJECT_ID m_map_object_id;
     bool m_def_location_enabled;
+    bool DefaultShow = true;
+    bool SubtaskShown = false;
     CMapLocation* m_linked_map_location;
 
     // timing
@@ -88,6 +90,8 @@ private:
 public:
     SGameTaskObjective();
     SGameTaskObjective(CGameTask* parent, u16 idx);
+    bool IsSubtaskVisible() const;
+    void ShowSubtask(bool Show) { SubtaskShown = Show; }
 
     CGameTask* GetParent() const { return m_parent; }
 
@@ -123,17 +127,17 @@ public:
 
     auto GetID() const { return m_idx; }
 
-    auto GetTitle_script() const { return m_Title.c_str(); }
+    const char* GetTitle_script() const { return m_Title.size() ? m_Title.c_str() : ""; }
     void SetTitle_script(const char* title) { m_Title = title; }
 
-    auto GetDescription_script() const { return m_Description.c_str(); }
+    const char* GetDescription_script() const { return m_Description.size() ? m_Description.c_str() : ""; }
     void SetDescription_script(const char* desc) { m_Description = desc; }
 
     // encyclopedia
     void SetArticleID_script(const char* id) { m_article_id = id; }
     void SetArticleKey_script(const char* key) { m_article_key = key; }
 
-    auto GetIconName_script() const { return m_icon_texture_name.c_str(); }
+    const char* GetIconName_script() const { return m_icon_texture_name.size() ? m_icon_texture_name.c_str() : ""; }
     void SetIconName_script(const char* tex);
 
     // map

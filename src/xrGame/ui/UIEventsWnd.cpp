@@ -213,6 +213,11 @@ void CUIEventsWnd::ReloadList(bool bClearOnly)
 */
 		for (u16 i = 0; i < task->GetObjectivesCount(); ++i)
 		{
+			if (i != 0 && !task->Objective(i).IsSubtaskVisible())
+			{
+				continue;
+			}
+
 			if(i==0)
 			{
 				pTaskItem					= new CUITaskRootItem(this);

@@ -21,6 +21,11 @@ void CGameTask::AddObjective_script(SGameTaskObjective* O)
 
 SGameTaskObjective* CGameTask::GetObjective_script(u16 objective_id)
 {
+    if (objective_id > GetObjectivesCount(true))
+    {
+        return nullptr;
+    }
+
     return &Objective(objective_id);
 }
 
@@ -62,6 +67,7 @@ void CGameTask::script_register(lua_State *L)
             .def("set_icon_name", &SGameTaskObjective::SetIconName_script)
 
             .def("get_state", &SGameTaskObjective::GetTaskState)
+            .def("show_subtask", &SGameTaskObjective::ShowSubtask)
 
             .def("get_type", &SGameTaskObjective::GetType_script)
             .def("set_type", &SGameTaskObjective::SetType_script)
