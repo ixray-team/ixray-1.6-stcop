@@ -519,8 +519,27 @@ float ui_core::get_current_zy()
 	float res = h / UI_BASE_HEIGHT;
 	return res;
 }
-shared_str	ui_core::get_xml_name(const char* fn)
+u32 g_UIHudType = 0;
+
+shared_str	ui_core::get_xml_name(const char* RequestedName)
 {
+	const char* fn = RequestedName;
+	string_path StyledName;
+	if (g_UIHudType != 0)
+	{
+		string_path BaseName, Found;
+		xr_strcpy(BaseName, RequestedName);
+		if (strext(BaseName))
+		{
+			*strext(BaseName) = 0;
+		}
+		xr_sprintf(StyledName, "%s_%u.xml", BaseName, g_UIHudType);
+		if (FS.exist(Found, _game_config_, "ui\\", StyledName))
+		{
+			fn = StyledName;
+		}
+	}
+
 	string_path				str;
 	if(!is_widescreen())
 	{

@@ -7,6 +7,7 @@
 #include "../xrEngine/xr_ioc_cmd.h"
 #include "../xrCore/CharConv.h"
 #include "../xrEngine/CustomHUD.h"
+#include "../../xrUI/ui_base.h"
 #include "../FDemoRecord.h"
 #include "../FDemoPlay.h"
 #include "xrMessages.h"
@@ -132,6 +133,14 @@ xr_token quicksave_count_token[] =
 
 u32 crosshair_mode = DEFAULT;
 float crosshair_inertia_factor = .9f;
+
+xr_token ui_hud_type_tokens[] =
+{
+	{"hud_1", 1},
+	{"hud_2", 2},
+	{"hud_3", 3},
+	{nullptr, 0}
+};
 
 xr_token hud_crosshair_modes[] =
 {
@@ -643,6 +652,12 @@ public:
 			return;
 		}
 
+		if (!LostAlpha::IsSaveAllowed())
+		{
+			Msg("! Saving is disabled by the scripts right now");
+			return;
+		}
+
 		luabind::functor<bool> savesFunctor;
 		if (m_isSaveStatus)
 		{
@@ -652,12 +667,6 @@ public:
 		}
 
 //		Console->Execute("stat_memory");
-		if (!LostAlpha::IsSaveAllowed())
-		{
-			Msg("! Saving is disabled by the scripts right now");
-			return;
-		}
-
 
 		string_path				S = {}, S1 = {};
 		strncpy_s(S, sizeof(S), args, _MAX_PATH - 1);
@@ -1614,6 +1623,23 @@ public:
 		CXml::InvalidateCache();
 		if (g_pGamePersistent && g_pGameLevel && Level().game)
 		{
+			HUD().OnScreenResolutionChanged();
+		}
+	}
+};
+
+class CCC_UIHudType : public CCC_Token
+{
+public:
+	CCC_UIHudType(const char* N, u32* V, xr_token* T) : CCC_Token(N, V, T) {}
+
+	virtual void Execute(const char* args) override
+	{
+		const u32 Previous = *value;
+		CCC_Token::Execute(args);
+		if (Previous != *value && g_pGamePersistent && g_pGameLevel && Level().game)
+		{
+			CXml::InvalidateCache();
 			HUD().OnScreenResolutionChanged();
 		}
 	}
@@ -3411,6 +3437,7 @@ void CCC_RegisterCommands()
 	CMD3(CCC_Mask32, "hud_crosshair_point", &psHUD_Flags, HUD_CROSSHAIR_POINT);
 	CMD3(CCC_Mask32, "hud_crosshair_dist", &psHUD_Flags, HUD_CROSSHAIR_DIST);
 	CMD3(CCC_Token, "hud_crosshair_mode", &crosshair_mode, hud_crosshair_modes);
+	CMD3(CCC_UIHudType, "ui_hud_type", &g_UIHudType, ui_hud_type_tokens);
 	CMD4(CCC_Float, "hud_crosshair_inertia_factor", &crosshair_inertia_factor, 0.f, .999f);
 
 	CMD4(CCC_Float, "hud_fov", &psHUD_FOV_def, 5.0f, 180.0f);

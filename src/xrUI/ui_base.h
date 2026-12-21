@@ -86,3 +86,4 @@ extern UI_API CUICursor&		GetUICursor				();
 extern UI_API ui_core&			UI						();
 
 extern UI_API ui_core* m_pUI_core;
+extern UI_API u32 g_UIHudType;
