@@ -121,6 +121,7 @@ public:
 	const shared_motions& LL_MotionsSlot(u16 idx) { return m_Motions[idx].motions; }
 
 	IC CMotionDef* LL_GetMotionDef(MotionID id) { return m_Motions[id.slot].motions.motion_def(id.idx); }
+	bool LL_GetMotionBoneTransform(MotionID, float, u16, Fmatrix&) override { return false; }
 	IC CMotion* LL_GetRootMotion(MotionID id) { return &m_Motions[id.slot].bone_motions[iRoot]->at(id.idx); }
 	IC CMotion* LL_GetMotion(MotionID id, u16 bone_id) { return &m_Motions[id.slot].bone_motions[bone_id]->at(id.idx); }
 

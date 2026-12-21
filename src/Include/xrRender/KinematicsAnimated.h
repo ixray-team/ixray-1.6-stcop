@@ -56,6 +56,7 @@ public:
 	//IC CMotion*					LL_GetRootMotion(MotionID id){return &m_Motions[id.slot].bone_motions[iRoot]->at(id.idx);}
 	//IC CMotion*					LL_GetMotion	(MotionID id, u16 bone_id){return &m_Motions[id.slot].bone_motions[bone_id]->at(id.idx);}
 	virtual CMotionDef*				LL_GetMotionDef	(MotionID id) = 0;
+	virtual bool LL_GetMotionBoneTransform(MotionID Motion, float Time, u16 Bone, Fmatrix& Result) = 0;
 	virtual CMotion*				LL_GetRootMotion(MotionID id) = 0;
 	virtual CMotion*				LL_GetMotion	(MotionID id, u16 bone_id) = 0;
 	//interface for procedural animations :)	

@@ -688,6 +688,7 @@ public:
 	IKinematics*	m_legs_model;
 	s32				m_show_legs = 1;
 	bool			m_need_reload = true;
+	void ShellMotionDirection(attachable_hud_item& Item, u16 Bone, float Time, Fvector& Direction) const;
 	shared_str		NextHUDSect;
 	SBlendParams m_default_movement_layers_params[EMovementLayers::eLayersCount] = {};
 	movement_layer* m_movement_layers[EMovementLayers::eLayersCount] = {};
