@@ -46,6 +46,10 @@ Each level publishes a `Car.Counters` scope after its object update. Its text co
 | `sleepingWheelUpdates` | Subset of `physicsUpdates` using the reduced wheel update on sleeping ODE cars. Count full wheel updates with `Car.Wheels` and reduced updates with `Car.SleepingWheels`. |
 | `contacts`, `bodyContacts`, `wheelContacts` | Body and wheel contact callbacks, including contacts later rejected. Both cars can report a collision. Ram handling adds no extra count. |
 | `staticQueries`, `staticRays`, `staticBoxes`, `waterBoxes`, `waterRays` | Direct static geometry queries for water, camera, vehicle weapon visibility, door clearance and corpse placement. Water boxes and rays are subsets. Physics solver queries are excluded. |
+| `waterSplashRequests` | Timed wheel splash requests queued at the water surface, including wheelspin with a stationary car |
+| `skidParticleRequests` | Skid effect requests queued by wheel contacts on non-water surfaces, including material and dust fallbacks |
+
+Both effect counters count queued requests, not rendered particles. With all wheels submerged, wheelspin should produce splash requests and zero skid particle requests. Check dry skids and wet-road smoke separately.
 
 The first sample resets interval counts. Compare event rates per second and per physics update across stable windows. Compare `Car.UpdateCL` and `Car.VisualUpdate` while facing toward and away from the cars. Inspect `Car.PhDataUpdate`, `Car.PhTune`, contact scopes and the physics world after firing stops. Nested timings overlap. Use exclusive time for totals and check `Car.Counters` itself for measurement overhead.
 

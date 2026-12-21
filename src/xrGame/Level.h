@@ -75,6 +75,8 @@ public:
 	xr_atomic_u32 BodyContacts = 0;
 	xr_atomic_u32 WaterBoxes = 0;
 	xr_atomic_u32 WaterRays = 0;
+	xr_atomic_u32 WaterSplashRequests = 0;
+	xr_atomic_u32 SkidParticleRequests = 0;
 	xr_atomic_u32 OtherBoxes = 0;
 	xr_atomic_u32 OtherRays = 0;
 

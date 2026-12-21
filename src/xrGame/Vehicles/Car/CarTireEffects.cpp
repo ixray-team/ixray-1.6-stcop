@@ -242,6 +242,12 @@ void CCar::UpdateWheelWaterSplash(SWheel& Wheel, CPhysicsElement* Element, const
 				// parent motion so they remain flat on the water surface instead
 				// of drifting with the car and turning sideways along its path.
 				Level().ph_commander().add_call(new CPHOnesCondition(), new CCarParticlesPlayCall(ParticleXform, Velocity, ParticleName, false));
+#ifdef IXRAY_TRACE
+				if (g_TraceRecorder.HasChannel(Trace::ChannelCpu))
+				{
+					static_cast<CLevel&>(OwningLevel()).CarTrace.WaterSplashRequests.fetch_add(1, std::memory_order_relaxed);
+				}
+#endif
 			}
 		}
 	}

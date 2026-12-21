@@ -860,9 +860,11 @@ void CarTraceStats::Publish(CLevel& Owner)
 	const u32 StaticBoxes = Boxes + Take(OtherBoxes);
 	string512 Text;
 	xr_sprintf(Text, "frame=%u viewer=%u cars=%u activeShells=%u awake=%u sleeping=%u activeWheels=%u wakes=%u sleeps=%u "
-		"physicsUpdates=%u sleepingWheelUpdates=%u contacts=%u bodyContacts=%u wheelContacts=%u staticQueries=%u staticRays=%u staticBoxes=%u waterBoxes=%u waterRays=%u",
+		"physicsUpdates=%u sleepingWheelUpdates=%u contacts=%u bodyContacts=%u wheelContacts=%u staticQueries=%u staticRays=%u staticBoxes=%u waterBoxes=%u waterRays=%u "
+		"waterSplashRequests=%u skidParticleRequests=%u",
 		Device.dwFrame, u32(Owner.IsParallel()), Total, Awake + Sleeping, Awake, Sleeping, Wheels, Wakes, Sleeps,
-		Take(PhysicsUpdates), SleepingUpdates, Body + Wheel, Body, Wheel, StaticRays + StaticBoxes, StaticRays, StaticBoxes, Boxes, Rays);
+		Take(PhysicsUpdates), SleepingUpdates, Body + Wheel, Body, Wheel, StaticRays + StaticBoxes, StaticRays, StaticBoxes, Boxes, Rays,
+		Take(WaterSplashRequests), Take(SkidParticleRequests));
 	g_TraceRecorder.ScopeText(Text);
 	Recording = true;
 }
