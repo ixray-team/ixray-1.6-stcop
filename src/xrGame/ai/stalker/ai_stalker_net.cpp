@@ -153,7 +153,7 @@ void CAI_Stalker::OnAnimationChangeTorso(const MotionID& motionID, bool mix, boo
 	if (!g_Alive())
 		return;
 
-	if (OnServer())
+	if (OnServer() && !IsGameTypeSingle())
 	{
 		NET_Packet  packet;
 		Level().Server->game->u_EventGen(packet, GE_STALKER_ANIMATION, this->ID());
@@ -174,7 +174,7 @@ void CAI_Stalker::OnAnimationChangeHead(const MotionID& motionID, bool mix, bool
 	if (!g_Alive())
 		return;
 
-	if (OnServer())
+	if (OnServer() && !IsGameTypeSingle())
 	{
 		NET_Packet  packet;
 		Level().Server->game->u_EventGen(packet, GE_STALKER_ANIMATION, this->ID());
@@ -195,7 +195,7 @@ void CAI_Stalker::OnAnimationChangeLegs(const MotionID& motionID, bool mix, bool
 	if (!g_Alive())
 		return;
 
-	if (OnServer())
+	if (OnServer() && !IsGameTypeSingle())
 	{
 		// SCRIPT TO PLAY ANY FASTER
 		NET_Packet  packet;
@@ -222,7 +222,7 @@ void CAI_Stalker::OnAnimationChangeScript(u8 boneID, const MotionID& motionID, b
 	if (!g_Alive())
 		return;
 
-	if (OnServer())
+	if (OnServer() && !IsGameTypeSingle())
 	{
 		// SCRIPT TO PLAY ANY FASTER
 		NET_Packet  packet;

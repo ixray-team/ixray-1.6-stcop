@@ -223,7 +223,7 @@ void CHudItem::SwitchState(u8 S)
 
 	SetNextState( S );
 
-	if (object().Local() && !object().getDestroy())	
+	if (object().Local() && !object().getDestroy() && !object().GetTmpPreDestroy())
 	{
 		// !!! Just single entry for given state !!!
 		NET_Packet				P;
@@ -428,7 +428,7 @@ bool CHudItem::SendDeactivateItem(bool Force)
 
 void CHudItem::SendHiddenItem()
 {
-	if (!object().getDestroy())
+	if (!object().getDestroy() && !object().GetTmpPreDestroy())
 	{
 		NET_Packet				P;
 		object().u_EventGen		(P,GE_WPN_STATE_CHANGE,object().ID());

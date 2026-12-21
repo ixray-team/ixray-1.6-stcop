@@ -2664,8 +2664,14 @@ void xrServer::Process_event(NET_Packet& P, ClientID sender)
 			SendBroadcast(BroadcastCID, P, net_flags(true, true));
 		}
 		break;
-		case GE_INFO_TRANSFER:
 		case GE_WPN_STATE_CHANGE:
+			// Detaching another item may change the active slot during teardown.
+			if (!receiver)
+			{
+				break;
+			}
+			[[fallthrough]];
+		case GE_INFO_TRANSFER:
 		case GE_ZONE_STATE_CHANGE:
 		case GE_ACTOR_JUMPING:
 		case GEG_PLAYER_PLAY_HEADSHOT_PARTICLE:
