@@ -80,3 +80,17 @@ if TriggerRemove("test-trg") then
   ...
 end
 ```
+
+### Scan intervals and recycled object IDs
+
+The module checks each NPC and monster at most once per 100 ms of
+`time_global()`. Each object has its own deadline. The actor uses a separate
+timer. A fast object can cross a narrow zone between checks.
+
+`npc_on_net_destroy` and `monster_on_net_destroy` clear the deadline and zone
+membership for the departing ID. Another object reusing that ID can enter
+immediately. Destruction alone does not fire an exit event.
+
+For your own rate limits, call `IsNotActionThrottled(name, interval_ms)`.
+Include the object ID in the name to keep independent limits. The function
+returns `false` if `ixr_throttlers` is unavailable.
