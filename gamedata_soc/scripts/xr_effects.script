@@ -1371,6 +1371,19 @@ end
 -- Функции для Агропрома
 -------------------------------------------------------------------------------------
 
+function agr_krot_finish_talk(actor, npc)
+	if has_alife_info("agr_krot_secret_info") or has_alife_info("agr_find_gunslinger_cache_start")
+		or has_alife_info("agr_find_gunslinger_cache_done") then
+		return
+	end
+
+	-- Match the two branches of agr_factory_krot_start.
+	if not has_alife_info("agr_krot_band_start") then
+		agroprom_dialog.give_krot_reward(actor, npc)
+	end
+	actor:give_info_portion("agr_krot_secret_info")
+end
+
 function agr_krot_sos( actor, npc )
 	news_manager.send_tip( actor, "tips_agr_krot_sos", 0, "krot", 10000 )
 end
