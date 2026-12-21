@@ -23,6 +23,12 @@ bool SceneBuilder::ExportSpawn()
 		}
 	}
 
+	if (strstr(Core.Params, "-export_spawn_ltx"))
+	{
+		Scene->SaveToolLTX(OBJCLASS_SPAWNPOINT, MakeLevelPath("level.editor.spawn.part").c_str());
+		Scene->SaveToolLTX(OBJCLASS_WAY, MakeLevelPath("level.editor.way.part").c_str());
+	}
+
 	// Keep partial exports separate from compiled level files containing geometry spawns.
 	CMemoryWriter Game;
 	Game.w_chunk(WAY_PATROLPATH_CHUNK, Streams.patrolpath.stream.pointer(), Streams.patrolpath.stream.size());
