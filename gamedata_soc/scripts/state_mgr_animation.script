@@ -279,7 +279,7 @@ function animation:set_state(id, reset)
 					end
 				end
 				nn = nn +1
-			else
+			elseif anima then
 				add_anim(self.npc, anima, true)
 				nn = nn +1
 			end
