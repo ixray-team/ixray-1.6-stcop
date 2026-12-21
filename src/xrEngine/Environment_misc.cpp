@@ -888,6 +888,27 @@ CEnvDescriptor* CEnvironment::create_descriptor	(shared_str const& identifier, C
 	return			result;
 }
 
+namespace
+{
+	bool IsWeatherModifier(const FS_FileSet& Files, const xr_string& Name)
+	{
+		if (!Name.starts_with("mod_"))
+		{
+			return false;
+		}
+
+		// Directories can contain both DLTX patches and standalone mod_* cycles.
+		for (auto End = Name.find('_', 4); End != xr_string::npos; End = Name.find('_', End + 1))
+		{
+			if (Files.contains(FS_File(Name.substr(4, End - 4) + ".ltx")))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+}
+
 static bool IsWeatherTimeSection(const char* Section)
 {
 	int Hours, Minutes, Seconds;
@@ -909,6 +930,11 @@ void CEnvironment::load_weathers		()
     xr_string id;
     for (const auto& file : weathers)
     {
+		if (IsWeatherModifier(weathers, file.name))
+		{
+			continue;
+		}
+
         const char* fileName = file.name.c_str();
         const size_t length = xr_strlen(fileName);
         id.assign(fileName, length - 4);
@@ -978,6 +1004,11 @@ void CEnvironment::load_weather_effects()
     xr_string id;
     for (const auto& file : weathersEffects)
     {
+		if (IsWeatherModifier(weathersEffects, file.name))
+		{
+			continue;
+		}
+
         const char* fileName = file.name.c_str();
         const size_t length = xr_strlen(fileName);
         id.assign(fileName, length - 4);
