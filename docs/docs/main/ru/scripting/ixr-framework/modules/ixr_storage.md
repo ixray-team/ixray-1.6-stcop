@@ -167,3 +167,18 @@ SetStorageSharedVar("my-shared-name", 123456)
 UnsetStorageSharedVar("my-shared-name")
 
 ```
+
+### Значения общего хранилища
+
+`GetStorageSharedVar(name, default_value)` читает ключ из `shared_chunk`.
+Если модуль недоступен или ключ отсутствует, функция возвращает переданное
+значение по умолчанию. Чтение не создаёт ключ. Сохранённое `false` сохраняет
+свой смысл даже при значении по умолчанию `true`.
+
+```lua
+SetStorageSharedVar("demo.hints", false)
+local hints = GetStorageSharedVar("demo.hints", true) -- false
+```
+
+Используйте префикс аддона для общих ключей. Для локальных данных скрипта
+используйте `GetStorageVar` и `SetStorageVar`.
