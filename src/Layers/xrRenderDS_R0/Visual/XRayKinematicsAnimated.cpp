@@ -777,18 +777,8 @@ void CDS0_KinematicsAnimated::Load(const char* N, IReader* data, u32 dwFlags)
 
 			// Check compatibility
 			m_Motions.push_back(SMotionsSlot());
-			bool create_res = true;
-			if (!g_pMotionsContainer->has(nm)) //optimize fs operations
+			if (!m_Motions.back().motions.create_from_file(nm, fn, bones))
 			{
-
-				IReader* MS = FS.r_open(fn);
-				create_res = m_Motions.back().motions.create(nm, MS, bones);
-				FS.r_close(MS);
-
-			}
-			if (create_res)
-				m_Motions.back().motions.create(nm, NULL, bones);
-			else {
 				m_Motions.pop_back();
 				Msg("! error in model [%s]. Unable to load motion file '%s'.", N, nm);
 			}
@@ -813,16 +803,8 @@ void CDS0_KinematicsAnimated::Load(const char* N, IReader* data, u32 dwFlags)
 				}
 			}
 			m_Motions.push_back(SMotionsSlot());
-			bool create_res = true;
-			if (!g_pMotionsContainer->has(nm)) //optimize fs operations
+			if (!m_Motions.back().motions.create_from_file(nm, fn, bones))
 			{
-				IReader* MS = FS.r_open(fn);
-				create_res = m_Motions.back().motions.create(nm, MS, bones);
-				FS.r_close(MS);
-			}
-			if (create_res)
-				m_Motions.back().motions.create(nm, NULL, bones);
-			else {
 				m_Motions.pop_back();
 				Msg("! error in model [%s]. Unable to load motion file '%s'.", N, nm);
 			}

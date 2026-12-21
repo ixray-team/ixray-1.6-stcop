@@ -214,10 +214,14 @@ bool BaseClient::Sync_Thread()
 			DWORD dwPending = 0;
 			do 
 			{
-				GetPendingMessagesCount(dwPending);
+				if (!GetPendingMessagesCount(dwPending))
+				{
+					// The connection is gone, there is no queue to wait for.
+					break;
+				}
 				std::this_thread::sleep_for(std::chrono::milliseconds(1));
 			}
-			while (dwPending);
+			while (dwPending && IsConnectionInit() && !net_Disconnected);
 		}
 
 		// Construct message

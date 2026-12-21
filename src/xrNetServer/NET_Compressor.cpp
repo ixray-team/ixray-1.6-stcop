@@ -126,7 +126,7 @@ u16 NET_Compressor::Compress(BYTE* dest, const u32 &dest_size, BYTE* src, const 
 		
 		#if NET_USE_COMPRESSION_CRC
 
-		u32 crc = crc32(dest + offset, compressed_size);
+		u32 crc = crc32(dest + offset, compressed_size - offset);
 
 		*((u32*)(dest + 1))	= crc;
 		#endif // NET_USE_COMPRESSION_CRC
@@ -178,21 +178,23 @@ u16 NET_Compressor::Decompress	(BYTE* dest, const u32 &dest_size, BYTE* src, con
 {
 	VERIFY(dest);
 	VERIFY(src);
-	VERIFY(count);
+
+	// Everything below comes from the network: broken data returns 0 and never asserts.
+	if (count == 0)
+	{
+		return 0;
+	}
 
 #if NET_LOG_COMPRESSION
 	Msg( "#decompress %u  %02X (%08X)", count, src[0], *((u32*)(src+1)) );
 #endif
 
-#if NET_USE_COMPRESSSION
-	if( src[0] != NET_TAG_COMPRESSED  &&  src[0] != NET_TAG_NONCOMPRESSED )
-	{
-		Msg( "! invalid compression-tag %02X", src[0] );
-		__asm { int 3 }
-	}
-#endif
-
 #if !NET_USE_COMPRESSION
+
+	if (count > dest_size)
+	{
+		return 0;
+	}
 
 	CopyMemory(dest,src,count);
 	
@@ -200,14 +202,21 @@ u16 NET_Compressor::Decompress	(BYTE* dest, const u32 &dest_size, BYTE* src, con
 
 #else
 	
-	if( *src != NET_TAG_COMPRESSED ) 
+	if (*src == NET_TAG_NONCOMPRESSED)
 	{
-		if (count) {
-			CopyMemory	( dest, src+1, count-1 );
-			return		( u16(count-1) );
+		const u32 raw_size = count - 1;
+		if (raw_size > dest_size)
+		{
+			return 0;
 		}
 
-		return			( 0 );
+		CopyMemory(dest, src + 1, raw_size);
+		return u16(raw_size);
+	}
+
+	if (*src != NET_TAG_COMPRESSED)
+	{
+		return 0;
 	}
 
 	u32					offset = 1;
@@ -216,13 +225,20 @@ u16 NET_Compressor::Decompress	(BYTE* dest, const u32 &dest_size, BYTE* src, con
 	offset += sizeof(u32);
 	#endif // NET_USE_COMPRESSION_CRC
 	
+	if (count <= offset)
+	{
+		return 0;
+	}
+
 	#if NET_USE_COMPRESSION_CRC
-	u32 crc = crc32(src + offset, count);
-//	Msg					("decompressed %d -> ? [0x%08x]",count,crc);
-	if( crc != *((u32*)(src + 1)) )
-		Msg( "!CRC mismatch" );
-		
-	R_ASSERT2(crc == *((u32*)(src + 1)), make_string<const char*>("crc is different! (0x%08x != 0x%08x)",crc,*((u32*)(src + 1))));
+	u32 expected_crc = 0;
+	CopyMemory(&expected_crc, src + 1, sizeof(expected_crc));
+	const u32 crc = crc32(src + offset, count - offset);
+	if (crc != expected_crc)
+	{
+		Msg("! Net packet dropped: CRC mismatch (0x%08x != 0x%08x)", crc, expected_crc);
+		return 0;
+	}
 	#endif // NET_USE_COMPRESSION_CRC
 
 	CS.Enter();

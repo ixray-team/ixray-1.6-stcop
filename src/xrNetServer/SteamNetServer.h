@@ -48,7 +48,8 @@ private:
 
 	void							AddPendingClient(SClientConnectData &cl_data);
 	void							HandlePendingClients();
-	void							OnClientDataReceived(HSteamNetConnection connection, SteamNetworkingIdentity &identity, MSYS_CLIENT_DATA* data);
+	void							OnClientDataReceived(HSteamNetConnection connection, const SteamNetworkingIdentity &identity, MSYS_CLIENT_DATA* data);
+	bool							IsPasswordValid(const SteamNetworkingIdentity& identity) const;
 
 	// update thread
 	void              OnSteamNetConnectionStatusChanged(SteamNetConnectionStatusChangedCallback_t *pInfo);

@@ -44,6 +44,16 @@ IC int convert_flags_for_steam(u32 flags)
 	return steam_flags;
 }
 
+#ifdef XR_MP_BUILD
+// net_sv_pending_lim and net_cl_pending_lim count packets, while the library reports queued bytes.
+inline u32 GetPendingPacketsCount(const SteamNetConnectionRealTimeStatus_t& Status)
+{
+	constexpr u32 PacketPayloadSize = 1200; // About one datagram; an unfinished one counts as a whole
+	const u32 PendingBytes = u32(Status.m_cbPendingReliable) + u32(Status.m_cbPendingUnreliable);
+	return (PendingBytes + PacketPayloadSize - 1) / PacketPayloadSize;
+}
+#endif
+
 struct	MSYS_CONFIG
 {
 	u32			sign1;	// 0x12071980;

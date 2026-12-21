@@ -28,6 +28,8 @@ private:
 	xr_vector<CDS0_RenderVisual*>	ModelsToDelete;		// 
 	REGISTRY					Registry;			// Just pairing of pointer / Name
 	POOL						Pool;				// Unused / Inactive
+	// Object prefetch creates models from several threads. The lock is recursive: loading a model creates its children.
+	xrCriticalSection			PoolLock;
 	bool						bForceDiscard;
 	bool						bAllowChildrenDuplicate;
 

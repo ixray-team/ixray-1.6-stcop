@@ -137,13 +137,16 @@ BaseServer::EConnect BaseServer::Connect(const char* options, GameDescriptionDat
 
 	if (!UseDirectConnection())
 	{
-		bool success = CreateConnection(game_descr, connectOpt);
-		if (!success)
-		{
-			return ErrNoError;
-		}
+		// Clients may come as soon as the listener is created, so the lists must be ready by then.
 		BannedList_Load();
 		IpList_Load();
+
+		if (!CreateConnection(game_descr, connectOpt))
+		{
+			// The listener may be created only in part.
+			DestroyConnection();
+			return ErrConnect;
+		}
 	}
 #ifndef XR_MP_BUILD
 	else
@@ -416,7 +419,11 @@ void BaseServer::SendTo_Buf(ClientID id, void* data, u32 size, u32 dwFlags, u32 
 {
 	IClient* tmp_client = net_players.GetFoundClient(
 		ClientIdSearchPredicate(id));
-	VERIFY(tmp_client);
+	if (tmp_client == nullptr)
+	{
+		// Not registered yet or already gone: a peer can ping before it sends its client data.
+		return;
+	}
 	tmp_client->MultipacketSender::SendPacket(data, size, dwFlags, dwTimeout);
 }
 

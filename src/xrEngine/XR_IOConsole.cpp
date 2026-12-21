@@ -11,6 +11,7 @@
 #include "x_ray.h"
 #include "xr_ioc_cmd.h"
 #include "GameFont.h"
+#include "../xrCore/ConnectionSecrets.h"
 
 #include "../Include/xrRender/UIRender.h"
 
@@ -675,7 +676,7 @@ void CConsole::ExecuteCommand(const char* cmd_str, bool record_cmd, bool Silent)
 
 		if ( m_last_cmd.c_str() == nullptr || xr_strcmp( m_last_cmd, edt ) != 0 )
 		{
-			Msg("%s %s", c, edt);
+			Msg("%s %s", c, HideConnectionSecrets(edt).c_str());
 			add_cmd_history( edt );
 			m_last_cmd = edt;
 		}
