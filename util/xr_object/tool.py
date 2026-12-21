@@ -246,9 +246,30 @@ def vertex_light(args):
     return int(bool(stats.get("objects", {}).get("errors")))
 
 
+def stitch(args):
+    import stitch as stitching
+    for path in (args.objects, args.scene):
+        require(not args.out.resolve().is_relative_to(path.resolve()), "Place output outside sources")
+    with new_folder(args.out) as folder:
+        count = stitching.run(args, folder)
+    print(json.dumps({"changed": count}))
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(required=True)
+    seams = commands.add_parser("stitch", help="Split boundary T-junctions and align reviewed scene edges")
+    seams.add_argument("source", type=Path)
+    seams.add_argument("--scene", type=Path, required=True)
+    seams.add_argument("--objects", type=Path, required=True)
+    seams.add_argument("--out", type=Path, required=True)
+    seams.add_argument("--distance", type=float, default=.03)
+    seams.add_argument("--plan", type=Path)
+    seams.add_argument("--allow-cutout", action="store_true", help="Include alpha-tested surfaces in reviewed alignment")
+    seams.add_argument("--preview", action="store_true")
+    seams.add_argument("--recursive", action="store_true")
+    seams.set_defaults(run=stitch)
     lighting = commands.add_parser("vertex-light", help="Find exposed faces with dark vertex lighting")
     lighting.add_argument("source", type=Path, help="Directory with level and level.geom")
     lighting.add_argument("--objects", type=Path, help="Match static faces to source .object files recursively")

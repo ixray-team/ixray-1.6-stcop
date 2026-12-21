@@ -11,7 +11,7 @@ from overlap import edges, layer_boundary
 from topology import Edges, map_name, position_ids, write_mesh
 
 
-def editable(mesh, surfaces):
+def editable(mesh, surfaces, *, allow_cutout=False):
     known = {MESH_VERSION, NAME, FLAGS, BBOX, 0x1010, VERTS, FACES, VMREFS, SFACE, VMAPS, SG}
     if mesh.parts.keys() - known or not map_name(mesh):
         return None
@@ -20,8 +20,9 @@ def editable(mesh, surfaces):
         surface = surfaces[name]
         shaders = (surface["compiler"] + " " + surface["shader"]).casefold()
         allowed.append(bool(surface["texture"]) and not (surface["flags"] & 1) and
+                       (allow_cutout or "aref" not in shaders) and
                        not any(t in shaders for t in ("collision", "occlud", "invisible", "decal",
-                                                       "blend", "alpha", "aref", "glass", "nosun")))
+                                                       "blend", "alpha", "glass", "nosun")))
     return np.array(allowed + [False])[mesh.material] & (mesh.material >= 0) & (mesh.sg <= 7)
 
 
@@ -134,6 +135,8 @@ def buried(groups, adjacent, faces, points, normals, eligible, physical):
         invalid, anchored = set(), set()
         links = defaultdict(set)
         for group in active:
+            retained = 0
+            supports = 0
             for edge, direction in groups[group].items():
                 uses = adjacent[edge]
                 walls = [(i, d) for i, d in uses if owners.get(i) not in active]
@@ -148,6 +151,19 @@ def buried(groups, adjacent, faces, points, normals, eligible, physical):
                 elif len(walls) == 2 and valid_wall(edge, direction, group, walls, faces, points,
                                                   normals, eligible, physical):
                     anchored.add(group)
+                    supports += 1
+                elif len(walls) == 2 and len(groups[group]) == 4:
+                    # A blocked neighbouring panel may retain its paired end
+                    # faces. Both must continue outwards in the same plane.
+                    (a, da), (b, db) = walls
+                    n = normals[group[0]]
+                    if (da == db or normals[a] @ normals[b] > -.99999 or
+                            any(not eligible[i] or physical[i] != physical[group[0]] or
+                                direction * sign * (n @ normals[i]) > -.99999
+                                for i, sign in walls)):
+                        invalid.add(group)
+                        break
+                    retained += 1
                 elif not walls:
                     others = {owners[i] for i, _ in uses} - {group}
                     # Require a continuation across the edge in the same plane.
@@ -159,6 +175,10 @@ def buried(groups, adjacent, faces, points, normals, eligible, physical):
                 else:
                     invalid.add(group)
                     break
+            # Require direct exterior support on two other edges and
+            # never terminate a strip on more than one retained panel.
+            if retained and (retained > 1 or supports < 2):
+                invalid.add(group)
         if invalid:
             active -= invalid
             continue
