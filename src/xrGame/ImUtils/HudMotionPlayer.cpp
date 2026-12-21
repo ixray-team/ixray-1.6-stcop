@@ -542,6 +542,11 @@ void HudMotionPlayerRefresh()
 	HudMotionPlayerSetTime(item, normalized);
 }
 
+bool HudMotionPlayerIsPlaying()
+{
+	return imgui_hud_motion_player.Playing;
+}
+
 void HudMotionPlayerClose()
 {
 	auto& state = imgui_hud_motion_player;

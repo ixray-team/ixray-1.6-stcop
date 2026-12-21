@@ -1578,12 +1578,15 @@ void RequestHandler_OMFEditor(const SRequestData& req)
 
 void RenderToolsOMFEditorWindow()
 {
-	ImUtils::Viewer::CPrimaryEditorContextGuard editorContext;
 	SOMFEditorState& state = g_omf_editor;
 	bool& open = Engine.External.EditorStates[static_cast<u8>(EditorUI::Tools_OMFEditor)];
 	if (!open)
 	{
-		HudMotionPlayerClose();
+		if (HudMotionPlayerIsPlaying())
+		{
+			ImUtils::Viewer::CPrimaryEditorContextGuard editorContext;
+			HudMotionPlayerClose();
+		}
 		state.Item = nullptr;
 		return;
 	}
@@ -1594,6 +1597,7 @@ void RenderToolsOMFEditorWindow()
 		return;
 	}
 
+	ImUtils::Viewer::CPrimaryEditorContextGuard editorContext;
 	CActor* actor = g_pGameLevel != nullptr && ai().get_alife() != nullptr && g_actor != nullptr ? Actor() : nullptr;
 	PIItem active = actor != nullptr && actor->GetfHealth() > 0.001f ? actor->inventory().ActiveItem() : nullptr;
 	CHudItem* hud_item = active != nullptr ? active->cast_hud_item() : nullptr;

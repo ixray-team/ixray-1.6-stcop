@@ -4,6 +4,8 @@ In-game editor for the motion files (`.omf`) of the HUD hands and the active HUD
 
 Open it from **Game → Editors → OMF Editor** (needs a build with `DEBUG_DRAW`). `Alt` toggles mouse capture. A HUD item must be in hands; otherwise the window shows "No active HUD item".
 
+Closing the editor ends a playing or paused preview. While closed, the editor skips further preview work until you reopen it.
+
 ## Window
 
 - **Motion Player** — plays the aliases of the item (`anm_*` from its hud section) and its additive motions, so the motion you edit can be scrubbed and watched on the HUD. Starting a motion cancels the pending end of the motion the item played before, so an idle marked "Stop at end" (for example `pm_idle`) no longer replaces the preview a moment after it starts.
@@ -48,3 +50,4 @@ The game keeps motion files open while the models that use them are loaded. Befo
 7. Take the PM or PB, play `anm_reload` and `anm_shoot` in the Motion Player, also paused and scrubbed: the motion stays on screen and does not jump back to idle.
 8. On the PM select `anm_idle` and `anm_show`: the weapon motion is `idle` of the weapon model, the Weapon side opens it, and `idle` is not marked "(not played)" in the weapon file list.
 9. Run `viewer_lifecycle_test in_game viewer_original_autosave` with the controlled test save. For each parallel viewer, the check opens the motion selector, selects a real non-additive motion, and clicks **Reset motion** and **Idle**. It must operate on the main game's HUD item, even when editor windows initially overlap; no OMF file is saved by this check.
+10. Close the editor during playback and again with a paused preview. Check that the preview stops each time. Switch weapons with the editor closed, then reopen it and check that the new weapon is selected.
