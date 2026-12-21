@@ -4,34 +4,34 @@
 #include "ode/contact.h"
 
 struct SGameMtl;
+class CWeapon;
 
 class CShell : public CPhysicObject
 {
 	using inherited = CPhysicObject;
 
-	static constexpr float max_spin = 30.f;
-	
-	struct
-	{
-		ALife::_OBJECT_ID weapon_id;
-		Fvector dir;
-		Fvector lin_vel;
-		float speed;
-		float dispersion;
-	} params;
-	
-	bool need_eject = false;
+	static constexpr float MaxSpin = 30.f;
 
-	float bounce;
-	float bounce_vel;
+	CWeapon* SourceWeapon = nullptr;
+	Fvector LinearVelocity{};
+	Fvector AngularVelocity{};
+	bool RefreshPoint = false;
+	bool NeedEject = false;
 
 public:
+	// Without a follow target or impulse, the packet's direction field carries spin.
+	static constexpr bool HasExplicitVelocities(ALife::_OBJECT_ID Follow, float Speed)
+	{
+		return Follow == ALife::INVALID_OBJECT_ID && Speed == 0.f;
+	}
+
 	virtual bool net_Spawn(CSE_Abstract* e) override;
 	virtual void UpdateCL() override;
-	
+
 	virtual void PH_A_CrPr() override;
 	virtual void PH_B_CrPr() override;
-	virtual void net_Destroy() override;
+	void net_Relcase(CObject* O) override;
+	void net_Destroy() override;
 
 	// Casings ignore character collisions and must not invalidate AI routes as they bounce.
 	bool is_ai_obstacle() const override

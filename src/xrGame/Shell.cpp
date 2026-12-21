@@ -1,6 +1,7 @@
 ﻿#include "StdAfx.h"
 
 #include "Shell.h"
+#include "ShellManager.h"
 
 #include "Level.h"
 #include "Weapon.h"
@@ -12,42 +13,52 @@
 #include "../xrPhysics/PhysicsExternalCommon.h"
 #include "../xrEngine/GameMtlLib.h"
 
+static_assert(CShell::HasExplicitVelocities(ALife::INVALID_OBJECT_ID, 0.f));
+static_assert(!CShell::HasExplicitVelocities(ALife::INVALID_OBJECT_ID, 1.f));
+static_assert(!CShell::HasExplicitVelocities(1, 0.f));
+
 bool CShell::net_Spawn(CSE_Abstract* e)
 {
-	if (!inherited::net_Spawn(e))
+	auto* ServerShell = smart_cast<CSE_Shell*>(e);
+	if (!ServerShell || !inherited::net_Spawn(e))
 	{
 		return false;
 	}
 
-	if (CSE_Shell* se = smart_cast<CSE_Shell*>(e))
+	RefreshPoint = ServerShell->weapon_id != ALife::INVALID_OBJECT_ID;
+	const auto Source = ServerShell->weapon_id;
+	auto* Object = Source != ALife::INVALID_OBJECT_ID ? Level().Objects.net_Find(Source) : nullptr;
+	SourceWeapon = Object ? Object->cast_weapon() : nullptr;
+
+	if (HasExplicitVelocities(ServerShell->weapon_id, ServerShell->eject_speed))
 	{
-		params.weapon_id = se->weapon_id;
-		params.dir = se->eject_dir;
-		params.lin_vel = se->parent_vel;
-		params.speed = se->eject_speed;
-		params.dispersion = se->eject_dispersion_angle;
+		LinearVelocity = ServerShell->parent_vel;
+		AngularVelocity = ServerShell->eject_dir;
+	}
+	else
+	{
+		LinearVelocity.random_dir(ServerShell->eject_dir, deg2rad(ServerShell->eject_dispersion_angle));
+		LinearVelocity.mul(ServerShell->eject_speed * Random.randF(.8f, 1.2f)).add(ServerShell->parent_vel);
+		AngularVelocity.random_dir().mul(Random.randF(10.f, MaxSpin));
 	}
 
-	bounce = .5f;
-	bounce_vel = 0.4f;
-
-	CPhysicsShell* ph_shell = PPhysicsShell();
-	ph_shell->DisableCharacterCollision();
-	ph_shell->SetAirResistance(0.f, 0.f);
-	ph_shell->set_DynamicLimits(default_l_limit, max_spin);
-	ph_shell->SetSmall();
-	ph_shell->set_ObjectContactCallback(ContactCallback);
-	need_eject = true;
+	CPhysicsShell* Physics = PPhysicsShell();
+	Physics->DisableCharacterCollision();
+	Physics->SetAirResistance(0.f, 0.f);
+	Physics->set_DynamicLimits(default_l_limit, std::max(MaxSpin, AngularVelocity.magnitude()));
+	Physics->SetSmall();
+	Physics->set_ObjectContactCallback(ContactCallback);
+	NeedEject = true;
 
 	return true;
 }
 
 void CShell::UpdateCL()
 {
-	if (need_eject)
+	if (NeedEject)
 	{
 		Eject();
-		need_eject = false;
+		NeedEject = false;
 	}
 
 	inherited::UpdateCL();
@@ -59,6 +70,15 @@ void CShell::PH_A_CrPr()
 
 void CShell::PH_B_CrPr()
 {
+}
+
+void CShell::net_Relcase(CObject* O)
+{
+	if (O == SourceWeapon)
+	{
+		SourceWeapon = nullptr;
+	}
+	inherited::net_Relcase(O);
 }
 
 void CShell::net_Destroy()
@@ -83,64 +103,46 @@ void CShell::ContactCallback(bool& do_collide, bool bo1, dContact& c, SGameMtl* 
 		return;
 	}
 
-	c.surface.bounce = shell->bounce;
-	c.surface.bounce_vel = shell->bounce_vel;
+	c.surface.bounce = 0.5f;
+	c.surface.bounce_vel = 0.4f;
 	c.surface.mode |= dContactBounce;
 }
 
 void CShell::Eject()
 {
-	if (CPhysicsShell* physic_shell = PPhysicsShell())
+	auto* Physics = PPhysicsShell();
+	if (!Physics)
 	{
-		if (auto p_sync_obj = PHGetSyncItem(0))
+		return;
+	}
+
+	if (auto* Weapon = SourceWeapon)
+	{
+		if (auto* Sync = RefreshPoint ? PHGetSyncItem(0) : nullptr)
 		{
-			if (auto object = Level().Objects.net_Find(params.weapon_id))
+			SPHNetState State;
+			Sync->get_State(State);
+			State.position = Weapon->GetShellEjectionPoint(cNameSect(), true);
+			State.previous_position = State.position;
+			Sync->set_State(State);
+		}
+
+		CObject* Owner = Weapon->H_Root();
+		if (!g_dedicated_server && Owner->cast_actor())
+		{
+			auto* ShellROS = renderable_ROS();
+			auto* ActorROS = Owner->renderable_ROS();
+			if (ShellROS && ActorROS)
 			{
-				if (auto weapon = object->cast_weapon())
-				{
-					SPHNetState state;
-					p_sync_obj->get_State(state);
-
-					Fvector shell_point = weapon->GetShellEjectionPoint(cNameSect(), true);
-					state.position = shell_point;
-					state.previous_position = shell_point;
-
-					p_sync_obj->set_State(state);
-
-					CObject* Owner = weapon->H_Root();
-					if (!g_dedicated_server && Owner->cast_actor())
-					{
-						auto* ShellROS = renderable_ROS();
-						auto* ActorROS = Owner->renderable_ROS();
-						if (ShellROS && ActorROS)
-						{
-							ShellROS->update_smooth(this);
-							std::copy_n(ActorROS->get_luminocity_hemi_cube(), 6, ShellROS->get_luminocity_hemi_cube());
-						}
-					}
-				}
+				ShellROS->update_smooth(this);
+				std::copy_n(ActorROS->get_luminocity_hemi_cube(), 6, ShellROS->get_luminocity_hemi_cube());
 			}
 		}
-
-		Fvector velocity = params.lin_vel;
-		Fvector spin = zero_vel;
-		if (params.weapon_id == ALife::INVALID_OBJECT_ID && params.speed == 0.f)
-		{
-			// A motion mark supplies the full angular velocity in the direction field.
-			spin = params.dir;
-			physic_shell->set_DynamicLimits(default_l_limit, std::max(max_spin, spin.magnitude()));
-		}
-		else if (params.weapon_id != ALife::INVALID_OBJECT_ID || params.speed > 0.f)
-		{
-			velocity.random_dir(params.dir, deg2rad(params.dispersion));
-			velocity.mul(params.speed * Random.randF(.8f, 1.2f)).add(params.lin_vel);
-			spin.random_dir().mul(Random.randF(10.f, max_spin));
-		}
-
-		physic_shell->Enable();
-		physic_shell->set_LinearVel(velocity);
-		physic_shell->set_AngularVel(spin);
-
-		Level().ShellManager().Push(this);
 	}
+
+	SourceWeapon = nullptr;
+	Physics->Enable();
+	Physics->set_LinearVel(LinearVelocity);
+	Physics->set_AngularVel(AngularVelocity);
+	Level().ShellManager().Push(this);
 }

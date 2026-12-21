@@ -267,13 +267,14 @@ protected:
 	bool HasReloadCasingMark(attachable_hud_item& Hud) const;
 	void EjectReloadShells(const motion_marks& Mark);
 	bool ScheduleShotCasing(const shared_str& Section);
-	
-	Fvector	ParentLinearVelocity()
+	void SpawnAnimatedShell(const shared_str& Section, const Fmatrix& Pose, const Fvector& Linear, const Fvector& Angular);
+
+	Fvector ParentLinearVelocity()
 	{
 		Fvector Velocity = zero_vel;
 		if (auto* Parent = H_Parent())
 		{
-			if (auto* Holder = smart_cast<CPhysicsShellHolder*>(Parent))
+			if (auto* Holder = Parent->cast_physics_shell_holder())
 			{
 				Holder->PHGetLinearVell(Velocity);
 			}
