@@ -276,7 +276,14 @@ void CAI_Bloodsucker::reinit()
 	//com_man().add_rotation_jump_data("run_turn_r_0","run_turn_r_1","run_turn_r_0","run_turn_r_1", PI - 0.01f, SControlRotationJumpData::eStopAtOnce | SControlRotationJumpData::eRotateOnce);
 	com_man().add_rotation_jump_data("run_turn_l_0","run_turn_l_1","run_turn_r_0","run_turn_r_1", PI_DIV_2);
 	
-	com_man().load_jump_data("boloto_jump_prepare",0, "boloto_jump_fly", "boloto_jump_end", u32(-1), MonsterMovement::eBloodsuckerVelocityParameterJumpGround,0);
+	// Only swamp bloodsucker models provide the scripted jump cycles.
+	auto* Animated = Visual()->dcast_PKinematicsAnimated();
+	HasJumpAnimations = Animated && Animated->ID_Cycle_Safe("boloto_jump_prepare") &&
+		Animated->ID_Cycle_Safe("boloto_jump_fly") && Animated->ID_Cycle_Safe("boloto_jump_end");
+	if (HasJumpAnimations)
+	{
+		com_man().load_jump_data("boloto_jump_prepare", nullptr, "boloto_jump_fly", "boloto_jump_end", u32(-1), MonsterMovement::eBloodsuckerVelocityParameterJumpGround, 0);
+	}
 
 	// save visual	
 	m_visual_default			= cNameVisual();
@@ -735,12 +742,23 @@ bool CAI_Bloodsucker::is_collision_off()
 }
 void CAI_Bloodsucker::jump(const Fvector &position, float factor)
 {
+	if (!HasJumpAnimations)
+	{
+		return;
+	}
+
 	com_man().script_jump	(position, factor);
 	sound().play			(MonsterSound::eMonsterSoundAggressive);
 }
 
 void CAI_Bloodsucker::set_drag_jump(CEntityAlive* e, const char* s, const Fvector &position, float factor)
 {
+	auto* Animated = Visual()->dcast_PKinematicsAnimated();
+	if (!HasJumpAnimations || !Animated || !Animated->ID_Cycle_Safe("boloto_attack_link_bone"))
+	{
+		return;
+	}
+
 	j_position = position;
 	j_factor = factor;
 	m_cob = e;

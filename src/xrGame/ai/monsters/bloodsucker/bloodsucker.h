@@ -129,6 +129,7 @@ private:
 	float					m_vampire_gain_health;
 	float					m_vampire_distance;
 	float					m_vis_state;
+	bool					HasJumpAnimations = false;
 	bool					m_drag_anim_jump;
 	bool					m_animated;
 	static void				animation_end_jump		(CBlend* B);
