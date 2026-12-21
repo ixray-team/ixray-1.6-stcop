@@ -173,18 +173,13 @@ void CBulletManager::FireShotmark (SBullet* bullet, const Fvector& vDir, const F
 		//на текущем актере отметок не ставим
 		if(Level().CurrentEntity() && Level().CurrentEntity()->ID() == R.O->ID()) return;
 
-		if (mtl_pair && !mtl_pair->m_pCollideMarks->empty() && ShowMark)
+		if (!g_dedicated_server && mtl_pair && !mtl_pair->m_pCollideMarks->empty() && ShowMark)
 		{
-			//добавить отметку на материале
-			Fvector p;
-			p.mad(bullet->bullet_pos,bullet->dir,R.range-0.01f);
-			if(!g_dedicated_server)
-				::Render->add_SkeletonWallmark	(	&R.O->renderable.xform, 
-													PKinematics(R.O->Visual()), 
-													&*mtl_pair->m_pCollideMarks,
-													p, 
-													bullet->dir, 
-													bullet->wallmark_size);
+			// The collision shape can lie beneath the skin and velocity has already been updated.
+			Fvector MarkDirection = vDir;
+			MarkDirection.normalize_safe(Fvector().sub(vEnd, bullet->bullet_pos));
+			::Render->add_SkeletonWallmark(&R.O->renderable.xform, PKinematics(R.O->Visual()),
+				&*mtl_pair->m_pCollideMarks, bullet->bullet_pos, MarkDirection, bullet->wallmark_size);
 		}
 
 	} 
