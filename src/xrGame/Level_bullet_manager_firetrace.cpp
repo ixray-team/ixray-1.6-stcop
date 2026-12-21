@@ -20,6 +20,7 @@
 #include "../xrCore/Collision/xr_collide_defs.h"
 #include "../xrEngine/xr_collide_form.h"
 #include "Weapon.h"
+#include "Shell.h"
 #include "ParticlesObject.h"
 #include "ai/monsters/basemonster/base_monster.h"
 #include "AnomalyZone.h"
@@ -37,6 +38,9 @@ extern float gCheckHitK;
 //return true-тестировать объект / false-пропустить объект
 bool CBulletManager::test_callback(const collide::ray_defs& rd, CObject* object, LPVOID params)
 {
+	if (smart_cast<CShell*>(object))
+		return false;
+
 	bullet_test_callback_data* pData = (bullet_test_callback_data*)params;
 	SBullet* bullet = pData->pBullet;
 
