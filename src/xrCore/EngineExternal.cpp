@@ -208,6 +208,12 @@ XRCORE_API CEngineExternal& EngineExternal()
 	return *g_pEngineExternal;
 }
 
+float CEngineExternal::GetViewportNear() const
+{
+	const float Value = READ_IF_EXISTS(pOptions, r_float, "render", "ViewportNear", 0.2f);
+	return Value >= 0.05f && Value <= 0.2f ? Value : 0.2f;
+}
+
 u32 CEngineExternal::GetFontAltasSize() const
 {
 	return READ_IF_EXISTS(pOptions, r_u32, "render", "FontAtlasSize", 4096);
