@@ -15,6 +15,7 @@
 #include "../xrSound/New/SoundMixerInternal.h"
 
 constexpr float CarDeferredStopFade = 0.1f;
+constexpr u32 IdleStartFadeDurationMs = 500;
 constexpr float MaxEngineStartDelayMs = 10000.f;
 // After a suspension sound starts, no wheel may start another one for this
 // long, so left and right hitting the limit together still sound like one knock.
@@ -35,17 +36,7 @@ static void SetBiquadParams(ref_sound& Sound, SoundShaderType Type, float Cutoff
 	Sound.set_shader_param(Type, "slope", ExhaustsSoundFilterSlope);
 }
 
-static void EnsureExhaustLowPass(ref_sound& Sound, bool& Attached, float CutoffHz)
-{
-	if (!Sound._p || Sound.slot() == 0 || Attached)
-		return;
-
-	Sound.add_shader(SoundShaderType::LowPass);
-	SetBiquadParams(Sound, SoundShaderType::LowPass, CutoffHz);
-	Attached = true;
-}
-
-static void SetPrimaryHighPass(ref_sound& Sound, bool& Attached, float CutoffHz, bool Enabled)
+static void SetFilter(ref_sound& Sound, bool& Attached, SoundShaderType Type, float CutoffHz, bool Enabled)
 {
 	if (!Sound._p || Sound.slot() == 0)
 		return;
@@ -54,14 +45,14 @@ static void SetPrimaryHighPass(ref_sound& Sound, bool& Attached, float CutoffHz,
 	{
 		if (!Attached)
 		{
-			Sound.add_shader(SoundShaderType::HighPass);
-			SetBiquadParams(Sound, SoundShaderType::HighPass, CutoffHz);
+			Sound.add_shader(Type);
+			SetBiquadParams(Sound, Type, CutoffHz);
 			Attached = true;
 		}
 	}
 	else if (Attached)
 	{
-		Sound.remove_shader(SoundShaderType::HighPass);
+		Sound.remove_shader(Type);
 		Attached = false;
 	}
 }
@@ -181,6 +172,7 @@ void CCar::SCarSound::SExhaustsSoundPosition::Destroy()
 	EngineStartFilter = SFilterState{};
 	EngineStopFilter = SFilterState{};
 	Enabled = false;
+	Inverted = false;
 	PositionResolved = false;
 	HasPosition = false;
 	LocalPosition.set(0.f, 0.f, 0.f);
@@ -188,6 +180,7 @@ void CCar::SCarSound::SExhaustsSoundPosition::Destroy()
 
 void CCar::SCarSound::Init()
 {
+	ResetIdleStartFade();
 	IKinematics* Kinematics = pcar->Visual() ? smart_cast<IKinematics*>(pcar->Visual()) : nullptr;
 	if (Kinematics == nullptr)
 	{
@@ -375,7 +368,9 @@ void CCar::SCarSound::Init()
 		// middle of the exhaust bones when the car config opts in.
 		if (ini->read_if_exists<bool>("car_sound", "exhaust_sound", false))
 		{
-			float CutoffHz = ini->read_if_exists<float>("car_sound", "exhaust_sound_cutoff", ExhaustsSoundCutoffDefaultHz);
+			const float RawCutoffHz = ini->read_if_exists<float>("car_sound", "exhaust_sound_cutoff", ExhaustsSoundCutoffDefaultHz);
+			ExhaustsSoundPosition.Inverted = std::isfinite(RawCutoffHz) && RawCutoffHz < 0.f;
+			float CutoffHz = ExhaustsSoundPosition.Inverted ? -RawCutoffHz : RawCutoffHz;
 			if (!std::isfinite(CutoffHz) || CutoffHz <= 0.f)
 				CutoffHz = ExhaustsSoundCutoffDefaultHz;
 			ExhaustsSoundPosition.CutoffHz = std::clamp(CutoffHz, ExhaustsSoundCutoffMinHz, ExhaustsSoundCutoffMaxHz);
@@ -418,9 +413,27 @@ void CCar::SCarSound::UpdateEngineVoiceFilters(ref_sound& Sound, ref_sound& Exha
 {
 	const bool CopyActive = ExhaustsSoundPosition.IsActive() && Exhaust._p && Exhaust.is_playing();
 	if (CopyActive)
-		EnsureExhaustLowPass(Exhaust, Filter.ExhaustLowPass, ExhaustsSoundPosition.CutoffHz);
+	{
+		if (ExhaustsSoundPosition.Inverted)
+		{
+			SetFilter(Exhaust, Filter.ExhaustHighPass, SoundShaderType::HighPass, ExhaustsSoundPosition.CutoffHz, true);
+			SetFilter(Exhaust, Filter.ExhaustLowPass, SoundShaderType::LowPass, ExhaustsSoundPosition.CutoffHz, false);
+		}
+		else
+		{
+			SetFilter(Exhaust, Filter.ExhaustLowPass, SoundShaderType::LowPass, ExhaustsSoundPosition.CutoffHz, true);
+			SetFilter(Exhaust, Filter.ExhaustHighPass, SoundShaderType::HighPass, ExhaustsSoundPosition.CutoffHz, false);
+		}
+	}
 
-	SetPrimaryHighPass(Sound, Filter.PrimaryHighPass, ExhaustsSoundPosition.CutoffHz, CopyActive);
+	SetPrimaryVoiceFilters(Sound, Filter, CopyActive);
+}
+
+void CCar::SCarSound::SetPrimaryVoiceFilters(ref_sound& Sound, SExhaustsSoundPosition::SFilterState& Filter, bool Enabled)
+{
+	const bool Inverted = ExhaustsSoundPosition.Inverted;
+	SetFilter(Sound, Filter.PrimaryHighPass, SoundShaderType::HighPass, ExhaustsSoundPosition.CutoffHz, Enabled && !Inverted);
+	SetFilter(Sound, Filter.PrimaryLowPass, SoundShaderType::LowPass, ExhaustsSoundPosition.CutoffHz, Enabled && Inverted);
 }
 
 void CCar::SCarSound::PlayEngineLoop(ref_sound& Sound, ref_sound& Exhaust, SExhaustsSoundPosition::SFilterState& Filter)
@@ -430,7 +443,7 @@ void CCar::SCarSound::PlayEngineLoop(ref_sound& Sound, ref_sound& Exhaust, SExha
 
 	const bool HasCopy = ExhaustsSoundPosition.IsActive() && Exhaust._p;
 	if (!HasCopy)
-		SetPrimaryHighPass(Sound, Filter.PrimaryHighPass, ExhaustsSoundPosition.CutoffHz, false);
+		SetPrimaryVoiceFilters(Sound, Filter, false);
 
 	Sound.play(pcar, sm_Looped | sm_NoOCC);
 	if (!Sound.is_playing())
@@ -456,7 +469,7 @@ void CCar::SCarSound::PlayEngineOneShot(ref_sound& Sound, ref_sound& Exhaust, SE
 
 	const bool HasCopy = ExhaustsSoundPosition.IsActive() && Exhaust._p;
 	if (!HasCopy)
-		SetPrimaryHighPass(Sound, Filter.PrimaryHighPass, ExhaustsSoundPosition.CutoffHz, false);
+		SetPrimaryVoiceFilters(Sound, Filter, false);
 
 	Sound.play(pcar, Flags);
 	if (!Sound.is_playing())
@@ -497,6 +510,38 @@ void CCar::SCarSound::StopStarterVoice()
 	{
 		StopEngineVoice(snd_engine_start, ExhaustsSoundPosition.EngineStart);
 	}
+}
+
+void CCar::SCarSound::ResetIdleStartFade()
+{
+	IdleStartFadePending = false;
+	IdleStartFadeActive = false;
+	IdleStartFadeStartTime = 0;
+}
+
+float CCar::SCarSound::UpdateIdleStartFade(bool IdlePlaying)
+{
+	if (IdleStartFadePending)
+	{
+		if (!IdlePlaying)
+			return 0.f;
+
+		IdleStartFadePending = false;
+		IdleStartFadeActive = true;
+		IdleStartFadeStartTime = Device.dwTimeGlobal;
+	}
+
+	if (!IdleStartFadeActive)
+		return 1.f;
+
+	const u32 ElapsedMs = Device.dwTimeGlobal - IdleStartFadeStartTime;
+	if (ElapsedMs >= IdleStartFadeDurationMs)
+	{
+		IdleStartFadeActive = false;
+		return 1.f;
+	}
+
+	return float(ElapsedMs) / float(IdleStartFadeDurationMs);
 }
 
 void CCar::SCarSound::SetEngineLoopFrequency(ref_sound& Sound, ref_sound& Exhaust, float Frequency)
@@ -702,8 +747,9 @@ void CCar::SCarSound::UpdateDrive()
 	// also recovers if the first play happened while the sound was suspended
 	// during level loading. During a normal start the starter sequence owns the
 	// delay, so do not start the loops before engine_start_delay has elapsed.
-	if (pcar->b_engine_on &&
-		(eCarSound != sndStarting || time_state_start + engine_start_delay < Device.dwTimeGlobal))
+	const bool EngineLoopsAllowed = pcar->b_engine_on &&
+		(eCarSound != sndStarting || time_state_start + engine_start_delay < Device.dwTimeGlobal);
+	if (EngineLoopsAllowed)
 	{
 		auto PlayLoop = [this](ref_sound& sound)
 		{
@@ -812,7 +858,8 @@ void CCar::SCarSound::UpdateDrive()
 		{
 			idle_vol = sqrtf(1.f - pcar->m_engine_idle_volume_scale);
 			SetEngineLoopFrequency(snd_idle, ExhaustsSoundPosition.Idle, 1.5f - 0.5f * sqrtf(pcar->m_engine_idle_volume_scale));
-			SetEngineVoiceVolume(snd_idle, ExhaustsSoundPosition.Idle, ExhaustsSoundPosition.IdleFilter, sqrtf(pcar->m_engine_idle_volume_scale) * volume);
+			const float IdleStartFade = UpdateIdleStartFade(EngineLoopsAllowed && snd_idle.is_playing());
+			SetEngineVoiceVolume(snd_idle, ExhaustsSoundPosition.Idle, ExhaustsSoundPosition.IdleFilter, sqrtf(pcar->m_engine_idle_volume_scale) * volume * IdleStartFade);
 			SetEngineVoicePosition(snd_idle, ExhaustsSoundPosition.Idle);
 		}
 		else
@@ -1123,6 +1170,7 @@ void CCar::SCarSound::SwitchOn()
 void CCar::SCarSound::Destroy()
 {
 	SwitchOff();
+	ResetIdleStartFade();
 	snd_engine.destroy	();
 	ExhaustsSoundPosition.Destroy();
 	//snd_engine_exhaust.destroy();
@@ -1166,12 +1214,17 @@ void CCar::SCarSound::Destroy()
 void CCar::SCarSound::SwitchOff()
 {
 	eCarSound=sndOff;
+	ResetIdleStartFade();
 	pcar->processing_deactivate();
 }
 
 void CCar::SCarSound::Start()
 {
 	VERIFY(!physics_world()->Processing());
+	ResetIdleStartFade();
+	// Start the idle fade only for an actual engine start. Restoring a running
+	// engine calls Drive() directly and keeps the idle loop at full target gain.
+	IdleStartFadePending = true;
 	if(eCarSound==sndOff) SwitchOn();
 	SwitchState(sndStarting);
 
@@ -1190,6 +1243,7 @@ void CCar::SCarSound::Start()
 void CCar::SCarSound::StopSounds(ESoundState new_state)
 {
 	VERIFY(!physics_world()->Processing());
+	ResetIdleStartFade();
 	StopStarterVoice();
 	if (eCarSound == sndOff)
 		return;

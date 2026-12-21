@@ -1370,7 +1370,9 @@ virtual void ApplyDamage(u16 level);
 			struct SFilterState
 			{
 				bool						PrimaryHighPass = false;
+				bool						PrimaryLowPass = false;
 				bool						ExhaustLowPass = false;
+				bool						ExhaustHighPass = false;
 			};
 
 			ref_sound					Engine							;
@@ -1381,6 +1383,7 @@ virtual void ApplyDamage(u16 level);
 			ref_sound					EngineStop						;
 			Fvector						LocalPosition{};
 			float						CutoffHz = 300.f;
+			bool						Inverted = false;
 			SFilterState				EngineFilter{};
 			SFilterState				IdleFilter{};
 			SFilterState				DecelFilter{};
@@ -1396,6 +1399,9 @@ virtual void ApplyDamage(u16 level);
 			bool	IsActive			() const { return Enabled && PositionResolved && HasPosition; }
 		};
 		SExhaustsSoundPosition ExhaustsSoundPosition;
+		bool						IdleStartFadePending = false;
+		bool						IdleStartFadeActive = false;
+		u32							IdleStartFadeStartTime = 0;
 
 		enum ESoundState
 		{
@@ -1413,6 +1419,7 @@ virtual void ApplyDamage(u16 level);
 		void	SetSoundPosition	(ref_sound	&snd)			;
 		void	SetEngineSoundPosition	(ref_sound &snd)		;
 		void	UpdateEngineVoiceFilters(ref_sound& Sound, ref_sound& Exhaust, SExhaustsSoundPosition::SFilterState& Filter);
+		void	SetPrimaryVoiceFilters(ref_sound& Sound, SExhaustsSoundPosition::SFilterState& Filter, bool Enabled);
 		void	PlayEngineLoop		(ref_sound& Sound, ref_sound& Exhaust, SExhaustsSoundPosition::SFilterState& Filter);
 		void	PlayEngineOneShot	(ref_sound& Sound, ref_sound& Exhaust, SExhaustsSoundPosition::SFilterState& Filter, float Volume, u32 Flags);
 		void	StopEngineVoice		(ref_sound& Sound, ref_sound& Exhaust);
@@ -1420,6 +1427,8 @@ virtual void ApplyDamage(u16 level);
 		void	SetEngineLoopFrequency(ref_sound& Sound, ref_sound& Exhaust, float Frequency);
 		void	SetEngineVoiceVolume	(ref_sound& Sound, ref_sound& Exhaust, SExhaustsSoundPosition::SFilterState& Filter, float Volume);
 		void	SetEngineVoicePosition	(ref_sound& Sound, ref_sound& Exhaust);
+		void	ResetIdleStartFade	()							;
+		float	UpdateIdleStartFade	(bool IdlePlaying)			;
 		void RecordSuspensionTravel(SWheel& Wheel, float Distance, const Fvector& LocalPos);
 		void UpdateSuspensionSounds();
 		void	SwitchOff			()							;
