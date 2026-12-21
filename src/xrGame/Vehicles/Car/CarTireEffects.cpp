@@ -183,8 +183,7 @@ bool CCar::AreWheelsSpinningForSplash()
 		if (!Wheel.joint || !Wheel.joint->bActive)
 			continue;
 
-		const float Radius = Wheel.radius > 0.f ? Wheel.radius : 0.3f;
-		if (std::abs(Wheel.GetDriveAngleRate()) * Radius > WaterParticleMinSpeed)
+		if (Wheel.GetSurfaceSpeed() > WaterParticleMinSpeed)
 		{
 			return true;
 		}
@@ -192,14 +191,14 @@ bool CCar::AreWheelsSpinningForSplash()
 	return false;
 }
 
-void CCar::UpdateWheelWaterSplash(SWheel& Wheel, CPhysicsElement* Element, const Fvector& Center, float Radius,
+void CCar::UpdateWheelWaterSplash(SWheel& Wheel, CPhysicsElement* Element, const Fvector& Center,
 	float WaterY, u16 WaterMaterialIdx, float Immersion, float Speed, IKinematics* Kinematics)
 {
 	// A physics contact with the water surface only exists while a wheel
 	// crosses it, so a car driving in water would otherwise splash only
 	// on entry. Keep spawning the wheel/water collision effect while the
 	// wheel is submerged and either the car or the wheel is moving.
-	const float WheelSurfaceSpeed = std::abs(Wheel.GetDriveAngleRate()) * Radius;
+	const float WheelSurfaceSpeed = Wheel.GetSurfaceSpeed();
 	if ((Speed > WaterParticleMinSpeed || WheelSurfaceSpeed > WaterParticleMinSpeed)
 		&& Immersion > WaterParticleMinImmersion
 		&& Device.dwTimeGlobal >= Wheel.WaterParticleTime)
@@ -411,9 +410,7 @@ bool CCar::BuildGrassTrampleBox(SGrassTrampleBox& Box, bool& ShouldCommit)
 		if (!std::isfinite(Hub.x) || !std::isfinite(Hub.y) || !std::isfinite(Hub.z))
 			continue;
 
-		// The logical radius follows the damage stage together with the
-		// collision cylinder, so the hub minus it is the ground under the wheel
-		// for a sound and for a broken tyre alike.
+		// Estimate ground height from the current collision shape.
 		float Radius = Wheel.radius;
 		if (!std::isfinite(Radius) || Radius <= 0.f)
 			Radius = 0.3f;

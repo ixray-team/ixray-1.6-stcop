@@ -147,13 +147,16 @@ void CCar::SDoor::Init()
 	float OpenTorqueFactor = pcar->m_doors_torque_factor;
 	float HoldTorqueFactor = pcar->m_doors_hold_factor;
 	float OpenVelFactor = pcar->m_doors_vel_factor;
+	float LinearFactor = pcar->DoorsLinearFactor;
+	float AngularFactor = pcar->DoorsAngularFactor;
 	hold_at_speed = pcar->m_doors_hold_at_speed;
 	// The [doors] table (and the veh_base_doors section it inherits from) is
 	// the default for every leaf; a [bone_name] line below still overrides it.
 	no_deactivate = pcar->m_doors_no_deactivate;
 	dist_to_door_avlbl = pcar->m_doors_use_distance;
-	non_enterable = pcar->m_doors_non_enterable;
-	non_exitable = pcar->m_doors_non_exitable;
+	NoEntryExit = pcar->DoorsNoEntryExit;
+	NoOpenInside = pcar->DoorsNoOpenInside;
+	NoOpenOutside = pcar->DoorsNoOpenOutside;
 	spring_loaded_door = pcar->m_doors_spring_loaded;
 	broken_door_handle = pcar->m_doors_broken_door_handle;
 	lamba_door = pcar->m_doors_lamba_door;
@@ -172,11 +175,12 @@ void CCar::SDoor::Init()
 		OpenTorqueFactor = ini->read_if_exists<float>(bone_name, "open_torque_factor", OpenTorqueFactor);
 		HoldTorqueFactor = ini->read_if_exists<float>(bone_name, "hold_torque_factor", HoldTorqueFactor);
 		OpenVelFactor = ini->read_if_exists<float>(bone_name, "open_vel_factor", OpenVelFactor);
+		LinearFactor = ini->read_if_exists<float>(bone_name, "linear_factor", LinearFactor);
+		AngularFactor = ini->read_if_exists<float>(bone_name, "angular_factor", AngularFactor);
 
-		if (ini->line_exist(bone_name, "non_enterable"))
-			non_enterable = !!ini->r_bool(bone_name, "non_enterable");
-		if (ini->line_exist(bone_name, "non_exitable"))
-			non_exitable = !!ini->r_bool(bone_name, "non_exitable");
+		NoEntryExit = ini->read_if_exists<bool>(bone_name, "no_entry_exit", NoEntryExit);
+		NoOpenInside = ini->read_if_exists<bool>(bone_name, "no_open_inside", NoOpenInside);
+		NoOpenOutside = ini->read_if_exists<bool>(bone_name, "no_open_outside", NoOpenOutside);
 		if (ini->line_exist(bone_name, "spring_loaded"))
 			spring_loaded_door = !!ini->r_bool(bone_name, "spring_loaded");
 		if (ini->line_exist(bone_name, "hold_at_speed"))
@@ -434,26 +438,18 @@ void CCar::SDoor::Init()
 	// The opening direction depends on pos_open, so select the real open
 	// limit explicitly instead of assuming default_opened_angle is always it.
 	spring_opened_angle = (pos_open > 0.f) ? default_closed_angle : default_opened_angle;
-	joint->PSecond_element()->SetAirResistance(0, 0);
-	if (ini != nullptr && bone_name != nullptr && ini->section_exist(bone_name))
-	{
-		if (ini->line_exist(bone_name, "linear_factor") && ini->line_exist(bone_name, "angular_factor"))
-		{
-			default_lin_resist = default_k_l * ini->r_float(bone_name, "linear_factor");
-			default_ang_resist = default_k_w * ini->r_float(bone_name, "angular_factor");
-			joint->PSecond_element()->SetAirResistance(default_lin_resist, default_ang_resist);
-		}
-	}
+	default_lin_resist = default_k_l * LinearFactor;
+	default_ang_resist = default_k_w * AngularFactor;
+	joint->PSecond_element()->SetAirResistance(default_lin_resist, default_ang_resist);
 	saved_mass = joint->PSecond_element()->getMass();
 	Fvector shoulder;
 
 	shoulder.sub(door_transform.c,joint->PSecond_element()->mass_Center());
 	torque=shoulder.magnitude()*joint->PSecond_element()->getMass()*OpenTorqueFactor*10.f;
-	// A zero-velocity hinge motor with this force limit acts as static
-	// friction for an open door. Air resistance (linear_factor/angular_factor)
-	// only damps movement and cannot hold a door on a slope.
+	// A spring-loaded door holds with its opening torque. Only ordinary doors
+	// use configurable static friction to resist gravity on slopes.
 	clamp(HoldTorqueFactor, 0.f, 10.f);
-	hold_torque=torque*HoldTorqueFactor;
+	hold_torque = spring_loaded_door ? torque : torque * HoldTorqueFactor;
 	a_vel=M_PI*OpenVelFactor;
 	state=opened;
 //	Close();
@@ -672,8 +668,7 @@ void CCar::SDoor::Update()
 			}
 			case opened:
 			{
-				// non_enterable/non_exitable only restrict entry and exit; they
-				// must not affect the door physics or prevent it from closing.
+				// Access flags do not affect the spring motor.
 				if (spring_loaded_door)
 				{
 					// The hard hinge limit is the target, not opened_angle:
@@ -1819,7 +1814,7 @@ bool CCar::SDoor::IsInArea(const Fvector& pos,const Fvector& dir)
 bool CCar::SDoor::CanExit(const Fvector& pos, const Fvector& dir, bool& DirectHit)
 {
 	DirectHit = false;
-	if ((state == closed && joint) || pcar->GetTrunkBone() == bone_id || non_exitable)
+	if ((state == closed && joint) || pcar->GetTrunkBone() == bone_id || NoEntryExit)
 	{
 		return false;
 	}
@@ -1837,7 +1832,7 @@ bool CCar::SDoor::CanExit(const Fvector& pos, const Fvector& dir, bool& DirectHi
 	return DirectHit || ((state == opened || state == opening || state == broken) && IsExitThroughDoor(pos, dir));
 }
 
-bool CCar::SDoor::RayHitsClosedDoor(const Fvector& Pos, const Fvector& Dir)
+bool CCar::SDoor::RayHitsClosedDoor(const Fvector& Pos, const Fvector& Dir, float* HitDistance)
 {
 	IKinematics* K = PKinematics(pcar->Visual());
 	if (!K || bone_id >= K->LL_BoneCount())
@@ -1874,7 +1869,8 @@ bool CCar::SDoor::RayHitsClosedDoor(const Fvector& Pos, const Fvector& Dir)
 	Current.transform_tiny(ModelPos, LocalPos);
 	Current.transform_dir(ModelDir, LocalDir);
 
-	const float Range = pcar->Radius() * 2.f;
+	float Range = pcar->Radius() * 2.f;
+	bool Found = false;
 	const u16 BoneCount = K->LL_BoneCount();
 	for (u16 Bone = 0; Bone < BoneCount; ++Bone)
 	{
@@ -1886,11 +1882,17 @@ bool CCar::SDoor::RayHitsClosedDoor(const Fvector& Pos, const Fvector& Dir)
 		IKinematics::pick_result Hit;
 		if (K->PickBone(Fidentity, Hit, Range, ModelPos, ModelDir, Bone) && Hit.dist > 0.f && Hit.dist < Range)
 		{
-			return true;
+			if (!HitDistance)
+			{
+				return true;
+			}
+			Range = Hit.dist;
+			*HitDistance = Range;
+			Found = true;
 		}
 	}
 
-	return false;
+	return Found;
 }
 
 void CCar::SDoor::BuildExitArea()
@@ -2473,7 +2475,7 @@ bool CCar::SDoor::CanEnter(const Fvector& pos,const Fvector& dir,const Fvector& 
 	// door while the crosshair still looks through the opening. The body point stays
 	// for low cars and third-person views.
 	const bool Enterable = state == opening || state == closing || state == opened || state == broken || !joint;
-	if (!Enterable || pcar->GetTrunkBone() == bone_id || non_enterable)
+	if (!Enterable || pcar->GetTrunkBone() == bone_id || NoEntryExit)
 		return false;
 
 	// A rigid door with pickable collision is entered only when the camera ray
@@ -2734,7 +2736,7 @@ bool CCar::HasOpenNormalDoor() const
 		// outside, even if an old save left a non-closed state on it.
 		if (Door.joint == nullptr)
 			continue;
-		if (Door.non_enterable || Door.non_exitable)
+		if (Door.NoEntryExit)
 			continue;
 
 		if (Door.state != SDoor::closed)
@@ -2748,8 +2750,7 @@ void CCar::CloseEnterableDoors()
 {
 	// Entering a car in third person closes every door the actor could use to
 	// get in, not only the one he aimed at: several open leaves around the
-	// cabin look broken once the actor is already inside. non_exitable only
-	// hides a door from the exit search, so such a door is closed as well.
+	// cabin look broken once the actor is already inside.
 	const u16 TrunkBone = GetTrunkBone();
 
 	for (auto& DoorEntry : m_doors)
@@ -2761,7 +2762,7 @@ void CCar::CloseEnterableDoors()
 			continue;
 		if (Door.bone_id == BI_NONE || Door.bone_id == TrunkBone)
 			continue;
-		if (Door.non_enterable)
+		if (Door.NoEntryExit || !CanOperateDoor(Door, true))
 			continue;
 		// Close() has no broken branch: a destroyed leaf is already out of the
 		// way and must not be driven by a dead motor.
@@ -2909,6 +2910,28 @@ CCar::SDoor* CCar::FindInsideDoor(const Fvector& LookPos, const Fvector& LookDir
 	return Nearest;
 }
 
+bool CCar::CanOperateDoor(const SDoor& Door, bool Inside) const
+{
+	if (Inside ? Door.NoOpenInside : Door.NoOpenOutside)
+	{
+		return false;
+	}
+
+	// A recursive chain moves as one unit. Another handle must not bypass a lock.
+	if (Door.recursive_door)
+	{
+		for (const auto& Entry : m_doors_recurs)
+		{
+			const SDoor& Leaf = *Entry.second;
+			if (Inside ? Leaf.NoOpenInside : Leaf.NoOpenOutside)
+			{
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
 CCar::EDoorAction CCar::GetInsideDoorAction(const Fvector& look_pos, const Fvector& look_dir)
 {
 	// The in-cabin door path exists only for the seat occupant in the first
@@ -2924,9 +2947,7 @@ CCar::EDoorAction CCar::GetInsideDoorAction(const Fvector& look_pos, const Fvect
 	if (door->recursive_door)
 		return EDoorAction::None;
 
-	// Use() refuses a non_enterable door while the actor is inside. non_exitable
-	// only limits the exit and does not block the door itself.
-	if (door->non_enterable)
+	if (!CanOperateDoor(*door, true))
 		return EDoorAction::None;
 
 	switch (door->state)
@@ -2960,10 +2981,10 @@ bool CCar::CanExitFromInside(const Fvector& look_pos, const Fvector& look_dir)
 	if (m_doors.empty())
 		return true;
 
-	// A non-enterable leaf still consumes use. Recursive chains and broken
+	// A locked leaf still consumes use. Recursive chains and broken
 	// doors let the occupant fall through to Exit().
 	SDoor* door = FindInsideDoor(look_pos, look_dir);
-	if (door != nullptr && !door->recursive_door && door->state != SDoor::broken)
+	if (door != nullptr && door->state != SDoor::broken && (!door->recursive_door || !CanOperateDoor(*door, true)))
 		return false;
 
 	return FindExitDoor(look_pos, look_dir) != nullptr;
@@ -2993,12 +3014,17 @@ bool CCar::GetOutsideDoorAction(const Fvector& look_pos, const Fvector& look_dir
 		// A rigid door has no open/close action. It is a normal entry door
 		// when CanEnter() accepts the aim: a collision hit for a door with
 		// pickable collision, or the old visual-centre cone otherwise.
-		if (door->recursive_door || door->non_enterable)
+		if (door->recursive_door || door->NoEntryExit)
 			return false;
-		if (!door->CanEnter(look_pos, look_dir, look_pos))
+		if (GetEnterDoor(look_pos, look_dir, look_pos, door) != door)
 			return false;
 
 		action = EDoorAction::Enter;
+		return true;
+	}
+
+	if (!CanOperateDoor(*door, false))
+	{
 		return true;
 	}
 
@@ -3009,14 +3035,6 @@ bool CCar::GetOutsideDoorAction(const Fvector& look_pos, const Fvector& look_dir
 		action = (b_all_recurs_opened || AreRecursiveDoorsOpened()) ? EDoorAction::Close : EDoorAction::Open;
 		return true;
 	}
-
-	// CCar::Use() toggles a door from outside only when it is exitable or
-	// explicitly allowed to be opened from outside (non_enterable). While the
-	// car already has a driver, only non_enterable still blocks the door.
-	const bool CanUseDoor = Owner() ? !door->non_enterable
-	                                : (!door->non_exitable || door->non_enterable);
-	if (!CanUseDoor)
-		return true;
 
 	switch (door->state)
 	{
@@ -3187,11 +3205,20 @@ CCar::SDoor* CCar::GetNearestDoor(Fvector look_pos, Fvector look_dir, bool speci
 		{
 			return nullptr;
 		}
-		door = Get_Door(Bone);
+		door = Get_Door(Bone, !Owner() && !special && door_bone_id != m_bone_trunk);
+		if (door && !door->joint)
+		{
+			// A rigid doorway has no toggle, but its passage restriction still applies.
+			return door;
+		}
 	}
 
 	if(door)
 	{
+		if (!CanOperateDoor(*door, Owner() != nullptr))
+		{
+			return special ? nullptr : door;
+		}
 		if(door->recursive_door)
 		{
 			if(special)
@@ -3238,9 +3265,6 @@ CCar::SDoor* CCar::GetNearestDoor(Fvector look_pos, Fvector look_dir, bool speci
 		}
 	}
 
-	if(door && special && Owner() && door->non_enterable)
-		return NULL;
-
 	return door;
 }
 
@@ -3257,6 +3281,10 @@ bool CCar::TryTrunk()
 	{
 		SDoor& Trunk = DoorIt->second;
 		UseDistance = Trunk.dist_to_door_avlbl;
+		if (Trunk.joint && (Trunk.state == SDoor::closed || Trunk.state == SDoor::closing) && !CanOperateDoor(Trunk, false))
+		{
+			return false;
+		}
 
 		// A recursive trunk must not bypass the configured door sequence.
 		// A jointed trunk is usable once the chain opened its lid; a rigid
@@ -3750,7 +3778,7 @@ CCar::SDoor* CCar::GetFallbackExitDoor()
 		SDoor& Door = DoorEntry.second;
 		if (DoorEntry.first == m_bone_trunk)
 			continue;
-		if (Door.non_exitable)
+		if (Door.NoEntryExit)
 			continue;
 
 		if (Door.joint != nullptr)
@@ -3771,7 +3799,7 @@ CCar::SDoor* CCar::GetFallbackExitDoor()
 	if (Rigid != nullptr)
 		return Rigid;
 
-	return &m_doors.begin()->second;
+	return nullptr;
 }
 
 void CCar::RecalculateExitPosition()
@@ -3813,9 +3841,13 @@ CCar::SDoor* GNearestDoor(CCar* pcar, xr_map<u16,CCar::SDoor> &doors, bool SkipB
 			CCar::SDoor& Door = I->second;
 			if (Door.bone_id == BI_NONE) continue;
 			if (Door.bone_id == TrunkBone) continue;
-			if (Door.non_enterable) continue;
-			if (Door.non_exitable) continue;
+			if (Door.NoEntryExit) continue;
 			if ((Door.joint != nullptr) != Jointed) continue;
+			if (Jointed && !pcar->CanOperateDoor(Door, true) && Door.state != CCar::SDoor::broken &&
+				(Door.state != CCar::SDoor::opened || !Door.IsFullyOpen()))
+			{
+				continue;
+			}
 			if (Jointed && SkipBusyGroups &&
 				(Door.state == CCar::SDoor::closed || Door.state == CCar::SDoor::closing) &&
 				!Door.CanStartOpening())

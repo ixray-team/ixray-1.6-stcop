@@ -679,11 +679,9 @@ public:
 		typedef		CDamagableHealthItem inherited;
 		u16									bone_id				;
 		bool								inited				;
+		// Current collision radius for rolling and effects.
 		float								radius				;
-		float								radius_factor		;
-		// Geometry radius captured at Init() and the multiplier applied at zero
-		// health. Both the collision cylinder and the logical wheel radius
-		// shrink while the wheel is broken.
+		// Original geometry radius for drive/brake calibration and repair.
 		float								collision_radius	;
 		float								broken_radius_factor;
 		// Allowed play in degrees at zero health. A broken wheel rocks this far
@@ -834,6 +832,7 @@ public:
 				void			SetSteerHiLimit							(float hi)																						;
 				void			SetSteerLimits							(float hi,float lo)																				;
 				float			GetDriveAngleRate();
+				float			GetSurfaceSpeed();
 				float			GetSteerAngleRate();
 				float			GetSteerAngle();
 				void			Neutral();
@@ -848,13 +847,8 @@ public:
 					wheel_all	   = wheel | wheel_drive | wheel_breaking | wheel_steering
 				};
 				Flags32 WheelFlags;
-				// Applies broken_radius_factor to both the collision cylinder
-				// and the logical SWheel::radius, and restores them.
 				void			UpdateWheelSize	();
-				// Unbroken logical radius. radius shrinks while the wheel is
-				// broken, so cached drive/brake calibration must use this
-				// value instead.
-				float			NominalRadius	() const;
+				float			RadiusRatio		(float ReferenceRadius) const;
 				// Current play in radians for both axes perpendicular to the
 				// spin: nonzero only while the wheel is broken and loaded, so
 				// the ODE hinge, the axis1 stops and the post-step projection
@@ -879,7 +873,7 @@ public:
 			car=acar;
 			joint=NULL;
 			inited=false;
-			radius_factor = 1.f;
+			radius = 0.f;
 			collision_radius = 0.f;
 			broken_radius_factor = 1.f;
 			broken_axis_play = 1.f;
@@ -952,7 +946,7 @@ public:
 		float			hand_break_torque_base			;
 		float			break_torque					;
 		float			hand_break_torque				;
-		void		 Init			()					;
+		void		 Init			(float BrakeRadius);
 		void		 Break			(float k)			;
 		void		 HandBreak		(float k)			;
 		void		 Neutral		()					;
@@ -1005,8 +999,9 @@ public:
 		float			a_vel;
 		float			pos_open;
 
-		bool			non_enterable;
-		bool			non_exitable;
+		bool			NoEntryExit = false;
+		bool			NoOpenInside = false;
+		bool			NoOpenOutside = false;
 		bool			broken_door_handle;
 		bool			spring_loaded_door;
 		bool			hold_at_speed;
@@ -1120,7 +1115,7 @@ virtual void ApplyDamage(u16 level);
 		bool IsInArea(const Fvector& pos,const Fvector& dir);
 		bool IsFront (const Fvector& pos,const Fvector& dir);
 		bool CanExit(const Fvector& pos, const Fvector& dir, bool& DirectHit);
-		bool RayHitsClosedDoor(const Fvector& Pos, const Fvector& Dir);
+		bool RayHitsClosedDoor(const Fvector& Pos, const Fvector& Dir, float* HitDistance = nullptr);
 		bool TestPass(const Fvector& pos,const Fvector& dir);
 		bool IsExitThroughDoor(const Fvector& pos,const Fvector& dir);
 		void BuildExitArea();
@@ -1206,8 +1201,6 @@ virtual void ApplyDamage(u16 level);
 			ExitArea.invalidate();
 			ExitAreaValid = false;
 
-			non_enterable = false;
-			non_exitable = false;
 			broken_door_handle = false;
 			spring_loaded_door = false;
 			hold_at_speed = false;
@@ -1536,12 +1529,15 @@ private:
 	float					m_doors_hold_factor = 1.f;
 	bool					m_doors_hold_at_speed = false;
 	float					m_doors_vel_factor = 1.f;
+	float					DoorsLinearFactor = 0.f;
+	float					DoorsAngularFactor = 0.f;
 	// Defaults for every door of the car; a door bone section may override
 	// each of them.
 	bool					m_doors_no_deactivate = false;
 	float					m_doors_use_distance = 3.f;
-	bool					m_doors_non_enterable = false;
-	bool					m_doors_non_exitable = false;
+	bool					DoorsNoEntryExit = false;
+	bool					DoorsNoOpenInside = false;
+	bool					DoorsNoOpenOutside = false;
 	bool					m_doors_spring_loaded = false;
 	bool					m_doors_broken_door_handle = false;
 	bool					m_doors_lamba_door = false;
@@ -1897,7 +1893,7 @@ IC	size_t				CurrentTransmission					(){return m_current_transmission_num;}
 	void LoadBoneMap									();
 	void LoadTireEffects									();
 	bool AreWheelsSpinningForSplash							();
-	void UpdateWheelWaterSplash							(SWheel& Wheel, CPhysicsElement* Element, const Fvector& Center, float Radius,
+	void UpdateWheelWaterSplash							(SWheel& Wheel, CPhysicsElement* Element, const Fvector& Center,
 		float WaterY, u16 WaterMaterialIdx, float Immersion, float Speed, IKinematics* Kinematics);
 	ETireSurface GetTireSurface							(u16 m1_id, u16 m2_id);
 	IWallMarkArray* GetTireWallmarks						(ETireSurface Surface);
@@ -2128,6 +2124,7 @@ public:
 	// A rigid door without a physics joint returns Enter instead of Open.
 	bool					GetOutsideDoorAction	(const Fvector& look_pos, const Fvector& look_dir, EDoorAction& action);
 // 	bool					All_Doors_closed			();
+	bool CanOperateDoor(const SDoor& Door, bool Inside) const;
 	SDoor*					GetNearestDoor				(Fvector look_pos, Fvector look_dir, bool special = false);
 	// The door the actor is entering through: the aimed door when it accepts
 	// entry, otherwise the enterable door whose closed collision centre is

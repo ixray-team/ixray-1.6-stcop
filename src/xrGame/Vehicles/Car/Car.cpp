@@ -1386,28 +1386,39 @@ void CCar::ApplyBonePhysicsParams(IKinematics* K, CInifile* ini)
 {
 	for (auto& Bone : bone_map)
 	{
-		if (Bone.second.element)
+		if (CPhysicsElement* Element = Bone.second.element)
 		{
-			const char* b_name = K->LL_BoneName_dbg(Bone.second.element->m_SelfID);
+			const char* b_name = K->LL_BoneName_dbg(Element->m_SelfID);
 			if (ini->section_exist(b_name))
 			{
-				if (ini->line_exist(b_name, "linear_factor") && ini->line_exist(b_name, "angular_factor"))
+				// Hinged doors manage their own resistance and clear it when closed.
+				const auto DoorIt = m_doors.find(Element->m_SelfID);
+				const bool IsDoorLeaf = DoorIt != m_doors.end() && DoorIt->second.joint && DoorIt->second.joint->PSecond_element() == Element;
+				if (!IsDoorLeaf)
 				{
-					float linear_factor = default_k_l * ini->r_float(b_name, "linear_factor");
-					float angular_factor = default_k_w * ini->r_float(b_name, "angular_factor");
-					Bone.second.element->SetAirResistance(linear_factor, angular_factor);
+					float LinearFactor = 0.f;
+					float AngularFactor = 0.f;
+					const bool HasLinear = ini->r_float_nullable(b_name, "linear_factor", LinearFactor);
+					const bool HasAngular = ini->r_float_nullable(b_name, "angular_factor", AngularFactor);
+					if (HasLinear || HasAngular)
+					{
+						float Linear = 0.f;
+						float Angular = 0.f;
+						Element->GetAirResistance(Linear, Angular);
+						Element->SetAirResistance(HasLinear ? default_k_l * LinearFactor : Linear, HasAngular ? default_k_w * AngularFactor : Angular);
+					}
 				}
 				if (ini->line_exist(b_name, "linear_limit") && ini->line_exist(b_name, "angular_limit"))
 				{
 					float linear_limit = default_l_limit * ini->r_float(b_name, "linear_limit");
 					float angular_limit = default_w_limit * ini->r_float(b_name, "angular_limit");
-					Bone.second.element->set_DynamicLimits(linear_limit, angular_limit);
+					Element->set_DynamicLimits(linear_limit, angular_limit);
 				}
 				if (ini->line_exist(b_name, "linear_scale") && ini->line_exist(b_name, "angular_scale"))
 				{
 					float linear_scale = 1.01f * ini->r_float(b_name, "linear_scale");
 					float angular_scale = 1.01f * ini->r_float(b_name, "angular_scale");
-					Bone.second.element->set_DynamicScales(linear_scale, angular_scale);
+					Element->set_DynamicScales(linear_scale, angular_scale);
 				}
 
 				if (Bone.second.joint)
@@ -3072,44 +3083,75 @@ bool CCar::Enter(const Fvector& pos,const Fvector& dir,const Fvector& foot_pos)
 		return false;
 	}
 
-	Fvector enter_pos;
-	enter_pos.add(pos,foot_pos);
-	enter_pos.mul(0.5f);
-	for(auto i=m_doors.begin();i!=m_doors.end();++i)
-	{
-		if(i->second.CanEnter(pos,dir,enter_pos) && i->second.IsDistOfSight(pos))
-			return true;
-	}
-	return false;
+	float Distance = 0.f;
+	SDoor* AimedDoor = Get_Door(GetNearestBone(pos, dir, Distance, true), true);
+	return GetEnterDoor(pos, dir, foot_pos, AimedDoor) != nullptr;
 }
 
 CCar::SDoor* CCar::GetEnterDoor(const Fvector& pos, const Fvector& dir, const Fvector& foot_pos, SDoor* Preferred)
 {
-	// The seat is chosen by the collision centre of the door the actor enters
-	// through, not by where the actor stands. An opened front door must not
-	// yield to a rear door that merely happens to be closer to the actor.
-	if (Preferred != nullptr && Preferred->CanEnter(pos, dir, foot_pos) && Preferred->IsDistOfSight(pos))
-		return Preferred;
+	// A forbidden leaf must not redirect use to another nearby entrance.
+	if (Preferred && Preferred->NoEntryExit && Preferred->IsDistOfSight(pos))
+	{
+		return nullptr;
+	}
 
 	Fvector EnterPoint;
 	EnterPoint.add(pos, foot_pos).mul(0.5f);
-
 	SDoor* BestDoor = nullptr;
 	float BestDistance = flt_max;
 	for (auto I = m_doors.begin(); I != m_doors.end(); ++I)
 	{
 		SDoor& Door = I->second;
-		if (!Door.CanEnter(pos, dir, foot_pos) || !Door.IsDistOfSight(pos))
+		if (!Door.CanEnter(pos, dir, EnterPoint) || !Door.IsDistOfSight(pos))
 			continue;
 
 		const float Distance = Door.GetCollisionCenter().distance_to(EnterPoint);
-		if (BestDoor == nullptr || Distance < BestDistance)
+		if (&Door == Preferred || Distance < BestDistance)
 		{
 			BestDoor = &Door;
 			BestDistance = Distance;
+			if (BestDoor == Preferred)
+			{
+				break;
+			}
 		}
 	}
 
+	if (!BestDoor)
+	{
+		return nullptr;
+	}
+
+	// The open leaf has moved away from its aperture. Reject a nearer forbidden
+	// opening even when the body-point test also accepts a door behind it.
+	float EntryDistance = flt_max;
+	bool CheckedEntryMesh = false;
+	for (auto& Entry : m_doors)
+	{
+		SDoor& Door = Entry.second;
+		if (!Door.NoEntryExit || !Door.joint || !Door.ExitAreaValid || Door.state == SDoor::closed)
+		{
+			continue;
+		}
+
+		float BlockDistance = 0.f;
+		if (Door.RayHitsClosedDoor(pos, dir, &BlockDistance))
+		{
+			if (!CheckedEntryMesh)
+			{
+				if (!BestDoor->joint || !BestDoor->ExitAreaValid || !BestDoor->RayHitsClosedDoor(pos, dir, &EntryDistance))
+				{
+					EntryDistance = BestDoor->GetCollisionCenter().distance_to(pos);
+				}
+				CheckedEntryMesh = true;
+			}
+			if (BlockDistance < EntryDistance)
+			{
+				return nullptr;
+			}
+		}
+	}
 	return BestDoor;
 }
 
@@ -4129,12 +4171,15 @@ void CCar::LoadVisualDefinitions(CInifile* ini)
 		m_doors_hold_factor = ini->read_if_exists<float>("doors", "hold_torque_factor", m_doors_hold_factor);
 		m_doors_hold_at_speed = ini->read_if_exists<bool>("doors", "hold_at_speed", m_doors_hold_at_speed);
 		m_doors_vel_factor = ini->read_if_exists<float>("doors", "open_vel_factor", m_doors_vel_factor);
+		DoorsLinearFactor = ini->read_if_exists<float>("doors", "linear_factor", 0.f);
+		DoorsAngularFactor = ini->read_if_exists<float>("doors", "angular_factor", 0.f);
 		// The doors table and its veh_base_doors parent are the defaults for
 		// every leaf; an individual [bone_name] section still overrides them.
 		m_doors_no_deactivate = ini->read_if_exists<bool>("doors", "no_deactivate", m_doors_no_deactivate);
 		m_doors_use_distance = ini->read_if_exists<float>("doors", "use_distance", m_doors_use_distance);
-		m_doors_non_enterable = ini->read_if_exists<bool>("doors", "non_enterable", m_doors_non_enterable);
-		m_doors_non_exitable = ini->read_if_exists<bool>("doors", "non_exitable", m_doors_non_exitable);
+		DoorsNoEntryExit = ini->read_if_exists<bool>("doors", "no_entry_exit", DoorsNoEntryExit);
+		DoorsNoOpenInside = ini->read_if_exists<bool>("doors", "no_open_inside", DoorsNoOpenInside);
+		DoorsNoOpenOutside = ini->read_if_exists<bool>("doors", "no_open_outside", DoorsNoOpenOutside);
 		m_doors_spring_loaded = ini->read_if_exists<bool>("doors", "spring_loaded", m_doors_spring_loaded);
 		m_doors_broken_door_handle = ini->read_if_exists<bool>("doors", "broken_door_handle", m_doors_broken_door_handle);
 		m_doors_lamba_door = ini->read_if_exists<bool>("doors", "lamba_door", m_doors_lamba_door);
@@ -4217,7 +4262,9 @@ void CCar::Init()
 
 	if(ini->section_exist("air_resistance"))
 	{
-		PPhysicsShell()->SetAirResistance(default_k_l*ini->r_float("air_resistance","linear_factor"),default_k_w*ini->r_float("air_resistance","angular_factor"));
+		const float LinearFactor = ini->read_if_exists<float>("air_resistance", "linear_factor", 1.f);
+		const float AngularFactor = ini->read_if_exists<float>("air_resistance", "angular_factor", 1.f);
+		PPhysicsShell()->SetAirResistance(default_k_l * LinearFactor, default_k_w * AngularFactor);
 		m_downforce = ini->read_if_exists<float>("air_resistance", "downforce", m_downforce);
 	}
 	PPhysicsShell()->set_DynamicScales(1.f, 1.f);
@@ -4256,7 +4303,6 @@ void CCar::Init()
 	});
 	ForEachBone("lights", "indoorlightdoors", [this](const char*, u16 BoneID) { m_indoor_l_available_doors.push_back(BoneID); });
 	m_steer_angle=0.f;
-	m_ref_radius = ini->read_if_exists<float>("car_definition", "reference_radius", 1.f);
 	b_exploded						=false;
 	b_engine_on						=false;
 	b_clutch						=false;
@@ -4280,10 +4326,39 @@ void CCar::Init()
 		Wheel.second.Init();
 		Wheel.second.CDamagableHealthItem::Init(0.f, 2);
 	}
+
+	// Use intact geometry so a flat tire cannot change the calibration of other wheels.
+	const auto AverageWheelRadius = [](const auto& Wheels)
+	{
+		double RadiusSum = 0.0;
+		size_t Count = 0;
+		for (const auto& Wheel : Wheels)
+		{
+			const float Radius = Wheel.pwheel->collision_radius;
+			if (std::isfinite(Radius) && Radius > EPS)
+			{
+				RadiusSum += Radius;
+				++Count;
+			}
+		}
+		return Count ? float(RadiusSum / double(Count)) : 1.f;
+	};
+
+	m_ref_radius = ini->read_if_exists<float>("car_definition", "reference_radius", 0.f);
+	if (!std::isfinite(m_ref_radius) || m_ref_radius <= EPS)
+	{
+		m_ref_radius = AverageWheelRadius(m_driving_wheels);
+	}
+
 	for (auto& Wheel : m_driving_wheels)
 		Wheel.Init();
+
+	const float BrakeRadius = AverageWheelRadius(m_breaking_wheels);
 	for (auto& Wheel : m_breaking_wheels)
-		Wheel.Init();
+	{
+		Wheel.Init(BrakeRadius);
+	}
+
 	for (auto& Wheel : m_steering_wheels)
 		Wheel.Init();
 	for (auto& Exhaust : m_exhausts)
@@ -4974,20 +5049,16 @@ bool CCar::Use(const Fvector& pos,const Fvector& dir,const Fvector& foot_pos)
 		SDoor* AimedDoor = GetNearestDoor(pos, dir);
 		if (AimedDoor != nullptr)
 		{
-			if (AimedDoor->IsDistOfSight(pos) && (!AimedDoor->non_exitable || AimedDoor->non_enterable))
+			if (AimedDoor->joint && AimedDoor->IsDistOfSight(pos) && CanOperateDoor(*AimedDoor, false))
 			{
 				AimedDoor->Use();
 				if (AimedDoor->state != SDoor::broken)
 					return false;
 			}
 		}
-		if(Enter(pos,dir,foot_pos))
+		if (SDoor* EnterDoor = GetEnterDoor(pos, dir, foot_pos, AimedDoor))
 		{
-			SDoor* EnterDoor = GetEnterDoor(pos, dir, foot_pos, AimedDoor);
-			if (EnterDoor != nullptr)
-				m_pending_seat = SelectEntrySeat(EnterDoor->GetCollisionCenter());
-			else
-				m_pending_seat = SelectEntrySeat(Fvector().add(pos, foot_pos).mul(0.5f));
+			m_pending_seat = SelectEntrySeat(EnterDoor->GetCollisionCenter());
 
 			// Check the view attach_Actor() is about to apply, not active_camera:
 			// after a save load the car is back on the constructor's first-person
@@ -4997,6 +5068,7 @@ bool CCar::Use(const Fvector& pos,const Fvector& dir,const Fvector& foot_pos)
 				CloseEnterableDoors();
 			return true;
 		}
+		return false;
 	}
 	else
 	{
@@ -5045,7 +5117,7 @@ bool CCar::Use(const Fvector& pos,const Fvector& dir,const Fvector& foot_pos)
 	}
 	if(SDoor* Door = GetNearestDoor(pos, dir)) 
 	{
-		if ((Owner() && !Door->non_enterable) || (!Owner() && Door->IsDistOfSight(pos) && (!Door->non_exitable || Door->non_enterable)))
+		if (CanOperateDoor(*Door, true))
 			Door->Use();
 
 		if (Door->state != SDoor::broken)
@@ -6156,7 +6228,7 @@ bool CCar::UpdateWheelTraction(SWheel& Wheel)
 		// alone cannot tell a parked wheel from an airborne one.
 		const bool WheelBodyEnabled = WheelElement->isEnabled();
 
-		float wheel_speed = fabsf(Wheel.GetDriveAngleRate()) * Wheel.radius;
+		const float wheel_speed = Wheel.GetSurfaceSpeed();
 		Fvector wheel_lin_vel;
 		WheelElement->get_LinearVel(wheel_lin_vel);
 		float wheel_lin_speed = wheel_lin_vel.magnitude();
@@ -6530,7 +6602,7 @@ void CCar::UpdateWaterDrag(float step)
 		if (Speed > EPS_L)
 			WheelsInWater = true;
 
-		UpdateWheelWaterSplash(Wheel, Element, Center, Radius, WheelWaterY, WaterMaterialIdx, Immersion, Speed, Kinematics);
+		UpdateWheelWaterSplash(Wheel, Element, Center, WheelWaterY, WaterMaterialIdx, Immersion, Speed, Kinematics);
 
 		DragFactorSum += Immersion;
 

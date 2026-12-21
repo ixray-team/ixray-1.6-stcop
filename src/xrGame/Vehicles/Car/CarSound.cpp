@@ -1939,7 +1939,7 @@ void CCar::UpdateWheelTireSound(SWheel& Wheel)
 {
 	const u32 ContactAge = Device.dwTimeGlobal - Wheel.collision_params.last_contact_time;
 	const bool WheelAirborne = ContactAge > 100;
-	const bool WheelStopped = GetSpeedKmH() < 1.f && fabsf(Wheel.GetDriveAngleRate()) * Wheel.radius < 0.5f;
+	const bool WheelStopped = GetSpeedKmH() < 1.f && Wheel.GetSurfaceSpeed() < 0.5f;
 	if (WheelAirborne || WheelStopped)
 	{
 		Wheel.UpdateSounds();

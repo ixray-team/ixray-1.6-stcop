@@ -271,9 +271,7 @@ void CCar::DrawCarInfo()
 			Font->OutNext("diff_slip:                %f", Wheel.collision_params.diff_slip);
 			Font->OutNext("velocity_by_engine_max:   %f", Joint->GetNativeParam(CPhysicsJoint::EParam::Velocity, 1));
 			const float WheelSpeed = Joint->GetAxisAngleRate(1);
-			const float WheelGearFactor = (m_ref_radius > EPS && Wheel.NominalRadius() > EPS)
-				? Wheel.NominalRadius() / m_ref_radius
-				: 1.f;
+			const float WheelGearFactor = Wheel.RadiusRatio(m_ref_radius);
 			const float GearMaxWheelSpeed = fabsf(RefWheelMaxSpeed() / WheelGearFactor * Wheel.wheel_vel_factor);
 			if (GearMaxWheelSpeed > EPS)
 			{
