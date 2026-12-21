@@ -39,6 +39,12 @@ public:
 
 	virtual void	reinit				();
 	virtual void	update_frame		();
+
+	void SetHeading(float Yaw)
+	{
+		m_heading.current_angle = Yaw;
+		m_data.heading.target_angle = Yaw;
+	}
 	
 	// services
 			bool	is_face_target		(const Fvector &position,	float eps_angle);
