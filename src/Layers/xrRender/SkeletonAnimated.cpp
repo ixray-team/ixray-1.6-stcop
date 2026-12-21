@@ -1050,6 +1050,50 @@ void CKinematicsAnimated::SetBlendDestroyCallback(IBlendDestroyCallback* cb)
 	m_blend_destroy_callback = cb;
 }
 
+bool CKinematicsAnimated::LL_GetMotionBoneTransform(MotionID Motion, float Time, u16 Bone, Fmatrix& Result)
+{
+	if (!Motion.valid() || Bone >= LL_BoneCount() || Motion.slot >= m_Motions.size())
+	{
+		return false;
+	}
+
+	xr_vector<u16> Chain;
+	for (u16 Id = Bone; Id != BI_NONE; Id = LL_GetData(Id).GetParentID())
+	{
+		Chain.push_back(Id);
+	}
+
+	CBlend Sample{};
+
+	Result.identity();
+	for (auto It = Chain.rbegin(); It != Chain.rend(); ++It)
+	{
+		CBoneInstance& Instance = LL_GetBoneInstance(*It);
+		if (Instance.callback_overwrite())
+		{
+			Result.set(Instance.mTransform);
+			continue;
+		}
+
+		CMotion& BoneMotion = *LL_GetMotion(Motion, *It);
+		if (BoneMotion.get_count() == 0)
+		{
+			Result.mulB_43(LL_GetData(*It).bind_transform);
+			continue;
+		}
+
+		Sample.timeCurrent = std::clamp(Time, 0.f, (BoneMotion.get_count() - 1) * SAMPLE_SPF);
+		CKey Key;
+		Dequantize(Key, Sample, BoneMotion);
+
+		Fmatrix Local;
+		Local.mk_xform(Key.Q, Key.T);
+		Result.mulB_43(Local);
+	}
+
+	return true;
+}
+
 #ifdef _EDITOR
 MotionID CKinematicsAnimated::ID_Motion(const char*  N, u16 slot)
 {

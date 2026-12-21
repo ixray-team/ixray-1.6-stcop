@@ -1088,6 +1088,63 @@ u32 attachable_hud_item::anim_play(const shared_str& anm_name_b, EHudMixType bMi
 	return ret;
 }
 
+void player_hud::ShellMotionDirection(attachable_hud_item& Item, u16 Bone, float Time, Fvector& Direction) const
+{
+	auto* Model = Item.m_model->dcast_PKinematicsAnimated();
+	const auto* Motion = Item.m_hand_motions.find_motion(Item.m_parent_hud_item->m_current_motion);
+	const u8 Index = Motion && Motion->m_animations.size() == 1 ? 0 : Item.m_parent_hud_item->m_started_rnd_anim_idx;
+	if (!Model || !Motion || Index >= Motion->m_animations.size() || Time <= 0.f)
+	{
+		return;
+	}
+
+	const auto& Clip = Motion->m_animations[Index];
+	const MotionID WeaponMotion = Item.m_model_combined ? Clip.mid : Model->ID_Cycle_Safe(Motion->m_base_name != Motion->m_additional_name ? Motion->m_additional_name : Clip.name);
+	if (!IsValid(Model, WeaponMotion) || (!Item.m_model_combined && (!IsValid(m_model, Clip.mid) || Item.m_attach_place_idx >= m_ancors.size())))
+	{
+		return;
+	}
+
+	MotionID Hands = Clip.mid;
+	auto* WeaponDef = Model->LL_GetMotionDef(WeaponMotion);
+	auto* HandsDef = Item.m_model_combined ? nullptr : m_model->LL_GetMotionDef(Hands);
+	if (!WeaponDef || (!Item.m_model_combined && !HandsDef))
+	{
+		return;
+	}
+
+	// Sample both poses in the same HUD frame so camera motion cannot launch the shell.
+	const auto Position = [&](float T, Fvector& Pos)
+	{
+		T *= Motion->m_anim_speed;
+		Fmatrix Local;
+		if (!Model->LL_GetMotionBoneTransform(WeaponMotion, T * WeaponDef->Speed(), Bone, Local))
+		{
+			return false;
+		}
+		Item.m_attach_offset.transform_tiny(Pos, Local.c);
+		if (HandsDef)
+		{
+			Fmatrix Anchor;
+			if (!m_model->LL_GetMotionBoneTransform(Hands, T * HandsDef->Speed(), m_ancors[Item.m_attach_place_idx], Anchor))
+			{
+				return false;
+			}
+			Anchor.transform_tiny(Pos);
+		}
+		return true;
+	};
+
+	Fvector Previous, Current;
+	if (Position(std::max(0.f, Time - SAMPLE_SPF * 0.01f), Previous) && Position(Time, Current) && !Current.similar(Previous, EPS))
+	{
+		Current.sub(Previous).normalize_safe();
+		m_transform.transform_dir(Direction, Current);
+		Fvector Origin = Device.vCameraPosition;
+		Device.transform_hud2world(Origin, Direction);
+	}
+}
+
 void attachable_hud_item::AddOffsets(weapon_inertion::base_params& base, Fvector& pos, Fvector& rot, float koef)
 {
 	Fvector tmp = zero_vel;

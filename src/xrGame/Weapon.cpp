@@ -5333,6 +5333,18 @@ void CWeapon::EjectReloadShells(const motion_marks& Mark)
 			get_ParticlesXFORM().transform_dir(Direction, Binding.Direction);
 			Direction.normalize_safe();
 		}
+		else if (Binding.Speed > 0.f)
+		{
+			const float Elapsed = (float(Device.dwTimeGlobal) - float(m_dwMotionStartTm)) / 1000.f;
+			for (auto It = Mark.intervals.rbegin(); It != Mark.intervals.rend(); ++It)
+			{
+				if (It->first <= Elapsed)
+				{
+					g_player_hud->ShellMotionDirection(*Hud, Bone, It->first, Direction);
+					break;
+				}
+			}
+		}
 		SpawnShell(zero_vel, *ShellSection, Pose, ALife::INVALID_OBJECT_ID, Direction, Binding.Speed, Binding.Dispersion);
 	}
 }
