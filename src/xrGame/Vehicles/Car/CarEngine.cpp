@@ -155,6 +155,8 @@ void CCar::RestoreEngineAndLights(bool EngineOn, bool LightsOn)
 		m_engine_rpm_scale = 0.f;
 		m_engine_idle_volume_scale = 1.f;
 
+		// UpdateExhausts retries stopped emitters while the engine is running,
+		// including when particle playback was suspended during loading.
 		b_engine_on = true;
 		b_starting = false;
 		if (!EngineWasOn)
@@ -165,11 +167,6 @@ void CCar::RestoreEngineAndLights(bool EngineOn, bool LightsOn)
 		// after this restore depending on the spawn/serialization order.
 		if (m_car_sound != nullptr)
 			m_car_sound->Drive();
-
-		// The sound and particle subsystems can still be suspended while the
-		// level is loading. Start the exhausts on the first game frames after
-		// net_Spawn instead of dropping the Play() calls here.
-		m_restore_engine_effects_attempts = 30;
 	}
 	else if (b_engine_on || b_starting)
 	{

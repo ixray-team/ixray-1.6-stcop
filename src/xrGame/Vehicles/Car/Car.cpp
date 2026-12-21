@@ -1767,6 +1767,7 @@ void	CCar::net_Destroy()
 	m_steering_wheels.clear();
 	m_driving_wheels.clear();
 	m_exhausts.clear();
+	ExhaustRefreshFrame = u32(-1);
 	m_steers.clear();
 	m_indoor_l_available_doors.clear();
 	m_breaking_wheels.clear();
@@ -2339,28 +2340,11 @@ void CCar::UpdateCL()
 		SyncServerRuntimeState();
 	}
 
-	if (m_restore_engine_effects_attempts > 0)
+	// An occupied vehicle normally gets its visual pass from the actor.
+	// Keep the restart check even if that pass is skipped.
+	if (Owner() || !m_pPhysicsShell)
 	{
-		--m_restore_engine_effects_attempts;
-
-		bool ExhaustsPlaying = true;
-		for (auto& Exhaust : m_exhausts)
-		{
-			CParticlesObject* Active = Exhaust.GetActiveParticles();
-			if (Active != nullptr && !Active->IsPlaying())
-				ExhaustsPlaying = false;
-		}
-
-		if (!ExhaustsPlaying)
-			PlayExhausts();
-	}
-
-	if (b_engine_on)
-	{
-		for (auto& Exhaust : m_exhausts)
-		{
-			Exhaust.Refresh();
-		}
+		UpdateExhausts(false);
 	}
 
 	// Exit must run outside the physics step: detach_Vehicle can recreate the
@@ -2460,12 +2444,15 @@ void CCar::VisualUpdate(float fov)
 		UpdateCarPanel();
 	}
 
-	UpdateExhausts	();
-	m_lights.Update	();
-	m_stoplights.Update	();
-	m_indoorlights.Update	();
-	m_reverselights.Update	();
-	m_enginelights.Update	();
+	UpdateExhausts(true);
+	{
+		PROF_EVENT("Car.VisualLights");
+		m_lights.Update	();
+		m_stoplights.Update	();
+		m_indoorlights.Update	();
+		m_reverselights.Update	();
+		m_enginelights.Update	();
+	}
 }
 
 void CCar::UpdateCarPanel()
@@ -2702,8 +2689,22 @@ void CCar::Hit(SHit* pHDS)
 		pHDS->power *= m_hit_actor_scale;
 	}
 
-	WheelHit(pHDS->damage(),pHDS->bone(),pHDS->hit_type);
-	DoorHit(pHDS->damage(),pHDS->bone(),pHDS->hit_type);
+	// A stale bone index must not reach HitScale or the physics shell.
+	// Keep the normal damage path for a hit without a specific bone.
+	if (pHDS->boneID != BI_NONE)
+	{
+		IKinematics* Model = Visual() ? PKinematics(Visual()) : nullptr;
+		if (Model == nullptr || pHDS->boneID >= Model->LL_BoneCount())
+		{
+			pHDS->boneID = BI_NONE;
+		}
+		else
+		{
+			WheelHit(pHDS->damage(), pHDS->bone(), pHDS->hit_type);
+			DoorHit(pHDS->damage(), pHDS->bone(), pHDS->hit_type);
+		}
+	}
+
 	float hitScale=1.f,woundScale=1.f;
 	if(pHDS->hit_type!=ALife::eHitTypeStrike) if (TDamageManager* DmgManager = GetComponent<TDamageManager>()) DmgManager->HitScale(pHDS->bone(), hitScale, woundScale);
 	pHDS->power *= GetHitImmunity(pHDS->hit_type) * hitScale;
@@ -2748,77 +2749,6 @@ void CCar::ChangeCondition	(float fDeltaCondition)
 		KillEntity	(Initiator());
 	if(Owner()&&Owner()->ID()==Level().CurrentEntity()->ID())
 		CurrentGameUI()->UIMainIngameWnd->CarPanel().SetCarHealth(GetfHealth());
-}
-void CCar::PHHit(float P,Fvector &dir, CObject *who,s16 element,Fvector p_in_object_space, float impulse, ALife::EHitType hit_type)
-{
-	if(!m_pPhysicsShell)	return;
-
-	if (OwnerActor() && rs_car_god)
-		return;
-
-	const Fvector CarVelocity = GetVelocity();
-
-	for (u16 SteerBone : m_steers)
-	{
-		if (SteerBone == element)
-			return;
-	}
-
-	if (m_hit_stall_threshold && P > m_hit_stall_threshold && b_engine_on && !IsEngineStartupProtected() && (!who || (who && !smart_cast<CAnomalyZone*>(who))))
-		Stall();
-
-	if(CPHUpdateObject::IsActive())
-	{
-		Fvector vimpulse;vimpulse.set(dir);
-		vimpulse.mul(impulse);
-		vimpulse.y *=GravityFactorImpulse();
-		float mag=vimpulse.magnitude();
-		if(!fis_zero(mag))
-		{
-			 vimpulse.mul(1.f/mag);
-			 m_pPhysicsShell->applyHit(p_in_object_space,vimpulse,mag,element,hit_type);
-		}
-
-		if (P >= 0.0011f && who)
-		{
-			IKinematics* K = PKinematics(Visual());
-			IKinematics* K_who = PKinematics(who->Visual());
-			if (K && K_who)
-			{
-				SGameMtlPair* mtl_pair = GMLib.GetMaterialPair(K_who->LL_GetData(K_who->LL_GetBoneRoot()).game_mtl_idx, K->LL_GetData(element).game_mtl_idx);
-				if (mtl_pair)
-				{
-					Fvector collide_pos;
-					collide_pos.set(XFORM().c);
-					collide_pos.add(p_in_object_space);
-					Fmatrix pos;
-					pos.k.set(dir);
-					Fvector::generate_orthonormal_basis(pos.k, pos.j, pos.i);
-					pos.c.set(collide_pos);
-					if (!mtl_pair->CollideSounds.empty() && XRay::Physics::CollideSound::TryAcquire(pos.c))
-					{
-						ref_sound* pSound = &mtl_pair->CollideSounds[::Random.randI(0, mtl_pair->CollideSounds.size())];
-						if (pSound && pSound->_p)
-						{
-							float volume = 0.5f+ P;
-							float freq = ::Random.randF(0.9f, 1.1f);
-							pSound->play_no_feedback(0, sm_NoOCC, 0, &pos.c, &volume, &freq);
-						}
-					}
-					if (P >= 0.011f)
-					{
-						if (!mtl_pair->CollideParticles.empty())
-							Level().ph_commander().add_call(new CPHOnesCondition(), new CCarParticlesPlayCall(pos, CarVelocity, *mtl_pair->CollideParticles[::Random.randI(0, mtl_pair->CollideParticles.size())]));
-						else
-							Level().ph_commander().add_call(new CPHOnesCondition(), new CCarParticlesPlayCall(pos, CarVelocity, "phy_fx\\generic_body_dust_01"));
-					}
-				}
-			}
-		}
-	} else
-	{
-		m_pPhysicsShell->applyHit(p_in_object_space,dir,impulse,element,hit_type);
-	}
 }
 
 void CCar::ApplyDamage(u16 level)
@@ -5073,6 +5003,7 @@ void CCar::PlayExhaustsPop()
 
 void CCar::StopExhausts()
 {
+	ExhaustRefreshFrame = u32(-1);
 	for (auto& i : m_exhausts)
 	{
 		i.Stop();
@@ -5087,13 +5018,32 @@ void CCar::StopExhaustsNitro()
 	}
 }
 
-void CCar::UpdateExhausts()
+void CCar::UpdateExhausts(bool UpdateTransforms)
 {
-	if(!b_engine_on) return;
-	for (auto& i : m_exhausts)
+	if (!b_engine_on || m_exhausts.empty())
 	{
-		i.Refresh();
-		i.Update();
+		return;
+	}
+
+	const bool Damaged = IsDamagedExhaust();
+	const bool Refresh = ExhaustRefreshFrame != Device.dwFrame || ExhaustRefreshDamaged != Damaged;
+	if (!Refresh && !UpdateTransforms)
+	{
+		return;
+	}
+
+	PROF_EVENT("Car.Exhausts");
+	PROF_TAG("Refreshes", Refresh ? u32(m_exhausts.size()) : 0u);
+	ExhaustRefreshFrame = Device.dwFrame;
+	ExhaustRefreshDamaged = Damaged;
+	for (SExhaust& Exhaust : m_exhausts)
+	{
+		// Restarting already updates the parent before Play.
+		const bool Updated = Refresh && Exhaust.Refresh();
+		if (UpdateTransforms && !Updated)
+		{
+			Exhaust.Update();
+		}
 	}
 }
 
@@ -7316,7 +7266,6 @@ void CCar::CarExplode()
 	b_engine_on = false;
 	b_starting = false;
 	m_current_rpm = 0.f;
-	m_restore_engine_effects_attempts = 0;
 
 	StopExhausts();
 	StopExhaustsNitro();

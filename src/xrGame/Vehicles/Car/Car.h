@@ -434,7 +434,6 @@ public:
 	bool m_saved_engine_on = false;
 	bool m_saved_lights_on = false;
 	bool m_has_saved_runtime_state = false;
-	u32 m_restore_engine_effects_attempts = 0;
 	u32 m_last_server_state_sync = 0;
 	// FreeMP: owner actor entity reported by the client, used on the server
 	// runtime car when no local actor is attached and by CCar::SyncWrite()
@@ -1024,11 +1023,12 @@ public:
 		xr_shared_ptr<CParticlesObject>	p_pgobject_nitro;
 		CCar*				pcar;
 		CParticlesObject*	GetActiveParticles	() const;
+		CParticlesObject* SelectExhaustForPlayback();
 		void SetParentMotionOverride(float Value);
 		void Init();
 		void Play();
 		void Stop();
-		void Refresh();
+		bool Refresh();
 		void Update();
 		void Clear ();
 		void PlayNitro();
@@ -1970,7 +1970,9 @@ IC	size_t				CurrentTransmission					(){return m_current_transmission_num;}
 	void StopExhaustsNitro								();
 	void PlayExhaustsPop								();
 	bool IsDamagedExhaust								() const;
-	void UpdateExhausts									();
+	u32 ExhaustRefreshFrame = u32(-1);
+	bool ExhaustRefreshDamaged = false;
+	void UpdateExhausts(bool UpdateTransforms);
 	void ClearExhausts									();
 	void ApplyParticleParentMotionOverride				(float Value);
 	void LoadFuelDefinitions								(const char* section);
@@ -2027,7 +2029,6 @@ IC	size_t				CurrentTransmission					(){return m_current_transmission_num;}
 
 	virtual	void			Hit							(SHit* pHDS);
 	virtual void			Die							(CObject* who);
-	virtual void PHHit									(float P,Fvector &dir, CObject *who,s16 element,Fvector p_in_object_space, float impulse, ALife::EHitType hit_type/* =ALife::eHitTypeWound */);
 			bool WheelHit								(float P,s16 element,ALife::EHitType hit_type);
 			bool DoorHit								(float P,s16 element,ALife::EHitType hit_type);
 public:
