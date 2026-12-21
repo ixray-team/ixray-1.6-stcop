@@ -20,6 +20,7 @@ class CPortal: public CCustomObject
     Fvector 		m_Normal;
     CSector*		m_SectorFront;
     CSector*		m_SectorBack;
+	bool PreserveOutline = false;
 public:
 					CPortal		(LPVOID data, const char* name);
 	void 			Construct	(LPVOID data);
@@ -46,4 +47,3 @@ public:
 
     virtual bool 	GetSummaryInfo(SSceneSummary* inf);
 };
-

@@ -61,7 +61,7 @@ bool CEnemyManager::useful					(const CEntityAlive *entity_alive) const
 {
 	PROF_EVENT("CEnemyManager::useful");
 
-	if (g_actor && entity_alive == g_actor && g_actor->IsWaitingForLevelStart())
+	if (g_actor && entity_alive == g_actor && g_actor->IsProtectedFromCreatures())
 	{
 		return false;
 	}

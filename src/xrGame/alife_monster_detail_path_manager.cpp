@@ -110,12 +110,31 @@ void CALifeMonsterDetailPathManager::make_inactual()
 	m_path.clear();
 }
 
+void CALifeMonsterDetailPathManager::SetAvoidVertices(const xr_shared_ptr<const xr_vector<u8>>& Vertices)
+{
+	if (AvoidVertices != Vertices)
+	{
+		AvoidVertices = Vertices;
+		make_inactual();
+	}
+}
+
 void CALifeMonsterDetailPathManager::actualize()
 {
 	m_path.clear();
 
 	SGameVertex temp = SGameVertex(object().m_tpaTerrain);
-	bool failed = !ai().game_graph().Search(object().get_object().m_tGraphID,m_destination.m_game_vertex_id,m_path,temp.m_vertex_types,temp.max_range,temp.max_iteration_count,temp.max_visited_node_count);
+	const auto Search = [&](const xr_vector<u8>* Avoid)
+	{
+		return ai().game_graph().Search(object().get_object().m_tGraphID, m_destination.m_game_vertex_id, m_path, temp.m_vertex_types, temp.max_range, temp.max_iteration_count, temp.max_visited_node_count, Avoid);
+	};
+
+	// Some level transitions and dead ends are only reachable through a base.
+	bool failed = !Search(AvoidVertices.get());
+	if (failed && AvoidVertices)
+	{
+		failed = !Search(nullptr);
+	}
 
 #ifdef DEBUG
 	if (failed) {

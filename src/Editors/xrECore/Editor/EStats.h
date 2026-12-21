@@ -20,16 +20,13 @@ public:
 	u32		dwLevelSelFaceCount;	// Number of faces in scene
 	u32		dwLevelSelVertexCount;	// Number of vertices in scene
 
-	u32		lastDPS_verts;
-	u32		lastDPS_polys;
-	u32		lastDPS_calls;
+	u32		lastDPS_verts = 0;
+	u32		lastDPS_polys = 0;
+	u32		lastDPS_calls = 0;
     u32     hours;
     u32     minutes;
     u32     seconds;
 
-	CStatTimer	RenderDUMP_RT;
-	CStatTimer	RenderTOTAL;		//
-	CStatTimer	RenderTOTAL_Real;
 	CStatTimer	RenderCALC;			// portal traversal, frustum culling, entities "OnVisible"
 	CStatTimer	RenderDUMP_SKIN;
 	CStatTimer	Animation;			// skeleton calculation
@@ -50,6 +47,11 @@ public:
 	CStatTimer	TEST3;				// debug counter
 
 	virtual void	Show		() override;
+
+	// TUI::Redraw captures statistics before fonts and render callbacks.
+	void OnRender() override
+	{
+	}
 
 	CEStats	();
 	virtual	~CEStats	();

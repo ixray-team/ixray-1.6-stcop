@@ -176,8 +176,8 @@ function add_animation_list()
 									[1] = { "animpoint_sit_low_eat_out_1", {d="bread"}, "animpoint_sit_low_eat_out_2" }},
 						idle	= { [0]	= "animpoint_sit_low_eat_idle_1",
 									[1]	= "animpoint_sit_low_eat_idle_1" },
-						rnd		= {	[0]	= {	"animpoint_sit_low_eat_idle_1", "animpoint_sit_low_eat_idle_2" },
-									[1]	= {	"animpoint_sit_low_eat_idle_1", "animpoint_sit_low_eat_idle_2" }
+						rnd		= {	[0]	= {	"animpoint_sit_low_eat_idle_rnd_1", "animpoint_sit_low_eat_idle_rnd_2" },
+									[1]	= {	"animpoint_sit_low_eat_idle_rnd_1", "animpoint_sit_low_eat_idle_rnd_2" }
 									}},
 		animpoint_sit_low_eat_kolbasa	= {	prop	= { maxidle = 5,
 									sumidle = 3,

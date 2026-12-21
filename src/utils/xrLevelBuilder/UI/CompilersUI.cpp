@@ -1,3 +1,4 @@
+#include <utility>
 #include <imgui.h>
 
 #include "../../../xrCore/xrCore.h"
@@ -617,7 +618,9 @@ void RenderMainUI()
 
 	auto BSize = ImGui::GetContentRegionAvail();
 
-	if (ImGui::Button("Run Compiler", {BSize.x, 50}))
+	static bool AutoStart = strstr(Core.Params, "-cs_batch") != nullptr;
+	const bool RunBatch = std::exchange(AutoStart, false);
+	if (ImGui::Button("Run Compiler", {BSize.x, 50}) || RunBatch)
 	{
 		GetIterationData().clear();
 

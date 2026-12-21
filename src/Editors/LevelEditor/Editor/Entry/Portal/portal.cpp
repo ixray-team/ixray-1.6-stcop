@@ -7,6 +7,8 @@
 #define PORTAL_CHUNK_SECTOR_BACK			0xFA40
 #define PORTAL_CHUNK_VERTICES				0xFA50
 
+constexpr u32 PortalChunkPreserveOutline = 0xFA60;
+
 CPortal::CPortal(LPVOID data, const char* name):CCustomObject(data,name){
 	Construct(data);
 }
@@ -176,8 +178,21 @@ bool CPortal::Update(bool bLoadMode){
 	}
 	m_Normal.div(m);
 
-	// simplify portal
-	Simplify();
+	// Keep authored contours intact, including shallow concavities.
+	if (PreserveOutline)
+	{
+		if (m_Vertices.size() > XR_MAX_PORTAL_VERTS)
+		{
+			SetValid(false);
+			return false;
+		}
+		m_SimplifyVertices = m_Vertices;
+		SetValid(true);
+	}
+	else
+	{
+		Simplify();
+	}
 
 	if (!bLoadMode)
 	{
@@ -452,15 +467,45 @@ bool CPortal::LoadLTX(CInifile& ini, const char* sect_name)
 		return false;
 	}
 
-	Update(true);
-
+	PreserveOutline = READ_IF_EXISTS(&ini, r_bool, sect_name, "preserve_outline", false);
 	IsLoaded = true;
+	const bool Updated = Update(true);
+	if (PreserveOutline && !Updated)
+	{
+		return false;
+	}
+
+	if (PreserveOutline && strstr(Core.Params, "-check_portal_ltx"))
+	{
+		CInifile Buffer("portal_roundtrip.ltx", FALSE, FALSE, FALSE);
+		SaveLTX(Buffer, "portal_roundtrip");
+		if (!Buffer.r_bool("portal_roundtrip", "preserve_outline") || Buffer.r_u32("portal_roundtrip", "vert_count") != cnt)
+		{
+			return false;
+		}
+		for (u32 Index = 0; Index < cnt; ++Index)
+		{
+			xr_sprintf(buff, "vertex_%.4d", Index);
+			const Fvector Point = Buffer.r_fvector3("portal_roundtrip", buff);
+			const Fvector& Expected = m_Vertices[Index];
+			if (Point.x != Expected.x || Point.y != Expected.y || Point.z != Expected.z)
+			{
+				return false;
+			}
+		}
+		Msg("* Portal LTX roundtrip OK (%u vertices)", cnt);
+	}
+
 	return true;
 }
 
 void CPortal::SaveLTX(CInifile& ini, const char* sect_name)
 {
 	CCustomObject::SaveLTX	(ini, sect_name);
+	if (PreserveOutline)
+	{
+		ini.w_bool(sect_name, "preserve_outline", true);
+	}
 
 	ini.w_u32				(sect_name, "version", PORTAL_VERSION);
 
@@ -472,7 +517,17 @@ void CPortal::SaveLTX(CInifile& ini, const char* sect_name)
 	for(u32 i=0; i<m_Vertices.size(); ++i)
 	{
 		sprintf				(buff,"vertex_%.4d",i);
-		ini.w_fvector3		(sect_name, buff, m_Vertices[i]);
+		if (PreserveOutline)
+		{
+			const Fvector& Point = m_Vertices[i];
+			string128 Coordinates;
+			xr_sprintf(Coordinates, "%.9g, %.9g, %.9g", Point.x, Point.y, Point.z);
+			ini.w_string(sect_name, buff, Coordinates);
+		}
+		else
+		{
+			ini.w_fvector3(sect_name, buff, m_Vertices[i]);
+		}
 	}
 }
 
@@ -481,8 +536,8 @@ bool CPortal::LoadStream(IReader& F)
 	u16 version = 0;
 
 	string64 buf;
-	R_ASSERT(F.r_chunk(PORTAL_CHUNK_VERSION,&version));
-	if( version!=PORTAL_VERSION ){
+	if (!F.r_chunk(PORTAL_CHUNK_VERSION, &version) || version != PORTAL_VERSION)
+	{
 		ELog.Msg( mtError, "CPortal: Unsupported version.");
 		return false;
 	}
@@ -503,7 +558,10 @@ bool CPortal::LoadStream(IReader& F)
 		return false;
 	}
 
-	R_ASSERT(F.find_chunk(PORTAL_CHUNK_VERTICES));
+	if (!F.find_chunk(PORTAL_CHUNK_VERTICES))
+	{
+		return false;
+	}
 	m_Vertices.resize(F.r_u16());
 	F.r				(m_Vertices.data(), m_Vertices.size()*sizeof(Fvector));
 
@@ -512,8 +570,9 @@ bool CPortal::LoadStream(IReader& F)
 		return false;
 	}
 
-	Update(true);
-	return true;
+	PreserveOutline = F.find_chunk(PortalChunkPreserveOutline) && F.r_u8();
+	const bool Updated = Update(true);
+	return !PreserveOutline || Updated;
 }
 
 void CPortal::SaveStream(IWriter& F)
@@ -540,6 +599,13 @@ void CPortal::SaveStream(IWriter& F)
 	F.w_u16			((u16)m_Vertices.size());
 	F.w				(m_Vertices.data(),m_Vertices.size()*sizeof(Fvector));
 	F.close_chunk	();
+
+	if (PreserveOutline)
+	{
+		F.open_chunk(PortalChunkPreserveOutline);
+		F.w_u8(1);
+		F.close_chunk();
+	}
 }
 
 bool CPortal::GetSummaryInfo(SSceneSummary* inf)
@@ -548,4 +614,3 @@ bool CPortal::GetSummaryInfo(SSceneSummary* inf)
 	inf->portal_cnt++;
 	return true;
 }
-

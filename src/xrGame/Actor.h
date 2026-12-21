@@ -249,6 +249,7 @@ public:
 
 	virtual void						Die				(CObject* who);
 	bool IsWaitingForLevelStart() const;
+	bool IsProtectedFromCreatures() const;
 	virtual	void						Hit				(SHit* pHDS);
 	virtual	void						PHHit			(SHit &H);
 	virtual float						CalcHitDamage	(SHit* pHDS);

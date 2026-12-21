@@ -274,7 +274,7 @@ function CSurgeManager:update()
             local level_name = level.name()
             if(level_name=="labx8" or level_name=="jupiter_underground") then
                 printf("Surge stopped because of level!")
-                self:end_surge()
+                self:end_surge(true, true)
                 return
             end
             local cover = self:get_nearest_cover()

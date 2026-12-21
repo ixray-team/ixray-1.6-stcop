@@ -465,6 +465,7 @@ void TUI::Redraw()
 		EDevice->mProject.build_projection(deg2rad(EDevice->fFOV), EDevice->fASPECT, View.m_Camera.m_Znear, View.m_Camera.m_Zfar);
 	}
 
+	g_bEnableStatGather = psDeviceFlags.test(rsStatistic);
 	if (EDevice->Begin())
 	{
 		if (psDeviceFlags.is(rsRenderRealTime))
@@ -472,6 +473,8 @@ void TUI::Redraw()
 		if (m_Flags.is(flRedraw) || UI->IsPlayInEditor())
 		{
 			m_Flags.set(flRedraw, false);
+			EDevice->Statistic->RenderTOTAL.Begin();
+			EDevice->Statistic->RenderDUMP_RT.Begin();
 
 			RCache.set_RT(RTNormal->pRT, 0);
 			RCache.set_RT(RTDiffuse->pRT, 1);
@@ -531,6 +534,7 @@ void TUI::Redraw()
 
 
 			EDevice->Statistic->RenderDUMP_RT.End();
+			EDevice->Statistic->RenderTOTAL.End();
 			EDevice->Statistic->Show();
 			EDevice->SetRS(D3DRS_FILLMODE, D3DFILL_SOLID);
 

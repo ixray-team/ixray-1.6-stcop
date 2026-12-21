@@ -11,6 +11,8 @@ on_info = {+zat_b33_package_returned} sr_idle@jup_b202_wait_for_stol %=zat_b202_
 on_info = {+jup_b52_actor_items_can_be_stolen =squad_exist(jup_b202_stalker_snag_squad)} sr_idle@jup_b202_items_stolen %=clear_smart_terrain(jup_b202:false) =set_counter(jup_b202_sound_count:0) =teleport_squad(jup_b202_stalker_snag_squad:jup_b202_snag_wait_walk) +jup_b202_snag_teleported%
 
 [sr_idle@jup_b202_items_stolen]
+; Older saves can already have the loot without the investigation.
+on_info2 = {+jup_b202_actor_items_returned -jup_b202_actor_items_stolen} sr_idle@jup_b202_end %+jup_b202_stalker_snag_go_base%
 on_info = {+jup_b202_actor_items_stolen =squad_exist(jup_b202_stalker_snag_squad)} sr_idle@jup_b202_wait_for_actor %=create_squad(jup_b202_bandit_squad:jup_b202)%
 
 [sr_idle@jup_b202_wait_for_actor]

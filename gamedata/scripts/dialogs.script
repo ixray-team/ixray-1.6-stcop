@@ -78,6 +78,29 @@ end
 function actor_have_bandage(first_speaker, second_speaker)
 	return first_speaker:object("bandage") ~= nil
 end
+function use_quest_medkit(first_speaker, second_speaker)
+	local section
+	if db.actor:object("medkit") ~= nil then
+		section = "medkit"
+	elseif db.actor:object("medkit_army") ~= nil then
+		section = "medkit_army"
+	elseif db.actor:object("medkit_scientic") ~= nil then
+		section = "medkit_scientic"
+	end
+
+	if not section then
+		return false
+	end
+
+	-- These quests leave the wounded scheme as soon as the dialog ends.
+	local npc = who_is_npc(first_speaker, second_speaker)
+	alife():release(alife():object(db.actor:object(section):id()), true)
+	npc.health = system_ini():r_float("medkit_script", "eat_health")
+	xr_logic.pstor_store(npc, "begin_wounded", nil)
+	news_manager.relocate_item(db.actor, "out", section, 1)
+	return true
+end
+
 function transfer_medkit(first_speaker, second_speaker)
 	if first_speaker:object("medkit") ~= nil then
 

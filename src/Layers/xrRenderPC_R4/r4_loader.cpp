@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "r4.h"
 #include "../xrRender/ResourceManager.h"
+#include "../xrRender/Blender_tree.h"
 #include "../xrRender/FBasicVisual.h"
 #include "../xrRender/FTreeVisual.h"
 #include "../../xrEngine/Fmesh.h"
@@ -27,6 +28,25 @@ using namespace FVF;
 
 #pragma warning(pop)
 
+u32 CRender::ResolveStaticShaderId(u32 ShaderId)
+{
+	const auto It = ObjectLodMaterials.find(ShaderId);
+	if (It == ObjectLodMaterials.end())
+	{
+		return ShaderId;
+	}
+
+	// Static meshes lack TREE_INSTANCE. Other visuals can still use the original material.
+	auto& Material = It->second;
+	if (!Material.StaticShaderId)
+	{
+		Material.StaticShaderId = u32(Shaders.size());
+		auto* Resources = dxRenderDeviceRender::Instance().Resources;
+		Shaders.emplace_back(Resources->CreateLevelShader(Material.StaticShaderId, "def_shaders\\def_vertex", Material.Textures.c_str()));
+	}
+	return Material.StaticShaderId;
+}
+
 void CRender::level_Load(IReader* fs)
 {
 	ResetSunShadowCache();
@@ -45,7 +65,8 @@ void CRender::level_Load(IReader* fs)
 		chunk = fs->open_chunk		(fsL_SHADERS);
 		R_ASSERT2					(chunk,"Level doesn't builded correctly.");
 		u32 count = chunk->r_u32	();
-		dxRenderDeviceRender::Instance().Resources->BeginLevelProfiles();
+		auto* Resources = dxRenderDeviceRender::Instance().Resources;
+		Resources->BeginLevelProfiles();
 		Shaders.resize				(count);
 		for(u32 i=0; i<count; i++)	// skip first shader as "reserved" one
 		{
@@ -57,7 +78,16 @@ void CRender::level_Load(IReader* fs)
 			LPSTR			delim	= strchr(n_sh,'/');
 			*delim					= 0;
 			xr_strcpy					(n_tlist,delim+1);
-			Shaders[i]				= dxRenderDeviceRender::Instance().Resources->CreateLevelShader(i, n_sh, n_tlist);
+			Shaders[i] = Resources->CreateLevelShader(i, n_sh, n_tlist);
+			auto* Blender = Resources->_FindBlender(n_sh);
+			if (Blender && Blender->getDescription().CLS == B_TREE)
+			{
+				const auto* Tree = static_cast<CBlender_Tree*>(Blender);
+				if (Tree->oNotAnTree.value && !Tree->oBlend.value)
+				{
+					ObjectLodMaterials.emplace(i, ObjectLodMaterial{n_tlist});
+				}
+			}
 		}
 		chunk->close();
 	}
@@ -117,6 +147,7 @@ void CRender::level_Load(IReader* fs)
 		g_pGamePersistent->LoadTitle();
 		chunk						= fs->open_chunk(fsL_VISUALS);
 		LoadVisuals					(chunk);
+		ObjectLodMaterials.clear();
 		chunk->close				();
 
 		// Details

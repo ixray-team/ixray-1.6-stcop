@@ -238,6 +238,8 @@ function CCampManager:set_next_state()
 	self.active_state_time = time_global()+math.random(self.states[self.active_state].min_time, self.states[self.active_state].max_time)
 	self.timeout = time_global()+self.states[self.active_state].timeout
 end
+local instruments = {guitar = "guitar_a", harmonica = "harmonica_a"}
+
 function CCampManager:get_director()
 	if(self.active_state=="idle") then
 		self.director = nil
@@ -251,7 +253,9 @@ function CCampManager:get_director()
 		if storage ~= nil then
 			local scheme = storage.active_scheme and storage[storage.active_scheme]
 			local npc = storage.object
-			if(v[self.active_state]==npc_role.director) and (scheme ~= nil and scheme.base_action == scheme.description) and not xr_meet.is_meet(npc) then
+			local instrument = instruments[self.active_state]
+			if v[self.active_state] == npc_role.director and scheme and scheme.base_action == scheme.description
+				and npc and (not instrument or xr_animpoint_predicates.get_prop(npc, instrument)) and not xr_meet.is_meet(npc) then
 				table.insert(directors, k)
 			end
 		end
@@ -371,30 +375,34 @@ function get_current_camp(position)
 	return nil
 end
 
-function start_guitar(npc)
-	local camp_id = db.storage[npc:id()].registred_camp
-	if camp_id == nil then
-		return	
-		--abort("trying to play guitar without camp [%s]",tostring(npc:name()))
+local function start_music(npc, state)
+	local storage = db.storage[npc:id()]
+	local camp_id = storage and storage.registred_camp
+	local binder = camp_id and bind_camp.camps[camp_id]
+	local camp = binder and binder.camp
+	if not camp or camp.director ~= npc:id() or camp.active_state ~= state then
+		return
 	end
-	local camp = bind_camp.camps[camp_id].camp
 
+	local item = xr_animpoint_predicates.get_prop(npc, instruments[state])
+	if not item or not item:attachable_item_enabled() then
+		-- Release the camp if the director lost the instrument during the intro.
+		camp.sound_manager_started = true
+		camp.active_state_time = 0
+		return
+	end
+
+	local themes = camp[state .. "_table"]
 	camp.sound_manager:set_storyteller(camp.director)
-	camp.sound_manager:set_story(camp.guitar_table[math.random(#camp.guitar_table)])
+	camp.sound_manager:set_story(themes[math.random(#themes)])
 	camp.sound_manager_started = true
 	camp.sound_manager:update()
 end
 
-function start_harmonica(npc)
-	local camp_id = db.storage[npc:id()].registred_camp
-	if camp_id == nil then	
-		return
-		--abort("trying to play harmonica without camp")
-	end
-	local camp = bind_camp.camps[camp_id].camp
+function start_guitar(npc)
+	start_music(npc, "guitar")
+end
 
-	camp.sound_manager:set_storyteller(camp.director)
-	camp.sound_manager:set_story(camp.harmonica_table[math.random(#camp.harmonica_table)])
-	camp.sound_manager_started = true
-	camp.sound_manager:update()
+function start_harmonica(npc)
+	start_music(npc, "harmonica")
 end
