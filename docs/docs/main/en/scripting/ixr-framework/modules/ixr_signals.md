@@ -114,3 +114,39 @@ List of events with arguments:
 ("on_key_hold",                     {"dik_key_number"})
 ("on_mouse_move",                   {"dx_number", "dy_number"})
 ```
+
+### Deferring an automatic NPC conversation
+
+In CoP, CS, SoC and CoC, `xr_meet` sends `npc_before_auto_dialog` when
+attempting an automatic conversation in `self` mode. Set `interaction.allow`
+to `false` to defer the conversation. The return value is ignored. The scheme
+can retry on a later update. Manual conversations remain available.
+
+```lua
+RegisterScriptCallback("npc_before_auto_dialog", function(npc, interaction)
+    if db.actor and db.actor:has_info("demo_cutscene") then
+        interaction.allow = false
+    end
+end)
+```
+
+Leave the table unchanged when you have no objection. Another subscriber
+may already have blocked the conversation.
+
+### Emission profiles in CoP
+
+All four data sets register these signal names. The CoP implementation of
+`CSurgeManager` emits them. Subscribe before manager initialization.
+
+```lua
+RegisterScriptCallback("on_configure_surge", function(profile)
+    profile.levels.demo_lab = {disabled = true}
+    profile.levels.demo_valley = {initial_respawn = true}
+end)
+```
+
+`initial_respawn` sets the initial respawn flag. Per-level entries can also set
+`first_sound`, `second_sound` and `after_sound`. The profile fields
+`first_surge_min`, `first_surge_max`, `warning_time`, `shock_time`,
+`lethal_time` and `duration` use seconds. Keep phases in chronological order.
+`on_surge_completed` carries no arguments.

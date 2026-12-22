@@ -346,6 +346,11 @@ function Cmeet_manager:process_use()
 		end
 	elseif t == "self" then
 		if not is_talking then
+			local interaction = {allow = true}
+			SendScriptCallback("npc_before_auto_dialog", self.npc, interaction)
+			if not interaction.allow then
+				return
+			end
 --			printf("MM3 %s start talk", self.npc:name())
 			db.actor:run_talk_dialog(self.npc)
 		end
