@@ -8,6 +8,7 @@
 #include "ai_space.h"
 #include "../../xrUI/ui_base.h"
 #include "ImUtils.h"
+#include "HudShellTuner.h"
 #include "../game_news.h"
 #include "../HudTorchLight.h"
 #include "../Weapon.h"
@@ -18,8 +19,6 @@
 extern bool hud_adj_crosshair;
 extern bool forceFPDraw;
 extern bool forceFP2Draw;
-extern bool forceSPDraw;
-extern bool forceAdditionalSPDraw;
 extern bool b_toggle_weapon_aim;
 extern float _delta_pos;
 extern float _delta_rot;
@@ -304,6 +303,41 @@ static void HudAdjustDrawSightBone(CInventoryItem& Sight)
 	ImGui::TreePop();
 }
 
+void HudAdjustSaveShellPoints(attachable_hud_item* p_item, CInifile& file)
+{
+	const auto& measures = p_item->m_measures;
+	const char* sect = p_item->m_sect_name.c_str();
+	if (measures.m_prop_flags.test(measures.e_shell_point))
+	{
+		file.w_fvector3(sect, "shell_point", measures.m_shell_point_offset);
+
+		if (measures.m_shell_bone != BI_NONE)
+		{
+			file.w_string(sect, "shell_bone", p_item->m_model->LL_BoneName_dbg(measures.m_shell_bone));
+		}
+		else
+		{
+			file.remove_line(sect, "shell_bone");
+		}
+	}
+
+	if (const auto* Weapon = p_item->m_parent_hud_item ? p_item->m_parent_hud_item->cast_weapon() : nullptr)
+	{
+		for (const auto& Shell : Weapon->GetAdditionalShells())
+		{
+			const auto Point = measures.m_additional_shell_points.find(Shell.PointKey);
+			if (Point != measures.m_additional_shell_points.end())
+			{
+				file.w_fvector3(sect, *Shell.PointKey, Point->second);
+			}
+			else
+			{
+				file.remove_line(sect, *Shell.PointKey);
+			}
+		}
+	}
+}
+
 static void HudAdjustDrawSaveButton()
 {
 	//ImGui::PushItemWidth(-1);
@@ -364,31 +398,7 @@ static void HudAdjustDrawSaveButton()
 
 		const hud_item_measures& measures = p_item->m_measures;
 
-		if (measures.m_prop_flags.test(measures.e_shell_point))
-		{
-			file.w_fvector3(sect, "shell_point", measures.m_shell_point_offset);
-
-			if (measures.m_shell_bone != BI_NONE)
-			{
-				file.w_string(sect, "shell_bone", p_item->m_model->LL_BoneName_dbg(measures.m_shell_bone));
-			}
-		}
-	
-		if (const auto* Weapon = p_item->m_parent_hud_item ? p_item->m_parent_hud_item->cast_weapon() : nullptr)
-		{
-			for (const auto& Shell : Weapon->GetAdditionalShells())
-			{
-				const auto Point = measures.m_additional_shell_points.find(Shell.PointKey);
-				if (Point != measures.m_additional_shell_points.end())
-				{
-					file.w_fvector3(sect, *Shell.PointKey, Point->second);
-				}
-				else
-				{
-					file.remove_line(sect, *Shell.PointKey);
-				}
-			}
-		}
+		HudAdjustSaveShellPoints(p_item, file);
 
 		if (measures.m_prop_flags.test(measures.e_fire_point))
 		{
@@ -454,6 +464,9 @@ static void HudAdjustDrawSaveButton()
 
 		if (CWeapon* wpn = p_item->m_parent_hud_item ? p_item->m_parent_hud_item->cast_weapon() : nullptr)
 		{
+#ifdef DEBUG_DRAW
+			wpn->SaveShellSettings(file);
+#endif
 			SaveWeaponAttachFirePoints(file, wpn, true);
 			AimOffsetsSaved = wpn->ItemDesc().ExportHudAimZOffsets(wpn->cNameSect()) && AimOffsetsSaved;
 		}
@@ -706,8 +719,6 @@ static void HudAdjustDrawAdjustSettings()
 	ImGui::Checkbox("Toggle weapon aim", &b_toggle_weapon_aim);
 	ImGui::Checkbox("Show fire point box", &forceFPDraw);
 	ImGui::Checkbox("Show fire point 2 box", &forceFP2Draw);
-	ImGui::Checkbox("Show shell point box", &forceSPDraw);
-	ImGui::Checkbox("Show additional shell points", &forceAdditionalSPDraw);
 	ImGui::Checkbox("Show laser point box", &forceLPDraw);
 	ImGui::Checkbox("Show torch point box", &forceTPDraw);
 	ImGui::Checkbox("Show collision box", &forceCBDraw);
@@ -856,8 +867,6 @@ static void HudAdjustDrawItemSettings(attachable_hud_item* item)
 		ImGui::SetItemTooltip("hud_ik: off = hud offsets (aim, safemode, collision...) move the whole HUD instead of the weapon through arm IK; sway, grip, draw and holster keep IK");
 	}
 
-	firedeps fd = {};
-	item->setup_firedeps(fd);
 
 	auto boneCombo = [item](const char* label, u16& bone_id, bool allow_none) -> void
 	{
@@ -945,91 +954,12 @@ static void HudAdjustDrawItemSettings(attachable_hud_item* item)
 		}
 	}
 	
-	if (item->m_measures.m_prop_flags.test(item->m_measures.e_shell_point))
+#ifdef DEBUG_DRAW
+	if (wpn && item == g_player_hud->attached_item(0) && ImGui::CollapsingHeader("Shell ejection"))
 	{
-		if (ImGui::CollapsingHeader("Shell point"))
-		{
-			ImGui::SeparatorText("Offset##SP");
-	
-			Fvector& position = item->m_measures.m_shell_point_offset;
-			if (ImGui::Button("Reset##SPOffset"))
-			{
-				position = pSettings->read_if_exists<Fvector3>(item->m_sect_name, "shell_point", zero_vel);
-				item->m_measures.m_shell_bone = iniBone("shell_bone");
-			}
-
-			boneCombo("Bone##SPB", item->m_measures.m_shell_bone, true);
-	
-			if (ImGui::BeginTable("Data##SPP", 1))
-			{
-				ImGui::TableNextRow();
-	
-				ImGui::TableNextColumn();
-	
-				ImGui::DragFloat("X##SPP", &position.x, _delta_pos, -1.0f, 1.0f, "%.6f");
-				ImGui::DragFloat("Y##SPP", &position.y, _delta_pos, -1.0f, 1.0f, "%.6f");
-				ImGui::DragFloat("Z##SPP", &position.z, _delta_pos, -1.0f, 1.0f, "%.6f");
-	
-				ImGui::EndTable();
-			}
-		}
+		wpn->DrawShellTuner(*item);
 	}
-
-	if (wpn && !wpn->GetAdditionalShells().empty() && ImGui::CollapsingHeader("Additional shell points"))
-	{
-		for (const auto& Shell : wpn->GetAdditionalShells())
-		{
-			if (!ImGui::TreeNode(Shell.Section.c_str()))
-			{
-				continue;
-			}
-
-			if (forceAdditionalSPDraw)
-			{
-				const u32 Color = HudAdjustShellColor(Shell.Section);
-				const auto ImColorValue = ImGui::ColorConvertU32ToFloat4(
-					IM_COL32(color_get_R(Color), color_get_G(Color), color_get_B(Color), color_get_A(Color)));
-				const char* Visual = pSettings->r_string_nullable(Shell.Section, "visual");
-				ImGui::TextColored(ImColorValue, "%s", Visual ? Visual : "<no visual>");
-			}
-
-			auto& Points = item->m_measures.m_additional_shell_points;
-			if (ImGui::Button("Reset"))
-			{
-				Points.erase(Shell.PointKey);
-				if (pSettings->line_exist(item->m_sect_name, *Shell.PointKey))
-				{
-					const Fvector Offset = pSettings->r_fvector3(item->m_sect_name, *Shell.PointKey);
-					if (_valid(Offset))
-					{
-						Points.emplace(Shell.PointKey, Offset);
-					}
-				}
-			}
-
-			Fvector Offset;
-			if (const auto Point = Points.find(Shell.PointKey); Point != Points.end())
-			{
-				Offset = Point->second;
-			}
-			else if (item->m_measures.m_prop_flags.test(hud_item_measures::e_shell_point))
-			{
-				Fmatrix Inverse;
-				Inverse.invert(g_player_hud->ToWorld(item->m_item_transform));
-				Inverse.transform_tiny(Offset, fd.vLastSP);
-			}
-			else
-			{
-				Offset.set(0.f, 0.f, 0.f);
-			}
-
-			if (ImGui::DragFloat3("Offset", &Offset.x, _delta_pos, -1.0f, 1.0f, "%.6f") && _valid(Offset))
-			{
-				Points.insert_or_assign(Shell.PointKey, Offset);
-			}
-			ImGui::TreePop();
-		}
-	}
+#endif
 
 	auto drawPositions = [&](EHudOffsetType offset_type) -> void
 	{

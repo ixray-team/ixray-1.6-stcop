@@ -322,6 +322,11 @@ struct attachable_hud_item final
 	shared_str						GripIdleReference;
 	bool							RetargetPlaying = false;
 	u8								ForcedVariant = u8(-1);
+#ifdef DEBUG_DRAW
+	// Keep unsaved marks with the pooled HUD across editor sessions.
+	using ShellMarks = xr_map<u16, xr_vector<motion_marks>>;
+	xr_map<shared_str, ShellMarks> OriginalShellMarks;
+#endif
 	bool							RetargetLayerPlaying = false;
 	MotionID						RetargetMotion;
 	MotionID						RetargetReferenceMotion;
@@ -379,6 +384,8 @@ struct attachable_hud_item final
 	bool RetargetLayer				(const shared_str& alias, MotionID& motion, shared_str& reference) const;
 	void LoadRetargetLayers			();
 	const player_hud_motion* OwnIdle	() const;
+	IKinematicsAnimated* MotionModel() const;
+	MotionID HandsClip(const player_hud_motion& Motion, const motion_descr& Clip) const;
 	MotionID AliasMotion				(const char* alias) const;
 	bool SprintLayered				() const;
 	shared_str SprintLayerReference	() const;

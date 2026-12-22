@@ -683,6 +683,19 @@ static const CBlend* hud_mark_blend(IKinematicsAnimated* ka, const shared_str& m
 	return best;
 }
 
+IKinematicsAnimated* attachable_hud_item::MotionModel() const
+{
+	return m_model_combined ? m_model->dcast_PKinematicsAnimated() : m_parent->GetModel();
+}
+
+MotionID attachable_hud_item::HandsClip(const player_hud_motion& Motion, const motion_descr& Clip) const
+{
+	MotionID Id = Clip.mid;
+	shared_str Reference;
+	RetargetLayer(Motion.m_alias_name, Id, Reference);
+	return Id;
+}
+
 static MotionID hud_item_motion(IKinematicsAnimated* Weapon, const player_hud_motion* Motion, const shared_str& HandsName, bool Fallback)
 {
 	const MotionID Result = Weapon->ID_Cycle_Safe(Motion->m_base_name != Motion->m_additional_name ? Motion->m_additional_name : HandsName);
@@ -706,9 +719,7 @@ bool player_hud::ShellMotion(attachable_hud_item& Item, const shared_str& Alias,
 		return false;
 	}
 
-	MotionID Hands = Clip.mid;
-	shared_str Reference;
-	Item.RetargetLayer(Motion->m_alias_name, Hands, Reference);
+	const MotionID Hands = Item.HandsClip(*Motion, Clip);
 	auto* WeaponDef = Model->LL_GetMotionDef(WeaponMotion);
 	auto* HandsDef = Item.m_model_combined ? nullptr : m_model->LL_GetMotionDef(Hands);
 	if (!WeaponDef || (!Item.m_model_combined && !HandsDef))

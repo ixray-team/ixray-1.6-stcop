@@ -2,6 +2,7 @@
 
 #include "Shell.h"
 #include "ShellManager.h"
+#include "ImUtils/HudShellTuner.h"
 
 #include "Level.h"
 #include "Weapon.h"
@@ -47,6 +48,9 @@ bool CShell::net_Spawn(CSE_Abstract* e)
 		source_weapon->GetHUDmode() && source_weapon->HudItemData();
 	if (hud_ejection)
 		hud_origin.sub(se->o_Position, Device.vCameraPosition);
+#ifdef DEBUG_DRAW
+	TrackEjection = false;
+#endif
 
 	CPhysicsShell* ph_shell = PPhysicsShell();
 	ph_shell->DisableCharacterCollision();
@@ -79,6 +83,12 @@ void CShell::UpdateCL()
 		hud_ejection = actor && actor->HUDview() && actor->g_Alive() &&
 			offset.distance_to_sqr(hud_origin) < hud_distance * hud_distance;
 	}
+#ifdef DEBUG_DRAW
+	if (TrackEjection)
+	{
+		TrackEjection = HudShellTuner::Sample(*this, hud_ejection);
+	}
+#endif
 }
 
 void CShell::renderable_Render()
@@ -169,6 +179,13 @@ void CShell::Eject()
 				hud_origin.sub(state.position, Device.vCameraPosition);
 		}
 
+#ifdef DEBUG_DRAW
+		if (hud_ejection)
+		{
+			const Fvector Origin = refresh_point ? Fvector().add(Device.vCameraPosition, hud_origin) : Position();
+			TrackEjection = HudShellTuner::Begin(*weapon, *this, Origin, linear_velocity, angular_velocity);
+		}
+#endif
 		CObject* owner = weapon->H_Root();
 		if (!g_dedicated_server && owner->cast_actor())
 		{
