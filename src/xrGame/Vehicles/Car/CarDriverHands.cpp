@@ -8,6 +8,7 @@
 #include "../Include/xrRender/Kinematics.h"
 #include "../Include/xrRender/RenderVisual.h"
 #include "../xrEngine/Render.h"
+#include "../xrCore/xrAddons.h"
 
 extern float rs_car_steer_factor;
 
@@ -92,6 +93,239 @@ namespace
 		}
 	}
 
+	// Profile keys accept one value for all five finger groups or five
+	// comma-separated values in thumb, index, middle, ring, pinky order.
+	void ReadProfileFingerValues(const CInifile& Ini, const char* Section, const char* Key, float DefaultValue, float (&Out)[5])
+	{
+		for (float& Value : Out)
+		{
+			Value = DefaultValue;
+		}
+
+		const char* Value = Ini.read_if_exists<str_c>(Section, Key, nullptr);
+		if (Value == nullptr || Value[0] == '\0')
+		{
+			return;
+		}
+
+		float Parsed[5] = {DefaultValue, DefaultValue, DefaultValue, DefaultValue, DefaultValue};
+		const int Count = sscanf(Value, "%f , %f , %f , %f , %f", &Parsed[0], &Parsed[1], &Parsed[2], &Parsed[3], &Parsed[4]);
+		if (Count <= 0)
+		{
+			return;
+		}
+
+		if (Count == 1)
+		{
+			for (float& Item : Out)
+			{
+				Item = Parsed[0];
+			}
+			return;
+		}
+
+		for (int Index = 0; Index < 5 && Index < Count; ++Index)
+		{
+			Out[Index] = Parsed[Index];
+		}
+	}
+
+	bool EqualsNoCase(const char* Left, const char* Right)
+	{
+		if (Left == nullptr || Right == nullptr)
+		{
+			return false;
+		}
+
+		while (*Left != '\0' && *Right != '\0')
+		{
+			if (tolower((u8)*Left) != tolower((u8)*Right))
+			{
+				return false;
+			}
+			++Left;
+			++Right;
+		}
+
+		return *Left == '\0' && *Right == '\0';
+	}
+
+	bool StartsWithNoCase(const char* Text, const char* Prefix)
+	{
+		if (Text == nullptr || Prefix == nullptr)
+		{
+			return false;
+		}
+
+		while (*Prefix != '\0')
+		{
+			if (*Text == '\0' || tolower((u8)*Text) != tolower((u8)*Prefix))
+			{
+				return false;
+			}
+			++Text;
+			++Prefix;
+		}
+
+		return true;
+	}
+
+	xr_string TrimSelector(const char* Text)
+	{
+		return Text != nullptr ? xr_string(Text).Trim() : xr_string();
+	}
+
+	// Selector values may list several alternatives separated by commas, for
+	// example several addons that provide hand models with the same skeleton.
+	bool SelectorListContainsNoCase(const xr_string& List, const char* Value)
+	{
+		if (Value == nullptr || Value[0] == '\0')
+		{
+			return false;
+		}
+
+		const char* Begin = List.c_str();
+		while (*Begin != '\0')
+		{
+			while (*Begin == ' ' || *Begin == '\t' || *Begin == ',')
+			{
+				++Begin;
+			}
+
+			const char* End = Begin;
+			while (*End != '\0' && *End != ',')
+			{
+				++End;
+			}
+
+			const char* TrimEnd = End;
+			while (TrimEnd > Begin && (TrimEnd[-1] == ' ' || TrimEnd[-1] == '\t'))
+			{
+				--TrimEnd;
+			}
+
+			if (TrimEnd > Begin)
+			{
+				xr_string Item;
+				for (const char* It = Begin; It != TrimEnd; ++It)
+				{
+					Item.push_back(*It);
+				}
+				if (EqualsNoCase(Item.c_str(), Value))
+				{
+					return true;
+				}
+			}
+
+			Begin = End;
+		}
+
+		return false;
+	}
+
+	bool HasSelectorListItem(const xr_string& List)
+	{
+		for (const char Character : List)
+		{
+			if (Character != ' ' && Character != '\t' && Character != ',')
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	bool IsSkeletonSignatureText(const xr_string& Value)
+	{
+		if (Value.size() != 16)
+		{
+			return false;
+		}
+
+		for (const char Character : Value)
+		{
+			if (!isxdigit((u8)Character))
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	// Visual selectors are model paths relative to the meshes root. Compare
+	// them case-insensitively, with either slash direction and with or without
+	// the .ogf extension.
+	void NormalizeVisualPath(xr_string& Out, const char* Path)
+	{
+		Out.clear();
+		if (Path == nullptr)
+		{
+			return;
+		}
+
+		const xr_string Trimmed = TrimSelector(Path);
+		bool LastSeparator = true;
+		for (const char Character : Trimmed)
+		{
+			char Lower = char(tolower((u8)Character));
+			if (Lower == '/')
+			{
+				Lower = '\\';
+			}
+			if (Lower == '\\')
+			{
+				if (!LastSeparator)
+				{
+					Out.push_back(Lower);
+				}
+				LastSeparator = true;
+				continue;
+			}
+
+			LastSeparator = false;
+			Out.push_back(Lower);
+		}
+
+		if (Out.size() > 4 && Out.compare(Out.size() - 4, 4, ".ogf") == 0)
+		{
+			Out.resize(Out.size() - 4);
+		}
+	}
+
+	void LowerTrimmed(string128& Out, const char* In)
+	{
+		Out[0] = '\0';
+		if (In == nullptr)
+		{
+			return;
+		}
+
+		while (*In == ' ' || *In == '\t')
+		{
+			++In;
+		}
+
+		size_t Length = strlen(In);
+		while (Length > 0 && (In[Length - 1] == ' ' || In[Length - 1] == '\t'))
+		{
+			--Length;
+		}
+
+		const size_t Limit = std::min<size_t>(Length, sizeof(string128) - 1);
+		for (size_t Index = 0; Index < Limit; ++Index)
+		{
+			Out[Index] = char(tolower((u8)In[Index]));
+		}
+		Out[Limit] = '\0';
+	}
+
+	void FormatSkeletonSignature(u64 Signature, string128& Out)
+	{
+		xr_sprintf(Out, "%016llx", (unsigned long long)Signature);
+	}
+
 	// A hand target is a rigid transform, so the gear transition interpolates
 	// its position and orientation separately. The slerp keeps the wrist from
 	// rolling through an arbitrary intermediate rotation.
@@ -139,6 +373,132 @@ namespace
 		Fmatrix Shift;
 		Shift.translate(Segment.mul(ExtraRatio));
 		PlayerHudIK::TransformBone(Model, EndBone, Shift);
+	}
+
+	// Fmatrix::mul_43(Left, Right) stores Right * Left in row-vector order.
+	Fmatrix MultiplyRow(const Fmatrix& A, const Fmatrix& B)
+	{
+		Fmatrix Result;
+		Result.mul_43(B, A);
+		return Result;
+	}
+
+	Fmatrix MakeBasisRotation(const Fvector& I, const Fvector& J, const Fvector& K)
+	{
+		Fmatrix Result = Fidentity;
+		Result.i.set(I);
+		Result.j.set(J);
+		Result.k.set(K);
+		return Result;
+	}
+
+	// Stock wpn_hand_01 bind rotations of l_hand/r_hand in model space.
+	Fmatrix StockHandBindRotation(bool Left)
+	{
+		if (Left)
+		{
+			return MakeBasisRotation(
+				Fvector().set(0.5073802899f, -0.0326884327f, -0.8611020310f),
+				Fvector().set(0.8467865084f, 0.2041563875f, 0.4911952551f),
+				Fvector().set(0.1597430768f, -0.9783923731f, 0.1312650509f));
+		}
+		return MakeBasisRotation(
+			Fvector().set(-0.5073803065f, -0.0326886520f, -0.8611020129f),
+			Fvector().set(0.1597429156f, 0.9783923780f, -0.1312652111f),
+			Fvector().set(0.8467865289f, -0.2041563292f, -0.4911952440f));
+	}
+
+	// Stock wpn_hand_01 anatomical frame in model space: rows are the distal
+	// (wrist to the finger roots), radial (index to pinky) and palm normal axes.
+	Fmatrix StockHandAnatomyFrame(bool Left)
+	{
+		if (Left)
+		{
+			return MakeBasisRotation(
+				Fvector().set(-0.4629165605f, -0.1147532372f, 0.8789425195f),
+				Fvector().set(-0.2029968426f, 0.9789563683f, 0.0208976261f),
+				Fvector().set(-0.8628444471f, -0.1687486991f, -0.4764696597f));
+		}
+		return MakeBasisRotation(
+			Fvector().set(0.4629106132f, -0.1147542836f, 0.8789455151f),
+			Fvector().set(0.2029946451f, 0.9789567456f, 0.0209013006f),
+			Fvector().set(-0.8628481548f, 0.1687457991f, 0.4764639725f));
+	}
+
+	// Distance from the stock l_hand/r_hand wrist to the mean of the four
+	// bip01_*_finger1..4 roots in the wpn_hand_01 bind pose.
+	float StockHandAnchorLength(bool Left)
+	{
+		return Left ? 0.0658979509f : 0.0658978272f;
+	}
+
+	// Build the same anatomical frame from the alternative model's bind pose.
+	// The result is expressed in model space and does not depend on bone local
+	// axes, so it can be compared directly with the stock reference frame.
+	// OutAnchorLocal is the wrist-to-finger-root vector in the hand bone's
+	// local axes; its magnitude is the anchor length in model units.
+	bool BuildHandAnatomyFrame(IKinematics* Model, const xr_vector<Fmatrix>& Bind, u16 HandBone, const char* Finger1, const char* Finger2, const char* Finger3, const char* Finger4, Fmatrix& OutFrame, Fvector& OutAnchorLocal)
+	{
+		if (Model == nullptr || HandBone == BI_NONE || HandBone >= Bind.size())
+		{
+			return false;
+		}
+
+		const char* Names[4] = {Finger1, Finger2, Finger3, Finger4};
+		u16 FingerBones[4];
+		for (u8 Index = 0; Index < 4; ++Index)
+		{
+			FingerBones[Index] = Model->LL_BoneID(Names[Index]);
+			if (FingerBones[Index] == BI_NONE || FingerBones[Index] >= Bind.size())
+			{
+				return false;
+			}
+		}
+
+		const Fvector Wrist = Bind[HandBone].c;
+		const Fvector IndexRoot = Bind[FingerBones[0]].c;
+		const Fvector PinkyRoot = Bind[FingerBones[3]].c;
+		Fvector Average = IndexRoot;
+		Average.add(Bind[FingerBones[1]].c);
+		Average.add(Bind[FingerBones[2]].c);
+		Average.add(PinkyRoot);
+		Average.mul(0.25f);
+
+		Fvector Anchor;
+		Anchor.sub(Average, Wrist);
+		const float AnchorLength = Anchor.magnitude();
+		if (AnchorLength <= EPS_L)
+		{
+			return false;
+		}
+		Fvector Distal = Anchor;
+		Distal.mul(1.f / AnchorLength);
+
+		Fvector Across;
+		Across.sub(IndexRoot, PinkyRoot);
+		Across.mad(Distal, -Across.dotproduct(Distal));
+		if (Across.magnitude() <= EPS_L)
+		{
+			return false;
+		}
+		Across.normalize();
+
+		Fvector Normal;
+		Normal.crossproduct(Distal, Across);
+		if (Normal.magnitude() <= EPS_L)
+		{
+			return false;
+		}
+		Normal.normalize();
+
+		OutFrame = MakeBasisRotation(Distal, Across, Normal);
+
+		Fmatrix HandRotation = Bind[HandBone];
+		HandRotation.c.set(0.f, 0.f, 0.f);
+		Fmatrix HandRotationInverse;
+		HandRotationInverse.invert(HandRotation);
+		HandRotationInverse.transform_dir(OutAnchorLocal, Anchor);
+		return OutAnchorLocal.magnitude() > EPS_L;
 	}
 }
 
@@ -304,23 +664,6 @@ void CCarDriverHands::Load(const SLoadParams& Params, const shared_str& HandsSec
 	Visual = NewVisual;
 	Kinematics = HandsKinematics;
 	SteerBone = WheelBone;
-	ReadConfig(Section);
-
-	GearBone = BI_NONE;
-	if (GearBoneName.size() != 0)
-	{
-		GearBone = CarKinematics->LL_BoneID(GearBoneName.c_str());
-		if (GearBone == BI_NONE || GearBone >= CarKinematics->LL_BoneCount())
-		{
-			// The default bone name is inherited by every car, including models
-			// without a gear lever. Only report explicitly configured names.
-			if (GearDebug || xr_strcmp(GearBoneName.c_str(), "gear") != 0)
-			{
-				Msg("! [%s] driver hands: gear bone not found: %s", Section, GearBoneName.c_str());
-			}
-			GearBone = BI_NONE;
-		}
-	}
 
 	LeftClavicle = HandsKinematics->LL_BoneID("l_clavicle");
 	RightClavicle = HandsKinematics->LL_BoneID("r_clavicle");
@@ -341,16 +684,6 @@ void CCarDriverHands::Load(const SLoadParams& Params, const shared_str& HandsSec
 		return;
 	}
 
-	SetupFingers();
-
-	LeftHandOffset.identity();
-	RightHandOffset.identity();
-	Ready = false;
-	IKInitialized = false;
-	CarBonesFrame = u32(-1);
-	Xform.identity();
-	ResetStates();
-
 	HandsKinematics->CalculateBones_Invalidate();
 	HandsKinematics->CalculateBones(TRUE);
 	HandsKinematics->LL_GetBindTransform(BindPose);
@@ -360,12 +693,46 @@ void CCarDriverHands::Load(const SLoadParams& Params, const shared_str& HandsSec
 		Destroy();
 		return;
 	}
+	BindShoulderWidth = fabsf(BindPose[RightIK[0]].c.x - BindPose[LeftIK[0]].c.x);
 
 	BindRenderPose.resize(BindPose.size());
 	for (u16 Bone = 0; Bone < BindPose.size(); ++Bone)
 	{
 		BindRenderPose[Bone].mul_43(BindPose[Bone], HandsKinematics->LL_GetData(Bone).m2b_transform);
 	}
+
+	// The profile is selected from the loaded bind skeleton and the addon that
+	// owns the model, then applied on top of the car's driver_hands_* section.
+	SkeletonSignature = ComputeSkeletonSignature();
+	SelectProfile(Section, VisualFile);
+	ReadConfig(Section);
+
+	GearBone = BI_NONE;
+	if (GearBoneName.size() != 0)
+	{
+		GearBone = CarKinematics->LL_BoneID(GearBoneName.c_str());
+		if (GearBone == BI_NONE || GearBone >= CarKinematics->LL_BoneCount())
+		{
+			// The default bone name is inherited by every car, including models
+			// without a gear lever. Only report explicitly configured names.
+			if (GearDebug || xr_strcmp(GearBoneName.c_str(), "gear") != 0)
+			{
+				Msg("! [%s] driver hands: gear bone not found: %s", Section, GearBoneName.c_str());
+			}
+			GearBone = BI_NONE;
+		}
+	}
+
+	SetupFingers();
+	BuildAnatomicalCalibration(Section);
+
+	LeftHandOffset.identity();
+	RightHandOffset.identity();
+	Ready = false;
+	IKInitialized = false;
+	CarBonesFrame = u32(-1);
+	Xform.identity();
+	ResetStates();
 
 	BuildFingerAxes();
 
@@ -404,7 +771,7 @@ void CCarDriverHands::Load(const SLoadParams& Params, const shared_str& HandsSec
 	{
 		if (GearBone != BI_NONE)
 		{
-			Msg("* [%s] driver hands gear: bone=%s hand=%s auto=%d offset=(%.3f, %.3f, %.3f) wrist=(%.1f, %.1f, %.1f) speed=%.2f path=(%.3f, %.3f, %.3f) hold=%.2f",
+			Msg("* [%s] driver hands gear: bone=%s hand=%s auto=%d offset=(%.3f, %.3f, %.3f) wrist=(%.1f, %.1f, %.1f) speed=%.2f path=(%.3f, %.3f, %.3f) hold=%.2f gear_pos_add=(%.4f, %.4f, %.4f)",
 				Section,
 				GearBoneName.c_str(),
 				GearLeftHand ? "left" : "right",
@@ -413,12 +780,603 @@ void CCarDriverHands::Load(const SLoadParams& Params, const shared_str& HandsSec
 				GearRotation.x, GearRotation.y, GearRotation.z,
 				GearSpeed,
 				GearPath.x, GearPath.y, GearPath.z,
-				GearHoldExtra);
+				GearHoldExtra,
+				Profile.GearPositionAdd.x, Profile.GearPositionAdd.y, Profile.GearPositionAdd.z);
 		}
 		else
 		{
 			Msg("* [%s] driver hands gear: disabled", Section);
 		}
+	}
+}
+
+u64 CCarDriverHands::ComputeSkeletonSignature() const
+{
+	// FNV-1a over the bind skeleton: bone names, bind orientations and bind
+	// positions, quantized to 0.1 mm / 0.0001 to ignore last-bit noise from
+	// re-exporting the same model. The signature is logged on every load so a
+	// modder can pin a profile to an exact skeleton.
+	u64 Hash = 14695981039346656037ull;
+	const auto Mix = [&Hash](u64 Value)
+	{
+		Hash ^= Value;
+		Hash *= 1099511628211ull;
+	};
+	const auto MixFloat = [&Mix](float Value, float Precision)
+	{
+		const float Scaled = Value * Precision;
+		const s64 Quantized = s64(Scaled >= 0.f ? Scaled + 0.5f : Scaled - 0.5f);
+		Mix(u64(Quantized));
+	};
+
+	if (Kinematics == nullptr)
+	{
+		return Hash;
+	}
+
+	const u16 BoneCount = Kinematics->LL_BoneCount();
+	Mix(BoneCount);
+	for (u16 Bone = 0; Bone < BoneCount && Bone < BindPose.size(); ++Bone)
+	{
+		Mix(0x100000001b3ull);
+		if (const char* Name = Kinematics->LL_BoneName_dbg(Bone))
+		{
+			for (const char* P = Name; *P != '\0'; ++P)
+			{
+				Mix(u64(tolower((u8)*P)));
+			}
+		}
+		Mix(0xffull);
+
+		const Fmatrix& Matrix = BindPose[Bone];
+		for (int Row = 0; Row < 3; ++Row)
+		{
+			for (int Column = 0; Column < 3; ++Column)
+			{
+				MixFloat(Matrix.m[Row][Column], 10000.f);
+			}
+		}
+		MixFloat(Matrix.c.x, 10000.f);
+		MixFloat(Matrix.c.y, 10000.f);
+		MixFloat(Matrix.c.z, 10000.f);
+	}
+
+	return Hash;
+}
+
+bool CCarDriverHands::ReadProfileSelectors(const char* Section, SProfileSelectors& Out, bool Validate) const
+{
+	Out = SProfileSelectors{};
+	if (pSettings == nullptr || Section == nullptr || !pSettings->section_exist(Section))
+	{
+		return false;
+	}
+
+	const auto ReadSelector = [this, Section, Validate](const char* Key, xr_string& Result)
+	{
+		Result.clear();
+		if (!pSettings->line_exist(Section, Key))
+		{
+			return false;
+		}
+
+		const char* Raw = pSettings->read_if_exists<str_c>(Section, Key, "");
+		Result = TrimSelector(Raw);
+		if (Result.empty())
+		{
+			if (Validate)
+			{
+				Msg("! [%s] driver hands profile: %s is empty, ignored", Section, Key);
+			}
+			return false;
+		}
+
+		return true;
+	};
+
+	if (ReadSelector("skeleton", Out.Skeleton) && !IsSkeletonSignatureText(Out.Skeleton))
+	{
+		if (Validate)
+		{
+			Msg("! [%s] driver hands profile: skeleton '%s' must be 16 hex digits, ignored", Section, Out.Skeleton.c_str());
+		}
+		Out.Skeleton.clear();
+	}
+
+	if (ReadSelector("visual", Out.Visual))
+	{
+		xr_string Normalized;
+		NormalizeVisualPath(Normalized, Out.Visual.c_str());
+		if (Normalized.empty())
+		{
+			if (Validate)
+			{
+				Msg("! [%s] driver hands profile: visual '%s' is invalid, ignored", Section, Out.Visual.c_str());
+			}
+			Out.Visual.clear();
+		}
+		else
+		{
+			Out.Visual = Normalized;
+		}
+	}
+
+	if (ReadSelector("addon", Out.Addon) && !HasSelectorListItem(Out.Addon))
+	{
+		if (Validate)
+		{
+			Msg("! [%s] driver hands profile: addon '%s' has no valid addon names, ignored", Section, Out.Addon.c_str());
+		}
+		Out.Addon.clear();
+	}
+
+	if (Validate && Out.Skeleton.empty() && Out.Visual.empty() && Out.Addon.empty())
+	{
+		Msg("! [%s] driver hands profile: no valid selectors (skeleton, visual or addon); only explicit selection can use it", Section);
+	}
+
+	return true;
+}
+
+bool CCarDriverHands::ReadProfileValues(const char* Section, SHandProfile& Out, bool ValidateSelectors) const
+{
+	if (pSettings == nullptr || Section == nullptr || !pSettings->section_exist(Section))
+	{
+		return false;
+	}
+
+	Out = SHandProfile{};
+	Out.Active = true;
+	Out.Section = shared_str(Section);
+
+	const char* Prefix = "driver_hands_profile_";
+	const char* Id = StartsWithNoCase(Section, Prefix) ? Section + strlen(Prefix) : Section;
+	Out.Id = shared_str(Id);
+
+	SProfileSelectors Selectors;
+	ReadProfileSelectors(Section, Selectors, ValidateSelectors);
+	Out.Skeleton = shared_str(Selectors.Skeleton.c_str());
+	Out.Visual = shared_str(Selectors.Visual.c_str());
+	Out.Addon = shared_str(Selectors.Addon.c_str());
+
+	Out.ScaleFactor = std::clamp(pSettings->read_if_exists<float>(Section, "scale_factor", 1.f), 0.05f, 20.f);
+	Out.PositionOffset = pSettings->read_if_exists<Fvector3>(Section, "position_offset", Fvector().set(0.f, 0.f, 0.f));
+
+	Out.RotationOffsetEnabled = pSettings->line_exist(Section, "rotation_offset");
+	if (Out.RotationOffsetEnabled)
+	{
+		Out.RotationOffset = pSettings->read_if_exists<Fvector3>(Section, "rotation_offset", Fvector().set(0.f, 0.f, 0.f));
+	}
+
+	Out.AnatomicalCalibration = pSettings->read_if_exists<bool>(Section, "anatomical_calibration", false);
+
+	Out.LeftHandAnatomyRotationEnabled = pSettings->line_exist(Section, "left_hand_anatomy_rotation");
+	if (Out.LeftHandAnatomyRotationEnabled)
+	{
+		Out.LeftHandAnatomyRotation = pSettings->read_if_exists<Fvector3>(Section, "left_hand_anatomy_rotation", Fvector().set(0.f, 0.f, 0.f));
+	}
+
+	Out.RightHandAnatomyRotationEnabled = pSettings->line_exist(Section, "right_hand_anatomy_rotation");
+	if (Out.RightHandAnatomyRotationEnabled)
+	{
+		Out.RightHandAnatomyRotation = pSettings->read_if_exists<Fvector3>(Section, "right_hand_anatomy_rotation", Fvector().set(0.f, 0.f, 0.f));
+	}
+
+	Out.AnatomicalPositionCalibration = pSettings->read_if_exists<bool>(Section, "anatomical_position_calibration", false);
+
+	Out.LeftHandAnatomyPositionEnabled = pSettings->line_exist(Section, "left_hand_anatomy_position");
+	if (Out.LeftHandAnatomyPositionEnabled)
+	{
+		Out.LeftHandAnatomyPosition = pSettings->read_if_exists<Fvector3>(Section, "left_hand_anatomy_position", Fvector().set(0.f, 0.f, 0.f));
+	}
+
+	Out.RightHandAnatomyPositionEnabled = pSettings->line_exist(Section, "right_hand_anatomy_position");
+	if (Out.RightHandAnatomyPositionEnabled)
+	{
+		Out.RightHandAnatomyPosition = pSettings->read_if_exists<Fvector3>(Section, "right_hand_anatomy_position", Fvector().set(0.f, 0.f, 0.f));
+	}
+
+	Out.LeftHandRotationAddEnabled = pSettings->line_exist(Section, "left_hand_rotation_add");
+	if (Out.LeftHandRotationAddEnabled)
+	{
+		Out.LeftHandRotationAdd = pSettings->read_if_exists<Fvector3>(Section, "left_hand_rotation_add", Fvector().set(0.f, 0.f, 0.f));
+	}
+
+	Out.RightHandRotationAddEnabled = pSettings->line_exist(Section, "right_hand_rotation_add");
+	if (Out.RightHandRotationAddEnabled)
+	{
+		Out.RightHandRotationAdd = pSettings->read_if_exists<Fvector3>(Section, "right_hand_rotation_add", Fvector().set(0.f, 0.f, 0.f));
+	}
+
+	Out.LeftHandPositionAdd = pSettings->read_if_exists<Fvector3>(Section, "left_hand_position_add", Fvector().set(0.f, 0.f, 0.f));
+	Out.RightHandPositionAdd = pSettings->read_if_exists<Fvector3>(Section, "right_hand_position_add", Fvector().set(0.f, 0.f, 0.f));
+	Out.GearRotationAdd = pSettings->read_if_exists<Fvector3>(Section, "gear_rotation_add", Fvector().set(0.f, 0.f, 0.f));
+	Out.GearPositionAdd = pSettings->read_if_exists<Fvector3>(Section, "gear_position_add", Fvector().set(0.f, 0.f, 0.f));
+
+	Out.LeftGearRotationAddEnabled = pSettings->line_exist(Section, "left_gear_rotation_add");
+	if (Out.LeftGearRotationAddEnabled)
+	{
+		Out.LeftGearRotationAdd = pSettings->read_if_exists<Fvector3>(Section, "left_gear_rotation_add", Fvector().set(0.f, 0.f, 0.f));
+	}
+	Out.RightGearRotationAddEnabled = pSettings->line_exist(Section, "right_gear_rotation_add");
+	if (Out.RightGearRotationAddEnabled)
+	{
+		Out.RightGearRotationAdd = pSettings->read_if_exists<Fvector3>(Section, "right_gear_rotation_add", Fvector().set(0.f, 0.f, 0.f));
+	}
+	Out.LeftGearPositionAddEnabled = pSettings->line_exist(Section, "left_gear_position_add");
+	if (Out.LeftGearPositionAddEnabled)
+	{
+		Out.LeftGearPositionAdd = pSettings->read_if_exists<Fvector3>(Section, "left_gear_position_add", Fvector().set(0.f, 0.f, 0.f));
+	}
+	Out.RightGearPositionAddEnabled = pSettings->line_exist(Section, "right_gear_position_add");
+	if (Out.RightGearPositionAddEnabled)
+	{
+		Out.RightGearPositionAdd = pSettings->read_if_exists<Fvector3>(Section, "right_gear_position_add", Fvector().set(0.f, 0.f, 0.f));
+	}
+
+	ReadProfileFingerValues(*pSettings, Section, "finger_angle_mul", 1.f, Out.FingerAngleMul);
+	ReadProfileFingerValues(*pSettings, Section, "finger_angle_add", 0.f, Out.FingerAngleAdd);
+	for (u8 Group = 0; Group < FingerGroupCount; ++Group)
+	{
+		Out.FingerAngleMul[Group] = std::clamp(Out.FingerAngleMul[Group], 0.f, 10.f);
+		Out.FingerAngleAdd[Group] = std::clamp(Out.FingerAngleAdd[Group], -360.f, 360.f);
+	}
+
+	const auto ReadAxis = [this, Section](const char* Key, bool& Explicit, Fvector& Axis)
+	{
+		if (!pSettings->line_exist(Section, Key))
+		{
+			return;
+		}
+
+		Fvector Value = pSettings->read_if_exists<Fvector3>(Section, Key, Fvector().set(0.f, 0.f, 0.f));
+		if (Value.magnitude() <= EPS_L)
+		{
+			Msg("! [%s] driver hands profile: %s must be a non-zero vector", Section, Key);
+			return;
+		}
+
+		Value.normalize();
+		Axis = Value;
+		Explicit = true;
+	};
+	ReadAxis("thumb_axis_left", Out.ThumbAxisExplicit[0], Out.ThumbAxis[0]);
+	ReadAxis("thumb_axis_right", Out.ThumbAxisExplicit[1], Out.ThumbAxis[1]);
+	ReadAxis("finger_axis_left", Out.FingerAxisExplicit[0], Out.FingerAxis[0]);
+	ReadAxis("finger_axis_right", Out.FingerAxisExplicit[1], Out.FingerAxis[1]);
+
+	Out.ElbowMul = std::clamp(pSettings->read_if_exists<float>(Section, "elbow_mul", 1.f), 0.05f, 10.f);
+	Out.GearElbowMul = std::clamp(pSettings->read_if_exists<float>(Section, "gear_elbow_mul", 1.f), 0.05f, 10.f);
+	Out.GearPathMul = std::clamp(pSettings->read_if_exists<float>(Section, "gear_path_mul", 1.f), 0.05f, 10.f);
+
+	Out.ShoulderWidthOverrideEnabled = pSettings->line_exist(Section, "shoulder_width");
+	if (Out.ShoulderWidthOverrideEnabled)
+	{
+		Out.ShoulderWidthOverride = pSettings->read_if_exists<float>(Section, "shoulder_width", -1.f);
+	}
+	Out.ShoulderWidthMul = std::clamp(pSettings->read_if_exists<float>(Section, "shoulder_width_mul", 1.f), 0.05f, 10.f);
+	Out.ShoulderWidthAdd = std::clamp(pSettings->read_if_exists<float>(Section, "shoulder_width_add", 0.f), -2.f, 2.f);
+
+	Out.StretchOverrideEnabled = pSettings->line_exist(Section, "stretch");
+	if (Out.StretchOverrideEnabled)
+	{
+		Out.StretchOverride = std::clamp(pSettings->read_if_exists<float>(Section, "stretch", 0.f), 0.f, 1.f);
+	}
+
+	return true;
+}
+
+void CCarDriverHands::SelectProfile(const char* CarSection, const char* VisualFile)
+{
+	Profile = SHandProfile{};
+	if (pSettings == nullptr || CarSection == nullptr)
+	{
+		return;
+	}
+
+	string128 SignatureText;
+	FormatSkeletonSignature(SkeletonSignature, SignatureText);
+
+	const char* OwnerAddon = nullptr;
+	if (VisualFile != nullptr && GAddonsManager != nullptr)
+	{
+		if (const CLocatorAPI::file* Desc = FS.exist(_game_meshes_, VisualFile))
+		{
+			if (const CAddonManager::AddonInfo* Info = GAddonsManager->FindAddon(*Desc))
+			{
+				OwnerAddon = Info->AddonName.c_str();
+			}
+		}
+	}
+	const char* AddonText = OwnerAddon != nullptr && OwnerAddon[0] != '\0' ? OwnerAddon : "-";
+
+	xr_string NormalizedVisual;
+	NormalizeVisualPath(NormalizedVisual, VisualFile);
+	const char* VisualText = !NormalizedVisual.empty() ? NormalizedVisual.c_str() : "-";
+
+	const char* Prefix = "driver_hands_profile_";
+	string128 Requested;
+	LowerTrimmed(Requested, pSettings->read_if_exists<str_c>(CarSection, "driver_hands_profile", "auto"));
+
+	if (xr_strcmp(Requested, "none") == 0)
+	{
+		Msg("* [%s] driver hands: skeleton %s, addon %s, visual %s, profile disabled", CarSection, SignatureText, AddonText, VisualText);
+		return;
+	}
+
+	if (Requested[0] != '\0' && xr_strcmp(Requested, "auto") != 0)
+	{
+		// Section names are case-sensitive in CInifile, so look the requested
+		// id up case-insensitively instead of formatting an exact section name.
+		xr_vector<xr_string> ExplicitMatches;
+		for (const CInifile::Sect& Section : pSettings->sections())
+		{
+			const char* Name = Section.Name.c_str();
+			if (!StartsWithNoCase(Name, Prefix))
+			{
+				continue;
+			}
+			if (EqualsNoCase(Name + strlen(Prefix), Requested))
+			{
+				ExplicitMatches.push_back(xr_string(Name));
+			}
+		}
+
+		if (!ExplicitMatches.empty())
+		{
+			if (ExplicitMatches.size() > 1)
+			{
+				Msg("! [%s] driver hands: ambiguous explicit profile '%s' (%u), using %s", CarSection, Requested, u32(ExplicitMatches.size()), ExplicitMatches.front().c_str());
+				for (size_t Index = 1; Index < ExplicitMatches.size(); ++Index)
+				{
+					Msg("! [%s] driver hands: ignored explicit profile candidate %s", CarSection, ExplicitMatches[Index].c_str());
+				}
+			}
+
+			if (ReadProfileValues(ExplicitMatches.front().c_str(), Profile, true))
+			{
+				Msg("* [%s] driver hands: skeleton %s, addon %s, visual %s, profile %s (explicit)", CarSection, SignatureText, AddonText, VisualText, Profile.Id.c_str());
+				return;
+			}
+		}
+
+		Msg("! [%s] driver hands: profile '%s' not found, using auto detection", CarSection, Requested);
+		Profile = SHandProfile{};
+	}
+
+	// Any specified selector may match a profile. A candidate that matches all
+	// of its specified selectors outranks a partial match; within the same
+	// class, more matched selectors win, then skeleton > visual > addon.
+	u32 BestRank = 0;
+	bool BestAllMatched = false;
+	bool BestBySkeleton = false;
+	bool BestByVisual = false;
+	bool BestByAddon = false;
+	xr_vector<xr_string> BestMatches;
+	bool AnyProfiles = false;
+
+	for (const CInifile::Sect& Section : pSettings->sections())
+	{
+		const char* Name = Section.Name.c_str();
+		if (!StartsWithNoCase(Name, Prefix))
+		{
+			continue;
+		}
+		AnyProfiles = true;
+
+		SProfileSelectors Selectors;
+		if (!ReadProfileSelectors(Name, Selectors, true))
+		{
+			continue;
+		}
+
+		const bool BySkeleton =
+			!Selectors.Skeleton.empty() && EqualsNoCase(Selectors.Skeleton.c_str(), SignatureText);
+		const bool ByVisual =
+			!Selectors.Visual.empty() && !NormalizedVisual.empty() && Selectors.Visual == NormalizedVisual;
+		const bool ByAddon =
+			!Selectors.Addon.empty() && OwnerAddon != nullptr && OwnerAddon[0] != '\0' &&
+			SelectorListContainsNoCase(Selectors.Addon, OwnerAddon);
+
+		const u8 MatchedCount = u8(BySkeleton) + u8(ByVisual) + u8(ByAddon);
+		if (MatchedCount == 0)
+		{
+			continue;
+		}
+
+		const u8 SpecifiedCount =
+			u8(!Selectors.Skeleton.empty()) + u8(!Selectors.Visual.empty()) + u8(!Selectors.Addon.empty());
+		const bool AllMatched = MatchedCount == SpecifiedCount;
+		const u32 Rank =
+			(AllMatched ? 0x1000u : 0u) |
+			(u32(MatchedCount) << 8) |
+			(BySkeleton ? 0x4u : 0u) |
+			(ByVisual ? 0x2u : 0u) |
+			(ByAddon ? 0x1u : 0u);
+
+		if (Rank > BestRank)
+		{
+			BestRank = Rank;
+			BestMatches.clear();
+			BestMatches.push_back(xr_string(Name));
+			BestAllMatched = AllMatched;
+			BestBySkeleton = BySkeleton;
+			BestByVisual = ByVisual;
+			BestByAddon = ByAddon;
+		}
+		else if (Rank == BestRank)
+		{
+			BestMatches.push_back(xr_string(Name));
+		}
+	}
+
+	if (!BestMatches.empty())
+	{
+		if (BestMatches.size() > 1)
+		{
+			Msg("! [%s] driver hands: ambiguous profile match (%u), using %s", CarSection, u32(BestMatches.size()), BestMatches.front().c_str());
+			for (size_t Index = 1; Index < BestMatches.size(); ++Index)
+			{
+				Msg("! [%s] driver hands: ignored profile candidate %s", CarSection, BestMatches[Index].c_str());
+			}
+		}
+
+		if (ReadProfileValues(BestMatches.front().c_str(), Profile, false))
+		{
+			xr_string MatchText;
+			const auto AppendMatch = [&MatchText](const char* Text)
+			{
+				if (!MatchText.empty())
+				{
+					MatchText += "+";
+				}
+				MatchText += Text;
+			};
+			if (BestBySkeleton)
+			{
+				AppendMatch("skeleton");
+			}
+			if (BestByVisual)
+			{
+				AppendMatch("visual");
+			}
+			if (BestByAddon)
+			{
+				AppendMatch("addon");
+			}
+			Msg("* [%s] driver hands: skeleton %s, addon %s, visual %s, profile %s (by %s%s)",
+				CarSection, SignatureText, AddonText, VisualText, Profile.Id.c_str(), MatchText.c_str(), BestAllMatched ? "" : ", partial");
+			return;
+		}
+		Profile = SHandProfile{};
+	}
+
+	if (AnyProfiles)
+	{
+		Msg("! [%s] driver hands: skeleton %s, addon %s, visual %s, no profile matched", CarSection, SignatureText, AddonText, VisualText);
+	}
+	else
+	{
+		Msg("* [%s] driver hands: skeleton %s, addon %s, visual %s, no profile matched", CarSection, SignatureText, AddonText, VisualText);
+	}
+}
+
+void CCarDriverHands::ApplyProfile(const char* CarSection)
+{
+	RotationOffsetMatrix.identity();
+	HasRotationOffset = false;
+
+	const SHandProfile Source = Profile;
+	if (!Source.Active)
+	{
+		return;
+	}
+
+	Scale = std::clamp(Scale * Source.ScaleFactor, 0.05f, 10.f);
+	Position.add(Source.PositionOffset);
+
+	if (Source.RotationOffsetEnabled)
+	{
+		RotationOffsetMatrix.setXYZ(deg2rad(Source.RotationOffset.x), deg2rad(Source.RotationOffset.y), deg2rad(Source.RotationOffset.z));
+		HasRotationOffset = true;
+	}
+
+	if (Source.StretchOverrideEnabled)
+	{
+		StretchShare = Source.StretchOverride;
+	}
+
+	LeftElbow.mul(Source.ElbowMul);
+	RightElbow.mul(Source.ElbowMul);
+	GearElbow.mul(Source.ElbowMul * Source.GearElbowMul);
+	GearPath.mul(Source.GearPathMul);
+	// The gear lever wrist offsets are authored in the selected hand's local
+	// frame. Adding a model-specific offset here keeps it independent from the
+	// steering rim rotation while preserving each car's base lever pose. The
+	// side-specific keys override the shared trim for that hand.
+	Fvector GearRotAdd = Source.GearRotationAdd;
+	Fvector GearPosAdd = Source.GearPositionAdd;
+	if (GearLeftHand)
+	{
+		if (Source.LeftGearRotationAddEnabled)
+		{
+			GearRotAdd = Source.LeftGearRotationAdd;
+		}
+		if (Source.LeftGearPositionAddEnabled)
+		{
+			GearPosAdd = Source.LeftGearPositionAdd;
+		}
+	}
+	else
+	{
+		if (Source.RightGearRotationAddEnabled)
+		{
+			GearRotAdd = Source.RightGearRotationAdd;
+		}
+		if (Source.RightGearPositionAddEnabled)
+		{
+			GearPosAdd = Source.RightGearPositionAdd;
+		}
+	}
+	GearRotation.add(GearRotAdd);
+	Profile.GearPositionAdd = GearPosAdd;
+
+	float BaseWidth = ShoulderWidth;
+	bool ShoulderDisabled = false;
+	if (Source.ShoulderWidthOverrideEnabled)
+	{
+		if (Source.ShoulderWidthOverride > 0.f)
+		{
+			BaseWidth = Source.ShoulderWidthOverride;
+		}
+		else
+		{
+			// An explicit non-positive profile width disables shoulder sizing
+			// completely, including shoulder_width_mul/add.
+			BaseWidth = -1.f;
+			ShoulderDisabled = true;
+		}
+	}
+
+	float EffectiveWidth = BaseWidth;
+	if (!ShoulderDisabled)
+	{
+		if (BaseWidth > 0.f)
+		{
+			EffectiveWidth = BaseWidth * Source.ShoulderWidthMul + Source.ShoulderWidthAdd;
+		}
+		else if ((Source.ShoulderWidthMul != 1.f || Source.ShoulderWidthAdd != 0.f) && BindShoulderWidth > 0.f)
+		{
+			// When the car disables shoulder sizing, the profile multipliers
+			// still need a model-space reference: the bind-pose X distance
+			// between the upper-arm roots.
+			EffectiveWidth = BindShoulderWidth * Source.ShoulderWidthMul + Source.ShoulderWidthAdd;
+		}
+	}
+	if (EffectiveWidth > 0.f)
+	{
+		clamp(EffectiveWidth, 0.05f, 2.f);
+	}
+	else
+	{
+		EffectiveWidth = -1.f;
+	}
+	ShoulderWidth = EffectiveWidth;
+	Msg("* [%s] driver hands shoulder: bind=%.4f base=%.4f mul=%.4f add=%.4f effective=%.4f",
+		CarSection,
+		BindShoulderWidth,
+		BaseWidth,
+		Source.ShoulderWidthMul,
+		Source.ShoulderWidthAdd,
+		ShoulderWidth);
+
+	for (u8 Group = 0; Group < FingerGroupCount; ++Group)
+	{
+		const float Multiplier = Source.FingerAngleMul[Group];
+		const float Add = Source.FingerAngleAdd[Group];
+		FingerAngles[Group] = std::clamp(FingerAngles[Group] * Multiplier + Add, -90.f, 90.f);
+		FingerAirAngles[Group] = std::clamp(FingerAirAngles[Group] * Multiplier + Add, -90.f, 90.f);
+		FingerGearAngles[Group] = std::clamp(FingerGearAngles[Group] * Multiplier + Add, -90.f, 90.f);
 	}
 }
 
@@ -466,6 +1424,7 @@ void CCarDriverHands::ReadConfig(const char* Section)
 	GearDebug = pSettings->read_if_exists<bool>(Section, "driver_hands_gear_debug", false);
 	Scale = pSettings->read_if_exists<float>(Section, "driver_hands_scale", 1.f);
 	clamp(Scale, 0.05f, 10.f);
+	BaseScale = Scale;
 	ShoulderWidth = pSettings->read_if_exists<float>(Section, "driver_hands_shoulder_width", -1.f);
 	if (ShoulderWidth > 0.f)
 	{
@@ -538,23 +1497,29 @@ void CCarDriverHands::ReadConfig(const char* Section)
 
 	FingerSpeed = pSettings->read_if_exists<float>(Section, "driver_hands_finger_speed", 12.f);
 	clamp(FingerSpeed, 0.f, 120.f);
+
+	ApplyProfile(Section);
 }
 
 void CCarDriverHands::SetupFingers()
 {
 	// Curl axes are in the proximal (chain root) bone's local space. The local
 	// axis is baked into the engine and the same for both hands; the geometric
-	// hinge for the remaining fingers is rebuilt from the index finger at
-	// calibration.
+	// hinge for the remaining fingers is rebuilt from the index finger, while
+	// the thumb hinge is derived from its own bind chain at calibration.
 	const Fvector CurlAxis = {0.f, 0.f, -1.f};
-	const Fvector ThumbAxis[2] = {{0.f, 0.f, -1.f}, {0.f, 0.f, 1.f}};
+	const Fvector DefaultThumbAxis[2] = {{0.f, 0.f, -1.f}, {0.f, 0.f, 1.f}};
 
 	for (u8 Hand = 0; Hand < 2; ++Hand)
 	{
-		FingerState[Hand][0].Axis = ThumbAxis[Hand];
+		// Explicit profile thumb axes and the automatic bind-chain hinge are
+		// resolved in CalibrateHandOffsets; before that the built-in defaults
+		// seed both hands as a fallback for a model without a usable chain.
+		FingerState[Hand][0].Axis = DefaultThumbAxis[Hand];
+		const Fvector& HandCurlAxis = (Profile.Active && Profile.FingerAxisExplicit[Hand]) ? Profile.FingerAxis[Hand] : CurlAxis;
 		for (u8 Group = 1; Group < FingerGroupCount; ++Group)
 		{
-			FingerState[Hand][Group].Axis = CurlAxis;
+			FingerState[Hand][Group].Axis = HandCurlAxis;
 		}
 		for (SFingerBend& State : FingerState[Hand])
 		{
@@ -596,6 +1561,90 @@ void CCarDriverHands::SetupFingers()
 
 	LeftThumbRoot = Kinematics->LL_BoneID("l_finger0");
 	RightThumbRoot = Kinematics->LL_BoneID("r_finger0");
+}
+
+void CCarDriverHands::BuildAnatomicalCalibration(const char* Section)
+{
+	for (u8 Hand = 0; Hand < 2; ++Hand)
+	{
+		AutoAnatomyRotation[Hand].identity();
+		AutoAnatomyRotationValid[Hand] = false;
+		AutoAnatomyAnchor[Hand].set(0.f, 0.f, 0.f);
+		AutoAnatomyAnchorValid[Hand] = false;
+		AnatomyPosition[Hand].set(0.f, 0.f, 0.f);
+		AnatomyPositionActive[Hand] = false;
+		GearRotationFrame[Hand].identity();
+		GearRotationFrameInverse[Hand].identity();
+		GearRotationFrameValid[Hand] = false;
+	}
+
+	if (!Profile.Active)
+	{
+		return;
+	}
+
+	const char* FingerNames[2][4] = {
+		{"bip01_l_finger1", "bip01_l_finger2", "bip01_l_finger3", "bip01_l_finger4"},
+		{"bip01_r_finger1", "bip01_r_finger2", "bip01_r_finger3", "bip01_r_finger4"}};
+
+	for (u8 Hand = 0; Hand < 2; ++Hand)
+	{
+		const bool ExplicitRotation = Hand == 0 ? Profile.LeftHandAnatomyRotationEnabled : Profile.RightHandAnatomyRotationEnabled;
+		const bool ExplicitPosition = Hand == 0 ? Profile.LeftHandAnatomyPositionEnabled : Profile.RightHandAnatomyPositionEnabled;
+		if (ExplicitPosition)
+		{
+			const Fvector& Position = Hand == 0 ? Profile.LeftHandAnatomyPosition : Profile.RightHandAnatomyPosition;
+			if (Position.magnitude() > EPS_L)
+			{
+				AnatomyPosition[Hand] = Position;
+				AnatomyPositionActive[Hand] = true;
+			}
+		}
+
+		const bool NeedAutoRotation = Profile.AnatomicalCalibration && !ExplicitRotation;
+		const bool NeedAutoPosition = Profile.AnatomicalPositionCalibration && !ExplicitPosition;
+		if (!NeedAutoRotation && !NeedAutoPosition)
+		{
+			continue;
+		}
+
+		const u16 HandBone = Hand == 0 ? LeftIK[2] : RightIK[2];
+		Fmatrix AltFrame;
+		Fvector AnchorLocal;
+		if (!BuildHandAnatomyFrame(Kinematics, BindPose, HandBone,
+			FingerNames[Hand][0], FingerNames[Hand][1], FingerNames[Hand][2], FingerNames[Hand][3], AltFrame, AnchorLocal))
+		{
+			Msg("! [%s] driver hands anatomy: %s hand reference bones not found, automatic calibration disabled for it",
+				Section, Hand == 0 ? "left" : "right");
+			continue;
+		}
+
+		AutoAnatomyAnchor[Hand] = AnchorLocal;
+		AutoAnatomyAnchorValid[Hand] = true;
+
+		if (NeedAutoRotation)
+		{
+			Fmatrix AltInverse;
+			AltInverse.transpose(AltFrame);
+			AutoAnatomyRotation[Hand] = MultiplyRow(AltInverse, StockHandAnatomyFrame(Hand == 0));
+			AutoAnatomyRotationValid[Hand] = true;
+		}
+
+		if (NeedAutoPosition)
+		{
+			// The stock hand was authored at the car's original driver_hands_scale.
+			// Move the alternative wrist back along its own wrist-to-finger-root
+			// anchor by the difference between the rendered anchor lengths. The
+			// hand target then places the finger roots where the stock hand had
+			// them, and the remaining manual position keys stay residual trims.
+			const float AnchorLength = AnchorLocal.magnitude();
+			const float StockLength = StockHandAnchorLength(Hand == 0) * BaseScale;
+			const float AltLength = AnchorLength * Scale;
+			AnatomyPosition[Hand] = AnchorLocal;
+			AnatomyPosition[Hand].mul((StockLength - AltLength) / AnchorLength);
+			AnatomyPositionActive[Hand] = true;
+		}
+	}
 }
 
 void CCarDriverHands::ResetStates()
@@ -663,6 +1712,7 @@ void CCarDriverHands::Destroy()
 	Kinematics = nullptr;
 	BindPose.clear();
 	BindRenderPose.clear();
+	BindShoulderWidth = -1.f;
 	FingerBoneAxis.clear();
 	FingerBoneGroup.clear();
 	FingerBoneRoot.clear();
@@ -687,6 +1737,22 @@ void CCarDriverHands::Destroy()
 	Ready = false;
 	IKInitialized = false;
 	CarBonesFrame = u32(-1);
+	Profile = SHandProfile{};
+	SkeletonSignature = 0;
+	HasRotationOffset = false;
+	RotationOffsetMatrix.identity();
+	for (u8 Hand = 0; Hand < 2; ++Hand)
+	{
+		AutoAnatomyRotation[Hand].identity();
+		AutoAnatomyRotationValid[Hand] = false;
+		AutoAnatomyAnchor[Hand].set(0.f, 0.f, 0.f);
+		AutoAnatomyAnchorValid[Hand] = false;
+		AnatomyPosition[Hand].set(0.f, 0.f, 0.f);
+		AnatomyPositionActive[Hand] = false;
+		GearRotationFrame[Hand].identity();
+		GearRotationFrameInverse[Hand].identity();
+		GearRotationFrameValid[Hand] = false;
+	}
 }
 
 void CCarDriverHands::Hide()
@@ -909,6 +1975,12 @@ void CCarDriverHands::BuildFingerAxes()
 			}
 		}
 
+		if (Profile.Active && Profile.FingerAxisExplicit[Hand])
+		{
+			// The profile supplies the local curl axis for all finger groups.
+			continue;
+		}
+
 		const u16 IndexRoot = RootByGroup[1];
 		if (IndexRoot == BI_NONE || IndexRoot >= BindPose.size())
 		{
@@ -1023,6 +2095,172 @@ void CCarDriverHands::BuildFingerAxes()
 	}
 }
 
+void CCarDriverHands::ResolveThumbAxes(const Fmatrix& Mirror)
+{
+	if (Kinematics == nullptr ||
+		LeftThumbRoot == BI_NONE || RightThumbRoot == BI_NONE ||
+		LeftThumbRoot >= BindPose.size() || RightThumbRoot >= BindPose.size())
+	{
+		return;
+	}
+
+	Fmatrix ThumbLeft = BindPose[LeftThumbRoot];
+	ThumbLeft.c.set(0.f, 0.f, 0.f);
+	Fmatrix ThumbRight = BindPose[RightThumbRoot];
+	ThumbRight.c.set(0.f, 0.f, 0.f);
+	Fmatrix ThumbLeftInv;
+	ThumbLeftInv.invert(ThumbLeft);
+	Fmatrix ThumbRightInv;
+	ThumbRightInv.invert(ThumbRight);
+
+	const auto SetLocalAxis = [this](u8 Hand, const Fmatrix& RootInv, const Fvector& ModelAxis)
+	{
+		Fvector Local;
+		RootInv.transform_dir(Local, ModelAxis);
+		if (Local.magnitude() > EPS_L)
+		{
+			Local.normalize();
+			FingerState[Hand][0].Axis = Local;
+		}
+	};
+
+	const bool LeftExplicit = Profile.Active && Profile.ThumbAxisExplicit[0];
+	const bool RightExplicit = Profile.Active && Profile.ThumbAxisExplicit[1];
+	if (LeftExplicit || RightExplicit)
+	{
+		// Both profile keys are authored in the common left thumb-root bind
+		// frame. The left model axis is B_left * V_left; the right model axis
+		// is the reflected pseudovector -Mirror * B_left * V_right. A key
+		// omitted on one side reuses the other side's common direction, so
+		// equal values produce a mirror-symmetric pair.
+		const Fvector& LeftCommon = LeftExplicit ? Profile.ThumbAxis[0] : Profile.ThumbAxis[1];
+		const Fvector& RightCommon = RightExplicit ? Profile.ThumbAxis[1] : Profile.ThumbAxis[0];
+
+		Fvector LeftModel;
+		ThumbLeft.transform_dir(LeftModel, LeftCommon);
+		Fvector RightModel;
+		ThumbLeft.transform_dir(RightModel, RightCommon);
+		Fvector Mirrored;
+		Mirror.transform_dir(Mirrored, RightModel);
+		Mirrored.mul(-1.f);
+
+		Fvector LeftLocal;
+		ThumbLeftInv.transform_dir(LeftLocal, LeftModel);
+		if (LeftLocal.magnitude() > EPS_L)
+		{
+			LeftLocal.normalize();
+			FingerState[0][0].Axis = LeftLocal;
+		}
+		Fvector RightLocal;
+		ThumbRightInv.transform_dir(RightLocal, Mirrored);
+		if (RightLocal.magnitude() > EPS_L)
+		{
+			RightLocal.normalize();
+			FingerState[1][0].Axis = RightLocal;
+		}
+		return;
+	}
+
+	// The thumb bones use a different local Z direction on the left and right
+	// hand, and the built-in default is inverted on some imported rigs such as
+	// Gunslinger. Derive the hinge from the bind chain itself: the normal of
+	// the finger0 -> finger01 -> finger02 bend plane makes a positive angle
+	// bend the thumb in the same direction as its authored bind bend (curl)
+	// and a negative angle unbend it.
+	const auto ThumbPlaneAxis = [this](u16 Root, Fvector& OutAxis) -> bool
+	{
+		if (Root == BI_NONE || Root >= BindPose.size())
+		{
+			return false;
+		}
+
+		const CBoneData& RootData = Kinematics->LL_GetData(Root);
+		if (RootData.children.empty())
+		{
+			return false;
+		}
+		const u16 Middle = RootData.children.front()->GetSelfID();
+		if (Middle == BI_NONE || Middle >= BindPose.size())
+		{
+			return false;
+		}
+
+		const CBoneData& MiddleData = Kinematics->LL_GetData(Middle);
+		if (MiddleData.children.empty())
+		{
+			return false;
+		}
+		const u16 End = MiddleData.children.front()->GetSelfID();
+		if (End == BI_NONE || End >= BindPose.size())
+		{
+			return false;
+		}
+
+		Fvector Dir01;
+		Dir01.sub(BindPose[Middle].c, BindPose[Root].c);
+		Fvector Dir12;
+		Dir12.sub(BindPose[End].c, BindPose[Middle].c);
+		if (Dir01.magnitude() <= EPS_L || Dir12.magnitude() <= EPS_L)
+		{
+			return false;
+		}
+		Dir01.normalize();
+		Dir12.normalize();
+
+		OutAxis.crossproduct(Dir01, Dir12);
+		// A nearly straight bind chain has no reliable bend plane.
+		constexpr float MinPlaneSin = 0.05f;
+		if (OutAxis.magnitude() <= MinPlaneSin)
+		{
+			return false;
+		}
+		OutAxis.normalize();
+		return true;
+	};
+
+	Fvector LeftModel = {0.f, 0.f, 0.f};
+	Fvector RightModel = {0.f, 0.f, 0.f};
+	const bool LeftAuto = ThumbPlaneAxis(LeftThumbRoot, LeftModel);
+	const bool RightAuto = ThumbPlaneAxis(RightThumbRoot, RightModel);
+	if (LeftAuto || RightAuto)
+	{
+		// Both sides normally provide their own bind bend plane; the normals
+		// are mirror pseudovectors for a mirrored hand rig. If one chain is
+		// missing or degenerate, derive that side through the neutral wheel
+		// mirror plane like an explicit common profile axis.
+		if (!LeftAuto)
+		{
+			Mirror.transform_dir(LeftModel, RightModel);
+			LeftModel.mul(-1.f);
+		}
+		else if (!RightAuto)
+		{
+			Mirror.transform_dir(RightModel, LeftModel);
+			RightModel.mul(-1.f);
+		}
+
+		SetLocalAxis(0, ThumbLeftInv, LeftModel);
+		SetLocalAxis(1, ThumbRightInv, RightModel);
+		return;
+	}
+
+	// Last-resort built-in fallback for a rig without a usable thumb chain:
+	// mirror the right thumb's default local axis into the left root through
+	// the neutral wheel plane.
+	Fvector FallbackRightModel;
+	ThumbRight.transform_dir(FallbackRightModel, FingerState[1][0].Axis);
+	Fvector Mirrored;
+	Mirror.transform_dir(Mirrored, FallbackRightModel);
+	Mirrored.mul(-1.f);
+	Fvector LeftLocal;
+	ThumbLeftInv.transform_dir(LeftLocal, Mirrored);
+	if (LeftLocal.magnitude() > EPS_L)
+	{
+		LeftLocal.normalize();
+		FingerState[0][0].Axis = LeftLocal;
+	}
+}
+
 void CCarDriverHands::ApplyShoulderWidth()
 {
 	if (ShoulderWidth <= 0.f)
@@ -1133,16 +2371,98 @@ void CCarDriverHands::CalibrateHandOffsets(const Fmatrix& WheelNeutralInGrip, co
 	Temp4.mul_43(Mirror, Temp);                  // Temp * M
 	RightConfigRot.mul_43(RightInv, Temp4);      // Temp4 * B_right^-1
 
+	// Reference anatomical calibration. The car rotations are authored for the
+	// stock hand model, so convert them to the stock model-space render, map the
+	// bind geometry through the constant anatomical rotation, and convert the
+	// result back to the alternative hand bone axes. The right stock render
+	// keeps the same wheel-plane mirror conversion as the stock path.
+	const Fmatrix StockBind = StockHandBindRotation(true);
+	Fmatrix StockBindInverse;
+	StockBindInverse.invert(StockBind);
+	const Fmatrix StockRenderLeft = MultiplyRow(MultiplyRow(StockBindInverse, LeftCommonRot), StockBind);
+	const Fmatrix StockRenderRightBase = MultiplyRow(MultiplyRow(StockBindInverse, RightCommonRot), StockBind);
+	const Fmatrix StockRenderRight = MultiplyRow(MultiplyRow(Mirror, StockRenderRightBase), Mirror);
+
+	Fmatrix LeftCalibration = Fidentity;
+	Fmatrix RightCalibration = Fidentity;
+	bool CalibrateLeft = false;
+	bool CalibrateRight = false;
+	if (Profile.Active)
+	{
+		if (Profile.LeftHandAnatomyRotationEnabled)
+		{
+			LeftCalibration.setXYZ(deg2rad(Profile.LeftHandAnatomyRotation.x), deg2rad(Profile.LeftHandAnatomyRotation.y), deg2rad(Profile.LeftHandAnatomyRotation.z));
+			CalibrateLeft = true;
+		}
+		else if (Profile.AnatomicalCalibration && AutoAnatomyRotationValid[0])
+		{
+			LeftCalibration = AutoAnatomyRotation[0];
+			CalibrateLeft = true;
+		}
+
+		if (Profile.RightHandAnatomyRotationEnabled)
+		{
+			RightCalibration.setXYZ(deg2rad(Profile.RightHandAnatomyRotation.x), deg2rad(Profile.RightHandAnatomyRotation.y), deg2rad(Profile.RightHandAnatomyRotation.z));
+			CalibrateRight = true;
+		}
+		else if (Profile.AnatomicalCalibration && AutoAnatomyRotationValid[1])
+		{
+			RightCalibration = AutoAnatomyRotation[1];
+			CalibrateRight = true;
+		}
+	}
+
+	// Car-authored gear lever rotations are expressed in the stock hand
+	// bone's local axes. For a calibrated hand, convert them from stock local
+	// axes into the calibrated hand's local axes through
+	// Q = HandRot * Calibration * StockBind^-1, so the anatomical hand pose
+	// on the lever matches the stock pose instead of inheriting the
+	// alternative model's local axes. Keep the legacy local formula for
+	// uncalibrated hands.
+	for (u8 Hand = 0; Hand < 2; ++Hand)
+	{
+		GearRotationFrame[Hand].identity();
+		GearRotationFrameInverse[Hand].identity();
+		GearRotationFrameValid[Hand] = false;
+		const bool Calibrate = Hand == 0 ? CalibrateLeft : CalibrateRight;
+		if (!Calibrate)
+		{
+			continue;
+		}
+		const Fmatrix& HandRot = Hand == 0 ? HandRotLeft : HandRotRight;
+		const Fmatrix& Calibration = Hand == 0 ? LeftCalibration : RightCalibration;
+		Fmatrix StockBindInv;
+		StockBindInv.invert(StockHandBindRotation(Hand == 0));
+		const Fmatrix CalibratedBind = MultiplyRow(HandRot, Calibration);
+		GearRotationFrame[Hand] = MultiplyRow(CalibratedBind, StockBindInv);
+		GearRotationFrameInverse[Hand].invert(GearRotationFrame[Hand]);
+		GearRotationFrameValid[Hand] = true;
+	}
+
 	// The gear lever keeps the selected hand's authored local orientation
 	// instead of taking the lever bone's arbitrary axes. This is the same
 	// local rotation the hand has on the wheel at its neutral position.
-	LeftNeutralLocalRot = Kinematics->LL_GetTransform(LeftIK[2]);
-	LeftNeutralLocalRot.c.set(0.f, 0.f, 0.f);
-	LeftNeutralLocalRot.mulB_43(LeftConfigRot);
+	if (CalibrateLeft)
+	{
+		LeftNeutralLocalRot = MultiplyRow(HandRotLeft, MultiplyRow(LeftCalibration, StockRenderLeft));
+	}
+	else
+	{
+		LeftNeutralLocalRot = Kinematics->LL_GetTransform(LeftIK[2]);
+		LeftNeutralLocalRot.c.set(0.f, 0.f, 0.f);
+		LeftNeutralLocalRot.mulB_43(LeftConfigRot);
+	}
 
-	RightNeutralLocalRot = Kinematics->LL_GetTransform(RightIK[2]);
-	RightNeutralLocalRot.c.set(0.f, 0.f, 0.f);
-	RightNeutralLocalRot.mulB_43(RightConfigRot);
+	if (CalibrateRight)
+	{
+		RightNeutralLocalRot = MultiplyRow(HandRotRight, MultiplyRow(RightCalibration, StockRenderRight));
+	}
+	else
+	{
+		RightNeutralLocalRot = Kinematics->LL_GetTransform(RightIK[2]);
+		RightNeutralLocalRot.c.set(0.f, 0.f, 0.f);
+		RightNeutralLocalRot.mulB_43(RightConfigRot);
+	}
 
 	// The same authored wrists, expressed in wheel space for steering.
 	Fmatrix GripToWheel;
@@ -1150,6 +2470,27 @@ void CCarDriverHands::CalibrateHandOffsets(const Fmatrix& WheelNeutralInGrip, co
 	GripToWheel.c.set(0.f, 0.f, 0.f);
 	LeftHandOffset.mul_43(GripToWheel, LeftNeutralLocalRot);
 	RightHandOffset.mul_43(GripToWheel, RightNeutralLocalRot);
+
+	// Wheel-space profile rotations are applied only to the steering target.
+	// They are expressed in the neutral wheel's local frame, so the same
+	// angles keep working when a car tilts or resizes its wheel. They are a
+	// residual after the anatomical calibration and leave the neutral local
+	// rotations above untouched, which keeps the lever pose separate.
+	if (Profile.Active)
+	{
+		if (Profile.LeftHandRotationAddEnabled)
+		{
+			Fmatrix Add;
+			Add.setXYZ(deg2rad(Profile.LeftHandRotationAdd.x), deg2rad(Profile.LeftHandRotationAdd.y), deg2rad(Profile.LeftHandRotationAdd.z));
+			LeftHandOffset.mulA_43(Add);
+		}
+		if (Profile.RightHandRotationAddEnabled)
+		{
+			Fmatrix Add;
+			Add.setXYZ(deg2rad(Profile.RightHandRotationAdd.x), deg2rad(Profile.RightHandRotationAdd.y), deg2rad(Profile.RightHandRotationAdd.z));
+			RightHandOffset.mulA_43(Add);
+		}
+	}
 
 	// The twist axis is applied in the wheel's local space, where the left
 	// and right axes are mirror images: only the local X component changes
@@ -1166,40 +2507,11 @@ void CCarDriverHands::CalibrateHandOffsets(const Fmatrix& WheelNeutralInGrip, co
 		RightSteerTwistAxis.x = -RightSteerTwistAxis.x;
 	}
 
-	// The thumb bones use a different local Z direction on the left and
-	// right hand. A raw local vector therefore bends the left thumb
-	// sideways. Mirror the right thumb's model-space hinge axis through
-	// the same bind-plane transform and convert it back to the left root's
-	// local space.
-	if (LeftThumbRoot != BI_NONE &&
-		RightThumbRoot != BI_NONE &&
-		LeftThumbRoot < BindPose.size() &&
-		RightThumbRoot < BindPose.size())
-	{
-		Fmatrix ThumbLeft = BindPose[LeftThumbRoot];
-		ThumbLeft.c.set(0.f, 0.f, 0.f);
-		Fmatrix ThumbRight = BindPose[RightThumbRoot];
-		ThumbRight.c.set(0.f, 0.f, 0.f);
-		Fmatrix ThumbLeftInv;
-		ThumbLeftInv.invert(ThumbLeft);
+	// Resolve the thumb hinge axes against the neutral wheel mirror plane.
+	ResolveThumbAxes(Mirror);
 
-		Fvector RightModel;
-		ThumbRight.transform_dir(RightModel, FingerState[1][0].Axis);
-		Fvector Mirrored;
-		Mirror.transform_dir(Mirrored, RightModel);
-		Mirrored.mul(-1.f);
-
-		Fvector LeftLocal;
-		ThumbLeftInv.transform_dir(LeftLocal, Mirrored);
-		if (LeftLocal.magnitude() > EPS_L)
-		{
-			LeftLocal.normalize();
-			FingerState[0][0].Axis = LeftLocal;
-		}
-	}
-
-	// The thumb axis above may have been mirrored during calibration, so
-	// rebuild the cached finger hinges with the final axes.
+	// The thumb axes may have been mirrored during calibration, so rebuild
+	// the cached finger hinges with the final axes.
 	BuildFingerAxes();
 
 	if (RegripDebug)
@@ -1212,6 +2524,27 @@ void CCarDriverHands::CalibrateHandOffsets(const Fmatrix& WheelNeutralInGrip, co
 			CarSection,
 			FingerState[0][0].Axis.x, FingerState[0][0].Axis.y, FingerState[0][0].Axis.z,
 			FingerState[1][0].Axis.x, FingerState[1][0].Axis.y, FingerState[1][0].Axis.z);
+		const auto ThumbModelAxis = [this](u16 Root, const Fvector& LocalAxis)
+		{
+			Fvector Model = {0.f, 0.f, 0.f};
+			if (Root != BI_NONE && Root < BindPose.size())
+			{
+				Fmatrix Bind = BindPose[Root];
+				Bind.c.set(0.f, 0.f, 0.f);
+				Bind.transform_dir(Model, LocalAxis);
+				if (Model.magnitude() > EPS_L)
+				{
+					Model.normalize();
+				}
+			}
+			return Model;
+		};
+		const Fvector LeftThumbModel = ThumbModelAxis(LeftThumbRoot, FingerState[0][0].Axis);
+		const Fvector RightThumbModel = ThumbModelAxis(RightThumbRoot, FingerState[1][0].Axis);
+		Msg("* [%s] driver hands thumb model axes: left=(%.3f, %.3f, %.3f) right=(%.3f, %.3f, %.3f)",
+			CarSection,
+			LeftThumbModel.x, LeftThumbModel.y, LeftThumbModel.z,
+			RightThumbModel.x, RightThumbModel.y, RightThumbModel.z);
 		Fvector LeftHandEuler;
 		LeftCommonRot.getXYZ(LeftHandEuler);
 		Fvector RightHandEuler;
@@ -1220,6 +2553,83 @@ void CCarDriverHands::CalibrateHandOffsets(const Fmatrix& WheelNeutralInGrip, co
 			CarSection,
 			rad2deg(LeftHandEuler.x), rad2deg(LeftHandEuler.y), rad2deg(LeftHandEuler.z),
 			rad2deg(RightHandEuler.x), rad2deg(RightHandEuler.y), rad2deg(RightHandEuler.z));
+
+		Fvector LeftCalibrationEuler = {0.f, 0.f, 0.f};
+		Fvector RightCalibrationEuler = {0.f, 0.f, 0.f};
+		if (CalibrateLeft)
+		{
+			LeftCalibration.getXYZ(LeftCalibrationEuler);
+		}
+		if (CalibrateRight)
+		{
+			RightCalibration.getXYZ(RightCalibrationEuler);
+		}
+		const char* LeftCalibrationMode = Profile.LeftHandAnatomyRotationEnabled ? "explicit" : (CalibrateLeft ? "auto" : "off");
+		const char* RightCalibrationMode = Profile.RightHandAnatomyRotationEnabled ? "explicit" : (CalibrateRight ? "auto" : "off");
+		Msg("* [%s] driver hands anatomy: left=%s rotation=(%.3f, %.3f, %.3f) right=%s rotation=(%.3f, %.3f, %.3f)",
+			CarSection,
+			LeftCalibrationMode,
+			rad2deg(LeftCalibrationEuler.x), rad2deg(LeftCalibrationEuler.y), rad2deg(LeftCalibrationEuler.z),
+			RightCalibrationMode,
+			rad2deg(RightCalibrationEuler.x), rad2deg(RightCalibrationEuler.y), rad2deg(RightCalibrationEuler.z));
+		Msg("* [%s] driver hands gear frame: left=%s right=%s",
+			CarSection,
+			GearRotationFrameValid[0] ? "calibrated" : "local",
+			GearRotationFrameValid[1] ? "calibrated" : "local");
+
+		const auto AnatomyPositionMode = [this](u8 Hand)
+		{
+			const bool Explicit = Hand == 0 ? Profile.LeftHandAnatomyPositionEnabled : Profile.RightHandAnatomyPositionEnabled;
+			if (Explicit)
+			{
+				return AnatomyPositionActive[Hand] ? "explicit" : "off";
+			}
+			return AnatomyPositionActive[Hand] ? "auto" : "off";
+		};
+		const float LeftAnchor = AutoAnatomyAnchorValid[0] ? AutoAnatomyAnchor[0].magnitude() * Scale : 0.f;
+		const float RightAnchor = AutoAnatomyAnchorValid[1] ? AutoAnatomyAnchor[1].magnitude() * Scale : 0.f;
+		Msg("* [%s] driver hands anatomy position: left=%s offset=(%.4f, %.4f, %.4f) anchor=(%.4f, %.4f) right=%s offset=(%.4f, %.4f, %.4f) anchor=(%.4f, %.4f) scale=(%.3f, %.3f)",
+			CarSection,
+			AnatomyPositionMode(0),
+			AnatomyPosition[0].x, AnatomyPosition[0].y, AnatomyPosition[0].z,
+			StockHandAnchorLength(true) * BaseScale, LeftAnchor,
+			AnatomyPositionMode(1),
+			AnatomyPosition[1].x, AnatomyPosition[1].y, AnatomyPosition[1].z,
+			StockHandAnchorLength(false) * BaseScale, RightAnchor,
+			BaseScale, Scale);
+
+		const auto NormalizedOrZero = [](const Fvector& Axis)
+		{
+			Fvector Result = Axis;
+			if (Result.magnitude() > EPS_L)
+			{
+				Result.normalize();
+			}
+			else
+			{
+				Result.set(0.f, 0.f, 0.f);
+			}
+			return Result;
+		};
+		const Fvector WheelNormal = NormalizedOrZero(WheelNeutralInGrip.k);
+		const Fvector MirrorNormal = NormalizedOrZero(WheelNeutralInGrip.i);
+		Msg("* [%s] driver hands wheel neutral: i=(%.4f, %.4f, %.4f) j=(%.4f, %.4f, %.4f) k=(%.4f, %.4f, %.4f) normal=(%.4f, %.4f, %.4f) mirror=(%.4f, %.4f, %.4f)",
+			CarSection,
+			WheelNeutralInGrip.i.x, WheelNeutralInGrip.i.y, WheelNeutralInGrip.i.z,
+			WheelNeutralInGrip.j.x, WheelNeutralInGrip.j.y, WheelNeutralInGrip.j.z,
+			WheelNeutralInGrip.k.x, WheelNeutralInGrip.k.y, WheelNeutralInGrip.k.z,
+			WheelNormal.x, WheelNormal.y, WheelNormal.z,
+			MirrorNormal.x, MirrorNormal.y, MirrorNormal.z);
+		Msg("* [%s] driver hands wheel add: rot_left=(%.3f, %.3f, %.3f) rot_right=(%.3f, %.3f, %.3f) pos_left=(%.4f, %.4f, %.4f) pos_right=(%.4f, %.4f, %.4f)",
+			CarSection,
+			Profile.LeftHandRotationAdd.x, Profile.LeftHandRotationAdd.y, Profile.LeftHandRotationAdd.z,
+			Profile.RightHandRotationAdd.x, Profile.RightHandRotationAdd.y, Profile.RightHandRotationAdd.z,
+			Profile.LeftHandPositionAdd.x, Profile.LeftHandPositionAdd.y, Profile.LeftHandPositionAdd.z,
+			Profile.RightHandPositionAdd.x, Profile.RightHandPositionAdd.y, Profile.RightHandPositionAdd.z);
+		Msg("* [%s] driver hands wheel grips: left_angle=%.2f left_radius=%.4f left_z=%.4f right_angle=%.2f right_radius=%.4f right_z=%.4f",
+			CarSection,
+			rad2deg(LeftState.HomeAngle), LeftState.Radius, LeftState.Z,
+			rad2deg(RightState.HomeAngle), RightState.Radius, RightState.Z);
 	}
 
 	IKInitialized = true;
@@ -1708,16 +3118,22 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 	SteeringPose LeftPose = Steering(LeftState.HomeAngle, LeftTravel, LeftTwist, LeftSteerTwistAxis);
 	SteeringPose RightPose = Steering(RightState.HomeAngle, RightTravel, RightTwist, RightSteerTwistAxis);
 
-	const auto BuildTarget = [&](const Fmatrix& WheelXform, const SHandState& Hand, float LocalAngle, float HandTwist, const Fvector& TwistAxis, const Fmatrix& BaseOffset, float LiftScale, Fmatrix& Result)
+	const auto BuildTarget = [&](const Fmatrix& WheelXform, const SHandState& Hand, float LocalAngle, float HandTwist, const Fvector& TwistAxis, const Fmatrix& BaseOffset, const Fvector& WheelPositionAdd, float LiftScale, u8 HandIndex, Fmatrix& Result)
 	{
 		const float Radius = Hand.Radius + RegripOverRadial * LiftScale;
-		const Fvector Local = Fvector().set(cosf(LocalAngle) * Radius, sinf(LocalAngle) * Radius, Hand.Z);
+		Fvector Local = Fvector().set(cosf(LocalAngle) * Radius, sinf(LocalAngle) * Radius, Hand.Z);
+		if (Profile.Active && WheelPositionAdd.magnitude() > EPS_L)
+		{
+			// Profile rim offsets are authored in the contact frame:
+			// X radial (outward from the hub), Y tangent and Z wheel normal.
+			const float CosAngle = cosf(LocalAngle);
+			const float SinAngle = sinf(LocalAngle);
+			Local.x += WheelPositionAdd.x * CosAngle - WheelPositionAdd.y * SinAngle;
+			Local.y += WheelPositionAdd.x * SinAngle + WheelPositionAdd.y * CosAngle;
+			Local.z += WheelPositionAdd.z;
+		}
 		Fvector World;
 		WheelXform.transform_tiny(World, Local);
-		if (LiftScale > 0.f)
-		{
-			World.mad(LiftDir, RegripLift * LiftScale);
-		}
 
 		Fmatrix AngleRot;
 		AngleRot.rotateZ(LocalAngle - Hand.HomeAngle);
@@ -1741,27 +3157,63 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 
 		Result = HandRotation;
 		Result.c = World;
+		if (AnatomyPositionActive[HandIndex])
+		{
+			// The anatomical correction is authored in the hand-local target
+			// axes and follows the current wrist orientation on the rim. Add it
+			// before the regrip lift and before the gear blend.
+			Fvector Shift;
+			HandRotation.transform_dir(Shift, AnatomyPosition[HandIndex]);
+			Result.c.add(Shift);
+		}
+		if (LiftScale > 0.f)
+		{
+			Result.c.mad(LiftDir, RegripLift * LiftScale);
+		}
 	};
 
 	Fmatrix LeftTarget;
 	Fmatrix RightTarget;
-	BuildTarget(LeftWheel, LeftState, LeftLocal, LeftTwist, LeftSteerTwistAxis, LeftHandOffset, ActiveHand == HandLeft ? PathLift : 0.f, LeftTarget);
-	BuildTarget(RightWheel, RightState, RightLocal, RightTwist, RightSteerTwistAxis, RightHandOffset, ActiveHand == HandRight ? PathLift : 0.f, RightTarget);
+	BuildTarget(LeftWheel, LeftState, LeftLocal, LeftTwist, LeftSteerTwistAxis, LeftHandOffset, Profile.LeftHandPositionAdd, ActiveHand == HandLeft ? PathLift : 0.f, 0, LeftTarget);
+	BuildTarget(RightWheel, RightState, RightLocal, RightTwist, RightSteerTwistAxis, RightHandOffset, Profile.RightHandPositionAdd, ActiveHand == HandRight ? PathLift : 0.f, 1, RightTarget);
 
 	if (GearActive && GearOffWheel)
 	{
 		// The selected hand keeps its authored local orientation on the lever.
 		// The lever bone supplies only the grip position, so its local axes
-		// cannot twist the palm; GearRotation is the wrist offset in the hand's
-		// local frame.
+		// cannot twist the palm; GearRotation is the wrist offset in the stock
+		// hand's local frame.
+		const u8 GearHandIndex = GearLeftHand ? 0 : 1;
 		Fmatrix GearTargetLocal = GearLeftHand ? LeftNeutralLocalRot : RightNeutralLocalRot;
 		Fmatrix WristRot;
 		WristRot.setXYZ(deg2rad(GearRotation.x), deg2rad(GearRotation.y), deg2rad(GearRotation.z));
-		GearTargetLocal.mulB_43(WristRot);
+		if (GearRotationFrameValid[GearHandIndex])
+		{
+			// Move the stock-local lever rotation into the calibrated hand's
+			// local axes: L = Q * W * Q^-1, then apply it to the neutral pose.
+			const Fmatrix LocalWristRot = MultiplyRow(
+				MultiplyRow(GearRotationFrame[GearHandIndex], WristRot),
+				GearRotationFrameInverse[GearHandIndex]);
+			GearTargetLocal = MultiplyRow(LocalWristRot, GearTargetLocal);
+		}
+		else
+		{
+			GearTargetLocal.mulB_43(WristRot);
+		}
 
 		Fvector GearWorldPos;
 		GearWorld.transform_tiny(GearWorldPos, GearOffset);
 		GripInverse.transform_tiny(GearTargetLocal.c, GearWorldPos);
+		if (AnatomyPositionActive[GearHandIndex])
+		{
+			// Keep the anatomical wrist correction on the lever target in the
+			// hand's current orientation. GearTargetLocal is in model units and
+			// GripXform applies Scale on the way to the car, so convert the
+			// physical metres to model units before the blend.
+			Fvector Shift;
+			GearTargetLocal.transform_dir(Shift, AnatomyPosition[GearHandIndex]);
+			GearTargetLocal.c.mad(Shift, 1.f / std::max(Scale, EPS_L));
+		}
 
 		Fmatrix& GearWheelTarget = GearLeftHand ? LeftTarget : RightTarget;
 
@@ -1818,10 +3270,20 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 	{
 		HandsInverse.invert(Xform);
 	}
-	const auto Solve = [this, &HandsInverse](const u16* Chain, u16 Clavicle, const Fmatrix& TargetWorld, const Fvector& Elbow, const PlayerHudIK::UpperArmPose& Pose, float* ForearmTwistAngle)
+	const auto Solve = [this, &HandsInverse](const u16* Chain, u16 Clavicle, const Fmatrix& TargetWorld, const Fvector& PositionAdd, const Fvector& Elbow, const PlayerHudIK::UpperArmPose& Pose, float* ForearmTwistAngle)
 	{
 		Fmatrix Target;
 		Target.mul_43(HandsInverse, TargetWorld);
+		if (Profile.Active && PositionAdd.magnitude() > EPS_L)
+		{
+			// The profile offset is authored in metres along the hand's local
+			// axes at the current target orientation (steering rim or gear
+			// lever). Target already includes the inverse grip scale, so
+			// transforming the offset yields the model-space shift directly.
+			Fvector Shift;
+			Target.transform_dir(Shift, PositionAdd);
+			Target.c.add(Shift);
+		}
 
 		const Fvector Shoulder = Kinematics->LL_GetTransform(Chain[0]).c;
 		const Fvector ElbowPos = Kinematics->LL_GetTransform(Chain[1]).c;
@@ -1992,8 +3454,27 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 		ForearmTwistSeeded = true;
 	}
 
-	Solve(LeftIK, LeftClavicle, LeftTarget, LeftPole, {LeftPose.Roll, LeftPose.ElbowBlend, LeftOutward}, &LeftForearmTwistAngle);
-	Solve(RightIK, RightClavicle, RightTarget, RightPole, {RightPose.Roll, RightPose.ElbowBlend, RightOutward}, &RightForearmTwistAngle);
+	// Only the lever has a local-frame position offset now; the rim offset is
+	// already applied in wheel-local space inside BuildTarget.
+	Fvector LeftPositionAdd = {0.f, 0.f, 0.f};
+	Fvector RightPositionAdd = {0.f, 0.f, 0.f};
+	if (Profile.Active && GearActive && GearOffWheel && Profile.GearPositionAdd.magnitude() > EPS_L)
+	{
+		// The lever-only profile offset follows the selected hand's local axes
+		// at the blended target orientation and fades with the gear blend.
+		Fvector GearAdd;
+		GearAdd.mul(Profile.GearPositionAdd, std::clamp(GearBlend, 0.f, 1.f));
+		if (GearLeftHand)
+		{
+			LeftPositionAdd.add(GearAdd);
+		}
+		else
+		{
+			RightPositionAdd.add(GearAdd);
+		}
+	}
+	Solve(LeftIK, LeftClavicle, LeftTarget, LeftPositionAdd, LeftPole, {LeftPose.Roll, LeftPose.ElbowBlend, LeftOutward}, &LeftForearmTwistAngle);
+	Solve(RightIK, RightClavicle, RightTarget, RightPositionAdd, RightPole, {RightPose.Roll, RightPose.ElbowBlend, RightOutward}, &RightForearmTwistAngle);
 
 	// Store the selected hand's actual solved transform, not only the requested
 	// target: if the arm could not reach the target, the next gear blend must
@@ -2026,6 +3507,12 @@ void CCarDriverHands::Update(const SFrameParams& Params)
 
 	Fmatrix HandRot;
 	HandRot.setXYZ(deg2rad(Rotation.x), deg2rad(Rotation.y), deg2rad(Rotation.z));
+	if (HasRotationOffset)
+	{
+		Fmatrix Combined;
+		Combined.mul_43(RotationOffsetMatrix, HandRot);
+		HandRot = Combined;
+	}
 	Setup.mulB_43(HandRot);
 
 	Setup.c.set(Position);
