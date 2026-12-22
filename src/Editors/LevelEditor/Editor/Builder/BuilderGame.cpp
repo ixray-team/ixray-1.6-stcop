@@ -5,6 +5,38 @@ bool sort_fog_vol(EFogVolume* fv1, EFogVolume* fv2)
     return (fv1->m_volumeType < fv2->m_volumeType);
 }
 
+bool SceneBuilder::ExportSpawn()
+{
+	UI->ResetBreak();
+	if (!PreparePath())
+	{
+		return false;
+	}
+
+	SExportStreams Streams;
+	for (const auto Class : { OBJCLASS_SPAWNPOINT, OBJCLASS_WAY })
+	{
+		auto* Tool = Scene->GetTool(Class);
+		if (!Tool || !Tool->ExportGame(&Streams) || UI->NeedAbort())
+		{
+			return false;
+		}
+	}
+
+	if (strstr(Core.Params, "-export_spawn_ltx"))
+	{
+		Scene->SaveToolLTX(OBJCLASS_SPAWNPOINT, MakeLevelPath("level.editor.spawn.part").c_str());
+		Scene->SaveToolLTX(OBJCLASS_WAY, MakeLevelPath("level.editor.way.part").c_str());
+	}
+
+	// Keep partial exports separate from compiled level files containing geometry spawns.
+	CMemoryWriter Game;
+	Game.w_chunk(WAY_PATROLPATH_CHUNK, Streams.patrolpath.stream.pointer(), Streams.patrolpath.stream.size());
+	Game.w_chunk(RPOINT_CHUNK, Streams.rpoint.stream.pointer(), Streams.rpoint.stream.size());
+	return Streams.spawn.stream.save_to(MakeLevelPath("level.editor.spawn").c_str())
+		&& Game.save_to(MakeLevelPath("level.editor.game").c_str());
+}
+
 bool SceneBuilder::BuildGame()
 {
     SExportStreams F;

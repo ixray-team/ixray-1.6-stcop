@@ -97,6 +97,10 @@ function generic_object_binder:update(delta)
 	
 	if st ~= nil and st.active_scheme ~= nil then
 		xr_logic.try_switch_to_another_section(self.object, st[st.active_scheme], db.actor)
+		-- Leave squad invulnerability alone when the scheme has no override.
+		if st.active_section and st.ini:line_exist(st.active_section, "invulnerable") then
+			stalker_generic.update_invulnerability(self.object)
+		end
 	end
 	-- Апдейт отряда
 	if squad ~= nil then

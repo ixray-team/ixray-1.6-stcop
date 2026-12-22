@@ -8,7 +8,186 @@
 #include "../../UI/CompilersUI.h"
 #include <tuple>
 
+#include "../Mesh/xrFace.h"
+#include "../Mesh/face_smoth_flags.h"
+
 extern CompilersMode gCompilerMode;
+
+namespace LightmapStitch
+{
+struct Edge
+{
+	lm_layer* Layer;
+	Face* Owner;
+	u16 Index;
+	Fvector2 UV[2];
+
+	auto Key() const
+	{
+		const auto& A = Owner->v[Index]->P;
+		const auto& B = Owner->v[(Index + 1) % 3]->P;
+		auto Left = std::tie(A.x, A.y, A.z);
+		auto Right = std::tie(B.x, B.y, B.z);
+		return Left < Right ? std::make_pair(Left, Right) : std::make_pair(Right, Left);
+	}
+};
+
+bool Compatible(const Edge& A, const Edge& B)
+{
+	if (A.Layer == B.Layer || A.Owner->dwMaterial != B.Owner->dwMaterial ||
+		!do_connect_faces_by_faces_edge_flags(A.Owner->sm_group, B.Owner->sm_group, A.Index, B.Index))
+	{
+		return false;
+	}
+	for (int I = 0; I < 2; ++I)
+	{
+		const auto* L = A.Owner->v[(A.Index + I) % 3];
+		const auto* R = B.Owner->v[(B.Index + 1 - I) % 3];
+		if (L->P.x != R->P.x || L->P.y != R->P.y || L->P.z != R->P.z || L->N.dotproduct(R->N) < 0.9999f)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+struct Constraint
+{
+	s16* Values[8];
+	float Weights[8];
+	int Count = 0;
+	float Delta = 0.f;
+	float Norm = 0.f;
+
+	bool Sample(const Edge& Side, float T, float Sign)
+	{
+		auto& Layer = *Side.Layer;
+		const int Width = Layer.width + 2 * gCompilerMode.LC_BORDER;
+		const int Height = Layer.height + 2 * gCompilerMode.LC_BORDER;
+		Fvector2 P;
+		P.lerp(Side.UV[0], Side.UV[1], T);
+		const int X = iFloor(P.x);
+		const int Y = iFloor(P.y);
+		for (int J = 0; J < 4; ++J)
+		{
+			const int U = X + (J & 1);
+			const int V = Y + (J >> 1);
+			const float Weight = Sign * (1.f - std::abs(P.x - U)) * (1.f - std::abs(P.y - V));
+			if (Weight == 0.f)
+			{
+				continue;
+			}
+			const int Offset = V * Width + U;
+			if (U < 0 || V < 0 || U >= Width || V >= Height || Layer.marker[Offset] < 254 - gCompilerMode.LC_BORDER)
+			{
+				return false;
+			}
+			auto& Value = Layer.surface[Offset].h._value;
+			Values[Count] = &Value;
+			Weights[Count++] = Weight;
+			Delta += Weight * Value;
+			Norm += Weight * Weight;
+		}
+		return true;
+	}
+
+	void Project()
+	{
+		// Relax the bilinear equality constraint. Leave direct light and shadow masks intact.
+		const float Scale = -0.65f * Delta / Norm;
+		for (int I = 0; I < Count; ++I)
+		{
+			auto& Value = *Values[I];
+			Value = s16(std::clamp(iFloor(Value + Scale * Weights[I] + 0.5f), 0, 32767));
+		}
+	}
+};
+
+void Run(const vecDefl& Charts)
+{
+	if (strstr(Core.Params, "-no_lm_stitch"))
+	{
+		return;
+	}
+	const u32 Border = gCompilerMode.LC_BORDER;
+	const u32 Size = gCompilerMode.LC_sizeLmaps;
+	xr_vector<Edge> Edges;
+	xr_vector<UVtri> Tris;
+	size_t Count = 0;
+	for (auto* Chart : Charts)
+	{
+		Count += Chart->UVpolys.size();
+	}
+	Edges.reserve(3 * Count);
+	for (auto* Chart : Charts)
+	{
+		auto& Layer = Chart->layer;
+		if (Layer.width == 0 || Layer.height == 0 || Layer.Area() != Layer.surface.size() || Layer.Area() != Layer.marker.size())
+		{
+			continue;
+		}
+		Chart->RemapUV(Tris, Border, Border, Layer.width, Layer.height, Size, Size, false);
+		for (auto& Tri : Tris)
+		{
+			for (auto& UV : Tri.uv)
+			{
+				// Match packed lightmap coordinates in local texel space.
+				UV.x = iFloor(UV.x * 32768.f) * (Size / 32768.f) - 0.5f;
+				UV.y = iFloor(UV.y * 32768.f) * (Size / 32768.f) - 0.5f;
+			}
+			for (u16 I = 0; I < 3; ++I)
+			{
+				Edges.push_back(Edge{&Layer, Tri.owner, I, {Tri.uv[I], Tri.uv[(I + 1) % 3]}});
+			}
+		}
+	}
+	std::sort(Edges.begin(), Edges.end(), [](const Edge& A, const Edge& B) { return A.Key() < B.Key(); });
+	xr_vector<size_t> Seams;
+	for (size_t I = 0, End = 0; I < Edges.size(); I = End)
+	{
+		End = I + 1;
+		while (End < Edges.size() && Edges[End].Key() == Edges[I].Key())
+		{
+			++End;
+		}
+		if (End == I + 2 && Compatible(Edges[I], Edges[I + 1]))
+		{
+			Seams.push_back(I);
+		}
+	}
+	constexpr int Iterations = 4;
+	for (int Pass = 0; Pass <= Iterations + 1; ++Pass)
+	{
+		double Error = 0;
+		size_t Samples = 0;
+		for (const auto I : Seams)
+		{
+			const auto& A = Edges[I];
+			const auto& B = Edges[I + 1];
+			const float Length = std::max(A.UV[0].distance_to(A.UV[1]), B.UV[0].distance_to(B.UV[1]));
+			const int Steps = std::max(1, iCeil(Length * 2.f));
+			for (int J = 0; J <= Steps; ++J)
+			{
+				const float T = float(J) / Steps;
+				Constraint Pair;
+				if (Pair.Sample(A, T, 1.f) && Pair.Sample(B, 1.f - T, -1.f))
+				{
+					if (Pass > 0 && Pass <= Iterations)
+					{
+						Pair.Project();
+					}
+					Error += std::abs(Pair.Delta);
+					++Samples;
+				}
+			}
+		}
+		if (Pass == 0 || Pass > Iterations)
+		{
+			clMsg("* LM stitch %s: %zu seams, %zu samples, mean hemi delta %.6f", Pass ? "after" : "before", Seams.size(), Samples, Samples ? Error * 16.0 / (32767.0 * Samples) : 0.0);
+		}
+	}
+}
+}
 
 namespace LightmapMerge
 {
@@ -314,6 +493,7 @@ void CBuild::xrPhase_MergeLM()
 		Material.internal_max_area = std::max(Chart->layer.Area(), Material.internal_max_area);
 	}
 
+	LightmapStitch::Run(Layer);
 	const bool Fast = gCompilerMode.LC_fast_way;
 	const auto Plan = LightmapMerge::OrderCharts(Layer, Fast);
 	size_t PageIndex = 0;

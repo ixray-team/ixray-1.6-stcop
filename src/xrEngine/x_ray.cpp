@@ -205,6 +205,12 @@ void execUserScript()
 	PROF_EVENT("execUserScript");
 	Console->Execute("default_controls");
 	Console->ExecuteScript(Console->ConfigFile);
+
+	// Older user configs saved both debug commands unconditionally.
+	Device.ViewportNearOverride = 0.f;
+	Device.HudViewportNearOverride = 0.f;
+	Device.ConfiguredViewportNear = EngineExternal().GetViewportNear();
+	Device.ApplyViewportNear();
 }
 
 ENGINE_API void EngineLoadStage4()

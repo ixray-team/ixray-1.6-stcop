@@ -246,15 +246,15 @@ void CDemoRecord::make_level_map_process()
 		{
 			setup_lm_screenshot_matrices();
 
-			string_path tmp;
-			if (m_iLMScreenshotFragment == -1)
+			string16 Fragment = {};
+			if (m_iLMScreenshotFragment != -1)
 			{
-				xr_sprintf(tmp, sizeof(tmp), "map_%s", *g_pGameLevel->name());
+				xr_sprintf(Fragment, "#%d", m_iLMScreenshotFragment);
 			}
-			else
-			{
-				xr_sprintf(tmp, sizeof(tmp), "map_%s#%d", *g_pGameLevel->name(), m_iLMScreenshotFragment);
-			}
+
+			string_path MapName;
+			xr_sprintf(MapName, "map_%s%s_[%.3f, %.3f]-[%.3f, %.3f]", *g_pGameLevel->name(), Fragment,
+				curr_lm_fbox.min.x, curr_lm_fbox.min.z, curr_lm_fbox.max.x, curr_lm_fbox.max.z);
 
 			if (m_iLMScreenshotFragment != -1)
 			{
@@ -268,7 +268,7 @@ void CDemoRecord::make_level_map_process()
 				}
 			}
 
-			Render->Screenshot(IRender_interface::SM_FOR_LEVELMAP, tmp);
+			Render->Screenshot(IRender_interface::SM_FOR_LEVELMAP, MapName);
 
 			if (m_iLMScreenshotFragment == -1 || m_iLMScreenshotFragment == 4)
 			{

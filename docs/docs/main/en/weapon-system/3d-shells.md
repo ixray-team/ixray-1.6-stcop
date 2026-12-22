@@ -51,6 +51,20 @@ Particles from `shell_particles` play only within 5 m of the camera, while 3D sh
 - The delay is counted from the moment of the shot, not from the actual bolt movement — tune the value to match the length of the cycling animation
 - If, before the delay expires, the weapon stops belonging to its holder, the deferred ejection is cancelled (no shell appears)
 
+### Handing off an animated casing on a shot
+
+For a magazine-fed weapon with an animated casing, bind a mark and bone in the HUD section. Mark each hands clip variant when the casing has fully left the screen, before the bone resets. On combined models, mark the HUD model clip.
+
+```ini
+[wpn_example_hud]
+shell_eject_anm_shoot = shells_hud_out_shot:gilza
+shell_eject_anm_shoot_aim = shells_hud_out_shot:gilza
+```
+
+Bind a mark and bone for each shot alias (`anm_shoot`, `anm_shots`, `anm_shot` and their underscore suffix variants). The engine retains the fired ammo type and clip variant for each shot. The start of the first mark interval triggers one physical casing with the sampled pose and velocities, even when another shot starts first. The casing also inherits the shooter’s linear velocity. Restarting a clip does not animate the previous casing in parallel.
+
+A valid HUD binding replaces normal ejection and its `shell_time` delay. Missing bindings, bones or marks keep normal ejection. Misfires, last-shot rules, reload ejection and additional objects retain their existing behavior.
+
 ### Ejection on a reload motion mark
 
 In the HUD section, append the full `anm_*` alias to `shell_eject_`. Place a `shells_hud_out` or `shells_hud_out_*` mark in the hands clip. For a combined model, place it in the HUD model clip. Marks trigger during first-person reloads. Bind each animation variant separately, including `_last`.
@@ -79,15 +93,17 @@ shell_dir = 1, 0.3, 0
 shell_ejection_speed = 3
 ```
 
-The engine converts the bone matrix from HUD to world space for the spawn position and orientation (HPB). By default the object falls with zero initial velocity, spin and dispersion. It does not inherit the actor's velocity. The animation controls the visibility of the animated mesh.
+The engine converts the bone pose from HUD to world space. By default the object continues the motion and rotation of the bone at the mark. In all modes, the engine adds the shooter’s velocity to the object’s linear velocity. The animation controls the visibility of the animated mesh.
 
 | Setting in the fourth field's section | Default | Effect |
 |---|---|---|
-| `shell_dir` | Bone's local +Z axis | A nonzero vector in weapon-local axes, as for shot ejection. Changes the impulse direction while preserving the object's orientation. |
-| `shell_ejection_speed` | `0` | Nonnegative speed in m/s. Positive values use the standard 0.8–1.2 multiplier. |
+| `shell_dir` | With positive speed, the direction of bone motion at the mark. Falls back to the bone’s local +Z axis if stationary or unavailable. | A nonzero vector in weapon-local axes, as for shot ejection. Changes the impulse direction while preserving the object's orientation. |
+| `shell_ejection_speed` | From animation | With an explicit `0`, the object retains only the shooter’s velocity and falls without initial spin. Positive values set speed in m/s with the standard 0.8–1.2 multiplier. Negative values are invalid. |
 | `shell_ejection_dispersion_angle` | `0` | Cone angle in degrees, clamped to 0–90. |
 
-Each setting is optional. Set a positive speed to launch an object. The mark sets the time and the bone sets the position, so `shell_time` and `shell_point` do not apply. Remove legacy `shell_drop_down` entries. Omit the settings section for free fall.
+Omit `shell_ejection_speed` to inherit linear and angular velocity from the bone. This also applies to bindings without a settings section. In this mode the engine ignores `shell_dir`, dispersion and random spin. If sampling fails, the object falls without an impulse. Normal shot ejection is unchanged.
+
+The mark sets the time and the bone sets the position, so `shell_time` and `shell_point` do not apply. When replacing `shell_drop_down`, set `shell_ejection_speed = 0` in the fourth field’s settings section for free fall.
 
 Jam-clearing marks on `anm_reload_jammed*` and `anm_reload_misfire*` preserve shot ejection through `shell_point` or `shell_bone`. Explicit objects also preserve it. For other reloads, a valid automatic casing binding transfers first-person casing ejection from the shot to the reload mark, as on a double-barrelled shotgun.
 

@@ -71,7 +71,7 @@ void CWeaponKnife::Load(const char* section)
         { "splash2_dist", "spash2_dist", FieldTypes::t_float, &m_Hit2Distance }, // GSC was too lazy to fix the typos!!!
 
         { "splash1_radius", "spash1_radius", FieldTypes::t_float, &m_Hit1SplashRadius },
-        { "splash2_radius", "spash2_radius", FieldTypes::t_float, &m_Hit1SplashRadius },
+        { "splash2_radius", "spash2_radius", FieldTypes::t_float, &m_Hit2SplashRadius },
 
         { "splash1_hits_count", nullptr, FieldTypes::t_u32, &m_Splash1HitsCount },
         { "splash1_pervictim_hcount", nullptr, FieldTypes::t_u32, &m_Splash1PerVictimsHCount },
@@ -263,7 +263,7 @@ void CWeaponKnife::KnifeStrike(const Fvector& pos, const Fvector& dir)
 		return;
 	}
 
-	CObject* real_victim = TryPick(pos, dir, m_hit_dist);
+	CObject* real_victim = TryPick(pos, dir, StrikeRange());
 	if (real_victim)
 	{
 		float new_khit = m_eHitType == m_eHitType_1 ? 
@@ -326,17 +326,15 @@ void CWeaponKnife::MakeShot(Fvector const & pos, Fvector const & dir, float cons
 		PlaySound("sndShot", pos);
 	}
 
-	CActor* actor = H_Parent()->cast_actor();
-	if (actor && actor->active_cam() != eacFirstEye) {
-		Level().BulletManager().AddBullet(pos, dir, m_fStartBulletSpeed, fCurrentHit,
-			fHitImpulse_cur, H_Parent()->ID(), ID(), m_eHitType,
-			fireDistance + 1.5f, cartridge, 1.f, SendHit);
-	}
-	else {
-		Level().BulletManager().AddBullet(pos, dir, m_fStartBulletSpeed, fCurrentHit,
-			fHitImpulse_cur, H_Parent()->ID(), ID(), m_eHitType,
-			fireDistance, cartridge, 1.f, SendHit);
-	}
+	Level().BulletManager().AddBullet(pos, dir, m_fStartBulletSpeed, fCurrentHit,
+		fHitImpulse_cur, H_Parent()->ID(), ID(), m_eHitType,
+		StrikeRange(), cartridge, 1.f, SendHit);
+}
+
+float CWeaponKnife::StrikeRange()
+{
+	CActor* Actor = H_Parent()->cast_actor();
+	return Actor && Actor->active_cam() != eacFirstEye ? fireDistance + 1.5f : fireDistance;
 }
 
 void CWeaponKnife::OnMotionMark(u8 state, const motion_marks& M)
@@ -348,34 +346,27 @@ void CWeaponKnife::OnMotionMark(u8 state, const motion_marks& M)
 		return;
 	}
 
-	if (state == eFire)
-	{
-		m_hit_dist		=	m_Hit1Distance;
-		m_splash_dir	=	m_Hit1SplashDir;
-		m_splash_radius	=	m_Hit1SplashRadius;
-		m_hits_count	=	m_Splash1HitsCount;
-		m_perv_hits_count = m_Splash1PerVictimsHCount;
-		fireDistance = m_hit_dist + m_splash_radius;
-	}
-	else if (state == eFire2)
-	{
-		m_hit_dist		=	m_Hit2Distance;
-		m_splash_dir	=	m_Hit2SplashDir;
-		m_splash_radius	=	m_Hit2SplashRadius;
-		m_hits_count	=	m_Splash2HitsCount;
-		fireDistance = m_hit_dist + m_splash_radius;
-		m_perv_hits_count = 0;
-	} 
-	else
+	OnKnifeStrike(state);
+}
+
+void CWeaponKnife::OnKnifeStrike(u8 state)
+{
+	if (state != eFire && state != eFire2)
 	{
 		return;
 	}
 
-	OnKnifeStrike();
-}
+	if (!oldStrikeMethod)
+	{
+		const bool Primary = state == eFire;
+		m_hit_dist = Primary ? m_Hit1Distance : m_Hit2Distance;
+		m_splash_dir = Primary ? m_Hit1SplashDir : m_Hit2SplashDir;
+		m_splash_radius = Primary ? m_Hit1SplashRadius : m_Hit2SplashRadius;
+		m_hits_count = Primary ? m_Splash1HitsCount : m_Splash2HitsCount;
+		m_perv_hits_count = Primary ? m_Splash1PerVictimsHCount : 0;
+		fireDistance = m_hit_dist + m_splash_radius;
+	}
 
-void CWeaponKnife::OnKnifeStrike()
-{
 	Fvector	p1, d;
 	p1.set(get_LastFP());
 	d.set(get_LastFD());
@@ -423,7 +414,7 @@ void CWeaponKnife::OnAnimationEnd(u8 state)
 
 				if (time != 0 && !attackMotionMarksAvailable)
 				{
-					OnKnifeStrike();
+					OnKnifeStrike(state);
 				}
 			}
 			if (time == 0)

@@ -272,6 +272,11 @@ enum
 	M_SPAWN_TIME				= (1<<7),	// + spawn time
 	M_SPAWN_DENIED				= (1<<8),	// don't spawn entity with this flag
 
+	// Branch-specific extensions share spawn version numbers.
+	M_SPAWN_FLAG_A				= (1 << 9),		// default
+	M_SPAWN_FLAG_B				= (1 << 10),	// develop
+	M_SPAWN_FLAG_AB				= M_SPAWN_FLAG_A | M_SPAWN_FLAG_B,
+
 	M_SPAWN_OBJECT_FORCEDWORD	= u32(-1)
 };
 

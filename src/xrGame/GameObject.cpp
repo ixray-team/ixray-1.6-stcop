@@ -24,6 +24,7 @@
 #include "ai_debug.h"
 #include "../xrEngine/IGame_Level.h"
 #include "Level.h"
+#include "Actor.h"
 #include "../xrPhysics/MathUtils.h"
 #include "game_cl_base_weapon_usage_statistic.h"
 #include "game_cl_mp.h"
@@ -638,7 +639,52 @@ u32 CGameObject::new_level_vertex_id			() const
 	Center							(center);
 	center.x						= Position().x;
 	center.z						= Position().z;
-	return							(ai().level_graph().vertex(ai_location().level_vertex_id(),center));
+	const auto& Graph = ai().level_graph();
+	const u32 Id = Graph.vertex(ai_location().level_vertex_id(), center);
+	if (!smart_cast<const CActor*>(this) || !Graph.valid_vertex_id(Id))
+	{
+		return Id;
+	}
+
+	// A missing landing cell may leave only the floor below in this column.
+	const Fvector& Feet = Position();
+	if (std::abs(Graph.vertex_plane_y(Id, Feet.x, Feet.z) - Feet.y) < 2.f)
+	{
+		return Id;
+	}
+
+	const float Cell = Graph.header().cell_size();
+	float BestDistance = Cell * Cell;
+	u32 BestId = Id;
+	for (int X = -1; X <= 1; ++X)
+	{
+		for (int Z = -1; Z <= 1; ++Z)
+		{
+			Fvector Probe = Feet;
+			Probe.x += X * Cell;
+			Probe.z += Z * Cell;
+			Probe.y += 0.5f;
+			if (!Graph.valid_vertex_position(Probe))
+			{
+				continue;
+			}
+
+			const u32 Candidate = Graph.vertex_id(Probe);
+			if (!Graph.valid_vertex_id(Candidate))
+			{
+				continue;
+			}
+
+			const Fvector Point = Graph.vertex_position(Candidate);
+			const float Distance = Point.distance_to_sqr(Feet);
+			if (Distance < BestDistance && std::abs(Point.y - Feet.y) <= 0.5f)
+			{
+				BestDistance = Distance;
+				BestId = Candidate;
+			}
+		}
+	}
+	return BestId;
 }
 
 void CGameObject::update_ai_locations			(bool decrement_reference)

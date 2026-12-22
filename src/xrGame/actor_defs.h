@@ -22,6 +22,18 @@ enum EActorCameras {
 };
 enum EDamages {DAMAGE_FX_COUNT = 12};
 
+enum class EMenuBlock : u8
+{
+	None = 0,
+	Script = 1 << 0,
+	HudItem = 1 << 1,
+	HudState = 1 << 2,
+	Burn = 1 << 3,
+	Bloodsucker = 1 << 4,
+	Controller = 1 << 5,
+	PdaPower = 1 << 6
+};
+
 enum EActorKeyflags
 {
 	kfFIRE = (1ul << 0ul),

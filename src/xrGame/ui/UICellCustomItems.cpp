@@ -74,13 +74,27 @@ CUIInventoryCellItem::CUIInventoryCellItem(CInventoryItem* itm)
 		inherited::SetStretchTexture(true);
 	}
 
-    // Для 3d иконок
-	static const bool enable3DIcons = EngineExternal()[EEngineExternalGame::Enable3DIcons];
-	if (enable3DIcons)
-    {
-		SetIconVisual(itm->GetIconVisualName());
-		CopyItemIconBones(*this, *itm);
-    }
+	UpdateIconMode();
+}
+
+void CUIInventoryCellItem::UpdateIconMode()
+{
+	const bool Enabled = EngineExternal()[EEngineExternalGame::Enable3DIcons];
+	if (Uses3DIcon == Enabled || !object())
+	{
+		return;
+	}
+
+	Uses3DIcon = Enabled;
+	if (Enabled)
+	{
+		SetIconVisual(object()->GetIconVisualName());
+		CopyItemIconBones(*this, *object());
+	}
+	else
+	{
+		SetVisual(nullptr);
+	}
 }
 
 bool CUIInventoryCellItem::EqualTo(CUICellItem* itm)
@@ -139,6 +153,7 @@ void CUIInventoryCellItem::SetIsHelper (bool is_helper)
 
 void CUIInventoryCellItem::Update()
 {
+	UpdateIconMode();
 	inherited::Update	();
 	inherited::UpdateConditionProgressBar(); //Alundaio
 	UpdateItemText();
@@ -425,7 +440,7 @@ void CUIWeaponCellItem::Update()
 
 	bool reinit_3d_icon = false;
 
-	static const bool enable3DIcons = EngineExternal()[EEngineExternalGame::Enable3DIcons];
+	const bool enable3DIcons = EngineExternal()[EEngineExternalGame::Enable3DIcons];
 	if (object()->SilencerAttachable())
 	{
 		if (object()->IsSilencerAttached() && !enable3DIcons)

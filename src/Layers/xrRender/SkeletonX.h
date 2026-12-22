@@ -87,21 +87,30 @@ ICF void get_pos_bones(T_vertex& vert, Fvector& p, CBoneInstance* BI)
 template<typename T_vertex>
 ICF bool pick_bone(IKinematics::pick_result& r, float dist, const Fvector& S, const Fvector& D, u16* indices, CBoneData::FacesVec& faces, ref_smem<T_vertex> vertices, CBoneInstance* BI)
 {
-	for (u16 face_id : faces)
+	bool Found = false;
+	for (u16 Face : faces)
 	{
-		u32 idx = face_id * 3;
-		for (u32 k = 0; k < 3; k++)
-			get_pos_bones(vertices[indices[idx + k]], r.tri[k], BI);
-
-		float u, v;
-		r.dist = flt_max;
-		if (CDB::TestRayTri(S, D, r.tri, u, v, r.dist, true) && (r.dist < dist))
+		const u32 Index = Face * 3;
+		Fvector Triangle[3];
+		for (u32 K = 0; K < 3; ++K)
 		{
-			r.normal.mknormal(r.tri[0], r.tri[1], r.tri[2]);
-			return true;
-		};
+			get_pos_bones(vertices[indices[Index + K]], Triangle[K], BI);
+		}
+
+		float U, V, Range;
+		if (CDB::TestRayTri(S, D, Triangle, U, V, Range, true) && Range >= 0.f && Range < dist)
+		{
+			dist = Range;
+			r.dist = Range;
+			std::copy_n(Triangle, 3, r.tri);
+			Found = true;
+		}
 	}
-	return false;
+	if (Found)
+	{
+		r.normal.mknormal(r.tri[0], r.tri[1], r.tri[2]);
+	}
+	return Found;
 }
 
 template<typename T_vertex>

@@ -10,6 +10,7 @@
 #include "Inventory.h"
 #include "WeaponBinoculars.h"
 #include "../xrEngine/GameMtlLib.h"
+#include "../xrPhysics/matrix_utils.h"
 
 player_hud* g_player_hud = nullptr;
 player_hud* g_player_hud2 = nullptr;
@@ -1088,6 +1089,85 @@ u32 attachable_hud_item::anim_play(const shared_str& anm_name_b, EHudMixType bMi
 	return ret;
 }
 
+bool player_hud::ShellMotion(attachable_hud_item& Item, const shared_str& Alias, u8 Variant, u16 Bone, float Time, Fvector& Linear, Fvector& Angular, Fmatrix* Pose) const
+{
+	auto* Model = Item.m_model->dcast_PKinematicsAnimated();
+	const auto* Motion = Item.m_hand_motions.find_motion(Alias);
+	const u8 Index = Motion && Motion->m_animations.size() == 1 ? 0 : Variant;
+	if (!Model || !Motion || Index >= Motion->m_animations.size() || Time <= 0.f)
+	{
+		return false;
+	}
+
+	const auto& Clip = Motion->m_animations[Index];
+	const MotionID WeaponMotion = Item.m_model_combined ? Clip.mid : Model->ID_Cycle_Safe(Motion->m_base_name != Motion->m_additional_name ? Motion->m_additional_name : Clip.name);
+	if (!IsValid(Model, WeaponMotion) || (!Item.m_model_combined && (!IsValid(m_model, Clip.mid) || Item.m_attach_place_idx >= m_ancors.size())))
+	{
+		return false;
+	}
+
+	MotionID Hands = Clip.mid;
+	auto* WeaponDef = Model->LL_GetMotionDef(WeaponMotion);
+	auto* HandsDef = Item.m_model_combined ? nullptr : m_model->LL_GetMotionDef(Hands);
+	if (!WeaponDef || (!Item.m_model_combined && !HandsDef))
+	{
+		return false;
+	}
+
+	// Sample both poses in the same HUD frame so camera motion cannot launch the shell.
+	const auto Sample = [&](float T, Fmatrix& Transform)
+	{
+		T *= Motion->m_anim_speed;
+		Fmatrix Local;
+		if (!Model->LL_GetMotionBoneTransform(WeaponMotion, T * WeaponDef->Speed(), Bone, Local))
+		{
+			return false;
+		}
+		Transform.mul_43(Item.m_attach_offset, Local);
+		if (HandsDef)
+		{
+			Fmatrix Anchor;
+			if (!m_model->LL_GetMotionBoneTransform(Hands, T * HandsDef->Speed(), m_ancors[Item.m_attach_place_idx], Anchor))
+			{
+				return false;
+			}
+			Transform.mulA_43(Anchor);
+		}
+		return true;
+	};
+
+	const float Step = std::min(Time, SAMPLE_SPF * 0.01f);
+	Fmatrix Previous, Current;
+	if (Step <= EPS_S || !Sample(Time - Step, Previous) || !Sample(Time, Current))
+	{
+		return false;
+	}
+
+	// Differentiate camera-relative positions before adding the world origin.
+	Fmatrix ToWorldSpace = m_transform;
+	Device.transform_hud2world(ToWorldSpace);
+	if (Pose || !Current.c.similar(Previous.c, EPS))
+	{
+		ToWorldSpace.transform_dir(Linear, Fvector().sub(Current.c, Previous.c));
+		Linear.div(Step);
+	}
+
+	if (Pose)
+	{
+		for (Fmatrix* Frame : { &Previous, &Current })
+		{
+			Frame->mulA_43(ToWorldSpace);
+			Frame->k.normalize_safe();
+			Frame->i.crossproduct(Frame->j, Frame->k).normalize_safe();
+			Frame->j.crossproduct(Frame->k, Frame->i);
+		}
+		// X-Ray stores the body axes as rows. Physics expects world-space spin.
+		angular_diff(Angular, Fmatrix().mul_43(Previous, Fmatrix().transpose(Current)), Step);
+		*Pose = Current;
+	}
+	return true;
+}
+
 void attachable_hud_item::AddOffsets(weapon_inertion::base_params& base, Fvector& pos, Fvector& rot, float koef)
 {
 	Fvector tmp = zero_vel;
@@ -1562,6 +1642,7 @@ player_hud::player_hud(bool invert)
 	m_model = nullptr;
 	m_attached_items[0] = nullptr;
 	m_attached_items[1] = nullptr;
+	UpdateHudViewportNear();
 	m_transform.identity();
 	m_transformL.identity();
 	m_binverted = invert;
@@ -1605,6 +1686,8 @@ player_hud::player_hud(bool invert)
 
 player_hud::~player_hud()
 {
+	Device.ConfiguredHudViewportNear = 0.2f;
+	Device.ApplyViewportNear();
 	if (m_model)
 	{
 		IRenderVisual* v = m_model->dcast_RenderVisual();
@@ -1657,6 +1740,14 @@ void player_hud::load(const shared_str& player_hud_sect)
 	}
 
 	m_sect_name = player_hud_sect;
+	BareSprintStart = READ_IF_EXISTS(pSettings, r_string, player_hud_sect, "anm_sprint_bare_start", nullptr);
+	BareSprintIdle = READ_IF_EXISTS(pSettings, r_string, player_hud_sect, "anm_sprint_bare_idle", nullptr);
+	BareSprintEnd = READ_IF_EXISTS(pSettings, r_string, player_hud_sect, "anm_sprint_bare_end", nullptr);
+	BareBlend = pSettings->read_if_exists<float>(player_hud_sect, "anm_sprint_bare_blend", 0.3f);
+	BareHudFov = pSettings->read_if_exists<float>(player_hud_sect, "anm_sprint_bare_hud_fov", 0.0f);
+	BareSprint = false;
+	BareVisible = false;
+	BareTime = 0;
 
 	const shared_str& model_name = READ_IF_EXISTS(pSettings, r_string, player_hud_sect, "visual", nullptr);
 	
@@ -1811,7 +1902,7 @@ void player_hud::render_hud()
 	bool b_r1 = (m_attached_items[1] && m_attached_items[1]->need_renderable());
 	bool animatorPlaying = m_animator_item && m_animator_item->IsPlaying;
 
-	if ((b_r0 && !m_attached_items[0]->m_model_combined) || b_r1 || animatorPlaying || m_bhands_visible)
+	if ((b_r0 && !m_attached_items[0]->m_model_combined) || b_r1 || animatorPlaying || m_bhands_visible || BareVisible)
 	{
 		if (m_model || animatorPlaying)
 		{
@@ -1964,6 +2055,10 @@ const Fvector& player_hud::attach_rot() const
 		if (m_attached_items[1])
 			return m_last_rot=m_attached_items[1]->hands_attach_rot();
 	}
+	if (BareVisible)
+	{
+		m_last_rot = zero_vel;
+	}
 	return m_last_rot;
 }
 
@@ -1983,6 +2078,10 @@ const Fvector& player_hud::attach_pos() const
 		if (m_attached_items[1])
 			return m_last_pos=m_attached_items[1]->hands_attach_pos();
 	}
+	if (BareVisible)
+	{
+		m_last_pos = zero_vel;
+	}
 	return m_last_pos;
 }
 
@@ -1999,9 +2098,86 @@ void angle_inertion(Fvector& c_hpb, const Fvector& t_hpb, float speed)
 	c_hpb.x = angle_inertion(c_hpb.x, t_hpb.x, speed, PI, Device.fTimeDelta);
 }
 
+void player_hud::PlayBareMotion(MotionID Motion, bool Mix)
+{
+	if (!IsValid(m_model, Motion))
+	{
+		return;
+	}
+
+	CMotionDef* Def = m_model->LL_GetMotionDef(Motion);
+	for (u16 Part = 0, Count = m_model->partitions().count(); Part < Count; ++Part)
+	{
+		if (Part == m_blocked_part_idx)
+		{
+			continue;
+		}
+
+		if (Mix && BareBlend > 0.0f)
+		{
+			const float Rate = 1.0f / BareBlend;
+			m_model->LL_PlayCycle(Part, Motion, true, Rate, Rate, Def->Speed(), Def->StopAtEnd(), nullptr, nullptr);
+		}
+		else
+		{
+			m_model->PlayCycle(Part, Motion, Mix);
+		}
+	}
+}
+
+void player_hud::UpdateBareSprint()
+{
+	if (!m_model || !m_need_reload || !BareSprintIdle.size() || m_attached_items[0] || m_attached_items[1] || m_animator_item)
+	{
+		BareSprint = false;
+		BareVisible = false;
+		BareTime = 0;
+		return;
+	}
+
+	CActor* Player = Actor();
+	const bool Sprinting = Player && Player->inventory().GetNextActiveSlot() == NO_ACTIVE_SLOT &&
+		(!Player->HudAnimator() || !Player->HudAnimator()->TargetAnimator()) &&
+		(Player->GetMovementState(ACTOR_DEFS::EMovementStates::eReal) & ACTOR_DEFS::EMoveCommand::mcSprint);
+	const MotionID BareRun = Sprinting ? m_model->ID_Cycle_Safe(BareSprintIdle) : MotionID();
+	if (BareRun.valid() != BareSprint)
+	{
+		BareSprint = BareRun.valid();
+		const shared_str& TransitionName = BareSprint ? BareSprintStart : BareSprintEnd;
+		const MotionID Transition = TransitionName.size() ? m_model->ID_Cycle_Safe(TransitionName) : MotionID();
+		BareTime = 0;
+		if (Transition.valid())
+		{
+			PlayBareMotion(Transition, BareVisible);
+			BareTime = Device.dwTimeGlobal + iFloor(1000.0f * m_model->get_animation_length(Transition));
+		}
+		else
+		{
+			const MotionID Idle = m_model->ID_Cycle_Safe("hand_idle_doun");
+			if (Idle.valid() && !BareVisible)
+			{
+				PlayBareMotion(Idle, false);
+			}
+			PlayBareMotion(BareSprint ? BareRun : Idle, BareVisible || Idle.valid());
+			if (!BareSprint && Idle.valid() && BareBlend > 0.0f)
+			{
+				BareTime = Device.dwTimeGlobal + iFloor(BareBlend * 1000.0f);
+			}
+		}
+	}
+	else if (BareSprint && BareTime && Device.dwTimeGlobal >= BareTime)
+	{
+		BareTime = 0;
+		PlayBareMotion(BareRun, true);
+	}
+	BareVisible = BareSprint || Device.dwTimeGlobal < BareTime;
+}
+
 void player_hud::update(const Fmatrix& cam_trans)
 {
-	if(!m_attached_items[0] && !m_attached_items[1] && !m_animator_item)
+	UpdateBareSprint();
+
+	if(!m_attached_items[0] && !m_attached_items[1] && !m_animator_item && !BareVisible)
 	{
 		m_transform.set(cam_trans);
 		m_transformL.set(cam_trans);
@@ -2143,7 +2319,7 @@ void player_hud::update(const Fmatrix& cam_trans)
 		}
 	}
 
-	if ((m_model && (m_attached_items[0] && !m_attached_items[0]->m_model_combined || m_attached_items[1])) || (m_animator_item && m_animator_item->IsPlaying))
+	if ((m_model && (m_attached_items[0] && !m_attached_items[0]->m_model_combined || m_attached_items[1])) || (m_animator_item && m_animator_item->IsPlaying) || BareVisible)
 	{
 		m_model->UpdateTracks();
 		m_model->dcast_PKinematics()->CalculateBones_Invalidate();
@@ -2350,8 +2526,10 @@ void player_hud::RemoveHudItem(const shared_str& sect)
 
 bool player_hud::allow_activation(CHudItem* item)
 {
-	if (m_animator_item)
+	if (m_animator_item || BareVisible)
+	{
 		return false;
+	}
 
 	if(m_attached_items[1])
 		return m_attached_items[1]->m_parent_hud_item->CheckCompatibility(item);
@@ -2373,6 +2551,35 @@ bool player_hud::allow_activation(CHudItem* item)
 	return true;
 }
 
+void player_hud::UpdateHudViewportNear()
+{
+	const auto ReadNear = [](const char* Section, float Fallback)
+	{
+		const float Value = READ_IF_EXISTS(pSettings, r_float, Section, "hud_viewport_near", Fallback);
+		return Value >= 0.001f && Value <= 0.2f ? Value : Fallback;
+	};
+
+	const float Base = ReadNear("hud_base", 0.2f);
+	float NearPlane = 0.2f;
+	for (const auto* Item : m_attached_items)
+	{
+		if (Item)
+		{
+			NearPlane = std::min(NearPlane, ReadNear(Item->m_sect_name.c_str(), Base));
+		}
+	}
+
+	Device.ConfiguredHudViewportNear = (m_attached_items[0] || m_attached_items[1]) ? NearPlane : Base;
+	Device.ApplyViewportNear();
+}
+
+void player_hud::detach_all_items()
+{
+	m_attached_items[0] = nullptr;
+	m_attached_items[1] = nullptr;
+	UpdateHudViewportNear();
+}
+
 void player_hud::attach_item(CHudItem* item)
 {
 	attachable_hud_item* pi = create_hud_item(item->HudSection());
@@ -2387,6 +2594,7 @@ void player_hud::attach_item(CHudItem* item)
 		}
 
 		m_attached_items[item_idx] = pi;
+		UpdateHudViewportNear();
 		pi->m_parent_hud_item = item;
 		pi->m_parent_hud_item->m_disable_random_animations = pi->m_model_combined;
 
@@ -2443,6 +2651,7 @@ void player_hud::detach_item_idx(u16 idx)
 
 	m_attached_items[idx]->m_parent_hud_item = nullptr;
 	m_attached_items[idx] = nullptr;
+	UpdateHudViewportNear();
 
 	CObject* Entity = g_pGameLevel != nullptr ? Level().CurrentControlEntity() : nullptr;
 	CActor* Actor = Entity != nullptr ? Entity->cast_actor() : nullptr;

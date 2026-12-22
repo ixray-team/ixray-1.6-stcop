@@ -151,6 +151,39 @@ class SmoothingTests(unittest.TestCase):
             self.assertTrue(np.all(result[corners//3] & edge_bits(result, corners)))
         self.check_idempotent(obj, result)
 
+    def test_cone_with_split_indices_and_flat_cap(self):
+        vertices = [(np.cos(t), np.sin(t), 0) for t in np.arange(12) * np.pi / 6]
+        vertices.extend([(0, 0, 2), (0, 0, 0)])
+        faces = [[i, (i + 1) % 12, 12] for i in range(12)]
+        faces += [[(i + 1) % 12, i, 13] for i in range(12)]
+        points = np.array(vertices)[faces].reshape(-1, 3)
+        obj = mesh(points, np.arange(len(points)).reshape(-1, 3))
+        result, stats = restore_mesh(obj, round_only=True)
+        self.assertEqual(stats["revolved_edits"], 12)
+        self.assertEqual(result.tolist(), [1] * 12 + [7] * 12)
+        obj.sg = result
+        self.assertEqual(restore_mesh(obj, round_only=True)[1]["changed_edges"], 0)
+
+    def test_frustum_with_different_ring_counts(self):
+        vertices = [(r * np.cos(t), r * np.sin(t), z)
+                    for count, r, z in [(12, 1, 0), (16, .7, 2)]
+                    for t in np.arange(count) * 2 * np.pi / count]
+        lo = hi = 0
+        faces = []
+        while lo < 12 or hi < 16:
+            if (lo + 1) * 16 <= (hi + 1) * 12:
+                faces.append([lo % 12, (lo + 1) % 12, 12 + hi % 16])
+                lo += 1
+            else:
+                faces.append([lo % 12, 12 + (hi + 1) % 16, 12 + hi % 16])
+                hi += 1
+        obj = mesh(vertices, faces)
+        result, stats = restore_mesh(obj, round_only=True)
+        self.assertEqual(stats["revolved_edits"], 28)
+        self.assertEqual(result.tolist(), [1 if i < 12 else 2 for _, i, _ in faces])
+        obj.material[0] = 1
+        np.testing.assert_array_equal(restore_mesh(obj, round_only=True)[0], obj.sg)
+
     def test_nonmanifold_and_winding_conflicts(self):
         vertices = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1]]
         for faces in ([[0, 1, 2], [1, 0, 3], [0, 1, 4]], [[0, 1, 2], [0, 1, 3]]):

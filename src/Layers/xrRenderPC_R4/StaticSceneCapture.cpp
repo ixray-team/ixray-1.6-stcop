@@ -140,7 +140,6 @@ static void SwapSubspaceQueues(R_dsgraph_structure& Renderer, SubspaceCapture::G
 	Renderer.mapDistort.swap(Graph.mapDistort);
 	Renderer.mapWmark.swap(Graph.mapWmark);
 	Renderer.mapEmissive.swap(Graph.mapEmissive);
-	Renderer.mapHUDScopeMask.swap(Graph.ScopeMask);
 }
 
 static thread_local SubspaceCapture::Graph* g_DrawingSubspace = nullptr;
@@ -289,7 +288,6 @@ static void ClearDynamicQueues(SubspaceCapture::Graph& Input)
 			ClearStaticQueue(Pass);
 		}
 	}
-	Input.ScopeMask.clear();
 	Input.Visuals.clear();
 }
 
@@ -878,24 +876,14 @@ void SubspaceCapture::CollectVisual(Graph& Graph, const VisualSnapshot& Visual, 
 	}
 
 	auto* Element = Visual.Shader->E[SE_R2_SHADOW]._get();
-	auto* Special = Visual.Shader->E[4]._get();
-	const auto& Mask = Options.PassMask;
-	const bool HasScope = Special && Special->flags.bScopeMask && Mask[0];
-	if ((!Element && !HasScope) || !Graph.Visuals.try_emplace(Visual.Visual, Graph::VisualLifetime{
+	if (!Element || !Graph.Visuals.try_emplace(Visual.Visual, Graph::VisualLifetime{
 		Visual.Lifetime, Draw.Visual->Lifetime, Visual.Shader, Pose, Visual.Sphere.R,
 		Graph.Type == ViewType::Spot || Graph.Type == ViewType::Sun ? Visual.ShadowMesh : ShadowMeshSnapshot{}}).second)
 	{
 		return;
 	}
 	const _MatrixItem Item{SSA, nullptr, Visual.Visual, Draw.Transform};
-	if (HasScope)
-	{
-		Graph.ScopeMask.insertInAnyWay(Distance, {Item, Special});
-	}
-	if (!Element)
-	{
-		return;
-	}
+	const auto& Mask = Options.PassMask;
 	if (Mask[Element->flags.iPriority / 2])
 	{
 		if (Visual.Particle || Element->flags.bStrictB2F)
@@ -903,7 +891,7 @@ void SubspaceCapture::CollectVisual(Graph& Graph, const VisualSnapshot& Visual, 
 			Graph.mapSorted.insertInAnyWay(Distance, {Item, Element});
 			return;
 		}
-		if (Element->flags.bEmissive && Special)
+		if (auto* Special = Visual.Shader->E[4]._get(); Element->flags.bEmissive && Special)
 		{
 			Graph.mapEmissive.insertInAnyWay(Distance, {Item, Special});
 		}
@@ -1015,7 +1003,6 @@ void SubspaceCapture::CommitPoses()
 				Front.MatrixPasses[Priority][Pass].swap(Back.MatrixPasses[Priority][Pass]);
 			}
 		}
-		Front.ScopeMask.swap(Back.ScopeMask);
 		Front.mapSorted.swap(Back.mapSorted);
 		Front.mapEmissive.swap(Back.mapEmissive);
 		Front.mapWmark.swap(Back.mapWmark);

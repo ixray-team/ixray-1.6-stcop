@@ -151,7 +151,7 @@ void CUIWpnParams::SetInfo(CInventoryItem* slot_wpn, CInventoryItem& cur_wpn)
 				m_textAmmoUsedType->SetTextST(str);
 			}
 
-			static const bool enable3DIcons = EngineExternal()[EEngineExternalGame::Enable3DIcons];
+			const bool enable3DIcons = EngineExternal()[EEngineExternalGame::Enable3DIcons];
 			if (m_stAmmoType1)
 			{
 				InventoryIconParams icons_struct = GetInventoryIconParams(ammo_types[0].c_str());

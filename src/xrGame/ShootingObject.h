@@ -163,16 +163,25 @@ public:
 			void			StartSmokeParticle(const Fvector& parent_vel);
 			void			StartShellParticle(const Fvector& parent_vel);
 			void			StartShellEjection(const Fvector& parent_vel, const shared_str& section);
-			void			StartShellEjection(const Fvector& ParentVelocity, const shared_str& Section, const Fvector& Position, ALife::_OBJECT_ID FollowWeapon = ALife::INVALID_OBJECT_ID);
 	Fvector					vLoadedShellPoint;
 	float					m_fPredBulletTime;
 	float					m_fTimeToAim;
 	bool					m_bUseAimBullet;
 protected:
+	struct ShellSpawnParams
+	{
+		Fmatrix Pose;
+		Fvector LinearVelocity;
+		Fvector AngularVelocity = zero_vel;
+		Fvector Direction = zero_vel;
+		float Speed = 0.f;
+		float Dispersion = 0.f;
+		bool RefreshPoint = false;
+	};
+
 	void StartShellEjection(const Fvector& ParentVelocity, const shared_str& Section, const Fvector& Position,
-		ALife::_OBJECT_ID FollowWeapon, const Fvector& Direction, float Speed, float Dispersion);
-	void SpawnShell(const Fvector& ParentVelocity, const shared_str& Section, const Fmatrix& Pose,
-		ALife::_OBJECT_ID FollowWeapon, const Fvector& WorldDirection, float Speed, float Dispersion);
+		const Fvector& Direction, float Speed, float Dispersion);
+	void SpawnShell(const shared_str& Section, const ShellSpawnParams& Params);
 
 	shared_str m_sShellParticles;
 

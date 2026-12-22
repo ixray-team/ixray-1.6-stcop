@@ -229,7 +229,7 @@ void UIUpgrade::Update()
 
 	if (m_point != nullptr)
 	{
-		static const bool enable3DIcons = EngineExternal()[EEngineExternalGame::Enable3DIcons];
+		const bool enable3DIcons = EngineExternal()[EEngineExternalGame::Enable3DIcons];
 		m_point->Show(get_upgrade()->get_highlight() && !enable3DIcons);
 	}
 }

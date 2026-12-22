@@ -961,6 +961,17 @@ namespace
 		return Animation.starts_with("anm_reload_jammed") || Animation.starts_with("anm_reload_misfire");
 	}
 
+	constexpr bool IsShotCasing(xr_string_view Animation)
+	{
+		return Animation == "anm_shoot" || Animation.starts_with("anm_shoot_") ||
+			Animation == "anm_shots" || Animation.starts_with("anm_shots_") ||
+			Animation == "anm_shot" || Animation.starts_with("anm_shot_");
+	}
+
+	static_assert(IsShotCasing("anm_shoot_aim"));
+	static_assert(IsShotCasing("anm_shots_w_gl"));
+	static_assert(IsShotCasing("anm_shot_last"));
+	static_assert(!IsShotCasing("anm_reload_2"));
 	static_assert(IsJamReload("anm_reload_jammed_last_detector"));
 	static_assert(IsJamReload("anm_reload_misfire"));
 	static_assert(!IsJamReload("anm_reload_2"));
@@ -1076,7 +1087,7 @@ void CWeapon::EjectAdditionalShells()
 	for (const auto& Shell : AdditionalShells)
 	{
 		StartShellEjection(ParentVelocity, Shell.Section, GetAdditionalShellEjectionPoint(Shell),
-			ID(), Shell.Direction, Shell.Speed, Shell.Dispersion);
+			Shell.Direction, Shell.Speed, Shell.Dispersion);
 	}
 }
 
@@ -1143,9 +1154,12 @@ void CWeapon::LoadReloadShellBindings()
 					Msg("! [%s]: missing %s parameters [%s]", ReloadShellHudSection.c_str(), Key.c_str(), Section);
 					continue;
 				}
-				Binding.Speed = pSettings->read_if_exists<float>(Section, "shell_ejection_speed", 0.f);
+				if (pSettings->line_exist(Section, "shell_ejection_speed"))
+				{
+					Binding.Speed = pSettings->r_float(Section, "shell_ejection_speed");
+				}
 				Binding.Dispersion = pSettings->read_if_exists<float>(Section, "shell_ejection_dispersion_angle", 0.f);
-				if (!_valid(Binding.Speed) || Binding.Speed < 0.f || !_valid(Binding.Dispersion)
+				if ((Binding.Speed && (!_valid(*Binding.Speed) || *Binding.Speed < 0.f)) || !_valid(Binding.Dispersion)
 					|| (pSettings->line_exist(Section, "shell_dir") && !ReadShellDirection(Section, Binding.Direction)))
 				{
 					Msg("! [%s]: invalid shell ejection parameters for %s", Section, Key.c_str());
@@ -1169,7 +1183,7 @@ bool CWeapon::HasReloadCasingMark(attachable_hud_item& Hud) const
 	for (const ReloadShellBinding& Binding : ReloadShellBindings)
 	{
 		// Jam clearing and explicit objects are independent of normal shot ejection.
-		if (Binding.ShellSection.size() || IsJamReload(Binding.Animation.c_str()))
+		if (Binding.ShellSection.size() || IsJamReload(Binding.Animation.c_str()) || IsShotCasing(Binding.Animation.c_str()))
 		{
 			continue;
 		}
@@ -5285,6 +5299,70 @@ u32 CWeapon::FakeReload()
 	return clampr(InBox, 0u, MagCapacity);
 }
 
+void CWeapon::SpawnAnimatedShell(const shared_str& Section, const Fmatrix& Pose, const Fvector& Linear, const Fvector& Angular)
+{
+	SpawnShell(Section, {.Pose = Pose, .LinearVelocity = Fvector().add(Linear, ParentLinearVelocity()),
+		.AngularVelocity = Angular});
+}
+
+bool CWeapon::ScheduleShotCasing(const shared_str& Section)
+{
+	if (ReloadShellBindings.empty() || !GetHUDmode() || !m_bStopAtEndAnimIsRunning || !m_current_motion_def || !m_current_motion.size() ||
+		!IsShotCasing(m_current_motion.c_str()))
+	{
+		return false;
+	}
+
+	auto* Hud = HudItemData();
+	if (!Hud)
+	{
+		return false;
+	}
+
+	for (const auto& Binding : ReloadShellBindings)
+	{
+		if (Binding.Animation != m_current_motion || Binding.ShellSection.size() || Binding.Speed ||
+			Hud->m_model->LL_BoneID(Binding.Bone) == BI_NONE)
+		{
+			continue;
+		}
+
+		for (const auto& Mark : m_current_motion_def->marks)
+		{
+			if (Mark.name != Binding.Mark || Mark.is_empty())
+			{
+				continue;
+			}
+
+			// A burst may replace the active clip before this casing leaves the HUD.
+			const float Time = Mark.intervals.front().first;
+			if (!_valid(Time) || Time <= 0.f || Time > float(m_dwMotionEndTm - m_dwMotionStartTm) / 1000.f)
+			{
+				continue;
+			}
+			g_pGameLevel->schedule_callback(this, iCeil(Time * 1000.f),
+				[this, Section, Time, Alias = Binding.Animation, Name = Binding.Bone, Variant = m_started_rnd_anim_idx, HudName = HudSection()]()
+				{
+					auto* Item = HudItemData();
+					if (Item && GetHUDmode() && HudSection() == HudName)
+					{
+						const u16 Bone = Item->m_model->LL_BoneID(Name);
+						Fmatrix Pose;
+						Fvector Linear = zero_vel, Angular = zero_vel;
+						if (Bone != BI_NONE && g_player_hud->ShellMotion(*Item, Alias, Variant, Bone, Time, Linear, Angular, &Pose))
+						{
+							SpawnAnimatedShell(Section, Pose, Linear, Angular);
+							return;
+						}
+					}
+					StartShellEjection(ParentLinearVelocity(), Section);
+				});
+			return true;
+		}
+	}
+	return false;
+}
+
 void CWeapon::EjectReloadShells(const motion_marks& Mark)
 {
 	if (ReloadShellBindings.empty() || !GetHUDmode())
@@ -5327,13 +5405,37 @@ void CWeapon::EjectReloadShells(const motion_marks& Mark)
 		Pose.i.crossproduct(Pose.j, Pose.k).normalize_safe();
 		Pose.j.crossproduct(Pose.k, Pose.i);
 
-		Fvector Direction = Pose.k;
-		if (Binding.Direction.square_magnitude() > 0.f)
+		const float Speed = Binding.Speed.value_or(0.f);
+		Fvector Direction = Speed > 0.f ? Pose.k : zero_vel;
+		if (Speed > 0.f && Binding.Direction.square_magnitude() > 0.f)
 		{
 			get_ParticlesXFORM().transform_dir(Direction, Binding.Direction);
 			Direction.normalize_safe();
 		}
-		SpawnShell(zero_vel, *ShellSection, Pose, ALife::INVALID_OBJECT_ID, Direction, Binding.Speed, Binding.Dispersion);
+		else if (!Binding.Speed || Speed > 0.f)
+		{
+			Fvector Linear = zero_vel, Angular = zero_vel;
+			const float Elapsed = (float(Device.dwTimeGlobal) - float(m_dwMotionStartTm)) / 1000.f;
+			for (auto It = Mark.intervals.rbegin(); It != Mark.intervals.rend(); ++It)
+			{
+				if (It->first <= Elapsed)
+				{
+					g_player_hud->ShellMotion(*Hud, Binding.Animation, m_started_rnd_anim_idx, Bone, It->first, Linear, Angular, Binding.Speed ? nullptr : &Pose);
+					break;
+				}
+			}
+			if (!Binding.Speed)
+			{
+				SpawnAnimatedShell(*ShellSection, Pose, Linear, Angular);
+				continue;
+			}
+			if (Linear.square_magnitude() > EPS_S)
+			{
+				Direction.normalize_safe(Linear);
+			}
+		}
+		SpawnShell(*ShellSection, {.Pose = Pose, .LinearVelocity = ParentLinearVelocity(), .Direction = Direction,
+			.Speed = Speed, .Dispersion = Binding.Dispersion});
 	}
 }
 

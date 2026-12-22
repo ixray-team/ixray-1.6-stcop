@@ -727,7 +727,12 @@ bool CWeaponMagazined::TryReload()
 			SwitchState(eReload);
 			return true;
 		}
-		else if (m_set_next_ammoType_on_reload == undefined_ammo_type && AmmoElapsed.MagazineElapsed + (IsGrenadeMode() ? 0 : iAmmoChamberElapsed) == 0 || m_set_next_ammoType_on_reload != undefined_ammo_type)
+
+		// Stalkers can refill an empty magazine with another ammo type while
+		// keeping the last round in the chamber.
+		const bool KeepChamber = H_Parent() && H_Parent()->cast_stalker();
+		const bool CanChangeType = AmmoElapsed.MagazineElapsed == 0 && (IsGrenadeMode() || iAmmoChamberElapsed == 0 || KeepChamber);
+		if (CanChangeType || m_set_next_ammoType_on_reload != undefined_ammo_type)
 		{
 			for (u8 i = 0; i < u8(m_ammoTypes.size()); ++i)
 			{
@@ -742,11 +747,6 @@ bool CWeaponMagazined::TryReload()
 				}
 			}
 		}
-		else
-		{
-			m_set_next_ammoType_on_reload = undefined_ammo_type;
-		}
-
 	}
 
 	return false;
@@ -1861,35 +1861,20 @@ void CWeaponMagazined::OnShot()
 		{
 			u8 lastShell = !m_chamber.empty() ? m_chamber.back().m_LocalAmmoType : !m_magazine.empty() ? m_magazine.back().m_LocalAmmoType
 																									   : GetAmmoType();
-			auto it = m_ShellMeshes.find(lastShell);
-			if (it != m_ShellMeshes.end())
+			const auto It = m_ShellMeshes.find(lastShell);
+			const shared_str& Section = It != m_ShellMeshes.end() ? It->second : m_ShellMeshes.begin()->second;
+			if (!ScheduleShotCasing(Section))
 			{
 				if (m_fShellTime == 0.f)
 				{
-					StartShellEjection(ParentLinearVelocity(), it->second);
+					StartShellEjection(ParentLinearVelocity(), Section);
 				}
 				else
 				{
-					shared_str sect = it->second;
-					u32 eject_time = m_fShellTime * 1000u;
-
-					g_pGameLevel->schedule_callback(this, eject_time, [this, sect]
-													 { StartShellEjection(ParentLinearVelocity(), sect); });
-				}
-			}
-			else
-			{
-				if (m_fShellTime == 0.f)
-				{
-					StartShellEjection(ParentLinearVelocity(), m_ShellMeshes.begin()->second);
-				}
-				else
-				{
-					shared_str sect = m_ShellMeshes.begin()->second;
-					u32 eject_time = m_fShellTime * 1000u;
-
-					g_pGameLevel->schedule_callback(this, eject_time, [this, sect]
-													 { StartShellEjection(ParentLinearVelocity(), sect); });
+					g_pGameLevel->schedule_callback(this, u32(m_fShellTime * 1000u), [this, Section]
+					{
+						StartShellEjection(ParentLinearVelocity(), Section);
+					});
 				}
 			}
 		}

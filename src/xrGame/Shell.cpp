@@ -1,9 +1,11 @@
 ﻿#include "StdAfx.h"
 
 #include "Shell.h"
+#include "ShellManager.h"
 
 #include "Level.h"
 #include "Weapon.h"
+#include "Actor.h"
 #include "HUDManager.h"
 #include "PhysicsShellHolder.h"
 #include "../xrEngine/xr_ioc_cmd.h"
@@ -11,46 +13,101 @@
 #include "../xrPhysics/ExtendedGeom.h"
 #include "../xrPhysics/PhysicsExternalCommon.h"
 #include "../xrEngine/GameMtlLib.h"
+#include "../xrEngine/vis_common.h"
+#include "../Include/xrRender/RenderVisual.h"
+
+static_assert(CShell::HasExplicitVelocities(ALife::INVALID_OBJECT_ID, 0.f));
+static_assert(!CShell::HasExplicitVelocities(ALife::INVALID_OBJECT_ID, 1.f));
+static_assert(!CShell::HasExplicitVelocities(1, 0.f));
 
 bool CShell::net_Spawn(CSE_Abstract* e)
 {
-	if (!inherited::net_Spawn(e))
+	auto* ServerShell = smart_cast<CSE_Shell*>(e);
+	if (!ServerShell || !inherited::net_Spawn(e))
 	{
 		return false;
 	}
 
-	if (CSE_Shell* se = smart_cast<CSE_Shell*>(e))
+	RefreshPoint = ServerShell->weapon_id != ALife::INVALID_OBJECT_ID;
+	const auto Source = RefreshPoint ? ServerShell->weapon_id : Level().ShellManager().TakeSource(ServerShell->s_name, ServerShell->o_Position);
+	auto* Object = Source != ALife::INVALID_OBJECT_ID ? Level().Objects.net_Find(Source) : nullptr;
+	SourceWeapon = Object ? Object->cast_weapon() : nullptr;
+
+	if (HasExplicitVelocities(ServerShell->weapon_id, ServerShell->eject_speed))
 	{
-		params.weapon_id = se->weapon_id;
-		params.dir = se->eject_dir;
-		params.lin_vel = se->parent_vel;
-		params.speed = se->eject_speed;
-		params.dispersion = se->eject_dispersion_angle;
+		LinearVelocity = ServerShell->parent_vel;
+		AngularVelocity = ServerShell->eject_dir;
+	}
+	else
+	{
+		LinearVelocity.random_dir(ServerShell->eject_dir, deg2rad(ServerShell->eject_dispersion_angle));
+		LinearVelocity.mul(ServerShell->eject_speed * Random.randF(.8f, 1.2f)).add(ServerShell->parent_vel);
+		AngularVelocity.random_dir().mul(Random.randF(10.f, MaxSpin));
 	}
 
-	bounce = .5f;
-	bounce_vel = 0.4f;
+	HudEjection = !g_dedicated_server && SourceWeapon && SourceWeapon->H_Parent() == Level().CurrentViewEntity() &&
+		SourceWeapon->GetHUDmode() && SourceWeapon->HudItemData();
+	if (HudEjection)
+	{
+		HudOrigin.sub(ServerShell->o_Position, Device.vCameraPosition);
+	}
 
-	CPhysicsShell* ph_shell = PPhysicsShell();
-	ph_shell->DisableCharacterCollision();
-	ph_shell->SetAirResistance(0.f, 0.f);
-	ph_shell->set_DynamicLimits(default_l_limit, max_spin);
-	ph_shell->SetSmall();
-	ph_shell->set_ObjectContactCallback(ContactCallback);
-	need_eject = true;
+	CPhysicsShell* Physics = PPhysicsShell();
+	Physics->DisableCharacterCollision();
+	Physics->SetAirResistance(0.f, 0.f);
+	Physics->set_DynamicLimits(default_l_limit, std::max(MaxSpin, AngularVelocity.magnitude()));
+	Physics->SetSmall();
+	Physics->set_ObjectContactCallback(ContactCallback);
+	NeedEject = true;
 
 	return true;
 }
 
 void CShell::UpdateCL()
 {
-	if (need_eject)
+	if (NeedEject)
 	{
 		Eject();
-		need_eject = false;
+		NeedEject = false;
 	}
 
 	inherited::UpdateCL();
+
+	if (HudEjection)
+	{
+		// Measure travel relative to the camera so walking does not shorten the HUD pass.
+		constexpr float HudDistance = 0.25f;
+		const Fvector Offset = Fvector().sub(Position(), Device.vCameraPosition);
+		auto* View = Level().CurrentViewEntity();
+		auto* Viewer = View ? View->cast_actor() : nullptr;
+		HudEjection = Viewer && Viewer->HUDview() && Viewer->g_Alive() &&
+			Offset.distance_to_sqr(HudOrigin) < HudDistance * HudDistance;
+	}
+}
+
+void CShell::renderable_Render()
+{
+	auto* View = HudEjection ? Level().CurrentViewEntity() : nullptr;
+	if (!View || ::Render->phase != IRender_interface::PHASE_NORMAL || ::Render->get_HUD() ||
+		!psHUD_Flags.is(HUD_WEAPON | HUD_WEAPON_RT | HUD_WEAPON_RT2 | HUD_DRAW_RT2))
+	{
+		inherited::renderable_Render();
+		return;
+	}
+
+	// The HUD view includes camera translation. Reproject the mesh in world coordinates.
+	Fmatrix Pose = XFORM();
+	Device.transform_world2hud(Pose);
+
+	CObject::renderable_Render();
+	::Render->set_HUD(true);
+	::Render->set_Object(View->H_Root());
+	::Render->set_Transform(&Pose);
+	::Render->add_Visual(Visual());
+	::Render->set_Transform(&XFORM());
+	::Render->set_Object(this);
+	::Render->set_HUD(false);
+	Visual()->getVisData().hom_frame = Device.dwFrame;
 }
 
 void CShell::PH_A_CrPr()
@@ -59,6 +116,15 @@ void CShell::PH_A_CrPr()
 
 void CShell::PH_B_CrPr()
 {
+}
+
+void CShell::net_Relcase(CObject* O)
+{
+	if (O == SourceWeapon)
+	{
+		SourceWeapon = nullptr;
+	}
+	inherited::net_Relcase(O);
 }
 
 void CShell::net_Destroy()
@@ -83,46 +149,55 @@ void CShell::ContactCallback(bool& do_collide, bool bo1, dContact& c, SGameMtl* 
 		return;
 	}
 
-	c.surface.bounce = shell->bounce;
-	c.surface.bounce_vel = shell->bounce_vel;
+	if (do_collide)
+	{
+		shell->HudEjection = false;
+	}
+
+	c.surface.bounce = 0.5f;
+	c.surface.bounce_vel = 0.4f;
 	c.surface.mode |= dContactBounce;
 }
 
 void CShell::Eject()
 {
-	if (CPhysicsShell* physic_shell = PPhysicsShell())
+	auto* Physics = PPhysicsShell();
+	if (!Physics)
 	{
-		if (auto p_sync_obj = PHGetSyncItem(0))
+		return;
+	}
+
+	if (auto* Weapon = SourceWeapon)
+	{
+		if (auto* Sync = RefreshPoint ? PHGetSyncItem(0) : nullptr)
 		{
-			if (auto object = Level().Objects.net_Find(params.weapon_id))
+			SPHNetState State;
+			Sync->get_State(State);
+			State.position = Weapon->GetShellEjectionPoint(cNameSect(), true);
+			State.previous_position = State.position;
+			Sync->set_State(State);
+			if (HudEjection)
 			{
-				if (auto weapon = object->cast_weapon())
-				{
-					SPHNetState state;
-					p_sync_obj->get_State(state);
-
-					Fvector shell_point = weapon->GetShellEjectionPoint(cNameSect(), true);
-					state.position = shell_point;
-					state.previous_position = shell_point;
-
-					p_sync_obj->set_State(state);
-				}
+				HudOrigin.sub(State.position, Device.vCameraPosition);
 			}
 		}
 
-		Fvector velocity = params.lin_vel;
-		Fvector spin = zero_vel;
-		if (params.weapon_id != ALife::INVALID_OBJECT_ID || params.speed > 0.f)
+		CObject* Owner = Weapon->H_Root();
+		if (!g_dedicated_server && Owner->cast_actor())
 		{
-			velocity.random_dir(params.dir, deg2rad(params.dispersion));
-			velocity.mul(params.speed * Random.randF(.8f, 1.2f)).add(params.lin_vel);
-			spin.random_dir().mul(Random.randF(10.f, max_spin));
+			auto* ShellROS = renderable_ROS();
+			auto* ActorROS = Owner->renderable_ROS();
+			if (ShellROS && ActorROS)
+			{
+				ShellROS->update_smooth(this);
+				std::copy_n(ActorROS->get_luminocity_hemi_cube(), 6, ShellROS->get_luminocity_hemi_cube());
+			}
 		}
-
-		physic_shell->Enable();
-		physic_shell->set_LinearVel(velocity);
-		physic_shell->set_AngularVel(spin);
-
-		Level().ShellManager().Push(this);
 	}
+
+	SourceWeapon = nullptr;
+	Physics->Enable();
+	Physics->set_LinearVel(LinearVelocity);
+	Physics->set_AngularVel(AngularVelocity);
+	Level().ShellManager().Push(this);
 }

@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include <cstdlib>
 #include "IGame_Level.h"
 
 #include "x_ray.h"
@@ -503,6 +504,41 @@ public:
 	}
 };
 
+class ViewportNearCommand final : public CCC_Float
+{
+public:
+	ViewportNearCommand(const char* Name, float* Override, float Minimum)
+		: CCC_Float(Name, Override, 0.f, 0.2f), MinimumNear(Minimum)
+	{
+	}
+
+	void Execute(const char* Args) override
+	{
+		char* End = nullptr;
+		const float NearPlane = std::strtof(Args, &End);
+		if (End == Args || *End || !(NearPlane == 0.f || (NearPlane >= MinimumNear && NearPlane <= max)))
+		{
+			InvalidSyntax();
+			return;
+		}
+
+		*value = NearPlane;
+		Device.ApplyViewportNear();
+	}
+
+	void Info(TInfo& InfoText) override
+	{
+		xr_sprintf(InfoText, sizeof(InfoText), "0 (use config) or [%3.3f, %3.3f]", MinimumNear, max);
+	}
+
+	void Save(IWriter*) override
+	{
+	}
+
+private:
+	float MinimumNear;
+};
+
 float	ps_gamma=1.f,ps_brightness=1.f,ps_contrast=1.f;
 class CCC_Gamma : public CCC_Float
 {
@@ -882,8 +918,8 @@ void CCC_Register()
 	CMD4(CCC_Float, "cam_far_inert", &psCamFarInert, 0.f, .999f);
 	CMD4(CCC_Float, "cam_aspect_inert", &psCamAspectInert, 0.f, .999f);
 
-	CMD4(CCC_Float, "cam_viewport_near", &Device.fViewportNear, 0.05f, 0.2f);
-	CMD4(CCC_Float, "cam_hud_viewport_near", &Device.fHUDViewportNear, 0.001f, 0.1f);
+	CMD3(ViewportNearCommand, "cam_viewport_near", &Device.ViewportNearOverride, 0.05f);
+	CMD3(ViewportNearCommand, "cam_hud_viewport_near", &Device.HudViewportNearOverride, 0.001f);
 
 	if(!Device.IsEditorMode()) {
 		CMD1(CCC_r2, "renderer");

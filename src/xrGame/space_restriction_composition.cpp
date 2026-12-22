@@ -148,59 +148,26 @@ void CSpaceRestrictionComposition::initialize	()
 #ifdef DEBUG
 void CSpaceRestrictionComposition::test_correctness()
 {
-	m_correct					= true;
-	m_test_storage.clear		();
-
+	m_test_storage.clear();
+	m_correct = false;
+	for (const auto& Restriction : m_restrictions)
 	{
-		RESTRICTIONS::iterator		I = m_restrictions.begin();
-		RESTRICTIONS::iterator		E = m_restrictions.end();
-		for ( ; I != E; ++I)
-			m_test_storage.insert	(m_test_storage.end(),(*I)->object().m_test_storage.begin(),(*I)->object().m_test_storage.end());
-	}
-
-	{
-		std::sort					(m_test_storage.begin(),m_test_storage.end());
-		m_test_storage.erase		(
-			std::unique(	
-				m_test_storage.begin(),
-				m_test_storage.end()
-			),
-			m_test_storage.end()
-		);
-	}
-
-	if (m_test_storage.empty()) {
-		m_correct					= false;
-		return;
-	}
-
-	xr_vector<u32>					nodes;
-	{
-		RESTRICTIONS::iterator		I = m_restrictions.begin();
-		RESTRICTIONS::iterator		E = m_restrictions.end();
-		for ( ; I != E; ++I) 
+		const auto& Interior = Restriction->object().m_test_storage;
+		if (Interior.empty())
 		{
-			if ((*I)->object().m_test_storage.empty())
-			{
-				m_correct = false;
-				continue;
-			}
+			return;
+		}
+		m_test_storage.insert(m_test_storage.end(), Interior.begin(), Interior.end());
+	}
 
-			//VERIFY3							(!(*I)->object().m_test_storage.empty(),"Restrictor has no border",*(*I)->object().name());
-			nodes.clear						();
-			ai().level_graph().set_mask		(border());
-			ai().level_graph().Search((*I)->object().m_test_storage.back(), (*I)->object().m_test_storage.back(),nodes,6000,0xFFFFFFFF,65530);
-			ai().level_graph().clear_mask	(border());
-			
-			if (nodes.size() == 65535)		
-				m_correct = true;
-			else
-				m_correct						= (m_test_storage.size() <= nodes.size());
-			
-			if (!m_correct)
-				break;
+	for (const auto& Restriction : m_restrictions)
+	{
+		if (!IsInteriorConnected(Restriction->object().m_test_storage.back()))
+		{
+			return;
 		}
 	}
+	m_correct = !m_test_storage.empty();
 }
 #endif
 

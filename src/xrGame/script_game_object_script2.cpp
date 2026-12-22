@@ -347,6 +347,7 @@ class_<CScriptGameObject> script_register_game_object1(class_<CScriptGameObject>
 		.def("get_movement_speed",			&CScriptGameObject::GetMovementSpeed)
 
 		.def("set_npc_position",			&CScriptGameObject::SetNpcPosition)
+		.def("set_npc_position_facing", &CScriptGameObject::SetNpcPositionFacing)
 
 		.def("vertex_in_direction",			&CScriptGameObject::vertex_in_direction)
 

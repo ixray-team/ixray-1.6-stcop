@@ -66,12 +66,36 @@ void CLE_Visual::OnDrawUI()
 	UIChooseForm::Update();
 }
 
+namespace
+{
+	IRenderVisual* LoadSpawnVisual(const char* Name)
+	{
+		// Generated breakable models have level-local names, often shared by several maps.
+		if (xr_string_view(Name).starts_with("meshes\\") && Scene && Scene->m_LevelOp.m_FNLevelPath.size())
+		{
+			xr_string Model = Scene->m_LevelOp.m_FNLevelPath.c_str();
+			Model += "\\";
+			Model += Name;
+			if (!xr_string_view(Model).ends_with(".ogf"))
+			{
+				Model += ".ogf";
+			}
+			CReaderGuarded Reader(FS.r_open("$game_levels$", Model.c_str()));
+			if (Reader)
+			{
+				return ::Render->model_Create(Model.c_str(), &*Reader);
+			}
+		}
+		return ::Render->model_Create(Name);
+	}
+}
+
 void CLE_Visual::OnChangeVisual()
 {
 	::Render->model_Delete(visual, true);
 	if (source->visual_name.size())
 	{
-		visual = ::Render->model_Create(source->visual_name.c_str());
+		visual = LoadSpawnVisual(source->visual_name.c_str());
 
 		static bool SkipErrors = false;
 

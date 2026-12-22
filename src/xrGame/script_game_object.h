@@ -221,6 +221,7 @@ public:
 			void				SwitchTorch			();					// FNAS
 			void				SetActorCrouch		();					// FNAS
 			void				SetNpcPosition		(Fvector pos);
+			void				SetNpcPositionFacing(Fvector Position, Fvector LookAt);
 			void				DisableHitMarks		(bool disable);
 			bool				DisableHitMarks		() const;
 			Fvector				GetMovementSpeed	() const;

@@ -102,7 +102,7 @@ bool CUIDragDropReferenceList::SetItemAtQuickSlotCell(CUICellItem* itm, u8 slotI
 void CUIDragDropReferenceList::SetItem(CUICellItem* itm, Ivector2 cell_pos)
 {
 	CUI3dStatic *ref = m_references[cell_pos.x];
-	static const bool enable3DIcons = EngineExternal()[EEngineExternalGame::Enable3DIcons];
+	const bool enable3DIcons = EngineExternal()[EEngineExternalGame::Enable3DIcons];
 	if (enable3DIcons)
 	{
 		const PIItem iitem = static_cast<PIItem>(itm->m_pData);
@@ -164,7 +164,7 @@ void CUIDragDropReferenceList::LoadItemTexture(const char* section, Ivector2 cel
 {
 	CUI3dStatic* ref = m_references[cell_pos.x];
 	InventoryIconParams icons_struct = GetInventoryIconParams(section);
-	static const bool enable3DIcons = EngineExternal()[EEngineExternalGame::Enable3DIcons];
+	const bool enable3DIcons = EngineExternal()[EEngineExternalGame::Enable3DIcons];
 	if (enable3DIcons)
 	{
 		ref->SetIconVisual(icons_struct._3d_static_visual);
