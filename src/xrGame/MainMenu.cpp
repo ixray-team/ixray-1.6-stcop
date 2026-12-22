@@ -145,6 +145,11 @@ void CMainMenu::ReadTextureInfo()
 	{
     	string_path	fn1, fn2,fn3;
         _splitpath	((*fit).name.c_str(),fn1,fn2,fn3,0);
+		// CXml loads these patches with their base atlas.
+		if (xr_string_view(fn3).starts_with("mod_"))
+		{
+			continue;
+		}
 		xr_strcat(fn3,".xml");
 
 		CUITextureMaster::ParseShTexInfo(fn3);
