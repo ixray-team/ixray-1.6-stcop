@@ -2,7 +2,7 @@
 #include "AsureXML.h"
 #include <magic_enum/magic_enum.hpp>
 
-CXMLOverride::EOverrideMode CXMLOverride::GetOverrideMode(tinyxml2::XMLElement* Element) const
+CXMLOverride::EOverrideMode CXMLOverride::GetOverrideMode(const tinyxml2::XMLElement* Element) const
 {
 	if (Element->Attribute("override"))
 	{
@@ -15,167 +15,63 @@ CXMLOverride::EOverrideMode CXMLOverride::GetOverrideMode(tinyxml2::XMLElement* 
 	return EOverrideMode::none;
 }
 
-IC void CXMLOverride::IterateElement(tinyxml2::XMLElement* Start, std::function<void(tinyxml2::XMLElement*, EOverrideMode)> Callback)
+namespace
 {
-	if (Start == nullptr)
-		return;
-
-	tinyxml2::XMLElement* ModifElement = Start;
-	while (ModifElement != nullptr)
+tinyxml2::XMLElement* FindChild(tinyxml2::XMLElement* Parent, const tinyxml2::XMLElement* Patch)
+{
+	const char* Key = Patch->Attribute("id") ? "id" : "name";
+	const char* Value = Patch->Attribute(Key);
+	for (auto* Child = Parent->FirstChildElement(Patch->Name()); Child; Child = Child->NextSiblingElement(Patch->Name()))
 	{
-		tinyxml2::XMLElement* TestChild = ModifElement->FirstChildElement();
-		if (TestChild != nullptr)
+		if (!Value || Child->Attribute(Key, Value))
 		{
-			IterateElement(TestChild, Callback);
+			return Child;
 		}
+	}
+	return nullptr;
+}
+}
 
-		EOverrideMode Mode = GetOverrideMode(ModifElement);
-		if (Mode != EOverrideMode::none)
+void CXMLOverride::ApplyElement(tinyxml2::XMLElement* Target, const tinyxml2::XMLElement* Patch) const
+{
+	auto* Parent = Target->Parent();
+	switch (GetOverrideMode(Patch))
+	{
+	case EOverrideMode::replace:
+		Parent->InsertAfterChild(Target, Patch->DeepClone(Target->GetDocument()));
+		Parent->DeleteChild(Target);
+		return;
+	case EOverrideMode::remove:
+		Parent->DeleteChild(Target);
+		return;
+	case EOverrideMode::add:
+		// A document cannot have a second root.
+		return;
+	case EOverrideMode::none:
+		break;
+	}
+
+	for (auto* Child = Patch->FirstChildElement(); Child; Child = Child->NextSiblingElement())
+	{
+		if (GetOverrideMode(Child) == EOverrideMode::add)
 		{
-			Callback(ModifElement, Mode);
+			Target->InsertEndChild(Child->DeepClone(Target->GetDocument()));
 		}
-
-		ModifElement = ModifElement->NextSiblingElement();
+		else if (auto* Match = FindChild(Target, Child))
+		{
+			ApplyElement(Match, Child);
+		}
 	}
 }
 
 void CXMLOverride::GenerateNewDoc(tinyxml2::XMLDocument& Original, tinyxml2::XMLDocument& Modif)
 {
-	auto* OriginalRoot = Original.RootElement();
-	auto* ModifElement = Modif.RootElement();
-	if (!OriginalRoot || !ModifElement)
+	auto* Root = Original.RootElement();
+	const auto* Patch = Modif.RootElement();
+	if (Root && Patch && (GetOverrideMode(Patch) != EOverrideMode::none || xr_strcmp(Root->Name(), Patch->Name()) == 0))
 	{
-		return;
+		ApplyElement(Root, Patch);
 	}
-
-	const auto RootMode = GetOverrideMode(ModifElement);
-	if (RootMode != EOverrideMode::none)
-	{
-		if (RootMode == EOverrideMode::replace)
-		{
-			Original.InsertAfterChild(OriginalRoot, ModifElement->DeepClone(&Original));
-		}
-		if (RootMode != EOverrideMode::add)
-		{
-			Original.DeleteChild(OriginalRoot);
-		}
-		return;
-	}
-
-	xr_vector<tinyxml2::XMLElement*> ParentList;
-	IterateElement
-	(
-		ModifElement,
-		[&](tinyxml2::XMLElement* ChildElement, EOverrideMode OverrideMode)
-		{
-			if (OverrideMode == EOverrideMode::none)
-				return;
-
-			ParentList.clear();
-
-			tinyxml2::XMLNode* Parent = ChildElement->Parent();
-			while (Parent != nullptr)
-			{
-				if (Parent->ToElement() != nullptr)
-				{
-					ParentList.insert(ParentList.begin(), Parent->ToElement());
-				}
-				Parent = Parent->Parent();
-			}
-
-			if (OverrideMode == EOverrideMode::remove || OverrideMode == EOverrideMode::replace)
-			{
-				ParentList.push_back(ChildElement);
-
-				tinyxml2::XMLElement* IterateElement = Original.FirstChildElement(ParentList[0]->Value());
-				ParentList.erase(ParentList.begin());
-				
-				tinyxml2::XMLNode* MyParent = nullptr;
-				for (auto Element : ParentList)
-				{
-					if (IterateElement == nullptr)
-					{
-						break;
-					}
-
-					const char* IDAttrib = Element->Attribute("id");
-					
-					IterateElement = IterateElement->FirstChildElement(Element->Value());
-					if (IDAttrib)
-					{
-						shared_str IDAttribShared = IDAttrib;
-						while (IterateElement != nullptr)
-						{
-							auto CheckID = IterateElement->Attribute("id");
-							if (!I_ASSERT_M(CheckID, "XML element %s doesn't contains ID while others does!", Element->Value()))
-							{
-								IterateElement = nullptr;
-							}
-							if (CheckID == IDAttribShared)
-							{
-								break;
-							}
-
-							IterateElement = IterateElement->NextSiblingElement();
-						}
-					}
-				}
-
-				if (IterateElement != nullptr)
-				{
-					MyParent = IterateElement->Parent();
-				}
-
-				if (MyParent)
-				{
-					if (OverrideMode == EOverrideMode::replace)
-					{
-						MyParent->InsertAfterChild(IterateElement, ChildElement->DeepClone(&Original));
-					}
-					MyParent->DeleteChild(IterateElement);
-				}
-			}
-			else if (OverrideMode == EOverrideMode::add)
-			{
-				tinyxml2::XMLElement* IterateElement = Original.FirstChildElement(ParentList[0]->Value());
-				ParentList.erase(ParentList.begin());
-				
-				for (auto Element : ParentList)
-				{
-					if (IterateElement == nullptr)
-					{
-						break;
-					}
-
-					const char* IDAttrib = Element->Attribute("id");
-					
-					IterateElement = IterateElement->FirstChildElement(Element->Value());
-					if (IDAttrib)
-					{
-						shared_str IDAttribShared = IDAttrib;
-						while (IterateElement != nullptr)
-						{
-							auto CheckID = IterateElement->Attribute("id");
-							if (!I_ASSERT_M(CheckID, "XML element %s doesn't contains ID while others does!", Element->Value()))
-							{
-								IterateElement = nullptr;
-							}
-							if (CheckID == IDAttribShared)
-							{
-								break;
-							}
-
-							IterateElement = IterateElement->NextSiblingElement();
-						}
-					}
-				}
-				if (IterateElement != nullptr)
-				{
-					IterateElement->InsertEndChild(ChildElement->DeepClone(&Original));
-				}
-			}
-		}
-	);
 }
 
 FS_FileSet CXMLOverride::GetModifFiles(const char* File)
