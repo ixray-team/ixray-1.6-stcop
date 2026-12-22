@@ -314,6 +314,7 @@ void RenderWeaponCustomizeWindow()
 		return;
 	}
 
+	xrCriticalSectionGuard SchedulerGuard(&Engine.Sheduler.UpdateMutex());
 	CActor* actor = Actor();
 	CObject* object = Level().Objects.net_Find(g_customize_id);
 	PIItem weapon = object ? object->cast_inventory_item() : nullptr;
