@@ -539,12 +539,26 @@ void CHudItem::ProcessMotionMarks(const CMotionDef* Def, u32 StartTm, u32 PrevTm
 
 	const float PrevTime = (float(PrevTm) - float(StartTm)) / 1000.0f;
 	const float CurrTime = (float(CurrTm) - float(StartTm)) / 1000.0f;
+	CWeapon* Weapon = State == CWeapon::eReload ? cast_weapon() : nullptr;
 	for (const motion_marks& M : Def->marks)
 	{
-		if (std::ranges::any_of(M.intervals, [PrevTime, CurrTime](const motion_marks::interval& Interval)
+		// Gameplay callbacks fire once per group. Casings need each crossed start.
+		const bool Shell = Weapon && GetState() == State && M.name.size() && xr_string_view(*M.name).starts_with("shells_hud_out");
+		bool Reached = false;
+		for (const auto& Interval : M.intervals)
+		{
+			if (!ReachedMotionMarkStart(Interval.first, PrevTime, CurrTime))
 			{
-				return ReachedMotionMarkStart(Interval.first, PrevTime, CurrTime);
-			}))
+				continue;
+			}
+			Reached = true;
+			if (!Shell)
+			{
+				break;
+			}
+			Weapon->EjectReloadShells(M, Interval.first);
+		}
+		if (Reached)
 		{
 			OnMotionMark(State, M);
 		}

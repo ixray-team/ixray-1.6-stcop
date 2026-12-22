@@ -1957,10 +1957,7 @@ void CWeaponMagazined::OnShot()
 
 		if ((!last_ammo || m_bSpawnShellOnLastShot) && !EjectOnReload)
 		{
-			u8 lastShell = !m_chamber.empty() ? m_chamber.back().m_LocalAmmoType : !m_magazine.empty() ? m_magazine.back().m_LocalAmmoType
-																									   : GetAmmoType();
-			const auto It = m_ShellMeshes.find(lastShell);
-			const shared_str& Section = It != m_ShellMeshes.end() ? It->second : m_ShellMeshes.begin()->second;
+			const shared_str Section = CasingSection(true);
 			if (!ScheduleShotCasing(Section))
 			{
 				if (m_fShellTime == 0.f)

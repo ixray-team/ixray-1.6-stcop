@@ -18,6 +18,9 @@ class CShell : public CPhysicObject
 	bool refresh_point = false;
 	bool need_eject = false;
 	bool hud_ejection = false;
+#ifdef DEBUG_DRAW
+	bool TrackEjection = false;
+#endif
 	Fvector hud_origin{};
 
 public:

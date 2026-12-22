@@ -41,6 +41,16 @@ struct TAmmoBones;
 struct THudCartridges;
 class CTacticalFlashLaser;
 
+constexpr bool IsJamReload(xr_string_view Animation)
+{
+	return Animation.starts_with("anm_reload_jammed") || Animation.starts_with("anm_reload_misfire");
+}
+
+constexpr bool IsShotCasing(xr_string_view Animation)
+{
+	return Animation == "anm_shoot" || Animation.starts_with("anm_shoot_");
+}
+
 class CWeapon : public CHudItemObject,
 				public CShootingObject
 {
@@ -339,20 +349,28 @@ protected:
 		shared_str Mark;
 		shared_str Bone;
 		shared_str ShellSection;
+#ifdef DEBUG_DRAW
+		shared_str Parameters;
+		bool Edited = false;
+#endif
 		Fvector Direction = zero_vel;
 		xr_optional<float> Speed;
 		float Dispersion = 0.f;
+		Fvector WorldDirection(CWeapon& Weapon, const Fmatrix& Pose, const Fvector& Linear) const;
 	};
 
 	xr_vector<ReloadShellBinding> ReloadShellBindings;
 	shared_str ReloadShellHudSection;
 	bool ReloadShellMarksAvailable = false;
+	static bool ValidShellSection(const shared_str& Section);
 	void LoadReloadShellBindings();
 	bool HasReloadCasingMark(attachable_hud_item& Hud) const;
-	void EjectReloadShells(const motion_marks& Mark);
+	shared_str CasingSection(bool Fired);
+	const ReloadShellBinding* ShotCasing(const attachable_hud_item& Hud, const shared_str& Alias, const CMotionDef& Def, float Duration, float& Time) const;
 	bool ScheduleShotCasing(const shared_str& Section);
 	
-	void SpawnAnimatedShell(const shared_str& Section, const Fmatrix& Pose, const Fvector& Linear, const Fvector& Angular);
+	void SpawnAnimatedShell(const shared_str& Section, const Fmatrix& Pose, const Fvector& Linear, const Fvector& Angular,
+		const ReloadShellBinding* Binding = nullptr);
 
 	Fvector ParentLinearVelocity()
 	{
@@ -366,6 +384,17 @@ protected:
 	}
 
 public:
+	void EjectReloadShells(const motion_marks& Mark, float Time);
+#ifdef DEBUG_DRAW
+	const auto& GetShellBindings() const { return ReloadShellBindings; }
+	void DrawShellTuner(attachable_hud_item& Hud);
+	void SaveShellSettings(CInifile& File) const;
+	void PreviewShells(const CMotionDef& Def);
+private:
+	void DrawShellSelection(attachable_hud_item& Hud);
+	void TestShell(const shared_str& Section, const ReloadShellBinding* Binding, float Time);
+public:
+#endif
 	//обновление видимости для косточек аддонов
 	void UpdateAddonsVisibility();
 	void UpdateHUDAddonsVisibility();
@@ -733,6 +762,7 @@ private:
 	xr_vector<AdditionalShell> AdditionalShells;
 	const AdditionalShell* FindAdditionalShell(const shared_str& Section) const;
 	Fvector GetAdditionalShellEjectionPoint(const AdditionalShell& Shell, bool Invalidate = false);
+	void LoadShellEjectionSettings(const char* section);
 	void LoadAdditionalShells(const char* Section);
 
 protected:
