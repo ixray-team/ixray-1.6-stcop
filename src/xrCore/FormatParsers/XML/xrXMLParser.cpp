@@ -209,7 +209,7 @@ bool CXml::Load(const char* path, const char* xml_filename)
 
 		CXMLOverride XMLOverrider;
 		const FS_FileSet& modFiles =
-			XMLOverrider.GetModifFiles(path, xml_filename);
+			XMLOverrider.GetModifFiles(xml_filename);
 
 		if (!modFiles.empty())
 		{

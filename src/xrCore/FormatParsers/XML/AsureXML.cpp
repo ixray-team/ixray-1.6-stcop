@@ -221,29 +221,43 @@ void CXMLOverride::GenerateNewDoc(tinyxml2::XMLDocument& Original, tinyxml2::XML
 	);
 }
 
-FS_FileSet CXMLOverride::GetModifFiles(const char* Path, const char* File)
+FS_FileSet CXMLOverride::GetModifFiles(const char* File)
 {
-	static xr_string_map<xr_string, FS_FileSet> HashDataAddons;
-
-	xr_path OrigXML = File;
-	xr_string ValidFileName = OrigXML.xfilename();
-	ValidFileName = ValidFileName.substr(0, ValidFileName.length() - OrigXML.extension().generic_string().length());
-
-	xr_string AddPath = OrigXML.parent_path().generic_string().c_str();
-	std::replace(AddPath.begin(), AddPath.end(), '/', '\\');
-
-	xr_string ModifPathMask = xr_string("mod_") + ValidFileName + "_*" + OrigXML.extension().generic_string().c_str();
-	ModifPathMask = AddPath + "\\" + ModifPathMask;
-
-	if (HashDataAddons.contains(ModifPathMask))
+	xr_string Base = File;
+	xr_strlwr(Base.data());
+	const size_t Start = Base.find_last_of("/\\") + 1;
+	const size_t Dot = Base.find_last_of('.');
+	if (Dot == xr_string::npos || Dot < Start)
 	{
-		return HashDataAddons[ModifPathMask];
+		return {};
 	}
 
-	FS_FileSet& ModifyList = HashDataAddons[ModifPathMask];
-	FS.file_list(ModifyList, _game_config_, FS_ListFiles, ModifPathMask.c_str());
+	const xr_string Directory = Base.substr(0, Start);
+	const xr_string Extension = Base.substr(Dot);
+	const xr_string Prefix = Directory + "mod_" + Base.substr(Start, Dot - Start) + "_";
+	FS_FileSet Files;
+	FS.file_list(Files, _game_config_, FS_ListFiles, (Prefix + "*" + Extension).c_str());
 
-	return ModifyList;
+	// The longest existing base wins, e.g. pda_tasks_16 before pda_tasks or pda.
+	std::erase_if(Files, [&](const FS_File& Patch)
+	{
+		const auto& Name = Patch.name;
+		if (Name.find_first_of("/\\", Start) != xr_string::npos)
+		{
+			return true;
+		}
+		for (size_t End = Name.find('_', Prefix.size()); End != xr_string::npos; End = Name.find('_', End + 1))
+		{
+			const size_t Stem = Start + 4; // Skip mod_.
+			const xr_string Candidate = Directory + Name.substr(Stem, End - Stem) + Extension;
+			if (FS.exist(_game_config_, Candidate.c_str()))
+			{
+				return true;
+			}
+		}
+		return false;
+	});
+	return Files;
 }
 
 void CXMLOverride::CopyAttributes(tinyxml2::XMLElement* Dest, tinyxml2::XMLElement* Src)

@@ -14,7 +14,7 @@ private:
 
 public:
 	void GenerateNewDoc(tinyxml2::XMLDocument& Original, tinyxml2::XMLDocument& Modif);
-	FS_FileSet GetModifFiles(const char* Path, const char* File);
+	FS_FileSet GetModifFiles(const char* File);
 
 private:
 	void IterateElement(tinyxml2::XMLElement* Start, std::function<void(tinyxml2::XMLElement*, EOverrideMode)> Callback);
