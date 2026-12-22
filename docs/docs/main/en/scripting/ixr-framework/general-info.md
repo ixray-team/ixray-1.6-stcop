@@ -3,6 +3,8 @@
 > **Status**: Supported<br>
 > **Minimum version**: 1.4.0
 
+[Add-on integration on the default branch](addon-integration.md)
+
 A specially designed Lua framework aimed at greatly simplifying mod development on our platform.
 Its key feature is a modular architecture.
 Each module is independent and loads before the main game scripts start.

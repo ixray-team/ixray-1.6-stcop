@@ -27,6 +27,7 @@ public:
 							CSavedGameWrapper	(const char* saved_game_name);
 	static	const char*			saved_game_full_name(const char* saved_game_name, string_path& result, const char* extension);
 	static	bool			saved_game_exist	(const char* saved_game_name);
+	static u32 SaveFormatId();
 	static	bool			valid_saved_game	(IReader &stream);
 	static	bool			valid_saved_game	(const char* saved_game_name);
 	// Name without extension of the most recently written valid saved game, or an empty string.
