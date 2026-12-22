@@ -82,6 +82,9 @@ private:
 		float Angle = 0.f;
 	};
 
+	static constexpr u8 FingerGroupCount = 5;
+	static constexpr u8 NoFingerGroup = 0xFF;
+
 	enum : u8
 	{
 		HandNone = 0,
@@ -89,8 +92,108 @@ private:
 		HandRight = 2,
 	};
 
-	static constexpr u8 FingerGroupCount = 5;
-	static constexpr u8 NoFingerGroup = 0xFF;
+	// Typed profile of a hand model, selected from [driver_hands_profile_<id>]
+	// in pSettings. A profile adjusts the authored driver_hands_* values for an
+	// alternative hand model (different proportions, bind axes, finger range)
+	// without replacing the per-car configuration.
+	struct SHandProfile
+	{
+		bool Active = false;
+		shared_str Id;
+		shared_str Section;
+		shared_str Skeleton;
+		shared_str Visual;
+		shared_str Addon;
+
+		float ScaleFactor = 1.f;
+		Fvector PositionOffset = {0.f, 0.f, 0.f};
+		bool RotationOffsetEnabled = false;
+		Fvector RotationOffset = {0.f, 0.f, 0.f};
+		// Reference anatomical calibration: the constant model-space rotation
+		// between the alternative hand bind orientation and the stock hand
+		// anatomical frame. When anatomical_calibration is enabled, the angle
+		// is computed automatically from the bind pose; the explicit keys
+		// override it for hands whose landmarks differ from the stock rig.
+		bool AnatomicalCalibration = false;
+		bool LeftHandAnatomyRotationEnabled = false;
+		Fvector LeftHandAnatomyRotation = {0.f, 0.f, 0.f};
+		bool RightHandAnatomyRotationEnabled = false;
+		Fvector RightHandAnatomyRotation = {0.f, 0.f, 0.f};
+		// Reference anatomical position calibration: the constant wrist
+		// offset that aligns the alternative hand's finger-root anchor with
+		// the stock hand at the car's original model scale. The explicit keys
+		// override the automatic calculation for a hand, enable it for that
+		// hand even without the profile-wide flag, and a zero vector disables
+		// it for that hand.
+		bool AnatomicalPositionCalibration = false;
+		bool LeftHandAnatomyPositionEnabled = false;
+		Fvector LeftHandAnatomyPosition = {0.f, 0.f, 0.f};
+		bool RightHandAnatomyPositionEnabled = false;
+		Fvector RightHandAnatomyPosition = {0.f, 0.f, 0.f};
+		// Residual wrist rotation in degrees in the neutral wheel's local
+		// frame. It is applied to the steering target after the base rotation
+		// and anatomical calibration, follows the wheel tilt and does not
+		// change the gear lever pose.
+		bool LeftHandRotationAddEnabled = false;
+		Fvector LeftHandRotationAdd = {0.f, 0.f, 0.f};
+		bool RightHandRotationAddEnabled = false;
+		Fvector RightHandRotationAdd = {0.f, 0.f, 0.f};
+		// Offsets of the IK wrist target on the steering rim in metres, in the
+		// contact frame radial/tangent/normal at the current grip angle. They
+		// follow the wheel radius and tilt and blend with the rim target during
+		// gear lever transitions; the lever itself keeps its own position.
+		Fvector LeftHandPositionAdd = {0.f, 0.f, 0.f};
+		Fvector RightHandPositionAdd = {0.f, 0.f, 0.f};
+		// Additional wrist rotation in degrees on the gear lever, on top of
+		// driver_hands_gear_rotation, in the stock gear hand's local frame.
+		// The side-specific keys, when present, replace this shared value for
+		// that hand so left-hand and right-hand gear cars can be tuned
+		// independently.
+		Fvector GearRotationAdd = {0.f, 0.f, 0.f};
+		bool LeftGearRotationAddEnabled = false;
+		Fvector LeftGearRotationAdd = {0.f, 0.f, 0.f};
+		bool RightGearRotationAddEnabled = false;
+		Fvector RightGearRotationAdd = {0.f, 0.f, 0.f};
+		// Additional wrist target offset in metres on the gear lever only, in
+		// the selected hand's local frame at its target orientation. The
+		// side-specific keys replace the shared value for that hand.
+		Fvector GearPositionAdd = {0.f, 0.f, 0.f};
+		bool LeftGearPositionAddEnabled = false;
+		Fvector LeftGearPositionAdd = {0.f, 0.f, 0.f};
+		bool RightGearPositionAddEnabled = false;
+		Fvector RightGearPositionAdd = {0.f, 0.f, 0.f};
+
+		float FingerAngleMul[FingerGroupCount] = {1.f, 1.f, 1.f, 1.f, 1.f};
+		float FingerAngleAdd[FingerGroupCount] = {0.f, 0.f, 0.f, 0.f, 0.f};
+		// Thumb axes are authored in the common left thumb-root bind frame
+		// and mirrored to the right hand during calibration; without explicit
+		// keys they are derived from each thumb's bind chain plane.
+		bool ThumbAxisExplicit[2] = {false, false};
+		Fvector ThumbAxis[2] = {{0.f, 0.f, -1.f}, {0.f, 0.f, 1.f}};
+		bool FingerAxisExplicit[2] = {false, false};
+		Fvector FingerAxis[2] = {{0.f, 0.f, -1.f}, {0.f, 0.f, -1.f}};
+
+		float ElbowMul = 1.f;
+		float GearElbowMul = 1.f;
+		float GearPathMul = 1.f;
+		bool ShoulderWidthOverrideEnabled = false;
+		float ShoulderWidthOverride = -1.f;
+		float ShoulderWidthMul = 1.f;
+		float ShoulderWidthAdd = 0.f;
+		bool StretchOverrideEnabled = false;
+		float StretchOverride = 0.f;
+	};
+
+	// Selectors of a profile section: skeleton signature, visual model path and
+	// owner addon. Addon may list several comma-separated names. A profile
+	// matches when at least one selector matches; profiles with all specified
+	// selectors matching outrank partial matches.
+	struct SProfileSelectors
+	{
+		xr_string Skeleton;
+		xr_string Visual;
+		xr_string Addon;
+	};
 
 	static s8 SignOf(float Value);
 	u8 GetLowerHand(float WheelAngle) const;
@@ -98,8 +201,15 @@ private:
 	float GetRegripTarget(float WheelAngle) const;
 	bool WheelHandInFlight() const;
 	void ReadConfig(const char* Section);
+	void SelectProfile(const char* CarSection, const char* VisualFile);
+	bool ReadProfileSelectors(const char* Section, SProfileSelectors& Out, bool Validate) const;
+	bool ReadProfileValues(const char* Section, SHandProfile& Out, bool ValidateSelectors) const;
+	void ApplyProfile(const char* CarSection);
+	u64 ComputeSkeletonSignature() const;
 	void SetupFingers();
+	void BuildAnatomicalCalibration(const char* Section);
 	void BuildFingerAxes();
+	void ResolveThumbAxes(const Fmatrix& Mirror);
 	void ResetStates();
 	void UpdateFingerStates(float Dt, float WheelAngle);
 	void UpdateGearState(const char* CarSection, bool Switching, bool ReverseSwitching, float SwitchEnd, float WheelAngle, float Dt);
@@ -120,6 +230,14 @@ private:
 	Fmatrix RightHandOffset = Fidentity;
 	Fmatrix LeftNeutralLocalRot = Fidentity;
 	Fmatrix RightNeutralLocalRot = Fidentity;
+	// Convert a gear wrist rotation authored in the stock hand's local axes
+	// into the calibrated hand's local axes: R_local = Q * R_stock * Q^-1,
+	// where Q maps stock bone-local coordinates to the calibrated model
+	// orientation. Disabled for uncalibrated hands that keep the legacy local
+	// formula.
+	Fmatrix GearRotationFrame[2] = {Fidentity, Fidentity};
+	Fmatrix GearRotationFrameInverse[2] = {Fidentity, Fidentity};
+	bool GearRotationFrameValid[2] = {false, false};
 
 	// Config, see driver_hands_* in the car section.
 	Fvector Position = {0.f, 0.f, 0.f};
@@ -136,7 +254,8 @@ private:
 	float ElbowOut = 0.f;
 	float ElbowOutLowerDeadZone = 45.f * PI / 180.f;
 	Fvector GearOffset = {0.f, 0.f, 0.f};
-	// Wrist rotation on the gear lever, in the gear hand's local frame.
+	// Wrist rotation on the gear lever, authored in the stock gear hand's local
+	// frame; GearRotationFrame converts it for a calibrated hand.
 	Fvector GearRotation = {0.f, 0.f, 0.f};
 	// Elbow pole of the selected gear hand.
 	Fvector GearElbow = {0.f, 0.f, 0.f};
@@ -148,7 +267,13 @@ private:
 	bool GearAuto = false;
 	bool GearDebug = false;
 	float Scale = 1.f;
+	// driver_hands_scale before the profile scale_factor is applied. It is
+	// the model scale the car's stock-hand grip points were authored for.
+	float BaseScale = 1.f;
 	float ShoulderWidth = -1.f;
+	// Model-space X distance between the upper-arm roots in the bind pose.
+	// Profile shoulder_width_mul/add use it when the car width is disabled.
+	float BindShoulderWidth = -1.f;
 	float StretchShare = 0.f;
 	float RegripTrigger = 15.f;
 	float RegripEnd = 165.f;
@@ -179,6 +304,24 @@ private:
 	float FingerAirAngles[FingerGroupCount] = {};
 	float FingerGearAngles[FingerGroupCount] = {};
 	float FingerSpeed = 12.f;
+
+	// Selected hand model profile and its derived state.
+	SHandProfile Profile;
+	u64 SkeletonSignature = 0;
+	bool HasRotationOffset = false;
+	Fmatrix RotationOffsetMatrix = Fidentity;
+	// Constant model-space rotations and hand-local wrist-to-finger-root
+	// anchors measured from the loaded alternative bind pose and compared
+	// with the stock hand reference.
+	Fmatrix AutoAnatomyRotation[2] = {Fidentity, Fidentity};
+	bool AutoAnatomyRotationValid[2] = {false, false};
+	Fvector AutoAnatomyAnchor[2] = {{0.f, 0.f, 0.f}, {0.f, 0.f, 0.f}};
+	bool AutoAnatomyAnchorValid[2] = {false, false};
+	// Final physical wrist-target correction in metres in the hand-local
+	// axes at the target orientation. It follows the hand on the rim and on
+	// the gear lever; the manual profile position offsets stay residual.
+	Fvector AnatomyPosition[2] = {{0.f, 0.f, 0.f}, {0.f, 0.f, 0.f}};
+	bool AnatomyPositionActive[2] = {false, false};
 
 	// Bones.
 	u16 SteerBone = BI_NONE;
