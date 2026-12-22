@@ -254,18 +254,17 @@ MotionID CStalkerAnimationManager::weapon_animation	(u32 slot, const EBodyState 
 
 	switch (m_weapon->GetState()) 
 	{
-		case CWeapon::eReload :
+		case CWeapon::eReload:
 		{
-			switch (m_weapon->GetReloadState())
+			const auto& Reload = animation[4].A;
+			if (Reload.empty())
 			{
-				case CWeapon::eSubstateReloadBegin:		return (animation[4].A[0]);
-				case CWeapon::eSubstateReloadInProcess: return (animation[4].A[1]);
-				case CWeapon::eSubstateReloadEnd:		return (animation[4].A[2]);
-
-				default: NODEFAULT;
+				break;
 			}
 
-			return (animation[4].A[0]);
+			// Some weapon slots share one torso animation across reload stages.
+			const auto Stage = m_weapon->GetReloadState();
+			return Stage < Reload.size() ? Reload[Stage] : Reload.front();
 		}
 
 		case CWeapon::eShowing : return (torso().select(animation[0].A));
