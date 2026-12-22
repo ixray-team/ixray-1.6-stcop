@@ -42,7 +42,9 @@ function load_dialog:FillList()
 		local file		=	flist:GetAt(it)
 		local file_name = string.sub(file:NameFull(), 0, (string.len(file:NameFull()) - string.len(saved_game_extension)))
 		local date_time = "[" .. file:ModifDigitOnly() .. "]"
-		self:AddItemToList(file_name, date_time)
+		if valid_saved_game(file_name) then
+			self:AddItemToList(file_name, date_time)
+		end
 	end
 end
 
