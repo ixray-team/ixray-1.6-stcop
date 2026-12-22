@@ -12,6 +12,7 @@
 
 #include "Plugins/PluginManager.h"
 #include "Plugins/PluginsUIRun.h"
+#include "UIAppendLevelForm.h"
 
 #include "../../xrEUI/ModernUI.h"
 #include "UIWidgetsTest.h"
@@ -126,6 +127,11 @@ void UIMainMenuForm::Draw()
 
 			DrawMenuItemI("Open Selection", ICON_FA_FILE_IMPORT, COMMAND_LOAD_SELECTION);
 			DrawMenuItemI("Save Selection", ICON_FA_FLOPPY_DISK, COMMAND_SAVE_SELECTION);
+			if (ImGui::MenuItemI("Append Level...", ICON_FA_FILE_IMPORT, ""))
+			{
+				if (!UI->HasWindow<UIAppendLevelForm>())
+					UI->Push(new UIAppendLevelForm(), true);
+			}
 			ImGui::Separator();
 
 			if (ImGui::BeginMenu("Open Recent", *GetCommandShortcat(COMMAND_LOAD)))

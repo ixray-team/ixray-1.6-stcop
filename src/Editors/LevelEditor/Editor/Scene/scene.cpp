@@ -282,6 +282,7 @@ void EScene::Reset()
 	// unload scene
 	Unload(false);
 	full_name.clear();
+	m_AppendedLevels.clear();
 
 	// reset tools
 	SceneToolsMapPairIt t_it = m_SceneTools.begin();

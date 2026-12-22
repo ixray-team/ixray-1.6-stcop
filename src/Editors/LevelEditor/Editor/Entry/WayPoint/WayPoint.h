@@ -94,6 +94,7 @@ public:
     // change position/orientation methods
 	virtual void 	MoveTo			(const Fvector& pos, const Fvector& up);
 	virtual void 	Move			(Fvector& amount);
+	void			OffsetAllPoints	(const Fvector& d) { for (WPIt it=m_WayPoints.begin(); it!=m_WayPoints.end(); ++it) (*it)->m_vPosition.add(d); }
 	virtual void 	RotateParent	(Fvector& axis, float angle ){;}
 	virtual void 	RotateLocal		(Fvector& axis, float angle ){;}
 	virtual void 	RotatePivot		(const Fmatrix& prev_inv, const Fmatrix& current){;}

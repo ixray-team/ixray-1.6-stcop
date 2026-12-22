@@ -185,6 +185,32 @@ public:
 	bool 			LoadSelection(const char* fname);
 	void 			SaveSelection(ObjClassID classfilter, const char* fname);
 
+	// level append (map merge helper), see SceneAppend.cpp
+	struct SAppendedLevel
+	{
+		xr_string				Name;		// level file name without extension
+		xr_vector<shared_str>	Objects;	// appended object names (survive undo/redo)
+		Fbox					AnchorBox;	// geometry box of the scene before this append
+		bool					HasAnchor = false;
+	};
+	xr_vector<SAppendedLevel>	m_AppendedLevels;
+
+	IC bool			IsAppendingLevel() const { return m_AppendTarget != nullptr; }
+	void			OnAppendLevelObject(CCustomObject* O);
+	bool			AppendLevel(const char* map_name);
+	void			CollectAppendedObjects(u32 idx, ObjectList& out);
+	bool			GetAppendedBox(u32 idx, Fbox& box);
+	void			OffsetAppendedLevel(u32 idx, const Fvector& offset);
+	void			PlaceAppendedLevel(u32 idx, int side, float gap); // 0:+Z 1:-Z 2:+X 3:-X
+	void			SelectAppendedLevel(u32 idx, bool flag);
+	void			LockAppendedLevel(u32 idx, bool flag);
+	void			ShowAppendedLevel(u32 idx, bool flag);
+protected:
+	SAppendedLevel*				m_AppendTarget = nullptr;
+	xr_map<xr_string, u8>		m_AppendUsedNames;
+	u32							m_AppendRenamed = 0;
+public:
+
 	void			SaveToolLTX(ObjClassID clsid, const char* fn);
 	bool			LoadToolLTX(ObjClassID clsid, const char* fn);
 

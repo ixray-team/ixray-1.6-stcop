@@ -21,6 +21,8 @@ bool ESceneCustomOTool::OnLoadSelectionAppendObject(CCustomObject* obj)
 
 bool ESceneCustomOTool::OnLoadAppendObject(CCustomObject* O)
 {
+	if (Scene->IsAppendingLevel())
+		Scene->OnAppendLevelObject(O);
 	Scene->AppendObject	(O,false);
     return true;
 }
