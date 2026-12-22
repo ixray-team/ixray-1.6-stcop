@@ -1,6 +1,6 @@
 #pragma once
 #include "tinyxml.h"
-#include <functional>
+
 class CXMLOverride
 {
 private:
@@ -17,6 +17,6 @@ public:
 	FS_FileSet GetModifFiles(const char* File);
 
 private:
-	void IterateElement(tinyxml2::XMLElement* Start, std::function<void(tinyxml2::XMLElement*, EOverrideMode)> Callback);
-	EOverrideMode GetOverrideMode(tinyxml2::XMLElement* Element) const;
+	void ApplyElement(tinyxml2::XMLElement* Target, const tinyxml2::XMLElement* Patch) const;
+	EOverrideMode GetOverrideMode(const tinyxml2::XMLElement* Element) const;
 };
