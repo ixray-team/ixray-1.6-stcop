@@ -56,6 +56,7 @@ function CSurgeManager:initialize()
 	self.blowout_sound 			= false
 
 	local profile = {
+		levels = {},
 		first_surge_min = 2 * 60 * 60,
 		first_surge_max = 4 * 60 * 60,
 		duration = 190,
@@ -67,7 +68,10 @@ function CSurgeManager:initialize()
 		survival_postprocess = "surge_fade.ppe",
 	}
 	SendScriptCallback("on_configure_surge", profile)
-	self.profile = profile
+    for name, options in pairs(profile.levels) do
+        self.levels_respawn[name] = options.initial_respawn == true
+    end
+    self.profile = profile
 	self.surge_time = profile.duration
 	self.inited_time = game.CTime()
 	self.last_surge_time = game.get_game_time()
@@ -233,7 +237,12 @@ function CSurgeManager:update()
                 if xr_sound.is_played_sound_looped(db.actor:id(), "surge_earthquake_sound_looped") then
                     xr_sound.stop_sound_looped(db.actor:id(), "surge_earthquake_sound_looped")
                     if not disabled then
-                        if(level.name()=="zaton") then
+                        local options = self.profile.levels[level.name()]
+                        if options then
+                            if options.after_sound then
+                                xr_sound.set_sound_play(db.actor:id(), options.after_sound)
+                            end
+                        elseif level.name()=="zaton" then
                             xr_sound.set_sound_play(db.actor:id(), "zat_a2_stalker_barmen_after_surge")
                         elseif(level.name()=="jupiter") then
                             xr_sound.set_sound_play(db.actor:id(), "jup_a6_stalker_medik_after_surge")
@@ -272,7 +281,8 @@ function CSurgeManager:update()
             prev_sec = diff_sec
             log("------>diff_sec="..tostring(diff_sec))
             local level_name = level.name()
-            if(level_name=="labx8" or level_name=="jupiter_underground") then
+            local options = self.profile.levels[level_name]
+            if level_name=="labx8" or level_name=="jupiter_underground" or (options and options.disabled) then
                 printf("Surge stopped because of level!")
                 self:end_surge(true, true)
                 return
@@ -348,7 +358,12 @@ function CSurgeManager:update()
                     level.electronics_break()
                 elseif(diff_sec>=140) and not(self.second_message_given) then
                     if(level) then
-                        if(level.name()=="zaton") then
+                        local options = self.profile.levels[level.name()]
+                        if options then
+                            if options.second_sound then
+                                xr_sound.set_sound_play(db.actor:id(), options.second_sound)
+                            end
+                        elseif level.name()=="zaton" then
                             xr_sound.set_sound_play(db.actor:id(), "zat_a2_stalker_barmen_surge_phase_2")
                         elseif(level.name()=="jupiter") then
                             xr_sound.set_sound_play(db.actor:id(), "jup_a6_stalker_medik_phase_2")
@@ -386,7 +401,12 @@ function CSurgeManager:update()
                     self.blowout_sound = true
                 elseif(diff_sec>=0) and not(self.task_given)then
                     if(level) then
-                        if(level.name()=="zaton") then
+                        local options = self.profile.levels[level.name()]
+                        if options then
+                            if options.first_sound then
+                                xr_sound.set_sound_play(db.actor:id(), options.first_sound)
+                            end
+                        elseif level.name()=="zaton" then
                             xr_sound.set_sound_play(db.actor:id(), "zat_a2_stalker_barmen_surge_phase_1")
                         elseif(level.name()=="jupiter") then
                             xr_sound.set_sound_play(db.actor:id(), "jup_a6_stalker_medik_phase_1")
@@ -433,7 +453,8 @@ function CSurgeManager:start(manual)
         SendScriptCallback("on_before_surge", flags)
         
         local level_name = level.name()
-        if (level_name=="labx8" or level_name=="jupiter_underground" or flags.allow == false) then
+        local options = self.profile.levels[level_name]
+        if level_name=="labx8" or level_name=="jupiter_underground" or (options and options.disabled) or flags.allow == false then
             printf("Surge skipped because of level!")
             self.skip_message = true
             self:skip_surge()
@@ -464,7 +485,9 @@ function CSurgeManager:skip_surge(silent)
     
         self.started 			= false
         self.finished 			= true
-        self.levels_respawn 	= {zaton = true, jupiter = true, pripyat = true}
+        for name in pairs(self.levels_respawn) do
+            self.levels_respawn[name] = true
+        end
         self._delta 			= math.random(MIN_SURGE_TIME, MAX_SURGE_TIME)
         self.surge_message 		= ""
         self.surge_task_sect 	= ""
@@ -508,7 +531,9 @@ function CSurgeManager:end_surge(manual, cancelled)
         
         self.started 			= false
         self.finished 			= true
-        self.levels_respawn 	= {zaton = true, jupiter = true, pripyat = true}
+        for name in pairs(self.levels_respawn) do
+            self.levels_respawn[name] = true
+        end
         self.last_surge_time 	= game.get_game_time()
         self._delta 			= math.random(MIN_SURGE_TIME, MAX_SURGE_TIME)
         self.surge_message 		= ""
@@ -869,10 +894,12 @@ function CSurgeManager:launch_rockets()
 	end
 end
 
+local packetLevels = {zaton=true, jupiter=true, pripyat=true}
+
 function CSurgeManager:SavePendingRespawns(Actor)
     -- The surge packet only stores level flags while an emission is active.
     for LevelName, Pending in pairs(self.levels_respawn) do
-        xr_logic.pstor_store(Actor, "surge_respawn_" .. LevelName, not self.started and Pending or nil)
+        xr_logic.pstor_store(Actor, "surge_respawn_" .. LevelName, (not self.started or not packetLevels[LevelName]) and Pending or nil)
     end
 end
 
@@ -925,9 +952,12 @@ function CSurgeManager:load(packet, Actor)
     
             self.surge_message = packet:r_stringZ()
             self.surge_task_sect = packet:r_stringZ()
-        elseif Actor then
+        end
+        if Actor then
             for LevelName in pairs(self.levels_respawn) do
-                self.levels_respawn[LevelName] = xr_logic.pstor_retrieve(Actor, "surge_respawn_" .. LevelName, false)
+                if not self.started or not packetLevels[LevelName] then
+                    self.levels_respawn[LevelName] = xr_logic.pstor_retrieve(Actor, "surge_respawn_" .. LevelName, false)
+                end
             end
         end
         self._delta = packet:r_u32()
