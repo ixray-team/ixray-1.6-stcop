@@ -274,3 +274,41 @@ end
 ("on_init_ixr_options", 					{"ref_ixr_options"}) -- IXR OPTIONS
 ("on_item_draw_description", 				{"item_game_object", "item_game_object_id", "item_game_object_section", "extend_description_table"}) -- IXR Extend description
 ```
+
+### Автоматический диалог с NPC
+
+В ЗП, ЧН, ТЧ и CoC схема `xr_meet` вызывает `npc_before_auto_dialog`
+при попытке автоматического разговора в режиме `self`. Чтобы отложить разговор,
+установите `interaction.allow = false`. Возвращаемое значение обработчика
+не используется. Схема может повторить попытку при следующем обновлении.
+Ручной разговор этот сигнал не блокирует.
+
+```lua
+RegisterScriptCallback("npc_before_auto_dialog", function(npc, interaction)
+    if db.actor and db.actor:has_info("demo_cutscene") then
+        interaction.allow = false
+    end
+end)
+```
+
+Если запрет не нужен, оставьте таблицу без изменений, чтобы сохранить решение
+других подписчиков.
+
+### Выбросы в ЗП
+
+Имена сигналов зарегистрированы во всех четырёх геймдатах. Штатный отправитель
+этих двух событий находится в `surge_manager.script` ЗП. Подписывайтесь до
+инициализации `CSurgeManager`.
+
+```lua
+RegisterScriptCallback("on_configure_surge", function(profile)
+    profile.levels.demo_lab = {disabled = true}
+    profile.levels.demo_valley = {initial_respawn = true}
+end)
+```
+
+`initial_respawn` задаёт начальный флаг респавна. В записи карты также доступны
+`first_sound`, `second_sound`, `after_sound`. Параметры профиля
+`first_surge_min`, `first_surge_max`, `warning_time`, `shock_time`,
+`lethal_time` и `duration` задаются в секундах. Соблюдайте порядок фаз.
+Сигнал `on_surge_completed` отправляется без аргументов.
