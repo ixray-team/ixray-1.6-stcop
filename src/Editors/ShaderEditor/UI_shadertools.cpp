@@ -292,16 +292,13 @@ void CShaderTool::RealUpdateList()
 	m_Flags.set(flRefreshList,false);
 }
 
-void  CShaderTool::OnItemFocused(ListItem* items)
+void CShaderTool::OnItemFocused(ListItem* Item)
 {
-    if (!items)return;
-    const char* name = 0;
-    Current()->m_CurrentItem = 0;
-
-    Current()->m_CurrentItem = items;
-    name = Current()->m_CurrentItem->Key();
-    Current()->SetCurrentItem(name, false);
-    ExecCommand(COMMAND_UPDATE_PROPERTIES);
+	if (Item)
+	{
+		Current()->SetCurrentItem(Item->Key(), false);
+		ExecCommand(COMMAND_UPDATE_PROPERTIES);
+	}
 }
 
 bool CShaderTool::GetSelectionPosition	(Fmatrix& result)
@@ -311,4 +308,3 @@ bool CShaderTool::GetSelectionPosition	(Fmatrix& result)
 }
 
 //------------------------------------------------------------------------------
-

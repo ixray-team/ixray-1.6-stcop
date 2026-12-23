@@ -234,8 +234,12 @@ void CSHGameMtlTools::RealUpdateList()
 void CSHGameMtlTools::RealUpdateProperties()
 {
 	PropItemVec items;
-    if (m_Mtl)
-    	static_cast<SGameMtlEditor*>( m_Mtl)->FillProp	(items,m_CurrentItem);
+	if (m_Mtl)
+	{
+		ListItemsVec Selected;
+		Ext.m_Items->GetSelected(nullptr, Selected, false);
+		static_cast<SGameMtlEditor*>(m_Mtl)->FillProp(items, Selected.size() == 1 ? Selected.front() : nullptr);
+	}
 
     Ext.m_ItemProps->ClearProperties();
     Ext.m_ItemProps->AssignItems		(items);
@@ -247,5 +251,3 @@ void CSHGameMtlTools::ApplyChanges(bool bForced)
 {
 }
 //---------------------------------------------------------------------------
-
-
