@@ -135,6 +135,11 @@ void EParticleAction::Load(IReader& F)
 		
 		for (auto& elem : orders)
 		{
+			// Version 0 stored only Alpha and Scale before the TargetColor vector.
+			if (Version == EVersion::Old && type == PAPI::PATargetColorID && (elem.name == "TimeFrom" || elem.name == "TimeTo"))
+			{
+				continue;
+			}
 			if (elem.min_version > EVersion::Original)
 			{
 				continue;
