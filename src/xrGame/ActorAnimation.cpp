@@ -739,29 +739,24 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 									M_torso = W->IsZoomed() ? TW->attack_zoom : TW->attack;
 									break;
 								case CWeapon::eReload:
-									if (!R3)
-										M_torso = TW->reload;
-									else
+									M_torso = TW->reload;
+									if (R3)
 									{
-										CWeapon::EWeaponSubStates sub_st = W->GetReloadState();
-										switch (sub_st)
+										if (!M_torso)
 										{
-										case CWeapon::eSubstateReloadBegin:
-											M_torso = TW->reload;
-											break;
-										case CWeapon::eSubstateReloadInProcess:
+											M_torso = TW->reload_1 ? TW->reload_1 : TW->reload_2;
+										}
+										const auto Stage = W->GetReloadState();
+										if (Stage == CWeapon::eSubstateReloadInProcess && TW->reload_1)
+										{
 											M_torso = TW->reload_1;
-											break;
-										case CWeapon::eSubstateReloadEnd:
+										}
+										else if (Stage == CWeapon::eSubstateReloadEnd && TW->reload_2)
+										{
 											M_torso = TW->reload_2;
-											break;
-										default:
-											M_torso = TW->reload;
-											break;
 										}
 									}
 									break;
-
 								case CWeapon::eShowing:
 									M_torso = TW->draw;
 									break;
@@ -784,8 +779,14 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 								PairedTorso = M_torso;
 								PairedShot = W->GetState() != CWeapon::eReload;
 							}
+							if (!M_torso && W->GetState() == CWeapon::eReload)
+							{
+								M_torso = TW->moving[moving_idx];
+							}
 							if (!M_torso)
+							{
 								M_torso = ST->m_torso[4].moving[moving_idx];
+							}
 
 						}
 						else if (CMissile* M = _i->cast_missile())
