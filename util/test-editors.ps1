@@ -1,5 +1,5 @@
 #requires -Version 7.0
-# Run real editors against disposable SDK workspaces. Actor Editor also supports Call of Pripyat.
+# Run real editors against disposable SDK workspaces. Level and Actor Editors also support Call of Pripyat.
 # Requires PowerShell 7 on Windows, an interactive desktop and a built editor configuration.
 # Example: pwsh -File util/test-editors.ps1 -SdkRoot D:\Editors\soc\level_editor
 # Example: pwsh -File util/test-editors.ps1 -SdkRoot D:\Editors\cop\editors -Mode Monkey -Steps 2500
@@ -21,10 +21,10 @@ param(
 
 $ErrorActionPreference = 'Stop'
 if ($Mode -eq 'Monkey') {
-    if ($PSBoundParameters.ContainsKey('Editor') -and ($Editor.Count -ne 1 -or $Editor[0] -ne 'ActorEditor')) {
-        throw 'Monkey mode currently supports only ActorEditor'
+    if (!$PSBoundParameters.ContainsKey('Editor')) { $Editor = @('ActorEditor') }
+    if ($Editor | Where-Object { $_ -notin 'ActorEditor','LevelEditor' }) {
+        throw 'Monkey mode supports LevelEditor and ActorEditor'
     }
-    $Editor = @('ActorEditor')
 }
 $SdkRoot = (Resolve-Path -LiteralPath $SdkRoot).Path
 $BinDir = (Resolve-Path -LiteralPath $BinDir).Path
@@ -42,15 +42,39 @@ function Get-SceneSnapshot {
         ForEach-Object { "$($_.FullName) $((Get-FileHash -LiteralPath $_.FullName).Hash)" }
 }
 
-function Initialize-ActorWorkspace([string]$Path) {
-    # Exports, backup, thumbnails and LOD generation must never target the SDK.
-    foreach ($dir in 'logs','temp','_appdata_ixray_','import','gamedata/meshes','gamedata/configs','gamedata/textures','rawdata/objects','rawdata/textures/lod','gamedata/textures/lod','savedgames') {
-        New-Item -ItemType Directory -Path "$Path/$dir" | Out-Null
-    }
-    Copy-Item -Path "$SdkRoot/fs*.ltx" -Destination $Path
+function Initialize-EditorResources([string]$Path) {
+    New-Item -ItemType Directory -Path "$Path/gamedata/configs" | Out-Null
     if (Test-Path -LiteralPath "$SdkRoot/.xrignore") {
         Copy-Item -LiteralPath "$SdkRoot/.xrignore" -Destination $Path
     }
+    # Some legacy SDKs ship engine_external.ltx only in the unregistered main addon.
+    $main = "$SdkRoot/ixr_addons/!ixr_main"
+    if ((Test-Path -LiteralPath $main) -and !(Test-Path -LiteralPath "$main/addon.init")) {
+        New-Item -ItemType Directory -Path "$Path/ixr_addons/!ixr_main" | Out-Null
+        foreach ($child in Get-ChildItem -LiteralPath $main -Directory) {
+            $script:links += New-Item -ItemType Junction -Path "$Path/ixr_addons/!ixr_main/$($child.Name)" -Target $child.FullName
+        }
+        New-Item -ItemType File -Path "$Path/ixr_addons/!ixr_main/addon.init" | Out-Null
+    }
+    elseif (Test-Path -LiteralPath "$SdkRoot/ixr_addons") {
+        $script:links += New-Item -ItemType Junction -Path "$Path/ixr_addons" -Target "$SdkRoot/ixr_addons"
+    }
+    Get-ChildItem -LiteralPath "$SdkRoot/gamedata/configs" -File | Copy-Item -Destination "$Path/gamedata/configs"
+    foreach ($child in Get-ChildItem -LiteralPath "$SdkRoot/gamedata/configs" -Directory) {
+        $script:links += New-Item -ItemType Junction -Path "$Path/gamedata/configs/$($child.Name)" -Target $child.FullName
+    }
+    if (!(Test-Path -LiteralPath "$Path/gamedata/configs/engine_external.ltx")) {
+        Copy-Item -LiteralPath "$main/configs/engine_external.ltx" -Destination "$Path/gamedata/configs"
+    }
+}
+
+function Initialize-ActorWorkspace([string]$Path) {
+    # Exports, backup, thumbnails and LOD generation must never target the SDK.
+    foreach ($dir in 'logs','temp','_appdata_ixray_','import','gamedata/meshes','gamedata/textures','rawdata/objects','rawdata/textures/lod','gamedata/textures/lod','savedgames') {
+        New-Item -ItemType Directory -Path "$Path/$dir" | Out-Null
+    }
+    Copy-Item -Path "$SdkRoot/fs*.ltx" -Destination $Path
+    Initialize-EditorResources $Path
     Copy-Item -LiteralPath "$PSScriptRoot/../ActorEditorLevel.cform" -Destination $Path
     Get-ChildItem -LiteralPath "$SdkRoot/gamedata" -File | Copy-Item -Destination "$Path/gamedata"
     $fixtures = @{
@@ -70,19 +94,7 @@ function Initialize-ActorWorkspace([string]$Path) {
     Copy-Item -LiteralPath "$Path/rawdata/objects/detail/det_list_01.object" -Destination "$Path/import/fixture.object"
     @('[ogf]', 'detail\det_list_01 = batch_static', '[omf]', 'animated = batch_motion') |
         Set-Content -Encoding ascii -LiteralPath "$Path/import/actor_autotest.ltx"
-    # Some legacy SDKs ship engine_external.ltx only in the unregistered main addon.
-    $main = "$SdkRoot/ixr_addons/!ixr_main"
-    if ((Test-Path -LiteralPath $main) -and !(Test-Path -LiteralPath "$main/addon.init")) {
-        New-Item -ItemType Directory -Path "$Path/ixr_addons/!ixr_main" | Out-Null
-        foreach ($child in Get-ChildItem -LiteralPath $main -Directory) {
-            $script:links += New-Item -ItemType Junction -Path "$Path/ixr_addons/!ixr_main/$($child.Name)" -Target $child.FullName
-        }
-        New-Item -ItemType File -Path "$Path/ixr_addons/!ixr_main/addon.init" | Out-Null
-    }
-    elseif (Test-Path -LiteralPath "$SdkRoot/ixr_addons") {
-        $script:links += New-Item -ItemType Junction -Path "$Path/ixr_addons" -Target "$SdkRoot/ixr_addons"
-    }
-    foreach ($dir in 'gamedata','gamedata/configs','gamedata/textures','rawdata/textures') {
+    foreach ($dir in 'gamedata','gamedata/textures','rawdata/textures') {
         if (!(Test-Path -LiteralPath "$SdkRoot/$dir" -PathType Container)) { continue }
         if ($dir -ne 'gamedata') {
             Get-ChildItem -LiteralPath "$SdkRoot/$dir" -File | Copy-Item -Destination "$Path/$dir"
@@ -91,9 +103,6 @@ function Initialize-ActorWorkspace([string]$Path) {
             if ($child.Name -in 'levels','spawns','textures','meshes','configs','lod') { continue }
             $script:links += New-Item -ItemType Junction -Path "$Path/$dir/$($child.Name)" -Target $child.FullName
         }
-    }
-    if (!(Test-Path -LiteralPath "$Path/gamedata/configs/engine_external.ltx")) {
-        Copy-Item -LiteralPath "$main/configs/engine_external.ltx" -Destination "$Path/gamedata/configs"
     }
 }
 
@@ -114,6 +123,21 @@ function Get-ActorCoverage([string[]]$Events) {
     }
 }
 
+function Get-LevelCoverage([string[]]$Events) {
+    $tools = "$PSScriptRoot/../src/Editors/LevelEditor/Editor/Tools"
+    $pattern = 'ClassName\s*\(\s*\)\s*\{\s*return\s*"(\w+)"'
+    $registered = @(Get-ChildItem -LiteralPath $tools -Filter '*Tools.h' -Recurse -File |
+        Select-String -Pattern $pattern | ForEach-Object { $_.Matches[0].Groups[1].Value } | Sort-Object -Unique)
+    if (!$registered.Count) { throw 'Level tool registry is empty' }
+    $covered = @($Events -match '\] COVER \w+$' | ForEach-Object { ($_ -split ' ')[-1] } | Sort-Object -Unique)
+    [PSCustomObject]@{
+        Registered = $registered.Count
+        Covered = $covered
+        Missing = @($registered | Where-Object { $_ -notin $covered })
+        Unexpected = @($covered | Where-Object { $_ -notin $registered })
+    }
+}
+
 function Invoke-EditorTest([string]$Name, [int]$Iteration) {
     $workspace = $root
     $options = "-editor $option -fsltx fs.ltx -silent_error_mode"
@@ -122,6 +146,10 @@ function Invoke-EditorTest([string]$Name, [int]$Iteration) {
         Initialize-ActorWorkspace $workspace
         $options += " -actor_seed $Seed -actor_steps $Steps -actor_cycles $Cycles -actor_budget $MemoryLimitMB"
         if ($Mode -eq 'Monkey') { $options += ' -actor_monkey' }
+    }
+    if ($Name -eq 'LevelEditor') {
+        $options += " -level_seed $Seed -level_steps $Steps -level_cycles $Cycles -level_budget $MemoryLimitMB"
+        if ($Mode -eq 'Monkey') { $options += ' -level_monkey' }
     }
     $timer = [Diagnostics.Stopwatch]::StartNew()
     $process = Start-Process -FilePath "$BinDir/$Name.exe" -WorkingDirectory $workspace -WindowStyle Hidden -PassThru -ArgumentList $options
@@ -163,11 +191,12 @@ function Invoke-EditorTest([string]$Name, [int]$Iteration) {
     }
     $coverage = $null
     $metrics = $null
-    if ($Name -eq 'ActorEditor' -and $Mode -ne 'Smoke') {
+    if ($Name -in 'ActorEditor','LevelEditor' -and $Mode -ne 'Smoke') {
+        $suite = if ($Name -eq 'LevelEditor') { 'Level' } else { 'Actor' }
         if ($Mode -ne 'Monkey') {
-            $coverage = Get-ActorCoverage $events
-            if ($coverage.Missing.Count) {
-                $events += "[EditorAutotest] FAIL Actor.Missing $($coverage.Missing -join ', ')"
+            $coverage = if ($suite -eq 'Level') { Get-LevelCoverage $events } else { Get-ActorCoverage $events }
+            if ($coverage.Missing.Count -or $coverage.Unexpected.Count) {
+                $events += "[EditorAutotest] FAIL $suite.Coverage missing=$($coverage.Missing -join ',') unexpected=$($coverage.Unexpected -join ',')"
             }
         }
         foreach ($event in $events) {
@@ -182,9 +211,9 @@ function Invoke-EditorTest([string]$Name, [int]$Iteration) {
         }
         if ($events -notcontains "[EditorAutotest] MONKEY seed=$Seed steps=$Steps" -or
             !$metrics -or $metrics.Cycles -ne $Cycles -or $metrics.LimitMiB -ne $MemoryLimitMB -or
-            $events -notcontains '[EditorAutotest] PASS Actor.Memory' -or
-            $events -notcontains '[EditorAutotest] PASS Actor.Monkey') {
-            $events += '[EditorAutotest] FAIL Actor.StressChecks'
+            $events -notcontains "[EditorAutotest] PASS $suite.Memory" -or
+            $events -notcontains "[EditorAutotest] PASS $suite.Monkey") {
+            $events += "[EditorAutotest] FAIL $suite.StressChecks"
         }
     }
     $events | ForEach-Object { Write-Host $_ }
@@ -212,9 +241,14 @@ function Initialize-SharedWorkspace {
         New-Item -ItemType Directory -Path "$root/$dir" | Out-Null
     }
     Copy-Item -Path "$SdkRoot/fs*.ltx" -Destination $root
+    Initialize-EditorResources $root
     Get-ChildItem -LiteralPath "$SdkRoot/gamedata" -File | Copy-Item -Destination "$root/gamedata"
     if ($Editor -contains 'LevelEditor') {
-        Copy-Item -LiteralPath "$SdkRoot/rawdata/levels/l01_escape.level","$SdkRoot/rawdata/levels/l01_escape" -Destination "$root/rawdata/levels" -Recurse
+        $map = if (Test-Path -LiteralPath "$SdkRoot/rawdata/levels/zaton.level") { 'zaton' } else { 'l01_escape' }
+        Copy-Item -LiteralPath "$SdkRoot/rawdata/levels/$map.level","$SdkRoot/rawdata/levels/$map" -Destination "$root/rawdata/levels" -Recurse
+        if ($map -eq 'zaton') {
+            Copy-Item -LiteralPath "$SdkRoot/rawdata/levels/labx8.level","$SdkRoot/rawdata/levels/labx8" -Destination "$root/rawdata/levels" -Recurse
+        }
         $script:scene = @(Get-SceneSnapshot)
     }
 
@@ -223,9 +257,9 @@ function Initialize-SharedWorkspace {
     }
 
     # Shared assets are input only. Scenes, libraries, preferences and output are local.
-    $assets = @('rawdata/groups','rawdata/objects','rawdata/sounds','rawdata/textures','ixr_addons')
+    $assets = @('rawdata/groups','rawdata/objects','rawdata/sounds','rawdata/textures')
     foreach ($dir in Get-ChildItem -LiteralPath "$SdkRoot/gamedata" -Directory) {
-        if ($dir.Name -notin 'levels','spawns') { $assets += "gamedata/$($dir.Name)" }
+        if ($dir.Name -notin 'levels','spawns','configs') { $assets += "gamedata/$($dir.Name)" }
     }
     foreach ($asset in $assets) {
         if (Test-Path -LiteralPath "$SdkRoot/$asset" -PathType Container) {

@@ -14,13 +14,13 @@ pwsh -File util/test-editors.ps1 -SdkRoot $Sdk -Editor LevelEditor -Mode Stress 
 
 Use `-BinDir` for another build. The default timeout is 300 seconds per
 process. Override it with `-TimeoutSeconds`. The default mode is `Regression`.
-`Stress` repeats the regression suite in fresh processes. Actor Editor also
-runs repeated operations within each process.
+`Stress` repeats the regression suite in fresh processes. Level Editor and Actor
+Editor also run repeated operations within each process.
 
 ## Inputs and results
 
-Use relative paths in `fs.ltx`. The full suite requires the Shadow of Chernobyl
-SDK for `l01_escape`. Actor Editor also accepts the Call of Pripyat SDK.
+Use relative paths in `fs.ltx`. Level Editor and Actor Editor accept either
+the Shadow of Chernobyl SDK or the Call of Pripyat SDK.
 Each run creates a workspace in `build/editor-autotest`. It copies the level,
 packed libraries and editable particle fixtures. Preferences and exports stay
 local to that run. The launcher shares large asset directories through temporary
@@ -37,7 +37,7 @@ hashes. Timeouts and crashes fail the run even after all checks have passed.
 
 | Editor | Smoke | Additional regression checks |
 | --- | --- | --- |
-| Level | Load `l01_escape`, select and deselect visible paths and scene objects, verify Object List rows | Duplicate names, concurrent batch errors and progress, pending tree refresh, heightmap holes, detail cleanup, PIE artefact positions, portal rebuild, shutdown with unsaved environment modifiers |
+| Level | Load `zaton` or `l01_escape`, select and deselect visible paths and scene objects, verify Object List rows | Edit Mode tools, undo/redo, randomized actions, memory growth, duplicate names, concurrent batch errors and progress, pending tree refresh, heightmap holes, detail cleanup, PIE artefact positions, portal rebuild, shutdown with unsaved environment modifiers |
 | Actor | Open a static model and check geometry | File history, import and export, preview, LOD, motion and bone tools, physics, randomized actions and memory growth |
 | Particles | Validate editable effects and groups from `gamedata_soc/particles` | Play, stop, reload, check TargetColor layouts 0 and 1, import SDK `particles.xr` |
 | Shader | Populate the active library | Switch through all five libraries and compare list sizes across refreshes |
@@ -51,6 +51,51 @@ fixtures fail the suite.
 Add checks to the editor's `*Autotest.cpp` using `EditorAutotest::Check`.
 The switches `-editor_smoke` and `-editor_autotest` run in the current working
 directory. Use the launcher to prepare fixtures and isolate writes.
+
+## Level Editor
+
+```powershell
+$Sdk = 'D:\Editors\cop\editors'
+pwsh -File util/test-editors.ps1 -SdkRoot $Sdk -Editor LevelEditor
+pwsh -File util/test-editors.ps1 -SdkRoot $Sdk -Editor LevelEditor -Mode Monkey -Seed 12345 -Steps 5000 -Cycles 300
+pwsh -File util/test-editors.ps1 -SdkRoot $Sdk -Editor LevelEditor -Mode Stress -Iterations 2 -TimeoutSeconds 450
+```
+
+Regression and Stress visit the scene tools registered by `EScene`, excluding
+the dummy entry. Each tool must activate, change visibility and pass its data
+checks. `Coverage` compares successful checks with the tool names declared
+in the Level Editor headers. Missing or unexpected entries fail the run.
+
+| Edit Mode tools | Checks |
+| --- | --- |
+| Scene Object, Way Points | Object List selection, lookup, mesh references, snap list, links and serialization |
+| Group, Sector, Portal | Group members, sector geometry, polygon vertices and repeated portal reconstruction |
+| Shape, Puddles | Shape data, serialization, selection, duplication, fragment files, undo and redo of shape edits |
+| Glow, Light, Sound Source, Sound Env, Fog Volumes | Selection, binary save and reload, name and position |
+| Spawn Element, Static Particles | Spawn data, particle reference, serialization, repeated spawn generation |
+| AI Map, Wallmarks | Select, invert, compare selected and unselected counts |
+| Detail Objects | Slot and object lifetime while a background reader is active |
+| Terrain | Mesh generation from a heightmap with holes and import of raw heights |
+
+Coverage measures these 18 tool classes. It does not measure every menu
+command, dialog, external compiler or source line. Empty parts use temporary
+objects. The CoP suite uses `zaton` for selection and spawn generation.
+For the portal check it loads `labx8`, merges sectors `sector_0031` and
+`sector_0030` in memory to remove a single-edge boundary, then rebuilds
+portals twice. Source scene files are checked against their initial hashes.
+The SoC suite uses `l01_escape`.
+
+Standalone Monkey runs history, randomized edits, memory checks and shutdown
+with a live environment modifier. It uses a small scene with an SDK model
+and generated objects. The log records `[LevelMonkey]` before each action.
+Repeat the seed and step count to replay the action sequence. Regression and
+Stress include the same checks and add the full map tests.
+
+After six warm-up cycles each memory sample follows model loading, waypoint
+and shape serialization, duplication, Object List refresh, undo snapshot, scene
+reset and history cleanup. See `[LevelMemory]` in the log and `Memory` in
+`results.json`. Both editors use the thresholds and median windows described
+under Memory checks below.
 
 ## Actor Editor
 
@@ -85,7 +130,7 @@ animation quantization, physics and engine preview.
 
 ### Replaying randomized actions
 
-Regression and Stress include Monkey. Standalone `-Mode Monkey` runs the
+Regression and Stress include Monkey. Without `-Editor`, `-Mode Monkey` runs the
 Actor Editor fixture setup, randomized actions and memory check. The local
 random generator uses `-Seed` (default 184729) and `-Steps` (default 250).
 Look for `[ActorMonkey]` in the editor log for the last step, action and value.
