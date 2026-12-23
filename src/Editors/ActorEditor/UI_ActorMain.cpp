@@ -183,8 +183,8 @@ CCommandVar CActorTools::CommandMakeThumbnail(CCommandVar p1, CCommandVar p2)
 CCommandVar CActorTools::CommandBatchConvert(CCommandVar p1, CCommandVar p2)
 {
 	CCommandVar res = false;
-	xr_string fn;
-	if (EFS.GetOpenName("$import$", fn, false, 0, 6))
+	xr_string fn = p1.IsString() ? xr_string(p1) : xr_string();
+	if (p1.IsString() || EFS.GetOpenName("$import$", fn, false, 0, 6))
 	{
 		if (0 != (res = BatchConvert(fn.c_str())))
 			ELog.Msg(mtInformation, "Convert complete.");

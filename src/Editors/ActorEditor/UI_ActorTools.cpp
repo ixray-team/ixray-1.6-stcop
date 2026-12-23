@@ -1064,7 +1064,12 @@ bool CActorTools::BatchConvert(const char* fn)
 {
 	bool bRes = true;
 	FS.TryLoad(fn);
-	CInifile* ini = CInifile::Create(fn); VERIFY(ini);
+	CInifile* ini = CInifile::Create(fn);
+	if (!ini)
+	{
+		return false;
+	}
+	xr_scope_exit Release([ini]() { CInifile::Destroy(ini); });
 	if (ini->section_exist("ogf"))
 	{
 		CInifile::Sect& sect = ini->r_section("ogf");
@@ -1082,6 +1087,7 @@ bool CActorTools::BatchConvert(const char* fn)
 				CEditableObject* O = new CEditableObject("convert");
 				bool res = O->Load(src_name);
 				if (res) res = O->ExportOGF(tgt_name, 4);
+				bRes &= res;
 				Log(res ? ".OK" : "!.FAILED");
 				xr_delete(O);
 			}
@@ -1089,7 +1095,10 @@ bool CActorTools::BatchConvert(const char* fn)
 				Log("!Invalid source file name:", it->first.c_str());
 				bRes = false;
 			}
-			if (UI->NeedAbort()) break;
+			if (UI->NeedAbort())
+			{
+				return false;
+			}
 		}
 	}
 	if (ini->section_exist("omf"))
@@ -1110,6 +1119,7 @@ bool CActorTools::BatchConvert(const char* fn)
 				CEditableObject* O = new CEditableObject("convert");
 				bool res = O->Load(src_name);
 				if (res) res = O->ExportOMF(tgt_name);
+				bRes &= res;
 				Log(res ? ".OK" : "!.FAILED");
 				xr_delete(O);
 			}
@@ -1117,7 +1127,10 @@ bool CActorTools::BatchConvert(const char* fn)
 				Log("!Invalid source file name:", it->first.c_str());
 				bRes = false;
 			}
-			if (UI->NeedAbort()) break;
+			if (UI->NeedAbort())
+			{
+				return false;
+			}
 		}
 	}
 	return bRes;
