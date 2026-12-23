@@ -81,6 +81,7 @@ public:
 
 	void RemoveCustomIcon(const xr_string&);
 	void LoadCustomIcons();
+	bool HasIcon(const xr_string& Name) const { return Icons.contains(Name); }
 
 private:
 	void CollectAllFolder();

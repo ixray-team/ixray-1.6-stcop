@@ -15,6 +15,7 @@ public:
     virtual void OnFrame			();
 
     void		RefreshEnvLibrary	();
+    bool IsRefreshPending() const { return bNeedRefreshEnvGeom; }
     void		RefreshEnvGeometry	(){bNeedRefreshEnvGeom = true;}
 
     bool		Validate			();

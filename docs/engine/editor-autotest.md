@@ -36,7 +36,7 @@ hashes. Timeouts and crashes fail the run even after all checks have passed.
 
 | Editor | Smoke | Additional regression checks |
 | --- | --- | --- |
-| Level | Load `zaton` or `l01_escape`, select and deselect visible paths and scene objects, verify Object List rows | Edit Mode tools, undo/redo, randomized actions, memory growth, duplicate names, concurrent batch errors and progress, pending tree refresh, heightmap holes, detail cleanup, PIE artefact positions, portal rebuild, shutdown with unsaved environment modifiers |
+| Level | Load `zaton` or `l01_escape`, select and deselect visible paths and scene objects, verify Object List rows | Edit Mode tools, registered commands, undo/redo, randomized actions, memory growth, duplicate names, concurrent batch errors and progress, pending tree refresh, heightmap holes, detail cleanup, PIE artefact positions, portal rebuild, shutdown with unsaved environment modifiers |
 | Actor | Open a static model and check geometry | File history, import and export, preview, LOD, motion and bone tools, physics, randomized actions and memory growth |
 | Particles | Validate editable effects and groups, load and clear a preview object | Editor commands, particle actions, effects, groups, animation curves, library imports and exports, Monkey and memory checks |
 | Shader | Populate the active library and verify the preview cube | Switch through all five libraries and compare list sizes across refreshes |
@@ -76,9 +76,20 @@ in the Level Editor headers. Missing or unexpected entries fail the run.
 | Detail Objects | Slot and object lifetime while a background reader is active |
 | Terrain | Mesh generation from a heightmap with holes and import of raw heights |
 
-Coverage measures these 18 tool classes. It does not measure every menu
-command, dialog, external compiler or source line. Empty parts use temporary
-objects. The CoP suite uses `zaton` for selection and spawn generation.
+Regression and Stress also compare successful command dispatches against the
+69 registrations in `LevelEditor/Editor/UI_LevelMain.cpp`. See `Coverage.Commands`
+for the executed names, missing entries and unexpected entries. Each run must
+cover both registries. The checks include scene and fragment round trips,
+backup recovery, level parts, target flags, clipboard operations, model
+reloading, summary reports, compiler diagnostics and build outputs. Batch
+clipboard data stays in memory, and backups use the temporary directory.
+Build and export commands write to separate level directories. The suite
+waits for each job and reads its output before proceeding.
+
+Window checks cover opening or requesting the relevant UI. Sound geometry
+checks cover scheduling and consuming the refresh request. These counts
+exclude shared commands, individual dialog controls, external compiler
+execution and source lines. Empty parts use temporary objects. The CoP suite uses `zaton` for selection and spawn generation.
 For the portal check it loads `labx8`, merges sectors `sector_0031` and
 `sector_0030` in memory to remove a single-edge boundary, then rebuilds
 portals twice. Source scene files are checked against their initial hashes.

@@ -4,11 +4,37 @@
 #include "Editor/Entry/Terrain/Terrain.h"
 #include <array>
 
+#include "UI/UIEditLibrary.h"
+#include "../xrECore/Editor/UIEditLightAnim.h"
+#include "Editor/Utils/ContentView.h"
+#include "Editor/Utils/ClipMaker.h"
+#include "Editor/Tools/AIMap/ESceneAIMapTools_Export.h"
+
+extern bool ai_map_shown;
+
 namespace EditorAutotest
 {
+	static bool Invoke(const char* Name, u32 Id, CCommandVar First = {}, CCommandVar Second = {})
+	{
+		static std::array<bool, COMMAND_LE_END> Seen = {};
+		if (Id >= Seen.size() || !ExecCommand(Id, First, Second))
+		{
+			Msg("[LevelTest] Command failed: %s", Name);
+			return false;
+		}
+		if (!Seen[Id])
+		{
+			Msg("[EditorAutotest] COMMAND %.*s", int(strcspn(Name, ",")), Name);
+			Seen[Id] = true;
+		}
+		return true;
+	}
+
+#define LEVEL_COMMAND(...) Invoke(#__VA_ARGS__, __VA_ARGS__)
+
 	static bool CheckSelection(ObjClassID Class)
 	{
-		if (!ExecCommand(COMMAND_CHANGE_TARGET, Class))
+		if (!LEVEL_COMMAND(COMMAND_CHANGE_TARGET, Class))
 		{
 			return false;
 		}
@@ -34,8 +60,8 @@ namespace EditorAutotest
 		Msg("[EditorAutotest] %s visible=%d", Tool->ClassName(), Visible);
 		for (int Repeat = 0; Repeat < 25; ++Repeat)
 		{
-			if (!ExecCommand(COMMAND_DESELECT_ALL) || Tool->SelectionCount(true) != 0 ||
-				!ExecCommand(COMMAND_SELECT_ALL) || Tool->SelectionCount(true) != Visible || Tool->LastSelected() != Last)
+			if (!LEVEL_COMMAND(COMMAND_DESELECT_ALL) || Tool->SelectionCount(true) != 0 ||
+				!LEVEL_COMMAND(COMMAND_SELECT_ALL) || Tool->SelectionCount(true) != Visible || Tool->LastSelected() != Last)
 			{
 				return false;
 			}
@@ -50,7 +76,7 @@ namespace EditorAutotest
 			}
 		}
 		UIObjectList::Refresh();
-		if (!Visible || UIObjectList::SelectedVisibleCount() != Visible || !ExecCommand(COMMAND_DESELECT_ALL))
+		if (!Visible || UIObjectList::SelectedVisibleCount() != Visible || !LEVEL_COMMAND(COMMAND_DESELECT_ALL))
 		{
 			return false;
 		}
@@ -60,11 +86,11 @@ namespace EditorAutotest
 
 	static bool SelectAll()
 	{
-		if (UIObjectList::IsOpen() && !ExecCommand(COMMAND_SHOW_OBJECTLIST))
+		if (UIObjectList::IsOpen() && !LEVEL_COMMAND(COMMAND_SHOW_OBJECTLIST))
 		{
 			return false;
 		}
-		if (!ExecCommand(COMMAND_SHOW_OBJECTLIST) || !UIObjectList::IsOpen())
+		if (!LEVEL_COMMAND(COMMAND_SHOW_OBJECTLIST) || !UIObjectList::IsOpen())
 		{
 			return false;
 		}
@@ -295,7 +321,7 @@ namespace EditorAutotest
 
 	static bool Target(ObjClassID Class)
 	{
-		if (!ExecCommand(COMMAND_CHANGE_TARGET, Class))
+		if (!LEVEL_COMMAND(COMMAND_CHANGE_TARGET, Class))
 		{
 			return false;
 		}
@@ -308,7 +334,7 @@ namespace EditorAutotest
 		string_path Path;
 		FS.update_path(Path, _maps_, Name);
 		Msg("[LevelTest] Loading %s", Path);
-		return FS.exist(Path) && ExecCommand(COMMAND_LOAD, xr_string(Path)) &&
+		return FS.exist(Path) && LEVEL_COMMAND(COMMAND_LOAD, xr_string(Path)) &&
 			Scene->ObjCount(OBJCLASS_SCENEOBJECT) > 1 && Target(OBJCLASS_SCENEOBJECT);
 	}
 
@@ -368,21 +394,21 @@ namespace EditorAutotest
 		Scene->UndoSave();
 		auto* Sphere = NewShape("test_sphere", false);
 		Sphere->Select(true);
-		if (!RoundTrip(Sphere) || !ExecCommand(COMMAND_LOCK_SEL, 1) || !Sphere->Locked() || Box->Locked() ||
-			!ExecCommand(COMMAND_LOCK_UNSEL, 1) || !Box->Locked() ||
-			!ExecCommand(COMMAND_LOCK_ALL, 0) || Box->Locked() || Sphere->Locked() ||
-			!ExecCommand(COMMAND_HIDE_UNSEL) || Box->Visible() || !Sphere->Visible() ||
-			!ExecCommand(COMMAND_HIDE_ALL, 1) || !Box->Visible() ||
-			!ExecCommand(COMMAND_HIDE_SEL, 0) || Sphere->Visible() ||
-			!ExecCommand(COMMAND_HIDE_ALL, 1) || !Sphere->Visible())
+		if (!RoundTrip(Sphere) || !LEVEL_COMMAND(COMMAND_LOCK_SEL, 1) || !Sphere->Locked() || Box->Locked() ||
+			!LEVEL_COMMAND(COMMAND_LOCK_UNSEL, 1) || !Box->Locked() ||
+			!LEVEL_COMMAND(COMMAND_LOCK_ALL, 0) || Box->Locked() || Sphere->Locked() ||
+			!LEVEL_COMMAND(COMMAND_HIDE_UNSEL) || Box->Visible() || !Sphere->Visible() ||
+			!LEVEL_COMMAND(COMMAND_HIDE_ALL, 1) || !Box->Visible() ||
+			!LEVEL_COMMAND(COMMAND_HIDE_SEL, 0) || Sphere->Visible() ||
+			!LEVEL_COMMAND(COMMAND_HIDE_ALL, 1) || !Sphere->Visible())
 		{
 			return false;
 		}
 
 		Scene->SelectObjects(false, OBJCLASS_SHAPE);
 		Sphere->Select(true);
-		if (!ExecCommand(COMMAND_DELETE_SELECTION) || Scene->ObjCount(OBJCLASS_SHAPE) != 1 || !ExecCommand(COMMAND_UNDO) ||
-			Scene->ObjCount(OBJCLASS_SHAPE) != 2 || !ExecCommand(COMMAND_REDO) ||
+		if (!LEVEL_COMMAND(COMMAND_DELETE_SELECTION) || Scene->ObjCount(OBJCLASS_SHAPE) != 1 || !LEVEL_COMMAND(COMMAND_UNDO) ||
+			Scene->ObjCount(OBJCLASS_SHAPE) != 2 || !LEVEL_COMMAND(COMMAND_REDO) ||
 			Scene->ObjCount(OBJCLASS_SHAPE) != 1 || !Scene->GetOTool(OBJCLASS_SHAPE)->FindObjectByName("test_box"))
 		{
 			return false;
@@ -395,13 +421,12 @@ namespace EditorAutotest
 			return false;
 		}
 		Scene->SelectObjects(true, OBJCLASS_SHAPE);
-		Scene->SaveSelection(OBJCLASS_SHAPE, File);
-		if (!FS.TryLoad(File))
+		if (!LEVEL_COMMAND(COMMAND_SAVE_SELECTION, xr_string(File)) || !FS.TryLoad(File))
 		{
 			return false;
 		}
 		xr_scope_exit Remove([&]() { FS.file_delete(File); });
-		if (!Scene->LoadSelection(File) || Scene->ObjCount(OBJCLASS_SHAPE) != 2 ||
+		if (!LEVEL_COMMAND(COMMAND_LOAD_SELECTION, xr_string(File)) || Scene->ObjCount(OBJCLASS_SHAPE) != 2 ||
 			Scene->SelectionCount(true, OBJCLASS_SHAPE) != 1)
 		{
 			return false;
@@ -414,17 +439,17 @@ namespace EditorAutotest
 	static bool SnapList()
 	{
 		auto* Object = Scene->ListObj(OBJCLASS_SCENEOBJECT).front();
-		if (!ExecCommand(COMMAND_CLEAR_SNAP_OBJECTS) || !ExecCommand(COMMAND_DESELECT_ALL))
+		if (!LEVEL_COMMAND(COMMAND_CLEAR_SNAP_OBJECTS) || !LEVEL_COMMAND(COMMAND_DESELECT_ALL))
 		{
 			return false;
 		}
 		Object->Select(true);
-		return ExecCommand(COMMAND_SET_SNAP_OBJECTS) && Scene->FindObjectInSnapList(Object) &&
-			ExecCommand(COMMAND_DESELECT_ALL) && ExecCommand(COMMAND_SELECT_SNAP_OBJECTS) && Object->Selected() &&
-			ExecCommand(COMMAND_DEL_SEL_SNAP_OBJECTS) && !Scene->FindObjectInSnapList(Object) &&
-			ExecCommand(COMMAND_ADD_SEL_SNAP_OBJECTS) && Scene->FindObjectInSnapList(Object) &&
-			ExecCommand(COMMAND_CLEAR_SNAP_OBJECTS) && !Scene->FindObjectInSnapList(Object) &&
-			ExecCommand(COMMAND_DESELECT_ALL);
+		return LEVEL_COMMAND(COMMAND_SET_SNAP_OBJECTS) && Scene->FindObjectInSnapList(Object) &&
+			LEVEL_COMMAND(COMMAND_DESELECT_ALL) && LEVEL_COMMAND(COMMAND_SELECT_SNAP_OBJECTS) && Object->Selected() &&
+			LEVEL_COMMAND(COMMAND_DEL_SEL_SNAP_OBJECTS) && !Scene->FindObjectInSnapList(Object) &&
+			LEVEL_COMMAND(COMMAND_ADD_SEL_SNAP_OBJECTS) && Scene->FindObjectInSnapList(Object) &&
+			LEVEL_COMMAND(COMMAND_CLEAR_SNAP_OBJECTS) && !Scene->FindObjectInSnapList(Object) &&
+			LEVEL_COMMAND(COMMAND_DESELECT_ALL);
 	}
 
 	static bool WayLinks()
@@ -510,9 +535,9 @@ namespace EditorAutotest
 			return false;
 		}
 		const int Visible = Tool->SelectionCount(false) + Tool->SelectionCount(true);
-		return Visible > 0 && ExecCommand(COMMAND_SELECT_ALL) && Tool->SelectionCount(true) == Visible &&
-			ExecCommand(COMMAND_INVERT_SELECTION_ALL) && !Tool->SelectionCount(true) &&
-			ExecCommand(COMMAND_DESELECT_ALL) && !First->Selected();
+		return Visible > 0 && LEVEL_COMMAND(COMMAND_SELECT_ALL) && Tool->SelectionCount(true) == Visible &&
+			LEVEL_COMMAND(COMMAND_INVERT_SELECTION_ALL) && !Tool->SelectionCount(true) &&
+			LEVEL_COMMAND(COMMAND_DESELECT_ALL) && !First->Selected();
 	}
 
 	static bool ToolCheck(ObjClassID Class, ESceneToolBase* Tool)
@@ -522,8 +547,8 @@ namespace EditorAutotest
 			return false;
 		}
 		const bool Shown = Tool->IsVisible();
-		if (!ExecCommand(COMMAND_SHOW_TARGET, Class, !Shown) || Tool->IsVisible() == Shown ||
-			!ExecCommand(COMMAND_SHOW_TARGET, Class, Shown) || Tool->IsVisible() != Shown)
+		if (!LEVEL_COMMAND(COMMAND_SHOW_TARGET, Class, !Shown) || Tool->IsVisible() == Shown ||
+			!LEVEL_COMMAND(COMMAND_SHOW_TARGET, Class, Shown) || Tool->IsVisible() != Shown)
 		{
 			return false;
 		}
@@ -543,9 +568,9 @@ namespace EditorAutotest
 				Marks->m_Flags.set(ESceneWallmarkTool::flDrawWallmark, true);
 			}
 			const int Total = Tool->SelectionCount(true) + Tool->SelectionCount(false);
-			return Total > 0 && ExecCommand(COMMAND_DESELECT_ALL) && !Tool->SelectionCount(true) &&
-				ExecCommand(COMMAND_SELECT_ALL) && Tool->SelectionCount(true) == Total &&
-				ExecCommand(COMMAND_INVERT_SELECTION_ALL) && !Tool->SelectionCount(true);
+			return Total > 0 && LEVEL_COMMAND(COMMAND_DESELECT_ALL) && !Tool->SelectionCount(true) &&
+				LEVEL_COMMAND(COMMAND_SELECT_ALL) && Tool->SelectionCount(true) == Total &&
+				LEVEL_COMMAND(COMMAND_INVERT_SELECTION_ALL) && !Tool->SelectionCount(true);
 		}
 		return ObjectTool(Class);
 	}
@@ -695,7 +720,7 @@ namespace EditorAutotest
 			case 8:
 			{
 				const int Before = Tool->SelectionCount(false);
-				if (!ExecCommand(COMMAND_INVERT_SELECTION_ALL) || Tool->SelectionCount(true) != Before)
+				if (!LEVEL_COMMAND(COMMAND_INVERT_SELECTION_ALL) || Tool->SelectionCount(true) != Before)
 				{
 					return false;
 				}
@@ -783,7 +808,7 @@ namespace EditorAutotest
 		}
 		auto* Shape = NewShape("cycle_box", true);
 		NewShape("cycle_sphere", false);
-		if (!RoundTrip(Shape) || !ExecCommand(COMMAND_SELECT_ALL) || !ExecCommand(COMMAND_DUPLICATE) ||
+		if (!RoundTrip(Shape) || !LEVEL_COMMAND(COMMAND_SELECT_ALL) || !LEVEL_COMMAND(COMMAND_DUPLICATE) ||
 			Scene->ObjCount(OBJCLASS_SHAPE) != 4 || Shape->Selected() || Scene->SelectionCount(true, OBJCLASS_SHAPE) != 2)
 		{
 			return false;
@@ -837,6 +862,246 @@ namespace EditorAutotest
 		return RecalculatePortals();
 	}
 
+	static bool SceneFiles()
+	{
+		if (!Target(OBJCLASS_SHAPE))
+		{
+			return false;
+		}
+		UI->m_ContextRStart.set(1.f, 10.f, 2.f);
+		UI->m_ContextRDir.set(0.f, -1.f, 0.f);
+		auto* Tool = Scene->GetOTool(OBJCLASS_SHAPE);
+		auto HasShape = [&](u8 Type)
+		{
+			auto* Object = static_cast<CEditShape*>(Tool->GetObjects().back());
+			const auto& Shapes = Object->GetShapes();
+			return Shapes.size() == 1 && Shapes.front().type == Type;
+		};
+		if (!LEVEL_COMMAND(COMMAND_CREATE_SHAPE_BOX) || Scene->ObjCount(OBJCLASS_SHAPE) != 1 || !HasShape(CShapeData::cfBox) ||
+			!LEVEL_COMMAND(COMMAND_CREATE_SHAPE_SPHERE) || Scene->ObjCount(OBJCLASS_SHAPE) != 2 || !HasShape(CShapeData::cfSphere))
+		{
+			return false;
+		}
+		if (!LEVEL_COMMAND(COMMAND_SELECT_ALL) || !LEVEL_COMMAND(COMMAND_COPY) || !LEVEL_COMMAND(COMMAND_PASTE) ||
+			Scene->ObjCount(OBJCLASS_SHAPE) != 4 || !LEVEL_COMMAND(COMMAND_CUT) || Scene->ObjCount(OBJCLASS_SHAPE) != 2 ||
+			!LEVEL_COMMAND(COMMAND_PASTE) || Scene->ObjCount(OBJCLASS_SHAPE) != 4)
+		{
+			return false;
+		}
+		NewShape("rename_me", true)->Select(true);
+		if (!LEVEL_COMMAND(COMMAND_MULTI_RENAME_OBJECTS, 0, 1) || Tool->FindObjectByName("rename_me"))
+		{
+			return false;
+		}
+		string_path File;
+		FS.update_path(File, _temp_, "command_test.level");
+		if (!LEVEL_COMMAND(COMMAND_SAVE, xr_string(File), 66) || !FS.TryLoad(File) ||
+			!LEVEL_COMMAND(COMMAND_UNLOAD_LEVEL_PART, OBJCLASS_SHAPE) || Scene->ObjCount(OBJCLASS_SHAPE) ||
+			!LEVEL_COMMAND(COMMAND_LOAD_LEVEL_PART, OBJCLASS_SHAPE) || Scene->ObjCount(OBJCLASS_SHAPE) != 5)
+		{
+			return false;
+		}
+		if (!LEVEL_COMMAND(COMMAND_READONLY_TARGET, OBJCLASS_SHAPE, 1) || !Tool->IsForceReadonly() ||
+			!LEVEL_COMMAND(COMMAND_READONLY_TARGET, OBJCLASS_SHAPE, 0) || Tool->IsForceReadonly() ||
+			!LEVEL_COMMAND(COMMAND_ENABLE_TARGET, OBJCLASS_SHAPE, 0) || Tool->IsEnabled() || Scene->ObjCount(OBJCLASS_SHAPE) ||
+			!LEVEL_COMMAND(COMMAND_ENABLE_TARGET, OBJCLASS_SHAPE, 1) || !Tool->IsEnabled() || Scene->ObjCount(OBJCLASS_SHAPE) != 5)
+		{
+			return false;
+		}
+		NewShape("backup_only", false);
+		return LEVEL_COMMAND(COMMAND_SAVE_BACKUP) && LEVEL_COMMAND(COMMAND_CLEAR) && !Scene->ObjCount(OBJCLASS_SHAPE) &&
+			LEVEL_COMMAND(COMMAND_LOAD_FIRSTRECENT) && Scene->ObjCount(OBJCLASS_SHAPE) == 6 && Tool->FindObjectByName("backup_only") &&
+			LEVEL_COMMAND(COMMAND_CLEAR);
+	}
+
+	static bool Diagnostics()
+	{
+		auto& Draw = Tools->m_DebugDraw;
+		const Fvector A(1.f, 2.f, 3.f), B(4.f, 0.f, 0.f), C(0.f, 5.f, 0.f);
+		const char* Description = "Compiler point with long description";
+		Draw.AppendPoint(A, 0xff123456, false, true, Description);
+		Draw.AppendLine(A, B);
+		Draw.AppendWireFace(A, B, C);
+		string_path File;
+		FS.update_path(File, _temp_, "compiler.err");
+		if (!LEVEL_COMMAND(COMMAND_EXPORT_COMPILER_ERROR, xr_string(File)) || !FS.TryLoad(File) ||
+			!LEVEL_COMMAND(COMMAND_CLEAR_DEBUG_DRAW) || !Draw.m_Points.empty() || !Draw.m_Lines.empty() || !Draw.m_WireFaces.empty() ||
+			!LEVEL_COMMAND(COMMAND_IMPORT_COMPILER_ERROR, xr_string(File)) || Draw.m_Points.size() != 1 ||
+			Draw.m_Points.front().descr != Description || !Draw.m_Points.front().p[0].similar(A) || Draw.m_Points.front().i ||
+			!Draw.m_Points.front().m || Draw.m_Points.front().c != 0xff123456 ||
+			Draw.m_Lines.size() != 1 || !Draw.m_Lines.front().p[1].similar(B) ||
+			Draw.m_WireFaces.size() != 1 || !Draw.m_WireFaces.front().p[2].similar(C))
+		{
+			return false;
+		}
+		FS.update_path(File, _temp_, "compiler_ai.txt");
+		CMemoryWriter Log;
+		Log.w_string("Vertex [1][2][3]");
+		return Log.save_to(File) && LEVEL_COMMAND(COMMAND_IMPORT_AICOMPILER_ERROR, xr_string(File)) &&
+			Draw.m_Lines.empty() && Draw.m_WireFaces.empty() && Draw.m_Points.size() == 1 &&
+			Draw.m_Points.front().p[0].similar(A) && LEVEL_COMMAND(COMMAND_CLEAR_DEBUG_DRAW);
+	}
+
+	static bool Summary()
+	{
+		if (!AddModel() || !LEVEL_COMMAND(COMMAND_RELOAD_OBJECTS) || !Lib.ObjectCount() ||
+			!LEVEL_COMMAND(COMMAND_COLLECT_SCENE_SUMMARY) || !LEVEL_COMMAND(COMMAND_SHOW_SCENE_SUMMARY))
+		{
+			return false;
+		}
+		auto Export = [](const char* Name, bool ExpectModel)
+		{
+			string_path File;
+			FS.update_path(File, _temp_, Name);
+			if (!LEVEL_COMMAND(COMMAND_EXPORT_SCENE_SUMMARY, xr_string(File)))
+			{
+				return false;
+			}
+			auto Data = FS.rg_open(File);
+			return Data && (xr_string_view((const char*)Data->pointer(), Data->length()).find("det_list_01") != xr_string_view::npos) == ExpectModel;
+		};
+		return Export("full.txt", true) && LEVEL_COMMAND(COMMAND_CLEAR_SCENE_SUMMARY) && Export("empty.txt", false) &&
+			LEVEL_COMMAND(COMMAND_CLEAR) && LEVEL_COMMAND(COMMAND_CLEAN_LIBRARY) && !Lib.ObjectCount();
+	}
+
+	static bool ExportLevel(const char* Name, u32 Id, const char* Output, u16 Version = 0)
+	{
+		// Each export gets a separate directory, so earlier commands cannot satisfy its check.
+		string_path Directory;
+		xr_sprintf(Directory, "test_%llu_%s", (unsigned long long)CPU::QPC(), Name);
+		Scene->m_LevelOp.m_FNLevelPath = Directory;
+		Msg("[LevelTest] Export %s", Name);
+		xrLogger::FlushLog();
+		if (!Invoke(Name, Id, 0, 1))
+		{
+			return false;
+		}
+		LUI->LoaderEvent.wait();
+		string_path File;
+		FS.update_path(File, _game_levels_, (xr_string(Directory) + "\\" + Output).c_str());
+		auto Data = FS.rg_open(File);
+		if (ELog.BatchError || !Data || !Data->length() || UI->ContainEState(esBuildLevel))
+		{
+			Msg("[LevelTest] Invalid export: %s", File);
+			return false;
+		}
+		if (Version)
+		{
+			return Data->find_chunk(E_AIMAP_CHUNK_VERSION) && Data->r_u16() == Version;
+		}
+		if (Id == COMMAND_MAKE_SOM || Id == COMMAND_MAKE_HOM)
+		{
+			return Data->find_chunk(1) > 0;
+		}
+		return true;
+	}
+
+#define LEVEL_EXPORT(Id, ...) ExportLevel(#Id, Id, __VA_ARGS__)
+
+	static bool BuildCommands()
+	{
+		if (!LoadMap(FS.exist(_maps_, "labx8.level") ? "labx8.level" : "l01_escape.level") || !LEVEL_COMMAND(COMMAND_VALIDATE_SCENE))
+		{
+			return false;
+		}
+		if (!LEVEL_EXPORT(COMMAND_BUILD, "build.prj") || !LEVEL_EXPORT(COMMAND_MAKE_GAME, "level.spawn") ||
+			!LEVEL_EXPORT(COMMAND_MAKE_AIMAP, "build.aimap", E_AIMAP_VERSION) ||
+			!LEVEL_EXPORT(COMMAND_MAKE_AIMAP_LEGACY, "build.aimap", 1))
+		{
+			return false;
+		}
+		auto* Tool = Scene->GetOTool(OBJCLASS_PUDDLES);
+		auto* Puddle = Tool->CreateObject(nullptr, "test_puddle");
+		Scene->AppendObject(Puddle, false);
+		if (!LEVEL_EXPORT(COMMAND_MAKE_PUDDLES, "level.puddles"))
+		{
+			return false;
+		}
+		if (!AddModel())
+		{
+			return false;
+		}
+		auto* Object = static_cast<CSceneObject*>(Scene->FindObjectByName("test_model", OBJCLASS_SCENEOBJECT));
+		if (!Object || !Object->GetReference())
+		{
+			return false;
+		}
+		auto* Model = Object->GetReference();
+		const auto Flags = Model->m_objectFlags;
+		xr_scope_exit Restore([&]() { Model->m_objectFlags = Flags; });
+		Model->m_objectFlags.set(CEditableObject::eoHOM | CEditableObject::eoSoundOccluder, true);
+		return LEVEL_EXPORT(COMMAND_MAKE_HOM, "level.hom") && LEVEL_EXPORT(COMMAND_MAKE_SOM, "level.som");
+	}
+
+	static bool Details()
+	{
+		return LEVEL_EXPORT(COMMAND_MAKE_DETAILS, "build.details");
+	}
+
+	static bool Windows()
+	{
+		auto* Sound = LSndLib;
+		if (!Sound || !LEVEL_COMMAND(COMMAND_CREATE_SOUND_LIB) || LSndLib != Sound ||
+			!LEVEL_COMMAND(COMMAND_REFRESH_SOUND_ENV_GEOMETRY) || !Sound->IsRefreshPending())
+		{
+			return false;
+		}
+		Sound->OnFrame();
+		const bool Visible = ai_map_shown;
+		if (Sound->IsRefreshPending() || !LEVEL_COMMAND(COMMAND_TOGGLE_AIMAP_VISIBILITY) || ai_map_shown == Visible ||
+			!LEVEL_COMMAND(COMMAND_TOGGLE_AIMAP_VISIBILITY) || ai_map_shown != Visible ||
+			!LEVEL_COMMAND(COMMAND_FILE_MENU) || !LUI->FileMenuRequested ||
+			!LEVEL_COMMAND(COMMAND_SHOWCONTEXTMENU, OBJCLASS_SCENEOBJECT) || !LUI->ContextMenuRequested)
+		{
+			return false;
+		}
+		LUI->FileMenuRequested = false;
+		LUI->ContextMenuRequested = false;
+		const xr_string Name = "autotest_icon";
+		EPrefs->custom_icons[Name.c_str()] = "Folder";
+		xr_scope_exit Remove([&]() { EPrefs->custom_icons.erase(Name.c_str()); });
+		if (!LEVEL_COMMAND(COMMAND_ICON_LOAD) || !GContentView->HasIcon(Name) ||
+			!LEVEL_COMMAND(COMMAND_ICON_REMOVE, Name) || GContentView->HasIcon(Name))
+		{
+			return false;
+		}
+		MainForm->GetPropertiesForm()->Close();
+		if (!LEVEL_COMMAND(COMMAND_OPTIONS) || MainForm->GetPropertiesForm()->IsClosed() ||
+			!LEVEL_COMMAND(COMMAND_LIBRARY_EDITOR) || !UI->ContainEState(esEditLibrary))
+		{
+			return false;
+		}
+		UIEditLibrary::Close();
+		if (UI->ContainEState(esEditLibrary) || !LEVEL_COMMAND(COMMAND_LANIM_EDITOR) || !UIEditLightAnim::IsOpen())
+		{
+			return false;
+		}
+		Scene->SelectObjects(false, OBJCLASS_SPAWNPOINT);
+		for (auto* Object : Scene->GetOTool(OBJCLASS_SPAWNPOINT)->GetObjects())
+		{
+			auto* Point = static_cast<CSpawnPoint*>(Object);
+			auto* Visual = Point->m_SpawnData.m_Visual;
+			if (Visual && Visual->visual && PKinematicsAnimated(Visual->visual))
+			{
+				Point->Select(true);
+				break;
+			}
+		}
+		if (!LEVEL_COMMAND(COMMAND_SHOW_CLIP_EDITOR) || !g_clip_maker || g_clip_maker->IsClosed())
+		{
+			return false;
+		}
+		static_assert(std::extent_v<decltype(TClipMaker::bp_names)> == MAX_PARTS);
+		for (const auto& Name : g_clip_maker->bp_names)
+		{
+			if (Name.empty())
+			{
+				return false;
+			}
+		}
+		return LEVEL_COMMAND(COMMAND_SCENE_HIGHLIGHT_TEXTURE) && UIChooseForm::IsActive();
+	}
+
 	bool Run(Mode Tests)
 	{
 		const bool Cop = FS.exist(_maps_, "zaton.level");
@@ -851,6 +1116,11 @@ namespace EditorAutotest
 		if (strstr(Core.Params, "-level_monkey"))
 		{
 			return Check("Level.ModifiedScene", ModifiedScene);
+		}
+		if (!Check("Level.Diagnostics", Diagnostics) || !Check("Level.Files", SceneFiles) ||
+			!Check("Level.Summary", Summary) || !Check("Level.Build", BuildCommands))
+		{
+			return false;
 		}
 		if (Cop)
 		{
@@ -868,9 +1138,11 @@ namespace EditorAutotest
 			Check("Level.BatchError", BatchError) &&
 			Check("Level.Progress", Progress) &&
 			Check("Level.RefreshObjectList", RefreshObjectList) &&
+			Check("Level.Details", Details) &&
 			Check("Level.Tools", AllTools) &&
 			Check("Level.ArtefactSpawn", ArtefactSpawn) &&
 			(Cop || Check("Level.RecalculatePortals", RecalculatePortals)) &&
+			Check("Level.Windows", Windows) &&
 			Check("Level.ModifiedScene", ModifiedScene);
 	}
 }

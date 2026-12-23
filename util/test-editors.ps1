@@ -128,6 +128,17 @@ function Get-ActorCoverage([string[]]$Events) {
     }
 }
 
+function Get-CommandCoverage([string]$SourceFile, [string[]]$Events) {
+    $commands = @(Get-EditorCommands $SourceFile)
+    $executed = @($Events -match '\] COMMAND COMMAND_\w+$' | ForEach-Object { ($_ -split ' ')[-1] } | Sort-Object -Unique)
+    [PSCustomObject]@{
+        Registered = $commands.Count
+        Covered = $executed
+        Missing = @($commands | Where-Object { $_ -notin $executed })
+        Unexpected = @($executed | Where-Object { $_ -notin $commands })
+    }
+}
+
 function Get-LevelCoverage([string[]]$Events) {
     $tools = "$PSScriptRoot/../src/Editors/LevelEditor/Editor/Tools"
     $pattern = 'ClassName\s*\(\s*\)\s*\{\s*return\s*"(\w+)"'
@@ -136,6 +147,7 @@ function Get-LevelCoverage([string[]]$Events) {
     if (!$registered.Count) { throw 'Level tool registry is empty' }
     $covered = @($Events -match '\] COVER \w+$' | ForEach-Object { ($_ -split ' ')[-1] } | Sort-Object -Unique)
     [PSCustomObject]@{
+        Commands = Get-CommandCoverage 'LevelEditor/Editor/UI_LevelMain.cpp' $Events
         Registered = $registered.Count
         Covered = $covered
         Missing = @($registered | Where-Object { $_ -notin $covered })
@@ -205,7 +217,7 @@ function Invoke-EditorTest([string]$Name, [int]$Iteration) {
             if ($Name -eq 'ActorEditor' -and (Select-String -LiteralPath $file.FullName -Pattern "^!Can't (write file|set file age):" -Quiet)) {
                 $events += '[EditorAutotest] FAIL Actor.Output'
             }
-            $events += @(Select-String -LiteralPath $file.FullName -Pattern '^\[EditorAutotest\] (START|PASS|FAIL|WARN|COVER|MEMORY|MONKEY|STUB) (.+)' |
+            $events += @(Select-String -LiteralPath $file.FullName -Pattern '^\[EditorAutotest\] (START|PASS|FAIL|WARN|COVER|COMMAND|MEMORY|MONKEY|STUB) (.+)' |
                 ForEach-Object { $_.Matches[0].Value })
         }
         Move-Item -LiteralPath $file.FullName -Destination $logs.FullName
@@ -232,6 +244,9 @@ function Invoke-EditorTest([string]$Name, [int]$Iteration) {
                 'Level' { Get-LevelCoverage $events }
                 'Particles' { Get-ParticleCoverage $events }
                 'Actor' { Get-ActorCoverage $events }
+            }
+            if ($suite -eq 'Level' -and ($coverage.Commands.Missing.Count -or $coverage.Commands.Unexpected.Count)) {
+                $events += "[EditorAutotest] FAIL $suite.Commands missing=$($coverage.Commands.Missing -join ',') unexpected=$($coverage.Commands.Unexpected -join ',')"
             }
             if ($coverage.Missing.Count -or $coverage.Unexpected.Count) {
                 $events += "[EditorAutotest] FAIL $suite.Coverage missing=$($coverage.Missing -join ',') unexpected=$($coverage.Unexpected -join ',')"
@@ -322,7 +337,7 @@ try {
             Write-Host "Running $name ($iteration/$repeat)"
             $result = Invoke-EditorTest $name $iteration
             $results += $result
-            ConvertTo-Json -InputObject $results -Depth 4 | Set-Content -LiteralPath $report
+            ConvertTo-Json -InputObject $results -Depth 6 | Set-Content -LiteralPath $report
             Write-Host "$name exit=$($result.ExitCode) passed=$($result.Passed) seconds=$($result.Seconds)"
         }
     }
