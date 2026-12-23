@@ -435,7 +435,9 @@ bool EScene::IfModified()
 		ELog.DlgMsg( mtError, "Scene sharing violation" );
 		return false;
 	}
-	if (m_RTFlags.is(flRT_Unsaved) && (ObjCount()||!Tools->GetEditFileName().empty())){
+	// Batch exports discard in-memory changes when switching or closing scenes.
+	if (!ELog.BatchMode && IsUnsaved())
+	{
 		int mr = ELog.DlgMsg(mtInformation, mbYes|mbNo|mbCancel, "The scene has been modified. Do you want to save your changes?");
 		switch(mr){
 		case mrYes: if (!ExecCommand(COMMAND_SAVE)) return false; break;
