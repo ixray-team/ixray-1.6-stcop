@@ -133,16 +133,27 @@ CCommandVar CLevelTool::CommandReadonlyTarget(CCommandVar p1, CCommandVar p2)
 	}
 	if (res)
 	{
+		M->m_EditFlags.set(ESceneToolBase::flForceReadonly, bool(p2));
 		Reset();
 	}
 	return res;
+}
+
+static bool ConfirmLevelOperation(CCommandVar Confirmed, const char* Prompt)
+{
+	// Only an explicit batch command may supply its own confirmation.
+	if (ELog.BatchMode && Confirmed.IsInteger() && Confirmed == 1)
+	{
+		return true;
+	}
+	return ELog.DlgMsg(mtConfirmation, mbYes | mbNo, "%s", Prompt) == mrYes;
 }
 
 CCommandVar CLevelTool::CommandMultiRenameObjects(CCommandVar p1, CCommandVar p2)
 {
 	if( !Scene->locked() )
 	{
-		if (mrYes==ELog.DlgMsg(mtConfirmation, mbYes |mbNo, "Are you sure to rename selected objects?"))
+		if (ConfirmLevelOperation(p2, "Are you sure to rename selected objects?"))
 		{
 			int cnt			= Scene->MultiRenameObjects();
 			if (cnt)
@@ -151,6 +162,7 @@ CCommandVar CLevelTool::CommandMultiRenameObjects(CCommandVar p1, CCommandVar p2
 				Scene->UndoSave();
 			}
 			ELog.DlgMsg		( mtInformation, "%d - objects are renamed.", cnt );
+			return cnt != 0;
 		}
 	}else
 	{
@@ -415,8 +427,7 @@ CCommandVar CommandExportCompilerError(CCommandVar p1, CCommandVar p2)
 CCommandVar CommandValidateScene(CCommandVar p1, CCommandVar p2)
 {
 	if( !Scene->locked() ){
-		Scene->Validate	(true,true,true,true,true,true);
-		return 			true;
+		return Scene->Validate(true, true, true, true, true, true);
 	} else {
 		ELog.DlgMsg		( mtError, "Scene sharing violation" );
 		return 			false;
@@ -675,7 +686,7 @@ CCommandVar CommandBuild(CCommandVar p1, CCommandVar p2)
 {
 	if (!Scene->locked())
 	{
-		if (mrYes == ELog.DlgMsg(mtConfirmation, mbYes | mbNo, "Are you sure to build level?"))
+		if (ConfirmLevelOperation(p2, "Are you sure to build level?"))
 		{
 			LUI->LoaderEvent.wait();
 
@@ -700,7 +711,7 @@ CCommandVar CommandBuild(CCommandVar p1, CCommandVar p2)
 CCommandVar CommandMakeAIMap(CCommandVar p1, CCommandVar p2)
 {
 	if( !Scene->locked() ){
-		if (mrYes==ELog.DlgMsg(mtConfirmation, mbYes |mbNo, "Are you sure to export ai-map?"))
+		if (ConfirmLevelOperation(p2, "Are you sure to export ai-map?"))
 			return 				Builder.MakeAIMap(false);
 	}else{
 		ELog.DlgMsg( mtError, "Scene sharing violation" );
@@ -710,7 +721,7 @@ CCommandVar CommandMakeAIMap(CCommandVar p1, CCommandVar p2)
 CCommandVar CommandMakeAIMapLegacy(CCommandVar p1, CCommandVar p2)
 {
 	if( !Scene->locked() ){
-		if (mrYes==ELog.DlgMsg(mtConfirmation, mbYes |mbNo, "Are you sure to export ai-map?"))
+		if (ConfirmLevelOperation(p2, "Are you sure to export ai-map?"))
 			return 				Builder.MakeAIMap(true);
 	}else{
 		ELog.DlgMsg( mtError, "Scene sharing violation" );
@@ -722,7 +733,7 @@ CCommandVar CommandMakeGame(CCommandVar p1, CCommandVar p2)
 {
 	if (!Scene->locked())
 	{
-		if (mrYes == ELog.DlgMsg(mtConfirmation, mbYes | mbNo, "Are you sure to export game?"))
+		if (ConfirmLevelOperation(p2, "Are you sure to export game?"))
 		{
 			LUI->LoaderEvent.wait();
 
@@ -747,7 +758,7 @@ CCommandVar CommandMakePuddles(CCommandVar p1, CCommandVar p2)
 {
 	if (!Scene->locked()) 
 	{
-		if (mrYes == ELog.DlgMsg(mtConfirmation, mbYes | mbNo, "Are you sure to export puddles?"))
+		if (ConfirmLevelOperation(p2, "Are you sure to export puddles?"))
 		{
 			LUI->LoaderEvent.wait();
 
@@ -772,7 +783,7 @@ CCommandVar CommandMakeDetails(CCommandVar p1, CCommandVar p2)
 {
 	if (!Scene->locked())
 	{
-		if (mrYes == ELog.DlgMsg(mtConfirmation, mbYes | mbNo, "Are you sure to export details?"))
+		if (ConfirmLevelOperation(p2, "Are you sure to export details?"))
 		{
 			LUI->LoaderEvent.wait();
 
@@ -798,7 +809,7 @@ CCommandVar CommandMakeHOM(CCommandVar p1, CCommandVar p2)
 {
 	if (!Scene->locked()) 
 	{
-		if (mrYes == ELog.DlgMsg(mtConfirmation, mbYes | mbNo, "Are you sure to export HOM?"))
+		if (ConfirmLevelOperation(p2, "Are you sure to export HOM?"))
 		{
 			LUI->LoaderEvent.wait();
 
@@ -824,7 +835,7 @@ CCommandVar CommandMakeSOM(CCommandVar p1, CCommandVar p2)
 {
 	if (!Scene->locked()) 
 	{
-		if (mrYes == ELog.DlgMsg(mtConfirmation, mbYes | mbNo, "Are you sure to export Sound Occlusion Model?"))
+		if (ConfirmLevelOperation(p2, "Are you sure to export Sound Occlusion Model?"))
 		{
 			LUI->LoaderEvent.wait();
 
