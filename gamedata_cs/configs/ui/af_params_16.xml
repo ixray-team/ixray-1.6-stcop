@@ -176,7 +176,7 @@
 			<texture>ui_inv_icon_additional_weight</texture>
 			<text font="letterica16" vert_align="c" x="18" y="0" color="ui_3"/>
 		</caption>
-		<value x="117" y="0" width="30" height="18" magnitude="1" unit_str="st_kg" colorize="0" text_colorize="0">
+		<value x="117" y="0" width="30" height="18" magnitude="1" unit_str="st_kg" colorize="0" text_colorize="1" green_positive="1">
 			<text font="letterica16" vert_align="c"/>
 		</value>
 	</additional_weight>
