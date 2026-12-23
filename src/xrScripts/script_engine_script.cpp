@@ -363,7 +363,9 @@ void CScriptEngine::script_register(lua_State *L)
 		def("IsTracyConnected", &IsTracyConnected)
 	];
 
+#ifndef XRSE_FACTORY_EXPORTS
 	if (DevicePtr != nullptr && Device.IsEditorMode())
+#endif
 	{
 		module(L)
 		[

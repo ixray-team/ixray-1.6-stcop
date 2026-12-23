@@ -78,11 +78,16 @@ void CBuild::Flex2OGF()
 
 	clMsg("Splits to convert: %u", g_XSplit.size() );
 	 
-	// for (auto SV  = 0 ; SV< g_XSplit.size(); SV++)
+	ProgressiveGeometry::SplitPositions Splits;
+	if (gCompilerMode.LC_OGF_PROGRESSIVE && g_params().m_quality != ebqDraft)
+	{
+		Splits.Collect();
+	}
+
 	xrCriticalSection cs;
   	xr_atomic_u32 ProgressID = 0;
 
-	xr_std_parallel_for([&ProgressID, &cs, this]()
+	xr_std_parallel_for([&ProgressID, &cs, &Splits, this]()
 	{
 		while(true)
 		{ 
@@ -162,7 +167,7 @@ void CBuild::Flex2OGF()
 			{
 				pOGF->Optimize();
 				pOGF->CalcBounds();
-  				pOGF->MakeProgressive(c_PM_MetricLimit_static);
+				pOGF->MakeProgressive(c_PM_MetricLimit_static, Splits);
  				pOGF->Stripify();
  			}
 			catch (...)

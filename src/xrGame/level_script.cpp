@@ -9,6 +9,7 @@
 #include "StdAfx.h"
 #include "pch_script.h"
 #include "Level.h"
+#include "TextureProfiles.h"
 #include "Actor.h"
 #include "script_game_object.h"
 #include "patrol_path_storage.h"
@@ -369,13 +370,21 @@ void set_global_time_factor(float tf) {
 
 float get_global_time_factor() { return (Device.time_factor()); }
 
-void set_game_difficulty(ESingleGameDifficulty dif)
+void set_game_difficulty(ESingleGameDifficulty Difficulty)
 {
-	g_SingleGameDifficulty		= dif;
-	game_cl_Single* game		= Game().cast_game_cl_single();
-	VERIFY(game);
-	game->OnDifficultyChanged	();
+	g_GameDifficultySettings.Set(Difficulty);
 }
+
+void RestoreGameDifficulty(u32 Id)
+{
+	g_GameDifficultySettings.Restore(Id);
+}
+
+bool CanChangeGameDifficulty()
+{
+	return g_GameDifficultySettings.CanChange();
+}
+
 ESingleGameDifficulty get_game_difficulty()
 {
 	return g_SingleGameDifficulty;
@@ -677,7 +686,8 @@ void remove_calls_for_object(const luabind::object &lua_object)
 
 cphysics_world_scripted* physics_world_scripted()
 {
-	return	get_script_wrapper<cphysics_world_scripted>(*physics_world());
+	auto* World = physics_world();
+	return World ? get_script_wrapper<cphysics_world_scripted>(*World) : nullptr;
 }
 CEnvironment *environment()
 {
@@ -1868,6 +1878,7 @@ static bool isUsedKeypressOnStart()
 #pragma optimize("s",on)
 void CLevel::script_register(lua_State *L)
 {
+	CTextureProfiles::ScriptRegister(L);
 	class_<CEnvDescriptor>("CEnvDescriptor")
 		.def_readonly("fog_density",			&CEnvDescriptor::fog_density)
 		.def_readonly("far_plane",				&CEnvDescriptor::far_plane),
@@ -2011,6 +2022,8 @@ void CLevel::script_register(lua_State *L)
 		def("set_global_time_factor", &set_global_time_factor),
 		def("get_global_time_factor", &get_global_time_factor),
 
+		def("can_change_game_difficulty", CanChangeGameDifficulty),
+		def("restore_game_difficulty", RestoreGameDifficulty),
 		def("set_game_difficulty",				set_game_difficulty),
 		def("get_game_difficulty",				get_game_difficulty),
 		

@@ -17,7 +17,12 @@ struct v2p
 float luminance(float2 tc)
 {
     float3 source = tex2D(s_image, tc);
+#ifdef NO_BLOOM
+    // bloom_build stores twice the average scene color divided by def_hdr.
+    return dot(source, LUMINANCE_VECTOR * 2.0f);
+#else
     return dot(source, LUMINANCE_VECTOR * def_hdr);
+#endif
 }
 
 // 	perform 2x2=4s convolution, working on 4x4=16p area

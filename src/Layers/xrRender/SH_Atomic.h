@@ -5,6 +5,7 @@
 #include "tss_def.h"
 
 #ifdef USE_DX11
+#	include "../../xrCore/xrSyncronize.h"
 #	include "../xrRenderDX10/StateManager/dx10State.h"
 #else
 #	include "../xrRenderDX9/xrD3DDefs.h"
@@ -26,12 +27,46 @@ struct ECORE_API SInputSignature : public xr_resource_flagged
 typedef	resptr_core<SInputSignature,resptr_base<SInputSignature> >	ref_input_sign;
 #endif //USE_DX11
 
+#ifdef USE_DX11
+struct SpotShadowTreeBindings
+{
+	struct Constant
+	{
+		u16 Offset = 0;
+		u8 Buffer = u8(-1);
+	};
+
+	struct Buffer
+	{
+		u32 Size = 0;
+		u32 Slot = 0;
+	};
+
+	xr_array<Buffer, 2> Buffers{};
+	Constant ViewProjection;
+	Constant Transform;
+	Constant Quantization;
+	Constant Wind;
+	Constant Wave;
+
+	bool IsValid() const { return ViewProjection.Buffer != u8(-1); }
+};
+#endif
+
 struct ECORE_API SVS : public xr_resource_uniq
 {
 	ID3DVertexShader*					vs;
 	R_constant_table					constants;
 #ifdef USE_DX11
 	ref_input_sign						signature;
+	u16 SpotShadowMatrixOffset = u16(-1);
+	bool PositionOnly = false;
+	bool UsesTreeWind = false;
+	u32 SpotShadowBufferSize = 0;
+	u16 SpotShadowBoneOffset = 0;
+	u16 SpotShadowBoneCapacity = 0;
+	u32 SpotShadowBoneBufferSize = 0;
+	SpotShadowTreeBindings SpotShadowTree;
 #endif //USE_DX11
 	SVS				();
 	~SVS			();
@@ -93,12 +128,27 @@ struct ECORE_API SState : public xr_resource_flagged
 typedef	resptr_core<SState,resptr_base<SState> >	ref_state;
 
 //////////////////////////////////////////////////////////////////////////
+#ifdef USE_DX11
+#pragma pack(pop)
+#endif
+
 struct ECORE_API SDeclaration : public xr_resource_flagged
 {
 #ifdef USE_DX11
-	//	Maps input signature to input layout
-	xr_map<ID3DBlob*, ID3DInputLayout*> vs_to_layout;
 	xr_vector<RHIInputElementDesc> dx10_dcl_code;
+	HRESULT GetOrCreateInputLayout(const SVS& Shader, u32 Stride, ID3DInputLayout*& Layout);
+	void RemoveInputLayout(const SInputSignature* Signature);
+	void LogInputLayoutFailure(const SVS& Shader, u32 Stride, HRESULT Result) const;
+	bool MarkInputLayoutReported(const SVS& Shader, bool HasDraw);
+	void RemoveInputLayoutReport(const SVS* Shader);
+
+private:
+	xrSRWLock InputLayoutLock;
+	// A null layout represents E_INVALIDARG for this signature.
+	xr_map<const SInputSignature*, ID3DInputLayout*> InputLayouts;
+	xr_map<const SVS*, bool> ReportedInputLayouts;
+
+public:
 #else //USE_DX11	//	Don't need it: use ID3DInputLayout instead
 					//	which is per ( declaration, VS input layout) pair
 	IDirect3DVertexDeclaration9*		dcl;
@@ -110,5 +160,7 @@ struct ECORE_API SDeclaration : public xr_resource_flagged
 };
 typedef	resptr_core<SDeclaration,resptr_base<SDeclaration> >	ref_declaration;
 
+#ifndef USE_DX11
 #pragma pack(pop)
+#endif
 #endif //sh_atomicH

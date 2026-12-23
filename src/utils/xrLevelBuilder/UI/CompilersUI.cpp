@@ -1,3 +1,4 @@
+#include <utility>
 #include <imgui.h>
 
 #include "../../../xrCore/xrCore.h"
@@ -196,6 +197,31 @@ void DrawDownUI()
 	ImGui::TextColored(ImVec4{0, 0.9, 0, 1}, "Memory: %u mb", GetHeapMemory() / 1024 / 1024);
 }
 
+bool LevelFileData::HasBuildFile(const char* File) const
+{
+	string_path Path;
+	FS.update_path(Path, "$game_levels$", (Name + "\\" + File).c_str());
+	return std::filesystem::exists(Path);
+}
+
+static bool CanSkipMissingDetails()
+{
+	if (!gCompilerMode.LC || !gCompilerMode.AI || !gCompilerMode.DO)
+	{
+		return false;
+	}
+
+	// Projects without an AI map cannot participate in a full AI map build.
+	for (const LevelFileData& Level : gCompilerMode.Files)
+	{
+		if (!Level.Select && (!gCompilerMode.AI_BuildLevel || Level.HasBuildFile("build.aimap")))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 static xr_vector<const char*> GetRequiredBuildFiles()
 {
 	xr_vector<const char*> Files;
@@ -233,7 +259,10 @@ static xr_vector<const char*> GetRequiredBuildFiles()
 	if (gCompilerMode.DO)
 	{
 		Require("build.prj");
-		Require("build.details");
+		if (!CanSkipMissingDetails())
+		{
+			Require("build.details");
+		}
 
 		if (!gCompilerMode.LC)
 		{
@@ -259,9 +288,7 @@ static bool ValidateBuildFiles()
 		xr_string Missing;
 		for (const char* File : Required)
 		{
-			string_path Path;
-			FS.update_path(Path, "$game_levels$", (Level.Name + "\\" + File).c_str());
-			if (std::filesystem::exists(Path))
+			if (Level.HasBuildFile(File))
 			{
 				continue;
 			}
@@ -591,7 +618,9 @@ void RenderMainUI()
 
 	auto BSize = ImGui::GetContentRegionAvail();
 
-	if (ImGui::Button("Run Compiler", {BSize.x, 50}))
+	static bool AutoStart = strstr(Core.Params, "-cs_batch") != nullptr;
+	const bool RunBatch = std::exchange(AutoStart, false);
+	if (ImGui::Button("Run Compiler", {BSize.x, 50}) || RunBatch)
 	{
 		GetIterationData().clear();
 
@@ -1114,8 +1143,6 @@ void DrawCompilerConfig()
 
 	ImGui::Checkbox("Clear Temporary Files", &gCompilerMode.ClearTemp);
 	ImGui::SetItemTooltip("Not used by the compilers yet.");
-	ImGui::Checkbox("Skip THM", &gCompilerMode.SkipTHM);
-	ImGui::SetItemTooltip("Do not abort the build when texture THM or TGA files are missing.");
 	ImGui::Checkbox("Save CForm to obj", &SaveCForm);
 	ImGui::SetItemTooltip("Not used: the CForm optimizer that writes cform_source.obj is disabled.");
 

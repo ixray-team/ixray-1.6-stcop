@@ -4,17 +4,23 @@
 
 dxRainRender::dxRainRender()
 {
-	IReader* F = FS.r_open(_game_meshes_,"dm\\rain.dm"); 
-	VERIFY3(F,"Can't open file.","dm\\rain.dm");
-
-	DM_Drop	= ::RImplementation.model_CreateDM		(F);
+	if (IReader* Model = FS.r_open(_game_meshes_, "dm\\rain.dm"))
+	{
+		DM_Drop = ::RImplementation.model_CreateDM(Model);
+		FS.r_close(Model);
+	}
+	else
+	{
+		Msg("~ Rain splash model dm\\rain.dm is unavailable");
+	}
 
 	//
 	SH_Rain.create("effects\\rain","fx\\fx_rain");
 	hGeom_Rain.create(FVF::F_LIT, RCache.Vertex.Buffer(), RCache.QuadIB);
-	hGeom_Drops.create(D3DFVF_XYZ | D3DFVF_DIFFUSE | D3DFVF_TEX1, RCache.Vertex.Buffer(), RCache.Index.Buffer());
-	
-	FS.r_close(F);
+	if (DM_Drop)
+	{
+		hGeom_Drops.create(D3DFVF_XYZ | D3DFVF_DIFFUSE | D3DFVF_TEX1, RCache.Vertex.Buffer(), RCache.Index.Buffer());
+	}
 }
 
 dxRainRender::~dxRainRender()
@@ -61,6 +67,14 @@ void dxRainRender::Render(CEffect_Rain &owner)
 	CEffect_Rain::Particle*	P = owner.particle_active;
 	if (nullptr==P)
 		return;
+	if (!DM_Drop)
+	{
+		while (owner.particle_active)
+		{
+			owner.p_free(owner.particle_active);
+		}
+		return;
+	}
 
 	{
 		float dt = Device.fTimeDelta;
@@ -139,5 +153,7 @@ void dxRainRender::Render(CEffect_Rain &owner)
 
 const Fsphere& dxRainRender::GetDropBounds() const
 {
-	return DM_Drop->bv_sphere;
+	static const Fsphere EmptyBounds{};
+	return DM_Drop ? DM_Drop->bv_sphere : EmptyBounds;
 }
+

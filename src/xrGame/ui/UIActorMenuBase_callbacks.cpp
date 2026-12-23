@@ -132,6 +132,10 @@ bool CUIActorMenuBase::OnItemDrop(CUICellItem* itm)
 				{
 					ToSlot	(itm, true, slot_to_place);
 				}
+				else if (m_currMenuMode == mmInventory && t_old == iActorBag && new_owner->ui_cast_outfit_dragdrop_list() && TryUseItem(itm))
+				{
+					return true;
+				}
 				else if (m_pQuickSlot)
 				{
 					Frect quickRect;

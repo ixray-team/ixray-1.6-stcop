@@ -209,7 +209,7 @@ void CActor::IR_OnKeyboardPress(int dik)
 		PIItem knife_item = inventory().ItemFromSlot(KNIFE_SLOT);
 		if (m_sQuickKickAnimator.size() > 0 && knife_item != nullptr && HudAnimator())
 		{
-			if (!HudAnimator()->IsAnyAnimatorActive())
+			if (!HudAnimator()->IsAnyAnimatorActive() && !HudAnimator()->ItemAnimator()->IsActive())
 			{
 				if (knife_item != inventory().ActiveItem())
 				{
@@ -229,7 +229,7 @@ void CActor::IR_OnKeyboardPress(int dik)
 		PIItem grenade_item = inventory().ItemFromSlot(GRENADE_SLOT);
 		if (m_sQuickGrenadeAnimator.size() > 0 && grenade_item != nullptr)
 		{
-			if (!HudAnimator()->IsAnyAnimatorActive())
+			if (!HudAnimator()->IsAnyAnimatorActive() && !HudAnimator()->ItemAnimator()->IsActive())
 			{
 				if (grenade_item != inventory().ActiveItem())
 				{
@@ -250,7 +250,7 @@ void CActor::IR_OnKeyboardPress(int dik)
 		PIItem bolt_item = inventory().ItemFromSlot(BOLT_SLOT);
 		if (m_sQuickBoltAnimator.size() > 0 && bolt_item != nullptr)
 		{
-			if (!HudAnimator()->IsAnyAnimatorActive())
+			if (!HudAnimator()->IsAnyAnimatorActive() && !HudAnimator()->ItemAnimator()->IsActive())
 			{
 				if (bolt_item != inventory().ActiveItem())
 				{
@@ -2687,7 +2687,7 @@ void CActor::ActorQuickSlotUse(int cmd)
 		{
 			IsGameTypeSingle() ? inventory().Eat(best_itm) : inventory().ClientEat(best_itm);
 
-			SDrawStaticStruct* _s = CurrentGameUI()->AddCustomStatic("item_used", true);
+			SDrawStaticStruct* _s = CurrentGameUI()->AddCustomStatic("item_used", true, 3.0f);
 			string1024 str = {};
 
 			xr_strconcat(str, *g_pStringTable->translate("st_item_used"), ": ", best_itm->NameItem());

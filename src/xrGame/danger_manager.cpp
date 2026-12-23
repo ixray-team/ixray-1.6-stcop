@@ -44,6 +44,15 @@ struct CFindPredicate {
 	}
 };
 
+namespace
+{
+	// A saved event can predate this session. Compare offsets on the wrapping u32 clock.
+	constexpr bool BeforeDangerTimeLine(u32 EventTime, u32 TimeLine)
+	{
+		return static_cast<s32>(EventTime - TimeLine) < 0;
+	}
+}
+
 struct CRemoveByTimePredicate {
 	u32						m_time_line;
 	CDangerManager			*m_manager;
@@ -57,7 +66,8 @@ struct CRemoveByTimePredicate {
 
 	IC	bool	operator()				(const CDangerObject &object) const
 	{
-		if (object.time() < m_time_line) {
+		if (BeforeDangerTimeLine(object.time(), m_time_line))
+		{
 			if (object.object() && (object.type() == CDangerObject::eDangerTypeFreshEntityCorpse))
 				m_manager->ignore	(object.object());
 
@@ -182,6 +192,11 @@ void CDangerManager::remove_links(const CObject* object)
 
 bool CDangerManager::useful			(const CDangerObject &object) const
 {
+	if (object.type() == CDangerObject::eDangerTypeEnemySound && object.object() && !object.object()->g_Alive())
+	{
+		return false;
+	}
+
 	if (object.object() && !object.dependent_object()) {
 		if (object.type() == CDangerObject::eDangerTypeGrenade && !m_object->is_relation_enemy(object.object()))
 		{
@@ -193,10 +208,7 @@ bool CDangerManager::useful			(const CDangerObject &object) const
 			return				(false);
 	}
 
-	if (object.time() >= time_line())
-		return				(true);
-
-	return					(false);
+	return !BeforeDangerTimeLine(object.time(), time_line());
 }
 
 bool CDangerManager::is_useful		(const CDangerObject &object) const

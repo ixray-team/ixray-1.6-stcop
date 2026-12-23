@@ -93,10 +93,15 @@ bool SceneBuilder::Compile(bool b_selected_only, bool show_message )
                     {
                         VERIFY_COMPILE(_I->second->Export(m_LevelPath),_I->second->ClassDesc(),"export failed.");
                         ELog.Msg(mtInformation,"Process %s - done.",_I->second->ClassDesc());
-                    }else
-                    {
-                        ELog.Msg(mtError,"Process %s - failed.",_I->second->ClassDesc());
-                    }
+					}
+					else if (_I->first == OBJCLASS_DO || _I->first == OBJCLASS_WM)
+					{
+						ELog.Msg(mtInformation, "Skipping empty %s.", _I->second->ClassDesc());
+					}
+					else
+					{
+						ELog.Msg(mtError, "Process %s - failed.", _I->second->ClassDesc());
+					}
                 }
             }
 		    Clear			();
@@ -156,56 +161,23 @@ bool SceneBuilder::MakeGame( )
 
 bool SceneBuilder::MakePuddles()
 {
-    ELog.Msg(mtInformation, "Making started...");
+	ELog.Msg(mtInformation, "Making started...");
 
-    ESceneCustomOTool* ToolPtr = (ESceneCustomOTool*)Scene->GetTool(OBJCLASS_PUDDLES);
-    auto& ObjectList = ToolPtr->GetObjects();
+	ESceneCustomOTool* Puddles = Scene->GetOTool(OBJCLASS_PUDDLES);
+	if (Puddles->GetObjects().empty())
+	{
+		ELog.Msg(mtError, "Empty puddles...");
+		return false;
+	}
 
-    if (ObjectList.empty())
-    {
-        ELog.Msg(mtError, "Empty puddles...");
-        return false;
-    }
+	if (!PreparePath() || !Puddles->Export(m_LevelPath))
+	{
+		ELog.Msg(mtError, "Failed to export level.puddles.");
+		return false;
+	}
 
-    PreparePath();
-
-    xr_string ltx_filename = MakeLevelPath("level.puddles");
-
-    if (FS.exist(ltx_filename.c_str()))
-        EFS.MarkFile(ltx_filename.c_str(), true);
-
-    // -- defaults --           
-    IWriter* F = FS.w_open(ltx_filename.c_str());
-
-    for (CCustomObject* Object : ObjectList)
-    {
-        string128 buff;
-        sprintf(buff, "[%s]", Object->FName.c_str());
-        F->w_string(buff);
-
-        RtlZeroMemory(buff, sizeof(buff));
-
-        sprintf(buff, "position = %0.3f, %0.3f, %0.3f", Object->FPosition.x, Object->FPosition.y, Object->FPosition.z);
-        F->w_string(buff);
-        RtlZeroMemory(buff, sizeof(buff));
-
-        sprintf(buff, "rotation = %0.3f, %0.3f, %0.3f", Object->FRotation.x, Object->FRotation.y, Object->FRotation.z);
-        F->w_string(buff);
-        RtlZeroMemory(buff, sizeof(buff));
-
-        sprintf(buff, "max_height = %0.3f", Object->FScale.y / 2);
-        F->w_string(buff);
-        RtlZeroMemory(buff, sizeof(buff));
-
-        sprintf(buff, "size_xz = %0.3f, %0.3f", Object->FScale.x / 2, Object->FScale.z / 2);
-        F->w_string(buff);
-    }
-
-    FS.w_close(F);
-
-    return true;
+	return true;
 }
-
 
 bool SceneBuilder::MakeAIMap(bool Legacy)
 {

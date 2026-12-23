@@ -2135,16 +2135,23 @@ function load_states(gname, type)
 			end
 			if not has_alife_info("escape_lager_spawn_killers") then
 				return 0 -- offline
-			elseif has_alife_info("escape_lager_spawn_killers") and not has_alife_info("esc_killers_raid") then
-				return 3 -- wait
-			elseif has_alife_info("esc_killers_raid") and not has_alife_info("esc_open_killer_fire") then
-				return 4 -- raid
-			elseif has_alife_info("esc_open_killer_fire") and xr_gulag.getGulagPopulationComed("esc_lager") > 0 then
-				return 1 -- fight
-			elseif has_alife_info("esc_open_killer_fire") and xr_gulag.getGulagPopulationComed("esc_lager") <= 0 then
-				return 2 -- kamp
 			end
-			return gulag.state
+
+			if not has_alife_info("esc_open_killer_fire") then
+				if not has_alife_info("esc_killers_raid") then
+					return 3 -- wait
+				end
+
+				-- Older saves may have lost the leader before the raid started.
+				local Leader = alife():story_object(story_ids.esc_leader_killers)
+				if Leader and Leader:alive() then
+					return 4 -- raid
+				end
+				actor:give_info_portion("esc_open_lager_fire")
+				actor:give_info_portion("esc_open_killer_fire")
+			end
+
+			return xr_gulag.getGulagPopulationComed("esc_lager") > 0 and 1 or 2
 		end
 	end
 
@@ -2392,4 +2399,3 @@ function checkMonster(npc_community, gulag_type)
 	
 	return false
 end
-

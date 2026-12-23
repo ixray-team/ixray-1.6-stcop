@@ -16,15 +16,7 @@ void UILPropertiesForm::Draw()
 		{
 			if (XRay::ImGui::BeginDarkChild("WorldPropertiesBorder"))
 			{
-				if (PropUpdateIsCompleted)
-				{
-					LTools->GetProperties()->Draw();
-				}
-				else
-				{
-					ImGui::Text("Async loading...");
-				}
-
+				LTools->GetProperties()->Draw();
 				XRay::ImGui::EndDarkChild();
 			}
 		}

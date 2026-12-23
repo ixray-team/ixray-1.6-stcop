@@ -103,6 +103,7 @@ public:
 
     bool	ParseStaticObjects	(ObjectList& lst, const char* prefix, bool b_selected_only);
 
+	int CalculateWallmarkSector(const xr_vector<FVF::LIT>& Vertices);
 	int 	CalculateSector		(const Fvector& P, float R);
 
     void 	SaveBuild			();
@@ -143,6 +144,7 @@ public:
 
 	bool	Compile            		(bool b_selected_only,bool show_message=true);
 	bool 	MakeGame				();
+	bool ExportSpawn();
 	bool 	MakePuddles				();
     bool 	MakeDetails				();
     bool 	MakeHOM					();

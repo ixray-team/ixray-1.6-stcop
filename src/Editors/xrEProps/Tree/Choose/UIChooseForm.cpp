@@ -72,6 +72,10 @@ void UIChooseForm::CheckFavorite()
 	m_RootItem.CheckFavorited();
 	m_SelectedItems.clear();
 	m_RootItem.FillFavorited(m_SelectedItems);
+	if (m_SelectedList >= static_cast<int>(m_SelectedItems.size()))
+	{
+		m_SelectedList = -1;
+	}
 }
 
 UIChooseForm::UIChooseForm():m_Texture(nullptr),m_SelectedItem(nullptr), m_RootItem(""), m_SelectedList(-1)
@@ -92,9 +96,12 @@ UIChooseForm::~UIChooseForm()
 }
 void UIChooseForm::Draw()
 {
- 
-	
-	if (m_SelectedItem&& E.flags.test(SChooseEvents::flAnimated))
+	if (PendingPreview)
+	{
+		UpdateSelected(PendingPreview);
+		PendingPreview = nullptr;
+	}
+	else if (m_SelectedItem&& E.flags.test(SChooseEvents::flAnimated))
 	{
 		if (!E.on_get_texture.empty())E.on_get_texture(m_SelectedItem->Object->name.c_str(), m_Texture);
 	}
@@ -113,7 +120,14 @@ void UIChooseForm::Draw()
 					ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthFixed);
 					ImGui::TableHeadersRow();
 
+					Navigation.Begin();
 					m_RootItem.DrawRoot();
+					if (auto* Target = Navigation.Finish())
+					{
+						m_RootItem.ClearSelection();
+						Target->bSelected = true;
+						UpdateSelected(Target);
+					}
 					ImGui::EndTable();
 				}
 			}
@@ -177,13 +191,21 @@ void UIChooseForm::Draw()
 
 					int HereY = -m_SelectedList - 2;
 					if (HereY >= 0)m_SelectedList = HereY;
+					const bool Moved = UIListNavigation::MoveIndex(m_SelectedList, static_cast<int>(m_SelectedItems.size()));
 					for (auto& item : m_SelectedItems)
 					{
 						if (HereY == i)
 							ImGui::SetScrollHereY();
-						if (ImGui::Selectable(item->name.c_str(), m_SelectedList == i))
+						const bool Clicked = ImGui::Selectable(item->name.c_str(), m_SelectedList == i);
+						if (Clicked || (Moved && m_SelectedList == i))
 						{
 							m_SelectedList = i;
+							// The current preview texture is already queued for drawing.
+							PendingPreview = static_cast<UIChooseFormItem*>(m_RootItem.FindItem(item->name.c_str()));
+						}
+						if (Moved && m_SelectedList == i)
+						{
+							UIListNavigation::ScrollToRow(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
 						}
 						i++;
 					}

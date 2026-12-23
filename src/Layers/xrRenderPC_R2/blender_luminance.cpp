@@ -12,9 +12,12 @@ void	CBlender_luminance::Compile(CBlender_Compile& C)
 
 	switch (C.iElement) 
 	{
+	case 3:
+		RImplementation.addShaderOption("NO_BLOOM", "1");
+		[[fallthrough]];
 	case 0:				// 256x256	=> 64x64
 		C.r_Pass		("null", "bloom_luminance_1",false,false,false,	false);
-		C.r_Sampler_clf	("s_image",	r2_RT_bloom1);
+		C.r_Sampler_clf	("s_image", C.iElement == 0 ? r2_RT_bloom1 : r2_RT_generic0);
 		C.r_End			();
 		break;
 	case 1:				// 64x64	=> 8x8
@@ -29,4 +32,5 @@ void	CBlender_luminance::Compile(CBlender_Compile& C)
 		C.r_End			();
 		break;
 	}
+	RImplementation.clearAllShaderOptions();
 }

@@ -29,6 +29,17 @@ C++23 X-Ray 1.6 fork. Engine internals: [docs/engine](docs/engine/README.md). St
 
 Keep dependencies downward. Do not add game or renderer implementation dependencies to `xrCore`; existing collision code uses shared render interfaces from `src/Include/xrRender`.
 
+## Commit messages
+
+Before committing or rewording, check [commit style](doc/commit-style.md) and its [Russian version](doc/commit-style.rus.md). Review the full message before saving it.
+
+- Write in English. Start with a capitalized base-form verb without `to`. The subject should complete “If this commit is applied, it will …”.
+- Describe the specific change concisely. Omit tags and prefixes such as `[Fix]` or `[UPDATE]`.
+- Omit English articles (`a`, `an`, `the`) from both subject and body.
+- Limit the subject and each body line to 72 characters. Separate the optional body from the subject with one blank line.
+- Prefer modifiers before the main noun where natural, as in `Add new layout support`.
+- Use `Initial commit` for the first commit in a new repository.
+
 ## Frame
 
 `CApplication::Run` → `BeginPlay` → `InitEngine` → `MigrateToGameWindow` → `EngineLoopAndDestroy` → `Device.Run` → `message_loop` (SDL, then `on_idle`).

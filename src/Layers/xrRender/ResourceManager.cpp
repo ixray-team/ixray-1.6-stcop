@@ -4,6 +4,7 @@
 #include "stdafx.h"
 #include "SVGStorage.h"
 #include "ResourceManager.h"
+#include "FBasicVisual.h"
 #include "tss.h"
 #include "blenders/Blender.h"
 #include "blenders/Blender_Recorder.h"
@@ -166,6 +167,12 @@ ShaderElement* CResourceManager::_CreateElement			(ShaderElement& S)
 
 	N->dwFlags				|=	xr_resource_flagged::RF_REGISTERED;
 	v_elements.push_back	(N);
+#if RENDER == R_R4
+	if (N->flags.bScopeMask)
+	{
+		ScopeMaskElements.fetch_add(1, std::memory_order_release);
+	}
+#endif
 	return N;
 }
 
@@ -173,7 +180,16 @@ void CResourceManager::_DeleteElement(const ShaderElement* S)
 {
 	if (0==(S->dwFlags&xr_resource_flagged::RF_REGISTERED))	return;
 	xrCriticalSectionGuard guard(creationGuard);
-	if (reclaim(v_elements,S))						return;
+	if (reclaim(v_elements, S))
+	{
+#if RENDER == R_R4
+		if (S->flags.bScopeMask)
+		{
+			ScopeMaskElements.fetch_sub(1, std::memory_order_release);
+		}
+#endif
+		return;
+	}
 	Msg	("! ERROR: Failed to find compiled 'shader-element'");
 }
 
@@ -429,6 +445,189 @@ void CResourceManager::DeferredUpload()
 	FluidManager.Initialize(70, 70, 70);
 	FluidManager.SetScreenSize((u32)RCache.get_width(), (u32)RCache.get_height());
 #endif
+}
+
+void CResourceManager::ApplyTextureProfiles(const TextureMap& Overrides)
+{
+	if (Profiles != Overrides)
+	{
+		Profiles = Overrides;
+		RefreshProfiles();
+	}
+}
+
+void CResourceManager::BeginLevelProfiles()
+{
+	LevelPrefix = "levels\\";
+	LevelPrefix += FS.get_path("$level$")->m_Add;
+	std::replace(LevelPrefix.begin(), LevelPrefix.end(), '/', '\\');
+	if (LevelPrefix.back() != '\\')
+	{
+		LevelPrefix += '\\';
+	}
+	RefreshProfiles();
+}
+
+void CResourceManager::EndLevelProfiles()
+{
+	Materials.clear();
+	LevelPrefix.clear();
+	RefreshProfiles();
+}
+
+const char* CResourceManager::ResolveTexture(const char* Name) const
+{
+	if (!Active.empty())
+	{
+		auto It = Active.find(Name);
+		if (It != Active.end())
+		{
+			return It->second.c_str();
+		}
+	}
+	return Name;
+}
+
+xr_string CResourceManager::ResolveMaterial(const LevelMaterial& Material) const
+{
+	const auto Split = Material.Textures.find(',');
+	xr_string Key = "material\\";
+	Key += Material.Textures.substr(0, Split);
+	xr_strlwr(Key);
+	auto It = Active.find(Key);
+	if (It == Active.end())
+	{
+		return Material.Textures;
+	}
+	xr_string Textures = It->second;
+	if (Split != xr_string::npos)
+	{
+		Textures += Material.Textures.substr(Split);
+	}
+	return Textures;
+}
+
+Shader* CResourceManager::CreateLevelShader(u32 Index, const char* Name, const char* Textures)
+{
+	Materials.push_back({Index, Name, Textures});
+	const auto& Material = Materials.back();
+	return Create(Name, ResolveMaterial(Material).c_str());
+}
+
+void CResourceManager::RefreshProfiles()
+{
+	TextureMap Next;
+	for (const auto& [Key, Target] : Profiles)
+	{
+		if (!Key.starts_with("levels\\"))
+		{
+			Next[Key] = Target;
+		}
+	}
+	if (!LevelPrefix.empty())
+	{
+		for (const auto& [Key, Target] : Profiles)
+		{
+			if (Key.starts_with(LevelPrefix))
+			{
+				Next[Key.substr(LevelPrefix.size())] = Target;
+			}
+		}
+	}
+	if (Next == Active)
+	{
+		return;
+	}
+
+#ifndef _EDITOR
+	xr_vector<xr_string> Previous;
+	Previous.reserve(Materials.size());
+	for (const auto& Material : Materials)
+	{
+		Previous.push_back(ResolveMaterial(Material));
+	}
+	Active.swap(Next);
+	RCache.Invalidate();
+#if RENDER == R_R4
+	// Prepared draws retain pointers to material bindings across frames.
+	RImplementation.ResetSceneCapture();
+	RImplementation.ResetSunShadowCache();
+#endif
+	ReloadTextures(&Next);
+
+	xr_hash_set<u32> Changed;
+	for (size_t I = 0; I < Materials.size(); ++I)
+	{
+		const auto& Material = Materials[I];
+		const auto Textures = ResolveMaterial(Material);
+		if (Previous[I] != Textures)
+		{
+			RImplementation.Shaders[Material.Index] = Create(Material.ShaderName.c_str(), Textures.c_str());
+			Changed.insert(Material.Index);
+		}
+	}
+	if (!Changed.empty())
+	{
+		for (auto* Visual : RImplementation.Visuals)
+		{
+			if (Changed.contains(Visual->LevelShaderId))
+			{
+				Visual->shader = RImplementation.Shaders[Visual->LevelShaderId];
+			}
+		}
+	}
+	Msg("* Texture profiles: %s %zu overrides, %zu changed materials", LevelPrefix.c_str(), Active.size(), Changed.size());
+#endif
+}
+
+void CResourceManager::ReloadTextures()
+{
+	ReloadTextures(nullptr);
+}
+
+void CResourceManager::ReloadTextures(const TextureMap* Previous)
+{
+	PROF_EVENT("CResourceManager::ReloadTextures");
+	xrCriticalSectionGuard Guard(creationGuard);
+	xr_vector<CTexture*> Reloadable;
+	Reloadable.reserve(m_textures.size());
+	for (auto& [Name, Texture] : m_textures)
+	{
+		if (Previous)
+		{
+			const auto It = Previous->find(Name);
+			const char* Before = It == Previous->end() ? Name : It->second.c_str();
+			const char* After = ResolveTexture(Name);
+			if (xr_strcmp(Before, After) == 0)
+			{
+				continue;
+			}
+		}
+		if (Texture->CanReloadFromFile())
+		{
+			Reloadable.push_back(Texture);
+		}
+	}
+
+	for (CTexture* Texture : Reloadable)
+	{
+		Texture->Unload();
+	}
+
+#if !defined(_EDITOR) && defined(IXR_WINDOWS)
+	if (ps_r__common_flags.test(RFLAG_MT_TEX_LOAD))
+	{
+		xr_parallel_foreach(Reloadable.begin(), Reloadable.end(), [](CTexture* Texture) { Texture->Load(); });
+	}
+	else
+#endif
+	{
+		for (CTexture* Texture : Reloadable)
+		{
+			Texture->Load();
+		}
+	}
+	Msg("* Reloaded %u of %u textures", (u32)Reloadable.size(), (u32)m_textures.size());
 }
 
 void CResourceManager::DeferredUnload() 

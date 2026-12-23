@@ -2,6 +2,8 @@
 #define GamePersistentH
 #pragma once
 
+#include "TextureProfiles.h"
+
 #include "../xrEngine/IGame_Persistent.h"
 class CMainMenu;
 class CUICursor;
@@ -52,9 +54,13 @@ class CGamePersistent:
 	void				WeathersUpdate			();
 	void				UpdateDof				();
 
+	xrCriticalSection PendingParticlesLock;
+	xr_vector<xr_shared_ptr<CParticlesObject>> PendingParticles;
+	void FlushPendingParticles();
+
 public:
+	CTextureProfiles Profiles;
 	xr_vector<xr_shared_ptr<CParticlesObject>> ps_active;
-	xr_vector<xr_shared_ptr<CParticlesObject>> ps_active_deffer;
 	xr_vector<xr_shared_ptr<CParticlesObject>> ps_needtoplay;
 
 	IReader*			pDemoFile;
@@ -81,6 +87,7 @@ public:
 
 	virtual void		UpdateGameType			();
 
+	void QueueParticle(const xr_shared_ptr<CParticlesObject>& Particle);
 	virtual	void		destroy_particles		(bool all_particles);
 	virtual	void		UpdatePlayDestroyParticles();
 	virtual	void		UpdateParticles			();
@@ -113,4 +120,3 @@ public:
 IC CGamePersistent&		GamePersistent()		{ return *((CGamePersistent*) g_pGamePersistent);			}
 
 #endif //GamePersistentH
-

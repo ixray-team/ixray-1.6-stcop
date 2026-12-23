@@ -60,6 +60,8 @@
 	using render_allocator = xr_allocator;
 #endif // USE_DOUG_LEA_ALLOCATOR_FOR_RENDER
 
+#include "MuDraw.h"
+
 class dxRender_Visual;
 
 namespace R_dsgraph
@@ -107,7 +109,20 @@ namespace R_dsgraph
 
 	// NORMAL
 	using mapNormalDirect = xr_vector<_NormalItem,render_allocator::helper<_NormalItem>::result>;
+#if RENDER == R_R1 || RENDER == R_R2
+	struct mapNormalItems : mapNormalDirect
+	{
+		xr_vector<MuItem> MuDraws;
+
+		void clear()
+		{
+			MuDraws.clear();
+			mapNormalDirect::clear();
+		}
+	};
+#else
 	using mapNormalItems = mapNormalDirect;
+#endif
 	using mapNormalTextures = FixedMAP<STextureList*,mapNormalItems,render_allocator>;
 	using mapNormalStates = FixedMAP<ID3DState*,mapNormalTextures,render_allocator>;
 	using mapNormalCS = FixedMAP<R_constant_table*,mapNormalStates,render_allocator>;
@@ -162,6 +177,15 @@ namespace R_dsgraph
 #endif
 	using mapMatrix_T = mapMatrixVS;
 	using mapMatrixPasses_T = mapMatrix_T[SHADER_PASSES_MAX];
+	struct RecordedDrawGroups
+	{
+		xr_hash_set<const mapNormalItems*> Static;
+		xr_hash_set<const mapMatrixItems*> Matrix;
+		bool StaticComplete = false;
+		bool MatrixComplete = false;
+	};
+
+	void InsertMatrixPasses(mapMatrixPasses_T (&Passes)[2], ShaderElement& Element, const bool* Mask, const _MatrixItem& Item);
 
 	// Top level
 	using mapSorted_T = FixedMAP<float,_MatrixItemS,render_allocator>;
@@ -172,4 +196,45 @@ namespace R_dsgraph
 
 	using mapLOD_T = FixedMAP<float,_LodItem,render_allocator>;
 	using mapLOD_Node = mapLOD_T::TNode;
+
+	struct StaticGraphOptions
+	{
+		Fvector Camera;
+		float Fov;
+		float FarPlane;
+		float FogDistance;
+		float FullDetailScale;
+		float Discard;
+		float LodA;
+		float LodB;
+		float DetailRange;
+		u32 Phase;
+		int OptimizationLevel;
+		bool OptimizeShadows;
+		bool Distortion;
+		bool ClearBB;
+		bool PassMask[3];
+
+		bool operator==(const StaticGraphOptions&) const = default;
+	};
+
+#if RENDER == R_R4
+	bool IsDynamicShadowVisualValuable(const Fsphere& Sphere, const Fvector& Center, const StaticGraphOptions& Options,
+		int Optimization, bool IgnoreOptimization);
+#endif
+
+	struct StaticGraphQueues
+	{
+		mapNormalPasses_T mapNormalPasses[2];
+#if RENDER == R_R1 || RENDER == R_R2
+		void PrepareMuBatches(float Start, float End);
+#endif
+		mapSorted_T mapSorted;
+		mapLOD_T mapLOD;
+		mapSorted_T mapDistort;
+#if RENDER != R_R1
+		mapSorted_T mapWmark;
+		mapSorted_T mapEmissive;
+#endif
+	};
 };

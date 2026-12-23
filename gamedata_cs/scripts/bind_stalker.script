@@ -9,13 +9,6 @@ end
 delayed_alife_release_objects = {}
 to_delayed_alife_release_objects = {}
 
-local game_difficulty_by_num = {
-				[0] = "gd_novice",
-				[1] = "gd_stalker",
-				[2] = "gd_veteran",
-				[3] = "gd_master"
-				}
-
 lasthealth  = 0
 lasttime        = 0
 post_process = 0
@@ -498,11 +491,8 @@ function actor_binder:update(delta)
 	xr_s.on_actor_update(delta)
 			--' end  --
 	if xr_surge_hide.start_surge then
-		if not xr_surge_hide.weather_surge then
-			xr_surge_hide.weather_surge = true
-			level.set_weather("default_cloudy", true)
-		end
-		local diff_sec = math.ceil(game.get_game_time():diffSec(xr_surge_hide.initialization_time)/level.get_time_factor())
+		local elapsed = game.get_game_time():diffSec(xr_surge_hide.initialization_time) / level.get_time_factor()
+		local diff_sec = math.ceil(elapsed)
 		local time_before_lag_noosphere = 0
 		local time_before_give_task = 0
 		if level.name() == "marsh" then
@@ -511,6 +501,10 @@ function actor_binder:update(delta)
 		else
 			time_before_lag_noosphere = 17
 			time_before_give_task = 27
+		end
+		if xr_surge_hide.phase < 3 and elapsed >= 5 then
+			-- The task uses ceil(elapsed), so it starts just after the preceding second.
+			xr_surge_hide.continue_surge_weather(time_before_give_task - 1 + xr_surge_hide.time_before_surge - elapsed)
 		end
 		if diff_sec>=time_before_lag_noosphere and xr_surge_hide.phase == 1 then
 			xr_surge_hide.activate_surge()
@@ -628,7 +622,7 @@ function actor_binder:load(reader)
 				--' Загружаем уровень сложности
 				local game_difficulty = reader:r_u8()
 				printf("load game_difficulty %s", tostring(game_difficulty))
-				get_console():execute("g_game_difficulty "..game_difficulty_by_num[game_difficulty])
+				level.restore_game_difficulty(game_difficulty)
 
 				local stored_input_time = reader:r_u8()
 				if stored_input_time == true then

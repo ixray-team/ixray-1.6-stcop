@@ -263,7 +263,7 @@ public:
 	//	Igor: for volumetric lights
 	void						accum_volumetric		(light* L);
 	void						phase_bloom				();
-	void						phase_luminance			();
+	void						phase_luminance			(bool BloomEnabled);
 	void						phase_combine			();
 	void						phase_combine_volumetric();
 	void						phase_pp				();

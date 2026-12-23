@@ -44,12 +44,19 @@ class light;
 class CDetailManager
 {
 public:
+#if RENDER != R_R4 || defined(_EDITOR)
 	poolSS<CDetail::SlotItem, 4096> items_pool;
+#endif
 
 	struct SlotPart
 	{
 		u32 id; // ID модельки
+#if RENDER == R_R4 && !defined(_EDITOR)
+		xr_vector<CDetail::SlotItem> items[3];
+		CDetail::BatchBounds Bounds;
+#else
 		xr_vector<CDetail::SlotItem*> items[3]; // список кустиков
+#endif
 
 		ICF SlotPart() : id(DetailSlot::ID_Empty){}
 	};
@@ -101,7 +108,7 @@ public:
 	float m_time_rot_2 = 0.f;
 	float m_time_pos = 0.f, m_time_pos_old = 0.f;
 	float m_global_time_old;
-	u32 m_frame_render;
+	u32 m_frame_render = u32(-1);
 	Fvector4 wave_dir1, wave_dir2, wave_dir1_old, wave_dir2_old;
 
 	int dither[16][16];
@@ -135,14 +142,12 @@ public:
 
 	void							hw_Load			();
 	void							hw_Unload		();
-	void							hw_Render		(light*L=NULL);
-
 #ifdef USE_DX11
+	void							hw_Render		(light* L = nullptr, const CFrustum* ShadowView = nullptr);
 	xr_map<u32, std::pair<IRHIBuffer*, IRHIShaderResourceView*>> DetailInstanceBuffers;
-
-	template<typename T>
-	void							hw_Render_dump	(const Fvector4 &wave, const Fvector4 &wind, const Fvector4& wave_old, const Fvector4& wind_old, u32 var_id, u32 lod_id, light*L=NULL);
+	void							hw_Render_dump	(const Fvector4 &wave, const Fvector4 &wind, const Fvector4& wave_old, const Fvector4& wind_old, u32 var_id, u32 lod_id, light* L, const CFrustum* ShadowView);
 #else //USE_DX11
+	void							hw_Render		(light* L = nullptr);
 	ref_geom						hw_Geom;
 	IRHIBuffer*						hw_VB;
 	IRHIBuffer*						hw_IB;
@@ -162,7 +167,7 @@ public:
 	DetailSlot&						QueryDB			(int sx, int sz);
     
 	void							cache_ReInitialize();
-	void							cache_Update	(const Fvector& view);
+	void							cache_Update	(const Fvector& view, bool FastDetails);
 	void							UnpackSlot		(int gx, int gz, Slot* D);
 	void							UnpackSlotItems	(Slot* D);
 
@@ -176,9 +181,28 @@ public:
 	void							Load			();
 	void							Unload			();
 	void							Render			();
+	bool PrepareRender();
+	void RenderPrepared();
 
 	void							cache_Alloc();
 	void							cache_Free();
 
-	virtual ~CDetailManager() {};
+	virtual ~CDetailManager();
+
+#if RENDER == R_R4 && !defined(_EDITOR)
+	CDetailManager();
+	bool HasPreparedBuffers() const { return FastDetailsReady[render_key]; }
+#endif
+
+private:
+	void WaitForUpdate();
+	void UpdateDetails(const Fvector& Camera, const CFrustum& View, bool FastDetails, float SsaDiscard, float FogDistanceSquared);
+#if RENDER == R_R4 && !defined(_EDITOR)
+	class UpdateWorker;
+	std::unique_ptr<UpdateWorker> Worker;
+	bool FastDetailsReady[2]{};
+	xr_vector<u32> VisibleBatches;
+	float DetailScaleMin = 1.0f;
+	float DetailScaleMax = 1.0f;
+#endif
 };

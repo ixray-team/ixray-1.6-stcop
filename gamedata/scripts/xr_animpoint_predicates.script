@@ -130,69 +130,87 @@ function const_predicate_true(npc_id)
 	return true
 end
 
-function animpoint_predicate_bread(npc_id)
-	if(db.storage[npc_id] and db.storage[npc_id].object and eatable_visuals[db.storage[npc_id].object:get_visual_name()] and db.storage[npc_id].object:object("bread")) == true then
-		return true
+local attachable_props = {}
+
+function get_prop(npc, section)
+	if not npc then
+		return nil
 	end
-	return false
+
+	local owner = npc:section()
+	local allowed = attachable_props[owner]
+	if not allowed then
+		allowed = {}
+		local ini = system_ini()
+		if ini:line_exist(owner, "attachable_items") then
+			for _, name in ipairs(parse_names(ini:r_string(owner, "attachable_items"))) do
+				allowed[name] = true
+			end
+		end
+		attachable_props[owner] = allowed
+	end
+
+	if allowed[section] then
+		return npc:object(section)
+	end
+end
+
+local function has_prop(npc_id, section, visuals)
+	local storage = db.storage[npc_id]
+	local npc = storage and storage.object
+	return get_prop(npc, section) ~= nil and (not visuals or visuals[npc:get_visual_name()] == true)
+end
+
+function animpoint_predicate_bread(npc_id)
+	return has_prop(npc_id, "bread", eatable_visuals)
 end
 
 function animpoint_predicate_kolbasa(npc_id)
-	if(db.storage[npc_id] and db.storage[npc_id].object and eatable_visuals[db.storage[npc_id].object:get_visual_name()] and db.storage[npc_id].object:object("kolbasa")) then
-		return true
-	end
-	return false
+	return has_prop(npc_id, "kolbasa", eatable_visuals)
 end
 
 function animpoint_predicate_vodka(npc_id)
-	if(db.storage[npc_id] and db.storage[npc_id].object and eatable_visuals[db.storage[npc_id].object:get_visual_name()] and db.storage[npc_id].object:object("vodka")) then
-		return true
-	end
-	return false
+	return has_prop(npc_id, "vodka", eatable_visuals)
 end
 
 function animpoint_predicate_energy(npc_id)
-	if(db.storage[npc_id] and db.storage[npc_id].object and eatable_visuals[db.storage[npc_id].object:get_visual_name()] and db.storage[npc_id].object:object("energy_drink")) then
-		return true
-	end
-	return false
+	return has_prop(npc_id, "energy_drink", eatable_visuals)
 end
 
 function animpoint_predicate_guitar(npc_id, is_in_camp)
-	--printf("  predicate_guitar %s", npc_id)
-	--printf("		registred_camp %s", tostring(is_in_camp))
-	if is_in_camp == true and db.storage[npc_id] and db.storage[npc_id].object and db.storage[npc_id].object:object("guitar_a") then
-		--printf("  return true")
-		return true
-	end
-	--printf("  return false")
-	return false
+	return is_in_camp == true and has_prop(npc_id, "guitar_a")
 end
 
 function animpoint_predicate_harmonica(npc_id, is_in_camp)
-	--printf("  predicate_harmonica %s", npc_id)
-	--printf("		registred_camp %s", tostring(is_in_camp))
-	if is_in_camp == true and db.storage[npc_id] and db.storage[npc_id].object and harmonica_visuals[db.storage[npc_id].object:get_visual_name()] and db.storage[npc_id].object:object("harmonica_a") then
-		--printf("  return true")
-		return true
-	end
-	--printf("  return false")
-	return false
+	return is_in_camp == true and has_prop(npc_id, "harmonica_a", harmonica_visuals)
 end
 
+function has_animpoint_weapon(npc_id)
+	local storage = db.storage[npc_id]
+	local npc = storage and storage.object
+	local weapon = npc and npc:best_weapon()
+	if not weapon or not isWeapon(weapon) then
+		return false
+	end
+
+	local id = weapon:clsid()
+	return id ~= clsid.wpn_knife_s and id ~= clsid.wpn_grenade_f1_s and id ~= clsid.wpn_grenade_rgd5_s
+end
 
 function animpoint_predicate_weapon(npc_id)
-	if(db.storage[npc_id] and db.storage[npc_id].object) then
-			local smart = xr_gulag.get_npc_smart(db.storage[npc_id].object)
-			if(smart) then
-					for k,v in pairs(smart_table) do
-							if smart:name() == v then
-									return false
-							end
-					end
-			end
+	if not has_animpoint_weapon(npc_id) then
+		return false
 	end
-		return true
+
+	local smart = xr_gulag.get_npc_smart(db.storage[npc_id].object)
+	if smart then
+		for _, name in ipairs(smart_table) do
+			if smart:name() == name then
+				return false
+			end
+		end
+	end
+	return true
 end
 
 --------------------------------------------------------------------------------

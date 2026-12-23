@@ -59,6 +59,18 @@ u8 GrabMenuMode()
 	return (u8)(CurrentGameUI()->ActorMenu()->GetMenuMode());
 }
 
+// EMenuMode is exported as a plain number table, so the mode has to reach Lua as an int: a raw enum
+// would be pushed as an unregistered userdata and could not be compared with EMenuMode values.
+int ActorMenuGetMenuMode_script(CUIActorMenu* menu)
+{
+	if (menu == nullptr)
+	{
+		return (int)EMenuMode::mmUndefined;
+	}
+
+	return (int)menu->GetMenuMode();
+}
+
 void ActorMenuSetPartner_script(CUIActorMenu* menu, CScriptGameObject* GO)
 {
 	CInventoryOwner* io = GO->object().cast_inventory_owner();
@@ -371,11 +383,79 @@ void ActorMenu_ShowGamepadLegend(CUIActorMenu* menu, bool b)
 	menu->m_should_show_gamepad_legend = b;
 }
 
+bool CUIActorMenu::AutotestInventoryAction(EDDListType ListType, const char* Section, u16 Slot)
+{
+	if (!Core.ParamsData.test(ECoreParams::autotest) || !IsShown() || !Section || !*Section)
+	{
+		return false;
+	}
+
+	CUIDragDropListEx* Source = nullptr;
+	if (m_currMenuMode == mmTrade && m_pPartnerInvOwner && m_partner_trade)
+	{
+		if (m_pTradePartnerList->ItemsCount() || m_pTradeActorList->ItemsCount())
+		{
+			return false;
+		}
+		if (ListType == iPartnerTradeBag)
+		{
+			Source = m_pTradePartnerBagList;
+		}
+		else if (ListType == iActorBag)
+		{
+			Source = m_pTradeActorBagList;
+		}
+	}
+	else if (m_currMenuMode == mmInventory && ListType == iActorSlot && Slot <= LAST_SLOT)
+	{
+		Source = GetSlotList(Slot);
+	}
+	if (!Source)
+	{
+		return false;
+	}
+
+	for (u32 Index = 0; Index < Source->ItemsCount(); ++Index)
+	{
+		CUICellItem* Cell = Source->GetItemIdx(Index);
+		auto* Item = static_cast<CInventoryItem*>(Cell->m_pData);
+		if (!Item || xr_strcmp(Item->object().cNameSect().c_str(), Section))
+		{
+			continue;
+		}
+		if (ListType == iActorSlot)
+		{
+			return ToBag(Cell, false);
+		}
+		OnItemDbClick(Cell);
+		if (ListType == iPartnerTradeBag)
+		{
+			OnBtnPerformTradeBuy(nullptr, nullptr);
+		}
+		else
+		{
+			OnBtnPerformTradeSell(nullptr, nullptr);
+		}
+		return true;
+	}
+	return false;
+}
+
 #pragma optimize("s",on)
 void CUIActorMenu::script_register(lua_State *L)
 {
 	module(L)
 	[
+		class_< enum_exporter<EMenuMode> >("EMenuMode")
+			.enum_("EMenuMode")
+			[
+				value("mmUndefined", int(EMenuMode::mmUndefined)),
+				value("mmInventory", int(EMenuMode::mmInventory)),
+				value("mmTrade", int(EMenuMode::mmTrade)),
+				value("mmUpgrade", int(EMenuMode::mmUpgrade)),
+				value("mmDeadBodySearch", int(EMenuMode::mmDeadBodySearch))
+			],
+
 		class_< enum_exporter<EDDListType> >("EDDListType")
 			.enum_("EDDListType")
 			[
@@ -403,10 +483,11 @@ void CUIActorMenu::script_register(lua_State *L)
 				.def("IsShown", &CUIActorMenu::IsShown)
 				.def("ShowDialog", &CUIActorMenu::ShowDialog)
 				.def("HideDialog", &CUIActorMenu::HideDialog)
+				.def("AutotestInventoryAction", &CUIActorMenu::AutotestInventoryAction)
 				.def("ToSlot", &CUIActorMenu::ToSlotScript)
 				.def("ToBelt", &CUIActorMenu::ToBeltScript)
 				.def("SetMenuMode", &CUIActorMenu::SetMenuMode)
-				.def("GetMenuMode", &CUIActorMenu::GetMenuMode)
+				.def("GetMenuMode", &ActorMenuGetMenuMode_script)
 				.def("GetPartner", &ActorMenuGetPartner_script)
 				.def("GetInvBox", &ActorMenuGetInvbox_script)
 				.def("SetPartner", &ActorMenuSetPartner_script)

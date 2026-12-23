@@ -1227,7 +1227,13 @@ void CUIActorMenuBase::TakeAllCurrentItem(u32 item_amount)
 	CUIDragDropListEx* deadBodyList = GetListByType(iDeadBodyBag);
 	for (PIItem item : UIItemStack::CollectItems(root, item_amount))
 	{
-		if (!GetInventoryOwner()->inventory().CanTakeItem(item))
+		if (item->parent_id() == GetInventoryOwner()->object_id() || !GetInventoryOwner()->inventory().CanTakeItem(item))
+		{
+			break;
+		}
+
+		CUICellItem* SourceCell = UIItemStack::FindCell(root, item);
+		if (!SourceCell || !IsAllowTakeFromInvBox(SourceCell))
 		{
 			break;
 		}
@@ -1240,13 +1246,7 @@ void CUIActorMenuBase::TakeAllCurrentItem(u32 item_amount)
 		}
 		else
 		{
-			CUICellItem* child_cell = UIItemStack::FindCell(root, item);
-			if (child_cell == nullptr)
-			{
-				break;
-			}
-
-			taken_cell = root->PopChild(child_cell);
+			taken_cell = root->PopChild(SourceCell);
 			move_item_from_to(item->parent_id(), GetInventoryOwner()->object_id(), item->object_id());
 		}
 

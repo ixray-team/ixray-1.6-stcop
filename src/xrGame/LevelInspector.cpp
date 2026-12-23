@@ -519,7 +519,17 @@ LevelInspector::LevelInspector(bool hm) : hud_mode(hm)
 		CImGuiManager::Instance().Subscribe("LevelInspector", CImGuiManager::ERenderPriority::eMedium, [this]()
 		{
 			static bool& isOpen = Engine.External.EditorStates[static_cast<u8>(EditorUI::LevelInspector)];
-			if (!isOpen) return;
+			if (!isOpen)
+			{
+				if (SurfacePicker)
+				{
+					SurfacePicker.reset();
+					SurfaceHits.clear();
+				}
+				SurfaceUnavailable = false;
+				return;
+			}
+			bool SurfaceActive = false;
 
 			ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, kGeneralAlphaLevelForImGuiWindows));
 			ImGui::Begin("Level Inspector", &isOpen);
@@ -558,6 +568,17 @@ LevelInspector::LevelInspector(bool hm) : hud_mode(hm)
 
 					ImGui::Separator();
 					ImGui::CheckboxFlags("Draw Selected", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_SELECTION);
+					ImGui::EndTabItem();
+				}
+
+				if (ImGui::BeginTabItem("Surface"))
+				{
+					SurfaceActive = true;
+					DrawSurfaceTab();
+					if (SurfacePicker)
+					{
+						SurfacePicker->SetDynamicCapture(SurfaceDynamic && !SurfacePinned && g_pGameLevel && g_pGameLevel->bReady, SurfacePoint);
+					}
 					ImGui::EndTabItem();
 				}
 
@@ -746,6 +767,15 @@ LevelInspector::LevelInspector(bool hm) : hud_mode(hm)
 				ImGui::EndTabBar();
 			}
 
+			if (!SurfaceActive || !isOpen)
+			{
+				if (SurfacePicker)
+				{
+					SurfacePicker.reset();
+					SurfaceHits.clear();
+				}
+				SurfaceUnavailable = false;
+			}
 			ImGui::End();
 			ImGui::PopStyleColor();
 		});
@@ -800,6 +830,229 @@ ICF u32 positionToColorWithAlpha(const Fvector& C)
 #endif
 }
 
+void LevelInspector::UpdateSurface()
+{
+	if (SurfacePinned || SurfaceFrame == Device.dwFrame)
+	{
+		return;
+	}
+	SurfaceFrame = Device.dwFrame;
+	const auto& Origin = Device.vCameraPosition;
+	float Scale;
+	const Fvector Direction = SurfacePoint.Direction(Device.mView, Device.mProject, Scale);
+	const float Near = Device.fViewportNear * Scale;
+	const float Far = g_pGamePersistent->Environment().CurrentEnv->far_plane * Scale;
+	SurfaceLayer = 0;
+	if (!SurfaceOrigin.similar(Origin, EPS_S) || !SurfaceDirection.similar(Direction, EPS_S) ||
+		SurfaceNear != Near || SurfaceFar != Far)
+	{
+		SurfaceOrigin = Origin;
+		SurfaceDirection = Direction;
+		SurfaceNear = Near;
+		SurfaceFar = Far;
+		SurfacePicker->Trace(Origin, Direction, SurfaceNear, Far, SurfaceHits);
+		SurfaceCollision.ray_options(CDB::OPT_ONLYNEAREST);
+		SurfaceCollision.ray_query(g_pGameLevel->ObjectSpace.GetStaticModel(), Origin, Direction, Far);
+	}
+	else
+	{
+		// Objects can move through a stationary ray. Keep the cached level hits.
+		SurfaceHits.erase(std::remove_if(SurfaceHits.begin(), SurfaceHits.end(), [](const LevelSurfaceHit& Hit)
+		{
+			return Hit.Source != SurfaceSource::Level;
+		}), SurfaceHits.end());
+	}
+
+	if (SurfaceDynamic)
+	{
+		const auto StaticCount = SurfaceHits.size();
+		SurfacePicker->AppendDynamicHits(SurfaceHits);
+		if (SurfaceHits.size() != StaticCount)
+		{
+			std::sort(SurfaceHits.begin(), SurfaceHits.end(), [](const LevelSurfaceHit& A, const LevelSurfaceHit& B)
+			{
+				const bool HudA = A.Source == SurfaceSource::Hud;
+				const bool HudB = B.Source == SurfaceSource::Hud;
+				return HudA != HudB ? HudA : A.Distance < B.Distance;
+			});
+		}
+	}
+}
+
+namespace
+{
+	void DrawSurfacePhysics(const SGameMtl& Material)
+	{
+		ImGui::Text("Friction %.3f   Damping %.3f   Spring %.3f", Material.fPHFriction, Material.fPHDamping, Material.fPHSpring);
+		ImGui::Text("Bounce %.3f   Density %.3f   Flotation %.3f", Material.fPHBouncing, Material.fDensityFactor, Material.fFlotationFactor);
+		ImGui::Text("Shoot %.3f   Visibility %.3f   Sound %.3f", Material.fShootFactor, Material.fVisTransparencyFactor, Material.fSndOcclusionFactor);
+		ImGui::Text("Passable %s   Liquid %s   Flags 0x%08X", Material.Flags.test(SGameMtl::flPassable) ? "yes" : "no",
+			Material.Flags.test(SGameMtl::flLiquid) ? "yes" : "no", Material.Flags.get());
+	}
+}
+
+void LevelInspector::DrawSurfaceTab()
+{
+	if (!g_pGameLevel || !g_pGameLevel->bReady)
+	{
+		ImGui::TextDisabled("Waiting for level geometry");
+		return;
+	}
+	if (!SurfacePicker && !SurfaceUnavailable)
+	{
+		SurfaceHits.clear();
+		SurfaceCollision.r_clear();
+		SurfaceLayer = 0;
+		SurfacePicker = Render->CreateLevelSurfacePicker();
+		SurfaceUnavailable = !SurfacePicker;
+		SurfacePinned = false;
+		SurfaceFar = 0.f;
+		SurfacePoint = {};
+		SurfaceFrame = u32(-1);
+	}
+	if (!SurfacePicker)
+	{
+		ImGui::TextDisabled("Surface inspection unavailable");
+		return;
+	}
+	if (!SurfacePicker->HasLevelGeometry())
+	{
+		ImGui::TextDisabled("Static level geometry unavailable");
+	}
+
+	UpdateSurface();
+	ImGui::TextWrapped("Shift + click in the scene to aim. HUD hits come first. Both sides count, including transparent pixels.");
+	const auto& Pos = ImGui::GetMainViewport()->Pos;
+	const auto& IO = ImGui::GetIO();
+	const float X = (IO.MousePos.x - Pos.x) / Device.TargetWidth;
+	const float Y = (IO.MousePos.y - Pos.y) / Device.TargetHeight;
+	if (CImGuiManager::Instance().IsCapturingInputs() && IO.KeyShift && ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
+		!ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow) && X >= 0.f && X <= 1.f && Y >= 0.f && Y <= 1.f)
+	{
+		SurfacePoint = {2.f * X - 1.f, 1.f - 2.f * Y};
+		SurfacePinned = false;
+	}
+	if (ImGui::SmallButton("Center ray"))
+	{
+		SurfacePoint = {};
+		SurfacePinned = false;
+	}
+	ImGui::SameLine();
+	if (ImGui::Checkbox("Dynamic objects", &SurfaceDynamic))
+	{
+		SurfacePinned = false;
+	}
+	ImGui::Checkbox("Pin ray", &SurfacePinned);
+	ImGui::SameLine();
+	ImGui::Checkbox("Highlight triangle", &SurfaceHighlight);
+	if (!SurfacePinned)
+	{
+		const ImVec2 Point(Pos.x + (1.f + SurfacePoint.X) * Device.TargetWidth * 0.5f, Pos.y + (1.f - SurfacePoint.Y) * Device.TargetHeight * 0.5f);
+		auto* Overlay = ImGui::GetForegroundDrawList(ImGui::GetMainViewport());
+		Overlay->AddCircle(Point, 4.f, IM_COL32_BLACK, 12, 3.f);
+		Overlay->AddCircle(Point, 4.f, IM_COL32(255, 218, 32, 255), 16, 1.5f);
+	}
+
+	if (SurfaceCollision.r_count())
+	{
+		const auto& Collision = *SurfaceCollision.r_begin();
+		const auto* Material = Collision.material < GMLib.CountMaterial() ? GMLib.GetMaterialByIdx(u16(Collision.material)) : nullptr;
+		ImGui::TextWrapped("Nearest static CForm   %.3f m   %s", Collision.range, Material ? *Material->m_Name : "-");
+		if (Material && ImGui::TreeNode("Collision settings"))
+		{
+			ImGui::Text("Triangle %d   Sector %u   Material %d", Collision.id, u32(Collision.sector), Material->ID);
+			DrawSurfacePhysics(*Material);
+			ImGui::TreePop();
+		}
+	}
+	else
+	{
+		ImGui::TextDisabled("No static CForm hit");
+	}
+
+	ImGui::Separator();
+	if (SurfaceHits.empty())
+	{
+		ImGui::TextDisabled("No mesh hit");
+		return;
+	}
+
+	if (SurfaceHits.size() > 1)
+	{
+		const int Count = int(SurfaceHits.size());
+		int Layer = SurfaceLayer + 1;
+		ImGui::BeginDisabled(Layer == 1);
+		if (ImGui::ArrowButton("##Nearer", ImGuiDir_Left))
+		{
+			--Layer;
+		}
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+		ImGui::BeginDisabled(Layer == Count);
+		if (ImGui::ArrowButton("##Deeper", ImGuiDir_Right))
+		{
+			++Layer;
+		}
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+		ImGui::Text("Mesh hit %d / %d", Layer, Count);
+		if (Layer != SurfaceLayer + 1)
+		{
+			SurfaceLayer = Layer - 1;
+			SurfacePinned = true;
+		}
+	}
+	const auto& Hit = SurfaceHits[SurfaceLayer];
+	if (Hit.Source == SurfaceSource::Level)
+	{
+		ImGui::Text("Level visual %u   Triangle %u   %.3f m", Hit.Visual, Hit.Triangle, Hit.Distance);
+	}
+	else
+	{
+		ImGui::Text("%s   Triangle %u   %.3f m", Hit.Source == SurfaceSource::Hud ? "HUD" : "Dynamic", Hit.Triangle, Hit.Distance);
+	}
+	if (Hit.BoneName.size())
+	{
+		ImGui::TextWrapped("Dominant bone   %s", *Hit.BoneName);
+		if (Hit.BoneMaterial < GMLib.CountMaterial())
+		{
+			const auto* Material = GMLib.GetMaterialByIdx(Hit.BoneMaterial);
+			if (Material && ImGui::TreeNode("Bone material", "Bone material   %s", *Material->m_Name))
+			{
+				DrawSurfacePhysics(*Material);
+				ImGui::TreePop();
+			}
+		}
+	}
+	ImGui::Text("XYZ   %.3f   %.3f   %.3f", Hit.Position.x, Hit.Position.y, Hit.Position.z);
+	SurfacePicker->DrawMaterial(Hit);
+}
+
+void LevelInspector::DrawSurface()
+{
+	if (!SurfacePicker || !g_pGameLevel || !g_pGameLevel->bReady || !CImGuiManager::Instance().IsGUIRendering())
+	{
+		return;
+	}
+	UpdateSurface();
+	if (SurfaceHighlight && !SurfaceHits.empty())
+	{
+		const auto& Hit = SurfaceHits[SurfaceLayer];
+		const auto& V = Hit.Vertices;
+		const bool Hud = Hit.Source == SurfaceSource::Hud;
+		auto& Target = Hud ? *hud_prims : *this;
+		Target.tris.push_back({V[0], V[1], V[2], color_rgba(255, 184, 20, 85)});
+		for (int Edge = 0; Edge < 3; ++Edge)
+		{
+			Target.lines.push_back({V[Edge], V[(Edge + 1) % 3], color_rgba(255, 218, 32, 255)});
+		}
+		if (Hud && !m_flags.test(ESCENE_FLAGS::ESF_DRAW_HUD))
+		{
+			hud_prims->OnRender();
+		}
+	}
+}
+
 void LevelInspector::OnRender()
 {
 	PROF_EVENT(__FUNCTION__);
@@ -819,6 +1072,7 @@ void LevelInspector::OnRender()
 	}
 	else
 	{
+		DrawSurface();
 		Pold = Device.mProject;
 		FTold = Device.mFullTransform;
 		Vold = Device.mView;

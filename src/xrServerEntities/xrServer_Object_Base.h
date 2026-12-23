@@ -118,6 +118,7 @@ public:
 #endif
 	virtual bool					Net_Relevant			(){return false;}; // !!!! WARNING!!!
 	//
+	void UseCurrentSpawnFormat();
 	virtual void			Spawn_Write				(NET_Packet &tNetPacket, bool bLocal);
 	virtual bool			Spawn_Read				(NET_Packet &tNetPacket);
 	virtual const char*			name					() const override;

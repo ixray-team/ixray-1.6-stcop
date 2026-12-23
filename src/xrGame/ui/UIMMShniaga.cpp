@@ -8,6 +8,7 @@
 #include "MMSound.h"
 #include "game_base_space.h"
 #include "../Level.h"
+#include "../game_cl_single.h"
 #include "object_broker.h"
 #include "../Actor.h"
 #include "../saved_game_wrapper.h"
@@ -121,6 +122,41 @@ void CUIMMShniaga::OnDeviceReset()
 {
 }
 
+namespace
+{
+	constexpr const char* DifficultyButtons[egdCount] = { "btn_novice", "btn_stalker", "btn_veteran", "btn_master" };
+
+	xr_vector<int> DifficultyButtonOrder(CUIXml& Xml, int Size)
+	{
+		int Nodes[egdCount];
+		std::fill(std::begin(Nodes), std::end(Nodes), -1);
+		xr_vector<int> Order;
+		for (int Index = 0; Index < Size; ++Index)
+		{
+			const char* Name = Xml.ReadAttrib("btn", Index, "name");
+			const auto Button = std::find_if(std::begin(DifficultyButtons), std::end(DifficultyButtons),
+				[Name](const char* Value) { return xr_strcmp(Name, Value) == 0; });
+			if (Button == std::end(DifficultyButtons))
+			{
+				Order.push_back(Index);
+			}
+			else
+			{
+				Nodes[Button - DifficultyButtons] = Index;
+			}
+		}
+		for (u32 Index = g_GameDifficultySettings.Count; Index > 0; --Index)
+		{
+			const int Node = Nodes[g_GameDifficultySettings.Available[Index - 1].id];
+			if (Node >= 0)
+			{
+				Order.insert(Order.begin(), Node);
+			}
+		}
+		return Order;
+	}
+}
+
 void CUIMMShniaga::CreateList(xr_vector<CUIStatic*>& lst, CUIXml& xml_doc, const char* path)
 {
 	CGameFont* pF;
@@ -138,8 +174,12 @@ void CUIMMShniaga::CreateList(xr_vector<CUIStatic*>& lst, CUIXml& xml_doc, const
 
 	CUIStatic* st;
 
-	for (int i = 0; i < nodes_num; ++i)
-	{		
+	const bool NewGame = &lst == &m_buttons_new && g_GameDifficultySettings.HasCustomList();
+	const auto Order = NewGame ? DifficultyButtonOrder(xml_doc, nodes_num) : xr_vector<int>{};
+	const int Count = NewGame ? static_cast<int>(Order.size()) : nodes_num;
+	for (int Index = 0; Index < Count; ++Index)
+	{
+		const int i = NewGame ? Order[Index] : Index;
 		st							= new CUIStatic();
 		st->SetWndPos				(Fvector2().set(0,0));
 		st->SetWndSize				(Fvector2().set(m_view->GetDesiredChildWidth(), button_height));
@@ -214,6 +254,10 @@ void CUIMMShniaga::ShowMain()
 
 void CUIMMShniaga::ShowNewGame()
 {
+	if (m_buttons_new.empty())
+	{
+		return;
+	}
 	m_page = epi_new_game;
     m_view->Clear();
 	for (u32 i = 0; i<m_buttons_new.size(); i++)
@@ -335,7 +379,22 @@ bool CUIMMShniaga::OnMouseAction(float x, float y, EUIMessages mouse_action)
 
 void CUIMMShniaga::OnBtnClick(){
 	if (0 == xr_strcmp("btn_new_game", m_selected->WindowName()))
+	{
+		if (g_GameDifficultySettings.Count == 1)
+		{
+			const char* Name = DifficultyButtons[g_GameDifficultySettings.Default];
+			for (auto* Button : m_buttons_new)
+			{
+				if (xr_strcmp(Name, Button->WindowName()) == 0)
+				{
+					GetMessageTarget()->SendMessage(Button, BUTTON_CLICKED);
+					ProcessEvent(E_Finalize);
+					return;
+				}
+			}
+		}
 		ShowNewGame();
+	}
 	else if (0 == xr_strcmp("btn_new_back", m_selected->WindowName()))
 		ShowMain();
 	else

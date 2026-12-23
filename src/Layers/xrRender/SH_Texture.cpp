@@ -52,6 +52,7 @@ void CTexture::surface_set(IRHISurface* surf)
 
 	pSurface = surf;
 	m_pSRView = nullptr;
+	IsExternalSurface = surf != nullptr;
 
 	if (pSurface)
 	{
@@ -122,6 +123,38 @@ IRHISurface* CTexture::surface_get()
 	}
 	return pSurface;
 }
+
+#ifdef USE_DX11
+void CTexture::SetSurfaceFromTexture(CTexture* Source)
+{
+	if (Source && Source->flags.bLoadedAsStaging)
+	{
+		Source->ProcessStaging();
+	}
+
+	auto* Surface = Source ? Source->pSurface : nullptr;
+	auto* View = Surface ? Source->m_pSRView : nullptr;
+	if (pSurface == Surface && m_pSRView == View)
+	{
+		return;
+	}
+
+	// Retain the source's view instead of recreating one for the same texture each frame.
+	if (Surface)
+	{
+		Surface->AddRef();
+	}
+	if (View)
+	{
+		View->AddRef();
+	}
+	_RELEASE(m_pSRView);
+	_RELEASE(pSurface);
+	pSurface = Surface;
+	IsExternalSurface = Surface != nullptr;
+	m_pSRView = View;
+}
+#endif
 
 void CTexture::PostLoad	()
 {
@@ -195,6 +228,7 @@ void CTexture::ProcessStaging()
 	pSurface = nullptr;
 
 	surface_set(pTargetSurface);
+	IsExternalSurface = false;
 
 	_RELEASE(pTargetSurface);
 }
@@ -317,6 +351,11 @@ void CTexture::Preload	()
 {
 	m_bumpmap = DEV->m_textures_description.GetBumpName(cName);
 	m_material = DEV->m_textures_description.GetMaterial(cName);
+}
+
+bool CTexture::CanReloadFromFile()
+{
+	return flags.bLoaded && can_unload && cName.size() != 0 && !strchr(*cName, '$') && !IsExternalSurface && !flags.bUser && !pAVI && !pTheora && seqDATA.empty();
 }
 
 void CTexture::Load()
@@ -488,11 +527,12 @@ void CTexture::Load()
 	else
 	{
 		// Normal texture
+		const char* FileName = DEV->ResolveTexture(*cName);
 		u32	mem = 0;
 #ifdef USE_DX11
-		pSurface = ::RImplementation.texture_load(*cName, mem, true);
+		pSurface = ::RImplementation.texture_load(FileName, mem, true);
 #else
-		IDirect3DBaseTexture9* baseTexture = ::RImplementation.texture_load(*cName, mem);
+		IDirect3DBaseTexture9* baseTexture = ::RImplementation.texture_load(FileName, mem);
 		if (baseTexture) {
 			// Create RHITextureDesc for the loaded texture
 			RHITextureDesc rhiDesc;

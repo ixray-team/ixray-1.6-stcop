@@ -47,6 +47,7 @@ protected:
 	CUIStatic*				m_custom_text;
 	Fvector2				m_custom_text_pos;
 	CUIStatic*				m_custom_mark;
+	CUIStatic*				QuestMark = nullptr;
 	CUIStatic*				m_filter_icon;
 	Fvector2				m_custom_mark_pos;
 	xr_vector<CUIProgressBar*> m_pCellsConditions;

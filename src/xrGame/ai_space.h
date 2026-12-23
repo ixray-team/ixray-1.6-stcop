@@ -11,6 +11,7 @@
 class CGameGraph;
 class CGameLevelCrossTable;
 class CLevelGraph;
+class CLevelPathSearch;
 class CGraphEngine;
 class CEF_Storage;
 class CALifeSimulator;
@@ -40,6 +41,7 @@ private:
 	CPatrolPathStorage					*m_patrol_path_storage;
 	moving_objects						*m_moving_objects;
 	doors::manager						*m_doors_manager;
+	CLevelPathSearch* LevelPathSearch = nullptr;
 
 private:
 			void						load					(const char* level_name);
@@ -59,6 +61,7 @@ public:
 	IC		IGameGraph					*get_game_graph			() const;
 	IC		ILevelGraph					&level_graph			() const;
 	IC		const ILevelGraph			*get_level_graph		() const;
+	CLevelPathSearch& GetLevelPathSearch();
 			const IGameLevelCrossTable	&cross_table			() const;
 			const IGameLevelCrossTable	*get_cross_table		() const;
 	IC		const CPatrolPathStorage	&patrol_paths			() const;
@@ -81,3 +84,4 @@ IC	CAI_Space	&ai	();
 extern CAI_Space *g_ai_space;
 
 #include "ai_space_inline.h"
+

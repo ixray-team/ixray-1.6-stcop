@@ -108,6 +108,7 @@ public:
 
 	virtual const char*				GetPatrolPathName		();
 			bool				bfScriptAnimation		();
+			void				OnScriptAnimationEnd();
 			u32					GetActionCount			() const;
 	const CScriptEntityAction	*GetActionByIndex		(u32 action_index) const;
 

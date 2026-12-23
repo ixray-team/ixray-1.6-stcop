@@ -1,5 +1,7 @@
 #include "StdAfx.h"
 #include "HudPdaAnimator.h"
+#include "WorldTorso.h"
+#include "../Include/xrRender/KinematicsAnimated.h"
 #include "UIGameCustom.h"
 #include "Inventory.h"
 #include "InventoryWeaponSlotLayout.h"
@@ -19,6 +21,81 @@ CHudPdaAnimator::CHudPdaAnimator(CHudAnimatorManager* manager, const shared_str&
 {
 	m_section = section;
 	Load();
+}
+
+CHudPdaAnimator::~CHudPdaAnimator()
+{
+	if (WorldModel)
+	{
+		::Render->model_Delete(WorldModel);
+	}
+}
+
+void CHudPdaAnimator::PlayWorldMotion(u8 State)
+{
+	if (State == eShowing && !WorldModel && !g_dedicated_server && WorldTorso::IsConfigured())
+	{
+		constexpr const char* Section = "world_torso_pda";
+		if (!pSettings->section_exist(Section))
+		{
+			return;
+		}
+		const char* Visual = READ_IF_EXISTS(pSettings, r_string, Section, "visual", nullptr);
+		if (!Visual || !*Visual || !FS.exist("$game_meshes$", Visual))
+		{
+			return;
+		}
+
+		WorldBone = READ_IF_EXISTS(pSettings, r_string, Section, "bone", "bip01_l_hand");
+		const Fvector Angles = READ_IF_EXISTS(pSettings, r_fvector3, Section, "orientation", zero_vel);
+		WorldOffset.setHPB(VPUSH(Fvector(Angles).mul(PI / 180.0f)));
+		WorldOffset.translate_over(READ_IF_EXISTS(pSettings, r_fvector3, Section, "position", zero_vel));
+		WorldModel = ::Render->model_Create(Visual);
+	}
+
+	if (!WorldModel || (State != eShowing && State != eHiding && State != eIdle))
+	{
+		return;
+	}
+
+	if (auto* Animated = WorldModel->dcast_PKinematicsAnimated())
+	{
+		const char* Clip = State == eShowing ? "pda_draw" : State == eHiding ? "pda_holster" : "pda_idle";
+		const MotionID Motion = Animated->ID_Cycle_Safe(Clip);
+		if (Motion)
+		{
+			Animated->PlayCycle(Motion, false);
+		}
+	}
+}
+
+IRenderVisual* CHudPdaAnimator::WorldVisual(Fmatrix& Transform) const
+{
+	if (!WorldModel || m_manager->CurrentAnimator() != this || GetState() == eHidden)
+	{
+		return nullptr;
+	}
+	auto* Owner = m_manager->Parent();
+	if (!Owner->g_Alive() || !Owner->Visual())
+	{
+		return nullptr;
+	}
+	auto* Skeleton = Owner->Visual()->dcast_PKinematics();
+	if (!Skeleton)
+	{
+		return nullptr;
+	}
+	const u16 Bone = Skeleton->LL_BoneID(WorldBone.c_str());
+	if (Bone == BI_NONE)
+	{
+		return nullptr;
+	}
+
+	Fmatrix Hand;
+	Skeleton->Bone_GetAnimPos(Hand, Bone, u8(-1), false);
+	Transform.mul_43(Hand, WorldOffset);
+	Transform.mulA_43(Owner->XFORM());
+	return WorldModel;
 }
 
 void CHudPdaAnimator::Load()
@@ -79,7 +156,7 @@ void CHudPdaAnimator::Update()
 	{
 		m_manager->SetTargetAnimator(this);
 		bool wpn_hide = !g_player_hud->attached_item(0) && !m_manager->Parent()->inventory().ActiveItem() && !m_manager->Parent()->inventory().GetNextActiveSlot() && !m_manager->Parent()->inventory().GetActiveSlot();
-		if (wpn_hide && g_player_hud->GetAnimator() == nullptr && !g_player_hud->attached_item(1))
+		if (wpn_hide && g_player_hud->GetAnimator() == nullptr && !g_player_hud->attached_item(1) && !g_player_hud->IsBareVisible())
 		{
 			m_bNeedActivated = false;
 			SetState(eShowing);
@@ -234,6 +311,7 @@ void CHudPdaAnimator::OnAnimationEnd(u8 state)
 void CHudPdaAnimator::OnStateSwitch(u8 state)
 {
 	m_current_state = state;
+	PlayWorldMotion(state);
 
 	if (state != eIdle)
 	{
@@ -429,6 +507,7 @@ bool CHudPdaAnimator::SwitchZoom()
 	{
 		m_bIsZoomed = true;
 		m_bIsEnabled = true;
+		m_bSwitchSprint = false;
 		SetState(eAimStart);
 	}
 

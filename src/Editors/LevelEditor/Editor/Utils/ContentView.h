@@ -1,4 +1,5 @@
 #pragma once
+#include "UIListNavigation.h"
 #include <fswatcher/filewatch.hpp>
 
 #include "ThmProperties.h"
@@ -84,6 +85,9 @@ public:
 private:
 	void CollectAllFolder();
 	void DrawFolderNode(FolderNode& Node);
+	void SelectFolder(const FolderNode& Node);
+	UIListNavigation::Rows<FolderNode*> FolderNavigation;
+	UIListNavigation::Rows<xr_path> FileNavigation;
 	void DrawFolderTree();
 	void DrawLayout();
 	bool DrawItem(const FileOptData& FilePath, size_t& HorBtnIter, const size_t IterCount);

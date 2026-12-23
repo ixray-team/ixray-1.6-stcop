@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include "WorldTorso.h"
+
 #include "stalker_animation_state.h"
 #include "stalker_animation_names.h"
 
@@ -19,6 +21,7 @@ public:
 	using HEAD_ANIMATIONS = CAniFVector<CStalkerAnimationNames::ECollectionType::Head>;
 
 public:
+	WorldTorso World;
 	PART_ANIMATIONS		m_part_animations;
 	HEAD_ANIMATIONS		m_head_animations;
 	GLOBAL_ANIMATIONS	m_global_animations;

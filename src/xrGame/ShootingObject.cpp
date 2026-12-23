@@ -15,6 +15,7 @@
 #include "Level_Bullet_Manager.h"
 #include "game_cl_single.h"
 #include "ParticlesObject.h"
+#include "ShellManager.h"
 
 #define HIT_POWER_EPSILON 0.05f
 #define WALLMARK_SIZE 0.04f
@@ -253,48 +254,68 @@ void CShootingObject::StartShellParticle(const Fvector& parent_vel)
 	ShellParticles.push_back(m_pShellParticles);
 }
 
-void CShootingObject::StartShellEjection(const Fvector& parent_vel, const shared_str& section)
+void CShootingObject::StartShellEjection(const Fvector& ParentVelocity, const shared_str& Section)
 {
-	if (!section.size() || !pSettings->section_exist(section))
+	StartShellEjection(ParentVelocity, Section, GetShellEjectionPoint(), m_vShellDir,
+		m_fShellEjectionSpeed, m_fShellEjectionDispersionAngle);
+}
+
+void CShootingObject::StartShellEjection(const Fvector& ParentVelocity, const shared_str& Section, const Fvector& Position,
+	const Fvector& Direction, float Speed, float Dispersion)
+{
+	Fmatrix Pose = get_ParticlesXFORM();
+	Pose.c = Position;
+	Fvector WorldDirection;
+	Pose.transform_dir(WorldDirection, Direction);
+	WorldDirection.normalize_safe();
+	SpawnShell(Section, {.Pose = Pose, .LinearVelocity = ParentVelocity, .Direction = WorldDirection,
+		.Speed = Speed, .Dispersion = Dispersion, .RefreshPoint = true});
+}
+
+void CShootingObject::SpawnShell(const shared_str& Section, const ShellSpawnParams& Params)
+{
+	if (!Section.size() || !pSettings->section_exist(Section))
 	{
-		Msg("! [%s]: shell section '%s' doesn't exist", __FUNCTION__, section.size() ? section.c_str() : "<empty>");
+		Msg("! [%s]: shell section '%s' doesn't exist", __FUNCTION__, Section.size() ? Section.c_str() : "<empty>");
 		return;
 	}
 
-	Fmatrix xform_shell_point = get_ParticlesXFORM();
-	xform_shell_point.c.set(GetShellEjectionPoint());
-
-	Fvector eject_dir;
-	xform_shell_point.transform_dir(eject_dir, m_vShellDir);
-	eject_dir.normalize_safe();
-
-	CSE_Abstract* o = F_entity_Create(*section);
+	CSE_Abstract* o = F_entity_Create(*Section);
 	if (!o)
 	{
-		Msg("! [%s]: can't create shell from section '%s'", __FUNCTION__, section.c_str());
+		Msg("! [%s]: can't create shell from section '%s'", __FUNCTION__, Section.c_str());
 		return;
 	}
 
-	xform_shell_point.getXYZ(o->o_Angle);
-	o->o_Position.set(xform_shell_point.c);
+	Params.Pose.getXYZ(o->o_Angle);
+	o->o_Position.set(Params.Pose.c);
 	o->ID = o->ID_Phantom;
 	o->ID_Parent = o->ID_Phantom;
 
-	if (CSE_Shell* se_shell = smart_cast<CSE_Shell*>(o))
+	if (CSE_Shell* Shell = smart_cast<CSE_Shell*>(o))
 	{
-		if (CObject* weapon = smart_cast<CObject*>(this))
+		const CObject* Weapon = smart_cast<CObject*>(this);
+		Shell->weapon_id = Params.RefreshPoint && Weapon ? Weapon->ID() : ALife::INVALID_OBJECT_ID;
+		if (!Params.RefreshPoint && Weapon && !g_dedicated_server)
 		{
-			se_shell->weapon_id = weapon->ID();
+			// Keep the weapon available without replacing the sampled pose.
+			Level().ShellManager().RememberSource(Section, Params.Pose.c, Weapon->ID());
 		}
-		se_shell->eject_dir = eject_dir;
-		se_shell->parent_vel = parent_vel;
-		se_shell->eject_speed = m_fShellEjectionSpeed;
-		se_shell->eject_dispersion_angle = m_fShellEjectionDispersionAngle;
+
+		Shell->eject_speed = Params.Speed;
+		const bool ExplicitVelocities = CShell::HasExplicitVelocities(Shell->weapon_id, Params.Speed);
+		Shell->eject_dir = ExplicitVelocities ? Params.AngularVelocity : Params.Direction;
+		Shell->parent_vel = Params.LinearVelocity;
+		Shell->eject_dispersion_angle = Params.Dispersion;
 	}
 
 	NET_Packet p;
 	o->Spawn_Write(p, true);
 	Level().Send(p, net_flags(true));
+
+	Level().ClientReceive();
+	Level().ProcessGameEvents();
+
 	F_entity_Destroy(o);
 }
 

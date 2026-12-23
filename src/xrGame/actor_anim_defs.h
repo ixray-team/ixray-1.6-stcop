@@ -1,5 +1,7 @@
 #pragma once
 
+#include "WorldTorso.h"
+
 #include "../Include/xrRender/KinematicsAnimated.h"
 
 struct SAnimState
@@ -71,8 +73,32 @@ struct SActorSprintState
 	void Create		(IKinematicsAnimated* K);
 };
 
+class CActor;
+class IRenderVisual;
+
+class WorldHandProp
+{
+	IRenderVisual* Model = nullptr;
+	shared_str Profile;
+	shared_str Bone;
+	Fmatrix Offset;
+	Fvector2 Window;
+	bool Visible = false;
+
+public:
+	WorldHandProp() = default;
+	WorldHandProp(const WorldHandProp&) = delete;
+	WorldHandProp& operator=(const WorldHandProp&) = delete;
+	~WorldHandProp();
+	void Update(const char* Section, float Phase);
+	IRenderVisual* Visual(CActor& Owner, Fmatrix& Transform) const;
+};
+
 struct SActorMotions
 {
+	WorldHandProp HandProp;
+	WorldTorso World;
+	bool FlashlightGrip = false;
 	MotionID			m_dead_stop;
 	SActorState			m_normal;
 	SActorState			m_crouch;
@@ -99,5 +125,3 @@ struct SActorVehicleAnims
 						SActorVehicleAnims				();
 	void				Create							(IKinematicsAnimated* K);
 };
-
-

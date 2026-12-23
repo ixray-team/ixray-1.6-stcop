@@ -8,6 +8,7 @@ function se_sim_faction:__init (section) super (section)
 	--callstack()
 
 	--' Свойства группировки.
+	self.squad_population = 0
 	self.squad_population_max = 0 --'Максимальное количество отрядов, которая группировка может иметь.
 	self.resource_level = 0		--' Уровень обеспеченности группировки. Влияет на качество сталкеров.
 	self.glory_level = 0		--' Уровень известности группировки. Влияет на приток молодых бойцов.
@@ -91,9 +92,10 @@ function se_sim_faction:read_params()
 
 	self.player_name = utils.cfg_get_string(ini, "faction", "name", self, true, "")
 
-
 	--' Вычитываем основные свойства группировки
 	self.setting_ini = ini_file(utils.cfg_get_string(ini, "faction", "settings", self, true, ""))
+	sim_board.faction_cluster[self.player_name] = utils.cfg_get_number(self.setting_ini, "settings", "war_cluster", self, false)
+	sim_board.sim_fight[self.player_name] = utils.cfg_get_string(self.setting_ini, "settings", "war_enemy", self, false, "")
 	--' Заполняем спон секции в зависимости от техуровня группировки.
 	local i = 0
 	while self.setting_ini:line_exist("spawn_by_resource", tostring(i)) do
@@ -243,12 +245,16 @@ function se_sim_faction:update()
 		 (last_spawn_time == nil or
 			current_game_time:diffSec(last_spawn_time) >= current_expansion_level.respawn_idle_time)
 	then
-		local squad_population = #self.squads
+		local squad_population = self.squad_population
 		local squad_population_max = self.squad_population_max
 		local is_spawned = false
 		--printf("TRY TO SPAWN %s, curr %s max %s", self.player_name, squad_population, squad_population_max)
 		if squad_population < squad_population_max then
-			for i=squad_population,squad_population_max do
+			for i = squad_population + 1, squad_population_max do
+				-- Spawning a squad may change the expansion stage and its population limit.
+				if i > self.squad_population_max then
+					break
+				end
 				--' Ищем место для спауна.
 				local spawn_smart = self.board:get_spawn_smart(self)
 				if spawn_smart ~= nil then
@@ -390,6 +396,10 @@ function se_sim_faction:calculate_total_squads()
 end
 --' Просчет мозгов группировки.
 function se_sim_faction:faction_brain_update(after_load)
+	if not after_load and self.board.pending_war_updates then
+		self.board.pending_war_updates[self.player_name] = self
+		return
+	end
 	if after_load ~= true then
 		self.brain:calculate_current_expansion()
 	else
@@ -678,29 +688,27 @@ function se_sim_faction:unregister_squad(squad)
 --		printf("  %s: %s", k, v.squad_id)
 --	end
 end
+-- Factions without a configured war cluster use the entire simulation.
+function se_sim_faction:in_war_cluster(smart)
+	local cluster = sim_board.faction_cluster[self.player_name]
+	return cluster == nil or (smart ~= nil and sim_board.sim_level_cluster[smart.smart_level] == cluster)
+end
+
 --' Считает абсолютную силу группировки.
 function se_sim_faction:calculate_absolute_power()
-	--' Сила группировки состоит из трех слагаемых:
-
+	self.squad_population = 0
 	self.npc_count = 0
 	self.npc_power = 0
 	self.absolute_power = 0
 
-	for k,v in pairs(self.squads) do
-		--' Количество НПС(территориальные точки)
-		self.npc_count = self.npc_count + v.npc_count
-		--' Качество НПС(денежные точки)
-		--self.npc_power = self.npc_power + v.squad_power
-		self.absolute_power = self.absolute_power + v.squad_power
+	for _, squad in pairs(self.squads) do
+		local point = self.board.smarts[squad.smart_id]
+		if self:in_war_cluster(point and point.smrt) then
+			self.squad_population = self.squad_population + 1
+			self.npc_count = self.npc_count + squad.npc_count
+			self.absolute_power = self.absolute_power + squad.squad_power
+		end
 	end
-
---	if self.npc_count ~= 0 then
---		self.npc_power = self.npc_power/self.npc_count
---	end
-
-	--' Количество ресерчей.
-
-	--self.absolute_power = self.npc_count * self.npc_power
 end
 
 
@@ -712,11 +720,7 @@ end
 --' Возвращает относительную силу группировки.
 function se_sim_faction:get_relative_power()
 	self:calculate_absolute_power()
-	local rel_enemy = sim_board.sim_fight[self.player_name]
-	if rel_enemy == nil then
-		return self.absolute_power * 0.0001
-	end
-	rel_enemy = self.board.players[rel_enemy]
+	local rel_enemy = self.board.players[sim_board.sim_fight[self.player_name]]
 	if rel_enemy == nil then
 		return self.absolute_power * 0.0001
 	end
@@ -812,7 +816,7 @@ function se_sim_faction:get_player_props()
 									"power = " .. tostring(self:get_absolute_power()) .. "\\n" ..
 									"   npc = " .. tostring(self.npc_count) .. "\\n" ..
 					"expansion = " .. tostring(self.current_expansion_level) .. "\\n" ..
-									"max_pop = " .. tostring(self.squad_population_max) .. "("..tostring(#self.squads)..")\\n" ..
+									"max_pop = " .. tostring(self.squad_population_max) .. "("..tostring(self.squad_population)..")\\n" ..
 									"resource = " .. tostring(self.resource_level) .. "\\n" ..
 									"glory = " .. tostring(self.glory_level) .. "\\n"
 

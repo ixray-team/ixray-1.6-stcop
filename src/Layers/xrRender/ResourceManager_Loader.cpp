@@ -3,6 +3,7 @@
 
 #include "ResourceManager.h"
 #include "blenders/Blender.h"
+#include "blenders/Blender_CLSID.h"
 
 void CResourceManager::OnDeviceDestroy(bool )
 {
@@ -96,6 +97,15 @@ void	CResourceManager::OnDeviceCreate	(IReader* F)
 		while ((chunk=fs->open_chunk(chunk_id))!=nullptr){
 			CBlender_DESC	desc;
 			chunk->r		(&desc,sizeof(desc));
+#if RENDER == R_R4
+			// The shared CS library also contains the R1 projected shadow pass.
+			if (desc.CLS == B_SHADOW_WORLD)
+			{
+				chunk->close();
+				++chunk_id;
+				continue;
+			}
+#endif
 			IBlender*		B = IBlender::Create(desc.CLS);
 			if	(nullptr==B)
 			{

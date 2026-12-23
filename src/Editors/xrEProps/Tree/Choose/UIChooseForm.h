@@ -1,4 +1,5 @@
 #pragma once
+#include "UIListNavigation.h"
 class XREPROPS_API UIChooseForm :  public IEditorWnd
 {
     friend class UIChooseFormItem;
@@ -9,6 +10,8 @@ class XREPROPS_API UIChooseForm :  public IEditorWnd
     Node m_GeneralNode;*/
     void UpdateSelected(UIChooseFormItem*NewSelected);
     UIChooseFormItem m_RootItem;
+	UIListNavigation::Rows<UIChooseFormItem*> Navigation;
+	UIChooseFormItem* PendingPreview = nullptr;
     IRHISurface* m_Texture;
     ImGuiTextFilter m_Filter;
     UIPropertiesForm* m_Props;

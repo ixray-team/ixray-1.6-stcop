@@ -5,6 +5,8 @@
 
 class CPortal;
 class CSector;
+class CPortalTraverser;
+namespace R_dsgraph { struct StaticGraphCapture; }
 
 struct _scissor :
 	public Fbox2
@@ -65,7 +67,7 @@ public:
 public:
 	// Main interface
 	dxRender_Visual*					root			()				{ return m_root; }
-	void							traverse		(CFrustum& F,	_scissor& R);
+	void							traverse		(CFrustum& F, _scissor& R, CPortalTraverser& Traverser);
 	void							load			(IReader& fs);
 
 	CSector							()				{ m_root = NULL;	}
@@ -100,10 +102,37 @@ public:
 									CPortalTraverser	();
 	void							initialize			();
 	void							destroy				();
-	void							traverse			(IRender_Sector* start, CFrustum& F, Fvector& vBase, Fmatrix& mXFORM, u32 options);
+	void							traverse			(IRender_Sector* start, CFrustum& F, Fvector& vBase, Fmatrix& mXFORM, u32 options, bool RecordPortals = false);
 	void							fade_portal			(CPortal* _p, float ssa);
 	void							fade_render			();
 	bool							IsNearPortal		(const CPortal& Portal) const;
+
+	struct StaticRoot
+	{
+		CSector* Sector;
+		CFrustum Frustum;
+	};
+
+	void TraverseStatic(CSector* Sector, CFrustum& Frustum, Fmatrix& Transform, float NearPlane, bool DrawPortals,
+		const R_dsgraph::StaticGraphCapture& Graph, const Fvector& Origin, u32 Options, bool RecordPortals = false);
+	void AdoptSubspace(CSector* Sector, const Fmatrix& Transform, const Fvector& Origin, const xr_vector<StaticRoot>& Roots);
+	xr_vector<StaticRoot> StaticRoots;
+	xr_vector<CPortal*> DebugPortals;
+	xr_vector<const CPortal*> CrossedPortals;
+
+private:
+	friend class CSector;
+	void BeginTraversal(CSector* Sector, const Fmatrix& Transform, const Fvector& Origin, u32 Options);
+	void AddSectorFrustum(CSector* Sector, const CFrustum& Frustum, const _scissor& Scissor);
+	struct PortalVisit
+	{
+		u32 Visits = 0;
+		bool OnPath = false;
+	};
+	xr_hash_map<const CPortal*, PortalVisit> StaticVisits;
+	const R_dsgraph::StaticGraphCapture* Capture = nullptr;
+	bool DrawStaticPortals = false;
+	bool RecordCrossedPortals = false;
 };
 
 extern	CPortalTraverser PortalTraverser	;

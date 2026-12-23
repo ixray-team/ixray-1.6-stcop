@@ -61,6 +61,11 @@ bool CEnemyManager::useful					(const CEntityAlive *entity_alive) const
 {
 	PROF_EVENT("CEnemyManager::useful");
 
+	if (g_actor && entity_alive == g_actor && g_actor->IsProtectedFromCreatures())
+	{
+		return false;
+	}
+
 #ifndef MASTER_GOLD
 	if (const_cast<CEntityAlive*>(entity_alive)->cast_actor() && psAI_Flags.test(aiIgnoreActor))
 		return				(false);

@@ -1037,7 +1037,7 @@ void CUIRankingWnd::get_favorite_weapon()
 		}
 
 		bool Has3dIcon = false;
-		if (m_use_3d_icon)
+		if (CInventoryItem::Read3DIconOverride(str).value_or(m_use_3d_icon))
 		{
 			const char* VisualName = READ_IF_EXISTS(pSettings, r_string, str, "3d_static_visual_name", READ_IF_EXISTS(pSettings, r_string, str, "visual", nullptr));
 			if (VisualName && VisualName[0])

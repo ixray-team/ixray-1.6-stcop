@@ -6,13 +6,6 @@ function actor_init    (npc)
 	npc:bind_object(actor_binder(npc))
 end
 
-local game_difficulty_by_num = {
-	[0] = "gd_novice",
-	[1] = "gd_stalker",
-	[2] = "gd_veteran",
-	[3] = "gd_master"
-}
-
 local marshalLog = false
 
 --[[
@@ -73,6 +66,7 @@ class "actor_binder" (object_binder)
 ----------------------------------------------------------------------------------------------------------------------
 function actor_binder:__init (obj) super(obj)
 	self.bCheckStart = false
+	self.first_update = true
 	self.weather_manager = level_weathers.get_weather_manager()
 	self.actor_detector = xr_detector.actor_detector()
 	SendScriptCallback("actor_on_init", self) -- IX-Ray
@@ -95,6 +89,8 @@ function actor_binder:net_spawn(data)
 	
 	if self.st.disable_input_time == nil then
 		level.enable_input()
+	else
+		level.disable_input()
 	end
 
 	self.weather_manager:reset()
@@ -107,7 +103,7 @@ function actor_binder:net_spawn(data)
 	--' Загружаем настройки дропа
 	death_manager.init_drop_settings()
 
-	SendScriptCallback("on_game_load", binder)
+	SendScriptCallback("on_game_load", self)
 
 	return true
 end
@@ -567,6 +563,7 @@ function actor_binder:save(packet)
 	else
 		packet:w_bool(true)
 		utils.w_CTime(packet, self.st.disable_input_time)
+		xr_logic.pstor_store(self.object, "disable_input_idle", self.st.disable_input_idle)
 	end
 
 	xr_logic.pstor_save_all(self.object, packet)
@@ -600,18 +597,21 @@ function actor_binder:load(reader)
 	end                                      
 
 	
-	get_console():execute("g_game_difficulty "..game_difficulty_by_num[game_difficulty])
+	level.restore_game_difficulty(game_difficulty)
 
 	if reader:r_eof() then
 		abort("SAVE FILE IS CORRUPT")
 	end
 
-	local stored_input_time = reader:r_u8()
-	if stored_input_time == true then
+	if reader:r_bool() then
 		self.st.disable_input_time = utils.r_CTime(reader)
 	end
 
 	xr_logic.pstor_load_all(self.object, reader)
+	if self.st.disable_input_time then
+		-- Older saves only stored start time for 30-second disarm effects.
+		self.st.disable_input_idle = xr_logic.pstor_retrieve(self.object, "disable_input_idle", 30)
+	end
 	self.weather_manager:load(reader)
 
 	sr_psy_antenna.load(reader)

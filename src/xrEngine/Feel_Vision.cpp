@@ -39,7 +39,6 @@ void	Vision::o_new(CObject* O)
 	I.Cache.verts[2].set(0, 0, 0);
 	I.fuzzy = -EPS_S;
 	I.cp_LP = O->get_new_local_point_on_mesh(I.bone_id);
-	I.cp_LAST = O->get_last_local_point_on_mesh(I.cp_LP, I.bone_id);
 }
 void	Vision::o_delete(CObject* O)
 {
@@ -144,7 +143,12 @@ void Vision::o_trace(Fvector& P, float dt, float vis_threshold) {
 	RQR.r_clear();
 	xr_vector<feel_visible_Item>::iterator I = feel_visible.begin(), E = feel_visible.end();
 	for (; I != E; I++) {
-		if (0 == I->O->CFORM()) { I->fuzzy = -1; continue; }
+		// Objects flagged VISIBLEFORAI can have no collision form.
+		if (!I->O->CFORM())
+		{
+			I->fuzzy = -1;
+			continue;
+		}
 
 		// verify relation
 //			if (positive(I->fuzzy) && I->O->Position().similar(I->cp_LR_dst,lr_granularity) && P.similar(I->cp_LR_src,lr_granularity))
@@ -260,3 +264,4 @@ void Vision::o_trace(Fvector& P, float dt, float vis_threshold) {
 		}
 	}
 }
+

@@ -41,12 +41,18 @@ CRHI::~CRHI()
 {
 	GRHIRenderViewManager.Clear();
 
-	xr_delete(DevicePtr);
+#ifdef IXR_WINDOWS
+	if (APILevel == ERHI_API_LAYER::D3D11)
+	{
+		GPUEvents_Shutdown();
+	}
+#endif
 	xr_delete(ShaderResourceCache);
 	xr_delete(StateManager);
-	xr_delete(DriverExt);
 	xr_delete(ShaderCompiler);
 	xr_delete(DriverAntiLag);
+	xr_delete(DevicePtr);
+	xr_delete(DriverExt);
 }
 
 IRHIDevice* CRHI::CreateDevice(ERHI_API_LAYER NewAPILevel)
@@ -384,11 +390,15 @@ IRHIShaderResourceView* CRHI::CreateShaderResourceView(IRHIBuffer* Buffer, const
 		D3D11_SHADER_RESOURCE_VIEW_DESC Desc = {};
 
 		Desc.Format = (DXGI_FORMAT)desc->Format;
-		Desc.Buffer.ElementWidth = desc->ElementWidth;
+		Desc.Buffer.FirstElement = desc->FirstElement;
+		Desc.Buffer.NumElements = desc->ElementWidth;
 		Desc.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
 
 		ID3D11ShaderResourceView* srv = nullptr;
-		R_CHK(DxDevice->CreateShaderResourceView(((CD3D11Buffer*)Buffer)->GetD3DObject(), &Desc, &srv));
+		if (FAILED(DxDevice->CreateShaderResourceView(static_cast<CD3D11Buffer*>(Buffer)->GetD3DObject(), &Desc, &srv)))
+		{
+			return nullptr;
+		}
 
 		return new DX11ShaderResourceView(srv, nullptr);
 	}
@@ -422,6 +432,11 @@ IRHIUnorderedAccessView* CRHI::CreateUAV(IRHISurface* Surface, const RHIUAVDesc&
 IRHIBuffer* CRHI::CreateBuffer(const RHIBufferDesc& desc, const RHIBufferSubresource* pSubresource)
 {
 	return DevicePtr->CreateBuffer(desc, pSubresource);
+}
+
+void* CRHI::GetNativeD3D11Buffer(IRHIBuffer* Buffer) const
+{
+	return Buffer && APILevel == ERHI_API_LAYER::D3D11 ? static_cast<CD3D11Buffer*>(Buffer)->GetD3DObject() : nullptr;
 }
 
 IRHIShaderDeclaration* CRHI::CreateDecl(const RHIInputElementDesc* Desc, size_t DeclSize)

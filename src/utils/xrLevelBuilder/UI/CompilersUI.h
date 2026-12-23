@@ -7,6 +7,8 @@ struct LevelFileData
 {
 	xr_string Name;
 	bool Select = false;
+
+	bool HasBuildFile(const char* File) const;
 };
 
 enum class LCLightmapFormat
@@ -40,7 +42,6 @@ struct CompilersMode
 	bool EmbreeInstaces     = false; // ������ Traversing
 
 	bool ClearTemp = false;
-	bool SkipTHM = false;
 
 	bool AI = false;
 	bool DO = false;

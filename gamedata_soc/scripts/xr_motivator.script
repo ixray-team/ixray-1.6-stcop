@@ -131,6 +131,12 @@ function motivator_binder:net_spawn(sobject)
 	end
 
 	if not self.object:alive() then
+		local server_npc = alife():object(self.object:id())
+		if server_npc then
+			-- Older saves store this flag only in client data.
+			self.treasure_processed = self.treasure_processed or server_npc.treasure_processed == true
+			server_npc.treasure_processed = self.treasure_processed
+		end
 		return true
 	end
 
@@ -154,26 +160,33 @@ function motivator_binder:net_spawn(sobject)
 	return true
 end
 
+-- Late events must not use storage belonging to another NPC with the same ID.
+local function has_current_storage(binder)
+	return binder.st ~= nil and db.storage[binder.object:id()] == binder.st
+end
+
 function motivator_binder:net_destroy()
     if self.object then
         SendScriptCallback("npc_on_net_destroy", self.object)
     end
 		
-	local st = db.storage[self.object:id()]
-	if st.active_scheme then
+	local st = self.st
+	if has_current_storage(self) and st.active_scheme then
 		xr_logic.issue_event(self.object, st[st.active_scheme], "net_destroy", self.object)
 	end
 
-	db.del_obj(self.object)
-
-	db.storage[self.object:id()] = nil
-
-    manage_callbacks(self, false) -- IX-Ray UNSET CALLBACKS
+	manage_callbacks(self, false)
+	if has_current_storage(self) then
+		db.del_obj(self.object)
+	end
 
 	object_binder.net_destroy(self)
 end
 
 function motivator_binder:hit_callback(obj, amount, local_direction, who, bone_index)
+	if not has_current_storage(self) then
+		return
+	end
 	-- FIXME: коллбеки неплохо было бы регистрировать в общем storage, а не посхемно...
 	-- просто всегда ставить их при включении схемы и снимать при отключении.
 	if self.st.active_section then
@@ -190,16 +203,27 @@ function motivator_binder:hit_callback(obj, amount, local_direction, who, bone_i
 	end
 	if amount > 0 then
 		printf("HIT_CALLBACK: %s amount=%s bone=%s", obj:name(), amount, tostring(bone_index))
-		sr_territory.issue_event(self.object, "hit_callback", obj, amount, local_direction, who, bone_index)
+		if who and db.actor then
+			sr_territory.issue_event(self.object, "hit_callback", obj, amount, local_direction, who, bone_index)
+		end
+		if not has_current_storage(self) then
+			return
+		end
 		xr_wounded.hit_callback(self.object:id())
 		SendScriptCallback("npc_on_hit_callback", obj, amount, local_direction, who, bone_index)
 	end
 end
 
 function motivator_binder:death_callback(victim, who)
-    SendScriptCallback("npc_on_death_callback", victim, who)
-    
-	if who:id() == db.actor:id() then
+	if not has_current_storage(self) then
+		return
+	end
+	SendScriptCallback("npc_on_death_callback", victim, who)
+	if not has_current_storage(self) then
+		return
+	end
+
+	if who and db.actor and who:id() == db.actor:id() then
 		xr_statistic.addKillCount(self.object)
 	end
 	
@@ -209,7 +233,9 @@ function motivator_binder:death_callback(victim, who)
 	if self.st.active_section then
 		xr_logic.issue_event(self.object, self.st[self.st.active_scheme], "death_callback", victim, who)
 	end
-	sr_territory.issue_event(self.object, "death_callback", victim, who)
+	if who and db.actor then
+		sr_territory.issue_event(self.object, "death_callback", victim, who)
+	end
 
 	sr_light.check_light(self.object)
 
@@ -253,6 +279,10 @@ function motivator_binder:use_callback(obj, who)
 		if self.treasure_processed == false then
 			treasure_manager:get_treasure_manager():use(self.object)
 			self.treasure_processed = true
+			local server_npc = alife():object(self.object:id())
+			if server_npc then
+				server_npc.treasure_processed = true
+			end
 		end
         local comm = obj:character_community()
         SendScriptCallback("actor_on_interaction", "factions", nil, comm)
@@ -264,6 +294,9 @@ end
 
 function motivator_binder:update(delta)
 	object_binder.update(self, delta)
+	if not has_current_storage(self) then
+		return
+	end
 
     if self.first_update == false then
         if self.object:alive() == false then
@@ -308,19 +341,22 @@ function motivator_binder:update(delta)
 	end
 
 
+	if not has_current_storage(self) then
+		return
+	end
 	self.object:info_clear()
 	local best_enemy = self.object:best_enemy()
 	if best_enemy then
 		self.object:info_add('enemy -- ' .. best_enemy:name())
 	end
-	local active_section = db.storage[self.object:id()].active_section
+	local active_section = self.st.active_section
 	if active_section then
 		self.object:info_add('section -- ' .. active_section)
 	end
 	self.object:info_add('name -- ' .. self.object:name())
 		
 	if self.object then
-		SendScriptCallback("npc_on_update", self.object, db.storage[self.object:id()])
+		SendScriptCallback("npc_on_update", self.object, self.st)
 	end
 end
 

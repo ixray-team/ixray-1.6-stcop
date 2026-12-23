@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "LEPhysics.h"
+#include "../xrCore/EngineExternal.h"
 #include "../xrEngine/xr_input.h"
 #include "../xrEngine/xr_object.h"
 #include "../xrEngine/IGame_Actor.h"
@@ -15,6 +16,11 @@ st_LevelOptions::st_LevelOptions()
 	Reset();
 }
 
+bool st_LevelOptions::DefaultGenerateLevelMap()
+{
+	return !EngineExternal().ShadowOfChernobylMode();
+}
+
 void st_LevelOptions::Reset()
 {
 	m_FNLevelPath		= "level";
@@ -26,6 +32,7 @@ void st_LevelOptions::Reset()
 	m_BuildParams.Init	();
 	m_BuildParams.setHighQuality();
 	m_mapUsage.SetDefaults	();
+	GenerateLevelMap = DefaultGenerateLevelMap();
 }
 
 void st_LevelOptions::SetCustomQuality()
@@ -682,6 +689,7 @@ void EScene::FillProp(const char* pref, PropItemVec& items, ObjClassID cls_id)
 	auto NaneProp = PHelper().CreateRText		(items,PrepareKey(pref,"Scene\\Build options\\Level path"),		&m_LevelOp.m_FNLevelPath);
 	NaneProp->OnChangeEvent.bind(this, &EScene::OnNameChange);
 	PHelper().CreateRText		(items,PrepareKey(pref,"Scene\\Build options\\Custom data"),	&m_LevelOp.m_BOPText);
+	PHelper().CreateBool(items, PrepareKey(pref, "Scene\\Build options\\Generate level map"), &m_LevelOp.GenerateLevelMap);
 	PHelper().CreateRText		(items,PrepareKey(pref,"Scene\\Map version"),					&m_LevelOp.m_map_version);
 
 	m_LevelOp.m_mapUsage.FillProp("Scene", items);

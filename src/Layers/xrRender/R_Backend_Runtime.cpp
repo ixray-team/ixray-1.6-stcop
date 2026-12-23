@@ -4,6 +4,13 @@ using namespace DirectX;
 
 #include "../../xrCore/Collision/Frustum.h"
 
+#if defined(USE_DX11) && RENDER == R_R4
+#include <utility>
+#include "../../xrEngine/xr_object.h"
+#include "FBasicVisual.h"
+#include "r__dsgraph_types.h"
+#endif
+
 void CBackend::OnFrameEnd	()
 {
 	if (!g_dedicated_server)
@@ -42,6 +49,9 @@ void CBackend::OnFrameBegin	()
 	{
 #ifdef USE_DX11
 		Invalidate();
+#if RENDER == R_R4 && defined(DEBUG_DRAW)
+		InputLayoutMarkers.clear();
+#endif
 		//	DX9 sets base rt nd base zb by default
 		RImplementation.rmNormal();
 		set_RT				(RImplementation.Target->rt_BackbufferLUT->pRT);
@@ -53,6 +63,69 @@ void CBackend::OnFrameBegin	()
 	}
 //#endif
 }
+
+#if defined(USE_DX11) && RENDER == R_R4
+void CBackend::ReportInputLayoutFailure(HRESULT Result)
+{
+	const auto* Draw = InputLayoutDraw;
+	if ((Draw || Result != E_INVALIDARG) && decl->MarkInputLayoutReported(*InputLayoutShader, Draw != nullptr))
+	{
+		if (Result != E_INVALIDARG)
+		{
+			decl->LogInputLayoutFailure(*InputLayoutShader, vb_stride, Result);
+		}
+		if (Draw)
+		{
+			const auto* Object = Draw->pObject ? Draw->pObject->dcast_CObject() : nullptr;
+			const shared_str Name = Object ? Object->cName() : shared_str{};
+			const shared_str Section = Object ? Object->cNameSect() : shared_str{};
+			const shared_str Model = Object ? Object->cNameVisual() : shared_str{};
+			const shared_str Visual = Draw->pVisual->getDebugName();
+			Msg("! [input layout] object='%s' id=%d section='%s' model='%s' mesh='%s' type=%u position=(%.3f, %.3f, %.3f) VS='%s' declaration=%p",
+				Name ? Name.c_str() : "-", Object ? int(Object->ID()) : -1, Section ? Section.c_str() : "-",
+				Model ? Model.c_str() : "-", Visual ? Visual.c_str() : "-", Draw->pVisual->Type,
+				Draw->Matrix.c.x, Draw->Matrix.c.y, Draw->Matrix.c.z, InputLayoutShader->cName.c_str(), static_cast<const void*>(decl));
+		}
+	}
+
+#ifdef DEBUG_DRAW
+	if (!g_InputLayoutMarkers || !Draw)
+	{
+		return;
+	}
+	if (g_InputLayoutMarkerId >= 0)
+	{
+		const auto* Object = Draw->pObject ? Draw->pObject->dcast_CObject() : nullptr;
+		if (!Object || Object->ID() != g_InputLayoutMarkerId)
+		{
+			return;
+		}
+	}
+	const void* Key = Draw->pObject ? static_cast<const void*>(Draw->pObject) : static_cast<const void*>(Draw->pVisual);
+	if (InputLayoutMarkers.size() >= 64 || std::ranges::find(InputLayoutMarkers, Key) != InputLayoutMarkers.end())
+	{
+		return;
+	}
+	InputLayoutMarkers.push_back(Key);
+
+	auto* Owner = Draw->pObject ? Draw->pObject->renderable.visual : nullptr;
+	const auto& Box = Owner ? Owner->getVisData().box : Draw->pVisual->vis.box;
+	const Fmatrix& World = Owner ? Draw->pObject->renderable.xform : Draw->Matrix;
+	Fvector Center, HalfSize;
+	Box.get_CD(Center, HalfSize);
+	if (!_valid(Center) || !_valid(HalfSize) || HalfSize.x < 0.f || HalfSize.y < 0.f || HalfSize.z < 0.f)
+	{
+		return;
+	}
+	HalfSize.x = std::max(HalfSize.x, 0.08f);
+	HalfSize.y = std::max(HalfSize.y, 0.08f);
+	HalfSize.z = std::max(HalfSize.z, 0.08f);
+	Fmatrix Marker = World;
+	World.transform_tiny(Marker.c, Center);
+	dbg_DrawOBB(Marker, HalfSize, bgr2rgb(color_xrgb(255, 48, 48)));
+#endif
+}
+#endif
 
 void CBackend::Invalidate	()
 {
@@ -88,7 +161,8 @@ void CBackend::Invalidate	()
 	m_pInputLayout				= nullptr;
 	m_PrimitiveTopology			= D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;
 	m_bChangedRTorZB			= false;
-	m_pInputSignature			= nullptr;
+	InputLayoutShader = nullptr;
+	InputLayoutCache.fill({});
 	for (int i=0; i<MaxCBuffers; ++i)
 	{
 		m_aPixelConstants[i] = 0;
@@ -118,6 +192,9 @@ void CBackend::Invalidate	()
 	for (u32 hs_it =0; hs_it < mtMaxHullShaderTextures;)	textures_hs	[hs_it++]	= 0;
 	for (u32 ds_it =0; ds_it < mtMaxDomainShaderTextures;)	textures_ds	[ds_it++]	= 0;
 	for (u32 cs_it =0; cs_it < mtMaxComputeShaderTextures;)	textures_cs	[cs_it++]	= 0;
+#if RENDER == R_R4
+	TextureEnds.fill(0);
+#endif
 #endif //USE_DX11
 
 	for (u32 ps_it =0; ps_it < mtMaxPixelShaderTextures;)	textures_ps	[ps_it++]	= nullptr;
@@ -259,8 +336,19 @@ void CBackend::set_Textures(STextureList* _T)
 #endif
 	}
 
+	// Slots above the previous list's high-water marks are already clear.
+#if defined(USE_DX11) && RENDER == R_R4
+	const auto PreviousEnds = std::exchange(TextureEnds, xr_array<int, 6>{
+		_last_ps + 1, _last_vs + 1, _last_gs + 1, _last_hs + 1, _last_ds + 1, _last_cs + 1});
+#else
+	constexpr int PreviousEnds[] = {mtMaxPixelShaderTextures, mtMaxVertexShaderTextures
+#ifdef USE_DX11
+		, mtMaxGeometryShaderTextures, mtMaxHullShaderTextures, mtMaxDomainShaderTextures, mtMaxComputeShaderTextures
+#endif
+	};
+#endif
 	// clear remaining stages (PS)
-	for (++_last_ps; _last_ps < mtMaxPixelShaderTextures; _last_ps++)
+	for (++_last_ps; _last_ps < PreviousEnds[0]; _last_ps++)
 	{
 		if (!textures_ps[_last_ps])
 			continue;
@@ -269,7 +357,7 @@ void CBackend::set_Textures(STextureList* _T)
 		GRHI->ShaderResourceCache->SetPSResource(_last_ps, nullptr);
 	}
 	// clear remaining stages (VS)
-	for (++_last_vs; _last_vs < mtMaxVertexShaderTextures; _last_vs++)
+	for (++_last_vs; _last_vs < PreviousEnds[1]; _last_vs++)
 	{
 		if (!textures_vs[_last_vs])
 			continue;
@@ -280,7 +368,7 @@ void CBackend::set_Textures(STextureList* _T)
 
 #ifdef USE_DX11
 	// clear remaining stages (VS)
-	for (++_last_gs; _last_gs < mtMaxGeometryShaderTextures; _last_gs++)
+	for (++_last_gs; _last_gs < PreviousEnds[2]; _last_gs++)
 	{
 		if (!textures_gs[_last_gs])
 			continue;
@@ -289,7 +377,7 @@ void CBackend::set_Textures(STextureList* _T)
 		GRHI->ShaderResourceCache->SetGSResource(_last_gs, nullptr);
 	}
 
-	for (++_last_hs; _last_hs < mtMaxHullShaderTextures; _last_hs++)
+	for (++_last_hs; _last_hs < PreviousEnds[3]; _last_hs++)
 	{
 		if (!textures_hs[_last_hs])
 			continue;
@@ -297,7 +385,7 @@ void CBackend::set_Textures(STextureList* _T)
 		textures_hs[_last_hs] = 0;
 		GRHI->ShaderResourceCache->SetHSResource(_last_hs, nullptr);
 	}
-	for (++_last_ds; _last_ds < mtMaxDomainShaderTextures; _last_ds++)
+	for (++_last_ds; _last_ds < PreviousEnds[4]; _last_ds++)
 	{
 		if (!textures_ds[_last_ds])
 			continue;
@@ -305,7 +393,7 @@ void CBackend::set_Textures(STextureList* _T)
 		textures_ds[_last_ds] = 0;
 		GRHI->ShaderResourceCache->SetDSResource(_last_ds, nullptr);
 	}
-	for (++_last_cs; _last_cs < mtMaxComputeShaderTextures; _last_cs++)
+	for (++_last_cs; _last_cs < PreviousEnds[5]; _last_cs++)
 	{
 		if (!textures_cs[_last_cs])
 			continue;

@@ -30,6 +30,7 @@ public:
 	IC int				RenderPriority			(){return 11;}
 
 	// IO
+	bool Export(const char* Path) override;
 	virtual bool   		IsNeedSave				(){return true;}
 	//virtual bool   	LoadStream            	(IReader&);
 	//virtual bool   	LoadLTX            		(CInifile&);

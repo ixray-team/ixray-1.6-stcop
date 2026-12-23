@@ -1,5 +1,9 @@
 #include "DX11Texture.h"
 #include <d3d11.h>
+#ifdef IXR_WINDOWS
+#include <d3d11_1.h>
+#include <wrl/client.h>
+#endif
 
 u32 GetFormatSize(DXGI_FORMAT format)
 {
@@ -299,6 +303,19 @@ bool DX11Surface::UpdateData(u32 mipLevel, u32 arrayLayer, const RHISubResource*
 
 	UINT dstSubresource = 0;
 
+#ifdef IXR_WINDOWS
+	// Avoid applying destination offsets to source data on deferred contexts.
+	if ((destBox.left || destBox.top || destBox.front) && context->GetType() == D3D11_DEVICE_CONTEXT_DEFERRED)
+	{
+		Microsoft::WRL::ComPtr<ID3D11DeviceContext1> Recorder;
+		if (SUCCEEDED(context->QueryInterface(IID_PPV_ARGS(Recorder.GetAddressOf()))))
+		{
+			Recorder->UpdateSubresource1(Resource, dstSubresource, &destBox, subResource->Data, subResource->RowPitch, subResource->DepthPitch, 0);
+			return true;
+		}
+	}
+#endif
+
 	context->UpdateSubresource
 	(
 		Resource,
@@ -347,24 +364,19 @@ void* DX11ShaderResourceView::GetRawSRV()
 
 void DX11ShaderResourceView::AddRef()
 {
-	if (SRV) SRV->AddRef();
+	References.fetch_add(1, std::memory_order_relaxed);
 }
 
 u32 DX11ShaderResourceView::Release()
 {
-	if (SRV)
+	// The wrapper owns one native reference independently of the context and other native owners.
+	const u32 Remaining = References.fetch_sub(1, std::memory_order_acq_rel) - 1;
+	if (Remaining == 0)
 	{
-		u32 Counter = SRV->Release();
-		if (Counter == 0)
-		{
-			SRV = nullptr;
-			xr_delete(this);
-		}
-
-		return Counter;
+		xr_delete(this);
 	}
 
-	return 0;
+	return Remaining;
 }
 
 IRHISurface* DX11ShaderResourceView::GetSurface()

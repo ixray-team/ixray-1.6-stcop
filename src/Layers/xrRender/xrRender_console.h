@@ -103,7 +103,6 @@ extern ECORE_API float			ps_r2_sun_lumscale;			// 0.5f
 extern ECORE_API float			ps_r2_sun_lumscale_hemi;	// 1.0f
 extern ECORE_API float			ps_r2_sun_lumscale_amb;		// 1.0f
 extern ECORE_API float			ps_r2_sun_lumscale_sky;		// 1.0f
-extern ECORE_API float			ps_r2_zfill;				// .1f
 
 extern ECORE_API float			ps_r2_dhemi_sky_scale;		// 1.5f
 extern ECORE_API float			ps_r2_dhemi_light_scale;	// 1.f
@@ -123,6 +122,7 @@ extern ECORE_API float			ps_r3_dyn_wet_surf_near;	// 10.0f
 extern ECORE_API float			ps_r3_dyn_wet_surf_far;		// 30.0f
 extern ECORE_API int			ps_r3_dyn_wet_surf_sm_res;	// 256
 
+extern ECORE_API float g_FlashlightBeamBrightness;
 extern ECORE_API float			ps_r4_cas_sharpening;
 
 // Test float exported to shaders for development
@@ -179,7 +179,6 @@ enum
 	R2FLAG_TONEMAP				= (1<<4),
 	R2FLAG_FASTBLOOM			= (1<<7),
 	R2FLAG_GLOBALMATERIAL		= (1<<8),
-	R2FLAG_ZFILL				= (1<<9),
 	R2FLAG_R1LIGHTS				= (1<<10),
 	
 	R2FLAG_EXP_SPLIT_SCENE					= (1<<13),
@@ -231,10 +230,28 @@ enum
 	RFLAG_DD_TEX_LOAD = (1<<19),
 	R4FLAG_TSHDOWS = (1<<20),
 	RFLAG_SUN_HOM = (1<<21),
+	R4FLAG_FLASHLIGHT_BEAM = (1<<22),
 };
 
 #if RENDER == R_R4
 extern int g_SunShadowCacheMode;
+extern int g_SunShadowRecording;
+extern int g_SunShadowDynamic;
+extern int g_SunShadowParallel;
+extern int g_RainShadowRecording;
+extern int g_InputLayoutMarkers;
+extern int g_InputLayoutMarkerId;
+extern int g_SpotShadowRecordingMode;
+extern int g_SpotShadowScreenLod;
+extern int g_SpotShadowDetailsWorker;
+extern int g_SpotLightRecording;
+extern int g_CameraStaticDrawPrepare;
+extern int g_AsyncLightOcclusion;
+extern int g_PrepareWorldBones;
+extern int g_DrawStaticBeforeWorldBones;
+#if defined(IXRAY_PROFILER)
+extern int g_SpotShadowOpaqueProfile;
+#endif
 #endif
 
 extern void						xrRender_initconsole	();

@@ -264,6 +264,11 @@ function motivator_binder:net_spawn(sobject)
     end)
 end
 
+-- Late events must not use storage belonging to another NPC with the same ID.
+local function has_current_storage(binder)
+	return binder.st ~= nil and db.storage[binder.object:id()] == binder.st
+end
+
 function motivator_binder:net_destroy()
 	return PROF_EVENT_CLOSURE("net_destroy", function() 
         if self.object then
@@ -275,32 +280,28 @@ function motivator_binder:net_destroy()
         xr_combat_ignore.fighting_with_actor_npcs[self.object:id()] = nil
     --	xrs_dyn_music.stop_combat(self.object:id())
         xr_sound.stop_sounds_by_id(self.object:id())
-        local st = db.storage[self.object:id()]
-        if st.active_scheme then
-            xr_logic.issue_event(self.object, st[st.active_scheme], "net_destroy", self.object)
-        end
-        if self.st.reach_task then
-            xr_logic.issue_event(self.object, self.st.reach_task, "net_destroy", self.object)
-        end
-    
-        local on_offline_condlist = db.storage[self.object:id()] and db.storage[self.object:id()].overrides and db.storage[self.object:id()].overrides.on_offline_condlist
-        if on_offline_condlist ~= nil then
-            xr_logic.pick_section_from_condlist(db.actor, self.object, on_offline_condlist)
-        end
-        
-        -- Запоминаем позицию и активную секцию --------
-        if db.offline_objects[self.object:id()] then
-            db.offline_objects[self.object:id()].level_vertex_id = self.object:level_vertex_id()
-            db.offline_objects[self.object:id()].active_section = db.storage[self.object:id()].active_section
-        end
-        ------------------------------------------------
-    
-        db.del_obj(self.object)
-    
-        db.storage[self.object:id()] = nil
-    
-        manage_callbacks(self, false) -- IX-Ray UNSET CALLBACKS
-    
+		local st = self.st
+		if has_current_storage(self) and st.active_scheme then
+			xr_logic.issue_event(self.object, st[st.active_scheme], "net_destroy", self.object)
+		end
+		if has_current_storage(self) and st.reach_task then
+			xr_logic.issue_event(self.object, st.reach_task, "net_destroy", self.object)
+		end
+
+		if has_current_storage(self) and st.overrides and st.overrides.on_offline_condlist then
+			xr_logic.pick_section_from_condlist(db.actor, self.object, st.overrides.on_offline_condlist)
+		end
+
+		manage_callbacks(self, false)
+		if has_current_storage(self) then
+			local offline = db.offline_objects[self.object:id()]
+			if offline then
+				offline.level_vertex_id = self.object:level_vertex_id()
+				offline.active_section = st.active_section
+			end
+			db.del_obj(self.object)
+		end
+
         if self.e_index ~= nil then
             db.delete_enemy( self.e_index )
         end
@@ -311,9 +312,12 @@ end
 
 function motivator_binder:hit_callback(obj, amount, local_direction, who, bone_index)
 	return PROF_EVENT_CLOSURE("hit_callback", function()
+		if not has_current_storage(self) then
+			return
+		end
         -- FIXME: коллбеки неплохо было бы регистрировать в общем storage, а не посхемно...
         -- просто всегда ставить их при включении схемы и снимать при отключении.
-        if(who:id()==db.actor:id()) then
+        if who and db.actor and who:id() == db.actor:id() then
             xr_statistic.set_best_weapon(amount)
     
             -- Ищем смарты по расстоянию
@@ -350,6 +354,9 @@ function motivator_binder:hit_callback(obj, amount, local_direction, who, bone_i
             xr_logic.issue_event(self.object, self.st.hit, "hit_callback", obj, amount, local_direction, who, bone_index)
         end
     
+		if not has_current_storage(self) then
+			return
+		end
         -- Если пришел смертельный хит, с некоторой вероятностью делаем чувака раненым.
         if bone_index ~= 15 and amount > self.object.health*100 then
             --printf("DEADLY HIT %s %s", amount, self.object.health*100)
@@ -359,7 +366,7 @@ function motivator_binder:hit_callback(obj, amount, local_direction, who, bone_i
         if amount > 0 then
             printf("HIT_CALLBACK: %s amount=%s bone=%s", obj:name(), amount, tostring(bone_index))
     --		self.need_relation_update = who:id() == db.actor:id()
-            xr_wounded.hit_callback(obj:id())
+            xr_wounded.hit_callback(self.object:id())
             
             SendScriptCallback("npc_on_hit_callback", obj, amount, local_direction, who, bone_index)
         end
@@ -369,18 +376,24 @@ end
 function motivator_binder:death_callback(victim, who)
 	return PROF_EVENT_CLOSURE("death_callback", function()
         self:hit_callback(victim, 1, vector():set(0,0,0), who, "from_death_callback")
+		if not has_current_storage(self) then
+			return
+		end
     
         SendScriptCallback("npc_on_death_callback", victim, who)
+		if not has_current_storage(self) then
+			return
+		end
     
         xrs_dyn_music.npc_table[self.object:id()] = nil
         xr_combat_ignore.fighting_with_actor_npcs[self.object:id()] = nil
     --	xrs_dyn_music.stop_combat(self.object:id())
         --' Если игрок был с квестом от механика - фейлить его
-        local st = db.storage[self.object:id()]
+        local st = self.st
         local npc = self.object
         stalker_generic.remove_level_spot(npc, st)
         --' end  --
-        if who:id() == db.actor:id() then
+        if who and db.actor and who:id() == db.actor:id() then
             xr_statistic.inc_killed_stalkers_counter()
             xr_statistic.set_best_monster(npc)
         end
@@ -450,6 +463,9 @@ end
 function motivator_binder:update(delta)
 	return PROF_EVENT_CLOSURE("update", function()
 		object_binder.update(self, delta)
+		if not has_current_storage(self) then
+			return
+		end
 		
 		if xr_combat_ignore.fighting_with_actor_npcs[self.object:id()] and self.object:best_enemy() == nil then
 			xr_combat_ignore.fighting_with_actor_npcs[self.object:id()] = nil
@@ -465,6 +481,9 @@ function motivator_binder:update(delta)
 
 		-- Переключение логики.
 		update_logic(object)
+		if not has_current_storage(self) then
+			return
+		end
 
 
 		if self.first_update == false then
@@ -520,9 +539,12 @@ function motivator_binder:update(delta)
 			end
 		end
 
+		if not has_current_storage(self) then
+			return
+		end
 		object:info_clear()
 		if object_alive then
-			local active_section = db.storage[object:id()].active_section
+			local active_section = self.st.active_section
 			if active_section then
 				object:info_add("section: " .. active_section)
 			end
@@ -552,7 +574,7 @@ function motivator_binder:update(delta)
 		end
 		
 		if object then
-			SendScriptCallback("npc_on_update", object, db.storage[self.object:id()])
+			SendScriptCallback("npc_on_update", object, self.st)
 		end
 	end)
 end
@@ -648,10 +670,13 @@ function update_logic(object)
 	return PROF_EVENT_CLOSURE("update_object", function() 
 		local object_alive = object:alive()
 		local st = db.storage[object:id()]
+		if not st then
+			return
+		end
 		local actor = db.actor
 		local st_combat = st.combat
 
-		if st ~= nil and st.active_scheme ~= nil and object_alive then
+		if st.active_scheme ~= nil and object_alive then
 			-- Обрабатываем Override on_combat
 			local switched = false
 			local manager = object:motivation_action_manager()

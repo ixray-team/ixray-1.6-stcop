@@ -44,6 +44,9 @@ namespace PS
 		void	 			OnFrame				(u32 dt);
 #ifndef _EDITOR
 		virtual void	 	UpdateCache			();
+		// The caller holds onframe_lock while reading the sprite cache.
+		bool				GetVisibleSprites(PAPI::Particle*& Particles, u32& Count);
+		ERHI_CULLMODE		GetSpriteCullMode() const;
 #endif
 
 		virtual void		Render				(float LOD);

@@ -9,6 +9,7 @@ export const mainSidebar: DefaultTheme.Sidebar = [
       { text: "Установка", link: "/main/getting-started" },
       { text: "Как скачать IX-Ray (stable и rolling)", link: "/main/download" },
       { text: "Общая информация", link: "/addon-system/general-information" },
+      { text: "Профили текстур", link: "/addon-system/texture-profiles" },
       { text: "Интеграции", link: "/main/integrations" },
     ],
   },
@@ -29,6 +30,7 @@ export const mainSidebar: DefaultTheme.Sidebar = [
     items: [
       { text: "DLTX", link: "/configs/dltx" },
       { text: "Настройка LTX и DLTX", link: "/configs/ltx-examples" },
+      { text: "Вызов Lua-функций в LTX-логике", link: "/configs/logic-script-functions" },
       { text: "XMLOverride", link: "/configs/xml-override" },
       { text: "Настройка интерфейса через XML", link: "/configs/xml-examples" },
       { text: "Групповое подключение файлов по маске", link: "/configs/group-file-connection-using-masks" },
@@ -81,6 +83,7 @@ export const mainSidebar: DefaultTheme.Sidebar = [
       { text: "Экспорт enum", link: "/scripting/exported-enums" },
       { text: "Lua: Callbacks", link: "/scripting/lua-callbacks" },
       { text: "Система callback", link: "/scripting/script-callback-system" },
+      { text: "Контекстное меню предмета", link: "/scripting/actor-menu-context-menu" },
       { text: "Окна, контролы и события UI", link: "/scripting/lua-ui-api" },
       { text: "Общие методы UI", link: "/scripting/lua-ui-common-methods" },
       { text: "UI без XML и Lua-класса", link: "/scripting/lua-ui-without-xml" },

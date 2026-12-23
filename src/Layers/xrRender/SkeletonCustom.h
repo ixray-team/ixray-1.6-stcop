@@ -69,6 +69,9 @@ private:
 	typedef FHierrarhyVisual	inherited;
 	friend class				CBoneData;
 	friend class				CSkeletonX;
+#if RENDER == R_R4
+	friend class SubspaceCapture;
+#endif
 
 
 	xr_vector<shared_str>		L_parents;
@@ -78,8 +81,9 @@ public:
 #ifdef DEBUG
 	bool						dbg_single_use_marker;
 #endif
-			void				Bone_Calculate		(CBoneData* bd, Fmatrix* parent);
-			void				CLBone				(const CBoneData* bd, CBoneInstance &bi, const Fmatrix *parent, u8 mask_channel = (1<<0));
+	void Bone_Calculate(CBoneData* bd, Fmatrix* parent) override;
+	void CalculateHierarchy(CBoneData* bd, Fmatrix* parent, const Fmatrix* Local);
+	void CLBone(const CBoneData* bd, CBoneInstance& bi, const Fmatrix* parent, u8 mask_channel = (1 << 0), const Fmatrix* Local = nullptr);
 
 			void				BoneChain_Calculate	(const CBoneData* bd, CBoneInstance &bi,u8 channel_mask, bool ignore_callbacks);
 			void				Bone_GetAnimPos		(Fmatrix& pos,u16 id, u8 channel_mask, bool ignore_callbacks);
@@ -140,7 +144,7 @@ public:
 	// wallmarks
 	void						AddWallmark			(const Fmatrix* parent, const Fvector3& start, const Fvector3& dir, ref_shader shader, float size);
 	void						CalculateWallmarks	();
-	void						RenderWallmark		(intrusive_ptr<CSkeletonWallmark> wm, FVF::LIT* &verts);
+	void						RenderWallmark		(const intrusive_ptr<CSkeletonWallmark>& wm, FVF::LIT* &verts);
 	void						ClearWallmarks		();
 public:
 				
@@ -162,13 +166,25 @@ public:
 				accel*					LL_Bones			()						{return bone_map_N;}
 	ICF			CBoneInstance&	_BCL	LL_GetBoneInstance	(u16 bone_id)			{
 		VERIFY2(bone_id < LL_BoneCount(), make_string<const char*>("visual_name: %s, bone: %s, bone_id: %d", dbg_name.c_str(), LL_BoneName_dbg(bone_id), bone_id));
-		VERIFY(bone_instances); 
+		VERIFY(bone_instances);
+#if RENDER == R_R4
+		if (auto* Pose = GetWorldRenderPose())
+		{
+			return Pose->Instances[bone_id];
+		}
+#endif
 		return bone_instances[bone_id];
 	}
 	ICF const CBoneInstance& _BCL LL_GetBoneInstance(u16 bone_id) const
 	{
 		VERIFY2(bone_id < LL_BoneCount(), make_string<const char*>("visual_name: %s, bone_id: %d", dbg_name.c_str(), bone_id));
-		VERIFY(bone_instances); 
+		VERIFY(bone_instances);
+#if RENDER == R_R4
+		if (const auto* Pose = GetWorldRenderPose())
+		{
+			return Pose->Instances[bone_id];
+		}
+#endif
 		return bone_instances[bone_id];
 	}
 	CBoneData&					_BCL	LL_GetData			(u16 bone_id)
@@ -206,6 +222,13 @@ public:
 	ICF void				_BCL	LL_GetBoneLocalPosition(u16 bone_id, Fvector& result)
 	{
 		{
+#if RENDER == R_R4
+			if (const auto* Pose = GetWorldRenderPose())
+			{
+				result = Pose->Instances[bone_id].mTransform.c;
+				return;
+			}
+#endif
 			xrCriticalSectionGuard g(UCalc_Mutex);
 			result = LL_GetBoneInstance(bone_id).mTransform.c;
 		}
@@ -214,6 +237,13 @@ public:
 	ICF void				_BCL	LL_GetBoneLocalTransform(u16 bone_id, Fmatrix& result)
 	{
 		{
+#if RENDER == R_R4
+			if (const auto* Pose = GetWorldRenderPose())
+			{
+				result = Pose->Instances[bone_id].mTransform;
+				return;
+			}
+#endif
 			xrCriticalSectionGuard g(UCalc_Mutex);
 			result = LL_GetBoneInstance(bone_id).mTransform;
 		}
@@ -271,7 +301,16 @@ public:
 	ICF Fmatrix&					LL_GetTransform_R	(u16 bone_id)		{	return LL_GetBoneInstance(bone_id).mRenderTransform;			}	// rendering only
 	ICF Fmatrix&					LL_GetTransform_R_old(u16 bone_id)		{	return LL_GetBoneInstance(bone_id).mRenderTransform_old;		}	// rendering only old
 	Fobb&							LL_GetBox			(u16 bone_id)		{	VERIFY2(bone_id < LL_BoneCount(), make_string<const char*>("visual_name: %s, bone_id: %d", dbg_name.c_str(), bone_id));	return (*bones)[bone_id]->obb;	}
-	const Fbox&				_BCL	GetBox				()const				{	return vis.box ;}
+	const Fbox& _BCL GetBox() const
+	{
+#if RENDER == R_R4
+		if (const auto* Pose = GetWorldRenderPose())
+		{
+			return Pose->Bounds.box;
+		}
+#endif
+		return vis.box;
+	}
 	void							LL_GetBindTransform (xr_vector<Fmatrix>& matrices);
 	void							LL_GetBindTransform	(buffer_vector<Fmatrix>& matrices);
     int 							LL_GetBoneGroups 	(xr_vector<xr_vector<u16> >& groups);
@@ -281,9 +320,25 @@ public:
 
     bool					_BCL	LL_GetBoneVisible	(u16 bone_id)		{ 
 		VERIFY2(bone_id < LL_BoneCount(), make_string<const char*>("visual_name: %s, bone: %s, bone_id: %d", dbg_name.c_str(), LL_BoneName_dbg(bone_id), bone_id));
-		return visimask.is(bone_id);	}
+#if RENDER == R_R4
+		if (auto* Pose = GetWorldRenderPose())
+		{
+			return Pose->Visibility.is(bone_id);
+		}
+#endif
+		return visimask.is(bone_id);
+	}
 	void							LL_SetBoneVisible	(u16 bone_id, bool val, bool bRecursive);
-	VisMask					_BCL	LL_GetBonesVisible	()					{	return visimask;	}
+	VisMask _BCL LL_GetBonesVisible()
+	{
+#if RENDER == R_R4
+		if (const auto* Pose = GetWorldRenderPose())
+		{
+			return Pose->Visibility;
+		}
+#endif
+		return visimask;
+	}
 	void							LL_SetBonesVisible	(VisMask mask);
 	void							LL_SetBonesVisibleAll() { visimask.set_all(); };
 
@@ -294,11 +349,61 @@ public:
 
 	// Main functionality
 	virtual void					CalculateBones				(bool bForceExact	=	false);		// Recalculate skeleton
+	void CalculateBonesImpl(bool ForceExact, bool PublishingPose, const Fmatrix* Local = nullptr, bool TracksReady = false);
 	void							CalculateBones_Invalidate	();
 	void							Callback					(UpdateCallback C, void* Param)		{	Update_Callback	= C; Update_Callback_Param	= Param;	}
 
 	//	Callback: data manipulation
 	virtual void					SetUpdateCallback(UpdateCallback pCallback) {Update_Callback = pCallback;}
+#if RENDER == R_R4
+	bool HasCurrentPose();
+	void SetWorldPoseCallbacks(const WorldPoseCallbacks& Callbacks) override { PoseCallbacks = Callbacks; }
+	WorldPoseCallbacks GetWorldPoseCallbacks() const override { return PoseCallbacks; }
+	bool CanPublishWorldRenderPose() const { return !Update_Callback || Update_Callback == PoseCallbacks.Full; }
+	struct RenderPose
+	{
+		void BuildPalette();
+		xr_vector<CBoneInstance> Instances;
+		xr_vector<Fmatrix> Skin;
+		xr_vector<dxRender_Visual*> Children;
+		xr_vector<u8> ChildVisibility;
+		VisMask Visibility;
+		vis_data Bounds;
+		u32 Frame = u32(-1);
+	};
+	static thread_local bool ReadWorldRenderPose;
+	bool QueueWorldRenderPose();
+	bool NextPoseReady() const { return NextWorldPose && NextWorldPose->Frame == Device.dwFrame; }
+	xr_shared_ptr<RenderPose> GetNextRenderPose() const { return NextPoseReady() ? NextWorldPose : nullptr; }
+	bool BeginPoseMatrices();
+	bool PreparePoseMatrices();
+	void PublishWorldRenderPose(bool MatricesReady);
+	void FinishWorldRenderPose();
+	void CommitWorldRenderPose();
+	RenderPose* GetWorldRenderPose() const;
+	xr_shared_ptr<const xr_vector<Fmatrix>> ShareWorldRenderPalette() const;
+	const Fmatrix* GetPreviousRenderPalette() const { return RenderHistory[1 - RenderHistoryIndex].data(); }
+	vis_data& _BCL getVisData() override
+	{
+		if (auto* Pose = GetWorldRenderPose())
+		{
+			return Pose->Bounds;
+		}
+		return vis;
+	}
+private:
+	bool HasPoseCallbacks() const;
+	void CaptureWorldRenderPose();
+	WorldPoseCallbacks PoseCallbacks;
+	xr_vector<Fmatrix> LocalMatrices;
+	xr_shared_ptr<RenderPose> WorldPose;
+	xr_shared_ptr<RenderPose> NextWorldPose;
+	u32 WorldPoseFrame = u32(-1);
+	bool PrimaryPending = false;
+	xr_vector<Fmatrix> RenderHistory[2];
+	u8 RenderHistoryIndex = 0;
+public:
+#endif
 	virtual void					SetUpdateCallbackParam(void* pCallbackParam) {Update_Callback_Param = pCallbackParam;}
 
 	virtual UpdateCallback			GetUpdateCallback() { return Update_Callback;}

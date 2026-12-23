@@ -32,6 +32,7 @@ private:
     CEditableObject* m_EditObject;
 
 private:
+	void DrawBoneList(int Part);
     void Move(int to);
     void FillBoneParts();
     void Save();

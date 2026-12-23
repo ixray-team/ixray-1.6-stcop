@@ -81,6 +81,9 @@ public:
 	ILevelGraph();
 	virtual			~ILevelGraph();
 	bool			Search	(u32 start_vertex_id, u32 dest_vertex_id,xr_vector<u32>& OutPath, float MaxRange = type_max(float), u32 MaxIterationCount = 0xFFFFFFFF,u32 MaxVisitedNodeCount = 0xFFFFFFFF) const;
+	xr_vector<bool> SnapshotAccessMask() const;
+	bool SearchWithMask(u32 StartVertex, u32 DestinationVertex, xr_vector<u32>& OutPath,
+		float MaxRange, u32 MaxIterationCount, u32 MaxVisitedNodeCount, const xr_vector<bool>& AccessMask) const;
 	u32				SearchNearestVertex	(u32 VertexID , const Fvector & TargetPosition, float Range) const;
 
 
@@ -233,3 +236,4 @@ IC	bool operator==		(const u32 &vertex_xz, const ILevelGraph::CVertex &vertex);
 
 #include "level_graph_inline.h"
 #include "level_graph_vertex_inline.h"
+

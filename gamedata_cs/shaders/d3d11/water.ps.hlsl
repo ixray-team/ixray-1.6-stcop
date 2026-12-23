@@ -1,6 +1,7 @@
 #include "common.hlsli"
-#include "reflections.hlsli"
 #include "shadow.hlsli"
+#include "reflections.hlsli"
+#include "metalic_roughness_ambient.hlsli"
 
 struct vf
 {
@@ -34,6 +35,8 @@ float3 SpecularPhong(float3 Point, float3 Normal, float3 Light)
 // Pixel
 void main(vf I, float4 pos2d : SV_POSITION, out IXRayForward O)
 {
+	O = (IXRayForward)0;
+
 	float4 base = s_base.Sample(smp_base, I.tbase);
 	
 	float3 n0 = s_nmap.Sample(smp_base, I.tnorm0).xyz;
@@ -43,11 +46,31 @@ void main(vf I, float4 pos2d : SV_POSITION, out IXRayForward O)
 
     float3 Nw = normalize(mul(float3x3(I.M1, I.M2, I.M3), Navg).xyz);
 	
-	float3 envd0 = env_s0.SampleLevel(smp_rtlinear, Nw, 0).xyz;
-	float3 envd1 = env_s1.SampleLevel(smp_rtlinear, Nw, 0).xyz;
+	float Shadow = 1.0f;
 	
-	float3 envd = lerp(envd0, envd1, L_ambient.w) * L_hemi_color.xyz;
-	float3 color = I.c0.xyz + envd * envd * I.c0.w;
+#ifndef USE_R2_STATIC_SUN
+	int cascade_index;
+	float3 smap_texcoord;
+	
+	bool is_in_bounds = calc_cascades(mul(m_invV, float4(I.tctexgen.xyz, 1.0f)).xyz, m_shadow_sun, cascade_index, smap_texcoord);
+	
+	if(is_in_bounds) 
+	{
+		Shadow = pcf_3x3(s_smap_sun, smp_smap, smap_texcoord, float2(SMAP_size, 1.0 / SMAP_size), 0.0, cascade_index);
+	}
+
+	if (cascade_index >= 2)
+	{
+		float Fade = GetFarSunShadowFade(smap_texcoord, is_in_bounds, 0.499f, 0.498f);
+		
+		Shadow = lerp(min(1.0f, I.c0.w * 4.0f), Shadow, Fade);
+	}
+#else
+	Shadow = min(1.0f, I.c0.w * 4.0f);
+#endif
+	
+	float3 color = CompureDiffuseIrradance(mul((float3x3)m_V, Nw), I.c0.w) + L_ambient.xyz;
+	color += I.c0.xyz + Shadow * L_sun_color.xyz * abs(dot(L_sun_dir_w.xyz, Nw));
 	base.xyz *= color;
 			
 	float3 v2point = normalize(I.v2point);
@@ -79,7 +102,7 @@ void main(vf I, float4 pos2d : SV_POSITION, out IXRayForward O)
 		float Fog = saturate(length(vslr.xyz) * fog_params.w + fog_params.x);
 		vslr.w *= 1.f - Fog * Fog;
 		
-		vslr.xyz = s_env.SampleLevel(smp_linear, vslr.xyz, 0.0f);
+		vslr.xyz = s_env.SampleLevel(smp_linear, vslr.xyz, 0.0f).xyz;
 	#endif
 #endif
 
@@ -139,27 +162,6 @@ void main(vf I, float4 pos2d : SV_POSITION, out IXRayForward O)
 	
 	float fLeavesFactor = smoothstep(0.025f, 0.05f, calc_depth);
 	fLeavesFactor *= smoothstep(0.1f, 0.075f, calc_depth);
-	
-	float Shadow = 1.0f;
-	
-#ifndef USE_R2_STATIC_SUN
-	int cascade_index;
-	float3 smap_texcoord;
-	
-	bool is_in_bounds = calc_cascades(mul(m_invV, float4(I.tctexgen.xyz, 1.0f)).xyz, m_shadow_sun, cascade_index, smap_texcoord);
-	
-	if(is_in_bounds) 
-	{
-		Shadow = pcf_3x3(s_smap_sun, smp_smap, smap_texcoord, float2(SMAP_size, 1.0 / SMAP_size), 0.0, cascade_index);
-	}
-
-	if (cascade_index >= 2)
-	{
-		float Fade = GetFarSunShadowFade(smap_texcoord, is_in_bounds, 0.499f, 0.498f);
-		
-		Shadow = lerp(1.0f, Shadow, Fade);
-	}
-#endif
 
 	float3 Light = s_accumulator.Load(int3(pos2d.xy, 0), 0).xyz;
 	Light = LinearToGamma(Light);
@@ -185,11 +187,7 @@ void main(vf I, float4 pos2d : SV_POSITION, out IXRayForward O)
 	O.Color.xyz = lerp(GammaToLinear(final), GammaToLinear(fog_color.xyz), fog_fade);
 	
 	O.Color.w = alpha * (1.0f - fog_fade);
-	
-#ifndef DISABLE_MOTION_VECTORS
-	O.Velocity = 0.0f;
-#endif
-	
+
 #ifdef ALLOW_WBOIT_TRANSPARENCY
 	WboitBufferPack(O, I.tctexgen);
 #endif

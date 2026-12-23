@@ -8,6 +8,7 @@
 
 #include "StdAfx.h"
 #include "pch_script.h"
+#include "../xrScripts/script_engine.h"
 #include "script_binder_object_wrapper.h"
 #include "script_game_object.h"
 #include "xrServer_Objects_ALife.h"
@@ -81,9 +82,73 @@ void CScriptBinderObjectWrapper::net_Export_static		(CScriptBinderObject *script
 	script_binder_object->CScriptBinderObject::net_Export	(net_packet);
 }
 
-void CScriptBinderObjectWrapper::shedule_Update			(u32 time_delta)
+namespace ScriptBinderDiagnostics
 {
-	luabind::call_member<void>		(this,"update",time_delta);
+	struct UpdateContext
+	{
+		CScriptGameObject* Object;
+		u32 Delta;
+
+		void Write(lua_State* State) const
+		{
+			const char* Section = Object ? Object->Section() : nullptr;
+			if (!Section)
+			{
+				Msg("[LUA] binder.update frame=%u dt=%u object unavailable", Device.dwFrame, Delta);
+				return;
+			}
+
+			const u32 Id = Object->ID();
+			const char* Name = Object->Name();
+			Msg("[LUA] binder.update frame=%u dt=%u object=%s id=%u section=%s", Device.dwFrame, Delta, Name ? Name : "<unnamed>", Id, Section);
+			if (!lua_checkstack(State, 4))
+			{
+				return;
+			}
+
+			// Never invoke script autoload or metamethods while reporting an error.
+			const int Top = lua_gettop(State);
+			const xr_scope_exit RestoreStack([State, Top] { lua_settop(State, Top); });
+			lua_pushliteral(State, "db");
+			lua_rawget(State, LUA_GLOBALSINDEX);
+			if (!lua_istable(State, -1))
+			{
+				return;
+			}
+			lua_pushliteral(State, "storage");
+			lua_rawget(State, -2);
+			if (!lua_istable(State, -1))
+			{
+				return;
+			}
+			lua_rawgeti(State, -1, Id);
+			if (!lua_istable(State, -1))
+			{
+				return;
+			}
+
+			for (const char* Field : { "ini_filename", "active_scheme", "active_section", "loaded_ini_filename", "loaded_active_section" })
+			{
+				lua_pushstring(State, Field);
+				lua_rawget(State, -2);
+				if (lua_type(State, -1) == LUA_TSTRING)
+				{
+					Msg("[LUA] db.storage[%u].%s=%.512s", Id, Field, lua_tostring(State, -1));
+				}
+				lua_pop(State, 1);
+			}
+		}
+	};
+}
+
+void CScriptBinderObjectWrapper::shedule_Update(u32 time_delta)
+{
+	ScriptBinderDiagnostics::UpdateContext Context { m_object, time_delta };
+	auto& Logger = CScriptEngine::ErrorContext();
+	const auto Previous = Logger;
+	const xr_scope_exit RestoreLogger([&] { Logger = Previous; });
+	Logger = xr_make_delegate(&Context, &ScriptBinderDiagnostics::UpdateContext::Write);
+	luabind::call_member<void>(this, "update", time_delta);
 }
 
 void CScriptBinderObjectWrapper::shedule_Update_static	(CScriptBinderObject *script_binder_object, u32 time_delta)

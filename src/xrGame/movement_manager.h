@@ -238,6 +238,10 @@ public:
 
 protected:
 			bool					move_along_path				() const;
+	virtual float LimitTravelSpeed(CPHMovementControl&, const Fvector&, float Speed) const
+	{
+		return Speed;
+	}
 
 protected:
 			Fvector					path_position				(const float &time_to_check);
@@ -249,6 +253,7 @@ protected:
 
 public:
 	virtual	void					build_level_path			();
+	virtual bool PrepareLevelPathRetry() { return false; }
 
 private:
 			void					show_game_path_info			();
@@ -261,3 +266,4 @@ public:
 };
 
 #include "movement_manager_inline.h"
+

@@ -148,6 +148,12 @@ void GPUEvents_EndRendering()
     }
 }
 
+void GPUEvents_Shutdown()
+{
+	RenderingAtFrame = false;
+	events_state = {};
+}
+
 const RHI_GPU_EVENT& GPUEvents_Statistics()
 {
     return events_state.perf;

@@ -221,6 +221,7 @@ public:
 			void				SwitchTorch			();					// FNAS
 			void				SetActorCrouch		();					// FNAS
 			void				SetNpcPosition		(Fvector pos);
+			void				SetNpcPositionFacing(Fvector Position, Fvector LookAt);
 			void				DisableHitMarks		(bool disable);
 			bool				DisableHitMarks		() const;
 			Fvector				GetMovementSpeed	() const;
@@ -938,6 +939,7 @@ public:
 			void				StartTrade(CScriptGameObject* obj);
 			void				StartUpgrade(CScriptGameObject* obj);
 			void				SetWeight(float w);
+			void				SetCost(u32 Value);
 			u64					GetSpatialType();
 			void				SetSpatialType(u64 sptype);
 			u8					GetRestrictionType();

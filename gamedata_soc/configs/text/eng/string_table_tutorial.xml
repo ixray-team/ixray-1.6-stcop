@@ -39,6 +39,12 @@
 	<string id="radiation">
 		<text>Radiation</text>
 	</string>
+	<string id="psy_health_tutorial_title">
+		<text>Psy-health</text>
+	</string>
+	<string id="psy_tutorial">
+		<text>Psy-emissions can kill you. Leave the affected area. Your psy-health will gradually recover once you are safe.</text>
+	</string>
 	<string id="radiation_tutorial">
 		<text>When the character wears a radioactive artifact on his belt or enters an area with a high level of background radiation, he starts losing health and exhibits signs of radiation poisoning. Effect of radiation can be countered by using antiradiation drugs and vodka.</text>
 	</string>

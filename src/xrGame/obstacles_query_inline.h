@@ -17,6 +17,7 @@ IC	obstacles_query::obstacles_query							()
 IC	void obstacles_query::init									()
 {
 	m_crc					= 0;
+	m_actual = true;
 }
 
 IC	void obstacles_query::clear									()

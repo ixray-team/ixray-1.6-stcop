@@ -1,5 +1,6 @@
 #include "StdAfx.h"
 #include "HudTorchLight.h"
+#include "FlashlightBeam.h"
 #include "player_hud.h"
 #include "CustomDevice.h"
 #include "Weapon.h"
@@ -44,14 +45,17 @@ void THudLightTorch::NewTorchlight(const char* section)
 	Section = section;
 
 	RenderLight = ::Render->light_create();
+	FlashlightBeam::ConfigureLight(*RenderLight._get(), section);
 	RenderLight->set_type((IRender_Light::LT)READ_IF_EXISTS(pSettings, r_u32, section, "torch_render_type", IRender_Light::SPOT));
 	RenderLight->set_range(READ_IF_EXISTS(pSettings, r_float, section, "torch_r2_range", 15.0f));
 	RenderLight->set_shadow(!!READ_IF_EXISTS(pSettings, r_bool, section, "torch_render_shadow", true));
+	RenderLight->set_shadow_screen_lod(false);
 
 	OmniLight = ::Render->light_create();
 	OmniLight->set_type(IRender_Light::POINT); // (IRender_Light::LT)READ_IF_EXISTS(pSettings, r_u32, section, "torch_omni_type", IRender_Light::POINT));
 	OmniLight->set_range(READ_IF_EXISTS(pSettings, r_float, section, "torch_r2_omni_range", 0.75f));
 	OmniLight->set_shadow(!!READ_IF_EXISTS(pSettings, r_bool, section, "torch_omni_shadow", false));
+	OmniLight->set_shadow_screen_lod(false);
 
 	LightBone = pSettings->r_string(section, "torch_light_bone");
 

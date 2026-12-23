@@ -112,6 +112,11 @@ void UIMainMenuForm::Draw()
 	if (IXBeginMainMenuBar())
 	{
 		ImVec2 cp;
+		if (LUI->FileMenuRequested)
+		{
+			LUI->FileMenuRequested = false;
+			ImGui::OpenPopup("File");
+		}
 		if (ImGui::BeginMenu("File")){
 			DrawMenuItemI("Clear", ICON_FA_FILE, COMMAND_CLEAR);
 			DrawMenuItemI("Open", ICON_FA_FILE_IMPORT, COMMAND_LOAD);
@@ -557,6 +562,16 @@ void UIMainMenuForm::Draw()
 
 		if (ImGui::BeginMenu("Windows"))
 		{
+			if (ImGui::MenuItem("Restore Default Layout"))
+			{
+				MainForm->GetPropertiesForm()->Open();
+				UIObjectList::Show();
+				MainForm->GetLeftBarForm()->ShowSnapList(true);
+				ExecCommand(COMMAND_LOG_COMMANDS, 0);
+				UI->ResetUI();
+			}
+			ImGui::Separator();
+
 			DrawMenuItemI("Light Anim Editor", ICON_FA_LIGHTBULB, COMMAND_LIGHTANIM_EDITOR);
 
 			if (ImGui::MenuItemI("Macro Editor", ICON_FA_SQUARE_SHARE_NODES, ""))
@@ -696,14 +711,7 @@ void UIMainMenuForm::Draw()
 
 			if (ImGui::Checkbox("Object List", &selected))
 			{
-				if (UIObjectList::IsOpen())
-				{
-					UIObjectList::Close();
-				}
-				else
-				{
-					UIObjectList::Show();
-				}
+				ExecCommand(COMMAND_SHOW_OBJECTLIST);
 			}
 		}
 		

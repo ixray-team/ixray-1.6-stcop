@@ -5,13 +5,9 @@
 #include "../../xrUI/Widgets/UIEditKeyBind.h"
 #include "../../xrUI/Widgets/UIScrollView.h"
 #include "../../xrUI/Widgets/UIStatic.h"
-#include "../../xrEngine/CustomHUD.h"
 
 CUIKeyBinding::CUIKeyBinding()
 	: m_scroll_wnd(nullptr)
-	, m_quickSlotsItem(nullptr)
-	, m_quickSlotsKey1(nullptr)
-	, m_quickSlotsKey2(nullptr)
 {
 	for (int i=0; i<3; i++)
 		AttachChild		(&m_header[i]);
@@ -92,26 +88,6 @@ void CUIKeyBinding::FillUpList(CUIXml& xml_doc_ui, const char* path_ui)
 			pEditKB2->InitKeyBind			(Fvector2().set(item_pos, 0.0f), Fvector2().set(item_width, pItem->GetWndSize().y) );
 			pEditKB2->AssignProps			(exe,"key_binding");
 			pItem->AttachChild				(pEditKB2);
-
-			// Enable/disable quick slots binding based on hud_hide_quick_slots setting
-			// Element is always visible, but only enabled when option is on
-			if (0 == xr_strcmp(*exe, "show_quick_slots"))
-			{
-				// Store references for dynamic updates
-				m_quickSlotsItem = pItem;
-				m_quickSlotsKey1 = pEditKB1;
-				m_quickSlotsKey2 = pEditKB2;
-
-				const bool isHideQuickSlotsEnabled = HUD_IsQuickSlotsAutoHide();
-				// Element is always visible
-				pItem->Show(true);
-				pEditKB1->Show(true);
-				pEditKB2->Show(true);
-				// Enable/disable for interaction based on setting
-				pItem->Enable(isHideQuickSlotsEnabled);
-				pEditKB1->Enable(isHideQuickSlotsEnabled);
-				pEditKB2->Enable(isHideQuickSlotsEnabled);
-			}
 		}
 		xml_doc.SetLocalRoot				(xml_doc.GetRoot());
 	}
@@ -189,32 +165,3 @@ bool CUIKeyBinding::IsActionExist(const char* action, CUIXml& xml_doc)
 	return ret;
 }
 #endif
-
-void CUIKeyBinding::Update()
-{
-	CUIWindow::Update();
-	
-	// Only update if scroll window is initialized (InitFromXml completed)
-	if (m_scroll_wnd)
-	{
-		UpdateQuickSlotsBindingState();
-	}
-}
-
-void CUIKeyBinding::UpdateQuickSlotsBindingState()
-{
-	// Check if elements exist and are valid
-	if (m_quickSlotsItem && m_quickSlotsKey1 && m_quickSlotsKey2)
-	{
-		// Safely access psHUD_Flags
-		const bool isHideQuickSlotsEnabled = HUD_IsQuickSlotsAutoHide();
-		// Element is always visible
-		m_quickSlotsItem->Show(true);
-		m_quickSlotsKey1->Show(true);
-		m_quickSlotsKey2->Show(true);
-		// Enable/disable for interaction based on setting
-		m_quickSlotsItem->Enable(isHideQuickSlotsEnabled);
-		m_quickSlotsKey1->Enable(isHideQuickSlotsEnabled);
-		m_quickSlotsKey2->Enable(isHideQuickSlotsEnabled);
-	}
-}

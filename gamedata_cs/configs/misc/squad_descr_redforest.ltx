@@ -136,9 +136,13 @@ npc = snork_strong, snork_strong, snork_strong
 target_smart = red_smart_terrain_monsters
 
 [red_snork_dangeon_keepers_2]
+use_delay_attack = false
+attack_home_path = reward_walk
+attack_home_min_radius = 1
+attack_home_max_radius = 4
 faction = monster
 npc = snork_weak, snork_weak, snork_normal, snork_normal, snork_normal, snork_strong
-target_smart = {=is_smart_captured(red_smart_terrain_6_3) !smart_captured_by_faction(red_smart_terrain_6_3:monster)} red_smart_terrain_6_3, red_smart_terrain_monsters_2
+target_smart = {+red_artefact_hunters_task_2_complete =squad_exist(red_stalker_artefact_hunters_1)} red_smart_terrain_monsters, {+red_artefact_hunters_go2 -red_artefact_hunters_task_complete -red_artefact_hunters_task_fail} red_smart_terrain_monsters, {=is_smart_captured(red_smart_terrain_6_3) !smart_captured_by_faction(red_smart_terrain_6_3:monster)} red_smart_terrain_6_3, red_smart_terrain_monsters_2
 attack_power = 500
 
 [red_forest_monsters_snork_1]

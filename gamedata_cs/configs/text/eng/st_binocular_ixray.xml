@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="windows-1251" ?>
+<string_table>
+	<string id="binocular">
+		<text>Binoculars</text>
+	</string>
+	<string id="enc_equipment_devic_binocul1">
+		<text>Military field binoculars</text>
+	</string>
+</string_table>

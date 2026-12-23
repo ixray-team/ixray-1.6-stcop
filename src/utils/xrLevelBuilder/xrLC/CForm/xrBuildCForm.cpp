@@ -5,6 +5,7 @@
 
 #include "../Build/xrLC_GlobalData.h"
 #include "../Mesh/xrFace.h"
+#include "../Mesh/face_smoth_flags.h"
 
 #include "../../../../xrCore/Collision/xrCDB.h"
 #include "../../../../xrCore/FormatParsers/LevelCForm/CFormIO.h"
@@ -22,28 +23,93 @@ int getCFormVID(vecVertex& V, Vertex* Vertx)
 	vecVertexIt it = std::lower_bound(V.begin(), V.end(), Vertx);
 	return int(it - V.begin());
 }
-int bCriticalErrCnt = 0;
-
-void TestEdge(Vertex* V1, Vertex* V2, Face* parent)
+namespace
 {
-	Face* found = 0;
-	int		f_count = 0;
-
-	for (vecFaceIt I = V1->m_adjacents.begin(); I != V1->m_adjacents.end(); ++I)
+	// Only ignore an exported reverse side if its matching front still exists.
+	// Legacy projects without edge flags use the all-ones sentinel.
+	bool IsGeneratedBack(Face* Triangle, const xr_hash_set<Face*>& Removed)
 	{
-		Face* test = *I;
-		if (test == parent) continue;
-		if (test->VContains(V2))
+		if (Triangle->sm_group == u32(-1) || !is_backface(Triangle->sm_group))
 		{
-			++f_count;
-			found = test;
+			return false;
 		}
+		for (Face* Other : Triangle->v[0]->m_adjacents)
+		{
+			if (Other->v[0] == Triangle->v[2] && Other->v[1] == Triangle->v[1] && Other->v[2] == Triangle->v[0] &&
+				!Removed.contains(Other) && !is_backface(Other->sm_group) && Other->Shader().flags.bCollision)
+			{
+				return true;
+			}
+		}
+		return false;
 	}
-	if (f_count > 1)
+
+	// Both faces share the directed base AB. Containment reduces to testing
+	// the third point in the larger triangle's plane and barycentric frame.
+	bool Covers(const Fvector& A, const Fvector& B, const Fvector& C, const Fvector& Point)
 	{
-		++bCriticalErrCnt;
-		pBuild->err_multiedge().w_fvector3(V1->P);
-		pBuild->err_multiedge().w_fvector3(V2->P);
+		Dvector Base, Side, Offset, Normal, Cross;
+		Base.set(double(B.x) - A.x, double(B.y) - A.y, double(B.z) - A.z);
+		Side.set(double(C.x) - A.x, double(C.y) - A.y, double(C.z) - A.z);
+		Offset.set(double(Point.x) - A.x, double(Point.y) - A.y, double(Point.z) - A.z);
+		Normal.crossproduct(Base, Side);
+		const double AreaSquared = Normal.square_magnitude();
+		const double Distance = Normal.dotproduct(Offset);
+		if (AreaSquared <= 1e-12 || Distance * Distance > 1e-10 * AreaSquared)
+		{
+			return false;
+		}
+		const double U = Cross.crossproduct(Offset, Side).dotproduct(Normal);
+		const double V = Cross.crossproduct(Base, Offset).dotproduct(Normal);
+		return U >= 0 && V > 0 && V < AreaSquared && U + V <= AreaSquared;
+	}
+
+	bool IsCovered(Face* Triangle, const xr_hash_set<Face*>& Removed, xr_hash_set<Face*>& Keep)
+	{
+		for (u32 I = 0; I < 3; ++I)
+		{
+			auto* A = Triangle->v[I];
+			auto* B = Triangle->v[(I + 1) % 3];
+			auto* C = Triangle->v[(I + 2) % 3];
+			for (auto* Other : A->m_adjacents)
+			{
+				if (Triangle == Other || Triangle->dwMaterialGame != Other->dwMaterialGame ||
+					lc_global_data()->materials()[Triangle->dwMaterial].sector != lc_global_data()->materials()[Other->dwMaterial].sector)
+				{
+					continue;
+				}
+				for (u32 J = 0; J < 3; ++J)
+				{
+					if (Other->v[J] == A && Other->v[(J + 1) % 3] == B &&
+						Other->Shader().flags.bCollision && !Removed.contains(Other) &&
+						Covers(A->P, B->P, Other->v[(J + 2) % 3]->P, C->P))
+					{
+						Keep.insert(Other);
+						return true;
+					}
+				}
+			}
+		}
+		return false;
+	}
+
+	bool IsMultipleEdge(Vertex* A, Vertex* B, Face* Owner, const xr_hash_set<Face*>& Removed)
+	{
+		u32 Count = 1;
+		for (Face* Other : A->m_adjacents)
+		{
+			if (Other == Owner || !Other->VContains(B) || !Other->Shader().flags.bCollision || Removed.contains(Other) || IsGeneratedBack(Other, Removed))
+			{
+				continue;
+			}
+			// Report each undirected edge only from its first collision face.
+			if (std::less<Face*>{}(Other, Owner))
+			{
+				return false;
+			}
+			++Count;
+		}
+		return Count > 2;
 	}
 }
 
@@ -102,15 +168,41 @@ void CBuild::BuildCForm	()
 	p_total = 0;
 	p_cost = 1.f / (cfFaces->size());
 
+	xr_hash_set<Face*> Removed;
+	xr_hash_set<Face*> Keep;
+	for (auto* Triangle : *cfFaces)
+	{
+		if (!Keep.contains(Triangle) && IsCovered(Triangle, Removed, Keep))
+		{
+			Removed.insert(Triangle);
+		}
+	}
+	clMsg("CFORM: removed %zu fully covered collision triangles", Removed.size());
+	u32 MultipleEdges = 0;
 	// Collect faces
 	CDB::CollectorPacked CL(BB, (int)cfVertices->size(), (int)cfFaces->size());
 	for (vecFaceIt F = cfFaces->begin(); F != cfFaces->end(); F++)
 	{
 		Face* T = *F;
 
-		TestEdge(T->v[0], T->v[1], T);
-		TestEdge(T->v[1], T->v[2], T);
-		TestEdge(T->v[2], T->v[0], T);
+		if (Removed.contains(T))
+		{
+			continue;
+		}
+		if (!IsGeneratedBack(T, Removed))
+		{
+			for (u32 Edge = 0; Edge < 3; ++Edge)
+			{
+				Vertex* A = T->v[Edge];
+				Vertex* B = T->v[(Edge + 1) % 3];
+				if (IsMultipleEdge(A, B, T, Removed))
+				{
+					++MultipleEdges;
+					err_multiedge().w_fvector3(A->P);
+					err_multiedge().w_fvector3(B->P);
+				}
+			}
+		}
 
 		CL.add_face(
 			T->v[0]->P, T->v[1]->P, T->v[2]->P,
@@ -121,9 +213,10 @@ void CBuild::BuildCForm	()
 		Progress(p_total += p_cost);		// progress
 	}
 
-	if (bCriticalErrCnt) {
+	if (MultipleEdges)
+	{
 		err_save();
-		clMsg("MultipleEdges: %d faces", bCriticalErrCnt);
+		clMsg("MultipleEdges: %u collision edges", MultipleEdges);
 	}
 	xr_delete(cfFaces);
 	xr_delete(cfVertices);
@@ -139,6 +232,20 @@ void CBuild::BuildCForm	()
 	// Simplification
 	if (g_params().m_quality != ebqDraft)
 		SimplifyCFORM(CL);
+
+	// Packing also welds transformed MU vertices. Filter the final index stream
+	// after the last use of the collector's parallel smoothing flags.
+	auto Triangles = CL.getTSpan();
+	const auto End = std::remove_if(Triangles.begin(), Triangles.end(), [](const CDB::TRI& Triangle)
+	{
+		const auto& V = Triangle.verts;
+		return V[0] == V[1] || V[1] == V[2] || V[2] == V[0];
+	});
+	if (End != Triangles.end())
+	{
+		clMsg("CFORM: skipped %u triangles collapsed during packing", u32(Triangles.end() - End));
+		Triangles = Triangles.first(size_t(End - Triangles.begin()));
+	}
 
 	// bb?
 	BB.invalidate();
@@ -159,7 +266,7 @@ void CBuild::BuildCForm	()
 		}
 	case CFormVersions::VanillaChunked:
 		{
-			size_t mem_bytes = CL.getTS()*sizeof(*CL.getT()) + CL.getVS()*sizeof(*CL.getV());
+			size_t mem_bytes = Triangles.size_bytes() + CL.getVS()*sizeof(*CL.getV());
 			u32 Number = (mem_bytes / (1024ull*1024ull)) / gCompilerMode.LC_CFormChunkSize;
 			if (!Number)
 			{
@@ -177,7 +284,7 @@ void CBuild::BuildCForm	()
 	}
 
 	IVERIFY(FormatPtr.get());
-	FormatPtr->AddStaticGeom(CL.getVSpan(), CL.getTSpan());
+	FormatPtr->AddStaticGeom(CL.getVSpan(), Triangles);
 	xr_stack_string_path level_path = pBuild->path;
 	level_path.append("level");
 	XRay::CForm::Write(level_path.c_str(), *FormatPtr);

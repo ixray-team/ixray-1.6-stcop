@@ -1,5 +1,7 @@
 #include "StdAfx.h"
 #include "Weapon.h"
+#include "WorldTorso.h"
+#include "WeaponMagazined.h"
 #include "Weapons/WeaponBoneVisibility.h"
 #include "entity_alive.h"
 #include "inventory_item_impl.h"
@@ -7,11 +9,14 @@
 #include "InventoryWeaponSlotLayout.h"
 #include "xrServer_Objects_ALife_Items.h"
 #include "Actor.h"
+#include "ai/stalker/ai_stalker.h"
+#include "stalker_movement_manager_smart_cover.h"
 #include "ActorEffector.h"
 #include "Level.h"
 #include "../xrEngine/xr_level_controller.h"
 #include "game_cl_base.h"
 #include "../Include/xrRender/Kinematics.h"
+#include "../Include/xrRender/KinematicsAnimated.h"
 #include "ai_object_location.h"
 #include "../xrPhysics/MathUtils.h"
 #include "object_broker.h"
@@ -128,7 +133,13 @@ void CWeapon::UpdateXForm	()
 		boneL				= boneR2;
 
 	Fmatrix mL, mR;
-	if (go->cast_actor()) {
+	if (WorldOffsets && go->cast_actor() && !go->cast_actor()->HUDview() && !m_strapped_mode_rifle)
+	{
+		// Sample both orientation and translation from the same completed skeleton pose.
+		V->LL_GetBoneLocalTransform(boneL, mL);
+		V->LL_GetBoneLocalTransform(boneR, mR);
+	}
+	else if (go->cast_actor()) {
 		V->Bone_GetAnimPos(mL, boneL, u8(-1), false);
 		V->Bone_GetAnimPos(mR, boneR, u8(-1), false);
 	}
@@ -164,6 +175,16 @@ void CWeapon::UpdateXForm	()
 		UpdatePosition_alt(mRes);
 	else
 		UpdatePosition(mRes);
+}
+
+bool CWeapon::UpdateWorldAimTransform()
+{
+	if (!WorldOffsets || !WorldSlot || !WorldModelProfile.size() || cast_weapon_knife() || render_item_ui_query())
+	{
+		return false;
+	}
+	UpdateXForm();
+	return !m_strapped_mode && !m_strapped_mode_rifle;
 }
 
 void CWeapon::UpdateFireDependencies_internal(bool need_invalidate)
@@ -212,10 +233,94 @@ void CWeapon::UpdateFireDependencies_internal(bool need_invalidate)
 	}
 }
 
+namespace
+{
+	const char* FindWorldModelTable()
+	{
+		if (pSettings->section_exist("world_models"))
+		{
+			return "world_models";
+		}
+
+		// Older add-ons prefix the table name with their own namespace.
+		for (const auto& Section : pSettings->sections())
+		{
+			if (xr_string_view(Section.Name.c_str()).ends_with("_world_models"))
+			{
+				return Section.Name.c_str();
+			}
+		}
+		return nullptr;
+	}
+
+	bool IsWorldReloadCrouched(CWeapon& Item)
+	{
+		auto* Parent = Item.H_Parent();
+		if (!Parent)
+		{
+			return false;
+		}
+		if (auto* Actor = Parent->cast_actor())
+		{
+			return (Actor->GetMovementState(eReal) & mcCrouch) != 0;
+		}
+		auto* Stalker = Parent->cast_stalker();
+		return Stalker && Stalker->movement().body_state() == MonsterSpace::eBodyStateCrouch;
+	}
+}
+
+u32 CWeapon::WorldAnimationSlot() const
+{
+	if (WorldReloadSlot && GetState() == eReload && !IsGrenadeMode())
+	{
+		return WorldReloadSlot;
+	}
+	if ((WorldSlotOff || WorldSlotOn) && IsGrenadeLauncherAttached())
+	{
+		const u32 Slot = IsGrenadeMode() ? WorldSlotOn : WorldSlotOff;
+		if (Slot)
+		{
+			return Slot;
+		}
+	}
+	return WorldSlot;
+}
+
 void CWeapon::Load		(const char* section)
 {
 	inherited::Load					(section);
 	CShootingObject::Load			(section);
+
+	WorldModelProfile = nullptr;
+	if (!WorldTorso::IsConfigured())
+	{
+		WorldSlot = WorldReloadSlot = WorldSlotOff = WorldSlotOn = 0;
+		WorldOffsets = false;
+	}
+	else
+	{
+		static const char* const ModelTable = FindWorldModelTable();
+		if (ModelTable && pSettings->line_exist(ModelTable, section))
+		{
+			const char* Profile = pSettings->r_string(ModelTable, section);
+			if (Profile && pSettings->section_exist(Profile))
+			{
+				WorldModelProfile = Profile;
+			}
+		}
+		WorldOffsets = READ_IF_EXISTS(pSettings, r_bool, section, "use_third_person_anims", false);
+		if (!WorldModelProfile.size() && WorldOffsets && READ_IF_EXISTS(pSettings, r_bool, section, "sync_world_reload", false))
+		{
+			WorldModelProfile = section;
+		}
+		WorldSlot = READ_IF_EXISTS(pSettings, r_u32, section, "actor_animation_slot", WorldOffsets ? animation_slot() : 0);
+		WorldReloadSlot = READ_IF_EXISTS(pSettings, r_u32, section, "actor_animation_slot_reload", 0);
+		WorldSlotOff = READ_IF_EXISTS(pSettings, r_u32, section, "actor_animation_slot_gl_off", 0);
+		WorldSlotOn = READ_IF_EXISTS(pSettings, r_u32, section, "actor_animation_slot_gl_on", 0);
+	}
+
+	WorldShotConfigured = WorldModelProfile.size() && (pSettings->line_exist(*WorldModelProfile, "torso_shoot") ||
+		(WorldSlot == WorldTorso::Svd && pSettings->line_exist(*WorldModelProfile, "shoot")));
 
 	if (pSettings->line_exist(section, "laser_installed") && pSettings->r_bool(section, "laser_installed"))
 	{
@@ -832,6 +937,7 @@ void CWeapon::Load		(const char* section)
 		}
 	}
 
+	LoadReloadShellBindings();
 	m_bSpawnShellOnLastShot = READ_IF_EXISTS(pSettings, r_bool, section, "spawn_shell_on_last_shot", true);
 	m_vShellDir = READ_IF_EXISTS(pSettings, r_fvector3, section, "shell_dir", Fvector(1.f, 0.f, 0.f));
 	m_fShellEjectionSpeed = READ_IF_EXISTS(pSettings, r_float, section, "shell_ejection_speed", 20.f);
@@ -839,12 +945,267 @@ void CWeapon::Load		(const char* section)
 	m_fShellEjectionDispersionAngle = READ_IF_EXISTS(pSettings, r_float, section, "shell_ejection_dispersion_angle", 30.f);
 	clamp(m_fShellEjectionDispersionAngle, 0.f, 90.f);
 	m_fShellTime = READ_IF_EXISTS(pSettings, r_float, section, "shell_time", 0.f);
+	LoadAdditionalShells(section);
 
 	if (m_sShellBone)
 	{
 		IKinematics* k = Visual()->dcast_PKinematics();
 		m_mShellBone = k->LL_GetTransform(k->LL_BoneID(*m_sShellBone));
 	}
+}
+
+namespace
+{
+	constexpr bool IsJamReload(xr_string_view Animation)
+	{
+		return Animation.starts_with("anm_reload_jammed") || Animation.starts_with("anm_reload_misfire");
+	}
+
+	constexpr bool IsShotCasing(xr_string_view Animation)
+	{
+		return Animation == "anm_shoot" || Animation.starts_with("anm_shoot_") ||
+			Animation == "anm_shots" || Animation.starts_with("anm_shots_") ||
+			Animation == "anm_shot" || Animation.starts_with("anm_shot_");
+	}
+
+	static_assert(IsShotCasing("anm_shoot_aim"));
+	static_assert(IsShotCasing("anm_shots_w_gl"));
+	static_assert(IsShotCasing("anm_shot_last"));
+	static_assert(!IsShotCasing("anm_reload_2"));
+	static_assert(IsJamReload("anm_reload_jammed_last_detector"));
+	static_assert(IsJamReload("anm_reload_misfire"));
+	static_assert(!IsJamReload("anm_reload_2"));
+
+	bool ReadShellDirection(const char* Section, Fvector& Direction)
+	{
+		const char* Value = pSettings->r_string(Section, "shell_dir");
+		return Value && sscanf(Value, "%f,%f,%f", &Direction.x, &Direction.y, &Direction.z) == 3
+			&& _valid(Direction) && Direction.square_magnitude() > EPS_S;
+	}
+
+	bool IsValidShellSection(const shared_str& Section)
+	{
+		if (!Section.size() || !pSettings->section_exist(Section))
+		{
+			return false;
+		}
+		const char* Class = READ_IF_EXISTS(pSettings, r_string, Section, "class", nullptr);
+		return Class && xr_strcmp(Class, "SHELL_S_") == 0 && READ_IF_EXISTS(pSettings, r_string, Section, "visual", nullptr);
+	}
+}
+
+void CWeapon::LoadAdditionalShells(const char* Section)
+{
+	AdditionalShells.clear();
+	constexpr xr_string_view Prefix = "additional_shell_mesh_";
+	for (const auto& [MeshKey, ShellSection] : pSettings->r_section(Section).Data)
+	{
+		if (MeshKey.size() <= Prefix.size() || !xr_string_view(MeshKey.c_str()).starts_with(Prefix))
+		{
+			continue;
+		}
+
+		if (!IsValidShellSection(ShellSection))
+		{
+			Msg("! [%s]: %s must refer to a SHELL_S_ section with a visual", Section, MeshKey.c_str());
+			continue;
+		}
+
+		// The spawned section identifies the point when the shell updates its position.
+		if (FindAdditionalShell(ShellSection)
+			|| std::ranges::any_of(m_ShellMeshes, [&](const auto& Entry) { return Entry.second == ShellSection; }))
+		{
+			Msg("! [%s]: %s reuses shell section '%s'", Section, MeshKey.c_str(), ShellSection.c_str());
+			continue;
+		}
+
+		const char* Suffix = MeshKey.c_str() + Prefix.size();
+		const shared_str PointKey = shared_str().printf("additional_shell_point_%s", Suffix);
+		const shared_str DirectionKey = shared_str().printf("additional_shell_dir_%s", Suffix);
+		const shared_str SpeedKey = shared_str().printf("additional_shell_ejection_speed_%s", Suffix);
+		const shared_str DispersionKey = shared_str().printf("additional_shell_ejection_dispersion_angle_%s", Suffix);
+		AdditionalShell Shell{
+			PointKey,
+			ShellSection,
+			pSettings->read_if_exists<Fvector>(Section, *PointKey, zero_vel),
+			pSettings->read_if_exists<Fvector>(Section, *DirectionKey, m_vShellDir),
+			pSettings->read_if_exists<float>(Section, *SpeedKey, m_fShellEjectionSpeed),
+			pSettings->read_if_exists<float>(Section, *DispersionKey, m_fShellEjectionDispersionAngle),
+			pSettings->line_exist(Section, *PointKey),
+		};
+		if (!_valid(Shell.WorldPoint) || !_valid(Shell.Direction) || !_valid(Shell.Speed)
+			|| Shell.Speed < 0.f || !_valid(Shell.Dispersion))
+		{
+			Msg("! [%s]: invalid ejection parameters for %s", Section, MeshKey.c_str());
+			continue;
+		}
+		clamp(Shell.Dispersion, 0.f, 90.f);
+		AdditionalShells.push_back(Shell);
+	}
+}
+
+const CWeapon::AdditionalShell* CWeapon::FindAdditionalShell(const shared_str& Section) const
+{
+	const auto Shell = std::ranges::find(AdditionalShells, Section, &AdditionalShell::Section);
+	return Shell != AdditionalShells.end() ? &*Shell : nullptr;
+}
+
+Fvector CWeapon::GetShellEjectionPoint(const shared_str& ShellSection, bool Invalidate)
+{
+	const auto* Shell = FindAdditionalShell(ShellSection);
+	return Shell ? GetAdditionalShellEjectionPoint(*Shell, Invalidate) : GetShellEjectionPoint(Invalidate);
+}
+
+Fvector CWeapon::GetAdditionalShellEjectionPoint(const AdditionalShell& Shell, bool Invalidate)
+{
+	UpdateFireDependencies(Invalidate);
+	Fvector Point;
+	if (const auto* Hud = GetHUDmode() ? HudItemData() : nullptr)
+	{
+		if (Hud->GetAdditionalShellPoint(Shell.PointKey, Point))
+		{
+			Device.transform_hud2world(Point);
+			return Point;
+		}
+	}
+	else if (Shell.HasWorldPoint)
+	{
+		XFORM().transform_tiny(Point, Shell.WorldPoint);
+		return Point;
+	}
+	return GetShellEjectionPoint();
+}
+
+void CWeapon::EjectAdditionalShells()
+{
+	if (AdditionalShells.empty())
+	{
+		return;
+	}
+
+	const Fvector ParentVelocity = ParentLinearVelocity();
+	for (const auto& Shell : AdditionalShells)
+	{
+		StartShellEjection(ParentVelocity, Shell.Section, GetAdditionalShellEjectionPoint(Shell),
+			Shell.Direction, Shell.Speed, Shell.Dispersion);
+	}
+}
+
+void CWeapon::LoadReloadShellBindings()
+{
+	ReloadShellBindings.clear();
+	ReloadShellMarksAvailable = false;
+	ReloadShellHudSection = HudSection();
+	if (g_dedicated_server || !ReloadShellHudSection.size())
+	{
+		return;
+	}
+	if (!pSettings->section_exist(ReloadShellHudSection))
+	{
+		return;
+	}
+
+	constexpr xr_string_view Prefix = "shell_eject_";
+	for (const auto& [Key, Value] : pSettings->r_section(ReloadShellHudSection).Data)
+	{
+		if (!Key.size() || !Value.size() || !xr_string_view(Key.c_str()).starts_with(Prefix))
+		{
+			continue;
+		}
+
+		const shared_str Animation = Key.c_str() + Prefix.size();
+		xr_vector<xr_string> Pairs;
+		xr_string(Value.c_str()).Split(Pairs, ',');
+		for (const xr_string& Pair : Pairs)
+		{
+			xr_string Entry = Pair;
+			_Trim(Entry);
+			auto Fields = Entry.Split(':');
+			if (Fields.size() < 2 || Fields.size() > 4 || Entry.back() == ':')
+			{
+				Msg("! [%s]: invalid %s binding '%s'", ReloadShellHudSection.c_str(), Key.c_str(), Pair.c_str());
+				continue;
+			}
+
+			const xr_string& MarkName = _Trim(Fields[0]);
+			const xr_string& BoneName = _Trim(Fields[1]);
+			if ((MarkName != "shells_hud_out" && !MarkName.starts_with("shells_hud_out_")) || BoneName.empty())
+			{
+				continue;
+			}
+
+			ReloadShellBinding Binding{Animation, MarkName.c_str(), BoneName.c_str(), {}};
+			if (Fields.size() >= 3)
+			{
+				Binding.ShellSection = _Trim(Fields[2]).c_str();
+				const shared_str& Section = Binding.ShellSection;
+				if (Section.size() && !IsValidShellSection(Section))
+				{
+					Msg("! [%s]: %s must refer to a SHELL_S_ section with a visual", ReloadShellHudSection.c_str(), Key.c_str());
+					continue;
+				}
+			}
+			if (Fields.size() == 4)
+			{
+				const xr_string& Params = _Trim(Fields[3]);
+				const char* Section = Params.c_str();
+				if (Params.empty() || !pSettings->section_exist(Section))
+				{
+					Msg("! [%s]: missing %s parameters [%s]", ReloadShellHudSection.c_str(), Key.c_str(), Section);
+					continue;
+				}
+				if (pSettings->line_exist(Section, "shell_ejection_speed"))
+				{
+					Binding.Speed = pSettings->r_float(Section, "shell_ejection_speed");
+				}
+				Binding.Dispersion = pSettings->read_if_exists<float>(Section, "shell_ejection_dispersion_angle", 0.f);
+				if ((Binding.Speed && (!_valid(*Binding.Speed) || *Binding.Speed < 0.f)) || !_valid(Binding.Dispersion)
+					|| (pSettings->line_exist(Section, "shell_dir") && !ReadShellDirection(Section, Binding.Direction)))
+				{
+					Msg("! [%s]: invalid shell ejection parameters for %s", Section, Key.c_str());
+					continue;
+				}
+				clamp(Binding.Dispersion, 0.f, 90.f);
+			}
+			ReloadShellBindings.push_back(Binding);
+		}
+	}
+}
+
+bool CWeapon::HasReloadCasingMark(attachable_hud_item& Hud) const
+{
+	IKinematicsAnimated* Motions = Hud.m_model_combined ? Hud.m_model->dcast_PKinematicsAnimated() : g_player_hud->GetModel();
+	if (Motions == nullptr)
+	{
+		return false;
+	}
+
+	for (const ReloadShellBinding& Binding : ReloadShellBindings)
+	{
+		// Jam clearing and explicit objects are independent of normal shot ejection.
+		if (Binding.ShellSection.size() || IsJamReload(Binding.Animation.c_str()) || IsShotCasing(Binding.Animation.c_str()))
+		{
+			continue;
+		}
+		const player_hud_motion* Alias = Hud.m_hand_motions.find_motion(Binding.Animation);
+		if (Alias == nullptr || Hud.m_model->LL_BoneID(Binding.Bone) == BI_NONE)
+		{
+			continue;
+		}
+
+		if (std::ranges::any_of(Alias->m_animations, [&](const motion_descr& Clip)
+		{
+			CMotionDef* Def = Motions->LL_GetMotionDef(Clip.mid);
+			return Def && Def->StopAtEnd() && std::ranges::any_of(Def->marks, [&Binding](const motion_marks& Mark)
+			{
+				return Mark.name == Binding.Mark && !Mark.is_empty();
+			});
+		}))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 void CWeapon::LoadFireParams		(const char* section)
@@ -1482,7 +1843,7 @@ void CWeapon::UpdateCL()
 	if (!IsZoomed() && m_bIsAimStarted)
 		m_bIsAimStarted = false;
 
-	if (ParentIsActor())
+	if (ParentIsActor() && m_pInventory && m_pInventory->ActiveItem() == this)
 	{
 		if (TWeaponNightVision* NightVision = GetComponent<TWeaponNightVision>())
 		{
@@ -3323,6 +3684,12 @@ void CWeapon::reload(const char* section)
 		m_can_be_strapped_rifle = false;
 	}
 
+	if (WorldOffsets)
+	{
+		pSettings->read_if_exists(m_ActiveOffset.StrapPosition, section, "position_new_anm");
+		pSettings->read_if_exists(m_ActiveOffset.StrapRotation, section, "orientation_new_anm");
+	}
+
 	m_ef_main_weapon_type =
 		READ_IF_EXISTS(pSettings, r_u32, section, "ef_main_weapon_type", u32(-1));
 	m_ef_weapon_type =
@@ -3898,9 +4265,262 @@ const float &CWeapon::hit_probability	() const
 
 bool EnableDof = true;
 
+const CBlend* CWeapon::WorldPairedBlend() const
+{
+	if (!WorldPairedMotion || !Visual())
+	{
+		return nullptr;
+	}
+
+	// Whole-model cycles play on every part and PlayCycle returns no single blend.
+	auto* Model = Visual()->dcast_PKinematicsAnimated();
+	if (!Model)
+	{
+		return nullptr;
+	}
+
+	Model->UpdateTracks();
+	auto* Blend = Model->LL_PartBlend(0, 0);
+	if (!Blend || Blend->motionID != WorldPairedMotion)
+	{
+		return nullptr;
+	}
+	// The HUD drives the state deadline, including reload speed upgrades.
+	if (GetState() == eReload && !IsTriStateReload() && m_bStopAtEndAnimIsRunning &&
+		m_startedMotionState == eReload && m_dwMotionEndTm > m_dwMotionStartTm && Blend->GetEndTime() > EPS)
+	{
+		Blend->speed = Blend->GetEndTime() * 1000.f / float(m_dwMotionEndTm - m_dwMotionStartTm);
+		Blend->stop_at_end = true;
+	}
+	return Blend;
+}
+
+float CWeapon::WorldGestureWeight() const
+{
+	if (!WorldGestureMotion || !Visual())
+	{
+		return 0.f;
+	}
+	auto* Model = Visual()->dcast_PKinematicsAnimated();
+	if (!Model)
+	{
+		return 0.f;
+	}
+	Model->UpdateTracks();
+	const auto* Blend = Model->LL_PartBlend(0, 0);
+	if (!Blend || Blend->motionID != WorldGestureMotion)
+	{
+		return 0.f;
+	}
+	const float Phase = clampr(Blend->GetPhase(), 0.f, 1.f);
+	return 0.5f - 0.5f * std::cos(PI_MUL_2 * Phase);
+}
+
+void CWeapon::PlayWorldMotion(const char* Action, const char* Fallback)
+{
+	WorldTorsoAction = nullptr;
+	WorldPairedMotion.invalidate();
+	WorldGestureMotion.invalidate();
+	if (!WorldModelProfile.size() || !Visual())
+	{
+		return;
+	}
+
+	auto* Model = Visual()->dcast_PKinematicsAnimated();
+	if (!Model)
+	{
+		return;
+	}
+
+	const auto Play = [&](const char* Key)
+	{
+		const char* Clip = READ_IF_EXISTS(pSettings, r_string, *WorldModelProfile, Key, nullptr);
+		if (!Clip || !*Clip)
+		{
+			return false;
+		}
+		const MotionID Id = Model->ID_Cycle_Safe(Clip);
+		if (!Id)
+		{
+			return false;
+		}
+		Model->PlayCycle(Id, false);
+		if (xr_string_view(Key).starts_with("anm_changefiremode_from_"))
+		{
+			WorldGestureMotion = Id;
+		}
+		const bool Shot = !xr_strcmp(Action, "shoot");
+		if (!Shot && GetState() == eReload && !IsTriStateReload() && !IsGrenadeMode() && xr_string_view(Key).starts_with("reload"))
+		{
+			WorldPairedMotion = Id;
+		}
+		else if (Shot ? WorldShotConfigured : IsTriStateReload() && GetState() == eReload)
+		{
+			// Resolve the paired pose before the HUD advances its state.
+			string128 TorsoKey;
+			xr_strconcat(TorsoKey, "torso_", Key, Shot && IsZoomed() ? "_zoom" : "");
+			WorldTorsoAction = READ_IF_EXISTS(pSettings, r_string, *WorldModelProfile, TorsoKey, nullptr);
+			if (Shot && WorldSlot == WorldTorso::Svd && !WorldTorsoAction.size())
+			{
+				WorldTorsoAction = IsZoomed() ? "attack_0" : "attack_1";
+			}
+			if (WorldTorsoAction.size())
+			{
+				WorldPairIsShot = Shot;
+				WorldPairedMotion = Id;
+			}
+		}
+		if (READ_IF_EXISTS(pSettings, r_bool, "world_torso", "trace", false))
+		{
+			Msg("* [world_torso] model %s %s", *cNameSect(), Clip);
+		}
+		return true;
+	};
+
+	// Older add-ons put only reload and idle aliases in the item section.
+	if (WorldModelProfile == cNameSect())
+	{
+		if (!xr_strcmp(Action, "reload_half"))
+		{
+			Play("wanm_reload");
+		}
+		else if (Fallback && !xr_strcmp(Fallback, "reload"))
+		{
+			Play("wanm_reload_empty");
+		}
+		else if (!xr_strcmp(Action, "idle"))
+		{
+			Play("wanm_idle");
+		}
+		return;
+	}
+
+	const char* Mode = "";
+	if (auto* Item = cast_weapon_magazined(); Item && Item->HasFireModes())
+	{
+		const int Index = Item->GetCurrentFireMode();
+		Mode = Index == -1 ? "_auto" : Index == 2 ? "_two" : Index == 3 ? "_triple" : "";
+	}
+
+	// Keep the selected pose on every reload variant, including crouch fallbacks.
+	if (GetState() == eReload && !IsTriStateReload() && !IsGrenadeMode())
+	{
+		const auto PlayReload = [&](const char* Name)
+		{
+			string128 Key;
+			return (*Mode && Play(xr_strconcat(Key, Name, Mode))) || Play(Name);
+		};
+		if (!xr_strcmp(Action, "reload_half") && IsWorldReloadCrouched(*this) && PlayReload("reload_half_crouch"))
+		{
+			return;
+		}
+		if (!PlayReload(Action) && Fallback)
+		{
+			PlayReload(Fallback);
+		}
+		return;
+	}
+
+	const bool Idle = !xr_strcmp(Action, "idle");
+	const bool Shot = !xr_strcmp(Action, "shoot");
+	if (Idle || Shot)
+	{
+		const char* Variant = "";
+		if (IsGrenadeLauncherAttached())
+		{
+			Variant = IsGrenadeMode() ? "_gl_on" : "_gl_off";
+		}
+		const int Count = GetAmmoElapsed() + GetAmmoChamberElapsed();
+		const char* Pose = "";
+		if (Idle)
+		{
+			if (IsMisfire() || GetState() == eMisfire)
+			{
+				Pose = "_jammed";
+			}
+			else if (Count == 0)
+			{
+				Pose = "_empty";
+			}
+			else if (Count == 1)
+			{
+				Pose = "_first";
+			}
+		}
+		else if (Count <= 1)
+		{
+			Pose = "_last";
+		}
+		string128 Key;
+		// Prefer exact pose, then drop optional suffixes in order.
+		const auto TryVariant = [&](const char* State, const char* Posture)
+		{
+			if (*Mode && Play(xr_strconcat(Key, Action, State, Posture, Mode)))
+			{
+				return true;
+			}
+			return Play(xr_strconcat(Key, Action, State, Posture));
+		};
+		if (*Variant && ((*Pose && TryVariant(Variant, Pose)) || TryVariant(Variant, "")))
+		{
+			return;
+		}
+		if (*Pose && TryVariant("", Pose))
+		{
+			return;
+		}
+		TryVariant("", "");
+		return;
+	}
+	string128 Key;
+	if (*Mode && Play(xr_strconcat(Key, Action, Mode)))
+	{
+		return;
+	}
+	if (!Play(Action) && Fallback)
+	{
+		if (!xr_strcmp(Fallback, "idle"))
+		{
+			PlayWorldMotion("idle");
+		}
+		else if (!*Mode || !Play(xr_strconcat(Key, Fallback, Mode)))
+		{
+			Play(Fallback);
+		}
+	}
+}
+
 void CWeapon::OnStateSwitch	(u8 S)
 {
+	const u8 Previous = GetState();
 	inherited::OnStateSwitch(S);
+	WorldPartialReload = S == eReload && !IsTriStateReload() && GetAmmoElapsed() > 0;
+	if (WorldModelProfile.size())
+	{
+		if (S == eReload && !IsTriStateReload() && Previous != eReload)
+		{
+			if (IsGrenadeMode())
+			{
+				PlayWorldMotion("reload_gl", "idle_gl_on");
+			}
+			else if (WorldPartialReload)
+			{
+				PlayWorldMotion("reload_half", "reload");
+			}
+			else
+			{
+				PlayWorldMotion(IsWorldReloadCrouched(*this) ? "reload_crouch" : "reload_empty", "reload");
+			}
+		}
+		else if (S == eSwitch)
+		{
+			PlayWorldMotion(IsGrenadeMode() ? "gl_activate" : "gl_deactivate");
+		}
+		else if (S == eIdle || S == eShowing || S == eHidden || S == eHiding || S == eMisfire)
+		{
+			PlayWorldMotion("idle");
+		}
+	}
 	m_BriefInfo_CalcFrame = 0;
 
 	switch (S)
@@ -4679,9 +5299,154 @@ u32 CWeapon::FakeReload()
 	return clampr(InBox, 0u, MagCapacity);
 }
 
+void CWeapon::SpawnAnimatedShell(const shared_str& Section, const Fmatrix& Pose, const Fvector& Linear, const Fvector& Angular)
+{
+	SpawnShell(Section, {.Pose = Pose, .LinearVelocity = Fvector().add(Linear, ParentLinearVelocity()),
+		.AngularVelocity = Angular});
+}
+
+bool CWeapon::ScheduleShotCasing(const shared_str& Section)
+{
+	if (ReloadShellBindings.empty() || !GetHUDmode() || !m_bStopAtEndAnimIsRunning || !m_current_motion_def || !m_current_motion.size() ||
+		!IsShotCasing(m_current_motion.c_str()))
+	{
+		return false;
+	}
+
+	auto* Hud = HudItemData();
+	if (!Hud)
+	{
+		return false;
+	}
+
+	for (const auto& Binding : ReloadShellBindings)
+	{
+		if (Binding.Animation != m_current_motion || Binding.ShellSection.size() || Binding.Speed ||
+			Hud->m_model->LL_BoneID(Binding.Bone) == BI_NONE)
+		{
+			continue;
+		}
+
+		for (const auto& Mark : m_current_motion_def->marks)
+		{
+			if (Mark.name != Binding.Mark || Mark.is_empty())
+			{
+				continue;
+			}
+
+			// A burst may replace the active clip before this casing leaves the HUD.
+			const float Time = Mark.intervals.front().first;
+			if (!_valid(Time) || Time <= 0.f || Time > float(m_dwMotionEndTm - m_dwMotionStartTm) / 1000.f)
+			{
+				continue;
+			}
+			g_pGameLevel->schedule_callback(this, iCeil(Time * 1000.f),
+				[this, Section, Time, Alias = Binding.Animation, Name = Binding.Bone, Variant = m_started_rnd_anim_idx, HudName = HudSection()]()
+				{
+					auto* Item = HudItemData();
+					if (Item && GetHUDmode() && HudSection() == HudName)
+					{
+						const u16 Bone = Item->m_model->LL_BoneID(Name);
+						Fmatrix Pose;
+						Fvector Linear = zero_vel, Angular = zero_vel;
+						if (Bone != BI_NONE && g_player_hud->ShellMotion(*Item, Alias, Variant, Bone, Time, Linear, Angular, &Pose))
+						{
+							SpawnAnimatedShell(Section, Pose, Linear, Angular);
+							return;
+						}
+					}
+					StartShellEjection(ParentLinearVelocity(), Section);
+				});
+			return true;
+		}
+	}
+	return false;
+}
+
+void CWeapon::EjectReloadShells(const motion_marks& Mark)
+{
+	if (ReloadShellBindings.empty() || !GetHUDmode())
+	{
+		return;
+	}
+
+	attachable_hud_item* Hud = HudItemData();
+	if (Hud == nullptr)
+	{
+		return;
+	}
+
+	const shared_str* CasingSection = nullptr;
+	if (!m_ShellMeshes.empty())
+	{
+		const auto Section = m_ShellMeshes.find(GetAmmoType());
+		CasingSection = Section == m_ShellMeshes.end() ? &m_ShellMeshes.begin()->second : &Section->second;
+	}
+	for (const ReloadShellBinding& Binding : ReloadShellBindings)
+	{
+		if (Binding.Animation != m_current_motion || Binding.Mark != Mark.name)
+		{
+			continue;
+		}
+
+		const shared_str* ShellSection = Binding.ShellSection.size() ? &Binding.ShellSection : CasingSection;
+		const u16 Bone = Hud->m_model->LL_BoneID(Binding.Bone);
+		if (ShellSection == nullptr || Bone == BI_NONE)
+		{
+			continue;
+		}
+
+		Hud->update(false);
+		Fmatrix Pose;
+		Hud->m_model->LL_GetBoneWorldTransform(Bone, Hud->m_item_transform, Pose);
+		Device.transform_hud2world(Pose);
+		// Remove projection scale before extracting the bone rotation.
+		Pose.k.normalize_safe();
+		Pose.i.crossproduct(Pose.j, Pose.k).normalize_safe();
+		Pose.j.crossproduct(Pose.k, Pose.i);
+
+		const float Speed = Binding.Speed.value_or(0.f);
+		Fvector Direction = Speed > 0.f ? Pose.k : zero_vel;
+		if (Speed > 0.f && Binding.Direction.square_magnitude() > 0.f)
+		{
+			get_ParticlesXFORM().transform_dir(Direction, Binding.Direction);
+			Direction.normalize_safe();
+		}
+		else if (!Binding.Speed || Speed > 0.f)
+		{
+			Fvector Linear = zero_vel, Angular = zero_vel;
+			const float Elapsed = (float(Device.dwTimeGlobal) - float(m_dwMotionStartTm)) / 1000.f;
+			for (auto It = Mark.intervals.rbegin(); It != Mark.intervals.rend(); ++It)
+			{
+				if (It->first <= Elapsed)
+				{
+					g_player_hud->ShellMotion(*Hud, Binding.Animation, m_started_rnd_anim_idx, Bone, It->first, Linear, Angular, Binding.Speed ? nullptr : &Pose);
+					break;
+				}
+			}
+			if (!Binding.Speed)
+			{
+				SpawnAnimatedShell(*ShellSection, Pose, Linear, Angular);
+				continue;
+			}
+			if (Linear.square_magnitude() > EPS_S)
+			{
+				Direction.normalize_safe(Linear);
+			}
+		}
+		SpawnShell(*ShellSection, {.Pose = Pose, .LinearVelocity = ParentLinearVelocity(), .Direction = Direction,
+			.Speed = Speed, .Dispersion = Binding.Dispersion});
+	}
+}
+
 void CWeapon::OnMotionMark(u8 state, const motion_marks& mark)
 {
 	inherited::OnMotionMark(state, mark);
+
+	if (state == eReload && GetState() == eReload)
+	{
+		EjectReloadShells(mark);
+	}
 
 	bool for_grenade = IsGrenadeMode();
 
@@ -5086,10 +5851,15 @@ void CWeapon::on_a_hud_attach()
 {
 	inherited::on_a_hud_attach();
 
+	if (ReloadShellHudSection != HudSection())
+	{
+		LoadReloadShellBindings();
+	}
+	attachable_hud_item* Hud = HudItemData();
+	ReloadShellMarksAvailable = !m_ShellMeshes.empty() && !ReloadShellBindings.empty() && Hud && HasReloadCasingMark(*Hud);
 	ForceUpdateHUD();
 }
 
-#include "ai/stalker/ai_stalker.h"
 #include "memory_manager.h"
 #include "enemy_manager.h"
 // нормальный оптимизированный фикс 
@@ -5170,7 +5940,7 @@ bool CWeapon::NeedMovementBlend() const
 bool CWeapon::AllowSafemode() const
 {
 	const u8 state = GetState();
-	return m_bAllowSafemode && !IsZoomed() && (state == eIdle || !IsPending() || state == eSafemodeSwitch || state == eSwitchMode);
+	return m_bAllowSafemode && !IsZoomed() && state != eSprintStart && (state == eIdle || !IsPending() || state == eSafemodeSwitch || state == eSwitchMode);
 }
 
 void CWeapon::OnSafemodeOut()

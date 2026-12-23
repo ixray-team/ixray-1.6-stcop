@@ -9,6 +9,7 @@ public:
 	CCustomObject* Object;
 	float Draw();
 	void DrawRoot();
+	void SelectOnly();
 	void ClearSelcted(UIObjectListItem*Without=nullptr);
 protected:
 	virtual UITreeItem* CreateItem(shared_str Name);

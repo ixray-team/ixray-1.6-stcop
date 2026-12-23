@@ -3,6 +3,7 @@
 #include "UIListBoxItem.h"
 #include "UIScrollBar.h"
 #include "UIStatic.h"
+#include <algorithm>
 
 CUIListBox::CUIListBox()
 {
@@ -83,6 +84,36 @@ void CUIListBox::AddExistingItem(CUIListBoxItem* item)
 	item->SetSelected			(false);
 	item->SetMessageTarget		(this);
 	AddWindow					(item, true);
+}
+
+void CUIListBox::MoveItemToIndex(CUIListBoxItem* Item, int Index)
+{
+	if (Item == nullptr || m_pad == nullptr)
+	{
+		return;
+	}
+
+	{
+		xrCriticalSectionGuard Guard(m_pad->csUi);
+		WINDOW_LIST& Items = m_pad->GetChildWndList();
+		WINDOW_LIST_it It = std::find(Items.begin(), Items.end(), (CUIWindow*)Item);
+		if (It == Items.end())
+		{
+			return;
+		}
+
+		Items.erase(It);
+		if (Index < 0 || Index >= (int)Items.size())
+		{
+			Items.push_back(Item);
+		}
+		else
+		{
+			Items.insert(Items.begin() + Index, Item);
+		}
+	}
+
+	ForceUpdate();
 }
 
 void CUIListBox::SendMessage(CUIWindow* pWnd, s16 msg, void* pData)

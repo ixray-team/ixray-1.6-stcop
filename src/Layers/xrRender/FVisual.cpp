@@ -55,8 +55,17 @@ void Fvisual::Load		(const char* N, IReader *data, u32 dwFlags)
 		p_rm_Indices->AddRef();
 #endif
 #if (RENDER==R_R2) || (RENDER==R_R4)
-		// check for fast-vertices
-		if (data->find_chunk(OGF_FASTPATH))
+#if RENDER == R_R4
+		// OGF_FASTPATH stores only positions. Alpha-tested shadows need the original mesh and its UVs.
+		const auto* Shadow = shader ? shader->E[SE_R2_SHADOW]._get() : nullptr;
+		const bool UseFastMesh = Shadow && !Shadow->passes.empty() && std::ranges::all_of(Shadow->passes, [](const ref_pass& Pass)
+		{
+			return Pass && Pass->vs && Pass->vs->PositionOnly;
+		});
+#else
+		constexpr bool UseFastMesh = true;
+#endif
+		if (UseFastMesh && data->find_chunk(OGF_FASTPATH))
 		{
 			destructor<IReader>	geomdef(data->open_chunk(OGF_FASTPATH));
 			destructor<IReader>	def(geomdef().open_chunk(OGF_GCONTAINER));

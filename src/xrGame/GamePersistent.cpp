@@ -1,6 +1,7 @@
 #include "StdAfx.h"
 #include "pch_script.h"
 #include <cmath>
+#include <iterator>
 #include "GamePersistent.h"
 #include "ImUtils/ImUtils.h"
 #include "../xrEngine/Fmesh.h"
@@ -462,6 +463,23 @@ void CGamePersistent::WeathersUpdate()
 	}
 }
 
+void CGamePersistent::QueueParticle(const xr_shared_ptr<CParticlesObject>& Particle)
+{
+	// Rain collisions on Pre-Render can create particles alongside script updates.
+	xrCriticalSectionGuard Guard(PendingParticlesLock);
+	PendingParticles.push_back(Particle);
+}
+
+void CGamePersistent::FlushPendingParticles()
+{
+	xrCriticalSectionGuard Guard(PendingParticlesLock);
+	if (!PendingParticles.empty())
+	{
+		ps_active.insert(ps_active.end(), std::make_move_iterator(PendingParticles.begin()), std::make_move_iterator(PendingParticles.end()));
+		PendingParticles.clear();
+	}
+}
+
 void CGamePersistent::UpdatePlayDestroyParticles()
 {
 	// Play req particle systems
@@ -469,17 +487,7 @@ void CGamePersistent::UpdatePlayDestroyParticles()
 		Part->Play(false);
 	ps_needtoplay.clear();
 
-
-	if (!ps_active_deffer.empty())
-	{
-		ps_active.reserve(ps_active.size() + ps_active_deffer.size());
-
-		for (xr_shared_ptr<CParticlesObject>& Part : ps_active_deffer)
-		{
-			ps_active.push_back(Part);
-		}
-		ps_active_deffer.clear();
-	}
+	FlushPendingParticles();
 
 	ps_active.erase(std::remove_if
 	(
@@ -633,7 +641,8 @@ void CGamePersistent::destroy_particles(bool all_particles)
 	PROF_EVENT(__FUNCTION__);
 	ps_needtoplay.clear();
 
-	// delete active particles
+	// Apply the same load policy to effects queued since the last frame.
+	FlushPendingParticles();
 	if (all_particles)
 	{
 		ps_active.clear();
@@ -655,6 +664,12 @@ void CGamePersistent::destroy_particles(bool all_particles)
 
 void CGamePersistent::start_logo_intro()
 {
+	if (g_pGameLevel || g_pEventManager->Event.Peek("KERNEL:start"))
+	{
+		m_intro_event.clear();
+		return;
+	}
+
 	if (!g_keypress_on_start)
 	{
 		m_intro_event.clear();
@@ -1190,17 +1205,29 @@ void CGamePersistent::OnAssetsChanged()
 	g_pStringTable->rescan				();
 }
 
-void CGamePersistent::SetDiscordStatus() const {
-	if (g_pGameLevel != nullptr)
-	{	
-		// Get level name
-		xr_string levelName = g_pStringTable->translate("st_discord_level").c_str();
-
-		levelName += '\t';
-		levelName += g_pStringTable->translate(Level().name().c_str()).c_str();
-
-		g_Discord.SetPhase(levelName);
+void CGamePersistent::SetDiscordStatus() const
+{
+	if (!g_pGameLevel || !g_pStringTable)
+	{
+		return;
 	}
+
+	const shared_str LevelId = Level().name();
+	if (!LevelId.size())
+	{
+		return;
+	}
+
+	const shared_str Label = g_pStringTable->translate("st_discord_level");
+	const shared_str Caption = g_pStringTable->translate(LevelId.c_str());
+	xr_string Phase;
+	if (Label.size())
+	{
+		Phase = Label.c_str();
+		Phase += '\t';
+	}
+	Phase += Caption.size() ? Caption.c_str() : LevelId.c_str();
+	g_Discord.SetPhase(Phase);
 }
 
 void CGamePersistent::GetTextureParams(shared_str tex, Frect& out_rect, shared_str& file_name) 

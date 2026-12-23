@@ -140,7 +140,7 @@ public:
 	IC bool 		Motionable		()const {return m_CO_Flags.is(flMotion); 	}
 	IC bool 		Visible			()const {return m_RT_Flags.is(flRT_Visible);	}
 	IC bool 		Selected		()const {return m_RT_Flags.is(flRT_Selected);}
-	IC bool			Locked			()const {return m_CO_Flags.is(flRT_Locked);}
+	IC bool			Locked			()const {return m_RT_Flags.is(flRT_Locked);}
 	IC bool			Valid			()const {return m_RT_Flags.is(flRT_Valid);}
 	IC bool			IsDeleted		()const {return m_RT_Flags.is(flRT_NeedSelfDelete);}
 

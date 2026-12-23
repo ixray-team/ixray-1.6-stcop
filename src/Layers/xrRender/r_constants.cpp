@@ -49,7 +49,7 @@ void R_constant_table::_copy(const R_constant_table& Other)
 }
 
 // predicates
-IC bool	p_search(ref_constant C, const char* S)
+IC bool	p_search(const ref_constant& C, const char* S)
 {
 	return xr_strcmp(*C->name, S) < 0;
 }
@@ -73,7 +73,7 @@ ref_constant R_constant_table::get(shared_str& S)
 	c_table::iterator I = table.begin();
 	c_table::iterator E = table.end();
 	for (; I != E; ++I) {
-		ref_constant	C = *I;
+		const ref_constant& C = *I;
 		if (C->name.equal(S))	return C;
 	}
 	return	nullptr;
@@ -286,6 +286,49 @@ void R_constant_table::clear()
 	m_CBTable.clear();
 #endif //USE_DX11
 }
+
+#if defined(USE_DX11) && RENDER == R_R4
+void R_constant_table::FindStaticDetailTable(const xr_vector<R_constant_table*>& Tables)
+{
+	const auto Detail = get("dt_params");
+	if (!Detail)
+		return;
+
+	DetailScale = CTextureDescrMngr::GetDetailScale(Detail->handler);
+	if (!DetailScale)
+		return;
+
+	// Only point to older, independent tables. Keep the original per-texture
+	// handler intact for reloads and for passes outside the static camera graph.
+	for (auto* Candidate : Tables)
+	{
+		if (!Candidate->DetailScale || Candidate->SharedDetailTable ||
+			std::bit_cast<u32>(*DetailScale) != std::bit_cast<u32>(*Candidate->DetailScale) ||
+			table.size() != Candidate->table.size() || m_CBTable != Candidate->m_CBTable)
+			continue;
+
+		bool Matches = true;
+		for (size_t Index = 0; Index < table.size(); ++Index)
+		{
+			auto& A = *table[Index];
+			auto& B = *Candidate->table[Index];
+			if (A.name != B.name || A.type != B.type || A.destination != B.destination ||
+				!A.ps.equal(B.ps) || !A.vs.equal(B.vs) || !A.gs.equal(B.gs) ||
+				!A.hs.equal(B.hs) || !A.ds.equal(B.ds) || !A.cs.equal(B.cs) || !A.samp.equal(B.samp) ||
+				(&A != Detail._get() && A.handler != B.handler))
+			{
+				Matches = false;
+				break;
+			}
+		}
+		if (Matches)
+		{
+			SharedDetailTable = Candidate;
+			return;
+		}
+	}
+}
+#endif
 
 bool R_constant_table::equal(R_constant_table& C)
 {

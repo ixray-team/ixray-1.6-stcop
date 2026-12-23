@@ -24,14 +24,9 @@ squad_by_level = {
         stancia_2    = 13
 }
 
-sim_fight = {
-        csky = "renegade",
-        renegade = "csky",
-        stalker = "bandit",
-        bandit = "stalker",
-        dolg = "freedom",
-        freedom = "duty"
-}
+-- Populated from faction settings when factions register.
+sim_fight = {}
+faction_cluster = {}
 
 sim_level_cluster = {
         marsh                                        = 1,
@@ -46,14 +41,6 @@ sim_level_cluster = {
         limansk                                        = 4,
         hospital                                = 5,
         stancia_2                                 = 6
-}
-
-faction_cluster	= {
-		csky = 1,
-		stalker = 2,
-		bandit = 2,
-		dolg = 2,
-		freedom = 2
 }
 
 local actor_communitites = {
@@ -457,7 +444,7 @@ function sim_board:get_spawn_smart(player)
         --' Отсеиваем смарты, близко-распложенные к игроку.
         local smart = self.smarts[k].smrt
         --printf("  check smart %s", smart:name())
-        if is_point_avail(smart, player.player_name) then
+        if player:in_war_cluster(smart) and is_point_avail(smart, player.player_name) then
         	--printf("    point avail")
         	--printf(" cap %s + %s < %s", tostring(self:get_smart_squad_quantity(smart, player)), tostring(self:get_smart_population(smart)), tostring(smart.squad_capacity))
             if self:get_smart_squad_quantity(smart, player) + self:get_smart_population(smart) + self:get_smart_departed_squad_quantity(smart) < smart.squad_capacity then
@@ -679,8 +666,9 @@ function sim_board:enter_smart(squad, smart_id, after_load)
             player:calculate_squad_tasks()
         end
         self.smarts[smart_id].stayed_squad_quan = self.smarts[smart_id].stayed_squad_quan + 1
-		squad.items_spawned = false
---		squad:spawn_box_items(smart_id)
+		if not after_load then
+			squad.items_spawned = false
+		end
 end
 
 -- установить squad и group в соответствии с работой

@@ -20,7 +20,18 @@ struct vertRender// T&B are not skinned, because in R2 skinning occurs always in
 	float u, v;
 };
 
-ICF void xrSkin1W(vertRender* D, vertBoned1W* S, u32 vCount, CBoneInstance* BI)
+struct SkinMatrices
+{
+	const CBoneInstance* Live;
+	const Fmatrix* Snapshot;
+
+	ICF const Fmatrix& operator[](u32 Bone) const
+	{
+		return Snapshot ? Snapshot[Bone] : Live[Bone].mRenderTransform;
+	}
+};
+
+ICF void xrSkin1W(vertRender* D, vertBoned1W* S, u32 vCount, const SkinMatrices& BI)
 {
 	// Prepare
 	int U_Count = vCount/8;
@@ -30,56 +41,56 @@ ICF void xrSkin1W(vertRender* D, vertBoned1W* S, u32 vCount, CBoneInstance* BI)
 	// Unrolled loop
 	while(S!=E)
 	{
-		Fmatrix& M0 = BI[S->m].mRenderTransform;
+		const Fmatrix& M0 = BI[S->m];
 		M0.transform_tiny(D->P,S->P);
 		M0.transform_dir(D->N,S->N);
 		D->u = S->u;
 		D->v = S->v;
 		S++; D++;
 		
-		Fmatrix& M1 = BI[S->m].mRenderTransform;
+		const Fmatrix& M1 = BI[S->m];
 		M1.transform_tiny(D->P,S->P);
 		M1.transform_dir(D->N,S->N);
 		D->u = S->u;
 		D->v = S->v;
 		S++; D++;
 		
-		Fmatrix& M2 = BI[S->m].mRenderTransform;
+		const Fmatrix& M2 = BI[S->m];
 		M2.transform_tiny(D->P,S->P);
 		M2.transform_dir(D->N,S->N);
 		D->u = S->u;
 		D->v = S->v;
 		S++; D++;
 		
-		Fmatrix& M3 = BI[S->m].mRenderTransform;
+		const Fmatrix& M3 = BI[S->m];
 		M3.transform_tiny(D->P,S->P);
 		M3.transform_dir(D->N,S->N);
 		D->u = S->u;
 		D->v = S->v;
 		S++; D++; 
 		
-		Fmatrix& M4 = BI[S->m].mRenderTransform;
+		const Fmatrix& M4 = BI[S->m];
 		M4.transform_tiny(D->P,S->P);
 		M4.transform_dir(D->N,S->N);
 		D->u = S->u;
 		D->v = S->v;
 		S++; D++;
 		
-		Fmatrix& M5 = BI[S->m].mRenderTransform;
+		const Fmatrix& M5 = BI[S->m];
 		M5.transform_tiny(D->P,S->P);
 		M5.transform_dir(D->N,S->N);
 		D->u = S->u;
 		D->v = S->v;
 		S++; D++;
 		
-		Fmatrix& M6 = BI[S->m].mRenderTransform;
+		const Fmatrix& M6 = BI[S->m];
 		M6.transform_tiny(D->P,S->P);
 		M6.transform_dir(D->N,S->N);
 		D->u = S->u;
 		D->v = S->v;
 		S++; D++;
 		
-		Fmatrix& M7 = BI[S->m].mRenderTransform;
+		const Fmatrix& M7 = BI[S->m];
 		M7.transform_tiny(D->P,S->P);
 		M7.transform_dir(D->N,S->N);
 		D->u = S->u;
@@ -91,7 +102,7 @@ ICF void xrSkin1W(vertRender* D, vertBoned1W* S, u32 vCount, CBoneInstance* BI)
 	vertBoned1W* E2 = V+vCount;
 	while(S!=E2)
 	{
-		Fmatrix& M = BI[S->m].mRenderTransform;
+		const Fmatrix& M = BI[S->m];
 		M.transform_tiny(D->P,S->P);
 		M.transform_dir(D->N,S->N);
 		D->u = S->u;
@@ -100,7 +111,7 @@ ICF void xrSkin1W(vertRender* D, vertBoned1W* S, u32 vCount, CBoneInstance* BI)
 	}
 }
  
-ICF void xrSkin2W(vertRender* D, vertBoned2W* S, u32 vCount, CBoneInstance* BI) 
+ICF void xrSkin2W(vertRender* D, vertBoned2W* S, u32 vCount, const SkinMatrices& BI)
 {
 	// Prepare
 	int U_Count = vCount;
@@ -113,8 +124,8 @@ ICF void xrSkin2W(vertRender* D, vertBoned2W* S, u32 vCount, CBoneInstance* BI)
 	{
     	if (S->m[1]!=S->m[0])
 		{
-            Fmatrix& M0 = BI[S->m[0]].mRenderTransform;
-            Fmatrix& M1 = BI[S->m[1]].mRenderTransform;
+            const Fmatrix& M0 = BI[S->m[0]];
+            const Fmatrix& M1 = BI[S->m[1]];
             M0.transform_tiny(P0,S->P);
             M0.transform_dir(N0,S->N);
 
@@ -127,7 +138,7 @@ ICF void xrSkin2W(vertRender* D, vertBoned2W* S, u32 vCount, CBoneInstance* BI)
         }
 		else
 		{
-            Fmatrix& M0 = BI[S->m[0]].mRenderTransform;
+            const Fmatrix& M0 = BI[S->m[0]];
             M0.transform_tiny(D->P,S->P);
             M0.transform_dir (D->N,S->N);
             D->u = S->u;
@@ -137,7 +148,7 @@ ICF void xrSkin2W(vertRender* D, vertBoned2W* S, u32 vCount, CBoneInstance* BI)
 	}
 }
 
-ICF void xrSkin3W(vertRender* D, vertBoned3W* S, u32 vCount, CBoneInstance* BI)
+ICF void xrSkin3W(vertRender* D, vertBoned3W* S, u32 vCount, const SkinMatrices& BI)
 {
 	// Prepare
 	int U_Count = vCount;
@@ -148,9 +159,9 @@ ICF void xrSkin3W(vertRender* D, vertBoned3W* S, u32 vCount, CBoneInstance* BI)
 	// NON-Unrolled loop
 	while(S!=E)
 	{
-		Fmatrix& M0 = BI[S->m[0]].mRenderTransform;
-        Fmatrix& M1 = BI[S->m[1]].mRenderTransform;
-        Fmatrix& M2 = BI[S->m[2]].mRenderTransform;
+		const Fmatrix& M0 = BI[S->m[0]];
+        const Fmatrix& M1 = BI[S->m[1]];
+        const Fmatrix& M2 = BI[S->m[2]];
 
 		M0.transform_tiny(P0,S->P);
         M0.transform_dir(N0,S->N);
@@ -173,7 +184,7 @@ ICF void xrSkin3W(vertRender* D, vertBoned3W* S, u32 vCount, CBoneInstance* BI)
 	}
 }
 
-ICF void xrSkin4W(vertRender* D,vertBoned4W* S, u32 vCount, CBoneInstance* BI)
+ICF void xrSkin4W(vertRender* D,vertBoned4W* S, u32 vCount, const SkinMatrices& BI)
 {
 	// Prepare
 	int U_Count = vCount;
@@ -184,10 +195,10 @@ ICF void xrSkin4W(vertRender* D,vertBoned4W* S, u32 vCount, CBoneInstance* BI)
 	// NON-Unrolled loop
 	while(S!=E)
 	{
-		Fmatrix& M0 = BI[S->m[0]].mRenderTransform;
-        Fmatrix& M1 = BI[S->m[1]].mRenderTransform;
-        Fmatrix& M2 = BI[S->m[2]].mRenderTransform;
-        Fmatrix& M3 = BI[S->m[3]].mRenderTransform;
+		const Fmatrix& M0 = BI[S->m[0]];
+        const Fmatrix& M1 = BI[S->m[1]];
+        const Fmatrix& M2 = BI[S->m[2]];
+        const Fmatrix& M3 = BI[S->m[3]];
 
 		M0.transform_tiny(P0,S->P);
         M0.transform_dir(N0,S->N);
@@ -245,6 +256,9 @@ void CSkeletonX::Copy(dxRender_Visual* V)
 	RMS_bonecount = B->RMS_bonecount;
 
 	m_Indices = B->m_Indices;
+#if RENDER == R_R4
+	ShadowLodWindows = B->ShadowLodWindows;
+#endif
 }
 
 void CSkeletonX::Release()
@@ -258,14 +272,27 @@ void CSkeletonX::Release()
 void CSkeletonX::Render(float LOD)
 {
 	//PROF_EVENT("CSkeletonX_PM::Render");
+#if RENDER == R_R4
+	if (const auto* Pose = Parent ? Parent->GetWorldRenderPose() : nullptr)
+	{
+		if (!IsVisibleInWorldPose(*Pose))
+		{
+			return;
+		}
+	}
+	else if (!SubspaceCapture::GetDrawPose(this) && !visible)
+	{
+		return;
+	}
+#else
 	if (!visible) return;
+#endif
 	if (progressive_mesh)
 	{
 		int lod_id = FProgressive::last_lod;
 		if (LOD >= 0.f)
 		{
-			clamp(LOD, 0.f, 1.f);
-			lod_id = iFloor((1.f - LOD) * float(nSWI.count - 1) + 0.5f);
+			lod_id = SelectLodWindow(LOD, nSWI.count);
 			FProgressive::last_lod = lod_id;
 		}
 		VERIFY(lod_id >= 0 && lod_id<int(nSWI.count));
@@ -276,7 +303,7 @@ void CSkeletonX::Render(float LOD)
 		_Render(rm_geom, vCount, 0, dwPrimitives);
 }
 
-ICF void transfer_matrices(CBoneInstance* BI, u16 bonecount, bool phase_normal)
+ICF void transfer_matrices(const SkinMatrices& BI, u16 bonecount, bool phase_normal, [[maybe_unused]] const Fmatrix* Previous)
 {
 #ifdef USE_DX11
 	struct arraybuff{Fvector4 buff[3];};
@@ -296,7 +323,7 @@ ICF void transfer_matrices(CBoneInstance* BI, u16 bonecount, bool phase_normal)
 	{
 		for (u16 bid = 0; bid < bonecount; bid++)
 		{
-			Fmatrix& M = BI[bid].mRenderTransform;
+			const Fmatrix& M = BI[bid];
 			array[bid] =
 			{
 				M.i.x, M.j.x, M.k.x, M.c.x,
@@ -304,7 +331,7 @@ ICF void transfer_matrices(CBoneInstance* BI, u16 bonecount, bool phase_normal)
 				M.i.z, M.j.z, M.k.z, M.c.z
 			};
 
-			Fmatrix& O = BI[bid].mRenderTransform_old;
+			const Fmatrix& O = Previous ? Previous[bid] : BI.Live[bid].mRenderTransform_old;
 			array_old[bid] =
 			{
 				O.i.x, O.j.x, O.k.x, O.c.x,
@@ -317,7 +344,7 @@ ICF void transfer_matrices(CBoneInstance* BI, u16 bonecount, bool phase_normal)
 	{
 		for (u16 bid = 0; bid < bonecount; bid++)
 		{
-			Fmatrix& M = BI[bid].mRenderTransform;
+			const Fmatrix& M = BI[bid];
 
 			array[bid] =
 			{
@@ -331,7 +358,7 @@ ICF void transfer_matrices(CBoneInstance* BI, u16 bonecount, bool phase_normal)
 	ref_constant array = RCache.get_c(s_bones_array_const);
 	for (u16 bid = 0; bid < bonecount; bid++)
 	{
-		Fmatrix& M = BI[bid].mRenderTransform;
+		const Fmatrix& M = BI[bid];
 		u32 id = u32(bid * 3);
 
 		RCache.set_ca(&*array, id, M.i.x, M.j.x, M.k.x, M.c.x);
@@ -344,12 +371,31 @@ ICF void transfer_matrices(CBoneInstance* BI, u16 bonecount, bool phase_normal)
 void CSkeletonX::_Render(ref_geom& hGeom, u32 vCount, u32 iOffset, u32 pCount)
 {
 	//PROF_EVENT("CSkeletonX::_Render");
-	bool phase_normal = RImplementation.phase == RImplementation.PHASE_NORMAL;
+	const Fmatrix* Pose = nullptr;
+	const Fmatrix* Previous = nullptr;
+#if RENDER == R_R4
+	const auto* ShadowPose = SubspaceCapture::GetDrawPose(this);
+	if (const auto* WorldPose = Parent->GetWorldRenderPose())
+	{
+		Pose = WorldPose->Skin.data();
+	}
+	else if (ShadowPose)
+	{
+		Pose = ShadowPose->data();
+	}
+	const bool phase_normal = !ShadowPose && RImplementation.phase == RImplementation.PHASE_NORMAL;
+#else
+	const bool phase_normal = RImplementation.phase == RImplementation.PHASE_NORMAL;
+#endif
+	const SkinMatrices Matrices{Parent->bone_instances, Pose};
 
 #ifdef USE_DX11
 	if(phase_normal)
 	{
 		Parent->StoreVisualMatrix(RCache.xforms.m_w);
+#if RENDER == R_R4
+		Previous = Parent->GetPreviousRenderPalette();
+#endif
 
 		if(RenderMode != RM_SINGLE)
 			RCache.set_xform_world_old(Parent->mOldWorldMartrix);
@@ -360,20 +406,22 @@ void CSkeletonX::_Render(ref_geom& hGeom, u32 vCount, u32 iOffset, u32 pCount)
 	switch (RenderMode)
 	{
 	case RM_SKINNING_SOFT:
-		_Render_soft(hGeom,vCount,iOffset,pCount);
+		_Render_soft(hGeom,vCount,iOffset,pCount,Pose);
 		//RCache.stat.r.s_dynamic_sw.add	(vCount);
 		break;
 	case RM_SINGLE:	
 		{
 			//PROF_EVENT("RM_SINGLE")
-			Fmatrix	W;	W.mul_43(RCache.xforms.m_w, Parent->bone_instances[u16(RMS_boneid)].mRenderTransform);
+			Fmatrix	W;	W.mul_43(RCache.xforms.m_w, Matrices[u16(RMS_boneid)]);
 
 			RCache.set_xform_world	(W);
 
 #ifdef USE_DX11
 			if(phase_normal)
 			{
-				Fmatrix	O; O.mul_43(Parent->mOldWorldMartrix, Parent->bone_instances[u16(RMS_boneid)].mRenderTransform_old);
+				const u16 Bone = u16(RMS_boneid);
+				Fmatrix O;
+				O.mul_43(Parent->mOldWorldMartrix, Previous ? Previous[Bone] : Parent->bone_instances[Bone].mRenderTransform_old);
 				RCache.set_xform_world_old(O);
 			}
 #endif
@@ -389,7 +437,7 @@ void CSkeletonX::_Render(ref_geom& hGeom, u32 vCount, u32 iOffset, u32 pCount)
 	case RM_SKINNING_4B:
 		{
 			//PROF_EVENT("RM_SKINNING")
-			transfer_matrices(Parent->bone_instances, u16(RMS_bonecount), phase_normal);
+			transfer_matrices(Matrices, u16(RMS_bonecount), phase_normal, Previous);
 			RCache.set_Geometry(hGeom);
 			RCache.Render(ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST,0,0,vCount,iOffset,pCount);
 			//if (RM_SKINNING_1B==RenderMode)	
@@ -407,28 +455,32 @@ void CSkeletonX::_Render(ref_geom& hGeom, u32 vCount, u32 iOffset, u32 pCount)
 		break;
 	}
 }
-void CSkeletonX::_Render_soft(ref_geom& hGeom, u32 vCount_, u32 iOffset, u32 pCount)
+void CSkeletonX::_Render_soft(ref_geom& hGeom, u32 vCount_, u32 iOffset, u32 pCount, const Fmatrix* Pose)
 {
 	//PROF_EVENT("CSkeletonX::_Render_soft")
 	u32 vOffset = cache_vOffset;
 
 	_VertexStream& _VS = RCache.Vertex;
-	if (cache_DiscardID!=_VS.DiscardID() || vCount_ !=cache_vCount )
+	if (Pose || cache_DiscardID != _VS.DiscardID() || vCount_ != cache_vCount)
 	{
 		vertRender*	Dest = (vertRender*)_VS.Lock(vCount_,hGeom->vb_stride,vOffset);
-		cache_DiscardID = _VS.DiscardID();
-		cache_vCount = vCount_;
-		cache_vOffset = vOffset;
+		if (!Pose)
+		{
+			cache_DiscardID = _VS.DiscardID();
+			cache_vCount = vCount_;
+			cache_vOffset = vOffset;
+		}
+		const SkinMatrices Matrices{Parent->bone_instances, Pose};
 		
 		//RDEVICE.Statistic->RenderDUMP_SKIN.Begin();
 		if (*Vertices1W)
-			xrSkin1W(Dest,*Vertices1W,vCount_,Parent->bone_instances);
+			xrSkin1W(Dest,*Vertices1W,vCount_,Matrices);
 		else if(*Vertices2W)
-			xrSkin2W(Dest,*Vertices2W,vCount_,Parent->bone_instances);
+			xrSkin2W(Dest,*Vertices2W,vCount_,Matrices);
 		else if(*Vertices3W)
-			xrSkin3W(Dest,*Vertices3W,vCount_,Parent->bone_instances);
+			xrSkin3W(Dest,*Vertices3W,vCount_,Matrices);
 		else if(*Vertices4W)
-			xrSkin4W(Dest,*Vertices4W,vCount_,Parent->bone_instances);
+			xrSkin4W(Dest,*Vertices4W,vCount_,Matrices);
 		else
 			R_ASSERT2(0,"unsupported soft rendering");
 
@@ -445,9 +497,19 @@ void CSkeletonX::Load(const char* N, IReader* data, u32 dwFlags)
 	_Load(N, data, vCount);
 	void* _verts_ = data->pointer();
 	if (progressive_mesh)
+	{
 		FProgressive::Load(N, data, dwFlags | VLOAD_NOVERTICES);
+#if RENDER == R_R4
+		if (nSWI.count && GetHardwareShadowBoneCount())
+		{
+			ShadowLodWindows = xr_make_shared<xr_vector<FSlideWindow>>(nSWI.sw, nSWI.sw + nSWI.count);
+		}
+#endif
+	}
 	else
+	{
 		Fvisual::Load(N, data, dwFlags | VLOAD_NOVERTICES);
+	}
 	Engine.External.SetSkinningMode();
 	_DuplicateIndices(data);
 

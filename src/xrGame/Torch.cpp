@@ -1,5 +1,6 @@
 #include "StdAfx.h"
 #include "Torch.h"
+#include "Level.h"
 #include "Actor.h"
 #include "../xrEngine/LightAnimLibrary.h"
 #include "../xrEngine/CameraBase.h"
@@ -21,9 +22,11 @@ CTorch::CTorch()
 	light_render = ::Render->light_create();
 	light_render->set_type(IRender_Light::SPOT);
 	light_render->set_shadow(true);
+	light_render->set_shadow_screen_lod(false);
 	light_omni = ::Render->light_create();
 	light_omni->set_type(IRender_Light::POINT);
 	light_omni->set_shadow(!!psDeviceFlags.test(rsR4));
+	light_omni->set_shadow_screen_lod(false);
 
 	glow_render = ::Render->glow_create();
 
@@ -81,6 +84,8 @@ inline bool CTorch::can_use_dynamic_lights()
 void CTorch::Load(const char* section)
 {
 	inherited::Load(section);
+	FlashlightBeam::ConfigureLight(*light_render._get(), section);
+	Beam.LoadSway(section);
 	light_trace_bone = pSettings->r_string(section, "light_trace_bone");
 
 	if (pSettings->line_exist(section, "sound_activate"))
@@ -128,6 +133,10 @@ void CTorch::Switch()
 
 void CTorch::Switch(bool light_on)
 {
+	if (light_on && !m_switched_on)
+	{
+		Beam.Reset();
+	}
 	m_switched_on = light_on;
 
 	if (can_use_dynamic_lights())
@@ -294,13 +303,39 @@ void CTorch::UpdateCL()
 			}
 
 			Fvector	dir = zero_vel, right = zero_vel, up = zero_vel;
-			dir.setHP(m_prev_hp.x + m_delta_h, m_prev_hp.y);
+			Fvector2 Angles = m_prev_hp;
+			if (actor->HUDview() && light_render->IsBeamEnabled() && Beam.IsSwayEnabled())
+			{
+				Angles = Beam.UpdateDirection(actor, Device.fTimeDelta);
+			}
+			else
+			{
+				Beam.Reset();
+			}
+			dir.setHP(Angles.x + m_delta_h, Angles.y);
 			Fvector::generate_orthonormal_basis_normalized(dir, up, right);
 
 			Fvector offset = M.c;
 			offset.mad(M.i, TORCH_OFFSET.x);
 			offset.mad(M.j, TORCH_OFFSET.y);
 			offset.mad(M.k, TORCH_OFFSET.z);
+			if (actor->HUDview())
+			{
+				// Keep the light on the camera side of walls without changing its normal offset.
+				const Fvector& Eye = actor->cam_Active()->vPosition;
+				Fvector Delta;
+				Delta.sub(offset, Eye);
+				const float Distance = Delta.magnitude();
+				if (Distance > EPS_L)
+				{
+					Delta.div(Distance);
+					collide::rq_result Hit;
+					if (Level().ObjectSpace.RayPick(Eye, Delta, Distance, collide::rqtStatic, Hit, actor))
+					{
+						offset.mad(Eye, Delta, std::max(0.f, Hit.range - 0.02f));
+					}
+				}
+			}
 			light_render->set_position(offset);
 
 			offset = M.c;
@@ -465,6 +500,15 @@ void CTorch::renderable_Render()
 		{
 			inherited::renderable_Render();
 		}
+	}
+}
+
+void CTorch::CollectShadowVisuals(const ShadowVisualSink& Submit)
+{
+	auto* Parent = H_Parent();
+	if (IsGameTypeSingle() || (m_switched_on && Parent && Parent->cast_actor()))
+	{
+		inherited::CollectShadowVisuals(Submit);
 	}
 }
 

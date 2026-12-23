@@ -87,21 +87,30 @@ ICF void get_pos_bones(T_vertex& vert, Fvector& p, CBoneInstance* BI)
 template<typename T_vertex>
 ICF bool pick_bone(IKinematics::pick_result& r, float dist, const Fvector& S, const Fvector& D, u16* indices, CBoneData::FacesVec& faces, ref_smem<T_vertex> vertices, CBoneInstance* BI)
 {
-	for (u16 face_id : faces)
+	bool Found = false;
+	for (u16 Face : faces)
 	{
-		u32 idx = face_id * 3;
-		for (u32 k = 0; k < 3; k++)
-			get_pos_bones(vertices[indices[idx + k]], r.tri[k], BI);
-
-		float u, v;
-		r.dist = flt_max;
-		if (CDB::TestRayTri(S, D, r.tri, u, v, r.dist, true) && (r.dist < dist))
+		const u32 Index = Face * 3;
+		Fvector Triangle[3];
+		for (u32 K = 0; K < 3; ++K)
 		{
-			r.normal.mknormal(r.tri[0], r.tri[1], r.tri[2]);
-			return true;
-		};
+			get_pos_bones(vertices[indices[Index + K]], Triangle[K], BI);
+		}
+
+		float U, V, Range;
+		if (CDB::TestRayTri(S, D, Triangle, U, V, Range, true) && Range >= 0.f && Range < dist)
+		{
+			dist = Range;
+			r.dist = Range;
+			std::copy_n(Triangle, 3, r.tri);
+			Found = true;
+		}
 	}
-	return false;
+	if (Found)
+	{
+		r.normal.mknormal(r.tri[0], r.tri[1], r.tri[2]);
+	}
+	return Found;
 }
 
 template<typename T_vertex>
@@ -191,6 +200,7 @@ ICF void enum_verts(T_Enum& output, u16* indices, CBoneData::FacesVec& faces, re
 
 class CSkeletonX : public FProgressive
 {
+	friend class DynamicSurfacePicker;
 protected:
 	enum { vertRenderFVF = D3DFVF_XYZ | D3DFVF_NORMAL | D3DFVF_TEX1 };
 	enum { RM_SKINNING_SOFT, RM_SINGLE, RM_SKINNING_1B, RM_SKINNING_2B, RM_SKINNING_3B, RM_SKINNING_4B};
@@ -207,6 +217,9 @@ protected:
 	u16 ChildIDX = u16(-1);
 	bool progressive_mesh = false;
 	bool visible = true;
+#if RENDER == R_R4
+	xr_shared_ptr<const xr_vector<FSlideWindow>> ShadowLodWindows;
+#endif
 	// render-mode specifics
 	union {
 		struct {			// soft-skinning only
@@ -218,13 +231,20 @@ protected:
 		u32					RMS_bonecount;		// skinning, maximal bone ID
 	};
 
-	void _Render_soft(ref_geom& hGeom, u32 vCount, u32 iOffset, u32 pCount);
+	void _Render_soft(ref_geom& hGeom, u32 vCount, u32 iOffset, u32 pCount, const Fmatrix* Pose);
 	void _Render(ref_geom& hGeom, u32 vCount, u32 iOffset, u32 pCount);
 	void _Load(const char* N, IReader *data, u32& dwVertCount);
 	void _Load_hw(void* data);
 	void _CollectBoneFaces();
 	void _DuplicateIndices(IReader* data);
 public:
+	#if RENDER == R_R4
+	CKinematics* GetSkeleton() const { return Parent; }
+	bool IsVisibleInWorldPose(const CKinematics::RenderPose& Pose) const
+	{
+		return ChildIDX < Pose.ChildVisibility.size() && Pose.ChildVisibility[ChildIDX] != 0;
+	}
+#endif
 	ICF u16 get_child_id() { return ChildIDX; };
 	ICF void set_simple_visible(bool val) { visible = val; };
 	ICF bool get_simple_visible() { return visible; };
@@ -244,6 +264,18 @@ public:
 		return false;
 	}
 
+#if RENDER == R_R4
+	u16 GetHardwareShadowBoneCount() const
+	{
+		return RenderMode >= RM_SKINNING_1B && RenderMode <= RM_SKINNING_4B ? u16(RMS_bonecount) : 0;
+	}
+
+	const auto& GetShadowLodWindows() const { return ShadowLodWindows; }
+#endif
+	static u32 SelectLodWindow(float Lod, u32 WindowCount)
+	{
+		return iFloor((1.f - clampr(Lod, 0.f, 1.f)) * float(WindowCount - 1) + 0.5f);
+	}
 	bool has_visible_bones();
 	CSkeletonX(bool val) : progressive_mesh(val) {}
 

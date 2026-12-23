@@ -35,12 +35,21 @@ bool CSavedGameWrapper::saved_game_exist		(const char* saved_game_name)
 	return FS.exist(saved_game_full_name(saved_game_name, file_name, IXRAY_DEF_SAVE_EXTENSION));
 }
 
+u32 CSavedGameWrapper::SaveFormatId()
+{
+	if (pSettings && pSettings->line_exist("save_game", "format_id"))
+	{
+		return pSettings->r_u32("save_game", "format_id");
+	}
+	return u32(-1);
+}
+
 bool CSavedGameWrapper::valid_saved_game		(IReader &stream)
 {
 	if (stream.length() < 8)
 		return					(false);
 
-	if (stream.r_u32() != u32(-1))
+	if (stream.r_u32() != SaveFormatId())
 		return					(false);
 
 	if (stream.r_u32() < ALIFE_VERSION)

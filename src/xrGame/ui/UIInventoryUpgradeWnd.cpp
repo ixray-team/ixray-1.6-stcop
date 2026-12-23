@@ -165,8 +165,7 @@ void CUIInventoryUpgradeWnd::InitInventory(CUICellItem* cellItem, bool can_upgra
 		}
 
 		InventoryIconParams icons_struct = GetInventoryIconParams(m_inv_item->m_section_id.c_str());
-		static const bool Enable3DIcons = EngineExternal()[EEngineExternalGame::Enable3DIcons];
-		if (Enable3DIcons)
+		if (m_inv_item->Use3DIcon())
 		{
 			PreviewItemId = m_inv_item->object_id();
 			if (UpdatePreviewVisual(*m_inv_item))
@@ -178,6 +177,8 @@ void CUIInventoryUpgradeWnd::InitInventory(CUICellItem* cellItem, bool can_upgra
 		}
 		else
 		{
+			PreviewItemId = u16(-1);
+			PreviewIconName = nullptr;
 			m_item->SetVisual(nullptr);
 		}
 
@@ -241,7 +242,7 @@ void CUIInventoryUpgradeWnd::Show(bool status)
 void CUIInventoryUpgradeWnd::Update()
 {
 	inherited::Update();
-	if (m_item && m_item->IsShown() && m_inv_item && PreviewItemId != u16(-1))
+	if (m_item && m_item->IsShown() && m_inv_item && Uses3DPreview())
 	{
 		// The item can replace its world visual in UpdateCL after the upgrade callback.
 		CObject* Object = Level().Objects.net_Find(PreviewItemId);
@@ -329,7 +330,8 @@ void CUIInventoryUpgradeWnd::SetCurScheme(const shared_str& id)
 		}
 	}
 
-	R_ASSERT2(0, make_string<const char*>("Scheme <%s> does not loaded !", id.c_str()));
+	m_current_scheme = nullptr;
+	Msg("! Inventory upgrade scheme <%s> was not loaded", id.c_str());
 }
 
 bool CUIInventoryUpgradeWnd::CheckEnableDisassembleButton(CInventoryItem& inv_item)
@@ -339,9 +341,7 @@ bool CUIInventoryUpgradeWnd::CheckEnableDisassembleButton(CInventoryItem& inv_it
 
 	luabind::functor<bool> funct;
 
-	R_ASSERT2(ai().script_engine().functor("inventory_upgrades.gunsl_need_disassemble_button", funct), make_string<const char*>("Failed to get functor <inventory_upgrades.gunsl_need_disassemble_button>, item = %s", item_name));
-
-	return funct(item_name, condition);
+	return ai().script_engine().functor("inventory_upgrades.gunsl_need_disassemble_button", funct) && funct(item_name, condition);
 }
 
 bool CUIInventoryUpgradeWnd::install_item(CInventoryItem& inv_item, bool can_upgrade)
@@ -380,6 +380,10 @@ bool CUIInventoryUpgradeWnd::install_item(CInventoryItem& inv_item, bool can_upg
 	}
 
 	SetCurScheme(scheme_name);
+	if (m_current_scheme == nullptr)
+	{
+		return false;
+	}
 
 	for (const auto& ui_item : m_current_scheme->cells)
 	{

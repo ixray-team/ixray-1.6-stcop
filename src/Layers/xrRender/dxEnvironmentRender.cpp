@@ -172,8 +172,11 @@ void dxEnvironmentRender::OnFrame(CEnvironment& env) {
 	PROF_EVENT("EnvironmentRender::OnFrame");
 	dxEnvDescriptorMixerRender& mixRen = *(dxEnvDescriptorMixerRender*)&*env.CurrentEnv->m_pDescriptorMixer;
 
-	//. Setup skybox textures, somewhat ugly
-
+#ifdef USE_DX11
+	const auto& SkyTextures = mixRen.sky_r_textures;
+	tsky0->SetSurfaceFromTexture(!SkyTextures.empty() ? SkyTextures[0].second._get() : nullptr);
+	tsky1->SetSurfaceFromTexture(SkyTextures.size() >= 2 ? SkyTextures[1].second._get() : nullptr);
+#else
 	if (!mixRen.sky_r_textures.empty())
 	{
 		IRHISurface* E0 = mixRen.sky_r_textures[0].second->surface_get();
@@ -188,9 +191,6 @@ void dxEnvironmentRender::OnFrame(CEnvironment& env) {
 		_RELEASE(E1);
 	}
 	// ******************** Environment params (setting)
-#ifdef USE_DX11
-	//	TODO: DX10: Implement environment parameters setting for DX10 (if necessary)
-#else //USE_DX11
 
 #if		RENDER==R_R1
 	Fvector3	fog_color = env.CurrentEnv->fog_color;
@@ -329,8 +329,13 @@ void dxEnvironmentRender::OnDeviceCreate() {
 }
 
 void dxEnvironmentRender::OnDeviceDestroy() {
+#ifdef USE_DX11
+	tsky0->SetSurfaceFromTexture(nullptr);
+	tsky1->SetSurfaceFromTexture(nullptr);
+#else
 	tsky0->surface_set(nullptr);
 	tsky1->surface_set(nullptr);
+#endif
 
 	sh_2sky.destroy();
 	sh_2geom.destroy();

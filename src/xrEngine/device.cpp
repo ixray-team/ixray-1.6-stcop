@@ -11,6 +11,9 @@
 #include "../xrCore/FS_impl.h"
 #include "IGame_Persistent.h"
 #include "IGame_Actor.h"
+#include "../xrCore/Platform/FloatingPointMode.h"
+#include <semaphore>
+#include <thread>
 
 ENGINE_API CRenderDevice* DevicePtr = nullptr;
 ENGINE_API CLoadScreenRenderer load_screen_renderer;
@@ -22,6 +25,42 @@ bool IsFpsShow = false;
 
 bool g_bLoaded = false;
 ref_light precache_light = 0;
+
+static std::binary_semaphore g_StartPreparation{0};
+static std::binary_semaphore g_PreparationFinished{0};
+static xr_delegate<void()> g_RenderPreparation;
+static thread_local bool g_RenderPreparationActive = false;
+
+void CRenderDevice::RunRenderPreparation(const xr_delegate<void()>& Work)
+{
+	g_RenderPreparationActive = true;
+	xr_scope_exit Restore([] { g_RenderPreparationActive = false; });
+	Work();
+}
+
+bool CRenderDevice::DeferRenderPreparationCallback(const xr_delegate<void()>& Callback)
+{
+	if (!IsRenderPreparationThread())
+	{
+		return false;
+	}
+	RenderPreparationCallbacks.push_back(Callback);
+	return true;
+}
+
+bool CRenderDevice::IsRenderPreparationThread() const
+{
+	return g_RenderPreparationActive;
+}
+
+void CRenderDevice::FlushRenderPreparationCallbacks()
+{
+	xr_scope_exit Clear([this] { RenderPreparationCallbacks.clear(); });
+	for (const auto& Callback : RenderPreparationCallbacks)
+	{
+		Callback();
+	}
+}
 
 bool CRenderDevice::Begin()
 {
@@ -220,7 +259,12 @@ void CRenderDevice::on_idle		()
 		CalculateTransforms();
 	}
 
-	secondary_tasks.run(&XRay::Engine::GameThread);
+	if (::Render && !dwPrecacheFrame)
+	{
+		::Render->OnCameraUpdated();
+	}
+	
+	bool GameThreadStarted = false;
 
 	if (!g_dedicated_server)
 	{
@@ -230,6 +274,16 @@ void CRenderDevice::on_idle		()
 		{
 			if (Begin())
 			{
+				if (::Render)
+				{
+					g_RenderPreparation = ::Render->GetGameRenderPreparation();
+					if (g_RenderPreparation)
+					{
+						g_StartPreparation.release();
+					}
+				}
+				secondary_tasks.run(&XRay::Engine::GameThread);
+				GameThreadStarted = true;
 				{
 					PROF_EVENT("------ [OnRender phase] ------")
 					seqRender.Process<&pureRender::OnRender>();
@@ -248,9 +302,30 @@ void CRenderDevice::on_idle		()
 			}
 		}
 	}
-	secondary_tasks.wait();
+	if (!GameThreadStarted)
+	{
+		secondary_tasks.run(&XRay::Engine::GameThread);
+	}
+	{
+		PROF_EVENT("Frame.WaitForSecondaryTasks");
+		secondary_tasks.wait();
+	}
+	if (g_RenderPreparation)
+	{
+		PROF_EVENT("Frame.WaitForRenderPreparation");
+		g_PreparationFinished.acquire();
+		g_RenderPreparation.clear();
+	}
+	if (::Render)
+	{
+		::Render->OnRenderTasksFinished();
+	}
 
 	Device.EndRender();
+	if (::Render)
+	{
+		::Render->FinishStaticSceneFrame();
+	}
 	
 #ifdef IXRAY_PROFILER_TRACY
 	PROF_FRAME("idle");
@@ -287,14 +362,14 @@ void CRenderDevice::CalculateTransforms()
 		m_pRender->SetCacheXformOld(mView_old, mProject_old);
 	}
 
-	mProject_hud.build_projection(deg2rad(psHUD_FOV), Device.fASPECT, 
-		Device.fHUDViewportNear, g_pGamePersistent->Environment().CurrentEnv->far_plane);
+	const float HudFov = deg2rad(psHUD_FOV * HudFovScale);
+	const float FarPlane = g_pGamePersistent->Environment().CurrentEnv->far_plane;
 
+	mProject_hud.build_projection(HudFov, fASPECT, fHUDViewportNear, FarPlane);
 	mView_hud.set(mView);
 	mFullTransform_hud.mul(mProject_hud, mView_hud);
 
-	mFullTransform_hud_special.mul(Fmatrix().build_projection(deg2rad(psHUD_FOV), Device.fASPECT,
-		Device.fViewportNear, g_pGamePersistent->Environment().CurrentEnv->far_plane), mView_hud);
+	mFullTransform_hud_special.mul(Fmatrix().build_projection(HudFov, fASPECT, fViewportNear, FarPlane), mView_hud);
 	mInv3x4FullTransform_hud_special.invert(mFullTransform_hud_special);
 
 	mView_saved = mView;
@@ -311,6 +386,29 @@ bool quiting = false;
 
 void CRenderDevice::message_loop()
 {
+	std::jthread PreparationThread([](std::stop_token Stop)
+	{
+		const Platform::ScopedEngineFloatingPointMode FloatingPointMode;
+		Platform::SetThreadName("X-Ray Render Preparation");
+		PROF_THREAD("X-Ray Render Preparation");
+		for (;;)
+		{
+			g_StartPreparation.acquire();
+			if (Stop.stop_requested())
+			{
+				return;
+			}
+			g_RenderPreparation();
+			g_PreparationFinished.release();
+		}
+	});
+
+	xr_scope_exit StopPreparation([&PreparationThread]
+	{
+		PreparationThread.request_stop();
+		g_StartPreparation.release();
+	});
+
 	while (!quiting)
 	{
 		GRHI->BeginFrame();
@@ -355,7 +453,7 @@ void CRenderDevice::Run()
 		Timer_MM_Delta = time_system - time_local;
 	}
 
-	g_AppInfo.MainThread = Platform::GetCurrentThread();
+	g_AppInfo.MainThread = std::this_thread::get_id();
 	// Message cycle
 	seqAppStart.Process<&pureAppStart::OnAppStart>();
 
@@ -512,6 +610,15 @@ void CRenderDevice::FrameMove()
 	// don't touch! some hud & graphics artefacts can be without clamp.
 	clamp(fTimeDelta, EPS_S, .1f);
 	clamp(fTimeDeltaSmoothing, EPS_S, .1f);
+
+	if (HudFovScale != TargetHudFovScale)
+	{
+		HudFovScale = CCameraManager::ApplyFovInertia(HudFovScale, TargetHudFovScale);
+		if (fsimilar(HudFovScale, TargetHudFovScale))
+		{
+			HudFovScale = TargetHudFovScale;
+		}
+	}
 
 	fTimeGlobal = TimerGlobal.GetElapsed_sec();
 	u32 _old_global = dwTimeGlobal;

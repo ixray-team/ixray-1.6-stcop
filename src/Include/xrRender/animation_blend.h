@@ -1,6 +1,7 @@
 #pragma once
 
 #include	"animation_motion.h"
+#include <cmath>
 //*** Run-time Blend definition *******************************************************************
 #ifdef	DEBUG
 class	bnon_copy
@@ -65,6 +66,40 @@ public:
 	u32				dwFrame = 0;
 
 	u32				mem_usage			(){ return sizeof(*this); }
+
+	// Forward playback wraps at the last sample, before the full track length.
+	IC float GetEndTime() const
+	{
+		return timeTotal - END_EPS;
+	}
+
+	IC float GetPlaybackTime() const
+	{
+		const float End = GetEndTime();
+		if (End <= 0.f || timeCurrent <= 0.f)
+		{
+			return 0.f;
+		}
+		if (timeCurrent <= End)
+		{
+			return timeCurrent;
+		}
+
+		return stop_at_end ? End : std::fmod(timeCurrent, End);
+	}
+
+	IC float GetPhase() const
+	{
+		const float End = GetEndTime();
+		return End > 0.f ? GetPlaybackTime() / End : 0.f;
+	}
+
+	IC void SetPhase(float Phase)
+	{
+		const float End = GetEndTime();
+		timeCurrent = End > 0.f ? Phase * End : 0.f;
+	}
+
 IC	bool			update_time			( float dt );
 IC  void			update_play			( float dt, PlayCallback _Callback );
 IC	bool			update_falloff		( float dt );
@@ -163,7 +198,7 @@ IC	bool CBlend::update_time			( float dt )
 	timeCurrent += quant; // stop@end - time is not going
 
 	bool	running_fwrd	=  ( quant > 0 );
-	bool	at_end			=	running_fwrd && ( timeCurrent > ( timeTotal-END_EPS ) );
+	bool	at_end			=	running_fwrd && ( timeCurrent > GetEndTime() );
 	bool	at_begin		=	!running_fwrd && ( timeCurrent < 0.f );
 	
 	if( !stop_at_end )
@@ -171,7 +206,7 @@ IC	bool CBlend::update_time			( float dt )
 		if( at_begin )
 			timeCurrent+= timeTotal;
 		if( at_end )
-			timeCurrent -= ( timeTotal-END_EPS );
+			timeCurrent -= GetEndTime();
 		VERIFY( timeCurrent>=0.f );
 		return false;
 	}
@@ -180,7 +215,7 @@ IC	bool CBlend::update_time			( float dt )
 
 	if( at_end )
 	{
-		timeCurrent	= timeTotal-END_EPS;		// stop@end - time frozen at the end
+		timeCurrent	= GetEndTime();		// stop@end - time frozen at the end
 		if( timeCurrent<0.f ) timeCurrent =0.f; 
 	}
 	else

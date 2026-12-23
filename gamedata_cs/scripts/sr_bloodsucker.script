@@ -64,6 +64,30 @@ end
 function bloodsucker_attack:reset_restrictions()
 end
 
+local capture_timeout_ms = 10000
+local landing_idle_ms = 600
+
+function bloodsucker_attack:capture_finished()
+	local pos = self.bloodsucker_obj:position()
+	if pos:distance_to_sqr(self.current) <= 16 then
+		return true
+	end
+
+	-- A collision can stop the jump outside the patrol point's completion radius.
+	-- Do not mistake the stationary grab animation for a landing.
+	local now = time_global()
+	if pos:distance_to_sqr(self.jump_position) > 0.25 then
+		self.jump_position = pos
+		self.last_jump_motion = now
+	end
+	if self.last_jump_motion and now - self.last_jump_motion >= landing_idle_ms then
+		return true
+	end
+
+	-- Also finish a capture if the animation never starts the jump.
+	return now - self.capture_started >= capture_timeout_ms
+end
+
 function bloodsucker_attack:update( delta )
 	if xr_logic.try_switch_to_another_section( self.object, self.st, db.actor ) then
 		self.growl_snd:stop()
@@ -152,6 +176,9 @@ function bloodsucker_attack:update( delta )
 				 --   xr_sound.set_sound_play( self.target_obj:id(), "bloodsucker_hit")
 						self:reset_path()
 						self:set_positions()
+						self.capture_started = time_global()
+						self.jump_position = self.bloodsucker_obj:position()
+						self.last_jump_motion = nil
 						self.bloodsucker_obj:set_capture_anim(self.target_obj,"bip01_head",self.current, 1)
 						self.final_action = true
 				end
@@ -160,27 +187,30 @@ function bloodsucker_attack:update( delta )
 		if  self.panic_snd and self.panic_snd:playing() then
 						self.panic_snd:set_position(self.target_obj:position())
 		end
-		if  self.final_action and  self.bloodsucker_obj:position():distance_to(self.current) <= 4 then
+	if self.final_action and self:capture_finished() then
 		if db.storage[self.bloodsucker.id] ~= nil then
 			xr_logic.mob_release(self.bloodsucker_obj)
 			db.del_obj(self.bloodsucker_obj)
 		end
 		self.panic_snd:stop()
 		bind_stalker.del_to_delayed_release(self.bloodsucker.id)
-				alife():release(self.bloodsucker,true)
-				alife():release(alife():object(self.target_obj:id()),true)
-		bind_stalker.add_to_delayed_release(self.target_obj_id)
-		self.target_obj_id = nil
-				self:reset_restrictions()
-				self.target_obj = nil
-				xr_motivator.bloodsucker_zone_enter = {}
-				self.bloodsucker = nil
-				self.bloodsucker_obj = nil
-				self.final_action = false
-				self.is_actor_inside = false
-				self:reset_path()
-		self.st.signals["scene_end"] = true
+		bind_stalker.del_to_delayed_release(self.target_obj_id)
+		alife():release(self.bloodsucker, true)
+		local victim = alife():object(self.target_obj_id)
+		if victim then
+			alife():release(victim, true)
 		end
+		self.target_obj_id = nil
+		self:reset_restrictions()
+		self.target_obj = nil
+		xr_motivator.bloodsucker_zone_enter = {}
+		self.bloodsucker = nil
+		self.bloodsucker_obj = nil
+		self.final_action = false
+		self.is_actor_inside = false
+		self:reset_path()
+		self.st.signals["scene_end"] = true
+	end
 
 		if self.is_actor_inside == true and self.bloodsucker == nil then
 				local target_pos = vector():set(self.current)

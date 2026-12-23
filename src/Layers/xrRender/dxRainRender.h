@@ -21,8 +21,9 @@ private:
 	ref_geom						hGeom_Rain;
 
 	// Visualization	(drops)
-	IRender_DetailModel*			DM_Drop;
+	IRender_DetailModel*			DM_Drop = nullptr;
 	ref_geom						hGeom_Drops;
 };
 
 #endif	//	RainRender_included
+

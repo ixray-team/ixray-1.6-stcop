@@ -3,6 +3,11 @@ Platform = cs                          ; Platform mode. Supported values: cop (C
 title = st_ixray_title_cs              ; Mod name
 SaveImageSize = 128, 128               ; Size of saved thumbnail image
 
+[game_difficulty]
+available = gd_novice, gd_stalker, gd_veteran, gd_master
+default = gd_stalker
+allow_change = true                    ; Allow changing difficulty during gameplay
+
 [shaders_options]
 USE_LEGACY_LIGHT = 1                   ; 1 - legacy pipeline, 0 - PBR pipeline
 ; USE_SOC_LIGHTING = 1				   	; For levels with SoC lightmap format
@@ -99,6 +104,8 @@ EnableSpawnOnceRandomItemPerEachLoadouts	= true; Spawn by one item each loadouts
 EnableSpawnOnceRandomitemByRandomLoadout	= false; Spawn once random item by all included loadouts for npc
 
 [render]
+ViewportNear = 0.2                      ; World camera near plane in meters (0.05 to 0.2)
+HudViewportNear = 0.2                   ; HUD near plane in meters (0.001 to 0.2)
 DisableLoadScreenTips = true            ; Disable load screen tips
 UseDynamicSnowMask = false              ; Use dynamic snow mask
 FontAtlasSize = 4096                    ; Texture atlas size value. Must be in the order of two

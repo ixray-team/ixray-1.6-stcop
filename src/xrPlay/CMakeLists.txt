@@ -38,6 +38,9 @@ target_compile_definitions(xrEngine PRIVATE "$<$<CONFIG:Debug>:DEBUG>")
 
 # Linker list
 target_link_libraries(xrEngine PUBLIC xrEngineCore)
+if(WIN32)
+    add_dependencies(xrEngine xrCrashDumpHelper)
+endif()
 target_link_libraries(xrEngine PUBLIC xrScripts)
 target_link_libraries(xrEngine PUBLIC Steamworks::Steamworks)
 

@@ -248,6 +248,9 @@ dxRender_Visual* CModelPool::Create(const char* name, IReader* data)
 	{
 		// 1. Instance found
         dxRender_Visual*		Model	= it->second;
+#if RENDER == R_R4
+		Model->RestoreShadowLifetime();
+#endif
 		Model->Spawn		();
 		Pool.erase			(it);
 		return				Model;
@@ -296,6 +299,9 @@ void	CModelPool::DeleteInternal	(dxRender_Visual* &V, bool bDiscard)
 {
 	VERIFY					(!g_bRendering);
     if (!V)					return;
+#if RENDER == R_R4
+	V->InvalidateShadowLifetime();
+#endif
 	V->Depart				();
 	if (bDiscard||bForceDiscard){
     	Discard	(V, true); 
@@ -320,6 +326,9 @@ void CModelPool::DeleteDeffered(dxRender_Visual* &V)
 		return;
 
 	xrCriticalSectionGuard guard(&deffered_del_lock);
+#if RENDER == R_R4
+	V->InvalidateShadowLifetime();
+#endif
 
 	ModelsToDeleteDeffer.insert(V);
 	V = nullptr;
@@ -333,6 +342,9 @@ void CModelPool::Delete(dxRender_Visual* &V, bool bDiscard)
 	if (g_bRendering)
 	{
 		VERIFY(!bDiscard);
+#if RENDER == R_R4
+		V->InvalidateShadowLifetime();
+#endif
 		ModelsToDelete.push_back(V);
 	} 
 	else

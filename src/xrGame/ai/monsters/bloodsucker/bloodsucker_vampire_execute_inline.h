@@ -54,8 +54,7 @@ void CStateBloodsuckerVampireExecuteAbstract::initialize()
 		P.w_u8(u8(true));
 		Actor()->u_EventSend(P);
 
-		Actor()->set_inventory_disabled(true);
-		Actor()->set_pda_disabled(true);
+		Actor()->SetMenusBlocked(EMenuBlock::Bloodsucker, true);
 
 		if (Actor()->HudAnimator()->IsAnyAnimatorActive())
 		{
@@ -147,8 +146,7 @@ void CStateBloodsuckerVampireExecuteAbstract::cleanup()
 {
 	if (IsGameTypeSingle())
 	{
-		Actor()->set_inventory_disabled(false);
-		Actor()->set_pda_disabled(false);
+		Actor()->SetMenusBlocked(EMenuBlock::Bloodsucker, false);
 	}
 	else
 		this->object->sendToStopVampire();

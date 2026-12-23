@@ -63,3 +63,4 @@ RegisterScriptCallback("save", my_script.save)     --// вызывает код 
 * [XMLOverride](../configs/xml-override.md)
 * [DLTX](../configs/dltx.md)
 * [Система скриптовых коллбэков](../scripting/script-callback-system.md)
+* [Профили текстур](./texture-profiles.md)

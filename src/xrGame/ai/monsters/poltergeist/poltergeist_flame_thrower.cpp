@@ -75,7 +75,6 @@ void CFlamePoltergeist::load(const char* section)
 	m_scan_sound.create		(pSettings->r_string(section,"flame_scan_sound"), st_Effect,SOUND_TYPE_WORLD);
 	//-----------------------------------------------------------------------------------------
 
-	m_state_scanning	= false;
 	m_scan_next_time	= 0;
 
 
@@ -208,6 +207,15 @@ void CFlamePoltergeist::update_schedule()
 	bool const detected	=	poltergeist->get_current_detection_level() >= poltergeist->get_detection_success_level();
 
 	CEntityAlive const* enemy	=	Actor();
+	if (EngineExternal().ShadowOfChernobylMode() && enemy && enemy->g_Alive() && poltergeist->g_Alive() &&
+		!poltergeist->get_actor_ignore() && time() >= m_scan_next_time && m_scan_radius > 0.f &&
+		enemy->Position().distance_to_sqr(poltergeist->Position()) < _sqr(m_scan_radius))
+	{
+		m_scan_next_time = time() + (m_scan_delay_max > m_scan_delay_min ? Random.randI(m_scan_delay_min, m_scan_delay_max) : m_scan_delay_min);
+		Actor()->Cameras().AddPPEffector(new CMonsterEffector(m_scan_effector_info, m_scan_effector_time, m_scan_effector_time_attack, m_scan_effector_time_release));
+		m_scan_sound.play_at_pos(poltergeist, poltergeist->Position());
+	}
+
 	// check if we can create another flame
 	if ( poltergeist->g_Alive() && 
 		 enemy && 
@@ -306,4 +314,3 @@ bool CFlamePoltergeist::get_valid_flame_position(const CObject *target_object, F
 
 	return (false);
 }
-

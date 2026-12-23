@@ -1,6 +1,9 @@
 #include "StdAfx.h"
 #include "Actor.h"
 #include "ActorAnimation.h"
+#include "HudItemAnimator.h"
+#include "CustomDevice.h"
+#include "clsid_game.h"
 #include "actor_anim_defs.h"
 #include "Weapon.h"
 #include "WeaponKnife.h"
@@ -63,6 +66,28 @@ void  CActor::Spin1Callback(CBoneInstance* B)
 	B->mTransform.mulA_43(spin);
 	B->mTransform.c		= c;
 }
+void CActor::WristCallback(CBoneInstance* Bone)
+{
+	const float Weight = static_cast<CActor*>(Bone->callback_param())->WorldGesture;
+	if (Weight > 0.f)
+	{
+		Fmatrix Rotation;
+		Rotation.setHPB(0.05f * Weight, -0.12f * Weight, 0.04f * Weight);
+		Bone->mTransform.mulB_43(Rotation);
+	}
+}
+
+void CActor::ThumbCallback(CBoneInstance* Bone)
+{
+	const float Weight = static_cast<CActor*>(Bone->callback_param())->WorldGesture;
+	if (Weight > 0.f)
+	{
+		Fmatrix Rotation;
+		Rotation.setHPB(-0.28f * Weight, 0.f, 0.42f * Weight);
+		Bone->mTransform.mulB_43(Rotation);
+	}
+}
+
 void  CActor::ShoulderCallback(CBoneInstance* B)
 {
 	CActor*	A			= static_cast<CActor*>(B->callback_param());	VERIFY	(A);
@@ -75,6 +100,35 @@ void  CActor::ShoulderCallback(CBoneInstance* B)
 	B->mTransform.mulA_43(spin);
 	B->mTransform.c		= c;
 }
+
+void CActor::LeftClavicleCallback(CBoneInstance* Bone)
+{
+	// Sampled poses may contain copies of bone instances.
+	const auto* Actor = static_cast<CActor*>(Bone->callback_param());
+	if (!Actor->m_anims || !Actor->m_anims->FlashlightGrip)
+	{
+		ClavicleCallback(Bone);
+	}
+}
+
+void CActor::ClavicleCallback(CBoneInstance* Bone)
+{
+	auto* Actor = static_cast<CActor*>(Bone->callback_param());
+	const float Angle = Actor->WorldAimRotation.magnitude();
+	if (Angle <= EPS || Actor->WorldAimShoulder == BI_NONE)
+	{
+		return;
+	}
+
+	// Rotate both arms about one pivot without twisting the spine or the head.
+	const auto& Pivot = Actor->Visual()->dcast_PKinematics()->LL_GetTransform(Actor->WorldAimShoulder).c;
+	Fmatrix Rotation;
+	Rotation.rotation(Fvector(Actor->WorldAimRotation).div(Angle), Angle);
+	Bone->mTransform.c.sub(Pivot);
+	Bone->mTransform.mulA_43(Rotation);
+	Bone->mTransform.c.add(Pivot);
+}
+
 void  CActor::HeadCallback(CBoneInstance* B)
 {
 	CActor*	A			= static_cast<CActor*>(B->callback_param());	VERIFY	(A);
@@ -267,6 +321,7 @@ void SActorMotions::Create(IKinematicsAnimated* V)
 {
 	m_dead_stop				= V->ID_Cycle("norm_dead_stop_0");
 
+	World.Load(V);
 	m_normal.Create	(V,"norm");
 	m_crouch.Create	(V,"cr");
 	//m_climb.Create	(V,"cr");
@@ -324,6 +379,91 @@ void CActor::steer_Vehicle(float angle)
 	}
 }
 
+WorldHandProp::~WorldHandProp()
+{
+	if (Model)
+	{
+		::Render->model_Delete(Model);
+	}
+}
+
+void WorldHandProp::Update(const char* Section, float Phase)
+{
+	Visible = false;
+	if (!Section || !*Section || g_dedicated_server)
+	{
+		return;
+	}
+	if (Profile != Section)
+	{
+		if (Model)
+		{
+			::Render->model_Delete(Model);
+		}
+		Profile = Section;
+		if (!pSettings->section_exist(Section))
+		{
+			return;
+		}
+		const char* Name = READ_IF_EXISTS(pSettings, r_string, Section, "visual", nullptr);
+		if (!Name || !*Name || !FS.exist("$game_meshes$", Name))
+		{
+			return;
+		}
+		Bone = pSettings->r_string(Section, "bone");
+		const Fvector Rotation = pSettings->r_fvector3(Section, "orientation");
+		Offset.setHPB(VPUSH(Fvector(Rotation).mul(PI / 180.f)));
+		Offset.translate_over(pSettings->r_fvector3(Section, "position"));
+		Window = pSettings->r_fvector2(Section, "window");
+		Model = ::Render->model_Create(Name);
+		if (READ_IF_EXISTS(pSettings, r_bool, "world_torso", "trace", false))
+		{
+			Msg("* [world_torso] prop %s %s", Section, Model ? Name : "missing");
+		}
+		if (Model && Model->dcast_PKinematicsAnimated())
+		{
+			auto* Animated = Model->dcast_PKinematicsAnimated();
+			const MotionID Clip = Animated->ID_Cycle_Safe("use");
+			if (Clip)
+			{
+				Animated->PlayCycle(Clip, false);
+			}
+		}
+	}
+	Visible = Model && Phase >= Window.x && Phase < Window.y;
+	if (Visible)
+	{
+		if (auto* Animated = Model->dcast_PKinematicsAnimated())
+		{
+			Animated->UpdateTracks();
+			if (auto* Blend = Animated->LL_PartBlend(0, 0))
+			{
+				Blend->speed = 0.f;
+				Blend->SetPhase(Phase);
+			}
+		}
+	}
+}
+
+IRenderVisual* WorldHandProp::Visual(CActor& Owner, Fmatrix& Transform) const
+{
+	if (!Visible || !Model || !Owner.g_Alive() || !Owner.Visual())
+	{
+		return nullptr;
+	}
+	auto* Skeleton = Owner.Visual()->dcast_PKinematics();
+	const u16 Id = Skeleton ? Skeleton->LL_BoneID(Bone.c_str()) : BI_NONE;
+	if (Id == BI_NONE)
+	{
+		return nullptr;
+	}
+	Fmatrix Hand;
+	Skeleton->Bone_GetAnimPos(Hand, Id, u8(-1), false);
+	Transform.mul_43(Hand, Offset);
+	Transform.mulA_43(Owner.XFORM());
+	return Model;
+}
+
 void legs_play_callback(CBlend* blend)
 {
 	CActor* object = (CActor*)blend->CallbackParam;
@@ -366,8 +506,19 @@ const char* mov_state[] ={
 };
 void CActor::g_SetAnimation( u32 mstate_rl )
 {
+	WorldGesture = 0.f;
+	if (m_anims)
+	{
+		m_anims->FlashlightGrip = false;
+	}
+	if (m_anims && (m_bAnimOverride || !g_Alive()))
+	{
+		m_anims->HandProp.Update(nullptr, 0.f);
+	}
 	if (m_bAnimOverride)
+	{
 		return;
+	}
 
 	if (!g_Alive()) {
 		if (m_current_legs||m_current_torso){
@@ -411,6 +562,9 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 	// анимации
 	MotionID 						M_legs;
 	MotionID 						M_torso;
+	MotionID PairedTorso;
+	bool PairedShot = false;
+	const CBlend* ModelBlend = nullptr;
 	MotionID 						M_head;
 
 	//если мы просто стоим на месте
@@ -502,8 +656,8 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 		{
 			if (CHudItem* H = _i->cast_hud_item())
 			{
-				VERIFY(H->animation_slot() <= _total_anim_slots_);
-				STorsoWpn* TW = &ST->m_torso[H->animation_slot() - 1];
+				const u32 Slot = H->animation_slot();
+				STorsoWpn* TW = &ST->m_torso[Slot && Slot <= _total_anim_slots_ ? Slot - 1 : _total_anim_slots_ - 1];
 				if (!b_DropActivated && !fis_zero(f_DropPower))
 				{
 					M_torso = TW->drop;
@@ -561,7 +715,9 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 							}
 							else
 							{
-								switch (W->GetState())
+								// Slot activation precedes the show event by one frame.
+								const bool Drawing = W->WorldAnimationSlot() && W->IsHidden() && W->GetNextState() == CWeapon::eShowing;
+								switch (Drawing ? u8(CWeapon::eShowing) : W->GetState())
 								{
 								case CWeapon::eIdle:
 								case CWeapon::eSafemodeSwitch:
@@ -583,29 +739,24 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 									M_torso = W->IsZoomed() ? TW->attack_zoom : TW->attack;
 									break;
 								case CWeapon::eReload:
-									if (!R3)
-										M_torso = TW->reload;
-									else
+									M_torso = TW->reload;
+									if (R3)
 									{
-										CWeapon::EWeaponSubStates sub_st = W->GetReloadState();
-										switch (sub_st)
+										if (!M_torso)
 										{
-										case CWeapon::eSubstateReloadBegin:
-											M_torso = TW->reload;
-											break;
-										case CWeapon::eSubstateReloadInProcess:
+											M_torso = TW->reload_1 ? TW->reload_1 : TW->reload_2;
+										}
+										const auto Stage = W->GetReloadState();
+										if (Stage == CWeapon::eSubstateReloadInProcess && TW->reload_1)
+										{
 											M_torso = TW->reload_1;
-											break;
-										case CWeapon::eSubstateReloadEnd:
+										}
+										else if (Stage == CWeapon::eSubstateReloadEnd && TW->reload_2)
+										{
 											M_torso = TW->reload_2;
-											break;
-										default:
-											M_torso = TW->reload;
-											break;
 										}
 									}
 									break;
-
 								case CWeapon::eShowing:
 									M_torso = TW->draw;
 									break;
@@ -617,8 +768,25 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 									break;
 								}
 							}
+							M_torso = m_anims->World.SelectWeapon(M_torso, *W, ST == &m_anims->m_crouch, &ModelBlend);
+							if (moving_idx == STorsoWpn::eRun && W->WorldAnimationSlot() && !IsSafemode())
+							{
+								M_legs = m_anims->World.WeaponRun(M_legs);
+								M_torso = m_anims->World.WeaponRun(M_torso);
+							}
+							if (ModelBlend)
+							{
+								PairedTorso = M_torso;
+								PairedShot = W->GetState() != CWeapon::eReload;
+							}
+							if (!M_torso && W->GetState() == CWeapon::eReload)
+							{
+								M_torso = TW->moving[moving_idx];
+							}
 							if (!M_torso)
+							{
 								M_torso = ST->m_torso[4].moving[moving_idx];
+							}
 
 						}
 						else if (CMissile* M = _i->cast_missile())
@@ -716,7 +884,125 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 				M_torso = TW->moving[moving_idx];
 		}
 	}
-	MotionID mid = Visual()->dcast_PKinematicsAnimated()->ID_Cycle("norm_idle_0");
+	const char* Prop = nullptr;
+	CHudItemAnimator* UsingItem = nullptr;
+	const WorldTorso& World = m_anims->World;
+	if (World.Enabled() && !(mstate_rl & mcClimb) && !m_bAnimTorsoPlayed && (!M_legs || M_torso != M_legs) && IsFocused())
+	{
+		const bool Crouched = ST == &m_anims->m_crouch;
+		auto* Animator = HudAnimator()->CurrentAnimator();
+		if (auto* Item = _i ? _i->cast_weapon() : nullptr; Item && !Animator)
+		{
+			WorldGesture = Item->WorldGestureWeight();
+		}
+		if (Animator && Animator == HudAnimator()->PdaAnimator())
+		{
+			auto* Pda = HudAnimator()->PdaAnimator();
+			const char* Action = Pda->IsZoomed() ? "aim_0" : nullptr;
+			if (Pda->GetState() == CHudStateAnimator::eShowing)
+			{
+				Action = "draw_0";
+			}
+			else if (Pda->GetState() == CHudStateAnimator::eHiding)
+			{
+				Action = "holster_0";
+			}
+			M_torso = World.Select(M_torso, WorldTorso::Pda, Crouched, Action);
+		}
+		else if (Animator && Animator == HudAnimator()->ItemAnimator())
+		{
+			const auto Section = Animator->GetSection();
+			if (Section.size() && pSettings->section_exist("world_torso_items") && pSettings->line_exist("world_torso_items", *Section))
+			{
+				const char* Action = pSettings->r_string("world_torso_items", *Section);
+				MotionID ItemMotion = World.Select(MotionID(), WorldTorso::Item, Crouched, Action);
+				if (!ItemMotion && Crouched)
+				{
+					ItemMotion = World.Select(MotionID(), WorldTorso::Item, false, Action);
+				}
+				if (ItemMotion)
+				{
+					M_torso = ItemMotion;
+					UsingItem = HudAnimator()->ItemAnimator();
+					if (pSettings->section_exist("world_item_props"))
+					{
+						Prop = READ_IF_EXISTS(pSettings, r_string, "world_item_props", *Section, nullptr);
+					}
+				}
+			}
+		}
+		else if (auto* DeviceItem = GetDevice(true); DeviceItem && !DeviceItem->IsHidden())
+		{
+			const bool Flashlight = DeviceItem->CLS_ID == CLSID_DEVICE_FLASHLIGHT;
+			u32 Profile = WorldTorso::Detector;
+			u32 LightProfile = WorldTorso::Flashlight;
+			if (_i)
+			{
+				switch (inventory().GetActiveSlot())
+				{
+				case KNIFE_SLOT:
+					Profile = WorldTorso::KnifeDetector;
+					LightProfile = WorldTorso::KnifeFlashlight;
+					break;
+				case PISTOL_SLOT_NEW:
+				case INV_SLOT_2:
+					Profile = WorldTorso::PistolDetector;
+					LightProfile = WorldTorso::PistolFlashlight;
+					break;
+				case BOLT_SLOT:
+					Profile = WorldTorso::BoltDetector;
+					LightProfile = WorldTorso::BoltFlashlight;
+					break;
+				default:
+					Profile = LightProfile = WorldTorso::Count;
+					break;
+				}
+			}
+			const auto SelectDevice = [&](MotionID Base, const char* Name, bool* Dedicated = nullptr)
+			{
+				// Older motion banks only provide detector grips.
+				const MotionID Shared = World.Select(Base, Profile, Crouched, Name);
+				const MotionID Selected = Flashlight ? World.Select(Shared, LightProfile, Crouched, Name) : Shared;
+				if (Dedicated)
+				{
+					*Dedicated = Selected != Shared;
+				}
+				return Selected;
+			};
+			const CHudItem* Active = _i ? _i->cast_hud_item() : nullptr;
+			const char* Action = nullptr;
+			if (DeviceItem->IsShowing() || DeviceItem->IsHiding())
+			{
+				// Keep the combined clip when one hand finishes before the other.
+				const bool Showing = DeviceItem->IsShowing();
+				const char* Combined = Showing ? "drawall_0" : "holsterall_0";
+				const MotionID Both = SelectDevice(MotionID(), Combined);
+				const bool Together = Active && (Showing ? Active->IsShowing() : Active->IsHiding());
+				Action = Showing ? "drawdevice_0" : "holsterdevice_0";
+				if (Both && (Together || Both == m_current_torso))
+				{
+					Action = Combined;
+				}
+			}
+			M_torso = SelectDevice(M_torso, Action, &m_anims->FlashlightGrip);
+		}
+		else if (!Animator && _i && pSettings->section_exist("world_gl_props"))
+		{
+			if (auto* Item = _i->cast_weapon(); Item && Item->IsGrenadeMode() && Item->GetState() == CWeapon::eReload)
+			{
+				const auto& Types = Item->getAmmoTypes(true);
+				const u8 Index = Item->GetTargetAmmoType(true);
+				if (Index < Types.size())
+				{
+					Prop = READ_IF_EXISTS(pSettings, r_string, "world_gl_props", *Types[Index], nullptr);
+				}
+			}
+		}
+		else if (!Animator && !_i && Crouched && moving_idx == STorsoWpn::eIdle)
+		{
+			M_torso = World.Select(M_torso, 0, Crouched, "idle_1");
+		}
+	}
 
 	if (!M_legs)
 	{
@@ -743,12 +1029,66 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 	// есть анимация для всего - запустим / иначе запустим анимацию по частям
 	if (m_current_torso != M_torso)
 	{
+		World.TraceMotion("actor", M_torso);
 		if (m_bAnimTorsoPlayed)
 			m_current_torso_blend = Visual()->dcast_PKinematicsAnimated()->PlayCycle(M_torso, true, AnimTorsoPlayCallBack, this);
 		else
-			m_current_torso_blend = Visual()->dcast_PKinematicsAnimated()->PlayCycle(M_torso);
+		{
+			// Paired shots start in the aim pose. Mixing over it attenuates the hand travel.
+			const bool Mix = !PairedShot || PairedTorso != M_torso;
+			m_current_torso_blend = Visual()->dcast_PKinematicsAnimated()->PlayCycle(M_torso, Mix);
+		}
 
 		m_current_torso = M_torso;
+	}
+
+	// Reach the final grip when the HUD switches to idle, including device variants.
+	if (auto* Weapon = _i ? _i->cast_weapon() : nullptr; Weapon && Weapon->IsShowing() && Weapon->WorldAnimationSlot() &&
+		Weapon->m_bStopAtEndAnimIsRunning && Weapon->m_startedMotionState == CWeapon::eShowing &&
+		m_current_torso_blend && m_current_torso_blend->motionID == M_torso && World.IsDraw(M_torso))
+	{
+		const u32 Duration = Weapon->m_dwMotionEndTm - Weapon->m_dwMotionStartTm;
+		if (Duration)
+		{
+			m_current_torso_blend->speed = 0.f;
+			m_current_torso_blend->SetPhase(std::min(1.f, float(Device.dwTimeGlobal - Weapon->m_dwMotionStartTm) / float(Duration)));
+		}
+	}
+
+	if (Prop && m_current_torso_blend && m_current_torso_blend->motionID == M_torso)
+	{
+		if (UsingItem)
+		{
+			m_current_torso_blend->SetPhase(UsingItem->WorldPhase());
+		}
+		m_anims->HandProp.Update(Prop, m_current_torso_blend->GetPhase());
+	}
+	else
+	{
+		m_anims->HandProp.Update(nullptr, 0.f);
+	}
+
+	// The model restarts each repetition even when the torso motion ID stays the same.
+	if (ModelBlend && PairedTorso == M_torso && ModelBlend->GetEndTime() > 0.f)
+	{
+		// Sample both skeletons at the same engine time, including off-screen frames.
+		Visual()->dcast_PKinematicsAnimated()->UpdateTracks();
+		if (m_current_torso_blend && m_current_torso_blend->motionID == M_torso)
+		{
+			auto& Torso = *m_current_torso_blend;
+			Torso.stop_at_end = ModelBlend->stop_at_end;
+			if (PairedShot && ModelBlend->speed > EPS)
+			{
+				// Shot keys match in seconds. Some poses have an extra terminal hold.
+				const float Elapsed = ModelBlend->GetPlaybackTime() / ModelBlend->speed;
+				Torso.timeCurrent = std::min(Torso.GetEndTime(), Elapsed * Torso.speed);
+			}
+			else
+			{
+				Torso.speed = ModelBlend->speed * Torso.GetEndTime() / ModelBlend->GetEndTime();
+				Torso.SetPhase(ModelBlend->GetPhase());
+			}
+		}
 	}
 	
 	if (m_current_head != M_head)
@@ -838,8 +1178,15 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 	};
 #endif
 
-	if (!m_current_torso_blend)
+	// Only locomotion shares a stride phase. Idle and zoom have their own lengths.
+	if (World.Enabled() && (!(mstate_rl & mcAnyMove) || IsZoomAimingMode()))
+	{
 		return;
+	}
+	if (!m_current_torso_blend || m_current_torso_blend->motionID != m_current_torso)
+	{
+		return;
+	}
 
 	IKinematicsAnimated* skeleton_animated = Visual()->dcast_PKinematicsAnimated();
 
@@ -848,8 +1195,10 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 	if (!(motion0->flags & esmSyncPart))
 		return;
 
-	if (!m_current_legs_blend)
+	if (!m_current_legs_blend || m_current_legs_blend->motionID != m_current_legs)
+	{
 		return;
+	}
 
 	CMotionDef				*motion1 = skeleton_animated->LL_GetMotionDef(m_current_legs);
 	VERIFY					(motion1);
@@ -857,5 +1206,5 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 		return;
 
 
-	m_current_torso_blend->timeCurrent	= m_current_legs_blend->timeCurrent/m_current_legs_blend->timeTotal*m_current_torso_blend->timeTotal;
+	m_current_torso_blend->SetPhase(m_current_legs_blend->GetPhase());
 }

@@ -158,6 +158,14 @@ function action_process_enemy:enemy_callback( obj, enemy )
 	return is_obj_enemy
 end
 
+local function keep_ignore(overrides, who, obj)
+    local keep = overrides and overrides.combat_ignore_keep_when_attacked
+    if type(keep) == "table" then
+        return xr_logic.pick_section_from_condlist(who, obj, keep) == "true"
+    end
+    return keep
+end
+
 function action_process_enemy:hit_callback(obj, amount, local_direction, who, bone_index)
 	if who == nil then
 		return
@@ -171,13 +179,13 @@ function action_process_enemy:hit_callback(obj, amount, local_direction, who, bo
 
 	if who:id() == db.actor:id() then
 		local overrides = self.st.overrides
-		if not overrides or not overrides.combat_ignore_keep_when_attacked then
+		if not keep_ignore(overrides, who, obj) then
 			--printf("_bp: action_process_enemy: hit_callback(): obj='%s': SCHEME DISABLED", obj:name())
 			self.st.enabled = false
 		end
 	elseif amount > 0 and IsStalker(who) and who:alive() and obj:relation(who) == game_object.enemy then
 		local overrides = self.st.overrides
-		if not overrides or not overrides.combat_ignore_keep_when_attacked then
+		if not keep_ignore(overrides, who, obj) then
 			self.st.attacking_stalker_id = who:id()
 		end
 	end

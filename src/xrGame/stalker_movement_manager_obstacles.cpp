@@ -21,6 +21,8 @@
 #include "level_path_builder.h"
 #include "Level.h"
 #include "PHMovementControl.h"
+#include "CharacterPhysicsSupport.h"
+#include "stalker_movement_manager_smart_cover.h"
 #include "../xrPhysics/PHCharacterAvoidance.h"
 
 #ifndef MASTER_GOLD
@@ -28,6 +30,7 @@
 #endif // MASTER_GOLD
 
 static const u32 fail_check_time	= 1000;
+static constexpr u32 ObstacleRetryDelay = 1000;
 
 stalker_movement_manager_obstacles::stalker_movement_manager_obstacles	(CAI_Stalker *object) :
 	inherited						(object),
@@ -66,6 +69,7 @@ CRestrictedObject *stalker_movement_manager_obstacles::create_restricted_object	
 
 void stalker_movement_manager_obstacles::rebuild_path				()
 {
+	level_path().invalidate_failed_info();
 	level_path().make_inactual		();
 	
 	// building level path
@@ -77,10 +81,29 @@ void stalker_movement_manager_obstacles::rebuild_path				()
 	update_path						();
 }
 
+bool stalker_movement_manager_obstacles::PrepareLevelPathRetry()
+{
+	if (BuildingDetour ||
+		(m_static_obstacles.active_query().area().empty() && m_dynamic_obstacles.active_query().area().empty()))
+	{
+		return false;
+	}
+
+	// An occupied passage can disconnect the route in the obstacle mask. Preserve
+	// level restrictions and let local avoidance handle the passage on approach.
+	ObstacleFallbackDestination = level_path_builder().dest_vertex_id();
+	ObstacleFallbackTime = Device.dwTimeGlobal;
+	m_static_obstacles.clear();
+	m_dynamic_obstacles.clear();
+	level_path().invalidate_failed_info();
+	return true;
+}
+
 bool stalker_movement_manager_obstacles::apply_border				(const obstacles_query &query)
 {
 	u32								start_vertex_id = object().ai_location().level_vertex_id();
-	u32								dest_vertex_id = level_path().dest_vertex_id();
+	// Game paths supply their local goal directly to the builder.
+	const u32 dest_vertex_id = level_path_builder().dest_vertex_id();
 	ILevelGraph						&graph = ai().level_graph();
 
 	restricted_object().CRestrictedObject::add_border(start_vertex_id,dest_vertex_id);
@@ -118,7 +141,9 @@ bool stalker_movement_manager_obstacles::can_build_restricted_path	(const obstac
 	}
 
 
-	m_failed_to_build_path			= !ai().level_graph().Search(object().ai_location().level_vertex_id(),level_path().dest_vertex_id(),m_temp_path,type_max(float),0xFFFFFFFF,4096);
+	const u32 Limit = CRestrictedObjectObstacle::ObstacleSearchLimit;
+	m_failed_to_build_path = !ai().level_graph().Search(object().ai_location().level_vertex_id(), level_path_builder().dest_vertex_id(),
+		m_temp_path, type_max(float), Limit, Limit);
 
 
 	remove_border					(query);
@@ -149,14 +174,31 @@ void stalker_movement_manager_obstacles::move_along_path_impl				(CPHMovementCon
 
 	m_static_obstacles.update		();
 
-	if (
+	// Rebuilding for the same obstacles on consecutive frames repeats the
+	// failed masked search even though the fallback route is still usable.
+	const bool WaitingToRetryObstacles = ObstacleFallbackDestination == level_path_builder().dest_vertex_id() &&
+		Device.dwTimeGlobal - ObstacleFallbackTime < ObstacleRetryDelay &&
+		level_path().actual() && detail().actual();
+	if (!WaitingToRetryObstacles && (
 #ifndef MASTER_GOLD
 		(!psAI_Flags.test(aiObstaclesAvoidingStatic) &&
 			m_dynamic_obstacles.need_path_to_rebuild()
 		) ||
 #endif // MASTER_GOLD
-		m_static_obstacles.need_path_to_rebuild())
-		rebuild_path				();
+		m_static_obstacles.need_path_to_rebuild()))
+	{
+		if (!g_AsyncLevelPaths)
+		{
+			rebuild_path();
+		}
+		else if (!wait_for_distributed_computation() && !level_path_builder().HasAsyncSearch())
+		{
+			level_path().invalidate_failed_info();
+			level_path().make_inactual();
+			detail().make_inactual();
+			update_path();
+		}
+	}
 
 	if (!wait_for_distributed_computation() && move_along_path())
 	{
@@ -207,6 +249,79 @@ void stalker_movement_manager_obstacles::move_along_path					(CPHMovementControl
 	move_along_path_impl			( movement_control, dest_position, time_delta);
 }
 
+float stalker_movement_manager_obstacles::LimitTravelSpeed(CPHMovementControl& Control, const Fvector& Direction, float Speed) const
+{
+#ifndef MASTER_GOLD
+	if (!psAI_Flags.test(aiObstaclesAvoiding))
+	{
+		return Speed;
+	}
+#endif
+	// Use the physics neighbours to match pace before contact. Moving stalkers
+	// must not become stationary obstacles in the level graph.
+	constexpr float FollowTime = 0.5f;
+	constexpr float Clearance = 0.2f;
+	constexpr float MinAlignment = 0.8f;
+	Fvector Forward = Direction;
+	Forward.y = 0.f;
+	Forward.normalize_safe();
+	for (const auto& Spatial : m_nearest_objects)
+	{
+		auto* Candidate = Spatial ? Spatial->dcast_CObject() : nullptr;
+		auto* Other = Candidate ? Candidate->cast_stalker() : nullptr;
+		if (!Other || Other == &object() || Other->getDestroy() || !Other->g_Alive() || Other->animation_movement_controlled())
+		{
+			continue;
+		}
+
+		const Fvector Offset = Fvector().sub(Other->Position(), object().Position());
+		const float Ahead = Offset.dotproduct(Forward);
+		if (Ahead <= 0.f || std::abs(Offset.y) > 1.f)
+		{
+			continue;
+		}
+
+		const auto& Leader = Other->movement();
+		Fvector Heading;
+		if (!Leader.enabled() || Leader.path_completed() || !Leader.detail().try_get_direction(Heading))
+		{
+			continue;
+		}
+		Heading.y = 0.f;
+		Heading.normalize_safe();
+		const float Alignment = Heading.dotproduct(Forward);
+		if (Alignment < MinAlignment || Heading.dotproduct(Offset) <= 0.f)
+		{
+			continue;
+		}
+
+		auto* Support = Other->character_physics_support();
+		auto* Physics = Support ? Support->movement() : nullptr;
+		if (!Physics)
+		{
+			continue;
+		}
+
+		const float LeaderSpeed = Leader.speed(Physics);
+		if (LeaderSpeed < EPS_L)
+		{
+			continue;
+		}
+
+		const float Width = Control.FootRadius() + Physics->FootRadius();
+		const float Lateral = std::abs(Forward.x * Offset.z - Forward.z * Offset.x);
+		if (Lateral >= Width)
+		{
+			continue;
+		}
+
+		const float Gap = Ahead - _sqrt(_sqr(Width) - _sqr(Lateral)) - Clearance;
+		const float Pace = LeaderSpeed * Alignment;
+		Speed = std::min(Speed, std::max(Pace * 0.5f, Pace + Gap / FollowTime));
+	}
+	return Speed;
+}
+
 bool stalker_movement_manager_obstacles::TryBuildDetour(const CAI_Stalker& Blocker)
 {
 	auto& DynamicQuery = m_dynamic_obstacles.active_query();
@@ -226,7 +341,12 @@ bool stalker_movement_manager_obstacles::TryBuildDetour(const CAI_Stalker& Block
 	// Keep this moving NPC in the obstacle mask only for the synchronous rebuild.
 	{
 		DetourQuery.swap(DynamicQuery);
-		const xr_scope_exit RestoreQuery([&] { DetourQuery.swap(DynamicQuery); });
+		BuildingDetour = true;
+		const xr_scope_exit RestoreQuery([&]
+		{
+			BuildingDetour = false;
+			DetourQuery.swap(DynamicQuery);
+		});
 		rebuild_path();
 	}
 	if (!level_path().failed() && !detail().failed() && detail().actual())
@@ -275,7 +395,7 @@ void stalker_movement_manager_obstacles::RecoverBlockedPath(CPHMovementControl& 
 		return;
 	}
 
-	if (LastDetourBlockerId != BlockerId)
+	if (LastDetourBlockerId != BlockerId && !level_path_builder().HasAsyncSearch())
 	{
 		LastDetourBlockerId = BlockerId;
 		if (TryBuildDetour(*Blocker))
@@ -401,3 +521,4 @@ void stalker_movement_manager_obstacles::on_death	( )
 	VERIFY								( m_doors_actor );
 	xr_delete							( m_doors_actor );
 }
+

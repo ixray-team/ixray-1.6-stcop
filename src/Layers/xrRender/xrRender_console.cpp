@@ -2,6 +2,10 @@
 #include "xrRender_console.h"
 #include "dxRenderDeviceRender.h"
 
+#if RENDER == R_R4 && defined(IXR_WINDOWS)
+#	include "../../xrRHI/RHI.h"
+#endif
+
 bool UseWeaponRainDrops = true;
 
 u32 g_RainDropsMode = 0;
@@ -227,7 +231,8 @@ float		ps_r2_volumetric_lights_intensity = 7.0f;
 float		ps_r2_ls_bloom_threshold	= 0.1f;				// r2-only
 float		ps_r2_ls_depth_scale = 0.9999f; // 1.00001f
 float		ps_r2_ls_depth_bias = 0.00001f; // -0.0001f
-float		ps_r2_ls_squality			= 10.0f;				// 1.00f
+static constexpr float MaxLocalShadowQuality = 5.f;
+float ps_r2_ls_squality = MaxLocalShadowQuality;
 
 float		ps_r2_sun_bias				= -0.01f;			// 
 float		ps_r2_sun_far				= 160.f;
@@ -239,7 +244,6 @@ float		ps_r2_sun_lumscale_hemi		= 0.95f;				// 1.0f
 float		ps_r2_sun_lumscale_amb		= 0.6f;
 float		ps_r2_sun_lumscale_sky		= 1.2f;
 float		ps_r2_gmaterial				= 2.2f;				// 
-float		ps_r2_zfill					= 0.25f;				// .1f
 
 float		ps_r2_dhemi_sky_scale		= 0.08f;				// 1.5f
 float		ps_r2_dhemi_light_scale     = 0.2f	;
@@ -268,6 +272,7 @@ int			ps_r3_dyn_wet_surf_sm_res	= 512;				// 512
 float		ps_r2_gloss_factor = 3.14f;
 
 int			ps_r__detail_radius = 120;
+float g_FlashlightBeamBrightness = 1.0f;
 float		ps_r4_cas_sharpening = 0.0f;
 
 float		ps_r__detail_rnd_scale_min = 0.5f;
@@ -290,6 +295,30 @@ int			r_debug_render_depth		= 0;
 #ifdef USE_DX11
 #include "../xrRenderDX10/StateManager/dx10SamplerStateCache.h"
 #endif //USE_DX11
+
+#if RENDER == R_R4 && defined(IXR_WINDOWS)
+class CCC_DxgiFrameLatency final : public CCC_Integer
+{
+public:
+	explicit CCC_DxgiFrameLatency(const char* Name) : CCC_Integer(Name, &Limit, 0, 2)
+	{
+	}
+
+	void Execute(const char* Args) override
+	{
+		CCC_Integer::Execute(Args);
+		SetD3D11FrameLatency(u32(Limit));
+	}
+
+	void Info(TInfo& Description) override
+	{
+		xr_strcpy(Description, "DXGI frame queue limit (0 = system default, 1 or 2 frames)");
+	}
+
+private:
+	int Limit = 0;
+};
+#endif
 
 //-----------------------------------------------------------------------
 class CCC_tf_Aniso		: public CCC_Integer
@@ -618,7 +647,6 @@ public:
 
 		if (RImplementation.b_loaded && (dm_current_size != dm_size))
 		{
-			Device.details_task.wait();
 			RImplementation.Details->cache_ReInitialize();
 		}
 	}
@@ -640,7 +668,6 @@ public:
 
 		if (RImplementation.b_loaded)
 		{
-			Device.details_task.wait();
 			RImplementation.Details->cache_ReInitialize();
 		}
 	}
@@ -662,7 +689,6 @@ public:
 
 		if (RImplementation.b_loaded)
 		{
-			Device.details_task.wait();
 			RImplementation.Details->cache_ReInitialize();
 		}
 	}
@@ -676,8 +702,30 @@ public:
 extern Fvector3 ps_ssfx_volumetric;
 #endif
 //-----------------------------------------------------------------------
+int g_MuInstancing = 1;
+#if RENDER == R_R1 || RENDER == R_R2
+int g_Dx9ParallelGraph = 1;
+#endif
 #if RENDER == R_R4
 int g_SunShadowCacheMode = 1;
+int g_SunShadowRecording = 1;
+int g_SunShadowDynamic = 1;
+int g_SunShadowParallel = 1;
+int g_RainShadowRecording = 0;
+int g_InputLayoutMarkers = 0;
+int g_InputLayoutMarkerId = -1;
+int g_SpotShadowRecordingMode = 2;
+int g_SpotShadowScreenLod = 1;
+int g_SpotShadowDetailsWorker = 1;
+int g_SpotLightRecording = 1;
+int g_CameraStaticDrawPrepare = 1;
+int g_AsyncLightOcclusion = 1;
+int g_PrepareWorldBones = 2;
+int g_DrawStaticBeforeWorldBones = 1;
+#if defined(IXRAY_PROFILER)
+int g_CameraStaticDrawProfile = 0;
+int g_SpotShadowOpaqueProfile = 0;
+#endif
 
 class SunShadowCacheStats final : public IConsole_Command
 {
@@ -708,8 +756,31 @@ void		xrRender_initconsole	()
 	CMD4(CCC_Float,		"r__geometry_lod",		&ps_r__LOD,					0.1f,	1.2f		);
 
 #if RENDER == R_R4
+#ifdef IXR_WINDOWS
+	extern int TextureTargetResolution;
+	CMD4(CCC_Integer, "render.experemental.target_res", &TextureTargetResolution, 256, D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION);
+	CMD1(CCC_DxgiFrameLatency, "r4_dxgi_frame_latency");
+#endif
 	CMD4(CCC_Integer, "r4_sun_shadow_cache", &g_SunShadowCacheMode, 0, 2);
 	CMD1(SunShadowCacheStats, "r4_sun_shadow_cache_stats");
+	CMD4(CCC_Integer, "r4_sun_shadow_recording", &g_SunShadowRecording, 0, 1);
+	CMD4(CCC_Integer, "r4_sun_shadow_dynamic", &g_SunShadowDynamic, 0, 1);
+	CMD4(CCC_Integer, "r4_sun_shadow_parallel", &g_SunShadowParallel, 0, 1);
+	CMD4(CCC_Integer, "r4_rain_shadow_recording", &g_RainShadowRecording, 0, 1);
+	CMD4(CCC_Integer, "r4_input_layout_markers", &g_InputLayoutMarkers, 0, 1);
+	CMD4(CCC_Integer, "r4_input_layout_marker_id", &g_InputLayoutMarkerId, -1, u16(-1));
+	CMD4(CCC_Integer, "r4_spot_shadow_recording", &g_SpotShadowRecordingMode, 0, 2);
+	CMD4(CCC_Integer, "r4_spot_shadow_screen_lod", &g_SpotShadowScreenLod, 0, 1);
+	CMD4(CCC_Integer, "r4_spot_shadow_details_worker", &g_SpotShadowDetailsWorker, 0, 1);
+	CMD4(CCC_Integer, "r4_spot_light_recording", &g_SpotLightRecording, 0, 1);
+	CMD4(CCC_Integer, "r4_static_draw_prepare", &g_CameraStaticDrawPrepare, 0, 1);
+	CMD4(CCC_Integer, "r4_light_occq_async", &g_AsyncLightOcclusion, 0, 1);
+	CMD4(CCC_Integer, "r4_world_bones_prepare", &g_PrepareWorldBones, 0, 2);
+	CMD4(CCC_Integer, "r4_static_before_bones_wait", &g_DrawStaticBeforeWorldBones, 0, 1);
+#if defined(IXRAY_PROFILER)
+	CMD4(CCC_Integer, "r4_static_draw_profile", &g_CameraStaticDrawProfile, 0, 2);
+	CMD4(CCC_Integer, "r4_spot_shadow_profile_opaque", &g_SpotShadowOpaqueProfile, 0, 1);
+#endif
 	CMD2(CCC_Vector3, "r4_ssfx_volumetric", &ps_ssfx_volumetric);
 #endif
 
@@ -755,10 +826,8 @@ void		xrRender_initconsole	()
 	CMD4(CCC_Float,		"r2_ls_bloom_threshold",&ps_r2_ls_bloom_threshold,	0.f,	1.f		);
 	CMD4(CCC_Float,		"r2_ls_bloom_speed",	&ps_r2_ls_bloom_speed,		0.f,	100.f	);
 	CMD3(CCC_Mask32,		"r2_ls_bloom_fast",		&ps_r2_ls_flags,			R2FLAG_FASTBLOOM);
-	CMD4(CCC_Float,		"r2_ls_squality",		&ps_r2_ls_squality,			.5f,	5.f		);
+	CMD4(CCC_Float,		"r2_ls_squality",		&ps_r2_ls_squality,			.5f,	MaxLocalShadowQuality		);
 
-	CMD3(CCC_Mask32,		"r2_zfill",				&ps_r2_ls_flags,			R2FLAG_ZFILL	);
-	CMD4(CCC_Float,		"r2_zfill_depth",		&ps_r2_zfill,				.001f,	.5f		);
 	CMD3(CCC_Mask32,		"r2_allow_r1_lights",	&ps_r2_ls_flags,			R2FLAG_R1LIGHTS	);
 
 	CMD4(CCC_Float,		"r2_gloss_factor",		&ps_r2_gloss_factor,		.0f,	10.f	);
@@ -840,7 +909,11 @@ void		xrRender_initconsole	()
 	CMD4(CCC_DetailReloadDetails, "r__detail_rnd_scale_max", &ps_r__detail_rnd_scale_max, 0.0f, 100.0f);
 
 
+	CMD4(CCC_Integer, "r__mu_instancing", &g_MuInstancing, 0, 1);
 	CMD3(CCC_Mask32, "r__no_ram_textures", &ps_r__common_flags, RFLAG_NO_RAM_TEXTURES);
+#if RENDER == R_R1 || RENDER == R_R2
+	CMD4(CCC_Integer, "r__mt_static_graph", &g_Dx9ParallelGraph, 0, 1);
+#endif
 	CMD3(CCC_Mask32, "r__mt_texture_load", &ps_r__common_flags, RFLAG_MT_TEX_LOAD);
 	CMD3(CCC_Mask32, "r__deferred_texture_load", &ps_r__common_flags, RFLAG_DD_TEX_LOAD);
 	CMD3(CCC_Token, "r_aa", &ps_r2_aa_type, aa_type_token);
@@ -864,6 +937,8 @@ void		xrRender_initconsole	()
 	CMD3(CCC_Token, "r2_smap_size", &ps_r2_smapsize, qsmapsize_token);
 	CMD3(CCC_Mask32, "r2_cloud_shadows", &ps_r2_ls_flags_ext, RFLAG_CLOUD_SHADOWS);	//Need restart
 
+	CMD3(CCC_Mask32, "r4_flashlight_beam", &ps_r2_ls_flags_ext, R4FLAG_FLASHLIGHT_BEAM);
+	CMD4(CCC_Float, "r4_flashlight_beam_brightness", &g_FlashlightBeamBrightness, 0.0f, 1.0f);
 	CMD3(CCC_Mask32, "r4_hud_shadows", &ps_r2_ls_flags_ext, R4FLAG_SCREEN_SPACE_HUD_SHADOWS);
 	CMD3(CCC_Mask32, "r4_hashed_alpha_test", &ps_r2_ls_flags_ext, R4FLAG_HASHED_ALPHA_TEST);
 	CMD3(CCC_Mask32, "r4_sslr_water", &ps_r2_ls_flags_ext, R4FLAG_SSLR_ON_WATER);

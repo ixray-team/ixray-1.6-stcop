@@ -2,6 +2,8 @@
 
 #include "r4_rendertarget.h"
 
+#include <cstring>
+
 void CRenderTarget::phase_sslr()
 {
 	if (RImplementation.o.dx11_use_legacy_light || !RImplementation.o.deffered_reflecitons)
@@ -111,7 +113,7 @@ void CRender::render_reflections()
 
 	GPU_EVENT(RENDER_REFLECTIONS);
 
-	if (RImplementation.pLastSector)
+	if (const auto* CurrentEnv = g_pGamePersistent->Environment().CurrentEnv)
 	{
 		Device.Statistic->TEST2.Begin();
 
@@ -150,13 +152,10 @@ void CRender::render_reflections()
 		r_ssaGLOD_end = _sqr(ps_r__GLOD_ssa_end / 3) / g_fSCREEN;
 		r_ssaHZBvsTEX = _sqr(ps_r__ssaHZBvsTEX / 3) / g_fSCREEN;
 
-		static Fmatrix EnvProject;
+		Fmatrix EnvProject;
 
-		static Fmatrix EnvView;
-		static Fmatrix EnvFullTransform;
-
-		static Fvector cmNorm[6];
-		static Fvector cmDir[6];
+		Fvector cmNorm[6];
+		Fvector cmDir[6];
 
 		cmDir[2].mul(Device.vCameraTop, +1.0f);
 		cmDir[3].mul(Device.vCameraTop, -1.0f);
@@ -176,16 +175,12 @@ void CRender::render_reflections()
 		cmNorm[4].mul(Device.vCameraTop, +1.0f);
 		cmNorm[5].mul(Device.vCameraTop, +1.0f);
 
-		CEnvDescriptorMixer* CurrentEnv = g_pGamePersistent->Environment().CurrentEnv;
-
 		EnvProject.build_projection
 		(
 			PI_DIV_2, 1.0f,
 			Device.fViewportNear,
 			CurrentEnv->far_plane * 0.4f
 		);
-
-		RCache.set_xform_project(EnvProject);
 
 		Fvector4 fog_color4 = 
 		{
@@ -198,14 +193,52 @@ void CRender::render_reflections()
 		phase = PHASE_REFLECT;
 		r_pmask(true, false);
 
-		for (u32 i = 0; i < 6; ++i)
+		const auto Options = GetSubspaceOptions();
+		const bool DrawStatic = psDeviceFlags.test(rsDrawStatic);
+		const bool DrawPortals = psGameFlags.test(rsDrawPortals);
+		const float NearPlane = Device.fViewportNear;
+
+		for (u32 Face = 0; Face < ReflectionGraphs.size(); ++Face)
 		{
-			EnvView.build_camera_dir(Device.vCameraPosition, cmDir[i], cmNorm[i]);
-			EnvFullTransform.mul(EnvProject, EnvView);
+			GRHI->ClearTarget(Target->rt_Reflection->pRT[Face]);
+			GRHI->ClearTarget(Target->rt_Reflection_temp->pRT[Face], &fog_color4.x);
+			if (!pLastSector)
+			{
+				continue;
+			}
 
-			r_dsgraph_render_subspace(pLastSector, EnvFullTransform, Device.vCameraPosition, false, false);
+			Fmatrix FaceView;
+			FaceView.build_camera_dir(Device.vCameraPosition, cmDir[Face], cmNorm[Face]);
+			Fmatrix Transform;
+			Transform.mul(EnvProject, FaceView);
+			auto& Cached = ReflectionGraphs[Face];
+			if (!Cached)
+			{
+				Cached.emplace();
+			}
+			auto& Graph = *Cached;
+			// Each cube face must match the camera that will sample it this frame.
+			if (Graph.Sector != pLastSector || Graph.DrawStatic != DrawStatic || Graph.DrawPortals != DrawPortals ||
+				Graph.NearPlane != NearPlane || !(Graph.Options == Options) ||
+				std::memcmp(&Graph.Transform, &Transform, sizeof(Transform)) != 0)
+			{
+				PROF_EVENT("Render.VSLR.BuildGraph");
+				Graph.Type = SubspaceCapture::ViewType::Reflection;
+				Graph.Index = Face;
+				Graph.Frame = Device.dwFrame;
+				Graph.Sector = pLastSector;
+				Graph.Transform = Transform;
+				Graph.Options = Options;
+				Graph.Origin = Device.vCameraPosition;
+				Graph.NearPlane = NearPlane;
+				Graph.DrawStatic = DrawStatic;
+				Graph.DrawPortals = DrawPortals;
+				Graph.DrawDynamic = false;
+				SubspaceCapture::BuildStatic(Graph, ReflectionTraverser);
+			}
 
-			GRHI->ClearTarget(Target->rt_Reflection_temp->pRT[i], (const float*)&fog_color4);
+			SubspaceCapture::GraphScope Scope(*this, &Graph);
+			SubspaceCapture::ApplyPortals(&Graph);
 
 			bool bRender = mapNormalPasses[0][0].size() || mapMatrixPasses[0][0].size();
 			bRender |= mapNormalPasses[1][0].size() || mapMatrixPasses[1][0].size() || mapSorted.size();
@@ -217,13 +250,14 @@ void CRender::render_reflections()
 
 			GRHI->ClearDepthStencil(Target->rt_Depth->pZRT, ERHI_CLEAR_TARGET::DEPTH, 1.0f, 0L);
 
-			Target->u_setrt(dwSize, dwSize, Target->rt_Reflection->pRT[i], Target->rt_Reflection_temp->pRT[i], NULL, Target->rt_Depth->pZRT);
+			Target->u_setrt(dwSize, dwSize, Target->rt_Reflection->pRT[Face], Target->rt_Reflection_temp->pRT[Face], NULL, Target->rt_Depth->pZRT);
 			RImplementation.rmNormal();
 
 			RCache.set_Stencil(FALSE);
 			RCache.set_ColorWriteEnable();
 
-			RCache.set_xform_view(EnvView);
+			RCache.set_xform_project(EnvProject);
+			RCache.set_xform_view(FaceView);
 
 			r_dsgraph_render_graph(0);
 		}

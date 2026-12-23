@@ -1,4 +1,6 @@
 #pragma once
+#include "../Include/xrRender/LevelSurfacePicker.h"
+#include "../xrCore/Collision/xrCDB.h"
 #include "../../xrUI/ui_defs.h"
 struct LevelInspector final
 {
@@ -133,12 +135,31 @@ struct LevelInspector final
 	bool visible_currents = true;
 	bool hud_mode = false;
 	
-	bool key_toggle_mode;
+	bool key_toggle_mode = false;
 
 	LevelInspector(bool hm = false);
 	~LevelInspector();
 
 	void OnRender();
+
+	xr_unique_ptr<ILevelSurfacePicker> SurfacePicker;
+	xr_vector<LevelSurfaceHit> SurfaceHits;
+	CDB::COLLIDER SurfaceCollision;
+	SurfaceAim SurfacePoint;
+	u32 SurfaceFrame = u32(-1);
+	bool SurfaceDynamic = true;
+	Fvector SurfaceOrigin = {};
+	Fvector SurfaceDirection = {};
+	float SurfaceNear = 0.f;
+	float SurfaceFar = 0.f;
+	int SurfaceLayer = 0;
+	bool SurfacePinned = false;
+	bool SurfaceHighlight = true;
+	bool SurfaceUnavailable = false;
+
+	void UpdateSurface();
+	void DrawSurfaceTab();
+	void DrawSurface();
 
 	void TrisRender(xr_vector<tvertex>& _tris, bool clear = true);
 	void LinesRender(xr_vector<lvertex>& _lines, bool clear = true);

@@ -186,7 +186,7 @@ void CGameTaskManager::SetTaskState(CGameTask* t, ETaskState state, u16 objectiv
     if (m_flags.test(eMultipleTasks))
         type = t->GetTaskType();
 	
-	auto releaseMapLocation = [this, t, state](SGameTaskObjective& o)
+	auto releaseMapLocation = [this, t, state, objective_id](SGameTaskObjective& o)
 	{
 		if ((state != eTaskStateFail) && (state != eTaskStateCompleted))
 			return;
@@ -196,7 +196,7 @@ void CGameTaskManager::SetTaskState(CGameTask* t, ETaskState state, u16 objectiv
 			return;
 
 		// A spot is shared by every objective with the same type and object, so keep it for the task that still uses it
-		if (CGameTask* user = FindMapLocationUser(ml, t))
+		if (CGameTask* user = FindMapLocationUser(ml, objective_id == ROOT_TASK_OBJECTIVE ? t : nullptr, &o))
 		{
 			ml->m_owner_task_id = user->m_ID;
 			if (o.m_linked_map_location == ml)
@@ -521,7 +521,7 @@ CGameTask* CGameTaskManager::HasGameTask(const CMapLocation* ml, bool only_inpro
 	return nullptr;
 }
 
-CGameTask* CGameTaskManager::FindMapLocationUser(const CMapLocation* ml, const CGameTask* excluded)
+CGameTask* CGameTaskManager::FindMapLocationUser(const CMapLocation* ml, const CGameTask* excluded, const SGameTaskObjective* Released)
 {
 	if (!ml)
 		return nullptr;
@@ -535,7 +535,7 @@ CGameTask* CGameTaskManager::FindMapLocationUser(const CMapLocation* ml, const C
 		for (u16 i = 0; i < gt->GetObjectivesCount(); ++i)
 		{
 			const SGameTaskObjective& obj = gt->Objective(i);
-			if (obj.GetTaskState() != eTaskStateInProgress || obj.m_map_object_id != ml->ObjectID() || obj.m_map_location.size() == 0)
+			if (&obj == Released || obj.GetTaskState() != eTaskStateInProgress || obj.m_map_object_id != ml->ObjectID() || obj.m_map_location.size() == 0)
 				continue;
 
 			if (Level().MapManager().GetMapLocation(obj.m_map_location, obj.m_map_object_id) == ml)

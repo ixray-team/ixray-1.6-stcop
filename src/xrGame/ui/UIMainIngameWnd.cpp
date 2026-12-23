@@ -1367,8 +1367,7 @@ void CUIMainIngameWnd::UpdatePickUpItem	()
 
 	shared_str sect_name = m_pPickUpItem->object().cNameSect();
 	InventoryIconParams icons_struct = GetInventoryIconParams(sect_name.c_str());
-	static const bool enable3DIcons = EngineExternal()[EEngineExternalGame::Enable3DIcons];
-	if (enable3DIcons)
+	if (m_pPickUpItem->Use3DIcon())
 	{
 		UIPickUpItemIcon->SetIconVisual(m_pPickUpItem->GetIconVisualName());
 		UIPickUpItemIcon->SetXYZ(icons_struct._3d_static_rotate);
@@ -1927,11 +1926,11 @@ void CUIMainIngameWnd::UpdateQuickSlots()
 			CUIHudQuickSlotFx* fx = i < (int)QuickSlotFx.size() ? &QuickSlotFx[i] : nullptr;
 			if (item_name.size())
 			{
-				if (!fx || !fx->IsIconCached(item_name))
+				const bool Default3D = EngineExternal()[EEngineExternalGame::Enable3DIcons];
+				if (!fx || !fx->IsIconCached(item_name, Default3D))
 				{
-					InventoryIconParams icons_struct = GetInventoryIconParams(item_name.c_str());
-					static const bool enable3DIcons = EngineExternal()[EEngineExternalGame::Enable3DIcons];
-					if (enable3DIcons)
+					InventoryIconParams icons_struct = GetInventoryIconParams(item_name.c_str(), Default3D);
+					if (icons_struct._3d_static_visual)
 					{
 						slot->SetIconVisual(icons_struct._3d_static_visual);
 						slot->SetXYZ(icons_struct._3d_static_rotate);
@@ -1975,7 +1974,7 @@ void CUIMainIngameWnd::UpdateQuickSlots()
 					slot->SetStretchTexture(true);
 					if (fx)
 					{
-						fx->SetIconCached(item_name);
+						fx->SetIconCached(item_name, Default3D);
 					}
 				}
 

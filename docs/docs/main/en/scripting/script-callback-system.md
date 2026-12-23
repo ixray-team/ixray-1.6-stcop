@@ -62,3 +62,8 @@ function actor_binder:load_state()
     -- ...
 end
 ```
+
+## See also
+
+The actor menu context menu events (`on_actor_menu_prop_box_fill`, `on_actor_menu_prop_box_click`) and the
+script entry registry are described on the [Actor menu context menu](actor-menu-context-menu.md) page.

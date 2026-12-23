@@ -57,6 +57,17 @@ private:
 	}; // struct parameters
 
 private:
+	struct ScanInterpolation
+	{
+		SRotation Start;
+		SRotation Target;
+		u32 SampleTime = u32(-1);
+		u32 Duration = 0;
+	};
+
+	ScanInterpolation Scan;
+	SRotation ScanTarget(const MonsterSpace::SBoneRotation& Head);
+
 	parameters					m_current;
 	parameters_base				m_target;
 	shared_str					m_animation_id;

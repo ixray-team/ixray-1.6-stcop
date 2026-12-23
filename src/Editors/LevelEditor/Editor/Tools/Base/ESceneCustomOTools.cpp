@@ -451,32 +451,29 @@ const CCustomObject* ESceneCustomOTool::LastSelected() const
     return NULL;
 }
 
-ESceneCustomOTool::ETestResult ESceneCustomOTool::TestSelectedObjectsFlag(size_t Flag) const
+ESceneCustomOTool::ETestResult ESceneCustomOTool::TestSelectedObjectsFlag(size_t RuntimeFlag) const
 {
-    size_t TestFlagCounter = 0;
-    size_t SelectedFlagCounter = 0;
+	size_t TestFlagCounter = 0;
+	size_t SelectedFlagCounter = 0;
 
-    for (const CCustomObject* Object : m_Objects)
-    {
-        if (!Object->Selected())
-            continue;
+	for (const CCustomObject* Object : m_Objects)
+	{
+		if (!Object->Selected())
+		{
+			continue;
+		}
 
-        SelectedFlagCounter++;
+		SelectedFlagCounter++;
+		if (Object->m_RT_Flags.test(static_cast<u32>(RuntimeFlag)))
+		{
+			TestFlagCounter++;
+		}
+	}
 
-        bool TestFlag = Object->m_CO_Flags.test((u32)Flag);
-        TestFlag = TestFlag || Object->m_RT_Flags.test((u32)Flag);
+	if (TestFlagCounter == 0)
+	{
+		return ETestResult::None;
+	}
 
-        if (TestFlag)
-        {
-            TestFlagCounter++;
-        }
-    }
-
-    ETestResult OutValue = ETestResult::None;
-    if (TestFlagCounter > 0)
-    {
-        OutValue = TestFlagCounter == SelectedFlagCounter ? ETestResult::All : ETestResult::Found;
-    }
-
-    return OutValue;
+	return TestFlagCounter == SelectedFlagCounter ? ETestResult::All : ETestResult::Found;
 }

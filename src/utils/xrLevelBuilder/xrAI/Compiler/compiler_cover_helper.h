@@ -1,14 +1,13 @@
-#pragma once 
+#pragma once
 #include "compiler.h"
 
-typedef float	Cover[4];
-
+using Cover = float[4];
 
 namespace CoverBuilder
 {
 	static bool valid_vertex_id(const u32& vertex_id)
 	{
-		return					(vertex_id != InvalidNode);
+		return vertex_id < g_nodes.size();
 	}
 
 	static bool cover(const vertex& v, u32 index0, u32 index1)
@@ -94,93 +93,46 @@ namespace CoverBuilder
 		}
 	}
 
-
-	static int	calcSphereSector(Fvector& dir)
+	// Each worker owns its scratch buffers. Only block scheduling and progress are shared.
+	class NodeScheduler
 	{
-		Fvector2			flat;
+		static constexpr u32 BlockSize = 64;
+		const char* Stage;
+		const u32 Count = static_cast<u32>(g_nodes.size());
+		xr_atomic_u32 Next{0};
+		xr_atomic_u32 Completed{0};
 
-		// flatten
-		flat.set(dir.x, dir.z);
-		flat.norm();
-
-		// analyze
-		if (std::abs(flat.x) > std::abs(flat.y))
-		{
-			// sector 0,7,3,4
-			if (flat.x < 0) {
-				// sector 3,4
-				if (flat.y > 0)	return 3;
-				else			return 4;
-			}
-			else {
-				// sector 0,7
-				if (flat.y > 0)	return 0;
-				else			return 7;
-			}
-		}
-		else {
-			// sector 1,2,6,5
-			if (flat.x < 0) {
-				// sector 2,5
-				if (flat.y > 0)	return 2;
-				else			return 5;
-			}
-			else {
-				// sector 1,6
-				if (flat.y > 0)	return 1;
-				else			return 6;
-			}
-		}
-	}
-
-
- 	class			Query
-	{
 	public:
-		xr_vector<u32>		q_List;
-		xr_vector<u32>		q_Clear;
-		Marks		q_Marks;
-		Fvector		q_Base;
+		explicit NodeScheduler(const char* Name)
+			: Stage(Name) {}
 
-		IC void		Begin(int count)
+		template <typename Function>
+		void Process(Function ProcessNode)
 		{
-			q_List.reserve(8192);
-			q_Clear.reserve(8192);
-			q_Marks.assign(count, false);
-		}
+			for (;;)
+			{
+				const u32 First = Next.fetch_add(BlockSize, std::memory_order_relaxed);
+				if (First >= Count)
+				{
+					return;
+				}
 
-		IC void		Init(Fvector& P)
-		{
-			q_Base.set(P);
-			q_List.clear();
-			q_Clear.clear();
-		}
+				const u32 End = std::min(First + BlockSize, Count);
+				for (u32 ID = First; ID < End; ++ID)
+				{
+					ProcessNode(ID);
+				}
 
-		IC void		Perform(u32 ID)
-		{
-			if (ID == InvalidNode)		return;
-			if (ID >= q_Marks.size())		return;
-			if (q_Marks[ID])			return;
-
-			q_Marks[ID] = true;
-			q_Clear.push_back(ID);
-
-			vertex& N = g_nodes[ID];
-			if (q_Base.distance_to_sqr(N.Pos) > cover_sqr_dist)	return;
-
-			// ok
-			q_List.push_back(ID);
-
-			Perform(N.n1);
-			Perform(N.n2);
-			Perform(N.n3);
-			Perform(N.n4);
-		}
-
-		IC void		Clear()
-		{
-			for (auto it = q_Clear.begin(); it != q_Clear.end(); it++)
-				q_Marks[*it] = false;
+				const u32 Processed = End - First;
+				const u32 Previous = Completed.fetch_add(Processed, std::memory_order_relaxed);
+				const u32 Done = Previous + Processed;
+				if (Done == Count || Done / 1024 != Previous / 1024)
+				{
+					AditionalData("%s: %u/%u", Stage, Done, Count);
+				}
+			}
 		}
 	};
-};
+
+	void Interpolate(const xr_vector<u8>& CoverNodes, size_t Workers);
+}

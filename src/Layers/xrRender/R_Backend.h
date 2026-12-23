@@ -14,6 +14,14 @@
 
 #include "FVF.h"
 
+#if RENDER == R_R4
+namespace R_dsgraph
+{
+	struct _NormalItem;
+	struct _MatrixItem;
+}
+#endif
+
 /// detailed statistic
 struct R_statistics_element
 {
@@ -120,6 +128,9 @@ private:
 	CTexture*						textures_hs	[mtMaxHullShaderTextures];	// 4 vs
 	CTexture*						textures_ds	[mtMaxDomainShaderTextures];	// 4 vs
 	CTexture*						textures_cs	[mtMaxComputeShaderTextures];	// 4 vs
+#if RENDER == R_R4
+	xr_array<int, 6> TextureEnds;
+#endif
 #endif //USE_DX11
 #ifdef _EDITOR
 	CMatrix*						matrices	[8	];	// matrices are supported only for FFP
@@ -292,9 +303,14 @@ public:
 
 #ifdef USE_DX11
 	ICF	void						Compute				(UINT ThreadGroupCountX, UINT ThreadGroupCountY, UINT ThreadGroupCountZ);
+#if RENDER == R_R4
+	void RenderStaticMeshes(const R_dsgraph::_NormalItem* Items, size_t Count);
+#endif
 	ICF void						Render_noIA			(u32 iVertexCount);
 	ICF	void						RenderInstancedIndexed(ERHI_PRIMITIVE_TOPOLOGY T, u32 baseV, u32 startV, u32 countV, u32 startI, u32 PC, u32 instanceCount, u32 startInstanceLocation, bool flush_constants = true);
 	ICF void						FlushConstants() { constants.flush(); }
+#else
+	void RenderMu(u32 Base, u32 Vertices, u32 First, u32 Primitives, u32 Count);
 #endif //USE_DX11
 
 	// Device create / destroy / frame signaling
@@ -334,10 +350,35 @@ public:
 #ifdef USE_DX11
 private:
 	//	DirectX 10 internal functionality
-	void	ApplyVertexLayout();
+	bool ApplyVertexLayout();
+	ICF void ApplyIndexedDrawState(ERHI_PRIMITIVE_TOPOLOGY Topology);
+#if RENDER == R_R4
+	void ReportInputLayoutFailure(HRESULT Result);
+
+public:
+	const R_dsgraph::_MatrixItem* SetInputLayoutDraw(const R_dsgraph::_MatrixItem* Item)
+	{
+		const auto* Previous = InputLayoutDraw;
+		InputLayoutDraw = Item;
+		return Previous;
+	}
+#endif
 
 private:
-	ID3DBlob*				m_pInputSignature;
+	const SVS* InputLayoutShader;
+	struct CachedInputLayout
+	{
+		ref_declaration Declaration;
+		ref_input_sign Signature;
+		ID3DInputLayout* Layout = nullptr;
+	};
+	xr_array<CachedInputLayout, 64> InputLayoutCache;
+#if RENDER == R_R4
+	const R_dsgraph::_MatrixItem* InputLayoutDraw = nullptr;
+#ifdef DEBUG_DRAW
+	xr_vector<const void*> InputLayoutMarkers;
+#endif
+#endif
 
 	bool					m_bChangedRTorZB;
 #endif //USE_DX11

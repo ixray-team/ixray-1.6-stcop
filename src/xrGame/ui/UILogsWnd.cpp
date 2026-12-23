@@ -710,6 +710,7 @@ void CUILogsWnd::ProcessIndexQueue(xr_vector<u32>& queue, u32 batchSize, bool po
 		return;
 	}
 
+	CFontScaleScope FontScale(CHudPdaAnimator::GetPDAFontScale());
 	const u32 count = std::min(batchSize, (u32)queue.size());
 	GAME_NEWS_VECTOR& news_vector = Actor()->game_news_registry->registry().objects();
 

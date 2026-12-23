@@ -9,6 +9,11 @@ float4 bloom_params; // x - ps_r2_bloom_amount
 float GetScopeExposure()
 {
 	float Exposure = max(s_scope_tonemap.Load(uint3(0, 0, 0)).x, EPS_S);
+	[branch]
+	if (bloom_params.x <= 0.0f)
+	{
+		return Exposure;
+	}
 #ifdef USE_LEGACY_LIGHT
 	Exposure *= rsqrt(bloom_params.x + 1.0f);
 #else

@@ -311,6 +311,11 @@ void TWeaponNightVision::EndComponent()
 
 bool TWeaponNightVision::IsActive()
 {
+	if (!m_bNightVisionOn)
+	{
+		return false;
+	}
+
 	CObject* CurrentEntity = Level().CurrentEntity();
 	CActor* pActor = CurrentEntity != nullptr ? CurrentEntity->cast_actor() : nullptr;
 
@@ -338,13 +343,9 @@ void TWeaponNightVision::SwitchNightVision(bool vision_on)
 		AddEffector(pActor, effWeaponNightVision, m_section);
 		m_bNightVisionOn = true;
 	}
-	else
+	else if (m_bNightVisionOn)
 	{
-		CEffectorPP* pp = pActor->Cameras().GetPPEffector((EEffectorPPType)effWeaponNightVision);
-		if (pp)
-		{
-			pp->Stop(100000.0f);
-			m_bNightVisionOn = false;
-		}
+		m_bNightVisionOn = false;
+		pActor->Cameras().RemovePPEffector((EEffectorPPType)effWeaponNightVision);
 	}
 }

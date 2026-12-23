@@ -1,7 +1,6 @@
 #pragma once
 
 #include <theora/theora.h>
-#include "../xrCore/stream_reader.h"
 
 class ENGINE_API CTheoraStream{
 	friend	class		CTheoraSurface;
@@ -12,7 +11,8 @@ class ENGINE_API CTheoraStream{
 	theora_info			t_info;
 	theora_comment		t_comment;
 	theora_state		t_state;
-	CStreamReader		*source;
+	xr_vector<u8> EncodedData;
+	size_t ReadOffset = 0;
 
 	yuv_buffer			t_yuv_buffer;
 
@@ -24,6 +24,8 @@ protected:
 	int					ReadData			();
 	bool				ParseHeaders		();
 public:
+	CTheoraStream(const CTheoraStream&) = delete;
+	CTheoraStream& operator=(const CTheoraStream&) = delete;
 						CTheoraStream		();
 	virtual				~CTheoraStream		();
 

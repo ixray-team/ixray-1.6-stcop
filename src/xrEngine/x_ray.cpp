@@ -12,6 +12,7 @@
 #include "xr_input.h"
 #include "XR_IOConsole.h"
 #include "x_ray.h"
+#include "Autotest.h"
 #include "GameFont.h"
 #include "LightAnimLibrary.h"
 #include "../xrCore/Collision/ISpatial.h"
@@ -205,6 +206,13 @@ void execUserScript()
 	PROF_EVENT("execUserScript");
 	Console->Execute("default_controls");
 	Console->ExecuteScript(Console->ConfigFile);
+
+	// Older user configs saved both debug commands unconditionally.
+	Device.ViewportNearOverride = 0.f;
+	Device.HudViewportNearOverride = 0.f;
+	Device.ConfiguredViewportNear = EngineExternal().GetViewportNear();
+	Device.ConfiguredHudViewportNear = EngineExternal().GetHudViewportNear();
+	Device.ApplyViewportNear();
 }
 
 ENGINE_API void EngineLoadStage4()
@@ -403,6 +411,7 @@ ENGINE_API void EngineLoadStage1(char* lpCmdLine)
 
 	compute_build_id			();
 	Core._initialize			("IXRay",nullptr, true, fsgame[0] ? fsgame : nullptr);
+	Autotest::StartLogging();
 
 	InitSettings				();
 

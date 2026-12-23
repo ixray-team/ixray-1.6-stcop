@@ -57,8 +57,9 @@ ShaderElement* CRender::rimp_select_sh_dynamic(dxRender_Visual* pVisual, float c
 	}
 
 	int id = SE_R2_SHADOW;
+	const u32 Phase = GetCollectionPhase();
 
-	if (CRender::PHASE_NORMAL == RImplementation.phase)
+	if (CRender::PHASE_NORMAL == Phase)
 	{
 		if (is_hud)
 		{
@@ -70,7 +71,7 @@ ShaderElement* CRender::rimp_select_sh_dynamic(dxRender_Visual* pVisual, float c
 
 		id = ((_sqrt(cdist_sq) - pVisual->vis.sphere.R) < r_dtex_range || psDeviceFlags.test(rsClearBB)) ? SE_R2_NORMAL_HQ : SE_R2_NORMAL_LQ;
 	}
-	else if (CRender::PHASE_REFLECT == RImplementation.phase) 
+	else if (CRender::PHASE_REFLECT == Phase)
 	{
 		id = SE_R2_REFLECTIONS;
 	}
@@ -78,15 +79,18 @@ ShaderElement* CRender::rimp_select_sh_dynamic(dxRender_Visual* pVisual, float c
 	return pVisual->shader->E[id]._get();
 }
 
-ShaderElement* CRender::rimp_select_sh_static(dxRender_Visual* pVisual, float cdist_sq)
+ShaderElement* CRender::rimp_select_sh_static(dxRender_Visual* pVisual, float cdist_sq, const R_dsgraph::StaticGraphOptions* Options)
 {
 	int id = SE_R2_SHADOW;
+	const u32 Phase = Options ? Options->Phase : phase;
 
-	if (CRender::PHASE_NORMAL == RImplementation.phase)
+	if (CRender::PHASE_NORMAL == Phase)
 	{
-		id = ((_sqrt(cdist_sq) - pVisual->vis.sphere.R) < r_dtex_range || psDeviceFlags.test(rsClearBB)) ? SE_R2_NORMAL_HQ : SE_R2_NORMAL_LQ;
+		const float DetailRange = Options ? Options->DetailRange : r_dtex_range;
+		const bool ForceHighQuality = Options ? Options->ClearBB : psDeviceFlags.test(rsClearBB);
+		id = ((_sqrt(cdist_sq) - pVisual->vis.sphere.R) < DetailRange || ForceHighQuality) ? SE_R2_NORMAL_HQ : SE_R2_NORMAL_LQ;
 	}
-	else if (CRender::PHASE_REFLECT == RImplementation.phase)
+	else if (CRender::PHASE_REFLECT == Phase)
 	{
 		id = SE_R2_REFLECTIONS;
 	}
@@ -358,6 +362,7 @@ void CRender::create()
 
 void CRender::destroy() 
 {
+	ResetSceneCapture();
 	ResetSunShadowCache();
 	m_bMakeAsyncSS = false;
 	FluidManager.Destroy();
@@ -375,6 +380,7 @@ void CRender::destroy()
 }
 
 void CRender::reset_begin() {
+	ResetSceneCapture();
 	ResetSunShadowCache();
 	// Update incremental shadowmap-visibility solver
 	// BUG-ID: 10646
@@ -590,6 +596,7 @@ CRender::CRender() : m_bFirstFrameAfterReset(false)
 
 CRender::~CRender()
 {
+	ResetSceneCapture();
 	for(auto& it : SWIs) {
 		xr_free(it.sw);
 		it.sw = nullptr;
@@ -709,6 +716,158 @@ static HRESULT create_shader(
 	return _hr;
 }
 
+static void DescribeSpotShadowTreeShader(ID3DShaderReflection& Reflection, SVS& VertexShader)
+{
+	D3D11_SHADER_DESC Shader{};
+	// Instanced shaders can use wind even when the recorder cannot bind their resources.
+	D3D11_SHADER_VARIABLE_DESC Wind{};
+	auto* WindVariable = Reflection.GetVariableByName("wind");
+	VertexShader.UsesTreeWind = WindVariable && SUCCEEDED(WindVariable->GetDesc(&Wind)) && (Wind.uFlags & D3D_SVF_USED);
+
+	SpotShadowTreeBindings Tree;
+	if (FAILED(Reflection.GetDesc(&Shader)) || Shader.BoundResources != Shader.ConstantBuffers ||
+		Shader.ConstantBuffers == 0 || Shader.ConstantBuffers > Tree.Buffers.size())
+	{
+		return;
+	}
+
+	struct Field
+	{
+		const char* Name;
+		SpotShadowTreeBindings::Constant* Constant;
+		D3D_SHADER_VARIABLE_CLASS Class;
+		u32 Rows;
+	};
+	const Field Fields[]{
+		{"m_VP", &Tree.ViewProjection, D3D_SVC_MATRIX_ROWS, 4},
+		{"m_xform", &Tree.Transform, D3D_SVC_MATRIX_ROWS, 3},
+		{"consts", &Tree.Quantization, D3D_SVC_VECTOR, 1},
+		{"wind", &Tree.Wind, D3D_SVC_VECTOR, 1},
+		{"wave", &Tree.Wave, D3D_SVC_VECTOR, 1},
+	};
+	for (u32 Index = 0; Index < Shader.ConstantBuffers; ++Index)
+	{
+		D3D11_SHADER_INPUT_BIND_DESC Binding{};
+		D3D11_SHADER_BUFFER_DESC BufferDesc{};
+		auto* Buffer = Reflection.GetConstantBufferByIndex(Index);
+		if (!Buffer || FAILED(Buffer->GetDesc(&BufferDesc)) || BufferDesc.Size > D3D11_REQ_CONSTANT_BUFFER_ELEMENT_COUNT * 16 ||
+			FAILED(Reflection.GetResourceBindingDescByName(BufferDesc.Name, &Binding)) ||
+			Binding.Type != D3D_SIT_CBUFFER || Binding.BindCount != 1)
+		{
+			return;
+		}
+		Tree.Buffers[Index] = {BufferDesc.Size, Binding.BindPoint};
+		for (u32 VariableIndex = 0; VariableIndex < BufferDesc.Variables; ++VariableIndex)
+		{
+			auto* Variable = Buffer->GetVariableByIndex(VariableIndex);
+			D3D11_SHADER_VARIABLE_DESC Desc{};
+			if (!Variable || FAILED(Variable->GetDesc(&Desc)))
+			{
+				return;
+			}
+			if (!(Desc.uFlags & D3D_SVF_USED))
+			{
+				continue;
+			}
+			const auto Field = std::ranges::find_if(Fields, [&](const auto& Item) { return xr_strcmp(Item.Name, Desc.Name) == 0; });
+			D3D11_SHADER_TYPE_DESC Type{};
+			if (Field == std::end(Fields) || FAILED(Variable->GetType()->GetDesc(&Type)) || Type.Type != D3D_SVT_FLOAT ||
+				Type.Class != Field->Class || Type.Rows != Field->Rows || Type.Columns != 4 || Type.Elements ||
+				Desc.Size != Field->Rows * sizeof(Fvector4) || Desc.StartOffset + Desc.Size > BufferDesc.Size)
+			{
+				return;
+			}
+			*Field->Constant = {u16(Desc.StartOffset), u8(Index)};
+		}
+	}
+	if (Tree.IsValid() && Tree.Transform.Buffer != u8(-1) && Tree.Quantization.Buffer != u8(-1))
+	{
+		VertexShader.SpotShadowTree = Tree;
+	}
+}
+
+static void DescribeShadowVertexShader(ID3DShaderReflection& Reflection, SVS& VertexShader)
+{
+	D3D11_SHADER_DESC Shader{};
+	if (FAILED(Reflection.GetDesc(&Shader)))
+	{
+		return;
+	}
+
+	D3D11_SIGNATURE_PARAMETER_DESC Input{};
+	VertexShader.PositionOnly = Shader.InputParameters == 1 && SUCCEEDED(Reflection.GetInputParameterDesc(0, &Input)) &&
+		Input.SemanticIndex == 0 && xr_stricmp(Input.SemanticName, "POSITION") == 0;
+
+	if (Shader.BoundResources != Shader.ConstantBuffers || Shader.ConstantBuffers == 0 || Shader.ConstantBuffers > 2)
+	{
+		return;
+	}
+
+	u16 MatrixOffset = u16(-1);
+	u32 MatrixBufferSize = 0;
+	for (u32 Index = 0; Index < Shader.ConstantBuffers; ++Index)
+	{
+		D3D11_SHADER_INPUT_BIND_DESC Binding{};
+		auto* Buffer = Reflection.GetConstantBufferByIndex(Index);
+		D3D11_SHADER_BUFFER_DESC BufferDesc{};
+		if (!Buffer || FAILED(Buffer->GetDesc(&BufferDesc)) || BufferDesc.Size > D3D11_REQ_CONSTANT_BUFFER_ELEMENT_COUNT * 16 ||
+			FAILED(Reflection.GetResourceBindingDescByName(BufferDesc.Name, &Binding)) ||
+			Binding.Type != D3D_SIT_CBUFFER || Binding.BindPoint != Index || Binding.BindCount != 1)
+		{
+			return;
+		}
+
+		bool Found = false;
+		for (u32 VariableIndex = 0; VariableIndex < BufferDesc.Variables; ++VariableIndex)
+		{
+			auto* Variable = Buffer->GetVariableByIndex(VariableIndex);
+			D3D11_SHADER_VARIABLE_DESC VariableDesc{};
+			if (!Variable || FAILED(Variable->GetDesc(&VariableDesc)))
+			{
+				return;
+			}
+			if (!(VariableDesc.uFlags & D3D_SVF_USED))
+			{
+				continue;
+			}
+
+			D3D11_SHADER_TYPE_DESC Type{};
+			if (Found || FAILED(Variable->GetType()->GetDesc(&Type)) || Type.Type != D3D_SVT_FLOAT ||
+				VariableDesc.StartOffset + VariableDesc.Size > BufferDesc.Size)
+			{
+				return;
+			}
+			Found = true;
+
+			if (Index == 0 && xr_strcmp(VariableDesc.Name, "m_WVP") == 0 &&
+				Type.Class == D3D_SVC_MATRIX_ROWS && Type.Rows == 4 && Type.Columns == 4 && Type.Elements == 0 &&
+				VariableDesc.Size == sizeof(Fmatrix))
+			{
+				MatrixOffset = u16(VariableDesc.StartOffset);
+				MatrixBufferSize = BufferDesc.Size;
+			}
+			else if (Index == 1 && xr_strcmp(VariableDesc.Name, "sbones_array") == 0 &&
+				Type.Class == D3D_SVC_VECTOR && Type.Columns == 4 && Type.Elements >= 3 && Type.Elements % 3 == 0 &&
+				VariableDesc.Size == Type.Elements * sizeof(Fvector4))
+			{
+				VertexShader.SpotShadowBoneOffset = u16(VariableDesc.StartOffset);
+				VertexShader.SpotShadowBoneCapacity = u16(Type.Elements / 3);
+				VertexShader.SpotShadowBoneBufferSize = BufferDesc.Size;
+			}
+			else
+			{
+				return;
+			}
+		}
+		if (!Found)
+		{
+			return;
+		}
+	}
+	VertexShader.SpotShadowMatrixOffset = MatrixOffset;
+	VertexShader.SpotShadowBufferSize = MatrixBufferSize;
+}
+
 static HRESULT create_shader(
 		const char* const pTarget,
 		DWORD const* buffer,
@@ -736,6 +895,11 @@ static HRESULT create_shader(
 		if(SUCCEEDED(_result) && pReflection) {
 			//	Let constant table parse it's data
 			sps_result->constants.parse(pReflection, RC_dest_pixel);
+			SpotShadowRecording::DescribePixelShader(*sps_result->ps, *pReflection);
+			if (const xr_string_view Name(file_name); Name.contains("accum_base") || Name.contains("dumb") || Name.contains("shadow_base"))
+			{
+				SpotLightRecording::DescribeShader(*sps_result->ps, *pReflection);
+			}
 
 			_RELEASE(pReflection);
 		}
@@ -774,6 +938,15 @@ static HRESULT create_shader(
 
 			//	Let constant table parse it's data
 			svs_result->constants.parse(pReflection, RC_dest_vertex);
+			DescribeShadowVertexShader(*pReflection, *svs_result);
+			if (xr_string_view(file_name).contains("shadow_lod"))
+			{
+				DescribeSpotShadowTreeShader(*pReflection, *svs_result);
+			}
+			if (const xr_string_view Name(file_name); Name.contains("accum_mask") || Name.contains("accum_volume") || Name.contains("deffer_detail"))
+			{
+				SpotLightRecording::DescribeShader(*svs_result->vs, *pReflection);
+			}
 
 			_RELEASE(pReflection);
 		}

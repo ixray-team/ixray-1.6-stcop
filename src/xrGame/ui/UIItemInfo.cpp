@@ -462,8 +462,7 @@ void CUIItemInfo::InitItem(CUICellItem* pCellItem, CInventoryItem* pCompareItem,
 	}
 	if(UIItemImage)
     {
-		static const bool enable3DIcons = EngineExternal()[EEngineExternalGame::Enable3DIcons];
-		if (enable3DIcons)
+		if (pInvItem->Use3DIcon())
         {
             UIItemImage->SetVisual(pInvItem->GetIconVisualName());
             UIItemImage->SetScaleFactor(pInvItem->m_3d_static_scale);

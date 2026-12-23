@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include <cstdlib>
 #include "IGame_Level.h"
 
 #include "x_ray.h"
@@ -425,8 +426,10 @@ class CCC_Disconnect : public IConsole_Command
 {
 public:
 	CCC_Disconnect(const char* N) : IConsole_Command(N) { bEmptyArgsHandled = true; }
-	virtual void Execute(const char* args) {
-		g_pEventManager->Event.Defer("KERNEL:disconnect");
+	virtual void Execute(const char* args)
+	{
+		const bool SkipMenu = args && xr_strcmp(args, "no_menu") == 0;
+		g_pEventManager->Event.Defer("KERNEL:disconnect", SkipMenu);
 	}
 };
 
@@ -499,6 +502,41 @@ public:
 	virtual void Execute(const char* args) {
 		Sound->_restart();
 	}
+};
+
+class ViewportNearCommand final : public CCC_Float
+{
+public:
+	ViewportNearCommand(const char* Name, float* Override, float Minimum)
+		: CCC_Float(Name, Override, 0.f, 0.2f), MinimumNear(Minimum)
+	{
+	}
+
+	void Execute(const char* Args) override
+	{
+		char* End = nullptr;
+		const float NearPlane = std::strtof(Args, &End);
+		if (End == Args || *End || !(NearPlane == 0.f || (NearPlane >= MinimumNear && NearPlane <= max)))
+		{
+			InvalidSyntax();
+			return;
+		}
+
+		*value = NearPlane;
+		Device.ApplyViewportNear();
+	}
+
+	void Info(TInfo& InfoText) override
+	{
+		xr_sprintf(InfoText, sizeof(InfoText), "0 (use config) or [%3.3f, %3.3f]", MinimumNear, max);
+	}
+
+	void Save(IWriter*) override
+	{
+	}
+
+private:
+	float MinimumNear;
 };
 
 float	ps_gamma=1.f,ps_brightness=1.f,ps_contrast=1.f;
@@ -683,6 +721,10 @@ extern float fps_smoothing_alpha;
 
 extern bool use_smoothed_delta;
 
+#ifdef IXR_WINDOWS
+bool g_BorderlessWindow = false;
+#endif
+
 #ifdef IXRAY_PROFILER
 class CCC_Profiler : public IConsole_Command
 {
@@ -788,6 +830,9 @@ void CCC_Register()
 
 	CMD3(CCC_Mask32,		"rs_v_sync",			&psDeviceFlags,		rsVSync				);
 	
+#ifdef IXR_WINDOWS
+	CMD2(CCC_Boolean, "rs_borderless", &g_BorderlessWindow);
+#endif
 #ifdef MASTER_GOLD
 	CMD3(CCC_Mask32, "rs_fullscreen", &psDeviceFlags, rsFullscreen);
 #endif // MASTER_GOLD
@@ -873,8 +918,8 @@ void CCC_Register()
 	CMD4(CCC_Float, "cam_far_inert", &psCamFarInert, 0.f, .999f);
 	CMD4(CCC_Float, "cam_aspect_inert", &psCamAspectInert, 0.f, .999f);
 
-	CMD4(CCC_Float, "cam_viewport_near", &Device.fViewportNear, 0.05f, 0.2f);
-	CMD4(CCC_Float, "cam_hud_viewport_near", &Device.fHUDViewportNear, 0.001f, 0.1f);
+	CMD3(ViewportNearCommand, "cam_viewport_near", &Device.ViewportNearOverride, 0.05f);
+	CMD3(ViewportNearCommand, "cam_hud_viewport_near", &Device.HudViewportNearOverride, 0.001f);
 
 	if(!Device.IsEditorMode()) {
 		CMD1(CCC_r2, "renderer");

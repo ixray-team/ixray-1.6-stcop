@@ -59,33 +59,42 @@ function npc_sound:__init(snd_ini, section)
 	SendScriptCallback("on_npc_sound_init", self, snd_ini, section)
 end
 function npc_sound:reset(npc_id)
-	local npc = db.storage[npc_id] and db.storage[npc_id].object
-	self.played_time = nil
-	self.played_id = nil
-	self.can_play_group_sound = true
+	local npc_data = self.npc[npc_id]
+	if npc_data ~= nil then
+		npc_data.played_time = nil
+		npc_data.played_id = nil
+	end
+	if self.group_snd and self.group_speaker == npc_id then
+		self.played_time = nil
+		self.played_id = nil
+		self.can_play_group_sound = true
+		self.group_speaker = nil
+	end
 	self.can_play_sound[npc_id] = true
-	if npc ~= nil then
-		npc:set_sound_mask(-1)
-		npc:set_sound_mask(0)
-	end
-	if self.pda_snd_obj ~= nil then
-		self.pda_snd_obj:stop()
-		self.pda_snd_obj = nil
-	end
+	self:stop(npc_id)
 end
 function npc_sound:is_playing(npc_id)
---  Проверка играется ли сейчас звук у нпс
 	local obj = db.storage[npc_id] and db.storage[npc_id].object
 	if obj == nil then
 		return false
 	end
-	return obj:active_sound_count() ~= 0 or (self.pda_snd_obj and self.pda_snd_obj:playing())
+	local npc_data = self.npc[npc_id]
+	return obj:active_sound_count() ~= 0 or
+		(npc_data ~= nil and npc_data.pda_snd_obj ~= nil and npc_data.pda_snd_obj:playing())
 end
 function npc_sound:init_npc(npc)
 	--printf("Init %s snd NPC %s", self.section, npc:name())
 	local npc_id = npc:id()
 
-	self.npc[npc_id] = {}
+	local old_data = self.npc[npc_id]
+	local played_id = self.loaded_positions and self.loaded_positions[npc_id] or (old_data and old_data.played_id)
+	if self.loaded_positions ~= nil then
+		self.loaded_positions[npc_id] = nil
+	end
+	self.npc[npc_id] = {played_id = played_id}
+	if self.group_snd and rawequal(xr_sound.sound_table[npc_id], self) then
+		self.group_speaker = npc_id
+	end
 	self.sound_path[npc_id] = {}
 
 	local character_prefix
@@ -121,29 +130,31 @@ function npc_sound:init_npc(npc)
 	if self.prefix == false then
 		npc:sound_prefix(character_prefix)
 	end
-	if self.group_snd then
-		self.can_play_group_sound = true
-	else
-		if self.can_play_sound[npc_id] ~= false then
-			self.can_play_sound[npc_id] = true
-		end
+	if not self.group_snd and self.can_play_sound[npc_id] ~= false then
+		self.can_play_sound[npc_id] = true
 	end
 end
 function npc_sound:callback(npc_id)
-	self.played_time = time_global()
-	self.idle_time = math.random(self.min_idle, self.max_idle) * 1000
+	local npc_data = self.npc[npc_id]
+	local playback = self.group_snd and self or npc_data
+	if playback ~= nil then
+		playback.played_time = time_global()
+		playback.idle_time = math.random(self.min_idle, self.max_idle) * 1000
+	end
 
 	if self.group_snd then
 		self.can_play_group_sound = true
+		self.group_speaker = nil
 	else
 		self.can_play_sound[npc_id] = true
 	end
 
---	printf("npc_sound:callback!!!!!!!!")
-
 	get_hud():RemoveCustomStatic("cs_subtitles_npc")
 
-	local st   = db.storage[npc_id]
+	local st = db.storage[npc_id]
+	if npc_data == nil or st == nil then
+		return
+	end
 	if st.active_scheme == nil then
 		return
 	end
@@ -152,12 +163,7 @@ function npc_sound:callback(npc_id)
 		return
 	end
 
-	-- Затычка против возможного вылета, когда приходит колбек от звука, который данный НПС не играет.
-	if self.npc[npc_id] == nil then
-		return
-	end
-
-	if self.played_id == self.npc[npc_id].max and self.shuffle ~= "rnd" then
+	if playback.played_id == npc_data.max and self.shuffle ~= "rnd" then
 --		printf("npc [%s] signalled [theme_end] for snd [%s]", npc_id, self.section)
 		st[st.active_scheme].signals["theme_end"] = true
 		st[st.active_scheme].signals["sound_end"] = true
@@ -166,57 +172,41 @@ function npc_sound:callback(npc_id)
 		st[st.active_scheme].signals["sound_end"] = true
 	end
 end
-function npc_sound:play(npc_id, faction, point, msg)
-	local npc = db.storage[npc_id] and db.storage[npc_id].object
-
-	if npc == nil then
-		--printf("coudnt find npc!!!")
-		return false
-	end
-
---	if not self.play_always then
-		if self.group_snd then
-			if not self.can_play_group_sound then
-				--printf("coudnt play snd1!!!")
-				return false
-			end
-		else
-			if not self.can_play_sound[npc_id] then
-				--printf("coudnt play snd1!!!")
-				return false
-			end
-		end
---	end
-
-	if self.played_time ~= nil and time_global() - self.played_time < self.idle_time
-	then
-		--printf("coudnt play snd2!!!")
-		return false
-	end
-
-	self.played_time = nil
-
+function npc_sound:can_start(npc_id)
 	local npc_data = self.npc[npc_id]
-    if(npc_data==nil) then
-    	--printf("coudnt play nodata!!!")
+	if npc_data == nil or db.storage[npc_id] == nil or db.storage[npc_id].object == nil then
 		return false
 	end
-	--' Выбор звука, который играть.
-	self.played_id = self:select_next_sound(npc_id)
-
-	if self.played_id == -1 then
-		--printf("coudnt play snd3!!!")
-		--' Пропускаем.
+	if self.group_snd then
+		if not self.can_play_group_sound then
+			return false
+		end
+	elseif not self.can_play_sound[npc_id] then
 		return false
 	end
-	--printf("playing sound "..self.played_id)
-	if npc ~= nil then
-		-- play_sound (u32 internal_type, u32 max_start_time, u32 min_start_time, u32 max_stop_time, u32 min_stop_time, u32 id)
-		npc:play_sound(npc_data.id, self.delay_sound+0.06, self.delay_sound+0.05, 1, 0, self.played_id)
 
-		SendScriptCallback("on_npc_sound_play", self, npc_id, faction, point, msg)
+	local playback = self.group_snd and self or npc_data
+	return playback.played_time == nil or time_global() - playback.played_time >= playback.idle_time
+end
+
+function npc_sound:play(npc_id, faction, point, msg)
+	if not self:can_start(npc_id) then
+		return false
 	end
-	local table_id = self.played_id + 1
+
+	local npc = db.storage[npc_id].object
+	local npc_data = self.npc[npc_id]
+	local playback = self.group_snd and self or npc_data
+	playback.played_time = nil
+	playback.played_id = self:select_next_sound(npc_data.max, playback.played_id)
+	if playback.played_id == -1 then
+		return false
+	end
+
+	npc:play_sound(npc_data.id, self.delay_sound+0.06, self.delay_sound+0.05, 1, 0, playback.played_id)
+	SendScriptCallback("on_npc_sound_play", self, npc_id, faction, point, msg)
+
+	local table_id = playback.played_id + 1
 	local snd = self.sound_path[npc_id][table_id]
 	if snd == nil then
 		report_empty_theme(self, npc_id)
@@ -224,20 +214,21 @@ function npc_sound:play(npc_id, faction, point, msg)
 	end
 	-- проверка на существование звука дублирующего основной по ПДА. Если он есть то играть его.
 	local f = getFS()
-	if snd and f:exist("$game_sounds$", snd.."_pda.ogg") ~= nil and npc:position():distance_to_sqr(db.actor:position()) >= 100 then
-		if self.pda_snd_obj ~= nil and self.pda_snd_obj:playing() then
-			self.pda_snd_obj:stop()
+	if db.actor and f:exist("$game_sounds$", snd.."_pda.ogg") ~= nil and npc:position():distance_to_sqr(db.actor:position()) >= 100 then
+		if npc_data.pda_snd_obj ~= nil and npc_data.pda_snd_obj:playing() then
+			npc_data.pda_snd_obj:stop()
 		end
-		self.pda_snd_obj = sound_object(snd.."_pda")
+		npc_data.pda_snd_obj = sound_object(snd.."_pda")
 		--play_at_pos(CScriptGameObject *object, const Fvector &position, float delay, int flags)
-		self.pda_snd_obj:play_at_pos(db.actor, vector():set(0,0,0), self.delay_sound, sound_object.s2d)
-		self.pda_snd_obj.volume = 0.8
+		npc_data.pda_snd_obj:play_at_pos(db.actor, vector():set(0,0,0), self.delay_sound, sound_object.s2d)
+		npc_data.pda_snd_obj.volume = 0.8
 	end
 	--printf("snd_path is "..tostring(self.sound_path[npc_id][table_id]))
 	local snd_st, num_copy = string.gsub(snd, "\\", "_")
 
 	if self.group_snd then
 		self.can_play_group_sound = false
+		self.group_speaker = npc_id
 	else
 		self.can_play_sound[npc_id] = false
 	end
@@ -257,79 +248,102 @@ function npc_sound:play(npc_id, faction, point, msg)
 	end
 	return true
 end
-function npc_sound:select_next_sound(npc_id)
-	local npc_data = self.npc[npc_id]
+function npc_sound:select_next_sound(max_sound_id, previous_id)
 	if self.shuffle == "rnd" then
-		if npc_data.max == 0 then
+		if max_sound_id == 0 then
 			return 0
 		end
 
-		if self.played_id ~= nil then
-			local played_id = math.random(0,npc_data.max - 1)
-			if played_id >= self.played_id then
+		if previous_id ~= nil then
+			local played_id = math.random(0,max_sound_id - 1)
+			if played_id >= previous_id then
 				return played_id + 1
 			end
 			return played_id
 		end
-		return math.random(0,npc_data.max)
+		return math.random(0,max_sound_id)
 	end
 
 	if self.shuffle == "seq" then
-		if self.played_id == -1 then
+		if previous_id == -1 then
 			return -1
 		end
-		if self.played_id == nil then
+		if previous_id == nil then
 			return 0
 		end
-		if self.played_id < npc_data.max then
-			return self.played_id + 1
+		if previous_id < max_sound_id then
+			return previous_id + 1
 		end
 		return -1
 	end
 
 	if self.shuffle == "loop" then
-		if self.played_id == nil then
+		if previous_id == nil then
 			return 0
 		end
-		if self.played_id < npc_data.max then
-			return self.played_id + 1
+		if previous_id < max_sound_id then
+			return previous_id + 1
 		end
 		return 0
 	end
 end
 function npc_sound:stop(obj_id)
+	if self.group_snd and self.group_speaker == obj_id then
+		self.group_speaker = nil
+		self.can_play_group_sound = true
+	end
 	local npc = db.storage[obj_id] and db.storage[obj_id].object
 	if npc ~= nil and npc:alive() then
 		npc:set_sound_mask(-1)
 		npc:set_sound_mask(0)
 	end
-	if self.pda_snd_obj ~= nil and self.pda_snd_obj:playing() then
-		self.pda_snd_obj:stop()
-		self.pda_snd_obj = nil
+	local npc_data = self.npc[obj_id]
+	if npc_data ~= nil and npc_data.pda_snd_obj ~= nil then
+		npc_data.pda_snd_obj:stop()
+		npc_data.pda_snd_obj = nil
 	end
 end
 function npc_sound:save(thread)
---	set_save_marker(thread, "save", false, "npc_sound")
-    thread:w_stringZ(tostring(self.played_id))
-
+	-- Keep the existing string field and store separate sequence positions in it.
 	if self.group_snd then
+		thread:w_stringZ(tostring(self.played_id))
 		thread:w_bool(self.can_play_group_sound)
+	else
+		local positions = {}
+		for npc_id, npc_data in pairs(self.npc) do
+			if self.shuffle ~= "rnd" and npc_data.played_id ~= nil then
+				table.insert(positions, npc_id..":"..npc_data.played_id)
+			end
+		end
+		for npc_id, played_id in pairs(self.loaded_positions or {}) do
+			table.insert(positions, npc_id..":"..played_id)
+		end
+		thread:w_stringZ(table.concat(positions, ","))
 	end
---	set_save_marker(thread, "save", true, "npc_sound")
 end
 function npc_sound:load(thread)
---	set_save_marker(thread, "load", false, "npc_sound")
-	local id = thread:r_stringZ()
-	if(id~="nil") then
-		self.played_id = tonumber(id)
-	else
-		self.played_id = nil
-	end
-
+	local positions = thread:r_stringZ()
 	if self.group_snd then
+		self.played_id = tonumber(positions)
 		self.can_play_group_sound = thread:r_bool()
+		self.group_speaker = nil
+		self.played_time = nil
+	else
+		self.loaded_positions = {}
+		for _, npc_data in pairs(self.npc) do
+			npc_data.played_id = nil
+			npc_data.played_time = nil
+		end
+		for npc_id, played_id in positions:gmatch("(%d+):(-?%d+)") do
+			local id = tonumber(npc_id)
+			local npc_data = self.npc[id]
+			if npc_data ~= nil then
+				npc_data.played_id = tonumber(played_id)
+			else
+				self.loaded_positions[id] = tonumber(played_id)
+			end
+		end
 	end
---	set_save_marker(thread, "load", true, "npc_sound")
 end
 function npc_sound:save_npc(thread, npc_id)
 --	set_save_marker(thread, "save", false, "npc_sound_save_npc")

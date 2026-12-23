@@ -4,6 +4,7 @@
 #include "UI_ToolsCustom.h"
 
 #include "ui_main.h"
+#include "EditorDefaults.h"
 #include "D3DUtils.h"
 #include "SoundManager.h"
 #include "../Layers/xrRender/PSLibrary.h"
@@ -464,6 +465,7 @@ void TUI::Redraw()
 		EDevice->mProject.build_projection(deg2rad(EDevice->fFOV), EDevice->fASPECT, View.m_Camera.m_Znear, View.m_Camera.m_Zfar);
 	}
 
+	g_bEnableStatGather = psDeviceFlags.test(rsStatistic);
 	if (EDevice->Begin())
 	{
 		if (psDeviceFlags.is(rsRenderRealTime))
@@ -471,6 +473,8 @@ void TUI::Redraw()
 		if (m_Flags.is(flRedraw) || UI->IsPlayInEditor())
 		{
 			m_Flags.set(flRedraw, false);
+			EDevice->Statistic->RenderTOTAL.Begin();
+			EDevice->Statistic->RenderDUMP_RT.Begin();
 
 			RCache.set_RT(RTNormal->pRT, 0);
 			RCache.set_RT(RTDiffuse->pRT, 1);
@@ -530,6 +534,7 @@ void TUI::Redraw()
 
 
 			EDevice->Statistic->RenderDUMP_RT.End();
+			EDevice->Statistic->RenderTOTAL.End();
 			EDevice->Statistic->Show();
 			EDevice->SetRS(D3DRS_FILLMODE, D3DFILL_SOLID);
 
@@ -879,11 +884,30 @@ void TUI::OnDrawUI()
 void TUI::RealResetUI()
 {
 	m_Flags.set(flResetUI, false);
-	string_path 		ini_path;
-	if (FS.exist(ini_path, "$server_data_root$", UI->EditorName(), "_imgui_default.ini"))
+	string_path IniPath;
+	FS.update_path(IniPath, "$server_data_root$", (xr_string(EditorName()) + "_imgui_default.ini").c_str());
+	if (xr_string_view(EditorName()) == "level")
+	{
+		// Older SDKs ship a layout for Master DockSpace, which cannot dock the current windows.
+		if (FS.TryLoad(IniPath))
+		{
+			auto Reader = FS.rg_open(IniPath);
+			if (Reader && Reader->length() > 0)
+			{
+				const xr_string_view Layout(static_cast<const char*>(Reader->pointer()), Reader->length());
+				if (Layout.contains("[Window][MyDockspace]") && Layout.contains("[Docking][Data]"))
+				{
+					ImGui::LoadIniSettingsFromMemory(Layout.data(), Layout.size());
+					return;
+				}
+			}
+		}
+		ImGui::LoadIniSettingsFromMemory(EditorDefaults::LevelLayout);
+	}
+	else if (FS.exist(IniPath))
 	{
 		UI->Resize(1280, 800);
-		ImGui::LoadIniSettingsFromDisk(ini_path);
+		ImGui::LoadIniSettingsFromDisk(IniPath);
 	}
 }
 

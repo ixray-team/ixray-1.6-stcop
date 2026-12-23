@@ -216,6 +216,7 @@ void CWeaponAutomaticShotgun::switch2_StartReload()
 		MagAmmoBones->UpdateMagAmmoBones(this, type_to_update);
 	}
 
+	PlayWorldMotion(GetAmmoElapsed() + GetAmmoChamberElapsed() == 0 ? "reload_empty_start" : "reload_start", "reload_start");
 	PlayAnimOpenWeapon();
 	SetPending(true);
 
@@ -256,6 +257,7 @@ void CWeaponAutomaticShotgun::switch2_AddCartgidge()
 	}
 
 	SetPending(true);
+	PlayWorldMotion(m_bIsPreloaded ? "reload_empty_second_ammo" : "reload_ammo", "reload_ammo");
 	PlayAnimAddOneCartridgeWeapon();
 }
 
@@ -272,6 +274,7 @@ void CWeaponAutomaticShotgun::switch2_EndReload()
 	}
 	SetPending(true);
 
+	PlayWorldMotion("reload_end");
 	PlayAnimCloseWeapon();
 
 	if (ParentIsActor() && m_sounds.FindSoundItem("sndCloseEmpty", false) && AmmoElapsed.MagazineElapsed + iAmmoChamberElapsed == 0)

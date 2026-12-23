@@ -94,7 +94,8 @@ IC	void CAbstractPathManager<ILevelGraph,SBaseParameters<float,u32,u32>,u32,u32>
 	}
 
 	before_search			(start_vertex_id,dest_vertex_id);
-	m_failed				= !m_graph->Search(start_vertex_id,dest_vertex_id,m_path,m_evaluator->max_range,m_evaluator->max_iteration_count,m_evaluator->max_visited_node_count);
+	const u32 IterationLimit = m_object ? m_object->LevelPathIterationLimit(m_evaluator->max_iteration_count) : m_evaluator->max_iteration_count;
+	m_failed = !m_graph->Search(start_vertex_id, dest_vertex_id, m_path, m_evaluator->max_range, IterationLimit, m_evaluator->max_visited_node_count);
 	after_search			();
 	
 	m_current_index			= u32(-1);

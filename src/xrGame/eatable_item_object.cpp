@@ -110,6 +110,14 @@ void CEatableItemObject::renderable_Render()
 	CEatableItem::renderable_Render();
 }
 
+void CEatableItemObject::CollectShadowVisuals(const ShadowVisualSink& Submit)
+{
+	if (!m_ready_to_destroy)
+	{
+		CPhysicItem::CollectShadowVisuals(Submit);
+	}
+}
+
 void CEatableItemObject::reload(const char* section)
 {
 	CPhysicItem::reload(section);

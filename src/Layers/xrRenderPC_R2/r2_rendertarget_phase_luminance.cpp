@@ -15,7 +15,7 @@ struct v_filter {
 };
 #pragma pack(pop)
 
-void CRenderTarget::phase_luminance()
+void CRenderTarget::phase_luminance(bool BloomEnabled)
 {
 	u32		Offset	= 0;
 	float	eps		= EPS_S;
@@ -50,7 +50,7 @@ void CRenderTarget::phase_luminance()
 		pv->p.set	(float(ts+eps), float(ts+eps),	eps,1.f);	pv->uv0.set	(b_0.x,b_0.y);	pv->uv1.set	(b_1.x,b_1.y);	pv->uv2.set	(b_2.x,b_2.y);	pv->uv3.set	(b_3.x,b_3.y);	pv++;
 		pv->p.set	(float(ts+eps), eps,			eps,1.f);	pv->uv0.set	(b_0.x,a_0.y);	pv->uv1.set	(b_1.x,a_1.y);	pv->uv2.set	(b_2.x,a_2.y);	pv->uv3.set	(b_3.x,a_3.y);	pv++;
 		RCache.Vertex.Unlock		(4,g_bloom_build->vb_stride);
-		RCache.set_Element			(s_luminance->E[0]);
+		RCache.set_Element			(s_luminance->E[BloomEnabled ? 0 : 3]);
 		RCache.set_Geometry			(g_bloom_build		);
 		RCache.Render				(ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST,Offset,0,4,0,2);
 	}

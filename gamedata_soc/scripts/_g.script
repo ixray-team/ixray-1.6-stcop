@@ -1241,12 +1241,18 @@ end
 
 --' пси воздействие
 function on_actor_psy()
+	if has_alife_info("esc_trader_newbie") then
+		game.start_tutorial("part_7_psy")
+	end
+	if not has_alife_info("encyclopedy_tutorial_psy") then
+		db.actor:give_info_portion("encyclopedy_tutorial_psy")
+	end
 end
 
 function set_actor_rank(rank)
 	if rank == "novice" then
 		db.actor:set_character_rank(0)
-	elseif rank == "stalker" then
+	elseif rank == "experienced" or rank == "stalker" then
 		db.actor:set_character_rank(300)
 	elseif rank == "veteran" then
 		db.actor:set_character_rank(600)

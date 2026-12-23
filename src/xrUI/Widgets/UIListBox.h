@@ -12,6 +12,7 @@ public:
 	CUIListBoxItem* AddItem							();
 	CUIListBoxItem* AddTextItem						(const char* text);
 	void			AddExistingItem					(CUIListBoxItem*);
+	void			MoveItemToIndex					(CUIListBoxItem* Item, int Index);
 
 	CUIListBoxItem* GetItemByTAG					(u32 tag_value);
 	int				GetIdxByTAG						(u32 tag_value);

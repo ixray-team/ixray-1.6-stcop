@@ -184,6 +184,13 @@ CInifile &CSE_Abstract::spawn_ini			()
 	return						(*m_ini_file);
 }
 	
+void CSE_Abstract::UseCurrentSpawnFormat()
+{
+	m_wVersion = SPAWN_VERSION;
+	s_flags.set(M_SPAWN_FLAG_B, false);
+	s_flags.set(M_SPAWN_FLAG_A, true);
+}
+
 void CSE_Abstract::Spawn_Write				(NET_Packet	&tNetPacket, bool bLocal)
 {
 	// generic
@@ -199,7 +206,10 @@ void CSE_Abstract::Spawn_Write				(NET_Packet	&tNetPacket, bool bLocal)
 	tNetPacket.w_u16			(ID_Parent		);
 	tNetPacket.w_u16			(ID_Phantom		);
 
-	s_flags.set					(M_SPAWN_VERSION,true);
+	s_flags.set(M_SPAWN_VERSION, true);
+	// Only default extensions are written, even when converting a develop spawn.
+	s_flags.set(M_SPAWN_FLAG_B, false);
+	s_flags.set(M_SPAWN_FLAG_A, true);
 	if (bLocal)
 		tNetPacket.w_u16		(u16(s_flags.flags|M_SPAWN_OBJECT_LOCAL) );
 	else
@@ -280,12 +290,18 @@ bool CSE_Abstract::Spawn_Read				(NET_Packet	&tNetPacket)
 	tNetPacket.r_u16			(ID_Parent		);
 	tNetPacket.r_u16			(ID_Phantom		);
 
-	tNetPacket.r_u16			(s_flags.flags	); 
+	tNetPacket.r_u16			(s_flags.flags	);
 	
 	// dangerous!!!!!!!!!
 	if (s_flags.is(M_SPAWN_VERSION))
 		tNetPacket.r_u16		(m_wVersion);
 	
+	// Existing default saves and SDK spawns predate branch flags.
+	if (!s_flags.test(M_SPAWN_FLAG_AB))
+	{
+		s_flags.set(M_SPAWN_FLAG_A, true);
+	}
+
 	if(m_wVersion > 120)
 	{
 		u16 gt;

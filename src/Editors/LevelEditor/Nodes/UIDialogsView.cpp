@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "UIListNavigation.h"
 #include "UIDialogsView.h"
 #include "../Editor/UI_LevelTools.h"
 #include "../../../xrEngine/string_table.h"
@@ -78,15 +79,23 @@ void CUIDialogView::Draw()
 				ImGui::SetNextItemWidth(300);
 				if (ImGui::BeginListBox("##ItemsInFile", { 0, ImGui::GetWindowSize().y - 30 }))
 				{
-					for (const auto& [ID, Node] : Dialogs)
+					UIListNavigation::Rows<const DialogPair*> Navigation;
+					Navigation.Begin();
+					for (const auto& Entry : Dialogs)
 					{
-						bool bSelect = false;
-						if (ImGui::Selectable(ID.c_str(), &bSelect))
+						const auto& [ID, Node] = Entry;
+						const bool Active = ID == LastOpenDialog;
+						if (ImGui::Selectable(ID.c_str(), Active))
 						{
 							OpenDialog(ID, Node);
 							IsOpenList = !IsAutoHide;
 							LastOpenDialog = ID;
 						}
+						Navigation.Add(&Entry, Active);
+					}
+					if (auto* Target = Navigation.Finish())
+					{
+						OpenDialog(Target->first, Target->second);
 					}
 					ImGui::Separator();
 					ImGui::EndListBox();

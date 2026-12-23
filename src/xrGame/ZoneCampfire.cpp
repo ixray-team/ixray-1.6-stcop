@@ -3,6 +3,15 @@
 #include "ParticlesObject.h"
 #include "GamePersistent.h"
 #include "../xrEngine/LightAnimLibrary.h"
+
+namespace
+{
+	bool HasDynamicCampfireLighting()
+	{
+		return Render && Render->get_generation() != IRender_interface::GENERATION_R1;
+	}
+}
+
 /*
 CZoneCampfire* g_zone = nullptr;
 void turn_zone()
@@ -53,6 +62,12 @@ void CZoneCampfire::GoEnabledState()
 
 void CZoneCampfire::GoDisabledState()
 {
+	// Static lighting keeps the campfire and its idle sound active.
+	if (!g_dedicated_server && !HasDynamicCampfireLighting())
+	{
+		return;
+	}
+
 	inherited::GoDisabledState		();
 
 	R_ASSERT						(nullptr==m_pDisabledParticles);
@@ -62,15 +77,18 @@ void CZoneCampfire::GoDisabledState()
 	m_pDisabledParticles->Play			(false);
 	
 	
-	str = pSettings->r_string		(cNameSect(),"disabled_sound");
-	m_disabled_sound.create			(str, st_Effect,sg_SourceType);
-	m_disabled_sound.play_at_pos	(0, Position(), true);
+	const char* DisabledSound = READ_IF_EXISTS(pSettings, r_string, cNameSect(), "disabled_sound", nullptr);
+	if (DisabledSound && *DisabledSound)
+	{
+		m_disabled_sound.create(DisabledSound, st_Effect, sg_SourceType);
+		m_disabled_sound.play_at_pos(nullptr, Position(), sm_Looped);
+	}
 }
 
 #define OVL_TIME 3000
 void CZoneCampfire::turn_on_script()
 {
-	if( psDeviceFlags.test(rsR2|rsR4) )
+	if (HasDynamicCampfireLighting())
 	{
 		m_turn_time				= Device.dwTimeGlobal+OVL_TIME;
 		m_turned_on				= true;
@@ -80,7 +98,7 @@ void CZoneCampfire::turn_on_script()
 
 void CZoneCampfire::turn_off_script()
 {
-	if( psDeviceFlags.test(rsR2|rsR4) )
+	if (HasDynamicCampfireLighting())
 	{
 		m_turn_time				= Device.dwTimeGlobal+OVL_TIME;
 		m_turned_on				= false;
@@ -114,7 +132,15 @@ void CZoneCampfire::PlayIdleParticles(bool bIdleLight)
 {
 	if(m_turn_time==0 || m_turn_time-Device.dwTimeGlobal<(OVL_TIME-2000))
 	{
-		inherited::PlayIdleParticles(bIdleLight);
+		if (!IdleEffectsPlaying)
+		{
+			inherited::PlayIdleParticles(bIdleLight);
+			IdleEffectsPlaying = true;
+		}
+		else if (bIdleLight)
+		{
+			StartIdleLight();
+		}
 		if(m_pEnablingParticles)
 		{
 			m_pEnablingParticles->Stop	(false);
@@ -125,8 +151,11 @@ void CZoneCampfire::PlayIdleParticles(bool bIdleLight)
 
 void CZoneCampfire::StopIdleParticles(bool bIdleLight)
 {
-	if(m_turn_time==0 || m_turn_time-Device.dwTimeGlobal<(OVL_TIME-500))
+	if (m_turn_time == 0 || m_turn_time - Device.dwTimeGlobal < (OVL_TIME - 500))
+	{
 		inherited::StopIdleParticles(bIdleLight);
+		IdleEffectsPlaying = false;
+	}
 }
 
 bool CZoneCampfire::AlwaysTheCrow()

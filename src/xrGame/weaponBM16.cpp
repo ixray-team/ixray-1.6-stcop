@@ -213,7 +213,7 @@ void CWeaponBM16::PlayAnimReload()
 {
 	VERIFY(GetState() == eReload);
 	
-	PlayHUDMotion(SetCurrentReloadAnimation(), EHudMixType::eMixAll, GetState());
+	PlayHUDMotion(SetCurrentReloadAnimation(), EHudMixType::eMixHands, GetState());
 }
 
 shared_str CWeaponBM16::SetCurrentShootAnimation()

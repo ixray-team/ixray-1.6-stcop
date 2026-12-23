@@ -41,9 +41,23 @@ void CHudAnimatorBase::Load()
 	pSettings->read_if_exists<bool>(m_bBlendMovement, m_section, "use_blending_movement");
 }
 
+void CHudAnimatorBase::BlockMenus(EMenuBlock Source)
+{
+	if (!m_bHideUI)
+	{
+		return;
+	}
+
+	MenuBlock = Source;
+	m_manager->Parent()->SetMenusBlocked(Source, true);
+	if (auto* GameUI = CurrentGameUI())
+	{
+		GameUI->HideShownDialogs();
+	}
+}
+
 void CHudAnimatorBase::StopAnimator()
 {
-	const bool WasActive = IsActive();
 	m_bNeedActivated = false;
 	m_bIsPlaying = false;
 	m_bStopAtEndAnimIsRunning = false;
@@ -64,10 +78,10 @@ void CHudAnimatorBase::StopAnimator()
 	{
 		m_manager->SetTargetAnimator(nullptr);
 	}
-	if (WasActive)
+	if (MenuBlock != EMenuBlock::None)
 	{
-		m_manager->Parent()->set_inventory_disabled(false);
-		m_manager->Parent()->set_pda_disabled(false);
+		m_manager->Parent()->SetMenusBlocked(MenuBlock, false);
+		MenuBlock = EMenuBlock::None;
 	}
 
 	m_left_callback.clear();
@@ -317,7 +331,7 @@ void CHudStateAnimator::Update()
 		m_manager->SetTargetAnimator(this);
 
 		bool wpn_hide = !g_player_hud->attached_item(0) && !m_manager->Parent()->inventory().ActiveItem() && !m_manager->Parent()->inventory().GetNextActiveSlot() && !m_manager->Parent()->inventory().GetActiveSlot();
-		if (wpn_hide && g_player_hud->GetAnimator() == nullptr && !g_player_hud->attached_item(1))
+		if (wpn_hide && g_player_hud->GetAnimator() == nullptr && !g_player_hud->attached_item(1) && !g_player_hud->IsBareVisible())
 		{
 			m_bNeedActivated = false;
 			SetState(eShowing);
@@ -514,9 +528,6 @@ void CHudStateAnimator::OnAnimationEnd(u8 state)
 	case eHiding:
 	{
 		SetState(eHidden);
-
-		m_manager->Parent()->set_pda_disabled(false);
-		m_manager->Parent()->set_inventory_disabled(false);
 
 		if (m_manager->TargetAnimator() != nullptr)
 		{
@@ -833,16 +844,7 @@ void CHudStateAnimator::SwitchAnimator()
 
 		m_bNeedActivated = true;
 
-		if (m_bHideUI)
-		{
-			m_manager->Parent()->set_pda_disabled(true);
-			m_manager->Parent()->set_inventory_disabled(true);
-
-			if (auto ui = CurrentGameUI())
-			{
-				ui->HideShownDialogs();
-			}
-		}
+		BlockMenus(EMenuBlock::HudState);
 	}
 }
 
@@ -870,16 +872,7 @@ void CHudStateAnimator::ShowStateAnimator(const shared_str& section)
 
 	m_bNeedActivated = true;
 
-	if (m_bHideUI)
-	{
-		m_manager->Parent()->set_pda_disabled(true);
-		m_manager->Parent()->set_inventory_disabled(true);
-
-		if (auto ui = CurrentGameUI())
-		{
-			ui->HideShownDialogs();
-		}
-	}
+	BlockMenus(EMenuBlock::HudState);
 }
 
 void CHudStateAnimator::HideStateAnimator()

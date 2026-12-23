@@ -115,7 +115,9 @@ float3 CompureDiffuseIrradanceSimple(float3 LightDirection, float3 Hemi)
 }
 
 void main(p_bumped_new I, out IXRayForward O)
-{	
+{
+	O = (IXRayForward)0;
+
 #if defined(USE_STEEPPARALLAX) && defined(USE_HIGH_QUALITY)
     #ifdef USE_PBR
 		I.tcdh.xy = UpdateTC(I, I.tcdh.xy, s_bump, 0);

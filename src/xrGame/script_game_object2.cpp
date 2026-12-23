@@ -38,6 +38,10 @@
 #include "detail_path_manager.h"
 #include "CharacterPhysicsSupport.h"
 #include "stalker_animation_manager.h"
+#include "stalker_movement_manager_smart_cover.h"
+#include "ai/monsters/basemonster/base_monster.h"
+#include "ai/monsters/control_direction.h"
+#include "ai/monsters/control_direction_base.h"
 
 void CScriptGameObject::explode(u32 level_time)
 {
@@ -419,6 +423,45 @@ void CScriptGameObject::SetNpcPosition(Fvector pos)
 		ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError, "ScriptGameObject : attempt to call SetActorPosition method for non-CCreature object");
 	}
 
+}
+
+void CScriptGameObject::SetNpcPositionFacing(Fvector Position, Fvector LookAt)
+{
+	SetNpcPosition(Position);
+	CCreature* Creature = object().cast_creature();
+	if (!Creature || !Creature->g_Alive())
+	{
+		return;
+	}
+
+	Fvector Direction;
+	Direction.sub(LookAt, Position);
+	Direction.y = 0.f;
+	if (Direction.square_magnitude() <= EPS_S * EPS_S)
+	{
+		return;
+	}
+
+	const float Yaw = -Direction.getH();
+	auto& Body = Creature->movement().m_body;
+	Body.current.yaw = Yaw;
+	Body.target.yaw = Yaw;
+	if (CAI_Stalker* Stalker = object().cast_stalker())
+	{
+		auto& Head = Stalker->movement().m_head;
+		Head.current.yaw = Yaw;
+		Head.target.yaw = Yaw;
+	}
+	else if (CBaseMonster* Monster = object().cast_base_monster())
+	{
+		Monster->dir().set_heading(Yaw);
+		Monster->control().direction().SetHeading(Yaw);
+	}
+
+	Fmatrix& Transform = Creature->XFORM();
+	const Fvector Origin = Transform.c;
+	Transform.setHPB(-Yaw, -Body.current.pitch, 0.f);
+	Transform.c = Origin;
 }
 
 void CScriptGameObject::SetActorDirection(float dir)

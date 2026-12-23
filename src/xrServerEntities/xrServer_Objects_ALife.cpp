@@ -206,18 +206,31 @@ void	SFillPropData::load			()
 #ifndef XRGAME_EXPORTS
 	xr_delete				(Ini);
 #endif // XRGAME_EXPORTS
+}
 
-	luabind::object			table;
-	if (!ai().script_engine().function_object("smart_covers.descriptions", table, LUA_TTABLE))
-		return;
+bool SFillPropData::LoadSmartCovers()
+{
+	if (!smart_covers.empty())
+	{
+		return true;
+	}
 
-	luabind::object::iterator I = table.begin();
-	luabind::object::iterator E = table.end();
-	for ( ; I != E; ++I)
-		smart_covers.push_back	(luabind::object_cast<const char*>(I.key()));
+	auto& Scripts = ai().script_engine();
+	Scripts.process_file_if_exists("smart_covers", false);
+	if (!Scripts.object("smart_covers", "descriptions", LUA_TTABLE))
+	{
+		return false;
+	}
 
-	std::sort				(smart_covers.begin(), smart_covers.end(), logical_string_predicate());
-};
+	luabind::object Table = Scripts.name_space("smart_covers")["descriptions"];
+	for (auto It = Table.begin(), End = Table.end(); It != End; ++It)
+	{
+		smart_covers.push_back(luabind::object_cast<const char*>(It.key()));
+	}
+
+	std::sort(smart_covers.begin(), smart_covers.end(), logical_string_predicate());
+	return !smart_covers.empty();
+}
 
 void	SFillPropData::unload			()
 {
@@ -1075,6 +1088,9 @@ void CSE_ALifeLevelChanger::FillProps		(const char* pref, PropItemVec& items)
 ////////////////////////////////////////////////////////////////////////////
 CSE_ALifeObjectPhysic::CSE_ALifeObjectPhysic(const char* caSection) : CSE_ALifeDynamicObjectVisual(caSection), CSE_PHSkeleton(caSection)
 {
+	m_u8NumItems = 0;
+	prev_freezed = false;
+	freezed = false;
 	type 						= epotSkeleton;
 	mass 						= 10.f;
 
@@ -1872,6 +1888,10 @@ bool CSE_ALifeHelicopter::used_ai_locations	() const
 ////////////////////////////////////////////////////////////////////////////
 CSE_ALifeCar::CSE_ALifeCar				(const char* caSection) : CSE_ALifeDynamicObjectVisual(caSection),CSE_PHSkeleton(caSection)
 {
+	Engine = 0;
+	Light = 0;
+	Owner = u16(-1);
+	Transmission = 0;
 
 	if (pSettings->section_exist(caSection) && pSettings->line_exist(caSection,"visual"))
 		set_visual				(pSettings->r_string(caSection,"visual"));
@@ -2243,7 +2263,10 @@ void CSE_ALifeMountedWeapon::FillProps			(const char* pref, PropItemVec& values)
 #endif // #ifndef XRGAME_EXPORTS
 
 CSE_ALifeStationaryMgun::CSE_ALifeStationaryMgun	(const char* caSection) : CSE_ALifeDynamicObjectVisual(caSection)
-{}
+{
+	m_bWorking = false;
+	m_destEnemyDir.set(0.f, 0.f, 1.f);
+}
 
 CSE_ALifeStationaryMgun::~CSE_ALifeStationaryMgun	()
 {}

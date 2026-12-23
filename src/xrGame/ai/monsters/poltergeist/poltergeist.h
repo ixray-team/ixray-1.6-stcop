@@ -235,7 +235,6 @@ class CFlamePoltergeist final : public IPolter
 	float m_scan_effector_time_release;
 	ref_sound m_scan_sound;
 
-	bool m_state_scanning;
 	u32 m_scan_next_time;
 
 	enum EFlameState

@@ -22,7 +22,15 @@ Fmatrix CRenderTarget::GetSpotShadowTexelAdjust(const light& Light)
 	};
 }
 
-void CRenderTarget::accum_spot(light* L)
+Fvector4 CRenderTarget::GetSpotShadowUvBounds(const Fmatrix& TexelAdjust)
+{
+	// The inner viewport leaves enough room for PCF taps on the tile border.
+	const float HalfExtent = TexelAdjust._11;
+	return {TexelAdjust._41 - HalfExtent, TexelAdjust._42 - HalfExtent,
+		TexelAdjust._41 + HalfExtent, TexelAdjust._42 + HalfExtent};
+}
+
+void CRenderTarget::accum_spot(light* L, bool UseShadow)
 {
 	if (L == nullptr)
 	{
@@ -99,14 +107,15 @@ void CRenderTarget::accum_spot(light* L)
 
 	// Shadow xform (+texture adjustment matrix)
 	Fmatrix			m_Shadow, m_Lmap;
+	const Fmatrix ShadowTexelAdjust = GetSpotShadowTexelAdjust(*L);
 	{
-		const Fmatrix ShadowTexelAdjust = GetSpotShadowTexelAdjust(*L);
+		const auto* Shadow = UseShadow && L->flags.bShadow ? RImplementation.GetSpotShadowGraph(*L) : nullptr;
 
 		// compute xforms
 		Fmatrix			xf_world;		xf_world.invert(Device.mView);
 		Fmatrix			xf_view = L->X.S.view;
-		Fmatrix			xf_project;		xf_project.mul(ShadowTexelAdjust, L->X.S.project);
-		m_Shadow.mul(xf_view, xf_world);
+		Fmatrix			xf_project;		xf_project.mul(ShadowTexelAdjust, Shadow ? Shadow->Projection : L->X.S.project);
+		m_Shadow.mul(Shadow ? Shadow->View : xf_view, xf_world);
 		m_Shadow.mulA_44(xf_project);
 
 		// Keep the light cookie in its own texture space.
@@ -138,7 +147,7 @@ void CRenderTarget::accum_spot(light* L)
 		// Select shader
 		u32 _id = 0;
 
-		if(L->flags.bShadow) 
+		if (UseShadow && L->flags.bShadow)
 		{
 			bool bFullSize = (L->X.S.size == RImplementation.o.smapsize);
 			if (L->X.S.transluent)	_id = SE_L_TRANSLUENT;
@@ -163,9 +172,32 @@ void CRenderTarget::accum_spot(light* L)
 		RCache.set_c("m_texgen", m_Texgen);
 		RCache.set_c("m_texgen_J", m_Texgen_J);
 		RCache.set_c("m_shadow", m_Shadow);
+		if (UseShadow && L->flags.bShadow)
+		{
+			RCache.set_c("m_shadow_tile", GetSpotShadowUvBounds(ShadowTexelAdjust));
+		}
 		RCache.set_c("Ldynamic_hud", (int)L->flags.bHudMode);
+		if (L->IsBeamEnabled())
+		{
+			const LightBeamParams& Beam = L->Beam;
+			const float CoreSize = std::max(Beam.CoreSize, 1e-3f);
+			const float BeamSize = std::max(Beam.BeamSize, 1e-3f);
+			const float BeamInner = BeamSize * (1.0f - clampr(Beam.EdgeSoftness, 0.0f, 1.0f));
+			const float InvRingWidth = 1.0f / std::max(BeamSize * 0.07f, 1e-3f);
+			RCache.set_c("Ldynamic_beam_shape", CoreSize, BeamSize, BeamInner, Beam.SpillLevel);
+			RCache.set_c("Ldynamic_beam_tone", Beam.CoreGain, Beam.RingLevel, Beam.Intensity * g_FlashlightBeamBrightness, clampr(Beam.EdgeWarmth, 0.0f, 1.0f));
+			const float BeamHalfCone = L->cone * 0.5f;
+			const float BeamHalfProjection = std::min(L->cone + deg2rad(5.0f), PI * 0.98f) * 0.5f;
+			const float BeamEdgeRadius = std::tan(BeamHalfCone) / std::tan(BeamHalfProjection) * std::cos(PI / 16.0f) * 0.97f;
+			RCache.set_c("Ldynamic_beam_range", Beam.ReferenceDistance * Beam.ReferenceDistance, Beam.NearBoostMax, InvRingWidth, 1.0f / std::max(BeamEdgeRadius, 1e-3f));
+		}
+		else
+		{
+			RCache.set_c("Ldynamic_beam_range", 0.0f, 0.0f, 0.0f, 0.0f);
+		}
 		RCache.set_ca("m_lmap", 0, m_Lmap._11, m_Lmap._21, m_Lmap._31, m_Lmap._41);
 		RCache.set_ca("m_lmap", 1, m_Lmap._12, m_Lmap._22, m_Lmap._32, m_Lmap._42);
+		RCache.set_c("m_lmap_w", m_Lmap._14, m_Lmap._24, m_Lmap._34, m_Lmap._44);
 
 		RCache.set_Stencil(true, D3DCMP_LESSEQUAL, dwLightMarkerID, 0xff, 0x00);
 		draw_volume(L);
@@ -224,12 +256,13 @@ void CRenderTarget::accum_volumetric(light* L)
 	CFrustum		ClipFrustum;
 	{
 		const Fmatrix ShadowTexelAdjust = GetSpotShadowTexelAdjust(*L);
+		const auto* Shadow = RImplementation.GetSpotShadowGraph(*L);
 
 		// compute xforms
 		Fmatrix			xf_world;		xf_world.invert(Device.mView);
 		Fmatrix			xf_view = L->X.S.view;
-		Fmatrix			xf_project;		xf_project.mul(ShadowTexelAdjust, L->X.S.project);
-		m_Shadow.mul(xf_view, xf_world);
+		Fmatrix			xf_project;		xf_project.mul(ShadowTexelAdjust, Shadow ? Shadow->Projection : L->X.S.project);
+		m_Shadow.mul(Shadow ? Shadow->View : xf_view, xf_world);
 		m_Shadow.mulA_44(xf_project);
 
 		// Keep the light cookie in its own texture space.
@@ -357,17 +390,20 @@ void CRenderTarget::accum_volumetric_lv(light* L)
 
 	//Shadow xform (+texture adjustment matrix)
 	Fmatrix m_Shadow, m_Lmap;
+	Fvector4 ShadowTile;
 	{
 		const Fmatrix ShadowTexelAdjust = GetSpotShadowTexelAdjust(*L);
+		const auto* Shadow = RImplementation.GetSpotShadowGraph(*L);
+		ShadowTile = GetSpotShadowUvBounds(ShadowTexelAdjust);
 
 		//Compute xforms
 		Fmatrix xf_world;
 		xf_world.invert(Device.mView);
 		Fmatrix xf_view = L->X.S.view;
 		Fmatrix xf_project;
-		xf_project.mul(ShadowTexelAdjust, L->X.S.project);
+		xf_project.mul(ShadowTexelAdjust, Shadow ? Shadow->Projection : L->X.S.project);
 
-		m_Shadow.set(xf_view);
+		m_Shadow.set(Shadow ? Shadow->View : xf_view);
 		m_Shadow.mulA_44(xf_project);
 	}
 
@@ -398,6 +434,7 @@ void CRenderTarget::accum_volumetric_lv(light* L)
 	RCache.set_c("Ldynamic_color", L_clr.x, L_clr.y, L_clr.z, L->get_LOD());
 
 	RCache.set_c("m_shadow", m_Shadow);
+	RCache.set_c("m_shadow_tile", ShadowTile);
 
 	//Render, no IB/VB - geometry in VS
 	draw_volume(L);

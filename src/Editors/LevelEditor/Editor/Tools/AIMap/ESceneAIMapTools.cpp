@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../../../../../xrEngine/AI/LevelPlane.h"
 
 // chunks
 #define AIMAP_VERSION  				0x0002
@@ -103,7 +104,7 @@ void SAINode::SaveLTX(CInifile& ini, const char* sect_name, ESceneAIMapTool* too
     id = n4?(u32)n4->idx:InvalidNode;
     ini.w_u32(sect_name,"n4", id);
 
-    pl = pvCompress (Plane.n);
+    pl = LevelPlane::Pack(Plane.n);
     ini.w_u16(sect_name, "plane", pl);
 
 	tools->PackPosition(np,Pos,tools->m_AIBBox,tools->m_Params);
@@ -157,7 +158,7 @@ void SAINode::SaveStream(IWriter& F, ESceneAIMapTool* tools)
     id = n3?(u32)n3->idx:InvalidNode; F.w_u32(id);
     id = n4?(u32)n4->idx:InvalidNode; F.w_u32(id);
 
-    pl = pvCompress (Plane.n);
+    pl = LevelPlane::Pack(Plane.n);
     F.w_u16(pl);
 
 	tools->PackPosition(np,Pos,tools->m_AIBBox,tools->m_Params);
@@ -760,4 +761,3 @@ void ESceneAIMapTool::GetBBox(Fbox& bb, bool bSelOnly)
     }break;
     }
 }
-

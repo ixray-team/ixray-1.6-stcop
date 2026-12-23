@@ -57,9 +57,25 @@ Stalkers: `CActionPlanner` + `stalker_*` (movement, combat, objects, sound memor
 
 ALife: offline = `CSE_*` only, online = client entity. `CALifeUpdateManager` spends a per-frame budget. Switch distance is on the simulator, not `CLevel::OnFrame`.
 
+## Third-person weapon animations
+
+`animation_slot` selects the legacy weapon pose. Stalkers index `animations/collections/weapon_names.json` (stock slots 0–10) and `weapon_action_names.json`. The actor uses `SActorState::m_torso`. Keep the legacy slot when adding a profile through `actor_animation_slot`, `actor_animation_slot_reload` or the launcher overrides. These optional profiles are resolved by `WorldTorso` when `[world_torso]` is enabled.
+
+The numeric suffix of a reload clip identifies its stage. The table shows how a three-stage reload uses the available clips in each standing or crouched bank when no profile overrides them.
+
+| Available suffixes | Begin | Insert | End |
+| --- | --- | --- | --- |
+| 0, 1, 2 | 0 | 1 | 2 |
+| 0, 2 | 0 | 0 | 2 |
+| 0, 1 | 0 | 1 | 0 |
+| 0 | 0 | 0 | 0 |
+| None | Weapon pose | Weapon pose | Weapon pose |
+
+A paired profile clip or an exact profile stage can supply a missing legacy stage. If neither bank has a reload, the stalker falls back to its normal weapon pose, then to an unarmed pose. The weapon state machine still controls cartridge insertion and completion. Draw and holster keep dense lists for random selection.
+
 ## Damage compatibility
 
-`[gameplay] BalanceMode` in `engine_external.ltx` selects `auto`, `soc`, `cs`, or `cop` at startup. In `auto`, condition and artifact formulas follow `Platform`, actor armor retains configuration-based detection, and NPC armor retains the `hit_fraction_npc` / `game_materials` selection. An explicit mode selects the corresponding actor and NPC armor formula as well. The mode does not convert config values; changing it can require rebalancing item, weapon and immunity settings.
+`[gameplay] BalanceMode` in `engine_external.ltx` selects `auto`, `soc`, `cs`, or `cop` at startup. In `auto`, condition and artifact formulas follow `Platform`, actor armor retains configuration-based detection, and NPC armor retains the `hit_fraction_npc` / `game_materials` selection. An explicit mode selects the corresponding actor and NPC armor formula as well. On `Platform = soc` with `BalanceMode = cop`, belt artifacts contribute `1 - immunity` from their configured damage multipliers to the CoP formula. Switching balance modes can require rebalancing item, weapon and immunity settings.
 
 SoC belt artifact hit immunities are summed as multipliers; the resulting factor is clamped to zero, so stacked artifacts cannot turn a hit into healing. Booster immunity bonuses are clamped the same way, and the two-hits-death rescue never raises health above its pre-hit value. CS subtracts configured artifact absorption and clamps the result to zero without condition scaling. In both modes the original continuous artifact effects are independent of condition. For direct radiation hits, SoC and CS add the post-equipment hit to radiation without applying the actor's radiation immunity. SoC psychic hits apply the immunity twice to psy health without directly reducing health or power; chemical hits create wounds without direct health loss. CS chemical and both games' strike hits can create wounds. Damage preview for the Lua hit callback does not wear equipment in any mode; the actual hit applies wear once. Without an outfit, movement power loss is not halved.
 
@@ -79,7 +95,7 @@ Modder reference: [PDA statistics](../docs/main/ru/gameplay/general/pda-statisti
 
 `xr_statistic.set_best_weapon` groups positive hit callback amounts by full item section, with one optional `parent_section` redirect. The guard uses the native `game_object:is_weapon()` predicate (firearms, melee weapons and hand grenades), independent of Lua class tables initialized by a startup callback. Attribution still uses the actor's active item at impact. The stock death callbacks also contribute a synthetic hit of amount `1`.
 
-`CUIRankingWnd` reads the favorite icon's `use_3d` XML attribute, defaulting to `Enable3DIcons`. The 3D model path does not require upgrade icon coordinates. Missing or unsuitable models fall back to the 2D upgrade atlas when all four coordinates are available; stale models are released before that fallback.
+`CUIRankingWnd` reads the favorite icon's `use_3d` XML attribute, defaulting to `Enable3DIcons`. An explicit `3d_static_enabled` in the weapon section overrides both settings. The 3D model path does not require upgrade icon coordinates. Missing or unsuitable models fall back to the 2D upgrade atlas when all four coordinates are available; stale models are released before that fallback.
 
 `set_best_monster` stores the exact ALife section and stock fallback artwork profile. `misc/pda_statistics.ltx` optionally overrides the comparison rank and each UI texture independently. Missing texture keys select the stock fallback; empty keys disable that layer in `CUIRankingWnd`. Overrides do not alter the creature's ALife rank or retroactively recompute saved statistics.
 

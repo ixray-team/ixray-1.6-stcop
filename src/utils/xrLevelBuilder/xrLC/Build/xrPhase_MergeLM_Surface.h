@@ -12,7 +12,7 @@ class SurfacePlacePerpixel
 public:
 	u32 BORDER = 1; 
 	// Original 
-	std::mutex csLMMerge;
+	xrCriticalSection csLMMerge;
 	
 	u32	alpha_ref = 254 - BORDER;
 	u32 SurfaceGrid = 4096;

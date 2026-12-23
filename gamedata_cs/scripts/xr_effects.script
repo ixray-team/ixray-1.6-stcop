@@ -763,7 +763,7 @@ end
 
 function game_disconnect(actor, npc)
 	local c = get_console()
-	c:execute("disconnect")
+	c:execute("disconnect no_menu")
 	c:execute("main_menu off")
 	c:execute("hide")
 end

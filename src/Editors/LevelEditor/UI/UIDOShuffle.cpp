@@ -1,8 +1,10 @@
 #include "stdafx.h"
+#include "UIListNavigation.h"
 
 UIDOShuffle* UIDOShuffle::Form = nullptr;
 UIDOShuffle::UIDOShuffle()
 {
+	m_list_selected = -1;
 	bModif = false;
 	m_ChooseObject = false;
 	m_Texture = nullptr;
@@ -54,15 +56,11 @@ void UIDOShuffle::Draw()
 			}
 		}
 
-		int selected = m_list_selected;
 		ImGui::SetNextItemWidth(-1);
-		if (ImGui::ListBox("##list", &selected, [](void* data, int ind, const char** out)->bool {auto item = reinterpret_cast<xr_vector<xr_string>*>(data)->at(ind).c_str();; *out = item; return true; }, reinterpret_cast<void*>(&m_list), m_list.size(), 14))
+		if (UIListNavigation::ListBox("##list", m_list_selected, static_cast<int>(m_list.size()), 14,
+			[this](int Index) { return m_list[Index].c_str(); }))
 		{
-			if (m_list_selected != selected)
-			{
-				m_list_selected = selected;
-				OnItemFocused(m_list[selected].c_str());
-			}
+			OnItemFocused(m_list[m_list_selected].c_str());
 		}
 	}
 	ImGui::EndChild();

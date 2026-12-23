@@ -15,9 +15,12 @@ void CBlender_new_adaptation::Compile(CBlender_Compile& C)
 
     switch (C.iElement)
     {
+    case 4:
+        RImplementation.addShaderOption("NO_BLOOM", "1");
+        [[fallthrough]];
     case 0:
         C.r_Pass("stub_fullscreen_triangle", "bloom_lum_copy", false, false, false);
-        C.r_dx10Texture("s_image", r2_RT_bloomA);
+        C.r_dx10Texture("s_image", C.iElement == 0 ? r2_RT_bloomA : r2_RT_generic);
 
         C.r_dx10Sampler("smp_rtlinear");
         C.r_dx10Sampler("smp_nofilter");

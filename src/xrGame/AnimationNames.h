@@ -18,6 +18,24 @@ public:
 		Torso
 	};
 
+	// Positions in weapon_action_names.json.
+	enum class WeaponAction : u32
+	{
+		Draw = 0,
+		Attack = 1,
+		Holster = 3,
+		Reload = 4,
+		Aim = 6,
+		Walk = 7,
+		Run = 8,
+		Idle = 9,
+		Strap = 11,
+		Unstrap = 12,
+		LookLeft = 13,
+		LookRight = 14,
+		Escape = 15
+	};
+
 private:
 	void Load();
 

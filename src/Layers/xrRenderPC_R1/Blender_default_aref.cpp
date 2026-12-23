@@ -87,6 +87,11 @@ void CBlender_default_aref::Compile(CBlender_Compile& C)
 		C.r_End();
 	} else {
 		if (C.L_textures.size()<2)	Debug.fatal	(DEBUG_INFO,"Not enought textures for shader, base tex: %s",*C.L_textures[0]);
+		if (C.iElement <= SE_R1_LSPOT)
+		{
+			ApplyR1DXT1Correction(C);
+		}
+
 		switch (C.iElement)
 		{
 		case SE_R1_NORMAL_HQ:

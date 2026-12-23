@@ -78,6 +78,53 @@ HRESULT dx10State::Apply()
 	return S_OK;
 }
 
+dx10State::DepthOnlyState dx10State::GetDepthOnlyStates(ID3DRasterizerState*& Rasterizer, ID3DDepthStencilState*& Depth, ID3DBlendState*& Blend) const
+{
+	if (!m_pRasterizerState || !m_pDepthStencilState || !m_pBlendState)
+	{
+		return DepthOnlyState::Missing;
+	}
+
+	D3D_RASTERIZER_DESC RasterizerDesc{};
+	m_pRasterizerState->GetDesc(&RasterizerDesc);
+	if (RasterizerDesc.ScissorEnable)
+	{
+		return DepthOnlyState::Scissor;
+	}
+
+	// Legacy shadow materials can enable stencil with ALWAYS and KEEP on both faces.
+	// That state has the same result for every stencil reference.
+	const auto IsStencilNoOp = [](const D3D11_DEPTH_STENCILOP_DESC& Face)
+	{
+		return Face.StencilFunc == D3D11_COMPARISON_ALWAYS &&
+			Face.StencilFailOp == D3D11_STENCIL_OP_KEEP &&
+			Face.StencilDepthFailOp == D3D11_STENCIL_OP_KEEP &&
+			Face.StencilPassOp == D3D11_STENCIL_OP_KEEP;
+	};
+	D3D_DEPTH_STENCIL_DESC DepthDesc{};
+	m_pDepthStencilState->GetDesc(&DepthDesc);
+	if (DepthDesc.StencilEnable && (!IsStencilNoOp(DepthDesc.FrontFace) || !IsStencilNoOp(DepthDesc.BackFace)))
+	{
+		return DepthOnlyState::Stencil;
+	}
+
+	D3D_BLEND_DESC BlendDesc{};
+	m_pBlendState->GetDesc(&BlendDesc);
+	if (BlendDesc.AlphaToCoverageEnable || BlendDesc.RenderTarget[0].RenderTargetWriteMask != 0)
+	{
+		return DepthOnlyState::Blend;
+	}
+	Rasterizer = m_pRasterizerState;
+	Depth = m_pDepthStencilState;
+	Blend = m_pBlendState;
+	return DepthOnlyState::Compatible;
+}
+
+ID3DSamplerState* dx10State::GetPixelSampler(u32 Slot) const
+{
+	return Slot < m_PSSamplers.size() ? SSManager.GetNativeSampler(m_PSSamplers[Slot]) : nullptr;
+}
+
 void dx10State::Release()
 {
 	dx10State	*pState = this;

@@ -988,6 +988,8 @@ void CSE_ALifeZoneVisual::FillProps(const char* pref, PropItemVec& values)
 ////////////////////////////////////////////////////////////////////////////
 CSE_ALifeCreatureAbstract::CSE_ALifeCreatureAbstract(const char* caSection)	: CSE_ALifeDynamicObjectVisual(caSection)
 {
+	timestamp = 0;
+	flags = 0;
 	s_team = s_squad = s_group	= 0;
 	o_model						= 0.f;
 	o_torso.pitch				= 0.f;
@@ -1976,6 +1978,7 @@ void CSE_ALifeMonsterZombie::FillProps		(const char* pref, PropItemVec& items)
 //////////////////////////////////////////////////////////////////////////
 CSE_ALifeMonsterBase::CSE_ALifeMonsterBase	(const char* caSection) : CSE_ALifeMonsterAbstract(caSection),CSE_PHSkeleton(caSection)
 {
+	m_flags.zero();
     set_visual					(pSettings->r_string(caSection,"visual"));
 	m_spec_object_id			= 0xffff;
 
@@ -2368,6 +2371,9 @@ void CSE_ALifeHumanStalker::FillProps		(const char* pref, PropItemVec& values)
 
 CSE_ALifeOnlineOfflineGroup::CSE_ALifeOnlineOfflineGroup	(const char* caSection) : CSE_ALifeDynamicObject(caSection), CSE_ALifeSchedulable(caSection)
 {
+	m_tNextGraphID = m_tGraphID;
+	m_fDistanceFromPoint = 0.f;
+	m_fDistanceToPoint = 0.f;
 }
 
 CSE_Abstract *CSE_ALifeOnlineOfflineGroup::base				()

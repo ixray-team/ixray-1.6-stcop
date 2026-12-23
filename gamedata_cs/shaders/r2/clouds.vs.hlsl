@@ -26,6 +26,10 @@ void main(in vi v, out vf o)
     o.tc0 = v.p.xz * CLOUD_TILE0 + d0 * timers.z * CLOUD_SPEED0;
     o.tc1 = v.p.xz * CLOUD_TILE1 + d1 * timers.z * CLOUD_SPEED1;
 
+#ifdef USE_BGRA_SKYCOLOR
+    o.color = v.color.bgra;
+#else
     o.color = v.color;
+#endif
     o.color.w *= pow(v.p.y, 25);
 }

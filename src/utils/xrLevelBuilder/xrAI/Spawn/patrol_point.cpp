@@ -9,7 +9,6 @@
 #include "StdAfx.h"
 #include "patrol_point.h"
 #include "../Graph/level_graph.h"
-#include "../Graph/level_graph.h"
 #include "../../../../xrGame/game_level_cross_table.h"
 #include "../Graph/game_graph.h"
 #include "object_broker.h"
@@ -49,8 +48,22 @@ void CPatrolPoint::verify_vertex_id							(const CLevelGraph *level_graph, const
 
 IC	void CPatrolPoint::correct_position						(const CLevelGraph *level_graph, const IGameLevelCrossTable *cross, const CGameGraph *game_graph)
 {
-	if (!level_graph || !level_graph->valid_vertex_position(position()) || !level_graph->valid_vertex_id(m_level_vertex_id))
+	m_game_vertex_id = GameGraph::_GRAPH_ID(-1);
+	if (!level_graph || !cross)
+	{
 		return;
+	}
+
+	if (!level_graph->valid_vertex_position(position()) || !level_graph->valid_vertex_id(m_level_vertex_id))
+	{
+		// Keep off-mesh look targets in place. Only resolve their game graph binding.
+		const u32 Nearest = level_graph->vertex(u32(-1), position());
+		if (level_graph->valid_vertex_id(Nearest))
+		{
+			m_game_vertex_id = cross->vertex(Nearest).game_vertex_id();
+		}
+		return;
+	}
 
 	if (!level_graph->inside(level_vertex_id(level_graph,cross,game_graph),position()))
 		m_position		= level_graph->vertex_position(level_vertex_id(level_graph,cross,game_graph));

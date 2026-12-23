@@ -21,6 +21,7 @@ public:
 		u32 bVolumetric:1;
 		u32 bHudMode:	1;
 		u32 bOccq:		1;
+		u32 bShadowScreenLod : 1;
 	} flags;
 
 	Fvector			position	;
@@ -114,10 +115,16 @@ public:
 	bool has_light_visible_from_sectors();
 	xrCriticalSection sectors_lc;
 #endif	//	RENDER!=R_R1
+#if RENDER == R_R4
+	LightBeamParams Beam;
+	void SetBeam(const LightBeamParams& Params) override { Beam = Params; }
+	bool IsBeamEnabled() const override;
+#endif
 	virtual void	set_type				(LT type)						{ flags.type = type;		}
 	virtual void	set_active				(bool b);
 	virtual bool	get_active				()								{ return flags.bActive;		}
 	virtual void	set_shadow				(bool b);
+	void set_shadow_screen_lod(bool Enabled) override { flags.bShadowScreenLod = Enabled; }
 	virtual void	set_volumetric			(bool b)						
 	{ 
 		flags.bVolumetric=b;			
@@ -157,7 +164,16 @@ public:
 #if (RENDER==R_R2) || (RENDER==R_R4) || defined(_EDITOR)
 	void			xform_calc				();
 #ifndef _EDITOR
+	u32 GetShadowMapSize() const;
+	void SetShadowMapSize(u32 Size);
+#if RENDER == R_R4
+	bool IsVisibleWithoutQuery() const;
+	mutable u32 ShadowScreenTile = 0;
+	mutable u32 ShadowScreenFrame = u32(-1);
+#endif
+	bool SkipVisibilityQuery(float Distance) const;
 	void			optimize_smap_size		();
+	bool HasDecorativeCasters() const;
 	void			vis_prepare				();
 	void			vis_update				();
 	void			export_ 					(light_Package& dest);

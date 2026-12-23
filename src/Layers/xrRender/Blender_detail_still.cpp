@@ -63,6 +63,11 @@ void	CBlender_Detail_Still::Compile	(CBlender_Compile& C)
 	} 
 	else 
 	{
+		if (oBlend.value && (C.iElement == SE_R1_NORMAL_HQ || C.iElement == SE_R1_NORMAL_LQ))
+		{
+			ApplyR1DXT1Correction(C);
+		}
+
 		switch (C.iElement)
 		{
 		case SE_R1_NORMAL_HQ:
@@ -76,9 +81,30 @@ void	CBlender_Detail_Still::Compile	(CBlender_Compile& C)
 			C.r_End		();
 			break;
 		case SE_R1_LPOINT:
-			break;
 		case SE_R1_LSPOT:
+		{
+			const bool Spot = C.iElement == SE_R1_LSPOT;
+			if (Spot)
+			{
+				RImplementation.addShaderOption("DETAIL_SPOT", "1");
+			}
+			if (oBlend.value)
+			{
+				ApplyR1DXT1Correction(C);
+			}
+			// Match the exact vertex transform and alpha coverage of each base pass.
+			for (const char* VertexShader : {"detail_wave", "detail_still"})
+			{
+				C.r_Pass(VertexShader, "detail_light", false, true, false, true, D3DBLEND_ONE, D3DBLEND_ONE, oBlend.value != 0, 200);
+				C.R().SetRS(D3DRS_ZFUNC, D3DCMP_EQUAL);
+				C.r_Sampler("s_base", C.L_textures[0]);
+				C.r_Sampler_clf("s_lmap", Spot ? "internal\\internal_light_att" : TEX_POINT_ATT, Spot);
+				C.r_Sampler_clf("s_att", Spot ? TEX_SPOT_ATT : TEX_POINT_ATT);
+				C.r_End(false);
+			}
+			RImplementation.clearAllShaderOptions();
 			break;
+		}
 		case SE_R1_LMODELS:
 			break;
 		}

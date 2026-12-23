@@ -328,7 +328,7 @@ Returns: (string|number|bool|table) - retrive saved or default value
 ]]
 function GetStorageSharedVar(var_name, default_value)
 	if IsModuleLoaded("ixr_storage") then
-		GetModule("ixr_storage").get_var("shared_chunk", var_name, default_valuec)
+		return GetModule("ixr_storage").get_var("shared_chunk", var_name, default_value)
 	end
 	
 	return default_value
@@ -766,7 +766,7 @@ function IsNotActionThrottled(name, interval_ms)
 	if IsModuleLoaded("ixr_throttlers") then
 		return (not GetModule("ixr_throttlers").is_action_throttled(name, interval_ms))
 	end
-	
+
 	return false
 end
 

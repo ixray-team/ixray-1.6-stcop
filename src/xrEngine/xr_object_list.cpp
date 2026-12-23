@@ -272,7 +272,6 @@ void CObjectList::Update		(bool bForce)
 			{
 				CObject* obj = destroy_queue[it];
 				(*oit)->net_Relcase(obj);
-				g_pGameLevel->SoundEvent_net_Relcase(obj);
 			}
 		}
 		for (Objects::iterator oit=objects_sleeping.begin(); oit!=objects_sleeping.end(); oit++)
@@ -281,12 +280,16 @@ void CObjectList::Update		(bool bForce)
 			{
 				CObject* obj = destroy_queue[it];
 				(*oit)->net_Relcase(obj);
-				g_pGameLevel->SoundEvent_net_Relcase(obj);
 			}
 		}
 
-		for (int it = (int)destroy_queue.size()-1; it>=0; it--)	Sound->object_relcase	(destroy_queue[it]);
-		
+		// Clear queued events before the sound system detaches their sources.
+		for (auto It = destroy_queue.rbegin(); It != destroy_queue.rend(); ++It)
+		{
+			g_pGameLevel->SoundEvent_net_Relcase(*It);
+			Sound->object_relcase(*It);
+		}
+
 		RELCASE_CALLBACK_VEC::iterator It	= m_relcase_callbacks.begin();
 		RELCASE_CALLBACK_VEC::iterator Ite	= m_relcase_callbacks.end();
 		for(;It!=Ite; ++It)
@@ -298,8 +301,16 @@ void CObjectList::Update		(bool bForce)
 			{
 				CObject* obj = *dIt;
 				(*It).m_Callback(obj);
-				g_hud->net_Relcase(obj);
-				g_pGameLevel->SoundEvent_net_Relcase(obj);
+			}
+		}
+
+		// Callbacks can enqueue new events. Clear their references before destruction.
+		if (!m_relcase_callbacks.empty())
+		{
+			for (CObject* Object : destroy_queue)
+			{
+				g_hud->net_Relcase(Object);
+				g_pGameLevel->SoundEvent_net_Relcase(Object);
 			}
 		}
 

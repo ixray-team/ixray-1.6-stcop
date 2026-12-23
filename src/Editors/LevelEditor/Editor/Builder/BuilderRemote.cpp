@@ -425,6 +425,59 @@ void SceneBuilder::SaveBuild()
 	}
 }
 
+int SceneBuilder::CalculateWallmarkSector(const xr_vector<FVF::LIT>& Vertices)
+{
+	// A decal's bounds can cross a portal or include empty space. Probe the
+	// largest clipped triangle so the sample lies on the receiving surface.
+	float LargestAreaSq = 0.f;
+	Fvector Center, Normal;
+	for (size_t Index = 0; Index + 2 < Vertices.size(); Index += 3)
+	{
+		const Fvector& A = Vertices[Index].p;
+		const Fvector& B = Vertices[Index + 1].p;
+		const Fvector& C = Vertices[Index + 2].p;
+		Fvector Cross;
+		Cross.mknormal_non_normalized(A, B, C);
+		const float AreaSq = Cross.square_magnitude();
+		if (AreaSq > LargestAreaSq)
+		{
+			LargestAreaSq = AreaSq;
+			Normal = Cross;
+			Center.add(A, B).add(C).div(3.f);
+		}
+	}
+
+	if (LargestAreaSq == 0.f)
+	{
+		return m_iDefaultSectorNum;
+	}
+
+	constexpr float Tolerance = 0.005f;
+	Normal.normalize_safe();
+	Fvector Start, Direction;
+	Start.mad(Center, Normal, Tolerance);
+	Direction.invert(Normal);
+	float Distance = 2.f * Tolerance;
+	int Result = m_iDefaultSectorNum;
+	for (auto It = Scene->FirstObj(OBJCLASS_SECTOR); It != Scene->LastObj(OBJCLASS_SECTOR); ++It)
+	{
+		auto* Sector = static_cast<CSector*>(*It);
+		if (Sector->IsDefault())
+		{
+			continue;
+		}
+
+		Fbox Bounds;
+		Sector->GetBox(Bounds);
+		Bounds.grow(Tolerance);
+		if (Bounds.contains(Center) && Sector->RayPick(Distance, Start, Direction))
+		{
+			Result = Sector->m_sector_num;
+		}
+	}
+	return Result;
+}
+
 int SceneBuilder::CalculateSector(const Fvector& P, float R)
 {
 	ObjectIt _F = Scene->FirstObj(OBJCLASS_SECTOR);
@@ -476,14 +529,17 @@ void SceneBuilder::Clear ()
 
 // CEditObject build functions
 
-float CalcArea(const Fvector& v0, const Fvector& v1, const Fvector& v2)
+namespace
 {
-	float	e1 = v0.distance_to(v1);
-	float	e2 = v0.distance_to(v2);
-	float	e3 = v1.distance_to(v2);
-
-	float	p  = (e1+e2+e3)/2.f;
-	return	_sqrt( p*(p-e1)*(p-e2)*(p-e3) );
+	float CalcArea(const Fvector& A, const Fvector& B, const Fvector& C)
+	{
+		// Heron's formula loses the height of thin triangles in single precision.
+		Dvector Origin, AB, AC, Cross;
+		Origin.set(A);
+		AB.set(B).sub(Origin);
+		AC.set(C).sub(Origin);
+		return static_cast<float>(0.5 * Cross.crossproduct(AB, AC).magnitude());
+	}
 }
 
 bool GetStaticCformData(const Fmatrix& parent, CEditableMesh* mesh, CEditableObject* object, Fvector* verts, int& vert_cnt, int& vert_it, CDB::TRI* faces, int& face_cnt, int& face_it, CSceneObject* obj)
@@ -680,14 +736,15 @@ bool SceneBuilder::BuildMesh(	const Fmatrix& parent,
 		for (IntIt f_it=face_lst.begin(); f_it!=face_lst.end(); ++f_it)
 		{
 			st_Face& face = mesh->m_Faces[*f_it];
-			Fvector p0, p1, p2;
-			real_transform.transform_tiny(p0, mesh->m_Vertices[face.pv[0].pindex]);
-			real_transform.transform_tiny(p1, mesh->m_Vertices[face.pv[1].pindex]);
-			real_transform.transform_tiny(p2, mesh->m_Vertices[face.pv[2].pindex]);
-
-			float _a = CalcArea(p0, p1, p2);
-			if (!_valid(_a) || (_a<EPS_S))
+			// Validate the stored coordinates. Shared MU geometry must be independent of placement order.
+			const Fvector* Points = verts + point_offs;
+			const float Area = CalcArea(Points[face.pv[0].pindex], Points[face.pv[1].pindex], Points[face.pv[2].pindex]);
+			if (!_valid(Area) || Area < EPS_S)
 			{
+				Fvector p0, p1, p2;
+				real_transform.transform_tiny(p0, mesh->m_Vertices[face.pv[0].pindex]);
+				real_transform.transform_tiny(p1, mesh->m_Vertices[face.pv[1].pindex]);
+				real_transform.transform_tiny(p2, mesh->m_Vertices[face.pv[2].pindex]);
 				LTools->m_DebugDraw.AppendWireFace(p0,p1,p2);
 
 				dwInvalidFaces++;

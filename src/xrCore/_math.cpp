@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "Platform/FloatingPointMode.h"
 
 #ifdef IXR_WINDOWS
 #include <process.h>
@@ -148,42 +149,13 @@ void _initialize_cpu	(void)
 
 }
 
-// per-thread initialization
-#define _MM_DENORMALS_ZERO_MASK 0x0040
-#define _MM_DENORMALS_ZERO_ON 0x0040
-#define _MM_FLUSH_ZERO_MASK 0x8000
-#define _MM_FLUSH_ZERO_ON 0x8000
-
-#ifndef IXR_ARM64
-#	define _MM_SET_FLUSH_ZERO_MODE(mode) _mm_setcsr((_mm_getcsr() & ~_MM_FLUSH_ZERO_MASK) | (mode))
-#	define _MM_SET_DENORMALS_ZERO_MODE(mode) _mm_setcsr((_mm_getcsr() & ~_MM_DENORMALS_ZERO_MASK) | (mode))
-#endif
-
-static	bool	_denormals_are_zero_supported	= true;
 extern void __cdecl _terminate		();
 void debug_on_thread_spawn	();
 
 void _initialize_cpu_thread()
 {
 	debug_on_thread_spawn();
-
-	if (CPU::ID().hasFeature(CPUFeature::SSE2))
-	{
-		_MM_SET_FLUSH_ZERO_MODE(_MM_FLUSH_ZERO_ON);
-#ifdef IXR_WINDOWS
-		if (_denormals_are_zero_supported)
-		{
-			__try
-			{
-				_MM_SET_DENORMALS_ZERO_MODE(_MM_DENORMALS_ZERO_ON);
-			}
-			__except (EXCEPTION_EXECUTE_HANDLER)
-			{
-				_denormals_are_zero_supported = false;
-			}
-		}
-#endif
-	}
+	Platform::SetEngineFloatingPointMode();
 }
 
 // threading API 
@@ -308,3 +280,4 @@ void spline3( float t, Fvector *p, Fvector *ret )
 	ret->y = p[0].y*b0+p[1].y*b1+p[2].y*b2+p[3].y*b3;
 	ret->z = p[0].z*b0+p[1].z*b1+p[2].z*b2+p[3].z*b3;
 }
+

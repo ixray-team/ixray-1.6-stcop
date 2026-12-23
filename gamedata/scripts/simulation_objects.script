@@ -107,10 +107,30 @@ function is_base_smart(smart)
 	return smart ~= nil and smart.props ~= nil and (tonumber(smart.props["base"]) or 0) > 0
 end
 
+local base_path_restrictions
+
+function get_base_path_restrictions()
+	if not base_path_restrictions and rawget(_G, "offline_path_restrictions") then
+		-- Server restrictors exist even when their level is not loaded.
+		base_path_restrictions = offline_path_restrictions()
+		for _, name in ipairs(base_zone_names) do
+			local zone = alife():object(name)
+			if zone then
+				base_path_restrictions:add(zone)
+			end
+		end
+	end
+	return base_path_restrictions
+end
+
 function is_in_base_zone(target, position)
 	local actor = alife():actor()
-	if actor == nil or not is_on_the_same_level(target, actor) then
+	if actor == nil then
 		return false
+	end
+	if not is_on_the_same_level(target, actor) then
+		local restrictions = get_base_path_restrictions()
+		return position == nil and restrictions ~= nil and restrictions:contains(target.m_game_vertex_id)
 	end
 
 	position = position or target.position

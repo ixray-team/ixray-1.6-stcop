@@ -57,8 +57,6 @@ public:
 
     const Ivector2& GetDisplaySize() const { return DisplaySize; }
 
-    ~DLSSWrapper();
-
 private:
     ID3D11Texture2D* GetColorInput(ID3D11Texture2D* Source);
 

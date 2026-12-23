@@ -32,6 +32,7 @@
 #define CHUNK_LIGHT_QUALITY		0x7851
 #define CHUNK_MAP_USAGE			0x7852
 #define CHUNK_LO_MAP_VER	 	0x7853
+#define CHUNK_LO_GENERATE_LEVEL_MAP 0x7854
 
 // Level Options
 
@@ -47,6 +48,7 @@ void st_LevelOptions::SaveLTX( CInifile& ini )
 	s				+= "\"";
 	ini.w_string	(section, "bop", s.c_str());
 	ini.w_string	(section, "map_version", m_map_version.c_str());
+	ini.w_bool(section, "generate_level_map", GenerateLevelMap);
 
 	ini.w_u32		(section, "version_bp", CURRENT_LEVELOP_BP_VERSION);
 
@@ -96,6 +98,10 @@ void st_LevelOptions::Save( IWriter& F )
 	F.open_chunk( CHUNK_MAP_USAGE );
 	F.w_u16		( m_mapUsage.m_GameType.get() );
 	F.close_chunk();
+
+	F.open_chunk(CHUNK_LO_GENERATE_LEVEL_MAP);
+	F.w_u8(GenerateLevelMap ? 1 : 0);
+	F.close_chunk();
 }
 
 void st_LevelOptions::ReadLTX(CInifile& ini)
@@ -115,6 +121,8 @@ void st_LevelOptions::ReadLTX(CInifile& ini)
 
 	if(vers_op > 0x0000000B)
 		m_map_version		= ini.r_string		(section, "map_version");
+
+	GenerateLevelMap = READ_IF_EXISTS(&ini, r_bool, section, "generate_level_map", DefaultGenerateLevelMap());
 
 	m_BuildParams.LoadLTX(ini);
 
@@ -184,6 +192,7 @@ void st_LevelOptions::Read(IReader& F)
 		m_LightHemiQuality 	= F.r_u8();
 		m_LightSunQuality 	= F.r_u8();
 	}
+
 	if (F.find_chunk(CHUNK_MAP_USAGE))
 	{
 		if(vers > 0x00000008)
@@ -197,6 +206,8 @@ void st_LevelOptions::Read(IReader& F)
 			m_mapUsage.m_GameType.set					(eGameIDArtefactHunt,	F.r_s32());
 		}
 	}
+
+	GenerateLevelMap = F.find_chunk(CHUNK_LO_GENERATE_LEVEL_MAP) == sizeof(u8) ? F.r_u8() != 0 : DefaultGenerateLevelMap();
 }
 
 

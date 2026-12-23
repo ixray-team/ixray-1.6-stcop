@@ -44,6 +44,85 @@ struct v_aa {
 	Fvector4 uv6;
 };
 
+namespace
+{
+	const light* FindViewFlashlight(const light_Package& Lights, const CObject* Viewer)
+	{
+		const light* Best = nullptr;
+		float BestScore = 0.0f;
+		for (const auto* List : { &Lights.v_spot, &Lights.v_shadowed })
+		{
+			for (const light* Source : *List)
+			{
+				if (Source->ignore_object != Viewer || !Source->IsBeamEnabled())
+				{
+					continue;
+				}
+
+				const float Facing = Source->direction.dotproduct(Device.vCameraDirection);
+				const float Score = Source->color.intensity() * Source->Beam.Intensity * Facing;
+				if (Facing > 0.0f && Score > BestScore)
+				{
+					Best = Source;
+					BestScore = Score;
+				}
+			}
+		}
+		return Best;
+	}
+
+	void SetFlashlightFog(bool Menu)
+	{
+		RCache.set_c("beam_fog_color", 0.f, 0.f, 0.f, 0.f);
+		if (Menu || !ps_r2_ls_flags_ext.test(R4FLAG_FLASHLIGHT_BEAM) || !g_pGameLevel || !g_pGamePersistent)
+		{
+			return;
+		}
+
+		const CObject* Viewer = g_pGameLevel->CurrentViewEntity();
+		const auto* Env = g_pGamePersistent->Environment().CurrentEnv;
+		if (!Viewer || !Env)
+		{
+			return;
+		}
+
+		// Suppress local scattering in clear weather and ease it in as visibility drops.
+		const float Haze = clampr((320.f - Env->fog_distance) / 260.f, 0.f, 1.f);
+		const float Density = Haze * Haze * (3.f - 2.f * Haze) * clampr(Env->fog_density, 0.f, 1.f);
+		if (Density <= EPS)
+		{
+			return;
+		}
+
+		const light* Source = FindViewFlashlight(RImplementation.Lights.package, Viewer);
+		if (!Source || Source->range <= EPS)
+		{
+			return;
+		}
+
+		Fvector Origin, Direction;
+		Device.mView.transform_tiny(Origin, Source->position);
+		Device.mView.transform_dir(Direction, Source->direction);
+
+		// Project two sections of the cone into view slopes, preserving parallax near the lamp.
+		const float Spread = std::tan(Source->cone * 0.5f) * clampr(Source->Beam.BeamSize, 0.05f, 1.f);
+		const auto Section = [&](float Distance, float Width)
+		{
+			Fvector Center;
+			Center.mad(Origin, Direction, Distance);
+			const float Depth = std::max(Center.z, 0.1f);
+			const float Radius = std::max(Distance * Spread * Width, 0.01f);
+			return Fvector4{ Center.x / Depth, Center.y / Depth, _sqr(Depth / Radius), 1.f / Depth };
+		};
+
+		const float Reach = std::min(Source->range, 20.f);
+		const float Gain = 0.06f * Density * Source->Beam.Intensity * clampr(Direction.z * 2.f, 0.f, 1.f);
+		RCache.set_c("beam_fog_near", Section(Reach * 0.14f, 1.25f));
+		RCache.set_c("beam_fog_far", Section(Reach * 0.42f, 0.85f));
+		RCache.set_c("beam_fog_color", Source->color.r * Gain, Source->color.g * Gain, Source->color.b * Gain, Gain);
+	}
+}
+
 void CRenderTarget::phase_combine()
 {
 	GPU_EVENT(phase_combine);
@@ -136,12 +215,9 @@ void CRenderTarget::phase_combine()
 		CEnvDescriptorMixer& envdesc = *g_pGamePersistent->Environment().CurrentEnv;
 		dxEnvDescriptorMixerRender &envdescren = *(dxEnvDescriptorMixerRender*)(&*envdesc.m_pDescriptorMixer);
 
-		// Setup textures
-		IRHISurface* e0 = _menu_pp ? 0 : envdescren.sky_r_textures_env[0].second->surface_get();
-		IRHISurface* e1 = _menu_pp ? 0 : envdescren.sky_r_textures_env[1].second->surface_get();
-
-		t_envmap_0->surface_set		(e0);	_RELEASE(e0);
-		t_envmap_1->surface_set		(e1);	_RELEASE(e1);
+		const auto& SkyTextures = envdescren.sky_r_textures_env;
+		t_envmap_0->SetSurfaceFromTexture(!_menu_pp && !SkyTextures.empty() ? SkyTextures[0].second._get() : nullptr);
+		t_envmap_1->SetSurfaceFromTexture(!_menu_pp && SkyTextures.size() >= 2 ? SkyTextures[1].second._get() : nullptr);
 	
 		// Draw
 		RCache.set_Element (s_combine->E[0]);
@@ -267,9 +343,13 @@ void CRenderTarget::phase_combine()
 
 	RCache.set_Stencil(FALSE);
 
-	phase_bloom_downsample();
-	phase_bloom_upsample();
-	phase_new_luminance();
+	const bool BloomEnabled = ps_r2_bloom_amount > 0.0f;
+	if (BloomEnabled)
+	{
+		phase_bloom_downsample();
+		phase_bloom_upsample();
+	}
+	phase_new_luminance(BloomEnabled);
 
 	u_setrt(rt_Back_Buffer, 0, 0, 0);
 	RImplementation.rmNormal();
@@ -286,16 +366,20 @@ void CRenderTarget::phase_combine()
 		vDofKernel.mul(ps_r2_dof_kernel_size);
 
 		// Draw COLOR
-		RCache.set_Element(s_combine->E[2]);	// look at blender_combine.cpp
+		RCache.set_Element(s_combine->E[BloomEnabled ? 2 : 4]);	// look at blender_combine.cpp
+		SetFlashlightFog(_menu_pp);
 
 		Fvector3 dof;
 		g_pGamePersistent->GetCurrentDof(dof);
 		RCache.set_c("dof_params", dof.x, dof.y, dof.z, ps_r2_dof_sky);
 		RCache.set_c("dof_kernel", vDofKernel.x, vDofKernel.y, ps_r2_dof_kernel_size, 0);
 		RCache.set_c("autoexposure_params", ps_r2_autoexposure_key, ps_r2_autoexposure_min, ps_r2_autoexposure_max, ps_r2_autoexposure_bias);
-		RCache.set_c("bloom_params", ps_r2_bloom_amount, ps_r2_bloom_desaturation, ps_r2_bloom_tint_amount, 0.f);
 		RCache.set_c("tonemap_params", ps_r2_tonemap_compression, ps_r2_tonemap_desaturation, ps_r2_tonemap_crossfeed, ps_r2_tonemap_vibrance);
-		RCache.set_c("bloom_tint", ps_r2_bloom_tint_color.x, ps_r2_bloom_tint_color.y, ps_r2_bloom_tint_color.z, 1.f);
+		if (BloomEnabled)
+		{
+			RCache.set_c("bloom_params", ps_r2_bloom_amount, ps_r2_bloom_desaturation, ps_r2_bloom_tint_amount, 0.f);
+			RCache.set_c("bloom_tint", ps_r2_bloom_tint_color.x, ps_r2_bloom_tint_color.y, ps_r2_bloom_tint_color.z, 1.f);
+		}
 		RCache.set_Geometry(FSTriangleGeom);
 		RCache.Render(ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST, Offset, 0, 3, 0, 1);
 	}

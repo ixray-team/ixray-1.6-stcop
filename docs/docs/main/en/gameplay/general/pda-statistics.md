@@ -126,6 +126,8 @@ In `gamedata/configs/ui/pda_ranking.xml` and its widescreen variant `pda_ranking
 
 `use_3d="true"` enables a model for this element only; `false` keeps the 2D icon. When the attribute is absent, the default is the global `Enable3DIcons` setting in `[gameplay]` of `engine_external.ltx`. If an addon overrides the PDA XML, edit its active layout instead.
 
+The weapon section's [`3d_static_enabled`](../../interface/3d-icons.md) setting takes precedence over `use_3d`. Setting it to `true` enables the model even with `use_3d="false"`. Setting it to `false` selects the 2D upgrade atlas.
+
 The model is selected from `3d_static_visual_name`, falling back to `visual` when the key is absent. The selected weapon section also supports:
 
 ```ini

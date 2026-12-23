@@ -77,3 +77,4 @@ RegisterScriptCallback("save", my_script.save)     --// calls code during actor:
 * [XMLOverride](../configs/xml-override.md)
 * [DLTX](../configs/dltx.md)
 * [Script callbacks system](../scripting/script-callback-system.md)
+* [Texture profiles](./texture-profiles.md)

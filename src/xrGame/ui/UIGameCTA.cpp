@@ -739,7 +739,7 @@ void CUIGameCTA::SetReinforcementTimes(u32 curTime, u32 maxTime)
 		string128 _buff;
 		m_pReinforcementInidcator->SetText(_itoa(curTime / 1000, _buff, 10));
 	}
-	else
+	else if (m_pReinforcementInidcator_old)
 	{
 		m_pReinforcementInidcator_old->SetPos(curTime / 1000, maxTime / 1000);
 	}

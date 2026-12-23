@@ -263,6 +263,15 @@ void CUIHudStatesWnd::InitFromXml( CUIXml& xml, const char* path )
     m_back            = UIHelper::CreateStatic( xml, "back", this, false );
 
     m_static_weapon = UIHelper::CreateStatic(xml, "static_weapon", this, false);
+	if (m_static_weapon)
+	{
+		GadgetText = UIHelper::CreateStatic(xml, "static_weapon:gadget_text", m_static_weapon, false);
+		if (GadgetText)
+		{
+			GadgetText->SetEllipsis(1, 0);
+			GadgetText->Show(false);
+		}
+	}
 
     CUIWindow* healthBarParent = this;
     m_static_health = UIHelper::CreateStatic(xml, "static_health", this, false);
@@ -1019,6 +1028,10 @@ void CUIHudStatesWnd::UpdateActiveItemInfo(CActor* actor)
 
     PIItem item = actor->inventory().ActiveItem();
     const EHudItemKind kind = ClassifyHudItem(item);
+	if (GadgetText && kind != EHudItemKind::Gadget)
+	{
+		GadgetText->Show(false);
+	}
     switch (kind)
     {
     case EHudItemKind::None:
@@ -1072,15 +1085,19 @@ void CUIHudStatesWnd::ShowGadgetItem(CInventoryItem& item)
     {
         ApplyCaliberCatalogGadgetLine(*m_hud_group_catalog,
             item.m_section_id,
-            m_ui_caliber_text,
+            GadgetText ? GadgetText : m_ui_caliber_text,
             m_ui_weapon_icon,
             m_ui_caliber_icon,
             item.NameShort());
     }
+	else if (GadgetText)
+	{
+		GadgetText->Show(false);
+	}
 
     if (m_static_weapon)
     {
-        m_static_weapon->SetText(item.NameShort());
+        m_static_weapon->SetText(GadgetText && GadgetText->IsShown() ? "" : item.NameShort());
     }
 }
 
@@ -1480,8 +1497,7 @@ void CUIHudStatesWnd::SetAmmoIcon(const shared_str& sect_name)
 
     InventoryUtilities::InventoryIconParams icons_struct =
         InventoryUtilities::GetInventoryIconParams(sect_name.c_str());
-	static const bool enable3DIcons = EngineExternal()[EEngineExternalGame::Enable3DIcons];
-	if (enable3DIcons)
+	if (icons_struct._3d_static_visual)
     {
         m_ui_weapon_icon->SetVisual(icons_struct._3d_static_visual);
         m_ui_weapon_icon->SetXYZ(icons_struct._3d_static_rotate);
@@ -1502,20 +1518,6 @@ void CUIHudStatesWnd::SetAmmoIcon(const shared_str& sect_name)
     texture_rect.rb.add             (texture_rect.lt);
     m_ui_weapon_icon->GetUIStaticItem().SetTextureRect(texture_rect);
     m_ui_weapon_icon->SetStretchTexture(true);
-
-    if (enable3DIcons)
-    {
-        m_ui_weapon_icon->SetVisual(icons_struct._3d_static_visual);
-
-        m_ui_weapon_icon->SetScaleFactor(icons_struct._3d_static_scale);
-        m_ui_weapon_icon->SetIconOffset(icons_struct.IconOffset);
-        Fvector fRot = icons_struct._3d_static_rotate;
-        m_ui_weapon_icon->SetXYZ(fRot);
-    }
-    else
-    {
-        m_ui_weapon_icon->SetVisual(nullptr);
-    }
 
     m_ui_weapon_icon->SetShader(InventoryUtilities::GetEquipmentIconsShader(icons_struct.icons_texture));
 
@@ -2431,6 +2433,7 @@ void CUIHudStatesWnd::BuildWeaponContextStatics(CUIXml& xml)
     };
 
     addStatic(m_static_weapon, false, "static_weapon");
+	addStatic(GadgetText, false, "static_weapon");
     addStatic(m_ui_weapon_cur_ammo, true, "static_cur_ammo");
     addStatic(m_ui_weapon_fmj_ammo, true, "static_fmj_ammo");
     addStatic(m_ui_weapon_ap_ammo, true, "static_ap_ammo");

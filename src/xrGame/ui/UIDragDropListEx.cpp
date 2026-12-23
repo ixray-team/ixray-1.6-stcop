@@ -492,6 +492,7 @@ void CUIDragDropListEx::ClearAll(bool bDestroy, xr_vector<u16> IgnoredItemsIds)
 	m_container->SetWndPos	(Fvector2().set(0,0));
 	if (count == 0)
 	{
+		IconLayoutDirty = false;
 		ResetCellsCapacity();
 	}
 }
@@ -529,6 +530,7 @@ bool CUIDragDropListEx::TryResizeItem(CUICellItem* Item, const Ivector2& Size, b
 	Ivector2 Position = OldPosition;
 	Ivector2 OldSize = Item->GetGridSize();
 	Ivector2 NewSize = Size;
+	const bool Shrinking = Size.x < OldSize.x;
 	if (GetVerticalPlacement())
 	{
 		std::swap(OldSize.x, OldSize.y);
@@ -536,7 +538,8 @@ bool CUIDragDropListEx::TryResizeItem(CUICellItem* Item, const Ivector2& Size, b
 	}
 	const Irect Selector = m_container->GetSelectorArea();
 	const bool SelectorOnItem = m_container->GetCellAt(Selector.lt).m_item == Item;
-	if (!m_container->IsRoomFree(Position, Size, Item))
+	const bool Relocating = !m_container->IsRoomFree(OldPosition, Size, Item);
+	if (Relocating)
 	{
 		if (!ResizeIcon)
 		{
@@ -566,19 +569,16 @@ bool CUIDragDropListEx::TryResizeItem(CUICellItem* Item, const Ivector2& Size, b
 	if (ResizeIcon)
 	{
 		Item->ExtraGridWidth = Size.x - Item->GetBaseGridSize().x;
+		if (IsAutoGrow() && (Shrinking || Relocating))
+		{
+			IconLayoutDirty = true;
+		}
 	}
 	else
 	{
 		Item->SetGridSize(Size);
 	}
-	for (int X = 0; X < NewSize.x; ++X)
-	{
-		for (int Y = 0; Y < NewSize.y; ++Y)
-		{
-			m_container->GetCellAt(Ivector2().set(Position.x + X, Position.y + Y)).SetItem(Item, X == 0 && Y == 0);
-		}
-	}
-	m_container->UpdateItemBounds(Item, Position);
+	m_container->PlaceItemInCells(Item, Position);
 	if (SelectorOnItem)
 	{
 		m_container->TrySetSelector({Position.x, Position.y, Position.x + NewSize.x, Position.y + NewSize.y});
@@ -592,6 +592,52 @@ bool CUIDragDropListEx::TryResizeItem(CUICellItem* Item, const Ivector2& Size, b
 		m_container->TrySetSelector(Selector);
 	}
 	return true;
+}
+
+void CUIDragDropListEx::RepackItems(int ScrollPosition)
+{
+	xrCriticalSectionGuard Guard(m_container->csUi);
+	const auto& Children = m_container->GetChildWndList();
+	if (Children.empty())
+	{
+		return;
+	}
+
+	const Irect Selector = m_container->GetSelectorArea();
+	CUICellItem* SelectedItem = m_container->GetCellAt(Selector.lt).m_item;
+
+	// Rebuild the grid in insertion order while keeping the widgets and their stacks attached.
+	std::fill(m_container->m_cells.begin(), m_container->m_cells.end(), CUICell{});
+	OrderCursor.set(0, 0);
+	int Rows = m_orig_cell_capacity.y;
+	const bool Vertical = GetVerticalPlacement();
+	for (CUIWindow* Child : Children)
+	{
+		auto* Item = Child->ui_cast_cell_item();
+		const Ivector2 Size = Item->GetGridSize();
+		const Ivector2 Position = m_container->FindFreeCellFrom(Size, OrderCursor);
+		m_container->PlaceItemInCells(Item, Position);
+		Rows = std::max(Rows, Position.y + (Vertical ? Size.x : Size.y));
+		if (StrictOrder)
+		{
+			OrderCursor = Position;
+		}
+	}
+
+	if (Rows < CellsCapacity().y)
+	{
+		SetCellsCapacity({CellsCapacity().x, Rows});
+	}
+	m_vScrollBar->SetScrollPos(ScrollPosition);
+	OnScrollV(nullptr, nullptr);
+	if (!MoveSelectorToItem(SelectedItem))
+	{
+		m_container->TrySetSelector(Selector);
+	}
+	if (m_selector_shown && pInput->GetControllerMode())
+	{
+		UpdateSelector();
+	}
 }
 
 void CUIDragDropListEx::Compact()
@@ -627,7 +673,13 @@ void CUIDragDropListEx::Draw()
 void CUIDragDropListEx::Update()
 {
 	FlushPendingDragItemDestroy();
+	const int ScrollPosition = ScrollPos();
 	inherited::Update			();
+	if (IconLayoutDirty && !m_drag_item)
+	{
+		IconLayoutDirty = false;
+		RepackItems(ScrollPosition);
+	}
 
 	if( m_drag_item ){
 		Frect	wndRect;
@@ -1026,21 +1078,26 @@ CUICellItem* CUICellContainer::FindSimilar(CUICellItem* itm, const CInventoryIte
 
 void CUICellContainer::PlaceItemAtPos(CUICellItem* itm, Ivector2& cell_pos)
 {
-	Ivector2 cs				= itm->GetGridSize();
-	if(m_pParentDragDropList->GetVerticalPlacement())
-		std::swap(cs.x,cs.y);
-
-	for(int x=0; x<cs.x; ++x)
-	{
-		for(int y=0; y<cs.y; ++y)
-		{
-			CUICell& C		= GetCellAt(Ivector2().set(x,y).add(cell_pos));
-			C.SetItem		(itm,(x==0&&y==0));
-		}
-	}
-	UpdateItemBounds(itm, cell_pos);
+	PlaceItemInCells(itm, cell_pos);
 	AttachChild(itm);
 	itm->OnAfterChild(m_pParentDragDropList);
+}
+
+void CUICellContainer::PlaceItemInCells(CUICellItem* Item, const Ivector2& Position)
+{
+	Ivector2 Size = Item->GetGridSize();
+	if (m_pParentDragDropList->GetVerticalPlacement())
+	{
+		std::swap(Size.x, Size.y);
+	}
+	for (int Y = 0; Y < Size.y; ++Y)
+	{
+		for (int X = 0; X < Size.x; ++X)
+		{
+			GetCellAt({Position.x + X, Position.y + Y}).SetItem(Item, X == 0 && Y == 0);
+		}
+	}
+	UpdateItemBounds(Item, Position);
 }
 
 void CUICellContainer::UpdateItemBounds(CUICellItem* Item, const Ivector2& Position)

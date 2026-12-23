@@ -20,6 +20,8 @@
 #include "agent_member_manager.h"
 #include "ai_space.h"
 #include "Actor.h"
+#include "Inventory.h"
+#include "Torch.h"
 #include "../xrEngine/CameraBase.h"
 #include "GamePersistent.h"
 #include "actor_memory.h"
@@ -298,12 +300,22 @@ float CVisualMemoryManager::object_visible_distance(const CGameObject *game_obje
 
 float CVisualMemoryManager::object_luminocity	(const CGameObject *game_object) const
 {
-	CGameObject* GO = const_cast<CGameObject*>(game_object);
-	if (!GO->cast_actor())
-		return	(1.f);
-	float		luminocity = const_cast<CGameObject*>(game_object)->ROS()->get_luminocity();
-	float		power = log(luminocity > .001f ? luminocity : .001f)*current_state().m_luminocity_factor;
-	return		(exp(power));
+	CActor* ActorObject = const_cast<CGameObject*>(game_object)->cast_actor();
+	if (!ActorObject)
+	{
+		return 1.f;
+	}
+
+	PIItem TorchItem = ActorObject->inventory().ItemFromSlot(TORCH_SLOT);
+	const CTorch* Torch = TorchItem ? TorchItem->cast_torch() : nullptr;
+	if (Torch && Torch->torch_active())
+	{
+		return 1.f;
+	}
+
+	const float Luminocity = ActorObject->ROS()->get_luminocity();
+	const float Power = log(Luminocity > .001f ? Luminocity : .001f) * current_state().m_luminocity_factor;
+	return exp(Power);
 }
 
 float CVisualMemoryManager::get_object_velocity	(const CGameObject *game_object, const CNotYetVisibleObject &not_yet_visible_object) const
@@ -875,7 +887,12 @@ void CVisualMemoryManager::clear_delayed_objects()
 	DELAYED_VISIBLE_OBJECTS::const_iterator	I = m_delayed_objects.begin();
 	DELAYED_VISIBLE_OBJECTS::const_iterator	E = m_delayed_objects.end();
 	for ( ; I != E; ++I)
-		manager.remove						((*I).m_object_id,m_object->ID());
+	{
+		if (manager.callback(I->m_object_id, m_object->ID()))
+		{
+			manager.remove(I->m_object_id, m_object->ID());
+		}
+	}
 
 	m_delayed_objects.clear					();
 }

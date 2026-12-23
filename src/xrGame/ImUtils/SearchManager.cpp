@@ -305,6 +305,14 @@ void RenderSearchManagerWindow()
 				xr_strcpy(category_name_separator, pTranslatedCategoryName.c_str());
 				ImGui::SeparatorText(category_name_separator);
 
+				const auto OfflineButton = [](const CSE_ALifeDynamicObject* Object, const char* Label)
+				{
+					ImGui::PushID(Object->ID);
+					const bool Clicked = ImGui::Button(Label);
+					ImGui::PopID();
+					return Clicked;
+				};
+
 				const auto& objects = ai().alife().objects().objects_vec();
 				size_t total_amount = objects.size();
 
@@ -371,7 +379,7 @@ void RenderSearchManagerWindow()
 
 									if (passed_filter)
 									{
-										if (ImGui::Button(button_name))
+										if (OfflineButton(pServerObject, button_name))
 										{
 											CActor* pActor = Level().CurrentEntity() != nullptr ? Level().CurrentEntity()->cast_actor() : nullptr;
 
@@ -425,7 +433,7 @@ void RenderSearchManagerWindow()
 										string128 button_name;
 										xr_sprintf(button_name, "%s [%s]", pServerObject->name_replace() ? pServerObject->name_replace() : "", Platform::ANSI_TO_UTF8(g_pStringTable->translate(pAbstract->s_name).c_str()).c_str());
 
-										if (ImGui::Button(button_name))
+										if (OfflineButton(pServerObject, button_name))
 										{
 											CActor* pActor = Level().CurrentEntity() != nullptr ? Level().CurrentEntity()->cast_actor() : nullptr;
 

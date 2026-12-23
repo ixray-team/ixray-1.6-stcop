@@ -132,7 +132,18 @@ public:
 	float									fFOV;
 	float									fASPECT;
 	float									fViewportNear = 0.2f;
-	float									fHUDViewportNear = 0.05f;
+	float									fHUDViewportNear = 0.2f;
+	float ConfiguredViewportNear = 0.2f;
+	float ConfiguredHudViewportNear = 0.2f;
+	float ViewportNearOverride = 0.f;
+	float HudViewportNearOverride = 0.f;
+
+	void ApplyViewportNear()
+	{
+		fViewportNear = ViewportNearOverride > 0.f ? ViewportNearOverride : ConfiguredViewportNear;
+		fHUDViewportNear = HudViewportNearOverride > 0.f ? HudViewportNearOverride : ConfiguredHudViewportNear;
+	}
+
 protected:
 
 	u32										Timer_MM_Delta;
@@ -241,6 +252,7 @@ public:
 	void End								();
 	void FrameMove							();
 	void CalculateTransforms				();
+	void SetHudFovScale(float Scale) { TargetHudFovScale = Scale; }
 	void overdrawBegin						();
 	void overdrawEnd						();
 
@@ -270,6 +282,10 @@ public:
 
 	// Multi-threading
 	xr_task_group secondary_tasks, details_task;
+	void RunRenderPreparation(const xr_delegate<void()>& Work);
+	bool IsRenderPreparationThread() const;
+	bool DeferRenderPreparationCallback(const xr_delegate<void()>& Callback);
+	void FlushRenderPreparationCallbacks();
 
 	ICF		void			remove_from_seq_parallel	(const xr_delegate<void()> &delegate)
 	{
@@ -327,6 +343,9 @@ public:
 			bool 		on_event			(SDL_Event& Event);
 
 private:
+	xr_vector<xr_delegate<void()>> RenderPreparationCallbacks;
+	float HudFovScale = 1.f;
+	float TargetHudFovScale = 1.f;
 			void					message_loop		();
 virtual		void			_BCL	AddSeqFrame			( pureFrame* f, bool mt );
 virtual		void			_BCL	RemoveSeqFrame		( pureFrame* f );

@@ -46,6 +46,7 @@ public:
 	virtual void load(IReader& input_packet) override;
 	virtual bool net_SaveRelevant() override { return true; }
 	virtual void renderable_Render() override;
+	void CollectShadowVisuals(const ShadowVisualSink& Submit) override;
 	virtual void reload(const char* section) override;
 	virtual void reinit() override;
 	virtual void activate_physic_shell() override;

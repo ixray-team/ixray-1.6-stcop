@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "UIListNavigation.h"
 
 class ErrorCollector :
 	public IEditorWnd
@@ -100,6 +101,7 @@ public:
 		if (ImGui::Button("Clear"))
 		{
 			Entries.clear();
+			SelectedRow = -1;
 		}
 
 		ImGui::SameLine();
@@ -144,6 +146,8 @@ public:
 			ImGui::TableSetupColumn("Location", ImGuiTableColumnFlags_WidthFixed, 220.0f);
 			ImGui::TableHeadersRow();
 
+			UIListNavigation::Rows<ErrorEntry*> Navigation;
+			Navigation.Begin();
 			int Index = 0;
 
 			for (ErrorEntry& Entry : Entries)
@@ -171,10 +175,13 @@ public:
 				ImGui::PushStyleColor(ImGuiCol_Text, Color);
 				ImGui::PushID(Index);
 
-				if (ImGui::Selectable(Entry.ShortDesc.c_str(), Entry.Expanded, ImGuiSelectableFlags_SpanAllColumns))
+				const int Row = static_cast<int>(&Entry - Entries.data());
+				if (ImGui::Selectable(Entry.ShortDesc.c_str(), Row == SelectedRow || Entry.Expanded, ImGuiSelectableFlags_SpanAllColumns))
 				{
+					SelectedRow = Row;
 					Entry.Expanded = !Entry.Expanded;
 				}
+				Navigation.Add(&Entry, Row == SelectedRow);
 
 				ImGui::PopStyleColor();
 
@@ -217,6 +224,10 @@ public:
 				Index++;
 			}
 
+			if (auto* Target = Navigation.Finish())
+			{
+				SelectedRow = static_cast<int>(Target - Entries.data());
+			}
 			ImGui::EndTable();
 		}
 
@@ -230,6 +241,7 @@ public:
 
 private:
 	bool AutoScroll = true;
+	int SelectedRow = -1;
 };
 
 static ErrorCollector Collector;

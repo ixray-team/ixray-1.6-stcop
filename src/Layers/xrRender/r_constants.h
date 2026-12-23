@@ -7,6 +7,7 @@
 
 #ifdef USE_DX11
 #include "../xrRenderDX10/dx10ConstantBuffer.h"
+#include <bit>
 #endif //USE_DX11
 
 enum
@@ -46,6 +47,9 @@ enum	//	Constant buffer index masks
 };
 
 typedef	resptr_core<RHIShaderConstant,resptr_base<RHIShaderConstant> > ref_constant;
+
+class R_constant_table;
+using ref_ctable = resptr_core<R_constant_table, resptr_base<R_constant_table>>;
 
 class	 ECORE_API			R_constant_table	: public xr_resource_flagged	{
 public:
@@ -88,10 +92,24 @@ public:
 	bool					equal		(R_constant_table& C);
 	bool					equal		(R_constant_table* C)	{	return equal(*C);		}
 	bool					empty		()						{	return 0==table.size();	}
-private:
 
+#if defined(USE_DX11) && RENDER == R_R4
+	void FindStaticDetailTable(const xr_vector<R_constant_table*>& Tables);
+
+	R_constant_table* StaticDrawTable()
+	{
+		// THM reload can change one texture's scale without rebuilding its pass.
+		if (SharedDetailTable && std::bit_cast<u32>(*DetailScale) == std::bit_cast<u32>(*SharedDetailTable->DetailScale))
+			return SharedDetailTable._get();
+
+		return this;
+	}
+
+private:
+	const float* DetailScale = nullptr;
+	ref_ctable SharedDetailTable;
+#endif
 };
-typedef	resptr_core<R_constant_table,resptr_base<R_constant_table> >				ref_ctable;
 
 #ifdef USE_DX11
 #include "../xrRenderDX10/dx10ConstantBuffer_impl.h"

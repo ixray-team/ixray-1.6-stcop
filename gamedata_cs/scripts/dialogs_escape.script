@@ -103,8 +103,20 @@ function actor_hasnt_device_pda_driver(first_speaker, second_speaker)
 		return not actor_has_device_pda_driver(first_speaker, second_speaker)
 end
 
+local support_cost = 500
+
+function can_pay_for_support()
+	return db.actor:dont_has_info("esc_support_squad_attack") and db.actor:money() >= support_cost
+end
+
 function give_money_for_support(first_speaker, second_speaker)
-		dialogs.relocate_money(first_speaker, 500, "out")
+	if not can_pay_for_support() then
+		return
+	end
+
+	local npc = dialogs.who_is_npc(first_speaker, second_speaker)
+	dialogs.relocate_money(npc, support_cost, "out")
+	db.actor:give_info_portion("esc_support_squad_attack")
 end
 
 

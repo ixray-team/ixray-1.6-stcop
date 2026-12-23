@@ -129,6 +129,7 @@ private:
 	float					m_vampire_gain_health;
 	float					m_vampire_distance;
 	float					m_vis_state;
+	bool					HasJumpAnimations = false;
 	bool					m_drag_anim_jump;
 	bool					m_animated;
 	static void				animation_end_jump		(CBlend* B);
@@ -203,6 +204,7 @@ public:
 			virtual	char* get_monster_class_name () { return (char*) "bloodsucker"; }
 
 			virtual void  renderable_Render		 ();
+	void CollectShadowVisuals(const ShadowVisualSink& Submit) override;
 
 #ifdef DEBUG
 	virtual CBaseMonster::SDebugInfo show_debug_info();

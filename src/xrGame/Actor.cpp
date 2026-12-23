@@ -178,6 +178,8 @@ CActor::CActor() : CEntityAlive(),current_ik_cam_shift(0)
 	m_fCamHeightFactor		= 0.87f;
 
 	m_fFallTime				=	s_fFallTime;
+	m_fJumpTime = 0.f;
+	m_fLandingTime = 0.f;
 	m_bAnimTorsoPlayed		=	false;
 
 	m_pPhysicsShell			=	nullptr;
@@ -228,8 +230,6 @@ CActor::CActor() : CEntityAlive(),current_ik_cam_shift(0)
 	m_block_sprint_counter	= 0;
 
 	m_disabled_hitmarks		= false;
-	m_inventory_disabled	= false;
-	m_pda_disabled			= false;
 	m_use_disabled			= false;
 
 	m_hud_animator			= new CHudAnimatorManager(this);
@@ -798,8 +798,26 @@ struct playing_pred
 	}
 };
 
+bool CActor::IsWaitingForLevelStart() const
+{
+	return Device.dwPrecacheFrame != 0 && IsGameTypeSingle() && EngineExternal().ShadowOfChernobylMode();
+}
+
+bool CActor::IsProtectedFromCreatures() const
+{
+	// sr_cutscene.script uses this camera for both local and global motions.
+	constexpr auto CutsceneCamera = static_cast<ECamEffectorType>(210408);
+	return IsWaitingForLevelStart() || (IsGameTypeSingle() && HasCameraEffector() && m_pActorEffector->GetCamEffector(CutsceneCamera));
+}
+
 void	CActor::Hit(SHit* pHDS)
 {
+	// Attacks already in flight can arrive before input is enabled.
+	if (pHDS->who && pHDS->who->cast_creature() && IsProtectedFromCreatures())
+	{
+		return;
+	}
+
 	bool b_initiated = pHDS->aim_bullet; // physics strike by poltergeist
 
 	pHDS->aim_bullet = false;
@@ -955,7 +973,7 @@ void	CActor::Hit(SHit* pHDS)
 		}
 		else
 		{
-			float hit_power = EngineExternal().GetEffectiveBalanceMode() == EEngineExternalBalance::ShadowOfChernobyl ? HitArtefactsOnBeltLegacy(HDS.damage(), HDS.hit_type) : HitArtefactsOnBelt(HDS.damage(), HDS.hit_type);
+			float hit_power = HitArtefactsOnBelt(HDS.damage(), HDS.hit_type);
 			HDS.power = hit_power;
 			HDS.add_wound = true;
 
@@ -1036,7 +1054,7 @@ void	CActor::Hit(SHit* pHDS)
 		if (m_bWasBackStabbed) 
 			hit_power				= (HDS.damage() == 0) ? 0 : 100000.0f;
 		else 
-			hit_power				= EngineExternal().GetEffectiveBalanceMode() == EEngineExternalBalance::ShadowOfChernobyl ? HitArtefactsOnBeltLegacy(HDS.damage(), HDS.hit_type) : HitArtefactsOnBelt(HDS.damage(), HDS.hit_type);
+			hit_power				= HitArtefactsOnBelt(HDS.damage(), HDS.hit_type);
 
 		HDS.power					= hit_power;
 		HDS.add_wound				= true;
@@ -2032,6 +2050,7 @@ void CActor::UpdateCL()
 	if (!input_external_handler_installed() && Target && InReach &&
 		!(HudAnimator() && HudAnimator()->PdaAnimator() && HudAnimator()->PdaAnimator()->IsActive()))
 	{
+		m_sDefaultObjAction = nullptr;
 		m_pObjectWeLookingAt = Target;
 		m_pUsableObject = Target->cast_usable_script_object();
 		m_pInvBoxWeLookingAt = TargetBox;
@@ -2132,10 +2151,6 @@ void CActor::UpdateCL()
 				{
 					m_sDefaultObjAction = m_sInventoryItemUseAction;
 				}
-				else 
-				{
-					m_sDefaultObjAction = nullptr;
-				}
 			}
 		}
 	}
@@ -2148,6 +2163,7 @@ void CActor::UpdateCL()
 	Check_for_AutoPickUp();
 
 	cam_Update(Device.fTimeDelta, current_fov);
+	UpdateWorldAim();
 
 	if (Level().CurrentEntity() == this)
 	{
@@ -2896,12 +2912,47 @@ void CActor::shedule_Update	(u32 DT)
 }
 
 #include "debug_renderer.h"
+namespace
+{
+	IRenderVisual* GetActorHandVisual(CActor& Owner, const SActorMotions& Motions, Fmatrix& Transform)
+	{
+		if (auto* Prop = Motions.HandProp.Visual(Owner, Transform))
+		{
+			return Prop;
+		}
+		auto* Manager = Owner.HudAnimator();
+		auto* Pda = Manager ? Manager->PdaAnimator() : nullptr;
+		return Pda ? Pda->WorldVisual(Transform) : nullptr;
+	}
+}
+
 void CActor::renderable_Render()
 {
 	VERIFY(_valid(XFORM()));
 	inherited::renderable_Render();
 	CInventoryOwner::renderable_Render();
+	if (!HUDview())
+	{
+		Fmatrix Transform;
+		if (auto* Model = GetActorHandVisual(*this, *m_anims, Transform))
+		{
+			::Render->set_Transform(&Transform);
+			::Render->add_Visual(Model);
+			::Render->set_Transform(&XFORM());
+		}
+	}
 	VERIFY(_valid(XFORM()));
+}
+
+void CActor::CollectShadowVisuals(const ShadowVisualSink& Submit)
+{
+	inherited::CollectShadowVisuals(Submit);
+	CollectInventoryShadowVisuals(Submit, this == Actor());
+	Fmatrix Transform;
+	if (auto* Model = GetActorHandVisual(*this, *m_anims, Transform))
+	{
+		Submit(Model, Transform);
+	}
 }
 
 extern CUISequencer* g_tutorial;
@@ -3502,19 +3553,14 @@ void CActor::UpdateArtefactsOnBeltAndOutfit()
 
 float CActor::HitArtefactsOnBelt(float hit_power, ALife::EHitType hit_type)
 {
-	float sum = 0.0f;
-	const bool IsClearSkyBalance = EngineExternal().GetEffectiveBalanceMode() == EEngineExternalBalance::ClearSky;
-
-	for (const PIItem item : inventory().m_belt)
+	const EEngineExternalBalance Balance = EngineExternal().GetEffectiveBalanceMode();
+	if (Balance == EEngineExternalBalance::ShadowOfChernobyl)
 	{
-		if (CArtefact* artefact = item->cast_artefact())
-		{
-			const float protection = artefact->m_ArtefactHitImmunities.AffectHit(1.0f, hit_type);
-			sum += IsClearSkyBalance ? protection : protection * artefact->GetCondition();
-		}
+		return HitArtefactsOnBeltLegacy(hit_power, hit_type);
 	}
 
-	if (IsClearSkyBalance)
+	float sum = GetProtection_ArtefactsOnBelt(hit_type);
+	if (Balance == EEngineExternalBalance::ClearSky)
 	{
 		return LegacyHitBalance::ClearSkyArtefactDamage(hit_power, sum);
 	}
@@ -3558,18 +3604,25 @@ float CActor::HitArtefactsOnBeltLegacy(float hit_power, ALife::EHitType hit_type
 
 float CActor::GetProtection_ArtefactsOnBelt(ALife::EHitType hit_type)
 {
-	if (EngineExternal().GetEffectiveBalanceMode() == EEngineExternalBalance::ShadowOfChernobyl)
+	const CEngineExternal& External = EngineExternal();
+	const EEngineExternalBalance Balance = External.GetEffectiveBalanceMode();
+	if (Balance == EEngineExternalBalance::ShadowOfChernobyl)
+	{
 		return 1.0f - HitArtefactsOnBeltLegacy(1.0f, hit_type);
+	}
 
+	// SoC artefact configs store damage multipliers with 1.0 as the neutral value.
+	const bool UsesDamageMultipliers = External.ShadowOfChernobylMode() && Balance == EEngineExternalBalance::CallOfPripyat;
+	const bool IsClearSkyBalance = Balance == EEngineExternalBalance::ClearSky;
 	float sum = 0.0f;
-	const bool IsClearSkyBalance = EngineExternal().GetEffectiveBalanceMode() == EEngineExternalBalance::ClearSky;
 
 	for (const PIItem item : inventory().m_belt)
 	{
 		if (CArtefact* artefact = item->cast_artefact())
 		{
-			const float protection = artefact->m_ArtefactHitImmunities.AffectHit(1.0f, hit_type);
-			sum += IsClearSkyBalance ? protection : protection * artefact->GetCondition();
+			const float ConfiguredImmunity = artefact->m_ArtefactHitImmunities.GetHitImmunity(hit_type);
+			const float Protection = UsesDamageMultipliers ? 1.0f - ConfiguredImmunity : ConfiguredImmunity;
+			sum += IsClearSkyBalance ? Protection : Protection * artefact->GetCondition();
 		}
 	}
 
@@ -4496,7 +4549,7 @@ CActor::ControllerInputRandomOffset CActor::GetControllerInputRandomOffset()
 
 void CActor::BlockInputForController()
 {
-	if (ControllerInputBlocked || inventory_disabled())
+	if (ControllerInputBlocked)
 	{
 		return;
 	}
@@ -4507,10 +4560,8 @@ void CActor::BlockInputForController()
 	}
 
 	ControllerInputBlocked = true;
-	ControllerDisabledPda = !pda_disabled();
 	ControllerDisabledUse = !m_use_disabled;
-	set_inventory_disabled(true);
-	set_pda_disabled(true);
+	SetMenusBlocked(EMenuBlock::Controller, true);
 	set_use_disabled(true);
 
 	for (const EGameActions Action : ControllerBlockedActions)
@@ -4527,11 +4578,7 @@ void CActor::ReturnInputAfterController()
 	}
 
 	ControllerInputBlocked = false;
-	set_inventory_disabled(false);
-	if (ControllerDisabledPda)
-	{
-		set_pda_disabled(false);
-	}
+	SetMenusBlocked(EMenuBlock::Controller, false);
 	if (ControllerDisabledUse)
 	{
 		set_use_disabled(false);

@@ -26,6 +26,82 @@
 
 extern thread_local std::mt19937 rng;
 
+namespace
+{
+	// Reconstruct shared grid corners before rounding to world-space floats.
+	double ContourDistanceSquared(const CLevelGraph& Graph, u32 Id, const Fvector& Query)
+	{
+		const auto* Node = Graph.vertex(Id);
+		const auto& Packed = Node->position();
+		const auto& Header = Graph.header();
+		const auto& Origin = Header.box().min;
+		const double Step = Header.cell_size();
+		const double X = Origin.x + Step * (Packed.xz() / Graph.row_length()) - Query.x;
+		const double Y = Origin.y + double(Packed.y()) * Header.factor_y() / 65535.0 - Query.y;
+		const double Z = Origin.z + Step * (Packed.xz() % Graph.row_length()) - Query.z;
+		Fvector Normal;
+		pvDecompress(Normal, Node->plane());
+		if (fabsf(Normal.y) < EPS_S)
+		{
+			return DBL_MAX;
+		}
+		struct Point
+		{
+			double X, Y, Z;
+		};
+		Point Corners[4];
+		for (u32 Index = 0; Index < 4; ++Index)
+		{
+			const double DX = (Index == 1 || Index == 2) ? Step * 0.5 : -Step * 0.5;
+			const double DZ = Index >= 2 ? Step * 0.5 : -Step * 0.5;
+			Corners[Index] = {X + DX, Y - (DX * Normal.x + DZ * Normal.z) / Normal.y, Z + DZ};
+		}
+		double Best = DBL_MAX;
+		for (u32 Index = 0; Index < 4; ++Index)
+		{
+			const Point& A = Corners[Index];
+			const Point& B = Corners[(Index + 1) % 4];
+			const Point D = {B.X - A.X, B.Y - A.Y, B.Z - A.Z};
+			const double Projection = -(A.X * D.X + A.Y * D.Y + A.Z * D.Z) / (D.X * D.X + D.Y * D.Y + D.Z * D.Z);
+			const double T = std::clamp(Projection, 0.0, 1.0);
+			const Point P = {A.X + T * D.X, A.Y + T * D.Y, A.Z + T * D.Z};
+			Best = std::min(Best, P.X * P.X + P.Y * P.Y + P.Z * P.Z);
+		}
+		return Best;
+	}
+
+	u32 SpawnVertex(const CLevelGraph& Graph, const Fvector& Position)
+	{
+		const u32 Selected = Graph.vertex(u32(-1), Position);
+		if (!Graph.valid_vertex_id(Selected) || (Graph.valid_vertex_position(Position) && Graph.valid_vertex_id(Graph.vertex_id(Position))))
+		{
+			return Selected;
+		}
+		// Outside the grid, adjacent cells can share the same closest corner.
+		const double Distance = ContourDistanceSquared(Graph, Selected, Position);
+		if (Distance == DBL_MAX)
+		{
+			return Selected;
+		}
+
+		constexpr double TieToleranceSquared = 1e-10;
+		u32 Best = Selected;
+		for (u32 Direction = 0; Direction < 4; ++Direction)
+		{
+			const u32 Other = Graph.vertex(Selected)->link(Direction);
+			if (Other < Best && Graph.valid_vertex_id(Other) && fabs(ContourDistanceSquared(Graph, Other, Position) - Distance) <= TieToleranceSquared)
+			{
+				Best = Other;
+			}
+		}
+		if (Best != Selected)
+		{
+			Msg("* xrAI equal contour distances: %u -> %u", Selected, Best);
+		}
+		return Best;
+	}
+}
+
 const float y_shift_correction = .15f;
 
 CLevelSpawnConstructor::~CLevelSpawnConstructor					()
@@ -323,7 +399,7 @@ void CLevelSpawnConstructor::correct_objects					()
 		}
 		Fvector				position = m_spawns[i]->o_Position;
 		position.y			+= y_shift_correction;
-		m_spawns[i]->m_tNodeID = level_graph().vertex(u32(-1),position);
+		m_spawns[i]->m_tNodeID = SpawnVertex(level_graph(), position);
 		VERIFY				(level_graph().valid_vertex_id(m_spawns[i]->m_tNodeID));
 		if (m_spawns[i]->used_ai_locations() && !level_graph().inside(level_graph().vertex(m_spawns[i]->m_tNodeID),position)) {
 			Fvector			new_position = level_graph().vertex_position(m_spawns[i]->m_tNodeID);
@@ -364,7 +440,7 @@ void CLevelSpawnConstructor::correct_level_changers				()
 	for ( ; I != E; ++I) {
 		Fvector				position = (*I)->o_Position;
 		position.y			+= y_shift_correction;
-		(*I)->m_tNodeID		= level_graph().vertex(u32(-1),position);
+		(*I)->m_tNodeID		= SpawnVertex(level_graph(), position);
 		VERIFY				(level_graph().valid_vertex_id((*I)->m_tNodeID));
 
 		u32					dwBest = cross_table().vertex((*I)->m_tNodeID).game_vertex_id();
@@ -374,25 +450,6 @@ void CLevelSpawnConstructor::correct_level_changers				()
 		(*I)->m_fDistance	= cross_table().vertex((*I)->m_tNodeID).distance();
 	}
 }
-
-struct remove_too_far_predicate {
-	float				m_radius_sqr;
-	const CLevelGraph	*m_graph;
-	Fvector				m_position;
-
-	IC			remove_too_far_predicate	(const CLevelGraph *graph, const Fvector &position, float radius)
-	{
-		VERIFY			(graph);
-		m_graph			= graph;
-		m_position		= position;
-		m_radius_sqr	= _sqr(radius);
-	}
-
-	IC	bool	operator()					(const u32 &vertex_id) const
-	{
-		return			(m_graph->vertex_position(vertex_id).distance_to_sqr(m_position) > m_radius_sqr);
-	}
-};
 
 #ifndef IGNORE_ZERO_SPAWN_POSITIONS
 class remove_invalid_zones_predicate {
@@ -451,60 +508,73 @@ void CLevelSpawnConstructor::generate_artefact_spawn_positions	()
 
 		zone->m_tNodeID						= level_graph().vertex(zone->m_tNodeID,zone->o_Position);
 		if (!level_graph().valid_vertex_position(zone->o_Position) || !level_graph().inside(zone->m_tNodeID,zone->o_Position))
-			zone->m_tNodeID					= level_graph().vertex(u32(-1),zone->o_Position);
+			zone->m_tNodeID					= SpawnVertex(level_graph(), zone->o_Position);
 		const CGameLevelCrossTable::CCell	&cell = cross_table().vertex(zone->m_tNodeID);
 		zone->m_tGraphID					= cell.game_vertex_id();
 		zone->m_fDistance					= cell.distance();
 
 
-		xr_vector<u32> CheckNodes;
+		// Flood in grid space, including nodes on slopes. Height only matters
+		// when filtering the resulting positions against the actual zone.
+		const auto& Graph = level_graph();
+		int StartX, StartZ;
+		Graph.unpack_xz(Graph.vertex(zone->m_tNodeID), StartX, StartZ);
+		const int RangeSquared = iFloor(_sqr(zone->m_offline_interactive_radius) / _sqr(Graph.header().cell_size()) + 0.5f);
+		xr_hash_set<u32> Visited;
+		Visited.emplace(zone->m_tNodeID);
 		l_tpaStack.push_back(zone->m_tNodeID);
-		CheckNodes.push_back(zone->m_tNodeID);
 
-		xr_set<u32> NodeVisited;
-
-		float m_distance_xz = level_graph().header().cell_size();
-		ILevelGraph::CVertex* MainNode = level_graph().vertex(zone->m_tNodeID);
-		while(CheckNodes.size() > 0)
+		// Use the candidate list as a queue. Visit each reachable node only once.
+		for (size_t Index = 0; Index < l_tpaStack.size(); ++Index)
 		{
-			u32 CurrentNodeID = CheckNodes.back();
-			CheckNodes.pop_back();
-			ILevelGraph::CVertex* Node = level_graph().vertex(CurrentNodeID);
-			NodeVisited.emplace(CurrentNodeID);
-
-			auto DistanceNode = [this,m_distance_xz](ILevelGraph::CVertex* Node1,ILevelGraph::CVertex* Node2)
+			const auto* Node = level_graph().vertex(l_tpaStack[Index]);
+			for (u32 Direction = 0; Direction < 4; ++Direction)
 			{
-				return level_graph().distance(Node1,Node2);
-			};
-
-			for (s32 NeighborIndex = 0; NeighborIndex < 4; NeighborIndex++)
-			{
-				const u32 NeighborID = Node->link(NeighborIndex);
-				if (!level_graph().valid_vertex_id(NeighborID)) continue;
-				ILevelGraph::CVertex* NeighborNode = level_graph().vertex(zone->m_tNodeID);
-				if(DistanceNode(MainNode,NeighborNode) < zone->m_offline_interactive_radius)
+				const u32 NeighborID = Node->link(Direction);
+				if (!Graph.is_accessible(NeighborID) || !Visited.emplace(NeighborID).second)
 				{
-					if (!NodeVisited.contains(NeighborID))
-					{
-						l_tpaStack.push_back(NeighborID);
-				//		CheckNodes.push_back(NeighborID);
-					}
+					continue;
+				}
+
+				int X, Z;
+				Graph.unpack_xz(Graph.vertex(NeighborID), X, Z);
+				if (_sqr(X - StartX) + _sqr(Z - StartZ) <= RangeSquared)
+				{
+					l_tpaStack.push_back(NeighborID);
 				}
 			}
 		}
 
-		l_tpaStack.erase(
-			std::remove_if(
-				l_tpaStack.begin(),
-				l_tpaStack.end(),
-				remove_too_far_predicate(
-					&level_graph(),
-					zone->o_Position,
-					zone->m_offline_interactive_radius
-				)
-			),
-			l_tpaStack.end()
-		);
+		// Both build.aimap and level.ai quantize height down to 16 bits.
+		// Prefer strict matches. Only use a boundary cell if its height
+		// interval intersects the sphere and there are too few matches.
+		const float HeightError = 2.f * Graph.header().factor_y() / 65535.f;
+		const float RadiusSquared = _sqr(zone->m_offline_interactive_radius);
+		xr_vector<u32> Boundary;
+		auto OutsideZone = [&](u32 Id)
+		{
+			Fvector Position = Graph.vertex_position(Id);
+			if (Position.distance_to_sqr(zone->o_Position) <= RadiusSquared)
+			{
+				return false;
+			}
+
+			if (Position.y < zone->o_Position.y)
+			{
+				Position.y = std::min(Position.y + HeightError, zone->o_Position.y);
+				if (Position.distance_to_sqr(zone->o_Position) <= RadiusSquared)
+				{
+					Boundary.push_back(Id);
+				}
+			}
+			return true;
+		};
+		l_tpaStack.erase(std::remove_if(l_tpaStack.begin(), l_tpaStack.end(), OutsideZone), l_tpaStack.end());
+		if (l_tpaStack.size() < zone->m_artefact_spawn_count)
+		{
+			const size_t Missing = zone->m_artefact_spawn_count - l_tpaStack.size();
+			l_tpaStack.insert(l_tpaStack.end(), Boundary.begin(), Boundary.begin() + std::min(Missing, Boundary.size()));
+		}
 
 		if (zone->m_artefact_spawn_count >= l_tpaStack.size()) 
 		{

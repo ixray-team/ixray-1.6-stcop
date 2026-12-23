@@ -65,6 +65,7 @@ cr_turn_right_0				=	1,	  0.2,	    0.1,   0.65,     0.1
 ; ЗНАЧЕНИЯ visibility_threshold ДОЛЖНЫ БЫТЬ РАВНЫ для денжера и фри,
 ; иначе возникают артефакты с потерей видимости при переходе от денжера во фри.
 [stalker_vision_free]
+still_visible_time          = 200
 min_view_distance 			= 0.4				; коэффициент, который множится на eye_range, в зависимости от угла
 max_view_distance 			= 0.8				; коэффициент, который множится на eye_range, в зависимости от угла
 visibility_threshold	 	= 120.0				; значение, при достижении суммой которого объект считается видимым
@@ -76,6 +77,7 @@ luminocity_factor			= 0.5				; фактор освещения (только для Актёра)
 transparency_threshold	 	= 0.4				; 0.75
 
 [stalker_vision_danger]
+still_visible_time          = 200
 min_view_distance   		= 0.7				; коэффициент, который множится на eye_range, в зависимости от угла
 max_view_distance	 		= 1.0				; коэффициент, который множится на eye_range, в зависимости от угла
 visibility_threshold	 	= 60.0				; значение, при достижении суммой которого объект считается видимым

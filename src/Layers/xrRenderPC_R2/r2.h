@@ -21,6 +21,7 @@
 #include "../../xrEngine/IRenderable.h"
 #include "../../xrEngine/Fmesh.h"
 #include <d3dcommon.h>
+#include <optional>
 
 
 class dxRender_Visual;
@@ -72,6 +73,16 @@ public:
 		u32		ic_total,	ic_culled;
 	} stats;
 public:
+	struct ForwardCameraPass
+	{
+		R_dsgraph::StaticGraphCapture Graph;
+		xr_vector<const CPortal*> Portals;
+		CSector* Sector = nullptr;
+		Fmatrix Transform;
+		bool Ready = false;
+	};
+	std::optional<ForwardCameraPass> ForwardCamera;
+
 	// Sector detection and visibility
 	CSector*													pLastSector;
 	CSector*													pOutdoorSector;
@@ -131,7 +142,7 @@ private:
 	void							LoadSWIs					(IReaderBase& fs);
 
 public:
-	void							render_main					(bool deffered, bool zfill = false);
+	void							render_main					(bool deffered);
 	void							render_forward				();
 	void							render_lights				(light_Package& LP	);
 	void							render_menu					();
@@ -150,7 +161,7 @@ public:
 	IRender_Sector*					getSectorActive				();
 	IRenderVisual*					model_CreatePE				(const char* name);
 	IRender_Sector*					detectSector				(const Fvector& P, Fvector& D);
-	IRender_Sector*					detectLastSector			(const Fvector& P);
+	IRender_Sector*					detectLastSector			(const Fvector& P, CDB::MODEL* StaticModel);
 	int								translateSector				(IRender_Sector* pSector);
 	virtual SurfaceParams getSurface(const char* nameTexture) override;
 

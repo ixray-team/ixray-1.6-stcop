@@ -122,7 +122,7 @@ void main(p_bumped_new I, out OutStructure O)
 	#endif
 	
 #ifdef FORWARD_LIGHT
-	float3 LocalLightDir = normalize(M.Point - L_model_light_dir);
+	float3 LocalLightDir = normalize(M.Point - L_model_light_dir.xyz);
 	
 	#ifndef USE_LEGACY_LIGHT
 		Light += DirectLight(L_model_light_color, LocalLightDir, M.Normal, View, Diffuse, Specular, M.Roughness);
@@ -161,6 +161,8 @@ void main(p_bumped_new I, out OutStructure O)
 	
 	#if defined(ALLOW_WBOIT_TRANSPARENCY) && defined(USE_WBOIT_TRANSPARENCY)
 		WboitBufferPack(O, M.Point);
+	#else
+		O.Reactive = 0.0f;
 	#endif
 #else
 	O.Length = ViewLength;

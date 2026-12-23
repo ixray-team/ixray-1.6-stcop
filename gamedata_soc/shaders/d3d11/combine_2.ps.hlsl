@@ -30,13 +30,45 @@ constants buffer descr:
 //#define USE_VIBRANCE
 //#define USE_LUT_TEXTURE
 
+float4 beam_fog_color;
+float4 beam_fog_near;
+float4 beam_fog_far;
+
+float BeamFogProfile(float2 ViewSlope, float4 Section)
+{
+    float2 Offset = ViewSlope - Section.xy;
+    float Profile = saturate(1.0f - dot(Offset, Offset) * Section.z);
+    return Profile * Profile * Profile;
+}
+
+float3 FlashlightFog(float2 UV, float3 SceneColor)
+{
+    float2 ViewSlope = (UV * 2.0f - 1.0f) * float2(m_invP._11, -m_invP._22);
+    float2 Profile = float2(BeamFogProfile(ViewSlope, beam_fog_near), BeamFogProfile(ViewSlope, beam_fog_far));
+    float3 Fog = 0.0f;
+    [branch]
+    if (Profile.x + Profile.y > 0.0f)
+    {
+        // The upscaled texture stores 1 - device depth. Exclude first-person HUD pixels.
+        float Depth = 1.0f - s_position.SampleLevel(smp_nofilter, UV, 0).x;
+        float ViewDepth = -m_P._34 / max(m_P._33 - Depth, 1e-6f);
+        float2 Visible = smoothstep(0.0f, 1.5f, ViewDepth * float2(beam_fog_near.w, beam_fog_far.w));
+        float Scatter = dot(Profile * Visible, float2(0.55f, 0.45f));
+
+        // Bound the peak before applying the profile so the center stays graded.
+        float Peak = max(beam_fog_color.r, max(beam_fog_color.g, beam_fog_color.b));
+        float3 Tint = beam_fog_color.rgb * (0.085f / (0.07f + Peak));
+        Fog = Depth < 0.02f ? 0.0f : Tint * Scatter * (1.0f - saturate(SceneColor));
+    }
+    return Fog;
+}
+
 float3 main(PSInputFullscreen I) : SV_Target
 {
     float3 Color = max(0.0f, dof(I.texcoord));
+#ifndef NO_BLOOM
     float4 Bloom = s_bloom.Sample(smp_rtlinear, I.texcoord);
-	
-    float Exposure = s_tonemap.Load(uint3(0, 0, 0)).x;
-      
+
 #ifndef USE_NEW_BLOOM // new bloom and tonemap will require using new adapt  
     #ifdef USE_CGIM_BLOOM_TWEAK 
 	    Bloom = BrokeBloom(Bloom);
@@ -54,7 +86,6 @@ float3 main(PSInputFullscreen I) : SV_Target
 #endif
 
 #else
-    Bloom = s_bloom.Sample(smp_rtlinear, I.texcoord);
 
     float Bloom_Luma = Luminance(Bloom.rgb);
     float3 Bloom_Desat = lerp(Bloom.rgb, Bloom_Luma.xxx, bloom_params.y);
@@ -66,6 +97,9 @@ float3 main(PSInputFullscreen I) : SV_Target
 	
     Color.rgb += bloom_params.x * Bloom.rgb;
 #endif
+#endif // NO_BLOOM
+
+    float Exposure = s_tonemap.Load(uint3(0, 0, 0)).x;
     
 #ifdef USE_NEW_ADAPT 
 	// new adapt should work fine with vanilla tonemapping operator
@@ -83,6 +117,13 @@ float3 main(PSInputFullscreen I) : SV_Target
 #else //USE_NEW_ADAPT
     Color = tonemap(Color, Exposure);
 #endif
+
+    // Apply after exposure so dark adaptation cannot amplify the haze.
+    [branch]
+    if (beam_fog_color.w > 0.0f)
+    {
+        Color += FlashlightFog(I.texcoord, Color);
+    }
 
 #ifdef USE_CROSSFEED
     Color.rgb = Crossfeed(Color.rgb, tonemap_params.z);

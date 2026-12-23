@@ -9,7 +9,8 @@ class CHudPdaAnimator final : public CHudStateAnimator
 {
 public:
 	CHudPdaAnimator(CHudAnimatorManager* manager, const shared_str& pda_section);
-	virtual ~CHudPdaAnimator() = default;
+	~CHudPdaAnimator() override;
+	IRenderVisual* WorldVisual(Fmatrix& Transform) const;
 
 	enum EPdaStates : u8
 	{
@@ -40,6 +41,11 @@ public:
 	static bool Is3DMode() { return Selected3DMode; }
 
 private:
+	void PlayWorldMotion(u8 State);
+	IRenderVisual* WorldModel = nullptr;
+	shared_str WorldBone;
+	Fmatrix WorldOffset;
+
 	static inline bool Selected3DMode = false;
 	static inline float SelectedScreenKx = 1.0f;
 

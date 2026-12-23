@@ -248,31 +248,38 @@ protected:
 	void LoadBulletPattern(const char* section, const char* line, SRecoilPattern& pattern);
 	void StartRecoilPattern();
 	SRecoilPattern* GetPatternByName(const shared_str& name);
-	
-	Fvector	ParentLinearVelocity()
-	{
-		Fvector vel;
 
-		if (auto* o = smart_cast<CObject*>(this))
+	struct ReloadShellBinding
+	{
+		shared_str Animation;
+		shared_str Mark;
+		shared_str Bone;
+		shared_str ShellSection;
+		Fvector Direction = zero_vel;
+		xr_optional<float> Speed;
+		float Dispersion = 0.f;
+	};
+
+	xr_vector<ReloadShellBinding> ReloadShellBindings;
+	shared_str ReloadShellHudSection;
+	bool ReloadShellMarksAvailable = false;
+	void LoadReloadShellBindings();
+	bool HasReloadCasingMark(attachable_hud_item& Hud) const;
+	void EjectReloadShells(const motion_marks& Mark);
+	bool ScheduleShotCasing(const shared_str& Section);
+	void SpawnAnimatedShell(const shared_str& Section, const Fmatrix& Pose, const Fvector& Linear, const Fvector& Angular);
+
+	Fvector ParentLinearVelocity()
+	{
+		Fvector Velocity = zero_vel;
+		if (auto* Parent = H_Parent())
 		{
-			if (auto* parent = o->H_Parent())
+			if (auto* Holder = Parent->cast_physics_shell_holder())
 			{
-				if (auto* psh = smart_cast<CPhysicsShellHolder*>(parent))
-				{
-					psh->PHGetLinearVell(vel);
-				}
-				else
-				{
-					vel.set(0.f, 0.f, 0.f);
-				}
+				Holder->PHGetLinearVell(Velocity);
 			}
 		}
-		else
-		{
-			vel.set(0.f, 0.f, 0.f);
-		}
-
-		return vel;
+		return Velocity;
 	}
 
 public:
@@ -601,6 +608,33 @@ protected:
 	bool m_bIsSingleHanded = false;
 
 public:
+	u32 WorldAnimationSlot() const;
+	u32 BaseWorldAnimationSlot() const { return WorldSlot; }
+	bool IsWorldPartialReload() const { return WorldPartialReload; }
+	bool HasWorldShotPair() const { return WorldShotConfigured; }
+	const char* WorldPairedAction(bool Shot) const { return Shot == WorldPairIsShot ? WorldTorsoAction.c_str() : nullptr; }
+	const CBlend* WorldPairedBlend() const;
+	float WorldGestureWeight() const;
+	bool UpdateWorldAimTransform();
+
+protected:
+	void PlayWorldMotion(const char* Action, const char* Fallback = nullptr);
+
+private:
+	bool WorldPartialReload = false;
+	u32 WorldSlot = 0;
+	u32 WorldReloadSlot = 0;
+	u32 WorldSlotOff = 0;
+	u32 WorldSlotOn = 0;
+	bool WorldOffsets = false;
+	bool WorldShotConfigured = false;
+	bool WorldPairIsShot = false;
+	shared_str WorldModelProfile;
+	shared_str WorldTorsoAction;
+	MotionID WorldPairedMotion;
+	MotionID WorldGestureMotion;
+
+public:
 	struct SStrapParams
 	{
 		Fmatrix StrapMatrix = Fidentity;
@@ -630,7 +664,23 @@ public:
 private:
 	firedeps				m_current_firedeps;
 
+	struct AdditionalShell
+	{
+		shared_str PointKey;
+		shared_str Section;
+		Fvector WorldPoint;
+		Fvector Direction;
+		float Speed;
+		float Dispersion;
+		bool HasWorldPoint;
+	};
+	xr_vector<AdditionalShell> AdditionalShells;
+	const AdditionalShell* FindAdditionalShell(const shared_str& Section) const;
+	Fvector GetAdditionalShellEjectionPoint(const AdditionalShell& Shell, bool Invalidate = false);
+	void LoadAdditionalShells(const char* Section);
+
 protected:
+	void EjectAdditionalShells();
 	void UpdateFireDependencies_internal(bool need_invalidate);
 	virtual void UpdatePosition(const Fmatrix& transform);
 	virtual void UpdatePosition_alt(const Fmatrix& transform);
@@ -694,6 +744,9 @@ public:
 		}
 		return Point;
 	}
+
+	Fvector GetShellEjectionPoint(const shared_str& ShellSection, bool Invalidate);
+	const auto& GetAdditionalShells() const { return AdditionalShells; }
 
 	virtual const Fmatrix& get_ParticlesXFORM(bool need_invalidate = false) override
 	{

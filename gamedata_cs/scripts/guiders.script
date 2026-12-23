@@ -9,7 +9,6 @@ teleported_to_another_level = false
 teleport_point = nil
 teleport_look = nil
 level_changed = false
-local talked_npc_id = nil
 function init_guiders_dialog(dialog)
 -- where can you teleport me?
     local phrase = dialog:AddPhrase("st_tm_guide_0", "0", "", -10000)
@@ -47,15 +46,9 @@ function init_guiders_dialog(dialog)
 end
 
 function action_fill_temp_teleport_points(fs, npc, dn, pi)
-	local was_dialog = true
-	if not talked_npc_id or talked_npc_id ~= npc:id() then
-		temp_points_table = {}
-		talked_npc_id = npc:id()
-		was_dialog = false
-	end
+	temp_points_table = {}
 	local board = sim_board.get_sim_board()
 	local smarts = board.smarts_by_names
-	local points_counter = 0
 	for k,v in pairs(guiders_table.teleport_points) do
 	    local smart = smarts[k]
 		local condlist = xr_logic.parse_condlist(nil, "guiders", "condlist", v.condlist)
@@ -86,26 +79,18 @@ function action_fill_temp_teleport_points(fs, npc, dn, pi)
                         cost = 0
                     end
                     if cost <= db.actor:money() then
-                        if temp_points_table[k] == nil or not was_dialog then
-                            temp_points_table[k] = v
-							temp_points_table[k].cost = cost
-                            points_counter = points_counter + 1
-                        end
+                        temp_points_table[k] = {level = v.level, point = v.point, look = v.look, cost = cost}
                     end
                 end
 			end
 		end
 	end
 -- Exception: if we are on csky base and can't leave it
-	if points_counter == 0 then
+	if not next(temp_points_table) then
 		local marsh_base_zone = db.zone_by_name["mar_space_restrictor_csky_base_noweapon"]
 		if marsh_base_zone and marsh_base_zone:inside(db.actor:position()) then
-            temp_points_table["mar_smart_terrain_5_12"] = {
-                                                            level = "marsh",
-                                                            point = "mar_actor_teleport_at_marsh_walk",
-                                                            look = "mar_actor_teleport_at_marsh_look",
-                                                            cost = 0,
-                                                           }
+			local hamlet = guiders_table.teleport_points.mar_smart_terrain_5_12
+			temp_points_table.mar_smart_terrain_5_12 = {level = hamlet.level, point = hamlet.point, look = hamlet.look, cost = 0}
 		end
 	end
 end

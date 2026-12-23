@@ -7,8 +7,6 @@
 
 class CUIXml;
 class CUIScrollView;
-class CUIStatic;
-class CUIEditKeyBind;
 
 class CUIKeyBinding final : public CUIWindow
 {
@@ -21,18 +19,11 @@ public:
 #endif
 
 	virtual CUIWindow* ui_cast_window() { return this; }
-	virtual void		Update					();
 
 protected:
 	void			FillUpList				(CUIXml& xml_doc, const char* path);
-	void			UpdateQuickSlotsBindingState();
 
 	CUIFrameLineWnd	m_header[3];
 	CUIFrameWindow	m_frame;
 	CUIScrollView*	m_scroll_wnd;
-
-	// Store references to quick slots binding elements for dynamic updates
-	CUIStatic*		m_quickSlotsItem;
-	CUIEditKeyBind* m_quickSlotsKey1;
-	CUIEditKeyBind* m_quickSlotsKey2;
 };

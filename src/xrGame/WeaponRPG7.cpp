@@ -128,7 +128,7 @@ void CWeaponRPG7::UpdateMissileVisibility()
 {
 	bool vis_hud, vis_weap;
 	vis_hud = (!!AmmoElapsed.MagazineElapsed || GetState() == eReload);
-	vis_weap = !!AmmoElapsed.MagazineElapsed;
+	vis_weap = !!AmmoElapsed.MagazineElapsed || (GetState() == eReload && WorldAnimationSlot());
 
 	if (HudItemData() != nullptr)
 	{
@@ -137,7 +137,11 @@ void CWeaponRPG7::UpdateMissileVisibility()
 
 	IKinematics* pWeaponVisual = PKinematics(Visual());
 	VERIFY(pWeaponVisual);
-	pWeaponVisual->LL_SetBoneVisible(pWeaponVisual->LL_BoneID(m_sGrenadeBoneName), vis_weap, true);
+	const u16 Bone = pWeaponVisual->LL_BoneID(m_sGrenadeBoneName);
+	if (Bone != BI_NONE)
+	{
+		pWeaponVisual->LL_SetBoneVisible(Bone, vis_weap, true);
+	}
 }
 
 bool CWeaponRPG7::net_Spawn(CSE_Abstract* DC) 

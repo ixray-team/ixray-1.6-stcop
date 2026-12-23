@@ -49,18 +49,19 @@ void UIEditLibrary::OnItemFocused(ListItem* item)
 		PropItemVec Info;
 
 		m_Current = item->Key();
-		EObjectThumbnail* m_Thm = (EObjectThumbnail*)ImageLib.CreateThumbnail(m_Current, EImageThumbnail::ETObject);
-
-		if (m_Thm && m_Thm->_FaceCount() != 0 && m_Thm->_VertexCount() != 0)
+		EObjectThumbnail Thumbnail(m_Current);
+		if (Thumbnail._FaceCount() != 0 && Thumbnail._VertexCount() != 0)
 		{
 			IRHISurface* Surface = nullptr;
-			m_Thm->Update(Surface);
+			Thumbnail.Update(Surface);
+			if (Surface)
+			{
+				m_RealTexture = new CTexture();
+				m_RealTexture->surface_set(Surface);
+				Surface->Release();
+			}
 
-			m_RealTexture = new CTexture();
-			m_RealTexture->surface_set(Surface);
-			Surface->Release();
-
-			m_Thm->FillInfo(Info);
+			Thumbnail.FillInfo(Info);
 			PreviewProps->AssignItems(Info);
 		}
 		else

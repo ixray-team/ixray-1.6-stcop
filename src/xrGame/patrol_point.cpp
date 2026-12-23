@@ -116,6 +116,44 @@ void CPatrolPoint::save										(IWriter &stream)
 }
 
 #ifdef XRGAME_EXPORTS
+void CPatrolPoint::ResolveOffMeshNode(const ILevelGraph& Level, const IGameLevelCrossTable& Cross, const IGameGraph& Graph, xr_vector<xr_vector<u32>>& NodesByVertex)
+{
+	// xrAI retains the world position and game vertex of off-mesh look and flight targets.
+	if (m_level_vertex_id != u32(-1) || !Graph.valid_vertex_id(m_game_vertex_id))
+	{
+		return;
+	}
+	const auto* Vertex = Graph.vertex(m_game_vertex_id);
+	if (Vertex->level_id() != Level.level_id())
+	{
+		return;
+	}
+
+	// Restrict the nearest-node search to cells owned by the compiled game vertex.
+	if (NodesByVertex.empty())
+	{
+		NodesByVertex.resize(Graph.header().vertex_count());
+		for (u32 Node = 0; Node < Level.header().vertex_count(); ++Node)
+		{
+			const auto Owner = Cross.vertex(Node).game_vertex_id();
+			if (Graph.valid_vertex_id(Owner))
+			{
+				NodesByVertex[Owner].push_back(Node);
+			}
+		}
+	}
+	float Best = flt_max;
+	for (const u32 Node : NodesByVertex[m_game_vertex_id])
+	{
+		const float Distance = Level.distance(Node, m_position);
+		if (Distance < Best)
+		{
+			Best = Distance;
+			m_level_vertex_id = Node;
+		}
+	}
+}
+
 const u32 &CPatrolPoint::level_vertex_id					() const
 {
 	if (ai().game_graph().vertex(m_game_vertex_id)->level_id() == ai().level_graph().level_id())

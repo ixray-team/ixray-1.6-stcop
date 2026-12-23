@@ -13,6 +13,13 @@ The Real MJP https://mynameismjp.wordpress.com/2011/08/10/average-luminance-comp
 float main(PSInputFullscreen I) : SV_Target
 {
     float3 Color = s_image.SampleLevel(smp_rtlinear, I.texcoord.xy, 0).rgb;
+#ifdef NO_BLOOM
+    // Match the input range and color space of the first downsample.
+    #ifdef USE_LEGACY_LIGHT
+        Color *= Color;
+    #endif
+    Color = clamp(Color, 0.0f, 64.0f);
+#endif
     float Final = dot(Color, LUMINANCE_VECTOR);
 	
 #ifdef USE_LEGACY_LIGHT

@@ -225,6 +225,10 @@ function CRandomTask:load(reader)
 		if(obj~=nil) then
 			obj:load(reader)
 			printf("LOADING TASK [%s] status [%s] e_id [%s]", obj.base_id, obj.status, tostring(obj.entity_id))
+			-- Older saves shared one recovery offer between all squads.
+			if t == "recover_item" and obj.squad_id then
+				id = "recover_item_"..obj.squad_id
+			end
 			self.inited_tasks[id] = obj
 			if obj.status == "selected" then
 				self.task_info[tostring(obj.entity_id)] = obj
@@ -390,7 +394,7 @@ end
 function CRandomTask:select_task(type, obj, faction)
 --	printf("CRandomTask:select_task")
 	local task_table = nil
-	--local key = self.id_generator:get_id()
+	local key
 	if type == "storyline" then
 		task_table = self.general_tasks
 		key = tostring(faction).."_general_"..obj
@@ -414,8 +418,7 @@ function CRandomTask:select_task(type, obj, faction)
 		key = tostring(faction).."_bring_item_"..obj
 	elseif type == "recover_item" then
 		task_table = self.recover_item_tasks
-		key = "recover_item"
---		key = tostring(faction).."_recover_item_"..obj
+		key = "recover_item_"..obj
 	elseif type == "find_upgrade" then
 		task_table = self.find_upgrade_tasks
 		key = tostring(faction).."_find_upgrade_"..obj
@@ -433,17 +436,13 @@ function CRandomTask:select_task(type, obj, faction)
 	end
 
 	--' Если для этого объекта уже есть инициализированный таск - нужно выдать его.
-	if self.inited_tasks[key] ~= nil then
-		if type == "recover_item" then
-			if not self.inited_tasks[key]:check_target(obj, faction) or self.inited_tasks[key].status ~= "normal" then
-				return
-			end
+	local cached = self.inited_tasks[key]
+	if cached then
+		if cached.status ~= "normal" or (type ~= "recover_item" and type ~= "bring_item") or cached:check_target(obj, faction) then
+			return cached
 		end
-		printf("!!!Return inited task type[%s] for %s, key[%s], entity_id[%s]", tostring(type), tostring(faction), tostring(key), self.inited_tasks[key].entity_id)
-		return self.inited_tasks[key]
+		self.inited_tasks[key] = nil
 	end
-	local new_EId = self.id_generator:get_id()
---	printf("new_EId [%s]", tostring(new_EId))
 
 	local max_prior = -1
 	local selected_task = nil
@@ -463,6 +462,7 @@ function CRandomTask:select_task(type, obj, faction)
 --		printf("selected_task == nil")
 		return
 	end
+	local new_EId = self.id_generator:get_id()
 	printf("!!!Init new task type[%s] for %s, key[%s], entity_id[%s]", tostring(type), tostring(faction), tostring(key), new_EId)
 	--' Заносим таск в список уже проинициализированных.
 	self.inited_tasks[key] = selected_task:get_inited_task(obj, faction, new_EId)
@@ -503,6 +503,7 @@ function CRandomTask:get_task_by_entity_id(entity_id)
 --	abort("There is no task with entity_id %s", tostring(entity_id))
 end
 function CRandomTask:get_task_by_key(type, obj, faction)
+	local key
 	if type == "storyline" then
 		key = tostring(faction).."_general_"..obj
 	elseif type == "eliminate_smart" then
@@ -518,8 +519,7 @@ function CRandomTask:get_task_by_key(type, obj, faction)
 	elseif type == "bring_item" then
 		key = tostring(faction).."_bring_item_"..obj
 	elseif type == "recover_item" then
-		key = "recover_item"
---		key = tostring(faction).."_recover_item_"..obj
+		key = "recover_item_"..obj
 	elseif type == "find_upgrade" then
 		key = tostring(faction).."_find_upgrade_"..obj
 		elseif type == "hide_from_surge" then

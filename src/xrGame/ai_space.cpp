@@ -9,6 +9,7 @@
 #include "StdAfx.h"
 #include "game_graph.h"
 #include "level_graph.h"
+#include "LevelPathSearch.h"
 #include "graph_engine.h"
 #include "ef_storage.h"
 #include "ai_space.h"
@@ -17,6 +18,7 @@
 #include "cover_point.h"
 #include "../xrScripts/script_engine.h"
 #include "patrol_path_storage.h"
+#include "patrol_path.h"
 #include "alife_simulator.h"
 #include "moving_objects.h"
 #include "doors_manager.h"
@@ -122,6 +124,14 @@ void CAI_Space::load				(const char* level_name)
 #endif
 
 	level_graph().level_id	(current_level.id());
+	xr_vector<xr_vector<u32>> NodesByVertex;
+	for (const auto& [Name, Path] : patrol_paths().patrol_paths())
+	{
+		for (const auto& [Index, Vertex] : Path->vertices())
+		{
+			Vertex->data().ResolveOffMeshNode(level_graph(), cross_table(), game_graph(), NodesByVertex);
+		}
+	}
 	m_cover_manager->compute_static_cover	();
 	m_moving_objects->on_level_load			();
 
@@ -133,12 +143,22 @@ void CAI_Space::load				(const char* level_name)
 #endif
 }
 
+CLevelPathSearch& CAI_Space::GetLevelPathSearch()
+{
+	if (!LevelPathSearch)
+	{
+		LevelPathSearch = new CLevelPathSearch(level_graph());
+	}
+	return *LevelPathSearch;
+}
+
 void CAI_Space::unload				(bool reload)
 {
 	script_engine().unload	();
 
 	xr_delete				(m_doors_manager);
 
+	xr_delete(LevelPathSearch);
 	if(!Device.IsEditorMode()) xr_delete(m_level_graph);
 
 	m_cover_manager->clear();

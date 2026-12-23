@@ -47,7 +47,11 @@ float4 main(vf I) : COLOR
     float3 env0 = texCUBE(s_env0, vreflect);
     float3 env1 = texCUBE(s_env1, vreflect);
     float3 env = lerp(env0, env1, L_ambient.w);
+#ifdef USE_BGRA_SKYCOLOR
+    env *= env * L_sky_color.zyx;
+#else
     env *= env * L_sky_color.xyz;
+#endif
 
     float power = pow(fresnel, 9.0f);
     float amount = 0.25f + 0.55f * power;

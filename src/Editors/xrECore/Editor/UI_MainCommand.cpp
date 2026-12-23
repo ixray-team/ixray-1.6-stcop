@@ -142,6 +142,13 @@ void	RegisterSubCommand(SECommand* cmd_impl, const char* desc, CCommandVar p0, C
 
 bool LoadShortcuts(nlohmann::json& Data)
 {
+	const auto Shortcuts = Data.find("shortcuts");
+	if (Shortcuts == Data.end() || !Shortcuts->is_object() || Shortcuts->empty())
+	{
+		return false;
+	}
+
+	bool Loaded = false;
 	for (u32 cmd_idx = 0; cmd_idx < ECommands.size(); cmd_idx++) 
 	{
 		SECommand*& CMD = ECommands[cmd_idx];
@@ -156,17 +163,21 @@ bool LoadShortcuts(nlohmann::json& Data)
 				if (SUB->desc.size())	sprintf(nm, "%s.\"%s\"", CMD->Name(), SUB->desc.c_str());
 				else   					sprintf(nm, "%s", CMD->Name());
 
-				auto ShortCutItern = Data.find("shortcuts");
-				if (ShortCutItern != Data.end())
+				const auto Entry = Shortcuts->find(nm);
+				if (Entry == Shortcuts->end() || !Entry->is_string())
 				{
-					auto awda = *ShortCutItern;
-					if (!awda.contains(nm))
-						continue;
+					continue;
 				}
-				std::string val = Data["shortcuts"][nm];
-				int res = sscanf(val.data(), "%d,%s", &SUB->shortcut.hotkey, tmp);
-
-				if (2 == res) 
+				const auto& Value = Entry->get_ref<const nlohmann::json::string_t&>();
+				u32 Hotkey = 0;
+				const int Fields = sscanf(Value.c_str(), "%u,%255s", &Hotkey, tmp);
+				if (Fields < 1 || Hotkey > UINT16_MAX)
+				{
+					continue;
+				}
+				SUB->shortcut.hotkey = static_cast<u16>(Hotkey);
+				Loaded = true;
+				if (Fields == 2)
 				{
 					xr_string 		sp;
 					_GetItem(tmp, 0, sp);
@@ -177,7 +188,7 @@ bool LoadShortcuts(nlohmann::json& Data)
 			}
 		}
 	}
-	return true;
+	return Loaded;
 }
 
 bool SaveShortcuts(nlohmann::json& Data)

@@ -72,16 +72,6 @@ function anomaly_zone_binder:update(delta)
 	
 	SendScriptCallback("anomaly_zone_on_update", self, self.object)
 	
-	for k,v in pairs(artefact_ways_by_id) do
-		local cl_pos = (db.storage[k] and db.storage[k].object and db.storage[k].object:position())
-		
-		local art = alife():object(k)
-		if cl_pos ~= nil then
-			printf("pl:art [%s] se_pos %s cl_pos %s", art:name(), vec_to_str(art.position), vec_to_str(cl_pos))
-		else
-			printf("pl:art [%s] se_pos %s", art:name(), vec_to_str(art.position))
-		end
-	end
 	if self.spawned_count <  self.artefact_count and self.idle_time_end < time_global() then
 		self:spawn_artefact_randomly()
 		self.idle_time_end = time_global() + self.idle_time

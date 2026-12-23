@@ -3,6 +3,7 @@
 #include "Render.h"
 #include "IGame_Level.h"
 #include "Stats.h"
+#include "../xrCore/FullCommandLine.h"
 
 #include "IGame_Persistent.h"
 #include "IGame_Menu.h"
@@ -17,9 +18,10 @@ namespace
 {
 	struct Sample
 	{
-		float	calc, dump, total;
+		float	calc, dump, total, FrameMilliseconds;
 		u32		calls, verts, polys, dips;
 		u32		hash;
+		u32 DeviceFrame;
 	};
 
 	u32					s_target	= 120;
@@ -27,8 +29,8 @@ namespace
 	u32					s_timeout	= 300;
 	bool				s_hash		= false;
 	string_path			s_out		= { 0 };
-	string_path			s_cmd		= { 0 };
-	string_path			s_post_cmd	= { 0 };
+	xr_string			s_cmd;
+	xr_string			s_post_cmd;
 	bool				s_post_pending = false;
 	string_path			s_shot		= { 0 };
 	u32					s_shot_every = 0;
@@ -36,20 +38,24 @@ namespace
 	bool				s_started	= false;
 	bool				s_done		= false;
 	u32					s_seen		= 0;
-	u32					s_errors	= 0;
+	xr_atomic_u32 ErrorCount = 0;
 	CTimer				s_clock;
+	CTimer FrameIntervalTimer;
+	float FrameMilliseconds = 0.f;
 	xr_vector<Sample>	s_samples;
 	xr_vector<u8>		s_pixels;
 
 	void OnLog(const char* line)
 	{
-		if (line && strstr(line, "[error]"))
-			s_errors++;
+		if (line && (strstr(line, "[error]") || strstr(line, "[LUA] Error:") || strstr(line, "!!!DLTX ERROR")))
+		{
+			++ErrorCount;
+		}
 	}
 
 	u32 ReadParam(const char* key, u32 def)
 	{
-		const char* p = strstr(Core.Params, key);
+		const char* p = strstr(FullCommandLine(), key);
 		if (!p)
 			return def;
 
@@ -149,19 +155,19 @@ namespace
 
 		if (IWriter* W = FS.w_open(s_out))
 		{
-			W->w_string("frame,calc_ms,dump_ms,total_ms,calls,verts,polys,static_dips,hash");
+			W->w_string("frame,calc_ms,dump_ms,total_ms,calls,verts,polys,static_dips,hash,frame_ms,device_frame");
 			for (u32 i = 0; i < s_samples.size(); ++i)
 			{
 				const Sample& S = s_samples[i];
 				string512 line;
-				xr_sprintf(line, "%u,%.4f,%.4f,%.4f,%u,%u,%u,%u,%08x",
-					i, S.calc, S.dump, S.total, S.calls, S.verts, S.polys, S.dips, S.hash);
+				xr_sprintf(line, "%u,%.4f,%.4f,%.4f,%u,%u,%u,%u,%08x,%.4f,%u",
+					i, S.calc, S.dump, S.total, S.calls, S.verts, S.polys, S.dips, S.hash, S.FrameMilliseconds, S.DeviceFrame);
 				W->w_string(line);
 			}
 			FS.w_close(W);
 		}
 
-		Msg("~ [autotest] frames=%u errors=%u out=%s", (u32)s_samples.size(), s_errors, s_out);
+		Msg("~ [autotest] frames=%u errors=%u out=%s", (u32)s_samples.size(), ErrorCount.load(), s_out);
 		Msg("~ [autotest] median calc=%.3fms dump=%.3fms total=%.3fms",
 			Median(calc), Median(dump), Median(total));
 
@@ -195,15 +201,30 @@ namespace Autotest
 		return Core.ParamsData.test(ECoreParams::autotest);
 	}
 
+	void StartLogging()
+	{
+		if (Active())
+		{
+			xrLogger::AddLogCallback(OnLog);
+		}
+	}
+
 	void FrameBegin()
 	{
+		// Frame-to-frame time includes the preceding frame's wait for game tasks.
+		if (s_started)
+		{
+			FrameMilliseconds = FrameIntervalTimer.GetElapsed_ms_f();
+		}
+		FrameIntervalTimer.Start();
+
 		// FrameEnd runs inside Device.End(), before the game thread of that frame is waited for.
 		// Commands such as save call scripts and must not overlap with it.
 		if (s_post_pending)
 		{
 			s_post_pending = false;
-			Msg("~ [autotest] post: %s", s_post_cmd);
-			Console->Execute(s_post_cmd);
+			Msg("~ [autotest] post: %s", s_post_cmd.c_str());
+			Console->Execute(s_post_cmd.c_str());
 		}
 
 		if (!s_started)
@@ -212,27 +233,29 @@ namespace Autotest
 			s_target	= ReadParam("-autotest_frames ", 120);
 			s_warmup	= ReadParam("-autotest_warmup ", 150);
 			s_timeout	= ReadParam("-autotest_timeout ", 300);
-			s_hash		= !!strstr(Core.Params, "-autotest_hash");
+			s_hash		= !!strstr(FullCommandLine(), "-autotest_hash");
 
 			string_path leaf;
-			const char* name = strstr(Core.Params, "-autotest_out ");
+			const char* name = strstr(FullCommandLine(), "-autotest_out ");
 			if (name && 1 == sscanf(name + xr_strlen("-autotest_out "), "%259[^ ]", leaf))
 				xr_strcpy(s_out, leaf);
 			else
 				FS.update_path(s_out, "$logs$", "autotest.csv");
 
-			s_shot_every = ReadParam("-autotest_shot ", strstr(Core.Params, "-autotest_shot") ? 1 : 0);
+			s_shot_every = ReadParam("-autotest_shot ", strstr(FullCommandLine(), "-autotest_shot") ? 1 : 0);
 			if (s_shot_every)
 				FS.update_path(s_shot, "$logs$", "autotest");
 
-			if (const char* cmd = strstr(Core.Params, "-autotest_cmd "))
-				xr_strcpy(s_cmd, cmd + xr_strlen("-autotest_cmd "));
+			if (const char* cmd = strstr(FullCommandLine(), "-autotest_cmd "))
+				s_cmd = cmd + xr_strlen("-autotest_cmd ");
 
-			if (const char* pc = strstr(Core.Params, "-autotest_post_cmd "))
-				xr_strcpy(s_post_cmd, pc + xr_strlen("-autotest_post_cmd "));
+			if (const char* pc = strstr(FullCommandLine(), "-autotest_post_cmd "))
+				s_post_cmd = pc + xr_strlen("-autotest_post_cmd ");
 
-			if (char* tail = strstr(s_post_cmd, " -autotest"))
-				*tail = 0;
+			if (const auto Tail = s_post_cmd.find(" -autotest"); Tail != xr_string::npos)
+			{
+				s_post_cmd.resize(Tail);
+			}
 
 			ignore_error_window = true;
 
@@ -241,7 +264,6 @@ namespace Autotest
 			Msg("~ [autotest] frames=%u warmup=%u", s_target, s_warmup);
 
 			s_samples.reserve(s_target);
-			xrLogger::AddLogCallback(OnLog);
 			psDeviceFlags.set(rsDeviceActive, TRUE);
 			fps_limit = main_menu_fps_limit = 0;
 			s_clock.Start();
@@ -258,13 +280,13 @@ namespace Autotest
 		if (Device.Statistic)
 			Device.Statistic->errors.clear();
 
-		if (s_cmd[0] && g_pGamePersistent && g_pGamePersistent->m_pMainMenu &&
+		if (!s_cmd.empty() && g_pGamePersistent && g_pGamePersistent->m_pMainMenu &&
 			g_pGamePersistent->m_pMainMenu->IsActive() && g_loading_events.empty())
 		{
 			Console->Execute("keypress_on_start 0");
 
 			// ';' separates commands so a run can toggle settings before starting the level
-			for (char* p = s_cmd; *p; )
+			for (char* p = s_cmd.data(); *p; )
 			{
 				char* sep = strchr(p, ';');
 				if (sep)
@@ -279,7 +301,7 @@ namespace Autotest
 				p = sep ? sep + 1 : p + xr_strlen(p);
 			}
 
-			s_cmd[0] = 0;
+			s_cmd.clear();
 		}
 	}
 
@@ -294,6 +316,8 @@ namespace Autotest
 		S.calc	= TakeTimer(St.RenderCALC);
 		S.dump	= TakeTimer(St.RenderDUMP);
 		S.total	= TakeTimer(St.RenderTOTAL_Real);
+		S.FrameMilliseconds = FrameMilliseconds;
+		S.DeviceFrame = Device.dwFrame;
 
 		if (s_done)
 			return;
@@ -308,7 +332,7 @@ namespace Autotest
 		if (!g_pGameLevel || Device.dwPrecacheFrame || !g_loading_events.empty())
 			return;
 
-		if (s_seen == s_warmup && s_post_cmd[0])
+		if (s_seen == s_warmup && !s_post_cmd.empty())
 		{
 			s_post_pending = true;
 		}
@@ -347,9 +371,10 @@ namespace Autotest
 		if (!Active())
 			return 0;
 
-		if (s_errors || s_samples.size() < s_target)
+		if (ErrorCount.load() || s_samples.size() < s_target)
 			return 1;
 
 		return 0;
 	}
 }
+

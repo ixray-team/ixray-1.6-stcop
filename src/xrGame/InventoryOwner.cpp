@@ -343,39 +343,51 @@ void CInventoryOwner::StopTrading()
 	}
 }
 
+xr_array<CInventoryItem*, 4> CInventoryOwner::GetRenderedItems(bool ActorInventory) const
+{
+	xr_array<CInventoryItem*, 4> Items{inventory().ActiveItem()};
+	if (ActorInventory)
+	{
+		auto* Right = inventory().ItemFromSlot(INV_SLOT_3);
+		auto* Left = inventory().ItemFromSlot(INV_SLOT_2);
+		auto* Sidearm = inventory().ItemFromSlot(PISTOL_SLOT_NEW);
+		Items[1] = Right && Right != Items[0] && Right->BaseSlot() == INV_SLOT_3 ? Right : nullptr;
+		Items[2] = Left && Left != Items[0] && Left->BaseSlot() == INV_SLOT_3 ? Left : nullptr;
+		Items[3] = Sidearm && Sidearm != Items[0] && IsSidearmPhysicalSlot(Sidearm->BaseSlot()) ? Sidearm : nullptr;
+	}
+	return Items;
+}
+
 void CInventoryOwner::renderable_Render()
 {
-	PIItem active_item = inventory().ActiveItem();
-	if (active_item != nullptr)
+	auto* Entity = cast_entity_alive();
+	for (auto* Item : GetRenderedItems(Entity && Entity == Actor()))
 	{
-		active_item->renderable_Render();
-	}
-
-	if (CEntityAlive* CurrEntity = cast_entity_alive(); CurrEntity == Actor())
-	{
-		PIItem rWeapon = inventory().ItemFromSlot(INV_SLOT_3);
-		bool rValid = rWeapon != nullptr ? rWeapon->BaseSlot() == INV_SLOT_3 : false;
-		if (rWeapon != nullptr && rValid && rWeapon != active_item)
+		if (Item)
 		{
-			rWeapon->renderable_Render();
-		}
-
-		PIItem lWeapon = inventory().ItemFromSlot(INV_SLOT_2);
-		bool lValid = lWeapon != nullptr ? lWeapon->BaseSlot() == INV_SLOT_3 : false;
-		if (lWeapon != nullptr && lValid && lWeapon != active_item)
-		{
-			lWeapon->renderable_Render();
-		}
-
-		PIItem lWeapon2 = inventory().ItemFromSlot(PISTOL_SLOT_NEW);
-		bool lValid2 = lWeapon2 != nullptr ? IsSidearmPhysicalSlot(lWeapon2->BaseSlot()) : false;
-		if (lWeapon2 != nullptr && lValid2 && lWeapon2 != active_item)
-		{
-			lWeapon2->renderable_Render();
+			Item->renderable_Render();
 		}
 	}
-
 	CAttachmentOwner::renderable_Render();
+}
+
+void CInventoryOwner::CollectInventoryShadowVisuals(const IRenderable::ShadowVisualSink& Submit, bool ActorInventory)
+{
+	for (auto* Item : GetRenderedItems(ActorInventory))
+	{
+		if (Item && !Item->object().getDestroy())
+		{
+			Item->object().CollectShadowVisuals(Submit);
+		}
+	}
+	for (auto* Attachment : attached_objects())
+	{
+		auto& Object = Attachment->object();
+		if (Object.Visual() && !Object.getDestroy())
+		{
+			Submit(Object.Visual(), Object.XFORM());
+		}
+	}
 }
 
 void CInventoryOwner::OnItemTake(CInventoryItem* inventory_item)

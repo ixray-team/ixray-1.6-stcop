@@ -35,6 +35,7 @@ private:
 	float								m_speed;
 
 private:
+	xr_shared_ptr<const xr_vector<u8>> AvoidVertices;
 	PATH								m_path;						
 	// this is INVERTED path, i.e. 
 	// start vertex is the last one
@@ -76,6 +77,8 @@ public:
 	IC		const PATH	&path							() const;
 	IC		const float	&walked_distance				() const;
 			Fvector		draw_level_position				() const;
+
+	void SetAvoidVertices(const xr_shared_ptr<const xr_vector<u8>>& Vertices);
 
 	DECLARE_SCRIPT_REGISTER_FUNCTION
 };

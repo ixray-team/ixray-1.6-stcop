@@ -455,6 +455,35 @@ void CUICellItem::Update()
     }
 	UpdateItemTextAnchor();
 	UpdateCustomMarksAndText();
+
+	if (item && item->IsQuestItem())
+	{
+		constexpr float Size = 16.f;
+		constexpr float Inset = 2.f;
+		const float Kx = UI().get_current_kx();
+		const Fvector2 MarkSize = Fvector2().set(Size * Kx, Size);
+		if (!QuestMark)
+		{
+			QuestMark = new CUIStatic();
+			QuestMark->SetAutoDelete(true);
+			AttachChild(QuestMark);
+			QuestMark->SetWndSize(MarkSize);
+			QuestMark->SetStretchTexture(true);
+			QuestMark->InitTexture("", InventoryUtilities::QuestMarkTexture);
+			QuestMark->SetTextureColor(InventoryUtilities::QuestMarkColor);
+		}
+		else
+		{
+			QuestMark->SetWidth(MarkSize.x);
+		}
+		QuestMark->SetWndPos(InventoryUtilities::CalcInvCellAnchorPos(
+			GetWndSize(), MarkSize, CInventoryItem::EInvCellAnchor::TopRight, Fvector2().set(Inset * Kx, Inset)));
+		QuestMark->Show(true);
+	}
+	else if (QuestMark)
+	{
+		QuestMark->Show(false);
+	}
 }
 
 void CUICellItem::UpdateCustomMarksAndText()
@@ -701,10 +730,9 @@ CUIDragItem* CUICellItem::CreateDragItem()
 		r.y2			= r.y1 + t1;
 	}
 	tmp->Init(GetShader(), r, GetUIStaticItem().GetTextureRect());
-	static const bool enable3DIcons = EngineExternal()[EEngineExternalGame::Enable3DIcons];
-	if (enable3DIcons)
+	if (auto* Visual = GetVisual())
 	{
-		tmp->wnd()->SetVisual(GetVisual());
+		tmp->wnd()->SetVisual(Visual);
 		Fvector xyz = GetXYZ();
 		if (m_pParentList->GetVerticalPlacement())
 		{
@@ -713,7 +741,7 @@ CUIDragItem* CUICellItem::CreateDragItem()
 		tmp->wnd()->SetXYZ(xyz);
 		tmp->wnd()->SetScaleFactor(GetScaleFactor());
 		tmp->wnd()->SetIconOffset(GetIconOffset());
-		tmp->wnd()->SetBonesVisible(GetVisual()->dcast_PKinematics());
+		tmp->wnd()->SetBonesVisible(Visual->dcast_PKinematics());
 	}
 	else
 	{

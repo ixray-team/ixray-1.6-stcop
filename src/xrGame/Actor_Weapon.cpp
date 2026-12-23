@@ -4,7 +4,9 @@
 #include "StdAfx.h"
 
 #include "Actor.h"
+#include "actor_anim_defs.h"
 #include "ActorEffector.h"
+#include "../Include/xrRender/Kinematics.h"
 #include "Missile.h"
 #include "Inventory.h"
 #include "InventoryVolumeSystem.h"
@@ -119,6 +121,85 @@ float CActor::GetAgility() const
 	return Agility;
 }
 
+Fvector CActor::WorldCameraTarget()
+{
+	const float Distance = clampr(HUD().GetCurrentRayQuery().range, 10.f, 1000.f);
+	return Fvector(Cameras().Position()).mad(Cameras().Direction(), Distance);
+}
+
+void CActor::UpdateWorldAim()
+{
+	if (WorldAimShoulder == BI_NONE || !IsGameTypeSingle() || !IsFocused() || HUDview() || !g_Alive() || !Visual() || Holder())
+	{
+		WorldAimRotation = zero_vel;
+		return;
+	}
+
+	auto* Active = inventory().ActiveItem();
+	auto* Item = Active ? Active->cast_weapon() : nullptr;
+	if (!Item || WorldAimItem != Item->ID())
+	{
+		WorldAimRotation = zero_vel;
+		WorldAimItem = Item ? Item->ID() : u16(-1);
+	}
+
+	const float Step = 1.f - std::exp(-12.f * Device.fTimeDelta);
+	if (!Item || m_bAnimOverride || m_bAnimTorsoPlayed || IsSafemode() || (mstate_real & (mcClimb | mcSprint)) ||
+		HudAnimator()->CurrentAnimator())
+	{
+		WorldAimRotation.mul(1.f - Step);
+		return;
+	}
+
+	// Start aligning as the draw settles into its final grip. Waiting for
+	// the next idle blend makes the arms turn a second time after the draw.
+	const u32 State = Item->GetState();
+	if (!m_current_torso_blend || m_current_torso_blend->motionID != m_current_torso || m_current_torso_blend->blendAmount < 0.95f)
+	{
+		return;
+	}
+	const bool FinishingDraw = State == CWeapon::eShowing && m_anims && m_anims->World.IsDraw(m_current_torso) &&
+		m_current_torso_blend->GetPhase() >= 0.75f;
+	if ((State != CWeapon::eIdle && !FinishingDraw) || !Item->UpdateWorldAimTransform())
+	{
+		return;
+	}
+
+	Fvector Origin, Direction;
+	Item->XFORM().transform_tiny(Origin, Item->vLoadedFirePoint);
+	Direction.sub(WorldCameraTarget(), Origin).normalize_safe();
+	Fmatrix Inverse;
+	Inverse.invert(XFORM());
+	Fvector Forward, Target;
+	Inverse.transform_dir(Forward, Item->XFORM().k);
+	Inverse.transform_dir(Target, Direction);
+
+	// Recover the uncorrected barrel from the last completed pose.
+	const float Angle = WorldAimRotation.magnitude();
+	if (Angle > EPS)
+	{
+		Fmatrix Undo;
+		Undo.rotation(Fvector(WorldAimRotation).div(Angle), -Angle);
+		Undo.transform_dir(Forward);
+	}
+	Fvector Rotation = zero_vel;
+	if (Forward.dotproduct(Target) > 0.7f)
+	{
+		Rotation.crossproduct(Forward, Target);
+		const float Sine = Rotation.magnitude();
+		if (Sine > EPS)
+		{
+			Rotation.mul(std::asin(std::min(Sine, 0.5f)) / Sine);
+		}
+	}
+	WorldAimRotation.lerp(WorldAimRotation, Rotation, FinishingDraw ? 1.f - std::exp(-18.f * Device.fTimeDelta) : Step);
+	if (READ_IF_EXISTS(pSettings, r_bool, "world_torso", "trace", false))
+	{
+		const float Cosine = clampr(Direction.dotproduct(Item->XFORM().k), -1.f, 1.f);
+		Msg("* [world_torso] aim %d %u %.3f", int(cam_active), State, rad2deg(std::acos(Cosine)));
+	}
+}
+
 void CActor::g_fireParams(const CHudItem* pHudItem, Fvector& fire_pos, Fvector& fire_dir)
 {
 	CHudItem* casted_hud_item = const_cast<CHudItem*>(pHudItem);
@@ -184,10 +265,7 @@ void CActor::g_fireParams(const CHudItem* pHudItem, Fvector& fire_pos, Fvector& 
 
 			if (pWeap->get_LastFD().dotproduct(Cameras().Direction()) >= 0.7f)
 			{
-				float pick_dist = HUD().GetCurrentRayQuery().range;
-				clamp(pick_dist, 10.f, 1000.f);
-				Fvector picked_pos = Fvector(Cameras().Position()).mad(Cameras().Direction(), pick_dist);
-				fire_dir = Fvector().sub(picked_pos, fire_pos).normalize_safe();
+				fire_dir = Fvector().sub(WorldCameraTarget(), fire_pos).normalize_safe();
 			}
 		}
 	}

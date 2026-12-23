@@ -59,6 +59,9 @@
 #include "ai_object_location.h"
 #include "xrServer_Objects_ALife_Monsters.h"
 
+extern int g_AsyncLevelPaths;
+extern xr_atomic_bool g_LogStalkerBehavior;
+
 #ifdef DEBUG
 extern float air_resistance_epsilon;
 #endif // #ifdef DEBUG
@@ -245,27 +248,20 @@ public:
 };
 
 // console commands
-class CCC_GameDifficulty : public CCC_Token {
+class CCC_GameDifficulty : public CCC_Token
+{
 public:
-	CCC_GameDifficulty(const char* N) : CCC_Token(N, (u32*)&g_SingleGameDifficulty, difficulty_type_token) {};
-	virtual void Execute(const char* args) {
-		CCC_Token::Execute(args);
-		if (g_pGameLevel && Level().game) {
-			//#ifndef	DEBUG
-			if (!IsGameTypeSingle()) {
-				Msg("For this game type difficulty level is disabled.");
-				return;
-			};
-			//#endif
+	CCC_GameDifficulty(const char* Name) : CCC_Token(Name, (u32*)&g_SingleGameDifficulty, g_GameDifficultySettings.Available) {}
 
-			game_cl_Single* game = Level().game->cast_game_cl_single();
-			VERIFY(game);
-			game->OnDifficultyChanged();
-		}
-	}
-	virtual void	Info(TInfo& I)
+	void Execute(const char* Args) override
 	{
-		xr_strcpy(I, "game difficulty");
+		const int Id = get_token_id(tokens, Args);
+		if (Id < 0)
+		{
+			InvalidSyntax();
+			return;
+		}
+		g_GameDifficultySettings.Set(static_cast<ESingleGameDifficulty>(Id));
 	}
 };
 
@@ -1082,6 +1078,20 @@ struct CCC_ReloadSystemLtx : public IConsole_Command
 #endif
 	}
 };
+
+#ifndef MASTER_GOLD
+class Icons3DCommand final : public CCC_Boolean
+{
+public:
+	explicit Icons3DCommand(const char* Name) : CCC_Boolean(Name, &EngineExternal().Debug3DIconsEnabled())
+	{
+	}
+
+	void Save(IWriter*) override
+	{
+	}
+};
+#endif
 
 struct CCC_ReloadEngineExternal : public IConsole_Command
 {
@@ -2450,18 +2460,40 @@ public:
 	void Execute(const char* args) override
 	{
 		if (xr_strlen(args) > 0)
-			CCC_Mask32::Execute(args);
-		
-		if (!g_pGameLevel)
-			return;
-		
-		if (Actor() &&
-			Actor()->character_physics_support() &&
-			Actor()->character_physics_support()->movement()->CharacterExist() &&
-			!value->test(AF_NO_CLIP))
 		{
-			Actor()->character_physics_support()->movement()->EnableCharacter();
+			CCC_Mask32::Execute(args);
 		}
+
+		if (!g_pGameLevel || GetValue())
+		{
+			return;
+		}
+
+		CActor* CurrentActor = Actor();
+		if (!CurrentActor || !CurrentActor->character_physics_support())
+		{
+			return;
+		}
+
+		auto* Movement = CurrentActor->character_physics_support()->movement();
+		if (!Movement->CharacterExist())
+		{
+			return;
+		}
+
+		if (Movement->bNonInteractiveMode && IsGameTypeSingle() && CurrentActor->g_Alive() && !CurrentActor->animation_movement_controlled())
+		{
+			Movement->SetNonInteractive(false);
+
+			const u32 Box = Movement->BoxID();
+			CurrentActor->SetMovementState(ACTOR_DEFS::eReal, ACTOR_DEFS::mcCrouch, Box == 1 || Box == 2);
+
+			const Fmatrix Transform = CurrentActor->XFORM();
+			CurrentActor->ForceTransform(Transform);
+			return;
+		}
+
+		Movement->EnableCharacter();
 	}
 };
 
@@ -2585,6 +2617,35 @@ public:
 };
 #endif
 
+class StalkerBehaviorLogCommand final : public IConsole_Command
+{
+public:
+	explicit StalkerBehaviorLogCommand(const char* Name) : IConsole_Command(Name) {}
+
+	void Execute(const char* Args) override
+	{
+		const bool IsEnabled = EQ(Args, "on");
+		if (!IsEnabled && !EQ(Args, "off"))
+		{
+			InvalidSyntax();
+			return;
+		}
+		g_LogStalkerBehavior.store(IsEnabled, std::memory_order_relaxed);
+	}
+
+	void Status(TStatus& StatusText) override
+	{
+		xr_strcpy(StatusText, g_LogStalkerBehavior.load(std::memory_order_relaxed) ? "on" : "off");
+	}
+
+	void Info(TInfo& InfoText) override
+	{
+		xr_strcpy(InfoText, "on/off (log nearby stalker AI once per second)");
+	}
+
+	void Save(IWriter*) override {}
+};
+
 void CCC_RegisterCommands()
 {
 	// options
@@ -2622,12 +2683,16 @@ void CCC_RegisterCommands()
 	CMD1(CCC_MemStats, "stat_memory");
 	// game
 	CMD3(CCC_Mask32, "g_crouch_toggle", &psActorFlags, AF_CROUCH_TOGGLE);
+	g_GameDifficultySettings.Load();
 	CMD1(CCC_GameDifficulty, "g_game_difficulty");
 
 	CMD3(CCC_Mask32, "g_backrun", &psActorFlags, AF_RUN_BACKWARD);
 
 	CMD4(CCC_Integer, "g_cam_fp_zoom", &m_look_cam_fp_zoom, 0, 1);
 	CMD4(CCC_Integer, "g_actor_fx", &g_ActorFx, 0, 1);
+
+	CMD4(CCC_Integer, "ai_async_level_paths", &g_AsyncLevelPaths, 0, 1);
+	CMD1(StalkerBehaviorLogCommand, "ai_log_stalker");
 
 	// alife
 #ifdef DEBUG
@@ -2816,6 +2881,9 @@ void CCC_RegisterCommands()
 	CMD3(CCC_Mask32, "g_dynamic_music", &psActorFlags, AF_DYNAMIC_MUSIC);
 	CMD3(CCC_Mask32, "g_important_save", &psActorFlags, AF_IMPORTANT_SAVE);
 	CMD3(CCC_Mask32, "g_hit_slowmo", &psActorFlags, AF_HIT_SLOWMO);
+#ifndef MASTER_GOLD
+	CMD1(Icons3DCommand, "3d_icons");
+#endif
 	CMD2(CCC_Boolean, "3d_icons_adjust", &g_Adjust3dIcon);
     CMD4(CCC_Float, "3d_icons_adjust_value", &g_Adjust3dIconValue, 0.f, 10.f);
 
@@ -3049,3 +3117,4 @@ void CCC_RegisterCommands()
 	register_mp_console_commands();
 #endif // XR_MP_BUILD
 }
+

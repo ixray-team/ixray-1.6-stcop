@@ -44,7 +44,7 @@ void GpuLightingBackend::LightAdaptiveHT(CBuild& Build)
 	{
 		// 1: VertexID, 2: SampleID
 		auto& V = lc_global_data()->g_vertices()[VertexID];
-		V->normalFromAdj();
+		// Keep the smoothing fan normal computed before lightmap charts split the vertices.
 		GPUTaskinSystem.LightPointPacked_add_task(GPUTaskinSystem.MakeKey(VertexID, 0), nullptr, V->P, V->N, 0);
 
 		AditionalData("Vertex : %u / %u", VertexID, lc_global_data()->g_vertices().size());

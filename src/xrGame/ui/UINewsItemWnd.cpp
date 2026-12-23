@@ -1,6 +1,7 @@
 #include "StdAfx.h"
 #include "UINewsItemWnd.h"
 #include "../../xrUI/UIXmlInit.h"
+#include "../../xrUI/ui_base.h"
 #include "../../xrUI/Widgets/UIStatic.h"
 #include "../../xrUI/Widgets/UIStackPanel.h"
 #include "../game_news.h"
@@ -470,13 +471,21 @@ void CUINewsItemWnd::SetupLegacy(GAME_NEWS_DATA& newsData)
 		_uiText->SetText(g_pStringTable->ParseStringFromScript(newsData.news_text).c_str());
 	}
 	_uiText->AdjustHeightToText();
-	float h1 = _uiText->GetWndPos().y + _uiText->GetHeight() + kItemHeightPadding;
 
 	ApplyNewsTexture(newsData);
 
-	float h3 = _uiImage->GetWndPos().y + _uiImage->GetHeight();
-	h1 = std::max(h1, h3);
-	SetHeight(h1);
+	// Keep caption-only events as tall as events with a single description line.
+	float TextHeight = _uiText->GetHeight();
+	if (_uiCaption && TextHeight == 0.f)
+	{
+		CGameFont* Font = _uiText->GetFont();
+		TextHeight = Font->CurrentHeight_() + Font->GetLineSpacing();
+		UI().ClientToScreenScaledHeight(TextHeight);
+	}
+
+	const float TextBottom = _uiText->GetWndPos().y + TextHeight;
+	const float ImageBottom = _uiImage->GetWndPos().y + _uiImage->GetHeight();
+	SetHeight(std::max(TextBottom, ImageBottom) + kItemHeightPadding);
 }
 
 void CUINewsItemWnd::LayoutCaptionAfterDate()

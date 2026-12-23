@@ -14,6 +14,14 @@ private:
 public:
 	void BeginComponent(IECSOwner* O);
 	void EndComponent();
+	static bool IsPoseOnlyCallback(void (*Callback)(IKinematics*))
+	{
+#ifdef DEBUG
+		return false;
+#else
+		return Callback == IKVisualCallback;
+#endif
+	}
 
 public:
 			void	PlayLegs					( CBlend *b );

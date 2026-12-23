@@ -5,6 +5,7 @@ struct vf
     float4 hpos : POSITION;
     float4 C : COLOR0;
     float2 tc : TEXCOORD0;
+    float3 position : TEXCOORD1;
     float fog : FOG;
 };
 
@@ -49,14 +50,11 @@ vf main(v_detail v)
 	
 	float scale = mm[0].w;
 	
-	float hemi = abs(mm[1].w);
-	float sun = sign(mm[1].w)*0.25f+0.25f;
-	
     float4 m0 = float4(m_rotate[0]*scale, posi.x);
     float4 m1 = float4(m_rotate[1]*scale, posi.y);
     float4 m2 = float4(m_rotate[2]*scale, posi.z);
     
-	float4 c0 = float4(L_ambient.rgb+L_hemi_color.rgb*hemi+L_sun_color.rgb*sun, 1.0f);
+    float4 c0 = float4(calc_detail_lighting(mm[1].w), 1.0f);
 	
     // Transform to world coords
     float4 pos;
@@ -76,6 +74,7 @@ vf main(v_detail v)
     o.hpos = mul(m_WVP, pos);
 
     // Calc fog
+    o.position = pos.xyz;
     o.fog = calc_fogging(pos);
 
     // Fake lighting

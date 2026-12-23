@@ -397,12 +397,23 @@ void CKinematics::Copy(dxRender_Visual *P)
 
 void CKinematics::CalculateBones_Invalidate	()
 {	
+#if RENDER == R_R4
+	xrCriticalSectionGuard Guard(UCalc_Mutex);
+#endif
 	UCalc_Time		= 0x0; 
 	UCalc_Visibox	= psSkeletonUpdate;		
 }
 
 void CKinematics::Spawn			()
 {
+#if RENDER == R_R4
+	WorldPoseFrame = u32(-1);
+	PrimaryPending = false;
+	PoseCallbacks = {};
+	WorldPose.reset();
+	NextWorldPose.reset();
+	BonesHistory_Invalidate();
+#endif
 	inherited::Spawn			();
 	// bones
 	for (u32 i=0; i<bones->size(); i++)
@@ -458,6 +469,9 @@ void CKinematics::Release		()
 
 void CKinematics::LL_SetBoneVisible(u16 bone_id, bool val, bool bRecursive)
 {
+#if RENDER == R_R4
+	xrCriticalSectionGuard Guard(UCalc_Mutex);
+#endif
 	VERIFY2(bone_id < LL_BoneCount(), make_string<const char*>("visual_name: %s, bone: %s, bone_id: %d", dbg_name.c_str(), LL_BoneName_dbg(bone_id), bone_id));
 
 	if (bone_id == BI_NONE || bone_id >= LL_BoneCount())
@@ -492,6 +506,9 @@ void CKinematics::LL_SetBoneVisible(u16 bone_id, bool val, bool bRecursive)
 
 void CKinematics::LL_SetBonesVisible(VisMask mask)
 {
+#if RENDER == R_R4
+	xrCriticalSectionGuard Guard(UCalc_Mutex);
+#endif
 	visimask.zero();
 	for(u32 b = 0; b < bones->size(); b++)
 	{
@@ -546,6 +563,9 @@ void CKinematics::Visibility_Update()
 
 void CKinematics::LL_SetSimpleBoneVisible(u16 bone_id, bool val)
 {
+#if RENDER == R_R4
+	xrCriticalSectionGuard Guard(UCalc_Mutex);
+#endif
 	for (u32 c_it = 0; c_it < children.size(); c_it++)
 	{
 		CSkeletonX* _c = static_cast<CSkeletonX*>(children[c_it]);
@@ -829,7 +849,7 @@ void CKinematics::CalculateWallmarks()
 			}
 			else
 			{
-				// remove wallmark				
+				wm = nullptr;
 				need_remove = true;
 			}
 		}
@@ -842,7 +862,7 @@ void CKinematics::CalculateWallmarks()
 	}
 }
 
-void CKinematics::RenderWallmark(intrusive_ptr<CSkeletonWallmark> wm, FVF::LIT* &V)
+void CKinematics::RenderWallmark(const intrusive_ptr<CSkeletonWallmark>& wm, FVF::LIT* &V)
 {
 	PROF_EVENT("CKinematics::RenderWallmark");
 	VERIFY(wm);
@@ -852,13 +872,22 @@ void CKinematics::RenderWallmark(intrusive_ptr<CSkeletonWallmark> wm, FVF::LIT* 
 
 	if ((wm == nullptr) || (nullptr==bones) || (nullptr==bone_instances))	return;
 
+	const CBoneInstance* Instances = bone_instances;
+#if RENDER == R_R4
+	if (const auto* Pose = GetWorldRenderPose())
+	{
+		Instances = Pose->Instances.data();
+	}
+#endif
 	// skin vertices
 	Fvector P, P0, P1, P2, P3;
-	float w, w0, w1, w2, w3;
-	int aC;
-	for (CSkeletonWallmark::WMFace& F : wm->m_Faces)
+	float w0, w1, w2, w3;
+	const float Age = (RDEVICE.fTimeGlobal - wm->TimeStart()) / ps_r__WallmarkTTL;
+	int Alpha = iFloor(Age * 255.f);
+	clamp(Alpha, 0, 255);
+	const u32 Color = color_rgba(128, 128, 128, Alpha);
+	for (const CSkeletonWallmark::WMFace& F : wm->m_Faces)
 	{
-		w = (RDEVICE.fTimeGlobal - wm->TimeStart()) / ps_r__WallmarkTTL;
 		for (u32 k=0; k<3; k++)
 		{
 			auto& vert = F.vert[k];
@@ -867,36 +896,34 @@ void CKinematics::RenderWallmark(intrusive_ptr<CSkeletonWallmark> wm, FVF::LIT* 
 			if(bone_id[3] != BI_NONE)
 			{
 				w0 = weight[0]; w1 = weight[1]; w2 = weight[2]; w3 = 1.0f - w0 - w1 - w2;
-				bone_instances[bone_id[0]].mRenderTransform.transform_tiny(P0, vert);
-				bone_instances[bone_id[1]].mRenderTransform.transform_tiny(P1, vert);
-				bone_instances[bone_id[2]].mRenderTransform.transform_tiny(P2, vert);
-				bone_instances[bone_id[3]].mRenderTransform.transform_tiny(P3, vert);
+				Instances[bone_id[0]].mRenderTransform.transform_tiny(P0, vert);
+				Instances[bone_id[1]].mRenderTransform.transform_tiny(P1, vert);
+				Instances[bone_id[2]].mRenderTransform.transform_tiny(P2, vert);
+				Instances[bone_id[3]].mRenderTransform.transform_tiny(P3, vert);
 
 				P = (P0 * w0) + (P1 * w1) + (P2 * w2) + (P3 * w3);
 			}
 			else if (bone_id[2] != BI_NONE)
 			{
 				w0 = weight[0]; w1 = weight[1]; w2 = 1.0f - w0 - w1;
-				bone_instances[bone_id[0]].mRenderTransform.transform_tiny(P0, vert);
-				bone_instances[bone_id[1]].mRenderTransform.transform_tiny(P1, vert);
-				bone_instances[bone_id[2]].mRenderTransform.transform_tiny(P2, vert);
+				Instances[bone_id[0]].mRenderTransform.transform_tiny(P0, vert);
+				Instances[bone_id[1]].mRenderTransform.transform_tiny(P1, vert);
+				Instances[bone_id[2]].mRenderTransform.transform_tiny(P2, vert);
 
 				P = (P0 * w0) + (P1 * w1) + (P2 * w2);
 			}
 			else if (bone_id[1] != BI_NONE)
 			{
-				bone_instances[bone_id[0]].mRenderTransform.transform_tiny(P0, vert);
-				bone_instances[bone_id[1]].mRenderTransform.transform_tiny(P1, vert);
+				Instances[bone_id[0]].mRenderTransform.transform_tiny(P0, vert);
+				Instances[bone_id[1]].mRenderTransform.transform_tiny(P1, vert);
 				P.lerp(P0, P1, weight[0]);
 			}
 			else
-				bone_instances[bone_id[0]].mRenderTransform.transform_tiny(P, vert);
+				Instances[bone_id[0]].mRenderTransform.transform_tiny(P, vert);
 
 			wm->XFORM()->transform_tiny(V->p, P);
 			V->t.set(F.uv[k]);
-			aC = iFloor(w * 255.f);
-			clamp(aC, 0, 255);
-			V->color = color_rgba(128, 128, 128, aC);
+			V->color = Color;
 			V++;
 		}
 	}
@@ -928,6 +955,27 @@ int CKinematics::LL_GetBoneGroups(xr_vector<xr_vector<u16> >& groups)
 void CKinematics::StoreVisualMatrix(Fmatrix& world_matrix)
 {
 	PROF_EVENT("StoreVisualMatrix")
+#if RENDER == R_R4
+	if (dwFirstRenderFrame != RDEVICE.dwFrame)
+	{
+		mOldWorldMartrix.set(dwFirstRenderFrame ? mOldWorldMartrixTmp : world_matrix);
+		mOldWorldMartrixTmp.set(world_matrix);
+		RenderHistoryIndex = 1 - RenderHistoryIndex;
+		auto& Current = RenderHistory[RenderHistoryIndex];
+		const auto* Pose = GetWorldRenderPose();
+		const u16 Count = LL_BoneCount();
+		Current.resize(Count);
+		for (u16 Bone = 0; Bone < Count; ++Bone)
+		{
+			Current[Bone] = Pose ? Pose->Skin[Bone] : bone_instances[Bone].mRenderTransform;
+		}
+		if (!dwFirstRenderFrame)
+		{
+			RenderHistory[1 - RenderHistoryIndex] = Current;
+		}
+		dwFirstRenderFrame = RDEVICE.dwFrame;
+	}
+#else
 
 	if (dwFirstRenderFrame != RDEVICE.dwFrame)
 	{
@@ -960,6 +1008,7 @@ void CKinematics::StoreVisualMatrix(Fmatrix& world_matrix)
 
 		dwFirstRenderFrame = RDEVICE.dwFrame;
 	}
+#endif
 }
 
 void CKinematics::BonesHistory_Invalidate()

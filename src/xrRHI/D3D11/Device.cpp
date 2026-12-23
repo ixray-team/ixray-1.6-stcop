@@ -3,6 +3,9 @@
 
 #ifdef IXR_WINDOWS
 #	include "../Drivers/AMDGPUTransferee.h"
+#	include <atomic>
+#	include <wrl/client.h>
+#	include <dxgidebug.h>
 #endif
 
 #ifndef _countof
@@ -10,6 +13,49 @@
 #endif
 
 #define DX11Device ((ID3D11Device*)RawDevice)
+
+#ifdef IXR_WINDOWS
+namespace
+{
+	std::atomic<u32> g_RequestedFrameLatency{0};
+}
+
+void SetD3D11FrameLatency(u32 Limit)
+{
+	g_RequestedFrameLatency.store(Limit, std::memory_order_relaxed);
+}
+
+void InternalDevice11::UpdateFrameLatency()
+{
+	const u32 Limit = g_RequestedFrameLatency.load(std::memory_order_relaxed);
+	if (Limit == LastFrameLatencyRequest)
+	{
+		return;
+	}
+	LastFrameLatencyRequest = Limit;
+
+	Microsoft::WRL::ComPtr<IDXGIDevice1> DxgiDevice;
+	HRESULT Result = HWSwapchain->GetDevice(IID_PPV_ARGS(DxgiDevice.GetAddressOf()));
+	if (SUCCEEDED(Result) && !DefaultFrameLatency)
+	{
+		UINT InitialLimit = 0;
+		Result = DxgiDevice->GetMaximumFrameLatency(&InitialLimit);
+		if (SUCCEEDED(Result))
+		{
+			DefaultFrameLatency = InitialLimit;
+		}
+	}
+	if (SUCCEEDED(Result))
+	{
+		// Restore the device's initial limit explicitly when the override is disabled.
+		Result = DxgiDevice->SetMaximumFrameLatency(Limit == 0 ? *DefaultFrameLatency : Limit);
+	}
+	if (FAILED(Result))
+	{
+		Msg("! Could not set DXGI frame latency to %u (0x%08X)", Limit, u32(Result));
+	}
+}
+#endif
 
 namespace SwapChainSetup
 {
@@ -484,6 +530,10 @@ bool InternalDevice11::CreateD3D11()
 		return false;
 	}
 
+#ifdef IXR_WINDOWS
+	UpdateFrameLatency();
+#endif
+
 	// Initialize texture factory
 	if (!TextureFactory)
 	{
@@ -493,11 +543,13 @@ bool InternalDevice11::CreateD3D11()
 	return true;
 }
 
-void InternalDevice11::ResizeBuffers(u32 Width, u32 Height)
+u32 InternalDevice11::ReleaseBuffersD3D11()
 {
+	u32 DepthReferences = 0;
+	DepthStencilView = nullptr;
 	if (RenderDSV != nullptr)
 	{
-		RenderDSV->Release();
+		DepthReferences = RenderDSV->Release();
 		RenderDSV = nullptr;
 	}
 
@@ -525,18 +577,31 @@ void InternalDevice11::ResizeBuffers(u32 Width, u32 Height)
 		RenderTexture = nullptr;
 	}
 
-	DXGI_MODE_DESC Desc = {};
-	Desc.Width = Width;
-	Desc.Height = Height;
-	Desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-	Desc.RefreshRate.Numerator = 0;
-	Desc.RefreshRate.Denominator = 0;
+	return DepthReferences;
+}
 
-	HRESULT R = ((IDXGISwapChain*)HWSwapchain)->ResizeTarget(&Desc);
-	R_CHK(R);
+void InternalDevice11::ResizeBuffers(u32 Width, u32 Height)
+{
+	currentTopology = static_cast<ERHI_PRIMITIVE_TOPOLOGY>(-1);
+	d3dTopology = D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;
 
-	R = ((IDXGISwapChain*)HWSwapchain)->ResizeBuffers(0, Width, Height, DXGI_FORMAT_UNKNOWN, SwapChainFlags);
-	R_CHK(R);
+	ReleaseBuffersD3D11();
+
+	SDL_Window* Window = g_AppInfo.Window;
+	const bool BorderlessFullscreen = !psDeviceFlags.is(rsFullscreen) && (SDL_GetWindowFlags(Window) & SDL_WINDOW_FULLSCREEN) &&
+		!SDL_GetWindowFullscreenMode(Window);
+	if (!BorderlessFullscreen)
+	{
+		DXGI_MODE_DESC Desc = {};
+		Desc.Width = Width;
+		Desc.Height = Height;
+		Desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+		const HRESULT Result = HWSwapchain->ResizeTarget(&Desc);
+		R_CHK(Result);
+	}
+
+	const HRESULT Result = HWSwapchain->ResizeBuffers(0, Width, Height, DXGI_FORMAT_UNKNOWN, SwapChainFlags);
+	R_CHK(Result);
 
 	UpdateBuffersD3D11();
 }
@@ -580,78 +645,75 @@ void InternalDevice11::DestroyD3D11()
 	PROF_GPU_CTX_DESTROY();
 #endif
 
-	// Clean up texture factory
-	if (TextureFactory)
+	if (HWRenderContext)
 	{
-		xr_delete(TextureFactory);
-		TextureFactory = nullptr;
+		HWRenderContext->ClearState();
 	}
 
-	if (RenderDSV != nullptr)
+	xr_delete(TextureFactory);
+	[[maybe_unused]] const u32 DepthReferences = ReleaseBuffersD3D11();
+	R_ASSERT(!DepthReferences);
+
+	if (g_pAnnotation)
 	{
-		R_ASSERT(!RenderDSV->Release());
-		RenderDSV = nullptr;
+		static_cast<ID3DUserDefinedAnnotation*>(g_pAnnotation)->Release();
+		g_pAnnotation = nullptr;
 	}
 
-	if (RenderSRV != nullptr)
+	if (HWSwapchain)
 	{
-		((ID3D11ShaderResourceView*)RenderSRV)->Release();
-		RenderSRV = nullptr;
+		HWSwapchain->Release();
+		HWSwapchain = nullptr;
 	}
 
-	if (RenderRTV != nullptr)
+	if (HWRenderContext)
 	{
-		((ID3D11RenderTargetView*)RenderRTV)->Release();
-		RenderRTV = nullptr;
+		HWRenderContext->Flush();
+		HWRenderContext->Release();
+		HWRenderContext = nullptr;
 	}
 
-	if (SwapChainRTV != nullptr)
+	if (DX11Device)
 	{
-		((ID3D11RenderTargetView*)SwapChainRTV)->Release();
-		SwapChainRTV = nullptr;
-	}
-
-	if (RenderTexture != nullptr)
-	{
-		((ID3D11Texture2D*)RenderTexture)->Release();
-		RenderTexture = nullptr;
-	}
-
-	bool bHasDebugRender = Core.ParamsData.test(ECoreParams::dxdebug);
-	//if (!bHasDebugRender && g_pGPU != nullptr && !g_pGPU->IsAMD)
-	//{
-	//	g_pGPU->Destroy();
-	//}
-	//else
-	{
-		if (g_pAnnotation != nullptr)
+#ifdef IXR_WINDOWS
+		if (Core.ParamsData.test(ECoreParams::dxdebug))
 		{
-			((ID3DUserDefinedAnnotation*)g_pAnnotation)->Release();
-			g_pAnnotation = nullptr;
+			// ReportLiveObjects emits warnings. Release the queue before reporting live references.
+			Microsoft::WRL::ComPtr<ID3D11InfoQueue> InfoQueue;
+			if (SUCCEEDED(DX11Device->QueryInterface(IID_PPV_ARGS(InfoQueue.GetAddressOf()))))
+			{
+				InfoQueue->SetBreakOnSeverity(D3D11_MESSAGE_SEVERITY_WARNING, false);
+			}
 		}
+#endif
+		DX11Device->Release();
+		RawDevice = nullptr;
+	}
 
-		if (HWRenderContext != nullptr)
+#ifdef IXR_WINDOWS
+	if (Core.ParamsData.test(ECoreParams::dxdebug))
+	{
+		// Resolve dynamically to keep compatibility with older DXGI runtimes.
+		if (HMODULE Dxgi = Platform::LoadLibrary("dxgi"))
 		{
-			((ID3D11DeviceContext*)HWRenderContext)->Release();
-			HWRenderContext = nullptr;
-		}
-
-		if (DX11Device != nullptr)
-		{
-			DX11Device->Release();
-			RawDevice = nullptr;
-		}
-
-		if (HWSwapchain != nullptr)
-		{
-			((IDXGISwapChain*)HWSwapchain)->Release();
-			HWSwapchain = nullptr;
+			xr_scope_exit ReleaseDxgi([Dxgi] { Platform::FreeLibrary(Dxgi); });
+			auto GetDebugInterface = reinterpret_cast<decltype(&DXGIGetDebugInterface1)>(Platform::GetAddress(Dxgi, "DXGIGetDebugInterface1"));
+			Microsoft::WRL::ComPtr<IDXGIDebug> Debug;
+			if (GetDebugInterface && SUCCEEDED(GetDebugInterface(0, IID_PPV_ARGS(Debug.GetAddressOf()))))
+			{
+				Debug->ReportLiveObjects(DXGI_DEBUG_ALL, static_cast<DXGI_DEBUG_RLO_FLAGS>(DXGI_DEBUG_RLO_DETAIL | DXGI_DEBUG_RLO_IGNORE_INTERNAL));
+			}
 		}
 	}
+#endif
 }
 
 void InternalDevice11::Present()
 {
+#ifdef IXR_WINDOWS
+	UpdateFrameLatency();
+#endif
+
 	const bool VSync = psDeviceFlags.test(rsVSync);
 
 	UINT PresentFlags = 0;

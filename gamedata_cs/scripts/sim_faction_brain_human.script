@@ -91,7 +91,10 @@ function faction_brain_human:calculate_expansion_targets()
 	end
 
 	-- Сперва определяем нужно ли нам больше силы
-	self:get_sim_targets_power(relative_power < faction.expansion_level[faction.current_expansion_level].precondition_power)
+	local required_power = faction.expansion_level[faction.current_expansion_level].precondition_power
+	-- Advancement requires a strict advantage. Preserve the endpoint rules for 0 and 1.
+	local tied = relative_power == required_power and required_power > 0 and required_power < 1
+	self:get_sim_targets_power(relative_power < required_power or tied)
 	
 	-- Потом определяем ключевые точки.
 	for i = 1,faction.current_expansion_level do
@@ -199,6 +202,9 @@ end
 
 -- Регистрит таргет смарт. При этом может изменить его капасити
 function faction_brain_human:register_target_point(smart_obj, advance_point, eliminate, no_task)
+	if not self.faction:in_war_cluster(smart_obj) then
+		return
+	end
 	--' Точку невраждебной группировки атаковать нельзя: отряды с такой целью встают перед ней навсегда,
 	--' а задание игроку на ее захват невыполнимо. Когда точка опустеет, она снова станет целью.
 	if sim_board.is_neutral_owner(self.faction.player_name, smart_obj.player_name) then
@@ -319,11 +325,11 @@ function faction_brain_human:init_player_task(target_data)
 	local eliminate_point	= target_data.eliminate
 	local allies_exist 		= target_data.allies_exist == true
 	local smart 			= target_data.smart
-	if self.faction.random_tasks[smart.id] ~= nil or smart.player_name == self.faction.player_name then
+	if self.faction.random_tasks[smart.id] ~= nil or smart.player_name == self.faction.player_name or sim_board.is_neutral_owner(self.faction.player_name, smart.player_name) then
 		return
 	end
 
-	if sim_board.faction_cluster[self.faction.player_name] ~= sim_board.sim_level_cluster[smart.smart_level] then
+	if not self.faction:in_war_cluster(smart) then
 		--printf("  cluster")
 		return
 	end

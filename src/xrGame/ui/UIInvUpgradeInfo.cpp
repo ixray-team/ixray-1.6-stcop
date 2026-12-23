@@ -101,9 +101,12 @@ bool UIInvUpgradeInfo::init_upgrade(Upgrade_type* upgr, CInventoryItem* inv_item
 		{
 			luabind::functor<const char*> cost_func;
 			const char* cost_func_str = "inventory_upgrades.get_upgrade_cost";
-			R_ASSERT2(ai().script_engine().functor(cost_func_str, cost_func), "Failed to get cost");
-			m_cost->SetText(cost_func(m_upgrade->section()));
-			m_cost->Show(true);
+			const bool HasCostFunctor = ai().script_engine().functor(cost_func_str, cost_func);
+			if (HasCostFunctor)
+			{
+				m_cost->SetText(cost_func(m_upgrade->section()));
+			}
+			m_cost->Show(HasCostFunctor);
 		}
 
 		m_prereq->SetText(nullptr);
@@ -145,6 +148,10 @@ bool UIInvUpgradeInfo::init_upgrade(Upgrade_type* upgr, CInventoryItem* inv_item
 			set_result_string("st_upgr_unknown");
 			if (m_cost)
 				m_cost->Show(false);
+			break;
+
+		case inventory::upgrade::ParentBlocked:
+			set_result_string("st_upgr_parents");
 			break;
 
 		case inventory::upgrade::result_e_group:

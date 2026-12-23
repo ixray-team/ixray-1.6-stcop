@@ -335,6 +335,10 @@ function is_dead_one(actor, npc, p)
 	return false
 end
 
+function mil_patrol_body_missing(actor, npc, p)
+	return alife():story_object(tonumber(p[1])) == nil
+end
+
 -- проверка (по story_id) того, что хотя бы один из проверяемых сталкеров мертв
 -- TODO: исправить ситуацию, когда выдается неправильный результат для обьектов, которые
 --       не успели проспавниться.
@@ -552,6 +556,19 @@ end
 
 function talking_or_tutor(actor, npc)
 	return actor:is_talking() or has_alife_info("esc_trader_experienced") or has_alife_info("esc_trader_newbie")
+end
+
+function actor_unobstructed(actor, npc, p)
+	-- A configured height lets dialogue pass over counters and through windows.
+	local Height = p and tonumber(p[1])
+	local Source = Height and npc:position() or npc:center()
+	local Target = Height and actor:position() or actor:center()
+	local Direction = vector():sub(Target, Source)
+	if Height then
+		Source.y = Source.y + Height
+	end
+	local Distance = Direction:magnitude()
+	return Distance < 0.01 or not ray_pick(Source, Direction:normalize(), Distance, rq_target.rqtStatic, npc):query()
 end
 
 function see_actor(actor, npc)
@@ -959,14 +976,14 @@ function pri_follower_see_ambush (actor, npc)
 		return true
 	end
 	
-	for k,v in pairs(gulag.Object) do
-		if v ~= nil and npc:best_enemy() and npc:best_enemy():id() == v:id()
-			then
-				-- printf("[plecha] %s see %s or has enemy %s", utils.to_str(npc), utils.to_str(v), utils.to_str(npc:best_enemy()))
-				return true
-		end
+	local Enemy = npc:best_enemy()
+	if not Enemy then
+		return false
 	end
-	return false
+
+	-- Offline members are represented by true instead of game objects.
+	local Member = gulag.Object[Enemy:id()]
+	return Member ~= nil and Member ~= true
 end
 
 

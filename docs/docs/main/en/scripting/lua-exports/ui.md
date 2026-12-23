@@ -317,6 +317,13 @@ end
 | `CUIListBox:SetItemHeight(h)` | Method | Sets the item height. Arguments `h` (`number`). Implementation `m_def_item_height = h;`. | [UIListBox_script.cpp:41](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrUI/Widgets/UIListBox_script.cpp#L41) |
 | `CUIListBox:SetSelectedIndex(idx)` | Method | Sets the selected item index. Arguments `idx` (`number`). Implementation `SetSelected(GetItemByIDX(idx));`. | [UIListBox_script.cpp:40](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrUI/Widgets/UIListBox_script.cpp#L40) |
 
+### `CUIListBoxItem`
+
+| Call or name | Kind | Description | Registration |
+| --- | --- | --- | --- |
+| `CUIListBoxItem:GetData()` | Method | Returns the engine payload as an integer (slot number, action code, and so on); `0` for script entries. Result `number`. | [UIListBox_script.cpp:67](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrUI/Widgets/UIListBox_script.cpp#L67) |
+| `CUIListBoxItem:GetTAG()` | Method | Returns the entry tag. Result `number`. | [UIListBox_script.cpp:66](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrUI/Widgets/UIListBox_script.cpp#L66) |
+
 ### `CUIListItemEx`
 
 | Call or name | Kind | Description | Registration |
@@ -424,8 +431,12 @@ end
 
 | Call or name | Kind | Description | Registration |
 | --- | --- | --- | --- |
+| `CUIPropertiesBox:AddItem(text)` | Method | Adds an entry to the end and returns the tag the engine assigned. Arguments `text` (`string`). Result `number`. | [UIPropertiesBox_script.cpp:26](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrUI/Widgets/UIPropertiesBox_script.cpp#L26) |
+| `CUIPropertiesBox:AddItem(text, position)` | Method | Adds an entry at `position` and returns its tag. Arguments `text` (`string`), `position` (`number`): an index, or `-2` begin, `-3` center, `-1` end. Result `number`. | [UIPropertiesBox_script.cpp:27](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrUI/Widgets/UIPropertiesBox_script.cpp#L27) |
+| `CUIPropertiesBox:GetItemTagByIdx(index)` | Method | Returns the tag of the entry at `index`, or `4294967295` when the index is out of range. Arguments `index` (`number`). Result `number`. | [UIPropertiesBox_script.cpp:23](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrUI/Widgets/UIPropertiesBox_script.cpp#L23) |
+| `CUIPropertiesBox:GetItemsCount()` | Method | Returns the number of entries in the box. Result `number`. | [UIPropertiesBox_script.cpp:22](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrUI/Widgets/UIPropertiesBox_script.cpp#L22) |
 | `CUIPropertiesBox:GetSelectedItem()` | Method | Returns the selected list item. Result `CUIListBoxItem`. Implementation `return m_UIListWnd.GetSelectedItem();`. | [UIPropertiesBox_script.cpp:21](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrUI/Widgets/UIPropertiesBox_script.cpp#L21) |
-| `CUIPropertiesBox:InitPropertiesBox(pos, size)` | Method | Initializes the properties box. Arguments `pos` (`vector2`), `size` (`vector2`). | [UIPropertiesBox_script.cpp:24](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrUI/Widgets/UIPropertiesBox_script.cpp#L24) |
+| `CUIPropertiesBox:InitPropertiesBox(pos, size)` | Method | Initializes the properties box. Arguments `pos` (`vector2`), `size` (`vector2`). | [UIPropertiesBox_script.cpp:28](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrUI/Widgets/UIPropertiesBox_script.cpp#L28) |
 
 ### `CUIScriptWnd`
 

@@ -346,6 +346,11 @@ function Cmeet_manager:process_use()
 		end
 	elseif t == "self" then
 		if not is_talking then
+			local interaction = {allow = true}
+			SendScriptCallback("npc_before_auto_dialog", self.npc, interaction)
+			if not interaction.allow then
+				return
+			end
 --			printf("MM3 %s start talk", self.npc:name())
 			db.actor:run_talk_dialog(self.npc)
 		end
@@ -430,6 +435,7 @@ function init_meet(npc, ini, section, st, scheme)
 	end
 	
 	st.meet_section = utils.tostring(section)
+	st.AnimationSound = nil
 
 	-- Устанавливаем дефолты
 	local def = {}	
@@ -523,6 +529,7 @@ function init_meet(npc, ini, section, st, scheme)
 		st.meet_dialog		= xr_logic.parse_condlist(npc, section, "meet_dialog", utils.cfg_get_string(ini, section, "meet_dialog", npc, false, "", ""))
 		st.zone				= parse_zone_data(npc, utils.cfg_get_string(ini, section, "zone", npc, false, ""))
 		st.syndata			= parse_syn_data(npc, utils.cfg_get_string(ini, section, "synpairs", npc, false, "", def.syndata))
+		st.AnimationSound = xr_logic.cfg_get_condlist(ini, section, "animation_sound", npc)
 		st.precond			= utils.cfg_get_string(ini, section, "precond", npc, false, "", def.precond)
 		st.abuse			= utils.cfg_get_string(ini, section, "abuse", npc, false, "", def.abuse)
 	end

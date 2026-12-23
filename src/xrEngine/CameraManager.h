@@ -122,6 +122,7 @@ public:
 	IC void					camera_Matrix			(Fmatrix& M){M.set(m_cam_info.r,m_cam_info.n,m_cam_info.d,m_cam_info.p);}
 	void					Update					(const Fvector& P, const Fvector& D, const Fvector& N, float fFOV_Dest, float fASPECT_Dest, float fFAR_Dest, u32 flags);
 	void					UpdateFromCamera		(const CCameraBase* C);
+	static float ApplyFovInertia(float Current, float Target);
 	
 	void					ApplyDevice				(float _viewport_near);
 	static void				ResetPP					();

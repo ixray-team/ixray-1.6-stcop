@@ -41,6 +41,11 @@ IC void CBackend::RenderInstancedIndexed(ERHI_PRIMITIVE_TOPOLOGY topology, u32 b
 		topology = ERHI_PRIMITIVE_TOPOLOGY::CONTROL_POINT_3_PATCH;
 	}
 
+	if (!ApplyVertexLayout())
+	{
+		return;
+	}
+
 	stat.calls++;
 	stat.verts += countV;
 	stat.polys += PC;
@@ -49,7 +54,6 @@ IC void CBackend::RenderInstancedIndexed(ERHI_PRIMITIVE_TOPOLOGY topology, u32 b
 
 	GRHI->ShaderResourceCache->Apply();
 	GRHI->ApplyRenderTargetChange();
-	ApplyVertexLayout();
 	GRHI->StateManager->Apply();
 	
 	//	State manager may alter constants
@@ -75,20 +79,28 @@ IC void CBackend::Render(ERHI_PRIMITIVE_TOPOLOGY topology, u32 baseV, u32 startV
         topology = ERHI_PRIMITIVE_TOPOLOGY::CONTROL_POINT_3_PATCH;
     }
 
+	if (!ApplyVertexLayout())
+	{
+		return;
+	}
+
     stat.calls++;
     stat.verts += countV;
     stat.polys += PC;
 
-    GRHI->SetPrimitiveTopology(topology);
-    GRHI->ShaderResourceCache->Apply();
-    GRHI->ApplyRenderTargetChange();
-    ApplyVertexLayout();
-    GRHI->StateManager->Apply();
-
-    // State manager may alter constants
-    constants.flush();
-
+    ApplyIndexedDrawState(topology);
     GRHI->DrawIndexed(baseV, startV, countV, startI, PC);
+}
+
+ICF void CBackend::ApplyIndexedDrawState(ERHI_PRIMITIVE_TOPOLOGY Topology)
+{
+	GRHI->SetPrimitiveTopology(Topology);
+	GRHI->ShaderResourceCache->Apply();
+	GRHI->ApplyRenderTargetChange();
+	GRHI->StateManager->Apply();
+
+	// The state manager can write constants.
+	constants.flush();
 }
 
 IC void CBackend::Render(ERHI_PRIMITIVE_TOPOLOGY topology, u32 startV, u32 PC)
@@ -101,6 +113,11 @@ IC void CBackend::Render(ERHI_PRIMITIVE_TOPOLOGY topology, u32 startV, u32 PC)
     if (topology == ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_FAN)
         return;
 
+	if (!ApplyVertexLayout())
+	{
+		return;
+	}
+
     stat.calls++;
     stat.verts += 3*PC;
     stat.polys += PC;
@@ -108,7 +125,6 @@ IC void CBackend::Render(ERHI_PRIMITIVE_TOPOLOGY topology, u32 startV, u32 PC)
     GRHI->SetPrimitiveTopology(topology);
     GRHI->ShaderResourceCache->Apply();
 	GRHI->ApplyRenderTargetChange();
-    ApplyVertexLayout();
     GRHI->StateManager->Apply();
     
     // State manager may alter constants
@@ -133,6 +149,7 @@ IC void CBackend::Render_noIA(u32 iVertexCount)
     constants.flush();
     
     GRHI->DrawNoInputAssembly(iVertexCount);
+	m_pInputLayout = nullptr;
 }
 
 IC void CBackend::set_Geometry(SGeometry* _geom)
@@ -143,49 +160,56 @@ IC void CBackend::set_Geometry(SGeometry* _geom)
 	set_Indices(_geom->ib);
 }
 
-IC void CBackend::ApplyVertexLayout()
+IC bool CBackend::ApplyVertexLayout()
 {
 	VERIFY(decl);
-	VERIFY(m_pInputSignature);
+	VERIFY(InputLayoutShader);
 
-	xr_map<ID3DBlob*, ID3DInputLayout*>::iterator	it;
-
-	it = decl->vs_to_layout.find(m_pInputSignature);
-
-	if (it==decl->vs_to_layout.end())
+	auto* Signature = InputLayoutShader->signature._get();
+	const size_t Hash = (reinterpret_cast<uintptr_t>(decl) >> 4) ^ (reinterpret_cast<uintptr_t>(Signature) >> 5);
+	auto& Cached = InputLayoutCache[Hash % InputLayoutCache.size()];
+	if (Cached.Declaration._get() != decl || Cached.Signature._get() != Signature)
 	{
-		ID3DInputLayout* pLayout;
+		ID3DInputLayout* Layout = nullptr;
+		const HRESULT Result = decl->GetOrCreateInputLayout(*InputLayoutShader, vb_stride, Layout);
+		if (FAILED(Result))
+		{
+#if RENDER == R_R4
+			ReportInputLayoutFailure(Result);
+#endif
+			if (Result != E_INVALIDARG)
+			{
+				CHK_DX(Result);
+			}
+			return false;
+		}
+		if (!Layout)
+		{
+			return false;
+		}
 
-		CHK_DX(RDevice->CreateInputLayout
-		(
-			(D3D11_INPUT_ELEMENT_DESC*)decl->dx10_dcl_code.data(),
-			decl->dx10_dcl_code.size(),
-			m_pInputSignature->GetBufferPointer(),
-			m_pInputSignature->GetBufferSize(),
-			&pLayout
-			)
-		);
-
-		it = decl->vs_to_layout.insert(
-			std::pair<ID3DBlob*, ID3DInputLayout*>(m_pInputSignature, pLayout)).first;
+		Cached.Declaration = decl;
+		Cached.Signature = Signature;
+		Cached.Layout = Layout;
 	}
 
-	if ( m_pInputLayout != it->second)
+	if (m_pInputLayout != Cached.Layout)
 	{
-		m_pInputLayout = it->second;
+		m_pInputLayout = Cached.Layout;
 		RContext->IASetInputLayout(m_pInputLayout);
-	}	
+	}
+	return true;
 }
 
 ICF void CBackend::set_VS(ref_vs& _vs)
 {
-	m_pInputSignature = _vs->signature->signature;
+	InputLayoutShader = _vs._get();
 	GRHI->SetShader(_vs->vs, ERHI_SHADER_TYPE::VS);
 }
 
 ICF void CBackend::set_VS(SVS* _vs)
 {
-	m_pInputSignature = _vs->signature->signature;
+	InputLayoutShader = _vs;
 	GRHI->SetShader(_vs->vs, ERHI_SHADER_TYPE::VS);
 }
 

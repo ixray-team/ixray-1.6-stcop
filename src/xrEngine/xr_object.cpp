@@ -14,6 +14,12 @@
 
 #include "xr_collide_form.h"
 
+CObjectList::Objects& CObjectList::get_crows()
+{
+	const bool RenderOwner = std::this_thread::get_id() == m_owner_thread_id;
+	return m_crows[RenderOwner ? 0 : 1];
+}
+
 inline void CObjectList::o_crow		(CObject*	O)
 {
 	Objects& crows				= get_crows();
@@ -98,6 +104,7 @@ void CObject::cNameVisual_set	(shared_str N)
 			{
 				new_k->SetUpdateCallback(old_k->GetUpdateCallback());
 				new_k->SetUpdateCallbackParam(old_k->GetUpdateCallbackParam());
+				new_k->SetWorldPoseCallbacks(old_k->GetWorldPoseCallbacks());
 				old_k->SetParentObjectId(ALife::_OBJECT_ID(-1));
 			}
 		}

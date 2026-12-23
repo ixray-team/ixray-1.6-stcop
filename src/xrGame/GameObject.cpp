@@ -24,6 +24,7 @@
 #include "ai_debug.h"
 #include "../xrEngine/IGame_Level.h"
 #include "Level.h"
+#include "Actor.h"
 #include "../xrPhysics/MathUtils.h"
 #include "game_cl_base_weapon_usage_statistic.h"
 #include "game_cl_mp.h"
@@ -36,6 +37,7 @@
 
 #include "UIWorldSpace.h"
 #include "PHSoundPlayer.h"
+#include "ik/IKLimbsController.h"
 
 extern MagicBox3 MagicMinBox (int iQuantity, const Fvector* akPoint);
 
@@ -637,7 +639,52 @@ u32 CGameObject::new_level_vertex_id			() const
 	Center							(center);
 	center.x						= Position().x;
 	center.z						= Position().z;
-	return							(ai().level_graph().vertex(ai_location().level_vertex_id(),center));
+	const auto& Graph = ai().level_graph();
+	const u32 Id = Graph.vertex(ai_location().level_vertex_id(), center);
+	if (!smart_cast<const CActor*>(this) || !Graph.valid_vertex_id(Id))
+	{
+		return Id;
+	}
+
+	// A missing landing cell may leave only the floor below in this column.
+	const Fvector& Feet = Position();
+	if (std::abs(Graph.vertex_plane_y(Id, Feet.x, Feet.z) - Feet.y) < 2.f)
+	{
+		return Id;
+	}
+
+	const float Cell = Graph.header().cell_size();
+	float BestDistance = Cell * Cell;
+	u32 BestId = Id;
+	for (int X = -1; X <= 1; ++X)
+	{
+		for (int Z = -1; Z <= 1; ++Z)
+		{
+			Fvector Probe = Feet;
+			Probe.x += X * Cell;
+			Probe.z += Z * Cell;
+			Probe.y += 0.5f;
+			if (!Graph.valid_vertex_position(Probe))
+			{
+				continue;
+			}
+
+			const u32 Candidate = Graph.vertex_id(Probe);
+			if (!Graph.valid_vertex_id(Candidate))
+			{
+				continue;
+			}
+
+			const Fvector Point = Graph.vertex_position(Candidate);
+			const float Distance = Point.distance_to_sqr(Feet);
+			if (Distance < BestDistance && std::abs(Point.y - Feet.y) <= 0.5f)
+			{
+				BestDistance = Distance;
+				BestId = Candidate;
+			}
+		}
+	}
+	return BestId;
 }
 
 void CGameObject::update_ai_locations			(bool decrement_reference)
@@ -780,24 +827,83 @@ bool CGameObject::TestServerFlag(u32 Flag) const
 	return					(m_server_flags.test(Flag));
 }
 
+void AttachmentCallback(IKinematics* Kinematics);
+void ActionCallback(IKinematics* Kinematics);
+
+namespace
+{
+	void ApplyPrimaryVisualCallbacks(IKinematics* Kinematics)
+	{
+		auto* Object = static_cast<CObject*>(Kinematics->GetUpdateCallbackParam());
+		if (!Object)
+		{
+			return;
+		}
+		for (auto Callback : static_cast<CGameObject*>(Object)->visual_callbacks())
+		{
+			if (Callback == AttachmentCallback || Callback == ActionCallback)
+			{
+				Callback(Kinematics);
+			}
+		}
+	}
+
+	IKinematics::WorldPoseCallbacks GetWorldPoseCallbacks(CGameObject& Object)
+	{
+		IKinematics::WorldPoseCallbacks Result;
+		for (auto Callback : Object.visual_callbacks())
+		{
+			if (TIKLimbsController::IsPoseOnlyCallback(Callback) && !Result.Pose)
+			{
+				Result.Pose = Callback;
+			}
+			else if (Callback == AttachmentCallback || Callback == ActionCallback)
+			{
+				Result.Primary = ApplyPrimaryVisualCallbacks;
+			}
+			else
+			{
+				// Unknown callbacks must keep the original synchronous ordering.
+				return {};
+			}
+			Result.Full = VisualCallback;
+		}
+		return Result;
+	}
+}
+
+static void UpdatePoseCallbackPolicy(CGameObject& Object)
+{
+	if (auto* Kinematics = PKinematics(Object.Visual()))
+	{
+		Kinematics->SetWorldPoseCallbacks(GetWorldPoseCallbacks(Object));
+	}
+}
+
 void CGameObject::add_visual_callback		(visual_callback *callback)
 {
 	VERIFY						(PKinematics(Visual()));
 	CALLBACK_VECTOR_IT			I = std::find(visual_callbacks().begin(),visual_callbacks().end(),callback);
 	VERIFY						(I == visual_callbacks().end());
 
-	if (m_visual_callback.empty())	SetKinematicsCallback(true);
-//		smart_cast<IKinematics*>(Visual())->Callback(VisualCallback,this);
-	m_visual_callback.push_back	(callback);
+	if (m_visual_callback.empty())
+	{
+		SetKinematicsCallback(true);
+	}
+	m_visual_callback.push_back(callback);
+	UpdatePoseCallbackPolicy(*this);
 }
 
 void CGameObject::remove_visual_callback	(visual_callback *callback)
 {
 	CALLBACK_VECTOR_IT			I = std::find(m_visual_callback.begin(),m_visual_callback.end(),callback);
 	VERIFY						(I != m_visual_callback.end());
-	m_visual_callback.erase		(I);
-	if (m_visual_callback.empty())	SetKinematicsCallback(false);
-//		smart_cast<IKinematics*>(Visual())->Callback(0,0);
+	m_visual_callback.erase(I);
+	if (m_visual_callback.empty())
+	{
+		SetKinematicsCallback(false);
+	}
+	UpdatePoseCallbackPolicy(*this);
 }
 
 void CGameObject::SetKinematicsCallback		(bool set)

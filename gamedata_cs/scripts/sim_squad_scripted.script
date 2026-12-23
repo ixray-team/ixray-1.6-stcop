@@ -25,6 +25,11 @@ function sim_squad_scripted:init_squad(smart)
 	self.sympathy = utils.cfg_get_number(sim_board.squad_ltx, self.settings_id, "sympathy", self, false, nil)
 	self.show_spot = xr_logic.parse_condlist(self, "show_spot", "show_spot", utils.cfg_get_string(sim_board.squad_ltx, self.settings_id, "show_spot", self, false, "", "false"))
 
+	self.allow_exclusive_on_attack = utils.cfg_get_bool(sim_board.squad_ltx, self.settings_id, "allow_exclusive_on_attack", self, false, false)
+	self.attack_home_path = utils.cfg_get_string(sim_board.squad_ltx, self.settings_id, "attack_home_path", self, false, "", nil)
+	self.attack_home_min_radius = utils.cfg_get_number(sim_board.squad_ltx, self.settings_id, "attack_home_min_radius", self, false, nil)
+	self.attack_home_max_radius = utils.cfg_get_number(sim_board.squad_ltx, self.settings_id, "attack_home_max_radius", self, false, nil)
+	self.use_delay_attack = utils.cfg_get_bool(sim_board.squad_ltx, self.settings_id, "use_delay_attack", self, false, true)
 	self.always_walk = utils.cfg_get_bool(sim_board.squad_ltx, self.settings_id, "always_walk", self, false)
 end
 --' Создание чуваков в отряд
@@ -59,13 +64,11 @@ function sim_squad_scripted:create_npc(spawn_smart)
 			abort("INCORRECT npc_spawn_section USED [%s]. You cannot use npc with custom_data in squads", v)
 		end
 
-		local position = base_spawn_position
-		position.x = position.x + math.random(-2,2)
-		position.z = position.z + math.random(-2,2)
+		local position, spawn_lvi = self:member_spawn_position(spawn_smart, base_spawn_position, base_lvi)
 
 		local obj =  alife():create(v,
 									position,
-									base_lvi,
+									spawn_lvi,
 									base_gvi)
 
         obj.squad_id = self.squad_id
@@ -174,7 +177,7 @@ function sim_squad_scripted:check_invulnerability()
 		local npc_st = db.storage[k]
 		if npc_st ~= nil then
 			local npc = npc_st.object
-			if npc:invulnerable() ~= invulnerabilty and utils.cfg_get_bool(npc_st.ini, npc_st.active_section, "invulnerable", npc, false, nil) == nil  then
+			if npc:invulnerable() ~= invulnerability and utils.cfg_get_bool(npc_st.ini, npc_st.active_section, "invulnerable", npc, false, nil) == nil  then
 --				printf("RESET INVULNERABILITY. npc[%s] = [%s]", npc:name(), tostring(invulnerability))
 				npc:invulnerable(invulnerability)
 			end
@@ -258,6 +261,7 @@ function sim_squad_scripted:update()
 		--' Если у нас нет текущей цели - просим выдать нам задание.
 		self:get_next_action()
 	end
+	self:refresh_relation()
 	if not self.items_spawned and self.smart_id ~= nil then
 		self:spawn_box_items(self.smart_id)
 	end

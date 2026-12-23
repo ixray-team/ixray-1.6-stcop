@@ -151,7 +151,9 @@ jobs:
         platform:
           - x64
         config:
+          - Debug
           - RelWithDebInfo
+          - Release
 
     runs-on: ${{ matrix.system }}
 

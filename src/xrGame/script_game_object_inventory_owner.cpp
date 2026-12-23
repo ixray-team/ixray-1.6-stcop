@@ -1199,9 +1199,9 @@ u32 CScriptGameObject::accessible_nearest(const Fvector &position, Fvector &resu
 
 void CScriptGameObject::enable_attachable_item(bool value)
 {
-	if (CAttachableItem* attachable_item = object().cast_attachable_item())
+	if (object().cast_attachable_item())
 	{
-		attachable_item->enable(value);
+		Level().SetAttachmentEnabled(object(), value);
 	}
 	else
 	{
@@ -1211,9 +1211,9 @@ void CScriptGameObject::enable_attachable_item(bool value)
 
 bool CScriptGameObject::attachable_item_enabled() const
 {
-	if (CAttachableItem* attachable_item = object().cast_attachable_item())
+	if (object().cast_attachable_item())
 	{
-		return attachable_item->enabled();
+		return Level().AttachmentEnabled(object());
 	}
 
 	ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError, "CAttachableItem : cannot access class member attachable_item_enabled!");
@@ -2442,6 +2442,18 @@ void CScriptGameObject::SetWeight(float w)
 	else
 	{
 		ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError, "CSciptEntity : cannot access class member SetWeight!");
+	}
+}
+
+void CScriptGameObject::SetCost(u32 Value)
+{
+	if (CInventoryItem* InventoryItem = object().cast_inventory_item())
+	{
+		InventoryItem->setCost(Value);
+	}
+	else
+	{
+		ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError, "CSciptEntity : cannot access class member SetCost!");
 	}
 }
 

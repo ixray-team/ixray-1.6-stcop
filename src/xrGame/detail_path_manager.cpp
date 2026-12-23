@@ -66,33 +66,30 @@ bool CDetailPathManager::valid			(const Fvector &position) const
 
 Fvector CDetailPathManager::direction() const
 {
-	if ((m_path.size() < 2) || (m_path.size() <= m_current_travel_point + 1))
-		return				(Fvector().set(0,0,1));
-	
-	Fvector					direction;
-	direction.sub			(m_path[m_current_travel_point + 1].position, m_path[m_current_travel_point].position);
+	Fvector Direction;
+	if (!try_get_direction(Direction))
+	{
+		Direction.set(0.f, 0.f, 1.f);
+	}
 
-	if (direction.square_magnitude() < EPS_L)
-		direction.set		(0.f,0.f,1.f);
-	else
-		direction.normalize	();
-
-	return					(direction);
+	return Direction;
 }
 
-bool CDetailPathManager::try_get_direction(Fvector& direction) const
+bool CDetailPathManager::try_get_direction(Fvector& Direction) const
 {
-	if ((m_path.size() < 2) || (m_path.size() <= m_current_travel_point + 1))
-		return				false;
-	
-	direction.sub			(m_path[m_current_travel_point + 1].position, m_path[m_current_travel_point].position);
+	if (m_path.size() < 2 || m_current_travel_point >= m_path.size() - 1)
+	{
+		return false;
+	}
 
-	if (direction.square_magnitude() < EPS_L)
-		return				false;
-	else
-		direction.normalize	();
+	Direction.sub(m_path[m_current_travel_point + 1].position, m_path[m_current_travel_point].position);
+	if (Direction.square_magnitude() < EPS_L)
+	{
+		return false;
+	}
 
-	return					true;
+	Direction.normalize();
+	return true;
 }
 
 void CDetailPathManager::build_path(const xr_vector<u32>& LevelPath, u32 IntermediateIndex)

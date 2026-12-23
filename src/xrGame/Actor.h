@@ -154,6 +154,7 @@ public:
 
 	// Render
 	virtual void						renderable_Render			();
+	void CollectShadowVisuals(const ShadowVisualSink& Submit) override;
 	virtual bool						renderable_ShadowGenerate	();
 	virtual	void						feel_sound_new				(CObject* who, int type, CSound_UserDataPtr user_data, const Fvector& position, float power);
 	virtual	Feel::Sound*				dcast_FeelSound				()	{ return this;	}
@@ -247,6 +248,8 @@ public:
 	virtual	void OnPlayHeadShotParticle (NET_Packet P);
 
 	virtual void						Die				(CObject* who);
+	bool IsWaitingForLevelStart() const;
+	bool IsProtectedFromCreatures() const;
 	virtual	void						Hit				(SHit* pHDS);
 	virtual	void						PHHit			(SHit &H);
 	virtual float						CalcHitDamage	(SHit* pHDS);
@@ -483,6 +486,16 @@ public:
 	// callback на анимации модели актера
 	void					SetCallbacks		();
 	void					ResetCallbacks		();
+	float WorldGesture = 0.f;
+	void UpdateWorldAim();
+	Fvector WorldCameraTarget();
+	Fvector WorldAimRotation = zero_vel;
+	static void _BCL ClavicleCallback(CBoneInstance* Bone);
+	static void _BCL LeftClavicleCallback(CBoneInstance* Bone);
+	u16 WorldAimShoulder = BI_NONE;
+	u16 WorldAimItem = u16(-1);
+	static void _BCL WristCallback(CBoneInstance* Bone);
+	static void _BCL ThumbCallback(CBoneInstance* Bone);
 	static void		_BCL	Spin0Callback		(CBoneInstance*);
 	static void		_BCL	Spin1Callback		(CBoneInstance*);
 	static void		_BCL	ShoulderCallback	(CBoneInstance*);
@@ -1000,18 +1013,34 @@ public:
 			void			DisableHitMarks(bool disable)		{m_disabled_hitmarks = disable;};
 			bool			DisableHitMarks()					{return m_disabled_hitmarks;};
 
-			void			set_inventory_disabled (bool is_disabled) { m_inventory_disabled = is_disabled; }
-			bool			inventory_disabled () const { return m_inventory_disabled; }
-			void			set_pda_disabled(bool is_disabled) { m_pda_disabled = is_disabled; }
-			bool			pda_disabled() const { return m_pda_disabled; }
+	// Lua setters own only the script bit. Queries include all active restrictions.
+	void set_inventory_disabled(bool Disabled, EMenuBlock Source = EMenuBlock::Script)
+	{
+		InventoryBlocks.set(static_cast<u8>(Source), Disabled);
+	}
+
+	void set_pda_disabled(bool Disabled, EMenuBlock Source = EMenuBlock::Script)
+	{
+		PdaBlocks.set(static_cast<u8>(Source), Disabled);
+	}
+
+	void SetMenusBlocked(EMenuBlock Source, bool Blocked)
+	{
+		set_inventory_disabled(Blocked, Source);
+		set_pda_disabled(Blocked, Source);
+	}
+
+	bool inventory_disabled() const { return InventoryBlocks.get() != 0; }
+	bool pda_disabled() const { return PdaBlocks.get() != 0; }
+
 			void			set_use_disabled(bool is_disabled) { m_use_disabled = is_disabled; }
 			virtual IInputReceiver* GetIIR() override { return this; }
 private:
 			void			set_state_box(u32	mstate);
 private:
 	bool					m_disabled_hitmarks;
-	bool					m_inventory_disabled;
-	bool					m_pda_disabled;
+	Flags8 InventoryBlocks{};
+	Flags8 PdaBlocks{};
 	bool					m_use_disabled;
 //static CPhysicsShell		*actor_camera_shell;
 
@@ -1085,7 +1114,6 @@ public:
 	bool PsiBlockFailed = false;
 
 	bool ControllerInputBlocked = false;
-	bool ControllerDisabledPda = false;
 	bool ControllerDisabledUse = false;
 
 	bool IsActorBurning();

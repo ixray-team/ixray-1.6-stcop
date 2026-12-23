@@ -14,6 +14,7 @@
 // refs
 struct		lua_State;
 class dx10ConstantBuffer;
+struct LevelSurfaceHit;
 class CSVGStorage;
 
 // defs
@@ -113,7 +114,13 @@ private:
 
 	// misc
 	xrCriticalSection creationGuard;
+#if RENDER == R_R4
+	xr_atomic_u32 ScopeMaskElements{0};
+#endif
 public:
+#if RENDER == R_R4
+	bool HasScopeMaskElements() const { return ScopeMaskElements.load(std::memory_order_acquire) != 0; }
+#endif
 	CTextureDescrMngr									m_textures_description;
 	xr_vector<std::pair<shared_str,RHIShaderConstant::Setup*> >	v_constant_setup;
 	lua_State*											LSVM;
@@ -237,6 +244,32 @@ public:
 	SGeometry*		CreateGeom				(u32 FVF				, IRHIBuffer* vb, IRHIBuffer* ib);
 	void			DeleteGeom				(const SGeometry* VS		);
 	void			DeferredLoad			(bool E)					{ bDeferredLoad=E;	}
+private:
+	using TextureMap = xr_map<xr_string, xr_string>;
+	struct LevelMaterial
+	{
+		u32 Index;
+		xr_string ShaderName;
+		xr_string Textures;
+	};
+
+	TextureMap Profiles;
+	TextureMap Active;
+	xr_string LevelPrefix;
+	xr_vector<LevelMaterial> Materials;
+	void RefreshProfiles();
+	void ReloadTextures(const TextureMap* Previous);
+	xr_string ResolveMaterial(const LevelMaterial& Material) const;
+
+public:
+	void ApplyTextureProfiles(const TextureMap& Overrides);
+	void DrawLevelMaterial(u32 Index, const LevelSurfaceHit& Hit);
+	void DrawSurfaceMaterial(const char* ShaderName, const char* Textures, const LevelSurfaceHit& Hit);
+	void BeginLevelProfiles();
+	void EndLevelProfiles();
+	Shader* CreateLevelShader(u32 Index, const char* Name, const char* Textures);
+	const char* ResolveTexture(const char* Name) const;
+	void ReloadTextures();
 	void			DeferredUpload			();
 	void			DeferredUnload			();
 	void			Evict					();

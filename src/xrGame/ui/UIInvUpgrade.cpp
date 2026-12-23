@@ -229,8 +229,7 @@ void UIUpgrade::Update()
 
 	if (m_point != nullptr)
 	{
-		static const bool enable3DIcons = EngineExternal()[EEngineExternalGame::Enable3DIcons];
-		m_point->Show(get_upgrade()->get_highlight() && !enable3DIcons);
+		m_point->Show(get_upgrade()->get_highlight() && !m_parent_wnd->Uses3DPreview());
 	}
 }
 
@@ -511,6 +510,7 @@ void UIUpgrade::update_item(CInventoryItem* inv_item)
 			m_state_lock = false;
 			break;
 		}
+		case inventory::upgrade::ParentBlocked:
 		case inventory::upgrade::result_e_group:
 		{
 			m_item->SetTextureColor(color_rgba(255, 255, 255, 255));

@@ -7,6 +7,7 @@
 #include "InfoPortionDefs.h"
 #include "pda_space.h"
 #include "attachment_owner.h"
+#include "../xrEngine/IRenderable.h"
 #include "../xrScripts/script_space_forward.h"
 #include "character_info.h"
 #include "inventory_space.h"
@@ -148,7 +149,7 @@ protected:
 
 	bool m_bAllowTalk = true;
 	bool m_bAllowTrade = true;
-	bool m_bAllowInvUpgrade;
+	bool m_bAllowInvUpgrade = false;
 	bool m_bHeadRotate = true;
 
 	u16	m_tmp_active_slot_num = NO_ACTIVE_SLOT;
@@ -221,6 +222,8 @@ protected:
 
 public:
 	virtual void renderable_Render();
+	void CollectInventoryShadowVisuals(const IRenderable::ShadowVisualSink& Submit, bool ActorInventory);
+	xr_array<CInventoryItem*, 4> GetRenderedItems(bool ActorInventory) const;
 	virtual void OnItemTake(CInventoryItem* inventory_item);
 
 	virtual void OnItemBelt(CInventoryItem* inventory_item, const SInvItemPlace& previous_place);

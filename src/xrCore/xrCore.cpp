@@ -10,6 +10,7 @@
 #endif
 
 #include "xrCore.h"
+#include "FullCommandLine.h"
 #include "discord/discord.h"
 #include "stack_string.h"
 #include "ECS/EntityManager.h"
@@ -45,6 +46,21 @@ char g_application_path[256];
 
 extern xr_hash_map<xr_string, CInifile*>* cached_ini_map;
 
+const char* FullCommandLine()
+{
+#ifdef IXR_WINDOWS
+	static const std::string CommandLine = []
+	{
+		std::string Value = GetCommandLineA();
+		_strlwr_s(Value.data(), Value.size() + 1);
+		return Value;
+	}();
+	return CommandLine.c_str();
+#else
+	return Core.Params;
+#endif
+}
+
 void xrCore::_initialize	(const char* _ApplicationName, xrLogger::LogCallback cb, bool init_fs, const char* fs_fname)
 {
 	PROF_EVENT("xrCore::_initialize");
@@ -58,8 +74,8 @@ void xrCore::_initialize	(const char* _ApplicationName, xrLogger::LogCallback cb
 #ifdef IXR_WINDOWS
         CoInitializeEx	(nullptr, COINIT_MULTITHREADED);
 
-		xr_strcpy			(Params,sizeof(Params),GetCommandLineA());
-		_strlwr_s			(Params,sizeof(Params));
+		// Preserve the bounded legacy field for callers that depend on its layout.
+		strncpy_s(Params, sizeof(Params), FullCommandLine(), _TRUNCATE);
 
 		LoadParams();
 #endif
@@ -172,3 +188,4 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD ul_reason_for_call, LPVOID lpvRese
     return true;
 }
 #endif
+

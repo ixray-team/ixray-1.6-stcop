@@ -1,5 +1,6 @@
 #include "StdAfx.h"
 #include "EliteDetector.h"
+#include "WorldTorso.h"
 #include "player_hud.h"
 #include "../Include/xrRender/UIRender.h"
 #include "../../xrUI/UIXmlInit.h"
@@ -16,7 +17,42 @@ CEliteDetector::CEliteDetector()
 void CEliteDetector::Load(const char* section)
 {
 	inherited::Load(section);
+	HasWorldScreen = WorldTorso::IsConfigured() && pSettings->line_exist(section, "world_ui_position") &&
+		pSettings->line_exist(section, "world_ui_rotation") && pSettings->line_exist(section, "world_ui_size");
+	if (HasWorldScreen)
+	{
+		WorldScreenSize = pSettings->r_fvector2(section, "world_ui_size");
+		WorldScreenOffset.setHPB(VPUSH(pSettings->r_fvector3(section, "world_ui_rotation")));
+		WorldScreenOffset.translate_over(pSettings->r_fvector3(section, "world_ui_position"));
+	}
 	m_ui_xml_tag = READ_IF_EXISTS(pSettings, r_string, section, "ui_xml_tag", m_ui_xml_tag);
+}
+
+void CEliteDetector::RenderWorldScreen()
+{
+	if (!HasWorldScreen || !m_ui || !IsWorking() || IsHidden() || IsHiding() || !H_Parent())
+	{
+		return;
+	}
+	Fmatrix Screen;
+	Screen.mul_43(XFORM(), WorldScreenOffset);
+	Fvector ToEye;
+	ToEye.sub(Device.vCameraPosition, Screen.c);
+	if (Screen.k.dotproduct(ToEye) <= 0.f)
+	{
+		return;
+	}
+	// HUD layouts can use different physical dimensions for the same display.
+	const Fvector2 Size = ui().WorkAreaSize();
+	if (Size.x <= EPS || Size.y <= EPS)
+	{
+		return;
+	}
+	Screen.i.mul(WorldScreenSize.x / Size.x);
+	Screen.j.mul(WorldScreenSize.y / Size.y);
+	ui().DrawAt(Screen, H_Parent()->Position(), H_Parent()->XFORM().k);
+	UIRender->CacheSetXformWorld(Fidentity);
+	UIRender->CacheSetCullMode(ERHI_CULLMODE::BACK);
 }
 
 void CEliteDetector::CreateUI()
@@ -160,15 +196,17 @@ void CUIArtefactDetectorElite::Draw()
 {
 	Fmatrix	LM;
 	GetUILocatorMatrix(LM);
+	DrawAt(LM, Device.vCameraPosition, Device.vCameraDirection);
+}
 
+void CUIArtefactDetectorElite::DrawAt(const Fmatrix& LM, const Fvector& Origin, const Fvector& Direction)
+{
 	IUIRender::ePointType bk = UI().m_currentPointType;
 
 	UI().m_currentPointType = IUIRender::pttLIT;
 
 	UIRender->CacheSetXformWorld(LM);
 	UIRender->CacheSetCullMode(ERHI_CULLMODE::NONE);
-
-	CUIWindow::Draw();
 
 	Fvector2 wrk_sz = m_wrk_area->GetWndSize();
 	Fvector2 rp;
@@ -177,12 +215,14 @@ void CUIArtefactDetectorElite::Draw()
 	Fmatrix	M, Mc;
 	float h = 0.0f, p = 0.0f;
 
-	Device.vCameraDirection.getHP(h, p);
+	Direction.getHP(h, p);
 	Mc.setHPB(h, 0.0f, 0.0f);
-	Mc.c.set(Device.vCameraPosition);
+	Mc.c.set(Origin);
 	M.invert(Mc);
 
 	UI().ScreenFrustumLIT().CreateFromRect(Frect().set(rp.x, rp.y, wrk_sz.x, wrk_sz.y));
+
+	CUIWindow::Draw();
 
 	for (const auto& item : m_items_to_draw)
 	{
@@ -200,6 +240,10 @@ void CUIArtefactDetectorElite::Draw()
 		pos.set(pt3d.x, -pt3d.z);
 		pos.sub(rp);
 
+		if (Device.dwFrame % 30 == 0 && READ_IF_EXISTS(pSettings, r_bool, "world_torso", "trace", false))
+		{
+			Msg("* [world_torso] radar %.4f %.4f bounds %.4f %.4f", pos.x, pos.y, wrk_sz.x, wrk_sz.y);
+		}
 		item.pStatic->SetWndPos(pos);
 		item.pStatic->Draw();
 	}

@@ -2,6 +2,10 @@
 #include "magic_box3.h"
 #include "magic_minimize_nd.h"
 
+#if defined(_M_X64) || defined(__SSE__)
+#include <xmmintrin.h>
+#endif
+
 class PointArray
 {
 public:
@@ -57,6 +61,45 @@ static Fvector GetColumn(Fmatrix &self, const u32 &index)
 }
 
 //----------------------------------------------------------------------------
+namespace
+{
+	void RotatedBounds(const Fmatrix& Rotation, const Fvector* Points, int Count, Fvector& Minimum, Fvector& Maximum)
+	{
+#if defined(_M_X64) || defined(__SSE__)
+		// Evaluate all three axes together. Rotation has no translation.
+		const __m128 X = _mm_loadu_ps(Rotation.m[0]);
+		const __m128 Y = _mm_loadu_ps(Rotation.m[1]);
+		const __m128 Z = _mm_loadu_ps(Rotation.m[2]);
+		__m128 Lower = _mm_set1_ps(flt_max);
+		__m128 Upper = _mm_set1_ps(-flt_max);
+		for (int Index = 0; Index < Count; ++Index)
+		{
+			const Fvector& Point = Points[Index];
+			const __m128 XY = _mm_add_ps(_mm_mul_ps(X, _mm_set1_ps(Point.x)), _mm_mul_ps(Y, _mm_set1_ps(Point.y)));
+			const __m128 Value = _mm_add_ps(XY, _mm_mul_ps(Z, _mm_set1_ps(Point.z)));
+			Lower = _mm_min_ps(Value, Lower);
+			Upper = _mm_max_ps(Value, Upper);
+		}
+
+		float Values[4];
+		_mm_storeu_ps(Values, Lower);
+		Minimum.set(Values[0], Values[1], Values[2]);
+		_mm_storeu_ps(Values, Upper);
+		Maximum.set(Values[0], Values[1], Values[2]);
+#else
+		Rotation.transform_tiny(Minimum, Points[0]);
+		Maximum = Minimum;
+		for (int Index = 1; Index < Count; ++Index)
+		{
+			Fvector Value;
+			Rotation.transform_tiny(Value, Points[Index]);
+			Minimum.min(Value);
+			Maximum.max(Value);
+		}
+#endif
+	}
+}
+
 static float Volume (const float* afAngle, void* pvUserData)
 {
     int iQuantity = ((PointArray*)pvUserData)->m_iQuantity;
@@ -70,29 +113,8 @@ static float Volume (const float* afAngle, void* pvUserData)
     Fmatrix kRot;
     FromAxisAngle(kRot,kAxis,afAngle[2]);
 
-	Fvector  kMin;
-	kRot.transform_tiny(kMin,akPoint[0]);
-	Fvector  kMax = kMin;
-    for (int i = 1; i < iQuantity; i++)
-    {
-        Fvector kTest;
-		kRot.transform_tiny(kTest,akPoint[i]);
-
-        if ( kTest.x < kMin.x )
-            kMin.x = kTest.x;
-        else if ( kTest.x > kMax.x )
-            kMax.x = kTest.x;
-
-        if ( kTest.y < kMin.y )
-            kMin.y = kTest.y;
-        else if ( kTest.y > kMax.y )
-            kMax.y = kTest.y;
-
-        if ( kTest.z < kMin.z )
-            kMin.z = kTest.z;
-        else if ( kTest.z > kMax.z )
-            kMax.z = kTest.z;
-    }
+	Fvector kMin, kMax;
+	RotatedBounds(kRot, akPoint, iQuantity, kMin, kMax);
 
     float fVolume = (kMax.x-kMin.x)*(kMax.y-kMin.y)*(kMax.z-kMin.z);
     return fVolume;
@@ -109,29 +131,8 @@ static void MinimalBoxForAngles (int iQuantity, const Fvector* akPoint,
     Fmatrix		kRot;
     FromAxisAngle(kRot,kAxis,afAngle[2]);
 
-    Fvector kMin;
-	kRot.transform_tiny(kMin,akPoint[0]);
-    Fvector kMax = kMin;
-    for (int i = 1; i < iQuantity; i++)
-    {
-        Fvector kTest;
-		kRot.transform_tiny(kTest,akPoint[i]);
-
-        if ( kTest.x < kMin.x )
-            kMin.x = kTest.x;
-        else if ( kTest.x > kMax.x )
-            kMax.x = kTest.x;
-
-        if ( kTest.y < kMin.y )
-            kMin.y = kTest.y;
-        else if ( kTest.y > kMax.y )
-            kMax.y = kTest.y;
-
-        if ( kTest.z < kMin.z )
-            kMin.z = kTest.z;
-        else if ( kTest.z > kMax.z )
-            kMax.z = kTest.z;
-    }
+	Fvector kMin, kMax;
+	RotatedBounds(kRot, akPoint, iQuantity, kMin, kMax);
 
     Fvector kMid = Fvector().add(kMax,kMin).mul(0.5f);
     Fvector kRng = Fvector().sub(kMax,kMin).mul(0.5f);

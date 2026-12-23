@@ -2,6 +2,7 @@
 #include "HUDManager.h"
 #include "HUDTarget.h"
 #include "Actor.h"
+#include "EliteDetector.h"
 #include "../xrEngine/IGame_Level.h"
 #include "../xrEngine/xr_input.h"
 #include "GamePersistent.h"
@@ -19,7 +20,10 @@
 #include "../../xrUI/UIFontDefines.h"
 #include "../../xrUI/UIHelper.h"
 
-extern CUIGameCustom* CurrentGameUI() {return HUD().GetGameUI();}
+CUIGameCustom* CurrentGameUI()
+{
+	return g_hud ? HUD().GetGameUI() : nullptr;
+}
 
 //--------------------------------------------------------------------
 CHUDManager::CHUDManager() : pUIGame(nullptr), m_pHUDTarget(new CHUDTarget())
@@ -180,6 +184,14 @@ void  CHUDManager::RenderUI()
 		if(pUIGame)
 		{
 			xrCriticalSectionGuard guard(&ui_lock);
+			auto* View = g_pGameLevel ? g_pGameLevel->CurrentViewEntity() : nullptr;
+			if (auto* Owner = View ? View->cast_actor() : nullptr; Owner && !Owner->HUDview() && Owner->g_Alive())
+			{
+				if (auto* Detector = smart_cast<CEliteDetector*>(Owner->GetDevice(true)))
+				{
+					Detector->RenderWorldScreen();
+				}
+			}
 			pUIGame->Render();
 		}
 

@@ -3918,9 +3918,25 @@
                 <next>12</next>
                 <next>1111</next>
                 <next>1112</next>
+                <next>13</next>
+            </phrase>
+            <phrase id="13">
+                <text>dm_wounded_general</text>
+                <has_info>zat_b53_thanks_dialog_end</has_info>
+                <precondition>dialogs.is_wounded</precondition>
+                <next>131</next>
+                <next>112</next>
+                <next>113</next>
+            </phrase>
+            <phrase id="131">
+                <text>dm_wounded_medkit</text>
+                <precondition>dialogs.actor_have_medkit</precondition>
+                <action>dialogs.transfer_medkit</action>
+                <action>dialogs.break_dialog</action>
             </phrase>
             <phrase id="12">
                 <text>zat_b53_artefact_hunter_1_gathering_artefacts_12</text>
+                <precondition>dialogs.is_not_wounded</precondition>
                 <has_info>zat_b53_thanks_dialog_end</has_info>
             </phrase>
             <phrase id="1112">

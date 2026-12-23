@@ -48,8 +48,6 @@ class CLevelTool: public CToolCustom
 	void UpdateProperties();
 	void UpdateObjectList();
 
-	HANDLE mtPropObj = nullptr;
-	static void mtUpdateProperties(void*);
 	xr_vector<IViewport*> Viewlist;
 
 public:

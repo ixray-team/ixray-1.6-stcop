@@ -35,6 +35,9 @@ public:
 	virtual	void				add_border					(u32 start_vertex_id, u32 dest_vertex_id) const;
 	virtual	void				remove_border				() const;
 
+	static constexpr u32 ObstacleSearchLimit = 4096;
+	u32 LevelPathIterationLimit(u32 Limit) const override;
+
 	IC	const obstacles_query	&static_query				() const
 	{
 		VERIFY					(!applied());

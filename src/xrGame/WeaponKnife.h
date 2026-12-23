@@ -18,7 +18,8 @@ protected:
 
 	virtual void		OnAnimationEnd				(u8 state);
 	virtual void		OnMotionMark				(u8 state, const motion_marks&);
-			void		OnKnifeStrike				();
+			float		StrikeRange					();
+			void		OnKnifeStrike				(u8 state);
 	virtual void		OnStateSwitch				(u8 S);
 
 	virtual void		UpdateCL					();

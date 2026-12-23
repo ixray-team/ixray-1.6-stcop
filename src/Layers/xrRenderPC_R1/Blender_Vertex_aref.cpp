@@ -90,6 +90,11 @@ void	CBlender_Vertex_aref::Compile(CBlender_Compile& C)
 	} 
 	else 
 	{
+		if (C.iElement <= SE_R1_LSPOT)
+		{
+			ApplyR1DXT1Correction(C);
+		}
+
 		switch (C.iElement)
 		{
 		case SE_R1_NORMAL_HQ:

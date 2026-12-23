@@ -13,6 +13,7 @@
 #include "game_object_space.h"
 #include "stalker_movement_manager_smart_cover.h"
 #include "Inventory.h"
+#include "Weapon.h"
 #include "../xrScripts/script_callback_ex.h"
 
 void CStalkerAnimationManager::play_delayed_callbacks	()
@@ -181,11 +182,50 @@ IC	void CStalkerAnimationManager::play_head()
 
 IC	void CStalkerAnimationManager::play_torso()
 {
-	torso().animation(assign_torso_animation());
+	MotionID Motion = assign_torso_animation();
+	if (!Motion)
+	{
+		// A missing strap transition cannot complete through a looping idle pose.
+		if (torso().need_update())
+		{
+			torso().on_animation_end();
+		}
+		const auto State = object().movement().body_state();
+		Motion = DefaultTorsoAnimation(0, State);
+		if (!Motion && State != eBodyStateStand)
+		{
+			Motion = DefaultTorsoAnimation(0, eBodyStateStand);
+		}
+		if (!Motion)
+		{
+			torso().reset();
+			return;
+		}
+	}
+
+	torso().animation(Motion);
 	torso().play(m_skeleton_animated, torso_play_callback, false, false);
 
 	if (torso().m_just_started)
-		object().OnAnimationChangeTorso(assign_torso_animation(), true, true, false, false);
+	{
+		object().OnAnimationChangeTorso(torso().animation(), true, true, false, false);
+	}
+
+	// A shorter torso cycle must not restart while the weapon is still reloading.
+	auto* Item = object().inventory().ActiveItem();
+	auto* Weapon = Item ? Item->cast_weapon() : nullptr;
+	auto* Blend = torso().blend();
+	if (Weapon && Weapon->GetState() == CWeapon::eReload && !Weapon->IsTriStateReload() &&
+		Weapon->m_bStopAtEndAnimIsRunning && Weapon->m_startedMotionState == CWeapon::eReload &&
+		Blend && Blend->stop_at_end && Blend->motionID == torso().animation() && !torso().need_update())
+	{
+		const u32 Duration = Weapon->m_dwMotionEndTm - Weapon->m_dwMotionStartTm;
+		if (Duration)
+		{
+			Blend->speed = 0.f;
+			Blend->SetPhase(std::min(1.f, float(Device.dwTimeGlobal - Weapon->m_dwMotionStartTm) / float(Duration)));
+		}
+	}
 }
 
 void CStalkerAnimationManager::play_legs()
@@ -231,16 +271,19 @@ void CStalkerAnimationManager::update_impl					()
 	if (play_script())
 	{
 		IsGlobalOrScriptPlaying = true;
+		Standing = true;
 		return;
 	}
 
 	if (play_global())
 	{
 		IsGlobalOrScriptPlaying = true;
+		Standing = true;
 		return;
 	}
 
 	IsGlobalOrScriptPlaying = false;
+	UpdateStanding();
 
 	play_head				();
 	play_torso				();

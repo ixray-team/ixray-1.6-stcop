@@ -538,7 +538,7 @@ function sim_squad_scripted:check_invulnerability()
             local npc_st = db.storage[currentId]
             if npc_st ~= nil then
                 local npc = npc_st.object
-                if npc:invulnerable() ~= invulnerabilty and utils.cfg_get_string(npc_st.ini, npc_st.active_section, "invulnerable", npc, false, "", nil) == nil then
+                if npc:invulnerable() ~= invulnerability and utils.cfg_get_string(npc_st.ini, npc_st.active_section, "invulnerable", npc, false, "", nil) == nil then
                     npc:invulnerable(invulnerability)
                 end
             end
@@ -1088,6 +1088,15 @@ end
 
 function sim_squad_scripted:get_current_task()
 	return PROF_EVENT_CLOSURE("get_current_task", function()
+        if not self.base_restrictions_applied and is_squad_monster[self.player_id]
+            and not (self.action_condlist and next(self.action_condlist)) then
+            local restrictions = simulation_objects.get_base_path_restrictions()
+            if restrictions then
+                restrictions:apply(self)
+                self.base_restrictions_applied = true
+            end
+        end
+
         local target = self.assigned_target_id and alife():object(self.assigned_target_id)
         if target then
             -- ALife requests the movement task before the squad revalidates its target.

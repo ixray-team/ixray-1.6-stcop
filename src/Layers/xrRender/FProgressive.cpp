@@ -107,6 +107,26 @@ void FProgressive::Render	(float LOD)
 #endif
 }
 
+#if RENDER == R_R4
+bool FProgressive::GetShadowDraw(float Lod, SGeometry*& Geometry, u32& BaseVertex, u32& VertexCount, u32& FirstIndex, u32& PrimitiveCount) const
+{
+	const auto* Windows = m_fast ? xSWI : &nSWI;
+	if (!(Lod >= 0.f) || !Windows || !Windows->count)
+	{
+		return false;
+	}
+	const auto LodIndex = iFloor((1.f - clampr(Lod, 0.f, 1.f)) * float(Windows->count - 1) + 0.5f);
+	const auto& Window = Windows->sw[LodIndex];
+	const IRender_Mesh* Mesh = m_fast ? m_fast : static_cast<const IRender_Mesh*>(this);
+	Geometry = Mesh->rm_geom._get();
+	BaseVertex = Mesh->vBase;
+	VertexCount = Window.num_verts;
+	FirstIndex = Mesh->iBase + Window.offset;
+	PrimitiveCount = Window.num_tris;
+	return true;
+}
+#endif
+
 #define PCOPY(a)	a = pFrom->a
 void	FProgressive::Copy	(dxRender_Visual *pSrc)
 {

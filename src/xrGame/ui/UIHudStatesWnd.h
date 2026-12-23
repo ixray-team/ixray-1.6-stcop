@@ -129,6 +129,7 @@ private:
 	string32			m_adaptive_total_separator = "/";
 	CUIStatic*			m_ui_fire_mode_icon = nullptr;
 	CUIStatic*			m_ui_caliber_text = nullptr;
+	CUIStatic* GadgetText = nullptr;
 	CUIStatic*			m_ui_caliber_icon = nullptr;
 
 	CUIHudGroupCatalog*		m_hud_group_catalog = nullptr;

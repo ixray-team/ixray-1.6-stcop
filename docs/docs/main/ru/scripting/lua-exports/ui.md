@@ -317,6 +317,13 @@ end
 | `CUIListBox:SetItemHeight(h)` | Метод | Задаёт предмета высоту. Аргументы `h` (`number`). Реализация `m_def_item_height = h;`. | [UIListBox_script.cpp:41](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrUI/Widgets/UIListBox_script.cpp#L41) |
 | `CUIListBox:SetSelectedIndex(idx)` | Метод | Задаёт индекс выбранного элемента. Аргументы `idx` (`number`). Реализация `SetSelected(GetItemByIDX(idx));`. | [UIListBox_script.cpp:40](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrUI/Widgets/UIListBox_script.cpp#L40) |
 
+### `CUIListBoxItem`
+
+| Вызов или имя | Тип | Описание | Регистрация |
+| --- | --- | --- | --- |
+| `CUIListBoxItem:GetData()` | Метод | Возвращает движковую нагрузку числом (номер слота, код действия и т.п.); у скриптовых пунктов `0`. Результат `number`. | [UIListBox_script.cpp:67](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrUI/Widgets/UIListBox_script.cpp#L67) |
+| `CUIListBoxItem:GetTAG()` | Метод | Возвращает тег пункта. Результат `number`. | [UIListBox_script.cpp:66](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrUI/Widgets/UIListBox_script.cpp#L66) |
+
 ### `CUIListItemEx`
 
 | Вызов или имя | Тип | Описание | Регистрация |
@@ -424,8 +431,12 @@ end
 
 | Вызов или имя | Тип | Описание | Регистрация |
 | --- | --- | --- | --- |
+| `CUIPropertiesBox:AddItem(text)` | Метод | Добавляет пункт в конец и возвращает выданный движком тег. Аргументы `text` (`string`). Результат `number`. | [UIPropertiesBox_script.cpp:26](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrUI/Widgets/UIPropertiesBox_script.cpp#L26) |
+| `CUIPropertiesBox:AddItem(text, position)` | Метод | Добавляет пункт в позицию `position` и возвращает его тег. Аргументы `text` (`string`), `position` (`number`): индекс, либо `-2` начало, `-3` центр, `-1` конец. Результат `number`. | [UIPropertiesBox_script.cpp:27](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrUI/Widgets/UIPropertiesBox_script.cpp#L27) |
+| `CUIPropertiesBox:GetItemTagByIdx(index)` | Метод | Возвращает тег пункта по индексу или `4294967295`, если индекс вне диапазона. Аргументы `index` (`number`). Результат `number`. | [UIPropertiesBox_script.cpp:23](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrUI/Widgets/UIPropertiesBox_script.cpp#L23) |
+| `CUIPropertiesBox:GetItemsCount()` | Метод | Возвращает количество пунктов в меню. Результат `number`. | [UIPropertiesBox_script.cpp:22](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrUI/Widgets/UIPropertiesBox_script.cpp#L22) |
 | `CUIPropertiesBox:GetSelectedItem()` | Метод | Возвращает выбранный элемент списка. Результат `CUIListBoxItem`. Реализация `return m_UIListWnd.GetSelectedItem();`. | [UIPropertiesBox_script.cpp:21](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrUI/Widgets/UIPropertiesBox_script.cpp#L21) |
-| `CUIPropertiesBox:InitPropertiesBox(pos, size)` | Метод | Инициализирует `properties` контейнера. Аргументы `pos` (`vector2`), `size` (`vector2`). | [UIPropertiesBox_script.cpp:24](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrUI/Widgets/UIPropertiesBox_script.cpp#L24) |
+| `CUIPropertiesBox:InitPropertiesBox(pos, size)` | Метод | Инициализирует `properties` контейнера. Аргументы `pos` (`vector2`), `size` (`vector2`). | [UIPropertiesBox_script.cpp:28](https://github.com/ixray-team/ixray-1.6-stcop/blob/aa90b5cceb412f52b0108150b20b7343f5cd487b/src/xrUI/Widgets/UIPropertiesBox_script.cpp#L28) |
 
 ### `CUIScriptWnd`
 

@@ -5,7 +5,6 @@
 --' 11.02.08 ----------------------------------------------------------------------------
 ---------------------------------------------------------------------------------------------
 local function add_to_release_table(release_tbl, object_id)
-	printf("add to release_objects_table ["..object_id.."]")
 	local obj_params = {}
 	obj_params.id = object_id
 	obj_params.death_time = time_global()
@@ -18,15 +17,9 @@ local function find_nearest_obj_to_release(release_tbl)
 	local actor = db.actor
 	local actor_pos = actor:position()
 	for k,v in pairs(release_tbl) do
-		printf("release_objects_table["..k.."] = "..v.id)
 		local object = alife():object(v.id)
 		if object then
-			printf("object_id = "..object.id)
-			printf("object_position x = "..object.position.x)
-			printf("object_position y = "..object.position.y)
-			printf("object_position z = "..object.position.z)
 			local distance_to_body = actor_pos:distance_to_sqr(object.position)
-			printf("distanse = "..distance_to_body)
 			if distance_to_body > max_distanse and time_global() > v.death_time + 6000 then
 				max_distanse = distance_to_body
 				pos_in_table = k
@@ -59,14 +52,8 @@ function Crelease_body:__init()
 end
 
 function Crelease_body:moving_dead_body(obj)
-	printf("current body name ["..obj:name().."]")
-	printf("-------table-------")
-	print_table(self.release_objects_table)
-	printf("-----end table-----")
-
 	local object_id = obj:id()
 	if self:inspection_result(obj) then
-		printf("inspection_result return  ->  true")
 		if #self.release_objects_table <= self.body_max_count then
 			add_to_release_table(self.release_objects_table, object_id)
 			return

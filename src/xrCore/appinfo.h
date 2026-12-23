@@ -1,5 +1,7 @@
 #pragma once
 
+#include <thread>
+
 class XRCORE_API CAppInfo
 {
 public:
@@ -8,8 +10,8 @@ public:
 	bool IsLaunchedViaWineOrProton = false;
 #endif
 
-	ThreadID MainThread = NULL;
-	ThreadID SecondaryThread = NULL;
+	std::thread::id MainThread;
+	std::thread::id SecondaryThread;
  
 
 public:

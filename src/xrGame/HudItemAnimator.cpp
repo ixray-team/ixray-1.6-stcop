@@ -39,7 +39,7 @@ void CHudItemAnimator::Update()
 	{
 		m_manager->SetTargetAnimator(this);
 		bool wpn_hide = !g_player_hud->attached_item(0) && !m_manager->Parent()->inventory().ActiveItem() && !m_manager->Parent()->inventory().GetNextActiveSlot() && !m_manager->Parent()->inventory().GetActiveSlot();
-		if (wpn_hide && g_player_hud->GetAnimator() == nullptr && !g_player_hud->attached_item(1))
+		if (wpn_hide && g_player_hud->GetAnimator() == nullptr && !g_player_hud->attached_item(1) && !g_player_hud->IsBareVisible())
 		{
 			PlayMotion();
 		}
@@ -150,16 +150,7 @@ void CHudItemAnimator::StartAnimator(const shared_str& section)
 
 	m_bNeedActivated = true;
 
-	if (m_bHideUI)
-	{
-		if (auto ui = CurrentGameUI())
-		{
-			ui->HideShownDialogs();
-		}
-
-		m_manager->Parent()->set_inventory_disabled(true);
-		m_manager->Parent()->set_pda_disabled(true);
-	}
+	BlockMenus(EMenuBlock::HudItem);
 }
 
 void CHudItemAnimator::PlayMotion()
@@ -186,16 +177,7 @@ void CHudItemAnimator::PlayMotion()
 
 	m_manager->SetCurrentAnimator(this);
 
-	if (m_bHideUI)
-	{
-		if (auto ui = CurrentGameUI())
-		{
-			ui->HideShownDialogs();
-		}
-
-		m_manager->Parent()->set_inventory_disabled(true);
-		m_manager->Parent()->set_pda_disabled(true);
-	}
+	BlockMenus(EMenuBlock::HudItem);
 
 	CallStartCallback();
 
@@ -431,7 +413,7 @@ void CBurnAnimator::Update()
 	{
 		m_manager->SetTargetAnimator(this);
 		bool wpn_hide = !g_player_hud->attached_item(0) && !m_manager->Parent()->inventory().ActiveItem() && !m_manager->Parent()->inventory().GetNextActiveSlot() && !m_manager->Parent()->inventory().GetActiveSlot();
-		if (wpn_hide && g_player_hud->GetAnimator() == nullptr && !g_player_hud->attached_item(1))
+		if (wpn_hide && g_player_hud->GetAnimator() == nullptr && !g_player_hud->attached_item(1) && !g_player_hud->IsBareVisible())
 		{
 			PlayAnimBurn();
 		}
@@ -540,16 +522,7 @@ void CBurnAnimator::PlayAnimBurn()
 	m_pFlameParticles->Play(true);
 	m_pFlameParticles->dwLastTime = Device.dwTimeGlobal;
 
-	if (m_bHideUI)
-	{
-		if (auto ui = CurrentGameUI())
-		{
-			ui->HideShownDialogs();
-		}
-
-		m_manager->Parent()->set_inventory_disabled(true);
-		m_manager->Parent()->set_pda_disabled(true);
-	}
+	BlockMenus(EMenuBlock::Burn);
 
 	CallStartCallback();
 
@@ -654,14 +627,5 @@ void CBurnAnimator::StartAnimator()
 
 	m_bNeedActivated = true;
 
-	if (m_bHideUI)
-	{
-		if (auto ui = CurrentGameUI())
-		{
-			ui->HideShownDialogs();
-		}
-
-		m_manager->Parent()->set_inventory_disabled(true);
-		m_manager->Parent()->set_pda_disabled(true);
-	}
+	BlockMenus(EMenuBlock::Burn);
 }

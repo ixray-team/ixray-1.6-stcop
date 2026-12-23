@@ -11,6 +11,8 @@ public:
 	~CEliteDetector() override = default;
 	void Load(const char* section) override;
 	void render_item_3d_ui() final override;
+	void RenderWorldScreen();
+	bool CanDrawWorldScreen() const { return HasWorldScreen; }
 	bool render_item_3d_ui_query() final override;
 	const char* ui_xml_tag() const { return m_ui_xml_tag; }
 
@@ -22,6 +24,11 @@ protected:
 	void CreateUI() final override;
 	CUIArtefactDetectorElite& ui();
 	const char* m_ui_xml_tag;
+
+private:
+	bool HasWorldScreen = false;
+	Fmatrix WorldScreenOffset;
+	Fvector2 WorldScreenSize;
 };
 
 class CScientificDetector final : public CEliteDetector

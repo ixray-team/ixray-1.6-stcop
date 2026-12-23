@@ -163,6 +163,8 @@ public:
 	EEngineExternalBalance GetEffectiveBalanceMode() const;
 	Fvector4 GetTalkDof() const;
 	float GetTalkFovScale() const;
+	float GetViewportNear() const;
+	float GetHudViewportNear() const;
 	u32 GetFontAltasSize() const;
 	float GetSprintFovFactor() const;
 	const char* GetCurrentPlatformFullName();
@@ -179,6 +181,13 @@ public:
 	{
 		return GetFlag(PhysicalFlags, ID);
 	}
+
+#ifndef MASTER_GOLD
+	bool& Debug3DIconsEnabled()
+	{
+		return GameFlags[static_cast<size_t>(EEngineExternalGame::Enable3DIcons)];
+	}
+#endif
 
 	ICF bool operator[](const EEngineExternalGame& ID) const
 	{

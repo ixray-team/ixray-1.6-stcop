@@ -104,7 +104,8 @@ void CDestroyablePhysicsObject::Hit(SHit* pHDS)
 	if (!hit_object_name.empty() && !hit_object_name.contains(HDS.who->cName()))
 		return;
 
-	HDS.power = CHitImmunity::AffectHit(HDS.power, HDS.hit_type);
+	const auto ImmunityType = HDS.hit_type == ALife::eHitTypeWound_2 ? ALife::eHitTypeWound : HDS.hit_type;
+	HDS.power = CHitImmunity::AffectHit(HDS.power, ImmunityType);
 	float hit_scale = 1.f, wound_scale = 1.f;
 
 	TDamageManager* DmgManager = GetComponent<TDamageManager>();

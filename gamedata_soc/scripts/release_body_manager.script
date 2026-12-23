@@ -1,3 +1,4 @@
+local InvalidStoryId = 0xffffffff
 ---------------------------------------------------------------------------------------------
 --' Для того, что бы мир не был загружен кучей трупов,
 --' будем их потихоньку удалять.
@@ -10,6 +11,7 @@ function on_game_start()
 	RegisterScriptCallback("actor_on_load", this.actor_on_load)
 	RegisterScriptCallback("actor_on_save", this.actor_on_save)
 	RegisterScriptCallback("npc_on_death_callback", this.npc_on_death_callback)
+	RegisterScriptCallback("monster_on_death_callback", this.npc_on_death_callback)
 end
 
 function override_idle_after_death(val)
@@ -115,11 +117,10 @@ function Crelease_body:try_to_release()
     
             local release_object = alife():object(self.release_objects_table[pos_in_table].id)
     
-            if release_object then
+            if release_object and (IsStalker(release_object) or IsMonster(release_object))
+                and release_object.m_story_id == InvalidStoryId and not release_object:alive() then
                 printf("releasing object ["..release_object:name().."]")
-                if (IsStalker(release_object) or IsMonster(release_object)) and not release_object:alive() then
-                    alife():release(release_object, true)
-                end
+                alife():release(release_object, true)
             end
     
             table.remove(self.release_objects_table, pos_in_table)
@@ -145,12 +146,9 @@ function Crelease_body:inspection_result(obj)
             return false
         end
         
-		if get_object_story_id then
-			if get_object_story_id(obj:id()) ~= nil then
-				printf("Object << "..obj:name().." >> presence_in_story") -- помечен как сюжетный
-				return false
-			end
-		end
+        if obj:story_id() ~= InvalidStoryId then
+            return false
+        end
         if self:check_for_known_info(obj) then
             printf("Object << "..obj:name().." >> presence_in_known_info")
             return false

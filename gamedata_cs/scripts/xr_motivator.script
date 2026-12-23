@@ -164,6 +164,12 @@ function motivator_binder:net_spawn(sobject)
 	end
 
 	if not self.object:alive() then
+		local server_npc = alife():object(self.object:id())
+		if server_npc then
+			-- Older saves store this flag only in client data.
+			self.treasure_processed = self.treasure_processed or server_npc.treasure_processed == true
+			server_npc.treasure_processed = self.treasure_processed
+		end
 		return true
 	end
 -- setting npc relation and sympathy from storage
@@ -222,6 +228,11 @@ function motivator_binder:net_spawn(sobject)
 	return true
 end
 
+-- Late events must not use storage belonging to another NPC with the same ID.
+local function has_current_storage(binder)
+	return binder.st ~= nil and db.storage[binder.object:id()] == binder.st
+end
+
 function motivator_binder:net_destroy()
 	if self.object then
 		SendScriptCallback("npc_on_net_destroy", self.object)
@@ -229,19 +240,18 @@ function motivator_binder:net_destroy()
 	--printf("motivator_binder:net_destroy(): self.object:name()='%s'", self.object:name())
 	xrs_dyn_music.npc_table[self.object:id()] = nil
 	xrs_dyn_music.stop_combat(self.object:id())
-		xr_sound.stop_sounds_by_id(self.object:id())
-	local st = db.storage[self.object:id()]
-	if st.active_scheme then
+	xr_sound.stop_sounds_by_id(self.object:id())
+	local st = self.st
+	if has_current_storage(self) and st.active_scheme then
 		xr_logic.issue_event(self.object, st[st.active_scheme], "net_destroy", self.object)
 	end
 
-	db.del_obj(self.object)
+	manage_callbacks(self, false)
+	if has_current_storage(self) then
+		db.del_obj(self.object)
+	end
 
-	db.storage[self.object:id()] = nil
-
-	manage_callbacks(self, false) -- IX-Ray UNSET CALLBACKS
-
-		if self.e_index ~= nil then
+	if self.e_index ~= nil then
 		db.delete_enemy( self.e_index )
 	end
 	if self.object:profile_name() == "stc_strelok" then
@@ -251,6 +261,10 @@ function motivator_binder:net_destroy()
 end
 
 function motivator_binder:hit_callback(obj, amount, local_direction, who, bone_index)
+	if not has_current_storage(self) then
+		return
+	end
+
 	-- FIXME: коллбеки неплохо было бы регистрировать в общем storage, а не посхемно...
 	-- просто всегда ставить их при включении схемы и снимать при отключении.
 	if obj:profile_name() == "stc_strelok" then
@@ -271,23 +285,35 @@ function motivator_binder:hit_callback(obj, amount, local_direction, who, bone_i
 	end
 	if amount > 0 then
 		printf("HIT_CALLBACK: %s amount=%s bone=%s", obj:name(), amount, tostring(bone_index))
-		sr_territory.issue_event(self.object, "hit_callback", obj, amount, local_direction, who, bone_index)
+		if who and db.actor then
+			sr_territory.issue_event(self.object, "hit_callback", obj, amount, local_direction, who, bone_index)
+		end
+		if not has_current_storage(self) then
+			return
+		end
 		xr_wounded.hit_callback(self.object:id())
-			 sim_combat.hit_callback(self.object:id(),who:id())
+		if who and has_current_storage(self) then
+			sim_combat.hit_callback(self.object:id(), who:id())
+		end
 	end
 end
 
-function motivator_binder:death_callback(victim, who)	
+function motivator_binder:death_callback(victim, who)
+	if not has_current_storage(self) then
+		return
+	end
 	SendScriptCallback("npc_on_death_callback", victim, who)
+	if not has_current_storage(self) then
+		return
+	end
 	
 	--' Distemper 03.2008 --
 	xrs_dyn_music.stop_combat(self.object:id())
 	--' Если игрок был с квестом от механика - фейлить его
-	local st = db.storage[self.object:id()]
-	local npc = self.object
-	stalker_generic.remove_level_spot(npc, st)
+	local st = self.st
+	stalker_generic.remove_level_spot(self.object, st)
 	--' end  --
-	if who:id() == db.actor:id() then
+	if who and db.actor and who:id() == db.actor:id() then
 		xr_statistic.addKillCount(self.object)
 		xr_statistic.inc_killed_stalkers_counter()
 	end
@@ -304,7 +330,9 @@ function motivator_binder:death_callback(victim, who)
 	if self.st.active_section then
 		xr_logic.issue_event(self.object, self.st[self.st.active_scheme], "death_callback", victim, who)
 	end
-	sr_territory.issue_event(self.object, "death_callback", victim, who)
+	if who and db.actor then
+		sr_territory.issue_event(self.object, "death_callback", victim, who)
+	end
 
 	sr_light.check_light(self.object)
 
@@ -343,6 +371,10 @@ function motivator_binder:use_callback(obj, who)
 			printf("treasure_manager.use(self.object)")
 			treasure_manager.use(self.object)
 			self.treasure_processed = true
+			local server_npc = alife():object(self.object:id())
+			if server_npc then
+				server_npc.treasure_processed = true
+			end
 		end
 		
 		local comm = character_community(obj)
@@ -364,13 +396,16 @@ function motivator_binder:update(delta)
 	local object_alive = self.object:alive()
 	local object = self.object
 	local actor = db.actor
-	local st = db.storage[object:id()]
+	if not has_current_storage(self) then
+		return
+	end
+	local st = self.st
 	local st_combat = st.combat
 	if not self.strelok_particles_added and object:profile_name() == "stc_strelok" then
 		object:start_particles("monsters\\polter_idle","bip01_head")
 		self.strelok_particles_added = true
 	end
-	if st ~= nil and st.active_scheme ~= nil and object_alive then
+	if st.active_scheme ~= nil and object_alive then
 		-- Обрабатываем Override on_combat
 		local switched = false
 		local manager = object:motivation_action_manager()
@@ -452,7 +487,10 @@ function motivator_binder:update(delta)
 	end
 
 	-- Апдейт отряда
-	local squad = db.storage[self.object:id()].squad_obj
+	if not has_current_storage(self) then
+		return
+	end
+	local squad = st.squad_obj
 	if squad ~= nil then
 		if squad.commander_id == self.object:id() then
 			squad:update()

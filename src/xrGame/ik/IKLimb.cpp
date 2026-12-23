@@ -1023,6 +1023,22 @@ Matrix &CIKLimb::Goal			( Matrix &gl, const Fmatrix &xm, const SCalculateData& c
 	GetHipInvert( H, cd );
 	Fmatrix G; 
 	G.mul_43( H, xm );
+
+	if (cd.do_collide && !anim_state.idle() && get_id() < 2)
+	{
+		// Ease the ankle target into full extension before the IK solver hits its hard limit.
+		const float Length = m_limb.Length();
+		const float Reach = G.c.magnitude();
+		const float Start = 0.97f * Length;
+		if (Reach > Start && Length > EPS_S)
+		{
+			const float Range = 0.025f * Length;
+			const float Excess = Reach - Start;
+			const float SoftReach = Start + Range * Excess / (Range + Excess);
+			G.c.mul(SoftReach / Reach);
+		}
+	}
+
 	XM2IM( G, gl );
 	return gl;
 }

@@ -31,6 +31,7 @@ enum UpgradeStateResult
 	result_e_precondition_money,
 	result_e_precondition_quest,
 	result_e_cant_do,
+	ParentBlocked,
 
 	result_count
 };

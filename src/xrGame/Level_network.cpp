@@ -143,6 +143,14 @@ void CLevel::net_Stop()
 	if(g_tutorial2 && !g_tutorial2->Persistent())
 		g_tutorial2->Stop();
 
+	// Drain local spawns before the level stops accepting them. SLS_Clear
+	// sends destruction events for every remaining server object.
+	if (bReady && game_configured && IsGameTypeSingle())
+	{
+		ClientReceive();
+		ProcessGameEvents();
+	}
+
 	bReady						= false;
 	m_bGameConfigStarted		= false;
 

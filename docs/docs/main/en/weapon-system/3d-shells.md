@@ -39,7 +39,7 @@ The shell section is chosen by the ammo type of the shot being fired: chamber fi
 
 ### Ejection Conditions
 
-A 3D shell appears only when all of the following hold:
+Shot ejection requires both conditions.
 - the weapon did not misfire;
 - at least one `shell_section`/`shell_section_N` section is set.
 
@@ -51,7 +51,77 @@ Particles from `shell_particles` play only within 5 m of the camera, while 3D sh
 - The delay is counted from the moment of the shot, not from the actual bolt movement — tune the value to match the length of the cycling animation
 - If, before the delay expires, the weapon stops belonging to its holder, the deferred ejection is cancelled (no shell appears)
 
+### Handing off an animated casing on a shot
+
+For a magazine-fed weapon with an animated casing, bind a mark and bone in the HUD section. Mark each hands clip variant when the casing has fully left the screen, before the bone resets. On combined models, mark the HUD model clip.
+
+```ini
+[wpn_example_hud]
+shell_eject_anm_shoot = shells_hud_out_shot:gilza
+shell_eject_anm_shoot_aim = shells_hud_out_shot:gilza
+```
+
+Bind a mark and bone for each shot alias (`anm_shoot`, `anm_shots`, `anm_shot` and their underscore suffix variants). The engine retains the fired ammo type and clip variant for each shot. The start of the first mark interval triggers one physical casing with the sampled pose and velocities, even when another shot starts first. The casing also inherits the shooter’s linear velocity. Restarting a clip does not animate the previous casing in parallel.
+
+A valid HUD binding replaces normal ejection and its `shell_time` delay. Missing bindings, bones or marks keep normal ejection. Misfires, last-shot rules, reload ejection and additional objects retain their existing behavior.
+
+### Ejection on a reload motion mark
+
+In the HUD section, append the full `anm_*` alias to `shell_eject_`. Place a `shells_hud_out` or `shells_hud_out_*` mark in the hands clip. For a combined model, place it in the HUD model clip. Marks trigger during first-person reloads. Bind each animation variant separately, including `_last`.
+
+| Binding | Object | Ejection settings |
+|---|---|---|
+| `mark:bone` | Automatic casing | Defaults |
+| `mark:bone:object` | Explicit section | Defaults |
+| `mark:bone::params` | Automatic casing | Named settings section |
+| `mark:bone:object:params` | Explicit section | Named settings section |
+
+Automatic selection uses `shell_section` or `shell_section_N` for the current ammo type when the mark fires. An explicit object section needs class `SHELL_S_` and a `visual`. Separate multiple bindings with commas. Bones sharing a mark can have independent settings.
+
+```ini
+[wpn_example_hud]
+shell_eject_anm_reload_jammed = shells_hud_out_bullet:jam_eject
+shell_eject_anm_reload_2 = shells_hud_out_both:left::eject_left, shells_hud_out_both:right::eject_right
+
+[eject_left]
+shell_dir = -1, 0.3, 0
+shell_ejection_speed = 2
+shell_ejection_dispersion_angle = 5
+
+[eject_right]
+shell_dir = 1, 0.3, 0
+shell_ejection_speed = 3
+```
+
+The engine converts the bone pose from HUD to world space. By default the object continues the motion and rotation of the bone at the mark. In all modes, the engine adds the shooter’s velocity to the object’s linear velocity. The animation controls the visibility of the animated mesh.
+
+| Setting in the fourth field's section | Default | Effect |
+|---|---|---|
+| `shell_dir` | With positive speed, the direction of bone motion at the mark. Falls back to the bone’s local +Z axis if stationary or unavailable. | A nonzero vector in weapon-local axes, as for shot ejection. Changes the impulse direction while preserving the object's orientation. |
+| `shell_ejection_speed` | From animation | With an explicit `0`, the object retains only the shooter’s velocity and falls without initial spin. Positive values set speed in m/s with the standard 0.8–1.2 multiplier. Negative values are invalid. |
+| `shell_ejection_dispersion_angle` | `0` | Cone angle in degrees, clamped to 0–90. |
+
+Omit `shell_ejection_speed` to inherit linear and angular velocity from the bone. This also applies to bindings without a settings section. In this mode the engine ignores `shell_dir`, dispersion and random spin. If sampling fails, the object falls without an impulse. Normal shot ejection is unchanged.
+
+The mark sets the time and the bone sets the position, so `shell_time` and `shell_point` do not apply. When replacing `shell_drop_down`, set `shell_ejection_speed = 0` in the fourth field’s settings section for free fall.
+
+Jam-clearing marks on `anm_reload_jammed*` and `anm_reload_misfire*` preserve shot ejection through `shell_point` or `shell_bone`. Explicit objects also preserve it. For other reloads, a valid automatic casing binding transfers first-person casing ejection from the shot to the reload mark, as on a double-barrelled shotgun.
+
 ---
+
+## Additional Ejected Objects
+
+Magazine-fed weapons can eject multiple physics objects, such as belt links, with each shot. The weapon section defines the objects. Use the same non-empty suffix for all keys for an object, for example `belt_link`. Numeric suffixes such as `0` and `1` also work, and gaps are allowed.
+
+| Parameter | Description |
+|-----------|-------------|
+| `additional_shell_mesh_<slot>` | LTX section with class `SHELL_S_` and a `visual`. Each ejection point needs its own section, even when multiple sections share the same `.ogf`. The weapon's regular shell sections are reserved for regular casings. |
+| `additional_shell_point_<slot>` | Offset in meters relative to the model. Set it in the weapon section for third person and in HUD model coordinates for first person. A missing offset uses the regular shell point for that view. |
+| `additional_shell_dir_<slot>` | Direction in weapon-local axes. Defaults to `shell_dir`. |
+| `additional_shell_ejection_speed_<slot>` | Initial speed in m/s. Defaults to `shell_ejection_speed`. |
+| `additional_shell_ejection_dispersion_angle_<slot>` | Spread angle in degrees. Defaults to `shell_ejection_dispersion_angle` and is clamped to 0–90°. |
+
+Additional objects eject immediately on a successful shot, including the last shot. The `shell_time` and `spawn_shell_on_last_shot` settings control the regular casing. All physics objects share the shell buffer.
 
 ## Shell Section Definition
 

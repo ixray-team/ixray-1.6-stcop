@@ -1,159 +1,105 @@
 #include "StdAfx.h"
 #include "compiler_cover_helper.h"
-#include "compiler.h"
 #include "../../../../xrGame/quadtree.h"
 #include "cover_point.h"
-#include "object_broker.h"
 
-extern float	CalculateHeight(Fbox& BB);
-typedef CQuadTree<CCoverPoint> CPointQuadTree;
-static CPointQuadTree* g_covers = 0;
+extern float CalculateHeight(Fbox& BB);
 
-xr_vector<bool> g_cover_nodes;
- 
-void compute_cover_nodes()
+namespace CoverBuilder
 {
-	Fbox					aabb;
-	CalculateHeight		   (aabb);
-
- 	g_covers = new CPointQuadTree(aabb, g_params.fPatchSize * .5f, 8 * 65536, 4 * 65536);
- 	g_cover_nodes.assign(g_nodes.size(), false);
-
-	Nodes::const_iterator	B = g_nodes.begin(), I = B;
-	Nodes::const_iterator	E = g_nodes.end();
-	auto	J = g_cover_nodes.begin();
-
-	u32 IndexTotal = 0;
-	for (; I != E; ++I, ++J)
-	{
-		if (!CoverBuilder::is_cover(*I))  continue;
-
-		*J = true;
- 		g_covers->insert(new CCoverPoint((*I).Pos, u32(I - B)));
-		IndexTotal++;
-	}
+static bool FullyExposed(const Cover& Values)
+{
+	return Values[0] + Values[1] + Values[2] + Values[3] >= 4.f * .999f;
 }
 
-void compute_non_covers()
+void Interpolate(const xr_vector<u8>& CoverNodes, size_t Workers)
 {
- 	xr_vector<CCoverPoint*> nearest;
-
+	xr_vector<CCoverPoint> Points;
+	for (u32 ID = 0; ID < g_nodes.size(); ++ID)
 	{
-		g_covers->all(nearest);
-		delete_data(nearest);
-		xr_delete(g_covers);			// ������� !
-
-		Fbox					aabb;
-		CalculateHeight(aabb);
-		VERIFY(!g_covers);
-		g_covers = new CPointQuadTree(aabb, g_params.fPatchSize * .5f, 8 * 65536, 4 * 65536);
-
-		Nodes::iterator			B = g_nodes.begin(), I = B;
-		Nodes::iterator			E = g_nodes.end();
-		auto	J = g_cover_nodes.begin();
-		for (; I != E; ++I, ++J) {
-			if (!*J)
-				continue;
-
-			if (((*I).high_cover[0] + (*I).high_cover[1] + (*I).high_cover[2] + (*I).high_cover[3]) >= 4 * .999f) {
-				if (((*I).low_cover[0] + (*I).low_cover[1] + (*I).low_cover[2] + (*I).low_cover[3]) >= 4 * .999f)
-					continue;
-			}
-
-			g_covers->insert(new CCoverPoint((*I).Pos, u32(I - B)));
-		}
-
-		if (!g_covers->size())
+		const vertex& Node = g_nodes[ID];
+		if (CoverNodes[ID] && !(FullyExposed(Node.high_cover) && FullyExposed(Node.low_cover)))
 		{
-			Msg("! There are no covers on the level");
+			Points.emplace_back(Node.Pos, ID);
 		}
 	}
 
-	typedef std::pair<float, CCoverPoint*>	COVER_PAIR;
- 	xr_vector<COVER_PAIR>				cover_pairs;
-
-	Nodes::iterator			B = g_nodes.begin(), I = B;
-	Nodes::iterator			E = g_nodes.end();
-	auto					J = g_cover_nodes.begin();
-	for (; I != E; ++I, ++J) {
-		if (*J) continue;
-
-		g_covers->nearest((*I).Pos, cover_distance, nearest);
-		if (nearest.empty()) {
-			for (int i = 0; i < 4; ++i) {
-				VERIFY((*I).high_cover[i] == flt_max);
-				(*I).high_cover[i] = 1.f;
-
-				VERIFY((*I).low_cover[i] == flt_max);
-				(*I).low_cover[i] = 1.f;
-			}
-			continue;
-		}
-
-		cover_pairs.clear();
-		cover_pairs.reserve(nearest.size());
-
-		float				cumulative_weight = 0.f;
-		{
- 			for (auto O : nearest) {
-				if (!CoverBuilder::vertex_in_direction(u32(I - B), O->level_vertex_id()))
-					continue;
-
-				float					weight = 1.f / O->position().distance_to((*I).Pos);
-				cumulative_weight += weight;
-				cover_pairs.push_back(
-					std::make_pair(
-						weight,
-						O
-					)
-				);
-			}
-		}
-
-		// this is incorrect
-		if (cover_pairs.empty()) {
-			for (int i = 0; i < 4; ++i) {
-				VERIFY((*I).high_cover[i] == flt_max);
-				(*I).high_cover[i] = 1.f;
-
-				VERIFY((*I).low_cover[i] == flt_max);
-				(*I).low_cover[i] = 1.f;
-			}
-			continue;
-		}
-
-		for (int j = 0; j < 4; ++j) {
-			VERIFY((*I).high_cover[j] == flt_max);
-			(*I).high_cover[j] = 0.f;
-
-			VERIFY((*I).low_cover[j] == flt_max);
-			(*I).low_cover[j] = 0.f;
-		}
-
-		auto i = cover_pairs.begin();
-		auto e = cover_pairs.end();
-		for (; i != e; ++i) {
-			vertex& current = g_nodes[(*i).second->level_vertex_id()];
-			float						factor = (*i).first / cumulative_weight;
-			for (int j = 0; j < 4; ++j) {
-				(*I).high_cover[j] += factor * current.high_cover[j];
-				(*I).low_cover[j] += factor * current.low_cover[j];
-			}
-		}
-
-		for (int i_ = 0; i_ < 4; ++i_) {
-			clamp((*I).high_cover[i_], 0.f, 1.f);
-			clamp((*I).low_cover[i_], 0.f, 1.f);
-		}
+	// Only insert after collecting all points so their addresses stay stable.
+	Fbox Bounds;
+	CalculateHeight(Bounds);
+	CQuadTree<CCoverPoint> Tree(Bounds, g_params.fPatchSize * .5f, 8 * 65536, 4 * 65536);
+	for (auto& Point : Points)
+	{
+		Tree.insert(&Point);
 	}
 
+	struct WeightedCover
+	{
+		float Weight;
+		u32 ID;
+	};
 
-	VERIFY(g_covers);
-	g_covers->all(nearest);
-	delete_data(nearest);
-	xr_delete(g_covers);
+	NodeScheduler Scheduler("Interpolating");
+	auto InterpolateBlock = [&](size_t)
+	{
+		xr_vector<CCoverPoint*> Nearest;
+		xr_vector<WeightedCover> Covers;
+		auto InterpolateNode = [&](u32 ID)
+		{
+			// The tree references only traced nodes. Workers write only untraced nodes.
+			if (CoverNodes[ID])
+			{
+				return;
+			}
 
+			vertex& Node = g_nodes[ID];
+			Tree.nearest(Node.Pos, cover_distance, Nearest);
+			Covers.clear();
+			float TotalWeight = 0.f;
+			for (const auto* Point : Nearest)
+			{
+				const u32 Target = Point->level_vertex_id();
+				if (!vertex_in_direction(ID, Target))
+				{
+					continue;
+				}
 
-	g_cover_nodes.clear();
-	g_cover_nodes.shrink_to_fit();
+				const float Distance = Point->position().distance_to(Node.Pos);
+				if (Distance == 0.f)
+				{
+					Covers.clear();
+					Covers.push_back({1.f, Target});
+					TotalWeight = 1.f;
+					break;
+				}
+
+				const float Weight = 1.f / Distance;
+				TotalWeight += Weight;
+				Covers.push_back({Weight, Target});
+			}
+
+			const float Initial = Covers.empty() ? 1.f : 0.f;
+			std::fill_n(Node.high_cover, 4, Initial);
+			std::fill_n(Node.low_cover, 4, Initial);
+			for (const auto& Source : Covers)
+			{
+				const vertex& Current = g_nodes[Source.ID];
+				const float Factor = Source.Weight / TotalWeight;
+				for (u32 Dir = 0; Dir < 4; ++Dir)
+				{
+					Node.high_cover[Dir] += Factor * Current.high_cover[Dir];
+					Node.low_cover[Dir] += Factor * Current.low_cover[Dir];
+				}
+			}
+
+			for (u32 Dir = 0; Dir < 4; ++Dir)
+			{
+				clamp(Node.high_cover[Dir], 0.f, 1.f);
+				clamp(Node.low_cover[Dir], 0.f, 1.f);
+			}
+		};
+		Scheduler.Process(InterpolateNode);
+	};
+	xr_parallel_for(size_t(0), Workers, InterpolateBlock);
 }
+} // namespace CoverBuilder

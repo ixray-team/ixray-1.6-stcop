@@ -45,6 +45,7 @@ struct  SFillPropData
 	SFillPropData					();
 	~SFillPropData					();
 	void							load					();
+	bool							LoadSmartCovers			();
 	void							unload					();
 	void							inc						();
 	void							dec						();

@@ -16,7 +16,7 @@ end
 class "crow_binder" (object_binder)
 -- Class constructor
 function crow_binder:__init(obj) super(obj)
-    self.body_timer = 0
+    self.body_timer = nil
 end
 -- Class update
 function crow_binder:update(delta)
@@ -24,7 +24,7 @@ function crow_binder:update(delta)
     object_binder.update(self, delta)
  	SendScriptCallback("crow_on_update", self.object, self.st)
 
-    if not(self.object:alive()) and (self.body_timer<=time_global()-120000) and (self.body_timer~=0) then
+    if self.body_timer and not self.object:alive() and time_global() - self.body_timer >= 120000 then
 -- if crow is killed and body lays down for two minutes - release it
         printf("releasing object ["..self.object:name().."]")
         alife():release(alife():object(self.object:id()), true)
@@ -36,7 +36,7 @@ function crow_binder:reload(section)
 end
 -- Reinitialize object
 function crow_binder:reinit()
-    self.body_timer = 0
+    self.body_timer = nil
     object_binder.reinit(self)
     db.storage[self.object:id()] = {}
     self.st = db.storage[self.object:id()]
@@ -97,7 +97,9 @@ function crow_binder:save(package)
 	set_save_marker(package, "save", false, "crow_binder")
 	object_binder.save(self, package)
 	xr_logic.save_obj(self.object, package)
-	package:w_u32(self.body_timer)
+	-- Keep the u32 slot. Zero means alive, high bit marks elapsed time.
+	local age = self.body_timer and math.max(0, time_global() - self.body_timer)
+	package:w_u32(age and 0x80000000 + math.min(age, 120000) or 0)
 	set_save_marker(package, "save", true, "crow_binder")
 end
 -- Loading crow
@@ -105,6 +107,8 @@ function crow_binder:load(reader)
 	set_save_marker(reader, "load", false, "crow_binder")
 	object_binder.load(self, reader)
 	xr_logic.load_obj(self.object, reader)
-	self.body_timer = reader:r_u32()
+	local saved = reader:r_u32()
+	local age = saved >= 0x80000000 and saved - 0x80000000 or 0
+	self.body_timer = saved ~= 0 and time_global() - age or nil
 	set_save_marker(reader, "load", true, "crow_binder")
 end

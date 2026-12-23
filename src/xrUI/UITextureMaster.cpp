@@ -60,7 +60,16 @@ void CUITextureMaster::ParseShTexInfoLegacy(const char* xml_file)
 void CUITextureMaster::ParseShTexInfo(const char* xml_file)
 {
 	CUIXml						xml;
-	xml.Load					(CONFIG_PATH, "ui\\textures_descr", xml_file);
+	if (!xml.Load(CONFIG_PATH, "ui\\textures_descr", xml_file))
+	{
+		return;
+	}
+
+	// Directory scans also encounter patches. Only merged atlases own texture IDs.
+	if (xml.ReadAttrib(xml.GetRoot(), "override_target", nullptr))
+	{
+		return;
+	}
 
 	int files_num				= xml.GetNodesNum("",0,"file");
 

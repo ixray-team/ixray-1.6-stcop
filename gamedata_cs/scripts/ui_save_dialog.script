@@ -45,7 +45,9 @@ function save_dialog:FillList()
 		local file_name = string.sub(file:NameFull(), 0, (string.len(file:NameFull()) - string.len(saved_game_extension)))
 		local date_time = "[" .. file:ModifDigitOnly() .. "]"
 		--menu_item =  ..
-		self:AddItemToList(file_name, date_time)
+		if valid_saved_game(file_name) then
+			self:AddItemToList(file_name, date_time)
+		end
 	end
 
 	if self.list_box:GetSize() > 0 then

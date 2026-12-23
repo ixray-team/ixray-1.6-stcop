@@ -45,6 +45,7 @@ public:
 	virtual	void			add_border						(const Fvector &start_position, const Fvector &dest_position) const;
 	virtual	void			add_border						(u32 start_vertex_id, u32 dest_vertex_id) const;
 	virtual	void			remove_border					() const;
+	virtual u32 LevelPathIterationLimit(u32 Limit) const { return Limit; }
 
 public:
 			u32				accessible_nearest				(const Fvector &position, Fvector &result) const;

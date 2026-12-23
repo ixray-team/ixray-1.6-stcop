@@ -9,6 +9,7 @@ export const mainSidebar: DefaultTheme.Sidebar = [
       { text: "Installation", link: "/en/main/getting-started" },
       { text: "How to download IX-Ray (stable and rolling versions)", link: "/en/main/download" },
       { text: "General information", link: "/en/addon-system/general-information" },
+      { text: "Texture profiles", link: "/en/addon-system/texture-profiles" },
       { text: "Integrations", link: "/en/main/integrations" },
     ],
   },
@@ -29,6 +30,7 @@ export const mainSidebar: DefaultTheme.Sidebar = [
     items: [
       { text: "DLTX", link: "/en/configs/dltx" },
       { text: "Configuring LTX and DLTX", link: "/en/configs/ltx-examples" },
+      { text: "Calling Lua functions in LTX logic", link: "/en/configs/logic-script-functions" },
       { text: "XMLOverride", link: "/en/configs/xml-override" },
       { text: "Configuring the UI with XML", link: "/en/configs/xml-examples" },
       { text: "Batch file connection using masks", link: "/en/configs/group-file-connection-using-masks" },
@@ -81,6 +83,7 @@ export const mainSidebar: DefaultTheme.Sidebar = [
       { text: "Exported enums", link: "/en/scripting/exported-enums" },
       { text: "Lua: Callbacks", link: "/en/scripting/lua-callbacks" },
       { text: "Script callback system", link: "/en/scripting/script-callback-system" },
+      { text: "Actor menu context menu", link: "/en/scripting/actor-menu-context-menu" },
       { text: "Camera focus", link: "/en/scripting/camera-focus" },
       { text: "Saving script data (luamarshal)", link: "/en/scripting/luamarshal" },
       { text: "Weather manager", link: "/en/scripting/weather-manager" },

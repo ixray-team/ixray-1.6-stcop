@@ -90,6 +90,14 @@ private:
 	bool						m_bSynchronization;
 	bool						m_bEnvPaused;
 #endif
+	struct AttachmentChange
+	{
+		u16 Item;
+		u16 Parent;
+		bool Enabled;
+	};
+	xr_vector<AttachmentChange> PendingAttachments;
+
 	// callbacks
 	bool m_isStartAttack = false;
 	const char* m_onStartAttack = {};
@@ -307,6 +315,9 @@ public:
 
 	// Events
 	virtual void				OnEvent					( EVENT E, u64 P1, u64 P2 );
+	void SetAttachmentEnabled(CGameObject& Item, bool Enabled);
+	bool AttachmentEnabled(CGameObject& Item) const;
+
 	virtual void	_BCL		OnFrame					( void );
 	virtual void				OnRender				( );
 

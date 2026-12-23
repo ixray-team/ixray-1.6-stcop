@@ -122,15 +122,19 @@ void CEngineApp::OnEvent(EVENT E, u64 P1, u64 P2)
 	}
 	else if (E == g_pEventManager->eDisconnect)
 	{
+		const bool SkipMenu = P1 != 0;
 		const bool HadLevel = g_pGameLevel != nullptr;
 		if (HadLevel)
 		{
 			Console->Hide();
 			g_pGameLevel->net_Stop();
 			DEL_INSTANCE(g_pGameLevel);
-			Console->Show();
+			if (!SkipMenu)
+			{
+				Console->Show();
+			}
 		}
-		const bool ReturnToMenu = HadLevel && !g_pEventManager->Event.Peek("KERNEL:quit") && !g_pEventManager->Event.Peek("KERNEL:start");
+		const bool ReturnToMenu = HadLevel && !SkipMenu && !g_pEventManager->Event.Peek("KERNEL:quit") && !g_pEventManager->Event.Peek("KERNEL:start");
 		if (ReturnToMenu)
 		{
 			Console->Execute("main_menu off");

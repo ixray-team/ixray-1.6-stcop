@@ -58,6 +58,10 @@ function effect_functor_a( param2, section, loading ) --( string, string, int )
 	end
 end
 
+function get_upgrade_cost(section)
+	return game.translate_string("st_upgr_cost")..": "..char_ini:r_u32(section, "cost").." RU"
+end
+
 function prereq_functor_a( param3, section )
     if issue_condlist then
 		if db.actor then

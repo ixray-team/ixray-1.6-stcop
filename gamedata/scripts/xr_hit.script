@@ -6,7 +6,11 @@ function action_process_hit:__init(obj, storage)
 end
 
 function action_process_hit:hit_callback(obj, amount, local_direction, who, bone_index)
-	db.storage[self.object:id()].hit.bone_index = bone_index
+	local st = db.storage[self.object:id()]
+	if not st or st.hit ~= self.st then
+		return
+	end
+	self.st.bone_index = bone_index
 	if amount == 0 and not(obj:invulnerable()) then
 		-- FIXME if_then_else
 --		printf("[%s] hit by [%s]: 0 damage, ignoring", obj:name(), if_then_else(who, who:name(), "<no one>"))
@@ -14,20 +18,16 @@ function action_process_hit:hit_callback(obj, amount, local_direction, who, bone
 	end
 	if who then
 		printf("[%s] hit by [%s]", obj:name(), who:name())
-		db.storage[obj:id()].hit.who = who:id()
+		self.st.who = who:id()
 	else
-		printf("[%s] hit by [Unknown]", victim:name())
-		db.storage[obj:id()].hit.who = -1
+		printf("[%s] hit by [Unknown]", obj:name())
+		self.st.who = -1
 	end
-	if db.storage[self.object:id()].active_scheme then
+	if st.active_scheme then
 		--printf("DEADLY HIT %s %s", amount, self.object.health)
-		db.storage[self.object:id()].hit.deadly_hit = amount >= self.object.health*100
-
-		if xr_logic.try_switch_to_another_section(obj, db.storage[self.object:id()].hit, db.actor) then
-			db.storage[self.object:id()].hit.deadly_hit = false
-			return
-		end
-		db.storage[self.object:id()].hit.deadly_hit = false
+		self.st.deadly_hit = amount >= self.object.health*100
+		xr_logic.try_switch_to_another_section(obj, self.st, db.actor)
+		self.st.deadly_hit = false
 	end
 end
 
@@ -63,4 +63,3 @@ function disable_scheme(npc, scheme)
 		xr_logic.unsubscribe_action_from_events(npc, st, st.action)
 	end
 end
-

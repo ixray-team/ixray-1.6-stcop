@@ -148,6 +148,7 @@ void ai_obstacle::compute_matrix(Fmatrix &result, const Fvector &additional)
 	}
 
 	VERIFY						((I - points) == (visible_bone_count*8));
+	PROF_EVENT("ai_obstacle::FitBox");
 	MagicBox3					min_box = MagicMinBox(visible_bone_count*8,points);
 	min_box.ComputeVertices		(points);
 	

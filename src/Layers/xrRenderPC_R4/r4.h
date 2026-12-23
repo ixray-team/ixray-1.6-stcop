@@ -14,6 +14,8 @@
 #include "../xrRender/WallmarksEngine.h"
 
 #include "SMAP_Allocator.h"
+#include "StaticSceneCapture.h"
+#include "SpotShadowRecording.h"
 #include "../xrRender/Light_DB.h"
 #include "../xrRender/LightTrack.h"
 #include "../xrRender/r_sun_cascades.h"
@@ -105,6 +107,7 @@ public:
 	SMAP_Allocator												LP_smap_pool;
 	light_Package												LP_normal;
 	light_Package												LP_pending;
+	SubspaceCapture Subspaces;
 
 
 	shared_str													c_sbase			;
@@ -122,18 +125,83 @@ public:
 	xrCriticalSection											LightsDequeLock;
 
 private:
+	struct ObjectLodMaterial
+	{
+		xr_string Textures;
+		u32 StaticShaderId = 0;
+	};
+	xr_hash_map<u32, ObjectLodMaterial> ObjectLodMaterials;
+
+	xr_unique_ptr<StaticSceneCapture> StaticCapture;
+	xr_unique_ptr<SpotShadowRecording> SpotShadowRecorder;
+	xr_unique_ptr<SpotShadowRecording> SunShadowRecorder;
+	xr_unique_ptr<SpotShadowRecording> RainShadowRecorder;
+	u32 PreparedNormalShadowFrame = u32(-1);
+	xr_vector<std::optional<SpotLightRecording::PagePlan>> NormalSpotPlans;
+	std::optional<SpotLightRecording::PagePlan> NormalTailPlan;
+	void PrepareNormalLightPages(bool DrawSun);
+	xrCriticalSection GamePreparationLock;
+	u32 GamePreparationFrame = u32(-1);
+	bool PublishWorldPoses = false;
+	bool CaptureActorShadow = false;
+	void PrepareNextPoses();
+	void BuildNextDynamics();
+	void QueryCameraObjects();
+	enum class WorldBoneState : u8
+	{
+		Idle,
+		Pending,
+		Running,
+		Ready,
+	};
+	std::atomic<WorldBoneState> WorldBones{WorldBoneState::Idle};
+	u32 WorldBoneFrame = u32(-1);
+	Fmatrix WorldBoneView;
+	xr_vector<ISpatialShared> WorldRenderables;
+	xr_vector<ISpatial*> WorldLights;
+	xr_vector<ISpatialShared> WorldBoneInputs;
+	void QueueWorldBones(xr_vector<ISpatialShared>* Scene = nullptr);
+	void CalculateWorldBones();
+	void WaitForWorldBones();
+	void UpdateWorldSkeleton(IRenderable& Renderable);
+	void UpdateMainLightTracking();
+	bool AdoptStaticScene(bool Deferred, bool SingleSector);
+	void OnCameraUpdated() override;
+	void OnRenderTasksFinished() override;
+	xr_delegate<void()> GetGameRenderPreparation() override;
+	void ResetSceneCapture();
+	friend class StaticSceneCapture;
+	friend class CResourceManager;
+	void PrepareGameRendering();
+	SubspaceCapture::Graph* QueueSubspace(SubspaceCapture::ViewType Type, u32 Index, IRender_Sector* Sector,
+		const Fmatrix& Transform, const Fvector& Origin, const R_dsgraph::StaticGraphOptions& Options, ISpatialShared Spot = {});
+	void SealSubspace(SubspaceCapture::Graph* Graph);
+	bool PrepareSunShadows();
+	void PrepareDynamicSunShadows();
+	SubspaceCapture::Graph* PrepareRainShadow();
+	void QueueLightShadows(const light_Package& Package);
+	enum class SpotDetailPreparation { NotQueued, DrawNormally, Unavailable, Prepared };
+	SpotDetailPreparation PrepareSpotShadowRecording();
+	void CollectMainLight(ISpatial& Spatial, float FullDetailDistance);
+	bool render_main(bool Deferred, bool DrawStaticBeforeBones = false, SpotDetailPreparation* EarlySpotDetails = nullptr);
+	void FinishStaticSceneFrame() override;
+
+	xr_array<xr_optional<SubspaceCapture::Graph>, 6> ReflectionGraphs{};
+	CPortalTraverser ReflectionTraverser;
+	xr_array<SubspaceCapture::Graph*, 3> SunShadowGraphs{};
 	xr_array<sun::CascadePreparation, 3> PreparedSunCascades;
 	STextureList SunShadowEmptyTextures;
-	Fvector LastSunCameraPosition;
-	Fvector LastSunCameraDirection;
-	float LastSunCameraFov = 0.f;
-	float LastSunCameraAspect = 0.f;
-	u32 NextSunCascade = 0;
 	u32 LastSunUpdateFrame = u32(-1);
 	u32 SunUpdateCount = 0;
+	u32 SunReuseCount = 0;
 	u32 SunUpdatedMask = 0;
+	u32 SunDynamicDrawnMask = 0;
+	u32 SunStaticDepthMask = 0;
+	u32 SunRestoreMask = 0;
+	u32 SunStaticDrawCount = 0;
+	u32 SunRestoreCount = 0;
+	bool KeepSunDepth = false;
 	int LastSunCacheMode = 0;
-	bool IsSunCacheInitialized = false;
 
 	u32 GetSunCascadePlacement(u32 Index) const;
 	void ResetSunShadowCache();
@@ -150,13 +218,13 @@ private:
 	void							Load3DFluid					();
 
 public:
-	void							render_main					(bool deffered, bool zfill = false);
+	const SubspaceCapture::Graph* GetSpotShadowGraph(const light& Light);
 	void							render_forward				();
 	void							render_lights				(light_Package& LP	);
 	void							render_menu					();
-	void							render_rain					();
+	void							render_rain					(SubspaceCapture::Graph& Graph);
 
-	void							render_sun_cascade			(u32 cascade_ind);
+	void render_sun_cascade(u32 cascade_ind, const R_dsgraph::RecordedDrawGroups* Recorded);
 	void							init_cacades				();
 	void							render_sun_cascades			();
 	int GetSunShadowCacheMode() const;
@@ -167,7 +235,7 @@ public:
 	bool is_render_cubemap = false;
 
 public:
-	ShaderElement*					rimp_select_sh_static		(dxRender_Visual	*pVisual, float cdist_sq);
+	ShaderElement*					rimp_select_sh_static		(dxRender_Visual	*pVisual, float cdist_sq, const R_dsgraph::StaticGraphOptions* Options = nullptr);
 	ShaderElement*					rimp_select_sh_dynamic		(dxRender_Visual	*pVisual, float cdist_sq, bool is_hud = false);
 	RHIInputElementDesc*			getVB_Format				(int id, size_t* Count, bool	_alt=false);
 	IRHIBuffer*			getVB						(int id, bool	_alt=false);
@@ -177,7 +245,7 @@ public:
 	IRender_Sector*					getSectorActive				();
 	IRenderVisual*					model_CreatePE				(const char* name);
 	IRender_Sector*					detectSector				(const Fvector& P, Fvector& D);
-	IRender_Sector*					detectLastSector			(const Fvector& P);
+	IRender_Sector*					detectLastSector			(const Fvector& P, CDB::MODEL* StaticModel);
 	int								translateSector				(IRender_Sector* pSector);
 	
 	virtual SurfaceParams getSurface(const char* nameTexture) override;
@@ -217,22 +285,27 @@ public:
 	}
 	IC void							apply_lmaterial				()
 	{
-		ref_constant constant = RCache.get_c(c_sbase);		
-		
+		const auto Constant = RCache.get_c(c_sbase);
+		VERIFY(!Constant || (RC_dest_sampler == Constant->destination && RC_dx10texture == Constant->type));
+		apply_lmaterial(Constant ? int(Constant->samp.index) : -1);
+	}
+
+	IC void apply_lmaterial(int BaseTextureStage)
+	{
 		RCache.hemi.set_lit_color(avg_lit_color, avg_lit_dir);
 		avg_lit_color = avg_lit_dir = { 0,0,0 };
 
-		RHIShaderConstant* C = constant ? &*constant : nullptr;		// get sampler
-		if (0 == C) return;
-		VERIFY(RC_dest_sampler == C->destination);
-		VERIFY(RC_dx10texture == C->type);
-		CTexture* T = RCache.get_ActiveTexture(u32(C->samp.index));
+		if (BaseTextureStage < 0)
+		{
+			return;
+		}
+		CTexture* T = RCache.get_ActiveTexture(u32(BaseTextureStage));
 		VERIFY(T);
 
 		float mtl = T->m_material;
 
 #ifdef	DEBUG_DRAW
-		if (ps_r2_ls_flags.test(R2FLAG_GLOBALMATERIAL))	
+		if (ps_r2_ls_flags.test(R2FLAG_GLOBALMATERIAL))
 		{
 			mtl = ps_r2_gmaterial;
 		}
@@ -296,6 +369,7 @@ public:
 	void							LoadPuddles();
 
 	// Information
+	u32 ResolveStaticShaderId(u32 ShaderId);
 	virtual void					Statistics					(CGameFont* F);
 	virtual const char*					getShaderPath				()									{ return "d3d11\\";	}
 	virtual ref_shader				getShader					(int id);

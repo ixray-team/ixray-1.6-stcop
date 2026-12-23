@@ -83,6 +83,7 @@ void CMovementManager::Load(const char* section)
 
 void CMovementManager::reinit		()
 {
+	level_path_builder().remove();
 	m_speed							= 0.f;
 	m_path_type						= ePathTypeNoPath;
 	m_path_state					= ePathStateDummy;
@@ -159,8 +160,10 @@ void CMovementManager::update_path				()
 {
 	PROF_EVENT("Build Path::update")
 
-	if (!enabled() || wait_for_distributed_computation())
+	if (level_path_builder().PollSearch() || object().getDestroy() || !enabled() || wait_for_distributed_computation())
+	{
 		return;
+	}
 
 	if (!game_path().evaluator())
 		game_path().set_evaluator	(base_game_params());
@@ -171,6 +174,10 @@ void CMovementManager::update_path				()
 #pragma todo("Optimize this in case of slowdown or not intended behaviour")
 	if (!restrictions().actual()) {
 		m_path_actuality	= false;
+		if (g_AsyncLevelPaths)
+		{
+			detail().make_inactual();
+		}
 	}
 
 	restrictions().actual	(true);
@@ -312,6 +319,10 @@ void CMovementManager::teleport					(u32 game_vertex_id)
 void CMovementManager::clear_path				()
 {
 	m_detail_path_manager->m_path.clear	();
+	if (level_path_builder().HasAsyncSearch())
+	{
+		level_path_builder().remove();
+	}
 	detail_path_builder().remove		();
 }
 
@@ -497,3 +508,4 @@ Fvector CMovementManager::target_position			() const
 
 	return					(detail().path()[detail().last_patrol_point()].position);
 }
+

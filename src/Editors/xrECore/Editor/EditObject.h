@@ -84,7 +84,16 @@ public:
 	}
 #if 1
 					~CSurface		(){R_ASSERT(!m_Shader);xr_delete(m_ImageData);}
-	IC void			CopyFrom		(CSurface* surf){*this = *surf; m_Shader=nullptr; m_RTFlags.set(rtValidShader, false);}
+	IC void CopyFrom(CSurface* surf)
+	{
+		if (this == surf)
+			return;
+		RemoveImageData();
+		*this = *surf;
+		m_ImageData = nullptr;
+		m_Shader = nullptr;
+		m_RTFlags.set(rtValidShader, false);
+	}
 	IC int			_Priority		()	{return (_Shader() && _Shader()->E[0]) ?_Shader()->E[0]->flags.iPriority:1;}
 	IC bool			_StrictB2F		()	{return (_Shader() && _Shader()->E[0]) ?_Shader()->E[0]->flags.bStrictB2F:false;}
 	IC ref_shader	_Shader			()	{if (!m_RTFlags.is(rtValidShader)) OnDeviceCreate(); return m_Shader;}
@@ -112,13 +121,7 @@ public:
 	IC void			SetVMap			(const char* name){m_VMap=name;}
 #if 1
 	IC u32			_GameMtl		()const	{return PGMLib->GetMaterialID	(*m_GameMtlName);}
-	IC void			OnDeviceCreate	()
-	{ 
-		R_ASSERT(!m_RTFlags.is(rtValidShader));
-		if (m_ShaderName.size()&&m_Texture.size())	m_Shader.create(*m_ShaderName,*m_Texture); 
-		else                                       	m_Shader.create("editor\\wire");
-		m_RTFlags.set(rtValidShader,true);
-	}
+	void OnDeviceCreate();
 	IC void			OnDeviceDestroy	()
 	{
 		m_Shader.destroy();

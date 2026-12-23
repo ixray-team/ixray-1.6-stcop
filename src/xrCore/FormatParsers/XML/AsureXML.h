@@ -13,6 +13,7 @@ private:
 	};
 
 public:
+	bool ApplyOrdered(tinyxml2::XMLElement* Parent, const tinyxml2::XMLElement* Patch) const;
 	void GenerateNewDoc(tinyxml2::XMLDocument& Original, tinyxml2::XMLDocument& Modif);
 	FS_FileSet GetModifFiles(const char* Path, const char* File);
 

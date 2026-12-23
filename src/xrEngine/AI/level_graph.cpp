@@ -15,10 +15,23 @@ ILevelGraph::~ILevelGraph()
 
 bool ILevelGraph::Search(u32 start_vertex_id, u32 dest_vertex_id, xr_vector<u32>& OutPath, float MaxRange, u32 MaxIterationCount, u32 MaxVisitedNodeCount) const
 {
+	return SearchWithMask(start_vertex_id, dest_vertex_id, OutPath, MaxRange, MaxIterationCount, MaxVisitedNodeCount, m_access_mask);
+}
+
+xr_vector<bool> ILevelGraph::SnapshotAccessMask() const
+{
+	return m_access_mask;
+}
+
+bool ILevelGraph::SearchWithMask(u32 start_vertex_id, u32 dest_vertex_id, xr_vector<u32>& OutPath,
+	float MaxRange, u32 MaxIterationCount, u32 MaxVisitedNodeCount, const xr_vector<bool>& AccessMask) const
+{
 	PROF_EVENT("AStar Search");
 
-	CTimer timer;
-	timer.Start();
+	const auto Accessible = [&AccessMask](u32 Vertex)
+	{
+		return Vertex < AccessMask.size() && AccessMask[Vertex];
+	};
 
 	if (start_vertex_id == dest_vertex_id)
 	{
@@ -27,7 +40,7 @@ bool ILevelGraph::Search(u32 start_vertex_id, u32 dest_vertex_id, xr_vector<u32>
 		return true;
 	}
 
-	if (!is_accessible(start_vertex_id) || !is_accessible(dest_vertex_id))
+	if (!Accessible(start_vertex_id) || !Accessible(dest_vertex_id))
 	{
 		return false;
 	}
@@ -42,19 +55,10 @@ bool ILevelGraph::Search(u32 start_vertex_id, u32 dest_vertex_id, xr_vector<u32>
 
 	thread_local std::priority_queue<std::pair<float, u32>, xr_vector<std::pair<float, u32>>, ComparePriority> PriorityQueue;
 
-	thread_local std::pmr::unordered_map<u32, u32> CameFrom;
-	thread_local std::pmr::unordered_map<u32, float> CostFar;
-	thread_local std::pmr::unordered_set<u32> ClosedPath;
-	thread_local std::pmr::unsynchronized_pool_resource ResPool;
-	thread_local bool IsInitialized = false;
-
-	if (!IsInitialized)
-	{
-		CameFrom = std::pmr::unordered_map<u32, u32>{&ResPool};
-		CostFar = std::pmr::unordered_map<u32, float>{&ResPool};
-		ClosedPath = std::pmr::unordered_set<u32>{&ResPool};
-		IsInitialized = true;
-	}
+	thread_local std::pmr::unsynchronized_pool_resource SearchPool;
+	thread_local std::pmr::unordered_map<u32, u32> CameFrom{&SearchPool};
+	thread_local std::pmr::unordered_map<u32, float> CostFar{&SearchPool};
+	thread_local std::pmr::unordered_set<u32> ClosedPath{&SearchPool};
 
 	const float Cell = header().cell_size();
 
@@ -118,7 +122,7 @@ bool ILevelGraph::Search(u32 start_vertex_id, u32 dest_vertex_id, xr_vector<u32>
 		for (int Iter = 0; Iter < 4; ++Iter)
 		{
 			const u32 NodeLink = Node->link(Iter);
-			if (!is_accessible(NodeLink))
+			if (!Accessible(NodeLink))
 			{
 				continue;
 			}
@@ -552,3 +556,4 @@ u32 ILevelGraph::guess_vertex_id(u32 const& current_vertex_id, Fvector const& po
 
 	return					(result_vertex_id);
 }
+

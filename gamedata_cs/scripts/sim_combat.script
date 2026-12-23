@@ -13,6 +13,39 @@ local SQUAD_WAIT_ATTACK_OFFLINE = 50 -- время указано в  игров
 
 local SQUAD_IN_ACTOR_ATTACK_TIME = 500 -- время указано в  игровых секундах
 
+local function log_squad_behavior(combat, squad, data)
+	if not squad.squad_online or db.actor == nil then
+		return
+	end
+	local now = time_global()
+	local last_check = data.last_behavior_check
+	if last_check ~= nil and now >= last_check and now - last_check < 1000 then
+		return
+	end
+	data.last_behavior_check = now
+	local console = get_console()
+	if console == nil or console:get_string("ai_log_stalker") ~= "on" then
+		return
+	end
+	local commander_storage = db.storage[squad.commander_id]
+	local commander = commander_storage and commander_storage.object
+	if commander == nil or commander:position():distance_to_sqr(db.actor:position()) > 100 * 100 then
+		return
+	end
+	local members = {}
+	for npc_id in pairs(squad.squad_npc) do
+		table.insert(members, tostring(npc_id))
+	end
+	local action = squad.current_action
+	local message = string.format("[squad_ai] t=%d smart=%s id=%d squad=%s commander=%s members=%s stage=%s action=%s dest_smart=%s " ..
+		"attacker=%s combat_quest=%s defend_task=%s attack_task=%s queued_for_signal=%s actor_combat=%s",
+		now, combat.smart:name(), combat.smart.id, tostring(squad.squad_id), tostring(squad.commander_id), table.concat(members, ","),
+		tostring(data._stage), tostring(action and action.name), tostring(action and action.dest_smrt_id), tostring(data._attack_squad),
+		tostring(combat.combat_quest), tostring(combat.task), tostring(squad.attacking_by_quest),
+		tostring(wait_for_combat[combat.smart.id] == squad.squad_id), tostring(combat.actor_combat))
+	-- SemiLog passes its argument to Msg as a format string.
+	SemiLog((message:gsub("%%", "%%%%")))
+end
 
 --' Класс, описывающий отдельно взятый бой.
 class "CCombat_manager"
@@ -140,7 +173,9 @@ function CCombat_manager:squad_go_offline(squad)
 			-- Инициаторов не осталось, убираем у всех отрядов
 			for k,v in pairs(self.squads)do
 				local sq = self.board.squads[k]
-				sq:force_online(false)
+				if sq ~= nil then
+					sq:force_online(false)
+				end
 			end
 		end
 	end
@@ -320,11 +355,17 @@ function CCombat_manager:update()
 	end
 
 	-- Пересчитываем squad_power
+	-- Removing a squad can trigger an expansion change before the other side takes its losses.
+	local pending
 	for k,data in pairs(self.squads) do
 		local squad = self.board.squads[k]
 		-- Если разница больше, чем средняя сила одного члена отряда - грохаем одного НПС.
 		--printf("OCS: check power %s > %s", squad.squad_power, data._squad_power)
 		if squad.squad_power > data._squad_power then
+			if not self.board.pending_war_updates then
+				pending = {}
+				self.board.pending_war_updates = pending
+			end
 			for kk,vv in pairs(squad.squad_npc) do
 				--printf("OCS: remove npc from squad %s", squad.squad_id)
 				squad:remove_npc(kk)
@@ -340,6 +381,12 @@ function CCombat_manager:update()
 --		end
 	end
 
+	if pending then
+		self.board.pending_war_updates = nil
+		for _, faction in pairs(pending) do
+			faction:faction_brain_update()
+		end
+	end
 	self.smart:refresh()
 end
 --' Проверяем переходы между стадиями одного отряда
@@ -447,6 +494,35 @@ function CCombat_manager:update_actor()
 		end
 	end
 end
+-- A squad crossing an empty point may be forced online by a battle far ahead
+-- of its route. Keep it registered, but let the first local squad occupy the point.
+local function only_distant_transit_enemies(combat, squad)
+	local action = squad.current_action
+	if not squad.squad_online or not action or action.name ~= "attack_point" or
+	   not action:commander_at_dest(squad, combat.smart) then
+		return false
+	end
+
+	local sim = alife()
+	local range = sim:switch_distance()
+	for id in pairs(combat.squads) do
+		local other = combat.board.squads[id]
+		if other and other.player_id ~= squad.player_id then
+			local target = other:get_attack_target_id()
+			if not other.squad_online or not target or target == combat.smart.id or other.smart_id == combat.smart.id then
+				return false
+			end
+			for npc_id in pairs(other.squad_npc) do
+				local npc = sim:object(npc_id)
+				if npc and npc.position:distance_to_sqr(combat.smart.position) <= range * range then
+					return false
+				end
+			end
+		end
+	end
+	return true
+end
+
 --' Проверяем переходы между стадиями одного отряда
 function CCombat_manager:update_squad(id, data)
 	local squad = self.board.squads[id]
@@ -466,9 +542,8 @@ function CCombat_manager:update_squad(id, data)
 		end
 	end
 
-	--if self.smart:name() == "esc_smart_terrain_4_10" then
-	--	printf("Sim_Combat[%s]: squad [%s] quest [%s] stage [%s] squad_online [%s]", self.smart:name(), id, tostring(self.combat_quest), data._stage, tostring(squad.squad_online))
-	--end
+	log_squad_behavior(self, squad, data)
+
 	local function is_same_level(obj1, obj2)
 		return (gg_vertex_level_id(obj1.m_game_vertex_id) == gg_vertex_level_id(obj2.m_game_vertex_id))
 	end
@@ -494,9 +569,9 @@ function CCombat_manager:update_squad(id, data)
 		end
 	end
 	if data._stage == "prepare" then
-		local player = self.board.players[squad.player_id]
 		if not self:point_under_attack() then
 			data._stage = "idle"
+			return
 		end
 		if squad.squad_online then
 			--printf("Sim_Combat[%s]: squad [%s] prepare_shouted %s", self.smart:name(), id, tostring(data._prepare_shouted))
@@ -555,49 +630,18 @@ function CCombat_manager:update_squad(id, data)
 			data._stage = "wait"
 		else
 			data._prepare_shouted = true
-			if self.combat_quest == "nil" then
-				if squad.attacking_by_quest ~= nil then
-					-- Проверяем возможность квеста на захват
-					self.combat_quest = "capture"
-					--' Если мы с квестом, Выдаем команду приготовиться.
-					add_wait_attack(self, id)
-					return false
-				else
-					-- Проверяем возможность квеста на оборону наших противников.
-					local defender_exist = false
-					local attacker_exist = false
-					local player = self.board.players[squad.player_id]
-					if player.brain.use_prepare_phase and game_relations.is_squad_enemy_to_actor(squad.squad_id) then
-						-- Есть кому атаковать
-						attacker_exist = true
-					end
-
-					for kk,kdata in pairs(self.squads) do
-						local ksquad = self.board.squads[kk]
-						-- Если отряд сидит в точке
-						if kdata._attack_squad == false then
-							local kplayer = self.board.players[ksquad.player_id]
-							if not game_relations.is_squad_enemy_to_actor(ksquad.squad_id) then
-								-- Есть кому обороняться
-								defender_exist = true
-								break
-							end
-						end
-					end
-
-					--printf("off attacker_exist %s, defenders_exist %s", tostring(attacker_exist), tostring(defender_exist))
-					if defender_exist and attacker_exist then
-						self.combat_quest = "defend"
-					end
-				end
+			if self.combat_quest == "nil" and squad.attacking_by_quest ~= nil then
+				self.combat_quest = "capture"
+				add_wait_attack(self, id)
+				return false
 			end
 			data._stage = "wait"
 		end
 	end
 	if data._stage == "wait" then
-		local player = self.board.players[squad.player_id]
 		if not self:point_under_attack() then
 			data._stage = "idle"
+			return
 		end
 		if squad.squad_online then
 			if self.combat_quest == "nil" then
@@ -619,13 +663,19 @@ function CCombat_manager:update_squad(id, data)
 					data._stage = "combat"
 				end
 			end
-		else
-			--ИДЕЯ: Если у нас квест с таймером и таймер не вышел (либо -1) то ждем, иначе атакуем.
-			if self.combat_quest ~= "defend" then
-				for kk,kdata in pairs(self.squads) do
-					--printf("Sim_Combat[%s]: squad [%s] combat4", self.smart:name(), id)
-					kdata._stage = "combat"
-					kdata._start_attack_wait = game.get_game_time()
+		elseif not self.force_online and (self.combat_quest ~= "defend" or self.task == nil) then
+			-- An unissued defence quest can only start online. Old saves may already be waiting for it.
+			if self.combat_quest == "defend" then
+				self.combat_quest = "nil"
+			end
+			wait_for_combat[self.smart.id] = nil
+			local now = game.get_game_time()
+			for _, other in pairs(self.squads) do
+				if other._stage == "wait" or
+				   (not other._attack_squad and (other._stage == "idle" or other._stage == "defence"))
+				then
+					other._stage = "combat"
+					other._start_attack_wait = now
 				end
 			end
 		end
@@ -649,6 +699,10 @@ function CCombat_manager:update_squad(id, data)
 							local player = self.board.players[squad.player_id]
 							local task = task_manager.get_task_manager():select_task("defend_smart", self.smart, player.player_name)
 
+							if task == nil then
+								self.combat_quest = "nil"
+								return
+							end
 							task.src_squad_id = attack_squad
 							self.task = task.entity_id
 							self.actor_defence_come = false
@@ -672,7 +726,7 @@ function CCombat_manager:update_squad(id, data)
 				return false
 			else
 				--' Убили всех обороняющихся
-				if self.smart.player_name == "none" and num_attackers < 2 then
+				if self.smart.player_name == "none" and (num_attackers < 2 or only_distant_transit_enemies(self, squad)) then
 					data._stage = "post_combat"
 					return false
 				end
@@ -723,14 +777,13 @@ function CCombat_manager:update_squad(id, data)
 
 			-- бой в оффлайне.
 			-- Вычисляем, сколько урона мы нанесем противнику.
-			local casualities = math.random(data._squad_power/5,data._squad_power/3)
+			local damage = data._squad_power * (1 / 5 + math.random() * (1 / 3 - 1 / 5))
 			-- Теперь итерируемся по отрядам и уменьшаем их силу
 			for kk,vv in pairs(self.squads) do
 				if vv._stage == "combat" then
 					local enemy_squad = self.board.squads[kk]
-					if enemy_squad.player_id ~= squad.player_id then
-						--printf("OCS: squad %s hit %s by %s", squad.squad_id, enemy_squad.squad_id, casualities)
-						vv._squad_power = math.max(0, vv._squad_power - casualities)
+					if enemy_squad ~= nil and not enemy_squad.squad_online and enemy_squad.player_id ~= squad.player_id then
+						vv._squad_power = math.max(0, vv._squad_power - damage)
 					end
 				end
 			end
@@ -1041,3 +1094,4 @@ function start_attack()
 	end
 	wait_for_combat = {}
 end
+

@@ -250,7 +250,9 @@ void CDetailManager::hw_Render_dump(ref_constant x_array, u32 var_id, u32 lod_id
 #ifndef _EDITOR
 	bool in_outdoor = RImplementation.SectorsCount() <= 1 || (RImplementation.pOutdoorSector && PortalTraverser.i_marker == RImplementation.pOutdoorSector->r_marker);
 	if (!in_outdoor)
+	{
 		return;
+	}
 #endif 
 	// Matrices and offsets
 	u32 vOffset	= 0;
@@ -259,8 +261,19 @@ void CDetailManager::hw_Render_dump(ref_constant x_array, u32 var_id, u32 lod_id
 	// Iterate
 #ifndef _EDITOR
 
+#if RENDER == R_R1
+	float Wind = 0.f;
+	if constexpr (light_phase)
+	{
+		if (var_id != 0)
+		{
+			Wind = (var_id == 1 ? wave_dir1 : wave_dir2).magnitude();
+		}
+	}
+#else
 	Fvector l_spatial_pos = L ? L->SpatialComponent->sphere.P : zero_vel;
 	float l_range_sqr = L ? _sqr(L->SpatialComponent->sphere.R) : EPS;
+#endif
 
 	for (CDetail& Object : objects)
 	{
@@ -269,49 +282,104 @@ void CDetailManager::hw_Render_dump(ref_constant x_array, u32 var_id, u32 lod_id
 	{
 		CDetail& Object = *D;
 #endif
-		// Setup matrices + colors (and flush it as nesessary)
-		RCache.set_Element(Object.shader->E[lod_id]);
-		RImplementation.apply_lmaterial();
-		u32 c_base = x_array->vs.index;
-		T* c_storage = (T*)RCache.get_ConstantCache_Vertex().get_array_f().access(c_base);
-
-		u32 dwBatch	= 0;
-
-		for (CDetail::SlotItem& Instance : Object.m_items[render_key][var_id])
-		{
-#if RENDER==R_R2
-			if constexpr (light_phase)
-			{
-				if (l_spatial_pos.distance_to_sqr(Instance.pos) >= l_range_sqr)
-					continue;
-			}
-#endif 
-			c_storage[dwBatch++] = reinterpret_cast<T&>(Instance);
-
-			if (dwBatch == hw_BatchSize)
-			{
-				// flush
-				u32 dwCNT_verts = dwBatch * Object.number_vertices;
-				u32 dwCNT_prims = (dwBatch * Object.number_indices)/3;
-				RCache.get_ConstantCache_Vertex().b_dirty = true;
-				RCache.get_ConstantCache_Vertex().get_array_f().dirty(c_base,c_base+dwBatch*4);
-				RCache.Render(ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST,vOffset, 0, dwCNT_verts,iOffset,dwCNT_prims);
-
-				// restart
-				dwBatch = 0;
-			}
-		}
-		// flush if nessecary
-		if (dwBatch>0)
-		{
-			u32 dwCNT_verts = dwBatch * Object.number_vertices;
-			u32 dwCNT_prims = (dwBatch * Object.number_indices)/3;
-			RCache.get_ConstantCache_Vertex().b_dirty = true;
-			RCache.get_ConstantCache_Vertex().get_array_f().dirty(c_base,c_base+dwBatch*4);
-			RCache.Render(ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST,vOffset,0,dwCNT_verts,iOffset,dwCNT_prims);
-		}
+		const u32 VertexOffset = vOffset;
+		const u32 IndexOffset = iOffset;
 		vOffset += hw_BatchSize * Object.number_vertices;
 		iOffset += hw_BatchSize * Object.number_indices;
+
+		auto& Items = Object.m_items[render_key][var_id];
+		if (Items.empty())
+		{
+			continue;
+		}
+#if RENDER == R_R1 && !defined(_EDITOR)
+		if constexpr (light_phase)
+		{
+			const auto Element = RImplementation.phase == CRender::PHASE_SPOT ? SE_R1_LSPOT : SE_R1_LPOINT;
+			auto& Shader = Object.shader->E[Element];
+			if (!Shader || Shader->passes.size() <= lod_id)
+			{
+				continue;
+			}
+			RCache.set_Element(Shader, lod_id);
+		}
+		else
+#endif
+		{
+			RCache.set_Element(Object.shader->E[lod_id]);
+		}
+		RImplementation.apply_lmaterial();
+		const u32 Base = x_array->vs.index;
+		auto& Cache = RCache.get_ConstantCache_Vertex();
+		auto* Storage = reinterpret_cast<T*>(Cache.get_array_f().access(Base));
+		u32 Count = 0;
+		auto Flush = [&]()
+		{
+			Cache.b_dirty = true;
+			Cache.get_array_f().dirty(Base, Base + Count * 2);
+			RCache.Render(ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST, VertexOffset, 0, Count * Object.number_vertices, IndexOffset, Count * Object.number_indices / 3);
+			Count = 0;
+		};
+		auto Submit = [&](CDetail::SlotItem& Instance)
+		{
+			Storage[Count++] = reinterpret_cast<T&>(Instance);
+			if (Count == hw_BatchSize)
+			{
+				Flush();
+			}
+		};
+
+#if RENDER == R_R1 && !defined(_EDITOR)
+		if constexpr (light_phase)
+		{
+			// Slot bounds use half extents, while the model origin may be at the roots.
+			const auto& Sphere = L->SpatialComponent->sphere;
+			const float Height = std::max(std::abs(Object.bv_bb.min.y), std::abs(Object.bv_bb.max.y));
+			const float Padding = Object.bv_sphere.P.magnitude() + 2.f * Wind * Height;
+			const float ModelRadius = Object.bv_sphere.R + Padding;
+			const auto& Batches = Object.LightBatches[render_key][var_id];
+			for (size_t Index = 0; Index < Batches.size(); ++Index)
+			{
+				const auto& Batch = Batches[Index];
+				const float Range = Sphere.R + Padding * Batch.MaxScale;
+				Fbox LightBox;
+				LightBox.setb(Sphere.P, {Range, Range, Range});
+				if (!LightBox.intersect(Batch.Box))
+				{
+					continue;
+				}
+				const size_t End = Index + 1 < Batches.size() ? Batches[Index + 1].Begin : Items.size();
+				for (size_t Item = Batch.Begin; Item < End; ++Item)
+				{
+					const float Radius = std::abs(Items[Item].scale) * ModelRadius;
+					if (Sphere.P.distance_to_sqr(Items[Item].pos) <= _sqr(Sphere.R + Radius))
+					{
+						Submit(Items[Item]);
+					}
+				}
+			}
+		}
+		else
+#endif
+		{
+			for (auto& Instance : Items)
+			{
+#if RENDER == R_R2 && !defined(_EDITOR)
+				if constexpr (light_phase)
+				{
+					if (l_spatial_pos.distance_to_sqr(Instance.pos) >= l_range_sqr)
+					{
+						continue;
+					}
+				}
+#endif
+				Submit(Instance);
+			}
+		}
+		if (Count)
+		{
+			Flush();
+		}
 	}
 }
 

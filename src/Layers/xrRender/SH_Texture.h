@@ -36,6 +36,9 @@ public:
 
 	void								surface_set		(IRHISurface* surf );
 	IRHISurface*						surface_get 	();
+#ifdef USE_DX11
+	void SetSurfaceFromTexture(CTexture* Source);
+#endif
 
 	IC bool								isUser			()		{ return flags.bUser;					}
 	IC u32								get_Width		()		{ return pSurface->GetWidth();	}
@@ -52,6 +55,11 @@ public:
 	virtual ~CTexture					();
 
 	IRHIShaderResourceView* get_SRView() { return m_pSRView; }
+	IRHIShaderResourceView* GetLoadedStaticView() const
+	{
+		return flags.bLoaded && !flags.bLoadedAsStaging && !flags.bUser && !pAVI && !pTheora && seqDATA.empty() ?
+			m_pSRView : nullptr;
+	}
 
 private:
 	void								Apply(u32 dwStage);
@@ -85,8 +93,13 @@ public:
 	IRHISurface* pSurface;
 	bool can_unload;
 
+	// True when the texture comes from a file and can be loaded again (not a font atlas, RT or surface_set)
+	bool CanReloadFromFile();
+
 private:
 	IRHIShaderResourceView* m_pSRView;
+	// Surface handed in through surface_set, there is no file behind it
+	bool IsExternalSurface = false;
 
 	// Sequence data
 	xr_vector<IRHISurface*> seqDATA;

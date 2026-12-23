@@ -16,6 +16,8 @@
 #include "GameFont.h"
 #include "Render.h"
 
+extern ENGINE_API xr_atomic_bool g_bRendering;
+
 float psCamInert = 0.f;
 float psCamFovInert = 0.9f;
 float psCamFarInert = 0.9f;
@@ -348,6 +350,11 @@ void CCameraManager::UpdateFromCamera(const CCameraBase* C)
 	Update(C->vPosition,C->vDirection,C->vNormal, C->f_fov, C->f_aspect, g_pGamePersistent->Environment().CurrentEnv->far_plane, C->m_Flags.flags); 
 }
 
+float CCameraManager::ApplyFovInertia(float Current, float Target)
+{
+	return _inertion(Current, Target, powf(psCamFovInert, Device.fTimeDelta * 144.f));
+}
+
 void CCameraManager::Update(const Fvector& P, const Fvector& D, const Fvector& N, float fFOV_Dest, float fASPECT_Dest, float fFAR_Dest, u32 flags)
 {
 #ifdef DEBUG
@@ -367,7 +374,7 @@ void CCameraManager::Update(const Fvector& P, const Fvector& D, const Fvector& N
 
 	float aspect = float(Device.TargetHeight) / float(Device.TargetWidth);
 	
-	float sfov = _inertion(m_cam_info.fFov, fFOV_Dest, powf(psCamFovInert, Device.fTimeDelta * 144.f));
+	float sfov = ApplyFovInertia(m_cam_info.fFov, fFOV_Dest);
 	float sfar = _inertion(m_cam_info.fFar, fFAR_Dest, powf(psCamFarInert, Device.fTimeDelta * 144.f));
 	float saspect = _inertion(m_cam_info.fAspect, fASPECT_Dest * aspect, psCamAspectInert);
 
@@ -493,7 +500,13 @@ void CCameraManager::ApplyDevice (float _viewport_near)
 	Device.mProject.build_projection(deg2rad(m_cam_info.fFov), m_cam_info.fAspect, _viewport_near, m_cam_info.fFar);
 
 	if(Device.dwPrecacheFrame==0u)
+	{
 		Device.CalculateTransforms();
+		if (::Render && g_AppInfo.IsPrimaryThread() && !g_bRendering.load(std::memory_order_relaxed))
+		{
+			::Render->OnCameraUpdated();
+		}
+	}
 
 	if( g_pGamePersistent && g_pGamePersistent->m_pMainMenu->IsActive() )
 		ResetPP					();

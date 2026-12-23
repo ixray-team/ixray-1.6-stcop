@@ -237,17 +237,9 @@ void	CResourceManager::_DeleteVS			(const SVS* vs)
 	if (I!=m_vs.end())	
 	{
 		m_vs.erase(I);
-		xr_vector<SDeclaration*>::iterator iDecl;
-		for (iDecl = v_declarations.begin(); iDecl!=v_declarations.end(); ++iDecl)
+		for (auto* Declaration : v_declarations)
 		{
-			xr_map<ID3DBlob*, ID3DInputLayout*>::iterator iLayout;
-			iLayout = (*iDecl)->vs_to_layout.find(vs->signature->signature);
-			if (iLayout!=(*iDecl)->vs_to_layout.end())
-			{
-				//	Release vertex layout
-				_RELEASE(iLayout->second);
-				(*iDecl)->vs_to_layout.erase(iLayout);
-			}
+			Declaration->RemoveInputLayoutReport(vs);
 		}
 		return;
 	}
@@ -511,12 +503,14 @@ R_constant_table*	CResourceManager::_CreateConstantTable	(R_constant_table& C)
 	for (u32 it=0; it<v_constant_tables.size(); it++)
 		if (v_constant_tables[it]->equal(C))	return v_constant_tables[it];
 
-	R_constant_table* NewElem = v_constant_tables.emplace_back((new R_constant_table()));
+	auto* NewElem = new R_constant_table();
 	NewElem->_copy(C);
+#if RENDER == R_R4
+	NewElem->FindStaticDetailTable(v_constant_tables);
+#endif
 	NewElem->dwFlags |= xr_resource_flagged::RF_REGISTERED;
+	v_constant_tables.push_back(NewElem);
 	return NewElem;
-
-	return v_constant_tables.back		();
 }
 void				CResourceManager::_DeleteConstantTable	(const R_constant_table* C)
 {
@@ -959,6 +953,13 @@ void CResourceManager::_DeleteInputSignature(const SInputSignature* pSignature)
 {
 	if (0==(pSignature->dwFlags&xr_resource_flagged::RF_REGISTERED))	return;
 	xrCriticalSectionGuard guard(creationGuard);
-	if (reclaim(v_input_signature, pSignature))						return;
-	Msg	("! ERROR: Failed to find compiled constant buffer");
+	if (reclaim(v_input_signature, pSignature))
+	{
+		for (auto* Declaration : v_declarations)
+		{
+			Declaration->RemoveInputLayout(pSignature);
+		}
+		return;
+	}
+	Msg("! ERROR: Failed to find compiled input signature");
 }

@@ -61,6 +61,23 @@ function mob_home:reset_scheme()
         end
     end
 
+	local home = self.st.home
+	if self.st.aggressive then
+		local server = alife():object(self.object:id())
+		local squad = server and sim_board.get_sim_board().squads[server.squad_id]
+		if squad and squad.current_action and squad.current_action.name == "attack_point" then
+			if squad.attack_home_path then
+				local target = alife():object(squad.current_action.dest_smrt_id)
+				local path = target and target:name().."_"..squad.attack_home_path
+				if path and level.patrol_path_exists(path) then
+					home = path
+				end
+			end
+			minr = squad.attack_home_min_radius or minr
+			maxr = squad.attack_home_max_radius or maxr
+		end
+	end
+
 	-- check min and max radius
 	if minr > maxr then
 		abort("Mob_Home : Home Min Radius MUST be < Max Radius. Got: min radius = %d, max radius = %d.", minr, maxr)
@@ -76,7 +93,7 @@ function mob_home:reset_scheme()
 	midr = minr + (maxr - minr)/2
     end
 
-	self.object:set_home(self.st.home, minr, maxr, self.st.aggressive, midr)
+	self.object:set_home(home, minr, maxr, self.st.aggressive, midr)
 	--self.object:set_home(self.st.home, minr, maxr, self.st.aggressive)
 end
 

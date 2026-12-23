@@ -15,7 +15,8 @@ void CStalkerAnimationState::Load(IKinematicsAnimated* kinematics, const char* b
 	m_global.Load(kinematics, base_name);
 	
 	const auto& TorsoCollect = GAnimationNames.GetCollection(CStalkerAnimationNames::ECollectionType::Torso);
-	m_torso.Load(kinematics, xr_strconcat(S, base_name, *TorsoCollect[0]));
+	const char* Prefix = TorsoCollect.empty() ? "torso_" : *TorsoCollect.front();
+	m_torso.Load(kinematics, xr_strconcat(S, base_name, Prefix));
 
 	m_movement.Load(kinematics, base_name);
 	m_in_place.Load(kinematics, base_name);

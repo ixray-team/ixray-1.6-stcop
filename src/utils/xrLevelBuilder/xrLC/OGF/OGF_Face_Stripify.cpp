@@ -3,7 +3,7 @@
 #include "OGF_Face.h"
 #include "NvTriStrip.h"
 #include "VertexCache.h"
-#include <DirectXMesh.h>
+#include <meshoptimizer.h>
 #include "../../UI/CompilersUI.h"
 
 int xrSimulate (xr_vector<u16> &indices, int iCacheSize )
@@ -58,63 +58,51 @@ void xrStripify		(xr_vector<u16> &indices, xr_vector<u16> &perturb, int iCacheSi
 	PGROUP.clear	();
 }
 
-void OGF::Stripify()
+namespace
 {
-	// Mesh already progressive - don't stripify it
-	if (progressive_test())		return;
-
-	// fast verts
-	if (!fast_path_data.vertices.empty() && !fast_path_data.faces.empty())
+void OptimizeFastPath(vec_XV& Vertices, vecOGF_F& Faces)
+{
+	if (Faces.empty())
 	{
-		// Optimize face order
+		return;
+	}
+
+	// Expand packed u16 faces once for both meshoptimizer passes.
+	xr_vector<u32> Indices;
+	Indices.reserve(Faces.size() * 3);
+	for (const auto& Face : Faces)
+	{
+		for (u16 Index : Face.v)
 		{
-			xr_vector<u32> remap(fast_path_data.faces.size());
-
-			HRESULT rhr = DirectX::OptimizeFacesLRU
-			(
-				&fast_path_data.faces.front().v[0],
-				fast_path_data.faces.size(),
-				remap.data()
-			);
-
-			R_CHK(rhr);
-
-			vecOGF_F _source = fast_path_data.faces;
-			for (u32 it = 0; it < _source.size(); ++it)
-			{
-				fast_path_data.faces[it] = _source[remap[it]];
-			}
-		}
-
-		// Optimize vertex order
-		{
-			xr_vector<u32> remap(fast_path_data.vertices.size());
-
-			HRESULT rhr = DirectX::OptimizeVertices
-			(
-				&fast_path_data.faces.front().v[0],
-				fast_path_data.faces.size(),
-				fast_path_data.vertices.size(),
-				remap.data()
-			);
-
-			R_CHK(rhr);
-
-			vec_XV _source = fast_path_data.vertices;
-			for (u32 it = 0; it < _source.size(); ++it)
-			{
-				fast_path_data.vertices[remap[it]] = _source[it];
-			}
-
-			for (u32 it = 0; it < fast_path_data.faces.size(); ++it)
-			{
-				for (u32 j = 0; j < 3; ++j)
-				{
-					fast_path_data.faces[it].v[j] = static_cast<u16>(remap[fast_path_data.faces[it].v[j]]);
-				}
-			}
+			CHECK_OR_EXIT(Index < Vertices.size(), "Invalid fast path vertex index");
+			Indices.push_back(Index);
 		}
 	}
+
+	meshopt_optimizeVertexCache(Indices.data(), Indices.data(), Indices.size(), Vertices.size());
+	const size_t VertexCount = meshopt_optimizeVertexFetch(Vertices.data(), Indices.data(), Indices.size(), Vertices.data(), Vertices.size(), sizeof(x_vertex));
+	Vertices.resize(VertexCount);
+
+	auto Next = Indices.begin();
+	for (auto& Face : Faces)
+	{
+		for (auto& Index : Face.v)
+		{
+			Index = static_cast<u16>(*Next++);
+		}
+	}
+}
+} // namespace
+
+void OGF::Stripify()
+{
+	// Progressive index ranges and vertex prefixes are fixed by the slide windows.
+	if (progressive_test())
+	{
+		return;
+	}
+
+	OptimizeFastPath(fast_path_data.vertices, fast_path_data.faces);
 
 	if (!gCompilerMode.LC_OGF_STRIPTIFY)			return;
 

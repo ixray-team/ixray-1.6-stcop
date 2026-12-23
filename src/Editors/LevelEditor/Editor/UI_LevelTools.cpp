@@ -32,8 +32,6 @@ CLevelTool::CLevelTool()
 	m_CompilerProcess.hProcess = 0;
 
 	CurrentTool = nullptr;
-	mtPropObj = CreateEventA(nullptr, true, false, nullptr);
-	thread_spawn(mtUpdateProperties, "PropertiesAsync", 1, this);
 }
 
 CLevelTool::~CLevelTool()
@@ -307,61 +305,34 @@ void CLevelTool::ShowProperties(const char* focus_to_item)
 	UI->RedrawScene();
 }
 
-void CLevelTool::mtUpdateProperties(void* This)
-{
-	CLevelTool* pTool = (CLevelTool*)This;
-
-	while (true)
-	{
-		WaitForSingleObject(pTool->mtPropObj, INFINITE);
-
-		while (!pTool->m_WorldProps->DrawComplete || !pTool->m_Props->DrawComplete)
-		{
-			std::this_thread::yield();
-		}
-		
-		pTool->m_WorldProps->ClearProperties();
-		pTool->m_Props->ClearProperties();
-
-		if (pTool->m_WorldProps->IsModified())
-		{
-			Scene->UndoSave();
-		}
-
-		PropItemVec itemsworld;
-
-		// scene common props
-		Scene->FillProp("", itemsworld, pTool->CurrentClassID());
-		pTool->m_WorldProps->AssignItems(itemsworld);
-
-		if (pTool->m_Props->IsModified())
-		{
-			Scene->UndoSave();
-		}
-
-		PropItemVec items;
-		Scene->FillPropObjects("", items, pTool->CurrentClassID());
-		pTool->m_Props->AssignItemsAsync(std::move(items));
-
-		if (MainForm != nullptr && MainForm->GetPropertiesForm())
-		{
-			MainForm->GetPropertiesForm()->PropUpdateIsCompleted = true;
-		}
-
-		ResetEvent(pTool->mtPropObj);
-	}
-}
-
 void CLevelTool::UpdateProperties()
 {
-	if (MainForm != nullptr && MainForm->GetPropertiesForm())
+	if (!m_WorldProps->DrawComplete || !m_Props->DrawComplete)
 	{
-		MainForm->GetPropertiesForm()->PropUpdateIsCompleted = false;
+		m_Flags.set(flUpdateProperties, true);
+		return;
 	}
 
-	SetEvent(mtPropObj);
 	m_Flags.set(flUpdateProperties, false);
-	m_Props->setModified(false);
+
+	// Undo snapshots and explicit saves share the scene buffer and Lua state.
+	if (m_WorldProps->IsModified() || m_Props->IsModified())
+	{
+		m_WorldProps->setModified(false);
+		m_Props->setModified(false);
+		Scene->UndoSave();
+	}
+
+	m_WorldProps->ClearProperties();
+	m_Props->ClearProperties();
+
+	PropItemVec WorldItems;
+	Scene->FillProp("", WorldItems, CurrentClassID());
+	m_WorldProps->AssignItemsAsync(std::move(WorldItems));
+
+	PropItemVec Items;
+	Scene->FillPropObjects("", Items, CurrentClassID());
+	m_Props->AssignItemsAsync(std::move(Items));
 }
 
 void  CLevelTool::OnPropsModified()

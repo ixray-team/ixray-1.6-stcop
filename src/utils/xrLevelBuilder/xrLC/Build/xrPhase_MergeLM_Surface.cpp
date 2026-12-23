@@ -1,138 +1,125 @@
-﻿#include "StdAfx.h"
+#include "StdAfx.h"
 #include "xrPhase_MergeLM_Surface.h"
 #include "../../UI/CompilersUI.h"
- 
+
 SurfacePlacePerpixel placer_perpixel;
 
 float SurfacePlacePerpixel::GetMaxFilled()
 {
-    return 0.89f; // Не долго и не мало сжимает !
+	return 0.89f;
 }
 
 float SurfacePlacePerpixel::GetCurrFilled()
-{ 
-    return float(FilledCount) / float(SurfaceGrid * SurfaceGrid);
-};
+{
+	xrCriticalSectionGuard Guard(csLMMerge);
+	return float(FilledCount) / float(SurfaceGrid * SurfaceGrid);
+}
 
 void SurfacePlacePerpixel::UpdateFill()
 {
-    std::lock_guard lock(csLMMerge);
-
-    int y_max_line = SurfaceGrid * GetMaxFilled();
-    FullFilled = 0;
-    for (auto _Y = 0; _Y < SurfaceGrid; _Y++)
-    {
-        if (occupied_y[_Y] > y_max_line)
-            FullFilled++;
-    }
+	xrCriticalSectionGuard Guard(csLMMerge);
+	const u32 Limit = u32(SurfaceGrid * GetMaxFilled());
+	FullFilled = 0;
+	for (auto& Row : occupied_y)
+	{
+		if (std::atomic_ref(Row).load(std::memory_order_relaxed) > Limit)
+		{
+			++FullFilled;
+		}
+	}
 }
 
-// --------------------------------------------------------
 void SurfacePlacePerpixel::_InitSurface()
 {
-    BORDER = gCompilerMode.LC_BORDER;;
-    alpha_ref = 254 - BORDER;
-
-    FilledCount = 0;
-    RegisterSize = 0;
-
-    SurfaceGrid = gCompilerMode.LC_sizeLmaps;
-
-    surface_tbb.resize(SurfaceGrid * SurfaceGrid);
-    FillMemory(surface_tbb.data(), SurfaceGrid * SurfaceGrid, 0);
-
-    occupied_y.resize(SurfaceGrid);
-    FillMemory(occupied_y.data(), SurfaceGrid * sizeof(u16), 0);
+	BORDER = gCompilerMode.LC_BORDER;
+	alpha_ref = 254 - BORDER;
+	FilledCount = 0;
+	FullFilled = 0;
+	RegisterSize = 0;
+	SurfaceGrid = gCompilerMode.LC_sizeLmaps;
+	surface_tbb.assign(SurfaceGrid * SurfaceGrid, 0);
+	occupied_y.assign(SurfaceGrid, 0);
 }
 
-// --------------------------------------------------------
-bool SurfacePlacePerpixel::Place_Perpixel(L_rect& R, lm_layer* D)
+bool SurfacePlacePerpixel::Place_Perpixel(L_rect& Rect, lm_layer* Layer)
 {
-    u8* lm = &*(D->marker.begin());
+	const u32 Width = Layer->width + 2 * BORDER;
+	const u32 Height = Layer->height + 2 * BORDER;
 
-    u32 s_x = D->width + 2 * BORDER;
-    u32 s_y = D->height + 2 * BORDER;
-
-    for (u32 y = 0; y < s_y; y++)
-    {
-        BYTE* P = surface_tbb.data() + (y + R.a.y) * SurfaceGrid + R.a.x;
-        u8* S = lm + y * s_x;
-
-        for (u32 x = 0; x < s_x; x++, P++, S++)
-        {
-            if (*P && (*S >= alpha_ref))
-                return false;
-        }
-    }
-
-    return true;
+	// Readers may see a partially registered chart. The writer always rechecks
+	// the entire candidate under the lock before committing it.
+	for (u32 Y = 0; Y < Height; ++Y)
+	{
+		auto* Pixels = surface_tbb.data() + (Y + Rect.a.y) * SurfaceGrid + Rect.a.x;
+		const auto* Mask = Layer->marker.data() + Y * Width;
+		for (u32 X = 0; X < Width; ++X)
+		{
+			if (Mask[X] >= alpha_ref && std::atomic_ref(Pixels[X]).load(std::memory_order_relaxed))
+			{
+				return false;
+			}
+		}
+	}
+	return true;
 }
 
-// --------------------------------------------------------
-bool SurfacePlacePerpixel::_rect_register(L_rect& R, lm_layer* D)
+bool SurfacePlacePerpixel::_rect_register(L_rect& Rect, lm_layer* Layer)
 {
-    std::lock_guard lock(csLMMerge);
+	xrCriticalSectionGuard Guard(csLMMerge);
+	if (!Place_Perpixel(Rect, Layer))
+	{
+		return false;
+	}
 
-    bool isCanRegister = Place_Perpixel(R, D);
-    if (isCanRegister)
-    {
-        u8* lm = &*(D->marker.begin());
-
-        u32 s_x = D->width + 2 * BORDER;
-        u32 s_y = D->height + 2 * BORDER;
-
-        for (u32 y = 0; y < s_y; y++)
-        {
-            u32 _Y = y + R.a.y;
-
-            BYTE* P = surface_tbb.data() + _Y * SurfaceGrid + R.a.x;
-            u8* S = lm + y * s_x;
-
-            for (u32 x = 0; x < s_x; x++, P++, S++)
-            {
-                if (*S >= alpha_ref)
-                {
-                    *P = 255;
-                    occupied_y[_Y]++;
-                    FilledCount++;
-                }
-            }
-        }
-
-        RegisterSize++;
-    }
-
-    return isCanRegister;
+	const u32 Width = Layer->width + 2 * BORDER;
+	const u32 Height = Layer->height + 2 * BORDER;
+	for (u32 Y = 0; Y < Height; ++Y)
+	{
+		const u32 Row = Y + Rect.a.y;
+		auto* Pixels = surface_tbb.data() + Row * SurfaceGrid + Rect.a.x;
+		const auto* Mask = Layer->marker.data() + Y * Width;
+		u16 Count = 0;
+		for (u32 X = 0; X < Width; ++X)
+		{
+			if (Mask[X] >= alpha_ref)
+			{
+				std::atomic_ref(Pixels[X]).store(255, std::memory_order_relaxed);
+				++Count;
+			}
+		}
+		auto Occupied = std::atomic_ref(occupied_y[Row]);
+		Occupied.store(u16(Occupied.load(std::memory_order_relaxed) + Count), std::memory_order_relaxed);
+		FilledCount += Count;
+	}
+	++RegisterSize;
+	return true;
 }
 
-// --------------------------------------------------------
-bool SurfacePlacePerpixel::rect_place_full(L_rect& r, lm_layer* D)
+bool SurfacePlacePerpixel::rect_place_full(L_rect& Rect, lm_layer* Layer)
 {
-    int SizeX = D->width + 2 * BORDER;
-    int SizeY = D->height + 2 * BORDER;
+	const int Width = int(Layer->width + 2 * BORDER);
+	const int Height = int(Layer->height + 2 * BORDER);
+	const int MaxX = int(SurfaceGrid) - Width;
+	const int MaxY = int(SurfaceGrid) - Height;
+	const int Limit = int(SurfaceGrid * GetMaxFilled());
 
-    int x_max = SurfaceGrid - SizeX;
-    int y_max = SurfaceGrid - SizeY;
-    int y_max_line = SurfaceGrid * GetMaxFilled();
+	for (int Y = 0; Y <= MaxY; ++Y)
+	{
+		const int Occupied = std::atomic_ref(occupied_y[Y]).load(std::memory_order_relaxed);
+		if (Occupied > Limit || Occupied > MaxX)
+		{
+			continue;
+		}
 
-    L_rect R;
-    for (int _Y = 0; _Y < y_max; _Y++)
-    {
-        if (occupied_y[_Y] > y_max_line)		  continue;
-        if (occupied_y[_Y] > SurfaceGrid - SizeX) continue;
-
-        for (int _X = 0; _X < x_max;)
-        {
-            R.init(_X, _Y, _X + SizeX, _Y + SizeY);
-            if (Place_Perpixel(R, D) && _rect_register(R, D))
-            {
-                r.set(R);
-                return true;
-            }
-
-            _X += std::max(1, SizeX);
-        }
-    }
-
-    return false;
+		for (int X = 0; X <= MaxX; X += Width)
+		{
+			// L_rect stores inclusive endpoints, including at the atlas boundary.
+			Rect.init(X, Y, X + Width - 1, Y + Height - 1);
+			if (Place_Perpixel(Rect, Layer) && _rect_register(Rect, Layer))
+			{
+				return true;
+			}
+		}
+	}
+	return false;
 }

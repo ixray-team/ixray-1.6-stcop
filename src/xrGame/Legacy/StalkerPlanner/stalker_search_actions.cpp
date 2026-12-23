@@ -267,8 +267,10 @@ void CStalkerActionHoldAmbushLocation::execute						()
 	if (!completed())
 		return;
 
-	if (mem_object.m_last_level_time + 60000 < Device.dwTimeGlobal)
+	if (Device.dwTimeGlobal - mem_object.m_last_level_time < 60000)
+	{
 		return;
+	}
 
 	object().memory().enable			( object().memory().enemy().selected(), false);
 }

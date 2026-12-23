@@ -564,14 +564,30 @@ void ScriptCallBack(CBlend* B)
 {
 	CScriptEntity	*l_tpScriptMonster = static_cast<CScriptEntity*>(B->CallbackParam);
 	VERIFY			(l_tpScriptMonster);
-	if (l_tpScriptMonster->GetCurrentAction() && !B->bone_or_part) {
-		if (!l_tpScriptMonster->GetCurrentAction()->m_tAnimationAction.m_bCompleted)
-			l_tpScriptMonster->object().callback(GameObject::eActionTypeAnimation)(l_tpScriptMonster->object().lua_game_object(),u32(eActionTypeAnimation));
-			
-		l_tpScriptMonster->m_tpScriptAnimation.invalidate();
-		l_tpScriptMonster->GetCurrentAction()->m_tAnimationAction.m_bCompleted = true;
-		if (l_tpScriptMonster->GetActionCount())
-			l_tpScriptMonster->ProcessScripts();
+	if (B->bone_or_part == 0 && l_tpScriptMonster->GetCurrentAction() &&
+		!Device.DeferRenderPreparationCallback(xr_make_delegate(l_tpScriptMonster, &CScriptEntity::OnScriptAnimationEnd)))
+	{
+		l_tpScriptMonster->OnScriptAnimationEnd();
+	}
+}
+
+void CScriptEntity::OnScriptAnimationEnd()
+{
+	if (auto* Action = GetCurrentAction())
+	{
+		if (!Action->m_tAnimationAction.m_bCompleted)
+		{
+			object().callback(GameObject::eActionTypeAnimation)(object().lua_game_object(), u32(eActionTypeAnimation));
+		}
+		m_tpScriptAnimation.invalidate();
+		if (auto* CurrentAction = GetCurrentAction())
+		{
+			CurrentAction->m_tAnimationAction.m_bCompleted = true;
+		}
+		if (GetActionCount())
+		{
+			ProcessScripts();
+		}
 	}
 }
 

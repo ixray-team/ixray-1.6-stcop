@@ -727,7 +727,12 @@ bool CWeaponMagazined::TryReload()
 			SwitchState(eReload);
 			return true;
 		}
-		else if (m_set_next_ammoType_on_reload == undefined_ammo_type && AmmoElapsed.MagazineElapsed + (IsGrenadeMode() ? 0 : iAmmoChamberElapsed) == 0 || m_set_next_ammoType_on_reload != undefined_ammo_type)
+
+		// Stalkers can refill an empty magazine with another ammo type while
+		// keeping the last round in the chamber.
+		const bool KeepChamber = H_Parent() && H_Parent()->cast_stalker();
+		const bool CanChangeType = AmmoElapsed.MagazineElapsed == 0 && (IsGrenadeMode() || iAmmoChamberElapsed == 0 || KeepChamber);
+		if (CanChangeType || m_set_next_ammoType_on_reload != undefined_ammo_type)
 		{
 			for (u8 i = 0; i < u8(m_ammoTypes.size()); ++i)
 			{
@@ -742,11 +747,6 @@ bool CWeaponMagazined::TryReload()
 				}
 			}
 		}
-		else
-		{
-			m_set_next_ammoType_on_reload = undefined_ammo_type;
-		}
-
 	}
 
 	return false;
@@ -1816,6 +1816,7 @@ void CWeaponMagazined::SelectShotSound()
 
 void CWeaponMagazined::OnShot()
 {
+	PlayWorldMotion("shoot");
 	SelectShotSound();
 
 	ApplyPattern();
@@ -1854,47 +1855,38 @@ void CWeaponMagazined::OnShot()
 	if (!IsMisfire() && !m_ShellMeshes.empty())
 	{
 		bool last_ammo = ammo_elapsed + chamber_elapsed == 1u;
-		
-		if (!last_ammo || m_bSpawnShellOnLastShot)
+		const bool EjectOnReload = ReloadShellMarksAvailable && GetHUDmode();
+
+		if ((!last_ammo || m_bSpawnShellOnLastShot) && !EjectOnReload)
 		{
 			u8 lastShell = !m_chamber.empty() ? m_chamber.back().m_LocalAmmoType : !m_magazine.empty() ? m_magazine.back().m_LocalAmmoType
 																									   : GetAmmoType();
-			auto it = m_ShellMeshes.find(lastShell);
-			if (it != m_ShellMeshes.end())
+			const auto It = m_ShellMeshes.find(lastShell);
+			const shared_str& Section = It != m_ShellMeshes.end() ? It->second : m_ShellMeshes.begin()->second;
+			if (!ScheduleShotCasing(Section))
 			{
 				if (m_fShellTime == 0.f)
 				{
-					StartShellEjection(ParentLinearVelocity(), it->second);
+					StartShellEjection(ParentLinearVelocity(), Section);
 				}
 				else
 				{
-					shared_str sect = it->second;
-					u32 eject_time = m_fShellTime * 1000u;
-
-					g_pGameLevel->schedule_callback(this, eject_time, [this, sect]
-													 { StartShellEjection(ParentLinearVelocity(), sect); });
-				}
-			}
-			else
-			{
-				if (m_fShellTime == 0.f)
-				{
-					StartShellEjection(ParentLinearVelocity(), m_ShellMeshes.begin()->second);
-				}
-				else
-				{
-					shared_str sect = m_ShellMeshes.begin()->second;
-					u32 eject_time = m_fShellTime * 1000u;
-
-					g_pGameLevel->schedule_callback(this, eject_time, [this, sect]
-													 { StartShellEjection(ParentLinearVelocity(), sect); });
+					g_pGameLevel->schedule_callback(this, u32(m_fShellTime * 1000u), [this, Section]
+					{
+						StartShellEjection(ParentLinearVelocity(), Section);
+					});
 				}
 			}
 		}
 	}
-	else
+	else if (!IsMisfire())
 	{
 		StartShellParticle(ParentLinearVelocity());
+	}
+
+	if (!IsMisfire())
+	{
+		EjectAdditionalShells();
 	}
 
 	StartFlameParticle();
@@ -2366,6 +2358,18 @@ void CWeaponMagazined::switch2_Showing()
 	PlayAnimShow();
 }
 
+shared_str CWeaponMagazined::PlayWorldFireMode()
+{
+	const auto ModeName = [](int Value)
+	{
+		return Value == -1 ? xr_string("a") : xr_string::ToString(Value);
+	};
+	shared_str Name;
+	Name.printf("anm_changefiremode_from_%s_to_%s", ModeName(m_iPrevFireMode).c_str(), ModeName(GetCurrentFireMode()).c_str());
+	PlayWorldMotion(Name.c_str(), "idle");
+	return Name;
+}
+
 void CWeaponMagazined::switch2_FireMode()
 {
 	SetPending(true);
@@ -2390,25 +2394,7 @@ void CWeaponMagazined::switch2_FireMode()
 		PlaySound("sndChangeFiremode", get_LastFP());
 	}
 
-	shared_str anim_name = "anm_changefiremode_from_";
-	if (m_iPrevFireMode == -1)
-	{
-		anim_name.printf("%s%s_to_", *anim_name, "a");
-	}
-	else
-	{
-		anim_name.printf("%s%d_to_", *anim_name, m_iPrevFireMode);
-	}
-
-	if (GetCurrentFireMode() == -1)
-	{
-		anim_name.printf("%s%s", *anim_name, "a");
-	}
-	else
-	{
-		anim_name.printf("%s%d", *anim_name, GetCurrentFireMode());
-	}
-
+	const shared_str anim_name = PlayWorldFireMode();
 	if (HudAnimationExist(anim_name))
 	{
 		PlayHUDMotion(SetCurrentStateAnimation(anim_name), EHudMixType::eMixAll, eSwitchMode);
@@ -3711,6 +3697,10 @@ void CWeaponMagazined::ChangeFireMode(u16 cmd)
 	else
 	{
 		SetQueueSize(GetCurrentFireMode());
+		if (GetState() == eIdle)
+		{
+			PlayWorldFireMode();
+		}
 	}
 };
 

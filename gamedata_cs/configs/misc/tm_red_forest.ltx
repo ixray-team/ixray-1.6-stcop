@@ -292,8 +292,9 @@ play_regard = nil
 type = defend_smart
 task_type = additional
 ;icon = ui_mt_image_attack_tower
-target_cond = {=squad_exist(red_stalker_artefact_hunters_1) !is_smart_defending(red_smart_terrain_6_3) =target_smart_name(red_smart_terrain_6_3) -red_artefact_hunters_task_2_complete +red_artefact_hunters_task_complete} true
-prior = 7
+target_cond = {=squad_exist(red_stalker_artefact_hunters_1) =target_smart_name(red_smart_terrain_6_3) -red_artefact_hunters_task_2_complete +red_artefact_hunters_task_complete} true
+prior = 9
+credit_presence = true
 name = red_artefact_huntesr_defend_smart_name
 text = red_artefact_huntesr_defend_smart_text
 on_complete = % +red_artefact_hunters_task_2_complete%
