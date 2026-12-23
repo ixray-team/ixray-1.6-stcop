@@ -303,6 +303,10 @@ MotionID CStalkerAnimationManager::assign_torso_animation()
 	{
 		return unknown_object_animation(Slot, State);
 	}
+	if (Selected && Selected != Base)
+	{
+		torso().RemapSelection(Base, Selected);
+	}
 	if (Selected && Selected != torso().animation())
 	{
 		World.TraceMotion(*object().cName(), Selected);
