@@ -164,6 +164,12 @@ function motivator_binder:net_spawn(sobject)
 	end
 
 	if not self.object:alive() then
+		local server_npc = alife():object(self.object:id())
+		if server_npc then
+			-- Older saves store this flag only in client data.
+			self.treasure_processed = self.treasure_processed or server_npc.treasure_processed == true
+			server_npc.treasure_processed = self.treasure_processed
+		end
 		return true
 	end
 -- setting npc relation and sympathy from storage
@@ -365,6 +371,10 @@ function motivator_binder:use_callback(obj, who)
 			printf("treasure_manager.use(self.object)")
 			treasure_manager.use(self.object)
 			self.treasure_processed = true
+			local server_npc = alife():object(self.object:id())
+			if server_npc then
+				server_npc.treasure_processed = true
+			end
 		end
 		
 		local comm = character_community(obj)
