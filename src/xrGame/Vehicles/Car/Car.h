@@ -1826,6 +1826,8 @@ private:
 	float					m_drift_boost_time = 0.25f;
 	float					m_steer_spin_boost = 0.f;
 	float					m_steer_speed_boost = 0.f;
+	// km/h: above the threshold uses steer_speed_boost, at or below uses steer_spin_boost.
+	float					m_steer_speed_boost_threshold = 10.f;
 	float					m_brake_boost = 0.f;
 	float					m_switch_shake_boost = 0.f;
 	float					m_engine_shake_boost = 0.f;

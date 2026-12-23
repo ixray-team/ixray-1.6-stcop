@@ -395,21 +395,28 @@ void	CCar::OnKeyboardHold(int cmd)
 	// wheel is repaired.
 	const bool SteerBoostAllowed = !HasBrokenWheel();
 
-	if (GetSpeedKmH() > 10.f)
+	if (GetSpeedKmH() > m_steer_speed_boost_threshold)
 	{
 		if (m_steer_speed_boost && !b_burnout && SteerBoostAllowed)
 		{
-			if (GetVelocity().dotproduct(XFORM().k) > 0.f || fwp)
+			const float LongitudinalSpeed = GetVelocity().dotproduct(XFORM().k);
+			// Reverse turns the hull in the opposite direction for the same
+			// steering input. Flip yaw rate into travel space so both directions
+			// use the same turn/counter-turn feedback and compensation. The pedal
+			// is only a fallback at standstill.
+			const bool ReverseMotion = LongitudinalSpeed < 0.f || (LongitudinalSpeed == 0.f && bkp && !fwp);
+			const float TurnRate = GetAVelocity().dotproduct(XFORM().j) * (ReverseMotion ? -1.f : 1.f);
+			if (LongitudinalSpeed != 0.f || fwp || bkp)
 			{
-				if (GetAVelocity().dotproduct(XFORM().j) > 0.f)
+				if (TurnRate > 0.f)
 				{
-					boost_left = 1.f + m_steer_counter_turn_factor * GetAVelocity().dotproduct(XFORM().j); //counter twist
-					boost_right = 1.f - m_steer_turn_factor * GetAVelocity().dotproduct(XFORM().j);
+					boost_left = 1.f + m_steer_counter_turn_factor * TurnRate; //counter twist
+					boost_right = 1.f - m_steer_turn_factor * TurnRate;
 				}
 				else
 				{
-					boost_left = 1.f + m_steer_turn_factor * GetAVelocity().dotproduct(XFORM().j);
-					boost_right = 1.f - m_steer_counter_turn_factor * GetAVelocity().dotproduct(XFORM().j); //counter twist
+					boost_left = 1.f + m_steer_turn_factor * TurnRate;
+					boost_right = 1.f - m_steer_counter_turn_factor * TurnRate; //counter twist
 				}
 			}
 
@@ -430,7 +437,7 @@ void	CCar::OnKeyboardHold(int cmd)
 			clamp(boost_left, -speed, boost_left);
 			clamp(boost_right, -speed, boost_right);
 
-			if (GetVelocity().dotproduct(XFORM().k) < 0.f && !fwp)
+			if (ReverseMotion)
 			{
 				boost_left *= -0.5f;
 				boost_right *= -0.5f;
@@ -520,7 +527,7 @@ void	CCar::OnKeyboardHold(int cmd)
 
 		if (m_pPhysicsShell->get_ElementByStoreOrder(0) && mb_traction)
 		{
-			if (GetSpeedKmH() > 10.f)
+			if (GetSpeedKmH() > m_steer_speed_boost_threshold)
 			{
 				if (m_steer_speed_boost && !b_burnout && SteerBoostAllowed)
 				{

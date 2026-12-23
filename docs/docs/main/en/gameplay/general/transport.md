@@ -256,6 +256,8 @@ At full steering, `track_turn_factor = 0.7` limits the inside belt to 30% of the
 
 Steering uses the shared outside belt speed when coupling is active. Without coupling the outside speed is the mean surface speed of driven wheels with recent ground contact and no detected wheelspin. If none qualify, the vehicle's longitudinal speed is used. For skid steering, `steering_speed` sets the duration in seconds from centre to full steering or back. Service brakes and the handbrake retain priority.
 
+During skid steering, engine rpm follows the driven wheels on the outside, including in reverse; on a straight course or without outside wheels all driven wheels are averaged.
+
 With `track_drive = true`, steering redistributes drive torque under power. At full steering with `track_turn_factor = 0.7`, the outside receives 170% of its normal drive torque and the inside receives 30%. At `1` the split is 200% and 0%. Brake torque is independent. The boost ramps up with steering and ends on key release. Reverse uses the same multipliers.
 
 ## Traction and Wheel Slip
@@ -275,3 +277,5 @@ vel_sliding_threshold    = 10 ; 0 removes the common speed gate, not the states 
 * Lateral sliding is still used for steering and brake boost; at `slip_sliding_threshold = 0` the threshold check for the brake boost is skipped.
 * To disable all three states while keeping ABS: `wheels_spin_factor_start = 0`, `wheels_spin_factor_stop = 0`, `slip_sliding_threshold = 0`, and leave `vel_sliding_threshold` non-zero.
 * With `buxe` disabled the burnout flag is never raised, so `steer_spin_boost` does not trigger; `steer_speed_boost` keeps working.
+* `steer_speed_boost_threshold` sets the transition speed in km/h (default `10`): above it `steer_speed_boost` applies, at or below it `steer_spin_boost` applies.
+* `steer_speed_boost` limits the steering assist by the current yaw rate both forward and in reverse: in reverse the car turns in the expected direction, the assist is half as strong as forward and, as forward, fades as the car rotates so it cannot spin without a limit.
