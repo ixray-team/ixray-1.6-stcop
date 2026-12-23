@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "imgui.h"
+#include "DynamicSurfacePicker.h"
 #include "FProgressive.h"
 #include "FHierrarhyVisual.h"
 #include "FTreeVisual.h"
@@ -126,6 +127,7 @@ namespace
 
 	class LevelSurfacePicker final : public ILevelSurfacePicker
 	{
+		DynamicSurfacePicker Dynamic;
 		xr_unique_ptr<XRay::Geom::IFormat> Geometry;
 		SurfaceBuffers Vertices;
 		SurfaceBuffers Indices;
@@ -174,12 +176,12 @@ namespace
 		}
 
 	public:
-		bool Open()
+		LevelSurfacePicker()
 		{
-			Geometry = XRay::Geom::Read("$level$", "level", ".geom");
-			if (!Geometry || !Geometry->HasVBData() || !Geometry->HasIBData())
+			auto Reader = XRay::Geom::Read("$level$", "level", ".geom");
+			if (!Reader || !Reader->HasVBData() || !Reader->HasIBData())
 			{
-				return false;
+				return;
 			}
 #if RENDER == R_R1
 			const auto& VB = RImplementation.VB;
@@ -194,14 +196,26 @@ namespace
 			{
 				VisualIds.emplace(Visuals[Id], Id);
 			}
-			return IndexBuffers(Geometry->GetVBData(), VB, true, Vertices) &&
-				IndexBuffers(Geometry->GetIBData(), IB, false, Indices);
+			if (IndexBuffers(Reader->GetVBData(), VB, true, Vertices) &&
+				IndexBuffers(Reader->GetIBData(), IB, false, Indices))
+			{
+				Geometry = std::move(Reader);
+			}
+		}
+
+		bool HasLevelGeometry() const override
+		{
+			return Geometry != nullptr;
 		}
 
 		void Trace(const Fvector& Origin, const Fvector& Direction, float Near, float Far, xr_vector<LevelSurfaceHit>& Hits) override
 		{
 			PROF_EVENT("LevelSurfacePicker::Trace");
 			Hits.clear();
+			if (!Geometry)
+			{
+				return;
+			}
 			// Use the level hierarchy, including sectors behind the nearest visible surface.
 			Candidates.clear();
 			for (auto* Sector : RImplementation.Sectors)
@@ -297,6 +311,16 @@ namespace
 			});
 		}
 
+		void SetDynamicCapture(bool Enabled, const SurfaceAim& Aim) override
+		{
+			Dynamic.SetCapture(Enabled, Aim);
+		}
+
+		void AppendDynamicHits(xr_vector<LevelSurfaceHit>& Hits) const override
+		{
+			Dynamic.AppendHits(Hits);
+		}
+
 		void DrawMaterial(const LevelSurfaceHit& Hit) override;
 	};
 }
@@ -304,10 +328,6 @@ namespace
 xr_unique_ptr<ILevelSurfacePicker> R_dsgraph_structure::CreateLevelSurfacePicker()
 {
 	auto Picker = xr_make_unique<LevelSurfacePicker>();
-	if (!Picker->Open())
-	{
-		return {};
-	}
 	return xr_unique_ptr<ILevelSurfacePicker>(Picker.release());
 }
 
@@ -443,15 +463,32 @@ void CResourceManager::DrawLevelMaterial(u32 Index, const LevelSurfaceHit& Hit)
 	}
 
 	const auto Resolved = ResolveMaterial(*It);
-	ImGui::TextWrapped("Shader [%u]  %s", Index, It->ShaderName.c_str());
-	ImGui::TextWrapped("Level textures   %s", It->Textures.c_str());
+	ImGui::TextWrapped("Level textures [%u]   %s", Index, It->Textures.c_str());
 	if (Resolved != It->Textures)
 	{
 		ImGui::TextWrapped("Profile material   %s", Resolved.c_str());
 	}
 
+	DrawSurfaceMaterial(It->ShaderName.c_str(), Resolved.c_str(), Hit);
+}
+
+void CResourceManager::DrawSurfaceMaterial(const char* ShaderName, const char* Textures, const LevelSurfaceHit& Hit)
+{
+	if (*ShaderName)
+	{
+		ImGui::TextWrapped("Shader   %s", ShaderName);
+		if (ImGui::SmallButton("Copy shader"))
+		{
+			ImGui::SetClipboardText(ShaderName);
+		}
+	}
+	if (!*Textures)
+	{
+		ImGui::TextDisabled("No base texture. Check shader passes.");
+		return;
+	}
 	sh_list Names;
-	_ParseList(Names, Resolved.c_str());
+	_ParseList(Names, Textures);
 	if (Names.empty() || !Names[0].size())
 	{
 		return;
@@ -462,11 +499,6 @@ void CResourceManager::DrawLevelMaterial(u32 Index, const LevelSurfaceHit& Hit)
 	if (ImGui::SmallButton("Copy texture path"))
 	{
 		ImGui::SetClipboardText(File);
-	}
-	ImGui::SameLine();
-	if (ImGui::SmallButton("Copy shader"))
-	{
-		ImGui::SetClipboardText(It->ShaderName.c_str());
 	}
 
 	{
@@ -508,14 +540,19 @@ void CResourceManager::DrawLevelMaterial(u32 Index, const LevelSurfaceHit& Hit)
 
 void LevelSurfacePicker::DrawMaterial(const LevelSurfaceHit& Hit)
 {
-	if (Hit.Visual >= RImplementation.Visuals.size())
+	const Shader* Material = nullptr;
+	if (Hit.Source != SurfaceSource::Level)
 	{
-		return;
+		Material = Dynamic.DrawMaterial(Hit);
 	}
-	const auto* Visual = RImplementation.Visuals[Hit.Visual];
-	dxRenderDeviceRender::Instance().Resources->DrawLevelMaterial(Visual->LevelShaderId, Hit);
-	if (Visual->shader && ImGui::CollapsingHeader("Shader passes and textures"))
+	else if (Hit.Visual < RImplementation.Visuals.size())
 	{
-		DrawSurfacePasses(*Visual->shader);
+		const auto* Visual = RImplementation.Visuals[Hit.Visual];
+		dxRenderDeviceRender::Instance().Resources->DrawLevelMaterial(Visual->LevelShaderId, Hit);
+		Material = Visual->shader._get();
+	}
+	if (Material && ImGui::CollapsingHeader("Shader passes and textures"))
+	{
+		DrawSurfacePasses(*Material);
 	}
 }

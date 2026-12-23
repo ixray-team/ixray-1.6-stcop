@@ -135,7 +135,7 @@ struct LevelInspector final
 	bool visible_currents = true;
 	bool hud_mode = false;
 	
-	bool key_toggle_mode;
+	bool key_toggle_mode = false;
 
 	LevelInspector(bool hm = false);
 	~LevelInspector();
@@ -145,6 +145,9 @@ struct LevelInspector final
 	xr_unique_ptr<ILevelSurfacePicker> SurfacePicker;
 	xr_vector<LevelSurfaceHit> SurfaceHits;
 	CDB::COLLIDER SurfaceCollision;
+	SurfaceAim SurfacePoint;
+	u32 SurfaceFrame = u32(-1);
+	bool SurfaceDynamic = true;
 	Fvector SurfaceOrigin = {};
 	Fvector SurfaceDirection = {};
 	float SurfaceNear = 0.f;

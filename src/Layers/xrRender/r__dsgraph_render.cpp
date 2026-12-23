@@ -9,6 +9,7 @@
 
 #include "FBasicVisual.h"
 #include "CHudInitializer.h"
+#include "DynamicSurfacePicker.h"
 #include "SkeletonCustom.h"
 #include "dxRenderDeviceRender.h"
 #include "SVGStorage.h"
@@ -43,6 +44,47 @@ static ICF float CalcGeometryLod(float Ssa, float Start, float End)
 ICF float calcLOD	(float ssa/*fDistSq*/, float R)
 {
 	return CalcGeometryLod(ssa, r_ssaGLOD_start, r_ssaGLOD_end);
+}
+
+namespace
+{
+	void InspectSurfaceItem(DynamicSurfacePicker& Picker, const _MatrixItem& Item, bool Hud)
+	{
+#if RENDER == R_R4
+		if (!SubspaceCapture::HasLiveVisual(Item.pVisual))
+		{
+			return;
+		}
+#endif
+		if (Item.pVisual)
+		{
+			Picker.Inspect(*Item.pVisual, Item.Matrix, calcLOD(Item.ssa, Item.pVisual->vis.sphere.R), Hud);
+		}
+	}
+
+	// Walk only the first pass, before the renderer consumes the queues.
+	template <typename Group>
+	void InspectSurfaceGroup(DynamicSurfacePicker& Picker, Group& Items)
+	{
+		if constexpr (std::is_same_v<Group, mapMatrixItems>)
+		{
+			for (const auto& Item : Items.visuals)
+			{
+				InspectSurfaceItem(Picker, Item, false);
+			}
+		}
+		else if constexpr (requires { Items.mapCS; })
+		{
+			InspectSurfaceGroup(Picker, Items.mapCS);
+		}
+		else
+		{
+			for (auto& Node : Items)
+			{
+				InspectSurfaceGroup(Picker, Node.val);
+			}
+		}
+	}
 }
 
 static void DrawStaticItem(const _NormalItem& Item, float Lod)
@@ -848,6 +890,10 @@ void R_dsgraph_structure::DrawMatrixPasses(u32 Priority, bool Clear, const xr_ha
 		// Sorting by SSA and changes minimizations
 		// Render several passes
 		PROF_EVENT("MATRIX_SHADER_PASSES");
+		if (SurfaceCapture && SurfaceCapture->BeginPass(false))
+		{
+			InspectSurfaceGroup(*SurfaceCapture, mapMatrixPasses[Priority][0]);
+		}
 		for ( u32 iPass = 0; iPass<SHADER_PASSES_MAX; ++iPass)
 		{
 			//mapMatrixVS&	vs				= mapMatrix	[Priority];
@@ -1209,6 +1255,17 @@ void R_dsgraph_structure::r_dsgraph_render_hud()
 	PROF_EVENT("r_dsgraph_render_hud");
 	CHudInitializer initalizer(true, true);
 
+	if (SurfaceCapture && SurfaceCapture->BeginPass(true))
+	{
+		for (auto& Node : mapHUD)
+		{
+			InspectSurfaceItem(*SurfaceCapture, Node.val, true);
+		}
+		for (auto& Node : mapHUDSorted)
+		{
+			InspectSurfaceItem(*SurfaceCapture, Node.val, true);
+		}
+	}
 	RenderMap(mapHUD);
 
 #if	RENDER==R_R1
@@ -1236,6 +1293,16 @@ void R_dsgraph_structure::r_dsgraph_render_hud_ui()
 void R_dsgraph_structure::r_dsgraph_render_sorted()
 {
 	PROF_EVENT("r_dsgraph_render_sorted");
+	if (SurfaceCapture && SurfaceCapture->BeginPass(false))
+	{
+		for (auto& Node : mapSorted)
+		{
+			if (Node.val.pObject)
+			{
+				InspectSurfaceItem(*SurfaceCapture, Node.val, false);
+			}
+		}
+	}
 
 #if RENDER == R_R4 && !defined(_EDITOR)
 	if (!SubspaceCapture::IsDrawing() && !RImplementation.val_bUI)

@@ -89,10 +89,13 @@ public:
 //////////////////////////////////////////////////////////////////////////
 // common part of interface implementation for all D3D renderers		//
 //////////////////////////////////////////////////////////////////////////
+class DynamicSurfacePicker;
+
 class	R_dsgraph_structure										: public IRender_interface, public pureFrame, public R_dsgraph::StaticGraphQueues
 {
 public:
 	xr_unique_ptr<ILevelSurfacePicker> CreateLevelSurfacePicker() override;
+	DynamicSurfacePicker* SurfaceCapture = nullptr;
 
 	IRenderable*												val_pObject;
 	Fmatrix*													val_pTransform;
