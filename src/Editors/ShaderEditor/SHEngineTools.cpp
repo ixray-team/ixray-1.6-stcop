@@ -166,21 +166,18 @@ void CSHEngineTools::ClearData()
 	// Blender
 	for (auto b=m_Blenders.begin(); b!=m_Blenders.end(); b++)
 	{
-		//xr_free			((LPSTR)b->first);
 		xr_delete		(b->second);
 	}
 	m_Blenders.clear	();
 
 	// Matrices
 	for (auto m=m_Matrices.begin(); m!=m_Matrices.end(); m++){
-		//xr_free			((LPSTR)m->first);
 		xr_delete		(m->second);
 	}
 	m_Matrices.clear	();
 
 	// Constants
 	for (auto c=m_Constants.begin(); c!=m_Constants.end(); c++){
-		//xr_free			((LPSTR)c->first);
 		xr_delete		(c->second);
 	}
 	m_Constants.clear	();
@@ -283,7 +280,7 @@ void CSHEngineTools::FillItemList()
 {
 	ListItemsVec items;
 	for (BlenderPairIt b=m_Blenders.begin(); b!=m_Blenders.end(); b++)
-		LHelper().CreateItem(items,b->first,0);
+		LHelper().CreateItem(items,b->first.c_str(),0);
 	Ext.m_Items->AssignItems(items, m_LastSelection.size()? m_LastSelection.c_str():0, false);
 }
 
@@ -325,7 +322,7 @@ void CSHEngineTools::Load()
 				fs->r_stringZ	(name,sizeof(name));
 				CConstant*		C = new CConstant();
 				C->Load			(fs);
-				m_Constants.insert(std::make_pair(xr_strdup(name),C));
+				m_Constants.insert(std::make_pair(name,C));
 			}
 			fs->close();
 		}
@@ -337,7 +334,7 @@ void CSHEngineTools::Load()
 				fs->r_stringZ	(name,sizeof(name));
 				CMatrix*		M = new CMatrix();
 				M->Load			(fs);
-				m_Matrices.insert(std::make_pair(xr_strdup(name),M));
+				m_Matrices.insert(std::make_pair(name,M));
 			}
 			fs->close();
 		}
@@ -361,8 +358,7 @@ void CSHEngineTools::Load()
 					chunk->seek		(0);
 					B->Load			(*chunk,desc.version);
 
-					LPSTR blender_name = xr_strdup(desc.cName);
-					std::pair<BlenderPairIt, bool> I =  m_Blenders.insert(std::make_pair(blender_name,B));
+					std::pair<BlenderPairIt, bool> I =  m_Blenders.insert(std::make_pair(desc.cName, B));
 					R_ASSERT2		(I.second,"shader.xr - found duplicate name!!!");
 				}
 				chunk->close	();
@@ -386,7 +382,7 @@ void CSHEngineTools::Save(CMemoryWriter& F)
 	{
 		F.open_chunk(0);
 		for (ConstantPairIt c=m_Constants.begin(); c!=m_Constants.end(); c++){
-			F.w_stringZ(c->first);
+			F.w_stringZ(c->first.c_str());
 			c->second->Save(&F);
 		}
 		F.close_chunk();
@@ -396,7 +392,7 @@ void CSHEngineTools::Save(CMemoryWriter& F)
 	{
 		F.open_chunk(1);
 		for (MatrixPairIt m=m_Matrices.begin(); m!=m_Matrices.end(); m++){
-			F.w_stringZ(m->first);
+			F.w_stringZ(m->first.c_str());
 			m->second->Save(&F);
 		}
 		F.close_chunk();
@@ -418,7 +414,7 @@ void CSHEngineTools::Save(CMemoryWriter& F)
 		F.open_chunk(3);
 		F.w_u32(m_Blenders.size());
 		for (BlenderPairIt b=m_Blenders.begin(); b!=m_Blenders.end(); b++)
-			F.w_stringZ(b->first);
+			F.w_stringZ(b->first.c_str());
 		F.close_chunk();
 	}
 }
@@ -550,12 +546,11 @@ void CSHEngineTools::RealRenameItem(const char* old_full_name, const char* new_f
 	LPSTR N 		= LPSTR(old_full_name);
 	BlenderPairIt I = m_Blenders.find	(N);
 	R_ASSERT(I!=m_Blenders.end());
-   // xr_free			((LPSTR)I->first);
 	IBlender* B 	= I->second;
 	m_Blenders.erase(I);
 	// rename
 	B->getDescription().Setup(new_full_name);
-	std::pair<BlenderPairIt, bool> RES = m_Blenders.insert(std::make_pair(xr_strdup(new_full_name),B));
+	std::pair<BlenderPairIt, bool> RES = m_Blenders.insert(std::make_pair(new_full_name,B));
 	R_ASSERT2 		(RES.second,"shader.xr - found duplicate name!!!");
 
 	if (B==m_CurrentBlender) UpdateStreamFromObject();
@@ -595,10 +590,10 @@ const char* CSHEngineTools::AppendConstant(CConstant* src, CConstant** dest)
 	}
 	C->dwReference = 1;
 	char name[128];
-	std::pair<ConstantPairIt, bool> I = m_Constants.insert(std::make_pair(xr_strdup(GenerateConstantName(name)),C));
+	std::pair<ConstantPairIt, bool> I = m_Constants.insert(std::make_pair(GenerateConstantName(name),C));
 	VERIFY(I.second);
 	if (dest) *dest = C;
-	return I.first->first;
+	return I.first->first.c_str();
 }
 
 const char* CSHEngineTools::AppendMatrix(CMatrix* src, CMatrix** dest)
@@ -611,10 +606,10 @@ const char* CSHEngineTools::AppendMatrix(CMatrix* src, CMatrix** dest)
 
 	M->dwReference = 1;
 	char name[128];
-	std::pair<MatrixPairIt, bool> I = m_Matrices.insert(std::make_pair(xr_strdup(GenerateMatrixName(name)),M));
+	std::pair<MatrixPairIt, bool> I = m_Matrices.insert(std::make_pair(GenerateMatrixName(name),M));
 	VERIFY(I.second);
 	if (dest) *dest = M;
-	return I.first->first;
+	return I.first->first.c_str();
 }
 
 void CSHEngineTools::OnRenameItem(UIItemListForm::Node& node, const char* old_full_name, const char* new_full_name, EItemType type)
@@ -646,7 +641,6 @@ void CSHEngineTools::OnRemoveItem(UIItemListForm::Node& node)
 		ParseBlender(B,ST_RemoveBlender);
 		LPSTR N = LPSTR(name);                               
 		BlenderPairIt I = m_Blenders.find	(N);
-		//xr_free 		((LPSTR)I->first);
 		if (m_CurrentBlender == I->second)
 		{
 			m_CurrentBlender = 0;
@@ -670,7 +664,6 @@ void CSHEngineTools::RemoveMatrix(const char* name)
 	if (M->dwReference==0){
 		LPSTR N = LPSTR(name);
 		MatrixPairIt I = m_Matrices.find	(N);
-		//xr_free 	((LPSTR)I->first);
 		xr_delete	(I->second);
 		m_Matrices.erase(I);
 	}
@@ -685,7 +678,6 @@ void CSHEngineTools::RemoveConstant(const char* name)
 	if (C->dwReference==0){
 		LPSTR N = LPSTR(name);
 		ConstantPairIt I = m_Constants.find	(N);
-		//xr_free 	((LPSTR)I->first);
 		xr_delete	(I->second);
 		m_Constants.erase(I);
 	}
@@ -741,7 +733,7 @@ void CSHEngineTools::CollapseMatrix(LPSTR name)
 	M->dwReference--;
 	for (MatrixPairIt m=m_OptMatrices.begin(); m!=m_OptMatrices.end(); m++){
 		if (m->second->Similar(*M)){
-			strcpy(name,m->first);
+			strcpy(name,m->first.c_str());
 			m->second->dwReference++;
 			return;
 		}
@@ -750,7 +742,7 @@ void CSHEngineTools::CollapseMatrix(LPSTR name)
 	CMatrix* N = new CMatrix();
 	N->Copy(M);
 	N->dwReference=1;
-	m_OptMatrices.insert(std::make_pair(xr_strdup(name),N));
+	m_OptMatrices.insert(std::make_pair(name,N));
 }
 
 void CSHEngineTools::CollapseConstant(LPSTR name)
@@ -761,7 +753,7 @@ void CSHEngineTools::CollapseConstant(LPSTR name)
 	C->dwReference--;
 	for (ConstantPairIt c=m_OptConstants.begin(); c!=m_OptConstants.end(); c++){
 		if (c->second->Similar(*C)){
-			strcpy(name,c->first);
+			strcpy(name,c->first.c_str());
 			c->second->dwReference++;
 			return;
 		}
@@ -771,7 +763,7 @@ void CSHEngineTools::CollapseConstant(LPSTR name)
 	CConstant* N = new CConstant();
 	N->Copy(C);
 	N->dwReference=1;
-	m_OptConstants.insert(std::make_pair(xr_strdup(name),N));
+	m_OptConstants.insert(std::make_pair(name,N));
 }
 
 void CSHEngineTools::UpdateMatrixRefs(LPSTR name)
@@ -837,12 +829,10 @@ void CSHEngineTools::CollapseReferences()
 		ParseBlender(b->second,ST_CollapseBlender);
 	for (MatrixPairIt m=m_Matrices.begin(); m!=m_Matrices.end(); m++){
 		VERIFY			(m->second->dwReference==0);
-	//	xr_free			((LPSTR)m->first);
 		xr_delete		(m->second);
 	}
 	for (ConstantPairIt c=m_Constants.begin(); c!=m_Constants.end(); c++){
 		VERIFY			(c->second->dwReference==0);
-	//	xr_free			((LPSTR)c->first);
 		xr_delete		(c->second);
 	}
 	m_Matrices.clear	();
@@ -965,7 +955,7 @@ void CSHEngineTools::AppendItem(const char* path, CLASS_ID cls_id, IBlender* par
 	m_LastSelection = path;
 	B->getDescription().Setup(m_LastSelection.c_str());
 	// insert blender
-	std::pair<BlenderPairIt, bool> I = m_Blenders.insert(std::make_pair(xr_strdup(m_LastSelection.c_str()), B));
+	std::pair<BlenderPairIt, bool> I = m_Blenders.insert(std::make_pair(m_LastSelection.c_str(), B));
 	R_ASSERT2(I.second, "shader.xr - found duplicate name!!!");
 	// insert to TreeView
 	ExecCommand(COMMAND_UPDATE_LIST);
@@ -1186,4 +1176,3 @@ void CSHEngineTools::RealUpdateProperties()
 	Ext.m_ItemProps->SetModifiedEvent(TOnModifiedEvent(this, &CSHEngineTools::Modified));
 }
 //------------------------------------------------------------------------------
-
