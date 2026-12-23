@@ -1686,7 +1686,7 @@ player_hud::player_hud(bool invert)
 
 player_hud::~player_hud()
 {
-	Device.ConfiguredHudViewportNear = 0.2f;
+	Device.ConfiguredHudViewportNear = EngineExternal().GetHudViewportNear();
 	Device.ApplyViewportNear();
 	if (m_model)
 	{
@@ -2553,19 +2553,14 @@ bool player_hud::allow_activation(CHudItem* item)
 
 void player_hud::UpdateHudViewportNear()
 {
-	const auto ReadNear = [](const char* Section, float Fallback)
-	{
-		const float Value = READ_IF_EXISTS(pSettings, r_float, Section, "hud_viewport_near", Fallback);
-		return Value >= 0.001f && Value <= 0.2f ? Value : Fallback;
-	};
-
-	const float Base = ReadNear("hud_base", 0.2f);
+	const float Base = EngineExternal().GetHudViewportNear();
 	float NearPlane = 0.2f;
 	for (const auto* Item : m_attached_items)
 	{
 		if (Item)
 		{
-			NearPlane = std::min(NearPlane, ReadNear(Item->m_sect_name.c_str(), Base));
+			const float Value = READ_IF_EXISTS(pSettings, r_float, Item->m_sect_name.c_str(), "hud_viewport_near", Base);
+			NearPlane = std::min(NearPlane, Value >= 0.001f && Value <= 0.2f ? Value : Base);
 		}
 	}
 

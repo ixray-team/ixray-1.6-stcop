@@ -214,6 +214,12 @@ float CEngineExternal::GetViewportNear() const
 	return Value >= 0.05f && Value <= 0.2f ? Value : 0.2f;
 }
 
+float CEngineExternal::GetHudViewportNear() const
+{
+	const float Value = READ_IF_EXISTS(pOptions, r_float, "render", "HudViewportNear", 0.2f);
+	return Value >= 0.001f && Value <= 0.2f ? Value : 0.2f;
+}
+
 u32 CEngineExternal::GetFontAltasSize() const
 {
 	return READ_IF_EXISTS(pOptions, r_u32, "render", "FontAtlasSize", 4096);
