@@ -1364,15 +1364,35 @@ namespace CarTrackSteering
 
 	float MotorTarget(float Normal, float Radius, float SideInput, float OuterSpeed, float Factor)
 	{
-		if (SideInput <= 0.f || Radius <= EPS || Factor <= 0.f)
+		if (SideInput == 0.f || Radius <= EPS || Factor <= 0.f)
 		{
 			return Normal;
 		}
 
+		// Reduce the inside target and increase the outside one by the same
+		// amount, so the sum of both target magnitudes stays unchanged.
 		// Compare linear speeds across different wheel sizes. Preserve both
-		// the gear sign and the mirrored hinge direction on the inner side.
+		// the gear sign and the mirrored hinge direction on either side.
+		const float Scale = std::min(std::abs(SideInput), 1.f);
 		const float FullTurn = std::min(std::abs(Normal), OuterSpeed / Radius) * (1.f - Factor);
-		return std::copysign(std::lerp(std::abs(Normal), FullTurn, SideInput), Normal);
+		const float Reduced = std::lerp(std::abs(Normal), FullTurn, Scale);
+		const float Target = SideInput > 0.f ? Reduced : 2.f * std::abs(Normal) - Reduced;
+		return std::copysign(Target, Normal);
+	}
+
+	float DriveTarget(float Normal, float Radius, float TrackSide, float TrackSteering, float SteeringBrake,
+		bool Synchronized, float OuterSpeed, float TurnFactor)
+	{
+		const float Brake = Synchronized ? TrackSide * SteeringBrake : 0.f;
+		if (Brake != 0.f)
+		{
+			return MotorTarget(Normal, Radius, std::copysign(1.f, Brake), OuterSpeed, std::abs(Brake));
+		}
+		if (TurnFactor > 0.f)
+		{
+			return MotorTarget(Normal, Radius, TrackSide * TrackSteering, OuterSpeed, TurnFactor);
+		}
+		return Normal;
 	}
 }
 
@@ -1426,21 +1446,52 @@ bool ValidateTrackSteeringForTest()
 		}
 	}
 
-	// At 4 m/s on the outside, the inside must target 1.2 m/s for
-	// either hinge orientation, in either gear direction and at both radii.
+	// At 8 m/s of geared wheel speed and 4 m/s on the outside, a full inside
+	// request moves 6.8 m/s to the outside: 1.2 m/s inside and 14.8 m/s
+	// outside for either hinge orientation, gear direction and radius.
 	for (const float Sign : { -1.f, 1.f })
 	{
 		for (const float Radius : { 0.25f, 0.5f })
 		{
 			const float Normal = Sign * 8.f / Radius;
-			if (std::abs(MotorTarget(Normal, Radius, 1.f, 4.f, 0.7f) * Radius - Sign * 1.2f) > EPS ||
-				MotorTarget(Normal, Radius, -1.f, 4.f, 0.7f) != Normal ||
+			const float Inner = MotorTarget(Normal, Radius, 1.f, 4.f, 0.7f);
+			const float Outer = MotorTarget(Normal, Radius, -1.f, 4.f, 0.7f);
+			if (std::abs(Inner * Radius - Sign * 1.2f) > EPS ||
+				std::abs(Outer * Radius - Sign * 14.8f) > EPS ||
+				std::abs(std::abs(Inner * Radius) + std::abs(Outer * Radius) - 16.f) > EPS ||
+				std::abs(MotorTarget(Normal, Radius, 0.5f, 4.f, 0.7f) * Radius - Sign * 4.6f) > EPS ||
+				std::abs(MotorTarget(Normal, Radius, -0.5f, 4.f, 0.7f) * Radius - Sign * 11.4f) > EPS ||
+				std::abs(MotorTarget(Normal, Radius, 1.f, 2.f, 0.7f) * Radius - Sign * 0.6f) > EPS ||
+				std::abs(MotorTarget(Normal, Radius, 1.f, 20.f, 0.5f) * Radius - Sign * 4.f) > EPS ||
+				MotorTarget(Normal, Radius, 0.f, 4.f, 0.7f) != Normal ||
+				MotorTarget(Normal, 0.f, 1.f, 4.f, 0.7f) != Normal ||
 				MotorTarget(Normal, Radius, 1.f, 4.f, 0.f) != Normal ||
 				MotorTarget(Normal, Radius, 1.f, 4.f, 1.f) != 0.f ||
-				MotorTarget(Normal, Radius, 1.f, 0.f, 0.7f) != 0.f ||
-				MotorTarget(Normal, Radius, 1.f, 20.f, 0.5f) != Normal * 0.5f)
+				MotorTarget(Normal, Radius, 1.f, 0.f, 0.7f) != 0.f)
 			{
 				return false;
+			}
+			for (const float TrackSteering : { -1.f, 1.f })
+			{
+				const float Brake = TrackSteering * 0.7f;
+				for (const float TrackSide : { -1.f, 1.f })
+				{
+					const bool IsInner = TrackSide * TrackSteering > 0.f;
+					const float Expected = Sign * (IsInner ? 1.2f : 14.8f) / Radius;
+					const float PartialExpected = Sign * (IsInner ? 2.6f : 13.4f) / Radius;
+					const float LockedExpected = IsInner ? 0.f : Sign * 16.f / Radius;
+					const float Target = DriveTarget(Normal, Radius, TrackSide, TrackSteering, Brake, true, 4.f, 0.7f);
+					const float Partial = DriveTarget(Normal, Radius, TrackSide, TrackSteering, TrackSteering * 0.35f, true, 4.f, 0.7f);
+					const float Unsynced = DriveTarget(Normal, Radius, TrackSide, TrackSteering, Brake, false, 4.f, 0.7f);
+					const float Locked = DriveTarget(Normal, Radius, TrackSide, TrackSteering, TrackSteering, true, 4.f, 0.f);
+					if (std::abs(Target - Expected) > EPS || std::abs(Partial - PartialExpected) > EPS ||
+						std::abs(Unsynced - Expected) > EPS || std::abs(Locked - LockedExpected) > EPS ||
+						DriveTarget(Normal, Radius, TrackSide, 0.f, 0.f, true, 4.f, 0.f) != Normal ||
+						DriveTarget(Normal, Radius, TrackSide, 1.f, 1.f, false, 4.f, 0.f) != Normal)
+					{
+						return false;
+					}
+				}
 			}
 		}
 	}
@@ -1560,20 +1611,9 @@ void CCar::SWheelDrive::Drive()
 
 	const CCar& Car = *pwheel->car;
 	const float Speed = pwheel->car->RefWheelMaxSpeed() / gear_factor;
-	float MotorSpeed = pos_fvd * Speed * pwheel->wheel_vel_factor;
-	const float Brake = Car.TracksSynchronized ? TrackSide * Car.TrackSteeringBrake() : 0.f;
-	if (Brake > 0.f)
-	{
-		// Follow the same envelope as the belt impulse from the first step,
-		// even when the gear limit is far above the current road speed.
-		MotorSpeed = CarTrackSteering::MotorTarget(MotorSpeed, BeltRadius(), 1.f, Car.TrackOuterSpeed, Brake);
-	}
-	else if (Car.TrackTurnFactor > 0.f)
-	{
-		MotorSpeed = CarTrackSteering::MotorTarget(MotorSpeed, BeltRadius(),
-			TrackSide * Car.TrackSteering, Car.TrackOuterSpeed, Car.TrackTurnFactor);
-	}
-	pwheel->ApplyDriveAxisVel(MotorSpeed);
+	const float MotorSpeed = pos_fvd * Speed * pwheel->wheel_vel_factor;
+	pwheel->ApplyDriveAxisVel(CarTrackSteering::DriveTarget(MotorSpeed, BeltRadius(), TrackSide,
+		Car.TrackSteering, Car.TrackSteeringBrake(), Car.TracksSynchronized, Car.TrackOuterSpeed, Car.TrackTurnFactor));
 }
 
 float CCar::SWheelDrive::ASpeedMaximum()
