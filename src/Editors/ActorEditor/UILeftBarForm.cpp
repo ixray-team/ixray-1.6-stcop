@@ -5,6 +5,17 @@
 extern ECORE_API bool g_force16BitTransformQuant;
 extern ECORE_API bool g_force32BitTransformQuant;
 
+void UILeftBarForm::MakeDynamic()
+{
+	auto* Object = ATools->CurrentObject();
+	Object->CreateBone("idle");
+	for (auto* Mesh : Object->Meshes())
+	{
+		Mesh->AssignMesh("idle");
+	}
+	ATools->RealUpdateProperties();
+}
+
 UILeftBarForm::UILeftBarForm()
 {
 	m_RenderMode = Render_Editor;
@@ -221,17 +232,7 @@ void UILeftBarForm::Draw()
 
                 if (ImGui::Button("Make dynamic", { -1, 0 }))
                 {
-                    ATools->CurrentObject()->CreateBone("idle");
-
-                    for (EditMeshIt mesh_it = ATools->CurrentObject()->FirstMesh();
-                        mesh_it != ATools->CurrentObject()->LastMesh();
-                        mesh_it++)
-                    {
-                        CEditableMesh* pMesh = *mesh_it;
-                        pMesh->AssignMesh("idle");
-                    }
-
-                    ATools->RealUpdateProperties();
+                    MakeDynamic();
                 }
             }
         }

@@ -8,11 +8,14 @@ CCommandVar CActorTools::CommandSaveBackup(CCommandVar p1, CCommandVar p2)
 	string_path 		fn;
 	xr_strconcat		(fn, Core.UserName, "_backup.object");
 	FS.update_path		(fn,"$objects$",fn);
-	ExecCommand			(COMMAND_SAVE,xr_string(fn));
-	return true;
+	return ExecCommand(COMMAND_SAVE, xr_string(fn));
 }
 CCommandVar CActorTools::CommandSave(CCommandVar p1, CCommandVar p2)
 {
+	if (p2 == 1 && ELog.BatchMode && p1.IsString())
+	{
+		return ExecCommand(COMMAND_SAVE, EFS.ChangeFileExt(xr_string(p1), ".object"), 0);
+	}
 	if (p2==1){
 		xr_string temp_fn	= ATools->m_LastFileName.c_str();
 		if (EFS.GetSaveName	( _objects_, temp_fn )){
@@ -68,6 +71,10 @@ CCommandVar CActorTools::CommandImport(CCommandVar p1, CCommandVar p2)
 
 			m_LastFileName = temp_fn.c_str();
 			ELog.Msg(mtInformation, "Object '%s' successfully imported. Loading time - %3.2f(s).", m_LastFileName.c_str(), T.GetElapsed_sec());
+			if (p2.IsString())
+			{
+				return ExecCommand(COMMAND_SAVE, p2);
+			}
 			if (ExecCommand(COMMAND_SAVE, temp_fn, 1))
 			{
 				xr_string mfn;
@@ -359,6 +366,10 @@ CCommandVar CommandPreviewObjPref(CCommandVar p1, CCommandVar p2)
 }
 CCommandVar CommandSelectPreviewObj(CCommandVar p1, CCommandVar p2)
 {
+	if (p1.IsString())
+	{
+		return ATools->m_PreviewObject.Load(xr_string(p1).c_str());
+	}
 	ATools->SelectPreviewObject(p1);
 	return true;
 }
@@ -492,4 +503,3 @@ Ivector2 CActorMain::GetRenderMousePosition() const
 {
 	return MainForm->GetRenderForm()->GetMousePos();
 }
-
