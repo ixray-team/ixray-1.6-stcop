@@ -361,6 +361,16 @@ void UIMainForm::DrawContextMenu()
 
 void UIMainForm::DrawRenderToolBar(ImVec2 Pos, ImVec2 Size)
 {
+	if (LUI->ContextMenuRequested)
+	{
+		LUI->ContextMenuRequested = false;
+		// Mouse clicks already open the viewport popup on release.
+		if (!ImGui::IsMouseDown(ImGuiMouseButton_Right))
+		{
+			ImGui::OpenPopup("Menu");
+		}
+	}
+
 	const	float	ButtonSize		= XRay::ImGui::GetEditorSize(XRay::ImGui::EEditorSizes::ButtonSize);
 	const	float	ToolbarPadding	= XRay::ImGui::GetEditorSize(XRay::ImGui::EEditorSizes::ToolbarPadding);
 	ImGui::PushStyleColor(ImGuiCol_ChildBg, XRay::ImGui::GetEditorColor(XRay::ImGui::EEditorColors::PanelBorderTint).Value);

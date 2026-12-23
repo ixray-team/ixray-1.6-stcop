@@ -1420,6 +1420,9 @@ void CLevelMain::RealUpdateScene()
 void CLevelMain::ShowContextMenu(int cls)
 {
 	VERIFY(m_bReady);
+	m_ContextRDir = m_CurrentRDir;
+	m_ContextRStart = m_CurrentRStart;
+	ContextMenuRequested = true;
 }
 
 void CLevelMain::ResetStatus()
