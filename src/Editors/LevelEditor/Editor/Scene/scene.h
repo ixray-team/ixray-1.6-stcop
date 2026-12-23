@@ -98,6 +98,7 @@ class EScene :
 	public pureFrame
 {
 	CMemoryWriter 	m_SaveCache;
+	CMemoryWriter BatchClipboard;
 public:
 	typedef	FixedMAP<float, CCustomObject*, render_allocator>	mapObject_D;
 	typedef mapObject_D::TNode	 	    	mapObject_Node;

@@ -258,8 +258,8 @@ CCommandVar CommandSaveBackup(CCommandVar p1, CCommandVar p2)
 
 	string_path 	fn;
 	xr_strconcat(fn,Core.CompName,"_",Core.UserName,"_backup.level");
-	FS.update_path	(fn,_maps_,fn);
-	return 			ExecCommand(COMMAND_SAVE,xr_string(fn));
+	FS.update_path(fn, ELog.BatchMode ? _temp_ : _maps_, fn);
+	return ExecCommand(COMMAND_SAVE, xr_string(fn), 66);
 }
 
 CCommandVar CommandSave(CCommandVar p1, CCommandVar p2)
@@ -516,17 +516,20 @@ CCommandVar CommandLoadSelection(CCommandVar p1, CCommandVar p2)
 {
 	if( !Scene->locked() )
 	{
-		xr_string fn			= LTools->m_LastSelectionName;
-		if( EFS.GetOpenName(_maps_, fn ) )
+		xr_string fn = p1.IsString() ? xr_string(p1) : xr_string(LTools->m_LastSelectionName);
+		if (p1.IsString() || EFS.GetOpenName(_maps_, fn ) )
 		{
 			const char* maps_path	= FS.get_path(_maps_)->m_Path;
 			if (fn.c_str()==strstr(fn.c_str(),maps_path))
 				LTools->m_LastSelectionName = fn.c_str()+xr_strlen(maps_path);
 			UI->SetStatus		("Fragment loading...");
 
-			Scene->LoadSelection(fn.c_str());
-
-			UI->ResetStatus		();
+			const bool Loaded = Scene->LoadSelection(fn.c_str());
+			UI->ResetStatus();
+			if (!Loaded)
+			{
+				return false;
+			}
 			Scene->UndoSave		();
 			ExecCommand			(COMMAND_CHANGE_ACTION,etaSelect);
 			ExecCommand			(COMMAND_UPDATE_PROPERTIES);
@@ -541,8 +544,8 @@ CCommandVar CommandLoadSelection(CCommandVar p1, CCommandVar p2)
 CCommandVar CommandSaveSelection(CCommandVar p1, CCommandVar p2)
 {
 	if( !Scene->locked() ){
-		xr_string fn			= LTools->m_LastSelectionName;
-		if( EFS.GetSaveName		( _maps_, fn ) ){
+		xr_string fn = p1.IsString() ? xr_string(p1) : xr_string(LTools->m_LastSelectionName);
+		if (p1.IsString() || EFS.GetSaveName		( _maps_, fn ) ){
 			const char* maps_path	= FS.get_path(_maps_)->m_Path;
 			if (fn.c_str()==strstr(fn.c_str(),maps_path))
 				LTools->m_LastSelectionName = fn.c_str()+xr_strlen(maps_path);

@@ -1146,6 +1146,13 @@ struct SceneClipData {
 
 void EScene::CopySelection( ObjClassID classfilter )
 {
+	if (ELog.BatchMode)
+	{
+		BatchClipboard.clear();
+		WriteSelection(classfilter, BatchClipboard);
+		return;
+	}
+
 	HGLOBAL hmem = GlobalAlloc(GMEM_MOVEABLE|GMEM_DDESHARE, sizeof(SceneClipData) );
 	SceneClipData *sceneclipdata = (SceneClipData *)GlobalLock(hmem);
 
@@ -1167,6 +1174,16 @@ void EScene::CopySelection( ObjClassID classfilter )
 
 void EScene::PasteSelection() 
 {
+	if (ELog.BatchMode)
+	{
+		if (BatchClipboard.size())
+		{
+			IReader Reader(BatchClipboard.pointer(), BatchClipboard.size());
+			ReadSelection(Reader);
+		}
+		return;
+	}
+
 	int clipformat = RegisterClipboardFormatA( "CF_XRAY_CLASS_LIST" );
 	if( OpenClipboard( 0 ) ){
 
