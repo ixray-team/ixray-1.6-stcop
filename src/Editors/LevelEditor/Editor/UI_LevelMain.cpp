@@ -507,7 +507,10 @@ CCommandVar CommandPaste(CCommandVar p1, CCommandVar p2)
 CCommandVar CommandDuplicate(CCommandVar p1, CCommandVar p2)
 {
     if (!Scene->locked()) {
-		Scene->DuplicateSelection(LTools->CurrentClassID());
+		if (!Scene->DuplicateSelection(LTools->CurrentClassID()))
+		{
+			return false;
+		}
         Scene->UndoSave();
         return 			true;
     }

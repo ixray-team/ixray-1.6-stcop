@@ -1051,43 +1051,36 @@ bool EScene::Load(const char* map_name, bool bUndo)
 
 //copy/paste utils
 
-void EScene::SaveSelection( ObjClassID classfilter, const char* fname )
+void EScene::SaveSelection(ObjClassID Class, const char* File)
 {
-	VERIFY			( fname );
-
-	xr_string 		full_name;
-	full_name 		= fname;
-
-	IWriter* F		= FS.w_open(full_name.c_str());  R_ASSERT(F);
-
-	F->open_chunk	(CHUNK_VERSION);
-	F->w_u32	   	(CURRENT_FILE_VERSION);
-	F->close_chunk	();
-
-	m_SaveCache.clear();
-	if (OBJCLASS_DUMMY==classfilter)
+	auto Writer = FS.wg_open(File);
+	if (!Writer)
 	{
-		SceneToolsMapPairIt _I = m_SceneTools.begin();
-		SceneToolsMapPairIt _E = m_SceneTools.end();
-		for (; _I!=_E; ++_I)
-			if (_I->second&&_I->second->IsNeedSave())
-			{
-				F->open_chunk				(CHUNK_TOOLS_DATA+_I->first);
-				_I->second->SaveSelection	(m_SaveCache);
-				F->w						(m_SaveCache.pointer(),m_SaveCache.size());
-				m_SaveCache.clear			();
-				F->close_chunk				();
-			}
-	}else{
-		ESceneToolBase* mt = GetTool(classfilter); VERIFY(mt);
-		F->open_chunk	(CHUNK_TOOLS_DATA+classfilter);
-		mt->SaveSelection(m_SaveCache);
-		F->w			(m_SaveCache.pointer(),m_SaveCache.size());
-		m_SaveCache.clear();
-		F->close_chunk	();
+		ELog.Msg(mtError, "Cannot save selection to '%s'", File);
+		return;
 	}
-		
-	FS.w_close		(F);
+	WriteSelection(Class, *Writer);
+}
+
+void EScene::WriteSelection(ObjClassID Class, IWriter& Writer)
+{
+	Writer.open_chunk(CHUNK_VERSION);
+	Writer.w_u32(CURRENT_FILE_VERSION);
+	Writer.close_chunk();
+
+	for (auto& [Id, Tool] : m_SceneTools)
+	{
+		if (!Tool || (Class == OBJCLASS_DUMMY ? !Tool->IsNeedSave() : Id != Class))
+		{
+			continue;
+		}
+		m_SaveCache.clear();
+		Tool->SaveSelection(m_SaveCache);
+		Writer.open_chunk(CHUNK_TOOLS_DATA + Id);
+		Writer.w(m_SaveCache.pointer(), m_SaveCache.size());
+		Writer.close_chunk();
+		m_SaveCache.clear();
+	}
 }
 
 
@@ -1102,55 +1095,45 @@ bool EScene::OnLoadSelectionAppendObject(CCustomObject* obj)
 }
 
 
-bool EScene::LoadSelection( const char* fname )
+bool EScene::LoadSelection(const char* File)
 {
-	u32 version = 0;
-
-	VERIFY( fname );
-
-	xr_string 		full_name;
-	full_name 		= fname;
-
-	ELog.Msg( mtInformation, "EScene: loading part %s...", fname );
-
-	bool res = true;
-
-	if (FS.TryLoad(full_name.c_str())){
-		SelectObjects( false );
-
-		IReader* F = FS.r_open(full_name.c_str());
-
-		// Version
-		R_ASSERT(F->r_chunk(CHUNK_VERSION, &version));
-		if (version!=CURRENT_FILE_VERSION){
-			ELog.DlgMsg( mtError, "EScene: unsupported file version. Can't load Level.");
-			UI->UpdateScene();
-			FS.r_close(F);
-			return false;
-		}
-
-		// Objects
-		if (!ReadObjectsStream(*F,CHUNK_OBJECT_LIST, TAppendObject (this,&EScene::OnLoadSelectionAppendObject),0))
-		{
-			ELog.DlgMsg(mtError,"EScene. Failed to load selection.");
-			res = false;
-		}
-
-		SceneToolsMapPairIt _I = m_SceneTools.begin();
-		SceneToolsMapPairIt _E = m_SceneTools.end();
-		for (; _I!=_E; _I++)
-			if (_I->second&&_I->second->IsEnabled()&&_I->second->IsEditable()){
-				IReader* chunk 		= F->open_chunk(CHUNK_TOOLS_DATA+_I->first);
-				if (chunk){
-					_I->second->LoadSelection(*chunk);
-					chunk->close	();
-				}
-			}
-		// Synchronize
-		SynchronizeObjects();
-		FS.r_close(F);
+	ELog.Msg(mtInformation, "EScene: loading part %s...", File);
+	if (!FS.TryLoad(File))
+	{
+		return false;
 	}
-	return res;
+	auto Reader = FS.rg_open(File);
+	return Reader && ReadSelection(*Reader);
+}
+
+bool EScene::ReadSelection(IReader& Reader)
+{
+	u32 Version = 0;
+	if (!Reader.r_chunk(CHUNK_VERSION, &Version) || Version != CURRENT_FILE_VERSION)
+	{
+		ELog.DlgMsg(mtError, "Unsupported scene selection version.");
+		return false;
+	}
+	SelectObjects(false);
+	bool Result = ReadObjectsStream(Reader, CHUNK_OBJECT_LIST, TAppendObject(this, &EScene::OnLoadSelectionAppendObject), nullptr);
+	if (!Result)
+	{
+		ELog.DlgMsg(mtError, "EScene. Failed to load selection.");
+	}
+	for (auto& [Id, Tool] : m_SceneTools)
+	{
+		if (!Tool || !Tool->IsEnabled() || !Tool->IsEditable())
+		{
+			continue;
+		}
+		if (auto* Chunk = Reader.open_chunk(CHUNK_TOOLS_DATA + Id))
+		{
+			xr_scope_exit Close([Chunk]() { Chunk->close(); });
+			Result &= Tool->LoadSelection(*Chunk);
+		}
+	}
+	SynchronizeObjects();
+	return Result;
 }
 
 
@@ -1203,30 +1186,12 @@ void EScene::PasteSelection()
 	}
 }
 
-void EScene::DuplicateSelection(ObjClassID classfilter)
+bool EScene::DuplicateSelection(ObjClassID Class)
 {
-	HGLOBAL hmem = GlobalAlloc(GMEM_MOVEABLE|GMEM_DDESHARE, sizeof(SceneClipData) );
-	SceneClipData *sceneclipdata = (SceneClipData *)GlobalLock(hmem);
-
-	sceneclipdata->m_ClassFilter = classfilter;
-	GetTempFileNameA( FS.get_path(_temp_)->m_Path, "clip", 0, sceneclipdata->m_FileName );
-	SaveSelection( classfilter, sceneclipdata->m_FileName );
-
-	if( OpenClipboard( 0 ) ){
-
-		if( hmem ){
-			SceneClipData *sceneclipdata = (SceneClipData *)GlobalLock(hmem);
-			LoadSelection( sceneclipdata->m_FileName );
-			GlobalUnlock( hmem );
-		} else {
-			ELog.DlgMsg( mtError, "No data in clipboard" );
-		}
-
-		CloseClipboard();
-
-	} else {
-		ELog.DlgMsg( mtError, "Failed to open clipboard" );
-	}
+	CMemoryWriter Data;
+	WriteSelection(Class, Data);
+	IReader Reader(Data.pointer(), Data.size());
+	return ReadSelection(Reader);
 }
 
 void EScene::CutSelection( ObjClassID classfilter )

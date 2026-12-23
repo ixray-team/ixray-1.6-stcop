@@ -127,6 +127,8 @@ protected:
 protected:
 	bool 			OnLoadAppendObject(CCustomObject* O);
 	bool 			OnLoadSelectionAppendObject(CCustomObject* O);
+	void WriteSelection(ObjClassID Class, IWriter& Writer);
+	bool ReadSelection(IReader& Reader);
 protected:
 	void			RegisterSceneTools(ESceneToolBase* mt);
 	void			CreateSceneTools();
@@ -260,7 +262,7 @@ public:
 	void 			CutSelection(ObjClassID classfilter);
 	void			CopySelection(ObjClassID classfilter);
 	void			PasteSelection();
-	void			DuplicateSelection(ObjClassID classfilter);
+	bool			DuplicateSelection(ObjClassID Class);
 
 	void 			SelectLightsForObject(CCustomObject* obj);
 
