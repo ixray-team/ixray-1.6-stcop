@@ -9,7 +9,6 @@ struct SDisableVector
 {
 	Fvector						sum																			;
 	Fvector						previous																	;
-	float						path																		;
 	float						UpdatePrevious				(const Fvector& new_vector)						;
 	float						Update						(const Fvector& new_vector)						;
 	void						Reset						()												;
@@ -67,10 +66,10 @@ protected:
 				void			Reinit						()												;
 	IC			void			CheckState					(SDisableUpdateState& state,	float vel	,float	accel)
 	{
-		(void)accel;
-		if	(vel	<	m_params.velocity)
+		if	(vel	<	m_params.velocity	&&	accel	<	m_params.acceleration)
 																					state.disable=true	;
-		if	(vel	>	m_params.velocity*worldDisablingParams.reanable_factor)
+		if	(vel	>	m_params.velocity*worldDisablingParams.reanable_factor	||
+			accel	>	m_params.acceleration*worldDisablingParams.reanable_factor)
 																					state.enable=true	;
 	}
 protected:
@@ -109,7 +108,5 @@ public:
 	virtual	void			UpdateL1					() override;
 	virtual	void			UpdateL2					() override;
 	virtual	void			set_DisableParams			(const SAllDDOParams& params) override;
-private:
-				void			CheckJointsState			(SDisableUpdateState& state, float scale)		;
 };
 #endif
