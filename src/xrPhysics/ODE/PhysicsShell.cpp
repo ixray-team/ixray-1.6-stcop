@@ -163,6 +163,11 @@ CPhysicsShell*	P_build_Shell	( IPhysicsShellHolder* obj, bool not_active_state, 
 		for ( U16It it=fixed_bones.begin(); it!=fixed_bones.end(); it++ )
 			bone_map.insert( std::make_pair( *it, physicsBone() ) );
 	pPhysicsShell=P_build_Shell( obj, not_active_state, &bone_map );
+	if (!pPhysicsShell)
+		return nullptr;
+
+	if (!bone_map.empty())
+		pPhysicsShell->SetPrefereExactIntegration();
 
 	// fix bones
 	BONE_P_PAIR_IT i=bone_map.begin(), e=bone_map.end();
