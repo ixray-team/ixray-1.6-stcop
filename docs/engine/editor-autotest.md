@@ -14,12 +14,13 @@ pwsh -File util/test-editors.ps1 -SdkRoot $Sdk -Editor LevelEditor -Mode Stress 
 
 Use `-BinDir` for another build. The default timeout is 300 seconds per
 process. Override it with `-TimeoutSeconds`. The default mode is `Regression`.
-`Stress` repeats the regression suite in fresh processes. It does not measure
-long-term memory growth within one process.
+`Stress` repeats the regression suite in fresh processes. Actor Editor also
+runs repeated operations within each process.
 
 ## Inputs and results
 
-Use the standard Shadow of Chernobyl SDK with relative paths in `fs.ltx`.
+Use relative paths in `fs.ltx`. The full suite requires the Shadow of Chernobyl
+SDK for `l01_escape`. Actor Editor also accepts the Call of Pripyat SDK.
 Each run creates a workspace in `build/editor-autotest`. It copies the level,
 packed libraries and editable particle fixtures. Preferences and exports stay
 local to that run. The launcher shares large asset directories through temporary
@@ -37,7 +38,7 @@ hashes. Timeouts and crashes fail the run even after all checks have passed.
 | Editor | Smoke | Additional regression checks |
 | --- | --- | --- |
 | Level | Load `l01_escape`, select and deselect visible paths and scene objects, verify Object List rows | Duplicate names, concurrent batch errors and progress, pending tree refresh, heightmap holes, detail cleanup, PIE artefact positions, portal rebuild, shutdown with unsaved environment modifiers |
-| Actor | Open `corps\corp_dog.object` and check geometry | Clear and reload, compare face and vertex counts |
+| Actor | Open a static model and check geometry | File history, import and export, preview, LOD, motion and bone tools, physics, randomized actions and memory growth |
 | Particles | Validate editable effects and groups from `gamedata_soc/particles` | Play, stop, reload, check TargetColor layouts 0 and 1, import SDK `particles.xr` |
 | Shader | Populate the active library | Switch through all five libraries and compare list sizes across refreshes |
 
@@ -50,3 +51,54 @@ fixtures fail the suite.
 Add checks to the editor's `*Autotest.cpp` using `EditorAutotest::Check`.
 The switches `-editor_smoke` and `-editor_autotest` run in the current working
 directory. Use the launcher to prepare fixtures and isolate writes.
+
+## Actor Editor
+
+```powershell
+$Sdk = 'D:\Editors\cop\editors'
+pwsh -File util/test-editors.ps1 -SdkRoot $Sdk -Editor ActorEditor
+pwsh -File util/test-editors.ps1 -SdkRoot $Sdk -Mode Monkey -Seed 12345 -Steps 2500 -Cycles 100
+pwsh -File util/test-editors.ps1 -SdkRoot $Sdk -Editor ActorEditor -Mode Stress -Iterations 3
+```
+
+Each process starts in `actor-<iteration>` under the run directory. The
+launcher stages copies of the SDK's static model, rig and detail object,
+plus `ActorEditorLevel.cform` from the repository. For legacy SDKs with
+no main addon manifest, it stages a local manifest and copies the SDK's
+`engine_external.ltx` to the local config directory for startup. Backup,
+import, mesh and LOD outputs are private to that process.
+
+Regression and Stress compare successful command dispatches with registrations
+in `UI_ActorMain.cpp`. The report lists covered commands, missing commands and
+stubs under `Coverage`. A missing command fails the run. Of 21 registrations,
+20 have implementations. `COMMAND_SHOW_CLIPMAKER` calls an empty handler and
+is counted only as a dispatch. This metric covers Actor Editor commands.
+It excludes shared editor commands, dialog interaction, pixel comparisons
+and source line coverage.
+
+The checks exercise undo and redo, recent files, Save As and backups, import,
+OBJ, CPP, DM, OGF and OMF output, batch conversion, thumbnails, both LOD
+qualities, Make Dynamic, property targets, viewport transforms and preview.
+A generated clip on the SDK skeleton exercises playback, motion marks,
+notifications, optimization, SKL and SKLS, bone data and parts, smoothing,
+animation quantization, physics and engine preview.
+
+### Replaying randomized actions
+
+Regression and Stress include Monkey. Standalone `-Mode Monkey` runs the
+Actor Editor fixture setup, randomized actions and memory check. The local
+random generator uses `-Seed` (default 184729) and `-Steps` (default 250).
+Look for `[ActorMonkey]` in the editor log for the last step, action and value.
+Repeat the same mode, SDK, seed and step count to reproduce the action sequence.
+Timing and scheduling can still vary.
+
+### Memory checks
+
+After six warm-up cycles, `-Cycles` (default 24, minimum 6) repeats loading
+the animated object, rebuilding properties, playing the clip, starting and
+stopping physics, running batch conversion and clearing the scene. Each `[ActorMemory]` line records
+process private bytes and Windows handle count after clearing. The `Memory`
+report compares medians of the last and first three samples. Growth above
+`-MemoryLimitMB` (default 16 MiB) or four handles fails the test. Longer runs
+with a lower budget can expose smaller leaks. Caches can also cause growth.
+This check cannot prove leak freedom or identify allocation sites.

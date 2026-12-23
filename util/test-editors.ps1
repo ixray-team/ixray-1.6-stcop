@@ -1,7 +1,8 @@
 #requires -Version 7.0
-# Run the real editors against a disposable Shadow of Chernobyl SDK workspace.
+# Run real editors against disposable SDK workspaces. Actor Editor also supports Call of Pripyat.
 # Requires PowerShell 7 on Windows, an interactive desktop and a built editor configuration.
 # Example: pwsh -File util/test-editors.ps1 -SdkRoot D:\Editors\soc\level_editor
+# Example: pwsh -File util/test-editors.ps1 -SdkRoot D:\Editors\cop\editors -Mode Monkey -Steps 2500
 # Use -Mode Smoke for startup checks or -Mode Stress -Iterations 10 to repeat regression tests.
 [CmdletBinding()]
 param(
@@ -9,12 +10,22 @@ param(
     [string]$BinDir = "$PSScriptRoot/../build/bin/RelWithDebInfo",
     [ValidateSet('LevelEditor', 'ActorEditor', 'ParticlesEditor', 'ShaderEditor')]
     [string[]]$Editor = @('LevelEditor', 'ActorEditor', 'ParticlesEditor', 'ShaderEditor'),
-    [ValidateSet('Smoke', 'Regression', 'Stress')][string]$Mode = 'Regression',
+    [ValidateSet('Smoke', 'Regression', 'Stress', 'Monkey')][string]$Mode = 'Regression',
     [ValidateRange(1, 10000)][int]$Iterations = 10,
+    [ValidateRange(1, 2147483647)][int]$Seed = 184729,
+    [ValidateRange(1, 1000000)][int]$Steps = 250,
+    [ValidateRange(6, 10000)][int]$Cycles = 24,
+    [ValidateRange(1, 4096)][int]$MemoryLimitMB = 16,
     [ValidateRange(1, 86400)][int]$TimeoutSeconds = 300
 )
 
 $ErrorActionPreference = 'Stop'
+if ($Mode -eq 'Monkey') {
+    if ($PSBoundParameters.ContainsKey('Editor') -and ($Editor.Count -ne 1 -or $Editor[0] -ne 'ActorEditor')) {
+        throw 'Monkey mode currently supports only ActorEditor'
+    }
+    $Editor = @('ActorEditor')
+}
 $SdkRoot = (Resolve-Path -LiteralPath $SdkRoot).Path
 $BinDir = (Resolve-Path -LiteralPath $BinDir).Path
 $run = New-Item -ItemType Directory -Path "$PSScriptRoot/../build/editor-autotest/$(Get-Date -Format yyyyMMdd_HHmmss_fff)_$PID"
@@ -31,9 +42,89 @@ function Get-SceneSnapshot {
         ForEach-Object { "$($_.FullName) $((Get-FileHash -LiteralPath $_.FullName).Hash)" }
 }
 
+function Initialize-ActorWorkspace([string]$Path) {
+    # Exports, backup, thumbnails and LOD generation must never target the SDK.
+    foreach ($dir in 'logs','temp','_appdata_ixray_','import','gamedata/meshes','gamedata/configs','gamedata/textures','rawdata/objects','rawdata/textures/lod','gamedata/textures/lod','savedgames') {
+        New-Item -ItemType Directory -Path "$Path/$dir" | Out-Null
+    }
+    Copy-Item -Path "$SdkRoot/fs*.ltx" -Destination $Path
+    if (Test-Path -LiteralPath "$SdkRoot/.xrignore") {
+        Copy-Item -LiteralPath "$SdkRoot/.xrignore" -Destination $Path
+    }
+    Copy-Item -LiteralPath "$PSScriptRoot/../ActorEditorLevel.cform" -Destination $Path
+    Get-ChildItem -LiteralPath "$SdkRoot/gamedata" -File | Copy-Item -Destination "$Path/gamedata"
+    $fixtures = @{
+        'detail/det_list_01' = 'detail/det_list_01'
+        'fixture/static' = 'statics/barrel/barrel_close_1'
+        'fixture/rig' = 'dynamics/balon/bochka_close_1'
+    }
+    if (!(Test-Path -LiteralPath "$SdkRoot/rawdata/objects/dynamics/balon/bochka_close_1.object")) {
+        $fixtures['fixture/static'] = 'corps/corp_dog'
+        $fixtures['fixture/rig'] = 'props/objects/bochka/bochka_close_1'
+    }
+    foreach ($item in $fixtures.Keys) {
+        $target = "$Path/rawdata/objects/$item.object"
+        New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
+        Copy-Item -LiteralPath "$SdkRoot/rawdata/objects/$($fixtures[$item]).object" -Destination $target
+    }
+    Copy-Item -LiteralPath "$Path/rawdata/objects/detail/det_list_01.object" -Destination "$Path/import/fixture.object"
+    @('[ogf]', 'detail\det_list_01 = batch_static', '[omf]', 'animated = batch_motion') |
+        Set-Content -Encoding ascii -LiteralPath "$Path/import/actor_autotest.ltx"
+    # Some legacy SDKs ship engine_external.ltx only in the unregistered main addon.
+    $main = "$SdkRoot/ixr_addons/!ixr_main"
+    if ((Test-Path -LiteralPath $main) -and !(Test-Path -LiteralPath "$main/addon.init")) {
+        New-Item -ItemType Directory -Path "$Path/ixr_addons/!ixr_main" | Out-Null
+        foreach ($child in Get-ChildItem -LiteralPath $main -Directory) {
+            $script:links += New-Item -ItemType Junction -Path "$Path/ixr_addons/!ixr_main/$($child.Name)" -Target $child.FullName
+        }
+        New-Item -ItemType File -Path "$Path/ixr_addons/!ixr_main/addon.init" | Out-Null
+    }
+    elseif (Test-Path -LiteralPath "$SdkRoot/ixr_addons") {
+        $script:links += New-Item -ItemType Junction -Path "$Path/ixr_addons" -Target "$SdkRoot/ixr_addons"
+    }
+    foreach ($dir in 'gamedata','gamedata/configs','gamedata/textures','rawdata/textures') {
+        if (!(Test-Path -LiteralPath "$SdkRoot/$dir" -PathType Container)) { continue }
+        if ($dir -ne 'gamedata') {
+            Get-ChildItem -LiteralPath "$SdkRoot/$dir" -File | Copy-Item -Destination "$Path/$dir"
+        }
+        foreach ($child in Get-ChildItem -LiteralPath "$SdkRoot/$dir" -Directory) {
+            if ($child.Name -in 'levels','spawns','textures','meshes','configs','lod') { continue }
+            $script:links += New-Item -ItemType Junction -Path "$Path/$dir/$($child.Name)" -Target $child.FullName
+        }
+    }
+    if (!(Test-Path -LiteralPath "$Path/gamedata/configs/engine_external.ltx")) {
+        Copy-Item -LiteralPath "$main/configs/engine_external.ltx" -Destination "$Path/gamedata/configs"
+    }
+}
+
+function Get-ActorCoverage([string[]]$Events) {
+    $source = Get-Content -LiteralPath "$PSScriptRoot/../src/Editors/ActorEditor/UI_ActorMain.cpp" -Raw
+    $pattern = '(?m)^\s*REGISTER_(?:SUB_)?CMD_[A-Z]+\s*\(\s*(COMMAND_\w+)'
+    $registered = @([regex]::Matches($source, $pattern) | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+    if (!$registered.Count) { throw 'Actor command registry is empty' }
+    $invoked = @($Events -match '\] COVER COMMAND_' | ForEach-Object { ($_ -split ' ')[-1] })
+    $stubs = @($Events -match '\] STUB COMMAND_SHOW_CLIPMAKER$' | ForEach-Object { 'COMMAND_SHOW_CLIPMAKER' })
+    $covered = @($registered | Where-Object { $_ -in $invoked })
+    $missing = @($registered | Where-Object { $_ -notin $covered -and $_ -notin $stubs })
+    [PSCustomObject]@{
+        Registered = $registered.Count
+        Covered = $covered
+        Stubs = $stubs
+        Missing = $missing
+    }
+}
+
 function Invoke-EditorTest([string]$Name, [int]$Iteration) {
+    $workspace = $root
+    $options = "-editor $option -fsltx fs.ltx -silent_error_mode"
+    if ($Name -eq 'ActorEditor') {
+        $workspace = "$root/actor-$Iteration"
+        Initialize-ActorWorkspace $workspace
+        $options += " -actor_seed $Seed -actor_steps $Steps -actor_cycles $Cycles -actor_budget $MemoryLimitMB"
+        if ($Mode -eq 'Monkey') { $options += ' -actor_monkey' }
+    }
     $timer = [Diagnostics.Stopwatch]::StartNew()
-    $process = Start-Process -FilePath "$BinDir/$Name.exe" -WorkingDirectory $root -WindowStyle Hidden -PassThru -ArgumentList "-editor $option -fsltx fs.ltx -silent_error_mode"
+    $process = Start-Process -FilePath "$BinDir/$Name.exe" -WorkingDirectory $workspace -WindowStyle Hidden -PassThru -ArgumentList $options
     try {
         $timeout = !$process.WaitForExit($TimeoutSeconds * 1000)
         if ($timeout) {
@@ -48,9 +139,15 @@ function Invoke-EditorTest([string]$Name, [int]$Iteration) {
 
     $logs = New-Item -ItemType Directory -Path "$root/$Name-$Iteration"
     $events = @()
-    foreach ($file in Get-ChildItem -LiteralPath "$root/logs" -File) {
+    foreach ($file in Get-ChildItem -LiteralPath "$workspace/logs" -File) {
         if ($file.Extension -eq '.log') {
-            $events += @(Select-String -LiteralPath $file.FullName -Pattern '^\[EditorAutotest\] (START|PASS|FAIL|WARN) (\S+)' |
+            if (Select-String -LiteralPath $file.FullName -Pattern '^FATAL ERROR|^\[error\]Expression' -Quiet) {
+                $events += "[EditorAutotest] FAIL $Name.FatalError"
+            }
+            if ($Name -eq 'ActorEditor' -and (Select-String -LiteralPath $file.FullName -Pattern "^!Can't (write file|set file age):" -Quiet)) {
+                $events += '[EditorAutotest] FAIL Actor.Output'
+            }
+            $events += @(Select-String -LiteralPath $file.FullName -Pattern '^\[EditorAutotest\] (START|PASS|FAIL|WARN|COVER|MEMORY|MONKEY|STUB) (.+)' |
                 ForEach-Object { $_.Matches[0].Value })
         }
         Move-Item -LiteralPath $file.FullName -Destination $logs.FullName
@@ -62,6 +159,32 @@ function Invoke-EditorTest([string]$Name, [int]$Iteration) {
         }
         else {
             $events += '[EditorAutotest] PASS Level.SourceIntegrity'
+        }
+    }
+    $coverage = $null
+    $metrics = $null
+    if ($Name -eq 'ActorEditor' -and $Mode -ne 'Smoke') {
+        if ($Mode -ne 'Monkey') {
+            $coverage = Get-ActorCoverage $events
+            if ($coverage.Missing.Count) {
+                $events += "[EditorAutotest] FAIL Actor.Missing $($coverage.Missing -join ', ')"
+            }
+        }
+        foreach ($event in $events) {
+            if ($event -match '^\[EditorAutotest\] MEMORY cycles=(\d+) privateDelta=(-?\d+) handleDelta=(-?\d+) limitMiB=(\d+)$') {
+                $metrics = [PSCustomObject]@{
+                    Cycles = [int]$Matches[1]
+                    PrivateBytesDelta = [long]$Matches[2]
+                    HandleDelta = [long]$Matches[3]
+                    LimitMiB = [int]$Matches[4]
+                }
+            }
+        }
+        if ($events -notcontains "[EditorAutotest] MONKEY seed=$Seed steps=$Steps" -or
+            !$metrics -or $metrics.Cycles -ne $Cycles -or $metrics.LimitMiB -ne $MemoryLimitMB -or
+            $events -notcontains '[EditorAutotest] PASS Actor.Memory' -or
+            $events -notcontains '[EditorAutotest] PASS Actor.Monkey') {
+            $events += '[EditorAutotest] FAIL Actor.StressChecks'
         }
     }
     $events | ForEach-Object { Write-Host $_ }
@@ -76,26 +199,23 @@ function Invoke-EditorTest([string]$Name, [int]$Iteration) {
         ExitCode = $code
         TimedOut = $timeout
         Seconds = [Math]::Round($timer.Elapsed.TotalSeconds, 2)
+        Coverage = $coverage
+        Memory = $metrics
         Events = $events
         Warnings = @($events -match '\] WARN ')
         Logs = $logs.Name
     }
 }
 
-try {
+function Initialize-SharedWorkspace {
     foreach ($dir in 'logs','gamedata/levels','gamedata/spawns','temp','_appdata_ixray_','rawdata/levels','import','savedgames') {
         New-Item -ItemType Directory -Path "$root/$dir" | Out-Null
-    }
-    # Use the standard SDK layout. Absolute paths would bypass the private output folders.
-    $fs = Get-Content -LiteralPath "$SdkRoot/fs.ltx" -Raw
-    if ($fs -match '(?m)^\s*\$[^=]+=[^;\r\n]*(?:[A-Za-z]:[\\/]|\\\\|\.\.[\\/])') {
-        throw 'Expected a relative SDK fs.ltx'
     }
     Copy-Item -Path "$SdkRoot/fs*.ltx" -Destination $root
     Get-ChildItem -LiteralPath "$SdkRoot/gamedata" -File | Copy-Item -Destination "$root/gamedata"
     if ($Editor -contains 'LevelEditor') {
         Copy-Item -LiteralPath "$SdkRoot/rawdata/levels/l01_escape.level","$SdkRoot/rawdata/levels/l01_escape" -Destination "$root/rawdata/levels" -Recurse
-        $scene = @(Get-SceneSnapshot)
+        $script:scene = @(Get-SceneSnapshot)
     }
 
     if ($Editor -contains 'ParticlesEditor') {
@@ -109,8 +229,19 @@ try {
     }
     foreach ($asset in $assets) {
         if (Test-Path -LiteralPath "$SdkRoot/$asset" -PathType Container) {
-            $links += New-Item -ItemType Junction -Path "$root/$asset" -Target "$SdkRoot/$asset"
+            $script:links += New-Item -ItemType Junction -Path "$root/$asset" -Target "$SdkRoot/$asset"
         }
+    }
+}
+
+try {
+    # Use the standard SDK layout. Absolute paths would bypass the private output folders.
+    $fs = Get-Content -LiteralPath "$SdkRoot/fs.ltx" -Raw
+    if ($fs -match '(?m)^\s*\$[^=]+=[^;\r\n]*(?:[A-Za-z]:[\\/]|\\\\|\.\.[\\/])') {
+        throw 'Expected a relative SDK fs.ltx'
+    }
+    if ($Editor.Count -ne 1 -or $Editor[0] -ne 'ActorEditor') {
+        Initialize-SharedWorkspace
     }
 
     for ($iteration = 1; $iteration -le $repeat; ++$iteration) {
