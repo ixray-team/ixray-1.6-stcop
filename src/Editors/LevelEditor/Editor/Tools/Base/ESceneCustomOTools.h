@@ -7,6 +7,10 @@ class ESceneCustomOTool:
 	public ESceneToolBase
 {
 	typedef ESceneToolBase inherited;
+
+	bool SelectingObjects = false;
+	CCustomObject* PendingLastSelected = nullptr;
+
 protected:
 	ObjectList			m_Objects;
 	

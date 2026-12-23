@@ -141,21 +141,35 @@ void ESceneCustomOTool::OnObjectRemove(CCustomObject* O, bool bDeleting)
 
 void ESceneCustomOTool::SelectObjects(bool flag)
 {
-    if (!IsLoaded)
-        return;
+	if (!IsLoaded)
+	{
+		return;
+	}
 
-    xr_parallel_foreach
-    (
-        m_Objects.begin(),
-        m_Objects.end(),
-        [flag](CCustomObject* Obj)
-        {
-            if (Obj->Visible())
-                Obj->Select(flag);
-        }
-    );
+	// Select and OnSelected write different bits of the same runtime flags.
+	// Keep selection serial and update the last-selected marker once per batch.
+	{
+		SelectingObjects = true;
+		xr_scope_exit FinishSelection([this]()
+		{
+			SelectingObjects = false;
+			if (PendingLastSelected)
+			{
+				OnSelected(PendingLastSelected);
+				PendingLastSelected = nullptr;
+			}
+		});
 
-    UI->RedrawScene		();
+		for (CCustomObject* Object : m_Objects)
+		{
+			if (Object->Visible())
+			{
+				Object->Select(flag);
+			}
+		}
+	}
+
+	UI->RedrawScene();
 }
 
 void ESceneCustomOTool::RemoveSelection()
@@ -432,12 +446,17 @@ int ESceneCustomOTool::MultiRenameObjects()
 
 void ESceneCustomOTool::OnSelected(CCustomObject* object)
 {
-    for (ObjectIt o_it=m_Objects.begin(); o_it!=m_Objects.end(); ++o_it)
-    {
-    	CCustomObject* obj	= *o_it;
-    	obj->m_RT_Flags.set(CCustomObject::flRT_SelectedLast, false);
+	if (SelectingObjects)
+	{
+		PendingLastSelected = object;
+		return;
 	}
-    object->m_RT_Flags.set(CCustomObject::flRT_SelectedLast, true);
+
+	for (CCustomObject* Object : m_Objects)
+	{
+		Object->m_RT_Flags.set(CCustomObject::flRT_SelectedLast, false);
+	}
+	object->m_RT_Flags.set(CCustomObject::flRT_SelectedLast, true);
 }
 
 const CCustomObject* ESceneCustomOTool::LastSelected() const
