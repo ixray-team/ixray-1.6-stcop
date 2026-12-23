@@ -161,7 +161,7 @@ void XRay::Editor::HeightmapUtils::GenerateMeshByHeightmap(const SHeightMap& Hei
 	Surface->SetTexture("terrain\\terrain_mp_atp");
 	Surface->SetVMap("Texture");
 	Surface->SetFVF(D3DFVF_XYZ | D3DFVF_NORMAL | D3DFVF_TEX1);
-	Surface->OnDeviceCreate();
+	// Let CSurface::_Shader create GPU resources on first render, after the mesh owns its render buffers.
 
 	IntVec FaceIndices(Faces.size());
 	for (u32 i = 0; i < Faces.size(); ++i)
@@ -249,4 +249,3 @@ void XRay::Editor::HeightmapUtils::GenerateHeightmapByMesh(CEditableObject* Mesh
 		TestImage.SaveToPng(OutPNGFileName);
 	}
 }
-
