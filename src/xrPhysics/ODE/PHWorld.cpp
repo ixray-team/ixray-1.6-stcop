@@ -220,6 +220,7 @@ void CPHWorld::Destroy()
 	Msg("* [physics] destroy world %p global %p contact-group %p mesh %p ray %p", this, ph_world, ContactGroup, Mesh.GetGeom(), m_motion_ray);
 	r_spatial.clear();
 
+	m_opcode.clear();
 	Mesh.Destroy();
 	Msg("* [physics] mesh destroyed %p", this);
 
