@@ -14,8 +14,8 @@ pwsh -File util/test-editors.ps1 -SdkRoot $Sdk -Editor LevelEditor -Mode Stress 
 
 Use `-BinDir` for another build. The default timeout is 300 seconds per
 process. Override it with `-TimeoutSeconds`. The default mode is `Regression`.
-`Stress` repeats the regression suite in fresh processes. Level, Actor and Particle
-Editors also run repeated operations within each process.
+`Stress` repeats the regression suite in fresh processes. All four editors
+also run repeated operations within each process.
 
 ## Inputs and results
 
@@ -39,7 +39,7 @@ hashes. Timeouts and crashes fail the run even after all checks have passed.
 | Level | Load `zaton` or `l01_escape`, select and deselect visible paths and scene objects, verify Object List rows | Edit Mode tools, registered commands, undo/redo, randomized actions, memory growth, duplicate names, concurrent batch errors and progress, pending tree refresh, heightmap holes, detail cleanup, PIE artefact positions, portal rebuild, shutdown with unsaved environment modifiers |
 | Actor | Open a static model and check geometry | File history, import and export, preview, LOD, motion and bone tools, physics, randomized actions and memory growth |
 | Particles | Validate editable effects and groups, load and clear a preview object | Editor commands, particle actions, effects, groups, animation curves, library imports and exports, Monkey and memory checks |
-| Shader | Populate the active library and verify the preview cube | Switch through all five libraries and compare list sizes across refreshes |
+| Shader | Populate the active library and verify the preview cube | Five commands, library round trips, cube after reload, Monkey and memory checks |
 
 The level batch error check deliberately logs synthetic errors through a local
 `CLog`. It leaves the editor's global error flag intact. The particle import
@@ -139,11 +139,28 @@ changes. See `[ParticleMonkey]` in the log. Each measured cycle loads a preview
 model, plays an effect and a group, clears the selection and drains deferred
 model deletion. See `[ParticlesMemory]` and the memory thresholds below.
 
-## Shader Editor preview
+## Shader Editor
 
 ```powershell
-pwsh -File util/test-editors.ps1 -SdkRoot 'D:\Editors\cop\editors' -Editor ShaderEditor
+$Sdk = 'D:\Editors\cop\editors'
+pwsh -File util/test-editors.ps1 -SdkRoot $Sdk -Editor ShaderEditor
+pwsh -File util/test-editors.ps1 -SdkRoot $Sdk -Editor ShaderEditor -Mode Monkey -Steps 1000 -Seed 12345
+pwsh -File util/test-editors.ps1 -SdkRoot $Sdk -Editor ShaderEditor -Mode Stress -Iterations 2 -Cycles 60
 ```
+
+Each Shader Editor process uses a fresh `shader-<iteration>` directory.
+Regression and Stress compare dispatches with `ui_shadermain.cpp`. The five
+commands reset the camera, save, invoke the backup alias for save, reload and
+refresh lists. The runner enables saving with `-shader_test_save` only inside
+the disposable copy. Direct autotest launches omit both save commands.
+The suite compares sorted item names in engine shaders, compiler shaders,
+materials, material pairs and sound environments. Materials and pairs share
+one file. The suite renders the cube again after reloading.
+
+Monkey uses a seed to repeat library changes, selections, camera resets,
+list refreshes and previews of the plane, box, sphere and teapot.
+Each memory cycle visits all five libraries and loads and releases the box.
+See `[ShaderMonkey]` and `[ShaderMemory]` in the log.
 
 The engine shader tool renders the SDK's `editor\ShaderTest_Box` with
 `default` from six orthographic directions. The test reads back GPU frames

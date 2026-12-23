@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "../xrECore/Editor/EditorAutotest.h"
 
+#include "../xrECore/Editor/EditorStress.h"
 #include "SHEngineTools.h"
 #include "../xrECore/Editor/EditMesh.h"
 #include <RedImage/RedImage.hpp>
@@ -205,8 +206,204 @@ namespace EditorAutotest
 			EDevice->MakeScreenshot(Cleared, Size, Size) && Empty == Cleared;
 	}
 
+	static bool Dispatch(u32 Id, const char* Name)
+	{
+		if (!ExecCommand(Id, 0, Id == COMMAND_LOAD ? 1 : 0) || ELog.BatchError)
+		{
+			return false;
+		}
+		static bool Reported[COMMAND_UPDATE_LIST + 1] = {};
+		if (Id < std::size(Reported) && !Reported[Id])
+		{
+			Reported[Id] = true;
+			Msg("[EditorAutotest] COMMAND %s", Name);
+		}
+		return true;
+	}
+
+#define SHADER_COMMAND(Id) Dispatch(Id, #Id)
+
+	static xr_vector<xr_string> ItemNames()
+	{
+		xr_vector<xr_string> Names;
+		for (auto* Item : STools->m_Items->GetItems())
+		{
+			Names.emplace_back(Item->Key());
+		}
+		std::sort(Names.begin(), Names.end());
+		return Names;
+	}
+
+	static bool ResetCamera()
+	{
+		auto& Camera = UI->CurrentView().m_Camera;
+		Camera.ViewReset();
+		return SHADER_COMMAND(COMMAND_CLEAR) && Camera.GetPosition().similar(Fvector(0.f, 3.f, -10.f)) &&
+			Camera.GetHPB().similar(Fvector(0.f, 0.f, 0.f));
+	}
+
+	static bool Commands()
+	{
+		if (!ResetCamera())
+		{
+			return false;
+		}
+		xr_map<EToolsID, xr_vector<xr_string>> Expected;
+		for (const auto& [Id, Tool] : STools->m_Tools)
+		{
+			STools->OnChangeEditor(Tool);
+			if (!CheckLibrary())
+			{
+				return false;
+			}
+			Expected[Id] = ItemNames();
+		}
+		// The runner copies libraries into a disposable SDK before enabling writes.
+		if (strstr(Core.Params, "-shader_test_save") && (!SHADER_COMMAND(COMMAND_SAVE) || !SHADER_COMMAND(COMMAND_SAVE_BACKUP)))
+		{
+			return false;
+		}
+		for (const char* Name : {"shaders.xr", "shaders_xrlc.xr", "gamemtl.xr", "senvironment.xr"})
+		{
+			auto File = FS.rg_open(_game_data_, Name);
+			if (!File || !File->length())
+			{
+				return false;
+			}
+		}
+		for (const auto& [Id, Tool] : STools->m_Tools)
+		{
+			STools->OnChangeEditor(Tool);
+			Msg("[ShaderTest] Reload %s", Tool->ToolsName());
+			STools->m_Items->ClearList();
+			if (!SHADER_COMMAND(COMMAND_LOAD) || Expected.at(Id) != ItemNames())
+			{
+				return false;
+			}
+			STools->m_Items->ClearList();
+			if (!SHADER_COMMAND(COMMAND_UPDATE_LIST))
+			{
+				return false;
+			}
+			STools->OnFrame();
+			if (Expected.at(Id) != ItemNames())
+			{
+				return false;
+			}
+		}
+		return !ELog.BatchError;
+	}
+
+	static bool Preview(EPreviewObj Type)
+	{
+		auto* Engine = static_cast<CSHEngineTools*>(STools->m_Tools.at(aeEngine));
+		if (STools->Current() != Engine)
+		{
+			STools->OnChangeEditor(Engine);
+		}
+		Engine->SetCurrentItem("default", false);
+		auto* Object = Engine->SelectPreview(Type);
+		return Engine->m_CurrentBlender && Object && !Object->Meshes().empty() && !Engine->SelectPreview(pvoNone);
+	}
+
+	static bool Monkey()
+	{
+		const u32 Seed = Option("-shader_seed ", 184729);
+		const u32 Steps = Option("-shader_steps ", 250);
+		if (!Seed || !Steps || Steps > 1000000 || STools->m_Tools.size() != aeMaxTools)
+		{
+			return false;
+		}
+		Msg("[EditorAutotest] MONKEY seed=%u steps=%u", Seed, Steps);
+		CRandom Generator(Seed);
+		constexpr EPreviewObj Models[] = {pvoPlane, pvoBox, pvoSphere, pvoTeapot};
+		for (u32 Step = 0; Step < Steps; ++Step)
+		{
+			const int Action = Generator.randI(5);
+			const int Value = Generator.randI();
+			Msg("[ShaderMonkey] step=%u action=%d value=%d", Step, Action, Value);
+			switch (Action)
+			{
+			case 0:
+				STools->OnChangeEditor(STools->m_Tools.at(EToolsID(Value % aeMaxTools)));
+				break;
+			case 1:
+				if (!Preview(Models[Value % std::size(Models)]))
+				{
+					return false;
+				}
+				break;
+			case 2:
+				if (!ResetCamera())
+				{
+					return false;
+				}
+				break;
+			case 3:
+				if (!SHADER_COMMAND(COMMAND_UPDATE_LIST))
+				{
+					return false;
+				}
+				break;
+			case 4:
+			{
+				const auto& Items = STools->m_Items->GetItems();
+				if (Items.empty())
+				{
+					return false;
+				}
+				const xr_string Key = Items[Value % Items.size()]->Key();
+				STools->m_Items->SelectItem(Key.c_str());
+				if (STools->Current()->ViewGetCurrentItem(false) != Key)
+				{
+					return false;
+				}
+				break;
+			}
+			}
+			STools->OnFrame();
+			if (STools->m_Items->GetItems().empty() || ELog.BatchError)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	static bool MemoryCycle()
+	{
+		for (const auto& [Id, Tool] : STools->m_Tools)
+		{
+			STools->OnChangeEditor(Tool);
+			STools->OnFrame();
+			if (STools->Current() != Tool || STools->m_Items->GetItems().empty())
+			{
+				return false;
+			}
+		}
+		return Preview(pvoBox) && !ELog.BatchError;
+	}
+
+	static bool MemoryGrowth()
+	{
+		return MeasureGrowth("Shader", Option("-shader_cycles ", 24), Option("-shader_budget ", 16), MemoryCycle);
+	}
+
 	bool Run(Mode Tests)
 	{
-		return Check("Shader.Library", CheckLibrary) && Check("Shader.PreviewCube", PreviewCube) && (Tests == Mode::Smoke || Check("Shader.SwitchLibraries", SwitchLibraries));
+		if (!Check("Shader.Library", CheckLibrary) || !Check("Shader.PreviewCube", PreviewCube))
+		{
+			return false;
+		}
+		if (Tests == Mode::Smoke)
+		{
+			return true;
+		}
+		if (!strstr(Core.Params, "-shader_monkey") && (!Check("Shader.SwitchLibraries", SwitchLibraries) || !Check("Shader.Commands", Commands) ||
+			!Check("Shader.ReloadedCube", PreviewCube)))
+		{
+			return false;
+		}
+		return Check("Shader.Monkey", Monkey) && Check("Shader.Memory", MemoryGrowth);
 	}
 }

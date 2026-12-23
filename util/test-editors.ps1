@@ -22,9 +22,6 @@ param(
 $ErrorActionPreference = 'Stop'
 if ($Mode -eq 'Monkey') {
     if (!$PSBoundParameters.ContainsKey('Editor')) { $Editor = @('ActorEditor') }
-    if ($Editor | Where-Object { $_ -notin 'ActorEditor','LevelEditor','ParticlesEditor' }) {
-        throw 'Monkey mode supports LevelEditor, ActorEditor and ParticlesEditor'
-    }
 }
 $SdkRoot = (Resolve-Path -LiteralPath $SdkRoot).Path
 $BinDir = (Resolve-Path -LiteralPath $BinDir).Path
@@ -184,6 +181,12 @@ function Invoke-EditorTest([string]$Name, [int]$Iteration) {
         $options += " -level_seed $Seed -level_steps $Steps -level_cycles $Cycles -level_budget $MemoryLimitMB"
         if ($Mode -eq 'Monkey') { $options += ' -level_monkey' }
     }
+    if ($Name -eq 'ShaderEditor') {
+        $workspace = "$root/shader-$Iteration"
+        Initialize-SharedWorkspace $workspace @($Name)
+        $options += " -shader_seed $Seed -shader_steps $Steps -shader_cycles $Cycles -shader_budget $MemoryLimitMB -shader_test_save"
+        if ($Mode -eq 'Monkey') { $options += ' -shader_monkey' }
+    }
     if ($Name -eq 'ParticlesEditor') {
         $workspace = "$root/particles-$Iteration"
         Initialize-SharedWorkspace $workspace @($Name)
@@ -237,13 +240,18 @@ function Invoke-EditorTest([string]$Name, [int]$Iteration) {
         !(Test-Path -LiteralPath "$logs/cube.png"))) {
         $events += '[EditorAutotest] FAIL Shader.CubeCapture'
     }
-    if ($Name -in 'ActorEditor','LevelEditor','ParticlesEditor' -and $Mode -ne 'Smoke') {
+    if ($Name -eq 'ShaderEditor' -and $Mode -in 'Regression','Stress' -and
+        ($events -notcontains '[EditorAutotest] PASS Shader.Commands' -or $events -notcontains '[EditorAutotest] PASS Shader.ReloadedCube')) {
+        $events += '[EditorAutotest] FAIL Shader.RoundTrip'
+    }
+    if ($Mode -ne 'Smoke') {
         $suite = $Name -replace 'Editor$', ''
         if ($Mode -ne 'Monkey') {
             $coverage = switch ($suite) {
                 'Level' { Get-LevelCoverage $events }
                 'Particles' { Get-ParticleCoverage $events }
                 'Actor' { Get-ActorCoverage $events }
+                'Shader' { Get-CommandCoverage 'ShaderEditor/ui_shadermain.cpp' $events }
             }
             if ($suite -eq 'Level' -and ($coverage.Commands.Missing.Count -or $coverage.Commands.Unexpected.Count)) {
                 $events += "[EditorAutotest] FAIL $suite.Commands missing=$($coverage.Commands.Missing -join ',') unexpected=$($coverage.Commands.Unexpected -join ',')"
@@ -327,7 +335,7 @@ try {
     if ($fs -match '(?m)^\s*\$[^=]+=[^;\r\n]*(?:[A-Za-z]:[\\/]|\\\\|\.\.[\\/])') {
         throw 'Expected a relative SDK fs.ltx'
     }
-    $shared = @($Editor | Where-Object { $_ -notin 'ActorEditor','ParticlesEditor' })
+    $shared = @($Editor | Where-Object { $_ -eq 'LevelEditor' })
     if ($shared.Count) {
         Initialize-SharedWorkspace $root $shared
     }
