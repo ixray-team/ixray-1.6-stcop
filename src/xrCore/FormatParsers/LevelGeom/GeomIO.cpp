@@ -104,7 +104,7 @@ bool CGeomVanillaFormat::Read(xr_string_view FileName, xr_string_view Extension)
         return false;
     }
 
-    if (auto TypeChunk = FileReader->open_chunk(fsL_TYPECHUNKS); TypeChunk && !IVERIFY(TypeChunk->r_enum<GeomVanillaType>() == GeomVanillaType::Vanilla))
+    if (xr_unique_ptr<IReader> TypeChunk(FileReader->open_chunk(fsL_TYPECHUNKS)); TypeChunk && !IVERIFY(TypeChunk->r_enum<GeomVanillaType>() == GeomVanillaType::Vanilla))
     {
         return false;
     }
@@ -217,9 +217,10 @@ CGeomVanillaChunkedFormat::~CGeomVanillaChunkedFormat()
     {
         xr_delete(std::get<CMultiReader*>(SWI));
     }
-    for (auto& elem : FileReader)
+    // Close the borrowed subreaders before the files backing them.
+    for (auto It = FileReader.rbegin(); It != FileReader.rend(); ++It)
     {
-        elem->close();
+        (*It)->close();
     }
 }
 
@@ -524,21 +525,13 @@ bool CGeomVanillaChunkedFormat::Read(xr_string_view FileName, xr_string_view Ext
             return false;
         }
         {
-            auto TypeChunk = Chunk->open_chunk(fsL_TYPECHUNKS);
-            if (!IVERIFY(TypeChunk))
+            FileReader.push_back(Chunk);
+            xr_unique_ptr<IReader> TypeChunk(Chunk->open_chunk(fsL_TYPECHUNKS));
+            if (!IVERIFY(TypeChunk) || !IVERIFY(TypeChunk->r_enum<GeomVanillaType>() == GeomVanillaType::ChunkedData))
             {
                 return false;
             }
-            if (!IVERIFY(TypeChunk->r_enum<GeomVanillaType>() == GeomVanillaType::ChunkedData))
-            {
-                TypeChunk->close();
-                Chunk->close();
-                return false;
-            }
-            TypeChunk->close();
         }
-
-        FileReader.push_back(Chunk);
 
         auto process_func = [&](CMultiReader& Reader, fsL_Chunks ChunkType) -> bool
         {
@@ -547,6 +540,7 @@ bool CGeomVanillaChunkedFormat::Read(xr_string_view FileName, xr_string_view Ext
             {
                 return false;
             }
+            FileReader.push_back(DataChunk);
             Reader.AppendReader(*DataChunk);
             return true;
         };
