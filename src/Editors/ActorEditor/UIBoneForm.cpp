@@ -2,7 +2,11 @@
 #include "UIListNavigation.h"
 
 UIBoneForm* UIBoneForm::Form = nullptr;
-UIBoneForm::UIBoneForm() {}
+UIBoneForm::UIBoneForm(CEditableObject& Object)
+	: m_BoneParts(&Object.BoneParts()), m_EditObject(&Object)
+{
+	FillBoneParts();
+}
 
 UIBoneForm::~UIBoneForm() {}
 
@@ -121,7 +125,11 @@ void UIBoneForm::Draw()
 
         if (ImGui::Button("Ok", ImVec2(70, 0)))
         {
-            Save();
+			if (Apply())
+			{
+				bOpen = false;
+				ImGui::CloseCurrentPopup();
+			}
         }
         ImGui::SameLine();
         if (ImGui::Button("Cancel", ImVec2(70, 0)))
@@ -185,13 +193,7 @@ void UIBoneForm::Show()
         return;
     }
     VERIFY(!Form);
-    Form = new UIBoneForm();
-    Form->m_EditObject = ATools->CurrentObject();
-    if (Form->m_EditObject)
-    {
-        Form->m_BoneParts = &Form->m_EditObject->BoneParts();
-        Form->FillBoneParts();
-    }
+    Form = new UIBoneForm(*ATools->CurrentObject());
 }
 
 void UIBoneForm::Move(int to)
@@ -218,9 +220,6 @@ void UIBoneForm::Move(int to)
 
 void UIBoneForm::FillBoneParts()
 {
-    if (!Form->m_EditObject)
-        return;
-
     for (int k = 0; k < 4; k++)
     {
         m_List[k].clear();
@@ -235,14 +234,14 @@ void UIBoneForm::FillBoneParts()
     }
 }
 
-void UIBoneForm::Save()
+bool UIBoneForm::Apply()
 {
     for (int k = 0; k < 4; k++)
     {
         if (m_List[k].size() && !xr_strlen(m_Name[k]))
         {
             ELog.DlgMsg(mtError, "Verify parts name.");
-            return;
+            return false;
         }
         for (int i = 0; i < 4; i++)
         {
@@ -258,7 +257,7 @@ void UIBoneForm::Save()
             if (xr_strcmp(Name[0], Name[1]) == 0)
             {
                 ELog.DlgMsg(mtError, "Unique name required.");
-                return;
+                return false;
             }
         }
     }
@@ -271,7 +270,13 @@ void UIBoneForm::Save()
         {
             for (auto node : m_List[k])
             {
-                b_use[m_EditObject->FindBoneByNameIdx(node.name.c_str())]++;
+				const auto Index = m_EditObject->FindBoneByNameIdx(node.name.c_str());
+				if (size_t(Index) >= b_use.size())
+				{
+					ELog.DlgMsg(mtError, "Unknown bone '%s'.", node.name.c_str());
+					return false;
+				}
+				++b_use[Index];
             }
         }
     }
@@ -280,7 +285,7 @@ void UIBoneForm::Save()
         if (*u_it != 1)
         {
             ELog.DlgMsg(mtError, "Invalid bone part found (missing or duplicate bones).");
-            return;
+            return false;
         }
     }
     // save
@@ -299,16 +304,14 @@ void UIBoneForm::Save()
         }
     }
     ATools->OnMotionDefsModified();
-    bOpen = false;
-    ImGui::CloseCurrentPopup();
+    return true;
 }
 
-void UIBoneForm::SaveTo()
+void UIBoneForm::SaveTo(xr_string File)
 {
-    xr_string temp_fn;
-    if (EFS.GetSaveName(_import_, temp_fn))
+	if (!File.empty() || EFS.GetSaveName(_import_, File))
     {
-        CInifile ini(temp_fn.c_str(), false, false, true);
+        CInifile ini(File.c_str(), false, false, true);
         string64 buff;
         for (int i = 0; i < 4; ++i)
         {
@@ -322,22 +325,25 @@ void UIBoneForm::SaveTo()
     }
 }
 
-void UIBoneForm::LoadFrom()
+void UIBoneForm::LoadFrom(xr_string File)
 {
-    xr_string temp_fn;
-    if (EFS.GetOpenName(_import_, temp_fn, false, NULL, 0))
+	if (!File.empty() || EFS.GetOpenName(_import_, File, false, NULL, 0))
     {
         for (int k = 0; k < 4; k++)
         {
             m_List[k].clear();
             m_Name[k][0] = 0;
         }
-        CInifile ini(temp_fn.c_str(), true, true, false);
+        CInifile ini(File.c_str(), true, true, false);
         string64 buff;
         for (int i = 0; i < 4; ++i)
         {
             sprintf(buff, "part_%d", i);
-            xr_strcpy(m_Name[i], ini.r_string(buff, "partition_name"));
+			// Empty partitions are saved with an empty value, which r_string returns as null.
+			if (const char* Name = ini.r_string(buff, "partition_name"))
+			{
+				xr_strcpy(m_Name[i], Name);
+			}
             CInifile::Sect& S = ini.r_section(buff);
             CInifile::SectCIt it = S.Data.begin();
             CInifile::SectCIt e = S.Data.end();

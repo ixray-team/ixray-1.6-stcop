@@ -339,13 +339,13 @@ inline bool interval_comparer(const motion_marks::interval& i1, const motion_mar
 }
 void UIKeyForm::SetMark(int id, int action)
 {
-	if (!m_currentEditMotion)
+	auto* Motion = ATools->GetCurrentMotion();
+	if (!Motion || id < 0 || size_t(id) >= Motion->marks.size())
+	{
 		return;
+	}
 
-	if (m_currentEditMotion->marks.size() == 0)
-		return;
-
-	motion_marks& M = m_currentEditMotion->marks[id];
+	motion_marks& M = Motion->marks[id];
 	float a, b, c;
 	ATools->GetStatTime(a, b, c);
 	float cur_time = c - a;
