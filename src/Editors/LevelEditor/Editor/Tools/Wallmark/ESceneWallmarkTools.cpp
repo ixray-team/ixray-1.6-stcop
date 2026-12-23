@@ -120,7 +120,7 @@ int ESceneWallmarkTool::SelectionCount(bool testflag)
 	int count = 0;
     for (WMSVecIt p_it=marks.begin(); p_it!=marks.end(); p_it++)
         for (WMVecIt m_it=(*p_it)->items.begin(); m_it!=(*p_it)->items.end(); m_it++)
-            if ((*m_it)->flags.is(wallmark::flSelected)) count++;
+            if (bool((*m_it)->flags.is(wallmark::flSelected)) == testflag) count++;
 	return count;
 }
 
@@ -1063,5 +1063,3 @@ void EWallmarkWrapper::Detach()
 	m_wallmark->flags.set(ESceneWallmarkTool::wallmark::flTemporary, false);
 	m_wallmark = nullptr;
 }
-
-
