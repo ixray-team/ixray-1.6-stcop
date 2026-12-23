@@ -33,8 +33,7 @@ local ixr_triggers = {
 		level_name = false,
 		first_log_record = true,
 		actor_timer = 0,
-		npc_timer = 0,
-		monster_timer = 0,
+		scan_after = {},
 		triggers = {},
 	}
 }
@@ -118,26 +117,37 @@ end
 -- #############################################
 -- 			CALLBACKS
 -- #############################################
-function monster_on_update(monster_game_object, db_storage_table)
-	if (not ixr_triggers.dynamic_vars.is_actor_present) or (not ixr_triggers.dynamic_vars.level_name) or (not monster_game_object) or (not monster_game_object:id()) then
+local function update_entity(obj, source)
+	local vars = ixr_triggers.dynamic_vars
+	if not vars.is_actor_present or not vars.level_name or not obj then
 		return
 	end
-	
-	if ixr_triggers.dynamic_vars.monster_timer <= time_global() then 
-		ixr_triggers.dynamic_vars.monster_timer = time_global() + ixr_triggers.delay
-		ixr_triggers.check_position(monster_game_object, "monster")
+
+	local id = obj:id()
+	local now = time_global()
+	if id and (vars.scan_after[id] or 0) <= now then
+		vars.scan_after[id] = now + ixr_triggers.delay
+		ixr_triggers.check_position(obj, source)
 	end
 end
 
+local function forget_entity(obj)
+	local vars = ixr_triggers.dynamic_vars
+	local id = obj:id()
+	vars.scan_after[id] = nil
+	for _, triggers in pairs(vars.triggers) do
+		for _, trigger in pairs(triggers) do
+			trigger.inside_ids[id] = nil
+		end
+	end
+end
+
+function monster_on_update(monster_game_object, db_storage_table)
+	update_entity(monster_game_object, "monster")
+end
+
 function npc_on_update(npc_game_object, db_storage_table)
-	if (not ixr_triggers.dynamic_vars.is_actor_present) or (not ixr_triggers.dynamic_vars.level_name) or (not npc_game_object) or (not npc_game_object:id()) then
-		return
-	end
-	
-	if ixr_triggers.dynamic_vars.npc_timer <= time_global() then 
-		ixr_triggers.dynamic_vars.npc_timer = time_global() + ixr_triggers.delay
-		ixr_triggers.check_position(npc_game_object, "npc")
-	end
+	update_entity(npc_game_object, "npc")
 end
 
 function actor_on_update()
@@ -179,6 +189,8 @@ function ixr_triggers.register_callbacks()
 	RegisterScriptCallback("actor_on_update", this.actor_on_update)
 	RegisterScriptCallback("npc_on_update", this.npc_on_update)
 	RegisterScriptCallback("monster_on_update", this.monster_on_update)
+	RegisterScriptCallback("npc_on_net_destroy", forget_entity)
+	RegisterScriptCallback("monster_on_net_destroy", forget_entity)
 	
 	IXRLog("REGISTER CALLBACKS :: [COMPLETED]")
 end

@@ -100,7 +100,7 @@ function mob_trader:reset_scheme()
 end
 
 function mob_trader:use_callback()
---    dialog_manager.restore_npc_disabled_phrases(self.object:id())
+        dialog_manager.restore_npc_disabled_phrases(self.object:id())
 end
 
 function mob_trader:update(delta)

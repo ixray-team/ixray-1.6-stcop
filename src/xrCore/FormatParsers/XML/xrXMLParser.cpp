@@ -222,7 +222,20 @@ bool CXml::Load(const char* path, const char* xml_filename)
 
 				if (!overrideDoc.Error())
 				{
-					XMLOverrider.GenerateNewDoc(baseDoc, overrideDoc);
+					const auto* Patch = overrideDoc.RootElement();
+					const char* Target = Patch ? Patch->Attribute("override_target") : nullptr;
+					if (!Target)
+					{
+						XMLOverrider.GenerateNewDoc(baseDoc, overrideDoc);
+					}
+					else if (!xr_stricmp(Target, xr_path(xml_filename).xfilename().c_str()))
+					{
+						if (!XMLOverrider.ApplyOrdered(baseDoc.RootElement(), Patch))
+						{
+							Msg("[error] XML override target mismatch: %s in %s", xml_filename, file.name.c_str());
+							return false;
+						}
+					}
 				}
 				else
 				{

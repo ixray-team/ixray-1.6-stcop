@@ -103,3 +103,23 @@ TimerStop("my-timer-02")
 --// Delete a timer by name
 TimerDelete("my-timer-02")
 ```
+
+### Simultaneous expiry and early saves
+
+Each tick collects all timers that have expired. Before each callback the
+module checks that the original timer still exists and is running. A callback
+may delete itself, pause another timer or create a replacement with the same
+name. A replacement becomes eligible on the next tick.
+
+```lua
+function finish_wave()
+    TimerDelete("demo.wave")
+    TimerCreate("demo.wave", false, true, 5000, next_wave)
+end
+```
+
+Define `next_wave` before `finish_wave` runs. Durations are in milliseconds.
+
+The module restores timers on the first update after actor spawn and input.
+Saving earlier merges pending timers with local timers by name. The saved entry
+wins a name collision. Give unrelated timers distinct names.

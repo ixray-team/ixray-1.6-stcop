@@ -397,8 +397,11 @@ bool CScriptStorage::load_buffer(lua_State* L, const char* caBuffer, size_t tSiz
 		};
 #endif
 
-		xr_strcpy(script, total_size, insert);
-		CopyMemory(script + str_len, caBuffer, u32(tSize));
+		CopyMemory(script, insert, str_len);
+		if (tSize != 0)
+		{
+			CopyMemory(script + str_len, caBuffer, tSize);
+		}
 
 		l_iErrorCode = luaL_loadbuffer(L, script, tSize + str_len, caScriptName);
 

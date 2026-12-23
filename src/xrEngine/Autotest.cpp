@@ -38,7 +38,7 @@ namespace
 	bool				s_started	= false;
 	bool				s_done		= false;
 	u32					s_seen		= 0;
-	u32					s_errors	= 0;
+	xr_atomic_u32 ErrorCount = 0;
 	CTimer				s_clock;
 	CTimer FrameIntervalTimer;
 	float FrameMilliseconds = 0.f;
@@ -47,8 +47,10 @@ namespace
 
 	void OnLog(const char* line)
 	{
-		if (line && strstr(line, "[error]"))
-			s_errors++;
+		if (line && (strstr(line, "[error]") || strstr(line, "[LUA] Error:") || strstr(line, "!!!DLTX ERROR")))
+		{
+			++ErrorCount;
+		}
 	}
 
 	u32 ReadParam(const char* key, u32 def)
@@ -165,7 +167,7 @@ namespace
 			FS.w_close(W);
 		}
 
-		Msg("~ [autotest] frames=%u errors=%u out=%s", (u32)s_samples.size(), s_errors, s_out);
+		Msg("~ [autotest] frames=%u errors=%u out=%s", (u32)s_samples.size(), ErrorCount.load(), s_out);
 		Msg("~ [autotest] median calc=%.3fms dump=%.3fms total=%.3fms",
 			Median(calc), Median(dump), Median(total));
 
@@ -197,6 +199,14 @@ namespace Autotest
 	bool Active()
 	{
 		return Core.ParamsData.test(ECoreParams::autotest);
+	}
+
+	void StartLogging()
+	{
+		if (Active())
+		{
+			xrLogger::AddLogCallback(OnLog);
+		}
 	}
 
 	void FrameBegin()
@@ -254,7 +264,6 @@ namespace Autotest
 			Msg("~ [autotest] frames=%u warmup=%u", s_target, s_warmup);
 
 			s_samples.reserve(s_target);
-			xrLogger::AddLogCallback(OnLog);
 			psDeviceFlags.set(rsDeviceActive, TRUE);
 			fps_limit = main_menu_fps_limit = 0;
 			s_clock.Start();
@@ -362,7 +371,7 @@ namespace Autotest
 		if (!Active())
 			return 0;
 
-		if (s_errors || s_samples.size() < s_target)
+		if (ErrorCount.load() || s_samples.size() < s_target)
 			return 1;
 
 		return 0;

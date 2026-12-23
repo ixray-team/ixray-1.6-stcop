@@ -5940,7 +5940,7 @@ bool CWeapon::NeedMovementBlend() const
 bool CWeapon::AllowSafemode() const
 {
 	const u8 state = GetState();
-	return m_bAllowSafemode && !IsZoomed() && (state == eIdle || !IsPending() || state == eSafemodeSwitch || state == eSwitchMode);
+	return m_bAllowSafemode && !IsZoomed() && state != eSprintStart && (state == eIdle || !IsPending() || state == eSafemodeSwitch || state == eSwitchMode);
 }
 
 void CWeapon::OnSafemodeOut()

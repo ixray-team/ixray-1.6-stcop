@@ -72,6 +72,80 @@ void CXMLOverride::ApplyNewNode(tinyxml2::XMLNode* Parent, tinyxml2::XMLElement*
 	}
 }
 
+// Address element siblings by zero-based position. Comments and indentation do not count.
+bool CXMLOverride::ApplyOrdered(tinyxml2::XMLElement* Parent, const tinyxml2::XMLElement* Patch) const
+{
+	if (!Parent || !Patch || xr_strcmp(Parent->Name(), Patch->Name()))
+	{
+		return false;
+	}
+
+	for (auto* Change = Patch->FirstChildElement(); Change; Change = Change->NextSiblingElement())
+	{
+		unsigned Position = 0;
+		if (Change->QueryUnsignedAttribute("override_at", &Position) != tinyxml2::XML_SUCCESS)
+		{
+			return false;
+		}
+
+		auto* Current = Parent->FirstChildElement();
+		tinyxml2::XMLElement* Previous = nullptr;
+		for (unsigned Index = 0; Index < Position; ++Index)
+		{
+			if (!Current)
+			{
+				return false;
+			}
+			Previous = Current;
+			Current = Current->NextSiblingElement();
+		}
+
+		const bool Add = Change->Attribute("override", "add") != nullptr;
+		if (!Add)
+		{
+			const char* Id = Change->Attribute("id");
+			if (!Current || xr_strcmp(Current->Name(), Change->Name()) || (Id && !Current->Attribute("id", Id)))
+			{
+				return false;
+			}
+			if (!Change->Attribute("override"))
+			{
+				if (!ApplyOrdered(Current, Change))
+				{
+					return false;
+				}
+				continue;
+			}
+			if (Change->Attribute("override", "remove"))
+			{
+				Parent->DeleteChild(Current);
+				continue;
+			}
+			if (!Change->Attribute("override", "replace"))
+			{
+				return false;
+			}
+		}
+
+		auto* Node = Change->DeepClone(Parent->GetDocument())->ToElement();
+		Node->DeleteAttribute("override_at");
+		Node->DeleteAttribute("override");
+		if (Previous)
+		{
+			Parent->InsertAfterChild(Previous, Node);
+		}
+		else
+		{
+			Parent->InsertFirstChild(Node);
+		}
+		if (!Add)
+		{
+			Parent->DeleteChild(Current);
+		}
+	}
+	return true;
+}
+
 void CXMLOverride::GenerateNewDoc(tinyxml2::XMLDocument& Original, tinyxml2::XMLDocument& Modif) {
 	tinyxml2::XMLElement* ModifElement = Modif.FirstChildElement();
 	xr_vector<tinyxml2::XMLElement*> ParentList;

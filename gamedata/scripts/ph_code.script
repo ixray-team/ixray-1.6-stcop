@@ -20,6 +20,7 @@ function codepad:reset_scheme()
 end
 
 function codepad:update(delta)
+    xr_logic.try_switch_to_another_section(self.object, self.st, db.actor)
 end
 
 function codepad:use_callback(obj, who)
@@ -28,6 +29,9 @@ function codepad:use_callback(obj, who)
 end
 
 function codepad:OnNumberReceive(text)
+    if not text or text == "" then
+        return
+    end
     if self.st.code then
         if tonumber(text) == self.st.code then
             if self.st.on_code then
@@ -40,7 +44,7 @@ function codepad:OnNumberReceive(text)
         local condlist = self.st.on_check_code[text]
         if condlist then
             printf("ph_code <OnNumberReceive>: on_check_code [%s]", text)
-            local section = xr_logic.pick_section_from_condlist(db.actor, self.object, section)
+            local section = xr_logic.pick_section_from_condlist(db.actor, self.object, condlist)
             xr_logic.switch_to_section( self.object, self.st.ini, section )
         end
     end

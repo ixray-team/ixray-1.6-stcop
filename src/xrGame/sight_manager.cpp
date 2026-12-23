@@ -124,7 +124,7 @@ SRotation CSightManager::ScanTarget(const SBoneRotation& Head)
 	{
 		// Resume normal turning after a pause or a large change of direction.
 		constexpr u32 MaxIntervalMs = 500;
-		constexpr float MaxStep = PI_DIV_8;
+		const float MaxStep = PI_DIV_8;
 		const u32 Elapsed = Now - Scan.SampleTime;
 		const bool ContinueScan = Scan.SampleTime != u32(-1) && Elapsed <= MaxIntervalMs &&
 			angle_difference(Head.target.yaw, Head.current.yaw) < MaxStep &&

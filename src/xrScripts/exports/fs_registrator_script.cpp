@@ -21,10 +21,19 @@ const char* update_path_script(CLocatorAPI* fs, const char* initial, const char*
 	return *temp_2;
 }
 
+namespace
+{
+	// Luabind passes script objects by pointer, not by mutable pointer reference.
+	void CloseScriptReader(CLocatorAPI* Locator, IReader* Reader)
+	{
+		Locator->r_close(Reader);
+	}
+}
+
 //Alundaio: Set flag to rescan all files in path
 void rescan_path_script(CLocatorAPI* fs, const char* initial)
 {
-	fs->get_path(initial)->m_Flags.set(FS_Path::flNeedRescan, true);
+	fs->get_path(initial)->rescan_path_cb();
 }
 //-Alundaio
 
@@ -198,6 +207,7 @@ void fs_registrator::script_register(lua_State *L)
 */
 		class_<CLocatorAPI::file>("fs_file")
 			.def_readonly("name",						&CLocatorAPI::file::name)
+			.def_readonly("addon_path",				&CLocatorAPI::file::wrap)
 			.def_readonly("vfs",						&CLocatorAPI::file::vfs)
 			.def_readonly("ptr",						&CLocatorAPI::file::ptr)
 			.def_readonly("size_real",					&CLocatorAPI::file::size_real)
@@ -247,7 +257,7 @@ void fs_registrator::script_register(lua_State *L)
 			.def("get_file_age_str",					&get_file_age_str)
 			.def("r_open",								(IReader*	(CLocatorAPI::*)(const char*,const char*)) (&CLocatorAPI::r_open))
 			.def("r_open",								(IReader*	(CLocatorAPI::*)(const char*)) (&CLocatorAPI::r_open))
-			.def("r_close",								(void (CLocatorAPI::*)(IReader *&))(&CLocatorAPI::r_close))
+			.def("r_close",								&CloseScriptReader)
 
 			.def("w_open",								(IWriter*	(CLocatorAPI::*)(const char*,const char*)) (&CLocatorAPI::w_open))
 			.def("w_open",								(IWriter*	(CLocatorAPI::*)(const char*)) (&CLocatorAPI::w_open))

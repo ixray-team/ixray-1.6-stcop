@@ -102,7 +102,8 @@ function se_stalker:STATE_Write (packet)
 	end
 
 	packet:w_bool(self.was_in_smart_terrain)
-	packet:w_bool(self.death_droped )
+	-- Keep legacy death drop flag in bit 0 without changing packet size.
+	packet:w_u8((self.death_droped and 1 or 0) + (self.treasure_processed and 2 or 0))
 end
 --------------------
 function se_stalker:STATE_Read (packet, size)
@@ -128,7 +129,9 @@ function se_stalker:STATE_Read (packet, size)
 		self.was_in_smart_terrain = packet:r_bool()
 	end
 	if self.script_version >= 6 then
-		self.death_droped = packet:r_bool()
+		local flags = packet:r_u8()
+		self.death_droped = bit_and(flags, 1) ~= 0
+		self.treasure_processed = bit_and(flags, 2) ~= 0
 	end
 end
 --------------------

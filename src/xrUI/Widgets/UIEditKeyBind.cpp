@@ -261,12 +261,13 @@ void CUIEditKeyBind::OnMessage(const char* message)
 	xr_strcpy			(command, message);
 	command[eq]			= 0;
 
-    if (0 == xr_strcmp(m_action->action_name, command))
-		return;// fuck
-
-	_action* other_action	= action_name_to_ptr(command);
-	if( is_group_not_conflicted(m_action->key_group,other_action->key_group) )	
+	const _action* OtherAction = action_name_to_ptr(command);
+	if (!OtherAction || OtherAction == m_action ||
+		is_group_not_conflicted(m_action->key_group, OtherAction->key_group) ||
+		!is_action_group_matching(m_action->action_group, OtherAction->action_group))
+	{
 		return;
+	}
 
 	m_keyboard = nullptr;
 	SetValue();
