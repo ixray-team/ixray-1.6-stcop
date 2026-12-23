@@ -38,6 +38,18 @@ private:
 private:
 	xr_vector<State>		States;
 public:
+	xr_optional<u32> GetRenderState(u32 Name, u32 Target = 0) const
+	{
+		for (auto It = States.rbegin(); It != States.rend(); ++It)
+		{
+			if (It->type == 0 && It->v1 == Name && (It->v3 == u32(-1) || It->v3 == Target))
+			{
+				return It->v2;
+			}
+		}
+		return {};
+	}
+
 	void					set_RS	(u32 a, u32 b, u32 c);
 	void					set_TSS	(u32 a, u32 b, u32 c);
 	void					set_SAMP(u32 a, u32 b, u32 c);

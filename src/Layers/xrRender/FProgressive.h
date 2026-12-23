@@ -16,6 +16,7 @@ protected:
 	FSlideWindowItem*	xSWI		;
 	u32					last_lod	;
 public:
+	const FSlideWindow* GetFullDetailWindow() const { return nSWI.count ? nSWI.sw : nullptr; }
     					FProgressive();
 	virtual 			~FProgressive();
 	virtual void 		Render		(float LOD);		// LOD - Level Of Detail  [0.0f - min, 1.0f - max], -1 = Ignored

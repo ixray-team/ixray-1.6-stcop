@@ -92,6 +92,8 @@ public:
 class	R_dsgraph_structure										: public IRender_interface, public pureFrame, public R_dsgraph::StaticGraphQueues
 {
 public:
+	xr_unique_ptr<ILevelSurfacePicker> CreateLevelSurfacePicker() override;
+
 	IRenderable*												val_pObject;
 	Fmatrix*													val_pTransform;
 	Fmatrix*													val_pLocalTransform;

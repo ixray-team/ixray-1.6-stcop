@@ -519,7 +519,13 @@ LevelInspector::LevelInspector(bool hm) : hud_mode(hm)
 		CImGuiManager::Instance().Subscribe("LevelInspector", CImGuiManager::ERenderPriority::eMedium, [this]()
 		{
 			static bool& isOpen = Engine.External.EditorStates[static_cast<u8>(EditorUI::LevelInspector)];
-			if (!isOpen) return;
+			if (!isOpen)
+			{
+				SurfacePicker.reset();
+				SurfaceUnavailable = false;
+				return;
+			}
+			bool SurfaceActive = false;
 
 			ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, kGeneralAlphaLevelForImGuiWindows));
 			ImGui::Begin("Level Inspector", &isOpen);
@@ -558,6 +564,13 @@ LevelInspector::LevelInspector(bool hm) : hud_mode(hm)
 
 					ImGui::Separator();
 					ImGui::CheckboxFlags("Draw Selected", &m_flags.flags, ESCENE_FLAGS::ESF_DRAW_SELECTION);
+					ImGui::EndTabItem();
+				}
+
+				if (ImGui::BeginTabItem("Surface"))
+				{
+					SurfaceActive = true;
+					DrawSurfaceTab();
 					ImGui::EndTabItem();
 				}
 
@@ -746,6 +759,11 @@ LevelInspector::LevelInspector(bool hm) : hud_mode(hm)
 				ImGui::EndTabBar();
 			}
 
+			if (!SurfaceActive || !isOpen)
+			{
+				SurfacePicker.reset();
+				SurfaceUnavailable = false;
+			}
 			ImGui::End();
 			ImGui::PopStyleColor();
 		});
@@ -800,6 +818,145 @@ ICF u32 positionToColorWithAlpha(const Fvector& C)
 #endif
 }
 
+void LevelInspector::UpdateSurface()
+{
+	const auto& Origin = Device.vCameraPosition;
+	const auto& Direction = Device.vCameraDirection;
+	const float Far = g_pGamePersistent->Environment().CurrentEnv->far_plane;
+	if (SurfacePinned || (SurfaceOrigin.similar(Origin, EPS_S) && SurfaceDirection.similar(Direction, EPS_S) &&
+		SurfaceNear == Device.fViewportNear && SurfaceFar == Far))
+	{
+		return;
+	}
+
+	SurfaceOrigin = Origin;
+	SurfaceDirection = Direction;
+	SurfaceNear = Device.fViewportNear;
+	SurfaceFar = Far;
+	SurfaceLayer = 0;
+	SurfacePicker->Trace(Origin, Direction, SurfaceNear, Far, SurfaceHits);
+	SurfaceCollision.ray_options(CDB::OPT_ONLYNEAREST);
+	SurfaceCollision.ray_query(g_pGameLevel->ObjectSpace.GetStaticModel(), Origin, Direction, Far);
+}
+
+void LevelInspector::DrawSurfaceTab()
+{
+	if (!g_pGameLevel || !g_pGameLevel->bReady)
+	{
+		ImGui::TextDisabled("Waiting for level geometry");
+		return;
+	}
+	if (!SurfacePicker && !SurfaceUnavailable)
+	{
+		SurfaceHits.clear();
+		SurfaceCollision.r_clear();
+		SurfaceLayer = 0;
+		SurfacePicker = Render->CreateLevelSurfacePicker();
+		SurfaceUnavailable = !SurfacePicker;
+		SurfacePinned = false;
+		SurfaceFar = 0.f;
+	}
+	if (!SurfacePicker)
+	{
+		ImGui::TextDisabled("Level geometry unavailable");
+		return;
+	}
+
+	UpdateSurface();
+	ImGui::TextWrapped("Center ray through static meshes at full detail. Both sides count, including transparent pixels.");
+	if (ImGui::Checkbox("Pin ray", &SurfacePinned) && !SurfacePinned)
+	{
+		SurfaceLayer = 0;
+		UpdateSurface();
+	}
+	ImGui::SameLine();
+	ImGui::Checkbox("Highlight triangle", &SurfaceHighlight);
+	if (!SurfacePinned)
+	{
+		const auto& Pos = ImGui::GetMainViewport()->Pos;
+		const ImVec2 Center(Pos.x + Device.TargetWidth * 0.5f, Pos.y + Device.TargetHeight * 0.5f);
+		auto* Overlay = ImGui::GetForegroundDrawList(ImGui::GetMainViewport());
+		Overlay->AddCircle(Center, 4.f, IM_COL32_BLACK, 12, 3.f);
+		Overlay->AddCircle(Center, 4.f, IM_COL32(255, 218, 32, 255), 12, 1.5f);
+	}
+
+	if (SurfaceCollision.r_count())
+	{
+		const auto& Collision = *SurfaceCollision.r_begin();
+		const auto* Material = Collision.material < GMLib.CountMaterial() ? GMLib.GetMaterialByIdx(u16(Collision.material)) : nullptr;
+		ImGui::TextWrapped("Nearest CForm   %.3f m   %s", Collision.range, Material ? *Material->m_Name : "-");
+		if (Material && ImGui::TreeNode("Collision settings"))
+		{
+			ImGui::Text("Triangle %d   Sector %u   Material %d", Collision.id, u32(Collision.sector), Material->ID);
+			ImGui::Text("Friction %.3f   Damping %.3f   Spring %.3f", Material->fPHFriction, Material->fPHDamping, Material->fPHSpring);
+			ImGui::Text("Bounce %.3f   Density %.3f   Flotation %.3f", Material->fPHBouncing, Material->fDensityFactor, Material->fFlotationFactor);
+			ImGui::Text("Shoot %.3f   Visibility %.3f   Sound %.3f", Material->fShootFactor, Material->fVisTransparencyFactor, Material->fSndOcclusionFactor);
+			ImGui::Text("Passable %s   Liquid %s   Flags 0x%08X", Material->Flags.test(SGameMtl::flPassable) ? "yes" : "no",
+				Material->Flags.test(SGameMtl::flLiquid) ? "yes" : "no", Material->Flags.get());
+			ImGui::TreePop();
+		}
+	}
+	else
+	{
+		ImGui::TextDisabled("No static CForm hit");
+	}
+
+	ImGui::Separator();
+	if (SurfaceHits.empty())
+	{
+		ImGui::TextDisabled("No static mesh hit");
+		return;
+	}
+
+	if (SurfaceHits.size() > 1)
+	{
+		const int Count = int(SurfaceHits.size());
+		int Layer = SurfaceLayer + 1;
+		ImGui::BeginDisabled(Layer == 1);
+		if (ImGui::ArrowButton("##Nearer", ImGuiDir_Left))
+		{
+			--Layer;
+		}
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+		ImGui::BeginDisabled(Layer == Count);
+		if (ImGui::ArrowButton("##Deeper", ImGuiDir_Right))
+		{
+			++Layer;
+		}
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+		ImGui::Text("Mesh hit %d / %d   Near to far", Layer, Count);
+		if (Layer != SurfaceLayer + 1)
+		{
+			SurfaceLayer = Layer - 1;
+			SurfacePinned = true;
+		}
+	}
+	const auto& Hit = SurfaceHits[SurfaceLayer];
+	ImGui::Text("Visual %u   Triangle %u   %.3f m", Hit.Visual, Hit.Triangle, Hit.Distance);
+	ImGui::Text("XYZ   %.3f   %.3f   %.3f", Hit.Position.x, Hit.Position.y, Hit.Position.z);
+	SurfacePicker->DrawMaterial(Hit);
+}
+
+void LevelInspector::DrawSurface()
+{
+	if (!SurfacePicker || !g_pGameLevel || !g_pGameLevel->bReady || !CImGuiManager::Instance().IsGUIRendering())
+	{
+		return;
+	}
+	UpdateSurface();
+	if (SurfaceHighlight && !SurfaceHits.empty())
+	{
+		const auto& V = SurfaceHits[SurfaceLayer].Vertices;
+		tris.push_back({V[0], V[1], V[2], color_rgba(255, 184, 20, 85)});
+		for (int Edge = 0; Edge < 3; ++Edge)
+		{
+			lines.push_back({V[Edge], V[(Edge + 1) % 3], color_rgba(255, 218, 32, 255)});
+		}
+	}
+}
+
 void LevelInspector::OnRender()
 {
 	PROF_EVENT(__FUNCTION__);
@@ -819,6 +976,7 @@ void LevelInspector::OnRender()
 	}
 	else
 	{
+		DrawSurface();
 		Pold = Device.mProject;
 		FTold = Device.mFullTransform;
 		Vold = Device.mView;
