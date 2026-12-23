@@ -803,8 +803,6 @@ void CCharacterPhysicsSupport::RemoveActiveWeaponCollision()
 	m_active_item_obj = 0;
 
 	bone_fix_clear();
-
-	//m_pPhysicsShell->UnSetPrefereExactIntegration();
 }
 
 void CCharacterPhysicsSupport::bone_fix_clear()
@@ -1027,8 +1025,9 @@ xr_optional<Fvector> CCharacterPhysicsSupport::CreateShell(Fvector& dp, Fvector&
 
 	if (IsGameTypeSingle())
 	{
-		//use exact integration for ragdolls in single
-		//m_pPhysicsShell->SetPrefereExactIntegration();
+#ifndef IXRAY_PHYSICS_BOX3D
+		m_pPhysicsShell->SetPrefereExactIntegration();
+#endif
 
 		const static bool isDeadBodyRagdoll = EngineExternal()[EEngineExternalPhysical::DeadBodyRagdoll];
 		if (!isDeadBodyRagdoll)
