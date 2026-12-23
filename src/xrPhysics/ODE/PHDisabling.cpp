@@ -10,10 +10,6 @@
 extern CPHWorld* ph_world;
 
 static const float disabling_reference_step = 0.01f;
-IC float disabling_step_scale()
-{
-	return disabling_reference_step / fixed_step;
-}
 SDisableVector::SDisableVector()
 {
 	Init();
@@ -149,22 +145,22 @@ void	CPHDisablingBase::UpdateValues(const Fvector &new_pos,const Fvector &new_ve
 
 	if(m_count<m_frames)
 	{
-		float			velocity_param		=	m_mean_velocity		.Update(new_pos)		* disabling_step_scale();
-		float			acceleration_param	=	m_mean_acceleration	.Update(new_vel)		* disabling_step_scale();
+		float			velocity_param		=	m_mean_velocity		.Update(new_pos)		;
+		float			acceleration_param	=	m_mean_acceleration	.Update(new_vel)		;
 		CheckState						(m_stateL1,velocity_param*m_frames,acceleration_param*m_frames)	;
 	}
 	else
 	{
-		float			velocity_param		=	m_mean_velocity		.UpdatePrevious(new_pos)		* disabling_step_scale();
-		float			acceleration_param	=	m_mean_acceleration	.UpdatePrevious(new_vel)		* disabling_step_scale();
+		float			velocity_param		=	m_mean_velocity		.UpdatePrevious(new_pos)		;
+		float			acceleration_param	=	m_mean_acceleration	.UpdatePrevious(new_vel)		;
 		CheckState						(m_stateL1,velocity_param*m_frames,acceleration_param*m_frames)	;
 	}
 }
 void	CPHDisablingBase::UpdateL2()
 {
 					m_stateL2			.	Reset						()							;
-	float			velocity_param		=	m_mean_velocity		.SumMagnitude()/m_frames			* disabling_step_scale();
-	float			acceleration_param	=	m_mean_acceleration	.SumMagnitude()/m_frames			* disabling_step_scale();
+	float			velocity_param		=	m_mean_velocity		.SumMagnitude()/m_frames			;
+	float			acceleration_param	=	m_mean_acceleration	.SumMagnitude()/m_frames			;
 
 	CheckState						(m_stateL2,velocity_param,acceleration_param)					;
 
