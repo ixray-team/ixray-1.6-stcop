@@ -448,6 +448,24 @@ float CCar::DriveWheelsMeanAngleRate()
 	if (m_driving_wheels.empty())
 		return 0.f;
 
+	// While skid steering, the outer side moves faster: follow its wheels so
+	// engine rpm matches the driving belt instead of the mean of both sides.
+	if (TrackSteering != 0.f)
+	{
+		float OuterRate = 0.f;
+		size_t OuterCount = 0;
+		for (auto& WheelDrive : m_driving_wheels)
+		{
+			if (WheelDrive.TrackSide * TrackSteering < 0.f)
+			{
+				OuterRate += WheelDrive.ASpeed();
+				++OuterCount;
+			}
+		}
+		if (OuterCount > 0)
+			return OuterRate / float(OuterCount);
+	}
+
 	float drive_speed = 0.f;
 	for (auto& WheelDrive : m_driving_wheels)
 	{

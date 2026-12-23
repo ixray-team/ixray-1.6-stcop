@@ -75,10 +75,11 @@ void CCar::DrawCarInfo()
 	const float SteerDisplayDt = Device.fTimeDelta > EPS ? Device.fTimeDelta : 1.f;
 	const float RawSteerBoost = (m_steer_boost_frame == Device.dwFrame) ? m_steer_boost : 0.f;
 	const bool SteerBoostsEnabled = !HasBrokenWheel();
-	const float SteerBoostDisplay = (GetSpeedKmH() > 10.f && m_steer_speed_boost && !b_burnout && SteerBoostsEnabled)
+	const bool SteerBoostAboveThreshold = GetSpeedKmH() > m_steer_speed_boost_threshold;
+	const float SteerBoostDisplay = (SteerBoostAboveThreshold && m_steer_speed_boost && !b_burnout && SteerBoostsEnabled)
 		? RawSteerBoost * m_steer_speed_boost / SteerDisplayDt
 		: 0.f;
-	const float SpinBoostDisplay = (GetSpeedKmH() <= 10.f && m_steer_spin_boost && b_burnout && SteerBoostsEnabled)
+	const float SpinBoostDisplay = (!SteerBoostAboveThreshold && m_steer_spin_boost && b_burnout && SteerBoostsEnabled)
 		? RawSteerBoost * m_steer_spin_boost / SteerDisplayDt
 		: 0.f;
 

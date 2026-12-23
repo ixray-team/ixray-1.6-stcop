@@ -3744,6 +3744,8 @@ void CCar::LoadHandlingAndCameraDefinitions(CInifile* ini)
 	m_drift_boost_time = pSettings->read_if_exists<float>(cNameSect_str(), "drift_boost_time", m_drift_boost_time);
 	m_steer_spin_boost = pSettings->read_if_exists<float>(cNameSect_str(), "steer_spin_boost", m_steer_spin_boost);
 	m_steer_speed_boost = pSettings->read_if_exists<float>(cNameSect_str(), "steer_speed_boost", m_steer_speed_boost);
+	const float ConfiguredSteerSpeedBoostThreshold = pSettings->read_if_exists<float>(cNameSect_str(), "steer_speed_boost_threshold", m_steer_speed_boost_threshold);
+	m_steer_speed_boost_threshold = std::isfinite(ConfiguredSteerSpeedBoostThreshold) ? std::max(0.f, ConfiguredSteerSpeedBoostThreshold) : m_steer_speed_boost_threshold;
 	m_steer_turn_factor = pSettings->read_if_exists<float>(cNameSect_str(), "steer_turn_factor", m_steer_turn_factor);
 	m_steer_counter_turn_factor = pSettings->read_if_exists<float>(cNameSect_str(), "steer_counter_turn_factor", m_steer_counter_turn_factor);
 	m_steer_turn_compensation = pSettings->read_if_exists<float>(cNameSect_str(), "steer_turn_compensation", m_steer_turn_compensation);
