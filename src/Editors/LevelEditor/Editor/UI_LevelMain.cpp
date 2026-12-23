@@ -386,8 +386,8 @@ CCommandVar CommandShowClipEditor(CCommandVar p1, CCommandVar p2)
 
 CCommandVar CommandImportXrAICompilerError(CCommandVar p1, CCommandVar p2)
 {
-	xr_string fn;
-	if (EFS.GetOpenName("$app_root$", fn, false, NULL, 0)) 
+	xr_string fn = p1.IsString() ? xr_string(p1) : xr_string();
+	if (p1.IsString() || EFS.GetOpenName("$app_root$", fn, false, NULL, 0))
 	{
 		Scene->LoadXrAICompilerError(fn.c_str());
 	}
@@ -397,8 +397,8 @@ CCommandVar CommandImportXrAICompilerError(CCommandVar p1, CCommandVar p2)
 
 CCommandVar CommandImportCompilerError(CCommandVar p1, CCommandVar p2)
 {
-	xr_string fn;
-	if(EFS.GetOpenName("$logs$", fn, false, NULL, 0)){
+	xr_string fn = p1.IsString() ? xr_string(p1) : xr_string();
+	if (p1.IsString() || EFS.GetOpenName("$logs$", fn, false, NULL, 0)){
 		Scene->LoadCompilerError(fn.c_str());
 	}
 	UI->RedrawScene		();
@@ -406,8 +406,8 @@ CCommandVar CommandImportCompilerError(CCommandVar p1, CCommandVar p2)
 }
 CCommandVar CommandExportCompilerError(CCommandVar p1, CCommandVar p2)
 {
-	xr_string fn;
-	if(EFS.GetSaveName("$logs$", fn, NULL, 0)){
+	xr_string fn = p1.IsString() ? xr_string(p1) : xr_string();
+	if (p1.IsString() || EFS.GetSaveName("$logs$", fn, NULL, 0)){
 		Scene->SaveCompilerError(fn.c_str());
 	}
 	return true;
