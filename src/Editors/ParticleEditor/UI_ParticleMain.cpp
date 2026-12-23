@@ -2,6 +2,7 @@
 #include "stdafx.h"
        
 
+#include "../../xrEngine/ParticleAnimCurveInterface.h"
 #include "UI_ParticleMain.h"
 #include "UI_ParticleTools.h"     
 #include "../xrEngine/xr_input.h"
@@ -22,11 +23,6 @@ CParticleMain::~CParticleMain()
 }
 //---------------------------------------------------------------------------
 
-CCommandVar CParticleTool::CommandSelectPreviewObj(CCommandVar p1, CCommandVar p2)
-{
-    SelectPreviewObject(p1);
-    return true;
-}
 CCommandVar CParticleTool::CommandEditPreviewProps(CCommandVar p1, CCommandVar p2)
 {
     return true;
@@ -34,44 +30,41 @@ CCommandVar CParticleTool::CommandEditPreviewProps(CCommandVar p1, CCommandVar p
 
 CCommandVar CParticleTool::CommandSaveXR(CCommandVar p1, CCommandVar p2)
 {
-    Save(true);
-    return true;
+	const xr_string Path = p1.IsString() ? xr_string(p1) : xr_string();
+	return Save(true, Path.empty() ? nullptr : Path.c_str());
 }
 
 CCommandVar CParticleTool::CommandLoadXR(CCommandVar p1, CCommandVar p2)
 {
-    xr_string temp_fn;
-    if (EFS.GetOpenName("$game_data$", temp_fn, false, NULL, 0))
-    {
-        string_path gamedata = {};
-        FS.update_path(gamedata, "$game_data$", "");
-        xr_path temp = gamedata;
-        size_t Pos = temp_fn.find(temp.xfilename(), 0);
-
-        if (Pos == xr_string::npos)
-        {
-            Msg("Incorrect Path!!! [%s]", temp_fn.c_str());
-            return false;
-        }
-
-        xr_string NormalPath = temp_fn.substr(Pos);
-        RImplementation.PSLibrary.OnDestroy();
-        RImplementation.PSLibrary.Load(NormalPath.c_str());
-        PTools->ResetCurrent();
-        ExecCommand(COMMAND_UPDATE_PROPERTIES);
-    }
-    return true;
+	xr_string Path;
+	if (p1.IsString())
+	{
+		Path = xr_string(p1);
+	}
+	else if (!EFS.GetOpenName("$game_data$", Path, false, nullptr, 0))
+	{
+		return false;
+	}
+	if (!FS.TryLoad(Path.c_str()))
+	{
+		return false;
+	}
+	ResetCurrent();
+	m_ItemProps->ClearProperties();
+	RImplementation.PSLibrary.OnDestroy();
+	const bool Loaded = RImplementation.PSLibrary.Load(Path.c_str());
+	PS::CPACLibraryWrapper::GetInstance().SetPACLibrary(&RImplementation.PSLibrary);
+	UpdateProperties(true);
+	return Loaded;
 }
 
 CCommandVar CParticleTool::CommandSave(CCommandVar p1, CCommandVar p2)
 {
-    Save		(false);
-    return 		true;
+	return Save(false);
 }
 CCommandVar CParticleTool::CommandSaveBackup(CCommandVar p1, CCommandVar p2)
 {
-    ExecCommand(COMMAND_SAVE);
-    return true;
+	return ExecCommand(COMMAND_SAVE);
 }
 CCommandVar CParticleTool::CommandReload(CCommandVar p1, CCommandVar p2)
 {
@@ -81,8 +74,7 @@ CCommandVar CParticleTool::CommandReload(CCommandVar p1, CCommandVar p2)
 }
 CCommandVar CParticleTool::CommandValidate(CCommandVar p1, CCommandVar p2)
 {
-	Validate(true);
-    return true;
+	return Validate(true);
 }
 CCommandVar CParticleTool::CommandClear(CCommandVar p1, CCommandVar p2)
 {
@@ -103,8 +95,7 @@ CCommandVar CParticleTool::CommandStopCurrent(CCommandVar p1, CCommandVar p2)
 
 CCommandVar CommandJumpToItem(CCommandVar p1, CCommandVar p2)
 {
-    PTools->CommandJumpToItem();
-    return true;
+	return PTools->CommandJumpToItem();
 }
 
 void CParticleMain::RegisterCommands()
@@ -188,4 +179,3 @@ void CParticleMain::RealQuit()
     inherited::Quit();
 }
 //---------------------------------------------------------------------------
-

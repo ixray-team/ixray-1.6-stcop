@@ -164,9 +164,6 @@ void CParticleTool::Render()
             break;
         }
     case emAction:
-        {
-            break;
-        }
     case emEffect:
         {
 		    if (m_EditPE&&m_EditPE->GetDefinition())
@@ -344,10 +341,6 @@ void CParticleTool::ZoomObject(bool bSelOnly)
                 break;
             }
         case emAction:
-            {
-                R_ASSERT(false);
-                break;
-            }
         case emEffect:
             {
                 box.set(m_EditPE->vis.box);
@@ -355,7 +348,7 @@ void CParticleTool::ZoomObject(bool bSelOnly)
             }
         case emEffectSlot:
             {
-                R_ASSERT(false);
+                box.set(m_EditPE->vis.box);
                 break;
             }
         case emGroup:
@@ -364,10 +357,7 @@ void CParticleTool::ZoomObject(bool bSelOnly)
                 break;
             }
         case emAnimCurve:
-            {
-                R_ASSERT(false);
-                break;
-            }
+            break;
 	    default:
             {
                 THROW;
@@ -417,15 +407,19 @@ void CParticleTool::OnDeviceDestroy()
 {
 }
 
-void CParticleTool::SelectPreviewObject(int p)
+bool CParticleTool::SetPreviewObject(const char* Name)
 {
-
+	auto* Object = Name && *Name ? Lib.CreateEditObject(Name) : nullptr;
+	Lib.RemoveEditObject(m_EditObject);
+	m_EditObject = Object;
+	m_ObjectName = Object ? Name : nullptr;
+	UI->RedrawScene();
+	return Object != nullptr;
 }
 
 void CParticleTool::ResetPreviewObject()
 {
-	VERIFY(m_bReady);
-    UI->RedrawScene();
+	SetPreviewObject(nullptr);
 }
 
 bool CParticleTool::Load(const char* name)
@@ -436,7 +430,7 @@ bool CParticleTool::Load(const char* name)
 }
 
 
-bool CParticleTool::Save(bool bAsXR)
+bool CParticleTool::Save(bool bAsXR, const char* Path)
 {
 	VERIFY			(m_bReady);
 
@@ -461,7 +455,7 @@ bool CParticleTool::Save(bool bAsXR)
 	bool bRes			= false;
 	if(bAsXR)
     {
-        bRes 			= RImplementation.PSLibrary.Save();
+        bRes = Path ? RImplementation.PSLibrary.Save(Path) : RImplementation.PSLibrary.Save();
     }else
     {
         bRes 			= RImplementation.PSLibrary.Save2();
@@ -478,9 +472,6 @@ void CParticleTool::Reload()
     ResetCurrent	();
 	RImplementation.PSLibrary.Reload();
     // visual part
-    m_EditPE->Compile(nullptr);
-    m_EditPG->Compile(nullptr);
-
     m_ItemProps->ClearProperties();
     UpdateProperties(true);
 }
@@ -515,41 +506,30 @@ void CheckEffect(const xr_string& group_path, const shared_str& eff_full_name, x
 
 CCommandVar CParticleTool::CreateGroupFromSelected(CCommandVar p1, CCommandVar p2)
 {
-	/*PS::CPEDef* curr = m_LibPED;
-	if(!curr)
-    {
-    	ELog.DlgMsg	(mtError,"Select Effect first.");
-        return false;
-    }
-    const shared_str& eff_name		= curr->m_Name;
-    PS::CPGDef* pg					= AppendPG(0);
-
-    xr_string grp_name				= eff_name.c_str();
-    pg->m_Name						= grp_name.c_str();
-
-    pg->m_fTimeLimit				= 0.0f;
-    PS::CPGDef::SEffect* eff 		= xr_new<PS::CPGDef::SEffect>();
-    pg->m_Effects.push_back	   		(eff);
-    eff->m_EffectName				= eff_name;
-
-    eff->m_Flags.set				(PS::CPGDef::SEffect::flEnabled,true);
-    eff->m_Time0					= 0.0f;
-    eff->m_Time1					= 0.0f;
-
-
-    xr_string						tmp;
-    xr_string group_path 			= EFS.ExtractFilePath(grp_name.c_str());
-    CheckEffect						(group_path, eff->m_EffectName, tmp, true);
-
-    eff->m_EffectName				= tmp.c_str();
-
-    curr->m_Name					= tmp.c_str();
-    
-    ExecCommand						(COMMAND_UPDATE_PROPERTIES);
-    
-   	m_PList->SelectItem				(grp_name.c_str());*/
-   
-	return 							true;
+	if (!m_LibPED || m_EditMode != emEffect)
+	{
+		return false;
+	}
+	const shared_str EffectName = m_LibPED->m_Name;
+	const xr_string Name = xr_string(EffectName.c_str()) + "_group";
+	if (FindPG(Name.c_str()) || FindPE(Name.c_str()) || FindPAC(Name.c_str()))
+	{
+		return false;
+	}
+	auto* Group = RImplementation.PSLibrary.AppendPGD(nullptr);
+	Group->m_Name = Name.c_str();
+	auto* Slot = new PS::CPGDef::SEffect();
+	Slot->parent = Group;
+	Slot->m_EffectName = EffectName;
+	Slot->m_Flags.set(PS::CPGDef::SEffect::flEnabled, true);
+	Slot->m_Time1 = m_LibPED->m_Flags.is(PS::CPEDef::dfTimeLimit) && m_LibPED->m_fTimeLimit > 0.f ? m_LibPED->m_fTimeLimit : 1.f;
+	Group->m_Effects.push_back(Slot);
+	Group->m_fTimeLimit = Slot->m_Time1;
+	Modified();
+	m_SelectedTypes = PEd::ListTypeBase(PEd::LisType::All);
+	UpdateProperties(true);
+	GetCurrentList()->SelectItem(Name.c_str());
+	return true;
 }
 
 CCommandVar CParticleTool::Compact(CCommandVar p1, CCommandVar p2)
@@ -724,6 +704,11 @@ void CParticleTool::Remove(UIItemListForm::Node& Node)
         {
             auto RealObj = (PS::CPACDef*)(Node.Object->m_Object);
             VERIFY(m_bReady);
+			if (RealObj == m_LibAC)
+			{
+				m_ItemProps->ClearProperties();
+				ResetCurrent();
+			}
             RImplementation.PSLibrary.Remove(RealObj->getName());
             break;
         }
@@ -782,126 +767,106 @@ void CParticleTool::CloneCurrent()
 void CParticleTool::ResetCurrent()
 {
 	VERIFY(m_bReady);
-    if (m_LibPED) m_EditPE->Stop(false);
-    if (m_LibPGD) m_EditPG->Stop(false);
-    m_LibPED= 0;
-    m_LibPGD= 0;
-    m_CurrentEf = nullptr;
-    m_CurrentPA = nullptr;
-    m_LibAC = nullptr;
+	StopCurrent(false);
+	m_EditPE->Compile(nullptr);
+	m_EditPG->Compile(nullptr);
+	m_EditMode = emNone;
+	m_Flags.set(flRemoveAction | flCompileEffect, false);
+	m_LibPED = nullptr;
+	m_LibPGD = nullptr;
+	m_CurrentEf = nullptr;
+	m_CurrentPA = nullptr;
+	m_LibAC = nullptr;
 }
 
 void CParticleTool::SetCurrentPE(PS::CPEDef* P, EParticleAction* CurrentPA)
 {
 	VERIFY(m_bReady);
-    m_EditPG->Compile		(0);
-    m_CurrentEf = nullptr;
-    m_LibAC = nullptr;
-	if (m_LibPED!=P){
-	    m_LibPED = P;
-        m_EditPE->Compile	(m_LibPED);
-		if (m_LibPED)
-			m_EditMode		= emEffect;
-    }
-    if (m_CurrentPA != CurrentPA)
-    {
-        m_CurrentPA = CurrentPA;
-        m_EditMode = emAction;
-    }
+	if (m_LibPED != P || m_LibPGD || m_LibAC)
+	{
+		ResetCurrent();
+		m_LibPED = P;
+		m_EditPE->Compile(P);
+	}
+	m_CurrentPA = CurrentPA;
+	m_EditMode = CurrentPA ? emAction : (P ? emEffect : emNone);
 }
 
 void CParticleTool::SetCurrentPG(PS::CPGDef* P, PS::CPGDef::SEffect* Ef)
 {
 	VERIFY(m_bReady);
-	m_EditPE->Compile		(0);
-    m_CurrentPA = nullptr;
-    m_LibAC = nullptr;
-	if (m_LibPGD!=P){
-	    m_LibPGD = P;
-        m_EditPG->Compile	(m_LibPGD);
-        if (m_LibPGD)
-			m_EditMode		= emGroup;
+	if (m_LibPGD != P || m_LibPED || m_LibAC)
+	{
+		ResetCurrent();
+		m_LibPGD = P;
+		m_EditPG->Compile(P);
 	}
-    if (m_CurrentEf != Ef)
-    {
-        m_CurrentEf = Ef;
-        m_EditMode = emEffectSlot;
-    }
+	m_CurrentEf = Ef;
+	m_EditMode = Ef ? emEffectSlot : (P ? emGroup : emNone);
+}
+
+xr_vector<shared_str> CParticleTool::References() const
+{
+	xr_vector<shared_str> Result;
+	using Slot = PS::CPGDef::SEffect;
+	auto Visit = [](const Slot& Item, auto Add)
+	{
+		Add(Item.m_EffectName);
+		if (Item.m_Flags.test(Slot::flOnPlayChild))
+		{
+			Add(Item.m_OnPlayChildName);
+		}
+		if (Item.m_Flags.test(Slot::flOnBirthChild))
+		{
+			Add(Item.m_OnBirthChildName);
+		}
+		if (Item.m_Flags.test(Slot::flOnDeadChild))
+		{
+			Add(Item.m_OnDeadChildName);
+		}
+	};
+	if (m_LibPGD)
+	{
+		for (const auto* Item : m_LibPGD->m_Effects)
+		{
+			if (!m_CurrentEf || m_CurrentEf == Item)
+			{
+				Visit(*Item, [&](const shared_str& Name)
+				{
+					if (Name.size())
+					{
+						Result.push_back(Name);
+					}
+				});
+			}
+		}
+	}
+	else if (m_LibPED)
+	{
+		auto& Library = RImplementation.PSLibrary;
+		for (auto It = Library.FirstPGD(); It != Library.LastPGD(); ++It)
+		{
+			for (const auto* Item : (*It)->m_Effects)
+			{
+				bool Found = false;
+				Visit(*Item, [&](const shared_str& Name) { Found |= Name == m_LibPED->m_Name; });
+				if (Found)
+				{
+					Result.push_back((*It)->m_Name);
+					break;
+				}
+			}
+		}
+	}
+	return Result;
 }
 
 void CParticleTool::DrawReferenceList()
 {
-    switch (m_EditMode)
-    {
-    case emEffectSlot:
-        {
-            R_ASSERT(false);
-            break;
-        }
-    case emGroup:
-        {
-            if (m_EditPG->GetDefinition())
-            {
-                xr_vector<PS::CPGDef::SEffect*>::const_iterator pe_it = m_EditPG->GetDefinition()->m_Effects.begin();
-                xr_vector<PS::CPGDef::SEffect*>::const_iterator pe_it_e = m_EditPG->GetDefinition()->m_Effects.end();
-                for (; pe_it != pe_it_e; ++pe_it)
-                {
-                    ImGui::Text((*pe_it)->m_EffectName.c_str()? (*pe_it)->m_EffectName.c_str() :0);
-                }
-                if (m_EditPG->GetDefinition()->m_Flags.test(PS::CPGDef::SEffect::flOnPlayChild))
-                    ImGui::Text((*pe_it)->m_OnPlayChildName.c_str());
-                if (m_EditPG->GetDefinition()->m_Flags.test(PS::CPGDef::SEffect::flOnBirthChild))
-                    ImGui::Text((*pe_it)->m_OnBirthChildName.c_str());
-                if (m_EditPG->GetDefinition()->m_Flags.test(PS::CPGDef::SEffect::flOnDeadChild))
-                    ImGui::Text((*pe_it)->m_OnDeadChildName.c_str());
-            }
-            break;
-        }
-    case emAction:
-        {
-            R_ASSERT(false);
-            break;
-        }
-    case emEffect:
-        {
-            if (m_EditPE->GetDefinition())
-            {
-                PS::PGDIt G = RImplementation.PSLibrary.FirstPGD();
-                PS::PGDIt G_e = RImplementation.PSLibrary.LastPGD();
-                for (; G != G_e; ++G)
-                {
-                    PS::CPGDef* def = (*G);
-                    PS::CPGDef::EffectIt pe_it = def->m_Effects.begin();
-                    PS::CPGDef::EffectIt pe_it_e = def->m_Effects.end();
-                    for (; pe_it != pe_it_e; ++pe_it)
-                    {
-                        if ((*pe_it)->m_EffectName == m_EditPE->Name())
-                        {
-                            ImGui::Text(def->m_Name.c_str());
-                        }
-                        else if ((*pe_it)->m_OnPlayChildName == m_EditPE->Name())
-                        {
-                            ImGui::Text(def->m_Name.c_str());
-                        }
-                        else if ((*pe_it)->m_OnBirthChildName == m_EditPE->Name())
-                        {
-                            ImGui::Text(def->m_Name.c_str());
-                        }
-                        else if ((*pe_it)->m_OnDeadChildName == m_EditPE->Name())
-                        {
-                            ImGui::Text(def->m_Name.c_str());
-                        }
-                    }
-                }
-            }
-            break;
-        }
-    case emAnimCurve:
-        {
-            R_ASSERT(false);
-            break;
-        }
-    }
+	for (const auto& Name : References())
+	{
+		ImGui::TextUnformatted(Name.c_str());
+	}
 }
 
 PS::CPACDef* CParticleTool::FindPAC(const char* name)
@@ -923,10 +888,7 @@ PS::CPACDef* CParticleTool::AppendPAC(PS::CPACDef* src, const char* path)
 void CParticleTool::SetCurrentPAC(PS::CPACDef* P)
 {
     VERIFY(m_bReady);
-    m_EditPE->Compile(nullptr);
-    m_EditPG->Compile(nullptr);
-    m_CurrentPA = nullptr;
-    m_CurrentEf = nullptr;
+	ResetCurrent();
     m_LibAC = P;
     m_EditMode = emAnimCurve;
 }
@@ -937,32 +899,42 @@ void CParticleTool::EditPAC(PS::CPACDef* PAC)
 }
 
 
-void CParticleTool::CommandJumpToItem()
+bool CParticleTool::CommandJumpToItem()
 {
-  /* for(int i=0; i<fraLeftBar->refLB->Count; ++i)
-   {
-        if(fraLeftBar->refLB->Selected[i])
-        {
-        	m_PList->SelectItem((fraLeftBar->refLB->Items->Strings[i]).c_str(),true,false,true);
-        	break;
-        }
-    }*/
+	const auto Items = References();
+	if (Items.empty())
+	{
+		return false;
+	}
+	m_SelectedTypes = PEd::ListTypeBase(PEd::LisType::All);
+	GetCurrentList()->SelectItem(Items.front().c_str());
+	return (m_LibPED && m_LibPED->m_Name == Items.front()) || (m_LibPGD && m_LibPGD->m_Name == Items.front());
 }
 
 void CParticleTool::ImportPE()
 {
-    xr_string Path;
-    if (EFS.GetOpenName(_server_data_root_, Path, false, 0, -1, "*.pe"))
-    {
-        PS::CPEDef* def = new PS::CPEDef();
-        FS.TryLoad(Path);
+	xr_string Path;
+	if (EFS.GetOpenName(_server_data_root_, Path, false, 0, -1, "*.pe"))
+	{
+		ImportPE(Path.c_str());
+	}
+}
 
-        CInifile ini(Path.c_str(), true, true, false);
-        if (def->Load2(ini))
-        {
-            AppendPE(def, xr_path(Path.c_str()).xfilename().c_str());
-        }
-    }
+PS::CPEDef* CParticleTool::ImportPE(const char* Path)
+{
+	if (!FS.TryLoad(Path))
+	{
+		return nullptr;
+	}
+	PS::CPEDef Definition;
+	CInifile Ini(Path, true, true, false);
+	if (!Definition.Load2(Ini))
+	{
+		return nullptr;
+	}
+	m_SelectedTypes = PEd::ListTypeBase(PEd::LisType::Effects);
+	Modified();
+	return AppendPE(&Definition, xr_path(Path).xfilename().c_str());
 }
 
 PS::CPEDef*	CParticleTool::FindPE(const char* name)
@@ -985,6 +957,7 @@ void CParticleTool::PlayCurrent(int idx)
         {
             break;
         }
+    case emAction:
     case emEffect:
         {
             m_EditPE->Play();
@@ -1141,10 +1114,6 @@ void CParticleTool::RealApplyParent()
             break;
         }
     case emAction:
-        {
-            R_ASSERT(false);
-            break;
-        }
     case emEffect:
         {
             m_EditPE->UpdateParent(m_Transform,m_Vel,m_Flags.is(flSetXFORM));
@@ -1176,14 +1145,19 @@ void CParticleTool::RealCompileEffect()
 
 void CParticleTool::RealRemoveAction()
 {
-    if (m_LibPED)
-    {
-        xr_delete(m_LibPED->m_EActionList[remove_action_num]);
-        m_LibPED->m_EActionList.erase(m_LibPED->m_EActionList.begin() + remove_action_num);
-
-        RealCompileEffect();
-    }
-	m_Flags.set(flRemoveAction,false);
+	if (m_LibPED && remove_action_num < m_LibPED->m_EActionList.size())
+	{
+		if (m_CurrentPA == m_LibPED->m_EActionList[remove_action_num])
+		{
+			m_ItemProps->ClearProperties();
+			m_CurrentPA = nullptr;
+			m_EditMode = emEffect;
+		}
+		xr_delete(m_LibPED->m_EActionList[remove_action_num]);
+		m_LibPED->m_EActionList.erase(m_LibPED->m_EActionList.begin() + remove_action_num);
+		RealCompileEffect();
+	}
+	m_Flags.set(flRemoveAction, false);
 }
 
 const char* CParticleTool::GetInfo()
@@ -1268,11 +1242,7 @@ void CParticleTool::OnChangeObject(PropValue* sender)
     ChooseValue* V = dynamic_cast<ChooseValue*>(sender);
     if (V)
     {
-        Lib.RemoveEditObject(m_EditObject);
-        m_EditObject = V->value->c_str() ? Lib.CreateEditObject(V->value->c_str()) : 0;
-        //	ZoomObject(true); 
-
-        UI->RedrawScene();
+		SetPreviewObject(V->value->c_str());
     }
     FillObjectPrefs();
 }
@@ -1868,4 +1838,3 @@ void CParticleTool::RealUpdateProperties()
         }
     }
 }
-
