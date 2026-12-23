@@ -355,6 +355,7 @@ void CInventoryItem::ReadCustomTextAndMarks(const char* section)
 
 void CInventoryItem::Read3dStaticsData(const char* section)
 {
+	Icon3DOverride = Read3DIconOverride(section);
 	ReadIconVisualOverride(section);
 
 	m_3d_static_rotate = READ_IF_EXISTS(pSettings, r_fvector3, section, "3d_static_rotate", m_3d_static_rotate.set(0,0,0));
@@ -362,6 +363,20 @@ void CInventoryItem::Read3dStaticsData(const char* section)
 
 	m_3d_static_scale = READ_IF_EXISTS(pSettings, r_float, section, "3d_static_scale", 1.f);
 	IconOffset = READ_IF_EXISTS(pSettings, r_fvector2, section, "3d_static_offset", Fvector2().set(0.0f, 0.0f));
+}
+
+xr_optional<bool> CInventoryItem::Read3DIconOverride(const char* Section)
+{
+	if (pSettings->line_exist(Section, "3d_static_enabled"))
+	{
+		return pSettings->r_bool(Section, "3d_static_enabled");
+	}
+	return {};
+}
+
+bool CInventoryItem::Use3DIcon() const
+{
+	return Icon3DOverride.value_or(EngineExternal()[EEngineExternalGame::Enable3DIcons]);
 }
 
 void CInventoryItem::ReadIconVisualOverride(const char* Section)

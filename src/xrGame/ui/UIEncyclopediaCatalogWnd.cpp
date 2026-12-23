@@ -268,13 +268,10 @@ void CUIEncyclopediaCatalogWnd::Init(const char* XmlName)
 			IconBase.set(DetailsIcon->GetWndPos().x, DetailsIcon->GetWndPos().y, DetailsIcon->GetWidth(), DetailsIcon->GetHeight());
 			DetailsIcon->Show(false);
 		}
-		if (Use3dIcons)
+		DetailsIcon3d = UIHelper::Create3dStatic(Xml, "icon", Details, false);
+		if (DetailsIcon3d)
 		{
-			DetailsIcon3d = UIHelper::Create3dStatic(Xml, "icon", Details, false);
-			if (DetailsIcon3d)
-			{
-				DetailsIcon3d->Show(false);
-			}
+			DetailsIcon3d->Show(false);
 		}
 	}
 	if (Xml.NavigateToNode("body", 0))
@@ -520,7 +517,7 @@ bool CUIEncyclopediaCatalogWnd::Apply3dIcon(const shared_str& Section)
 	{
 		return false;
 	}
-	const InventoryUtilities::InventoryIconParams Params = InventoryUtilities::GetInventoryIconParams(Section.c_str());
+	const InventoryUtilities::InventoryIconParams Params = InventoryUtilities::GetInventoryIconParams(Section.c_str(), Use3dIcons);
 	if (!Params._3d_static_visual || !Params._3d_static_visual[0])
 	{
 		return false;
@@ -565,7 +562,7 @@ void CUIEncyclopediaCatalogWnd::UpdateVisuals(const SEncyclopediaEntry* Entry)
 	Icon3dActive = false;
 	if (Entry && !HasImage)
 	{
-		if (Use3dIcons && !Entry->Icon.size() && Entry->ItemSection.size() && Apply3dIcon(Entry->ItemSection))
+		if (!Entry->Icon.size() && Entry->ItemSection.size() && Apply3dIcon(Entry->ItemSection))
 		{
 			ShowIcon = true;
 			Icon3dActive = true;

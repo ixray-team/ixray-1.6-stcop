@@ -68,6 +68,7 @@ public:
 	virtual void Update() override;
 	virtual void Reset() override;
 	void UpdateAllUpgrades();
+	bool Uses3DPreview() const { return PreviewItemId != u16(-1); }
 
 	bool DBClickOnUIUpgrade(Upgrade_type const* upgr);
 	void AskUsing(const char* text, const char* upgrade_name);

@@ -622,7 +622,7 @@ void RenderSpawnManagerWindow()
 	const bool IsActive = IsOpen && g_pGameLevel && g_pGameLevel->bReady && g_pGameLevel->CurrentEntity()
 		&& Level().game_configured && (!IsGameTypeSingle() || g_actor) && g_pClsidManager && ai().get_alife();
 	imgui_spawn_manager.WeaponHover.Read(IsActive, imgui_spawn_manager.HighlightedSections);
-	imgui_spawn_manager.IconCache.BeginFrame(imgui_spawn_manager.Use3DIcons && IsActive);
+	imgui_spawn_manager.IconCache.BeginFrame(IsActive);
 	if (!IsActive)
 	{
 		return;
@@ -706,7 +706,7 @@ void RenderSpawnManagerWindow()
 		ImGui::SetItemTooltip("If this checkbox is enabled the content in the window will be rendered as table otherwise it is a list view");
 
 		ImGui::Checkbox("3D icons", &imgui_spawn_manager.Use3DIcons);
-		ImGui::SetItemTooltip("Use inventory 3D icon settings. Unavailable models use the regular icon. Defaults to Enable3DIcons; can be changed independently.");
+		ImGui::SetItemTooltip("Default to 3D icons unless overridden by 3d_static_enabled. Unavailable models use the regular icon.");
 		Render3DIconLightingControls();
 
 		ImGui::InputText("count##IT_InGameSpawnManager", imgui_spawn_manager.spawn_count, IM_ARRAYSIZE(imgui_spawn_manager.spawn_count));
@@ -1762,7 +1762,7 @@ bool SpawnManager_RenderButtonOrImage(CInifile::Sect* section, const char* imnam
 		&& section->line_exist("inv_grid_height");
 
 	bool HasLabel = false;
-	if (imgui_spawn_manager.Use3DIcons && isIcon)
+	if (isIcon && CInventoryItem::Read3DIconOverride(name).value_or(imgui_spawn_manager.Use3DIcons))
 	{
 		const float Scale = READ_IF_EXISTS(pSettings, r_float, name, "inv_scale", 1.0f);
 		const float Divisor = Scale > 1.0f ? 2.0f : 1.0f;

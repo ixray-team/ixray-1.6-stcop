@@ -131,6 +131,7 @@ u32		GetReputationColor			(s32 rv);
 Fvector2 CalcInvCellAnchorPos(const Fvector2& CellSize, const Fvector2& ChildSize,
 	CInventoryItem::EInvCellAnchor Anchor, const Fvector2& Inset);
 InventoryIconParams	GetInventoryIconParams(const char* section);
+InventoryIconParams	GetInventoryIconParams(const char* section, bool Default3D);
 void CopyItemIconBones(CUI3dStatic& Icon, CInventoryItem& Item);
 ConditionDisplayParams GetConditionDisplayParams(CInventoryItem* item);
 };

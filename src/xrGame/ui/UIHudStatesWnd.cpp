@@ -1497,8 +1497,7 @@ void CUIHudStatesWnd::SetAmmoIcon(const shared_str& sect_name)
 
     InventoryUtilities::InventoryIconParams icons_struct =
         InventoryUtilities::GetInventoryIconParams(sect_name.c_str());
-	const bool enable3DIcons = EngineExternal()[EEngineExternalGame::Enable3DIcons];
-	if (enable3DIcons)
+	if (icons_struct._3d_static_visual)
     {
         m_ui_weapon_icon->SetVisual(icons_struct._3d_static_visual);
         m_ui_weapon_icon->SetXYZ(icons_struct._3d_static_rotate);
@@ -1519,20 +1518,6 @@ void CUIHudStatesWnd::SetAmmoIcon(const shared_str& sect_name)
     texture_rect.rb.add             (texture_rect.lt);
     m_ui_weapon_icon->GetUIStaticItem().SetTextureRect(texture_rect);
     m_ui_weapon_icon->SetStretchTexture(true);
-
-    if (enable3DIcons)
-    {
-        m_ui_weapon_icon->SetVisual(icons_struct._3d_static_visual);
-
-        m_ui_weapon_icon->SetScaleFactor(icons_struct._3d_static_scale);
-        m_ui_weapon_icon->SetIconOffset(icons_struct.IconOffset);
-        Fvector fRot = icons_struct._3d_static_rotate;
-        m_ui_weapon_icon->SetXYZ(fRot);
-    }
-    else
-    {
-        m_ui_weapon_icon->SetVisual(nullptr);
-    }
 
     m_ui_weapon_icon->SetShader(InventoryUtilities::GetEquipmentIconsShader(icons_struct.icons_texture));
 
