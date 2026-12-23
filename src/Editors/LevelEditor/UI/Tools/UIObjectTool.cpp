@@ -452,12 +452,18 @@ void UIObjectTool::RefreshList()
 	});
 }
 
-void UIObjectTool::FinishRefresh()
+size_t UIObjectTool::FinishRefresh()
 {
+	if (!RefreshTask.valid())
+	{
+		return m_ObjectList->GetItems().size();
+	}
+
 	auto List = RefreshTask.get();
 	List->SetOnItemFocusedEvent({this, &UIObjectTool::OnItemFocused});
 	OnItemFocused(nullptr);
 	m_ObjectList = std::move(List);
+	return m_ObjectList->GetItems().size();
 }
 
 void UIObjectTool::OnDrawUI()
@@ -470,10 +476,7 @@ void UIObjectTool::OnDrawUI()
 		{
 			if (change)
 			{
-				if (RefreshTask.valid())
-				{
-					FinishRefresh();
-				}
+				FinishRefresh();
 				m_ObjectList->SelectItem(lst.c_str());
 			}
 			m_Selection = false;

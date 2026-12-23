@@ -18,12 +18,12 @@ public:
 	void DrawObjectsList();
 
 	void RefreshList();
+	size_t FinishRefresh();
 	IC const char* Current() { return m_Current; }
 	virtual void OnDrawUI();
 	ESceneObjectTool* ParentTools;
 
 private:
-	void FinishRefresh();
 	void OnItemFocused(ListItem*item);
 	void SelByRefObject(bool flag);
 	void MultiSelByRefObject(bool flag);

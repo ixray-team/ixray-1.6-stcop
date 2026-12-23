@@ -1,6 +1,7 @@
 // LevelEditor.cpp : Определяет точку входа для приложения.
 //
 #include "stdafx.h"
+#include "../xrECore/Editor/EditorAutotest.h"
 
 #include "Engine/XrGameManager.h"
 #include "Engine/XRayEditor.h"
@@ -86,13 +87,15 @@ namespace
 
 int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, char* pCmdLine, int nCmdShow)
 {
+	const auto Tests = EditorAutotest::ParseMode(pCmdLine);
+	const bool Autotest = Tests != EditorAutotest::Mode::Disabled;
 	bIsLevelEditor = true;
 	constexpr xr_string_view SpawnOption = "-build_spawn_levels ";
 	const xr_string_view Arguments(pCmdLine);
 	const bool SpawnOnly = Arguments.contains(SpawnOption);
 	const xr_string_view BatchOption = SpawnOnly ? SpawnOption : "-build_levels ";
 	const auto BatchStart = Arguments.find(BatchOption);
-	ELog.BatchMode = BatchStart != xr_string_view::npos;
+	ELog.BatchMode = Autotest || BatchStart != xr_string_view::npos;
 	int ExitCode = 0;
 	if (ELog.BatchMode)
 	{
@@ -314,8 +317,15 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, char* pCmdLin
 		if (ELog.BatchMode)
 		{
 			SDL_HideWindow(g_AppInfo.Window);
-			const auto Names = Arguments.substr(BatchStart + BatchOption.size());
-			ExitCode = NeedExit ? 1 : BuildLevels(Names.substr(0, Names.find(' ')), SpawnOnly);
+			if (Autotest)
+			{
+				ExitCode = !NeedExit && EditorAutotest::Run(Tests) ? 0 : 1;
+			}
+			else
+			{
+				const auto Names = Arguments.substr(BatchStart + BatchOption.size());
+				ExitCode = NeedExit ? 1 : BuildLevels(Names.substr(0, Names.find(' ')), SpawnOnly);
+			}
 			if (!NeedExit)
 			{
 				GContentView->Destroy();
@@ -338,6 +348,10 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, char* pCmdLin
 	xr_delete(pApp);
 	xr_delete(g_XrGameManager);
 	xr_delete(g_SEFactoryManager);
+	if (Autotest)
+	{
+		ExitCode = EditorAutotest::Finish(ExitCode == 0);
+	}
 	Core._destroy();
 	return ExitCode;
 }
