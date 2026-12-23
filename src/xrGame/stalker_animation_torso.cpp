@@ -38,28 +38,93 @@ static shared_str NAME_Unstrapping = "Unstrapping";
 
 const u32 need_look_back_time_interval = 2000;
 
-MotionID CStalkerAnimationManager::aim_animation(const u32& slot, const xr_vector<CAniVector>& animation, const u32& index) const
+namespace
 {
-	if (!m_special_danger_move || slot != 2 || body_state() != eBodyStateStand)
+	using TorsoAction = CStalkerAnimationNames::WeaponAction;
+	using TorsoActions = xr_vector<CAniVector>;
+
+	const TorsoActions& GetTorsoActions(const CStalkerAnimationData& Data, u32 State, u32 Slot)
 	{
-		return (animation[6].A[index]);
+		const auto& States = Data.m_part_animations.A;
+		if (State < States.size())
+		{
+			const auto& Slots = States[State].m_torso.A;
+			if (Slot < Slots.size())
+			{
+				return Slots[Slot].A;
+			}
+		}
+		static const TorsoActions Empty;
+		return Empty;
 	}
 
-	if (animation[6].A.size() < 7)
+	MotionID TorsoClip(const TorsoActions& Actions, TorsoAction Action, u32 Phase = 0, bool Exact = false)
 	{
-		Msg("! cannot find special danger animations for object with visual %s", object().cNameVisual().c_str());
-		return animation[6].A[index];
+		const u32 Index = static_cast<u32>(Action);
+		if (Index >= Actions.size())
+		{
+			return {};
+		}
+
+		const auto& Clips = Actions[Index].A;
+		if (Phase < Clips.size() && Clips[Phase])
+		{
+			return Clips[Phase];
+		}
+		if (Exact)
+		{
+			return {};
+		}
+
+		// Older banks commonly share reload_0 across all three stages.
+		for (const auto& Clip : Clips)
+		{
+			if (Clip)
+			{
+				return Clip;
+			}
+		}
+		return {};
 	}
 
-	switch (index)
+	MotionID SelectTorsoVariant(CStalkerAnimationPair& Pair, const TorsoActions& Actions, TorsoAction Action)
 	{
-		case 0: return (animation[6].A[4]);
-		case 2: return (animation[6].A[5]);
-		case 3: return (animation[6].A[6]);
-		default: NODEFAULT;
+		const u32 Index = static_cast<u32>(Action);
+		if (Index >= Actions.size() || Actions[Index].A.empty())
+		{
+			return {};
+		}
+		return Pair.select(Actions[Index].A);
+	}
+}
+
+MotionID CStalkerAnimationManager::aim_animation(u32 Slot, const TorsoActions& Actions, u32 Index) const
+{
+	if (m_special_danger_move && Slot == 2 && body_state() == eBodyStateStand)
+	{
+		const u32 Special = Index == 0 ? 4 : Index + 3;
+		if (const auto Clip = TorsoClip(Actions, TorsoAction::Aim, Special, true))
+		{
+			return Clip;
+		}
+	}
+	return TorsoClip(Actions, TorsoAction::Aim, Index);
+}
+
+MotionID CStalkerAnimationManager::LookBackAnimation(u32 Slot, const TorsoActions& Actions) const
+{
+	if (body_state() != eBodyStateStand || Slot != 2 || standing() || !need_look_back())
+	{
+		return {};
 	}
 
-	return MotionID();
+	const auto Action = m_looking_back == 1 ? TorsoAction::LookLeft : TorsoAction::LookRight;
+	const auto Clip = TorsoClip(Actions, Action, object().movement().movement_type() == eMovementTypeWalk ? 1 : 0);
+	if (!Clip)
+	{
+		m_looking_back = 0;
+	}
+	return Clip;
 }
 
 void CStalkerAnimationManager::torso_play_callback(CBlend* blend)
@@ -71,307 +136,176 @@ void CStalkerAnimationManager::torso_play_callback(CBlend* blend)
 	CStalkerAnimationPair& pair = animation.torso();
 	pair.on_animation_end();
 
-	if (animation.m_looking_back) 
+	if (animation.m_looking_back)
 	{
 		animation.m_change_direction_time = Device.dwTimeGlobal + need_look_back_time_interval;
 		animation.m_looking_back = 0;
 	}
 }
 
-MotionID CStalkerAnimationManager::no_object_animation(const EBodyState& body_state) const
+MotionID CStalkerAnimationManager::DefaultTorsoAnimation(u32 Slot, EBodyState State) const
 {
-	const CAI_Stalker& stalker = object();
-	const stalker_movement_manager_smart_cover& movement = stalker.movement();
-	const xr_vector<CAniVector>& animation = m_data_storage->m_part_animations.A[body_state].m_torso.A[0].A;
-
-	if (eMentalStateFree == movement.mental_state())
+	const auto& Actions = GetTorsoActions(*m_data_storage, State, Slot);
+	const auto& Movement = object().movement();
+	const bool Walking = Movement.movement_type() == eMovementTypeWalk;
+	if (Movement.mental_state() == eMentalStateFree)
 	{
-		VERIFY3(eBodyStateStand == movement.body_state(), "Cannot run FREE animations, when body state is not stand!", *stalker.cName());
-
-		if (standing())
+		const auto Action = standing() ? TorsoAction::Idle : (Walking ? TorsoAction::Walk : TorsoAction::Run);
+		if (const auto Clip = TorsoClip(Actions, Action, 1))
 		{
-			return animation[9].A[1];
+			return Clip;
 		}
-
-		return animation[7 + movement.movement_type()].A[1];
 	}
-
-	if (standing())
-	{
-		return (aim_animation(0, animation, 0));
-	}
-
-	if (eMovementTypeWalk == movement.movement_type())
-	{
-		return (aim_animation(0, animation, 2));
-	}
-
-	VERIFY(eMovementTypeRun == movement.movement_type());
-	return (aim_animation(0, animation, 3));
+	const auto Aim = aim_animation(Slot, Actions, standing() ? 0 : (Walking ? 2 : 3));
+	return Aim ? Aim : TorsoClip(Actions, TorsoAction::Idle, 1);
 }
 
-MotionID CStalkerAnimationManager::unknown_object_animation(u32 slot, const EBodyState& body_state) const
+MotionID CStalkerAnimationManager::unknown_object_animation(u32 Slot, const EBodyState& State) const
 {
-	// animation shortcuts
-	typedef CStalkerAnimationState	STATE;
-	const xr_vector<STATE>& part_animations = m_data_storage->m_part_animations.A;
-	const xr_vector<CAniVector>& animation = part_animations[body_state].m_torso.A[slot].A;
-	const xr_vector<CAniVector>& animation_stand = part_animations[eBodyStateStand].m_torso.A[slot].A;
-
-	// stalker shortcuts
-	const CAI_Stalker& stalker = object();
-	const stalker_movement_manager_smart_cover& movement = stalker.movement();
+	const auto& Stalker = object();
 #if USE_OLD_OBJECT_PLANNER
-	u32								id = stalker.CObjectHandler::planner().current_action_state_id();
-
-	switch (id) {
-	case ObjectHandlerSpace::eWorldOperatorFire1:
-	case ObjectHandlerSpace::eWorldOperatorFire2:
-	case ObjectHandlerSpace::eWorldOperatorAim1:
-	case ObjectHandlerSpace::eWorldOperatorAim2:
-	case ObjectHandlerSpace::eWorldOperatorAimingReady1:
-	case ObjectHandlerSpace::eWorldOperatorAimingReady2:
-	case ObjectHandlerSpace::eWorldOperatorQueueWait1:
-	case ObjectHandlerSpace::eWorldOperatorQueueWait2: {
-		if (standing())
-			return				(aim_animation(slot, animation, 0));
-
-		if (eMovementTypeWalk == movement.movement_type()) {
-			if ((body_state == eBodyStateStand) && (slot == 2) && need_look_back())
-				return			(animation[13 + m_looking_back - 1].A[1]);
-			else
-				return			(aim_animation(slot, animation, 0));
-		}
-
-		if ((body_state == eBodyStateStand) && (slot == 2) && need_look_back())
-			return				(animation[13 + m_looking_back - 1].A[0]);
-
-		VERIFY(eMovementTypeRun == movement.movement_type());
-		return					(aim_animation(slot, animation, 3));
-	}
-
-	case ObjectHandlerSpace::eWorldOperatorStrapping:
-		return					(animation_stand[11].A[0]);
-	case ObjectHandlerSpace::eWorldOperatorUnstrapping:
-		return					(animation_stand[12].A[0]);
-	case ObjectHandlerSpace::eWorldOperatorStrapping2Idle:
-		return					(animation_stand[11].A[1]);
-	case ObjectHandlerSpace::eWorldOperatorUnstrapping2Idle:
-		return					(animation_stand[12].A[1]);
-	}
+	const u32 Id = Stalker.CObjectHandler::planner().current_action_state_id();
+	const bool Aiming = Id == ObjectHandlerSpace::eWorldOperatorFire1 || Id == ObjectHandlerSpace::eWorldOperatorFire2 ||
+		Id == ObjectHandlerSpace::eWorldOperatorAim1 || Id == ObjectHandlerSpace::eWorldOperatorAim2 ||
+		Id == ObjectHandlerSpace::eWorldOperatorAimingReady1 || Id == ObjectHandlerSpace::eWorldOperatorAimingReady2 ||
+		Id == ObjectHandlerSpace::eWorldOperatorQueueWait1 || Id == ObjectHandlerSpace::eWorldOperatorQueueWait2;
+	const bool Strap = Id == ObjectHandlerSpace::eWorldOperatorStrapping;
+	const bool Unstrap = Id == ObjectHandlerSpace::eWorldOperatorUnstrapping;
+	const bool StrapIdle = Id == ObjectHandlerSpace::eWorldOperatorStrapping2Idle;
+	const bool UnstrapIdle = Id == ObjectHandlerSpace::eWorldOperatorUnstrapping2Idle;
 #else
-	shared_str CurrentStateName = stalker.m_planner->CurrentActionStateName();
-
-	if (CurrentStateName == NAME_Fire1 || CurrentStateName == NAME_Fire2 ||
-		CurrentStateName == NAME_Aim1 || CurrentStateName == NAME_Aim2 ||
-		CurrentStateName == NAME_AimingReady1 || CurrentStateName == NAME_AimingReady2 ||
-		CurrentStateName == NAME_AimQueue1 || CurrentStateName == NAME_AimQueue2)
-	{
-		if (standing())
-		{
-			return aim_animation(slot, animation, 0);
-		}
-
-		if (eMovementTypeWalk == movement.movement_type())
-		{
-			if ((body_state == eBodyStateStand) && (slot == 2) && need_look_back())
-			{
-				return (animation[13 + m_looking_back - 1].A[1]);
-			}
-
-			return aim_animation(slot, animation, 0);
-		}
-
-		if ((body_state == eBodyStateStand) && (slot == 2) && need_look_back())
-		{
-			return animation[13 + m_looking_back - 1].A[0];
-		}
-
-		VERIFY(eMovementTypeRun == movement.movement_type());
-		return aim_animation(slot, animation, 3);
-	}
-
-	else if (CurrentStateName == NAME_Strapping)
-	{
-		return animation_stand[11].A[0];
-	}
-	else if (CurrentStateName == NAME_Unstrapping)
-	{
-		return animation_stand[12].A[0];
-	}
-	else if (CurrentStateName == NAME_Strapping2Idle)
-	{
-		return animation_stand[11].A[1];
-	}
-	else if (CurrentStateName == NAME_Unstrapping2Idle)
-	{
-		return animation_stand[12].A[1];
-	}
-
+	const shared_str Id = Stalker.m_planner->CurrentActionStateName();
+	const bool Aiming = Id == NAME_Fire1 || Id == NAME_Fire2 || Id == NAME_Aim1 || Id == NAME_Aim2 ||
+		Id == NAME_AimingReady1 || Id == NAME_AimingReady2 || Id == NAME_AimQueue1 || Id == NAME_AimQueue2;
+	const bool Strap = Id == NAME_Strapping;
+	const bool Unstrap = Id == NAME_Unstrapping;
+	const bool StrapIdle = Id == NAME_Strapping2Idle;
+	const bool UnstrapIdle = Id == NAME_Unstrapping2Idle;
 #endif
-
-	if (eMentalStateFree == movement.mental_state())
+	if (Aiming)
 	{
-		VERIFY3(eBodyStateStand == movement.body_state(), "Cannot run FREE animation when body state is not stand!", *object().cName());
-
-		if (standing())
+		const auto& Actions = GetTorsoActions(*m_data_storage, State, Slot);
+		if (const auto Clip = LookBackAnimation(Slot, Actions))
 		{
-			return animation[9].A[1];
+			return Clip;
 		}
-
-		return animation[7 + movement.movement_type()].A[1];
+		return aim_animation(Slot, Actions, !standing() && Stalker.movement().movement_type() == eMovementTypeRun ? 3 : 0);
 	}
-
-	if (standing())
+	if (Strap || Unstrap || StrapIdle || UnstrapIdle)
 	{
-		return aim_animation(slot, animation, 0);
+		const auto& Actions = GetTorsoActions(*m_data_storage, eBodyStateStand, Slot);
+		return TorsoClip(Actions, Strap || StrapIdle ? TorsoAction::Strap : TorsoAction::Unstrap, StrapIdle || UnstrapIdle ? 1 : 0, true);
 	}
-
-	if (eMovementTypeWalk == movement.movement_type())
-	{
-		return aim_animation(slot, animation, 2);
-	}
-
-	VERIFY(eMovementTypeRun == movement.movement_type());
-
-	if (eBodyStateStand == movement.body_state())
-	{
-		return aim_animation(slot, animation, 3);
-	}
-
-	return aim_animation(slot, animation, 3);
+	return DefaultTorsoAnimation(Slot, State);
 }
 
-MotionID CStalkerAnimationManager::weapon_animation	(u32 slot, const EBodyState &body_state)
+MotionID CStalkerAnimationManager::weapon_animation(u32 Slot, const EBodyState& State)
 {
-	const xr_vector<CAniVector> &animation = m_data_storage->m_part_animations.A[body_state].m_torso.A[slot].A;
-
-	if (eMentalStatePanic == object().movement().mental_state() && eMovementTypeRun == object().movement().movement_type() && body_state == eBodyStateStand &&
-		!fis_zero(object().movement().speed(object().character_physics_support()->movement()))) 
+	const auto& Actions = GetTorsoActions(*m_data_storage, State, Slot);
+	auto& Movement = object().movement();
+	if (Movement.mental_state() == eMentalStatePanic && Movement.movement_type() == eMovementTypeRun && State == eBodyStateStand &&
+		!fis_zero(Movement.speed(object().character_physics_support()->movement())))
 	{
-		return (animation[15].A[0]);
-	}
-
-	switch (m_weapon->GetState()) 
-	{
-		case CWeapon::eReload :
+		if (const auto Clip = TorsoClip(Actions, TorsoAction::Escape))
 		{
-			switch (m_weapon->GetReloadState())
-			{
-				case CWeapon::eSubstateReloadBegin:		return (animation[4].A[0]);
-				case CWeapon::eSubstateReloadInProcess: return (animation[4].A[1]);
-				case CWeapon::eSubstateReloadEnd:		return (animation[4].A[2]);
-
-				default: NODEFAULT;
-			}
-
-			return (animation[4].A[0]);
-		}
-
-		case CWeapon::eShowing : return (torso().select(animation[0].A));
-		case CWeapon::eHiding :  return (torso().select(animation[3].A));
-		case CWeapon::eHidden :  return (no_object_animation(body_state));
-		case CWeapon::eFire:
-		case CWeapon::eFire2 : 
-		{
-			CAI_Stalker &stalker = object();
-			stalker_movement_manager_smart_cover &movement = stalker.movement();
-			if (standing())
-			{
-				return (animation[1].A[0]);
-			}
-
-			if (eMovementTypeWalk == movement.movement_type())
-			{
-				if ((body_state == eBodyStateStand) && (slot == 2) && need_look_back())
-					return (animation[13 + m_looking_back - 1].A[1]);
-
-				return (animation[1].A[0]);
-			}
-
-			if ((body_state == eBodyStateStand) && (slot == 2) && need_look_back())
-				return (animation[13 + m_looking_back - 1].A[0]);
-
-			VERIFY (eMovementTypeRun == movement.movement_type());
-			return (animation[1].A[3]);
+			return Clip;
 		}
 	}
 
-	return (unknown_object_animation(slot,body_state));
+	MotionID Clip;
+	switch (m_weapon->GetState())
+	{
+	case CWeapon::eReload:
+		// Let a world profile supply the reload even if the legacy slot has none.
+		return TorsoClip(Actions, TorsoAction::Reload, m_weapon->GetReloadState());
+	case CWeapon::eShowing:
+		Clip = SelectTorsoVariant(torso(), Actions, TorsoAction::Draw);
+		break;
+	case CWeapon::eHiding:
+		Clip = SelectTorsoVariant(torso(), Actions, TorsoAction::Holster);
+		break;
+	case CWeapon::eHidden:
+		return DefaultTorsoAnimation(0, State);
+	case CWeapon::eFire:
+	case CWeapon::eFire2:
+		Clip = LookBackAnimation(Slot, Actions);
+		if (!Clip)
+		{
+			Clip = TorsoClip(Actions, TorsoAction::Attack, !standing() && Movement.movement_type() == eMovementTypeRun ? 3 : 0);
+		}
+		break;
+	}
+
+	return Clip ? Clip : unknown_object_animation(Slot, State);
 }
 
-MotionID CStalkerAnimationManager::missile_animation(u32 slot, const EBodyState& body_state)
+MotionID CStalkerAnimationManager::missile_animation(u32 Slot, const EBodyState& State)
 {
 	VERIFY(m_missile);
-
-	const xr_vector<CAniVector>& animation = m_data_storage->m_part_animations.A[body_state].m_torso.A[slot].A;
-
+	const auto& Actions = GetTorsoActions(*m_data_storage, State, Slot);
+	MotionID Clip;
 	switch (m_missile->GetState())
 	{
-		case CMissile::eShowing:	return (torso().select(animation[0].A));
-		case CMissile::eHiding:		return (torso().select(animation[3].A));
-		case CMissile::eThrowStart: return (animation[1].A[0]);
-		case CMissile::eReady:		return (animation[1].A[1]);
-		case CMissile::eThrow:		return (animation[1].A[2]);
-		case CMissile::eThrowEnd:	return (animation[6].A[0]);
-		case CMissile::eBore:		return (animation[1].A[1]);
-		case CMissile::eHidden:		return (animation[6].A[0]);
-		case CMissile::eIdle:
-		default:
-		{
-			CAI_Stalker& stalker = object();
-			stalker_movement_manager_smart_cover& movement = stalker.movement();
-			if (standing())
-			{
-				return (animation[6].A[0]);
-			}
-
-			if (eMovementTypeWalk == movement.movement_type())
-			{
-				return (animation[6].A[2]);
-			}
-
-			return (animation[6].A[3]);
-		}
+	case CMissile::eShowing:
+		Clip = SelectTorsoVariant(torso(), Actions, TorsoAction::Draw);
+		break;
+	case CMissile::eHiding:
+		Clip = SelectTorsoVariant(torso(), Actions, TorsoAction::Holster);
+		break;
+	case CMissile::eThrowStart:
+		Clip = TorsoClip(Actions, TorsoAction::Attack);
+		break;
+	case CMissile::eReady:
+	case CMissile::eBore:
+		Clip = TorsoClip(Actions, TorsoAction::Attack, 1);
+		break;
+	case CMissile::eThrow:
+		Clip = TorsoClip(Actions, TorsoAction::Attack, 2);
+		break;
+	case CMissile::eThrowEnd:
+	case CMissile::eHidden:
+		break;
+	default:
+		Clip = TorsoClip(Actions, TorsoAction::Aim, standing() ? 0 : (object().movement().movement_type() == eMovementTypeWalk ? 2 : 3));
+		break;
 	}
+	return Clip ? Clip : TorsoClip(Actions, TorsoAction::Aim);
 }
 
 MotionID CStalkerAnimationManager::assign_torso_animation()
 {
-	EBodyState body_state = this->body_state();
-
+	const auto State = body_state();
 	if (!object().inventory().ActiveItem())
 	{
-		return (no_object_animation(body_state));
+		return DefaultTorsoAnimation(0, State);
 	}
 
 	fill_object_info();
-
-	if (m_weapon) 
+	const u32 Slot = object_slot();
+	if (!m_weapon)
 	{
-		if (!strapped())
-		{
-			const MotionID Base = weapon_animation(object_slot(), body_state);
-			if (!m_weapon->IsHidden() && (body_state == eBodyStateStand || body_state == eBodyStateCrouch))
-			{
-				const auto& World = m_data_storage->World;
-				const MotionID Selected = World.SelectWeapon(Base, *m_weapon, body_state == eBodyStateCrouch);
-				if (Selected != torso().animation())
-				{
-					World.TraceMotion(*object().cName(), Selected);
-				}
-				return Selected;
-			}
-			return Base;
-		}
-
-		return (no_object_animation(body_state));
+		return m_missile ? missile_animation(Slot, State) : unknown_object_animation(Slot, State);
+	}
+	if (strapped())
+	{
+		return DefaultTorsoAnimation(0, State);
 	}
 
-	if (m_missile)
+	const MotionID Base = weapon_animation(Slot, State);
+	if (m_weapon->IsHidden() || (State != eBodyStateStand && State != eBodyStateCrouch))
 	{
-		return (missile_animation(object_slot(), body_state));
+		return Base;
 	}
 
-	return (unknown_object_animation(object_slot(), body_state));
+	const auto& World = m_data_storage->World;
+	const MotionID Selected = World.SelectWeapon(Base, *m_weapon, State == eBodyStateCrouch);
+	if (!Selected && m_weapon->GetState() == CWeapon::eReload)
+	{
+		return unknown_object_animation(Slot, State);
+	}
+	if (Selected && Selected != torso().animation())
+	{
+		World.TraceMotion(*object().cName(), Selected);
+	}
+	return Selected;
 }
