@@ -369,7 +369,7 @@ bool CActorTools::Save(const char* obj_name, bool bInternal)
 	VERIFY(m_bReady);
 	if (m_pEditObject) {
 		EFS.MarkFile(full_name.c_str(), true);
-		if (m_pEditObject->Save(full_name.c_str()))
+		if (m_pEditObject->Save(full_name.c_str(), bInternal))
 		{
 			if (!bInternal)
 				m_bObjectModified = false;

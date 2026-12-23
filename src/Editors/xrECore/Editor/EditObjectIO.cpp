@@ -40,6 +40,11 @@ bool CEditableObject::Load(const char* fname)
 
 bool CEditableObject::Save(const char* fname)
 {
+	return Save(fname, false);
+}
+
+bool CEditableObject::Save(const char* fname, bool Snapshot)
+{
 	if (IsModified())
 	{
         // update transform matrix
@@ -70,8 +75,13 @@ bool CEditableObject::Save(const char* fname)
 
         FS.w_close		(F);
 
-        m_LoadName 		= fname;
-        m_ObjectVersion = FS.get_file_age(fname); 
+		// Undo snapshots must preserve the source name and timestamp used for LOD generation.
+		if (!Snapshot)
+		{
+			m_LoadName = fname;
+			FS.TryLoad(fname);
+			m_ObjectVersion = FS.get_file_age(fname);
+		}
         return			true;
     }else{
     	return 			false;
@@ -475,5 +485,3 @@ bool CEditableObject::ExportOBJ(const char* fn)
 }
 //------------------------------------------------------------------------------
 #endif
-
-

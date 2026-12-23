@@ -394,6 +394,7 @@ public:
 	bool 			Reload					();
 	bool 			Load					(const char* fname);
 	bool 			Save					(const char* fname);
+	bool			Save					(const char* fname, bool Snapshot);
 	bool 			Load					(IReader&);
 	void 			Save					(IWriter&);
 #if 1
@@ -553,15 +554,3 @@ private:
 #define EOBJ_CHUNK_LODS				0x0925
 #define EOBJ_CHUNK_SMOTIONS3		0x0926
 //----------------------------------------------------
-
-
-
-
-
-
-
-
-
-
-
-
