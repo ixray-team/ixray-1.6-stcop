@@ -358,39 +358,30 @@ CCommandVar CommandClearDebugDraw(CCommandVar p1, CCommandVar p2)
 #include "Utils/ClipMaker.h"
 CCommandVar CommandShowClipEditor(CCommandVar p1, CCommandVar p2)
 {
-	if(g_clip_maker==NULL)
-	   g_clip_maker = new TClipMaker();
-
-	//if(!g_clip_maker->)	
+	for (auto* Object : Scene->GetOTool(OBJCLASS_SPAWNPOINT)->GetObjects())
 	{
-		ESceneCustomOTool* st = Scene->GetOTool(OBJCLASS_SPAWNPOINT);
-
-		ObjectList&	ol = st->GetObjects();
-		ObjectList::iterator it = ol.begin();    
-		ObjectList::iterator it_e = ol.end();    
-
-		CCustomObject* CO = NULL;
-		for(;it!=it_e;++it)
+		if (!Object->Selected())
 		{
-			if((*it)->Selected()==true)
-			{
-				CO=*it;
-				break;
-			}
+			continue;
 		}
-		if(!CO)
-			return true;
-			
-		CSpawnPoint* sp = smart_cast<CSpawnPoint*>(CO);
-
-		
-		if (CKinematicsAnimated* KA = PKinematicsAnimated(sp->m_SpawnData.m_Visual->visual))
+		auto* Point = smart_cast<CSpawnPoint*>(Object);
+		auto* Visual = Point ? Point->m_SpawnData.m_Visual : nullptr;
+		if (!Visual || !Visual->visual)
 		{
-			g_clip_maker->ShowEditor(KA);
-			UI->Push(g_clip_maker);
+			continue;
+		}
+		if (auto* Animated = PKinematicsAnimated(Visual->visual))
+		{
+			if (!g_clip_maker)
+			{
+				g_clip_maker = new TClipMaker();
+				UI->Push(g_clip_maker);
+			}
+			g_clip_maker->ShowEditor(Animated);
+			return true;
 		}
 	}
-	return 							true;
+	return false;
 }
 
 CCommandVar CommandImportXrAICompilerError(CCommandVar p1, CCommandVar p2)

@@ -2,6 +2,11 @@
 #include "ClipMaker.h"
 
 TClipMaker* g_clip_maker = nullptr;
+
+TClipMaker::~TClipMaker()
+{
+	g_clip_maker = nullptr;
+}
 #define	CHUNK_ZOOM	0x9000
 #define	CHUNK_CLIPS	0x9001
 
