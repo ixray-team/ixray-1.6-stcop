@@ -782,44 +782,98 @@ void TUI::OnDestroy()
 	EDevice->ShutDown();    
 }
 
+void TUI::BeginEState(EEditorState State)
+{
+	xrCriticalSectionGuard Guard(StateLock);
+	m_EditorState.push_back(State);
+}
+
+void TUI::EndEState()
+{
+	xrCriticalSectionGuard Guard(StateLock);
+	m_EditorState.pop_back();
+}
+
+void TUI::EndEState(EEditorState State)
+{
+	xrCriticalSectionGuard Guard(StateLock);
+	const auto It = std::find(m_EditorState.rbegin(), m_EditorState.rend(), State);
+	if (It != m_EditorState.rend())
+	{
+		m_EditorState.erase(std::prev(It.base()), m_EditorState.end());
+	}
+}
+
+EEditorState TUI::GetEState() const
+{
+	xrCriticalSectionGuard Guard(StateLock);
+	return m_EditorState.back();
+}
+
+bool TUI::ContainEState(EEditorState State)
+{
+	xrCriticalSectionGuard Guard(StateLock);
+	return std::find(m_EditorState.begin(), m_EditorState.end(), State) != m_EditorState.end();
+}
+
 SPBItem* TUI::ProgressStart(float max_val, const char* text)
 {
 	VERIFY(m_bReady);
-	SPBItem* item = new SPBItem(text, "", max_val);
-	m_ProgressItems.push_back(item);
-	ELog.Msg(mtInformation, text);
+	SPBItem* Item = new SPBItem(text, "", max_val);
+	{
+		xrCriticalSectionGuard Guard(ProgressLock);
+		m_ProgressItems.push_back(Item);
+	}
+	ELog.Msg(mtInformation, "%s", text);
 	ProgressDraw();
-
-	IsLoading = true;
-
-	return item;
+	return Item;
 }
 
 void TUI::ProgressEnd(SPBItem*& pbi)
 {
 	VERIFY(m_bReady);
-	if (pbi) 
+	if (!pbi)
 	{
-		PBVecIt it = std::find(m_ProgressItems.begin(), m_ProgressItems.end(), pbi); VERIFY(it != m_ProgressItems.end());
-		m_ProgressItems.erase(it);
-		xr_delete(pbi);
-		ProgressDraw();
-
-		IsLoading = false;
+		return;
 	}
+
+	{
+		xrCriticalSectionGuard Guard(ProgressLock);
+		const auto It = std::find(m_ProgressItems.begin(), m_ProgressItems.end(), pbi);
+		VERIFY(It != m_ProgressItems.end());
+		m_ProgressItems.erase(It);
+	}
+	xr_delete(pbi);
+	ProgressDraw();
 }
 
 void TUI::ProgressDraw()
 {
-	SPBItem* pbi = UI->ProgressLast();
-	if (pbi)
+	xrCriticalSectionGuard Guard(ProgressLock);
+	if (!m_ProgressItems.empty())
 	{
-		xr_string txt;
-		float 		p, m;
-		pbi->GetInfo(txt, p, m);
-		// progress
-		ProgressStatus = fis_zero(m) ? 0 : (int)((p / m) * 100);
+		const SPBItem* Item = m_ProgressItems.back();
+		ProgressStatus = fis_zero(Item->max) ? 0.f : (Item->progress.load() / Item->max) * 100.f;
 	}
+}
+
+bool TUI::GetProgress(float& Percent, xr_string& Status) const
+{
+	xrCriticalSectionGuard Guard(ProgressLock);
+	if (m_ProgressItems.empty())
+	{
+		return false;
+	}
+
+	Percent = ProgressStatus;
+	Status = ProgressStatusName;
+	return true;
+}
+
+void TUI::SetProgressStatus(const char* Status)
+{
+	xrCriticalSectionGuard Guard(ProgressLock);
+	ProgressStatusName = Status;
 }
 
 TUI::Viewport& TUI::CurrentView()
@@ -927,7 +981,8 @@ void SPBItem::GetInfo(xr_string& txt, float& p, float& m)
 void SPBItem::Inc(const char* info, bool bWarn)
 {
 	Info(info, bWarn);
-	Update(progress + 1.f);
+	progress.fetch_add(1.f);
+	UI->ProgressDraw();
 }
 
 void SPBItem::Update(float val)

@@ -326,39 +326,24 @@ int ESceneCustomOTool::LockObjects(bool flag, bool bAllowSelectionFlag, bool bSe
 
 CCustomObject* ESceneCustomOTool::FindObjectByName(const char* name, CCustomObject* pass)
 {
-    xr_atomic_bool bFound = false;
-    CCustomObject* Result = nullptr;
+	for (CCustomObject* Object : m_Objects)
+	{
+		const char* Name = Object->GetName();
+		if (!Name || !*Name || xr_strcmp(Name, " ") == 0)
+		{
+			const char* ClassName = Scene->GetOTool(Object->FClassID)->ClassName();
+			Msg("! Fixing empty object name for class %s", ClassName);
+			Object->SetName(ClassName);
+			Name = Object->GetName();
+		}
 
-    xr_parallel_foreach
-    (
-        m_Objects.begin(), m_Objects.end(),
-        [&](CCustomObject* CO)
-        {
-            if (bFound)
-            {
-                return;
-            }
+		if (Object != pass && xr_strcmp(Name, name) == 0)
+		{
+			return Object;
+		}
+	}
 
-            shared_str _name = CO->GetName();
-
-            if (!_name || _name == "" || _name == " ")
-            {
-                Msg("!!! Error _name = %s, %s, %s", Scene->GetOTool(CO->FClassID)->ClassName(), CO->GetName(), CO->FName.c_str());
-                Msg("!!! Try FIX name");
-                CO->SetName(Scene->GetOTool(CO->FClassID)->ClassName());
-                _name = CO->GetName();
-            }
-
-            R_ASSERT3(_name, "Invalid object name, position:", (std::to_string(CO->GetPosition().x) + ", " + std::to_string(CO->GetPosition().y) + ", " + std::to_string(CO->GetPosition().z)).c_str());
-            if ((pass != CO) && (0 == strcmp(*_name, name)))
-            {
-                Result = CO;
-                bFound = true;
-            }
-        }
-    );
-
-    return Result;
+	return nullptr;
 }
 
 void setEditable(PropItemVec& items, u32 start_idx, bool bEditableTool, bool bObjectInGroup, bool bObjectInGroupUnique)

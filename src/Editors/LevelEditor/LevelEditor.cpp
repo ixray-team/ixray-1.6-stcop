@@ -210,6 +210,7 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, char* pCmdLin
 				SDL_WindowID MainWndID = SDL_GetWindowID(g_AppInfo.Window);
 				if (Event.window.windowID == MainWndID)
 				{
+					LUI->LoaderEvent.wait();
 					GContentView->Destroy();
 					NeedExit = true;
 				}

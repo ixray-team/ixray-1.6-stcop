@@ -26,7 +26,8 @@ void XRay::Editor::HeightmapUtils::GenerateMeshByHeightmap(const SHeightMap& Hei
 	const float StepHM = SizeHM / (Width - 1);
 	constexpr float HalfHM = SizeHM / 2.0f;
 
-	xr_vector<bool> IsHoleVertex(Width * Height, false);
+	// Adjacent rows can share a storage word in vector<bool>.
+	xr_vector<u8> IsHoleVertex(Width * Height, 0);
 
 	// Параллельное заполнение вершин
 	xr_parallel_for(u32(0), Height, [&](u32 z) 

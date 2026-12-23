@@ -719,17 +719,19 @@ void UIMainMenuForm::Draw()
 		ImGui::SetCursorPosX(ImGui::GetWindowWidth() - 405);
 		ImGui::SetCursorPosY(4);
 
-		if (UI->IsLoading)
+		float Percent;
+		xr_string Status;
+		if (UI->GetProgress(Percent, Status))
 		{
 			ImGui::SetNextWindowBgAlpha(0);
 			if (ImGui::BeginChild("##renderloader", {255, 22}, true))
 			{
-				ImGui::ProgressBar(UI->ProgressStatus / 100.f, {250, 22});
+				ImGui::ProgressBar(Percent / 100.f, {250, 22});
 				ImGui::SameLine();
 
-				const float TextSize = ImGui::CalcTextSize(UI->ProgressStatusName.c_str()).x;
+				const float TextSize = ImGui::CalcTextSize(Status.c_str()).x;
 				ImGui::SetCursorPosX(ImGui::GetCursorPosX() - 255 + (125 - (TextSize / 2)));
-				ImGui::Text(UI->ProgressStatusName.c_str());
+				ImGui::TextUnformatted(Status.c_str());
 			}
 			ImGui::EndChild();
 		}

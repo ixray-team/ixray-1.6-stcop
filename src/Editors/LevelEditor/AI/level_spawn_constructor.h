@@ -88,9 +88,7 @@ public:
 			bool						update								();
 	IC		CGameSpawnConstructor		&game_spawn_constructor				() const;
 private:
-	static void					ThreadGenerateArtefactSpawnPositionStartup(void* args);
-	void						generate_artefact_spawn_positions_worker();
-	volatile UINT32				m_generate_artefact_spawn_positions_worker_counter;
+	void GenerateArtefactSpawnPositions(CSE_ALifeObject* Object);
 	xrCriticalSection			m_generate_artefact_spawn_positions_worker_mutex;
 };
 

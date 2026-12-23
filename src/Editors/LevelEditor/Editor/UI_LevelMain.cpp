@@ -1427,7 +1427,7 @@ void CLevelMain::ShowContextMenu(int cls)
 
 void CLevelMain::ResetStatus()
 {
-	UI->ProgressStatusName.clear();
+	SetProgressStatus("");
 }
 
 void CLevelMain::SetStatus(const char* s, bool bOutLog)
@@ -1437,7 +1437,7 @@ void CLevelMain::SetStatus(const char* s, bool bOutLog)
 	if (bOutLog && s && s[0])
 		ELog.Msg(mtInformation, s);
 
-	UI->ProgressStatusName = s;
+	SetProgressStatus(s);
 }
 
 void CLevelMain::RealQuit()

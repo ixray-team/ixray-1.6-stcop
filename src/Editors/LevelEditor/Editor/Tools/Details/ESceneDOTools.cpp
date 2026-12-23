@@ -54,6 +54,7 @@ void EDetailManager::ClearColorIndices()
 }
 void EDetailManager::ClearSlots()
 {
+	Device.details_task.wait();
     ZeroMemory			(&dtH,sizeof(DetailHeader));
     xr_free				(dtSlots);
 	m_Selected.clear	();
@@ -66,6 +67,7 @@ void EDetailManager::ClearBase()
 }
 void EDetailManager::Clear(bool bSpecific)
 {
+	Device.details_task.wait();
 	ps_current_detail_density = DefaultDetailDensity;
 	ClearBase			();
 	ClearColorIndices	();
@@ -148,6 +150,7 @@ void EDetailManager::OnDeviceCreate()
 
 void EDetailManager::OnDeviceDestroy()
 {
+	Device.details_task.wait();
 	// base texture
     m_Base.DestroyShader();
 	// detail objects
@@ -278,6 +281,7 @@ bool EDetailManager::LoadColorIndices(IReader& F)
 
 bool EDetailManager::LoadLTX(CInifile& ini)
 {
+	Device.details_task.wait();
     IsLoaded = false;
 
     inherited::LoadLTX(ini);
@@ -564,6 +568,7 @@ void EDetailManager::SaveLTX(CInifile& ini, int id)
 
 bool EDetailManager::LoadStream(IReader& F)
 {
+	Device.details_task.wait();
     IsLoaded = false;
 	inherited::LoadStream	(F);
 

@@ -2,8 +2,6 @@
 #include "../../Editor/Utils/TerrainGarbageGenerator.h"
 #include "IconsFontAwesome6.h"
 
-static xr_atomic_bool RefreshInProgress;
-
 UIObjectTool::UIObjectTool()
 {
 	m_selPercent = 0.f;
@@ -14,7 +12,7 @@ UIObjectTool::UIObjectTool()
 	m_Selection = false;
 	m_RealTexture = nullptr;
 	m_RemoveTexture = nullptr;
-	m_ObjectList = new UIItemListForm();
+	m_ObjectList = xr_make_unique<UIItemListForm>();
 	m_ObjectList->SetOnItemFocusedEvent({this, &UIObjectTool::OnItemFocused});
 	m_TextureNull.create("ed\\ed_nodata");
 	m_TextureNull->Load();
@@ -29,9 +27,9 @@ UIObjectTool::UIObjectTool()
 
 UIObjectTool::~UIObjectTool()
 {
-	while (RefreshInProgress)
+	if (RefreshTask.valid())
 	{
-		std::this_thread::yield();
+		RefreshTask.wait();
 	}
 
 	m_RemoveTexture.destroy();
@@ -39,7 +37,6 @@ UIObjectTool::~UIObjectTool()
 
 	xr_delete(m_Props);
 	m_TextureNull.destroy();
-	xr_delete(m_ObjectList);
 }
 
 
@@ -393,12 +390,17 @@ void UIObjectTool::LoadFromFile(xr_string& Outfile)
 
 void UIObjectTool::DrawObjectsList()
 {
+	if (RefreshTask.valid() && RefreshTask.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+	{
+		FinishRefresh();
+	}
+
 	if (!bDrawList)
 		return;
 
 	if (ImGui::Begin("Edit Group Items", &bDrawList))
 	{
-		if (!RefreshInProgress)
+		if (!RefreshTask.valid())
 		{
 			//if (ImGui::BeginChild("Props"))
 			{
@@ -425,42 +427,37 @@ void UIObjectTool::DrawObjectsList()
 
 void UIObjectTool::RefreshList()
 {
-	if (RefreshInProgress)
+	if (RefreshTask.valid())
+	{
 		return;
+	}
 
 	string_path ObjectPath = {};
-
 	FS.update_path(ObjectPath, _objects_, "");
 	FS.rescan_path(ObjectPath, true);
 
-	std::thread refreshThread(&UIObjectTool::RefreshListInternal, this);
-	refreshThread.detach();
+	// Build a separate tree without callbacks or references to the live form.
+	FS_FileSet Files;
+	Lib.GetObjects(Files);
+	RefreshTask = std::async(std::launch::async, [Files = std::move(Files)]()
+	{
+		auto List = xr_make_unique<UIItemListForm>();
+		ListItemsVec Items;
+		for (const auto& File : Files)
+		{
+			LHelper().CreateItem(Items, File.name.c_str(), 0, ListItem::flDrawThumbnail, 0);
+		}
+		List->AssignItems(Items);
+		return List;
+	});
 }
 
-void UIObjectTool::RefreshListInternal()
+void UIObjectTool::FinishRefresh()
 {
-	RefreshInProgress = true;
-
-	ListItemsVec items;
-	FS_FileSet lst;
-	
-	if (Lib.GetObjects(lst)) 
-	{
-		FS_FileSetIt	it = lst.begin();
-		FS_FileSetIt	_E = lst.end();
-		for (; it != _E; it++) {
-			xr_string fn;
-			ListItem* I = LHelper().CreateItem(items, it->name.c_str(), 0, ListItem::flDrawThumbnail, 0);
-		}
-	}
-	if (m_RealTexture)
-		m_RemoveTexture = m_RealTexture;
-
-	m_RealTexture = nullptr;
-	m_Props->ClearProperties();
-	m_ObjectList->AssignItems(items);
-
-	RefreshInProgress = false;
+	auto List = RefreshTask.get();
+	List->SetOnItemFocusedEvent({this, &UIObjectTool::OnItemFocused});
+	OnItemFocused(nullptr);
+	m_ObjectList = std::move(List);
 }
 
 void UIObjectTool::OnDrawUI()
@@ -473,6 +470,10 @@ void UIObjectTool::OnDrawUI()
 		{
 			if (change)
 			{
+				if (RefreshTask.valid())
+				{
+					FinishRefresh();
+				}
 				m_ObjectList->SelectItem(lst.c_str());
 			}
 			m_Selection = false;

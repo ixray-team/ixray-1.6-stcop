@@ -1,4 +1,6 @@
 #pragma once
+#include <future>
+
 class ESceneObjectTool;
 
 class UIObjectTool :
@@ -21,7 +23,7 @@ public:
 	ESceneObjectTool* ParentTools;
 
 private:
-	void RefreshListInternal();
+	void FinishRefresh();
 	void OnItemFocused(ListItem*item);
 	void SelByRefObject(bool flag);
 	void MultiSelByRefObject(bool flag);
@@ -30,7 +32,8 @@ private:
 	void LoadFromFile(xr_string& Outfile);
 
 private:
-	UIItemListForm* m_ObjectList;
+	xr_unique_ptr<UIItemListForm> m_ObjectList;
+	std::future<xr_unique_ptr<UIItemListForm>> RefreshTask;
 	UIPropertiesForm* m_Props;
 
 	bool m_MultiAppend;
