@@ -1,5 +1,5 @@
 #requires -Version 7.0
-# Run real editors against disposable SDK workspaces. Level and Actor Editors also support Call of Pripyat.
+# Run real editors against disposable SDK workspaces. Level, Actor and Particle Editors also support Call of Pripyat.
 # Requires PowerShell 7 on Windows, an interactive desktop and a built editor configuration.
 # Example: pwsh -File util/test-editors.ps1 -SdkRoot D:\Editors\soc\level_editor
 # Example: pwsh -File util/test-editors.ps1 -SdkRoot D:\Editors\cop\editors -Mode Monkey -Steps 2500
@@ -22,8 +22,8 @@ param(
 $ErrorActionPreference = 'Stop'
 if ($Mode -eq 'Monkey') {
     if (!$PSBoundParameters.ContainsKey('Editor')) { $Editor = @('ActorEditor') }
-    if ($Editor | Where-Object { $_ -notin 'ActorEditor','LevelEditor' }) {
-        throw 'Monkey mode supports LevelEditor and ActorEditor'
+    if ($Editor | Where-Object { $_ -notin 'ActorEditor','LevelEditor','ParticlesEditor' }) {
+        throw 'Monkey mode supports LevelEditor, ActorEditor and ParticlesEditor'
     }
 }
 $SdkRoot = (Resolve-Path -LiteralPath $SdkRoot).Path
@@ -106,11 +106,16 @@ function Initialize-ActorWorkspace([string]$Path) {
     }
 }
 
-function Get-ActorCoverage([string[]]$Events) {
-    $source = Get-Content -LiteralPath "$PSScriptRoot/../src/Editors/ActorEditor/UI_ActorMain.cpp" -Raw
+function Get-EditorCommands([string]$SourceFile) {
+    $source = Get-Content -LiteralPath "$PSScriptRoot/../src/Editors/$SourceFile" -Raw
     $pattern = '(?m)^\s*REGISTER_(?:SUB_)?CMD_[A-Z]+\s*\(\s*(COMMAND_\w+)'
     $registered = @([regex]::Matches($source, $pattern) | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
-    if (!$registered.Count) { throw 'Actor command registry is empty' }
+    if (!$registered.Count) { throw "No commands in $SourceFile" }
+    return $registered
+}
+
+function Get-ActorCoverage([string[]]$Events) {
+    $registered = @(Get-EditorCommands 'ActorEditor/UI_ActorMain.cpp')
     $invoked = @($Events -match '\] COVER COMMAND_' | ForEach-Object { ($_ -split ' ')[-1] })
     $stubs = @($Events -match '\] STUB COMMAND_SHOW_CLIPMAKER$' | ForEach-Object { 'COMMAND_SHOW_CLIPMAKER' })
     $covered = @($registered | Where-Object { $_ -in $invoked })
@@ -138,6 +143,22 @@ function Get-LevelCoverage([string[]]$Events) {
     }
 }
 
+function Get-ParticleCoverage([string[]]$Events) {
+    $commands = @(Get-EditorCommands 'ParticleEditor/UI_ParticleMain.cpp')
+    $source = Get-Content -LiteralPath "$PSScriptRoot/../src/Editors/ParticleEditor/ParticleEffectActionsImpl.cpp" -Raw
+    $table = [regex]::Match($source, '(?s)xr_token2\s+actions_token_impl\s*\[\]\s*=\s*\{(.+?)\};').Groups[1].Value
+    $actions = @([regex]::Matches($table, '(?m)^\s*\{\s*"([^"]+)"') | ForEach-Object { "Action.$($_.Groups[1].Value)" })
+    if (!$actions.Count) { throw 'Particle action registry is empty' }
+    $registered = $commands + $actions
+    $covered = @($Events -match '\] COVER ' | ForEach-Object { $_ -replace '^.*\] COVER ', '' } | Sort-Object -Unique)
+    [PSCustomObject]@{
+        Registered = $registered.Count
+        Covered = $covered
+        Missing = @($registered | Where-Object { $_ -notin $covered })
+        Unexpected = @($covered | Where-Object { $_ -notin $registered })
+    }
+}
+
 function Invoke-EditorTest([string]$Name, [int]$Iteration) {
     $workspace = $root
     $options = "-editor $option -fsltx fs.ltx -silent_error_mode"
@@ -150,6 +171,12 @@ function Invoke-EditorTest([string]$Name, [int]$Iteration) {
     if ($Name -eq 'LevelEditor') {
         $options += " -level_seed $Seed -level_steps $Steps -level_cycles $Cycles -level_budget $MemoryLimitMB"
         if ($Mode -eq 'Monkey') { $options += ' -level_monkey' }
+    }
+    if ($Name -eq 'ParticlesEditor') {
+        $workspace = "$root/particles-$Iteration"
+        Initialize-SharedWorkspace $workspace @($Name)
+        $options += " -particles_seed $Seed -particles_steps $Steps -particles_cycles $Cycles -particles_budget $MemoryLimitMB"
+        if ($Mode -eq 'Monkey') { $options += ' -particles_monkey' }
     }
     $timer = [Diagnostics.Stopwatch]::StartNew()
     $process = Start-Process -FilePath "$BinDir/$Name.exe" -WorkingDirectory $workspace -WindowStyle Hidden -PassThru -ArgumentList $options
@@ -167,6 +194,9 @@ function Invoke-EditorTest([string]$Name, [int]$Iteration) {
 
     $logs = New-Item -ItemType Directory -Path "$root/$Name-$Iteration"
     $events = @()
+    if ($Name -eq 'ShaderEditor' -and (Test-Path -LiteralPath "$workspace/cube.png")) {
+        Move-Item -LiteralPath "$workspace/cube.png" -Destination $logs.FullName
+    }
     foreach ($file in Get-ChildItem -LiteralPath "$workspace/logs" -File) {
         if ($file.Extension -eq '.log') {
             if (Select-String -LiteralPath $file.FullName -Pattern '^FATAL ERROR|^\[error\]Expression' -Quiet) {
@@ -191,10 +221,18 @@ function Invoke-EditorTest([string]$Name, [int]$Iteration) {
     }
     $coverage = $null
     $metrics = $null
-    if ($Name -in 'ActorEditor','LevelEditor' -and $Mode -ne 'Smoke') {
-        $suite = if ($Name -eq 'LevelEditor') { 'Level' } else { 'Actor' }
+    if ($Name -eq 'ShaderEditor' -and ($events -notcontains '[EditorAutotest] PASS Shader.PreviewCube' -or
+        !(Test-Path -LiteralPath "$logs/cube.png"))) {
+        $events += '[EditorAutotest] FAIL Shader.CubeCapture'
+    }
+    if ($Name -in 'ActorEditor','LevelEditor','ParticlesEditor' -and $Mode -ne 'Smoke') {
+        $suite = $Name -replace 'Editor$', ''
         if ($Mode -ne 'Monkey') {
-            $coverage = if ($suite -eq 'Level') { Get-LevelCoverage $events } else { Get-ActorCoverage $events }
+            $coverage = switch ($suite) {
+                'Level' { Get-LevelCoverage $events }
+                'Particles' { Get-ParticleCoverage $events }
+                'Actor' { Get-ActorCoverage $events }
+            }
             if ($coverage.Missing.Count -or $coverage.Unexpected.Count) {
                 $events += "[EditorAutotest] FAIL $suite.Coverage missing=$($coverage.Missing -join ',') unexpected=$($coverage.Unexpected -join ',')"
             }
@@ -236,14 +274,14 @@ function Invoke-EditorTest([string]$Name, [int]$Iteration) {
     }
 }
 
-function Initialize-SharedWorkspace {
+function Initialize-SharedWorkspace([string]$Root, [string[]]$Editors) {
     foreach ($dir in 'logs','gamedata/levels','gamedata/spawns','temp','_appdata_ixray_','rawdata/levels','import','savedgames') {
         New-Item -ItemType Directory -Path "$root/$dir" | Out-Null
     }
     Copy-Item -Path "$SdkRoot/fs*.ltx" -Destination $root
     Initialize-EditorResources $root
     Get-ChildItem -LiteralPath "$SdkRoot/gamedata" -File | Copy-Item -Destination "$root/gamedata"
-    if ($Editor -contains 'LevelEditor') {
+    if ($Editors -contains 'LevelEditor') {
         $map = if (Test-Path -LiteralPath "$SdkRoot/rawdata/levels/zaton.level") { 'zaton' } else { 'l01_escape' }
         Copy-Item -LiteralPath "$SdkRoot/rawdata/levels/$map.level","$SdkRoot/rawdata/levels/$map" -Destination "$root/rawdata/levels" -Recurse
         if ($map -eq 'zaton') {
@@ -252,7 +290,7 @@ function Initialize-SharedWorkspace {
         $script:scene = @(Get-SceneSnapshot)
     }
 
-    if ($Editor -contains 'ParticlesEditor') {
+    if ($Editors -contains 'ParticlesEditor') {
         Copy-Item -LiteralPath "$PSScriptRoot/../gamedata_soc/particles" -Destination "$root/rawdata" -Recurse
     }
 
@@ -274,8 +312,9 @@ try {
     if ($fs -match '(?m)^\s*\$[^=]+=[^;\r\n]*(?:[A-Za-z]:[\\/]|\\\\|\.\.[\\/])') {
         throw 'Expected a relative SDK fs.ltx'
     }
-    if ($Editor.Count -ne 1 -or $Editor[0] -ne 'ActorEditor') {
-        Initialize-SharedWorkspace
+    $shared = @($Editor | Where-Object { $_ -notin 'ActorEditor','ParticlesEditor' })
+    if ($shared.Count) {
+        Initialize-SharedWorkspace $root $shared
     }
 
     for ($iteration = 1; $iteration -le $repeat; ++$iteration) {

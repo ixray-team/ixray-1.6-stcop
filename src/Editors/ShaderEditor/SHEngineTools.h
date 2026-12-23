@@ -121,6 +121,13 @@ friend class TfrmShaderProperties;
     bool  			OnPreviewObjectRefChange(PropValue* sender, u32& edit_val); 
     void  			OnPreviewObjectRefChange(const char*name);
 public:
+	CEditableObject* SelectPreview(EPreviewObj Type)
+	{
+		m_PreviewObjectType = Type;
+		OnPreviewObjectRefChange(nullptr, m_PreviewObjectType);
+		return m_PreviewObject;
+	}
+
 	CMemoryWriter			m_RenderShaders;
 
     IBlender*				m_CurrentBlender;

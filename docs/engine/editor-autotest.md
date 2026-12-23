@@ -14,13 +14,12 @@ pwsh -File util/test-editors.ps1 -SdkRoot $Sdk -Editor LevelEditor -Mode Stress 
 
 Use `-BinDir` for another build. The default timeout is 300 seconds per
 process. Override it with `-TimeoutSeconds`. The default mode is `Regression`.
-`Stress` repeats the regression suite in fresh processes. Level Editor and Actor
-Editor also run repeated operations within each process.
+`Stress` repeats the regression suite in fresh processes. Level, Actor and Particle
+Editors also run repeated operations within each process.
 
 ## Inputs and results
 
-Use relative paths in `fs.ltx`. Level Editor and Actor Editor accept either
-the Shadow of Chernobyl SDK or the Call of Pripyat SDK.
+Use relative paths in `fs.ltx`. The four editors accept either the Shadow of Chernobyl SDK or the Call of Pripyat SDK.
 Each run creates a workspace in `build/editor-autotest`. It copies the level,
 packed libraries and editable particle fixtures. Preferences and exports stay
 local to that run. The launcher shares large asset directories through temporary
@@ -39,8 +38,8 @@ hashes. Timeouts and crashes fail the run even after all checks have passed.
 | --- | --- | --- |
 | Level | Load `zaton` or `l01_escape`, select and deselect visible paths and scene objects, verify Object List rows | Edit Mode tools, undo/redo, randomized actions, memory growth, duplicate names, concurrent batch errors and progress, pending tree refresh, heightmap holes, detail cleanup, PIE artefact positions, portal rebuild, shutdown with unsaved environment modifiers |
 | Actor | Open a static model and check geometry | File history, import and export, preview, LOD, motion and bone tools, physics, randomized actions and memory growth |
-| Particles | Validate editable effects and groups from `gamedata_soc/particles` | Play, stop, reload, check TargetColor layouts 0 and 1, import SDK `particles.xr` |
-| Shader | Populate the active library | Switch through all five libraries and compare list sizes across refreshes |
+| Particles | Validate editable effects and groups, load and clear a preview object | Editor commands, particle actions, effects, groups, animation curves, library imports and exports, Monkey and memory checks |
+| Shader | Populate the active library and verify the preview cube | Switch through all five libraries and compare list sizes across refreshes |
 
 The level batch error check deliberately logs synthetic errors through a local
 `CLog`. It leaves the editor's global error flag intact. The particle import
@@ -94,8 +93,57 @@ Stress include the same checks and add the full map tests.
 After six warm-up cycles each memory sample follows model loading, waypoint
 and shape serialization, duplication, Object List refresh, undo snapshot, scene
 reset and history cleanup. See `[LevelMemory]` in the log and `Memory` in
-`results.json`. Both editors use the thresholds and median windows described
+`results.json`. All three stress suites use the thresholds and median windows described
 under Memory checks below.
+
+## Particle Editor
+
+```powershell
+$Sdk = 'D:\Editors\cop\editors'
+pwsh -File util/test-editors.ps1 -SdkRoot $Sdk -Editor ParticlesEditor
+pwsh -File util/test-editors.ps1 -SdkRoot $Sdk -Editor ParticlesEditor -Mode Monkey -Seed 75001 -Steps 10000 -Cycles 10000 -MemoryLimitMB 4
+pwsh -File util/test-editors.ps1 -SdkRoot $Sdk -Editor ParticlesEditor -Mode Stress -Iterations 3
+```
+
+Each process uses a fresh `particles-<iteration>` workspace. Save, backup and
+reload use editable files copied from `gamedata_soc/particles`. The packed
+round trip uses `gamedata/autotest.xr`. A separate import opens the SDK copy
+of `particles.xr`.
+
+Regression and Stress compare `COVER` events with the 12 commands registered
+in `UI_ParticleMain.cpp` and the 38 action entries in `actions_token_impl`.
+Each action goes through binary save, load, byte comparison and compilation
+with a runtime ID check. Separate fixtures exercise both legacy TargetColor
+layouts, playback, action ordering, import, rename, deletion, group creation,
+references, cloning, compaction, animation curve interpolation and list filters.
+These counts cover the two registries. Dialog interaction, shared editor menus
+and every possible combination of action parameters are outside this metric.
+
+Group creation adds a single enabled slot referencing the selected effect.
+The group name appends `_group` and a name conflict cancels creation.
+Jump to Item follows the first reference in the list.
+
+Monkey replays a seeded sequence of playback, selection, edits and preview
+changes. See `[ParticleMonkey]` in the log. Each measured cycle loads a preview
+model, plays an effect and a group, clears the selection and drains deferred
+model deletion. See `[ParticlesMemory]` and the memory thresholds below.
+
+## Shader Editor preview
+
+```powershell
+pwsh -File util/test-editors.ps1 -SdkRoot 'D:\Editors\cop\editors' -Editor ShaderEditor
+```
+
+The engine shader tool renders the SDK's `editor\ShaderTest_Box` with
+`default` from six orthographic directions. The test reads back GPU frames
+with and without the model, checks the silhouette and samples 64 points
+per face. Ray hits supply the mesh UVs for looking up `$shadertest.dds`.
+At least 56 points per face must match within a two-pixel neighborhood
+and a summed RGB difference below 65. The test also switches to the
+fallback shader, restores `default` and checks that clearing the preview
+restores the background. The runner saves `ShaderEditor-<iteration>/cube.png`
+with the six views in camera direction order +X, -X, +Y, -Y, +Z, -Z.
+This is a reference material test. It does not render every library entry.
 
 ## Actor Editor
 
@@ -146,4 +194,6 @@ process private bytes and Windows handle count after clearing. The `Memory`
 report compares medians of the last and first three samples. Growth above
 `-MemoryLimitMB` (default 16 MiB) or four handles fails the test. Longer runs
 with a lower budget can expose smaller leaks. Caches can also cause growth.
+The three stress suites write sample logs after measurement so the UI log
+retains no new sample messages during the measurement window.
 This check cannot prove leak freedom or identify allocation sites.

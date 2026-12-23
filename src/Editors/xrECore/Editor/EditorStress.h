@@ -48,21 +48,21 @@ namespace EditorAutotest
 			}
 		}
 		// Compare equal idle states. Median windows tolerate a single transient spike.
-		Platform::ProcessMetrics First[3], Last[3];
-		for (u32 I = 0; I < Cycles; ++I)
+		// The UI retains log messages. Buffer samples before measuring and log them afterwards.
+		xr_vector<Platform::ProcessMetrics> Samples(Cycles);
+		for (auto& Sample : Samples)
 		{
-			Platform::ProcessMetrics Sample;
 			if (!MemoryCycle() || !Sample.Sample())
 			{
 				return false;
 			}
-			if (I < 3)
-			{
-				First[I] = Sample;
-			}
-			Last[I % 3] = Sample;
-			Msg("[%sMemory] cycle=%u private=%llu handles=%lu", Editor, I + 1, Sample.PrivateBytes, Sample.Handles);
 		}
+		for (u32 I = 0; I < Cycles; ++I)
+		{
+			Msg("[%sMemory] cycle=%u private=%llu handles=%lu", Editor, I + 1, Samples[I].PrivateBytes, Samples[I].Handles);
+		}
+		const auto* First = Samples.data();
+		const auto* Last = First + Cycles - 3;
 		const s64 Bytes = Median(Last[0].PrivateBytes, Last[1].PrivateBytes, Last[2].PrivateBytes) -
 			Median(First[0].PrivateBytes, First[1].PrivateBytes, First[2].PrivateBytes);
 		const s64 Handles = Median(Last[0].Handles, Last[1].Handles, Last[2].Handles) -
