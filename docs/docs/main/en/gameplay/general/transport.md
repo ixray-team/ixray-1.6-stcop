@@ -210,6 +210,54 @@ name = "niva" ; Car name (Supports text sections)
 icon = ui_npc_monster_pseudodog ; car icon
 ```
 
+## Visual tracks
+
+Include each track in the vehicle skeleton. In the bind pose, lay out the links at a uniform pitch along model +Z. Keep their X coordinate on the intended side of the vehicle and face the inside of the belt toward +Y. Place each link bone at its trailing pin.
+
+Create a `track_left` parent with direct children named `track_left_1`, `track_left_2` and so on without gaps. Leave these bones without collision shapes. Order the track branch after the wheels in skeleton traversal. Each bone moves its entire section as one piece. Give each shoe a separate bone if it needs to articulate independently.
+
+```ini
+[car_definition]
+tracks = track_left
+
+[track_left]
+drive_wheel = back_left_wheel
+wheels = back_left_wheel, back_left_down_wheel2, back_left_down_wheel, front_left_down_wheel2, front_left_down_wheel, front_left_wheel, back_left_up_wheel, front_left_up_wheel
+offset = -0.051
+drive_teeth = 13
+drive_phase = -7.4
+links_per_bone = 2
+```
+
+- List all wheels on one side in `wheels`, including the return rollers and `drive_wheel`. All must be registered vehicle wheels. The common `offset` adds to their collision radii in metres. Increasing it lowers the bottom run deeper into the ground.
+- If `drive_teeth` is zero or omitted, belt speed follows the rotation and physical radius of `drive_wheel`. For a sprocket specify its tooth count and the number of shoes per bone in `links_per_bone` (default 1). Tooth count must exceed twice the shoes per bone.
+- Each tooth advances one shoe. Shoe pitch and tooth count determine the sprocket pitch radius independently of the collision shape and `offset`. The sprocket must extend beyond the other wheels along the vehicle. Set `drive_phase` in degrees from the outermost point of the sprocket to the first pin at bind pose. Positive angles shift the bottom run toward +Z. The default is 0.
+- Belt length equals pitch times link count. Excess length adds sag to the upper run. A short belt stretches lengthwise. Vehicle physics and collisions remain unchanged.
+- For the other side add the `track_right` branch, a `[track_right]` section with the right wheels, and set `tracks = track_left, track_right`. Omitting `tracks` disables the feature. Look for `[car_tracks]` in the log to diagnose setup errors.
+
+## Skid steering
+
+Set `track_drive = true` in `[car_definition]` to couple the driven wheels on each side. Coupling defaults to off and works even with `track_turn_factor = 0`. Include return rollers in `driving_wheels` if they should follow the belt. All driven wheels must attach to the same chassis. Wheel inertia determines the shared belt speed on each side, including while airborne, braking or coasting. Smaller rollers spin faster.
+
+Ordinary rollers use their current collision radius. One revolution of a toothed sprocket advances the belt by tooth count times shoe pitch, independently of visual `offset`. If only one visual belt exists, a wheel within 1 cm of the reflected sprocket position inherits its gearing. Configure both visual belts for different sprockets.
+
+Skid steering works independently of visual tracks. List each driven wheel on both sides once in `driving_wheels`. A conventional tracked tractor can omit `steering_wheels`. The wheel bone's bind-pose X coordinate determines the side. Negative X denotes the left side, positive X the right. Centreline wheels keep their normal speed.
+
+```ini
+[car_definition]
+track_drive = true
+track_turn_factor = 0.7
+steering_speed = 0.53
+```
+
+With `track_drive = true` and the engine running, steering actively brakes the inside belt under power and while coasting, including in reverse. Braking starts on the first physics step if belt speed exceeds the current limit. Releasing the key or changing sides releases the previous steering brake. On a direction change the other brake ramps up from zero.
+
+At full steering, `track_turn_factor = 0.7` limits the inside belt to 30% of the outside speed. A value of `1` stops the inside belt. Under power the service brake torque of wheels in `breaking_wheels` helps hold the stopped belt. The chassis can still slide on slippery surfaces. With `track_drive` off, steering only reduces the motor speed target under power. Zero or an omitted `track_turn_factor` disables skid steering.
+
+Steering uses the shared outside belt speed when coupling is active. Without coupling the outside speed is the mean surface speed of driven wheels with recent ground contact and no detected wheelspin. If none qualify, the vehicle's longitudinal speed is used. For skid steering, `steering_speed` sets the duration in seconds from centre to full steering or back. Service brakes and the handbrake retain priority.
+
+With `track_drive = true`, steering redistributes drive torque under power. At full steering with `track_turn_factor = 0.7`, the outside receives 170% of its normal drive torque and the inside receives 30%. At `1` the split is 200% and 0%. Brake torque is independent. The boost ramps up with steering and ends on key release. Reverse uses the same multipliers.
+
 ## Traction and Wheel Slip
 The wheel states `buxe` (wheelspin), `slide` (sliding) and `breaking` (locking) are configured in the car section of `vehicles.ltx` with existing keys. There are no new keys; `0` disables the matching state and leaves the wheel with its normal grip:
 

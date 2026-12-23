@@ -1795,6 +1795,20 @@ SELFTEST(script_engine_ownership, true)
 	return true;
 }
 
+bool ValidateTrackDriveForTest();
+
+SELFTEST(physics_track_drive, true)
+{
+	return ValidateTrackDriveForTest();
+}
+
+bool ValidateTrackSteeringForTest();
+
+SELFTEST(physics_track_steering, true)
+{
+	return ValidateTrackSteeringForTest();
+}
+
 #ifndef IXRAY_PHYSICS_BOX3D
 bool ValidateWheelContactForTest();
 

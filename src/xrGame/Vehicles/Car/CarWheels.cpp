@@ -15,6 +15,7 @@ collide::rq_result GetPickResult(Fvector pos, Fvector dir, float range, CObject*
 #include "../Include/xrRender/Kinematics.h"
 #include "ExtendedGeom.h"
 #include "MathUtilsOde.h"
+#include <cmath>
 
 // A wheel with zero health keeps its suspension but loses half of its grip.
 constexpr float BrokenWheelGripFactor = 0.5f;
@@ -1344,6 +1345,183 @@ void CCar::SWheel::RestoreNetState(const CSE_ALifeCar::SWheelState& a_state, boo
 		tire_drive_damaged.stop();
 }
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+namespace CarTrackSteering
+{
+	// A full sweep from centre to either side takes steering_speed seconds.
+	float Advance(float Current, float Target, float Step, float Duration)
+	{
+		const float Change = Duration > EPS ? Step / Duration : 2.f;
+		// Avoid deferring a full lock by one step due to accumulated roundoff.
+		const float Delta = Target - Current;
+		return std::abs(Delta) <= Change + EPS ? Target : Current + std::copysign(Change, Delta);
+	}
+
+	float DriveTorque(float BaseTorque, float Side, float SteeringBrake)
+	{
+		// Transfer the inside share to the outside, independently of gear direction.
+		return BaseTorque * (1.f - Side * SteeringBrake);
+	}
+
+	float MotorTarget(float Normal, float Radius, float SideInput, float OuterSpeed, float Factor)
+	{
+		if (SideInput <= 0.f || Radius <= EPS || Factor <= 0.f)
+		{
+			return Normal;
+		}
+
+		// Compare linear speeds across different wheel sizes. Preserve both
+		// the gear sign and the mirrored hinge direction on the inner side.
+		const float FullTurn = std::min(std::abs(Normal), OuterSpeed / Radius) * (1.f - Factor);
+		return std::copysign(std::lerp(std::abs(Normal), FullTurn, SideInput), Normal);
+	}
+}
+
+#if defined(IXRAY_UNIT_TEST)
+bool ValidateTrackSteeringForTest()
+{
+	using namespace CarTrackSteering;
+	for (const float Side : {-1.f, 1.f})
+	{
+		for (const float Amount : {0.f, 0.25f, 0.5f, 0.7f, 1.f})
+		{
+			const float Inner = DriveTorque(100.f, Side, Side * Amount);
+			const float Outer = DriveTorque(100.f, -Side, Side * Amount);
+			if (std::abs(Inner - (100.f - 100.f * Amount)) > EPS ||
+				std::abs(Outer - (100.f + 100.f * Amount)) > EPS ||
+				DriveTorque(100.f, 0.f, Side * Amount) != 100.f)
+			{
+				return false;
+			}
+		}
+	}
+	for (const int Frequency : { 50, 100, 150 })
+	{
+		const float Step = 1.f / float(Frequency);
+		float Input = 0.f;
+		for (int I = 0; I < Frequency / 5; ++I)
+		{
+			Input = Advance(Input, 1.f, Step, 0.5f);
+		}
+		if (std::abs(Input - 0.4f) > EPS)
+		{
+			return false;
+		}
+		for (int I = 0; I < Frequency / 5 + 1; ++I)
+		{
+			Input = Advance(Input, 0.f, Step, 0.5f);
+		}
+		if (Input != 0.f)
+		{
+			return false;
+		}
+		// The brake reaches its hold state on the first step at or after 0.53 s.
+		const int LockStep = (Frequency * 53 + 99) / 100;
+		for (int I = 1; I <= LockStep; ++I)
+		{
+			Input = Advance(Input, -1.f, Step, 0.53f);
+			if ((Input == -1.f) != (I == LockStep))
+			{
+				return false;
+			}
+		}
+	}
+
+	// At 4 m/s on the outside, the inside must target 1.2 m/s for
+	// either hinge orientation, in either gear direction and at both radii.
+	for (const float Sign : { -1.f, 1.f })
+	{
+		for (const float Radius : { 0.25f, 0.5f })
+		{
+			const float Normal = Sign * 8.f / Radius;
+			if (std::abs(MotorTarget(Normal, Radius, 1.f, 4.f, 0.7f) * Radius - Sign * 1.2f) > EPS ||
+				MotorTarget(Normal, Radius, -1.f, 4.f, 0.7f) != Normal ||
+				MotorTarget(Normal, Radius, 1.f, 4.f, 0.f) != Normal ||
+				MotorTarget(Normal, Radius, 1.f, 4.f, 1.f) != 0.f ||
+				MotorTarget(Normal, Radius, 1.f, 0.f, 0.7f) != 0.f ||
+				MotorTarget(Normal, Radius, 1.f, 20.f, 0.5f) != Normal * 0.5f)
+			{
+				return false;
+			}
+		}
+	}
+	return true;
+}
+#endif
+
+void CCar::AdvanceTrackSteering(float Step)
+{
+	const float Target = e_state_steer == right ? 1.f : (e_state_steer == left ? -1.f : 0.f);
+	if (TrackDrive && Target * TrackSteering < 0.f)
+	{
+		// Release the previous brake before ramping up the opposite one.
+		TrackSteering = 0.f;
+	}
+	TrackSteering = CarTrackSteering::Advance(TrackSteering, Target, Step, m_steering_speed);
+}
+
+float CCar::TrackSteeringBrake() const
+{
+	// Allow steering under power and on the overrun. Release the brake
+	// immediately when the key is released or the driver changes sides.
+	if (!TrackDrive || !b_engine_on || b_starting || brp || b_breaks || fwpbkp || (fwp && bkp))
+	{
+		return 0.f;
+	}
+	const bool Held = (e_state_steer == right && TrackSteering > 0.f) || (e_state_steer == left && TrackSteering < 0.f);
+	return Held ? TrackSteering * TrackTurnFactor : 0.f;
+}
+
+void CCar::UpdateTrackSteering()
+{
+	if (e_state_drive != drive || !b_engine_on || !b_clutch || b_starting || brp || b_breaks || fwpbkp)
+	{
+		return;
+	}
+
+	if (TrackDrive && TracksSynchronized)
+	{
+		TrackOuterSpeed = std::abs(TrackSpeeds[TrackSteering > 0.f ? 0 : 1]);
+	}
+	else
+	{
+		// Uncoupled return rollers can spin up to the gear limit.
+		// Only use recent ground contacts on the outside of the turn.
+		const u64 CurrentStep = physics_world()->StepsNum();
+		float Sum = 0.f;
+		u32 Count = 0;
+		for (const SWheelDrive& DriveWheel : m_driving_wheels)
+		{
+			SWheel& Wheel = *DriveWheel.pwheel;
+			const auto& Contact = Wheel.collision_params;
+			if (DriveWheel.TrackSide * TrackSteering >= 0.f || !Wheel.joint || !Wheel.joint->bActive ||
+				!Contact.traction || Contact.buxe || !Contact.contact_count || CurrentStep - Contact.contact_step > 2)
+			{
+				continue;
+			}
+			Sum += Wheel.GetSurfaceSpeed();
+			++Count;
+		}
+		TrackOuterSpeed = Count ? Sum / float(Count) : std::abs(GetVelocity().dotproduct(XFORM().k));
+	}
+
+	// Also restore the old inside wheels when crossing centre or releasing
+	// steering. The drive targets otherwise persist until the next gear change.
+	const float Brake = TracksSynchronized ? TrackSteeringBrake() : 0.f;
+	for (SWheelDrive& DriveWheel : m_driving_wheels)
+	{
+		DriveWheel.Drive();
+		if (Brake != 0.f && DriveWheel.TrackSide != 0.f)
+		{
+			// UpdatePower has already computed this step's torque, including
+			// gearing and differential. Holding a locked belt is separate.
+			SWheel& Wheel = *DriveWheel.pwheel;
+			Wheel.EngineTorque = CarTrackSteering::DriveTorque(Wheel.EngineTorque, DriveWheel.TrackSide, Brake);
+			const bool Locked = Brake * DriveWheel.TrackSide >= 1.f;
+			Wheel.ApplyDriveAxisTorque(Locked ? DriveWheel.TrackHoldTorque : Wheel.EngineTorque);
+		}
+	}
+}
+
 void CCar::SWheelDrive::Init()
 {
 	pwheel->Init();
@@ -1380,8 +1558,22 @@ void CCar::SWheelDrive::Drive()
 	if (pwheel->car->brp && pwheel->WheelFlags.test(SWheel::eWheelType::wheel_breaking))
 		return;
 
-	float cur_speed = pwheel->car->RefWheelMaxSpeed() / gear_factor;
-	pwheel->ApplyDriveAxisVel((pos_fvd*cur_speed)* pwheel->wheel_vel_factor);
+	const CCar& Car = *pwheel->car;
+	const float Speed = pwheel->car->RefWheelMaxSpeed() / gear_factor;
+	float MotorSpeed = pos_fvd * Speed * pwheel->wheel_vel_factor;
+	const float Brake = Car.TracksSynchronized ? TrackSide * Car.TrackSteeringBrake() : 0.f;
+	if (Brake > 0.f)
+	{
+		// Follow the same envelope as the belt impulse from the first step,
+		// even when the gear limit is far above the current road speed.
+		MotorSpeed = CarTrackSteering::MotorTarget(MotorSpeed, BeltRadius(), 1.f, Car.TrackOuterSpeed, Brake);
+	}
+	else if (Car.TrackTurnFactor > 0.f)
+	{
+		MotorSpeed = CarTrackSteering::MotorTarget(MotorSpeed, BeltRadius(),
+			TrackSide * Car.TrackSteering, Car.TrackOuterSpeed, Car.TrackTurnFactor);
+	}
+	pwheel->ApplyDriveAxisVel(MotorSpeed);
 }
 
 float CCar::SWheelDrive::ASpeedMaximum()

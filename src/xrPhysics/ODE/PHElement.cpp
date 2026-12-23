@@ -1720,6 +1720,19 @@ void CPHElement::SetBodyLocalAngularVel(const Fvector& Angular)
 	dBodySetAngularVel(m_body, Result[0], Result[1], Result[2]);
 }
 
+Fvector CPHElement::AngularImpulseResponse(const Fvector& Impulse) const
+{
+	if (!m_body || m_flags.test(flFixed))
+	{
+		return {0.f, 0.f, 0.f};
+	}
+	dVector3 Local, Delta, World;
+	dBodyVectorFromWorld(m_body, Impulse.x, Impulse.y, Impulse.z, Local);
+	dMULTIPLY0_331(Delta, m_body->invI, Local);
+	dBodyVectorToWorld(m_body, Delta[0], Delta[1], Delta[2], World);
+	return {World[0], World[1], World[2]};
+}
+
 void CPHElement::RotateBody(const Fvector& Axis, float Angle)
 {
 	if (m_body == nullptr)

@@ -1082,6 +1082,15 @@ void CPHElement::SetBodyLocalAngularVel(const Fvector& Angular)
 	B3_SAFE(b3Body_SetAngularVelocity(Body, B3Math::AngularToB3(World)));
 }
 
+Fvector CPHElement::AngularImpulseResponse(const Fvector& Impulse) const
+{
+	if (!b3Body_IsValid(Body) || Fixed)
+	{
+		return {0.f, 0.f, 0.f};
+	}
+	return B3Math::AngularFromB3(b3MulMV(b3Body_GetWorldInverseRotationalInertia(Body), B3Math::AngularToB3(Impulse)));
+}
+
 // Rodrigues in engine numbers, the space ODE rotates its bodies in (dQFromAxisAndAngle).
 void CPHElement::RotateBody(const Fvector& Axis, float Angle)
 {

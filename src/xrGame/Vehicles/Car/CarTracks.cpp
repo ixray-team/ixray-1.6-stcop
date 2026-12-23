@@ -1,0 +1,868 @@
+#include "StdAfx.h"
+#include "Vehicles/Car/Car.h"
+#include <algorithm>
+#include <array>
+#include <cmath>
+
+void CCar::InitTrackDrive()
+{
+	TrackSpins.clear();
+	TrackSpins.reserve(m_driving_wheels.size());
+	// Each physical wheel must contribute exactly once to the belt inertia.
+	for (auto It = m_driving_wheels.begin(); It != m_driving_wheels.end(); ++It)
+	{
+		if (std::any_of(m_driving_wheels.begin(), It, [&](const SWheelDrive& Other) { return Other.pwheel == It->pwheel; }))
+		{
+			Msg("! [car_tracks] Duplicate driving wheel on %s, disabling track_drive", cNameVisual().c_str());
+			TrackDrive = false;
+			return;
+		}
+	}
+	for (auto& Wheel : m_driving_wheels)
+	{
+		for (const SWheelBreak& Brake : m_breaking_wheels)
+		{
+			if (Brake.pwheel == Wheel.pwheel)
+			{
+				Wheel.TrackHoldTorque = 100000.f * Brake.break_torque;
+				break;
+			}
+		}
+		// The belt moves pitch * shoes per revolution. The pitch circle for
+		// the pins is slightly larger than this effective rolling radius.
+		const Fvector& Position = bones_bind_forms[Wheel.pwheel->bone_id].c;
+		for (const auto& Track : VisualTracks)
+		{
+			if (Track->BonesPerTurn <= 0.)
+			{
+				continue;
+			}
+			const bool Direct = Track->Drive == Wheel.pwheel->bone_id;
+			if (!Direct)
+			{
+				// A model may have only one rendered belt. Match only the
+				// reflected sprocket, never a roller on the same side.
+				Fvector Mirror = bones_bind_forms[Track->Drive].c;
+				Mirror.x = -Mirror.x;
+				if (VisualTracks.size() != 1 || Position.x * Mirror.x <= 0.f || Position.distance_to_sqr(Mirror) > 0.01f * 0.01f)
+				{
+					continue;
+				}
+			}
+			Wheel.SprocketRadius = float(Track->Pitch * Track->BonesPerTurn / (2. * PI));
+			if (Direct)
+			{
+				break;
+			}
+		}
+		if (Wheel.SprocketRadius > EPS && m_ref_radius > EPS)
+		{
+			Wheel.gear_factor = Wheel.SprocketRadius / m_ref_radius;
+			Wheel.pwheel->max_control_velocity = std::abs(Wheel.ASpeedMaximum());
+		}
+	}
+}
+
+bool CCar::SolveTrackDrive(xr_vector<STrackSpin>& Spins, const Fmatrix& InverseInertia, Fvector& Reaction, float (&Speeds)[2], float SteeringBrake)
+{
+	// An axial impulse changes the wheel's spin by impulse / inertia.
+	// Each massless belt has zero net linear impulse: sum(impulse / r) = 0.
+	struct SideData
+	{
+		float Mass = 0.f;
+		float Momentum = 0.f;
+		Fvector AxisSum{0.f, 0.f, 0.f};
+	};
+	SideData Sides[2];
+	for (const auto& Spin : Spins)
+	{
+		auto& Side = Sides[Spin.Side];
+		const float Weight = Spin.Inertia / Spin.Radius;
+		Side.Mass += Weight / Spin.Radius;
+		Side.Momentum += Weight * Spin.Rate;
+		Side.AxisSum.mad(Spin.Axis, Weight);
+	}
+	for (u32 I = 0; I < 2; ++I)
+	{
+		if (!(Sides[I].Mass > EPS_S))
+		{
+			return false;
+		}
+		Sides[I].AxisSum.mul(1.f / Sides[I].Mass);
+		Speeds[I] = Sides[I].Momentum / Sides[I].Mass;
+	}
+
+	// Solve the three components of the common chassis reaction together.
+	// Eliminating both belt speeds leaves (Id + invI * K) * deltaW = invI * J.
+	// K is the sum of the inertia-weighted outer products of the centred axes.
+	Fmatrix K;
+	K.identity();
+	K.i.set(0.f, 0.f, 0.f);
+	K.j.set(0.f, 0.f, 0.f);
+	K.k.set(0.f, 0.f, 0.f);
+	Fvector Impulse{0.f, 0.f, 0.f};
+	for (const auto& Spin : Spins)
+	{
+		Fvector Axis;
+		Axis.mad(Spin.Axis, Sides[Spin.Side].AxisSum, -1.f / Spin.Radius);
+		K.i.mad(Axis, Spin.Inertia * Axis.x);
+		K.j.mad(Axis, Spin.Inertia * Axis.y);
+		K.k.mad(Axis, Spin.Inertia * Axis.z);
+		Impulse.mad(Spin.Axis, Spin.Inertia * (Spin.Rate - Speeds[Spin.Side] / Spin.Radius));
+	}
+
+	InverseInertia.transform_dir(K.i);
+	InverseInertia.transform_dir(K.j);
+	InverseInertia.transform_dir(K.k);
+	K.i.x += 1.f;
+	K.j.y += 1.f;
+	K.k.z += 1.f;
+	Fmatrix Inverse;
+	if (!Inverse.invert_b(K))
+	{
+		return false;
+	}
+	InverseInertia.transform_dir(Reaction, Impulse);
+	Inverse.transform_dir(Reaction);
+	for (u32 I = 0; I < 2; ++I)
+	{
+		Speeds[I] -= Sides[I].AxisSum.dotproduct(Reaction);
+	}
+	if (SteeringBrake != 0.f)
+	{
+		const u32 Inner = SteeringBrake > 0.f ? 1 : 0;
+		const u32 Outer = 1 - Inner;
+		const float Limit = std::abs(Speeds[Outer]) * (1.f - std::abs(SteeringBrake));
+		if (std::abs(Speeds[Inner]) > Limit)
+		{
+			// A unilateral brake impulse removes excess belt speed even when
+			// the drive motors cannot overcome the ground contacts. Reuse the
+			// chassis solve so the opposite angular impulse reaches the hull
+			// and the outside belt remains free of any applied brake impulse.
+			const SideData& Side = Sides[Inner];
+			Fvector Response;
+			InverseInertia.transform_dir(Response, Side.AxisSum);
+			Inverse.transform_dir(Response);
+			const float InverseMass = 1.f / Side.Mass + Side.AxisSum.dotproduct(Response);
+			if (!(InverseMass > 0.f))
+			{
+				return false;
+			}
+			const float Target = std::copysign(Limit, Speeds[Inner]);
+			const float BrakeImpulse = (Speeds[Inner] - Target) / InverseMass;
+			Reaction.mad(Response, BrakeImpulse);
+			Speeds[Outer] -= Sides[Outer].AxisSum.dotproduct(Response) * BrakeImpulse;
+			Speeds[Inner] = Target;
+		}
+	}
+	if (!_valid(Reaction) || !_valid(Speeds[0]) || !_valid(Speeds[1]))
+	{
+		return false;
+	}
+	for (auto& Spin : Spins)
+	{
+		const float AxialImpulse = Spin.Inertia * (Speeds[Spin.Side] / Spin.Radius - Spin.Rate + Spin.Axis.dotproduct(Reaction));
+		Spin.Angular.mad(Spin.Response, AxialImpulse);
+		if (!_valid(Spin.Angular))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+#if defined(IXRAY_UNIT_TEST)
+bool ValidateTrackDriveForTest()
+{
+	const auto MakeSpin = [](u32 Side, float Radius, float Inertia, float Rate, Fvector Axis)
+	{
+		CCar::STrackSpin Spin{};
+		Spin.Side = Side;
+		Spin.Radius = Radius;
+		Spin.Inertia = Inertia;
+		Spin.Rate = Rate;
+		Spin.Axis = Axis;
+		Spin.Response.mul(Axis, 1.f / Inertia);
+		Spin.Angular.mul(Axis, Rate);
+		return Spin;
+	};
+	const Fvector Axle{1.f, 0.f, 0.f};
+	xr_vector<CCar::STrackSpin> Wheels;
+	Wheels.push_back(MakeSpin(0, 0.5f, 1.f, 4.f, Axle));
+	Wheels.push_back(MakeSpin(0, 0.25f, 0.5f, 20.f, Axle));
+	Wheels.push_back(MakeSpin(1, 0.5f, 1.f, -6.f, Axle));
+	Wheels.push_back(MakeSpin(1, 0.25f, 0.5f, -12.f, Axle));
+	auto Spins = Wheels;
+	Fmatrix Inverse;
+	Inverse.identity();
+	Inverse.i.x = Inverse.j.y = Inverse.k.z = 0.f;
+	Fvector Reaction;
+	float Speeds[2];
+	// With the chassis fixed the left speeds 2 and 5 have weights 4 and 8.
+	if (!CCar::SolveTrackDrive(Spins, Inverse, Reaction, Speeds, 0.f) ||
+		std::abs(Speeds[0] - 4.f) > EPS || std::abs(Speeds[1] + 3.f) > EPS)
+	{
+		return false;
+	}
+
+	// Brake either side, including reverse. A slower inside belt must
+	// not be accelerated up to the cap by the brake.
+	const auto CheckBrake = [&](float Brake, float Left, float Right)
+	{
+		Spins = Wheels;
+		return CCar::SolveTrackDrive(Spins, Inverse, Reaction, Speeds, Brake) &&
+			std::abs(Speeds[0] - Left) < EPS && std::abs(Speeds[1] - Right) < EPS;
+	};
+	if (!CheckBrake(0.1f, 4.f, -3.f) || !CheckBrake(0.5f, 4.f, -2.f) ||
+		!CheckBrake(-0.5f, 1.5f, -3.f) || !CheckBrake(1.f, 4.f, 0.f) || !CheckBrake(-1.f, 0.f, -3.f))
+	{
+		return false;
+	}
+
+	// A free chassis and a tilted roller must conserve angular momentum.
+	Wheels[1] = MakeSpin(0, 0.25f, 0.5f, 20.f, {0.8f, 0.6f, 0.f});
+	Inverse.i.x = 0.1f;
+	Inverse.j.y = 0.05f;
+	Inverse.k.z = 0.025f;
+	for (const float Brake : {0.f, 0.7f, -1.f})
+	{
+		Spins = Wheels;
+		if (!CCar::SolveTrackDrive(Spins, Inverse, Reaction, Speeds, Brake))
+		{
+			return false;
+		}
+		Fvector Balance{10.f * Reaction.x, 20.f * Reaction.y, 40.f * Reaction.z};
+		float EnergyChange = Reaction.dotproduct(Balance);
+		for (size_t I = 0; I < Spins.size(); ++I)
+		{
+			const auto& Spin = Spins[I];
+			const float Rate = Spin.Axis.dotproduct(Spin.Angular) - Spin.Axis.dotproduct(Reaction);
+			if (std::abs(Rate * Spin.Radius - Speeds[Spin.Side]) > EPS)
+			{
+				return false;
+			}
+			Balance.mad(Spin.Angular, Spin.Inertia).mad(Wheels[I].Angular, -Spin.Inertia);
+			EnergyChange += Spin.Inertia * (Spin.Angular.square_magnitude() - Wheels[I].Angular.square_magnitude());
+		}
+		if (Balance.square_magnitude() >= EPS * EPS || EnergyChange >= 0.f)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+#endif
+
+bool CCar::SynchronizeTracks(float Step)
+{
+	if (!m_pPhysicsShell || !m_pPhysicsShell->isEnabled() || Step <= 0.f)
+	{
+		return false;
+	}
+
+	TrackSpins.clear();
+	CPhysicsElement* Chassis = nullptr;
+	Fvector ChassisAngular{0.f, 0.f, 0.f};
+	for (const auto& Wheel : m_driving_wheels)
+	{
+		CPhysicsJoint* Joint = Wheel.pwheel->joint;
+		if (Wheel.TrackSide == 0.f || !Joint || !Joint->bActive || !Joint->HasNativeJoint() || !Joint->IsWheelJoint())
+		{
+			continue;
+		}
+		CPhysicsElement* Parent = Joint->PFirst_element();
+		CPhysicsElement* Element = Joint->PSecond_element();
+		if (!Parent || !Parent->HasBody() || !Element || !Element->HasBody() || !Element->isEnabled() || Element->isFixed())
+		{
+			continue;
+		}
+		if (!Chassis)
+		{
+			Chassis = Parent;
+			Chassis->get_AngularVel(ChassisAngular);
+		}
+		if (Parent != Chassis)
+		{
+			return false;
+		}
+
+		STrackSpin Spin{};
+		Spin.Element = Element;
+		Spin.Side = Wheel.TrackSide < 0.f ? 0 : 1;
+		Spin.Radius = Wheel.BeltRadius();
+		Joint->GetAxisDirDynamic(1, Spin.Axis);
+		if (!(Spin.Radius > EPS) || !safe_normalize(Spin.Axis))
+		{
+			return false;
+		}
+		// GetAxisAngleRate uses parent minus wheel. Orient the physical
+		// wheel axis so positive relative spin always drives the car forward.
+		Spin.Axis.mul(-Wheel.pos_fvd);
+		Element->get_AngularVel(Spin.Angular);
+		Spin.Rate = Spin.Axis.dotproduct(Spin.Angular) - Spin.Axis.dotproduct(ChassisAngular);
+		Spin.Response = Element->AngularImpulseResponse(Spin.Axis);
+		const float InverseSpinInertia = Spin.Axis.dotproduct(Spin.Response);
+		if (!(InverseSpinInertia > EPS_S))
+		{
+			return false;
+		}
+		Spin.Inertia = 1.f / InverseSpinInertia;
+		TrackSpins.push_back(Spin);
+	}
+	if (!Chassis || !Chassis->isEnabled())
+	{
+		return false;
+	}
+	Fmatrix InverseInertia;
+	InverseInertia.identity();
+	InverseInertia.i = Chassis->AngularImpulseResponse({1.f, 0.f, 0.f});
+	InverseInertia.j = Chassis->AngularImpulseResponse({0.f, 1.f, 0.f});
+	InverseInertia.k = Chassis->AngularImpulseResponse({0.f, 0.f, 1.f});
+	Fvector Reaction;
+	if (!SolveTrackDrive(TrackSpins, InverseInertia, Reaction, TrackSpeeds, TrackSteeringBrake()))
+	{
+		return false;
+	}
+
+	// PhDataUpdate follows integration. Correct the spin already accumulated
+	// this step as well, or unloaded rollers keep gaining phase under power.
+	for (const auto& Spin : TrackSpins)
+	{
+		Spin.Element->set_AngularVel(Spin.Angular);
+		const float Correction = Step * (TrackSpeeds[Spin.Side] / Spin.Radius - Spin.Rate);
+		if (std::abs(Correction) > EPS_S)
+		{
+			Spin.Element->RotateBody(Spin.Axis, Correction);
+		}
+	}
+	Chassis->set_AngularVel(ChassisAngular.add(Reaction));
+	return true;
+}
+
+void CCar::BindTracks(IKinematics& Model, CInifile& Ini)
+{
+	if (!Ini.line_exist("car_definition", "tracks"))
+	{
+		return;
+	}
+
+	const char* Sections = Ini.r_string("car_definition", "tracks");
+	const int Count = Sections ? _GetItemCount(Sections) : 0;
+	for (int Index = 0; Index < Count; ++Index)
+	{
+		string128 Section;
+		_GetItem(Sections, Index, Section);
+		if (!Ini.section_exist(Section) || !Ini.line_exist(Section, "drive_wheel") || !Ini.line_exist(Section, "wheels"))
+		{
+			Msg("! [car_tracks] Missing track definition, drive_wheel or wheels in [%s]", Section);
+			continue;
+		}
+
+		auto Track = xr_make_unique<SVisualTrack>();
+		Track->Model = &Model;
+		Track->Root = Model.LL_BoneID(Section);
+		const char* DriveName = Ini.r_string(Section, "drive_wheel");
+		Track->Drive = DriveName ? Model.LL_BoneID(DriveName) : BI_NONE;
+		Track->Offset = Ini.read_if_exists<float>(Section, "offset", 0.f);
+		const s32 Teeth = Ini.read_if_exists<s32>(Section, "drive_teeth", 0);
+		const s32 PerBone = Ini.read_if_exists<s32>(Section, "links_per_bone", 1);
+		const float Phase = Ini.read_if_exists<float>(Section, "drive_phase", 0.f);
+		if (!_valid(Track->Offset) || !_valid(Phase) || PerBone < 1 || (Teeth != 0 && Teeth <= 2. * PerBone))
+		{
+			Msg("! [car_tracks] Invalid pitch, phase or offset in [%s]", Section);
+			continue;
+		}
+
+		// Track bones are visual only. Never replace a physics or instrument callback.
+		const auto Available = [&](u16 Id)
+		{
+			return Id < bones_bind_forms.size() && Model.LL_GetData(Id).shape.type == SBoneShape::stNone &&
+				!Model.LL_GetBoneInstance(Id).callback();
+		};
+		if (!Available(Track->Root))
+		{
+			Msg("! [car_tracks] Invalid or occupied root [%s]", Section);
+			continue;
+		}
+
+		const char* Names = Ini.r_string(Section, "wheels");
+		const int WheelCount = Names ? _GetItemCount(Names) : 0;
+		for (int W = 0; W < WheelCount; ++W)
+		{
+			string128 Name;
+			_GetItem(Names, W, Name);
+			const u16 Id = Model.LL_BoneID(Name);
+			auto It = m_wheels_map.find(Id);
+			const bool Sprocket = Teeth > 0 && Id == Track->Drive;
+			if (It == m_wheels_map.end() || (!Sprocket && !(It->second.radius + Track->Offset > EPS_L)))
+			{
+				Msg("! [car_tracks] Invalid wheel or offset [%s] %s", Section, Name);
+				Track->Rollers.clear();
+				break;
+			}
+			const auto& Shape = Model.LL_GetData(Id).shape;
+			Fvector Center{0.f, 0.f, 0.f};
+			if (Shape.type == SBoneShape::stCylinder)
+			{
+				Center = Shape.cylinder.m_center;
+			}
+			else if (Shape.type == SBoneShape::stSphere)
+			{
+				Center = Shape.sphere.P;
+			}
+			Track->Rollers.push_back({&It->second, Center, Fvector{0.f, 0.f, 0.f}, 0.f});
+		}
+		const auto DriveIt = std::find_if(Track->Rollers.begin(), Track->Rollers.end(),
+			[&](const SVisualTrack::Roller& Item) { return Item.Wheel->bone_id == Track->Drive; });
+		if (Track->Rollers.size() < 2 || DriveIt == Track->Rollers.end())
+		{
+			Msg("! [car_tracks] Need at least two wheels including drive_wheel in [%s]", Section);
+			continue;
+		}
+		Track->DriveIndex = size_t(DriveIt - Track->Rollers.begin());
+
+		// The OGF order can differ from the pin order. Each numbered child starts
+		// at the trailing pin of a link authored along model +Z, teeth towards +Y.
+		const size_t LinkCount = Model.LL_GetData(Track->Root).children.size();
+		Track->Links.reserve(LinkCount);
+		for (u32 LinkIndex = 0; LinkIndex < LinkCount; ++LinkIndex)
+		{
+			string256 Name;
+			xr_sprintf(Name, "%s_%u", Section, LinkIndex + 1);
+			const u16 Id = Model.LL_BoneID(Name);
+			if (!Available(Id) || Model.LL_GetData(Id).GetParentID() != Track->Root)
+			{
+				break;
+			}
+			Fmatrix Rotation = bones_bind_forms[Id];
+			Rotation.c.set(0.f, 0.f, 0.f);
+			Track->Links.push_back({Id, Rotation, bones_bind_forms[Id]});
+		}
+		if (LinkCount < 3 || Track->Links.size() != LinkCount)
+		{
+			Msg("! [car_tracks] Expected free numbered children %s_1 through %s_%u", Section, Section, u32(LinkCount));
+			continue;
+		}
+
+		const Fvector& First = bones_bind_forms[Track->Links.front().Bone].c;
+		const Fvector& Last = bones_bind_forms[Track->Links.back().Bone].c;
+		Track->Lateral = First.x;
+		Track->Pitch = (Last.z - First.z) / float(LinkCount - 1);
+		bool Straight = _valid(Track->Pitch) && Track->Pitch > EPS_L;
+		for (size_t I = 0; Straight && I < LinkCount; ++I)
+		{
+			Fvector Expected = First;
+			Expected.z += float(I) * Track->Pitch;
+			Straight = Expected.distance_to_sqr(bones_bind_forms[Track->Links[I].Bone].c) < 0.002f * 0.002f;
+		}
+		if (!Straight)
+		{
+			Msg("! [car_tracks] Expected a straight strip with uniform pitch in ascending +Z order in [%s]", Section);
+			continue;
+		}
+
+		const Fmatrix& Bind = bones_bind_forms[Track->Drive];
+		Track->BindI = Bind.i;
+		Track->BindJ = Bind.j;
+		if (Teeth > 0)
+		{
+			const float ShoePitch = Track->Pitch / float(PerBone);
+			Track->ToothRadius = ShoePitch / (2.f * std::sin(PI / float(Teeth)));
+			Track->BonesPerTurn = double(Teeth) / PerBone;
+			Track->BoneAngle = float(2. * PI / Track->BonesPerTurn);
+			Track->Travel = std::fmod(double(Phase) * Teeth / (360. * PerBone), double(LinkCount));
+
+			float MeanZ = 0.f;
+			for (const auto& Item : Track->Rollers)
+			{
+				MeanZ += bones_bind_forms[Item.Wheel->bone_id].c.z;
+			}
+			Track->DriveSide = Bind.c.z < MeanZ / float(Track->Rollers.size()) ? -1.f : 1.f;
+		}
+		Track->Freedom.resize(LinkCount, 1.f);
+		Track->Pins.resize(LinkCount);
+		Track->NextPins.resize(LinkCount);
+		Model.LL_GetBoneInstance(Track->Root).set_callback(bctCustom, SVisualTrack::UpdateRoot, Track.get());
+		for (auto& Link : Track->Links)
+		{
+			Model.LL_GetBoneInstance(Link.Bone).set_callback(bctCustom, SVisualTrack::UpdateLink, &Link, true);
+		}
+		VisualTracks.push_back(std::move(Track));
+	}
+}
+
+void CCar::UnbindTracks(IKinematics* Model)
+{
+	if (Model)
+	{
+		const auto Reset = [Model](u16 Id, const void* Param)
+		{
+			if (Id < Model->LL_BoneCount() && Model->LL_GetBoneInstance(Id).callback_param() == Param)
+			{
+				Model->LL_GetBoneInstance(Id).reset_callback();
+			}
+		};
+		for (const auto& Track : VisualTracks)
+		{
+			Reset(Track->Root, Track.get());
+			for (const auto& Link : Track->Links)
+			{
+				Reset(Link.Bone, &Link);
+			}
+		}
+	}
+	VisualTracks.clear();
+}
+
+void _BCL CCar::SVisualTrack::UpdateRoot(CBoneInstance* Bone)
+{
+	static_cast<SVisualTrack*>(Bone->callback_param())->Update();
+}
+
+void _BCL CCar::SVisualTrack::UpdateLink(CBoneInstance* Bone)
+{
+	Bone->mTransform.set(static_cast<Link*>(Bone->callback_param())->Pose);
+}
+
+void CCar::SVisualTrack::Update()
+{
+	// Use the interpolated wheel pose, not render delta time. Extra bone passes
+	// at the same pose cannot advance the belt, and reversing changes its sign.
+	bool Dirty = Path.empty();
+	float DriveRadius = 0.f;
+	for (Roller& Item : Rollers)
+	{
+		const Fmatrix& Pose = Model->LL_GetTransform(Item.Wheel->bone_id);
+		Fvector Center;
+		Pose.transform_tiny(Center, Item.LocalCenter);
+		Center.x = 0.f;
+		const float Radius = Item.Wheel->bone_id == Drive && ToothRadius > 0.f ? ToothRadius : std::max(EPS_L, Item.Wheel->radius + Offset);
+		if (Item.Center.distance_to_sqr(Center) > 0.00025f * 0.00025f || Item.Radius != Radius)
+		{
+			Item.Center = Center;
+			Item.Radius = Radius;
+			Dirty = true;
+		}
+		if (Item.Wheel->bone_id == Drive)
+		{
+			DriveRadius = Item.Wheel->radius;
+		}
+	}
+
+	const Fmatrix& WheelPose = Model->LL_GetTransform(Drive);
+	const float Sin = (BindI.y * WheelPose.i.z - BindI.z * WheelPose.i.y) +
+		(BindJ.y * WheelPose.j.z - BindJ.z * WheelPose.j.y);
+	const float Cos = (BindI.y * WheelPose.i.y + BindI.z * WheelPose.i.z) +
+		(BindJ.y * WheelPose.j.y + BindJ.z * WheelPose.j.z);
+	const double Turns = std::atan2(Sin, Cos) / (2. * PI);
+	const double Delta = std::remainder(Turns - PreviousTurns, 1.);
+	PreviousTurns = Turns;
+	if (!Dirty && Delta == 0.)
+	{
+		return;
+	}
+	if (Dirty)
+	{
+		RebuildPath();
+		if (ToothRadius > 0.f)
+		{
+			FindDriveWrap();
+		}
+	}
+	if (Distances.empty() || !(Distances.back() > EPS_L))
+	{
+		return;
+	}
+	// Travel is measured in authored bone intervals. A toothed sprocket
+	// advances one shoe per tooth regardless of suspension travel or stretch.
+	const double Count = double(Links.size());
+	const double Advance = Delta * (BonesPerTurn > 0. ? BonesPerTurn : 2. * PI * DriveRadius * Count / Distances.back());
+	Travel = std::fmod(Travel - Advance, Count);
+	PlaceLinks();
+}
+
+void CCar::SVisualTrack::RebuildPath()
+{
+	// Lower hull of all wheels, including the end wheels. A raised road wheel
+	// can lose contact with the belt instead of pulling it off the ground.
+	static const auto UnitCircle = []
+	{
+		std::array<Fvector, 48> Points;
+		for (size_t I = 0; I < Points.size(); ++I)
+		{
+			const float Angle = 2.f * PI * float(I) / float(Points.size());
+			Points[I].set(0.f, std::sin(Angle), std::cos(Angle));
+		}
+		return Points;
+	}();
+	Samples.clear();
+	Samples.reserve(Rollers.size() * UnitCircle.size());
+	for (const Roller& Item : Rollers)
+	{
+		for (const Fvector& Unit : UnitCircle)
+		{
+			Fvector Point;
+			Point.mad(Item.Center, Unit, Item.Radius);
+			Samples.push_back(Point);
+		}
+	}
+	std::sort(Samples.begin(), Samples.end(), [](const Fvector& A, const Fvector& B)
+	{
+		return A.z == B.z ? A.y < B.y : A.z < B.z;
+	});
+
+	// In (z, y - sag*z*z) space a hanging parabola is a straight line.
+	// Its upper hull finds the actual contact points even if a roller is
+	// below the taut span. The expanded cross product avoids large squares.
+	const auto Push = [this](const Fvector& P, float Sag)
+	{
+		while (Hull.size() >= 2)
+		{
+			const Fvector& A = Hull[Hull.size() - 2];
+			const Fvector& B = Hull.back();
+			const float AB = B.z - A.z;
+			const float BP = P.z - B.z;
+			if (AB * (P.y - B.y) - BP * (B.y - A.y) > Sag * AB * BP * (P.z - A.z))
+			{
+				break;
+			}
+			Hull.pop_back();
+		}
+		Hull.push_back(P);
+	};
+
+	Hull.clear();
+	for (const Fvector& Sample : Samples)
+	{
+		Push(Sample, 0.f);
+	}
+	Path.assign(Hull.begin(), Hull.end());
+	Distances.resize(Path.size());
+	Distances[0] = 0.f;
+	for (size_t I = 1; I < Path.size(); ++I)
+	{
+		Distances[I] = Distances[I - 1] + Path[I].distance_to(Path[I - 1]);
+	}
+
+	const auto BuildReturn = [this, &Push, LowerCount = Path.size()](float Sag)
+	{
+		Hull.clear();
+		for (auto It = Samples.rbegin(); It != Samples.rend(); ++It)
+		{
+			Push(*It, Sag);
+		}
+		Path.resize(LowerCount);
+		Distances.resize(LowerCount);
+		for (size_t I = 1; I < Hull.size(); ++I)
+		{
+			const Fvector& A = Hull[I - 1];
+			const Fvector& B = Hull[I];
+			const float Span = B.z - A.z;
+			const int Parts = Sag > 0.f ? std::clamp(int(std::ceil(std::abs(Span) * 24.f)), 1, 128) : 1;
+			for (int Part = 1; Part <= Parts; ++Part)
+			{
+				const float T = float(Part) / float(Parts);
+				Fvector Point;
+				Point.lerp(A, B, T);
+				Point.y -= Sag * Span * Span * T * (1.f - T);
+				const float Length = Path.back().distance_to(Point);
+				if (Length > EPS_S)
+				{
+					Path.push_back(Point);
+					Distances.push_back(Distances.back() + Length);
+				}
+			}
+		}
+		return Distances.back();
+	};
+
+	const float RestLength = Pitch * float(Links.size());
+	if (BuildReturn(0.f) < RestLength)
+	{
+		// Cap the curvature for a strip too long to fit between the rollers.
+		float Low = 0.f;
+		float High = 2.f / Pitch;
+		for (int Iteration = 0; Iteration < 12; ++Iteration)
+		{
+			const float Mid = (Low + High) * 0.5f;
+			const float Length = BuildReturn(Mid);
+			if (std::abs(Length - RestLength) < 0.0005f)
+			{
+				break;
+			}
+			if (Length < RestLength)
+			{
+				Low = Mid;
+			}
+			else
+			{
+				High = Mid;
+			}
+		}
+	}
+}
+
+void CCar::SVisualTrack::FindDriveWrap()
+{
+	// Locate the continuous arc around the outward extremity of the sprocket.
+	// Path repeats its first vertex, so the rear arc crosses the array seam.
+	WrapStart = WrapEnd = WrapDistance = 0.f;
+	FreeLength = Distances.back();
+	const Fvector& Center = Rollers[DriveIndex].Center;
+	const size_t N = Path.size() - 1;
+	const auto OnCircle = [&](size_t I)
+	{
+		return std::abs(Path[I].distance_to(Center) - ToothRadius) < 0.0001f;
+	};
+	size_t Anchor = 0;
+	for (size_t I = 1; I < N; ++I)
+	{
+		if (DriveSide * Path[I].z > DriveSide * Path[Anchor].z)
+		{
+			Anchor = I;
+		}
+	}
+	if (!OnCircle(Anchor))
+	{
+		return;
+	}
+
+	size_t First = Anchor;
+	size_t Last = Anchor;
+	while ((First + N - 1) % N != Last && OnCircle((First + N - 1) % N))
+	{
+		First = (First + N - 1) % N;
+	}
+	while ((Last + 1) % N != First && OnCircle((Last + 1) % N))
+	{
+		Last = (Last + 1) % N;
+	}
+	if (First == Last)
+	{
+		return;
+	}
+	const auto Arc = [&](size_t I)
+	{
+		return std::atan2(DriveSide * (Path[I].y - Center.y), DriveSide * (Path[I].z - Center.z)) / BoneAngle;
+	};
+	const float Start = Arc(First);
+	const float End = Arc(Last);
+	if (Start <= 0.f && End >= 0.f && End - Start < float(Links.size()))
+	{
+		WrapStart = Start;
+		WrapEnd = End;
+		WrapDistance = Distances[Last];
+		FreeLength = Distances[First] - Distances[Last];
+		if (FreeLength < 0.f)
+		{
+			FreeLength += Distances.back();
+		}
+	}
+}
+
+void CCar::SVisualTrack::PlaceLinks()
+{
+	const size_t Count = Links.size();
+	const float Length = Distances.back();
+	const float Wrap = WrapEnd - WrapStart;
+	const float FreeCount = float(Count) - Wrap;
+	const float Spacing = (Wrap > 0.f ? FreeLength : Length) / FreeCount;
+	for (size_t I = 0; I < Count; ++I)
+	{
+		// Measure from the last engaged pin towards the free run. Keep the
+		// angular pitch fixed on the sprocket and absorb all slack elsewhere.
+		double Position = std::fmod(Travel + double(I) - WrapEnd, double(Count));
+		if (Position < 0.)
+		{
+			Position += double(Count);
+		}
+		const float S = float(Position);
+		if (Wrap > 0.f && S >= FreeCount)
+		{
+			const float Angle = (S - FreeCount + WrapStart) * BoneAngle;
+			Pins[I] = Rollers[DriveIndex].Center;
+			Pins[I].y += DriveSide * ToothRadius * std::sin(Angle);
+			Pins[I].z += DriveSide * ToothRadius * std::cos(Angle);
+			Freedom[I] = 0.f;
+			continue;
+		}
+		// Fade the relaxation in over one bone at both tangencies.
+		Freedom[I] = Wrap > 0.f ? std::min({1.f, S, FreeCount - S}) : 1.f;
+		const float Distance = std::fmod(WrapDistance + S * Spacing, Length);
+		const auto Next = std::upper_bound(Distances.begin(), Distances.end(), Distance);
+		const size_t Index = size_t(Next - Distances.begin());
+		const float T = (Distance - Distances[Index - 1]) / (Distances[Index] - Distances[Index - 1]);
+		Pins[I].lerp(Path[Index - 1], Path[Index], T);
+	}
+
+	// A straight chord between two samples cuts through the wheel on tight
+	// turns. Relax shared pins against both the pitch and the actual circles.
+	// Apply both neighbours' corrections at once so the first pin behaves
+	// exactly like every other pin. Finish by resolving wheel contact alone.
+	const float DriveChord = ToothRadius * std::cos(BoneAngle * 0.5f);
+	constexpr int PitchPasses = 12;
+	for (int Pass = 0; Pass < PitchPasses + 2; ++Pass)
+	{
+		NextPins = Pins;
+		for (size_t I = 0; I < Count; ++I)
+		{
+			const size_t J = (I + 1) % Count;
+			Fvector A = Pins[I];
+			Fvector B = Pins[J];
+			Fvector Edge;
+			Edge.sub(B, A);
+			const float Size = Edge.magnitude();
+			if (Pass < PitchPasses && Size > EPS_L)
+			{
+				const float Adjustment = 0.5f * (Size - Spacing) / Size;
+				A.mad(Edge, Adjustment);
+				B.mad(Edge, -Adjustment);
+			}
+			for (const Roller& Item : Rollers)
+			{
+				// The chord between two engaged pins lies inside the pitch circle.
+				const float Radius = Item.Wheel->bone_id == Drive && Wrap > 0.f ? DriveChord : Item.Radius;
+				if (Item.Center.z < std::min(A.z, B.z) - Radius || Item.Center.z > std::max(A.z, B.z) + Radius ||
+					Item.Center.y < std::min(A.y, B.y) - Radius || Item.Center.y > std::max(A.y, B.y) + Radius)
+				{
+					continue;
+				}
+				Edge.sub(B, A);
+				Fvector Delta;
+				Delta.sub(A, Item.Center);
+				const float T = std::clamp(-Delta.dotproduct(Edge) / std::max(Edge.square_magnitude(), EPS_S), 0.f, 1.f);
+				Delta.mad(Edge, T);
+				const float Squared = Delta.square_magnitude();
+				if (Squared >= Radius * Radius || Squared <= EPS_S * EPS_S)
+				{
+					continue;
+				}
+				const float U = 1.f - T;
+				const float Correction = (Radius / std::sqrt(Squared) - 1.f) / (U * U + T * T);
+				A.mad(Delta, U * Correction);
+				B.mad(Delta, T * Correction);
+			}
+			NextPins[I].mad(A.sub(Pins[I]), 0.65f * Freedom[I]);
+			NextPins[J].mad(B.sub(Pins[J]), 0.65f * Freedom[J]);
+		}
+		Pins.swap(NextPins);
+	}
+
+	for (size_t I = 0; I < Count; ++I)
+	{
+		Fmatrix Frame;
+		Frame.identity();
+		Frame.c.set(Pins[I]);
+		Frame.c.x = Lateral;
+		Frame.k.sub(Pins[(I + 1) % Count], Pins[I]);
+		const float Size = Frame.k.magnitude();
+		if (Size <= EPS_L)
+		{
+			continue;
+		}
+		Frame.j.set(0.f, Frame.k.z / Size, -Frame.k.y / Size);
+		// Only stretch in the travel direction. Both ends land on shared pins.
+		Frame.k.mul(1.f / Pitch);
+		Links[I].Pose.mul_43(Frame, Links[I].BindRotation);
+	}
+}

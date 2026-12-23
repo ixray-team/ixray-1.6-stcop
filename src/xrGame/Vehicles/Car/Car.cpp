@@ -1459,6 +1459,11 @@ void CCar::SpawnInitPhysics(CSE_Abstract* D)
 	PressBreaks();
 
 	m_pPhysicsShell->Activate(XFORM(), 0, XFORM());
+	BindTracks(*K, *ini);
+	if (TrackDrive)
+	{
+		InitTrackDrive();
+	}
 
 	// Doors that were configured closed before the shell was fully set up get
 	// another chance to pin their leaf now that bodies are registered. On a
@@ -1622,7 +1627,11 @@ void CCar::UpdateDashboardTelemetry()
 
 	SCarTelemetry Telemetry;
 	Telemetry.HasDriveWheels = !m_driving_wheels.empty();
-	if (Telemetry.HasDriveWheels)
+	if (TrackDrive && TracksSynchronized)
+	{
+		Telemetry.DriveWheelsSpeed = (std::abs(TrackSpeeds[0]) + std::abs(TrackSpeeds[1])) * 0.5f;
+	}
+	else if (Telemetry.HasDriveWheels)
 	{
 		float Speed = 0.f;
 		for (auto& WheelDrive : m_driving_wheels)
@@ -1705,6 +1714,8 @@ void	CCar::net_Destroy()
 	DBgClearPlots();
 #endif
 	IKinematics* pKinematics = smart_cast<IKinematics*>(Visual());
+	UnbindTracks(pKinematics);
+	TrackSpins.clear();
 	if (pKinematics != nullptr)
 	{
 		auto ResetCallback = [pKinematics](u16 BoneId)
@@ -3934,6 +3945,9 @@ void CCar::LoadTransmissionDefinitions(CInifile* ini)
 
 	m_axle_friction = ini->read_if_exists<float>("car_definition", "axle_friction", 1.0f);
 	m_steering_speed = ini->read_if_exists<float>("car_definition", "steering_speed", 1.0f);
+	const float TurnFactor = ini->read_if_exists<float>("car_definition", "track_turn_factor", 0.f);
+	TrackTurnFactor = _valid(TurnFactor) ? std::clamp(TurnFactor, 0.f, 1.f) : 0.f;
+	TrackDrive = ini->read_if_exists<bool>("car_definition", "track_drive", false);
 
 	if (ini->line_exist("car_definition", "break_time"))
 		m_break_time = ini->r_float("car_definition", "break_time");
@@ -4357,6 +4371,9 @@ void CCar::Init()
 	});
 	ForEachBone("lights", "indoorlightdoors", [this](const char*, u16 BoneID) { m_indoor_l_available_doors.push_back(BoneID); });
 	m_steer_angle=0.f;
+	TrackSteering = 0.f;
+	TrackOuterSpeed = 0.f;
+	TracksSynchronized = false;
 	b_exploded						=false;
 	b_engine_on						=false;
 	b_clutch						=false;
@@ -4406,6 +4423,25 @@ void CCar::Init()
 
 	for (auto& Wheel : m_driving_wheels)
 		Wheel.Init();
+
+	if (TrackDrive || TrackTurnFactor > 0.f)
+	{
+		bool HasLeft = false;
+		bool HasRight = false;
+		for (auto& Wheel : m_driving_wheels)
+		{
+			const float X = bones_bind_forms[Wheel.pwheel->bone_id].c.x;
+			Wheel.TrackSide = X < -EPS_L ? -1.f : (X > EPS_L ? 1.f : 0.f);
+			HasLeft |= Wheel.TrackSide < 0.f;
+			HasRight |= Wheel.TrackSide > 0.f;
+		}
+		if (!HasLeft || !HasRight)
+		{
+			Msg("! [car_tracks] %s needs driving wheels on both sides for track drive or steering", cNameVisual().c_str());
+			TrackTurnFactor = 0.f;
+			TrackDrive = false;
+		}
+	}
 
 	const float BrakeRadius = AverageWheelRadius(m_breaking_wheels);
 	for (auto& Wheel : m_breaking_wheels)
@@ -5428,6 +5464,11 @@ void CCar::PhDataUpdate(float step)
 	UpdateDriftBoost();
 	UpdateEngineShake();
 	UpdateSteeringWheels();
+	const bool SteeringTracks = TrackTurnFactor > 0.f && step > 0.f && (TrackSteering != 0.f || e_state_steer != idle);
+	if (SteeringTracks)
+	{
+		AdvanceTrackSteering(step);
+	}
 
 	// Doors, turrets, repair and input above may have woken the shell.
 	const bool Sleeping = CanUseSleepingWheels();
@@ -5439,6 +5480,7 @@ void CCar::PhDataUpdate(float step)
 	}
 #endif
 	bool Slip = false;
+	TracksSynchronized = false;
 	if (Sleeping && SettledWheelStep == step && step > 0.f)
 	{
 		UpdateSleepingWheels(step);
@@ -5446,7 +5488,15 @@ void CCar::PhDataUpdate(float step)
 	else
 	{
 		StabilizeWheelAxes();
+		if (TrackDrive)
+		{
+			TracksSynchronized = SynchronizeTracks(step);
+		}
 		Slip = UpdateWheelPhysics(step, Sleeping);
+	}
+	if (SteeringTracks)
+	{
+		UpdateTrackSteering();
 	}
 	UpdateTraction(Slip);
 	UpdateWaterDrag(step);
