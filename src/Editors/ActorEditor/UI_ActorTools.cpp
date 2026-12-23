@@ -5,6 +5,8 @@
 #define dSINGLE
 #include "../../Include/xrRender/animation_blend.h"
 #include "../../xrPhysics/Physics.h"
+#include "../../xrCore/Collision/ISpatial.h"
+#include "../../xrCore/Collision/xr_area.h"
 #include "../xrECore/Editor/EditMesh.h"
 #include "../../Layers/xrRender/KinematicAnimatedDefs.h"
 #include "../../Layers/xrRender/SkeletonAnimated.h"
@@ -1123,9 +1125,16 @@ bool CActorTools::BatchConvert(const char* fn)
 
 void CActorTools::PhysicsSimulate()
 {
-	if (!m_pEditObject)return;
+	if (!m_pEditObject || m_IsPhysics)
+	{
+		return;
+	}
+	if (!CreatePhysicsWorld())
+	{
+		ELog.Msg(mtError, "Cannot load ActorEditorLevel.cform");
+		return;
+	}
 	m_IsPhysics = true;
-	CreatePhysicsWorld();
 	if (MainForm->GetLeftBarForm()->GetRenderMode() != UILeftBarForm::Render_Editor)
 		m_RenderObject.CreatePhysicsShell(&m_AVTransform);
 	else
@@ -1144,13 +1153,23 @@ void CActorTools::PhysicsStopSimulate()
 }
 
 CObjectSpace* os = 0;
-void CActorTools::CreatePhysicsWorld()
+bool CActorTools::CreatePhysicsWorld()
 {
 	VERIFY(!os);
 	VERIFY(!physics_world());
-	os = create_object_space();
-
+	if (!FS.TryLoad("actoreditorlevel.cform"))
+	{
+		return false;
+	}
+	// Actor Editor has no level directory for a level-specific collision cache.
+	auto Data = XRay::CForm::Read(nullptr, "actoreditorlevel");
+	if (!Data)
+	{
+		return false;
+	}
+	os = mesh_create_object_space(*Data, nullptr);
 	create_physics_world(false, os, 0);
+	return true;
 }
 
 void CActorTools::DestroyPhysicsWorld()
@@ -1158,6 +1177,8 @@ void CActorTools::DestroyPhysicsWorld()
 	if (physics_world())
 		destroy_physics_world();
 	destroy_object_space(os);
+	xr_delete(g_SpatialSpace);
+	xr_delete(g_SpatialSpacePhysic);
 }
 
 bool CActorTools::GetSelectionPosition(Fmatrix& result)

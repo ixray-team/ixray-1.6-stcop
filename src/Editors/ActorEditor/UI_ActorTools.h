@@ -318,7 +318,7 @@ public:
 
 	void				PhysicsSimulate			( );
 	void 				PhysicsStopSimulate		( );
-	void				CreatePhysicsWorld		( );
+	bool				CreatePhysicsWorld		( );
 	void				DestroyPhysicsWorld		( );
 
 	virtual bool		GetSelectionPosition	(Fmatrix& result);
