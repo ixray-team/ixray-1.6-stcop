@@ -63,6 +63,7 @@ enum class EEngineExternalGame
 	EnableWindEffectOnABullet,
 	EnableSaveOnNewGame,
 	EnableSuicideByController,
+	EnableEmptyPowerCellRemoval,
 	Enable3DIcons,
 	None
 };
