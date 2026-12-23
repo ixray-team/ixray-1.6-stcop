@@ -387,6 +387,7 @@ public:
 	virtual void GetBodyLocalVelocity(Fvector& Linear, Fvector& Angular) const override;
 	virtual void SetBodyLocalLinearVel(const Fvector& Linear) override;
 	virtual void SetBodyLocalAngularVel(const Fvector& Angular) override;
+	Fvector AngularImpulseResponse(const Fvector& Impulse) const override;
 	virtual void RotateBody(const Fvector& Axis, float Angle) override;
 
 	// CPHSynchronize

@@ -201,6 +201,8 @@ public:
 	virtual		void							GetBodyLocalVelocity					(Fvector& Linear, Fvector& Angular) const																			= 0;
 	virtual		void							SetBodyLocalLinearVel					(const Fvector& Linear)																								= 0;
 	virtual		void							SetBodyLocalAngularVel					(const Fvector& Angular)																							= 0;
+	// World-space angular velocity change for an angular impulse. Does not modify the body.
+	virtual Fvector AngularImpulseResponse(const Fvector& Impulse) const = 0;
 	// Turns the body about a global axis through its origin without changing its velocity.
 	virtual		void							RotateBody								(const Fvector& Axis, float Angle)																					= 0;
 //	virtual			void						get_LinearVel							( Fvector& velocity )		const																					{ get_LinearVel( velocity ); }

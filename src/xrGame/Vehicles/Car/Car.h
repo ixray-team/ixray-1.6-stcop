@@ -268,6 +268,9 @@ static	const u16				cAsCallsnum						= 3;
 	void						UpdateEngineShake		();
 	void						UpdateReturnBones		(float step);
 	void						UpdateSteeringWheels		();
+	void AdvanceTrackSteering(float Step);
+	void UpdateTrackSteering();
+	float TrackSteeringBrake() const;
 	void						StabilizeWheelAxes			();
 	void						UpdateSteerAnimation		();
 	bool UpdateWheelPhysics(float StepSeconds, bool CheckForSleep);
@@ -981,6 +984,10 @@ public:
 		SWheel* pwheel;
 		float	pos_fvd;
 		float	gear_factor;
+		float TrackSide = 0.f;
+		float SprocketRadius = 0.f;
+		float TrackHoldTorque = 0.f;
+		float BeltRadius() const { return SprocketRadius > 0.f ? SprocketRadius : pwheel->radius; }
 		void	Init		()						;
 		void	Drive		()						;
 		void	Neutral		()						;
@@ -1881,6 +1888,12 @@ private:
 	Fvector					bind_center;
 
 	float					m_steering_speed;
+	float TrackTurnFactor = 0.f;
+	float TrackSteering = 0.f;
+	float TrackOuterSpeed = 0.f;
+	bool TrackDrive = false;
+	bool TracksSynchronized = false;
+	float TrackSpeeds[2] = {};
 	float					m_ref_radius;
 	size_t					m_current_transmission_num;
 	///////////////////////////////////////////////////
@@ -2059,6 +2072,82 @@ IC	size_t				CurrentTransmission					(){return m_current_transmission_num;}
 	SCarTelemetry LastTelemetry;
 	xr_vector<xr_unique_ptr<Suspension_struct>> m_suspension_params;
 	xr_vector<u16> m_suspension_bones;
+
+	struct SVisualTrack
+	{
+		struct Roller
+		{
+			SWheel* Wheel;
+			Fvector LocalCenter;
+			Fvector Center;
+			float Radius;
+		};
+		struct Link
+		{
+			u16 Bone;
+			Fmatrix BindRotation;
+			Fmatrix Pose;
+		};
+
+		IKinematics* Model = nullptr;
+		u16 Root = BI_NONE;
+		u16 Drive = BI_NONE;
+		float Pitch = 0.f;
+		float Lateral = 0.f;
+		float Offset = 0.f;
+		double Travel = 0.;
+		float ToothRadius = 0.f;
+		float BoneAngle = 0.f;
+		float WrapStart = 0.f;
+		float WrapEnd = 0.f;
+		float WrapDistance = 0.f;
+		float FreeLength = 0.f;
+		float DriveSide = 1.f;
+		size_t DriveIndex = 0;
+		double BonesPerTurn = 0.;
+		double PreviousTurns = 0.;
+		Fvector BindI;
+		Fvector BindJ;
+		xr_vector<Roller> Rollers;
+		xr_vector<Link> Links;
+
+		// Reuse the contour and pin buffers across skeleton evaluations.
+		xr_vector<Fvector> Samples;
+		xr_vector<Fvector> Hull;
+		xr_vector<Fvector> Path;
+		xr_vector<float> Distances;
+		xr_vector<Fvector> Pins;
+		xr_vector<Fvector> NextPins;
+		xr_vector<float> Freedom;
+		void Update();
+		void RebuildPath();
+		void FindDriveWrap();
+		void PlaceLinks();
+		static void _BCL UpdateRoot(CBoneInstance* Bone);
+		static void _BCL UpdateLink(CBoneInstance* Bone);
+	};
+	xr_vector<xr_unique_ptr<SVisualTrack>> VisualTracks;
+	void BindTracks(IKinematics& Model, CInifile& Ini);
+	void UnbindTracks(IKinematics* Model);
+
+	struct STrackSpin
+	{
+		CPhysicsElement* Element;
+		u32 Side;
+		float Radius;
+		float Rate;
+		float Inertia;
+		Fvector Axis;
+		Fvector Response;
+		Fvector Angular;
+	};
+	xr_vector<STrackSpin> TrackSpins;
+	void InitTrackDrive();
+	bool SynchronizeTracks(float Step);
+	static bool SolveTrackDrive(xr_vector<STrackSpin>& Spins, const Fmatrix& InverseInertia, Fvector& Reaction, float (&Speeds)[2], float SteeringBrake);
+#ifdef IXRAY_UNIT_TEST
+	friend bool ValidateTrackDriveForTest();
+#endif
 
 	virtual	void			Hit							(SHit* pHDS);
 	virtual void			Die							(CObject* who);
