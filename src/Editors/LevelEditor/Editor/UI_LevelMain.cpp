@@ -1080,7 +1080,11 @@ CCommandVar CommandShowContextMenu(CCommandVar p1, CCommandVar p2)
 //------
 CCommandVar CommandCreateSoundLib(CCommandVar p1, CCommandVar p2)
 {
-	SndLib						= new CLevelSoundManager();
+	if (SndLib)
+	{
+		return SndLib == LSndLib;
+	}
+	SndLib = new CLevelSoundManager();
 	LSndLib = (CLevelSoundManager*)SndLib;
 	return 						true;
 }
