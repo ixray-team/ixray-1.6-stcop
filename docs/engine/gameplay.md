@@ -57,6 +57,22 @@ Stalkers: `CActionPlanner` + `stalker_*` (movement, combat, objects, sound memor
 
 ALife: offline = `CSE_*` only, online = client entity. `CALifeUpdateManager` spends a per-frame budget. Switch distance is on the simulator, not `CLevel::OnFrame`.
 
+## Third-person weapon animations
+
+`animation_slot` selects the legacy weapon pose. Stalkers index `animations/collections/weapon_names.json` (stock slots 0–10) and `weapon_action_names.json`. The actor uses `SActorState::m_torso`. Keep the legacy slot when adding a profile through `actor_animation_slot`, `actor_animation_slot_reload` or the launcher overrides. These optional profiles are resolved by `WorldTorso` when `[world_torso]` is enabled.
+
+The numeric suffix of a reload clip identifies its stage. The table shows how a three-stage reload uses the available clips in each standing or crouched bank when no profile overrides them.
+
+| Available suffixes | Begin | Insert | End |
+| --- | --- | --- | --- |
+| 0, 1, 2 | 0 | 1 | 2 |
+| 0, 2 | 0 | 0 | 2 |
+| 0, 1 | 0 | 1 | 0 |
+| 0 | 0 | 0 | 0 |
+| None | Weapon pose | Weapon pose | Weapon pose |
+
+A paired profile clip or an exact profile stage can supply a missing legacy stage. If neither bank has a reload, the stalker falls back to its normal weapon pose, then to an unarmed pose. The weapon state machine still controls cartridge insertion and completion. Draw and holster keep dense lists for random selection.
+
 ## Damage compatibility
 
 `[gameplay] BalanceMode` in `engine_external.ltx` selects `auto`, `soc`, `cs`, or `cop` at startup. In `auto`, condition and artifact formulas follow `Platform`, actor armor retains configuration-based detection, and NPC armor retains the `hit_fraction_npc` / `game_materials` selection. An explicit mode selects the corresponding actor and NPC armor formula as well. On `Platform = soc` with `BalanceMode = cop`, belt artifacts contribute `1 - immunity` from their configured damage multipliers to the CoP formula. Switching balance modes can require rebalancing item, weapon and immunity settings.
