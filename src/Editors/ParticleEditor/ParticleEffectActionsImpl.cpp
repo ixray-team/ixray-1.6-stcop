@@ -1967,8 +1967,8 @@ EPAVelocityRotationAnimator::EPAVelocityRotationAnimator(): EParticleAction(PAVe
 
 void EPAVelocityRotationAnimator::Compile(IWriter& F)
 {
-	PAVelocityAnimator S;
-	S.type = PAVelocityAnimatorID;
+	PAVelocityRotationAnimator S;
+	S.type = PAVelocityRotationAnimatorID;
 	S.AnimatorType = (PAAnimatorType)(_enum("AnimatorType").value);
 	S.Animator = _string("Animator").val;
 	S.Looped = _bool("Looped").val;
