@@ -1,7 +1,20 @@
-if(NOT TARGET copy_all_dlls)
-    add_custom_target(copy_all_dlls ALL)
-    set_target_properties(copy_all_dlls PROPERTIES FOLDER "Pre-Build")
-endif()
+function(add_runtime_file Source)
+    if(ARGC GREATER 1)
+        set(FileName "${ARGV1}")
+    else()
+        cmake_path(GET Source FILENAME FileName)
+    endif()
+
+    cmake_path(APPEND IXRAY_OUTPUT "${FileName}" OUTPUT_VARIABLE Destination)
+    add_custom_command(
+        OUTPUT "${Destination}"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${IXRAY_OUTPUT}"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${Source}" "${Destination}"
+        DEPENDS "${Source}"
+        VERBATIM
+    )
+    set_property(DIRECTORY APPEND PROPERTY IXRAY_RUNTIME_FILES "${Destination}")
+endfunction()
 
 function(add_imported_lib name include_dir lib_path dll_paths)
     add_library(${name} INTERFACE IMPORTED)
@@ -12,12 +25,7 @@ function(add_imported_lib name include_dir lib_path dll_paths)
 
     foreach(dll_file IN LISTS dll_paths)
         if(EXISTS "${dll_file}")
-            set(target_dir "${IXRAY_OUTPUT}")
-            add_custom_command(TARGET copy_all_dlls PRE_BUILD
-                COMMAND ${CMAKE_COMMAND} -E make_directory "${target_dir}"
-                COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                        "${dll_file}" "${target_dir}/"
-            )
+            add_runtime_file("${dll_file}")
         endif()
     endforeach()
 

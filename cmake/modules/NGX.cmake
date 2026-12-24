@@ -57,7 +57,4 @@ foreach(DLSS_FILE IN LISTS DLSS_REQUIRED_FILES)
 endforeach()
 
 add_imported_lib(NVIDIA::DLSS "${DLSS_INCLUDE_DIR}" "${DLSS_LIB_PATH}" "${DLSS_DLL_LIST}")
-add_custom_command(TARGET copy_all_dlls PRE_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${NVIDIA_DLSS}/LICENSE.txt" "${IXRAY_OUTPUT}/DLSS-LICENSE.txt"
-)
+add_runtime_file("${NVIDIA_DLSS}/LICENSE.txt" "DLSS-LICENSE.txt")

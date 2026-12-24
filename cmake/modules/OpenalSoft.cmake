@@ -42,11 +42,7 @@ if(WIN32)
 
     foreach(_soft_oal_file IN LISTS SOFT_OAL_DLL SOFT_OAL_INI)
         if(EXISTS "${_soft_oal_file}")
-            add_custom_command(TARGET copy_all_dlls PRE_BUILD
-                COMMAND ${CMAKE_COMMAND} -E make_directory "${IXRAY_OUTPUT}"
-                COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                        "${_soft_oal_file}" "${IXRAY_OUTPUT}/"
-            )
+            add_runtime_file("${_soft_oal_file}")
         endif()
     endforeach()
 else()
