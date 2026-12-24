@@ -1161,6 +1161,11 @@ local function layout_option_arrows(control, aspect_scale)
 	control.controll_text:SetWndSize(vector2():set(background_width - 2 * (width + 3), size))
 end
 
+local function layout_save_button(button)
+	button:AdjustWidthToText()
+	button:SetWndPos(vector2():set(1005 - button:GetWidth(), 724))
+end
+
 update_aspect_layout = function(menu)
 	prune_dead_addons_for_gamepad()
 	local aspect_scale = ui.get_current_kx()
@@ -1175,6 +1180,9 @@ update_aspect_layout = function(menu)
 	end
 
 	menu.ixr_options_aspect_scale = aspect_scale
+	if controls.ixr_save_options then
+		layout_save_button(controls.ixr_save_options)
+	end
 	layout_close_button(close_button, controls.ixr_options_title_close_btn_bg, aspect_scale)
 	if menu.ixr_options_btn then
 		local pos = menu.ixr_options_btn:GetWndPos()
@@ -1457,9 +1465,11 @@ function _on_main_menu_init_controlls(_ref)
 	
 	register_list_box("addons_list_box", "addons_list", 33, 108, 250, 575, 100)
 	
-	register_button("ixr_save_options", "ixr_product_sans_16_l", 976, 710 + 14, 100, 18, function () _save_options() end)
-	get_controll("ixr_save_options"):TextControl():SetText("SAVE")
-	get_controll("ixr_save_options"):TextControl():SetTextColor(GetARGB(title_text_alpha, 255, 255, 255))
+	local save = register_button("ixr_save_options", "ixr_product_sans_16_l", 0, 724, 100, 18, function () _save_options() end)
+	save:SetTextComplexMode(false)
+	save:TextControl():SetTextST("ui_mm_save")
+	save:TextControl():SetTextColor(GetARGB(title_text_alpha, 255, 255, 255))
+	layout_save_button(save)
 	
 	
 	-- RemoveAll destroys the old addon items, so drop references to them.
