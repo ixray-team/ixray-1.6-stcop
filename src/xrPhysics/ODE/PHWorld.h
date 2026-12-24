@@ -131,6 +131,7 @@ ContactCallbackFun				*default_character_contact_shotmark()						{ return m_defa
 	virtual	void						set_default_character_contact_shotmark(ContactCallbackFun	*f) override {  m_default_character_contact_shotmark = f; }
 	void						NetRelcase						(CPhysicsShell* s)			;
 	void QueryStaticBox(const Fvector& Center, const Fvector& Extents, xr_vector<CDB::RESULT>& Results);
+	u64 QueryPhysicsStaticBox(const Fvector& Center, const Fvector& Extents, xr_vector<CDB::RESULT>& Results);
 	CObjectSpace				&ObjectSpace					()							{ VERIFY( m_object_space ); return *m_object_space; }
 	CObjectList					&LevelObjects					()							{ VERIFY( m_level_objects ); return *m_level_objects; }
 	

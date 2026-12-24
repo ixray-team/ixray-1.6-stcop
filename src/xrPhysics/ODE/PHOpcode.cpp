@@ -3,6 +3,9 @@
 #include "../../xrCore/Collision/xr_area.h"
 #include <bit>
 #include <Opcode.h>
+#include "../console_vars.h"
+#include <algorithm>
+#include <iterator>
 
 // Keep the original CDB triangle indices and materials. OPCODE owns only the
 // acceleration structure, never the level geometry or the shared CDB tree.
@@ -23,7 +26,7 @@ class CPHOpcode
 		if (!Box.intersectAABB(Fvector().set(C.x, C.y, C.z), Fvector().set(E.x, E.y, E.z)))
 			return;
 
-		// Contact selection depends on the legacy positive-before-negative order.
+		// Pos/Neg are tree branches, not the facing of triangles relative to a body.
 		if (Node.HasPosLeaf())
 			Add(Node.GetPosPrimitive(), Box, World, Results);
 		else
@@ -156,4 +159,162 @@ void CPHWorld::QueryStaticBox(const Fvector& Center, const Fvector& Extents, xr_
 		}
 		return !Seen.insert(Key).second;
 	});
+}
+
+namespace
+{
+	void LogBoxQueryCandidates(u64 Query, const char* Source, const xr_vector<CDB::RESULT>& Results, const Fvector& Center)
+	{
+		const size_t Count = std::min(Results.size(), size_t(64));
+		for (size_t Index = 0; Index < Count; ++Index)
+		{
+			const auto& Hit = Results[Index];
+			const auto& Tri = Hit.model->tris[Hit.tris_id];
+			const auto& A = Hit.model->verts[Tri.verts[0]];
+			Fvector Side0, Side1, Normal;
+			Side0.sub(Hit.model->verts[Tri.verts[1]], A);
+			Side1.sub(Hit.model->verts[Tri.verts[2]], A);
+			Normal.crossproduct(Side0, Side1);
+			Normal.normalize_safe();
+			const float Distance = Normal.dotproduct(Center) - Normal.dotproduct(A);
+			Msg("[ph_box_query] q=%llu source=%s rank=%zu tri=%zu material=%u verts=(%u %u %u) n=(%.6f %.6f %.6f) dist=%.9g",
+				Query, Source, Index, Hit.tris_id, u32(Tri.material), Tri.verts[0], Tri.verts[1], Tri.verts[2],
+				Normal.x, Normal.y, Normal.z, Distance);
+		}
+		if (Count < Results.size())
+		{
+			Msg("[ph_box_query] q=%llu source=%s omitted=%zu (comparison still covers all candidates)",
+				Query, Source, Results.size() - Count);
+		}
+	}
+}
+
+u64 CPHWorld::QueryPhysicsStaticBox(const Fvector& Center, const Fvector& Extents, xr_vector<CDB::RESULT>& Results)
+{
+	thread_local CDB::COLLIDER Collider;
+	Collider.box_options(0);
+	Collider.box_query(ObjectSpace(), Center, Extents);
+	Results.assign(Collider.r_vec().begin(), Collider.r_vec().end());
+
+	auto Settings = ph_console::GetBoxQueryTest();
+	if (Settings.Mode == 0 || (Settings.Radius > 0.f && Center.distance_to(Settings.Center) > Settings.Radius))
+	{
+		return 0;
+	}
+
+	// Serialize diagnostic output/budgets, not the ordinary mode-0 physics path.
+	static xrCriticalSection TestLock;
+	xrCriticalSectionGuard Guard(&TestLock);
+	// Read again under TestLock so concurrent queries cannot roll generations back.
+	Settings = ph_console::GetBoxQueryTest();
+	if (Settings.Mode == 0 || (Settings.Radius > 0.f && Center.distance_to(Settings.Center) > Settings.Radius))
+	{
+		return 0;
+	}
+	static u64 Generation = u64(-1);
+	static u64 NextQuery = 0;
+	static int Logged = 0;
+	static bool Warned = false;
+	if (Generation != Settings.Generation)
+	{
+		Generation = Settings.Generation;
+		Logged = 0;
+		Warned = false;
+	}
+	auto& Space = ObjectSpace();
+	const auto* Model = Space.IsStreamingEnabled() ? nullptr : Space.GetStaticModel();
+	if (Space.IsStreamingEnabled() || !Model || !Model->instances.empty() || !Model->models.empty())
+	{
+		if (!Warned)
+		{
+			Msg("! [ph_box_query] skipped: test supports only a single static model without instances; using native query");
+			Warned = true;
+		}
+		return 0;
+	}
+
+	thread_local xr_vector<CDB::RESULT> Opcode;
+	QueryStaticBox(Center, Extents, Opcode);
+	xr_vector<size_t> NativeIDs, OpcodeIDs;
+	NativeIDs.reserve(Results.size());
+	OpcodeIDs.reserve(Opcode.size());
+	bool SameModel = true;
+	for (const auto& Hit : Results)
+	{
+		SameModel = SameModel && Hit.model == Model;
+		NativeIDs.push_back(Hit.tris_id);
+	}
+	for (const auto& Hit : Opcode)
+	{
+		SameModel = SameModel && Hit.model == Model;
+		OpcodeIDs.push_back(Hit.tris_id);
+	}
+	const bool SameOrder = SameModel && NativeIDs == OpcodeIDs;
+	std::sort(NativeIDs.begin(), NativeIDs.end());
+	std::sort(OpcodeIDs.begin(), OpcodeIDs.end());
+	const bool SameSet = SameModel && NativeIDs == OpcodeIDs;
+	const bool Unique = std::adjacent_find(NativeIDs.begin(), NativeIDs.end()) == NativeIDs.end() &&
+		std::adjacent_find(OpcodeIDs.begin(), OpcodeIDs.end()) == OpcodeIDs.end();
+	const bool CanReorder = SameSet && Unique;
+	const bool Log = Logged < Settings.LogLimit;
+	const u64 Query = Log ? ++NextQuery : 0;
+	if (Log)
+	{
+		++Logged;
+		Msg("[ph_box_query] q=%llu step=%llu mode=%d center=(%.9g %.9g %.9g) extents=(%.9g %.9g %.9g) native=%zu opcode=%zu same_model=%d same_set=%d same_order=%d unique=%d applied=%s",
+			Query, StepsNum(), Settings.Mode, Center.x, Center.y, Center.z, Extents.x, Extents.y, Extents.z,
+			Results.size(), Opcode.size(), int(SameModel), int(SameSet), int(SameOrder), int(Unique),
+			Settings.Mode == 3 ? "opcode" : Settings.Mode == 2 && CanReorder ? "native_in_opcode_order" : "native");
+		LogBoxQueryCandidates(Query, "native", Results, Center);
+		LogBoxQueryCandidates(Query, "opcode", Opcode, Center);
+		if (!SameSet)
+		{
+			xr_vector<size_t> NativeOnly, OpcodeOnly;
+			std::set_difference(NativeIDs.begin(), NativeIDs.end(), OpcodeIDs.begin(), OpcodeIDs.end(), std::back_inserter(NativeOnly));
+			std::set_difference(OpcodeIDs.begin(), OpcodeIDs.end(), NativeIDs.begin(), NativeIDs.end(), std::back_inserter(OpcodeOnly));
+			for (size_t Index = 0; Index < std::min(NativeOnly.size(), size_t(64)); ++Index)
+			{
+				Msg("[ph_box_query] q=%llu native_only=%zu", Query, NativeOnly[Index]);
+			}
+			for (size_t Index = 0; Index < std::min(OpcodeOnly.size(), size_t(64)); ++Index)
+			{
+				Msg("[ph_box_query] q=%llu opcode_only=%zu", Query, OpcodeOnly[Index]);
+			}
+			if (NativeOnly.size() > 64 || OpcodeOnly.size() > 64)
+			{
+				Msg("[ph_box_query] q=%llu difference_omitted native=%zu opcode=%zu",
+					Query, NativeOnly.size() > 64 ? NativeOnly.size() - 64 : 0, OpcodeOnly.size() > 64 ? OpcodeOnly.size() - 64 : 0);
+			}
+		}
+	}
+	if (Settings.Mode == 2)
+	{
+		if (CanReorder)
+		{
+			// Keep the native RESULT objects and multiset; change only their order.
+			xr_map<size_t, size_t> Ranks;
+			for (size_t Index = 0; Index < Opcode.size(); ++Index)
+			{
+				Ranks.emplace(Opcode[Index].tris_id, Index);
+			}
+			std::sort(Results.begin(), Results.end(), [&](const auto& Left, const auto& Right)
+			{
+				return Ranks.at(Left.tris_id) < Ranks.at(Right.tris_id);
+			});
+		}
+		else if (!Warned)
+		{
+			Msg("! [ph_box_query] reorder refused: candidate multisets differ or contain duplicates; using native order");
+			Warned = true;
+		}
+	}
+	else if (Settings.Mode == 3)
+	{
+		Results.assign(Opcode.begin(), Opcode.end());
+	}
+	if (Log && Logged == Settings.LogLimit)
+	{
+		Msg("[ph_box_query] log budget exhausted; selected query mode remains active");
+	}
+	return Query;
 }

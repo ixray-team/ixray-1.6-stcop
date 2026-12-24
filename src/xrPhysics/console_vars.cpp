@@ -9,6 +9,8 @@ namespace
 	xr_atomic_bool g_CollisionFixes{ true };
 	xr_atomic_bool g_FrictionFixes{ true };
 #ifndef IXRAY_PHYSICS_BOX3D
+	xrCriticalSection g_BoxQueryTestLock;
+	ph_console::BoxQueryTestSettings g_BoxQueryTest;
 #ifdef DEBUG_DRAW
 	xr_atomic_s32 g_LCPDebug{ 1 };
 #else
@@ -21,6 +23,19 @@ namespace
 int ph_console::GetLCPDebug()
 {
 	return g_LCPDebug.load(std::memory_order_relaxed);
+}
+
+ph_console::BoxQueryTestSettings ph_console::GetBoxQueryTest()
+{
+	xrCriticalSectionGuard Guard(&g_BoxQueryTestLock);
+	return g_BoxQueryTest;
+}
+
+void ph_console::SetBoxQueryTest(BoxQueryTestSettings Settings)
+{
+	xrCriticalSectionGuard Guard(&g_BoxQueryTestLock);
+	Settings.Generation = g_BoxQueryTest.Generation + 1;
+	g_BoxQueryTest = Settings;
 }
 
 void ph_console::SetLCPDebug(int Level)

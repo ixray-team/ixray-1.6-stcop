@@ -128,6 +128,7 @@ IC int dcTriListCollider::dSortTriPrimitiveCollide(
 	dReal* last_pos = data->last_pos;
 	bool no_last_pos = last_pos[0] == -dInfinity;
 	const dReal* p = dGeomGetPosition(o1);
+	u64 QueryTest = 0;
 
 	Fbox last_box;
 	last_box.setb(data->last_aabb_pos, data->last_aabb_size);
@@ -153,8 +154,7 @@ IC int dcTriListCollider::dSortTriPrimitiveCollide(
 		aabb.set(AABB);
 		aabb.mul(ph_console::ph_tri_query_ex_aabb_rate);
 		///////////////////////////////////////////////////////////////////////////////////////////////
-		thread_local CDB::COLLIDER XRC;
-		XRC.box_options(0);
+		thread_local xr_vector<CDB::RESULT> Candidates;
 
 #ifdef DEBUG
 
@@ -162,13 +162,19 @@ IC int dcTriListCollider::dSortTriPrimitiveCollide(
 		debug_output().dbg_new_queries_per_step()++;
 #endif
 		data->cashed_tries.resize(0);
-		XRC.box_query(ObjectSpace, cast_fv(p), aabb);
-		for (auto& elem : XRC.r_vec())
+		QueryTest = inl_ph_world().QueryPhysicsStaticBox(cast_fv(p), aabb, Candidates);
+		for (auto& elem : Candidates)
 		{
 			auto& Slot = data->cashed_tries.emplace_back();
 			Slot.model = elem.model;
 			Slot.InvXFORM = elem.ModelWorldTransform;
 			Slot.tris_id = elem.tris_id;
+		}
+		if (QueryTest)
+		{
+			Msg("[ph_box_query] q=%llu begin geom=%p class=%d p=(%.9g %.9g %.9g) aabb=(%.9g %.9g %.9g) last_pos=(%.9g %.9g %.9g) no_last_pos=%d pushing_neg=%d pushing_b_neg=%d",
+				QueryTest, static_cast<void*>(o1), dGeomGetClass(o1), p[0], p[1], p[2], AABB.x, AABB.y, AABB.z,
+				last_pos[0], last_pos[1], last_pos[2], int(no_last_pos), int(data->pushing_neg), int(data->pushing_b_neg));
 		}
 #ifdef DEBUG
 		debug_output().dbg_total_saved_tries() += (u32)data->cashed_tries.size();
@@ -291,6 +297,7 @@ IC int dcTriListCollider::dSortTriPrimitiveCollide(
 	}
 	B=data->cashed_tries.begin();E=data->cashed_tries.end();
 	bool gb_pased = false;
+	size_t BudgetSkipped = 0;
 	for (I=B; I!=E; ++I)
 	{
 #ifdef DEBUG
@@ -427,7 +434,10 @@ IC int dcTriListCollider::dSortTriPrimitiveCollide(
 				debug_output().DBG_DrawTri(*I, color_xrgb(255, 0, 0));
 #endif
 			if (ret > flags - 10)
+			{
+				++BudgetSkipped;
 				continue;
+			}
 			if (!b_pushing && (!intersect || no_last_pos))
 			{
 				ret += CollidePositive(primitive, tri, vertices, o1, o2, CONTACT(contact, ret * skip), skip, RadiusSquared, PatchBudget);
@@ -448,18 +458,30 @@ IC int dcTriListCollider::dSortTriPrimitiveCollide(
 			if (no_last_pos)
 			{
 				Fvector Verts[3];
+				size_t LoggedChecks = 0;
 				for (i = pos_tries.begin(); pos_tries.end() != i; ++i)
 				{
 					VERIFY(neg_tri.T.Valid());
 					neg_tri.T.GetVerts(Verts);
-					if (TriContainPoint(
+					const bool ContainsMixed = TriContainPoint(
 						(dReal*)&Verts[0],
 						(dReal*)&Verts[1],
 						(dReal*)&Verts[2],
 						i->norm,
 						i->side0,
 						i->side1,
-						p))
+						p);
+					if (QueryTest && LoggedChecks++ < 64)
+					{
+						Fvector PositiveVerts[3];
+						i->T.GetVerts(PositiveVerts);
+						const bool ContainsPositive = TriContainPoint(cast_fp(PositiveVerts[0]), cast_fp(PositiveVerts[1]),
+							cast_fp(PositiveVerts[2]), i->norm, i->side0, i->side1, p);
+						Msg("[ph_box_query] q=%llu negative_check neg=%zu pos=%zu contains_mixed=%d contains_positive=%d ignored_by_positive=%d",
+							QueryTest, neg_tri.T.tris_id, i->T.tris_id, int(ContainsMixed), int(ContainsPositive),
+							int(negative_tri_set_ignored_by_positive_tri(neg_tri, *i)));
+					}
+					if (ContainsMixed)
 					{
 						if (negative_tri_set_ignored_by_positive_tri(neg_tri, *i))
 						{
@@ -468,8 +490,17 @@ IC int dcTriListCollider::dSortTriPrimitiveCollide(
 						}
 					}
 				}
+				if (QueryTest && LoggedChecks > 64)
+				{
+					Msg("[ph_box_query] q=%llu negative_checks_omitted=%zu", QueryTest, LoggedChecks - 64);
+				}
 			}
 
+			if (QueryTest)
+			{
+				Msg("[ph_box_query] q=%llu negative_selection tri=%zu include=%d contains=%d",
+					QueryTest, neg_tri.T.tris_id, int(include), int(neg_tri_contains_point));
+			}
 			if (include)
 			{
 				VERIFY(neg_tri.T.Valid()&&neg_tri.dist!=-dInfinity);
@@ -557,5 +588,17 @@ IC int dcTriListCollider::dSortTriPrimitiveCollide(
 	}
 	if (!*pushing_neg) //no_last_pos|| && !*pushing_b_neg
 		dVectorSet(last_pos, p);
+	if (QueryTest)
+	{
+		Msg("[ph_box_query] q=%llu geom=%p class=%d no_last_pos=%d flags=%d contacts=%d pos_tries=%zu budget_skipped=%zu intersect=%d neg_tri=%zu neg_depth=%.9g pushing_neg=%d b_neg_tri=%zu b_neg_depth=%.9g pushing_b_neg=%d",
+			QueryTest, static_cast<void*>(o1), dGeomGetClass(o1), int(no_last_pos), flags, ret, pos_tries.size(), BudgetSkipped,
+			int(intersect), neg_tri.T.tris_id, neg_depth, int(*pushing_neg), b_neg_tri.T.tris_id, b_neg_depth, int(*pushing_b_neg));
+		for (int Index = 0; Index < std::min(ret, 16); ++Index)
+		{
+			const auto* Hit = CONTACT(contact, Index * skip);
+			Msg("[ph_box_query] q=%llu contact=%d pos=(%.9g %.9g %.9g) normal=(%.9g %.9g %.9g) depth=%.9g",
+				QueryTest, Index, Hit->pos[0], Hit->pos[1], Hit->pos[2], Hit->normal[0], Hit->normal[1], Hit->normal[2], Hit->depth);
+		}
+	}
 	return ret;
 }

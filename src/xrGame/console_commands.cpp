@@ -1367,6 +1367,38 @@ public:
 };
 
 #ifndef IXRAY_PHYSICS_BOX3D
+class CCC_PhBoxQueryTest final : public IConsole_Command
+{
+public:
+	explicit CCC_PhBoxQueryTest(const char* Name) : IConsole_Command(Name) {}
+
+	void Execute(const char* Args) override
+	{
+		ph_console::BoxQueryTestSettings Settings;
+		char Extra;
+		if (sscanf(Args, "%d %d %f %f %f %f %c", &Settings.Mode, &Settings.LogLimit,
+			&Settings.Center.x, &Settings.Center.y, &Settings.Center.z, &Settings.Radius, &Extra) != 6 ||
+			Settings.Mode < 0 || Settings.Mode > 3 || Settings.LogLimit < 0 || Settings.LogLimit > 10000 ||
+			!_valid(Settings.Center) || !_valid(Settings.Radius) || Settings.Radius < 0.f)
+		{
+			Msg("! ph_box_query_test: mode(0..3) logs(0..10000) x y z radius(>=0; 0=all)");
+			return;
+		}
+		ph_console::SetBoxQueryTest(Settings);
+		Msg("[ph_box_query] configured mode=%d logs=%d center=(%.6f %.6f %.6f) radius=%.6f; restart level before A/B",
+			Settings.Mode, Settings.LogLimit, Settings.Center.x, Settings.Center.y, Settings.Center.z, Settings.Radius);
+	}
+
+	void Status(TStatus& Status) override
+	{
+		const auto Settings = ph_console::GetBoxQueryTest();
+		xr_sprintf(Status, "%d %d %.6f %.6f %.6f %.6f", Settings.Mode, Settings.LogLimit,
+			Settings.Center.x, Settings.Center.y, Settings.Center.z, Settings.Radius);
+	}
+
+	void Save(IWriter*) override {}
+};
+
 class CCC_PhLCPDebug final : public CCC_Integer
 {
 	int LevelValue;
@@ -3539,6 +3571,7 @@ void CCC_RegisterCommands()
 	CMD3(CCC_PhFixes, "ph_collision_fixes", ph_console::CollisionFixesEnabled(), ph_console::SetCollisionFixes);
 	CMD3(CCC_PhFixes, "ph_friction_fixes", ph_console::FrictionFixesEnabled(), ph_console::SetFrictionFixes);
 	CMD1(CCC_PhLCPDebug, "ph_lcp_debug");
+	CMD1(CCC_PhBoxQueryTest, "ph_box_query_test");
 #endif
 
 #ifndef MASTER_GOLD
