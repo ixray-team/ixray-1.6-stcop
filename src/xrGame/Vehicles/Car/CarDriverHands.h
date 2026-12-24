@@ -112,8 +112,9 @@ private:
 		// Reference anatomical calibration: the constant model-space rotation
 		// between the alternative hand bind orientation and the stock hand
 		// anatomical frame. When anatomical_calibration is enabled, the angle
-		// is computed automatically from the bind pose; the explicit keys
-		// override it for hands whose landmarks differ from the stock rig.
+		// is computed automatically from the bind pose; the explicit keys add
+		// a model-space rotation correction on top of the automatic value, or
+		// relative to identity when the automatic calibration is disabled.
 		bool AnatomicalCalibration = false;
 		bool LeftHandAnatomyRotationEnabled = false;
 		Fvector LeftHandAnatomyRotation = {0.f, 0.f, 0.f};
@@ -122,9 +123,9 @@ private:
 		// Reference anatomical position calibration: the constant wrist
 		// offset that aligns the alternative hand's finger-root anchor with
 		// the stock hand at the car's original model scale. The explicit keys
-		// override the automatic calculation for a hand, enable it for that
-		// hand even without the profile-wide flag, and a zero vector disables
-		// it for that hand.
+		// add a constant wrist offset on top of the automatic calculation, or
+		// relative to zero when the automatic calibration is disabled; a zero
+		// correction has no effect.
 		bool AnatomicalPositionCalibration = false;
 		bool LeftHandAnatomyPositionEnabled = false;
 		Fvector LeftHandAnatomyPosition = {0.f, 0.f, 0.f};
@@ -287,6 +288,11 @@ private:
 	float UpperArmTwistLimit = 0.f; // Radians.
 	// Share of the remaining hand twist applied to the forearm.
 	float ForearmTwistShare = 0.5f;
+	// Raw steer twist axes are authored in the anatomical wrist frame:
+	// X across the palm (index/pinky, bend up/down), Y along the palm normal
+	// (side bend left/right), Z from the wrist to the finger roots (twist
+	// around its own axis). CalibrateHandOffsets resolves them to normalized
+	// wheel-local axes once the calibrated hand frames are known.
 	Fvector LeftSteerTwistAxis = {0.f, 0.f, 1.f};
 	Fvector RightSteerTwistAxis = {0.f, 0.f, 1.f};
 	bool LeftSteerTwistAxisExplicit = false;
@@ -318,8 +324,10 @@ private:
 	Fvector AutoAnatomyAnchor[2] = {{0.f, 0.f, 0.f}, {0.f, 0.f, 0.f}};
 	bool AutoAnatomyAnchorValid[2] = {false, false};
 	// Final physical wrist-target correction in metres in the hand-local
-	// axes at the target orientation. It follows the hand on the rim and on
-	// the gear lever; the manual profile position offsets stay residual.
+	// axes at the target orientation: the automatic anchor correction plus
+	// the explicit anatomy_position correction. It follows the hand on the
+	// rim and on the gear lever; the manual profile position offsets stay
+	// residual.
 	Fvector AnatomyPosition[2] = {{0.f, 0.f, 0.f}, {0.f, 0.f, 0.f}};
 	bool AnatomyPositionActive[2] = {false, false};
 

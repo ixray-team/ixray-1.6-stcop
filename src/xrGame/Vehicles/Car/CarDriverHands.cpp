@@ -1465,21 +1465,14 @@ void CCarDriverHands::ReadConfig(const char* Section)
 	const bool RightTwistAxisExists = pSettings->line_exist(Section, "driver_hands_right_steer_twist_axis");
 	const Fvector LegacyTwistAxis = pSettings->read_if_exists<Fvector3>(Section, "driver_hands_steer_twist_axis", Fvector().set(0.f, 0.f, 1.f));
 
+	// Keep the raw configured axes here. They are authored in the anatomical
+	// wrist frame, normalized and converted to wheel-local space, and mirrored
+	// for a missing side in CalibrateHandOffsets, after the calibrated hand
+	// offsets exist.
 	LeftSteerTwistAxis = pSettings->read_if_exists<Fvector3>(Section, "driver_hands_left_steer_twist_axis", Fvector().set(0.f, 0.f, 0.f));
 	RightSteerTwistAxis = pSettings->read_if_exists<Fvector3>(Section, "driver_hands_right_steer_twist_axis", LegacyTwistAxis);
 	LeftSteerTwistAxisExplicit = LeftTwistAxisExists;
 	RightSteerTwistAxisExplicit = RightTwistAxisExists || LegacyTwistAxisExists;
-
-	if (LeftSteerTwistAxis.magnitude() < EPS_L)
-	{
-		LeftSteerTwistAxis = RightSteerTwistAxis;
-	}
-	if (RightSteerTwistAxis.magnitude() < EPS_L)
-	{
-		RightSteerTwistAxis.set(0.f, 0.f, 1.f);
-	}
-	LeftSteerTwistAxis.normalize();
-	RightSteerTwistAxis.normalize();
 
 	const float FingerOthers = pSettings->read_if_exists<float>(Section, "driver_hands_finger_others", 35.f);
 	ReadDriverFingerAngles(*pSettings, Section, "driver_hands_finger_thumb", 30.f, FingerAngles[0], FingerAirAngles[0], FingerGearAngles[0]);
@@ -1589,20 +1582,16 @@ void CCarDriverHands::BuildAnatomicalCalibration(const char* Section)
 
 	for (u8 Hand = 0; Hand < 2; ++Hand)
 	{
-		const bool ExplicitRotation = Hand == 0 ? Profile.LeftHandAnatomyRotationEnabled : Profile.RightHandAnatomyRotationEnabled;
-		const bool ExplicitPosition = Hand == 0 ? Profile.LeftHandAnatomyPositionEnabled : Profile.RightHandAnatomyPositionEnabled;
-		if (ExplicitPosition)
+		const bool ExplicitPositionEnabled = Hand == 0 ? Profile.LeftHandAnatomyPositionEnabled : Profile.RightHandAnatomyPositionEnabled;
+		const Fvector& ExplicitPosition = Hand == 0 ? Profile.LeftHandAnatomyPosition : Profile.RightHandAnatomyPosition;
+		if (ExplicitPositionEnabled && ExplicitPosition.magnitude() > EPS_L)
 		{
-			const Fvector& Position = Hand == 0 ? Profile.LeftHandAnatomyPosition : Profile.RightHandAnatomyPosition;
-			if (Position.magnitude() > EPS_L)
-			{
-				AnatomyPosition[Hand] = Position;
-				AnatomyPositionActive[Hand] = true;
-			}
+			AnatomyPosition[Hand] = ExplicitPosition;
+			AnatomyPositionActive[Hand] = true;
 		}
 
-		const bool NeedAutoRotation = Profile.AnatomicalCalibration && !ExplicitRotation;
-		const bool NeedAutoPosition = Profile.AnatomicalPositionCalibration && !ExplicitPosition;
+		const bool NeedAutoRotation = Profile.AnatomicalCalibration;
+		const bool NeedAutoPosition = Profile.AnatomicalPositionCalibration;
 		if (!NeedAutoRotation && !NeedAutoPosition)
 		{
 			continue;
@@ -1635,13 +1624,15 @@ void CCarDriverHands::BuildAnatomicalCalibration(const char* Section)
 			// The stock hand was authored at the car's original driver_hands_scale.
 			// Move the alternative wrist back along its own wrist-to-finger-root
 			// anchor by the difference between the rendered anchor lengths. The
+			// explicit anatomy_position correction is added on top below. The
 			// hand target then places the finger roots where the stock hand had
 			// them, and the remaining manual position keys stay residual trims.
 			const float AnchorLength = AnchorLocal.magnitude();
 			const float StockLength = StockHandAnchorLength(Hand == 0) * BaseScale;
 			const float AltLength = AnchorLength * Scale;
-			AnatomyPosition[Hand] = AnchorLocal;
-			AnatomyPosition[Hand].mul((StockLength - AltLength) / AnchorLength);
+			Fvector AutoPosition = AnchorLocal;
+			AutoPosition.mul((StockLength - AltLength) / AnchorLength);
+			AnatomyPosition[Hand].add(AutoPosition);
 			AnatomyPositionActive[Hand] = true;
 		}
 	}
@@ -2389,27 +2380,41 @@ void CCarDriverHands::CalibrateHandOffsets(const Fmatrix& WheelNeutralInGrip, co
 	bool CalibrateRight = false;
 	if (Profile.Active)
 	{
-		if (Profile.LeftHandAnatomyRotationEnabled)
+		const auto ResolveCalibration = [this](u8 Hand, Fmatrix& Calibration, bool& Calibrate)
 		{
-			LeftCalibration.setXYZ(deg2rad(Profile.LeftHandAnatomyRotation.x), deg2rad(Profile.LeftHandAnatomyRotation.y), deg2rad(Profile.LeftHandAnatomyRotation.z));
-			CalibrateLeft = true;
-		}
-		else if (Profile.AnatomicalCalibration && AutoAnatomyRotationValid[0])
-		{
-			LeftCalibration = AutoAnatomyRotation[0];
-			CalibrateLeft = true;
-		}
+			const bool Auto = Profile.AnatomicalCalibration &&
+				(Hand == 0 ? AutoAnatomyRotationValid[0] : AutoAnatomyRotationValid[1]);
+			if (Auto)
+			{
+				Calibration = Hand == 0 ? AutoAnatomyRotation[0] : AutoAnatomyRotation[1];
+				Calibrate = true;
+			}
 
-		if (Profile.RightHandAnatomyRotationEnabled)
-		{
-			RightCalibration.setXYZ(deg2rad(Profile.RightHandAnatomyRotation.x), deg2rad(Profile.RightHandAnatomyRotation.y), deg2rad(Profile.RightHandAnatomyRotation.z));
-			CalibrateRight = true;
-		}
-		else if (Profile.AnatomicalCalibration && AutoAnatomyRotationValid[1])
-		{
-			RightCalibration = AutoAnatomyRotation[1];
-			CalibrateRight = true;
-		}
+			const bool ExplicitEnabled = Hand == 0 ? Profile.LeftHandAnatomyRotationEnabled : Profile.RightHandAnatomyRotationEnabled;
+			const Fvector& ExplicitValue = Hand == 0 ? Profile.LeftHandAnatomyRotation : Profile.RightHandAnatomyRotation;
+			if (!ExplicitEnabled || ExplicitValue.magnitude() <= EPS_L)
+			{
+				return;
+			}
+
+			Fmatrix Explicit;
+			Explicit.setXYZ(deg2rad(ExplicitValue.x), deg2rad(ExplicitValue.y), deg2rad(ExplicitValue.z));
+			if (Calibrate)
+			{
+				// Explicit anatomy rotation is a correction after the automatic
+				// calibration: P = P_auto * Delta in the row-vector order.
+				Calibration = MultiplyRow(Calibration, Explicit);
+			}
+			else
+			{
+				// With automatic calibration off or unavailable the correction is
+				// relative to the identity calibration: P = Delta.
+				Calibration = Explicit;
+				Calibrate = true;
+			}
+		};
+		ResolveCalibration(0, LeftCalibration, CalibrateLeft);
+		ResolveCalibration(1, RightCalibration, CalibrateRight);
 	}
 
 	// Car-authored gear lever rotations are expressed in the stock hand
@@ -2492,19 +2497,105 @@ void CCarDriverHands::CalibrateHandOffsets(const Fmatrix& WheelNeutralInGrip, co
 		}
 	}
 
-	// The twist axis is applied in the wheel's local space, where the left
-	// and right axes are mirror images: only the local X component changes
-	// sign. Do not convert it through the hand bones; that produced a wrong
-	// direction for the derived hand.
-	if (RightSteerTwistAxisExplicit && !LeftSteerTwistAxisExplicit)
+	// Resolve the passive steering twist axes into the neutral wheel-local
+	// frame after all hand offsets are known. The raw axes are authored in the
+	// anatomical wrist rotation frame: X across the palm (bend up/down), Y
+	// along the palm normal (side bend) and Z from the wrist to the finger
+	// roots (twist around its own axis). WristFrame holds those axes in
+	// hand-local coordinates; HandOffset then maps them to wheel-local. The
+	// combined transform maps the configured axis to the wheel-local axis
+	// around which the same local twist is produced. A side without a
+	// nonzero explicit axis mirrors the other side's wheel-local X; with
+	// neither side set, both keep the wheel-space +Z default. Zero or
+	// near-zero explicit axes count as unspecified.
+	Fmatrix LeftWristToWheel = LeftHandOffset;
+	Fmatrix RightWristToWheel = RightHandOffset;
+	const char* FingerNames[2][4] = {
+		{"bip01_l_finger1", "bip01_l_finger2", "bip01_l_finger3", "bip01_l_finger4"},
+		{"bip01_r_finger1", "bip01_r_finger2", "bip01_r_finger3", "bip01_r_finger4"}};
+	for (u8 Hand = 0; Hand < 2; ++Hand)
 	{
-		LeftSteerTwistAxis = RightSteerTwistAxis;
+		const u16 HandBone = Hand == 0 ? LeftIK[2] : RightIK[2];
+		const Fmatrix& HandOffset = Hand == 0 ? LeftHandOffset : RightHandOffset;
+		Fmatrix AnatomyFrame;
+		Fvector AnchorLocal;
+		if (!BuildHandAnatomyFrame(Kinematics, BindPose, HandBone,
+			FingerNames[Hand][0], FingerNames[Hand][1], FingerNames[Hand][2], FingerNames[Hand][3], AnatomyFrame, AnchorLocal))
+		{
+			Msg("! [%s] driver hands: %s wrist twist axis needs finger reference bones, using hand axes",
+				CarSection, Hand == 0 ? "left" : "right");
+			continue;
+		}
+
+		Fmatrix HandRotation = BindPose[HandBone];
+		HandRotation.c.set(0.f, 0.f, 0.f);
+		Fmatrix HandInverse;
+		HandInverse.invert(HandRotation);
+		Fvector AcrossLocal;
+		Fvector NormalLocal;
+		Fvector DistalLocal;
+		HandInverse.transform_dir(AcrossLocal, AnatomyFrame.j);
+		HandInverse.transform_dir(NormalLocal, AnatomyFrame.k);
+		HandInverse.transform_dir(DistalLocal, AnatomyFrame.i);
+		if (AcrossLocal.magnitude() <= EPS_L || NormalLocal.magnitude() <= EPS_L || DistalLocal.magnitude() <= EPS_L)
+		{
+			Msg("! [%s] driver hands: %s wrist twist axis needs finger reference bones, using hand axes",
+				CarSection, Hand == 0 ? "left" : "right");
+			continue;
+		}
+		AcrossLocal.normalize();
+		NormalLocal.normalize();
+		DistalLocal.normalize();
+		const Fmatrix WristFrame = MakeBasisRotation(AcrossLocal, NormalLocal, DistalLocal);
+		Fmatrix& WristToWheel = Hand == 0 ? LeftWristToWheel : RightWristToWheel;
+		WristToWheel = MultiplyRow(WristFrame, HandOffset);
+	}
+
+	const auto ResolveWheelTwistAxis = [](const Fvector& Source, const Fmatrix* Transform, Fvector& Out)
+	{
+		if (Source.magnitude() <= EPS_L)
+		{
+			return false;
+		}
+		Fvector Converted = Source;
+		if (Transform != nullptr)
+		{
+			Transform->transform_dir(Converted, Source);
+		}
+		Converted.normalize_safe();
+		if (Converted.magnitude() <= EPS_L)
+		{
+			return false;
+		}
+		Out = Converted;
+		return true;
+	};
+
+	Fvector LeftResolved = {0.f, 0.f, 0.f};
+	Fvector RightResolved = {0.f, 0.f, 0.f};
+	const bool LeftAxisValid = LeftSteerTwistAxisExplicit && ResolveWheelTwistAxis(LeftSteerTwistAxis, &LeftWristToWheel, LeftResolved);
+	const bool RightAxisValid = RightSteerTwistAxisExplicit && ResolveWheelTwistAxis(RightSteerTwistAxis, &RightWristToWheel, RightResolved);
+	if (LeftAxisValid && RightAxisValid)
+	{
+		LeftSteerTwistAxis = LeftResolved;
+		RightSteerTwistAxis = RightResolved;
+	}
+	else if (LeftAxisValid)
+	{
+		LeftSteerTwistAxis = LeftResolved;
+		RightSteerTwistAxis = LeftResolved;
+		RightSteerTwistAxis.x = -RightSteerTwistAxis.x;
+	}
+	else if (RightAxisValid)
+	{
+		RightSteerTwistAxis = RightResolved;
+		LeftSteerTwistAxis = RightResolved;
 		LeftSteerTwistAxis.x = -LeftSteerTwistAxis.x;
 	}
-	else if (LeftSteerTwistAxisExplicit && !RightSteerTwistAxisExplicit)
+	else
 	{
-		RightSteerTwistAxis = LeftSteerTwistAxis;
-		RightSteerTwistAxis.x = -RightSteerTwistAxis.x;
+		LeftSteerTwistAxis.set(0.f, 0.f, 1.f);
+		RightSteerTwistAxis.set(0.f, 0.f, 1.f);
 	}
 
 	// Resolve the thumb hinge axes against the neutral wheel mirror plane.
@@ -2520,6 +2611,14 @@ void CCarDriverHands::CalibrateHandOffsets(const Fmatrix& WheelNeutralInGrip, co
 			CarSection,
 			LeftSteerTwistAxis.x, LeftSteerTwistAxis.y, LeftSteerTwistAxis.z,
 			RightSteerTwistAxis.x, RightSteerTwistAxis.y, RightSteerTwistAxis.z);
+		Msg("* [%s] driver hands wrist axes: left bend=(%.3f, %.3f, %.3f) side=(%.3f, %.3f, %.3f) twist=(%.3f, %.3f, %.3f) right bend=(%.3f, %.3f, %.3f) side=(%.3f, %.3f, %.3f) twist=(%.3f, %.3f, %.3f)",
+			CarSection,
+			LeftWristToWheel.i.x, LeftWristToWheel.i.y, LeftWristToWheel.i.z,
+			LeftWristToWheel.j.x, LeftWristToWheel.j.y, LeftWristToWheel.j.z,
+			LeftWristToWheel.k.x, LeftWristToWheel.k.y, LeftWristToWheel.k.z,
+			RightWristToWheel.i.x, RightWristToWheel.i.y, RightWristToWheel.i.z,
+			RightWristToWheel.j.x, RightWristToWheel.j.y, RightWristToWheel.j.z,
+			RightWristToWheel.k.x, RightWristToWheel.k.y, RightWristToWheel.k.z);
 		Msg("* [%s] driver hands thumb axes: left=(%.3f, %.3f, %.3f) right=(%.3f, %.3f, %.3f)",
 			CarSection,
 			FingerState[0][0].Axis.x, FingerState[0][0].Axis.y, FingerState[0][0].Axis.z,
@@ -2564,8 +2663,25 @@ void CCarDriverHands::CalibrateHandOffsets(const Fmatrix& WheelNeutralInGrip, co
 		{
 			RightCalibration.getXYZ(RightCalibrationEuler);
 		}
-		const char* LeftCalibrationMode = Profile.LeftHandAnatomyRotationEnabled ? "explicit" : (CalibrateLeft ? "auto" : "off");
-		const char* RightCalibrationMode = Profile.RightHandAnatomyRotationEnabled ? "explicit" : (CalibrateRight ? "auto" : "off");
+		const auto AnatomyRotationMode = [this](u8 Hand) -> const char*
+		{
+			const bool Auto = Profile.AnatomicalCalibration &&
+				(Hand == 0 ? AutoAnatomyRotationValid[0] : AutoAnatomyRotationValid[1]);
+			const bool ExplicitEnabled = Hand == 0 ? Profile.LeftHandAnatomyRotationEnabled : Profile.RightHandAnatomyRotationEnabled;
+			const Fvector& ExplicitValue = Hand == 0 ? Profile.LeftHandAnatomyRotation : Profile.RightHandAnatomyRotation;
+			const bool Explicit = ExplicitEnabled && ExplicitValue.magnitude() > EPS_L;
+			if (Auto && Explicit)
+			{
+				return "auto+explicit";
+			}
+			if (Auto)
+			{
+				return "auto";
+			}
+			return Explicit ? "explicit" : "off";
+		};
+		const char* LeftCalibrationMode = AnatomyRotationMode(0);
+		const char* RightCalibrationMode = AnatomyRotationMode(1);
 		Msg("* [%s] driver hands anatomy: left=%s rotation=(%.3f, %.3f, %.3f) right=%s rotation=(%.3f, %.3f, %.3f)",
 			CarSection,
 			LeftCalibrationMode,
@@ -2577,14 +2693,21 @@ void CCarDriverHands::CalibrateHandOffsets(const Fmatrix& WheelNeutralInGrip, co
 			GearRotationFrameValid[0] ? "calibrated" : "local",
 			GearRotationFrameValid[1] ? "calibrated" : "local");
 
-		const auto AnatomyPositionMode = [this](u8 Hand)
+		const auto AnatomyPositionMode = [this](u8 Hand) -> const char*
 		{
-			const bool Explicit = Hand == 0 ? Profile.LeftHandAnatomyPositionEnabled : Profile.RightHandAnatomyPositionEnabled;
-			if (Explicit)
+			const bool Auto = Profile.AnatomicalPositionCalibration && AutoAnatomyAnchorValid[Hand];
+			const bool ExplicitEnabled = Hand == 0 ? Profile.LeftHandAnatomyPositionEnabled : Profile.RightHandAnatomyPositionEnabled;
+			const Fvector& ExplicitValue = Hand == 0 ? Profile.LeftHandAnatomyPosition : Profile.RightHandAnatomyPosition;
+			const bool Explicit = ExplicitEnabled && ExplicitValue.magnitude() > EPS_L;
+			if (Auto && Explicit)
 			{
-				return AnatomyPositionActive[Hand] ? "explicit" : "off";
+				return "auto+explicit";
 			}
-			return AnatomyPositionActive[Hand] ? "auto" : "off";
+			if (Auto)
+			{
+				return "auto";
+			}
+			return Explicit ? "explicit" : "off";
 		};
 		const float LeftAnchor = AutoAnatomyAnchorValid[0] ? AutoAnatomyAnchor[0].magnitude() * Scale : 0.f;
 		const float RightAnchor = AutoAnatomyAnchorValid[1] ? AutoAnatomyAnchor[1].magnitude() * Scale : 0.f;
