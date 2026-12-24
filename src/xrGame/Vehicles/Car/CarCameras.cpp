@@ -25,6 +25,7 @@
 #include "../xrEngine/GameMtlLib.h"
 #include "Inventory.h"
 #include "Weapon.h"
+#include "player_hud.h"
 
 namespace
 {
@@ -82,13 +83,6 @@ namespace
 
 		for (CBoneData* Child : Data.children)
 			SetDriverBoneHidePositions(Kinematics, Child->GetSelfID(), Position);
-	}
-
-	bool IsLocalDriver(CActor* Driver)
-	{
-		// Only the local view entity may hide its first-person body. In
-		// multiplayer, viewers and NPC-driven cars keep the driver visible.
-		return Driver != nullptr && (Driver == g_actor || Driver->IsMyCamera());
 	}
 
 	void SetDriverBonesVisible(CActor* Driver, bool Visible, bool HideArms, bool HideTorso)
@@ -170,6 +164,34 @@ namespace
 	}
 }
 
+bool CCar::IsLocalDriver(CActor* Driver) const
+{
+	// Only the local view entity may hide its first-person body. In
+	// multiplayer, viewers and NPC-driven cars keep the driver visible.
+	return Driver != nullptr && (Driver == g_actor || Driver->IsMyCamera());
+}
+
+bool CCar::FirstPersonLegsActive(bool FirstPerson) const
+{
+	if (!FirstPerson)
+		return false;
+
+	CActor* Driver = OwnerActor();
+	if (Driver == nullptr || !IsLocalDriver(Driver) || !DriverLegs.IsReady())
+		return false;
+	if (g_player_hud == nullptr || g_player_hud->m_show_legs <= 0)
+		return false;
+	if (IsGunnerActive() || !Driver->VehiclePoseReady || Driver->Visual() == nullptr)
+		return false;
+
+	return (Driver->GetMovementState(ACTOR_DEFS::EMovementStates::eReal) & ACTOR_DEFS::mcClimb) == 0;
+}
+
+bool CCar::FirstPersonLegsActive() const
+{
+	return HasFirstCam() && HUDView() && FirstPersonLegsActive(true);
+}
+
 void CCar::ApplyDriverModelVisibility(bool FirstPerson, bool FreshPose)
 {
 	CActor* Driver = OwnerActor();
@@ -185,6 +207,13 @@ void CCar::ApplyDriverModelVisibility(bool FirstPerson, bool FreshPose)
 		return;
 	}
 	FirstPerson = FirstPerson && IsLocalDriver(Driver);
+	if (FirstPersonLegsActive(FirstPerson))
+	{
+		Driver->SetVehicleAnimationsEnabled(true, FreshPose);
+		SetDriverBonesVisible(Driver, true, true, false);
+		Driver->setVisible(false);
+		return;
+	}
 	const bool Gunner = IsGunnerActive();
 	const bool HideWholeModel = FirstPerson && (DriverHideFirstPerson || Gunner);
 	const bool VisibleInCabin = FirstPerson && !HideWholeModel;
@@ -218,6 +247,8 @@ void CCar::RestoreDriverOnExit()
 void CCar::UpdateDriverBoneHidePositions()
 {
 	if (IsGunnerActive())
+		return;
+	if (FirstPersonLegsActive())
 		return;
 
 	const bool WeaponHud = HasPersonalWeaponHud();

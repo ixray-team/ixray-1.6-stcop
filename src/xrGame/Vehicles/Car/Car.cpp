@@ -99,6 +99,20 @@ namespace
 			&& pSettings->line_exist("script", "current_server_entity_version") && pSettings->r_u16("script", "current_server_entity_version") == 7;
 	}
 
+	CCarDriverLegs::EMode ToDriverLegsMode(CCar::EDriverFirstPersonLegs Mode)
+	{
+		switch (Mode)
+		{
+		case CCar::EDriverFirstPersonLegs::None:
+			return CCarDriverLegs::EMode::None;
+		case CCar::EDriverFirstPersonLegs::On:
+			return CCarDriverLegs::EMode::On;
+		case CCar::EDriverFirstPersonLegs::Auto:
+		default:
+			return CCarDriverLegs::EMode::Auto;
+		}
+	}
+
 	constexpr const char* DefaultExhaustParticles = "vehiclefx\\exhaust_1";
 	constexpr float WetRoadMinFrictionLoss = 0.02f;
 	constexpr float ReturnBoneAngleEpsilon = 0.001f;
@@ -1781,6 +1795,7 @@ void	CCar::net_Destroy()
 	ClearExhausts();
 	StopTireSounds();
 	DestroyDriverHands();
+	DestroyDriverLegs();
 	m_wheels_map.clear();
 	m_steering_wheels.clear();
 	m_driving_wheels.clear();
@@ -1968,6 +1983,72 @@ void CCar::RenderDriverHands()
 		return;
 
 	DriverHands.Render();
+}
+
+void CCar::LoadDriverLegs()
+{
+	CActor* Driver = OwnerActor();
+	if (Driver == nullptr || !IsLocalDriver(Driver))
+	{
+		DriverLegs.Destroy();
+		return;
+	}
+
+	const CCarDriverLegs::EMode Mode = ToDriverLegsMode(DriverFirstPersonLegs);
+	DriverLegs.Load(CCarDriverLegs::ResolveSection(Driver, Mode), Mode);
+}
+
+void CCar::DestroyDriverLegs()
+{
+	DriverLegs.Destroy();
+	LastFirstPersonLegsActive = false;
+}
+
+void CCar::UpdateDriverLegs()
+{
+	PROF_EVENT("Car.UpdateDriverLegs");
+	CActor* Driver = OwnerActor();
+	if (Driver == nullptr || !IsLocalDriver(Driver))
+	{
+		const bool HadState = DriverLegs.IsReady() || DriverLegs.SourceSection().size() != 0 ||
+			DriverLegs.SourceMode() != CCarDriverLegs::EMode::Auto;
+		if (HadState)
+		{
+			DriverLegs.Destroy();
+		}
+		if (LastFirstPersonLegsActive)
+		{
+			LastFirstPersonLegsActive = false;
+			if (Driver != nullptr)
+			{
+				ApplyDriverModelVisibility(HasFirstCam(), false);
+			}
+		}
+		return;
+	}
+
+	const CCarDriverLegs::EMode Mode = ToDriverLegsMode(DriverFirstPersonLegs);
+	const shared_str Section = CCarDriverLegs::ResolveSection(Driver, Mode);
+	if (Section != DriverLegs.SourceSection() || Mode != DriverLegs.SourceMode())
+	{
+		LoadDriverLegs();
+	}
+
+	const bool Active = FirstPersonLegsActive();
+	if (Active != LastFirstPersonLegsActive)
+	{
+		LastFirstPersonLegsActive = Active;
+		ApplyDriverModelVisibility(HasFirstCam(), false);
+	}
+}
+
+void CCar::RenderDriverLegs()
+{
+	CActor* Driver = OwnerActor();
+	if (Driver == nullptr || !FirstPersonLegsActive())
+		return;
+
+	DriverLegs.Render(Driver, Driver->m_vehicle_visual_rotation);
 }
 
 void CCar::UpdateDriverFirstPersonEscape()
@@ -2189,6 +2270,7 @@ void CCar::UpdateEx			(float fov)
 		OwnerActor()->UpdateVehicleWeaponTorso(*this);
 	}
 	UpdateDriverHands();
+	UpdateDriverLegs();
 	UpdateDetectorTransform();
 	for (CCarTurret* CWPB : m_car_weapons)
 	{
@@ -3011,6 +3093,7 @@ void CCar::detach_Actor()
 
 	UnmountDetector(true);
 	DestroyDriverHands();
+	DestroyDriverLegs();
 	ResetCabinSound();
 	ReleaseWeaponPolicy();
 	LastWeaponPose = false;
@@ -3079,6 +3162,7 @@ bool CCar::attach_Actor(CGameObject* actor)
 		LoadDriverHands();
 	else
 		DestroyDriverHands();
+	LoadDriverLegs();
 
 	// Report the entry seat chosen on this client. A remote attach that comes
 	// from SyncRead() is not "my car" and must not echo the value back.
@@ -3763,6 +3847,28 @@ void CCar::LoadHandlingAndCameraDefinitions(CInifile* ini)
 	m_driver_first_person_animations = pSettings->read_if_exists<bool>(cNameSect_str(), "driver_first_person_animations", m_driver_first_person_animations);
 	m_driver_first_person_escape_angle = pSettings->read_if_exists<float>(cNameSect_str(), "driver_first_person_escape_angle", 0.f);
 	clamp(m_driver_first_person_escape_angle, 0.f, 179.f);
+	DriverFirstPersonLegs = EDriverFirstPersonLegs::Auto;
+	if (pSettings->line_exist(cNameSect_str(), "driver_first_person_legs"))
+	{
+		const char* Value = pSettings->r_string(cNameSect_str(), "driver_first_person_legs");
+		if (xr_strcmp(Value, "auto") == 0)
+		{
+			DriverFirstPersonLegs = EDriverFirstPersonLegs::Auto;
+		}
+		else if (xr_strcmp(Value, "none") == 0)
+		{
+			DriverFirstPersonLegs = EDriverFirstPersonLegs::None;
+		}
+		else if (xr_strcmp(Value, "on") == 0)
+		{
+			DriverFirstPersonLegs = EDriverFirstPersonLegs::On;
+		}
+		else
+		{
+			Msg("! CCar [%s]: driver_first_person_legs = \"%s\" is unknown, using auto", cNameSect_str(), Value);
+			DriverFirstPersonLegs = EDriverFirstPersonLegs::Auto;
+		}
+	}
 	m_driver_car_animation = pSettings->read_if_exists<str_c>(
 		cNameSect_str(),
 		IsSocGame() ? "driver_car_animation_soc" : "driver_car_animation",
@@ -7421,6 +7527,7 @@ void CCar::net_Relcase(CObject* O)
 		Device.ViewportNearOverride = 0.f;
 		SetHudRainSheltered(false);
 		CHolderCustom::detach_Actor();
+		DestroyDriverLegs();
 	}
 
 	CExplosive::net_Relcase(O);

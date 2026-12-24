@@ -67,6 +67,8 @@ In the vehicle section of `vehicles.ltx`, `driver_hide_first_person` hides the w
 
 `driver_first_person_escape_angle` sets the sideways look threshold in degrees. Beyond it, the torso turns while the legs stay seated and the separate driver hands keep their grip on the wheel or gear lever. A zero or omitted angle disables the turn.
 
+`driver_first_person_legs` (`auto`, `none`, `on`, default `auto`) enables first-person legs in a car on the driver and passenger seats. The legs come from `legs_visual` in the outfit or hands HUD section (`actor_hud_*`): `auto` enables them only when the model file exists, `on` enables them when `legs_visual` is set and logs an error if the file is missing, `none` disables them. Third person and other players keep the regular actor model. `legs_shift_delta` does not apply to car legs.
+
 The occupied seat is saved; old saves open on the driver seat. In multiplayer the seat is shared between clients: other players see a passenger on that seat, and changing seats updates it for everyone. If a client has no matching bone or `passenger_place_*` key, the player is shown on the driver seat.
 
 Multiplayer also shares the car state: engine, lights, transmission, health, fuel, doors and wheels. The client sitting in the car is the source of that state; other clients receive a network snapshot and cannot overwrite an occupied car. If a client model has a different door or wheel set, its state is not applied. Weapons and turrets, ammunition and the trunk are not synchronized in multiplayer yet.

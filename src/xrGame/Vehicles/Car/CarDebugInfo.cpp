@@ -385,4 +385,5 @@ void	CCar::OnHUDDraw				(CCustomHUD* /**hud/**/)
 	UI().Font().pFontStat->OutNext		("Velocity:      [%3.2f]",velocity.magnitude());
 
 #endif
+	RenderDriverLegs();
 }
