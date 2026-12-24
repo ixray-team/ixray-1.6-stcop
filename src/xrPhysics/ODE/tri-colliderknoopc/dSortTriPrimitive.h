@@ -153,7 +153,8 @@ IC int dcTriListCollider::dSortTriPrimitiveCollide(
 		aabb.set(AABB);
 		aabb.mul(ph_console::ph_tri_query_ex_aabb_rate);
 		///////////////////////////////////////////////////////////////////////////////////////////////
-		thread_local xr_vector<CDB::RESULT> Candidates;
+		thread_local CDB::COLLIDER XRC;
+		XRC.box_options(0);
 
 #ifdef DEBUG
 
@@ -161,8 +162,8 @@ IC int dcTriListCollider::dSortTriPrimitiveCollide(
 		debug_output().dbg_new_queries_per_step()++;
 #endif
 		data->cashed_tries.resize(0);
-		inl_ph_world().QueryStaticBox(cast_fv(p), aabb, Candidates);
-		for (auto& elem : Candidates)
+		XRC.box_query(ObjectSpace, cast_fv(p), aabb);
+		for (auto& elem : XRC.r_vec())
 		{
 			auto& Slot = data->cashed_tries.emplace_back();
 			Slot.model = elem.model;

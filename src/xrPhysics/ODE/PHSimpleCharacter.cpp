@@ -865,8 +865,9 @@ bool CPHSimpleCharacter::ValidateWalkOnMesh()
 	tmp.grow		(AABB_						);
 	query.merge		(tmp);
 	query.get_CD	(q_c,q_d);
-	thread_local xr_vector<CDB::RESULT> Candidates;
-	inl_ph_world().QueryStaticBox(q_c, q_d, Candidates);
+	thread_local CDB::COLLIDER XRC;
+	XRC.box_options(0);
+	XRC.box_query(inl_ph_world().ObjectSpace(),q_c,q_d);
 
 	Fvector sd_dir;sd_dir.set(-accel.z,0,accel.x);
 	Fvector obb_fb;obb_fb.set(m_radius*0.5f,m_radius*2.f,m_radius*0.7f);
@@ -885,7 +886,7 @@ bool CPHSimpleCharacter::ValidateWalkOnMesh()
 	}
 #endif
 
-	for (auto& elem : Candidates)
+	for (auto& elem : XRC.r_vec())
 	{
 		auto& Tris = elem.model->tris[elem.tris_id];
 		SGameMtl* m = GMLibrary().GetMaterialByIdx(Tris.material);
@@ -912,7 +913,7 @@ bool CPHSimpleCharacter::ValidateWalkOnMesh()
 		}
 	}
 
-	for (auto& elem : Candidates)
+	for (auto& elem : XRC.r_vec())
 	{
 		auto& Tris = elem.model->tris[elem.tris_id];
 		SGameMtl* m = GMLibrary().GetMaterialByIdx(Tris.material);
