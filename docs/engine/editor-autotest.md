@@ -181,7 +181,9 @@ its texture transform on stage 1.
 
 High detail scales can average out at full-cube distance. A close-up of
 the +Z face checks that each available sample differs from `default` and
-that Zaton grass differs from sand in at least 5% of the pixels. When
+that Zaton grass differs from sand in at least 5% of the pixels. The
+test checks the applied UV scale for scale-only transforms and looks for
+fine detail in the yellow area to catch a uniform tint after reload. When
 all samples exist, `ShaderEditor-<iteration>/terrain.png` shows `default`
 and `levels\bar_asphalt` above `levels\zaton_grass` and `levels\zaton_sand`.
 

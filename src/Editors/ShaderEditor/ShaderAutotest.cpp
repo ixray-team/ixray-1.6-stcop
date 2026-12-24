@@ -125,7 +125,22 @@ namespace EditorAutotest
 		{
 			return !Transform || Transform->size() < 2 || !(*Transform)[1];
 		}
-		return Transform && Transform->size() > 1 && (*Transform)[1] && !xr_strcmp(*(*Transform)[1]->cName, Material.oT2_xform);
+		if (!Transform || Transform->size() < 2 || !(*Transform)[1])
+		{
+			return false;
+		}
+		const auto& Matrix = (*Transform)[1];
+		if (Matrix->dwMode == CMatrix::modeTCM && Matrix->tcm == CMatrix::tcmScale)
+		{
+			const float Time = EDevice->fTimeGlobal;
+			if (!fsimilar(Matrix->xform._11, Matrix->scaleU.Calculate(Time)) ||
+				!fsimilar(Matrix->xform._22, Matrix->scaleV.Calculate(Time)))
+			{
+				Msg("[ShaderTerrain] Wrong detail scale %s (%f, %f)", Material.oT2_xform, Matrix->xform._11, Matrix->xform._22);
+				return false;
+			}
+		}
+		return !xr_strcmp(*Matrix->cName, Material.oT2_xform);
 	}
 
 	static bool CheckMaterialFrame(CEditableObject& Box, IBlender& Material, const U32Vec& Empty, const U32Vec& Model,
@@ -288,17 +303,26 @@ namespace EditorAutotest
 			{
 				return false;
 			}
-			u32 Changed = 0, Different = 0;
+			u32 Changed = 0, Different = 0, Edges = 0;
 			for (u32 I = 0; I < Frame.size(); ++I)
 			{
 				const u32 Pixel = Frame[I];
 				Sheet.SetPixel(RedImageTool::RedColor(color_get_R(Pixel) / 255.f, color_get_G(Pixel) / 255.f, color_get_B(Pixel) / 255.f, 1.f),
 					I % Width + Width * (Tile % 2), Height - 1 - I / Width + Height * (Tile / 2));
+				// A flat tint can differ from both references even when UV scaling failed.
+				if (I % Width >= 2 && I / Width < Height / 4)
+				{
+					const u32 Left = Frame[I - 2];
+					const int Delta = std::abs(int(color_get_R(Pixel)) - int(color_get_R(Left))) +
+						std::abs(int(color_get_G(Pixel)) - int(color_get_G(Left))) +
+						std::abs(int(color_get_B(Pixel)) - int(color_get_B(Left)));
+					Edges += Delta > 3;
+				}
 				Changed += !Reference.empty() && ((Pixel ^ Reference[I]) & 0xffffff);
 				Different += !Grass.empty() && ((Pixel ^ Grass[I]) & 0xffffff);
 			}
-			Msg("[ShaderTerrain] tile=%u %s changed=%u differentFromGrass=%u", Tile, Name, Changed, Different);
-			if ((!Reference.empty() && Changed < Frame.size() / 20) || (!Grass.empty() && Different < Frame.size() / 20))
+			Msg("[ShaderTerrain] tile=%u %s changed=%u differentFromGrass=%u edges=%u", Tile, Name, Changed, Different, Edges);
+			if ((!Reference.empty() && (Changed < Frame.size() / 20 || Edges < Width)) || (!Grass.empty() && Different < Frame.size() / 20))
 			{
 				return false;
 			}
