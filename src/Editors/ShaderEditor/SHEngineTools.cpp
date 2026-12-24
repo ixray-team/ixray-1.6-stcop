@@ -46,7 +46,6 @@ CSHEngineTools::CSHEngineTools(const ISHInit& init):ISHTools(init)
 {
 	m_PreviewObjectType	= pvoNone;
 	m_PreviewObject		= NULL;
-	m_bCustomEditObject	= false;
 	m_bFreezeUpdate		= false;
 	m_CurrentBlender 	= 0;
 	m_BlenderStream.clear();
@@ -81,7 +80,7 @@ bool CSHEngineTools::OnCreate()
 
 void CSHEngineTools::OnDestroy()
 {
-	Lib.RemoveEditObject(m_PreviewObject);
+	ReleasePreviewObject();
 	// free palette
 	for (TemplateIt it=m_TemplatePalette.begin(); it!=m_TemplatePalette.end(); it++)
 		xr_delete(*it);
@@ -105,7 +104,7 @@ xr_token preview_obj_token[]={
 bool CSHEngineTools::OnPreviewObjectRefChange(PropValue* sender, u32& new_val)
 {           
    const char* fn="";
-	m_bCustomEditObject = false; 
+
 	switch (new_val){
 	case pvoPlane: 	fn	= "editor\\ShaderTest_Plane"; 	break;
 	case pvoBox: 	fn	= "editor\\ShaderTest_Box"; 	break;
@@ -118,23 +117,42 @@ bool CSHEngineTools::OnPreviewObjectRefChange(PropValue* sender, u32& new_val)
 	return true;
 }
 
+void CSHEngineTools::ReleasePreviewObject()
+{
+	// Library objects may remain cached after the last reference is released.
+	if (!OriginalShaders.empty())
+	{
+		auto Surface = m_PreviewObject->FirstSurface();
+		for (const shared_str& Name : OriginalShaders)
+		{
+			(*Surface++)->SetShader(*Name);
+		}
+		for (auto* Mesh : m_PreviewObject->Meshes())
+		{
+			Mesh->UnloadRenderBuffers();
+		}
+		OriginalShaders.clear();
+	}
+	Lib.RemoveEditObject(m_PreviewObject);
+}
+
 void CSHEngineTools::OnPreviewObjectRefChange(const char* fn)
 {
-	string_path m_current;
-	string_path m_new;
-	xr_strcpy(m_current, fn);
-	xr_strcpy(m_new, m_PreviewObject ? m_PreviewObject->GetName() : "");
-	_strlwr_s(m_current);
-	_strlwr_s(m_new);
-
-	if (xr_strcmp(m_current, m_new) != 0)
+	ReleasePreviewObject();
+	if (fn && fn[0])
 	{
-		Lib.RemoveEditObject(m_PreviewObject);
-		m_PreviewObject = (fn && fn[0]) ? Lib.CreateEditObject(fn) : 0;
-		ZoomObject(false);
-		UpdateObjectShader();
-		UI->RedrawScene();
+		m_PreviewObject = Lib.CreateEditObject(fn);
 	}
+	if (m_PreviewObject && m_PreviewObjectType != pvoCustom)
+	{
+		for (auto It = m_PreviewObject->FirstSurface(); It != m_PreviewObject->LastSurface(); ++It)
+		{
+			OriginalShaders.emplace_back((*It)->_ShaderName());
+		}
+	}
+	ZoomObject(false);
+	UpdateObjectShader();
+	UI->RedrawScene();
 }
 
 void CSHEngineTools::OnActivate()
@@ -856,28 +874,29 @@ void CSHEngineTools::OnDeviceCreate()
 
 void CSHEngineTools::UpdateObjectShader()
 {
-	// apply this shader to non custom object
-	CEditableObject* E = m_PreviewObject;
-	if (E&&!m_bCustomEditObject){
-		CSurface* surf = *E->FirstSurface(); R_ASSERT(surf);
-/*
-		u32 cnt = _GetItemCount(surf->_Texture());
-		string512 	tex; 
-		string128 	elem;
-		if (0==cnt){
-			strcpy	(elem,"$shadertest");
-		}else{
-			_GetItem(surf->_Texture(),0,elem);
-		}
-		strcpy		(tex,surf->_Texture());
-		for (int i=cnt; i<8; i++){ strcat(tex,","); strcat(tex,elem);}
-		surf->SetTexture(tex);
-*/
-		if (m_CurrentBlender)	surf->SetShader(m_CurrentBlender->getName());
-		else					surf->SetShader("editor\\wire");
-		UI->RedrawScene();
-		E->OnDeviceDestroy();
+	if (OriginalShaders.empty())
+	{
+		return;
 	}
+
+	const char* Name = m_CurrentBlender ? m_CurrentBlender->getName() : "editor\\wire";
+	const CLASS_ID Type = m_CurrentBlender ? m_CurrentBlender->getDescription().CLS : B_EDITOR_WIRE;
+	const bool BlackDiffuse = Type == B_SHADOW_WORLD || Type == B_SCREEN_GRAY;
+	bool Rebuild = false;
+	for (auto It = m_PreviewObject->FirstSurface(); It != m_PreviewObject->LastSurface(); ++It)
+	{
+		CSurface* Surface = *It;
+		Rebuild |= !Surface->IsShaderPreview() || Surface->UsesBlackDiffuse() != BlackDiffuse;
+		Surface->SetPreviewShader(Name, BlackDiffuse);
+	}
+	if (Rebuild)
+	{
+		for (auto* Mesh : m_PreviewObject->Meshes())
+		{
+			Mesh->UnloadRenderBuffers();
+		}
+	}
+	UI->RedrawScene();
 }
 
 void CSHEngineTools::OnShowHint(AStringVec& ss)

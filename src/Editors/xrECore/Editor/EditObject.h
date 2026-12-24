@@ -48,6 +48,8 @@ class ECORE_API CSurface
 	ref_shader		m_Shader;
 	enum ERTFlags{
 		rtValidShader	= (1<<0),
+		rtShaderPreview = (1<<1),
+		rtBlackDiffuse = (1<<2),
 	};
 public:
 	enum EFlags{
@@ -109,11 +111,20 @@ public:
 	IC void			SetShader		(const char* name)
 	{
 		R_ASSERT2(name&&name[0],"Empty shader name."); 
-		m_ShaderName=name; 
+		m_ShaderName=name;
+		m_RTFlags.set(rtShaderPreview | rtBlackDiffuse, false);
 #if 1
 		OnDeviceDestroy(); 
 #endif
 	}
+	void SetPreviewShader(const char* Name, bool BlackDiffuse)
+	{
+		SetShader(Name);
+		m_RTFlags.set(rtShaderPreview, true);
+		m_RTFlags.set(rtBlackDiffuse, BlackDiffuse);
+	}
+	bool IsShaderPreview() const { return m_RTFlags.is(rtShaderPreview); }
+	bool UsesBlackDiffuse() const { return m_RTFlags.is(rtBlackDiffuse); }
 	IC void 		SetShaderXRLC	(const char* name){m_ShaderXRLCName=name;}
 	IC void			SetGameMtl		(const char* name){m_GameMtlName=name;}
 	IC void			SetFVF			(u32 fvf){m_dwFVF=fvf;}

@@ -41,7 +41,8 @@ class CSHEngineTools: public ISHTools
 
 	u32						m_PreviewObjectType;
 	CEditableObject*		m_PreviewObject;
-    bool					m_bCustomEditObject;
+	xr_vector<shared_str> OriginalShaders;
+	void ReleasePreviewObject();
 
 	bool					m_bFreezeUpdate;
     bool					m_bNeedResetShaders;

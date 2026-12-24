@@ -13,6 +13,8 @@
 #include "../Public/PropertiesListHelper.h"
 #include "../../Layers/xrRender/ResourceManager.h"
 #include "../../../Layers/xrRenderPC_R1/Blender_Vertex_aref.h"
+#include "../../../Layers/xrRender/Blender_BmmD.h"
+#include "../../../Layers/xrRenderPC_R1/Blender_LaEmB.h"
 #include "ImageManager.h"
 
 const float tex_w	= LOD_SAMPLE_COUNT*LOD_IMAGE_SIZE;
@@ -303,6 +305,70 @@ xr_string CEditableObject::GetLODTextureName()
 	return ImageLib.UpdateFileName(l_name);
 }
 
+namespace
+{
+	// The SDK preview modulates the mesh texture with the material's transformed
+	// detail map. Level masks and lightmaps belong to compiled terrain.
+	class TerrainPreview final : public CBlender_BmmD
+	{
+	public:
+		explicit TerrainPreview(const CBlender_BmmD& Source) : CBlender_BmmD(Source) {}
+
+		void Compile(CBlender_Compile& Context) override
+		{
+			IBlender::Compile(Context);
+			Context.PassBegin();
+			Context.PassSET_ZB(true, true);
+			Context.PassSET_Blend_SET();
+			Context.PassSET_LightFog(true, true);
+
+			Context.StageBegin();
+			Context.StageSET_Color(D3DTA_TEXTURE, D3DTOP_MODULATE, D3DTA_DIFFUSE);
+			Context.StageSET_Alpha(D3DTA_TEXTURE, D3DTOP_MODULATE, D3DTA_DIFFUSE);
+			Context.StageSET_TMC(oT_Name, oT_xform, "$null", 0);
+			Context.StageEnd();
+
+			if (oT2_Name[0] && xr_strcmp(oT2_Name, "$null"))
+			{
+				Context.StageBegin();
+				Context.StageSET_Color(D3DTA_TEXTURE, D3DTOP_MODULATE2X, D3DTA_CURRENT);
+				Context.StageSET_Alpha(D3DTA_TEXTURE, D3DTOP_SELECTARG2, D3DTA_CURRENT);
+				Context.StageSET_TMC(oT2_Name, oT2_xform, "$null", 0);
+				Context.StageEnd();
+			}
+			Context.PassEnd();
+		}
+	};
+
+	void CreateMeshPreview(ref_shader& Shader, IBlender& Material, const char* Texture)
+	{
+		// Shader Editor exposes $base0 through $base7 on single-texture primitives.
+		xr_string Textures = Texture;
+		for (u32 Slot = 1; Slot < 8; ++Slot)
+		{
+			Textures += ",";
+			Textures += Texture;
+		}
+		if (Material.getDescription().CLS == B_BmmD)
+		{
+			TerrainPreview Preview(static_cast<CBlender_BmmD&>(Material));
+			Shader.create(&Preview, Material.getName(), Textures.c_str());
+			return;
+		}
+		if (Material.getDescription().CLS == B_LaEmB)
+		{
+			CBlender_LaEmB Preview = static_cast<CBlender_LaEmB&>(Material);
+			if (!xr_strcmp(Preview.oT2_Name, "$null"))
+			{
+				xr_strcpy(Preview.oT2_Name, "$base1");
+			}
+			Shader.create(&Preview, Material.getName(), Textures.c_str());
+			return;
+		}
+		Shader.create(Material.getName(), Textures.c_str());
+	}
+}
+
 void CSurface::OnDeviceCreate()
 {
 	R_ASSERT(!m_RTFlags.is(rtValidShader));
@@ -316,6 +382,10 @@ void CSurface::OnDeviceCreate()
 		// Editable meshes use editor vertices and have no detail instance transforms.
 		CBlender_Vertex_aref MeshBlender;
 		m_Shader.create(&MeshBlender, *m_ShaderName, *m_Texture);
+	}
+	else if (IsShaderPreview() && Blender)
+	{
+		CreateMeshPreview(m_Shader, *Blender, *m_Texture);
 	}
 	else
 	{

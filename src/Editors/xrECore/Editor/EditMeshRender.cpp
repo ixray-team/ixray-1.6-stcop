@@ -27,6 +27,24 @@ D3DVERTEXELEMENT9 VEditorVertexDecl[] =
 	D3DDECL_END()
 };
 
+// Preview meshes also feed particle, projected shadow and two-texture passes.
+struct PreviewVertex
+{
+	VEditorVertex Vertex;
+	u32 Color;
+	Fvector2 SecondUV;
+};
+
+static D3DVERTEXELEMENT9 PreviewVertexDecl[] =
+{
+	VEditorVertexDecl[0],
+	VEditorVertexDecl[1],
+	VEditorVertexDecl[2],
+	{ 0, offsetof(PreviewVertex, Color), D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR, 0 },
+	{ 0, offsetof(PreviewVertex, SecondUV), D3DDECLTYPE_FLOAT2, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 1 },
+	D3DDECL_END()
+};
+
 struct FVFDesc
 {
 	bool HasPosition = false;
@@ -79,7 +97,7 @@ void CEditableMesh::GenerateRenderBuffers()
 		rb_vec.emplace_back(0, vertex_count);
 		st_RenderBuffer& rb = rb_vec.back();
 
-		const u32 vertex_size = sizeof(VEditorVertex);
+		const u32 vertex_size = S->IsShaderPreview() ? sizeof(PreviewVertex) : sizeof(VEditorVertex);
 		const u32 buffer_size = vertex_size * vertex_count;
 
 		VERIFY2(buffer_size, "Empty buffer size");
@@ -87,7 +105,7 @@ void CEditableMesh::GenerateRenderBuffers()
 		IRHIBuffer* pVB = nullptr;
 		R_ASSERT(RHIUtils::CreateVertexBuffer(&pVB, nullptr, buffer_size));
 
-		rb.pGeom.create(VEditorVertexDecl, pVB, nullptr);
+		rb.pGeom.create(S->IsShaderPreview() ? PreviewVertexDecl : VEditorVertexDecl, pVB, nullptr);
 
 		RHIMappedSubresource mapped{};
 		if (pVB->Map(ERHI_BUFFER_MAP::WRITE, 0, &mapped))
@@ -127,10 +145,13 @@ void CEditableMesh::FillRenderBuffer(IntVec& face_lst, int start_face, int num_f
 	const u32 dwFVF = surf->_FVF();
 	const u32 dwTexCnt = ((dwFVF & D3DFVF_TEXCOUNT_MASK) >> D3DFVF_TEXCOUNT_SHIFT);
 
-	auto* vtx = reinterpret_cast<VEditorVertex*>(src_data);
+	u8* Destination = src_data;
+	const bool PreviewMesh = surf->IsShaderPreview();
+	const u32 Stride = PreviewMesh ? sizeof(PreviewVertex) : sizeof(VEditorVertex);
 
 	auto ProcessVertex = [&](const st_FaceVert& fv, u32 norm_id, bool invert_normal)
 	{
+		auto* vtx = reinterpret_cast<VEditorVertex*>(Destination);
 		VERIFY2(fv.pindex < (int)m_VertCount, "- Face index out of range");
 		vtx->P.x = m_Vertices[fv.pindex].x;
 		vtx->P.y = m_Vertices[fv.pindex].y;
@@ -187,7 +208,14 @@ void CEditableMesh::FillRenderBuffer(IntVec& face_lst, int start_face, int num_f
 			}
 		}
 
-		++vtx;
+		if (PreviewMesh)
+		{
+			auto* Preview = reinterpret_cast<PreviewVertex*>(Destination);
+			// Shadow and grayscale passes add diffuse, particles multiply by it.
+			Preview->Color = surf->UsesBlackDiffuse() ? 0 : 0xffffffff;
+			Preview->SecondUV = vtx->tc;
+		}
+		Destination += Stride;
 	};
 
 	for (int fl_i = start_face; fl_i < start_face + num_face; ++fl_i)
