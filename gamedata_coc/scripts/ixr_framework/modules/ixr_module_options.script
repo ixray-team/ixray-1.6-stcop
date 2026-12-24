@@ -459,7 +459,7 @@ function ixr_options.emulate_up(is_hold)
 			get_controll("addons_list_box"):SetSelectedIndex(selection_addon_index - 1)
 			OnAddonItemClicked()
 			
-			local pos = get_controll("addons_list_box"):GetSelectedIndex() * get_controll("addons_list_box"):GetItemHeight();
+			local pos = ixr_options.gamepad_supported_controlls.addons[selection_addon_index].addon_controll_ref:GetWndPos().y;
 			pos = pos - get_controll("addons_list_box"):GetHeight()/2;
 			if pos < 0 then
 				pos = 0
@@ -521,7 +521,7 @@ function ixr_options.emulate_down(is_hold)
 			get_controll("addons_list_box"):SetSelectedIndex(selection_addon_index - 1)
 			OnAddonItemClicked()
 			
-			local pos = get_controll("addons_list_box"):GetSelectedIndex() * get_controll("addons_list_box"):GetItemHeight();
+			local pos = ixr_options.gamepad_supported_controlls.addons[selection_addon_index].addon_controll_ref:GetWndPos().y;
 			pos = pos - get_controll("addons_list_box"):GetHeight() / 2;
 			if pos < 0 then
 				pos = 0
@@ -2849,10 +2849,8 @@ function AddonItem:__init(wnd_size, icon_path, script_name, color_option_title, 
 		self.options_authors_text = tostring(self.addon_info.options_authors_text)
 	end
 	
-	self.counter = 0
 	self:SetWndSize(vector2():set(wnd_size.x, wnd_size.y))
 	
-	self.y_offset = 10
 	self.addon_script_name = script_name
 	self.options_variables = options_variables
 	
@@ -2871,59 +2869,37 @@ function AddonItem:__init(wnd_size, icon_path, script_name, color_option_title, 
 	self.addon_icon = get_options_xml():InitStatic("addon_icon", self)
 	self.addon_icon:InitTexture(self.icon_path)
 	self.addon_icon:SetStretchTexture(true)
-	self:LayoutIcon(ui.get_current_kx())
 	self.addon_icon:SetTextureColor(GetARGB(200, 255, 255, 255))
-	
-	
-	if self.addon_info.options_title ~= nil then
-		self.addon_title = get_options_xml():InitStatic("ixr_product_sans_16_l", self)
-		self.addon_title:SetWndPos(vector2():set(64, self.y_offset + ((15 + 2) * self:get_counter())))
-		self.addon_title:SetWndSize(vector2():set(250, 15))
-		self.addon_title:TextControl():SetText(self.option_title)
-		self.addon_title:TextControl():SetTextColor(color_option_title)
-		self:add_counter()
+	local y = 10
+	local function add_line(style, text, color)
+		local line = get_options_xml():InitStatic(style, self)
+		line:SetWndPos(vector2():set(64, y))
+		line:SetWndSize(vector2():set(158, 15))
+		line:TextControl():SetText(text)
+		line:TextControl():SetTextColor(color)
+		line:AdjustHeightToText()
+		y = y + math.max(15, line:GetHeight()) + 2
+		return line
 	end
-	
-	if self.addon_info.options_title ~= nil then
-		self.script_name = get_options_xml():InitStatic("ixr_product_sans_12_l", self)
-	else
-		self.script_name = get_options_xml():InitStatic("ixr_product_sans_16_l", self)
+
+	local title_style = "ixr_product_sans_16_l"
+	local detail_style = "ixr_product_sans_12_l"
+	local has_title = self.addon_info.options_title ~= nil
+	if has_title then
+		self.addon_title = add_line(title_style, self.option_title, color_option_title)
 	end
-	self.script_name:SetWndPos(vector2():set(64, self.y_offset + ((15 + 2) * self:get_counter())))
-	self.script_name:SetWndSize(vector2():set(250, 15))
-	self.script_name:TextControl():SetText("script: " .. self.addon_script_name)
-	if self.addon_info.options_title ~= nil then
-		self.script_name:TextControl():SetTextColor(color_platform)
-	else
-		self.script_name:TextControl():SetTextColor(color_option_title)
-	end
-	self:add_counter()
-	
-	self.addon_status = get_options_xml():InitStatic("ixr_product_sans_12_l", self)
-	self.addon_status:SetWndPos(vector2():set(64, self.y_offset + ((15 + 2) * self:get_counter())))
-	self.addon_status:SetWndSize(vector2():set(250, 15))
-	self.addon_status:TextControl():SetText("Addon: " .. self.options_addon_name)
-	self.addon_status:TextControl():SetTextColor(color_status)
-	self:add_counter()
-	
-	self.addon_version = get_options_xml():InitStatic("ixr_product_sans_12_l", self)
-	self.addon_version:SetWndPos(vector2():set(64, self.y_offset + ((15 + 2) * self:get_counter())))
-	self.addon_version:SetWndSize(vector2():set(250, 15))
-	self.addon_version:TextControl():SetText("Version: " .. self.options_script_version)
-	self.addon_version:TextControl():SetTextColor(color_version)
-	self:add_counter()
-	
-	self.addon_authors = get_options_xml():InitStatic("ixr_product_sans_12_l", self)
-	self.addon_authors:SetWndPos(vector2():set(64, self.y_offset + ((15 + 2) * self:get_counter())))
-	self.addon_authors:SetWndSize(vector2():set(250, 15))
-	self.addon_authors:TextControl():SetText("Authors: " .. tostring(self.options_authors_text))
-	self.addon_authors:TextControl():SetTextColor(color_platform)
-	self:add_counter()
-	
-	self:SetWndSize(vector2():set(100, wnd_size.y))
-	
-	self.addon_background:SetWndSize(vector2():set(222, 90))
-	self.addon_background_selected:SetWndSize(vector2():set(222, 90))
+	self.script_name = add_line(has_title and detail_style or title_style, "script: " .. self.addon_script_name, has_title and color_platform or color_option_title)
+	self.addon_status = add_line(detail_style, "Addon: " .. self.options_addon_name, color_status)
+	self.addon_version = add_line(detail_style, "Version: " .. self.options_script_version, color_version)
+	self.addon_authors = add_line(detail_style, "Authors: " .. tostring(self.options_authors_text), color_platform)
+
+	-- AddExistingItem applies the list's current item height on insertion.
+	local height = math.max(100, math.ceil(y + 5))
+	get_controll("addons_list_box"):SetItemHeight(height)
+	self:SetHeight(height)
+	self.addon_background:SetWndSize(vector2():set(222, height - 10))
+	self.addon_background_selected:SetWndSize(vector2():set(222, height - 10))
+	self:LayoutIcon(ui.get_current_kx())
 
 	self:SetSelectedState(false)
 	
@@ -2934,7 +2910,7 @@ end
 function AddonItem:LayoutIcon(aspect_scale)
 	local width = math.min(64 * aspect_scale, 56)
 	local height = width / aspect_scale
-	self.addon_icon:SetWndPos(vector2():set(34 - width / 2, self.y_offset + 42 - height / 2))
+	self.addon_icon:SetWndPos(vector2():set(34 - width / 2, (self:GetHeight() - height) / 2))
 	self.addon_icon:SetWndSize(vector2():set(width, height))
 end
 
@@ -2946,14 +2922,6 @@ function AddonItem:SetSelectedState(is_selected)
 		self.addon_background:Show(true)
 		self.addon_background_selected:Show(false)
 	end
-end
-
-function AddonItem:add_counter()
-	self.counter = self.counter + 1
-end
-
-function AddonItem:get_counter()
-	return self.counter
 end
 
 -- #######################################
