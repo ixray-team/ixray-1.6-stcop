@@ -12,7 +12,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
-#include <cstring>
+#include <limits>
 
 #include "../../xrCore/_math.h"
 
@@ -162,7 +162,7 @@ CTextureAtlas::CTextureAtlas(CTextureAtlas&& other) noexcept :
 	shader_was_created{},
 #endif
 	m_is_storage_dirty{},
-	m_id{ other.m_id }, m_p_atlas{ other.m_p_atlas }, m_p_texture{}, m_p_shader{ other.m_p_shader }, sais_wrapper{
+	m_id{ other.m_id }, m_p_atlas{ other.m_p_atlas }, m_p_texture{}, m_p_shader{ other.m_p_shader }, PendingUploads{ std::move(other.PendingUploads) }, sais_wrapper{
 	&static_atlas_items_storage, sizeof(static_atlas_items_storage)
 	}, saissi_wrapper{ &static_atlas_items_storage_spatial_indexing, sizeof(static_atlas_items_storage_spatial_indexing) }, m_atlas_items{
 		storage_allocator{ &sais_wrapper } }, m_atlas_items_spatial_indexing{ spatial_storage_allocator{&saissi_wrapper} }
@@ -209,6 +209,7 @@ CTextureAtlas& CTextureAtlas::operator=(CTextureAtlas&& other) noexcept
 
 		m_p_texture.swap(other.m_p_texture);
 		m_p_shader = other.m_p_shader;
+		PendingUploads = std::move(other.PendingUploads);
 
 		for (auto& element : other.m_atlas_items)
 		{
@@ -260,6 +261,8 @@ void CTextureAtlas::init(int width, int height, const char* pName)
 
 void CTextureAtlas::uninit()
 {
+	PendingUploads.clear();
+
 	if (m_p_shader)
 	{
 		delete m_p_shader;
@@ -303,6 +306,14 @@ bool CTextureAtlas::addRegion(element_lookupid_type& lookup_element_id, const xr
 
 	bool result = false;
 	lookup_element_id = element_lookupid_type(-1);
+	if (m_atlas_items.size() >= static_cast<size_t>(std::numeric_limits<element_lookupid_type>::max()))
+	{
+		return false;
+	}
+	if (!pData || w == 0 || h == 0 || w > getWidth() || h > getHeight() || (pitch != 0 && pitch < w * 4))
+	{
+		return false;
+	}
 	if (m_p_atlas && m_p_texture)
 	{
 		smol_atlas_item_t* p_current_placement = sma_item_add(m_p_atlas, w, h);
@@ -315,9 +326,6 @@ bool CTextureAtlas::addRegion(element_lookupid_type& lookup_element_id, const xr
 
 			CTextureAtlasElement item;
 			item.p_placement = p_current_placement;
-
-			u32 _w = m_p_texture->get_Width();
-			u32 _h = m_p_texture->get_Height();
 
 			// we don't need to store it but we need to calculate at runtime
 		//	u0 = float(x) / float(_w);
@@ -332,7 +340,7 @@ bool CTextureAtlas::addRegion(element_lookupid_type& lookup_element_id, const xr
 			m_atlas_items_spatial_indexing.back().lookup_id = lookup_element_id;
 
 			if (pitch == 0)
-				pitch = _w * 4;
+				pitch = w * 4;
 
 			addRegion(x, y, w, h, pData, pitch);
 		}
@@ -348,9 +356,14 @@ bool CTextureAtlas::tryAddRegion(element_lookupid_type& lookup_element_id, const
 
 	bool result = false;
 	lookup_element_id = element_lookupid_type(-1);
+	if (m_atlas_items.size() >= static_cast<size_t>(std::numeric_limits<element_lookupid_type>::max()))
+	{
+		return false;
+	}
 	if (m_p_atlas && m_p_texture)
 	{
 		smol_atlas_item_t* p_current_placement = sma_item_add(m_p_atlas, w, h);
+		// A full page is an expected probe failure; the storage will try another atlas.
 		result = !!(p_current_placement);
 		if (p_current_placement)
 		{
@@ -370,21 +383,25 @@ bool CTextureAtlas::tryAddRegion(element_lookupid_type& lookup_element_id, const
 
 bool CTextureAtlas::addData(u32 w, u32 h, const void* pData, u32 pitch)
 {
-	bool result = true;
+	if (m_atlas_items.empty() || !pData || w == 0 || h == 0 || (pitch != 0 && pitch < w * 4))
+	{
+		return false;
+	}
 
 	CTextureAtlasElement& element = m_atlas_items.back();
+	if (w != element.w() || h != element.h())
+	{
+		return false;
+	}
 
 	u32 x = static_cast<u32>(sma_item_x(element.p_placement));
 	u32 y = static_cast<u32>(sma_item_y(element.p_placement));
-	u32 _w = m_p_texture->get_Width();
-	u32 _h = m_p_texture->get_Height();
-
 	if (pitch == 0)
-		pitch = _w * 4;
+		pitch = w * 4;
 
 	addRegion(x, y, w, h, pData, pitch);
 
-	return result;
+	return true;
 }
 
 void CTextureAtlas::getRegion(const xr_string_view& icon_subpath_name, u32& w, u32& h)
@@ -393,45 +410,59 @@ void CTextureAtlas::getRegion(const xr_string_view& icon_subpath_name, u32& w, u
 
 void CTextureAtlas::addRegion(u32 x, u32 y, u32 w, u32 h, const void* pData, u32 pitch)
 {
-	if (!m_p_texture || !m_p_texture->pSurface || !pData)
+	if (!m_p_texture || !pData || w == 0 || h == 0 || pitch < w * 4)
+	{
 		return;
+	}
 
-	RHISubResource sub;
-	sub.Data = pData;
-	sub.Width = w;
-	sub.Height = h;
-	sub.Depth = 1;
-	sub.RowPitch = pitch;
-	sub.DepthPitch = 0;
-	sub.TextureFormat = ERHI_FORMAT::R8G8B8A8_UNORM;
-
-	RHIBox box;
-	box.left = x;
-	box.top = y;
-	box.front = 0;
-	box.right = x + w;
-	box.bottom = y + h;
-	box.back = 1;
-
-#ifdef USE_DX11
-	DEV->GetSVGStorage()->QueueAtlasUpload(m_p_texture, sub, box);
-#else
-	m_p_texture->pSurface->UpdateData(0, 0, &sub, box);
-#endif
+	// Keep the raster alive until the primary render thread can update the GPU texture.
+	PendingUpload Upload;
+	Upload.X = x;
+	Upload.Y = y;
+	Upload.Width = w;
+	Upload.Height = h;
+	const u32 RowPitch = w * 4;
+	Upload.Pixels.resize(static_cast<size_t>(RowPitch) * h);
+	const u8* Source = static_cast<const u8*>(pData);
+	for (u32 Row = 0; Row < h; ++Row)
+	{
+		memcpy(Upload.Pixels.data() + static_cast<size_t>(Row) * RowPitch, Source + static_cast<size_t>(Row) * pitch, RowPitch);
+	}
+	PendingUploads.emplace_back(std::move(Upload));
 }
 
-#ifdef USE_DX11
 void CTextureAtlas::FlushPendingUploads()
 {
-	if (auto* Resources = DEV)
+	if (!m_p_texture || !m_p_texture->pSurface)
 	{
-		if (auto* Storage = Resources->GetSVGStorage())
+		return;
+	}
+
+	for (const PendingUpload& Upload : PendingUploads)
+	{
+		RHISubResource Sub = {};
+		Sub.Data = Upload.Pixels.data();
+		Sub.Width = Upload.Width;
+		Sub.Height = Upload.Height;
+		Sub.Depth = 1;
+		Sub.RowPitch = Upload.Width * 4;
+		Sub.TextureFormat = ERHI_FORMAT::R8G8B8A8_UNORM;
+
+		RHIBox Box = {};
+		Box.left = Upload.X;
+		Box.top = Upload.Y;
+		Box.right = Upload.X + Upload.Width;
+		Box.bottom = Upload.Y + Upload.Height;
+		Box.back = 1;
+
+		if (!m_p_texture->pSurface->UpdateData(0, 0, &Sub, Box))
 		{
-			Storage->FlushAtlasUploads();
+			return;
 		}
 	}
+	PendingUploads.clear();
 }
-#endif
+
 
 void* CTextureAtlas::getResource()
 {
@@ -721,6 +752,7 @@ CSVGStorage::~CSVGStorage()
 
 void CSVGStorage::init()
 {
+	xrCriticalSectionGuard Guard(StorageGuard);
 	init_default();
 
 #ifdef DEBUG
@@ -730,10 +762,7 @@ void CSVGStorage::init()
 
 void CSVGStorage::uninit()
 {
-#ifdef USE_DX11
-	AtlasUploads.clear();
-	HasPendingUploads.store(false, std::memory_order_relaxed);
-#endif
+	xrCriticalSectionGuard Guard(StorageGuard);
 	m_docLruSlots.clear();
 	m_readBuffer.clear();
 	m_frameShaderUvCache.clear();
@@ -771,11 +800,13 @@ constexpr unsigned char CSVGStorage::get_static_size() const
 // returns current size of storage
 u32 CSVGStorage::get_size() const
 {
+	xrCriticalSectionGuard Guard(StorageGuard);
 	return static_cast<u32>(m_storage_atlases.size());
 }
 
 u32 CSVGStorage::init_atlas(u32 w, u32 h, const char* pTextureName, CTextureAtlas& instance, bool is_generate_id)
 {
+	xrCriticalSectionGuard Guard(StorageGuard);
 	R_ASSERT(pTextureName && pTextureName[0] != '\0' && "you have to pass a valid and not empty string!");
 
 	u32 result = u32(-1);
@@ -789,6 +820,7 @@ u32 CSVGStorage::init_atlas(u32 w, u32 h, const char* pTextureName, CTextureAtla
 
 CTextureAtlas* CSVGStorage::get_atlas(u32 id)
 {
+	xrCriticalSectionGuard Guard(StorageGuard);
 	if (id == _kSVGStorage_DefaultAtlasID)
 		return &m_default_atlas;
 
@@ -801,6 +833,7 @@ CTextureAtlas* CSVGStorage::get_atlas(u32 id)
 
 const CTextureAtlas* CSVGStorage::get_atlas(u32 id) const
 {
+	xrCriticalSectionGuard Guard(StorageGuard);
 	if (id == _kSVGStorage_DefaultAtlasID)
 		return &m_default_atlas;
 
@@ -813,11 +846,13 @@ const CTextureAtlas* CSVGStorage::get_atlas(u32 id) const
 
 const std::pmr::vector<CTextureAtlas>& CSVGStorage::get_atlases(void) const
 {
+	xrCriticalSectionGuard Guard(StorageGuard);
 	return m_storage_atlases;
 }
 
 const FactoryPtr<IUIShader>& CSVGStorage::get_shader(const std::string_view& subpath, float requested_width, float requested_height, SVGTintRGBA tint)
 {
+	xrCriticalSectionGuard Guard(StorageGuard);
 	R_ASSERT(m_p_default_shader && "default shader must be initialized!");
 
 	const FactoryPtr<IUIShader>* pShader = nullptr;
@@ -830,6 +865,7 @@ const FactoryPtr<IUIShader>& CSVGStorage::get_shader(const std::string_view& sub
 
 const FactoryPtr<IUIShader>& CSVGStorage::get_default_shader()
 {
+	xrCriticalSectionGuard Guard(StorageGuard);
 	R_ASSERT(m_p_default_shader && "must be valid and initialized!");
 	if (m_p_default_shader)
 	{
@@ -841,6 +877,7 @@ const FactoryPtr<IUIShader>& CSVGStorage::get_default_shader()
 
 Frect CSVGStorage::get_uv(const std::string_view& subpath, float requested_width, float requested_height, SVGTintRGBA tint)
 {
+	xrCriticalSectionGuard Guard(StorageGuard);
 	const FactoryPtr<IUIShader>* pShader = nullptr;
 	Frect uv{};
 	ResolveSvgRasterDraw(subpath, requested_width, requested_height, tint, &pShader, &uv);
@@ -849,73 +886,47 @@ Frect CSVGStorage::get_uv(const std::string_view& subpath, float requested_width
 
 void CSVGStorage::BeginRasterFrameCache()
 {
-#ifdef USE_DX11
-	FlushAtlasUploads();
-#endif
-	xrCriticalSectionGuard Guard(AtlasLock);
+	FlushPendingUploads();
+	xrCriticalSectionGuard Guard(StorageGuard);
 	m_frameShaderUvCache.clear();
 }
 
-#ifdef USE_DX11
-void CSVGStorage::QueueAtlasUpload(const ref_texture& Texture, const RHISubResource& Data, const RHIBox& Box)
+void CSVGStorage::FlushPendingUploads()
 {
-	// Raster data may come from the game thread and is only valid for this call.
-	const u32 RowBytes = Data.Width * 4;
-	AtlasUpload Upload{Texture, Box, {}};
-	Upload.Pixels.resize(static_cast<size_t>(RowBytes) * Data.Height);
-	const auto* Source = static_cast<const u8*>(Data.Data);
-	for (u32 Row = 0; Row < Data.Height; ++Row)
+	xrCriticalSectionGuard Guard(StorageGuard);
+	m_default_atlas.FlushPendingUploads();
+	for (CTextureAtlas& Atlas : m_storage_atlases)
 	{
-		std::memcpy(Upload.Pixels.data() + static_cast<size_t>(Row) * RowBytes,
-			Source + static_cast<size_t>(Row) * Data.RowPitch, RowBytes);
+		Atlas.FlushPendingUploads();
 	}
-
-	xrCriticalSectionGuard Guard(UploadLock);
-	AtlasUploads.push_back(std::move(Upload));
-	HasPendingUploads.store(true, std::memory_order_release);
 }
 
-void CSVGStorage::FlushAtlasUploads()
+void CSVGStorage::FlushRenderThreadUploads()
 {
-	if (!HasPendingUploads.load(std::memory_order_acquire))
+	if (auto* Resources = DEV)
 	{
-		return;
-	}
-
-	xr_vector<AtlasUpload> Uploads;
-	{
-		xrCriticalSectionGuard Guard(UploadLock);
-		Uploads.swap(AtlasUploads);
-		HasPendingUploads.store(false, std::memory_order_relaxed);
-	}
-
-	// Only the render thread may upload through the immediate context.
-	for (const auto& Upload : Uploads)
-	{
-		RHISubResource Data{};
-		Data.Data = Upload.Pixels.data();
-		Data.Width = Upload.Box.right - Upload.Box.left;
-		Data.Height = Upload.Box.bottom - Upload.Box.top;
-		Data.Depth = 1;
-		Data.RowPitch = Data.Width * 4;
-		Data.TextureFormat = ERHI_FORMAT::R8G8B8A8_UNORM;
-		Upload.Texture->pSurface->UpdateData(0, 0, &Data, Upload.Box);
+		if (auto* Storage = Resources->GetSVGStorage())
+		{
+			Storage->FlushPendingUploads();
+		}
 	}
 }
-#endif
 
 void CSVGStorage::SetRasterUserScale(float scale)
 {
+	xrCriticalSectionGuard Guard(StorageGuard);
 	m_rasterUserScale = (scale > 0.f) ? scale : 1.f;
 }
 
 void CSVGStorage::SetMaxRasterPixels(u32 pixels)
 {
+	xrCriticalSectionGuard Guard(StorageGuard);
 	m_maxRasterPixels = (pixels > 0) ? pixels : _kSVGStorage_DefaultMaxRasterPixels;
 }
 
 void CSVGStorage::PrecacheSVG(std::string_view subpath, float width, float height, SVGTintRGBA tint)
 {
+	xrCriticalSectionGuard Guard(StorageGuard);
 	if (subpath.empty())
 		return;
 	const FactoryPtr<IUIShader>* pShader = nullptr;
@@ -925,19 +936,20 @@ void CSVGStorage::PrecacheSVG(std::string_view subpath, float width, float heigh
 
 void CSVGStorage::PrecacheSVGList(const xr_vector<xr_string>& paths, float width, float height, SVGTintRGBA tint)
 {
+	xrCriticalSectionGuard Guard(StorageGuard);
 	for (const xr_string& p : paths)
 		PrecacheSVG(p, width, height, tint);
 }
 
 void CSVGStorage::InvalidateAllSvgDocuments()
 {
-	xrCriticalSectionGuard Guard(AtlasLock);
+	xrCriticalSectionGuard Guard(StorageGuard);
 	m_docLruSlots.clear();
 }
 
 void CSVGStorage::ReloadSVG(std::string_view subpath)
 {
-	xrCriticalSectionGuard Guard(AtlasLock);
+	xrCriticalSectionGuard Guard(StorageGuard);
 	EraseDocumentLruByPathKey(MakeSubpathKey(subpath));
 }
 
@@ -1278,6 +1290,7 @@ void CSVGStorage::DebugRecordRenderToBitmapTime(u64 deltaTicks)
 
 void CSVGStorage::DebugCollectSvgCacheRows(xr_vector<SvgDebugCacheTableRow>& out) const
 {
+	xrCriticalSectionGuard Guard(StorageGuard);
 	out.clear();
 	out.reserve(m_storage_textures.size());
 	for (const auto& kv : m_storage_textures)
@@ -1297,6 +1310,7 @@ void CSVGStorage::DebugCollectSvgCacheRows(xr_vector<SvgDebugCacheTableRow>& out
 
 void CSVGStorage::DebugResetSvgMetrics()
 {
+	xrCriticalSectionGuard Guard(StorageGuard);
 	m_debugDocCacheHits = 0;
 	m_debugDocCacheMisses = 0;
 	m_debugNewAtlasAllocCount = 0;
@@ -1307,7 +1321,6 @@ void CSVGStorage::DebugResetSvgMetrics()
 
 void CSVGStorage::ResolveSvgRasterDraw(const std::string_view& filesystemSubpath, float requestedWidth, float requestedHeight, SVGTintRGBA tint, const FactoryPtr<IUIShader>** outShader, Frect* outUv)
 {
-	xrCriticalSectionGuard Guard(AtlasLock);
 	R_ASSERT(outShader && outUv);
 	*outShader = nullptr;
 	*outUv = Frect();
@@ -1395,27 +1408,25 @@ void CSVGStorage::ResolveSvgRasterDraw(const std::string_view& filesystemSubpath
 		if (!foundExact)
 		{
 			AtlasConnection lookup = try_allocate(atlasTableKey, filesystemSubpath, static_cast<float>(useW), static_cast<float>(useH), &lookupList, tint);
-			R_ASSERT(lookup.isValid() && "failed to allocate!");
-			CTextureAtlas* pAtlas = nullptr;
-			hasUv = TryLookupUvForSize(lookup, useW, useH, uvRect, true, &pAtlas);
-			if (pAtlas)
+			if (lookup.isValid())
 			{
-				pFoundShader = pAtlas->getShader();
+				CTextureAtlas* Atlas = nullptr;
+				hasUv = TryLookupUvForSize(lookup, useW, useH, uvRect, true, &Atlas);
+				if (Atlas)
+				{
+					pFoundShader = Atlas->getShader();
+				}
 			}
-			R_ASSERT(pFoundShader && "must be valid!");
 		}
 	}
 
-	if (!pFoundShader)
+	if (!pFoundShader || !hasUv)
 	{
 		if (m_p_default_shader)
 			*outShader = m_p_default_shader;
 		FillDefaultAtlasUvForSize(useW, useH, *outUv);
 		return;
 	}
-
-	if (!hasUv)
-		FillDefaultAtlasUvForSize(useW, useH, uvRect);
 
 	TouchAtlasEntryStats(atlasTableKey);
 	*outShader = pFoundShader;
@@ -1540,6 +1551,10 @@ CSVGStorage::AtlasConnection CSVGStorage::try_allocate(const xr_string& atlasTab
 CSVGStorage::AtlasConnection CSVGStorage::allocate(const xr_string& atlasTableKey, const std::string_view& filesystemSubpath, float RequestedWidth, float requested_height, SVGTintRGBA tint)
 {
 	AtlasConnection result;
+	if (m_storage_atlases.size() >= InvalidSvgAtlasIndex)
+	{
+		return result;
+	}
 
 	if (RequestedWidth <= SVGStorage_DefaultAtlasSize && requested_height <= SVGStorage_DefaultAtlasSize)
 	{
@@ -1616,50 +1631,37 @@ bool CSVGStorage::add_data(const xr_string& atlasTableKey, const std::string_vie
 
 bool CSVGStorage::try_add_data(const xr_string& atlasTableKey, const std::string_view& filesystemSubpath, float requested_width, float requested_height, u32 atlas_lookup_id, CTextureAtlas& atlas, AtlasConnection& connection, SVGTintRGBA tint)
 {
+	// Connection slots are local to this SVG, not global atlas indices.
+	const auto ConnectionEnd = connection.atlas_ids + _kSVGStorage_MaxAtlasPlacement;
+	auto ConnectionSlot = std::find(connection.atlas_ids, ConnectionEnd, atlas_lookup_id);
+	if (ConnectionSlot == ConnectionEnd)
+	{
+		ConnectionSlot = std::find(connection.atlas_ids, ConnectionEnd, InvalidSvgAtlasIndex);
+	}
+	if (ConnectionSlot == ConnectionEnd)
+	{
+		return false;
+	}
+
+	const auto ConnectionIndex = ConnectionSlot - connection.atlas_ids;
+	const auto ElementBegin = connection.elements_per_atlas + ConnectionIndex * _kSVGStorage_MaxElementsPerAtlas;
+	const auto ElementEnd = ElementBegin + _kSVGStorage_MaxElementsPerAtlas;
+	const auto ElementSlot = std::find(ElementBegin, ElementEnd, CTextureAtlas::element_lookupid_type(-1));
+	if (ElementSlot == ElementEnd)
+	{
+		return false;
+	}
+
 	bool result = false;
 
 	CTextureAtlas::element_lookupid_type lookup_el_id;
 	const xr_string_view atlasKeyView{ atlasTableKey.c_str(), atlasTableKey.size() };
 	result = atlas.tryAddRegion(lookup_el_id, atlasKeyView, requested_width, requested_height);
 
-	if (lookup_el_id != CTextureAtlas::element_lookupid_type(-1))
+	if (result)
 	{
-		int slot = -1;
-		for (int i = 0; i < _kSVGStorage_MaxAtlasPlacement; ++i)
-		{
-			if (connection.atlas_ids[i] == InvalidSvgAtlasIndex)
-			{
-				connection.atlas_ids[i] = atlas_lookup_id;
-				slot = i;
-				break;
-			}
-
-			if (connection.atlas_ids[i] == atlas_lookup_id)
-			{
-				slot = i;
-				break;
-			}
-		}
-
-		R_ASSERT(slot >= 0 && "probably overflow it means we can't insert new information to existed connection");
-
-		if (slot >= 0)
-		{
-			bool filled_element_info = false;
-			for (int j = 0; j < _kSVGStorage_MaxElementsPerAtlas; ++j)
-			{
-				const int connection_el_id = j + (slot * _kSVGStorage_MaxElementsPerAtlas);
-
-				if (connection.elements_per_atlas[connection_el_id] == CTextureAtlas::element_lookupid_type(-1))
-				{
-					connection.elements_per_atlas[connection_el_id] = lookup_el_id;
-					filled_element_info = true;
-					break;
-				}
-			}
-
-			R_ASSERT(filled_element_info && "failed to set data, overflow!");
-		}
+		*ConnectionSlot = atlas_lookup_id;
+		*ElementSlot = lookup_el_id;
 	}
 
 #ifdef DEBUG
