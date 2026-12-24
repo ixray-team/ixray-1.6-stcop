@@ -149,6 +149,12 @@ void EDetailManager::OnRender(int priority, bool strictB2F)
 		{
 			if (!strictB2F)
 			{
+				// The grass around the camera is unpacked over several frames: keep drawing until it is done
+				if (IsObjectsDrawn() && !unpacked_slots.empty())
+				{
+					EContext.UI->RedrawScene();
+				}
+
 				if (m_Flags.is(flSlotBoxesDraw))
 				{
 					RCache.set_xform_world(Fidentity);
