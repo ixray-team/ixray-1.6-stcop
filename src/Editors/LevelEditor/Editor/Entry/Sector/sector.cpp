@@ -598,7 +598,7 @@ bool CSector::LoadStream(IReader& F)
 
 	char buf[1024];
 	R_ASSERT(F.r_chunk(SECTOR_CHUNK_VERSION,&version));
-	if( version!=0x0011 ){
+	if( version<0x0011 || version>SECTOR_VERSION ){
 		ELog.Msg( mtError, "CSector: Unsupported version.");
 		return false;
 	}
