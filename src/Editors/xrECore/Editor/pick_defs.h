@@ -195,7 +195,8 @@ class CCustomObject;
 		IC void AddRESULT(CDB::MODEL* M, const CDB::RESULT& R)
 		{
 			inf.push_back(R); 
-			//inf.back().tris_id = M->get_tris()[inf.back().tris_id].dummy;
+			// The CDB triangle order differs from the mesh face order, see SRayPickInfo::SetRESULT
+			inf.back().tris_id = M->get_tris()[R.tris_id].dummy;
 		}
 	};
     using SBoxPickInfoVec = xr_vector<SBoxPickInfo>;

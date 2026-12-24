@@ -13,6 +13,9 @@
 #include "ai_space.h"
 #include "../xrScripts/script_engine.h"
 #include "object_item_script.h"
+#ifndef NO_XR_GAME
+#	include "console_registrator.h"
+#endif
 #include <luabind/detail/class_cache.hpp>
 
 class CSE_Abstract;
@@ -100,6 +103,10 @@ void CObjectFactory::release_script_engine(const CScriptEngine* engine) const
 		if (CObjectItemScript* scriptItem = dynamic_cast<CObjectItemScript*>(item))
 			scriptItem->ReleaseCreators(engine);
 	}
+
+#ifndef NO_XR_GAME
+	ScriptConsole::ReleaseEngine(engine);
+#endif
 }
 
 void CObjectFactory::init_script(const char* str)

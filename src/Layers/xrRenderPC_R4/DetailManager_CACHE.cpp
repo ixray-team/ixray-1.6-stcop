@@ -144,7 +144,7 @@ void CDetailManager::UnpackSlot(int gx, int gz, Slot* D)
 void CDetailManager::cache_Update(const Fvector& view)
 {
 	PROF_EVENT("cache_Update");
-	if (LevelContext == nullptr)
+	if (!Device.IsEditorMode() && LevelContext == nullptr)
 		return;
 
 	// Deferred brush rebuild (requested from the render thread's editor). Runs here on
@@ -225,10 +225,36 @@ void CDetailManager::cache_Update(const Fvector& view)
 	// Task performer
 	{
 		PROF_EVENT("cache_Decompress");
-		if (!ps_r2_ls_flags.test(R2FLAG_FAST_DETAILS_UPDATE))
+		if (Device.IsEditorMode() && unpacked_slots.size() != dm_cache_size)
+		{
+			// The editor camera flies much faster than an actor walks: a fixed number of slots
+			// per frame leaves a narrow strip of grass behind it. Spend a time budget instead.
+			if (bUpdateSlideWindow)
+			{
+				// The nearest slots go last, they are taken from the back
+				std::sort(unpacked_slots.begin(), unpacked_slots.end(), [&view](const Slot* A, const Slot* B)
+				{
+					Fvector CenterA, CenterB;
+					A->vis.box.getcenter(CenterA);
+					B->vis.box.getcenter(CenterB);
+					return view.distance_to_sqr(CenterA) > view.distance_to_sqr(CenterB);
+				});
+			}
+
+			constexpr u32 BudgetMs = 8;
+			CTimer Timer;
+			Timer.Start();
+			while (!unpacked_slots.empty() && Timer.GetElapsed_ms() < BudgetMs)
+			{
+				Slot* S = unpacked_slots.back();
+				unpacked_slots.pop_back();
+				UnpackSlotItems(S);
+			}
+		}
+		else if (!ps_r2_ls_flags.test(R2FLAG_FAST_DETAILS_UPDATE))
 		{
 			bool bFullUnpack = false;
-			int limit = Device.IsEditorMode() ? 14 : 7;
+			int limit = 7;
 			if (unpacked_slots.size() == dm_cache_size)
 			{
 				limit = dm_cache_size;

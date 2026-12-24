@@ -38,14 +38,21 @@ void execute_console_command_deferred	(CConsole* c, const char* string_to_execut
 }
 
 class CCC_ScriptLuaCommand : public IConsole_Command {
+	// The registered name is a string of the VM, the command and its key in the console outlive it
+	shared_str OwnedName;
+	CScriptEngine* Owner = nullptr;
+
 public:
 	xr_vector<shared_str> m_fill_tips;
 	luabind::functor<void> functor;
 
 	CCC_ScriptLuaCommand(const char* N, luabind::functor<void>& funct, const char* m_tips_string) : IConsole_Command(N)
 	{
+		OwnedName = N;
+		cName = OwnedName.c_str();
 		bEmptyArgsHandled = true;
 		functor = funct;
+		Owner = CScriptEngine::EngineFromState(functor.lua_state());
 
 		int cnt = _GetItemCount(m_tips_string);
 		m_fill_tips.reserve(cnt);
@@ -57,10 +64,25 @@ public:
 		}
 	};
 
+	void ReleaseEngine(const CScriptEngine* Engine)
+	{
+		if (Owner == Engine)
+		{
+			functor.reset();
+			Owner = nullptr;
+		}
+	}
+
 	virtual void Execute(const char* args) override
 	{
+		if (!functor.is_valid())
+		{
+			Msg("! Script command '%s' is not registered in the current game", Name());
+			return;
+		}
+
 		int cnt = _GetItemCount(args);
-		luabind::object params_to_lua = luabind::newtable(ai().script_engine().lua());
+		luabind::object params_to_lua = luabind::newtable(functor.lua_state());
 
 		for (int i = 0; i < cnt; ++i)
 		{
@@ -91,13 +113,31 @@ void registerLuaCommand(CConsole* c, const char* command_name, luabind::functor<
 	{
 		if (CCC_ScriptLuaCommand* new_cmd = smart_cast<CCC_ScriptLuaCommand*>(it->second))
 		{
+			// The destructor removes the command from the console
 			delete new_cmd;
-			c->Commands.erase(command_name);
 		}
 	}
 
 	CCC_ScriptLuaCommand* new_cmd = new CCC_ScriptLuaCommand(command_name, functor, m_tips_string);
-	c->Commands[command_name] = new_cmd;
+	c->Commands[new_cmd->Name()] = new_cmd;
+}
+
+void ScriptConsole::ReleaseEngine(const CScriptEngine* Engine)
+{
+	if (Console == nullptr || Engine == nullptr)
+	{
+		return;
+	}
+
+	// The commands stay registered without a function: this may run on the loading thread,
+	// where the command list must not be changed. The next registration replaces them.
+	for (const auto& [Name, Command] : Console->Commands)
+	{
+		if (CCC_ScriptLuaCommand* ScriptCommand = smart_cast<CCC_ScriptLuaCommand*>(Command))
+		{
+			ScriptCommand->ReleaseEngine(Engine);
+		}
+	}
 }
 
 #pragma optimize("s",on)

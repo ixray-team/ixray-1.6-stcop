@@ -642,7 +642,7 @@ bool EScene::Validate(bool bNeedOkMsg, bool bTestPortal, bool bTestHOM, bool bTe
 	}
 	
 	if (bRes){
-		if (bNeedOkMsg) ELog.DlgMsg(mtInformation,"Validation OK!");
+		if (bNeedOkMsg) ELog.Msg(mtInformation, "Validation OK!");
 	}else{
 		ELog.DlgMsg(mtWarning,"Validation FAILED!");
 	}

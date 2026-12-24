@@ -83,11 +83,12 @@ public:
 	// swing values
 	struct SSwingValue
 	{
-		float rot1;
-		float rot2;
-		float amp1;
-		float amp2;
-		float speed;
+		// Load() overrides these from the "details" section; the editor never calls it and still divides by rot
+		float rot1 = 30.f;
+		float rot2 = 1.f;
+		float amp1 = .1f;
+		float amp2 = .05f;
+		float speed = 2.f;
 		ICF void lerp(const SSwingValue& A, const SSwingValue& B, float f)
 		{
 			float fi = 1.f - f;
