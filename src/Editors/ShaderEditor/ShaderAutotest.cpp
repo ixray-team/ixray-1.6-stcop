@@ -1,4 +1,6 @@
 #include "stdafx.h"
+#include "../../Layers/xrRender/ResourceManager.h"
+#include "../../Layers/xrRender/Blender_BmmD.h"
 #include "../xrECore/Editor/EditorAutotest.h"
 
 #include "../xrECore/Editor/EditorStress.h"
@@ -84,6 +86,239 @@ namespace EditorAutotest
 		return Matched >= 56;
 	}
 
+	static bool CheckTerrain(CSurface& Surface, const CBlender_BmmD& Material)
+	{
+		auto Shader = Surface._Shader();
+		if (!Shader || !Shader->E[0] || Shader->E[0]->passes.empty())
+		{
+			return false;
+		}
+
+		const auto& Pass = Shader->E[0]->passes[0];
+		const bool HasDetail = Material.oT2_Name[0] && xr_strcmp(Material.oT2_Name, "$null");
+		if (!Pass->T || Pass->T->size() != (HasDetail ? 2 : 1))
+		{
+			return false;
+		}
+
+		const auto& Base = (*Pass->T)[0];
+		if (Base.first != 0 || !Base.second || xr_stricmp(*Base.second->cName, "$shadertest") ||
+			xr_stricmp(*Base.second->cName, Surface._Texture()))
+		{
+			return false;
+		}
+		if (!HasDetail)
+		{
+			return true;
+		}
+
+		const auto& Detail = (*Pass->T)[1];
+		const char* Expected = strstr(Material.oT2_Name, "$base") == Material.oT2_Name ? Surface._Texture() : Material.oT2_Name;
+		if (Detail.first != 1 || !Detail.second || xr_stricmp(*Detail.second->cName, Expected) ||
+			!FS.exist(_game_textures_, (xr_string(Expected) + ".dds").c_str()))
+		{
+			return false;
+		}
+
+		const auto& Transform = Pass->M;
+		if (!xr_strcmp(Material.oT2_xform, "$null"))
+		{
+			return !Transform || Transform->size() < 2 || !(*Transform)[1];
+		}
+		return Transform && Transform->size() > 1 && (*Transform)[1] && !xr_strcmp(*(*Transform)[1]->cName, Material.oT2_xform);
+	}
+
+	static bool CheckMaterialFrame(CEditableObject& Box, IBlender& Material, const U32Vec& Empty, const U32Vec& Model,
+		u32 Size, U32Vec& Frame)
+	{
+		const auto Type = Material.getDescription().CLS;
+		const char* Name = Material.getName();
+		if (!EDevice->MakeScreenshot(Frame, Size, Size) || Frame.size() != Empty.size())
+		{
+			return false;
+		}
+		for (auto It = Box.FirstSurface(); It != Box.LastSurface(); ++It)
+		{
+			if (xr_strcmp((*It)->_ShaderName(), Name) || (Type == B_BmmD && !CheckTerrain(**It, static_cast<CBlender_BmmD&>(Material))))
+			{
+				Msg("[ShaderMaterials] Invalid surface or terrain bindings for %s", Name);
+				return false;
+			}
+		}
+
+		u32 Visible = 0, Outside = 0, Changed = 0;
+		xr_hash_set<u32> Colors;
+		for (u32 Y = 0; Y < Size; ++Y)
+		{
+			for (u32 X = 0; X < Size; ++X)
+			{
+				const u32 Index = Y * Size + X;
+				const u32 Pixel = Frame[Index] & 0xffffff;
+				if (Pixel == (Empty[Index] & 0xffffff))
+				{
+					continue;
+				}
+				const u32 Edge = std::min({ X, Y, Size - X - 1, Size - Y - 1 });
+				Outside += Edge < 20;
+				if (Edge >= 32)
+				{
+					++Visible;
+					Changed += Pixel != (Model[Index] & 0xffffff);
+					Colors.insert(Pixel);
+					if (Type == B_SCREEN_GRAY && (color_get_R(Pixel) != color_get_G(Pixel) || color_get_R(Pixel) != color_get_B(Pixel)))
+					{
+						return false;
+					}
+				}
+			}
+		}
+		// Wire, selection and some screen passes intentionally use flat color.
+		const bool Solid = Type == B_EDITOR_WIRE || Type == B_EDITOR_SEL || Type == B_SCREEN_SET;
+		const bool Distinct = Type == B_PARTICLE || Type == B_SHADOW_WORLD;
+		if (Visible < 256 || Outside || (!Solid && Colors.size() < 32) || (Distinct && Changed < 256))
+		{
+			Msg("[ShaderMaterials] %s visible=%u outside=%u colors=%zu changed=%u", Name, Visible, Outside, Colors.size(), Changed);
+			return false;
+		}
+		return true;
+	}
+
+	static bool CheckMaterials(CSHEngineTools& Engine, CEditableObject& Box, const U32Vec& Empty, const U32Vec& Model, u32 Size)
+	{
+		xr_scope_exit Restore([&]() { Engine.SetCurrentItem("default", false); });
+		const auto& Items = STools->m_Items->GetItems();
+		xr_set<CLASS_ID> Types;
+		U32Vec Frame;
+		u32 Terrain = 0;
+		for (auto* Item : Items)
+		{
+			const char* Name = Item->Key();
+			Engine.SetCurrentItem(Name, false);
+			auto* Material = Engine.m_CurrentBlender;
+			if (!Material || xr_strcmp(Material->getName(), Name) || !CheckMaterialFrame(Box, *Material, Empty, Model, Size, Frame))
+			{
+				Msg("[ShaderMaterials] Failed library item %s", Name);
+				return false;
+			}
+			const auto Type = Material->getDescription().CLS;
+			Types.insert(Type);
+			Terrain += Type == B_BmmD;
+		}
+
+		Engine.SetCurrentItem("default", false);
+		if (!EDevice->MakeScreenshot(Frame, Size, Size) || Frame != Model)
+		{
+			Msg("[ShaderMaterials] Failed to restore default on the same cube");
+			return false;
+		}
+
+		// Exercise palette classes absent from shaders.xr without changing the editable library.
+		TemplateVec Palette;
+		IBlender::CreatePalette(Palette);
+		xr_scope_exit Cleanup([&]()
+		{
+			for (auto*& Material : Palette)
+			{
+				xr_delete(Material);
+			}
+		});
+		auto& Resources = EDevice->Resources->_GetBlenders();
+		u32 Extra = 0;
+		for (auto* Material : Palette)
+		{
+			const auto Type = Material->getDescription().CLS;
+			if (Types.contains(Type))
+			{
+				continue;
+			}
+			string64 Name;
+			xr_sprintf(Name, "autotest_%llu", static_cast<unsigned long long>(Type));
+			Material->getDescription().Setup(Name);
+			if (!Resources.emplace(Name, Material).second)
+			{
+				return false;
+			}
+			auto* Previous = Engine.m_CurrentBlender;
+			xr_scope_exit Remove([&]()
+			{
+				Engine.SelectPreview(pvoNone);
+				Engine.m_CurrentBlender = Previous;
+				Resources.erase(Name);
+			});
+			Engine.m_CurrentBlender = Material;
+			auto* Preview = Engine.SelectPreview(pvoBox);
+			if (!Preview || !CheckMaterialFrame(*Preview, *Material, Empty, Model, Size, Frame))
+			{
+				Msg("[ShaderMaterials] Failed palette template %s", Material->getComment());
+				return false;
+			}
+			++Extra;
+		}
+		Msg("[ShaderMaterials] items=%zu terrain=%u libraryTypes=%zu extraTypes=%u palette=%zu", Items.size(), Terrain, Types.size(), Extra, Palette.size());
+		return !Items.empty() && !Palette.empty() && Engine.SelectPreview(pvoBox);
+	}
+
+	// At full-cube distance high TCM scales can reduce different maps to the
+	// same mip color. Sample the yellow/white boundary on the +Z face up close.
+	static bool CheckTerrainDetail(CSHEngineTools& Engine, const Fbox& Box)
+	{
+		constexpr u32 Width = 512, Height = 256;
+		const Fvector Span = Fvector().sub(Box.max, Box.min);
+		const Fvector Eye(Box.min.x + 0.058f * Span.x, Box.min.y + 0.079f * Span.y, Box.max.z + 1.f);
+		Fmatrix Camera, Ortho;
+		Camera.build_camera_dir(Eye, Fvector(0, 0, -1), Fvector(0, 1, 0));
+		Ortho.build_projection_ortho(0.012f * Span.x, 0.006f * Span.y, 0.01f, 2.f);
+
+		xr_scope_exit Restore([&]() { Engine.SetCurrentItem("default", false); });
+		RedImageTool::RedImage Sheet(Width * 2, Height * 2);
+		U32Vec Reference, Grass;
+		u32 Tile = 0;
+		for (const char* Name : { "default", "levels\\bar_asphalt", "levels\\zaton_grass", "levels\\zaton_sand" })
+		{
+			Engine.SetCurrentItem(Name, false);
+			if (!Engine.m_CurrentBlender)
+			{
+				continue;
+			}
+			RCache.set_xform_project(Ortho);
+			RCache.set_xform_view(Camera);
+			EDevice->mFullTransform.mul(Ortho, Camera);
+			U32Vec Frame;
+			if (!EDevice->MakeScreenshot(Frame, Width, Height))
+			{
+				return false;
+			}
+			u32 Changed = 0, Different = 0;
+			for (u32 I = 0; I < Frame.size(); ++I)
+			{
+				const u32 Pixel = Frame[I];
+				Sheet.SetPixel(RedImageTool::RedColor(color_get_R(Pixel) / 255.f, color_get_G(Pixel) / 255.f, color_get_B(Pixel) / 255.f, 1.f),
+					I % Width + Width * (Tile % 2), Height - 1 - I / Width + Height * (Tile / 2));
+				Changed += !Reference.empty() && ((Pixel ^ Reference[I]) & 0xffffff);
+				Different += !Grass.empty() && ((Pixel ^ Grass[I]) & 0xffffff);
+			}
+			Msg("[ShaderTerrain] tile=%u %s changed=%u differentFromGrass=%u", Tile, Name, Changed, Different);
+			if ((!Reference.empty() && Changed < Frame.size() / 20) || (!Grass.empty() && Different < Frame.size() / 20))
+			{
+				return false;
+			}
+			if (Tile == 0)
+			{
+				Reference = std::move(Frame);
+			}
+			else if (!xr_strcmp(Name, "levels\\zaton_grass"))
+			{
+				Grass = std::move(Frame);
+			}
+			++Tile;
+		}
+		if (Tile == 4)
+		{
+			Sheet.SaveToPng("terrain.png");
+		}
+		return true;
+	}
+
 	static bool PreviewCube()
 	{
 		auto* Engine = static_cast<CSHEngineTools*>(STools->m_Tools.at(aeEngine));
@@ -121,6 +356,15 @@ namespace EditorAutotest
 		{
 			return false;
 		}
+		// Hold a second reference so releasing the preview cannot discard the cached object.
+		auto* Cached = Lib.CreateEditObject("editor\\ShaderTest_Box");
+		if (!Cached || Cached->FirstSurface() == Cached->LastSurface())
+		{
+			Lib.RemoveEditObject(Cached);
+			return false;
+		}
+		xr_scope_exit Release([&]() { Lib.RemoveEditObject(Cached); });
+		const shared_str Original((*Cached->FirstSurface())->_ShaderName());
 		auto* Box = Engine->SelectPreview(pvoBox);
 		if (!Box || Box->FirstSurface() == Box->LastSurface() || xr_strcmp((*Box->FirstSurface())->_ShaderName(), "default"))
 		{
@@ -200,9 +444,15 @@ namespace EditorAutotest
 			return false;
 		}
 		Engine->SetCurrentItem("default", false);
+		if (!CheckMaterials(*Engine, *Box, Empty, Model, Size))
+		{
+			return false;
+		}
 		U32Vec Restored;
 		return Passed && EDevice->MakeScreenshot(Restored, Size, Size) && Restored == Model &&
-			!Engine->SelectPreview(pvoNone) &&
+			CheckTerrainDetail(*Engine, Local) &&
+			!Engine->SelectPreview(pvoNone) && !(*Cached->FirstSurface())->IsShaderPreview() &&
+			!xr_strcmp((*Cached->FirstSurface())->_ShaderName(), *Original) &&
 			EDevice->MakeScreenshot(Cleared, Size, Size) && Empty == Cleared;
 	}
 

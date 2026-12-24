@@ -209,8 +209,12 @@ function Invoke-EditorTest([string]$Name, [int]$Iteration) {
 
     $logs = New-Item -ItemType Directory -Path "$root/$Name-$Iteration"
     $events = @()
-    if ($Name -eq 'ShaderEditor' -and (Test-Path -LiteralPath "$workspace/cube.png")) {
-        Move-Item -LiteralPath "$workspace/cube.png" -Destination $logs.FullName
+    if ($Name -eq 'ShaderEditor') {
+        foreach ($image in 'cube.png', 'terrain.png') {
+            if (Test-Path -LiteralPath "$workspace/$image") {
+                Move-Item -LiteralPath "$workspace/$image" -Destination $logs.FullName
+            }
+        }
     }
     foreach ($file in Get-ChildItem -LiteralPath "$workspace/logs" -File) {
         if ($file.Extension -eq '.log') {

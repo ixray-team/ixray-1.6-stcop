@@ -171,7 +171,25 @@ and a summed RGB difference below 65. The test also switches to the
 fallback shader, restores `default` and checks that clearing the preview
 restores the background. The runner saves `ShaderEditor-<iteration>/cube.png`
 with the six views in camera direction order +X, -X, +Y, -Y, +Z, -Z.
-This is a reference material test. It does not render every library entry.
+
+The test then renders every engine shader on the same cube from the last
+camera direction. It checks surface assignments, visible pixels and the
+empty border. Textured passes must retain color variation. Particle and
+world shadow frames must differ from `default`. Terrain shaders keep
+`$shadertest` on stage 0. The test checks the material's detail map and
+its texture transform on stage 1.
+
+High detail scales can average out at full-cube distance. A close-up of
+the +Z face checks that each available sample differs from `default` and
+that Zaton grass differs from sand in at least 5% of the pixels. When
+all samples exist, `ShaderEditor-<iteration>/terrain.png` shows `default`
+and `levels\bar_asphalt` above `levels\zaton_grass` and `levels\zaton_sand`.
+
+For palette types missing from the SDK library, the test registers temporary
+materials in the renderer and removes them after capture. It also checks
+that releasing the preview restores the cached model's original shader.
+The `[ShaderMaterials]` log entry reports item, terrain and type counts.
+Regression and Stress repeat the full sweep after reload.
 
 ## Actor Editor
 
