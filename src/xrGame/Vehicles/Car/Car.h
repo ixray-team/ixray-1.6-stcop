@@ -6,6 +6,7 @@
 #include "script_entity.h"
 #include "Vehicles/Car/CarLights.h"
 #include "Vehicles/Car/CarDriverHands.h"
+#include "Vehicles/Car/CarDriverLegs.h"
 #include "Vehicles/Car/CarDashboard.h"
 #include "Vehicles/Car/CarUI3D.h"
 #include "../xrPhysics/ODE/PHObject.h"
@@ -523,6 +524,17 @@ public:
 	float	m_driver_first_person_escape_angle = 0.f;
 	// Signed local yaw applied to the first-person model for this frame.
 	float	m_driver_first_person_escape_rotation = 0.f;
+	enum class EDriverFirstPersonLegs : u8
+	{
+		Auto,
+		None,
+		On
+	};
+	// First-person legs policy, driver_first_person_legs.
+	EDriverFirstPersonLegs DriverFirstPersonLegs = EDriverFirstPersonLegs::Auto;
+	// Whether the last visibility pass hid the regular actor model for the
+	// first-person legs visual.
+	bool LastFirstPersonLegsActive = false;
 	// Additional OMF with car-specific driver animations. Empty means use the
 	// model's standard animation set only.
 	shared_str	m_driver_car_animation;
@@ -1582,6 +1594,7 @@ private:
 	xr_vector <u16>			m_indoor_l_available_doors;
 
 	CCarDriverHands			DriverHands;
+	CCarDriverLegs			DriverLegs;
 
 	// Detector mounted on a car bone, see CarDetector.cpp and the
 	// detector_bone / detector_offset / detector_rotation keys in car_definition.
@@ -2159,6 +2172,9 @@ public:
 	void					ApplyDriverModelVisibility	(bool FirstPerson, bool FreshPose = false);
 	void					RestoreDriverOnExit			();
 	void					UpdateDriverBoneHidePositions	();
+	bool					IsLocalDriver				(CActor* Driver) const;
+	bool					FirstPersonLegsActive		(bool FirstPerson) const;
+	bool					FirstPersonLegsActive		() const;
 	// Emitter positions used by the car sound and particle subsystems, in world
 	// space. The level inspector draws them as a read-only overlay.
 	struct SEmitterPoint
@@ -2501,6 +2517,10 @@ public:
 		  void				DestroyDriverHands		();
 		  void				UpdateDriverHands		();
 		  void				RenderDriverHands		();
+		  void				LoadDriverLegs			();
+		  void				DestroyDriverLegs		();
+		  void				UpdateDriverLegs		();
+		  void				RenderDriverLegs		();
 		  void				LoadDetectorDefinitions	(CInifile* ini, IKinematics* pKinematics);
 		  bool				HasDetectorMount		() const	{ return DetectorBone != BI_NONE; }
 		  Fmatrix				CalcDetectorWorld		() const;
