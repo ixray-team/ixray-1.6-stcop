@@ -18,7 +18,6 @@
 -- addon_background_selected
 --AddonItem:SetSelectedState(is_selected)
 
-local DRAW_RUN_BUTTON = true
 local USE_FILE_LOG = true
 local USE_CONSOLE_LOG = false
 local USE_TIME_IN_LOGS = true
@@ -1393,24 +1392,27 @@ end
 
 function _on_main_menu_init_callbacks(_ref)
 	set_menu_ref(_ref)
-	
-	if DRAW_RUN_BUTTON then
-		get_menu_ref().ixr_options_btn = get_menu_ref().options_xml:Init3tButton("ixr_options_btn", get_menu_ref())
-		local button = get_menu_ref().ixr_options_btn
-		local pos = button:GetWndPos()
-		_ref.ixr_options_launcher_x = pos.x
-		_ref.ixr_options_launcher_width = button:GetWidth()
-		button:SetWndPos(vector2():set(pos.x * ui.get_current_kx(), pos.y))
-		button:SetWidth(_ref.ixr_options_launcher_width * ui.get_current_kx())
-		get_menu_ref():Register(get_menu_ref().ixr_options_btn, "ixr_options_btn")
-		get_menu_ref():AddCallback("ixr_options_btn", ui_events.BUTTON_CLICKED, this.on_btn_options_ixr_clicked, get_menu_ref())
+
+	local config = ini_file("engine_external.ltx")
+	if config:line_exist("ui", "DisableAddonManagerButton") and config:r_bool("ui", "DisableAddonManagerButton") then
+		return
 	end
+
+	get_menu_ref().ixr_options_btn = get_menu_ref().options_xml:Init3tButton("ixr_options_btn", get_menu_ref())
+	local button = get_menu_ref().ixr_options_btn
+	local pos = button:GetWndPos()
+	_ref.ixr_options_launcher_x = pos.x
+	_ref.ixr_options_launcher_width = button:GetWidth()
+	button:SetWndPos(vector2():set(pos.x * ui.get_current_kx(), pos.y))
+	button:SetWidth(_ref.ixr_options_launcher_width * ui.get_current_kx())
+	get_menu_ref():Register(get_menu_ref().ixr_options_btn, "ixr_options_btn")
+	get_menu_ref():AddCallback("ixr_options_btn", ui_events.BUTTON_CLICKED, this.on_btn_options_ixr_clicked, get_menu_ref())
 end
 
 function on_ixr_options_exit_btn_clicked()
 	ixr_options.dynamic_vars.menu_opened = false
 	hide_options()
-	get_menu_ref().ixr_options_btn:Show(true)
+	if get_menu_ref().ixr_options_btn then get_menu_ref().ixr_options_btn:Show(true) end
 	if get_menu_ref().shniaga then
 		get_menu_ref().shniaga:Show(true)
 		get_menu_ref().shniaga:SetVisibleMagnifier(true)
@@ -1422,7 +1424,7 @@ end
 
 function on_btn_options_ixr_clicked()
 	ixr_options.dynamic_vars.menu_opened = true
-	get_menu_ref().ixr_options_btn:Show(false)
+	if get_menu_ref().ixr_options_btn then get_menu_ref().ixr_options_btn:Show(false) end
 	if get_menu_ref().eng_lang_btn then get_menu_ref().eng_lang_btn:Show(false) end
 	if get_menu_ref().ru_lang_btn then get_menu_ref().ru_lang_btn:Show(false) end
 	if get_menu_ref().shniaga then

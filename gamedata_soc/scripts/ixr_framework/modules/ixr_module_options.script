@@ -1388,7 +1388,12 @@ end
 
 function _on_main_menu_init_callbacks(_ref)
 	set_menu_ref(_ref)
-	
+
+	local config = ini_file("engine_external.ltx")
+	if config:line_exist("ui", "DisableAddonManagerButton") and config:r_bool("ui", "DisableAddonManagerButton") then
+		return
+	end
+
 	get_menu_ref().ixr_options_btn = get_menu_ref().options_xml:Init3tButton("ixr_options_btn", get_menu_ref())
 	local button = get_menu_ref().ixr_options_btn
 	local pos = button:GetWndPos()
@@ -1403,7 +1408,7 @@ end
 function on_ixr_options_exit_btn_clicked()
 	ixr_options.dynamic_vars.menu_opened = false
 	hide_options()
-	get_menu_ref().ixr_options_btn:Show(true)
+	if get_menu_ref().ixr_options_btn then get_menu_ref().ixr_options_btn:Show(true) end
 	if get_menu_ref().shniaga then
 		get_menu_ref().shniaga:Show(true)
 		get_menu_ref().shniaga:SetVisibleMagnifier(true)
@@ -1415,7 +1420,7 @@ end
 
 function on_btn_options_ixr_clicked()
 	ixr_options.dynamic_vars.menu_opened = true
-	get_menu_ref().ixr_options_btn:Show(false)
+	if get_menu_ref().ixr_options_btn then get_menu_ref().ixr_options_btn:Show(false) end
 	if get_menu_ref().eng_lang_btn then get_menu_ref().eng_lang_btn:Show(false) end
 	if get_menu_ref().ru_lang_btn then get_menu_ref().ru_lang_btn:Show(false) end
 	if get_menu_ref().shniaga then
