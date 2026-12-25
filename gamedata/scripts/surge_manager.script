@@ -88,8 +88,12 @@ function CSurgeManager:initialize()
 end
 
 local function actor_sheltered(cover)
+    local actor = db.actor
+    if actor == nil then
+        return false
+    end
     local zone = db.storage[cover]
-    return db.actor:IsInSurgeProtectedCar() or (zone and zone.object and zone.object:inside(db.actor:position())) or false
+    return actor:IsInSurgeProtectedCar() or (zone and zone.object and zone.object:inside(actor:position())) or false
 end
 
 function CSurgeManager:init_surge_covers()
@@ -865,6 +869,10 @@ function start_surge(p)
 end
 
 function actor_in_cover()
+	-- Task titles and descriptions are restored before the actor is registered.
+	if db.actor == nil then
+		return false
+	end
 	local m = get_surge_manager()
 	return actor_sheltered(m:get_nearest_cover())
 end
@@ -887,11 +895,14 @@ function get_task_descr()
 end
 
 function get_task_target()
-	local m = get_surge_manager()
-	if(actor_in_cover()) then
+	if db.actor == nil then
 		return nil
 	end
-	return m:get_nearest_cover()
+	local cover = get_surge_manager():get_nearest_cover()
+	if actor_sheltered(cover) then
+		return nil
+	end
+	return cover
 end
 
 function set_surge_message(mess)
