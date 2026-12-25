@@ -125,7 +125,7 @@ private:
 		xr_vector<u8> Pixels;
 	};
 
-	void QueueAtlasUpload(const ref_texture& Texture, const RHISubResource& Data, const RHIBox& Box);
+	void QueueAtlasUpload(AtlasUpload&& Upload);
 
 	xrCriticalSection UploadLock;
 	xr_atomic_bool HasPendingUploads{false};

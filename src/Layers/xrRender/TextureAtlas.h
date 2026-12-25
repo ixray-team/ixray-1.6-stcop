@@ -101,8 +101,7 @@ public:
 
 private:
 	element_lookupid_type findNearestSpatialIndex(float w, float h) const;
-	void addRegion(u32 x, u32 y, u32 w, u32 h, const void* pData, u32 pitch);
-private:
+
 #ifdef DEBUG
 	bool init_was_called;
 	bool shader_was_created;
