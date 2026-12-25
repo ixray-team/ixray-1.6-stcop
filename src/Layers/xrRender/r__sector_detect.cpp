@@ -43,6 +43,7 @@ IRender_Sector* CRender::detectLastSector(const Fvector& P, CDB::MODEL* StaticMo
 	auto detectSector = [&](const Fvector& P, Fvector& dir) -> IRender_Sector*
 	{
 		sectors_detect_xrc.ray_options(CDB::OPT_ONLYNEAREST);
+		float OutdoorRange = flt_max;
 		// Portals model
 		if (rmPortals)	
 		{
@@ -59,6 +60,8 @@ IRender_Sector* CRender::detectLastSector(const Fvector& P, CDB::MODEL* StaticMo
 					if(pV->vis.box.contains(P))
 						return S;
 				}
+				if (S == pOutdoorSector)
+					OutdoorRange = RP->range;
 			}
 		}
 
@@ -67,6 +70,9 @@ IRender_Sector* CRender::detectLastSector(const Fvector& P, CDB::MODEL* StaticMo
 		if (sectors_detect_xrc.r_count())
 		{
 			CDB::RESULT *RP = sectors_detect_xrc.r_begin();
+
+			if (OutdoorRange <= RP->range)
+				return pOutdoorSector;
 			return getSector(RP->sector);
 		}
 
