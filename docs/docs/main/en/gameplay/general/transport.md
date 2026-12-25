@@ -261,15 +261,17 @@ track_turn_factor = 0.7
 steering_speed = 0.53
 ```
 
-With `track_drive = true` and the engine running, steering actively brakes the inside belt under power and while coasting, including in reverse. Braking starts on the first physics step if belt speed exceeds the current limit. Releasing the key or changing sides releases the previous steering brake. On a direction change the other brake ramps up from zero.
+With `track_drive = true` and the engine running, steering brakes the inside belt under power and while coasting, including in reverse. On key release, steering returns to centre at `steering_speed`. Switching sides takes the input through centre before the other belt starts braking.
 
-At full steering, `track_turn_factor = 0.7` limits the inside belt to 30% of the outside speed. A value of `1` stops the inside belt. Under power the service brake torque of wheels in `breaking_wheels` helps hold the stopped belt. The chassis can still slide on slippery surfaces. With `track_drive` off, steering still changes only the motor speed targets under power: it lowers the inside target and raises the outside target by the same amount. Zero or an omitted `track_turn_factor` disables skid steering.
+At full steering, `track_turn_factor = 0.7` limits the inside belt to 30% of the outside speed. `track_turn_speed_delta` subtracts an additional speed in km/h. Steering input scales both reductions before the limit is clamped to zero. For example, with a factor of `0`, a delta of `6` and an outside speed of 2 km/h, one-third input stops the inside belt. Set both parameters to zero to disable skid steering.
 
-Steering uses the shared outside belt speed when coupling is active. Without coupling the outside speed is the mean surface speed of driven wheels with recent ground contact and no detected wheelspin. If none qualify, the vehicle's longitudinal speed is used. For skid steering, `steering_speed` sets the duration in seconds from centre to full steering or back. Service brakes and the handbrake retain priority.
+Under power the service brake torque of wheels in `breaking_wheels` helps hold a stopped belt. The chassis can still slide on slippery surfaces. With `track_drive` off, steering changes only the motor speed targets under power.
+
+Steering uses the shared outside belt speed when coupling is active. Without coupling the outside speed is the mean surface speed of driven wheels with recent ground contact and no detected wheelspin. If none qualify, the vehicle's longitudinal speed is used. For skid steering, `steering_speed` sets how fast steering input builds up. At `0.5` it takes 2 seconds to reach full input from centre, at `1` it takes 1 second, and at `2` it takes 0.5 seconds. Service brakes and the handbrake retain priority.
 
 Engine rpm follows the mean of all driven wheels, including during skid steering and in reverse: slowing the inside belt lowers the rpm more than following the outside belt alone.
 
-With `track_drive = true`, steering redistributes both drive torque and target speeds under power. The inside target drops and the outside target rises by the same amount, so the sum of both target magnitudes stays unchanged; at full steering on the DT-75 this additionally speeds up the outside belt without `steer_speed_boost`. Drive torque splits as 170% outside and 30% inside of normal at `track_turn_factor = 0.7`, and 200%/0% at `1`. Brake torque is independent. The steering effect ramps up with steering and ends on key release. Reverse uses the same multipliers.
+With `track_drive = true`, steering redistributes both drive torque and target speeds under power. The inside target drops and the outside target rises by the same amount. At full steering with zero speed delta, `track_turn_factor = 0.7` gives the outside belt 170% of normal torque and the inside belt 30%. At `1` the split is 200%/0%. Brake torque is independent. Reverse uses the same multipliers.
 
 ## Traction and Wheel Slip
 The wheel states `buxe` (wheelspin), `slide` (sliding) and `breaking` (locking) are configured in the car section of `vehicles.ltx` with existing keys. There are no new keys; `0` disables the matching state and leaves the wheel with its normal grip:

@@ -589,6 +589,8 @@ void CCar::ReleaseInput(bool ReleaseHandbrake)
 	b_burnout = false;
 	b_nitro_engage = false;
 	SteerIdle();
+	// Losing control of the vehicle must cancel even a slow steering return.
+	TrackSteering = 0.f;
 	m_car_sound->Horn(false);
 	if (ReleaseHandbrake)
 		ReleaseBreaks();

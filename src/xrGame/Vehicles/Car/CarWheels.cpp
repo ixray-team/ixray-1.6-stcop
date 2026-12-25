@@ -1358,10 +1358,10 @@ void CCar::SWheel::RestoreNetState(const CSE_ALifeCar::SWheelState& a_state, boo
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 namespace CarTrackSteering
 {
-	// A full sweep from centre to either side takes steering_speed seconds.
-	float Advance(float Current, float Target, float Step, float Duration)
+	// Steering speed is the number of centre-to-lock sweeps per second.
+	float Advance(float Current, float Target, float Step, float SteeringSpeed)
 	{
-		const float Change = Duration > EPS ? Step / Duration : 2.f;
+		const float Change = Step * std::max(0.f, SteeringSpeed);
 		// Avoid deferring a full lock by one step due to accumulated roundoff.
 		const float Delta = Target - Current;
 		return std::abs(Delta) <= Change + EPS ? Target : Current + std::copysign(Change, Delta);
@@ -1389,21 +1389,6 @@ namespace CarTrackSteering
 		const float Reduced = std::lerp(std::abs(Normal), FullTurn, Scale);
 		const float Target = SideInput > 0.f ? Reduced : 2.f * std::abs(Normal) - Reduced;
 		return std::copysign(Target, Normal);
-	}
-
-	float DriveTarget(float Normal, float Radius, float TrackSide, float TrackSteering, float SteeringBrake,
-		bool Synchronized, float OuterSpeed, float TurnFactor)
-	{
-		const float Brake = Synchronized ? TrackSide * SteeringBrake : 0.f;
-		if (Brake != 0.f)
-		{
-			return MotorTarget(Normal, Radius, std::copysign(1.f, Brake), OuterSpeed, std::abs(Brake));
-		}
-		if (TurnFactor > 0.f)
-		{
-			return MotorTarget(Normal, Radius, TrackSide * TrackSteering, OuterSpeed, TurnFactor);
-		}
-		return Normal;
 	}
 }
 
@@ -1433,7 +1418,12 @@ bool ValidateTrackSteeringForTest()
 		{
 			Input = Advance(Input, 1.f, Step, 0.5f);
 		}
-		if (std::abs(Input - 0.4f) > EPS)
+		if (std::abs(Input - 0.1f) > EPS)
+		{
+			return false;
+		}
+		// Reversing the command first unwinds the current side at the release rate.
+		if (Advance(Input, -1.f, Step, 0.5f) != Advance(Input, 0.f, Step, 0.5f))
 		{
 			return false;
 		}
@@ -1449,7 +1439,7 @@ bool ValidateTrackSteeringForTest()
 		const int LockStep = (Frequency * 53 + 99) / 100;
 		for (int I = 1; I <= LockStep; ++I)
 		{
-			Input = Advance(Input, -1.f, Step, 0.53f);
+			Input = Advance(Input, -1.f, Step, 1.f / 0.53f);
 			if ((Input == -1.f) != (I == LockStep))
 			{
 				return false;
@@ -1482,26 +1472,14 @@ bool ValidateTrackSteeringForTest()
 			{
 				return false;
 			}
-			for (const float TrackSteering : { -1.f, 1.f })
+			// The first step from rest must not transfer the entire motor target.
+			for (const float Side : { -1.f, 1.f })
 			{
-				const float Brake = TrackSteering * 0.7f;
-				for (const float TrackSide : { -1.f, 1.f })
+				const float Input = Advance(0.f, Side, 0.01f, 0.5f);
+				const float Target = MotorTarget(Normal, Radius, Input, 0.f, 1.f);
+				if (std::abs(Target / Normal - (1.f - Input)) > EPS || Advance(Input, 0.f, 0.01f, 0.5f) != 0.f)
 				{
-					const bool IsInner = TrackSide * TrackSteering > 0.f;
-					const float Expected = Sign * (IsInner ? 1.2f : 14.8f) / Radius;
-					const float PartialExpected = Sign * (IsInner ? 2.6f : 13.4f) / Radius;
-					const float LockedExpected = IsInner ? 0.f : Sign * 16.f / Radius;
-					const float Target = DriveTarget(Normal, Radius, TrackSide, TrackSteering, Brake, true, 4.f, 0.7f);
-					const float Partial = DriveTarget(Normal, Radius, TrackSide, TrackSteering, TrackSteering * 0.35f, true, 4.f, 0.7f);
-					const float Unsynced = DriveTarget(Normal, Radius, TrackSide, TrackSteering, Brake, false, 4.f, 0.7f);
-					const float Locked = DriveTarget(Normal, Radius, TrackSide, TrackSteering, TrackSteering, true, 4.f, 0.f);
-					if (std::abs(Target - Expected) > EPS || std::abs(Partial - PartialExpected) > EPS ||
-						std::abs(Unsynced - Expected) > EPS || std::abs(Locked - LockedExpected) > EPS ||
-						DriveTarget(Normal, Radius, TrackSide, 0.f, 0.f, true, 4.f, 0.f) != Normal ||
-						DriveTarget(Normal, Radius, TrackSide, 1.f, 1.f, false, 4.f, 0.f) != Normal)
-					{
-						return false;
-					}
+					return false;
 				}
 			}
 		}
@@ -1513,24 +1491,18 @@ bool ValidateTrackSteeringForTest()
 void CCar::AdvanceTrackSteering(float Step)
 {
 	const float Target = e_state_steer == right ? 1.f : (e_state_steer == left ? -1.f : 0.f);
-	if (TrackDrive && Target * TrackSteering < 0.f)
-	{
-		// Release the previous brake before ramping up the opposite one.
-		TrackSteering = 0.f;
-	}
 	TrackSteering = CarTrackSteering::Advance(TrackSteering, Target, Step, m_steering_speed);
 }
 
 float CCar::TrackBrakeInput() const
 {
-	// Allow steering under power and on the overrun. Release the brake
-	// immediately when the key is released or the driver changes sides.
+	// Follow the steering ramp on release and reversal, but yield immediately
+	// to the service brake and handbrake.
 	if (!TrackDrive || !b_engine_on || b_starting || brp || b_breaks || fwpbkp || (fwp && bkp))
 	{
 		return 0.f;
 	}
-	const bool Held = (e_state_steer == right && TrackSteering > 0.f) || (e_state_steer == left && TrackSteering < 0.f);
-	return Held && (TrackTurnFactor > 0.f || TrackTurnSpeedDelta > 0.f) ? TrackSteering : 0.f;
+	return TrackSteering;
 }
 
 void CCar::UpdateTrackSteering()
@@ -1579,6 +1551,11 @@ void CCar::UpdateTrackSteering()
 			SWheel& Wheel = *DriveWheel.pwheel;
 			Wheel.EngineTorque = CarTrackSteering::DriveTorque(Wheel.EngineTorque, DriveWheel.TrackSide, Brake);
 			const bool Locked = Brake * DriveWheel.TrackSide >= 1.f;
+			if (Locked)
+			{
+				// The absolute speed delta can stop the belt before full steering.
+				Wheel.ApplyDriveAxisVel(0.f);
+			}
 			Wheel.ApplyDriveAxisTorque(Locked ? DriveWheel.TrackHoldTorque : Wheel.EngineTorque);
 		}
 	}
@@ -1623,15 +1600,10 @@ void CCar::SWheelDrive::Drive()
 	const CCar& Car = *pwheel->car;
 	const float Speed = pwheel->car->RefWheelMaxSpeed() / gear_factor;
 	const float MotorSpeed = pos_fvd * Speed * pwheel->wheel_vel_factor;
-	if (Car.TrackTurnSpeedDelta > 0.f)
-	{
-		const float Input = Car.TracksSynchronized ? Car.TrackBrakeInput() : Car.TrackSteering;
-		const float Fraction = TrackBrakeFraction(Input, Car.TrackTurnFactor, Car.TrackTurnSpeedDelta, Car.TrackOuterSpeed);
-		pwheel->ApplyDriveAxisVel(CarTrackSteering::MotorTarget(MotorSpeed, BeltRadius(), TrackSide * std::copysign(1.f, Fraction), Car.TrackOuterSpeed, std::abs(Fraction)));
-		return;
-	}
-	pwheel->ApplyDriveAxisVel(CarTrackSteering::DriveTarget(MotorSpeed, BeltRadius(), TrackSide,
-		Car.TrackSteering, Car.TrackBrakeInput() * Car.TrackTurnFactor, Car.TracksSynchronized, Car.TrackOuterSpeed, Car.TrackTurnFactor));
+	const float Input = Car.TracksSynchronized ? Car.TrackBrakeInput() : Car.TrackSteering;
+	const float FullBrake = Car.TrackTurnSpeedDelta > 0.f ?
+		TrackBrakeFraction(1.f, Car.TrackTurnFactor, Car.TrackTurnSpeedDelta, Car.TrackOuterSpeed) : Car.TrackTurnFactor;
+	pwheel->ApplyDriveAxisVel(CarTrackSteering::MotorTarget(MotorSpeed, BeltRadius(), TrackSide * Input, Car.TrackOuterSpeed, FullBrake));
 }
 
 float CCar::SWheelDrive::ASpeedMaximum()

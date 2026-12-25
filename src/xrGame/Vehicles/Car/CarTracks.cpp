@@ -201,6 +201,20 @@ bool CCar::SolveTrackDrive(xr_vector<STrackSpin>& Spins, const Fmatrix& InverseI
 
 namespace
 {
+	constexpr float TrackSlipAllowance = 0.5f; // m/s
+
+	float TrackLaunchDifference(float Measured, float GroundSpeed, float Input, float Factor, float Delta, bool Reverse)
+	{
+		// Static friction can hold both belts at zero. Request only the speed
+		// difference available within the remaining low-speed slip allowance.
+		const float Available = std::max(0.f, TrackSlipAllowance - std::abs(GroundSpeed));
+		const float Request = (Reverse ? -Input : Input) * std::min(Available, Available * Factor + Delta);
+		// Fade the launch contribution as real belt motion takes over, even
+		// when the vehicle is still rolling in the opposite direction.
+		const float Missing = std::max(0.f, std::abs(Request) - std::abs(Measured));
+		return Measured + std::copysign(Missing, Request);
+	}
+
 	float TrackYawImpulse(float Target, float Current, float InverseInertia, float Response, float TorqueLimit, float Step)
 	{
 		// Only help a turn. A faster natural yaw must not trigger a counter-steer.
@@ -245,10 +259,14 @@ void CCar::AssistTrackTurn(CPhysicsElement& Chassis, Fvector& Angular, float Bra
 	Chassis.get_LinearVel(Velocity);
 	const float OuterSpeed = TrackSpeeds[Brake > 0.f ? 0 : 1];
 	const float GroundSpeed = Velocity.dotproduct(XFORM().k) + std::copysign(0.5f * TrackGauge, Brake) * Rate;
-	constexpr float SlipAllowance = 0.5f; // m/s
-	const float RollingSpeed = std::max(0.f, GroundSpeed * std::copysign(1.f, OuterSpeed)) + SlipAllowance;
+	const float RollingSpeed = std::max(0.f, GroundSpeed * std::copysign(1.f, OuterSpeed)) + TrackSlipAllowance;
 	const float RollingFraction = RollingSpeed / std::max(RollingSpeed, std::abs(OuterSpeed));
-	TrackTargetYaw = (TrackSpeeds[0] - TrackSpeeds[1]) * TrackTurnEfficiency * RollingFraction / TrackGauge;
+	float Difference = TrackSpeeds[0] - TrackSpeeds[1];
+	if (std::abs(GroundSpeed) < TrackSlipAllowance && e_state_drive == drive && b_clutch && (fwp != bkp) && RefWheelCurTorque() > EPS)
+	{
+		Difference = TrackLaunchDifference(Difference, GroundSpeed, Brake, TrackTurnFactor, TrackTurnSpeedDelta, m_current_transmission_num == 0);
+	}
+	TrackTargetYaw = Difference * TrackTurnEfficiency * RollingFraction / TrackGauge;
 	const Fvector Response = Chassis.AngularImpulseResponse(Up);
 	const float Impulse = TrackYawImpulse(TrackTargetYaw, Rate, Up.dotproduct(Response), TrackTurnResponse, Limit, Step);
 	if (std::isfinite(Impulse) && Impulse != 0.f)
@@ -261,6 +279,14 @@ void CCar::AssistTrackTurn(CPhysicsElement& Chassis, Fvector& Angular, float Bra
 #if defined(IXRAY_UNIT_TEST)
 bool ValidateTrackDriveForTest()
 {
+	const float Launch = TrackLaunchDifference(0.f, 0.f, 1.f, 0.f, 6.f / 3.6f, false);
+	if (Launch <= 0.f || TrackLaunchDifference(0.f, 0.f, 1.f, 0.f, 6.f / 3.6f, true) != -Launch ||
+		TrackLaunchDifference(0.f, 0.f, -0.5f, 1.f, 0.f, false) != -0.5f * Launch ||
+		TrackLaunchDifference(0.4f, 0.3f, 1.f, 1.f, 0.f, false) != 0.4f ||
+		TrackLaunchDifference(0.f, -1.f, 1.f, 1.f, 0.f, true) != 0.f)
+	{
+		return false;
+	}
 	const auto Assist = [](float Target, float Current, float Step)
 	{
 		return TrackYawImpulse(Target, Current, 0.5f, 4.f, 10.f, Step);
@@ -315,6 +341,7 @@ bool ValidateTrackDriveForTest()
 		!CheckBrake(-0.5f, 1.5f, -3.f) || !CheckBrake(1.f, 4.f, 0.f) || !CheckBrake(-1.f, 0.f, -3.f) ||
 		!CheckBrake(-1.f, 4.f, -3.f, 0.f, 0.f) || !CheckBrake(-1.f, 2.f, -3.f, 0.f, 1.f) ||
 		!CheckBrake(1.f, 4.f, -2.f, 0.25f, 1.f) || !CheckBrake(0.5f, 4.f, -1.5f, 0.5f, 3.f) ||
+		!CheckBrake(-0.25f, 1.5f, -3.f, 0.f, 6.f) || !CheckBrake(-0.5f, 0.f, -3.f, 0.f, 6.f) ||
 		!CheckBrake(-1.f, 0.f, -3.f, 0.5f, 2.f) || CCar::TrackBrakeFraction(-1.f, 0.f, 1.f, 0.f) != -1.f)
 	{
 		return false;
@@ -690,6 +717,7 @@ void CCar::SVisualTrack::Update()
 
 void CCar::SVisualTrack::RebuildPath()
 {
+	PROF_EVENT("Car.TrackRebuildPath");
 	// Lower hull of all wheels, including the end wheels. A raised road wheel
 	// can lose contact with the belt instead of pulling it off the ground.
 	static const auto UnitCircle = []
@@ -869,6 +897,7 @@ void CCar::SVisualTrack::FindDriveWrap()
 
 void CCar::SVisualTrack::PlaceLinks()
 {
+	PROF_EVENT("Car.TrackPlaceLinks");
 	const size_t Count = Links.size();
 	const float Length = Distances.back();
 	const float Wrap = WrapEnd - WrapStart;
@@ -914,16 +943,24 @@ void CCar::SVisualTrack::PlaceLinks()
 		for (size_t I = 0; I < Count; ++I)
 		{
 			const size_t J = (I + 1) % Count;
+			// Neither endpoint can move on the engaged part of the sprocket.
+			if (Freedom[I] == 0.f && Freedom[J] == 0.f)
+			{
+				continue;
+			}
 			Fvector A = Pins[I];
 			Fvector B = Pins[J];
 			Fvector Edge;
-			Edge.sub(B, A);
-			const float Size = Edge.magnitude();
-			if (Pass < PitchPasses && Size > EPS_L)
+			if (Pass < PitchPasses)
 			{
-				const float Adjustment = 0.5f * (Size - Spacing) / Size;
-				A.mad(Edge, Adjustment);
-				B.mad(Edge, -Adjustment);
+				Edge.sub(B, A);
+				const float Size = Edge.magnitude();
+				if (Size > EPS_L)
+				{
+					const float Adjustment = 0.5f * (Size - Spacing) / Size;
+					A.mad(Edge, Adjustment);
+					B.mad(Edge, -Adjustment);
+				}
 			}
 			for (const Roller& Item : Rollers)
 			{
