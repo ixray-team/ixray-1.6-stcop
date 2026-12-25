@@ -1377,9 +1377,14 @@ bool CWeapon::net_Spawn(CSE_Abstract* DC)
 		m_fRTZoomFactor = E->rt_zoom_factor;
 	}
 
-	if (E->cur_scope < m_scopes.size() && m_scopes.size() > 1)
+	if (E->cur_scope < m_scopes.size())
 	{
 		m_cur_scope = E->cur_scope;
+	}
+	else if (m_eScopeStatus == ALife::eAddonAttachable && m_cur_scope >= m_scopes.size())
+	{
+		m_cur_scope = 0;
+		m_flagsAddOnState &= ~CSE_ALifeItemWeapon::eWeaponAddonScope;
 	}
 
 	m_DefaultCartridge.Load(m_ammoTypes[AmmoType.MagazineType].c_str(), AmmoType.MagazineType);
@@ -2878,10 +2883,11 @@ bool CWeapon::IsGrenadeLauncherAttached() const
 
 bool CWeapon::IsScopeAttached() const
 {
-	return (ALife::eAddonAttachable == m_eScopeStatus &&
-			0 != (m_flagsAddOnState&CSE_ALifeItemWeapon::eWeaponAddonScope)) || 
-			ALife::eAddonPermanent == m_eScopeStatus;
-
+	// Client data can reference a scope before spawn installs the upgrade that adds it.
+	return m_eScopeStatus == ALife::eAddonPermanent ||
+		(m_eScopeStatus == ALife::eAddonAttachable &&
+			(m_flagsAddOnState & CSE_ALifeItemWeapon::eWeaponAddonScope) != 0 &&
+			m_cur_scope < m_scopes.size());
 }
 
 bool CWeapon::IsSilencerAttached() const
@@ -2916,16 +2922,16 @@ void CWeapon::UpdateScopePosition()
 	if (HID != nullptr && ScopeAttachable())
 	{
 		shared_str hands_section = HID->m_measures.m_hands_positions.sSection;
-		shared_str scope_section = GetCurrentScopeSection();
 		shared_str hud_section = HudSection();
 
 		bool is_16x9 = UI().is_widescreen();
 
 		if (IsScopeAttached())
 		{
-			if (hands_section != scope_section)
+			const shared_str ScopeSection = GetCurrentScopeSection();
+			if (hands_section != ScopeSection)
 			{
-				HID->m_measures.m_hands_positions.Load(scope_section, is_16x9);
+				HID->m_measures.m_hands_positions.Load(ScopeSection, is_16x9);
 			}
 		}
 		else if (hands_section != hud_section)
