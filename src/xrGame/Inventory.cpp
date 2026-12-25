@@ -777,7 +777,7 @@ void CInventory::Activate(u16 slot, bool bForce, bool ForceHide)
 		{
 			if (CHudItem* hud_item = ActiveItem() ? ActiveItem()->cast_hud_item() : nullptr)
 			{
-				if (hud_item->SendDeactivateItem(false))
+				if (hud_item->SendDeactivateItem(ForceHide))
 				{
 					m_iNextActiveSlot = NO_ACTIVE_SLOT;
 				}

@@ -372,7 +372,7 @@ void CHudStateAnimator::Update()
 				}
 				else if (active_item->GetState() != CHUDState::EHudStates::eHiding)
 				{
-					m_manager->Parent()->inventory().Activate(NO_ACTIVE_SLOT);
+					m_manager->Parent()->inventory().Activate(NO_ACTIVE_SLOT, false, true);
 				}
 			}
 
