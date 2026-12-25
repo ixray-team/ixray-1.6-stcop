@@ -408,7 +408,12 @@ public:
     bool				ApplyValue		(const char* val)
     {
         if (0!=xr_strcmp(value,val)){
-            xr_strcpy	(value,xr_strlen(val)+1,val);
+            if (lim <= 0 || xr_strlen(val) >= static_cast<size_t>(lim))
+			{
+				Msg("! Text exceeds property buffer capacity (%d bytes)", lim);
+				return false;
+			}
+			xr_strcpy(value, lim, val);
             return		true;
         }
         return 			false;
