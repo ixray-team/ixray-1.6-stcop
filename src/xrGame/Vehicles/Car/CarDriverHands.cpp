@@ -1815,6 +1815,7 @@ void CCarDriverHands::ApplyBindPose()
 
 void CCarDriverHands::ApplyFingerBend()
 {
+	PROF_EVENT("Car.DriverFingerBend");
 	// Bend the fingers using the per-bone local curl axes built once at load.
 	// The delta is built around the bone's current model-space origin and the
 	// chain axis; TransformBone applies it to the whole child chain so the
@@ -1840,7 +1841,7 @@ void CCarDriverHands::ApplyFingerBend()
 		}
 
 		const Fvector& AxisLocal = FingerBoneAxis[Bone];
-		if (AxisLocal.magnitude() <= EPS_L)
+		if (AxisLocal.square_magnitude() <= EPS_L * EPS_L)
 		{
 			continue;
 		}
@@ -1849,11 +1850,12 @@ void CCarDriverHands::ApplyFingerBend()
 
 		Fvector AxisModel;
 		BoneXform.transform_dir(AxisModel, AxisLocal);
-		if (AxisModel.magnitude() <= EPS_L)
+		const float LengthSquared = AxisModel.square_magnitude();
+		if (!(LengthSquared > EPS_L * EPS_L) || !std::isfinite(LengthSquared))
 		{
 			continue;
 		}
-		AxisModel.normalize();
+		AxisModel.mul(1.f / std::sqrt(LengthSquared));
 
 		Fmatrix Delta;
 		Delta.rotation(AxisModel, State.Angle);
@@ -3117,7 +3119,8 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 
 
 	Fvector WheelNormal = WheelWorld.k;
-	if (WheelNormal.magnitude() <= EPS_L)
+	const float NormalSquared = WheelNormal.square_magnitude();
+	if (!(NormalSquared > EPS_L * EPS_L) || !std::isfinite(NormalSquared))
 	{
 		// A degenerate wheel matrix must not poison the lift direction with
 		// NaNs; the clearance arc is the only thing that uses it.
@@ -3125,7 +3128,7 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 	}
 	else
 	{
-		WheelNormal.normalize();
+		WheelNormal.mul(1.f / std::sqrt(NormalSquared));
 	}
 
 	// Lift must always go towards the driver, not into the dashboard. The
@@ -3674,6 +3677,7 @@ void CCarDriverHands::Update(const SFrameParams& Params)
 	// and an invalidate would only force a bounding box rebuild every frame.
 	if (CarBonesFrame != Device.dwFrame)
 	{
+		PROF_EVENT("Car.DriverCarBones");
 		CarKinematics->CalculateBones(TRUE);
 		CarBonesFrame = Device.dwFrame;
 	}

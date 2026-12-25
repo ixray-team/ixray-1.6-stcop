@@ -573,6 +573,7 @@ public:
 	// sent, because inventory block counters are reference counted.
 	u16	AppliedWeaponMask = 0;
 	bool	LastWeaponPose = false;
+	bool LastPdaHud = false;
 	// Last turret selected by the weapon hotkey. u16(-1) means none yet.
 	u16	LastTurretIndex = u16(-1);
 	bool	m_poltergeist_can_lift = false;
@@ -1606,6 +1607,8 @@ private:
 	Fvector					DetectorOffset = {0.f, 0.f, 0.f};
 	Fvector					DetectorRotation = {0.f, 0.f, 0.f};
 	Fmatrix					DetectorWorldXform = Fidentity;
+	u16 DetectorBody = BI_NONE;
+	Fmatrix DetectorBodyToMount = Fidentity;
 
 	shared_str				m_exhaust_particles;
 	// Last parent motion override applied to this car's particle effects.

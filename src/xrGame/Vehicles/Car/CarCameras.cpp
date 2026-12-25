@@ -217,16 +217,16 @@ void CCar::ApplyDriverModelVisibility(bool FirstPerson, bool FreshPose)
 	const bool Gunner = IsGunnerActive();
 	const bool HideWholeModel = FirstPerson && (DriverHideFirstPerson || Gunner);
 	const bool VisibleInCabin = FirstPerson && !HideWholeModel;
-	// A drawn personal weapon is rendered as a first-person HUD item. Hide the
+	// A drawn personal weapon or PDA is a first-person HUD item. Hide the
 	// head, arms and torso like the weapon HUD does on foot, including on the
 	// passenger seat, so the seated model does not peek through the weapon or
 	// show its own chest when the player looks down.
 	// Use the target view passed by the caller: active_camera still points at
 	// the previous view while this runs during a camera switch.
-	const bool WeaponHud = FirstPerson && PersonalWeaponPoseWanted() && Driver->IsMyCamera();
+	const bool HandsHud = FirstPerson && Driver->IsMyCamera() && (PersonalWeaponPoseWanted() || Driver->HasPdaHud());
 	Driver->SetVehicleAnimationsEnabled(!VisibleInCabin || m_driver_first_person_animations, FreshPose);
-	const bool HideBones = VisibleInCabin && (DriverHideHeadArmsFirstPerson || WeaponHud);
-	SetDriverBonesVisible(Driver, !HideBones, IsDriverSeat() || WeaponHud, HideBones && WeaponHud);
+	const bool HideBones = VisibleInCabin && (DriverHideHeadArmsFirstPerson || HandsHud);
+	SetDriverBonesVisible(Driver, !HideBones, IsDriverSeat() || HandsHud, HideBones && HandsHud);
 	Driver->setVisible(!HideWholeModel && Driver->VehiclePoseReady);
 }
 
@@ -251,8 +251,8 @@ void CCar::UpdateDriverBoneHidePositions()
 	if (FirstPersonLegsActive())
 		return;
 
-	const bool WeaponHud = HasPersonalWeaponHud();
-	if (!HasFirstCam() || DriverHideFirstPerson || (!DriverHideHeadArmsFirstPerson && !WeaponHud))
+	const bool HandsHud = HasPersonalWeaponHud() || (OwnerActor() && OwnerActor()->HasPdaHud());
+	if (!HasFirstCam() || DriverHideFirstPerson || (!DriverHideHeadArmsFirstPerson && !HandsHud))
 		return;
 
 	CActor* Driver = OwnerActor();
@@ -611,7 +611,12 @@ void	CCar::cam_Update			(float dt, float fov)
 	if (rs_car_fov_effects && active_camera->tag != EctFirstCam)
 		car_fov *= 0.93f;
 
-	if (PersonalWeaponActive())
+	if (OwnerActor() && OwnerActor()->HasPdaHud())
+	{
+		m_camera_aim_held = false;
+		m_camera_aim_factor = 0.f;
+	}
+	else if (PersonalWeaponActive())
 	{
 		m_camera_aim_held = false;
 		m_camera_aim_factor = 0.f;

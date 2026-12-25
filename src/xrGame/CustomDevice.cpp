@@ -7,6 +7,7 @@
 #include "Weapon.h"
 #include "Missile.h"
 #include "Vehicles/Car/Car.h"
+#include "Flashlight.h"
 
 CCustomDevice::~CCustomDevice()
 {
@@ -204,6 +205,14 @@ void CCustomDevice::ToggleDetector(bool bFastMode, bool switching)
 
 	if (GetState() == eHidden)
 	{
+		if (smart_cast<CFlashlight*>(this) != nullptr)
+		{
+			CActor* Owner = smart_cast<CActor*>(H_Parent());
+			if (Owner != nullptr && smart_cast<CCar*>(Owner->Holder()) != nullptr)
+			{
+				return;
+			}
+		}
 		PIItem iitem = m_pInventory->ActiveItem();
 		CHudItem* itm = (iitem) ? iitem->cast_hud_item() : nullptr;
 		u16 slot_to_activate = NO_ACTIVE_SLOT;
@@ -944,7 +953,7 @@ void CCustomDevice::SwitchZoom(bool status)
 
 bool CCustomDevice::MountInCar(CCar* Car)
 {
-	if (Car == nullptr || m_mount_car != nullptr || !Car->HasDetectorMount() || !HudSection().size())
+	if (Car == nullptr || m_mount_car != nullptr || !Car->HasDetectorMount() || !HudSection().size() || smart_cast<CFlashlight*>(this) != nullptr)
 	{
 		return false;
 	}

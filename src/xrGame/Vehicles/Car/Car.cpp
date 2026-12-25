@@ -1950,7 +1950,7 @@ void CCar::UpdateDriverHands()
 	PROF_EVENT("Car.UpdateDriverHands");
 	CActor* Driver = OwnerActor();
 	if (Driver == nullptr || !IsDriverSeat() || !Driver->IsMyCamera() || !HUDView() || IsGunnerActive() ||
-		PersonalWeaponActive())
+		PersonalWeaponActive() || Driver->HasPdaHud())
 	{
 		DriverHands.Hide();
 		return;
@@ -1979,8 +1979,12 @@ void CCar::UpdateDriverHands()
 
 void CCar::RenderDriverHands()
 {
-	if (OwnerActor() == nullptr || !IsDriverSeat() || !OwnerActor()->IsMyCamera() || !HUDView() || IsGunnerActive())
+	CActor* Driver = OwnerActor();
+	if (Driver == nullptr || !IsDriverSeat() || !Driver->IsMyCamera() || !HUDView() || IsGunnerActive() ||
+		PersonalWeaponActive() || Driver->HasPdaHud())
+	{
 		return;
+	}
 
 	DriverHands.Render();
 }
@@ -2260,6 +2264,17 @@ void CCar::UpdateEx			(float fov)
 		{
 			OwnerActor()->ReapplyVehicleVisual();
 		}
+	}
+
+	const bool PdaHud = OwnerActor() && OwnerActor()->HasPdaHud();
+	if (PdaHud != LastPdaHud)
+	{
+		LastPdaHud = PdaHud;
+		if (PdaHud && IsDriverSeat())
+		{
+			ReleaseInput();
+		}
+		ApplyDriverModelVisibility(HasFirstCam());
 	}
 
 	UpdateDriverFirstPersonEscape();
