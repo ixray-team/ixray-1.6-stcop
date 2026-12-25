@@ -7,9 +7,9 @@
 
 int CPHIsland::ExactIntegrationLimit() const
 {
-	// Eight wheels, two contacts each, doors and a turret can reach the
-	// ordinary cutoff even at rest. Count all joints in the active island.
-	constexpr int VehicleLimit = 48;
+	// Tracked vehicles can have 22 wheel joints before ground contacts,
+	// doors and other bodies in the active island are counted.
+	constexpr int VehicleLimit = 64;
 	return m_flags.HasVehicle() ? VehicleLimit : max_joint_allowed_for_exeact_integration;
 }
 
@@ -297,14 +297,14 @@ XRPHYSICS_API bool ValidateVehicleIntegrationForTest()
 		Island.nj = 0;
 		return Exact == Expected;
 	};
-	if (!Check(Car, 30, true) || !Check(Car, 31, true) || !Check(Car, 47, true) || !Check(Car, 48, false))
+	if (!Check(Car, 30, true) || !Check(Car, 48, true) || !Check(Car, 63, true) || !Check(Car, 64, false))
 	{
 		return false;
 	}
 
 	Other.Merge(&Car);
 	Third.Merge(&Other);
-	if (!Check(*Car.DActiveIsland(), 47, true) || !Check(Third, 48, false))
+	if (!Check(*Car.DActiveIsland(), 63, true) || !Check(Third, 64, false))
 	{
 		return false;
 	}
@@ -325,7 +325,7 @@ XRPHYSICS_API bool ValidateVehicleIntegrationForTest()
 	}
 	Car.Unmerge();
 	Other.Unmerge();
-	return Check(Other, 29, true) && Check(Other, 30, false) && Check(Car, 47, true);
+	return Check(Other, 29, true) && Check(Other, 30, false) && Check(Car, 63, true);
 }
 #endif
 
