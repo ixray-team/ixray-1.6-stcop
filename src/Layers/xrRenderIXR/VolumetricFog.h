@@ -84,13 +84,18 @@ private:
 	nri::Descriptor* IntegralWrite = nullptr;
 	ref_rt Debug;
 	// What of the sun reached each froxel, settled over frames (r_vfog_temporal), and how deep
-	// each column of the grid is seen ($user$vfog_depth0, 1): the frame before's and this one's in turn. Then the pass
-	// that fills the depth, and the frame before's view and layers, by which a froxel finds itself in its history
+	// the columns around each column of the grid are seen ($user$vfog_depth0, 1: of the nine and of the twenty-five):
+	// the frame before's and this one's in turn, spread from how deep each column itself is seen ($user$vfog_column).
+	// Then the passes that fill the two, and the frame before's view and layers, by which a froxel finds itself in
+	// its history
 	ref_texture History[2];
 	nri::Descriptor* HistoryWrite[2] = {};
 	ref_rt Seen[2];
+	ref_rt Column;
 	u32 HistoryIndex = 0;
 	u32 HistoryFrame = u32(-1);
+	// How far the global wind has carried the air's billows, m, within a repeat of their noise
+	Fvector3 NoiseDrift = { 0.0f, 0.0f, 0.0f };
 	// The air takes the sun this frame; and which of the sun's shadows the frame before looked up (r_vfog_debug_sun)
 	// and the way to its sun, by which a history of another shadow is told
 	bool HasSun = false;
@@ -99,6 +104,7 @@ private:
 	Fmatrix PrevViewProject;
 	Fvector4 PrevDepth;
 	ref_cs DepthPass;
+	ref_cs SpreadPass;
 	ref_cs Inject;
 	ref_cs Integrate;
 	ref_cs DebugPass;

@@ -4,6 +4,7 @@
 #include "../xrEngine/IGame_Level.h"
 #include "../xrEngine/thunderbolt.h"
 #include "../xrEngine/xr_efflensflare.h"
+#include "../xrEngine/XR_IOConsole.h"
 #include <imgui.h>
 #include <luabind/luabind.hpp>
 #include "../xrEngine/IGame_Actor.h"
@@ -122,6 +123,36 @@ void saveWeather(shared_str name, const xr_vector<CEnvDescriptor*>& env)
 		f.w_float(el->m_identifier.c_str(), "wind_leaves", el->WindLeaves);
 		f.w_float(el->m_identifier.c_str(), "wind_dust", el->WindDust);
 		f.w_float(el->m_identifier.c_str(), "wind_dust_opacity", el->WindDustOpacity);
+		f.w_float(el->m_identifier.c_str(), "cloud_cover", el->CloudCover);
+		f.w_float(el->m_identifier.c_str(), "cloud_density", el->CloudDensity);
+		f.w_float(el->m_identifier.c_str(), "cloud_base", el->CloudBase);
+		f.w_float(el->m_identifier.c_str(), "cloud_thickness", el->CloudThickness);
+		f.w_float(el->m_identifier.c_str(), "cloud_speed", el->CloudSpeed);
+		f.w_float(el->m_identifier.c_str(), "cloud_shadow", el->CloudShadow);
+		f.w_float(el->m_identifier.c_str(), "sky_haze", el->SkyHaze);
+		f.w_float(el->m_identifier.c_str(), "sky_cubemap", el->SkyCubemap);
+		f.w_float(el->m_identifier.c_str(), "cloud_sun", el->CloudSun);
+		f.w_float(el->m_identifier.c_str(), "cloud_scattering", el->CloudScattering);
+		f.w_float(el->m_identifier.c_str(), "cloud_ambient", el->CloudAmbient);
+		f.w_float(el->m_identifier.c_str(), "cloud_haze", el->CloudHaze);
+
+		// What is not in a section goes by the hour: it is not written as if it were
+		if (el->Luminary != EnvLuminary::Unset)
+		{
+			f.w_string(el->m_identifier.c_str(), "luminary", el->Luminary == EnvLuminary::Moon ? "moon" : "sun");
+		}
+
+		const auto WritePlace = [&](const char* Name, const std::optional<float>& Value)
+		{
+			if (Value)
+			{
+				f.w_float(el->m_identifier.c_str(), Name, *Value);
+			}
+		};
+		WritePlace("sun_height", el->SunHeight);
+		WritePlace("moon_height", el->MoonHeight);
+		WritePlace("moon_azimuth", el->MoonAzimuth);
+		f.w_fvector3(el->m_identifier.c_str(), "cloud_tint", el->CloudTint);
 		f.w_fvector4(el->m_identifier.c_str(), "hemisphere_color", el->hemi_color);
 		f.w_float(el->m_identifier.c_str(), "sun_altitude", rad2deg(el->sun_dir.getH()));
 		f.w_float(el->m_identifier.c_str(), "sun_longitude", rad2deg(el->sun_dir.getP()));
@@ -341,6 +372,191 @@ static bool DrawWindAndDust(CEnvDescriptor& Weather)
 	return Changed;
 }
 
+// The levels the weathers are held to, by the light over the clouds: docs/engine/light-units.md
+struct LightRange
+{
+	const char* Name;
+	float Direct[2];
+	float Sky[2];
+	float Ratio[2];
+};
+
+static const LightRange& RangeOf(const CEnvDescriptorMixer& Env, const EnvLightLevels& Levels)
+{
+	static constexpr LightRange Ranges[] =
+	{
+		{ "Clear day", { 0.7f, 1.0f }, { 0.15f, 0.35f }, { 2.0f, 6.0f } },
+		{ "Low sun", { 0.0f, 0.8f }, { 0.03f, 0.25f }, { 0.0f, 4.0f } },
+		{ "Overcast day", { 0.0f, 0.05f }, { 0.15f, 0.40f }, { 0.0f, 0.3f } },
+		{ "Moonlit night", { 0.02f, 0.05f }, { 0.003f, 0.010f }, { 3.0f, 12.0f } },
+		{ "Overcast night", { 0.0f, 0.02f }, { 0.002f, 0.006f }, { 0.0f, 5.0f } },
+	};
+
+	const float Height = rad2deg(std::asin(std::clamp(Env.SkySun.y, -1.0f, 1.0f)));
+	const bool IsOvercast = Levels.Cloudiness > 0.7f;
+
+	if (Env.IsMoon || Height < -8.0f)
+	{
+		return Ranges[IsOvercast ? 4 : 3];
+	}
+
+	return Ranges[Height < 12.0f ? 1 : IsOvercast ? 2 : 0];
+}
+
+static void DrawLightLevels(const CEnvironment& Environment)
+{
+	if (!ImGui::CollapsingHeader("Light levels", ImGuiTreeNodeFlags_DefaultOpen))
+	{
+		return;
+	}
+
+	const EnvLightLevels& Levels = Environment.Levels;
+	const LightRange& Range = RangeOf(*Environment.CurrentEnv, Levels);
+
+	if (!(Levels.Share > 0.0f))
+	{
+		ImGui::TextDisabled("As the weather has them: one unit of light needs r_sky_model procedural and Sky cubemap under 1");
+	}
+
+	ImGui::Text("%s. 1 is a white surface that faces a clear noon sun", Range.Name);
+
+	const auto DrawLevel = [](const char* Label, float Value, const float* Within)
+	{
+		// Half a unit of the last digit shown
+		const bool IsOff = Within && (Value < Within[0] - 0.0005f || Value > Within[1] + 0.0005f);
+
+		if (IsOff)
+		{
+			ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.2f, 1.0f), "%s: %.4f, expected %.3f to %.3f", Label, Value, Within[0], Within[1]);
+		}
+		else
+		{
+			ImGui::Text("%s: %.4f", Label, Value);
+		}
+	};
+
+	DrawLevel(Environment.CurrentEnv->IsMoon ? "Moon on the ground" : "Sun on the ground", Levels.Sun, Range.Direct);
+	DrawLevel("Over the clouds", Levels.SunOver, nullptr);
+	ImGui::Text("Clouds let through: %.0f%%", Levels.SunThrough * 100.0f);
+	DrawLevel("Mean of the sky", Levels.Sky, Range.Sky);
+	DrawLevel("Ambient in the open", Levels.Ambient, nullptr);
+	DrawLevel("Far fog", Levels.Fog, nullptr);
+	DrawLevel("Direct to ambient", Levels.Sun / std::max(Levels.Ambient, 1e-5f), Range.Ratio);
+}
+
+// The strength of the section's sun apart from its hue, in the same unit
+static bool DrawSunStrength(CEnvDescriptor& Weather)
+{
+	constexpr float Gamma = 2.2f;
+	constexpr float Lumscale = 1.1f;
+	Fvector3& Colour = Weather.sun_color;
+	const auto Light = [](float Value) { return std::pow(std::max(Value * Lumscale, 0.0f), Gamma); };
+	const float Held = Light(Colour.x) * 0.2126f + Light(Colour.y) * 0.7152f + Light(Colour.z) * 0.0722f;
+	float Strength = Held;
+
+	if (!ImGui::SliderFloat("sun strength", &Strength, 0.0f, 1.2f, "%.4f", ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_Logarithmic))
+	{
+		return false;
+	}
+
+	// Never quite black: its hue would be gone
+	Strength = std::max(Strength, 1e-5f);
+
+	if (Held > 1e-6f)
+	{
+		Colour.mul(std::pow(Strength / Held, 1.0f / Gamma));
+	}
+	else
+	{
+		const float Grey = std::pow(Strength, 1.0f / Gamma) / Lumscale;
+		Colour.set(Grey, Grey, Grey);
+	}
+
+	return true;
+}
+
+static bool DrawCloudsAndHaze(CEnvDescriptor& Weather)
+{
+	if (!ImGui::CollapsingHeader("Clouds and haze", ImGuiTreeNodeFlags_DefaultOpen))
+	{
+		return false;
+	}
+
+	int Least = 0;
+	int Most = 0;
+
+	if (Console->GetInteger("r_clouds", Least, Most) != 1)
+	{
+		ImGui::TextDisabled("The clouds follow the weather with r_clouds 1");
+	}
+
+	bool Changed = ImGui::SliderFloat("Cloud cover", &Weather.CloudCover, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+	Changed |= ImGui::SliderFloat("Cloud density", &Weather.CloudDensity, 0.0f, 4.0f, "%.2fx", ImGuiSliderFlags_AlwaysClamp);
+	// A density of 1 takes 0.03 of the light a metre (CloudLayer)
+	ImGui::TextDisabled("In the thick of a cloud the light falls by e every %.0f m", 1.0f / (0.03f * std::max(Weather.CloudDensity, 0.01f)));
+	Changed |= ImGui::SliderFloat("Cloud base", &Weather.CloudBase, 200.0f, 4000.0f, "%.0f m", ImGuiSliderFlags_AlwaysClamp);
+	Changed |= ImGui::SliderFloat("Cloud thickness", &Weather.CloudThickness, 200.0f, 4000.0f, "%.0f m", ImGuiSliderFlags_AlwaysClamp);
+	Changed |= ImGui::SliderFloat("Cloud speed", &Weather.CloudSpeed, 0.0f, 100.0f, "%.1f m/s", ImGuiSliderFlags_AlwaysClamp);
+	Changed |= ImGui::SliderFloat("Cloud shadow", &Weather.CloudShadow, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+	Changed |= ImGui::ColorEdit3("Cloud tint", &Weather.CloudTint.x);
+	Changed |= ImGui::SliderFloat("Cloud sun", &Weather.CloudSun, 0.0f, 4.0f, "%.2fx", ImGuiSliderFlags_AlwaysClamp);
+	Changed |= ImGui::SliderFloat("Cloud scattering", &Weather.CloudScattering, 0.0f, 4.0f, "%.2fx", ImGuiSliderFlags_AlwaysClamp);
+	Changed |= ImGui::SliderFloat("Cloud ambient", &Weather.CloudAmbient, 0.0f, 4.0f, "%.2fx", ImGuiSliderFlags_AlwaysClamp);
+	Changed |= ImGui::SliderFloat("Cloud haze", &Weather.CloudHaze, 0.0f, 2.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+	Changed |= ImGui::SliderFloat("Sky haze", &Weather.SkyHaze, 0.0f, 10.0f, "%.2fx", ImGuiSliderFlags_AlwaysClamp);
+	// By the ground, where 2% of the light is left: the molecules' share does not go with the haze (ProceduralSky)
+	ImGui::TextDisabled("Clear air shows %.0f km", 3.912f * 15.0f * 0.018f / (0.0136f + 0.0044f * Weather.SkyHaze));
+	Changed |= ImGui::SliderFloat("Sky cubemap", &Weather.SkyCubemap, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+	return Changed;
+}
+
+static bool DrawSunAndMoon(CEnvDescriptor& Weather)
+{
+	if (!ImGui::CollapsingHeader("Sun and moon", ImGuiTreeNodeFlags_DefaultOpen))
+	{
+		return false;
+	}
+
+	bool Changed = false;
+	int Light = Weather.Luminary == EnvLuminary::Moon ? 1 : 0;
+
+	if (ImGui::Combo("Light", &Light, "Sun\0Moon\0"))
+	{
+		Weather.Luminary = Light == 1 ? EnvLuminary::Moon : EnvLuminary::Sun;
+		Changed = true;
+	}
+
+	const auto DrawPlace = [&Changed](const char* Label, std::optional<float>& Value, float Least, float Most, float Start)
+	{
+		ImGui::PushID(Label);
+		bool IsSet = Value.has_value();
+
+		if (ImGui::Checkbox("##set", &IsSet))
+		{
+			Value = IsSet ? std::optional<float>(Start) : std::nullopt;
+			Changed = true;
+		}
+
+		ImGui::SameLine();
+		ImGui::BeginDisabled(!Value);
+		float Shown = Value.value_or(Start);
+
+		if (ImGui::SliderFloat(Label, &Shown, Least, Most, Value ? "%.1f deg" : "by the hour", ImGuiSliderFlags_AlwaysClamp))
+		{
+			Value = Shown;
+			Changed = true;
+		}
+
+		ImGui::EndDisabled();
+		ImGui::PopID();
+	};
+
+	DrawPlace("Sun height", Weather.SunHeight, -20.0f, 90.0f, 0.0f);
+	DrawPlace("Moon height", Weather.MoonHeight, -20.0f, 90.0f, 30.0f);
+	DrawPlace("Moon azimuth", Weather.MoonAzimuth, 0.0f, 360.0f, 180.0f);
+	return Changed;
+}
+
 void RenderUIWeather() {
 	if (!Engine.External.EditorStates[static_cast<std::uint8_t>(EditorUI::Weather)]) {
 		return;
@@ -486,7 +702,10 @@ void RenderUIWeather() {
 
 #endif
 
+	DrawLightLevels(env);
 	bool changed = DrawWindAndDust(*cur);
+	changed |= DrawCloudsAndHaze(*cur);
+	changed |= DrawSunAndMoon(*cur);
 	ImGui::Separator();
 	sel = -1;
 
@@ -504,7 +723,7 @@ void RenderUIWeather() {
 		changed = true;
 	}
 
-	if (ImGui::ColorEdit4("ambient_color", (float*)&cur->ambient, ImGuiColorEditFlags_AlphaBar)) {
+	if (ImGui::ColorEdit3("ambient_color", (float*)&cur->ambient)) {
 		changed = true;
 	}
 	if (ImGui::ColorEdit4("clouds_color", (float*)&cur->clouds_color, ImGuiColorEditFlags_AlphaBar)) {
@@ -527,7 +746,12 @@ void RenderUIWeather() {
 	if (ImGui::SliderFloat("fog_density", &cur->fog_density, 0.0f, 1.0f)) {
 		changed = true;
 	}
-	if (ImGui::ColorEdit4("fog_color", (float*)&cur->fog_color, ImGuiColorEditFlags_AlphaBar)) {
+
+	// The fog starts at fog_near and leaves 2% of the light at fog_far in the densest (VolumetricFog)
+	const float FogStart = (1.0f - cur->fog_density) * 0.85f * cur->fog_distance;
+	const float FogReach = (0.99f * cur->fog_distance - FogStart) / (0.5f + 0.5f * cur->fog_density);
+	ImGui::TextDisabled("The fog starts at %.0f m, 2%% of the light is left at %.0f m", FogStart, std::min(FogStart + FogReach, 0.99f * cur->fog_distance));
+	if (ImGui::ColorEdit3("fog_color", (float*)&cur->fog_color)) {
 		changed = true;
 	}
 	if (ImGui::ColorEdit4("hemisphere_color", (float*)&cur->hemi_color, ImGuiColorEditFlags_AlphaBar)) {
@@ -582,7 +806,7 @@ void RenderUIWeather() {
 	if (ImGui::SliderFloat("rain_angle_rotation", &cur->rain_angle_rotation, 0.0f, 360.0f))
 		changed = true;
 
-	if (ImGui::ColorEdit4("sky_color", (float*)&cur->sky_color, ImGuiColorEditFlags_AlphaBar)) {
+	if (ImGui::ColorEdit3("sky_color", (float*)&cur->sky_color)) {
 		changed = true;
 	}
 
@@ -622,10 +846,12 @@ void RenderUIWeather() {
 		changed = true;
 	}
 
-	if (ImGui::ColorEdit4("sun_color", (float*)&cur->sun_color, ImGuiColorEditFlags_AlphaBar)) 
+	if (ImGui::ColorEdit3("sun_color", (float*)&cur->sun_color)) 
 	{
 		changed = true;
 	}
+
+	changed |= DrawSunStrength(*cur);
 	static float editor_altitude = 0.f;
 	static float editor_longitude = 0.f;
 
@@ -635,6 +861,8 @@ void RenderUIWeather() {
 	{
 		update_itudes = false;
 		cur->sun_dir.getHP(editor_longitude, editor_altitude);
+		editor_longitude = rad2deg(editor_longitude);
+		editor_altitude = rad2deg(editor_altitude);
 	}
 
 	if (ImGui::SliderFloat("sun_altitude", &editor_altitude, -360.0f, 360.0f)) {
@@ -644,7 +872,7 @@ void RenderUIWeather() {
 	ImGui::SameLine();
 	if (ImGui::Button("update##sun_altitude"))
 	{
-		editor_altitude = cur->sun_dir.getP();
+		editor_altitude = rad2deg(cur->sun_dir.getP());
 	}
 
 	if (ImGui::SliderFloat("sun_longitude", &editor_longitude, -360.0f, 360.0f)) 
@@ -655,7 +883,7 @@ void RenderUIWeather() {
 	ImGui::SameLine();
 	if (ImGui::Button("update##sun_longitude"))
 	{
-		editor_longitude = cur->sun_dir.getH();
+		editor_longitude = rad2deg(cur->sun_dir.getH());
 	}
 	ImGui::EndDisabled();
 

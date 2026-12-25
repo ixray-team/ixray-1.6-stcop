@@ -224,6 +224,12 @@ surface_data fetch_entry(surface_vertex input)
     surface.normal = flat;
     float2 cascade = surface_sun_shadow(surface_world(input.position_world), surface.normal);
     float sun_reach = lerp(input.tint.r, cascade.x, cascade.y);
+#ifdef SURFACE_LIGHT_SUN
+    // The old clouds' texture never lay on the water
+    [branch] if (CLOUD_SHADOW_ON) {
+        sun_reach *= cloud_shadow_encoded(surface_world(input.position_world));
+    }
+#endif
     surface.sun = input.sun * r1_lambert(dot(surface.normal, -L_sun_dir_w.xyz)) * sun_reach;
     surface.light = input.light.rgb + surface.sun;
 #if defined(USE_SOFT_WATER) || defined(WATER_PUDDLE)

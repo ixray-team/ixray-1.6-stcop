@@ -56,9 +56,9 @@ float3 room_sky_light(float3 dir, float3 hemi)
 
 #ifdef USE_DIFFUSE_SKY_COLOR
 #ifdef USE_BGRA_SKYCOLOR
-    irradiance *= L_sky_color.zyx;
+    irradiance *= sky_weather.zyx;
 #else
-    irradiance *= L_sky_color.xyz;
+    irradiance *= sky_weather.xyz;
 #endif
 #else
     irradiance *= L_hemi_color.xyz;

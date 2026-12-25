@@ -208,6 +208,35 @@ extern RENDER_API xr_token		sharpening_mode_token[];
 // Test float exported to shaders for development
 extern  float					ps_r__test_exp_to_shaders_1;
 extern u32 ps_r_debug_view; // DebugView_ of shaders/common/debug_view.hlsli
+// The sky, ProceduralSky.cpp
+extern u32 g_SkyModel; // 0 the weather's textures, 1 the procedural one
+extern float g_SkyBrightness; // times the light of the procedural sky
+extern u32 g_SkySun; // the sun's colour. 0 the weather's, 1 through the air and as much darker, 2 as bright as the weather's
+extern float g_SkySunTint; // how much of the weather's hue is in it
+extern float g_SkyCubemap; // how much of the weather's own cubemap is mixed into it by day; below 0 as the weather has it
+extern float g_SkyHaze; // its aerosol, 1 a clear day's
+extern float g_SkyDisc; // how many times brighter than a white surface in the sun its disc is; 0 the weather's sprite
+extern float g_SkyDiscSize; // across, degrees
+// The clouds, CloudLayer.cpp
+extern u32 g_Clouds; // 0 none, 1 as the weather has them, 2 by the five commands below
+extern float g_CloudCover; // the share of the sky they cover
+extern float g_CloudDensity; // times what they take of the light
+extern float g_CloudBase; // m over the world's zero
+extern float g_CloudThickness; // m
+extern float g_CloudSpeed; // m/s, along the weather's wind_direction
+extern float g_CloudShadow; // how much of their shadow is laid on the sun's light
+extern float g_CloudBrightness; // times the light on them
+extern float g_CloudSun; // the same for the sun's light that has turned once on its way to the eye
+extern float g_CloudScattering; // for what of it has turned many times
+extern float g_CloudAmbient; // for the light of the sky and of the ground
+extern float g_CloudHaze; // times the weather's cloud_haze: how much thicker the air in front of them is made
+extern u32 g_CloudQuality; // by r_cloud_quality: 0 low, 1 medium, 2 high, 3 ultra. The next five are by it where 0
+extern u32 g_CloudDomeSize; // the side of the dome's map
+extern int g_CloudSteps; // the most steps of a ray through the layer
+extern int g_CloudSunSteps; // the steps to the sun from each of them
+extern u32 g_CloudShadowSize; // the side of the shadow's map
+extern int g_CloudShadowSteps; // the most steps of a ray of it
+extern u32 g_CloudDomeTiles; // a map of the dome is made in this many parts squared, one a frame
 // The froxel fog, VolumetricFog.cpp
 extern u32 g_VolumetricFog; // its grid by r_volumetric_quality: 0 none, 1 high, 2 ultra
 extern float g_VFogDistance; // the grid's far end in metres; 0: by the grid
@@ -227,14 +256,23 @@ extern int g_VFogSunSamples; // the points of a froxel the sun's shadow is taken
 extern int g_VFogLampSamples; // the points of a froxel the lamps are taken at
 extern float g_VFogSpread; // how many froxels to each side the points of a froxel spread
 extern int g_VFogCubic; // vfog_apply reads the grid by a cubic filter across the view
+extern float g_VFogDither; // how many steps of the colour the noise vfog_apply lays the fog with spans; 0: none
 extern float g_VFogSky; // how much of the froxel fog vfog_apply lays over the sky
 extern float g_VFogHaze; // the air in front of the weather's fog_near, as a share of the air past it; 0: none
 extern float g_VFogBeam; // the least extinction, per metre, the lamps' light is scattered by; 0: by the air's own
 extern float g_VFogBeamSun; // the same for the sun
 extern float g_VFogTop; // how high above the eye the air stands, m: what of it lies in front of the sky
+extern float g_VFogThin; // how much of the thinning with height over r_vfog_top the weather's air has; 0: as thick at any height
+extern float g_VFogEven; // metres: how soon thick air evens out the phase; 0 never
+extern float g_VFogAmbientShade; // how much of the light around the air in the sun's shadow loses; 0 none
+extern float g_VFogHorizon; // how much of the far air's light is that of the procedural sky's horizon; 0: one colour at any distance
 extern float g_VFogGroundDensity; // the low air's extinction at its base and under it, per metre; 0: no such air
 extern float g_VFogGroundBase; // the world's height of its base, m
 extern float g_VFogGroundHeight; // the height over which it thins by e, m
+extern float g_VFogNoise; // how much thicker and thinner the air's billows make it; 0: even air
+extern float g_VFogNoiseSize; // the metres their noise repeats over; the billows are some sixth of it
+extern float g_VFogNoiseSpeed; // how fast the wind carries them, as a share of its speed
+extern float g_VFogNoiseWind; // the seconds of the wind around the eye (the grass's) they are carried ahead by; 0: the global wind alone
 extern float g_VFogScatter; // how much of a pixel the fog hides is replaced by the scene blurred around it; 0: no such pass
 extern float g_VFogScatterSky; // the share of that for the sky
 extern int g_VFogScatterRadius; // the levels of that blur, each twice as wide

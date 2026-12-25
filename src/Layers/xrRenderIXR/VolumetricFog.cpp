@@ -42,6 +42,7 @@
 #include "../../xrEngine/IGame_Persistent.h"
 #include "dxEnvironmentRender.h"
 #include "AmbientCubeLevel.h"
+#include "DetailManager.h"
 #include "r__types.h"
 #include "../../../shaders/common/debug_view.hlsli"
 
@@ -101,12 +102,14 @@ void VolumetricFog::Destroy()
 	Debug = nullptr;
 	Seen[0] = nullptr;
 	Seen[1] = nullptr;
+	Column = nullptr;
 	HistoryIndex = 0;
 	HistoryFrame = u32(-1);
 	HasSun = false;
 	PrevViewProject.identity();
 	PrevDepth.set(1.0f, 2.0f, 1.0f, 1.0f);
 	DepthPass = nullptr;
+	SpreadPass = nullptr;
 	HasLobes = false;
 	Lobes[0] = nullptr;
 	Lobes[1] = nullptr;
@@ -180,6 +183,7 @@ bool VolumetricFog::Make(u32 GridWidth, u32 GridHeight, u32 GridDepth)
 	ApplyPass.create("vfog_apply");
 	LobesPass = DEV->_CreateCS("vfog_lobes");
 	DepthPass = DEV->_CreateCS("vfog_depth");
+	SpreadPass = DEV->_CreateCS("vfog_spread");
 	Capture[0] = DEV->_CreateTexture(r2_RT_env_fwd);
 	Capture[1] = DEV->_CreateTexture(r2_RT_env_temp);
 	Width = GridWidth;
@@ -274,7 +278,6 @@ void VolumetricFog::Render(GfxCmdList& Cmd)
 	// The light the air scatters is one colour all over the view, the weather's fog colour: the light around reaches
 	// a point of the air from every side. Taken from the sky each column looks at, the fog showed the sky through
 	// the level, as handing a far point to the sky behind it did
-	const auto Decode = [](float Value) { return std::pow(std::max(Value, 0.0f), 2.2f) * g_VFogAmbientScale; };
 	// Nothing is left of a point at the weather's fog_far, where the view ends: the air closes over the last fifth
 	// of the way there, as the distance fog hid the edge of the level whole
 	const float End = std::max(Env.fog_far, Start + 1.0f);
@@ -283,14 +286,41 @@ void VolumetricFog::Render(GfxCmdList& Cmd)
 	// The sky's light around a point of the air under an open sky: the mean colour of the weather's ambient cubes, which
 	// light the level's surfaces, as the sky is drawn from its own (by sky_color, a fifth brighter), over the whole
 	// sphere with the ground dark. One colour all over the view, as the fog's is; measured when the weather loads
-	Fvector3 Sky = { 0.0f, 0.0f, 0.0f };
+	// The procedural sky's own mean, with the clouds of r_clouds in it, as far as it stands for the weather's
+	const LightUnits& Units = RImplementation.Units;
+	Fvector3 Sky;
+	Fvector3 FarLight;
+	const Fvector3 Fog = LightUnits::Decode(Env.fog_color);
 
-	if (g_VFogIblScale > 0.0f)
+	// With the one unit of light (LightUnits) the fog's colour is a hue of that light: added to it, it lit the air twice
+	for (u32 Channel = 0; Channel < 3; ++Channel)
 	{
-		const Fvector3& Cube = RFrame.AmbientCube;
-		const float Share = 5.0f / 6.0f * g_VFogIblScale;
-		Sky.set(std::pow(std::max(Cube.x * Env.sky_color.x * 1.2f, 0.0f), 2.2f) * Share, std::pow(std::max(Cube.y * Env.sky_color.y * 1.2f, 0.0f), 2.2f) * Share,
-			std::pow(std::max(Cube.z * Env.sky_color.z * 1.2f, 0.0f), 2.2f) * Share);
+		Sky[Channel] = Units.Sky[Channel] * 5.0f / 6.0f * g_VFogIblScale * (1.0f + (Units.FogTint[Channel] - 1.0f) * Units.Share);
+		FarLight[Channel] = Fog[Channel] * g_VFogAmbientScale * (1.0f - Units.Share) + Sky[Channel] * (1.0f + (g_VFogAmbientScale - 1.0f) * Units.Share);
+	}
+
+	// Far off the air is lit as the sky over the horizon is, brighter and warmer towards the sun: with one colour all
+	// round, the edge of the level was as dull against a sunset as away from it. Three terms round the horizon, no
+	// picture of the sky: read along each pixel's ray it showed through the level. The weather's fog colour gives it half
+	// of its own hue. Under a closed cover of clouds there is no such horizon, and the one colour stays
+	Fvector3 Rim[3] = {};
+	float RimShare = 0.0f;
+
+	if (g_VFogHorizon > 0.0f && g_VFogIblScale > 0.0f)
+	{
+		RimShare = RImplementation.Sky.Horizon(Rim) * std::min(g_VFogHorizon, 1.0f);
+		const float Cover = RImplementation.Clouds.IsReplacing() ? RImplementation.Clouds.Cloudiness() : Env.CloudCover;
+		const float Closed = std::clamp((Cover - 0.5f) / 0.4f, 0.0f, 1.0f);
+		RimShare *= 1.0f - Closed * Closed * (3.0f - 2.0f * Closed);
+		const float Scale = g_VFogIblScale * ProceduralSky::Flash(Env) * (1.0f + (g_VFogAmbientScale - 1.0f) * Units.Share);
+
+		for (u32 Channel = 0; Channel < 3; ++Channel)
+		{
+			for (Fvector3& Term : Rim)
+			{
+				Term[Channel] *= Units.FogTint[Channel] * Scale;
+			}
+		}
 	}
 
 	const Fmatrix& Project = RFrame.mProject;
@@ -307,19 +337,49 @@ void VolumetricFog::Render(GfxCmdList& Cmd)
 	Block.vfog_grid.set(float(Width), float(Height), float(Depth), 1.0f);
 	Block.vfog_depth.set(Near, Far, Span, float(g_VFogDebugSun));
 	Block.vfog_ray.set(1.0f / Project._11, 1.0f / Project._22, std::clamp(g_VFogSky, 0.0f, 1.0f), float(Slice));
-	Block.vfog_screen.set(1.0f / float(ViewWidth), 1.0f / float(ViewHeight), float(g_VFogDebugVolume), std::clamp(g_VFogSpread, 0.0f, 1.0f));
+	Block.vfog_screen.set(1.0f / float(ViewWidth), 1.0f / float(ViewHeight), std::clamp(g_VFogDither, 0.0f, 4.0f), std::clamp(g_VFogSpread, 0.0f, 1.0f));
 	Block.vfog_medium.set(Extinction, Start, float(std::clamp(g_VFogSunSamples, 1, 8)), float(std::clamp(g_VFogLampSamples, 1, 4)));
-	Block.vfog_scatter.set(Decode(Env.fog_color.x) + Sky.x, Decode(Env.fog_color.y) + Sky.y, Decode(Env.fog_color.z) + Sky.z, std::clamp(g_VFogDensityScale, 0.0f, 1.0f));
+	Block.vfog_scatter.set(FarLight.x, FarLight.y, FarLight.z, std::clamp(g_VFogDensityScale, 0.0f, 1.0f));
 	Block.vfog_tail_medium.set(Extinction, End, 1.0f / Closing, g_VFogCubic ? 1.0f : 0.0f);
 	Block.vfog_sky.set(Sky.x, Sky.y, Sky.z, g_VFogLocalRadius);
+	// Whole from half of the way to fog_far on: near the eye the air is lit as what stands in it
+	Block.vfog_horizon.set(Rim[0].x, Rim[0].y, Rim[0].z, RimShare);
+	Block.vfog_horizon_sun.set(Rim[1].x, Rim[1].y, Rim[1].z, 2.0f / End);
+	Block.vfog_horizon_turn.set(Rim[2].x, Rim[2].y, Rim[2].z, std::clamp(g_VFogThin, 0.0f, 1.0f) / std::max(g_VFogTop, 1.0f));
 	// The sun and a lamp light a surface that faces them by their colour doubled and decoded, with no division by pi:
 	// air that scatters evenly sends a quarter of that to the eye (pi over the sphere's four pi), times the phase
 	const float Lamps = 0.25f * g_VFogLocalScale;
 	// No sun in the air without its cascades (r_shadow_quality off): past them a point is taken as lit, and with none
 	// the sun stood in every room
-	const auto Sun = [](float Value) { return g_RenderFeatures.SunShadows ? std::pow(std::max(Value * ps_r2_sun_lumscale, 0.0f), 2.2f) * 0.25f * g_VFogSunScale : 0.0f; };
+	const auto Sun = [](float Value) { return g_RenderFeatures.SunShadows ? LightUnits::Decode(Value * ps_r2_sun_lumscale) * 0.25f * g_VFogSunScale : 0.0f; };
 	Block.vfog_local.set(0.0f, 0.0f, g_VFogIblScale, Lamps);
 	Block.vfog_sun.set(Sun(Env.sun_color.x), Sun(Env.sun_color.y), Sun(Env.sun_color.z), std::clamp(g_VFogAnisotropy, 0.0f, 0.9f));
+	// Light that goes through thick air turns many times on its way and comes from all round: past the density of a
+	// weather that shows some 330 m the phase evens out, by e every 1 / r_vfog_even per metre of extinction more. Below it
+	// the glow round the sun is as r_vfog_anisotropy has it
+	Block.vfog_dense.set(std::max(g_VFogEven, 0.0f), 0.012f, std::clamp(g_VFogAmbientShade, 0.0f, 1.0f), 0.0f);
+
+	// The billows of the air: the clouds' noise, made with or without them, thickens and thins what the froxels hold
+	// (vfog_billows). The global wind carries it, by what it did each frame and never by the time played times the wind
+	// of now, and it rises a tenth as fast, so the billows change as they go. The wind around the eye, where the grass
+	// has composed one, is set in Light. Carried no further than a repeat of the noise
+	{
+		const CDetailManager* const Details = RImplementation.GetDetails();
+		const Fvector2 Wind = Details ? Details->Wind.Weather : Fvector2();
+		const float Size = std::clamp(g_VFogNoiseSize, 8.0f, 512.0f);
+
+		if (Frame != RFrame.dwFrame)
+		{
+			const float Way = std::max(g_VFogNoiseSpeed, 0.0f) * std::clamp(RFrame.fTimeDelta, 0.0f, 0.25f);
+			const auto Wrap = [Size](float Value) { return Value - Size * std::floor(Value / Size); };
+			NoiseDrift.set(Wrap(NoiseDrift.x + Wind.x * Way), Wrap(NoiseDrift.y + 0.1f * Wind.magnitude() * Way), Wrap(NoiseDrift.z + Wind.y * Way));
+		}
+
+		const bool HasNoise = g_VFogNoise > 0.0f && RImplementation.Clouds.NoiseFor(Cmd);
+		Block.vfog_noise.set(HasNoise ? std::min(g_VFogNoise, 2.0f) : 0.0f, 1.0f / Size, 0.0f, 0.25f * Size);
+		Block.vfog_noise_drift.set(NoiseDrift.x, NoiseDrift.y, NoiseDrift.z, 0.0f);
+		Block.vfog_wind.set(0.0f, 0.0f, 0.0f, 0.0f);
+	}
 	// The air takes the sun this frame: its shadow is looked up and what reached a froxel is a share to keep
 	HasSun = Block.vfog_sun.x + Block.vfog_sun.y + Block.vfog_sun.z > 0.0f;
 	// The air in front of fog_near is the same air, r_vfog_haze of it: not a layer of its own, which stood twice where the
@@ -439,14 +499,20 @@ bool VolumetricFog::Light(GfxCmdList& Cmd)
 	{
 		if (!Seen[Index])
 		{
-			Seen[Index].create(Index ? "$user$vfog_depth1" : "$user$vfog_depth0", Width, Height, ERHI_FORMAT::R32_FLOAT, 1, CRT::USE_UAV_FLAG);
+			// Of the nine columns and of the twenty-five
+			Seen[Index].create(Index ? "$user$vfog_depth1" : "$user$vfog_depth0", Width, Height, ERHI_FORMAT::R32G32_FLOAT, 1, CRT::USE_UAV_FLAG);
 		}
+	}
+
+	if (!Column)
+	{
+		Column.create("$user$vfog_column", Width, Height, ERHI_FORMAT::R32_FLOAT, 1, CRT::USE_UAV_FLAG);
 	}
 
 	// This frame's depth and history go where the ones of two frames ago are
 	const u32 To = HistoryIndex ^ 1u;
 
-	if (!DepthPass || !Seen[0]->pSurface || !Seen[1]->pSurface || !Target.rt_Position || !Target.rt_Position->pSurface)
+	if (!DepthPass || !SpreadPass || !Seen[0]->pSurface || !Seen[1]->pSurface || !Column->pSurface || !Target.rt_Position || !Target.rt_Position->pSurface)
 	{
 		return false;
 	}
@@ -456,8 +522,18 @@ bool VolumetricFog::Light(GfxCmdList& Cmd)
 	{
 		GPU_EVENT(vfog_depth);
 		const NriBinding Read = { 0, Target.rt_Position->pSurface };
+		const NriBinding Write = { 0, Column->pSurface };
+		// A group a column: its threads share the column's pixels out
+		IsRecorded = Nri.Dispatch(Cmd, DepthPass._get(), &Read, 1, &Write, 1, Width, Height, 1);
+	}
+
+	if (IsRecorded)
+	{
+		// The deepest of the columns around each, once a column: vfog_inject asked it of every froxel
+		GPU_EVENT(vfog_spread);
+		const NriBinding Read = { 0, Column->pSurface };
 		const NriBinding Write = { 0, Seen[To]->pSurface };
-		IsRecorded = Nri.Dispatch(Cmd, DepthPass._get(), &Read, 1, &Write, 1, (Width + 7) / 8, (Height + 7) / 8, 1);
+		IsRecorded = Nri.Dispatch(Cmd, SpreadPass._get(), &Read, 1, &Write, 1, (Width + 7) / 8, (Height + 7) / 8, 1);
 	}
 
 	if (!IsRecorded)
@@ -469,10 +545,10 @@ bool VolumetricFog::Light(GfxCmdList& Cmd)
 		GPU_EVENT(vfog_inject);
 		// What lights the air and what hides it: the lobes, the columns' depth, the frame's depth, the history and the
 		// columns' depth of the frame before, the lamps' tiles, the
-		// heightfield, the sun's cascades, the lamps' atlas, their records and what the spots project, by the registers
+		// heightfield, the sun's cascades, the clouds' shadow, the lamps' atlas, their records and what the spots project, by the registers
 		// of surface_light.hlsli
 		static const u32 ProjectorSlots[8] = { 36, 38, 39, 41, 42, 43, 44, 45 };
-		NriBinding Reads[10 + std::size(ProjectorSlots)];
+		NriBinding Reads[13 + std::size(ProjectorSlots)];
 		u32 ReadCount = 0;
 		const auto Read = [&](u32 Slot, IRHISurface* Surface, nri::Descriptor* View = nullptr)
 		{
@@ -491,6 +567,18 @@ bool VolumetricFog::Light(GfxCmdList& Cmd)
 		Read(50, Target.rt_smap_depth_sun ? Target.rt_smap_depth_sun->pSurface : nullptr);
 		Read(51, Target.rt_smap_depth_tex);
 		Read(56, nullptr, RImplementation.SurfaceLightRecords);
+		Read(60, RImplementation.Clouds.Shadow());
+
+		// The air's billows: the clouds' noise and, by r_vfog_noise_wind, the wind around the eye as the grass last
+		// composed it, by which the noise is carried ahead of where the global wind alone has it
+		Fvector4 Place = { 0.0f, 0.0f, 0.0f, 0.0f };
+		nri::Descriptor* const Wind = g_VFogNoiseWind > 0.0f ? RImplementation.Scene.WindMap(Place) : nullptr;
+		CBVolumetricFog& Block = Cmd.Constants.Write<CBVolumetricFog>();
+		Block.vfog_wind.set(Place);
+		Block.vfog_noise.z = Wind ? g_VFogNoiseWind : 0.0f;
+		CTexture* const Noise = RImplementation.Clouds.Noise();
+		Read(5, nullptr, Noise ? Noise->BoundView() : nullptr);
+		Read(6, nullptr, Wind);
 
 		for (u32 Slot = 0; Slot < std::min(RImplementation.SurfaceProjectors.size(), std::size(ProjectorSlots)); ++Slot)
 		{

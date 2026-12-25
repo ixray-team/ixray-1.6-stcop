@@ -38,6 +38,26 @@ CBUFFER(CBFrame, 0)
 	float4 rain_level; // xy, zw: the world's xz into the level's rectangle, as the puddles are laid out
 	float4 rain_setup; // x: where wetness starts to fade with distance, y: where it is gone, z: the part of the slice the map takes, w: surfaces get wet
 	float4 m_digiclock;
+	float4 sky_sun; // the procedural sky (sky_common.hlsli). xyz: the way to the sun, under the horizon at night, w: how much of the sky is this one, the rest the weather's
+	float4 sky_air; // x: the light 1 in its table stands for, y: the light the sun gives the air in the table, z: the aerosol, 1 a clear day's (r_sky_haze), w: the blend between the weather's two sky cubes
+	float4 sky_weather; // rgb: the weather's sky_color as its cubes are multiplied by it, w: sky_rotation
+	float4 cloud_layer; // the clouds (clouds.hlsli). x: the height of their base in the world, m, y: 1 / the layer's thickness, z: how it bends down to the horizon, 1 / (2 * radius), w: what a metre of the thickest cloud takes of the light, 0 without clouds
+	float4 cloud_drift; // xyz: how far the wind has carried them, m, w: 1 / the size of the map of them
+	float4 cloud_weather; // x: the share of the map over which there are clouds, as cloud_cover has it, yz: the xz of the point the layer bends down round, the eye's, w: the eye's height
+	float4 cloud_shade; // the clouds' shadow (cloud_shadow.hlsli). xy: how far a ray to the sun goes along x and z for a metre up, zw: the xz of the map's middle at the world's zero height
+	float4 cloud_shade_map; // x: 1 / the map's size, 0 without one, y: the light the clouds let through on the whole, z: how much of the shadow is laid (r_cloud_shadow), w: 1 while these clouds shade the frame
+	float4 cloud_sky; // rgb: the mean light of the sky the clouds stand in, linear, w: times what a flash of lightning adds to the light on them, 1 without one
+	float4 cloud_sun; // rgb: the light of the sun on the top of the clouds' layer, linear: what one that scatters it evenly sends to the eye. Without a flash of lightning
+	float4 cloud_sun_way; // xyz: the unit way to that sun, w: the share of it the clouds let through on the whole
+	float4 cloud_dome_new; // the maps of the clouds' dome (cloud_dome.hlsli). xyz: how far the eye has gone from the clouds since the one being made was begun, m, w: the part of it made this frame, -1 all of it
+	float4 cloud_dome_old; // xyz: the same for the older of the two that are drawn, w: how much of the newer one is drawn
+	float4 cloud_dome_last; // xyz: the same for the newer one, w: 1 while there is one
+	float4 cloud_march; // how finely the clouds are marched (r_cloud_quality). x: the most steps of a ray of the dome, y: the steps to the sun, z: the most steps of a ray of the shadow, w: into how many parts a side of the dome is split
+	float4 cloud_light; // what the light on the clouds is multiplied by, its parts apart. x: the sun's that has turned once on its way to the eye, y: the sun's that has turned again and again, z: the sky's and the ground's; w: the aerosol of the air in front of them, 1 a clear day's, whatever sky is drawn
+	float4 sky_disc_high; // the sun's disc (effects\sun_disc.hlsl). rgb: the light of the middle of a disc of the colour its upper edge has through the air, linear, w: its radius, radians
+	float4 sky_disc_low; // rgb: the same by its lower edge, w: how far from the sun's middle the clouds glow with it, radians
+	float4 cloud_sun_low; // rgb: cloud_sun at the base of the layer: a low sun has gone through more air there. w: how much thicker the air in front of the clouds is than it is, 0 not at all (r_cloud_haze, sky_air.hlsli)
+	float4 cloud_air; // rgb: the light that air has in the clouds' shade, linear, w: the share of it the sun lights through them
 	float def_aref;
 	uint surface_options; // the bits of surface_options.hlsli
 CBUFFER_END
@@ -136,9 +156,9 @@ CBUFFER(CBVolumetricFog, 6)
 	float4 vfog_grid; // x, y, z: froxels across, down and in depth, w: 0 not drawn this frame, 1 drawn and laid over what is opaque by vfog_apply, 2 after vfog_apply: a surface lays it itself, 3 the same with no grid: the weather's air alone by a point's distance (no extinction, or a pass of the froxels turned down)
 	float4 vfog_depth; // x: the end of the first layer, y: of the grid, in metres of view depth, z: log(y / x), w: r_vfog_debug_sun (0 as the frame has it, 1 the heightfield alone shadows the sun in the air, 2 the cascades alone, 3 the air coloured by which of them answers)
 	float4 vfog_ray; // xy: a metre of view depth across and up at the edge of the view (1 / m_P._11, 1 / m_P._22), z: how much of the fog is laid over the sky (r_vfog_sky), w: the slice r_vfog_debug_slice shows
-	float4 vfog_screen; // xy: a pixel of the view in its uv, z: the volume the debug slice shows (0 media, 1 integrated, 2 history), w: how many froxels to each side the points of a froxel spread
+	float4 vfog_screen; // xy: a pixel of the view in its uv, z: how many steps of the colour vfog_apply's noise spans (r_vfog_dither, 0 none), w: how many froxels to each side the points of a froxel spread
 	float4 vfog_medium; // x: extinction of the air past the weather's fog_near, per metre, y: metres along the ray to there (in front of it the air is vfog_air.x of that), z, w: the points of a froxel the sun and the lamps are taken at
-	float4 vfog_scatter; // rgb: the light around a point of the air far from the eye, linear, one colour all over the view: the weather's fog colour times r_vfog_ambient_scale plus vfog_sky; w: how much of the closing at fog_far is laid (r_vfog_density_scale, no more than 1)
+	float4 vfog_scatter; // rgb: the light around a point of the air far from the eye, linear, one colour all over the view: vfog_sky times r_vfog_ambient_scale, or with the weather's own sky its fog colour times that plus vfog_sky; w: how much of the closing at fog_far is laid (r_vfog_density_scale, no more than 1)
 	float4 vfog_tail_medium; // x: extinction past the grid, per metre, y: metres along the ray at which nothing is left (the weather's fog_far), z: 1 / the stretch before it over which the air closes, w: above 0 vfog_apply reads the grid by a cubic filter across the view
 	float4 vfog_sky; // rgb: the sky's light around a point of the air under an open sky, linear: the mean of the weather's ambient cubes over the sphere, the ground dark, times r_vfog_ibl_scale; w: r_vfog_local_radius
 	float4 vfog_local; // x: 1 when the lobes of the cube around the eye are read (vfog_lobes), y: the share of their history kept, z: r_vfog_ibl_scale, w: what of a lamp's light on a surface the air scatters evenly (a quarter times r_vfog_local_scale)
@@ -148,6 +168,13 @@ CBUFFER(CBVolumetricFog, 6)
 	float4 vfog_temporal; // x: the share of the froxels' history kept, 0 in a frame that has none, y: the frame's turn of 16 in the points' sequence, z: the shadow maps' filter in the air (r_vfog_shadow_filter: 0 one tap, 1 3x3, 2 5x5), w: 1 with r_vfog_jitter on
 	float4 vfog_air; // x: the air in front of vfog_medium.y as a share of the air past it (r_vfog_haze), y: the least extinction, per metre, the lamps' light is scattered by (r_vfog_beam; 0 in a frame the air takes no lamps), z: how high above the eye the air stands, m (r_vfog_top): the sky is seen through that much of it, w: metres along the ray in front of which there is no air at all
 	float4 vfog_ground; // the low air: x: its extinction at its base and under it, per metre (0: none), y: the world's height of its base, z: 1 / the height over which it thins by e, w: the least extinction the sun's light is scattered by (r_vfog_beam_sun; 0 in a frame the air takes no sun)
+	float4 vfog_horizon; // the light of the air far off, that of the procedural sky over its horizon, linear, by three terms round it (Atmosphere::Horizon). rgb: its mean, w: how much of the light around it stands for there (r_vfog_horizon; 0 with no such sky or under closed clouds)
+	float4 vfog_horizon_sun; // rgb: what grows with the cosine of the turn from the sun's side, w: 1 / the distance along the ray from which that light is whole
+	float4 vfog_horizon_turn; // rgb: with the cosine of twice the turn, w: 1 / the height above the eye over which the weather's air thins by e (r_vfog_thin of 1 / r_vfog_top; 0: it does not)
+	float4 vfog_dense; // how thick air evens out the phase (vfog_even). x: metres, the g is less by e every 1 / x of extinction (r_vfog_even), y: the extinction from which on it is, per metre, z: how much of the light around the air in the sun's shadow loses (r_vfog_ambient_shade)
+	float4 vfog_noise; // the billows of the air (vfog_billows of vfog_inject). x: how much thicker and thinner they make it, 0 none (r_vfog_noise), y: 1 / the metres their noise repeats over (r_vfog_noise_size), z: the seconds of the wind around the eye they are carried ahead by, 0 where that wind is not read, w: the most that carries them, m
+	float4 vfog_noise_drift; // xyz: how far the global wind has carried the noise, m, kept within one repeat
+	float4 vfog_wind; // xy: the world's xz at the corner of the wind around the eye (s_vfog_wind), zw: the global wind it was composed from, m/s along x and z
 CBUFFER_END
 
 // Holds register 8 in the list of blocks: the level's frame binds its SceneForwardBlock there

@@ -1,0 +1,27 @@
+; The new weather sets and how scripts\new_weathers.script moves between them.
+; A set is a cycle of environment\weathers, the blowout an effect of environment\weather_effects.
+
+[new_weather]
+; false brings back the stock dynamic weather of dynamic_weather_graphs.ltx
+enabled                          = true
+; A set stays for a random time between these two, game hours
+length_hours                     = 2, 5
+; The effect played over the current set while a surge goes
+blowout                          = new_blowout
+
+; The share of each set among those the current one may change to, 1-100.
+; Only the sets listed here are ever switched on.
+[new_weather_shares]
+new_clear                        = 30
+new_partly                       = 30
+new_cloudy                       = 20
+new_rain                         = 13
+new_thunder                      = 7
+
+; What each set may change to. A set without a line here may change to any other.
+[new_weather_next]
+new_clear                        = new_partly
+new_partly                       = new_clear, new_cloudy
+new_cloudy                       = new_partly, new_rain, new_thunder
+new_rain                         = new_cloudy, new_thunder
+new_thunder                      = new_rain, new_cloudy

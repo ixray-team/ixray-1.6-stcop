@@ -112,6 +112,10 @@ public:
 protected:
     LFState				m_State;
     float				m_StateBlend;
+	// How much of the sprites is drawn: m_StateBlend, less of it while the moon is by the horizon
+	float SourceShare = 0.0f;
+	// The light it stands for is the moon
+	bool IsMoon = false;
 
 public:
 						CLensFlare		();

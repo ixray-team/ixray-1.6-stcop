@@ -1,0 +1,386 @@
+-- Moves the level between the new weather sets and plays the blowout over them.
+-- The sets, their shares and how long one stays: configs\environment\new_weather_graph.ltx
+-- level_weathers.get_weather_manager() hands this manager out while the config has it enabled.
+
+local CONFIG_PATH = "environment\\new_weather_graph.ltx"
+local STORAGE_KEY = "ixr_new_weathers"
+local GROUP = "new_weather"
+local SET_PREFIX = "new_"
+local DAY_MINUTES = 24 * 60
+
+local config = nil
+local manager = nil
+
+local function get_config()
+	if config == nil then
+		config = ini_file(CONFIG_PATH)
+	end
+	return config
+end
+
+local function split(text)
+	local parts = {}
+	for part in string.gmatch(text or "", "[^,%s]+") do
+		table.insert(parts, part)
+	end
+	return parts
+end
+
+local function read_lines(ini, section)
+	local lines = {}
+	if not ini:section_exist(section) then
+		return lines
+	end
+	for index = 0, ini:line_count(section) - 1 do
+		local found, key, value = ini:r_line(section, index, "", "")
+		if found then
+			table.insert(lines, { key = key, value = value })
+		end
+	end
+	return lines
+end
+
+local function has_file(alias, name)
+	return getFS():exist(alias, name .. ".ltx") ~= nil
+end
+
+local enabled = nil
+
+function is_enabled()
+	if enabled == nil then
+		local ini = get_config()
+		enabled = ini:section_exist("new_weather") and ini:line_exist("new_weather", "enabled") and ini:r_bool("new_weather", "enabled")
+	end
+	return enabled
+end
+
+-- The sets in the shape the weather options read: one group, a share of 0..1 for each set
+function parse_weathers_graph()
+	local ini = get_config()
+	local hours = { 2, 5 }
+	if ini:section_exist("new_weather") and ini:line_exist("new_weather", "length_hours") then
+		local parts = split(ini:r_string("new_weather", "length_hours"))
+		hours[1] = tonumber(parts[1]) or hours[1]
+		hours[2] = tonumber(parts[2]) or hours[1]
+	end
+
+	local sets = {}
+	for _, line in ipairs(read_lines(ini, "new_weather_shares")) do
+		if has_file("$game_weathers$", line.key) then
+			local name = line.key
+			if string.sub(name, 1, string.len(SET_PREFIX)) == SET_PREFIX then
+				name = string.sub(name, string.len(SET_PREFIX) + 1)
+			end
+			table.insert(sets, {
+				section = name,
+				cycle = line.key,
+				chance = (tonumber(line.value) or 0) / 100
+			})
+		else
+			log(string.format("! new_weathers: no weather cycle [%s], the set is left out", line.key))
+		end
+	end
+
+	return {
+		["weather_graph"] = {
+			[GROUP] = {
+				weather_group = GROUP,
+				weather_length_hours_min = hours[1],
+				weather_length_hours_max = hours[2],
+				weather_sections = sets
+			}
+		},
+		["weather_groups"] = { GROUP }
+	}
+end
+
+local function read_next_sets()
+	local next_sets = {}
+	for _, line in ipairs(read_lines(get_config(), "new_weather_next")) do
+		local allowed = {}
+		for _, name in ipairs(split(line.value)) do
+			allowed[name] = true
+		end
+		next_sets[line.key] = allowed
+	end
+	return next_sets
+end
+
+local function read_blowout()
+	local ini = get_config()
+	if not ini:section_exist("new_weather") or not ini:line_exist("new_weather", "blowout") then
+		return nil
+	end
+	local name = ini:r_string("new_weather", "blowout")
+	if name == nil or name == "" then
+		return nil
+	end
+	if not has_file("$game_weather_effects$", name) then
+		log(string.format("! new_weathers: no weather effect [%s], surges go without one", name))
+		return nil
+	end
+	return name
+end
+
+-- A level under the ground names its own fixed weather; nothing is switched there
+local function read_indoor_weather()
+	local ini = ini_file("game_maps_single.ltx")
+	local name = level.name()
+	if ini:section_exist(name) and ini:line_exist(name, "weathers") then
+		local weather = ini:r_string(name, "weathers")
+		if weather and string.find(weather, "indoor") then
+			return weather
+		end
+	end
+	return nil
+end
+
+function get_weather_manager()
+	if manager == nil then
+		manager = NewWeatherManager()
+	end
+	return manager
+end
+
+class "NewWeatherManager"
+
+function NewWeatherManager:__init()
+	-- The weather options change the shares and the hours in here while the game runs
+	self.weather_graph = parse_weathers_graph()["weather_graph"]
+	self.next_sets = read_next_sets()
+	self.blowout = read_blowout()
+	self.indoor = read_indoor_weather()
+	-- Read by the sleep dialog; no effect is ever kept here, as in level_weathers
+	self.weather_fx = nil
+	self.loaded = false
+	self.force_once = false
+	self.storage = {
+		current = nil,
+		time_minutes = 0,
+		next_change = 0,
+		last_minute = nil,
+		wfx_section = nil,
+		wfx_left = 0
+	}
+end
+
+function NewWeatherManager:sets()
+	return self.weather_graph[GROUP].weather_sections
+end
+
+function NewWeatherManager:has_set(cycle)
+	for _, set in ipairs(self:sets()) do
+		if set.cycle == cycle then
+			return true
+		end
+	end
+	return false
+end
+
+-- The next set by the shares, among those the current one may change to
+function NewWeatherManager:pick_next()
+	local current = self.storage.current
+	local allowed = current and self.next_sets[current] or nil
+
+	local function gather(limit)
+		local found = {}
+		for _, set in ipairs(self:sets()) do
+			if set.cycle ~= current and (limit == nil or limit[set.cycle]) then
+				table.insert(found, set)
+			end
+		end
+		return found
+	end
+
+	local candidates = gather(allowed)
+	if #candidates == 0 then
+		-- The config names no set that exists: any other one will do
+		candidates = gather(nil)
+	end
+	if #candidates == 0 then
+		local only = self:sets()[1]
+		return current or (only and only.cycle)
+	end
+
+	local total = 0
+	for _, set in ipairs(candidates) do
+		total = total + math.max(set.chance, 0)
+	end
+	if total <= 0 then
+		return candidates[math.random(#candidates)].cycle
+	end
+
+	local roll = math.random() * total
+	for _, set in ipairs(candidates) do
+		roll = roll - math.max(set.chance, 0)
+		if roll < 0 then
+			return set.cycle
+		end
+	end
+	return candidates[#candidates].cycle
+end
+
+function NewWeatherManager:change()
+	local next_set = self:pick_next()
+	if next_set == nil then
+		return
+	end
+
+	local graph = self.weather_graph[GROUP]
+	local least = math.min(graph.weather_length_hours_min, graph.weather_length_hours_max)
+	local most = math.max(graph.weather_length_hours_min, graph.weather_length_hours_max)
+	local hours = least + (most - least) * math.random()
+
+	self.storage.current = next_set
+	self.storage.next_change = self.storage.time_minutes + math.floor(hours * 60 + 0.5)
+	-- Unforced, the engine blends the set in over the hour after the current one
+	level.set_weather(next_set, self.force_once)
+	self.force_once = false
+end
+
+-- What is left of a playing effect, for the save
+function NewWeatherManager:remember_effect()
+	if level.is_wfx_playing() then
+		self.storage.wfx_section = level.get_weather()
+		self.storage.wfx_left = level.get_wfx_time()
+	else
+		self.storage.wfx_section = nil
+		self.storage.wfx_left = 0
+	end
+end
+
+function NewWeatherManager:restore()
+	self.loaded = true
+
+	local saved = GetStorageVar(STORAGE_KEY, self.storage)
+	if type(saved) == "table" then
+		self.storage = saved
+	end
+	self.storage.time_minutes = self.storage.time_minutes or 0
+	self.storage.next_change = self.storage.next_change or 0
+	if not self:has_set(self.storage.current) then
+		-- Nothing saved yet, or a set the config no longer has
+		self.storage.current = nil
+	end
+
+	if self.indoor then
+		level.set_weather(self.indoor, true)
+	elseif self.storage.current then
+		level.set_weather(self.storage.current, true)
+	else
+		self.force_once = true
+		self:change()
+	end
+
+	if self.blowout and self.storage.wfx_section == self.blowout and (self.storage.wfx_left or 0) > 0 then
+		level.start_weather_fx_from_time(self.blowout, self.storage.wfx_left)
+	end
+end
+
+function NewWeatherManager:update()
+	if not db.actor then
+		return
+	end
+	if not self.loaded then
+		self:restore()
+	end
+	if self.indoor then
+		return
+	end
+
+	local minute = level.get_time_hours() * 60 + level.get_time_minutes()
+	if minute == self.storage.last_minute then
+		return
+	end
+	if self.storage.last_minute ~= nil then
+		-- By the clock, so a night slept through counts in full
+		self.storage.time_minutes = self.storage.time_minutes + (minute - self.storage.last_minute) % DAY_MINUTES
+	end
+	self.storage.last_minute = minute
+	self:tick()
+end
+
+-- A cycle the config does not list was put on by hand (the console's set_weather): it stays, past a change of the hour
+-- and a sleep too, until a listed one is put on or a save is loaded
+function NewWeatherManager:is_held()
+	local cycle = level.get_weather()
+	return self.storage.current ~= nil and cycle ~= nil and cycle ~= "" and cycle ~= self.storage.current and not self:has_set(cycle)
+end
+
+function NewWeatherManager:tick()
+	self:remember_effect()
+	if level.is_wfx_playing() then
+		-- Nothing changes under a blowout
+		return
+	end
+	if self:is_held() then
+		return
+	end
+	if self.storage.current == nil or self.storage.time_minutes >= self.storage.next_change then
+		self:change()
+	end
+end
+
+-- Called by the surge manager when a surge starts
+function NewWeatherManager:play_blowout()
+	if self.blowout == nil then
+		return false
+	end
+	local started = level.set_weather_fx(self.blowout)
+	self:remember_effect()
+	return started
+end
+
+-- After a sleep or a surge: the next set comes at once, with no blend
+function NewWeatherManager:forced_weather_change()
+	self.force_once = true
+	self.storage.next_change = self.storage.time_minutes
+end
+
+function NewWeatherManager:get_weather_fx()
+	return self.weather_fx
+end
+
+function NewWeatherManager:store()
+	if not self.loaded then
+		-- Saved before the first update: what is in the save already stays
+		return
+	end
+	self:remember_effect()
+	SetStorageVar(STORAGE_KEY, self.storage)
+end
+
+function NewWeatherManager:save(F)
+	self:store()
+end
+
+function NewWeatherManager:save_state(m_data)
+	self:store()
+end
+
+function NewWeatherManager:Serialize(F)
+	if F:IsSave() then
+		self:store()
+	end
+end
+
+function NewWeatherManager:Serialize_state(m_data)
+	if m_data:IsSave() then
+		self:store()
+	end
+end
+
+function NewWeatherManager:load(F)
+end
+
+function NewWeatherManager:load_state(m_data)
+end
+
+function NewWeatherManager:select_weather(now)
+end
+
+function NewWeatherManager:reset()
+end
+
+function NewWeatherManager:finalize()
+end

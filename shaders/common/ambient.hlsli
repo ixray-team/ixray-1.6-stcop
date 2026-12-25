@@ -1,7 +1,7 @@
 #ifndef SHARED_AMBIENT_HLSLI
 #define SHARED_AMBIENT_HLSLI
 
-// Ambient light and fog. As common\lighting.hlsli, by name: m_invV, L_hemi_color, L_sky_color, L_ambient, fog_params,
+// Ambient light and fog. As common\lighting.hlsli, by name: m_invV, L_hemi_color, L_sky_color, sky_weather, L_ambient, fog_params,
 // fog_color, env_s0, env_s1, sky_s0, sky_s1, s_env_fwd, smp_linear, s_material, smp_material, LUMINANCE_VECTOR
 
 //fitted for height-correlated smith
@@ -56,9 +56,9 @@ float3 CompureDiffuseIrradance(float3 N, float3 Hemi)
 
 #ifdef USE_DIFFUSE_SKY_COLOR
 	#ifdef USE_BGRA_SKYCOLOR
-		Irradance *= L_sky_color.zyx;
+		Irradance *= sky_weather.zyx;
 	#else
-		Irradance *= L_sky_color.xyz;
+		Irradance *= sky_weather.xyz;
 	#endif
 #else
 	Irradance *= L_hemi_color.xyz;

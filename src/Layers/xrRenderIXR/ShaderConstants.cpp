@@ -129,26 +129,64 @@ void CShaderConstants::UpdateFrame()
 		const CEnvironment& Weather = g_pGamePersistent->Environment();
 		float Cube = AmbientCubeUnknown;
 
-		if (Weather.Current[0] && Weather.Current[1])
+		if (Weather.Shown[0] && Weather.Shown[1])
 		{
-			const float From = static_cast<const dxEnvDescriptorRender*>(&*Weather.Current[0]->m_pDescriptor)->AmbientLevel;
-			const float To = static_cast<const dxEnvDescriptorRender*>(&*Weather.Current[1]->m_pDescriptor)->AmbientLevel;
+			const float From = static_cast<const dxEnvDescriptorRender*>(&*Weather.Shown[0]->m_pDescriptor)->AmbientLevel;
+			const float To = static_cast<const dxEnvDescriptorRender*>(&*Weather.Shown[1]->m_pDescriptor)->AmbientLevel;
 			Cube = From + (To - From) * Env.weight;
 		}
 
 		const bool IsClassic = ps_r_shading_quality == 0;
 		const float FogScale = IsClassic ? ps_r1_fog_luminance : 1.f;
-		Frame.fog_color.set(Env.fog_color.x * FogScale, Env.fog_color.y * FogScale, Env.fog_color.z * FogScale, 0);
 		const float BakedSunScale = IsClassic ? 1.f : ps_r2_sun_lumscale * 0.5f;
 		const float BakedHemiScale = (IsClassic ? 1.f : ps_r2_sun_lumscale_hemi * 2.f * Cube) * Env.m_fAmbientScale;
 		const float BakedAmbientScale = (IsClassic ? 1.f : ps_r2_sun_lumscale_amb) * Env.m_fAmbientScale;
 		const float BakedSkyScale = IsClassic ? 1.f : 1.2f;
+		// The far fog and the sky's light on the level are of the sky and the clouds that are drawn
+		ProceduralSky& Sky = RImplementation.Sky;
+		CloudLayer& Clouds = RImplementation.Clouds;
+		LightUnits& Units = RImplementation.Units;
+		Sky.Prepare();
+		Clouds.Prepare(Sun);
+		Units.Settle({ Env.hemi_color.x * BakedHemiScale, Env.hemi_color.y * BakedHemiScale, Env.hemi_color.z * BakedHemiScale },
+			{ Env.ambient.x * BakedAmbientScale, Env.ambient.y * BakedAmbientScale, Env.ambient.z * BakedAmbientScale });
+		Frame.fog_color.set(Units.FogColour.x * FogScale, Units.FogColour.y * FogScale, Units.FogColour.z * FogScale, 0);
 		Frame.L_sun_color.set(Env.sun_color.x * BakedSunScale, Env.sun_color.y * BakedSunScale, Env.sun_color.z * BakedSunScale, 0);
 		Frame.L_ambient.set(Env.ambient.x * BakedAmbientScale, Env.ambient.y * BakedAmbientScale, Env.ambient.z * BakedAmbientScale, Env.weight);
 		// w is how far the sky has blended from the last weather's to the next one's, as every shader that mirrors
 		// the sky reads it
-		Frame.L_hemi_color.set(Env.hemi_color.x * BakedHemiScale, Env.hemi_color.y * BakedHemiScale, Env.hemi_color.z * BakedHemiScale, Env.weight);
+		Frame.L_hemi_color.set(Units.Hemi.x, Units.Hemi.y, Units.Hemi.z, Env.weight);
 		Frame.L_sky_color.set(Env.sky_color.x * BakedSkyScale, Env.sky_color.y * BakedSkyScale, Env.sky_color.z * BakedSkyScale, Env.sky_rotation);
+
+		// The procedural sky's cube, which stands for the weather's two, has its colour and its turn in it
+		Frame.sky_sun = Sky.Sun;
+		Frame.sky_air = Sky.Air;
+		Frame.sky_weather = Frame.L_sky_color;
+		Sky.LightDisc(Clouds);
+		Frame.sky_disc_high = Sky.DiscHigh;
+		Frame.sky_disc_low = Sky.DiscLow;
+
+		Frame.cloud_layer = Clouds.Layer;
+		Frame.cloud_drift = Clouds.Drift;
+		Frame.cloud_weather = Clouds.Weather;
+		Frame.cloud_shade = Clouds.Shade;
+		Frame.cloud_shade_map = Clouds.ShadeMap;
+		Frame.cloud_sky = Clouds.SkyLight;
+		Frame.cloud_sun = Clouds.SunHigh;
+		Frame.cloud_sun_low = Clouds.SunLow;
+		Frame.cloud_air = Clouds.AirLight;
+		Frame.cloud_sun_way = Clouds.SunWay;
+		Frame.cloud_dome_new = Clouds.DomeNew;
+		Frame.cloud_dome_old = Clouds.DomeOld;
+		Frame.cloud_dome_last = Clouds.DomeLast;
+		Frame.cloud_march = Clouds.MarchBy();
+		Frame.cloud_light = Clouds.Parts;
+
+		if (Sky.IsActive())
+		{
+			Frame.L_sky_color.set(1.0f, 1.0f, 1.0f, 0.0f);
+		}
+
 		Frame.water_intensity.set(Env.m_fWaterIntensity, Env.m_fWaterIntensity, Env.m_fWaterIntensity, 0);
 		Frame.sun_shafts_intensity.set(Env.m_fSunShaftsIntensity, Env.m_fSunShaftsIntensity, Env.m_fSunShaftsIntensity, g_SunShaftsFalloff);
 		// z: how far the streaks of rain have run down the walls, faster in heavier rain

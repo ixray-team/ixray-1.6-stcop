@@ -68,5 +68,6 @@ void CBlender_Particle::Compile	(CBlender_Compile& C)
 	C.r_Pass("r1_particle", oBlend.IDselected < 2 ? "r1_particle_lit" : "r1_particle", oBlend.IDselected == 0, true, oBlend.IDselected == 0, oBlend.IDselected != 0, src[oBlend.IDselected], dst[oBlend.IDselected], true, oBlend.IDselected == 0 ? 200 : 0);
 	r1_tex(C, "s_base", C.L_textures[0], !!oClamp.value);
 	C.r_dx10Texture("s_position", "$user$position");
+	C.r_dx10Texture("s_vfog", "$user$vfog_integrated");
 	C.r_End();
 }

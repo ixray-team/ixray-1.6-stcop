@@ -538,6 +538,53 @@ void CEnvDescriptor::load	(CEnvironment& environment, CInifile& config, const ch
 	config.r_float_nullable(identifier,"water_intensity", m_fWaterIntensity);
 	config.r_float_nullable(identifier,"ambient_scale", m_fAmbientScale);
 
+	const auto ReadWithin = [&](const char* Name, float Default, float Least, float Most)
+	{
+		float Value = Default;
+		config.r_float_nullable(identifier, Name, Value);
+		return std::isfinite(Value) ? std::clamp(Value, Least, Most) : Default;
+	};
+	// A section from before the clouds is overcast if it rains or thunders. Its sun is dim already, so the clouds leave
+	// a third of it, as the old mask of their shadow did
+	const bool IsOvercast = rain_density > 0.01f || tb_id.size();
+	CloudCover = ReadWithin("cloud_cover", IsOvercast ? 0.9f : 0.45f, 0.0f, 1.0f);
+	CloudShadow = ReadWithin("cloud_shadow", IsOvercast ? 0.7f : 1.0f, 0.0f, 1.0f);
+	CloudDensity = ReadWithin("cloud_density", 1.0f, 0.0f, 4.0f);
+	CloudBase = ReadWithin("cloud_base", 700.0f, 200.0f, 4000.0f);
+	CloudThickness = ReadWithin("cloud_thickness", 1200.0f, 200.0f, 4000.0f);
+	CloudSpeed = ReadWithin("cloud_speed", 10.0f, 0.0f, 100.0f);
+	CloudSun = ReadWithin("cloud_sun", 1.0f, 0.0f, 4.0f);
+	CloudScattering = ReadWithin("cloud_scattering", 1.0f, 0.0f, 4.0f);
+	CloudAmbient = ReadWithin("cloud_ambient", 1.0f, 0.0f, 4.0f);
+	CloudHaze = ReadWithin("cloud_haze", CloudHazeDefault, 0.0f, 2.0f);
+	SkyHaze = ReadWithin("sky_haze", 1.0f, 0.0f, 10.0f);
+	SkyCubemap = ReadWithin("sky_cubemap", 0.0f, 0.0f, 1.0f);
+
+	if (config.line_exist(identifier, "luminary"))
+	{
+		const char* const Name = config.r_string(identifier, "luminary");
+		const bool IsMoon = !xr_stricmp(Name, "moon");
+
+		if (!IsMoon && xr_stricmp(Name, "sun"))
+		{
+			Msg("! Weather %s, [%s]: luminary is sun or moon, not %s", config.fname(), identifier, Name);
+		}
+
+		Luminary = IsMoon ? EnvLuminary::Moon : EnvLuminary::Sun;
+	}
+
+	const auto ReadPlace = [&](const char* Name, std::optional<float>& Value, float Least, float Most)
+	{
+		if (config.line_exist(identifier, Name))
+		{
+			Value = ReadWithin(Name, 0.0f, Least, Most);
+		}
+	};
+	ReadPlace("sun_height", SunHeight, -90.0f, 90.0f);
+	ReadPlace("moon_height", MoonHeight, -90.0f, 90.0f);
+	ReadPlace("moon_azimuth", MoonAzimuth, -360.0f, 360.0f);
+	config.r_fvector3_nullable(identifier, "cloud_tint", CloudTint);
+
 	C_CHECK(clouds_color);
 	C_CHECK(sky_color);
 	C_CHECK(fog_color);
@@ -545,6 +592,7 @@ void CEnvDescriptor::load	(CEnvironment& environment, CInifile& config, const ch
 	C_CHECK(ambient);
 	C_CHECK(hemi_color);
 	C_CHECK(sun_color);
+	C_CHECK(CloudTint);
 }
 
 void CEnvDescriptor::on_device_create	()
@@ -741,6 +789,20 @@ void CEnvDescriptorMixer::lerp	(CEnvironment* Env, CEnvDescriptor& A, CEnvDescri
 	WindLeaves = std::lerp(A.WindLeaves, B.WindLeaves, f);
 	WindDust = std::lerp(A.WindDust, B.WindDust, f);
 	WindDustOpacity = std::lerp(A.WindDustOpacity, B.WindDustOpacity, f);
+
+	CloudCover = std::lerp(A.CloudCover, B.CloudCover, f);
+	CloudDensity = std::lerp(A.CloudDensity, B.CloudDensity, f);
+	CloudBase = std::lerp(A.CloudBase, B.CloudBase, f);
+	CloudThickness = std::lerp(A.CloudThickness, B.CloudThickness, f);
+	CloudSpeed = std::lerp(A.CloudSpeed, B.CloudSpeed, f);
+	CloudShadow = std::lerp(A.CloudShadow, B.CloudShadow, f);
+	SkyHaze = std::lerp(A.SkyHaze, B.SkyHaze, f);
+	CloudSun = std::lerp(A.CloudSun, B.CloudSun, f);
+	CloudScattering = std::lerp(A.CloudScattering, B.CloudScattering, f);
+	CloudAmbient = std::lerp(A.CloudAmbient, B.CloudAmbient, f);
+	CloudHaze = std::lerp(A.CloudHaze, B.CloudHaze, f);
+	SkyCubemap = std::lerp(A.SkyCubemap, B.SkyCubemap, f);
+	CloudTint.lerp(A.CloudTint, B.CloudTint, f);
 
 	m_fSunShaftsIntensity	=	fi*A.m_fSunShaftsIntensity + f*B.m_fSunShaftsIntensity;
 	m_fWaterIntensity		=	fi*A.m_fWaterIntensity + f*B.m_fWaterIntensity;
@@ -1130,6 +1192,19 @@ void EnvLook::Read(const CEnvDescriptor& Source)
 	WindVelocity = Source.wind_velocity;
 	WindDirection = Source.wind_direction;
 	SunShafts = Source.m_fSunShaftsIntensity;
+	CloudCover = Source.CloudCover;
+	CloudDensity = Source.CloudDensity;
+	CloudBase = Source.CloudBase;
+	CloudThickness = Source.CloudThickness;
+	CloudSpeed = Source.CloudSpeed;
+	CloudShadow = Source.CloudShadow;
+	SkyHaze = Source.SkyHaze;
+	CloudSun = Source.CloudSun;
+	CloudScattering = Source.CloudScattering;
+	CloudAmbient = Source.CloudAmbient;
+	CloudHaze = Source.CloudHaze;
+	SkyCubemap = Source.SkyCubemap;
+	CloudTint = Source.CloudTint;
 }
 
 void EnvLook::Write(CEnvDescriptor& Target) const
@@ -1148,6 +1223,19 @@ void EnvLook::Write(CEnvDescriptor& Target) const
 	Target.wind_velocity = WindVelocity;
 	Target.wind_direction = WindDirection;
 	Target.m_fSunShaftsIntensity = SunShafts;
+	Target.CloudCover = CloudCover;
+	Target.CloudDensity = CloudDensity;
+	Target.CloudBase = CloudBase;
+	Target.CloudThickness = CloudThickness;
+	Target.CloudSpeed = CloudSpeed;
+	Target.CloudShadow = CloudShadow;
+	Target.SkyHaze = SkyHaze;
+	Target.CloudSun = CloudSun;
+	Target.CloudScattering = CloudScattering;
+	Target.CloudAmbient = CloudAmbient;
+	Target.CloudHaze = CloudHaze;
+	Target.SkyCubemap = SkyCubemap;
+	Target.CloudTint = CloudTint;
 }
 
 void EnvLook::Mix(const CEnvDescriptor& A, const CEnvDescriptor& B, float Weight)
@@ -1177,4 +1265,17 @@ void EnvLook::Lerp(const EnvLook& A, const EnvLook& B, float Weight)
 	WindVelocity = Rest * A.WindVelocity + Weight * B.WindVelocity;
 	WindDirection = Rest * A.WindDirection + Weight * B.WindDirection;
 	SunShafts = Rest * A.SunShafts + Weight * B.SunShafts;
+	CloudCover = Rest * A.CloudCover + Weight * B.CloudCover;
+	CloudDensity = Rest * A.CloudDensity + Weight * B.CloudDensity;
+	CloudBase = Rest * A.CloudBase + Weight * B.CloudBase;
+	CloudThickness = Rest * A.CloudThickness + Weight * B.CloudThickness;
+	CloudSpeed = Rest * A.CloudSpeed + Weight * B.CloudSpeed;
+	CloudShadow = Rest * A.CloudShadow + Weight * B.CloudShadow;
+	SkyHaze = Rest * A.SkyHaze + Weight * B.SkyHaze;
+	CloudSun = Rest * A.CloudSun + Weight * B.CloudSun;
+	CloudScattering = Rest * A.CloudScattering + Weight * B.CloudScattering;
+	CloudAmbient = Rest * A.CloudAmbient + Weight * B.CloudAmbient;
+	CloudHaze = Rest * A.CloudHaze + Weight * B.CloudHaze;
+	SkyCubemap = Rest * A.SkyCubemap + Weight * B.SkyCubemap;
+	CloudTint.lerp(A.CloudTint, B.CloudTint, Weight);
 }

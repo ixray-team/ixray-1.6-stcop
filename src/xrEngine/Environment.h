@@ -119,6 +119,14 @@ public:
 	inline  SSndChannelVec&	get_snd_channels() { return m_sound_channels; }
 };
 
+// What lights the level in a section of the weather: the sun and the moon are one light
+enum class EnvLuminary : u8
+{
+	Unset, // the sun; in a weather effect what its cycle has
+	Sun,
+	Moon
+};
+
 class ENGINE_API	CEnvDescriptor
 {
 public:
@@ -186,6 +194,35 @@ public:
 	float				trees_rotation;
 	Fvector3			trees_wave;
 
+	// The volumetric clouds of r_clouds 1: the share of the sky they cover, times what they take of the light, the height
+	// of their base over the world's zero and their thickness in metres, how fast the wind carries them in m/s, how much
+	// of their shadow is laid and the tint of their light
+	float CloudCover = 0.45f;
+	float CloudDensity = 1.0f;
+	float CloudBase = 700.0f;
+	float CloudThickness = 1200.0f;
+	float CloudSpeed = 10.0f;
+	float CloudShadow = 1.0f;
+	Fvector3 CloudTint = { 1.0f, 1.0f, 1.0f };
+	// Times the light on them of the sun that comes to the eye by one turn, by many, and of the sky and the ground
+	float CloudSun = 1.0f;
+	float CloudScattering = 1.0f;
+	float CloudAmbient = 1.0f;
+	// How much thicker than it is the air between them and the eye is made, for the distance to show
+	static constexpr float CloudHazeDefault = 0.35f;
+	float CloudHaze = CloudHazeDefault;
+	// Times the aerosol of the procedural sky
+	float SkyHaze = 1.0f;
+	// How much of the section's own cubemap is mixed into the procedural sky
+	float SkyCubemap = 0.0f;
+
+	// Which light the section has and where it stands, degrees: over the horizon, under it below 0, and round the world
+	// from +Z (0) to +X (90). What is not set goes by the hour
+	EnvLuminary Luminary = EnvLuminary::Unset;
+	std::optional<float> SunHeight;
+	std::optional<float> MoonHeight;
+	std::optional<float> MoonAzimuth;
+
 //	int					lens_flare_id;
 //	int					tb_id;
 	shared_str			lens_flare_id;
@@ -224,6 +261,21 @@ public:
 
 	float				fog_near;		
 	float				fog_far;		
+	// The way to the sun as the sky shows it: under the horizon at night, where sun_dir, which the shadows are cast
+	// by, is held above it. A flash of lightning leaves it alone
+	Fvector3			SkySun = { 0.0f, 1.0f, 0.0f };
+	// sun_color before a flash of lightning is added to it
+	Fvector3			SkySunColor = { 0.0f, 0.0f, 0.0f };
+	// The same without the fade by the horizon, which is there for the shadows: the sun's disc and the clouds, which the
+	// sun lights longer than the ground, go out by the air instead. The moon's is SkySunColor
+	Fvector3			HighSunColor = { 0.0f, 0.0f, 0.0f };
+	// sun_dir and sky_color before a flash turns the one to its bolt and brightens the other
+	Fvector3			SteadySunDir = { 0.0f, -1.0f, 0.0f };
+	Fvector3			SteadySkyColor = { 0.0f, 0.0f, 0.0f };
+	// sun_dir and sun_color are the moon's
+	bool IsMoon = false;
+	// The way to the moon as it is seen: under the horizon too, where sun_dir is held above it
+	Fvector3			MoonWay = { 0.0f, 1.0f, 0.0f };
 public:
 						CEnvDescriptorMixer	(shared_str const& identifier);
 	 void lerp			(CEnvironment* parent, CEnvDescriptor& A, CEnvDescriptor& B, float f, CEnvModifier& M, float m_power);
@@ -236,11 +288,31 @@ struct ENGINE_API EnvLook
 	Fvector3 SkyColor, FogColor, Ambient, SunColor;
 	Fvector4 HemiColor, CloudsColor;
 	float SkyRotation, FarPlane, FogDensity, FogDistance, RainDensity, WindVelocity, WindDirection, SunShafts;
+	float CloudCover, CloudDensity, CloudBase, CloudThickness, CloudSpeed, CloudShadow, SkyHaze;
+	float CloudSun, CloudScattering, CloudAmbient, CloudHaze, SkyCubemap;
+	Fvector3 CloudTint;
 
 	void Read(const CEnvDescriptor& Source);
 	void Write(CEnvDescriptor& Target) const;
 	void Mix(const CEnvDescriptor& A, const CEnvDescriptor& B, float Weight);
 	void Lerp(const EnvLook& A, const EnvLook& B, float Weight);
+};
+
+// The light of the frame as the renderer made it out of the weather, for the weather's editor: linear, 1 is a white surface
+// that faces the noon sun of clear weather. docs/engine/light-units.md
+struct EnvLightLevels
+{
+	// Of the sun or the moon: on the ground in the open, over the clouds, and the share they let through on the whole
+	float Sun = 0.0f;
+	float SunOver = 0.0f;
+	float SunThrough = 1.0f;
+	// The mean of the sky with its clouds, what it lights a white level surface in the open by, and the far fog
+	float Sky = 0.0f;
+	float Ambient = 0.0f;
+	float Fog = 0.0f;
+	float Cloudiness = 0.0f;
+	// How much of it is by the one unit, the rest as the weather has it
+	float Share = 0.0f;
 };
 
 enum EnvOverrideBit : u32
@@ -302,10 +374,23 @@ private:
 	void					SelectEnv		(EnvVec* envs, CEnvDescriptor*& e, float tm);
 
 	void					calculate_dynamic_sun_dir(float Time);
+	// Where the sky has the sun, radians
+	struct SkyPlace
+	{
+		float Heading = 0.0f;
+		float Height = 0.0f;
+	};
+
+	std::optional<SkyPlace>	PlaceLuminary(float Time, float Weight, bool IsDynamic);
+	void					UpdateSkySun(float Time, bool IsDynamic, const std::optional<SkyPlace>& Placed);
 	void					HoldOverride(CEnvDescriptor* E0, CEnvDescriptor* E1);
 	void					ApplyOverride();
 public:
 	void SetEnvDesc(const char* weather_section, CEnvDescriptor*& e);
+	// The section that says what lights the level in this one: itself, or in a weather effect that has no word on it the
+	// cycle's
+	const CEnvDescriptor& LitBy(const CEnvDescriptor& Section) const;
+	bool IsMoonOf(const CEnvDescriptor& Section) const { return LitBy(Section).Luminary == EnvLuminary::Moon; }
 
 	static bool sort_env_pred	(const CEnvDescriptor* x, const CEnvDescriptor* y)
 	{	return x->exec_time < y->exec_time;	}
@@ -337,6 +422,7 @@ public:
 	CEnvDescriptor*			Shown[2] = { nullptr, nullptr };
 	CEnvDescriptor*			Held[2] = { nullptr, nullptr };
 	EnvOverride				Override;
+	EnvLightLevels			Levels;
 	bool					IsOverridden() const;
 
 	bool					bWFX;

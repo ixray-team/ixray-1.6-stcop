@@ -321,6 +321,10 @@ public:
 	void Resolve(GfxCmdList& Cmd, IRHISurface* Ids, IRHISurface* Depth, IRHISurface* Surface, IRHISurface* Thin);
 	// r_debug_view wind: this frame's wind at every pixel's place over Colour, Depth the frame's depth
 	void DrawWind(GfxCmdList& Cmd, IRHISurface* Depth, IRHISurface* Colour);
+	// The wind around the eye as last composed (scene_grass_wind: a texel a metre, xy m/s along x and z), for what reads
+	// it past the grass (the froxel fog). Place: xy the world's xz at its corner, zw the global wind it was composed
+	// from. Null where none was composed on this level or the readers do not load it
+	nri::Descriptor* WindMap(Fvector4& Place);
 	// The leaves and the dust the wind carries around the eye, moved in this frame's wind and drawn blended into the
 	// scene's colour: none where the wind's textures are not read or both amounts are 0
 	void DrawDebris(GfxCmdList& Cmd);

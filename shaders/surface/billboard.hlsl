@@ -70,6 +70,20 @@ float4 shade_entry(surface_vertex input, surface_data surface)
 #ifdef USE_SURFACE_CLASSIC
     float4 color = float4(surface_plain(surface.base.rgb, surface), surface.base.a * input.light.w);
 #else
+#if defined(USE_VFOG) && !defined(SURFACE_REFLECTION_FACE)
+    // Behind the froxel fog as anything that blends: one that covers takes the air's light in front of it, one that is
+    // added keeps what the air leaves of it. By the weather's own fog colour far smoke stood out of the air
+    [branch] if (VFOG_DRAWN) {
+        float4 seen = float4(surface_plain(surface.base.rgb, surface), pow(max(surface.base.a, 0.0f), 2.2f));
+#if SURFACE_LIGHT(FEATURE_SET) == SurfaceLight_Environment
+        seen.rgb = vfog_shade(seen.rgb, input);
+#else
+        seen.rgb *= vfog_left(input.position_proj.xy, input.position_world);
+#endif
+        clip(seen.a - 0.01f / 255.0f);
+        return seen;
+    }
+#endif
     // As the frame that shades a pixel once fogs a particle, by its distance from the eye: one that is added is
     // thinned in its colour and in its share, one that covers goes to the fog's colour. Thinned in its share alone,
     // a glowing gas in a fog stayed several times too bright

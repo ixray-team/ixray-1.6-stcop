@@ -271,6 +271,17 @@ void CLensFlare::OnFrame(shared_str id)
 	R_ASSERT		( _valid(g_pGamePersistent->Environment().CurrentEnv->sun_dir) );
 	// The sun and its glare stand where the renderer lights from
 	vSunDir.mul		(::Render->SunDirection(),-1);
+	float Risen = 1.0f;
+
+	// The moon stands where it is, under the horizon too, and its sprite comes out of it as it rises
+	if (const CEnvDescriptorMixer& Env = *g_pGamePersistent->Environment().CurrentEnv; Env.IsMoon)
+	{
+		constexpr float Under = -0.02f;
+		constexpr float Over = 0.03f;
+		vSunDir = Env.MoonWay;
+		Risen = clampr((vSunDir.y - Under) / (Over - Under), 0.0f, 1.0f);
+	}
+
 	R_ASSERT		( _valid(vSunDir) );
 
 	// color
@@ -283,6 +294,15 @@ void CLensFlare::OnFrame(shared_str id)
         pIni = pSettings;
 
     CLensFlareDescriptor* desc = id.size() ? g_pGamePersistent->Environment().add_flare(m_Palette, id, pIni) : nullptr;
+
+	// The sun and the moon change places at once: neither fades where the other stands
+	if (IsMoon != g_pGamePersistent->Environment().CurrentEnv->IsMoon)
+	{
+		IsMoon = !IsMoon;
+		m_Current = desc;
+		m_State = lfsShow;
+		m_StateBlend = 0.0f;
+	}
 
 //	LFState			previous_state = m_State;
 	switch(m_State){
@@ -304,7 +324,9 @@ void CLensFlare::OnFrame(shared_str id)
 //	Msg				("%6d : [%s] -> [%s]", Device.dwFrame, state_to_string(previous_state), state_to_string(m_State));
 	clamp(m_StateBlend,0.f,1.f);
 
-	if ((m_Current==0)||(LightColor.magnitude_rgb()==0.f)){bRender=false; return;}
+	SourceShare = m_StateBlend * Risen;
+
+	if ((m_Current==0)||(LightColor.magnitude_rgb()==0.f)||!(Risen > 0.0f)){bRender=false; return;}
 
 	//
 	// Compute center and axis of flares

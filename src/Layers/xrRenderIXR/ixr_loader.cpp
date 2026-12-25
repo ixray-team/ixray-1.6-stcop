@@ -183,6 +183,8 @@ void CRender::level_Load(IReader* fs)
 	ResetSunShadowCache();
 	HeightfieldShadows.Destroy();
 	VFog.Destroy();
+	Sky.Destroy();
+	Clouds.Destroy();
 
 	if (Target)
 	{
@@ -526,6 +528,8 @@ void CRender::level_Unload()
 	ResetSunShadowCache();
 	HeightfieldShadows.Destroy();
 	VFog.Destroy();
+	Sky.Destroy();
+	Clouds.Destroy();
 	if (0==g_pGameLevel)		return;
 	if (!GraphMain.b_loaded)
 	{

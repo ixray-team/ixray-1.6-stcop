@@ -52,6 +52,7 @@ enum class EVideoSetting : u32
 	ShadowQuality,
 	Pcss,
 	VolumetricQuality,
+	CloudQuality,
 	OcclusionQuality,
 	ScreenSpaceQuality,
 	ReflectionQuality,

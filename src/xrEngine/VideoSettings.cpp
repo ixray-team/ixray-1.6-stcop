@@ -130,6 +130,8 @@ namespace
 		{ "r_shadow_quality", OffToUltra, 3, 0b01111, EApply::Recompile, true },
 		{ "r_pcss", OffOn, 0, All, EApply::Recompile, true },
 		{ "r_volumetric_quality", OffToUltra, 2, All, EApply::Recompile, true },
+		// The maps of r_clouds: their sizes and the steps of a ray
+		{ "r_cloud_quality", LowToUltra, 2, All, EApply::Live, true },
 		{ "r_occlusion_quality", OffToHigh, 2, 0b0111, EApply::Recompile, true },
 		{ "r_screen_space_quality", LowHigh, 0, All, EApply::Recompile, true },
 		// low the sky alone; medium the cube around the eye (r_offscreen_reflection_quality); high the screen traced with
@@ -395,7 +397,7 @@ namespace
 		// Low shading is baked: no cascades, no lamp shadows, no screen-space passes, no bloom
 		if (Get(ShadingQuality) == 0)
 		{
-			for (const EVideoSetting Setting : { ShadowQuality, Pcss, VolumetricQuality, OcclusionQuality, GeometryQuality, StreamingPriority,
+			for (const EVideoSetting Setting : { ShadowQuality, Pcss, VolumetricQuality, CloudQuality, OcclusionQuality, GeometryQuality, StreamingPriority,
 				MotionVectorsQuality, PostProcessingQuality })
 			{
 				Force(Setting, 0, EReason::Shading);

@@ -54,7 +54,7 @@ function on_game_start()
 			end)
 			
 			for i, data in ipairs(data.weather_sections) do
-				_ref.register_option("st_weather_group_"..tostring(weather_group), tostring(weather_group).."_group_"..tostring(data.section).."_prob", "st_weather_group_preset_"..tostring(data.section), _ref.track_bar(math.ceil(data.chance * 100), 1, 100, 1, true), function (group, name, value) 
+				_ref.register_option("st_weather_group_"..tostring(weather_group), tostring(weather_group).."_group_"..tostring(data.section).."_prob", "st_weather_group_preset_"..tostring(data.section), _ref.track_bar(math.floor(data.chance * 100 + 0.5), 1, 100, 1, true), function (group, name, value) 
 					delayed_action(function () 
 						if level_weathers.get_weather_manager() then
 							for w_i, w_v in ipairs(level_weathers.get_weather_manager().weather_graph[weather_group].weather_sections) do

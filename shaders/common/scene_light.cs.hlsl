@@ -49,6 +49,7 @@ SamplerComparisonState smp_smap : register(s5);
 #endif
 #include "common\surface_options_fixed.hlsli"
 #include "common\surface_light.hlsli"
+#include "common\sky_cube_way.hlsli"
 
 // Without the screen trace the cube around the eye is marched from the point (r_reflection_quality low)
 #if defined(USE_OFFSCREEN_REFLECTIONS) && !defined(USE_SURFACE_REFLECTIONS)
@@ -123,9 +124,7 @@ void main(uint3 group_id : SV_GroupID, uint3 inside : SV_GroupThreadID)
     float3 outward = lets_through ? (is_turned ? -shadowed.normal : shadowed.normal) : seen_normal(pixel, seen_depth, position);
     float2 cascade = surface_sun_shadow(position, outward);
     sun_reach = lerp(1.0f, cascade.x, cascade.y);
-#ifdef USE_SURFACE_SUNMASK
-    sun_colour *= 0.25f + 0.75f * s_sunmask.SampleLevel(smp_linear, mul(m_sunmask, float4(position, 1.0f)).xy, 0.0f).w;
-#endif
+    sun_colour *= surface_cloud_share(position);
 #endif
     scene_surface surface = scene_surface_unpack(packed);
     float3 to_eye = normalize(eye_position - position);
@@ -271,9 +270,10 @@ void main(uint3 group_id : SV_GroupID, uint3 inside : SV_GroupThreadID)
         // The sky blurred by the roughness, as far as it reaches the point
         float sky_width, sky_height, sky_levels;
         g_sky0.GetDimensions(0, sky_width, sky_height, sky_levels);
-        float3 away = reflect(-to_eye, surface.normal);
         float sky_lod = (sky_levels - 1.0f) * thin.roughness * (1.7f - 0.7f * thin.roughness);
-        float3 sky = lerp(g_sky0.SampleLevel(smp_rtlinear, away, sky_lod).rgb, g_sky1.SampleLevel(smp_rtlinear, away, sky_lod).rgb, L_hemi_color.w) * L_sky_color.rgb;
+        float3 away = reflect(-to_eye, surface.normal);
+        float3 sky_way = sky_cube_way(away, exp2(sky_lod) / sky_width);
+        float3 sky = lerp(g_sky0.SampleLevel(smp_rtlinear, sky_way, sky_lod).rgb, g_sky1.SampleLevel(smp_rtlinear, sky_way, sky_lod).rgb, L_hemi_color.w) * L_sky_color.rgb;
         float4 around_eye = 0.0f;
         float around_eye_open = 0.0f;
 #ifdef USE_OFFSCREEN_REFLECTIONS

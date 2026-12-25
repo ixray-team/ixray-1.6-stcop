@@ -22,6 +22,10 @@ c common\scene_sky_tint
 c common\scene_tiles
 c common\scene_tiles TILES_RESET=1
 c common\scene_wind_debris
+c cloud_cover
+c cloud_dome
+c cloud_noise
+c cloud_shadow
 c decal_layer
 c depth_pyramid
 c gtao_filter
@@ -31,6 +35,8 @@ c mirror_ibl
 c mirror_ibl MIRROR_IBL_BOX=1
 c mirror_ibl MIRROR_IBL_FILTERED=1
 c skin
+c sky_cube
+c sky_view
 c sslr_filter
 c sslr_hiz_reduce
 c sslr_render
@@ -39,6 +45,7 @@ c vfog_depth
 c vfog_inject
 c vfog_integrate
 c vfog_lobes
+c vfog_spread
 p accum_volumetric_sun
 p bloom_downsample
 p bloom_downsample USE_GAMMA_FIX=
@@ -47,6 +54,7 @@ p bloom_lum_copy
 p bloom_lum_downsample
 p bloom_upsample
 p chromatic_aberration
+p cloud_sky
 p clouds
 p combine_2
 p combine_mblur
@@ -88,6 +96,7 @@ p dof_focus
 p dof_tiles
 p dof_tiles DOF_TILE_DILATE=1
 p effector_gasmask
+p effects_flare
 p effects_rain_instanced
 p effects_wind_debris
 p flat_gasmask
@@ -712,6 +721,7 @@ p sharpening_amd_cas
 p sharpening_tinysharpening
 p simple_color
 p sky
+p sky_procedural
 p smaa_bweight_calc
 p smaa_edge_detect
 p smaa_neighbour_blend
@@ -720,6 +730,7 @@ p stub_default
 p stub_default SMP_BASE_CLAMP=1
 p stub_default_ma
 p stub_srgb
+p sun_disc
 p taa_render
 p thin_resolve_ms
 p ui_alphaonly
@@ -864,6 +875,7 @@ p vfog_scatter_down
 p vfog_scatter_prefilter
 p vfog_scatter_up
 p yuv2rgb
+v cloud_sky
 v clouds
 v common\scene_depth
 v common\scene_depth USE_AREF=1
@@ -1415,6 +1427,7 @@ v shadow_lod USE_AREF=1 USE_TREEWAVE=1
 v shadow_lod USE_TREEWAVE=1
 v shadow_model
 v sky
+v sky_procedural
 v smaa_bweight_calc
 v smaa_edge_detect
 v smaa_neighbour_blend
@@ -1424,6 +1437,7 @@ v stub_notransform
 v stub_notransform_postpr
 v stub_notransform_t
 v stub_notransform_t SMP_BASE_CLAMP=1
+v sun_disc
 v tree_s SURFACE_CLUSTER=1 USE_DEPTH_PREPASS=1 USE_R1_ALPHA_TEST=1
 v tree_s SURFACE_CLUSTER=1 USE_DEPTH_PREPASSED=1 USE_R1_ALPHA_TEST=1
 v tree_s SURFACE_REFLECTION_FACE=1 USE_R1_ALPHA_TEST=1

@@ -11,7 +11,16 @@ local weather_manager = nil
 
 
 -- ###############################################################################
+-- The new weather sets have a manager of their own (new_weathers.script), with the same methods
+local function use_new_weathers()
+	return new_weathers ~= nil and new_weathers.is_enabled ~= nil and new_weathers.is_enabled()
+end
+
 function get_weather_manager()
+	if use_new_weathers() then
+		return new_weathers.get_weather_manager()
+	end
+
 	if weather_manager == nil then
 		weather_manager = WeatherManager()
 	end
@@ -26,6 +35,11 @@ function is_sgim_enabled()
 end
 
 function parse_weathers_graph()
+	if use_new_weathers() then
+		is_sgim = false
+		return new_weathers.parse_weathers_graph()
+	end
+
 	local weather_graph = {}
 	local weather_groups = {}
 	
@@ -421,6 +435,11 @@ function WeatherManager:play_vfx(section)
 	else
 		IXRLog("NULL VFX SECTION SKIP")
 	end
+end
+
+-- Called by the surge manager when a surge starts
+function WeatherManager:play_blowout()
+	return level.set_weather_fx("fx_surge_day_3")
 end
 
 function WeatherManager:forced_weather_change() -- выброс стоп

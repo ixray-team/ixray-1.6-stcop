@@ -156,6 +156,9 @@
 	<string id="ui_mm_volumetric_quality">
 		<text>Volumetric light</text>
 	</string>
+	<string id="ui_mm_cloud_quality">
+		<text>Clouds</text>
+	</string>
 	<string id="ui_mm_occlusion_quality">
 		<text>Ambient occlusion</text>
 	</string>
@@ -306,6 +309,14 @@ High - the same, 512 pixels a face</text>
 	</string>
 	<string id="ui_mm_volumetric_quality_hint">
 		<text>%c[255,150,150,150]Cost:%c[default] GPU (%c[255,230,190,60]medium%c[default]) \nOff - no sun shafts, no volumetric lamps \nLow - coarse sun shafts, volumetric lamps \nMedium - smoother sun shafts \nHigh - sun shafts scattered in the fog \nUltra - sun shafts in the fog, more samples</text>
+	</string>
+	<string id="ui_mm_cloud_quality_hint">
+		<text>%c[255,150,150,150]Cost:%c[default] GPU (%c[255,230,190,60]medium%c[default]) 
+Detail of the volumetric clouds and their shadows; no effect while they are off (r_clouds) 
+Low - about a tenth of the work of High, edges are soft 
+Medium - about a third of it 
+High - fine edges and shadows 
+Ultra - about three times the work of High</text>
 	</string>
 	<string id="ui_mm_occlusion_quality_hint">
 		<text>%c[255,150,150,150]Cost:%c[default] GPU (%c[255,230,190,60]medium%c[default]) \nOff - no ambient occlusion \nLow - darker corners, creases and contact spots, may shimmer \nMedium - adds surface detail and smooths the shimmer over frames \nHigh - not available yet</text>

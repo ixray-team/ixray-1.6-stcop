@@ -1,6 +1,6 @@
 <shader simplified="1">
 	<normal>
-		<pass vs="effects_sun" ps="stub_default" zfunc="always" zwrite="0" blend="srcalpha,one">
+		<pass vs="effects_sun" ps="effects_flare" zfunc="always" zwrite="0" blend="srcalpha,one">
 			<texture name="s_base" src="@base"/>
 		</pass>
 	</normal>

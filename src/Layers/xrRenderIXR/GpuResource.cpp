@@ -415,13 +415,32 @@ nri::Descriptor* GpuResource::StorageView(u32 Mip, u32 Layer) const
 
 nri::Descriptor* GpuResource::VolumeStorageView(u32 Mip) const
 {
+	if (!Texture)
+	{
+		return nullptr;
+	}
+
 	nri::TextureViewDesc Desc = {};
 	Desc.texture = Texture;
 	Desc.type = nri::TextureView::STORAGE_TEXTURE;
 	Desc.mipOffset = nri::Dim_t(Mip);
 	Desc.mipNum = 1;
 	Desc.layerNum = nri::REMAINING;
-	Desc.sliceNum = nri::REMAINING;
+	// Counted here: NRI takes the remaining slices of the first level for any level, and D3D12 removes the device for a
+	// view with more slices than its level has
+	Desc.sliceNum = nri::Dim_t(std::max(u32(Api().GetTextureDesc(*Texture).depth) >> Mip, 1u));
+	nri::Descriptor* Made = nullptr;
+	return Api().CreateTextureView(Desc, Made) == nri::Result::SUCCESS ? Made : nullptr;
+}
+
+nri::Descriptor* GpuResource::LayersStorageView(u32 Mip) const
+{
+	nri::TextureViewDesc Desc = {};
+	Desc.texture = Texture;
+	Desc.type = nri::TextureView::STORAGE_TEXTURE_ARRAY;
+	Desc.mipOffset = nri::Dim_t(Mip);
+	Desc.mipNum = 1;
+	Desc.layerNum = nri::REMAINING;
 	nri::Descriptor* Made = nullptr;
 	return Texture && Api().CreateTextureView(Desc, Made) == nri::Result::SUCCESS ? Made : nullptr;
 }

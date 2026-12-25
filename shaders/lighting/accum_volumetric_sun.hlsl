@@ -13,8 +13,9 @@ struct PSInput
 
 #include "common\shadow.hlsli"
 
-#if !Volumetric_Alternative
+#define SUN_SHAFTS_QUALITY 3
 
+#if !Volumetric_Alternative
 #if SUN_SHAFTS_QUALITY == 1
 #define RAY_SAMPLES 6
 #elif SUN_SHAFTS_QUALITY == 2

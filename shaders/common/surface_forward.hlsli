@@ -168,6 +168,7 @@ SamplerComparisonState smp_smap : register(s5);
 #endif
 
 #include "common\surface_light.hlsli"
+#include "common\sky_cube_way.hlsli"
 
 #ifdef SURFACE_MIRRORS_CUBE
 #include "common\mirror_cube.hlsli"
@@ -825,11 +826,10 @@ surface_matter default_matter(inout surface_vertex input)
 
 surface_data default_lit(surface_vertex input, surface_matter matter)
 {
-#if defined(USE_SURFACE_SUNMASK) && defined(USE_SURFACE_SUN_SHADOWS) && !defined(SURFACE_NO_SUN_SHADOWS) && !defined(USE_SURFACE_CLASSIC) && SURFACE_LIGHT(FEATURE_SET) != SurfaceLight_None
-    // The clouds' shadow dims the sun, as sunmask of common\sun_shadow.hlsli dims it in the other frame: an
-    // encoded share, decoded with the light it scales. Without it the sun stood three times stronger against the
-    // sky's light than there, and what the sun does not reach looked black
-    input.sun *= 0.25f + 0.75f * s_sunmask.SampleLevel(smp_linear, mul(m_sunmask, float4(surface_world(input.position_world), 1.0f)).xy, 0.0f).w;
+#if defined(USE_SURFACE_SUN_SHADOWS) && !defined(SURFACE_NO_SUN_SHADOWS) && !defined(USE_SURFACE_CLASSIC) && SURFACE_LIGHT(FEATURE_SET) != SurfaceLight_None
+    // The clouds' shadow dims the sun, an encoded share, decoded with the light it scales. Without the old clouds' mask
+    // the sun stood three times stronger against the sky's light, and what the sun does not reach looked black
+    input.sun *= surface_cloud_share(surface_world(input.position_world));
 #endif
     surface_data surface;
     surface.base = matter.base;
@@ -1051,7 +1051,8 @@ surface_data default_lit(surface_vertex input, surface_matter matter)
     sky_s0.GetDimensions(0, sky_width, sky_height, sky_levels);
     float3 mirrored = reflect(-to_eye, surface.normal);
     float sky_lod = (sky_levels - 1.0f) * mirror_roughness * (1.7f - 0.7f * mirror_roughness);
-    float3 sky = lerp(sky_s0.SampleLevel(smp_rtlinear, mirrored, sky_lod).rgb, sky_s1.SampleLevel(smp_rtlinear, mirrored, sky_lod).rgb, L_hemi_color.w) * L_sky_color.rgb;
+    float3 sky_way = sky_cube_way(mirrored, exp2(sky_lod) / sky_width);
+    float3 sky = lerp(sky_s0.SampleLevel(smp_rtlinear, sky_way, sky_lod).rgb, sky_s1.SampleLevel(smp_rtlinear, sky_way, sky_lod).rgb, L_hemi_color.w) * L_sky_color.rgb;
 #if defined(SURFACE_MIRRORS_CUBE) && defined(USE_SURFACE_REFLECTIONS)
     // Glass out of the depth, or any surface where the frame traces no reflections: the reflection passes never trace it.
     // The HUD, in its own range of depth, stands at the eye: its clusters keep the world's eye_position, and marched from

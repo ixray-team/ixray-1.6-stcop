@@ -1,0 +1,5 @@
+<shader>
+	<normal>
+		<pass vs="cloud_sky" ps="cloud_sky" zwrite="0" cull="none" blend="one,srcalpha" color="rgb"/>
+	</normal>
+</shader>

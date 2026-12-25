@@ -340,7 +340,7 @@ function CSurgeManager:update() PROF_EVENT_BEGIN("surge_manager.script:155:CSurg
                         xr_sound.set_sound_play(db.actor:id(), "pri_a17_kovalsky_surge_phase_1")
                     end
                 end
-                level.set_weather_fx("fx_surge_day_3")
+                level_weathers.get_weather_manager():play_blowout()
                 self:give_surge_hide_task()
                 level.electronics_break()
                 self.task_given = true

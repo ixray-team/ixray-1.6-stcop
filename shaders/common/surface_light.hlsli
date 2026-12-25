@@ -190,6 +190,25 @@ Texture2DArray<float> s_smap_sun : register(t50);
 #ifdef USE_SURFACE_SUNMASK
 Texture2D s_sunmask : register(t23);
 #endif
+#include "common\cloud_shadow.hlsli"
+
+// returns how much of the sun the clouds leave to a point of the world, as a share of its encoded colour: their own
+// shadow with r_clouds, else the texture that slides over the level
+float surface_cloud_share(float3 position_world)
+{
+    float share = 1.0f;
+
+    [branch] if (CLOUD_SHADOW_ON) {
+        share = cloud_shadow_encoded(position_world);
+    }
+#ifdef USE_SURFACE_SUNMASK
+    else {
+        share = 0.25f + 0.75f * s_sunmask.SampleLevel(smp_linear, mul(m_sunmask, float4(position_world, 1.0f)).xy, 0.0f).w;
+    }
+#endif
+
+    return share;
+}
 
 // returns how much of the sun reaches the texels around the lookup. Level meshes that do not share vertices leave
 // cracks a texel wide between their triangles, and a crack opens and closes as the cascade moves: every tap takes

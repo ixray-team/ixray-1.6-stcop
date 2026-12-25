@@ -149,6 +149,7 @@ IC void r1_tex(CBlender_Compile& C, const char* name, const char* texture, bool 
 		C.r_dx10Texture("s_smap_sun", r2_RT_smap_depth_sun);
 		C.r_dx10Texture("s_heightfield_shadow", R4_RT_HEIGHTFIELD_SHADOW);
 		C.r_dx10Texture("s_sunmask", r2_sunmask);
+		C.r_dx10Texture("s_cloud_shadow", r2_RT_cloud_shadow);
 		C.r_dx10Texture("s_smap", r2_RT_smap_depth);
 		C.r_dx10Texture("s_occ", r2_RT_ssao_temp);
 		C.r_dx10Texture("s_generic", "$user$hud_contact");

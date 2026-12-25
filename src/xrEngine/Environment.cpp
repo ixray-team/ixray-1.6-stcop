@@ -552,9 +552,13 @@ void CEnvironment::lerp		(float& current_weight)
 		Game.Read			(*CurrentEnv);
 		Scene				= Game;
 		if (IsSwitched)
+		{
 			Game.Mix		(*Current[0], *Current[1], GameWeight);
+		}
 		else
+		{
 			Scene.Mix		(*Over[0], *Over[1], OverWeight);
+		}
 		Mixed.Lerp			(Game, Scene, Override.Weight);
 		Mixed.Write			(*CurrentEnv);
 	}
@@ -590,11 +594,17 @@ void CEnvironment::OnFrame()
 
 	// Igor. Dynamic sun position. 
 	const static bool isReadSunConfig = EngineExternal()[EEngineExternalEnvironment::ReadSunConfig];
-	if (!isReadSunConfig && !::Render->is_sun_static() && !CurrentEnv->old_style)
-		calculate_dynamic_sun_dir(IsOverridden() && Override.Time >= 0.f && Override.Weight >= 0.5f ? Override.Time : fGameTime);
+	const bool IsSunDynamic = !isReadSunConfig && !::Render->is_sun_static() && !CurrentEnv->old_style;
+	const float SunTime = IsOverridden() && Override.Time >= 0.f && Override.Weight >= 0.5f ? Override.Time : fGameTime;
+	CurrentEnv->HighSunColor = CurrentEnv->sun_color;
+	const std::optional<SkyPlace> Placed = PlaceLuminary(SunTime, current_weight, IsSunDynamic);
+	if (!Placed && IsSunDynamic)
+		calculate_dynamic_sun_dir(SunTime);
 
 	if (IsOverridden())
 		ApplyOverride();
+
+	UpdateSkySun(SunTime, IsSunDynamic, Placed);
 
 	VERIFY2(CurrentEnv->sun_dir.y < 0, "Invalid sun direction settings in lerp");
 
@@ -611,8 +621,15 @@ void CEnvironment::OnFrame()
 	m_pRender->OnFrame(*this);
 }
 
-void CEnvironment::calculate_dynamic_sun_dir(float Time)
+// Where the sun stands at a time of the day: its azimuth and how high above the horizon, under it at night (radians).
+// The moon is full: it stands where the sun does half a day later, halfway between a summer's and a winter's way
+static void SolarPosition(float Time, float& Azimuth, float& Elevation, bool IsMoon = false)
 {
+	if (IsMoon)
+	{
+		Time = std::fmod(Time + 0.5f * DAY_LENGTH, DAY_LENGTH);
+	}
+
 	float g = (360.0f/365.25f)*(180.0f + Time/DAY_LENGTH);
 
 	g = deg2rad(g);
@@ -620,6 +637,11 @@ void CEnvironment::calculate_dynamic_sun_dir(float Time)
 	//	Declination
 	float D = 0.396372f-22.91327f* std::cos(g)+4.02543f* std::sin(g)-0.387205f* std::cos(2*g)+
 		0.051967f* std::sin(2*g)-0.154527f* std::cos(3*g) + 0.084798f* std::sin(3*g);
+
+	if (IsMoon)
+	{
+		D = 0.0f;
+	}
 
 	//	Now calculate the time correction for solar angle:
 	float TC = 0.004297f+0.107029f* std::cos(g)-1.837877f* std::sin(g)-0.837378f* std::cos(2*g)-
@@ -659,6 +681,19 @@ void CEnvironment::calculate_dynamic_sun_dir(float Time)
 	clamp( cosAZ, -1.0f, 1.0f);
 	float AZ = acosf(cosAZ);
 
+	if (SHA<0)
+		AZ = 2*PI-AZ;
+
+	Azimuth = AZ;
+	Elevation = SEA;
+}
+
+void CEnvironment::calculate_dynamic_sun_dir(float Time)
+{
+	float AZ = 0.f;
+	float SEA = 0.f;
+	SolarPosition(Time, AZ, SEA);
+
 	const Fvector2 minAngle = Fvector2().set(deg2rad(1.0f), deg2rad(3.0f));
 
 	if (SEA<minAngle.x) SEA = minAngle.x;
@@ -668,15 +703,142 @@ void CEnvironment::calculate_dynamic_sun_dir(float Time)
 
 	SEA = -SEA;
 
-	if (SHA<0)
-		AZ = 2*PI-AZ;
-
 	R_ASSERT					( _valid(AZ) );
 	R_ASSERT					( _valid(SEA) );
 	CurrentEnv->sun_dir.setHP	(AZ,SEA);
 	R_ASSERT					( _valid(CurrentEnv->sun_dir) );
 
 	CurrentEnv->sun_color.mul	(fSunBlend);
+}
+
+const CEnvDescriptor& CEnvironment::LitBy(const CEnvDescriptor& Section) const
+{
+	return Section.Luminary == EnvLuminary::Unset && bWFX && WFX_end_desc[0] ? *WFX_end_desc[0] : Section;
+}
+
+// Places the light where a section between which the weather is has the moon or a height of its own for the sun; else
+// returns none and leaves all as it was. Halfway between a section of the sun and one of the moon the one is drawn for the
+// other, each in its own place, so the light never sweeps over the sky. Nothing else hangs on whose turn it is: how bright
+// the light is, how high either stands and how dark the sky is are the sections' own. Under the horizon there is no light
+std::optional<CEnvironment::SkyPlace> CEnvironment::PlaceLuminary(float Time, float Weight, bool IsDynamic)
+{
+	CurrentEnv->IsMoon = false;
+
+	if (!Shown[0] || !Shown[1])
+	{
+		return std::nullopt;
+	}
+
+	const CEnvDescriptor* const Sections[2] = { &LitBy(*Shown[0]), &LitBy(*Shown[1]) };
+	const bool IsMoon[2] = { IsMoonOf(*Shown[0]), IsMoonOf(*Shown[1]) };
+
+	if (!IsMoon[0] && !IsMoon[1] && !Sections[0]->SunHeight && !Sections[1]->SunHeight)
+	{
+		return std::nullopt;
+	}
+
+	SkyPlace SunByHour;
+	SkyPlace MoonByHour;
+	SolarPosition(Time, SunByHour.Heading, SunByHour.Height);
+	SolarPosition(Time, MoonByHour.Heading, MoonByHour.Height, true);
+	SkyPlace Lights[2];
+	SkyPlace Suns[2];
+
+	for (u32 Index = 0; Index < 2; ++Index)
+	{
+		const CEnvDescriptor& Section = *Sections[Index];
+		SkyPlace Own;
+		Section.sun_dir.getHP(Own.Heading, Own.Height);
+		Own.Height = -Own.Height;
+		SkyPlace& Light = Lights[Index];
+		SkyPlace& Sun = Suns[Index];
+		Sun.Heading = IsDynamic || IsMoon[Index] ? SunByHour.Heading : Own.Heading;
+		Sun.Height = IsDynamic || IsMoon[Index] ? SunByHour.Height : std::min(SunByHour.Height, Own.Height);
+
+		if (IsMoon[Index])
+		{
+			Light = IsDynamic ? MoonByHour : Own;
+			Light.Height = Section.MoonHeight ? deg2rad(*Section.MoonHeight) : Light.Height;
+			// The light goes the other way than the moon is seen
+			Light.Heading = Section.MoonAzimuth ? PI - deg2rad(*Section.MoonAzimuth) : Light.Heading;
+		}
+		else
+		{
+			Light = IsDynamic ? SunByHour : Own;
+			Light.Height = Section.SunHeight ? deg2rad(*Section.SunHeight) : Light.Height;
+		}
+
+		Sun.Height = Section.SunHeight ? deg2rad(*Section.SunHeight) : Sun.Height;
+	}
+
+	const auto Between = [](const SkyPlace& From, const SkyPlace& To, float Way)
+	{
+		// The shorter way round
+		const float Turn = std::remainder(To.Heading - From.Heading, PI_MUL_2);
+		return SkyPlace{ From.Heading + Turn * Way, From.Height + (To.Height - From.Height) * Way };
+	};
+
+	const u32 Lit = Weight < 0.5f ? 0 : 1;
+	CurrentEnv->IsMoon = IsMoon[Lit];
+	const SkyPlace Light = IsMoon[0] == IsMoon[1] ? Between(Lights[0], Lights[1], Weight) : Lights[Lit];
+	const SkyPlace Sun = Between(Suns[0], Suns[1], Weight);
+
+	// The sun's as calculate_dynamic_sun_dir has it. The moon's, and that of a weather that places its sun itself, goes out
+	// as it sets
+	const bool IsHeld = IsDynamic && !CurrentEnv->IsMoon;
+	const float Lowest = deg2rad(IsHeld ? 1.0f : 0.0f);
+	const float Whole = deg2rad(IsHeld ? 3.0f : 1.0f);
+	CurrentEnv->sun_color.mul(clampr((Light.Height - Lowest) / (Whole - Lowest), 0.0f, 1.0f));
+
+	if (CurrentEnv->IsMoon)
+	{
+		CurrentEnv->HighSunColor = CurrentEnv->sun_color;
+		CurrentEnv->MoonWay.setHP(Light.Heading, -Light.Height).invert();
+	}
+
+	CurrentEnv->sun_dir.setHP(Light.Heading, -std::max(Light.Height, deg2rad(1.0f)));
+	R_ASSERT(_valid(CurrentEnv->sun_dir));
+	return Sun;
+}
+
+// The sky's sun stands over sun_dir's side of the world. A weather that places its sun itself keeps it a few degrees up
+// all night: there the hour takes it down, and by day it stands no higher than the weather has it. Placed: where
+// PlaceLuminary has put it
+void CEnvironment::UpdateSkySun(float Time, bool IsDynamic, const std::optional<SkyPlace>& Placed)
+{
+	float Azimuth = 0.f;
+	float Height = 0.f;
+	SolarPosition(Time, Azimuth, Height);
+
+	float Heading = 0.f;
+	float Pitch = 0.f;
+	CurrentEnv->sun_dir.getHP(Heading, Pitch);
+
+	if (Placed)
+	{
+		Heading = CurrentEnv->IsMoon ? Placed->Heading : Heading;
+		Height = Placed->Height;
+	}
+	else if (!IsDynamic)
+	{
+		Height = std::min(Height, -Pitch);
+	}
+
+	// Of the moon a scene turns the light alone
+	if (IsOverridden() && (Override.Mask & EnvSunDir) && !CurrentEnv->IsMoon)
+	{
+		Height += (Override.SunHeight - Height) * clampr(Override.Amount[0], 0.f, 1.f);
+	}
+
+	if (IsOverridden() && (Override.Mask & EnvSunDir) && CurrentEnv->IsMoon)
+	{
+		CurrentEnv->MoonWay.invert(CurrentEnv->sun_dir);
+	}
+
+	CurrentEnv->SkySun.setHP(Heading, -Height).invert();
+	CurrentEnv->SkySunColor = CurrentEnv->sun_color;
+	CurrentEnv->SteadySunDir = CurrentEnv->sun_dir;
+	CurrentEnv->SteadySkyColor = CurrentEnv->sky_color;
 }
 
 void CEnvironment::create_mixer ()
@@ -781,8 +943,13 @@ void CEnvironment::ApplyOverride()
 		Env.sun_dir.y = std::min(Env.sun_dir.y, -0.02f);
 		Env.sun_dir.normalize();
 	}
-	Env.sun_color.lerp(Env.sun_color, Scene.Look.SunColor, Of[1]);
-	Env.sun_color.mul(1.f + (Scene.SunBrightness - 1.f) * Of[2]);
+
+	for (Fvector3* const Colour : { &Env.sun_color, &Env.HighSunColor })
+	{
+		Colour->lerp(*Colour, Scene.Look.SunColor, Of[1]);
+		Colour->mul(1.f + (Scene.SunBrightness - 1.f) * Of[2]);
+	}
+
 	Env.m_fSunShaftsIntensity += (Scene.Look.SunShafts - Env.m_fSunShaftsIntensity) * Of[3];
 	Env.ambient.lerp(Env.ambient, Scene.Look.Ambient, Of[4]);
 	const float Correction = Env.hemi_color.w;

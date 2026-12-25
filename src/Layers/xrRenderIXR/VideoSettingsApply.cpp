@@ -157,6 +157,7 @@ void CRender::ApplyVideoSettings()
 	g_SunShaftsAlternative = Volumetric >= 2;
 	ps_r2_ls_flags.set(R2FLAG_VOLUMETRIC_LIGHTS, Volumetric >= 1);
 	g_VolumetricFog = VolumetricFogTier();
+	g_CloudQuality = Get(CloudQuality);
 
 	ps_r_ssao_mode = Get(OcclusionQuality);
 	ps_r2_ls_flags_ext.set(R4FLAG_GTAO_HQ | R4FLAG_SSLR_HQ, On(ScreenSpaceQuality));

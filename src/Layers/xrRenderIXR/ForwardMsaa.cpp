@@ -126,7 +126,7 @@ void CRender::RenderSkyBehind(GfxCmdList& Cmd)
 	{
 		GPU_EVENT(SkyBehind);
 		Target->u_setrt(Cmd, Target->rt_SkyBehind, nullptr, nullptr);
-		DrawSky();
+		DrawSky(true);
 	}
 
 	Target->u_setrt(Cmd, Target->rt_Generic_0, nullptr, RDepth);

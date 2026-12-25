@@ -120,6 +120,7 @@
 
 #define		r2_jitter			"$user$jitter_"			// --- dither
 #define		r2_sunmask			"shaders\\shaders_sunmask"
+#define		r2_RT_cloud_shadow	"$user$cloud_shadow"	// what the clouds of r_clouds leave of the sun
 
 #define		r2_RT_smaa_edgetex "$user$edgetex"
 #define		r2_RT_smaa_blendtex "$user$blendtex"

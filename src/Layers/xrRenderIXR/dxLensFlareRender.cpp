@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "dxLensFlareRender.h"
+#include "dxEnvironmentRender.h"
 #include "../../xrEngine/xr_efflensflare.h"
 #include "../../xrEngine/IGame_Persistent.h"
 
@@ -40,7 +41,13 @@ void dxLensFlareRender::Take(CLensFlare& Owner)
 
 	if (Frame)
 	{
-		Frame->State = { Owner.LightColor, Owner.vecLight, Owner.vecX, Owner.vecY, Owner.vecDir, Owner.vecAxis, Owner.vecCenter, Owner.fBlend, Owner.fGradientValue, Owner.m_StateBlend, Owner.m_Current };
+		// The sprites are the colour of the sun they stand for
+		const Fvector3 Colour = RImplementation.Sky.SunColour({ Owner.LightColor.r, Owner.LightColor.g, Owner.LightColor.b });
+		Fcolor Light;
+		// A colour past 1 is scaled down whole: cut by channel, a low sun's would lose its hue
+		const float Most = std::max({ Colour.x, Colour.y, Colour.z, 1.0f });
+		Light.set(Colour.x / Most, Colour.y / Most, Colour.z / Most, Owner.LightColor.a);
+		Frame->State = { Light, Owner.vecLight, Owner.vecX, Owner.vecY, Owner.vecDir, Owner.vecAxis, Owner.vecCenter, Owner.fBlend, Owner.fGradientValue, Owner.SourceShare, Owner.m_Current };
 	}
 }
 
@@ -83,7 +90,10 @@ void dxLensFlareRender::DrawState(bool bSun, bool bFlares, bool bGradient)
 	DynamicGeometry& Stream = RImplementation.Dynamic;
 	LITF* pv = (LITF*)Stream.Lock(MAX_Flares * 4, EVertexFormat::LIT, VS_Offset);
 	Fvector& vecLight = owner.vecLight;
-	if (bSun)
+	// The disc of the procedural sky stands for as much of the sun's sprite as that sky does for the weather's
+	const float Sprite = bSun ? 1.0f - RImplementation.Sky.DiscShare() : 0.0f;
+
+	if (Sprite > 0.0f)
 	{
 		if (owner.m_Current->m_Flags.is(CLensFlareDescriptor::flSource))
 		{
@@ -93,7 +103,7 @@ void dxLensFlareRender::DrawState(bool bSun, bool bFlares, bool bGradient)
 				color.set(1.f,1.f,1.f,1.f);
 			else
 				color.set(dwLight);
-			color.a *= owner.m_StateBlend;
+			color.a *= owner.m_StateBlend * Sprite;
 			u32 c = color.get();
 			
 			*pv =
@@ -173,6 +183,13 @@ void dxLensFlareRender::DrawState(bool bSun, bool bFlares, bool bGradient)
 		{
 			u32 vBase = i * 4 + VS_Offset;
 			Cmd.SetPass(_2render[i]);
+
+			// The flares go out with the sun behind the clouds
+			if (!bSun)
+			{
+				dxEnvironmentRender::BindCloudTaken(Cmd);
+			}
+
 			Stream.DrawQuads(Cmd, 1, vBase);
 		}
 	}

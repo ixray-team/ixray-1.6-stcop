@@ -1,0 +1,5 @@
+<shader>
+	<normal>
+		<pass vs="sun_disc" ps="sun_disc" zwrite="0" cull="none" blend="one,one" color="rgb"/>
+	</normal>
+</shader>

@@ -79,6 +79,8 @@ public:
 	nri::Descriptor* StorageView(u32 Mip, u32 Layer) const;
 	// A level of a volume, all its slices, as a compute pass writes it; the caller retires it
 	nri::Descriptor* VolumeStorageView(u32 Mip) const;
+	// A level of every layer, a cube's six sides, as a compute pass writes it; the caller retires it
+	nri::Descriptor* LayersStorageView(u32 Mip) const;
 	// A texture filled elsewhere and left read by shaders
 	void Take(nri::Texture& Made);
 	void Reset();

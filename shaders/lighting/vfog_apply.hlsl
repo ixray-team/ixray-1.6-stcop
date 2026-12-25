@@ -20,6 +20,21 @@
 #include "common\common.hlsli"
 #include "common\vfog_common.hlsli"
 
+// returns what the pass blends, with a noise in it (r_vfog_dither, vfog_screen.z: how many steps of the colour it
+// spans, 0 none). The colour is R11G11B10: a step is 1/64 to 1/128 of a value in red and green and twice that in blue,
+// and the fog is the slowest gradient of the frame, laid over all of it: rounded to those steps it stood in bands, in
+// the dark most of all, and the grid's own steps showed sharp in it. The pass does not see the colour under it, so
+// the noise is a share of the whole sum: what the air adds and what it leaves are scaled by it together. One noise for
+// the three channels, so it is grain and no colour; the sum of two (a triangle), so how much of it shows does not
+// change with where a value lies between two steps; another every frame, for the eye or the temporal pass to
+// average. What is left of a pixel is not touched where the air hides nothing of it: a pixel with no fog has no grain
+float4 vfog_dithered(float4 laid, float2 pixel)
+{
+    float turn = frac(timers.x) * 1024.0f;
+    float noise = (Hash(float3(pixel, turn)) + Hash(float3(pixel + 37.0f, turn)) - 1.0f) * vfog_screen.z / 96.0f;
+    return float4(laid.rgb * (1.0f + noise * float3(1.0f, 1.0f, 2.0f)), laid.a * (1.0f + noise * saturate((1.0f - laid.a) * 32.0f)));
+}
+
 float4 ps_main(PSInputFullscreen input) : SV_Target
 {
     float depth = s_position.Load(int3(input.hpos.xy, 0)).x;
@@ -53,5 +68,11 @@ float4 ps_main(PSInputFullscreen input) : SV_Target
         return float4(k >= vfog_grid.z ? 0.35f : debug_hash_color(uint(k) + 1u), 0.0f);
     }
 
-    return is_sky ? float4(fog.rgb * vfog_ray.z, 1.0f - (1.0f - fog.a) * vfog_ray.z) : fog;
+    float4 laid = is_sky ? float4(fog.rgb * vfog_ray.z, 1.0f - (1.0f - fog.a) * vfog_ray.z) : fog;
+
+    [branch] if (vfog_screen.z > 0.0f) {
+        laid = vfog_dithered(laid, input.hpos.xy);
+    }
+
+    return laid;
 }

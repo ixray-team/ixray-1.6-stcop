@@ -108,12 +108,15 @@ void RenderFrame::SyncWeather()
 	}
 
 	*Weather = *Live;
+	RImplementation.Sky.LightWeather(*Weather);
+	RImplementation.Units.LightSun(*Weather);
 	const CEnvironment& Environment = *g_pGamePersistent->pEnvironment;
 
-	if (Environment.Current[0] && Environment.Current[1])
+	// Of the two sections the picture has: a scene of the cinema may show others than the game is at
+	if (Environment.Shown[0] && Environment.Shown[1])
 	{
-		const Fvector3& From = static_cast<const dxEnvDescriptorRender*>(&*Environment.Current[0]->m_pDescriptor)->AmbientColour;
-		const Fvector3& To = static_cast<const dxEnvDescriptorRender*>(&*Environment.Current[1]->m_pDescriptor)->AmbientColour;
+		const Fvector3& From = static_cast<const dxEnvDescriptorRender*>(&*Environment.Shown[0]->m_pDescriptor)->AmbientColour;
+		const Fvector3& To = static_cast<const dxEnvDescriptorRender*>(&*Environment.Shown[1]->m_pDescriptor)->AmbientColour;
 		AmbientCube.lerp(From, To, Live->weight);
 	}
 

@@ -67,24 +67,69 @@ float3 vfog_way(float2 uv)
     return normalize(mul((float3x3)vfog_inv_view, float3(ndc * vfog_ray.xy, 1.0f)));
 }
 
-// returns how many times more of a light the air scatters to the eye than it would evenly (Henyey-Greenstein by
-// vfog_sun.w, 1 all round at 0). cosine: between the way to the light and the way from the eye, 1 where the eye
-// looks into the light
-float vfog_phase(float cosine)
+// returns the g of the phase in air of this extinction, per metre: r_vfog_anisotropy in thin air, less in thick, where
+// light turns more than once on its way
+float vfog_even(float extinction)
 {
-    float g = vfog_sun.w;
+    return vfog_sun.w * exp(-max(extinction - vfog_dense.y, 0.0f) * vfog_dense.x);
+}
+
+// returns how many times more of a light the air scatters to the eye than it would evenly (Henyey-Greenstein by g, 1 all
+// round at 0). cosine: between the way to the light and the way from the eye, 1 where the eye looks into the light
+float vfog_phase(float cosine, float g)
+{
     return (1.0f - g * g) / pow(max(1.0f + g * g - 2.0f * g * cosine, 1e-4f), 1.5f);
 }
 
 // returns the sun's light the air scatters to the eye along a way from it, linear, with nothing in the sun's way.
+// extinction: the air's, per metre.
 // None where the sun has no cascades (a static sun): nothing would keep it out of a room
-float3 vfog_sun_light(float3 way)
+float3 vfog_sun_light(float3 way, float extinction)
 {
 #ifdef USE_SURFACE_SUN_SHADOWS
-    return vfog_sun.rgb * vfog_phase(dot(way, -L_sun_dir_w.xyz));
+    return vfog_sun.rgb * vfog_phase(dot(way, -L_sun_dir_w.xyz), vfog_even(extinction));
 #else
     return 0.0f;
 #endif
+}
+
+// returns the light the air far off is lit by along a way from the eye, linear, in place of vfog_scatter: the procedural
+// sky's over the horizon, by the turn from the sun alone. sun: what the air scatters of the sun there. The sky by the
+// sun is bright by that very light, so as much of the horizon's gives way to it, down to a half
+float3 vfog_horizon_light(float3 way, float3 sun)
+{
+    float2 side = sky_sun.xz * rsqrt(max(dot(sky_sun.xz, sky_sun.xz), 1e-6f));
+    float turn = dot(way.xz, side);
+    float3 light = max(vfog_horizon.rgb + vfog_horizon_sun.rgb * turn + vfog_horizon_turn.rgb * (2.0f * turn * turn - 1.0f), 0.25f * vfog_horizon.rgb);
+    return light * (0.5f + 0.5f * light / max(light + sun, 1e-6f));
+}
+
+// returns the light around a point of the air this many metres along the ray, linear: one colour all over the view by the
+// eye, the horizon's (vfog_horizon_light) far off
+float3 vfog_around(float3 horizon, float along)
+{
+    return lerp(vfog_scatter.rgb, horizon, vfog_horizon.w * smoothstep(0.0f, 1.0f, along * vfog_horizon_sun.w));
+}
+
+// returns the share of the weather's air there is at a height above the eye, m: whole at the eye and under it, less by e
+// every 1 / vfog_horizon_turn.w metres
+float vfog_thin(float height)
+{
+    return exp(-max(height, 0.0f) * vfog_horizon_turn.w);
+}
+
+// returns how many metres of whole air a ray goes through on its first metres (along): climb is how much of the
+// thinning a metre of it climbs. The closed form is a small difference of large numbers on a level ray
+float vfog_thin_way(float along, float climb)
+{
+    float risen = along * climb;
+    return risen < 0.01f ? along * (1.0f - 0.5f * risen) : (1.0f - exp(-risen)) / climb;
+}
+
+// returns the low air from its base up to a height over it, as metres of the air at the base; under the base it is whole
+float vfog_low_column(float height)
+{
+    return height < 0.0f ? height : (1.0f - exp(-height * vfog_ground.z)) / vfog_ground.z;
 }
 
 // returns the low air's extinction at a height of the world, per metre: vfog_ground.x at its base and under it, less
@@ -95,21 +140,21 @@ float vfog_low(float height)
 }
 
 // returns the optical depth of the air along a ray from the eye, between two distances along it, m. way: the ray in the
-// world. The weather's air past vfog_medium.y and vfog_air.x of it in front, whole; the low air by four points of
-// the stretch
+// world. The weather's air past vfog_medium.y and vfog_air.x of it in front, and the low air, each thinning with height:
+// both integrated whole, so a thin layer far off is neither missed nor counted twice
 float vfog_thickness(float3 way, float from, float to)
 {
     float start = vfog_medium.y;
-    float thick = vfog_tail_medium.x * (vfog_air.x * (min(to, start) - min(from, start)) + max(to - start, 0.0f) - max(from - start, 0.0f));
+    float climb = max(way.y, 0.0f) * vfog_horizon_turn.w;
+    float thick = vfog_tail_medium.x * (vfog_air.x * (vfog_thin_way(min(to, start), climb) - vfog_thin_way(min(from, start), climb))
+        + vfog_thin_way(max(to, start), climb) - vfog_thin_way(max(from, start), climb));
 
     [branch] if (vfog_ground.x > 0.0f) {
-        float low = 0.0f;
-
-        for (uint point_idx = 0u; point_idx < 4u; ++point_idx) {
-            low += vfog_low(eye_position.y + way.y * lerp(from, to, (float(point_idx) + 0.5f) * 0.25f));
-        }
-
-        thick += low * 0.25f * (to - from);
+        float low = eye_position.y - vfog_ground.y + way.y * from;
+        float high = eye_position.y - vfog_ground.y + way.y * to;
+        // A ray that is all but level stays in one air
+        thick += vfog_ground.x * (abs(high - low) > 0.05f ? (vfog_low_column(high) - vfog_low_column(low)) / way.y
+            : (to - from) * exp(-max(0.5f * (low + high), 0.0f) * vfog_ground.z));
     }
 
     return thick;
@@ -180,16 +225,20 @@ float4 vfog_sample(float2 uv, float depth)
         fog = lerp(fog, vfog_fetch(saturate(uv), w), saturate(k));
     }
 
-    // The light of the air far from the eye: the light around, the same all over the view, and the sun's along this ray,
-    // which nothing is taken to stand in the way of out there
+    // The light of the air far from the eye: the light around, the horizon's the further off, and the sun's along this
+    // ray, which only the mean of the clouds is taken to stand in the way of out there
     float3 way = vfog_way(uv);
-    float3 far_light = vfog_scatter.rgb + vfog_sun_light(way);
+    float along = depth * vfog_ray_length(uv);
+    float3 sun = vfog_sun_light(way, vfog_tail_medium.x) * cloud_shade_map.y;
+    float3 horizon = vfog_horizon_light(way, sun);
 
     [branch] if (depth > vfog_depth.y || VFOG_NO_GRID) {
         // Past the grid the air is lit by that light alone. Taken from the grid's last
         // layer as what it scattered per share it hid, it was a quotient of two half floats next to (0, 1) where the air
         // starts near the grid's end: none or half of the light in the middle of the view, a dark clear patch there
-        float4 tail = vfog_tail(uv, depth, far_light, way);
+        // By the light halfway along it
+        float from = VFOG_NO_GRID ? 0.0f : vfog_depth.y * vfog_ray_length(uv);
+        float4 tail = vfog_tail(uv, depth, vfog_around(horizon, 0.5f * (from + along)) + sun, way);
         fog = float4(fog.rgb + fog.a * tail.rgb, fog.a * tail.a);
     }
 
@@ -197,9 +246,9 @@ float4 vfog_sample(float2 uv, float depth)
     // to none there and the air's own light takes its place, as the distance fog hid the edge of the level whole. Left
     // to its extinction alone, a fiftieth to a seventh of the edge stood against the sky. Less of it below
     // r_vfog_density_scale 1 and none at 0 (vfog_scatter.w): with no air nothing is hidden and nothing lit at any distance
-    float closed = 1.0f - (1.0f - saturate((vfog_tail_medium.y - depth * vfog_ray_length(uv)) * vfog_tail_medium.z)) * vfog_scatter.w;
+    float closed = 1.0f - (1.0f - saturate((vfog_tail_medium.y - along) * vfog_tail_medium.z)) * vfog_scatter.w;
     float left = fog.a * closed;
-    return float4(fog.rgb + far_light * (fog.a - left), left);
+    return float4(fog.rgb + (vfog_around(horizon, along) + sun) * (fog.a - left), left);
 }
 
 // returns the fog in front of a pixel of the view, from its place in the world; for the HUD the place and the eye are

@@ -90,7 +90,7 @@ namespace Hlsl
 using Hlsl::CBFrame, Hlsl::CBView, Hlsl::CBObject, Hlsl::CBMaterial, Hlsl::CBLight, Hlsl::CBPass, Hlsl::CBVolumetricFog;
 using Hlsl::CBPost, Hlsl::CBFree, Hlsl::CBFluid, Hlsl::CBUIIcon, Hlsl::CBVisor, Hlsl::CBEditor, Hlsl::CBDraw;
 static_assert(sizeof(CBDraw) == 96);
-static_assert(sizeof(CBVolumetricFog) == 336 && offsetof(CBVolumetricFog, vfog_grid) == 48);
+static_assert(sizeof(CBVolumetricFog) == 448 && offsetof(CBVolumetricFog, vfog_grid) == 48);
 static_assert(offsetof(CBMaterial, m_lmap) == 32);
 
 class RENDER_API CShaderConstants

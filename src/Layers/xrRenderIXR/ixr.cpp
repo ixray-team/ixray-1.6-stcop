@@ -186,6 +186,8 @@ void CRender::destroy()
 	RainPuddleWater.Destroy();
 	HeightfieldShadows.Destroy();
 	VFog.Destroy();
+	Sky.Destroy();
+	Clouds.Destroy();
 	// Held past this point it is let go when the library unloads, after the device
 	SurfaceProjectorDefault = nullptr;
 	PuddleGeom = nullptr;
@@ -313,6 +315,8 @@ void CRender::ReleaseTargets()
 	// The froxel fog's targets are written by compute passes, and a target a reset makes again comes back without that
 	// use: let go here, the fog makes them anew in its next frame
 	VFog.Destroy();
+	Sky.Destroy();
+	Clouds.Destroy();
 	UpscaleNri::ReleaseFrames();
 	ResetSunShadowCache();
 	// Its compute pass reads the scene depth target, which is recreated

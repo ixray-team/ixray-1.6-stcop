@@ -26,6 +26,9 @@ class CGlowManager;
 #include "RainPuddleWaterMap.h"
 #include "HeightfieldShadowMap.h"
 #include "VolumetricFog.h"
+#include "ProceduralSky.h"
+#include "CloudLayer.h"
+#include "LightUnits.h"
 #include "PackedVertex.h"
 #include "SkinningPass.h"
 #include "NriPass.h"
@@ -51,6 +54,9 @@ public:
 	RainPuddleWaterMap RainPuddleWater;
 	HeightfieldShadowMap HeightfieldShadows;
 	VolumetricFog VFog;
+	ProceduralSky Sky;
+	CloudLayer Clouds;
+	LightUnits Units;
 	void UpdateRainPuddleMode();
 	CGlowManager* L_Glows = nullptr;
 
@@ -618,7 +624,8 @@ public:
 	const SceneDraws* PlayedScene = nullptr;
 	DrawRecorder::List FrameDraws;
 	void TakeWeatherEffects();
-	void DrawSky();
+	// IsBehind: for what fades into the sky by the fog on it, which hides the sun's disc
+	void DrawSky(bool IsBehind = false);
 	void CollectForwardLevel();
 	u32 CollectedFrame = u32(-1);
 	virtual SurfaceParams			BeginUIImage				() override;

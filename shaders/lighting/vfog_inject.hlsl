@@ -39,6 +39,8 @@ static int vfog_sun_source = 0;
 #define SURFACE_SUN_SOURCE vfog_sun_source
 // How wide the froxel a lamp's shadow is looked up for is, m, set before each: the filter's taps are spread over it
 static float vfog_lamp_width = 0.0f;
+// The g of the phase in the froxel's air (vfog_even), for the lamps
+static float vfog_lamp_even = 0.0f;
 #define SURFACE_SHADOW_WIDTH vfog_lamp_width
 #define SURFACE_LIGHT_LAMP_SHADOWS
 // A lamp that wants a shadow lights no air it has no map for: lit whole, as a surface is then, the air behind a wall glowed
@@ -52,33 +54,26 @@ static float vfog_lamp_width = 0.0f;
 
 Texture2D<float4> s_vfog_lobes : register(t0); // the cube around the eye as six lobes (lighting\vfog_lobes.hlsl)
 Texture2D<uint> s_light_tiles : register(t48); // per 16 px tile of the view a bit a lamp that reaches it (lighting\light_tiles.hlsl)
-Texture2D<float> s_vfog_depth : register(t1); // per column of the grid the furthest view depth it is seen at (lighting\vfog_depth.hlsl)
+Texture2D<float2> s_vfog_depth : register(t1); // per column of the grid the furthest view depth the columns around it are seen at: x of the nine, y of the twenty-five (lighting\vfog_spread.hlsl)
 Texture2D<float> s_frame_depth : register(t2); // the frame's depth, everything opaque
 Texture3D<float> s_vfog_history : register(t3); // the frame before's: what of the sun's light reached each froxel
-Texture2D<float> s_vfog_depth_prev : register(t4); // s_vfog_depth of the frame before
+Texture2D<float2> s_vfog_depth_prev : register(t4); // s_vfog_depth of the frame before
+Texture3D<float2> s_vfog_noise : register(t5); // the clouds' noise with its levels ($user$cloud_noise, lighting\cloud_noise.hlsl), 128 texels a side: x large billows, y small ones
+Texture2D<float4> s_vfog_wind : register(t6); // the wind around the eye, a texel a metre of SCENE_GRASS_WIND (common\scene_grass_wind.cs.hlsl): xy m/s along x and z
 RWTexture3D<float4> u_vfog_media : register(u0);
 RWTexture3D<float> u_vfog_history : register(u1);
 
+// The lamps that may light each of the group's four layers of 4x4 froxels, two words of bits a layer, by the lamps'
+// order in g_surface_lights (vfog_group_lamp)
+groupshared uint group_lamps[8];
+
 // returns whether a pixel may read the froxel: it starts no deeper than its column is seen, or than one of the columns
 // two to each side is, which the cubic lookup of vfog_apply weighs with it. A pixel reads the layer its depth is in and
-// the one before; the froxels past that are hidden, and lighting them was most of what the pass cost indoors
+// the one before; the froxels past that are hidden, and lighting them was most of what the pass cost indoors. The
+// deepest of the twenty-five columns is taken once a column (vfog_spread), not once a froxel
 bool vfog_is_read(uint3 froxel)
 {
-    float front = vfog_boundary(float(froxel.z));
-
-    if (front <= s_vfog_depth.Load(int3(froxel.xy, 0))) {
-        return true;
-    }
-
-    float deepest = 0.0f;
-
-    for (int y = -2; y <= 2; ++y) {
-        for (int x = -2; x <= 2; ++x) {
-            deepest = max(deepest, s_vfog_depth.Load(int3(clamp(int2(froxel.xy) + int2(x, y), 0, int2(vfog_grid.xy) - 1), 0)));
-        }
-    }
-
-    return front <= deepest;
+    return vfog_boundary(float(froxel.z)) <= s_vfog_depth.Load(int3(froxel.xy, 0)).y;
 }
 
 // returns the light around a point of the air near the eye, linear: at is the point from the cube's middle, along
@@ -87,8 +82,9 @@ bool vfog_is_read(uint3 froxel)
 // point stands to it than the cube's middle does: the air by a lit wall is lit by it. A point takes its light from
 // every side, so this changes with where the point is, never with where the eye looks. It holds for the place the
 // eye is in, a room or a yard, and goes over to the light far from the eye (vfog_scatter) by r_vfog_local_radius of
-// the cube's mean distances: the air past a window is not the room's
-float3 vfog_near_light(float3 at, float far, float3 light_far)
+// the cube's mean distances: the air past a window is not the room's. shade: what is left of the far light where the
+// sun does not reach (cs_main); the cube's own light is the place's as it is and takes none of it
+float3 vfog_near_light(float3 at, float far, float3 light_far, float shade)
 {
     float3 light = 0.0f;
     float weights = 0.0f;
@@ -111,7 +107,7 @@ float3 vfog_near_light(float3 at, float far, float3 light_far)
     float radius = max(vfog_sky.w * 6.0f / near_sum, 1.0f);
     float near = saturate(1.0f - far / radius);
     near = near * near * (3.0f - 2.0f * near);
-    return max(light_far + near * (light - vfog_sky.rgb), 0.0f);
+    return max(light_far * lerp(shade, 1.0f, near) + near * (light - vfog_sky.rgb), 0.0f);
 }
 
 // returns how much of a lamp's light the air at a point scatters to the eye with nothing in its way, for one of its
@@ -130,7 +126,7 @@ float vfog_lamp_reach(surface_light light, float3 at, float3 way, float width, o
     bool is_projected = light.color.w >= 1.0f && light.direction.w >= -1.0f;
     float band = sqrt(saturate(1.0f - light.direction.w * light.direction.w)) * width * rsqrt(max(dist_sq, 1e-10f));
     float edge = is_projected ? saturate((cone - light.direction.w) / max(band, 1e-4f) + 0.5f) : smoothstep(light.direction.w, light.direction.w + 0.1f, cone);
-    return window * window / (1.0f + 2.0f * reach) * edge * vfog_phase(dot(way, light_dir));
+    return window * window / (1.0f + 2.0f * reach) * edge * vfog_phase(dot(way, light_dir), vfog_lamp_even);
 }
 
 // returns the view depth of what the eye sees at a pixel of the view, as far as it stands in a froxel's layer or past
@@ -193,10 +189,11 @@ float3 vfog_point(float2 uv, float layer, uint index, float count, float3 turn, 
 }
 
 // returns the light of the frame's lamps the froxel's air scatters to the eye, linear, a lamp at a time: nothing of
-// one lamp is in what another gives. The lamps are those that reach the 16 px tiles of the view the froxel's points
-// fall in (s_light_tiles: tested by a tile's sides alone, so it holds at any depth); every lamp of the frame tried at
-// every point was 63 tries a point. A lamp with a quarter in color.w is left out (r_vfog_local_use_omni 0: the light a
-// torch sheds all around).
+// one lamp is in what another gives. The lamps are those that reach the 16 px tile of the view the froxel's middle
+// ray runs through (s_light_tiles: tested by a tile's sides alone, so it holds at any depth), of them those that reach
+// the froxel's layer of its group (lamps: group_lamps); every lamp of the frame tried at every point was 63 tries a
+// point, and by the tile alone a lamp far behind a froxel was tried there too. Nothing is looked up for a froxel before a lamp is found to light it: the
+// frame's depth and the points' rays were most of what a froxel no lamp reaches cost.
 // near, far: the froxel's layer along its middle ray, m from the eye; ray: that ray's length a metre of view depth;
 // way: the ray in the world; width: how wide the froxel is, m; turn: vfog_pattern's.
 // A lamp lights the stretch of the middle ray that lies inside its range, within the part of the layer that holds air
@@ -210,41 +207,39 @@ float3 vfog_point(float2 uv, float layer, uint index, float count, float3 turn, 
 // a wall that the points missed lit the air a frame and not the next. A lamp that wants a shadow and has no map for a
 // point gives nothing there. The lamps' light and their shadows as one sum each over all of them made one lamp's
 // shadow dim another's light
-float3 vfog_lamp_light(float2 uv, uint3 froxel, float near, float far, float ray, float3 way, float width, float3 turn)
+float3 vfog_lamp_light(float2 uv, uint3 froxel, uint2 lamps, float near, float far, float ray, float3 way, float width, float3 turn)
 {
-    uint count = (uint)g_surface_lights[0].position.x;
-    float front = vfog_boundary(float(froxel.z));
-    // The part of the layer that holds air, as far as the eye sees along the middle ray
+    // The part of the layer that holds air
     float from = max(near, vfog_air.w);
-    float to = min(far, vfog_seen(uv, front) * ray);
 
-    // A frame with no lamps reads no tile
-    if (count == 0u || to <= from) {
+    // A layer no lamp reaches reads no tile
+    if ((lamps.x | lamps.y) == 0u || far <= from) {
         return 0.0f;
     }
 
+    // The frame has 63 lamps at most: two words of the bits of the tile the middle ray runs through. A lamp lights
+    // the froxel by that ray alone (glow below), and one whose range misses the ray's tile misses the ray: the tiles
+    // the other points fall in add no lamp that gives anything. The tiles of a frame with no lamps are an earlier
+    // frame's; the group's lamps are always this one's
+    uint2 home = uint2(uv / vfog_screen.xy) / SCENE_LIGHT_TILE;
+    uint bits[2] = { lamps.x & s_light_tiles.Load(int3(home.x * SCENE_TILE_WORDS, home.y, 0)), lamps.y & s_light_tiles.Load(int3(home.x * SCENE_TILE_WORDS + 1u, home.y, 0)) };
+
+    if ((bits[0] | bits[1]) == 0u) {
+        return 0.0f;
+    }
+
+    float front = vfog_boundary(float(froxel.z));
+    // As far as the eye sees along the middle ray: looked up at the first lamp whose range crosses the layer. Most
+    // froxels under a lamp's tile are layers its range does not reach, and each read the frame's depth for nothing
+    float to = far;
+    bool is_seen = false;
     // The points the shadows are taken at: xyz the ray through each, w its length a metre of view depth; then how deep
-    // the eye sees along it and where along a lamp's stretch the point lies
+    // the eye sees along it and where along a lamp's stretch the point lies. Made at the first lamp with a shadow map
+    // or a picture that lights the froxel
     uint taps = (uint)vfog_medium.w;
     float4 tap_ray[4] = { float4(0.0f, 0.0f, 0.0f, 0.0f), float4(0.0f, 0.0f, 0.0f, 0.0f), float4(0.0f, 0.0f, 0.0f, 0.0f), float4(0.0f, 0.0f, 0.0f, 0.0f) };
     float2 tap_depth[4] = { float2(0.0f, 0.0f), float2(0.0f, 0.0f), float2(0.0f, 0.0f), float2(0.0f, 0.0f) };
-    // The frame has 63 lamps at most: two words of a tile's bits, of every tile a point falls in
-    uint2 home = uint2(uv / vfog_screen.xy) / SCENE_LIGHT_TILE;
-    uint bits[2] = { s_light_tiles.Load(int3(home.x * SCENE_TILE_WORDS, home.y, 0)), s_light_tiles.Load(int3(home.x * SCENE_TILE_WORDS + 1u, home.y, 0)) };
-
-    [loop] for (uint tap_idx = 0u; tap_idx < taps; ++tap_idx) {
-        float3 at = vfog_pattern(tap_idx, vfog_medium.w, turn);
-        float2 at_uv = uv + at.xy / vfog_grid.xy;
-        tap_ray[tap_idx] = float4(vfog_way(at_uv), vfog_ray_length(at_uv));
-        tap_depth[tap_idx] = float2(vfog_seen(at_uv, front), at.z);
-        uint2 tile = uint2(clamp(at_uv, 0.0f, 0.9999f) / vfog_screen.xy) / SCENE_LIGHT_TILE;
-
-        [branch] if (any(tile != home)) {
-            bits[0] |= s_light_tiles.Load(int3(tile.x * SCENE_TILE_WORDS, tile.y, 0));
-            bits[1] |= s_light_tiles.Load(int3(tile.x * SCENE_TILE_WORDS + 1u, tile.y, 0));
-        }
-    }
-
+    bool has_taps = false;
     float3 sum = 0.0f;
     vfog_lamp_width = width;
 
@@ -254,17 +249,7 @@ float3 vfog_lamp_light(float2 uv, uint3 froxel, float near, float far, float ray
         [loop] while (word != 0u) {
             uint light_idx = word_idx * 32u + firstbitlow(word) + 1u;
             word &= word - 1u;
-
-            // The tiles of a frame with no lamps are an earlier frame's
-            if (light_idx > count) {
-                break;
-            }
-
             surface_light light = g_surface_lights[light_idx];
-
-            if (frac(light.color.w * 2.0f) >= 0.5f) {
-                continue;
-            }
 
             // Where the middle ray runs inside the lamp's range: by how far the ray passes the lamp, not by a difference
             // of two squared distances from the eye, which loses a small lamp far away
@@ -279,6 +264,17 @@ float3 vfog_lamp_light(float2 uv, uint3 froxel, float near, float far, float ray
 
             float half_way = sqrt(half_sq);
             float first = max(from, nearest - half_way);
+
+            // By the whole layer first, which needs no depth
+            if (min(far, nearest + half_way) <= first) {
+                continue;
+            }
+
+            [branch] if (!is_seen) {
+                to = min(far, vfog_seen(uv, front) * ray);
+                is_seen = true;
+            }
+
             float last = min(to, nearest + half_way);
 
             if (last <= first) {
@@ -319,6 +315,17 @@ float3 vfog_lamp_light(float2 uv, uint3 froxel, float near, float far, float ray
             [branch] if (light.color.w >= 1.0f) {
                 float3 lit = 0.0f;
                 float weight = 0.0f;
+
+                [branch] if (!has_taps) {
+                    [loop] for (uint tap_idx = 0u; tap_idx < taps; ++tap_idx) {
+                        float3 spot = vfog_pattern(tap_idx, vfog_medium.w, turn);
+                        float2 spot_uv = uv + spot.xy / vfog_grid.xy;
+                        tap_ray[tap_idx] = float4(vfog_way(spot_uv), vfog_ray_length(spot_uv));
+                        tap_depth[tap_idx] = float2(vfog_seen(spot_uv, front), spot.z);
+                    }
+
+                    has_taps = true;
+                }
 
                 [loop] for (uint shade_idx = 0u; shade_idx < taps; ++shade_idx) {
                     float deep = min(lerp(first, last, tap_depth[shade_idx].y) / ray, tap_depth[shade_idx].x);
@@ -410,13 +417,8 @@ float vfog_history(float2 uv, float layer, out float kept)
         return 1.0f;
     }
 
-    float seen = 0.0f;
-
-    for (int y = -1; y <= 1; ++y) {
-        for (int x = -1; x <= 1; ++x) {
-            seen = max(seen, s_vfog_depth_prev.Load(int3(clamp(int2(at * vfog_grid.xy) + int2(x, y), 0, int2(vfog_grid.xy) - 1), 0)));
-        }
-    }
+    // The deepest of the nearest column and the eight around it, as vfog_spread left it
+    float seen = s_vfog_depth_prev.Load(int3(clamp(int2(at * vfog_grid.xy), 0, int2(vfog_grid.xy) - 1), 0)).x;
 
     float deeper = floor(k - 0.5f) + 1.0f;
 
@@ -432,9 +434,110 @@ float vfog_history(float2 uv, float layer, out float kept)
     return s_vfog_history.SampleLevel(smp_rtlinear, float3(at, k / vfog_grid.z), 0.0f);
 }
 
-[numthreads(4, 4, 4)]
-void cs_main(uint3 froxel : SV_DispatchThreadID)
+// Marks in group_lamps the layers of the group a lamp may light: a layer is taken as the sphere around its 4x4
+// froxels, tested against the lamp's range and its cone, never less than what vfog_lamp_reach lights along the
+// froxels' middle rays. lamp_idx: the lamp's place, from 0. A lamp with a quarter in color.w is left out
+// (r_vfog_local_use_omni 0: the light a torch sheds all around)
+void vfog_group_lamp(uint3 group, uint lamp_idx)
 {
+    surface_light light = g_surface_lights[lamp_idx + 1u];
+
+    if (frac(light.color.w * 2.0f) >= 0.5f) {
+        return;
+    }
+
+    // The ray through the middle of the 4x4 froxels, a metre of view depth long, and from it to their corners
+    float2 ndc = (float2(group.xy) * 8.0f + 4.0f) / vfog_grid.xy - 1.0f;
+    float2 middle = float2(ndc.x, -ndc.y) * vfog_ray.xy;
+    float2 corner = 4.0f * vfog_ray.xy / vfog_grid.xy;
+    float3 ray = mul((float3x3)vfog_inv_view, float3(middle, 1.0f));
+    float ray_sq = dot(middle, middle) + 1.0f;
+    float corner_sq = dot(corner, corner);
+    float lean = dot(abs(middle), corner);
+    float3 to_lamp = light.position.xyz - eye_position;
+    float range = rsqrt(light.position.w);
+    float sine = sqrt(saturate(1.0f - light.direction.w * light.direction.w));
+
+    [loop] for (uint layer_idx = 0u; layer_idx < 4u; ++layer_idx) {
+        float front = vfog_boundary(float(group.z * 4u + layer_idx));
+        float back = vfog_boundary(float(group.z * 4u + layer_idx + 1u));
+        float half_deep = 0.5f * (back - front);
+        // The sphere, a centimetre wider for the rounding
+        float radius = sqrt(half_deep * half_deep * ray_sq + back * back * corner_sq + 2.0f * half_deep * back * lean) + 0.01f;
+        float3 from_lamp = ray * (0.5f * (front + back)) - to_lamp;
+        float dist_sq = dot(from_lamp, from_lamp);
+
+        if (dist_sq > (range + radius) * (range + radius)) {
+            continue;
+        }
+
+        // The edge of a cone fades over a froxel's width, and over a small angle where the froxel is narrower than that
+        if (light.direction.w >= -1.0f) {
+            float deep = dot(from_lamp, light.direction.xyz);
+            float fade = max(2.0f * back * vfog_ray.x / vfog_grid.x, 1e-4f * (sqrt(dist_sq) + radius) / max(sine, 1e-3f));
+
+            if (light.direction.w * sqrt(max(dist_sq - deep * deep, 0.0f)) - sine * deep > radius + fade) {
+                continue;
+            }
+        }
+
+        InterlockedOr(group_lamps[layer_idx * 2u + (lamp_idx >> 5u)], 1u << (lamp_idx & 31u));
+    }
+}
+
+// returns what the air at a point of the world is thicker or thinner by, 1 on the mean: the clouds' noise, a large and
+// a small octave of it, as the wind has carried it. The global wind carries all of it alike (vfog_noise_drift). The wind
+// around the eye, where the grass has composed one, differs from that by its gusts, the level's flow, the boxes and the
+// blasts: the noise is taken as far ahead as the difference goes in vfog_noise.z seconds, no further than vfog_noise.w,
+// so the billows bend and swell with the gusts and nothing of them is kept over frames. Carried by that wind's own
+// way summed up, the noise sheared without end. span: how long the froxel is, m: the noise is read at the level a
+// texel of which is as long, and each octave fades out where the froxel spans a quarter to a half of that octave's
+// repeat, past which a froxel holds the mean
+float vfog_billows(float3 world, float span)
+{
+    float lod = log2(max(span * 128.0f * vfog_noise.y, 1.0f));
+    // The large octave and the one four times finer
+    float2 share = saturate(float2(6.0f, 4.0f) - lod) * float2(0.65f, 0.35f);
+
+    [branch] if (share.x <= 0.0f) {
+        return 1.0f;
+    }
+
+    float3 carried = world - vfog_noise_drift.xyz;
+
+    [branch] if (vfog_noise.z > 0.0f) {
+        float2 texel = world.xz - vfog_wind.xy;
+        float2 edge = min(texel, float(SCENE_GRASS_WIND) - texel);
+        // Faded in over 16 m from the map's sides: the air past them has the global wind
+        float inside = saturate(min(edge.x, edge.y) / 16.0f);
+        float2 lead = (s_vfog_wind.SampleLevel(smp_rtlinear, texel / float(SCENE_GRASS_WIND), 0.0f).xy - vfog_wind.zw) * vfog_noise.z;
+        carried.xz -= lead * (inside * min(1.0f, vfog_noise.w * rsqrt(max(dot(lead, lead), 1e-6f))));
+    }
+
+    float large = s_vfog_noise.SampleLevel(smp_linear, carried * vfog_noise.y, lod).x;
+    float small = s_vfog_noise.SampleLevel(smp_linear, carried * (vfog_noise.y * 4.0f), lod + 2.0f).y;
+    return max(1.0f + vfog_noise.x * dot(float2(large, small) * 2.0f - 1.0f, share), 0.0f);
+}
+
+[numthreads(4, 4, 4)]
+void cs_main(uint3 froxel : SV_DispatchThreadID, uint3 group : SV_GroupID, uint thread_idx : SV_GroupIndex)
+{
+    // The group's lamps first, a lamp a thread: the frame has 63 at most. Before anything returns: every thread of the
+    // group has to come to the barriers
+    [branch] if (vfog_local.w > 0.0f) {
+        if (thread_idx < 8u) {
+            group_lamps[thread_idx] = 0u;
+        }
+
+        GroupMemoryBarrierWithGroupSync();
+
+        if (thread_idx < (uint)g_surface_lights[0].position.x) {
+            vfog_group_lamp(group, thread_idx);
+        }
+
+        GroupMemoryBarrierWithGroupSync();
+    }
+
     if (any(froxel >= uint3(vfog_grid.xyz))) {
         return;
     }
@@ -445,9 +548,19 @@ void cs_main(uint3 froxel : SV_DispatchThreadID)
     float near = vfog_boundary(float(froxel.z)) * ray;
     float far = vfog_boundary(float(froxel.z + 1u)) * ray;
     float share = saturate((far - vfog_medium.y) / max(far - near, 1e-4f));
-    // The weather's air past its fog_near and vfog_air.x of it in front, and the low air at the froxel's height
+    // The weather's air past its fog_near and vfog_air.x of it in front, thinner the higher over the eye, and the low air at
+    // the froxel's height
     float3 way = vfog_way(uv);
-    float extinction = max(vfog_medium.x, 0.0f) * lerp(vfog_air.x, 1.0f, share) + vfog_low(eye_position.y + way.y * 0.5f * (near + far));
+    float raised = way.y * 0.5f * (near + far);
+    float extinction = max(vfog_medium.x, 0.0f) * lerp(vfog_air.x, 1.0f, share) * vfog_thin(raised) + vfog_low(eye_position.y + raised);
+    // The air's billows (r_vfog_noise): the froxel's air and the least a beam is scattered by, thicker and thinner alike
+    float billows = 1.0f;
+
+    [branch] if (vfog_noise.x > 0.0f) {
+        billows = vfog_billows(eye_position + way * (0.5f * (near + far)), far - near);
+        extinction *= billows;
+    }
+
     // What the froxel scatters of the sun and the lamps, per metre: by no less than vfog_ground.w and vfog_air.y of
     // extinction, so a beam shows in air that hides next to nothing
     float3 beams = 0.0f;
@@ -459,11 +572,7 @@ void cs_main(uint3 froxel : SV_DispatchThreadID)
     [branch] if (max(extinction, max(vfog_air.y, vfog_ground.w)) > 0.0f && vfog_is_read(froxel)) {
         // The middle of the froxel along its ray, from the eye
         float along = 0.5f * (near + far);
-        light = vfog_scatter.rgb;
-
-        [branch] if (vfog_local.x > 0.0f) {
-            light = vfog_near_light(way * along + m_probe._14_24_34, along, light);
-        }
+        light = vfog_around(vfog_horizon_light(way, vfog_sun_light(way, extinction) * cloud_shade_map.y), along);
 
         // With a history the sun's shadow is taken at the frame's one point and added to it; without (r_vfog_temporal 0,
         // a froxel the frame before did not light, a cut) at the fixed points, which need none. The fixed points are
@@ -503,12 +612,27 @@ void cs_main(uint3 froxel : SV_DispatchThreadID)
         }
 
         held = lerp(sun / sun_count, history, kept);
-        beams += vfog_sun_light(way) * held * (tint / sun_count) * max(extinction, vfog_ground.w);
+        // The clouds' share is not kept with it: their map is smooth and whole every frame, and they move
+        float clouded = cloud_shadow(eye_position + way * along);
+        beams += vfog_sun_light(way, extinction) * held * clouded * (tint / sun_count) * max(extinction, vfog_ground.w * billows);
 #endif
+        // The light around in the sun's shadow (r_vfog_ambient_shade, vfog_dense.z): what keeps the sun from the air, a
+        // roof, a wall, the trees, keeps much of the sky from it too, and the air beside it that the sun does not light
+        // sends it none. The clouds' shadow takes nothing: the sky under them is the sky. With no sun held is 1
+        float shade = lerp(1.0f - vfog_dense.z, 1.0f, saturate(held));
+
+        [branch] if (vfog_local.x > 0.0f) {
+            light = vfog_near_light(way * along + m_probe._14_24_34, along, light, shade);
+        } else {
+            light *= shade;
+        }
+
         // The lamps, a lamp at a time and every frame anew (vfog_lamp_light), scattered by no less than vfog_air.y
         [branch] if (vfog_local.w > 0.0f) {
+            vfog_lamp_even = vfog_even(extinction);
             float width = along / ray * 2.0f * vfog_ray.x / vfog_grid.x;
-            beams += vfog_lamp_light(uv, froxel, near, far, ray, way, width, turn) * max(extinction, vfog_air.y);
+            uint layer_word = (froxel.z & 3u) * 2u;
+            beams += vfog_lamp_light(uv, froxel, uint2(group_lamps[layer_word], group_lamps[layer_word + 1u]), near, far, ray, way, width, turn) * max(extinction, vfog_air.y * billows);
         }
     }
 

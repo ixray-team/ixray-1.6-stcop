@@ -23,6 +23,7 @@ static constexpr float NoDistortion[4] = { 127.0f / 255.0f, 127.0f / 255.0f, 127
 #include "EditorRenderHost.h"
 #include "RenderThread.h"
 #include "../../xrEngine/Environment.h"
+#include "dxEnvironmentRender.h"
 #include "dxLensFlareRender.h"
 #include "dxRainRender.h"
 #include "dxThunderboltRender.h"
@@ -734,7 +735,7 @@ void CRender::TakeWeatherEffects()
 }
 
 // The sky and its clouds, from the frame's copy of the weather
-void CRender::DrawSky()
+void CRender::DrawSky(bool IsBehind)
 {
 	if (!g_pGameLevel && !Device.IsEditorMode())
 	{
@@ -743,6 +744,25 @@ void CRender::DrawSky()
 
 	CEnvironment& Environment = g_pGamePersistent->Environment();
 	Environment.m_pRender->RenderSky(Environment);
+	dxEnvironmentRender& Drawn = static_cast<dxEnvironmentRender&>(*Environment.m_pRender);
+
+	// The disc takes what these clouds leave of it from a map of its own; the old ones are blended over it
+	if (Clouds.IsReplacing())
+	{
+		Drawn.RenderCloudLayer();
+
+		if (!IsBehind)
+		{
+			Drawn.RenderSunDisc();
+		}
+
+		return;
+	}
+
+	if (!IsBehind)
+	{
+		Drawn.RenderSunDisc();
+	}
 
 	if (!fis_zero(RFrame.Env().clouds_color.w, EPS_L))
 	{
@@ -824,6 +844,9 @@ void CRender::RenderForwardLevel(GfxCmdList& Cmd)
 
 	RenderFarSunCascade(Cmd);
 	HeightfieldShadows.Render(Cmd);
+	// Before anything that mirrors the sky or draws it
+	Sky.Render(Cmd);
+	Clouds.Render(Cmd);
 	// The froxel fog of the main view, after every map it is lit by and before the first surface that reads it
 	VFog.Render(Cmd);
 

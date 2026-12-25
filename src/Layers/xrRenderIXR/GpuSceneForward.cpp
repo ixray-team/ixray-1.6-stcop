@@ -138,7 +138,7 @@ constexpr u32 ForwardBoundRange = 13;
 // of the heap's pages; the vertices of the pages; the wind's four textures (WindReads). The textures bound as they are
 // come past the registers a pass binds
 constexpr ForwardRange ForwardRanges[] = { { 0, 8, true }, { 10, 3 + PageSlots, false }, { 64 - PageSlots, PageSlots, true }, { 18, 4, false }, { 0, 6, false }, { 6, SCENE_TEXTURE_BUCKETS, false },
-	{ 6 + SCENE_TEXTURE_BUCKETS, 1, true }, { 23, 29, false }, { 52, 1, true }, { 53, 3, false }, { 56, 1, true }, { 57, 1, true }, { 58, 2, false }, { 64, SCENE_TEXTURE_BOUND, false } };
+	{ 6 + SCENE_TEXTURE_BUCKETS, 1, true }, { 23, 29, false }, { 52, 1, true }, { 53, 3, false }, { 56, 1, true }, { 57, 1, true }, { 58, 3, false }, { 64, SCENE_TEXTURE_BOUND, false } };
 constexpr u32 ForwardSlots = 64 + SCENE_TEXTURE_BOUND;
 // No range of it is written by a pixel: one output buffer in a pass makes the D3D11 backend of NRI bind its outputs
 // again from slot 0, which takes the render targets away
@@ -980,6 +980,7 @@ bool GpuScene::DrawForward(GfxCmdList& Cmd, IRHIRenderTargetView* const* Targets
 
 	// The blended surfaces of the XML blends do not list it
 	Read(ShaderBindings::Texture("s_heightfield_shadow"), RImplementation.HeightfieldShadows.Shadow());
+	Read(ShaderBindings::Texture("s_cloud_shadow"), RImplementation.Clouds.Shadow());
 
 	if (RImplementation.o.ProceduralRainPuddles)
 	{

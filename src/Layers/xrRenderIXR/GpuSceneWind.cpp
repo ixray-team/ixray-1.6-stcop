@@ -513,6 +513,18 @@ void TreeWindFields(Hlsl::float4& Origin, Hlsl::float4& Field, Hlsl::float4& Gri
 }
 } // namespace GpuSceneInternal
 
+nri::Descriptor* GpuScene::WindMap(Fvector4& Place)
+{
+	// Of an earlier frame too: a frame that draws no grass composes none, and the wind a moment old is still the place's
+	if (!WindLayout || WindFrame == u32(-1) || !IsWindRead)
+	{
+		return nullptr;
+	}
+
+	Place.set(WindOrigins[WindNow].x, WindOrigins[WindNow].y, WindWeather.x, WindWeather.y);
+	return WindReads[WindNow];
+}
+
 void GpuScene::DrawWind(GfxCmdList& Cmd, IRHISurface* Depth, IRHISurface* Colour)
 {
 	if (!WindLayout || WindFrame != RFrame.dwFrame)
