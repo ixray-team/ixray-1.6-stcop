@@ -271,7 +271,8 @@ static	const u16				cAsCallsnum						= 3;
 	void						UpdateSteeringWheels		();
 	void AdvanceTrackSteering(float Step);
 	void UpdateTrackSteering();
-	float TrackSteeringBrake() const;
+	float TrackBrakeInput() const;
+	static float TrackBrakeFraction(float Input, float Factor, float Delta, float OuterSpeed);
 	void						StabilizeWheelAxes			();
 	void						UpdateSteerAnimation		();
 	bool UpdateWheelPhysics(float StepSeconds, bool CheckForSleep);
@@ -891,6 +892,8 @@ public:
 			Fvector							contact_position	;
 			u64								contact_step		;
 			u32								contact_count		;
+			u64 TrackGripStep = u64(-1);
+			float TrackGrip = 0.f;
 			float							friction_slip_factor;
 			float							friction2_slip_factor;
 			float							friction_rain_factor;
@@ -1904,6 +1907,14 @@ private:
 
 	float					m_steering_speed;
 	float TrackTurnFactor = 0.f;
+	float TrackTurnSpeedDelta = 0.f; // m/s
+	bool TrackTurnAssist = false;
+	float TrackTurnEfficiency = 0.65f;
+	float TrackTurnResponse = 4.f;
+	float TrackTurnTorqueFactor = 1.f;
+	float TrackGauge = 0.f;
+	float TrackTargetYaw = 0.f;
+	float TrackAssistTorque = 0.f;
 	float TrackSteering = 0.f;
 	float TrackOuterSpeed = 0.f;
 	bool TrackDrive = false;
@@ -2158,8 +2169,9 @@ IC	size_t				CurrentTransmission					(){return m_current_transmission_num;}
 	};
 	xr_vector<STrackSpin> TrackSpins;
 	void InitTrackDrive();
+	void AssistTrackTurn(CPhysicsElement& Chassis, Fvector& Angular, float Brake, float Step);
 	bool SynchronizeTracks(float Step);
-	static bool SolveTrackDrive(xr_vector<STrackSpin>& Spins, const Fmatrix& InverseInertia, Fvector& Reaction, float (&Speeds)[2], float SteeringBrake);
+	static bool SolveTrackDrive(xr_vector<STrackSpin>& Spins, const Fmatrix& InverseInertia, Fvector& Reaction, float (&Speeds)[2], float Input, float Factor = 1.f, float Delta = 0.f);
 #ifdef IXRAY_UNIT_TEST
 	friend bool ValidateTrackDriveForTest();
 #endif

@@ -85,6 +85,12 @@ void CCar::DrawCarInfo()
 
 	Font->OutNext("steer_boost:                %f", SteerBoostDisplay);
 	Font->OutNext("spin_boost:                 %f", SpinBoostDisplay);
+	if (TrackTurnAssist && TrackDrive)
+	{
+		Font->OutNext("tracks L/R (m/s): %.2f / %.2f", TracksSynchronized ? TrackSpeeds[0] : 0.f, TracksSynchronized ? TrackSpeeds[1] : 0.f);
+		Font->OutNext("yaw actual/target (rad/s): %.2f / %.2f", GetAVelocity().dotproduct(XFORM().j), TrackTargetYaw);
+		Font->OutNext("track assist (Nm): %.1f", TrackAssistTorque);
+	}
 	LPCSTR TransmissionStageName = "Drive";
 	switch (m_transmission_stage)
 	{
