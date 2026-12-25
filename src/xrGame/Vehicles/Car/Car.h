@@ -574,6 +574,7 @@ public:
 	u16	AppliedWeaponMask = 0;
 	bool	LastWeaponPose = false;
 	bool LastPdaHud = false;
+	bool SurgeProtection = false;
 	// Last turret selected by the weapon hotkey. u16(-1) means none yet.
 	u16	LastTurretIndex = u16(-1);
 	bool	m_poltergeist_can_lift = false;
@@ -2270,6 +2271,7 @@ public:
 	bool					AllowsPersonalWeaponAim		() const { return PersonalWeaponAim; }
 	bool					IgnoresPersonalWeaponCarCollision() const { return PersonalWeaponIgnoreCarCollision; }
 	bool					PersonalWeaponPoseWanted	() const;
+	bool HasSurgeProtection() const { return SurgeProtection; }
 	bool					HasPersonalWeaponHud		() const;
 	bool					AnyTurretActive				() const;
 	// Wire value of the active turret: 0 for none, index + 1 otherwise.

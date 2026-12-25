@@ -2202,6 +2202,8 @@ function CHideFromSurgeTask:check_task(tm)
 		self.target = target
 		self.t:change_map_location(self.spot, self.target)
 	end
+	local sr = db.storage[self.target]
+	local sheltered = db.actor:IsInSurgeProtectedCar() or (sr and sr.object and sr.object:inside(db.actor:position()))
 	local surge_time = self.wait_time/10-40
 	if(diff_sec>=surge_time) then
 		local _delta = self.check_time-self.effector_started_time
@@ -2220,8 +2222,7 @@ function CHideFromSurgeTask:check_task(tm)
 			level.set_weather("[default]", false)
 			xr_surge_hide.weather_surge = true
 			xr_surge_hide.start_surge = false
-			local sr = db.storage[self.target]
-			if not(sr and sr.object:inside(db.actor:position())) then
+			if not sheltered then
 				xr_effects.disable_ui(nil, nil)
 				level.add_pp_effector("mar_surge.ppe", 200211, false)
 			end
@@ -2229,8 +2230,7 @@ function CHideFromSurgeTask:check_task(tm)
 			self.disable_ui = true
 		elseif not(self.kill_em_all) and (_delta>=20000) then
 			self.kill_em_all = true
-			local sr = db.storage[self.target]
-			if not(sr and sr.object:inside(db.actor:position())) then
+			if not sheltered then
 				if level.name()=="marsh" or level.name()=="marsh_nvidia" then
 					level.remove_pp_effector(200208)
 					level.remove_cam_effector(200209)
@@ -2297,7 +2297,7 @@ function CHideFromSurgeTask:check_task(tm)
 		self.blowout_rumble_level = self.blowout_rumble_level - 0.11
 		xr_sound.set_volume_sound_looped(db.actor:id(), "blowout_rumble", self.blowout_rumble_level)
 	end
-	if(db.storage[self.target]) and (db.storage[self.target].object:inside(db.actor:position())) then
+	if sheltered then
 		if(self.name=="hide_from_surge_name") then
 			self.t:set_title("hide_from_surge_name2") -- MTB_Jakub_Jurek [JUD-139]
 		end

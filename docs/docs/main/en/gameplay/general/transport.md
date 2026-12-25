@@ -16,6 +16,15 @@ class = SCRPTCAR
 story_id = aiw_closed
 ```
 
+## Emission and psi storm shelter
+
+```ini
+[car_definition]
+surge_protection = true
+```
+
+Defaults to `false`. All seats provide shelter from emissions in CS, CoP and CoC, and from psi storms in CoC. Protection ends on exit. Custom scripts, including SoC mods, can check `db.actor:IsInSurgeProtectedCar()`.
+
 ## Position in Vehicle
 Position is configured in the `car_definition` section. There are several modes:
 1. Via bone (original)

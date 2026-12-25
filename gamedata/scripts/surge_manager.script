@@ -87,6 +87,11 @@ function CSurgeManager:initialize()
 	self.loaded = false
 end
 
+local function actor_sheltered(cover)
+    local zone = db.storage[cover]
+    return db.actor:IsInSurgeProtectedCar() or (zone and zone.object and zone.object:inside(db.actor:position())) or false
+end
+
 function CSurgeManager:init_surge_covers()
     local ini = self.ini
     for i = 0, ini:line_count("list")-1 do
@@ -271,7 +276,7 @@ function CSurgeManager:update() PROF_EVENT_BEGIN("surge_manager.script:155:CSurg
                 --[bug]баг - исправлено наличие постпроцесса в укрытии - Sin!, 26.11.2016
                 local cover = self:get_nearest_cover()
                 if(db.actor and db.actor:alive()) then
-                    if (cover and db.storage[cover] and db.storage[cover].object:inside(db.actor:position())) then
+                    if actor_sheltered(cover) then
                         level.set_pp_effector_factor(surge_shock_pp_eff, 0.001, 1);
                     else
                         level.set_pp_effector_factor(surge_shock_pp_eff, diff_sec/90, 1)
@@ -281,7 +286,7 @@ function CSurgeManager:update() PROF_EVENT_BEGIN("surge_manager.script:155:CSurg
             if(self.blowout_sound) then
                 xr_sound.set_volume_sound_looped(db.actor:id(), "blowout_rumble", diff_sec/180)
             end
-            if(diff_sec>=140 and not(self.ui_disabled) and (cover==nil or not(db.storage[cover].object:inside(db.actor:position())))) then
+            if diff_sec>=140 and not self.ui_disabled and not actor_sheltered(cover) then
                 local att = 1-(185-diff_sec)/(185-140)
                 att = att*att*att*0.3
                 local h = hit()
@@ -672,7 +677,7 @@ function CSurgeManager:kill_all_unhided()
     local cover = self:get_nearest_cover()
     if(db.actor and db.actor:alive()) then
         --[bug]баг - исправлено повторное проигрывание анимы камеры после принятия во время выброса анабиотика - Sin!, 01.10.2015
-        if not(cover and db.storage[cover] and db.storage[cover].object:inside(db.actor:position())) then
+        if not actor_sheltered(cover) then
             if has_alife_info("anabiotic_in_process") then
                 local counter_name = "actor_marked_by_zone_cnt"
                 local cnt_value = xr_logic.pstor_retrieve(db.actor, counter_name, 0)
@@ -861,12 +866,7 @@ end
 
 function actor_in_cover()
 	local m = get_surge_manager()
-	local cover_id = m:get_nearest_cover()
-	if (cover_id ~= nil) and (db.storage[cover_id].object:inside(db.actor:position())) then
-		return true
-	else
-		return false
-	end
+	return actor_sheltered(m:get_nearest_cover())
 end
 
 function stop_surge()

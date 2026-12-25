@@ -1076,6 +1076,7 @@ public:
 	void ShowStateAnimator(const char* section);
 	void HideStateAnimator();
 	bool IsInCar();
+	bool IsInSurgeProtectedCar();
 	void IterateFeelTouch(const luabind::functor<bool>& functor);
 	bool IsActorLadder() const;
 	bool IsActorSafemode() const;
