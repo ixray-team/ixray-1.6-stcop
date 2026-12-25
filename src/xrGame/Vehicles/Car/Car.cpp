@@ -5028,10 +5028,19 @@ void CCar::PhTune(float step)
 		return;
 #endif
 
-	for(u16 i=PPhysicsShell()->get_ElementsNumber();i!=0;i--)	
+	const float Acceleration = AntiGravityAccel();
+	for (u16 Index = m_pPhysicsShell->get_ElementsNumber(); Index != 0; --Index)
 	{
-		CPhysicsElement* e=PPhysicsShell()->get_ElementByStoreOrder(i-1);
-		if(e->isActive()&&e->isEnabled())e->applyForce( 0, e->getMass()*AntiGravityAccel(), 0 );
+		CPhysicsElement* Element = m_pPhysicsShell->get_ElementByStoreOrder(Index - 1);
+#ifdef IXRAY_PHYSICS_BOX3D
+		if (Element->isActive() && Element->isEnabled())
+#else
+		// ODE wakes every body in the active island after PhTune, before applying gravity.
+		if (Element->isActive() && Element->get_ApplyByGravity())
+#endif
+		{
+			Element->applyForce(0.f, Element->getMass() * Acceleration, 0.f);
+		}
 	}
 }
 float CCar::EffectiveGravity()
