@@ -411,8 +411,10 @@ float CCar::Parabola(float rpm)
 	else
 	{
 		value *= m_current_rpm_brp_n;
-		if (m_transmission_switch_delay > 0.f && m_current_rpm > 0.f && IsTransmissionSwitching())
+		if (m_transmission_switch_delay > 0.f && m_current_rpm > 0.f && IsTransmissionSwitching() && !m_gear_switch_reverse)
+		{
 			value *= m_transmission_switch_power_factor;
+		}
 	}
 
 	if (m_power_reverse_factor && m_current_transmission_num == 0)
