@@ -255,6 +255,7 @@ CActor::CActor() : CEntityAlive(),current_ik_cam_shift(0)
 	{
 		m_pCameraIdle = new CAnimatorCamLerpEffectorConst();
 		m_pCameraIdle->SetCyclic(false);
+		m_pCameraIdle->m_on_b_remove_callback = SBaseEffector::CB_ON_B_REMOVE(this, &CActor::OnCameraIdleReleased);
 	}
 
 	CreateComponent<THudVertexAssignedPatricles>();
@@ -2837,6 +2838,8 @@ void CActor::shedule_Update	(u32 DT)
 	if (!pCamBobbing)
 	{
 		pCamBobbing = new CEffectorBobbing();
+		// Scripts can remove any camera effector by its id.
+		pCamBobbing->m_on_b_remove_callback = SBaseEffector::CB_ON_B_REMOVE(this, &CActor::OnCameraBobbingReleased);
 		Cameras().AddCamEffector(pCamBobbing);
 	}
 
