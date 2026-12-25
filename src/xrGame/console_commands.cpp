@@ -1378,15 +1378,21 @@ public:
 		char Extra;
 		if (sscanf(Args, "%d %d %f %f %f %f %c", &Settings.Mode, &Settings.LogLimit,
 			&Settings.Center.x, &Settings.Center.y, &Settings.Center.z, &Settings.Radius, &Extra) != 6 ||
-			Settings.Mode < 0 || Settings.Mode > 3 || Settings.LogLimit < 0 || Settings.LogLimit > 10000 ||
+			Settings.Mode < 0 || Settings.Mode > 6 || Settings.LogLimit < 0 || Settings.LogLimit > 10000 ||
 			!_valid(Settings.Center) || !_valid(Settings.Radius) || Settings.Radius < 0.f)
 		{
-			Msg("! ph_box_query_test: mode(0..3) logs(0..10000) x y z radius(>=0; 0=all)");
+			Msg("! ph_box_query_test: mode(0..6) logs(0..10000) x y z radius(>=0; 0=all)");
 			return;
 		}
 		ph_console::SetBoxQueryTest(Settings);
 		Msg("[ph_box_query] configured mode=%d logs=%d center=(%.6f %.6f %.6f) radius=%.6f; restart level before A/B",
 			Settings.Mode, Settings.LogLimit, Settings.Center.x, Settings.Center.y, Settings.Center.z, Settings.Radius);
+		if (Settings.Mode >= 4)
+		{
+			Msg("[ph_box_query] pure global control: primitives=%s characters=%s; no shadow queries, focus and query-log budget ignored",
+				Settings.Mode == 4 || Settings.Mode == 5 ? "opcode" : "native",
+				Settings.Mode == 4 || Settings.Mode == 6 ? "opcode" : "native");
+		}
 	}
 
 	void Status(TStatus& Status) override

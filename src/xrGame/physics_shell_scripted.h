@@ -16,6 +16,8 @@ public:
 	
 
 	void						applyForce					( float x, float y, float z )	{ physics_impl().applyForce( x, y, z ); }
+	bool IsEnabled() const { return physics_impl().isEnabled(); }
+	bool IsActive() const { return physics_impl().isActive(); }
 	cphysics_element_scripted*	get_Element					( const char* bone_name )			;
 	cphysics_element_scripted*	get_Element					( u16 bone_id )					;
 	cphysics_element_scripted*	get_ElementByStoreOrder		( u16 idx )						;

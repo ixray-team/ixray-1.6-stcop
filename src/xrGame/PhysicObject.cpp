@@ -2,6 +2,7 @@
 #include "pch_script.h"
 #include "PhysicObject.h"
 #include "../xrPhysics/PhysicsShell.h"
+#include "../xrPhysics/console_vars.h"
 //#include "Physics.h"
 #include "xrServer_Objects_ALife.h"
 #include "Level.h"
@@ -20,6 +21,28 @@
 #include "../xrEngine/ObjectDump.h"
 #endif
 bool dbg_draw_doors = false;
+
+#ifndef IXRAY_PHYSICS_BOX3D
+namespace
+{
+	void LogBoxQueryPhysicSpawn(const char* Stage, CPhysicObject& Object, const CSE_ALifeObjectPhysic& Server)
+	{
+		const auto Settings = ph_console::GetBoxQueryTest();
+		const auto& Position = Object.Position();
+		if (Settings.Generation == 0 || Settings.LogLimit == 0 ||
+			(Settings.Radius > 0.f && Position.distance_to(Settings.Center) > Settings.Radius))
+		{
+			return;
+		}
+		auto* Shell = Object.PPhysicsShell();
+		Msg("[ph_box_spawn] stage=%s mode=%d frame=%u time_ms=%u id=%u name=%s pos=(%.9g %.9g %.9g) server_active=%d shell=%d active=%d enabled=%d",
+			Stage, Settings.Mode, Device.dwFrame, Device.dwTimeGlobal, u32(Object.ID()), Object.cName().c_str(),
+			Position.x, Position.y, Position.z, int(Server._flags.test(CSE_PHSkeleton::flActive)),
+			int(Shell != nullptr), int(Shell && Shell->isActive()), int(Shell && Shell->isEnabled()));
+	}
+}
+#endif
+
 CPhysicObject::CPhysicObject(void):
 m_anim_blend( 0 ),
 m_type( epotBox ),
@@ -90,6 +113,9 @@ bool CPhysicObject::net_Spawn(CSE_Abstract* DC)
 
 	SpatialComponent->type |= ESPATIAL_TYPE::PHYSIC_OBJECT;
 
+#ifndef IXRAY_PHYSICS_BOX3D
+	LogBoxQueryPhysicSpawn("net_spawn.done", *this, *po);
+#endif
 	return true;
 }
 
@@ -297,9 +323,15 @@ void CPhysicObject::CreateSkeleton(CSE_ALifeObjectPhysic* po)
 	const shared_str fixedBones = po->fixed_bones;
 	const char* fixed_bones = fixedBones.c_str();
 	const bool hasFixedBones = fixed_bones && fixed_bones[0] != '\0';
+#ifndef IXRAY_PHYSICS_BOX3D
+	LogBoxQueryPhysicSpawn("build_shell.before", *this, *po);
+#endif
 	m_pPhysicsShell=P_build_Shell(this,!po->_flags.test(CSE_PHSkeleton::flActive),fixed_bones);
 	ApplySpawnIniToPhysicShell(&po->spawn_ini(),m_pPhysicsShell,hasFixedBones);
 	ApplySpawnIniToPhysicShell(PKinematics(Visual())->LL_UserData(),m_pPhysicsShell,hasFixedBones);
+#ifndef IXRAY_PHYSICS_BOX3D
+	LogBoxQueryPhysicSpawn("build_shell.after", *this, *po);
+#endif
 }
 
 void CPhysicObject::Load(const char* section)

@@ -61,6 +61,8 @@ void cphysics_shell_scripted::script_register( lua_State *L )
 		[
 			class_<cphysics_shell_scripted>("physics_shell")
 			.def("apply_force",					(void (cphysics_shell_scripted::*)(float,float,float))(&cphysics_shell_scripted::applyForce))
+			.def("is_enabled", &cphysics_shell_scripted::IsEnabled)
+			.def("is_active", &cphysics_shell_scripted::IsActive)
 			.def("get_element_by_bone_name",	(cphysics_element_scripted*(cphysics_shell_scripted::*)(const char*))(&cphysics_shell_scripted::get_Element))
 			.def("get_element_by_bone_id",		(cphysics_element_scripted*(cphysics_shell_scripted::*)(u16))(&cphysics_shell_scripted::get_Element))
 			.def("get_element_by_order",		(cphysics_element_scripted*(cphysics_shell_scripted::*)(u16))(&cphysics_shell_scripted::get_ElementByStoreOrder))

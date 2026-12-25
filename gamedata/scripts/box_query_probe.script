@@ -1,6 +1,48 @@
 -- Temporary, explicitly invoked probe. Does not auto-register or save the game.
 local ticks = 0
 local targets = {}
+local seen = {}
+local demo_route = false
+local ffi, sdl
+
+local function enter_key(down)
+    local event = ffi.new("unsigned char[128]")
+    local words = ffi.cast("unsigned int*", event)
+    local count = ffi.new("int[1]")
+    local windows = sdl.SDL_GetWindows(count)
+    assert(windows ~= nil and count[0] > 0, "No SDL window for demo Enter")
+    words[0] = down and 0x300 or 0x301
+    words[4] = sdl.SDL_GetWindowID(windows[0])
+    words[6] = 40 -- SDL_SCANCODE_RETURN
+    words[7] = 13
+    event[36] = down and 1 or 0
+    sdl.SDL_free(windows)
+    assert(sdl.SDL_PushEvent(event), "SDL rejected demo Enter")
+end
+
+local function record(fmt, ...)
+    local file = assert(io.open("box_query_probe.log", "a"))
+    file:write(string.format(fmt, ...), " time_ms=", tostring(time_global()), "\n")
+    file:close()
+end
+
+local function discover()
+    -- Do not call ALife object wrappers from the run_string coroutine.
+    -- Client objects are inspected after teleport/online activation.
+    for id = 0, 65534 do
+        local obj = level.object_by_id(id)
+        if obj and not seen[id] then
+            local name = obj:name()
+            if name == "zaton_box_wood_01" or name == "zaton_box_wood_01_0000" or name == "zaton_explosive_fuelcan" then
+                targets[#targets + 1] = id
+                seen[id] = true
+                local p = obj:position()
+                record("[box_probe] discovered tick=%d id=%d name=%s visual=(%.9f %.9f %.9f)",
+                    ticks, id, name, p.x, p.y, p.z)
+            end
+        end
+    end
+end
 
 local function sample(label)
     for _, id in ipairs(targets) do
@@ -13,50 +55,81 @@ local function sample(label)
                 local c = element:global_transform().c
                 local v = vector()
                 element:get_linear_vel(v)
-                printf("[box_probe] %s tick=%d id=%d name=%s visual=(%.9f %.9f %.9f) body=(%.9f %.9f %.9f) vel=(%.9f %.9f %.9f)",
-                    label, ticks, id, obj:name(), p.x, p.y, p.z, c.x, c.y, c.z, v.x, v.y, v.z)
+                local bone = obj:bone_position(obj:get_root_bone_id())
+                record("[box_probe] %s tick=%d id=%d name=%s visual=(%.9f %.9f %.9f) body=(%.9f %.9f %.9f) vel=(%.9f %.9f %.9f) enabled=%s active=%s root_bone=(%.9f %.9f %.9f)",
+                    label, ticks, id, obj:name(), p.x, p.y, p.z, c.x, c.y, c.z, v.x, v.y, v.z,
+                    tostring(shell:is_enabled()), tostring(shell:is_active()), bone.x, bone.y, bone.z)
             else
-                printf("[box_probe] %s tick=%d id=%d no_shell", label, ticks, id)
+                record("[box_probe] %s tick=%d id=%d no_shell", label, ticks, id)
             end
         else
-            printf("[box_probe] %s tick=%d id=%d offline", label, ticks, id)
+            record("[box_probe] %s tick=%d id=%d offline", label, ticks, id)
         end
     end
 end
 
 function update()
     ticks = ticks + 1
+    if demo_route then
+        local console = get_console()
+        if ticks == 1 then console:execute("demo_record box_probe_first") end
+        if ticks == 10 then console:execute("demo_set_cam_position 339.252,40,-312.034") end
+        if ticks == 60 then
+            local p = device().cam_pos
+            record("[box_probe] demo_enter tick=%d camera=(%.9f %.9f %.9f)", ticks, p.x, p.y, p.z)
+            assert(math.abs(p.x-339.252) < 0.1 and math.abs(p.z+312.034) < 0.1, "First camera did not reach target")
+            enter_key(true)
+        end
+        if ticks == 62 then enter_key(false) end
+        if ticks == 150 then
+            local p = db.actor:position()
+            record("[box_probe] after_enter tick=%d actor=(%.9f %.9f %.9f)", ticks, p.x, p.y, p.z)
+            assert(math.abs(p.x-339.252) < 2 and math.abs(p.z+312.034) < 2, "Enter did not teleport actor")
+        end
+        if ticks == 180 then console:execute("demo_record box_probe_second") end
+        if ticks == 190 then console:execute("demo_set_cam_position 337.24,34.81,-361.0") end
+        if ticks == 240 or ticks == 599 then
+            local p, c = db.actor:position(), device().cam_pos
+            record("[box_probe] observer tick=%d actor=(%.9f %.9f %.9f) camera=(%.9f %.9f %.9f)",
+                ticks, p.x, p.y, p.z, c.x, c.y, c.z)
+        end
+    end
+    if #targets < 3 and (ticks == 1 or ticks % 30 == 0) then
+        discover()
+    end
     if ticks == 1 or ticks == 10 or ticks == 30 or ticks == 60 or ticks == 119 or ticks % 60 == 0 then
         sample("sample")
     end
-    if ticks == 120 then
+    if ticks == (demo_route and 600 or 120) then
         for _, id in ipairs(targets) do
             local obj = level.object_by_id(id)
             local shell = obj and obj:get_physics_shell()
-            if shell then
+            if shell and obj:name() == "zaton_box_wood_01_0000" then
                 shell:apply_force(0, -1, 0)
-                printf("[box_probe] wake tick=%d id=%d force=(0 -1 0)", ticks, id)
+                record("[box_probe] wake tick=%d id=%d force=(0 -1 0)", ticks, id)
             end
         end
     end
 end
 
-function start()
+function start(route)
+    demo_route = route == "demo"
+    if demo_route then
+        ffi = require("ffi")
+        ffi.cdef[[
+            void **SDL_GetWindows(int *count);
+            unsigned int SDL_GetWindowID(void *window);
+            void SDL_free(void *memory);
+            bool SDL_PushEvent(void *event);
+        ]]
+        sdl = ffi.load("SDL3")
+    end
     ticks = 0
     targets = {}
-    for id = 0, 65534 do
-        local se = alife():object(id)
-        if se then
-            local name = se:name()
-            if name == "zaton_box_wood_01" or name == "zaton_box_wood_01_0000" or name == "zaton_explosive_fuelcan" then
-                targets[#targets + 1] = id
-                local p = se.position
-                printf("[box_probe] target id=%d name=%s spawn=(%.9f %.9f %.9f)", id, name, p.x, p.y, p.z)
-            end
-        end
-    end
-    printf("[box_probe] start level=%s targets=%d", level.name(), #targets)
-    db.actor:set_actor_position(vector():set(331.5, 34.0, -353.5))
-    db.actor:set_actor_direction(-1.57)
+    seen = {}
+    local file = assert(io.open("box_query_probe.log", "w"))
+    file:close()
+    local p = db.actor:position()
+    record("[box_probe] start level=%s actor=(%.9f %.9f %.9f) client-only discovery", level.name(), p.x, p.y, p.z)
     RegisterScriptCallback("actor_on_update", update)
 end

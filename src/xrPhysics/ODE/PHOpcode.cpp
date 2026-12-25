@@ -191,13 +191,19 @@ namespace
 
 u64 CPHWorld::QueryPhysicsStaticBox(const Fvector& Center, const Fvector& Extents, xr_vector<CDB::RESULT>& Results)
 {
+	auto Settings = ph_console::GetBoxQueryTest();
+	if (Settings.Mode == 4 || Settings.Mode == 5)
+	{
+		// Pure global OPCODE control: do not execute CDB even as a shadow query.
+		QueryStaticBox(Center, Extents, Results);
+		return 0;
+	}
 	thread_local CDB::COLLIDER Collider;
 	Collider.box_options(0);
 	Collider.box_query(ObjectSpace(), Center, Extents);
 	Results.assign(Collider.r_vec().begin(), Collider.r_vec().end());
 
-	auto Settings = ph_console::GetBoxQueryTest();
-	if (Settings.Mode == 0 || (Settings.Radius > 0.f && Center.distance_to(Settings.Center) > Settings.Radius))
+	if (Settings.Mode == 0 || Settings.Mode == 6 || (Settings.Radius > 0.f && Center.distance_to(Settings.Center) > Settings.Radius))
 	{
 		return 0;
 	}
@@ -207,7 +213,7 @@ u64 CPHWorld::QueryPhysicsStaticBox(const Fvector& Center, const Fvector& Extent
 	xrCriticalSectionGuard Guard(&TestLock);
 	// Read again under TestLock so concurrent queries cannot roll generations back.
 	Settings = ph_console::GetBoxQueryTest();
-	if (Settings.Mode == 0 || (Settings.Radius > 0.f && Center.distance_to(Settings.Center) > Settings.Radius))
+	if (Settings.Mode == 0 || Settings.Mode >= 4 || (Settings.Radius > 0.f && Center.distance_to(Settings.Center) > Settings.Radius))
 	{
 		return 0;
 	}
