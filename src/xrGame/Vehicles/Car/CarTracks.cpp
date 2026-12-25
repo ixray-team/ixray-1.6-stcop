@@ -1,4 +1,5 @@
 #include "StdAfx.h"
+#include "Level.h"
 #include "Vehicles/Car/Car.h"
 #include <algorithm>
 #include <array>
@@ -18,6 +19,8 @@ void CCar::InitTrackDrive()
 			return;
 		}
 	}
+	float SideX[2]{};
+	u32 SideCount[2]{};
 	for (auto& Wheel : m_driving_wheels)
 	{
 		for (const SWheelBreak& Brake : m_breaking_wheels)
@@ -31,6 +34,12 @@ void CCar::InitTrackDrive()
 		// The belt moves pitch * shoes per revolution. The pitch circle for
 		// the pins is slightly larger than this effective rolling radius.
 		const Fvector& Position = bones_bind_forms[Wheel.pwheel->bone_id].c;
+		if (Wheel.TrackSide != 0.f)
+		{
+			const u32 Side = Wheel.TrackSide < 0.f ? 0 : 1;
+			SideX[Side] += Position.x;
+			++SideCount[Side];
+		}
 		for (const auto& Track : VisualTracks)
 		{
 			if (Track->BonesPerTurn <= 0.)
@@ -61,9 +70,27 @@ void CCar::InitTrackDrive()
 			Wheel.pwheel->max_control_velocity = std::abs(Wheel.ASpeedMaximum());
 		}
 	}
+	TrackGauge = SideCount[0] && SideCount[1] ? SideX[1] / SideCount[1] - SideX[0] / SideCount[0] : 0.f;
 }
 
-bool CCar::SolveTrackDrive(xr_vector<STrackSpin>& Spins, const Fmatrix& InverseInertia, Fvector& Reaction, float (&Speeds)[2], float SteeringBrake)
+float CCar::TrackBrakeFraction(float Input, float Factor, float Delta, float OuterSpeed)
+{
+	const float Proportional = Input * Factor;
+	if (Delta <= 0.f || Input == 0.f)
+	{
+		return Proportional;
+	}
+	// Apply steering to both terms before saturating, including at a standing start.
+	const float Speed = std::abs(OuterSpeed);
+	const float Reduction = std::abs(Input) * Delta;
+	if (Reduction >= Speed * (1.f - std::abs(Proportional)))
+	{
+		return std::copysign(1.f, Input);
+	}
+	return Proportional + Input * Delta / Speed;
+}
+
+bool CCar::SolveTrackDrive(xr_vector<STrackSpin>& Spins, const Fmatrix& InverseInertia, Fvector& Reaction, float (&Speeds)[2], float Input, float Factor, float Delta)
 {
 	// An axial impulse changes the wheel's spin by impulse / inertia.
 	// Each massless belt has zero net linear impulse: sum(impulse / r) = 0.
@@ -128,6 +155,7 @@ bool CCar::SolveTrackDrive(xr_vector<STrackSpin>& Spins, const Fmatrix& InverseI
 	{
 		Speeds[I] -= Sides[I].AxisSum.dotproduct(Reaction);
 	}
+	const float SteeringBrake = TrackBrakeFraction(Input, Factor, Delta, Speeds[Input > 0.f ? 0 : 1]);
 	if (SteeringBrake != 0.f)
 	{
 		const u32 Inner = SteeringBrake > 0.f ? 1 : 0;
@@ -171,9 +199,79 @@ bool CCar::SolveTrackDrive(xr_vector<STrackSpin>& Spins, const Fmatrix& InverseI
 	return true;
 }
 
+namespace
+{
+	float TrackYawImpulse(float Target, float Current, float InverseInertia, float Response, float TorqueLimit, float Step)
+	{
+		// Only help a turn. A faster natural yaw must not trigger a counter-steer.
+		const float Error = Target - Current;
+		if (Target * Error <= 0.f || InverseInertia <= 0.f || TorqueLimit <= 0.f)
+		{
+			return 0.f;
+		}
+		const float Desired = Error * -std::expm1(-Response * Step) / InverseInertia;
+		return std::clamp(Desired, -TorqueLimit * Step, TorqueLimit * Step);
+	}
+}
+
+void CCar::AssistTrackTurn(CPhysicsElement& Chassis, Fvector& Angular, float Brake, float Step)
+{
+	const u64 CurrentStep = physics_world()->StepsNum();
+	float Grip[2]{};
+	u32 Supports[2]{};
+	for (const auto& Wheel : m_driving_wheels)
+	{
+		const auto& Contact = Wheel.pwheel->collision_params;
+		if (Wheel.TrackSide != 0.f && Contact.TrackGripStep == CurrentStep)
+		{
+			const u32 Side = Wheel.TrackSide < 0.f ? 0 : 1;
+			Grip[Side] += Contact.TrackGrip;
+			++Supports[Side];
+		}
+	}
+	if (!Supports[0] || !Supports[1])
+	{
+		return;
+	}
+
+	// Assume equal load per supporting roller. The weaker side limits the force couple.
+	const float Load = m_pPhysicsShell->getMass() * EffectiveGravity() / (Supports[0] + Supports[1]);
+	const float Limit = std::min(Grip[0], Grip[1]) * Load * TrackGauge * TrackTurnTorqueFactor;
+	const Fvector Up = XFORM().j;
+	const float Rate = Angular.dotproduct(Up);
+	// A spinning outer belt can outrun the chassis. Do not use that excess
+	// speed to amplify yaw. Allow some slip when starting from rest.
+	Fvector Velocity;
+	Chassis.get_LinearVel(Velocity);
+	const float OuterSpeed = TrackSpeeds[Brake > 0.f ? 0 : 1];
+	const float GroundSpeed = Velocity.dotproduct(XFORM().k) + std::copysign(0.5f * TrackGauge, Brake) * Rate;
+	constexpr float SlipAllowance = 0.5f; // m/s
+	const float RollingSpeed = std::max(0.f, GroundSpeed * std::copysign(1.f, OuterSpeed)) + SlipAllowance;
+	const float RollingFraction = RollingSpeed / std::max(RollingSpeed, std::abs(OuterSpeed));
+	TrackTargetYaw = (TrackSpeeds[0] - TrackSpeeds[1]) * TrackTurnEfficiency * RollingFraction / TrackGauge;
+	const Fvector Response = Chassis.AngularImpulseResponse(Up);
+	const float Impulse = TrackYawImpulse(TrackTargetYaw, Rate, Up.dotproduct(Response), TrackTurnResponse, Limit, Step);
+	if (std::isfinite(Impulse) && Impulse != 0.f)
+	{
+		TrackAssistTorque = Impulse / Step;
+		Angular.mad(Response, Impulse);
+	}
+}
+
 #if defined(IXRAY_UNIT_TEST)
 bool ValidateTrackDriveForTest()
 {
+	const auto Assist = [](float Target, float Current, float Step)
+	{
+		return TrackYawImpulse(Target, Current, 0.5f, 4.f, 10.f, Step);
+	};
+	const float Half = Assist(1.f, 0.f, 0.01f);
+	if (Half <= 0.f || Assist(-1.f, 0.f, 0.01f) != -Half || Assist(1.f, 1.1f, 0.01f) != 0.f ||
+		Assist(0.f, -1.f, 0.01f) != 0.f || std::abs(Assist(10.f, 0.f, 0.01f) - 0.1f) > EPS ||
+		std::abs(Half + Assist(1.f, Half * 0.5f, 0.01f) - Assist(1.f, 0.f, 0.02f)) > EPS)
+	{
+		return false;
+	}
 	const auto MakeSpin = [](u32 Side, float Radius, float Inertia, float Rate, Fvector Axis)
 	{
 		CCar::STrackSpin Spin{};
@@ -207,14 +305,17 @@ bool ValidateTrackDriveForTest()
 
 	// Brake either side, including reverse. A slower inside belt must
 	// not be accelerated up to the cap by the brake.
-	const auto CheckBrake = [&](float Brake, float Left, float Right)
+	const auto CheckBrake = [&](float Brake, float Left, float Right, float Factor = 1.f, float Delta = 0.f)
 	{
 		Spins = Wheels;
-		return CCar::SolveTrackDrive(Spins, Inverse, Reaction, Speeds, Brake) &&
+		return CCar::SolveTrackDrive(Spins, Inverse, Reaction, Speeds, Brake, Factor, Delta) &&
 			std::abs(Speeds[0] - Left) < EPS && std::abs(Speeds[1] - Right) < EPS;
 	};
 	if (!CheckBrake(0.1f, 4.f, -3.f) || !CheckBrake(0.5f, 4.f, -2.f) ||
-		!CheckBrake(-0.5f, 1.5f, -3.f) || !CheckBrake(1.f, 4.f, 0.f) || !CheckBrake(-1.f, 0.f, -3.f))
+		!CheckBrake(-0.5f, 1.5f, -3.f) || !CheckBrake(1.f, 4.f, 0.f) || !CheckBrake(-1.f, 0.f, -3.f) ||
+		!CheckBrake(-1.f, 4.f, -3.f, 0.f, 0.f) || !CheckBrake(-1.f, 2.f, -3.f, 0.f, 1.f) ||
+		!CheckBrake(1.f, 4.f, -2.f, 0.25f, 1.f) || !CheckBrake(0.5f, 4.f, -1.5f, 0.5f, 3.f) ||
+		!CheckBrake(-1.f, 0.f, -3.f, 0.5f, 2.f) || CCar::TrackBrakeFraction(-1.f, 0.f, 1.f, 0.f) != -1.f)
 	{
 		return false;
 	}
@@ -319,7 +420,8 @@ bool CCar::SynchronizeTracks(float Step)
 	InverseInertia.j = Chassis->AngularImpulseResponse({0.f, 1.f, 0.f});
 	InverseInertia.k = Chassis->AngularImpulseResponse({0.f, 0.f, 1.f});
 	Fvector Reaction;
-	if (!SolveTrackDrive(TrackSpins, InverseInertia, Reaction, TrackSpeeds, TrackSteeringBrake()))
+	const float Brake = TrackBrakeInput();
+	if (!SolveTrackDrive(TrackSpins, InverseInertia, Reaction, TrackSpeeds, Brake, TrackTurnFactor, TrackTurnSpeedDelta))
 	{
 		return false;
 	}
@@ -335,7 +437,12 @@ bool CCar::SynchronizeTracks(float Step)
 			Spin.Element->RotateBody(Spin.Axis, Correction);
 		}
 	}
-	Chassis->set_AngularVel(ChassisAngular.add(Reaction));
+	ChassisAngular.add(Reaction);
+	if (TrackTurnAssist && Brake != 0.f && TrackGauge > EPS_L)
+	{
+		AssistTrackTurn(*Chassis, ChassisAngular, Brake, Step);
+	}
+	Chassis->set_AngularVel(ChassisAngular);
 	return true;
 }
 

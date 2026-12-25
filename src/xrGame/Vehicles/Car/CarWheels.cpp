@@ -354,6 +354,7 @@ IC void CCar::SWheel::applywheelCollisionParams(bool OwnerIsFirst,bool& do_colid
 				Mu						*=		cp.friction_rain_factor;
 			Mu							*=		cp.friction_nitro_factor;
 		}
+		bool TrackSupport = false;
 		if (cp.pwheel->car && cp.pwheel && material_2 && material_1 && !material_2->Flags.test(SGameMtl::flPassable) && !material_1->Flags.test(SGameMtl::flPassable))
 		{
 			cp.pwheel->car->m_last_contact_time = Device.dwTimeGlobal;
@@ -372,6 +373,7 @@ IC void CCar::SWheel::applywheelCollisionParams(bool OwnerIsFirst,bool& do_colid
 				if (do_colide)
 				{
 					cp.pwheel->car->TireGroundStep = Step;
+					TrackSupport = cp.pwheel->car->TrackTurnAssist && ContactNormalValid;
 				}
 				if (cp.contact_step != Step)
 				{
@@ -436,6 +438,15 @@ IC void CCar::SWheel::applywheelCollisionParams(bool OwnerIsFirst,bool& do_colid
 		}
 
 		cp.current_friction_factor = Mu;
+		if (TrackSupport)
+		{
+			// Count each roller once, even at triangle seams. Keep wall and water
+			// contacts from overwriting its ground grip later in the same step.
+			const u64 Step = cp.contact_step;
+			const float Grip = std::max(0.f, Mu) * std::abs(contact_normal.y);
+			cp.TrackGrip = cp.TrackGripStep == Step ? std::min(cp.TrackGrip, Grip) : Grip;
+			cp.TrackGripStep = Step;
+		}
 		cp.current_friction2_factor = Mu2;
 		cphc.SetDirectionalFriction(fdir, Mu, Mu2);
 #ifdef IXRAY_PHYSICS_BOX3D
@@ -1510,7 +1521,7 @@ void CCar::AdvanceTrackSteering(float Step)
 	TrackSteering = CarTrackSteering::Advance(TrackSteering, Target, Step, m_steering_speed);
 }
 
-float CCar::TrackSteeringBrake() const
+float CCar::TrackBrakeInput() const
 {
 	// Allow steering under power and on the overrun. Release the brake
 	// immediately when the key is released or the driver changes sides.
@@ -1519,7 +1530,7 @@ float CCar::TrackSteeringBrake() const
 		return 0.f;
 	}
 	const bool Held = (e_state_steer == right && TrackSteering > 0.f) || (e_state_steer == left && TrackSteering < 0.f);
-	return Held ? TrackSteering * TrackTurnFactor : 0.f;
+	return Held && (TrackTurnFactor > 0.f || TrackTurnSpeedDelta > 0.f) ? TrackSteering : 0.f;
 }
 
 void CCar::UpdateTrackSteering()
@@ -1557,7 +1568,7 @@ void CCar::UpdateTrackSteering()
 
 	// Also restore the old inside wheels when crossing centre or releasing
 	// steering. The drive targets otherwise persist until the next gear change.
-	const float Brake = TracksSynchronized ? TrackSteeringBrake() : 0.f;
+	const float Brake = TracksSynchronized ? TrackBrakeFraction(TrackBrakeInput(), TrackTurnFactor, TrackTurnSpeedDelta, TrackOuterSpeed) : 0.f;
 	for (SWheelDrive& DriveWheel : m_driving_wheels)
 	{
 		DriveWheel.Drive();
@@ -1612,8 +1623,15 @@ void CCar::SWheelDrive::Drive()
 	const CCar& Car = *pwheel->car;
 	const float Speed = pwheel->car->RefWheelMaxSpeed() / gear_factor;
 	const float MotorSpeed = pos_fvd * Speed * pwheel->wheel_vel_factor;
+	if (Car.TrackTurnSpeedDelta > 0.f)
+	{
+		const float Input = Car.TracksSynchronized ? Car.TrackBrakeInput() : Car.TrackSteering;
+		const float Fraction = TrackBrakeFraction(Input, Car.TrackTurnFactor, Car.TrackTurnSpeedDelta, Car.TrackOuterSpeed);
+		pwheel->ApplyDriveAxisVel(CarTrackSteering::MotorTarget(MotorSpeed, BeltRadius(), TrackSide * std::copysign(1.f, Fraction), Car.TrackOuterSpeed, std::abs(Fraction)));
+		return;
+	}
 	pwheel->ApplyDriveAxisVel(CarTrackSteering::DriveTarget(MotorSpeed, BeltRadius(), TrackSide,
-		Car.TrackSteering, Car.TrackSteeringBrake(), Car.TracksSynchronized, Car.TrackOuterSpeed, Car.TrackTurnFactor));
+		Car.TrackSteering, Car.TrackBrakeInput() * Car.TrackTurnFactor, Car.TracksSynchronized, Car.TrackOuterSpeed, Car.TrackTurnFactor));
 }
 
 float CCar::SWheelDrive::ASpeedMaximum()

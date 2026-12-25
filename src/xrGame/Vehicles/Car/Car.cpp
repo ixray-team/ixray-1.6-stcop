@@ -4055,7 +4055,19 @@ void CCar::LoadTransmissionDefinitions(CInifile* ini)
 	m_steering_speed = ini->read_if_exists<float>("car_definition", "steering_speed", 1.0f);
 	const float TurnFactor = ini->read_if_exists<float>("car_definition", "track_turn_factor", 0.f);
 	TrackTurnFactor = _valid(TurnFactor) ? std::clamp(TurnFactor, 0.f, 1.f) : 0.f;
+	const float TurnDelta = ini->read_if_exists<float>("car_definition", "track_turn_speed_delta", 0.f);
+	TrackTurnSpeedDelta = std::isfinite(TurnDelta) ? std::max(0.f, TurnDelta) / 3.6f : 0.f;
 	TrackDrive = ini->read_if_exists<bool>("car_definition", "track_drive", false);
+	TrackTurnAssist = TrackDrive && ini->read_if_exists<bool>("car_definition", "track_turn_assist",
+		pSettings->read_if_exists<bool>(cNameSect_str(), "track_turn_assist", false));
+	const auto ReadAssist = [&](const char* Key, float Default)
+	{
+		const float Value = ini->read_if_exists<float>("car_definition", Key, pSettings->read_if_exists<float>(cNameSect_str(), Key, Default));
+		return std::isfinite(Value) ? std::max(0.f, Value) : Default;
+	};
+	TrackTurnEfficiency = std::min(1.f, ReadAssist("track_turn_efficiency", 0.65f));
+	TrackTurnResponse = ReadAssist("track_turn_response", 4.f);
+	TrackTurnTorqueFactor = ReadAssist("track_turn_torque_factor", 1.f);
 
 	if (ini->line_exist("car_definition", "break_time"))
 		m_break_time = ini->r_float("car_definition", "break_time");
@@ -4532,7 +4544,7 @@ void CCar::Init()
 	for (auto& Wheel : m_driving_wheels)
 		Wheel.Init();
 
-	if (TrackDrive || TrackTurnFactor > 0.f)
+	if (TrackDrive || TrackTurnFactor > 0.f || TrackTurnSpeedDelta > 0.f)
 	{
 		bool HasLeft = false;
 		bool HasRight = false;
@@ -4547,6 +4559,7 @@ void CCar::Init()
 		{
 			Msg("! [car_tracks] %s needs driving wheels on both sides for track drive or steering", cNameVisual().c_str());
 			TrackTurnFactor = 0.f;
+			TrackTurnSpeedDelta = 0.f;
 			TrackDrive = false;
 		}
 	}
@@ -5572,7 +5585,7 @@ void CCar::PhDataUpdate(float step)
 	UpdateDriftBoost();
 	UpdateEngineShake();
 	UpdateSteeringWheels();
-	const bool SteeringTracks = TrackTurnFactor > 0.f && step > 0.f && (TrackSteering != 0.f || e_state_steer != idle);
+	const bool SteeringTracks = (TrackTurnFactor > 0.f || TrackTurnSpeedDelta > 0.f) && step > 0.f && (TrackSteering != 0.f || e_state_steer != idle);
 	if (SteeringTracks)
 	{
 		AdvanceTrackSteering(step);
@@ -5589,6 +5602,8 @@ void CCar::PhDataUpdate(float step)
 #endif
 	bool Slip = false;
 	TracksSynchronized = false;
+	TrackTargetYaw = 0.f;
+	TrackAssistTorque = 0.f;
 	if (Sleeping && SettledWheelStep == step && step > 0.f)
 	{
 		UpdateSleepingWheels(step);
