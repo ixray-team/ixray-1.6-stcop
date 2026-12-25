@@ -1153,6 +1153,7 @@ void CScriptGameObject::script_register(lua_State *L)
 			.def("set_head_rotate",				&CScriptGameObject::SetHeadRotate)
 			.def("set_default_visual",			&CScriptGameObject::SetActorDefaultVisual)
 			.def("IsInCar", 					&CScriptGameObject::IsInCar)
+			.def("IsInSurgeProtectedCar", &CScriptGameObject::IsInSurgeProtectedCar)
 			// Custom Lighting Control (CHangingLamp)
 			// Allows scripts and logic restrictors to dynamically control light parameters
 			.def("is_light_active",				&CScriptGameObject::IsLightActive)

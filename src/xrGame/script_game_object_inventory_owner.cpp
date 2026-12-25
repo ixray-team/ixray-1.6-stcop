@@ -2748,6 +2748,13 @@ void CScriptGameObject::SetFire(bool value)
 }
 
 
+bool CScriptGameObject::IsInSurgeProtectedCar()
+{
+	const CActor* Owner = object().cast_actor();
+	const CCar* Car = Owner ? Owner->GetCar() : nullptr;
+	return Car && Car->HasSurgeProtection();
+}
+
 bool CScriptGameObject::IsInCar()
 {
 	if (CActor* pActor = object().cast_actor())

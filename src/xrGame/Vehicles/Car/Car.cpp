@@ -3417,6 +3417,7 @@ void CCar::ParseDefinitions()
 	CInifile* ini = pKinematics->LL_UserData();
 	if (ini)
 	{
+		SurgeProtection = ini->read_if_exists<bool>("car_definition", "surge_protection", false);
 		LoadExplosionAndDriverDefinitions(ini, pKinematics);
 		LoadPassengerDefinitions(ini, pKinematics);
 		LoadDetectorDefinitions(ini, pKinematics);

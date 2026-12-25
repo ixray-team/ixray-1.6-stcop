@@ -435,6 +435,11 @@ function CSurgeManager:init_surge_covers()
 	end
 end
 
+-- Cache only map zones. A seat change can happen between cover scans.
+local function actor_sheltered(manager)
+	return manager.actor_in_cover == true or (db.actor ~= nil and db.actor:IsInSurgeProtectedCar())
+end
+
 function CSurgeManager:calculate_best_surge_cover()
 	if not (db.actor) then 
 		return 
@@ -818,7 +823,7 @@ function CSurgeManager:update()
 			-- setting effector
 			local PPEfactor
 			local hitPower
-			if not (self.actor_in_cover) then
+			if not actor_sheltered(self) then
 				PPEfactor = self.hitFactor
 				hitPower = self.hitFactor/50
 				if PPEfactor < 0.001 then PPEfactor = 0.001 end
@@ -888,7 +893,7 @@ function CSurgeManager:update()
 						self:kill_obj_at_pos(wave_pos.z)
 					end
 					if (wave_pos.z<actor_pos.z) then
-						if (k==1 and not self.actor_in_cover and not character_community(db.actor) == "actor_monolith") then
+						if (k==1 and not actor_sheltered(self) and not character_community(db.actor) == "actor_monolith") then
 				            local h = hit()
 				            h.type = hit.telepatic
 				            h.power = self:hit_power(2, h.type)+0.5
@@ -1330,7 +1335,7 @@ function CSurgeManager:kill_actor_at_pos(pos)
 		return 
 	end
 	if(db.actor and db.actor:alive() and db.actor:position().z>pos) then
-		if not (self.actor_in_cover) then
+		if not actor_sheltered(self) then
 			xr_effects.disable_ui_only(db.actor, nil)
 			if(xr_logic.pick_section_from_condlist(get_story_object("actor"), nil, self.survive)~="true") then
 				self:kill_all_unhided_after_actor_death()
@@ -1499,7 +1504,7 @@ function CSurgeManager:kill_all_unhided()
 		return 
 	end
 	
-	if(db.actor and db.actor:alive() and not self.actor_in_cover) then
+	if(db.actor and db.actor:alive() and not actor_sheltered(self)) then
 		if has_alife_info("anabiotic_in_process") then
 			local counter_name = "actor_marked_by_zone_cnt"
 			local cnt_value = utils.load_var(db.actor, counter_name, 0)
@@ -1725,7 +1730,7 @@ function start_surge(p)
 end
 
 function actor_in_cover()
-	return get_surge_manager().actor_in_cover == true
+	return actor_sheltered(get_surge_manager())
 end
 
 function npc_in_cover(npc)
@@ -1747,7 +1752,7 @@ end
 
 function get_task_descr()
 	local descr = ""
-	if(get_surge_manager().actor_in_cover) then
+	if actor_in_cover() then
 		descr = game.translate_string("hide_from_surge_descr_2_a")
 	else
 		descr = game.translate_string("hide_from_surge_descr_1_a")
@@ -1757,7 +1762,7 @@ end
 
 function get_task_target()
 	local mgr = get_surge_manager()
-	if (mgr.actor_in_cover) then
+	if actor_sheltered(mgr) then
 		return nil
 	end
 	return mgr.best_cover_id
