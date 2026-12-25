@@ -127,6 +127,7 @@ public:
 
 	virtual	void	UpdateCL		();
 	virtual void	net_Destroy		();
+	virtual bool	net_Spawn		(CSE_Abstract* DC) override;
 	virtual void	net_Export		(NET_Packet& P);
 	virtual void	net_Import		(NET_Packet& P);
 	virtual void	OnEvent			(NET_Packet& P, u16 type);
@@ -205,6 +206,7 @@ public:
 			bool	HasFireModes		() { return m_aFireModes.size() > 1; };
 	virtual	int		GetCurrentFireMode	() { return m_aFireModes[m_iCurFireMode]; };
 			const xr_vector<s8>& GetFireModes() const { return m_aFireModes; }
+			void	ValidateFireMode	();
 			u8		GetCurFireModeIndex	() const { return m_iCurFireMode; }
 
 	virtual void	save				(NET_Packet &output_packet);
