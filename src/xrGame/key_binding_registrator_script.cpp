@@ -1,11 +1,61 @@
 #include "StdAfx.h"
 #include "pch_script.h"
 #include "key_binding_registrator.h"
+#include "ui/UIGameCustom.h"
 #include "../xrEngine/xr_level_controller.h"
 #include "../xrEngine/xr_input.h"
 #include "../xrEngine/GamepadService.h"
 
 using namespace luabind;
+
+namespace HotkeysScript
+{
+	const char* ActionAt(int Dik, const char* Context)
+	{
+		if (!Context || !Context[0])
+		{
+			Context = CurrentGameUI() && CurrentGameUI()->TopInputReceiver() ? "ui" : "game";
+		}
+
+		struct BindingContext
+		{
+			const char* Name;
+			_action_group Group;
+			_action_group Parent;
+		};
+
+		static constexpr BindingContext Contexts[] = {
+			{"game", agDefault, agDefault},
+			{"game.vehicle", agTransport, agDefault},
+			{"game.aiming", agAiming, agDefault},
+			{"ui", agUIGeneral, agUIGeneral},
+			{"ui.radial", agUIRadialWeapon, agUIGeneral},
+			{"pda", agUIGeneral, agUIGeneral},
+			{"pda.map", agUITaskMenu, agUIGeneral},
+			{"pda.logs", agUILogMenu, agUIGeneral},
+			{"pda.journal", agUIGeneral, agUIGeneral},
+			{"pda.records", agUIGeneral, agUIGeneral},
+			{"pda.reference", agUIGeneral, agUIGeneral},
+			{"pda.contacts", agUIGeneral, agUIGeneral},
+		};
+
+		for (const auto& Entry : Contexts)
+		{
+			if (xr_strcmp(Context, Entry.Name) != 0)
+			{
+				continue;
+			}
+
+			EGameActions Id = get_binded_action(Dik, Entry.Group);
+			if (Id == kNOTBINDED && Entry.Group != Entry.Parent)
+			{
+				Id = get_binded_action(Dik, Entry.Parent);
+			}
+			return Id == kNOTBINDED ? "" : id_to_action_name(Id);
+		}
+		return "";
+	}
+}
 
 int dik_to_bind(int dik, int ag)
 {
@@ -79,6 +129,7 @@ void key_binding_registrator::script_register(lua_State *L)
         def("dik_to_keyname",   &dik_to_keyname),
 		def("bind_to_dik",      &get_action_dik),
 		def("key_state",        &key_state),
+		def("hotkey_action_at", &HotkeysScript::ActionAt),
 		def("dik_to_bind",		&dik_to_bind),
         def("dik_to_bind",      +[](int dik)
             {
