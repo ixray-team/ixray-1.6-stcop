@@ -17,6 +17,8 @@
 #include "PHElementInline.h"
 #include "PhysicsShellAnimator.h"
 #include "PHShellBuildJoint.h"
+#include "console_vars.h"
+#include "PHWorld.h"
 
 #ifdef DEBUG
 #	include "debug_output.h"
@@ -1706,6 +1708,31 @@ void CPHShell::CutVelocity(float l_limit,float a_limit)
 void CPHShell::ClearRecentlyDeactivated()
 {
 	ClearCashedTries();
+}
+
+int ph_console::ResetPenetration(CPhysicsShell& Shell)
+{
+	if (inl_ph_world().Processing())
+	{
+		return -1;
+	}
+	int Count = 0;
+	for (u16 Index = 0; Index < Shell.get_ElementsNumber(); ++Index)
+	{
+		auto* Element = static_cast<CPHElement*>(Shell.get_ElementByStoreOrder(Index));
+		for (u16 Shape = 0; Shape < Element->numberOfGeoms(); ++Shape)
+		{
+			auto* Geometry = Element->geometry(Shape)->geometry();
+			auto* Data = Geometry ? dGeomGetUserData(Geometry) : nullptr;
+			if (Data)
+			{
+				Count += Data->pushing_neg || Data->pushing_b_neg;
+				Data->ResetPenetration();
+				dGeomUserDataClearCashedTries(Geometry);
+			}
+		}
+	}
+	return Count;
 }
 
 void CPHShell::ClearCashedTries()

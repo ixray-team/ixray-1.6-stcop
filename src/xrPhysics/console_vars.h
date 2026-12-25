@@ -1,5 +1,7 @@
 #pragma once
 
+class CPhysicsShell;
+
 struct XRPHYSICS_API ph_console
 {
 	static bool CollisionFixesEnabled();
@@ -7,6 +9,9 @@ struct XRPHYSICS_API ph_console
 	static bool FrictionFixesEnabled();
 	static void SetFrictionFixes(bool Enabled);
 #ifndef IXRAY_PHYSICS_BOX3D
+	static bool PenetrationRecoveryEnabled();
+	static void SetPenetrationRecovery(bool Enabled);
+	static int ResetPenetration(CPhysicsShell& Shell);
 	static int GetLCPDebug();
 	static void SetLCPDebug(int Level);
 #endif

@@ -9,15 +9,22 @@ namespace
 	xr_atomic_bool g_CollisionFixes{ true };
 	xr_atomic_bool g_FrictionFixes{ true };
 #ifndef IXRAY_PHYSICS_BOX3D
-#ifdef DEBUG_DRAW
-	xr_atomic_s32 g_LCPDebug{ 1 };
-#else
+	xr_atomic_bool g_PenetrationRecovery{ true };
 	xr_atomic_s32 g_LCPDebug{ 0 };
-#endif
 #endif
 }
 
 #ifndef IXRAY_PHYSICS_BOX3D
+bool ph_console::PenetrationRecoveryEnabled()
+{
+	return g_PenetrationRecovery.load(std::memory_order_relaxed);
+}
+
+void ph_console::SetPenetrationRecovery(bool Enabled)
+{
+	g_PenetrationRecovery.store(Enabled, std::memory_order_relaxed);
+}
+
 int ph_console::GetLCPDebug()
 {
 	return g_LCPDebug.load(std::memory_order_relaxed);
