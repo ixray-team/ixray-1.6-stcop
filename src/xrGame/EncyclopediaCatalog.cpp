@@ -509,23 +509,14 @@ void FinishEntry(SEncyclopediaEntry& Entry, const SSectionConfig& Config, const 
 	}
 }
 
-void AddItemEntry(SEncyclopediaGroup& Group, const SSectionConfig& Config, const char* Section, const ARTICLE_DATA* Knowledge)
+void FinishItemEntry(SEncyclopediaEntry& Entry, const SSectionConfig& Config)
 {
-	const xr_string Key = xr_string(EncyclopediaCatalogConfig::ItemKey) + Section;
-	const xr_string Override = OverrideSection(Key);
-	if (!InfoAllowed(Override.c_str()))
-	{
-		return;
-	}
-	SEncyclopediaEntry Entry;
-	Entry.Key = Key.c_str();
+	const char* Section = Entry.ItemSection.c_str();
+	const xr_string Override = OverrideSection(xr_string(EncyclopediaCatalogConfig::ItemKey) + Section);
 	const char* Name = ReadString(Override.c_str(), "name");
 	Entry.Title = Translate(Name ? Name : ReadString(Section, "inv_name"));
-	Entry.ItemSection = Section;
-	Entry.IsNew = Knowledge && !Knowledge->readed;
 	const char* Text = ReadString(Override.c_str(), "text");
 	FinishEntry(Entry, Config, Section, Override, Text ? Text : ReadString(Section, "description"));
-	Group.Entries.push_back(std::move(Entry));
 }
 
 bool ItemMatches(const SSectionConfig& Config, const char* Section)
@@ -545,8 +536,80 @@ bool ItemMatches(const SSectionConfig& Config, const char* Section)
 	return MatchClass(Class, Config.Classes);
 }
 
+// An empty second component identifies a section that must not merge by text.
+using ItemIdentity = xr_pair<xr_string, xr_string>;
+
+ItemIdentity ResolveItemIdentity(const SSectionConfig& Config, const char* Source, xr_string& Section)
+{
+	xr_vector<xr_string> Visited;
+	Section = Source;
+	for (;;)
+	{
+		const xr_string Override = OverrideSection(xr_string(EncyclopediaCatalogConfig::ItemKey) + Section);
+		if (!InfoAllowed(Override.c_str()))
+		{
+			return {};
+		}
+		if (ReadString(Override.c_str(), "separate") && pSettings->r_bool(Override.c_str(), "separate"))
+		{
+			return {Section, ""};
+		}
+		const char* Alias = ReadString(Override.c_str(), "alias");
+		if (!Alias || !*Alias)
+		{
+			break;
+		}
+		Visited.push_back(Section);
+		Section = Alias;
+		xr_strlwr(Section);
+		if (std::ranges::find(Visited, Section) != Visited.end() || !ItemMatches(Config, Section.c_str()))
+		{
+			// Keep the original article available if an addon supplies a broken alias.
+			Section = Source;
+			return {Section, ""};
+		}
+	}
+
+	const char* Name = ReadString(Section.c_str(), "inv_name");
+	const char* Description = ReadString(Section.c_str(), "description");
+	if (!Name || !*Name || !Description || !*Description)
+	{
+		return {Section, ""};
+	}
+	return {Name, Description};
+}
+
 void CollectItems(SEncyclopediaGroup& Group, const SSectionConfig& Config)
 {
+	xr_map<ItemIdentity, size_t> Indices;
+	const auto AddItem = [&](const char* Source, const ARTICLE_DATA* Knowledge)
+	{
+		xr_string Section;
+		ItemIdentity Identity = ResolveItemIdentity(Config, Source, Section);
+		if (Identity.first.empty())
+		{
+			return;
+		}
+		const auto [It, Inserted] = Indices.try_emplace(std::move(Identity), Group.Entries.size());
+		if (Inserted)
+		{
+			// Keep the selection key stable if a later alias changes the displayed model.
+			Group.Entries.emplace_back().Key = (xr_string(EncyclopediaCatalogConfig::ItemKey) + Section).c_str();
+		}
+		SEncyclopediaEntry& Entry = Group.Entries[It->second];
+		// Prefer an explicit alias target over the first discovered technical variant.
+		if (Inserted || Section != Source)
+		{
+			Entry.ItemSection = Section.c_str();
+		}
+		if (Knowledge)
+		{
+			// Any previously read variant keeps the shared article read in old saves.
+			Entry.IsNew = (Entry.ItemKnowledgeIds.empty() || Entry.IsNew) && !Knowledge->readed;
+			Entry.ItemKnowledgeIds.push_back(Knowledge->article_id);
+		}
+	};
+
 	if (Config.Always)
 	{
 		for (const CInifile::Sect& Sect : pSettings->sections())
@@ -555,39 +618,30 @@ void CollectItems(SEncyclopediaGroup& Group, const SSectionConfig& Config)
 			if (ItemMatches(Config, Section))
 			{
 				const xr_string Key = xr_string(EncyclopediaCatalogConfig::ItemKey) + Section;
-				AddItemEntry(Group, Config, Section, FindKnowledge(Key.c_str()));
+				AddItem(Section, FindKnowledge(Key.c_str()));
 			}
 		}
-		return;
 	}
-
-	ARTICLE_VECTOR* Articles = Registry();
-	if (!Articles)
+	else if (ARTICLE_VECTOR* Articles = Registry())
 	{
-		return;
+		const xr_string Prefix = xr_string(EncyclopediaCatalogConfig::KnowledgePrefix) + EncyclopediaCatalogConfig::ItemKey;
+		for (const ARTICLE_DATA& Article : *Articles)
+		{
+			if (Article.article_type != ARTICLE_DATA::eKnowledgeArticle || Article.article_id.size() <= Prefix.size() ||
+				!xr_string_view(Article.article_id.c_str()).starts_with(Prefix.c_str()))
+			{
+				continue;
+			}
+			const char* Section = Article.article_id.c_str() + Prefix.size();
+			if (ItemMatches(Config, Section))
+			{
+				AddItem(Section, &Article);
+			}
+		}
 	}
-	const size_t PrefixLength = xr_strlen(EncyclopediaCatalogConfig::KnowledgePrefix) + xr_strlen(EncyclopediaCatalogConfig::ItemKey);
-	for (const ARTICLE_DATA& Article : *Articles)
+	for (SEncyclopediaEntry& Entry : Group.Entries)
 	{
-		if (Article.article_type != ARTICLE_DATA::eKnowledgeArticle || Article.article_id.size() <= PrefixLength)
-		{
-			continue;
-		}
-		const char* Id = Article.article_id.c_str();
-		if (strncmp(Id, EncyclopediaCatalogConfig::KnowledgePrefix, xr_strlen(EncyclopediaCatalogConfig::KnowledgePrefix)) != 0)
-		{
-			continue;
-		}
-		const char* Key = Id + xr_strlen(EncyclopediaCatalogConfig::KnowledgePrefix);
-		if (strncmp(Key, EncyclopediaCatalogConfig::ItemKey, xr_strlen(EncyclopediaCatalogConfig::ItemKey)) != 0)
-		{
-			continue;
-		}
-		const char* Section = Id + PrefixLength;
-		if (ItemMatches(Config, Section))
-		{
-			AddItemEntry(Group, Config, Section, &Article);
-		}
+		FinishItemEntry(Entry, Config);
 	}
 }
 
@@ -755,6 +809,17 @@ void MarkRead(const SEncyclopediaEntry& Entry)
 	ARTICLE_VECTOR* Articles = EncyclopediaCatalogHelpers::Registry();
 	if (!Articles)
 	{
+		return;
+	}
+	if (!Entry.ItemKnowledgeIds.empty())
+	{
+		for (ARTICLE_DATA& Article : *Articles)
+		{
+			if (Article.article_type == ARTICLE_DATA::eKnowledgeArticle && std::ranges::find(Entry.ItemKnowledgeIds, Article.article_id) != Entry.ItemKnowledgeIds.end())
+			{
+				Article.readed = true;
+			}
+		}
 		return;
 	}
 	if (Entry.Vanilla)

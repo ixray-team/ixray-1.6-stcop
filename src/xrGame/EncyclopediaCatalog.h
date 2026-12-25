@@ -16,6 +16,7 @@ struct SEncyclopediaEntry
 	Fvector2 IconGridSize = {};
 	shared_str Image;
 	xr_vector<SEncyclopediaLine> Lines;
+	xr_vector<shared_str> ItemKnowledgeIds;
 	bool IsNew = false;
 	bool Vanilla = false;
 };
