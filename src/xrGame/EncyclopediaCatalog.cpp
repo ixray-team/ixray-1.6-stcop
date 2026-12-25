@@ -387,6 +387,7 @@ SSectionConfig ReadSectionConfig(const xr_string& Id)
 xr_string OverrideSection(const xr_string& Key)
 {
 	xr_string Name = xr_string(EncyclopediaCatalogConfig::OverridePrefix) + Key;
+	xr_strlwr(Name);
 	return pSettings->section_exist(Name.c_str()) ? Name : xr_string();
 }
 
@@ -616,7 +617,7 @@ void CollectClasses(SEncyclopediaGroup& Group, const SSectionConfig& Config)
 		Entry.Key = Key.c_str();
 		const char* Name = ReadString(Override.c_str(), "name");
 		const char* InvName = ReadString(DataSection, "inv_name");
-		Entry.Title = Name ? Translate(Name) : (InvName ? Translate(InvName) : Class);
+		Entry.Title = Translate(Name ? Name : (InvName ? InvName : Class.c_str()));
 		Entry.IsNew = Knowledge && !Knowledge->readed;
 		const char* Text = ReadString(Override.c_str(), "text");
 		FinishEntry(Entry, Config, DataSection, Override, Text ? Text : ReadString(DataSection, "description"));
