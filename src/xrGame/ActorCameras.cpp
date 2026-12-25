@@ -489,7 +489,8 @@ void CActor::UpdateHudFov(bool FirstPersonView)
 		return;
 	}
 
-	CCustomDevice* pDevice = GetDevice(true);
+	// A dashboard detector has HUD data but does not own the hand HUD FOV.
+	CCustomDevice* pDevice = GetDevice();
 	attachable_hud_item* HudItem = g_player_hud != nullptr ? g_player_hud->attached_item(0) : nullptr;
 
 	if (HudItem && pDevice && pDevice->HudItemData())

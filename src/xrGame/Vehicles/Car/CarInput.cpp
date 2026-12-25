@@ -66,7 +66,7 @@ void	CCar::OnMouseMove(int dx, int dy)
 	if (!IsMyCar() && !g_dedicated_server)					return;
 	if(active_camera->tag == EctSecondCam || active_camera->tag == EctThridCam)
 		m_camera_last_mmove_time = Device.dwTimeGlobal;
-	auto CWPB = m_car_weapons.begin();
+	auto CWPB = OwnerActor() && OwnerActor()->HasPdaHud() ? m_car_weapons.end() : m_car_weapons.begin();
 	for(;CWPB!=m_car_weapons.end();++CWPB)
 	{
 		if((*CWPB)->IsActive())
@@ -139,7 +139,7 @@ void CCar::ZoomCamera(int cmd, float step, ECarZoomMode mode)
 
 void CCar::OnMouseWheel(int direction)
 {
-	if (!IsMyCar() && !g_dedicated_server)
+	if ((!IsMyCar() && !g_dedicated_server) || (OwnerActor() && OwnerActor()->HasPdaHud()))
 	{
 		return;
 	}
@@ -161,6 +161,10 @@ void CCar::OnMouseWheel(int direction)
 void CCar::OnKeyboardPress(int cmd)
 {
 	if (!IsMyCar() && !g_dedicated_server)								return;
+	if (OwnerActor() && OwnerActor()->HasPdaHud() && CarInputAction(cmd) != kDETECTOR)
+	{
+		return;
+	}
 
 	// The passenger seat keeps the turret and camera controls, but the car
 	// itself is driven only from the driver seat.
@@ -192,10 +196,10 @@ void CCar::OnKeyboardPress(int cmd)
 		case kCAM_2:	OnCameraChange(EctSecondCam);	break;
 		case kWPN_ZOOM:
 		{
-			// A personal weapon owns the aim key whenever it is drawn. Without
-			// one in hand the key drives the seat camera FOV zoom instead.
 			if (!PersonalWeaponActive())
+			{
 				m_camera_aim_held = true;
+			}
 		}break;
 		case kCAM_3:
 		{
@@ -341,7 +345,19 @@ void	CCar::OnKeyboardRelease(int cmd)
 }
 void	CCar::OnKeyboardHold(int cmd)
 {
-	if (!IsMyCar() && !g_dedicated_server)								return;
+	if (!IsMyCar() && !g_dedicated_server)
+	{
+		return;
+	}
+	if (OwnerActor() && OwnerActor()->HasPdaHud())
+	{
+		const auto Action = CarInputAction(cmd);
+		if (active_camera->tag != EctFiveCam && (Action == kUP || Action == kDOWN || Action == kLEFT || Action == kRIGHT))
+		{
+			active_camera->Move(Action);
+		}
+		return;
+	}
 
 	if (!IsDriverSeat())
 	{
@@ -834,8 +850,10 @@ Fvector CCar::CurrentVel()
 }
 void CCar::OnGamepadAxisMove(int id, Fvector2 value)
 {
-	if (!IsMyCar())
+	if (!IsMyCar() || (id != 1 && OwnerActor() && OwnerActor()->HasPdaHud()))
+	{
 		return;
+	}
 
 	if (id == 0)
 	{
@@ -883,7 +901,9 @@ void CCar::OnGamepadAxisMove(int id, Fvector2 value)
 void CCar::OnGyroscopeMove(Fvector3 value)
 {
 	if (!IsMyCar())
+	{
 		return;
+	}
 
 	CCameraBase* C = active_camera;
 	float scale = (C->f_fov / g_fov) * Device.fTimeDelta * psMouseSensScale;
@@ -904,6 +924,10 @@ void CCar::OnGamepadKeyPress(int id)
 {
 	if (!IsMyCar() && !g_dedicated_server)
 		return;
+	if (OwnerActor() && OwnerActor()->HasPdaHud())
+	{
+		return;
+	}
 
 	switch (CarInputAction(id))
 	{
@@ -927,7 +951,9 @@ void CCar::OnGamepadKeyPress(int id)
 		break;
 	case kWPN_ZOOM:
 		if (!PersonalWeaponActive())
+		{
 			m_camera_aim_held = true;
+		}
 		break;
 	case kTORCH:	ToggleLights();	break;
 	case kUSE:		break;

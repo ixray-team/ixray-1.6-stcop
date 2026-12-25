@@ -3255,17 +3255,20 @@ extern	bool	g_ShowAnimationInfo		;
 #endif // DEBUG
 // HUD
 
+bool CActor::HasPdaHud() const
+{
+	// IsActive() also covers a pending draw while the previous item is hiding.
+	auto* Manager = HudAnimator();
+	return Manager && Manager->PdaAnimator() && Manager->CurrentAnimator() == Manager->PdaAnimator();
+}
+
 void CActor::OnHUDDraw(CCustomHUD* Z)
 {
 	R_ASSERT(IsFocused());
 
-	// A car draws its own driver hands on the steering wheel. The weapon HUD is
-	// deactivated on attach, but its hide animation keeps rendering the hands
-	// for a while, so both sets of hands overlap. Skip the first-person HUD for
-	// the whole time the actor is seated instead of waiting for the hide to end.
-	const bool InCar = Holder() != nullptr && Holder()->cast_car() != nullptr;
-	const bool CarWeaponHud = InCar && Holder()->cast_car()->HasPersonalWeaponHud();
-	if ((!InCar || CarWeaponHud) && !((mstate_real & mcLookout) && !IsGameTypeSingleCompatible()))
+	// Do not draw the previous weapon's hide animation over the steering hands.
+	const CCar* Car = GetCar();
+	if ((!Car || Car->HasPersonalWeaponHud() || HasPdaHud()) && !((mstate_real & mcLookout) && !IsGameTypeSingleCompatible()))
 		g_player_hud->render_hud();
 
 	if (CGameObject* pGameObject = Holder() != nullptr ? Holder()->cast_game_object() : nullptr)

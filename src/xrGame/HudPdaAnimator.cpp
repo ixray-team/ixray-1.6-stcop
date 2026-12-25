@@ -15,6 +15,7 @@ CHudPdaAnimator::CHudPdaAnimator(CHudAnimatorManager* manager, const shared_str&
 {
 	m_section = section;
 	m_joystick = BI_NONE;
+	ResetJoystick(true);
 	Load();
 }
 
@@ -543,6 +544,7 @@ void CHudPdaAnimator::JoystickCallback(CBoneInstance* B)
 	CHudPdaAnimator* pdaAnimator = static_cast<CHudPdaAnimator*>(B->callback_param());
 	static float fAvgTimeDelta = Device.fTimeDelta;
 	fAvgTimeDelta = _inertion(fAvgTimeDelta, Device.fTimeDelta, 0.8f);
+	const float Blend = std::clamp(fAvgTimeDelta / 0.1f, 0.f, 1.f);
 
 	Fvector& target = pdaAnimator->target_joystickrot;
 	Fvector& current = pdaAnimator->joystickrot;
@@ -554,7 +556,7 @@ void CHudPdaAnimator::JoystickCallback(CBoneInstance* B)
 		Fvector diff;
 		diff = target;
 		diff.sub(current);
-		diff.mul(fAvgTimeDelta / 0.1f);
+		diff.mul(Blend);
 		current.add(diff);
 	}
 	else
@@ -566,7 +568,7 @@ void CHudPdaAnimator::JoystickCallback(CBoneInstance* B)
 
 		float diff = target_press;
 		diff -= press;
-		diff *= (fAvgTimeDelta / .1f);
+		diff *= Blend;
 		press += diff;
 
 		//f (prev_press == 0.f && press < 0.f)
