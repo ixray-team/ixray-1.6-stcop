@@ -308,13 +308,22 @@ void CCar::SCarSound::Init()
 		if (pcar->m_nitro)
 		{
 			if (!snd_nitro._p && ini->line_exist("car_sound", "nitro_sound"))
+			{
 				snd_nitro.create(ini->r_string("car_sound", "nitro_sound"), st_Effect, sg_SourceType);
+				snd_nitro.set_ignore_bus_shaders(true);
+			}
 
 			if (!snd_nitro_stop._p && ini->line_exist("car_sound", "nitro_stop"))
+			{
 				snd_nitro_stop.create(ini->r_string("car_sound", "nitro_stop"), st_Effect, sg_SourceType);
+				snd_nitro_stop.set_ignore_bus_shaders(true);
+			}
 
 			if (!snd_nitro_start._p && ini->line_exist("car_sound", "nitro_start"))
+			{
 				snd_nitro_start.create(ini->r_string("car_sound", "nitro_start"), st_Effect, sg_SourceType);
+				snd_nitro_start.set_ignore_bus_shaders(true);
+			}
 
 			pcar->m_sound = true;
 		}
@@ -1078,7 +1087,9 @@ void CCar::SCarSound::UpdateDrive()
 			if (pcar->m_nitro_engage)
 			{
 				if (!snd_nitro.is_playing())
-					snd_nitro.play(pcar, sm_Looped | sm_NoOCC);
+				{
+					snd_nitro.play(pcar, sm_Looped | sm_NoCarFactor | sm_NoOCC);
+				}
 			}
 			else
 			{
@@ -1477,7 +1488,7 @@ void CCar::SCarSound::NitroStart()
 	VERIFY(!physics_world()->Processing());
 	if (snd_nitro_start._p)
 	{
-		snd_nitro_start.play(pcar, sm_NoOCC);
+		snd_nitro_start.play(pcar, sm_NoCarFactor | sm_NoOCC);
 		snd_nitro_start.set_volume(volume);
 	}
 	SetSoundPosition(snd_nitro_start);
@@ -1488,7 +1499,7 @@ void CCar::SCarSound::NitroStop()
 	VERIFY(!physics_world()->Processing());
 	if (snd_nitro_stop._p)
 	{
-		snd_nitro_stop.play(pcar, sm_NoOCC);
+		snd_nitro_stop.play(pcar, sm_NoCarFactor | sm_NoOCC);
 		snd_nitro_stop.set_volume(volume);
 	}
 	pcar->m_nitro_engage_time = Device.fTimeGlobal;
