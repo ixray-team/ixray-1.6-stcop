@@ -3000,15 +3000,19 @@ void CCarDriverHands::UpdateGearState(const char* CarSection, bool Switching, bo
 		GearShiftActive = false;
 	}
 
+	const u8 GearHand = GearLeftHand ? HandLeft : HandRight;
 	if (GearActive && GearReturning && ShiftPressed)
 	{
 		// A new shift interrupted the return. Start again from the pose the
 		// hand has at this moment, without snapping back to the wheel.
+		GearShiftActive = true;
 		GearReturning = false;
 		GearStartPending = true;
 		GearOffWheel = true;
 		GearWaiting = false;
-		GearTookActiveHand = false;
+		// UpdateRegrip clears the returning hand's phase this frame. Do not
+		// mistake that reset for a request to recall the hand from the lever.
+		GearTookActiveHand = ActiveHand == GearHand;
 		GearBlend = 0.f;
 		if (GearDebug)
 		{
@@ -3076,7 +3080,6 @@ void CCarDriverHands::UpdateGearState(const char* CarSection, bool Switching, bo
 	// the whole trip is skipped above. The gear hand itself is allowed to
 	// leave from its own regrip, and that case is marked so the abandoned
 	// phase does not look like a frozen grip of the other hand.
-	const u8 GearHand = GearLeftHand ? HandLeft : HandRight;
 	constexpr float RecallGap = 0.2f;
 	const bool WheelHandBusy =
 		WheelHandInFlight() ||
