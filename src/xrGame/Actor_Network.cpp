@@ -889,7 +889,8 @@ bool	CActor::net_Relevant		()				// relevant for export to server
 void CActor::Center(Fvector& C)	const
 {
 	VERIFY2(renderable.visual, *cName());
-	if (cam_active == eacFirstEye && g_player_hud && g_player_hud->m_legs_model && Level().CurrentViewEntity() == this)
+	// Only compensate the root shift applied on foot by SetCallbacks.
+	if (cam_active == eacFirstEye && !Holder() && g_player_hud && g_player_hud->m_legs_model && Level().CurrentViewEntity() == this)
 	{
 		C = Visual()->getVisData().sphere.P;
 		C.z -= m_fLegs_shift;
