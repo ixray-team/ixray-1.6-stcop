@@ -1283,10 +1283,6 @@ void R_dsgraph_structure::r_dsgraph_render_hud_ui()
 
 	CHudInitializer initalizer(true, true);
 
-#if	RENDER==R_R2
-	RImplementation.Target->u_setrt(RImplementation.Target->rt_Color, nullptr, nullptr, RDepth);
-#endif
-
 	g_hud->RenderActiveItemUI();
 }
 
