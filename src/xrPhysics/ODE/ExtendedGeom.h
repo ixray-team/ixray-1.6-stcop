@@ -131,6 +131,19 @@ struct dxGeomUserData
 	CObjectContactCallback		*object_callbacks								;
 	xr_vector<TriabgleCDBData> cashed_tries;
 	u64 CollisionStreamingRevision = 0;
+	u64 RecoveryStep = 0;
+	float RecoveryDistance = 0.f;
+	float RecoveryStall = 0.f;
+
+	void ResetPenetration()
+	{
+		pushing_neg = false;
+		pushing_b_neg = false;
+		last_pos[0] = -dInfinity;
+		RecoveryStep = 0;
+		RecoveryStall = 0.f;
+		RecoveryDistance = 0.f;
+	}
 	Fvector						last_aabb_size									;
 	Fvector						last_aabb_pos									;
 	bool						pushing_neg, pushing_b_neg, b_static_colide;

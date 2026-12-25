@@ -48,7 +48,53 @@ IC bool negative_tri_set_ignored_by_positive_tri(const Triangle& neg_tri, const 
 	       !common2 && !(dDOT(neg_tri.norm, (dReal*)&PosVertsArr[2]) > neg_tri.pos);
 }
 
-IC int SetBackTrajectoryCnt(const dReal* p, const dReal* last_pos, Triangle& neg_tri, dxGeom* o1, dxGeom* o2, dContactGeom* Contacts)
+namespace PenetrationRecovery
+{
+	// Count simulated time once per step, even if the same shape is queried twice.
+	inline bool Stalled(dxGeomUserData& Data, const dReal* Position)
+	{
+		const u64 Step = inl_ph_world().StepsNum();
+		if (Step != Data.RecoveryStep)
+		{
+			const float Distance = cast_fv(Position).distance_to(cast_fv(Data.last_pos));
+			if (!Data.RecoveryStep || Step - Data.RecoveryStep != 1 || Distance + 0.005f < Data.RecoveryDistance)
+			{
+				Data.RecoveryDistance = Distance;
+				Data.RecoveryStall = 0.f;
+			}
+			else
+			{
+				Data.RecoveryStall += fixed_step;
+			}
+			Data.RecoveryStep = Step;
+		}
+		return Data.RecoveryStall >= 0.5f;
+	}
+
+	inline bool HasBlockingFace(dxGeomUserData& Data, const dReal* Position, const Fvector& Bounds)
+	{
+		// A centre behind the plane of a neighbouring solid face may still be
+		// under the terrain. Never release it on the timeout alone.
+		for (auto& Candidate : Data.cashed_tries)
+		{
+			Fvector Vertices[3];
+			Candidate.GetVerts(Vertices);
+			if (!__aabb_tri(TriPoint(Position), TriPoint(Bounds.x, Bounds.y, Bounds.z), reinterpret_cast<const TriPoint*>(Vertices)))
+			{
+				continue;
+			}
+			Triangle Face;
+			CalculateTri(Candidate, Position, Face);
+			if (Face.dist < 0.f && !GMLibrary().GetMaterialByIdx(Candidate.GetTri().material)->Flags.test(SGameMtl::flPassable))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+}
+
+IC int SetBackTrajectoryCnt(const dReal* p, const dReal* last_pos, Triangle& neg_tri, dxGeom* o1, dxGeom* o2, dContactGeom* Contacts, bool Recovery)
 {
 	Contacts->g1 = const_cast<dxGeom*>(o2);
 	Contacts->g2 = const_cast<dxGeom*>(o1);
@@ -71,6 +117,13 @@ IC int SetBackTrajectoryCnt(const dReal* p, const dReal* last_pos, Triangle& neg
 		Contacts->normal[0] *= r_mag;
 		Contacts->normal[1] *= r_mag;
 		Contacts->normal[2] *= r_mag;
+		if (Recovery)
+		{
+			// Normalize using the full distance first. ERP <= 1 bounds the
+			// requested correction speed without clipping physical impacts.
+			constexpr float MaxReturnSpeed = 6.f;
+			Contacts->depth = std::min(Contacts->depth, MaxReturnSpeed * fixed_step);
+		}
 	}
 
 	Contacts->pos[0] = p[0];
@@ -143,8 +196,7 @@ IC int dcTriListCollider::dSortTriPrimitiveCollide(
 	{
 		// Cached triangle pointers and negative contacts may refer to unloaded tiles.
 		data->CollisionStreamingRevision = Revision;
-		data->pushing_neg = false;
-		data->pushing_b_neg = false;
+		data->ResetPenetration();
 		no_last_pos = true;
 	}
 	if (no_last_pos || !last_box.contains(box))
@@ -201,6 +253,12 @@ IC int dcTriListCollider::dSortTriPrimitiveCollide(
 	Triangle neg_tri; //=&(data->neg_tri);
 	Triangle b_neg_tri; //=&(data->b_neg_tri);
 	bool neg_tri_contains_point = true;
+	const bool Recovery = (*pushing_neg || *pushing_b_neg) && ph_console::PenetrationRecoveryEnabled();
+	if (!Recovery || !*pushing_neg || no_last_pos)
+	{
+		data->RecoveryStep = 0;
+		data->RecoveryStall = 0.f;
+	}
 	if (*pushing_neg)
 	{
 		CalculateTri(data->neg_tri, p, neg_tri);
@@ -215,7 +273,29 @@ IC int dcTriListCollider::dSortTriPrimitiveCollide(
 		                                         neg_tri.side1,
 		                                         p);
 		bool b_neg_dist = neg_tri.dist < 0.f;
-		if (b_neg_dist || (!neg_tri_contains_point && !no_last_pos))
+		bool Release = Recovery && !b_neg_dist && !neg_tri_contains_point;
+		if (Recovery && b_neg_dist && !no_last_pos && !neg_tri_contains_point && PenetrationRecovery::Stalled(*data, p))
+		{
+			const float StartDistance = dDOT(last_pos, neg_tri.norm) - neg_tri.pos;
+			bool CrossesFace = false;
+			if (StartDistance >= 0.f)
+			{
+				dVector3 Crossing;
+				PlanePoint(neg_tri, last_pos, p, StartDistance, Crossing);
+				CrossesFace = TriContainPoint(neg_vertices[0], neg_vertices[1], neg_vertices[2], neg_tri.norm, neg_tri.side0, neg_tri.side1, Crossing);
+			}
+			Release = !CrossesFace && !PenetrationRecovery::HasBlockingFace(*data, p, AABB);
+		}
+		if (Release)
+		{
+			// Rebase the trace before testing current triangles. A sweep from
+			// the frozen position would immediately recreate the stale contact.
+			*pushing_neg = false;
+			spushing_neg = false;
+			neg_tri_contains_point = true;
+			dVectorSet(last_pos, p);
+		}
+		else if (b_neg_dist || (!neg_tri_contains_point && !no_last_pos))
 		{
 			dReal sidePr = primitive.Proj(o1, neg_tri.norm);
 			neg_tri.depth = sidePr - neg_tri.dist;
@@ -236,7 +316,12 @@ IC int dcTriListCollider::dSortTriPrimitiveCollide(
 	if (*pushing_b_neg)
 	{
 		CalculateTri(data->b_neg_tri, p, b_neg_tri);
-		if (b_neg_tri.dist < 0.f)
+		Fvector SecondaryVerts[3];
+		if (Recovery)
+		{
+			data->b_neg_tri.GetVerts(SecondaryVerts);
+		}
+		if (b_neg_tri.dist < 0.f && (!Recovery || __aabb_tri(TriPoint(p), TriPoint(AABB.x, AABB.y, AABB.z), reinterpret_cast<const TriPoint*>(SecondaryVerts))))
 		{
 			dReal sidePr = primitive.Proj(o1, b_neg_tri.norm);
 			b_neg_tri.depth = sidePr - b_neg_tri.dist;
@@ -494,7 +579,7 @@ IC int dcTriListCollider::dSortTriPrimitiveCollide(
 						ret = bret;
 				}
 				else
-					ret = SetBackTrajectoryCnt(p, last_pos, neg_tri, o1, o2, CONTACT(contact, 0));
+					ret = SetBackTrajectoryCnt(p, last_pos, neg_tri, o1, o2, CONTACT(contact, 0), Recovery);
 			}
 		}
 

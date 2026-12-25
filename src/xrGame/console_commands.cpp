@@ -1346,6 +1346,7 @@ public:
 	}
 };
 
+#if !defined(IXRAY_PHYSICS_BOX3D) && (defined(DEBUG) || defined(DEBUG_DRAW))
 class CCC_PhFixes final : public CCC_Integer
 {
 	int Enabled;
@@ -1366,7 +1367,34 @@ public:
 	}
 };
 
-#ifndef IXRAY_PHYSICS_BOX3D
+class CCC_PhResetPenetration final : public IConsole_Command
+{
+public:
+	explicit CCC_PhResetPenetration(const char* Name) : IConsole_Command(Name)
+	{
+		bEmptyArgsHandled = true;
+	}
+
+	void Execute(const char*) override
+	{
+		CCar* Car = g_actor ? g_actor->GetCar() : nullptr;
+		auto* Shell = Car ? Car->PPhysicsShell() : nullptr;
+		if (!Shell)
+		{
+			Msg("! ph_reset_penetration: enter a vehicle first");
+			return;
+		}
+		const int Count = ph_console::ResetPenetration(*Shell);
+		if (Count < 0)
+		{
+			Msg("! ph_reset_penetration: physics step in progress, retry later");
+			return;
+		}
+		Msg("* ph_reset_penetration: cleared vehicle history (%d shapes with saved contacts)", Count);
+	}
+	void Save(IWriter*) override {}
+};
+
 class CCC_PhLCPDebug final : public CCC_Integer
 {
 	int LevelValue;
@@ -3535,10 +3563,12 @@ void CCC_RegisterCommands()
 	// Physics
 	CMD1(CCC_PHFps, "ph_frequency");
 	CMD1(CCC_PHIterations, "ph_iterations");
-#ifndef IXRAY_PHYSICS_BOX3D
+#if !defined(IXRAY_PHYSICS_BOX3D) && (defined(DEBUG) || defined(DEBUG_DRAW))
 	CMD3(CCC_PhFixes, "ph_collision_fixes", ph_console::CollisionFixesEnabled(), ph_console::SetCollisionFixes);
 	CMD3(CCC_PhFixes, "ph_friction_fixes", ph_console::FrictionFixesEnabled(), ph_console::SetFrictionFixes);
 	CMD1(CCC_PhLCPDebug, "ph_lcp_debug");
+	CMD3(CCC_PhFixes, "ph_penetration_recovery", ph_console::PenetrationRecoveryEnabled(), ph_console::SetPenetrationRecovery);
+	CMD1(CCC_PhResetPenetration, "ph_reset_penetration");
 #endif
 
 #ifndef MASTER_GOLD
