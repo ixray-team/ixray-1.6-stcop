@@ -489,6 +489,10 @@ void FinishEntry(SEncyclopediaEntry& Entry, const SSectionConfig& Config, const 
 	{
 		Entry.Icon = Icon;
 	}
+	else if (ReadString(Override.c_str(), "icon_grid_size"))
+	{
+		Entry.IconGridSize = pSettings->r_fvector2(Override.c_str(), "icon_grid_size");
+	}
 
 	if (const char* Subtitle = ReadString(Override.c_str(), "subtitle"))
 	{

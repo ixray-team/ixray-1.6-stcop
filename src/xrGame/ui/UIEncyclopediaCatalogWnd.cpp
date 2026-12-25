@@ -47,8 +47,12 @@ bool ApplyIcon(CUIStatic* Static, const SEncyclopediaEntry& Entry, Fvector2& Siz
 		Static->InitTexture(Params.icons_texture && Params.icons_texture[0] ? Params.icons_texture : "ui\\ui_icon_equipment");
 		const float CellWidth = INV_GRID_WIDTH(Params.scaleIcon);
 		const float CellHeight = INV_GRID_HEIGHT(Params.scaleIcon);
+		// A 3D inventory slot can be smaller than the sprite in the 2D atlas.
+		const Fvector2 Grid = Entry.IconGridSize.x > 0.f && Entry.IconGridSize.y > 0.f
+			? Entry.IconGridSize
+			: Fvector2().set(Params.inv_grid_width, Params.inv_grid_height);
 		Frect Rect;
-		Rect.set(Params.inv_grid_x * CellWidth, Params.inv_grid_y * CellHeight, (Params.inv_grid_x + Params.inv_grid_width) * CellWidth, (Params.inv_grid_y + Params.inv_grid_height) * CellHeight);
+		Rect.set(Params.inv_grid_x * CellWidth, Params.inv_grid_y * CellHeight, (Params.inv_grid_x + Grid.x) * CellWidth, (Params.inv_grid_y + Grid.y) * CellHeight);
 		Static->SetTextureRect(Rect);
 		Size.set(Rect.width(), Rect.height());
 	}
