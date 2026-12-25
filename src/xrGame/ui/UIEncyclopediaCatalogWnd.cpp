@@ -13,6 +13,8 @@
 #include "UIInventoryUtilities.h"
 #include "../HudAnimatorManager.h"
 #include "../../xrEngine/GameFont.h"
+#include "../../Include/xrRender/RenderVisual.h"
+#include "../Weapons/WeaponBoneVisibility.h"
 
 namespace EncyclopediaCatalogWndHelpers
 {
@@ -526,17 +528,42 @@ bool CUIEncyclopediaCatalogWnd::Apply3dIcon(const shared_str& Section)
 	{
 		return false;
 	}
-	DetailsIcon3d->SetIconVisual(Params._3d_static_visual);
-	if (!DetailsIcon3d->GetVisual())
+	const char* SectionName = Section.c_str();
+	const bool IsWeapon = xr_string_view(WeaponBoneVisibility::ReadString(SectionName, "class")).starts_with("WP_");
+	xr_vector<shared_str> InstalledSections;
+	const char* VisualName = Params._3d_static_visual;
+	if (IsWeapon)
+	{
+		InstalledSections = WeaponBoneVisibility::GetDefaultUpgradeSections(SectionName);
+		if (!pSettings->line_exist(SectionName, "3d_static_visual_name"))
+		{
+			for (const auto& Upgrade : InstalledSections)
+			{
+				const char* UpgradeVisual = WeaponBoneVisibility::ReadString(Upgrade.c_str(), "visual");
+				if (*UpgradeVisual)
+				{
+					VisualName = UpgradeVisual;
+				}
+			}
+		}
+	}
+	DetailsIcon3d->SetIconVisual(VisualName);
+	IRenderVisual* Visual = DetailsIcon3d->GetVisual();
+	if (!Visual)
 	{
 		return false;
 	}
+	if (IsWeapon)
+	{
+		WeaponBoneVisibility::ConfigureDefault(*Visual->dcast_PKinematics(), SectionName, InstalledSections);
+		DetailsIcon3d->CaptureIconBones();
+	}
+	DetailsIcon3d->SetIconUseGeometryBounds(IsWeapon);
 	Fvector Rotate = Params._3d_static_rotate;
 	DetailsIcon3d->SetXYZ(Rotate);
-	DetailsIcon3d->SetScaleFactor(Params._3d_static_scale);
+	DetailsIcon3d->SetScaleFactor(IsWeapon ? std::min(1.f, Params._3d_static_scale) : Params._3d_static_scale);
 	DetailsIcon3d->SetViewportAspect(CHudPdaAnimator::GetPDAScreen_kx() * UI_BASE_HEIGHT / UI_BASE_WIDTH);
-	DetailsIcon3d->SetIconOffset(Params.IconOffset);
-	DetailsIcon3d->CaptureIconBones();
+	DetailsIcon3d->SetIconOffset(IsWeapon ? Fvector2().set(0.f, 0.f) : Params.IconOffset);
 	DetailsIcon3d->SetWndPos(Fvector2().set(IconBase.x1, IconBase.y1));
 	DetailsIcon3d->SetWndSize(Fvector2().set(IconBase.x2, IconBase.y2));
 	DetailsIcon3d->Show(true);
