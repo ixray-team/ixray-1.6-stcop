@@ -802,6 +802,12 @@ void CBurer::net_Relcase(CObject* O)
 	inherited::net_Relcase(O);
 
 	TTelekinesis::remove_links(O);
+
+	if (gravi_object.enemy == O)
+	{
+		gravi_object.deactivate();
+		gravi_object.enemy = nullptr;
+	}
 }
 
 void CBurer::OnEvent(NET_Packet& P, u16 type)
