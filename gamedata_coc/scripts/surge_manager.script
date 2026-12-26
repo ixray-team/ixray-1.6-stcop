@@ -33,8 +33,10 @@ local prev_game_sec 		= -1
 local currentPPEfactor 		= 0.001
 local _tmr
 
+local allow_disable_emissions = IsDevelopmentBuild and IsDevelopmentBuild() or false
+
 local function emissions_disabled()
-	return GetRegistryValue("ixray_global_options", "disable_emissions", false) == true
+	return allow_disable_emissions and GetRegistryValue("ixray_global_options", "disable_emissions", false) == true
 end
 
 function is_blowout_enabled()
