@@ -750,6 +750,26 @@ public:
 		// Original geometry radius for drive/brake calibration and repair.
 		float								collision_radius	;
 		float								broken_radius_factor;
+		struct STireDeformation
+		{
+			bool Configured = false;
+			const xr_atomic_u32* ContactGeneration = nullptr;
+
+			u32 GetGeneration() const
+			{
+				return ContactGeneration ? ContactGeneration->load(std::memory_order_relaxed) : 0u;
+			}
+
+			float RimFactor = 0.55f;
+			float BulgeFactor = 0.35f;
+			u64 Step = u64(-1);
+			Fvector LocalAxis{};
+			Fvector Axis{};
+			IKinematics::TireContacts Contacts;
+			float Depth[2] = { -1.f, -1.f };
+		} Tire;
+		void RecordTireContact(u64 Step, u32 Generation, const Fvector& Normal, float Depth);
+		void BindTireDeformation();
 		// Allowed play in degrees at zero health. A broken wheel rocks this far
 		// around both axes perpendicular to its spin: the axle
 		// perpendicularity row and, for non-steering wheels, the steering axis.

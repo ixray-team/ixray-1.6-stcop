@@ -717,6 +717,10 @@ void CRender::reset_end() {
 
 void CRender::OnFrame()
 {
+	if (!IsSecondaryScene)
+	{
+		CKinematics::SyncTireDeformation();
+	}
 	Models->DeleteQueue();
 
 	//Lights Delete queue
@@ -1459,7 +1463,9 @@ HRESULT	CRender::shader_compile(
 	
 	// options
 	// Only vertex shaders read SKIN_*: other stages compile and cache one variant for every skinning mode
-	const int m_skinning = (pTarget != nullptr && pTarget[0] == 'v') ? Engine.External.GetSkinningMode() : -1;
+	const int SkinningMode = (pTarget != nullptr && pTarget[0] == 'v') ? Engine.External.GetSkinningMode() : -1;
+	const bool TireSkinning = SkinningMode >= 0 && (SkinningMode & CKinematics::TireSkinningFlag) != 0;
+	const int m_skinning = TireSkinning ? SkinningMode & ~CKinematics::TireSkinningFlag : SkinningMode;
 	{
 		xr_sprintf(c_smapsize, "%04d", u32(o.smapsize));
 
@@ -1686,6 +1692,12 @@ HRESULT	CRender::shader_compile(
 		def_it++;
 	}
 	sh_name[len] = '0' + char(RFeatureLevel >= D3D_FEATURE_LEVEL_11_0); ++len;
+
+	if (TireSkinning)
+	{
+		defines[def_it++] = { "USE_TIRE_DEFORMATION", "1" };
+		sh_name[len++] = 't';
+	}
 
 	// Editor-only defines are suffixed only when set, so the game shader cache names stay unchanged
 	if (Device.IsEditorMode()) {

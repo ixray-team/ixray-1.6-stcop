@@ -210,6 +210,7 @@ public:
 	bool progressive_mesh = false;
 	bool visible = true;
 	float EmissiveScale = 1.0f;
+	bool TireSkinning = false;
 	// render-mode specifics
 	union {
 		struct {			// soft-skinning only

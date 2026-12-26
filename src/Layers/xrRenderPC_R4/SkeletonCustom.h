@@ -104,6 +104,52 @@ private:
 	};
 	xr_unique_ptr<SurfaceShaderSwitch> ShaderSwitch;
 	xr_unique_ptr<WindowLighting::Instance> WindowLights;
+	struct TireState
+	{
+		struct Pose
+		{
+			Fvector4 CenterRadius;
+			Fvector4 AxisRim;
+			Fvector4 Plane;
+			Fvector4 Profile;
+			Fvector4 SecondPlane;
+			Fvector4 SecondProfile;
+		};
+		struct Patch
+		{
+			Fvector Normal{};
+			float Compression = 0.f;
+		};
+		struct Wheel
+		{
+			u16 Bone;
+			TireShape Shape;
+			float VisualRadius;
+			TireContacts Contacts;
+			Patch Patches[2]{};
+			Pose Current{};
+			Pose LastVisual{};
+			Pose Previous{};
+		};
+		struct Surface
+		{
+			CSkeletonX* Mesh;
+			ref_shader Original;
+			ref_shader Regular;
+			ref_shader Deformed;
+		};
+		xrCriticalSection Mutex;
+		xr_vector<Wheel> Wheels;
+		xr_vector<Surface> Surfaces;
+		u32 ShaderFrame = u32(-1);
+		u32 PoseFrame = u32(-1);
+		u32 Generation = 0;
+		bool HasHistory = false;
+	};
+	xr_unique_ptr<TireState> Tires;
+	void SelectTireShaders();
+	void TransferTires(const Fmatrix& World, const CBoneInstance* Pose, u16 BoneCount);
+	void UpdateTirePose(const Fmatrix& World, const CBoneInstance* Pose);
 	void ApplyWindowLights(CSkeletonX& Drawn, const Fmatrix& World, const CBoneInstance* Pose);
 	CBoneInstance* SkinningBones();
 
@@ -136,6 +182,18 @@ public:
 	ShaderSwitchResult BindSurfaceShaderSwitch(const shared_str& Source, const shared_str& Target, float EmissiveScale = 1.0f) override;
 	void SetSurfaceShaderSwitch(bool Enabled) override;
 	void ClearSurfaceShaderSwitch() override;
+	// Reserve a separate skinning mode in both the material and vertex shader caches.
+	static constexpr int TireSkinningFlag = 8;
+	static void SyncTireDeformation();
+	const xr_atomic_u32* BindTire(u16 Bone, const TireShape& Shape) override;
+	void SetTireContacts(u16 Bone, const TireContacts& Contacts) override;
+	void PrepareTireShaders()
+	{
+		if (Tires)
+		{
+			SelectTireShaders();
+		}
+	}
 	void StoreVisualMatrix(Fmatrix& world_matrix, const CBoneInstance* SkinningPose);
 protected:
 	SkeletonWMVec				wallmarks;

@@ -453,6 +453,15 @@ void CKinematics::Spawn			()
 void CKinematics::Depart		()
 {
 	ClearSurfaceShaderSwitch();
+	if (Tires)
+	{
+		for (const auto& Surface : Tires->Surfaces)
+		{
+			Surface.Mesh->TireSkinning = false;
+			Surface.Mesh->UseSurfaceShader(Surface.Mesh->getShaderName(), Surface.Original);
+		}
+		Tires.reset();
+	}
 	inherited::Depart			();
 	RenderSubtree.reset();
 	WindowLights.reset();
@@ -771,6 +780,20 @@ void CKinematics::StoreVisualMatrix(Fmatrix& world_matrix, const CBoneInstance* 
 				Bi.mRenderTransform_tmp.set(SkinningPose[i].mRenderTransform);
 				Bi.mRenderTransform_old.set(SkinningPose[i].mRenderTransform);
 			}
+		}
+
+		if (Tires && Tires->Generation != 0)
+		{
+			// A shadow pass can prepare Current, but only the pass that stores
+			// the skinning matrices may advance the matching motion history.
+			UpdateTirePose(world_matrix, SkinningPose);
+			const bool UseHistory = dwFirstRenderFrame != 0 && Tires->HasHistory;
+			for (auto& Tire : Tires->Wheels)
+			{
+				Tire.Previous = UseHistory ? Tire.LastVisual : Tire.Current;
+				Tire.LastVisual = Tire.Current;
+			}
+			Tires->HasHistory = true;
 		}
 
 		if (Hair.IsUsed())

@@ -846,6 +846,7 @@ void 	CModelPool::Render(dxRender_Visual* m_pVisual, const Fmatrix& mTransform, 
         	        pV->m_lod->Render		(1.f);
                 }
             }else{
+                pV->PrepareTireShaders();
                 I = pV->children.begin		();
                 E = pV->children.end		();
                 for (; I!=E; I++){

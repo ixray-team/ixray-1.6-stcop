@@ -217,7 +217,8 @@ Flags32 ps_r2_ls_flags_ext =
 	RFLAG_CLOUD_SHADOWS |
 	R4FLAG_SCREEN_SPACE_HUD_SHADOWS |
 	R4FLAG_HASHED_ALPHA_TEST |
-	R4FLAG_SCOPE_SCISSOR
+	R4FLAG_SCOPE_SCISSOR |
+	R4FLAG_TIRE_DEFORMATION
 };
 
 
@@ -1390,6 +1391,7 @@ RENDER_API void		xrRender_initconsole	()
 	CMD4(CCC_Float, "r_rain_drops_feather", &g_RainDropsFeather, 0.f, 1.f);
 	CMD2(CCC_Boolean, "r2_use_weapon_raindrops", &UseWeaponRainDrops);
 	CMD2(CCC_Boolean, "r2_use_car_glass_raindrops", &UseCarGlassRainDrops);
+	CMD3(CCC_Mask32, "r4_tire_deformation", &ps_r2_ls_flags_ext, R4FLAG_TIRE_DEFORMATION);
 
 	// added by Papa Doenitz 2026-03-05
 	CMD2(CCC_Boolean, "r2_new_autoexposure", &ps_r2_new_autoexposure);

@@ -51,6 +51,10 @@ struct v_model_skinned_4
 
 #define MAX_BONES_COUNT 128
 
+#ifdef USE_TIRE_DEFORMATION
+#include "tire_deformation.hlsli"
+#endif
+
 cbuffer SkinConstants
 {
 	float4 sbones_array[MAX_BONES_COUNT * 3];
@@ -148,6 +152,9 @@ v_model skinning_1(v_model_skinned_1 v)
     o.P_old = skinning_pos(v.P, m0_old, m1_old, m2_old);
 #endif
 
+#ifdef USE_TIRE_DEFORMATION
+    deform_tire(o, (uint)mid / 3u, 1.0f);
+#endif
     return o;
 }
 
@@ -197,6 +204,9 @@ v_model skinning_2(v_model_skinned_2 v)
     o.P_old = skinning_pos(v.P, m0_old, m1_old, m2_old);
 #endif
 
+#ifdef USE_TIRE_DEFORMATION
+    deform_tire(o, (uint)(w > 0.5f ? id_1 : id_0) / 3u, max(w, 1.0f - w));
+#endif
     return o;
 }
 
@@ -279,6 +289,11 @@ v_model skinning_3(v_model_skinned_3 v)
     o.P_old = skinning_pos(v.P, m0_old, m1_old, m2_old);
 #endif
 
+#ifdef USE_TIRE_DEFORMATION
+    float dominant = max(w0, max(w1, w2));
+    int tire_bone = dominant == w0 ? id_0 : (dominant == w1 ? id_1 : id_2);
+    deform_tire(o, (uint)tire_bone / 3u, dominant);
+#endif
     return o;
 }
 
@@ -358,6 +373,11 @@ v_model skinning_4(v_model_skinned_4 v)
     o.P_old = skinning_pos(v.P, m0_old, m1_old, m2_old);
 #endif
 
+#ifdef USE_TIRE_DEFORMATION
+    float dominant = max(max(w[0], w[1]), max(w[2], w[3]));
+    int tire_bone = dominant == w[0] ? (int)id[0] : (dominant == w[1] ? (int)id[1] : (dominant == w[2] ? (int)id[2] : (int)id[3]));
+    deform_tire(o, (uint)tire_bone / 3u, dominant);
+#endif
     return o;
 }
 
