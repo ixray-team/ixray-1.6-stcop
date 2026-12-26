@@ -122,7 +122,7 @@ function load_job(smart)
 						if smart.base_on_actor_control ~= nil and
 							 smart.base_on_actor_control.ignore_zone ~= nil
 						then
-							job_ltx = job_ltx .."combat_ignore_cond = {=npc_in_zone(smart.base_on_actor_control.ignore_zone)} true \n"..
+							job_ltx = job_ltx .."combat_ignore_cond = {=npc_in_zone("..smart.base_on_actor_control.ignore_zone..")} true \n"..
 												"combat_ignore_keep_when_attacked = true \n"
 						end
 
@@ -176,7 +176,7 @@ function load_job(smart)
 							 smart.base_on_actor_control.ignore_zone ~= nil and
 							 xr_gulag.job_in_restrictor(smart, smart.base_on_actor_control.ignore_zone, way_name)
 						then
-							job_ltx = job_ltx .."combat_ignore_cond = {=npc_in_zone(smart.base_on_actor_control.ignore_zone)} true \n"..
+							job_ltx = job_ltx .."combat_ignore_cond = {=npc_in_zone("..smart.base_on_actor_control.ignore_zone..")} true \n"..
 												"combat_ignore_keep_when_attacked = true \n"
 						end
 
@@ -236,7 +236,7 @@ function load_job(smart)
 							 smart.base_on_actor_control.ignore_zone ~= nil and
 							 xr_gulag.job_in_restrictor(smart, smart.base_on_actor_control.ignore_zone, way_name)
 						then
-							job_ltx = job_ltx .."combat_ignore_cond = {=npc_in_zone(smart.base_on_actor_control.ignore_zone)} true \n"..
+							job_ltx = job_ltx .."combat_ignore_cond = {=npc_in_zone("..smart.base_on_actor_control.ignore_zone..")} true \n"..
 												"combat_ignore_keep_when_attacked = true \n"
 						end
 
@@ -296,7 +296,7 @@ function load_job(smart)
 														"path_main = sleep_"..it.."\n"
 
 						if smart.safe_restr ~= nil and xr_gulag.job_in_restrictor(smart, smart.safe_restr, way_name) then
-							job_ltx = job_ltx .. "invulnerable = {=npc_in_zone(smart.safe_restr)} true\n"
+							job_ltx = job_ltx .. "invulnerable = {=npc_in_zone("..smart.safe_restr..")} true\n"
 						end
 
 						if smart.def_restr ~= nil then
@@ -307,7 +307,7 @@ function load_job(smart)
 							 smart.base_on_actor_control.ignore_zone ~= nil and
 							 xr_gulag.job_in_restrictor(smart, smart.base_on_actor_control.ignore_zone, way_name)
 						then
-							job_ltx = job_ltx .."combat_ignore_cond = {=npc_in_zone(smart.base_on_actor_control.ignore_zone)} true \n"..
+							job_ltx = job_ltx .."combat_ignore_cond = {=npc_in_zone("..smart.base_on_actor_control.ignore_zone..")} true \n"..
 												"combat_ignore_keep_when_attacked = true \n"
 						end
 
@@ -378,7 +378,7 @@ function load_job(smart)
 						end
 
 						if smart.safe_restr ~= nil and xr_gulag.job_in_restrictor(smart, smart.safe_restr, way_name) then
-							job_ltx = job_ltx .. "invulnerable = {=npc_in_zone(smart.safe_restr)} true\n"
+							job_ltx = job_ltx .. "invulnerable = {=npc_in_zone("..smart.safe_restr..")} true\n"
 						end
 
 						if smart.def_restr ~= nil then
@@ -389,7 +389,7 @@ function load_job(smart)
 							 smart.base_on_actor_control.ignore_zone ~= nil and
 							 xr_gulag.job_in_restrictor(smart, smart.base_on_actor_control.ignore_zone, way_name)
 						then
-							job_ltx = job_ltx .."combat_ignore_cond = {=npc_in_zone(smart.base_on_actor_control.ignore_zone)} true \n"..
+							job_ltx = job_ltx .."combat_ignore_cond = {=npc_in_zone("..smart.base_on_actor_control.ignore_zone..")} true \n"..
 												"combat_ignore_keep_when_attacked = true \n"
 						end
 
@@ -449,7 +449,7 @@ function load_job(smart)
 						end
 
 						if smart.safe_restr ~= nil and xr_gulag.job_in_restrictor(smart, smart.safe_restr, way_name) then
-							job_ltx = job_ltx .. "invulnerable = {=npc_in_zone(smart.safe_restr)} true\n"
+							job_ltx = job_ltx .. "invulnerable = {=npc_in_zone("..smart.safe_restr..")} true\n"
 						end
 
 						if smart.def_restr ~= nil then
@@ -460,7 +460,7 @@ function load_job(smart)
 							 smart.base_on_actor_control.ignore_zone ~= nil and
 							 xr_gulag.job_in_restrictor(smart, smart.base_on_actor_control.ignore_zone, way_name)
 						then
-							job_ltx = job_ltx .."combat_ignore_cond = {=npc_in_zone(smart.base_on_actor_control.ignore_zone)} true \n"..
+							job_ltx = job_ltx .."combat_ignore_cond = {=npc_in_zone("..smart.base_on_actor_control.ignore_zone..")} true \n"..
 												"combat_ignore_keep_when_attacked = true \n"
 						end
 
@@ -530,7 +530,7 @@ function load_job(smart)
 						end
 
 						if smart.safe_restr ~= nil and xr_gulag.job_in_restrictor(smart, smart.safe_restr, way_name) then
-							job_ltx = job_ltx .. "invulnerable = {=npc_in_zone(smart.safe_restr)} true\n"
+							job_ltx = job_ltx .. "invulnerable = {=npc_in_zone("..smart.safe_restr..")} true\n"
 						end
 
 						if smart.def_restr ~= nil then
@@ -594,13 +594,13 @@ function load_job(smart)
 						end
 
 						if smart.safe_restr ~= nil and xr_gulag.job_in_restrictor(smart, smart.safe_restr, way_name) then
-							job_ltx = job_ltx .. "invulnerable = {=npc_in_zone(smart.safe_restr)} true\n"
+							job_ltx = job_ltx .. "invulnerable = {=npc_in_zone("..smart.safe_restr..")} true\n"
 						end
 
 						if smart.base_on_actor_control ~= nil and
 							 smart.base_on_actor_control.ignore_zone ~= nil
 						then
-							job_ltx = job_ltx .."combat_ignore_cond = {=npc_in_zone(smart.base_on_actor_control.ignore_zone)} true \n"..
+							job_ltx = job_ltx .."combat_ignore_cond = {=npc_in_zone("..smart.base_on_actor_control.ignore_zone..")} true \n"..
 												"combat_ignore_keep_when_attacked = true \n"
 						end
 
@@ -654,7 +654,7 @@ function load_job(smart)
 														"path_look = guard_"..it.."_look\n"
 
 						if smart.safe_restr ~= nil and xr_gulag.job_in_restrictor(smart, smart.safe_restr, way_name) then
-							job_ltx = job_ltx .. "invulnerable = {=npc_in_zone(smart.safe_restr)} true\n"
+							job_ltx = job_ltx .. "invulnerable = {=npc_in_zone("..smart.safe_restr..")} true\n"
 						end
 
 						if smart.def_restr ~= nil then
@@ -670,7 +670,7 @@ function load_job(smart)
 														"on_info2 = {=distance_to_obj_on_job_le(logic@follower_"..way_name..":3)} remark@"..way_name.."\n"
 
 						if smart.safe_restr ~= nil and xr_gulag.job_in_restrictor(smart, smart.safe_restr, way_name) then
-							job1_ltx = job1_ltx .. "invulnerable = {=npc_in_zone(smart.safe_restr)} true\n"
+							job1_ltx = job1_ltx .. "invulnerable = {=npc_in_zone("..smart.safe_restr..")} true\n"
 						end
 
 						if smart.def_restr ~= nil then
