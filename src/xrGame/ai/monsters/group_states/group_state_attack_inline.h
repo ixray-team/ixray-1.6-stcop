@@ -518,6 +518,8 @@ void CStateGroupAttackAbstract::remove_links(CObject* object_)
 	{
 		m_enemy	= 0;
 	}
+
+	inherited::remove_links(object_);
 }
 
 #undef TEMPLATE_SPECIALIZATION
