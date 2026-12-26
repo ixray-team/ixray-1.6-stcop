@@ -1334,6 +1334,13 @@ public:
 	CCC_UI_Reload(const char* N) : IConsole_Command(N) { bEmptyArgsHandled = true; };
 	virtual void Execute(const char* args) override
 	{
+		// Scripts run on game thread while primary thread draws the same windows.
+		if (!g_AppInfo.IsPrimaryThread())
+		{
+			g_pEventManager->Event.Defer("KERNEL:console", u64(xr_strdup(cName)));
+			return;
+		}
+
 		CXml::InvalidateCache();
 		if (g_pGamePersistent && g_pGameLevel && Level().game)
 		{
