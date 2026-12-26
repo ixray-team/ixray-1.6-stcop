@@ -2,6 +2,7 @@
 #include "string_table.h"
 
 #include "xr_input.h"
+#include "xr_level_controller.h"
 #include "IInputReceiver.h"
 #include "GamepadService.h"
 #include "Autotest.h"
@@ -20,6 +21,10 @@ ENGINE_API bool		psGyroscopeInvertX	= false;
 ENGINE_API bool		psGyroscopeInvertY	= false;
 
 ENGINE_API float	psTouchpadSens		= 20.0f;
+
+ENGINE_API int		psKeyHoldTime		= 300;
+ENGINE_API int		psKeyDoubleTime		= 250;
+ENGINE_API int		psKeyChordTime		= 150;
 
 static bool g_exclusive	= true;
 static void on_error_dialog			(bool before)
@@ -91,7 +96,7 @@ void CInput::MousePressed(int button)
 	if (!Device.dwPrecacheFrame && !cbStack.empty() && !GImGUIManager->IsCapturingInputs())
 	{
 		old_mouseState[button] = 1;
-		cbStack.back()->IR_OnMousePress(button);
+		KeyPress(MOUSE_1 + button);
 	}
 #endif
 }
@@ -104,7 +109,7 @@ void CInput::MouseReleased(int button)
 	if (!Device.dwPrecacheFrame && !cbStack.empty() && !GImGUIManager->IsCapturingInputs())
 	{
 		old_mouseState[button] = 0;
-		cbStack.back()->IR_OnMouseRelease(button);
+		KeyRelease(MOUSE_1 + button);
 	}
 #endif
 }
@@ -129,11 +134,11 @@ void CInput::KeyboardButtonUpdate(SDL_Scancode scancode, bool IsPressed)
 		old_KBState[scancode] = IsPressed;
 		if (IsPressed)
 		{
-			cbStack.back()->IR_OnKeyboardPress((int)scancode);
+			KeyPress((int)scancode);
 		}
 		else
 		{
-			cbStack.back()->IR_OnKeyboardRelease((int)scancode);
+			KeyRelease((int)scancode);
 		}
 	}
 
@@ -269,22 +274,192 @@ void CInput::KeyboardUpdate()
 			old_KBState[i] = KBState[i];
 			if (Pressed)
 			{
-				cbStack.back()->IR_OnKeyboardPress((int)i);
+				KeyPress((int)i);
 			}
 			else
 			{
-				cbStack.back()->IR_OnKeyboardRelease((int)i);
+				KeyRelease((int)i);
 			}
 		}
 	}
 
 	for (int i = 0; i < COUNT_KB_BUTTONS; i++)
 	{
-		if (KBState[i])
+		if (KBState[i] && !IsKeyRouted(i))
 		{
 			cbStack.back()->IR_OnKeyboardHold((int)i);
 		}
 	}
+
+	RoutesUpdate();
+}
+
+void CInput::SendPress(int dik)
+{
+	if (dik >= MOUSE_1 && dik <= MOUSE_8)
+		cbStack.back()->IR_OnMousePress(dik - MOUSE_1);
+	else
+		cbStack.back()->IR_OnKeyboardPress(dik);
+}
+
+void CInput::SendRelease(int dik)
+{
+	if (dik >= MOUSE_1 && dik <= MOUSE_8)
+		cbStack.back()->IR_OnMouseRelease(dik - MOUSE_1);
+	else
+		cbStack.back()->IR_OnKeyboardRelease(dik);
+}
+
+bool CInput::IsKeyRouted(int dik)
+{
+	auto It = KeyRoutes.find(dik);
+	return It != KeyRoutes.end() && It->second.Target != dik;
+}
+
+void CInput::KeyPress(int dik)
+{
+	if (!cbStack.back()->IR_WantKeyChords())
+	{
+		SendPress(dik);
+		return;
+	}
+
+	auto It = KeyRoutes.find(dik);
+	if (It != KeyRoutes.end() && It->second.Stage == 2)
+	{
+		It->second.Target = It->second.DoubleTarget;
+		It->second.Stage = 0;
+		SendPress(It->second.Target);
+		return;
+	}
+
+	SKeyRoute Route;
+	Route.PressTarget = dik;
+
+	if (const int Chord = HeldChord(dik))
+	{
+		Route.Target = Chord;
+		SendPress(Chord);
+		KeyRoutes[dik] = Route;
+		return;
+	}
+
+	int Vdik = VKEY_BASE;
+	for (const SKeyChord& Chord : key_chords())
+	{
+		const int ChordDik = Vdik++;
+		if (Chord.Dik != dik || !is_key_bound(ChordDik))
+			continue;
+
+		switch (Chord.Trigger)
+		{
+		case EKeyTrigger::Press: Route.Waiting = psKeyChordTime > 0; break;
+		case EKeyTrigger::Hold: Route.HoldTarget = ChordDik; break;
+		case EKeyTrigger::Double: Route.DoubleTarget = ChordDik; break;
+		}
+	}
+
+	if (Route.Waiting || Route.HoldTarget || Route.DoubleTarget)
+	{
+		Route.Time = dwCurTime;
+		Route.Stage = 1;
+		KeyRoutes[dik] = Route;
+		return;
+	}
+
+	SendPress(dik);
+	KeyRoutes.erase(dik);
+}
+
+int CInput::HeldChord(int dik)
+{
+	int Result = 0;
+	size_t Best = 0;
+	int Vdik = VKEY_BASE;
+	for (const SKeyChord& Chord : key_chords())
+	{
+		const int ChordDik = Vdik++;
+		if (Chord.Dik == dik && Chord.Trigger == EKeyTrigger::Press && Chord.Modifiers.size() > Best && is_key_bound(ChordDik)
+			&& std::ranges::all_of(Chord.Modifiers, [this](int Modifier) { return iGetAsyncKeyState(Modifier); }))
+		{
+			Result = ChordDik;
+			Best = Chord.Modifiers.size();
+		}
+	}
+	return Result;
+}
+
+void CInput::KeyRelease(int dik)
+{
+	auto It = KeyRoutes.find(dik);
+	if (It == KeyRoutes.end())
+	{
+		SendRelease(dik);
+		return;
+	}
+
+	SKeyRoute& Route = It->second;
+	if (Route.Stage == 1 && Route.DoubleTarget)
+	{
+		Route.Stage = 2;
+		Route.Time = dwCurTime;
+		return;
+	}
+
+	if (Route.Stage == 1)
+	{
+		const int Chord = Route.Waiting ? HeldChord(dik) : 0;
+		Route.Target = Chord ? Chord : Route.PressTarget;
+		SendPress(Route.Target);
+	}
+
+	if (Route.Stage != 2)
+		SendRelease(Route.Target);
+
+	KeyRoutes.erase(It);
+}
+
+void CInput::RoutesUpdate()
+{
+	for (auto It = KeyRoutes.begin(); It != KeyRoutes.end();)
+	{
+		SKeyRoute& Route = It->second;
+		const u32 Elapsed = dwCurTime - Route.Time;
+
+		if (Route.Stage == 1)
+		{
+			const int Chord = Route.Waiting && Elapsed < u32(psKeyChordTime) ? HeldChord(It->first) : 0;
+			const int Limit = Route.HoldTarget ? psKeyHoldTime : Route.DoubleTarget ? psKeyDoubleTime : psKeyChordTime;
+			if (Chord || Elapsed >= u32(Limit))
+			{
+				Route.Target = Chord ? Chord : Route.HoldTarget ? Route.HoldTarget : Route.PressTarget;
+				Route.Stage = 0;
+				SendPress(Route.Target);
+			}
+		}
+		else if (Route.Stage == 2 && Elapsed >= u32(psKeyDoubleTime))
+		{
+			SendPress(Route.PressTarget);
+			SendRelease(Route.PressTarget);
+			It = KeyRoutes.erase(It);
+			continue;
+		}
+
+		if (Route.Stage == 0 && Route.Target >= VKEY_BASE)
+			cbStack.back()->IR_OnKeyboardHold(Route.Target);
+
+		++It;
+	}
+}
+
+void CInput::RoutesReset()
+{
+	for (const auto& [Dik, Route] : KeyRoutes)
+	{
+		if (Route.Stage == 0 && Route.Target >= VKEY_BASE)
+			cbStack.back()->IR_OnKeyboardRelease(Route.Target);
+	}
+	KeyRoutes.clear();
 }
 
 void CInput::GamepadUpdate()
@@ -418,6 +593,9 @@ bool CInput::iGetAsyncGamepadKeyState( int dik )
 
 bool CInput::iGetAsyncKeyState( int dik )
 {
+	if (dik >= VKEY_BASE)
+		return std::ranges::any_of(KeyRoutes, [dik](const auto& Route) { return Route.second.Stage == 0 && Route.second.Target == dik; });
+
 	if(dik<COUNT_KB_BUTTONS)
 		return !!KBState[dik];
 	else
@@ -438,6 +616,8 @@ bool CInput::iGetAsyncBtnState( int btn )
 #pragma warning(disable: 4644)
 void CInput::NoInputUpdate()
 {
+	RoutesReset();
+
 	for (size_t i = 0; i < COUNT_KB_BUTTONS; i++) 
 	{
 		bool Pressed = !!KBState[i];
@@ -485,15 +665,15 @@ void CInput::MouseUpdate( )
 		bool Pressed = !!mouseState[i];
 		if (mouseState[i] != old_mouseState[i]) {
 			if (Pressed) {
-				cbStack.back()->IR_OnMousePress((int)i);
+				KeyPress(MOUSE_1 + (int)i);
 			} else {
-				cbStack.back()->IR_OnMouseRelease((int)i);
+				KeyRelease(MOUSE_1 + (int)i);
 			}
 		}
 	}
 
 	for (int i = 0; i < COUNT_MOUSE_BUTTONS; i++) {
-		if (mouseState[i] && old_mouseState[i]) {
+		if (mouseState[i] && old_mouseState[i] && !IsKeyRouted(MOUSE_1 + i)) {
 			cbStack.back()->IR_OnMouseHold(i);
 		}
 	}
@@ -579,7 +759,10 @@ void CInput::iCapture(IInputReceiver *p)
 
     // change focus
 	if (!cbStack.empty())
+	{
+		RoutesReset();
 		cbStack.back()->IR_OnDeactivate();
+	}
 
 	cbStack.push_back(p);
 	cbStack.back()->IR_OnActivate();
@@ -594,6 +777,7 @@ void CInput::iRelease(IInputReceiver *p)
 {
 	if (p == cbStack.back())
 	{
+		RoutesReset();
 		cbStack.back()->IR_OnDeactivate();
 		cbStack.pop_back();
 		IInputReceiver * ir = cbStack.back();
@@ -624,7 +808,10 @@ void CInput::OnAppActivate		(void)
 void CInput::OnAppDeactivate	(void)
 {
 	if (CurrentIR())
+	{
+		RoutesReset();
 		CurrentIR()->IR_OnDeactivate();
+	}
 
 	unacquire();
 

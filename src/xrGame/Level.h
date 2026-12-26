@@ -453,6 +453,7 @@ public:
 	virtual void				IR_OnMouseStop			( int, int);
 	virtual void				IR_OnMouseWheel			( int direction);
 	virtual void				IR_OnActivate			(void);
+	virtual bool				IR_WantKeyChords		(void);
 	virtual void				IR_OnGyroscopeMove		( Fvector3);
 	virtual void				IR_OnTouchpadMove		( Fvector2);
 

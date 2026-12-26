@@ -18,6 +18,7 @@ public:
 
 	virtual void	IR_OnDeactivate					(void);
 	virtual void	IR_OnActivate					(void);
+	virtual bool	IR_WantKeyChords				(void)			{ return false; };
 
 	virtual void	IR_OnMousePress					(int btn)		{};
 	virtual void	IR_OnMouseRelease				(int btn)		{};

@@ -418,3 +418,24 @@ extern ENGINE_API ConsoleBindCmds bindConsoleCmds;
 #define MOUSE_6		(SDL_SCANCODE_COUNT + 105)
 #define MOUSE_7		(SDL_SCANCODE_COUNT + 106)
 #define MOUSE_8		(SDL_SCANCODE_COUNT + 107)
+
+#define VKEY_BASE	(SDL_SCANCODE_COUNT + 1024)
+
+enum class EKeyTrigger : u8
+{
+	Press,
+	Hold,
+	Double
+};
+
+struct SKeyChord
+{
+	_keyboard Key;
+	shared_str Name;
+	xr_vector<int> Modifiers;
+	int Dik;
+	EKeyTrigger Trigger;
+};
+
+ENGINE_API const xr_deque<SKeyChord>& key_chords();
+ENGINE_API bool is_key_bound(int dik);

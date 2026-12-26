@@ -47,8 +47,18 @@ public:
 
 protected:
 	void			BindAction2Key			();
+	void			CaptureUpdate			();
+	void			Commit					(const xr_string& Name);
+	xr_string		ChordName				(bool Local, bool Hold) const;
 
 	bool			m_bIsEditMode;
 	int				m_confirmDik = 0;
 	u32				m_seenRevision = 0;
+
+	xr_vector<int>	m_ignored;
+	xr_vector<int>	m_pressed;
+	u32				m_pressTime = 0;
+	xr_string		m_pending;
+	u32				m_pendingTime = 0;
+	int				m_pendingMain = 0;
 };

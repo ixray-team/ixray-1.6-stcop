@@ -232,6 +232,11 @@ extern float g_separate_radius;
 #include "../xrEngine/string_table.h"
 #include "HUDManager.h"
 
+bool CLevel::IR_WantKeyChords()
+{
+	return !CurrentGameUI() || !CurrentGameUI()->TopInputReceiver();
+}
+
 void CLevel::IR_OnKeyboardPress	(int key)
 {
 	auto _curr = get_binded_action(key, agAny);
