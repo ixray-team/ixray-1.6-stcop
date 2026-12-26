@@ -254,6 +254,31 @@ wheel_tilt_factor = 1
 
 `0` (default) disables tilt, `0.5` applies half the angle, and `1` applies the full angle. Tilt is calculated from the height difference between wheel centers relative to the vehicle body and affects visuals only. Leave it disabled if a single bone controls springs on both sides of an independent suspension.
 
+## Tire deformation
+
+R4 can deform tires with cylindrical collision shapes. Set defaults in `[wheels_params]` and override individual settings in each wheel bone's section.
+
+```ini
+[wheels_params]
+tire_deformation       = true
+tire_rim_radius_factor = 0.55
+tire_bulge_factor      = 0.35
+```
+
+- `tire_deformation` is off by default. It affects the tire mesh and its shadow. Physical contact softness is configured separately.
+- `tire_rim_radius_factor` sets the rigid radius around the axle as a fraction of the original collision radius. For a 0.5 m radius, `0.55` protects 27.5 cm. Values above `1` are valid if the rim exceeds the collision radius. A puncture preserves this boundary.
+- `tire_bulge_factor` sets the maximum bulge on each side as a fraction of compression from 0 to 1. With `0.35`, 2 cm of compression produces up to 7 mm of bulge.
+
+The tire can compress down to the rim. Reducing the physical radius after a puncture automatically increases compression under load.
+
+Bind the tire vertices to the wheel bone. A tire can deform against two level surfaces at once, such as a road and a curb edge, when physics reports both contacts. Contacts with similar normals share a footprint. Water and sidewall contact against a wall do not deform the tread. Airborne tires recover their shape. Sleeping vehicles retain their footprints.
+
+In the R4 console, `r4_tire_deformation off` restores the standard wheel shader for the mesh and its shadow. The engine stops collecting and sending deformation contacts at all speeds. Vehicle handling, traction and tire tracks stay unchanged.
+
+Use `r4_tire_deformation on` to restore deformation on wheels with `tire_deformation = true` at the next surface contact. This does not wake parked vehicles. Their tires remain round until physics resumes contact detection. The switch defaults to on, also accepts `0` and `1`, and takes effect on the next frame.
+
+R4 fades tire deformation as its estimated size on screen drops from 1.5 to 0.5 pixels. At 0.5 pixels or less the shader skips deformation. The calculation accounts for output height and scope magnification. Moving closer reveals the compression again, even when the vehicle is asleep.
+
 ## Visual tracks
 
 Include each track in the vehicle skeleton. In the bind pose, lay out the links at a uniform pitch along model +Z. Keep their X coordinate on the intended side of the vehicle and face the inside of the belt toward +Y. Place each link bone at its trailing pin.

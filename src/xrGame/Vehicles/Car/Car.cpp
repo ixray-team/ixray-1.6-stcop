@@ -6289,6 +6289,19 @@ bool CCar::UpdateWheelPhysics(float StepSeconds, bool CheckForSleep)
 		}
 		Wheel.UpdateTireHeat(PhysicsStep, StepSeconds);
 
+		if (const u32 Generation = Wheel.Tire.GetGeneration())
+		{
+			if (Wheel.Tire.Step == PhysicsStep && Wheel.Tire.Contacts.Generation == Generation)
+			{
+				Kinematics->SetTireContacts(Wheel.bone_id, Wheel.Tire.Contacts);
+			}
+			else if (Wheel.collision_element && Wheel.collision_element->isEnabled())
+			{
+				// Only release active wheels. Sleeping wheels retain contacts within this generation.
+				Kinematics->SetTireContacts(Wheel.bone_id, { Generation });
+			}
+		}
+
 		if (Wheel.joint && Wheel.joint->bActive)
 		{
 			const float PreviousSpring = Wheel.spring_last;

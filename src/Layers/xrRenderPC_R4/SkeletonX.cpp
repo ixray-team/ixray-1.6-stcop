@@ -408,6 +408,10 @@ void CSkeletonX::_Render(ref_geom& hGeom, u32 vCount, u32 iOffset, u32 pCount)
 		{
 			//PROF_EVENT("RM_SKINNING")
 			transfer_matrices(Parent->bone_instances, SkinningPose, u16(RMS_bonecount), phase_normal);
+			if (TireSkinning)
+			{
+				Parent->TransferTires(RCache.xforms.m_w, SkinningPose, u16(RMS_bonecount));
+			}
 			if (Parent->Hair.MarkUsed(bool(RCache.get_c(s_hair_const))))
 			{
 				transfer_hair(Parent->Hair);

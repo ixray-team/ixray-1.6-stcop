@@ -116,9 +116,13 @@ void dxRender_Visual::Load		(const char* N, IReader *data, u32 )
     }
 }
 
-ICF int RenderMode_to_SkinningMode(u32 rm)
+ICF int RenderMode_to_SkinningMode(const CSkeletonX& Mesh)
 {
-	return (rm == CSkeletonX::RM_SKINNING_SOFT) ? -1 : int(rm) - 1;
+	if (Mesh.RenderMode == CSkeletonX::RM_SKINNING_SOFT)
+	{
+		return -1;
+	}
+	return (int(Mesh.RenderMode) - 1) | (Mesh.TireSkinning ? CKinematics::TireSkinningFlag : 0);
 }
 
 ref_shader dxRender_Visual::CompileSurfaceShader(const shared_str& Name)
@@ -126,7 +130,7 @@ ref_shader dxRender_Visual::CompileSurfaceShader(const shared_str& Name)
 	const int OldMode = Engine.External.GetSkinningMode();
 	if (CSkeletonX* Skeleton = smart_cast<CSkeletonX*>(this))
 	{
-		Engine.External.SetSkinningMode(RenderMode_to_SkinningMode(Skeleton->RenderMode));
+		Engine.External.SetSkinningMode(RenderMode_to_SkinningMode(*Skeleton));
 	}
 	ref_shader Compiled;
 	Compiled.create(*Name, *texture_name);
@@ -154,7 +158,7 @@ void dxRender_Visual::restore_shader()
 	int old_mode = Engine.External.GetSkinningMode();
 	if (CSkeletonX* S = smart_cast<CSkeletonX*>(this))
 	{
-		Engine.External.SetSkinningMode(RenderMode_to_SkinningMode(S->RenderMode));
+		Engine.External.SetSkinningMode(RenderMode_to_SkinningMode(*S));
 	}
 	shader.create(*orig_shader_name, *texture_name);
 	Engine.External.SetSkinningMode(old_mode);
@@ -168,7 +172,7 @@ void dxRender_Visual::restore_texture()
 	int old_mode = Engine.External.GetSkinningMode();
 	if (CSkeletonX* S = smart_cast<CSkeletonX*>(this))
 	{
-		Engine.External.SetSkinningMode(RenderMode_to_SkinningMode(S->RenderMode));
+		Engine.External.SetSkinningMode(RenderMode_to_SkinningMode(*S));
 	}
 	shader.create(*shader_name, *orig_texture_name);
 	Engine.External.SetSkinningMode(old_mode);

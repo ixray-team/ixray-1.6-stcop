@@ -764,6 +764,7 @@ void R_dsgraph_structure::add_leafs_Dynamic(dxRender_Visual *pVisual, bool Ignor
 				add_leafs_Dynamic(pV->m_lod, IgnoreObject);
 			else
 			{
+				pV->PrepareTireShaders();
 				for (dxRender_Visual* V : pV->children)
 					add_leafs_Dynamic(V, IgnoreObject);
 			}
