@@ -662,6 +662,14 @@ void InternalDevice11::DestroyD3D11()
 
 	if (HWSwapchain)
 	{
+#ifdef IXR_WINDOWS
+		// DXGI requires windowed mode before the last swap chain reference is released.
+		const HRESULT Result = HWSwapchain->SetFullscreenState(FALSE, nullptr);
+		if (FAILED(Result))
+		{
+			Msg("! Failed to leave fullscreen before releasing DXGI swap chain (0x%08lX)", static_cast<unsigned long>(Result));
+		}
+#endif
 		HWSwapchain->Release();
 		HWSwapchain = nullptr;
 	}
