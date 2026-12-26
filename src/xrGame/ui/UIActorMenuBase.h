@@ -413,6 +413,7 @@ public:
 	virtual void				UpdateActor					() {}
 
 	void						OnInventoryAction			(PIItem pItem, u16 action_type);
+	void						OnPartnerItemDrop			(PIItem Item, bool JustBeforeDestroy);
 	virtual void				Update						();
 
 	virtual bool				OnMouseAction				(float x, float y, EUIMessages mouse_action);
