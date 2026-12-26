@@ -297,5 +297,15 @@ bool CTelekinesis::has_held_shell() const
 
 void CTelekinesis::remove_links(CObject* O)
 {
-	remove_object(O->cast_physics_shell_holder());
+	CPhysicsShellHolder* Object = O->cast_physics_shell_holder();
+	if (Object == nullptr)
+	{
+		return;
+	}
+
+	// Anomaly can register same object several times.
+	while (is_active_object(Object))
+	{
+		remove_object(Object);
+	}
 }
