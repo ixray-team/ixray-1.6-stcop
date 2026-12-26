@@ -54,25 +54,51 @@ endfunction()
 
 function(download_single_header url filename)
     set(full_path "${EXTERNAL_INCLUDE_DIR}${filename}")
-    
-    if(NOT EXISTS "${full_path}")
-        message(STATUS "Downloading ${filename}...")
-        
-        file(DOWNLOAD 
-            "${url}" 
-            "${full_path}"
+    if(EXISTS "${full_path}")
+        # Failed downloads used to leave empty files or just the NVAPI pragma.
+        file(READ "${full_path}" prefix LIMIT 128)
+        string(STRIP "${prefix}" prefix)
+        if(NOT prefix STREQUAL "" AND NOT prefix STREQUAL "#pragma once")
+            return()
+        endif()
+    endif()
+
+    set(temp_path "${full_path}.part")
+    set(source "${url}")
+    set(headers "")
+    foreach(attempt RANGE 1 3)
+        if(attempt GREATER 1)
+            execute_process(COMMAND "${CMAKE_COMMAND}" -E sleep 1)
+        endif()
+
+        # Use GitHub's contents API if the raw endpoint keeps failing.
+        if(attempt EQUAL 3 AND url MATCHES "^https://raw[.]githubusercontent[.]com/([^/]+/[^/]+)/(refs/heads/)?([^/]+)/(.+)$")
+            set(source "https://api.github.com/repos/${CMAKE_MATCH_1}/contents/${CMAKE_MATCH_4}?ref=${CMAKE_MATCH_3}")
+            set(headers HTTPHEADER "Accept: application/vnd.github.raw+json" HTTPHEADER "User-Agent: IXRay-CMake")
+        endif()
+
+        message(STATUS "Downloading ${filename} from ${source} (attempt ${attempt}/3)")
+        file(DOWNLOAD "${source}" "${temp_path}"
+            ${headers}
             TLS_VERIFY ON
             STATUS download_status
             TIMEOUT 60
         )
-        
         list(GET download_status 0 status_code)
-        if(NOT status_code EQUAL 0)
-            message(WARNING "Failed to download ${filename}")
-        else()
-            message(STATUS "Successfully downloaded ${filename}")
+        list(GET download_status 1 reason)
+        if(status_code EQUAL 0)
+            file(SIZE "${temp_path}" size)
+            if(size GREATER 0)
+                file(RENAME "${temp_path}" "${full_path}")
+                return()
+            endif()
+            set(reason "empty response")
         endif()
-    endif()
+
+        file(REMOVE "${temp_path}")
+        message(STATUS "Download failed: ${reason}")
+    endforeach()
+    message(FATAL_ERROR "Failed to download ${filename} after 3 attempts. Last URL: ${source} (${reason})")
 endfunction()
 
 find_package(PkgConfig QUIET)
