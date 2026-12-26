@@ -2346,6 +2346,9 @@ public:
 	CCarUI3D&				GetUI3D						() { return UI3D; }
 	const CCarUI3D&			GetUI3D						() const { return UI3D; }
 	void					cam_Update					(float dt, float fov);
+	float					UpdateCameraAimFov(float Delta, float BaseFov);
+	void					UpdateFifthCameraPose();
+	void					PanFifthCamera(float Horizontal, float Vertical);
 	void					ZoomCamera					(int cmd, float step, ECarZoomMode mode);
 	void					detach_Actor				();
 	void					RecalculateExitPosition		();

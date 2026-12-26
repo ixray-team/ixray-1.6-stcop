@@ -2405,6 +2405,11 @@ void CCar::UpdateEx			(float fov)
 	UpdateDriverHands();
 	UpdateDriverLegs();
 	UpdateDetectorTransform();
+	if (active_camera->tag == EctFiveCam && OwnerActor() && OwnerActor()->IsMyCamera())
+	{
+		// Turret picking must use this frame's tracking direction.
+		UpdateFifthCameraPose();
+	}
 	for (CCarTurret* CWPB : m_car_weapons)
 	{
 		// Only the occupying client aims its turret. A remote turret is
@@ -2414,7 +2419,7 @@ void CCar::UpdateEx			(float fov)
 		{
 			if(active_camera->tag == EctFirstCam && CWPB->CameraEnabled() && OwnerActor()->IsMyCamera())
 			{
-				CWPB->cam_Update(fov);
+				CWPB->cam_Update(UpdateCameraAimFov(Device.fTimeDelta, fov));
 				return;
 			}
 			CCameraBase* C = active_camera;
@@ -2427,15 +2432,7 @@ void CCar::UpdateEx			(float fov)
 	{
 		if (active_camera->tag == EctFiveCam)
 		{
-			Fvector DestPos;
-			XFORM().transform_tiny(DestPos, bind_center);
-
-			Fvector DestDir;
-			DestDir.sub(DestPos, active_camera->Position());
-			safe_normalize(DestDir);
-
-			active_camera->vDirection.set(DestDir);
-			active_camera->vNormal.set(0.f, 1.f, 0.f);
+			active_camera->f_fov = UpdateCameraAimFov(Device.fTimeDelta, fov);
 
 			// Keep the fifth camera on the actor camera manager like cam_Update:
 			// view effectors (the controller psi pull, hit shake, etc.) belong to

@@ -1932,9 +1932,15 @@ void CActor::ActorUse()
 	}
 }
 
-bool CActor::HUDview()const
+bool CActor::HUDview() const
 {
-	return IsFocused() && (cam_active == eacFirstEye) && ((!m_holder) || (m_holder && m_holder->allowWeapon() && m_holder->HUDView()));
+	// The car switches cameras independently of the actor camera restored from a save.
+	if (!IsFocused() || (cam_active != eacFirstEye && !IsInCar()))
+	{
+		return false;
+	}
+
+	return !m_holder || (m_holder->allowWeapon() && m_holder->HUDView());
 }
 
 namespace
