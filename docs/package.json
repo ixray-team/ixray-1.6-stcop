@@ -20,7 +20,7 @@
     "medium-zoom": "^1.1.0"
   },
   "overrides": {
-    "vite": "^8.3.2",
+    "vite": "^8.3.8",
     "esbuild": "^0.28.2"
   }
 }
