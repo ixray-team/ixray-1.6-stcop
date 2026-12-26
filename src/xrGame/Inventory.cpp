@@ -523,13 +523,10 @@ bool CInventory::DropItem(CGameObject* pObj, bool just_before_destroy, bool dont
 			{
 				current_ui->OnInventoryAction(pIItem, GE_OWNERSHIP_REJECT);
 			}
-			else if (just_before_destroy && current_ui->GetCarbodyMenu() && current_ui->GetCarbodyMenu()->GetMenuMode() == mmDeadBodySearch)
+			else if (CUIActorMenuBase* Menu = current_ui->GetActiveInventoryWindow(); Menu != nullptr && m_pOwner == Menu->GetPartner())
 			{
-				// Destroy event removes item without corresponding UI move.
-				if (m_pOwner == current_ui->GetCarbodyMenu()->GetPartner())
-				{
-					current_ui->OnInventoryAction(pIItem, GE_OWNERSHIP_REJECT);
-				}
+				// Corpse drops its weapon and scripts remove items without corresponding UI move.
+				Menu->OnPartnerItemDrop(pIItem, just_before_destroy);
 			}
 		};
 
