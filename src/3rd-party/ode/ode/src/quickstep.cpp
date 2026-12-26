@@ -87,22 +87,28 @@ typedef dReal *dRealMutablePtr;
 
 // compute iMJ = inv(M)*J'
 
-static void compute_invM_JT (int m, dRealMutablePtr J, dRealMutablePtr iMJ, int *jb,
+static void compute_invM_JT (int m, int nb, dRealMutablePtr J, dRealMutablePtr iMJ, int *jb,
 	dxBody * const *body, dRealPtr invI)
 {
 	int i,j;
 	dRealMutablePtr iMJ_ptr = iMJ;
 	dRealMutablePtr J_ptr = J;
 	for (i=0; i<m; i++) {
-		int b1 = jb[i*2];	
+		int b1 = jb[i*2];
 		int b2 = jb[i*2+1];
-		dReal k = body[b1]->invMass;
-		for (j=0; j<3; j++) iMJ_ptr[j] = k*J_ptr[j];
-		dMULTIPLY0_331 (iMJ_ptr + 3, invI + 12*b1, J_ptr + 3);
-		if (b2 >= 0) {
-			k = body[b2]->invMass;
+		if (b1 >= 0 && b1 < nb && body[b1]) {
+			dReal k = body[b1]->invMass;
+			for (j=0; j<3; j++) iMJ_ptr[j] = k*J_ptr[j];
+			dMULTIPLY0_331 (iMJ_ptr + 3, invI + 12*b1, J_ptr + 3);
+		} else {
+			for (j=0; j<6; j++) iMJ_ptr[j] = 0;
+		}
+		if (b2 >= 0 && b2 < nb && body[b2]) {
+			dReal k = body[b2]->invMass;
 			for (j=0; j<3; j++) iMJ_ptr[j+6] = k*J_ptr[j+6];
 			dMULTIPLY0_331 (iMJ_ptr + 9, invI + 12*b2, J_ptr + 9);
+		} else {
+			for (j=6; j<12; j++) iMJ_ptr[j] = 0;
 		}
 		J_ptr += 12;
 		iMJ_ptr += 12;
@@ -119,13 +125,15 @@ static void multiply_invM_JT (int m, int nb, dRealMutablePtr iMJ, int *jb,
 	dSetZero (out,6*nb);
 	dRealPtr iMJ_ptr = iMJ;
 	for (i=0; i<m; i++) {
-		int b1 = jb[i*2];	
+		int b1 = jb[i*2];
 		int b2 = jb[i*2+1];
-		dRealMutablePtr out_ptr = out + b1*6;
-		for (j=0; j<6; j++) out_ptr[j] += iMJ_ptr[j] * in[i];
+		if (b1 >= 0 && b1 < nb) {
+			dRealMutablePtr out_ptr = out + b1*6;
+			for (j=0; j<6; j++) out_ptr[j] += iMJ_ptr[j] * in[i];
+		}
 		iMJ_ptr += 6;
-		if (b2 >= 0) {
-			out_ptr = out + b2*6;
+		if (b2 >= 0 && b2 < nb) {
+			dRealMutablePtr out_ptr = out + b2*6;
 			for (j=0; j<6; j++) out_ptr[j] += iMJ_ptr[j] * in[i];
 		}
 		iMJ_ptr += 6;
@@ -135,7 +143,7 @@ static void multiply_invM_JT (int m, int nb, dRealMutablePtr iMJ, int *jb,
 
 // compute out = J*in.
 
-static void multiply_J (int m, dRealMutablePtr J, int *jb,
+static void multiply_J (int m, int nb, dRealMutablePtr J, int *jb,
 	dRealMutablePtr in, dRealMutablePtr out)
 {
 	int i,j;
@@ -144,12 +152,14 @@ static void multiply_J (int m, dRealMutablePtr J, int *jb,
 		int b1 = jb[i*2];	
 		int b2 = jb[i*2+1];
 		dReal sum = 0;
-		dRealMutablePtr in_ptr = in + b1*6;
-		for (j=0; j<6; j++) sum += J_ptr[j] * in_ptr[j];				
+		if (b1 >= 0 && b1 < nb) {
+			dRealMutablePtr in_ptr = in + b1*6;
+			for (j=0; j<6; j++) sum += J_ptr[j] * in_ptr[j];
+		}
 		J_ptr += 6;
-		if (b2 >= 0) {
-			in_ptr = in + b2*6;
-			for (j=0; j<6; j++) sum += J_ptr[j] * in_ptr[j];				
+		if (b2 >= 0 && b2 < nb) {
+			dRealMutablePtr in_ptr = in + b2*6;
+			for (j=0; j<6; j++) sum += J_ptr[j] * in_ptr[j];
 		}
 		J_ptr += 6;
 		out[i] = sum;
@@ -164,7 +174,7 @@ static void multiply_J_invM_JT (int m, int nb, dRealMutablePtr J, dRealMutablePt
 	dRealPtr cfm, dRealMutablePtr z, dRealMutablePtr in, dRealMutablePtr out)
 {
 	multiply_invM_JT (m,nb,iMJ,jb,in,z);
-	multiply_J (m,J,jb,z,out);
+	multiply_J (m,nb,J,jb,z,out);
 
 	// add cfm
 	for (int i=0; i<m; i++) out[i] += cfm[i] * in[i];
@@ -205,7 +215,7 @@ static void CG_LCP (int m, int nb, dRealMutablePtr J, int *jb, dxBody * const *b
 
 	// precompute iMJ = inv(M)*J'
 	dRealAllocaArray (iMJ,m*12);
-	compute_invM_JT (m,J,iMJ,jb,body,invI);
+	compute_invM_JT (m,nb,J,iMJ,jb,body,invI);
 
 	dReal last_rho = 0;
 	dRealAllocaArray (r,m);
@@ -343,7 +353,7 @@ static void SOR_LCP (int m, int nb, dRealMutablePtr J, int *jb, dxBody * const *
 
 	// precompute iMJ = inv(M)*J'
 	dRealAllocaArray (iMJ,m*12);
-	compute_invM_JT (m,J,iMJ,jb,body,invI);
+	compute_invM_JT (m,nb,J,iMJ,jb,body,invI);
 
 	// compute fc=(inv(M)*J')*lambda. we will incrementally maintain fc
 	// as we change lambda.
@@ -468,16 +478,20 @@ static void SOR_LCP (int m, int nb, dRealMutablePtr J, int *jb, dxBody * const *
 
 			int b1 = jb[index*2];
 			int b2 = jb[index*2+1];
+			if ((b1 < 0 || b1 >= nb || !body[b1]) && (b2 < 0 || b2 >= nb || !body[b2])) {
+				lambda[index] = 0;
+				continue;
+			}
 			dReal delta = b[index] - lambda[index]*Ad[index];
-			dRealMutablePtr fc_ptr = fc + 6*b1;
+			dRealMutablePtr fc_ptr = nullptr;
 
-			// @@@ potential optimization: SIMD-ize this and the b2 >= 0 case
-			delta -=fc_ptr[0] * J_ptr[0] + fc_ptr[1] * J_ptr[1] +
+			if (b1 >= 0 && b1 < nb && body[b1]) {
+				fc_ptr = fc + 6*b1;
+				delta -=fc_ptr[0] * J_ptr[0] + fc_ptr[1] * J_ptr[1] +
 				fc_ptr[2] * J_ptr[2] + fc_ptr[3] * J_ptr[3] +
 				fc_ptr[4] * J_ptr[4] + fc_ptr[5] * J_ptr[5];
-			// @@@ potential optimization: handle 1-body constraints in a separate
-			//     loop to avoid the cost of test & jump?
-			if (b2 >= 0) {
+			}
+			if (b2 >= 0 && b2 < nb && body[b2]) {
 				fc_ptr = fc + 6*b2;
 				delta -=fc_ptr[0] * J_ptr[6] + fc_ptr[1] * J_ptr[7] +
 					fc_ptr[2] * J_ptr[8] + fc_ptr[3] * J_ptr[9] +
@@ -504,18 +518,16 @@ static void SOR_LCP (int m, int nb, dRealMutablePtr J, int *jb, dxBody * const *
 			//dReal ramp = (1-((dReal)(iteration+1)/(dReal)num_iterations));
 			//delta *= ramp;
 
-			// update fc.
-			// @@@ potential optimization: SIMD for this and the b2 >= 0 case
-			fc_ptr = fc + 6*b1;
-			fc_ptr[0] += delta * iMJ_ptr[0];
-			fc_ptr[1] += delta * iMJ_ptr[1];
-			fc_ptr[2] += delta * iMJ_ptr[2];
-			fc_ptr[3] += delta * iMJ_ptr[3];
-			fc_ptr[4] += delta * iMJ_ptr[4];
-			fc_ptr[5] += delta * iMJ_ptr[5];
-			// @@@ potential optimization: handle 1-body constraints in a separate
-			//     loop to avoid the cost of test & jump?
-			if (b2 >= 0) {
+			if (b1 >= 0 && b1 < nb && body[b1]) {
+				fc_ptr = fc + 6*b1;
+				fc_ptr[0] += delta * iMJ_ptr[0];
+				fc_ptr[1] += delta * iMJ_ptr[1];
+				fc_ptr[2] += delta * iMJ_ptr[2];
+				fc_ptr[3] += delta * iMJ_ptr[3];
+				fc_ptr[4] += delta * iMJ_ptr[4];
+				fc_ptr[5] += delta * iMJ_ptr[5];
+			}
+			if (b2 >= 0 && b2 < nb && body[b2]) {
 				fc_ptr = fc + 6*b2;
 				fc_ptr[0] += delta * iMJ_ptr[6];
 				fc_ptr[1] += delta * iMJ_ptr[7];
@@ -556,7 +568,7 @@ static void SOR_LCP (int m, int nb, dRealMutablePtr J, int *jb, dxBody * const *
 
 	// precompute iMJ = inv(M)*J'
 	dRealAllocaArray (iMJ,m*12);
-	compute_invM_JT (m,J,iMJ,jb,body,invI);
+	compute_invM_JT (m,nb,J,iMJ,jb,body,invI);
 
 	// compute fc=(inv(M)*J')*lambda. we will incrementally maintain fc
 	// as we change lambda.
@@ -899,8 +911,10 @@ void dxQuickStepper (dxWorld *world, dxBody * const *body, int nb,
 		// create an array of body numbers for each joint row
 		int *jb_ptr = jb;
 		for (i=0; i<nj; i++) {
-			int b1 = (joint[i]->node[0].body) ? (joint[i]->node[0].body->tag) : -1;
-			int b2 = (joint[i]->node[1].body) ? (joint[i]->node[1].body->tag) : -1;
+			dxBody *body1 = joint[i]->node[0].body;
+			dxBody *body2 = joint[i]->node[1].body;
+			int b1 = (body1 && body1->tag >= 0 && body1->tag < nb && body[body1->tag] == body1) ? body1->tag : -1;
+			int b2 = (body2 && body2->tag >= 0 && body2->tag < nb && body[body2->tag] == body2) ? body2->tag : -1;
 			for (j=0; j<info[i].m; j++) {
 				jb_ptr[0] = b1;
 				jb_ptr[1] = b2;
@@ -922,7 +936,7 @@ void dxQuickStepper (dxWorld *world, dxBody * const *body, int nb,
 
 		// put J*tmp1 into rhs
 		dRealAllocaArray (rhs,m);
-		multiply_J (m,J,jb,tmp1,rhs);
+		multiply_J (m,nb,J,jb,tmp1,rhs);
 
 		// complete rhs
 		for (i=0; i<m; i++) rhs[i] = c[i]*stepsize1 - rhs[i];
@@ -1006,9 +1020,11 @@ void dxQuickStepper (dxWorld *world, dxBody * const *body, int nb,
 				for (; j<nj; j++) {
 					dJointFeedback *fb = joint[j]->feedback;
 					if (fb) {
-						int b1 = joint[j]->node[0].body->tag;
-						memcpy (fb->f1,cforce+b1*6,3*sizeof(dReal));
-						memcpy (fb->t1,cforce+b1*6+3,3*sizeof(dReal));
+						if (joint[j]->node[0].body) {
+							int b1 = joint[j]->node[0].body->tag;
+							memcpy (fb->f1,cforce+b1*6,3*sizeof(dReal));
+							memcpy (fb->t1,cforce+b1*6+3,3*sizeof(dReal));
+						}
 						if (joint[j]->node[1].body) {
 							int b2 = joint[j]->node[1].body->tag;
 							memcpy (fb->f2,cforce+b2*6,3*sizeof(dReal));
@@ -1055,7 +1071,7 @@ void dxQuickStepper (dxWorld *world, dxBody * const *body, int nb,
 		for (j=0; j<3; j++) vel[i*6+3+j] = body[i]->avel[j];
 	}
 	dRealAllocaArray (tmp,m);
-	multiply_J (m,J,jb,vel,tmp);
+	multiply_J (m,nb,J,jb,vel,tmp);
 	dReal error = 0;
 	for (i=0; i<m; i++) error += dFabs(tmp[i]);
 	printf ("velocity error = %10.6e\n",error);

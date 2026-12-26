@@ -41,6 +41,7 @@ private:
 	bool ShowSign = true;
 	bool ColorizeValue = false;
 	bool ColorizeText = false;
+	bool UseGreenPositive = false;
 	shared_str Unit;
 	shared_str NegativeTexture;
 	shared_str PositiveTexture;
