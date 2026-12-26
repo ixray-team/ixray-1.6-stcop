@@ -118,6 +118,7 @@ void CRenderDevice::End(void)
 
 		if (0==dwPrecacheFrame)
 		{
+			SetPrecacheViews({});
 			m_pRender->updateGamma();
 
 			if(precache_light) precache_light->set_active	(false);
@@ -142,6 +143,12 @@ void CRenderDevice::End(void)
 	m_pRender->End();
 }
 
+void CRenderDevice::SetPrecacheViews(xr_vector<Fmatrix>&& Views)
+{
+	PrecacheViews = std::move(Views);
+	FirstPrecacheFrame = 0;
+}
+
 void CRenderDevice::PreCache(u32 amount, bool b_draw_loadscreen, bool b_wait_user_input)
 {
 	if (m_pRender->GetForceGPU_REF() || g_dedicated_server)
@@ -149,6 +156,7 @@ void CRenderDevice::PreCache(u32 amount, bool b_draw_loadscreen, bool b_wait_use
 		amount = 0;
 	}
 
+	SetPrecacheViews({});
 	dwPrecacheFrame = dwPrecacheTotal = amount;
 
 	if (amount && !precache_light && g_pGameLevel && g_loading_events.empty())
@@ -246,13 +254,42 @@ void CRenderDevice::on_idle		()
 		FrameMove();
 	}
 
-	if (dwPrecacheFrame!=0u)
+	Fmatrix OriginalCamera;
+	Fmatrix OriginalView;
+	bool UsingRoute = false;
+	if (dwPrecacheFrame != 0u)
 	{
-		float factor = float(dwPrecacheFrame) / float(dwPrecacheTotal);
-		float angle = PI_MUL_2 * factor;
-		vCameraDirection.set(std::sin(angle), 0, std::cos(angle));	vCameraDirection.normalize();
-		vCameraTop.set(0, 1, 0);
-		vCameraRight.crossproduct(vCameraTop, vCameraDirection);
+		// LoadDraw can consume frames before the level starts rendering.
+		if (!PrecacheViews.empty() && !FirstPrecacheFrame)
+		{
+			FirstPrecacheFrame = dwPrecacheFrame;
+		}
+		const u32 Total = FirstPrecacheFrame ? FirstPrecacheFrame : dwPrecacheTotal;
+		const u32 Index = Total - dwPrecacheFrame;
+		const u32 Count = static_cast<u32>(PrecacheViews.size());
+		if (Index < Count)
+		{
+			OriginalCamera.c = vCameraPosition;
+			OriginalCamera.k = vCameraDirection;
+			OriginalCamera.j = vCameraTop;
+			OriginalCamera.i = vCameraRight;
+			OriginalView = mView;
+			const Fmatrix& Pose = PrecacheViews[Index];
+			vCameraPosition = Pose.c;
+			vCameraDirection = Pose.k;
+			vCameraTop = Pose.j;
+			vCameraRight = Pose.i;
+			UsingRoute = true;
+		}
+		else
+		{
+			const float Factor = float(dwPrecacheFrame) / float(Total - Count);
+			const float Angle = PI_MUL_2 * Factor;
+			vCameraDirection.set(std::sin(Angle), 0, std::cos(Angle));
+			vCameraDirection.normalize();
+			vCameraTop.set(0, 1, 0);
+			vCameraRight.crossproduct(vCameraTop, vCameraDirection);
+		}
 
 		mView.build_camera_dir(vCameraPosition, vCameraDirection, vCameraTop);
 
@@ -287,6 +324,10 @@ void CRenderDevice::on_idle		()
 				{
 					PROF_EVENT("------ [OnRender phase] ------")
 					seqRender.Process<&pureRender::OnRender>();
+					if (UsingRoute && FirstPrecacheFrame - dwPrecacheFrame + 1 == PrecacheViews.size())
+					{
+						Msg("* [intro_camera] rendered %u route views", u32(PrecacheViews.size()));
+					}
 				}
 
 				if (IsFpsShow &&
@@ -325,6 +366,16 @@ void CRenderDevice::on_idle		()
 	if (::Render)
 	{
 		::Render->FinishStaticSceneFrame();
+	}
+
+	if (UsingRoute)
+	{
+		vCameraPosition = OriginalCamera.c;
+		vCameraDirection = OriginalCamera.k;
+		vCameraTop = OriginalCamera.j;
+		vCameraRight = OriginalCamera.i;
+		mView = OriginalView;
+		CalculateTransforms();
 	}
 	
 #ifdef IXRAY_PROFILER_TRACY

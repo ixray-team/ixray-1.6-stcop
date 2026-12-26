@@ -177,11 +177,16 @@ bool CAnimatorCamEffector::Valid()
 
 bool CAnimatorCamEffector::ProcessCam(SCamEffectorInfo& info)
 {
-	if(!inherited::ProcessCam(info))	
-		return false;
+	if (!CompensateTime)
+	{
+		if (!inherited::ProcessCam(info))
+		{
+			return false;
+		}
+		m_objectAnimator->Update(Device.fTimeDelta);
+	}
 
-	const Fmatrix& m			= m_objectAnimator->XFORM();
-	m_objectAnimator->Update	(Device.fTimeDelta);
+	const Fmatrix& m = m_objectAnimator->XFORM();
 
 	if(!m_bAbsolutePositioning){
 		Fmatrix Mdef;
@@ -487,4 +492,3 @@ bool CActorCameraManager::ProcessCameraEffector(CEffectorCam* eff)
 	}
 	return res;
 }
-

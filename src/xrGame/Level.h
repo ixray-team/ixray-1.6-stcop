@@ -20,6 +20,7 @@
 
 #include "UIWorldSpace.h"
 #include "ShellManager.h"
+#include "IntroCamera.h"
 
 // always try to forward declare your script implementations
 class CRandomManager;
@@ -475,6 +476,7 @@ public:
 	void UnLockActor();
 
 	CUIWorldSpaceManager* WorldSpaceUIManager = nullptr;
+	IntroCamera StartCamera;
 
 	DECLARE_SCRIPT_REGISTER_FUNCTION
 };

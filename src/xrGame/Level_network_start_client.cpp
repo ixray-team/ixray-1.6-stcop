@@ -235,6 +235,11 @@ bool CLevel::net_start_client6()
 		pApp->LoadForceFinish();
 		g_pGamePersistent->LoadTitle();
 		Device.PreCache(60, true, true);
+		if (!g_dedicated_server && game && game->Type() == eGameIDSingle &&
+			xr_stricmp(g_pGamePersistent->m_game_params.m_new_or_load, "new") == 0)
+		{
+			StartCamera.Prepare(*name());
+		}
 	}
 
 	net_start_result_total = connected_to_server;

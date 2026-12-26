@@ -45,6 +45,8 @@ public:
 	float				GetLength		();
 	// Update
 	void				Update			(float dt);
+	void Seek(float Seconds);
+	void TakeMotions(CObjectAnimator& Source);
     void				DrawPath		();
 };
 

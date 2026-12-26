@@ -785,7 +785,7 @@ float add_cam_effector(const char* fn, int id, bool cyclic, const char* cb_func)
 	CAnimatorCamEffectorScriptCB* e		= new CAnimatorCamEffectorScriptCB(cb_func);
 	e->SetType					((ECamEffectorType)id);
 	e->SetCyclic				(cyclic);
-	e->Start					(fn);
+	e->StartScript(fn);
 	Actor()->Cameras().AddCamEffector(e);
 	return						e->GetAnimatorLength();
 }
@@ -797,7 +797,7 @@ float add_cam_effector_without_fov(const char* fn, int id, bool cyclic, const ch
 	e->m_bAbsolutePositioning = true;
 	e->SetType((ECamEffectorType)id);
 	e->SetCyclic(cyclic);
-	e->Start(fn);
+	e->StartScript(fn);
 	Actor()->Cameras().AddCamEffector(e);
 	return						e->GetAnimatorLength();
 }
@@ -810,7 +810,7 @@ float add_cam_effector2(const char* fn, int id, bool cyclic, const char* cb_func
 	e->m_fov					= cam_fov;
 	e->SetType					((ECamEffectorType)id);
 	e->SetCyclic				(cyclic);
-	e->Start					(fn);
+	e->StartScript(fn);
 	Actor()->Cameras().AddCamEffector(e);
 	return						e->GetAnimatorLength();
 }
