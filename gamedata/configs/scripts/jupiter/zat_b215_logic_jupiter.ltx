@@ -7,10 +7,12 @@ on_info2 = {+zat_b215_guide_to_zaton +jup_travel_made} sr_idle@to_zat_meet %=run
 on_info3 = {+uni_leave_zone_info} sr_idle@leave_zone %=disable_ui =run_postprocess(fade_in)% 
 
 [sr_idle@on_jup_guest]
-on_game_timer = 100 | {-jup_b217_task_start} sr_idle@control %+jup_b217_task_start +jup_first_meet_made +jup_b217_welcome_faded%
+on_info = {-jup_b217_task_start =precache_finished =story_animpoint_reached(zat_b215_stalker_guide_jupiter:jup_a6_animpoint_guider_start) =story_animpoint_reached(jup_b217_stalker_tech:jup_a6_animpoint_tech_start)} sr_idle@control %+jup_b217_task_start +jup_first_meet_made +jup_b217_welcome_faded%
+; Keep the original timeout if either NPC cannot reach the starting point.
+on_game_timer = 100 | {-jup_b217_task_start =precache_finished} sr_idle@control %+jup_b217_task_start +jup_first_meet_made +jup_b217_welcome_faded%
 
 [sr_idle@on_jup_aborigen]
-on_game_timer = 25 | sr_idle@control %=enable_ui =stop_postprocess(1238)%
+on_info = {=precache_finished} sr_idle@control %=enable_ui =stop_postprocess(1238)%
 
 [sr_idle@to_zat_meet]
 on_info = {-zat_b215_to_zat_pp_start} %+zat_b215_to_zat_pp_start =run_postprocess(black:1240:true) -jup_travel_made%

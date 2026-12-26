@@ -42,6 +42,11 @@ end
 function black_screen(actor, npc)
 	return device().precache_frame > 1
 end
+
+function precache_finished(actor, npc)
+	return device().precache_frame == 0
+end
+
 --Проверка, встречается ли в имени чувака одна из строк .
 function check_npc_name (actor , npc , p)
 	if npc:name() == nil then return false end
@@ -1121,6 +1126,21 @@ function animpoint_reached(actor, npc)
 	local animpoint_class = animpoint_storage.animpoint
 
 	return animpoint_class:position_riched()
+end
+
+function story_animpoint_reached(actor, npc, p)
+	local obj = get_story_object(p[1])
+	if not obj or not obj:alive() then
+		return false
+	end
+
+	local st = db.storage[obj:id()]
+	local point = st and st.active_scheme == "animpoint" and st.animpoint
+	if not point or point.cover_name ~= p[2] or not point.animpoint then
+		return false
+	end
+
+	return point.animpoint:position_riched()
 end
 
 --[[
