@@ -180,6 +180,15 @@ bool CheckMP()
 #endif
 }
 
+static bool IsDevelopmentBuild()
+{
+#ifdef MASTER_GOLD
+	return false;
+#else
+	return true;
+#endif
+}
+
 bool IsEditorMode()
 {
 	if (DevicePtr == nullptr)
@@ -350,6 +359,7 @@ void CScriptEngine::script_register(lua_State *L)
 		def("debug_print",						&lua_debug_print),
 		def("time_global_async",				&script_time_global_async),
 		def("IsSupportMP",						&CheckMP),
+		def("IsDevelopmentBuild",				&IsDevelopmentBuild),
 		def("IsEditor",							&IsEditorMode),
 		def("help",								&DumpLuaExports),
 		def("try_load_file",					&TryLoadFile),
