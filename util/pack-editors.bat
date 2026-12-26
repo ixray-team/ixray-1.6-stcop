@@ -44,6 +44,7 @@ pushd build\x64\Editors-Windows
     "bin\Debug" ^
     -xr!"*.exe" ^
     -xr!"*.dll" ^
+    -xr!"alsoft.ini" ^
     -ir!"lib\Debug" ^
     -xr!"*.lib" ^
     -xr!"*.exp"
@@ -51,6 +52,7 @@ pushd build\x64\Editors-Windows
     "bin\RelWithDebInfo" ^
     -xr!"*.exe" ^
     -xr!"*.dll" ^
+    -xr!"alsoft.ini" ^
     -ir!"lib\RelWithDebInfo" ^
     -xr!"*.lib" ^
     -xr!"*.exp"
