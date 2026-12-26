@@ -210,6 +210,7 @@ def main():
         process = subprocess.Popen(command, cwd=runtime, stdout=output, stderr=subprocess.STDOUT)
         metadata["pid"] = process.pid
         log_offsets = {}
+        pending_fatal = {}
         while process.poll() is None:
             assertion = native_assert(process.pid)
             if assertion:
@@ -224,9 +225,19 @@ def main():
                     recent = log_file.read()
                     log_offsets[path] = log_file.tell()
                 if b"FATAL ERROR" in recent:
+                    pending_fatal.setdefault(path, time.monotonic())
+                if path in pending_fatal:
                     # Inspect complete blocks from the flushed log, not a possibly split read.
                     content = path.read_text(encoding="utf-8", errors="replace")
                     blocks = content.split("FATAL ERROR")[1:]
+                    incomplete = any(
+                        "[error]Description" not in block
+                        or "\n\n" not in block.split("[error]Description", 1)[1]
+                        for block in blocks
+                    )
+                    if incomplete and time.monotonic() - pending_fatal[path] < 2:
+                        continue
+                    pending_fatal.pop(path)
                     known_only = bool(blocks) and all(
                         "CALifeSwitchManager::try_switch_online" in block
                         and "is offline, but is on the level" in block

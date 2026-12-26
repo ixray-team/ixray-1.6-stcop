@@ -461,9 +461,9 @@ IC int dcTriListCollider::dSortTriPrimitiveCollide(
 				size_t LoggedChecks = 0;
 				for (i = pos_tries.begin(); pos_tries.end() != i; ++i)
 				{
-					VERIFY(neg_tri.T.Valid());
-					neg_tri.T.GetVerts(Verts);
-					const bool ContainsMixed = TriContainPoint(
+					VERIFY(i->T.Valid());
+					i->T.GetVerts(Verts);
+					const bool ContainsCurrent = TriContainPoint(
 						(dReal*)&Verts[0],
 						(dReal*)&Verts[1],
 						(dReal*)&Verts[2],
@@ -477,11 +477,11 @@ IC int dcTriListCollider::dSortTriPrimitiveCollide(
 						i->T.GetVerts(PositiveVerts);
 						const bool ContainsPositive = TriContainPoint(cast_fp(PositiveVerts[0]), cast_fp(PositiveVerts[1]),
 							cast_fp(PositiveVerts[2]), i->norm, i->side0, i->side1, p);
-						Msg("[ph_box_query] q=%llu negative_check neg=%zu pos=%zu contains_mixed=%d contains_positive=%d ignored_by_positive=%d",
-							QueryTest, neg_tri.T.tris_id, i->T.tris_id, int(ContainsMixed), int(ContainsPositive),
+						Msg("[ph_box_query] q=%llu negative_check neg=%zu pos=%zu contains_used=%d contains_positive=%d ignored_by_positive=%d",
+							QueryTest, neg_tri.T.tris_id, i->T.tris_id, int(ContainsCurrent), int(ContainsPositive),
 							int(negative_tri_set_ignored_by_positive_tri(neg_tri, *i)));
 					}
-					if (ContainsMixed)
+					if (ContainsCurrent)
 					{
 						if (negative_tri_set_ignored_by_positive_tri(neg_tri, *i))
 						{

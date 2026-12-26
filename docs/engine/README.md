@@ -22,6 +22,7 @@ Current branch uses separate `xrRender_R1`, `xrRender_R2`, and `xrRender_R4` cli
 | [physics-lcp.md](physics-lcp.md) | ODE direct solver diagnostics and regression test |
 | [physics-box-query-test.md](physics-box-query-test.md) | ODE CDB/OPCODE candidate-set and traversal-order A/B diagnostics |
 | [physics-box-query-results.md](physics-box-query-results.md) | Measured Zaton comparison: three valid runs, identical initial crate contacts, limitations |
+| [physics-two-sided-contact-fix.md](physics-two-sided-contact-fix.md) | ODE reversed-face vertex-source regression: history and before/after Zaton test |
 | [physics-flat-contacts.md](physics-flat-contacts.md) | ODE collision switch, flat seams, limits and regression checks |
 | [physics-abstraction.md](physics-abstraction.md) | Plan to hide ODE behind xrPhysics interfaces for Box3D |
 | [detail-layers-editor.md](detail-layers-editor.md) | In-game vegetation detail masks, brush and previews |

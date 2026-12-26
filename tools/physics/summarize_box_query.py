@@ -35,8 +35,9 @@ def main():
                 headers.append(fields)
             if "contact" in fields:
                 contacts[fields.get("q")] += 1
-            if "contains_mixed" in fields:
-                mismatches += fields["contains_mixed"] != fields["contains_positive"]
+            used = fields.get("contains_used", fields.get("contains_mixed"))
+            if used is not None:
+                mismatches += used != fields["contains_positive"]
             if "skipped:" in line or "reorder refused:" in line:
                 warnings.append(line.strip())
         print(f"\n{path}")
@@ -47,7 +48,7 @@ def main():
         print(f"  Same multiset, different order: "
               f"{sum(h['same_set'] == '1' and h['same_order'] == '0' for h in headers)}")
         print(f"  Nonunique candidates: {sum(h['unique'] == '0' for h in headers)}")
-        print(f"  Mixed/positive predicate disagreements: {mismatches}")
+        print(f"  Used/positive predicate disagreements: {mismatches}")
         print(f"  Printed contacts: {sum(contacts.values())}")
         for warning in warnings:
             print(f"  WARNING: {warning}")
