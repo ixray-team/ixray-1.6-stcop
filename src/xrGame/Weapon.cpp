@@ -2115,6 +2115,11 @@ bool CWeapon::Action(u16 cmd, u32 flags)
 
 				if (flags & CMD_START && ParentIsActor())
 				{
+					if ((GetCurrentElapsed(IsGrenadeMode()) + (IsGrenadeMode() ? 0 : iAmmoChamberElapsed) == 0) && (GetNextState() == eSprintStart || GetNextState() == eSprintEnd || m_bSwitchSprint) && !IsPending())
+					{
+						return false;
+					}
+
 					if (CActor* pActor = H_Parent()->cast_actor())
 					{
 						if (pActor->IsSafemode())
