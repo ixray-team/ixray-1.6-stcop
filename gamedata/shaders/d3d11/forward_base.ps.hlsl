@@ -19,6 +19,7 @@ static const float kCarGlassRainUvScale = 0.4f;
 cbuffer cb_window_lights : register(b6)
 {
 	float4 WindowLightData[1 + 3 * WINDOW_LIGHT_LIMIT]; // count/rain amount/rain time/procedural drops, then position/invRange², color/specular, axis/cosOuter
+	float4 DryGlassMin, DryGlassMax;
 };
 #endif
 
@@ -47,6 +48,7 @@ void main(p_bumped_new I, out OutStructure O)
     // Drops stick to the glass in bind pose, so they follow opened doors. Side windows get
     // them too, less densely than the windshield.
     float glassFacing = abs(I.drops_basis.w) * 0.6f + 0.4f;
+    bool dashboard = all(I.drops_basis.xyz > DryGlassMin.xyz) && all(I.drops_basis.xyz < DryGlassMax.xyz);
     HudRainDrops glassRain;
     [branch]
     if (WindowLightData[0].w > 0.5f)
@@ -57,6 +59,8 @@ void main(p_bumped_new I, out OutStructure O)
     {
         glassRain = CarGlassRain_EvaluateTexture(I.drops_basis.xyz, glassFacing, WindowLightData[0].y, WindowLightData[0].z, kCarGlassRainUvScale);
     }
+    if (dashboard)
+        glassRain = (HudRainDrops)0;
 #endif
 
     SloadNew(I, M);
