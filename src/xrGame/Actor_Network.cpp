@@ -36,6 +36,7 @@
 #include "actor_anim_defs.h"
 
 #include "UIGameCustom.h"
+#include "ui/UIActorMenu.h"
 #include "ui/UIPdaWnd.h"
 #include "ui/UITalkWnd.h"
 #include "ui/UITaskWnd.h"
@@ -834,6 +835,10 @@ void CActor::net_Relcase(CObject* O)
 		if (CUIGameCustom* UI = CurrentGameUI(); Participant && UI && UI->TalkMenu)
 		{
 			UI->TalkMenu->ReleaseParticipant(*Participant);
+		}
+		if (CUIGameCustom* UI = CurrentGameUI(); UI && UI->ActorMenu())
+		{
+			UI->ActorMenu()->ReleasePartner(O);
 		}
 	}
 	if (CController* Controller = smart_cast<CController*>(O))
