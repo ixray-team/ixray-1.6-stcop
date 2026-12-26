@@ -80,10 +80,14 @@ void main(in v_model_skinned_4 I, out p_bumped_new O)
 {
     skinned_main(skinning_4(I), O);
 }
+#elif defined(SKIN_8)
+void main(in v_model_skinned_8 I, out p_bumped_new O)
+{
+    skinned_main(skinning_8(I), O);
+}
 #else
 void main(in v_model I, out p_bumped_new O)
 {
     skinned_main(I, O);
 }
 #endif
-
