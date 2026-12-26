@@ -89,6 +89,17 @@ Detail list of all contributors to IX-Ray project
   - Mop_MyXa
   - altogolik
   - VitiPlayer
+  - SIpher The Ordinator
+  - SleMb_BuTTovski
+  - Zaikana
+  - Neptun
+  - Marek33
+  - Bumer
+  - r0mberg
+  - oPk404nf
+  - Mel
+  - Sirsaro
+  - Maxim Bulateckii
 
 ## Community helpers
 
@@ -154,6 +165,12 @@ Detail list of all contributors to IX-Ray project
 - KWAN
 - krairon
 - BigBro
+- FatSaw
+- skrigger (kilolife)
+- OsUpCLR
+- r3tr0-hub
+- Himeko5170 (Videoton)
+- rzgrw (Radik Zagirov)
 
 ## Former Contributors
 
