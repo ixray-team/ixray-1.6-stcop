@@ -236,14 +236,16 @@ void CTelekinesis::PhDataUpdate(float step)
 
 void CTelekinesis::clear_notrelevant()
 {
-	telekinetic_objects.erase(
-		std::remove_if(
-			telekinetic_objects.begin(),
-			telekinetic_objects.end(),
-			&RemovePred
-		),
-		telekinetic_objects.end()
-	);
+	std::erase_if(telekinetic_objects, [](STelekineticObject* Object)
+	{
+		if (!RemovePred(Object))
+		{
+			return false;
+		}
+
+		xr_delete(Object);
+		return true;
+	});
 }
 
 void CTelekinesis::PhTune(float step)
