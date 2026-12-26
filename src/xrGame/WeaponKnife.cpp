@@ -15,6 +15,7 @@
 #include "player_hud.h"
 #include "ActorEffector.h"
 #include <tuple>
+#include <utility>
 #include "../xrEngine/xr_input.h"
 
 #define KNIFE_MATERIAL_NAME "objects\\knife"
@@ -189,6 +190,7 @@ void CWeaponKnife::LoadSounds(const char* section)
 void CWeaponKnife::OnStateSwitch	(u8 S)
 {
 	inherited::OnStateSwitch(S);
+	WorldAttackPending = false;
 	switch (S)
 	{
 	case eIdle:
@@ -455,6 +457,11 @@ void CWeaponKnife::OnAnimationEnd(u8 state)
 	bWorking = false;
 }
 
+bool CWeaponKnife::ConsumeWorldAttack()
+{
+	return std::exchange(WorldAttackPending, false);
+}
+
 void CWeaponKnife::switch2_Attacking(u8 state)
 {
 	CActor* pActor = H_Parent() != nullptr ? H_Parent()->cast_actor() : nullptr;
@@ -512,6 +519,7 @@ void CWeaponKnife::switch2_Attacking(u8 state)
 	}
 
 	attackMotionMarksAvailable = m_current_motion_def ? !m_current_motion_def->marks.empty() : false;
+	WorldAttackPending = true;
 	attackStarted = true;
 	SetPending(true);
 }
