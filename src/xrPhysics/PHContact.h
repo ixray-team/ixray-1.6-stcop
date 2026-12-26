@@ -7,6 +7,15 @@ class IPHCharacter;
 class CODEGeom;
 struct dContact;
 
+#if defined(DEBUG_DRAW) && !defined(IXRAY_PHYSICS_BOX3D)
+struct SContactOrigin
+{
+	const char* Feature = "unknown";
+	Fvector TriangleNormal{};
+	bool Recovery = false;
+};
+#endif
+
 // Backend-neutral view of one contact, valid only inside a contact callback.
 // "First" selects the first geom of the contact pair (the "bo1" side).
 class XRPHYSICS_API CPHContact
@@ -27,6 +36,12 @@ public:
 	const Fvector& GetNormal() const;
 	float GetDepth() const;
 	bool IsCylinder() const;
+#if defined(DEBUG_DRAW) && !defined(IXRAY_PHYSICS_BOX3D)
+	// Observers run after filtering and the contact limit, while both geoms are still valid.
+	using Observer = void (*)(const CPHContact&, bool, const SContactOrigin&, bool);
+	Observer Observers[2]{};
+	const char* DebugShape(bool First) const;
+#endif
 
 	float GetFriction() const;
 	void SetFriction(float Mu);

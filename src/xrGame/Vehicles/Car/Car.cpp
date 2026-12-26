@@ -1014,6 +1014,12 @@ void CCar::ActorObstacleCallback					(bool& do_colide,bool bo1,CPHContact& cphc,
 
 void CCar::CarBodySurfaceCallback(bool& do_colide, bool bo1, CPHContact& cphc, SGameMtl* material_1, SGameMtl* material_2)
 {
+#if defined(DEBUG_DRAW) && !defined(IXRAY_PHYSICS_BOX3D)
+	if (ph_console::CarCollisionDebug())
+	{
+		cphc.Observers[bo1] = CarCollisionDebug::Observe;
+	}
+#endif
 #ifdef IXRAY_TRACE
 	CTraceScope Scope("Car.BodyContact");
 #endif
@@ -5714,6 +5720,12 @@ void CCar::Burnout()
 void CCar::PhDataUpdate(float step)
 {
 	PROF_EVENT("Car.PhDataUpdate");
+#if defined(DEBUG_DRAW) && !defined(IXRAY_PHYSICS_BOX3D)
+	if (CollisionTrace || ph_console::CarCollisionDebug())
+	{
+		CarCollisionDebug::Finish(*this, step);
+	}
+#endif
 #ifdef IXRAY_TRACE
 	if (g_TraceRecorder.HasChannel(Trace::ChannelCpu))
 	{

@@ -6,6 +6,8 @@
 #include "../../MathUtils.h"
 #include "../../console_vars.h"
 #include "../PHWorld.h"
+#include "../ContactOrigin.h"
+#include "../dcylinder/dCylinder.h"
 #include "../../../xrCore/Collision/xr_area.h"
 #include "../../../xrEngine/GameMtlLib.h"
 #ifdef DEBUG
@@ -151,13 +153,24 @@ int dcTriListCollider::CollidePositive(T& Primitive, Triangle& Face, Fvector (&V
 			return 0;
 		}
 		if (Budget && !State.test(PatchVisited) && Face.dist <= Primitive.Proj(Shape, Face.norm) &&
-			CollectFlatPatch(Face, cast_fv(dGeomGetPosition(Shape)), RadiusSquared, Budget))
+			CollectFlatPatch(Face, cast_fv(dGeomGetPosition(Shape)), RadiusSquared, Budget, dGeomGetClass(Shape) == dCylinderClassUser))
 		{
 			// Boxes use their ordinary four-corner manifold, bypassing only
 			// the separating axes of internal edges in dTriBox.
 			if (dGeomGetClass(Shape) != dBoxClass)
 			{
-				return Primitive.CollidePlain(Face.side0, Face.side1, Face.norm, Face.T, Face.dist, Shape, Mesh, 3, Contacts, Stride);
+				const int Count = Primitive.CollidePlain(Face.side0, Face.side1, Face.norm, Face.T, Face.dist, Shape, Mesh, 3, Contacts, Stride);
+				if (dGeomGetClass(Shape) == dCylinderClassUser)
+				{
+					for (int J = 0; J < Count; ++J)
+					{
+						CylinderSupports.push_back({size_t(I - B), CONTACT(Contacts, J * Stride)});
+					}
+				}
+#ifdef DEBUG_DRAW
+				ContactOrigin::Record(Contacts, Count, "face-patch", cast_fv(Face.norm));
+#endif
+				return Count;
 			}
 		}
 	}
@@ -347,9 +360,10 @@ IC int dcTriListCollider::dSortTriPrimitiveCollide(
 		gl_cl_tries_state.clear();
 	}
 	CollisionFixes = Enabled;
+	ResetContactQuery();
 	gl_cl_tries_state.resize(data->cashed_tries.size(), Flags8().assign(0));
 
-	size_t PatchBudget = 4096; // Bound neighbor scans per primitive on dense meshes.
+	size_t PatchBudget = CylinderScanLimit; // Independent budget, same bound on candidate indices.
 	float RadiusSquared = 0.f;
 	if (CollisionFixes)
 	{
@@ -522,6 +536,10 @@ IC int dcTriListCollider::dSortTriPrimitiveCollide(
 		}
 	}
 
+	if (!PendingFeatures.empty())
+	{
+		ret = FinishCylinderFeatures(o1, o2, contact, skip, ret, flags - 9);
+	}
 	//if(intersect) ret=0;
 	typename xr_vector<Triangle>::iterator i;
 
@@ -574,12 +592,20 @@ IC int dcTriListCollider::dSortTriPrimitiveCollide(
 						flags,
 						CONTACT(contact, 0),
 						skip);
+#ifdef DEBUG_DRAW
+					ContactOrigin::Record(contact, bret, "negative", cast_fv(neg_tri.norm), Recovery);
+#endif
 					*pushing_neg = !!bret;
 					if (*pushing_neg)
 						ret = bret;
 				}
 				else
+				{
 					ret = SetBackTrajectoryCnt(p, last_pos, neg_tri, o1, o2, CONTACT(contact, 0), Recovery);
+#ifdef DEBUG_DRAW
+					ContactOrigin::Record(contact, ret, "trajectory", cast_fv(neg_tri.norm), Recovery);
+#endif
+				}
 			}
 		}
 
@@ -632,6 +658,9 @@ IC int dcTriListCollider::dSortTriPrimitiveCollide(
 					flags,
 					CONTACT(contact, *pushing_neg ? ret * skip : 0),
 					skip);
+#ifdef DEBUG_DRAW
+			ContactOrigin::Record(CONTACT(contact, *pushing_neg ? ret * skip : 0), bret, "negative-back", cast_fv(b_neg_tri.norm), Recovery);
+#endif
 			*pushing_b_neg = !!bret;
 			if (*pushing_neg)
 				ret += bret;
