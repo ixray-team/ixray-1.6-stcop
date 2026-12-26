@@ -1173,6 +1173,8 @@ void CAI_Stalker::net_Relcase				(CObject*	 O)
 	if (O == m_throw_ignore_object)
 		m_throw_ignore_object = nullptr;
 
+	ForgetBestItem						(O);
+
 	if (!g_Alive())
 		return;
 
@@ -1181,6 +1183,24 @@ void CAI_Stalker::net_Relcase				(CObject*	 O)
 		agent_manager().remove_links(O);
 	}
 	m_pPhysics_support->in_NetRelcase	(O);
+}
+
+void CAI_Stalker::ForgetBestItem(CObject* Object)
+{
+	CGameObject* GameObject = Object->cast_game_object();
+	const CInventoryItem* Item = GameObject != nullptr ? GameObject->cast_inventory_item() : nullptr;
+	if (Item == nullptr || (Item != m_best_item_to_kill && Item != m_best_ammo && Item != m_best_found_item_to_kill && Item != m_best_found_ammo))
+	{
+		return;
+	}
+
+	// Selection is not refreshed during trade or while scripts forbid it.
+	m_best_item_to_kill = nullptr;
+	m_best_ammo = nullptr;
+	m_best_found_item_to_kill = nullptr;
+	m_best_found_ammo = nullptr;
+	m_best_item_value = 0.f;
+	m_item_actuality = false;
 }
 
 CMovementManager *CAI_Stalker::create_movement_manager	()
