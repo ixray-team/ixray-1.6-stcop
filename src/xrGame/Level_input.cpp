@@ -103,7 +103,7 @@ void CLevel::IR_OnMouseWheel( int direction )
 	{
 		return;
 	}
-	if(	InputDisabled || !bReady	) return;
+	if(	g_bDisableAllInput || !bReady	) return;
 
 	/* avo: script callback */
 	if (g_actor) g_actor->callback(GameObject::eMouseWheel)(direction);
@@ -138,7 +138,7 @@ void CLevel::IR_OnMouseMove( int dx, int dy )
 	{
 		return;
 	}
-	if((InputDisabled && MouseMoveDisabled) || !bReady)							return;
+	if((g_bDisableAllInput && g_bDisableMouseMove) || !bReady)							return;
 
 	/* avo: script callback */
 	if (g_actor) g_actor->callback(GameObject::eMouseMove)(dx, dy);
@@ -229,6 +229,11 @@ extern float g_separate_radius;
 #include "ai_space.h"
 #include "../xrEngine/string_table.h"
 #include "HUDManager.h"
+
+bool CLevel::IR_WantKeyChords()
+{
+	return !CurrentGameUI() || !CurrentGameUI()->TopInputReceiver();
+}
 
 void CLevel::IR_OnKeyboardPress	(int key)
 {

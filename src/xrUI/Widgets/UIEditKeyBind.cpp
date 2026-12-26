@@ -4,6 +4,7 @@
 #include "../../xrServerEntities/object_broker.h"
 #include "../../xrEngine/XR_IOConsole.h"
 #include "../../xrEngine/xr_level_controller.h"
+#include "../../xrEngine/xr_input.h"
 #include "../UIFontDefines.h"
 #include "../UITextureMaster.h"
 #include "../../xrEngine/string_table.h"
@@ -101,27 +102,14 @@ void CUIEditKeyBind::OnFocusLost()
 	CUIStatic::OnFocusLost		();
 	m_confirmDik				= 0;
 	SetEditMode					(false);
+	SetValue					();
 	TextItemControl()->SetTextColor	((subst_alpha(TextItemControl()->GetTextColor(), color_get_A(0xffffffff))));
 }
 
 bool CUIEditKeyBind::OnMouseDown(int mouse_btn)
 {
 	if (m_bIsEditMode)
-	{		
-		string64 message;
-		
-		m_keyboard				= dik_to_ptr(mouse_btn, true);
-		if(!m_keyboard)			return true;
-		SetValue				();
-		OnFocusLost				();
-
-		xr_strcpy				(message, m_action->action_name);
-		xr_strcat					(message, "=");
-		xr_strcat					(message, m_keyboard->key_name);
-		SendMessage2Group		("key_binding",message);
-
-		return					true;
-	}
+		return true;
 
 	if (mouse_btn == MOUSE_1)
 	{
@@ -145,42 +133,141 @@ bool CUIEditKeyBind::OnKeyboardAction(int dik, EUIMessages keyboard_action)
 	if (CUIStatic::OnKeyboardAction(dik, keyboard_action))
 		return true;
 
-	string64 message;
-	if (m_bIsEditMode)
-	{		
-		m_keyboard			= dik_to_ptr(dik, true);
-		if(!m_keyboard)		return true;
+	return m_bIsEditMode;
+}
 
-		if (Hotkeys::LayersEnabled() && m_action)
-		{
-			const EGameActions Conflict = Hotkeys::FindKeyboardConflict(m_action->id, m_keyboard->dik);
-			if (Conflict != kNOTBINDED && m_confirmDik != m_keyboard->dik)
-			{
-				m_confirmDik = m_keyboard->dik;
-				string256 Text;
-				xr_sprintf(Text, "%s? - %s", m_keyboard->key_local_name.c_str(), EditKeyBindLayers::ActionCaption(Conflict).c_str());
-				SetText(Text);
-				return true;
-			}
-		}
-		m_confirmDik		= 0;
-
-		SetValue			();
-
-		xr_strcpy			(message, m_action->action_name);
-		xr_strcat				(message, "=");
-		xr_strcat				(message, m_keyboard->key_name);
-		OnFocusLost			();
-		SendMessage2Group	("key_binding",message);
-		return				true;
+xr_string CUIEditKeyBind::ChordName(bool Local, bool Hold) const
+{
+	xr_string Name;
+	for (int Dik : m_pressed)
+	{
+		const _keyboard* Key = dik_to_ptr(Dik, true);
+		if (!Name.empty())
+			Name += Local ? " + " : "+";
+		Name += Local ? Key->key_local_name : xr_string(Key->key_name);
 	}
-	return false;
+	if (Hold)
+		Name += Local ? " (hold)" : ":hold";
+	return Name;
+}
+
+void CUIEditKeyBind::Commit(const xr_string& Name)
+{
+	m_pending.clear();
+	m_pressed.clear();
+
+	_keyboard* Key = keyname_to_ptr(Name.c_str());
+	if (!Key)
+	{
+		OnFocusLost();
+		return;
+	}
+
+	if (Hotkeys::LayersEnabled() && m_action)
+	{
+		const EGameActions Conflict = Hotkeys::FindKeyboardConflict(m_action->id, Key->dik);
+		if (Conflict != kNOTBINDED && m_confirmDik != Key->dik)
+		{
+			m_confirmDik = Key->dik;
+			string256 Text;
+			xr_sprintf(Text, "%s? - %s", Key->key_local_name.c_str(), EditKeyBindLayers::ActionCaption(Conflict).c_str());
+			SetText(Text);
+			return;
+		}
+	}
+	m_confirmDik = 0;
+
+	m_keyboard = Key;
+	SetValue();
+
+	string256 message;
+	xr_strcpy(message, m_action->action_name);
+	xr_strcat(message, "=");
+	xr_strcat(message, m_keyboard->key_name);
+	OnFocusLost();
+	SendMessage2Group("key_binding", message);
+}
+
+void CUIEditKeyBind::CaptureUpdate()
+{
+	xr_vector<int> Held;
+	for (int Dik = 0; Dik < CInput::COUNT_KB_BUTTONS; ++Dik)
+	{
+		if (pInput->iGetAsyncKeyState(Dik) && dik_to_ptr(Dik, true))
+			Held.push_back(Dik);
+	}
+	for (int Dik = MOUSE_1; Dik <= MOUSE_8; ++Dik)
+	{
+		if (pInput->iGetAsyncKeyState(Dik) && dik_to_ptr(Dik, true))
+			Held.push_back(Dik);
+	}
+
+	auto IsHeld = [&Held](int Dik) { return std::ranges::find(Held, Dik) != Held.end(); };
+	std::erase_if(m_ignored, [&](int Dik) { return !IsHeld(Dik); });
+
+	if (IsHeld(SDL_SCANCODE_ESCAPE) && std::ranges::find(m_ignored, SDL_SCANCODE_ESCAPE) == m_ignored.end())
+	{
+		OnFocusLost();
+		return;
+	}
+
+	const u32 Now = pInput->dwCurTime;
+	const bool Hold = m_pressed.size() == 1 && Now - m_pressTime >= u32(psKeyHoldTime);
+
+	if (std::ranges::any_of(m_pressed, [&](int Dik) { return !IsHeld(Dik); }))
+	{
+		const xr_string Name = ChordName(false, Hold);
+		if (Hold || m_pressed.size() > 1)
+		{
+			Commit(Name);
+		}
+		else if (!m_pending.empty() && m_pressed.back() == m_pendingMain && m_pressTime - m_pendingTime <= u32(psKeyDoubleTime))
+		{
+			Commit(m_pending + ":double");
+		}
+		else
+		{
+			m_pending = Name;
+			m_pendingMain = m_pressed.back();
+			m_pendingTime = Now;
+			for (int Dik : m_pressed)
+			{
+				if (IsHeld(Dik))
+					m_ignored.push_back(Dik);
+			}
+			m_pressed.clear();
+		}
+		return;
+	}
+
+	if (!m_pending.empty() && (m_pressed.empty() ? Now : m_pressTime) - m_pendingTime > u32(psKeyDoubleTime))
+	{
+		Commit(m_pending);
+		return;
+	}
+
+	for (int Dik : Held)
+	{
+		if (std::ranges::find(m_ignored, Dik) == m_ignored.end() && std::ranges::find(m_pressed, Dik) == m_pressed.end())
+		{
+			m_pressed.push_back(Dik);
+			m_pressTime = Now;
+		}
+	}
+
+	if (!m_pressed.empty())
+		SetText(ChordName(true, Hold).c_str());
 }
 
 void CUIEditKeyBind::Update()
 {
 	CUIStatic::Update();
-	if (!Hotkeys::LayersEnabled() || m_bIsEditMode)
+	if (m_bIsEditMode)
+	{
+		CaptureUpdate();
+		return;
+	}
+	if (!Hotkeys::LayersEnabled())
 	{
 		return;
 	}
@@ -195,6 +282,23 @@ void CUIEditKeyBind::Update()
 void CUIEditKeyBind::SetEditMode(bool b)
 {
 	m_bIsEditMode = b;
+	m_ignored.clear();
+	m_pressed.clear();
+	m_pending.clear();
+
+	if (b)
+	{
+		for (int Dik = 0; Dik < CInput::COUNT_KB_BUTTONS; ++Dik)
+		{
+			if (pInput->iGetAsyncKeyState(Dik))
+				m_ignored.push_back(Dik);
+		}
+		for (int Dik = MOUSE_1; Dik <= MOUSE_8; ++Dik)
+		{
+			if (pInput->iGetAsyncKeyState(Dik))
+				m_ignored.push_back(Dik);
+		}
+	}
 
 	if(b)
 	{
@@ -297,7 +401,7 @@ void CUIEditKeyBind::OnMessage(const char* message)
 	if( 0 != xr_strcmp(m_keyboard->key_name, message + eq + 1)  )
 		return;
 
-	string64			command;
+	string256			command;
 	xr_strcpy			(command, message);
 	command[eq]			= 0;
 

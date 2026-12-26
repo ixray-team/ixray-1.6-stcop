@@ -414,18 +414,20 @@ public:
 	void						ProcessCompressedUpdate	(NET_Packet& P, u8 const compression_type);
 
 	// Input
-	virtual void				IR_OnKeyboardPress		( int btn ) override;
-	virtual void				IR_OnKeyboardRelease	( int btn ) override;
-	virtual void				IR_OnKeyboardHold		( int btn ) override;
-	virtual void				IR_OnMousePress			( int btn ) override;
-	virtual void				IR_OnMouseRelease		( int btn ) override;
-	virtual void				IR_OnMouseHold			( int btn ) override;
-	virtual void				IR_OnMouseMove			( int, int) override;
-	virtual void				IR_OnMouseStop			( int, int) override;
-	virtual void				IR_OnMouseWheel			( int direction) override;
-	virtual void				IR_OnActivate			(void) override;
-	virtual void				IR_OnGyroscopeMove		( Fvector3) override;
-	virtual void				IR_OnTouchpadMove		( Fvector2) override;
+	bool						IsPausedForInput		() const { return LevelDesc.Parallel ? false : Device.Paused(); }
+	virtual	void				IR_OnKeyboardPress		( int btn );
+	virtual void				IR_OnKeyboardRelease	( int btn );
+	virtual void				IR_OnKeyboardHold		( int btn );
+	virtual void				IR_OnMousePress			( int btn );
+	virtual void				IR_OnMouseRelease		( int btn );
+	virtual void				IR_OnMouseHold			( int btn );
+	virtual void				IR_OnMouseMove			( int, int);
+	virtual void				IR_OnMouseStop			( int, int);
+	virtual void				IR_OnMouseWheel			( int direction);
+	virtual void				IR_OnActivate			(void);
+	virtual bool				IR_WantKeyChords		(void);
+	virtual void				IR_OnGyroscopeMove		( Fvector3);
+	virtual void				IR_OnTouchpadMove		( Fvector2);
 
 	virtual void				IR_GamepadUpdateStick	(int id, Fvector2 value) override;
 	virtual void				IR_GamepadKeyPress		(int id) override;

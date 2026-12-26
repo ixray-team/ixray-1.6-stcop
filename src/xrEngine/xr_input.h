@@ -105,6 +105,27 @@ private:
 
 	xr_vector<IInputReceiver*>	cbStack;
 
+	struct SKeyRoute
+	{
+		int Target = 0;
+		int PressTarget = 0;
+		int HoldTarget = 0;
+		int DoubleTarget = 0;
+		u32 Time = 0;
+		u8 Stage = 0;
+		bool Waiting = false;
+	};
+	xr_map<int, SKeyRoute>		KeyRoutes;
+
+	void						KeyPress					(int dik);
+	void						KeyRelease					(int dik);
+	void						SendPress					(int dik);
+	void						SendRelease					(int dik);
+	bool						IsKeyRouted					(int dik);
+	int							HeldChord					(int dik);
+	void						RoutesUpdate				();
+	void						RoutesReset					();
+
 	void						NoInputUpdate				();
 	void						MouseUpdate					();
 	void						KeyboardUpdate				();
@@ -186,5 +207,8 @@ private:
 };
 
 extern ENGINE_API CInput *		pInput;
+extern ENGINE_API int			psKeyHoldTime;
+extern ENGINE_API int			psKeyDoubleTime;
+extern ENGINE_API int			psKeyChordTime;
 
 #endif //__XR_INPUT__

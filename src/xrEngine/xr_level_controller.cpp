@@ -623,8 +623,115 @@ ENGINE_API const char*	dik_to_keyname			(int _dik)
 		return nullptr;
 }
 
+static xr_deque<SKeyChord> KeyChords;
+
+ENGINE_API const xr_deque<SKeyChord>& key_chords()
+{
+	return KeyChords;
+}
+
+ENGINE_API bool is_key_bound(int dik)
+{
+	for (const _binding& Binding : g_key_bindings)
+	{
+		if ((Binding.m_keyboard[0] && Binding.m_keyboard[0]->dik == dik) || (Binding.m_keyboard[1] && Binding.m_keyboard[1]->dik == dik))
+			return true;
+	}
+	return false;
+}
+
+static _keyboard* find_key(const xr_string& Name)
+{
+	for (_keyboard& KeyData : keyboards)
+	{
+		if (KeyData.key_name && (Name.EqualWithCaseInsensitive(KeyData.key_local_name) || Name.EqualWithCaseInsensitive(KeyData.key_name)))
+			return &KeyData;
+	}
+	return nullptr;
+}
+
+static _keyboard* chord_to_ptr(xr_string Keys)
+{
+	EKeyTrigger Trigger = EKeyTrigger::Press;
+	const size_t Colon = Keys.rfind(':');
+	if (Colon != xr_string::npos)
+	{
+		const xr_string Suffix = Keys.substr(Colon + 1);
+		if (Suffix.EqualWithCaseInsensitive("hold"))
+			Trigger = EKeyTrigger::Hold;
+		else if (Suffix.EqualWithCaseInsensitive("double"))
+			Trigger = EKeyTrigger::Double;
+		else
+			return nullptr;
+		Keys.resize(Colon);
+	}
+
+	xr_vector<_keyboard*> Parts;
+	for (size_t Start = 0; Start <= Keys.size();)
+	{
+		size_t End = Keys.find('+', Start);
+		if (End == xr_string::npos)
+			End = Keys.size();
+
+		_keyboard* Part = End > Start ? find_key(Keys.substr(Start, End - Start)) : nullptr;
+		if (!Part)
+			return nullptr;
+
+		Parts.push_back(Part);
+		Start = End + 1;
+	}
+
+	_keyboard* Main = Parts.back();
+	Parts.pop_back();
+	std::erase(Parts, Main);
+	std::sort(Parts.begin(), Parts.end(), [](const _keyboard* Left, const _keyboard* Right) { return Left->dik < Right->dik; });
+	Parts.erase(std::unique(Parts.begin(), Parts.end()), Parts.end());
+
+	if (Parts.empty() && Trigger == EKeyTrigger::Press)
+		return Main;
+
+	if (!Parts.empty() && Trigger != EKeyTrigger::Press)
+		return nullptr;
+
+	static const char* Suffixes[] = { "", ":hold", ":double" };
+	static const char* LocalSuffixes[] = { "", " (hold)", " x2" };
+
+	xr_string KeyName, LocalName;
+	for (const _keyboard* Part : Parts)
+	{
+		KeyName += Part->key_name;
+		KeyName += "+";
+		LocalName += Part->key_local_name;
+		LocalName += " + ";
+	}
+	KeyName += Main->key_name;
+	KeyName += Suffixes[int(Trigger)];
+	LocalName += Main->key_local_name;
+	LocalName += LocalSuffixes[int(Trigger)];
+
+	const shared_str Name = KeyName.c_str();
+	for (SKeyChord& Chord : KeyChords)
+	{
+		if (Chord.Name == Name)
+			return &Chord.Key;
+	}
+
+	SKeyChord& Chord = KeyChords.emplace_back();
+	Chord.Name = Name;
+	Chord.Dik = Main->dik;
+	Chord.Trigger = Trigger;
+	for (const _keyboard* Part : Parts)
+		Chord.Modifiers.push_back(Part->dik);
+
+	Chord.Key = { Chord.Name.c_str(), VKEY_BASE + int(KeyChords.size()) - 1, LocalName };
+	return &Chord.Key;
+}
+
 ENGINE_API _keyboard* dik_to_ptr(int _dik, bool bSafe)
 {
+	if (_dik >= VKEY_BASE && _dik < VKEY_BASE + int(KeyChords.size()))
+		return &KeyChords[_dik - VKEY_BASE].Key;
+
 	int idx =0;
 	while(keyboards[idx].key_name)
 	{
@@ -680,6 +787,9 @@ ENGINE_API _keyboard* keyname_to_ptr(const char* _name)
 		if (TestName.EqualWithCaseInsensitive(gpKeyData.key_name))
 			return &gpKeyData;
 	}
+
+	if (_keyboard* Chord = chord_to_ptr(TestName))
+		return Chord;
 
 	Msg("! cant find corresponding [_keyboard*] for keyname %s", _name);
 	return nullptr;
@@ -2424,6 +2534,9 @@ ENGINE_API void CCC_RegisterInput()
 	CMD2(CCC_UnBindGamepad,		"unbind_gamepad",		0);
 	CMD2(CCC_UnBindGamepad,		"unbind_gamepad_sec",	1);
 	CMD1(CCC_UnBindAll,			"unbindall"				);
+	CMD4(CCC_Integer,			"key_hold_time",		&psKeyHoldTime, 100, 2000);
+	CMD4(CCC_Integer,			"key_double_time",		&psKeyDoubleTime, 100, 1000);
+	CMD4(CCC_Integer,			"key_chord_time",		&psKeyChordTime, 0, 1000);
 	CMD1(CCC_DefControls,		"default_controls"		);
 	CMD1(CCC_ListActions,		"list_actions"			);
 
