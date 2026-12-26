@@ -605,6 +605,17 @@ void CRender::Render()
 		return;
 	}
 
+	// Capture once for the primary level, before any scope or main view draws.
+	if (!EditorMode && !IsSecondaryScene)
+	{
+		GrassTerrainTint.Update(*this);
+		if (g_GrassTint.Debug == 2 && GrassTerrainTint.IsReady())
+		{
+			GrassTerrainTint.DrawDebug(*this);
+			return;
+		}
+	}
+
 	RImplementation.o.distortion = false;
 	BeginSunShadowFrame();
 
