@@ -4705,6 +4705,11 @@ void CCar::Init()
 	const float BrakeRadius = AverageWheelRadius(m_breaking_wheels);
 	for (auto& Wheel : m_breaking_wheels)
 	{
+		if (TrackDrive)
+		{
+			const float X = bones_bind_forms[Wheel.pwheel->bone_id].c.x;
+			Wheel.TrackSide = X < -EPS_L ? -1.f : (X > EPS_L ? 1.f : 0.f);
+		}
 		Wheel.Init(BrakeRadius);
 	}
 
@@ -5668,9 +5673,10 @@ void CCar::UpdateBackForward()
 		{
 			k*=(time/m_break_time);
 		}
-		for (auto& i : m_breaking_wheels)
+		const float TrackBias = TrackDrive ? TrackServiceBrakeBias() : 0.f;
+		for (auto& Wheel : m_breaking_wheels)
 		{
-				i.Break(k);
+			Wheel.Break(k, TrackBias);
 		}
 		if((fwp && GetVelocity().dotproduct(Fvector(XFORM().k).invert())<EPS_L))
 		{

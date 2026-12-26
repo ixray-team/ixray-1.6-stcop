@@ -277,6 +277,7 @@ static	const u16				cAsCallsnum						= 3;
 	void AdvanceTrackSteering(float Step);
 	void UpdateTrackSteering();
 	float TrackBrakeInput() const;
+	float TrackServiceBrakeBias();
 	static float TrackBrakeFraction(float Input, float Factor, float Delta, float OuterSpeed);
 	void						StabilizeWheelAxes			();
 	void						UpdateSteerAnimation		();
@@ -1073,6 +1074,7 @@ public:
 	};
 	struct SWheelBreak 
 	{
+		float TrackSide = 0.f;
 		SWheel			*pwheel							;
 		// Configured torques before the per-wheel radius calibration. Init()
 		// may run again after a shell rebuild, so the scaled values are
@@ -1082,7 +1084,7 @@ public:
 		float			break_torque					;
 		float			hand_break_torque				;
 		void		 Init			(float BrakeRadius);
-		void		 Break			(float k)			;
+		void		 Break			(float k, float TrackBias);
 		void		 HandBreak		(float k)			;
 		void		 Neutral		()					;
 		void		 Load			(LPCSTR section)	;
@@ -2218,7 +2220,7 @@ IC	size_t				CurrentTransmission					(){return m_current_transmission_num;}
 	void InitTrackDrive();
 	void AssistTrackTurn(CPhysicsElement& Chassis, Fvector& Angular, float Brake, float Step);
 	bool SynchronizeTracks(float Step);
-	static bool SolveTrackDrive(xr_vector<STrackSpin>& Spins, const Fmatrix& InverseInertia, Fvector& Reaction, float (&Speeds)[2], float Input, float Factor = 1.f, float Delta = 0.f);
+	static bool SolveTrackDrive(xr_vector<STrackSpin>& Spins, const Fmatrix& InverseInertia, Fvector& Reaction, float (&Speeds)[2], float Input, float Factor = 1.f, float Delta = 0.f, float SteeringScale = 1.f);
 #ifdef IXRAY_UNIT_TEST
 	friend bool ValidateTrackDriveForTest();
 #endif

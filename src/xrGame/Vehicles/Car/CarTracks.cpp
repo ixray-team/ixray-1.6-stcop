@@ -90,7 +90,7 @@ float CCar::TrackBrakeFraction(float Input, float Factor, float Delta, float Out
 	return Proportional + Input * Delta / Speed;
 }
 
-bool CCar::SolveTrackDrive(xr_vector<STrackSpin>& Spins, const Fmatrix& InverseInertia, Fvector& Reaction, float (&Speeds)[2], float Input, float Factor, float Delta)
+bool CCar::SolveTrackDrive(xr_vector<STrackSpin>& Spins, const Fmatrix& InverseInertia, Fvector& Reaction, float (&Speeds)[2], float Input, float Factor, float Delta, float SteeringScale)
 {
 	// An axial impulse changes the wheel's spin by impulse / inertia.
 	// Each massless belt has zero net linear impulse: sum(impulse / r) = 0.
@@ -155,7 +155,8 @@ bool CCar::SolveTrackDrive(xr_vector<STrackSpin>& Spins, const Fmatrix& InverseI
 	{
 		Speeds[I] -= Sides[I].AxisSum.dotproduct(Reaction);
 	}
-	const float SteeringBrake = TrackBrakeFraction(Input, Factor, Delta, Speeds[Input > 0.f ? 0 : 1]);
+	// Fade after saturation so the absolute speed delta cannot lock a belt near rest.
+	const float SteeringBrake = TrackBrakeFraction(Input, Factor, Delta, Speeds[Input > 0.f ? 0 : 1]) * SteeringScale;
 	if (SteeringBrake != 0.f)
 	{
 		const u32 Inner = SteeringBrake > 0.f ? 1 : 0;
@@ -203,6 +204,17 @@ namespace
 {
 	constexpr float TrackSlipAllowance = 0.5f; // m/s
 
+	float TrackBrakeBlend(float Speed)
+	{
+		return std::min(std::abs(Speed) / TrackSlipAllowance, 1.f);
+	}
+
+	float TrackBrakingDifference(float Measured, float Speed, float Input)
+	{
+		// A slipping outside belt or a steering reversal must not boost the old turn.
+		return Measured * Speed * Input > 0.f ? Measured * TrackBrakeBlend(Speed) : 0.f;
+	}
+
 	float TrackLaunchDifference(float Measured, float GroundSpeed, float Input, float Factor, float Delta, bool Reverse)
 	{
 		// Static friction can hold both belts at zero. Request only the speed
@@ -226,6 +238,19 @@ namespace
 		const float Desired = Error * -std::expm1(-Response * Step) / InverseInertia;
 		return std::clamp(Desired, -TorqueLimit * Step, TorqueLimit * Step);
 	}
+}
+
+float CCar::TrackServiceBrakeBias()
+{
+	const float Input = TrackBrakeInput();
+	if (!TracksSynchronized || Input == 0.f)
+	{
+		return 0.f;
+	}
+	// Brakes are set before the next belt solve. Use the last synchronized
+	// outer speed for the drive ratio, but chassis speed for the fade to rest.
+	const float Outer = TrackSpeeds[Input > 0.f ? 0 : 1];
+	return TrackBrakeFraction(Input, TrackTurnFactor, TrackTurnSpeedDelta, Outer) * TrackBrakeBlend(GetVelocity().dotproduct(XFORM().k));
 }
 
 void CCar::AssistTrackTurn(CPhysicsElement& Chassis, Fvector& Angular, float Brake, float Step)
@@ -262,7 +287,11 @@ void CCar::AssistTrackTurn(CPhysicsElement& Chassis, Fvector& Angular, float Bra
 	const float RollingSpeed = std::max(0.f, GroundSpeed * std::copysign(1.f, OuterSpeed)) + TrackSlipAllowance;
 	const float RollingFraction = RollingSpeed / std::max(RollingSpeed, std::abs(OuterSpeed));
 	float Difference = TrackSpeeds[0] - TrackSpeeds[1];
-	if (std::abs(GroundSpeed) < TrackSlipAllowance && e_state_drive == drive && b_clutch && (fwp != bkp) && RefWheelCurTorque() > EPS)
+	if (b_breaks)
+	{
+		Difference = TrackBrakingDifference(Difference, Velocity.dotproduct(XFORM().k), Brake);
+	}
+	else if (std::abs(GroundSpeed) < TrackSlipAllowance && e_state_drive == drive && b_clutch && (fwp != bkp) && RefWheelCurTorque() > EPS)
 	{
 		Difference = TrackLaunchDifference(Difference, GroundSpeed, Brake, TrackTurnFactor, TrackTurnSpeedDelta, m_current_transmission_num == 0);
 	}
@@ -279,6 +308,15 @@ void CCar::AssistTrackTurn(CPhysicsElement& Chassis, Fvector& Angular, float Bra
 #if defined(IXRAY_UNIT_TEST)
 bool ValidateTrackDriveForTest()
 {
+	for (const float Side : {-1.f, 1.f})
+	{
+		if (TrackBrakingDifference(Side, 3.f, Side) != Side || TrackBrakingDifference(-Side, -3.f, Side) != -Side ||
+			TrackBrakingDifference(Side, 3.f, -Side) != 0.f || TrackBrakingDifference(Side, 0.f, Side) != 0.f ||
+			TrackBrakingDifference(Side, TrackSlipAllowance * 0.5f, Side) != Side * 0.5f)
+		{
+			return false;
+		}
+	}
 	const float Launch = TrackLaunchDifference(0.f, 0.f, 1.f, 0.f, 6.f / 3.6f, false);
 	if (Launch <= 0.f || TrackLaunchDifference(0.f, 0.f, 1.f, 0.f, 6.f / 3.6f, true) != -Launch ||
 		TrackLaunchDifference(0.f, 0.f, -0.5f, 1.f, 0.f, false) != -0.5f * Launch ||
@@ -331,13 +369,17 @@ bool ValidateTrackDriveForTest()
 
 	// Brake either side, including reverse. A slower inside belt must
 	// not be accelerated up to the cap by the brake.
-	const auto CheckBrake = [&](float Brake, float Left, float Right, float Factor = 1.f, float Delta = 0.f)
+	const auto CheckBrake = [&](float Brake, float Left, float Right, float Factor = 1.f, float Delta = 0.f, float Scale = 1.f)
 	{
 		Spins = Wheels;
-		return CCar::SolveTrackDrive(Spins, Inverse, Reaction, Speeds, Brake, Factor, Delta) &&
+		return CCar::SolveTrackDrive(Spins, Inverse, Reaction, Speeds, Brake, Factor, Delta, Scale) &&
 			std::abs(Speeds[0] - Left) < EPS && std::abs(Speeds[1] - Right) < EPS;
 	};
-	if (!CheckBrake(0.1f, 4.f, -3.f) || !CheckBrake(0.5f, 4.f, -2.f) ||
+	// Preserve the turn through brake take-up, then release even a saturated speed delta at rest.
+	if (!CheckBrake(0.5f, 4.f, -2.f, 1.f, 0.f, TrackBrakeBlend(3.f)) ||
+		!CheckBrake(1.f, 4.f, -2.f, 0.f, 6.f, TrackBrakeBlend(0.25f)) ||
+		!CheckBrake(1.f, 4.f, -3.f, 0.f, 6.f, TrackBrakeBlend(0.f)) ||
+		!CheckBrake(0.1f, 4.f, -3.f) || !CheckBrake(0.5f, 4.f, -2.f) ||
 		!CheckBrake(-0.5f, 1.5f, -3.f) || !CheckBrake(1.f, 4.f, 0.f) || !CheckBrake(-1.f, 0.f, -3.f) ||
 		!CheckBrake(-1.f, 4.f, -3.f, 0.f, 0.f) || !CheckBrake(-1.f, 2.f, -3.f, 0.f, 1.f) ||
 		!CheckBrake(1.f, 4.f, -2.f, 0.25f, 1.f) || !CheckBrake(0.5f, 4.f, -1.5f, 0.5f, 3.f) ||
@@ -448,7 +490,10 @@ bool CCar::SynchronizeTracks(float Step)
 	InverseInertia.k = Chassis->AngularImpulseResponse({0.f, 0.f, 1.f});
 	Fvector Reaction;
 	const float Brake = TrackBrakeInput();
-	if (!SolveTrackDrive(TrackSpins, InverseInertia, Reaction, TrackSpeeds, Brake, TrackTurnFactor, TrackTurnSpeedDelta))
+	// Keep the turn while service pressure builds. The unilateral limit only
+	// removes excess speed left after the wheel brakes have acted.
+	const float SteeringScale = b_breaks && Brake != 0.f ? TrackBrakeBlend(GetVelocity().dotproduct(XFORM().k)) : 1.f;
+	if (!SolveTrackDrive(TrackSpins, InverseInertia, Reaction, TrackSpeeds, Brake, TrackTurnFactor, TrackTurnSpeedDelta, SteeringScale))
 	{
 		return false;
 	}
