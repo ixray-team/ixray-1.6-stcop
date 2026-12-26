@@ -439,6 +439,7 @@ public:
 	bool has_upgrade(const shared_str& upgrade_id);
 	bool has_upgrade_group(const shared_str& upgrade_group_id);
 	void add_upgrade(const shared_str& upgrade_id, bool loading);
+	void SendUpgradeToServer(const shared_str& UpgradeId);
 	bool get_upgrades_str(string2048& res) const;
 	Upgrades_type get_upgrades() { return m_upgrades; }	//Alundaio
 

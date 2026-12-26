@@ -66,6 +66,7 @@ public:
 	bool IsSelfMechanicItem(const CInventoryItem& Item) const;
 
 	bool upgrade_install(CInventoryItem& item, shared_str const& upgrade_id, bool loading);
+	bool InstallFromScript(CInventoryItem& Item, const shared_str& UpgradeId);
 	void init_install(CInventoryItem& item);
 
 	bool compute_range(const char* parameter, float& low, float& high);

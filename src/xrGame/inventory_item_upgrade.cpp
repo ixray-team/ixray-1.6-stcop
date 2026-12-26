@@ -53,12 +53,17 @@ void CInventoryItem::add_upgrade(const shared_str& upgrade_id, bool loading)
 
 		if (!loading)
 		{
-			NET_Packet P;
-			CGameObject::u_EventGen(P, GE_INSTALL_UPGRADE, object_id());
-			P.w_stringZ(upgrade_id);
-			CGameObject::u_EventSend(P);
+			SendUpgradeToServer(upgrade_id);
 		}
 	}
+}
+
+void CInventoryItem::SendUpgradeToServer(const shared_str& UpgradeId)
+{
+	NET_Packet P;
+	CGameObject::u_EventGen(P, GE_INSTALL_UPGRADE, object_id());
+	P.w_stringZ(UpgradeId);
+	CGameObject::u_EventSend(P);
 }
 
 bool CInventoryItem::get_upgrades_str(string2048& res) const
