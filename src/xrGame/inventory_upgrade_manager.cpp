@@ -363,6 +363,34 @@ bool Manager::upgrade_install(CInventoryItem& item, shared_str const& upgrade_id
 	return false;
 }
 
+bool Manager::InstallFromScript(CInventoryItem& Item, const shared_str& UpgradeId)
+{
+	Upgrade* Target = get_upgrade(UpgradeId);
+	if (Target == nullptr || Item.has_upgrade(UpgradeId))
+	{
+		return false;
+	}
+
+	// Saved upgrade that breaks these rules stops the game on next load.
+	const UpgradeStateResult Rules = Target->CheckGroupRules(Item);
+	if (Rules != result_ok)
+	{
+		Msg("! Script cannot install upgrade <%s> of inventory item [%s] (id = %d). Error = %d", UpgradeId.c_str(), Item.m_section_id.c_str(), Item.object_id(), Rules);
+		return false;
+	}
+
+	Item.pre_install_upgrade();
+
+	// Scripts install upgrades without payment and mechanic conditions, same as loading does.
+	if (!upgrade_install(Item, UpgradeId, true))
+	{
+		return false;
+	}
+
+	Item.SendUpgradeToServer(UpgradeId);
+	return true;
+}
+
 void Manager::init_install(CInventoryItem& item)
 {
 	if (!get_root(item.m_section_id))

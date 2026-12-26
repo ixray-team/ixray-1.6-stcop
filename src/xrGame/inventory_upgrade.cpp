@@ -155,6 +155,11 @@ UpgradeStateResult Upgrade::can_install(CInventoryItem& item, bool loading)
 	return res;
 }
 
+UpgradeStateResult Upgrade::CheckGroupRules(CInventoryItem& Item)
+{
+	return m_parent_group->can_install(Item, *this, false);
+}
+
 bool Upgrade::IsUnreachable(CInventoryItem& item)
 {
 	if (item.has_upgrade(id()))
