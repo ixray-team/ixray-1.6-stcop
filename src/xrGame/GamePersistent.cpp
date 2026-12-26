@@ -149,24 +149,43 @@ void CGamePersistent::PreStart(const char* op) {
 
 void CGamePersistent::RegisterModel(IRenderVisual* V)
 {
-	// Check types
-	switch (V->getType()){
-	case MT_SKELETON_ANIM:
-	case MT_SKELETON_RIGID:{
-		u16 def_idx		= GMLib.GetMaterialIdx("default_object");
-		R_ASSERT2		(GMLib.GetMaterialByIdx(def_idx)->Flags.is(SGameMtl::flDynamic),"'default_object' - must be dynamic");
-		IKinematics* K	= PKinematics(V); VERIFY(K);
-		int cnt = K->LL_BoneCount();
-		for (u16 k=0; k<cnt; k++){
-			CBoneData& bd	= K->LL_GetData(k); 
-			if (*(bd.game_mtl_name)){
-				bd.game_mtl_idx	= GMLib.GetMaterialIdx(*bd.game_mtl_name);
-				R_ASSERT2(GMLib.GetMaterialByIdx(bd.game_mtl_idx)->Flags.is(SGameMtl::flDynamic),"Required dynamic game material");
-			}else{
-				bd.game_mtl_idx	= def_idx;
-			}
+	const auto Type = V->getType();
+	if (Type != MT_SKELETON_ANIM && Type != MT_SKELETON_RIGID)
+	{
+		return;
+	}
+
+	IKinematics* Kinematics = PKinematics(V);
+	if (!I_ASSERT(Kinematics))
+	{
+		return;
+	}
+
+	const auto DefaultMaterial = GMLib.GetMaterialIt("default_object");
+	const bool HasDefault = DefaultMaterial != GMLib.LastMaterial() && (*DefaultMaterial)->Flags.is(SGameMtl::flDynamic);
+	const u16 DefaultIndex = HasDefault ? u16(DefaultMaterial - GMLib.FirstMaterial()) : GAMEMTL_NONE_IDX;
+	const u16 BoneCount = Kinematics->LL_BoneCount();
+	for (u16 Index = 0; Index < BoneCount; ++Index)
+	{
+		CBoneData& Bone = Kinematics->LL_GetData(Index);
+		const bool HasName = Bone.game_mtl_name.size() != 0;
+		const char* MaterialName = HasName ? *Bone.game_mtl_name : "default_object";
+		const auto Material = HasName ? GMLib.GetMaterialIt(MaterialName) : DefaultMaterial;
+		if (Material != GMLib.LastMaterial() && (*Material)->Flags.is(SGameMtl::flDynamic))
+		{
+			Bone.game_mtl_idx = u16(Material - GMLib.FirstMaterial());
+			continue;
 		}
-	}break;
+
+		Bone.game_mtl_idx = DefaultIndex;
+		const shared_str Model = V->getDebugName();
+		string1024 Message;
+		xr_sprintf(Message, "Model [%s], bone [%s], material [%s] %s. %s",
+			Model.size() ? *Model : "<unnamed>", Bone.name.size() ? *Bone.name : "<unnamed>",
+			MaterialName, Material == GMLib.LastMaterial() ? "not found in gamemtl.xr" : "is not dynamic",
+			HasDefault ? "Using default_object" : "No valid default_object available");
+		Msg("! %s", Message);
+		R_ASSERT2(false, Message);
 	}
 }
 
