@@ -253,6 +253,9 @@ public:
 	void InitWorldSpace(const char* shader);
 	void Out3D(const Fmatrix& world, u32 color, EAligment alignment, const char* text);
 	void OnRender3D();
+#if defined(IXRAY_UNIT_TEST)
+	u32 PendingStringCountForTest() const { return static_cast<u32>(strings.size()); }
+#endif
 
 	void Clear()
 	{

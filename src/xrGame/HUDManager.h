@@ -7,6 +7,7 @@
 class CUIStatic;
 class CHUDTarget;
 class CUIGameCustom;
+class IGame_Level;
 
 class CHUDManager :
 	public CCustomHUD
@@ -19,6 +20,8 @@ private:
 	CHUDTarget*				m_pHUDTarget;
 	CUIStatic*				m_pPauseStatic = nullptr;
 	bool					b_online;
+	const IGame_Level* OwnerLevel;
+	const bool PrimaryContext;
 	bool					ReadyForFrame() const;
 public:
 	LevelInspector			world_prims = LevelInspector(false);
@@ -50,6 +53,9 @@ public:
 
 	//текущий предмет на который смотрит HUD
 	collide::rq_result&		GetCurrentRayQuery	();
+#if defined(IXRAY_UNIT_TEST)
+	u32 TestTextTarget() const;
+#endif
 
 
 	//устанвка внешнего вида прицела в зависимости от текущей дисперсии

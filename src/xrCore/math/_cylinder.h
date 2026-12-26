@@ -28,6 +28,9 @@ public:
 	enum ecode { cyl_cap, cyl_wall, cyl_none };
     ICF int		intersect	(const _vector3<T>& start, const _vector3<T>& dir, T afT[2], ecode code[2] ) const
     {
+		if (!_valid(dir) || !_valid(m_direction) || dir.square_magnitude() <= std::numeric_limits<T>::min() || m_direction.square_magnitude() <= std::numeric_limits<T>::min())
+			return 0;
+
         T fEpsilon = 1e-12f;
 
         // set up quadratic Q(t) = a*t^2 + 2*b*t + c

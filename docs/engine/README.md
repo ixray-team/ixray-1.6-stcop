@@ -29,6 +29,7 @@ Current branch uses separate `xrRender_R1`, `xrRender_R2`, and `xrRender_R4` cli
 | [weapon-customize.md](weapon-customize.md) | Inventory weapon preview and attachment slots |
 | [ai-grid-editor.md](ai-grid-editor.md) | In-game AI grid editor |
 | [omf-editor.md](omf-editor.md) | In-game OMF Editor: motion flags and marks, saving loaded .omf files, deleting motions |
+| [texture-editor.md](texture-editor.md) | In-game Texture Editor: texture/THM inspection, filters, previews and checks |
 | [level-inspector.md](level-inspector.md) | In-game Level Inspector: modder guide and checks |
 | [level-viewer.md](level-viewer.md) | In-game scene viewers, resources, controls, memory and lifecycle checks |
 | [insights.md](insights.md) | xrInsights: recording .ixtrace captures, Timing and Memory Insights panels, checks |

@@ -551,7 +551,8 @@ struct CImGuiTextureEditor
 
 	bool is_init = false;
 	// written on wt side
-	bool is_all_analyzed = false;
+	xrCriticalSection RequestLock;
+	std::atomic_bool is_all_analyzed = false;
 	bool is_settings_read = false;
 	bool is_settings_write = false;
 
@@ -598,6 +599,7 @@ struct CImGuiTextureEditor
 
 	SUserSettings settings;
 
+	xrCriticalSection AnalysisTextLock;
 	std::string_view wt_current_analyzing_texture;
 	std::string_view current_tooltip_texture_filename;
 	std::string path_to_texture_folder;

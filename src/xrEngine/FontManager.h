@@ -21,6 +21,9 @@ public:
 	void InitializeFonts();
 
 	void Render();
+#if defined(IXRAY_UNIT_TEST)
+	u32 PendingStringCountForTest() const;
+#endif
 	virtual void OnDeviceReset() override;
 
 	CGameFont* GetFont(const shared_str& name, u32 flags = 0);

@@ -37,16 +37,20 @@ namespace ImUtils::Viewer
 
 	void CViewerSession::UiProbeStart(const char* control, const char* windowName)
 	{
-		char previousWindow[64];
-		xr_strcpy(previousWindow, Lifecycle.Ui.Window);
+		const bool ExplicitWindow = windowName != nullptr;
+		if (ImGui::GetCurrentContext() != nullptr && ImGui::GetIO().MouseDown[0])
+			ViewerUiTestsDetail::QueueButton(ImGui::GetIO().MousePos.x, ImGui::GetIO().MousePos.y, false);
+		char PreviousWindow[64] = {};
+		xr_strcpy(PreviousWindow, Lifecycle.Ui.Window);
 		if (windowName == nullptr && ImGui::GetCurrentContext() != nullptr && ImGui::GetCurrentContext()->NavWindow != nullptr)
 			windowName = ImGui::GetCurrentContext()->NavWindow->Name;
 		Lifecycle.Ui = {};
+		Lifecycle.Ui.ExplicitWindow = ExplicitWindow;
 		Lifecycle.Ui.Active = true;
 		Lifecycle.Ui.Editor = Lifecycle.ExpectedEditor;
 		Lifecycle.RestoreCapture |= !GImGUIManager->IsCapturingInputs();
 		xr_strcpy(Lifecycle.Ui.Control, control);
-		xr_strcpy(Lifecycle.Ui.Window, windowName != nullptr ? windowName : previousWindow);
+		xr_strcpy(Lifecycle.Ui.Window, windowName != nullptr ? windowName : PreviousWindow);
 	}
 
 	void CViewerSession::UiProbeObserve(const char* control, bool activated)
@@ -59,24 +63,34 @@ namespace ImUtils::Viewer
 			probe.Activated = true;
 			return;
 		}
-		if (!ImGui::IsItemVisible())
+		const ImVec2 minimum = ImGui::GetItemRectMin();
+		const ImVec2 maximum = ImGui::GetItemRectMax();
+		const bool visible = ImGui::IsItemVisible();
+		const ImGuiWindow* window = ImGui::GetCurrentWindow();
+		if (!visible || !window->ClipRect.Contains(ImRect(minimum, maximum)))
 		{
+			if (Lifecycle.CheckWait % 120 == 0)
+			{
+				Msg("! [editor-checks] '%s' clipped: visible=%d rect=[%.1f %.1f %.1f %.1f] clip=[%.1f %.1f %.1f %.1f] window='%s' pos=[%.1f %.1f] size=[%.1f %.1f] item=%u status=0x%x",
+					control, visible, minimum.x, minimum.y, maximum.x, maximum.y, window->ClipRect.Min.x, window->ClipRect.Min.y, window->ClipRect.Max.x, window->ClipRect.Max.y,
+					window->Name, window->Pos.x, window->Pos.y, window->Size.x, window->Size.y, ImGui::GetItemID(), ImGui::GetCurrentContext()->LastItemData.StatusFlags);
+			}
+			probe.RectangleSeen = false;
+			probe.Pressed = false;
+			if (ImGui::GetItemID() != 0)
+				ImGui::SetFocusID(ImGui::GetItemID(), ImGui::GetCurrentWindow());
 			ImGui::SetScrollHereY(0.5f);
 			return;
 		}
-		const ImVec2 minimum = ImGui::GetItemRectMin();
-		const ImVec2 maximum = ImGui::GetItemRectMax();
 		probe.Center = { (minimum.x + maximum.x) * 0.5f, (minimum.y + maximum.y) * 0.5f };
 		probe.RectangleSeen = true;
 		probe.WindowSeen = ImGui::GetCurrentContext()->CurrentWindow != nullptr;
+		if (!probe.ExplicitWindow)
+			xr_strcpy(probe.Window, ImGui::GetCurrentWindow()->Name);
 		ImGui::SetWindowFocus();
 		ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
 		if (probe.Pressed && !ImGui::IsItemHovered())
 		{
-			const ImGuiViewport* viewport = ImGui::GetMainViewport();
-			const float width = std::max(260.f, viewport->Size.x * 0.25f - 60.f);
-			ImGui::SetWindowPos(ImVec2(viewport->Size.x - width - 20.f, 40.f));
-			ImGui::SetWindowSize(ImVec2(width, viewport->Size.y - 80.f));
 			if (Lifecycle.CheckWait % 60 == 0)
 			{
 				const ImGuiIO& input = ImGui::GetIO();
@@ -120,20 +134,25 @@ namespace ImUtils::Viewer
 		}
 		if (!probe.Active || probe.Activated || ImGui::GetCurrentContext() == nullptr)
 			return;
-		if (probe.Window[0] != 0)
-			ImGui::SetWindowFocus(probe.Window);
+		if (!probe.FocusIssued)
+		{
+			if (probe.Window[0] != 0)
+				ImGui::SetWindowFocus(probe.Window);
+			else
+				ImGui::SetNextWindowFocus();
+			probe.FocusIssued = true;
+		}
 		if (!probe.RectangleSeen)
 		{
-			if (probe.Window[0] == 0)
-				ImGui::SetNextWindowFocus();
 			if (Lifecycle.CheckWait == 10 || Lifecycle.CheckWait == 120)
 				Msg("! [editor-checks] control '%s' has no rectangle: editor=%u active-editor=%u capture=%d gui=%d windows=%d", probe.Control,
 					u32(probe.Editor), u32(ActivePreset().EditorKind), GImGUIManager->IsCapturingInputs(), GImGUIManager->IsGUIRendering(), ImGui::GetCurrentContext()->Windows.Size);
 			return;
 		}
 		ViewerUiTestsDetail::QueuePointer(probe.Center.x, probe.Center.y, probe.Pressed);
-		if (!probe.Pressed && ImGui::GetActiveID() != 0)
+		if (!probe.Pressed && ImGui::GetIO().MouseDown[0])
 		{
+			ViewerUiTestsDetail::QueuePointer(probe.Center.x, probe.Center.y, false);
 			ViewerUiTestsDetail::QueueButton(probe.Center.x, probe.Center.y, false);
 			return;
 		}

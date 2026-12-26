@@ -13,15 +13,15 @@ class IKinematicsAnimated;
 
 class CStalkerAnimationDataStorage {
 public:
-	typedef std::pair<IKinematicsAnimated*,CStalkerAnimationData*>		OBJECT;
-	typedef xr_vector<OBJECT>											OBJECTS;
+	using OBJECT = xr_shared_ptr<CStalkerAnimationData>;
+	using OBJECTS = xr_vector<OBJECT>;
 
 private:
 	OBJECTS								m_objects;
 
 public:
 	virtual								~CStalkerAnimationDataStorage	();
-			const CStalkerAnimationData	*object							(IKinematicsAnimated *skeleton_animated);
+			xr_shared_ptr<const CStalkerAnimationData> object(IKinematicsAnimated* skeleton_animated);
 			void						clear							();
 };
 

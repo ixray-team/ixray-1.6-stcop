@@ -48,6 +48,7 @@ public:
 
 public:
 	void SetSpatialDatabases(ISpatial_DB* spatial, ISpatial_DB* physic) { Spatial = spatial; SpatialPhysic = physic; }
+	ICF ISpatial_DB* GetSpatialDatabase() const { return SpatialDatabase(); }
 										CObjectSpace		( );
 										~CObjectSpace		( );
 

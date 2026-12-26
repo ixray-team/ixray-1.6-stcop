@@ -660,12 +660,16 @@ void R_dsgraph_structure::CollectSubspaceDynamic(const CFrustum& MainView)
 void	R_dsgraph_structure::r_dsgraph_render_R1_box	(IRender_Sector* _S, Fbox& BB, int sh)
 {
 	CSector*	S			= (CSector*)_S;
+	if (S == nullptr || S->root() == nullptr)
+		return;
 	lstVisuals.clear		();
 	lstVisuals.push_back	(S->root());
 	
 	for (u32 test=0; test<lstVisuals.size(); test++)
 	{
 		dxRender_Visual*	V		= 	lstVisuals[test];
+		if (V == nullptr)
+			continue;
 		
 		// Visual is 100% visible - simply add it
 		xr_vector<dxRender_Visual*>::iterator I,E;	// it may be usefull for 'hierrarhy' visuals
@@ -754,6 +758,8 @@ void	R_dsgraph_structure::r_dsgraph_render_R1_box	(IRender_Sector* _S, Fbox& BB,
 			break;
 		default:
 			{
+				if (V->shader._get() == nullptr)
+					break;
 				// Renderable visual
 				ShaderElement* E_	= V->shader->E[sh]._get();
 				if (E_ && !(E_->flags.bDistort))

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "IInputReceiver.h"
+#include "GameFont.h"
 #include "xr_object_list.h"
 #include "../xrCore/Collision/xr_area.h"
 #include "IGame_Patrol.h"

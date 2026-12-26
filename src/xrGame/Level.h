@@ -594,6 +594,7 @@ public:
 	bool IsWorldTeardown() const { return WorldTeardown; }
 	xr_vector<SLevelStatisticHuman> StatisticHumans;
 			void			remove_objects				();
+			void			remove_objects				(bool PreserveTeardown);
 			virtual void	OnSessionTerminate		(const char* reason);
 			
 			file_transfer::client_site*					m_file_transfer;

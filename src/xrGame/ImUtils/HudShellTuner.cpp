@@ -93,7 +93,7 @@ static_assert(KeepSession(true, true, 120));
 static_assert(!KeepSession(false, true, 0));
 static_assert(KeepSession(true, false, 1) && !KeepSession(true, false, 2));
 
-static_assert(Crossed(-EPS, 0.f, 0.f));
+static_assert(Crossed(-0.0000100f, 0.f, 0.f));
 static_assert(Crossed(.37f, .43f, .4f));
 static_assert(!Crossed(.43f, .37f, .4f));
 static_assert(Crossed(0.f, .4f, .4f));

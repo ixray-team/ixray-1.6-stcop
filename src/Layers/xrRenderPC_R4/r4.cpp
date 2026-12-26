@@ -404,6 +404,10 @@ IRHIShaderResourceView* CRender::get_scene_texture(const char* name) const
 		texture = Target->rt_Position._get();
 	else if (0 == xr_strcmp(name, "accumulator"))
 		texture = Target->rt_Accumulator._get();
+	else if (0 == xr_strcmp(name, "forward"))
+		texture = Target->rt_Generic_0._get();
+	else if (0 == xr_strcmp(name, "distortion"))
+		texture = Target->rt_Generic_1._get();
 	if (texture == nullptr || texture->pTexture == nullptr)
 		return nullptr;
 	return texture->pTexture->get_SRView();
@@ -413,7 +417,9 @@ shared_str CRender::scene_resource_name(const char* name) const
 {
 	if (name == nullptr || SceneResourcePrefix.empty() || strncmp(name, "$user$", 6) != 0)
 		return shared_str(name);
-	xr_string qualified = SceneResourcePrefix + (name + 6);
+	if (strncmp(name + 6, SceneResourcePrefix.c_str(), SceneResourcePrefix.size()) == 0)
+		return shared_str(name);
+	xr_string qualified = "$user$" + SceneResourcePrefix + (name + 6);
 	return shared_str(qualified.c_str());
 }
 
@@ -558,8 +564,28 @@ void CRender::create()
 	}
 }
 
+bool CRender::begin_scene_render()
+{
+	if (!IsSecondaryScene)
+		return true;
+	if (Target == nullptr || Target->SceneDepth == nullptr || Target->SceneDepth->pZRT == nullptr)
+		return false;
+	PreviousSceneDepth = GRHI->DevicePtr->RenderDSV;
+	GRHI->DevicePtr->RenderDSV = Target->SceneDepth->pZRT;
+	return true;
+}
+
+void CRender::end_scene_render()
+{
+	if (PreviousSceneDepth == nullptr)
+		return;
+	GRHI->DevicePtr->RenderDSV = PreviousSceneDepth;
+	PreviousSceneDepth = nullptr;
+}
+
 void CRender::destroy() 
 {
+	end_scene_render();
 	if (!IsSecondaryScene)
 	{
 		Device.ScopeView.SetSupported(false);
@@ -578,6 +604,11 @@ void CRender::destroy()
 
 	m_bMakeAsyncSS = false;
 	xr_delete(L_Dynamic);
+	xr_delete(L_Projector);
+	xr_delete(L_Shadows);
+	if (L_Glows != nullptr)
+		L_Glows->Unload();
+	xr_delete(L_Glows);
 
 	HWOCC.occq_destroy();
 	xr_delete(Target);
@@ -669,11 +700,8 @@ void CRender::reset_end() {
 		Details->Load();
 	}
 	Target = new CRenderTarget();
-	if (b_loaded && LightingModeIsStaticRender())
-	{
-		L_Projector = new CLightProjector();
-		L_Shadows = new CLightShadows();
-	}
+	if (b_loaded)
+		EnsureStaticLightingResources();
 
 
 	if (L_Glows) L_Glows->reset_geometry();

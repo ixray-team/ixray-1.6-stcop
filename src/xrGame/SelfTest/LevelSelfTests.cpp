@@ -16,6 +16,8 @@
 #include "../Level.h"
 #include "../GamePersistent.h"
 #include "../map_location.h"
+#include "../map_manager.h"
+#include "../GametaskManager.h"
 #include "../ai_object_location.h"
 #include "../ai_space.h"
 #include "../alife_smart_terrain_task.h"
@@ -30,11 +32,14 @@ extern CALifeSimulator* alife();
 #include "../cover_manager.h"
 #include "../smart_cover_object.h"
 #include "../xrCore/Collision/xr_area.h"
+#include "../xrCore/math/_cylinder.h"
 #include "../xrCore/Collision/ISpatial.h"
 #include "../xrCore/FormatParsers/LevelCForm/CFormIO.h"
 #include "../xrCore/OffsetAllocator.h"
+#include "../xrCore/LocatorAPI_defs.h"
 #include "../xrCore/TaskPool.h"
 #include "../xrPhysics/PHCollideValidator.h"
+#include "../xrPhysics/PHItemList.h"
 #include "../xrSound/Sound.h"
 #include "../xrSound/New/SoundMixer.h"
 #include "../xrEngine/xr_object.h"
@@ -145,9 +150,9 @@ void RunStartupTests()
 	{
 		constexpr const char* BootTests[] =
 		{
-			"mask_string_roundtrip", "desc_validate_rules", "terrain_meshes", "heightmap_pgm", "cform_roundtrip",
+			"mask_string_roundtrip", "desc_validate_rules", "terrain_meshes", "heightmap_pgm", "cform_roundtrip", "cylinder_degenerate_intersections", "ini_editable_parent_sections", "physics_list_membership", "fs_alias_lifetime",
 			"aimap_roundtrip", "aimap_out_of_box_clamps", "offset_allocator", "viewer_history_stream", "viewer_cpu_pool",
-			"tutorial_render_ordering", "loading_screen_render_ordering", "network_processor_registration", "parallel_job_removal", "viewport_resize_crop",
+			"tutorial_render_ordering", "loading_screen_render_ordering", "network_processor_registration", "parallel_job_removal", "viewport_resize_crop", "map_registry_fallback",
 		};
 		for (const char* name : BootTests)
 			Failed += RunAll(false, name);
@@ -483,6 +488,27 @@ SELFTEST(heightmap_pgm, false)
 // ---------------------------------------------------------------------------
 // 5. cform round trip + CDB ray query
 // ---------------------------------------------------------------------------
+SELFTEST(cylinder_degenerate_intersections, false)
+{
+	Fcylinder Cylinder;
+	Cylinder.m_center.set(0.f, 0.f, 0.f);
+	Cylinder.m_direction.set(0.f, 1.f, 0.f);
+	Cylinder.m_height = 2.f;
+	Cylinder.m_radius = 0.5f;
+	const Fvector Start = Fvector().set(2.f, 0.f, 0.f);
+	float Range = 100.f;
+	SELFTEST_CHECK(Cylinder.intersect(Start, Fvector().set(0.f, 0.f, 0.f), Range) == Fcylinder::rpNone && Range == 100.f, "a zero ray must miss without normalization");
+
+	Cylinder.m_direction.set(0.f, 0.f, 0.f);
+	SELFTEST_CHECK(Cylinder.intersect(Start, Fvector().set(-1.f, 0.f, 0.f), Range) == Fcylinder::rpNone && Range == 100.f, "a zero cylinder axis must miss without constructing an invalid basis");
+	Cylinder.m_direction.set(0.f, 1.f, 0.f);
+	SELFTEST_CHECK(Cylinder.intersect(Start, Fvector().set(-1e-30f, 0.f, 0.f), Range) == Fcylinder::rpNone && Range == 100.f, "an underflowing ray must miss safely");
+	SELFTEST_CHECK(Cylinder.intersect(Start, Fvector().set(std::numeric_limits<float>::quiet_NaN(), 0.f, 0.f), Range) == Fcylinder::rpNone && Range == 100.f, "a nonfinite ray must miss safely");
+
+	SELFTEST_CHECK(Cylinder.intersect(Start, Fvector().set(-1.f, 0.f, 0.f), Range) == Fcylinder::rpOriginOutside && fsimilar(Range, 1.5f), "an ordinary ray must still hit the cylinder wall");
+	return true;
+}
+
 SELFTEST(cform_roundtrip, false)
 {
 	Sandbox::STerrainParams Terrain;
@@ -2137,6 +2163,20 @@ SELFTEST(request_wait_during_loading, false)
 	return true;
 }
 
+SELFTEST(map_registry_fallback, false)
+{
+	CMapManager map;
+	CGameTaskManager tasks;
+	map.ReleaseStorage();
+	tasks.ReleaseStorage();
+	map.ResetStorage();
+	tasks.ResetStorage();
+	map.ReleaseStorage();
+	tasks.ReleaseStorage();
+	SELFTEST_CHECK(map.Locations().empty() && tasks.GetGameTasks().empty(), "map and task storage must use local fallbacks after ALife teardown without requiring an application or level");
+	return true;
+}
+
 SELFTEST(map_without_alife, false)
 {
 	struct CTestLocation : CRelationMapLocation
@@ -3008,6 +3048,62 @@ SELFTEST(patrol_path_shared_ownership, false)
 	SELFTEST_CHECK(!observer.expired() && path.use_count() == 1, "script action destruction must leave the final owner intact");
 	path.reset();
 	SELFTEST_CHECK(observer.expired(), "the final owner must destroy the path and its graph exactly once");
+	return true;
+}
+
+SELFTEST(fs_alias_lifetime, false)
+{
+	FS_Path Alias("C:\\base\\", nullptr);
+	const xr_string Original = Alias.m_Path;
+	const char* Previous = Alias.m_Path;
+	Alias._set("viewer_flat\\");
+	Alias.SetAdd(nullptr);
+	SELFTEST_CHECK(Alias.m_Add == nullptr && Alias.m_Path != nullptr && Original == Alias.m_Path, "the empty alias must restore the original root");
+	SELFTEST_CHECK(Original == Previous, "the retired alias must remain readable by asynchronous workers");
+	string_path Resolved;
+	Alias._update(Resolved, "level.ai");
+	SELFTEST_CHECK(Original + "level.ai" == Resolved, "the restored alias must resolve level assets against its own root");
+	return true;
+}
+
+SELFTEST(physics_list_membership, false)
+{
+	struct SItem
+	{
+		DECLARE_PHLIST_ITEM(SItem);
+	};
+	SItem First;
+	SItem Second;
+	CPHItemList<SItem> Active;
+	CPHItemList<SItem> RecentlyDisabled;
+
+	Active.PushBack(&First);
+	Active.PushBack(&Second);
+	RecentlyDisabled.PushBack(&Second);
+	Active.Erase(&Second);
+	SELFTEST_CHECK(Active.Count() == 1 && Active[0] == &First && Active[1] == nullptr, "another list's index must not remove the first active object");
+	SELFTEST_CHECK(RecentlyDisabled.Count() == 1 && RecentlyDisabled[0] == &Second, "removal from the active list must preserve the recently-disabled membership");
+
+	RecentlyDisabled.Erase(&Second);
+	SELFTEST_CHECK(RecentlyDisabled.IsEmpty(), "the invalidated index must fall back to an identity lookup");
+	Active.Erase(&Second);
+	SELFTEST_CHECK(Active.Count() == 1 && Active[0] == &First && Active[1] == nullptr, "a missing object must be a no-op and must not remove its neighbour");
+	Active.Erase(&First);
+	SELFTEST_CHECK(Active.IsEmpty(), "the remaining active object must unregister normally");
+	return true;
+}
+
+SELFTEST(ini_editable_parent_sections, false)
+{
+	const char Data[] = "[base]\r\nvalue = 7\r\n[child]:base\r\nother = 11\r\n";
+	IReader Reader(const_cast<char*>(Data), sizeof(Data) - 1);
+	CInifile Config(&Reader);
+	SELFTEST_CHECK(Config.r_u32("child", "value") == 7 && Config.r_u32("child", "other") == 11, "inherited values must be evaluated before editing");
+	Config.set_override_names(true);
+	Config.MakeEditable();
+	Config.w_string("child", "value", "9");
+	SELFTEST_CHECK(Config.r_u32("child", "value") == 9, "the evaluated copy must accept edits");
+	SELFTEST_CHECK(Config.r_u32("base", "value") == 7 && Config.r_u32("child", "other") == 11, "editing must preserve the parent and inherited values");
 	return true;
 }
 

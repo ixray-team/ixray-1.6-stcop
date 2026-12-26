@@ -6,6 +6,7 @@
 #include "../../ai_space.h"
 #include "../../alife_simulator.h"
 #include "../../alife_object_registry.h"
+#include "../../alife_graph_registry.h"
 #include "../../alife_story_registry.h"
 #include "../../AnomalyZone.h"
 #include "../../GamePersistent.h"
@@ -16,6 +17,7 @@
 #include "../../InventoryOwner.h"
 #include "../../Inventory.h"
 #include "../../HudItem.h"
+#include "../../Weapon.h"
 #include "../../MainMenu.h"
 #include "../../ui/UIGameCustom.h"
 #include "../../ui/UITalkWnd.h"
@@ -26,13 +28,41 @@
 #include "../../../xrEngine/xr_collide_form.h"
 #include "../../../xrCore/Kernel/EngineExternal.h"
 #include "../../../xrServerEntities/xrServer_Objects_ALife.h"
+#include "../../../xrServerEntities/xrServer_Objects_ALife_Monsters.h"
 #include "../../../xrServerEntities/character_info.h"
 #include "../../ScriptsSubsystems/StoryID/StoryIDManager.h"
 #include "../../saved_game_wrapper.h"
+#include "../../ai/stalker/ai_stalker.h"
+#include "../../stalker_animation_manager.h"
+#include "../../stalker_animation_data.h"
+#include "../../stalker_animation_data_storage.h"
+#include "../../script_binder_object_wrapper.h"
+#include "../../../xrUI/ui_base.h"
+#include "../../../xrEngine/FontManager.h"
+#include "../../ActorEffector.h"
+#include "../../movement_manager.h"
+#include "../../stalker_movement_manager_smart_cover.h"
+#include "../../CharacterPhysicsSupport.h"
+#include "../../PHMovementControl.h"
+#include "../../../xrEngine/CameraBase.h"
+#include "../../../xrPhysics/IPHWorld.h"
+#include "../../xrServer.h"
+#include "../../game_sv_base.h"
+#include "../../game_cl_single.h"
+
+namespace ImUtils::Viewer::ViewerSessionDetail
+{
+	bool FindLocalClientID(xrServer* server, ClientID& out);
+}
 
 extern void start_tutorial(const char* name);
 extern void stop_tutorial();
 extern CUIGameCustom* CurrentGameUI();
+
+namespace ViewerLifecycleDetail
+{
+	bool AnimationStorageLifetimeProbe();
+}
 
 namespace ViewerPrimaryTestDetail
 {
@@ -119,6 +149,30 @@ namespace ViewerPrimaryTestDetail
 			}
 		}
 		return nullptr;
+	}
+
+	CSE_ALifeDynamicObject* FindServerStalker(const CActor* actor)
+	{
+		if (actor == nullptr || ai().get_alife() == nullptr || ai().alife().graph().actor() == nullptr || !ai().level_graph().has_nodes())
+			return nullptr;
+		const GameGraph::_LEVEL_ID currentLevel = ai().level_graph().level_id();
+		CSE_ALifeDynamicObject* nearest = nullptr;
+		float nearestDistance = flt_max;
+		for (const auto& [id, object] : ai().alife().objects().objects())
+		{
+			CSE_ALifeHumanStalker* candidate = smart_cast<CSE_ALifeHumanStalker*>(object);
+			if (candidate == nullptr || candidate->m_bOnline || !candidate->g_Alive() || candidate->m_tNodeID == u32(-1) ||
+				candidate->ID_Parent != ALife::INVALID_OBJECT_ID || !candidate->can_switch_online() ||
+				candidate->m_tGraphID >= ai().game_graph().header().vertex_count() || ai().game_graph().vertex(candidate->m_tGraphID)->level_id() != currentLevel)
+				continue;
+			const float distance = candidate->o_Position.distance_to_sqr(actor->Position());
+			if (distance < nearestDistance)
+			{
+				nearest = candidate;
+				nearestDistance = distance;
+			}
+		}
+		return nearest;
 	}
 
 	CInventoryOwner* FindStoryClientObject(const char* storyId, ALife::_STORY_ID numericId)
@@ -210,6 +264,53 @@ void ImUtils::Viewer::CViewerSession::PrimaryTestNow(const char* args)
 	if (!ViewerPrimaryTestDetail::Ready())
 		return;
 
+	if (0 == _stricmp(operation, "hud_spawn"))
+	{
+		PrimaryNpcId = ALife::INVALID_OBJECT_ID;
+		if (Lifecycle.HudNpcSection[0] == 0)
+		{
+			for (u32 index = 0; index < Level().Objects.o_count(); ++index)
+			{
+				CAI_Stalker* candidate = Level().Objects.o_get_by_iterator(index)->cast_stalker();
+				if (candidate != nullptr && candidate->CObject::cast_actor() == nullptr && candidate->g_Alive() && pSettings->section_exist(candidate->cNameSect()))
+				{
+					xr_strcpy(Lifecycle.HudNpcSection, candidate->cNameSect().c_str());
+					break;
+				}
+			}
+			if (Lifecycle.HudNpcSection[0] == 0)
+			{
+				const char* section = EngineExternal().ShadowOfChernobylMode() ? "esc_stalker_respawn_1" : "sim_default_stalker_0";
+				if (!pSettings->section_exist(section))
+				{
+					Msg("! [hud-isolation] no live non-player stalker and the stock NPC section '%s' is unavailable", section);
+					return;
+				}
+				xr_strcpy(Lifecycle.HudNpcSection, section);
+				Msg("* [hud-isolation] using the stock non-player NPC section '%s' because no live NPC is available", section);
+			}
+		}
+		if (Level().Server == nullptr || Level().Server->game == nullptr)
+			return;
+		CSE_ALifeDynamicObject* object = ViewerPrimaryTestDetail::FindServerStalker(g_actor);
+		if (object == nullptr)
+		{
+			Msg("! [hud-isolation] no live or offline ALife NPC is available for the primary HUD fixture");
+			return;
+		}
+		PrimaryNpcId = object->ID;
+		Fvector position = object->o_Position;
+		position.x += 2.f;
+		g_actor->SetActorPosition(position);
+		if (!object->m_bOnline)
+		{
+			ai().alife().set_switch_centre(g_actor->Position());
+			ai().get_alife()->update_switch();
+		}
+		Msg("* [hud-isolation] bringing the existing ALife NPC %u ('%s') online through the stock switch: level=%u graph=%u position=[%.3f %.3f %.3f] online=%d",
+			PrimaryNpcId, object->name(), ai().level_graph().level_id(), object->m_tGraphID, VPUSH(object->o_Position), object->m_bOnline);
+		return;
+	}
 	if (0 == _stricmp(operation, "dialogue_prepare"))
 	{
 		constexpr const char* BarmanStory = "zat_a2_stalker_barmen";
@@ -430,7 +531,7 @@ namespace ViewerLifecycleDetail
 
 	bool PrimaryReady();
 
-	bool PreparePrimaryHudItem(u32 Wait)
+	bool PreparePrimaryHudItem(u32 Wait, ImUtils::Viewer::SViewerLifecycleTestState& Lifecycle)
 	{
 		if (!PrimaryReady() || ImUtils::Viewer::ViewerSessionDetail::Manager == nullptr)
 			return false;
@@ -442,7 +543,7 @@ namespace ViewerLifecycleDetail
 			Msg("! [editor-checks] primary HUD prerequisites: actor=%p primary-hud=%p model=%p", actor, manager.PrimaryPlayerHud,
 				manager.PrimaryPlayerHud != nullptr ? manager.PrimaryPlayerHud->GetModel() : nullptr);
 		}
-		if (actor == nullptr || manager.PrimaryPlayerHud == nullptr || manager.PrimaryPlayerHud->GetModel() == nullptr)
+		if (actor == nullptr || manager.PrimaryPlayerHud == nullptr || (!EngineExternal().ShadowOfChernobylMode() && manager.PrimaryPlayerHud->GetModel() == nullptr))
 			return false;
 		if (actor->IsTalking())
 		{
@@ -460,8 +561,13 @@ namespace ViewerLifecycleDetail
 		}
 		PIItem active = inventory.ActiveItem();
 		CHudItem* activeHud = active != nullptr ? active->cast_hud_item() : nullptr;
-		if (activeHud != nullptr && activeHud->HudItemData() != nullptr)
-			return true;
+		if (activeHud != nullptr)
+		{
+			CWeapon* weapon = active->cast_weapon();
+			if (weapon != nullptr)
+				return weapon->show_crosshair();
+			return activeHud->HudItemData() != nullptr;
+		}
 		if (inventory.GetNextActiveSlot() != NO_ACTIVE_SLOT && inventory.ItemFromSlot(inventory.GetNextActiveSlot()) != nullptr)
 			return false;
 
@@ -472,11 +578,23 @@ namespace ViewerLifecycleDetail
 			PIItem item = inventory.ItemFromSlot(Slots[index]);
 			if (item == nullptr || item->cast_hud_item() == nullptr)
 				continue;
-			if (inventory.IsSlotBlocked(item) && !actor->IsTalking() && (actor->GetMovementState(eReal) & mcClimb) == 0 &&
-				(actor->HudAnimator() == nullptr || !actor->HudAnimator()->IsAnyAnimatorActive()))
+			if (inventory.IsSlotBlocked(item))
 			{
-				actor->SetWeaponHideState(INV_STATE_BLOCK_ALL, false);
-				Msg("* [editor-checks] restoring the primary actor's normal weapon visibility before the OMF check");
+				if (Lifecycle.WeaponRestoreActor != actor)
+				{
+					u16 BlockedSlots = 0;
+					const u16 LastSlot = std::min<u16>(inventory.LastSlot(), LAST_SLOT);
+					for (u16 Slot = inventory.FirstSlot(); Slot <= LastSlot; ++Slot)
+					{
+						PIItem SlotItem = inventory.ItemFromSlot(Slot);
+						if (SlotItem != nullptr && inventory.IsSlotBlocked(SlotItem))
+							BlockedSlots |= u16(1u << Slot);
+					}
+					Lifecycle.WeaponRestoreActor = actor;
+					Lifecycle.WeaponRestoreMask = BlockedSlots;
+					actor->SetWeaponHideState(BlockedSlots, false);
+					Msg("* [editor-checks] requested the stock weapon restoration once for blocked slots 0x%04X of the current primary actor", BlockedSlots);
+				}
 				return false;
 			}
 			for (int key = 0; key < SDL_SCANCODE_COUNT; ++key)
@@ -508,6 +626,57 @@ namespace ViewerLifecycleDetail
 		return false;
 	}
 
+	bool AnimationStorageLifetimeProbe()
+	{
+		if (ImUtils::Viewer::ViewerSessionDetail::Manager == nullptr || ImUtils::Viewer::ViewerSessionDetail::Manager->PrimaryLevel == nullptr)
+			return false;
+		ImUtils::Viewer::CPrimaryEditorContextGuard primary;
+		bool BinderVerified = false;
+		CLevel& level = *ImUtils::Viewer::ViewerSessionDetail::Manager->PrimaryLevel;
+		for (u32 index = 0; index < level.Objects.o_count(); ++index)
+		{
+			CAI_Stalker* stalker = level.Objects.o_get_by_iterator(index)->cast_stalker();
+			if (stalker == nullptr || stalker->CObject::cast_actor() != nullptr || !stalker->g_Alive() || stalker->Visual() == nullptr)
+				continue;
+			IKinematicsAnimated* skeleton = stalker->Visual()->dcast_PKinematicsAnimated();
+			if (skeleton == nullptr)
+				continue;
+			if (!BinderVerified)
+			{
+				auto* Wrapper = dynamic_cast<CScriptBinderObjectWrapper*>(stalker->lua_game_object()->binded_object());
+				if (Wrapper != nullptr)
+				{
+					auto& Self = luabind::detail::wrap_access::ref(*Wrapper);
+					lua_State* State = Self.state();
+					if (State == nullptr || !Self.m_strong_ref.is_valid())
+						return false;
+					ai().script_engine().collect_all_garbage();
+					const int StackTop = lua_gettop(State);
+					Self.get(State);
+					const bool Alive = !lua_isnil(State, -1);
+					lua_settop(State, StackTop);
+					if (!Alive)
+						return false;
+					Wrapper->shedule_Update(1);
+					BinderVerified = true;
+					Msg("* [script-binder] Lua self survives a full collection and executes the normal update callback");
+				}
+			}
+			stalker->animation().reload();
+			xr_shared_ptr<const CStalkerAnimationData> data = stalker_animation_data_storage().object(skeleton);
+			if (data == nullptr || data->MotionSlots.size() != skeleton->LL_MotionsSlotCount())
+				return false;
+			xr_weak_ptr<const CStalkerAnimationData> observer = data;
+			stalker_animation_data_storage().clear();
+			data.reset();
+			if (observer.expired() || !BinderVerified)
+				return false;
+			Msg("* [animation-storage] registry clear preserves a live NPC's descriptor and motion-slot signatures");
+			return true;
+		}
+		return false;
+	}
+
 	bool PrimaryReady()
 	{
 		const bool ready = PrimaryAvailable(false);
@@ -516,15 +685,314 @@ namespace ViewerLifecycleDetail
 	}
 }
 
+int ImUtils::Viewer::CViewerSession::RunHudIsolationProbeNow()
+{
+	if (!IsActive() || SessionActor == nullptr || SessionHudManager == nullptr || !ViewerLifecycleDetail::PrimaryReady())
+		return -1;
+	CViewerSessionManager& manager = *ViewerSessionDetail::Manager;
+	if (!ViewerLifecycleDetail::PreparePrimaryHudItem(Lifecycle.CheckWait, Lifecycle))
+		return Lifecycle.CheckWait > 240 ? -1 : 0;
+	if (Lifecycle.OriginalDifficulty < 0)
+	{
+		Lifecycle.OriginalDifficulty = g_SingleGameDifficulty;
+		if (EngineExternal()[EEngineExternalUI::DisableHudRenderingOnMaster] && Lifecycle.OriginalDifficulty >= egdVeteran)
+			g_SingleGameDifficulty = egdNovice;
+	}
+	const auto targetPoint = [](const CObject* target)
+	{
+		Fvector point = target->Position();
+		const CAI_Stalker* stalker = const_cast<CObject*>(target)->cast_stalker();
+		if (stalker != nullptr && stalker->character_physics_support() != nullptr && stalker->character_physics_support()->movement() != nullptr)
+		{
+			const Fbox& box = const_cast<CAI_Stalker*>(stalker)->character_physics_support()->movement()->Box();
+			if (box.y2 > box.y1)
+			{
+				Fvector center;
+				box.getcenter(center);
+				point.add(center);
+				return point;
+			}
+		}
+		point.y += 0.75f;
+		return point;
+	};
+	const auto captureActor = [](CActor* actor, SViewerLifecycleTestState::SHudActorState& state)
+	{
+		if (state.Captured)
+			return;
+		state.Position = actor->Position();
+		state.Yaw = actor->cam_Active()->yaw;
+		state.Pitch = actor->cam_Active()->pitch;
+		state.Captured = true;
+	};
+	const auto aimAt = [&targetPoint](CActor* actor, CObject* target)
+	{
+		if (actor == nullptr || target == nullptr || actor->cam_Active() == nullptr)
+			return;
+		const Fvector center = targetPoint(target);
+		Fvector origin = actor->Position();
+		origin.y += actor->CameraHeight();
+		const Fvector direction = center - origin;
+		const float horizontal = sqrtf(direction.x * direction.x + direction.z * direction.z);
+		CCameraBase* camera = actor->cam_Active();
+		camera->StopLookingAtPoint();
+		camera->Set(atan2(direction.x, direction.z), -atan2(direction.y, horizontal), 0.f);
+		camera->prev_yaw = camera->yaw;
+		camera->prev_pitch = camera->pitch;
+	};
+	const auto placeActor = [&aimAt, &captureActor](CActor* actor, CObject* target, SViewerLifecycleTestState::SHudActorState& state)
+	{
+		captureActor(actor, state);
+		const Fvector offsets[] = { { 0.f, 0.f, 2.f }, { 0.f, 0.f, -2.f }, { 2.f, 0.f, 0.f }, { -2.f, 0.f, 0.f } };
+		for (const Fvector& offset : offsets)
+		{
+			Fvector position = target->Position();
+			position.add(offset);
+			actor->SetActorPosition(position);
+			aimAt(actor, target);
+			Fvector origin = actor->Position();
+			origin.y += actor->CameraHeight();
+			Fvector direction = target->Position() - origin;
+			const CAI_Stalker* stalker = target->cast_stalker();
+			if (stalker != nullptr && stalker->character_physics_support() != nullptr && stalker->character_physics_support()->movement() != nullptr)
+			{
+				Fvector center;
+				const_cast<CAI_Stalker*>(stalker)->character_physics_support()->movement()->Box().getcenter(center);
+				direction.add(center);
+			}
+			const float distance = direction.magnitude();
+			if (distance < EPS_S)
+				continue;
+			collide::rq_result result;
+			if (!actor->OwningLevel().ObjectSpace.RayPick(origin, direction.normalize(), distance, collide::rqtBoth, result, actor))
+				continue;
+			if ((!result.IsStatic() && result.GetDynamic() == target) || (result.IsStatic() && result.range >= distance - 0.05f))
+				return true;
+		}
+		return false;
+	};
+	const auto holdTarget = [](CAI_Stalker* stalker, SViewerLifecycleTestState::SHudMovementState& state)
+	{
+		if (stalker == nullptr)
+			return;
+		if (!state.Captured)
+		{
+			state.PathType = stalker->movement().path_type();
+			state.MovementType = stalker->movement().movement_type();
+			state.Enabled = stalker->movement().enabled();
+			state.Captured = true;
+		}
+		stalker->movement().enable_movement(false);
+		stalker->movement().set_movement_type(MonsterSpace::eMovementTypeStand);
+		stalker->movement().set_path_type(MovementManager::ePathTypeNoPath);
+	};
+	if (Lifecycle.CheckWait == 1)
+	{
+		CAI_Stalker* npc = nullptr;
+		float nearest = flt_max;
+		for (u32 index = 0; index < manager.PrimaryLevel->Objects.o_count(); ++index)
+		{
+			CAI_Stalker* candidate = manager.PrimaryLevel->Objects.o_get_by_iterator(index)->cast_stalker();
+			if (candidate == nullptr || candidate->CObject::cast_actor() != nullptr || !candidate->g_Alive() || candidate->ID() == manager.PrimaryActor->ID() || !pSettings->section_exist(candidate->cNameSect()))
+				continue;
+			const float distance = candidate->Position().distance_to_sqr(manager.PrimaryActor->Position());
+			if (distance < nearest)
+			{
+				npc = candidate;
+				nearest = distance;
+			}
+		}
+		if (npc != nullptr)
+		{
+			PrimaryNpcId = npc->ID();
+			xr_strcpy(Lifecycle.HudNpcSection, npc->cNameSect().c_str());
+		}
+		else
+		{
+			CPrimaryEditorContextGuard primary;
+			PrimaryTestNow("hud_spawn");
+		}
+		if (Lifecycle.HudNpcSection[0] == 0)
+			return -1;
+		if (!SpawnSectionNow(Lifecycle.HudNpcSection) || ViewerState.LastSpawnedId < 0)
+			return -1;
+		CObject* primaryObject = manager.PrimaryLevel->Objects.net_Find(PrimaryNpcId);
+		if (primaryObject == nullptr)
+			return 0;
+		{
+			CPrimaryEditorContextGuard primary;
+			holdTarget(primaryObject->cast_stalker(), Lifecycle.HudPrimaryMovement);
+			aimAt(manager.PrimaryActor, primaryObject);
+		}
+		CObject* object = SessionLevel->Objects.net_Find(ALife::_OBJECT_ID(ViewerState.LastSpawnedId));
+		if (object == nullptr)
+			return 0;
+		holdTarget(object->cast_stalker(), Lifecycle.HudViewerMovement);
+		Fvector position = object->Position();
+		position.z += 2.f;
+		SessionActor->SetActorPosition(position);
+		aimAt(SessionActor, object);
+		return 0;
+	}
+	if (PrimaryNpcId == ALife::INVALID_OBJECT_ID)
+	{
+		for (u32 index = 0; index < manager.PrimaryLevel->Objects.o_count(); ++index)
+		{
+			CAI_Stalker* candidate = manager.PrimaryLevel->Objects.o_get_by_iterator(index)->cast_stalker();
+			if (candidate == nullptr || candidate->CObject::cast_actor() != nullptr || !candidate->g_Alive() || candidate->cNameSect() != Lifecycle.HudNpcSection ||
+				candidate->Position().distance_to_sqr(manager.PrimaryActor->Position()) > 25.f || manager.PrimaryLevel->Objects.net_Find(candidate->ID()) != candidate)
+				continue;
+			PrimaryNpcId = candidate->ID();
+			break;
+		}
+		if (PrimaryNpcId == ALife::INVALID_OBJECT_ID)
+		{
+			if (Lifecycle.CheckWait % 30 == 0)
+				Msg("* [hud-isolation] waiting for the primary client NPC through the stock spawn path");
+			return Lifecycle.CheckWait > 240 ? -1 : 0;
+		}
+		if (!SpawnSectionNow(Lifecycle.HudNpcSection) || ViewerState.LastSpawnedId < 0)
+			return -1;
+	}
+	if (Lifecycle.CheckWait < 30)
+		return 0;
+	CObject* primaryObject = manager.PrimaryLevel->Objects.net_Find(PrimaryNpcId);
+	CObject* viewerObject = SessionLevel->Objects.net_Find(ALife::_OBJECT_ID(ViewerState.LastSpawnedId));
+	if (primaryObject == nullptr || viewerObject == nullptr)
+	{
+		CPrimaryEditorContextGuard primary;
+		const IClient* client = manager.PrimaryLevel->Server != nullptr ? manager.PrimaryLevel->Server->ID_to_client(ClientID(1)) : nullptr;
+		Msg("! [hud-isolation] client spawn unresolved: id=%u objects=%u viewer-id=%d client=%u local-sv=%u direct=%d client1=%p local=%d pending=%u postponed=%u visuals=%u",
+			u32(PrimaryNpcId), manager.PrimaryLevel->Objects.o_count(), ViewerState.LastSpawnedId, manager.PrimaryLevel->GetClientID().value(),
+			manager.PrimaryLevel->game != nullptr ? manager.PrimaryLevel->game->local_svdpnid.value() : 0, manager.PrimaryLevel->UseDirectConnection(), client,
+			client != nullptr && client->flags.bLocal, manager.PrimaryLevel->PendingSpawnID, u32(manager.PrimaryLevel->m_postponedPackets.size()), u32(manager.PrimaryLevel->m_PendingSpawnVisuals.size()));
+		for (u32 index = 0; index < manager.PrimaryLevel->Objects.o_count(); ++index)
+		{
+			CObject* candidate = manager.PrimaryLevel->Objects.o_get_by_iterator(index);
+			if (0 != _stricmp(candidate->cNameSect().c_str(), Lifecycle.HudNpcSection))
+				continue;
+			Msg("! [hud-isolation] candidate level=%p object=%p class-stalker=%p id=%u registered=%p distance=%.3f", manager.PrimaryLevel, candidate, candidate->cast_stalker(), candidate->ID(),
+				manager.PrimaryLevel->Objects.net_Find(candidate->ID()), candidate->Position().distance_to(manager.PrimaryActor->Position()));
+		}
+		return -1;
+	}
+	{
+		CPrimaryEditorContextGuard primary;
+		const SLevelServices& services = manager.PrimaryLevel->Services;
+		if (g_pGameLevel != manager.PrimaryLevel || g_actor != manager.PrimaryActor || g_ai_space != services.AI || GetCurrentPhysicsWorld() != services.Physics ||
+			g_SpatialSpace != services.Spatial || g_SpatialSpacePhysic != services.SpatialPhysic || g_pGamePersistent->pEnvironment != services.Environment ||
+			g_hud != manager.PrimaryHud || g_pGameCustom != manager.PrimaryGameUI)
+		{
+			Msg("! [primary-context] level=%p/%p actor=%p/%p ai=%p/%p physics=%p/%p spatial=%p/%p environment=%p/%p hud=%p/%p ui=%p/%p",
+				g_pGameLevel, manager.PrimaryLevel, g_actor, manager.PrimaryActor, g_ai_space, services.AI, GetCurrentPhysicsWorld(), services.Physics,
+				g_SpatialSpace, services.Spatial, g_pGamePersistent->pEnvironment, services.Environment, g_hud, manager.PrimaryHud, g_pGameCustom, manager.PrimaryGameUI);
+			return -1;
+		}
+		holdTarget(primaryObject->cast_stalker(), Lifecycle.HudPrimaryMovement);
+		placeActor(manager.PrimaryActor, primaryObject, Lifecycle.HudPrimaryActor);
+	}
+	holdTarget(viewerObject->cast_stalker(), Lifecycle.HudViewerMovement);
+	placeActor(SessionActor, viewerObject, Lifecycle.HudViewerActor);
+	if (Lifecycle.CheckWait == 30 || Lifecycle.CheckWait % 60 == 0)
+	{
+		const Fvector primaryCamera = manager.PrimaryActor->cam_Active()->Position();
+		Fvector center;
+		primaryObject->Center(center);
+		const Fvector primaryTargetDirection = center - primaryCamera;
+		Msg("* [hud-isolation] primary-object id=%u visible=%d remote=%d enabled=%d center=[%.3f %.3f %.3f] camera=[%.3f %.3f %.3f] target-direction=[%.3f %.3f %.3f]",
+			u32(PrimaryNpcId), primaryObject->getVisible(), primaryObject->Remote(), primaryObject->getEnabled(), VPUSH(center), VPUSH(primaryCamera), VPUSH(primaryTargetDirection));
+	}
+
+	auto& primaryHud = *static_cast<CHUDManager*>(manager.PrimaryHud);
+	collide::rq_result& primaryQuery = primaryHud.GetCurrentRayQuery();
+	const CObject* primaryTarget = primaryQuery.valid() && !primaryQuery.IsStatic() ? primaryQuery.GetDynamic() : nullptr;
+	collide::rq_result& viewerQuery = SessionHudManager->GetCurrentRayQuery();
+	const CObject* viewerTarget = viewerQuery.valid() && !viewerQuery.IsStatic() ? viewerQuery.GetDynamic() : nullptr;
+	const bool primaryValid = primaryTarget != nullptr && primaryTarget->ID() == PrimaryNpcId && manager.PrimaryLevel->Objects.net_Find(primaryTarget->ID()) == primaryTarget;
+	const bool viewerValid = viewerTarget != nullptr && viewerTarget->ID() == ALife::_OBJECT_ID(ViewerState.LastSpawnedId) && SessionLevel->Objects.net_Find(viewerTarget->ID()) == viewerTarget;
+	if (!primaryValid || !viewerValid)
+	{
+		if (Lifecycle.CheckWait % 60 == 0)
+			Msg("! [hud-isolation] waiting primary=%p/%u viewer=%p/%d", primaryTarget, primaryTarget != nullptr ? u32(primaryTarget->ID()) : 0, viewerTarget, ViewerState.LastSpawnedId);
+		return Lifecycle.CheckWait > 240 ? -1 : 0;
+	}
+	const u32 pendingFonts = UI().Font().PendingStringCountForTest();
+	Msg("* [hud-isolation] target-state primary-visible=%d viewer-visible=%d primary-owner=%p viewer-owner=%p primary-inventory=%p viewer-inventory=%p flags=%08X",
+		primaryTarget->getVisible(), viewerTarget->getVisible(), const_cast<CObject*>(primaryTarget)->cast_entity_alive(), const_cast<CObject*>(viewerTarget)->cast_entity_alive(), const_cast<CObject*>(primaryTarget)->cast_inventory_owner(), const_cast<CObject*>(viewerTarget)->cast_inventory_owner(), psHUD_Flags.flags);
+	if (SessionPlayerHud == manager.PrimaryPlayerHud || g_player_hud != SessionPlayerHud || SessionHudManager == manager.PrimaryHud ||
+		SessionGameUI == manager.PrimaryGameUI || !Lifecycle.FontIsolationVerified || primaryHud.TestTextTarget() != PrimaryNpcId || SessionHudManager->TestTextTarget() != ALife::_OBJECT_ID(ViewerState.LastSpawnedId))
+	{
+		Msg("! [hud-isolation] wrong owner primary-player-hud=%p viewer-player-hud=%p active-player-hud=%p primary-hud=%p viewer-hud=%p primary-ui=%p viewer-ui=%p pending-fonts=%u primary-text=%u viewer-text=%u",
+			manager.PrimaryPlayerHud, SessionPlayerHud, g_player_hud, manager.PrimaryHud, SessionHudManager, manager.PrimaryGameUI, SessionGameUI, pendingFonts, primaryHud.TestTextTarget(), SessionHudManager->TestTextTarget());
+		for (const auto& [name, font] : UI().Font().Fonts)
+		{
+			if (font->PendingStringCountForTest() != 0)
+				Msg("! [hud-isolation] pending font '%s' count=%u", name.c_str(), font->PendingStringCountForTest());
+		}
+		return -1;
+	}
+	Msg("* [hud-isolation] PASS primary-target=%u viewer-target=%u independent cameras, ray queries, player HUDs and font flush", u32(PrimaryNpcId), ViewerState.LastSpawnedId);
+	return 1;
+}
+
+void ImUtils::Viewer::CViewerSession::RestoreHudProbeState()
+{
+	if (Lifecycle.OriginalDifficulty >= 0)
+		g_SingleGameDifficulty = static_cast<ESingleGameDifficulty>(Lifecycle.OriginalDifficulty);
+	const auto restore = [](CObject* object, SViewerLifecycleTestState::SHudMovementState& state)
+	{
+		if (state.Captured && object != nullptr && object->cast_stalker() != nullptr)
+		{
+			CAI_Stalker& stalker = *object->cast_stalker();
+			stalker.movement().set_path_type(static_cast<MovementManager::EPathType>(state.PathType));
+			stalker.movement().set_movement_type(static_cast<MonsterSpace::EMovementType>(state.MovementType));
+			stalker.movement().enable_movement(state.Enabled);
+			stalker.movement().update(0);
+		}
+		state = {};
+	};
+	const auto restoreActor = [](CActor* actor, SViewerLifecycleTestState::SHudActorState& state)
+	{
+		if (state.Captured && actor != nullptr && actor->cam_Active() != nullptr)
+		{
+			actor->SetActorPosition(state.Position);
+			actor->cam_Active()->Set(state.Yaw, state.Pitch, 0.f);
+			actor->cam_Active()->prev_yaw = state.Yaw;
+			actor->cam_Active()->prev_pitch = state.Pitch;
+		}
+		state = {};
+	};
+	if (ViewerSessionDetail::Manager != nullptr && ViewerSessionDetail::Manager->PrimaryLevel != nullptr)
+	{
+		CPrimaryEditorContextGuard primary;
+		if (Lifecycle.WeaponRestoreMask != 0 && ViewerSessionDetail::Manager->PrimaryActor == Lifecycle.WeaponRestoreActor && Lifecycle.WeaponRestoreActor != nullptr)
+		{
+			Lifecycle.WeaponRestoreActor->SetWeaponHideState(Lifecycle.WeaponRestoreMask, true);
+			Msg("* [editor-checks] restored the primary actor's original blocked-slot mask 0x%04X", Lifecycle.WeaponRestoreMask);
+		}
+		Lifecycle.WeaponRestoreMask = 0;
+		Lifecycle.WeaponRestoreActor = nullptr;
+		restore(ViewerSessionDetail::Manager->PrimaryLevel->Objects.net_Find(PrimaryNpcId), Lifecycle.HudPrimaryMovement);
+		restoreActor(ViewerSessionDetail::Manager->PrimaryActor, Lifecycle.HudPrimaryActor);
+	}
+	if (SessionLevel != nullptr)
+	{
+		CLevelSlotGuard guard(this, SessionLevel, ViewerState.Primary);
+		restore(SessionLevel->Objects.net_Find(ALife::_OBJECT_ID(ViewerState.LastSpawnedId)), Lifecycle.HudViewerMovement);
+		restoreActor(SessionActor, Lifecycle.HudViewerActor);
+	}
+	Lifecycle.OriginalDifficulty = -1;
+}
+
 void ImUtils::Viewer::CViewerSession::StartLifecycleTest(const char* args)
 {
 	string64 mode = {};
 	string64 saveName = {};
 	string64 editor = {};
 	if (SimulationStress.Active || Lifecycle.Active || PatrolSoak.Active || args == nullptr || sscanf(args, "%63s %63s %63s", mode, saveName, editor) < 2 ||
-		(0 != _stricmp(mode, "viewer_first") && 0 != _stricmp(mode, "in_game")))
+		(0 != _stricmp(mode, "viewer_first") && 0 != _stricmp(mode, "in_game") && 0 != _stricmp(mode, "menu_only")))
 	{
-		Msg("! viewer_lifecycle_test <viewer_first|in_game> <save_name> [sandbox|ogf|material|particle|ai]");
+		Msg("! viewer_lifecycle_test <viewer_first|in_game|menu_only> <save_name> [sandbox|ogf|material|particle|ai]");
 		return;
 	}
 	if (!CSavedGameWrapper::saved_game_exist(saveName) || !CSavedGameWrapper::valid_saved_game(saveName))
@@ -536,7 +1004,8 @@ void ImUtils::Viewer::CViewerSession::StartLifecycleTest(const char* args)
 	Lifecycle = {};
 	Lifecycle.MenuWasActive = g_pGamePersistent->m_pMainMenu != nullptr && g_pGamePersistent->m_pMainMenu->IsActive();
 	Lifecycle.Active = true;
-	Lifecycle.ViewerFirst = 0 == _stricmp(mode, "viewer_first");
+	Lifecycle.MenuOnly = 0 == _stricmp(mode, "menu_only");
+	Lifecycle.ViewerFirst = Lifecycle.MenuOnly || 0 == _stricmp(mode, "viewer_first");
 	Lifecycle.SingleEditor = editor[0] != 0;
 	xr_strcpy(Lifecycle.SaveName, saveName);
 	if (Lifecycle.SingleEditor)
@@ -581,6 +1050,7 @@ void ImUtils::Viewer::CViewerSession::SetLifecycleStage(SViewerLifecycleTestStat
 void ImUtils::Viewer::CViewerSession::FinishLifecycleTest(bool passed, const char* reason)
 {
 	ViewerLifecycleDetail::CloseToolWindows();
+	RestoreHudProbeState();
 	if (Lifecycle.PrimaryInspectorHud != nullptr)
 	{
 		if (ViewerSessionDetail::Manager != nullptr && ViewerSessionDetail::Manager->PrimaryHud == Lifecycle.PrimaryInspectorHud)
@@ -774,10 +1244,16 @@ void ImUtils::Viewer::CViewerSession::TickLifecycleTest()
 		}
 		if (Lifecycle.EditorStarted && (Lifecycle.SingleEditor || Lifecycle.EditorIndex >= int(std::size(ViewerLifecycleDetail::EditorNames))))
 		{
-			FinishLifecycleTest(true, EngineExternal().CallOfPripyatMode() ? "editor and tool UI, save/load, Jupiter save/reload and Pripyat transition passed" : "editor and tool UI plus platform save/load passed");
+			FinishLifecycleTest(true, Lifecycle.MenuOnly ? "editor and tool UI from the main menu passed" :
+				EngineExternal().CallOfPripyatMode() ? "editor and tool UI, save/load, Jupiter save/reload and Pripyat transition passed" : "editor and tool UI plus platform save/load passed");
 			return;
 		}
+		if (Lifecycle.ViewerFirst && !Lifecycle.SingleEditor && Lifecycle.EditorIndex == 0)
+		{
+			++Lifecycle.EditorIndex;
+		}
 		Lifecycle.ExpectedEditor = ViewerLifecycleDetail::EditorKinds[Lifecycle.EditorIndex];
+		Msg("* [lifecycle] next editor=%s index=%d", ViewerLifecycleDetail::EditorNames[Lifecycle.EditorIndex], Lifecycle.EditorIndex);
 		string128 command;
 		xr_sprintf(command, "viewer_editor %s on", ViewerLifecycleDetail::EditorNames[Lifecycle.EditorIndex++]);
 		Console->Execute(command);

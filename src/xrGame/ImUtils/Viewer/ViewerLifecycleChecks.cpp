@@ -23,7 +23,8 @@ namespace ViewerLifecycleDetail
 {
 	const char* EditorName(ImUtils::Viewer::EViewerEditorKind kind);
 	bool PrimaryReady();
-	bool PreparePrimaryHudItem(u32 Wait);
+	bool PreparePrimaryHudItem(u32 Wait, ImUtils::Viewer::SViewerLifecycleTestState& Lifecycle);
+	bool AnimationStorageLifetimeProbe();
 }
 
 namespace ImUtils::Viewer
@@ -108,6 +109,8 @@ namespace ImUtils::Viewer
 				passed &= ViewerState.LastSpawnedId >= 0 && GetLevel()->Objects.net_Find(ALife::_OBJECT_ID(ViewerState.LastSpawnedId)) != nullptr;
 				break;
 			}
+			if (passed && (SceneRenderer() == nullptr || !SceneRenderer()->ValidateStaticLightingForTest()))
+				return;
 			if (!passed)
 			{
 				if (Lifecycle.CheckWait > 120 && (Lifecycle.ExpectedEditor == EViewerEditorKind::OgfPreview || Lifecycle.ExpectedEditor == EViewerEditorKind::MaterialEditor))
@@ -318,12 +321,15 @@ namespace ImUtils::Viewer
 					Lifecycle.CheckWait = 0;
 					break;
 				}
-				if (!ViewerLifecycleDetail::PreparePrimaryHudItem(Lifecycle.CheckWait))
+				if (!ViewerLifecycleDetail::PreparePrimaryHudItem(Lifecycle.CheckWait, Lifecycle))
 					return;
 				const ImGuiViewport* viewport = ImGui::GetMainViewport();
-				const float editorWidth = std::max(260.f, viewport->Size.x * 0.25f - 60.f);
-				ImGui::SetWindowPos("OMF Editor##ToolsInGameImGui", ImVec2(viewport->Size.x - editorWidth - 20.f, 40.f), ImGuiCond_Always);
-				ImGui::SetWindowSize("OMF Editor##ToolsInGameImGui", ImVec2(editorWidth, viewport->Size.y - 80.f), ImGuiCond_Always);
+				const ImVec2 available = ImGui::GetIO().DisplaySize;
+				const float editorWidth = std::min(std::max(260.f, available.x * 0.25f - 60.f), std::max(260.f, available.x - 40.f));
+				const float editorHeight = std::max(240.f, available.y - 80.f);
+				Msg("* [editor-checks] OMF display=[%.1f %.1f] viewport=[%.1f %.1f %.1f %.1f]", available.x, available.y, viewport->Pos.x, viewport->Pos.y, viewport->Size.x, viewport->Size.y);
+				ImGui::SetWindowPos("OMF Editor##ToolsInGameImGui", ImVec2(viewport->Pos.x + available.x - editorWidth - 20.f, viewport->Pos.y + 40.f), ImGuiCond_Always);
+				ImGui::SetWindowSize("OMF Editor##ToolsInGameImGui", ImVec2(editorWidth, editorHeight), ImGuiCond_Always);
 				Engine.External.EditorStates[static_cast<u8>(EditorUI::Tools_OMFEditor)] = true;
 				UiProbeStart("Select HUD motion", "OMF Editor##ToolsInGameImGui");
 				Lifecycle.CheckIndex = 14;
@@ -345,7 +351,7 @@ namespace ImUtils::Viewer
 		case 15:
 			if (!Lifecycle.Ui.Activated)
 				return;
-			UiProbeStart("Reset motion");
+			UiProbeStart("Reset motion", "OMF Editor##ToolsInGameImGui");
 			Lifecycle.CheckIndex = 7;
 			Lifecycle.CheckWait = 0;
 			break;
@@ -358,7 +364,7 @@ namespace ImUtils::Viewer
 				return;
 			}
 			Msg("* [editor-checks] OMF reset UI passed with a parallel viewer active");
-			UiProbeStart("Idle");
+			UiProbeStart("Idle", "OMF Editor##ToolsInGameImGui");
 			Lifecycle.CheckIndex = 13;
 			Lifecycle.CheckWait = 0;
 			break;
@@ -410,16 +416,17 @@ namespace ImUtils::Viewer
 			Lifecycle.PrimaryInspectorSceneFlags = primaryInspector->m_flags;
 			Lifecycle.PrimaryInspectorZoneFlags = primaryInspector->m_zone_flags;
 			Lifecycle.PrimaryInspectorWindowOpen = Engine.External.EditorStates[static_cast<u8>(EditorUI::LevelInspector)];
-			primaryInspector->m_flags.set(LevelInspector::ESF_DRAW_ZONES, true);
+			primaryInspector->m_flags.set(LevelInspector::ESF_DRAW_ZONES | LevelInspector::ESF_DRAW_SPATIAL_SPACE, true);
 			primaryInspector->m_zone_flags.set(LevelInspector::EZI_RESTR | LevelInspector::EZI_SMART_TERRAIN, true);
+			primaryInspector->TestSpatialTreeNodesSubmitted = 0;
 			const u32 requiredZones = LevelInspector::EZI_RESTR | LevelInspector::EZI_SMART_TERRAIN;
-			const u32 expectedPrimaryScene = Lifecycle.PrimaryInspectorSceneFlags.flags | LevelInspector::ESF_DRAW_ZONES;
+			const u32 expectedPrimaryScene = Lifecycle.PrimaryInspectorSceneFlags.flags | LevelInspector::ESF_DRAW_ZONES | LevelInspector::ESF_DRAW_SPATIAL_SPACE;
 			const u32 expectedPrimaryZones = Lifecycle.PrimaryInspectorZoneFlags.flags | requiredZones;
-			if (!SetInspectorNow("space_restrictors", true) || !SetInspectorNow("smart_terrain", true) ||
+			if (!SetInspectorNow("space_restrictors", true) || !SetInspectorNow("smart_terrain", true) || !SetInspectorNow("spatial_tree", true) ||
 				!ViewerState.InspectorSceneFlags.test(LevelInspector::ESF_DRAW_ZONES) || !ViewerState.InspectorZoneFlags.test(requiredZones) ||
 				primaryInspector->m_flags.flags != expectedPrimaryScene || primaryInspector->m_zone_flags.flags != expectedPrimaryZones)
 			{
-				fail("viewer zone API changed the primary inspector or did not enable the complete zone state");
+				fail("viewer zone/spatial API changed the primary inspector or did not enable the complete state");
 				return;
 			}
 			Engine.External.EditorStates[static_cast<u8>(EditorUI::LevelInspector)] = true;
@@ -438,17 +445,21 @@ namespace ImUtils::Viewer
 			const ImGuiWindow* primaryWindow = ImGui::GetCurrentContext() != nullptr ? ImGui::FindWindowByName("Level Inspector") : nullptr;
 			if (SessionInspector == nullptr || primaryWindow == nullptr || !primaryWindow->WasActive)
 				return;
+			if (primaryInspector->TestSpatialTreeNodesSubmitted == 0 || SessionInspector->TestSpatialTreeNodesSubmitted == 0)
+				return;
 			const u32 requiredZones = LevelInspector::EZI_RESTR | LevelInspector::EZI_SMART_TERRAIN;
-			if (!primaryInspector->m_flags.test(LevelInspector::ESF_DRAW_ZONES) || !primaryInspector->m_zone_flags.test(requiredZones) ||
-				!ViewerState.InspectorSceneFlags.test(LevelInspector::ESF_DRAW_ZONES) || !ViewerState.InspectorZoneFlags.test(requiredZones) ||
-				!SessionInspector->m_flags.test(LevelInspector::ESF_DRAW_ZONES) || !SessionInspector->m_zone_flags.test(requiredZones) ||
+			if (!primaryInspector->m_flags.is(LevelInspector::ESF_DRAW_ZONES | LevelInspector::ESF_DRAW_SPATIAL_SPACE) || !primaryInspector->m_zone_flags.is(requiredZones) ||
+				!ViewerState.InspectorSceneFlags.is(LevelInspector::ESF_DRAW_ZONES | LevelInspector::ESF_DRAW_SPATIAL_SPACE) || !ViewerState.InspectorZoneFlags.is(requiredZones) ||
+				!SessionInspector->m_flags.is(LevelInspector::ESF_DRAW_ZONES | LevelInspector::ESF_DRAW_SPATIAL_SPACE) || !SessionInspector->m_zone_flags.is(requiredZones) ||
 				SessionInspector == primaryInspector || SessionInspector->EditorUI)
 			{
-				fail("simultaneous primary and viewer zone rendering is not independently owned");
+				fail("simultaneous primary and viewer zone/spatial rendering is not independently owned");
 				return;
 			}
-			Msg("* [inspector-isolation] primary and '%s' rendered Zones + Restrictors + Smart terrains simultaneously", ViewerLifecycleDetail::EditorName(Lifecycle.ExpectedEditor));
+			Msg("* [inspector-isolation] primary and '%s' rendered zones and spatial trees simultaneously: primary=%u viewer=%u", ViewerLifecycleDetail::EditorName(Lifecycle.ExpectedEditor),
+				primaryInspector->TestSpatialTreeNodesSubmitted, SessionInspector->TestSpatialTreeNodesSubmitted);
 			primaryInspector->m_zone_flags.set(LevelInspector::EZI_RESTR, false);
+			primaryInspector->m_flags.set(LevelInspector::ESF_DRAW_SPATIAL_SPACE, false);
 			Lifecycle.CheckIndex = 17;
 			Lifecycle.CheckWait = 0;
 			break;
@@ -458,7 +469,8 @@ namespace ImUtils::Viewer
 			LevelInspector* primaryInspector = Lifecycle.PrimaryInspectorHud != nullptr ? &static_cast<CHUDManager*>(Lifecycle.PrimaryInspectorHud)->world_prims : nullptr;
 			const u32 requiredZones = LevelInspector::EZI_RESTR | LevelInspector::EZI_SMART_TERRAIN;
 			if (primaryInspector == nullptr || primaryInspector->m_zone_flags.test(LevelInspector::EZI_RESTR) || !primaryInspector->m_zone_flags.test(LevelInspector::EZI_SMART_TERRAIN) ||
-				!ViewerState.InspectorZoneFlags.test(requiredZones))
+				primaryInspector->m_flags.test(LevelInspector::ESF_DRAW_SPATIAL_SPACE) || !ViewerState.InspectorSceneFlags.test(LevelInspector::ESF_DRAW_SPATIAL_SPACE) ||
+				SessionInspector == nullptr || !SessionInspector->m_flags.test(LevelInspector::ESF_DRAW_SPATIAL_SPACE) || !ViewerState.InspectorZoneFlags.test(requiredZones))
 			{
 				fail("disabling a primary inspector zone changed the wrong session");
 				return;
@@ -480,6 +492,27 @@ namespace ImUtils::Viewer
 				return;
 			}
 			Msg("* [inspector-isolation] PASS editor=%s: stock rendering, opposite toggles, primary UI and independent reset", ViewerLifecycleDetail::EditorName(Lifecycle.ExpectedEditor));
+			Lifecycle.CheckIndex = 18;
+			Lifecycle.CheckWait = 0;
+			break;
+		}
+		case 18:
+		{
+			if (Lifecycle.ExpectedEditor != EViewerEditorKind::LevelSandbox)
+			{
+				Lifecycle.CheckIndex = 9;
+				Lifecycle.CheckWait = 0;
+				break;
+			}
+			const int result = RunHudIsolationProbeNow();
+			if (result == 0)
+				return;
+			if (result != 1)
+			{
+				fail("simultaneous primary and viewer HUD/crosshair state is not independently owned");
+				return;
+			}
+			RestoreHudProbeState();
 			Lifecycle.CheckIndex = 9;
 			Lifecycle.CheckWait = 0;
 			break;
@@ -500,7 +533,17 @@ namespace ImUtils::Viewer
 		case 10:
 			Msg("* [editor-checks] PASS editor=%s", ViewerLifecycleDetail::EditorName(Lifecycle.ExpectedEditor));
 			Lifecycle.InitialEditorChecksDone = true;
-			if (!ViewerLifecycleDetail::PrimaryReady())
+			if (!Lifecycle.MenuOnly && ViewerLifecycleDetail::PrimaryReady() && !ViewerLifecycleDetail::AnimationStorageLifetimeProbe())
+			{
+				fail("live stalker animation storage did not survive registry cleanup");
+				return;
+			}
+			if (Lifecycle.MenuOnly)
+			{
+				Lifecycle.OtherEditorsPending = false;
+				SetLifecycleStage(SViewerLifecycleTestState::EStage::NextEditor);
+			}
+			else if (!ViewerLifecycleDetail::PrimaryReady())
 			{
 				Lifecycle.OtherEditorsPending = true;
 				SetLifecycleStage(SViewerLifecycleTestState::EStage::StartPrimary);

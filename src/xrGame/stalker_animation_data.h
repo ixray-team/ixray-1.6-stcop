@@ -27,6 +27,7 @@ public:
 	// Это уродство - следствие того, что у меня нет на руках фулл анимсета горения
 	// Как будет у меня это - переделаю
 	MotionID TempBurningAnimation;
+	xr_vector<shared_motions> MotionSlots;
 
 public:
 	CStalkerAnimationData	(IKinematicsAnimated *skeleton_animated);

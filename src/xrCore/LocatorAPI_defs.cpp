@@ -99,6 +99,16 @@ void FS_Path::_set(const char* add)
 	m_Path			= NewPath;
 }
 
+void FS_Path::SetAdd(const char* add)
+{
+	_set(add != nullptr ? add : "");
+	if (add == nullptr)
+	{
+		m_Retired.push_back(m_Add);
+		m_Add = nullptr;
+	}
+}
+
 void FS_Path::_set_root(const char* root)
 {
 	string_path		temp;

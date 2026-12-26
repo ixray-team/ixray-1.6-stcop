@@ -2,6 +2,7 @@
 
 #include "GameTaskDefs.h"
 #include "object_interfaces.h"
+#include <atomic>
 
 class CGameTaskWrapper;
 class CGameTask;
@@ -11,7 +12,7 @@ class SGameTaskObjective;
 class CGameTaskManager
 {
 	CGameTaskWrapper*		m_gametasks_wrapper;
-	vGameTasks*				m_gametasks;
+	std::atomic<vGameTasks*> m_gametasks;
 	enum		{
 		eChanged	= (1<<0),
 		eMultipleTasks = (1 << 1),
@@ -50,7 +51,8 @@ public:
 	u32						GetTaskCount					(ETaskState state, ETaskType type = eTaskTypeStoryline);
 	void					MapLocationRelcase				(CMapLocation* ml);
 
-	void					ResetStorage					() {m_gametasks = NULL;};
+	void					ResetStorage					();
+	void					ReleaseStorage					();
 	void					DumpTasks						();
 
 	static void script_register(lua_State* pState);

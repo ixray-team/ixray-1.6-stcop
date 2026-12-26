@@ -106,12 +106,7 @@ void CRender::level_Load(IReader* fs)
 	}
 
 	// Components
-	if (LightingModeIsStaticRender())
-	{
-		L_Projector = new CLightProjector();
-		L_Shadows = new CLightShadows();
-		L_Glows = new CGlowManager();
-	}
+	EnsureStaticLightingResources();
 	Wallmarks					= new CWallmarksEngine	();
 	Details						= new CDetailManager	();
 

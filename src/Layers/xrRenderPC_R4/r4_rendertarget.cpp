@@ -512,6 +512,8 @@ CRenderTarget::CRenderTarget()
 	param_color_map_interpolate = 1.0f;
 
 	dxRenderDeviceRender::Instance().Resources->Evict();
+	if (RImplementation.IsSecondaryScene)
+		SceneDepth.create("$user$scene_depth", RCache.get_target_width(), RCache.get_target_height(), RDepth->GetSurface()->GetFormat());
 
 	// Editors always render the deferred path, so they need the full target set
 	if (LightingModeIsStaticRender())

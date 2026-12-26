@@ -44,6 +44,7 @@ extern ENGINE_API ref_light precache_light;
 #include "../../../xrEngine/EngineAPI.h"
 #include "../../../xrEngine/Engine.h"
 #include "../../../xrEngine/device.h"
+#include "../../../xrEngine/FontManager.h"
 #include "../../../xrEngine/ImGuiManager.h"
 #include "../../../xrEngine/std_classes.h"
 #include "../../../xrEngine/CameraManager.h"
@@ -292,6 +293,11 @@ void RenderParallelPass(CLevel* level)
 		psDeviceFlags.flags = (psDeviceFlags.flags & ~mask) | (state.RenderPassFlags.flags & mask);
 	}
 
+	if (!session->SceneRenderer()->begin_scene_render())
+	{
+		Msg("! Level viewer: scene depth target is unavailable");
+		return;
+	}
 	try
 	{
 		Render->set_wireframe_mode(u32(state.WireframeMode), u16(state.WireframeObjectId));
@@ -332,14 +338,36 @@ void RenderParallelPass(CLevel* level)
 			inspector.OnRender();
 		}
 		if (level->HasLevelResource(ELevelResource::Hud))
+			Render->set_scene_render_target();
+		else
+			Render->set_scene_overlay_target();
+		UI().RenderFont();
+		if (level->HasLevelResource(ELevelResource::Hud))
 			session->Renderer.ResolveFromSceneTexture(Render->get_scene_ui_color());
 		else
 			session->Renderer.ResolveFromSceneTexture(Render->get_scene_color());
+#if defined(IXRAY_UNIT_TEST)
+		if (session->Lifecycle.CheckIndex == 18 && !session->Lifecycle.HudIsolationScreenshot && session->SessionHudManager != nullptr)
+		{
+			collide::rq_result& query = session->SessionHudManager->GetCurrentRayQuery();
+			IRHIShaderResourceView* view = Render->get_scene_ui_color();
+			if (query.valid() && !query.IsStatic())
+				session->Lifecycle.FontIsolationVerified = UI().Font().PendingStringCountForTest() == 0 && session->SessionHudManager->TestTextTarget() == ALife::_OBJECT_ID(session->ViewerState.LastSpawnedId);
+			if (query.valid() && !query.IsStatic() && view != nullptr && view->GetSurface() != nullptr)
+			{
+				session->Renderer.DumpSurfaceToBmp(view->GetSurface(), "viewer_hud_isolation.bmp");
+				Console->Execute("viewer_dumptargets");
+				Console->Execute("viewer_ground_dump");
+				session->Lifecycle.HudIsolationScreenshot = true;
+			}
+		}
+#endif
 	}
 	catch (...)
 	{
 		Msg("! [sandbox] parallel render pass faulted");
 	}
+	session->SceneRenderer()->end_scene_render();
 	psDeviceFlags = savedDeviceFlags;
 
 	if (envDesc != nullptr)
@@ -485,6 +513,42 @@ namespace ViewerSessionDetail
 	CViewerSessionManager* Manager = nullptr;
 	xr_unique_ptr<CViewerSessionManager> ManagerOwner;
 	bool AutorunProbed = false;
+
+	void RunPrimaryContext(const xr_delegate<void()>& work);
+
+	CLevel* PrimaryLevelForContext()
+	{
+		return Manager != nullptr && Manager->PrimaryLevel != nullptr && !Manager->PrimaryLevel->IsParallel() ? Manager->PrimaryLevel : nullptr;
+	}
+
+	void CapturePrimaryServices(CLevel& level, CActor* actor, player_hud* playerHud, CCustomHUD* hud, IGame_CustomUI* gameUI)
+	{
+		SLevelServices& services = level.Services;
+		services.Actor = actor;
+		services.AI = g_ai_space != nullptr ? g_ai_space : services.AI;
+		services.ScriptEngine = g_pScriptEngine != nullptr ? g_pScriptEngine : services.AI != nullptr ? services.AI->get_script_engine() : nullptr;
+		services.Physics = GetCurrentPhysicsWorld();
+		services.Environment = g_pGamePersistent->pEnvironment;
+		services.Renderer = Render;
+		services.Spatial = g_SpatialSpace;
+		services.SpatialPhysic = g_SpatialSpacePhysic;
+		services.HudFlags = psHUD_Flags;
+		services.PlayerHud = playerHud;
+		services.Hud = hud;
+		services.GameUI = gameUI;
+		level.ObjectSpace.SetSpatialDatabases(services.Spatial, services.SpatialPhysic);
+		level.ContextDispatcher.bind(&RunPrimaryContext);
+		if (Manager != nullptr && Manager->PrimaryLevel == &level)
+		{
+			Manager->PrimaryActor = actor;
+			Manager->PrimaryPlayerHud = playerHud;
+			Manager->PrimaryHud = hud;
+			Manager->PrimaryGameUI = gameUI;
+			Manager->PrimaryGameParams = g_pGamePersistent->m_game_params;
+			if (services.AI != nullptr)
+				Manager->PrimaryAiSpace = services.AI;
+		}
+	}
 }
 
 void SetViewerSessionManager(CViewerSessionManager& manager)
@@ -524,12 +588,7 @@ CViewerSession& EnsureViewerSession(u32 index)
 	if (g_pGameLevel != nullptr && !g_pGameLevel->IsParallel())
 	{
 		manager.PrimaryLevel = static_cast<CLevel*>(g_pGameLevel);
-		manager.PrimaryActor = g_actor;
-		manager.PrimaryPlayerHud = g_player_hud;
-		manager.PrimaryHud = g_hud;
-		manager.PrimaryGameUI = g_pGameCustom;
-		manager.PrimaryLevel->Services.Hud = g_hud;
-		manager.PrimaryLevel->Services.GameUI = g_pGameCustom;
+		ViewerSessionDetail::CapturePrimaryServices(*manager.PrimaryLevel, g_actor, g_player_hud, g_hud, g_pGameCustom);
 	}
 	if (manager.PrimaryAiSpace == nullptr)
 	{
@@ -548,20 +607,19 @@ void RestoreViewerPrimaryContext()
 	CViewerSessionManager* manager = ViewerSessionDetail::Manager;
 	if (manager == nullptr || !manager->Accessed)
 		return;
+	if (g_pGameLevel != nullptr && g_pGameLevel->IsParallel())
+		return;
 	if (g_pGameLevel != nullptr && !g_pGameLevel->IsParallel())
 	{
 		manager->PrimaryLevel = static_cast<CLevel*>(g_pGameLevel);
-		manager->PrimaryActor = g_actor;
-		manager->PrimaryPlayerHud = g_player_hud;
-		manager->PrimaryHud = g_hud;
-		manager->PrimaryGameUI = g_pGameCustom;
-		manager->PrimaryLevel->Services.Hud = g_hud;
-		manager->PrimaryLevel->Services.GameUI = g_pGameCustom;
-		if (g_pGameLevel->Services.AI != nullptr)
-			manager->PrimaryAiSpace = g_pGameLevel->Services.AI;
+		if (manager->PrimaryPlayerHud == nullptr)
+			manager->PrimaryPlayerHud = g_player_hud;
+		ViewerSessionDetail::CapturePrimaryServices(*manager->PrimaryLevel, g_actor, manager->PrimaryPlayerHud, g_hud, g_pGameCustom);
 	}
 	g_hud = manager->PrimaryHud;
 	g_pGameCustom = manager->PrimaryGameUI;
+	if (manager->PrimaryLevel != nullptr && !manager->PrimaryLevel->IsParallel())
+		g_player_hud = manager->PrimaryPlayerHud;
 	if (manager->PrimaryAiSpace == nullptr)
 		return;
 	g_ai_space = manager->PrimaryAiSpace;
@@ -618,9 +676,10 @@ bool& ViewerWindowWasVisible()
 CLevelSlotGuard::CLevelSlotGuard(CViewerSession* session, CLevel* level, bool primary, bool lockScheduler) :
 	ContextGuard(lockScheduler ? &Engine.Sheduler.UpdateMutex() : nullptr)
 {
-	Active = !primary && level != nullptr;
+	Active = !primary && level != nullptr && (session != nullptr || g_pGameLevel != level);
 	if (!Active)
 		return;
+	SlotLevel = level;
 	FS_Path* levelAlias = FS.get_path("$level$");
 	PrevLevelAliasHasAdd = levelAlias->m_Add != nullptr;
 	if (PrevLevelAliasHasAdd)
@@ -648,18 +707,20 @@ CLevelSlotGuard::CLevelSlotGuard(CViewerSession* session, CLevel* level, bool pr
 	Session = session;
 	PrevObjectFactory = g_object_factory;
 	PrevRender = Render;
-	if (session != nullptr && session->SceneRenderer() != nullptr)
-		Render = session->SceneRenderer();
+	IRender_interface* sceneRenderer = session != nullptr ? session->SceneRenderer() : level->Services.Renderer;
+	if (sceneRenderer != nullptr)
+		Render = sceneRenderer;
 	PrevLevel = g_pGameLevel;
 	g_pGameLevel = level;
 	PrevActor = g_actor;
-	g_actor = session != nullptr ? session->SessionActor : nullptr;
+	CActor* primaryActor = session == nullptr && level->Services.Actor != nullptr ? level->Services.Actor->cast_actor() : nullptr;
+	g_actor = session != nullptr ? session->SessionActor : primaryActor;
 	PrevActorSingle = g_actor_single;
-	g_actor_single = session != nullptr ? session->SessionActorSingle : nullptr;
+	g_actor_single = session != nullptr ? session->SessionActorSingle : primaryActor;
 	PrevActorItf = GActorInterface;
-	GActorInterface = session != nullptr ? session->SessionActorItf : nullptr;
+	GActorInterface = session != nullptr ? session->SessionActorItf : primaryActor;
 	PrevAiSpace = g_ai_space;
-	g_ai_space = session != nullptr ? session->SessionAiSpace : nullptr;
+	g_ai_space = session != nullptr ? session->SessionAiSpace : level->Services.AI;
 	PrevScriptEngine = g_pScriptEngine;
 	if (session != nullptr && session->SessionAiSpace != nullptr)
 	{
@@ -667,21 +728,43 @@ CLevelSlotGuard::CLevelSlotGuard(CViewerSession* session, CLevel* level, bool pr
 		if (sessionScript != nullptr || level->HasLevelResource(ELevelResource::LevelScripts))
 			g_pScriptEngine = sessionScript;
 	}
+	else if (session == nullptr)
+	{
+		g_pScriptEngine = level->Services.ScriptEngine != nullptr ? level->Services.ScriptEngine : level->Services.AI != nullptr ? level->Services.AI->get_script_engine() : nullptr;
+	}
 	PrevPhysicsWorld = GetCurrentPhysicsWorld();
-	SetCurrentPhysicsWorld(session != nullptr ? session->SessionPhysicsWorld : nullptr);
+	SetCurrentPhysicsWorld(session != nullptr ? session->SessionPhysicsWorld : level->Services.Physics);
 	PrevPlayerHud = g_player_hud;
-	g_player_hud = session != nullptr ? session->SessionPlayerHud : nullptr;
+	g_player_hud = session != nullptr ? session->SessionPlayerHud : static_cast<player_hud*>(level->Services.PlayerHud);
 	PrevHud = g_hud;
-	g_hud = session != nullptr ? session->SessionHudManager : nullptr;
+	g_hud = session != nullptr ? session->SessionHudManager : level->Services.Hud;
 	PrevGameUI = g_pGameCustom;
-	g_pGameCustom = session != nullptr && session->SessionHudManager != nullptr && session->SessionHudManager->GetGameUI() != nullptr ? session->SessionHudManager->GetGameUI() : session != nullptr ? session->SessionGameUI : nullptr;
+	if (session != nullptr)
+	{
+		g_pGameCustom = session->SessionHudManager != nullptr && session->SessionHudManager->GetGameUI() != nullptr ? session->SessionHudManager->GetGameUI() : session->SessionGameUI;
+	}
+	else
+	{
+		g_pGameCustom = level->Services.GameUI;
+		if (g_pGameCustom == nullptr && level->Services.Hud != nullptr)
+			g_pGameCustom = static_cast<::CHUDManager*>(level->Services.Hud)->GetGameUI();
+	}
+	PrevHudFlags = psHUD_Flags;
+	psHUD_Flags = session != nullptr ? session->SessionHudFlags : level->Services.HudFlags;
 	PrevSpatial = g_SpatialSpace;
-	g_SpatialSpace = session != nullptr ? session->SessionSpatial : nullptr;
+	g_SpatialSpace = session != nullptr ? session->SessionSpatial : level->Services.Spatial;
 	PrevSpatialPhysic = g_SpatialSpacePhysic;
-	g_SpatialSpacePhysic = session != nullptr ? session->SessionSpatialPhysic : nullptr;
+	g_SpatialSpacePhysic = session != nullptr ? session->SessionSpatialPhysic : level->Services.SpatialPhysic;
 	PrevEnvironment = g_pGamePersistent->pEnvironment;
-	if (session != nullptr && session->SessionEnvironment != nullptr)
-		g_pGamePersistent->pEnvironment = session->SessionEnvironment;
+	if (session != nullptr)
+	{
+		if (session->SessionEnvironment != nullptr)
+			g_pGamePersistent->pEnvironment = session->SessionEnvironment;
+	}
+	else
+	{
+		g_pGamePersistent->pEnvironment = level->Services.Environment;
+	}
 	PrevSoundEnv = Sound->swap_geometry_env(level->SoundGeometry.Env);
 	PrevSoundSom = Sound->swap_geometry_som(level->SoundGeometry.Som);
 	PrevSoundOccluder = Sound->swap_geometry_occ(level->SoundGeometry.Occluder);
@@ -695,6 +778,8 @@ CLevelSlotGuard::CLevelSlotGuard(CViewerSession* session, CLevel* level, bool pr
 	PrevGameParams = g_pGamePersistent->m_game_params;
 	if (session != nullptr)
 		g_pGamePersistent->m_game_params = session->SessionGameParams;
+	else if (ViewerSessionDetail::Manager != nullptr && ViewerSessionDetail::Manager->PrimaryLevel == level)
+		g_pGamePersistent->m_game_params = ViewerSessionDetail::Manager->PrimaryGameParams;
 }
 
 CLevelSlotGuard::~CLevelSlotGuard()
@@ -710,8 +795,8 @@ CLevelSlotGuard::~CLevelSlotGuard()
 		Session->SessionActorSingle = g_actor_single;
 		Session->SessionActorItf = GActorInterface;
 		Session->SessionPhysicsWorld = GetCurrentPhysicsWorld();
-		Session->SessionGameUI = Session->SessionHudManager != nullptr && Session->SessionHudManager->GetGameUI() != nullptr ? Session->SessionHudManager->GetGameUI() : g_pGameCustom;
-		Session->SessionHudManager = static_cast<::CHUDManager*>(g_hud);
+		if (Session->SessionHudManager != nullptr)
+			Session->SessionGameUI = Session->SessionHudManager->GetGameUI();
 		if (Session->SessionLevel != nullptr)
 		{
 			SLevelServices& services = Session->SessionLevel->Services;
@@ -719,9 +804,15 @@ CLevelSlotGuard::~CLevelSlotGuard()
 			services.Physics = GetCurrentPhysicsWorld();
 			services.ScriptEngine = g_pScriptEngine;
 			services.Environment = g_pGamePersistent->pEnvironment;
-			services.Hud = g_hud;
-			services.GameUI = g_pGameCustom;
+			services.Renderer = Render;
+			services.HudFlags = psHUD_Flags;
+			services.Hud = Session->SessionHudManager;
+			services.GameUI = Session->SessionGameUI;
 		}
+	}
+	else
+	{
+		ViewerSessionDetail::CapturePrimaryServices(*SlotLevel, g_actor, g_player_hud, g_hud, g_pGameCustom);
 	}
 	pApp->Level_Current = PrevLevelCurrent;
 	if (PrevLevelAliasHasAdd)
@@ -746,10 +837,7 @@ CLevelSlotGuard::~CLevelSlotGuard()
 		const char* currentPath = levelAlias->m_Path != nullptr ? levelAlias->m_Path : "";
 		if (levelAlias->m_Add != nullptr || xr_strcmp(currentPath, PrevLevelAliasPath.c_str()) != 0)
 		{
-			xr_free(levelAlias->m_Add);
-			levelAlias->m_Add = nullptr;
-			xr_free(levelAlias->m_Path);
-			levelAlias->m_Path = xr_strdup(PrevLevelAliasPath.c_str());
+			levelAlias->SetAdd(nullptr);
 		}
 	}
 	g_pGameLevel = PrevLevel;
@@ -762,6 +850,9 @@ CLevelSlotGuard::~CLevelSlotGuard()
 	g_player_hud = PrevPlayerHud;
 	g_hud = PrevHud;
 	g_pGameCustom = PrevGameUI;
+	if (Session != nullptr)
+		Session->SessionHudFlags = psHUD_Flags;
+	psHUD_Flags = PrevHudFlags;
 	g_SpatialSpace = PrevSpatial;
 	g_SpatialSpacePhysic = PrevSpatialPhysic;
 	g_pGamePersistent->m_game_params = PrevGameParams;
@@ -774,45 +865,9 @@ CLevelSlotGuard::~CLevelSlotGuard()
 	Render = PrevRender;
 }
 
-CPrimaryEditorContextGuard::CPrimaryEditorContextGuard() : ContextGuard(&Engine.Sheduler.UpdateMutex())
+CPrimaryEditorContextGuard::CPrimaryEditorContextGuard() :
+	Slot(nullptr, ViewerSessionDetail::PrimaryLevelForContext(), false, true)
 {
-	CViewerSessionManager* manager = ViewerSessionDetail::Manager;
-	if (manager == nullptr || manager->PrimaryLevel == nullptr || manager->PrimaryLevel->IsParallel())
-		return;
-	Active = true;
-	PrevLevel = g_pGameLevel;
-	PrevActor = g_actor;
-	PrevActorSingle = g_actor_single;
-	PrevActorInterface = GActorInterface;
-	PrevAiSpace = g_ai_space;
-	PrevScriptEngine = g_pScriptEngine;
-	PrevPlayerHud = g_player_hud;
-	PrevHud = g_hud;
-	PrevGameUI = g_pGameCustom;
-	g_pGameLevel = manager->PrimaryLevel;
-	g_actor = manager->PrimaryActor;
-	g_actor_single = manager->PrimaryActor;
-	GActorInterface = manager->PrimaryActor;
-	g_ai_space = manager->PrimaryAiSpace;
-	g_pScriptEngine = manager->PrimaryAiSpace != nullptr ? manager->PrimaryAiSpace->get_script_engine() : nullptr;
-	g_player_hud = manager->PrimaryPlayerHud;
-	g_hud = manager->PrimaryHud;
-	g_pGameCustom = manager->PrimaryGameUI;
-}
-
-CPrimaryEditorContextGuard::~CPrimaryEditorContextGuard()
-{
-	if (!Active)
-		return;
-	g_pGameLevel = PrevLevel;
-	g_actor = PrevActor;
-	g_actor_single = PrevActorSingle;
-	GActorInterface = PrevActorInterface;
-	g_ai_space = PrevAiSpace;
-	g_pScriptEngine = PrevScriptEngine;
-	g_player_hud = PrevPlayerHud;
-	g_hud = PrevHud;
-	g_pGameCustom = PrevGameUI;
 }
 
 void CViewerSessionTicker::OnFrame()
@@ -897,9 +952,9 @@ SViewerPreset::SViewerPreset()
 // Requests
 // ---------------------------------------------------------------------------
 
-void CViewerSession::PushRequest(const SViewerRequest& request)
+bool CViewerSession::PushRequest(const SViewerRequest& request)
 {
-	Requests.Push(request);
+	return Requests.Push(request);
 }
 
 void CViewerSession::RequestEditorCommand(EViewerEditorCommand command, const char* argument, float value)
@@ -910,6 +965,18 @@ void CViewerSession::RequestEditorCommand(EViewerEditorCommand command, const ch
 	xr_strcpy(request.Path, argument != nullptr ? argument : "");
 	request.FloatValue = value;
 	PushRequest(request);
+}
+
+void ViewerSessionDetail::RunPrimaryContext(const xr_delegate<void()>& work)
+{
+	CLevel* primary = PrimaryLevelForContext();
+	if (primary == nullptr || primary == g_pGameLevel)
+	{
+		work();
+		return;
+	}
+	CLevelSlotGuard guard(nullptr, primary, false, false);
+	work();
 }
 
 void CViewerSession::RunInContext(const xr_delegate<void()>& work)
@@ -1099,7 +1166,7 @@ void CViewerSession::RequestHandler_LevelViewer(const SViewerRequest& request)
 		CLevelSlotGuard guard(this, SessionLevel, ViewerState.Primary);
 		if (Render != nullptr)
 		{
-			constexpr const char* names[] = { "final", "color", "normal", "position", "accumulator", "terrain_texture" };
+			constexpr const char* names[] = { "final", "color", "normal", "position", "accumulator", "forward", "distortion", "terrain_texture" };
 			for (const char* name : names)
 			{
 				IRHIShaderResourceView* view = Render->get_scene_texture(name);
@@ -1235,8 +1302,13 @@ void CViewerSession::RequestHandler_LevelViewer(const SViewerRequest& request)
 
 void CViewerSession::HandleStart(const SViewerPreset& preset)
 {
+	ViewerState.StartRequested = false;
+#if defined(IXRAY_UNIT_TEST)
+	Msg("* [viewer] start editor=%u previous-state=%u", u32(preset.EditorKind), u32(ViewerState.Session));
+#endif
 	if (ViewerState.Session != EViewerSessionState::Idle)
 		HandleStop(false);
+	SessionHudFlags = psHUD_Flags;
 	if (preset.Role == EViewerRole::Client)
 	{
 		if (preset.RemoteServer == nullptr)
@@ -1343,7 +1415,7 @@ void CViewerSession::HandleStart(const SViewerPreset& preset)
 	ViewerState.SimulationPaused = false;
 	ViewerState.PresentationEnabled = true;
 	ViewerState.SimulationTicks = 0;
-	ViewerState.LightingOverride = !prebuilt;
+	ViewerState.LightingOverride = false;
 	if (useAlife)
 	{
 		Preset.SpawnActor = false;
@@ -1528,6 +1600,10 @@ void CViewerSession::ReleaseSessionEnvironment()
 
 void CViewerSession::HandleStop(bool cancelRequests)
 {
+#if defined(IXRAY_UNIT_TEST)
+	RestoreHudProbeState();
+#endif
+	ViewerState.StartRequested = false;
 	if (cancelRequests)
 		Requests.Clear();
 	if (ModeInstance != nullptr)
@@ -1572,7 +1648,7 @@ void CViewerSession::HandleStop(bool cancelRequests)
 		{
 			// All destructors, including environment and renderer destruction,
 			// resolve their services through this session's compatibility slots.
-			CLevelSlotGuard guard(this, SessionLevel, false);
+			CLevelSlotGuard guard(this, SessionLevel, false, true);
 			SessionLevel->ReleaseSoundGeometry();
 			SessionLevel->net_Stop();
 			DEL_INSTANCE(SessionLevel);
@@ -1584,12 +1660,12 @@ void CViewerSession::HandleStop(bool cancelRequests)
 			xr_delete(SessionHudManager);
 			ReleaseSessionEnvironment();
 			Msg("* viewer stop: environment destroyed");
+			ReleaseSessionRender();
+			Msg("* viewer stop: render scene destroyed");
 			if (SessionSpatial != nullptr && precache_light && precache_light->SpatialComponent && precache_light->SpatialComponent->space == SessionSpatial)
 				Device.ReleasePrecacheLight();
 			xr_delete(SessionSpatial);
 			xr_delete(SessionSpatialPhysic);
-			ReleaseSessionRender();
-			Msg("* viewer stop: render scene destroyed");
 		}
 	}
 
@@ -2019,7 +2095,9 @@ void CViewerSession::TickInternal()
 		level->SoundEvent_Dispatch();
 		if (SessionHudManager != nullptr)
 		{
-			SessionHudManager->OnFrameMT();
+			SessionHudManager->OnFrame();
+			if (!Device.IsEditorMode())
+				SessionHudManager->OnFrameMT();
 		}
 		g_pGamePersistent->OnFrameMT();
 		g_pGamePersistent->UpdateParticles(level);

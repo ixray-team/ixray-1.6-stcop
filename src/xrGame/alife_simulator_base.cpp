@@ -24,6 +24,7 @@
 #include "level_graph.h"
 #include "inventory_upgrade_manager.h"
 #include "Level.h"
+#include "map_manager.h"
 
 using namespace ALife;
 
@@ -58,6 +59,12 @@ void CALifeSimulatorBase::destroy			()
 
 void CALifeSimulatorBase::unload			()
 {
+	xr_unique_ptr<xrCriticalSectionGuard> Guard;
+	if (g_pGameLevel)
+	{
+		Level().OnAlifeSimulatorUnLoaded();
+		Guard = xr_make_unique<xrCriticalSectionGuard>(Level().MapManager().UpdateCS);
+	}
 	xr_delete					(m_objects);
 	xr_delete					(m_header);
 	xr_delete					(m_time_manager);
@@ -70,8 +77,13 @@ void CALifeSimulatorBase::unload			()
 	xr_delete					(m_registry_container);
 	m_initialized				= false;
 
-	if(g_pGameLevel)
-		Level().OnAlifeSimulatorUnLoaded();
+	if (Guard)
+	{
+		Guard.reset();
+		Level().ReleaseAlifeScriptBindings();
+	}
+
+
 }
 
 void CALifeSimulatorBase::reload			(const char* section)

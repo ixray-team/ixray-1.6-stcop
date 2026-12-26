@@ -235,6 +235,8 @@ void	CROS_impl::update	(IRenderable* O)
 	//float	dt			=	Device.fTimeDelta;
 
 	CObject*	_object	= dynamic_cast<CObject*>	(O);
+	if (_object != nullptr && _object->getDestroy())
+		return;
 
 	// select sample, randomize position inside object
 	vis_data &vis = O->renderable.visual->getVisData();
@@ -260,7 +262,7 @@ void	CROS_impl::update	(IRenderable* O)
 
 	// Process ambient lighting and approximate average lighting
 	// Process our lights to find average luminescences
-	CEnvDescriptor*	descP	=	g_pGamePersistent->Environment().CurrentEnv;
+	CEnvDescriptor*	descP	=	_object != nullptr && _object->OwningLevel().Services.Environment != nullptr ? _object->OwningLevel().Services.Environment->CurrentEnv : g_pGamePersistent->Environment().CurrentEnv;
 	if (descP == nullptr)
 		return; // no environment loaded (degraded/sandbox level)
 	CEnvDescriptor&	desc	=	*descP;
@@ -495,7 +497,8 @@ void CROS_impl::update_smooth(IRenderable* O)
 void CROS_impl::calc_sun_value(Fvector& position, CObject* _object)
 {
 
-	light* sun = (light*)RImplementation.Lights.sun_adapted._get();
+	CRender& Scene = _object != nullptr && _object->OwningLevel().Services.Renderer != nullptr ? *static_cast<CRender*>(_object->OwningLevel().Services.Renderer) : RImplementation;
+	light* sun = (light*)Scene.Lights.sun_adapted._get();
 	if (sun == nullptr)
 	{
 		// Scenes without a sun light (e.g. procedural sandbox levels): treat as
@@ -509,18 +512,19 @@ void CROS_impl::calc_sun_value(Fvector& position, CObject* _object)
 		{
 			result_sun += ::Random.randI(lt_hemisamples / 4, lt_hemisamples / 2);
 			Fvector	direction; direction.set(sun->direction).invert().normalize();
+			CObjectSpace& collision = _object != nullptr ? _object->OwningLevel().ObjectSpace : g_pGameLevel->ObjectSpace;
 
 			if (_object != nullptr && _object->renderable.pROS_IgnoreFoliage)
 			{
 				SNoFoliageQuery Query = { true, false };
 				collide::rq_results RQR;
 				collide::ray_defs RD(position, direction, 500.f, CDB::OPT_CULL, collide::rqtBoth);
-				g_pGameLevel->ObjectSpace.RayQuery(RQR, RD, NoFoliageRayCallback, &Query, nullptr, _object);
+				collision.RayQuery(RQR, RD, NoFoliageRayCallback, &Query, nullptr, _object);
 				sun_value = Query.Hit ? 0.f : 1.f;
 			}
 			else
 			{
-				sun_value = !(g_pGameLevel->ObjectSpace.RayTest(position, direction, 500.f, collide::rqtBoth, &cache_sun, _object)) ? 1.f : 0.f;
+				sun_value = !(collision.RayTest(position, direction, 500.f, collide::rqtBoth, &cache_sun, _object)) ? 1.f : 0.f;
 			}
 		}
 	}
@@ -534,6 +538,7 @@ void CROS_impl::calc_sky_hemi_value(Fvector& position, CObject* _object)
 	
 		sky_rays_uptodate	+= ps_r2_dhemi_count;
 		sky_rays_uptodate	= std::min(sky_rays_uptodate, lt_hemisamples);
+		CObjectSpace& collision = _object != nullptr ? _object->OwningLevel().ObjectSpace : g_pGameLevel->ObjectSpace;
 
 		for (u32 it=0; it<(u32)ps_r2_dhemi_count;	it++)		{	// five samples per one frame
 			u32	sample		=	0				;
@@ -547,12 +552,12 @@ void CROS_impl::calc_sky_hemi_value(Fvector& position, CObject* _object)
 				SNoFoliageQuery Query = { true, false };
 				collide::rq_results RQR;
 				collide::ray_defs RD(position, direction, 50.f, CDB::OPT_CULL, collide::rqtStatic);
-				g_pGameLevel->ObjectSpace.RayQuery(RQR, RD, NoFoliageRayCallback, &Query, nullptr, _object);
+				collision.RayQuery(RQR, RD, NoFoliageRayCallback, &Query, nullptr, _object);
 				result[sample] = !Query.Hit;
 			}
 			else
 			{
-				result[sample]	=	!g_pGameLevel->ObjectSpace.RayTest(position,direction,50.f,collide::rqtStatic,&cache[sample],_object);
+				result[sample]	=	!collision.RayTest(position,direction,50.f,collide::rqtStatic,&cache[sample],_object);
 			}
 			//	Msg				("%d:-- %s",sample,result[sample]?"true":"false");
 		}
@@ -585,6 +590,7 @@ void CROS_impl::calc_sky_hemi_value(Fvector& position, CObject* _object)
 void CROS_impl::prepare_lights(Fvector& _p, IRenderable* O)
 {
 	CObject* _object = dynamic_cast<CObject*>(O);
+	CRender& Scene = _object != nullptr && _object->OwningLevel().Services.Renderer != nullptr ? *static_cast<CRender*>(_object->OwningLevel().Services.Renderer) : RImplementation;
 	float dt = Device.fTimeDelta * 5.0f;
 
 	vis_data &vis = O->renderable.visual->getVisData();
@@ -611,9 +617,9 @@ void CROS_impl::prepare_lights(Fvector& _p, IRenderable* O)
 	{
 		Fvector bb_size = { radius,radius,radius };
 
-		g_SpatialSpace->q_box(RImplementation.lstSpatial, 0, FindMask, position, bb_size);
+		_object->OwningLevel().ObjectSpace.GetSpatialDatabase()->q_box(Scene.lstSpatial, 0, FindMask, position, bb_size);
 
-		for (const auto& o_it : RImplementation.lstSpatial)
+		for (const auto& o_it : Scene.lstSpatial)
 		{
 			ISpatial* spatial = o_it.get();
 			light* source = (light*)(spatial->dcast_Light());
@@ -681,7 +687,7 @@ void CROS_impl::prepare_lights(Fvector& _p, IRenderable* O)
 			}
 			else if (xrL->flags.bStatic || xrL->flags.bShadow)
 			{
-				if (g_pGameLevel->ObjectSpace.RayTest(LP, D, f - 0.2f, collide::rqtStatic, &I->cache, _object))
+				if (_object->OwningLevel().ObjectSpace.RayTest(LP, D, f - 0.2f, collide::rqtStatic, &I->cache, _object))
 				{
 					amount = -Device.fTimeDelta;
 				}

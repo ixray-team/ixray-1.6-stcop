@@ -1528,7 +1528,7 @@ namespace ViewerWindowDetail
 
 	void RequestEditorStart(CViewerSession& session, EViewerEditorKind kind)
 	{
-		if (session.ViewerState.RequestedEditorKind == kind && session.State() != EViewerSessionState::Idle)
+		if (session.ViewerState.RequestedEditorKind == kind && (session.State() != EViewerSessionState::Idle || session.ViewerState.StartRequested))
 			return;
 		for (const SEditorWindowBinding& binding : EditorWindows)
 		{
@@ -1552,8 +1552,11 @@ namespace ViewerWindowDetail
 		SViewerRequest request;
 		request.Type = EViewerRequest::StartSession;
 		request.Preset = ui.Preset;
+#if defined(IXRAY_UNIT_TEST)
+		Msg("* [viewer] request editor=%u state=%u", u32(kind), u32(session.State()));
+#endif
 		session.ViewerState.RequestedEditorKind = kind;
-		session.PushRequest(request);
+		session.ViewerState.StartRequested = session.PushRequest(request);
 	}
 
 	class CCC_ViewerEditor : public IConsole_Command
@@ -1705,9 +1708,14 @@ namespace ViewerWindowDetail
 	void DrawEditorWindow(CViewerSession& session, bool& open, const char* title)
 	{
 		const float ViewportSide = float(session.ViewportDimension());
-		ImGui::SetNextWindowSizeConstraints(ImVec2(640.f, 400.f), ImVec2(FLT_MAX, FLT_MAX));
-		ImGui::SetNextWindowSize(ImVec2(std::max(1180.f, ViewportSide + 440.f), std::max(720.f, ViewportSide + 180.f)), ImGuiCond_FirstUseEver);
-		ImGui::SetNextWindowPos(ImVec2(40.f + session.Index() * 40.f, 40.f + session.Index() * 40.f), ImGuiCond_FirstUseEver);
+		const ImVec2 ViewportSize = ImGui::GetMainViewport()->Size;
+		const ImVec2 InitialSize(std::min(std::max(1180.f, ViewportSide + 440.f), std::max(640.f, ViewportSize.x - 80.f)),
+			std::min(std::max(720.f, ViewportSide + 180.f), std::max(400.f, ViewportSize.y - 80.f)));
+		const ImVec2 InitialPosition(std::max(0.f, std::min(40.f + session.Index() * 40.f, ViewportSize.x - InitialSize.x - 20.f)),
+			std::max(0.f, std::min(40.f + session.Index() * 40.f, ViewportSize.y - InitialSize.y - 20.f)));
+		ImGui::SetNextWindowSizeConstraints(ImVec2(640.f, 400.f), ImVec2(std::max(640.f, ViewportSize.x - 20.f), std::max(400.f, ViewportSize.y - 20.f)));
+		ImGui::SetNextWindowSize(InitialSize, ImGuiCond_Appearing);
+		ImGui::SetNextWindowPos(InitialPosition, ImGuiCond_Appearing);
 		if (ImGui::Begin(title, &open))
 		{
 			ImGui::PushID(int(session.Index()));

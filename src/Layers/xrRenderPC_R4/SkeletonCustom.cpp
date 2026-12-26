@@ -149,7 +149,8 @@ void	CKinematics::Load(const char* N, IReader *data, u32 dwFlags)
 	//Msg				("skeleton: %s",N);
 	inherited::Load	(N, data, dwFlags);
 
-    pUserData		= nullptr;
+	BaseUserData.reset();
+    pUserData.reset();
     m_lod			= nullptr;
 	m_reference		= nullptr;
     // loading lods
@@ -188,7 +189,8 @@ void	CKinematics::Load(const char* N, IReader *data, u32 dwFlags)
  
 	// User data
 	IReader* UD 	= data->open_chunk(OGF_S_USERDATA);
-    pUserData		= UD?new CInifile(UD,FS.get_path(_game_config_)->m_Path):nullptr;
+	pUserData = UD ? xr_make_shared<CInifile>(UD, FS.get_path(_game_config_)->m_Path) : nullptr;
+	BaseUserData = pUserData;
     if (UD)			UD->close();
 
 	// Globals
@@ -323,11 +325,10 @@ void CKinematics::ReloadUserData()
 	IReader* data = FS.r_open(fn.c_str());
 	if (!data) return;
 
-	if (m_reference && m_reference->pUserData != pUserData)
-		xr_delete(pUserData);
-
 	IReader* UD = data->open_chunk(OGF_S_USERDATA);
-	pUserData = UD ? new CInifile(UD, FS.get_path(_game_config_)->m_Path) : nullptr;
+	pUserData = UD ? xr_make_shared<CInifile>(UD, FS.get_path(_game_config_)->m_Path) : nullptr;
+	if (m_reference == nullptr)
+		BaseUserData = pUserData;
 	UD->close();
 	data->close();
 }
@@ -408,6 +409,7 @@ void CKinematics::Copy(dxRender_Visual *P)
 	CKinematics* pFrom = smart_cast<CKinematics*>(P);
 	VERIFY(pFrom);
 	m_reference = pFrom;
+	BaseUserData = pFrom->BaseUserData != nullptr ? pFrom->BaseUserData : pFrom->pUserData;
 	pUserData = pFrom->pUserData;
 	bones = pFrom->bones;
 	iRoot = pFrom->iRoot;
@@ -472,11 +474,7 @@ void CKinematics::Depart		()
 	children.insert				(children.end(),children_invisible.begin(),children_invisible.end());
 	children_invisible.clear	();
 	SetParentObjectId(ALife::_OBJECT_ID(-1));
-	if (m_reference && m_reference->pUserData != pUserData)
-	{
-		xr_delete(pUserData);
-		pUserData = m_reference->pUserData;
-	}
+	pUserData = BaseUserData;
 }
 
 void CKinematics::Release		()
@@ -489,7 +487,8 @@ void CKinematics::Release		()
 	}
 
 	// destroy shared data
-    xr_delete(pUserData	);
+	pUserData.reset();
+	BaseUserData.reset();
 	xr_delete(bones		);
 	xr_delete(bone_map_N);
 	xr_delete(bone_map_P);

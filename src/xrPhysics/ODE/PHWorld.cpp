@@ -536,11 +536,13 @@ void CPHWorld::AddUpdateObject(CPHUpdateObject* object)
 void CPHWorld::RemoveUpdateObject(CPHUpdateObject* i)
 {
 	m_update_objects.Erase(i);
+	m_freezed_update_objects.Erase(i);
 }
 
 void CPHWorld::RemoveObject(CPHObject* i)
 {
 	m_objects.Erase(i);
+	m_freezed_objects.Erase(i);
 }
 
 void CPHWorld::AddFreezedObject(CPHObject* obj)

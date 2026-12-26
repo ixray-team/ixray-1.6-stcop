@@ -1364,6 +1364,7 @@ void CLevel::OnRender()
 #ifdef DEBUG_DRAW
 	if (RestoreFontStatHeight)
 		UI().Font().pFontStat->SetHeight(SavedFontStatHeight);
+	UI().RenderFont();
 #endif
 }
 
@@ -1700,9 +1701,8 @@ void CLevel::ReleaseAlifeScriptBindings()
 
 void CLevel::OnAlifeSimulatorUnLoaded()
 {
-	MapManager().ResetStorage();
-	GameTaskManager()->ResetStorage();
-	ReleaseAlifeScriptBindings();
+	MapManager().ReleaseStorage();
+	GameTaskManager()->ReleaseStorage();
 }
 
 void CLevel::OnAlifeSimulatorLoaded()

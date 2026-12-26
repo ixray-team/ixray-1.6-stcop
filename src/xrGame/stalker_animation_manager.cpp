@@ -82,14 +82,17 @@ void CStalkerAnimationManager::reload				()
 
 	m_skeleton_animated			= smart_cast<IKinematicsAnimated*>(m_visual);
 	VERIFY						(m_skeleton_animated);
+	if (m_skeleton_animated == nullptr)
+	{
+		m_data_storage.reset();
+		return;
+	}
 
 	m_data_storage				= stalker_animation_data_storage().object(m_skeleton_animated);
 	VERIFY						(m_data_storage);
 
-	if (!object().g_Alive())
+	if (!object().g_Alive() || m_data_storage == nullptr || m_data_storage->m_head_animations.A.size() < 2 || !m_data_storage->m_head_animations.A.front().valid())
 		return;
-
-	VERIFY						(!m_data_storage->m_head_animations.A.empty());
 	u16							bone_part = m_skeleton_animated->LL_GetMotionDef(m_data_storage->m_head_animations.A.front())->bone_or_part;
 	VERIFY						(bone_part != BI_NONE);
 	m_script_bone_part_mask		= CStalkerAnimationPair::all_bone_parts ^ (1 << bone_part);
@@ -107,6 +110,8 @@ void CStalkerAnimationManager::reload				()
 
 void CStalkerAnimationManager::play_fx(float power_factor, int fx_index)
 {
+	if (m_skeleton_animated == nullptr || m_data_storage == nullptr)
+		return;
 	VERIFY						(fx_index >= 0);
 	VERIFY						(fx_index < (int)m_data_storage->m_part_animations.A[object().movement().body_state()].m_global.A[0].A.size());
 #ifdef DEBUG

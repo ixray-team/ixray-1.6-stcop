@@ -6,15 +6,18 @@ This branch uses separate client renderer DLLs. Dedicated servers load `xrRender
 
 | Token | DLL | API | Lighting | Main frame source |
 | --- | --- | --- | --- | --- |
-| `renderer_r1` | `xrRender_R1` | D3D9 | static | `src/Layers/xrRenderPC_R1/FStaticRender.cpp` |
-| `renderer_r2` | `xrRender_R2` | D3D9 | dynamic, deferred | `src/Layers/xrRenderPC_R2/r2_R_render.cpp` |
+| `renderer_r4_static` | `xrRender_R4` | D3D11 | static | `src/Layers/xrRenderPC_R4/r4_R_static.cpp` |
 | `renderer_r4` | `xrRender_R4` | D3D11 | dynamic, deferred | `src/Layers/xrRenderPC_R4/r4_R_render.cpp` |
 
-`CApplication::ConfigureRenderer` applies `-r4`, `-r2`, or the config renderer before DLL loading. The console command in `src/xrEngine/xr_ioc_cmd.cpp` sets `rsR2` / `rsR4` only until the renderer library is loaded (`Device.m_pRender`); later calls from `user.ltx` or the options menu only change the saved token, so `-r2` / `-r4` survive the config and the running renderer keeps its device API. `CEngineAPI::InitializeNotDedicated` tries R4 when `rsR4` is set, then R2 if R4 loading fails or `rsR2` is set. `Initialize` falls back to R1 when no renderer loaded. Changing the renderer requires a restart.
+`CApplication::ConfigureRenderer` applies `-r4`, `-r2`, `-r1`, or the config renderer before DLL loading. `-r4` selects dynamic lighting, while `-r1` selects static lighting in R4. `ELightingMode` and the lighting-mode lock keep the active choice stable after renderer initialization. Changing it requires a restart. The current game startup requires R4; the R1/R2 modules remain separate legacy implementations.
 
-`CreateRendererList` checks each renderer library beside the executable and emits its token independently (`.dll` on Windows, `lib*.so` elsewhere). `-perfhud_hack` bypasses the presence checks. Dedicated list is a dummy `renderer_r1` token.
+`CreateRendererList` checks for the R4 library beside the executable and emits both lighting tokens (`.dll` on Windows, `lib*.so` elsewhere, `.dylib` on macOS). `-perfhud_hack` bypasses the presence check. The dedicated list is a dummy `renderer_r1` token. `CEngineAPI::GetAPI()` returns D3D11.
 
-`CEngineAPI::GetAPI()` returns `ERHI_API_LAYER::D3D11` for `rsR4`, otherwise `D3D9`. This branch has no `ELightingMode`, `LightingModeLockActive`, `LightingModeIsStatic()` / `LightingModeIsDynamic()`, or `renderer_r4_static` token. R1 is its own renderer.
+## R4 static frame
+
+The static R4 pass creates its lighting components on demand for each scene. A procedural scene opened from the main menu therefore does not depend on a compiled-level loading stage. The main game and independent viewers own their lighting state and mutable render targets, and scene teardown releases them before their spatial databases, so sector invalidation never queries freed storage. Terrain replacement clears cached object-sector links and marks them invalid under the scheduler lock before deleting the old sector. A new runtime terrain also invalidates empty cached sectors so normal spatial updates rebind them instead of skipping the query. Static projection skips its receiver query while no sectors exist; the resource test requires the actor's sector to be restored after a terrain toggle. Procedural terrain uses zero baked vertex-light RGB, starts with stock weather and leaves explicit lighting overrides to the user. Viewer verification must exercise this default path without `-r4`, not only the dynamic path selected by `-r4`.
+
+Legacy Lua shader descriptions are not loaded at runtime. The Clear Sky and Shadow of Chernobyl packages provide the projector-clear material as XML, so it uses the intended fullscreen vertex shader instead of falling back to an incompatible default material.
 
 ## Device and resources
 
@@ -22,7 +25,7 @@ This branch uses separate client renderer DLLs. Dedicated servers load `xrRender
 
 Shared code is in `src/Layers/xrRender`, `xrRenderDX9`, and `xrRenderDX10`; renderer CMake files select the sources compiled into each DLL. Resources use `CResourceManager`; materials use `IBlender` and shader permutations. R4 compute shaders use `CSCompiler`. Game code requests visuals through `Render` (`ModelPool`, `SkeletonAnimated`, `WallmarksEngine`, `PSLibrary`).
 
-Material restoration on legacy visuals without shader or texture metadata uses the stock model shader fallback and the `ed_not_existing_texture` placeholder instead of passing null names to the shader compiler. Empty shader names are rejected by the XML-blend lookup. Existing valid material metadata is preserved.
+Material restoration on legacy visuals without shader or texture metadata uses the stock model shader fallback and the `ed_not_existing_texture` placeholder instead of passing null names to the shader compiler. Empty shader names are rejected by the XML-blend lookup. Existing valid material metadata is preserved. Skeleton configuration is shared by model references across renderer scenes, so releasing the primary pool cannot invalidate a viewer's metadata or delete it twice. Returning a model to its pool restores the original configuration without dereferencing a released reference.
 
 ## Texture loading
 

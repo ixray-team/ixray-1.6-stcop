@@ -31,7 +31,7 @@ public:
 	using ANIMATION_ID			= BLEND_ID;
 
 private:
-	const CStalkerAnimationData		*m_data_storage;
+	xr_shared_ptr<const CStalkerAnimationData> m_data_storage;
 	SCRIPT_ANIMATIONS				m_script_animations;
 
 private:
@@ -172,6 +172,7 @@ private:
 
 private:
 	IC		void 					play_head				();
+	IC		void 					play_head_animation		();
 	IC		void 					play_torso				();
 			void 					play_legs				();
 			void 					update_impl				();

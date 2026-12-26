@@ -204,6 +204,7 @@ namespace ImUtils::Viewer
 	{
 		EViewerSessionState Session = EViewerSessionState::Idle;
 		EViewerEditorKind RequestedEditorKind = EViewerEditorKind::LevelSandbox;
+		bool    StartRequested = false;
 		bool    Primary = false;          // stock KERNEL:start chain owns the global slots
 		bool    HasRenderScene = false;
 		bool    HasActor = false;         // session-bound player actor exists
@@ -232,7 +233,7 @@ namespace ImUtils::Viewer
 		// environment's current descriptor before the scene render and restores
 		// it after. The deferred pipeline relights from the descriptor every
 		// frame, so a slider change is visible on the very next frame.
-		bool    LightingOverride = true;
+		bool    LightingOverride = false;
 		float   SunAzimuthDeg = 135.f;    // sun_longitude
 		float   SunElevationDeg = -45.f;  // sun_altitude - negative: the sun shines downward
 		float   SunIntensity = 1.f;       // scales sun_color
@@ -264,6 +265,8 @@ namespace ImUtils::Viewer
 		bool Active = false;
 		bool RectangleSeen = false;
 		bool WindowSeen = false;
+		bool ExplicitWindow = false;
+		bool FocusIssued = false;
 		bool Pressed = false;
 		bool Activated = false;
 		EViewerEditorKind Editor = EViewerEditorKind::LevelSandbox;
@@ -294,6 +297,7 @@ namespace ImUtils::Viewer
 		int EditorIndex = 0;
 		EViewerEditorKind ExpectedEditor = EViewerEditorKind::LevelSandbox;
 		bool ViewerFirst = false;
+		bool MenuOnly = false;
 		bool SingleEditor = false;
 		bool WaitObserved = false;
 		bool Active = false;
@@ -323,8 +327,32 @@ namespace ImUtils::Viewer
 		Flags32 PrimaryInspectorZoneFlags = {};
 		CCustomHUD* PrimaryInspectorHud = nullptr;
 		bool PrimaryInspectorWindowOpen = false;
+		bool HudIsolationScreenshot = false;
+		bool FontIsolationVerified = false;
+		struct SHudMovementState
+		{
+			s32 PathType = -1;
+			s32 MovementType = -1;
+			bool Enabled = false;
+			bool Captured = false;
+		};
+		SHudMovementState HudPrimaryMovement;
+		SHudMovementState HudViewerMovement;
+		struct SHudActorState
+		{
+			Fvector Position = {};
+			float Yaw = 0.f;
+			float Pitch = 0.f;
+			bool Captured = false;
+		};
+		SHudActorState HudPrimaryActor;
+		SHudActorState HudViewerActor;
+		CActor* WeaponRestoreActor = nullptr;
+		u16 WeaponRestoreMask = 0;
+		s32 OriginalDifficulty = -1;
 		char SaveName[64] = {};
 		char ExpectedLevel[64] = {};
+		char HudNpcSection[64] = {};
 	};
 
 	struct SViewerPatrolSoakState
@@ -475,7 +503,7 @@ namespace ImUtils::Viewer
 	public:
 		// All actions arrive as requests (pushed by the window/console commands),
 		// drained here once per tick on the primary thread.
-		void PushRequest(const SViewerRequest& request);
+		bool PushRequest(const SViewerRequest& request);
 		void RequestEditorCommand(EViewerEditorCommand command, const char* argument = nullptr, float value = 0.f);
 		u32 PendingRequests() const { return Requests.Pending(); }
 		template <typename F>
@@ -557,6 +585,8 @@ namespace ImUtils::Viewer
 		void UpdateActorMovementTest();
 		void RunInContext(const xr_delegate<void()>& work);
 		int RunResourceMatrixNow();
+		int RunHudIsolationProbeNow();
+		void RestoreHudProbeState();
 
 		void UpdateFreeCamera();
 		void UploadTerrainToGpuPool();
@@ -656,6 +686,7 @@ namespace ImUtils::Viewer
 		// restore the global around CCustomHUD's self-registration).
 		::CHUDManager*    SessionHudManager = nullptr;
 		IGame_CustomUI*     SessionGameUI = nullptr;
+		Flags32             SessionHudFlags = {};
 		// Session-owned spatial databases: the renderer's scene traversal reads
 		// the global g_SpatialSpace*, so a parallel session lends its own.
 		ISpatial_DB*        SessionSpatial = nullptr;
@@ -708,6 +739,7 @@ namespace ImUtils::Viewer
 		~CLevelSlotGuard();
 	private:
 		CViewerSession* Session = nullptr;
+		CLevel* SlotLevel = nullptr;
 		IGame_Level* PrevLevel = nullptr;
 		CActor* PrevActor = nullptr;
 		CActor* PrevActorSingle = nullptr;
@@ -718,6 +750,7 @@ namespace ImUtils::Viewer
 		player_hud* PrevPlayerHud = nullptr;
 		CCustomHUD* PrevHud = nullptr;
 		IGame_CustomUI* PrevGameUI = nullptr;
+		Flags32 PrevHudFlags = {};
 		ISpatial_DB* PrevSpatial = nullptr;
 		ISpatial_DB* PrevSpatialPhysic = nullptr;
 		IGame_Persistent::params PrevGameParams = {};
@@ -740,20 +773,10 @@ namespace ImUtils::Viewer
 	{
 	public:
 		CPrimaryEditorContextGuard();
-		~CPrimaryEditorContextGuard();
+		~CPrimaryEditorContextGuard() = default;
 
 	private:
-		xrCriticalSectionGuard ContextGuard;
-		bool Active = false;
-		IGame_Level* PrevLevel = nullptr;
-		CActor* PrevActor = nullptr;
-		CActor* PrevActorSingle = nullptr;
-		IGame_Actor* PrevActorInterface = nullptr;
-		CAI_Space* PrevAiSpace = nullptr;
-		CScriptEngine* PrevScriptEngine = nullptr;
-		player_hud* PrevPlayerHud = nullptr;
-		CCustomHUD* PrevHud = nullptr;
-		IGame_CustomUI* PrevGameUI = nullptr;
+		CLevelSlotGuard Slot;
 	};
 
 	// ImGui entry points, wired up from RegisterImGuiInGame().

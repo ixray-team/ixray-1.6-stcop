@@ -23,5 +23,15 @@ FetchContent_Declare(
     PATCH_COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_BINARY_DIR}/imgui_node_editor_CMakeLists.txt ${CMAKE_CURRENT_BINARY_DIR}/_deps/imgui_node_editor-src/CMakeLists.txt
 )
 
+if(IXRAY_OFFLINE)
+    set(IXRAY_IMGUI_NODE_EDITOR_SOURCE "${FETCHCONTENT_SOURCE_DIR_IMGUI_NODE_EDITOR}")
+    if(NOT IXRAY_IMGUI_NODE_EDITOR_SOURCE)
+        set(IXRAY_IMGUI_NODE_EDITOR_SOURCE "${CMAKE_CURRENT_BINARY_DIR}/_deps/imgui_node_editor-src")
+    endif()
+    if(NOT EXISTS "${IXRAY_IMGUI_NODE_EDITOR_SOURCE}/imgui_node_editor.cpp")
+        message(FATAL_ERROR "IXRAY_OFFLINE=ON requires an existing imgui-node-editor source checkout at '${IXRAY_IMGUI_NODE_EDITOR_SOURCE}'. Populate the local cache or set FETCHCONTENT_SOURCE_DIR_IMGUI_NODE_EDITOR; no download will be attempted.")
+    endif()
+endif()
+
 FetchContent_MakeAvailable(imgui_node_editor)
 set_target_properties(imgui_node_editor PROPERTIES FOLDER "3rd Party")

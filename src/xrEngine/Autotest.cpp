@@ -178,15 +178,14 @@ namespace
 		Msg("~ [autotest] RESULT: %s", Autotest::Verdict() ? "FAIL" : "PASS");
 	}
 
-	// Engine shutdown with a level still loaded null-derefs g_btnHint in CUIGameCustom::UnLoad,
-	// which would replace the verdict with an access violation. The report is already written.
-	[[noreturn]] void Finish()
+	void Finish()
 	{
+		if (s_done)
+			return;
+		s_done = true;
 		Report();
-		int code = Autotest::Verdict();
 		xrLogger::FlushLog();
-		xrLogger::CloseLog();
-		exit(code);
+		Console->Execute("quit");
 	}
 }
 
@@ -326,8 +325,8 @@ namespace Autotest
 		if (s_clock.GetElapsed_sec() > float(s_timeout))
 		{
 			Msg("~ [autotest] timed out after %us with %u/%u frames", s_timeout, (u32)s_samples.size(), s_target);
-			s_done = true;
 			Finish();
+			return;
 		}
 
 		if (!g_pGameLevel || Device.dwPrecacheFrame || !g_loading_events.empty())
@@ -362,8 +361,8 @@ namespace Autotest
 
 		if (s_samples.size() >= s_target)
 		{
-			s_done = true;
 			Finish();
+			return;
 		}
 	}
 

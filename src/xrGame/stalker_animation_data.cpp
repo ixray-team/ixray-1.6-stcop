@@ -18,4 +18,8 @@ CStalkerAnimationData::CStalkerAnimationData(IKinematicsAnimated* skeleton_anima
 	
 	// TODO: Implement full animset loading for burning
 	TempBurningAnimation = skeleton_animated->ID_Cycle_Safe("ragdoll_anomaly_jarka_0"); // just placeholder
+
+	MotionSlots.reserve(skeleton_animated->LL_MotionsSlotCount());
+	for (u16 i = 0; i < skeleton_animated->LL_MotionsSlotCount(); ++i)
+		MotionSlots.emplace_back(skeleton_animated->LL_MotionsSlot(i));
 }

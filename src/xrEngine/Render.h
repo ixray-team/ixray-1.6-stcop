@@ -286,6 +286,8 @@ public:
 	virtual IRHIShaderResourceView* get_scene_ui_color() const { return nullptr; }
 	virtual void set_scene_render_target() {}
 	virtual void set_scene_overlay_target() {}
+	virtual bool begin_scene_render() { return true; }
+	virtual void end_scene_render() {}
 	virtual IRHIShaderResourceView* get_scene_texture(const char* name) const { return nullptr; }
 	virtual shared_str scene_resource_name(const char* name) const { return shared_str(name); }
 	virtual const char* scene_resource_prefix() const { return ""; }
@@ -441,6 +443,7 @@ public:
 
 #if defined(IXRAY_UNIT_TEST)
 	virtual bool ValidateSamplerStatesForTest() { return false; }
+	virtual bool ValidateStaticLightingForTest() { return true; }
 #endif
 
 	// Constructor/destructor

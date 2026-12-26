@@ -3859,8 +3859,11 @@ void LevelInspector::DrawObjects()
 void LevelInspector::DrawSpatials()
 {
 	Fvector& cam_pos = Device.vCameraPosition;
+	const float fog_dist = visible_currents || g_pGamePersistent == nullptr || g_pGamePersistent->pEnvironment == nullptr || g_pGamePersistent->pEnvironment->CurrentEnv == nullptr
+		? 50000.f
+		: g_pGamePersistent->pEnvironment->CurrentEnv->fog_distance;
 
-	if (m_spatials_mask != ESPATIAL_TYPE::NONE)
+	if (g_SpatialSpace != nullptr && m_spatials_mask != ESPATIAL_TYPE::NONE)
 	{
 		g_SpatialSpace->q_frustum(m_objects, 0, m_spatials_mask, Render->ViewBase);
 
@@ -3872,7 +3875,6 @@ void LevelInspector::DrawSpatials()
 			}
 
 			float opt_dist = cam_pos.distance_to_sqr(spatial->sphere.P);
-			float fog_dist = visible_currents ? 50000.f : g_pGamePersistent->pEnvironment->CurrentEnv->fog_distance;
 			if (opt_dist >= _sqr(fog_dist + spatial->sphere.R))
 			{
 				continue;
@@ -3881,7 +3883,7 @@ void LevelInspector::DrawSpatials()
 			append_sphere(spatial->sphere, color_rgba(10, 10, 10, 255), color_rgba(255, 100, 0, 20));
 		}
 
-		if ((m_spatials_mask & ESPATIAL_TYPE::PHYSIC) != ESPATIAL_TYPE::NONE)
+		if (g_SpatialSpacePhysic != nullptr && (m_spatials_mask & ESPATIAL_TYPE::PHYSIC) != ESPATIAL_TYPE::NONE)
 		{
 			g_SpatialSpacePhysic->q_frustum(m_objects, 0, m_spatials_mask, Render->ViewBase);
 
@@ -3893,7 +3895,6 @@ void LevelInspector::DrawSpatials()
 				}
 
 				float opt_dist = cam_pos.distance_to_sqr(spatial->sphere.P);
-				float fog_dist = visible_currents ? 50000.f : g_pGamePersistent->pEnvironment->CurrentEnv->fog_distance;
 				if (opt_dist >= _sqr(fog_dist + spatial->sphere.R))
 				{
 					continue;
@@ -3904,12 +3905,23 @@ void LevelInspector::DrawSpatials()
 		}
 	}
 
-	if (m_flags.test(ESCENE_FLAGS::ESF_DRAW_SPATIAL_SPACE))
+#if defined(IXRAY_UNIT_TEST)
+	TestSpatialTreeNodesSubmitted = 0;
+#endif
+	if (g_SpatialSpace != nullptr && g_SpatialSpace->m_root != nullptr && m_flags.test(ESCENE_FLAGS::ESF_DRAW_SPATIAL_SPACE | ESCENE_FLAGS::ESF_DRAW_SPATIAL_SPACE_ALL))
 	{
+		ISpatialShared ActorSpatial;
+		if (g_pGameLevel != nullptr && g_pGameLevel->CurrentEntity() != nullptr)
+		{
+			ActorSpatial = g_pGameLevel->CurrentEntity()->SpatialComponent;
+		}
+		xrSRWLockGuard guard(&g_SpatialSpace->db_lock, true);
 		struct
 		{
 			const CFrustum& F;
 			LevelInspector& LE;
+			const ISpatial_NODE* ActorNode;
+			const ISpatial* Actor;
 
 			Fvector c_spatial_offset[8]{
 				{-1.f, -1.f, -1.f},
@@ -3931,8 +3943,11 @@ void LevelInspector::DrawSpatials()
 				{
 					return;
 				}
+#if defined(IXRAY_UNIT_TEST)
+				++LE.TestSpatialTreeNodesSubmitted;
+#endif
 				bool items_present = !N->items.empty();
-				if ((items_present || LE.m_flags.test(ESCENE_FLAGS::ESF_DRAW_SPATIAL_SPACE_ALL)) && N != g_actor->SpatialComponent->node_ptr)
+				if ((items_present || LE.m_flags.test(ESCENE_FLAGS::ESF_DRAW_SPATIAL_SPACE_ALL)) && N != ActorNode)
 				{
 					LE.append_aabb(BB, color_rgba(10, 10, 10, 255), !items_present ? positionToColorWithAlpha(n_C) : color_rgba(0, 255, 0, 15));
 				}
@@ -3940,7 +3955,7 @@ void LevelInspector::DrawSpatials()
 				{
 					if (!spatial.get() ||
 						(spatial->type & ESPATIAL_TYPE::INVALIDSECTOR) != ESPATIAL_TYPE::NONE ||
-						spatial.get() == g_actor->SpatialComponent.get())
+						spatial.get() == Actor)
 					{
 						continue;
 					}
@@ -3957,7 +3972,7 @@ void LevelInspector::DrawSpatials()
 					}
 				}
 			}
-		} W{Render->ViewBase, *this};
+		} W{Render->ViewBase, *this, ActorSpatial != nullptr ? ActorSpatial->node_ptr : nullptr, ActorSpatial.get()};
 		W.walk(g_SpatialSpace->m_root, g_SpatialSpace->m_center, g_SpatialSpace->m_bounds, Render->ViewBase.getMask());
 	}
 }

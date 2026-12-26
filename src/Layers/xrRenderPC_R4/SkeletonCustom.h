@@ -144,7 +144,8 @@ protected:
 	xr_vector<dxRender_Visual*>	children_invisible	;
 
 	// Globals
-    CInifile*					pUserData;
+    xr_shared_ptr<CInifile>		pUserData;
+	xr_shared_ptr<CInifile>		BaseUserData;
 	CBoneInstance*				bone_instances;	// bone instances
 	vecBones*					bones;			// all bones	(shared)
 	u16							iRoot;			// Root bone index
@@ -199,7 +200,7 @@ public:
 	virtual u16				_BCL	LL_BoneID			(const shared_str& B) override;
 	virtual const char*			_BCL	LL_BoneName_dbg		(u16 ID) override;
 
-	virtual CInifile*		_BCL	LL_UserData			() override {return pUserData;}
+	virtual CInifile*		_BCL	LL_UserData			() override {return pUserData.get();}
 	virtual accel*					LL_Bones			() override {return bone_map_N;}
 	ICF	virtual CBoneInstance&	_BCL	LL_GetBoneInstance	(u16 bone_id) override
 	{

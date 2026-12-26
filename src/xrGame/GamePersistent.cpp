@@ -194,13 +194,13 @@ void CGamePersistent::OnAppEnd	()
 	ShutdownAIGridEditor();
 	DestroySpawnManagerWindow();
 
+	inherited::OnAppEnd			();
+
 	if(m_pMainMenu->IsActive())
 		m_pMainMenu->Activate(false);
 
 	xr_delete					(m_pMainMenu);
 	xr_delete					(m_pUI_core);
-
-	inherited::OnAppEnd			();
 
 	clean_game_globals			();
 
@@ -957,7 +957,7 @@ void CGamePersistent::OnEvent(EVENT E, u64 P1, u64 P2)
 
 		LPSTR saved_name = (LPSTR)(P1);
 
-		Level().remove_objects();
+		Level().remove_objects(true);
 		game_sv_Single* game = Level().Server->game != nullptr ? Level().Server->game->cast_game_sv_single() : nullptr;
 		R_ASSERT(game);
 		game->restart_simulator(saved_name);

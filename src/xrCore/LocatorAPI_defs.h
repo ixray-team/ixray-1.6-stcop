@@ -69,6 +69,7 @@ public:
 	const char*		_update		(string_path& dest, const char* src) const;
 	const char*		_update		(xr_stack_string_path& dest, const char* src) const;
 	void		_set		(const char* add);
+	void		SetAdd		(const char* add);
 	void		_set_root	(const char* root);
 
     void  rescan_path_cb	();

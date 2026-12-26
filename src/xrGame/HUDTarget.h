@@ -53,4 +53,7 @@ public:
 	CHUDCrosshair&			GetHUDCrosshair	() {return HUDCrosshair;}
 	void					ShowCrosshair	(bool b);
 	void					net_Relcase		(CObject* O);
+#if defined(IXRAY_UNIT_TEST)
+	u32 TestTextTarget = 0;
+#endif
 };

@@ -1,6 +1,7 @@
 #include "StdAfx.h"
 #include "HUDManager.h"
 #include "HUDTarget.h"
+#include "map_manager.h"
 #include "Actor.h"
 #include "../xrEngine/IGame_Level.h"
 #include "../xrEngine/xr_input.h"
@@ -27,10 +28,12 @@ extern CUIGameCustom* CurrentGameUI() { return g_hud ? ((CHUDManager*)g_hud)->Ge
 //--------------------------------------------------------------------
 bool CHUDManager::ReadyForFrame() const
 {
-	return b_online && g_pGameLevel != nullptr && g_pGameLevel->bReady;
+	return b_online && g_pGameLevel != nullptr && g_pGameLevel->bReady &&
+		(PrimaryContext ? !g_pGameLevel->IsParallel() : g_pGameLevel == OwnerLevel);
 }
 
-CHUDManager::CHUDManager() : pUIGame(nullptr), m_pHUDTarget(new CHUDTarget()), b_online(false)
+CHUDManager::CHUDManager() : pUIGame(nullptr), m_pHUDTarget(new CHUDTarget()), b_online(false),
+	OwnerLevel(g_pGameLevel), PrimaryContext(g_pGameLevel == nullptr || !g_pGameLevel->IsParallel())
 { 
 }
 //--------------------------------------------------------------------
@@ -69,10 +72,11 @@ void CHUDManager::OnFrameMT()
 
 	CCutsceneManager::GetInstance().Update();
 
+	xrCriticalSectionGuard guard(&ui_lock);
+	xrCriticalSectionGuard mapGuard(Level().MapManager().UpdateCS);
 	if (Device.dwPrecacheFrame == 0 && g_ai_space != nullptr && ai().get_alife() != nullptr)
 		Level().GameTaskManager()->UpdateTasks();
 
-	xrCriticalSectionGuard guard(&ui_lock);
 	if (pUIGame) 
 		pUIGame->OnFrame();
 }
@@ -236,11 +240,8 @@ void  CHUDManager::RenderUI()
 			pUIGame->Render();
 		}
 
-		UI().RenderFont				();
-	}
-
 		m_pHUDTarget->Render();
-
+	}
 
 	if( Device.Paused() && bShowPauseString)
 	{
@@ -262,6 +263,7 @@ void  CHUDManager::RenderUI()
 			pFont->OnRender();
 		}
 	}
+	UI().RenderFont();
 }
 
 void CHUDManager::OnEvent(EVENT E, u64 P1, u64 P2)
@@ -272,6 +274,13 @@ collide::rq_result&	CHUDManager::GetCurrentRayQuery	()
 {
 	return m_pHUDTarget->GetRQ();
 }
+
+#if defined(IXRAY_UNIT_TEST)
+u32 CHUDManager::TestTextTarget() const
+{
+	return m_pHUDTarget->TestTextTarget;
+}
+#endif
 
 void CHUDManager::SetCrosshairDisp	(float dispf, float disps)
 {	

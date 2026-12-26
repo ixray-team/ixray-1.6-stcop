@@ -95,8 +95,7 @@ IC	void CStalkerAnimationManager::play_script_impl()
 		object().OnAnimationChangeScript(m_script_bone_part_mask, motion, false, selected.use_movement_controller(), selected.local_animation(), &matrix);
 	}
 
-	head().animation(assign_head_animation());
-	head().play(m_skeleton_animated, head_play_callback, false, false);
+	play_head_animation();
 
 
 	if (head().m_just_started)
@@ -145,8 +144,7 @@ IC	void CStalkerAnimationManager::play_global_impl(const MotionID& animation, bo
 		m_global_modifier(global().blend());
 	}
 
-	head().animation(assign_head_animation());
-	head().play(m_skeleton_animated, head_play_callback, false, false);
+	play_head_animation();
 
 	if (head().m_just_started)
 	{
@@ -170,10 +168,21 @@ bool CStalkerAnimationManager::play_global()
 	return (true);
 }
 
+IC	void CStalkerAnimationManager::play_head_animation()
+{
+	const MotionID Motion = assign_head_animation();
+	if (!Motion.valid())
+	{
+		head().reset();
+		return;
+	}
+	head().animation(Motion);
+	head().play(m_skeleton_animated, head_play_callback, false, false);
+}
+
 IC	void CStalkerAnimationManager::play_head()
 {
-	head().animation(assign_head_animation());
-	head().play(m_skeleton_animated, head_play_callback, false, false);
+	play_head_animation();
 
 	if (head().m_just_started)
 		object().OnAnimationChangeHead(assign_head_animation(), true, true, false, false);
@@ -222,7 +231,7 @@ void CStalkerAnimationManager::play_legs()
 
 void CStalkerAnimationManager::update_impl					()
 {
-	if (!object().g_Alive())
+	if (!object().g_Alive() || m_skeleton_animated == nullptr || m_data_storage == nullptr)
 		return;
 
 	update_tracks			();

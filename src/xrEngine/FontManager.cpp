@@ -61,6 +61,16 @@ void CFontManager::Render()
 		Font->OnRender();
 }
 
+#if defined(IXRAY_UNIT_TEST)
+u32 CFontManager::PendingStringCountForTest() const
+{
+	u32 Result = 0;
+	for (const auto& [FontName, Font] : Fonts)
+		Result += Font->PendingStringCountForTest();
+	return Result;
+}
+#endif
+
 CGameFont* CFontManager::GetFont(const shared_str& name, u32 flags /*= 0*/)
 {
 	VERIFY2(!IGame_ObjectPool::IsParallelLoad(), "Primary-thread work in a parallel CObject::Load: queue it with IGame_ObjectPool::RunOnPrimaryThread");

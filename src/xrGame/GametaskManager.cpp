@@ -59,17 +59,29 @@ CGameTaskManager::~CGameTaskManager()
 		taskId = nullptr;
 }
 
+void CGameTaskManager::ResetStorage()
+{
+	m_gametasks.store(nullptr, std::memory_order_release);
+}
+
+void CGameTaskManager::ReleaseStorage()
+{
+	m_gametasks.store(&m_gametasks_wrapper->registry().objects_local(), std::memory_order_release);
+}
+
 vGameTasks&	CGameTaskManager::GetGameTasks	() 
 {
-	if(!m_gametasks)
+	vGameTasks* Selected = m_gametasks.load(std::memory_order_acquire);
+	if (Selected == nullptr)
 	{
-		m_gametasks = &m_gametasks_wrapper->registry().objects();
+		Selected = &m_gametasks_wrapper->registry().objects();
+		m_gametasks.store(Selected, std::memory_order_release);
 #ifdef DEBUG
-		Msg("m_gametasks size=%d",m_gametasks->size());
+		Msg("m_gametasks size=%d",Selected->size());
 #endif // #ifdef DEBUG
 	}
 
-	return *m_gametasks;
+	return *Selected;
 }
 
 CGameTask* CGameTaskManager::HasGameTask(const shared_str& id, bool only_inprocess)

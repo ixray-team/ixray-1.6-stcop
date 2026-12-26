@@ -2,6 +2,7 @@
 #if defined(IXRAY_UNIT_TEST)
 #include "ViewerSession.h"
 #include "../../Level.h"
+#include "../../Actor.h"
 #include "../../ai_space.h"
 
 namespace ViewerLifecycleDetail
@@ -251,6 +252,11 @@ int CViewerSession::RunResourceMatrixNow()
 			{
 				return fail("unload did not reach not_loaded");
 			}
+			if (resource == ELevelResource::RenderScene && expected && PlayerActor() != nullptr &&
+				(PlayerActor()->SpatialComponent == nullptr || PlayerActor()->SpatialComponent->sector == nullptr))
+			{
+				return 0;
+			}
 			if (!Lifecycle.ResourceUiRequested && resource == ELevelResource::RenderScene &&
 				Preset.Terrain.Kind != Sandbox::ETerrainKind::PrebuiltLevel && ResourceState(resource) != EResourceState::Ready)
 			{
@@ -268,6 +274,11 @@ int CViewerSession::RunResourceMatrixNow()
 			Preset.Terrain.Kind != Sandbox::ETerrainKind::PrebuiltLevel && ResourceState(resource) != EResourceState::Ready)
 		{
 			return fail("runtime terrain was not restored");
+		}
+		if (resource == ELevelResource::RenderScene && Lifecycle.ResourceUiRequested && PlayerActor() != nullptr &&
+			(PlayerActor()->SpatialComponent == nullptr || PlayerActor()->SpatialComponent->sector == nullptr))
+		{
+			return 0;
 		}
 		Msg("* [resource-ui] %s toggled and restored: %s", name, LevelResourceStateName(ResourceState(resource)).data());
 		return next(Lifecycle.ResourceUiStep + 1);
@@ -297,6 +308,15 @@ int CViewerSession::RunResourceMatrixNow()
 		}
 		if (phase == 1)
 		{
+			if (entry.Group == ViewerResourceTestsDetail::EInspectorGroup::Scene &&
+				(entry.Flag == LevelInspector::ESF_DRAW_SPATIAL_SPACE || entry.Flag == LevelInspector::ESF_DRAW_SPATIAL_SPACE_ALL) && expected)
+			{
+				if (SessionInspector == nullptr || SessionInspector->TestSpatialTreeNodesSubmitted == 0)
+				{
+					return 0;
+				}
+				Msg("* [inspector-ui] spatial tree submitted %u nodes, session actor=%p", SessionInspector->TestSpatialTreeNodesSubmitted, PlayerActor());
+			}
 			viewerProbe(entry.Label);
 			return next(Lifecycle.ResourceUiStep + 1);
 		}

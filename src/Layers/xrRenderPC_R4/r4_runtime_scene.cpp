@@ -12,6 +12,24 @@
 #include "../../xrEngine/Fmesh.h"
 #include "../../xrRHI/RHIUtils.h"
 
+namespace
+{
+void InvalidateRuntimeSpatialSectors(ISpatial_DB* Spatial)
+{
+	if (Spatial == nullptr || Spatial != g_SpatialSpace)
+		return;
+	xr_vector<ISpatialShared> Objects;
+	Spatial->q_sphere(Objects, 0, static_cast<ESPATIAL_TYPE>(~u64(0)), Fvector().set(0.f, 0.f, 0.f), 1000000.f);
+	for (const ISpatialShared& Object : Objects)
+	{
+		if (Object == nullptr)
+			continue;
+		Object->sector = nullptr;
+		Object->type |= ESPATIAL_TYPE::INVALIDSECTOR;
+	}
+}
+}
+
 namespace RuntimeTerrainSceneDetail
 {
 	// Level-static vertex layout ("v_static_color" in common_iostructs.hlsli),
@@ -103,8 +121,8 @@ IRenderVisual* CRender::CreateRuntimeTerrainScene(const Fvector* positions, u32 
 		// (the w bytes are the format's detail-uv offsets - keep them zero).
 		dst.Tang = color_rgba(RuntimeTerrainSceneDetail::PackSigned(1.f), RuntimeTerrainSceneDetail::PackSigned(0.f), RuntimeTerrainSceneDetail::PackSigned(0.f), 0);
 		dst.Binorm = color_rgba(RuntimeTerrainSceneDetail::PackSigned(0.f), RuntimeTerrainSceneDetail::PackSigned(0.f), RuntimeTerrainSceneDetail::PackSigned(1.f), 0);
-		// White albedo multiplier, full sun occlusion in w.
-		dst.Color = color_rgba(255, 255, 255, 255);
+		// No baked vertex lighting; full sun visibility in w.
+		dst.Color = color_rgba(0, 0, 0, 255);
 		dst.U = RuntimeTerrainSceneDetail::PackTexcoord(positions[v].x * uvWorldScale);
 		dst.V = RuntimeTerrainSceneDetail::PackTexcoord(positions[v].z * uvWorldScale);
 	}
@@ -195,6 +213,7 @@ IRenderVisual* CRender::CreateRuntimeTerrainScene(const Fvector* positions, u32 
 	// The single synthetic outdoor sector: Sectors.size()==1 turns off portal
 	// traversal everywhere, render_main draws root() directly.
 	CSector* sector = new CSector();
+	RuntimeTerrainSpatial = g_SpatialSpace;
 	sector->SetRoot(visual);
 	Sectors.push_back(sector);
 	pOutdoorSector = sector;
@@ -202,6 +221,10 @@ IRenderVisual* CRender::CreateRuntimeTerrainScene(const Fvector* positions, u32 
 	vLastCameraPos.set(0.f, 0.f, 0.f);
 
 	RuntimeTerrainSector = sector;
+	{
+		xrCriticalSectionGuard schedulerGuard(&Engine.Sheduler.UpdateMutex());
+		InvalidateRuntimeSpatialSectors(RuntimeTerrainSpatial);
+	}
 	if (Wallmarks == nullptr)
 		Wallmarks = new CWallmarksEngine();
 	Msg("* CRender: runtime terrain scene created (%u verts, %u tris, texture '%s')", vertCount, indexCount / 3, texture);
@@ -212,6 +235,10 @@ void CRender::DestroyRuntimeTerrainScene()
 {
 	if (RuntimeTerrainSector != nullptr)
 	{
+		xrCriticalSectionGuard schedulerGuard(&Engine.Sheduler.UpdateMutex());
+		InvalidateRuntimeSpatialSectors(RuntimeTerrainSpatial);
+		RuntimeTerrainSpatial = nullptr;
+
 		// Detach from the traversal state before freeing anything.
 		if (pOutdoorSector == RuntimeTerrainSector)
 			pOutdoorSector = nullptr;

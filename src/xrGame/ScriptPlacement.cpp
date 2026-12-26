@@ -6,6 +6,7 @@
 #include "Level.h"
 #include "script_game_object.h"
 #include "PhysicsShellHolder.h"
+#include "../xrPhysics/ODE/PHShell.h"
 #include "InventoryBox.h"
 #include "ai_space.h"
 #include "alife_simulator.h"

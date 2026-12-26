@@ -127,6 +127,7 @@ struct LevelInspector final
 #if defined(IXRAY_UNIT_TEST)
 	std::atomic<u32> TestCformTriangleCallbacks = 0;
 	u32 TestLevelGraphNodesSubmitted = 0;
+	u32 TestSpatialTreeNodesSubmitted = 0;
 #endif
 
 	shared_str wp_prefix;

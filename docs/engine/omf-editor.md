@@ -2,13 +2,13 @@
 
 In-game editor for the motion files (`.omf`) of the HUD hands and the active HUD item. It shows which motion is playing, lets you edit motion flags and motion marks, and writes them back to the `.omf` file without leaving the game.
 
-Open it from **Game → Editors → OMF Editor** (needs a build with `DEBUG_DRAW`). `Alt` toggles mouse capture. A HUD item must be in hands; otherwise the window shows "No active HUD item".
+Open it from **Game → Editors → OMF Editor** (needs a build with `DEBUG_DRAW`). `Alt` toggles mouse capture. A HUD item must be in hands; otherwise the window shows "No active HUD item". The window is constrained to the current display area and is moved back into view if a resolution change leaves it outside; ordinary manual positioning and resizing remain available while it is visible.
 
 Closing the editor ends a playing or paused preview. While closed, the editor skips further preview work until you reopen it.
 
 ## Window
 
-- **Motion Player** — plays the aliases of the item (`anm_*` from its hud section) and its additive motions, so the motion you edit can be scrubbed and watched on the HUD. Starting a motion cancels the pending end of the motion the item played before, so an idle marked "Stop at end" (for example `pm_idle`) no longer replaces the preview a moment after it starts.
+- **Motion Player** — plays the aliases of the item (`anm_*` from its hud section) and its additive motions, so the motion you edit can be scrubbed and watched on the HUD. Starting a motion cancels the pending end of the motion the item played before, so an idle marked "Stop at end" (for example `pm_idle`) no longer replaces the preview a moment after it starts. In a narrow editor window, the motion selector fits the available width and Play, Idle, Keys and Seconds wrap to subsequent lines instead of being clipped off the right edge.
 - **Hands / Weapon** — selects whose motion is edited: the hands model or the weapon model of the item. Combined models only have the hands side. When the weapon model has no motion with the name the alias uses (for example `anm_idle = pm_idle`, or `anm_show` from a retarget set), the weapon side shows `idle` of the weapon model, the same motion the game plays in that case.
 - **Motion info** — the motion name, the `.omf` file it comes from, its length in keys (30 per second) and in real seconds at the motion speed.
 - **Flags** — the motion flags: Stop at end, No mix, Sync part, Use foot steps, Move XForm, Use weapon bone.
@@ -51,3 +51,4 @@ The game keeps motion files open while the models that use them are loaded. Befo
 8. On the PM select `anm_idle` and `anm_show`: the weapon motion is `idle` of the weapon model, the Weapon side opens it, and `idle` is not marked "(not played)" in the weapon file list.
 9. Run `viewer_lifecycle_test in_game viewer_original_autosave` with the controlled test save. For each parallel viewer, the check opens the motion selector, selects a real non-additive motion, and clicks **Reset motion** and **Idle**. It must operate on the main game's HUD item, even when editor windows initially overlap; no OMF file is saved by this check.
 10. Close the editor during playback and again with a paused preview. Check that the preview stops each time. Switch weapons with the editor closed, then reopen it and check that the new weapon is selected.
+11. Narrow the editor until the motion selector fills the width. **Play**, **Idle**, **Keys** and **Seconds** must remain visible on the following lines and clickable; none may extend beyond the right edge of the editor. Move the window partly outside the display or reduce the game resolution: the whole window must return into the available display area, and the motion selector must remain clickable.

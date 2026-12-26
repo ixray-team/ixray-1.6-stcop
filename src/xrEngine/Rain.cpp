@@ -345,7 +345,8 @@ void CEffect_Rain::OnFrame()
 	CObject *E = g_pGameLevel ? g_pGameLevel->CurrentViewEntity() : nullptr;
 	if (E && !Device.IsEditorMode())
 	{
-		Rain_ROS->update_smooth(E);
+		if (!E->getDestroy())
+			Rain_ROS->update_smooth(E);
 		float* hemi_cube = Rain_ROS->get_luminocity_hemi_cube();
 		float hemi_val = std::max(hemi_cube[0], hemi_cube[1]);
 		hemi_val = std::max(hemi_val, hemi_cube[2]);

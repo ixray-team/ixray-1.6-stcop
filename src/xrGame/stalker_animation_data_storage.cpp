@@ -25,11 +25,11 @@ public:
 
 	IC	bool	operator()		(const CStalkerAnimationDataStorage::OBJECT &object) const
 	{
-		if (m_object->LL_MotionsSlotCount() != object.first->LL_MotionsSlotCount())
+		if (m_object->LL_MotionsSlotCount() != object->MotionSlots.size())
 			return			(false);
 
 		for (u16 i=0, n=m_object->LL_MotionsSlotCount(); i<n; ++i)
-			if (!(m_object->LL_MotionsSlot(i) == object.first->LL_MotionsSlot(i)))
+			if (!(m_object->LL_MotionsSlot(i) == object->MotionSlots[i]))
 				return		(false);
 
 		return				(true);
@@ -41,20 +41,19 @@ CStalkerAnimationDataStorage::~CStalkerAnimationDataStorage	()
 	clear					();
 }
 
-void CStalkerAnimationDataStorage::clear					()
+void CStalkerAnimationDataStorage::clear()
 {
-	while (!m_objects.empty()) {
-		xr_delete			(m_objects.back().second);
-		m_objects.pop_back	();
-	}
+	m_objects.clear();
 }
 
-const CStalkerAnimationData *CStalkerAnimationDataStorage::object	(IKinematicsAnimated *skeleton_animated)
+xr_shared_ptr<const CStalkerAnimationData> CStalkerAnimationDataStorage::object(IKinematicsAnimated* skeleton_animated)
 {
-	OBJECTS::const_iterator	I = std::find_if(m_objects.begin(),m_objects.end(),data_predicate(skeleton_animated));
+	if (skeleton_animated == nullptr)
+		return {};
+	OBJECTS::const_iterator I = std::find_if(m_objects.begin(), m_objects.end(), data_predicate(skeleton_animated));
 	if (I != m_objects.end())
-		return				((*I).second);
+		return *I;
 
-	m_objects.push_back		(std::make_pair(skeleton_animated,new CStalkerAnimationData(skeleton_animated)));
-	return					(m_objects.back().second);
+	m_objects.emplace_back(xr_make_shared<CStalkerAnimationData>(skeleton_animated));
+	return m_objects.back();
 }

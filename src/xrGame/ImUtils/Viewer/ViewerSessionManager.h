@@ -33,6 +33,7 @@ public:
 	player_hud* PrimaryPlayerHud = nullptr;
 	::CCustomHUD* PrimaryHud = nullptr;
 	::IGame_CustomUI* PrimaryGameUI = nullptr;
+	IGame_Persistent::params PrimaryGameParams = {};
 	u32 SelectedSession = 0;
 	static constexpr u32 EditorWindowCount = 5;
 	bool SecondaryWindowVisible = false;

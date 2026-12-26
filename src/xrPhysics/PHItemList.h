@@ -222,23 +222,31 @@ public:
 
 	void Erase(T* item)
 	{
-		if (!item || item->PhListIndex >= Items.size())
+		if (!item)
 		{
 			return;
 		}
 
 		u32 idx = item->PhListIndex;
-		if (Items[idx].Ptr == item)
+		if (idx >= Items.size() || Items[idx].Ptr != item)
 		{
-			Items[idx].Ptr = nullptr;
-			Items[idx].NextFree = FreeHead;
-			FreeHead = idx;
-
-			item->PhListIndex = u32(-1);
-			++item->PhListVersion;
-
-			--Size;
+			for (idx = 0; idx < Items.size() && Items[idx].Ptr != item; ++idx)
+			{
+			}
+			if (idx == Items.size())
+			{
+				return;
+			}
 		}
+
+		Items[idx].Ptr = nullptr;
+		Items[idx].NextFree = FreeHead;
+		FreeHead = idx;
+
+		item->PhListIndex = u32(-1);
+		++item->PhListVersion;
+
+		--Size;
 	}
 
 	void MoveItems(CPHItemList<T>& InputList)

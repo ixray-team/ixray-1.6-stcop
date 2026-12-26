@@ -67,6 +67,10 @@ void CLightProjector::set_object	(IRenderable* O)
 			{
 				current = 0;
 			}
+			else if (RImplementation.Sectors.empty())
+			{
+				current = 0;
+			}
 			else
 			{
 				spatial->spatial_updatesector();

@@ -135,18 +135,27 @@ void CHUDTarget::CursorOnFrame ()
 		CActor* actor		= Level().CurrentEntity()->cast_actor();
 
 		PP.RQ.reset();
-		PP.RQ.range = g_pGamePersistent->Environment().CurrentEnv->far_plane*0.99f;
+		const CEnvDescriptorMixer* CurrentEnv = g_pGamePersistent->Environment().CurrentEnv;
+		PP.RQ.range = CurrentEnv != nullptr ? CurrentEnv->far_plane * 0.99f : 1000.f;
 
 		float pick_range = PP.RQ.range;
 
-		collide::ray_defs	RD(Device.vCameraPosition, Device.vCameraDirection, pick_range, CDB::OPT_CULL, collide::rqtBoth);
+		Fvector CameraPosition = Device.vCameraPosition;
+		Fvector CameraDirection = Device.vCameraDirection;
+		if (actor != nullptr && actor->cam_Active() != nullptr)
+		{
+			CameraPosition = actor->cam_Active()->Position();
+			CameraDirection = actor->cam_Active()->Direction();
+		}
+		collide::ray_defs	RD(CameraPosition, CameraDirection, pick_range, CDB::OPT_CULL, collide::rqtBoth);
 		RQR.r_clear			();
 		VERIFY				(!fis_zero(RD.dir.square_magnitude()));
 		
 		PP.power			= 1.0f;
 		PP.pass				= 0;
 
-		if(Level().ObjectSpace.RayQuery(RQR,RD, pick_trace_callback, &PP, nullptr, Level().CurrentEntity()))
+		const bool Hit = Level().ObjectSpace.RayQuery(RQR, RD, pick_trace_callback, &PP, nullptr, Level().CurrentEntity());
+		if (Hit)
 			clamp			(PP.RQ.range, NEAR_LIM, PP.RQ.range);
 
 		if (crosshair_mode == EXTENDED && actor)
@@ -195,6 +204,9 @@ void CHUDTarget::Render()
 		return;
 	}
 
+#if defined(IXRAY_UNIT_TEST)
+	TestTextTarget = 0;
+#endif
 	const static bool noHUDonMaster = EngineExternal()[EEngineExternalUI::DisableHudRenderingOnMaster];
 	bool renderHUDTarget = noHUDonMaster ? g_SingleGameDifficulty < egdVeteran : true;
 	bool  b_do_rendering = ( psHUD_Flags.is(HUD_CROSSHAIR|HUD_CROSSHAIR_RT|HUD_CROSSHAIR_RT2) && renderHUDTarget );
@@ -259,6 +271,7 @@ void CHUDTarget::Render()
 			CActor* pActor = const_cast<CObject*>(PP.RQ.GetDynamic())->cast_actor();
 			CInventoryOwner* our_inv_owner = pCurEnt != nullptr ? pCurEnt->cast_inventory_owner() : nullptr;
 
+
 			if (E_ && E_->g_Alive())
 			{
 				if (auto BaseMonster = E_->cast_base_monster(); BaseMonster)
@@ -274,6 +287,9 @@ void CHUDTarget::Render()
 
 					if (our_inv_owner && others_inv_owner)
 					{
+	#if defined(IXRAY_UNIT_TEST)
+						TestTextTarget = E_->ID();
+#endif
 						switch (RELATION_REGISTRY().GetRelationType(others_inv_owner, our_inv_owner))
 						{
 						case ALife::eRelationTypeEnemy:
@@ -322,9 +338,9 @@ void CHUDTarget::Render()
 
 	HUDCrosshair.cross_color = C;
 
-	const bool actor_camera = crosshair_mode != DEFAULT;
-	Fvector from = actor_camera ? Actor->cam_Active()->Position() : Device.vCameraPosition;
-	Fvector dir = actor_camera ? Actor->cam_Active()->Direction() : Device.vCameraDirection;
+	const CCameraBase* Camera = Actor->cam_Active();
+	Fvector from = Camera != nullptr ? Camera->Position() : Device.vCameraPosition;
+	Fvector dir = Camera != nullptr ? Camera->Direction() : Device.vCameraDirection;
 
 
 	Fvector picked;
@@ -398,6 +414,9 @@ void CHUDTarget::net_Relcase(CObject* O)
 	if(!PP.RQ.IsStatic() && (PP.RQ.GetDynamic() == O))
 	{
 		PP.RQ.reset();
+	#if defined(IXRAY_UNIT_TEST)
+	TestTextTarget = 0;
+#endif
 	}
 
 	RQR.r_clear	();

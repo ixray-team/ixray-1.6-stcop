@@ -154,6 +154,16 @@ CMapManager::~CMapManager()
 	delete_data		(m_locations_wrapper);
 }
 
+void CMapManager::ResetStorage()
+{
+	m_locations.store(nullptr, std::memory_order_release);
+}
+
+void CMapManager::ReleaseStorage()
+{
+	m_locations.store(&m_locations_wrapper->registry().objects_local(), std::memory_order_release);
+}
+
 CMapLocation* CMapManager::AddMapLocation(const shared_str& spot_type, ALife::_OBJECT_ID id)
 {
 	xrCriticalSectionGuard guard(UpdateCS);
@@ -637,17 +647,19 @@ void CMapManager::DisableAllPointers()
 
 Locations&	CMapManager::Locations	() 
 {
-	if(!m_locations)
+	::Locations* Selected = m_locations.load(std::memory_order_acquire);
+	if (Selected == nullptr)
 	{
 		// The linked client has its own minimap widgets, not the host's map-location widgets.
-		m_locations = Level().GetLevelDesc().RemoteTransport && !Level().IsServer()
+		Selected = Level().GetLevelDesc().RemoteTransport && !Level().IsServer()
 			? &m_locations_wrapper->registry().objects_local()
 			: &m_locations_wrapper->registry().objects();
+		m_locations.store(Selected, std::memory_order_release);
 #ifdef DEBUG
-		Msg("m_locations size=%d",m_locations->size());
+		Msg("m_locations size=%d",Selected->size());
 #endif // #ifdef DEBUG
 	}
-	return *m_locations;
+	return *Selected;
 }
 
 void CMapManager::RegisterSpotCategory(const shared_str& Id, const char* Patterns)

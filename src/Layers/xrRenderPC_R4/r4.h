@@ -211,6 +211,7 @@ private:
 public:	
 	void							render_main					(bool deffered, bool zfill = false);
 	void render_static();
+	void EnsureStaticLightingResources();
 	void							render_forward				();
 	void							render_lights				(light_Package& LP	);
 	void							render_menu					();
@@ -423,7 +424,10 @@ public:
 	IRHIShaderResourceView* get_scene_ui_color() const override;
 	void set_scene_render_target() override;
 	void set_scene_overlay_target() override;
+	bool begin_scene_render() override;
+	void end_scene_render() override;
 	IRHIShaderResourceView* get_scene_texture(const char* name) const override;
+	IRHIDepthStencilView* PreviousSceneDepth = nullptr;
 	shared_str scene_resource_name(const char* name) const override;
 	const char* scene_resource_prefix() const override { return SceneResourcePrefix.c_str(); }
 	void set_fallback_sky(CEnvironment& env) override;
@@ -543,6 +547,7 @@ public:
 	virtual bool					HasRuntimeTerrainScene		() const override	{ return RuntimeTerrainVisual != nullptr; }
 
 	CSector*						RuntimeTerrainSector = nullptr;
+	ISpatial_DB*					RuntimeTerrainSpatial = nullptr;
 	Fvisual*						RuntimeTerrainVisual = nullptr;
 	IRenderRuntimeBufferAllocator*	RuntimeTerrainBufferAllocator = nullptr;
 	SRuntimeBufferSlice				RuntimeTerrainVertexSlice;
@@ -649,6 +654,8 @@ protected:
 
 #if defined(IXRAY_UNIT_TEST)
 	bool ValidateSamplerStatesForTest() override;
+	bool ValidateStaticLightingForTest() override;
+	u32 StaticLightingFrameCount = 0;
 #endif
 
 private:

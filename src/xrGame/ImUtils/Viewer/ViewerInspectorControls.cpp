@@ -53,6 +53,8 @@ bool CViewerSession::SetInspectorNow(const char* category, bool enabled)
 		if (enabled)
 			ViewerState.InspectorSceneFlags.set(LevelInspector::ESF_DRAW_ZONES, true);
 	}
+	else if (0 == _stricmp(category, "spatial_tree"))
+		ViewerState.InspectorSceneFlags.set(LevelInspector::ESF_DRAW_SPATIAL_SPACE, enabled);
 	else if (0 == _stricmp(category, "cform"))
 		ViewerState.InspectorSceneFlags.set(LevelInspector::ESF_DRAW_CFORM | LevelInspector::ESF_DRAW_CFORM_TRIS, enabled);
 	else if (0 == _stricmp(category, "selection"))
@@ -71,7 +73,7 @@ bool CViewerSession::SetInspectorNow(const char* category, bool enabled)
 	}
 	else
 	{
-		Msg("! viewer_inspector: expected ai_map, waypoints, game_graph, ai_paths, space_restrictors, smart_terrain, cform, selection, or all_off");
+		Msg("! viewer_inspector: expected ai_map, waypoints, game_graph, ai_paths, space_restrictors, smart_terrain, spatial_tree, cform, selection, or all_off");
 		return false;
 	}
 	synchronizeInspector();

@@ -113,8 +113,12 @@ void RequestHandler_TextureEditor(const SRequestData& req)
 
 		if (!g_imgui_texture_editor.is_all_analyzed)
 		{
-			static xr_vector<const char*> files_vec;
-			static FS_Path* pTexturesFolder = FS.get_path(_game_textures_);
+			{
+				xrCriticalSectionGuard guard(&g_imgui_texture_editor.AnalysisTextLock);
+				g_imgui_texture_editor.wt_current_analyzing_texture = {};
+			}
+			xr_vector<xr_string> files_vec;
+			FS_Path* pTexturesFolder = FS.get_path(_game_textures_);
 
 			if (!pTexturesFolder)
 			{
@@ -147,7 +151,7 @@ void RequestHandler_TextureEditor(const SRequestData& req)
 
 			{
 				PROF_EVENT("get_all_textures_count");
-				for (const char* path : files_vec)
+				for (const xr_string& path : files_vec)
 				{
 					std::string_view fn = path;
 					size_t len = fn.length();
@@ -158,9 +162,9 @@ void RequestHandler_TextureEditor(const SRequestData& req)
 
 			PROF_EVENT("load_and_validate_all");
 			xr_parallel_for(size_t(0), files_vec.size(),
-				[](size_t index)
+				[&files_vec, pTexturesFolder](size_t index)
 				{
-					std::string_view fn = files_vec[index];
+					const xr_string& fn = files_vec[index];
 					size_t len = fn.length();
 
 					if (len < 4)
@@ -173,37 +177,39 @@ void RequestHandler_TextureEditor(const SRequestData& req)
 
 					if (is_dds)
 					{
-						g_imgui_texture_editor.wt_current_analyzing_texture = fn;
+						{
+							xrCriticalSectionGuard guard(&g_imgui_texture_editor.AnalysisTextLock);
+							g_imgui_texture_editor.wt_current_analyzing_texture = fn;
+						}
 						CImGuiTextureEditor::STextureEntry entry;
 						entry.analyze_status_result_flags = 0;
+						if (fn.size() >= sizeof(entry.path))
+						{
+							++g_imgui_texture_editor.total_unable_to_classify_files_in_folder;
+							return;
+						}
 
 						xr_strcpy(entry.path, fn.data());
 
-						if (fn.size() > sizeof(string_path))
-							entry.analyze_status_result_flags |= CImGuiTextureEditor::eAnalyzedStatus::kTooLongPath;
+						size_t slash_pos = fn.find_last_of("/\\");
+						if (slash_pos != xr_string::npos)
+							xr_strcpy(entry.filename, fn.data() + slash_pos + 1);
 						else
+							xr_strcpy(entry.filename, fn.data());
+
+						if (slash_pos != xr_string::npos)
 						{
-							size_t slash_pos = fn.find_last_of("/\\");
-							if (slash_pos != xr_string::npos)
-								xr_strcpy(entry.filename, fn.data() + slash_pos + 1);
-							else
-								xr_strcpy(entry.filename, fn.data());
+							std::filesystem::path relative = std::filesystem::relative(fn.substr(0, slash_pos).c_str(), pTexturesFolder->m_Path);
 
-							if (slash_pos != xr_string::npos)
-							{
-								std::filesystem::path relative = std::filesystem::relative(
-									xr_string(fn.data()).substr(0, slash_pos).c_str(), pTexturesFolder->m_Path);
-
-								if (relative != ".")
-									xr_strcpy(entry.subpath, relative.string().c_str());
-								else
-									entry.subpath[0] = 0;
-							}
+							if (relative != ".")
+								xr_strcpy(entry.subpath, relative.string().c_str());
 							else
 								entry.subpath[0] = 0;
-
-							++g_imgui_texture_editor.valid_count;
 						}
+						else
+							entry.subpath[0] = 0;
+
+						++g_imgui_texture_editor.valid_count;
 
 						//try to load thm
 						*strext(entry.path) = 0;
@@ -1401,12 +1407,16 @@ void RenderTextureEditor()
 						g_imgui_texture_editor.current_analyzed_count.load(), 
 						g_imgui_texture_editor.total_textures_in_folder.load()
 					);
-					float progress = float(g_imgui_texture_editor.current_analyzed_count.load()) / float(g_imgui_texture_editor.total_textures_in_folder.load());
+					const u32 totalTextures = g_imgui_texture_editor.total_textures_in_folder.load();
+					float progress = totalTextures != 0 ? float(g_imgui_texture_editor.current_analyzed_count.load()) / float(totalTextures) : 0.0f;
 					clamp(progress, 0.0f, 1.0f);
 					ImGui::ProgressBar(progress, ImVec2(0.0f, 0.0f), progressbar_content);
 
 					ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
-					ImGui::Text("[%s]", g_imgui_texture_editor.wt_current_analyzing_texture.data());
+					{
+						xrCriticalSectionGuard guard(&g_imgui_texture_editor.AnalysisTextLock);
+						ImGui::Text("[%s]", g_imgui_texture_editor.wt_current_analyzing_texture.empty() ? "" : g_imgui_texture_editor.wt_current_analyzing_texture.data());
+					}
 				}
 
 				ImGui::EndTabItem();
@@ -1429,13 +1439,15 @@ void RenderTextureEditor()
 
 		req.editor_type = u32(eImGuiEditorType::kTextureEditor);
 		req.request_type = u32(eRequestType_TextureEditor::kReadAll);
+		g_imgui_texture_editor.selected_index = _kInvalidSelectedID;
 
 		AllEditors_SendRequest(req);
 
 		return;
 	}
 
-	if (g_imgui_texture_editor.selected_index != _kInvalidSelectedID)
+	if (g_imgui_texture_editor.is_all_analyzed && g_imgui_texture_editor.selected_index != _kInvalidSelectedID &&
+		g_imgui_texture_editor.selected_index < g_imgui_texture_editor.textures.size())
 	{
 		g_imgui_texture_editor.last_window_selected_state.Apply(g_imgui_texture_editor.window_selected_name);
 

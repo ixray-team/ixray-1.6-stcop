@@ -36,7 +36,12 @@ const int max_objects_size_in_save	= 8*1024;
 
 extern bool	g_b_ClearGameCaptions;
 
-void CLevel::remove_objects	()
+void CLevel::remove_objects()
+{
+	remove_objects(false);
+}
+
+void CLevel::remove_objects	(bool PreserveTeardown)
 {
 	PROF_EVENT("remove_objects");
 	// Only the whole-world removal path suppresses cross-object script/squad
@@ -45,15 +50,16 @@ void CLevel::remove_objects	()
 	{
 		bool& Flag;
 		const bool Previous;
-		explicit CTeardownScope(bool& Value) : Flag(Value), Previous(Value)
+		const bool Preserve;
+		explicit CTeardownScope(bool& Value, bool PreserveTeardown) : Flag(Value), Previous(Value), Preserve(PreserveTeardown)
 		{
 			Flag = true;
 		}
 		~CTeardownScope()
 		{
-			Flag = Previous;
+			Flag = Previous || Preserve;
 		}
-	} TeardownScope(WorldTeardown);
+	} TeardownScope(WorldTeardown, PreserveTeardown);
 	if (!TeardownScope.Previous && g_monster_squad)
 	{
 		monster_squad().ClearLinksForTeardown();

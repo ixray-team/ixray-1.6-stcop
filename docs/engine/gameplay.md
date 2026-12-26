@@ -59,6 +59,12 @@ Gunslinger actor-light detection supplements visual recognition through native m
 
 ALife: offline = `CSE_*` only, online = client entity. `CALifeUpdateManager` spends a per-frame budget. Switch distance is on the simulator, not `CLevel::OnFrame`.
 
+Before the ALife registry is destroyed and before the simulator is marked uninitialized, the level switches map locations and tasks to their local fallback storage. Its `UpdateCS` covers the whole registry teardown and the corresponding HUD task/minimap updates, so a loading worker cannot free the list while a HUD is traversing it. Storage pointers are published atomically: loading a new registry does not wait for `UpdateCS` while the Lua VM may be locked. After registry teardown and the initialized flag reset, script-bound managers are destroyed outside `UpdateCS`. HUD acquires `ui_lock` before `UpdateCS`, matching the render path's lock order. The worker remains asynchronous; only incompatible destruction and HUD traversal are serialized. `map_registry_fallback` covers the local fallback without requiring an application or level; the normal full-game level transitions cover the teardown path.
+
+## Animation data lifetime
+
+Level teardown drops the animation registry's references, not the data still used by live stalkers. NPCs hold shared descriptor data until their own release. Motion-slot signatures are copied instead of borrowing the model's keys, so clearing the registry cannot leave a dangling model pointer. A missing head-animation channel disables only that channel instead of indexing an empty array. The save/load lifecycle probe clears the registry with a live NPC and verifies that its descriptor and motion-slot signatures remain alive.
+
 ## Lua
 
 `CScriptEngine` (`src/xrScripts/script_engine.h`): one LuaJIT state, `CScriptProcess` list. `CLevel::OnFrame` queues `CLevel::script_gc`; it updates the level process on `GameThread`.
@@ -66,6 +72,8 @@ ALife: offline = `CSE_*` only, online = client entity. `CALifeUpdateManager` spe
 Export: `DECLARE_SCRIPT_REGISTER_FUNCTION` plus `*_script.cpp`. Common scripts: `gamedata/scripts`. Addon init: `AddonInfo::ScriptInit`. Mod callbacks: `[callbacks]` in `game_global.ltx`. IXR framework frame hook: `IGame_Persistent::ixr_framework_onframe`.
 
 Luabind allocations use `Memory` in game mode; the Lua VM is created with `luaL_newstate()`. Level GC is `lua_gc(..., LUA_GCSTEP, psLUA_GCSTEP)` in `CLevel::script_gc` on `GameThread`. `IXRAY_LDEBUG` sets `LUABIND_DEBUG_SCRIPTS`; LuaPanda is loaded in `lua_ext.cpp` when `socket.lua` loads successfully.
+
+Binding a script wrapper transfers its ownership to the native game object. The wrapper retains its Lua self-reference until `net_Destroy`, rather than relying on a weak reference that can expire during level teardown or full garbage collection. The lifecycle probe forces a full collection with a live NPC, resolves that reference again and executes the ordinary script update before checking the save/reload path. Quickload keeps the world teardown state through ALife restart, so unregister callbacks cannot receive a client pointer that was already destroyed. At application shutdown, the in-game HUD is released before the menu destroys shared button hints; automated tests use this same shutdown path.
 
 ## PDA statistics
 

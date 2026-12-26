@@ -3,6 +3,7 @@
 #include "map_location_defs.h"
 #include "GameTaskDefs.h"
 #include "MapSpotFilter.h"
+#include <atomic>
 
 class CMapLocationWrapper;
 class CInventoryOwner;
@@ -19,7 +20,7 @@ struct SQuestCompassTarget
 class CMapManager
 {
 	CMapLocationWrapper*	m_locations_wrapper;
-	Locations*				m_locations;
+	std::atomic<Locations*>	m_locations;
 	xr_vector<CMapLocation*> m_deffered_destroy_queue;
 	ALife::_OBJECT_ID m_activeUserNavigationLocationId;
 public:
@@ -59,7 +60,8 @@ public:
 	void					DisableAllPointers			();
 	bool					GetMapLocationsForObject	(ALife::_OBJECT_ID id, xr_vector<CMapLocation*>& res);
 	void					OnObjectDestroyNotify		(ALife::_OBJECT_ID id);
-	void					ResetStorage				() {m_locations = NULL;};
+	void					ResetStorage				();
+	void					ReleaseStorage				();
 #ifdef DEBUG
 	void					Dump						();
 #endif

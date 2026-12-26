@@ -28,11 +28,11 @@ Stages 1–5 are in `src/xrEngine/x_ray.cpp`. Stages between them are in `CAppli
 | --- | --- | --- |
 | 1 | `EngineLoadStage1` | `Core._initialize("IXRay")`, `InitSettings` |
 | 2 | `EngineLoadStage2` | `Device`, `Engine.Initialize`, `CInput`, string table |
-| 2b | `CreateRendererList` | tokens `renderer_r1`, `renderer_r2`, `renderer_r4` for present renderer libraries |
+| 2b | `CreateRendererList` | tokens `renderer_r4_static`, `renderer_r4` when the R4 library is present |
 | 2c | `new CConsole` | before user script |
 | 3 | `EngineLoadStage3` | `Console->Initialize`; select config filename (`user.ltx`, `user_dedicated.ltx`, or `-ltx`) |
-| 3b | `ConfigureRenderer` | `-r4`, `-r2`, or config renderer applied before DLL load |
-| 3c | `Engine.External.Initialize` | selected renderer DLL (R4/R2/R1; DS0 for dedicated) + `xrGame` |
+| 3b | `ConfigureRenderer` | `-r4`, `-r2`, `-r1`, or config renderer applied before DLL load |
+| 3c | `Engine.External.Initialize` | R4 for clients (DS0 for dedicated) + `xrGame` |
 | 4 | `EngineLoadStage4` | see below |
 | 4b | `LoadCustomSettings` | execute `ixray_settings/default_settings*.ltx` |
 | 5 | `EngineLoadStage5` | `pApp`, `g_pGamePersistent`, spatial DBs |
@@ -75,6 +75,8 @@ while !quiting:
 
 `FrameMove`: `dwFrame++`, smooth `fTimeDelta` (clamp `EPS_S`…`0.1`), `seqFrame`. Paused: `fTimeDelta = 0` then still clamped. Dedicated server ignores `Pause`.
 
+`Alt` toggles editor input capture. Restoring capture removes the manager's own `NoInputs` block before drawing; intentional input-free overlays retain that flag.
+
 `g_loading_events` consumers include `CLevel::net_start1`…`net_start6`. `net_start4` pops itself, `push_front`s `net_start_client1`…`6`, returns false so `on_idle` does not pop the new front that frame.
 
 ## Threads
@@ -112,7 +114,7 @@ xrEngine.exe -autotest -autotest_frames 120 -autotest_warmup 150 -autotest_timeo
 | `-autotest` | — | Hide the game window after migration, set `fps_limit` and `main_menu_fps_limit` to 0, gather statistics and write the report |
 | `-autotest_frames N` | 120 | Measured frames |
 | `-autotest_warmup N` | 150 | Level frames skipped before measuring |
-| `-autotest_timeout S` | 300 | `exit` after this many seconds |
+| `-autotest_timeout S` | 300 | Finish the run after this many seconds |
 | `-autotest_out <path>` | `$logs$\autotest.csv` | Timing report. One path token |
 | `-autotest_hash` | off | Per-frame CRC of the swapchain into the `hash` column |
 | `-autotest_shot [N]` | off | `$logs$\autotest_NNNN.tga` every N measured frames. Flag with no N means every frame |
@@ -132,9 +134,9 @@ Log tail:
 ~ [autotest] RESULT: PASS|FAIL
 ```
 
-`errors` counts log lines that contain `[error]`. `Finish` calls `exit(Autotest::Verdict())`: `0` when `errors` is 0 and the sample count reached the frame target, otherwise `1`. It does not go through `EngineLoopAndDestroy`.
+`errors` counts log lines that contain `[error]`. `Finish` is accepted only once: a failure cannot be overwritten by a later pass in the same process. It writes the report and requests the normal console `quit`. `CApplication::Run` returns `Autotest::Verdict()` after `EngineLoopAndDestroy` and `Core._destroy`: `0` when `errors` is 0 and the sample count reached the frame target, otherwise `1`. Worker threads and resources are stopped before process termination; the in-game HUD is released before the main menu destroys its shared button hints.
 
-A long integration driver with its own assertions can call `Autotest::Complete(passed)` after those checks finish. It writes the standard report and exits without requiring an arbitrary measured-frame target. Logged `[error]` lines still make the result fail. Normal gameplay does not use this completion path.
+A long integration driver with its own assertions can call `Autotest::Complete(passed)` after those checks finish. It writes the standard report and shuts down through the same path without requiring an arbitrary measured-frame target. Logged `[error]` lines still make the result fail. Normal gameplay does not use this completion path.
 
 For R4 motion-vector checks, `o.dx11_disable_motion_vectors` is initialized from the `DISABLE_MOTION_VECTORS` shader option in `r4.cpp`; AA/upscaler cvars do not control that option automatically in this branch. Select `renderer_r4` in the startup config or use `-r4` before testing R4 features. Replace `jupiter` with the map. `-autotest_shot 30` checks the presented image. The velocity target needs a windowed RenderDoc capture.
 

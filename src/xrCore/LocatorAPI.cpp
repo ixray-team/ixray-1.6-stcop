@@ -1788,6 +1788,7 @@ void CLocatorAPI::get_all_files_in_dir(xr_vector<const char*>& out, const char* 
 
 void CLocatorAPI::get_all_files_in_dir(xr_vector<xr_string>& out, const char* dir)
 {
+	xrSRWLockGuard g(m_files_lock, true);
 	out.clear();
 	out.reserve(m_files.size());
 	for (auto& elem : m_files)

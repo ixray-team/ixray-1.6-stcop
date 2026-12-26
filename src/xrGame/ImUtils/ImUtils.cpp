@@ -644,6 +644,7 @@ void AllEditors_ExecuteRequest(const SRequestData& req)
 	{
 	case eImGuiEditorType::kTextureEditor:
 	{
+		xrCriticalSectionGuard guard(&g_imgui_texture_editor.RequestLock);
 		RequestHandler_TextureEditor(req);
 		break;
 	}

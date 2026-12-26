@@ -38,6 +38,19 @@ imgui_hud_motion_player;
 constexpr float HudMotionPlayerAdditiveEnterTime = 0.1f;
 constexpr float HudMotionPlayerAdditiveExitTime = 0.3f;
 
+static void HudMotionPlayerToolbarItem(float Width)
+{
+	const float RightEdge = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+	if (RightEdge - ImGui::GetItemRectMax().x - ImGui::GetStyle().ItemSpacing.x < Width)
+	{
+		ImGui::NewLine();
+	}
+	else
+	{
+		ImGui::SameLine();
+	}
+}
+
 template <typename Func>
 static CBlend* HudMotionPlayerFind(IKinematicsAnimated* model, MotionID motion, const Func& func)
 {
@@ -1104,6 +1117,12 @@ void RenderHudMotionPlayer()
 
 	if (item == nullptr)
 	{
+#if defined(IXRAY_UNIT_TEST)
+		if (ImUtils::Viewer::CViewerSession* session = ImUtils::Viewer::ViewerSessionAt(0); session != nullptr && session->UiProbeActive() && ImGui::GetFrameCount() % 120 == 0)
+		{
+			Msg("! [editor-checks] HUD motion has no item: actor=%p active=%p hud-item=%p player-hud=%p playing=%d", actor, active, hud_item, g_player_hud, state.Playing);
+		}
+#endif
 		if (state.Playing)
 		{
 			HudMotionPlayerStop();
@@ -1129,7 +1148,7 @@ void RenderHudMotionPlayer()
 		state.Variant = 0;
 	}
 
-	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 14.f);
+	ImGui::SetNextItemWidth(std::min(ImGui::GetFontSize() * 14.f, ImGui::GetContentRegionAvail().x));
 	const bool motionCombo = ImGui::BeginCombo("##motion", state.Selected >= 0 && !item->AdditiveAlias(motions[state.Selected].m_alias_name) ? motions[state.Selected].m_alias_name.c_str() : "-");
 	ImUtils::Viewer::CViewerSession* session = ImUtils::Viewer::ViewerSessionAt(0);
 	if (session != nullptr)
@@ -1173,7 +1192,8 @@ void RenderHudMotionPlayer()
 		ImGui::EndCombo();
 	}
 
-	ImGui::SameLine();
+	const ImGuiStyle& Style = ImGui::GetStyle();
+	HudMotionPlayerToolbarItem(ImGui::CalcTextSize("Pause").x + Style.FramePadding.x * 2.f);
 	const bool additive = state.AdditiveMotion.valid();
 	ImGui::BeginDisabled(state.Selected < 0 && !additive);
 	if (ImGui::Button(state.Playing && !state.Paused ? "Pause" : "Play"))
@@ -1198,7 +1218,7 @@ void RenderHudMotionPlayer()
 	}
 	ImGui::EndDisabled();
 
-	ImGui::SameLine();
+	HudMotionPlayerToolbarItem(ImGui::CalcTextSize("Idle").x + Style.FramePadding.x * 2.f);
 	const bool idle = ImGui::Button("Idle");
 	if (ImUtils::Viewer::CViewerSession* session = ImUtils::Viewer::ViewerSessionAt(0); session != nullptr)
 	{
@@ -1210,13 +1230,14 @@ void RenderHudMotionPlayer()
 	}
 
 	ImGui::SetItemTooltip("Play the idle motion now");
-	ImGui::SameLine();
+	const float RadioWidth = ImGui::GetFontSize() + Style.FramePadding.y * 2.f + Style.ItemInnerSpacing.x + Style.FramePadding.x * 2.f;
+	HudMotionPlayerToolbarItem(ImGui::CalcTextSize("Keys").x + RadioWidth);
 	if (ImGui::RadioButton("Keys", state.Keys))
 	{
 		state.Keys = true;
 	}
 
-	ImGui::SameLine();
+	HudMotionPlayerToolbarItem(ImGui::CalcTextSize("Seconds").x + RadioWidth);
 	if (ImGui::RadioButton("Seconds", !state.Keys))
 	{
 		state.Keys = false;

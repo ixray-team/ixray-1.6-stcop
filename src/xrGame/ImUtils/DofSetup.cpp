@@ -205,8 +205,9 @@ static xr_string Canonical(FieldKind Kind, const char* Text)
 
 static xr_unique_ptr<CInifile> OpenConfig()
 {
-	auto Result = xr_make_unique<CInifile>(pSettings->fname(), false, true, false);
+	auto Result = xr_make_unique<CInifile>(pSettings->fname(), true, true, false);
 	Result->set_override_names(true);
+	Result->MakeEditable();
 	return Result;
 }
 

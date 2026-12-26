@@ -140,7 +140,7 @@ void CGameObject::net_Destroy	()
 		Msg("Destroying demo_spectator object");
 	} else
 	{
-		g_pGameLevel->Objects.net_Unregister		(this);
+		OwnerLevel->Objects.net_Unregister		(this);
 	}
 	
 	if (this == Level().CurrentEntity())
@@ -381,7 +381,7 @@ bool CGameObject::net_Spawn		(CSE_Abstract*	DC)
 	setReady						(true);
 	if (!demo_spectator)
 	{
-		g_pGameLevel->Objects.net_Register	(this);
+		OwnerLevel->Objects.net_Register	(this);
 	}
 
 	m_server_flags.one();

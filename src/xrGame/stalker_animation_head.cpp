@@ -26,7 +26,9 @@ void CStalkerAnimationManager::head_play_callback		(CBlend *blend)
 
 MotionID CStalkerAnimationManager::assign_head_animation	()
 {
-	const ANIM_VECTOR		&animations = m_data_storage->m_head_animations.A;
+	if (m_data_storage == nullptr || m_data_storage->m_head_animations.A.size() < 2)
+		return MotionID();
+	const ANIM_VECTOR& animations = m_data_storage->m_head_animations.A;
 
 	if (CurrentGameUI() && CurrentGameUI()->TalkMenu->IsShown())
 	{

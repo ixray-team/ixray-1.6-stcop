@@ -10,6 +10,7 @@
 #include "../../Include/xrRender/KinematicsAnimated.h"
 #include "../../xrEngine/SkeletonMotions.h"
 #include "../../xrEngine/Fmesh.h"
+#include <imgui_internal.h>
 
 namespace
 {
@@ -1589,6 +1590,23 @@ void RenderToolsOMFEditorWindow()
 		}
 		state.Item = nullptr;
 		return;
+	}
+
+	const ImVec2 displaySize = ImGui::GetIO().DisplaySize;
+	if (displaySize.x > 0.f && displaySize.y > 0.f)
+	{
+		const ImVec2 viewportPosition = ImGui::GetMainViewport()->Pos;
+		const ImVec2 minimumSize(std::min(320.f, displaySize.x), std::min(240.f, displaySize.y));
+		ImGui::SetNextWindowSizeConstraints(minimumSize, ImVec2(std::max(minimumSize.x, displaySize.x - 40.f), std::max(minimumSize.y, displaySize.y - 40.f)));
+		if (const ImGuiWindow* window = ImGui::FindWindowByName("OMF Editor##ToolsInGameImGui"); window != nullptr)
+		{
+			const ImVec2 position(std::clamp(window->Pos.x, viewportPosition.x + 20.f, std::max(viewportPosition.x + 20.f, viewportPosition.x + displaySize.x - window->Size.x - 20.f)),
+				std::clamp(window->Pos.y, viewportPosition.y + 20.f, std::max(viewportPosition.y + 20.f, viewportPosition.y + displaySize.y - window->Size.y - 20.f)));
+			if (window->Pos.x != position.x || window->Pos.y != position.y)
+			{
+				ImGui::SetWindowPos("OMF Editor##ToolsInGameImGui", position, ImGuiCond_Always);
+			}
+		}
 	}
 
 	if (!ImGui::Begin("OMF Editor##ToolsInGameImGui", &open))
