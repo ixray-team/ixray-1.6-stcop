@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "WindowLighting.h"
 #include "SkeletonX.h"
+#include <tuple>
 #include "../../xrEngine/IGame_Persistent.h"
 #include "../../xrEngine/Environment.h"
 #include "../../xrEngine/Rain.h"
@@ -215,8 +216,15 @@ void LightList::Upload(float RainAmount, float RainTime) const
 	RCache.SetPixelConstantBlock(*RCache.hemi.WindowLightData, Rows, sizeof(Rows));
 }
 
+static void SetDryGlass(const Fbox& Box)
+{
+	RCache.set_c("DryGlassMin", Box.min.x, Box.min.y, Box.min.z, 0.f);
+	RCache.set_c("DryGlassMax", Box.max.x, Box.max.y, Box.max.z, 0.f);
+}
+
 void ApplyRigid(const Fbox& LocalBox, const Fmatrix& World)
 {
+	SetDryGlass({});
 	Fbox Box;
 	Box.xform(LocalBox, World);
 	LightList Lights;
@@ -225,6 +233,155 @@ void ApplyRigid(const Fbox& LocalBox, const Fmatrix& World)
 	const float Density = GlobalRainDensity();
 	Lights.Upload(Density > 0.05f ? Density : 0.f, RDEVICE.fTimeGlobal);
 }
+}
+
+namespace WindowLighting
+{
+struct GlassTriangle
+{
+	Fvector Points[3];
+};
+
+struct Pane
+{
+	CSkeletonX* Surface;
+	Fbox Box;
+	xr_vector<GlassTriangle> Faces;
+};
+
+// A single window material can contain the windshield, gauges and headlights.
+// Join coincident bind-pose vertices across UV seams, without modifying the shared mesh.
+static void CollectPanes(CSkeletonX& Surface, xr_vector<Pane>& Panes)
+{
+	if (!*Surface.m_Indices || (!*Surface.Vertices1W && !*Surface.Vertices2W))
+	{
+		return;
+	}
+	const auto Position = [&](u16 Index) -> Fvector
+	{
+		return *Surface.Vertices1W ? Surface.Vertices1W[Index].P : Surface.Vertices2W[Index].P;
+	};
+	xr_map<std::tuple<float, float, float>, u16> Welded;
+	xr_vector<u16> Parents(*Surface.Vertices1W ? Surface.Vertices1W.size() : Surface.Vertices2W.size());
+	for (u32 I = 0; I < Parents.size(); ++I)
+	{
+		const Fvector P = Position(u16(I));
+		Parents[I] = Welded.try_emplace(std::make_tuple(P.x, P.y, P.z), u16(I)).first->second;
+	}
+	const auto Root = [&](u16 I)
+	{
+		while (I != Parents[I])
+		{
+			Parents[I] = Parents[Parents[I]];
+			I = Parents[I];
+		}
+		return I;
+	};
+	auto& Indices = Surface.m_Indices;
+	for (u32 I = 0; I + 2 < Indices.size(); I += 3)
+	{
+		const u16 First = Root(Indices[I]);
+		Parents[Root(Indices[I + 1])] = First;
+		Parents[Root(Indices[I + 2])] = First;
+	}
+	xr_map<u16, size_t> Groups;
+	for (u32 I = 0; I + 2 < Indices.size(); I += 3)
+	{
+		auto [It, Added] = Groups.try_emplace(Root(Indices[I]), Panes.size());
+		if (Added)
+		{
+			auto& Part = Panes.emplace_back();
+			Part.Surface = &Surface;
+			Part.Box.invalidate();
+		}
+		auto& Part = Panes[It->second];
+		auto& Face = Part.Faces.emplace_back();
+		for (u32 J = 0; J < 3; ++J)
+		{
+			Face.Points[J] = Position(Indices[I + J]);
+			Part.Box.modify(Face.Points[J]);
+		}
+	}
+}
+
+static bool UnderWindshield(const Fvector& Center, xr_vector<Pane>& Panes)
+{
+	// Fan upwards and forwards, including nearly vertical windscreens. Count
+	// directions, not triangles: double-sided glass must not count as two hits.
+	u32 Hits = 0;
+	for (float Forward : {2.86f, 1.25f, 0.67f, 0.33f, 0.167f, 0.05f, -0.1f, -0.2f})
+	{
+		const Fvector Direction = Fvector().set(0.f, 1.f, Forward);
+		const bool Covered = std::any_of(Panes.begin(), Panes.end(), [&](Pane& Part)
+		{
+			Fvector Size;
+			Part.Box.getsize(Size);
+			if (Size.x < 0.65f || Size.y < 0.28f || Center.x < Part.Box.min.x || Center.x > Part.Box.max.x)
+			{
+				return false;
+			}
+			for (auto& Face : Part.Faces)
+			{
+				float U, V, Height;
+				if (CDB::TestRayTri(Center, Direction, Face.Points, U, V, Height, false) &&
+					Height > 0.09f && Height < 0.78f && std::abs(Height * Forward) < 0.85f)
+				{
+					return true;
+				}
+			}
+			return false;
+		});
+		if (Covered && ++Hits >= 2)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+}
+
+void CKinematics::FindDashboardGlass()
+{
+	static const shared_str Window = WindowLighting::Material;
+	static const shared_str Needle = "models\\dashboard_needle";
+	xr_vector<WindowLighting::Pane> Panes;
+	Fbox Gauges;
+	Gauges.invalidate();
+	for (auto* Child : children)
+	{
+		auto& Surface = *static_cast<CSkeletonX*>(Child);
+		const shared_str Material = Surface.getCompiledShaderName();
+		if (Material == Window)
+		{
+			WindowLighting::CollectPanes(Surface, Panes);
+		}
+		else if (Material == Needle)
+		{
+			Gauges.merge(Surface.vis.box);
+		}
+	}
+	Gauges.grow(Fvector().set(0.22f, 0.14f, 0.12f));
+	for (const auto& Part : Panes)
+	{
+		Fvector Center, Size;
+		Part.Box.getcenter(Center);
+		Part.Box.getsize(Size);
+		if (Size.x > 0.72f || Size.y > 0.31f || Size.z > 0.22f)
+		{
+			continue;
+		}
+		// Needle geometry also covers armoured vehicles with narrow vision ports.
+		if (Gauges.contains(Center) || (std::abs(Center.x) < 0.65f && Size.x > 0.035f && WindowLighting::UnderWindshield(Center, Panes)))
+		{
+			Fbox& Dry = Part.Surface->DryGlass;
+			if (Dry.min.x == Dry.max.x)
+			{
+				Dry.invalidate();
+			}
+			Fbox Padded = Part.Box;
+			Dry.merge(Padded.grow(0.002f));
+		}
+	}
 }
 
 void CSkeletonX::BuildWindowBounds()
@@ -322,5 +479,6 @@ void CKinematics::ApplyWindowLights(CSkeletonX& Drawn, const Fmatrix& World, con
 		ModelBox.xform(vis.box, World);
 		Cache.Rain.Update(ModelBox);
 	}
+	WindowLighting::SetDryGlass(Drawn.DryGlass);
 	Cache.Lights.Upload(Cache.Rain.GetAmount(), Cache.Rain.GetTime());
 }

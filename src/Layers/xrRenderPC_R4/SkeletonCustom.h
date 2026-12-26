@@ -151,6 +151,7 @@ private:
 	void TransferTires(const Fmatrix& World, const CBoneInstance* Pose, u16 BoneCount);
 	void UpdateTirePose(const Fmatrix& World, const CBoneInstance* Pose);
 	void ApplyWindowLights(CSkeletonX& Drawn, const Fmatrix& World, const CBoneInstance* Pose);
+	void FindDashboardGlass();
 	CBoneInstance* SkinningBones();
 
 public:

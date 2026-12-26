@@ -279,6 +279,10 @@ void	CKinematics::Load(const char* N, IReader *data, u32 dwFlags)
 	{
 		for (u16 child_idx=0; child_idx<(u16)children.size(); child_idx++)
 			LL_GetChild(child_idx)->AfterLoad	(this,child_idx);
+		if (LightingModeIsDynamicRender())
+		{
+			FindDashboardGlass();
+		}
 	}
 
 	// unique bone faces

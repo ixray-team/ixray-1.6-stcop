@@ -228,6 +228,7 @@ void CSkeletonX::Copy(dxRender_Visual* V)
 	Vertices4W = B->Vertices4W;
 	BonesUsed = B->BonesUsed;
 	WindowBounds = B->WindowBounds;
+	DryGlass = B->DryGlass;
 
 	// caution - overlapped (union)
 	cache_DiscardID = B->cache_DiscardID;
