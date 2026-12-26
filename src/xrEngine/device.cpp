@@ -465,6 +465,9 @@ void CRenderDevice::Run()
 	// Stop Balance-Threads
 	secondary_tasks.wait();
 	details_task.wait();
+
+	// Exit during level loading leaves light alive after renderer is unloaded.
+	precache_light.destroy();
 }
 
 u32 app_inactive_time		= 0;
