@@ -166,7 +166,7 @@ def_state_standing = guard_na
 meet = no_meet
 on_info = {+zat_b5_bandits_death +zat_b5_stalker_death} walker@after_fight
 on_info2 =  {-zat_b5_actor_with_dealer -zat_b5_actor_enemy} walker@fight %+zat_b5_actor_enemy =actor_enemy%
-combat_ignore_cond = {=check_enemy_name(zat_b5_stalker_raider:zat_b7_bandit_boss) -zat_b5_stalker_death +zat_b5_actor_with_stalkers} true, {=check_enemy_name(zat_b5_dealer_assistant_1:zat_b5_dealer_assistant_2) true, {=check_enemy_name(sim_default) =fighting_dist_ge(30)} true
+combat_ignore_cond = {=check_enemy_name(zat_b5_stalker_raider:zat_b7_bandit_boss) -zat_b5_stalker_death +zat_b5_actor_with_stalkers} true, {=check_enemy_name(zat_b5_dealer_assistant_1:zat_b5_dealer_assistant_2)} true, {=check_enemy_name(sim_default) =fighting_dist_ge(30)} true
 ;gather_items_enabled = false
 help_wounded_enabled = false
 corpse_detection_enabled = false
@@ -463,7 +463,7 @@ def_state_standing = guard_na
 meet = no_meet
 on_info = {+zat_b5_bandits_death +zat_b5_stalker_death} walker@after_fight
 on_info2 = {-zat_b5_actor_enemy_done +zat_b5_dolg_enemy} walker@fight_dealer %=actor_enemy +zat_b5_actor_enemy_done%
-combat_ignore_cond = {=check_enemy_name(zat_b5_dealer_assistant_1:zat_b5_dealer_assistant_2) true, {=check_enemy_name(sim_default) =fighting_dist_ge(30)} true
+combat_ignore_cond = {=check_enemy_name(zat_b5_dealer_assistant_1:zat_b5_dealer_assistant_2)} true, {=check_enemy_name(sim_default) =fighting_dist_ge(30)} true
 wounded = wounded
 gather_items_enabled = false
 help_wounded_enabled = false
@@ -478,7 +478,7 @@ def_state_moving1 = patrol
 def_state_standing = guard_na
 on_info = {+zat_b5_speak_dealer_done} walker@go_on 
 on_info2 = {-zat_b5_actor_enemy_done +zat_b5_dolg_enemy} walker@fight_dealer %=actor_enemy +zat_b5_actor_enemy_done%
-combat_ignore_cond = {=check_enemy_name(zat_b5_dealer_assistant_1:zat_b5_dealer_assistant_2) true, {=check_enemy_name(sim_default) =fighting_dist_ge(30)} true
+combat_ignore_cond = {=check_enemy_name(zat_b5_dealer_assistant_1:zat_b5_dealer_assistant_2)} true, {=check_enemy_name(sim_default) =fighting_dist_ge(30)} true
 meet = meet
 gather_items_enabled = false
 help_wounded_enabled = false
@@ -497,7 +497,7 @@ def_state_standing = guard_na
 meet = no_meet
 on_info = {=dist_to_actor_ge(170)}  %=destroy_object%
 on_info2 = {-zat_b5_actor_enemy_done +zat_b5_dolg_enemy} walker@fight_dealer %=actor_enemy +zat_b5_actor_enemy_done%
-combat_ignore_cond = {=check_enemy_name(zat_b5_dealer_assistant_1:zat_b5_dealer_assistant_2) true, {=check_enemy_name(sim_default) =fighting_dist_ge(30)} true
+combat_ignore_cond = {=check_enemy_name(zat_b5_dealer_assistant_1:zat_b5_dealer_assistant_2)} true, {=check_enemy_name(sim_default) =fighting_dist_ge(30)} true
 gather_items_enabled = false
 help_wounded_enabled = false
 corpse_detection_enabled = false
@@ -508,7 +508,7 @@ path_walk = zat_b5_dolg_trader_1_walk
 path_look = zat_b5_dolg_trader_1_look
 out_restr = zat_b5_smart_terrain_attack
 def_state_standing = guard_na
-combat_ignore_cond = {=check_enemy_name(zat_b5_dealer_assistant_1:zat_b5_dealer_assistant_2) true, {=check_enemy_name(sim_default) =fighting_dist_ge(30)} true
+combat_ignore_cond = {=check_enemy_name(zat_b5_dealer_assistant_1:zat_b5_dealer_assistant_2)} true, {=check_enemy_name(sim_default) =fighting_dist_ge(30)} true
 meet = no_meet
 ;gather_items_enabled = false
 help_wounded_enabled = false
