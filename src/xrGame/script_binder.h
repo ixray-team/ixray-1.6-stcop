@@ -16,6 +16,9 @@ class CScriptBinder {
 protected:
 	CScriptBinderObject			*m_object;
 
+private:
+	void ReportFailure(const char* Method);
+
 public:
 								CScriptBinder	();
 	virtual						~CScriptBinder	();
