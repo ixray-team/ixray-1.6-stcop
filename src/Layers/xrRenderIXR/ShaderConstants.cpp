@@ -148,6 +148,7 @@ void CShaderConstants::UpdateFrame()
 		LightUnits& Units = RImplementation.Units;
 		Sky.Prepare();
 		Clouds.Prepare(Sun);
+		RImplementation.Wisps.Prepare(Clouds);
 		Units.Settle({ Env.hemi_color.x * BakedHemiScale, Env.hemi_color.y * BakedHemiScale, Env.hemi_color.z * BakedHemiScale },
 			{ Env.ambient.x * BakedAmbientScale, Env.ambient.y * BakedAmbientScale, Env.ambient.z * BakedAmbientScale });
 		Frame.fog_color.set(Units.FogColour.x * FogScale, Units.FogColour.y * FogScale, Units.FogColour.z * FogScale, 0);
@@ -181,6 +182,15 @@ void CShaderConstants::UpdateFrame()
 		Frame.cloud_dome_last = Clouds.DomeLast;
 		Frame.cloud_march = Clouds.MarchBy();
 		Frame.cloud_light = Clouds.Parts;
+		Frame.cloud_form = Clouds.Form;
+		Frame.cloud_shape = Clouds.Shape;
+		Frame.cloud_drift_fine = Clouds.FineDrift;
+		Frame.cloud_drift_noise = Clouds.NoiseDrift;
+		Frame.cloud_drift_erosion = Clouds.ErosionDrift;
+		Frame.cloud_wisps = RImplementation.Wisps.SkyLight;
+		Frame.cloud_wisps_sun = RImplementation.Wisps.SunLight;
+		Frame.cloud_wisps_way = RImplementation.Wisps.SunWay;
+		Frame.cloud_wisps_drift = RImplementation.Wisps.Drift;
 
 		if (Sky.IsActive())
 		{

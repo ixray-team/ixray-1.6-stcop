@@ -372,6 +372,32 @@ void dxEnvironmentRender::RenderClouds(CEnvironment& env)
 	::Render->rmNormal();
 }
 
+void dxEnvironmentRender::RenderCloudWisps()
+{
+	const CloudWisps& Wisps = RImplementation.Wisps;
+
+	if (!Wisps.IsActive() || !CloudWispsShader)
+	{
+		return;
+	}
+
+	GPU_EVENT(SkyCloudWisps);
+	GfxCmdList& Cmd = RImplementation.Imm();
+	::Render->rmFar();
+	const u32 Offset = StreamSkyBox(0);
+
+	{
+		CameraCenteredView View(Cmd);
+		Cmd.SetObjectTransform(Fidentity, Fidentity);
+		Cmd.SetGeometry(sh_2geom);
+		Cmd.SetPass(CloudWispsShader);
+		Cmd.SetTexture(ERHI_SHADER_TYPE::PS, ShaderBindings::Texture("s_cloud_wisps"), Wisps.Picture());
+		RImplementation.Dynamic.Draw(Cmd, ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST, 20 * 3, Offset);
+	}
+
+	::Render->rmNormal();
+}
+
 void dxEnvironmentRender::RenderCloudLayer()
 {
 	const CloudLayer& Clouds = RImplementation.Clouds;
@@ -473,6 +499,7 @@ void dxEnvironmentRender::OnDeviceCreate() {
 	clouds_sh.create("clouds", "null");
 	clouds_geom.create(EGeomSource::Ring);
 	CloudLayerShader.create("cloud_sky", "null");
+	CloudWispsShader.create("cloud_wisps", "null");
 	SunDiscShader.create("sun_disc", "null");
 }
 
@@ -486,5 +513,6 @@ void dxEnvironmentRender::OnDeviceDestroy() {
 	clouds_sh.destroy();
 	clouds_geom.destroy();
 	CloudLayerShader.destroy();
+	CloudWispsShader.destroy();
 	SunDiscShader.destroy();
 }

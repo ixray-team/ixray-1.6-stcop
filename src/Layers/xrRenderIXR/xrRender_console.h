@@ -218,22 +218,25 @@ extern float g_SkyHaze; // its aerosol, 1 a clear day's
 extern float g_SkyDisc; // how many times brighter than a white surface in the sun its disc is; 0 the weather's sprite
 extern float g_SkyDiscSize; // across, degrees
 // The clouds, CloudLayer.cpp
-extern u32 g_Clouds; // 0 none, 1 as the weather has them, 2 by the five commands below
+extern u32 g_Clouds; // 0 none, 1 as the weather has them, 2 by the six commands below
 extern float g_CloudCover; // the share of the sky they cover
 extern float g_CloudDensity; // times what they take of the light
 extern float g_CloudBase; // m over the world's zero
 extern float g_CloudThickness; // m
 extern float g_CloudSpeed; // m/s, along the weather's wind_direction
+extern float g_CloudRoll; // how much faster than their large forms the wind carries what shapes the clouds: they roll over themselves
+extern u32 g_CloudType; // 0 stratus, 1 stratocumulus, 2 cumulus, 3 storm
 extern float g_CloudShadow; // how much of their shadow is laid on the sun's light
 extern float g_CloudBrightness; // times the light on them
 extern float g_CloudSun; // the same for the sun's light that has turned once on its way to the eye
 extern float g_CloudScattering; // for what of it has turned many times
 extern float g_CloudAmbient; // for the light of the sky and of the ground
 extern float g_CloudHaze; // times the weather's cloud_haze: how much thicker the air in front of them is made
+extern float g_CloudWisps; // times the weather's cloud_wisps: how much of the sky the high clouds cover (CloudWisps.cpp)
 extern u32 g_CloudQuality; // by r_cloud_quality: 0 low, 1 medium, 2 high, 3 ultra. The next five are by it where 0
 extern u32 g_CloudDomeSize; // the side of the dome's map
 extern int g_CloudSteps; // the most steps of a ray through the layer
-extern int g_CloudSunSteps; // the steps to the sun from each of them
+extern int g_CloudSunSteps; // the steps to the sun near each of them, before the volume of light
 extern u32 g_CloudShadowSize; // the side of the shadow's map
 extern int g_CloudShadowSteps; // the most steps of a ray of it
 extern u32 g_CloudDomeTiles; // a map of the dome is made in this many parts squared, one a frame

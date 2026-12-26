@@ -124,6 +124,7 @@ void saveWeather(shared_str name, const xr_vector<CEnvDescriptor*>& env)
 		f.w_float(el->m_identifier.c_str(), "wind_dust", el->WindDust);
 		f.w_float(el->m_identifier.c_str(), "wind_dust_opacity", el->WindDustOpacity);
 		f.w_float(el->m_identifier.c_str(), "cloud_cover", el->CloudCover);
+		f.w_fvector4(el->m_identifier.c_str(), "cloud_types", el->CloudTypes);
 		f.w_float(el->m_identifier.c_str(), "cloud_density", el->CloudDensity);
 		f.w_float(el->m_identifier.c_str(), "cloud_base", el->CloudBase);
 		f.w_float(el->m_identifier.c_str(), "cloud_thickness", el->CloudThickness);
@@ -135,6 +136,7 @@ void saveWeather(shared_str name, const xr_vector<CEnvDescriptor*>& env)
 		f.w_float(el->m_identifier.c_str(), "cloud_scattering", el->CloudScattering);
 		f.w_float(el->m_identifier.c_str(), "cloud_ambient", el->CloudAmbient);
 		f.w_float(el->m_identifier.c_str(), "cloud_haze", el->CloudHaze);
+		f.w_float(el->m_identifier.c_str(), "cloud_wisps", el->CloudWisps);
 
 		// What is not in a section goes by the hour: it is not written as if it were
 		if (el->Luminary != EnvLuminary::Unset)
@@ -491,6 +493,14 @@ static bool DrawCloudsAndHaze(CEnvDescriptor& Weather)
 	}
 
 	bool Changed = ImGui::SliderFloat("Cloud cover", &Weather.CloudCover, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+	ImGui::TextDisabled("Of the cover, by their proportion:");
+	static constexpr const char* TypeNames[] = { "Stratus", "Stratocumulus", "Cumulus", "Storm" };
+
+	for (int Type = 0; Type < int(std::size(TypeNames)); ++Type)
+	{
+		Changed |= ImGui::SliderFloat(TypeNames[Type], &Weather.CloudTypes[Type], 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+	}
+
 	Changed |= ImGui::SliderFloat("Cloud density", &Weather.CloudDensity, 0.0f, 4.0f, "%.2fx", ImGuiSliderFlags_AlwaysClamp);
 	// A density of 1 takes 0.03 of the light a metre (CloudLayer)
 	ImGui::TextDisabled("In the thick of a cloud the light falls by e every %.0f m", 1.0f / (0.03f * std::max(Weather.CloudDensity, 0.01f)));
@@ -503,6 +513,7 @@ static bool DrawCloudsAndHaze(CEnvDescriptor& Weather)
 	Changed |= ImGui::SliderFloat("Cloud scattering", &Weather.CloudScattering, 0.0f, 4.0f, "%.2fx", ImGuiSliderFlags_AlwaysClamp);
 	Changed |= ImGui::SliderFloat("Cloud ambient", &Weather.CloudAmbient, 0.0f, 4.0f, "%.2fx", ImGuiSliderFlags_AlwaysClamp);
 	Changed |= ImGui::SliderFloat("Cloud haze", &Weather.CloudHaze, 0.0f, 2.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+	Changed |= ImGui::SliderFloat("High clouds", &Weather.CloudWisps, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
 	Changed |= ImGui::SliderFloat("Sky haze", &Weather.SkyHaze, 0.0f, 10.0f, "%.2fx", ImGuiSliderFlags_AlwaysClamp);
 	// By the ground, where 2% of the light is left: the molecules' share does not go with the haze (ProceduralSky)
 	ImGui::TextDisabled("Clear air shows %.0f km", 3.912f * 15.0f * 0.018f / (0.0136f + 0.0044f * Weather.SkyHaze));

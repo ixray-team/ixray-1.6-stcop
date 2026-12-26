@@ -82,6 +82,8 @@ public:
 	virtual void OnUnload() override;
 	virtual void RenderSky(CEnvironment &env) override;
 	virtual void RenderClouds(CEnvironment &env) override;
+	// The high clouds (CloudWisps), over the sky and behind those of r_clouds
+	void RenderCloudWisps();
 	// The clouds of r_clouds (CloudLayer), in place of the weather's
 	void RenderCloudLayer();
 	// The disc of the procedural sky's sun (ProceduralSky), over the sky and the clouds of r_clouds
@@ -104,6 +106,7 @@ private:
 	ref_shader				clouds_sh;
 	ref_geom				clouds_geom;
 	ref_shader				CloudLayerShader;
+	ref_shader				CloudWispsShader;
 	ref_shader				SunDiscShader;
 
 	ref_texture				tsky0,tsky1;

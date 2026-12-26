@@ -28,6 +28,7 @@ class CGlowManager;
 #include "VolumetricFog.h"
 #include "ProceduralSky.h"
 #include "CloudLayer.h"
+#include "CloudWisps.h"
 #include "LightUnits.h"
 #include "PackedVertex.h"
 #include "SkinningPass.h"
@@ -56,6 +57,7 @@ public:
 	VolumetricFog VFog;
 	ProceduralSky Sky;
 	CloudLayer Clouds;
+	CloudWisps Wisps;
 	LightUnits Units;
 	void UpdateRainPuddleMode();
 	CGlowManager* L_Glows = nullptr;

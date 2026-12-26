@@ -38,10 +38,12 @@
 #include "Shader.h"
 
 class GfxCmdList;
+struct NriBinding;
 
-// The layer of clouds of r_clouds: where they are and how dense, for the passes that march them (common\clouds.hlsli). The
-// cover, how much of a cloud there may be over a place and at a height, is a volume that repeats over the world, made
-// anew only as the cloudiness changes; the noise that shapes it is made once, with its levels; the wind carries both.
+// The layer of clouds of r_clouds: where they are and how dense, for the passes that march them (common\clouds.hlsli). A map of
+// large forms that repeats over the world, a profile that makes heaps of them by the height, a noise that takes billows out
+// of those and a finer one that frays what is left; the wind carries each at a speed of its own. The noises' levels are made
+// once. How deep they are to the sun and how much of the sky gets into them is a volume of its own, made a layer a frame.
 // The sky shows them from a dome: a map of the ways up from the eye, made a part a frame while the two before it are
 // blended, so nothing of it hangs on where the view looks. docs/engine/clouds.md
 class CloudLayer final
@@ -62,11 +64,16 @@ public:
 	// The old clouds and their mask are left out: these stand for them, a clear sky too
 	bool IsReplacing() const { return ShadeMap.w > 0.0f; }
 	// How much of the sky they hide this frame, 0 to 1: clouds next to nothing thick hide none of it
-	float Cloudiness() const { return Now.Cover * Thickness(); }
+	float Cloudiness() const { return Closed() * Thickness(); }
 	// The height of the middle of their layer, km
 	float Middle() const { return (Now.Base + 0.5f * Now.Thickness) * 0.001f; }
 	// The mean light of a clear sky, linear, made that of the sky with these clouds in it, seen from under them. IsFlashed: with a flash of lightning
 	void Cover(Fvector3& Light, bool IsFlashed = true) const;
+	// How fast the wind carries them, m/s, the tint of the light on them, and what its parts are multiplied by: the sun's
+	// that has turned once, the sun's that has turned many times, the sky's and the ground's. With a clear sky too
+	float Speed() const { return Now.Speed; }
+	const Fvector3& Tint() const { return Now.Tint; }
+	Fvector3 LightParts() const;
 	// What they let through of the sun on the whole, 1 with none
 	float SunThrough() const { return IsActive() ? SunWay.w : 1.0f; }
 	// The two maps of the dome the sky is covered by, the older and the newer; null before the first is made
@@ -75,8 +82,7 @@ public:
 	CTexture* Taken(u32 Index) const { return IsActive() && HasLast ? Takens[Index == 0 && HasOld ? OldDome : LastDome]._get() : nullptr; }
 	// Another number for every map that is finished, 0 while there is none to show
 	u32 DomeTurn() const { return Dome(1) ? DomesMade : 0; }
-	CTexture* CoverMap() const { return CoverVolume._get(); }
-	CTexture* Noise() const { return NoiseVolume._get(); }
+	CTexture* Noise() const { return LargeNoise.Volume._get(); }
 	// The noise made and filled where it is not, clouds or none: for what reads it without them (the froxel fog's air).
 	// Null where it cannot be; with the clouds turned off after them it is let go with them and made again here
 	CTexture* NoiseFor(GfxCmdList& Cmd);
@@ -86,7 +92,7 @@ public:
 	IRHISurface* Shadow() const;
 
 	// cloud_layer, cloud_drift, cloud_weather, cloud_shade, cloud_shade_map, cloud_sky, cloud_sun, cloud_sun_low, cloud_air,
-	// cloud_sun_way, cloud_light and cloud_dome_... of fixed_cb.hlsli
+	// cloud_sun_way, cloud_light, cloud_dome_..., cloud_form, cloud_shape and cloud_drift_... of fixed_cb.hlsli
 	Fvector4 Layer = { 0.0f, 0.0f, 0.0f, 0.0f };
 	Fvector4 Drift = { 0.0f, 0.0f, 0.0f, 0.0f };
 	Fvector4 Weather = { 0.0f, 0.0f, 0.0f, 0.0f };
@@ -101,6 +107,11 @@ public:
 	Fvector4 DomeNew = { 0.0f, 0.0f, 0.0f, -1.0f };
 	Fvector4 DomeOld = { 0.0f, 0.0f, 0.0f, 1.0f };
 	Fvector4 DomeLast = { 0.0f, 0.0f, 0.0f, 0.0f };
+	Fvector4 Form = { 0.0f, 0.0f, 0.0f, 0.0f };
+	Fvector4 Shape = { 1.0f, 0.0f, 0.0f, 0.0f };
+	Fvector4 FineDrift = { 0.0f, 0.0f, 1.0f, 1.0f };
+	Fvector4 NoiseDrift = { 0.0f, 0.0f, 0.0f, 0.0f };
+	Fvector4 ErosionDrift = { 0.0f, 0.0f, 0.0f, 0.0f };
 
 private:
 	// The mean of the sun's light at the top and at the base of the layer
@@ -120,6 +131,8 @@ private:
 		Fvector3 Parts = { 1.0f, 1.0f, 1.0f };
 		// How much thicker the air in front of them is made
 		float Haze = 0.0f;
+		// The shares of the cover that are stratus, stratocumulus, cumulus and storm, 1 in all
+		Fvector4 Types = { 0.0f, 0.0f, 1.0f, 0.0f };
 	};
 
 	// The sizes of the maps and the steps of a ray, by r_cloud_quality and the commands over it
@@ -127,7 +140,7 @@ private:
 	{
 		u32 DomeSize = 1024;
 		u32 Steps = 96;
-		u32 SunSteps = 5;
+		u32 SunSteps = 2;
 		u32 ShadowSize = 512;
 		u32 ShadowSteps = 48;
 		// A map of the dome is made in this many parts squared
@@ -136,15 +149,34 @@ private:
 		bool operator==(const Fineness&) const = default;
 	};
 
+	// A volume of noise with its levels, made once of a file that is let go then
+	struct MippedNoise
+	{
+		ref_texture Volume;
+		ref_texture Source;
+		xr_vector<nri::Descriptor*> Writes;
+		ref_cs Pass;
+		bool IsFilled = false;
+	};
+
 	static Settings Read();
+	// The cover, a full one a little before 1: no sky shows through a rain
+	float Closed() const;
+	float FormOf() const;
+	void ShapeUp();
+	void Blow(const Fvector3& Along);
 	// 0 for clouds next to nothing thick, 1 for any that show
 	float Thickness() const;
 	// What gets through of a sun this many metres along for one up
 	float Through(float Flat) const;
 	static Fineness Wanted();
 	bool Make();
-	bool MakeNoise();
-	bool FillNoise(GfxCmdList& Cmd);
+	static bool MakeNoise(MippedNoise& Of, const char* FileName, const char* Name, const char* PassName, ERHI_FORMAT Format);
+	static bool FillNoise(GfxCmdList& Cmd, MippedNoise& Of);
+	bool MakeLargeNoise();
+	bool FillLargeNoise(GfxCmdList& Cmd);
+	bool FillErosion(GfxCmdList& Cmd);
+	u32 ReadShapes(NriBinding* Reads) const;
 	// The maps whose size is a setting: the dome's and the shadow's
 	bool MakeMaps();
 	void DropMaps();
@@ -156,19 +188,21 @@ private:
 	Fvector3 Below(const Fvector3& Clear, float Sent, float& Hidden) const;
 	void TurnDome(const Fvector3& Carried, bool IsLeap);
 	bool DrawDome(GfxCmdList& Cmd);
+	bool DrawLight(GfxCmdList& Cmd);
 
 	Settings Now;
 	Fineness Detail;
 
-	ref_texture CoverVolume;
-	ref_texture NoiseVolume;
-	// The files they are made of; the noise's is let go once it is
 	ref_texture Map;
-	ref_texture Source;
-	nri::Descriptor* CoverWrite = nullptr;
-	xr_vector<nri::Descriptor*> NoiseWrites;
-	ref_cs CoverPass;
-	ref_cs NoisePass;
+	ref_texture Profile;
+	MippedNoise LargeNoise;
+	MippedNoise FineNoise;
+	// The light in the clouds, the layer of it made this frame, -1 all of them, and whether it is
+	ref_texture LightVolume;
+	nri::Descriptor* LightWrite = nullptr;
+	ref_cs LightPass;
+	int LightLayer = -1;
+	bool IsLightMade = false;
 	ref_rt ShadowMap;
 	ref_cs ShadowPass;
 
@@ -194,10 +228,7 @@ private:
 	bool IsOn = false;
 	// Not made again until the clouds are turned off
 	bool HasFailed = false;
-	bool IsNoiseMade = false;
 	// NoiseFor could not make it: not tried again until the layer is let go
 	bool HasNoNoise = false;
-	// The cloudiness the cover was made by
-	float MadeCover = -1.0f;
 	u32 DriftFrame = u32(-1);
 };

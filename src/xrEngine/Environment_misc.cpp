@@ -548,6 +548,31 @@ void CEnvDescriptor::load	(CEnvironment& environment, CInifile& config, const ch
 	// a third of it, as the old mask of their shadow did
 	const bool IsOvercast = rain_density > 0.01f || tb_id.size();
 	CloudCover = ReadWithin("cloud_cover", IsOvercast ? 0.9f : 0.45f, 0.0f, 1.0f);
+	// Without the key thunder has storm clouds, rain a low sheet with lumps in it; else heaps that close to a lumpy layer
+	Fvector4 Types = { 0.0f, 0.0f, 0.0f, 1.0f };
+
+	if (!tb_id.size())
+	{
+		const float Layered = std::clamp((CloudCover - 0.5f) / 0.3f, 0.0f, 1.0f);
+		Types.set(0.0f, Layered, 1.0f - Layered, 0.0f);
+
+		if (rain_density > 0.01f)
+		{
+			Types.set(0.5f, 0.5f, 0.0f, 0.0f);
+		}
+	}
+
+	Fvector4 Asked = Types;
+	config.r_fvector4_nullable(identifier, "cloud_types", Asked);
+	float Whole = 0.0f;
+
+	for (u32 Type = 0; Type < 4; ++Type)
+	{
+		Asked[Type] = std::isfinite(Asked[Type]) ? std::clamp(Asked[Type], 0.0f, 1.0f) : 0.0f;
+		Whole += Asked[Type];
+	}
+
+	CloudTypes = Whole > 0.001f ? Asked.mul(1.0f / Whole) : Types;
 	CloudShadow = ReadWithin("cloud_shadow", IsOvercast ? 0.7f : 1.0f, 0.0f, 1.0f);
 	CloudDensity = ReadWithin("cloud_density", 1.0f, 0.0f, 4.0f);
 	CloudBase = ReadWithin("cloud_base", 700.0f, 200.0f, 4000.0f);
@@ -557,6 +582,8 @@ void CEnvDescriptor::load	(CEnvironment& environment, CInifile& config, const ch
 	CloudScattering = ReadWithin("cloud_scattering", 1.0f, 0.0f, 4.0f);
 	CloudAmbient = ReadWithin("cloud_ambient", 1.0f, 0.0f, 4.0f);
 	CloudHaze = ReadWithin("cloud_haze", CloudHazeDefault, 0.0f, 2.0f);
+	// Without the key fewer of them the fewer low ones there are, and none where the section wants no clouds
+	CloudWisps = ReadWithin("cloud_wisps", CloudCover > 0.0f ? CloudWispsDefault * std::min(0.4f + 1.5f * CloudCover, 1.0f) : 0.0f, 0.0f, 1.0f);
 	SkyHaze = ReadWithin("sky_haze", 1.0f, 0.0f, 10.0f);
 	SkyCubemap = ReadWithin("sky_cubemap", 0.0f, 0.0f, 1.0f);
 
@@ -801,8 +828,10 @@ void CEnvDescriptorMixer::lerp	(CEnvironment* Env, CEnvDescriptor& A, CEnvDescri
 	CloudScattering = std::lerp(A.CloudScattering, B.CloudScattering, f);
 	CloudAmbient = std::lerp(A.CloudAmbient, B.CloudAmbient, f);
 	CloudHaze = std::lerp(A.CloudHaze, B.CloudHaze, f);
+	CloudWisps = std::lerp(A.CloudWisps, B.CloudWisps, f);
 	SkyCubemap = std::lerp(A.SkyCubemap, B.SkyCubemap, f);
 	CloudTint.lerp(A.CloudTint, B.CloudTint, f);
+	CloudTypes.lerp(A.CloudTypes, B.CloudTypes, f);
 
 	m_fSunShaftsIntensity	=	fi*A.m_fSunShaftsIntensity + f*B.m_fSunShaftsIntensity;
 	m_fWaterIntensity		=	fi*A.m_fWaterIntensity + f*B.m_fWaterIntensity;
@@ -1203,8 +1232,10 @@ void EnvLook::Read(const CEnvDescriptor& Source)
 	CloudScattering = Source.CloudScattering;
 	CloudAmbient = Source.CloudAmbient;
 	CloudHaze = Source.CloudHaze;
+	CloudWisps = Source.CloudWisps;
 	SkyCubemap = Source.SkyCubemap;
 	CloudTint = Source.CloudTint;
+	CloudTypes = Source.CloudTypes;
 }
 
 void EnvLook::Write(CEnvDescriptor& Target) const
@@ -1234,8 +1265,10 @@ void EnvLook::Write(CEnvDescriptor& Target) const
 	Target.CloudScattering = CloudScattering;
 	Target.CloudAmbient = CloudAmbient;
 	Target.CloudHaze = CloudHaze;
+	Target.CloudWisps = CloudWisps;
 	Target.SkyCubemap = SkyCubemap;
 	Target.CloudTint = CloudTint;
+	Target.CloudTypes = CloudTypes;
 }
 
 void EnvLook::Mix(const CEnvDescriptor& A, const CEnvDescriptor& B, float Weight)
@@ -1276,6 +1309,8 @@ void EnvLook::Lerp(const EnvLook& A, const EnvLook& B, float Weight)
 	CloudScattering = Rest * A.CloudScattering + Weight * B.CloudScattering;
 	CloudAmbient = Rest * A.CloudAmbient + Weight * B.CloudAmbient;
 	CloudHaze = Rest * A.CloudHaze + Weight * B.CloudHaze;
+	CloudWisps = Rest * A.CloudWisps + Weight * B.CloudWisps;
 	SkyCubemap = Rest * A.SkyCubemap + Weight * B.SkyCubemap;
 	CloudTint.lerp(A.CloudTint, B.CloudTint, Weight);
+	CloudTypes.lerp(A.CloudTypes, B.CloudTypes, Weight);
 }

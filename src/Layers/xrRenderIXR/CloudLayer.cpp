@@ -43,24 +43,35 @@
 
 namespace
 {
-constexpr const char* MapName = "shaders\\volumetrics\\cloudpattern";
-constexpr const char* SourceName = "shaders\\volumetrics\\cloudnoise";
-constexpr u32 CoverSize = 256;
-// CLOUD_COVER_LAYERS of clouds.hlsli
-constexpr u32 CoverLayers = 16;
+constexpr const char* MapName = "shaders\\volumetrics\\cloudlayout";
+constexpr const char* ProfileName = "shaders\\volumetrics\\cloud_profile";
+constexpr const char* NoiseName = "shaders\\volumetrics\\cloudnoise";
+constexpr const char* ErosionName = "shaders\\volumetrics\\nubisnoise";
 constexpr u32 NoiseSize = 128;
 constexpr u32 NoiseMips = 5;
-// How much of the world the map covers before it repeats, m, and the largest octave of the noise (clouds.hlsli), which
-// divides it: the wind's way is wrapped by them
+// The volume of the light in the clouds, over MapSpan and the layer's height
+constexpr u32 LightSize = 256;
+constexpr u32 LightLayers = 32;
+// How much of the world the map covers before it repeats, m, and the largest octave of the noise and that of the fine one
+// (clouds.hlsli): the wind's way is wrapped by them. A storm reads the map at twice its size
 constexpr float MapSpan = 20000.0f;
-constexpr float LargeOctave = 4000.0f;
+constexpr float NoiseSpan = 2000.0f;
+constexpr float ErosionSpan = 800.0f;
+// The noises are this much lower than they are wide
+constexpr float NoiseFlat = 1.7f;
+// The wind carries what shapes the clouds at speeds of its own, so that they roll over themselves as they go: how much faster
+// than the large forms the fine ones, the noise and what frays the edges go, and how fast the last two rise, as shares of
+// the wind's speed. Times r_cloud_roll
+constexpr float FineAhead = 0.25f;
+constexpr float NoiseAhead = 0.15f;
+constexpr float NoiseRise = 0.25f;
+constexpr float ErosionAhead = 0.35f;
+constexpr float ErosionRise = 0.4f;
 // The clouds bend down to the horizon as on a planet sixteen times smaller: a base 700 m up meets the horizon 24 km away,
 // where the map is still worth drawing, not 94
 constexpr float BendRadius = 400000.0f;
 // What a metre of the thickest cloud takes of the light
-constexpr float Extinction = 0.03f;
-// The noise rises through the clouds as a share of the wind's speed: they change as they go
-constexpr float Rise = 0.1f;
+constexpr float Extinction = 0.04f;
 // The shadow's map, as far round the camera as a level's fog lets see
 constexpr float ShadowSpan = 6144.0f;
 // A ray to the sun goes no flatter than this many metres along for one up (6 degrees): from there on it crosses clouds
@@ -73,6 +84,87 @@ constexpr float DomeJump = 50.0f;
 constexpr float CoverLeap = 0.05f;
 constexpr float HeightLeap = 100.0f;
 constexpr float SunLeap = 0.9994f;
+
+// How the clouds of a type are shaped (clouds.hlsli), and what they do to the sky as a whole: measured on the march of
+// lighting\cloud_dome.hlsl and on that of the shadow, by these shapes, the map and the profile. With other ones all of it is
+// to be measured again
+struct CloudType
+{
+	// How much of the layer they fill, by how much their profile is that of a fuller sky, times what the noise takes, how
+	// uneven their base is, how much the map's fine forms tell and how much of the map is read at twice its size
+	float Top;
+	float Fuller;
+	float Erosion;
+	float Floor;
+	float Fine;
+	float Large;
+	// How much of the map is to be cloud for them to hide FormCovers of the sky at a thickness of Thick, m, and by which powers
+	// thicker and denser ones hide more of it
+	float Forms[13];
+	float Thick;
+	float Rising;
+	float Denser;
+	// By which power of that share the sun overhead is hidden, how much sooner a lower one is, by how far its ray goes along
+	// for one up and by the square of it, and by which power of the thickness that grows
+	float Upright;
+	float Slanting;
+	float Bending;
+	float Taller;
+	// What a sky full of them sends of the light of the sky, of a low sun and of one overhead, and the share of the sun's
+	// that has turned once, by LightCovers
+	float OfSky[4];
+	float OfLowSun[4];
+	float OfHighSun[4];
+	float Once[4];
+	// The powers by which denser and thicker clouds send less of a sun overhead and of a low one
+	float FallHigh[4];
+	float FallLow[4];
+};
+
+constexpr float FormCovers[] = { 0.0f, 0.05f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 0.97f, 1.0f };
+constexpr float LightCovers[] = { 0.1f, 0.5f, 0.9f, 1.0f };
+// The powers by which denser and thicker clouds send less of the light of the sky, by the same covers, all types alike
+constexpr float FallSky[] = { 0.02f, 0.06f, 0.1f, 0.2f };
+
+// Stratus, stratocumulus, cumulus, storm
+constexpr CloudType CloudTypes[] =
+{
+	{
+		0.75f, 0.12f, 0.45f, 0.8f, 0.1f, 0.0f,
+		{ 0.212f, 0.262f, 0.304f, 0.36f, 0.4f, 0.435f, 0.465f, 0.494f, 0.522f, 0.554f, 0.59f, 0.634f, 0.68f }, 500.0f, 0.4f, 0.29f, 1.41f, 0.18f, 0.0f, 0.0f,
+		{ 0.652f, 0.55f, 0.456f, 0.394f }, { 1.5f, 1.05f, 0.584f, 0.388f }, { 2.55f, 2.27f, 1.93f, 1.62f }, { 0.25f, 0.195f, 0.09f, 0.03f }, { 0.06f, 0.14f, 0.28f, 0.5f }, { 0.1f, 0.3f, 0.55f, 1.3f }
+	},
+	{
+		0.95f, 0.04f, 1.0f, 0.6f, 0.1f, 0.0f,
+		{ 0.229f, 0.279f, 0.32f, 0.369f, 0.408f, 0.442f, 0.471f, 0.501f, 0.533f, 0.569f, 0.615f, 0.667f, 0.715f }, 700.0f, 0.42f, 0.28f, 1.48f, 0.17f, 0.0085f, 0.0f,
+		{ 0.65f, 0.554f, 0.442f, 0.342f }, { 1.57f, 1.04f, 0.478f, 0.212f }, { 2.46f, 2.16f, 1.74f, 1.21f }, { 0.24f, 0.185f, 0.095f, 0.01f }, { 0.06f, 0.14f, 0.27f, 0.57f }, { 0.1f, 0.3f, 0.45f, 1.6f }
+	},
+	{
+		1.0f, 0.1f, 1.15f, 0.15f, 0.07f, 0.0f,
+		{ 0.201f, 0.251f, 0.291f, 0.341f, 0.379f, 0.412f, 0.441f, 0.47f, 0.501f, 0.534f, 0.574f, 0.617f, 0.665f }, 1200.0f, 0.46f, 0.22f, 1.57f, 0.16f, 0.024f, 0.45f,
+		{ 0.629f, 0.531f, 0.416f, 0.308f }, { 1.5f, 0.94f, 0.306f, 0.086f }, { 2.14f, 1.83f, 1.41f, 0.86f }, { 0.2f, 0.155f, 0.085f, 0.005f }, { 0.06f, 0.15f, 0.3f, 0.65f }, { 0.1f, 0.3f, 0.6f, 1.8f }
+	},
+	{
+		1.0f, 0.3f, 1.0f, 0.7f, 0.05f, 1.0f,
+		{ 0.167f, 0.217f, 0.255f, 0.307f, 0.345f, 0.376f, 0.402f, 0.423f, 0.444f, 0.47f, 0.515f, 0.565f, 0.61f }, 2600.0f, 0.47f, 0.13f, 1.64f, 0.2f, 0.025f, 1.0f,
+		{ 0.54f, 0.448f, 0.355f, 0.291f }, { 1.34f, 0.74f, 0.193f, 0.07f }, { 1.6f, 1.25f, 0.87f, 0.6f }, { 0.145f, 0.115f, 0.055f, 0.01f }, { 0.1f, 0.22f, 0.4f, 0.75f }, { 0.1f, 0.3f, 0.6f, 1.7f }
+	},
+};
+
+// A table's value between its entries
+template <size_t Count>
+float ReadTable(const float (&Places)[Count], const float (&Values)[Count], float Place)
+{
+	size_t Index = 1;
+
+	while (Index + 1 < Count && Places[Index] < Place)
+	{
+		++Index;
+	}
+
+	const float Way = std::clamp((Place - Places[Index - 1]) / (Places[Index] - Places[Index - 1]), 0.0f, 1.0f);
+	return Values[Index - 1] + (Values[Index] - Values[Index - 1]) * Way;
+}
 
 // Whether a light or a share of one has changed in a frame by more than two parts of the dome may differ by: a tenth, and
 // next to no light at all does not count
@@ -106,39 +198,48 @@ CloudLayer::~CloudLayer()
 void CloudLayer::Destroy()
 {
 	DropMaps();
-	NoiseWrites.push_back(CoverWrite);
 
-	for (nri::Descriptor* View : NoiseWrites)
+	for (MippedNoise* Volume : { &LargeNoise, &FineNoise })
 	{
-		if (View && GRHI && GRHI->Nri)
+		for (nri::Descriptor* View : Volume->Writes)
 		{
-			GRHI->Nri->Retire(View);
+			if (View && GRHI && GRHI->Nri)
+			{
+				GRHI->Nri->Retire(View);
+			}
 		}
+
+		if (Volume->Volume)
+		{
+			Volume->Volume->surface_set(nullptr);
+		}
+
+		*Volume = {};
 	}
 
-	NoiseWrites.clear();
-	CoverWrite = nullptr;
-
-	for (ref_texture* Texture : { &CoverVolume, &NoiseVolume })
+	if (LightWrite && GRHI && GRHI->Nri)
 	{
-		if (*Texture)
-		{
-			(*Texture)->surface_set(nullptr);
-			*Texture = nullptr;
-		}
+		GRHI->Nri->Retire(LightWrite);
+	}
+
+	LightWrite = nullptr;
+
+	if (LightVolume)
+	{
+		LightVolume->surface_set(nullptr);
+		LightVolume = nullptr;
 	}
 
 	Map = nullptr;
-	Source = nullptr;
-	CoverPass = nullptr;
-	NoisePass = nullptr;
+	Profile = nullptr;
+	LightPass = nullptr;
+	LightLayer = -1;
+	IsLightMade = false;
 	ShadowPass = nullptr;
 	DomePass = nullptr;
 	IsOn = false;
 	HasFailed = false;
-	IsNoiseMade = false;
 	HasNoNoise = false;
-	MadeCover = -1.0f;
 }
 
 void CloudLayer::DropMaps()
@@ -198,30 +299,30 @@ bool CloudLayer::MakeMaps()
 	return IsMade && ShadowMap->pSurface;
 }
 
-// The noise's volume and what fills it, by themselves: the froxel fog reads the noise with no clouds in the sky (NoiseFor)
-bool CloudLayer::MakeNoise()
+// A noise's volume and what fills it, by themselves: the froxel fog reads the large one with no clouds in the sky (NoiseFor)
+bool CloudLayer::MakeNoise(MippedNoise& Of, const char* FileName, const char* Name, const char* PassName, ERHI_FORMAT Format)
 {
 	// Made once; one that came out without its views is not tried again
-	if (NoiseVolume)
+	if (Of.Volume)
 	{
-		return NoiseWrites.size() == NoiseMips && NoiseWrites.back() && NoisePass;
+		return Of.Writes.size() == NoiseMips && Of.Writes.back() && Of.Pass;
 	}
 
 	string_path Path = {};
 
-	if (!FS.exist(Path, _game_textures_, SourceName, ".dds"))
+	if (!FS.exist(Path, _game_textures_, FileName, ".dds"))
 	{
-		Msg("! Clouds: no texture '%s'", SourceName);
+		Msg("! Clouds: no texture '%s'", FileName);
 		return false;
 	}
 
-	Source = DEV->_CreateTexture(SourceName);
-	Source->EnsureLoaded();
-	nri::Texture* const Loaded = Source->Resource().Texture;
+	Of.Source = DEV->_CreateTexture(FileName);
+	Of.Source->EnsureLoaded();
+	nri::Texture* const Loaded = Of.Source->Resource().Texture;
 
 	if (!Loaded || GRHI->Nri->CoreApi().GetTextureDesc(*Loaded).depth < NoiseSize)
 	{
-		Msg("! Clouds: '%s' is no volume of %u or more", SourceName, NoiseSize);
+		Msg("! Clouds: '%s' is no volume of %u or more", FileName, NoiseSize);
 		return false;
 	}
 
@@ -230,54 +331,63 @@ bool CloudLayer::MakeNoise()
 	Desc.Height = NoiseSize;
 	Desc.Depth = NoiseSize;
 	Desc.MipLevels = NoiseMips;
-	Desc.Format = ERHI_FORMAT::R8G8_UNORM;
+	Desc.Format = Format;
 	Desc.BindFlags = ERHI_BIND_FLAG::SHADER_RESOURCE | ERHI_BIND_FLAG::UNORDERED_ACCESS;
-	NoiseVolume.create("$user$cloud_noise");
-	NoiseVolume->Make(Desc, nullptr);
-	bool IsMade = NoiseVolume->BoundView() && Source->BoundView();
+	Of.Volume.create(Name);
+	Of.Volume->Make(Desc, nullptr);
+	bool IsMade = Of.Volume->BoundView() && Of.Source->BoundView();
 
 	for (u32 Mip = 0; Mip < NoiseMips && IsMade; ++Mip)
 	{
-		NoiseWrites.push_back(NoiseVolume->Resource().VolumeStorageView(Mip));
-		IsMade = NoiseWrites.back() != nullptr;
+		Of.Writes.push_back(Of.Volume->Resource().VolumeStorageView(Mip));
+		IsMade = Of.Writes.back() != nullptr;
 	}
 
-	NoisePass = DEV->_CreateCS("cloud_noise");
-	return IsMade && NoisePass;
+	Of.Pass = DEV->_CreateCS(PassName);
+	return IsMade && Of.Pass;
+}
+
+bool CloudLayer::MakeLargeNoise()
+{
+	return MakeNoise(LargeNoise, NoiseName, "$user$cloud_noise", "cloud_noise", ERHI_FORMAT::R8G8_UNORM);
 }
 
 bool CloudLayer::Make()
 {
 	string_path Path = {};
 
-	if (!FS.exist(Path, _game_textures_, MapName, ".dds"))
+	for (const char* Name : { MapName, ProfileName })
 	{
-		Msg("! Clouds: no texture '%s'", MapName);
-		return false;
+		if (!FS.exist(Path, _game_textures_, Name, ".dds"))
+		{
+			Msg("! Clouds: no texture '%s'", Name);
+			return false;
+		}
 	}
 
-	if (!MakeNoise())
+	if (!MakeLargeNoise() || !MakeNoise(FineNoise, ErosionName, "$user$cloud_erosion", "cloud_erosion", ERHI_FORMAT::R8G8B8A8_UNORM))
 	{
 		return false;
 	}
 
 	Map = DEV->_CreateTexture(MapName);
 	Map->EnsureLoaded();
+	Profile = DEV->_CreateTexture(ProfileName);
+	Profile->EnsureLoaded();
 
 	RHITextureDesc Desc;
-	Desc.Width = CoverSize;
-	Desc.Height = CoverSize;
-	Desc.Depth = CoverLayers;
-	Desc.Format = ERHI_FORMAT::R8_UNORM;
+	Desc.Width = LightSize;
+	Desc.Height = LightSize;
+	Desc.Depth = LightLayers;
+	Desc.Format = ERHI_FORMAT::R16G16_FLOAT;
 	Desc.BindFlags = ERHI_BIND_FLAG::SHADER_RESOURCE | ERHI_BIND_FLAG::UNORDERED_ACCESS;
-	CoverVolume.create("$user$cloud_cover");
-	CoverVolume->Make(Desc, nullptr);
-	CoverWrite = CoverVolume->Resource().VolumeStorageView(0);
-	const bool IsMade = CoverWrite && CoverVolume->BoundView() && Map->BoundView();
-	CoverPass = DEV->_CreateCS("cloud_cover");
+	LightVolume.create("$user$cloud_lightmap");
+	LightVolume->Make(Desc, nullptr);
+	LightWrite = LightVolume->Resource().VolumeStorageView(0);
+	LightPass = DEV->_CreateCS("cloud_lightmap");
 	DomePass = DEV->_CreateCS("cloud_dome");
 	ShadowPass = DEV->_CreateCS("cloud_shadow");
-	return IsMade && CoverPass && DomePass && ShadowPass && MakeMaps();
+	return Map->BoundView() && Profile->BoundView() && LightWrite && LightVolume->BoundView() && LightPass && DomePass && ShadowPass && MakeMaps();
 }
 
 IRHISurface* CloudLayer::Shadow() const
@@ -316,11 +426,29 @@ void CloudLayer::Cast(const Fvector3& Light)
 CloudLayer::Settings CloudLayer::Read()
 {
 	const CEnvDescriptorMixer& Env = RFrame.Env();
-	Settings Wanted = { Env.CloudCover, Env.CloudDensity, Env.CloudBase, Env.CloudThickness, Env.CloudSpeed, Env.CloudShadow, Env.CloudTint, { Env.CloudSun, Env.CloudScattering, Env.CloudAmbient }, Env.CloudHaze };
+	Settings Wanted = { Env.CloudCover, Env.CloudDensity, Env.CloudBase, Env.CloudThickness, Env.CloudSpeed, Env.CloudShadow, Env.CloudTint, { Env.CloudSun, Env.CloudScattering, Env.CloudAmbient }, Env.CloudHaze, Env.CloudTypes };
 
 	if (g_Clouds == 2)
 	{
-		Wanted = { g_CloudCover, g_CloudDensity, g_CloudBase, g_CloudThickness, g_CloudSpeed, 1.0f, { 1.0f, 1.0f, 1.0f }, { 1.0f, 1.0f, 1.0f }, CEnvDescriptor::CloudHazeDefault };
+		Wanted = { g_CloudCover, g_CloudDensity, g_CloudBase, g_CloudThickness, g_CloudSpeed, 1.0f, { 1.0f, 1.0f, 1.0f }, { 1.0f, 1.0f, 1.0f }, CEnvDescriptor::CloudHazeDefault, { 0.0f, 0.0f, 0.0f, 0.0f } };
+		Wanted.Types[std::min<u32>(g_CloudType, 3)] = 1.0f;
+	}
+
+	float Sum = 0.0f;
+
+	for (u32 Type = 0; Type < 4; ++Type)
+	{
+		Wanted.Types[Type] = std::max(Wanted.Types[Type], 0.0f);
+		Sum += Wanted.Types[Type];
+	}
+
+	if (Sum > 1e-4f)
+	{
+		Wanted.Types.mul(1.0f / Sum);
+	}
+	else
+	{
+		Wanted.Types.set(0.0f, 0.0f, 1.0f, 0.0f);
 	}
 
 	Wanted.Haze *= std::max(g_CloudHaze, 0.0f);
@@ -330,7 +458,7 @@ CloudLayer::Settings CloudLayer::Read()
 CloudLayer::Fineness CloudLayer::Wanted()
 {
 	// Low, medium, high, ultra: about a tenth, a third, all and three times of high's work on the dome
-	static constexpr Fineness Tiers[] = { { 512, 48, 3, 256, 32 }, { 768, 64, 4, 384, 32 }, { 1024, 96, 5, 512, 48 }, { 1536, 128, 6, 768, 72 } };
+	static constexpr Fineness Tiers[] = { { 512, 48, 1, 256, 32 }, { 768, 64, 2, 384, 32 }, { 1024, 96, 2, 512, 48 }, { 1536, 128, 3, 768, 72 } };
 	Fineness Result = Tiers[std::min<u32>(g_CloudQuality, u32(std::size(Tiers)) - 1)];
 	Result.DomeSize = g_CloudDomeSize ? g_CloudDomeSize : Result.DomeSize;
 	Result.ShadowSize = g_CloudShadowSize ? g_CloudShadowSize : Result.ShadowSize;
@@ -353,14 +481,101 @@ CloudLayer::Fineness CloudLayer::Wanted()
 
 float CloudLayer::Thickness() const
 {
-	return 1.0f - std::exp(-8.0f * Now.Density * Now.Thickness / 1200.0f);
+	return 1.0f - std::exp(-16.0f * Now.Density * Now.Thickness / 1200.0f);
 }
 
-// Measured: the clear share of the sky, less of it the flatter the rays
+float CloudLayer::Closed() const
+{
+	const float Way = std::clamp((Now.Cover - 0.85f) * 10.0f, 0.0f, 1.0f);
+	return std::clamp(Now.Cover + 0.05f * Way * Way * (3.0f - 2.0f * Way), 0.0f, 1.0f);
+}
+
+// How much of the map is to be cloud for the types, mixed, to cover what they are to
+float CloudLayer::FormOf() const
+{
+	const float Cover = std::min(Closed(), 0.9999f);
+	float Result = 0.0f;
+
+	for (u32 Type = 0; Type < std::size(CloudTypes); ++Type)
+	{
+		const CloudType& Of = CloudTypes[Type];
+		// The thicker and denser the clouds, the more of the sky the same ones hide: fewer are wanted
+		const float More = std::pow(Now.Thickness / Of.Thick, Of.Rising) * std::pow(std::clamp(Now.Density, 0.25f, 4.0f), Of.Denser);
+		Result += Now.Types[Type] * ReadTable(FormCovers, Of.Forms, Cover < 0.9999f ? 1.0f - std::pow(1.0f - Cover, 1.0f / More) : 1.0f);
+	}
+
+	return Result;
+}
+
+// The numbers clouds.hlsli shapes them by
+void CloudLayer::ShapeUp()
+{
+	const float Full = FormOf();
+	float Top = 0.0f;
+	float Fuller = 0.0f;
+	float Taken = 0.0f;
+	float Floor = 0.0f;
+	float Fine = 0.0f;
+	float Large = 0.0f;
+
+	for (u32 Type = 0; Type < std::size(CloudTypes); ++Type)
+	{
+		const CloudType& Of = CloudTypes[Type];
+		const float Part = Now.Types[Type];
+		Top += Part * Of.Top;
+		Fuller += Part * Of.Fuller;
+		Taken += Part * Of.Erosion;
+		Floor += Part * Of.Floor;
+		Fine += Part * Of.Fine;
+		Large += Part * Of.Large;
+	}
+
+	Form.set(std::clamp(Full + Fuller, 0.0f, 1.0f), Fine, Large, 0.0f);
+	Shape.set(1.0f / Top, Taken, Floor, std::clamp((Now.Thickness - 700.0f) / 1300.0f, 0.0f, 1.0f));
+	// The value of the map a cloud begins at, the lower the more of them there is
+	const float Edge = std::pow(1.0f - Full / 2.1667f, 3.0f) - 0.25f;
+	FineDrift.z = Edge;
+	FineDrift.w = 1.0f / (1.0f - Edge);
+}
+
+// How far the wind has got in a frame with each of what shapes the clouds. Along: the way of the large forms, m
+void CloudLayer::Blow(const Fvector3& Along)
+{
+	const float Roll = std::max(g_CloudRoll, 0.0f);
+	const float Way = Along.magnitude();
+	const auto Carry = [](float Before, float Axis, float Speed, float Span) { return std::fmod(Before + Axis * Speed, Span); };
+	Drift.x = Carry(Drift.x, Along.x, 1.0f, 2.0f * MapSpan);
+	Drift.z = Carry(Drift.z, Along.z, 1.0f, 2.0f * MapSpan);
+	FineDrift.x = Carry(FineDrift.x, Along.x, 1.0f + FineAhead * Roll, MapSpan);
+	FineDrift.y = Carry(FineDrift.y, Along.z, 1.0f + FineAhead * Roll, MapSpan);
+	NoiseDrift.x = Carry(NoiseDrift.x, Along.x, 1.0f + NoiseAhead * Roll, NoiseSpan);
+	NoiseDrift.y = Carry(NoiseDrift.y, Way, NoiseRise * Roll * NoiseFlat, NoiseSpan);
+	NoiseDrift.z = Carry(NoiseDrift.z, Along.z, 1.0f + NoiseAhead * Roll, NoiseSpan);
+	ErosionDrift.x = Carry(ErosionDrift.x, Along.x, 1.0f + ErosionAhead * Roll, ErosionSpan);
+	ErosionDrift.y = Carry(ErosionDrift.y, Way, ErosionRise * Roll * NoiseFlat, ErosionSpan);
+	ErosionDrift.z = Carry(ErosionDrift.z, Along.z, 1.0f + ErosionAhead * Roll, ErosionSpan);
+}
+
+// Measured: the share of the sun that gets by the clouds, less of it the flatter the rays and the thicker the layer
 float CloudLayer::Through(float Flat) const
 {
-	const float Closed = std::pow(Now.Cover, 1.15f) * Thickness();
-	return std::pow(std::max(1.0f - Closed, 0.0f), 1.0f + 0.28f * std::min(Flat, FlattestRay));
+	const float Way = std::min(Flat, FlattestRay);
+	const float Cover = Closed();
+	float Result = 0.0f;
+
+	for (u32 Type = 0; Type < std::size(CloudTypes); ++Type)
+	{
+		const CloudType& Of = CloudTypes[Type];
+		const float Hidden = std::pow(Cover, std::max(Of.Upright + 1.1f * (Cover - 0.5f), 1.0f)) * Thickness();
+		Result += Now.Types[Type] * std::pow(std::max(1.0f - Hidden, 0.0f), 1.0f + Way * (Of.Slanting + Of.Bending * Way) * std::pow(Now.Thickness / Of.Thick, Of.Taller));
+	}
+
+	return Result;
+}
+
+Fvector3 CloudLayer::LightParts() const
+{
+	return { Now.Parts.x * g_CloudSun, Now.Parts.y * g_CloudScattering, Now.Parts.z * g_CloudAmbient };
 }
 
 // The light on the clouds: the sun's, and the mean of the sky, the weather's by its ambient cubes or the procedural one's.
@@ -391,7 +606,8 @@ void CloudLayer::LightUp(const Fvector3& Light)
 	}
 
 	SunLow.w = Now.Haze;
-	Parts.set(Now.Parts.x * g_CloudSun, Now.Parts.y * g_CloudScattering, Now.Parts.z * g_CloudAmbient, RImplementation.Sky.AirHaze());
+	const Fvector3 Shares = LightParts();
+	Parts.set(Shares.x, Shares.y, Shares.z, RImplementation.Sky.AirHaze());
 	Fvector3 Way = Light;
 	Way.normalize();
 	SunWay.set(-Way.x, -Way.y, -Way.z, Through(std::sqrt(Way.x * Way.x + Way.z * Way.z) / std::max(-Way.y, 1e-4f)));
@@ -412,7 +628,7 @@ void CloudLayer::Cover(Fvector3& Light, bool IsFlashed) const
 		return;
 	}
 
-	// Measured, as the table of Below is: what the thickened air leaves of the clouds' light, and how much light, in shares
+	// Measured, as the tables of the types are: what the thickened air leaves of the clouds' light, and how much light, in shares
 	// of the clear sky's, it has itself in front of a layer that hides all of the sky
 	const float Dim = std::pow(1.0f + 0.75f * Now.Haze, -0.47f);
 	const float Glow = 0.165f * std::pow(Middle(), 0.72f) + 0.863f * std::log(1.0f + 1.25f * Now.Haze);
@@ -431,64 +647,41 @@ void CloudLayer::Cover(Fvector3& Light, bool IsFlashed) const
 
 Fvector3 CloudLayer::Below(const Fvector3& Clear, float Sent, float& Hidden) const
 {
-	// The means over the upper half of the sky, measured on the march of lighting\cloud_dome.hlsl: what is left of the sky,
-	// what the clouds send of the sky's light on them and of the sun's, low and overhead, for a density of 1 over 1200 m,
-	// all times 1.14 for the air in front of them, which hides less than the fade it was measured with did,
-	// and the power by which a denser one sends less of the sun's. Of the sun's the shares that have turned once and that
-	// the ground has sent back up, the rest has turned many times
-	struct Row
-	{
-		float Cover;
-		float Left;
-		float OfSky;
-		float OfLowSun;
-		float OfHighSun;
-		float Fall;
-		float Once;
-		float OfGround;
-	};
+	// What a sky full of these clouds sends, each type by its part of them. Air as clear as it gets is in the measures
+	const float Cover = Closed();
+	float OfSky = 0.0f;
+	float OfLowSun = 0.0f;
+	float OfHighSun = 0.0f;
+	float Once = 0.0f;
 
-	static constexpr Row Rows[] =
+	for (u32 Type = 0; Type < std::size(CloudTypes); ++Type)
 	{
-		{ 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.19f, 0.13f },
-		{ 0.1f, 0.757f, 0.103f, 0.393f, 0.624f, 0.06f, 0.19f, 0.13f },
-		{ 0.25f, 0.639f, 0.150f, 0.416f, 0.738f, 0.25f, 0.11f, 0.14f },
-		{ 0.45f, 0.528f, 0.193f, 0.475f, 0.719f, 0.33f, 0.08f, 0.14f },
-		{ 0.6f, 0.420f, 0.236f, 0.553f, 0.878f, 0.37f, 0.08f, 0.10f },
-		{ 0.75f, 0.273f, 0.296f, 0.644f, 1.069f, 0.46f, 0.08f, 0.07f },
-		{ 0.9f, 0.099f, 0.360f, 0.649f, 1.131f, 0.60f, 0.04f, 0.03f },
-		{ 1.0f, 0.057f, 0.369f, 0.559f, 0.873f, 0.85f, 0.0f, 0.0f },
-	};
-
-	const float Share = std::clamp(Now.Cover, 0.0f, 1.0f);
-	u32 Index = 1;
-
-	while (Index + 1 < std::size(Rows) && Rows[Index].Cover < Share)
-	{
-		++Index;
+		const CloudType& Of = CloudTypes[Type];
+		const float Part = Now.Types[Type];
+		const float Depth = std::clamp(Now.Density * Now.Thickness / Of.Thick, 0.25f, 8.0f);
+		OfSky += Part * ReadTable(LightCovers, Of.OfSky, Cover) * std::pow(Depth, -ReadTable(LightCovers, FallSky, Cover));
+		OfLowSun += Part * ReadTable(LightCovers, Of.OfLowSun, Cover) * std::pow(Depth, -ReadTable(LightCovers, Of.FallLow, Cover));
+		OfHighSun += Part * ReadTable(LightCovers, Of.OfHighSun, Cover) * std::pow(Depth, -ReadTable(LightCovers, Of.FallHigh, Cover));
+		Once += Part * ReadTable(LightCovers, Of.Once, Cover);
 	}
 
-	const Row& Less = Rows[Index - 1];
-	const Row& More = Rows[Index];
-	const float Way = (Share - Less.Cover) / (More.Cover - Less.Cover);
-	const auto Between = [&](float Row::* Field) { return Less.*Field + (More.*Field - Less.*Field) * Way; };
-	const float Depth = Now.Density * Now.Thickness / 1200.0f;
 	const float There = Thickness();
 	const float Up = std::clamp(SunWay.y, 0.0f, 1.0f);
-	const float Once = Between(&Row::Once);
-	const float OfGround = Between(&Row::OfGround) * Up;
-	const float Lit = Once * Parts.x + (1.0f - Once - OfGround) * Parts.y + OfGround * Parts.z;
-	const float OfSun = Lit * (Between(&Row::OfLowSun) + (Between(&Row::OfHighSun) - Between(&Row::OfLowSun)) * Up * Up) * std::pow(std::clamp(Depth, 0.5f, 4.0f), -Between(&Row::Fall));
-	const float OfSky = Between(&Row::OfSky) * Parts.z;
-	const float Left = Between(&Row::Left);
+	// From overhead, 0, down to the low sun of the measures, 6 degrees, 1
+	const float Lowness = std::clamp(std::log(std::max(Up, 0.01f)) / std::log(0.105f), 0.0f, 1.0f);
+	const float High = 1.0f - std::pow(Lowness, 1.05f - 0.35f * Cover);
+	// The ground sends back a fifth of what the sun lays on it through the gaps, and they have some two fifths of that
+	const float OfGround = 0.8f * Up * SunWay.w * 0.41f;
+	const float OfSun = (Once * Parts.x + (1.0f - Once) * Parts.y) * (OfLowSun + (OfHighSun - OfLowSun) * High) + OfGround * Parts.z;
+	OfSky *= Parts.z;
 
-	Hidden = (1.0f - Left) * There;
+	Hidden = Cover * There;
 	Fvector3 Light;
 
 	for (u32 Channel = 0; Channel < 3; ++Channel)
 	{
 		const float Own = (OfSky * SkyLight[Channel] + OfSun * SunLight[Channel]) * Sent;
-		Light[Channel] = Clear[Channel] + (Clear[Channel] * Left + Own - Clear[Channel]) * There;
+		Light[Channel] = Clear[Channel] + (Own - Clear[Channel]) * Hidden;
 	}
 
 	return Light;
@@ -505,6 +698,18 @@ void CloudLayer::TurnDome(const Fvector3& Carried, bool IsLeap)
 	const bool IsFresh = IsLeap || !HasLast || DomeFrame + 1 != RFrame.dwFrame || RFrame.IsCameraCut() || Step.magnitude() > DomeJump;
 	DomeEye = Eye;
 	DomeFrame = RFrame.dwFrame;
+
+	// Their light whole till it has been made so once, then a layer a frame
+	if (IsFresh)
+	{
+		LightLayer = -1;
+	}
+	else if (IsLightMade)
+	{
+		LightLayer = (LightLayer + 1) % int(LightLayers);
+	}
+
+	IsLightMade = false;
 
 	if (IsFresh)
 	{
@@ -555,8 +760,9 @@ void CloudLayer::TurnDome(const Fvector3& Carried, bool IsLeap)
 bool CloudLayer::DrawDome(GfxCmdList& Cmd)
 {
 	GPU_EVENT(cloud_dome);
-	NriBinding Reads[4] = { { 0, nullptr, 0, CoverVolume->BoundView() }, { 1, nullptr, 0, NoiseVolume->BoundView() } };
-	u32 ReadCount = 2;
+	NriBinding Reads[7];
+	u32 ReadCount = ReadShapes(Reads);
+	Reads[ReadCount++] = { 6, nullptr, 0, LightVolume->BoundView() };
 
 	// The air in front of the clouds. The weather's own sky has none to light: they fade into it
 	if (RImplementation.Sky.IsActive())
@@ -596,7 +802,7 @@ void CloudLayer::Prepare(const Fvector3& Light)
 	if (!g_Clouds)
 	{
 		// Its volumes are let go with it
-		if (CoverVolume || HasFailed)
+		if (Map || HasFailed)
 		{
 			Destroy();
 		}
@@ -612,7 +818,7 @@ void CloudLayer::Prepare(const Fvector3& Light)
 		DropMaps();
 
 		// The volumes stay. Maps that did not fit may at another size: all of it is tried again
-		if (HasFailed || (CoverVolume && !MakeMaps()))
+		if (HasFailed || (Map && !MakeMaps()))
 		{
 			Destroy();
 		}
@@ -638,21 +844,18 @@ void CloudLayer::Prepare(const Fvector3& Light)
 		Fvector3 Wind;
 		Wind.setHP(RFrame.Env().wind_direction, 0.0f);
 		Carried.set(Wind.x * Way, 0.0f, Wind.z * Way);
-		Drift.x = std::fmod(Drift.x + Wind.x * Way, MapSpan);
-		Drift.y = std::fmod(Drift.y + Rise * Way, LargeOctave);
-		Drift.z = std::fmod(Drift.z + Wind.z * Way, MapSpan);
+		Blow(Carried);
 	}
 
 	// A clear sky is one without the old clouds' shadow too
 	ShadeMap.w = 1.0f;
-	const float Share = Now.Cover;
 
-	if (!(Share > 0.0f))
+	if (!(Now.Cover > 0.0f))
 	{
 		return;
 	}
 
-	if (!CoverVolume && !Make())
+	if (!Map && !Make())
 	{
 		Msg("! Clouds: their volumes could not be made, there are none until r_clouds is turned off and on");
 		Destroy();
@@ -663,8 +866,8 @@ void CloudLayer::Prepare(const Fvector3& Light)
 
 	Layer.set(Now.Base, 1.0f / Now.Thickness, 0.5f / BendRadius, Extinction * Now.Density);
 	Drift.w = 1.0f / MapSpan;
-	// What of the map has to have clouds for the sky to be covered as asked: measured, the noise eats their edges
-	Weather.set(0.15f + 0.68f * Share + 0.17f * std::pow(Share, 6.0f), RFrame.vCameraPosition.x, RFrame.vCameraPosition.z, RFrame.vCameraPosition.y);
+	ShapeUp();
+	Weather.set(Closed(), RFrame.vCameraPosition.x, RFrame.vCameraPosition.z, RFrame.vCameraPosition.y);
 	Cast(Light);
 
 	// The clouds are lit from where the sky has its sun, however low; Light is the one the level's shadows are cast by, never
@@ -690,36 +893,61 @@ void CloudLayer::Prepare(const Fvector3& Light)
 		// The sun gives way to the moon with no light on the clouds: nothing of the finished maps is wrong by it
 		const bool IsLeap = IsRefined || std::abs(Now.Cover - Last.Cover) > CoverLeap || std::abs(Now.Base - Last.Base) > HeightLeap || std::abs(Now.Thickness - Last.Thickness) > HeightLeap ||
 			IsJump(Last.Density, Now.Density) || IsJump(Last.Haze, Now.Haze) || IsJump(SunBefore, SunLight) || IsJump(SkyBefore, SkyLight) || IsJump(PartsBefore, Parts) || ((WasLit || IsLit()) && WayBefore.x * SunWay.x + WayBefore.y * SunWay.y + WayBefore.z * SunWay.z < SunLeap);
-		TurnDome(Carried, IsLeap);
+		bool IsRetyped = false;
+
+		for (u32 Type = 0; Type < 4; ++Type)
+		{
+			IsRetyped = IsRetyped || std::abs(Now.Types[Type] - Last.Types[Type]) > CoverLeap;
+		}
+
+		TurnDome(Carried, IsLeap || IsRetyped);
 	}
+
+	Form.w = float(LightLayer);
 
 	IsOn = true;
 }
 
-bool CloudLayer::FillNoise(GfxCmdList& Cmd)
+bool CloudLayer::FillNoise(GfxCmdList& Cmd, MippedNoise& Of)
 {
-	if (IsNoiseMade)
-	{
-		return true;
-	}
-
-	GPU_EVENT(cloud_noise);
-	const NriBinding Read = { 0, nullptr, 0, Source->BoundView() };
+	const NriBinding Read = { 0, nullptr, 0, Of.Source->BoundView() };
 
 	for (u32 Mip = 0; Mip < NoiseMips; ++Mip)
 	{
 		const u32 Groups = ((NoiseSize >> Mip) + 3) / 4;
-		const NriBinding Write = { 0, nullptr, 0, NoiseWrites[Mip], nullptr, false, NoiseVolume->Resource().Texture };
+		const NriBinding Write = { 0, nullptr, 0, Of.Writes[Mip], nullptr, false, Of.Volume->Resource().Texture };
 
-		if (!RImplementation.NriPasses.Dispatch(Cmd, NoisePass._get(), &Read, 1, &Write, 1, Groups, Groups, Groups))
+		if (!RImplementation.NriPasses.Dispatch(Cmd, Of.Pass._get(), &Read, 1, &Write, 1, Groups, Groups, Groups))
 		{
 			return false;
 		}
 	}
 
-	IsNoiseMade = true;
-	Source = nullptr;
+	Of.IsFilled = true;
+	Of.Source = nullptr;
 	return true;
+}
+
+bool CloudLayer::FillLargeNoise(GfxCmdList& Cmd)
+{
+	if (LargeNoise.IsFilled)
+	{
+		return true;
+	}
+
+	GPU_EVENT(cloud_noise);
+	return FillNoise(Cmd, LargeNoise);
+}
+
+bool CloudLayer::FillErosion(GfxCmdList& Cmd)
+{
+	if (FineNoise.IsFilled)
+	{
+		return true;
+	}
+
+	GPU_EVENT(cloud_erosion);
+	return FillNoise(Cmd, FineNoise);
 }
 
 CTexture* CloudLayer::NoiseFor(GfxCmdList& Cmd)
@@ -729,53 +957,60 @@ CTexture* CloudLayer::NoiseFor(GfxCmdList& Cmd)
 		return nullptr;
 	}
 
-	if (!MakeNoise() || !FillNoise(Cmd))
+	if (!MakeLargeNoise() || !FillLargeNoise(Cmd))
 	{
 		Msg("! Clouds: their noise could not be made, the fog's air is even");
 		HasNoNoise = true;
 		return nullptr;
 	}
 
-	return NoiseVolume._get();
+	return LargeNoise.Volume._get();
+}
+
+// The textures of clouds.hlsli, by the registers of the shaders that march them. returns how many there are
+u32 CloudLayer::ReadShapes(NriBinding* Reads) const
+{
+	Reads[0] = { 0, nullptr, 0, Map->BoundView() };
+	Reads[1] = { 1, nullptr, 0, LargeNoise.Volume->BoundView() };
+	Reads[2] = { 4, nullptr, 0, Profile->BoundView() };
+	Reads[3] = { 5, nullptr, 0, FineNoise.Volume->BoundView() };
+	return 4;
+}
+
+// How deep in the clouds each place of their layer is on its way to the sun, and how much of the sky it sees
+bool CloudLayer::DrawLight(GfxCmdList& Cmd)
+{
+	GPU_EVENT(cloud_lightmap);
+	NriBinding Reads[4];
+	const u32 ReadCount = ReadShapes(Reads);
+	const NriBinding Write = { 0, nullptr, 0, LightWrite, nullptr, false, LightVolume->Resource().Texture };
+	IsLightMade = RImplementation.NriPasses.Dispatch(Cmd, LightPass._get(), Reads, ReadCount, &Write, 1, LightSize / 8, LightSize / 8, LightLayer < 0 ? LightLayers : 1);
+	return IsLightMade;
 }
 
 bool CloudLayer::Fill(GfxCmdList& Cmd)
 {
 	NriPass& Nri = RImplementation.NriPasses;
 
-	if (!FillNoise(Cmd))
+	if (!FillLargeNoise(Cmd) || !FillErosion(Cmd))
 	{
 		return false;
-	}
-
-	// Half a step of the cover's own 8 bits
-	if (std::abs(MadeCover - Weather.x) > 0.002f)
-	{
-		GPU_EVENT(cloud_cover);
-		const NriBinding Read = { 0, nullptr, 0, Map->BoundView() };
-		const NriBinding Write = { 0, nullptr, 0, CoverWrite, nullptr, false, CoverVolume->Resource().Texture };
-
-		if (!Nri.Dispatch(Cmd, CoverPass._get(), &Read, 1, &Write, 1, CoverSize / 4, CoverSize / 4, CoverLayers / 4))
-		{
-			return false;
-		}
-
-		MadeCover = Weather.x;
 	}
 
 	if (IRHISurface* Shaded = Shadow())
 	{
 		GPU_EVENT(cloud_shadow);
-		const NriBinding Reads[2] = { { 0, nullptr, 0, CoverVolume->BoundView() }, { 1, nullptr, 0, NoiseVolume->BoundView() } };
+		NriBinding Reads[4];
+		const u32 ReadCount = ReadShapes(Reads);
 		const NriBinding Write = { 0, Shaded };
 
-		if (!Nri.Dispatch(Cmd, ShadowPass._get(), Reads, 2, &Write, 1, Detail.ShadowSize / 8, Detail.ShadowSize / 8, 1))
+		if (!Nri.Dispatch(Cmd, ShadowPass._get(), Reads, ReadCount, &Write, 1, Detail.ShadowSize / 8, Detail.ShadowSize / 8, 1))
 		{
 			return false;
 		}
 	}
 
-	return IsTileMade || DrawDome(Cmd);
+	return (IsLightMade || DrawLight(Cmd)) && (IsTileMade || DrawDome(Cmd));
 }
 
 void CloudLayer::Render(GfxCmdList& Cmd)

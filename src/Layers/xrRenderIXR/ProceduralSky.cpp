@@ -491,17 +491,19 @@ void ProceduralSky::Render(GfxCmdList& Cmd)
 		// A twentieth of a degree or a two-hundredth of the brightness: less shows in no mirror. With the weather's sky in it
 		// the cube follows that in the same steps, and the clouds in it each time a map of them is finished
 		const u32 CloudTurn = RImplementation.Clouds.DomeTurn();
+		const CloudWisps& Wisps = RImplementation.Wisps;
+		const u32 WispTurn = Wisps.Turn();
 		const Fvector4 Look = { Env.sky_color.x, Env.sky_color.y, Env.sky_color.z, Env.sky_rotation };
 		const auto IsOff = [](float Held, float Wanted, float Step) { return std::abs(Held - Wanted) > Step; };
 		const bool IsWeatherNew = IsMixed && (Views[0] != CubeViews[0] || Views[1] != CubeViews[1] || IsOff(CubeBlend, Air.w, 0.005f) || IsOff(CubeWeather.x, Look.x, 0.003f) ||
 			IsOff(CubeWeather.y, Look.y, 0.003f) || IsOff(CubeWeather.z, Look.z, 0.003f) || IsOff(CubeWeather.w, Look.w, 0.001f));
-		const bool IsCubeOld = CubeClouds != CloudTurn || IsWeatherNew || IsMixed != (CubeSun.w < 1.0f) || IsOff(CubeSun.w, Sun.w, 0.005f) || IsOff(CubeScale, Air.x, 0.005f * Air.x) ||
+		const bool IsCubeOld = CubeClouds != CloudTurn || CubeWisps != WispTurn || IsOff(CubeWispShare, Wisps.SkyLight.w, 0.01f) || IsWeatherNew || IsMixed != (CubeSun.w < 1.0f) || IsOff(CubeSun.w, Sun.w, 0.005f) || IsOff(CubeScale, Air.x, 0.005f * Air.x) ||
 			_sqr(CubeSun.x - Sun.x) + _sqr(CubeSun.y - Sun.y) + _sqr(CubeSun.z - Sun.z) > 7.6e-7f;
 
 		if (IsDrawn && IsCubeOld)
 		{
 			GPU_EVENT(sky_cube);
-			NriBinding Reads[4] = { { 0, nullptr, 0, ViewTable->BoundView() } };
+			NriBinding Reads[5] = { { 0, nullptr, 0, ViewTable->BoundView() } };
 			u32 ReadCount = 1;
 
 			for (u32 Index = 0; Index < 2; ++Index)
@@ -517,6 +519,11 @@ void ProceduralSky::Render(GfxCmdList& Cmd)
 				Reads[ReadCount++] = { 3, nullptr, 0, RImplementation.Clouds.Dome(1)->BoundView() };
 			}
 
+			if (WispTurn)
+			{
+				Reads[ReadCount++] = { 4, nullptr, 0, Wisps.Picture()->BoundView() };
+			}
+
 			for (u32 Mip = 0; Mip < CubeMips && IsDrawn; ++Mip)
 			{
 				const u32 Groups = ((CubeSize >> Mip) + 7) / 8;
@@ -529,6 +536,8 @@ void ProceduralSky::Render(GfxCmdList& Cmd)
 			CubeBlend = Air.w;
 			std::copy_n(Views, 2, CubeViews);
 			CubeClouds = CloudTurn;
+			CubeWisps = WispTurn;
+			CubeWispShare = Wisps.SkyLight.w;
 			CubeScale = IsDrawn ? Air.x : -1.0f;
 		}
 

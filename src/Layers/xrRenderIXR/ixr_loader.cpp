@@ -185,6 +185,7 @@ void CRender::level_Load(IReader* fs)
 	VFog.Destroy();
 	Sky.Destroy();
 	Clouds.Destroy();
+	Wisps.Destroy();
 
 	if (Target)
 	{
@@ -530,6 +531,7 @@ void CRender::level_Unload()
 	VFog.Destroy();
 	Sky.Destroy();
 	Clouds.Destroy();
+	Wisps.Destroy();
 	if (0==g_pGameLevel)		return;
 	if (!GraphMain.b_loaded)
 	{

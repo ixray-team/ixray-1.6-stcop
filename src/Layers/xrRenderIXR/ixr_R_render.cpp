@@ -749,6 +749,7 @@ void CRender::DrawSky(bool IsBehind)
 	// The disc takes what these clouds leave of it from a map of its own; the old ones are blended over it
 	if (Clouds.IsReplacing())
 	{
+		Drawn.RenderCloudWisps();
 		Drawn.RenderCloudLayer();
 
 		if (!IsBehind)

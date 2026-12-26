@@ -159,4 +159,7 @@ private:
 	nri::Descriptor* CubeViews[2] = {};
 	// The map of the clouds that is in the cube (CloudLayer::DomeTurn)
 	u32 CubeClouds = 0;
+	// The high clouds in it: CloudWisps::Turn, and how much they cover
+	u32 CubeWisps = 0;
+	float CubeWispShare = 0.0f;
 };

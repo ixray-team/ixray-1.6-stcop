@@ -198,6 +198,8 @@ public:
 	// of their base over the world's zero and their thickness in metres, how fast the wind carries them in m/s, how much
 	// of their shadow is laid and the tint of their light
 	float CloudCover = 0.45f;
+	// How that cover is shared by the types of clouds: stratus, stratocumulus, cumulus, storm. 1 in all
+	Fvector4 CloudTypes = { 0.0f, 0.0f, 1.0f, 0.0f };
 	float CloudDensity = 1.0f;
 	float CloudBase = 700.0f;
 	float CloudThickness = 1200.0f;
@@ -211,6 +213,9 @@ public:
 	// How much thicker than it is the air between them and the eye is made, for the distance to show
 	static constexpr float CloudHazeDefault = 0.35f;
 	float CloudHaze = CloudHazeDefault;
+	// How much of what lies behind them the high clouds cover where they are thickest
+	static constexpr float CloudWispsDefault = 0.5f;
+	float CloudWisps = CloudWispsDefault;
 	// Times the aerosol of the procedural sky
 	float SkyHaze = 1.0f;
 	// How much of the section's own cubemap is mixed into the procedural sky
@@ -289,8 +294,9 @@ struct ENGINE_API EnvLook
 	Fvector4 HemiColor, CloudsColor;
 	float SkyRotation, FarPlane, FogDensity, FogDistance, RainDensity, WindVelocity, WindDirection, SunShafts;
 	float CloudCover, CloudDensity, CloudBase, CloudThickness, CloudSpeed, CloudShadow, SkyHaze;
-	float CloudSun, CloudScattering, CloudAmbient, CloudHaze, SkyCubemap;
+	float CloudSun, CloudScattering, CloudAmbient, CloudHaze, CloudWisps, SkyCubemap;
 	Fvector3 CloudTint;
+	Fvector4 CloudTypes;
 
 	void Read(const CEnvDescriptor& Source);
 	void Write(CEnvDescriptor& Target) const;

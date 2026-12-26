@@ -188,6 +188,7 @@ void CRender::destroy()
 	VFog.Destroy();
 	Sky.Destroy();
 	Clouds.Destroy();
+	Wisps.Destroy();
 	// Held past this point it is let go when the library unloads, after the device
 	SurfaceProjectorDefault = nullptr;
 	PuddleGeom = nullptr;
@@ -317,6 +318,7 @@ void CRender::ReleaseTargets()
 	VFog.Destroy();
 	Sky.Destroy();
 	Clouds.Destroy();
+	Wisps.Destroy();
 	UpscaleNri::ReleaseFrames();
 	ResetSunShadowCache();
 	// Its compute pass reads the scene depth target, which is recreated

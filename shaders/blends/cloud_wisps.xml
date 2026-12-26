@@ -1,0 +1,5 @@
+<shader>
+	<normal>
+		<pass vs="cloud_wisps" ps="cloud_wisps" zwrite="0" cull="none" blend="one,srcalpha" color="rgb"/>
+	</normal>
+</shader>

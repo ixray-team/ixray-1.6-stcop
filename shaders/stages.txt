@@ -22,8 +22,9 @@ c common\scene_sky_tint
 c common\scene_tiles
 c common\scene_tiles TILES_RESET=1
 c common\scene_wind_debris
-c cloud_cover
 c cloud_dome
+c cloud_erosion
+c cloud_lightmap
 c cloud_noise
 c cloud_shadow
 c decal_layer
@@ -55,6 +56,7 @@ p bloom_lum_downsample
 p bloom_upsample
 p chromatic_aberration
 p cloud_sky
+p cloud_wisps
 p clouds
 p combine_2
 p combine_mblur
@@ -876,6 +878,7 @@ p vfog_scatter_prefilter
 p vfog_scatter_up
 p yuv2rgb
 v cloud_sky
+v cloud_wisps
 v clouds
 v common\scene_depth
 v common\scene_depth USE_AREF=1

@@ -18,15 +18,17 @@
 #include "common\fixed_cb.hlsli"
 #include "common\common_samplers.hlsli"
 
-Texture3D<float> s_cloud_cover : register(t0);
+Texture2D<float4> s_cloud_map : register(t0);
 Texture3D<float2> s_cloud_noise : register(t1);
+Texture2D<float4> s_cloud_profile : register(t4);
+Texture3D<float4> s_cloud_erosion : register(t5);
 RWTexture2D<float> u_cloud_shadow : register(u0);
 
 #include "common\clouds.hlsli"
 
 // The most steps of a ray (cloud_march.z) go this far, m: 75 m each with 48 of them. A ray straight up takes a third
 #define CLOUD_SHADOW_MARCH 3600.0f
-// The length of a step the noise is read at its level 2 for, m: at that level shorter ones change little
+// The length of a step the density is read at its level 2 for, m
 #define CLOUD_SHADOW_STEP 75.0f
 
 [numthreads(8, 8, 1)]

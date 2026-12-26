@@ -42,8 +42,8 @@ CBUFFER(CBFrame, 0)
 	float4 sky_air; // x: the light 1 in its table stands for, y: the light the sun gives the air in the table, z: the aerosol, 1 a clear day's (r_sky_haze), w: the blend between the weather's two sky cubes
 	float4 sky_weather; // rgb: the weather's sky_color as its cubes are multiplied by it, w: sky_rotation
 	float4 cloud_layer; // the clouds (clouds.hlsli). x: the height of their base in the world, m, y: 1 / the layer's thickness, z: how it bends down to the horizon, 1 / (2 * radius), w: what a metre of the thickest cloud takes of the light, 0 without clouds
-	float4 cloud_drift; // xyz: how far the wind has carried them, m, w: 1 / the size of the map of them
-	float4 cloud_weather; // x: the share of the map over which there are clouds, as cloud_cover has it, yz: the xz of the point the layer bends down round, the eye's, w: the eye's height
+	float4 cloud_drift; // xz: how far the wind has carried them, m, w: 1 / the size of the map of them
+	float4 cloud_weather; // x: the share of the sky they cover, yz: the xz of the point the layer bends down round, the eye's, w: the eye's height
 	float4 cloud_shade; // the clouds' shadow (cloud_shadow.hlsli). xy: how far a ray to the sun goes along x and z for a metre up, zw: the xz of the map's middle at the world's zero height
 	float4 cloud_shade_map; // x: 1 / the map's size, 0 without one, y: the light the clouds let through on the whole, z: how much of the shadow is laid (r_cloud_shadow), w: 1 while these clouds shade the frame
 	float4 cloud_sky; // rgb: the mean light of the sky the clouds stand in, linear, w: times what a flash of lightning adds to the light on them, 1 without one
@@ -52,12 +52,21 @@ CBUFFER(CBFrame, 0)
 	float4 cloud_dome_new; // the maps of the clouds' dome (cloud_dome.hlsli). xyz: how far the eye has gone from the clouds since the one being made was begun, m, w: the part of it made this frame, -1 all of it
 	float4 cloud_dome_old; // xyz: the same for the older of the two that are drawn, w: how much of the newer one is drawn
 	float4 cloud_dome_last; // xyz: the same for the newer one, w: 1 while there is one
-	float4 cloud_march; // how finely the clouds are marched (r_cloud_quality). x: the most steps of a ray of the dome, y: the steps to the sun, z: the most steps of a ray of the shadow, w: into how many parts a side of the dome is split
+	float4 cloud_march; // how finely the clouds are marched (r_cloud_quality). x: the most steps of a ray of the dome, y: the steps to the sun near a point, z: the most steps of a ray of the shadow, w: into how many parts a side of the dome is split
 	float4 cloud_light; // what the light on the clouds is multiplied by, its parts apart. x: the sun's that has turned once on its way to the eye, y: the sun's that has turned again and again, z: the sky's and the ground's; w: the aerosol of the air in front of them, 1 a clear day's, whatever sky is drawn
 	float4 sky_disc_high; // the sun's disc (effects\sun_disc.hlsl). rgb: the light of the middle of a disc of the colour its upper edge has through the air, linear, w: its radius, radians
 	float4 sky_disc_low; // rgb: the same by its lower edge, w: how far from the sun's middle the clouds glow with it, radians
 	float4 cloud_sun_low; // rgb: cloud_sun at the base of the layer: a low sun has gone through more air there. w: how much thicker the air in front of the clouds is than it is, 0 not at all (r_cloud_haze, sky_air.hlsli)
 	float4 cloud_air; // rgb: the light that air has in the clouds' shade, linear, w: the share of it the sun lights through them
+	float4 cloud_wisps; // the high clouds behind those (cloud_wisps.hlsli). rgb: the light of the sky and the ground on them, linear, w: how much of what lies behind the thickest of them they cover, 0 without them
+	float4 cloud_wisps_sun; // rgb: the sun's light up there, linear: what one that scatters it evenly sends to the eye, w: how much of their way the wind has carried them, 0-1
+	float4 cloud_wisps_way; // xyz: the unit way to that sun
+	float4 cloud_wisps_drift; // xy: the whole of that way along the world's x and z, in the heights they are at, z: times the sun's light that has turned once, w: that has turned many times
+	float4 cloud_form; // what shapes the clouds (clouds.hlsli), the four types of them mixed. x: where their profile is read, by how much of the map is cloud, 0-1, y: how much the fine forms of the map tell, z: how much of the map is read at twice its size, w: the layer of the volume of their light made this frame, -1 all of them (cloud_lightmap.hlsl)
+	float4 cloud_shape; // x: 1 / how much of the layer they fill, y: times what the noise takes, z: how uneven the base is, w: how much of the noise is its largest octave
+	float4 cloud_drift_fine; // xy: how far the wind has carried the map's fine forms along the world's x and z, m, z: the value of the map at the edge of a cloud, w: 1 / (1 - it)
+	float4 cloud_drift_noise; // xyz: how far it has carried the noise, m, y: up, in the noise's own heights
+	float4 cloud_drift_erosion; // xyz: the same for the noise that frays their edges
 	float def_aref;
 	uint surface_options; // the bits of surface_options.hlsli
 CBUFFER_END
