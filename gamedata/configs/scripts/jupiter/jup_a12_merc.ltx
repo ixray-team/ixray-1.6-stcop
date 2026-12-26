@@ -20,7 +20,7 @@ def_state_moving = assault
 on_info = {+jup_a12_mercs_go_to_positions} walker@cover_walk_to_position %=play_sound(jup_a12_merc_lets_go)%, {!is_jup_a12_mercs_time} %+jup_a12_mercs_go_to_positions%
 on_info2 = {-jup_a12_merc_cover_in_merc_camp} %+jup_a12_merc_cover_in_merc_camp%
 meet = meet@cover_merc_kamp_meet
-combat_ignore_condition = {=check_enemy_smart(jup_a12)} true, {!actor_enemy =dist_to_actor_ge(50)} true, false
+combat_ignore_cond = {=check_enemy_smart(jup_a12)} true, {!actor_enemy =dist_to_actor_ge(50)} true, false
 gather_items_enabled = false
 corpse_detection_enabled = false
 wounded = wounded@no_wound
@@ -39,7 +39,7 @@ on_signal = path_end | walker@cover_walk_on_position %+jup_a12_merc_cover_to_pos
 on_info = {+jup_a12_merc_cover_to_position} walker@cover_walk_on_position
 team = jup_a12_mercs
 meet = no_meet
-combat_ignore_condition = {=check_enemy_smart(jup_a12)} true, false
+combat_ignore_cond = {=check_enemy_smart(jup_a12)} true, false
 gather_items_enabled = false
 corpse_detection_enabled = false
 wounded = wounded@no_wound
@@ -52,7 +52,7 @@ on_signal = path_end | %+jup_a12_merc_cover_on_position =play_sound(jup_a12_merc
 on_info = {+jup_a12_merc_cover_on_position} remark@cover_attack_guard
 team = jup_a12_mercs2
 meet = no_meet
-combat_ignore_condition = {=check_enemy_smart(jup_a12)} true, false
+combat_ignore_cond = {=check_enemy_smart(jup_a12)} true, false
 gather_items_enabled = false
 corpse_detection_enabled = false
 wounded = wounded@no_wound
@@ -128,7 +128,7 @@ path_look = kamp_walker_look
 def_state_moving = assault
 on_info = {+jup_a12_mercs_go_to_positions} walker@left_walk_to_position
 meet = no_meet
-combat_ignore_condition = {=check_enemy_smart(jup_a12)} true, {!actor_enemy =dist_to_actor_ge(50)} true, false
+combat_ignore_cond = {=check_enemy_smart(jup_a12)} true, {!actor_enemy =dist_to_actor_ge(50)} true, false
 gather_items_enabled = false
 corpse_detection_enabled = false
 wounded = wounded@no_wound
@@ -141,7 +141,7 @@ on_signal = path_end | walker@left_walk_on_position %+jup_a12_merc_left_to_posit
 on_info = {+jup_a12_merc_left_to_position} walker@left_walk_on_position
 team = jup_a12_mercs
 meet = no_meet
-combat_ignore_condition = {=check_enemy_smart(jup_a12)} true, false
+combat_ignore_cond = {=check_enemy_smart(jup_a12)} true, false
 gather_items_enabled = false
 corpse_detection_enabled = false
 wounded = wounded@no_wound
@@ -154,7 +154,7 @@ on_signal = on_pos | %=play_sound(jup_a12_merc_ready)%
 on_info = {+jup_a12_merc_attack_started} %=play_sound(jup_a12_merc_attack_started)%
 team = jup_a12_mercs2
 meet = no_meet
-combat_ignore_condition = {=check_enemy_smart(jup_a12)} true, false
+combat_ignore_cond = {=check_enemy_smart(jup_a12)} true, false
 gather_items_enabled = false
 corpse_detection_enabled = false
 wounded = wounded@no_wound
@@ -212,7 +212,7 @@ path_look = kamp_walker_look
 def_state_moving = assault
 on_info = {+jup_a12_mercs_go_to_positions} walker@right_walk_to_position
 meet = no_meet
-combat_ignore_condition = {=check_enemy_smart(jup_a12)} true, {!actor_enemy =dist_to_actor_ge(50)} true, false
+combat_ignore_cond = {=check_enemy_smart(jup_a12)} true, {!actor_enemy =dist_to_actor_ge(50)} true, false
 gather_items_enabled = false
 corpse_detection_enabled = false
 wounded = wounded@no_wound
@@ -225,7 +225,7 @@ on_signal = path_end | walker@right_walk_on_position %+jup_a12_merc_right_to_pos
 on_info = {+jup_a12_merc_right_to_position} walker@right_walk_on_position
 team = jup_a12_mercs
 meet = no_meet
-combat_ignore_condition = {=check_enemy_smart(jup_a12)} true, false
+combat_ignore_cond = {=check_enemy_smart(jup_a12)} true, false
 gather_items_enabled = false
 corpse_detection_enabled = false
 wounded = wounded@no_wound
@@ -238,7 +238,7 @@ on_signal = on_pos | %=play_sound(jup_a12_merc_ready)%
 on_info = {+jup_a12_merc_attack_started} %=play_sound(jup_a12_merc_attack_started)%
 team = jup_a12_mercs2
 meet = no_meet
-combat_ignore_condition = {=check_enemy_smart(jup_a12)} true, false
+combat_ignore_cond = {=check_enemy_smart(jup_a12)} true, false
 gather_items_enabled = false
 corpse_detection_enabled = false
 wounded = wounded@no_wound
