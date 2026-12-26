@@ -155,7 +155,18 @@ void CShell::ContactCallback(bool& do_collide, bool bo1, CPHContact& c, SGameMtl
 	}
 
 	if (do_collide)
+	{
 		shell->hud_ejection = false;
+		if (!shell->IsRemoving() && shell->Local())
+		{
+			auto* Other = smart_cast<CPhysicsShellHolder*>(c.GetObject(!bo1));
+			if (Other && Other->cast_car())
+			{
+				constexpr u32 CarContactLifetimeMs = 1500;
+				shell->SetAutoRemove(CarContactLifetimeMs);
+			}
+		}
+	}
 
 	c.SetBounce(0.5f, 0.4f);
 }
