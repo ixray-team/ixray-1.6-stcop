@@ -1910,14 +1910,11 @@ void CActor::UpdateCL()
 
 	CCustomDevice* dev = GetDevice();
 
-	if (m_holder)
+	// A save can put the actor in a car before the outfit's hand model loads.
+	// Allow the pending HUD load there, but leave slot and detector control to the car.
+	if (!g_player_hud->m_need_reload && (!m_holder || GetCar()) && !HudAnimator()->IsAnyAnimatorActive())
 	{
-		// Do not restore the detector HUD while the actor is inside a vehicle.
-	}
-	else if (!g_player_hud->m_need_reload && !HudAnimator()->IsAnyAnimatorActive())
-	{
-	
-		if (item != nullptr || dev != nullptr)
+		if (!m_holder && (item != nullptr || dev != nullptr))
 		{
 			if (dev != nullptr)
 			{
@@ -1954,7 +1951,7 @@ void CActor::UpdateCL()
 				g_player_hud->load_default();
 			}
 
-			if (HudAnimator()->TargetAnimator() == nullptr)
+			if (!m_holder && HudAnimator()->TargetAnimator() == nullptr)
 			{
 				u16 saved_old_slot = NO_ACTIVE_SLOT;
 

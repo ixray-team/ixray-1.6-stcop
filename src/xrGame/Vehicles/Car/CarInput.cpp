@@ -61,6 +61,15 @@ static bool IsActionKeyHeld(EGameActions Action)
 	return IsDown(Key0) || IsDown(Key1);
 }
 
+void CCar::PanFifthCamera(float Horizontal, float Vertical)
+{
+	Fvector Target;
+	XFORM().transform_tiny(Target, bind_center);
+	const float Speed = std::clamp(Target.distance_to(active_camera->Position()) / 10.f, 3.f, 15.f);
+	active_camera->vPosition.mad(active_camera->Right(), -Horizontal * Speed);
+	active_camera->vPosition.mad(active_camera->Up(), Vertical * Speed);
+}
+
 void	CCar::OnMouseMove(int dx, int dy)
 {
 	if (!IsMyCar() && !g_dedicated_server)					return;
@@ -83,33 +92,20 @@ void	CCar::OnMouseMove(int dx, int dy)
 				m_pPhysicsShell->Enable();
 		}
 	}
-	Fvector cur_pos, right, left;
-	cur_pos.set(0, 0, 0);
-	Fvector dest_pos;
-	dest_pos = Fvector(bind_center);
-	XFORM().transform_tiny(dest_pos);
-	float free_camera_speed = dest_pos.distance_to(active_camera->vPosition) / 10;
-	clamp(free_camera_speed, 3.f, 15.f);
 	CCameraBase* C	= active_camera;
 	float scale		= (C->f_fov/g_fov)*psMouseSens * psMouseSensScale/50.f;
+	if (C->tag == EctFiveCam)
+	{
+		PanFifthCamera(float(dx) * scale, float(dy) * (psMouseInvert ? -0.75f : 0.75f) * scale);
+		return;
+	}
 	if (dx){
 		float d		= float(dx)*scale;
-		if (active_camera->tag == EctFiveCam)
-			cur_pos.mad(active_camera->Right(), -d * free_camera_speed);
-		else
-			C->Move		((d<0)?kLEFT:kRIGHT, std::abs(d));
+		C->Move((d<0)?kLEFT:kRIGHT, std::abs(d));
 	}
 	if (dy){
 		float d		= ((psMouseInvert)?-1:1)*float(dy)*scale*3.f/4.f;
-		if (active_camera->tag == EctFiveCam)
-			cur_pos.mad(active_camera->Up(), d * free_camera_speed);
-		else
-			C->Move		((d>0)?kUP:kDOWN, std::abs(d));
-	}
-	if (active_camera->tag == EctFiveCam)
-	{
-		Fvector mov_pos = cur_pos.mul(free_camera_speed);
-		active_camera->vPosition.add(mov_pos);
+		C->Move((d>0)?kUP:kDOWN, std::abs(d));
 	}
 }
 
@@ -122,8 +118,19 @@ void CCar::ZoomCamera(int cmd, float step, ECarZoomMode mode)
 
 	if (active_camera->tag == EctFiveCam)
 	{
-		const float direction = cmd == kCAM_ZOOM_IN ? 1.f : -1.f;
-		active_camera->vPosition.mad(active_camera->vDirection, direction * step);
+		Fvector Target;
+		XFORM().transform_tiny(Target, bind_center);
+		const Fvector Offset = Target - active_camera->Position();
+		const float Distance = Offset.magnitude();
+		const float Travel = cmd == kCAM_ZOOM_IN ? std::min(step, std::max(0.f, Distance - Device.fViewportNear)) : -step;
+		if (Distance > EPS_L)
+		{
+			active_camera->vPosition.mad(Offset, Travel / Distance);
+		}
+		else if (Travel < 0.f)
+		{
+			active_camera->vPosition.mad(active_camera->vDirection, Travel);
+		}
 		return;
 	}
 
@@ -196,7 +203,7 @@ void CCar::OnKeyboardPress(int cmd)
 		case kCAM_2:	OnCameraChange(EctSecondCam);	break;
 		case kWPN_ZOOM:
 		{
-			if (!PersonalWeaponActive())
+			if (!PersonalWeaponPoseWanted())
 			{
 				m_camera_aim_held = true;
 			}
@@ -473,9 +480,7 @@ void	CCar::OnKeyboardHold(int cmd)
 	float boost_brake = GetSpeedKmH() * 0.01f;
 	float brake = 0.f;
 
-	Fvector cur_pos, right, left;
-	cur_pos.set(0, 0, 0);
-	float free_camera_speed = 7.f;
+	constexpr float FifthMoveSpeed = 7.f;
 	switch (Action)
 	{
 		case kBOOST: b_nitro_engage = true; break;
@@ -491,50 +496,24 @@ void	CCar::OnKeyboardHold(int cmd)
 			ZoomCamera(kCAM_ZOOM_OUT, active_camera->rot_speed.z * Device.fTimeDelta, ECarZoomMode::Continuous);
 			break;
 		case kUP:
-		{
-			if (active_camera->tag == EctFiveCam)
-			{
-				cur_pos.mad(active_camera->vDirection, free_camera_speed / 2.0f);
-				break;
-			}
-		}
-		[[fallthrough]];
 		case kDOWN:
-		{
-			if (active_camera->tag == EctFiveCam)
-			{
-				cur_pos.mad(active_camera->vDirection, -free_camera_speed / 2.0f);
-				break;
-			}
-		}
-		[[fallthrough]];
 		case kLEFT:
-		{
-			if (active_camera->tag == EctFiveCam)
-			{
-				left.set(Fvector(active_camera->Right()));
-				cur_pos.mad(left, -free_camera_speed / 2.0f);
-				break;
-			}
-		}
-		[[fallthrough]];
 		case kRIGHT:
 		{
-			if (active_camera->tag == EctFiveCam)
+			if (active_camera->tag != EctFiveCam)
 			{
-				right.set(active_camera->Right());
-				cur_pos.mad(right, free_camera_speed / 2.0f);
-				break;
+				active_camera->Move(Action);
+			}
+			else if (Action == kUP || Action == kDOWN)
+			{
+				ZoomCamera(Action == kUP ? kCAM_ZOOM_IN : kCAM_ZOOM_OUT, FifthMoveSpeed * Device.fTimeDelta, ECarZoomMode::Continuous);
 			}
 			else
-				active_camera->Move(cmd);
+			{
+				const float Direction = Action == kRIGHT ? 1.f : -1.f;
+				active_camera->vPosition.mad(active_camera->Right(), Direction * FifthMoveSpeed * Device.fTimeDelta);
+			}
 		}break;
-	}
-
-	if (active_camera->tag == EctFiveCam)
-	{
-		Fvector mov_pos = cur_pos.mul(free_camera_speed * Device.fTimeDelta);
-		active_camera->vPosition.add(mov_pos);
 	}
 
 	if (m_pPhysicsShell && m_pPhysicsShell->isActive())
@@ -873,6 +852,11 @@ void CCar::OnGamepadAxisMove(int id, Fvector2 value)
 	{
 		CCameraBase* C = active_camera;
 		float scale = (C->f_fov / g_fov) * psGamepadSens * Device.fTimeDelta * psMouseSensScale;
+		if (C->tag == EctFiveCam)
+		{
+			PanFifthCamera(value.x * scale * 8.f, value.y * scale * (psGamepadInvert ? -6.f : 6.f));
+			return;
+		}
 		if (value.x)
 		{
 			float d = value.x * scale * 8;
@@ -909,6 +893,11 @@ void CCar::OnGyroscopeMove(Fvector3 value)
 
 	CCameraBase* C = active_camera;
 	float scale = (C->f_fov / g_fov) * Device.fTimeDelta * psMouseSensScale;
+	if (C->tag == EctFiveCam)
+	{
+		PanFifthCamera(value.y * scale * (psGyroscopeInvertY ? 1.f : -1.f), value.x * scale * (psGyroscopeInvertX ? 1.f : -1.f));
+		return;
+	}
 	if (value.x)
 	{
 		float d = (psGyroscopeInvertX ? -1 : 1) * value.x * scale;
@@ -952,7 +941,7 @@ void CCar::OnGamepadKeyPress(int id)
 			OnCameraChange(EctFirstCam);
 		break;
 	case kWPN_ZOOM:
-		if (!PersonalWeaponActive())
+		if (!PersonalWeaponPoseWanted())
 		{
 			m_camera_aim_held = true;
 		}
