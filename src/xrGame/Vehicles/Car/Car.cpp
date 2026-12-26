@@ -1632,6 +1632,103 @@ void CCar::BindGaugeAndSuspensionCallbacks(IKinematics* K, CInifile* ini)
 		if (ini->line_exist(Section, "suspension"))
 			BindSuspension(Section, BoneId, K, ini);
 	}
+	BindWheelCamber(*K, *ini);
+	if (!TiltedWheelPairs.empty() || !CamberedWheels.empty())
+	{
+		add_visual_callback(ApplyVisualWheelTilt);
+	}
+}
+
+void CCar::BindWheelCamber(IKinematics& K, CInifile& Ini)
+{
+	// Resolve axle priority once, after all suspension sections have been read.
+	for (const auto& Entry : m_wheels_map)
+	{
+		const u16 Id = Entry.first;
+		if (Id >= bones_bind_forms.size() || std::any_of(TiltedWheelPairs.begin(), TiltedWheelPairs.end(), [Id](const VisualWheelPair& Pair)
+		{
+			return Pair.First == Id || Pair.Second == Id;
+		}))
+		{
+			continue;
+		}
+
+		const char* Section = K.LL_BoneName_dbg(Id);
+		const auto Read = [&](const char* Key, float Default)
+		{
+			const float Common = Ini.read_if_exists<float>("wheels_params", Key, Default);
+			const float Value = Ini.read_if_exists<float>(Section, Key, Common);
+			return std::isfinite(Value) ? Value : Default;
+		};
+		const float StaticAngle = Read("wheel_camber", 0.f);
+		const float Gain = Read("wheel_camber_gain", 0.f);
+		const float Limit = std::max(0.f, Read("wheel_camber_limit", 10.f));
+		if (StaticAngle == 0.f && (Gain == 0.f || Limit == 0.f))
+		{
+			continue;
+		}
+
+		// Wheel-local Z is the spin axis. Account for mirrored bones as well as
+		// left/right placement so negative camber always tilts the top inward.
+		const Fmatrix& Bind = bones_bind_forms[Id];
+		const float Sign = Bind.c.x * Bind.k.x > 0.f ? -1.f : 1.f;
+		const float NeutralY = Bind.c.y + Read("wheel_camber_offset", 0.f);
+		CamberedWheels.push_back({ Id, NeutralY, Sign * deg2rad(StaticAngle), Sign * deg2rad(Gain), deg2rad(Limit) });
+	}
+}
+
+void CCar::ApplyVisualWheelTilt(IKinematics* K)
+{
+	const auto* Car = static_cast<CCar*>(static_cast<CGameObject*>(K->GetUpdateCallbackParam()));
+	// Rebuild only the skinning matrix from the unmodified physics pose.
+	const auto Tilt = [K](u16 Id, const Fmatrix& Roll)
+	{
+		auto& Bone = K->LL_GetBoneInstance(Id);
+		Fmatrix Pose;
+		Pose.mul_43(Roll, Bone.mTransform);
+		Pose.c.set(Bone.mTransform.c);
+		Bone.mRenderTransform.mul_43(Pose, K->LL_GetData(Id).m2b_transform);
+	};
+	for (const auto& Pair : Car->TiltedWheelPairs)
+	{
+		if (!K->LL_GetBoneVisible(Pair.First) || !K->LL_GetBoneVisible(Pair.Second))
+		{
+			continue;
+		}
+
+		Fvector Span;
+		Span.sub(K->LL_GetTransform(Pair.Second).c, K->LL_GetTransform(Pair.First).c);
+		if (std::abs(Span.x) < EPS_L || std::abs(Span.y) < EPS_S)
+		{
+			continue;
+		}
+
+		// Model-space roll is independent of wheel spin and the order of the two bones.
+		Fmatrix Roll;
+		Roll.rotateZ(std::atan(Span.y / Span.x) * Pair.TiltFactor);
+		Tilt(Pair.First, Roll);
+		Tilt(Pair.Second, Roll);
+	}
+	for (const auto& Wheel : Car->CamberedWheels)
+	{
+		if (!K->LL_GetBoneVisible(Wheel.Bone))
+		{
+			continue;
+		}
+		const Fmatrix& Pose = K->LL_GetTransform(Wheel.Bone);
+		const float Travel = Pose.c.y - Wheel.NeutralY;
+		const float Angle = Wheel.StaticAngle - std::clamp(Travel * Wheel.Gain, -Wheel.Limit, Wheel.Limit);
+		// Spin axis crossed with model up follows steering without following tire spin.
+		Fvector Forward;
+		Forward.set(-Pose.k.z, 0.f, Pose.k.x);
+		if (std::abs(Angle) < EPS_S || !safe_normalize(Forward))
+		{
+			continue;
+		}
+		Fmatrix Roll;
+		Roll.rotation(Forward, Angle);
+		Tilt(Wheel.Bone, Roll);
+	}
 }
 
 void CCar::UpdateDashboardTelemetry()
@@ -1686,6 +1783,15 @@ void CCar::BindSuspension(const char* Section, u16 BoneId, IKinematics* K, CInif
 	m_suspension_params.push_back(xr_make_unique<Suspension_struct>(this, K->LL_BoneID(first_bone_name), K->LL_BoneID(second_bone_name), suspension_offset, steer, move, steer_factor));
 	m_suspension_bones.push_back(BoneId);
 	K->LL_GetBoneInstance(BoneId).set_callback(bctCustom, cb_Suspension, m_suspension_params.back().get());
+
+	// Some paired suspension bones animate two independent springs, not a solid axle.
+	const float Tilt = ini->read_if_exists<float>(Section, "wheel_tilt_factor", 0.f);
+	const auto& Axle = *m_suspension_params.back();
+	if (Tilt > 0.f && Axle.first_wheel != Axle.second_wheel &&
+		m_wheels_map.contains(Axle.first_wheel) && m_wheels_map.contains(Axle.second_wheel))
+	{
+		TiltedWheelPairs.push_back({ Axle.first_wheel, Axle.second_wheel, std::min(Tilt, 1.f) });
+	}
 }
 
 void	CCar::net_Destroy()
@@ -1729,6 +1835,12 @@ void	CCar::net_Destroy()
 #endif
 	IKinematics* pKinematics = smart_cast<IKinematics*>(Visual());
 	UnbindTracks(pKinematics);
+	if (!TiltedWheelPairs.empty() || !CamberedWheels.empty())
+	{
+		remove_visual_callback(ApplyVisualWheelTilt);
+		TiltedWheelPairs.clear();
+		CamberedWheels.clear();
+	}
 	TrackSpins.clear();
 	if (pKinematics != nullptr)
 	{
@@ -3093,7 +3205,10 @@ void CCar::detach_Actor()
 	if (OnServer())
 		m_net_owner = ALife::INVALID_OBJECT_ID;
 
-	const bool SprintHeld = IsSprintHeld();
+	// Either direction acts as the service brake until the car stops and reverses.
+	// Capture the pedal state before resetting the seat and driver input.
+	const bool ThrottleHeld = m_current_seat == DriverSeat && (fwp != bkp) && !b_breaks && !brp && !fwpbkp;
+	const bool CoastOnExit = IsSprintHeld() || ThrottleHeld;
 
 	// The actor can be detached without a prior CCar::Exit() call (death,
 	// forced exit, vehicle destruction). Recompute the point from the current
@@ -3119,10 +3234,14 @@ void CCar::detach_Actor()
 	Unclutch();
 	ResetKeys();
 	CurrentGameUI()->UIMainIngameWnd->CarPanel().Show(false);
-	if (SprintHeld)
+	if (CoastOnExit)
+	{
 		ReleaseBreaks();
+	}
 	else
+	{
 		PressBreaks();
+	}
 	for (CCarTurret* CWPB : m_car_weapons)
 	{
 		CWPB->Action(CCarTurret::eWpnActivate, 0);

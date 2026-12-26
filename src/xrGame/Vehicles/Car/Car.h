@@ -2102,6 +2102,24 @@ IC	size_t				CurrentTransmission					(){return m_current_transmission_num;}
 	SCarTelemetry LastTelemetry;
 	xr_vector<xr_unique_ptr<Suspension_struct>> m_suspension_params;
 	xr_vector<u16> m_suspension_bones;
+	struct VisualWheelPair
+	{
+		u16 First;
+		u16 Second;
+		float TiltFactor;
+	};
+	xr_vector<VisualWheelPair> TiltedWheelPairs;
+	struct VisualWheelCamber
+	{
+		u16 Bone;
+		float NeutralY;
+		float StaticAngle;
+		float Gain;
+		float Limit;
+	};
+	xr_vector<VisualWheelCamber> CamberedWheels;
+	void BindWheelCamber(IKinematics& K, CInifile& Ini);
+	static void ApplyVisualWheelTilt(IKinematics* K);
 
 	struct SVisualTrack
 	{

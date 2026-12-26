@@ -221,6 +221,39 @@ name = "niva" ; Car name (Supports text sections)
 icon = ui_npc_monster_pseudodog ; car icon
 ```
 
+## Independent suspension camber
+
+Set defaults in `[wheels_params]` and override individual values in each wheel's section. When a pair has `wheel_tilt_factor > 0`, both wheels use axle tilt alone, even when the axle is level.
+
+```ini
+[wheels_params]
+wheel_camber        = 0
+wheel_camber_gain   = 25
+wheel_camber_limit  = 10
+wheel_camber_offset = 0
+```
+
+* `wheel_camber` adds static camber in degrees. Negative angles tilt the top of the wheel inward.
+* `wheel_camber_gain` sets degrees per metre of vertical wheel travel relative to the chassis. At `25`, 10 cm of compression adds −2.5° and 10 cm of extension adds +2.5°.
+* `wheel_camber_limit` caps only the dynamic component in either direction, in degrees.
+* `wheel_camber_offset` shifts the neutral height from the wheel's bind position in metres. Use `0.06` if the wheel rises 6 cm under the vehicle's weight.
+
+The engine defaults to `10` for the limit and `0` for the other settings. Camber is visual only.
+
+## Wheel tilt on a solid axle
+
+In each axle's `suspension` section, set how closely both wheels follow the axle's tilt:
+
+```ini
+[back_axle]
+suspension
+first_wheel       = back_left_wheel
+second_wheel      = back_right_wheel
+wheel_tilt_factor = 1
+```
+
+`0` (default) disables tilt, `0.5` applies half the angle, and `1` applies the full angle. Tilt is calculated from the height difference between wheel centers relative to the vehicle body and affects visuals only. Leave it disabled if a single bone controls springs on both sides of an independent suspension.
+
 ## Visual tracks
 
 Include each track in the vehicle skeleton. In the bind pose, lay out the links at a uniform pitch along model +Z. Keep their X coordinate on the intended side of the vehicle and face the inside of the belt toward +Y. Place each link bone at its trailing pin.
