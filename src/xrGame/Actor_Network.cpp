@@ -835,6 +835,10 @@ void CActor::net_Relcase(CObject* O)
 		{
 			UI->TalkMenu->ReleaseParticipant(*Participant);
 		}
+		if (CUIGameCustom* UI = CurrentGameUI(); UI && UI->ActorMenu())
+		{
+			UI->ActorMenu()->ReleasePartner(O);
+		}
 	}
 	if (CController* Controller = smart_cast<CController*>(O))
 	{
