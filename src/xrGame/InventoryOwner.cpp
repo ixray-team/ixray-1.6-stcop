@@ -775,3 +775,59 @@ void CInventoryOwner::deadbody_closed(bool status)
 	P.w_u8((m_deadbody_closed) ? 1 : 0);
 	CGameObject::u_EventSend(P);
 }
+
+void CInventoryOwner::SetWeaponSpreadModifier(const char* Source, float Multiplier)
+{
+	if (Source == nullptr || Source[0] == '\0')
+	{
+		return;
+	}
+
+	WeaponSpreadModifiers[shared_str(Source)] = Multiplier;
+}
+
+void CInventoryOwner::SetWeaponRecoilModifier(const char* Source, float Multiplier)
+{
+	if (Source == nullptr || Source[0] == '\0')
+	{
+		return;
+	}
+
+	WeaponRecoilModifiers[shared_str(Source)] = Multiplier;
+}
+
+void CInventoryOwner::ClearWeaponModifiers(const char* Source)
+{
+	if (Source == nullptr || Source[0] == '\0')
+	{
+		return;
+	}
+
+	const shared_str Key(Source);
+	WeaponSpreadModifiers.erase(Key);
+	WeaponRecoilModifiers.erase(Key);
+}
+
+float CInventoryOwner::GetWeaponSpreadModifier() const
+{
+	float Modifier = 1.0f;
+
+	for (const auto& Entry : WeaponSpreadModifiers)
+	{
+		Modifier += Entry.second - 1.0f;
+	}
+
+	return Modifier;
+}
+
+float CInventoryOwner::GetWeaponRecoilModifier() const
+{
+	float Modifier = 1.0f;
+
+	for (const auto& Entry : WeaponRecoilModifiers)
+	{
+		Modifier += Entry.second - 1.0f;
+	}
+
+	return Modifier;
+}

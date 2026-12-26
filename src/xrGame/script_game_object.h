@@ -1038,6 +1038,11 @@ public:
 			//Actor
 			float		GetActorMaxWeight() const;
 			void		SetActorMaxWeight(float max_weight);
+			float		GetWeaponSpreadModifier() const;
+			void		SetWeaponSpreadModifier(const char* Source, float Multiplier);
+			float		GetWeaponRecoilModifier() const;
+			void		SetWeaponRecoilModifier(const char* Source, float Multiplier);
+			void		ClearWeaponModifiers(const char* Source);
 			float		GetActorMaxWalkWeight() const;
 			void		SetActorMaxWalkWeight(float max_walk_weight);
 			float		GetAdditionalMaxWeight() const;

@@ -71,6 +71,7 @@ float CWeapon::GetFireDispersion(float cartridge_k, bool for_crosshair)
 		const CInventoryOwner* pOwner = obj->cast_inventory_owner();
 		float parent_disp = pOwner->GetWeaponAccuracy();
 		fire_disp += parent_disp;
+		fire_disp *= pOwner->GetWeaponSpreadModifier();
 	}
 
 	return fire_disp;
