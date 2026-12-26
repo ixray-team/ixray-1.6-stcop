@@ -59,6 +59,7 @@ class CUIWorldSpaceManager;
 #endif
 
 
+inline constexpr float MaxActorFov = 179.0f;
 extern float g_fov;
 extern float g_base_fov;
 

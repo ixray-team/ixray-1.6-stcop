@@ -1662,7 +1662,7 @@ float CActor::currentFOV()
 	}
 
 	const float SprintFov = m_SprintFovFactor * fSprintFactor;
-	g_fov = g_base_fov + SprintFov;
+	g_fov = std::min(g_base_fov + SprintFov, MaxActorFov);
 
 	if (!psHUD_Flags.is(HUD_WEAPON | HUD_WEAPON_RT | HUD_WEAPON_RT2))
 	{
