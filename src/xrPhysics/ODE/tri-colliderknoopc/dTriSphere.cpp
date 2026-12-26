@@ -2,6 +2,7 @@
 #include "dTriColliderCommon.h"
 #include "dTriColliderMath.h"
 #include "dTriSphere.h"
+#include "../ContactOrigin.h"
 #include "dcTriListCollider.h"
 #include "../PHWorld.h"
 #include "../../../xrCore/Collision/xr_area.h"
@@ -222,6 +223,9 @@ int dcTriListCollider::dTriSphere(const dReal* v0,
 		return 0;
 	const dReal* pos = dGeomGetPosition(Sphere);
 	dVector3 ContactNormal;
+#ifdef DEBUG_DRAW
+	const char* ContactFeature = "face";
+#endif
 	auto& Tri = T->T.GetTri();
 	if (CollisionFixes)
 	{
@@ -272,6 +276,9 @@ int dcTriListCollider::dTriSphere(const dReal* v0,
 				return 0;
 			}
 			const u8 Mask = u8((IsVertex ? fl_engaged_v0 : fl_engaged_s0) << Feature);
+#ifdef DEBUG_DRAW
+			ContactFeature = IsVertex ? "vertex" : "edge";
+#endif
 			if (gl_cl_tries_state[I - B].test(Mask))
 			{
 				return 0;
@@ -307,6 +314,9 @@ int dcTriListCollider::dTriSphere(const dReal* v0,
 		{
 			return 0;
 		}
+#ifdef DEBUG_DRAW
+		ContactFeature = "edge";
+#endif
 		if (FragmentonSphereTest(pos, radius, v0, v1, ContactNormal, Depth))
 		{
 			SideToGlClTriState(Tri.verts[0], Tri.verts[1]);
@@ -325,6 +335,9 @@ int dcTriListCollider::dTriSphere(const dReal* v0,
 			{
 				return 0;
 			}
+#ifdef DEBUG_DRAW
+			ContactFeature = "vertex";
+#endif
 			if (PointSphereTest(pos, radius, v0, ContactNormal, Depth))
 			{
 				VxToGlClTriState(Tri.verts[0]);
@@ -345,6 +358,9 @@ int dcTriListCollider::dTriSphere(const dReal* v0,
 	}
 
 	Contacts->normal[0] = -ContactNormal[0];
+#ifdef DEBUG_DRAW
+	ContactOrigin::Record(Contacts, 1, ContactFeature, cast_fv(triAx));
+#endif
 	Contacts->normal[1] = -ContactNormal[1];
 	Contacts->normal[2] = -ContactNormal[2];
 	Contacts->depth = Depth;

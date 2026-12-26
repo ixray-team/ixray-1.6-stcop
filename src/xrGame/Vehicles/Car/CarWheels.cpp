@@ -572,6 +572,12 @@ IC void CCar::SWheel::applywheelCollisionParams(bool OwnerIsFirst,bool& do_colid
 
 void  CCar::SWheel::WheellCollisionCallback(bool& do_colide,bool bo1,CPHContact& cphc,SGameMtl* material_1,SGameMtl* material_2)
 {
+#if defined(DEBUG_DRAW) && !defined(IXRAY_PHYSICS_BOX3D)
+	if (ph_console::CarCollisionDebug())
+	{
+		cphc.Observers[bo1] = CarCollisionDebug::Observe;
+	}
+#endif
 #ifdef IXRAY_TRACE
 	CTraceScope Scope("Car.WheelContact");
 	if (g_TraceRecorder.HasChannel(Trace::ChannelCpu))

@@ -1376,6 +1376,9 @@ void CCar::SCarSound::Suspension()
 		Impact = Hit;
 		Impact.AppliedVolume = volume * SuspensionBaseGain;
 		Sound.play_at_pos(pcar, Pos, sm_NoOCC);
+#if defined(DEBUG_DRAW) && !defined(IXRAY_PHYSICS_BOX3D)
+		CarCollisionDebug::Sound(pcar, "suspension", Pos);
+#endif
 		Sound.set_volume(Impact.AppliedVolume);
 		Sound.set_frequency(Random.randF(0.93f, 1.07f));
 		LastSuspensionVariant = Index;
@@ -1926,6 +1929,9 @@ void CCar::PlayDynamicCollisionSound(SGameMtl* CarMaterial, SGameMtl* OtherMater
 	Fvector SoundPosition = Position;
 	// Car impact sounds are not muffled by occluders, like the engine.
 	Sound->play_no_feedback(nullptr, sm_NoOCC, 0, &SoundPosition, &Volume, &Frequency);
+#if defined(DEBUG_DRAW) && !defined(IXRAY_PHYSICS_BOX3D)
+	CarCollisionDebug::Sound(this, "dynamic", SoundPosition);
+#endif
 }
 
 void CCar::LoadSoundDefinitions(CInifile* ini)

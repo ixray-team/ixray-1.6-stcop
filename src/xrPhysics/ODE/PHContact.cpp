@@ -5,6 +5,7 @@
 #include "CalculateTriangle.h"
 #include "Physics.h"
 #include "Geometry.h"
+#include "dcylinder/dCylinder.h"
 #include "../PhysicsShell.h"
 #include "../IPhysicsShellHolder.h"
 #include <cmath>
@@ -151,6 +152,15 @@ float CPHContact::GetDepth() const
 {
 	return Contact.geom.depth;
 }
+
+#ifdef DEBUG_DRAW
+const char* CPHContact::DebugShape(bool First) const
+{
+	const auto Shape = retrieveGeom(First ? Contact.geom.g1 : Contact.geom.g2);
+	const int Type = dGeomGetClass(Shape);
+	return Type == dCylinderClassUser ? "cylinder" : Type == dBoxClass ? "box" : Type == dSphereClass ? "sphere" : "other";
+}
+#endif
 
 bool CPHContact::IsCylinder() const
 {

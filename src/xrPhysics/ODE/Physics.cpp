@@ -6,9 +6,24 @@
 #include <cfloat>
 #include "tri-colliderknoopc/dTriList.h"
 #include "PHContactBodyEffector.h"
+#include "ContactOrigin.h"
 #include "../../xrEngine/GameMtlLib.h"
 #include "PHCollideValidator.h"
 #include "PHAICharacter.h"
+
+#ifdef DEBUG_DRAW
+static xr_atomic_u32 g_CarCollisionDebug{0};
+
+int ph_console::CarCollisionDebug()
+{
+	return int(g_CarCollisionDebug.load(std::memory_order_relaxed));
+}
+
+void ph_console::SetCarCollisionDebug(int Mode)
+{
+	g_CarCollisionDebug.store(u32(Mode), std::memory_order_relaxed);
+}
+#endif
 
 static bool IsActorGeometry(const dxGeomUserData* Geometry)
 {
@@ -213,7 +228,24 @@ IC static int CollideIntoGroup(dGeomID o1, dGeomID o2,dJointGroupID jointGroup,C
 	VERIFY	(o1);
 	VERIFY	(o2); 
 	VERIFY(&contacts[0].geom);
-	n		= dCollide(o1, o2, N, &contacts[0].geom, sizeof(dContact));	
+#ifdef DEBUG_DRAW
+	const bool TraceContacts = ph_console::CarCollisionDebug() != 0;
+	if (TraceContacts)
+	{
+		ContactOrigin::Entries.resize(N);
+		std::fill_n(ContactOrigin::Entries.begin(), ContactOrigin::Written, SContactOrigin{});
+		ContactOrigin::Written = 0;
+		ContactOrigin::Stride = sizeof(dContact);
+		ContactOrigin::Base = &contacts[0].geom;
+	}
+#endif
+	n = dCollide(o1, o2, N, &contacts[0].geom, sizeof(dContact));
+#ifdef DEBUG_DRAW
+	if (TraceContacts)
+	{
+		ContactOrigin::Base = nullptr;
+	}
+#endif
 
 	if(n>N-1)
 		n=N-1;
@@ -372,7 +404,8 @@ IC static int CollideIntoGroup(dGeomID o1, dGeomID o2,dJointGroupID jointGroup,C
 			surface.mu = dInfinity;
 #endif
 		}
-		if	(do_collide && collided_contacts<MAX_CONTACTS)
+		const bool Accepted = do_collide && collided_contacts < MAX_CONTACTS;
+		if (Accepted)
 		{
 			++collided_contacts;
 			const dBodyID First = dGeomGetBody(g1);
@@ -392,6 +425,19 @@ IC static int CollideIntoGroup(dGeomID o1, dGeomID o2,dJointGroupID jointGroup,C
 			const bool StaticSecond = First && Second && IsActorGeometry(usr_data_1) && CPHShell::UsesStaticActorContact(usr_data_2);
 			dJointAttach(contact_joint, StaticFirst ? nullptr : First, StaticSecond ? nullptr : Second);
 		}
+#ifdef DEBUG_DRAW
+		if (TraceContacts)
+		{
+			auto& Origin = ContactOrigin::Entries[i];
+			for (bool Side : {false, true})
+			{
+				if (const auto Observe = contact.Observers[Side])
+				{
+					Observe(contact, Side, Origin, Accepted);
+				}
+			}
+		}
+#endif
 	}
 	return collided_contacts;
 }

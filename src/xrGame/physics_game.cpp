@@ -6,6 +6,7 @@
 #include "../xrPhysics/PhysicsExternalCommon.h"
 #include "PHSoundPlayer.h"
 #include "PhysicsShellHolder.h"
+#include "Vehicles/Car/CarCollisionDebug.h"
 #include "PHCommander.h"
 #include "../xrPhysics/MathUtils.h"
 #include "../xrPhysics/IPHWorld.h"
@@ -294,6 +295,9 @@ void TContactShotMark(const CDB::TRI& T, Fvector* verts, const SPHShotMarkContac
 							float volume = collide_volume_min + vel_cret * (collide_volume_max - collide_volume_min) / (_sqrt(mass_limit) * default_l_limit - Pars::vel_cret_sound);
 							Fvector sound_pos = c.Position;
 							GET_RANDOM(mtl_pair->CollideSounds).play_no_feedback(0, 0, 0, &sound_pos, &volume);
+#if defined(DEBUG_DRAW) && !defined(IXRAY_PHYSICS_BOX3D)
+							CarCollisionDebug::Sound(c.Object, "static", sound_pos);
+#endif
 						}
 					}
 				}

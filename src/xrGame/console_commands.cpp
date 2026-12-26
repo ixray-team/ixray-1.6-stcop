@@ -1395,6 +1395,22 @@ public:
 	void Save(IWriter*) override {}
 };
 
+#ifdef DEBUG_DRAW
+class CCC_CarCollisionDebug final : public CCC_Integer
+{
+	int Mode;
+
+public:
+	explicit CCC_CarCollisionDebug(const char* Name) : CCC_Integer(Name, &Mode, 0, 2), Mode(ph_console::CarCollisionDebug()) {}
+	void Execute(const char* Args) override
+	{
+		CCC_Integer::Execute(Args);
+		ph_console::SetCarCollisionDebug(Mode);
+	}
+	void Save(IWriter*) override {}
+};
+#endif
+
 class CCC_PhLCPDebug final : public CCC_Integer
 {
 	int LevelValue;
@@ -3565,6 +3581,9 @@ void CCC_RegisterCommands()
 	CMD3(CCC_PhFixes, "ph_collision_fixes", ph_console::CollisionFixesEnabled(), ph_console::SetCollisionFixes);
 	CMD3(CCC_PhFixes, "ph_friction_fixes", ph_console::FrictionFixesEnabled(), ph_console::SetFrictionFixes);
 	CMD1(CCC_PhLCPDebug, "ph_lcp_debug");
+#ifdef DEBUG_DRAW
+	CMD1(CCC_CarCollisionDebug, "rs_car_collision_debug");
+#endif
 	CMD3(CCC_PhFixes, "ph_penetration_recovery", ph_console::PenetrationRecoveryEnabled(), ph_console::SetPenetrationRecovery);
 	CMD1(CCC_PhResetPenetration, "ph_reset_penetration");
 #endif
@@ -3833,6 +3852,11 @@ void CCC_RegisterCommands()
 
 	extern float rs_car_fov_effects;
 	CMD4(CCC_Float, "rs_car_fov_effects", &rs_car_fov_effects, 0.f, 2.f);
+
+#ifdef DEBUG_DRAW
+	extern float g_CarEnginePowerFactor;
+	CMD4(CCC_Float, "rs_car_engine_power_factor", &g_CarEnginePowerFactor, 0.f, 10.f);
+#endif
 
 #ifndef MASTER_GOLD
 	extern float rs_car_cam_angle;

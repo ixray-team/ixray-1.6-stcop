@@ -25,6 +25,7 @@
 #include "inventory_space.h"
 #include "PHCommander.h"
 #include "PHContact.h"
+#include "Vehicles/Car/CarCollisionDebug.h"
 #include "ParticlesPlayer.h"
 #include "GamePersistent.h"
 #include "ParticlesObject.h"
@@ -255,6 +256,10 @@ static	const u16				cAsCallsnum						= 3;
 	void								DropTrunkContents			();
 ////////////////////////////////////////////////////////////////////////
 	BONE_P_MAP							bone_map;					//interface for PhysicsShell
+#if defined(DEBUG_DRAW) && !defined(IXRAY_PHYSICS_BOX3D)
+	friend class CarCollisionDebug;
+	xr_unique_ptr<CarCollisionDebug> CollisionTrace;
+#endif
 	static	void 						ActorObstacleCallback		(bool& do_colide,bool bo1,CPHContact& cphc,SGameMtl* material_1,SGameMtl* material_2);
 	static	void						CarBodySurfaceCallback		(bool& do_colide,bool bo1,CPHContact& cphc,SGameMtl* material_1,SGameMtl* material_2);
 	static	void						CarRamCallback					(bool& do_colide,bool bo1,CPHContact& cphc,SGameMtl* material_1,SGameMtl* material_2);

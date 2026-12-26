@@ -448,10 +448,16 @@ float CCar::Parabola(float rpm)
 	return value;
 }
 
+#ifdef DEBUG_DRAW
+float g_CarEnginePowerFactor = 1.f;
+#endif
+
 float CCar::EnginePower()
 {
-
-	float value;value = Parabola(m_current_rpm);
+	float value = Parabola(m_current_rpm);
+#ifdef DEBUG_DRAW
+	value *= g_CarEnginePowerFactor;
+#endif
 	if (value > m_current_engine_power)
 		return value * m_power_increment_factor * fixed_step * FixedStepCompensation + m_current_engine_power * (1.f - m_power_increment_factor * fixed_step * FixedStepCompensation);
 	else
