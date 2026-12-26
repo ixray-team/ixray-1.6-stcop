@@ -1583,6 +1583,7 @@ void CLevel::OnAlifeSimulatorUnLoaded()
 void CLevel::OnAlifeSimulatorLoaded()
 {
 	PROF_EVENT(__FUNCTION__);
+	WorldTeardown = false;
 	MapManager().ResetStorage();
 	GameTaskManager()->ResetStorage();
 
