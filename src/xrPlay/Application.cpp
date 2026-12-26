@@ -10,6 +10,7 @@
 
 #include "../xrCore/git_version.h"
 #include "../xrCore/CrashDumpHelper.h"
+#include "../xrCore/HiddenCrashLog.h"
 
 #ifndef DEBUG_DRAW
 #	define NO_MULTI_INSTANCES
@@ -31,6 +32,7 @@ int CApplication::Run()
 	{
 		return -1;
 	}
+	HiddenCrashLog::Start();
 
 	// plat
 	std::jthread SplashThread;
@@ -46,6 +48,7 @@ int CApplication::Run()
 
 	MigrateToGameWindow();
 	EngineLoopAndDestroy();
+	HiddenCrashLog::Stop();
 
 	EndPlay();
 
