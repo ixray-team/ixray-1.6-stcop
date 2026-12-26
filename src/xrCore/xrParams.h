@@ -8,7 +8,7 @@ enum ECoreParams
 	nolog          = 1 << 2, // Отключить логирование в файл
 	build          = 1 << 3,
 	ebuild         = 1 << 4,
-	//mem_debug      = 1<<5,
+	log_hidden_crashes = 1 << 5, // Log failures hidden by exception handlers
 
 	// Engine
 	xclsx               = 1 << 6, // Отключение отрисовки красного текста в дебаге

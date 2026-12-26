@@ -333,6 +333,47 @@ namespace StackTrace
 		return Count;
 	}
 
+	// Resolves addresses from CaptureRawFrames. Symbols load slowly: call it outside of the failed thread.
+	inline void WalkCapturedFrames(const DWORD64* Addresses, u16 FrameCount, FrameCallback OnFrame, void* UserData)
+	{
+		if (Addresses == nullptr || OnFrame == nullptr || FrameCount == 0)
+		{
+			return;
+		}
+
+		xrCriticalSectionGuard Guard(g_ThreadStackSymbolLock);
+		HANDLE ProcessHandle = nullptr;
+		if (!DuplicateHandle(GetCurrentProcess(), GetCurrentProcess(), GetCurrentProcess(), &ProcessHandle, 0, FALSE, DUPLICATE_SAME_ACCESS))
+		{
+			return;
+		}
+
+		SymSetOptions(SymGetOptions() | SYMOPT_DEFERRED_LOADS | SYMOPT_LOAD_LINES | SYMOPT_UNDNAME);
+		const bool HasSymbols = SymInitialize(ProcessHandle, nullptr, TRUE) != FALSE;
+		for (u16 Index = 0; Index < FrameCount; ++Index)
+		{
+			// Return address points past the call: step back to get the line of the call itself.
+			const DWORD64 Address = Index > 0 ? Addresses[Index] - 1 : Addresses[Index];
+			char Line[1024] = {};
+			FormatStackFrame(ProcessHandle, Address, HasSymbols, Line, sizeof(Line));
+
+			// Offset in the module identifies the code without symbols of the player's build.
+			const DWORD64 ModuleBase = HasSymbols ? SymGetModuleBase64(ProcessHandle, Address) : 0;
+			if (ModuleBase != 0)
+			{
+				const size_t Length = std::strlen(Line);
+				std::snprintf(Line + Length, sizeof(Line) - Length, " [+0x%llx]", static_cast<unsigned long long>(Address - ModuleBase));
+			}
+			OnFrame(Line, UserData);
+		}
+
+		if (HasSymbols)
+		{
+			SymCleanup(ProcessHandle);
+		}
+		CloseHandle(ProcessHandle);
+	}
+
 	inline void WalkAllThreads(const CONTEXT* CrashingCtx, u16 MaxFramesPerThread, FrameCallback OnLine, void* UserData)
 	{
 		if (OnLine == nullptr || MaxFramesPerThread == 0)
