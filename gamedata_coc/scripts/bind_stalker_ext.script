@@ -6,6 +6,55 @@
 	by: Alundaio
 --]]
 
+local actor_callbacks = {
+	inventory_info = "actor_on_info_callback",
+	article_info = "actor_on_article",
+	on_item_take = "actor_on_item_take",
+	on_item_drop = "actor_on_item_drop",
+	task_state = "actor_on_task_callback",
+	trade_sell_buy_item = "actor_on_trade",
+	take_item_from_box = "actor_on_item_take_from_box",
+	use_object = "actor_on_item_use",
+	hud_animation_end = "actor_on_hud_animation_end",
+	hit = "actor_on_hit_callback",
+	on_actor_hit_fall = "actor_on_hit_fall",
+	on_actor_jump_begin = "actor_on_jump_begin",
+	on_actor_jump_end = "actor_on_jump_end",
+	on_foot_step = "actor_on_foot_step",
+	key_press = "on_key_press",
+	key_release = "on_key_release",
+	key_hold = "on_key_hold",
+	mouse_move = "on_mouse_move",
+	mouse_wheel = "on_mouse_wheel",
+	death = "actor_on_death",
+	actor_before_death = "actor_on_before_death",
+	on_attach_vehicle = "actor_on_attach_vehicle",
+	on_detach_vehicle = "actor_on_detach_vehicle",
+	on_use_vehicle = "actor_on_use_vehicle",
+	weapon_fired = "actor_on_weapon_fired",
+	weapon_jammed = "actor_on_weapon_jammed",
+	weapon_zoom_in = "actor_on_weapon_zoom_in",
+	weapon_zoom_out = "actor_on_weapon_zoom_out",
+	weapon_magazine_empty = "actor_on_weapon_magazine_empty",
+	weapon_no_ammo = "actor_on_weapon_no_avialable_ammo",
+	item_to_belt = "actor_item_to_belt",
+	item_to_slot = "actor_item_to_slot",
+	item_to_ruck = "actor_item_to_ruck"
+}
+
+function manage_callbacks(binder, enabled, item_use)
+	if enabled then
+		for _, method in pairs(actor_callbacks) do
+			binder[method] = this[method]
+		end
+		if item_use then
+			binder.actor_on_item_use = item_use
+		end
+	end
+
+	ixr_callback_binder.manage_callbacks("bind_stalker", actor_callbacks, binder, enabled, false)
+end
+
 -------------------
 -- actor_on_init
 -------------------
@@ -14,24 +63,23 @@ function actor_on_init(binder)
 	SendScriptCallback("actor_on_init",binder)
 end 
 
-function actor_on_reinit(binder)
-	SendScriptCallback("actor_on_reinit",binder)
-	local function check_hud_msg()
-		-- Check HudMsg
-		if (ShowMessageTime) then
-			local hud = get_hud()
-			if (hud) then
-				local custom_static = hud:GetCustomStatic("not_enough_money_mine")
-				if custom_static ~= nil and time_global() > ShowMessageTime then
-					hud:RemoveCustomStatic("not_enough_money_mine")
-					ShowMessageTime = nil
-				end
-			end
-		end
-		return false
+local function check_hud_msg()
+	if not ShowMessageTime or time_global() <= ShowMessageTime then
+		return
 	end
-	AddUniqueCall(check_hud_msg)
+
+	local hud = get_hud()
+	if hud and hud:GetCustomStatic("not_enough_money_mine") then
+		hud:RemoveCustomStatic("not_enough_money_mine")
+	end
+	ShowMessageTime = nil
 end
+
+function actor_on_reinit(binder)
+	SendScriptCallback("actor_on_reinit", binder)
+	RegisterScriptCallback("actor_on_update", check_hud_msg)
+end
+
 -------------------
 -- actor_on_net_spawn
 -------------------
@@ -59,6 +107,8 @@ end
 -- actor_on_net_destroy
 -------------------------------------
 function actor_on_net_destroy(binder)
+	UnregisterScriptCallback("actor_on_update", check_hud_msg)
+	ShowMessageTime = nil
 	SendScriptCallback("actor_on_net_destroy",binder)
 end 
 
@@ -126,12 +176,16 @@ end
 -------------------
 -- actor_on_item_take(item)
 -------------------
-function actor_on_item_take(binder,item)
+function actor_on_item_take(binder, item, last_owner_id)
 	SendScriptCallback("on_item_take", item, db.actor ~= nil)
 	if not (db.actor) then 
 		return -- don't remove, for some reason this callback is triggered before actor is fully loaded
 	end
-	SendScriptCallback("actor_on_item_take",item)
+	SendScriptCallback("actor_on_item_take", item)
+	-- CActor::OnItemTake compares this field with u16(-1), even for wide object IDs.
+	if last_owner_id == 65535 then
+		SendScriptCallback("actor_on_item_take_from_ground", item)
+	end
 end
 
 -------------------
@@ -240,9 +294,31 @@ function on_key_hold(binder,key)
 	SendScriptCallback("on_key_hold",key)
 end
 
----------------------------------------------
--- on_actor_before_death
----------------------------------------------
+function on_mouse_move(binder, dx, dy)
+	SendScriptCallback("on_mouse_move", dx, dy)
+end
+
+function on_mouse_wheel(binder, direction)
+	SendScriptCallback("on_mouse_wheel", direction)
+end
+
+function actor_on_hit_fall(binder, health_lost, power)
+	SendScriptCallback("actor_on_hit_fall", binder, health_lost, power)
+end
+
+function actor_on_jump_begin(binder, position)
+	SendScriptCallback("actor_on_jump_begin", binder, position)
+end
+
+function actor_on_jump_end(binder, power, position)
+	SendScriptCallback("actor_on_jump_end", binder, power, position)
+end
+
+function actor_on_foot_step(binder, actor, power, play, on_ground, hud_view)
+	SendScriptCallback("actor_on_foot_step", actor, power, play, on_ground, hud_view)
+	SendScriptCallback("actor_on_footstep", actor, power, play, on_ground, hud_view)
+end
+
 function actor_on_death(binder, victim, who)
 	SendScriptCallback("actor_on_death", victim, who)
 end
@@ -338,6 +414,14 @@ function anabiotic_callback2()
 	disable_info("anabiotic_in_process")
 end
 
+function actor_on_article(binder, actor, group, name)
+	if device().precache_frame > 1 then
+		return
+	end
+
+	SendScriptCallback("actor_on_article", actor, group, name)
+end
+
 function actor_on_info_callback(binder,obj,info_id)
 	SendScriptCallback("actor_on_info_callback",obj,info_id)
 	--printf("info_id = %s",info_id)
@@ -355,13 +439,25 @@ function actor_item_to_ruck(binder,obj)
 	SendScriptCallback("actor_item_to_ruck",obj)
 end
 
-function actor_on_weapon_jammed(binder,wpn)
-	SendScriptCallback("actor_on_weapon_jammed",wpn)
+function actor_on_weapon_fired(binder, actor, weapon, ammo_elapsed, ...)
+	-- The flamethrower omits the ammo type.
+	SendScriptCallback("actor_on_weapon_fired", actor, weapon, ammo_elapsed, ...)
+end
+
+function actor_on_weapon_jammed(binder, owner, weapon)
+	-- Older Lua callers pass only the weapon after the binder.
+	SendScriptCallback("actor_on_weapon_jammed", weapon or owner)
 end 
 
 function actor_on_weapon_magazine_empty(binder,wpn,ammo_total)
 	--printf("weapon_no_ammo wpn=%s ammo_total=%s",wpn and wpn:name(),ammo_total)
 	SendScriptCallback("actor_on_weapon_no_ammo",wpn,ammo_total)
+end
+
+function actor_on_weapon_no_avialable_ammo(binder, weapon, ammo_total)
+	-- TryReload and TryReloadChamber fire this callback before checking ammunition.
+	SendScriptCallback("actor_on_weapon_no_avialable_ammo", weapon, ammo_total)
+	actor_on_weapon_reload(binder, weapon, ammo_total)
 end
 
 function actor_on_weapon_reload(binder,wpn,ammo_total)
@@ -373,9 +469,9 @@ function actor_on_hud_animation_end(binder,item,section,motion,state,slot)
 	SendScriptCallback("actor_on_hud_animation_end",item,section,motion,state,slot)
 end
 
-function actor_on_hit_callback(binder, obj, amount, local_direction, who, bone_index)
+function actor_on_hit_callback(binder, obj, amount, local_direction, who, bone_index, hit_type)
 	if (amount <= 0) then
 		return
 	end
-	SendScriptCallback("actor_on_hit_callback",obj, amount, local_direction, who, bone_index)
+	SendScriptCallback("actor_on_hit_callback", obj, amount, local_direction, who, bone_index, hit_type)
 end

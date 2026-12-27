@@ -29,15 +29,11 @@ local was_in_silence = false
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
 feature_is_active = nil
-local function main_loop()
+local function update_music()
 	if not db.actor or IsActionThrottled("coc.music",1000) then
-		return false
+		return
 	end
-	
-	if (init_failed) then
-		return true -- destroy add_call
-	end
-	
+
 	if (surge_manager.sound_started()) then
 		if (surge_manager.is_killing_all()) then
 			force_fade = true
@@ -52,6 +48,9 @@ local function main_loop()
 	
 	if not (themes_inited) then
 		initialize_themes()
+		if init_failed then
+			return
+		end
 	end
 
 	if (theme) then
@@ -73,8 +72,16 @@ local function main_loop()
 	elseif (state=="finish") then
 		finish_theme()
 	end
-	
-	return false
+end
+
+local function actor_on_update()
+	local ok, err = pcall(update_music)
+	if not ok or init_failed then
+		UnregisterScriptCallback("actor_on_update", actor_on_update)
+		if not ok then
+			SemiLog("! Dynamic music update failed: " .. tostring(err))
+		end
+	end
 end
 
 function activate_feature()
@@ -82,7 +89,9 @@ function activate_feature()
 		return 
 	end
 	feature_is_active = true
-	AddUniqueCall(main_loop)
+	init_failed = false
+	RegisterScriptCallback("actor_on_update", actor_on_update)
+	RegisterScriptCallback("actor_on_death", on_actor_destroy)
 	RegisterScriptCallback("actor_on_net_destroy",on_actor_destroy)
 end 
 
@@ -91,7 +100,8 @@ function deactivate_feature()
 		return 
 	end
 	feature_is_active = false
-	RemoveUniqueCall(main_loop)
+	UnregisterScriptCallback("actor_on_update", actor_on_update)
+	UnregisterScriptCallback("actor_on_death", on_actor_destroy)
 	UnregisterScriptCallback("actor_on_net_destroy",on_actor_destroy)
 	finish_theme()
 end
@@ -139,9 +149,7 @@ function initialize_themes()
 end
 
 function on_actor_destroy()
-	if (theme) and (theme:playing()) then
-		theme:stop()
-	end
+	finish_theme()
 	exec_command("snd_volume_music "..ambient_vol)
 end
 
