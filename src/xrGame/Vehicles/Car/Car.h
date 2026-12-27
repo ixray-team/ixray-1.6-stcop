@@ -264,7 +264,7 @@ static	const u16				cAsCallsnum						= 3;
 	static	void						CarBodySurfaceCallback		(bool& do_colide,bool bo1,CPHContact& cphc,SGameMtl* material_1,SGameMtl* material_2);
 	static	void						CarRamCallback					(bool& do_colide,bool bo1,CPHContact& cphc,SGameMtl* material_1,SGameMtl* material_2);
 	virtual void						PhDataUpdate				(float step)			;
-	void						UpdatePhDataObjects		();
+	void						UpdatePhDataObjects		(float Step);
 	void						UpdateEngineAndBrakes		(float step);
 	void						UpdateDoorState			();
 	void						UpdateTransmissionState	();
@@ -687,40 +687,28 @@ public:
 
 	struct SEngineDoor
 	{
-		CCar* pcar;
-		CPhysicsJoint* joint;
-		u16 bone_id;
-		Fmatrix closed_local;
-		Fvector axis_local;
-		Fvector anchor_local;
-		float opened_angle;
-		float closed_angle;
-		float bind_angle;
-		float velocity;
-		float force;
-		int axis_num;
-		// Engine doors are open with the engine off by default. The flag lets a
-		// leaf invert that policy without touching the motor speed sign.
-		bool open_when_off;
-		SEngineDoor(CCar* car_ = nullptr, CPhysicsJoint* joint_ = nullptr,
-			float vel = 0.0f, float force_ = 0.0f, int axis = -1)
-		{
-			pcar = car_;
-			joint = joint_;
-			bone_id = BI_NONE;
-			opened_angle = 0.f;
-			closed_angle = 0.f;
-			bind_angle = 0.f;
-			velocity = vel;
-			force = force_;
-			axis_num = axis;
-			open_when_off = true;
-		}
-		bool WantsOpen(bool engine_on) const;
-		Fmatrix BuildLocalTarget(bool engine_on, int depth);
-		void ApplyEngineDoorState(bool engine_on);
-		void Switch(bool open = false, bool ForceMotion = false);
-		void Hold();
+		CPhysicsJoint* joint = nullptr;
+		u16 bone_id = BI_NONE;
+		u16 Depth = 0;
+		Fvector anchor_local; // Model space for the visual dent pivot.
+		Fmatrix BindInParent;
+		Fvector AxisInParent;
+		Fvector AnchorInParent;
+		float OpenAngle = 0.f;
+		float ClosedAngle = 0.f;
+		float BindAngle = 0.f;
+		float Speed = 0.f;
+		float Force = 0.f;
+		bool OpenWhenOff = true;
+		float NativeLow = 0.f;
+		float NativeHigh = 0.f;
+		xr_optional<float> HeldAngle;
+
+		bool Bind(CPhysicsJoint* Joint, const Fmatrix& CarWorld);
+		float Target(bool EngineOn) const;
+		void Place(float Angle);
+		void SetDrive(float Goal, float Velocity);
+		void Update(bool EngineOn, float Step);
 	};
 	xr_vector<SEngineDoor> engine_door;
 
@@ -1224,7 +1212,13 @@ public:
 		u32				LatchPendingStart;
 		// Physics operations cannot run during the ODE step, so calls coming
 		// from Update() are recorded here and executed by FlushDeferredPhysics().
-		bool			DeferredUnlatch;
+		enum class EUnlatch : u8
+		{
+			None,
+			Open,
+			KeepPose
+		};
+		EUnlatch		DeferredUnlatch;
 		bool			DeferredLatch;
 		bool			DeferredLegacy;
 		bool			DeferredActivate;
@@ -1313,8 +1307,8 @@ virtual void ApplyDamage(u16 level);
 		bool TryLatch();
 		void RetryLatch();
 		// Removes the latch and revives the hinge so the leaf can move again.
-		void Unlatch();
-		void UnlatchNow();
+		void Unlatch(EUnlatch Action);
+		void UnlatchNow(EUnlatch Action);
 		// Removes the latch without reviving the hinge; used while the shell is
 		// torn down, because a fixed joint must not outlive its bodies.
 		void ReleaseLatch();
@@ -1328,7 +1322,7 @@ virtual void ApplyDamage(u16 level);
 		void ClearDeferredPhysics();
 		// True when the leaf is close enough to the closed pose to be pinned.
 		bool IsAtClosedPose(float MaxAngle);
-		// Moves the live leaf to the closed pose and drops residual motion.
+		// Aligns the live leaf with the closed pose and the motion of its parent.
 		bool SnapLeafToClosedPose();
 		void ClosedToOpening(bool obuser = true);
 		void PlaceInUpdate();
@@ -1376,7 +1370,7 @@ virtual void ApplyDamage(u16 level);
 			LatchMode = LatchNone;
 			LatchJoint = nullptr;
 			LatchPendingStart = 0;
-			DeferredUnlatch = false;
+			DeferredUnlatch = EUnlatch::None;
 			DeferredLatch = false;
 			DeferredLegacy = false;
 			DeferredActivate = false;

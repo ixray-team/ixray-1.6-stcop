@@ -121,6 +121,15 @@ void CCar::RestoreNetState(CSE_PHSkeleton* po)
 	PPhysicsShell()->GetGlobalTransformDynamic(&RestoredForm);
 	XFORM().set(RestoredForm);
 
+	// Rebuild the chain once, before stale leaf positions can distort the
+	// load bounds. Further position corrections move the entire shell.
+	const bool EngineOn = co && co->health > 0.f && !co->Exploded &&
+		(m_has_saved_runtime_state ? m_saved_engine_on : co->Engine != 0);
+	for (SEngineDoor& Door : engine_door)
+	{
+		Door.Place(Door.Target(EngineOn));
+	}
+
 	if (!SavedShellApplied || !SavedWheelsTrusted)
 	{
 		ResolveLoadPenetration();
@@ -142,12 +151,6 @@ void CCar::RestoreNetState(CSE_PHSkeleton* po)
 
 	PPhysicsShell()->GetGlobalTransformDynamic(&RestoredForm);
 	XFORM().set(RestoredForm);
-
-	const bool EngineOn = m_has_saved_runtime_state ? m_saved_engine_on : b_engine_on;
-	for (SEngineDoor& Door : engine_door)
-	{
-		Door.ApplyEngineDoorState(EngineOn);
-	}
 
 	for (auto& Door : m_doors)
 	{

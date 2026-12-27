@@ -1500,13 +1500,6 @@ void CCar::SpawnInitPhysics(CSE_Abstract* D)
 	{
 		SwitchEngineDoors();
 	}
-	else
-	{
-		for (SEngineDoor& Door : engine_door)
-		{
-			Door.Hold();
-		}
-	}
 
 	BindGaugeAndSuspensionCallbacks(K, ini);
 
@@ -1601,36 +1594,19 @@ void CCar::ApplyBonePhysicsParams(IKinematics* K, CInifile* ini)
 							headlight_hideaways.push_back(SHeadlightHideaway(Bone.second.joint, velocity_, force_, axis_));
 						else if (ini->line_exist(b_name, "engine_door"))
 						{
-							SEngineDoor Door(this, Bone.second.joint, velocity_, force_, axis_);
-							Door.bone_id = Bone.first;
-							Door.open_when_off = ini->read_if_exists<bool>(b_name, "engine_door_open_when_off", true);
-							Door.closed_local = Bone.first < bones_bind_forms.size()
-								? bones_bind_forms[Bone.first] : Fidentity;
-							Fmatrix InvCar = XFORM();
-							InvCar.invert();
-							Fvector WorldAxis;
-							Bone.second.joint->GetAxisDirDynamic(0, WorldAxis);
-							InvCar.transform_dir(Door.axis_local, WorldAxis);
-							Door.axis_local.normalize();
-							Fvector WorldAnchor;
-							Bone.second.joint->GetAnchorDynamic(WorldAnchor);
-							InvCar.transform_tiny(Door.anchor_local, WorldAnchor);
-							Door.bind_angle = Bone.second.joint->GetAxisAngle(0);
-
-							float Lo = 0.f;
-							float Hi = 0.f;
-							Bone.second.joint->GetLimits(Lo, Hi, 0);
-							if (std::abs(Lo) > std::abs(Hi))
+							SEngineDoor Door;
+							if (!IsDoorLeaf && Door.Bind(Bone.second.joint, XFORM()))
 							{
-								Door.opened_angle = Lo;
-								Door.closed_angle = Hi;
+								Door.bone_id = Bone.first;
+								Door.OpenWhenOff = ini->read_if_exists<bool>(b_name, "engine_door_open_when_off", true);
+								Door.Speed = std::abs(velocity_);
+								Door.Force = std::max(0.f, force_);
+								for (u16 Id = Bone.first; Id < K->LL_BoneCount() && Door.Depth < K->LL_BoneCount(); Id = K->LL_GetData(Id).GetParentID())
+								{
+									++Door.Depth;
+								}
+								engine_door.push_back(Door);
 							}
-							else
-							{
-								Door.opened_angle = Hi;
-								Door.closed_angle = Lo;
-							}
-							engine_door.push_back(Door);
 						}
 						else
 							Bone.second.joint->SetForceAndVelocity(force_, velocity_, axis_);
@@ -1657,6 +1633,16 @@ void CCar::ApplyBonePhysicsParams(IKinematics* K, CInifile* ini)
 				}
 			}
 		}
+	}
+	// Bone IDs need not follow the hierarchy. A folding leaf must see its
+	// parent's final pose, including when both leaves have powered joints.
+	std::sort(engine_door.begin(), engine_door.end(), [](const SEngineDoor& A, const SEngineDoor& B)
+	{
+		return A.Depth < B.Depth;
+	});
+	for (SEngineDoor& Door : engine_door)
+	{
+		Door.joint->SetBackRef(&Door.joint);
 	}
 }
 
@@ -5796,7 +5782,7 @@ void CCar::PhDataUpdate(float step)
 		static_cast<CLevel&>(OwningLevel()).CarTrace.PhysicsUpdates.fetch_add(1, std::memory_order_relaxed);
 	}
 #endif
-	UpdatePhDataObjects();
+	UpdatePhDataObjects(step);
 	UpdateEngineAndBrakes(step);
 	UpdateDoorState();
 	UpdateTransmissionState();
@@ -5874,7 +5860,7 @@ void CCar::PhDataUpdate(float step)
 	}
 }
 
-void CCar::UpdatePhDataObjects()
+void CCar::UpdatePhDataObjects(float Step)
 {
 	PROF_EVENT("Car.UpdatePhDataObjects");
 	if (!getDestroy() && !b_exploded && b_event_drag_activated)
@@ -5916,8 +5902,10 @@ void CCar::UpdatePhDataObjects()
 			if (Element && Element->isActive() && !Element->isEnabled())
 				Element->Enable();
 		};
-		for (auto& Door : engine_door)
-			WakeMovingJoint(Door);
+		for (SEngineDoor& Door : engine_door)
+		{
+			Door.Update(b_engine_on, Step);
+		}
 		for (auto& Hideaway : headlight_hideaways)
 			WakeMovingJoint(Hideaway);
 	}

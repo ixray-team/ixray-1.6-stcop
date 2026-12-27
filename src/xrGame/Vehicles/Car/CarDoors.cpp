@@ -546,7 +546,7 @@ bool CCar::SDoor::Reopen()
 	OpenStartTime = Device.dwTimeGlobal;
 	OpenForceReleased = false;
 
-	Unlatch();
+	Unlatch(EUnlatch::Open);
 	EnsureHingeActive();
 	RequestAirResistance(default_lin_resist, default_ang_resist);
 
@@ -886,7 +886,7 @@ void CCar::SDoor::ClosedToOpening(bool obuser)
 		return;
 
 	// A pinned no_deactivate leaf must be released before it can move.
-	Unlatch();
+	Unlatch(EUnlatch::Open);
 	EnsureHingeActive();
 
 	if (snd_door_open._p && obuser)
@@ -1105,8 +1105,19 @@ bool CCar::SDoor::SnapLeafToClosedPose()
 
 	Leaf->SetTransform(DoorWorld, mh_clear);
 	Leaf->ResetInterpolation();
-	Leaf->set_LinearVel(Fvector().set(0.f, 0.f, 0.f));
-	Leaf->set_AngularVel(Fvector().set(0.f, 0.f, 0.f));
+
+	// Body velocity is measured at the center of mass, which moves around
+	// the parent even when the door is locked and the car is just turning.
+	Fvector Linear(0.f, 0.f, 0.f);
+	Fvector Angular(0.f, 0.f, 0.f);
+	CPhysicsElement* Parent = joint->PFirst_element();
+	if (Parent && Parent->isActive() && Parent->isEnabled())
+	{
+		Parent->GetPointVel(Linear, Leaf->mass_Center());
+		Parent->get_AngularVel(Angular);
+	}
+	Leaf->set_LinearVel(Linear);
+	Leaf->set_AngularVel(Angular);
 	return true;
 }
 
@@ -1154,7 +1165,7 @@ bool CCar::SDoor::TryLatch()
 	LatchMode = LatchFixed;
 	LatchPendingStart = 0;
 	DeferredLatch = false;
-	DeferredUnlatch = false;
+	DeferredUnlatch = EUnlatch::None;
 	DeferredActivate = false;
 	DeferredMotor = false;
 	DeferredMotorWake = MotorWakeNone;
@@ -1246,7 +1257,7 @@ void CCar::SDoor::RemoveLatchJoint()
 
 void CCar::SDoor::ClearDeferredPhysics()
 {
-	DeferredUnlatch = false;
+	DeferredUnlatch = EUnlatch::None;
 	DeferredLatch = false;
 	DeferredLegacy = false;
 	DeferredActivate = false;
@@ -1258,7 +1269,7 @@ void CCar::SDoor::ClearDeferredPhysics()
 	DeferredAirResistance = false;
 }
 
-void CCar::SDoor::Unlatch()
+void CCar::SDoor::Unlatch(EUnlatch Action)
 {
 	const bool HadLatchJoint = (LatchJoint != nullptr);
 	LatchMode = LatchNone;
@@ -1272,30 +1283,35 @@ void CCar::SDoor::Unlatch()
 
 	if (!HadLatchJoint)
 	{
-		DeferredUnlatch = false;
+		DeferredUnlatch = EUnlatch::None;
 		return;
 	}
 
 	if (IsDoorPhysicsProcessing())
 	{
-		DeferredUnlatch = true;
+		DeferredUnlatch = Action;
 		return;
 	}
 
-	UnlatchNow();
+	UnlatchNow(Action);
 }
 
-void CCar::SDoor::UnlatchNow()
+void CCar::SDoor::UnlatchNow(EUnlatch Action)
 {
-	DeferredUnlatch = false;
+	DeferredUnlatch = EUnlatch::None;
 	RemoveLatchJoint();
 
-	// Revive the hinge in the current (closed) pose so the leaf can move again.
 	if (joint != nullptr && !joint->bActive)
 	{
 		CPhysicsElement* Leaf = joint->PSecond_element();
 		if (Leaf != nullptr && Leaf->isActive())
 		{
+			// A loaded pose or a shell about to fracture must stay untouched.
+			// For opening, remove any weld drift before creating the hinge.
+			if (Action == EUnlatch::Open)
+			{
+				SnapLeafToClosedPose();
+			}
 			joint->Activate();
 			Leaf->WakeBody();
 		}
@@ -1311,7 +1327,7 @@ void CCar::SDoor::ReleaseLatch()
 	if (IsDoorPhysicsProcessing())
 	{
 		DeferredReleaseLatch = true;
-		DeferredUnlatch = false;
+		DeferredUnlatch = EUnlatch::None;
 		DeferredLegacy = false;
 		DeferredActivate = false;
 		DeferredBreak = false;
@@ -1553,8 +1569,10 @@ void CCar::SDoor::FlushDeferredPhysics()
 		return;
 	}
 
-	if (DeferredUnlatch)
-		UnlatchNow();
+	if (DeferredUnlatch != EUnlatch::None)
+	{
+		UnlatchNow(DeferredUnlatch);
+	}
 
 	if (DeferredActivate)
 	{
@@ -2525,7 +2543,7 @@ void CCar::SDoor::RestoreNetState(const CSE_ALifeCar::SDoorState& a_state, bool 
 			// state teleports it away from the car. Put the leaf back on its stop
 			// before the load helpers build bounds from active elements and before
 			// the hinge or fixed joint can react to the bad pose.
-			Unlatch();
+			Unlatch(EUnlatch::KeepPose);
 
 			CPhysicsElement* Leaf = joint->PSecond_element();
 			if (Leaf != nullptr && Leaf->isActive() && SnapLeafToClosedPose())
@@ -2551,7 +2569,7 @@ void CCar::SDoor::RestoreNetState(const CSE_ALifeCar::SDoorState& a_state, bool 
 	{
 		// A leaf that was pinned in this session must be released when the synced
 		// state says it is not closed any more.
-		Unlatch();
+		Unlatch(EUnlatch::KeepPose);
 		EnsureHingeActive();
 		RequestAirResistance(default_lin_resist, default_ang_resist);
 		if (CPhysicsElement* Leaf = joint->PSecond_element();
@@ -2608,7 +2626,7 @@ void CCar::SDoor::FinalizeRestoreAfterLoad()
 
 	if (state == opening || state == opened || state == closing)
 	{
-		Unlatch();
+		Unlatch(EUnlatch::KeepPose);
 		RebuildFromSavedOrientation();
 	}
 }
@@ -2637,9 +2655,9 @@ void CCar::UnlatchDoorLatches()
 	{
 		SDoor& Door = DoorEntry.second;
 		if (Door.LatchJoint != nullptr || Door.LatchMode == SDoor::LatchPending ||
-			Door.DeferredLatch || Door.DeferredUnlatch)
+			Door.DeferredLatch || Door.DeferredUnlatch != SDoor::EUnlatch::None)
 		{
-			Door.Unlatch();
+			Door.Unlatch(SDoor::EUnlatch::KeepPose);
 		}
 	}
 }
@@ -3072,8 +3090,10 @@ void CCar::SwitchEngineDoors()
 {
 	VERIFY(!physics_world()->Processing());
 
-	for (auto &it : engine_door)
-		it.Switch(it.WantsOpen(b_engine_on));
+	for (SEngineDoor& Door : engine_door)
+	{
+		Door.Update(b_engine_on, fixed_step);
+	}
 }
 
 bool CCar::ScriptUseTrunk(u16 bone_id)
@@ -3643,136 +3663,278 @@ Fvector CCar::TrunkBoneWorldPos()
 	return Fvector(Device.vCameraPosition);
 }
 
-bool CCar::SEngineDoor::WantsOpen(bool engine_on) const
+namespace CarEngineDoor
 {
-	return engine_on ? !open_when_off : open_when_off;
+	constexpr float StopError = 0.002f;
+	constexpr float SlowTime = 0.03f;
+
+	float DriveSpeed(float Angle, float Target, float Speed, float Step, const xr_optional<float>& HeldAngle)
+	{
+		// Once locked, let the hinge correct any error. Restarting the motor
+		// under a steady load makes the leaf repeatedly drop and lift.
+		const float Delta = Target - Angle;
+		if ((HeldAngle && *HeldAngle == Target) || std::abs(Delta) <= StopError)
+		{
+			return 0.f;
+		}
+
+		// The requested travel stays below the remaining distance even at 50 Hz.
+		return std::clamp(Delta / (Step + SlowTime), -Speed, Speed);
+	}
+
+	// ODE reports a hinge angle in [-pi, pi]. A folded bus door can be
+	// only two degrees from that cut. Select the turn nearest its travel.
+	bool Wrapped(float Angle, float Low, float High, float& Stop)
+	{
+		const float Offset = Angle - (Low + High) * 0.5f;
+		if (std::abs(Offset) <= PI)
+		{
+			return false;
+		}
+		Stop = Offset < 0.f ? High : Low;
+		return true;
+	}
+
+	Fmatrix LeafPose(const Fmatrix& Parent, const Fmatrix& Bind, const Fvector& Axis, const Fvector& Anchor, float Rotation)
+	{
+		Fmatrix Turn;
+		Turn.rotation(Axis, Rotation);
+		Fvector RotatedAnchor;
+		Turn.transform_dir(RotatedAnchor, Anchor);
+		Turn.c.sub(Anchor, RotatedAnchor);
+		Fmatrix Local, World;
+		Local.mul_43(Turn, Bind);
+		World.mul_43(Parent, Local);
+		return World;
+	}
 }
 
-Fmatrix CCar::SEngineDoor::BuildLocalTarget(bool engine_on, int depth)
+bool CCar::SEngineDoor::Bind(CPhysicsJoint* Joint, const Fmatrix& CarWorld)
 {
-	constexpr int MaxDepth = 8;
-
-	Fmatrix ParentTarget = Fidentity;
-	Fmatrix ParentClosed = Fidentity;
-
-	// One door leaf can be hinged to the previous leaf instead of the chassis.
-	// Build the parent pose first, then express this leaf's bind transform in
-	// the parent's space.
-	CPhysicsElement* First = joint != nullptr ? joint->PFirst_element() : nullptr;
-	if (First != nullptr && pcar != nullptr && depth < MaxDepth)
+	if (!Joint || !Joint->bActive || !Joint->IsHingeJoint())
 	{
-		for (SEngineDoor& Other : pcar->engine_door)
-		{
-			if (&Other == this || Other.joint == nullptr)
-				continue;
-			if (Other.joint->PSecond_element() != First)
-				continue;
+		return false;
+	}
 
-			ParentTarget = Other.BuildLocalTarget(engine_on, depth + 1);
-			ParentClosed = Other.closed_local;
-			break;
+	CPhysicsElement* Parent = Joint->PFirst_element();
+	CPhysicsElement* Leaf = Joint->PSecond_element();
+	if (!Parent || !Leaf || !Parent->HasBody() || !Leaf->HasBody())
+	{
+		return false;
+	}
+
+	// Capture the actual joint frames before saved body transforms are applied.
+	Fmatrix ParentWorld, LeafWorld, InvParent, InvCar;
+	Parent->GetGlobalTransformDynamic(&ParentWorld);
+	Leaf->GetGlobalTransformDynamic(&LeafWorld);
+	InvParent.invert(ParentWorld);
+	InvCar.invert(CarWorld);
+	BindInParent.mul_43(InvParent, LeafWorld);
+	Fvector Axis, Anchor;
+	Joint->GetAxisDirDynamic(0, Axis);
+	Joint->GetAnchorDynamic(Anchor);
+	InvParent.transform_dir(AxisInParent, Axis);
+	InvParent.transform_tiny(AnchorInParent, Anchor);
+	InvCar.transform_tiny(anchor_local, Anchor);
+	if (!safe_normalize(AxisInParent))
+	{
+		return false;
+	}
+
+	BindAngle = Joint->GetAxisAngle(0);
+	// Box3D stores native limits in the joint description. Save the original
+	// travel before either backend receives a temporary pair of equal stops.
+	NativeLow = Joint->GetNativeParam(CPhysicsJoint::EParam::LoStop, 0);
+	NativeHigh = Joint->GetNativeParam(CPhysicsJoint::EParam::HiStop, 0);
+	float Low = Parent->isFixed() ? -NativeHigh : NativeLow;
+	float High = Parent->isFixed() ? -NativeLow : NativeHigh;
+	// Leave room for rounding on models with a stop authored at exactly pi.
+	constexpr float Edge = PI - 0.005f;
+	Low = std::clamp(Low, -Edge, Edge);
+	High = std::clamp(High, -Edge, Edge);
+	OpenAngle = Low;
+	ClosedAngle = High;
+	if (std::abs(Low) <= std::abs(High))
+	{
+		std::swap(OpenAngle, ClosedAngle);
+	}
+	joint = Joint;
+	joint->SetNativeParam(CPhysicsJoint::EParam::MaxForce, 0, 0.f);
+	joint->SetNativeParam(CPhysicsJoint::EParam::Velocity, 0, 0.f);
+	return true;
+}
+
+float CCar::SEngineDoor::Target(bool EngineOn) const
+{
+	return EngineOn != OpenWhenOff ? OpenAngle : ClosedAngle;
+}
+
+void CCar::SEngineDoor::Place(float Angle)
+{
+	if (!joint || !joint->bActive)
+	{
+		return;
+	}
+	CPhysicsElement* Parent = joint->PFirst_element();
+	CPhysicsElement* Leaf = joint->PSecond_element();
+	if (!Parent || !Leaf || !Parent->isActive() || !Leaf->isActive())
+	{
+		return;
+	}
+
+	Fmatrix ParentWorld;
+	Parent->GetGlobalTransformDynamic(&ParentWorld);
+	const Fmatrix World = CarEngineDoor::LeafPose(ParentWorld, BindInParent, AxisInParent, AnchorInParent, BindAngle - Angle);
+	Leaf->SetTransform(World, mh_clear);
+	Leaf->ResetInterpolation();
+	Fvector Linear(0.f, 0.f, 0.f);
+	Fvector Angular(0.f, 0.f, 0.f);
+	if (Parent->isEnabled())
+	{
+		Parent->GetPointVel(Linear, Leaf->mass_Center());
+		Parent->get_AngularVel(Angular);
+	}
+	Leaf->set_LinearVel(Linear);
+	Leaf->set_AngularVel(Angular);
+	if (Force > 0.f && Speed > 0.f)
+	{
+		SetDrive(Angle, 0.f);
+	}
+}
+
+void CCar::SEngineDoor::SetDrive(float Goal, float Velocity)
+{
+	using Param = CPhysicsJoint::EParam;
+	if (HeldAngle)
+	{
+		if (*HeldAngle == Goal)
+		{
+			return;
+		}
+
+		// Restore both stops before driving away or locking the opposite end.
+		joint->SetNativeParam(Param::LoStop, 0, NativeLow);
+		joint->SetNativeParam(Param::HiStop, 0, NativeHigh);
+		HeldAngle.reset();
+	}
+
+	if (Velocity == 0.f)
+	{
+		// A single stop only blocks motion in one direction. Equal stops
+		// hold the hinge from both sides with no motor torque or body wake.
+		joint->SetNativeParam(Param::MaxForce, 0, 0.f);
+		joint->SetNativeParam(Param::Velocity, 0, 0.f);
+		const float Stop = joint->PFirst_element()->isFixed() ? -Goal : Goal;
+		joint->SetNativeParam(Param::LoStop, 0, Stop);
+		joint->SetNativeParam(Param::HiStop, 0, Stop);
+		HeldAngle = Goal;
+		return;
+	}
+
+	if (joint->GetNativeParam(Param::MaxForce, 0) != Force)
+	{
+		joint->SetNativeParam(Param::MaxForce, 0, Force);
+	}
+	joint->SetNativeParam(Param::Velocity, 0, Velocity);
+	CPhysicsElement* Leaf = joint->PSecond_element();
+	if (Leaf && !Leaf->isEnabled())
+	{
+		Leaf->Enable();
+	}
+}
+
+void CCar::SEngineDoor::Update(bool EngineOn, float Step)
+{
+	if (!joint || !joint->bActive || !joint->PFirst_element() || Force <= 0.f || Speed <= 0.f || Step <= 0.f)
+	{
+		return;
+	}
+
+	const float Low = std::min(OpenAngle, ClosedAngle);
+	const float High = std::max(OpenAngle, ClosedAngle);
+	float Angle = joint->GetAxisAngle(0);
+	float Stop;
+	if (CarEngineDoor::Wrapped(Angle, Low, High, Stop))
+	{
+		// A violent impulse crossed the cut. Recover at the adjacent stop
+		// before the next solve can push the hinge through its entire range.
+		Place(Stop);
+		Angle = Stop;
+	}
+
+	const float Goal = Target(EngineOn);
+	SetDrive(Goal, CarEngineDoor::DriveSpeed(std::clamp(Angle, Low, High), Goal, Speed, Step, HeldAngle));
+}
+
+#ifdef IXRAY_UNIT_TEST
+bool ValidateEngineDoorsForTest()
+{
+	using namespace CarEngineDoor;
+	const float Fold = deg2rad(178.f);
+	for (float Sign : { -1.f, 1.f })
+	{
+		const float Goal = Sign * Fold;
+		const float Low = std::min(0.f, Goal);
+		const float High = std::max(0.f, Goal);
+		float Stop;
+		if (Wrapped(Goal, Low, High, Stop) || !Wrapped(-Sign * deg2rad(179.f), Low, High, Stop) || Stop != Goal)
+		{
+			return false;
+		}
+		for (float Step : { 0.02f, 0.01f, 0.005f })
+		{
+			float Angle = 0.f;
+			xr_optional<float> HeldAngle = 0.f;
+			for (float Target : { Goal, 0.f })
+			{
+				for (int Index = 0; Index < 400; ++Index)
+				{
+					const float Speed = DriveSpeed(Angle, Target, 4.f, Step, HeldAngle);
+					if (Speed == 0.f)
+					{
+						break;
+					}
+					if (std::abs(Speed) > 4.f || Speed * (Target - Angle) <= 0.f || std::abs(Speed * Step) > std::abs(Target - Angle))
+					{
+						return false;
+					}
+					HeldAngle.reset();
+					Angle += Speed * Step;
+				}
+				if (std::abs(Angle - Target) > StopError)
+				{
+					return false;
+				}
+
+				// Loading or reaching either end must leave the drive off
+				// even under a persistent load beyond the old restart threshold.
+				HeldAngle = Target;
+				for (float Drift : { -0.03f, -0.005f, 0.f, 0.005f, 0.03f })
+				{
+					if (DriveSpeed(Target + Drift, Target, 4.f, Step, HeldAngle) != 0.f)
+					{
+						return false;
+					}
+				}
+			}
 		}
 	}
 
-	Fmatrix InvParent;
-	InvParent.invert(ParentClosed);
-
-	Fmatrix Relative;
-	Relative.mul_43(InvParent, closed_local);
-
-	Fvector Axis;
-	InvParent.transform_dir(Axis, axis_local);
-	Axis.normalize();
-	Fvector Anchor;
-	InvParent.transform_tiny(Anchor, anchor_local);
-
-	// Each leaf follows its own engine state policy; the motor speed sign only
-	// sets the speed and the direction of the hinge.
-	const float TargetODE = WantsOpen(engine_on) ? opened_angle : closed_angle;
-	const float VisualAngle = -(TargetODE - bind_angle);
-
-	if (std::abs(VisualAngle) > EPS)
-	{
-		Fmatrix Rot;
-		Rot.rotation(Axis, VisualAngle);
-
-		Fvector AxisI;
-		Fvector AxisJ;
-		Fvector AxisK;
-		Rot.transform_dir(AxisI, Relative.i);
-		Rot.transform_dir(AxisJ, Relative.j);
-		Rot.transform_dir(AxisK, Relative.k);
-		Relative.i = AxisI;
-		Relative.j = AxisJ;
-		Relative.k = AxisK;
-
-		Fvector Offset;
-		Offset.sub(Relative.c, Anchor);
-		Fvector RotatedOffset;
-		Rot.transform_tiny(RotatedOffset, Offset);
-		Relative.c.add(Anchor, RotatedOffset);
-	}
-
-	Fmatrix Target;
-	Target.mul_43(ParentTarget, Relative);
-	return Target;
+	// A folding leaf must keep its pivot coincident with the moving parent's.
+	Fmatrix Parent, Bind;
+	Parent.rotateY(0.7f);
+	Parent.c.set(18.f, 3.f, -5.f);
+	Bind.identity();
+	Bind.c.set(0.1f, 0.f, -0.3f);
+	const Fvector Pivot(0.04f, 0.f, -0.28f);
+	const Fmatrix Leaf = LeafPose(Parent, Bind, Fvector(0.f, 1.f, 0.f), Pivot, Fold);
+	Fvector ParentPivot, LeafPivot, Offset;
+	Offset.sub(Pivot, Bind.c);
+	Leaf.transform_tiny(LeafPivot, Offset);
+	Parent.transform_tiny(ParentPivot, Pivot);
+	return ParentPivot.similar(LeafPivot, 0.0001f);
 }
-
-void CCar::SEngineDoor::ApplyEngineDoorState(bool engine_on)
-{
-	if (pcar == nullptr || joint == nullptr || joint->PSecond_element() == nullptr)
-		return;
-
-	CPhysicsElement* Element = joint->PSecond_element();
-	if (!Element->isActive())
-		return;
-
-	const Fmatrix Target = BuildLocalTarget(engine_on, 0);
-	Fmatrix World;
-	World.mul_43(pcar->XFORM(), Target);
-
-	Element->SetTransform(World, mh_clear);
-	Element->ResetInterpolation();
-	Element->set_LinearVel(Fvector().set(0.f, 0.f, 0.f));
-	Element->set_AngularVel(Fvector().set(0.f, 0.f, 0.f));
-
-	Switch(WantsOpen(engine_on), true);
-}
-
-void CCar::SEngineDoor::Hold()
-{
-	if (joint == nullptr)
-		return;
-
-	joint->SetForce(force * 5.f, axis_num);
-	joint->SetVelocity(0.f, axis_num);
-}
-
-void CCar::SEngineDoor::Switch(bool open, bool ForceMotion)
-{
-	if (joint == nullptr)
-		return;
-
-	const float Target = open ? opened_angle : closed_angle;
-	const float Delta = Target - joint->GetAxisAngle(0);
-	const float Speed = std::abs(velocity);
-
-	joint->SetForce(force, axis_num);
-	if (std::abs(Delta) >= 0.001f)
-	{
-		joint->SetVelocity(Delta > 0.f ? Speed : -Speed, axis_num);
-		return;
-	}
-
-	if (!ForceMotion)
-	{
-		joint->SetVelocity(0.f, axis_num);
-		return;
-	}
-
-	const float OpenDirection = opened_angle >= closed_angle ? 1.f : -1.f;
-	joint->SetVelocity(open ? OpenDirection * Speed : -OpenDirection * Speed, axis_num);
-}
+#endif
 
 CCar::SDoor* CCar::GetFallbackExitDoor()
 {
