@@ -176,39 +176,25 @@ function ChangeLevel(pos,lvid,gvid,angle)
 	game.jump_level(pos,lvid,gvid,angle)
 end
 
--- Wrapper for level.add_call 
--- For some reason in 1.6 engine level.remove_call does not work! If you know why, please contact me @alundaio
-local level_add_call_unique = {}
-function AddUniqueCall(functor_a)
-	-- to prevent crashes on startup
-	if not level.present() then
-		return
+-- Older addons return any truthy value to stop a repeating call.
+local function run_unique_call(callback)
+	local ok, done = pcall(callback)
+	if not ok then
+		SemiLog("! Deferred call failed: " .. tostring(done))
+		return true
 	end
 
-	if (level_add_call_unique[functor_a]) then 
-		return 
-	end 
-	
-	local function wrapper()
-		if not (level_add_call_unique[functor_a]) then 
-			return true 
-		end
-		
-		if (functor_a()) then
-			level_add_call_unique[functor_a] = nil
-			return true
-		end
-		
-		return false
-	end
-	
-	level_add_call_unique[functor_a] = true
-	
-	level.add_call(wrapper,function() end)
-end 
+	return not not done
+end
 
-function RemoveUniqueCall(functor_a)
-	level_add_call_unique[functor_a] = nil
+function AddUniqueCall(callback)
+	if level.present() then
+		coc_deferred.schedule(AddUniqueCall, callback, 0, run_unique_call, callback)
+	end
+end
+
+function RemoveUniqueCall(callback)
+	coc_deferred.cancel(AddUniqueCall, callback)
 end
 
 function JumpToLevel(new_level)
