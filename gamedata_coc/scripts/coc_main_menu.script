@@ -42,3 +42,22 @@ function on_main_menu_update(ref)
 		end
 	end
 end
+
+function save_profile()
+	local api = GetModule("ixr_options")
+	local menu = api.get_menu_ref()
+	-- shortcut: IXR also updates widgets on save, remove the temporary reference when it supports saving without a menu.
+	if not menu then
+		api.set_menu_ref({})
+	end
+
+	local ok, err = pcall(api._save_options)
+	if not menu then
+		api.set_menu_ref(nil)
+	end
+	if not ok then
+		SemiLog("! Cannot save IXR profile: " .. tostring(err))
+	end
+
+	return ok
+end

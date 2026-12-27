@@ -1,45 +1,58 @@
--- IXR Storage restores a snapshot. A death must also count against earlier saves of this campaign.
+-- IXR Storage owns the character snapshot. IXR Options tracks deaths shared by its older saves.
+local owner = "coc_ironman"
+local options
 local recorded = false
 
-local function history_path(state)
-	if type(state.uuid) == "string" and state.uuid:match("^[%w_.%-]+$") then
-		return getFS():update_path("$game_saves$", "coc_ironman_" .. state.uuid .. ".log")
+local function init_options(api)
+	options = api
+end
+
+function sync_deaths(state, lost)
+	local uuid = state.uuid
+	if type(uuid) ~= "string" or not uuid:match("^[%w_.%-]+$") then
+		return
+	end
+
+	local saved = state.ironman_counted or 0
+	local stored = options.get_stored_variable(owner, uuid)
+	local total = stored
+	if stored == nil then
+		-- Import the previous counter only when the profile has no value for this campaign.
+		local path = getFS():update_path("$game_saves$", "coc_ironman_" .. uuid .. ".log")
+		local legacy = ffx_io_utils.read_binary_file(path)
+		total = legacy and legacy:match("^1+$") and #legacy or 0
+	end
+	if type(total) ~= "number" or total < 0 or total % 1 ~= 0 then
+		SemiLog("! Invalid Ironman death count in IXR Options")
+		total = 0
+	end
+
+	total = math.max(saved, total) + lost
+	-- IWP grants extra lives by decrementing death_count. Apply only deaths after this snapshot.
+	state.death_count = (state.death_count or 0) + total - saved
+	state.ironman_counted = total
+	if total > 0 and total ~= stored then
+		options.set_variable_value(owner, uuid, total)
+		coc_main_menu.save_profile()
 	end
 end
 
 local function load_state(state)
 	recorded = false
-	local path = history_path(state)
-	if not path then
-		return
-	end
-
-	local deaths = #(ffx_io_utils.read_binary_file(path) or "")
-	local previous = state.ironman_counted or 0
-	state.death_count = (state.death_count or 0) + math.max(0, deaths - previous)
-	state.ironman_counted = deaths
+	sync_deaths(state, 0)
 end
 
 local function actor_on_death(victim)
-	local state = alife_storage_manager.get_state()
-	local path = history_path(state)
-	if recorded or not path or not victim or victim:id() ~= 0 then
-		return
-	end
-
-	-- Append a single byte. Never rewrite a save or delete files based on a reused slot name.
-	if not ffx_io_utils.write_string_file("1", path, "ab") then
-		SemiLog("! Cannot record Ironman death in " .. path)
+	if recorded or not victim or victim:id() ~= 0 then
 		return
 	end
 	recorded = true
-	state.ironman_counted = (state.ironman_counted or 0) + 1
-	state.death_count = (state.death_count or 0) + 1
+	sync_deaths(alife_storage_manager.get_state(), 1)
 end
 
 local function actor_on_first_update()
 	local state = alife_storage_manager.get_state()
-	if history_path(state) and (state.death_count or 0) >= (state.death_limit or 1) then
+	if state.uuid and (state.death_count or 0) >= (state.death_limit or 1) then
 		recorded = true
 		SemiLog("[CoC] Ironman campaign ended. No lives left.")
 		exec_command("disconnect")
@@ -47,6 +60,7 @@ local function actor_on_first_update()
 end
 
 function on_game_start()
+	RegisterScriptCallback("on_init_ixr_options", init_options)
 	RegisterScriptCallback("load_state", load_state)
 	RegisterScriptCallback("actor_on_death", actor_on_death)
 	RegisterScriptCallback("actor_on_first_update", actor_on_first_update)
