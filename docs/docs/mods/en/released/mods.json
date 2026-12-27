@@ -8,6 +8,79 @@
   },
   "mods": [
     {
+      "id": "sgm_revive",
+      "title": "SGM 2.2.1 REVIVE (Open Beta)",
+      "description": "A port of the legendary Sigerous Mod 2.2 to the IX-Ray engine with numerous improvements and fixes: reworked balance, economy, quests and interface, PBR rendering and support for optional addons.",
+      "author": "M1SS8D",
+      "link": "https://ap-pro.ru/forums/topic/16066-sgm-221-revive/",
+      "image": "https://i.ibb.co/KzGTRTCF/sgm-hud-blued-steel-960x540.png"
+    },
+    {
+      "id": "haletsky_story",
+      "title": "Khaletsky's Story. Act 1",
+      "description": "A short story mod about Major Khaletsky. A new storyline, side quests from Wolf, Sidorovich and Shilkin, new artifacts and characters. The story is planned to continue in Act 2.",
+      "author": "Murz",
+      "link": "https://ap-pro.ru/forums/topic/16186-istoriya-haleckogo/",
+      "image": "https://ap-pro.ru/uploads/monthly_2026_12/2.thumb.jpg.51d1f5a490cb9ae96339152b9ae41e89.jpg"
+    },
+    {
+      "id": "sundeath_hotline",
+      "title": "Sun for the Dead! Chernobyl Hotline",
+      "description": "A short winter mod with 1–2 hours of playtime. Riza, a NIICHAZ research institute employee, runs errands for stalkers in the Swamps and Yantar to study their community from within, but gradually becomes a pawn in someone else's game.",
+      "author": "ChemicusOrdinarius, It's boomer",
+      "link": "https://ap-pro.ru/forums/topic/16183-solnce-myortvym-goryachaya-liniya-chernobylya/",
+      "image": "https://sun9-7.vkuserphoto.ru/s/v1/ig2/FT5inDS6t5Awl88Vp-nvYQpL1AdMWfHayYaZUb8YEVuRfUOT6VI46vobVLj4hclkfOycr_onEqpDl3DLIVdm8EDl7Xfp0g.jpg?quality=95&as=32x18,48x27,72x41,108x61,160x90,240x135,360x203,480x270,540x304,640x360,720x405,1080x608,1280x721,1440x811,1671x941&from=bu&u=p-YZUY27F9PwIVjvq2HCMWAZJbcL2btC-dcrB0A8ETA&cs=1280x0"
+    },
+    {
+      "id": "no_losses",
+      "title": "No to Losses",
+      "description": "On December 24, Captain Mashtakov takes over Zastava, the southern checkpoint of the snow-covered Peregon. Position your soldiers, manage the budget and equipment, help the wounded and explore a new winter location. Your decisions affect people's fates.",
+      "author": "Screamix",
+      "link": "https://ap-pro.ru/forums/topic/16175-net-poteryam",
+      "image": "https://dummyimage.com/262x241/84868f/f2f2f2.png&text=No to Losses"
+    },
+    {
+      "id": "frozen_lake",
+      "title": "Frozen Lake (A Small Experiment)",
+      "description": "An experiment in creating a mod with AI agents, without any manual resource editing. A small story, a new location with a sawmill and a lake, and a winter setting.",
+      "author": "ForserX",
+      "link": "https://ap-pro.ru/forums/topic/16155-zamyorzshee-ozero-nebolshoy-eksperiment/",
+      "image": "https://ap-pro.ru/uploads/monthly_2026_12/ss_forserx_12-24-26_02-00-35_(sawmill_lake).thumb.png.e40b288a4360190066143ccd6185db25.png"
+    },
+    {
+      "id": "chronicles_of_pripyat_coop",
+      "title": "Chronicles of Pripyat: Co-op (Open Beta)",
+      "description": "An unofficial co-op addon for Chronicles of Pripyat that brings the original's living world and mechanics to multiplayer: shared weather and emissions, trading, vehicles, stashes and the PDA. Requires the original mod.",
+      "author": "Sirhimus",
+      "link": "https://ap-pro.ru/forums/topic/16009-chronicles-of-pripyat-co-op-obt/",
+      "image": "https://i.ibb.co.com/1t8hxfLB/9z4t69z4t69z4t6.png"
+    },
+    {
+      "id": "r1p_procedural_labs",
+      "title": "R1P: Procedural Laboratories (Demo)",
+      "description": "After an emission, the only elevator to the surface began taking stalkers down into unknown laboratories. Explore ever-changing complexes, search for provisions and gather the tools needed to open the blast doors.",
+      "author": "R1nk1",
+      "link": "https://ap-pro.ru/forums/topic/16127-r1p-procedurnye-laboratorii/",
+      "image": "https://ap-pro.ru/uploads/monthly_2026_12/R1P_APPro_Lift_960x540.jpg.4ccf99fa57461067697b9693d6513cb6.jpg"
+    },
+    {
+      "id": "sgm_reforged",
+      "title": "SGM: Reforged",
+      "description": "A global reimagining of Sigerous Mod 2.2 on a customized IX-Ray engine. The original story is carried over with the author's changes, quests and dialogues are reworked, and weapons, artifacts, trading and the interface are updated.",
+      "author": "Izus_X",
+      "link": "https://ap-pro.ru/forums/topic/16123-sgm-reforged/",
+      "image": "https://ap-pro.ru/uploads/monthly_2026_12/SGM-Reforged-Cover.thumb.jpg.d520de06fc5e73d6ac7a380611eedfbd.jpg"
+    },
+    {
+      "id": "evacuation",
+      "title": "Evacuation",
+      "description": "April 2006, a few days after the second explosion. Special forces soldier Strizh and the Granit-2 squad are sent to evacuate staff and documents from the Medpribor research institute, which has gone silent, and he soon realizes that something is wrong there.",
+      "author": "Afterglow, Kanzlerogen",
+      "link": "https://ap-pro.ru/stuff/zov_pripjati/evakuaciya-r543/",
+      "image": "https://ap-pro.ru/uploads/monthly_2026_12/2342342234.jpg.d663c7b3e7ab353aca7ad628aa5bf1d2.jpg",
+      "score": "Ap-Pro: 8.6"
+    },
+    {
       "id": "demencia",
       "title": "DEMENCIA",
       "description": "A psychological horror story about a stalker whose dementia is progressing. Time starts 'lying': it shows strangers' faces, steals time, calls the hero by another name and asks questions with no right answer. The dementia counter rises from psi-emission, radiation, wounds and nights in the Zone, unlocking 4 stages with events, a VHS overlay, pills and a final choice.",

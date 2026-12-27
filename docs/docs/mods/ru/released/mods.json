@@ -8,6 +8,79 @@
   },
   "mods": [
     {
+      "id": "sgm_revive",
+      "title": "SGM 2.2.1 REVIVE (ОБТ)",
+      "description": "Порт легендарной модификации Sigerous Mod 2.2 на движок IX-Ray с многочисленными доработками и исправлениями: переработанные баланс, экономика, задания и интерфейс, PBR-рендеринг и поддержка подключаемых аддонов.",
+      "author": "M1SS8D",
+      "link": "https://ap-pro.ru/forums/topic/16066-sgm-221-revive/",
+      "image": "https://i.ibb.co/KzGTRTCF/sgm-hud-blued-steel-960x540.png"
+    },
+    {
+      "id": "haletsky_story",
+      "title": "История Халецкого. Акт 1",
+      "description": "Сюжетный короткометражный мод о майоре Халецком. Новая сюжетная линия, дополнительные задания у Волка, Сидоровича и Шилкина, новые артефакты и персонажи. Продолжение истории планируется во втором акте.",
+      "author": "Murz",
+      "link": "https://ap-pro.ru/forums/topic/16186-istoriya-haleckogo/",
+      "image": "https://ap-pro.ru/uploads/monthly_2026_12/2.thumb.jpg.51d1f5a490cb9ae96339152b9ae41e89.jpg"
+    },
+    {
+      "id": "sundeath_hotline",
+      "title": "Солнце - Мёртвым! Горячая линия Чернобыля",
+      "description": "Зимняя короткометражка на 1–2 часа. Сотрудница НИИЧАЗ Риза выполняет поручения сталкеров на Болотах и Янтаре, изучая сталкерский контингент изнутри, но постепенно становится пешкой в чьей-то игре.",
+      "author": "ChemicusOrdinarius, It's boomer",
+      "link": "https://ap-pro.ru/forums/topic/16183-solnce-myortvym-goryachaya-liniya-chernobylya/",
+      "image": "https://sun9-7.vkuserphoto.ru/s/v1/ig2/FT5inDS6t5Awl88Vp-nvYQpL1AdMWfHayYaZUb8YEVuRfUOT6VI46vobVLj4hclkfOycr_onEqpDl3DLIVdm8EDl7Xfp0g.jpg?quality=95&as=32x18,48x27,72x41,108x61,160x90,240x135,360x203,480x270,540x304,640x360,720x405,1080x608,1280x721,1440x811,1671x941&from=bu&u=p-YZUY27F9PwIVjvq2HCMWAZJbcL2btC-dcrB0A8ETA&cs=1280x0"
+    },
+    {
+      "id": "no_losses",
+      "title": "Нет потерям",
+      "description": "24 декабря капитан Маштаков заступает на «Заставу», южный блокпост заснеженного Перегона. Расставляйте бойцов, распоряжайтесь бюджетом и снаряжением, помогайте раненым и исследуйте новую зимнюю локацию. Ваши решения влияют на судьбы людей.",
+      "author": "Screamix",
+      "link": "https://ap-pro.ru/forums/topic/16175-net-poteryam",
+      "image": "https://dummyimage.com/262x241/84868f/f2f2f2.png&text=Нет потерям"
+    },
+    {
+      "id": "frozen_lake",
+      "title": "Замёрзшее озеро (небольшой эксперимент)",
+      "description": "Эксперимент по созданию мода с помощью ИИ-агентов, без ручного редактирования ресурсов. Небольшой сюжет, новая локация с лесопилкой и озером, зимняя тематика.",
+      "author": "ForserX",
+      "link": "https://ap-pro.ru/forums/topic/16155-zamyorzshee-ozero-nebolshoy-eksperiment/",
+      "image": "https://ap-pro.ru/uploads/monthly_2026_12/ss_forserx_12-24-26_02-00-35_(sawmill_lake).thumb.png.e40b288a4360190066143ccd6185db25.png"
+    },
+    {
+      "id": "chronicles_of_pripyat_coop",
+      "title": "Chronicles of Pripyat: Co-op (ОБТ)",
+      "description": "Неофициальный кооперативный аддон к Chronicles of Pripyat, переносящий в совместную игру живой мир и механики оригинала: общие погода и выбросы, торговлю, транспорт, тайники и КПК. Требуется оригинальная модификация.",
+      "author": "Sirhimus",
+      "link": "https://ap-pro.ru/forums/topic/16009-chronicles-of-pripyat-co-op-obt/",
+      "image": "https://i.ibb.co.com/1t8hxfLB/9z4t69z4t69z4t6.png"
+    },
+    {
+      "id": "r1p_procedural_labs",
+      "title": "R1P: Процедурные лаборатории (Демо)",
+      "description": "После выброса единственный лифт на поверхность стал спускать сталкеров в неизвестные лаборатории. Вам предстоит исследовать постоянно меняющиеся комплексы, искать провизию и собирать инструменты для открытия гермоворот.",
+      "author": "R1nk1",
+      "link": "https://ap-pro.ru/forums/topic/16127-r1p-procedurnye-laboratorii/",
+      "image": "https://ap-pro.ru/uploads/monthly_2026_12/R1P_APPro_Lift_960x540.jpg.4ccf99fa57461067697b9693d6513cb6.jpg"
+    },
+    {
+      "id": "sgm_reforged",
+      "title": "SGM: Reforged",
+      "description": "Глобальное переосмысление Sigerous Mod 2.2 на доработанном движке IX-Ray. Сюжет оригинала перенесён с авторскими изменениями, переработаны квесты и диалоги, обновлены оружие, артефакты, торговля и интерфейс.",
+      "author": "Izus_X",
+      "link": "https://ap-pro.ru/forums/topic/16123-sgm-reforged/",
+      "image": "https://ap-pro.ru/uploads/monthly_2026_12/SGM-Reforged-Cover.thumb.jpg.d520de06fc5e73d6ac7a380611eedfbd.jpg"
+    },
+    {
+      "id": "evacuation",
+      "title": "Эвакуация",
+      "description": "Апрель 2006 года, несколько дней после второго взрыва. Спецназовец «Стриж» вместе с отрядом «Гранит-два» отправляется эвакуировать персонал и документацию из НИИ «Медприбор», с которым оборвалась связь, и быстро понимает: что-то здесь не так.",
+      "author": "Afterglow, Kanzlerogen",
+      "link": "https://ap-pro.ru/stuff/zov_pripjati/evakuaciya-r543/",
+      "image": "https://ap-pro.ru/uploads/monthly_2026_12/2342342234.jpg.d663c7b3e7ab353aca7ad628aa5bf1d2.jpg",
+      "score": "Ap-Pro: 8.6"
+    },
+    {
       "id": "demencia",
       "title": "DEMENCIA (ДЕМЕНЦИЯ)",
       "description": "Психологический хоррор о сталкере, у которого прогрессирует деменция. Игра со временем начинает «врать»: подсовывает чужие лица, отбирает время, называет героя чужим именем и задаёт вопросы без правильного ответа. Счётчик деменции растёт от пси-излучения, радиации, ранений и ночей в Зоне, открывая 4 стадии с событиями, VHS-оверлеем, таблетками и финальным выбором.",
