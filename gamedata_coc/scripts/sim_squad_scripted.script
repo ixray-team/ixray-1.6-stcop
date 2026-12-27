@@ -206,6 +206,22 @@ function sim_squad_scripted:update()
 	else
 		self:generic_update()
 	end
+
+	local vertex = self.m_game_vertex_id
+	if vertex and vertex ~= self.last_gvid and ___ixr_engine_callbacks.server_signals_ready() then
+		local graph = game_graph()
+		if graph and graph:valid_vertex_id(vertex) then
+			local current_level = sim:level_name(gg_vertex_level_id(vertex))
+			local changed_level = current_level ~= self.level_name
+			SendScriptCallback("squad_on_after_game_vertex_change", self, self.last_gvid, vertex, changed_level)
+			self.last_gvid = vertex
+
+			if changed_level then
+				SendScriptCallback("squad_on_after_level_change", self, self.level_name, current_level)
+				self.level_name = current_level
+			end
+		end
+	end
 	--alun_utils.debug_write("sim_squad_scripted:update END 2")
 end
 
@@ -381,7 +397,7 @@ function sim_squad_scripted:remove_squad()
 			if (smart_id and smart_id ~= alife_const.invalid_object_id) then
 				local smart = alife_object(smart_id)
 				if smart ~= nil then
-					smart:unregister_npc(self)
+					smart:unregister_npc(se_obj)
 				end
 			end
 			self:unregister_member(id)
@@ -403,7 +419,7 @@ function sim_squad_scripted:remove_npc(npc_id)
 		if smart_id ~= alife_const.invalid_object_id then
 			local smart = alife_object(smart_id)
 			if smart ~= nil then
-				smart:unregister_npc(self)
+				smart:unregister_npc(se_obj)
 			end
 		end
 	
@@ -922,15 +938,21 @@ end
 function sim_squad_scripted:on_register()
 	--alun_utils.debug_write( strformat("%s:on_register start",self:name()) )
 	cse_alife_online_offline_group.on_register( self )
+	___ixr_engine_callbacks.server_entity_on_register(self, "sim_squad_scripted")
 	story_objects.check_spawn_ini_for_story_id(self)
 	sim_board.get_sim_board().squads[self.id] = self
 	simulation_objects.get_sim_obj_registry():register(self)
-	SendScriptCallback("squad_on_register",self)
+	if ___ixr_engine_callbacks.server_signals_ready() then
+		SendScriptCallback("squad_on_register", self)
+	end
 	--alun_utils.debug_write( strformat("%s:on_register end",self:name()) )
 end
 function sim_squad_scripted:on_unregister()
+	___ixr_engine_callbacks.server_entity_on_unregister(self, "sim_squad_scripted")
 	--alun_utils.debug_write("sim_squad_scripted:on_unregister")
-	SendScriptCallback("squad_on_unregister",self)
+	if ___ixr_engine_callbacks.server_signals_ready() then
+		SendScriptCallback("squad_on_unregister", self)
+	end
 	unregister_story_object_by_id(self.id)
 	SIMBOARD.squads[self.id] = nil
 	SIMBOARD:assign_squad_to_smart(self, nil)

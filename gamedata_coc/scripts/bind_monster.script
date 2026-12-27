@@ -160,6 +160,12 @@ function generic_object_binder:waypoint_callback(obj, action_type, index)
 	end
 end
 
+local poltergeist_kinds = {
+	SM_POLTER_G = "poltergeist",
+	SM_PYRO_G = "pyrogeist",
+	SM_PSEUDO_G = "pseudogeist"
+}
+
 function generic_object_binder:death_callback(victim, who)
 	--alun_utils.debug_write(strformat("%s:death_callback killer=%s",victim and victim:name(),who and who:name()))
 	local id = self.object:id()
@@ -170,8 +176,9 @@ function generic_object_binder:death_callback(victim, who)
 	-- This is necessary because hit callback is not triggered if it takes a single blow to kill npc
 	self:hit_callback(victim, 1, vector():set(0,0,0), who, "from_death_callback")
 
+	local killed_by_actor = who and db.actor and who:id() == db.actor:id()
 	if (who) then
-		if (who:id() == db.actor:id()) then
+		if killed_by_actor then
 			xr_statistic.inc_counter("killed_monsters")
 		elseif (IsStalker(who) and who:alive()) then
 			local se_who = alife_object(who:id())
@@ -200,6 +207,14 @@ function generic_object_binder:death_callback(victim, who)
 	victim:set_callback(callback.sound,nil)
 	
 	if (victim:clsid() == clsid.poltergeist_s) then
+		if killed_by_actor then
+			local kind = system_ini():r_string_ex(victim:section(), "kind")
+			local name = poltergeist_kinds[kind]
+			if name then
+				SendScriptCallback("actor_on_interaction", "mutants", nil, name)
+			end
+		end
+
 		local se_obj = alife_object(id)
 		if (se_obj) then
 			--alife():release(se_obj, true)
@@ -210,7 +225,7 @@ function generic_object_binder:death_callback(victim, who)
 		-- Alundaio
 		SendScriptCallback("monster_on_death_callback",victim,who)
 		self.st.death_time = game.get_game_time()
-		self.st.death_by_id = who:id()
+		self.st.death_by_id = who and who:id()
 		-- End Alundaio
 	end
 end
@@ -221,7 +236,7 @@ function generic_object_binder:hit_callback(obj, amount, local_direction, who, b
 		return
 	end
 
-	if(who:id()==db.actor:id()) then
+	if who and db.actor and who:id() == db.actor:id() then
 		xr_statistic.set_best_weapon(amount)
 	end
 

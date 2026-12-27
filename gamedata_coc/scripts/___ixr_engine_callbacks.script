@@ -38,6 +38,24 @@ function CActor__BeforeHitCallback(actor, shit, bone_id)
 	return flags.ret_value
 end
 
+-- Looking up a module before IXR starts would initialize the framework from an ALife callback.
+function server_signals_ready()
+	local framework = rawget(_G, "ixr_framework")
+	return framework and framework.is_initialized() and IsModuleLoaded("ixr_signals")
+end
+
+function server_entity_on_register(entity, class_name)
+	if server_signals_ready() then
+		SendScriptCallback("server_entity_on_register", entity, class_name)
+	end
+end
+
+function server_entity_on_unregister(entity, class_name)
+	if server_signals_ready() then
+		SendScriptCallback("server_entity_on_unregister", entity, class_name)
+	end
+end
+
 -- called in CSE_ALifeDynamicObject::on_unregister()
 -- good place to remove ids from persistent tables
 function CSE_ALifeDynamicObject_on_unregister(id)

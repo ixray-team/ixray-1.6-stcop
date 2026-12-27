@@ -631,10 +631,8 @@ end
 
 
 function gulag_state(actor, npc, p)
-	if xr_gulag.getGulagState(p[1]) == p[2] then
-		return true
-	end
-	return false
+	local smart = p and p[1] and xr_gulag.get_gulag(p[1])
+	return smart and smart.state ~= nil and tostring(smart.state) == tostring(p[2]) or false
 end
 
 function npc_community(actor, npc, p)

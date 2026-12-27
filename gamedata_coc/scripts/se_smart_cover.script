@@ -16,11 +16,7 @@ end
 function se_smart_cover:STATE_Write (packet)
 	cse_smart_cover.STATE_Write (self, packet)
 	packet:w_stringZ(tostring(self.last_description))
-	local n = 0
-	for k,v in pairs (self.loopholes) do
-		n = n + 1
-	end
-	packet:w_u8(n)
+	packet:w_u8(ffx_table_utils.get_size(self.loopholes))
 	for k,v in pairs (self.loopholes) do
 		packet:w_stringZ(k)
 		packet:w_bool(v)
@@ -83,6 +79,7 @@ function se_smart_cover:on_before_register()
 end
 function se_smart_cover:on_register()
 	cse_smart_cover.on_register( self )
+	___ixr_engine_callbacks.server_entity_on_register(self, "se_smart_cover")
 	story_objects.check_spawn_ini_for_story_id(self)
 	local level_id = gg_vertex_level_id(self.m_game_vertex_id)
 	if registered_smartcovers_by_lv_id[level_id] == nil then
@@ -96,6 +93,7 @@ function se_smart_cover:on_register()
 --	printf("smart_cover [%s] is registered lvlid [%s] lvid[%s]", self:name(), tostring(level_id), tostring(self.m_level_vertex_id))
 end
 function se_smart_cover:on_unregister()
+	___ixr_engine_callbacks.server_entity_on_unregister(self, "se_smart_cover")
 	unregister_story_object_by_id(self.id)
 	local name = self.dynamic_name or self:name()
 	registered_smartcovers[name] = nil

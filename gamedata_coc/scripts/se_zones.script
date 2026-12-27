@@ -6,7 +6,13 @@ function se_zone_anom:__init (section) super (section)
 end
 function se_zone_anom:on_register()
 	cse_anomalous_zone.on_register(self)
+	___ixr_engine_callbacks.server_entity_on_register(self, "se_zone_anom")
 	story_objects.check_spawn_ini_for_story_id(self)
+end
+
+function se_zone_anom:on_unregister()
+	___ixr_engine_callbacks.server_entity_on_unregister(self, "se_zone_anom")
+	cse_anomalous_zone.on_unregister(self)
 end
 function se_zone_anom:update()
 	cse_anomalous_zone.update(self)
@@ -27,7 +33,13 @@ function se_zone_torrid:__init (section) super (section)
 end
 function se_zone_torrid:on_register()
 	cse_torrid_zone.on_register(self)
+	___ixr_engine_callbacks.server_entity_on_register(self, "se_zone_torrid")
 	story_objects.check_spawn_ini_for_story_id(self)
+end
+
+function se_zone_torrid:on_unregister()
+	___ixr_engine_callbacks.server_entity_on_unregister(self, "se_zone_torrid")
+	cse_torrid_zone.on_unregister(self)
 end
 function se_zone_torrid:update()
 	cse_torrid_zone.update(self)
@@ -49,7 +61,13 @@ function se_zone_visual:__init (section) super (section)
 end
 function se_zone_visual:on_register()
 	cse_zone_visual.on_register(self)
+	___ixr_engine_callbacks.server_entity_on_register(self, "se_zone_visual")
 	story_objects.check_spawn_ini_for_story_id(self)
+end
+
+function se_zone_visual:on_unregister()
+	___ixr_engine_callbacks.server_entity_on_unregister(self, "se_zone_visual")
+	cse_zone_visual.on_unregister(self)
 end
 function se_zone_visual:update()
 	cse_zone_visual.update(self)
@@ -73,6 +91,7 @@ end
 local sr_teleport_ini = ini_file("sr_teleport_sections.ltx")
 function se_restrictor:on_register()
 	cse_alife_space_restrictor.on_register(self)
+	___ixr_engine_callbacks.server_entity_on_register(self, "se_restrictor")
 	-- Проверяем кастомдату обьекта на наличие стори айди.
 	story_objects.check_spawn_ini_for_story_id(self)
 	-- Alundaio
@@ -96,6 +115,11 @@ function se_restrictor:on_register()
 		end
 	end
 	-- Alundaio
+end
+
+function se_restrictor:on_unregister()
+	___ixr_engine_callbacks.server_entity_on_unregister(self, "se_restrictor")
+	cse_alife_space_restrictor.on_unregister(self)
 end
 
 function se_restrictor:switch_online()
