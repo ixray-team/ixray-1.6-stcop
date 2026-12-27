@@ -2385,7 +2385,7 @@ void CActor::UpdateCL()
 			psHUD_Flags.set( HUD_CROSSHAIR_RT2, B );
 			psHUD_Flags.set( HUD_DRAW_RT,		pWeapon->show_indicators() );
 			Device.hudViewportData.renderZoomFactor = pWeapon->GetZoomFactor();
-			Device.hudViewportData.renderZoomRotateFactor = pWeapon->GetAimFactor() * (1.0f - pWeapon->GetAltAimFactor());
+			Device.hudViewportData.renderZoomRotateFactor = pWeapon->GetAimFactor() * (1.0f - pWeapon->GetAltAimFactor()) * pWeapon->GetLensFactor();
 			Device.hudViewportData.isRenderActive = !pWeapon->IsGrenadeMode() && pWeapon->IsScopeAttached() && Device.hudViewportData.renderZoomRotateFactor > 0.0f && pWeapon->GetZoomFactor() > 0.0f;
 			Device.hudViewportData.ActorWeaponCondition = pWeapon->GetCondition();
 			const TScopeBrightness* Brightness = pWeapon->ScopeComponent<TScopeBrightness>();

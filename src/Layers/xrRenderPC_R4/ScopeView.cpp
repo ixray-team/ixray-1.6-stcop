@@ -51,6 +51,24 @@ bool CScopeView::Prepare()
 	HistoryValid = Continuous && Scale == Camera.GetScale();
 	Camera.Build(Device.ScopeView.GetFOV(), LensRect, Scale);
 	Device.ScopeView.PublishViewProjection(Camera.GetViewProjection(), Device.dwFrame);
+
+	const float HudClip = Device.ScopeView.GetHudClip();
+	HudNear = HudClip > 0.0f ? Lens.Depth().value_or(-HudClip) + HudClip : 0.0f;
+	if (HudNear > 0.0f)
+	{
+		Fmatrix Project = Camera.GetProject();
+		const float Near = -Project._43 / Project._33;
+		const float Far = Project._33 * Near / (Project._33 - 1.0f);
+		Project._33 = Far / (Far - HudNear);
+		Project._43 = -HudNear * Project._33;
+
+		const float Ratio = Device.mProject_hud._11 / Device.mProject._11;
+		Fmatrix Scale;
+		Scale.scale(Ratio, Ratio, 1.0f);
+		HudProject.mul(Project, Scale);
+		HudSortedProject.mul(Camera.GetProject(), Scale);
+		HudInverseProject.invert44(HudProject);
+	}
 	return true;
 }
 
@@ -83,7 +101,8 @@ void CScopeView::Render(CRender& Renderer)
 	CScopePasses& Passes = Renderer.Target->ScopePasses;
 
 	{
-		const CScopeCameraOverride CameraOverride(Camera, HistoryValid ? ProjectOld : Camera.GetProject());
+		ProjectOldUsed = HistoryValid ? ProjectOld : Camera.GetProject();
+		const CScopeCameraOverride CameraOverride(Camera, ProjectOldUsed);
 		SetupHistoryRect(HistoryValid);
 
 		Rendering = true;
@@ -99,6 +118,24 @@ void CScopeView::Render(CRender& Renderer)
 	ProjectOld = Camera.GetProject();
 	LastFrame = Device.dwFrame;
 	HistoryValid = true;
+}
+
+void CScopeView::RenderHud(CRender& Renderer)
+{
+	Renderer.r_dsgraph_render_scope_hud(Device.mView_hud, HudProject);
+	RCache.set_xform_view(Device.mView);
+	RCache.set_xform_project(Camera.GetProject());
+	RCache.set_xform_view_old(Device.mView_old);
+	RCache.set_xform_project_old(ProjectOldUsed);
+}
+
+void CScopeView::RenderSortedHud(CRender& Renderer)
+{
+	Renderer.r_dsgraph_render_scope_hud_sorted(Device.mView_hud, HudSortedProject);
+	RCache.set_xform_view(Device.mView);
+	RCache.set_xform_project(Camera.GetProject());
+	RCache.set_xform_view_old(Device.mView_old);
+	RCache.set_xform_project_old(ProjectOldUsed);
 }
 
 void CScopeView::Reset()

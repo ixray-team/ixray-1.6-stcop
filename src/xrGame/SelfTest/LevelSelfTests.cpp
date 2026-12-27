@@ -194,11 +194,11 @@ SELFTEST(scope_view_frame_lifetime, false)
 {
 	CScopeViewState State;
 	constexpr u32 Frame = 42;
-	State.RequestView(15.0f, 1.0f, Frame);
+	State.RequestView(15.0f, 1.0f, 0.0f, Frame);
 	SELFTEST_CHECK(!State.IsViewRequested(Frame), "Unsupported renderer accepted a view");
 
 	State.SetSupported(true);
-	State.RequestView(15.0f, 0.75f, Frame);
+	State.RequestView(15.0f, 0.75f, 0.0f, Frame);
 	SELFTEST_CHECK(State.IsViewRequested(Frame) && State.GetFOV() == 15.0f && State.GetBlur(Frame) == 0.75f, "Lost current scope request");
 	SELFTEST_CHECK(!State.GetViewProjection(Frame) && !State.GetHudTransform(Frame), "Unpublished transforms are visible");
 
@@ -209,7 +209,7 @@ SELFTEST(scope_view_frame_lifetime, false)
 	SELFTEST_CHECK(State.GetHudTransform(Frame) && State.GetViewProjection(Frame), "Missing current transforms");
 	SELFTEST_CHECK(!State.IsViewRequested(Frame + 1) && State.GetBlur(Frame + 1) == 0.0f, "Request survived an idle frame");
 
-	State.RequestView(20.0f, 1.0f, Frame + 1);
+	State.RequestView(20.0f, 1.0f, 0.0f, Frame + 1);
 	SELFTEST_CHECK(!State.GetViewProjection(Frame + 1) && !State.GetHudTransform(Frame + 1), "Stale transforms crossed frame boundary");
 	State.Enabled = false;
 	SELFTEST_CHECK(!State.IsViewRequested(Frame + 1) && State.GetBlur(Frame + 1) == 0.0f, "Disabled view still active");
@@ -217,7 +217,7 @@ SELFTEST(scope_view_frame_lifetime, false)
 	State.SetSupported(false);
 	State.SetSupported(true);
 	SELFTEST_CHECK(!State.IsViewRequested(Frame + 1), "Renderer reset revived an old request");
-	State.RequestView(15.0f, 0.0f, Frame + 1);
+	State.RequestView(15.0f, 0.0f, 0.0f, Frame + 1);
 	SELFTEST_CHECK(!State.IsViewRequested(Frame + 1), "Invisible lens requested another scene");
 	return true;
 }

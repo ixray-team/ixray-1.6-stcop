@@ -4221,7 +4221,9 @@ bool CWeapon::Allow3DScopes() const
 
 bool CWeapon::UseScopePictureInPicture() const
 {
-	return Allow3DScopes() && ScopePictureInPicture && Device.ScopeView.IsAvailable() && g_pGameLevel != nullptr && !g_pGameLevel->IsParallel();
+	const PIItem Sight = ActiveSightAttachment();
+	const bool SightPiP = Sight == nullptr || Sight == static_cast<const CInventoryItem*>(this) ? ScopePictureInPicture : pSettings->read_if_exists<bool>(Sight->object().cNameSect(), "scope_pip", false);
+	return Allow3DScopes() && SightPiP && Device.ScopeView.IsAvailable() && g_pGameLevel != nullptr && !g_pGameLevel->IsParallel();
 }
 
 bool CWeapon::UseScopeTexture()
@@ -4613,6 +4615,9 @@ void CWeapon::UpdateHudAdditonal(Fmatrix& trans)
 	}
 
 	clamp(m_fSafeModeRotationFactor, 0.0f, 1.0f);
+
+	m_zoom_params.m_fLensFactor += IsLensedScopeInstalled() ? factor : -factor;
+	clamp(m_zoom_params.m_fLensFactor, 0.0f, 1.0f);
 
 	if (IsAltZoomed() && IsZoomed() && !IsGrenadeMode())
 	{
@@ -6033,6 +6038,13 @@ float CWeapon::GetLensFOV() const
 {
 	const TScopeLensZoom* Lens = ScopeComponent<TScopeLensZoom>();
 	return Lens ? Lens->GetFOV() : g_fov;
+}
+
+float CWeapon::GetLensHudClip() const
+{
+	const PIItem Sight = ActiveSightAttachment();
+	const shared_str Section = Sight ? Sight->object().cNameSect() : cNameSect();
+	return pSettings->read_if_exists<float>(Section, "scope_pip_hud_clip", 0.2f);
 }
 
 void CWeapon::UpdateZoomCrosshairUI()
