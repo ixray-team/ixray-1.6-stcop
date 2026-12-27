@@ -41,7 +41,7 @@ end
 -- called in CSE_ALifeDynamicObject::on_unregister()
 -- good place to remove ids from persistent tables
 function CSE_ALifeDynamicObject_on_unregister(id)
-
+	SendScriptCallback("on_alife_object_unregister", id)
 end
 
 function CALifeUpdateManager__on_before_change_level(packet)

@@ -838,17 +838,17 @@ function load_ctime(obj, varname)
 	return db.storage[id].pstor_ctime and db.storage[id].pstor_ctime[varname] or nil
 end
 
-function se_obj_save_var(id,name,varname,val)
-	local m_data = alife_storage_manager.get_state()
-	if (m_data.se_object[id]) then
-		m_data.se_object[id][varname] = val 
+function se_obj_save_var(id, name, varname, val)
+	local state = alife_storage_manager.find_se_obj_state(id, name)
+	if state then
+		state[varname] = val
 	end
 end
 
-function se_obj_load_var(id,name,varname)
-	local m_data = alife_storage_manager.get_state()
-	if (m_data.se_object[id]) then
-		return m_data.se_object[id][varname]
+function se_obj_load_var(id, name, varname)
+	local state = alife_storage_manager.find_se_obj_state(id, name)
+	if state then
+		return state[varname]
 	end
 end
 
