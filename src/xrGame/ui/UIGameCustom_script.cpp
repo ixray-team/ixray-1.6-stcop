@@ -1,12 +1,57 @@
 #include "StdAfx.h"
 #include "pch_script.h"
 #include "UIGameCustom.h"
+#include "UITalkWnd.h"
+#include "UITalkDialogWnd.h"
 #include "Level.h"
 #include "../../xrUI/Widgets/UIStatic.h"
 #include "../../xrUI/Widgets/UIDialogHolder.h"
 #include "../../xrUI/Widgets/UIDialogWnd.h"
 
 using namespace luabind;
+
+namespace
+{
+	CUIQuestionItem* AutotestQuestion(CUIGameCustom* Hud, u32 Index)
+	{
+		if (!Core.ParamsData.test(ECoreParams::autotest) || !Hud || !Hud->TalkMenu)
+		{
+			return nullptr;
+		}
+
+		CUITalkWnd* Talk = Hud->TalkMenu;
+		if (Hud->TopInputReceiver() != Talk || !Talk->IsShown() || !Talk->AreQuestionsReady() || !Talk->UITalkDialogWnd)
+		{
+			return nullptr;
+		}
+
+		return Talk->UITalkDialogWnd->GetQuestionAt(Index);
+	}
+
+	const char* AutotestQuestionId(CUIGameCustom* Hud, u32 Index)
+	{
+		CUIQuestionItem* Question = AutotestQuestion(Hud, Index);
+		return Question ? Question->m_s_value.c_str() : nullptr;
+	}
+
+	const char* AutotestQuestionText(CUIGameCustom* Hud, u32 Index)
+	{
+		CUIQuestionItem* Question = AutotestQuestion(Hud, Index);
+		return Question ? Question->m_text->TextItemControl()->GetText() : nullptr;
+	}
+
+	bool AutotestSelectQuestion(CUIGameCustom* Hud, u32 Index, const char* ExpectedId)
+	{
+		CUIQuestionItem* Question = AutotestQuestion(Hud, Index);
+		if (!Question || !ExpectedId || Question->m_s_value != ExpectedId || !Question->IsEnabled() || !Question->m_text->IsEnabled())
+		{
+			return false;
+		}
+
+		Question->OnTextClicked(Question->m_text, nullptr);
+		return true;
+	}
+}
 
 CUIGameCustom* get_hud(){
 	return CurrentGameUI();
@@ -150,6 +195,9 @@ void CUIGameCustom::script_register(lua_State *L)
 
 			class_<CUIGameCustom, CDialogHolder>("CUIGameCustom")
 			.def("TopInputReceiver", 		&CUIGameCustom::TopInputReceiver)
+			.def("AutotestQuestionId", &AutotestQuestionId)
+			.def("AutotestQuestionText", &AutotestQuestionText)
+			.def("AutotestSelectQuestion", &AutotestSelectQuestion)
 			.def("SetMainInputReceiver",	&CUIGameCustom::SetMainInputReceiver)
 			.def("AddDialogToRender",		&CUIGameCustom::AddDialogToRender)
 			.def("RemoveDialogToRender",	&CUIGameCustom::RemoveDialogToRender)

@@ -86,6 +86,7 @@ public:
 	void				ResetQuestionSelection();
 	void				UpdateQuestionSelection();
 	bool				HasQuestionWithID(shared_str questionID);
+	CUIQuestionItem* GetQuestionAt(u32 Index) const;
 	void				ScrollSelectionIntoView();
 	void				ScrollLogUp();
 	void				ScrollLogDown();

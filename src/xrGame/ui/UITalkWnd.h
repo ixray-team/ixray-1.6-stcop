@@ -45,6 +45,7 @@ public:
 
 	void				UpdateQuestions			();
 	void				NeedUpdateQuestions		();
+	bool AreQuestionsReady() const { return !m_bNeedToUpdateQuestions; }
 	bool				IsActiveTalkUi			();
 	void				InitOthersStartDialog	();
 	virtual bool		OnKeyboardAction				(int dik, EUIMessages keyboard_action);

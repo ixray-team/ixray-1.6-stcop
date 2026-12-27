@@ -640,6 +640,22 @@ CUIQuestionItem*	CUITalkDialogWnd::GetQuestionItemByID(shared_str questionID)
 	return NULL;
 }
 
+CUIQuestionItem* CUITalkDialogWnd::GetQuestionAt(u32 Index) const
+{
+	if (!UIQuestionsList)
+	{
+		return nullptr;
+	}
+
+	const auto& Questions = UIQuestionsList->Items();
+	if (Index >= Questions.size())
+	{
+		return nullptr;
+	}
+
+	return static_cast<CUIQuestionItem*>(*std::next(Questions.begin(), Index));
+}
+
 bool CUITalkDialogWnd::HasQuestionWithID(shared_str questionID)
 {
 	return GetQuestionItemByID(questionID) != NULL;
