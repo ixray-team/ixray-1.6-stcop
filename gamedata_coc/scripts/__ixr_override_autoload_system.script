@@ -11,6 +11,10 @@ function configure(_ref_ixr_autoloader)
 
 	-- single ignore by file names
 	-- Игнорирование файлов скриптов из системы поиска автозагрузчика коллбеков
+	-- scripts.db still contains the old AXR decay and scope handlers.
+	_ref_ixr_autoloader.ignore_script("artefact_degradation")
+	_ref_ixr_autoloader.ignore_script("dxr_scopes")
+	_ref_ixr_autoloader.ignore_script("axr_*")
 	_ref_ixr_autoloader.ignore_script("bind_*")
 	_ref_ixr_autoloader.ignore_script("smart_*")
 	_ref_ixr_autoloader.ignore_script("level_weathers")
