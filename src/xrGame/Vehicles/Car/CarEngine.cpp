@@ -319,9 +319,22 @@ void CCar::UpdatePower()
 
 			if (AllowDownshift && m_current_rpm < m_gear_ratious[CurrentTransmission()][1])
 				TransmissionDown();
-			if (AllowUpshift && m_current_rpm > m_gear_ratious[CurrentTransmission()][2] &&
-				GetSpeedKmH() > m_gear_ratious[CurrentTransmission()][3])
-				TransmissionUp();
+			if (AllowUpshift && m_current_rpm > m_gear_ratious[CurrentTransmission()][2])
+			{
+				// The smallest driven wheel reaches the target RPM at the lowest road speed.
+				float RadiusFactor = 1.f;
+				for (const auto& WheelDrive : m_driving_wheels)
+				{
+					if (WheelDrive.pwheel->IsBroken())
+					{
+						RadiusFactor = std::min(RadiusFactor, WheelDrive.pwheel->broken_radius_factor);
+					}
+				}
+				if (GetSpeedKmH() > m_gear_ratious[CurrentTransmission()][3] * RadiusFactor)
+				{
+					TransmissionUp();
+				}
+			}
 		};
 
 		if (brp)

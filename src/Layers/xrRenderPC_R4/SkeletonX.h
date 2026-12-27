@@ -203,6 +203,7 @@ public:
 	ref_smem<u16> BonesUsed; // actual bones which have influence on vertices
 	ref_smem<u16> m_Indices; //	Index buffer replica
 	ref_smem<WindowLighting::BoneBounds> WindowBounds;
+	Fbox DryGlass{};
 	void BuildWindowBounds();
 
 	u16 RenderMode = RM_SKINNING_SOFT;
@@ -210,6 +211,7 @@ public:
 	bool progressive_mesh = false;
 	bool visible = true;
 	float EmissiveScale = 1.0f;
+	bool TireSkinning = false;
 	// render-mode specifics
 	union {
 		struct {			// soft-skinning only

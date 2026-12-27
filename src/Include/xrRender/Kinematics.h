@@ -140,6 +140,32 @@ virtual	const IBoneData&		_BCL	GetBoneData(u16 bone_id) const = 0;
 	virtual ShaderSwitchResult BindSurfaceShaderSwitch(const shared_str& Source, const shared_str& Target, float EmissiveScale = 1.0f) { return ShaderSwitchResult::Unsupported; }
 	virtual void SetSurfaceShaderSwitch(bool Enabled) {}
 	virtual void ClearSurfaceShaderSwitch() {}
+
+	// Tire geometry is in the model's bind pose.
+	struct TireShape
+	{
+		Fvector Center;
+		Fvector Axis;
+		float HalfWidth;
+		float RimRadius;
+		float BulgeFactor;
+	};
+	// World planes point into the tread. dot(Normal, P) = PlaneOffset.
+	// An unused plane has a zero normal. Publish both in one physics step.
+	struct TirePlane
+	{
+		Fvector Normal{};
+		float PlaneOffset = 0.f;
+	};
+	struct TireContacts
+	{
+		u32 Generation = 0;
+		TirePlane Planes[2]{};
+	};
+	// A successful binding exposes a renderer-owned counter valid for the
+	// lifetime of the model. Zero suspends collection, including on parked cars.
+	virtual const xr_atomic_u32* BindTire(u16 Bone, const TireShape& Shape) { return nullptr; }
+	virtual void SetTireContacts(u16 Bone, const TireContacts& Contacts) {}
 };
 
 IC IKinematics* PKinematics (IRenderVisual* V) { return V?V->dcast_PKinematics():0;}

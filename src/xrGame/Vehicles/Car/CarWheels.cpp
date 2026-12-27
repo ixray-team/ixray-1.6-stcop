@@ -93,6 +93,80 @@ CCar::SWheel::SWheelCollisionParams::SWheelCollisionParams()
 		pwheel = NULL;
 }
 
+namespace
+{
+	int SelectTirePlane(const IKinematics::TireContacts& Contacts, const float (&Depths)[2],
+		const Fvector& Axis, const Fvector& Normal, float Depth)
+	{
+		// Accept the tread against a curb, but not the end cap rubbing along a wall.
+		if (!(Normal.y >= -0.05f && std::abs(Axis.dotproduct(Normal)) < 0.8f && Depth >= 0.f && std::isfinite(Depth)))
+		{
+			return -1;
+		}
+
+		// Group triangles within 15 degrees. Only the deepest point defines each plane.
+		constexpr float SameFace = 0.9659258f;
+		const Fvector& First = Contacts.Planes[0].Normal;
+		const Fvector& Second = Contacts.Planes[1].Normal;
+		const float A = First.dotproduct(Normal);
+		const float B = Second.dotproduct(Normal);
+		if (std::max(A, B) >= SameFace)
+		{
+			const int Slot = A >= B ? 0 : 1;
+			return Depth > Depths[Slot] ? Slot : -1;
+		}
+		if (Depths[0] < 0.f)
+		{
+			return 0;
+		}
+		if (Depths[1] < 0.f)
+		{
+			return 1;
+		}
+
+		// Retain the most upright support and the deepest remaining obstacle.
+		if (Normal.y > First.y)
+		{
+			return Depths[0] < Depths[1] ? 0 : 1;
+		}
+		return Depth > Depths[1] ? 1 : -1;
+	}
+}
+
+void CCar::SWheel::RecordTireContact(u64 Step, u32 Generation, const Fvector& Normal, float Depth)
+{
+	if (Tire.Step != Step || Tire.Contacts.Generation != Generation)
+	{
+		Tire.Step = Step;
+		Tire.Contacts = { Generation };
+		Tire.Depth[0] = Tire.Depth[1] = -1.f;
+		collision_element->XFORM().transform_dir(Tire.Axis, Tire.LocalAxis);
+	}
+
+	const int Slot = SelectTirePlane(Tire.Contacts, Tire.Depth, Tire.Axis, Normal, Depth);
+	if (Slot < 0)
+	{
+		return;
+	}
+
+	// The reported point may lie on either shape. Reconstruct the plane from
+	// the cylinder support before the solver moves the wheel.
+	float Low, High;
+	collision_element->get_Extensions(Normal, 0.f, Low, High);
+	if (!(Low < High && std::isfinite(Low + Depth)))
+	{
+		return;
+	}
+	auto& Planes = Tire.Contacts.Planes;
+	Planes[Slot] = { Normal, Low + Depth };
+	Tire.Depth[Slot] = Depth;
+	if (Planes[1].Normal.y > Planes[0].Normal.y && Tire.Depth[1] >= 0.f)
+	{
+		std::swap(Planes[0], Planes[1]);
+		std::swap(Tire.Depth[0], Tire.Depth[1]);
+	}
+}
+
 #ifndef IXRAY_PHYSICS_BOX3D
 namespace
 {
@@ -152,6 +226,34 @@ namespace
 #if defined(IXRAY_UNIT_TEST) && !defined(IXRAY_PHYSICS_BOX3D)
 bool ValidateWheelContactForTest()
 {
+	const Fvector Axle(1.f, 0.f, 0.f);
+	const Fvector Road(0.f, 1.f, 0.f);
+	const Fvector Edge(0.f, 0.8f, -0.6f);
+	const Fvector Wall(0.f, 0.f, -1.f);
+	IKinematics::TireContacts Contacts{};
+	float Depths[2] = { -1.f, -1.f };
+	auto Select = [&](const Fvector& Normal, float Depth)
+	{
+		return SelectTirePlane(Contacts, Depths, Axle, Normal, Depth);
+	};
+	if (Select(Road, 0.02f) != 0 || Select(Wall, 0.01f) != 0 || Select(Axle, 0.1f) != -1)
+	{
+		return false;
+	}
+	Contacts.Planes[0].Normal = Road;
+	Depths[0] = 0.02f;
+	if (Select(Edge, 0.01f) != 1 || Select(Wall, 0.01f) != 1 ||
+		Select({ 0.f, 0.995f, -0.099875f }, 0.01f) != -1 || Select(Road, 0.03f) != 0)
+	{
+		return false;
+	}
+	Contacts.Planes[1].Normal = Edge;
+	Depths[1] = 0.01f;
+	if (Select(Wall, 0.03f) != 1 || Select(Edge, 0.005f) != -1 || Select(Road, -0.01f) != -1)
+	{
+		return false;
+	}
+
 	const float Partial = LockedWheelGrip(20.f, 16.f, 1.f, 0.2f);
 	if (!(Partial > 0.70f && Partial < 0.72f) ||
 		std::abs(LockedWheelGrip(20.f, 0.f, 1.f, 0.4f) - 0.4f) > 1.e-5f ||
@@ -362,10 +464,21 @@ IC void CCar::SWheel::applywheelCollisionParams(bool OwnerIsFirst,bool& do_colid
 			cp.last_contact_time = Device.dwTimeGlobal;
 			cp.traction = true;
 
-			// Grass is stamped only from the real ground contacts. Keep the
-			// average contact point of the current physics step; wall/water
-			// contacts are ignored.
+			// A curb can deform the tread without being ground for tracks or grass.
 			const Fvector& ContactNormal = cphc.GetNormal();
+			if (LevelContact && !LiquidSurface && do_colide && ContactNormalValid && cp.pwheel->collision_element)
+			{
+				if (const u32 Generation = cp.pwheel->Tire.GetGeneration())
+				{
+					Fvector Support = contact_normal;
+					if (!OwnerIsFirst)
+					{
+						Support.invert();
+					}
+					cp.pwheel->RecordTireContact(physics_world()->StepsNum(), Generation, Support, cphc.GetDepth());
+				}
+			}
+
 			const bool GroundContact = LevelContact && !LiquidSurface && fabsf(ContactNormal.y) >= 0.25f;
 			if (GroundContact)
 			{
@@ -552,11 +665,47 @@ void CCar::SWheel::Init()
 	WheelFlags.set(eWheelType::wheel, TRUE);
 
 	UpdateWheelSize();
+	BindTireDeformation();
 	UpdateAxisPlay();
 	joint->GetJointSDfactors(spring_factor_default, damping_factor_default);
 	spring_last = spring_factor_default;
 	damping_last = damping_factor_default;
 	spring_damping_scale = 1.f;
+}
+
+void CCar::SWheel::BindTireDeformation()
+{
+	Tire.ContactGeneration = nullptr;
+	if (!Tire.Configured)
+	{
+		return;
+	}
+	IKinematics* Model = PKinematics(car->Visual());
+	if (!Model || !(collision_radius > EPS) || !std::isfinite(collision_radius) || bone_id >= car->bones_bind_forms.size())
+	{
+		return;
+	}
+
+	const auto& Shape = Model->GetBoneData(bone_id).get_shape();
+	if (Shape.type != SBoneShape::stCylinder)
+	{
+		return;
+	}
+	// The skinning matrix transforms bind-space vertices, including any visual axle tilt.
+	const Fmatrix& Bind = car->bones_bind_forms[bone_id];
+	IKinematics::TireShape Geometry;
+	Bind.transform_tiny(Geometry.Center, Shape.cylinder.m_center);
+	Bind.transform_dir(Geometry.Axis, Shape.cylinder.m_direction);
+	if (!safe_normalize(Geometry.Axis))
+	{
+		return;
+	}
+	Tire.LocalAxis = Shape.cylinder.m_direction;
+	Tire.LocalAxis.normalize_safe();
+	Geometry.HalfWidth = 0.5f * Shape.cylinder.m_height;
+	Geometry.RimRadius = collision_radius * Tire.RimFactor;
+	Geometry.BulgeFactor = Tire.BulgeFactor;
+	Tire.ContactGeneration = Model->BindTire(bone_id, Geometry);
 }
 
 void CCar::SWheel::Load(LPCSTR section)
@@ -572,6 +721,13 @@ void CCar::SWheel::Load(LPCSTR section)
 	suspension_inertia = 0.5f;
 	broken_radius_factor = 1.f;
 	broken_axis_play = 1.f;
+	Tire = {};
+	auto ReadTire = [&](const char* Section)
+	{
+		Tire.Configured = ini->read_if_exists<bool>(Section, "tire_deformation", Tire.Configured);
+		Tire.RimFactor = ini->read_if_exists<float>(Section, "tire_rim_radius_factor", Tire.RimFactor);
+		Tire.BulgeFactor = ini->read_if_exists<float>(Section, "tire_bulge_factor", Tire.BulgeFactor);
+	};
 	wheel_vel_factor = 1.f;
 	wheel_trq_factor = 1.f;
 	wheel_diff_power = 1.f;
@@ -579,6 +735,7 @@ void CCar::SWheel::Load(LPCSTR section)
 
 	if (ini->section_exist("wheels_params"))
 	{
+		ReadTire("wheels_params");
 		collision_params.damping_factor = ini->read_if_exists<float>("wheels_params", "damping_factor", collision_params.damping_factor);
 		collision_params.spring_factor = ini->read_if_exists<float>("wheels_params", "spring_factor", collision_params.spring_factor);
 		collision_params.mu_factor = ini->read_if_exists<float>("wheels_params", "friction_factor", collision_params.mu_factor);
@@ -594,6 +751,7 @@ void CCar::SWheel::Load(LPCSTR section)
 	}
 	if(ini->section_exist(section))
 	{
+		ReadTire(section);
 		collision_params.IndependentContactFactors = ini->read_if_exists<bool>(section, "independent_contact_factors", collision_params.IndependentContactFactors);
 		collision_params.damping_factor	=ini->read_if_exists<float>(section,"damping_factor",collision_params.damping_factor);
 		collision_params.spring_factor	=ini->read_if_exists<float>(section,"spring_factor",collision_params.spring_factor);
@@ -638,6 +796,12 @@ void CCar::SWheel::Load(LPCSTR section)
 	if (!std::isfinite(broken_radius_factor))
 		broken_radius_factor = 1.f;
 	clamp(broken_radius_factor, 0.1f, 1.f);
+	// A tire mesh can be larger than its collision cylinder.
+	if (!std::isfinite(Tire.RimFactor) || Tire.RimFactor < 0.f)
+	{
+		Tire.RimFactor = 0.55f;
+	}
+	Tire.BulgeFactor = std::isfinite(Tire.BulgeFactor) ? std::clamp(Tire.BulgeFactor, 0.f, 1.f) : 0.35f;
 	// Keep the free play small: larger values let the axle flip past its
 	// steering axis and destabilize the car.
 	if (!std::isfinite(broken_axis_play))

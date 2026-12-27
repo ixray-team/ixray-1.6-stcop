@@ -80,20 +80,47 @@ namespace CarCorpsePlacement
 		return Bounds;
 	}
 
-	static float ClipTravel(ALife::_OBJECT_ID CarID, const CEntityAlive& Victim, const Fmatrix& SweepToWorld, const Fmatrix& WorldToSweep, Fbox Body, float Distance)
+	enum class Segment
 	{
-		// In this frame travel is along +Z. The leading face sweeps a box, so
-		// clipping triangles gives the first contact even for thin or oblique walls.
-		constexpr float Skin = 0.01f;
-		const float Front = Body.max.z;
+		Forward,
+		Lift,
+		Settle
+	};
+
+	static float ClipTravel(ALife::_OBJECT_ID CarID, const CEntityAlive& Victim, const Fmatrix& SweepToWorld, const Fmatrix& WorldToSweep, Fbox Body, float Distance, Segment Step, bool LogClip = false)
+	{
+		// Keep the same oriented box for all three legs. Measure contacts along
+		// the signed travel axis, including the downward sweep at the destination.
+		constexpr float Skin = 0.03f;
+		const int Axis = Step == Segment::Forward ? 2 : 1;
+		const float Sign = Step == Segment::Settle ? -1.f : 1.f;
+		const float Front = Sign > 0.f ? Body.max[Axis] : -Body.min[Axis];
 		Fbox Corridor = Body;
-		Corridor.min.z = (Body.min.z + Front) * 0.5f;
-		Corridor.min.y += std::min(Skin, (Body.max.y - Body.min.y) * 0.25f);
-		Corridor.max.z = Front + Distance + Skin;
+		if (Step == Segment::Forward)
+		{
+			Corridor.min.z = (Body.min.z + Front) * 0.5f;
+			Corridor.min.y += std::min(0.01f, (Body.max.y - Body.min.y) * 0.25f);
+			Corridor.max.z = Front + Distance + Skin;
+		}
+		else if (Step == Segment::Lift)
+		{
+			Corridor.min.y = Body.max.y;
+			Corridor.max.y += Distance + Skin;
+		}
+		else
+		{
+			Corridor.max.y = Body.min.y;
+			Corridor.min.y -= Distance + Skin;
+		}
 		Fbox WorldBounds;
 		WorldBounds.xform(Corridor, SweepToWorld);
 
-		float Nearest = flt_max;
+		struct ContactDepth
+		{
+			int Axis;
+			float Sign;
+			float Nearest = flt_max;
+		} Depth{ Axis, Sign };
 		CDB::COLLIDER Collider;
 #ifdef IXRAY_TRACE
 		if (g_TraceRecorder.HasChannel(Trace::ChannelCpu))
@@ -118,7 +145,7 @@ namespace CarCorpsePlacement
 			}
 			// Resting on the floor or backing away from a surface already touching
 			// the body should not cancel horizontal travel. Ignore winding order.
-			if (Body.intersectTri(Points))
+			if (Step == Segment::Forward && Body.intersectTri(Points))
 			{
 				Fvector Normal, Center;
 				Normal.mknormal_non_normalized(Points[0], Points[1], Points[2]);
@@ -130,11 +157,12 @@ namespace CarCorpsePlacement
 			}
 			Corridor.FindContactsClipping(Points, [](const Fvector& Point, void* Context)
 			{
-				float& Depth = *static_cast<float*>(Context);
-				Depth = std::min(Depth, Point.z);
-			}, &Nearest);
+				auto& HitDepth = *static_cast<ContactDepth*>(Context);
+				HitDepth.Nearest = std::min(HitDepth.Nearest, HitDepth.Sign * Point[HitDepth.Axis]);
+			}, &Depth);
 		}
 
+		const float StaticNearest = Depth.Nearest;
 		// Dynamic obstacles use the bounds of each physical element (e.g. an open
 		// door). This is a read-only query; the car and the victim never block it.
 		xr_vector<ISpatialShared> Candidates;
@@ -169,11 +197,17 @@ namespace CarCorpsePlacement
 				Obstacle.setb(Center, Size.mul(0.5f));
 				if (Corridor.intersect(Obstacle))
 				{
-					Nearest = std::min(Nearest, Obstacle.min.z);
+					Depth.Nearest = std::min(Depth.Nearest, Sign > 0.f ? Obstacle.min[Axis] : -Obstacle.max[Axis]);
 				}
 			}
 		}
-		return std::clamp(Nearest - Front - Skin, 0.f, Distance);
+		const float Allowed = std::clamp(Depth.Nearest - Front - Skin, 0.f, Distance);
+		if (LogClip && rs_car_damage_debug && Allowed < Distance)
+		{
+			Msg("[car-ragdoll-clip] obj=%s obstacle=%s before=%.3f allowed=%.3f", Victim.cName().c_str(),
+				Depth.Nearest < StaticNearest ? "dynamic" : "static", Distance, Allowed);
+		}
+		return Allowed;
 	}
 }
 
@@ -261,36 +295,110 @@ CarCorpsePlacement::SPlacement CarCorpsePlacement::Calculate(const SRagdollImpac
 			Msg("[car-ragdoll-dir] obj=%s car_id=%u car_xz=(%.6f, %.6f) body_xz=(%.6f, %.6f) dir_xz=(%.6f, %.6f)", Victim.cName().c_str(), u32(Impact.SourceID), Impact.Center.x, Impact.Center.z, SweepToWorld.c.x, SweepToWorld.c.z, Direction.x, Direction.z);
 		}
 	}
-	float Distance = Impact.TravelDistance;
-	if (Distance <= 0.f || !std::isfinite(Distance) || !HasBounds)
+	const float Requested = Impact.TravelDistance;
+	if (Requested <= 0.f || !std::isfinite(Requested) || !HasBounds)
 	{
 		return Result;
 	}
-	// A large configured factor must not place any part of the pose beyond
-	// the level or produce an unbounded broad-phase query.
 	const Fbox& LevelBounds = Victim.OwningLevel().ObjectSpace.GetBoundingVolume();
-	for (int Axis : {0, 2})
+	const Fvector Original = Direction;
+	float BestDistance = 0.f;
+	float BestLift = 0.f;
+	float BestAngle = 0.f;
+	int Attempts = 0;
+	for (const float Angle : { 0.f, 12.f, -12.f, 25.f, -25.f })
 	{
-		if (Direction[Axis] > 0.f)
+		if (BestDistance >= Requested)
 		{
-			Distance = std::min(Distance, (LevelBounds.max[Axis] - Bounds.max[Axis]) / Direction[Axis]);
+			break;
 		}
-		else if (Direction[Axis] < 0.f)
+		const float Cos = std::cos(deg2rad(Angle));
+		const float Sin = std::sin(deg2rad(Angle));
+		Direction.set(Original.x * Cos + Original.z * Sin, 0.f, Original.z * Cos - Original.x * Sin);
+		SweepToWorld.i.set(Direction.z, 0.f, -Direction.x);
+
+		// Limit every candidate independently before querying the level.
+		float Distance = Requested;
+		for (int Axis : {0, 2})
 		{
-			Distance = std::min(Distance, (LevelBounds.min[Axis] - Bounds.min[Axis]) / Direction[Axis]);
+			if (Direction[Axis] > 0.f)
+			{
+				Distance = std::min(Distance, (LevelBounds.max[Axis] - Bounds.max[Axis]) / Direction[Axis]);
+			}
+			else if (Direction[Axis] < 0.f)
+			{
+				Distance = std::min(Distance, (LevelBounds.min[Axis] - Bounds.min[Axis]) / Direction[Axis]);
+			}
+		}
+		if (Distance <= BestDistance)
+		{
+			continue;
+		}
+
+		Fmatrix WorldToSweep;
+		WorldToSweep.invert(SweepToWorld);
+		Fmatrix ModelToSweep;
+		ModelToSweep.mul_43(WorldToSweep, Victim.XFORM());
+		const Fbox Body = PosedBounds(Pose, ModelToSweep);
+		const auto Clip = [&](const Fbox& Box, float Length, Segment Step, bool LogClip = false)
+		{
+			return ClipTravel(Impact.SourceID, Victim, SweepToWorld, WorldToSweep, Box, Length, Step, LogClip);
+		};
+
+		// Try the original path first. Only query headroom if it was blocked.
+		// Prefer longer travel; ties keep the smaller turn and then lower lift.
+		const auto TryPath = [&](float Lift)
+		{
+			Fbox Raised = Body;
+			Raised.min.y += Lift;
+			Raised.max.y += Lift;
+			++Attempts;
+			const float Travel = Clip(Raised, Distance, Segment::Forward, Attempts == 1);
+			if (Travel > BestDistance)
+			{
+				BestDistance = Travel;
+				BestLift = Lift;
+				BestAngle = Angle;
+				Result.Offset.mul(Direction, Travel);
+				if (Lift > 0.f)
+				{
+					// Lower only as far as the full footprint permits at the destination.
+					Raised.min.z += Travel;
+					Raised.max.z += Travel;
+					Result.Offset.y = Lift - Clip(Raised, Lift, Segment::Settle);
+				}
+				if (Impact.LaunchSpeed)
+				{
+					Result.LaunchVelocity = Fvector().mul(Direction, *Impact.LaunchSpeed);
+				}
+			}
+		};
+		TryPath(0.f);
+		constexpr float MaxLift = 0.5f;
+		const float Limit = std::min(MaxLift, LevelBounds.max.y - Bounds.max.y);
+		if (BestDistance >= Distance || Limit <= 0.f)
+		{
+			continue;
+		}
+		const float Headroom = Clip(Body, Limit, Segment::Lift);
+		if (Headroom <= 0.f)
+		{
+			continue;
+		}
+		for (const float Height : { 0.1f, 0.25f, MaxLift })
+		{
+			TryPath(std::min(Height, Headroom));
+			if (BestDistance >= Distance || Height >= Headroom)
+			{
+				break;
+			}
 		}
 	}
-	if (Distance <= 0.f)
+	if (rs_car_damage_debug)
 	{
-		return Result;
+		Msg("[car-ragdoll-path] obj=%s attempts=%d angle=%.1f lift=%.3f final_y=%.3f travel=%.3f",
+			Victim.cName().c_str(), Attempts, BestAngle, BestLift, Result.Offset.y, BestDistance);
 	}
-	SweepToWorld.i.set(Direction.z, 0.f, -Direction.x);
-	Fmatrix WorldToSweep;
-	WorldToSweep.invert(SweepToWorld);
-	Fmatrix ModelToSweep;
-	ModelToSweep.mul_43(WorldToSweep, Victim.XFORM());
-	const Fbox Body = PosedBounds(Pose, ModelToSweep);
-	Result.Offset.mul(Direction, ClipTravel(Impact.SourceID, Victim, SweepToWorld, WorldToSweep, Body, Distance));
 	return Result;
 }
 

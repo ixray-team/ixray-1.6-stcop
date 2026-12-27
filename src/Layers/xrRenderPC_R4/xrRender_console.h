@@ -304,6 +304,7 @@ enum
 	RFLAG_MT_SKELETONS = (1 << 22),
 	RFLAG_MT_MODEL_LOAD = (1 << 23),
 	R4FLAG_SCOPE_SCISSOR = (1 << 24),
+	R4FLAG_TIRE_DEFORMATION = (1 << 25),
 };
 
 // Registers the renderer console commands. The game calls it when the renderer is loaded;

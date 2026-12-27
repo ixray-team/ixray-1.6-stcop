@@ -17,6 +17,8 @@
 #include "ik/IKLimbsController.h"
 #include "Actor.h"
 #include "Vehicles/Car/CarCorpsePlacement.h"
+
+extern bool rs_car_damage_debug;
 #include "ai/stalker/ai_stalker.h"
 #include "imotion_position.h"
 #include "animation_movement_controller.h"
@@ -369,6 +371,7 @@ void CCharacterPhysicsSupport::KillHit(SHit& H)
 	Fvector velocity;
 	Fvector death_position;
 
+	const Fvector BeforePlacement = m_EntityAlife.Position();
 	const auto CorpseVelocity = CreateShell(death_position, velocity, CarHit ? &H.RagdollImpact : nullptr);
 	if (!m_pPhysicsShell)
 	{
@@ -419,6 +422,12 @@ void CCharacterPhysicsSupport::KillHit(SHit& H)
 
 		EndActivateFreeShell(H.who, PlacementPosition, death_position, velocity, skip_placement, CorpseVelocity ? &*CorpseVelocity : nullptr);
 		m_flags.set(fl_block_hit, true);
+	}
+	if (CarHit && rs_car_damage_debug)
+	{
+		Msg("[car-ragdoll-teleport] obj=%s car_id=%u requested=%.3f placed=%.3f final_xz=%.3f motion=%d",
+			m_EntityAlife.cName().c_str(), u32(H.RagdollImpact.SourceID), H.RagdollImpact.TravelDistance,
+			BeforePlacement.distance_to_xz(PlacementPosition), BeforePlacement.distance_to_xz(m_EntityAlife.Position()), int(is_imotion(m_interactive_motion)));
 	}
 }
 

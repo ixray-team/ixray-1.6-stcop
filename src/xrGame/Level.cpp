@@ -1711,6 +1711,7 @@ void CLevel::OnAlifeSimulatorLoaded()
 	PROF_EVENT(__FUNCTION__);
 	{
 		xrCriticalSectionGuard guard(MapManager().UpdateCS);
+		ResetWorldTeardown();
 		MapManager().ResetStorage();
 		MapManager().BindStorageContext();
 		GameTaskManager()->ResetStorage();
