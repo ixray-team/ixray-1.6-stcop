@@ -13,7 +13,8 @@ void CSound_manager_interface::_create(int stage)
 		SoundRender		= SoundRenderA;
 		Sound			= SoundRender;
 
-		if (strstr			( Core.Params,"-nosound") || Core.ParamsData.test(ECoreParams::autotest))
+		const bool SilentAutotest = Core.ParamsData.test(ECoreParams::autotest) && !strstr(Core.Params, "-autotest_sound");
+		if (strstr(Core.Params, "-nosound") || SilentAutotest)
 		{
 			SoundRender->bPresent = false;
 			return;

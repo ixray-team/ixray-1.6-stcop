@@ -9,6 +9,7 @@
 #include "StdAfx.h"
 #include "pch_script.h"
 #include "../xrEngine/xr_level_controller.h"
+#include "../xrEngine/xr_input.h"
 #include "Level.h"
 #include "TextureProfiles.h"
 #include "Actor.h"
@@ -720,22 +721,35 @@ namespace
 
 		const auto& Keys = g_key_bindings[Action].m_keyboard;
 		const auto* Key = Keys[0] ? Keys[0] : Keys[1];
-		if (!Key)
+		auto* Receiver = pInput ? pInput->CurrentIR() : nullptr;
+		if (!Key || !Receiver || Key->dik > MOUSE_5)
 		{
 			return false;
 		}
 
+		const auto Dispatch = [Receiver, Code = Key->dik](auto Keyboard, auto Mouse)
+		{
+			if (Code >= MOUSE_1)
+			{
+				(Receiver->*Mouse)(Code - MOUSE_1);
+			}
+			else
+			{
+				(Receiver->*Keyboard)(Code);
+			}
+		};
+
 		if (xr_strcmp(Phase, "press") == 0)
 		{
-			Level().IR_OnKeyboardPress(Key->dik);
+			Dispatch(&IInputReceiver::IR_OnKeyboardPress, &IInputReceiver::IR_OnMousePress);
 		}
 		else if (xr_strcmp(Phase, "hold") == 0)
 		{
-			Level().IR_OnKeyboardHold(Key->dik);
+			Dispatch(&IInputReceiver::IR_OnKeyboardHold, &IInputReceiver::IR_OnMouseHold);
 		}
 		else if (xr_strcmp(Phase, "release") == 0)
 		{
-			Level().IR_OnKeyboardRelease(Key->dik);
+			Dispatch(&IInputReceiver::IR_OnKeyboardRelease, &IInputReceiver::IR_OnMouseRelease);
 		}
 		else
 		{
