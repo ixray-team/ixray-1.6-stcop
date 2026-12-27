@@ -1821,6 +1821,13 @@ SELFTEST(script_engine_ownership, true)
 	return true;
 }
 
+bool ValidateEngineDoorsForTest();
+
+SELFTEST(vehicle_engine_doors, true)
+{
+	return ValidateEngineDoorsForTest();
+}
+
 bool ValidateBodyDentsForTest();
 
 SELFTEST(vehicle_body_dents, true)
