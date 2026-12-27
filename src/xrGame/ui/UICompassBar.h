@@ -57,6 +57,8 @@ public:
 
 	void SetActiveTarget(CMapLocation* location);
 	void Reset();
+	void UpdateMotion(float NoiseLevel, float VisibilityLevel);
+	[[nodiscard]] bool HasMotion() const { return Noise.Shader->inited() || Visibility.Shader->inited(); }
 
 	[[nodiscard]] bool GetHudVisible() const { return HudVisible; }
 	void SetHudVisible(bool status);
@@ -64,6 +66,27 @@ public:
 private:
 	static constexpr size_t MaxMarks = 64;
 	static constexpr size_t MaxSpots = 64;
+
+	struct MotionEffect
+	{
+		ui_shader Shader;
+		float Width = 0.0f;
+		float Height = 0.0f;
+		float Top = 0.0f;
+		float Attack = 0.0f;
+		float Release = 0.0f;
+		float Intensity = 0.0f;
+		float Level = 0.0f;
+		bool DrawIdle = false;
+		u32 Color = 0;
+
+		void Load(CUIXml& Xml, const char* Path);
+		void Update(float Input);
+		void Draw(const Frect& Bar) const;
+	};
+
+	MotionEffect Noise;
+	MotionEffect Visibility;
 
 	struct Settings
 	{
