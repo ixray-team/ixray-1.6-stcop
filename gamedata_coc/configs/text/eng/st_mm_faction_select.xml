@@ -85,8 +85,8 @@
 	</string>
 	<string id="st_mm_ck_hardcore_desc">
 		<text>
-			%c[0,245,245,220]Ironman mode is a feature that will remove your game saves upon death.\n
-			\nYou are free to make as many saves as you wish but dying will result in the removal of all saves made with this character.
+			%c[0,245,245,220]Ironman gives your character one life.\n
+			\nAfter death, loading any save from this campaign returns you to the main menu. Your files are kept.
 		</text>
 	</string>
 	<string id="st_mm_ck_hardcore_aim_desc">
