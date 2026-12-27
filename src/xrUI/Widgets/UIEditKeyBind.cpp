@@ -153,10 +153,11 @@ xr_string CUIEditKeyBind::ChordName(bool Local, bool Hold) const
 
 void CUIEditKeyBind::Commit(const xr_string& Name)
 {
+	// For a single key, Name refers to m_pending.
+	_keyboard* Key = keyname_to_ptr(Name.c_str());
 	m_pending.clear();
 	m_pressed.clear();
 
-	_keyboard* Key = keyname_to_ptr(Name.c_str());
 	if (!Key)
 	{
 		OnFocusLost();
