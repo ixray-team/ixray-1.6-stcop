@@ -23,7 +23,7 @@ public:
 	void SetRenderMode(bool bEngineNode);
 	IC int GetPickMode()const { return m_PickMode; }
 
-private:
+	void MakeDynamic();
 	void SetSmooth(ESmoothGroup mode);
 	void SetAnim(EAnimMode mode);
 
@@ -32,4 +32,3 @@ private:
 	RenderMode m_RenderMode;
 	EAnimMode m_AnimMode;
 };
-

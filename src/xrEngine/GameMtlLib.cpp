@@ -141,14 +141,22 @@ void CGameMtlLibrary::Load()
     }
 
 	material_count		= (u32)materials.size();
-    material_pairs_rt.resize(material_count*material_count,0);
-    for (GameMtlPairIt p_it=material_pairs.begin(); material_pairs.end() != p_it; ++p_it){
-		SGameMtlPair* S	= *p_it;
-    	int idx0		= GetMaterialIdx(S->mtl0)*material_count+GetMaterialIdx(S->mtl1);
-    	int idx1		= GetMaterialIdx(S->mtl1)*material_count+GetMaterialIdx(S->mtl0);
-	    material_pairs_rt[idx0]=S;
-	    material_pairs_rt[idx1]=S;
-    }
+	material_pairs_rt.resize(size_t(material_count) * material_count, nullptr);
+	for (SGameMtlPair* Pair : material_pairs)
+	{
+		const auto First = GetMaterialItByID(Pair->mtl0);
+		const auto Second = GetMaterialItByID(Pair->mtl1);
+		if (!I_ASSERT_M(First != materials.end() && Second != materials.end(),
+			"Invalid gamemtl.xr pair [%d], material IDs [%d, %d]", Pair->ID, Pair->mtl0, Pair->mtl1))
+		{
+			continue;
+		}
+
+		const auto FirstIndex = First - materials.begin();
+		const auto SecondIndex = Second - materials.begin();
+		material_pairs_rt[FirstIndex * material_count + SecondIndex] = Pair;
+		material_pairs_rt[SecondIndex * material_count + FirstIndex] = Pair;
+	}
 
 	FS.r_close		(F);
 }

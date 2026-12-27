@@ -41,8 +41,12 @@ public:
 	~XrGameMaterialLibraryEditors();
 	virtual void				Unload()
 	{
-		for (GameMtlIt m_it = materials.begin(); materials.end() != m_it; ++m_it)
-			xr_delete(*m_it);
+		// SGameMtl has no virtual destructor. Its base subobject can be offset.
+		for (auto* Material : materials)
+		{
+			auto* EditorMaterial = static_cast<SGameMtlEditor*>(Material);
+			xr_delete(EditorMaterial);
+		}
 		materials.clear();
 		for (GameMtlPairIt p_it = material_pairs.begin(); material_pairs.end() != p_it; ++p_it)
 			xr_delete(*p_it);

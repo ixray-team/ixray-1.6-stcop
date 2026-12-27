@@ -180,6 +180,7 @@ public:
 	CInventoryItem					*m_best_ammo;
 	const CInventoryItem			*m_best_found_item_to_kill;
 	const CInventoryItem			*m_best_found_ammo;
+	void							ForgetBestItem			(CObject* Object);
 
 	// covers being used
 public:

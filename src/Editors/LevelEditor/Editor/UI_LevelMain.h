@@ -93,6 +93,7 @@ public:
     C3DCursor*   	m_Cursor;
     xr_task_group LoaderEvent;
 	bool FileMenuRequested = false;
+	bool ContextMenuRequested = false;
 
 public:
     				CLevelMain 				();

@@ -67,8 +67,11 @@ void CUIStaticItem::RenderInternal(const Fvector2& in_pos)
 	if(!uFlags.test(flValidSize))
 		SetSize(ts);
 
-	if(!uFlags.test(flValidTextureRect))
-		SetTextureRect(Frect().set(0,0,ts.x,ts.y));
+	// Only explicit rectangles stay fixed when texture LOD changes.
+	if (!uFlags.test(flValidTextureRect))
+	{
+		TextureRect.set(0.f, 0.f, ts.x, ts.y);
+	}
 
 	Fvector2 LTp,RBp;
 	Fvector2 LTt,RBt;
@@ -136,8 +139,10 @@ void CUIStaticItem::RenderInternal(float angle)
 	if(!uFlags.test(flValidSize))
 		SetSize(ts);
 
-	if(!uFlags.test(flValidTextureRect))
-		SetTextureRect(Frect().set(0,0,ts.x,ts.y));
+	if (!uFlags.test(flValidTextureRect))
+	{
+		TextureRect.set(0.f, 0.f, ts.x, ts.y);
+	}
 
 	Fvector2 pivot,offset,SZ;
 	SZ.set(vSize);

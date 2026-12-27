@@ -30,18 +30,30 @@ void PreviewModel::Draw()
 	{
 		if (result.size() > 0)
 		{
-			Lib.RemoveEditObject(m_pObject);
-			m_pObject = Lib.CreateEditObject(result.c_str());
-
-			if (!m_pObject)
-				ELog.DlgMsg(mtError, "Object '%s' can't find in object library.", result.c_str());
-			else
-				m_LastObjectName = result.c_str();
+			Load(result.c_str());
 		}
 
 		bOpen = false;
 		UI->Remove(this);
 	}
+}
+
+bool PreviewModel::Load(const char* Name)
+{
+	Lib.RemoveEditObject(m_pObject);
+	m_pObject = Lib.CreateEditObject(Name);
+	if (!m_pObject)
+	{
+		ELog.DlgMsg(mtError, "Cannot find object '%s' in object library.", Name);
+		return false;
+	}
+	m_LastObjectName = Name;
+	return true;
+}
+
+bool PreviewModel::HasPreferences() const
+{
+	return m_Props && !m_Props->Empty();
 }
 
 void PreviewModel::Clear()

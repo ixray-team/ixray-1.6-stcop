@@ -60,7 +60,4 @@ foreach(WINSDK_FILE IN LISTS WINSDK_REQUIRED_FILES)
     endif()
 endforeach()
 
-add_custom_command(TARGET copy_all_dlls PRE_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${WINSDK_D3DCOMPILER}" "${IXRAY_OUTPUT}/d3dcompiler_47.dll"
-)
+add_runtime_file("${WINSDK_D3DCOMPILER}")

@@ -200,6 +200,7 @@ ICF void enum_verts(T_Enum& output, u16* indices, CBoneData::FacesVec& faces, re
 
 class CSkeletonX : public FProgressive
 {
+	friend class DynamicSurfacePicker;
 protected:
 	enum { vertRenderFVF = D3DFVF_XYZ | D3DFVF_NORMAL | D3DFVF_TEX1 };
 	enum { RM_SKINNING_SOFT, RM_SINGLE, RM_SKINNING_1B, RM_SKINNING_2B, RM_SKINNING_3B, RM_SKINNING_4B};

@@ -27,7 +27,7 @@ UIPropertiesForm::UIPropertiesForm() :
 
 UIPropertiesForm::~UIPropertiesForm()
 {
-	xr_delete(m_EditTextValueData);
+	xr_free(m_EditTextValueData);
 	ClearProperties();
 }
 
@@ -350,7 +350,7 @@ void UIPropertiesForm::DrawEditText()
 				{
 					if (m_EditTextValue->ApplyValue<CTextValue, const char*>(out.c_str()))
 					{
-						xr_delete(m_EditTextValueData);
+						xr_free(m_EditTextValueData);
 						Modified();
 						ImGui::CloseCurrentPopup();
 					}
@@ -366,7 +366,7 @@ void UIPropertiesForm::DrawEditText()
 					{
 						if (m_EditTextValue->ApplyValue<RTextValue, shared_str>(out))
 						{
-							xr_delete(m_EditTextValueData);
+							xr_free(m_EditTextValueData);
 							Modified();
 							ImGui::CloseCurrentPopup();
 						}
@@ -386,7 +386,7 @@ void UIPropertiesForm::DrawEditText()
 						{
 							if (m_EditTextValue->ApplyValue<STextValue, xr_string>(out))
 							{
-								xr_delete(m_EditTextValueData);
+								xr_free(m_EditTextValueData);
 								Modified();
 								ImGui::CloseCurrentPopup();
 							}
@@ -403,7 +403,7 @@ void UIPropertiesForm::DrawEditText()
 
 		if (ImGui::Button("Cancel"))
 		{
-			xr_delete(m_EditTextValueData);
+			xr_free(m_EditTextValueData);
 			ImGui::CloseCurrentPopup();
 		}
 		ImGui::SameLine(0);
@@ -468,7 +468,7 @@ void UIPropertiesForm::DrawEditText()
 				IReader* F = FS.r_open(fn.c_str());
 
 				F->r_stringZ(buf);
-				xr_delete(m_EditTextValueData);
+				xr_free(m_EditTextValueData);
 				m_EditTextValueData = xr_strdup(buf.c_str());
 				m_EditTextValueDataSize = xr_strlen(m_EditTextValueData)+1;
 				FS.r_close(F);
@@ -499,23 +499,28 @@ void UIPropertiesForm::DrawEditText()
 				xr_string CopyStr = m_EditTextValueData;
 				xr_free(m_EditTextValueData);
 				m_EditTextValueData = xr_strdup(Platform::ANSI_TO_UTF8(CopyStr).c_str());
+				m_EditTextValueDataSize = xr_strlen(m_EditTextValueData) + 1;
 			}
 
-			string512 OutStr = {};
-			xr_strcpy(OutStr, m_EditTextValueData);
-			if (ImGui::InputTextMultiline("##text", OutStr, std::size(OutStr), ImVec2(500, 200)))
+			auto ResizeText = [](ImGuiInputTextCallbackData* Data) -> int
 			{
-				bool IsUTF8String = IsUTF8(m_EditTextValueData);
-				xr_free(m_EditTextValueData);
+				auto& Form = *static_cast<UIPropertiesForm*>(Data->UserData);
+				if (Data->BufSize > Form.m_EditTextValueDataSize)
+				{
+					Form.m_EditTextValueData = static_cast<char*>(xr_realloc(Form.m_EditTextValueData, Data->BufSize));
+					Form.m_EditTextValueDataSize = Data->BufSize;
+				}
+				Data->Buf = Form.m_EditTextValueData;
+				return 0;
+			};
 
-				if (IsUTF8String)
-				{
-					m_EditTextValueData = xr_strdup(Platform::UTF8_to_CP1251(OutStr).c_str());
-				}
-				else
-				{
-					m_EditTextValueData = xr_strdup(OutStr);
-				}
+			if (ImGui::InputTextMultiline("##text", m_EditTextValueData, m_EditTextValueDataSize, ImVec2(500, 200),
+				ImGuiInputTextFlags_CallbackResize, ResizeText, this))
+			{
+				const xr_string Text = Platform::UTF8_to_CP1251(m_EditTextValueData);
+				xr_free(m_EditTextValueData);
+				m_EditTextValueData = xr_strdup(Text.c_str());
+				m_EditTextValueDataSize = xr_strlen(m_EditTextValueData) + 1;
 			}
 		}
 		

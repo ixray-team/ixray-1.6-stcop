@@ -77,6 +77,28 @@ while !quiting:
 
 `g_loading_events` consumers include `CLevel::net_start1`вЂ¦`net_start6`. `net_start4` pops itself, `push_front`s `net_start_client1`вЂ¦`6`, returns false so `on_idle` does not pop the new front that frame.
 
+## Optional new-game camera
+
+A mod can add this section to a DLTX file such as `configs/mod_system_intro_camera.ltx`. All three switches default to false. Only a single-player new game on the specified level uses them.
+
+```ini
+[intro_camera]
+level = my_level
+effector_id = 210408
+warmup_route = true
+preload_resources = true
+compensate_time = true
+absolute = camera_effects\intro\arrival.anm, camera_effects\intro\street.anm
+relative = camera_effects\intro\wake_up.anm
+sounds = music\intro, characters_voice\scenario\intro\line
+```
+
+- `warmup_route` samples absolute world poses during the existing 60 precache frames. Up to 40 frames cover the route. The rest turn around the player. Relative animations have no independent world position.
+- `preload_resources` retains the animators until their first use, opens sound sources and reads up to 1 MiB from each Ogg file. Playback still streams through the sound engine.
+- `compensate_time` samples non-looping script cameras against `Device.dwTimeGlobal`. Clip boundaries use cumulative animation lengths, so a slow frame across a cut shortens the next shot by the overshoot. A stall can skip poses. It cannot be rendered retroactively.
+
+List the exact paths passed to Lua camera functions in playback order, absolute clips first and then relative clips. List sound paths relative to `$game_sounds$` without extensions. Use a single effector ID for the sequence. The mod should start its music and camera together once `device().precache_frame == 0`. The engine mutes sound during precaching.
+
 ## Threads
 
 `src/xrEngine/EngineThreading.cpp`.

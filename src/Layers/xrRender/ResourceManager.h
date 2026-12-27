@@ -14,6 +14,7 @@
 // refs
 struct		lua_State;
 class dx10ConstantBuffer;
+struct LevelSurfaceHit;
 class CSVGStorage;
 
 // defs
@@ -262,6 +263,8 @@ private:
 
 public:
 	void ApplyTextureProfiles(const TextureMap& Overrides);
+	void DrawLevelMaterial(u32 Index, const LevelSurfaceHit& Hit);
+	void DrawSurfaceMaterial(const char* ShaderName, const char* Textures, const LevelSurfaceHit& Hit);
 	void BeginLevelProfiles();
 	void EndLevelProfiles();
 	Shader* CreateLevelShader(u32 Index, const char* Name, const char* Textures);

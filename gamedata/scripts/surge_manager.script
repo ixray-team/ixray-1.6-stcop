@@ -19,8 +19,10 @@ local prev_sec 				= 0
 local AFTERBLOW_TIME = 15
 local ids_to_kill = {}
 
+local allow_disable_emissions = IsDevelopmentBuild and IsDevelopmentBuild() or false
+
 local function emissions_disabled()
-    return GetRegistryValue("ixray_global_options", "disable_emissions", false) == true
+    return allow_disable_emissions and GetRegistryValue("ixray_global_options", "disable_emissions", false) == true
 end
 
 local immuned_to_surge_squads = {

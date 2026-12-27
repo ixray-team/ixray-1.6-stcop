@@ -79,6 +79,7 @@ void EDetailManager::FindClosestIndex(const Fcolor& C, SIndexDistVec& best)
 
 bool EDetailManager::Initialize()
 {
+	Device.details_task.wait();
 	if (m_SnapObjects.empty()){
     	ELog.DlgMsg(mtError,"Snap list empty!");
     	return false;
@@ -104,6 +105,7 @@ bool EDetailManager::Initialize()
 
 bool EDetailManager::Reinitialize()
 {
+	Device.details_task.wait();
 	if (m_SnapObjects.empty()){
     	ELog.DlgMsg(mtError,"Snap list empty!");
     	return false;
@@ -399,6 +401,7 @@ bool EDetailManager::UpdateSlotObjects(int x, int z){
 
 bool EDetailManager::UpdateObjects(bool bUpdateTex, bool bUpdateSelectedOnly)
 {
+	Device.details_task.wait();
 	m_Base.ReloadImage();
 	if (!m_Base.Valid()){ 
     	ELog.DlgMsg(mtError,"Invalid base texture!");
@@ -438,6 +441,7 @@ EDetail* EDetailManager::FindDOByName(const char* name)
 
 bool EDetailManager::RemoveDO(const char* name)
 {
+	Device.details_task.wait();
     DetailIt it = FindDOByNameIt(name);
     if (it!=objects.end()){
         xr_delete		(*it);
@@ -449,6 +453,7 @@ bool EDetailManager::RemoveDO(const char* name)
 
 EDetail* EDetailManager::AppendDO(const char* name, bool bTestUnique)
 {
+	Device.details_task.wait();
     EDetail* D=0;
 	if (bTestUnique&&(0!=(D=FindDOByName(name)))) return D;
 
@@ -464,6 +469,7 @@ EDetail* EDetailManager::AppendDO(const char* name, bool bTestUnique)
 
 void EDetailManager::InvalidateSlots()
 {
+	Device.details_task.wait();
 	int slot_cnt = dtH.size_x*dtH.size_z;
 	for (int k=0; k<slot_cnt; k++){
     	DetailSlot* it = &dtSlots[k];
@@ -477,6 +483,7 @@ void EDetailManager::InvalidateSlots()
 
 int EDetailManager::RemoveDOs()
 {
+	Device.details_task.wait();
 	int cnt=0;
     for (DetailIt it=objects.begin(); it!=objects.end(); it++)
         xr_delete(*it);

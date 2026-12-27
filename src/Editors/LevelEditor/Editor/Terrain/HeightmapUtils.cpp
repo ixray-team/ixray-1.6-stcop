@@ -26,7 +26,8 @@ void XRay::Editor::HeightmapUtils::GenerateMeshByHeightmap(const SHeightMap& Hei
 	const float StepHM = SizeHM / (Width - 1);
 	constexpr float HalfHM = SizeHM / 2.0f;
 
-	xr_vector<bool> IsHoleVertex(Width * Height, false);
+	// Adjacent rows can share a storage word in vector<bool>.
+	xr_vector<u8> IsHoleVertex(Width * Height, 0);
 
 	// Параллельное заполнение вершин
 	xr_parallel_for(u32(0), Height, [&](u32 z) 
@@ -160,7 +161,7 @@ void XRay::Editor::HeightmapUtils::GenerateMeshByHeightmap(const SHeightMap& Hei
 	Surface->SetTexture("terrain\\terrain_mp_atp");
 	Surface->SetVMap("Texture");
 	Surface->SetFVF(D3DFVF_XYZ | D3DFVF_NORMAL | D3DFVF_TEX1);
-	Surface->OnDeviceCreate();
+	// Let CSurface::_Shader create GPU resources on first render, after the mesh owns its render buffers.
 
 	IntVec FaceIndices(Faces.size());
 	for (u32 i = 0; i < Faces.size(); ++i)
@@ -248,4 +249,3 @@ void XRay::Editor::HeightmapUtils::GenerateHeightmapByMesh(CEditableObject* Mesh
 		TestImage.SaveToPng(OutPNGFileName);
 	}
 }
-

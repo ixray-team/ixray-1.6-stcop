@@ -18,19 +18,19 @@
 #include "../../xrCore/FTimerScope.h"
 #include <cstring>
 
-ICF float CalcSSADynamic(const Fvector& C, float R, const Fmatrix& ViewProjection = Device.mFullTransform)
+ICF float CalcSSADynamic(const Fvector& C, float R, const Fmatrix& ViewProjection = Device.mFullTransform, const Fvector& CameraRight = Device.vCameraRight)
 {
 	Fvector4 v_res1, v_res2;
 	ViewProjection.transform(v_res1, C);
-	ViewProjection.transform(v_res2, Fvector(C).mad(Device.vCameraRight, R));
+	ViewProjection.transform(v_res2, Fvector(C).mad(CameraRight, R));
 	return	v_res1.sub(v_res2).magnitude();
 }
 constexpr float base_fov = 67.f;
 
 // Aproximate, adjusted by fov, distance from camera to position (For right work when looking though binoculars and scopes)
-ICF float GetDistFromCamera(const Fvector& from_position)
+ICF float GetDistFromCamera(const Fvector& from_position, const Fvector& Camera = Device.vCameraPosition)
 {
-	float distance = Device.vCameraPosition.distance_to(from_position);
+	float distance = Camera.distance_to(from_position);
 	float fov_K = base_fov / Device.fFOV;
 	float adjusted_distane = distance / fov_K;
 
@@ -63,7 +63,8 @@ void CRender::BuildNextDynamics()
 	xr_vector<ISpatialShared> Scene;
 	QueueWorldBones(&Scene);
 	Subspaces.PrepareDynamics(Scene, WorldBoneInputs, CaptureActorShadow);
-	Subspaces.SubmitCasters(Device.vCameraPosition, Device.fFOV);
+	// 3D UI rendering temporarily replaces the live camera while this task runs.
+	Subspaces.SubmitCasters(Device.vCameraPosition_saved, Device.fFOV);
 }
 
 void CRender::QueueWorldBones(xr_vector<ISpatialShared>* Scene)
@@ -90,6 +91,7 @@ void CRender::QueueWorldBones(xr_vector<ISpatialShared>* Scene)
 	{
 		QueryMainRenderables(WorldRenderables, Frustum);
 	}
+	const auto& Camera = Device.vCameraPosition_saved;
 	const bool CollectEarlyLights = !Scene && g_SpotShadowRecordingMode == 2;
 	WorldLights.clear();
 
@@ -106,10 +108,10 @@ void CRender::QueueWorldBones(xr_vector<ISpatialShared>* Scene)
 			WorldLights.push_back(Spatial.get());
 		}
 		if ((Spatial->type & ESPATIAL_TYPE::RENDERABLE) == ESPATIAL_TYPE::NONE ||
-			Device.vCameraPosition.distance_to_sqr(Spatial->sphere.P) >= FogDistanceSquared ||
-			FullDetailDistance::IsBeyond(*Spatial, FullDetail) ||
-			CalcSSADynamic(Spatial->sphere.P, Spatial->sphere.R, WorldBoneView) <= Spatial->ssa_dyn_factor ||
-			GetDistFromCamera(Spatial->sphere.P) >= Spatial->ssa_d_cam)
+			Camera.distance_to_sqr(Spatial->sphere.P) >= FogDistanceSquared ||
+			FullDetailDistance::IsBeyond(*Spatial, FullDetail, Camera) ||
+			CalcSSADynamic(Spatial->sphere.P, Spatial->sphere.R, WorldBoneView, Device.vCameraRight_saved) <= Spatial->ssa_dyn_factor ||
+			GetDistFromCamera(Spatial->sphere.P, Camera) >= Spatial->ssa_d_cam)
 		{
 			continue;
 		}

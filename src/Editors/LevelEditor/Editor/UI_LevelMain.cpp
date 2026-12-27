@@ -133,16 +133,27 @@ CCommandVar CLevelTool::CommandReadonlyTarget(CCommandVar p1, CCommandVar p2)
 	}
 	if (res)
 	{
+		M->m_EditFlags.set(ESceneToolBase::flForceReadonly, bool(p2));
 		Reset();
 	}
 	return res;
+}
+
+static bool ConfirmLevelOperation(CCommandVar Confirmed, const char* Prompt)
+{
+	// Only an explicit batch command may supply its own confirmation.
+	if (ELog.BatchMode && Confirmed.IsInteger() && Confirmed == 1)
+	{
+		return true;
+	}
+	return ELog.DlgMsg(mtConfirmation, mbYes | mbNo, "%s", Prompt) == mrYes;
 }
 
 CCommandVar CLevelTool::CommandMultiRenameObjects(CCommandVar p1, CCommandVar p2)
 {
 	if( !Scene->locked() )
 	{
-		if (mrYes==ELog.DlgMsg(mtConfirmation, mbYes |mbNo, "Are you sure to rename selected objects?"))
+		if (ConfirmLevelOperation(p2, "Are you sure to rename selected objects?"))
 		{
 			int cnt			= Scene->MultiRenameObjects();
 			if (cnt)
@@ -151,6 +162,7 @@ CCommandVar CLevelTool::CommandMultiRenameObjects(CCommandVar p1, CCommandVar p2
 				Scene->UndoSave();
 			}
 			ELog.DlgMsg		( mtInformation, "%d - objects are renamed.", cnt );
+			return cnt != 0;
 		}
 	}else
 	{
@@ -258,8 +270,8 @@ CCommandVar CommandSaveBackup(CCommandVar p1, CCommandVar p2)
 
 	string_path 	fn;
 	xr_strconcat(fn,Core.CompName,"_",Core.UserName,"_backup.level");
-	FS.update_path	(fn,_maps_,fn);
-	return 			ExecCommand(COMMAND_SAVE,xr_string(fn));
+	FS.update_path(fn, ELog.BatchMode ? _temp_ : _maps_, fn);
+	return ExecCommand(COMMAND_SAVE, xr_string(fn), 66);
 }
 
 CCommandVar CommandSave(CCommandVar p1, CCommandVar p2)
@@ -358,45 +370,36 @@ CCommandVar CommandClearDebugDraw(CCommandVar p1, CCommandVar p2)
 #include "Utils/ClipMaker.h"
 CCommandVar CommandShowClipEditor(CCommandVar p1, CCommandVar p2)
 {
-	if(g_clip_maker==NULL)
-	   g_clip_maker = new TClipMaker();
-
-	//if(!g_clip_maker->)	
+	for (auto* Object : Scene->GetOTool(OBJCLASS_SPAWNPOINT)->GetObjects())
 	{
-		ESceneCustomOTool* st = Scene->GetOTool(OBJCLASS_SPAWNPOINT);
-
-		ObjectList&	ol = st->GetObjects();
-		ObjectList::iterator it = ol.begin();    
-		ObjectList::iterator it_e = ol.end();    
-
-		CCustomObject* CO = NULL;
-		for(;it!=it_e;++it)
+		if (!Object->Selected())
 		{
-			if((*it)->Selected()==true)
-			{
-				CO=*it;
-				break;
-			}
+			continue;
 		}
-		if(!CO)
-			return true;
-			
-		CSpawnPoint* sp = smart_cast<CSpawnPoint*>(CO);
-
-		
-		if (CKinematicsAnimated* KA = PKinematicsAnimated(sp->m_SpawnData.m_Visual->visual))
+		auto* Point = smart_cast<CSpawnPoint*>(Object);
+		auto* Visual = Point ? Point->m_SpawnData.m_Visual : nullptr;
+		if (!Visual || !Visual->visual)
 		{
-			g_clip_maker->ShowEditor(KA);
-			UI->Push(g_clip_maker);
+			continue;
+		}
+		if (auto* Animated = PKinematicsAnimated(Visual->visual))
+		{
+			if (!g_clip_maker)
+			{
+				g_clip_maker = new TClipMaker();
+				UI->Push(g_clip_maker);
+			}
+			g_clip_maker->ShowEditor(Animated);
+			return true;
 		}
 	}
-	return 							true;
+	return false;
 }
 
 CCommandVar CommandImportXrAICompilerError(CCommandVar p1, CCommandVar p2)
 {
-	xr_string fn;
-	if (EFS.GetOpenName("$app_root$", fn, false, NULL, 0)) 
+	xr_string fn = p1.IsString() ? xr_string(p1) : xr_string();
+	if (p1.IsString() || EFS.GetOpenName("$app_root$", fn, false, NULL, 0))
 	{
 		Scene->LoadXrAICompilerError(fn.c_str());
 	}
@@ -406,8 +409,8 @@ CCommandVar CommandImportXrAICompilerError(CCommandVar p1, CCommandVar p2)
 
 CCommandVar CommandImportCompilerError(CCommandVar p1, CCommandVar p2)
 {
-	xr_string fn;
-	if(EFS.GetOpenName("$logs$", fn, false, NULL, 0)){
+	xr_string fn = p1.IsString() ? xr_string(p1) : xr_string();
+	if (p1.IsString() || EFS.GetOpenName("$logs$", fn, false, NULL, 0)){
 		Scene->LoadCompilerError(fn.c_str());
 	}
 	UI->RedrawScene		();
@@ -415,8 +418,8 @@ CCommandVar CommandImportCompilerError(CCommandVar p1, CCommandVar p2)
 }
 CCommandVar CommandExportCompilerError(CCommandVar p1, CCommandVar p2)
 {
-	xr_string fn;
-	if(EFS.GetSaveName("$logs$", fn, NULL, 0)){
+	xr_string fn = p1.IsString() ? xr_string(p1) : xr_string();
+	if (p1.IsString() || EFS.GetSaveName("$logs$", fn, NULL, 0)){
 		Scene->SaveCompilerError(fn.c_str());
 	}
 	return true;
@@ -424,8 +427,7 @@ CCommandVar CommandExportCompilerError(CCommandVar p1, CCommandVar p2)
 CCommandVar CommandValidateScene(CCommandVar p1, CCommandVar p2)
 {
 	if( !Scene->locked() ){
-		Scene->Validate	(true,true,true,true,true,true);
-		return 			true;
+		return Scene->Validate(true, true, true, true, true, true);
 	} else {
 		ELog.DlgMsg		( mtError, "Scene sharing violation" );
 		return 			false;
@@ -507,7 +509,10 @@ CCommandVar CommandPaste(CCommandVar p1, CCommandVar p2)
 CCommandVar CommandDuplicate(CCommandVar p1, CCommandVar p2)
 {
     if (!Scene->locked()) {
-		Scene->DuplicateSelection(LTools->CurrentClassID());
+		if (!Scene->DuplicateSelection(LTools->CurrentClassID()))
+		{
+			return false;
+		}
         Scene->UndoSave();
         return 			true;
     }
@@ -522,17 +527,20 @@ CCommandVar CommandLoadSelection(CCommandVar p1, CCommandVar p2)
 {
 	if( !Scene->locked() )
 	{
-		xr_string fn			= LTools->m_LastSelectionName;
-		if( EFS.GetOpenName(_maps_, fn ) )
+		xr_string fn = p1.IsString() ? xr_string(p1) : xr_string(LTools->m_LastSelectionName);
+		if (p1.IsString() || EFS.GetOpenName(_maps_, fn ) )
 		{
 			const char* maps_path	= FS.get_path(_maps_)->m_Path;
 			if (fn.c_str()==strstr(fn.c_str(),maps_path))
 				LTools->m_LastSelectionName = fn.c_str()+xr_strlen(maps_path);
 			UI->SetStatus		("Fragment loading...");
 
-			Scene->LoadSelection(fn.c_str());
-
-			UI->ResetStatus		();
+			const bool Loaded = Scene->LoadSelection(fn.c_str());
+			UI->ResetStatus();
+			if (!Loaded)
+			{
+				return false;
+			}
 			Scene->UndoSave		();
 			ExecCommand			(COMMAND_CHANGE_ACTION,etaSelect);
 			ExecCommand			(COMMAND_UPDATE_PROPERTIES);
@@ -547,8 +555,8 @@ CCommandVar CommandLoadSelection(CCommandVar p1, CCommandVar p2)
 CCommandVar CommandSaveSelection(CCommandVar p1, CCommandVar p2)
 {
 	if( !Scene->locked() ){
-		xr_string fn			= LTools->m_LastSelectionName;
-		if( EFS.GetSaveName		( _maps_, fn ) ){
+		xr_string fn = p1.IsString() ? xr_string(p1) : xr_string(LTools->m_LastSelectionName);
+		if (p1.IsString() || EFS.GetSaveName		( _maps_, fn ) ){
 			const char* maps_path	= FS.get_path(_maps_)->m_Path;
 			if (fn.c_str()==strstr(fn.c_str(),maps_path))
 				LTools->m_LastSelectionName = fn.c_str()+xr_strlen(maps_path);
@@ -678,7 +686,7 @@ CCommandVar CommandBuild(CCommandVar p1, CCommandVar p2)
 {
 	if (!Scene->locked())
 	{
-		if (mrYes == ELog.DlgMsg(mtConfirmation, mbYes | mbNo, "Are you sure to build level?"))
+		if (ConfirmLevelOperation(p2, "Are you sure to build level?"))
 		{
 			LUI->LoaderEvent.wait();
 
@@ -703,7 +711,7 @@ CCommandVar CommandBuild(CCommandVar p1, CCommandVar p2)
 CCommandVar CommandMakeAIMap(CCommandVar p1, CCommandVar p2)
 {
 	if( !Scene->locked() ){
-		if (mrYes==ELog.DlgMsg(mtConfirmation, mbYes |mbNo, "Are you sure to export ai-map?"))
+		if (ConfirmLevelOperation(p2, "Are you sure to export ai-map?"))
 			return 				Builder.MakeAIMap(false);
 	}else{
 		ELog.DlgMsg( mtError, "Scene sharing violation" );
@@ -713,7 +721,7 @@ CCommandVar CommandMakeAIMap(CCommandVar p1, CCommandVar p2)
 CCommandVar CommandMakeAIMapLegacy(CCommandVar p1, CCommandVar p2)
 {
 	if( !Scene->locked() ){
-		if (mrYes==ELog.DlgMsg(mtConfirmation, mbYes |mbNo, "Are you sure to export ai-map?"))
+		if (ConfirmLevelOperation(p2, "Are you sure to export ai-map?"))
 			return 				Builder.MakeAIMap(true);
 	}else{
 		ELog.DlgMsg( mtError, "Scene sharing violation" );
@@ -725,7 +733,7 @@ CCommandVar CommandMakeGame(CCommandVar p1, CCommandVar p2)
 {
 	if (!Scene->locked())
 	{
-		if (mrYes == ELog.DlgMsg(mtConfirmation, mbYes | mbNo, "Are you sure to export game?"))
+		if (ConfirmLevelOperation(p2, "Are you sure to export game?"))
 		{
 			LUI->LoaderEvent.wait();
 
@@ -750,7 +758,7 @@ CCommandVar CommandMakePuddles(CCommandVar p1, CCommandVar p2)
 {
 	if (!Scene->locked()) 
 	{
-		if (mrYes == ELog.DlgMsg(mtConfirmation, mbYes | mbNo, "Are you sure to export puddles?"))
+		if (ConfirmLevelOperation(p2, "Are you sure to export puddles?"))
 		{
 			LUI->LoaderEvent.wait();
 
@@ -775,7 +783,7 @@ CCommandVar CommandMakeDetails(CCommandVar p1, CCommandVar p2)
 {
 	if (!Scene->locked())
 	{
-		if (mrYes == ELog.DlgMsg(mtConfirmation, mbYes | mbNo, "Are you sure to export details?"))
+		if (ConfirmLevelOperation(p2, "Are you sure to export details?"))
 		{
 			LUI->LoaderEvent.wait();
 
@@ -801,7 +809,7 @@ CCommandVar CommandMakeHOM(CCommandVar p1, CCommandVar p2)
 {
 	if (!Scene->locked()) 
 	{
-		if (mrYes == ELog.DlgMsg(mtConfirmation, mbYes | mbNo, "Are you sure to export HOM?"))
+		if (ConfirmLevelOperation(p2, "Are you sure to export HOM?"))
 		{
 			LUI->LoaderEvent.wait();
 
@@ -827,7 +835,7 @@ CCommandVar CommandMakeSOM(CCommandVar p1, CCommandVar p2)
 {
 	if (!Scene->locked()) 
 	{
-		if (mrYes == ELog.DlgMsg(mtConfirmation, mbYes | mbNo, "Are you sure to export Sound Occlusion Model?"))
+		if (ConfirmLevelOperation(p2, "Are you sure to export Sound Occlusion Model?"))
 		{
 			LUI->LoaderEvent.wait();
 
@@ -1083,7 +1091,11 @@ CCommandVar CommandShowContextMenu(CCommandVar p1, CCommandVar p2)
 //------
 CCommandVar CommandCreateSoundLib(CCommandVar p1, CCommandVar p2)
 {
-	SndLib						= new CLevelSoundManager();
+	if (SndLib)
+	{
+		return SndLib == LSndLib;
+	}
+	SndLib = new CLevelSoundManager();
 	LSndLib = (CLevelSoundManager*)SndLib;
 	return 						true;
 }
@@ -1423,11 +1435,14 @@ void CLevelMain::RealUpdateScene()
 void CLevelMain::ShowContextMenu(int cls)
 {
 	VERIFY(m_bReady);
+	m_ContextRDir = m_CurrentRDir;
+	m_ContextRStart = m_CurrentRStart;
+	ContextMenuRequested = true;
 }
 
 void CLevelMain::ResetStatus()
 {
-	UI->ProgressStatusName.clear();
+	SetProgressStatus("");
 }
 
 void CLevelMain::SetStatus(const char* s, bool bOutLog)
@@ -1437,7 +1452,7 @@ void CLevelMain::SetStatus(const char* s, bool bOutLog)
 	if (bOutLog && s && s[0])
 		ELog.Msg(mtInformation, s);
 
-	UI->ProgressStatusName = s;
+	SetProgressStatus(s);
 }
 
 void CLevelMain::RealQuit()

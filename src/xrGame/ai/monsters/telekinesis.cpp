@@ -236,14 +236,16 @@ void CTelekinesis::PhDataUpdate(float step)
 
 void CTelekinesis::clear_notrelevant()
 {
-	telekinetic_objects.erase(
-		std::remove_if(
-			telekinetic_objects.begin(),
-			telekinetic_objects.end(),
-			&RemovePred
-		),
-		telekinetic_objects.end()
-	);
+	std::erase_if(telekinetic_objects, [](STelekineticObject* Object)
+	{
+		if (!RemovePred(Object))
+		{
+			return false;
+		}
+
+		xr_delete(Object);
+		return true;
+	});
 }
 
 void CTelekinesis::PhTune(float step)
@@ -297,5 +299,15 @@ bool CTelekinesis::has_held_shell() const
 
 void CTelekinesis::remove_links(CObject* O)
 {
-	remove_object(O->cast_physics_shell_holder());
+	CPhysicsShellHolder* Object = O->cast_physics_shell_holder();
+	if (Object == nullptr)
+	{
+		return;
+	}
+
+	// Anomaly can register same object several times.
+	while (is_active_object(Object))
+	{
+		remove_object(Object);
+	}
 }

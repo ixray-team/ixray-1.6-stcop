@@ -211,6 +211,7 @@ void execUserScript()
 	Device.ViewportNearOverride = 0.f;
 	Device.HudViewportNearOverride = 0.f;
 	Device.ConfiguredViewportNear = EngineExternal().GetViewportNear();
+	Device.ConfiguredHudViewportNear = EngineExternal().GetHudViewportNear();
 	Device.ApplyViewportNear();
 }
 

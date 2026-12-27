@@ -108,6 +108,8 @@ public:
 	virtual void	Draw    			();
 	void			Clear				();
 	void			SelectObject		();
+	bool Load(const char* Name);
+	bool HasPreferences() const;
 	void			SetPreferences		();
 	void			Render				();
 	void			Update				();
@@ -318,7 +320,7 @@ public:
 
 	void				PhysicsSimulate			( );
 	void 				PhysicsStopSimulate		( );
-	void				CreatePhysicsWorld		( );
+	bool				CreatePhysicsWorld		( );
 	void				DestroyPhysicsWorld		( );
 
 	virtual bool		GetSelectionPosition	(Fmatrix& result);
@@ -357,4 +359,3 @@ extern CActorTools*	ATools;
 #define OBJECT_PREFIX 	"Object"
 //---------------------------------------------------------------------------
 #endif
-

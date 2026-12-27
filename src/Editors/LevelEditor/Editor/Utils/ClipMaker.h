@@ -13,7 +13,7 @@ class TClipMaker;
 class CAnimationClip
 {
 public:
-	AnimClipItem animItems[4];
+	AnimClipItem animItems[MAX_PARTS];
 	shared_str name;
 	float start_time;
 	float length;
@@ -32,11 +32,16 @@ public:
 
 	void SetCycle(MotionID mid, u16 part_id, u8 part_count)
 	{
-		for (int k = 0; k < part_count; ++k) {
-			if (k == part_id || part_id == BI_NONE)
+		for (u32 k = 0; k < MAX_PARTS; ++k)
+		{
+			if (k < part_count && (k == part_id || part_id == BI_NONE))
+			{
 				animItems[k].mid = mid;
+			}
 			else
+			{
 				animItems[k].clear();
+			}
 		}
 	}
 };
@@ -45,6 +50,8 @@ class TClipMaker:
 	public IEditorWnd
 {
 public:
+	~TClipMaker() override;
+
 	// Window state
 	bool is_docked = false;
 
@@ -79,7 +86,7 @@ public:
 	int g_X_dx = 0;
 
 	// Bone parts
-	xr_string bp_names[4] = { "-", "-", "-", "-" };
+	xr_string bp_names[MAX_PARTS];
 
 public:
 	virtual void Draw() override
@@ -149,8 +156,9 @@ private:
 		ImGui::Separator();
 
 		// Bone parts info
-		for (int i = 0; i < 4; i++) {
-			ImGui::Text("%s", bp_names[i].c_str());
+		for (const auto& Name : bp_names)
+		{
+			ImGui::TextUnformatted(Name.c_str());
 		}
 
 		// Time display
@@ -450,7 +458,7 @@ private:
 	void UpdateProperties(bool bForced = false);
 
 private:
-	CKinematicsAnimated* RenderObject;
+	CKinematicsAnimated* RenderObject = nullptr;
 	UIItemListForm m_ObjectItems;
 	UIItemListForm m_ClipList;
 	UIPropertiesForm m_ClipProps;

@@ -14,6 +14,7 @@ public:
 	static void Close();
 	static IC bool IsOpen()  { return Form; }
 	static void Refresh();
+	static size_t SelectedVisibleCount();
 
 private:
 	void DrawObjects();

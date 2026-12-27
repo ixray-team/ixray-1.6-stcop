@@ -33,12 +33,11 @@ void UILeftBarForm::Draw()
 
 					if (ImGui::Button("Clone"))
 					{
-						if (tool.second->m_CurrentItem != nullptr)
+						const xr_string Selected = tool.second->ViewGetCurrentItem(false);
+						if (!Selected.empty())
 						{
-							xr_string CloneName = tool.second->m_CurrentItem->Key();
-							CloneName += "_clone";
-
-							tool.second->OnCloneItem(tool.second->m_CurrentItem->Key(), CloneName.c_str());
+							const xr_string CloneName = Selected + "_clone";
+							tool.second->OnCloneItem(Selected.c_str(), CloneName.c_str());
 						}
 					}
 					ImGui::SameLine();

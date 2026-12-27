@@ -135,6 +135,11 @@ void EParticleAction::Load(IReader& F)
 		
 		for (auto& elem : orders)
 		{
+			// Version 0 stored only Alpha and Scale before the TargetColor vector.
+			if (Version == EVersion::Old && type == PAPI::PATargetColorID && (elem.name == "TimeFrom" || elem.name == "TimeTo"))
+			{
+				continue;
+			}
 			if (elem.min_version > EVersion::Original)
 			{
 				continue;
@@ -1962,8 +1967,8 @@ EPAVelocityRotationAnimator::EPAVelocityRotationAnimator(): EParticleAction(PAVe
 
 void EPAVelocityRotationAnimator::Compile(IWriter& F)
 {
-	PAVelocityAnimator S;
-	S.type = PAVelocityAnimatorID;
+	PAVelocityRotationAnimator S;
+	S.type = PAVelocityRotationAnimatorID;
 	S.AnimatorType = (PAAnimatorType)(_enum("AnimatorType").value);
 	S.Animator = _string("Animator").val;
 	S.Looped = _bool("Looped").val;

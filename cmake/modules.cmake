@@ -57,3 +57,8 @@ endif()
 if (IXRAY_EDITORS)
     include("${CMAKE_MODULE_PATHEX}/FileWatch.cmake")
 endif()
+
+# Track individual outputs so deleting files from bin invalidates the copy rules.
+get_property(RuntimeFiles DIRECTORY PROPERTY IXRAY_RUNTIME_FILES)
+add_custom_target(copy_all_dlls ALL DEPENDS ${RuntimeFiles})
+set_target_properties(copy_all_dlls PROPERTIES FOLDER "Pre-Build")

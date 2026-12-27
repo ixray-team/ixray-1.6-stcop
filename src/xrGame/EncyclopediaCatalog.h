@@ -13,8 +13,10 @@ struct SEncyclopediaEntry
 	xr_string Subtitle;
 	shared_str ItemSection;
 	shared_str Icon;
+	Fvector2 IconGridSize = {};
 	shared_str Image;
 	xr_vector<SEncyclopediaLine> Lines;
+	xr_vector<shared_str> ItemKnowledgeIds;
 	bool IsNew = false;
 	bool Vanilla = false;
 };

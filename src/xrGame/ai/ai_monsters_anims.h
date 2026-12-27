@@ -18,7 +18,7 @@ class CAniVector
 {
 public:
 	ANIM_VECTOR A;
-	void Load(IKinematicsAnimated* tpKinematics, const char* caBaseName);
+	void Load(IKinematicsAnimated* Kinematics, const char* BaseName, bool PreserveIndices = false);
 };
 
 template <CStalkerAnimationNames::ECollectionType CollectionType>
@@ -59,7 +59,18 @@ public:
 
 		for (u32 i = 0; i < Names.size(); ++i)
 		{
-			A[i].Load(Kinematics, xr_strconcat(Buffer, BaseName, *Names[i]));
+			xr_strconcat(Buffer, BaseName, *Names[i]);
+			if constexpr (CollectionType == CStalkerAnimationNames::ECollectionType::WeaponAction)
+			{
+				// Draw and holster select random variants. Other suffixes identify specific phases.
+				using Action = CStalkerAnimationNames::WeaponAction;
+				const auto Type = static_cast<Action>(i);
+				A[i].Load(Kinematics, Buffer, Type != Action::Draw && Type != Action::Holster);
+			}
+			else
+			{
+				A[i].Load(Kinematics, Buffer);
+			}
 		}
 	}
 };

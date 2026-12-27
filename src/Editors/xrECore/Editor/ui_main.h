@@ -29,8 +29,8 @@ struct ECORE_API SPBItem
 {
 	shared_str	text;
 	shared_str	info;
-	volatile float max;
-	volatile float progress;
+	const float max;
+	xr_atomic_float progress;
 
 public:
 				SPBItem				(const char* txt, const char* inf, float mx):text(txt),info(inf),max(mx),progress(0.f){}
@@ -41,7 +41,6 @@ public:
 };
 
 typedef xr_vector<EEditorState> EStateList;
-typedef EStateList::iterator EStateIt;
 
 class ECORE_API TUI: public IInputReceiver,public XrUIManager
 {
@@ -58,8 +57,9 @@ protected:
 
 	bool m_bAppActive;
 protected:
+	mutable xrCriticalSection StateLock;
 	EStateList m_EditorState;
-	bool bNeedAbort;
+	xr_atomic_bool bNeedAbort = false;
 public:
 	bool m_bReady;
 protected:
@@ -186,18 +186,11 @@ public:
 	void  MouseRelease		(TShiftState Shift, int X, int Y);
 	void  MouseMove			(TShiftState Shift, int X, int Y);
 
-	void 			BeginEState			(EEditorState st){ m_EditorState.push_back(st); }
-	void 			EndEState			(){ m_EditorState.pop_back(); }
-	void 			EndEState			(EEditorState st){
-		//VERIFY(std::find(m_EditorState.begin(),m_EditorState.end(),st)!=m_EditorState.end());
-		for (EStateIt it=m_EditorState.end()-1; it>=m_EditorState.begin(); it--)
-			if (*it==st){
-				m_EditorState.erase(it,m_EditorState.end());
-				break;
-			}
-	}
-	EEditorState 	GetEState			() const { return m_EditorState.back(); }
-	bool 			ContainEState		(EEditorState st){ return std::find(m_EditorState.begin(),m_EditorState.end(),st)!=m_EditorState.end(); }
+	void BeginEState(EEditorState State);
+	void EndEState();
+	void EndEState(EEditorState State);
+	EEditorState GetEState() const;
+	bool ContainEState(EEditorState State);
 
 	virtual void 	SetStatus			(const char* s, bool bOutLog=true)=0;
 	virtual void 	ResetStatus			()=0;
@@ -237,20 +230,18 @@ public:
 protected:    
 // progress bar
 	using PBVec = xr_vector<SPBItem*>;
-	using PBVecIt = PBVec::iterator;
-	PBVec			m_ProgressItems;
+	mutable xrCriticalSection ProgressLock;
+	PBVec m_ProgressItems;
+	xr_string ProgressStatusName;
+	float ProgressStatus = 0.f;
 
 public:
 	SPBItem*		ProgressStart		(float max_val, const char* text);
 	void 			ProgressEnd			(SPBItem*&);
 	virtual void	ProgressDraw();
-	SPBItem*		ProgressLast		(){return m_ProgressItems.empty()?nullptr:m_ProgressItems.back();}
+	bool GetProgress(float& Percent, xr_string& Status) const;
+	void SetProgressStatus(const char* Status);
 
-public:
-	// Progress load
-	volatile bool IsLoading = false;
-	volatile float ProgressStatus = 0.f;
-	xr_string ProgressStatusName;
 	using ModifierCallback = bool(*)();
 	xr_vector <std::pair<shared_str, ModifierCallback>> GeneralTabs;
 

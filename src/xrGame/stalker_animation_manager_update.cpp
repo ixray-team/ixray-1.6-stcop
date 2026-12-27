@@ -182,7 +182,28 @@ IC	void CStalkerAnimationManager::play_head()
 
 IC	void CStalkerAnimationManager::play_torso()
 {
-	torso().animation(assign_torso_animation());
+	MotionID Motion = assign_torso_animation();
+	if (!Motion)
+	{
+		// A missing strap transition cannot complete through a looping idle pose.
+		if (torso().need_update())
+		{
+			torso().on_animation_end();
+		}
+		const auto State = object().movement().body_state();
+		Motion = DefaultTorsoAnimation(0, State);
+		if (!Motion && State != eBodyStateStand)
+		{
+			Motion = DefaultTorsoAnimation(0, eBodyStateStand);
+		}
+		if (!Motion)
+		{
+			torso().reset();
+			return;
+		}
+	}
+
+	torso().animation(Motion);
 	torso().play(m_skeleton_animated, torso_play_callback, false, false);
 
 	if (torso().m_just_started)

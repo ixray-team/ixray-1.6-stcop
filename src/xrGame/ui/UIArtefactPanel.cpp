@@ -34,13 +34,12 @@ void CUIArtefactPanel::InitIcons(const xr_vector<const CArtefact*>& artefacts)
 	m_statics.reserve(artefacts.size());
 
 	const float AspectCorrection = m_cell_size.x / m_cell_size.y;
-	const bool Enable3DIcons = EngineExternal()[EEngineExternalGame::Enable3DIcons];
 	for (const CArtefact* Artefact : artefacts)
 	{
 		CUI3dStatic* Icon = new CUI3dStatic();
 		m_statics.push_back(Icon);
 		Icon->SetShader(GetEquipmentIconsShader(Artefact->IconsTexture.c_str()));
-		if (Enable3DIcons)
+		if (Artefact->Use3DIcon())
 		{
 			const InventoryIconParams IconParams = GetInventoryIconParams(Artefact->cNameSect().c_str());
 			Icon->SetIconVisual(IconParams._3d_static_visual);

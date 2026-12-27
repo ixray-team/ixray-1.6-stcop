@@ -5,6 +5,7 @@
 #include "EngineExternal.h"
 #include "os_clipboard.h"
 #include "CrashDumpHelper.h"
+#include "HiddenCrashLog.h"
 #include "CrashWindow.h"
 
 #include <cstdio>
@@ -890,6 +891,7 @@ LONG WINAPI UnhandledFilter	(_EXCEPTION_POINTERS *pExceptionInfo)
 
 	// Flush all buffered log lines immediately before minidump or symbol loading.
 	xrLogger::EmergencyFlush();
+	HiddenCrashLog::Abandon();
 
 #ifdef USE_OWN_MINI_DUMP
 	// Before the stack trace: the symbol engine takes seconds and allocates from a heap that may be broken.

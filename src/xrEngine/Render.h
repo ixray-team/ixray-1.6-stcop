@@ -9,6 +9,7 @@
 #include "WallmarkHandle.h"
 #include "../xrCore/API/xrAPI.h"
 #include "../Include/xrRender/FactoryPtr.h"
+#include "../Include/xrRender/LevelSurfacePicker.h"
 class IUIShader;
 typedef FactoryPtr<IUIShader> wm_shader;
 
@@ -353,6 +354,7 @@ protected:
 
 public:
 	virtual bool PuddlesEnabled() const { return false; }
+	virtual xr_unique_ptr<ILevelSurfacePicker> CreateLevelSurfacePicker() { return {}; }
 };
 
 //extern ENGINE_API	IRender_interface*	Render;

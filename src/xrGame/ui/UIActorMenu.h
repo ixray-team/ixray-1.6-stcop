@@ -131,6 +131,7 @@ public:
 	void						ReloadActorInfo						();
 	void						SetPartner							(CInventoryOwner* io);
 	void						SetInvBox							(CInventoryBox* box);
+	void						ReleasePartner						(const CObject* Object);
 	virtual CInventoryBox*		GetInvBox							() {return m_pInvBox;}
 
 	virtual CUIWindow*			ui_cast_window						() { return this; }

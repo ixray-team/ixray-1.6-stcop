@@ -103,6 +103,7 @@ protected:
 
 	Flags16	m_flags;
 	bool m_can_trade = true;
+	xr_optional<bool> Icon3DOverride;
 public:
 	CInventoryItem();
 	virtual	~CInventoryItem();
@@ -111,6 +112,8 @@ public:
 	virtual void Load(const char* section);
 	void ReadCustomTextAndMarks(const char* section);
 	void Read3dStaticsData(const char* section);
+	static xr_optional<bool> Read3DIconOverride(const char* Section);
+	bool Use3DIcon() const;
 	shared_str GetIconVisualName() const;
 	void RefreshTranslations();
 
@@ -436,6 +439,7 @@ public:
 	bool has_upgrade(const shared_str& upgrade_id);
 	bool has_upgrade_group(const shared_str& upgrade_group_id);
 	void add_upgrade(const shared_str& upgrade_id, bool loading);
+	void SendUpgradeToServer(const shared_str& UpgradeId);
 	bool get_upgrades_str(string2048& res) const;
 	Upgrades_type get_upgrades() { return m_upgrades; }	//Alundaio
 

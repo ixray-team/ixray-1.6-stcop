@@ -190,10 +190,10 @@ bool CBaseMonster::bfAssignMovement (CScriptEntityAction *tpEntityAction)
 		{
 			CSE_ALifeDynamicObject* alife_object = ai().alife().objects().object(ID());
 			CSE_ALifeMonsterAbstract* const i_am = alife_object != nullptr ? alife_object->cast_monster_abstract() : nullptr;
-			VERIFY(i_am);
-			CSE_ALifeOnlineOfflineGroup& group = ai().alife().groups().object(i_am->m_group_id);
+			// Monster removed from ALife stays online until its destroy event.
+			const bool HasGroup = i_am != nullptr && i_am->m_group_id != ALife::_OBJECT_ID(-1);
 
-			ALife::_OBJECT_ID leader_id = group.commander_id();
+			ALife::_OBJECT_ID leader_id = HasGroup ? ai().alife().groups().object(i_am->m_group_id).commander_id() : ALife::_OBJECT_ID(-1);
 			bool const should_follow_leader = leader_id != (ALife::_OBJECT_ID)(-1) && leader_id != ID();
 			CObject* finded_item = Level().Objects.net_Find(leader_id);
 			CCreature* const leader = should_follow_leader ? finded_item != nullptr ? finded_item->cast_creature() : nullptr : nullptr;

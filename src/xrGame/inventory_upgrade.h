@@ -134,6 +134,7 @@ public:
 
 	virtual	UpgradeStateResult can_install(CInventoryItem& item, bool loading) override;
 	bool IsUnreachable(CInventoryItem& item);
+	UpgradeStateResult CheckGroupRules(CInventoryItem& Item);
 	bool check_scheme_index(const Ivector2& scheme_index) const;
 	void set_highlight(bool value);
 	void run_effects(bool loading, bool SelfMechanic = false);

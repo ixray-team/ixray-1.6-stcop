@@ -54,6 +54,7 @@ Put `-start` or `-load` at the end. The engine passes the remainder of the comma
 | `-no_debug_panel` | Skips initialization of the ImGui debug panel. |
 | `-debug_ge` | Sets the game event debugging flag. |
 | `-silent_error_mode` | Exits with code `-1` before crash reporting in the Windows termination handler. |
+| `-log_hidden_crashes` | Logs engine failures hidden by exception handlers, with the call stack and the number of repeats. Windows only. Enabled automatically by `-autotest`. |
 | `-no_call_stack_assert` | Skips the error window in the Windows assertion reporting path. |
 
 ## Lua

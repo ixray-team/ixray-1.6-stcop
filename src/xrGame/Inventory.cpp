@@ -523,6 +523,11 @@ bool CInventory::DropItem(CGameObject* pObj, bool just_before_destroy, bool dont
 			{
 				current_ui->OnInventoryAction(pIItem, GE_OWNERSHIP_REJECT);
 			}
+			else if (CUIActorMenuBase* Menu = current_ui->GetActiveInventoryWindow(); Menu != nullptr && m_pOwner == Menu->GetPartner())
+			{
+				// Corpse drops its weapon and scripts remove items without corresponding UI move.
+				Menu->OnPartnerItemDrop(pIItem, just_before_destroy);
+			}
 		};
 
 		pObj->H_SetParent(0, dont_create_shell);
@@ -777,7 +782,7 @@ void CInventory::Activate(u16 slot, bool bForce, bool ForceHide)
 		{
 			if (CHudItem* hud_item = ActiveItem() ? ActiveItem()->cast_hud_item() : nullptr)
 			{
-				if (hud_item->SendDeactivateItem(false))
+				if (hud_item->SendDeactivateItem(ForceHide))
 				{
 					m_iNextActiveSlot = NO_ACTIVE_SLOT;
 				}

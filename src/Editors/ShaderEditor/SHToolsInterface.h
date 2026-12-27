@@ -43,8 +43,6 @@ protected:
 
     xr_string				m_LastSelection;
 public:
-	ListItem* 				m_CurrentItem;
-public:
     void					ViewSetCurrentItem	(const char* full_name);
     xr_string				ViewGetCurrentItem	(bool bFolderOnly);
    // UIItemListForm::Node			ViewGetCurrentItem();

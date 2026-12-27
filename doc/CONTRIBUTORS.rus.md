@@ -81,6 +81,17 @@
   - Mop_MyXa
   - altogolik
   - VitiPlayer
+  - SIpher The Ordinator
+  - SleMb_BuTTovski
+  - Zaikana
+  - Neptun
+  - Marek33
+  - Bumer
+  - r0mberg
+  - oPk404nf
+  - Mel
+  - Sirsaro
+  - Maxim Bulateckii
 
 ## Помощники сообщества
 
@@ -146,6 +157,12 @@
 - KWAN
 - krairon
 - BigBro
+- FatSaw
+- skrigger (kilolife)
+- OsUpCLR
+- r3tr0-hub
+- Himeko5170 (Videoton)
+- rzgrw (Radik Zagirov)
 
 ## Бывшие участники
 

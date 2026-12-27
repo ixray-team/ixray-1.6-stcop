@@ -156,7 +156,6 @@ bool CActor::use_Vehicle(CHolderCustom* object)
 				if (pCamBobbing)
 				{
 					Cameras().RemoveCamEffector(eCEBobbing);
-					pCamBobbing = nullptr;
 				}
 
 				attach_Vehicle(vehicle);

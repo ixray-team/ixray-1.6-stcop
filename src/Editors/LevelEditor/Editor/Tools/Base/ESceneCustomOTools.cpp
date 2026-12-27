@@ -141,21 +141,35 @@ void ESceneCustomOTool::OnObjectRemove(CCustomObject* O, bool bDeleting)
 
 void ESceneCustomOTool::SelectObjects(bool flag)
 {
-    if (!IsLoaded)
-        return;
+	if (!IsLoaded)
+	{
+		return;
+	}
 
-    xr_parallel_foreach
-    (
-        m_Objects.begin(),
-        m_Objects.end(),
-        [flag](CCustomObject* Obj)
-        {
-            if (Obj->Visible())
-                Obj->Select(flag);
-        }
-    );
+	// Select and OnSelected write different bits of the same runtime flags.
+	// Keep selection serial and update the last-selected marker once per batch.
+	{
+		SelectingObjects = true;
+		xr_scope_exit FinishSelection([this]()
+		{
+			SelectingObjects = false;
+			if (PendingLastSelected)
+			{
+				OnSelected(PendingLastSelected);
+				PendingLastSelected = nullptr;
+			}
+		});
 
-    UI->RedrawScene		();
+		for (CCustomObject* Object : m_Objects)
+		{
+			if (Object->Visible())
+			{
+				Object->Select(flag);
+			}
+		}
+	}
+
+	UI->RedrawScene();
 }
 
 void ESceneCustomOTool::RemoveSelection()
@@ -312,39 +326,24 @@ int ESceneCustomOTool::LockObjects(bool flag, bool bAllowSelectionFlag, bool bSe
 
 CCustomObject* ESceneCustomOTool::FindObjectByName(const char* name, CCustomObject* pass)
 {
-    xr_atomic_bool bFound = false;
-    CCustomObject* Result = nullptr;
+	for (CCustomObject* Object : m_Objects)
+	{
+		const char* Name = Object->GetName();
+		if (!Name || !*Name || xr_strcmp(Name, " ") == 0)
+		{
+			const char* ClassName = Scene->GetOTool(Object->FClassID)->ClassName();
+			Msg("! Fixing empty object name for class %s", ClassName);
+			Object->SetName(ClassName);
+			Name = Object->GetName();
+		}
 
-    xr_parallel_foreach
-    (
-        m_Objects.begin(), m_Objects.end(),
-        [&](CCustomObject* CO)
-        {
-            if (bFound)
-            {
-                return;
-            }
+		if (Object != pass && xr_strcmp(Name, name) == 0)
+		{
+			return Object;
+		}
+	}
 
-            shared_str _name = CO->GetName();
-
-            if (!_name || _name == "" || _name == " ")
-            {
-                Msg("!!! Error _name = %s, %s, %s", Scene->GetOTool(CO->FClassID)->ClassName(), CO->GetName(), CO->FName.c_str());
-                Msg("!!! Try FIX name");
-                CO->SetName(Scene->GetOTool(CO->FClassID)->ClassName());
-                _name = CO->GetName();
-            }
-
-            R_ASSERT3(_name, "Invalid object name, position:", (std::to_string(CO->GetPosition().x) + ", " + std::to_string(CO->GetPosition().y) + ", " + std::to_string(CO->GetPosition().z)).c_str());
-            if ((pass != CO) && (0 == strcmp(*_name, name)))
-            {
-                Result = CO;
-                bFound = true;
-            }
-        }
-    );
-
-    return Result;
+	return nullptr;
 }
 
 void setEditable(PropItemVec& items, u32 start_idx, bool bEditableTool, bool bObjectInGroup, bool bObjectInGroupUnique)
@@ -432,12 +431,17 @@ int ESceneCustomOTool::MultiRenameObjects()
 
 void ESceneCustomOTool::OnSelected(CCustomObject* object)
 {
-    for (ObjectIt o_it=m_Objects.begin(); o_it!=m_Objects.end(); ++o_it)
-    {
-    	CCustomObject* obj	= *o_it;
-    	obj->m_RT_Flags.set(CCustomObject::flRT_SelectedLast, false);
+	if (SelectingObjects)
+	{
+		PendingLastSelected = object;
+		return;
 	}
-    object->m_RT_Flags.set(CCustomObject::flRT_SelectedLast, true);
+
+	for (CCustomObject* Object : m_Objects)
+	{
+		Object->m_RT_Flags.set(CCustomObject::flRT_SelectedLast, false);
+	}
+	object->m_RT_Flags.set(CCustomObject::flRT_SelectedLast, true);
 }
 
 const CCustomObject* ESceneCustomOTool::LastSelected() const

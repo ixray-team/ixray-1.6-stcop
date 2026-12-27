@@ -162,6 +162,21 @@ void CUIActorMenu::SetInvBox(CInventoryBox* box)
 	}
 }
 
+void CUIActorMenu::ReleasePartner(const CObject* Object)
+{
+	const bool IsPartner = m_pPartnerInvOwner && m_pPartnerInvOwner->cast_game_object() == Object;
+	const bool IsInvBox = m_pInvBox && m_pInvBox->cast_game_object() == Object;
+	if (!IsPartner && !IsInvBox)
+	{
+		return;
+	}
+
+	HideDialog();
+	m_pPartnerInvOwner = nullptr;
+	m_pInvBox = nullptr;
+	m_partner_trade = nullptr;
+}
+
 void CUIActorMenu::SetMenuMode(EMenuMode mode)
 {
 	if (!pInput->GetControllerMode())

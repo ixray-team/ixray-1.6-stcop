@@ -135,11 +135,12 @@ private:
 			bool					need_look_back			() const;
 
 private:
-			MotionID				aim_animation			(const u32 &slot, const xr_vector<CAniVector> &animation, const u32 &index) const;
-			MotionID				no_object_animation		(const EBodyState &body_state) const;
-			MotionID				unknown_object_animation(u32 slot, const EBodyState &body_state) const;
-			MotionID				weapon_animation		(u32 slot, const EBodyState &body_state);
-			MotionID				missile_animation		(u32 slot, const EBodyState &body_state);
+	MotionID aim_animation(u32 Slot, const xr_vector<CAniVector>& Actions, u32 Index) const;
+	MotionID LookBackAnimation(u32 Slot, const xr_vector<CAniVector>& Actions) const;
+	MotionID DefaultTorsoAnimation(u32 Slot, EBodyState State) const;
+	MotionID unknown_object_animation(u32 Slot, const EBodyState& State) const;
+	MotionID weapon_animation(u32 Slot, const EBodyState& State);
+	MotionID missile_animation(u32 Slot, const EBodyState& State);
 
 private:
 	IC		float					legs_switch_factor		() const;

@@ -25,8 +25,8 @@ class CParticleTool:
     shared_str	        m_MotionName;
     shared_str	        m_ObjectName;
 
-	Fvector m_Position;
-	Fvector m_Rotation;
+	Fvector m_Position = {0.f, 0.f, 0.f};
+	Fvector m_Rotation = {0.f, 0.f, 0.f};
 	
     // PE variables
     PS::CPEDef*			m_LibPED;
@@ -34,7 +34,7 @@ class CParticleTool:
 	EParticleAction*	m_CurrentPA = nullptr;
 
     // PG variables
-    PS::CPGDef*			m_LibPGD;
+    PS::CPGDef*			m_LibPGD = nullptr;
     PS::CParticleGroup*	m_EditPG;
 	PS::CPGDef::SEffect* m_CurrentEf = nullptr;
 
@@ -113,7 +113,7 @@ public:
 		Object,
 		Transform,
 	};
-	PreviewTypes m_PreviewType;
+	PreviewTypes m_PreviewType = PreviewTypes::Object;
     Flags32				m_Flags;
 protected:
 	xr_string			sel_eff_name;
@@ -144,7 +144,8 @@ public:
 
     virtual bool		Load				(const char* name);
     virtual bool		Save				(const char* name, bool bInternal=false){R_ASSERT(0);return true;};
-    		bool		Save				(bool bAsXR);
+
+	bool Save(bool AsXR, const char* Path = nullptr);
     virtual void		Reload				();
     
     virtual void		OnDeviceCreate		();
@@ -178,11 +179,13 @@ public:
 	void 				Remove				(UIItemListForm::Node& Node);
 
     // PG routine
-    void                ImportPE            ();
+	void ImportPE();
+	PS::CPEDef* ImportPE(const char* Path);
     PS::CPEDef*			FindPE				(const char* name);
     PS::CPEDef*			AppendPE			(PS::CPEDef* src, const char* path);
     void 				SetCurrentPE		(PS::CPEDef* P, EParticleAction* CurrentPA = nullptr);
-    void				CommandJumpToItem	();
+	bool CommandJumpToItem();
+	xr_vector<shared_str> References() const;
 
     // PG routine
     PS::CPGDef*			FindPG				(const char* name);
@@ -197,7 +200,10 @@ public:
 	void 				SetCurrentPAC		(PS::CPACDef* P);
 	void				EditPAC				(PS::CPACDef* PAC) override;
 
-    void				SelectPreviewObject	(int p);
+	bool SetPreviewObject(const char* Name);
+	const CEditableObject* PreviewObject() const { return m_EditObject; }
+	PS::CParticleEffect& Effect() { return *m_EditPE; }
+	PS::CParticleGroup& Group() { return *m_EditPG; }
     void				ResetPreviewObject	();
     void				FillObjectPrefs	();
 
@@ -209,8 +215,7 @@ public:
     CCommandVar			Compact				(CCommandVar p1, CCommandVar p2);
 	CCommandVar			CreateGroupFromSelected(CCommandVar p1, CCommandVar p2);
     // commands
-    CCommandVar			CommandSelectPreviewObj	(CCommandVar p1, CCommandVar p2);
-	CCommandVar			CommandEditPreviewProps	(CCommandVar p1, CCommandVar p2);
+	CCommandVar CommandEditPreviewProps	(CCommandVar p1, CCommandVar p2);
 	CCommandVar			CommandSave				(CCommandVar p1, CCommandVar p2);
 	CCommandVar			CommandSaveXR			(CCommandVar p1, CCommandVar p2);
 	CCommandVar			CommandLoadXR			(CCommandVar p1, CCommandVar p2);

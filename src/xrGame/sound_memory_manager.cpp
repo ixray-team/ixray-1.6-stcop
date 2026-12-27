@@ -124,6 +124,12 @@ IC	u32	 CSoundMemoryManager::priority	(const MemorySpace::CSoundObject &sound) c
 
 void CSoundMemoryManager::enable		(const CObject *object, bool enable)
 {
+	if (m_sounds == nullptr)
+	{
+		// --> owner is dead
+		return;
+	}
+
 	xr_vector<CSoundObject>::iterator	J = std::find(m_sounds->begin(),m_sounds->end(), CMemoryObject::object_id(object));
 	if (J == m_sounds->end())
 		return;

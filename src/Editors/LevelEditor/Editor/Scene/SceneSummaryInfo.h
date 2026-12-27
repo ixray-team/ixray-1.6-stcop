@@ -165,10 +165,11 @@ public:
     void		Clear				(){
         bbox.invalidate		();
         textures.clear		();
+		objects.clear();
         lod_objects.clear	();
         mu_objects.clear	();
         waves.clear			();
-        pe_static;
+		pe_static.clear();
         face_cnt			= 0;
         vert_cnt			= 0;
         hom_face_cnt		= 0;

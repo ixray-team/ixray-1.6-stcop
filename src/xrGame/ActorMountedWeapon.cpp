@@ -60,7 +60,6 @@ bool CActor::use_HolderEx(CHolderCustom* object, bool bForce)
 					if (pCamBobbing != nullptr)
 					{
 						Cameras().RemoveCamEffector(eCEBobbing);
-						pCamBobbing = nullptr;
 					}
 
 					if (CGameObject* go = m_holder->cast_game_object())

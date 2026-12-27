@@ -74,6 +74,26 @@ void CObjectAnimator::Load(const char * name)
 	SetActiveMotion		(nullptr);
 }
 
+void CObjectAnimator::TakeMotions(CObjectAnimator& Source)
+{
+	// Transfer loaded tracks without copying their owning pointers or playback state.
+	Clear();
+	Source.Stop();
+	m_Motions.swap(Source.m_Motions);
+	m_Name = Source.m_Name;
+	Source.m_Name = "";
+}
+
+void CObjectAnimator::Seek(float Seconds)
+{
+	if (m_Current)
+	{
+		m_MParam.t_current = m_MParam.min_t + Seconds;
+		clamp(m_MParam.t_current, m_MParam.min_t, m_MParam.max_t);
+		Update(0.f);
+	}
+}
+
 void CObjectAnimator::Update(float dt)
 {
 	if (m_Current){

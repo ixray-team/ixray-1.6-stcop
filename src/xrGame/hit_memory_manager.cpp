@@ -224,6 +224,12 @@ void CHitMemoryManager::update()
 
 void CHitMemoryManager::enable			(const CObject *object, bool enable)
 {
+	if (m_hits == nullptr)
+	{
+		// --> owner is dead
+		return;
+	}
+
 	HITS::iterator				J = std::find(m_hits->begin(),m_hits->end(), CMemoryObject::object_id(object));
 	if (J == m_hits->end())
 		return;

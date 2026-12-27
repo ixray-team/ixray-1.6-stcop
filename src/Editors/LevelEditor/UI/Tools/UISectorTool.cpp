@@ -37,21 +37,15 @@ void UISectorTool::Draw()
 			//XRay::ImGui::Separator();
 			if (XRay::ImGui::Button("Recalculate Portals", { SizeX, 0 }))
 			{
-				LUI->LoaderEvent.run
-				(
-					[]() 
-					{
-						int Size = PortalUtils.CalculateAllPortals();
-
-						if (Size > 0)
-						{
-							ELog.DlgMsg(mtInformation, "Recalculated %d portals.", Size);
-							return;
-						}
-
-						ELog.DlgMsg(mtInformation, "Recalculated portals error! Portals is empty...");
-					}
-				);
+				const int Size = RecalculatePortals();
+				if (Size > 0)
+				{
+					ELog.DlgMsg(mtInformation, "Recalculated %d portals.", Size);
+				}
+				else
+				{
+					ELog.DlgMsg(mtInformation, "Recalculated portals error! Portals is empty...");
+				}
 			}
 			ImGui::SameLine(0, ItemSpacingX);
 			if (XRay::ImGui::Button("Distribute Objects", { SizeX, 0 })) {
@@ -113,4 +107,11 @@ void UISectorTool::Draw()
 
 		XRay::ImGui::EndDarkChild();
 	}
+}
+
+int UISectorTool::RecalculatePortals()
+{
+	// Portal removal, insertion and undo must run on the scene thread.
+	LUI->LoaderEvent.wait();
+	return PortalUtils.CalculateAllPortals();
 }

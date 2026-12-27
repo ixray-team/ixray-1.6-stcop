@@ -11,6 +11,26 @@
 
 Set `Enable3DIcons = true` in `engine_external.ltx`.
 
+## Choosing an icon for one item type
+
+To show a medkit in 3D with `Enable3DIcons = false`, add this line to the existing `[medkit]` section.
+
+```ini
+3d_static_enabled = true
+```
+
+| Item section setting | `Enable3DIcons = false` | `Enable3DIcons = true` |
+| --- | --- | --- |
+| Key absent | 2D | 3D |
+| `true` | 3D | 3D |
+| `false` | 2D | 2D |
+
+The setting applies to all instances of the item. Child sections inherit it. It overrides the PDA's `use_3d` attribute and the `3D icons` checkbox in Spawn Manager. When neither the item nor its parents specify this key, these windows use their own settings.
+
+The 3D icon uses `3d_static_visual_name` or, when omitted, `visual`. The item's world model stays unchanged.
+
+Check the 2D icon settings (`inv_grid_*` and the atlas texture). The upgrade window and the PDA's favorite weapon also need `upgr_icon_*` coordinates and dimensions.
+
 ## Spawn Manager
 
 Open `Game` → `Spawn Manager` in the ImGui menu (`Alt`). The `3D icons` checkbox initially follows `Enable3DIcons` in `engine_external.ltx` and can then be changed independently, in both table and list views.

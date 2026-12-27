@@ -79,8 +79,8 @@ CUIInventoryCellItem::CUIInventoryCellItem(CInventoryItem* itm)
 
 void CUIInventoryCellItem::UpdateIconMode()
 {
-	const bool Enabled = EngineExternal()[EEngineExternalGame::Enable3DIcons];
-	if (Uses3DIcon == Enabled || !object())
+	const bool Enabled = object() && object()->Use3DIcon();
+	if (Uses3DIcon == Enabled)
 	{
 		return;
 	}
@@ -440,7 +440,7 @@ void CUIWeaponCellItem::Update()
 
 	bool reinit_3d_icon = false;
 
-	const bool enable3DIcons = EngineExternal()[EEngineExternalGame::Enable3DIcons];
+	const bool enable3DIcons = object()->Use3DIcon();
 	if (object()->SilencerAttachable())
 	{
 		if (object()->IsSilencerAttached() && !enable3DIcons)
@@ -577,7 +577,7 @@ void CUIWeaponCellItem::OnAfterChild(CUIDragDropListEx* parent_list)
 			pWeapon->ProcessScope();
 		}
 
-		if (EngineExternal()[EEngineExternalGame::Enable3DIcons])
+		if (pItem->Use3DIcon())
 		{
 			SetIconVisual(pItem->GetIconVisualName());
 		}

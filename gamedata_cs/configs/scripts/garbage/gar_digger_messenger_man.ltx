@@ -25,7 +25,7 @@ wounded = wounded
 path_walk = digger_messenger_safe_place_walk
 path_look = digger_messenger_safe_place_look
 combat_ignore_cond = true
-on_actor_dist_le_nvis = 15 | {-gar_story_digger_killed_or_hostile} %=play_sound(gar_digger_messenger_warning:stalker:gar_digger_messenger_man_name) +gar_story_spawn_messenger_dogs%, walker@time %+gar_story_spawn_messenger_dogs%%
+on_actor_dist_le_nvis = 15 | {-gar_story_digger_killed_or_hostile} %=play_sound(gar_digger_messenger_warning:stalker:gar_digger_messenger_man_name) +gar_story_spawn_messenger_dogs%, walker@time %+gar_story_spawn_messenger_dogs%
 on_signal = sound_end | walker@time
 meet = no_meet
 out_restr = gar_space_restrictor_messenger_block

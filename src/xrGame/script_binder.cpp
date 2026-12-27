@@ -17,6 +17,54 @@
 #include "GameObject.h"
 #include "Level.h"
 
+#ifdef IXR_WINDOWS
+// Runs before unwinding, while Lua and engine stacks still point at failed call.
+static int LogEngineFailure(const EXCEPTION_POINTERS* Failure)
+{
+	constexpr DWORD CppException = 0xE06D7363;
+	const DWORD Code = Failure->ExceptionRecord->ExceptionCode;
+	if (Code == CppException || Code == EXCEPTION_STACK_OVERFLOW)
+	{
+		return EXCEPTION_CONTINUE_SEARCH;
+	}
+
+	Msg("! [LUA] Engine failure 0x%08x inside script call", Code);
+
+	lua_State* State = ai().script_engine().lua();
+	lua_Debug Info = {};
+	constexpr int MaxLevels = 16;
+	for (int StackLevel = 0; StackLevel < MaxLevels && lua_getstack(State, StackLevel, &Info); ++StackLevel)
+	{
+		lua_getinfo(State, "nSl", &Info);
+		Msg("! [LUA] %2d : %s(%d) : %s", StackLevel, Info.short_src, Info.currentline, Info.name ? Info.name : "");
+	}
+
+	LogStackTrace("engine stack trace:");
+	return EXCEPTION_CONTINUE_SEARCH;
+}
+#endif
+
+static void UpdateBinder(CScriptBinderObject* Binder, u32 TimeDelta)
+{
+#ifdef IXR_WINDOWS
+	__try
+	{
+		Binder->shedule_Update(TimeDelta);
+	}
+	__except (LogEngineFailure(GetExceptionInformation()))
+	{
+	}
+#else
+	Binder->shedule_Update(TimeDelta);
+#endif
+}
+
+void CScriptBinder::ReportFailure(const char* Method)
+{
+	const CGameObject* Object = smart_cast<CGameObject*>(this);
+	Msg("! [LUA] Script binder of object [%s] failed in %s and is removed, its scripts will not run until next load", Object ? Object->cName().c_str() : "unknown", Method);
+}
+
 CScriptBinder::CScriptBinder		()
 {
 	init					();
@@ -50,6 +98,7 @@ void CScriptBinder::reinit			()
 			m_object->reinit	();
 		}
 		catch(...) {
+			ReportFailure("reinit");
 			clear			();
 		}
 	}
@@ -82,6 +131,7 @@ void CScriptBinder::reload(const char* section)
 	}
 	catch (...)
 	{
+		ReportFailure("reload");
 		clear();
 		return;
 	}
@@ -94,6 +144,7 @@ void CScriptBinder::reload(const char* section)
 		}
 		catch (...)
 		{
+			ReportFailure("reload");
 			clear();
 		}
 	}
@@ -113,6 +164,7 @@ bool CScriptBinder::net_Spawn(CSE_Abstract* DC)
 		}
 		catch (...)
 		{
+			ReportFailure("net_Spawn");
 			clear();
 		}
 	}
@@ -131,6 +183,7 @@ void CScriptBinder::net_Destroy()
 		}
 		catch(...)
 		{
+			ReportFailure("net_Destroy");
 			clear();
 		}
 	}
@@ -157,9 +210,10 @@ void CScriptBinder::shedule_Update(u32 time_delta)
 	if (m_object)
 	{
 		try {
-			m_object->shedule_Update(time_delta);
+			UpdateBinder(m_object, time_delta);
 		}
 		catch (...) {
+			ReportFailure("shedule_Update");
 			g_pScriptEngine->print_stack();
 			clear();
 		}
@@ -175,6 +229,7 @@ void CScriptBinder::save			(NET_Packet &output_packet)
 			m_object->save	(&output_packet);
 		}
 		catch(...) {
+			ReportFailure("save");
 			clear			();
 		}
 	}
@@ -188,6 +243,7 @@ void CScriptBinder::load			(IReader &input_packet)
 			m_object->load	(&input_packet);
 		}
 		catch(...) {
+			ReportFailure("load");
 			clear			();
 		}
 	}
@@ -200,6 +256,7 @@ bool CScriptBinder::net_SaveRelevant()
 			return			(m_object->net_SaveRelevant());
 		}
 		catch(...) {
+			ReportFailure("net_SaveRelevant");
 			clear			();
 		}
 	}
@@ -215,6 +272,7 @@ void CScriptBinder::net_Relcase		(CObject *object)
 			m_object->net_Relcase	(game_object->lua_game_object());
 		}
 		catch(...) {
+			ReportFailure("net_Relcase");
 			clear			();
 		}
 	}

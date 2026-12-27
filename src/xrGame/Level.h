@@ -20,6 +20,7 @@
 
 #include "UIWorldSpace.h"
 #include "ShellManager.h"
+#include "IntroCamera.h"
 
 // always try to forward declare your script implementations
 class CRandomManager;
@@ -58,6 +59,7 @@ class CUIWorldSpaceManager;
 #endif
 
 
+inline constexpr float MaxActorFov = 179.0f;
 extern float g_fov;
 extern float g_base_fov;
 
@@ -475,6 +477,7 @@ public:
 	void UnLockActor();
 
 	CUIWorldSpaceManager* WorldSpaceUIManager = nullptr;
+	IntroCamera StartCamera;
 
 	DECLARE_SCRIPT_REGISTER_FUNCTION
 };

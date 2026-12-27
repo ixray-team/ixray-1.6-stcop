@@ -438,6 +438,14 @@ class CCC_VID_Reset : public IConsole_Command
 public:
 	CCC_VID_Reset(const char* N) : IConsole_Command(N) { bEmptyArgsHandled = true; }
 	virtual void Execute(const char* args) {
+		// Scripts run on game thread, but window can be resized only by primary thread.
+		// Primary thread is not assigned until main loop starts.
+		if (g_AppInfo.MainThread != std::thread::id() && !g_AppInfo.IsPrimaryThread())
+		{
+			g_pEventManager->Event.Defer("KERNEL:console", u64(xr_strdup(cName)));
+			return;
+		}
+
 		if (Device.b_is_Ready) {
 			Device.Reset	();
 		}

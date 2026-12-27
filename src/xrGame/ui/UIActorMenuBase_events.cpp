@@ -182,6 +182,29 @@ void CUIActorMenuBase::SendEvent_Item_Drop(PIItem pItem, u16 recipient)
 	clear_highlight_lists			();
 }
 
+void CUIActorMenuBase::OnPartnerItemDrop(PIItem Item, bool JustBeforeDestroy)
+{
+	CUIDragDropListEx* PartnerLists[] =
+	{
+		m_currMenuMode == mmDeadBodySearch ? GetPartnerList() : nullptr,
+		m_currMenuMode == mmTrade ? GetTradePartnerBagList() : nullptr,
+		m_currMenuMode == mmTrade ? GetTradePartnerList() : nullptr
+	};
+
+	bool IsListed = false;
+	for (CUIDragDropListEx* List : PartnerLists)
+	{
+		CUICellItem* Cell = nullptr;
+		IsListed |= List != nullptr && FindItemInList(List, Item, Cell);
+	}
+
+	// Player's own move puts the cell into the actor list before this event: only a destroyed item is removed from there.
+	if (IsListed || JustBeforeDestroy)
+	{
+		OnInventoryAction(Item, GE_OWNERSHIP_REJECT);
+	}
+}
+
 void CUIActorMenuBase::OnInventoryAction(PIItem pItem, u16 action_type)
 {
 	RequestSortRefresh();
@@ -289,9 +312,10 @@ void CUIActorMenuBase::OnInventoryAction(PIItem pItem, u16 action_type)
 					}
 				}
 
-				if (GetMenuMode() == mmDeadBodySearch && RemoveItemFromList(GetPartnerList(), pItem))
-					;
-				else
+				const bool RemovedFromPartner = (GetMenuMode() == mmDeadBodySearch && RemoveItemFromList(GetPartnerList(), pItem))
+					|| (GetMenuMode() == mmTrade && GetTradePartnerBagList() && RemoveItemFromList(GetTradePartnerBagList(), pItem))
+					|| (GetMenuMode() == mmTrade && GetTradePartnerList() && RemoveItemFromList(GetTradePartnerList(), pItem));
+				if (!RemovedFromPartner)
 				{
 					for (int i = 0; i < 4; i++)
 					{

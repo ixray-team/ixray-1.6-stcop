@@ -43,10 +43,25 @@ EDetail::~EDetail()
 	Unload();
 }
 
+namespace
+{
+	void ReleaseDetailObject(CEditableObject*& Object, bool Owned)
+	{
+		if (Owned)
+		{
+			xr_delete(Object);
+		}
+		else
+		{
+			Lib.RemoveEditObject(Object);
+		}
+	}
+}
+
 void EDetail::Unload()
 {
 	CDetail::Unload		();
-	Lib.RemoveEditObject(m_pRefs);
+	ReleaseDetailObject(m_pRefs, OwnsReference);
 	OnDeviceDestroy		();
 }
 
@@ -116,6 +131,7 @@ bool EDetail::Update(const char* name)
 	// update link    
 
 	CEditableObject* R;
+	bool Owned = !m_bLoadFromLibrary;
 
 	if (m_bLoadFromLibrary)
 	{
@@ -127,7 +143,7 @@ bool EDetail::Update(const char* name)
 		if (!R->Load(name))
 		{
 			xr_delete(R);
-
+			Owned = false;
 			R = Lib.CreateEditObject(name);
 		}
 	}
@@ -140,20 +156,17 @@ bool EDetail::Update(const char* name)
 
 	if (R->SurfaceCount() != 1) {
 		ELog.Msg(mtError, "Object must contain 1 material.");
-		Lib.RemoveEditObject(R);
+		ReleaseDetailObject(R, Owned);
 		return false;
 	}
 	if (R->MeshCount() == 0) {
 		ELog.Msg(mtError, "Object must contain 1 mesh.");
-		Lib.RemoveEditObject(R);
+		ReleaseDetailObject(R, Owned);
 		return false;
 	}
 
-	if (m_bLoadFromLibrary)
-		Lib.RemoveEditObject(m_pRefs);
-	else
-		xr_delete(m_pRefs);
-
+	ReleaseDetailObject(m_pRefs, OwnsReference);
+	OwnsReference = Owned;
 	m_pRefs = R;
 
 	// fill geometry

@@ -4,7 +4,7 @@ class UIBoneForm :
     public IEditorWnd
 {
 public:
-    UIBoneForm();
+    explicit UIBoneForm(CEditableObject& Object);
     virtual ~UIBoneForm();
     virtual void Draw();
 
@@ -35,10 +35,14 @@ private:
 	void DrawBoneList(int Part);
     void Move(int to);
     void FillBoneParts();
-    void Save();
-    void SaveTo();
-    void LoadFrom();
-    void ToDefault();
+
+public:
+	bool Apply();
+	void SaveTo(xr_string File = {});
+	void LoadFrom(xr_string File = {});
+	void ToDefault();
+
+private:
     void Clear(int to);
     void DragDropSource(int list, int n);
     void DragDropTarget(int list);

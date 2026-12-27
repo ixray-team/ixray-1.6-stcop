@@ -1,6 +1,7 @@
 // ParticleEditor.cpp : Определяет точку входа для приложения.
 //
 #include "stdafx.h"
+#include "../xrECore/Editor/EditorAutotest.h"
 #include "../../xrEngine/xr_input.h"
 
 #include "../xrPlay/Splash.h"
@@ -10,10 +11,15 @@ extern xr_token2 actions_token_impl[];
 
 int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, char* pCmdLine, int nCmdShow)
 {
+	const auto Tests = EditorAutotest::ParseMode(pCmdLine);
+	const bool Autotest = Tests != EditorAutotest::Mode::Disabled;
+	ELog.BatchMode = Autotest;
+	int ExitCode = Autotest ? 1 : 0;
+
 	if (!SDL_Init(SDL_INIT_AUDIO | SDL_INIT_EVENTS))
 	{
 		Msg("! SDL_Init Error: %s", SDL_GetError());
-		return 0;
+		return ExitCode;
 	}
 
 	splash::SetBackground(IDB_PE);
@@ -142,9 +148,19 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, char* pCmdLin
 				break;
 		}
 		MainForm->Frame();
+		if (Autotest)
+		{
+			SDL_HideWindow(g_AppInfo.Window);
+			ExitCode = !NeedExit && EditorAutotest::Run(Tests) ? 0 : 1;
+			break;
+		}
 	}
 	s.join();
 	xr_delete(MainForm);
+	if (Autotest)
+	{
+		ExitCode = EditorAutotest::Finish(ExitCode == 0);
+	}
 	Core._destroy();
-	return 0;
+	return ExitCode;
 }

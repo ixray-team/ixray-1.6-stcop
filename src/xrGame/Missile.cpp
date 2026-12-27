@@ -250,16 +250,19 @@ void CMissile::OnH_A_Chield()
 
 bool CMissile::SendDeactivateItem(bool Force)
 {
-	const u8 NextState = GetNextState();
-	if (NextState >= eThrowCancel && NextState <= eThrowEnd)
+	if (!Force)
 	{
-		const bool CanCancel = (NextState == eThrowStart || NextState == eReady) &&
-			cast_grenade() && H_Parent() && H_Parent()->cast_stalker();
-		if (!CanCancel)
+		const u8 NextState = GetNextState();
+		if (NextState >= eThrowCancel && NextState <= eThrowEnd)
 		{
-			return false;
+			const bool CanCancel = (NextState == eThrowStart || NextState == eReady) &&
+								   cast_grenade() && H_Parent() && H_Parent()->cast_stalker();
+			if (!CanCancel)
+			{
+				return false;
+			}
+			m_throw = false;
 		}
-		m_throw = false;
 	}
 
 	return inherited::SendDeactivateItem(Force);

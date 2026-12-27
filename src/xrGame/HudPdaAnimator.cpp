@@ -194,7 +194,7 @@ void CHudPdaAnimator::Update()
 				}
 				else if (active_item->GetState() != CHUDState::EHudStates::eHiding)
 				{
-					m_manager->Parent()->inventory().Activate(NO_ACTIVE_SLOT);
+					m_manager->Parent()->inventory().Activate(NO_ACTIVE_SLOT, false, true);
 				}
 			}
 
@@ -591,6 +591,7 @@ bool CHudPdaAnimator::InputKeyPress(int cmd)
 		case kWPN_4:
 		case kWPN_5:
 		case kWPN_6:
+		case kWPN_7:
 		{
 			if (GetState() == eHiding || GetState() == eHidden)
 			{
@@ -611,6 +612,24 @@ bool CHudPdaAnimator::InputKeyPress(int cmd)
 				return true;
 			}
 		}break;
+		case kDETECTOR:
+		{
+			if (GetState() == eHiding || GetState() == eHidden)
+			{
+				return false;
+			}
+
+			const u8 slot_to_restore = m_manager->SlotToRestore();
+
+			if (slot_to_restore != KNIFE_SLOT && slot_to_restore != INV_SLOT_2 && slot_to_restore != PISTOL_SLOT_NEW && slot_to_restore != BOLT_SLOT)
+			{
+				m_manager->SlotToRestore() = NO_ACTIVE_SLOT;
+			}
+
+			m_manager->RestoreDevice() = true;
+			SetState(eHiding);
+		}
+		break;
 	};
 
 	return false;

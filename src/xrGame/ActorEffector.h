@@ -55,6 +55,8 @@ class CAnimatorCamEffector :public CEffectorCam
 protected:
 	virtual bool		Cyclic					() const		{return m_bCyclic;}
 	CObjectAnimator*							m_objectAnimator;
+	bool CompensateTime = false;
+	u32 TimelineStart = 0;
 public:
 	bool				m_bAbsolutePositioning;
 	float				m_fov;
@@ -76,6 +78,7 @@ class CAnimatorCamEffectorScriptCB :public CAnimatorCamEffector
 
 	shared_str			cb_name;
 public:
+	void StartScript(const char* File);
 	CAnimatorCamEffectorScriptCB	(const char* _cb){cb_name =_cb;};
 	virtual	bool		Valid					();
 	virtual bool		AllowProcessingIfInvalid()							{return m_bAbsolutePositioning;}

@@ -36,7 +36,7 @@ class ECORE_API CLog
 public:
 	bool 		in_use;
 	bool BatchMode = false;
-	bool BatchError = false;
+	xr_atomic_bool BatchError = false;
 public:
 				CLog	(){in_use=false;}
 	void 		Msg   	(TMsgDlgType mt, const char* _Format, ...);

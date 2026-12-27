@@ -37,7 +37,10 @@ void CPGDef::Clone	(CPGDef* source)
 
 	m_Effects.resize(source->m_Effects.size(),nullptr);		
 	for (EffectIt d_it=m_Effects.begin(),s_it=source->m_Effects.begin(); s_it!=source->m_Effects.end(); s_it++,d_it++)
-		*d_it		= new SEffect(**s_it);
+	{
+		*d_it = new SEffect(**s_it);
+		(*d_it)->parent = this;
+	}
 }
 #endif
 

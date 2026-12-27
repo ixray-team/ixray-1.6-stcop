@@ -28,8 +28,18 @@ namespace PAPI
 		virtual ~ParticleHolder()
 		{
 			xr_free(particles);
-			for (ParticleAction* pPAction : m_actions)
-				xr_delete(pPAction);
+			ClearActions();
+		}
+
+		void ClearActions()
+		{
+			// Animators are non-owning pointers into the action list.
+			m_animators.clear();
+			for (auto* Action : m_actions)
+			{
+				xr_delete(Action);
+			}
+			m_actions.clear();
 		}
 
 		ICF void SetMaxParticles(u32 max_count)
@@ -167,8 +177,7 @@ namespace PAPI
 			if (R.length())
 			{
 				u32 cnt = R.r_u32();
-				m_animators.clear();
-				m_actions.clear(); // without this in SDK effects are broken
+				ClearActions();
 				m_actions.reserve(cnt);
 
 				for (u32 k = 0; k < cnt; ++k)

@@ -13,6 +13,8 @@
 #include "UIInventoryUtilities.h"
 #include "../HudAnimatorManager.h"
 #include "../../xrEngine/GameFont.h"
+#include "../../Include/xrRender/RenderVisual.h"
+#include "../Weapons/WeaponBoneVisibility.h"
 
 namespace EncyclopediaCatalogWndHelpers
 {
@@ -47,8 +49,12 @@ bool ApplyIcon(CUIStatic* Static, const SEncyclopediaEntry& Entry, Fvector2& Siz
 		Static->InitTexture(Params.icons_texture && Params.icons_texture[0] ? Params.icons_texture : "ui\\ui_icon_equipment");
 		const float CellWidth = INV_GRID_WIDTH(Params.scaleIcon);
 		const float CellHeight = INV_GRID_HEIGHT(Params.scaleIcon);
+		// A 3D inventory slot can be smaller than the sprite in the 2D atlas.
+		const Fvector2 Grid = Entry.IconGridSize.x > 0.f && Entry.IconGridSize.y > 0.f
+			? Entry.IconGridSize
+			: Fvector2().set(Params.inv_grid_width, Params.inv_grid_height);
 		Frect Rect;
-		Rect.set(Params.inv_grid_x * CellWidth, Params.inv_grid_y * CellHeight, (Params.inv_grid_x + Params.inv_grid_width) * CellWidth, (Params.inv_grid_y + Params.inv_grid_height) * CellHeight);
+		Rect.set(Params.inv_grid_x * CellWidth, Params.inv_grid_y * CellHeight, (Params.inv_grid_x + Grid.x) * CellWidth, (Params.inv_grid_y + Grid.y) * CellHeight);
 		Static->SetTextureRect(Rect);
 		Size.set(Rect.width(), Rect.height());
 	}
@@ -268,13 +274,10 @@ void CUIEncyclopediaCatalogWnd::Init(const char* XmlName)
 			IconBase.set(DetailsIcon->GetWndPos().x, DetailsIcon->GetWndPos().y, DetailsIcon->GetWidth(), DetailsIcon->GetHeight());
 			DetailsIcon->Show(false);
 		}
-		if (Use3dIcons)
+		DetailsIcon3d = UIHelper::Create3dStatic(Xml, "icon", Details, false);
+		if (DetailsIcon3d)
 		{
-			DetailsIcon3d = UIHelper::Create3dStatic(Xml, "icon", Details, false);
-			if (DetailsIcon3d)
-			{
-				DetailsIcon3d->Show(false);
-			}
+			DetailsIcon3d->Show(false);
 		}
 	}
 	if (Xml.NavigateToNode("body", 0))
@@ -520,22 +523,47 @@ bool CUIEncyclopediaCatalogWnd::Apply3dIcon(const shared_str& Section)
 	{
 		return false;
 	}
-	const InventoryUtilities::InventoryIconParams Params = InventoryUtilities::GetInventoryIconParams(Section.c_str());
+	const InventoryUtilities::InventoryIconParams Params = InventoryUtilities::GetInventoryIconParams(Section.c_str(), Use3dIcons);
 	if (!Params._3d_static_visual || !Params._3d_static_visual[0])
 	{
 		return false;
 	}
-	DetailsIcon3d->SetIconVisual(Params._3d_static_visual);
-	if (!DetailsIcon3d->GetVisual())
+	const char* SectionName = Section.c_str();
+	const bool IsWeapon = xr_string_view(WeaponBoneVisibility::ReadString(SectionName, "class")).starts_with("WP_");
+	xr_vector<shared_str> InstalledSections;
+	const char* VisualName = Params._3d_static_visual;
+	if (IsWeapon)
+	{
+		InstalledSections = WeaponBoneVisibility::GetDefaultUpgradeSections(SectionName);
+		if (!pSettings->line_exist(SectionName, "3d_static_visual_name"))
+		{
+			for (const auto& Upgrade : InstalledSections)
+			{
+				const char* UpgradeVisual = WeaponBoneVisibility::ReadString(Upgrade.c_str(), "visual");
+				if (*UpgradeVisual)
+				{
+					VisualName = UpgradeVisual;
+				}
+			}
+		}
+	}
+	DetailsIcon3d->SetIconVisual(VisualName);
+	IRenderVisual* Visual = DetailsIcon3d->GetVisual();
+	if (!Visual)
 	{
 		return false;
 	}
+	if (IsWeapon)
+	{
+		WeaponBoneVisibility::ConfigureDefault(*Visual->dcast_PKinematics(), SectionName, InstalledSections);
+		DetailsIcon3d->CaptureIconBones();
+	}
+	DetailsIcon3d->SetIconUseGeometryBounds(IsWeapon);
 	Fvector Rotate = Params._3d_static_rotate;
 	DetailsIcon3d->SetXYZ(Rotate);
-	DetailsIcon3d->SetScaleFactor(Params._3d_static_scale);
+	DetailsIcon3d->SetScaleFactor(IsWeapon ? std::min(1.f, Params._3d_static_scale) : Params._3d_static_scale);
 	DetailsIcon3d->SetViewportAspect(CHudPdaAnimator::GetPDAScreen_kx() * UI_BASE_HEIGHT / UI_BASE_WIDTH);
-	DetailsIcon3d->SetIconOffset(Params.IconOffset);
-	DetailsIcon3d->CaptureIconBones();
+	DetailsIcon3d->SetIconOffset(IsWeapon ? Fvector2().set(0.f, 0.f) : Params.IconOffset);
 	DetailsIcon3d->SetWndPos(Fvector2().set(IconBase.x1, IconBase.y1));
 	DetailsIcon3d->SetWndSize(Fvector2().set(IconBase.x2, IconBase.y2));
 	DetailsIcon3d->Show(true);
@@ -565,7 +593,7 @@ void CUIEncyclopediaCatalogWnd::UpdateVisuals(const SEncyclopediaEntry* Entry)
 	Icon3dActive = false;
 	if (Entry && !HasImage)
 	{
-		if (Use3dIcons && !Entry->Icon.size() && Entry->ItemSection.size() && Apply3dIcon(Entry->ItemSection))
+		if (!Entry->Icon.size() && Entry->ItemSection.size() && Apply3dIcon(Entry->ItemSection))
 		{
 			ShowIcon = true;
 			Icon3dActive = true;

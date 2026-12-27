@@ -22,17 +22,24 @@ CShaderMain::~CShaderMain()
 
 CCommandVar CShaderTool::CommandSave(CCommandVar p1, CCommandVar p2)
 {
-    Save			(0,0);
-    return true;
+	return Save(nullptr, false);
 }
 CCommandVar CShaderTool::CommandSaveBackup(CCommandVar p1, CCommandVar p2)
 {
-    ExecCommand		(COMMAND_SAVE);
-    return true;
+	return ExecCommand(COMMAND_SAVE);
 }
 CCommandVar CShaderTool::CommandReload(CCommandVar p1, CCommandVar p2)
 {
-    Reload			();
+	if (ELog.BatchMode && p2.IsInteger() && p2 == 1)
+	{
+		if (!Current() || !Current()->IfModified())
+		{
+			return false;
+		}
+		Current()->Reload();
+		return true;
+	}
+	Reload();
     return true;
 }
 CCommandVar CShaderTool::CommandClear(CCommandVar p1, CCommandVar p2)
@@ -119,4 +126,3 @@ void CShaderMain::RealQuit()
     UI->Quit();
 }
 //---------------------------------------------------------------------------
-

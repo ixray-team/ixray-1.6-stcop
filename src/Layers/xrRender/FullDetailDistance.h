@@ -19,7 +19,7 @@ namespace FullDetailDistance
 		return std::max(100.f, g_pGamePersistent->Environment().CurrentEnv->far_plane * ps_r1_full_detail_distance_scale);
 	}
 
-	inline bool IsBeyond(const ISpatial& Spatial, float Distance)
+	inline bool IsBeyond(const ISpatial& Spatial, float Distance, const Fvector& Camera = Device.vCameraPosition)
 	{
 		if (Distance <= 0.f)
 		{
@@ -33,6 +33,6 @@ namespace FullDetailDistance
 			Limit = std::max(Limit, Spatial.ssa_d_cam * BaseFov / Device.fFOV);
 		}
 
-		return Device.vCameraPosition.distance_to_sqr(Spatial.sphere.P) > _sqr(Limit + Spatial.sphere.R);
+		return Camera.distance_to_sqr(Spatial.sphere.P) > _sqr(Limit + Spatial.sphere.R);
 	}
 }

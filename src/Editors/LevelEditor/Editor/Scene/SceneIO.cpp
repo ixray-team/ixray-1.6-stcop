@@ -1051,43 +1051,36 @@ bool EScene::Load(const char* map_name, bool bUndo)
 
 //copy/paste utils
 
-void EScene::SaveSelection( ObjClassID classfilter, const char* fname )
+void EScene::SaveSelection(ObjClassID Class, const char* File)
 {
-	VERIFY			( fname );
-
-	xr_string 		full_name;
-	full_name 		= fname;
-
-	IWriter* F		= FS.w_open(full_name.c_str());  R_ASSERT(F);
-
-	F->open_chunk	(CHUNK_VERSION);
-	F->w_u32	   	(CURRENT_FILE_VERSION);
-	F->close_chunk	();
-
-	m_SaveCache.clear();
-	if (OBJCLASS_DUMMY==classfilter)
+	auto Writer = FS.wg_open(File);
+	if (!Writer)
 	{
-		SceneToolsMapPairIt _I = m_SceneTools.begin();
-		SceneToolsMapPairIt _E = m_SceneTools.end();
-		for (; _I!=_E; ++_I)
-			if (_I->second&&_I->second->IsNeedSave())
-			{
-				F->open_chunk				(CHUNK_TOOLS_DATA+_I->first);
-				_I->second->SaveSelection	(m_SaveCache);
-				F->w						(m_SaveCache.pointer(),m_SaveCache.size());
-				m_SaveCache.clear			();
-				F->close_chunk				();
-			}
-	}else{
-		ESceneToolBase* mt = GetTool(classfilter); VERIFY(mt);
-		F->open_chunk	(CHUNK_TOOLS_DATA+classfilter);
-		mt->SaveSelection(m_SaveCache);
-		F->w			(m_SaveCache.pointer(),m_SaveCache.size());
-		m_SaveCache.clear();
-		F->close_chunk	();
+		ELog.Msg(mtError, "Cannot save selection to '%s'", File);
+		return;
 	}
-		
-	FS.w_close		(F);
+	WriteSelection(Class, *Writer);
+}
+
+void EScene::WriteSelection(ObjClassID Class, IWriter& Writer)
+{
+	Writer.open_chunk(CHUNK_VERSION);
+	Writer.w_u32(CURRENT_FILE_VERSION);
+	Writer.close_chunk();
+
+	for (auto& [Id, Tool] : m_SceneTools)
+	{
+		if (!Tool || (Class == OBJCLASS_DUMMY ? !Tool->IsNeedSave() : Id != Class))
+		{
+			continue;
+		}
+		m_SaveCache.clear();
+		Tool->SaveSelection(m_SaveCache);
+		Writer.open_chunk(CHUNK_TOOLS_DATA + Id);
+		Writer.w(m_SaveCache.pointer(), m_SaveCache.size());
+		Writer.close_chunk();
+		m_SaveCache.clear();
+	}
 }
 
 
@@ -1102,55 +1095,45 @@ bool EScene::OnLoadSelectionAppendObject(CCustomObject* obj)
 }
 
 
-bool EScene::LoadSelection( const char* fname )
+bool EScene::LoadSelection(const char* File)
 {
-	u32 version = 0;
-
-	VERIFY( fname );
-
-	xr_string 		full_name;
-	full_name 		= fname;
-
-	ELog.Msg( mtInformation, "EScene: loading part %s...", fname );
-
-	bool res = true;
-
-	if (FS.TryLoad(full_name.c_str())){
-		SelectObjects( false );
-
-		IReader* F = FS.r_open(full_name.c_str());
-
-		// Version
-		R_ASSERT(F->r_chunk(CHUNK_VERSION, &version));
-		if (version!=CURRENT_FILE_VERSION){
-			ELog.DlgMsg( mtError, "EScene: unsupported file version. Can't load Level.");
-			UI->UpdateScene();
-			FS.r_close(F);
-			return false;
-		}
-
-		// Objects
-		if (!ReadObjectsStream(*F,CHUNK_OBJECT_LIST, TAppendObject (this,&EScene::OnLoadSelectionAppendObject),0))
-		{
-			ELog.DlgMsg(mtError,"EScene. Failed to load selection.");
-			res = false;
-		}
-
-		SceneToolsMapPairIt _I = m_SceneTools.begin();
-		SceneToolsMapPairIt _E = m_SceneTools.end();
-		for (; _I!=_E; _I++)
-			if (_I->second&&_I->second->IsEnabled()&&_I->second->IsEditable()){
-				IReader* chunk 		= F->open_chunk(CHUNK_TOOLS_DATA+_I->first);
-				if (chunk){
-					_I->second->LoadSelection(*chunk);
-					chunk->close	();
-				}
-			}
-		// Synchronize
-		SynchronizeObjects();
-		FS.r_close(F);
+	ELog.Msg(mtInformation, "EScene: loading part %s...", File);
+	if (!FS.TryLoad(File))
+	{
+		return false;
 	}
-	return res;
+	auto Reader = FS.rg_open(File);
+	return Reader && ReadSelection(*Reader);
+}
+
+bool EScene::ReadSelection(IReader& Reader)
+{
+	u32 Version = 0;
+	if (!Reader.r_chunk(CHUNK_VERSION, &Version) || Version != CURRENT_FILE_VERSION)
+	{
+		ELog.DlgMsg(mtError, "Unsupported scene selection version.");
+		return false;
+	}
+	SelectObjects(false);
+	bool Result = ReadObjectsStream(Reader, CHUNK_OBJECT_LIST, TAppendObject(this, &EScene::OnLoadSelectionAppendObject), nullptr);
+	if (!Result)
+	{
+		ELog.DlgMsg(mtError, "EScene. Failed to load selection.");
+	}
+	for (auto& [Id, Tool] : m_SceneTools)
+	{
+		if (!Tool || !Tool->IsEnabled() || !Tool->IsEditable())
+		{
+			continue;
+		}
+		if (auto* Chunk = Reader.open_chunk(CHUNK_TOOLS_DATA + Id))
+		{
+			xr_scope_exit Close([Chunk]() { Chunk->close(); });
+			Result &= Tool->LoadSelection(*Chunk);
+		}
+	}
+	SynchronizeObjects();
+	return Result;
 }
 
 
@@ -1163,6 +1146,13 @@ struct SceneClipData {
 
 void EScene::CopySelection( ObjClassID classfilter )
 {
+	if (ELog.BatchMode)
+	{
+		BatchClipboard.clear();
+		WriteSelection(classfilter, BatchClipboard);
+		return;
+	}
+
 	HGLOBAL hmem = GlobalAlloc(GMEM_MOVEABLE|GMEM_DDESHARE, sizeof(SceneClipData) );
 	SceneClipData *sceneclipdata = (SceneClipData *)GlobalLock(hmem);
 
@@ -1184,6 +1174,16 @@ void EScene::CopySelection( ObjClassID classfilter )
 
 void EScene::PasteSelection() 
 {
+	if (ELog.BatchMode)
+	{
+		if (BatchClipboard.size())
+		{
+			IReader Reader(BatchClipboard.pointer(), BatchClipboard.size());
+			ReadSelection(Reader);
+		}
+		return;
+	}
+
 	int clipformat = RegisterClipboardFormatA( "CF_XRAY_CLASS_LIST" );
 	if( OpenClipboard( 0 ) ){
 
@@ -1203,30 +1203,12 @@ void EScene::PasteSelection()
 	}
 }
 
-void EScene::DuplicateSelection(ObjClassID classfilter)
+bool EScene::DuplicateSelection(ObjClassID Class)
 {
-	HGLOBAL hmem = GlobalAlloc(GMEM_MOVEABLE|GMEM_DDESHARE, sizeof(SceneClipData) );
-	SceneClipData *sceneclipdata = (SceneClipData *)GlobalLock(hmem);
-
-	sceneclipdata->m_ClassFilter = classfilter;
-	GetTempFileNameA( FS.get_path(_temp_)->m_Path, "clip", 0, sceneclipdata->m_FileName );
-	SaveSelection( classfilter, sceneclipdata->m_FileName );
-
-	if( OpenClipboard( 0 ) ){
-
-		if( hmem ){
-			SceneClipData *sceneclipdata = (SceneClipData *)GlobalLock(hmem);
-			LoadSelection( sceneclipdata->m_FileName );
-			GlobalUnlock( hmem );
-		} else {
-			ELog.DlgMsg( mtError, "No data in clipboard" );
-		}
-
-		CloseClipboard();
-
-	} else {
-		ELog.DlgMsg( mtError, "Failed to open clipboard" );
-	}
+	CMemoryWriter Data;
+	WriteSelection(Class, Data);
+	IReader Reader(Data.pointer(), Data.size());
+	return ReadSelection(Reader);
 }
 
 void EScene::CutSelection( ObjClassID classfilter )
@@ -1236,207 +1218,122 @@ void EScene::CutSelection( ObjClassID classfilter )
 }
 
 
+// Chunk 10 stored raw Point objects, including process-local string storage.
+// Recover the fixed fields only. Chunk 13 stores descriptions by value.
 void EScene::LoadCompilerError(const char* fn)
 {
+	auto File = FS.rg_open(fn);
+	if (!File)
+	{
+		return;
+	}
 	Tools->ClearDebugDraw();
-/*
-	CInifile		ini(fn);
-	string256		buff;
-	const char*			sect;
-	u32				sz, i;
-
-	sect			= "t-junction";
-	sz 				= ini.r_u32(sect,"count");
-	Tools->m_DebugDraw.m_Points.resize(sz);
-	for(i=0; i<sz; ++i)
+	auto& Draw = Tools->m_DebugDraw;
+	const u32 Size = File->find_chunk(13);
+	const u32 Bytes = Size ? Size : File->find_chunk(10);
+	if (Bytes >= sizeof(u32))
 	{
-		CLevelTool::SDebugDraw::Point& pt = Tools->m_DebugDraw.m_Points[i];
-		sprintf		(buff,"%d_p",i);
-		pt.p[0]		= ini.r_fvector3(sect,buff);
-
-		sprintf		(buff,"%d_c",i);
-		pt.c		= ini.r_u32	(sect,buff);
-
-		sprintf		(buff,"%d_i",i);
-		pt.i		= ini.r_bool(sect,buff);
-
-		sprintf		(buff,"%d_m",i);
-		pt.m		= ini.r_bool(sect,buff);
+		const u32 Count = File->r_u32();
+		const u32 Stride = Count ? (Bytes - sizeof(u32)) / Count : 0;
+		constexpr u32 Prefix = sizeof(Fvector) + sizeof(u32) + 2;
+		const auto End = File->tell() + Bytes - sizeof(u32);
+		for (u32 Index = 0; Index < Count && Stride >= Prefix && File->tell() + Prefix <= End; ++Index)
+		{
+			Fvector Position;
+			File->r_fvector3(Position);
+			const u32 Color = File->r_u32();
+			const bool Info = File->r_u8() != 0;
+			const bool Marker = File->r_u8() != 0;
+			if (Size)
+			{
+				if (!memchr(File->pointer(), 0, End - File->tell()))
+				{
+					return;
+				}
+				xr_string Description;
+				File->r_stringZ(Description);
+				Draw.AppendPoint(Position, Color, Info, Marker, Description.c_str());
+			}
+			else
+			{
+				Draw.AppendPoint(Position, Color, Info, Marker);
+				File->advance(Stride - Prefix);
+			}
+		}
 	}
-
-	sect			= "m-edje";
-	sz 			= ini.r_u32(sect,"count");
-	Tools->m_DebugDraw.m_Lines.resize(sz);
-	for(i=0; i<sz; ++i)
+	else if (File->find_chunk(0))
 	{
-		CLevelTool::SDebugDraw::Line& pt = Tools->m_DebugDraw.m_Lines[i];
-		sprintf		(buff,"%d_p0",i);
-		pt.p[0]		= ini.r_fvector3(sect,buff);
-
-		sprintf		(buff,"%d_p1",i);
-		pt.p[1]		= ini.r_fvector3(sect,buff);
-
-		sprintf		(buff,"%d_c",i);
-		pt.c		= ini.r_u32	(sect,buff);
-
-		sprintf		(buff,"%d_i",i);
-		pt.i		= ini.r_bool(sect,buff);
-
-		sprintf		(buff,"%d_m",i);
-		pt.m		= ini.r_bool(sect,buff);
+		for (u32 Count = File->r_u32(); Count; --Count)
+		{
+			Fvector Position;
+			File->r_fvector3(Position);
+			Draw.AppendPoint(Position, 0xff00ff00, true, true, "TJ");
+		}
 	}
-	sect			= "invalid_face";
-	sz 			= ini.r_u32(sect,"count");
-	Tools->m_DebugDraw.m_WireFaces.resize(sz);
-	for(i=0; i<sz; ++i)
+
+	auto ReadGeometry = [&](u32 Chunk, auto& Items)
 	{
-		CLevelTool::SDebugDraw::Face& pt = Tools->m_DebugDraw.m_WireFaces[i];
-		sprintf		(buff,"%d_p0",i);
-		pt.p[0]		= ini.r_fvector3(sect,buff);
-
-		sprintf		(buff,"%d_p1",i);
-		pt.p[1]		= ini.r_fvector3(sect,buff);
-
-		sprintf		(buff,"%d_p2",i);
-		pt.p[2]		= ini.r_fvector3(sect,buff);
-
-		sprintf		(buff,"%d_c",i);
-		pt.c		= ini.r_u32	(sect,buff);
-
-		sprintf		(buff,"%d_i",i);
-		pt.i		= ini.r_bool(sect,buff);
-
-		sprintf		(buff,"%d_m",i);
-		pt.m		= ini.r_bool(sect,buff);
+		const u32 Length = File->find_chunk(Chunk);
+		if (Length < sizeof(u32))
+		{
+			return false;
+		}
+		const u32 Count = File->r_u32();
+		if (Count && Count <= (Length - sizeof(u32)) / sizeof(Items.front()))
+		{
+			Items.resize(Count);
+			File->r(Items.data(), Count * sizeof(Items.front()));
+		}
+		return true;
+	};
+	Fvector Points[3];
+	if (!ReadGeometry(11, Draw.m_Lines) && File->find_chunk(1))
+	{
+		for (u32 Count = File->r_u32(); Count; --Count)
+		{
+			File->r(Points, sizeof(Fvector) * 2);
+			Draw.AppendLine(Points[0], Points[1], 0xff0000ff, false, false);
+		}
 	}
-*/
-
-	IReader* F	= FS.r_open(fn);
-	Tools->ClearDebugDraw();
-	Fvector 		pt[3];
-	if (F->find_chunk(10)){ // lc error (TJ)
-		Tools->m_DebugDraw.m_Points.resize(F->r_u32());
-		F->r(Tools->m_DebugDraw.m_Points.data(),sizeof(CLevelTool::SDebugDraw::Point)*Tools->m_DebugDraw.m_Points.size());
-	}else if (F->find_chunk(0)){ // lc error (TJ)
-		u32 cnt			= F->r_u32();
-		for (u32 k=0;k<cnt; k++){ F->r(pt,sizeof(Fvector)); Tools->m_DebugDraw.AppendPoint(pt[0],0xff00ff00,true,true,"TJ"); }
+	if (!ReadGeometry(12, Draw.m_WireFaces) && File->find_chunk(2))
+	{
+		for (u32 Count = File->r_u32(); Count; --Count)
+		{
+			File->r(Points, sizeof(Points));
+			Draw.AppendWireFace(Points[0], Points[1], Points[2]);
+		}
 	}
-/*    
-	if (F->find_chunk(11)){ // lc error (multiple edges)
-		Tools->m_DebugDraw.m_Lines.resize(F->r_u32());
-		F->r(Tools->m_DebugDraw.m_Lines.begin(),sizeof(CLevelTool::SDebugDraw::Line)*Tools->m_DebugDraw.m_Lines.size());
-	}else if (F->find_chunk(1)){ // lc error (multiple edges)
-		u32 cnt			= F->r_u32();
-		for (u32 k=0;k<cnt; k++){ F->r(pt,sizeof(Fvector)*2); Tools->m_DebugDraw.AppendLine(pt[0],pt[1],0xff0000ff,false,false); }
-	}
-*/
-	if (F->find_chunk(12)){ // lc error (invalid faces)
-		Tools->m_DebugDraw.m_WireFaces.resize(F->r_u32());
-		F->r(Tools->m_DebugDraw.m_WireFaces.data(),sizeof(CLevelTool::SDebugDraw::Face)*Tools->m_DebugDraw.m_WireFaces.size());
-	}else if (F->find_chunk(2)){ // lc error (invalid faces)
-		u32 cnt			= F->r_u32();
-		for (u32 k=0;k<cnt; k++){ F->r(pt,sizeof(Fvector)*3); Tools->m_DebugDraw.AppendWireFace(pt[0],pt[1],pt[2]); }
-	}
-	FS.r_close(F);
-
 }
 
 void EScene::SaveCompilerError(const char* fn)
 {
-/*
-	CInifile		ini(fn,false,false,true);
-	string256		buff;
-	const char*			sect;
-	u32				sz, i;
-
-	sz 				= Tools->m_DebugDraw.m_Points.size();
-	sect			= "t-junction";
-	ini.w_u32		(sect,"count",sz);
-	for(i=0; i<sz; ++i)
+	CMemoryWriter File;
+	const auto& Draw = Tools->m_DebugDraw;
+	File.open_chunk(13);
+	File.w_u32(u32(Draw.m_Points.size()));
+	for (const auto& Point : Draw.m_Points)
 	{
-		sprintf		(buff,"%d_p",i);
-		ini.w_fvector3(sect,buff,Tools->m_DebugDraw.m_Points[i].p[0]);
-
-		sprintf		(buff,"%d_c",i);
-		ini.w_u32	(sect,buff,Tools->m_DebugDraw.m_Points[i].c);
-
-		sprintf		(buff,"%d_i",i);
-		ini.w_bool	(sect,buff,Tools->m_DebugDraw.m_Points[i].i);
-
-		sprintf		(buff,"%d_m",i);
-		ini.w_bool	(sect,buff,Tools->m_DebugDraw.m_Points[i].m);
+		File.w_fvector3(Point.p[0]);
+		File.w_u32(Point.c);
+		File.w_u8(Point.i);
+		File.w_u8(Point.m);
+		File.w_stringZ(Point.descr.c_str());
 	}
-
-	sz 				= Tools->m_DebugDraw.m_Lines.size();
-	sect			= "m-edje";
-	ini.w_u32		("sect","count",sz);
-	for(i=0; i<sz; ++i)
+	File.close_chunk();
+	auto WriteGeometry = [&](u32 Chunk, const auto& Items)
 	{
-		sprintf		(buff,"%d_p0",i);
-		ini.w_fvector3(sect,buff,Tools->m_DebugDraw.m_Lines[i].p[0]);
-
-		sprintf		(buff,"%d_p1",i);
-		ini.w_fvector3(sect,buff,Tools->m_DebugDraw.m_Lines[i].p[1]);
-
-		sprintf		(buff,"%d_c",i);
-		ini.w_u32	(sect,buff,Tools->m_DebugDraw.m_Lines[i].c);
-
-		sprintf		(buff,"%d_i",i);
-		ini.w_bool	(sect,buff,Tools->m_DebugDraw.m_Lines[i].i);
-
-		sprintf		(buff,"%d_m",i);
-		ini.w_bool	(sect,buff,Tools->m_DebugDraw.m_Lines[i].m);
-	}
-
-	sz 				= Tools->m_DebugDraw.m_WireFaces.size();
-	sect			= "invalid_face";
-	ini.w_u32		(sect,"count",sz);
-	for(i=0; i<sz; ++i)
-	{
-		sprintf		(buff,"%d_p0",i);
-		ini.w_fvector3(sect,buff,Tools->m_DebugDraw.m_WireFaces[i].p[0]);
-
-		sprintf		(buff,"%d_p1",i);
-		ini.w_fvector3(sect,buff,Tools->m_DebugDraw.m_WireFaces[i].p[1]);
-
-		sprintf		(buff,"%d_p2",i);
-		ini.w_fvector3(sect,buff,Tools->m_DebugDraw.m_WireFaces[i].p[2]);
-
-		sprintf		(buff,"%d_c",i);
-		ini.w_u32	(sect,buff,Tools->m_DebugDraw.m_WireFaces[i].c);
-
-		sprintf		(buff,"%d_i",i);
-		ini.w_bool	(sect,buff,Tools->m_DebugDraw.m_WireFaces[i].i);
-
-		sprintf		(buff,"%d_m",i);
-		ini.w_bool	(sect,buff,Tools->m_DebugDraw.m_WireFaces[i].m);
-	}
-*/
-	IWriter*		fs	= FS.w_open(fn);  R_ASSERT(fs);
-	IWriter&		err = *fs;
-
-	// t-junction
-	err.open_chunk	(10);
-	err.w_u32		(Tools->m_DebugDraw.m_Points.size());
-	err.w			(Tools->m_DebugDraw.m_Points.data(), Tools->m_DebugDraw.m_Points.size()*sizeof(CLevelTool::SDebugDraw::Point));
-	err.close_chunk	();
-
-	// m-edje
-	err.open_chunk	(11);
-	err.w_u32		(Tools->m_DebugDraw.m_Lines.size());
-	err.w			(Tools->m_DebugDraw.m_Lines.data(), Tools->m_DebugDraw.m_Lines.size()*sizeof(CLevelTool::SDebugDraw::Line));
-	err.close_chunk	();
-
-	// invalid
-	err.open_chunk	(12);
-	err.w_u32		(Tools->m_DebugDraw.m_WireFaces.size());
-	err.w			(Tools->m_DebugDraw.m_WireFaces.data(), Tools->m_DebugDraw.m_WireFaces.size()*sizeof(CLevelTool::SDebugDraw::Face));
-	err.close_chunk	();
-
-	FS.w_close		(fs);
-
+		File.open_chunk(Chunk);
+		File.w_u32(u32(Items.size()));
+		if (!Items.empty())
+		{
+			File.w(Items.data(), Items.size() * sizeof(Items.front()));
+		}
+		File.close_chunk();
+	};
+	WriteGeometry(11, Draw.m_Lines);
+	WriteGeometry(12, Draw.m_WireFaces);
+	File.save_to(fn);
 }
-
 
 void EScene::ExportObj(bool b_selected_only)
 {

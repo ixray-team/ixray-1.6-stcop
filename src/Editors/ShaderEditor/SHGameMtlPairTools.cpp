@@ -45,15 +45,9 @@ void CSHGameMtlPairTools::OnDestroy()
 
 void CSHGameMtlPairTools::Reload()
 {
-	// mtl
-    ResetCurrentItem();
-    // mtl pair
-    m_GameMtlTools->ResetCurrentItem();
-    // load
-    Load();
-    // mtl pair
-	m_GameMtlTools->FillItemList();
-    FillItemList		();
+	ResetCurrentItem();
+	m_GameMtlTools->Load();
+	FillItemList();
 }
 //---------------------------------------------------------------------------
 
@@ -164,4 +158,3 @@ void CSHGameMtlPairTools::ResetCurrentItem()
 	m_MtlPair	= 0;
 }
 //---------------------------------------------------------------------------
-

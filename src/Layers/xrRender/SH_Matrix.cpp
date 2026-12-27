@@ -65,6 +65,10 @@ void CMatrix::Calculate()
 
 void CMatrix::Load(	IReader* fs )
 {
+#ifdef _EDITOR
+	// Shader reloads can replace a transform within the current frame.
+	dwFrame = RDEVICE.dwFrame - 1;
+#endif
 	dwMode		= fs->r_u32	();
 	tcm			= fs->r_u32	();
 	fs->r		(&scaleU,sizeof(WaveForm));

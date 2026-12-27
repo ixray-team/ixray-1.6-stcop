@@ -399,157 +399,62 @@ IC  Fvector2 ILevelGraph::v2d(const Fvector &vector3d) const
 }
 
 template <bool bAssignY, typename T>
-IC	bool	ILevelGraph::create_straight_path	(u32 start_vertex_id, const Fvector2 &start_point, const Fvector2 &finish_point, xr_vector<T> &tpaOutputPoints, const T &example, bool bAddFirstPoint, bool bClearPath) const
+IC bool ILevelGraph::create_straight_path(u32 StartVertex, const Fvector2& Start, const Fvector2& Finish,
+	xr_vector<T>& Points, const T& Example, bool AddFirstPoint, bool ClearPath) const
 {
-	if (!valid_vertex_position(v3d(finish_point)))
-		return				(false);
-
-	u32						cur_vertex_id = start_vertex_id, prev_vertex_id = start_vertex_id;
-	Fbox2					box;
-	Fvector2				identity, start, dest, dir;
-	T						path_node = example;
-
-	identity.x = identity.y	= header().cell_size()/2.f;
-	start					= start_point;
-	dest					= finish_point;
-	dir.sub					(dest,start);
-	u32						dest_xz = vertex_position(v3d(dest)).xz();
-	Fvector2				temp;
-	Fvector					pos3d;
-	unpack_xz				(vertex(start_vertex_id),temp.x,temp.y);
-
-	if (bClearPath)
-		tpaOutputPoints.clear	();
-	
-	if (bAddFirstPoint) {
-		pos3d				= v3d(start_point);
-		if (bAssignY)
-			pos3d.y			= vertex_plane_y(start_vertex_id,start_point.x,start_point.y);
-		path_node.set_position(pos3d);
-		path_node.set_vertex_id(start_vertex_id);
-		tpaOutputPoints.push_back(path_node);
+	if (!valid_vertex_id(StartVertex) || !valid_vertex_position(v3d(Finish)))
+	{
+		return false;
 	}
 
-	if (vertex(start_vertex_id)->position().xz() == dest_xz) {
-		Fvector						tIntersectPoint	= v3d(dest);
-		if (bAssignY)
-			tIntersectPoint.y		= vertex_plane_y(vertex(cur_vertex_id),tIntersectPoint.x,tIntersectPoint.z);
-		path_node.set_position		(tIntersectPoint);
-		path_node.set_vertex_id		(start_vertex_id);
-		tpaOutputPoints.push_back	(path_node);
-		return						(true);
-	}
-
-
-	float					cur_sqr = _sqr(temp.x - dest.x) + _sqr(temp.y - dest.y);
-	for (;;) {
-		const_iterator		I,E;
-		begin				(cur_vertex_id,I,E);
-		bool				found = false;
-		for ( ; I != E; ++I) {
-			u32				next_vertex_id = value(cur_vertex_id,I);
-			if ((next_vertex_id == prev_vertex_id) || !valid_vertex_id(next_vertex_id))
-				continue;
-			CVertex			*v = vertex(next_vertex_id);
-			unpack_xz		(v,temp.x,temp.y);
-			box.min			= box.max = temp;
-			box.grow		(identity);
-			if (box.pick_exact(start,dir)) {
-				Fvector2		temp;
-				temp.add		(box.min,box.max);
-				temp.mul		(.5f);
-				float			dist = _sqr(temp.x - dest.x) + _sqr(temp.y - dest.y);
-				if ((dist > cur_sqr) && (dest_xz != v->position().xz()))
-					continue;
-
-				if (!is_accessible(next_vertex_id))
-					return		(false);
-
-				cur_sqr			= dist;
-
-				Fvector2		next1, next2;
-#ifdef DEBUG
-				next1			= next2 = Fvector2().set(0.f,0.f);
-#endif
-				Fvector			tIntersectPoint;
-
-				switch (I) {
-					case 0 : {
-						next1		= box.max;
-						next2.set	(box.max.x,box.min.y);
-						break;
-					}
-					case 1 : {
-						next1		= box.min;
-						next2.set	(box.max.x,box.min.y);
-						break;
-					}
-					case 2 : {
-						next1		= box.min;
-						next2.set	(box.min.x,box.max.y);
-						break;
-					}
-					case 3 : {
-						next1		= box.max;
-						next2.set	(box.min.x,box.max.y);
-						break;
-					}
-					default : NODEFAULT;
-				}
-#ifdef DEBUG
-				VERIFY			(_valid(next1));
-				VERIFY			(_valid(next2));
-				u32				dwIntersect = 
-#endif
-					intersect_no_check(start_point.x,start_point.y,finish_point.x,finish_point.y,next1.x,next1.y,next2.x,next2.y,&tIntersectPoint.x,&tIntersectPoint.z);
-#ifdef DEBUG
-				VERIFY			(dwIntersect);
-				VERIFY			(_valid(tIntersectPoint.x));
-				VERIFY			(_valid(tIntersectPoint.z));
-#endif
-
-				clamp			(tIntersectPoint.x,std::min(next1.x,next2.x),std::max(next1.x,next2.x));
-				clamp			(tIntersectPoint.z,std::min(next1.y,next2.y),std::max(next1.y,next2.y));
-				if (bAssignY)
-					tIntersectPoint.y = vertex_plane_y(vertex(cur_vertex_id),tIntersectPoint.x,tIntersectPoint.z);
-				path_node.set_position(tIntersectPoint);
-				path_node.set_vertex_id(next_vertex_id);
-				tpaOutputPoints.push_back(path_node);
-
-				if (dest_xz == v->position().xz())
-				{
-					tIntersectPoint = v3d(dest);
-					if (bAssignY)
-					{
-						tIntersectPoint.y = vertex_plane_y(vertex(cur_vertex_id),tIntersectPoint.x,tIntersectPoint.z);
-					}
-
-					path_node.set_position(tIntersectPoint);
-					path_node.set_vertex_id(next_vertex_id);
-					tpaOutputPoints.push_back(path_node);
-					return true;
-				}
-				found			= true;
-				prev_vertex_id	= cur_vertex_id;
-				cur_vertex_id	= next_vertex_id;
-#ifdef DEBUG
-				if (tpaOutputPoints.size() > 100000) {
-					Msg			(
-						"ILevelGraph::create_straight_path : Loop became infinite (%d,[%f][%f][%f],[%f][%f][%f])",
-						start_vertex_id,
-						VPUSH(v3d(start_point)),
-						VPUSH(v3d(finish_point))
-					);
-					xrLogger::FlushLog	();
-					R_ASSERT2	(false,"Loop became infinite :-( call Dima and SAVE YOUR LOG!");
-				}
-#endif
-				break;
-			}
+	T Node = Example;
+	const auto Append = [&](const Fvector2& Position, u32 Vertex, u32 HeightVertex)
+	{
+		Fvector Point = v3d(Position);
+		if constexpr (bAssignY)
+		{
+			Point.y = vertex_plane_y(HeightVertex, Position.x, Position.y);
 		}
-		if (!found)
-			return			(false);
+		Node.set_position(Point);
+		Node.set_vertex_id(Vertex);
+		Points.push_back(Node);
+	};
+
+	if (ClearPath)
+	{
+		Points.clear();
 	}
+	if (AddFirstPoint)
+	{
+		Append(Start, StartVertex, StartVertex);
+	}
+
+	const u32 DestXZ = vertex_position(v3d(Finish)).xz();
+	SStraightPath Path{StartVertex};
+	Fvector2 Last = Start;
+	while (vertex(Path.Current)->position().xz() != DestXZ)
+	{
+		Fvector2 Crossing;
+		if (!AdvanceStraightPath(Path, Start, Finish, DestXZ, &Crossing))
+		{
+			return false;
+		}
+
+		// A corner can cross two directed links at one point. Check both links,
+		// but emit only one crossing on the same floor and keep the exact finish.
+		const bool AtFinish = vertex(Path.Current)->position().xz() == DestXZ && Crossing.similar(Finish, EPS);
+		if (AtFinish || (Crossing.similar(Last, EPS) &&
+			fsimilar(vertex_plane_y(Path.Previous, Crossing.x, Crossing.y),
+				vertex_plane_y(Path.Current, Crossing.x, Crossing.y), EPS_L)))
+		{
+			continue;
+		}
+		Append(Crossing, Path.Current, Path.Previous);
+		Last = Crossing;
+	}
+
+	Append(Finish, Path.Current, Path.Previous == u32(-1) ? StartVertex : Path.Previous);
+	return true;
 }
 
 template<typename T>

@@ -58,6 +58,14 @@ public:
 			void			reset					();
 			void			synchronize				(IKinematicsAnimated *skeleton_animated, const CStalkerAnimationPair &stalker_animation_pair) const;
 			MotionID		select					(const ANIM_VECTOR &array, const ANIMATION_WEIGHTS *weights = 0);
+	void RemapSelection(MotionID Base, MotionID Selected)
+	{
+		// Keep the random variant cached when a world profile replaces its motion.
+		if (m_array && m_array_animation == Base)
+		{
+			m_array_animation = Selected;
+		}
+	}
 	IC		bool			actual					() const;
 	IC		bool			animation				(const MotionID &animation);
 	IC		const MotionID	&animation				() const;

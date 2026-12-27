@@ -118,6 +118,8 @@ static Fbox		bbCrouchBox;
 static Fvector	vFootCenter;
 static Fvector	vFootExt;
 
+extern bool g_bDisableAllInput;
+
 Flags32			psActorFlags={AF_DISABLE_CONDITION_TEST|AF_AUTO_PICKUP|AF_RUN_BACKWARD|AF_IMPORTANT_SAVE|AF_DISPLAY_VOICE_ICON| AF_HIT_SLOWMO };
 
 ENGINE_API extern float		psHUD_FOV;
@@ -253,6 +255,7 @@ CActor::CActor() : CEntityAlive(),current_ik_cam_shift(0)
 	{
 		m_pCameraIdle = new CAnimatorCamLerpEffectorConst();
 		m_pCameraIdle->SetCyclic(false);
+		m_pCameraIdle->m_on_b_remove_callback = SBaseEffector::CB_ON_B_REMOVE(this, &CActor::OnCameraIdleReleased);
 	}
 
 	CreateComponent<THudVertexAssignedPatricles>();
@@ -803,17 +806,31 @@ bool CActor::IsWaitingForLevelStart() const
 	return Device.dwPrecacheFrame != 0 && IsGameTypeSingle() && EngineExternal().ShadowOfChernobylMode();
 }
 
-bool CActor::IsProtectedFromCreatures() const
+namespace
 {
-	// sr_cutscene.script uses this camera for both local and global motions.
-	constexpr auto CutsceneCamera = static_cast<ECamEffectorType>(210408);
-	return IsWaitingForLevelStart() || (IsGameTypeSingle() && HasCameraEffector() && m_pActorEffector->GetCamEffector(CutsceneCamera));
+	bool HasCutsceneCamera(CActorCameraManager* Cameras)
+	{
+		// sr_cutscene.script uses this camera for both local and global motions.
+		constexpr auto CutsceneCamera = static_cast<ECamEffectorType>(210408);
+		return Cameras && Cameras->GetCamEffector(CutsceneCamera);
+	}
 }
 
-void	CActor::Hit(SHit* pHDS)
+bool CActor::IsProtectedFromCreatures() const
 {
+	return IsWaitingForLevelStart() || (IsGameTypeSingle() && HasCutsceneCamera(m_pActorEffector));
+}
+
+void CActor::Hit(SHit* pHDS)
+{
+	// Fades can outlast the camera, and another script can restore input mid-scene.
+	if (IsGameTypeSingle() && ((g_bDisableAllInput && psActorFlags.test(AF_DISABLE_CONDITION_TEST)) || HasCutsceneCamera(m_pActorEffector)))
+	{
+		return;
+	}
+
 	// Attacks already in flight can arrive before input is enabled.
-	if (pHDS->who && pHDS->who->cast_creature() && IsProtectedFromCreatures())
+	if (IsWaitingForLevelStart() && pHDS->who && pHDS->who->cast_creature())
 	{
 		return;
 	}
@@ -1645,7 +1662,7 @@ float CActor::currentFOV()
 	}
 
 	const float SprintFov = m_SprintFovFactor * fSprintFactor;
-	g_fov = g_base_fov + SprintFov;
+	g_fov = std::min(g_base_fov + SprintFov, MaxActorFov);
 
 	if (!psHUD_Flags.is(HUD_WEAPON | HUD_WEAPON_RT | HUD_WEAPON_RT2))
 	{
@@ -2821,6 +2838,8 @@ void CActor::shedule_Update	(u32 DT)
 	if (!pCamBobbing)
 	{
 		pCamBobbing = new CEffectorBobbing();
+		// Scripts can remove any camera effector by its id.
+		pCamBobbing->m_on_b_remove_callback = SBaseEffector::CB_ON_B_REMOVE(this, &CActor::OnCameraBobbingReleased);
 		Cameras().AddCamEffector(pCamBobbing);
 	}
 
@@ -4452,7 +4471,6 @@ void CActor::DoSuicideShot()
 		return;
 	}
 
-	extern bool g_bDisableAllInput;
 	g_bDisableAllInput = true;
 	LastShotDoneTime = Device.dwTimeGlobal;
 	DeathActionStarted = true;

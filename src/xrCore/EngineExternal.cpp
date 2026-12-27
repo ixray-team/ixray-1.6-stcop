@@ -4,6 +4,15 @@
 
 XRCORE_API CEngineExternal* g_pEngineExternal = nullptr;
 
+namespace
+{
+	const char* ReadPlatformName(const CInifile* Options)
+	{
+		const char* Name = READ_IF_EXISTS(Options, r_string, "general", "Platform", nullptr);
+		return Name && *Name ? Name : kPlatformNameCOP;
+	}
+}
+
 CEngineExternal::CEngineExternal() : 
 	m_platform_type(EEngineExternalPlatform::Unknown),
 	pOptions(nullptr)
@@ -35,10 +44,7 @@ CEngineExternal::CEngineExternal() :
 		}
 	}
 
-	if (pOptions->section_exist("general"))
-	{
-		InitPlatform(GetCurrentPlatformName());
-	}
+	InitPlatform(GetCurrentPlatformName());
 
 	if (!ClearSkyMode() && !CallOfPripyatMode() && !ShadowOfChernobylMode())
 	{
@@ -81,14 +87,14 @@ bool CEngineExternal::Reload()
 	FS.update_path(FileName, _game_config_, "engine_external.ltx");
 
 	CInifile* NewOptions = new CInifile(FileName);
-	if (!NewOptions->section_exist("general"))
+	if (NewOptions->sections().empty())
 	{
-		Msg("! Cannot reload %s: section [general] is missing", FileName);
+		Msg("! Cannot reload %s: no sections found", FileName);
 		xr_delete(NewOptions);
 		return false;
 	}
 
-	const char* NewPlatform = READ_IF_EXISTS(NewOptions, r_string, "general", "Platform", "cop");
+	const char* NewPlatform = ReadPlatformName(NewOptions);
 	if (xr_strcmp(NewPlatform, GetCurrentPlatformName()) != 0)
 	{
 		Msg("! engine_external.ltx: Platform change to '%s' requires a restart", NewPlatform);
@@ -192,7 +198,7 @@ const char* CEngineExternal::GetCurrentPlatformFullName()
 
 const char* CEngineExternal::GetCurrentPlatformName()
 {
-	return READ_IF_EXISTS(pOptions, r_string, "general", "Platform", "cop");
+	return PlatformMode();
 }
 
 EEngineExternalPlatform CEngineExternal::GetCurrentPlatform()
@@ -214,6 +220,12 @@ float CEngineExternal::GetViewportNear() const
 	return Value >= 0.05f && Value <= 0.2f ? Value : 0.2f;
 }
 
+float CEngineExternal::GetHudViewportNear() const
+{
+	const float Value = READ_IF_EXISTS(pOptions, r_float, "render", "HudViewportNear", 0.2f);
+	return Value >= 0.001f && Value <= 0.2f ? Value : 0.2f;
+}
+
 u32 CEngineExternal::GetFontAltasSize() const
 {
 	return READ_IF_EXISTS(pOptions, r_u32, "render", "FontAtlasSize", 4096);
@@ -226,7 +238,7 @@ float CEngineExternal::GetWeaponIconScaling() const
 
 const char* CEngineExternal::PlatformMode() const
 {
-	return READ_IF_EXISTS(pOptions, r_string, "general", "Platform", "cop");
+	return ReadPlatformName(pOptions);
 }
 
 bool CEngineExternal::ClearSkyMode() const

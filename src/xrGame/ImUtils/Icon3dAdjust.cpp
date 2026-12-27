@@ -301,6 +301,11 @@ namespace
 
 		void update_cells_visual()
 		{
+			if (!m_target_item->Use3DIcon())
+			{
+				return;
+			}
+
 			for (CUICellItem* cell : m_cells)
 			{
 				if (cell && item_matches_target(static_cast<CInventoryItem*>(cell->m_pData)))
@@ -804,6 +809,7 @@ namespace
 	{
 		if (ImGui::CollapsingHeader("Config parameters"))
 		{
+			ImGuiEditorUI_HelpBullet("3d_static_enabled - set true for 3D or false for 2D. Omit to follow the interface setting.");
 			ImGuiEditorUI_HelpBullet("3d_static_visual_name - model for the 3D icon. If missing, the world model (visual) is used.");
 			ImGuiEditorUI_HelpBullet("3d_static_rotate - rotation by X, Y, Z in degrees.");
 			ImGuiEditorUI_HelpBullet("3d_static_scale - icon size in the inventory.");
@@ -826,9 +832,10 @@ namespace
 		validate_target();
 		Render3DIconLightingControls();
 
-		if (!EngineExternal()[EEngineExternalGame::Enable3DIcons])
+		const bool Enabled = m_target_item ? m_target_item->Use3DIcon() : EngineExternal()[EEngineExternalGame::Enable3DIcons];
+		if (!Enabled)
 		{
-			ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.1f, 1.0f), "Enable3DIcons = false (engine_external.ltx)");
+			ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.1f, 1.0f), "%s", m_target_item ? "3D icons are disabled for this item." : "Enable3DIcons = false (engine_external.ltx)");
 			ImGui::Separator();
 		}
 

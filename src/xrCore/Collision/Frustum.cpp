@@ -81,15 +81,32 @@ CFrustum& CFrustum::CreateFromPlanes(Fplane* p, int count)
 	return *this;
 }
 
+static Fplane GetPolygonPlane(const sPoly& Polygon)
+{
+	const Fvector& Origin = Polygon[0];
+	Fplane Plane;
+	Plane.n.set(0.f, 0.f, 0.f);
+	for (u32 Index = 2; Index < Polygon.size(); ++Index)
+	{
+		Fvector Previous, Current, Normal;
+		Previous.sub(Polygon[Index - 1], Origin);
+		Current.sub(Polygon[Index], Origin);
+		Normal.crossproduct(Previous, Current);
+		Plane.n.add(Normal);
+	}
+	exact_normalize(Plane.n);
+	Plane.d = -Plane.n.dotproduct(Origin);
+	return Plane;
+}
+
 CFrustum& CFrustum::CreateFromPortal(sPoly* poly, Fvector& vPN, Fvector& vBase, Fmatrix& mFullXFORM)
 {
-	Fplane P;
-	P.build_precise((*poly)[0], (*poly)[1], (*poly)[2]);
+	Fplane P = GetPolygonPlane(*poly);
 
 	if (poly->size() > 6)
 	{
 		SimplifyPoly_AABB(poly, P);
-		P.build_precise((*poly)[0], (*poly)[1], (*poly)[2]);
+		P = GetPolygonPlane(*poly);
 	}
 
 	// Check plane orientation relative to viewer
@@ -97,7 +114,6 @@ CFrustum& CFrustum::CreateFromPortal(sPoly* poly, Fvector& vPN, Fvector& vBase, 
 	if (P.classify(vBase) < 0)
 	{
 		std::reverse(poly->begin(), poly->end());
-		P.build_precise((*poly)[0], (*poly)[1], (*poly)[2]);
 	}
 
 	// Base creation. The portal plane is not a near plane: geometry of the sector behind the

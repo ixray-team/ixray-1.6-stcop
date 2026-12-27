@@ -564,6 +564,7 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 	MotionID 						M_torso;
 	MotionID PairedTorso;
 	bool PairedShot = false;
+	bool RestartKnifeAttack = false;
 	const CBlend* ModelBlend = nullptr;
 	MotionID 						M_head;
 
@@ -677,7 +678,7 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 							bool K = inventory().GetActiveSlot() == KNIFE_SLOT;
 							bool R3 = W->IsTriStateReload();
 
-							if (W->cast_weapon_knife() != nullptr)
+							if (auto* Knife = W->cast_weapon_knife())
 							{
 								switch (W->GetState())
 								{
@@ -686,18 +687,21 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 									break;
 
 								case CWeapon::eFire:
-									if (is_standing)
-										M_torso = M_legs = M_head = TW->all_attack_0;
-									else
-										M_torso = TW->attack_zoom;
-									break;
-
 								case CWeapon::eFire2:
+								{
+									const bool Primary = W->GetState() == CWeapon::eFire;
 									if (is_standing)
-										M_torso = M_legs = M_head = TW->all_attack_1;
+									{
+										M_torso = M_legs = M_head = Primary ? TW->all_attack_0 : TW->all_attack_1;
+									}
 									else
-										M_torso = TW->fire_idle;
+									{
+										M_torso = Primary ? TW->attack_zoom : TW->fire_idle;
+									}
+									// mm_unpend allows another strike before the knife returns to idle.
+									RestartKnifeAttack = Knife->ConsumeWorldAttack() && !is_standing && M_torso.valid();
 									break;
+								}
 
 								case CWeapon::eReload:
 									M_torso = TW->reload;
@@ -739,29 +743,24 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 									M_torso = W->IsZoomed() ? TW->attack_zoom : TW->attack;
 									break;
 								case CWeapon::eReload:
-									if (!R3)
-										M_torso = TW->reload;
-									else
+									M_torso = TW->reload;
+									if (R3)
 									{
-										CWeapon::EWeaponSubStates sub_st = W->GetReloadState();
-										switch (sub_st)
+										if (!M_torso)
 										{
-										case CWeapon::eSubstateReloadBegin:
-											M_torso = TW->reload;
-											break;
-										case CWeapon::eSubstateReloadInProcess:
+											M_torso = TW->reload_1 ? TW->reload_1 : TW->reload_2;
+										}
+										const auto Stage = W->GetReloadState();
+										if (Stage == CWeapon::eSubstateReloadInProcess && TW->reload_1)
+										{
 											M_torso = TW->reload_1;
-											break;
-										case CWeapon::eSubstateReloadEnd:
+										}
+										else if (Stage == CWeapon::eSubstateReloadEnd && TW->reload_2)
+										{
 											M_torso = TW->reload_2;
-											break;
-										default:
-											M_torso = TW->reload;
-											break;
 										}
 									}
 									break;
-
 								case CWeapon::eShowing:
 									M_torso = TW->draw;
 									break;
@@ -784,8 +783,14 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 								PairedTorso = M_torso;
 								PairedShot = W->GetState() != CWeapon::eReload;
 							}
+							if (!M_torso && W->GetState() == CWeapon::eReload)
+							{
+								M_torso = TW->moving[moving_idx];
+							}
 							if (!M_torso)
+							{
 								M_torso = ST->m_torso[4].moving[moving_idx];
+							}
 
 						}
 						else if (CMissile* M = _i->cast_missile())
@@ -906,6 +911,7 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 			{
 				Action = "holster_0";
 			}
+			RestartKnifeAttack = false;
 			M_torso = World.Select(M_torso, WorldTorso::Pda, Crouched, Action);
 		}
 		else if (Animator && Animator == HudAnimator()->ItemAnimator())
@@ -921,6 +927,7 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 				}
 				if (ItemMotion)
 				{
+					RestartKnifeAttack = false;
 					M_torso = ItemMotion;
 					UsingItem = HudAnimator()->ItemAnimator();
 					if (pSettings->section_exist("world_item_props"))
@@ -972,6 +979,7 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 			const char* Action = nullptr;
 			if (DeviceItem->IsShowing() || DeviceItem->IsHiding())
 			{
+				RestartKnifeAttack = false;
 				// Keep the combined clip when one hand finishes before the other.
 				const bool Showing = DeviceItem->IsShowing();
 				const char* Combined = Showing ? "drawall_0" : "holsterall_0";
@@ -1026,7 +1034,7 @@ void CActor::g_SetAnimation( u32 mstate_rl )
 	}
 	
 	// есть анимация для всего - запустим / иначе запустим анимацию по частям
-	if (m_current_torso != M_torso)
+	if (m_current_torso != M_torso || RestartKnifeAttack)
 	{
 		World.TraceMotion("actor", M_torso);
 		if (m_bAnimTorsoPlayed)

@@ -247,6 +247,7 @@ public:
 
 	// Scene control
 	virtual void PreCache							(u32 amount, bool b_draw_loadscreen, bool b_wait_user_input);
+	void SetPrecacheViews(xr_vector<Fmatrix>&& Views);
 	bool Begin								();
 	virtual void Clear						();
 	void End								();
@@ -346,6 +347,8 @@ private:
 	xr_vector<xr_delegate<void()>> RenderPreparationCallbacks;
 	float HudFovScale = 1.f;
 	float TargetHudFovScale = 1.f;
+	xr_vector<Fmatrix> PrecacheViews;
+	u32 FirstPrecacheFrame = 0;
 			void					message_loop		();
 virtual		void			_BCL	AddSeqFrame			( pureFrame* f, bool mt );
 virtual		void			_BCL	RemoveSeqFrame		( pureFrame* f );

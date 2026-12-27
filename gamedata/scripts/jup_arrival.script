@@ -1,0 +1,24 @@
+function precache_finished()
+	return device().precache_frame == 0
+end
+
+local function at_start(story_id, cover_name)
+	local obj = get_story_object(story_id)
+	if not obj or not obj:alive() then
+		return false
+	end
+
+	local st = db.storage[obj:id()]
+	local point = st and st.active_scheme == "animpoint" and st.animpoint
+	if not point or point.cover_name ~= cover_name or not point.animpoint then
+		return false
+	end
+
+	return point.animpoint:position_riched()
+end
+
+function welcome_ready()
+	return precache_finished()
+		and at_start("zat_b215_stalker_guide_jupiter", "jup_a6_animpoint_guider_start")
+		and at_start("jup_b217_stalker_tech", "jup_a6_animpoint_tech_start")
+end

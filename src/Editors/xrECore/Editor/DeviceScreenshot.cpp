@@ -10,6 +10,8 @@ bool CEditorRenderDevice::MakeScreenshot(U32Vec& Pixels, u32 Width, u32 Height)
 		return false;
 	}
 
+	// A pending resize must release the old surfaces before we take references to them.
+	UI->PrepareRedraw();
 	IDirect3DSurface9* OldTarget = nullptr;
 	IDirect3DSurface9* OldDepth = nullptr;
 	IDirect3DSurface9* Target = nullptr;
@@ -50,7 +52,6 @@ bool CEditorRenderDevice::MakeScreenshot(U32Vec& Pixels, u32 Width, u32 Height)
 		SetRS(D3DRS_COLORWRITEENABLE, WriteMask);
 	});
 
-	UI->PrepareRedraw();
 	if (!Begin())
 	{
 		return false;

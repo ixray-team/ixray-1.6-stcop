@@ -5,6 +5,8 @@
 #define dSINGLE
 #include "../../Include/xrRender/animation_blend.h"
 #include "../../xrPhysics/Physics.h"
+#include "../../xrCore/Collision/ISpatial.h"
+#include "../../xrCore/Collision/xr_area.h"
 #include "../xrECore/Editor/EditMesh.h"
 #include "../../Layers/xrRender/KinematicAnimatedDefs.h"
 #include "../../Layers/xrRender/SkeletonAnimated.h"
@@ -369,7 +371,7 @@ bool CActorTools::Save(const char* obj_name, bool bInternal)
 	VERIFY(m_bReady);
 	if (m_pEditObject) {
 		EFS.MarkFile(full_name.c_str(), true);
-		if (m_pEditObject->Save(full_name.c_str()))
+		if (m_pEditObject->Save(full_name.c_str(), bInternal))
 		{
 			if (!bInternal)
 				m_bObjectModified = false;
@@ -1062,7 +1064,12 @@ bool CActorTools::BatchConvert(const char* fn)
 {
 	bool bRes = true;
 	FS.TryLoad(fn);
-	CInifile* ini = CInifile::Create(fn); VERIFY(ini);
+	CInifile* ini = CInifile::Create(fn);
+	if (!ini)
+	{
+		return false;
+	}
+	xr_scope_exit Release([ini]() { CInifile::Destroy(ini); });
 	if (ini->section_exist("ogf"))
 	{
 		CInifile::Sect& sect = ini->r_section("ogf");
@@ -1080,6 +1087,7 @@ bool CActorTools::BatchConvert(const char* fn)
 				CEditableObject* O = new CEditableObject("convert");
 				bool res = O->Load(src_name);
 				if (res) res = O->ExportOGF(tgt_name, 4);
+				bRes &= res;
 				Log(res ? ".OK" : "!.FAILED");
 				xr_delete(O);
 			}
@@ -1087,7 +1095,10 @@ bool CActorTools::BatchConvert(const char* fn)
 				Log("!Invalid source file name:", it->first.c_str());
 				bRes = false;
 			}
-			if (UI->NeedAbort()) break;
+			if (UI->NeedAbort())
+			{
+				return false;
+			}
 		}
 	}
 	if (ini->section_exist("omf"))
@@ -1108,6 +1119,7 @@ bool CActorTools::BatchConvert(const char* fn)
 				CEditableObject* O = new CEditableObject("convert");
 				bool res = O->Load(src_name);
 				if (res) res = O->ExportOMF(tgt_name);
+				bRes &= res;
 				Log(res ? ".OK" : "!.FAILED");
 				xr_delete(O);
 			}
@@ -1115,7 +1127,10 @@ bool CActorTools::BatchConvert(const char* fn)
 				Log("!Invalid source file name:", it->first.c_str());
 				bRes = false;
 			}
-			if (UI->NeedAbort()) break;
+			if (UI->NeedAbort())
+			{
+				return false;
+			}
 		}
 	}
 	return bRes;
@@ -1123,9 +1138,16 @@ bool CActorTools::BatchConvert(const char* fn)
 
 void CActorTools::PhysicsSimulate()
 {
-	if (!m_pEditObject)return;
+	if (!m_pEditObject || m_IsPhysics)
+	{
+		return;
+	}
+	if (!CreatePhysicsWorld())
+	{
+		ELog.Msg(mtError, "Cannot load ActorEditorLevel.cform");
+		return;
+	}
 	m_IsPhysics = true;
-	CreatePhysicsWorld();
 	if (MainForm->GetLeftBarForm()->GetRenderMode() != UILeftBarForm::Render_Editor)
 		m_RenderObject.CreatePhysicsShell(&m_AVTransform);
 	else
@@ -1144,13 +1166,23 @@ void CActorTools::PhysicsStopSimulate()
 }
 
 CObjectSpace* os = 0;
-void CActorTools::CreatePhysicsWorld()
+bool CActorTools::CreatePhysicsWorld()
 {
 	VERIFY(!os);
 	VERIFY(!physics_world());
-	os = create_object_space();
-
+	if (!FS.TryLoad("actoreditorlevel.cform"))
+	{
+		return false;
+	}
+	// Actor Editor has no level directory for a level-specific collision cache.
+	auto Data = XRay::CForm::Read(nullptr, "actoreditorlevel");
+	if (!Data)
+	{
+		return false;
+	}
+	os = mesh_create_object_space(*Data, nullptr);
 	create_physics_world(false, os, 0);
+	return true;
 }
 
 void CActorTools::DestroyPhysicsWorld()
@@ -1158,6 +1190,8 @@ void CActorTools::DestroyPhysicsWorld()
 	if (physics_world())
 		destroy_physics_world();
 	destroy_object_space(os);
+	xr_delete(g_SpatialSpace);
+	xr_delete(g_SpatialSpacePhysic);
 }
 
 bool CActorTools::GetSelectionPosition(Fmatrix& result)

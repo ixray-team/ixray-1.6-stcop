@@ -88,7 +88,10 @@ void CMaterialManager::update		(float time_delta, float volume, float step_time,
 	VERIFY					(GAMEMTL_NONE_IDX != m_my_material_idx);
 	VERIFY					(GAMEMTL_NONE_IDX != m_last_material_idx);
 	SGameMtlPair			*mtl_pair = GMLib.GetMaterialPair(m_my_material_idx,m_last_material_idx);
-	VERIFY3					(mtl_pair,"Undefined material pair: ", *GMLib.GetMaterialByIdx(m_last_material_idx)->m_Name);
+	if (!IVERIFY_M(mtl_pair, "Undefined material pair [%u, %u]", u32(m_my_material_idx), u32(m_last_material_idx)))
+	{
+		return;
+	}
 	Fvector					position = m_object->Position();
 	if(m_movement_control->CharacterExist())
 	{

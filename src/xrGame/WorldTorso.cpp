@@ -206,10 +206,6 @@ MotionID WorldTorso::SelectWeapon(MotionID Base, const CWeapon& Weapon, bool Cro
 	}
 	else if (State == CWeapon::eReload)
 	{
-		if (ModelBlend && !Weapon.IsGrenadeMode() && !Weapon.IsTriStateReload())
-		{
-			*ModelBlend = Weapon.WorldPairedBlend();
-		}
 		if (Weapon.IsGrenadeMode() && Crouched && pSettings->section_exist("world_gl_props") &&
 			!Profiles[Slot].Clips[true].contains("reload_0"))
 		{
@@ -218,6 +214,29 @@ MotionID WorldTorso::SelectWeapon(MotionID Base, const CWeapon& Weapon, bool Cro
 		if (Weapon.IsWorldPartialReload())
 		{
 			Action = "reload_half_0";
+		}
+		else if (Weapon.IsTriStateReload() && !Weapon.IsGrenadeMode())
+		{
+			// Keep higher-priority poses such as panic movement.
+			const auto Source = Actions.find(Base.val);
+			if (Source != Actions.end() && !xr_string_view(*Source->second).starts_with("reload_"))
+			{
+				return Select(Base, Slot, Crouched);
+			}
+
+			// The legacy slot may only have reload_0 while this profile has all stages.
+			switch (Weapon.GetReloadState())
+			{
+			case CWeapon::eSubstateReloadInProcess:
+				Action = "reload_1";
+				break;
+			case CWeapon::eSubstateReloadEnd:
+				Action = "reload_2";
+				break;
+			default:
+				Action = "reload_0";
+				break;
+			}
 		}
 		// Some attachment profiles only have standing clips.
 		if (Crouched && !Weapon.IsGrenadeMode())
@@ -229,6 +248,13 @@ MotionID WorldTorso::SelectWeapon(MotionID Base, const CWeapon& Weapon, bool Cro
 				Slot = BaseSlot;
 			}
 		}
+		const MotionID Selected = Select(Base, Slot, Crouched, Action);
+		const MotionID Reload = Selected ? Selected : Select({}, Slot, Crouched, "reload_0");
+		if (Reload && ModelBlend && !Weapon.IsGrenadeMode() && !Weapon.IsTriStateReload())
+		{
+			*ModelBlend = Weapon.WorldPairedBlend();
+		}
+		return Reload;
 	}
 	return Select(Base, Slot, Crouched, Action);
 }

@@ -62,8 +62,9 @@ void CActor::g_cl_ValidateMState(float dt, u32 mstate_wf)
 			mstate_real		&=~	(mcFall|mcJump);
 		}
 	}
-	// закончить падение
-	if (character_physics_support()->movement()->gcontact_Was){
+	// Wall contacts can repeat while the actor is still airborne.
+	if (character_physics_support()->movement()->gcontact_Was && is_on_ground())
+	{
 		if (mstate_real&mcFall){
 			if (character_physics_support()->movement()->GetContactSpeed()>4.f){
 				if (fis_zero(character_physics_support()->movement()->gcontact_HealthLost)){	

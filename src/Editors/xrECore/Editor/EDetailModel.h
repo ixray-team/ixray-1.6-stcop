@@ -26,6 +26,7 @@ class ECORE_API EDetail: public CDetail{
 	};
 	
 	bool                m_bLoadFromLibrary;
+	bool OwnsReference = false;
 	float 				m_fDensityFactor;
 
 public:
@@ -59,4 +60,3 @@ public:
 
 using DOVec = xr_vector<EDetail*>;
 using DOIt = DOVec::iterator;
-

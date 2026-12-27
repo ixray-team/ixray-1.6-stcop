@@ -7,13 +7,13 @@
 using TemplateVec = xr_vector<IBlender*>;
 using TemplateIt = TemplateVec::iterator;
 
-using ConstantMap = xr_map<LPSTR, CConstant*, str_pred>;
+using ConstantMap = xr_map<xr_string, CConstant*>;
 using ConstantPairIt = ConstantMap::iterator;
 
-using MatrixMap = xr_map<LPSTR, CMatrix*, str_pred>;
+using MatrixMap = xr_map<xr_string, CMatrix*>;
 using MatrixPairIt = MatrixMap::iterator;
 
-using BlenderMap = xr_map<LPSTR, IBlender*, str_pred>;
+using BlenderMap = xr_map<xr_string, IBlender*>;
 using BlenderPairIt = BlenderMap::iterator;
 
 // refs
@@ -41,7 +41,8 @@ class CSHEngineTools: public ISHTools
 
 	u32						m_PreviewObjectType;
 	CEditableObject*		m_PreviewObject;
-    bool					m_bCustomEditObject;
+	xr_vector<shared_str> OriginalShaders;
+	void ReleasePreviewObject();
 
 	bool					m_bFreezeUpdate;
     bool					m_bNeedResetShaders;
@@ -121,6 +122,13 @@ friend class TfrmShaderProperties;
     bool  			OnPreviewObjectRefChange(PropValue* sender, u32& edit_val); 
     void  			OnPreviewObjectRefChange(const char*name);
 public:
+	CEditableObject* SelectPreview(EPreviewObj Type)
+	{
+		m_PreviewObjectType = Type;
+		OnPreviewObjectRefChange(nullptr, m_PreviewObjectType);
+		return m_PreviewObject;
+	}
+
 	CMemoryWriter			m_RenderShaders;
 
     IBlender*				m_CurrentBlender;

@@ -383,6 +383,8 @@ private:
 	CAnimatorCamLerpEffectorConst* m_pCameraIdle = nullptr;
 
 	void UpdateCameraIdleAnimation();
+	void OnCameraIdleReleased() { m_pCameraIdle = nullptr; }
+	void OnCameraBobbingReleased() { pCamBobbing = nullptr; }
 
  public:
 	bool					m_bAllowDeathRemove;

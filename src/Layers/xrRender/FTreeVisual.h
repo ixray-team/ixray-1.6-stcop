@@ -44,6 +44,7 @@ protected:
 	void DrawInstances(const DrawRange& Range, u32 Count, u32 Offset);
 #endif
 public:
+	const Fmatrix& GetInstanceTransform() const { return xform; }
 	virtual DrawRange GetDrawRange(float Lod);
 	virtual DrawRange GetDrawRangeForLod(float Lod) const;
 #if defined(USE_DX11) && RENDER == R_R4

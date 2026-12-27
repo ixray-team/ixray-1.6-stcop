@@ -30,6 +30,7 @@ protected:
 	u16					knife_material_idx;
 
 protected:
+	bool WorldAttackPending = false;
     bool				attackStarted;
     bool				attackMotionMarksAvailable;
     bool				oldStrikeMethod;
@@ -65,6 +66,8 @@ public:
 
 	virtual void		Load							(const char* section) override;
 	virtual void		LoadSounds						(const char* section) override;
+
+	bool ConsumeWorldAttack();
 
 	virtual bool		IsZoomEnabled					()	const	{return false;}
 

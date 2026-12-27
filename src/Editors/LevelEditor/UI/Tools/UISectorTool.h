@@ -5,6 +5,7 @@ public:
 	UISectorTool();
 	virtual ~UISectorTool();
 	virtual void Draw();
+	static int RecalculatePortals();
 	IC void ShowEdit() { m_Edit = true; }
 	IC void HideEdit() { m_Edit = false; }
 	IC bool IsCreateNewMultiple() const{ return m_CreateNewMultiple; }

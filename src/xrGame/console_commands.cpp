@@ -1334,6 +1334,13 @@ public:
 	CCC_UI_Reload(const char* N) : IConsole_Command(N) { bEmptyArgsHandled = true; };
 	virtual void Execute(const char* args) override
 	{
+		// Scripts run on game thread while primary thread draws the same windows.
+		if (!g_AppInfo.IsPrimaryThread())
+		{
+			g_pEventManager->Event.Defer("KERNEL:console", u64(xr_strdup(cName)));
+			return;
+		}
+
 		CXml::InvalidateCache();
 		if (g_pGamePersistent && g_pGameLevel && Level().game)
 		{
@@ -2747,7 +2754,7 @@ void CCC_RegisterCommands()
 	CMD3(CCC_Mask32, "hud_crosshair_dist", &psHUD_Flags, HUD_CROSSHAIR_DIST);
 
 	CMD4(CCC_Float, "hud_fov", &psHUD_FOV_def, 5.0f, 120.0f);
-	CMD4(CCC_Float, "fov", &g_base_fov, 5.0f, 120.0f);
+	CMD4(CCC_Float, "fov", &g_base_fov, 5.0f, MaxActorFov);
 	CMD2(CCC_Boolean, "g_3d_scopes", &g_3d_scopes);
 	CMD2(CCC_Boolean, "hud_pda_3d", &g_HudPda3D);
 

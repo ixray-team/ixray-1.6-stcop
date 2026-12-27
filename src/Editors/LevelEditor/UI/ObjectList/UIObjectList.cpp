@@ -207,6 +207,21 @@ void UIObjectList::Refresh()
 	Form->m_LastSelected = nullptr;
 }
 
+size_t UIObjectList::SelectedVisibleCount()
+{
+	if (!Form)
+	{
+		return 0;
+	}
+
+	xrCriticalSectionGuard Guard(Form->LoaderCS);
+	return std::count_if(Form->m_Root.Items.begin(), Form->m_Root.Items.end(), [](const UITreeItem* Item)
+	{
+		const auto* Row = static_cast<const UIObjectListItem*>(Item);
+		return Row->bIsSelected && Row->Object->Visible();
+	});
+}
+
 void UIObjectList::DrawObjects()
 {
 	if (LTools->CurrentClassID() != m_cur_cls)
@@ -227,5 +242,3 @@ void UIObjectList::DrawObjects()
 		ImGui::EndTable();
 	}
 }
-
-
