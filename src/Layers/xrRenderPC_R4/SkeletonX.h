@@ -49,6 +49,37 @@ struct vertBoned4W //76 bytes
 };
 #pragma pack(pop)
 
+namespace WindowLighting
+{
+	template <typename Vertex>
+	u16 PrimaryBone(const Vertex& V)
+	{
+		if constexpr (std::is_same_v<Vertex, vertBoned1W>)
+		{
+			return u16(V.m);
+		}
+		else if constexpr (std::is_same_v<Vertex, vertBoned2W>)
+		{
+			return V.m[V.w > 0.5f ? 1 : 0];
+		}
+		else
+		{
+			constexpr size_t Last = std::is_same_v<Vertex, vertBoned3W> ? 2 : 3;
+			float Remaining = 1.f;
+			size_t Best = 0;
+			for (size_t Index = 0; Index < Last; ++Index)
+			{
+				Remaining -= V.w[Index];
+				if (V.w[Index] > V.w[Best])
+				{
+					Best = Index;
+				}
+			}
+			return V.m[Remaining > V.w[Best] ? Last : Best];
+		}
+	}
+}
+
 template<typename T_vertex>
 ICF void get_pos_bones(T_vertex& vert, Fvector& p, CBoneInstance* BI)
 {

@@ -6,10 +6,83 @@
 
 #include "ExtendedGeom.h"
 #include "MathUtilsOde.h"
+#ifdef IXRAY_UNIT_TEST
+#include "../../3rd-party/ode/ode/src/objects.h"
+#endif
 
 #include "../../xrEngine/GameMtlLib.h"
 
 
+
+namespace
+{
+	float PointImpactEnergy(dBodyID First, dBodyID Second, const dContactGeom& Contact)
+	{
+		// Match E_NL's reduced mass and normal convention, but sample both
+		// velocities at the shared world point, including angular motion.
+		const auto Speed = [&](dBodyID Body)
+		{
+			if (!Body)
+			{
+				return 0.f;
+			}
+			dVector3 Velocity;
+			dBodyGetPointVel(Body, Contact.pos[0], Contact.pos[1], Contact.pos[2], Velocity);
+			return float(dDOT(Velocity, Contact.normal));
+		};
+		const float Approach = Speed(Second) - Speed(First);
+		if (!(Approach > 0.f))
+		{
+			return 0.f;
+		}
+		dMass Mass;
+		dBodyGetMass(First ? First : Second, &Mass);
+		float Reduced = Mass.mass;
+		if (First && Second)
+		{
+			dBodyGetMass(Second, &Mass);
+			Reduced *= Mass.mass / (Reduced + Mass.mass);
+		}
+		return 0.5f * Reduced * Approach * Approach;
+	}
+}
+
+#ifdef IXRAY_UNIT_TEST
+XRPHYSICS_API bool ValidatePointImpactForTest()
+{
+	dxBody Body{};
+	Body.mass.mass = 2.f;
+	Body.lvel[1] = -2.f;
+	dContactGeom Contact{};
+	Contact.normal[1] = 1.f;
+	Contact.pos[0] = 2.f;
+	if (!fsimilar(PointImpactEnergy(&Body, nullptr, Contact), E_NL(&Body, nullptr, Contact.normal)))
+	{
+		return false;
+	}
+	// The centre is rising but the end of the vehicle is striking the ground.
+	Body.lvel[1] = 1.f;
+	Body.avel[2] = -3.f;
+	if (E_NL(&Body, nullptr, Contact.normal) != 0.f || !fsimilar(PointImpactEnergy(&Body, nullptr, Contact), 25.f))
+	{
+		return false;
+	}
+	Contact.normal[1] = -1.f;
+	if (!fsimilar(PointImpactEnergy(nullptr, &Body, Contact), 25.f))
+	{
+		return false;
+	}
+	dxBody Other{};
+	Other.mass.mass = 2.f;
+	Other.avel[2] = -1.f;
+	if (!fsimilar(PointImpactEnergy(&Other, &Body, Contact), 4.5f))
+	{
+		return false;
+	}
+	Contact.pos[0] = -2.f;
+	return PointImpactEnergy(nullptr, &Body, Contact) == 0.f;
+}
+#endif
 
 void DamageReceiverCollisionCallback(bool& do_colide,bool bo1,CPHContact& contact,SGameMtl* material_1,SGameMtl* material_2)
 {
@@ -47,7 +120,16 @@ void DamageReceiverCollisionCallback(bool& do_colide,bool bo1,CPHContact& contac
 	Fvector pos;
 	pos.sub(*(Fvector*)c.geom.pos,*(Fvector*)dGeomGetPosition(bo1 ? c.geom.g1:c.geom.g2));//it is not true pos in bone space
 
-	dr->CollisionHit( source_id, ud_self->bone_id, E_NL( b1, b2, c.geom.normal )*damager_material_factor/dfs, dir, pos );
+	const float Power = E_NL(b1, b2, c.geom.normal) * damager_material_factor / dfs;
+	if (dr->WantsPointImpact(ud_self->bone_id))
+	{
+		const float PointPower = PointImpactEnergy(b1, b2, c.geom) * damager_material_factor / dfs;
+		dr->CollisionHitWithPointPower(source_id, ud_self->bone_id, Power, dir, pos, PointPower);
+	}
+	else
+	{
+		dr->CollisionHit(source_id, ud_self->bone_id, Power, dir, pos);
+	}
 	
 }
 

@@ -7,6 +7,29 @@ namespace WindowLighting
 inline constexpr char Material[] = "models\\window";
 inline constexpr u32 MaxLights = 4;
 
+// Immutable, shared by copies of the skeleton. A pane may have two
+// separately exported sides, even in different child meshes.
+struct GlassPoint
+{
+	Fvector Position;
+	u16 Bone;
+};
+
+struct GlassPiece
+{
+	u16 Child;
+	xr_vector<u32> Triangles;
+};
+
+struct GlassPane
+{
+	Fbox Box;
+	xr_vector<GlassPoint> Points;
+	xr_vector<GlassPiece> Pieces;
+};
+
+using GlassLayout = xr_vector<GlassPane>;
+
 struct BoneBounds
 {
 	u32 Bone;

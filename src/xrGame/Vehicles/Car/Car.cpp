@@ -319,6 +319,7 @@ void CCar::save(NET_Packet& output_packet)
 	// 1..N are passenger seats; a parked car always writes the driver seat.
 	output_packet.w_u32(CarSeatStateMagic);
 	output_packet.w_u8(u8(m_current_seat + 1));
+	SaveBodyDents(output_packet);
 }
 
 void CCar::load(IReader& input_packet)
@@ -377,6 +378,7 @@ void CCar::load(IReader& input_packet)
 	{
 		const u8 SavedSeat = input_packet.r_u8();
 		m_pending_seat = s16(SavedSeat) - 1;
+		LoadBodyDents(input_packet);
 	}
 	else
 	{
@@ -448,6 +450,8 @@ void CCar::Serialize(ISaveObject& Object)
 				m_has_saved_explosion_state = true;
 			}
 		}
+
+		SerializeBodyDents(Object);
 
 		BEGIN_CHUNK(Object, "CCar::seat_state")
 		{
@@ -580,6 +584,28 @@ void CCar::cb_Suspension(CBoneInstance* B)
 void CCar::Load(const char* section)
 {
 	inherited::Load(section);
+	BodyDeformationFactor = pSettings->read_if_exists<float>(section, "body_deformation_factor", 0.f);
+	if (!std::isfinite(BodyDeformationFactor) || BodyDeformationFactor < 0.f)
+	{
+		BodyDeformationFactor = 0.f;
+	}
+	if (BodyDeformationFactor > 0.f)
+	{
+		const auto ReadDentSetting = [section](const char* Key, float Default, float Minimum, float Maximum)
+		{
+			const float Value = pSettings->read_if_exists<float>(section, Key, Default);
+			return std::isfinite(Value) ? std::clamp(Value, Minimum, Maximum) : Default;
+		};
+		BodyDeformationLightLimit = ReadDentSetting("body_deformation_light_limit", 0.f, 0.f, flt_max);
+		const float LightRadius = ReadDentSetting("body_deformation_light_radius", 0.f, 0.f, flt_max);
+		BodyDeformationLightRadius = LightRadius > 0.f ? LightRadius : IKinematics::BodyDentLight::DefaultRadius;
+		DentSettings.GlassLimit = ReadDentSetting("body_deformation_glass_limit", 0.f, 0.f, flt_max);
+		DentSettings.MaxOffset = ReadDentSetting("body_deformation_max_offset", 0.f, 0.f, flt_max);
+		DentSettings.RadiusFactor = ReadDentSetting("body_deformation_radius_factor", 1.f, 0.1f, 4.f);
+		DentSettings.Randomness = ReadDentSetting("body_deformation_randomness", 0.f, 0.f, 4.f);
+		DentSettings.Bulge = ReadDentSetting("body_deformation_bulge", 0.f, 0.f, 2.f);
+		DentSettings.Spread = ReadDentSetting("body_deformation_spread", 0.f, 0.f, 2.f);
+	}
 	SpatialComponent->type |= ESPATIAL_TYPE::VISIBLEFORAI;
 	SpatialComponent->type |= ESPATIAL_TYPE::REACTTOSOUND;
 
@@ -891,6 +917,11 @@ bool CCar::net_Spawn(CSE_Abstract* DC)
 #endif
 	CSE_Abstract					*e = (CSE_Abstract*)(DC);
 	CSE_ALifeCar					*co=smart_cast<CSE_ALifeCar*>(e);
+	DentContacts.reset();
+	BodyDents.clear();
+	DentLights.clear();
+	DentHinges.clear();
+	HasShiftedHinges = false;
 	bool							R = inherited::net_Spawn(DC);
 
 	// The console reload re-reads the model user data for this instance only.
@@ -937,6 +968,10 @@ bool CCar::net_Spawn(CSE_Abstract* DC)
 	PKinematics(Visual())->CalculateBones(TRUE);
 	SetfHealth						(co->health);
 	m_fuel							= co->fuel;
+	if (BodyDeformationFactor > 0.f)
+	{
+		BindBodyDents(*pKinematics);
+	}
 	// A server runtime created after the owner event already knows the owner
 	// from the entity; adopt it so the next shedule_Update() does not clear it.
 	m_net_owner						= co->Owner;
@@ -2529,6 +2564,12 @@ void CCar::ApplyParticleParentMotionOverride(float Value)
 void CCar::UpdateCL()
 {
 	PROF_EVENT("Car.UpdateCL");
+	FlushBodyContacts();
+	if (BodyDeformationFactor > 0.f && BodyDentHealth != GetfHealth())
+	{
+		// Scripts can change CEntity health directly, bypassing the car repair methods.
+		UpdateBodyDents();
+	}
 	FlushDoorPhysics();
 	UpdateDashboardTelemetry();
 	UpdateDriverBoneHidePositions();
@@ -2948,7 +2989,15 @@ void CCar::Hit(SHit* pHDS)
 		Stall();
 	}
 
+	if (BodyDeformationFactor > 0.f)
+	{
+		UpdateBodyDents();
+	}
 	inherited::Hit(pHDS);
+	if (BodyDeformationFactor > 0.f)
+	{
+		UpdateBodyDents(pHDS);
+	}
 
 	// CEntity::CalcCondition() sets health through CEntity::SetfHealth, which
 	// bypasses the CCar override, so stall here as well.
@@ -3041,6 +3090,10 @@ void CCar::UpdateDamageEffects()
 
 void CCar::RepairDamageItems()
 {
+	if (GetfHealth() >= GetMaxHealth())
+	{
+		ClearBodyDents();
+	}
 	for (auto& door : m_doors)
 	{
 		door.second.Repair();
@@ -3053,6 +3106,10 @@ void CCar::RepairDamageItems()
 
 bool CCar::HasDamagedParts()
 {
+	if (GetfHealth() >= GetMaxHealth() && !BodyDents.empty())
+	{
+		return true;
+	}
 	for (auto& door : m_doors)
 	{
 		if (door.second.IsDamaged())
@@ -3106,6 +3163,10 @@ bool CCar::RepairFromItem()
 float CCar::SetfHealth(float value)
 {
 	float result = CEntity::SetfHealth(value);
+	if (DentContacts && value >= GetMaxHealth())
+	{
+		ClearBodyDents();
+	}
 
 	if (value <= 0.f && (b_engine_on || b_starting))
 		Stall();

@@ -8,6 +8,7 @@
 //#include "Physics.h"
 #include "xrMessages.h"
 #include "CharacterPhysicsSupport.h"
+#include <cmath>
 void CPHCollisionDamageReceiver::BoneInsert(u16 id,float k)
 {
 	R_ASSERT2(FindBone(id)==m_controled_bones.end(),"duplicate bone!");
@@ -39,12 +40,31 @@ void CPHCollisionDamageReceiver::Init()
 
 void CPHCollisionDamageReceiver::CollisionHit(ALife::_OBJECT_ID source_id,u16 bone_id,float power,const Fvector& dir,Fvector &pos )
 {
+	CollisionHitWithPointPower(source_id, bone_id, power, dir, pos, power);
+}
+
+void CPHCollisionDamageReceiver::CollisionHitWithPointPower(ALife::_OBJECT_ID source_id, u16 bone_id, float power, const Fvector& dir, Fvector& pos, float PointPower)
+{
 	// Only bones registered from [collision_damage] may send a hit or start the
 	// cooldown. A stray callback for any other bone is ignored here.
 	DAMAGE_BONES_I i=FindBone(bone_id);
 	if(i==m_controled_bones.end())return;
 	power*=i->second;
-	if(power<m_hit_threshold)return;
+	PointPower *= i->second;
+	if (!(PointPower >= m_hit_threshold) || !std::isfinite(PointPower))
+	{
+		PointPower = 0.f;
+	}
+	if (power < m_hit_threshold)
+	{
+		// A rotating part can strike the ground while the centre of mass is
+		// moving away. Never send GE_HIT or start the damage timer here.
+		if (PointPower > 0.f && CollisionHitStartsCooldown(bone_id, PointPower))
+		{
+			OnBodyContact(source_id, bone_id, PointPower, dir, pos, Device.dwTimeGlobal, ContactKind::VisualOnly);
+		}
+		return;
+	}
 
 	// One impact can reach several nearby collision geoms in the same frame or
 	// in consecutive frames. Send only the first damaging hit and ignore the
@@ -53,7 +73,10 @@ void CPHCollisionDamageReceiver::CollisionHit(ALife::_OBJECT_ID source_id,u16 bo
 	if(m_hit_cooldown>0.f)
 	{
 		if(m_last_hit_time!=0 && Now-m_last_hit_time<u32(m_hit_cooldown*1000.f))
+		{
+			OnBodyContact(source_id, bone_id, PointPower, dir, pos, m_last_hit_time, ContactKind::Secondary);
 			return;
+		}
 	}
 	// Do not let a hit that cannot damage this object (or a wheel contact)
 	// suppress the next real body hit.
@@ -78,6 +101,10 @@ void CPHCollisionDamageReceiver::CollisionHit(ALife::_OBJECT_ID source_id,u16 bo
 	HS.hit_type			= (ALife::eHitTypeStrike);	//	P.w_u16		(ALife::eHitTypeStrike);
 	HS.Write_Packet(P);						
 
+	if (StartsCooldown)
+	{
+		OnBodyContact(source_id, bone_id, PointPower, dir, pos, Now, ContactKind::Primary);
+	}
 	ph->u_EventSend(P);
 
 	// Start the cooldown only for a hit that is going to damage the object.
