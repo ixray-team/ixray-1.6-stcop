@@ -5,6 +5,7 @@
 #include "../xrPhysics/PHUpdateObject.h"
 #include "script_entity.h"
 #include "Vehicles/Car/CarLights.h"
+#include "Vehicles/Car/CarBulletGlass.h"
 #include "Vehicles/Car/CarDriverHands.h"
 #include "Vehicles/Car/CarDriverLegs.h"
 #include "Vehicles/Car/CarDashboard.h"
@@ -586,6 +587,9 @@ public:
 	bool	m_poltergeist_can_lift = false;
 	float	m_interior_volume = 0.7f;
 	float	m_hit_stall_threshold = 1.f;
+	bool BulletVisualCollision = false;
+	float BulletGlassDurability = 0.f;
+	CarBulletGlass BulletGlass;
 	float BodyDeformationFactor = 0.f;
 	float BodyDeformationLightLimit = 0.f;
 	float BodyDeformationLightRadius = IKinematics::BodyDentLight::DefaultRadius;
@@ -597,7 +601,7 @@ public:
 	float BodyDentHealth = 1.f;
 	xr_vector<IKinematics::BodyDent> BodyDents;
 	void BindBodyDents(IKinematics& Model);
-	void ApplyBodyDents(IKinematics& Model, bool PlayBreakSound);
+	void ApplyBodyDents(IKinematics& Model, bool PlayBreakEffects);
 	void UpdateBodyDents(const SHit* Impact = nullptr);
 	struct BodyContactBuffer;
 	xr_shared_ptr<BodyContactBuffer> DentContacts;
@@ -1513,7 +1517,7 @@ virtual void ApplyDamage(u16 level);
 		void	TransmissionSwitch	()							;
 		void	Suspension			()							;
 		void	LightsSwitch		()							;
-		void PlayBodyBreak(IKinematics& Model, const IKinematics::BodyDentLight* Lamp, const IKinematics::BodyDentGlassBreak& Glass);
+		void PlayBodyBreak(const Fvector* LampPosition, const Fvector* GlassPosition);
 		void	Gas					()							;
 		void	BrakeRelease		()							;
 		void	Valve				()							;
@@ -2334,6 +2338,10 @@ public:
 	bool					PersonalWeaponAllowed		() const;
 	bool					PersonalWeaponActive		() const;
 	bool					AllowsPersonalWeaponAim		() const { return PersonalWeaponAim; }
+	bool					UsesBulletMesh() const { return BulletVisualCollision; }
+	bool DamageBulletGlass(u32 Pane, float Power);
+	static ref_sound* PickGlassBreakSound();
+	bool PlayGlassBreakParticles(u32 Pane, u16 Bone, const Fvector& Position);
 	bool					IgnoresPersonalWeaponCarCollision() const { return PersonalWeaponIgnoreCarCollision; }
 	bool					PersonalWeaponPoseWanted	() const;
 	bool HasSurgeProtection() const { return SurgeProtection; }

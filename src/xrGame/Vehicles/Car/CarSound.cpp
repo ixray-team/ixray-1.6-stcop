@@ -1438,8 +1438,13 @@ namespace CarGlassSound
 
 	ref_sound* PickBreak()
 	{
-		// In the stock library glass_fall is a collision effect. Some packs
-		// omit the car-specific pair but still provide generic glass.
+		// Stock glass-on-glass has the distinct shattering samples. Its
+		// particles are unrelated to glass, so only use the sounds here.
+		if (auto* Sound = Pick("objects\\glass", "objects\\glass"))
+		{
+			return Sound;
+		}
+		// Older packs may only have the ordinary glass impact sounds.
 		if (auto* Sound = Pick("objects\\glass", "objects\\car_cabine"))
 		{
 			return Sound;
@@ -1452,7 +1457,12 @@ namespace CarGlassSound
 	}
 }
 
-void CCar::SCarSound::PlayBodyBreak(IKinematics& Model, const IKinematics::BodyDentLight* Lamp, const IKinematics::BodyDentGlassBreak& Glass)
+ref_sound* CCar::PickGlassBreakSound()
+{
+	return CarGlassSound::PickBreak();
+}
+
+void CCar::SCarSound::PlayBodyBreak(const Fvector* LampPosition, const Fvector* GlassPosition)
 {
 	// A single impact can cross the lens and lamp thresholds in successive steps.
 	constexpr float BreakInterval = 0.15f;
@@ -1465,21 +1475,20 @@ void CCar::SCarSound::PlayBodyBreak(IKinematics& Model, const IKinematics::BodyD
 		return;
 	}
 	ref_sound* Sound = nullptr;
-	Fvector Position = Glass.Position;
-	u16 Bone = Glass.Bone;
-	if (Lamp && !LightBreakSounds.empty())
+	Fvector Position{};
+	if (LampPosition && !LightBreakSounds.empty())
 	{
 		auto& Variant = LightBreakSounds[size_t(Random.randI(LightBreakSounds.size()))];
 		if (Variant._p)
 		{
 			Sound = &Variant;
-			Position.add(Lamp->Center, Lamp->Shift);
-			Bone = Lamp->Bone;
+			Position = *LampPosition;
 		}
 	}
-	if (!Sound && Glass.DisplacementSquared > 0.f)
+	if (!Sound && GlassPosition)
 	{
 		Sound = CarGlassSound::PickBreak();
+		Position = *GlassPosition;
 	}
 	if (!Sound)
 	{
@@ -1488,13 +1497,6 @@ void CCar::SCarSound::PlayBodyBreak(IKinematics& Model, const IKinematics::BodyD
 #endif
 		return;
 	}
-	// Hidden light bones can have a zeroed skinning matrix.
-	if (Bone < Model.LL_BoneCount() && Model.LL_GetBoneVisible(Bone))
-	{
-		Model.LL_GetBoneInstance(Bone).mRenderTransform.transform_tiny(Position);
-	}
-	Position.add(pcar->DoorDentOffset(Model, Bone));
-	pcar->XFORM().transform_tiny(Position);
 	Sound->play_no_feedback(nullptr, sm_NoOCC | CarCabinSound::ImpactFlags(pcar), 0.f, &Position, &volume);
 	LastBodyBreakTime = Device.fTimeGlobal;
 #if defined(DEBUG_DRAW) && !defined(IXRAY_PHYSICS_BOX3D)

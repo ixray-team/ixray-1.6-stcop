@@ -261,6 +261,9 @@ public:
 	void _CollectBoneFaces();
 	void _DuplicateIndices(IReader* data);
 
+	u32 BulletIndexStart() const { return iBase + (progressive_mesh ? nSWI.sw[0].offset : 0); }
+	u32 BulletIndexCount() const { return progressive_mesh ? nSWI.sw[0].num_tris * 3u : iCount; }
+	u32 BulletVertexStart() const { return vBase; }
 	ICF u16 get_child_id() { return ChildIDX; };
 	ICF void set_simple_visible(bool val) { visible = val; };
 	ICF bool get_simple_visible() { return visible; };
