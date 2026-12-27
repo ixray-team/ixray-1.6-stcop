@@ -166,6 +166,163 @@ virtual	const IBoneData&		_BCL	GetBoneData(u16 bone_id) const = 0;
 	// lifetime of the model. Zero suspends collection, including on parked cars.
 	virtual const xr_atomic_u32* BindTire(u16 Bone, const TireShape& Shape) { return nullptr; }
 	virtual void SetTireContacts(u16 Bone, const TireContacts& Contacts) {}
+
+	// Permanent offsets in the undeformed model's bind pose, shared by all surfaces.
+	struct BodyDentSpan
+	{
+		// Distances on either side of the primary hit along a unit segment axis.
+		Fvector Axis{};
+		float Back = 0.f;
+		float Front = 0.f;
+		float BackWeight = 1.f;
+		float FrontWeight = 1.f;
+	};
+	struct BodyDent
+	{
+		BodyDentSpan Span;
+		Fvector Center{};
+		Fvector Offset{};
+		float Radius = 0.f;
+		u32 Seed = 0; // Zero preserves the original, unseeded fold pattern.
+	};
+	struct BodyDentSettings
+	{
+		float MaxOffset = 0.f;
+		float RadiusFactor = 1.f;
+		float Randomness = 0.f;
+		float Bulge = 0.f;
+		float Spread = 0.f;
+		float GlassLimit = 0.f;
+	};
+	struct BodyDentWheel
+	{
+		u16 Bone;
+		Fvector Center;
+		bool Fixed;
+
+		// The axle can move horizontally but never follow a crushed roof or
+		// change height when the chassis pitches. Up is world up in model space.
+		static Fvector HorizontalShift(Fvector Shift, const Fvector& Up)
+		{
+			Shift.y = 0.f;
+			Shift.mad(Up, -Shift.dotproduct(Up));
+			return Shift;
+		}
+	};
+	virtual void BindBodyDents(const BodyDentSettings& Settings, const xr_vector<BodyDentWheel>& Wheels, const xr_vector<u16>& Controls) {}
+	struct BodyDentHinge
+	{
+		u16 Bone;
+		u16 Parent;
+		Fvector Anchor;
+		Fvector Shift{};
+
+		Fvector Correction(const Fmatrix& ParentSkin, const Fmatrix& LeafSkin) const
+		{
+			// The panel vertices already contain the dent in bind space.
+			// Keep its anchor on the parent instead of rotating the dent twice.
+			Fvector Fixed, Rotated;
+			ParentSkin.transform_dir(Fixed, Shift);
+			LeafSkin.transform_dir(Rotated, Shift);
+			Fixed.sub(Rotated);
+			return Fixed;
+		}
+	};
+	// Light centers are in the same bind space as the dent field. Return
+	// their displacements synchronously, including for parked or hidden cars.
+	struct BodyDentLight
+	{
+		u16 Bone;
+		Fvector Center;
+		float Limit;
+		Fvector Shift{};
+		u8 Group = 0;
+		bool LocalOnly = false;
+		static constexpr float DefaultRadius = 0.35f;
+		float Radius = 0.f; // Inherit the vehicle setting until the fixture is bound.
+
+		bool Broken() const
+		{
+			return Limit > 0.f && Shift.square_magnitude() >= Limit * Limit;
+		}
+
+		static bool Hidden(const xr_vector<BodyDentLight>& Lights, u16 BoneId, const Fvector& Point)
+		{
+			float Best = 0.f;
+			bool SharedBone = false;
+			const BodyDentLight* Nearest = nullptr;
+			for (const auto& Lamp : Lights)
+			{
+				if (Lamp.Bone != BoneId)
+				{
+					continue;
+				}
+				// Projector bones can carry distant instrument lighting. Dedicated
+				// cabin lamps can have wide diffusers far from the light origin.
+				SharedBone |= Lamp.LocalOnly;
+				const float Distance = Point.distance_to_sqr(Lamp.Center);
+				if (!Nearest || Distance < Best)
+				{
+					Best = Distance;
+					Nearest = &Lamp;
+				}
+			}
+			if (!Nearest)
+			{
+				return false;
+			}
+			if (SharedBone)
+			{
+				const float Reach = Nearest->Radius > 0.f ? Nearest->Radius : DefaultRadius;
+				return Best <= Reach * Reach && Nearest->Broken();
+			}
+			// Some vehicles skin both rear overlays to the left lamp bone.
+			// Only reassign a distant overlay to a close lamp on the same switch.
+			if (Best > DefaultRadius * DefaultRadius)
+			{
+				constexpr float MountedRadius = 0.15f;
+				float Closest = MountedRadius * MountedRadius;
+				for (const auto& Lamp : Lights)
+				{
+					if (Lamp.Group == Nearest->Group)
+					{
+						const float Distance = Point.distance_to_sqr(Lamp.Center);
+						if (Distance <= Closest)
+						{
+							Closest = Distance;
+							Nearest = &Lamp;
+						}
+					}
+				}
+			}
+			return Nearest->Broken();
+		}
+	};
+	// Report one new break in bind space. Rendering never starts a sound.
+	struct BodyDentGlassBreak
+	{
+		Fvector Position{};
+		u16 Bone = u16(-1);
+		float DisplacementSquared = 0.f;
+
+		// Track the loudest new failure, but hide every failed pane.
+		bool CheckPoint(const Fvector& Point, u16 PointBone, const Fvector& Shift, float LimitSquared, bool WasBroken)
+		{
+			const float Distance = Shift.square_magnitude();
+			if (!(LimitSquared > 0.f && Distance >= LimitSquared))
+			{
+				return false;
+			}
+			if (!WasBroken && Distance > DisplacementSquared)
+			{
+				DisplacementSquared = Distance;
+				Position.add(Point, Shift);
+				Bone = PointBone;
+			}
+			return true;
+		}
+	};
+	virtual BodyDentGlassBreak SetBodyDents(const xr_vector<BodyDent>& Dents, xr_vector<BodyDentLight>& Lights, xr_vector<BodyDentHinge>& Hinges) { return {}; }
 };
 
 IC IKinematics* PKinematics (IRenderVisual* V) { return V?V->dcast_PKinematics():0;}

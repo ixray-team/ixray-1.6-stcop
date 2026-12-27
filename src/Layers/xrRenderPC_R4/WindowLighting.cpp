@@ -247,25 +247,24 @@ struct Pane
 	CSkeletonX* Surface;
 	Fbox Box;
 	xr_vector<GlassTriangle> Faces;
+	xr_vector<GlassPoint> Points;
+	xr_vector<u32> Triangles;
 };
 
 // A single window material can contain the windshield, gauges and headlights.
 // Join coincident bind-pose vertices across UV seams, without modifying the shared mesh.
-static void CollectPanes(CSkeletonX& Surface, xr_vector<Pane>& Panes)
+template <typename Vertex>
+static void CollectPanes(CSkeletonX& Surface, ref_smem<Vertex>& Vertices, xr_vector<Pane>& Panes, bool NeedFaces)
 {
-	if (!*Surface.m_Indices || (!*Surface.Vertices1W && !*Surface.Vertices2W))
+	if (!*Surface.m_Indices || !*Vertices || Vertices.size() > 65536)
 	{
 		return;
 	}
-	const auto Position = [&](u16 Index) -> Fvector
-	{
-		return *Surface.Vertices1W ? Surface.Vertices1W[Index].P : Surface.Vertices2W[Index].P;
-	};
 	xr_map<std::tuple<float, float, float>, u16> Welded;
-	xr_vector<u16> Parents(*Surface.Vertices1W ? Surface.Vertices1W.size() : Surface.Vertices2W.size());
+	xr_vector<u16> Parents(Vertices.size());
 	for (u32 I = 0; I < Parents.size(); ++I)
 	{
-		const Fvector P = Position(u16(I));
+		const Fvector P = Vertices[I].P;
 		Parents[I] = Welded.try_emplace(std::make_tuple(P.x, P.y, P.z), u16(I)).first->second;
 	}
 	const auto Root = [&](u16 I)
@@ -280,6 +279,10 @@ static void CollectPanes(CSkeletonX& Surface, xr_vector<Pane>& Panes)
 	auto& Indices = Surface.m_Indices;
 	for (u32 I = 0; I + 2 < Indices.size(); I += 3)
 	{
+		if (Indices[I] >= Parents.size() || Indices[I + 1] >= Parents.size() || Indices[I + 2] >= Parents.size())
+		{
+			return;
+		}
 		const u16 First = Root(Indices[I]);
 		Parents[Root(Indices[I + 1])] = First;
 		Parents[Root(Indices[I + 2])] = First;
@@ -295,13 +298,66 @@ static void CollectPanes(CSkeletonX& Surface, xr_vector<Pane>& Panes)
 			Part.Box.invalidate();
 		}
 		auto& Part = Panes[It->second];
-		auto& Face = Part.Faces.emplace_back();
-		for (u32 J = 0; J < 3; ++J)
+		Part.Triangles.push_back(I);
+		if (NeedFaces)
 		{
-			Face.Points[J] = Position(Indices[I + J]);
-			Part.Box.modify(Face.Points[J]);
+			auto& Face = Part.Faces.emplace_back();
+			for (u32 J = 0; J < 3; ++J)
+			{
+				Face.Points[J] = Vertices[Indices[I + J]].P;
+			}
 		}
 	}
+	// Only sample each distinct bind position once, including UV seams.
+	for (const auto& Entry : Welded)
+	{
+		const auto It = Groups.find(Root(Entry.second));
+		if (It != Groups.end())
+		{
+			const auto& V = Vertices[Entry.second];
+			auto& Part = Panes[It->second];
+			Part.Box.modify(V.P);
+			Part.Points.push_back({ V.P, PrimaryBone(V) });
+		}
+	}
+}
+
+static xr_shared_ptr<const GlassLayout> MakeGlassLayout(xr_vector<Pane>& Panes)
+{
+	if (Panes.empty())
+	{
+		return {};
+	}
+	auto Layout = xr_make_shared<GlassLayout>();
+	for (auto& Part : Panes)
+	{
+		if (Part.Points.empty())
+		{
+			continue;
+		}
+		// Match a separately modelled inner face by mount and both bounds.
+		// Do not merge adjacent windows just because their edges touch.
+		const auto SamePane = [&](const GlassPane& Glass)
+		{
+			constexpr float Thickness = 0.012f;
+			return Glass.Points.front().Bone == Part.Points.front().Bone &&
+				Glass.Box.min.similar(Part.Box.min, Thickness) && Glass.Box.max.similar(Part.Box.max, Thickness);
+		};
+		const auto It = std::find_if(Layout->begin(), Layout->end(), SamePane);
+		const bool NewPane = It == Layout->end();
+		auto& Glass = NewPane ? Layout->emplace_back() : *It;
+		if (NewPane)
+		{
+			Glass.Box = Part.Box;
+			Glass.Points = std::move(Part.Points);
+		}
+		else
+		{
+			Glass.Points.insert(Glass.Points.end(), Part.Points.begin(), Part.Points.end());
+		}
+		Glass.Pieces.push_back({ Part.Surface->ChildIDX, std::move(Part.Triangles) });
+	}
+	return Layout;
 }
 
 static bool UnderWindshield(const Fvector& Center, xr_vector<Pane>& Panes)
@@ -340,8 +396,9 @@ static bool UnderWindshield(const Fvector& Center, xr_vector<Pane>& Panes)
 }
 }
 
-void CKinematics::FindDashboardGlass()
+void CKinematics::BuildWindowPanes()
 {
+	const bool Dynamic = LightingModeIsDynamicRender();
 	static const shared_str Window = WindowLighting::Material;
 	static const shared_str Needle = "models\\dashboard_needle";
 	xr_vector<WindowLighting::Pane> Panes;
@@ -353,12 +410,32 @@ void CKinematics::FindDashboardGlass()
 		const shared_str Material = Surface.getCompiledShaderName();
 		if (Material == Window)
 		{
-			WindowLighting::CollectPanes(Surface, Panes);
+			if (*Surface.Vertices1W)
+			{
+				WindowLighting::CollectPanes(Surface, Surface.Vertices1W, Panes, Dynamic);
+			}
+			else if (*Surface.Vertices2W)
+			{
+				WindowLighting::CollectPanes(Surface, Surface.Vertices2W, Panes, Dynamic);
+			}
+			else if (*Surface.Vertices3W)
+			{
+				WindowLighting::CollectPanes(Surface, Surface.Vertices3W, Panes, Dynamic);
+			}
+			else if (*Surface.Vertices4W)
+			{
+				WindowLighting::CollectPanes(Surface, Surface.Vertices4W, Panes, Dynamic);
+			}
 		}
 		else if (Material == Needle)
 		{
 			Gauges.merge(Surface.vis.box);
 		}
+	}
+	GlassPanes = WindowLighting::MakeGlassLayout(Panes);
+	if (!Dynamic || !GlassPanes)
+	{
+		return;
 	}
 	Gauges.grow(Fvector().set(0.22f, 0.14f, 0.12f));
 	for (const auto& Part : Panes)

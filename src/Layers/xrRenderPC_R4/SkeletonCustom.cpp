@@ -279,10 +279,7 @@ void	CKinematics::Load(const char* N, IReader *data, u32 dwFlags)
 	{
 		for (u16 child_idx=0; child_idx<(u16)children.size(); child_idx++)
 			LL_GetChild(child_idx)->AfterLoad	(this,child_idx);
-		if (LightingModeIsDynamicRender())
-		{
-			FindDashboardGlass();
-		}
+		BuildWindowPanes();
 	}
 
 	// unique bone faces
@@ -413,6 +410,7 @@ void CKinematics::Copy(dxRender_Visual *P)
 	CKinematics* pFrom = smart_cast<CKinematics*>(P);
 	VERIFY(pFrom);
 	m_reference = pFrom;
+	GlassPanes = pFrom->GlassPanes;
 	BaseUserData = pFrom->BaseUserData != nullptr ? pFrom->BaseUserData : pFrom->pUserData;
 	pUserData = pFrom->pUserData;
 	bones = pFrom->bones;
@@ -457,6 +455,7 @@ void CKinematics::Spawn			()
 void CKinematics::Depart		()
 {
 	ClearSurfaceShaderSwitch();
+	BodyDamage.reset();
 	if (Tires)
 	{
 		for (const auto& Surface : Tires->Surfaces)

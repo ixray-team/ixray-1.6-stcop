@@ -37,6 +37,7 @@ public:
 
 	void BindBone(IKinematics& Kinematics, CInifile& Ini, const char* Section, u16 BoneId);
 	void Unbind(IKinematics* Kinematics);
+	void CollectGearBones(xr_vector<u16>& Result) const;
 
 	void SetTelemetry(const SCarTelemetry& Value)
 	{

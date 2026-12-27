@@ -104,6 +104,9 @@ private:
 	};
 	xr_unique_ptr<SurfaceShaderSwitch> ShaderSwitch;
 	xr_unique_ptr<WindowLighting::Instance> WindowLights;
+	struct BodyDentState;
+	xr_shared_ptr<BodyDentState> BodyDamage;
+	xr_shared_ptr<const WindowLighting::GlassLayout> GlassPanes;
 	struct TireState
 	{
 		struct Pose
@@ -151,7 +154,7 @@ private:
 	void TransferTires(const Fmatrix& World, const CBoneInstance* Pose, u16 BoneCount);
 	void UpdateTirePose(const Fmatrix& World, const CBoneInstance* Pose);
 	void ApplyWindowLights(CSkeletonX& Drawn, const Fmatrix& World, const CBoneInstance* Pose);
-	void FindDashboardGlass();
+	void BuildWindowPanes();
 	CBoneInstance* SkinningBones();
 
 public:
@@ -183,6 +186,8 @@ public:
 	ShaderSwitchResult BindSurfaceShaderSwitch(const shared_str& Source, const shared_str& Target, float EmissiveScale = 1.0f) override;
 	void SetSurfaceShaderSwitch(bool Enabled) override;
 	void ClearSurfaceShaderSwitch() override;
+	void BindBodyDents(const BodyDentSettings& Settings, const xr_vector<BodyDentWheel>& Wheels, const xr_vector<u16>& Controls) override;
+	BodyDentGlassBreak SetBodyDents(const xr_vector<BodyDent>& Dents, xr_vector<BodyDentLight>& Lights, xr_vector<BodyDentHinge>& Hinges) override;
 	// Reserve a separate skinning mode in both the material and vertex shader caches.
 	static constexpr int TireSkinningFlag = 8;
 	static void SyncTireDeformation();

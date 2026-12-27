@@ -12,6 +12,7 @@
 #include "PHWorld.h"
 #include "../xrEngine/CameraBase.h"
 #include "../xrEngine/GameMtlLib.h"
+#include "../xrEngine/bone.h"
 #include "../xrSound/New/SoundMixerInternal.h"
 
 constexpr float CarDeferredStopFade = 0.1f;
@@ -256,6 +257,7 @@ void CCar::SCarSound::Init()
 		LoadCarSoundList(ini, "suspension_sound", snd_suspension, false);
 		SuspensionImpacts.resize(snd_suspension.size());
 		LoadCarSoundList(ini, "lights_sound", snd_lights, true);
+		LoadCarSoundList(ini, "light_break_sound", LightBreakSounds, false);
 
 		if (!snd_gas._p && ini->line_exist("car_sound", "gas_sound"))
 		{
@@ -1198,6 +1200,12 @@ void CCar::SCarSound::Destroy()
 	for (ref_sound& Sound : snd_lights)
 		Sound.destroy();
 	snd_lights.clear();
+	for (ref_sound& Sound : LightBreakSounds)
+	{
+		Sound.destroy();
+	}
+	LightBreakSounds.clear();
+	LastBodyBreakTime = -1000.f;
 	snd_engine_stop.destroy();
 	snd_engine_start.destroy();
 	snd_gas.destroy();
@@ -1385,6 +1393,82 @@ void CCar::SCarSound::Suspension()
 		LastSuspensionSoundTime = Device.fTimeGlobal;
 		break;
 	}
+}
+
+namespace CarGlassSound
+{
+	ref_sound* Pick(const char* Glass, const char* Other)
+	{
+		const auto First = GMLib.GetMaterialIt(Glass);
+		const auto Second = GMLib.GetMaterialIt(Other);
+		if (First == GMLib.LastMaterial() || Second == GMLib.LastMaterial())
+		{
+			return nullptr;
+		}
+		auto* Pair = GMLib.GetMaterialPair(u16(First - GMLib.FirstMaterial()), u16(Second - GMLib.FirstMaterial()));
+		if (!Pair || Pair->CollideSounds.empty())
+		{
+			return nullptr;
+		}
+		auto& Sounds = Pair->CollideSounds;
+		auto& Sound = Sounds[size_t(Random.randI(Sounds.size()))];
+		return Sound._p ? &Sound : nullptr;
+	}
+
+	ref_sound* PickBreak()
+	{
+		// In the stock library glass_fall is a collision effect. Some packs
+		// omit the car-specific pair but still provide generic glass.
+		if (auto* Sound = Pick("objects\\glass", "objects\\car_cabine"))
+		{
+			return Sound;
+		}
+		if (auto* Sound = Pick("objects\\glass", "default"))
+		{
+			return Sound;
+		}
+		return Pick("materials\\glass", "default_object");
+	}
+}
+
+void CCar::SCarSound::PlayBodyBreak(IKinematics& Model, const IKinematics::BodyDentLight* Lamp, const IKinematics::BodyDentGlassBreak& Glass)
+{
+	// A single impact can cross the lens and lamp thresholds in successive steps.
+	constexpr float BreakInterval = 0.15f;
+	if (volume <= 0.f || Device.fTimeGlobal < LastBodyBreakTime + BreakInterval)
+	{
+		return;
+	}
+	ref_sound* Sound = nullptr;
+	Fvector Position = Glass.Position;
+	u16 Bone = Glass.Bone;
+	if (Lamp && !LightBreakSounds.empty())
+	{
+		auto& Variant = LightBreakSounds[size_t(Random.randI(LightBreakSounds.size()))];
+		if (Variant._p)
+		{
+			Sound = &Variant;
+			Position.add(Lamp->Center, Lamp->Shift);
+			Bone = Lamp->Bone;
+		}
+	}
+	if (!Sound && Glass.DisplacementSquared > 0.f)
+	{
+		Sound = CarGlassSound::PickBreak();
+	}
+	if (!Sound)
+	{
+		return;
+	}
+	// Hidden light bones can have a zeroed skinning matrix.
+	if (Bone < Model.LL_BoneCount() && Model.LL_GetBoneVisible(Bone))
+	{
+		Model.LL_GetBoneInstance(Bone).mRenderTransform.transform_tiny(Position);
+	}
+	Position.add(pcar->DoorDentOffset(Model, Bone));
+	pcar->XFORM().transform_tiny(Position);
+	Sound->play_no_feedback(nullptr, sm_NoOCC, 0.f, &Position, &volume);
+	LastBodyBreakTime = Device.fTimeGlobal;
 }
 
 void CCar::SCarSound::LightsSwitch()

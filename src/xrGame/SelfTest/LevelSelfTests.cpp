@@ -1821,6 +1821,13 @@ SELFTEST(script_engine_ownership, true)
 	return true;
 }
 
+bool ValidateBodyDentsForTest();
+
+SELFTEST(vehicle_body_dents, true)
+{
+	return ValidateBodyDentsForTest();
+}
+
 bool ValidateTrackDriveForTest();
 
 SELFTEST(physics_track_drive, true)
