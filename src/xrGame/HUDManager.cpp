@@ -186,7 +186,7 @@ bool   CHUDManager::RenderWorldItemUIQuery()
 {
 	// A detector mounted in a car has a world-space panel. It is drawn by the
 	// renderer with the normal camera, not by the camera-relative HUD pass.
-	if (!ReadyForFrame())
+	if (!b_online || g_pGameLevel == nullptr || !g_pGameLevel->bReady)
 		return false;
 	if (!psHUD_Flags.is(HUD_DRAW_RT2))
 		return false;
@@ -257,6 +257,11 @@ void CHUDManager::OnEvent(EVENT E, u64 P1, u64 P2)
 collide::rq_result&	CHUDManager::GetCurrentRayQuery	() 
 {
 	return m_pHUDTarget->GetRQ();
+}
+
+float CHUDManager::GetWeaponAimRange() const
+{
+	return m_pHUDTarget->GetWeaponAimRange();
 }
 
 void CHUDManager::SetCrosshairDisp	(float dispf, float disps)

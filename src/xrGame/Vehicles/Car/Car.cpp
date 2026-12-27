@@ -320,6 +320,7 @@ void CCar::save(NET_Packet& output_packet)
 	output_packet.w_u32(CarSeatStateMagic);
 	output_packet.w_u8(u8(m_current_seat + 1));
 	SaveBodyDents(output_packet);
+	BulletGlass.Save(output_packet);
 }
 
 void CCar::load(IReader& input_packet)
@@ -379,6 +380,7 @@ void CCar::load(IReader& input_packet)
 		const u8 SavedSeat = input_packet.r_u8();
 		m_pending_seat = s16(SavedSeat) - 1;
 		LoadBodyDents(input_packet);
+		BulletGlass.Load(input_packet);
 	}
 	else
 	{
@@ -452,6 +454,7 @@ void CCar::Serialize(ISaveObject& Object)
 		}
 
 		SerializeBodyDents(Object);
+		BulletGlass.Serialize(Object);
 
 		BEGIN_CHUNK(Object, "CCar::seat_state")
 		{
@@ -584,6 +587,8 @@ void CCar::cb_Suspension(CBoneInstance* B)
 void CCar::Load(const char* section)
 {
 	inherited::Load(section);
+	BulletVisualCollision = pSettings->read_if_exists<bool>(section, "bullet_visual_collision", false);
+	BulletGlassDurability = pSettings->read_if_exists<float>(section, "bullet_glass_durability", 0.f);
 	BodyDeformationFactor = pSettings->read_if_exists<float>(section, "body_deformation_factor", 0.f);
 	if (!std::isfinite(BodyDeformationFactor) || BodyDeformationFactor < 0.f)
 	{
@@ -918,6 +923,7 @@ bool CCar::net_Spawn(CSE_Abstract* DC)
 	CSE_Abstract					*e = (CSE_Abstract*)(DC);
 	CSE_ALifeCar					*co=smart_cast<CSE_ALifeCar*>(e);
 	DentContacts.reset();
+	BulletGlass.Reset();
 	BodyDents.clear();
 	DentLights.clear();
 	DentHinges.clear();
@@ -971,6 +977,16 @@ bool CCar::net_Spawn(CSE_Abstract* DC)
 	if (BodyDeformationFactor > 0.f)
 	{
 		BindBodyDents(*pKinematics);
+	}
+	if (BulletVisualCollision)
+	{
+		BulletVisualCollision = pKinematics->BindBulletMesh();
+	}
+	BulletGlass.Bind(*pKinematics, BulletVisualCollision ? BulletGlassDurability : 0.f,
+		BodyDeformationFactor > 0.f && DentSettings.GlassLimit > 0.f);
+	if (BodyDeformationFactor > 0.f)
+	{
+		ApplyBodyDents(*pKinematics, false);
 	}
 	// A server runtime created after the owner event already knows the owner
 	// from the entity; adopt it so the next shedule_Update() does not clear it.
@@ -3074,11 +3090,79 @@ void CCar::UpdateDamageEffects()
 	}
 }
 
+bool CCar::DamageBulletGlass(u32 Pane, float Power)
+{
+	// Glass is resolved before the deferred CCar::Hit event.
+	if (OwnerActor() && rs_car_god)
+	{
+		return false;
+	}
+	IKinematics* Model = PKinematics(Visual());
+	return Model && BulletGlass.Hit(*Model, Pane, Power);
+}
+
+bool CCar::PlayGlassBreakParticles(u32 Pane, u16 Bone, const Fvector& Position)
+{
+	IKinematics* Model = PKinematics(Visual());
+	Fvector Size;
+	if (g_dedicated_server || !Model || !Model->GetGlassPaneSize(Pane, Size))
+	{
+		return false;
+	}
+
+	// Use only the shard emitters. The parent groups also throw sparks and metal.
+	constexpr const char* Large = "vehiclefx\\effects\\genericimpact_glassdebris_01";
+	constexpr const char* Small = "vehiclefx\\effects\\genericimpact_glassdebris_02";
+	constexpr float LargePaneDiagonal = 1.f;
+	const bool IsLarge = Size.square_magnitude() >= LargePaneDiagonal * LargePaneDiagonal;
+	const char* Effect = IsLarge ? Large : Small;
+	if (!ParticleEffectExists(Effect))
+	{
+		Effect = IsLarge ? Small : Large;
+		if (!ParticleEffectExists(Effect))
+		{
+			return false;
+		}
+	}
+
+	// The stock emitters spread along local X and rotate gravity with the
+	// emitter. Follow the pane's horizontal span but keep gravity vertical.
+	Fvector Span = Size.x >= Size.z ? Fvector(1.f, 0.f, 0.f) : Fvector(0.f, 0.f, 1.f);
+	if (Bone < Model->LL_BoneCount() && Model->LL_GetBoneVisible(Bone))
+	{
+		Model->LL_GetBoneInstance(Bone).mRenderTransform.transform_dir(Span);
+	}
+	XFORM().transform_dir(Span);
+	Span.y = 0.f;
+	Fmatrix Transform;
+	Transform.identity();
+	if (safe_normalize(Span))
+	{
+		Transform.i = Span;
+		Transform.k.crossproduct(Transform.i, Transform.j);
+	}
+	Transform.c = Position;
+
+	auto Shards = Particles::Details::CreateOneShot(Effect);
+	if (!Shards || !Shards->renderable.visual)
+	{
+		return false;
+	}
+	Shards->SetParentMotionOverride(GetCarParticleParentMotion());
+	Shards->UpdateParent(Transform, GetVelocity());
+	GamePersistent().ps_needtoplay.push_back(Shards);
+	return true;
+}
+
 void CCar::RepairDamageItems()
 {
 	if (GetfHealth() >= GetMaxHealth())
 	{
 		ClearBodyDents();
+		if (IKinematics* Model = PKinematics(Visual()))
+		{
+			BulletGlass.Repair(*Model);
+		}
 	}
 	for (auto& door : m_doors)
 	{
@@ -3092,7 +3176,7 @@ void CCar::RepairDamageItems()
 
 bool CCar::HasDamagedParts()
 {
-	if (GetfHealth() >= GetMaxHealth() && !BodyDents.empty())
+	if (GetfHealth() >= GetMaxHealth() && (!BodyDents.empty() || BulletGlass.Damaged()))
 	{
 		return true;
 	}
@@ -3148,7 +3232,15 @@ bool CCar::RepairFromItem()
 
 float CCar::SetfHealth(float value)
 {
+	const bool RepairGlass = BulletGlass.Damaged() && GetfHealth() < GetMaxHealth();
 	float result = CEntity::SetfHealth(value);
+	if (RepairGlass && GetfHealth() >= GetMaxHealth())
+	{
+		if (IKinematics* Model = PKinematics(Visual()))
+		{
+			BulletGlass.Repair(*Model);
+		}
+	}
 	if (DentContacts && value >= GetMaxHealth())
 	{
 		ClearBodyDents();

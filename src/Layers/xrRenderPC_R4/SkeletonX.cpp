@@ -966,7 +966,7 @@ namespace
 		}
 		MaskBrokenParts(Surface, Mesh, Field, *Source);
 		// A rigid part can still carry a luminous overlay.
-		const u32 VertexCount = BoneCount && ProtectedBones == BoneCount ? 0 : Mesh.vCount;
+		const u32 VertexCount = Field.Dents.empty() || (BoneCount && ProtectedBones == BoneCount) ? 0 : Mesh.vCount;
 		const bool CheckWeights = ProtectedBones != 0 || BoneCount == 0;
 		const bool Software = Mesh.RenderMode == CSkeletonX::RM_SKINNING_SOFT;
 		xr_vector<Packed> Vertices;

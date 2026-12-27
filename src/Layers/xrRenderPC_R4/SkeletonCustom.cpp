@@ -278,6 +278,7 @@ void	CKinematics::Load(const char* N, IReader *data, u32 dwFlags)
 		for (u16 child_idx=0; child_idx<(u16)children.size(); child_idx++)
 			LL_GetChild(child_idx)->AfterLoad	(this,child_idx);
 		BuildWindowPanes();
+		InitBulletGeometry();
 	}
 
 	// unique bone faces
@@ -410,7 +411,7 @@ void CKinematics::Copy(dxRender_Visual *P)
 	VERIFY(pFrom);
 	m_reference = pFrom;
 	GlassPanes = pFrom->GlassPanes;
-	BaseUserData = pFrom->BaseUserData != nullptr ? pFrom->BaseUserData : pFrom->pUserData;
+	BulletGeometry = pFrom->BulletGeometry;
 	pUserData = pFrom->pUserData;
 	bones = pFrom->bones;
 	iRoot = pFrom->iRoot;
@@ -454,6 +455,7 @@ void CKinematics::Spawn			()
 void CKinematics::Depart		()
 {
 	ClearSurfaceShaderSwitch();
+	BulletInstance.reset();
 	BodyDamage.reset();
 	if (Tires)
 	{
@@ -518,6 +520,7 @@ void CKinematics::LL_SetBoneVisible(u16 bone_id, bool val, bool bRecursive)
 		return;
 
 	visimask.set(bone_id, val);
+	++BoneRevision;
 
 	// Keep hidden bones at their original origin. Zero-scaling at the model
 	// origin stretches skinned vertices toward the actor's root/seat; moving
@@ -559,6 +562,7 @@ void CKinematics::LL_SetBoneVisible(u16 bone_id, bool val, bool bRecursive)
 
 void CKinematics::LL_SetBonesVisible(VisMask mask)
 {
+	++BoneRevision;
 	visimask.zero();
 	for(u32 b = 0; b < bones->size(); b++)
 	{

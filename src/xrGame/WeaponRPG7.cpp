@@ -83,7 +83,7 @@ void CWeaponRPG7::FireTrace(const Fvector& P, const Fvector& D)
 			if (IsHudModeNow())
 			{
 				Fvector	p0;
-				float dist = HUD().GetCurrentRayQuery().range;
+				float dist = HUD().GetWeaponAimRange();
 				p0.mul(d2, dist);
 				p0.add(p1);
 				p = p1;

@@ -4,6 +4,7 @@
 
 #pragma once
 #include "WeaponAmmo.h"
+#include "../Include/xrRender/SkeletonBullet.h"
 
 #include "../xrUI/ui_defs.h"
 
@@ -82,6 +83,13 @@ struct SBullet
 	ref_sound m_mtl_snd;
 
 	ALife::_OBJECT_ID targetID;
+	u16 LastCar = u16(-1);
+	// Keep the first vehicle inline. Only a shot crossing multiple cars allocates.
+	u16 FirstDamagedCar = u16(-1);
+	xr_vector<u16> OtherDamagedCars;
+	bool RegisterCarDamage(u16 CarId);
+	u32 LastPane = u32(-1);
+	Fvector LastCarPoint{};
 
 	bool density_mode;
 	float density;
@@ -140,6 +148,9 @@ class CBulletManager : public pureFrame
 		Fvector point;
 		collide::rq_result R;
 		u16 tgt_material;
+		SkeletonBulletHit VisualHit;
+		bool BrokeGlass = false;
+		bool RepeatedCar = false;
 	};
 	static void CalculateNewVelocity(Fvector& dest_new_vel, Fvector const& old_velocity, float ar, float life_time);
 
@@ -204,10 +215,10 @@ protected:
 	void PlayExplodePS(const Fmatrix& xf);
 	// функция обработки хитов объектов
 	static bool test_callback(const collide::ray_defs& rd, CObject* object, LPVOID params);
-	static bool firetrace_callback(const collide::rq_result& result, LPVOID params);
+	static bool firetrace_callback(const collide::rq_result& result, LPVOID params, const SkeletonBulletHit* VisualHit = nullptr);
 
 	// Deffer event
-	void RegisterEvent(EventType Type, bool _dynamic, SBullet* bullet, const Fvector& end_point, const collide::rq_result& R, u16 target_material);
+	void RegisterEvent(EventType Type, bool _dynamic, SBullet* bullet, const Fvector& end_point, const collide::rq_result& R, u16 target_material, const SkeletonBulletHit* VisualHit = nullptr);
 
 	// попадание по динамическому объекту
 	void DynamicObjectHit(_event& E);
@@ -216,9 +227,9 @@ protected:
 	void StaticObjectHit(_event& E);
 
 	// попадание по любому объекту, на выходе - импульс и сила переданные пулей объекту
-	bool ObjectHit(SBullet_Hit* hit_res, SBullet* bullet, const Fvector& end_point, const collide::rq_result& R, u16 target_material, Fvector& hit_normal);
+	bool ObjectHit(SBullet_Hit* hit_res, SBullet* bullet, const Fvector& end_point, const collide::rq_result& R, u16 target_material, Fvector& hit_normal, const SkeletonBulletHit* VisualHit);
 	// отметка на пораженном объекте
-	void FireShotmark(SBullet* bullet, const Fvector& vDir, const Fvector& vEnd, collide::rq_result& R, u16 target_material, const Fvector& vNormal, bool ShowMark = true);
+	void FireShotmark(SBullet* bullet, const Fvector& vDir, const Fvector& vEnd, collide::rq_result& R, u16 target_material, const Fvector& vNormal, bool ShowMark = true, const SkeletonBulletHit* VisualHit = nullptr, bool BrokeGlass = false);
 	// просчет полета пули за некоторый промежуток времени
 	// принимается что на этом участке пуля движется прямолинейно
 	// и равномерно, а после просчета также изменяется текущая
@@ -275,6 +286,8 @@ struct bullet_test_callback_data
 {
 	Fvector collide_position;
 	SBullet* pBullet;
-	float collide_time;
+	float collide_time = 0.f;
+	collide::rq_result CarResult;
+	SkeletonBulletHit CarHit;
 	float high_time;
 };

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "HUDCrosshair.h"
-#include "../xrCore/Collision/xr_collide_defs.h"
+#include "WeaponAim.h"
 
 
 class CHUDManager;
@@ -34,7 +34,8 @@ class CHUDTarget
 	CGameFont*				targetFont;
 	bool					bInitialized;
 
-	collide::rq_results	RQR;
+	CWeaponAimQuery AimQuery;
+	float AimRange = 0.f;
 
 public:
 	static constexpr float NEAR_LIM = .5f;
@@ -49,6 +50,7 @@ public:
 	void					Render		();
 	void					Load		();
 	collide::rq_result&		GetRQ		() {return PP.RQ;};
+	float GetWeaponAimRange() const { return AimRange; }
 	float					GetRQVis	() {return PP.power;};
 	CHUDCrosshair&			GetHUDCrosshair	() {return HUDCrosshair;}
 	void					ShowCrosshair	(bool b);

@@ -48,6 +48,7 @@ public:
 
 	//текущий предмет на который смотрит HUD
 	collide::rq_result&		GetCurrentRayQuery	();
+	float GetWeaponAimRange() const;
 
 
 	//устанвка внешнего вида прицела в зависимости от текущей дисперсии

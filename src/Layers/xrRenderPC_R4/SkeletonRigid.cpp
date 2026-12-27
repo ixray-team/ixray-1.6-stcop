@@ -140,6 +140,7 @@ void CKinematics::CalculateBones(bool bForceExact)
 		BodyDamage->PreparePose();
 	}
 	CalculateBoneHierarchy(bones->at(iRoot),&Fidentity);
+	++BoneRevision;
 #ifdef DEBUG
 	check_kinematics				(this, dbg_name.c_str() );
 	RDEVICE.Statistic->Animation.End	();

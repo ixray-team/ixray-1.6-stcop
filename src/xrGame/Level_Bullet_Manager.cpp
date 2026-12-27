@@ -8,6 +8,8 @@
 #include "game_cl_base.h"
 #include "Actor.h"
 #include "FlamethrowerTraceCollision.h"
+#include "Vehicles/Car/Car.h"
+#include "../xrEngine/GameMtlLib.h"
 #include "GamePersistent.h"
 #include "game_cl_base_weapon_usage_statistic.h"
 #include "game_cl_mp.h"
@@ -37,6 +39,28 @@ bool bullet_manager_simulation_stop = false;
 
 int bp_update_idx = 0;
 int bp_render_idx = 0;
+
+bool SBullet::RegisterCarDamage(u16 CarId)
+{
+	if (FirstDamagedCar == CarId)
+	{
+		return false;
+	}
+	if (FirstDamagedCar == u16(-1))
+	{
+		FirstDamagedCar = CarId;
+		return true;
+	}
+	for (u16 Id : OtherDamagedCars)
+	{
+		if (Id == CarId)
+		{
+			return false;
+		}
+	}
+	OtherDamagedCars.push_back(CarId);
+	return true;
+}
 
 void SBullet::Init(const Fvector& position, const Fvector& direction, float starting_speed, float power,
 				   //.				   float power_critical,
@@ -93,6 +117,11 @@ void SBullet::Init(const Fvector& position, const Fvector& direction, float star
 	flags.magnetic_beam = !!cartridge.m_flags.test(CCartridge::cfMagneticBeam);
 
 	targetID = 0;
+	LastCar = u16(-1);
+	FirstDamagedCar = u16(-1);
+	OtherDamagedCars.clear();
+	LastPane = u32(-1);
+	LastCarPoint.set(0.f, 0.f, 0.f);
 	density_mode = false;
 }
 
@@ -952,13 +981,13 @@ IC float SqrDistancePointToSegment(const Fvector& pt, const Fvector& orig, const
 }
 }
 
-bool CBulletManager::firetrace_callback(const collide::rq_result& result, LPVOID params)
+bool CBulletManager::firetrace_callback(const collide::rq_result& result, LPVOID params, const SkeletonBulletHit* VisualHit)
 {
 	bullet_test_callback_data& data = *(bullet_test_callback_data*)params;
 	SBullet& bullet = *data.pBullet;
 
 	Fvector& collide_position = data.collide_position;
-	collide_position = Fvector().mad(bullet.bullet_pos, bullet.dir, result.range);
+	collide_position = VisualHit ? VisualHit->Point : Fvector().mad(bullet.bullet_pos, bullet.dir, result.range);
 
 	float const air_resistance = IsGameTypeSingle() ? Level().BulletManager().m_fAirResistanceK : bullet.air_resistance;
 
@@ -1058,7 +1087,34 @@ bool CBulletManager::firetrace_callback(const collide::rq_result& result, LPVOID
 	}
 
 	CBoneData const& bone_data = kinematics->LL_GetData((u16)result.element);
-	bullet_manager.RegisterEvent(EVENT_HIT, true, &bullet, collide_position, result, bone_data.game_mtl_idx);
+	u16 Material = bone_data.game_mtl_idx;
+	if (VisualHit)
+	{
+		// update_bullet evaluates flight time and speed on the parabola.
+		// Restart the next segment on the actual triangle, not above/below it.
+		collide_position = VisualHit->Point;
+		if (VisualHit->Glass)
+		{
+			const auto Glass = GMLib.GetMaterialIt("objects\\glass");
+			if (Glass != GMLib.LastMaterial())
+			{
+				Material = u16(Glass - GMLib.FirstMaterial());
+			}
+		}
+		// Decorative bones may have no independent physical material.
+		u16 Parent = bone_data.GetParentID();
+		while (Material >= GMLib.CountMaterial() && Parent < kinematics->LL_BoneCount())
+		{
+			const auto& Bone = kinematics->LL_GetData(Parent);
+			Material = Bone.game_mtl_idx;
+			Parent = Bone.GetParentID();
+		}
+		if (Material >= GMLib.CountMaterial())
+		{
+			Material = 0;
+		}
+	}
+	bullet_manager.RegisterEvent(EVENT_HIT, true, &bullet, collide_position, result, Material, VisualHit);
 	return false;
 }
 
@@ -1119,7 +1175,34 @@ bool CBulletManager::trajectory_check_error(
 	bullet.dir = start_to_target;
 
 	collide::ray_defs RD(start, start_to_target, distance, CDB::OPT_FULL_TEST, collide::rq_target(collide::rqtBoth | collide::rqtShape));
-	bool const result = Level().ObjectSpace.RayQuery(storage, RD, firetrace_callback, &data, test_callback, nullptr);
+	// RayQuery tests all dynamic candidates before invoking its sorted
+	// callbacks. Merge just one mesh hit: penetration/ricochet starts a new
+	// segment, so every farther intersection must be recomputed anyway.
+	const auto OrderedHit = [](const collide::rq_result& Other, void* Context)
+	{
+		auto& Data = *static_cast<bullet_test_callback_data*>(Context);
+		if (Data.CarResult.valid() && Data.CarResult.range < Other.range)
+		{
+			const bool Continue = firetrace_callback(Data.CarResult, Context, &Data.CarHit);
+			Data.CarResult.reset();
+			if (!Continue)
+			{
+				return false;
+			}
+		}
+		const bool Continue = firetrace_callback(Other, Context);
+		if (!Continue && Data.CarResult.valid())
+		{
+			Data.CarResult.reset();
+		}
+		return Continue;
+	};
+	bool result = Level().ObjectSpace.RayQuery(storage, RD, OrderedHit, &data, test_callback, nullptr);
+	if (data.CarResult.valid())
+	{
+		firetrace_callback(data.CarResult, &data, &data.CarHit);
+		result = true;
+	}
 
 	if (!result || data.collide_time == 0.f)
 	{
@@ -1686,7 +1769,7 @@ void CBulletManager::CommitEvents()
 	m_Events.clear();
 }
 
-void CBulletManager::RegisterEvent(EventType Type, bool _dynamic, SBullet* bullet, const Fvector& end_point, const collide::rq_result& R, u16 tgt_material)
+void CBulletManager::RegisterEvent(EventType Type, bool _dynamic, SBullet* bullet, const Fvector& end_point, const collide::rq_result& R, u16 tgt_material, const SkeletonBulletHit* VisualHit)
 {
 	m_Events.emplace_back();
 	_event& E = m_Events.back();
@@ -1702,10 +1785,34 @@ void CBulletManager::RegisterEvent(EventType Type, bool _dynamic, SBullet* bulle
 			E.R = R;
 			E.tgt_material = tgt_material;
 
-			ObjectHit(&E.hit_result, bullet, end_point, R, tgt_material, E.normal);
+			if (VisualHit)
+			{
+				E.VisualHit = *VisualHit;
+				bullet->LastCar = R.GetDynamic()->ID();
+				bullet->LastPane = VisualHit->Pane;
+				bullet->LastCarPoint = end_point;
+			}
+			else
+			{
+				bullet->LastCar = u16(-1);
+			}
+			ObjectHit(&E.hit_result, bullet, end_point, R, tgt_material, E.normal, VisualHit);
+			// Only the winning hit can break a pane. Finish the current bullet's
+			// penetration first, but publish the opening before the next trace.
+			if (VisualHit && VisualHit->Glass && VisualHit->Pane != u32(-1) && bullet->flags.allow_sendhit)
+			{
+				if (CCar* Car = const_cast<CObject*>(R.GetDynamic())->cast_car())
+				{
+					E.BrokeGlass = Car->DamageBulletGlass(VisualHit->Pane, E.hit_result.power);
+				}
+			}
 
 			if (_dynamic)
 			{
+				if (bullet->flags.allow_sendhit && (VisualHit || const_cast<CObject*>(R.GetDynamic())->cast_car()))
+				{
+					E.RepeatedCar = !bullet->RegisterCarDamage(R.GetDynamic()->ID());
+				}
 				E.Repeated = R.GetDynamic()->ID() == E.bullet.targetID;
 				
 				if (IsGameTypeSingle())

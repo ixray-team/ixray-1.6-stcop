@@ -475,10 +475,10 @@ Fvector CCar::DoorDentOffset(IKinematics& Model, u16 Bone) const
 	return Offset;
 }
 
-void CCar::ApplyBodyDents(IKinematics& Model, bool PlayBreakSound)
+void CCar::ApplyBodyDents(IKinematics& Model, bool PlayBreakEffects)
 {
 	xr_vector<u8> WasBroken;
-	if (PlayBreakSound && m_car_sound && !m_car_sound->LightBreakSounds.empty())
+	if (PlayBreakEffects && m_car_sound && !m_car_sound->LightBreakSounds.empty())
 	{
 		WasBroken.reserve(DentLights.size());
 		for (const auto& Lamp : DentLights)
@@ -486,18 +486,56 @@ void CCar::ApplyBodyDents(IKinematics& Model, bool PlayBreakSound)
 			WasBroken.push_back(u8(Lamp.Broken()));
 		}
 	}
-	const auto Glass = Model.SetBodyDents(BodyDents, DentLights, DentHinges);
+	const auto Breaks = Model.SetBodyDents(BodyDents, DentLights, DentHinges, &BulletGlass.CrushedPanes());
 	HasShiftedHinges = std::any_of(DentHinges.begin(), DentHinges.end(), [](const auto& Hinge)
 	{
 		return Hinge.Shift.square_magnitude() > EPS_S * EPS_S;
 	});
-	if (PlayBreakSound && m_car_sound)
+	if (!PlayBreakEffects || g_dedicated_server)
 	{
-		const auto* Lamp = WasBroken.empty() ? nullptr : CarDeformation::NewBrokenLight(DentLights, WasBroken);
-		if (Lamp || Glass.DisplacementSquared > 0.f)
+		return;
+	}
+
+	const auto* Lamp = WasBroken.empty() ? nullptr : CarDeformation::NewBrokenLight(DentLights, WasBroken);
+	if (!Lamp && Breaks.empty())
+	{
+		return;
+	}
+
+	const auto WorldPosition = [&](Fvector Point, u16 Bone)
+	{
+		// Hidden light bones can have a zeroed skinning matrix.
+		if (Bone < Model.LL_BoneCount() && Model.LL_GetBoneVisible(Bone))
 		{
-			m_car_sound->PlayBodyBreak(Model, Lamp, Glass);
+			Model.LL_GetBoneInstance(Bone).mRenderTransform.transform_tiny(Point);
 		}
+		Point.add(DoorDentOffset(Model, Bone));
+		XFORM().transform_tiny(Point);
+		return Point;
+	};
+
+	// Emit shards once per pane even when the shared impact sound is muted
+	// or a lamp takes priority. Keep just the loudest glass sound per impact.
+	float Strongest = 0.f;
+	Fvector GlassPosition{};
+	for (const auto& Glass : Breaks)
+	{
+		const Fvector Point = WorldPosition(Glass.Position, Glass.Bone);
+		PlayGlassBreakParticles(Glass.Pane, Glass.Bone, Point);
+		if (Glass.DisplacementSquared > Strongest)
+		{
+			Strongest = Glass.DisplacementSquared;
+			GlassPosition = Point;
+		}
+	}
+	if (m_car_sound)
+	{
+		Fvector LampPosition{};
+		if (Lamp)
+		{
+			LampPosition = WorldPosition(Lamp->Center + Lamp->Shift, Lamp->Bone);
+		}
+		m_car_sound->PlayBodyBreak(Lamp ? &LampPosition : nullptr, Breaks.empty() ? nullptr : &GlassPosition);
 	}
 }
 
@@ -561,8 +599,9 @@ void CCar::ClearBodyDents()
 		DentContacts->Active = false;
 	}
 	BodyDentHealth = GetfHealth();
-	if (!BodyDents.empty())
+	if (!BodyDents.empty() || !BulletGlass.CrushedPanes().empty())
 	{
+		BulletGlass.CrushedPanes().clear();
 		BodyDents.clear();
 		if (Visual())
 		{
@@ -655,7 +694,6 @@ void CCar::BindBodyDents(IKinematics& Model)
 	{
 		Group->BindDentLights(DentLights, bones_bind_forms, BodyDeformationLightLimit, BodyDeformationLightRadius);
 	}
-	ApplyBodyDents(Model, false);
 }
 
 bool CCar::FindBodyImpact(u16 Bone, const Fvector& ContactDirection, const Fvector& ContactPosition, Fvector& Center, Fvector& Inward)
@@ -740,10 +778,13 @@ void CCar::UpdateBodyDents(const SHit* Impact)
 	{
 		// Include a pending dent if the repair arrives during the cooldown.
 		FlushBodyContacts(true);
-		if (BodyDents.empty())
+		if (BodyDents.empty() && BulletGlass.CrushedPanes().empty())
 		{
 			return;
 		}
+		// On repair recheck the remaining displacement against the glass
+		// threshold. Independent bullet damage survives a partial repair.
+		BulletGlass.CrushedPanes().clear();
 		CarDeformation::Repair(BodyDents, Previous, Current, Maximum);
 	}
 	else

@@ -1,5 +1,5 @@
 #include "stdafx.h"
-#include "SkeletonX.h"
+#include "SkeletonDents.h"
 #include "../../xrEngine/Render.h"
 
 ICF void BuildMatrix(Fmatrix& mView, float invsz, const Fvector norm, const Fvector& from)
@@ -128,6 +128,21 @@ void CKinematics::CalculateWallmarks()
 				continue;
 			}
 
+			if (wm->BulletBone != BI_NONE)
+			{
+				bool Hidden = !LL_GetBoneVisible(wm->BulletBone);
+				if (BodyDamage && wm->BulletPane != u32(-1))
+				{
+					xrCriticalSectionGuard Guard(BodyDamage->Mutex);
+					Hidden |= wm->BulletPane < BodyDamage->PaneDamage.size() && BodyDamage->PaneDamage[wm->BulletPane] != 0;
+				}
+				if (Hidden)
+				{
+					it = wallmarks.erase(it);
+					continue;
+				}
+			}
+
 			float w = (RDEVICE.fTimeGlobal - wm->TimeStart()) / ps_r__WallmarkTTL;
 			if (w < 1.f)
 			{
@@ -157,6 +172,21 @@ void CKinematics::RenderWallmark(intrusive_ptr<CSkeletonWallmark> wm, FVF::LIT* 
 
 	if ((wm == nullptr) || (nullptr==bones) || (nullptr==bone_instances))	return;
 
+	CBoneInstance* Pose = bone_instances;
+	const BodyDentField* Dents = nullptr;
+	if (wm->BulletBone != BI_NONE)
+	{
+		Pose = SkinningBones();
+		if (BodyDamage)
+		{
+			BodyDamage->PrepareDraw();
+			Pose = BodyDamage->ApplyPivotOffsets(*this, Pose, *wm->XFORM());
+			if (!BodyDamage->Current.Dents.empty())
+			{
+				Dents = &BodyDamage->Current;
+			}
+		}
+	}
 	// skin vertices
 	Fvector P, P0, P1, P2, P3;
 	float w, w0, w1, w2, w3;
@@ -166,36 +196,49 @@ void CKinematics::RenderWallmark(intrusive_ptr<CSkeletonWallmark> wm, FVF::LIT* 
 		w = (RDEVICE.fTimeGlobal - wm->TimeStart()) / ps_r__WallmarkTTL;
 		for (u32 k=0; k<3; k++)
 		{
-			auto& vert = F.vert[k];
+			Fvector vert = F.vert[k];
 			auto& bone_id = F.bone_id[k];
 			auto& weight = F.weight[k];
+			if (Dents)
+			{
+				bool Rigid = false;
+				for (u16 Bone : bone_id)
+				{
+					Rigid |= Bone != BI_NONE && Dents->BoneModes[Bone] != BodyDentField::Deformable;
+				}
+				Fvector Shift;
+				if (!Rigid && Dents->Sample(vert, Shift))
+				{
+					vert.add(Shift);
+				}
+			}
 			if(bone_id[3] != BI_NONE)
 			{
 				w0 = weight[0]; w1 = weight[1]; w2 = weight[2]; w3 = 1.0f - w0 - w1 - w2;
-				bone_instances[bone_id[0]].mRenderTransform.transform_tiny(P0, vert);
-				bone_instances[bone_id[1]].mRenderTransform.transform_tiny(P1, vert);
-				bone_instances[bone_id[2]].mRenderTransform.transform_tiny(P2, vert);
-				bone_instances[bone_id[3]].mRenderTransform.transform_tiny(P3, vert);
+				Pose[bone_id[0]].mRenderTransform.transform_tiny(P0, vert);
+				Pose[bone_id[1]].mRenderTransform.transform_tiny(P1, vert);
+				Pose[bone_id[2]].mRenderTransform.transform_tiny(P2, vert);
+				Pose[bone_id[3]].mRenderTransform.transform_tiny(P3, vert);
 
 				P = (P0 * w0) + (P1 * w1) + (P2 * w2) + (P3 * w3);
 			}
 			else if (bone_id[2] != BI_NONE)
 			{
 				w0 = weight[0]; w1 = weight[1]; w2 = 1.0f - w0 - w1;
-				bone_instances[bone_id[0]].mRenderTransform.transform_tiny(P0, vert);
-				bone_instances[bone_id[1]].mRenderTransform.transform_tiny(P1, vert);
-				bone_instances[bone_id[2]].mRenderTransform.transform_tiny(P2, vert);
+				Pose[bone_id[0]].mRenderTransform.transform_tiny(P0, vert);
+				Pose[bone_id[1]].mRenderTransform.transform_tiny(P1, vert);
+				Pose[bone_id[2]].mRenderTransform.transform_tiny(P2, vert);
 
 				P = (P0 * w0) + (P1 * w1) + (P2 * w2);
 			}
 			else if (bone_id[1] != BI_NONE)
 			{
-				bone_instances[bone_id[0]].mRenderTransform.transform_tiny(P0, vert);
-				bone_instances[bone_id[1]].mRenderTransform.transform_tiny(P1, vert);
+				Pose[bone_id[0]].mRenderTransform.transform_tiny(P0, vert);
+				Pose[bone_id[1]].mRenderTransform.transform_tiny(P1, vert);
 				P.lerp(P0, P1, weight[0]);
 			}
 			else
-				bone_instances[bone_id[0]].mRenderTransform.transform_tiny(P, vert);
+				Pose[bone_id[0]].mRenderTransform.transform_tiny(P, vert);
 
 			wm->XFORM()->transform_tiny(V->p, P);
 			V->t.set(F.uv[k]);
