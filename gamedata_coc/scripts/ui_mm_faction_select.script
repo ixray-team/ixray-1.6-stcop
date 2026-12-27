@@ -3,7 +3,6 @@
 
 local CHARACTER_KEY = "coc_new_character"
 local pending_character
-local spawn_path, start_pos
 
 local function new_game_created()
 	-- Menu and ALife use different Lua states. Consume the selection only on a new game.
@@ -103,6 +102,7 @@ local function on_game_load(binder)
 		se_actor:set_profile_name("actor_"..faction)
 
 		binder.starting_money = character.money
+		binder.start_survival = character.survival
 	end
 end
 
@@ -113,26 +113,22 @@ local function actor_on_first_update(binder,delta)
 		binder.starting_money = nil
 	end
 
-	if (spawn_path) then
-		start_pos = {}
-		start_pos[1] = spawn_path:level_vertex_id(0)
-		start_pos[2] = spawn_path:game_vertex_id(0)
-		start_pos[3] = spawn_path:point(0)
-	end
-	
 	-- Survival mode
 	if (IsSurvivalMode()) then
 		game_relations.change_factions_community_num("zombied",0,-5000)
 		game_relations.change_factions_community_num("monolith",0,-5000)
 
 		local faction = character_community(db.actor):sub(7)
-		if (system_ini():section_exist("survival_squad_"..faction) and start_pos) then
+		if binder.start_survival and system_ini():section_exist("survival_squad_"..faction) then
+			binder.start_survival = nil
+			local pos = db.actor:position()
+			local lvid = db.actor:level_vertex_id()
+			local gvid = db.actor:game_vertex_id()
 			local sim = alife()
-			local squad = sim:create("survival_squad_"..faction,start_pos[3],start_pos[1],start_pos[2])
+			local squad = sim:create("survival_squad_"..faction,pos, lvid, gvid)
 			if (squad) then
 				coc_companions.companion_squads[squad.id] = squad
-				squad:create_npc(nil,start_pos[3],start_pos[1],start_pos[2])
-				local as
+				squad:create_npc(nil,pos, lvid, gvid)
 				for k in squad:squad_members() do
 					local se_obj = k.object or k.id and sim:object(k.id)
 					if (se_obj) then
@@ -146,49 +142,11 @@ local function actor_on_first_update(binder,delta)
 			end
 		end
 	end
-
-	if start_pos and #start_pos == 3 then
-		ChangeLevel(start_pos[3],start_pos[1],start_pos[2],vector():set(0,0,0))
-	end
 end
 
-local function actor_on_before_death()
-	if not (USE_MARSHAL) then
-		return
-	end
-	
-	local uuid = alife_storage_manager.get_state().uuid
-	if not (uuid) then
-		return -- not in hardcore mode
-	end
-		
-	local fs = getFS()
-	local flist = fs:file_list_open_ex("$game_saves$",bit.bor(FS.FS_ListFiles,FS.FS_RootOnly),"*.scoc")
-	local f_cnt = flist:Size()
-
-	for	it=0, f_cnt-1 	do
-		local file = flist:GetAt(it)
-		local file_name = string.sub(file:NameFull(), 0, (string.len(file:NameFull()) - string.len(".scoc")))
-
-		--printf("file_name = %s",file_name)
-		local data = ffx_io_utils.read_binary_file(fs:update_path('$game_saves$', '')..file_name..".scoc")
-		if data then
-			local decoded = alife_storage_manager.decode(data)
-			if (decoded and decoded.uuid == uuid) then
-				printf("match found uuid = %s",uuid)
-				ui_load_dialog.delete_save_game(file_name)
-			end
-		end
-	end
-end
-
-------------------
--- on_game_start()
-------------------
 function on_game_start()
 	RegisterScriptCallback("new_game_created", new_game_created)
 	RegisterScriptCallback("on_game_load",on_game_load)
-	RegisterScriptCallback("actor_on_before_death",actor_on_before_death)
 	RegisterScriptCallback("actor_on_first_update",actor_on_first_update)
 end
 
