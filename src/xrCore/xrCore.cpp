@@ -171,16 +171,21 @@ void xrCore::_initialize	(const char* _ApplicationName, xrLogger::LogCallback cb
 
 extern compression::ppmd::stream	*trained_model;
 
+void xrCore::StopDiagnostics()
+{
+#ifdef IXRAY_TRACE
+	g_TraceRecorder.Stop();
+	g_TraceServer.Shutdown();
+#endif
+	LockMonitor::Stop();
+}
+
 void xrCore::_destroy()
 {
 	--init_counter;
 	if (0 == init_counter)
 	{
-#ifdef IXRAY_TRACE
-		g_TraceRecorder.Stop();
-		g_TraceServer.Shutdown();
-#endif
-		LockMonitor::Stop();
+		StopDiagnostics();
 		g_Discord.Shutdown();
 
 		xr_delete(g_IniReadAhead);

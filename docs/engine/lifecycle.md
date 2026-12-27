@@ -130,7 +130,7 @@ Log tail:
 ~ [autotest] RESULT: PASS|FAIL
 ```
 
-`errors` counts log lines that contain `[error]`. `Finish` calls `exit(Autotest::Verdict())`: `0` when `errors` is 0 and the sample count reached the frame target, otherwise `1`. It does not go through `EngineLoopAndDestroy`.
+`errors` counts log lines that contain `[error]`. `Finish` calls `exit(Autotest::Verdict())`: `0` when `errors` is 0 and the sample count reached the frame target, otherwise `1`. Before reporting the verdict, the driver finishes active xrInsights captures and joins the trace server and lock monitor. It skips level teardown in `EngineLoopAndDestroy`.
 
 For R4 motion-vector checks, `o.dx11_disable_motion_vectors` is initialized from the `DISABLE_MOTION_VECTORS` shader option in `r4.cpp`; AA/upscaler cvars do not control that option automatically in this branch. Select `renderer_r4` in the startup config or use `-r4` before testing R4 features. Replace `jupiter` with the map. `-autotest_shot 30` checks the presented image. The velocity target needs a windowed RenderDoc capture.
 

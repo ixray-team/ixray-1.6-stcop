@@ -38,7 +38,7 @@ Each level publishes a `Car.Counters` scope after its object update. Its text co
 
 | Fields | Meaning |
 | --- | --- |
-| `frame`, `viewer`, `cars` | Device frame, parallel viewer flag and online cars excluding pending removals |
+| `frame`, `cars` | Device frame and online cars excluding pending removals |
 | `activeShells`, `awake`, `sleeping` | Active physics shells split into enabled and disabled shells. Cars without an active shell only contribute to the total car count. |
 | `activeWheels` | Enabled, active wheel bodies on active joints of active shells |
 | `wakes`, `sleeps` | Changes between consecutive snapshots. A wake and sleep within one interval can be missed. Spawns and removals are excluded. |
@@ -60,6 +60,8 @@ Start `xrInsights.exe`, optionally with a file or folder: `xrInsights.exe path\t
 **View → Reset layout** restores the default panel layout. Panels can be docked anywhere, and the layout is saved in `xrInsights.ini`.
 
 ## Live capture
+
+Autotests can keep the live server enabled. At the frame target, a timeout or an explicit test verdict, the engine finishes any active capture and stops the server and lock monitor before exiting. To verify, record CPU events during a short autotest. Check that the capture opens, the log reports PASS and the process returns 0. Repeat with the live server disabled and verify that a failed run still returns 1.
 
 A game or Level Editor built with the profiler waits for xrInsights on `127.0.0.1:1950`. The log prints the address when it starts. Launch options:
 

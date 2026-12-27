@@ -178,10 +178,10 @@ namespace
 		Msg("~ [autotest] RESULT: %s", Autotest::Verdict() ? "FAIL" : "PASS");
 	}
 
-	// Engine shutdown with a level still loaded null-derefs g_btnHint in CUIGameCustom::UnLoad,
-	// which would replace the verdict with an access violation. The report is already written.
+	// Join diagnostics before exit without unloading a live level (CUIGameCustom::UnLoad needs g_btnHint).
 	[[noreturn]] void Finish()
 	{
+		Core.StopDiagnostics();
 		Report();
 		int code = Autotest::Verdict();
 		xrLogger::FlushLog();

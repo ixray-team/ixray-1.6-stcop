@@ -218,6 +218,7 @@ public:
 
 public:
 	void _initialize	(const char* ApplicationName, xrLogger::LogCallback cb=nullptr, bool init_fs=true, const char* fs_fname=nullptr);
+	void StopDiagnostics();
 	void _destroy	    ();
 };
 
