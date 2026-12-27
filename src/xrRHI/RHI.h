@@ -69,6 +69,7 @@ extern RHI_API Ivector2 HalfTarget;
 
 #ifdef IXR_WINDOWS
 RHI_API void SetD3D11FrameLatency(u32 Limit);
+[[nodiscard]] RHI_API bool SetD3D11Fullscreen(bool Enabled);
 #endif
 
 class RHI_API CRHI final

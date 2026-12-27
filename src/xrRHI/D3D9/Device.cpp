@@ -142,8 +142,10 @@ D3DPRESENT_PARAMETERS InternalDevice9::GetPresentParameter(int Width = psCurrent
 #else
 	P.hDeviceWindow = g_AppInfo.Window;
 #endif
-	P.SwapEffect = !psDeviceFlags.is(rsFullscreen) ? D3DSWAPEFFECT_COPY : D3DSWAPEFFECT_DISCARD;
-	P.Windowed = !psDeviceFlags.is(rsFullscreen);
+	// Wait for the first visible vid_restart so SDL can restore the desktop mode on exit.
+	const bool Fullscreen = psDeviceFlags.is(rsFullscreen) && !(SDL_GetWindowFlags(g_AppInfo.Window) & SDL_WINDOW_HIDDEN);
+	P.SwapEffect = Fullscreen ? D3DSWAPEFFECT_DISCARD : D3DSWAPEFFECT_COPY;
+	P.Windowed = !Fullscreen;
 
 	// Depth/stencil
 	P.EnableAutoDepthStencil = true;
@@ -152,7 +154,7 @@ D3DPRESENT_PARAMETERS InternalDevice9::GetPresentParameter(int Width = psCurrent
 
 	// Refresh rate
 	P.PresentationInterval = !psDeviceFlags.test(rsVSync) ? selectPresentInterval() : D3DPRESENT_INTERVAL_DEFAULT;
-	P.FullScreen_RefreshRateInHz = psDeviceFlags.is(rsFullscreen) ? selectRefresh(Width, Height, D3DFMT_X8R8G8B8) : D3DPRESENT_RATE_DEFAULT;
+	P.FullScreen_RefreshRateInHz = Fullscreen ? selectRefresh(Width, Height, D3DFMT_X8R8G8B8) : D3DPRESENT_RATE_DEFAULT;
 	return P;
 }
 

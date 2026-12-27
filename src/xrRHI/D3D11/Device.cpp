@@ -25,6 +25,26 @@ void SetD3D11FrameLatency(u32 Limit)
 	g_RequestedFrameLatency.store(Limit, std::memory_order_relaxed);
 }
 
+bool SetD3D11Fullscreen(bool Enabled)
+{
+	auto* SwapChain = static_cast<IDXGISwapChain*>(GRHI->GetSwapchain());
+	BOOL Fullscreen = FALSE;
+	HRESULT Result = SwapChain->GetFullscreenState(&Fullscreen, nullptr);
+	if (SUCCEEDED(Result) && bool(Fullscreen) != Enabled)
+	{
+		Result = SwapChain->SetFullscreenState(Enabled, nullptr);
+		if (Result == S_OK)
+		{
+			return Enabled;
+		}
+	}
+	if (Result != S_OK)
+	{
+		Msg("! Could not %s DXGI fullscreen (0x%08X)", Enabled ? "enter" : "leave", u32(Result));
+	}
+	return Fullscreen != FALSE;
+}
+
 void InternalDevice11::UpdateFrameLatency()
 {
 	const u32 Limit = g_RequestedFrameLatency.load(std::memory_order_relaxed);
@@ -98,7 +118,12 @@ namespace SwapChainSetup
 		Desc.SampleDesc.Quality = 0;
 		Desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
 		Desc.OutputWindow = Window;
+#ifdef IXR_WINDOWS
+		// The game window is still hidden. Apply exclusive mode on the first vid_restart.
+		Desc.Windowed = TRUE;
+#else
 		Desc.Windowed = !psDeviceFlags.is(rsFullscreen);
+#endif
 		Desc.Flags = Flags;
 
 		Desc.BufferCount = FlipModel ? 2 : 1;

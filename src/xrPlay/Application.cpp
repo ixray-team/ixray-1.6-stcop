@@ -201,6 +201,16 @@ void CApplication::MigrateToGameWindow()
 	if (!Autotest::Active())
 	{
 		SDL_ShowWindow(g_AppInfo.Window);
+
+		// DXGI needs focus before vid_restart can enter exclusive fullscreen.
+#ifdef IXR_WINDOWS
+		if (!IsDebuggerPresent())
+#endif
+		{
+			SDL_SetHint(SDL_HINT_FORCE_RAISEWINDOW, "1");
+			SDL_RaiseWindow(g_AppInfo.Window);
+			SDL_ResetHint(SDL_HINT_FORCE_RAISEWINDOW);
+		}
 	}
 	SDL_SetWindowTitle(g_AppInfo.Window, "IX-Ray Engine");
 
@@ -211,17 +221,6 @@ void CApplication::MigrateToGameWindow()
 	if (Autotest::Active())
 	{
 		SDL_HideWindow(g_AppInfo.Window);
-		return;
-	}
-
-	// Keep the window behind the IDE while debugging
-#ifdef IXR_WINDOWS
-	if (!IsDebuggerPresent())
-#endif
-	{
-		SDL_SetHint(SDL_HINT_FORCE_RAISEWINDOW, "1");
-		SDL_RaiseWindow(g_AppInfo.Window);
-		SDL_ResetHint(SDL_HINT_FORCE_RAISEWINDOW);
 	}
 }
 

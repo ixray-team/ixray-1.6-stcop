@@ -315,10 +315,36 @@ void CRenderDevice::ResizeBuffers(u32 Width, u32 Height)
 
 void CRenderDevice::ResizeWindow(u32 width, u32 height)
 {
+	SDL_Window* Window = g_AppInfo.Window;
 #ifdef IXR_WINDOWS
-	if (CurrentAPILevel == ERHI_API_LAYER::D3D11 && g_BorderlessWindow && !psDeviceFlags.is(rsFullscreen))
+	if (CurrentAPILevel == ERHI_API_LAYER::D3D11)
 	{
-		SDL_Window* Window = g_AppInfo.Window;
+		// Leave SDL desktop fullscreen before DXGI takes ownership of the display.
+		const SDL_WindowFlags Flags = SDL_GetWindowFlags(Window);
+		bool Exclusive = psDeviceFlags.is(rsFullscreen) && !(Flags & SDL_WINDOW_HIDDEN);
+		if (Exclusive && (Flags & SDL_WINDOW_FULLSCREEN) && (!SDL_SetWindowFullscreen(Window, false) || !SDL_SyncWindow(Window)))
+		{
+			Msg("! Could not leave borderless fullscreen: %s", SDL_GetError());
+			Exclusive = false;
+		}
+
+		// A fixed-size SDL window clamps DXGI's resize to the old client area.
+		if (Exclusive)
+		{
+			SDL_SetWindowResizable(Window, true);
+		}
+		Exclusive = SetD3D11Fullscreen(Exclusive);
+		psDeviceFlags.set(rsFullscreen, Exclusive);
+		if (Exclusive)
+		{
+			ResizeBuffers(width, height);
+			return;
+		}
+		SDL_SetWindowResizable(Window, false);
+	}
+
+	if (CurrentAPILevel == ERHI_API_LAYER::D3D11 && g_BorderlessWindow)
+	{
 		int PixelWidth = 0;
 		int PixelHeight = 0;
 		if (SDL_SetWindowFullscreenMode(Window, nullptr) && SDL_SetWindowFullscreen(Window, true) &&
@@ -333,23 +359,26 @@ void CRenderDevice::ResizeWindow(u32 width, u32 height)
 	}
 #endif
 
-	if (psDeviceFlags.is(rsFullscreen)) 
+	if (psDeviceFlags.is(rsFullscreen))
 	{
-		SDL_DisplayMode displayMode;
-		displayMode.w = psCurrentVidMode[0];
-		displayMode.h = psCurrentVidMode[1];
-		SDL_SetWindowFullscreenMode(g_AppInfo.Window, &displayMode);
-		SDL_SetWindowFullscreen(g_AppInfo.Window, SDL_WINDOW_FULLSCREEN);
-	}
-	else 
-	{
-		SDL_SetWindowFullscreen(g_AppInfo.Window, 0);
-		SDL_SetWindowSize(g_AppInfo.Window, width, height);
-
-		const bool bCentered = !Core.ParamsData.test(ECoreParams::no_center_screen);
-		if (bCentered) {
-			SDL_SetWindowPosition(g_AppInfo.Window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+		SDL_DisplayMode Mode = {};
+		if (SDL_GetClosestFullscreenDisplayMode(SDL_GetDisplayForWindow(Window), width, height, 0.f, true, &Mode) &&
+			Mode.w == int(width) && Mode.h == int(height) && SDL_SetWindowFullscreenMode(Window, &Mode) &&
+			SDL_SetWindowFullscreen(Window, true) && SDL_SyncWindow(Window) && (SDL_GetWindowFlags(Window) & SDL_WINDOW_FULLSCREEN))
+		{
+			ResizeBuffers(width, height);
+			return;
 		}
+
+		Msg("! Could not enter fullscreen at %ux%u: %s", width, height, SDL_GetError());
+		psDeviceFlags.set(rsFullscreen, false);
+	}
+
+	SDL_SetWindowFullscreen(Window, false);
+	SDL_SetWindowSize(Window, width, height);
+	if (!Core.ParamsData.test(ECoreParams::no_center_screen))
+	{
+		SDL_SetWindowPosition(Window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
 	}
 
 	ResizeBuffers(width, height);
