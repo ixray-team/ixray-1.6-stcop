@@ -120,7 +120,9 @@ void CUIGameCustom::OnFrame()
 void CUIGameCustom::Render()
 {
 	PROF_EVENT("CUIGameCustom::Render");
-	if (CActor* Player = Actor(); Player && Player->GetNightVisionEffector())
+	// Single-player HUD can render between actor destruction and respawn on load.
+	CActor* Player = IsGameTypeSingle() ? g_actor : Actor();
+	if (Player && Player->GetNightVisionEffector())
 	{
 		Player->GetNightVisionEffector()->UpdateMask(*this);
 	}
